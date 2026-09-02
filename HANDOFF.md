@@ -14,8 +14,9 @@
 - [x] S0-b1 终审（opus）修复波：C1 每线程 terminate 处理器、I2–I6、M1/M2/M3/M4/M7/M8，三个提交 42e4a63 + d1a363e + 6b1541f
 
 ## 3. 未完成的工作 (重要!)
-- [x] 回写 spec §3/§4.4/§4.5/§9/§10（单例跨 DLL 分层经 abi 导出、停机顺序与单例泄漏、崩溃钩子清单、Terminated 出口），用户确认后于 2026-09-02 21:39 完成
-- [ ] 写 S0-b2 计划：quartz_abi.dll 契约、插件宿主与指纹校验、空算子插件模板、SimCamera、无头模式、空运行画面
+- [x] 回写 spec §3/§4.4/§4.5/§9/§10（提交 7395083 在本地未推，用户要求不推）（单例跨 DLL 分层经 abi 导出、停机顺序与单例泄漏、崩溃钩子清单、Terminated 出口），用户确认后于 2026-09-02 21:39 完成
+- [x] S0-b2 计划已写：`docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`（8 任务，测试 53 → 76；Flow/Station/Solution 与无头跑空方案移交 S0-b3）
+- [ ] 执行 S0-b2（待用户确认执行方式，推荐子代理驱动）
 - [ ] 是否推送 main 到 origin 由用户决定（本地领先远程多个提交）
 
 ## 4. 关键文件路径

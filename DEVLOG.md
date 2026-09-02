@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 22:34 - S0-b2 实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S0-b2 计划（8 任务，测试 53 → 76）：HALCON 接入与 quartz_abi.dll 骨架、进程唯一件迁入 abi、契约头文件、ToolRegistry/PluginHost 与测试插件、模板算子、HalconEngine/ICamera/FrameQueue/FrameBuilder/SimCamera、quartz.exe 无头模式、空运行画面、收尾；Flow/Station/Solution 与「无头跑空方案」移交 S0-b3；HANDOFF 同步
+- **关联功能**: S0-b2 计划（设计文档 §3 回写后、§5、§7.1、§14）
+
 ### 21:39 - 终审四条回写 spec
 - **修改文件**: `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `HANDOFF.md`, `docs/验收记录-S0b1.md`, `.gitignore`
 - **修改类型**: 修改
