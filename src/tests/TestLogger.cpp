@@ -132,6 +132,7 @@ TEST_CASE("Logger: 审计单独落 audit.log") {
 
 TEST_CASE("Logger: 队列满按 DropOldest 丢并计数") {
     LoggerFixture fx;
+    QZ_LOGI("Q", "m-1");   // 20260902 ZJH 换队列前先留一条，验证它被计入丢弃
     Logger::instance().setQueueCapacity(2);
     auto pMem = std::make_shared<MemorySink>();
     Logger::instance().addSink(pMem);
@@ -139,7 +140,7 @@ TEST_CASE("Logger: 队列满按 DropOldest 丢并计数") {
     REQUIRE(Logger::instance().start(cfgFor(fx.strDir)));
     REQUIRE(waitFor([&] { return pMem->snapshot().size() == 2; }, 2000));   // 先让写线程把 2 条排空，再推 flush 屏障
     REQUIRE(Logger::instance().flush());
-    CHECK(Logger::instance().droppedCount() == 3);
+    CHECK(Logger::instance().droppedCount() == 4);   // 1 条随旧队列丢弃 + 3 条 DropOldest
     const QStringList lst = pMem->snapshot();
     REQUIRE(lst.size() == 2);
     CHECK(lst[0].endsWith("m3"));

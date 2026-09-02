@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 18:20 - S0-b1 Task 1 修复：flush 屏障误报与换队列竞争
+- **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/tests/TestLogger.cpp`
+- **修改类型**: 修改
+- **修改内容**: flush 屏障条目被 DropOldest 挤掉时 promise 销毁、future 假就绪，改为就绪后 get() 捕获 broken_promise 返回 false；队列改 shared_ptr 经互斥访问器取引用，setQueueCapacity 加锁换队列并把旧队列条目计入丢弃；测试断言同步
+- **关联功能**: 工程底座（设计文档 §4.5）
+
 ### 18:01 - S0-b1 Task 1：异步分级日志 Logger
 - **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/CMakeLists.txt`, `src/00工程底座/ObjectPool.h`, `src/00工程底座/ByteBlockPool.h`, `src/tests/CMakeLists.txt`, `src/tests/TestLogger.cpp`
 - **修改类型**: 新增 / 修改

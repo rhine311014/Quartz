@@ -106,7 +106,7 @@ public:
     QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
     quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
     void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
-    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，队列里的条目丢弃
+    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
     void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
 private:
     Logger();
@@ -115,7 +115,8 @@ private:
     Logger& operator=(const Logger&) = delete;
     void writerLoop();
     static QString currentThreadName();
-    std::unique_ptr<BoundedQueue<LogEntry>>  m_pQueue;
+    std::shared_ptr<BoundedQueue<LogEntry>> queue() const;   // 20260902 ZJH 锁内取一份引用，调用方在锁外用
+    std::shared_ptr<BoundedQueue<LogEntry>>  m_pQueue;   // 20260902 ZJH shared_ptr：换队列时正在用旧队列的调用方拿着自己的引用，旧队列活到它们用完
     std::vector<std::shared_ptr<ILogSink>>   m_vecSinks;     // 用户加的 sink
     std::shared_ptr<RingSink>                m_pRing;
     std::shared_ptr<ILogSink>                m_pFileSink;

@@ -110,7 +110,7 @@ Logger& Logger::instance() {
 }
 
 Logger::Logger()
-    : m_pQueue(std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{})) {}
+    : m_pQueue(std::make_shared<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{})) {}
 
 Logger::~Logger() { stop(); }
 
@@ -120,6 +120,11 @@ QString Logger::currentThreadName() {
     if (!strName.isEmpty()) return strName;
     // 20260902 ZJH 没起名的线程用十六进制 id：至少能把同一线程的日志串起来
     return QStringLiteral("0x") + QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()), 16);
+}
+
+std::shared_ptr<BoundedQueue<LogEntry>> Logger::queue() const {
+    QMutexLocker locker(&m_mutex);
+    return m_pQueue;
 }
 
 bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
@@ -137,7 +142,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
     }
     m_nMinLevel.store(static_cast<int>(cfg.minLevel));
     m_bStopRequested.store(false);
-    m_pQueue->restart();                       // 20260902 ZJH 上次 stop 把队列关了，重开
+    queue()->restart();                       // 20260902 ZJH 上次 stop 把队列关了，重开
     m_bRunning.store(true);
     m_thread = std::thread([this] { writerLoop(); });
     return true;
@@ -146,7 +151,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
 void Logger::stop() {
     if (!m_bRunning.load()) return;
     m_bStopRequested.store(true);
-    m_pQueue->stop();                          // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
+    queue()->stop();                          // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
     if (m_thread.joinable()) m_thread.join();
     QMutexLocker locker(&m_mutex);
     if (m_pFileSink)  m_pFileSink->flush();
@@ -167,7 +172,7 @@ void Logger::log(LogLevel level, const QString& strModule, const QString& strTex
     e.strModule = strModule;
     e.strThread = currentThreadName();
     e.strText = strText;
-    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
+    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
 }
 
 void Logger::audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo) {
@@ -178,7 +183,7 @@ void Logger::audit(const QString& strUser, const QString& strWhat, const QString
     e.strThread = currentThreadName();
     e.strText = strUser + QStringLiteral(" | ") + strWhat + QStringLiteral(" | ") + strFrom + QStringLiteral(" -> ") + strTo;
     e.bAudit = true;
-    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);
+    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Logger::setMinLevel(LogLevel level) { m_nMinLevel.store(static_cast<int>(level)); }
@@ -186,18 +191,23 @@ LogLevel Logger::minLevel() const { return static_cast<LogLevel>(m_nMinLevel.loa
 
 bool Logger::flush(int nTimeoutMs) {
     if (!m_bRunning.load()) return true;
+    const std::shared_ptr<BoundedQueue<LogEntry>> pQueue = queue();
     LogEntry marker;
     marker.pFlushMarker = std::make_shared<std::promise<void>>();
     std::future<void> fut = marker.pFlushMarker->get_future();
-    if (!m_pQueue->push(std::move(marker))) return false;
-    return fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) == std::future_status::ready;
+    if (!pQueue->push(std::move(marker))) return false;
+    if (fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) != std::future_status::ready) return false;
+    // 20260902 ZJH 屏障条目本身可能被 DropOldest 挤掉：promise 被销毁时 future 也会「就绪」，但 get() 抛 broken_promise，那不算 flush 成功
+    try { fut.get(); return true; }
+    catch (const std::future_error&) { return false; }
 }
 
 void Logger::writerLoop() {
+    const std::shared_ptr<BoundedQueue<LogEntry>> pQueue = queue();   // 20260902 ZJH 运行期间队列不会被换（setQueueCapacity/resetForTests 都要求未运行），取一次就够
     // 20260902 ZJH sink 指针只在线程不跑时被替换（start/stop/addSink 都要求未运行），这里不必加锁
     while (true) {
         LogEntry e;
-        if (!m_pQueue->pop(e, 200)) {
+        if (!pQueue->pop(e, 200)) {
             if (m_bStopRequested.load()) break;   // 关闭且已取空
             continue;
         }
@@ -223,7 +233,7 @@ QStringList Logger::ringSnapshot() const {
 }
 
 quint64 Logger::droppedCount() const {
-    return m_pQueue->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
+    return queue()->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
 }
 
 void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
@@ -234,7 +244,10 @@ void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
 
 void Logger::setQueueCapacity(int nCapacity) {
     if (m_bRunning.load()) return;
-    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(nCapacity < 1 ? 1 : nCapacity, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+    QMutexLocker locker(&m_mutex);
+    // 20260902 ZJH 旧队列里没写出去的条目与它已经丢掉的都并入总丢弃数，换队列不能让账断掉
+    m_nDropped.fetch_add(static_cast<quint64>(m_pQueue->size()) + m_pQueue->stats().nDropped, std::memory_order_relaxed);
+    m_pQueue = std::make_shared<BoundedQueue<LogEntry>>(nCapacity < 1 ? 1 : nCapacity, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
 }
 
 void Logger::resetForTests() {
@@ -244,7 +257,7 @@ void Logger::resetForTests() {
     m_pRing.reset();
     m_nDropped.store(0);
     m_nMinLevel.store(static_cast<int>(LogLevel::Info));
-    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+    m_pQueue = std::make_shared<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
 }
 
 }
