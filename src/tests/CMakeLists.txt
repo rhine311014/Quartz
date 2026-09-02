@@ -13,6 +13,8 @@ add_executable(quartz_tests
     TestWorkerHost.cpp
     TestCrashGuard.cpp
     TestAbi.cpp
+    TestParamSet.cpp
+    TestResultTable.cpp
 )
 # 20260902 ZJH 改链 quartz_abi：进程唯一件的源码已迁入该 DLL，quartz_foundation 的头文件目录与 Qt6::Core 经它的 PUBLIC 链接传递过来
 target_link_libraries(quartz_tests PRIVATE quartz_abi doctest::doctest Qt6::Core)

@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 23:38 - S0-b2 Task 2：abi 契约头文件
+- **修改文件**: `src/01视觉内核/abi/`（Frame.h ToolStatus.h ParamSpec.h ParamSet.h/.cpp FieldDesc.h ResultTable.h/.cpp RunContext.h ToolContext.h ITool.h IToolRegistry.h IInferenceEngine.h ICommAccess.h ICalibView.h CMakeLists.txt）, `src/tests/CMakeLists.txt`, `src/tests/TestParamSet.cpp`, `src/tests/TestResultTable.cpp`
+- **修改类型**: 新增
+- **修改内容**: 主程序与算子共用的契约：不可变帧、状态码、参数静态声明与校验值集（钳制、缺省、奇数、枚举拒绝、JSON 往返）、输出自描述、结果表（标量/坐标系/图像/点云槽位）、运行上下文、算子接口、注册接口、推理引擎接口、通信与标定只读接口；61 项全绿
+- **关联功能**: 视觉内核契约（设计文档 §5.1–5.4、§5.7、§6.2）
+
 ### 23:27 - S0-b2 Task 1 修复：Paths 编进 abi
 - **修改文件**: `src/00工程底座/Paths.h`, `src/00工程底座/CMakeLists.txt`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestClockPaths.cpp`
 - **修改类型**: 修改
