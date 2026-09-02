@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 14:51 - S0-a Task 4：有界阻塞队列
+- **修改文件**: `src/00工程底座/BoundedQueue.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestBoundedQueue.cpp`
+- **修改类型**: 新增
+- **修改内容**: QMutex 加 QWaitCondition 的有界队列：DropOldest/DropNewest/Block 三种满队列策略、帧龄上限过期清除、推入/取出/丢弃/过期/峰值/帧龄六项统计、stop 唤醒、pop 超时用 QDeadlineTimer；新增 6 项测试，累计 13 项通过
+- **关联功能**: 工程底座（设计文档 §4.1）
+
 ### 14:43 - S0-a Task 3 修复：size() 钳到容量
 - **修改文件**: `src/00工程底座/SpscRingQueue.h`
 - **修改类型**: 修改
