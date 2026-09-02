@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-09-03]
+
+### 00:07 - S0-b2 Task 3：注册表、插件宿主与测试插件
+- **修改文件**: `cmake/QuartzToolPlugin.cmake`, `CMakeLists.txt`, `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.h`, `src/01视觉内核/PluginHost.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/plugins/`（CMakeLists.txt、fakegood/、fakebad/）, `src/tests/CMakeLists.txt`, `src/tests/TestPluginHost.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ToolRegistry（重名拒绝、锁外构造）；PluginHost（按名排序、SEH 下 LoadLibrary、逐字段指纹校验并写明原因、注册函数异常兜底、常驻绝不卸载、同文件不重复）；quartz_add_tool_plugin CMake 函数；fakegood/fakebad 两个测试插件落 testroot；66 项全绿
+- **关联功能**: 插件宿主（设计文档 §5.7）
+
 ## [2026-09-02]
 
 ### 23:38 - S0-b2 Task 2：abi 契约头文件

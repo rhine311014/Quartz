@@ -1,0 +1,11 @@
+# 20260903 ZJH 测试插件不落 plugins/tools/（那是主程序的真插件目录），落 testroot/plugins/tools/，
+# 测试把 Paths 根指到 testroot 或直接传目录
+set(QZ_TESTROOT_TOOLS "${CMAKE_BINARY_DIR}/$<CONFIG>/testroot/plugins/tools")
+quartz_add_tool_plugin(quartz_tool_fakegood
+    SOURCES fakegood/FakeTool.h fakegood/FakeTool.cpp fakegood/Plugin.cpp
+    OUTPUT_DIR ${QZ_TESTROOT_TOOLS})
+quartz_add_tool_plugin(quartz_tool_fakebad
+    SOURCES fakebad/Plugin.cpp
+    OUTPUT_DIR ${QZ_TESTROOT_TOOLS})
+# 20260903 ZJH 只编 quartz_tests 也要把两个插件带上，否则 TestPluginHost 找不到 DLL
+add_dependencies(quartz_tests quartz_tool_fakegood quartz_tool_fakebad)

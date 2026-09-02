@@ -42,9 +42,10 @@ target_link_libraries(halcon::cppxl INTERFACE
     "${HALCON_ROOT}/lib/x64-win64/halconxl.lib")
 message(STATUS "HALCON: ${HALCON_ROOT}")
 
-include(cmake/QuartzToolPlugin.cmake OPTIONAL)
+include(cmake/QuartzToolPlugin.cmake)
 
 enable_testing()
 add_subdirectory(src/00工程底座)
 add_subdirectory(src/01视觉内核/abi)
+add_subdirectory(src/01视觉内核)
 add_subdirectory(src/tests)
