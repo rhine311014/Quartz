@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 01:56 - S0-b2 收尾修正：README 无头退出码说明
+- **修改文件**: `README.md`
+- **修改类型**: 修改
+- **修改内容**: 无头模式退出码说明改为与代码一致（0 正常、1 参数错、2 HALCON 自检失败、3 等帧超时、4 相机失败）
+- **关联功能**: S0-b2 收尾
+
 ### 01:50 - S0-b2 收尾：验收记录与状态同步
 - **修改文件**: `docs/验收记录-S0b2.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/02引擎/README.md`, `src/03相机/README.md`, `src/06检测工具/README.md`, `src/09界面/README.md`, `src/10应用/README.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`
 - **修改类型**: 新增 / 修改
