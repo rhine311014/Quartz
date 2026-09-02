@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 21:39 - 终审四条回写 spec
+- **修改文件**: `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `HANDOFF.md`, `docs/验收记录-S0b1.md`, `.gitignore`
+- **修改类型**: 修改
+- **修改内容**: spec §3 依赖表把 foundation 拆成值语义件与进程唯一件，Logger/Watchdog/CrashGuard 的实例访问器改由 quartz_abi.dll 导出；§4.4 写明工作线程入口自动装 terminate 处理器、Terminated 之后进程视为已死、宿主一次性与 invoke 契约；§4.5 写明 MSVC set_terminate 每线程语义、钩子清单、堆损坏 __fastfail 只能外部守护兜底、崩溃线程限时取锁；§9 停止协议改为排队投递 quit 并固定停机顺序与单例泄漏；§10 进程级一行同步。HANDOFF 勾掉回写待办；验收记录注明已回写；.gitignore 忽略 Playwright 抓取目录
+- **关联功能**: 架构设计（S0-b1 终审回写）
+
 ### 21:31 - S0-b1 终审复审收尾：残余记录与时间纠正
 - **修改文件**: `DEVLOG.md`, `docs/验收记录-S0b1.md`
 - **修改类型**: 修改

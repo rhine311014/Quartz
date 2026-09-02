@@ -1,7 +1,7 @@
 # Quartz 架构设计
 
 > 日期：2026-09-02
-> 状态：待用户审阅（审阅通过后进入实施计划）
+> 状态：S0-a、S0-b1 已按本文实施；2026-09-02 S0-b1 终审后回写 §3、§4.4、§4.5、§9、§10（进程唯一件经 abi 导出、每线程 terminate 处理器、停机顺序与单例泄漏、Terminated 出口）
 > 作者：ZJH（与 Claude 协作）
 > 蓝本：公众号「先瞳编码」《工业视觉45课时高阶教程》的三阶段分层与第一阶段 10 个基础件
 
@@ -89,17 +89,20 @@ Quartz 是一款从零设计的工业机器视觉检测软件：HALCON 为核、
 
 | 包 | 库 | 允许依赖 | 禁止 |
 |---|---|---|---|
-| foundation | `quartz_foundation` 静态库 | C++20 标准库、QtCore | HALCON、OpenCV、QtGui、QtWidgets |
+| foundation 值语义件 | `quartz_foundation` 静态库：队列、池、Clock、Paths | C++20 标准库、QtCore | HALCON、OpenCV、QtGui、QtWidgets |
+| foundation 进程唯一件 | `Logger`、`Watchdog`、`CrashGuard` 三个单例：代码在 foundation，**实例访问器由 `quartz_abi.dll` 导出** | 同上 | 插件直接链接静态库里的单例（每个 DLL 会各来一份） |
 | abi | `quartz_abi.dll` 共享库 | foundation、QtCore、HALCON | QtGui、QtWidgets、vision 的任何内部件 |
 | vision | `quartz_vision` 静态库 | abi、foundation、QtCore、QtNetwork、HALCON、OpenCV | QtGui、QtWidgets |
-| tool 插件 | `quartz_tool_<名字>.dll` 每算子一个 | abi、foundation、QtCore、HALCON、OpenCV | vision 内部件、QtWidgets |
+| tool 插件 | `quartz_tool_<名字>.dll` 每算子一个 | abi、foundation（仅值语义件）、QtCore、HALCON、OpenCV | vision 内部件、QtWidgets、foundation 的单例（经 abi 取） |
 | camera 插件 | `quartz_cam_<品牌>.dll` 每品牌一个 | 厂商 SDK、C 运行时 | Qt、HALCON（C-ABI，不认识主程序类型） |
 | adapter + ui | `quartz_ui` 静态库 | vision、abi、QtGui、QtWidgets | 直接调 HALCON 绘图算子 |
 | app | `quartz.exe` | 全部 | — |
 
 **为什么要有 `quartz_abi.dll`**：算子 DLL 与主程序之间来回传的是 `ITool`、`ResultTable`、`Frame`、`ParamSpec` 这些 C++ 对象。凡是跨 DLL 边界的类型，其代码必须只存在一份，否则两边各带一份 `ResultTable` 的实现，静态成员与内存分配器就会分裂。所以把「契约」单独做成共享库，主程序、全部算子 DLL、测试都链接同一个 `quartz_abi.dll`。`quartz_vision` 只装主程序自己用的东西（引擎、流程、工位、方案、设备宿主、主从），算子看不见它。
 
-算子不再靠静态注册对象自注册，而是由 DLL 导出注册函数（见 §5.7），所以各库都用普通静态库即可。
+**进程唯一件也走 abi**（2026-09-02 S0-b1 终审回写）：`Logger`、`Watchdog`、`CrashGuard` 是进程唯一的单例，而 `quartz_foundation` 是静态库。插件 DLL 若直接链接它，每个 DLL 里都会构造出自己的一份 Logger（第二条写线程、第二个滚动文件 sink 互相给同一个 `quartz.log` 改名）、自己的一份 Watchdog（插件登记的 worker 界面永远看不见）。规则：这三个类的 `instance()` 访问器与 `CrashGuard::installForCurrentThread()` 由 `quartz_abi.dll` 用 `QUARTZ_ABI_API` 导出，foundation 里的单例定义只被 abi 链接一次；主程序与全部插件都经 abi 的导出符号取到同一实例；`QZ_LOG*` 宏展开到 abi 导出的访问器。S0-b2 落地，插件模板与指纹校验按此写。
+
+算子不再靠静态注册对象自注册，而是由 DLL 导出注册函数（见 §5.7），所以除 abi 外各库都用普通静态库即可。
 
 ---
 
@@ -160,12 +163,14 @@ public:
 
 ### 4.4 WorkerHost
 
-Worker 对象加 `moveToThread` 的固定套路封装为一个类：`start()` 起线程并在线程内调 `onStarted()`；`stop()` 走标志位、`quit()`、`wait(3000)`、超时 `terminate()` 并记 Fatal 日志。跨线程调用一律 `QMetaObject::invokeMethod` 队列投递；worker 内创建的 `QTimer` 必须在 `onStarted()` 里创建。每个 worker 循环内调用 `Watchdog::beat(strName)`。
+Worker 对象加 `moveToThread` 的固定套路封装为一个类：`start()` 起线程并在线程内调 `onStarted()`；`stop()` 走标志位、排队投递 `onStopping()` 与 `quit()`、`wait(3000)`、超时 `terminate()` 并记 Fatal 日志。跨线程调用一律 `QMetaObject::invokeMethod` 队列投递；worker 内创建的 `QTimer` 必须在 `onStarted()` 里创建。每个 worker 循环内调用 `Watchdog::beat(strName)`。
+
+2026-09-02 S0-b1 终审回写：工作线程入口自动装每线程 terminate 处理器（`CrashGuard::installForCurrentThread()`，见 §4.5），线程 `run()` 顶层捕获逃逸异常：记 Fatal、flush，再 rethrow 让崩溃守卫写 dump（异常不穿线程，但也不吞）。`stop()` 返回 `Terminated` 之后进程视为已死：被终止线程持有的锁与资源不会释放，worker 对象故意弃置不释放；应用层必须写遗言、通知外部守护并退出进程，不得若无其事继续跑。宿主一次性：`stop()` 之后 `start()` 返回 false；`invoke()`/`worker()` 任意线程可调，`stop()` 开始后分别返回 false / nullptr，worker 不得自行退出线程。
 
 ### 4.5 Logger、CrashGuard、Watchdog
 
 - `Logger`：级别 Trace/Debug/Info/Warn/Error/Fatal；每条带模块名与线程名；三个 sink：滚动文件（10 MB × 20）、界面环形缓冲（2000 行）、审计文件（只记「谁在何时把什么从 A 改成 B」）。日志写入走独立线程的队列，调用方不阻塞。
-- `CrashGuard`：`SetUnhandledExceptionFilter` 加 `std::set_terminate`；崩溃时写 minidump、最后 200 行日志、当前方案名与版本、各线程最近一次心跳时间到 `logs/crash/`。不做进程内自动重启，交给外部守护。
+- `CrashGuard`：`SetUnhandledExceptionFilter`（进程级）加 `std::set_terminate`。**MSVC 上 `set_terminate` 是每线程的**：只在调用它的线程生效，别的线程里逃逸的异常走 `__fastfail`（0xC0000409），连 UEF 都不触发，既无 dump 也无遗言。所以 `install()` 只管主线程，每条线程必须调 `installForCurrentThread()`：foundation 自己起的线程（日志写线程、看门狗巡检线程、WorkerHost 工作线程）在入口自动装，应用另起的线程自己装。钩子清单 S1 再补 `_set_purecall_handler` 与 `_set_invalid_parameter_handler`；Windows 8 起堆损坏直接 `__fastfail`，任何用户态钩子拦不住，只能靠外部守护进程加 WER LocalDumps 兜底。崩溃时写 minidump、最后 200 行日志、当前方案名与版本、各线程最近一次心跳时间到 `logs/crash/`，遗言原因附上 `std::current_exception()` 的 `what()`；崩溃线程读日志环形缓冲与看门狗快照只用限时 `tryLock`（200 ms），拿不到写占位，绝不在崩溃线程上等锁。不做进程内自动重启，交给外部守护。
 - `Watchdog`：每个 worker 登记期望周期；监视线程每 500 毫秒巡检，超过 3 倍周期记 Warn，超过 10 倍升报警并通知界面。
 
 ---
@@ -573,7 +578,7 @@ public:
 | 日志 | 1 | 1 | 写 sink |
 | UI | 1 | 0 或 1 | 只显示，按定时器降频 |
 
-HALCON 自动并行线程数按预算分配：`工位数 × 每工位线程数 ≈ 物理核数`，`HalconEngine` 在每条工位线程起始时设置。worker 内禁止任何 HALCON 绘图算子，由构建期脚本扫描源码兜底。停止协议固定为标志位、`quit`、`wait(3000)`、最后 `terminate` 并记 Fatal。
+HALCON 自动并行线程数按预算分配：`工位数 × 每工位线程数 ≈ 物理核数`，`HalconEngine` 在每条工位线程起始时设置。worker 内禁止任何 HALCON 绘图算子，由构建期脚本扫描源码兜底。停止协议固定为标志位、排队投递 `onStopping` 与 `quit`（`quit` 必须作为第二个排队任务投给 worker：直接在调用线程 `quit()` 会让事件循环先查中断标志退出，`onStopping` 必丢）、`wait(3000)`、最后 `terminate` 并记 Fatal。进程停机顺序固定（2026-09-02 终审回写）：应用先停全部 WorkerHost，再 `shutdownFoundation()`（Watchdog → Logger，日志最后停以便停机日志落盘），CrashGuard 不停；`Logger`、`Watchdog` 单例与崩溃配置故意泄漏、永不析构，进程退出不依赖静态析构顺序，因为崩溃处理器与巡检线程可能在静态析构期还在用它们。
 
 ---
 
@@ -583,7 +588,7 @@ HALCON 自动并行线程数按预算分配：`工位数 × 每工位线程数 �
 |---|---|
 | 算子级 | 返回 `ToolStatus`，`HException` 在算子内转状态；判定三值 OK / NG / 缺值 |
 | 工位级 | 连续失败计数、NG 连击报警、相机超时策略、AI 缺值降级开关、队列过期清除 |
-| 进程级 | `CrashGuard` 转储、`Watchdog` 心跳、审计日志独立、启动自检（HALCON 授权、相机运行时目录、端口占用） |
+| 进程级 | `CrashGuard` 转储（每线程 terminate 处理器，§4.5）、`Watchdog` 心跳、审计日志独立、启动自检（HALCON 授权、相机运行时目录、端口占用）、固定停机顺序与单例泄漏（§9）、`Terminated` 之后退出进程（§4.4）；用户态拦不住的堆损坏 `__fastfail` 由外部守护进程加 WER LocalDumps 兜底 |
 
 ---
 
