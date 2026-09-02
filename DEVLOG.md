@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 19:46 - S0-b1 Task 4：崩溃守卫 CrashGuard
+- **修改文件**: `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestMain.cpp`, `src/tests/TestCrashGuard.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: SetUnhandledExceptionFilter 与 std::set_terminate 落到同一处：时间戳目录里先写 minidump（DbgHelp，带间接引用内存与线程信息）再写遗言（原因、时间、上下文、看门狗快照、最后 200 行日志）；关系统错误弹框（补 SEM_NOOPENFILEERRORBOX，见任务报告偏差记录）；TestMain 加 --crash-child 子进程模式；新增 3 项测试（1 进程内 2 真崩子进程），累计 51 项通过
+- **关联功能**: 工程底座（设计文档 §4.5）
+
 ### 19:33 - S0-b1 Task 3 修复：WorkerHost 启停锁、终止泄漏、一次性
 - **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/tests/TestWorkerHost.cpp`
 - **修改类型**: 修改
