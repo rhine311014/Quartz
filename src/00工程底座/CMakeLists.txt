@@ -12,6 +12,8 @@ add_library(quartz_foundation STATIC
     ByteBlockPool.cpp
     Logger.h
     Logger.cpp
+    Watchdog.h
+    Watchdog.cpp
 )
 # 20260902 ZJH PUBLIC：让使用者 #include "Foundation.h" 直接命中，不必在 include 里写中文目录名
 target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

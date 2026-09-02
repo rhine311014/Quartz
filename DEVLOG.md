@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 18:29 - S0-b1 Task 2：线程心跳看门狗 Watchdog
+- **修改文件**: `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestWatchdog.cpp`
+- **修改类型**: 新增
+- **修改内容**: 登记期望周期、beat、监视线程分片睡巡检、沉默 3 倍 Warn 10 倍 Alarm 只升不降、beat 恢复 Ok、状态变化记日志并锁外回调、快照；新增 5 项测试，累计 42 项通过
+- **关联功能**: 工程底座（设计文档 §4.5）
+
 ### 18:20 - S0-b1 Task 1 修复：flush 屏障误报与换队列竞争
 - **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/tests/TestLogger.cpp`
 - **修改类型**: 修改
