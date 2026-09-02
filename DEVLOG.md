@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 17:30 - 配置远程仓库与行尾规则
+- **修改文件**: `.gitattributes`
+- **修改类型**: 新增
+- **修改内容**: GitHub 私有仓库 rhine311014/Quartz 设为 origin，main 跟踪 origin/main（未推送，由用户推送）；`.gitattributes` 仓库内统一 LF，ps1/bat/cmd 保持 CRLF，图片与模板文件标为 binary
+- **关联功能**: 仓库配置
+
 ### 17:11 - S0-a 收尾：残余 Minor 记录与计数同步
 - **修改文件**: `docs/验收记录-S0a.md`, `HANDOFF.md`
 - **修改类型**: 修改

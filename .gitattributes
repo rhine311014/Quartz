@@ -1,0 +1,15 @@
+# 20260902 ZJH 仓库内一律存 LF，检出时按 text=auto 由本机决定，消掉每次提交的「LF will be replaced by CRLF」噪声
+* text=auto
+
+# 20260902 ZJH PowerShell 与批处理脚本保持 CRLF：PowerShell 5.1 对 LF 脚本偶有解析问题
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 20260902 ZJH 二进制资源不做任何换行转换
+*.ico binary
+*.png binary
+*.jpg binary
+*.bmp binary
+*.shm binary
+*.hdl binary
