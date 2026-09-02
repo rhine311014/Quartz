@@ -24,7 +24,8 @@ WorkerHost::~WorkerHost() {
 }
 
 bool WorkerHost::start() {
-    if (m_bStarted || !m_pWorker) return false;
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 无锁「先查再改」两边都过检查，会给还在跑的 QThread 重新 moveToThread/接线
+    if (m_bStarted.load() || m_bUsedUp.load() || !m_pWorker) return false;   // 20260902 ZJH 运行中、已用过、或没有 worker 都拒绝
     m_pWorker->moveToThread(&m_thread);
     // 20260902 ZJH started 在工作线程里发，直连即在工作线程执行 onStarted；finished 也在工作线程里发，
     // deleteLater 投到本线程队列，QThread 收尾时处理 DeferredDelete，worker 在自己的线程里死
@@ -32,13 +33,14 @@ bool WorkerHost::start() {
     QObject::connect(&m_thread, &QThread::finished, m_pWorker.data(), &QObject::deleteLater);
     m_pOwnedBeforeStart = nullptr;
     if (m_nHeartbeatPeriodMs > 0) Watchdog::instance().registerWorker(m_strName, m_nHeartbeatPeriodMs);
-    m_bStarted = true;
+    m_bStarted.store(true);
     m_thread.start();
     return true;
 }
 
 StopResult WorkerHost::stop(int nTimeoutMs) {
-    if (!m_bStarted || !m_thread.isRunning()) return StopResult::NotRunning;
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会双重 wait/terminate 同一线程
+    if (!m_bStarted.load() || !m_thread.isRunning()) return StopResult::NotRunning;
     if (m_pWorker) {
         m_pWorker->requestStop();
         // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备），走队列投递
@@ -58,17 +60,23 @@ StopResult WorkerHost::stop(int nTimeoutMs) {
     }
     StopResult result = StopResult::Clean;
     if (!m_thread.wait(QDeadlineTimer(nTimeoutMs))) {
-        QZ_LOGF("WorkerHost", QStringLiteral("%1 在 %2 ms 内未退出，强制终止").arg(m_strName).arg(nTimeoutMs));
+        QZ_LOGF("WorkerHost", QStringLiteral("%1 在 %2 ms 内未退出，强制终止，worker 对象弃置不释放").arg(m_strName).arg(nTimeoutMs));
         m_thread.terminate();            // 20260902 ZJH 最后手段：线程里持有的锁与资源都不会释放，所以先记 Fatal
         m_thread.wait();
+        // 20260902 ZJH 被 TerminateThread 杀掉的线程不会再跑事件循环：finished→deleteLater 投进它的队列永远不执行。
+        // 这里也不能代它 delete：析构可能去等它死前持有的锁、去停归属于死线程的定时器。所以 worker 对象故意弃置不释放，
+        // 进程随后本就该重启（Fatal 已记）；清掉指针是为了不让 invoke/start 再碰它
+        m_pWorker.clear();
         result = StopResult::Terminated;
     }
+    // 20260902 ZJH 故意等线程真正结束后再注销：停机期间 worker 若真卡死，看门狗照样能报，不提前把它藏起来
     if (m_nHeartbeatPeriodMs > 0) Watchdog::instance().unregisterWorker(m_strName);
-    m_bStarted = false;
+    m_bStarted.store(false);
+    m_bUsedUp.store(true);   // 20260902 ZJH 一次性：线程结束后 worker 已释放或已弃置，这个宿主不能再 start
     return result;
 }
 
-bool WorkerHost::isRunning() const { return m_bStarted && m_thread.isRunning(); }
+bool WorkerHost::isRunning() const { return m_bStarted.load() && m_thread.isRunning(); }
 
 bool WorkerHost::invoke(std::function<void()> fn) {
     if (!isRunning() || !m_pWorker || !fn) return false;

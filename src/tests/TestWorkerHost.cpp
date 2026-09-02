@@ -77,6 +77,7 @@ TEST_CASE("WorkerHost: stop 先在工作线程跑 onStopping，再结束线程�
     CHECK(host.worker() == nullptr);
     CHECK_FALSE(host.isRunning());
     CHECK(host.stop() == StopResult::NotRunning);
+    CHECK_FALSE(host.start());   // 20260902 ZJH 一次性宿主：stop 后不能再 start
 }
 
 TEST_CASE("WorkerHost: invoke 把函数投递到工作线程执行") {
@@ -112,6 +113,9 @@ TEST_CASE("WorkerHost: 不响应的 worker 超时被强制终止") {
     QThread::msleep(80);                        // 20260902 ZJH 让长睡眠已经开始
     CHECK(host.stop(200) == StopResult::Terminated);
     CHECK_FALSE(host.isRunning());
+    CHECK(host.worker() == nullptr);   // 20260902 ZJH 被终止的 worker 已弃置，指针清空
+    CHECK_FALSE(host.start());         // 20260902 ZJH 一次性宿主
+    // 20260902 ZJH 故意不断言 bDestroyed：被 terminate 的线程不会跑析构，worker 是有意泄漏的
 }
 
 TEST_CASE("WorkerHost: 从未 start 的宿主析构时自己删 worker") {

@@ -1,4 +1,5 @@
 #pragma once
+#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -35,8 +36,8 @@ enum class StopResult { NotRunning, Clean, Terminated };
 // 20260902 ZJH Worker 加 QThread 的固定套路（设计文档 §4.4）：
 // start = moveToThread、started→onStarted、登记看门狗；
 // stop  = 置停止标志、队列投递 onStopping、quit、wait(超时)、超时 terminate 并记 Fatal。
-// worker 由 finished→deleteLater 在工作线程末尾释放，宿主只通过 QPointer 观察它。
-// 一个宿主只能 start 一次；不可拷贝不可移动
+// worker 由 finished→deleteLater 在工作线程末尾释放，宿主只通过 QPointer 观察它；被强制终止时不释放（故意弃置，见 stop）。
+// 一个宿主只能 start 一次；不可拷贝不可移动（stop 后 start 返回 false，由 m_bUsedUp 保证）
 class WorkerHost {
 public:
     explicit WorkerHost(std::unique_ptr<WorkerBase> pWorker, int nHeartbeatPeriodMs = 0);
@@ -55,7 +56,9 @@ private:
     WorkerBase*          m_pOwnedBeforeStart = nullptr;   // 20260902 ZJH start 之前归我们；start 之后交给线程末尾的 deleteLater
     const QString        m_strName;
     const int            m_nHeartbeatPeriodMs;
-    bool                 m_bStarted = false;
+    std::atomic<bool>    m_bStarted{false};
+    std::atomic<bool> m_bUsedUp{false};   // 20260902 ZJH stop 过一次就置 true：宿主一次性，见 Finding 3 的原因
+    mutable QMutex    m_lifeMutex;        // 20260902 ZJH 只管 start/stop 的先后，不进 isRunning/worker/thread/invoke：工作线程经 invoke 可能回调宿主，stop 持锁 wait 时若那些函数也要这把锁就死锁
 };
 
 }

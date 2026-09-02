@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 19:33 - S0-b1 Task 3 修复：WorkerHost 启停锁、终止泄漏、一次性
+- **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/tests/TestWorkerHost.cpp`
+- **修改类型**: 修改
+- **修改内容**: start/stop 加独立生命周期互斥 m_lifeMutex，m_bStarted 改原子；被 terminate 的 worker 不会再执行 deleteLater，改为故意弃置并清空指针（不代它 delete，析构可能等死线程的锁）；宿主一次性，stop 后 start 由 m_bUsedUp 拒绝；测试补断言
+- **关联功能**: 工程底座（设计文档 §4.4 §9）
+
 ### 18:57 - S0-b1 Task 3：线程宿主 WorkerHost
 - **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestWorkerHost.cpp`
 - **修改类型**: 新增
