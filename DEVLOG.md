@@ -2,25 +2,31 @@
 
 ## [2026-09-02]
 
+### 21:31 - S0-b1 终审复审收尾：残余记录与时间纠正
+- **修改文件**: `DEVLOG.md`, `docs/验收记录-S0b1.md`
+- **修改类型**: 修改
+- **修改内容**: 终审修复三条目的时间按实际提交时间纠正（21:11 / 21:14 / 21:18），恢复最新在上；验收记录补复审提出的三条遗留（DEVLOG 时间、invoke 守卫改动、worker 自行退出时的析构窗口）。范围内复审结论：全部修复、可合并，53 项全绿零警告
+- **关联功能**: 工程底座 S0-b1 收尾
+
 ### 21:24 - S0-b1 终审收尾：计划后记与提交号补齐
 - **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`, `docs/验收记录-S0b1.md`, `HANDOFF.md`
 - **修改类型**: 修改
 - **修改内容**: 计划末尾追加「执行后记」说明终审修复三提交与未回写代码块的约定；验收记录与 HANDOFF 里第三提交的占位改为 6b1541f，Important 计数改为 6 条（I1 留待 S0-b2）
 - **关联功能**: 工程底座 S0-b1 收尾
 
-### 21:40 - S0-b1 终审修复 C：计时余量、并发压测与文档同步
+### 21:18 - S0-b1 终审修复 C：计时余量、并发压测与文档同步
 - **修改文件**: `src/tests/TestWatchdog.cpp`, `src/tests/TestLogger.cpp`, `src/tests/TestCrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `README.md`, `docs/验收记录-S0b1.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改
 - **修改内容**: 终审 M2：看门狗计时用例周期改 100 ms、睡 450/800 ms，三处阈值相关数字一致调整，余量从 15 ms 放宽到 150/250 ms。终审 M8：Recorder 声明提到 DogFixture 之前，回调捕获的引用不再先于回调清除而悬空。终审 M7：新增「Logger: 多线程并发投递，账目平衡」，8 线程 × 2000 行，断言写出行数 + droppedCount == 16000 且无空行。终审 M4：Logger.h/.cpp、CrashGuard.h/.cpp、TestLogger.cpp、TestCrashGuard.cpp 的独立注释补齐 20260902 ZJH 前缀。文档：README 状态与 RESULT 行改 53 并写明停机顺序；验收记录补第 10/11 项、新增「终审修复」表与「待回写 spec」四条、遗留第 6 条标记已修、补遗留 14–16；HANDOFF 加 spec 回写待办。53 项全绿，零警告
 - **关联功能**: 工程底座 S0-b1 终审收尾
 
-### 21:26 - S0-b1 终审修复 B：日志启停互斥、滚动失败退化、宿主指针锁
+### 21:14 - S0-b1 终审修复 B：日志启停互斥、滚动失败退化、宿主指针锁
 - **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`
 - **修改类型**: 修改
 - **修改内容**: 终审 I2：Logger 加独立 m_lifeMutex 串行化 start/stop（不与 m_mutex 合并，stop 持锁 join 写线程而写线程要 m_mutex），resetForTests 保持先 stop 再取 m_mutex 的串行顺序。终审 I6：rotate() 判 rename(base.log→.1.log) 返回值，失败改以 Truncate 重开当前文件保住磁盘上限，qWarning 只报一次并置 m_bRotateBroken，坏着时每 100 次超限写才重试；openCurrent 失败计数经 openFailureCount() 暴露。终审 I5：WorkerHost 加只护指针的 m_ptrMutex，invoke 在锁内查指针并投递、worker() 锁内读、stop 开头锁内取走并清空指针（绝不跨 wait 持有），头文件写明 stop 开始后 invoke 返回 false、worker 返回 nullptr。终审 M1：worker 自行退出时 stop 也注销看门狗、清指针并置 usedUp，不再留下幽灵 worker。52 项全绿，零警告
 - **关联功能**: 工程底座（设计文档 §4.4 §4.5）
 
-### 21:12 - S0-b1 终审修复 A：崩溃守卫每线程处理器与线程顶层兜底
+### 21:11 - S0-b1 终审修复 A：崩溃守卫每线程处理器与线程顶层兜底
 - **修改文件**: `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/00工程底座/Foundation.h`, `src/00工程底座/Foundation.cpp`, `src/tests/TestMain.cpp`, `src/tests/TestCrashGuard.cpp`
 - **修改类型**: 新增 / 修改
 - **修改内容**: 终审 C1：MSVC 的 std::set_terminate 是每线程的，加 CrashGuard::installForCurrentThread()（无条件、幂等），日志写线程、看门狗巡检线程、WorkerHost 工作线程入口各装一次，处理器开头未 install 即 abort；遗言原因附上异常 what()；头文件契约改正（UEF 进程级、terminate 每线程）。终审 I3：写线程 sink 派发、巡检线程循环体、看门狗回调各加顶层 try/catch（写线程只计数不记日志，避免自激），WorkerHost 改用重写 run() 的 HostThread 子类，捕获后记 Fatal、flush 再 rethrow。终审 I4：Logger/Watchdog 单例与崩溃配置改故意泄漏，新增 shutdownFoundation()（看门狗 → 日志），TestMain 跑完 doctest 后调用；新增 thread-throw 子进程模式与用例，累计 52 项通过
