@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <exception>
+#include <mutex>
 #include <string>
 #include <windows.h>
 #include <dbghelp.h>
@@ -19,6 +20,7 @@ namespace {
 CrashGuardConfig  g_cfg;
 std::atomic<bool> g_bInstalled{false};
 std::atomic<bool> g_bHandling{false};   // 20260902 ZJH 崩溃处理里再崩就直接放行，避免递归
+std::mutex        g_installMutex;   // 20260902 ZJH 只串行化 configure/install 这两个写方；崩溃路径读 g_cfg 不加锁，靠下面的启动契约保证
 
 QString effectiveCrashDir() {
     return g_cfg.strCrashDir.isEmpty() ? Paths::logs() + QStringLiteral("/crash") : g_cfg.strCrashDir;
@@ -44,6 +46,7 @@ QString writeDumpInto(const QString& strDir, EXCEPTION_POINTERS* pEx, const QStr
     const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpScanMemory | MiniDumpWithThreadInfo);
     const BOOL bOk = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, type, pEx ? &mei : nullptr, nullptr, nullptr);
     CloseHandle(hFile);
+    if (!bOk) DeleteFileW(wstrPath.c_str());   // 20260902 ZJH 写 dump 失败留下的 0 字节文件只会误导事后分析，删掉
     return bOk ? strPath : QString();
 }
 
@@ -57,14 +60,24 @@ QString writeLastWordsInto(const QString& strDir, const QString& strReason) {
     s += QStringLiteral("context: ") + (g_cfg.contextProvider ? g_cfg.contextProvider() : QStringLiteral("(none)")) + QStringLiteral("\n");
     s += QStringLiteral("threads (watchdog):\n");
     const qint64 nNow = nowUs();
-    for (const Watchdog::WorkerStatus& w : Watchdog::instance().snapshot()) {
-        s += QStringLiteral("  %1 period=%2ms silent=%3ms state=%4\n")
-                 .arg(w.strName).arg(w.nPeriodMs).arg((nNow - w.nLastBeatUs) / 1000).arg(QLatin1String(Watchdog::stateName(w.state)));
+    QVector<Watchdog::WorkerStatus> vecWorkers;
+    // 20260902 ZJH 限时 200 ms：崩溃线程若正持有看门狗的锁，普通 snapshot 会把自己锁死，这里宁可少一段信息
+    if (Watchdog::instance().trySnapshot(vecWorkers, 200)) {
+        for (const Watchdog::WorkerStatus& w : vecWorkers) {
+            s += QStringLiteral("  %1 period=%2ms silent=%3ms state=%4\n")
+                     .arg(w.strName).arg(w.nPeriodMs).arg((nNow - w.nLastBeatUs) / 1000).arg(QLatin1String(Watchdog::stateName(w.state)));
+        }
+    } else {
+        s += QStringLiteral("  (unavailable: watchdog lock held, maybe by the crashing thread)\n");
     }
     s += QStringLiteral("last log lines:\n");
-    const QStringList ring = Logger::instance().ringSnapshot();
-    const qsizetype nFrom = ring.size() > 200 ? ring.size() - 200 : 0;
-    for (qsizetype i = nFrom; i < ring.size(); ++i) s += QStringLiteral("  ") + ring[i] + QStringLiteral("\n");
+    QStringList ring;
+    if (Logger::instance().tryRingSnapshot(ring, 200)) {   // 20260902 ZJH 同上：写线程在 RingSink::write 里崩时不能再等它的锁
+        const qsizetype nFrom = ring.size() > 200 ? ring.size() - 200 : 0;
+        for (qsizetype i = nFrom; i < ring.size(); ++i) s += QStringLiteral("  ") + ring[i] + QStringLiteral("\n");
+    } else {
+        s += QStringLiteral("  (unavailable: logger lock held, maybe by the crashing thread)\n");
+    }
     f.write(s.toUtf8());
     f.close();
     return strPath;
@@ -90,10 +103,19 @@ LONG WINAPI unhandledFilter(EXCEPTION_POINTERS* pEx) {
 
 }
 
-void CrashGuard::configure(const CrashGuardConfig& cfg) { g_cfg = cfg; }
+void CrashGuard::configure(const CrashGuardConfig& cfg) {
+    std::lock_guard<std::mutex> lock(g_installMutex);
+    if (g_bInstalled.load()) {   // 20260902 ZJH 装好钩子后配置冻结：崩溃线程无锁读 g_cfg，此后再改就是数据竞争
+        QZ_LOGW("CrashGuard", QStringLiteral("configure() after install() ignored"));
+        return;
+    }
+    g_cfg = cfg;
+}
 
 bool CrashGuard::install(const CrashGuardConfig& cfg, QString* pErr) {
-    configure(cfg);
+    std::lock_guard<std::mutex> lock(g_installMutex);
+    if (g_bInstalled.load()) return true;   // 20260902 ZJH 幂等：钩子只装一次，重复调用直接成功
+    g_cfg = cfg;   // 20260902 ZJH 不经 configure()：std::mutex 不可重入，这里已经持有 g_installMutex
     if (!Paths::ensureDir(effectiveCrashDir(), pErr)) return false;
     // 20260902 ZJH 关掉系统的错误弹框：无人值守的产线机器上一个弹框等于挂死。
     // 20260902 ZJH 控制器裁定补充 SEM_NOOPENFILEERRORBOX：子进程崩溃现场如果连打开文件都失败，

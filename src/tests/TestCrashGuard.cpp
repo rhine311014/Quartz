@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QUuid>
 
@@ -17,6 +18,11 @@ QString makeTempDir(const QString& strTag) {
     QDir().mkpath(s);
     return s;
 }
+// 20260902 ZJH REQUIRE 失败会直接跳出用例，靠最后一行 removeRecursively 清理就会漏；用析构兜底
+struct TempDirGuard {
+    QString strDir;
+    ~TempDirGuard() { QDir(strDir).removeRecursively(); }
+};
 QStringList findFiles(const QString& strDir, const QString& strSuffix) {
     QStringList lst;
     QDirIterator it(strDir, QDir::Files, QDirIterator::Subdirectories);
@@ -40,6 +46,7 @@ QString readAll(const QString& strPath) {
 
 TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最后 200 行日志") {
     const QString strDir = makeTempDir("lastwords");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 中途失败也不留目录
     Logger::instance().resetForTests();
     LoggerConfig c; c.strDir = strDir + "/logs"; c.nRingCapacity = 300;
     REQUIRE(Logger::instance().start(c));
@@ -62,29 +69,30 @@ TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最
     CHECK_FALSE(all.contains("line49\n"));            // 只留最后 200 行
     Logger::instance().resetForTests();
     Watchdog::instance().resetForTests();
-    QDir(strDir).removeRecursively();
 }
 
 TEST_CASE("CrashGuard: 子进程访问违例产生 minidump 与遗言") {
     const QString strDir = makeTempDir("av");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 中途失败也不留目录
     const int nExit = runCrashChild(strDir, "av");
     CHECK(nExit != 99);
     CHECK(findFiles(strDir, ".dmp").size() == 1);
+    CHECK(QFileInfo(findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     const QString all = readAll(words[0]);
     CHECK(all.contains("unhandled exception 0xc0000005"));
     CHECK(all.contains("context: recipe=demo v1"));
-    QDir(strDir).removeRecursively();
 }
 
 TEST_CASE("CrashGuard: 子进程 std::terminate 产生 minidump 与遗言") {
     const QString strDir = makeTempDir("terminate");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 中途失败也不留目录
     const int nExit = runCrashChild(strDir, "terminate");
     CHECK(nExit == 3);
     CHECK(findFiles(strDir, ".dmp").size() == 1);
+    CHECK(QFileInfo(findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     CHECK(readAll(words[0]).contains("reason: std::terminate"));
-    QDir(strDir).removeRecursively();
 }

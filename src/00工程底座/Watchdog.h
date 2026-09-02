@@ -33,6 +33,7 @@ public:
     bool isRunning() const;
     State stateOf(const QString& strName) const;                 // 20260902 ZJH 未登记返回 Ok
     QVector<WorkerStatus> snapshot() const;
+    bool trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false
     void setCallback(Callback cb);                               // 20260902 ZJH 状态变化时调用（巡检线程或 beat 的调用线程），回调里不能调 stop()：那会让轮询线程 join 自己
     void checkNow();                                             // 20260902 ZJH 立即巡检一次（测试与崩溃守卫用）
     void resetForTests();                                        // 20260902 ZJH stop + 清空登记与回调

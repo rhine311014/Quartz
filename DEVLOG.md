@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 20:16 - S0-b1 Task 4 修复：崩溃路径限时取锁与安装守卫
+- **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/tests/TestCrashGuard.cpp`
+- **修改类型**: 修改
+- **修改内容**: 崩溃线程读日志环形缓冲与看门狗快照改为 200 ms 限时 tryLock（trySnapshot/tryRingSnapshot），崩溃线程自己持锁时不再挂死；configure/install 串行化并在 install 后冻结配置，install 幂等；dump 写失败删空文件，测试断言 .dmp 大小 > 0；测试临时目录 RAII 清理；注释如实描述堆使用
+- **关联功能**: 工程底座（设计文档 §4.4 §10）
+
 ### 19:46 - S0-b1 Task 4：崩溃守卫 CrashGuard
 - **修改文件**: `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestMain.cpp`, `src/tests/TestCrashGuard.cpp`
 - **修改类型**: 新增 / 修改

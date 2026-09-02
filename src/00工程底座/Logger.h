@@ -45,6 +45,7 @@ public:
     explicit RingSink(int nCapacity);
     void write(const LogEntry& e, const QString& strLine) override;
     QStringList snapshot() const;
+    bool trySnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false，绝不在崩溃线程上死等
 private:
     const int           m_nCapacity;
     std::deque<QString> m_deque;
@@ -104,6 +105,7 @@ public:
     LogLevel minLevel() const;
     bool flush(int nTimeoutMs = 2000);         // 等队列排空并 flush 所有 sink；未运行直接返回 true
     QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
+    bool tryRingSnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：两把锁都限时尝试；无环形缓冲时 out 为空并返回 true
     quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
     void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
     void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃

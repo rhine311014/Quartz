@@ -37,6 +37,16 @@ QStringList RingSink::snapshot() const {
     return lst;
 }
 
+bool RingSink::trySnapshot(QStringList& out, int nTimeoutMs) const {
+    // 20260902 ZJH 崩溃线程可能正是在 write() 里持锁时崩的，普通 lock 会自锁；限时拿不到就放弃这段信息
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;
+    out.clear();
+    out.reserve(static_cast<qsizetype>(m_deque.size()));
+    for (const QString& s : m_deque) out.append(s);
+    m_mutex.unlock();
+    return true;
+}
+
 // ---------- RotatingFileSink ----------
 RotatingFileSink::RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles)
     : m_strDir(strDir), m_strBaseName(strBaseName)
@@ -230,6 +240,15 @@ QStringList Logger::ringSnapshot() const {
     std::shared_ptr<RingSink> pRing;
     { QMutexLocker locker(&m_mutex); pRing = m_pRing; }
     return pRing ? pRing->snapshot() : QStringList();
+}
+
+bool Logger::tryRingSnapshot(QStringList& out, int nTimeoutMs) const {
+    std::shared_ptr<RingSink> pRing;
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;   // 20260902 ZJH 同理，Logger 自己的锁也只限时尝试
+    pRing = m_pRing;
+    m_mutex.unlock();
+    if (!pRing) { out.clear(); return true; }
+    return pRing->trySnapshot(out, nTimeoutMs);
 }
 
 quint64 Logger::droppedCount() const {

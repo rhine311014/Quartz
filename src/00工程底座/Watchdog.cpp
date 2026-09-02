@@ -125,6 +125,15 @@ QVector<Watchdog::WorkerStatus> Watchdog::snapshot() const {
     return vec;
 }
 
+bool Watchdog::trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const {
+    // 20260902 ZJH worker 可能在 beat() 里持锁时崩，崩溃线程再普通 lock 就自锁；限时拿不到就放弃
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;
+    out.clear();
+    for (const auto& [strName, info] : m_mapWorkers) out.push_back({strName, info.nPeriodMs, info.nLastBeatUs, info.state});
+    m_mutex.unlock();
+    return true;
+}
+
 void Watchdog::setCallback(Callback cb) {
     QMutexLocker locker(&m_mutex);
     m_callback = std::move(cb);
