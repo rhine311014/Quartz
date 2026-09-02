@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 14:22 - S0-a Task 3 修复：并发测试的丢弃计数断言
+- **修改文件**: `src/tests/TestSpscRingQueue.cpp`
+- **修改类型**: 修改
+- **修改内容**: 生产者重试时每次失败的 push 按契约计一次丢弃，原断言 `droppedCount()==0` 与契约矛盾；改为断言丢弃计数等于生产者实际重试次数，连续三次运行稳定通过
+- **关联功能**: 工程底座（设计文档 §4.2）
+
 ### 14:19 - S0-a Task 3：SPSC 无锁环形队列
 - **修改文件**: `src/00工程底座/SpscRingQueue.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSpscRingQueue.cpp`
 - **修改类型**: 新增

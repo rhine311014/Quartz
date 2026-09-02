@@ -42,14 +42,15 @@ TEST_CASE("SpscRingQueue: pop 后槽位释放持有的资源") {
     CHECK(p.use_count() == 1);         // 槽位已清空，不残留引用
 }
 
-TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺序与数量都对") {
+TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺序与数量都对，丢弃计数等于重试次数") {
     constexpr int kCount = 100000;
     SpscRingQueue<int> q(64);
     std::vector<int> vecGot;
     vecGot.reserve(kCount);
+    quint64 nRetries = 0;   // 20260902 ZJH 生产者每次撞满队列都算一次重试；按契约每次失败的 push 都计一次丢弃，两者必须相等
     std::thread producer([&] {
         for (int i = 0; i < kCount; ++i) {
-            while (!q.push(i)) std::this_thread::yield();   // 满了让一让，不丢
+            while (!q.push(i)) { ++nRetries; std::this_thread::yield(); }   // 满了让一让再试，数据一个不丢
         }
     });
     std::thread consumer([&] {
@@ -62,5 +63,5 @@ TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺�
     consumer.join();
     REQUIRE(static_cast<int>(vecGot.size()) == kCount);
     for (int i = 0; i < kCount; ++i) { if (vecGot[static_cast<size_t>(i)] != i) { FAIL("order broken at " << i); } }
-    CHECK(q.droppedCount() == 0);
+    CHECK(q.droppedCount() == nRetries);   // 20260902 ZJH 计数器在并发下必须精确：既不多算也不漏算
 }
