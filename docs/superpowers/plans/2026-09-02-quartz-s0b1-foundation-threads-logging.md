@@ -203,6 +203,7 @@ TEST_CASE("Logger: 审计单独落 audit.log") {
 
 TEST_CASE("Logger: 队列满按 DropOldest 丢并计数") {
     LoggerFixture fx;
+    QZ_LOGI("Q", "m-1");   // 20260902 ZJH 换队列前先留一条，验证它被计入丢弃
     Logger::instance().setQueueCapacity(2);
     auto pMem = std::make_shared<MemorySink>();
     Logger::instance().addSink(pMem);
@@ -210,7 +211,7 @@ TEST_CASE("Logger: 队列满按 DropOldest 丢并计数") {
     REQUIRE(Logger::instance().start(cfgFor(fx.strDir)));
     REQUIRE(waitFor([&] { return pMem->snapshot().size() == 2; }, 2000));   // 先让写线程把 2 条排空，再推 flush 屏障
     REQUIRE(Logger::instance().flush());
-    CHECK(Logger::instance().droppedCount() == 3);
+    CHECK(Logger::instance().droppedCount() == 4);   // 1 条随旧队列丢弃 + 3 条 DropOldest
     const QStringList lst = pMem->snapshot();
     REQUIRE(lst.size() == 2);
     CHECK(lst[0].endsWith("m3"));
@@ -292,6 +293,7 @@ public:
     explicit RingSink(int nCapacity);
     void write(const LogEntry& e, const QString& strLine) override;
     QStringList snapshot() const;
+    bool trySnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false，绝不在崩溃线程上死等
 private:
     const int           m_nCapacity;
     std::deque<QString> m_deque;
@@ -351,9 +353,10 @@ public:
     LogLevel minLevel() const;
     bool flush(int nTimeoutMs = 2000);         // 等队列排空并 flush 所有 sink；未运行直接返回 true
     QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
+    bool tryRingSnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：两把锁都限时尝试；无环形缓冲时 out 为空并返回 true
     quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
     void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
-    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，队列里的条目丢弃
+    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
     void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
 private:
     Logger();
@@ -362,7 +365,8 @@ private:
     Logger& operator=(const Logger&) = delete;
     void writerLoop();
     static QString currentThreadName();
-    std::unique_ptr<BoundedQueue<LogEntry>>  m_pQueue;
+    std::shared_ptr<BoundedQueue<LogEntry>> queue() const;   // 20260902 ZJH 锁内取一份引用，调用方在锁外用
+    std::shared_ptr<BoundedQueue<LogEntry>>  m_pQueue;       // 20260902 ZJH shared_ptr：换队列时正在用旧队列的调用方拿着自己的引用，旧队列活到它们用完
     std::vector<std::shared_ptr<ILogSink>>   m_vecSinks;     // 用户加的 sink
     std::shared_ptr<RingSink>                m_pRing;
     std::shared_ptr<ILogSink>                m_pFileSink;
@@ -501,7 +505,7 @@ Logger& Logger::instance() {
 }
 
 Logger::Logger()
-    : m_pQueue(std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{})) {}
+    : m_pQueue(std::make_shared<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{})) {}
 
 Logger::~Logger() { stop(); }
 
@@ -528,7 +532,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
     }
     m_nMinLevel.store(static_cast<int>(cfg.minLevel));
     m_bStopRequested.store(false);
-    m_pQueue->restart();                       // 20260902 ZJH 上次 stop 把队列关了，重开
+    queue()->restart();                        // 20260902 ZJH 上次 stop 把队列关了，重开
     m_bRunning.store(true);
     m_thread = std::thread([this] { writerLoop(); });
     return true;
@@ -537,7 +541,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
 void Logger::stop() {
     if (!m_bRunning.load()) return;
     m_bStopRequested.store(true);
-    m_pQueue->stop();                          // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
+    queue()->stop();                           // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
     if (m_thread.joinable()) m_thread.join();
     QMutexLocker locker(&m_mutex);
     if (m_pFileSink)  m_pFileSink->flush();
@@ -558,7 +562,7 @@ void Logger::log(LogLevel level, const QString& strModule, const QString& strTex
     e.strModule = strModule;
     e.strThread = currentThreadName();
     e.strText = strText;
-    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
+    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
 }
 
 void Logger::audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo) {
@@ -569,26 +573,37 @@ void Logger::audit(const QString& strUser, const QString& strWhat, const QString
     e.strThread = currentThreadName();
     e.strText = strUser + QStringLiteral(" | ") + strWhat + QStringLiteral(" | ") + strFrom + QStringLiteral(" -> ") + strTo;
     e.bAudit = true;
-    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);
+    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Logger::setMinLevel(LogLevel level) { m_nMinLevel.store(static_cast<int>(level)); }
 LogLevel Logger::minLevel() const { return static_cast<LogLevel>(m_nMinLevel.load()); }
 
+std::shared_ptr<BoundedQueue<LogEntry>> Logger::queue() const {
+    QMutexLocker locker(&m_mutex);
+    return m_pQueue;
+}
+
 bool Logger::flush(int nTimeoutMs) {
     if (!m_bRunning.load()) return true;
+    const std::shared_ptr<BoundedQueue<LogEntry>> pQueue = queue();
     LogEntry marker;
     marker.pFlushMarker = std::make_shared<std::promise<void>>();
     std::future<void> fut = marker.pFlushMarker->get_future();
-    if (!m_pQueue->push(std::move(marker))) return false;
-    return fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) == std::future_status::ready;
+    if (!pQueue->push(std::move(marker))) return false;
+    if (fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) != std::future_status::ready) return false;
+    // 20260902 ZJH 屏障条目本身可能被 DropOldest 挤掉：promise 被销毁时 future 也会「就绪」，但 get() 抛 broken_promise，那不算 flush 成功
+    try { fut.get(); return true; }
+    catch (const std::future_error&) { return false; }
 }
 
 void Logger::writerLoop() {
-    // 20260902 ZJH sink 指针只在线程不跑时被替换（start/stop/addSink 都要求未运行），这里不必加锁
+    // 20260902 ZJH sink 指针只在线程不跑时被替换（start/stop/addSink 都要求未运行），这里不必加锁；
+    // 队列同理，运行期间不会被换（setQueueCapacity/resetForTests 都要求未运行），取一次引用就够
+    const std::shared_ptr<BoundedQueue<LogEntry>> pQueue = queue();
     while (true) {
         LogEntry e;
-        if (!m_pQueue->pop(e, 200)) {
+        if (!pQueue->pop(e, 200)) {
             if (m_bStopRequested.load()) break;   // 关闭且已取空
             continue;
         }
@@ -607,6 +622,25 @@ void Logger::writerLoop() {
     }
 }
 
+bool RingSink::trySnapshot(QStringList& out, int nTimeoutMs) const {
+    // 20260902 ZJH 崩溃线程可能正是在 write() 里持锁时崩的，普通 lock 会自锁；限时拿不到就放弃这段信息
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;
+    out.clear();
+    out.reserve(static_cast<qsizetype>(m_deque.size()));
+    for (const QString& s : m_deque) out.append(s);
+    m_mutex.unlock();
+    return true;
+}
+
+bool Logger::tryRingSnapshot(QStringList& out, int nTimeoutMs) const {
+    std::shared_ptr<RingSink> pRing;
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;   // 20260902 ZJH 同理，Logger 自己的锁也只限时尝试
+    pRing = m_pRing;
+    m_mutex.unlock();
+    if (!pRing) { out.clear(); return true; }
+    return pRing->trySnapshot(out, nTimeoutMs);
+}
+
 QStringList Logger::ringSnapshot() const {
     std::shared_ptr<RingSink> pRing;
     { QMutexLocker locker(&m_mutex); pRing = m_pRing; }
@@ -614,7 +648,7 @@ QStringList Logger::ringSnapshot() const {
 }
 
 quint64 Logger::droppedCount() const {
-    return m_pQueue->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
+    return queue()->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
 }
 
 void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
@@ -625,7 +659,10 @@ void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
 
 void Logger::setQueueCapacity(int nCapacity) {
     if (m_bRunning.load()) return;
-    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(nCapacity < 1 ? 1 : nCapacity, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+    QMutexLocker locker(&m_mutex);
+    // 20260902 ZJH 旧队列里没写出去的条目与它已经丢掉的都并入总丢弃数，换队列不能让账断掉
+    m_nDropped.fetch_add(static_cast<quint64>(m_pQueue->size()) + m_pQueue->stats().nDropped, std::memory_order_relaxed);
+    m_pQueue = std::make_shared<BoundedQueue<LogEntry>>(nCapacity < 1 ? 1 : nCapacity, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
 }
 
 void Logger::resetForTests() {
@@ -635,7 +672,7 @@ void Logger::resetForTests() {
     m_pRing.reset();
     m_nDropped.store(0);
     m_nMinLevel.store(static_cast<int>(LogLevel::Info));
-    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+    m_pQueue = std::make_shared<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
 }
 
 }
@@ -823,7 +860,9 @@ public:
     bool isRunning() const;
     State stateOf(const QString& strName) const;                 // 未登记返回 Ok
     QVector<WorkerStatus> snapshot() const;
+    bool trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false
     void setCallback(Callback cb);                               // 状态变化时调用（巡检线程或 beat 的调用线程），回调里别再调 Watchdog
+                                                                 // 20260902 ZJH 回调在轮询线程里被调用，回调里不能调 stop()：那会让轮询线程 join 自己
     void checkNow();                                             // 立即巡检一次（测试与崩溃守卫用）
     void resetForTests();                                        // stop + 清空登记与回调
     static const char* stateName(State s);                       // "Ok" "Warn" "Alarm"
@@ -837,6 +876,7 @@ private:
     struct Info { int nPeriodMs; qint64 nLastBeatUs; State state; };
     std::map<QString, Info> m_mapWorkers;
     mutable QMutex          m_mutex;
+    mutable QMutex          m_lifeMutex;   // 20260902 ZJH 只管 start/stop 的先后，与 m_mutex 分开：stop 要持锁 join 轮询线程，而轮询线程循环里要拿 m_mutex，共用一把会死锁
     Callback                m_callback;
     std::thread             m_thread;
     std::atomic<bool>       m_bRunning{false};
@@ -932,6 +972,7 @@ void Watchdog::checkNow() {
 }
 
 bool Watchdog::start(int nCheckIntervalMs) {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 时无锁的「先查再改」两边都能过检查，第二次给还在跑的 std::thread 赋值会直接 terminate
     if (m_bRunning.load()) return false;
     m_bStopRequested.store(false);
     m_bRunning.store(true);
@@ -940,6 +981,7 @@ bool Watchdog::start(int nCheckIntervalMs) {
 }
 
 void Watchdog::stop() {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会对同一个 std::thread 各 join 一次，那是未定义行为；持锁 join 期间轮询线程只需要 m_mutex，不会等这把锁
     if (!m_bRunning.load()) return;
     m_bStopRequested.store(true);
     if (m_thread.joinable()) m_thread.join();
@@ -965,6 +1007,15 @@ Watchdog::State Watchdog::stateOf(const QString& strName) const {
     QMutexLocker locker(&m_mutex);
     auto it = m_mapWorkers.find(strName);
     return it == m_mapWorkers.end() ? State::Ok : it->second.state;
+}
+
+bool Watchdog::trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const {
+    // 20260902 ZJH worker 可能在 beat() 里持锁时崩，崩溃线程再普通 lock 就自锁；限时拿不到就放弃
+    if (!m_mutex.tryLock(nTimeoutMs)) return false;
+    out.clear();
+    for (const auto& [strName, info] : m_mapWorkers) out.push_back({strName, info.nPeriodMs, info.nLastBeatUs, info.state});
+    m_mutex.unlock();
+    return true;
 }
 
 QVector<Watchdog::WorkerStatus> Watchdog::snapshot() const {
@@ -1026,7 +1077,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: `Watchdog::instance().registerWorker/unregisterWorker/beat/snapshot/stateOf`；`QZ_LOGF`。
 - Produces: `class WorkerBase : public QObject`（`explicit WorkerBase(const QString& strName)`、`name()`、`stopRequested()`、虚槽 `onStarted()`、`onStopping()`、保护方法 `beat()`）；`enum class StopResult { NotRunning, Clean, Terminated }`；`class WorkerHost`（`WorkerHost(std::unique_ptr<WorkerBase>, int nHeartbeatPeriodMs = 0)`、`start()`、`stop(int nTimeoutMs = 3000)`、`isRunning()`、`worker()`、`thread()`、`invoke(std::function<void()>)`）。
-- 生命周期：一个宿主只能 start 一次；start 后 worker 归工作线程，`finished→deleteLater` 在线程末尾释放；从未 start 的宿主析构时自己删 worker。
+- 生命周期：一个宿主只能 start 一次（stop 后再 start 返回 false）；start 后 worker 归工作线程，`finished→deleteLater` 在线程末尾释放；被强制终止的 worker 故意弃置不释放（析构可能等死线程持有的锁）；从未 start 的宿主析构时自己删 worker。
 
 - [ ] **Step 1: 写失败测试 TestWorkerHost.cpp**
 
@@ -1110,6 +1161,7 @@ TEST_CASE("WorkerHost: stop 先在工作线程跑 onStopping，再结束线程�
     CHECK(host.worker() == nullptr);
     CHECK_FALSE(host.isRunning());
     CHECK(host.stop() == StopResult::NotRunning);
+    CHECK_FALSE(host.start());   // 20260902 ZJH 一次性宿主：stop 后不能再 start
 }
 
 TEST_CASE("WorkerHost: invoke 把函数投递到工作线程执行") {
@@ -1145,6 +1197,9 @@ TEST_CASE("WorkerHost: 不响应的 worker 超时被强制终止") {
     QThread::msleep(80);                        // 让长睡眠已经开始
     CHECK(host.stop(200) == StopResult::Terminated);
     CHECK_FALSE(host.isRunning());
+    CHECK(host.worker() == nullptr);   // 20260902 ZJH 被终止的 worker 已弃置，指针清空
+    CHECK_FALSE(host.start());         // 20260902 ZJH 一次性宿主
+    // 20260902 ZJH 故意不断言 bDestroyed：被 terminate 的线程不会跑析构，worker 是有意泄漏的
 }
 
 TEST_CASE("WorkerHost: 从未 start 的宿主析构时自己删 worker") {
@@ -1204,8 +1259,8 @@ enum class StopResult { NotRunning, Clean, Terminated };
 // 20260902 ZJH Worker 加 QThread 的固定套路（设计文档 §4.4）：
 // start = moveToThread、started→onStarted、登记看门狗；
 // stop  = 置停止标志、队列投递 onStopping、quit、wait(超时)、超时 terminate 并记 Fatal。
-// worker 由 finished→deleteLater 在工作线程末尾释放，宿主只通过 QPointer 观察它。
-// 一个宿主只能 start 一次；不可拷贝不可移动
+// worker 由 finished→deleteLater 在工作线程末尾释放，宿主只通过 QPointer 观察它；被强制终止时不释放（故意弃置，见 stop）。
+// 一个宿主只能 start 一次（stop 后 start 返回 false，由 m_bUsedUp 保证）；不可拷贝不可移动
 class WorkerHost {
 public:
     explicit WorkerHost(std::unique_ptr<WorkerBase> pWorker, int nHeartbeatPeriodMs = 0);
@@ -1224,7 +1279,9 @@ private:
     WorkerBase*          m_pOwnedBeforeStart = nullptr;   // start 之前归我们；start 之后交给线程末尾的 deleteLater
     const QString        m_strName;
     const int            m_nHeartbeatPeriodMs;
-    bool                 m_bStarted = false;
+    std::atomic<bool>    m_bStarted{false};   // 20260902 ZJH isRunning 在别的线程无锁读，裸 bool 是数据竞争
+    std::atomic<bool>    m_bUsedUp{false};    // 20260902 ZJH stop 过一次就置 true：宿主一次性，线程结束后 worker 已释放或已弃置
+    mutable QMutex       m_lifeMutex;         // 20260902 ZJH 只管 start/stop 的先后，不进 isRunning/worker/thread/invoke：工作线程经 invoke 可能回调宿主，stop 持锁 wait 时若那些函数也要这把锁就死锁
 };
 
 }
@@ -1259,7 +1316,8 @@ WorkerHost::~WorkerHost() {
 }
 
 bool WorkerHost::start() {
-    if (m_bStarted || !m_pWorker) return false;
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 无锁「先查再改」两边都过检查，会给还在跑的 QThread 重新 moveToThread/接线
+    if (m_bStarted.load() || m_bUsedUp.load() || !m_pWorker) return false;   // 20260902 ZJH 运行中、已用过、或没有 worker 都拒绝
     m_pWorker->moveToThread(&m_thread);
     // 20260902 ZJH started 在工作线程里发，直连即在工作线程执行 onStarted；finished 也在工作线程里发，
     // deleteLater 投到本线程队列，QThread 收尾时处理 DeferredDelete，worker 在自己的线程里死
@@ -1267,33 +1325,47 @@ bool WorkerHost::start() {
     QObject::connect(&m_thread, &QThread::finished, m_pWorker.data(), &QObject::deleteLater);
     m_pOwnedBeforeStart = nullptr;
     if (m_nHeartbeatPeriodMs > 0) Watchdog::instance().registerWorker(m_strName, m_nHeartbeatPeriodMs);
-    m_bStarted = true;
+    m_bStarted.store(true);
     m_thread.start();
     return true;
 }
 
 StopResult WorkerHost::stop(int nTimeoutMs) {
-    if (!m_bStarted || !m_thread.isRunning()) return StopResult::NotRunning;
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会双重 wait/terminate 同一线程
+    if (!m_bStarted.load() || !m_thread.isRunning()) return StopResult::NotRunning;
     if (m_pWorker) {
         m_pWorker->requestStop();
-        // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备）。队列投递后再 quit：
-        // 事件循环先处理 onStopping 再处理 quit，先后有保证；线程卡死时两者都不会跑，交给下面的超时兜底
+        // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备），走队列投递
         QMetaObject::invokeMethod(m_pWorker.data(), &WorkerBase::onStopping, Qt::QueuedConnection);
+        // 20260902 ZJH 这里不能紧接着在调用线程直接写 m_thread.quit()：实测 quit() 会立刻置工作线程
+        // 事件循环的 interrupt 标志并唤醒它，循环醒来先查这个标志就直接退出，不会再派发已投递但还没
+        // 处理的 onStopping——它永远不会跑（执行时 100% 复现）。改成把 quit 也投进同一个 worker 对象的
+        // 队列：Qt 对同一 receiver 的排队任务按投递顺序派发，onStopping 一定先跑完；线程卡死时两个
+        // 排队任务都不会被派发，交给下面的超时兜底
+        QThread* pThread = &m_thread;
+        QMetaObject::invokeMethod(m_pWorker.data(), [pThread] { pThread->quit(); }, Qt::QueuedConnection);
+    } else {
+        m_thread.quit();   // 20260902 ZJH worker 理论上不会在此为空，防御性兜底：没有 onStopping 要等，直接退出线程
     }
-    m_thread.quit();
     StopResult result = StopResult::Clean;
     if (!m_thread.wait(QDeadlineTimer(nTimeoutMs))) {
-        QZ_LOGF("WorkerHost", QStringLiteral("%1 在 %2 ms 内未退出，强制终止").arg(m_strName).arg(nTimeoutMs));
+        QZ_LOGF("WorkerHost", QStringLiteral("%1 在 %2 ms 内未退出，强制终止，worker 对象弃置不释放").arg(m_strName).arg(nTimeoutMs));
         m_thread.terminate();            // 20260902 ZJH 最后手段：线程里持有的锁与资源都不会释放，所以先记 Fatal
         m_thread.wait();
+        // 20260902 ZJH 被 TerminateThread 杀掉的线程不会再跑事件循环：finished→deleteLater 投进它的队列永远不执行。
+        // 这里也不能代它 delete：析构可能去等它死前持有的锁、去停归属于死线程的定时器。所以 worker 对象故意弃置不释放，
+        // 进程随后本就该重启（Fatal 已记）；清掉指针是为了不让 invoke/start 再碰它
+        m_pWorker.clear();
         result = StopResult::Terminated;
     }
+    // 20260902 ZJH 故意等线程真正结束后再注销：停机期间 worker 若真卡死，看门狗照样能报，不提前把它藏起来
     if (m_nHeartbeatPeriodMs > 0) Watchdog::instance().unregisterWorker(m_strName);
-    m_bStarted = false;
+    m_bStarted.store(false);
+    m_bUsedUp.store(true);   // 20260902 ZJH 一次性：线程结束后 worker 已释放或已弃置，这个宿主不能再 start
     return result;
 }
 
-bool WorkerHost::isRunning() const { return m_bStarted && m_thread.isRunning(); }
+bool WorkerHost::isRunning() const { return m_bStarted.load() && m_thread.isRunning(); }
 
 bool WorkerHost::invoke(std::function<void()> fn) {
     if (!isRunning() || !m_pWorker || !fn) return false;
@@ -1387,8 +1459,15 @@ QString readAll(const QString& strPath) {
 }
 }
 
+// 20260902 ZJH REQUIRE 失败会直接跳出用例，靠最后一行 removeRecursively 清理就会漏；用析构兜底
+struct TempDirGuard {
+    QString strDir;
+    ~TempDirGuard() { QDir(strDir).removeRecursively(); }
+};
+
 TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最后 200 行日志") {
     const QString strDir = makeTempDir("lastwords");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 失败也不漏目录
     Logger::instance().resetForTests();
     LoggerConfig c; c.strDir = strDir + "/logs"; c.nRingCapacity = 300;
     REQUIRE(Logger::instance().start(c));
@@ -1411,31 +1490,32 @@ TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最
     CHECK_FALSE(all.contains("line49\n"));            // 只留最后 200 行
     Logger::instance().resetForTests();
     Watchdog::instance().resetForTests();
-    QDir(strDir).removeRecursively();
 }
 
 TEST_CASE("CrashGuard: 子进程访问违例产生 minidump 与遗言") {
     const QString strDir = makeTempDir("av");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 失败也不漏目录
     const int nExit = runCrashChild(strDir, "av");
     CHECK(nExit != 99);
     CHECK(findFiles(strDir, ".dmp").size() == 1);
+    CHECK(QFileInfo(strDir + "/" + findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     const QString all = readAll(words[0]);
     CHECK(all.contains("unhandled exception 0xc0000005"));
     CHECK(all.contains("context: recipe=demo v1"));
-    QDir(strDir).removeRecursively();
 }
 
 TEST_CASE("CrashGuard: 子进程 std::terminate 产生 minidump 与遗言") {
     const QString strDir = makeTempDir("terminate");
+    TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 失败也不漏目录
     const int nExit = runCrashChild(strDir, "terminate");
     CHECK(nExit == 3);
     CHECK(findFiles(strDir, ".dmp").size() == 1);
+    CHECK(QFileInfo(strDir + "/" + findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     CHECK(readAll(words[0]).contains("reason: std::terminate"));
-    QDir(strDir).removeRecursively();
 }
 ```
 
@@ -1459,7 +1539,9 @@ struct CrashGuardConfig {
 };
 
 // 20260902 ZJH 崩溃守卫（设计文档 §4.5）：进程级最后一道。未处理异常与 std::terminate 都落到同一处：
-// 先写 minidump（Win32 API，尽量不碰堆），再写「遗言」文本（原因、时间、上下文、各线程最近心跳、最后 200 行日志）。
+// 先写 minidump（纯 Win32 API），再写「遗言」文本（原因、时间、上下文、各线程最近心跳、最后 200 行日志）；
+// 遗言路径会用 Qt 字符串与堆，堆损坏型崩溃可能拿不到遗言，g_bHandling 保证不会二次挂死，S0 接受。
+// 20260902 ZJH 启动契约：configure/install 都只在主线程、其它线程起来之前各调一次；install 之后配置冻结，崩溃线程无锁读它
 // 不做进程内自动重启，交给外部守护
 class CrashGuard {
 public:
@@ -1497,6 +1579,7 @@ namespace {
 
 CrashGuardConfig  g_cfg;
 std::atomic<bool> g_bInstalled{false};
+std::mutex        g_installMutex;   // 20260902 ZJH 只串行化 configure/install 这两个写方；崩溃路径读 g_cfg 不加锁，靠启动契约保证
 std::atomic<bool> g_bHandling{false};   // 20260902 ZJH 崩溃处理里再崩就直接放行，避免递归
 
 QString effectiveCrashDir() {
@@ -1523,6 +1606,7 @@ QString writeDumpInto(const QString& strDir, EXCEPTION_POINTERS* pEx, const QStr
     const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpScanMemory | MiniDumpWithThreadInfo);
     const BOOL bOk = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, type, pEx ? &mei : nullptr, nullptr, nullptr);
     CloseHandle(hFile);
+    if (!bOk) DeleteFileW(wstrPath.c_str());   // 20260902 ZJH 写 dump 失败留下的 0 字节文件只会误导事后分析，删掉
     return bOk ? strPath : QString();
 }
 
@@ -1536,14 +1620,24 @@ QString writeLastWordsInto(const QString& strDir, const QString& strReason) {
     s += QStringLiteral("context: ") + (g_cfg.contextProvider ? g_cfg.contextProvider() : QStringLiteral("(none)")) + QStringLiteral("\n");
     s += QStringLiteral("threads (watchdog):\n");
     const qint64 nNow = nowUs();
-    for (const Watchdog::WorkerStatus& w : Watchdog::instance().snapshot()) {
-        s += QStringLiteral("  %1 period=%2ms silent=%3ms state=%4\n")
-                 .arg(w.strName).arg(w.nPeriodMs).arg((nNow - w.nLastBeatUs) / 1000).arg(QLatin1String(Watchdog::stateName(w.state)));
+    QVector<Watchdog::WorkerStatus> vecWorkers;
+    // 20260902 ZJH 限时 200 ms：崩溃线程若正持有看门狗的锁，普通 snapshot 会把自己锁死，这里宁可少一段信息
+    if (Watchdog::instance().trySnapshot(vecWorkers, 200)) {
+        for (const Watchdog::WorkerStatus& w : vecWorkers) {
+            s += QStringLiteral("  %1 period=%2ms silent=%3ms state=%4\n")
+                     .arg(w.strName).arg(w.nPeriodMs).arg((nNow - w.nLastBeatUs) / 1000).arg(QLatin1String(Watchdog::stateName(w.state)));
+        }
+    } else {
+        s += QStringLiteral("  (unavailable: watchdog lock held, maybe by the crashing thread)\n");
     }
     s += QStringLiteral("last log lines:\n");
-    const QStringList ring = Logger::instance().ringSnapshot();
-    const qsizetype nFrom = ring.size() > 200 ? ring.size() - 200 : 0;
-    for (qsizetype i = nFrom; i < ring.size(); ++i) s += QStringLiteral("  ") + ring[i] + QStringLiteral("\n");
+    QStringList ring;
+    if (Logger::instance().tryRingSnapshot(ring, 200)) {   // 20260902 ZJH 同上：写线程在 RingSink::write 里崩时不能再等它的锁
+        const qsizetype nFrom = ring.size() > 200 ? ring.size() - 200 : 0;
+        for (qsizetype i = nFrom; i < ring.size(); ++i) s += QStringLiteral("  ") + ring[i] + QStringLiteral("\n");
+    } else {
+        s += QStringLiteral("  (unavailable: logger lock held, maybe by the crashing thread)\n");
+    }
     f.write(s.toUtf8());
     f.close();
     return strPath;
@@ -1569,13 +1663,23 @@ LONG WINAPI unhandledFilter(EXCEPTION_POINTERS* pEx) {
 
 }
 
-void CrashGuard::configure(const CrashGuardConfig& cfg) { g_cfg = cfg; }
+void CrashGuard::configure(const CrashGuardConfig& cfg) {
+    std::lock_guard<std::mutex> lock(g_installMutex);
+    if (g_bInstalled.load()) {   // 20260902 ZJH 装好钩子后配置冻结：崩溃线程无锁读 g_cfg，此后再改就是数据竞争
+        QZ_LOGW("CrashGuard", QStringLiteral("configure() after install() ignored"));
+        return;
+    }
+    g_cfg = cfg;
+}
 
 bool CrashGuard::install(const CrashGuardConfig& cfg, QString* pErr) {
-    configure(cfg);
+    std::lock_guard<std::mutex> lock(g_installMutex);
+    if (g_bInstalled.load()) return true;   // 20260902 ZJH 幂等：钩子只装一次，重复调用直接成功
+    g_cfg = cfg;                            // 20260902 ZJH 不经 configure()：g_installMutex 不可重入
     if (!Paths::ensureDir(effectiveCrashDir(), pErr)) return false;
-    // 20260902 ZJH 关掉系统的错误弹框：无人值守的产线机器上一个弹框等于挂死
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // 20260902 ZJH 关掉系统的错误弹框：无人值守的产线机器上一个弹框等于挂死；
+    // 崩溃现场若连打开文件都失败，系统一样会弹「找不到文件」对话框卡死进程，三个标志一起关才是真的无人值守
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     SetUnhandledExceptionFilter(unhandledFilter);
     std::set_terminate(terminateHandler);

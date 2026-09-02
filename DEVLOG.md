@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 20:27 - S0-b1 收尾：验收记录与状态同步
+- **修改文件**: `docs/验收记录-S0b1.md`, `README.md`, `HANDOFF.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S0-b1 验收记录（51 项全绿、干净重编零警告）；README 状态与 RESULT 行改 51；HANDOFF 指向 S0-b2；计划文本同步执行期裁定
+- **关联功能**: 工程底座 S0-b1 收尾
+
 ### 20:16 - S0-b1 Task 4 修复：崩溃路径限时取锁与安装守卫
 - **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/tests/TestCrashGuard.cpp`
 - **修改类型**: 修改
