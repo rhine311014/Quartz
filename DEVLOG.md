@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 18:44 - S0-b1 Task 2 修复：Watchdog 启停竞争
+- **修改文件**: `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/tests/TestWatchdog.cpp`
+- **修改类型**: 修改
+- **修改内容**: start/stop 对 m_bRunning 先查再改无锁，并发 start 会给仍在跑的 std::thread 赋值而 terminate；加独立生命周期互斥 m_lifeMutex 串行化启停；补齐 13 处尾注的日期前缀；setCallback 注明回调里不能 stop
+- **关联功能**: 工程底座（设计文档 §4.4）
+
 ### 18:29 - S0-b1 Task 2：线程心跳看门狗 Watchdog
 - **修改文件**: `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestWatchdog.cpp`
 - **修改类型**: 新增

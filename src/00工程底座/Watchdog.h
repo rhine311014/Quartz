@@ -25,18 +25,18 @@ public:
     using Callback = std::function<void(const QString& strName, State state, qint64 nSilentMs)>;
 
     static Watchdog& instance();
-    void registerWorker(const QString& strName, int nPeriodMs);   // 重复登记 = 覆盖周期并复位为 Ok
+    void registerWorker(const QString& strName, int nPeriodMs);   // 20260902 ZJH 重复登记 = 覆盖周期并复位为 Ok
     void unregisterWorker(const QString& strName);
-    void beat(const QString& strName);                           // 未登记的忽略
-    bool start(int nCheckIntervalMs = 500);                      // 已运行返回 false
+    void beat(const QString& strName);                           // 20260902 ZJH 未登记的忽略
+    bool start(int nCheckIntervalMs = 500);                      // 20260902 ZJH 已运行返回 false
     void stop();
     bool isRunning() const;
-    State stateOf(const QString& strName) const;                 // 未登记返回 Ok
+    State stateOf(const QString& strName) const;                 // 20260902 ZJH 未登记返回 Ok
     QVector<WorkerStatus> snapshot() const;
-    void setCallback(Callback cb);                               // 状态变化时调用（巡检线程或 beat 的调用线程），回调里别再调 Watchdog
-    void checkNow();                                             // 立即巡检一次（测试与崩溃守卫用）
-    void resetForTests();                                        // stop + 清空登记与回调
-    static const char* stateName(State s);                       // "Ok" "Warn" "Alarm"
+    void setCallback(Callback cb);                               // 20260902 ZJH 状态变化时调用（巡检线程或 beat 的调用线程），回调里不能调 stop()：那会让轮询线程 join 自己
+    void checkNow();                                             // 20260902 ZJH 立即巡检一次（测试与崩溃守卫用）
+    void resetForTests();                                        // 20260902 ZJH stop + 清空登记与回调
+    static const char* stateName(State s);                       // 20260902 ZJH "Ok" "Warn" "Alarm"
 
 private:
     Watchdog() = default;
@@ -47,6 +47,7 @@ private:
     struct Info { int nPeriodMs; qint64 nLastBeatUs; State state; };
     std::map<QString, Info> m_mapWorkers;
     mutable QMutex          m_mutex;
+    mutable QMutex          m_lifeMutex;   // 20260902 ZJH 只管 start/stop 的先后，与 m_mutex 分开：stop 要持锁 join 轮询线程，而轮询线程循环里要拿 m_mutex，共用一把会死锁
     Callback                m_callback;
     std::thread             m_thread;
     std::atomic<bool>       m_bRunning{false};

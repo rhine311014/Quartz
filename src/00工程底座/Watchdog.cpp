@@ -81,6 +81,7 @@ void Watchdog::checkNow() {
 }
 
 bool Watchdog::start(int nCheckIntervalMs) {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 时无锁的「先查再改」两边都能过检查，第二次给还在跑的 std::thread 赋值会直接 terminate
     if (m_bRunning.load()) return false;
     m_bStopRequested.store(false);
     m_bRunning.store(true);
@@ -89,6 +90,7 @@ bool Watchdog::start(int nCheckIntervalMs) {
 }
 
 void Watchdog::stop() {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会对同一个 std::thread 各 join 一次，那是未定义行为；持锁 join 期间轮询线程只需要 m_mutex，不会等这把锁
     if (!m_bRunning.load()) return;
     m_bStopRequested.store(true);
     if (m_thread.joinable()) m_thread.join();

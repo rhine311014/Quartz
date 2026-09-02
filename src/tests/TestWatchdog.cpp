@@ -32,13 +32,13 @@ TEST_CASE("Watchdog: 沉默超过 3 倍周期 Warn，超过 10 倍 Alarm，只�
     DogFixture fx;
     Watchdog& dog = Watchdog::instance();
     dog.registerWorker("proc", 10);
-    QThread::msleep(45);            // > 30 ms
+    QThread::msleep(45);            // 20260902 ZJH > 30 ms
     dog.checkNow();
     CHECK(dog.stateOf("proc") == Watchdog::State::Warn);
-    QThread::msleep(80);            // 累计 > 100 ms
+    QThread::msleep(80);            // 20260902 ZJH 累计 > 100 ms
     dog.checkNow();
     CHECK(dog.stateOf("proc") == Watchdog::State::Alarm);
-    dog.checkNow();                 // 再巡检不会降回 Warn
+    dog.checkNow();                 // 20260902 ZJH 再巡检不会降回 Warn
     CHECK(dog.stateOf("proc") == Watchdog::State::Alarm);
 }
 
@@ -66,7 +66,7 @@ TEST_CASE("Watchdog: 监视线程自动巡检") {
     dog.registerWorker("cam", 10);
     REQUIRE(dog.start(5));
     CHECK(dog.isRunning());
-    CHECK_FALSE(dog.start(5));      // 重复 start 返回 false
+    CHECK_FALSE(dog.start(5));      // 20260902 ZJH 重复 start 返回 false
     QThread::msleep(200);
     CHECK(dog.stateOf("cam") == Watchdog::State::Alarm);
     dog.stop();
@@ -84,7 +84,7 @@ TEST_CASE("Watchdog: 注销后不再出现；重复登记覆盖周期并复位")
     CHECK(v[0].strName == "b");
     QThread::msleep(45); dog.checkNow();
     CHECK(dog.stateOf("b") == Watchdog::State::Warn);
-    dog.registerWorker("b", 20);    // 重新登记：周期 20，状态复位
+    dog.registerWorker("b", 20);    // 20260902 ZJH 重新登记：周期 20，状态复位
     v = dog.snapshot();
     REQUIRE(v.size() == 1);
     CHECK(v[0].nPeriodMs == 20);
