@@ -1,0 +1,52 @@
+#pragma once
+#include "ICamera.h"
+#include "WorkerHost.h"
+#include <QMutex>
+#include <QVariantMap>
+#include <atomic>
+#include <memory>
+
+namespace quartz::vision {
+
+struct SimCameraConfig {
+    QString strName = QStringLiteral("Sim1");
+    int     nWidth = 640;
+    int     nHeight = 480;
+    double  dFps = 30.0;
+    int     nPoolBlocks = 8;   // 20260903 ZJH 采集队列容量 + 工位队列容量 + 2（spec §4.3）
+};
+
+// 20260903 ZJH 内建模拟相机（spec §5.7 的内建例外）：一条 WorkerHost 工作线程按帧率产帧，图案是行渐变加一条移动竖条，
+// 帧号写进图里便于肉眼核对顺序。TriggerMode=On 时只在 softTrigger 产帧。相机对象必须比它产出的所有帧活得久
+class SimCamera : public ICamera {
+public:
+    explicit SimCamera(const SimCameraConfig& cfg);
+    ~SimCamera() override;
+    QString brand() const override { return QStringLiteral("Sim"); }
+    QVector<CameraInfo> enumerate() override;
+    bool open(const QString& strSerial, QString* pErr) override;
+    void close() override;
+    bool setFeature(const QString& strName, const QVariant& v, QString* pErr) override;   // TriggerMode(Off/On) Fps ExposureTime
+    bool getFeature(const QString& strName, QVariant* pOut, QString* pErr) override;
+    bool startGrab(FrameHandler handler, QString* pErr) override;
+    void stopGrab() override;
+    bool softTrigger() override;
+    foundation::BlockPoolStats poolStats() const { return m_pool.stats(); }
+    quint64 framesProduced() const { return m_nFrameId.load(); }
+private:
+    class SimWorker;
+    friend class SimWorker;
+    void produce();   // 20260903 ZJH 只在工作线程调用：取块、填图案、回调；池空只计数不等
+    SimCameraConfig                        m_cfg;
+    foundation::ByteBlockPool              m_pool;
+    std::unique_ptr<foundation::WorkerHost> m_pHost;
+    FrameHandler                           m_handler;
+    mutable QMutex                         m_mutex;           // 20260903 ZJH 护 m_handler 与 m_mapFeatures
+    QVariantMap                            m_mapFeatures;
+    std::atomic<bool>                      m_bOpen{false};
+    std::atomic<bool>                      m_bGrabbing{false};
+    std::atomic<bool>                      m_bTriggerMode{false};
+    std::atomic<quint64>                   m_nFrameId{0};
+};
+
+}

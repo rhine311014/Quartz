@@ -1,9 +1,19 @@
-# 20260903 ZJH 主程序自己用的内核（spec §3）：注册表、插件宿主；Task 5 起把 02引擎 与 03相机 的源文件也列进来。算子看不见它
+# 20260903 ZJH 主程序自己用的内核（spec §3、§12）：01 其余、02引擎、03相机 都在这一个静态库里；算子看不见它
+set(QZ_ENGINE_DIR "${CMAKE_SOURCE_DIR}/src/02引擎")
+set(QZ_CAMERA_DIR "${CMAKE_SOURCE_DIR}/src/03相机")
 add_library(quartz_vision STATIC
     ToolRegistry.h
     ToolRegistry.cpp
     PluginHost.h
     PluginHost.cpp
+    ${QZ_ENGINE_DIR}/HalconEngine.h
+    ${QZ_ENGINE_DIR}/HalconEngine.cpp
+    ${QZ_CAMERA_DIR}/ICamera.h
+    ${QZ_CAMERA_DIR}/FrameQueue.h
+    ${QZ_CAMERA_DIR}/FrameBuilder.h
+    ${QZ_CAMERA_DIR}/FrameBuilder.cpp
+    ${QZ_CAMERA_DIR}/SimCamera.h
+    ${QZ_CAMERA_DIR}/SimCamera.cpp
 )
-target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR})
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)

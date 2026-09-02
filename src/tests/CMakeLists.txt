@@ -17,6 +17,7 @@ add_executable(quartz_tests
     TestResultTable.cpp
     TestPluginHost.cpp
     TestTemplatePlugin.cpp
+    TestSimCamera.cpp
 )
 # 20260903 ZJH 改链 quartz_vision：本任务新增的 ToolRegistry/PluginHost 编进这个静态库，quartz_abi 与 quartz_foundation
 # 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列

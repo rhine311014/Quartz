@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 00:43 - S0-b2 Task 5：HalconEngine、相机接口、帧队列、模拟相机
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameQueue.h`, `src/03相机/FrameBuilder.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSimCamera.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: HALCON 进程内一次自检与版本串、Hlong 哨兵；ICamera 与 RawFrame；帧队列默认容量与帧龄（§16 第 2 条落点）；池块经 GenImage1Extern 变 HImage、释放回调归池；SimCamera 工作线程按帧率产帧、触发模式、池空计丢帧；74 项全绿
+- **关联功能**: 引擎与相机（设计文档 §6.1、§7.1、§2 原则 2）
+
 ### 00:25 - S0-b2 Task 4：空算子模板插件
 - **修改文件**: `src/06检测工具/CMakeLists.txt`, `src/06检测工具/00模板/`（CMakeLists.txt TemplateParams.h/.cpp TemplateTool.h/.cpp Plugin.cpp）, `CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestTemplatePlugin.cpp`
 - **修改类型**: 新增 / 修改
