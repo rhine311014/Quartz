@@ -1,4 +1,5 @@
 #pragma once
+#include "FoundationExport.h"   // 20260902 ZJH Watchdog 的实现随 quartz_abi.dll 迁走，公开方法需要导出宏跨边界可见
 #include <QtGlobal>
 #include <QMutex>
 #include <QString>
@@ -24,20 +25,20 @@ public:
     };
     using Callback = std::function<void(const QString& strName, State state, qint64 nSilentMs)>;
 
-    static Watchdog& instance();
-    void registerWorker(const QString& strName, int nPeriodMs);   // 20260902 ZJH 重复登记 = 覆盖周期并复位为 Ok
-    void unregisterWorker(const QString& strName);
-    void beat(const QString& strName);                           // 20260902 ZJH 未登记的忽略
-    bool start(int nCheckIntervalMs = 500);                      // 20260902 ZJH 已运行返回 false
-    void stop();
-    bool isRunning() const;
-    State stateOf(const QString& strName) const;                 // 20260902 ZJH 未登记返回 Ok
-    QVector<WorkerStatus> snapshot() const;
-    bool trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false
-    void setCallback(Callback cb);                               // 20260902 ZJH 状态变化时调用（巡检线程或 beat 的调用线程），回调里不能调 stop()：那会让轮询线程 join 自己
-    void checkNow();                                             // 20260902 ZJH 立即巡检一次（测试与崩溃守卫用）
-    void resetForTests();                                        // 20260902 ZJH stop + 清空登记与回调
-    static const char* stateName(State s);                       // 20260902 ZJH "Ok" "Warn" "Alarm"
+    QUARTZ_FOUNDATION_API static Watchdog& instance();
+    QUARTZ_FOUNDATION_API void registerWorker(const QString& strName, int nPeriodMs);   // 20260902 ZJH 重复登记 = 覆盖周期并复位为 Ok
+    QUARTZ_FOUNDATION_API void unregisterWorker(const QString& strName);
+    QUARTZ_FOUNDATION_API void beat(const QString& strName);                           // 20260902 ZJH 未登记的忽略
+    QUARTZ_FOUNDATION_API bool start(int nCheckIntervalMs = 500);                      // 20260902 ZJH 已运行返回 false
+    QUARTZ_FOUNDATION_API void stop();
+    QUARTZ_FOUNDATION_API bool isRunning() const;
+    QUARTZ_FOUNDATION_API State stateOf(const QString& strName) const;                 // 20260902 ZJH 未登记返回 Ok
+    QUARTZ_FOUNDATION_API QVector<WorkerStatus> snapshot() const;
+    QUARTZ_FOUNDATION_API bool trySnapshot(QVector<WorkerStatus>& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：限时拿锁，拿不到返回 false
+    QUARTZ_FOUNDATION_API void setCallback(Callback cb);                               // 20260902 ZJH 状态变化时调用（巡检线程或 beat 的调用线程），回调里不能调 stop()：那会让轮询线程 join 自己
+    QUARTZ_FOUNDATION_API void checkNow();                                             // 20260902 ZJH 立即巡检一次（测试与崩溃守卫用）
+    QUARTZ_FOUNDATION_API void resetForTests();                                        // 20260902 ZJH stop + 清空登记与回调
+    QUARTZ_FOUNDATION_API static const char* stateName(State s);                       // 20260902 ZJH "Ok" "Warn" "Alarm"
 
 private:
     Watchdog() = default;

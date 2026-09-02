@@ -1,4 +1,5 @@
 #pragma once
+#include "FoundationExport.h"   // 20260902 ZJH WorkerBase/WorkerHost 的实现随 quartz_abi.dll 迁走，需要导出宏跨边界可见
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -13,7 +14,12 @@ namespace quartz::foundation {
 // 20260902 ZJH 所有工作线程里跑的对象都继承它。onStarted/onStopping 保证在工作线程里执行：
 // QTimer、相机句柄、socket 这些有线程亲和的东西必须在这两处创建与销毁。
 // 循环体里定期调 beat() 喂看门狗，并检查 stopRequested() 及时退出长任务
-class WorkerBase : public QObject {
+// 20260902 ZJH WorkerBase 带 Q_OBJECT，moc 生成的 staticMetaObject 必须随类导出，所以这里用类级导出
+// （其它三个类都只标方法，不标类）。类级导出会让 std::atomic<bool> 这个成员报 C4251「没有 dll 接口」，
+// 但它只在本类内部访问，导出类不会跨边界拷贝它，压掉这一条即可
+#pragma warning(push)
+#pragma warning(disable: 4251)
+class QUARTZ_FOUNDATION_API WorkerBase : public QObject {
     Q_OBJECT
 public:
     explicit WorkerBase(const QString& strName);
@@ -30,6 +36,7 @@ private:
     const QString     m_strName;
     std::atomic<bool> m_bStopRequested{false};
 };
+#pragma warning(pop)
 
 enum class StopResult { NotRunning, Clean, Terminated };
 
@@ -40,19 +47,19 @@ enum class StopResult { NotRunning, Clean, Terminated };
 // 一个宿主只能 start 一次；不可拷贝不可移动（stop 后 start 返回 false，由 m_bUsedUp 保证）
 class WorkerHost {
 public:
-    explicit WorkerHost(std::unique_ptr<WorkerBase> pWorker, int nHeartbeatPeriodMs = 0);
-    ~WorkerHost();                                     // 20260902 ZJH 还在跑就 stop()；从未 start 就自己删 worker
+    QUARTZ_FOUNDATION_API explicit WorkerHost(std::unique_ptr<WorkerBase> pWorker, int nHeartbeatPeriodMs = 0);
+    QUARTZ_FOUNDATION_API ~WorkerHost();                                     // 20260902 ZJH 还在跑就 stop()；从未 start 就自己删 worker
     WorkerHost(const WorkerHost&) = delete;
     WorkerHost& operator=(const WorkerHost&) = delete;
-    bool start();
-    StopResult stop(int nTimeoutMs = 3000);
-    bool isRunning() const;
+    QUARTZ_FOUNDATION_API bool start();
+    QUARTZ_FOUNDATION_API StopResult stop(int nTimeoutMs = 3000);
+    QUARTZ_FOUNDATION_API bool isRunning() const;
     // 20260902 ZJH invoke() 与 worker() 可以在任意线程调，指针由 m_ptrMutex 保护（终审 I5）：
     // stop() 一开始就在锁里把 worker 指针取走清空，所以 stop 开始之后 invoke() 一律返回 false、worker() 一律返回 nullptr。
     // 这是有意的：那之后 worker 正在收尾或已被工作线程 deleteLater，再向它投递就是往已释放对象上 postEvent
-    WorkerBase* worker() const;
-    QThread* thread() { return &m_thread; }
-    bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行或 stop 已开始返回 false
+    QUARTZ_FOUNDATION_API WorkerBase* worker() const;
+    QThread* thread() { return &m_thread; }   // 20260902 ZJH inline 成员不需要导出宏：调用方内联展开即可跨边界工作
+    QUARTZ_FOUNDATION_API bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行或 stop 已开始返回 false
 private:
     // 20260902 ZJH 工作线程的顶层兜底（设计文档 §2 原则 7，终审 C1/I3）：run() 开头装每线程的 terminate 处理器，
     // 再把事件循环整个包进 try——onStopping、invoke 的仿函数、定时器回调都在 exec() 里跑，它们抛出来的异常

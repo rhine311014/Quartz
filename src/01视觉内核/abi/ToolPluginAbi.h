@@ -1,0 +1,61 @@
+#pragma once
+#include "AbiExport.h"
+#include <QtGlobal>
+#include <QString>
+#include <cstring>
+#include <HVersNum.h>   // 20260902 ZJH HLIB_MAJOR_NUM / HLIB_MINOR_NUM：指纹里的 HALCON 版本来自编译期，不靠运行时查
+
+namespace quartz::abi {
+
+class IToolRegistry;   // Task 2 定义
+
+// 20260902 ZJH 任何契约（ITool、ResultTable、ParamSpec……）改动即 +1，主程序要求严格相等
+inline constexpr quint32 kAbiVersion = 1;
+
+// 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
+struct ToolPluginAbi {
+    quint32 nStructSize;
+    quint32 nAbiVersion;
+    quint32 nMsvcVersion;    // _MSC_VER
+    quint32 nQtVersion;      // QT_VERSION
+    quint32 nHalconMajor;
+    quint32 nHalconMinor;
+    quint32 nDebugBuild;     // 1 = _DEBUG；Debug 与 Release 绝不混装
+    char    szPluginName[32];
+    char    szPluginVersion[16];
+};
+static_assert(std::is_trivially_copyable_v<ToolPluginAbi>, "指纹必须能按字节跨 DLL 传递");
+
+// 20260902 ZJH inline 而不是导出函数：宏值要取「调用方自己这个编译单元」的，插件编它自己的、主程序编主程序的，
+// 若做成 DLL 里的导出函数，所有人拿到的都是 DLL 的编译环境，指纹就失去意义
+inline ToolPluginAbi makeFingerprint(const char* szName, const char* szVersion) {
+    ToolPluginAbi fp{};
+    fp.nStructSize   = static_cast<quint32>(sizeof(ToolPluginAbi));
+    fp.nAbiVersion   = kAbiVersion;
+    fp.nMsvcVersion  = static_cast<quint32>(_MSC_VER);
+    fp.nQtVersion    = static_cast<quint32>(QT_VERSION);
+    fp.nHalconMajor  = static_cast<quint32>(HLIB_MAJOR_NUM);
+    fp.nHalconMinor  = static_cast<quint32>(HLIB_MINOR_NUM);
+#if defined(_DEBUG)
+    fp.nDebugBuild = 1;
+#else
+    fp.nDebugBuild = 0;
+#endif
+    // 20260902 ZJH 定长数组必须保证 '\0' 结尾：strncpy 填满时不补零，主程序读到相邻字段就是越界读。
+    // 20260902 ZJH 构建期发现 std::strncpy 在 MSVC 下报 C4996 弃用警告（/W4 零警告红线不能破），
+    // 改用 strncpy_s + _TRUNCATE：数组重载自动推导缓冲区大小，源串过长时截断且始终补 '\0'，语义与原写法一致
+    strncpy_s(fp.szPluginName, szName ? szName : "", _TRUNCATE);
+    strncpy_s(fp.szPluginVersion, szVersion ? szVersion : "", _TRUNCATE);
+    return fp;
+}
+
+// 20260902 ZJH 逐字段比对，返回第一个不等字段的说明（含双方值）；空串表示全等。名字与版本不参与比对
+QUARTZ_ABI_API QString fingerprintDiff(const ToolPluginAbi& mine, const ToolPluginAbi& theirs);
+
+// 20260902 ZJH 每个算子 DLL 必须导出且签名永不变更的两个函数（extern "C"，名字不修饰）
+using QuartzToolAbiFn       = const ToolPluginAbi* (*)();
+using QuartzRegisterToolsFn = void (*)(IToolRegistry&);
+inline constexpr const char* kToolAbiFnName       = "quartzToolAbi";
+inline constexpr const char* kRegisterToolsFnName = "quartzRegisterTools";
+
+}

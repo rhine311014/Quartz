@@ -21,8 +21,30 @@ if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+
+# 20260902 ZJH HALCON 不走 vcpkg：根目录来自预设或环境变量，写错在配置期就报错（设计文档 §17）
+if(NOT HALCON_ROOT)
+    set(HALCON_ROOT "$ENV{HALCONROOT}" CACHE PATH "HALCON 安装根目录")
+endif()
+file(TO_CMAKE_PATH "${HALCON_ROOT}" HALCON_ROOT)
+if(NOT EXISTS "${HALCON_ROOT}/include/halconcpp/HalconCpp.h")
+    message(FATAL_ERROR "HALCON_ROOT 无效：'${HALCON_ROOT}'，找不到 include/halconcpp/HalconCpp.h；请在 CMakePresets.json 或环境变量 HALCONROOT 里指向 HALCON 26.05 安装目录")
+endif()
+if(NOT EXISTS "${HALCON_ROOT}/lib/x64-win64/halconcppxl.lib")
+    message(FATAL_ERROR "HALCON_ROOT 下缺少 lib/x64-win64/halconcppxl.lib：本项目要求 XL 版（HC_LARGE_IMAGES）")
+endif()
+# 20260902 ZJH 一个接口目标承载头文件目录与两个 XL 库；运行时 DLL 在 bin/x64-win64，由安装器写进 PATH，不拷贝（每个 100 MB 以上）
+add_library(halcon::cppxl INTERFACE IMPORTED)
+target_include_directories(halcon::cppxl INTERFACE "${HALCON_ROOT}/include" "${HALCON_ROOT}/include/halconcpp")
+target_link_libraries(halcon::cppxl INTERFACE
+    "${HALCON_ROOT}/lib/x64-win64/halconcppxl.lib"
+    "${HALCON_ROOT}/lib/x64-win64/halconxl.lib")
+message(STATUS "HALCON: ${HALCON_ROOT}")
+
+include(cmake/QuartzToolPlugin.cmake OPTIONAL)
 
 enable_testing()
 add_subdirectory(src/00工程底座)
+add_subdirectory(src/01视觉内核/abi)
 add_subdirectory(src/tests)

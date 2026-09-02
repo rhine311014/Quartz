@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 23:02 - S0-b2 Task 1：HALCON 接入与 quartz_abi.dll 骨架
+- **修改文件**: `CMakeLists.txt`, `CMakePresets.json`, `src/00工程底座/FoundationExport.h`, `src/00工程底座/CMakeLists.txt`, `src/00工程底座/Foundation.h`, `src/00工程底座/Logger.h`, `src/00工程底座/Watchdog.h`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/WorkerHost.h`, `src/01视觉内核/abi/AbiExport.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/ToolPluginAbi.cpp`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAbi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 顶层 CMake 导入 HALCON（HALCON_ROOT 配置期校验 include/halconcpp/HalconCpp.h 与 lib/x64-win64/halconcppxl.lib）与 Qt Widgets/Gui，新增 halcon::cppxl 接口目标；进程唯一件（Logger/Watchdog/CrashGuard/WorkerHost/Foundation）源码改由 quartz_abi.dll 编译并经 QUARTZ_FOUNDATION_API 导出（WorkerBase 因 Q_OBJECT 用类级导出 + C4251 压制块，其余方法级导出），静态库 quartz_foundation 只留值语义件；控制器裁定 2 补 logLevelName 导出（测试直接调用，方案清单漏列）；插件指纹结构 ToolPluginAbi、makeFingerprint、fingerprintDiff（quartz_abi.dll 骨架首个真实内容）；测试改链 quartz_abi，新增 TestAbi.cpp。构建期发现并修复两处：① quartz_foundation 仍在源文件列表里放 WorkerHost.h 供 IDE 分组，AUTOMOC 在该目标（未定义 QUARTZ_ABI_BUILD，WorkerBase 为 dllimport）里重新生成 moc 撞 C2491，加 SKIP_AUTOMOC 源文件属性定点关闭；② std::strncpy 触发 C4996，改 strncpy_s + _TRUNCATE 保持截断且补 '\0' 的原语义。55 项全绿零警告，三遍复跑一致
+- **关联功能**: 分层落地（设计文档 §3 回写、§5.7、§17）
+
 ### 22:34 - S0-b2 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

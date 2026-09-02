@@ -1,4 +1,5 @@
 #pragma once
+#include "FoundationExport.h"   // 20260902 ZJH Logger 的实现随 quartz_abi.dll 迁走，公开方法与两个自由函数需要导出宏跨边界可见
 #include <QtGlobal>
 #include <QFile>
 #include <QMutex>
@@ -16,7 +17,7 @@ namespace quartz::foundation {
 
 // 20260902 ZJH 六级：Trace 最细，Fatal 最重。数值顺序用于阈值过滤
 enum class LogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4, Fatal = 5 };
-const char* logLevelName(LogLevel level);   // 20260902 ZJH 定宽 5 字符："TRACE" "DEBUG" "INFO " "WARN " "ERROR" "FATAL"
+QUARTZ_FOUNDATION_API const char* logLevelName(LogLevel level);   // 20260902 ZJH 定宽 5 字符："TRACE" "DEBUG" "INFO " "WARN " "ERROR" "FATAL"；控制器裁定 2：不在方案导出清单里，但 TestLogger.cpp 直接调用，随 Logger.cpp 迁入 abi 后不导出会 LNK2019，故补加
 
 // 20260902 ZJH 一条日志。时间用墙钟毫秒：日志是给人看的，要能对上现场的钟；帧龄才用单调时钟
 struct LogEntry {
@@ -29,7 +30,7 @@ struct LogEntry {
     std::shared_ptr<std::promise<void>> pFlushMarker;          // 20260902 ZJH 非空表示这是 flush 屏障，不是日志
 };
 
-QString formatLogLine(const LogEntry& e);   // 20260902 ZJH "2026-09-02 17:40:01.123 [INFO ] [模块] [线程] 文本"
+QUARTZ_FOUNDATION_API QString formatLogLine(const LogEntry& e);   // 20260902 ZJH "2026-09-02 17:40:01.123 [INFO ] [模块] [线程] 文本"
 
 // 20260902 ZJH sink 只在写线程被调用，write 不必加锁；被别的线程读的接口（snapshot）自己加锁
 class ILogSink {
@@ -103,23 +104,23 @@ struct LoggerConfig {
 // 队列满按 DropOldest 丢并计数，绝不让日志把采集线程拖住。start 之前的 log 先攒在队列里
 class Logger {
 public:
-    static Logger& instance();
-    bool start(const LoggerConfig& cfg, QString* pErr = nullptr);   // 起写线程；已运行返回 false
-    void stop();                                                    // 排空队列、flush 全部 sink、停线程；关闭态下 log 被丢弃并计数
-    bool isRunning() const;
-    void log(LogLevel level, const QString& strModule, const QString& strText);
-    void audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo);   // 不受阈值过滤
-    void setMinLevel(LogLevel level);
-    LogLevel minLevel() const;
-    bool flush(int nTimeoutMs = 2000);         // 等队列排空并 flush 所有 sink；未运行直接返回 true
-    QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
-    bool tryRingSnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：两把锁都限时尝试；无环形缓冲时 out 为空并返回 true
-    quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
+    QUARTZ_FOUNDATION_API static Logger& instance();
+    QUARTZ_FOUNDATION_API bool start(const LoggerConfig& cfg, QString* pErr = nullptr);   // 起写线程；已运行返回 false
+    QUARTZ_FOUNDATION_API void stop();                                                    // 排空队列、flush 全部 sink、停线程；关闭态下 log 被丢弃并计数
+    QUARTZ_FOUNDATION_API bool isRunning() const;
+    QUARTZ_FOUNDATION_API void log(LogLevel level, const QString& strModule, const QString& strText);
+    QUARTZ_FOUNDATION_API void audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo);   // 不受阈值过滤
+    QUARTZ_FOUNDATION_API void setMinLevel(LogLevel level);
+    QUARTZ_FOUNDATION_API LogLevel minLevel() const;
+    QUARTZ_FOUNDATION_API bool flush(int nTimeoutMs = 2000);         // 等队列排空并 flush 所有 sink；未运行直接返回 true
+    QUARTZ_FOUNDATION_API QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
+    QUARTZ_FOUNDATION_API bool tryRingSnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：两把锁都限时尝试；无环形缓冲时 out 为空并返回 true
+    QUARTZ_FOUNDATION_API quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
     // 20260902 ZJH sink 抛异常的次数：写线程顶层兜底只能计数（在写线程里记日志会自激），要排查落盘问题就看这个数
-    quint64 sinkErrorCount() const;
-    void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
-    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
-    void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
+    QUARTZ_FOUNDATION_API quint64 sinkErrorCount() const;
+    QUARTZ_FOUNDATION_API void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
+    QUARTZ_FOUNDATION_API void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
+    QUARTZ_FOUNDATION_API void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
 private:
     Logger();
     ~Logger();

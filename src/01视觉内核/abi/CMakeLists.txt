@@ -1,0 +1,18 @@
+# 20260902 ZJH 契约共享库：主程序、全部算子 DLL、测试都链接它。源文件显式列举
+set(QZ_FOUNDATION_DIR "${CMAKE_SOURCE_DIR}/src/00工程底座")
+add_library(quartz_abi SHARED
+    AbiExport.h
+    ToolPluginAbi.h
+    ToolPluginAbi.cpp
+    # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
+    ${QZ_FOUNDATION_DIR}/Foundation.cpp
+    ${QZ_FOUNDATION_DIR}/Logger.cpp
+    ${QZ_FOUNDATION_DIR}/Watchdog.cpp
+    ${QZ_FOUNDATION_DIR}/CrashGuard.cpp
+    ${QZ_FOUNDATION_DIR}/WorkerHost.cpp
+)
+# 20260902 ZJH QUARTZ_ABI_BUILD 只在编本 DLL 时定义：两个导出宏靠它切换 dllexport / dllimport
+target_compile_definitions(quartz_abi PRIVATE QUARTZ_ABI_BUILD)
+target_include_directories(quartz_abi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# 20260902 ZJH dbghelp 随 CrashGuard 一起搬过来；HALCON 从这里起对全部下游可见
+target_link_libraries(quartz_abi PUBLIC quartz_foundation Qt6::Core halcon::cppxl PRIVATE dbghelp)

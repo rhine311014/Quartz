@@ -1,4 +1,5 @@
 #pragma once
+#include "FoundationExport.h"   // 20260902 ZJH CrashGuard 的实现随 quartz_abi.dll 迁走，全部静态方法需要导出宏跨边界可见
 #include <QString>
 #include <functional>
 
@@ -22,14 +23,14 @@ struct CrashGuardConfig {
 //   WorkerHost 工作线程）已经自动调了，应用另起的线程要在线程函数开头自己调
 class CrashGuard {
 public:
-    static void configure(const CrashGuardConfig& cfg);                    // 20260902 ZJH 只记配置，不装钩子（测试进程内用）
-    static bool install(const CrashGuardConfig& cfg, QString* pErr = nullptr);   // 20260902 ZJH configure + 装钩子 + 关系统错误弹框
+    QUARTZ_FOUNDATION_API static void configure(const CrashGuardConfig& cfg);                    // 20260902 ZJH 只记配置，不装钩子（测试进程内用）
+    QUARTZ_FOUNDATION_API static bool install(const CrashGuardConfig& cfg, QString* pErr = nullptr);   // 20260902 ZJH configure + 装钩子 + 关系统错误弹框
     // 20260902 ZJH 只做 set_terminate，幂等，可在任意线程反复调；未 install() 的进程里装了也无害（处理器会直接 abort）
-    static void installForCurrentThread();
-    static bool isInstalled();
-    static QString crashDir();
-    static QString writeLastWords(const QString& strReason);               // 20260902 ZJH 新建时间戳目录写遗言，返回路径；失败空串
-    static QString writeMiniDump(void* pExceptionPointers, const QString& strTag);   // 20260902 ZJH 新建时间戳目录写 dump；返回路径
+    QUARTZ_FOUNDATION_API static void installForCurrentThread();
+    QUARTZ_FOUNDATION_API static bool isInstalled();
+    QUARTZ_FOUNDATION_API static QString crashDir();
+    QUARTZ_FOUNDATION_API static QString writeLastWords(const QString& strReason);               // 20260902 ZJH 新建时间戳目录写遗言，返回路径；失败空串
+    QUARTZ_FOUNDATION_API static QString writeMiniDump(void* pExceptionPointers, const QString& strTag);   // 20260902 ZJH 新建时间戳目录写 dump；返回路径
 };
 
 }
