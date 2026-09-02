@@ -12,7 +12,7 @@
 - [x] 远程仓库 https://github.com/rhine311014/Quartz，main 已推送到 9242e8b（之后的提交未推，推送需用户明确要求）
 - [x] S0-b1 完成：Logger、Watchdog、WorkerHost、CrashGuard，53 项测试全绿，验收记录 `docs/验收记录-S0b1.md`
 - [x] S0-b1 终审（opus）修复波：C1 每线程 terminate 处理器、I2–I6、M1/M2/M3/M4/M7/M8，三个提交 42e4a63 + d1a363e + 6b1541f
-- [x] S0-b2 完成：quartz_abi.dll、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，76 项测试全绿，验收记录 `docs/验收记录-S0b2.md`
+- [x] S0-b2 完成：quartz_abi.dll、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，终审修复波（7f41c34/dc0a370/f38cdeb）后 79 项测试全绿，验收记录 `docs/验收记录-S0b2.md`
 
 ## 3. 未完成的工作 (重要!)
 - [ ] 写 S0-b3 计划：Flow/FlowEngine、Station/StationRunner、Solution JSON 与热更新、无头跑空方案、运行画面工位列表
