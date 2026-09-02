@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 14:11 - S0-a Task 2：单调时钟与运行期路径
+- **修改文件**: `src/00工程底座/Clock.h`, `src/00工程底座/Paths.h`, `src/00工程底座/Paths.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestClockPaths.cpp`
+- **修改类型**: 新增
+- **修改内容**: nowUs() 单调微秒时钟；Paths 根目录派生 config/logs/recipes/plugins 子目录，测试可改根，ensureDir 建目录；新增 2 项测试，累计 3 项通过
+- **关联功能**: 工程底座（设计文档 §4）
+
 ### 14:07 - S0-a Task 1：CMake 骨架与 doctest 测试框架
 - **修改文件**: `CMakeLists.txt`, `CMakePresets.json`, `src/00工程底座/CMakeLists.txt`, `src/00工程底座/Foundation.h`, `src/00工程底座/Foundation.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestMain.cpp`, `src/tests/TestSmoke.cpp`
 - **修改类型**: 新增
