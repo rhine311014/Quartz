@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 15:07 - S0-a Task 5：对象池与 RAII 句柄
+- **修改文件**: `src/00工程底座/ObjectPool.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestObjectPool.cpp`
+- **修改类型**: 新增
+- **修改内容**: ObjectPool<T> 模板：工厂创建、空闲栈后进先出、preheat 预热、归还时 reset、拒绝外来与重复归还、峰值与失败计数、不自动扩容；PoolHandle 离开作用域自动归还；新增 6 项测试，累计 19 项通过
+- **关联功能**: 工程底座（设计文档 §4.3）
+
 ### 14:51 - S0-a Task 4：有界阻塞队列
 - **修改文件**: `src/00工程底座/BoundedQueue.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestBoundedQueue.cpp`
 - **修改类型**: 新增
