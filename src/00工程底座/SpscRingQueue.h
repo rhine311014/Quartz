@@ -59,12 +59,14 @@ public:
     }
 
     size_t  capacity() const { return m_nCapacity; }
-    // 20260902 ZJH 只供统计显示的近似值。先读 read 再读 write：写指针任何时刻都不小于读指针且只增不减，
-    // 后读到的 write 一定 >= 先读到的 read，差值只会偏大不会回绕；反过来先读 write 会在并发下算出负数回绕成 SIZE_MAX
+    // 20260902 ZJH 只供统计显示的近似值。两次原子读不是同一瞬间的快照：先读 read 再读 write 保证差值不为负
+    //（写指针任何时刻不小于读指针且只增不减），但两次读之间若消费者取走又生产者补上，差值会超过容量，所以再钳到容量。
+    // 想要精确值就得让两端共享一个计数器，那会把两条缓存行绑在一起，违背 SPSC 各跑各的初衷
     size_t  size() const {
         const size_t nRead  = m_nRead.load(std::memory_order_acquire);
         const size_t nWrite = m_nWrite.load(std::memory_order_acquire);
-        return nWrite - nRead;
+        const size_t nDiff  = nWrite - nRead;
+        return nDiff > m_nCapacity ? m_nCapacity : nDiff;
     }
     quint64 droppedCount() const { return m_nDropped.load(std::memory_order_relaxed); }
 
