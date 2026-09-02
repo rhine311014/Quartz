@@ -1,8 +1,10 @@
 #include <doctest/doctest.h>
 #include "SpscRingQueue.h"
+#include <atomic>
 #include <memory>
 #include <thread>
 #include <vector>
+#include <QtGlobal>
 
 using namespace quartz::foundation;
 
@@ -48,6 +50,8 @@ TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺�
     std::vector<int> vecGot;
     vecGot.reserve(kCount);
     quint64 nRetries = 0;   // 20260902 ZJH 生产者每次撞满队列都算一次重试；按契约每次失败的 push 都计一次丢弃，两者必须相等
+    std::atomic<bool> bDone{false};
+    std::atomic<int>  nSizeViolations{0};   // 20260902 ZJH 第三个线程并发读 size()，任何一次超过容量就是回绕
     std::thread producer([&] {
         for (int i = 0; i < kCount; ++i) {
             while (!q.push(i)) { ++nRetries; std::this_thread::yield(); }   // 满了让一让再试，数据一个不丢
@@ -59,9 +63,17 @@ TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺�
             if (q.pop(n)) vecGot.push_back(n); else std::this_thread::yield();
         }
     });
+    std::thread monitor([&] {
+        while (!bDone.load(std::memory_order_relaxed)) {
+            if (q.size() > q.capacity()) nSizeViolations.fetch_add(1, std::memory_order_relaxed);
+        }
+    });
     producer.join();
     consumer.join();
+    bDone.store(true, std::memory_order_relaxed);
+    monitor.join();
     REQUIRE(static_cast<int>(vecGot.size()) == kCount);
     for (int i = 0; i < kCount; ++i) { if (vecGot[static_cast<size_t>(i)] != i) { FAIL("order broken at " << i); } }
     CHECK(q.droppedCount() == nRetries);   // 20260902 ZJH 计数器在并发下必须精确：既不多算也不漏算
+    CHECK(nSizeViolations.load() == 0);    // 20260902 ZJH size() 在并发下绝不能回绕
 }

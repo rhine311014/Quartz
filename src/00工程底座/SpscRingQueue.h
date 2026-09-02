@@ -59,8 +59,12 @@ public:
     }
 
     size_t  capacity() const { return m_nCapacity; }
-    size_t  size() const {   // 近似值，只供统计显示
-        return m_nWrite.load(std::memory_order_acquire) - m_nRead.load(std::memory_order_acquire);
+    // 20260902 ZJH 只供统计显示的近似值。先读 read 再读 write：写指针任何时刻都不小于读指针且只增不减，
+    // 后读到的 write 一定 >= 先读到的 read，差值只会偏大不会回绕；反过来先读 write 会在并发下算出负数回绕成 SIZE_MAX
+    size_t  size() const {
+        const size_t nRead  = m_nRead.load(std::memory_order_acquire);
+        const size_t nWrite = m_nWrite.load(std::memory_order_acquire);
+        return nWrite - nRead;
     }
     quint64 droppedCount() const { return m_nDropped.load(std::memory_order_relaxed); }
 
