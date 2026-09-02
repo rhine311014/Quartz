@@ -18,6 +18,7 @@ add_executable(quartz_tests
     TestPluginHost.cpp
     TestTemplatePlugin.cpp
     TestSimCamera.cpp
+    TestHeadless.cpp
 )
 # 20260903 ZJH 改链 quartz_vision：本任务新增的 ToolRegistry/PluginHost 编进这个静态库，quartz_abi 与 quartz_foundation
 # 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列
@@ -29,6 +30,10 @@ add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Core>
         $<TARGET_FILE_DIR:quartz_tests>)
+
+# 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
+# 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
+add_dependencies(quartz_tests quartz)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

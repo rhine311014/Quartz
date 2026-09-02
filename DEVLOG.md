@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 01:17 - S0-b2 Task 6：quartz.exe 与无头模式
+- **修改文件**: `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestHeadless.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 命令行解析（不退出进程）；无头模式按「崩溃守卫 → 日志 → 看门狗 → HALCON 自检 → 插件 → 模拟相机与帧队列 → 消费桩 → 统计 → 反序停机」跑通并打印六个队列数与池统计；Qt DLL 与平台插件拷到 exe 旁；两个真进程测试；76 项全绿
+- **关联功能**: 应用与无头模式（设计文档 §2 原则 1、§14 S0）
+
 ### 01:03 - S0-b2 Task 5 修复：SimCamera 帧率字段加锁
 - **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`
 - **修改类型**: 修改
