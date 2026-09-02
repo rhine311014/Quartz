@@ -3,9 +3,9 @@
 ## [2026-09-02]
 
 ### 15:32 - S0-a Task 7：跑测试脚本、验收记录与文档收尾
-- **修改文件**: `scripts/run_tests.ps1`, `docs/验收记录-S0a.md`, `README.md`, `HANDOFF.md`
+- **修改文件**: `scripts/run_tests.ps1`, `docs/验收记录-S0a.md`, `README.md`, `HANDOFF.md`, `CMakeLists.txt`
 - **修改类型**: 新增 / 修改
-- **修改内容**: run_tests.ps1 编译并跑 doctest、按汇总行解析条数并以失败数为退出码；S0-a 验收记录（24 项全绿，含遗留 Minor 清单）；README 状态改为 S0-a 完成并新增「怎么编与怎么跑测试」一节；HANDOFF 指向 S0-b
+- **修改内容**: run_tests.ps1 编译并跑 doctest、按汇总行解析条数并以失败数为退出码；S0-a 验收记录（24 项全绿，含遗留 Minor 清单）；README 状态改为 S0-a 完成并新增「怎么编与怎么跑测试」一节；HANDOFF 指向 S0-b；顶层 CMakeLists.txt 设 CMAKE_RUNTIME_OUTPUT_DIRECTORY 让 exe 与 DLL 统一落到 build/<配置>/（VS 生成器默认把子目录 target 放到 build/src/<子目录>/<配置>/，脚本与计划约定的路径依赖此项）
 - **关联功能**: 工程底座 S0-a 收尾
 
 ### 15:19 - S0-a Task 6：固定块内存池与 RAII 守卫

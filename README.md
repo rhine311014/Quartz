@@ -72,7 +72,7 @@ cmake --build --preset debug --target quartz_tests
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 ```
 
-产物落在 `build\Debug\`：`quartz_tests.exe`、`quartz_foundation.lib`、Qt6Cored.dll（自动拷贝）。
+可执行文件与 DLL 落在 `build\Debug\`：`quartz_tests.exe`、Qt6Cored.dll（自动拷贝）；静态库 `quartz_foundation.lib` 留在 `build\src\00工程底座\Debug\`，运行期不需要它。
 
 支持过滤测试用例（doctest `-tc` 表达式），例如只跑 ByteBlockPool 的 5 项：
 
