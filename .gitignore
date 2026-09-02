@@ -1,0 +1,44 @@
+# 20260902 ZJH 构建产物
+/build/
+/out/
+/bin/
+/lib/
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+# 20260902 ZJH Visual Studio / CLion / VSCode 本地文件
+/.vs/
+/.idea/
+/.vscode/
+*.user
+*.sln
+*.vcxproj*
+CMakeUserPresets.json
+
+# 20260902 ZJH Qt 生成物
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+
+# 20260902 ZJH 一次性验证脚本目录（见 CLAUDE.md 临时文件清理规则）
+/.tmp_test/
+
+# 20260902 ZJH 头脑风暴可视化伴侣的运行时数据，不入库
+/.superpowers/
+
+# 20260902 ZJH Claude 管理的 worktree 目录，里面含完整 build 目录，绝不入库
+/.claude/
+
+# 20260902 ZJH 模板与模型跟着方案走，不跟着仓库走；根目录 model/ 只是还没存过方案时的临时落点
+/model/
+
+# 20260902 ZJH Visual Studio 资源编辑器打开 .rc 时生成的伴生文件
+/resources/*.aps
+
+# 20260902 ZJH 打包产物，含 HALCON 运行时，绝不入库
+/dist/
+
+# 20260902 ZJH 运行期日志与崩溃转储
+/logs/

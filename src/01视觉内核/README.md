@@ -1,0 +1,35 @@
+# 01视觉内核
+
+分两半。`abi/` 子目录进 `quartz_abi.dll`，是主程序与全部算子 DLL 共用的契约；其余进 `quartz_vision` 静态库，只有主程序用，算子看不见。两半都是 QtCore 加 HALCON，**禁止 QtGui 与 QtWidgets**。
+
+## abi/（quartz_abi.dll，共享库）
+
+| 文件 | 放什么 |
+|---|---|
+| `AbiExport.h` | `QUARTZ_ABI_API` 导出宏 |
+| `Frame.h` | 不可变帧：帧号、时间戳、件号、相机名、触发来源、HImage；`FramePtr` |
+| `ITool.h` | 算子唯一接口；虚函数只准尾部追加 |
+| `ParamSpec.h` | 参数静态声明：键、显示名、层级、分组、类型、范围、枚举、显示条件、奇数约束 |
+| `ParamSet.h/.cpp` | 校验后的参数值集 |
+| `FieldDesc.h` | 输出字段自描述 |
+| `ToolStatus.h` | 算子状态码 |
+| `ResultTable.h/.cpp` | 标量表、坐标系表、图像表，点云槽位 |
+| `RunContext.h` | 一次运行共享的上下文 |
+| `ToolContext.h` | 单个节点的运行上下文 |
+| `IToolRegistry.h` | 主程序实现、递给插件的注册接口 |
+| `ToolPluginAbi.h` | 插件指纹结构与两个导出函数的签名 |
+| `ICommAccess.h` `ICalibView.h` | 算子访问通信与标定的只读接口，实现在主程序 |
+
+## 其余（quartz_vision，静态库）
+
+| 文件 | 放什么 |
+|---|---|
+| `ToolRegistry.h/.cpp` | `IToolRegistry` 的实现，类型名到工厂，重名拒绝 |
+| `PluginHost.h/.cpp` | 扫描 `plugins/tools/`、SEH 下加载、指纹校验、调注册函数、绝不卸载 |
+| `Flow.h/.cpp` | DAG 数据模型，连线只定顺序 |
+| `FlowEngine.h/.cpp` | 全静态可重入执行器，v1 串行 |
+| `Station.h/.cpp` | 工位定义 |
+| `StationRunner.h/.cpp` | 工位线程：触发、取帧、跑流程、发布 |
+| `RunRecord.h` | 一次运行的冻结结果 |
+| `Solution.h/.cpp` | 方案文件读写、`setParam` 热更新、脏标记 |
+| `CalibTable.h/.cpp` | 工位标定结果（mm/px、坐标系），对位扩展的落点 |

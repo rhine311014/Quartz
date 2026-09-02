@@ -1,0 +1,82 @@
+# Quartz
+
+工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
+
+当前状态：**设计阶段**。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)。仓库里还没有任何代码。
+
+---
+
+## ① 环境要求（定稿）
+
+| 项 | 版本 / 路径 |
+|---|---|
+| 编译器 | Visual Studio 2026（MSVC，x64），生成器 `Visual Studio 18 2026` |
+| CMake | 3.25 以上，preset schema v6 |
+| C++ 标准 | C++20 |
+| Qt | 6.10.1 msvc2022_64，`E:/DevelopmentTools/QT/6.10.1/msvc2022_64`，组件 Core、Network、Widgets、Test |
+| HALCON | 26.05 Progress **XL**，`E:/DevelopmentTools/halcon/MvTec26/HALCON-26.05-Progress`，链接 `halconcppxl.lib` |
+| OpenCV | 4.x，仅辅助，`E:/DevelopmentTools/OPENCV` |
+| 单测 | doctest 单头文件（底座与内核）、QtTest（界面） |
+
+三个不能改的编译约束，全项目每个 target 都要带：`HC_LARGE_IMAGES`、`NOMINMAX`、`WIN32_LEAN_AND_MEAN`，算子 DLL 也在内。
+
+相机与检测工具都是运行时加载的动态库：改一个算子只编译它自己的 target（例如 `cmake --build --preset debug --target quartz_tool_caliper`），产物落在 `build/<配置>/plugins/tools/`，重启 `quartz.exe` 即生效，主程序和其它算子不重编。主程序与算子 DLL 必须同一工具链、同一 Qt 与 HALCON、同一 Debug/Release，指纹不符的插件会被跳过并在系统页写明原因。
+
+---
+
+## ② 目录导览
+
+编号按依赖自底向上，只许向下依赖。
+
+| 目录 | 库 | 放什么 |
+|---|---|---|
+| `src/00工程底座/` | `quartz_foundation` | 有界队列、无锁环形队列、对象池、字节块池、线程宿主、日志、崩溃守卫、看门狗。不认识 HALCON |
+| `src/01视觉内核/abi/` | `quartz_abi.dll` | 跨 DLL 的契约：Frame、ITool、ParamSpec、结果表、上下文、注册表接口、插件指纹。主程序与全部算子 DLL 共用同一份 |
+| `src/01视觉内核/` | `quartz_vision` | 注册表、插件宿主、Flow、FlowEngine、工位与工位线程、方案、标定表 |
+| `src/02引擎/` | `quartz_vision` | HALCON 引擎、OpenCV 桥、推理引擎接口与 HALCON DL 实现 |
+| `src/03相机/` | `quartz_vision` + `quartz_cam_<品牌>.dll` | 相机接口、C-ABI 宿主、模拟相机、海康插件，产物在 `plugins/cameras/` |
+| `src/04通信/` | `quartz_vision` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link |
+| `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
+| `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
+| `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
+| `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
+| `src/09界面/` | `quartz_ui` | 运行画面、工位页、设备页、标定页、系统页、向导、登录 |
+| `src/10应用/` | `quartz.exe` | main、组合根、无头模式、命令行 |
+| `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
+| `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
+| `docs/superpowers/plans/` | | 实施计划 |
+| `docs/验收记录-S*.md` | | 每个交付切片一份 |
+| `config/` | | 默认配置：角色 master/slave、日志级别、路径 |
+| `recipes/` | | 示例方案 JSON |
+| `model/` | | 模板与模型的临时落点，不入库 |
+| `resources/` | | 图标、QSS、rc |
+| `scripts/` | | 跑测试、压测、打包 |
+| `build/` | | 构建产物，不入库 |
+
+每个源码目录里有一份 `README.md` 说明它放什么，目录还空着时以那份说明为准。
+
+---
+
+## ③ 编码约定
+
+- 变量 camelCase；成员 `m_` 加类型前缀（`m_nWidth`、`m_strPath`、`m_pScene`、`hoImage`、`htRow`）；文件 PascalCase。
+- 注释以 `YYYYMMDD ZJH` 开头，逐行写「为什么」不写「做了什么」。
+- 算子里所有 HALCON 调用必须 `try/catch (HException&)` 转成 `ToolStatus::Failed`，异常穿出 `run()` 在工作线程里等于 terminate 整个进程。
+- 源文件在 `CMakeLists.txt` 里显式列举，不用 GLOB。
+- 一次性验证脚本一律放 `.tmp_test/`，任务结束删除。
+- 测试通过的判据是**条数**不是退出码。
+
+---
+
+## ④ 交付切片
+
+| 切片 | 交付物 |
+|---|---|
+| S0 | CMake 骨架、`quartz_abi.dll`、插件宿主与指纹校验、空算子插件模板、SimCamera、空运行画面、无头模式 |
+| S1 | 五个算子 DLL：图像源、形状匹配、卡尺、找圆、判定；运行画面清单；属性表热更新 |
+| S2 | 真海康相机、四种触发、池与队列统计、日志与崩溃守卫、看门狗 |
+| S3 | MC 3E 与 PC-Link、PLC 读写算子、通信触发、换型 |
+| S4 | 主从：链路、执行器、方案分发、件号汇总、失联缓冲、时间同步 |
+| S5 | 权限、向导、审计、标定页、像素转物理 |
+| S6 | HALCON DL 引擎、异常检测工具、投票与降级、样本落盘 |
+| S7 | 对位、画布、ONNX，按需单独立项 |

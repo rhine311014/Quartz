@@ -1,0 +1,21 @@
+# 开发记录
+
+## [2026-09-02]
+
+### 13:46 - S0-a 实施计划：骨架、队列与池
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`
+- **修改类型**: 新增
+- **修改内容**: 7 个任务、逐步骤含完整代码与测试：CMake 骨架与 doctest 框架、Clock 与 Paths、SpscRingQueue、BoundedQueue、ObjectPool、ByteBlockPool（固定块内存池）、跑测试脚本与验收记录。执行前置：vcpkg 安装 doctest（需联网，待用户同意）、git init 与提交授权。WorkerHost、Logger、Watchdog、CrashGuard 归 S0-b 计划
+- **关联功能**: 工程底座（设计文档 §4）
+
+### 13:35 - 相机与检测工具改为动态库
+- **修改文件**: `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `README.md`, `src/01视觉内核/README.md`, `src/06检测工具/README.md`, `src/03相机/README.md`
+- **修改类型**: 修改
+- **修改内容**: 决策 D9：每个算子一个 DLL，运行时从 `plugins/tools/` 加载，改一个算子只编它自己；新增 `quartz_abi.dll` 装跨 DLL 契约，`quartz_vision` 改为普通静态库；新增 §5.7 工具插件 ABI（指纹、注册反转、加载流程、虚表规则、主从插件清单比对）；S0 与 S1 切片内容同步调整；「算子插件」从 v1 不做移为 v1 必做，热替换明确不做
+- **关联功能**: 插件架构
+
+### 13:25 - 项目立项与架构设计文档
+- **修改文件**: `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `README.md`, `HANDOFF.md`, `DEVLOG.md`, `.gitignore`, `src/*/README.md`（11 个源码目录各一份）
+- **修改类型**: 新增
+- **修改内容**: 建立编号中文目录树（00工程底座 到 10应用 加 tests）；落盘架构设计全文：按博主「先瞳编码」三阶段分层，HALCON 为核、OpenCV 辅助，内核 DAG，工位工具链列表加属性表，主从架构，容错三层，交付切片 S0 到 S7，四处留给用户的决策；每个源码目录写明放什么文件。**仓库尚无任何代码，未 git init。**
+- **关联功能**: 项目立项（决策 D1 到 D8 见设计文档 §1.3）
