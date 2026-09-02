@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 00:25 - S0-b2 Task 4：空算子模板插件
+- **修改文件**: `src/06检测工具/CMakeLists.txt`, `src/06检测工具/00模板/`（CMakeLists.txt TemplateParams.h/.cpp TemplateTool.h/.cpp Plugin.cpp）, `CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestTemplatePlugin.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 第一个真插件 quartz_tool_template.dll：参数声明与映射、算子（分片睡眠可中断、HALCON 调用 try/catch、自描述输出）、两个导出函数；经真目录 plugins/tools 加载并跑通；69 项全绿
+- **关联功能**: 检测工具插件（设计文档 §5.7、§12）
+
 ### 00:07 - S0-b2 Task 3：注册表、插件宿主与测试插件
 - **修改文件**: `cmake/QuartzToolPlugin.cmake`, `CMakeLists.txt`, `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.h`, `src/01视觉内核/PluginHost.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/plugins/`（CMakeLists.txt、fakegood/、fakebad/）, `src/tests/CMakeLists.txt`, `src/tests/TestPluginHost.cpp`
 - **修改类型**: 新增 / 修改
