@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 23:27 - S0-b2 Task 1 修复：Paths 编进 abi
+- **修改文件**: `src/00工程底座/Paths.h`, `src/00工程底座/CMakeLists.txt`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestClockPaths.cpp`
+- **修改类型**: 修改
+- **修改内容**: Paths 的根目录是进程唯一状态，留在静态库会被 DLL 与 exe 各链一份、setRoot 改不到 DLL 里 Logger/CrashGuard 读的那份；Paths.cpp 改由 quartz_abi.dll 编译并导出静态方法，测试补跨边界断言（setRoot 后 CrashGuard::crashDir 随之变）
+- **关联功能**: 分层落地（设计文档 §3 回写）
+
 ### 23:02 - S0-b2 Task 1：HALCON 接入与 quartz_abi.dll 骨架
 - **修改文件**: `CMakeLists.txt`, `CMakePresets.json`, `src/00工程底座/FoundationExport.h`, `src/00工程底座/CMakeLists.txt`, `src/00工程底座/Foundation.h`, `src/00工程底座/Logger.h`, `src/00工程底座/Watchdog.h`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/WorkerHost.h`, `src/01视觉内核/abi/AbiExport.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/ToolPluginAbi.cpp`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAbi.cpp`
 - **修改类型**: 新增 / 修改

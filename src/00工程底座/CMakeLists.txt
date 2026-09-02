@@ -1,11 +1,12 @@
-# 20260902 ZJH 静态库只留值语义件；Logger/Watchdog/CrashGuard/WorkerHost 的 .cpp 由 ../01视觉内核/abi 编进 quartz_abi.dll，
-# 否则每个插件 DLL 里都会各有一份单例（spec §3 回写）。头文件仍在本目录，导出宏见 FoundationExport.h
+# 20260902 ZJH 静态库只留值语义件；Logger/Watchdog/CrashGuard/WorkerHost/Paths 的 .cpp 由 ../01视觉内核/abi 编进 quartz_abi.dll，
+# 否则每个插件 DLL 里都会各有一份单例（spec §3 回写）；Paths 虽不是单例类，但 s_strRoot 是进程唯一状态，道理一样：
+# 留在静态库会被 DLL 与 exe 各链一份，exe 里 setRoot() 改不到 DLL 里 Logger/CrashGuard 读的那份（终审 Ruling 5）。
+# 头文件仍在本目录，导出宏见 FoundationExport.h
 add_library(quartz_foundation STATIC
     FoundationExport.h
     Foundation.h
     Clock.h
     Paths.h
-    Paths.cpp
     SpscRingQueue.h
     BoundedQueue.h
     ObjectPool.h

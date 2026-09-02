@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "Clock.h"
+#include "CrashGuard.h"
 #include "Paths.h"
 #include <QDir>
 #include <QThread>
@@ -19,6 +20,10 @@ TEST_CASE("Paths: 子目录从根派生，ensureDir 真的建目录") {
     // 20260902 ZJH 用随机子目录，测试之间互不干扰，跑完删掉
     const QString strRoot = QDir::tempPath() + "/quartz_test_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     Paths::setRoot(strRoot);
+    // 20260902 ZJH 跨 DLL 边界：CrashGuard 在 quartz_abi.dll 里读 Paths，exe 这边 setRoot 必须对它生效（终审级缺陷，Ruling 5）
+    quartz::foundation::CrashGuardConfig crashCfg;          // 目录留空 → 走 Paths::logs() 缺省
+    quartz::foundation::CrashGuard::configure(crashCfg);
+    CHECK(quartz::foundation::CrashGuard::crashDir() == strRoot + QStringLiteral("/logs/crash"));
     CHECK(Paths::root() == strRoot);
     CHECK(Paths::logs() == strRoot + "/logs");
     CHECK(Paths::config() == strRoot + "/config");
