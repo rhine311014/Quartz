@@ -53,27 +53,29 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
 void SimCamera::close() { stopGrab(); m_bOpen.store(false); }
 
 bool SimCamera::setFeature(const QString& strName, const QVariant& v, QString* pErr) {
+    QMutexLocker locker(&m_mutex);   // 20260903 ZJH 一把锁盖住整个函数：dFps 是普通 double，写它与 getFeature/startGrab 读它必须互斥，不能只护住 map
     if (strName == QStringLiteral("TriggerMode")) {
         const QString s = v.toString();
         if (s != QStringLiteral("On") && s != QStringLiteral("Off")) { if (pErr) *pErr = QStringLiteral("TriggerMode must be On/Off"); return false; }
         m_bTriggerMode.store(s == QStringLiteral("On"));
+        return true;
     } else if (strName == QStringLiteral("Fps")) {
         if (v.toDouble() <= 0.0) { if (pErr) *pErr = QStringLiteral("Fps must be > 0"); return false; }
         if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("Fps cannot change while grabbing"); return false; }
         m_cfg.dFps = v.toDouble();
+        return true;
     } else if (strName != QStringLiteral("ExposureTime") && strName != QStringLiteral("Gain")) {
         if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName);
         return false;
     }
-    QMutexLocker locker(&m_mutex);
     m_mapFeatures.insert(strName, v);   // 20260903 ZJH 模拟相机只记住曝光与增益，不影响图案
     return true;
 }
 
 bool SimCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr) {
+    QMutexLocker locker(&m_mutex);
     if (strName == QStringLiteral("TriggerMode")) { if (pOut) *pOut = m_bTriggerMode.load() ? QStringLiteral("On") : QStringLiteral("Off"); return true; }
     if (strName == QStringLiteral("Fps")) { if (pOut) *pOut = m_cfg.dFps; return true; }
-    QMutexLocker locker(&m_mutex);
     if (!m_mapFeatures.contains(strName)) { if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName); return false; }
     if (pOut) *pOut = m_mapFeatures.value(strName);
     return true;
@@ -82,14 +84,16 @@ bool SimCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr
 bool SimCamera::startGrab(FrameHandler handler, QString* pErr) {
     if (!m_bOpen.load()) { if (pErr) *pErr = QStringLiteral("camera not open"); return false; }
     if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("already grabbing"); return false; }
-    { QMutexLocker locker(&m_mutex); m_handler = std::move(handler); }
-    const int nIntervalMs = static_cast<int>(1000.0 / m_cfg.dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / m_cfg.dFps + 0.5);
+    double dFps = 0.0;
+    // 20260903 ZJH 锁内取一次 dFps：setFeature 可能同时在改它
+    { QMutexLocker locker(&m_mutex); dFps = m_cfg.dFps; m_handler = std::move(handler); }
+    const int nIntervalMs = static_cast<int>(1000.0 / dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / dFps + 0.5);
     // 20260903 ZJH 宿主一次性：每次 startGrab 新建一个，上一次的已在 stopGrab 里停掉；心跳周期给定时器留两倍余量
     m_pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<SimWorker>(this, m_cfg.strName + QStringLiteral("-grab"), nIntervalMs),
                                                        nIntervalMs * 2 < 20 ? 20 : nIntervalMs * 2);
     if (!m_pHost->start()) { if (pErr) *pErr = QStringLiteral("worker start failed"); m_pHost.reset(); return false; }
     m_bGrabbing.store(true);
-    QZ_LOGI("SimCamera", QStringLiteral("%1 grabbing at %2 fps, %3x%4").arg(m_cfg.strName).arg(m_cfg.dFps).arg(m_cfg.nWidth).arg(m_cfg.nHeight));
+    QZ_LOGI("SimCamera", QStringLiteral("%1 grabbing at %2 fps, %3x%4").arg(m_cfg.strName).arg(dFps).arg(m_cfg.nWidth).arg(m_cfg.nHeight));
     return true;
 }
 

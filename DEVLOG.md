@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 01:03 - S0-b2 Task 5 修复：SimCamera 帧率字段加锁
+- **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`
+- **修改类型**: 修改
+- **修改内容**: m_cfg.dFps 的写（setFeature）与读（getFeature/startGrab）不在同一把锁下，是数据竞争；setFeature/getFeature 整函数持 m_mutex，startGrab 锁内取一次；TriggerMode/Fps 不再写进 m_mapFeatures（getFeature 从不读它们）
+- **关联功能**: 相机（设计文档 §7.1）
+
 ### 00:43 - S0-b2 Task 5：HalconEngine、相机接口、帧队列、模拟相机
 - **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameQueue.h`, `src/03相机/FrameBuilder.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSimCamera.cpp`
 - **修改类型**: 新增 / 修改

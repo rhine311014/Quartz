@@ -41,7 +41,7 @@ private:
     foundation::ByteBlockPool              m_pool;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     FrameHandler                           m_handler;
-    mutable QMutex                         m_mutex;           // 20260903 ZJH 护 m_handler 与 m_mapFeatures
+    mutable QMutex                         m_mutex;           // 20260903 ZJH 护 m_handler、m_mapFeatures 与 m_cfg.dFps（其余 m_cfg 字段 open 之后只读）
     QVariantMap                            m_mapFeatures;
     std::atomic<bool>                      m_bOpen{false};
     std::atomic<bool>                      m_bGrabbing{false};
