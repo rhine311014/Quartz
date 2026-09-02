@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 16:12 - S0-a 计划原文按执行裁定修正
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`
+- **修改类型**: 修改
+- **修改内容**: 四处与已落地代码对齐：SPSC 并发测试断言改为丢弃计数等于重试次数并加监视线程；SpscRingQueue::size() 改为先读读指针再读写指针并钳到容量；TestSpscRingQueue 补 `<atomic>` 与 `<QtGlobal>`；run_tests.ps1 改用 $exeArgs、去掉 2>&1、取首行再匹配汇总
+- **关联功能**: 工程底座 S0-a（执行账本 Ruling 6/7/8/9）
+
 ### 15:32 - S0-a Task 7：跑测试脚本、验收记录与文档收尾
 - **修改文件**: `scripts/run_tests.ps1`, `docs/验收记录-S0a.md`, `README.md`, `HANDOFF.md`, `CMakeLists.txt`
 - **修改类型**: 新增 / 修改

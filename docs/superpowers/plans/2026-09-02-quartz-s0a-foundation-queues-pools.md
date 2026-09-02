@@ -411,6 +411,8 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 ```cpp
 #include <doctest/doctest.h>
 #include "SpscRingQueue.h"
+#include <QtGlobal>
+#include <atomic>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -453,14 +455,17 @@ TEST_CASE("SpscRingQueue: pop 后槽位释放持有的资源") {
     CHECK(p.use_count() == 1);         // 槽位已清空，不残留引用
 }
 
-TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺序与数量都对") {
+TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺序与数量都对，丢弃计数等于重试次数") {
     constexpr int kCount = 100000;
     SpscRingQueue<int> q(64);
     std::vector<int> vecGot;
     vecGot.reserve(kCount);
+    quint64 nRetries = 0;   // 20260902 ZJH 生产者每次撞满队列都算一次重试；按契约每次失败的 push 都计一次丢弃，两者必须相等
+    std::atomic<bool> bDone{false};
+    std::atomic<int>  nSizeViolations{0};   // 20260902 ZJH 第三个线程并发读 size()，任何一次超过容量就是回绕
     std::thread producer([&] {
         for (int i = 0; i < kCount; ++i) {
-            while (!q.push(i)) std::this_thread::yield();   // 满了让一让，不丢
+            while (!q.push(i)) { ++nRetries; std::this_thread::yield(); }   // 满了让一让再试，数据一个不丢
         }
     });
     std::thread consumer([&] {
@@ -469,11 +474,19 @@ TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺�
             if (q.pop(n)) vecGot.push_back(n); else std::this_thread::yield();
         }
     });
+    std::thread monitor([&] {
+        while (!bDone.load(std::memory_order_relaxed)) {
+            if (q.size() > q.capacity()) nSizeViolations.fetch_add(1, std::memory_order_relaxed);
+        }
+    });
     producer.join();
     consumer.join();
+    bDone.store(true, std::memory_order_relaxed);
+    monitor.join();
     REQUIRE(static_cast<int>(vecGot.size()) == kCount);
     for (int i = 0; i < kCount; ++i) { if (vecGot[static_cast<size_t>(i)] != i) { FAIL("order broken at " << i); } }
-    CHECK(q.droppedCount() == 0);
+    CHECK(q.droppedCount() == nRetries);   // 20260902 ZJH 计数器在并发下必须精确：既不多算也不漏算
+    CHECK(nSizeViolations.load() == 0);    // 20260902 ZJH size() 在并发下绝不能回绕
 }
 ```
 
@@ -541,8 +554,14 @@ public:
     }
 
     size_t  capacity() const { return m_nCapacity; }
-    size_t  size() const {   // 近似值，只供统计显示
-        return m_nWrite.load(std::memory_order_acquire) - m_nRead.load(std::memory_order_acquire);
+    // 20260902 ZJH 只供统计显示的近似值。两次原子读不是同一瞬间的快照：先读 read 再读 write 保证差值不为负
+    //（写指针任何时刻不小于读指针且只增不减），但两次读之间若消费者取走又生产者补上，差值会超过容量，所以再钳到容量。
+    // 想要精确值就得让两端共享一个计数器，那会把两条缓存行绑在一起，违背 SPSC 各跑各的初衷
+    size_t  size() const {
+        const size_t nRead  = m_nRead.load(std::memory_order_acquire);
+        const size_t nWrite = m_nWrite.load(std::memory_order_acquire);
+        const size_t nDiff  = nWrite - nRead;
+        return nDiff > m_nCapacity ? m_nCapacity : nDiff;
     }
     quint64 droppedCount() const { return m_nDropped.load(std::memory_order_relaxed); }
 
@@ -1417,15 +1436,16 @@ Set-Location $root
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED"; exit 2 }
 
 $exe = Join-Path $root "build\$Config\quartz_tests.exe"
-$args = @()
-if ($Filter -ne "") { $args += "-tc=$Filter" }
-$output = & $exe @args 2>&1
+$exeArgs = @()
+if ($Filter -ne "") { $exeArgs += "-tc=$Filter" }
+$output = & $exe @exeArgs
 $output | ForEach-Object { Write-Host $_ }
 
 # doctest summary line: "[doctest] test cases: N | N passed | M failed | K skipped"
-$summary = $output | Where-Object { $_ -match "test cases:\s+(\d+)\s+\|\s+(\d+)\s+passed\s+\|\s+(\d+)\s+failed" }
-if (-not $summary) { Write-Host "NO SUMMARY LINE - tests did not run"; exit 3 }
-$null = $summary -match "test cases:\s+(\d+)\s+\|\s+(\d+)\s+passed\s+\|\s+(\d+)\s+failed"
+$pattern = "test cases:\s+(\d+)\s+\|\s+(\d+)\s+passed\s+\|\s+(\d+)\s+failed"
+$line = ($output | Where-Object { $_ -match $pattern } | Select-Object -First 1)
+if (-not $line) { Write-Host "NO SUMMARY LINE - tests did not run"; exit 3 }
+$null = ([string]$line) -match $pattern
 $total = [int]$Matches[1]; $passed = [int]$Matches[2]; $failed = [int]$Matches[3]
 Write-Host ("RESULT total={0} passed={1} failed={2}" -f $total, $passed, $failed)
 exit $failed
