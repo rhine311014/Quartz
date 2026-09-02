@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 01:36 - S0-b2 Task 7：空运行画面与 GUI 路径
+- **修改文件**: `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: quartz_ui 静态库与空运行画面（工位列表占位、中央说明、插件面板列出加载结论与原因、状态栏版本与计数）；GUI 路径与无头模式同一启动顺序，关窗后 shutdownFoundation；人工验收：模板插件已加载、指纹不符插件已跳过并写明字段；76 项回归全绿
+- **关联功能**: 界面（设计文档 §14 S0「空运行画面能起」）
+
 ### 01:17 - S0-b2 Task 6：quartz.exe 与无头模式
 - **修改文件**: `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestHeadless.cpp`
 - **修改类型**: 新增 / 修改
