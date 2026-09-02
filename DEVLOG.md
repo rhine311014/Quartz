@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 02:40 - S0-b2 终审收尾：计划后记
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`
+- **修改类型**: 修改
+- **修改内容**: 计划末尾追加「执行后记」：终审修复三提交（7f41c34/dc0a370/f38cdeb）各改了什么、代码块不再回写的约定、正式推迟到 S1/S0-b3 的事项（裁定 12、13）
+- **关联功能**: S0-b2 收尾
+
 ### 02:34 - S0-b2 终审修复 C：三个新用例与验收记录同步
 - **修改文件**: `src/tests/TestSimCamera.cpp`, `src/tests/TestHeadless.cpp`, `src/tests/TestParamSet.cpp`, `docs/验收记录-S0b2.md`, `README.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

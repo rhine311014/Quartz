@@ -3092,3 +3092,15 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 **占位符扫描**：验收记录里「（实际时间）」「（Task 1–7 各自的提交号）」「（执行时由评审结论填写）」是运行期填写项；`LoggerConfig` 的目录字段名以 `Logger.h` 为准（Task 6 Interfaces 已要求先 Read）；其余无 TBD。
 
 **类型一致性**：`PluginRecord{strFile strName strVersion bLoaded strReason nToolsRegistered}` 在 Task 3 定义、Task 6/7 使用一致；`makeFrameQueue(int, qint64)` 与 `FrameQueue::pop(FramePtr&, int)`/`stats()`/`stop()` 与 foundation 的 `BoundedQueue` 签名一致；`buildFrame(const RawFrame&, const QString&, abi::TriggerSource, QString*)` 在 Task 5 定义、Task 6 调用一致；`HalconEngine::versionString()` 返回 `"26.5"` 在 Task 5 测试、Task 6 输出 `halcon=26.5`、Task 7 状态栏一致；`ToolPluginAbi` 字段名在 Task 1 结构、`fingerprintDiff` 文本、Task 3 测试断言 `nAbiVersion 1 != 999` 一致；`SimCamera::poolStats()` 返回 `foundation::BlockPoolStats{nTotal nFree nUsed nPeakUsed nFailed nBlockBytes}` 与 `ByteBlockPool.h` 一致；测试计数 53 → 55 → 61 → 66 → 69 → 74 → 76 与各任务 Expected 一致。
+
+---
+
+## 执行后记（2026-09-03 终审修复）
+
+计划正文里的代码块已在执行期按裁定 2–10 同步；终审（整条分支复审）之后又做了一波修复，共三次提交，代码块**未**再回写，以 `docs/验收记录-S0b2.md` 的「终审修复」一节与当前源码为准：
+
+- `7f41c34` I1 插件登记账目（`ToolRegistry::unregisterTool`，零登记记为跳过并写明原因，注册中途抛异常回滚）；I2 `buildFrame` 块大小守卫；I3 `SimCamera` 的 `m_pHost` 读写进 `m_mutex`、`startGrab` 用 `compare_exchange`、`ICamera.h` 写明线程契约；I4 `ParamSet::validate` 拒绝时不改 `io`；I5 `abiSelfFingerprint()`；M1 定长名字限长读取；M7 插件用 `QUARTZ_PLUGIN_NAME`。
+- `dc0a370` I5 启动时校验 abi DLL 指纹（退出码 5）；M9 命令行改 `QCoreApplication::arguments()`；I7 `run_tests.ps1` 零匹配即失败并支持 `-SourceFilter`；I8/M11 README 三处失实与产物清单纠正；M12 本文的 `strncpy_s` 说明。
+- `f38cdeb` 新增三条用例（块太小拒绝、相机特征与软触发、带模板插件的无头链路），测试 76 → 79；验收记录、README、HANDOFF 同步。
+
+正式裁定推迟的：SimCamera 文件夹回放 → S1（Ruling 12）；RunContext/ToolContext 冻结与 `kAbiVersion` 规则、协作停止状态码、`applyParams` 回显契约、Frame 持池、`ToolRegistry` 契约、`setThreadNum` 在工位线程入口 → S0-b3 计划（Ruling 13）。
