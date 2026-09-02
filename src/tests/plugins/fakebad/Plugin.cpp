@@ -4,7 +4,8 @@
 
 namespace {
 const quartz::abi::ToolPluginAbi s_abi = [] {
-    quartz::abi::ToolPluginAbi fp = quartz::abi::makeFingerprint("fakebad", "0.1");
+    // 20260903 ZJH 名字取 CMake 下发的 QUARTZ_PLUGIN_NAME（终审 M7），与 DLL 目标名永远一致
+    quartz::abi::ToolPluginAbi fp = quartz::abi::makeFingerprint(QUARTZ_PLUGIN_NAME, "0.1");
     fp.nAbiVersion = 999;
     return fp;
 }();

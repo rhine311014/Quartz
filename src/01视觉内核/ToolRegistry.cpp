@@ -18,6 +18,12 @@ bool ToolRegistry::registerTool(const QString& strTypeName, Factory factory, QSt
     return true;
 }
 
+bool ToolRegistry::unregisterTool(const QString& strTypeName) {
+    QMutexLocker locker(&m_mutex);   // 20260903 ZJH 与 registerTool 同一把锁：回滚发生在加载线程，create 可能同时在工位线程查表
+    // 20260903 ZJH remove 返回删掉的个数：没这个类型返回 0，调用方据此知道「本来就不在表里」而不是删成功了
+    return m_mapFactories.remove(strTypeName) > 0;
+}
+
 std::unique_ptr<abi::ITool> ToolRegistry::create(const QString& strTypeName) const {
     Factory factory;
     {

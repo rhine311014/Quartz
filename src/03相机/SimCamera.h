@@ -41,7 +41,10 @@ private:
     foundation::ByteBlockPool              m_pool;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     FrameHandler                           m_handler;
-    mutable QMutex                         m_mutex;           // 20260903 ZJH 护 m_handler、m_mapFeatures 与 m_cfg.dFps（其余 m_cfg 字段 open 之后只读）
+    // 20260903 ZJH 护 m_handler、m_mapFeatures、m_cfg.dFps 与 m_pHost（其余 m_cfg 字段 open 之后只读）。
+    // 20260903 ZJH m_pHost 也进来（终审 I3）：softTrigger 可能在工位线程读它，而 startGrab/stopGrab 在控制线程写它。
+    // 铁律：绝不锁着这把锁调 WorkerHost::stop() 或 invoke()——工作线程正在 produce() 里等这把锁，串起来就是死锁
+    mutable QMutex                         m_mutex;
     QVariantMap                            m_mapFeatures;
     std::atomic<bool>                      m_bOpen{false};
     std::atomic<bool>                      m_bGrabbing{false};

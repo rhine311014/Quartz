@@ -52,6 +52,12 @@ inline ToolPluginAbi makeFingerprint(const char* szName, const char* szVersion) 
 // 20260902 ZJH 逐字段比对，返回第一个不等字段的说明（含双方值）；空串表示全等。名字与版本不参与比对
 QUARTZ_ABI_API QString fingerprintDiff(const ToolPluginAbi& mine, const ToolPluginAbi& theirs);
 
+// 20260903 ZJH quartz_abi.dll 自己的指纹（终审 I5）：这里刻意**不是** inline，实现放 .cpp 里，
+// 宏在编 DLL 的那一刻展开，返回的就是「这个 .dll 文件是怎么编出来的」。
+// 为什么需要它：原来只校验插件，abi 自身被换成旧版或 Release 版时符号照样解析得到，
+// 结构布局却已经变了，谁都不报错，直接静默 UB。主程序启动时拿本地 makeFingerprint 与它比一下就能挡住。
+QUARTZ_ABI_API ToolPluginAbi abiSelfFingerprint();
+
 // 20260902 ZJH 每个算子 DLL 必须导出且签名永不变更的两个函数（extern "C"，名字不修饰）
 using QuartzToolAbiFn       = const ToolPluginAbi* (*)();
 using QuartzRegisterToolsFn = void (*)(IToolRegistry&);

@@ -44,7 +44,7 @@ TEST_CASE("PluginHost: 指纹不符的插件被跳过且原因写明字段") {
     auto it = std::find_if(recs.begin(), recs.end(), [](const PluginRecord& r) { return r.strFile == "quartz_tool_fakebad.dll"; });
     REQUIRE(it != recs.end());
     CHECK_FALSE(it->bLoaded);
-    CHECK(it->strName == "fakebad");
+    CHECK(it->strName == "quartz_tool_fakebad");   // 20260903 ZJH 指纹名改由 CMake 的 QUARTZ_PLUGIN_NAME 下发（终审 M7），等于 DLL 目标名
     CHECK(it->strReason.contains("nAbiVersion 1 != 999"));
     CHECK_FALSE(registry.typeNames().contains("ShouldNeverRegister"));
 }

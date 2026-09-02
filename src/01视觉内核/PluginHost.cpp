@@ -1,8 +1,10 @@
 #include "PluginHost.h"
 #include "Foundation.h"
 #include "Logger.h"
+#include <QByteArray>   // 20260903 ZJH qstrnlen：定长名字数组要有界读（终审 M1）
 #include <QDir>
 #include <QFileInfo>
+#include <QStringList>
 #include <vector>
 #include <windows.h>
 
@@ -79,9 +81,13 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
             m_vecRecords.push_back(rec);
             continue;
         }
-        // 20260903 ZJH 先只读 nStructSize 再决定读多少：对方结构更小时不能整个拷贝
-        rec.strName    = QString::fromLatin1(pTheirs->szPluginName);
-        rec.strVersion = QString::fromLatin1(pTheirs->szPluginVersion);
+        // 20260903 ZJH 名字与版本读在指纹比对之前是安全的（终审 M1）：这两个字段在结构尾部且偏移固定，
+        // 指纹「只准尾部增长」的约定保证新版本只会在它们之后追加字段，老宿主读老偏移永远读到对的位置；
+        // nStructSize 只是比对的第一道门（大小不同就不必再逐字段比），不是「读多少字节」的开关。
+        // 20260903 ZJH 定长数组不保证 '\0' 结尾（同海康 MVS 规则 #3）：插件把 32 字节填满时裸 fromLatin1 会一直扫到
+        // 相邻字段，必须用 qstrnlen 以字段自身 sizeof 为上界
+        rec.strName    = QString::fromLatin1(pTheirs->szPluginName,    qstrnlen(pTheirs->szPluginName,    static_cast<qsizetype>(sizeof(pTheirs->szPluginName))));
+        rec.strVersion = QString::fromLatin1(pTheirs->szPluginVersion, qstrnlen(pTheirs->szPluginVersion, static_cast<qsizetype>(sizeof(pTheirs->szPluginVersion))));
         const QString strDiff = checkFingerprint(*pTheirs);
         if (!strDiff.isEmpty()) {
             rec.strReason = QStringLiteral("指纹不符：%1").arg(strDiff);
@@ -89,7 +95,10 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
             m_vecRecords.push_back(rec);
             continue;
         }
-        const int nBefore = registry.count();
+        // 20260903 ZJH 快照全部类型名而不是只记个数（终审 I1）：个数差说不出「哪几个是这个 DLL 登记的」，
+        // 而异常回滚与「登记 0 个」的判定都得按名字来
+        const QStringList lstBefore = registry.typeNames();
+        const QSet<QString> setBefore(lstBefore.begin(), lstBefore.end());
         try {
             pRegFn(registry);
         } catch (const std::exception& e) {
@@ -97,12 +106,28 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         } catch (...) {
             rec.strReason = QStringLiteral("quartzRegisterTools 抛非标准异常");
         }
+        // 20260903 ZJH 差值 = 本次真正进表的类型；正常返回与抛异常两条路都要算它
+        QStringList lstDelta;
+        for (const QString& strType : registry.typeNames()) {
+            if (!setBefore.contains(strType)) lstDelta << strType;
+        }
         if (!rec.strReason.isEmpty()) {
+            // 20260903 ZJH 登记到一半抛的异常：已进表的那半个插件必须撤掉，否则面板写「已跳过」而注册表里还留着它的工厂，
+            // 方案文件按类型名一 create 就会走进一个从未被宿主接纳的 DLL
+            for (const QString& strType : lstDelta) registry.unregisterTool(strType);
             QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
         }
-        rec.nToolsRegistered = registry.count() - nBefore;
+        if (lstDelta.isEmpty()) {
+            // 20260903 ZJH 一个都没登上也算失败（终审 I1）：插件把 registerTool 的失败吞了时，宿主只能从「表没变大」看出来
+            rec.strReason = QStringLiteral("登记 0 个算子（类型名可能已被占用或注册函数未调用 registerTool）");
+            rec.bLoaded = false;
+            QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
+            m_vecRecords.push_back(rec);
+            continue;
+        }
+        rec.nToolsRegistered = static_cast<int>(lstDelta.size());
         rec.bLoaded = true;
         ++nLoaded;
         QZ_LOGI("PluginHost", QStringLiteral("%1 loaded: %2 %3, %4 tool(s)").arg(strFile, rec.strName, rec.strVersion).arg(rec.nToolsRegistered));

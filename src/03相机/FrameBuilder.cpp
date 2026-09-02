@@ -44,6 +44,15 @@ abi::FramePtr buildFrame(const RawFrame& raw, const QString& strCamera, abi::Tri
         BlockPoolRegistry::release(raw.pBlock->pData);
         return nullptr;
     }
+    // 20260903 ZJH 尺寸守卫（终审 I2）：GenImage1Extern 只拿走裸指针，HALCON 之后按 宽×高×通道 读满整幅图，
+    // 块比这小就是越界读——S2 海康路径改分辨率或开 ROI 而池块还是老尺寸时必然踩到，
+    // 而 Windows 8 以上堆损坏是直接 __fastfail，既没有异常也没有 dump。宁可在这里丢一帧并说清原因
+    const size_t nNeed = static_cast<size_t>(raw.nWidth) * static_cast<size_t>(raw.nHeight) * static_cast<size_t>(raw.nChannels);
+    if (nNeed > raw.pBlock->nBytes) {
+        if (pErr) *pErr = QStringLiteral("block too small: need %1, have %2").arg(nNeed).arg(raw.pBlock->nBytes);
+        BlockPoolRegistry::release(raw.pBlock->pData);   // 20260903 ZJH 拒绝也要归还：块不能凭空消失，否则池会一点点漏干
+        return nullptr;
+    }
     auto pFrame = std::make_shared<abi::Frame>();
     try {
         pFrame->hoImage.GenImage1Extern("byte", static_cast<Hlong>(raw.nWidth), static_cast<Hlong>(raw.nHeight),

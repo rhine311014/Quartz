@@ -17,6 +17,14 @@ struct RawFrame {
     qint64  nTsUs = 0;
 };
 
+// 20260903 ZJH 线程契约（终审 I3、建议 8）——所有实现都按这条写，所有调用方都按这条用：
+//   · open / close / setFeature / getFeature / startGrab / stopGrab 由调用方串行化：只许一条「控制线程」调，
+//     实现方无须处理两条线程同时开关同一台相机；S0-b3 的 StationRunner 把这些留在装配线程里。
+//   · softTrigger 可在任意线程调用（工位线程收到 PLC 信号就触发），但只在「正在取流」期间有效，
+//     且调用方必须保证它不与 stopGrab / close 交叠——那两个属于控制线程，交叠等于要求相机在拆自己的同时开火。
+//     未取流时返回 false，不是错误。
+//   · FrameHandler 在相机自己的线程上执行（模拟相机是 WorkerHost 工作线程，真相机是 SDK 回调线程），
+//     绝不在控制线程上；处理器里不许做重活也不许碰界面对象，拿到的块要么交出去要么归还。
 class ICamera {
 public:
     using FrameHandler = std::function<void(const RawFrame&)>;   // 回调线程调用

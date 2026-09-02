@@ -24,6 +24,9 @@ TEST_CASE("Abi: 指纹字段来自编译期宏") {
     const ToolPluginAbi fpLong = makeFingerprint("0123456789012345678901234567890123456789", "1");
     CHECK(std::strlen(fpLong.szPluginName) == 31);
     CHECK(quartz::foundation::versionString() == QStringLiteral("0.1"));   // abi 导出的 foundation 符号可用
+    // 20260903 ZJH 装着的 quartz_abi.dll 必须与本测试同一套编译环境（终审 I5）：这条一红就说明 DLL 是别的构建留下的，
+    // 后面所有跨边界的结构布局都不能信了
+    CHECK(fingerprintDiff(makeFingerprint("host", "0.1"), abiSelfFingerprint()).isEmpty());
 }
 
 TEST_CASE("Abi: 指纹比对逐字段报差异") {

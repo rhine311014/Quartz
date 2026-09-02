@@ -11,6 +11,9 @@ namespace quartz::vision {
 class ToolRegistry : public abi::IToolRegistry {
 public:
     bool registerTool(const QString& strTypeName, Factory factory, QString* pErr) override;
+    // 20260903 ZJH 回滚用（终审 I1）：注册函数登记到一半抛异常时，宿主要把这一轮已进表的类型逐个撤掉，
+    // 否则注册表里留着半个插件的工厂，而面板写的是「已跳过」，两边对不上账。不存在返回 false
+    bool unregisterTool(const QString& strTypeName);
     std::unique_ptr<abi::ITool> create(const QString& strTypeName) const;   // 20260903 ZJH 未知类型返回空，不抛
     QStringList typeNames() const;
     int count() const;

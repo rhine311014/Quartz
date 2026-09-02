@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 02:24 - S0-b2 终审修复 A：登记账目、块守卫、锁与自指纹
+- **修改文件**: `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.cpp`, `src/01视觉内核/abi/ParamSet.cpp`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/ToolPluginAbi.cpp`, `src/03相机/FrameBuilder.cpp`, `src/03相机/ICamera.h`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/06检测工具/00模板/Plugin.cpp`, `src/tests/plugins/fakegood/Plugin.cpp`, `src/tests/plugins/fakebad/Plugin.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/TestTemplatePlugin.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: I1 宿主按类型名快照算差值，登记 0 个记为未加载、异常时回滚已登记项（ToolRegistry 新增 unregisterTool），模板与 fakegood 插件不再吞掉 registerTool 失败；I2 buildFrame 交指针给 GenImage1Extern 前核对块字节数，不足即报错归还；I3 m_pHost 读写进 m_mutex、startGrab 改 compare_exchange 并在失败时复原、stopGrab 锁外 stop、softTrigger 锁内取指针锁外投递，ICamera.h 写明线程契约；I4 validate 在副本上校验、成功才整体赋回，入口清 pErr，修正条目攒在局部；I5 abi 导出非 inline 的 abiSelfFingerprint；M1 指纹名字有界读（qstrnlen）并纠正误导注释；M7 三个插件的指纹名改用 QUARTZ_PLUGIN_NAME
+- **关联功能**: S0-b2 终审修复（Ruling 11/14）
+
 ### 01:56 - S0-b2 收尾修正：README 无头退出码说明
 - **修改文件**: `README.md`
 - **修改类型**: 修改

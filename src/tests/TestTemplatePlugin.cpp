@@ -24,7 +24,7 @@ TEST_CASE("模板插件: 从 plugins/tools 加载并创建 Template 算子") {
     auto it = std::find_if(recs.begin(), recs.end(), [](const PluginRecord& r) { return r.strFile == "quartz_tool_template.dll"; });
     REQUIRE(it != recs.end());
     CHECK(it->bLoaded);
-    CHECK(it->strName == "template");
+    CHECK(it->strName == "quartz_tool_template");   // 20260903 ZJH 指纹名改由 CMake 的 QUARTZ_PLUGIN_NAME 下发（终审 M7），等于 DLL 目标名
     std::unique_ptr<ITool> pTool = registry.create("Template");
     REQUIRE(pTool);
     CHECK(pTool->displayName() == "模板算子");
