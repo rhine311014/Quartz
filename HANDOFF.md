@@ -17,6 +17,7 @@
 ## 3. 未完成的工作 (重要!)
 - [ ] 写 S0-b3 计划：Flow/FlowEngine、Station/StationRunner、Solution JSON 与热更新、无头跑空方案、运行画面工位列表
 - [ ] 是否推送 main 到 origin 由用户决定（本地领先远程多个提交）
+- [ ] S0-b3 计划前先读 docs/验收记录-S0b2.md 的「待 S1 / 待 S0-b3 计划决定」
 
 ## 4. 关键文件路径
 - `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`: 架构设计全文（决策 D1–D9）

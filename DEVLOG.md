@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 02:34 - S0-b2 终审修复 C：三个新用例与验收记录同步
+- **修改文件**: `src/tests/TestSimCamera.cpp`, `src/tests/TestHeadless.cpp`, `src/tests/TestParamSet.cpp`, `docs/验收记录-S0b2.md`, `README.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: I2 用例「FrameBuilder: 块太小拒绝并归还」（64 字节块声称 64×48，报 block too small 且 nUsed 归零）；I6 用例「SimCamera: 特征读写与软触发」（Fps=0 与未知特征拒绝、曝光往返、触发模式下 100 ms 零帧、软触发 5 次产 5 帧、取流中改 Fps 拒绝、停流后触发返回 false）；M10 用例「Headless: 带模板插件的根目录跑通并列出算子」（真进程 loaded=1 skipped=0、tools: Template、result=ok、退出码 0）；I4 在枚举拒绝用例后断言 io 一个键都没被改；验收记录补基线 79、验收项 14–16、终审修复表（I1–I8 与 M1/M7/M9/M10/M11/M12 各带提交 SHA）、遗留 19–25、「待 S1 / 待 S0-b3 计划决定」与裁定 11–14；README 状态与 RESULT 行改 79；HANDOFF 加一条「S0-b3 计划前先读待办清单」
+- **关联功能**: S0-b2 终审修复（Ruling 11/14）
+
 ### 02:29 - S0-b2 终审修复 B：启动校验、命令行、脚本判据、文档纠错
 - **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `scripts/run_tests.ps1`, `README.md`, `src/03相机/README.md`, `src/10应用/README.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`
 - **修改类型**: 修改

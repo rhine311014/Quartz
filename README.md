@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-b2 完成**（abi 契约、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，76 项测试全绿），S0-b3 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md) 和 [`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)。
+当前状态：**S0-b2 完成**（abi 契约、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，79 项测试全绿），S0-b3 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md) 和 [`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)。
 
 ---
 
@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlo
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*TestSimCamera*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=76 passed=76 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
+测试通过的判据是脚本末行打印的 `RESULT total=79 passed=79 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、模拟相机采帧并消费约定帧数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 模拟相机打开或取流失败；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）。
 

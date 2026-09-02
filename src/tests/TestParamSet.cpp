@@ -34,6 +34,10 @@ TEST_CASE("ParamSet: 枚举值不在表内拒绝并给原因") {
     CHECK_FALSE(ParamSet::validate(makeSpecs(), ps, &strErr));
     CHECK(strErr.contains("mode"));
     CHECK(strErr.contains("turbo"));
+    // 20260903 ZJH 终审 I4：拒绝必须是「什么都没变」。原来边改边校验，走到枚举那条之前 threshold/kernel 的
+    // 缺省已经填进去了，界面回显的是一份既没被接受也不等于用户输入的参数
+    CHECK(ps.keys().size() == 1);                            // 只有用户自己写的那一个键
+    CHECK(ps.value("mode").toString() == "turbo");           // 连他写的非法值也原样留着，好让界面标红
 }
 
 TEST_CASE("ParamSet: 奇数约束偶数加一；JSON 往返恒等") {

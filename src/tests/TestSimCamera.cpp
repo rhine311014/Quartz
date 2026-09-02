@@ -89,6 +89,64 @@ TEST_CASE("SimCamera: 池空时计丢帧不阻塞") {
     CHECK(cam.poolStats().nUsed == 0);
 }
 
+// 20260903 ZJH 终审 I2：块比 宽×高×通道 小时必须在交指针给 HALCON 之前拦下来。
+// 拦不住的后果不是抛异常而是越界读，Windows 8 以上直接 __fastfail，既没有 dump 也没有遗言，所以这条必须有测试
+TEST_CASE("FrameBuilder: 块太小拒绝并归还") {
+    quartz::foundation::ByteBlockPool pool;
+    QString strErr;
+    REQUIRE(pool.init(64, 2, &strErr));                          // 20260903 ZJH 每块只有 64 字节
+    BlockPoolRegistry::add(&pool);                               // 登记后 buildFrame 的归还才找得到这个池
+    quartz::foundation::ByteBlock* pBlock = pool.acquire();
+    REQUIRE(pBlock);
+    CHECK(pool.stats().nUsed == 1);
+    RawFrame raw;
+    // 20260903 ZJH 声称 64×48 单通道 = 3072 字节，是块的 48 倍：模拟 S2 改了分辨率而池块还是老尺寸
+    raw.pBlock = pBlock; raw.nWidth = 64; raw.nHeight = 48; raw.nChannels = 1;
+    raw.nFrameId = 1; raw.nTsUs = quartz::foundation::nowUs();
+    QString strBuildErr;
+    CHECK(buildFrame(raw, "SimGuard", TriggerSource::Continuous, &strBuildErr) == nullptr);
+    CHECK(strBuildErr.contains("block too small"));
+    CHECK(pool.stats().nUsed == 0);                              // 20260903 ZJH 拒绝也要归还，否则每来一帧漏一块
+    BlockPoolRegistry::remove(&pool);                            // 池要先于登记表消失，否则后面的用例会查到野指针
+}
+
+// 20260903 ZJH 终审 I6：setFeature/getFeature/softTrigger/触发模式原本零覆盖。
+// 这几条都能确定性判定——不靠时序猜，只靠「触发几次就该产几帧」
+TEST_CASE("SimCamera: 特征读写与软触发") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCamera cam(smallCam("SimD", 100.0, 8));
+    QString strErr;
+    CHECK_FALSE(cam.setFeature("Fps", 0, &strErr));               // 帧率必须为正
+    CHECK(strErr.contains("Fps"));
+    strErr.clear();
+    CHECK_FALSE(cam.setFeature("Nope", 1, &strErr));              // 不认识的特征要拒绝并说清是哪个
+    CHECK(strErr.contains("Nope"));
+    REQUIRE(cam.setFeature("ExposureTime", 1000, &strErr));
+    QVariant varOut;
+    REQUIRE(cam.getFeature("ExposureTime", &varOut, &strErr));
+    CHECK(varOut.toInt() == 1000);                                // 20260903 ZJH 写进去读得回来
+    REQUIRE(cam.setFeature("TriggerMode", "On", &strErr));
+    REQUIRE(cam.open("SimD", &strErr));
+    std::atomic<int> nCount{0};
+    REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+        ++nCount;
+        BlockPoolRegistry::release(raw.pBlock->pData);            // 20260903 ZJH 不构帧，直接归还
+    }, &strErr));
+    QThread::msleep(100);
+    CHECK(nCount.load() == 0);                                    // 20260903 ZJH 触发模式下定时器只喂狗，一帧都不该出
+    for (int i = 0; i < 5; ++i) { CHECK(cam.softTrigger()); QThread::msleep(20); }
+    // 20260903 ZJH softTrigger 是队列投递，产帧发生在工作线程；给 500 ms 上限轮询，别用固定 sleep 赌调度
+    for (int i = 0; i < 50 && nCount.load() < 5; ++i) QThread::msleep(10);
+    CHECK(nCount.load() == 5);                                    // 触发 5 次就是 5 帧，不多不少
+    CHECK_FALSE(cam.setFeature("Fps", 10, &strErr));              // 取流中改帧率要拒绝：定时器周期已经定死了
+    CHECK(strErr.contains("cannot change"));
+    cam.stopGrab();
+    CHECK_FALSE(cam.softTrigger());                               // 停流后触发无效，不是错误
+    REQUIRE(cam.getFeature("TriggerMode", &varOut, &strErr));
+    CHECK(varOut.toString() == "On");                             // 停流不改特征
+    CHECK(cam.poolStats().nUsed == 0);
+}
+
 TEST_CASE("FrameQueue: 消费慢时 DropOldest 且帧龄过期可见") {
     REQUIRE(HalconEngine::init(nullptr));
     auto pQueue = makeFrameQueue(4, 500);
