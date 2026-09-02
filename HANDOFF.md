@@ -12,11 +12,11 @@
 - [x] 目录树建好，编号中文目录，每个源码目录有 README.md 说明
 - [x] 架构设计文档 `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`
 - [x] 顶层 README.md、.gitignore
-- [x] S0-a 完成：骨架、doctest、Clock/Paths、SpscRingQueue、BoundedQueue、ObjectPool、ByteBlockPool，24 项测试全绿，验收记录 docs/验收记录-S0a.md
+- [x] S0-a 完成：骨架、doctest、Clock/Paths、SpscRingQueue、BoundedQueue、ObjectPool、ByteBlockPool，29 项测试全绿，验收记录 docs/验收记录-S0a.md
 
 ## 3. 未完成的工作 (重要!)
 - [x] S0-a 实施计划已写：`docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`（7 任务，固定内存池是 Task 6）
-- [x] 执行 S0-a：7 任务全部完成，24 项测试全绿，验收通过
+- [x] 执行 S0-a：7 任务全部完成，29 项测试全绿，验收通过
 - [ ] 写 S0-b 计划：WorkerHost、Logger、Watchdog、CrashGuard、`quartz_abi.dll`、插件宿主、SimCamera、空运行画面、无头模式
 
 ## 4. 关键文件路径

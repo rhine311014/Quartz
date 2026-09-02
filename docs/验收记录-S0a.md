@@ -41,3 +41,9 @@
 19. 池无 shrink/reinit 路径，换型策略待定。
 20. `SpscRingQueue` 无 clear/drain。
 21. `POST_BUILD` 逐模块拷 DLL 不可扩展，待 S0-b 改 windeployqt 或列表。
+
+### 终审修复波复审残余（已裁定不再开修复波）
+
+22. `scripts/run_tests.ps1`：cmake 或测试 exe 根本不存在时的终止性错误会绕过 `Leave`，不恢复调用者目录（破环境场景）。
+23. `ByteBlockPool::fromData()` 只按 arena 范围校验，若 `init` 在 `resize` 中途抛出且并发误用 `fromData`，理论上会在 `m_vecBlocks` 未定型时索引（前置条件违反叠加极小概率）。
+24. `ObjectPool::preheat()` 与 `ByteBlockPool::init()` 的注释仍缺 `20260902 ZJH` 前缀（第 6、7 条的子项，此前漏记）。

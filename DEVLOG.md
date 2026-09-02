@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 17:11 - S0-a 收尾：残余 Minor 记录与计数同步
+- **修改文件**: `docs/验收记录-S0a.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 验收记录追加终审修复波复审的三条残余 Minor（第 22 到 24 条，已裁定不再开修复波）；HANDOFF 测试计数 24 改 29；整树全量跑 `scripts/run_tests.ps1` 得 RESULT total=29 passed=29 failed=0
+- **关联功能**: 工程底座 S0-a 收尾
+
 ### 16:49 - S0-a 终审修复波
 - **修改文件**: `src/00工程底座/BoundedQueue.h`, `src/00工程底座/ObjectPool.h`, `src/00工程底座/ByteBlockPool.h`, `src/00工程底座/ByteBlockPool.cpp`, `src/00工程底座/SpscRingQueue.h`, `src/00工程底座/Paths.h`, `src/00工程底座/Foundation.cpp`, `src/tests/TestBoundedQueue.cpp`, `src/tests/TestObjectPool.cpp`, `src/tests/TestByteBlockPool.cpp`, `src/tests/TestSpscRingQueue.cpp`, `src/tests/TestClockPaths.cpp`, `src/tests/TestSmoke.cpp`, `scripts/run_tests.ps1`, `README.md`, `docs/验收记录-S0a.md`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`
 - **修改类型**: 修改
