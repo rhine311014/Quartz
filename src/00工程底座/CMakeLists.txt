@@ -1,0 +1,8 @@
+# 20260902 ZJH 静态库。源文件显式列举，不用 GLOB：GLOB 在增删文件后不会自动重新配置
+add_library(quartz_foundation STATIC
+    Foundation.h
+    Foundation.cpp
+)
+# 20260902 ZJH PUBLIC：让使用者 #include "Foundation.h" 直接命中，不必在 include 里写中文目录名
+target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(quartz_foundation PUBLIC Qt6::Core)
