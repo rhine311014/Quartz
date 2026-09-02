@@ -9,6 +9,7 @@
 #include "Paths.h"
 #include "PluginHost.h"
 #include "SimCamera.h"
+#include "ToolPluginAbi.h"   // 20260903 ZJH abiSelfFingerprint：启动时校验 abi DLL 自身（终审 I5）
 #include "ToolRegistry.h"
 #include "Watchdog.h"
 #include <atomic>
@@ -31,7 +32,17 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     crashCfg.contextProvider = [] { return QStringLiteral("headless"); };
     if (!CrashGuard::install(crashCfg, &strErr)) out << "crashguard: " << strErr << "\n";
 
-    LoggerConfig logCfg;                       // 20260903 ZJH 字段名以 Logger.h 为准：目录、基名、上限
+    // 20260903 ZJH 紧挨着崩溃守卫之后校验 abi 自身的指纹（终审 I5）：只校验插件是不够的，
+    // quartz_abi.dll 被换成旧版或 Release 版时导出符号照样解析得到，结构布局却已经变了，静默 UB。
+    // makeFingerprint 在本编译单元展开 = exe 的宏值，abiSelfFingerprint 编在 DLL 里 = 那个文件的宏值
+    const QString strAbiDiff = abi::fingerprintDiff(abi::makeFingerprint("host", versionString()), abi::abiSelfFingerprint());
+    if (!strAbiDiff.isEmpty()) {
+        out << "abi fingerprint mismatch: " << strAbiDiff << "\n";
+        out.flush();
+        return 5;   // 20260903 ZJH 日志与看门狗都还没起，没有需要有序停机的东西
+    }
+
+    LoggerConfig logCfg;                     // 20260903 ZJH 字段名以 Logger.h 为准：目录、基名、上限
     logCfg.strDir = Paths::logs();
     if (!Logger::instance().start(logCfg, &strErr)) out << "logger: " << strErr << "\n";
     Watchdog::instance().start(500);

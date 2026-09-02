@@ -233,6 +233,7 @@ inline ToolPluginAbi makeFingerprint(const char* szName, const char* szVersion) 
     fp.nDebugBuild = 0;
 #endif
     // 20260902 ZJH 定长数组必须保证 '\0' 结尾；用 strncpy_s(_TRUNCATE)：超长就截断并补零，且不触发 MSVC 的 C4996
+    // 20260903 ZJH 实现用的是数组模板重载 strncpy_s(dest, src, _TRUNCATE)，与此四参形式等价
     strncpy_s(fp.szPluginName, sizeof(fp.szPluginName), szName ? szName : "", _TRUNCATE);
     strncpy_s(fp.szPluginVersion, sizeof(fp.szPluginVersion), szVersion ? szVersion : "", _TRUNCATE);
     return fp;

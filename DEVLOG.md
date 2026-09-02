@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 02:29 - S0-b2 终审修复 B：启动校验、命令行、脚本判据、文档纠错
+- **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `scripts/run_tests.ps1`, `README.md`, `src/03相机/README.md`, `src/10应用/README.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`
+- **修改类型**: 修改
+- **修改内容**: I5 宿主侧：无头与界面两条路都在 CrashGuard::install 之后比对 abi 指纹，不符即报「abi fingerprint mismatch」并以 5 退出，退出码写进 HeadlessRunner.h 与 README；M9 main 只用 argv 做「造哪个 application」的粗判，真正解析改用 QCoreApplication::arguments()；I7 run_tests.ps1 新增 -SourceFilter（映射 doctest -sf）且 total=0 时打印 NO TESTS MATCHED 并以 4 退出；README ③ 说明 -Filter（仅 ASCII）与 -SourceFilter（中文用例名）的分工并刷新产物清单（M11）；I8 三处失实的 README 行改为如实描述（SimCamera 合成图案、文件夹回放待 S1；HeadlessRunner 无 recipe 参数；testroot 行补 build/<配置>/ 前缀且不含模板）；M11 §16 第 2 条标注从 FrameBuilder 行挪到 FrameQueue 行；M12 计划文本补 strncpy_s 数组重载等价说明
+- **关联功能**: S0-b2 终审修复（Ruling 11/14）
+
 ### 02:24 - S0-b2 终审修复 A：登记账目、块守卫、锁与自指纹
 - **修改文件**: `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.cpp`, `src/01视觉内核/abi/ParamSet.cpp`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/ToolPluginAbi.cpp`, `src/03相机/FrameBuilder.cpp`, `src/03相机/ICamera.h`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/06检测工具/00模板/Plugin.cpp`, `src/tests/plugins/fakegood/Plugin.cpp`, `src/tests/plugins/fakebad/Plugin.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/TestTemplatePlugin.cpp`
 - **修改类型**: 修改 / 新增

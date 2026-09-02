@@ -39,7 +39,7 @@
 | `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
-| `testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`、`quartz_tool_template.dll` |
+| `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
 | `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面、工位页、设备页、标定页、系统页、向导、登录 |
@@ -74,17 +74,22 @@ cmake --build --preset debug --target quartz_tests
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 ```
 
-可执行文件与 DLL 落在 `build\Debug\`：`quartz_tests.exe`、Qt6Cored.dll（自动拷贝）；静态库 `quartz_foundation.lib` 留在 `build\src\00工程底座\Debug\`，运行期不需要它。
+可执行文件与 DLL 落在 `build\Debug\`：`quartz.exe`、`quartz_tests.exe`、`quartz_abi.dll`、`Qt6Cored.dll`、`Qt6Guid.dll`、`Qt6Widgetsd.dll`（自动拷贝）、`platforms\qwindowsd.dll`（Qt 平台插件，缺了 GUI 起不来）、`plugins\tools\`（主程序的算子 DLL）、`testroot\plugins\tools\`（测试用的假插件）；静态库 `quartz_foundation.lib`、`quartz_vision.lib`、`quartz_ui.lib` 留在各自的 `build\src\<目录>\Debug\`，运行期不需要它们。
 
-支持过滤测试用例（doctest `-tc` 表达式），例如只跑 ByteBlockPool 的 5 项：
+支持两种过滤器，用途不同：
 
 ```powershell
+# 按用例名过滤（doctest -tc 表达式）。仅限 ASCII 前缀：本项目的用例名是中文，
+# 控制台的 ANSI 代码页与源文件里的 UTF-8 字面量对不上，中文通配匹配不到任何用例
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlockPool*"
+
+# 按源文件名过滤（doctest -sf）。中文用例名一律用这个，文件名全是 ASCII，稳
+powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*TestSimCamera*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=76 passed=76 failed=0`，不是退出码。
+测试通过的判据是脚本末行打印的 `RESULT total=76 passed=76 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
-无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、模拟相机采帧并消费约定帧数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 模拟相机打开或取流失败。
+无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、模拟相机采帧并消费约定帧数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 模拟相机打开或取流失败；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）。
 
 底座的 `Logger` 与 `Watchdog` 单例故意泄漏、永不析构（析构顺序由首次调用决定，崩溃处理器与巡检线程可能在静态析构期还在用它们），所以进程退出前必须显式调一次 `quartz::foundation::shutdownFoundation()`：顺序是崩溃守卫不停 → 工位线程由应用自己停 → 看门狗 → 日志垫底（日志最后停，前面几步的停机日志才落得了盘）。
 
