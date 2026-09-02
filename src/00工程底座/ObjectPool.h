@@ -80,7 +80,7 @@ public:
         return true;
     }
 
-    // 启动时提前创建，返回实际新建数；不超过上限
+    // 20260902 ZJH 启动时提前创建，返回实际新建数；不超过上限：首次借用不该付创建的延迟
     int preheat(int nCount) {
         QMutexLocker locker(&m_mutex);
         int nCreated = 0;

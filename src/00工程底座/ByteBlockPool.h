@@ -37,7 +37,7 @@ public:
     ByteBlockPool(const ByteBlockPool&) = delete;
     ByteBlockPool& operator=(const ByteBlockPool&) = delete;
 
-    // 只能调一次。块大小向上取整到 64 的倍数；整块内存清零，避免脏数据花屏
+    // 20260902 ZJH 只能调一次。块大小向上取整到 64 的倍数；整块内存清零，避免脏数据花屏
     bool init(size_t nBlockBytes, int nBlockCount, QString* pErr);
 
     ByteBlock* acquire();             // 池空返回 nullptr 并计 nFailed

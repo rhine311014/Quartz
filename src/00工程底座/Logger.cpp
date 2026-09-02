@@ -1,0 +1,250 @@
+#include "Logger.h"
+#include "Paths.h"
+#include <QDateTime>
+#include <QDir>
+#include <QThread>
+#include <chrono>
+
+namespace quartz::foundation {
+
+const char* logLevelName(LogLevel level) {
+    static const char* const s_arrNames[] = { "TRACE", "DEBUG", "INFO ", "WARN ", "ERROR", "FATAL" };
+    const int n = static_cast<int>(level);
+    return (n >= 0 && n < 6) ? s_arrNames[n] : "?????";
+}
+
+QString formatLogLine(const LogEntry& e) {
+    // 20260902 ZJH 固定列宽：时间 23 字符、级别 5 字符，肉眼扫日志时列是对齐的
+    return QDateTime::fromMSecsSinceEpoch(e.nTsMs).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+         + QStringLiteral(" [") + QLatin1String(logLevelName(e.level)) + QStringLiteral("] [")
+         + e.strModule + QStringLiteral("] [") + e.strThread + QStringLiteral("] ") + e.strText;
+}
+
+// ---------- RingSink ----------
+RingSink::RingSink(int nCapacity) : m_nCapacity(nCapacity < 1 ? 1 : nCapacity) {}
+
+void RingSink::write(const LogEntry&, const QString& strLine) {
+    QMutexLocker locker(&m_mutex);
+    m_deque.push_back(strLine);
+    while (static_cast<int>(m_deque.size()) > m_nCapacity) m_deque.pop_front();
+}
+
+QStringList RingSink::snapshot() const {
+    QMutexLocker locker(&m_mutex);
+    QStringList lst;
+    lst.reserve(static_cast<qsizetype>(m_deque.size()));
+    for (const QString& s : m_deque) lst.append(s);
+    return lst;
+}
+
+// ---------- RotatingFileSink ----------
+RotatingFileSink::RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles)
+    : m_strDir(strDir), m_strBaseName(strBaseName)
+    , m_nMaxBytes(nMaxBytes < 1 ? 1 : nMaxBytes)
+    , m_nMaxFiles(nMaxFiles < 2 ? 2 : nMaxFiles) {   // 20260902 ZJH 至少当前 + 一个归档，否则「滚动」没意义
+    openCurrent();
+}
+
+RotatingFileSink::~RotatingFileSink() {
+    if (m_file.isOpen()) { m_file.flush(); m_file.close(); }
+}
+
+QString RotatingFileSink::pathOf(int nIndex) const {
+    return nIndex == 0 ? m_strDir + QStringLiteral("/") + m_strBaseName + QStringLiteral(".log")
+                       : m_strDir + QStringLiteral("/") + m_strBaseName + QStringLiteral(".") + QString::number(nIndex) + QStringLiteral(".log");
+}
+
+bool RotatingFileSink::openCurrent() {
+    QDir().mkpath(m_strDir);
+    m_file.setFileName(pathOf(0));
+    // 20260902 ZJH Text 模式：Windows 下 \n 落盘成 \r\n，记事本直接能看
+    return m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+}
+
+void RotatingFileSink::write(const LogEntry&, const QString& strLine) {
+    if (!m_file.isOpen() && !openCurrent()) return;    // 20260902 ZJH 打不开就丢这一行：日志不能反过来拖垮主流程
+    m_file.write(strLine.toUtf8());
+    m_file.write("\n", 1);
+    if (m_file.size() >= m_nMaxBytes) rotate();
+}
+
+void RotatingFileSink::flush() { if (m_file.isOpen()) m_file.flush(); }
+
+QString RotatingFileSink::currentPath() const { return pathOf(0); }
+
+void RotatingFileSink::rotate() {
+    // 20260902 ZJH 最老的删掉，其余整体后移一号，当前文件变成 .1，再开一个新的当前文件
+    m_file.close();
+    QFile::remove(pathOf(m_nMaxFiles - 1));
+    for (int i = m_nMaxFiles - 2; i >= 1; --i) {
+        if (QFile::exists(pathOf(i))) QFile::rename(pathOf(i), pathOf(i + 1));
+    }
+    QFile::rename(pathOf(0), pathOf(1));
+    openCurrent();
+}
+
+// ---------- AuditFileSink ----------
+AuditFileSink::AuditFileSink(const QString& strDir) {
+    QDir().mkpath(strDir);
+    m_file.setFileName(strDir + QStringLiteral("/audit.log"));
+    // 20260902 ZJH 审计文件打不开就无法落审计条目，但不能因日志问题导致业务崩溃，故忽略打开失败
+    (void)m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+}
+
+AuditFileSink::~AuditFileSink() {
+    if (m_file.isOpen()) { m_file.flush(); m_file.close(); }
+}
+
+void AuditFileSink::write(const LogEntry& e, const QString& strLine) {
+    if (!e.bAudit || !m_file.isOpen()) return;
+    m_file.write(strLine.toUtf8());
+    m_file.write("\n", 1);
+}
+
+void AuditFileSink::flush() { if (m_file.isOpen()) m_file.flush(); }
+
+// ---------- Logger ----------
+Logger& Logger::instance() {
+    static Logger s_logger;
+    return s_logger;
+}
+
+Logger::Logger()
+    : m_pQueue(std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{})) {}
+
+Logger::~Logger() { stop(); }
+
+QString Logger::currentThreadName() {
+    QThread* pThread = QThread::currentThread();
+    const QString strName = pThread ? pThread->objectName() : QString();
+    if (!strName.isEmpty()) return strName;
+    // 20260902 ZJH 没起名的线程用十六进制 id：至少能把同一线程的日志串起来
+    return QStringLiteral("0x") + QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()), 16);
+}
+
+bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
+    if (m_bRunning.load()) {
+        if (pErr) *pErr = QStringLiteral("Logger already running");
+        return false;
+    }
+    const QString strDir = cfg.strDir.isEmpty() ? Paths::logs() : cfg.strDir;
+    if (!Paths::ensureDir(strDir, pErr)) return false;
+    {
+        QMutexLocker locker(&m_mutex);
+        m_pRing      = std::make_shared<RingSink>(cfg.nRingCapacity);
+        m_pFileSink  = std::make_shared<RotatingFileSink>(strDir, cfg.strBaseName, cfg.nMaxFileBytes, cfg.nMaxFiles);
+        m_pAuditSink = std::make_shared<AuditFileSink>(strDir);
+    }
+    m_nMinLevel.store(static_cast<int>(cfg.minLevel));
+    m_bStopRequested.store(false);
+    m_pQueue->restart();                       // 20260902 ZJH 上次 stop 把队列关了，重开
+    m_bRunning.store(true);
+    m_thread = std::thread([this] { writerLoop(); });
+    return true;
+}
+
+void Logger::stop() {
+    if (!m_bRunning.load()) return;
+    m_bStopRequested.store(true);
+    m_pQueue->stop();                          // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
+    if (m_thread.joinable()) m_thread.join();
+    QMutexLocker locker(&m_mutex);
+    if (m_pFileSink)  m_pFileSink->flush();
+    if (m_pAuditSink) m_pAuditSink->flush();
+    for (auto& p : m_vecSinks) p->flush();
+    m_pFileSink.reset();
+    m_pAuditSink.reset();                      // m_pRing 保留：崩溃守卫要在停机后还能拿到最后几行
+    m_bRunning.store(false);
+}
+
+bool Logger::isRunning() const { return m_bRunning.load(); }
+
+void Logger::log(LogLevel level, const QString& strModule, const QString& strText) {
+    if (static_cast<int>(level) < m_nMinLevel.load(std::memory_order_relaxed)) return;
+    LogEntry e;
+    e.nTsMs = QDateTime::currentMSecsSinceEpoch();
+    e.level = level;
+    e.strModule = strModule;
+    e.strThread = currentThreadName();
+    e.strText = strText;
+    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
+}
+
+void Logger::audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo) {
+    LogEntry e;
+    e.nTsMs = QDateTime::currentMSecsSinceEpoch();
+    e.level = LogLevel::Info;
+    e.strModule = QStringLiteral("audit");
+    e.strThread = currentThreadName();
+    e.strText = strUser + QStringLiteral(" | ") + strWhat + QStringLiteral(" | ") + strFrom + QStringLiteral(" -> ") + strTo;
+    e.bAudit = true;
+    if (!m_pQueue->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Logger::setMinLevel(LogLevel level) { m_nMinLevel.store(static_cast<int>(level)); }
+LogLevel Logger::minLevel() const { return static_cast<LogLevel>(m_nMinLevel.load()); }
+
+bool Logger::flush(int nTimeoutMs) {
+    if (!m_bRunning.load()) return true;
+    LogEntry marker;
+    marker.pFlushMarker = std::make_shared<std::promise<void>>();
+    std::future<void> fut = marker.pFlushMarker->get_future();
+    if (!m_pQueue->push(std::move(marker))) return false;
+    return fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) == std::future_status::ready;
+}
+
+void Logger::writerLoop() {
+    // 20260902 ZJH sink 指针只在线程不跑时被替换（start/stop/addSink 都要求未运行），这里不必加锁
+    while (true) {
+        LogEntry e;
+        if (!m_pQueue->pop(e, 200)) {
+            if (m_bStopRequested.load()) break;   // 关闭且已取空
+            continue;
+        }
+        if (e.pFlushMarker) {
+            if (m_pFileSink)  m_pFileSink->flush();
+            if (m_pAuditSink) m_pAuditSink->flush();
+            for (auto& p : m_vecSinks) p->flush();
+            e.pFlushMarker->set_value();
+            continue;
+        }
+        const QString strLine = formatLogLine(e);
+        if (m_pRing)      m_pRing->write(e, strLine);
+        if (m_pFileSink)  m_pFileSink->write(e, strLine);
+        if (m_pAuditSink) m_pAuditSink->write(e, strLine);
+        for (auto& p : m_vecSinks) p->write(e, strLine);
+    }
+}
+
+QStringList Logger::ringSnapshot() const {
+    std::shared_ptr<RingSink> pRing;
+    { QMutexLocker locker(&m_mutex); pRing = m_pRing; }
+    return pRing ? pRing->snapshot() : QStringList();
+}
+
+quint64 Logger::droppedCount() const {
+    return m_pQueue->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
+}
+
+void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
+    if (m_bRunning.load() || !pSink) return;
+    QMutexLocker locker(&m_mutex);
+    m_vecSinks.push_back(std::move(pSink));
+}
+
+void Logger::setQueueCapacity(int nCapacity) {
+    if (m_bRunning.load()) return;
+    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(nCapacity < 1 ? 1 : nCapacity, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+}
+
+void Logger::resetForTests() {
+    stop();
+    QMutexLocker locker(&m_mutex);
+    m_vecSinks.clear();
+    m_pRing.reset();
+    m_nDropped.store(0);
+    m_nMinLevel.store(static_cast<int>(LogLevel::Info));
+    m_pQueue = std::make_unique<BoundedQueue<LogEntry>>(8192, DropPolicy::DropOldest, 0, BoundedQueue<LogEntry>::AgeFn{});
+}
+
+}

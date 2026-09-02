@@ -1,0 +1,140 @@
+#pragma once
+#include <QtGlobal>
+#include <QFile>
+#include <QMutex>
+#include <QString>
+#include <QStringList>
+#include <atomic>
+#include <deque>
+#include <future>
+#include <memory>
+#include <thread>
+#include <vector>
+#include "BoundedQueue.h"
+
+namespace quartz::foundation {
+
+// 20260902 ZJH 六级：Trace 最细，Fatal 最重。数值顺序用于阈值过滤
+enum class LogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4, Fatal = 5 };
+const char* logLevelName(LogLevel level);   // 定宽 5 字符："TRACE" "DEBUG" "INFO " "WARN " "ERROR" "FATAL"
+
+// 20260902 ZJH 一条日志。时间用墙钟毫秒：日志是给人看的，要能对上现场的钟；帧龄才用单调时钟
+struct LogEntry {
+    qint64   nTsMs = 0;
+    LogLevel level = LogLevel::Info;
+    QString  strModule;
+    QString  strThread;
+    QString  strText;
+    bool     bAudit = false;                                   // 审计条目：谁在何时把什么从 A 改成 B
+    std::shared_ptr<std::promise<void>> pFlushMarker;          // 非空表示这是 flush 屏障，不是日志
+};
+
+QString formatLogLine(const LogEntry& e);   // "2026-09-02 17:40:01.123 [INFO ] [模块] [线程] 文本"
+
+// 20260902 ZJH sink 只在写线程被调用，write 不必加锁；被别的线程读的接口（snapshot）自己加锁
+class ILogSink {
+public:
+    virtual ~ILogSink() = default;
+    virtual void write(const LogEntry& e, const QString& strLine) = 0;
+    virtual void flush() {}
+};
+
+// 20260902 ZJH 界面环形缓冲：只留最近 N 行，界面日志面板与崩溃守卫直接取快照
+class RingSink : public ILogSink {
+public:
+    explicit RingSink(int nCapacity);
+    void write(const LogEntry& e, const QString& strLine) override;
+    QStringList snapshot() const;
+private:
+    const int           m_nCapacity;
+    std::deque<QString> m_deque;
+    mutable QMutex      m_mutex;
+};
+
+// 20260902 ZJH 滚动文件：base.log 写满 nMaxBytes 就整体后移一号，最老的删掉，磁盘占用有上限
+class RotatingFileSink : public ILogSink {
+public:
+    RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles);
+    ~RotatingFileSink() override;
+    void write(const LogEntry& e, const QString& strLine) override;
+    void flush() override;
+    QString currentPath() const;
+private:
+    QString pathOf(int nIndex) const;   // 0 = base.log，i = base.i.log
+    bool    openCurrent();
+    void    rotate();
+    const QString m_strDir;
+    const QString m_strBaseName;
+    const qint64  m_nMaxBytes;
+    const int     m_nMaxFiles;
+    QFile         m_file;
+};
+
+// 20260902 ZJH 审计单独一份文件，只收 bAudit 条目，不滚动：审计要能追溯，宁可占盘也不许自动删
+class AuditFileSink : public ILogSink {
+public:
+    explicit AuditFileSink(const QString& strDir);
+    ~AuditFileSink() override;
+    void write(const LogEntry& e, const QString& strLine) override;
+    void flush() override;
+private:
+    QFile m_file;
+};
+
+struct LoggerConfig {
+    QString  strDir;                                     // 空则用 Paths::logs()
+    QString  strBaseName = QStringLiteral("quartz");     // quartz.log / quartz.1.log …
+    qint64   nMaxFileBytes = 10 * 1024 * 1024;
+    int      nMaxFiles = 20;
+    int      nRingCapacity = 2000;
+    LogLevel minLevel = LogLevel::Info;
+};
+
+// 20260902 ZJH 进程唯一的日志器（设计文档 §4.5）。调用方只把条目推进有界队列，写盘在独立线程；
+// 队列满按 DropOldest 丢并计数，绝不让日志把采集线程拖住。start 之前的 log 先攒在队列里
+class Logger {
+public:
+    static Logger& instance();
+    bool start(const LoggerConfig& cfg, QString* pErr = nullptr);   // 起写线程；已运行返回 false
+    void stop();                                                    // 排空队列、flush 全部 sink、停线程；关闭态下 log 被丢弃并计数
+    bool isRunning() const;
+    void log(LogLevel level, const QString& strModule, const QString& strText);
+    void audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo);   // 不受阈值过滤
+    void setMinLevel(LogLevel level);
+    LogLevel minLevel() const;
+    bool flush(int nTimeoutMs = 2000);         // 等队列排空并 flush 所有 sink；未运行直接返回 true
+    QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
+    quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
+    void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
+    void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，队列里的条目丢弃
+    void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
+private:
+    Logger();
+    ~Logger();
+    Logger(const Logger&) = delete;
+    Logger& operator=(const Logger&) = delete;
+    void writerLoop();
+    static QString currentThreadName();
+    std::unique_ptr<BoundedQueue<LogEntry>>  m_pQueue;
+    std::vector<std::shared_ptr<ILogSink>>   m_vecSinks;     // 用户加的 sink
+    std::shared_ptr<RingSink>                m_pRing;
+    std::shared_ptr<ILogSink>                m_pFileSink;
+    std::shared_ptr<ILogSink>                m_pAuditSink;
+    std::thread                              m_thread;
+    std::atomic<bool>                        m_bRunning{false};
+    std::atomic<bool>                        m_bStopRequested{false};
+    std::atomic<int>                         m_nMinLevel{static_cast<int>(LogLevel::Info)};
+    std::atomic<quint64>                     m_nDropped{0};
+    mutable QMutex                           m_mutex;         // 保护 sink 指针与队列的替换
+};
+
+}
+
+// 20260902 ZJH 宏只是省字：模块名用字符串字面量，文本用 QString
+#define QZ_LOG(lvl, module, text)  ::quartz::foundation::Logger::instance().log((lvl), (module), (text))
+#define QZ_LOGT(module, text) QZ_LOG(::quartz::foundation::LogLevel::Trace, (module), (text))
+#define QZ_LOGD(module, text) QZ_LOG(::quartz::foundation::LogLevel::Debug, (module), (text))
+#define QZ_LOGI(module, text) QZ_LOG(::quartz::foundation::LogLevel::Info,  (module), (text))
+#define QZ_LOGW(module, text) QZ_LOG(::quartz::foundation::LogLevel::Warn,  (module), (text))
+#define QZ_LOGE(module, text) QZ_LOG(::quartz::foundation::LogLevel::Error, (module), (text))
+#define QZ_LOGF(module, text) QZ_LOG(::quartz::foundation::LogLevel::Fatal, (module), (text))
