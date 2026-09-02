@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 14:07 - S0-a Task 1：CMake 骨架与 doctest 测试框架
+- **修改文件**: `CMakeLists.txt`, `CMakePresets.json`, `src/00工程底座/CMakeLists.txt`, `src/00工程底座/Foundation.h`, `src/00工程底座/Foundation.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestMain.cpp`, `src/tests/TestSmoke.cpp`
+- **修改类型**: 新增
+- **修改内容**: 顶层 CMake（C++20、三个统一宏、MSVC 选项、Qt6::Core）、vs2026/debug/release/unit 四个 preset、quartz_foundation 静态库、quartz_tests 可执行（doctest，POST_BUILD 拷 Qt6Core DLL）、冒烟测试 1 项通过
+- **关联功能**: 工程底座骨架（提交 8626ec1）
+
 ### 13:46 - S0-a 实施计划：骨架、队列与池
 - **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`
 - **修改类型**: 新增
