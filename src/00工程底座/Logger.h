@@ -60,6 +60,9 @@ public:
     void write(const LogEntry& e, const QString& strLine) override;
     void flush() override;
     QString currentPath() const;
+    // 20260902 ZJH 当前文件打不开的次数：磁盘满、目录被删、被别的进程独占时日志会整段丢，靠这个数才查得出来。
+    // 原子只是为了让别的线程读它不算数据竞争，写它的永远只有写线程
+    quint64 openFailureCount() const { return m_nOpenFailures.load(std::memory_order_relaxed); }
 private:
     QString pathOf(int nIndex) const;   // 0 = base.log，i = base.i.log
     bool    openCurrent();
@@ -69,6 +72,11 @@ private:
     const qint64  m_nMaxBytes;
     const int     m_nMaxFiles;
     QFile         m_file;
+    // 20260902 ZJH 滚动坏掉了（rename 失败，多半是别的进程占着归档文件）。坏着的时候每 100 次写才重试一次滚动：
+    // 不退避的话每写一行都要做一次完整滚动（删 + 一串 rename + 重开），写线程会被 I/O 打死。只在写线程上读写，不用原子
+    bool                 m_bRotateBroken = false;
+    quint64              m_nWritesSinceBroken = 0;
+    std::atomic<quint64> m_nOpenFailures{0};
 };
 
 // 20260902 ZJH 审计单独一份文件，只收 bAudit 条目，不滚动：审计要能追溯，宁可占盘也不许自动删
@@ -132,6 +140,10 @@ private:
     std::atomic<quint64>                     m_nDropped{0};
     std::atomic<quint64>                     m_nSinkErrors{0};   // 20260902 ZJH 写线程里 sink 抛异常的次数
     mutable QMutex                           m_mutex;         // 保护 sink 指针与队列的替换
+    // 20260902 ZJH 只管 start/stop 的先后（终审 I2，写法同 Watchdog）：无锁的「先查再改」并发 start 时两边都能过检查，
+    // 第二次给还在跑的 std::thread 赋值直接 terminate；并发 stop 会对同一个线程 join 两次，那是未定义行为。
+    // 绝不能与 m_mutex 合并：stop 要持这把锁 join 写线程，而写线程一直在经 queue() 拿 m_mutex，合了必死锁
+    mutable QMutex                           m_lifeMutex;
 };
 
 }

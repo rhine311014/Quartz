@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 21:26 - S0-b1 终审修复 B：日志启停互斥、滚动失败退化、宿主指针锁
+- **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`
+- **修改类型**: 修改
+- **修改内容**: 终审 I2：Logger 加独立 m_lifeMutex 串行化 start/stop（不与 m_mutex 合并，stop 持锁 join 写线程而写线程要 m_mutex），resetForTests 保持先 stop 再取 m_mutex 的串行顺序。终审 I6：rotate() 判 rename(base.log→.1.log) 返回值，失败改以 Truncate 重开当前文件保住磁盘上限，qWarning 只报一次并置 m_bRotateBroken，坏着时每 100 次超限写才重试；openCurrent 失败计数经 openFailureCount() 暴露。终审 I5：WorkerHost 加只护指针的 m_ptrMutex，invoke 在锁内查指针并投递、worker() 锁内读、stop 开头锁内取走并清空指针（绝不跨 wait 持有），头文件写明 stop 开始后 invoke 返回 false、worker 返回 nullptr。终审 M1：worker 自行退出时 stop 也注销看门狗、清指针并置 usedUp，不再留下幽灵 worker。52 项全绿，零警告
+- **关联功能**: 工程底座（设计文档 §4.4 §4.5）
+
 ### 21:12 - S0-b1 终审修复 A：崩溃守卫每线程处理器与线程顶层兜底
 - **修改文件**: `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/00工程底座/Foundation.h`, `src/00工程底座/Foundation.cpp`, `src/tests/TestMain.cpp`, `src/tests/TestCrashGuard.cpp`
 - **修改类型**: 新增 / 修改

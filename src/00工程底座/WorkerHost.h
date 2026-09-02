@@ -47,9 +47,12 @@ public:
     bool start();
     StopResult stop(int nTimeoutMs = 3000);
     bool isRunning() const;
-    WorkerBase* worker() const { return m_pWorker.data(); }
+    // 20260902 ZJH invoke() 与 worker() 可以在任意线程调，指针由 m_ptrMutex 保护（终审 I5）：
+    // stop() 一开始就在锁里把 worker 指针取走清空，所以 stop 开始之后 invoke() 一律返回 false、worker() 一律返回 nullptr。
+    // 这是有意的：那之后 worker 正在收尾或已被工作线程 deleteLater，再向它投递就是往已释放对象上 postEvent
+    WorkerBase* worker() const;
     QThread* thread() { return &m_thread; }
-    bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行返回 false
+    bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行或 stop 已开始返回 false
 private:
     // 20260902 ZJH 工作线程的顶层兜底（设计文档 §2 原则 7，终审 C1/I3）：run() 开头装每线程的 terminate 处理器，
     // 再把事件循环整个包进 try——onStopping、invoke 的仿函数、定时器回调都在 exec() 里跑，它们抛出来的异常
@@ -70,6 +73,11 @@ private:
     std::atomic<bool>    m_bStarted{false};
     std::atomic<bool> m_bUsedUp{false};   // 20260902 ZJH stop 过一次就置 true：宿主一次性，见 Finding 3 的原因
     mutable QMutex    m_lifeMutex;        // 20260902 ZJH 只管 start/stop 的先后，不进 isRunning/worker/thread/invoke：工作线程经 invoke 可能回调宿主，stop 持锁 wait 时若那些函数也要这把锁就死锁
+    // 20260902 ZJH 只护 m_pWorker，绝不跨 wait() 持有（终审 I5）：QPointer 不是线程安全的，
+    // invoke/worker 在锁外读它、stop 在另一线程清它，就是数据竞争；而且 isRunning 为真之后 worker 也可能已经被
+    // 工作线程 deleteLater 掉，向它 postEvent 等于写已释放内存。锁里只做「查指针 + 投递」——投递是非阻塞的，
+    // 不会在锁内等工作线程，所以这把锁与 m_lifeMutex 之间不会形成环
+    mutable QMutex    m_ptrMutex;
 };
 
 }

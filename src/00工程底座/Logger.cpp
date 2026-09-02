@@ -69,14 +69,21 @@ bool RotatingFileSink::openCurrent() {
     QDir().mkpath(m_strDir);
     m_file.setFileName(pathOf(0));
     // 20260902 ZJH Text 模式：Windows 下 \n 落盘成 \r\n，记事本直接能看
-    return m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    const bool bOk = m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    // 20260902 ZJH 打不开只能丢行，但不能连丢了多少都不知道：计数给上层查（磁盘满、目录被删都长这样）
+    if (!bOk) m_nOpenFailures.fetch_add(1, std::memory_order_relaxed);
+    return bOk;
 }
 
 void RotatingFileSink::write(const LogEntry&, const QString& strLine) {
     if (!m_file.isOpen() && !openCurrent()) return;    // 20260902 ZJH 打不开就丢这一行：日志不能反过来拖垮主流程
     m_file.write(strLine.toUtf8());
     m_file.write("\n", 1);
-    if (m_file.size() >= m_nMaxBytes) rotate();
+    if (m_file.size() < m_nMaxBytes) return;           // 20260902 ZJH 没写满，最常见的路径，先走掉
+    // 20260902 ZJH 滚动坏掉时退避：每 100 次超限写才重试一次。上限因此松成「maxBytes + 100 行」，仍然是有界的，
+    // 比每行都做一次完整滚动（写线程被 I/O 打死）好得多
+    if (m_bRotateBroken && ++m_nWritesSinceBroken < 100) return;
+    rotate();
 }
 
 void RotatingFileSink::flush() { if (m_file.isOpen()) m_file.flush(); }
@@ -86,12 +93,27 @@ QString RotatingFileSink::currentPath() const { return pathOf(0); }
 void RotatingFileSink::rotate() {
     // 20260902 ZJH 最老的删掉，其余整体后移一号，当前文件变成 .1，再开一个新的当前文件
     m_file.close();
-    QFile::remove(pathOf(m_nMaxFiles - 1));
+    (void)QFile::remove(pathOf(m_nMaxFiles - 1));   // 20260902 ZJH 删不掉最多多留一个归档，不影响下面那步，不值得为它退化
     for (int i = m_nMaxFiles - 2; i >= 1; --i) {
-        if (QFile::exists(pathOf(i))) QFile::rename(pathOf(i), pathOf(i + 1));
+        // 20260902 ZJH 中间号搬不动同样不致命（那一号会被下一轮覆盖或留成重号旧档），继续往下走
+        if (QFile::exists(pathOf(i))) (void)QFile::rename(pathOf(i), pathOf(i + 1));
     }
-    QFile::rename(pathOf(0), pathOf(1));
-    openCurrent();
+    // 20260902 ZJH 这一步才是「日志占盘有上限」的命门（终审 I6）：Windows 上别的进程（编辑器、杀毒、日志查看器）
+    // 占着 .1 时 rename 会失败，当前文件还是那个已经超限的文件，再 Append 重开就等于每写一行都要滚一次——
+    // 磁盘无上限增长，写线程被 I/O 打死。失败就退化成截断当前文件：宁可丢掉这一段旧日志，也要保住上限
+    if (!QFile::rename(pathOf(0), pathOf(1))) {
+        // 20260902 ZJH 只报一次：这里跑在写线程上，绝不能用 QZ_LOG（会再进日志队列自激），只能走 Qt 自己的告警通道
+        if (!m_bRotateBroken) qWarning("RotatingFileSink: rotate failed, truncating %s", qUtf8Printable(pathOf(0)));
+        m_bRotateBroken = true;
+        m_nWritesSinceBroken = 0;
+        m_file.setFileName(pathOf(0));
+        // 20260902 ZJH Truncate 而不是 Append：Append 会接着写那个已经超限的文件，上限就彻底没了
+        if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) m_nOpenFailures.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    m_bRotateBroken = false;   // 20260902 ZJH 这轮滚成了：占着文件的进程已经放手，退避解除
+    m_nWritesSinceBroken = 0;
+    (void)openCurrent();
 }
 
 // ---------- AuditFileSink ----------
@@ -143,6 +165,7 @@ std::shared_ptr<BoundedQueue<LogEntry>> Logger::queue() const {
 }
 
 bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 时无锁的「先查再改」两边都能过检查，第二次给还在跑的 std::thread 赋值会直接 terminate
     if (m_bRunning.load()) {
         if (pErr) *pErr = QStringLiteral("Logger already running");
         return false;
@@ -164,6 +187,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
 }
 
 void Logger::stop() {
+    QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会对同一个 std::thread 各 join 一次，那是未定义行为；持这把锁 join 期间写线程只要 m_mutex，不会来等它
     if (!m_bRunning.load()) return;
     m_bStopRequested.store(true);
     queue()->stop();                          // 20260902 ZJH 关闭：写线程取完剩余后 pop 返回 false 退出；此后 log 的 push 返回 false
@@ -288,7 +312,7 @@ void Logger::setQueueCapacity(int nCapacity) {
 }
 
 void Logger::resetForTests() {
-    stop();
+    stop();                            // 20260902 ZJH 先 stop（它自己拿 m_lifeMutex）再拿 m_mutex，两把锁始终前后串行、绝不嵌套
     QMutexLocker locker(&m_mutex);
     m_vecSinks.clear();
     m_pRing.reset();

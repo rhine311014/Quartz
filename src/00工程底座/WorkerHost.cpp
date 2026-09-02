@@ -66,11 +66,26 @@ bool WorkerHost::start() {
 
 StopResult WorkerHost::stop(int nTimeoutMs) {
     QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 stop 会双重 wait/terminate 同一线程
-    if (!m_bStarted.load() || !m_thread.isRunning()) return StopResult::NotRunning;
-    if (m_pWorker) {
-        m_pWorker->requestStop();
+    if (!m_bStarted.load()) return StopResult::NotRunning;   // 20260902 ZJH 从未 start 或已经停过：没有任何要收拾的
+    if (!m_thread.isRunning()) {
+        // 20260902 ZJH 工作线程自己退出了（worker 自己调了 quit，或事件循环因异常退出）：这里也必须把收尾做完（终审 M1）。
+        // 早先这条路直接返回 NotRunning，看门狗里就留下一个再也不会 beat 的幽灵 worker，稳定 Warn→Alarm 地报，
+        // 把真正的报警全淹掉；m_bStarted 也一直卡在 true，之后再 stop 一样查不出问题
+        { QMutexLocker ptr(&m_ptrMutex); m_pWorker.clear(); }
+        if (m_nHeartbeatPeriodMs > 0) Watchdog::instance().unregisterWorker(m_strName);
+        m_bStarted.store(false);
+        m_bUsedUp.store(true);   // 20260902 ZJH 线程已经结束，worker 归它的 deleteLater 处理，这个宿主同样用过即弃
+        return StopResult::NotRunning;
+    }
+    // 20260902 ZJH 一进来就把指针取走并清空（终审 I5）：此后 invoke/worker 一律看不到它，不会有人在我们
+    // wait/terminate 的这段时间里往一个正在收尾的对象上投递。取到局部量用，锁绝不跨下面的 wait()——
+    // 工作线程收尾时可能回调宿主，持锁 wait 就是死锁
+    WorkerBase* pWorker = nullptr;
+    { QMutexLocker ptr(&m_ptrMutex); pWorker = m_pWorker.data(); m_pWorker.clear(); }
+    if (pWorker) {
+        pWorker->requestStop();
         // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备），走队列投递
-        QMetaObject::invokeMethod(m_pWorker.data(), &WorkerBase::onStopping, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(pWorker, &WorkerBase::onStopping, Qt::QueuedConnection);
         // 20260902 ZJH 这里不能紧接着在调用线程直接写 m_thread.quit()：实测 quit() 会立刻置工作线程
         // 事件循环的 interrupt 标志并唤醒它，循环醒来先查这个标志就直接退出，根本不会去派发排在
         // 后面、已经投递但还没处理的 onStopping 事件——onStopping 永远不会跑（TestWorkerHost.cpp
@@ -80,7 +95,7 @@ StopResult WorkerHost::stop(int nTimeoutMs) {
         // 队列时调用自己身上的 quit，不再有别的线程跟它抢 interrupt 时机。线程卡死时这两个排队任务
         // 都不会被派发，交给下面的超时兜底
         QThread* pThread = &m_thread;
-        QMetaObject::invokeMethod(m_pWorker.data(), [pThread] { pThread->quit(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(pWorker, [pThread] { pThread->quit(); }, Qt::QueuedConnection);
     } else {
         m_thread.quit();   // 20260902 ZJH worker 理论上不会在此为空，防御性兜底：没有 onStopping 要等，直接退出线程
     }
@@ -91,8 +106,7 @@ StopResult WorkerHost::stop(int nTimeoutMs) {
         m_thread.wait();
         // 20260902 ZJH 被 TerminateThread 杀掉的线程不会再跑事件循环：finished→deleteLater 投进它的队列永远不执行。
         // 这里也不能代它 delete：析构可能去等它死前持有的锁、去停归属于死线程的定时器。所以 worker 对象故意弃置不释放，
-        // 进程随后本就该重启（Fatal 已记）；清掉指针是为了不让 invoke/start 再碰它
-        m_pWorker.clear();
+        // 进程随后本就该重启（Fatal 已记）。指针在本函数开头就已经清空了，这里不必再清
         result = StopResult::Terminated;
     }
     // 20260902 ZJH 故意等线程真正结束后再注销：停机期间 worker 若真卡死，看门狗照样能报，不提前把它藏起来
@@ -104,8 +118,18 @@ StopResult WorkerHost::stop(int nTimeoutMs) {
 
 bool WorkerHost::isRunning() const { return m_bStarted.load() && m_thread.isRunning(); }
 
+WorkerBase* WorkerHost::worker() const {
+    QMutexLocker ptr(&m_ptrMutex);   // 20260902 ZJH 与 stop() 清指针互斥：锁外读 QPointer 与另一线程清它是数据竞争
+    return m_pWorker.data();
+}
+
 bool WorkerHost::invoke(std::function<void()> fn) {
-    if (!isRunning() || !m_pWorker || !fn) return false;
+    if (!fn) return false;
+    // 20260902 ZJH 查指针和投递必须在同一把锁里做完（终审 I5）：锁外查完再投递的话，两步之间 stop() 可能已经跑完，
+    // worker 已被工作线程 deleteLater，投递就落到已释放对象上。投递本身是非阻塞的（只把事件塞进对方队列），
+    // 不会在锁内等工作线程，所以锁范围虽小却完整
+    QMutexLocker ptr(&m_ptrMutex);
+    if (!m_bStarted.load() || !m_pWorker) return false;   // 20260902 ZJH 未 start、已停、或 stop 已经开始
     QMetaObject::invokeMethod(m_pWorker.data(), std::move(fn), Qt::QueuedConnection);
     return true;
 }
