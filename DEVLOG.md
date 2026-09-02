@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 01:50 - S0-b2 收尾：验收记录与状态同步
+- **修改文件**: `docs/验收记录-S0b2.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/02引擎/README.md`, `src/03相机/README.md`, `src/06检测工具/README.md`, `src/09界面/README.md`, `src/10应用/README.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b2-abi-plugins-simcamera-headless.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S0-b2 验收记录（76 项全绿、干净重编零警告、两项人工验收、遗留 Minor 18 条、控制端裁定 10 条）；README 状态、HALCON 环境要求、无头模式用法、RESULT 行改 76、插件目录导览；HANDOFF 指向 S0-b3；各目录 README 标记已落地件与挪动（IInferenceEngine 进 abi）；计划文本同步执行期裁定
+- **关联功能**: S0-b2 收尾
+
 ### 01:36 - S0-b2 Task 7：空运行画面与 GUI 路径
 - **修改文件**: `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`
 - **修改类型**: 新增 / 修改

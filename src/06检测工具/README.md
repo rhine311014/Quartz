@@ -14,6 +14,7 @@
 
 | 子目录 | 类型名 | DLL | 分类 | 切片 |
 |---|---|---|---|---|
+| `00模板` | `Template` | `quartz_tool_template` | 输出 | S0-b2 |
 | `01图像源` | `ImageSource` | `quartz_tool_imagesource` | 采集 | S1 |
 | `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | S1 |
 | `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | S1 |

@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-b1 完成**（日志、看门狗、线程宿主、崩溃守卫，53 项测试全绿），S0-b2 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md) 和 [`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)。
+当前状态：**S0-b2 完成**（abi 契约、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，76 项测试全绿），S0-b3 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md) 和 [`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)。
 
 ---
 
@@ -14,7 +14,7 @@
 | CMake | 3.25 以上，preset schema v6 |
 | C++ 标准 | C++20 |
 | Qt | 6.10.1 msvc2022_64，`E:/DevelopmentTools/QT/6.10.1/msvc2022_64`，组件 Core、Network、Widgets、Test |
-| HALCON | 26.05 Progress **XL**，`E:/DevelopmentTools/halcon/MvTec26/HALCON-26.05-Progress`，链接 `halconcppxl.lib` |
+| HALCON | 26.05 Progress **XL**，`E:/DevelopmentTools/halcon/MvTec26/HALCON-26.05-Progress`，链接 `halconcppxl.lib`；`CMakePresets.json` 的 `HALCON_ROOT` 或环境变量 `HALCONROOT`，运行时 `bin/x64-win64` 须在 PATH |
 | OpenCV | 4.x，仅辅助，`E:/DevelopmentTools/OPENCV` |
 | 单测 | doctest 单头文件（底座与内核）、QtTest（界面） |
 
@@ -38,6 +38,8 @@
 | `src/04通信/` | `quartz_vision` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link |
 | `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
+| `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
+| `testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`、`quartz_tool_template.dll` |
 | `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面、工位页、设备页、标定页、系统页、向导、登录 |
@@ -80,7 +82,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlockPool*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=53 passed=53 failed=0`，不是退出码。
+测试通过的判据是脚本末行打印的 `RESULT total=76 passed=76 failed=0`，不是退出码。
+
+无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30`，按相机帧率与约定帧数跑一遍；退出码 0 = 正常停机、1 = 命令行参数错误、2 = 初始化失败（日志打到 `logs/quartz.log`）、3 = 消费异常、4 = 看门狗 / 崩溃守卫报警或信号中断。
 
 底座的 `Logger` 与 `Watchdog` 单例故意泄漏、永不析构（析构顺序由首次调用决定，崩溃处理器与巡检线程可能在静态析构期还在用它们），所以进程退出前必须显式调一次 `quartz::foundation::shutdownFoundation()`：顺序是崩溃守卫不停 → 工位线程由应用自己停 → 看门狗 → 日志垫底（日志最后停，前面几步的停机日志才落得了盘）。
 

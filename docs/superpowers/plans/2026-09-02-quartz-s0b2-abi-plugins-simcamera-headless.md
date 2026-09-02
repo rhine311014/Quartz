@@ -142,6 +142,10 @@ add_subdirectory(src/tests)
 
 `CrashGuard.h`：全部 static 方法前加宏。
 
+`Paths.h`：全部 static 方法前加宏（执行期 Ruling 5：`Paths` 的根目录是进程唯一状态，`Paths.cpp` 若留在静态库会被 DLL 与 exe 各链一份，exe 里 `setRoot()` 改不到 DLL 里 `CrashGuard`/`Logger` 读的那份）。
+
+`Logger.h` 里若有被测试直接调用的自由函数（如 `logLevelName`），一并加宏（Ruling 2）。
+
 `WorkerHost.h`：`WorkerBase` 带 `Q_OBJECT`，moc 生成的 `staticMetaObject` 必须随类导出，所以它用**类级**导出：`class QUARTZ_FOUNDATION_API WorkerBase : public QObject`，并在类前后包
 ```cpp
 #pragma warning(push)
@@ -163,7 +167,6 @@ add_library(quartz_foundation STATIC
     Foundation.h
     Clock.h
     Paths.h
-    Paths.cpp
     SpscRingQueue.h
     BoundedQueue.h
     ObjectPool.h
@@ -174,6 +177,9 @@ add_library(quartz_foundation STATIC
     WorkerHost.h
     CrashGuard.h
 )
+# 20260902 ZJH WorkerHost.h 的 Q_OBJECT 类 WorkerBase 由 abi 那边经 WorkerHost.cpp 同名配对触发 moc；这里若再 moc 一次，
+# moc 产物在导入侧编译会报 C2491（dllimport 的符号不能定义），所以只关掉这一个头的 AUTOMOC
+set_source_files_properties(WorkerHost.h PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_foundation PUBLIC Qt6::Core)
 ```
@@ -226,9 +232,9 @@ inline ToolPluginAbi makeFingerprint(const char* szName, const char* szVersion) 
 #else
     fp.nDebugBuild = 0;
 #endif
-    // 20260902 ZJH 定长数组必须保证 '\0' 结尾：strncpy 填满时不补零，主程序读到相邻字段就是越界读
-    std::strncpy(fp.szPluginName, szName ? szName : "", sizeof(fp.szPluginName) - 1);
-    std::strncpy(fp.szPluginVersion, szVersion ? szVersion : "", sizeof(fp.szPluginVersion) - 1);
+    // 20260902 ZJH 定长数组必须保证 '\0' 结尾；用 strncpy_s(_TRUNCATE)：超长就截断并补零，且不触发 MSVC 的 C4996
+    strncpy_s(fp.szPluginName, sizeof(fp.szPluginName), szName ? szName : "", _TRUNCATE);
+    strncpy_s(fp.szPluginVersion, sizeof(fp.szPluginVersion), szVersion ? szVersion : "", _TRUNCATE);
     return fp;
 }
 
@@ -281,6 +287,7 @@ add_library(quartz_abi SHARED
     ToolPluginAbi.cpp
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
+    ${QZ_FOUNDATION_DIR}/Paths.cpp
     ${QZ_FOUNDATION_DIR}/Logger.cpp
     ${QZ_FOUNDATION_DIR}/Watchdog.cpp
     ${QZ_FOUNDATION_DIR}/CrashGuard.cpp
@@ -2127,7 +2134,7 @@ private:
     foundation::ByteBlockPool              m_pool;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     FrameHandler                           m_handler;
-    mutable QMutex                         m_mutex;           // 20260902 ZJH 护 m_handler 与 m_mapFeatures
+    mutable QMutex                         m_mutex;           // 20260903 ZJH 护 m_handler、m_mapFeatures 与 m_cfg.dFps（其余 m_cfg 字段 open 之后只读）
     QVariantMap                            m_mapFeatures;
     std::atomic<bool>                      m_bOpen{false};
     std::atomic<bool>                      m_bGrabbing{false};
@@ -2196,27 +2203,31 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
 void SimCamera::close() { stopGrab(); m_bOpen.store(false); }
 
 bool SimCamera::setFeature(const QString& strName, const QVariant& v, QString* pErr) {
+    QMutexLocker locker(&m_mutex);   // 20260903 ZJH 一把锁盖住整个函数：dFps 是普通 double，写它与 getFeature/startGrab 读它必须互斥，不能只护住 map（执行期 Ruling 9）
     if (strName == QStringLiteral("TriggerMode")) {
         const QString s = v.toString();
         if (s != QStringLiteral("On") && s != QStringLiteral("Off")) { if (pErr) *pErr = QStringLiteral("TriggerMode must be On/Off"); return false; }
         m_bTriggerMode.store(s == QStringLiteral("On"));
-    } else if (strName == QStringLiteral("Fps")) {
+        return true;
+    }
+    if (strName == QStringLiteral("Fps")) {
         if (v.toDouble() <= 0.0) { if (pErr) *pErr = QStringLiteral("Fps must be > 0"); return false; }
         if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("Fps cannot change while grabbing"); return false; }
         m_cfg.dFps = v.toDouble();
-    } else if (strName != QStringLiteral("ExposureTime") && strName != QStringLiteral("Gain")) {
+        return true;
+    }
+    if (strName != QStringLiteral("ExposureTime") && strName != QStringLiteral("Gain")) {
         if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName);
         return false;
     }
-    QMutexLocker locker(&m_mutex);
-    m_mapFeatures.insert(strName, v);   // 20260902 ZJH 模拟相机只记住曝光与增益，不影响图案
+    m_mapFeatures.insert(strName, v);   // 20260903 ZJH 模拟相机只记住曝光与增益，不影响图案
     return true;
 }
 
 bool SimCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr) {
+    QMutexLocker locker(&m_mutex);
     if (strName == QStringLiteral("TriggerMode")) { if (pOut) *pOut = m_bTriggerMode.load() ? QStringLiteral("On") : QStringLiteral("Off"); return true; }
     if (strName == QStringLiteral("Fps")) { if (pOut) *pOut = m_cfg.dFps; return true; }
-    QMutexLocker locker(&m_mutex);
     if (!m_mapFeatures.contains(strName)) { if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName); return false; }
     if (pOut) *pOut = m_mapFeatures.value(strName);
     return true;
@@ -2225,8 +2236,9 @@ bool SimCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr
 bool SimCamera::startGrab(FrameHandler handler, QString* pErr) {
     if (!m_bOpen.load()) { if (pErr) *pErr = QStringLiteral("camera not open"); return false; }
     if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("already grabbing"); return false; }
-    { QMutexLocker locker(&m_mutex); m_handler = std::move(handler); }
-    const int nIntervalMs = static_cast<int>(1000.0 / m_cfg.dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / m_cfg.dFps + 0.5);
+    double dFps = 0.0;
+    { QMutexLocker locker(&m_mutex); dFps = m_cfg.dFps; m_handler = std::move(handler); }   // 20260903 ZJH 锁内取一次 dFps：setFeature 可能同时在改它
+    const int nIntervalMs = static_cast<int>(1000.0 / dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / dFps + 0.5);
     // 20260902 ZJH 宿主一次性：每次 startGrab 新建一个，上一次的已在 stopGrab 里停掉；心跳周期给定时器留两倍余量
     m_pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<SimWorker>(this, m_cfg.strName + QStringLiteral("-grab"), nIntervalMs),
                                                        nIntervalMs * 2 < 20 ? 20 : nIntervalMs * 2);
