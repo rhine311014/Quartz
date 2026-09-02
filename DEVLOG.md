@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 18:57 - S0-b1 Task 3：线程宿主 WorkerHost
+- **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestWorkerHost.cpp`
+- **修改类型**: 新增
+- **修改内容**: WorkerBase（onStarted/onStopping 在工作线程执行、stopRequested、beat 喂狗）与 WorkerHost（moveToThread、started→onStarted、finished→deleteLater、stop 队列投递 onStopping 后 quit/wait/超时 terminate 记 Fatal、心跳登记与注销、invoke 队列投递）；按方案初版编码后过滤测试跑出 1 项真实失败（onStopping 从未执行），定位为 stop() 紧接着在调用线程直接 m_thread.quit() 会立刻置工作线程事件循环 interrupt 标志，循环醒来先查该标志就退出，根本不派发排在后面、已投递的 onStopping 事件；修复为把 quit 也投进同一 worker 对象的队列，借助同一 receiver 排队任务的 FIFO 顺序保证 onStopping 先跑完，quit 改由工作线程自己发起不再跟谁抢；新增 6 项测试（含强制终止 1 项，稳定性另跑 5 遍验证），累计 48 项通过
+- **关联功能**: 工程底座（设计文档 §4.4）
+
 ### 18:44 - S0-b1 Task 2 修复：Watchdog 启停竞争
 - **修改文件**: `src/00工程底座/Watchdog.h`, `src/00工程底座/Watchdog.cpp`, `src/tests/TestWatchdog.cpp`
 - **修改类型**: 修改

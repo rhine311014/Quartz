@@ -10,6 +10,7 @@ add_executable(quartz_tests
     TestByteBlockPool.cpp
     TestLogger.cpp
     TestWatchdog.cpp
+    TestWorkerHost.cpp
 )
 target_link_libraries(quartz_tests PRIVATE quartz_foundation doctest::doctest Qt6::Core)
 add_test(NAME quartz_tests COMMAND quartz_tests)
