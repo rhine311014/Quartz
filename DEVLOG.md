@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 15:19 - S0-a Task 6：固定块内存池与 RAII 守卫
+- **修改文件**: `src/00工程底座/ByteBlockPool.h`, `src/00工程底座/ByteBlockPool.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestByteBlockPool.cpp`
+- **修改类型**: 新增
+- **修改内容**: 一次性 _aligned_malloc 连续区并清零、块大小取整到 64 的倍数、空闲索引栈后进先出、归还三重校验拒绝外来与重复归还、不自动扩容、统计含峰值与失败次数；ByteBlockGuard 离开作用域自动归还；新增 5 项测试，累计 24 项通过
+- **关联功能**: 工程底座（设计文档 §4.3，博主课时 2）
+
 ### 15:07 - S0-a Task 5：对象池与 RAII 句柄
 - **修改文件**: `src/00工程底座/ObjectPool.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestObjectPool.cpp`
 - **修改类型**: 新增
