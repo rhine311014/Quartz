@@ -92,7 +92,7 @@ QString writeLastWordsInto(const QString& strDir, const QString& strReason) {
 
 void handleCrash(EXCEPTION_POINTERS* pEx, const QString& strReason) {
     const QString strDir = stampDir();
-    writeDumpInto(strDir, pEx, pEx ? QStringLiteral("crash") : QStringLiteral("terminate"));   // dump 先写：遗言用到 Qt 与堆，风险更高
+    writeDumpInto(strDir, pEx, pEx ? QStringLiteral("crash") : QStringLiteral("terminate"));   // 20260902 ZJH dump 先写：遗言用到 Qt 与堆，风险更高
     writeLastWordsInto(strDir, strReason);
 }
 

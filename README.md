@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-b1 完成**（日志、看门狗、线程宿主、崩溃守卫，51 项测试全绿），S0-b2 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md) 和 [`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)。
+当前状态：**S0-b1 完成**（日志、看门狗、线程宿主、崩溃守卫，53 项测试全绿），S0-b2 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md) 和 [`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)。
 
 ---
 
@@ -80,7 +80,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlockPool*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=51 passed=51 failed=0`，不是退出码。
+测试通过的判据是脚本末行打印的 `RESULT total=53 passed=53 failed=0`，不是退出码。
+
+底座的 `Logger` 与 `Watchdog` 单例故意泄漏、永不析构（析构顺序由首次调用决定，崩溃处理器与巡检线程可能在静态析构期还在用它们），所以进程退出前必须显式调一次 `quartz::foundation::shutdownFoundation()`：顺序是崩溃守卫不停 → 工位线程由应用自己停 → 看门狗 → 日志垫底（日志最后停，前面几步的停机日志才落得了盘）。
 
 ---
 

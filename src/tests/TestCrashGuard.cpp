@@ -34,7 +34,7 @@ int runCrashChild(const QString& strDir, const QString& strMode) {
     QProcess proc;
     proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--crash-child"), strDir, strMode});
     REQUIRE(proc.waitForStarted(5000));
-    REQUIRE(proc.waitForFinished(20000));   // 写 dump 可能要几秒
+    REQUIRE(proc.waitForFinished(20000));   // 20260902 ZJH 写 dump 可能要几秒
     return proc.exitCode();
 }
 QString readAll(const QString& strPath) {
@@ -57,7 +57,7 @@ TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最
     CrashGuardConfig cfg;
     cfg.strCrashDir = strDir + "/crash";
     cfg.contextProvider = [] { return QStringLiteral("recipe=lineA v7"); };
-    CrashGuard::configure(cfg);                       // 进程内只配置不装钩子：装了会跟测试框架的异常处理打架
+    CrashGuard::configure(cfg);                       // 20260902 ZJH 进程内只配置不装钩子：装了会跟测试框架的异常处理打架
     const QString strPath = CrashGuard::writeLastWords("manual test");
     REQUIRE_FALSE(strPath.isEmpty());
     const QString all = readAll(strPath);
@@ -66,7 +66,7 @@ TEST_CASE("CrashGuard: 遗言文件含原因、上下文、看门狗快照与最
     CHECK(all.contains("acq period=50ms"));
     CHECK(all.contains("line249\n"));
     CHECK(all.contains("line50\n"));
-    CHECK_FALSE(all.contains("line49\n"));            // 只留最后 200 行
+    CHECK_FALSE(all.contains("line49\n"));            // 20260902 ZJH 只留最后 200 行
     Logger::instance().resetForTests();
     Watchdog::instance().resetForTests();
 }

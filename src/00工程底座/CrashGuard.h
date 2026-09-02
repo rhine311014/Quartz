@@ -5,8 +5,8 @@
 namespace quartz::foundation {
 
 struct CrashGuardConfig {
-    QString strCrashDir;                                  // 空则 Paths::logs() + "/crash"
-    std::function<QString()> contextProvider;             // 返回「当前方案名与版本」一类的上下文，写进遗言
+    QString strCrashDir;                                  // 20260902 ZJH 空则 Paths::logs() + "/crash"
+    std::function<QString()> contextProvider;             // 20260902 ZJH 返回「当前方案名与版本」一类的上下文，写进遗言
 };
 
 // 20260902 ZJH 崩溃守卫（设计文档 §4.5）：进程级最后一道。未处理异常与 std::terminate 都落到同一处：
@@ -22,14 +22,14 @@ struct CrashGuardConfig {
 //   WorkerHost 工作线程）已经自动调了，应用另起的线程要在线程函数开头自己调
 class CrashGuard {
 public:
-    static void configure(const CrashGuardConfig& cfg);                    // 只记配置，不装钩子（测试进程内用）
-    static bool install(const CrashGuardConfig& cfg, QString* pErr = nullptr);   // configure + 装钩子 + 关系统错误弹框
+    static void configure(const CrashGuardConfig& cfg);                    // 20260902 ZJH 只记配置，不装钩子（测试进程内用）
+    static bool install(const CrashGuardConfig& cfg, QString* pErr = nullptr);   // 20260902 ZJH configure + 装钩子 + 关系统错误弹框
     // 20260902 ZJH 只做 set_terminate，幂等，可在任意线程反复调；未 install() 的进程里装了也无害（处理器会直接 abort）
     static void installForCurrentThread();
     static bool isInstalled();
     static QString crashDir();
-    static QString writeLastWords(const QString& strReason);               // 新建时间戳目录写遗言，返回路径；失败空串
-    static QString writeMiniDump(void* pExceptionPointers, const QString& strTag);   // 新建时间戳目录写 dump；返回路径
+    static QString writeLastWords(const QString& strReason);               // 20260902 ZJH 新建时间戳目录写遗言，返回路径；失败空串
+    static QString writeMiniDump(void* pExceptionPointers, const QString& strTag);   // 20260902 ZJH 新建时间戳目录写 dump；返回路径
 };
 
 }

@@ -16,7 +16,7 @@ namespace quartz::foundation {
 
 // 20260902 ZJH 六级：Trace 最细，Fatal 最重。数值顺序用于阈值过滤
 enum class LogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4, Fatal = 5 };
-const char* logLevelName(LogLevel level);   // 定宽 5 字符："TRACE" "DEBUG" "INFO " "WARN " "ERROR" "FATAL"
+const char* logLevelName(LogLevel level);   // 20260902 ZJH 定宽 5 字符："TRACE" "DEBUG" "INFO " "WARN " "ERROR" "FATAL"
 
 // 20260902 ZJH 一条日志。时间用墙钟毫秒：日志是给人看的，要能对上现场的钟；帧龄才用单调时钟
 struct LogEntry {
@@ -25,11 +25,11 @@ struct LogEntry {
     QString  strModule;
     QString  strThread;
     QString  strText;
-    bool     bAudit = false;                                   // 审计条目：谁在何时把什么从 A 改成 B
-    std::shared_ptr<std::promise<void>> pFlushMarker;          // 非空表示这是 flush 屏障，不是日志
+    bool     bAudit = false;                                   // 20260902 ZJH 审计条目：谁在何时把什么从 A 改成 B
+    std::shared_ptr<std::promise<void>> pFlushMarker;          // 20260902 ZJH 非空表示这是 flush 屏障，不是日志
 };
 
-QString formatLogLine(const LogEntry& e);   // "2026-09-02 17:40:01.123 [INFO ] [模块] [线程] 文本"
+QString formatLogLine(const LogEntry& e);   // 20260902 ZJH "2026-09-02 17:40:01.123 [INFO ] [模块] [线程] 文本"
 
 // 20260902 ZJH sink 只在写线程被调用，write 不必加锁；被别的线程读的接口（snapshot）自己加锁
 class ILogSink {
@@ -64,7 +64,7 @@ public:
     // 原子只是为了让别的线程读它不算数据竞争，写它的永远只有写线程
     quint64 openFailureCount() const { return m_nOpenFailures.load(std::memory_order_relaxed); }
 private:
-    QString pathOf(int nIndex) const;   // 0 = base.log，i = base.i.log
+    QString pathOf(int nIndex) const;   // 20260902 ZJH 0 = base.log，i = base.i.log
     bool    openCurrent();
     void    rotate();
     const QString m_strDir;
@@ -91,8 +91,8 @@ private:
 };
 
 struct LoggerConfig {
-    QString  strDir;                                     // 空则用 Paths::logs()
-    QString  strBaseName = QStringLiteral("quartz");     // quartz.log / quartz.1.log …
+    QString  strDir;                                     // 20260902 ZJH 空则用 Paths::logs()
+    QString  strBaseName = QStringLiteral("quartz");     // 20260902 ZJH quartz.log / quartz.1.log …
     qint64   nMaxFileBytes = 10 * 1024 * 1024;
     int      nMaxFiles = 20;
     int      nRingCapacity = 2000;

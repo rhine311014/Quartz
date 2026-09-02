@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 21:40 - S0-b1 终审修复 C：计时余量、并发压测与文档同步
+- **修改文件**: `src/tests/TestWatchdog.cpp`, `src/tests/TestLogger.cpp`, `src/tests/TestCrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `README.md`, `docs/验收记录-S0b1.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 终审 M2：看门狗计时用例周期改 100 ms、睡 450/800 ms，三处阈值相关数字一致调整，余量从 15 ms 放宽到 150/250 ms。终审 M8：Recorder 声明提到 DogFixture 之前，回调捕获的引用不再先于回调清除而悬空。终审 M7：新增「Logger: 多线程并发投递，账目平衡」，8 线程 × 2000 行，断言写出行数 + droppedCount == 16000 且无空行。终审 M4：Logger.h/.cpp、CrashGuard.h/.cpp、TestLogger.cpp、TestCrashGuard.cpp 的独立注释补齐 20260902 ZJH 前缀。文档：README 状态与 RESULT 行改 53 并写明停机顺序；验收记录补第 10/11 项、新增「终审修复」表与「待回写 spec」四条、遗留第 6 条标记已修、补遗留 14–16；HANDOFF 加 spec 回写待办。53 项全绿，零警告
+- **关联功能**: 工程底座 S0-b1 终审收尾
+
 ### 21:26 - S0-b1 终审修复 B：日志启停互斥、滚动失败退化、宿主指针锁
 - **修改文件**: `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`
 - **修改类型**: 修改

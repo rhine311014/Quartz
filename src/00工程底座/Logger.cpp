@@ -197,7 +197,7 @@ void Logger::stop() {
     if (m_pAuditSink) m_pAuditSink->flush();
     for (auto& p : m_vecSinks) p->flush();
     m_pFileSink.reset();
-    m_pAuditSink.reset();                      // m_pRing 保留：崩溃守卫要在停机后还能拿到最后几行
+    m_pAuditSink.reset();                      // 20260902 ZJH m_pRing 保留：崩溃守卫要在停机后还能拿到最后几行
     m_bRunning.store(false);
 }
 
@@ -211,7 +211,7 @@ void Logger::log(LogLevel level, const QString& strModule, const QString& strTex
     e.strModule = strModule;
     e.strThread = currentThreadName();
     e.strText = strText;
-    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 关闭态才会 false
+    if (!queue()->push(std::move(e))) m_nDropped.fetch_add(1, std::memory_order_relaxed);   // 20260902 ZJH 关闭态才会 false
 }
 
 void Logger::audit(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo) {
@@ -249,7 +249,7 @@ void Logger::writerLoop() {
     while (true) {
         LogEntry e;
         if (!pQueue->pop(e, 200)) {
-            if (m_bStopRequested.load()) break;   // 关闭且已取空
+            if (m_bStopRequested.load()) break;   // 20260902 ZJH 关闭且已取空
             continue;
         }
         if (e.pFlushMarker) {
