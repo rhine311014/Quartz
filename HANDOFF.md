@@ -11,7 +11,7 @@
 - [x] S0-a 完成：骨架、doctest、Clock/Paths、SpscRingQueue、BoundedQueue、ObjectPool、ByteBlockPool，29 项测试全绿，验收记录 `docs/验收记录-S0a.md`
 - [x] 远程仓库 https://github.com/rhine311014/Quartz，main 已推送到 9242e8b（之后的提交未推，推送需用户明确要求）
 - [x] S0-b1 完成：Logger、Watchdog、WorkerHost、CrashGuard，53 项测试全绿，验收记录 `docs/验收记录-S0b1.md`
-- [x] S0-b1 终审（opus）修复波：C1 每线程 terminate 处理器、I2–I6、M1/M2/M3/M4/M7/M8，三个提交 42e4a63 + d1a363e + test/docs
+- [x] S0-b1 终审（opus）修复波：C1 每线程 terminate 处理器、I2–I6、M1/M2/M3/M4/M7/M8，三个提交 42e4a63 + d1a363e + 6b1541f
 
 ## 3. 未完成的工作 (重要!)
 - [ ] 回写 spec §3/§4.5/§10（终审提出：单例跨 DLL 分层、停机顺序、崩溃钩子清单、Terminated 出口），需用户过目

@@ -1838,3 +1838,15 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 **占位符扫描**：验收记录里「（实际时间）」与「（执行时由评审结论填写）」是运行期填写项；其余无 TBD。
 
 **类型一致性**：`Watchdog::WorkerStatus` 字段名在 Task 2 头文件、Task 4 遗言拼接、TestWatchdog 一致；`Logger::ringSnapshot()` 返回 `QStringList`，Task 4 用 `qsizetype` 索引；`WorkerBase::beat()` 调 `Watchdog::instance().beat(name)`，Task 3 心跳用例依赖 Task 2 的 `registerWorker/unregisterWorker/snapshot/stateOf`；测试计数 29 → 37 → 42 → 48 → 51 与各任务 Expected 一致。
+
+---
+
+## 执行后记（2026-09-02 终审修复）
+
+计划正文里的代码块已在执行期按裁定 4–16 同步；终审（整条分支复审）之后又做了一波修复，共三次提交，代码块**未**再回写，以 `docs/验收记录-S0b1.md` 的「终审修复」一节与当前源码为准：
+
+- `42e4a63` C1 每线程 terminate 处理器（`CrashGuard::installForCurrentThread()`，Logger 写线程 / Watchdog 巡检线程 / WorkerHost 工作线程入口自动装，`thread-throw` 子进程用例）；I3 线程顶层兜底（`HostThread::run()` 记 Fatal 后 rethrow 保留 dump）；I4 单例故意泄漏与 `shutdownFoundation()`；M3。
+- `d1a363e` I2 Logger 生命周期互斥；I5 WorkerHost `m_ptrMutex` 只护指针；I6 滚动失败退化为截断并退避；M1 线程自行退出时也注销看门狗。
+- `6b1541f` M2 看门狗计时余量（100 ms 周期）；M7 多生产者压测；M4/M8；README、验收记录、HANDOFF 同步（测试 51 → 53）。
+
+未在本切片处理、需回写 spec 或留给 S0-b2 计划的：I1（静态库单例跨 DLL 分层）、停机与静态析构顺序写入 spec §10、M9（purecall / invalid_parameter / 堆损坏 __fastfail）、`StopResult::Terminated` 之后的进程出口。

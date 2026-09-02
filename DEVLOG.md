@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 21:24 - S0-b1 终审收尾：计划后记与提交号补齐
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`, `docs/验收记录-S0b1.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 计划末尾追加「执行后记」说明终审修复三提交与未回写代码块的约定；验收记录与 HANDOFF 里第三提交的占位改为 6b1541f，Important 计数改为 6 条（I1 留待 S0-b2）
+- **关联功能**: 工程底座 S0-b1 收尾
+
 ### 21:40 - S0-b1 终审修复 C：计时余量、并发压测与文档同步
 - **修改文件**: `src/tests/TestWatchdog.cpp`, `src/tests/TestLogger.cpp`, `src/tests/TestCrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `README.md`, `docs/验收记录-S0b1.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改
