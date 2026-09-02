@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**设计阶段**。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)。仓库里还没有任何代码。
+当前状态：**S0-a 完成**（骨架、队列与池，24 项测试全绿），S0-b 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)。
 
 ---
 
@@ -57,7 +57,34 @@
 
 ---
 
-## ③ 编码约定
+## ③ 怎么编与怎么跑测试
+
+编译底座和所有 target：
+
+```bash
+cmake --preset vs2026
+cmake --build --preset debug --target quartz_tests
+```
+
+跑测试：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
+```
+
+产物落在 `build\Debug\`：`quartz_tests.exe`、`quartz_foundation.lib`、Qt6Cored.dll（自动拷贝）。
+
+支持过滤测试用例（doctest `-tc` 表达式），例如只跑 ByteBlockPool 的 5 项：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlockPool*"
+```
+
+测试通过的判据是脚本末行打印的 `RESULT total=24 passed=24 failed=0`，不是退出码。
+
+---
+
+## ④ 编码约定
 
 - 变量 camelCase；成员 `m_` 加类型前缀（`m_nWidth`、`m_strPath`、`m_pScene`、`hoImage`、`htRow`）；文件 PascalCase。
 - 注释以 `YYYYMMDD ZJH` 开头，逐行写「为什么」不写「做了什么」。
@@ -68,7 +95,7 @@
 
 ---
 
-## ④ 交付切片
+## ⑤ 交付切片
 
 | 切片 | 交付物 |
 |---|---|

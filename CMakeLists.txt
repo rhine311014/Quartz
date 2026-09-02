@@ -8,6 +8,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # 20260902 ZJH S0-b 的 WorkerHost 要用 QObject，AUTOMOC 现在就开，避免届时改顶层
 set(CMAKE_AUTOMOC ON)
 
+# 20260902 ZJH 可执行文件输出到 build/Debug 或 build/Release，便于脚本查找
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<CONFIG>)
+
 # 20260902 ZJH 三个全项目统一的宏（设计文档 §17）：
 #   HC_LARGE_IMAGES  HALCON 的 Hlong 变 8 字节，少一个 target 就是 ODR 违例
 #   NOMINMAX         windows.h 不定义 min/max 宏，否则 std::max 被展开坏
