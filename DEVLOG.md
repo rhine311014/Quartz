@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 21:12 - S0-b1 终审修复 A：崩溃守卫每线程处理器与线程顶层兜底
+- **修改文件**: `src/00工程底座/CrashGuard.h`, `src/00工程底座/CrashGuard.cpp`, `src/00工程底座/Logger.h`, `src/00工程底座/Logger.cpp`, `src/00工程底座/Watchdog.cpp`, `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/00工程底座/Foundation.h`, `src/00工程底座/Foundation.cpp`, `src/tests/TestMain.cpp`, `src/tests/TestCrashGuard.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 终审 C1：MSVC 的 std::set_terminate 是每线程的，加 CrashGuard::installForCurrentThread()（无条件、幂等），日志写线程、看门狗巡检线程、WorkerHost 工作线程入口各装一次，处理器开头未 install 即 abort；遗言原因附上异常 what()；头文件契约改正（UEF 进程级、terminate 每线程）。终审 I3：写线程 sink 派发、巡检线程循环体、看门狗回调各加顶层 try/catch（写线程只计数不记日志，避免自激），WorkerHost 改用重写 run() 的 HostThread 子类，捕获后记 Fatal、flush 再 rethrow。终审 I4：Logger/Watchdog 单例与崩溃配置改故意泄漏，新增 shutdownFoundation()（看门狗 → 日志），TestMain 跑完 doctest 后调用；新增 thread-throw 子进程模式与用例，累计 52 项通过
+- **关联功能**: 工程底座（设计文档 §2 原则 7、§4.4、§4.5）
+
 ### 20:27 - S0-b1 收尾：验收记录与状态同步
 - **修改文件**: `docs/验收记录-S0b1.md`, `README.md`, `HANDOFF.md`, `docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`
 - **修改类型**: 新增 / 修改

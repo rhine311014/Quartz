@@ -1,13 +1,18 @@
 #include "Watchdog.h"
 #include "Clock.h"
+#include "CrashGuard.h"
 #include "Logger.h"
 #include <chrono>
+#include <exception>
 
 namespace quartz::foundation {
 
 Watchdog& Watchdog::instance() {
-    static Watchdog s_dog;
-    return s_dog;
+    // 20260902 ZJH 故意泄漏、永不析构（终审 I4）：与 Logger 同理，函数内静态的析构顺序由首次调用决定，
+    // 而崩溃处理器要读看门狗快照，它最可能在静态析构期触发。不析构就没有「读到已析构对象」这一说；
+    // 巡检线程请用 shutdownFoundation() 显式停
+    static Watchdog* s_pDog = new Watchdog;
+    return *s_pDog;
 }
 
 Watchdog::~Watchdog() { stop(); }
@@ -76,7 +81,14 @@ void Watchdog::checkNow() {
     for (const Change& c : vecChanges) {
         if (c.state == State::Warn) QZ_LOGW("Watchdog", QStringLiteral("%1 已沉默 %2 ms（Warn）").arg(c.strName).arg(c.nSilentMs));
         else                        QZ_LOGE("Watchdog", QStringLiteral("%1 已沉默 %2 ms（Alarm）").arg(c.strName).arg(c.nSilentMs));
-        if (cb) cb(c.strName, c.state, c.nSilentMs);
+        // 20260902 ZJH 顶层兜底（设计文档 §2 原则 7）：cb 是外部代码（界面、上位机通知），它抛出的异常会顺着
+        // 巡检线程一路穿到 std::terminate，整个进程陪葬。就地兜住只记一条错误，别的 worker 的报警照常发；
+        // catch 里绝不能再调 cb：坏回调会被调用两次，第二次八成还是同样的异常
+        if (cb) {
+            try { cb(c.strName, c.state, c.nSilentMs); }
+            catch (const std::exception& ex) { QZ_LOGE("Watchdog", QStringLiteral("%1 的状态回调抛异常：%2").arg(c.strName, QString::fromUtf8(ex.what()))); }
+            catch (...)                      { QZ_LOGE("Watchdog", QStringLiteral("%1 的状态回调抛出非标准异常").arg(c.strName)); }
+        }
     }
 }
 
@@ -100,8 +112,18 @@ void Watchdog::stop() {
 bool Watchdog::isRunning() const { return m_bRunning.load(); }
 
 void Watchdog::monitorLoop(int nIntervalMs) {
+    // 20260902 ZJH MSVC 的 set_terminate 是每线程的：巡检线程自己装一次，它上面逃出去的异常才有 dump 与遗言（终审 C1）
+    CrashGuard::installForCurrentThread();
     while (!m_bStopRequested.load()) {
-        checkNow();
+        // 20260902 ZJH 顶层兜底（设计文档 §2 原则 7）：checkNow 里除了回调（已各自兜住）还有日志与容器分配，
+        // 任何一处抛出来都不能让巡检线程死掉——线程一死看门狗就再也不报警，比报错更危险。记一条错误接着下一轮
+        try {
+            checkNow();
+        } catch (const std::exception& ex) {
+            QZ_LOGE("Watchdog", QStringLiteral("巡检本轮异常：%1").arg(QString::fromUtf8(ex.what())));
+        } catch (...) {
+            QZ_LOGE("Watchdog", QStringLiteral("巡检本轮抛出非标准异常"));
+        }
         // 20260902 ZJH 分片睡：stop 最多等 10 ms 就能退出，不用等完整个巡检间隔
         int nLeft = nIntervalMs;
         while (nLeft > 0 && !m_bStopRequested.load()) {

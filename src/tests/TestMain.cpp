@@ -1,12 +1,27 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "CrashGuard.h"
+#include "Foundation.h"
+#include "WorkerHost.h"
 #include <QCoreApplication>
 #include <QString>
+#include <QThread>
 #include <cstring>
 #include <exception>
+#include <memory>
+#include <stdexcept>
 
-// 20260902 ZJH 崩溃守卫的集成测试：父进程用 --crash-child <目录> <av|terminate> 起一个自己，
+namespace {
+// 20260902 ZJH 只在子进程里用：onStarted 一进工作线程就抛，模拟产线上最常见的崩法——
+// 工位线程里逃逸的 HALCON/std 异常。不需要 Q_OBJECT：它没有自己的信号槽，只重写了基类的虚槽
+class ThrowingWorker : public quartz::foundation::WorkerBase {
+public:
+    explicit ThrowingWorker(const QString& strName) : WorkerBase(strName) {}
+    void onStarted() override { throw std::runtime_error("thread-throw"); }
+};
+}
+
+// 20260902 ZJH 崩溃守卫的集成测试：父进程用 --crash-child <目录> <av|terminate|thread-throw> 起一个自己，
 // 让它真的崩，再检查目录里有没有 dmp 与遗言。要在 doctest 之前拦下，且不进 doctest
 static int runCrashChild(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -16,11 +31,17 @@ static int runCrashChild(int argc, char** argv) {
     if (!quartz::foundation::CrashGuard::install(cfg)) return 98;
     if (std::strcmp(argv[3], "av") == 0) {
         volatile int* pNull = nullptr;
-        *pNull = 1;                        // 访问违例
+        *pNull = 1;                        // 20260902 ZJH 访问违例
+    } else if (std::strcmp(argv[3], "thread-throw") == 0) {
+        // 20260902 ZJH 工作线程逃逸异常：异常穿过 Qt 那个 noexcept 的线程入口触发 std::terminate，
+        // 由工作线程自己装的处理器写 dump 与遗言（终审 C1）。进程应当死在处理器里，退出码与 terminate 模式相同
+        quartz::foundation::WorkerHost host(std::make_unique<ThrowingWorker>(QStringLiteral("thrower")));
+        if (!host.start()) return 98;
+        for (int i = 0; i < 100; ++i) QThread::msleep(50);   // 20260902 ZJH 最多等 5 秒；没死成就落到下面的 99
     } else {
         std::terminate();
     }
-    return 99;   // 不该到这里
+    return 99;   // 20260902 ZJH 不该到这里
 }
 
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
@@ -29,5 +50,8 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--crash-child") == 0) return runCrashChild(argc, argv);
     QCoreApplication app(argc, argv);
     doctest::Context context(argc, argv);
-    return context.run();
+    const int nFailed = context.run();
+    // 20260902 ZJH 单例故意泄漏后没有静态析构给它们收尾了，进程返回前显式停机：看门狗先停、日志垫底（终审 I4）
+    quartz::foundation::shutdownFoundation();
+    return nFailed;
 }

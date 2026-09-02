@@ -1,4 +1,5 @@
 #include "Logger.h"
+#include "CrashGuard.h"
 #include "Paths.h"
 #include <QDateTime>
 #include <QDir>
@@ -115,8 +116,12 @@ void AuditFileSink::flush() { if (m_file.isOpen()) m_file.flush(); }
 
 // ---------- Logger ----------
 Logger& Logger::instance() {
-    static Logger s_logger;
-    return s_logger;
+    // 20260902 ZJH 故意泄漏、永不析构（终审 I4）：函数内静态的析构顺序由「谁先第一次调用」决定，
+    // 看门狗巡检线程里的 QZ_LOGW 完全可能是 Logger 的第一次构造，于是 Logger 反而先于 Watchdog 析构；
+    // 崩溃处理器又最可能在静态析构期触发，那时再读日志环形缓冲就是读已析构对象。
+    // 不析构就没有这些顺序问题，代价是进程退出时不还这块内存（OS 会收）；要落盘请显式调 shutdownFoundation()
+    static Logger* s_pLogger = new Logger;
+    return *s_pLogger;
 }
 
 Logger::Logger()
@@ -213,6 +218,8 @@ bool Logger::flush(int nTimeoutMs) {
 }
 
 void Logger::writerLoop() {
+    // 20260902 ZJH MSVC 的 set_terminate 是每线程的：写线程自己装一次，它上面逃出去的异常才有 dump 与遗言（终审 C1）
+    CrashGuard::installForCurrentThread();
     const std::shared_ptr<BoundedQueue<LogEntry>> pQueue = queue();   // 20260902 ZJH 运行期间队列不会被换（setQueueCapacity/resetForTests 都要求未运行），取一次就够
     // 20260902 ZJH sink 指针只在线程不跑时被替换（start/stop/addSink 都要求未运行），这里不必加锁
     while (true) {
@@ -222,17 +229,26 @@ void Logger::writerLoop() {
             continue;
         }
         if (e.pFlushMarker) {
-            if (m_pFileSink)  m_pFileSink->flush();
-            if (m_pAuditSink) m_pAuditSink->flush();
-            for (auto& p : m_vecSinks) p->flush();
+            // 20260902 ZJH sink 的 flush 抛异常也必须把屏障放行：否则调用方要死等到 flush 超时，还会以为是队列没排空
+            try {
+                if (m_pFileSink)  m_pFileSink->flush();
+                if (m_pAuditSink) m_pAuditSink->flush();
+                for (auto& p : m_vecSinks) p->flush();
+            } catch (const std::exception&) { m_nSinkErrors.fetch_add(1, std::memory_order_relaxed); }
+              catch (...)                   { m_nSinkErrors.fetch_add(1, std::memory_order_relaxed); }
             e.pFlushMarker->set_value();
             continue;
         }
         const QString strLine = formatLogLine(e);
-        if (m_pRing)      m_pRing->write(e, strLine);
-        if (m_pFileSink)  m_pFileSink->write(e, strLine);
-        if (m_pAuditSink) m_pAuditSink->write(e, strLine);
-        for (auto& p : m_vecSinks) p->write(e, strLine);
+        // 20260902 ZJH 顶层兜底（设计文档 §2 原则 7）：某个 sink（用户自己加的、或磁盘满时的文件 sink）抛异常
+        // 不能把整条写线程带走，只计数并接着写下一条。这里绝不能记日志：日志会再进队列，写线程等于给自己造活，出错时自激
+        try {
+            if (m_pRing)      m_pRing->write(e, strLine);
+            if (m_pFileSink)  m_pFileSink->write(e, strLine);
+            if (m_pAuditSink) m_pAuditSink->write(e, strLine);
+            for (auto& p : m_vecSinks) p->write(e, strLine);
+        } catch (const std::exception&) { m_nSinkErrors.fetch_add(1, std::memory_order_relaxed); }
+          catch (...)                   { m_nSinkErrors.fetch_add(1, std::memory_order_relaxed); }
     }
 }
 
@@ -254,6 +270,8 @@ bool Logger::tryRingSnapshot(QStringList& out, int nTimeoutMs) const {
 quint64 Logger::droppedCount() const {
     return queue()->stats().nDropped + m_nDropped.load(std::memory_order_relaxed);
 }
+
+quint64 Logger::sinkErrorCount() const { return m_nSinkErrors.load(std::memory_order_relaxed); }
 
 void Logger::addSink(std::shared_ptr<ILogSink> pSink) {
     if (m_bRunning.load() || !pSink) return;

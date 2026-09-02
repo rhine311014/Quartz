@@ -1,12 +1,34 @@
 #include "WorkerHost.h"
+#include "CrashGuard.h"
 #include "Logger.h"
 #include "Watchdog.h"
 #include <QDeadlineTimer>
 #include <QMetaObject>
+#include <exception>
 
 namespace quartz::foundation {
 
 WorkerBase::WorkerBase(const QString& strName) : m_strName(strName) { setObjectName(strName); }
+
+void WorkerHost::HostThread::run() {
+    // 20260902 ZJH MSVC 的 set_terminate 是每线程的：工作线程自己装一次，否则它上面逃逸的异常
+    // （产线上最常见的崩法：工位线程里的 HALCON/std 异常）走的是 __fastfail，既无 dump 也无遗言（终审 C1）
+    CrashGuard::installForCurrentThread();
+    try {
+        exec();   // 20260902 ZJH 事件循环：onStopping、invoke 的仿函数、定时器回调都在这里面跑
+    } catch (const std::exception& ex) {
+        // 20260902 ZJH 先把异常文本记成 Fatal 并同步落盘，再原样 rethrow：rethrow 会走到 Qt 那个 noexcept
+        // 的线程入口触发 std::terminate，由本线程刚装好的处理器写 dump 与遗言——那时遗言里的「最后 200 行」
+        // 已经带上这条 Fatal，事后不必开调试器就知道是谁抛的。不 rethrow 就等于把异常吞了，线程静悄悄结束
+        QZ_LOGF("WorkerHost", QStringLiteral("%1 工作线程逃逸异常：%2").arg(m_pHost->m_strName, QString::fromUtf8(ex.what())));
+        Logger::instance().flush(200);
+        throw;
+    } catch (...) {
+        QZ_LOGF("WorkerHost", QStringLiteral("%1 工作线程逃逸非标准异常").arg(m_pHost->m_strName));
+        Logger::instance().flush(200);
+        throw;
+    }
+}
 
 void WorkerBase::beat() { Watchdog::instance().beat(m_strName); }
 
@@ -27,6 +49,10 @@ bool WorkerHost::start() {
     QMutexLocker life(&m_lifeMutex);   // 20260902 ZJH 并发 start 无锁「先查再改」两边都过检查，会给还在跑的 QThread 重新 moveToThread/接线
     if (m_bStarted.load() || m_bUsedUp.load() || !m_pWorker) return false;   // 20260902 ZJH 运行中、已用过、或没有 worker 都拒绝
     m_pWorker->moveToThread(&m_thread);
+    // 20260902 ZJH 这条必须接在 onStarted 之前：Qt 是在调 run() 之前就发 started 的，所以 onStarted 里抛的异常
+    // 根本不经过 HostThread::run() 的 try，处理器也还没装。同一信号的槽按接线顺序执行，先接这条就先装好处理器；
+    // installForCurrentThread 幂等，run() 里再装一次没有代价（终审 C1）
+    QObject::connect(&m_thread, &QThread::started, m_pWorker.data(), [] { CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
     // 20260902 ZJH started 在工作线程里发，直连即在工作线程执行 onStarted；finished 也在工作线程里发，
     // deleteLater 投到本线程队列，QThread 收尾时处理 DeferredDelete，worker 在自己的线程里死
     QObject::connect(&m_thread, &QThread::started, m_pWorker.data(), &WorkerBase::onStarted);

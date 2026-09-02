@@ -51,7 +51,18 @@ public:
     QThread* thread() { return &m_thread; }
     bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行返回 false
 private:
-    QThread              m_thread;
+    // 20260902 ZJH 工作线程的顶层兜底（设计文档 §2 原则 7，终审 C1/I3）：run() 开头装每线程的 terminate 处理器，
+    // 再把事件循环整个包进 try——onStopping、invoke 的仿函数、定时器回调都在 exec() 里跑，它们抛出来的异常
+    // 原本会直接穿到 Qt 那个 noexcept 的线程入口，处理器没装就是 0xC0000409，既无 dump 也无遗言
+    class HostThread : public QThread {
+    public:
+        explicit HostThread(WorkerHost* pHost) : m_pHost(pHost) {}
+    protected:
+        void run() override;
+    private:
+        WorkerHost* m_pHost;   // 20260902 ZJH 只用来取宿主名字写日志，宿主活得比线程久
+    };
+    HostThread           m_thread{this};
     QPointer<WorkerBase> m_pWorker;
     WorkerBase*          m_pOwnedBeforeStart = nullptr;   // 20260902 ZJH start 之前归我们；start 之后交给线程末尾的 deleteLater
     const QString        m_strName;

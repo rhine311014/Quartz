@@ -76,8 +76,9 @@ TEST_CASE("CrashGuard: 子进程访问违例产生 minidump 与遗言") {
     TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 中途失败也不留目录
     const int nExit = runCrashChild(strDir, "av");
     CHECK(nExit != 99);
-    CHECK(findFiles(strDir, ".dmp").size() == 1);
-    CHECK(QFileInfo(findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
+    const QStringList dumps = findFiles(strDir, ".dmp");
+    REQUIRE(dumps.size() == 1);   // 20260902 ZJH 必须 REQUIRE 不能 CHECK：列表为空时下一行的 first() 在 QList 里直接 Q_ASSERT abort，失败报告就看不到了
+    CHECK(QFileInfo(dumps.first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     const QString all = readAll(words[0]);
@@ -90,9 +91,27 @@ TEST_CASE("CrashGuard: 子进程 std::terminate 产生 minidump 与遗言") {
     TempDirGuard guard{strDir};   // 20260902 ZJH 析构兜底清理，REQUIRE 中途失败也不留目录
     const int nExit = runCrashChild(strDir, "terminate");
     CHECK(nExit == 3);
-    CHECK(findFiles(strDir, ".dmp").size() == 1);
-    CHECK(QFileInfo(findFiles(strDir, ".dmp").first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
+    const QStringList dumps = findFiles(strDir, ".dmp");
+    REQUIRE(dumps.size() == 1);   // 20260902 ZJH 必须 REQUIRE 不能 CHECK：列表为空时下一行的 first() 在 QList 里直接 Q_ASSERT abort，失败报告就看不到了
+    CHECK(QFileInfo(dumps.first()).size() > 0);   // 20260902 ZJH 只查存在等于没查：MiniDumpWriteDump 失败也会留下文件名
     const QStringList words = findFiles(strDir, "lastwords.txt");
     REQUIRE(words.size() == 1);
     CHECK(readAll(words[0]).contains("reason: std::terminate"));
+}
+
+TEST_CASE("CrashGuard: 工作线程逃逸异常也产生 minidump 与遗言") {
+    // 20260902 ZJH 终审 C1 的回归：前两个用例都在主线程崩，覆盖不到「工位线程里异常逃逸」这条产线最常见的路。
+    // MSVC 的 set_terminate 是每线程的，工作线程若不自己装处理器，这里会是 0xC0000409，一个文件都不会留下
+    const QString strDir = makeTempDir("threadthrow");
+    TempDirGuard guard{strDir};
+    const int nExit = runCrashChild(strDir, "thread-throw");
+    CHECK(nExit == 3);   // 20260902 ZJH 与 terminate 模式同一个出口：处理器末尾的 _exit(3)；99 表示等了 5 秒没崩成
+    const QStringList dumps = findFiles(strDir, ".dmp");
+    REQUIRE(dumps.size() == 1);
+    CHECK(QFileInfo(dumps.first()).size() > 0);
+    const QStringList words = findFiles(strDir, "lastwords.txt");
+    REQUIRE(words.size() == 1);
+    const QString all = readAll(words[0]);
+    CHECK(all.contains("reason: std::terminate"));
+    CHECK(all.contains("thread-throw"));   // 20260902 ZJH 异常的 what() 要出现在遗言里，才知道是哪条业务路径炸的
 }

@@ -17,13 +17,20 @@
 namespace quartz::foundation {
 namespace {
 
-CrashGuardConfig  g_cfg;
 std::atomic<bool> g_bInstalled{false};
 std::atomic<bool> g_bHandling{false};   // 20260902 ZJH 崩溃处理里再崩就直接放行，避免递归
-std::mutex        g_installMutex;   // 20260902 ZJH 只串行化 configure/install 这两个写方；崩溃路径读 g_cfg 不加锁，靠下面的启动契约保证
+std::mutex        g_installMutex;   // 20260902 ZJH 只串行化 configure/install 这两个写方；崩溃路径读配置不加锁，靠头文件里的启动契约保证
+
+// 20260902 ZJH 配置故意泄漏（终审 I4）：CrashGuardConfig 里有 QString 与 std::function，都是有析构的。
+// 崩溃最可能发生在静态析构期（各家单例正在拆），命名空间静态那时可能已经析构，崩溃线程再读它就是读已析构对象。
+// 换成函数内静态指针、永不 delete：进程整个生命周期里它都是有效的，代价是进程退出时少还一小块内存（OS 会收）
+CrashGuardConfig& cfg() {
+    static CrashGuardConfig* s_pCfg = new CrashGuardConfig;
+    return *s_pCfg;
+}
 
 QString effectiveCrashDir() {
-    return g_cfg.strCrashDir.isEmpty() ? Paths::logs() + QStringLiteral("/crash") : g_cfg.strCrashDir;
+    return cfg().strCrashDir.isEmpty() ? Paths::logs() + QStringLiteral("/crash") : cfg().strCrashDir;
 }
 
 // 20260902 ZJH 每次事件一个时间戳目录（含毫秒），dump 与遗言放一起，事后一眼对得上
@@ -57,7 +64,7 @@ QString writeLastWordsInto(const QString& strDir, const QString& strReason) {
     QString s;
     s += QStringLiteral("reason: ") + strReason + QStringLiteral("\n");
     s += QStringLiteral("time: ") + QDateTime::currentDateTime().toString(Qt::ISODateWithMs) + QStringLiteral("\n");
-    s += QStringLiteral("context: ") + (g_cfg.contextProvider ? g_cfg.contextProvider() : QStringLiteral("(none)")) + QStringLiteral("\n");
+    s += QStringLiteral("context: ") + (cfg().contextProvider ? cfg().contextProvider() : QStringLiteral("(none)")) + QStringLiteral("\n");
     s += QStringLiteral("threads (watchdog):\n");
     const qint64 nNow = nowUs();
     QVector<Watchdog::WorkerStatus> vecWorkers;
@@ -97,35 +104,60 @@ LONG WINAPI unhandledFilter(EXCEPTION_POINTERS* pEx) {
 }
 
 [[noreturn]] void terminateHandler() {
-    if (!g_bHandling.exchange(true)) handleCrash(nullptr, QStringLiteral("std::terminate"));
+    // 20260902 ZJH installForCurrentThread() 是无条件装的：进程若从未 install()，就没有崩溃目录也没有配置，
+    // 这里直接 abort，行为与「没装过处理器」完全一致。有了这条兜底，线程什么时候装、装在 install 之前还是之后都不影响正确性
+    if (!g_bInstalled.load()) std::abort();
+    QString strReason = QStringLiteral("std::terminate");
+    // 20260902 ZJH 工作线程逃逸的异常走到这里时还能取到异常对象：把 what() 附在原因里，
+    // 事后一眼看出是哪条业务路径炸的（只有 dump 的话得开调试器才知道）
+    try {
+        if (std::current_exception()) {
+            try { std::rethrow_exception(std::current_exception()); }
+            catch (const std::exception& ex) { strReason += QStringLiteral(": ") + QString::fromUtf8(ex.what()); }
+            catch (...)                      { strReason += QStringLiteral(": non-std exception"); }
+        }
+    } catch (...) {
+        // 20260902 ZJH what() 自己抛、或拼字符串时内存不够：原因退回裸 "std::terminate"，
+        // 崩溃处理里绝不能再抛出去（那会二次进 terminate）
+        strReason = QStringLiteral("std::terminate");
+    }
+    if (!g_bHandling.exchange(true)) handleCrash(nullptr, strReason);
     _exit(3);   // 20260902 ZJH 不走 abort()：abort 会再进一次报告流程，且可能弹框
 }
 
 }
 
-void CrashGuard::configure(const CrashGuardConfig& cfg) {
+void CrashGuard::configure(const CrashGuardConfig& cfgNew) {
     std::lock_guard<std::mutex> lock(g_installMutex);
-    if (g_bInstalled.load()) {   // 20260902 ZJH 装好钩子后配置冻结：崩溃线程无锁读 g_cfg，此后再改就是数据竞争
+    if (g_bInstalled.load()) {   // 20260902 ZJH 装好钩子后配置冻结：崩溃线程无锁读配置，此后再改就是数据竞争
         QZ_LOGW("CrashGuard", QStringLiteral("configure() after install() ignored"));
         return;
     }
-    g_cfg = cfg;
+    cfg() = cfgNew;
 }
 
-bool CrashGuard::install(const CrashGuardConfig& cfg, QString* pErr) {
+bool CrashGuard::install(const CrashGuardConfig& cfgNew, QString* pErr) {
     std::lock_guard<std::mutex> lock(g_installMutex);
     if (g_bInstalled.load()) return true;   // 20260902 ZJH 幂等：钩子只装一次，重复调用直接成功
-    g_cfg = cfg;   // 20260902 ZJH 不经 configure()：std::mutex 不可重入，这里已经持有 g_installMutex
+    cfg() = cfgNew;   // 20260902 ZJH 不经 configure()：std::mutex 不可重入，这里已经持有 g_installMutex
     if (!Paths::ensureDir(effectiveCrashDir(), pErr)) return false;
     // 20260902 ZJH 关掉系统的错误弹框：无人值守的产线机器上一个弹框等于挂死。
     // 20260902 ZJH 控制器裁定补充 SEM_NOOPENFILEERRORBOX：子进程崩溃现场如果连打开文件都失败，
     // 系统一样会弹「找不到文件」对话框卡死子进程，三个标志一起关才是真的无人值守
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    SetUnhandledExceptionFilter(unhandledFilter);
+    SetUnhandledExceptionFilter(unhandledFilter);   // 20260902 ZJH 进程级：装一次全进程有效
+    // 20260902 ZJH 只对「当前这条线程」有效（MSVC 的 set_terminate 是每线程的），别的线程各自调 installForCurrentThread()
     std::set_terminate(terminateHandler);
     g_bInstalled.store(true);
     return true;
+}
+
+void CrashGuard::installForCurrentThread() {
+    // 20260902 ZJH 无条件装、幂等：装两次和装一次没区别，所以不用查也不用记「这条线程装过没有」。
+    // 也不查 isInstalled()：线程可能比 install() 先起来，那时查到 false 就永远装不上了；
+    // 未 install 的情况由 terminateHandler 开头的 abort 兜底
+    std::set_terminate(terminateHandler);
 }
 
 bool CrashGuard::isInstalled() { return g_bInstalled.load(); }

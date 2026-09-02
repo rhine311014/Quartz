@@ -13,11 +13,19 @@ struct CrashGuardConfig {
 // 先写 minidump（纯 Win32 API），再写「遗言」文本（原因、时间、上下文、各线程最近心跳、最后 200 行日志）；
 // 遗言路径会用 Qt 字符串与堆，堆损坏型崩溃可能拿不到遗言，g_bHandling 保证不会二次挂死，S0 接受。
 // 不做进程内自动重启，交给外部守护
-// 20260902 ZJH 启动契约：configure/install 都只在主线程、其它线程起来之前各调一次；install 之后配置冻结，崩溃线程无锁读它
+// 20260902 ZJH 启动契约：configure/install 都只在主线程、其它线程起来之前各调一次；install 之后配置冻结，崩溃线程无锁读它。
+// 20260902 ZJH 两个钩子的作用域不一样，别记混（终审 C1 实测）：
+//   SetUnhandledExceptionFilter 是进程级的，install() 装一次全进程有效；
+//   std::set_terminate 在 MSVC 上是每线程的，只对调用 install() 的那个线程生效——别的线程走到 std::terminate
+//   （工作线程里逃逸的异常最常见）时处理器根本不执行，进程直接 0xC0000409 __fastfail，既无 dump 也无遗言。
+//   所以每条线程都必须自己调一次 installForCurrentThread()：底座自己起的三条线程（日志写线程、看门狗巡检线程、
+//   WorkerHost 工作线程）已经自动调了，应用另起的线程要在线程函数开头自己调
 class CrashGuard {
 public:
     static void configure(const CrashGuardConfig& cfg);                    // 只记配置，不装钩子（测试进程内用）
     static bool install(const CrashGuardConfig& cfg, QString* pErr = nullptr);   // configure + 装钩子 + 关系统错误弹框
+    // 20260902 ZJH 只做 set_terminate，幂等，可在任意线程反复调；未 install() 的进程里装了也无害（处理器会直接 abort）
+    static void installForCurrentThread();
     static bool isInstalled();
     static QString crashDir();
     static QString writeLastWords(const QString& strReason);               // 新建时间戳目录写遗言，返回路径；失败空串

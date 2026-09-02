@@ -107,6 +107,8 @@ public:
     QStringList ringSnapshot() const;          // 未 start 为空；stop 后仍保留，崩溃守卫停机后也能拿到
     bool tryRingSnapshot(QStringList& out, int nTimeoutMs) const;   // 20260902 ZJH 崩溃现场用：两把锁都限时尝试；无环形缓冲时 out 为空并返回 true
     quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
+    // 20260902 ZJH sink 抛异常的次数：写线程顶层兜底只能计数（在写线程里记日志会自激），要排查落盘问题就看这个数
+    quint64 sinkErrorCount() const;
     void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
     void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
     void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
@@ -128,6 +130,7 @@ private:
     std::atomic<bool>                        m_bStopRequested{false};
     std::atomic<int>                         m_nMinLevel{static_cast<int>(LogLevel::Info)};
     std::atomic<quint64>                     m_nDropped{0};
+    std::atomic<quint64>                     m_nSinkErrors{0};   // 20260902 ZJH 写线程里 sink 抛异常的次数
     mutable QMutex                           m_mutex;         // 保护 sink 指针与队列的替换
 };
 
