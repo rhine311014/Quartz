@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 17:55 - S0-b1 实施计划：日志、看门狗、线程宿主、崩溃守卫
+- **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`
+- **修改类型**: 新增
+- **修改内容**: S0-b 拆成两份计划；本份 5 个任务含完整代码与测试：Logger（三种 sink、BoundedQueue 异步写线程、flush 屏障）、Watchdog（3 倍 Warn 10 倍 Alarm、巡检线程、回调）、WorkerHost（moveToThread、finished→deleteLater、超时 terminate）、CrashGuard（DbgHelp minidump、遗言、--crash-child 子进程真崩测试）、收尾文档；测试 29 到 51 项；顺手处理 S0-a 遗留 Minor 第 24 条。DbgHelp 已核实在 E:\Windows Kits\10\Lib\10.0.26100.0
+- **关联功能**: 工程底座（设计文档 §4.4、§4.5）
+
 ### 17:30 - 配置远程仓库与行尾规则
 - **修改文件**: `.gitattributes`
 - **修改类型**: 新增

@@ -17,7 +17,9 @@
 ## 3. 未完成的工作 (重要!)
 - [x] S0-a 实施计划已写：`docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`（7 任务，固定内存池是 Task 6）
 - [x] 执行 S0-a：7 任务全部完成，29 项测试全绿，验收通过
-- [ ] 写 S0-b 计划：WorkerHost、Logger、Watchdog、CrashGuard、`quartz_abi.dll`、插件宿主、SimCamera、空运行画面、无头模式
+- [x] S0-b1 计划已写：`docs/superpowers/plans/2026-09-02-quartz-s0b1-foundation-threads-logging.md`（Logger、Watchdog、WorkerHost、CrashGuard，5 任务，测试 29 到 51）
+- [ ] 执行 S0-b1（子代理驱动）
+- [ ] 写 S0-b2 计划：`quartz_abi.dll` 契约、插件宿主与指纹校验、空算子插件模板、SimCamera、无头模式、空运行画面
 
 ## 4. 关键文件路径
 - `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`: 架构设计全文
