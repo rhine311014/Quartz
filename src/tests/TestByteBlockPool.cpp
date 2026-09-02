@@ -69,6 +69,21 @@ TEST_CASE("ByteBlockPool: RAII 守卫离开作用域自动归还") {
     CHECK(pool.stats().nUsed == 0);
 }
 
+TEST_CASE("ByteBlockPool: fromData 从像素指针反查块") {
+    // 20260902 ZJH F7：HALCON 清理回调只有像素指针，靠 fromData 反查块描述符
+    ByteBlockPool pool;
+    REQUIRE(pool.init(64, 2, nullptr));
+    ByteBlock* p = pool.acquire();
+    REQUIRE(p);
+    CHECK(pool.fromData(p->pData) == p);
+    CHECK(pool.fromData(p->pData + 5) == p);       // 指向块内任意位置都算该块
+    int n = 0;
+    CHECK(pool.fromData(&n) == nullptr);            // 栈变量地址不在池内
+    CHECK(pool.fromData(nullptr) == nullptr);
+    CHECK(pool.release(pool.fromData(p->pData)));           // 反查后归还
+    CHECK_FALSE(pool.release(pool.fromData(p->pData)));     // 已归还，重复归还拒绝
+}
+
 TEST_CASE("ByteBlockPool: 四个线程并发借还 5000 次，块不串、最后全回池") {
     ByteBlockPool pool;
     REQUIRE(pool.init(256, 8, nullptr));

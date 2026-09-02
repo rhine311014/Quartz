@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 16:49 - S0-a 终审修复波
+- **修改文件**: `src/00工程底座/BoundedQueue.h`, `src/00工程底座/ObjectPool.h`, `src/00工程底座/ByteBlockPool.h`, `src/00工程底座/ByteBlockPool.cpp`, `src/00工程底座/SpscRingQueue.h`, `src/00工程底座/Paths.h`, `src/00工程底座/Foundation.cpp`, `src/tests/TestBoundedQueue.cpp`, `src/tests/TestObjectPool.cpp`, `src/tests/TestByteBlockPool.cpp`, `src/tests/TestSpscRingQueue.cpp`, `src/tests/TestClockPaths.cpp`, `src/tests/TestSmoke.cpp`, `scripts/run_tests.ps1`, `README.md`, `docs/验收记录-S0a.md`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`
+- **修改类型**: 修改
+- **修改内容**: clear() 唤醒阻塞生产者并计丢弃；stop() 关闭语义（push 拒绝、pop 取完再 false）；reset 抛异常仍归还；~ObjectPool 告警；fromData 像素指针反查块；生命周期与不可移动前置条件注释；超时瞬间有帧不报假超时；roundUpPow2 上界；版本号单一真值；脚本恢复工作目录；新增 5 项测试，累计 29 项通过
+- **关联功能**: 工程底座 S0-a 终审
+
 ### 16:12 - S0-a 计划原文按执行裁定修正
 - **修改文件**: `docs/superpowers/plans/2026-09-02-quartz-s0a-foundation-queues-pools.md`
 - **修改类型**: 修改

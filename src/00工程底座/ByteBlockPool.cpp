@@ -40,9 +40,11 @@ bool ByteBlockPool::init(size_t nBlockBytes, int nBlockCount, QString* pErr) {
     m_pArena      = pArena;
     m_nArenaBytes = nTotal;
     m_nBlockBytes = nRounded;
-    m_nCount      = nBlockCount;
     m_vecBlocks.resize(static_cast<size_t>(nBlockCount));
     m_vecInUse.assign(static_cast<size_t>(nBlockCount), 0);
+    // 20260902 ZJH 放到 resize/assign 之后：万一它们中途抛出，m_nCount 还停在 0，release() 的越界校验（nIndex >= m_nCount）
+    // 就会把任何外来 release 都挡在外面，不会拿着半初始化的 m_vecBlocks 做越界索引
+    m_nCount = nBlockCount;
     m_vecFree.clear();
     m_vecFree.reserve(static_cast<size_t>(nBlockCount));
     for (int i = 0; i < nBlockCount; ++i) {
@@ -94,6 +96,15 @@ bool ByteBlockPool::owns(const void* pData) const {
     if (!m_pArena || !pData) return false;
     const quint8* p = static_cast<const quint8*>(pData);
     return p >= m_pArena && p < m_pArena + m_nArenaBytes;
+}
+
+ByteBlock* ByteBlockPool::fromData(const void* pData) {
+    QMutexLocker locker(&m_mutex);
+    if (!m_pArena || !pData) return nullptr;
+    const quint8* p = static_cast<const quint8*>(pData);
+    if (p < m_pArena || p >= m_pArena + m_nArenaBytes) return nullptr;
+    const size_t nIndex = static_cast<size_t>(p - m_pArena) / m_nBlockBytes;
+    return &m_vecBlocks[nIndex];
 }
 
 BlockPoolStats ByteBlockPool::stats() const {

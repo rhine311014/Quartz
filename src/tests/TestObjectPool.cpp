@@ -2,6 +2,7 @@
 #include "ObjectPool.h"
 #include <atomic>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -70,6 +71,21 @@ TEST_CASE("ObjectPool: RAII 句柄离开作用域自动归还") {
     }
     CHECK(pool.stats().nUsed == 0);
     CHECK(pool.stats().nFree == 1);
+}
+
+TEST_CASE("ObjectPool: reset 抛异常对象仍归还可复用") {
+    // 20260902 ZJH F3：第一次 reset 抛异常，release 仍必须把对象放回空闲栈而不是让槽位永久丢失
+    int nCalls = 0;
+    ObjectPool<Widget> pool(2, widgetFactory(), [&](Widget&) {
+        ++nCalls;
+        if (nCalls == 1) throw std::runtime_error("boom");
+    });
+    Widget* p = pool.acquire();
+    REQUIRE(p);
+    CHECK(pool.release(p));
+    CHECK(pool.stats().nFree == 1);
+    CHECK(pool.stats().nUsed == 0);
+    CHECK(pool.acquire() == p);   // 归还成功，同一个对象能再借出
 }
 
 TEST_CASE("ObjectPool: 四个线程各借还 2000 次，最后全部在池里") {

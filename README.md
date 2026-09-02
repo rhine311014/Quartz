@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-a 完成**（骨架、队列与池，24 项测试全绿），S0-b 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)。
+当前状态：**S0-a 完成**（骨架、队列与池，29 项测试全绿），S0-b 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)。
 
 ---
 
@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlockPool*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=24 passed=24 failed=0`，不是退出码。
+测试通过的判据是脚本末行打印的 `RESULT total=29 passed=29 failed=0`，不是退出码。
 
 ---
 

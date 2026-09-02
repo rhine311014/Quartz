@@ -11,6 +11,8 @@ namespace quartz::foundation {
 
 // 20260902 ZJH 对象池（设计文档 §4.3）：贵的对象别反复创建。用于推理会话、预处理临时对象。
 // 空闲栈后进先出：刚还回来的对象缓存还热着。不自动扩容：池空返回 nullptr，由调用方决定丢弃
+// 20260902 ZJH ResetFn 不应抛异常；抛了也会被吞掉并照常归还
+// 20260902 ZJH 不可拷贝不可移动，放容器请用 std::unique_ptr 或 std::deque
 template <typename T>
 class ObjectPool {
 public:
@@ -31,6 +33,11 @@ public:
 
     ObjectPool(const ObjectPool&) = delete;
     ObjectPool& operator=(const ObjectPool&) = delete;
+
+    ~ObjectPool() {
+        // 20260902 ZJH 与 ByteBlockPool 对称：还有对象在外面就释放池，等于给使用者留野指针；这里只能告警不能阻止
+        if (!m_setInUse.empty()) qWarning("ObjectPool destroyed with %d objects still in use", static_cast<int>(m_setInUse.size()));
+    }
 
     T* acquire() {
         QMutexLocker locker(&m_mutex);
@@ -62,7 +69,10 @@ public:
             QMutexLocker locker(&m_mutex);
             if (m_setInUse.erase(pObj) == 0) return false;
         }
-        if (m_reset) m_reset(*pObj);                       // reset 可能不便宜，放锁外
+        if (m_reset) {
+            try { m_reset(*pObj); }                        // reset 可能不便宜，放锁外
+            catch (...) {}   // 20260902 ZJH reset 抛异常也必须把对象放回空闲栈：否则槽位永久丢失，池慢慢变成只返回 nullptr；S0-b 接 Logger 后在此记 Warn
+        }
         QMutexLocker locker(&m_mutex);
         m_vecFree.push_back(pObj);
         m_stats.nUsed = static_cast<int>(m_setInUse.size());
@@ -100,6 +110,7 @@ private:
 };
 
 // 20260902 ZJH RAII 句柄：离开作用域自动归还，算子里借了忘还这种事从语法上消灭
+// 20260902 ZJH 池必须比它发出的所有句柄与裸指针活得久；句柄在池析构后归还等于对已释放内存调用 release
 template <typename T>
 struct PoolReleaser {
     ObjectPool<T>* pPool = nullptr;

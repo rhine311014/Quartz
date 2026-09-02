@@ -2,6 +2,7 @@
 #include <QtGlobal>
 #include <atomic>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -9,6 +10,8 @@ namespace quartz::foundation {
 
 // 20260902 ZJH 向上取整到 2 的幂：让 index & mask 代替取模，每秒上万次 push/pop 时省一次除法
 inline size_t roundUpPow2(size_t n) {
+    constexpr size_t kMax = size_t{1} << (sizeof(size_t) * 8 - 1);   // 20260902 ZJH size_t 里最大的 2 的幂，再左移一次就归零死循环
+    if (n > kMax) return kMax;
     size_t p = 1;
     while (p < n) p <<= 1;
     return p;
@@ -17,6 +20,7 @@ inline size_t roundUpPow2(size_t n) {
 // 20260902 ZJH 单生产者单消费者无锁环形队列（设计文档 §4.2）。
 // 只用在相机 SDK 回调线程到采集线程这一跳：回调必须在微秒级返回，不能碰锁。
 // 读写计数器单调递增，取索引时才 & mask，所以全部槽位可用（write - read == capacity 即满）。
+// 20260902 ZJH 不可拷贝不可移动
 #ifdef _MSC_VER
 #pragma warning(push)
 // 20260902 ZJH 禁用 C4324：alignas(64) 对齐填充是故意的，用来避免读写索引的伪共享
@@ -24,6 +28,8 @@ inline size_t roundUpPow2(size_t n) {
 #endif
 template <typename T>
 class SpscRingQueue {
+    static_assert(std::is_default_constructible_v<T> && std::is_move_assignable_v<T>,
+                  "SpscRingQueue<T> requires T default-constructible and move-assignable");   // 20260902 ZJH 槽位清空靠 T{}，取出靠移动赋值
 public:
     explicit SpscRingQueue(size_t nCapacity)
         : m_nCapacity(roundUpPow2(nCapacity < 2 ? 2 : nCapacity))

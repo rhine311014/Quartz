@@ -31,4 +31,9 @@ TEST_CASE("Paths: 子目录从根派生，ensureDir 真的建目录") {
     CHECK(strErr.isEmpty());
     CHECK(QDir(Paths::pluginsTools()).exists());
     QDir(strRoot).removeRecursively();
+
+    // 20260902 ZJH F5：复位到默认根，别让 s_strRoot 停留在已删除的临时目录上影响后续测试
+    Paths::setRoot(QString());
+    CHECK(Paths::root() != strRoot);
+    CHECK_FALSE(Paths::root().isEmpty());
 }

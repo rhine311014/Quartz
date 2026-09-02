@@ -82,4 +82,45 @@ TEST_CASE("BoundedQueue: clear 清空但保留统计") {
     q.clear();
     CHECK(q.size() == 0);
     CHECK(q.stats().nPushed == 2);
+    CHECK(q.stats().nDropped == 2);   // 20260902 ZJH F1：清掉的项按丢弃计数
+}
+
+TEST_CASE("BoundedQueue: clear 唤醒 Block 策略下阻塞的生产者") {
+    BoundedQueue<qint64> q(1, DropPolicy::Block, 0, ageByFakeClock());
+    CHECK(q.push(1));
+    std::atomic<bool> bDone{false};
+    std::thread producer([&] { q.push(2); bDone = true; });   // 满，会阻塞
+    QThread::msleep(30);
+    CHECK_FALSE(bDone.load());
+    q.clear();
+    producer.join();
+    CHECK(bDone.load());
+    qint64 n = 0;
+    CHECK(q.pop(n, 0)); CHECK(n == 2);
+    CHECK(q.stats().nDropped == 1);
+}
+
+TEST_CASE("BoundedQueue: stop 后 push 拒绝、pop 取完剩余再返回 false、restart 恢复") {
+    BoundedQueue<qint64> q(4, DropPolicy::DropOldest, 0, ageByFakeClock());
+    CHECK(q.push(1)); CHECK(q.push(2));
+    q.stop();
+    CHECK_FALSE(q.push(3));
+    qint64 n = 0;
+    CHECK(q.pop(n, 0)); CHECK(n == 1);
+    CHECK(q.pop(n, 0)); CHECK(n == 2);
+    CHECK_FALSE(q.pop(n, 0));
+    q.restart();
+    CHECK(q.push(9));
+    CHECK(q.pop(n, 0)); CHECK(n == 9);
+}
+
+TEST_CASE("BoundedQueue: stop 唤醒 Block 策略下阻塞在 push 的生产者") {
+    BoundedQueue<qint64> q(1, DropPolicy::Block, 0, ageByFakeClock());
+    CHECK(q.push(1));
+    std::atomic<bool> bResult{true};
+    std::thread producer([&] { bResult = q.push(2); });   // 满，会阻塞
+    QThread::msleep(30);
+    q.stop();
+    producer.join();
+    CHECK_FALSE(bResult.load());
 }

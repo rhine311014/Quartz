@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "SpscRingQueue.h"
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -12,6 +13,7 @@ TEST_CASE("SpscRingQueue: 容量向上取整为 2 的幂，最小 2") {
     CHECK(roundUpPow2(5) == 8);
     CHECK(roundUpPow2(8) == 8);
     CHECK(roundUpPow2(1) == 1);
+    CHECK(roundUpPow2(std::numeric_limits<size_t>::max()) == (size_t{1} << 63));   // 20260902 ZJH M5：超大输入不能死循环，钳到 size_t 里最大的 2 的幂
     CHECK(SpscRingQueue<int>(5).capacity() == 8);
     CHECK(SpscRingQueue<int>(1).capacity() == 2);
 }
@@ -66,6 +68,7 @@ TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺�
     std::thread monitor([&] {
         while (!bDone.load(std::memory_order_relaxed)) {
             if (q.size() > q.capacity()) nSizeViolations.fetch_add(1, std::memory_order_relaxed);
+            std::this_thread::yield();   // 20260902 ZJH D4：忙等会占满一个核，让出时间片给生产者/消费者线程
         }
     });
     producer.join();

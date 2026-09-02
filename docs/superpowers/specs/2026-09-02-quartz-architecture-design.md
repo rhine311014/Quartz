@@ -139,7 +139,7 @@ public:
     BoundedQueue(int nCapacity, DropPolicy policy, qint64 nMaxAgeUs, AgeFn ageOf);
     bool push(T item);                 // 先清过期项，再按策略处理满队列，最后唤醒消费者
     bool pop(T& out, int nTimeoutMs);  // 空则阻塞，超时或 stop 返回 false
-    void stop();                       // 唤醒所有等待者并让 pop 返回 false
+    void stop();                       // 关闭：唤醒所有等待者，此后 push 一律返回 false，pop 取完剩余项后返回 false
     void restart();
     int  size() const;
     QueueStats stats() const;
