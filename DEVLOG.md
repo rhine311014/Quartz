@@ -2,6 +2,12 @@
 
 ## [2026-09-02]
 
+### 14:19 - S0-a Task 3：SPSC 无锁环形队列
+- **修改文件**: `src/00工程底座/SpscRingQueue.h`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSpscRingQueue.cpp`
+- **修改类型**: 新增
+- **修改内容**: 单生产者单消费者无锁环形队列：容量向上取整为 2 的幂、读写索引各占一条缓存行、acquire/release 内存序、满即返回 false 并计数；C4324 只在该类范围内关闭；新增 4 项测试，累计 7 项通过
+- **关联功能**: 工程底座（设计文档 §4.2）
+
 ### 14:11 - S0-a Task 2：单调时钟与运行期路径
 - **修改文件**: `src/00工程底座/Clock.h`, `src/00工程底座/Paths.h`, `src/00工程底座/Paths.cpp`, `src/00工程底座/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestClockPaths.cpp`
 - **修改类型**: 新增

@@ -1,0 +1,66 @@
+#include <doctest/doctest.h>
+#include "SpscRingQueue.h"
+#include <memory>
+#include <thread>
+#include <vector>
+
+using namespace quartz::foundation;
+
+TEST_CASE("SpscRingQueue: 容量向上取整为 2 的幂，最小 2") {
+    CHECK(roundUpPow2(5) == 8);
+    CHECK(roundUpPow2(8) == 8);
+    CHECK(roundUpPow2(1) == 1);
+    CHECK(SpscRingQueue<int>(5).capacity() == 8);
+    CHECK(SpscRingQueue<int>(1).capacity() == 2);
+}
+
+TEST_CASE("SpscRingQueue: 先进先出，全部槽位可用，满了 push 返回 false 并计数") {
+    SpscRingQueue<int> q(4);
+    CHECK(q.push(1)); CHECK(q.push(2)); CHECK(q.push(3)); CHECK(q.push(4));
+    CHECK(q.size() == 4);
+    CHECK_FALSE(q.push(5));            // 满
+    CHECK(q.droppedCount() == 1);
+    int n = 0;
+    CHECK(q.pop(n)); CHECK(n == 1);
+    CHECK(q.pop(n)); CHECK(n == 2);
+    CHECK(q.push(5));                  // 腾出位置后能进
+    CHECK(q.pop(n)); CHECK(n == 3);
+    CHECK(q.pop(n)); CHECK(n == 4);
+    CHECK(q.pop(n)); CHECK(n == 5);
+    CHECK_FALSE(q.pop(n));             // 空
+    CHECK(q.size() == 0);
+}
+
+TEST_CASE("SpscRingQueue: pop 后槽位释放持有的资源") {
+    SpscRingQueue<std::shared_ptr<int>> q(2);
+    auto p = std::make_shared<int>(7);
+    CHECK(q.push(p));
+    CHECK(p.use_count() == 2);         // 队列里还有一份
+    std::shared_ptr<int> out;
+    CHECK(q.pop(out));
+    out.reset();
+    CHECK(p.use_count() == 1);         // 槽位已清空，不残留引用
+}
+
+TEST_CASE("SpscRingQueue: 一个生产者一个消费者传 100000 个数，顺序与数量都对") {
+    constexpr int kCount = 100000;
+    SpscRingQueue<int> q(64);
+    std::vector<int> vecGot;
+    vecGot.reserve(kCount);
+    std::thread producer([&] {
+        for (int i = 0; i < kCount; ++i) {
+            while (!q.push(i)) std::this_thread::yield();   // 满了让一让，不丢
+        }
+    });
+    std::thread consumer([&] {
+        int n = 0;
+        while (static_cast<int>(vecGot.size()) < kCount) {
+            if (q.pop(n)) vecGot.push_back(n); else std::this_thread::yield();
+        }
+    });
+    producer.join();
+    consumer.join();
+    REQUIRE(static_cast<int>(vecGot.size()) == kCount);
+    for (int i = 0; i < kCount; ++i) { if (vecGot[static_cast<size_t>(i)] != i) { FAIL("order broken at " << i); } }
+    CHECK(q.droppedCount() == 0);
+}
