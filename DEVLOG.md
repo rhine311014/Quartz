@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 03:51 - S1-b Task 3：属性表模型
+- **修改文件**: `src/09界面/运行画面/PropertyModel.h`, `src/09界面/运行画面/PropertyModel.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPropertyModel.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 参数规格 + 节点当前值 → 行模型（层/分组/编辑器类型/范围/枚举/Roi 形状），依赖键可见性（依赖键不存在时显示），提交唯一走 Solution::setParam 并回读生效值；两个用例
+- **关联功能**: 运行画面（S1 设计 §6.1、§6.2）
+
 ### 03:46 - resize 补异常防护
 - **修改文件**: `src/09界面/运行画面/HalconView.cpp`
 - **修改类型**: 修改
