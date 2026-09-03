@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 14:33 - S0-b3 收尾：验收记录与状态同步
+- **修改文件**: `docs/验收记录-S0b3.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/07适配层/README.md`, `src/09界面/README.md`, `src/10应用/README.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S0-b3 验收记录（98 项全绿、干净重编零警告、两项人工/待决）；README 状态、RESULT 行、无头 --solution 与 recipes/ 说明；HANDOFF 指向 S1 与 §16 决策；各目录 README 标记已落地件
+- **关联功能**: S0-b3 收尾
+
 ### 14:14 - S0-b3 Task 7：SignalBridge 与运行画面工位列表
 - **修改文件**: `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestSignalBridge.cpp`
 - **修改类型**: 新增 / 修改

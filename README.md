@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-b2 完成**（abi 契约、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，79 项测试全绿），S0-b3 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md) 和 [`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)。
+当前状态：**S0-b3 完成**（abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，98 项测试全绿），S1 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md) 和 [`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)。
 
 ---
 
@@ -40,6 +40,7 @@
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
 | `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
+| `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案 |
 | `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面、工位页、设备页、标定页、系统页、向导、登录 |
@@ -87,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlo
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*TestSimCamera*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=79 passed=79 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
+测试通过的判据是脚本末行打印的 `RESULT total=98 passed=98 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 模拟相机打开或取流失败；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。
 
