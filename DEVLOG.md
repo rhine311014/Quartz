@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 14:37 - 补齐两目录 README 标记
+- **修改文件**: `src/01视觉内核/README.md`, `src/07适配层/README.md`
+- **修改类型**: 修改
+- **修改内容**: 01视觉内核 CalibTable 标 S5；07适配层 SignalBridge 标已落地（S0-b3），ImageConvert/DisplayThrottle 标 S1
+- **关联功能**: S0-b3 收尾
+
 ### 14:33 - S0-b3 收尾：验收记录与状态同步
 - **修改文件**: `docs/验收记录-S0b3.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/07适配层/README.md`, `src/09界面/README.md`, `src/10应用/README.md`
 - **修改类型**: 新增 / 修改

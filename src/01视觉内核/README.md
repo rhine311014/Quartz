@@ -33,4 +33,4 @@
 | `StationRunner.h/.cpp` | 工位线程：触发、取帧、跑流程、发布（S0-b3） |
 | `RunRecord.h` | 一次运行的冻结结果（S0-b3） |
 | `Solution.h/.cpp` | 方案文件读写、`setParam` 热更新、脏标记（S0-b3） |
-| `CalibTable.h/.cpp` | 工位标定结果（mm/px、坐标系），对位扩展的落点（S1） |
+| `CalibTable.h/.cpp` | 工位标定结果（mm/px、坐标系），对位扩展的落点（S5） |
