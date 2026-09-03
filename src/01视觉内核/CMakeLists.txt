@@ -10,6 +10,11 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    Station.h
+    Station.cpp
+    RunRecord.h
+    StationRunner.h
+    StationRunner.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

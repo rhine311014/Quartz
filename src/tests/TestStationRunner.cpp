@@ -1,0 +1,178 @@
+// 20260903 ZJH 工位线程：连续模式取帧跑流程并发布、热更新下一轮生效、软触发一次一条与超时记录、停止与统计
+#include <doctest/doctest.h>
+#include "FrameBuilder.h"
+#include "HalconEngine.h"
+#include "PluginHost.h"
+#include "SimCamera.h"
+#include "StationRunner.h"
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QMutex>
+#include <QThread>
+#include <vector>
+
+using namespace quartz::vision;
+using namespace quartz::abi;
+
+namespace {
+
+ToolRegistry& templateRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+StationDef templateStation(const QString& strName, TriggerMode mode) {
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({
+        "name": "工位1", "cameras": ["Sim1"],
+        "trigger": {"mode": "Continuous", "timeoutMs": 200},
+        "queue": {"capacity": 4, "policy": "DropOldest", "maxAgeMs": 500},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}
+    })").object(), &strErr));
+    def.strName = strName;
+    def.trigger = mode;
+    return def;
+}
+
+struct Collector {
+    QMutex mutex;
+    std::vector<RunRecord> vec;
+    RecordPublisher publisher() { return [this](const RunRecord& r) { QMutexLocker l(&mutex); vec.push_back(r); }; }
+    size_t count() { QMutexLocker l(&mutex); return vec.size(); }
+    RunRecord at(size_t i) { QMutexLocker l(&mutex); return vec.at(i); }
+    RunRecord last() { QMutexLocker l(&mutex); return vec.back(); }
+};
+
+bool waitCount(Collector& c, size_t n, int nMaxMs) {
+    for (int i = 0; i < nMaxMs / 10; ++i) { if (c.count() >= n) return true; QThread::msleep(10); }
+    return c.count() >= n;
+}
+
+struct CamFeed {   // 20260903 ZJH 把模拟相机的帧灌进工位队列
+    SimCamera cam;
+    explicit CamFeed(double dFps, bool bTrigger) : cam([&] { SimCameraConfig c; c.strName = "Sim1"; c.nWidth = 64; c.nHeight = 48; c.dFps = dFps; c.nPoolBlocks = 8; return c; }()) {
+        QString strErr;
+        REQUIRE(cam.open("Sim1", &strErr));
+        if (bTrigger) REQUIRE(cam.setFeature("TriggerMode", "On", &strErr));
+    }
+    void feed(StationRunner& runner) {
+        QString strErr;
+        REQUIRE(cam.startGrab([this, &runner](const RawFrame& raw) {
+            FramePtr p = buildFrame(raw, cam.pool(), "Sim1", TriggerSource::Continuous, nullptr);
+            if (p) runner.queue().push(std::move(p));
+        }, &strErr));
+    }
+};
+
+}
+
+TEST_CASE("StationRunner: 连续模式取帧跑流程并发布记录") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位A", TriggerMode::Continuous), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    CHECK_FALSE(runner.start(&strErr));                                     // 已在跑
+    CamFeed feed(100.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, 10, 3000));
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    CHECK_FALSE(runner.isRunning());
+    const RunRecord r0 = col.at(0), r1 = col.at(1);
+    CHECK(r0.strStation == "工位A");
+    CHECK(r0.bHasFrame);
+    CHECK(r1.nRunSeq == r0.nRunSeq + 1);
+    CHECK(r1.nFrameId > r0.nFrameId);
+    CHECK(r0.report.bOk);
+    REQUIRE(r0.report.nodes.size() == 1);
+    CHECK(r0.report.nodes[0].strName == "模板");
+    CHECK(r0.queueStats.nPushed >= 1);
+    CHECK(r0.nDoneTsUs >= r0.nFrameTsUs);
+    const StationStats st = runner.stats();
+    CHECK(st.nRuns == col.count());
+    CHECK(st.nOk == st.nRuns);
+    CHECK(st.nAvgUs >= 0);
+}
+
+TEST_CASE("StationRunner: 热更新下一轮生效并回显修正，未知键拒绝") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位B", TriggerMode::Continuous), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    QStringList fixes;
+    REQUIRE(runner.setParam("模板", "delayMs", 5000, &strErr, &fixes));   // 越界：钳到 1000 并回显
+    REQUIRE(fixes.size() == 1);
+    CHECK(fixes[0] == "delayMs: 5000 -> 1000");
+    CHECK_FALSE(runner.setParam("模板", "nope", 1, &strErr));
+    CHECK(strErr.contains("没有参数"));
+    CHECK_FALSE(runner.setParam("没有", "delayMs", 1, &strErr));
+    REQUIRE(runner.setParam("模板", "delayMs", 30, &strErr, &fixes));     // 生效值 30 ms
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, 5, 3000));
+    feed.cam.stopGrab();
+    runner.stop();
+    const RunRecord last = col.last();
+    CHECK(last.report.nodes[0].nUs >= 30000);                              // 20260903 ZJH 新参数已生效
+}
+
+TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布无帧记录") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位C", TriggerMode::Software), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    CamFeed feed(100.0, true);                                              // 相机触发模式：只在软触发时产帧
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    feed.feed(runner);
+    QThread::msleep(150);
+    CHECK(col.count() == 0);                                                // 没触发就没有记录
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(runner.softTrigger());
+        REQUIRE(waitCount(col, static_cast<size_t>(i + 1), 1000));
+    }
+    CHECK(col.count() == 3);
+    CHECK(col.at(2).bHasFrame);
+    runner.setTriggerFn([] { return true; });                               // 20260903 ZJH 触发「成功」但相机不给帧 → 超时
+    REQUIRE(runner.softTrigger());
+    CHECK_FALSE(runner.softTrigger());                                      // 等帧期间不叠加
+    REQUIRE(waitCount(col, 4, 1500));
+    const RunRecord t = col.at(3);
+    CHECK_FALSE(t.bHasFrame);
+    CHECK_FALSE(t.report.bOk);
+    CHECK(runner.stats().nTimeouts == 1);
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    CHECK_FALSE(runner.softTrigger());                                      // 停了就拒绝
+}
+
+TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 start 失败；重启可行") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位D", TriggerMode::Continuous), templateRegistry(), 1);
+    QString strErr;
+    CHECK_FALSE(runner.softTrigger());
+    REQUIRE(runner.start(&strErr));
+    CHECK_FALSE(runner.softTrigger());
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    REQUIRE(runner.start(&strErr));                                         // 20260903 ZJH 宿主一次性，但工位可重启（每次新建宿主）
+    CHECK(runner.isRunning());
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    StationDef bad = templateStation("工位E", TriggerMode::Continuous);
+    bad.flow.nodes[0].strType = "Nope";
+    StationRunner badRunner(bad, templateRegistry(), 1);
+    CHECK_FALSE(badRunner.start(&strErr));
+    CHECK(strErr.contains("未登记"));
+    CHECK_FALSE(badRunner.isRunning());
+}

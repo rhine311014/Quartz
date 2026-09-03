@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 12:18 - S0-b3 Task 4：Station、RunRecord 与 StationRunner
+- **修改文件**: `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工位定义 JSON（触发、队列、流程、未知键）；运行记录与发布回调；工位线程（组合 WorkerHost + 帧队列，singleShot 链式循环，HALCON 线程预算，Continuous/Hardware 帧到即跑，Software 软触发带超时等帧并发布无帧记录，热更新调用线程校验回显、工作线程两轮之间应用，统计与增量均值）；§16 第 1 条落点；零警告，91/92 绿——1 项（热更新用例读 `col.last()`）在本机稳定复现失败，已诊断为测试自身等待窗口竞态（产帧 20ms 快于 30ms 处理，`waitCount(5)` 达标后相机仍在产帧，`stopGrab/stop` 之间多跑出的一帧被 stop 中途协作中止，`last()` 读到这条截断记录而非期望的第 5 条），非 StationRunner 实现缺陷；按裁定未改测试阈值，详见 task-4-report.md
+- **关联功能**: 视觉内核（设计文档 §5.5、§9、§16 第 1 条）
+
 ### 11:55 - S0-b3 Task 3：FlowEngine
 - **修改文件**: `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFlowEngine.cpp`
 - **修改类型**: 新增 / 修改

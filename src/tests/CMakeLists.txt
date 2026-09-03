@@ -18,6 +18,7 @@ add_executable(quartz_tests
     TestPluginHost.cpp
     TestFlow.cpp
     TestFlowEngine.cpp
+    TestStationRunner.cpp
     TestTemplatePlugin.cpp
     TestSimCamera.cpp
     TestHeadless.cpp
