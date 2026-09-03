@@ -93,6 +93,9 @@ int main(int argc, char* argv[]) {
     // 窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），再是装配器（工位线程在这里
     // 停下），桥垫底（工位线程的发布回调裸捕获桥）。装配器的构造只要 registry，提前到这里没有别的代价；谁调整这几行
     // 都必须保持这个顺序，否则析构期就是 UAF
+    // 20260904 ZJH S1-b Task 6 追加：MainWindow 现在直接持 solution 与 registry 的引用（不再是构造时拷走的
+    // QStringList 快照），这份顺序又多了一层理由——solution 声明在 window 之前，析构时 window 先死、solution
+    // 后死，window 内部那份 Solution& 全程指向一个活对象，不会悬空；registry 声明得更靠前，同理安全
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
     quartz::app::SolutionAssembler assembler(registry);
@@ -125,7 +128,11 @@ int main(int argc, char* argv[]) {
     }
     assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
     assembler.setPublisher(bridge.publisher());
-    quartz::ui::MainWindow window(host.records(), registry.typeNames(), assembler.stationNames());
+    // 20260904 ZJH S1-b Task 6：构造签名改为 (Solution&, ToolRegistry&, records)，不再传 registry.typeNames() 与
+    // assembler.stationNames()——窗口自己持 solution/registry 的引用，工位名从 solution.stations 按
+    // strExecutor=="local" 现取，状态栏的算子清单从 m_registry.typeNames() 现取，两份原来在这里算好再拷进去的
+    // QStringList 快照就不需要了
+    quartz::ui::MainWindow window(solution, registry, host.records());
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::MainWindow::onFlushed);
     if (!assembler.startAll(&strErr)) {
@@ -136,6 +143,11 @@ int main(int argc, char* argv[]) {
         return 4;
     }
     window.show();
+    // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
+    // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写（PropertyDrawer 的编辑提交、
+    // 训练链的两次 setParam 都在主线程；StationRunner 只读自己那份热更新后的快照，不会跟主线程一起碰同一个
+    // Solution 对象），所以在 stopAll() 之前存是安全的。stopAll() 仍然紧跟在 app.exec() 之后，先停工位与相机、
+    // 再停底座这个顺序不变（架构 §9），关窗保存与停机顺序是两件独立的事，不能因为都在这一段就以为谁依赖谁
     const int nExit = app.exec();
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     shutdownFoundation();

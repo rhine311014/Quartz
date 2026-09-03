@@ -1,32 +1,66 @@
 #pragma once
+#include "CheckItemPanel.h"
+#include "HalconView.h"
 #include "PluginHost.h"
+#include "PropertyDrawer.h"
+#include "RailBar.h"
 #include "RecordView.h"
+#include "Solution.h"
+#include "ToolRegistry.h"
 #include <QMainWindow>
 #include <QMap>
-#include <QStringList>
 #include <QVector>
 
-class QListWidget;
+class QPushButton;
 
 namespace quartz::ui {
 
-// 20260903 ZJH 空运行画面 + 工位列表（spec §14 S0/S1 之间的过渡）：左侧列出方案里的工位与实时计数（运行/通过/未通过/停止/超时/丢帧），
-// 中央判定区 S1 填，底部插件面板不变。判据只有一份：这里显示的「通过」是工位结果 bOk（判定算子或各节点 AND）
+// 20260904 ZJH 运行画面（设计 §6，布局 B2）：左窄栏切工位与节点，中间是 HALCON 图像视图，右侧属性抽屉悬浮，
+// 底部检查项面板可折叠，状态栏显示记录数/丢帧/上轮耗时/方案脏标记。
+// 界面只持 Solution& 与 ToolRegistry&（两者都比窗口活得久，见 main.cpp 的声明顺序），改参数一律走 PropertyDrawer →
+// Solution::setParam → 装配器 → 工位（设计 §6.2），窗口不认识 StationRunner
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(const QVector<vision::PluginRecord>& records, const QStringList& toolTypes, const QStringList& stations, QWidget* pParent = nullptr);
+    MainWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
+               const QVector<vision::PluginRecord>& records, QWidget* pParent = nullptr);
+
 public slots:
-    // 20260903 ZJH S1：接 DisplayThrottle::flushed（主线程，≤ 10 次/秒/工位）；一次刷新拿到的是计数快照与最新记录，
-    // 记录里的帧与显示包本任务不用（HalconView/检查项面板在 S1-b 接），只更新工位行与状态栏
+    // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏计数、图像与叠加、检查项表、状态栏
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);
+
+protected:
+    void closeEvent(QCloseEvent* pEvent) override;   // 20260904 ZJH 关窗自动存（设计 §6.5）
+    void resizeEvent(QResizeEvent* pEvent) override; // 抽屉与浮动按钮跟着挪
+
+private slots:
+    void onStationSelected(const QString& strStation);
+    void onNodeSelected(const QString& strStation, const QString& strNode);
+    void onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);
+    void onRoiEdited(const QVariantMap& roi);
+    void onRoiEditCancelled();
+    void onDrawerButton(const QString& strKey);      // 训练链
+    void onViewClicked();                            // 点图像空白处收起抽屉
+    void onToggleFreeze();
+
 private:
-    void refreshRow(const QString& strStation);
-    QListWidget*                          m_pStations = nullptr;
-    QMap<QString, int>                    m_mapRow;       // 工位名 → 列表行
-    QMap<QString, quartz::ui::StationCounters> m_mapCounter;
-    quint64                               m_nTotal = 0;
-    QString                               m_strStatusBase;   // 20260903 ZJH 状态栏前半（版本/HALCON/插件/算子），onFlushed 只在后面追加 "| 记录 N"
+    void layoutOverlayWidgets();   // 悬浮抽屉与浮动按钮按当前窗口尺寸摆位
+    void updateStatusBar();
+    bool trainCurrentNode(QString* pErr);   // 20260904 ZJH 把当前帧写成参考图并递增 trainRequest（设计 §6.4）
+
+    vision::Solution&           m_solution;
+    const vision::ToolRegistry& m_registry;
+    HalconView*                 m_pView = nullptr;
+    RailBar*                    m_pRail = nullptr;
+    PropertyDrawer*             m_pDrawer = nullptr;
+    CheckItemPanel*             m_pChecks = nullptr;
+    QPushButton*                m_pBtnDrawer = nullptr;   // 20260904 ZJH 浮在图像右上角：开合抽屉
+    QPushButton*                m_pBtnFreeze = nullptr;
+    QMap<QString, StationCounters> m_mapCounter;
+    QMap<QString, RecordView>      m_mapLatest;
+    QString                     m_strRoiKey;              // 正在图上编辑的 Roi 参数键
+    quint64                     m_nTotal = 0;
+    QString                     m_strStatusBase;
 };
 
 }

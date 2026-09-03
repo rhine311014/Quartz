@@ -1,52 +1,56 @@
 #include "MainWindow.h"
 #include "Foundation.h"
 #include "HalconEngine.h"
+#include "Logger.h"
+#include "Paths.h"
+#include <QCloseEvent>
 #include <QDockWidget>
 #include <QHeaderView>
-#include <QLabel>
-#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QResizeEvent>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <algorithm>
+
+// 20260904 ZJH HalconCpp::HImage/HException 靠 MainWindow.h → RecordView.h → Frame.h 传递 include 拿到，
+// 不再重复 #include <HalconCpp.h>——对齐 HalconView.cpp 的同款写法（它同样直接用 HalconCpp::HException 却不
+// 单独包这个头，因为 HalconView.h 自己已经包了）
 
 namespace quartz::ui {
 
-MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStringList& toolTypes, const QStringList& stations, QWidget* pParent)
-    : QMainWindow(pParent) {
+MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
+                        const QVector<vision::PluginRecord>& records, QWidget* pParent)
+    : QMainWindow(pParent), m_solution(solution), m_registry(registry) {
     setWindowTitle(QStringLiteral("Quartz"));
     resize(1280, 800);
 
-    // 20260903 ZJH 中央：S1 起放判定大字与检查项清单，现在只说明它是什么
-    auto* pCenter = new QLabel(QStringLiteral("运行画面\nS1 起在这里显示判定与检查项清单"), this);
-    pCenter->setAlignment(Qt::AlignCenter);
-    setCentralWidget(pCenter);
+    // 20260904 ZJH 中央部件：HALCON 图像视图。HalconView 是原生窗口（WA_PaintOnScreen/WA_NativeWindow，见
+    // HalconView.h 类注释），装成 centralWidget 是唯一能让它拿到正确父 HWND、又能跟着 QMainWindow 一起缩放的用法
+    m_pView = new HalconView(this);
+    setCentralWidget(m_pView);
 
-    // 20260903 ZJH 左侧：工位列表，方案里每个工位一行，实时显示运行/通过/未通过/停止/超时/丢帧/上轮耗时（S0-b3 起接 SignalBridge 是真数据）
-    auto* pStationDock = new QDockWidget(QStringLiteral("工位"), this);
-    auto* pStations = new QListWidget(pStationDock);
-    m_pStations = pStations;
-    if (stations.isEmpty()) {
-        // 20260903 ZJH 空方案：没有工位可列，放一行占位并禁用，跟 S0-b2 空画面保持一样的视觉语言
-        pStations->addItem(QStringLiteral("（空方案）"));
-        pStations->setEnabled(false);
-    } else {
-        for (const QString& strStation : stations) {
-            // 20260903 ZJH 先插入拿到行号存进 m_mapRow，再调 refreshRow 用默认构造的 Counter（全零）填出初始文本，
-            // 这样窗口一显示就有正确格式的一行，不用等第一条记录到达
-            auto* pItem = new QListWidgetItem(strStation, pStations);
-            m_mapRow[strStation] = pStations->row(pItem);
-            refreshRow(strStation);
-        }
-    }
-    pStationDock->setWidget(pStations);
-    addDockWidget(Qt::LeftDockWidgetArea, pStationDock);
+    // 20260904 ZJH 左侧：工位/节点窄栏。RailBar 自己管两段 QListWidget，这里只负责把它装进 dock
+    auto* pRailDock = new QDockWidget(QStringLiteral("工位/节点"), this);
+    m_pRail = new RailBar(pRailDock);
+    pRailDock->setWidget(m_pRail);
+    addDockWidget(Qt::LeftDockWidgetArea, pRailDock);
 
-    // 20260903 ZJH 底部：插件面板，指纹不符的插件在这里写明原因（spec §5.7 加载流程第 3 步）
+    // 20260904 ZJH 底部：检查项表。setFeatures 只留「可关闭 + 可移动」——可关闭即简报要的「可折叠」，操作员不需要
+    // 它时能把这块地方让给图像；不给 DockWidgetFloatable，检查项表飘出主窗口以外没有意义
+    auto* pChecksDock = new QDockWidget(QStringLiteral("检查项"), this);
+    m_pChecks = new CheckItemPanel(pChecksDock);
+    pChecksDock->setWidget(m_pChecks);
+    pChecksDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+    addDockWidget(Qt::BottomDockWidgetArea, pChecksDock);
+
+    // 20260904 ZJH 底部：插件面板，S0-b2 那份原样搬过来（指纹不符的插件在这里写明原因，spec §5.7 加载流程第 3 步）
     auto* pPluginDock = new QDockWidget(QStringLiteral("插件"), this);
     auto* pTable = new QTableWidget(static_cast<int>(records.size()), 5, pPluginDock);
     pTable->setHorizontalHeaderLabels({QStringLiteral("文件"), QStringLiteral("名称"), QStringLiteral("版本"), QStringLiteral("状态"), QStringLiteral("原因")});
     pTable->horizontalHeader()->setStretchLastSection(true);
     pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    int nLoaded = 0;
+    int nLoaded = 0;   // 20260904 ZJH 统计已加载个数，拼状态栏基串要用
     for (int i = 0; i < records.size(); ++i) {
         const vision::PluginRecord& rec = records[i];
         if (rec.bLoaded) ++nLoaded;
@@ -59,42 +63,340 @@ MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStri
     pPluginDock->setWidget(pTable);
     addDockWidget(Qt::BottomDockWidgetArea, pPluginDock);
 
-    // 20260903 ZJH 状态栏前半（版本/HALCON/插件统计/算子清单）存进成员 m_strStatusBase：onRecord 每次到达只在后面
-    // 追加「| 记录 N」，不用每次都重新拼这一大串固定不变的部分
+    // 20260904 ZJH 悬浮抽屉与两个浮动按钮：父必须是窗口本身而不是 m_pView——HalconView 不参与 Qt 的合成绘制栈
+    // （paintEngine() 返回 nullptr），挂在它上面的子部件会被原生窗口盖住、根本画不出来（HalconView.h 类注释原文）。
+    // 初始 hide()：还没选中任何节点，没什么可显示的，layoutOverlayWidgets() 在构造函数末尾先摆好位置
+    m_pDrawer = new PropertyDrawer(m_solution, m_registry, this);
+    m_pDrawer->raise();
+    m_pDrawer->hide();
+
+    m_pBtnDrawer = new QPushButton(QStringLiteral("属性 ☰"), this);
+    m_pBtnDrawer->raise();
+    m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
+    m_pBtnFreeze->setCheckable(true);   // 20260904 ZJH 冻结是开关态，不是一次性动作
+    m_pBtnFreeze->raise();
+
+    // 20260904 ZJH 连接必须排在下面 setStations() 之前：setStations() 对非空方案会同步 emit stationSelected(第一个
+    // 工位)，这一条信号要能被 onStationSelected 接住（播种窄栏灰色节点链、清空属性表），窗口才算从"刚起来"就
+    // 处在正确的初始态，不用等用户手动点一次工位才补上。这是本任务对简报 Step 2 要点 1 罗列顺序的一处主动调整，
+    // 报告"声明顺序"一节写了为什么
+    connect(m_pRail, &RailBar::stationSelected, this, &MainWindow::onStationSelected);
+    connect(m_pRail, &RailBar::nodeSelected, this, &MainWindow::onNodeSelected);
+    connect(m_pDrawer, &PropertyDrawer::roiEditRequested, this, &MainWindow::onRoiEditRequested);
+    connect(m_pDrawer, &PropertyDrawer::buttonPressed, this, &MainWindow::onDrawerButton);
+    // 20260904 ZJH paramCommitted 按 PropertyDrawer.h 的注释原文是"用它更新状态栏的脏标记"，直接接到
+    // updateStatusBar——新式 connect 允许槽比信号少收参数（多出来的 strKey 被丢弃），不用另外包一层 lambda
+    connect(m_pDrawer, &PropertyDrawer::paramCommitted, this, &MainWindow::updateStatusBar);
+    connect(m_pView, &HalconView::roiEdited, this, &MainWindow::onRoiEdited);
+    connect(m_pView, &HalconView::roiEditCancelled, this, &MainWindow::onRoiEditCancelled);
+    connect(m_pView, &HalconView::viewClicked, this, &MainWindow::onViewClicked);
+    connect(m_pBtnFreeze, &QPushButton::clicked, this, &MainWindow::onToggleFreeze);
+    connect(m_pBtnDrawer, &QPushButton::clicked, this, [this]() {
+        // 20260904 ZJH 「属性 ☰」按钮身兼二职。第一职是它自己原有的：开合抽屉。第二职是本任务发现并补上的一处
+        // 简报/计划文档共有的缺口——从 onRoiEditRequested 到 onRoiEditCancelled 这三个槽，简报通篇只处理"进入
+        // 编辑"与"响应结束"，没有任何一处真正调用 HalconView::endRoiEdit()（beginRoiEdit 内部那句"已有旧的先
+        // endRoiEdit(false)"是自动取消上一个编辑，不算用户手势）。没有它，用户拖完 ROI 手柄永远没法确定——
+        // Task 7 简报里的人工验收第 5 条明确写着"拖好后确定，抽屉里的摘要数字变了"，这一步必须能做到。
+        // ROI 编辑期间抽屉本来就被 onRoiEditRequested 强制 hide()，这个按钮原有的"开合抽屉"功能此刻派不上
+        // 用场，借它当"确定"用：零新增成员、零新协议，是在给定头文件（Step 1 明确"替换整个类声明"）范围内
+        // 能做的最小修复。报告"自查笔记"一节写了完整推导；没有对应的"取消"手势，已在报告里如实列为遗留
+        if (m_pView->roiEditing()) {
+            m_pView->endRoiEdit(true);
+            return;
+        }
+        if (m_pDrawer->isVisible()) m_pDrawer->hide();
+        else { m_pDrawer->show(); m_pDrawer->raise(); }
+    });
+
+    // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
+    // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
+    QStringList lstStations;
+    for (const vision::StationDef& station : m_solution.stations) {
+        if (station.strExecutor == QStringLiteral("local")) lstStations << station.strName;
+    }
+    m_pRail->setStations(lstStations);
+
+    // 20260904 ZJH 状态栏前半（版本/HALCON/插件统计/算子清单）存进成员 m_strStatusBase，updateStatusBar() 每次
+    // 只在后面追加变化的部分。算子清单原来由 main.cpp 传 registry.typeNames() 进来，本任务窗口自己持 m_registry
+    // 引用，改成窗口内部直接取（main.cpp 相应删掉这个参数，见 main.cpp 改动）
+    const QStringList lstToolTypes = m_registry.typeNames();
     m_strStatusBase = QStringLiteral("Quartz %1 | HALCON %2 | 插件 已加载 %3 跳过 %4 | 算子 %5")
                                  .arg(QLatin1String(foundation::versionString()), vision::HalconEngine::versionString())
                                  .arg(nLoaded).arg(records.size() - nLoaded)
-                                 .arg(toolTypes.isEmpty() ? QStringLiteral("（无）") : toolTypes.join(QLatin1Char(',')));
+                                 .arg(lstToolTypes.isEmpty() ? QStringLiteral("（无）") : lstToolTypes.join(QLatin1Char(',')));
     statusBar()->showMessage(m_strStatusBase);
+
+    // 20260904 ZJH 构造完就把悬浮部件摆到正确位置，不等第一次 resizeEvent——顶层窗口 resize() 在 show() 之前
+    // 调不保证同步派发 QResizeEvent，且此刻 m_pView 等部件都已建好，直接算一次更省事、更不会闪一下错误位置
+    layoutOverlayWidgets();
 }
 
 void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
-    Q_UNUSED(latest);   // 20260903 ZJH 帧与显示包 S1-b 才画
+    // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
+    // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
     const auto it = m_mapCounter.constFind(strStation);
-    const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;
-    m_mapCounter.insert(strStation, counters);
-    m_nTotal += counters.nRuns - nBefore;   // 20260903 ZJH 总记录数按增量累加：每工位的 nRuns 是累计值
-    refreshRow(strStation);
-    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 记录 %1").arg(m_nTotal));
+    const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;   // 找不到旧记录当成 0（这个工位第一次到）
+    m_mapCounter[strStation] = counters;
+    m_nTotal += counters.nRuns - nBefore;   // 20260904 ZJH 同 S0-b3 的算法：nRuns 是每工位累计值，总数按增量累加
+    m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+
+    m_pRail->setStationState(strStation, counters, latest.bOk);
+    // 20260904 ZJH 节点级明细只喂给"当前选中工位"：RailBar 只有一份 m_pNodes，推非当前工位的数据进去也白推
+    // （下次真选中它时 onStationSelected 会重新播种），latest.pDisplay 判空防那种"只带计数不带显示包"的记录
+    if (strStation == m_pRail->currentStation() && latest.pDisplay) {
+        m_pRail->setNodes(strStation, latest.pDisplay->nodes);
+    }
+
+    // 20260904 ZJH 图像与检查项表同理，只画当前选中工位的——非当前工位此刻没人看，没必要往 HALCON 窗口画一遍
+    if (strStation == m_pRail->currentStation()) {
+        m_pView->showRecord(latest);
+        m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
+    }
+
+    updateStatusBar();
 }
 
-void MainWindow::refreshRow(const QString& strStation) {
-    // 20260903 ZJH 空方案时 m_pStations 存在但 m_mapRow 是空的（占位行没登记），防御式跳过；
-    // 正常路径这两个条件在构造函数里已经保证成立
-    // 20260903 ZJH 终审 M10：两张表都用 constFind 查，不用非 const 的 operator[]——后者在键不存在时会**静默插入**
-    // 一条空计数，本方案里根本没有的工位名（S3 的 Comm 记录、S4 从机汇总）会悄悄在表里长出来，越积越多且没人显示
-    if (!m_pStations) return;
-    const auto itRow = m_mapRow.constFind(strStation);
-    if (itRow == m_mapRow.constEnd()) return;   // 不是本方案里的工位：不显示也不登记
-    // 20260903 ZJH 构造函数里先建行再刷一次，那时计数还没建；用一个局部零值代替插入，行文本照样是正确的初始格式
-    const quartz::ui::StationCounters cZero;
-    const auto itCounter = m_mapCounter.constFind(strStation);
-    const quartz::ui::StationCounters& c = itCounter == m_mapCounter.constEnd() ? cZero : itCounter.value();
-    m_pStations->item(itRow.value())->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
-        .arg(strStation).arg(c.nRuns).arg(c.nPass).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
-    // 20260904 ZJH 终审 M10 的另一半（每条记录一次全量刷新 + 状态栏重绘）已由 DisplayThrottle 解决（S1-a 落地）：
-    // 记录不再逐条进这里——桥把记录交给节流器，节流器在内存里累加计数、每工位只留最新一条，100 ms 定时器
-    // 才发一次 flushed()，本函数是那个信号的下游。所以 30–60 fps × N 工位也只有 ~10 次/秒的刷新，主线程占不满
+void MainWindow::onStationSelected(const QString& strStation) {
+    // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
+    // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、属性表都清掉节点级过滤
+    m_pView->setNodeFilter(QString());
+    m_pChecks->setNodeFilter(QString());
+    m_pDrawer->showNode(strStation, QString());   // 空节点名 = 清空（PropertyDrawer::showNode 注释原文）
+
+    // 20260904 ZJH Ruling 10 播种：选中工位后、第一条记录到达前，先把这个工位在方案里的完整节点链铺一遍灰色，
+    // 操作员不用等流水线跑完一轮就能看到链条有几步、叫什么名字。RailBar::setNodes 是合并语义（Task 5 Ruling 10）：
+    // vecNodes 里有的节点按 status/bOk 着色，不在 vecNodes 里、但列表里已经存在的节点才会被第二段回扫判"未跑"涂灰。
+    // 核对过 RailBar.cpp 的着色代码：第一段循环里 status==Ok（NodeBrief 默认值）配 bOk==false（默认值）会落进"红"，
+    // 逐一试过 status 的全部七个取值配 bOk 的两个取值，没有任何一种组合会在第一段循环里直接产出灰色——灰色只在
+    // 第二段"这一轮缺席"的回扫分支里出现。于是这里先用只填了名字的 NodeBrief 表占位（颜色无所谓，两次调用之间
+    // 没有回到事件循环，这一帧不会被真的画出来），再传一个空表触发回扫，让刚占位的每一项都判定为"缺席"而被涂
+    // 灰——这是唯一不必改 RailBar.cpp 就能拿到真灰色的办法，比在 NodeBrief 上硬凑一个视觉上"最接近"的错误颜色
+    // 更诚实。报告"自查笔记"一节写了完整推导
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        QVector<vision::NodeBrief> vecSeed;
+        vecSeed.reserve(pStation->flow.nodes.size());
+        for (const vision::FlowNode& node : pStation->flow.nodes) {
+            vision::NodeBrief seed;
+            seed.strNode = node.strName;   // 只需要名字：颜色由下一行的空表调用统一定成灰
+            vecSeed.push_back(seed);
+        }
+        m_pRail->setNodes(strStation, vecSeed);           // 先落名字
+        m_pRail->setNodes(strStation, QVector<vision::NodeBrief>());   // 再传空表，触发"未跑"回扫涂灰
+    }
+
+    // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在
+    // 后台跑），立刻用缓存的最近一条刷一次图像与检查项表，不等下一次 100 ms 节流器 tick。没缓存（这个工位自
+    // 进程启动起从没发布过记录）时两个控件保持各自的初始空态，等第一条 onFlushed 自然补上
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it != m_mapLatest.constEnd()) {
+        m_pView->showRecord(it.value());
+        m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
+    }
+}
+
+void MainWindow::onNodeSelected(const QString& strStation, const QString& strNode) {
+    // 20260904 ZJH RailBar::nodeSelected：用户点了节点行；也可能在合并更新时因为原选中节点这一轮缺席而被
+    // RailBar 自己清空选中态时触发，此时 strNode 是空串（RailBar.cpp 的防御性核对分支）。按简报 Step 4 字面
+    // 实现：即便 strNode 为空，PropertyDrawer::showNode 也会正确显示"未选中节点"占位而不崩，只是抽屉会在这
+    // 个边缘场景里弹出来又是空的——一个很小的观感状况，报告里如实记了，没有为它加特殊分支
+    m_pView->setNodeFilter(strNode);
+    m_pChecks->setNodeFilter(strNode);
+    m_pDrawer->showNode(strStation, strNode);
+    m_pDrawer->show();
+    m_pDrawer->raise();
+}
+
+void MainWindow::onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    // 20260904 ZJH PropertyDrawer::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先记住是哪个参数键，
+    // onRoiEdited 要用它把结果提交回方案（对应 PropertyDrawer::applyRoi 的第一个参数）
+    m_strRoiKey = strKey;
+    // 20260904 ZJH 在动的图上画框没法对齐（简报原文）：没冻结就自动冻结一下——用户此刻是要精确圈一个区域，
+    // 画面还在随工位节拍换底图，手柄会跟着图跳，根本拖不准。只在"还没冻结"时才动，避免对已经手动冻结的
+    // 视图做多余的重复赋值
+    if (!m_pView->frozen()) {
+        m_pBtnFreeze->setChecked(true);   // 20260904 ZJH 程序化 setChecked 不发 clicked()，不会绕一圈触发 onToggleFreeze
+        m_pView->setFrozen(true);
+    }
+    m_pView->beginRoiEdit(strShape, roi);
+    m_pDrawer->hide();   // 20260904 ZJH 抽屉暂时让出画面：它和 ROI 手柄都在图像右侧区域，浮在上面会挡住正在拖的手柄
+}
+
+void MainWindow::onRoiEdited(const QVariantMap& roi) {
+    // 20260904 ZJH HalconView::roiEdited：ROI 编辑确定（本任务里由构造函数那个 m_pBtnDrawer 的 lambda 触发
+    // endRoiEdit(true) 换来）。走与手改数值同一条提交通路——PropertyDrawer::applyRoi 内部转 commitFromEditor →
+    // PropertyModel::commit → Solution::setParam，钳制、拒绝、回显都在那一条线上，这里不重复处理
+    m_pDrawer->applyRoi(m_strRoiKey, roi);
+    m_strRoiKey.clear();
+    m_pDrawer->show();
+}
+
+void MainWindow::onRoiEditCancelled() {
+    // 20260904 ZJH HalconView::roiEditCancelled：beginRoiEdit 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）
+    // 时同步发出，也可能在下一次 beginRoiEdit 顶部"先取消上一个"时发出。两种情况都只需要清掉正在编辑的键、
+    // 把抽屉还回来，不需要弹框——beginRoiEdit 内部已经用 QZ_LOGW 记过原因
+    m_strRoiKey.clear();
+    m_pDrawer->show();
+}
+
+void MainWindow::onDrawerButton(const QString& strKey) {
+    // 20260904 ZJH PropertyDrawer::buttonPressed：目前唯一的 Button 类型参数是形状匹配的「训练」（key=="train"）。
+    // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
+    if (strKey != QStringLiteral("train")) return;
+    QString strErr;
+    if (!trainCurrentNode(&strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+    }
+}
+
+bool MainWindow::trainCurrentNode(QString* pErr) {
+    // 20260904 ZJH 训练链只对"抽屉当前正看着的节点"生效——训练按钮就长在这个节点的参数树里，天然对应
+    // m_pDrawer 此刻的 station()/node()，不需要另外记一份"正在训练哪个节点"
+    const QString strStation = m_pDrawer->station();
+    const QString strNode = m_pDrawer->node();
+
+    // 20260904 ZJH pFrame 即使 bHasFrame 为真也可能是空指针（桥的在途上限，RecordView.h 注释原文）；
+    // HalconView::currentFrame() 直接透传它内部的 m_pFrame，同样可能为空。训练要把这一帧写成文件，没有像素
+    // 数据就没什么好训练的，礼貌拒绝而不是解引用空指针崩掉
+    const abi::FramePtr pFrame = m_pView->currentFrame();
+    if (!pFrame) {
+        if (pErr) *pErr = QStringLiteral("当前没有可用的图，先让工位跑一帧或取消冻结");
+        return false;
+    }
+
+    // 20260904 ZJH 两种路径分开算：写文件要磁盘上的真实绝对路径（HALCON WriteImage 认的是这个），存进方案的
+    // 要相对 recipes 的相对路径（简报原文：方案要能搬机器，读侧由 abi::resolveRecipePath 负责把它还原成绝对
+    // 路径——那是 ShapeMatchTool::train()/run() 的活，本函数只管写这一侧，不需要 #include "PathExpand.h"）
+    const QString strAssetDir = foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation;
+    const QString strRelPath  = QStringLiteral("assets/%1/%2.ref.png").arg(strStation, strNode);
+    const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
+
+    QString strDirErr;
+    // 20260904 ZJH Paths::ensureDir 内部就是 QDir().mkpath()（Paths.cpp 核实过，两者等价），比简报字面写的裸
+    // QDir().mkpath() 多一条错误文本可以往下传——建目录失败（只读介质/权限不足）时能告诉用户具体原因
+    if (!foundation::Paths::ensureDir(strAssetDir, &strDirErr)) {
+        if (pErr) *pErr = QStringLiteral("创建参考图目录失败：%1").arg(strDirErr);
+        return false;
+    }
+
+    try {
+        // 20260904 ZJH WriteImage("png", 0, path)：PNG 无损格式，第二个参数（压缩质量）对 PNG 无意义，HALCON
+        // 接口要求给一个值，0 是文档示例里的写法；toStdString() 产生的临时对象在这一整条表达式求值期间存活，
+        // c_str() 拿到的指针不会悬空
+        pFrame->hoImage.WriteImage("png", 0, strFullPath.toStdString().c_str());
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("写参考图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    } catch (...) {
+        // 20260904 ZJH 兜底捕获：对齐 HalconView.cpp 全文件的 catch 习惯（ensureWindow/redraw 均是
+        // HException + (...) 两段式）。这里在 Qt 槽的调用链最深处（onDrawerButton → trainCurrentNode），
+        // 任何没被前一个 catch 接住的异常一旦穿出这个函数就会一路穿过 Qt 的事件循环——那是未定义行为，
+        // 通常直接终止进程；不明种类的异常也要有明确处理（记错误、返回失败），不是空 catch
+        if (pErr) *pErr = QStringLiteral("写参考图失败：未知异常");
+        return false;
+    }
+
+    // 20260904 ZJH 两次提交，任一失败都要报出来（简报原文）：第一次只是把参考图路径记进方案，真正的建模发生在
+    // trainRequest 那一次（形状匹配算子 applyParams 里的逻辑，本任务不碰），所以第一次失败就不用再试第二次
+    QString strErr1;
+    QStringList lstFixes1;
+    if (!m_solution.setParam(strStation, strNode, QStringLiteral("refImage"), strRelPath, m_registry, &strErr1, &lstFixes1)) {
+        if (pErr) *pErr = QStringLiteral("提交参考图路径失败：%1").arg(strErr1);
+        return false;
+    }
+
+    // 20260904 ZJH 旧值取"这个节点当前生效的 trainRequest"，缺省 0（简报原文："旧值从 PropertyModel 的当前值
+    // 取"）。但 PropertyDrawer 的 public 接口只有 showNode/refresh/station/node 四个方法，没有把内部 PropertyModel
+    // 的取值能力（PropertyModel::value）转出来给外部查——这是简报对既有代码的一处认知偏差，已按头文件核实。
+    // PropertyModel::reload 本身也是直接读 pNode->params.value(key) 缺省退规格默认（PropertyModel.cpp:26），
+    // 这里等价地跳过抽屉直接读同一份 m_solution 数据，不是新开一条通路，只是把"退到规格缺省"简化成"退到 0"——
+    // 与简报明写的"缺省 0"一致，因为 trainRequest 的规格缺省值本来就是 0（ShapeMatchParams.cpp）
+    qint64 nOldTrainRequest = 0;
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
+            nOldTrainRequest = pNode->params.value(QStringLiteral("trainRequest"), 0).toLongLong();
+        }
+    }
+
+    QString strErr2;
+    QStringList lstFixes2;
+    if (!m_solution.setParam(strStation, strNode, QStringLiteral("trainRequest"), nOldTrainRequest + 1, m_registry, &strErr2, &lstFixes2)) {
+        // 20260904 ZJH 形状匹配的 applyParams 恰好在 trainRequest 这一次才真正建模（create_shape_model）；这里
+        // 失败意味着 refImage 已经落进方案但模型没建出来——不是"什么都没发生"，是"半成功"，错误文本原样透传，
+        // 让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
+        if (pErr) *pErr = QStringLiteral("提交训练计数失败（建模未执行）：%1").arg(strErr2);
+        return false;
+    }
+
+    // 20260904 ZJH 两次提交都成功：抽屉里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值（PropertyModel
+    // 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍，摘要文字才会更新
+    m_pDrawer->refresh();
+    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 已训练 %1/%2").arg(strStation, strNode), 5000);
+    return true;
+}
+
+void MainWindow::onViewClicked() {
+    // 20260904 ZJH HalconView::viewClicked：点了图像空白处（非拖拽、非 ROI 编辑中，HalconView 自己已经排除了
+    // 这两种情况才发这个信号）。只在抽屉当前可见时才收起，已经隐藏时 hide() 是 no-op，不必额外判断
+    if (m_pDrawer->isVisible()) m_pDrawer->hide();
+}
+
+void MainWindow::onToggleFreeze() {
+    // 20260904 ZJH 「冻结」按钮点击：QPushButton::setCheckable(true) 下 clicked() 触发时按钮自身的选中状态已经
+    // 翻转过去了，isChecked() 读到的就是"点完之后"的新状态，直接转给 HalconView
+    m_pView->setFrozen(m_pBtnFreeze->isChecked());
+}
+
+void MainWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
+    // 固定存回 Solution::defaultPath()——main.cpp 加载缺省方案时也是从这个路径读的，读写落在同一个路径上
+    if (m_solution.isDirty()) {
+        QString strErr;
+        if (!m_solution.save(vision::Solution::defaultPath(), &strErr)) {
+            // 20260904 ZJH 存失败不阻止退出（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满/网络盘断开/
+            // 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定是不是要先处理好磁盘问题再重开
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
+        } else {
+            QZ_LOGI("MainWindow", QStringLiteral("关窗前已保存方案到 %1").arg(vision::Solution::defaultPath()));
+        }
+    }
+    pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
+}
+
+void MainWindow::resizeEvent(QResizeEvent* pEvent) {
+    // 20260904 ZJH 先让 QMainWindow 自己的布局引擎把 dock/central widget 重新摆好，layoutOverlayWidgets() 读
+    // m_pView->geometry() 时才是这一次 resize 之后的新值；顺序反过来的话读到的还是上一次的旧几何，浮动部件
+    // 会比图像区的实际边界慢一拍
+    QMainWindow::resizeEvent(pEvent);
+    layoutOverlayWidgets();
+}
+
+void MainWindow::layoutOverlayWidgets() {
+    // 20260904 ZJH 抽屉与两个按钮都以窗口为父（不是 m_pView 的子部件，见类头注释），但视觉上要跟着 m_pView
+    // （图像区）的边界走。简报给的公式是从窗口顶部量菜单栏高度再加 8px 的偏移，这里改用 m_pView->geometry()
+    // 直接换算——简报自己也点明"用 m_pView 的几何换算更稳"：QMainWindow 的中央区域实际矩形会随左侧/底部 dock
+    // 的存在与否、大小、菜单栏是否显示而变，问 m_pView 现在真占了哪块地方，永远是当前实际布局的结果，不用在
+    // 这里手算菜单栏高度这类容易随皮肤/DPI/以后加工具栏而漂移的中间量
+    const QRect rcView = m_pView->geometry();   // m_pView 是 this 的直接子部件（centralWidget），坐标已经是 this 坐标系
+    const int nMargin = 8;
+    const int nDrawerWidth = 360;   // 20260904 ZJH 与 PropertyDrawer::setFixedWidth(360) 对齐（PropertyDrawer.cpp 构造函数）
+    const int nDrawerHeight = std::max(0, rcView.height() - 2 * nMargin);
+    m_pDrawer->setGeometry(rcView.right() - nDrawerWidth - nMargin, rcView.top() + nMargin, nDrawerWidth, nDrawerHeight);
+
+    // 20260904 ZJH 两个浮动按钮贴 m_pView 右上角横排：冻结靠最右边，属性按钮挨着它左边，中间留 4px 缝
+    const int nBtnW = 80, nBtnH = 28, nGap = 4;
+    m_pBtnFreeze->setGeometry(rcView.right() - nBtnW - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+    m_pBtnDrawer->setGeometry(rcView.right() - 2 * nBtnW - nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+}
+
+void MainWindow::updateStatusBar() {
+    // 20260904 ZJH 丢帧与上轮耗时取"当前选中工位"的最新快照：简报公式里的 D/X 没写明按哪个工位取，
+    // updateStatusBar() 不带参数、能查的只有按工位存的 m_mapCounter；选"当前选中工位"是和图像/检查项表
+    // "只画当前工位"同一条原则——操作员此刻正看着这个工位，这两个数字答的也该是这个工位的情况。这是一处
+    // 需要控制端确认的解读判断，报告里列出来了
+    const StationCounters c = m_mapCounter.value(m_pRail->currentStation());
+    QString strMsg = m_strStatusBase + QStringLiteral(" | 记录 %1 | 丢帧 %2 | 上轮 %3 ms").arg(m_nTotal).arg(c.nDropped).arg(c.nLastUs / 1000);
+    if (m_solution.isDirty()) strMsg += QStringLiteral(" | ●");   // 20260904 ZJH 脏标记：方案有未保存的改动
+    statusBar()->showMessage(strMsg);
 }
 
 }
