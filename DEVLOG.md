@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 06:37 - 重选工位回填节点颜色
+- **修改文件**: `src/09界面/运行画面/MainWindow.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 6 Ruling 12 评审修复——`onStationSelected` 播种全灰链条后，若该工位有 `m_mapLatest` 缓存记录，追加一次 `RailBar::setNodes` 用缓存的 `pDisplay->nodes` 回填真实颜色（合并语义只覆盖已知节点，其余仍灰）；此前重选一个回放已放完、不会再来 `onFlushed` 的工位会一直显示假的全灰窄栏
+- **关联功能**: 运行画面（S1 设计 §6.1，Task 6 评审 Minor①）
+
 ### 06:20 - ROI确定取消+窄栏显式播种
 - **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`
 - **修改类型**: 修改

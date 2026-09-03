@@ -188,6 +188,15 @@ void MainWindow::onStationSelected(const QString& strStation) {
     if (it != m_mapLatest.constEnd()) {
         m_pView->showRecord(it.value());
         m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
+        // 20260904 ZJH Ruling 12：播种给出完整链条，回填给出已知状态——两次调用缺一不可。上面的 setNodeNames
+        // 只管把链条摆出来看，全部涂灰「未跑」；这里如果有缓存记录，再用 setNodes 的合并语义把已知的真实颜色
+        // 回填上去（顺序也有意义：必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的那些
+        // 节点，铺链这一步保证了没被回填到的节点仍然是灰色，而不是完全不存在）。不回填的话，重选一个已经产出
+        // 过记录的工位会一直显示假的全灰——回放放完的工位（默认方案 SimCamera 的 loop 行为，本任务自己的冒烟
+        // 日志就能看到）不会再有新的 onFlushed 来自然纠正颜色，这个假象会一直留着
+        if (it->pDisplay) {
+            m_pRail->setNodes(strStation, it->pDisplay->nodes);
+        }
     }
 }
 
