@@ -15,6 +15,8 @@ add_library(quartz_vision STATIC
     RunRecord.h
     StationRunner.h
     StationRunner.cpp
+    Solution.h
+    Solution.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

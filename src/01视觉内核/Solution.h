@@ -1,0 +1,49 @@
+#pragma once
+#include "Station.h"
+#include "ToolRegistry.h"
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QVector>
+#include <functional>
+
+namespace quartz::vision {
+
+// 20260903 ZJH 方案（spec §5.6）：可读 JSON，未知键原样保留（前向兼容），模板/标定/模型只存相对路径（S1 起）。
+// 热更新语义：setParam 按 ParamSpec 校验 → 能自动修正的修正并回显，不能的拒绝并给原因 → 写进方案 → 发 paramChanged → 置脏。
+// 谁调 setParam 谁负责把回调接到 StationRunner::setParam（装配层做），本类不认识工位线程
+class Solution {
+public:
+    using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
+
+    int                 nVersion = 1;
+    QString             strName;
+    QVector<StationDef> stations;
+    QJsonObject         comm;      // 20260903 ZJH S3 才解释，现在原样存
+    QJsonObject         assets;    // 20260903 ZJH S1 才解释，现在原样存
+    QJsonObject         extra;
+
+    bool        fromJson(const QJsonObject& o, QString* pErr);
+    QJsonObject toJson() const;
+    bool        load(const QString& strPath, QString* pErr);          // 20260903 ZJH 文件不存在、JSON 坏、结构错都返回 false 并给原因
+    bool        save(const QString& strPath, QString* pErr);          // 20260903 ZJH 建父目录、缩进写出，成功后清脏
+    StationDef*       station(const QString& strStation);
+    const StationDef* station(const QString& strStation) const;
+
+    bool setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
+                  const ToolRegistry& registry, QString* pErr, QStringList* pCorrections = nullptr);
+    void setParamChanged(ParamChangedFn fn) { m_paramChanged = std::move(fn); }
+    bool isDirty() const { return m_bDirty; }
+    void clearDirty() { m_bDirty = false; }
+
+    static Solution makeEmpty(const QString& strName);   // 20260903 ZJH 零工位：无头跑空方案用
+    static Solution makeDefault();                        // 20260903 ZJH 一个工位「工位1」、相机 Sim1、Continuous、一个模板节点「模板」
+    static QString  defaultPath();                        // Paths::recipes() + "/default.json"
+
+private:
+    ParamChangedFn m_paramChanged;
+    bool           m_bDirty = false;
+};
+
+}

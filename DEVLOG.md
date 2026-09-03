@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 13:02 - S0-b3 Task 5：Solution 方案与热更新
+- **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSolution.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 方案 JSON（version/name/stations/comm/assets，四层未知键保留，工位重名拒绝）、load/save（建目录、缩进、清脏）、setParam 热更新入口（按 ParamSpec 校验修正回显、拒绝时方案不动、paramChanged 回调、脏标记）、缺省方案与空方案；96 项全绿
+- **关联功能**: 视觉内核（设计文档 §5.6、§13）
+
 ### 12:47 - 修复工位并发与重启重放
 - **修改文件**: `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/tests/TestStationRunner.cpp`
 - **修改类型**: 修改
