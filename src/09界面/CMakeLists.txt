@@ -1,8 +1,11 @@
 # 20260903 ZJH 界面静态库（spec §12：07 到 09 都进 quartz_ui）；07适配层 是内核到界面的唯一通道，只依赖 QtCore 与 vision
 set(QZ_ADAPTER_DIR "${CMAKE_SOURCE_DIR}/src/07适配层")
 add_library(quartz_ui STATIC
+    ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
+    ${QZ_ADAPTER_DIR}/DisplayThrottle.h
+    ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     运行画面/MainWindow.h
     运行画面/MainWindow.cpp
 )

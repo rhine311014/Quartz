@@ -2,6 +2,7 @@
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填 MainWindow
 #include "CommandLine.h"
 #include "CrashGuard.h"
+#include "DisplayThrottle.h"
 #include "Foundation.h"
 #include "HalconEngine.h"
 #include "HeadlessRunner.h"
@@ -88,11 +89,12 @@ int main(int argc, char* argv[]) {
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     host.loadAll(Paths::pluginsTools(), registry);
-    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：桥 → 装配器 → 方案 → 窗口；逆序析构正好反过来——
+    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：桥、节流器 → 装配器 → 方案 → 窗口；逆序析构正好反过来——
     // 窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），再是装配器（工位线程在这里
     // 停下），桥垫底（工位线程的发布回调裸捕获桥）。装配器的构造只要 registry，提前到这里没有别的代价；谁调整这几行
     // 都必须保持这个顺序，否则析构期就是 UAF
     quartz::ui::SignalBridge bridge;
+    quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
     quartz::app::SolutionAssembler assembler(registry);
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
@@ -124,7 +126,8 @@ int main(int argc, char* argv[]) {
     assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
     assembler.setPublisher(bridge.publisher());
     quartz::ui::MainWindow window(host.records(), registry.typeNames(), assembler.stationNames());
-    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordPublished, &window, &quartz::ui::MainWindow::onRecord);
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
+    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::MainWindow::onFlushed);
     if (!assembler.startAll(&strErr)) {
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));

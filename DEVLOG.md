@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 20:25 - S1-a Task 5：桥传整条记录与节流器
+- **修改文件**: `src/07适配层/RecordView.h`, `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/07适配层/DisplayThrottle.h`, `src/07适配层/DisplayThrottle.cpp`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSignalBridge.cpp`, `src/tests/TestDisplayThrottle.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: RecordView（标量 + 帧与显示包指针）经桥 queued 到主线程；DisplayThrottle 每工位留最新一条、计数累加、100 ms 刷一次；工位行改吃节流器输出，「通过」改为判定口径；两个用例
+- **关联功能**: 适配层与界面（S1 设计 §5.3）
+
 ### 20:04 - S1-a Task 4：记录持帧与显示包
 - **修改文件**: `src/01视觉内核/DisplayPack.h`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/tests/TestStationRunner.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestTemplatePlugin.cpp`
 - **修改类型**: 新增 / 修改

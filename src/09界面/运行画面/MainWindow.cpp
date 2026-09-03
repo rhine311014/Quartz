@@ -68,21 +68,14 @@ MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStri
     statusBar()->showMessage(m_strStatusBase);
 }
 
-void MainWindow::onRecord(const QString& strStation, quint64 nRunSeq, bool bOk, bool bAborted, bool bHasFrame, qint64 nTotalUs, quint64 nQueueDropped) {
-    Q_UNUSED(nRunSeq);   // 20260903 ZJH 序号只用于测试/调试观察，界面计数不需要按序号做任何事
-    Counter& c = m_mapCounter[strStation];
-    ++c.nRuns;
-    // 20260903 ZJH 四个互斥分支：没帧（软触发超时）优先于协作中止，中止优先于 bOk/notOk——一条记录只能落进一个桶，
-    // 与 refreshRow 打印的「运行/通过/未通过/停止/超时」一一对应
-    if (!bHasFrame) ++c.nTimeouts;
-    else if (bAborted) ++c.nAborted;
-    else if (bOk) ++c.nOk;
-    else ++c.nNotOk;
-    c.nDropped = nQueueDropped;   // 20260903 ZJH 丢帧是队列的累计值不是增量，直接覆盖即为最新
-    c.nLastUs = nTotalUs;
-    ++m_nTotal;
+void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
+    Q_UNUSED(latest);   // 20260903 ZJH 帧与显示包 S1-b 才画
+    const auto it = m_mapCounter.constFind(strStation);
+    const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;
+    m_mapCounter.insert(strStation, counters);
+    m_nTotal += counters.nRuns - nBefore;   // 20260903 ZJH 总记录数按增量累加：每工位的 nRuns 是累计值
     refreshRow(strStation);
-    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 记录 %1").arg(m_nTotal));   // m_strStatusBase 在构造时保存
+    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 记录 %1").arg(m_nTotal));
 }
 
 void MainWindow::refreshRow(const QString& strStation) {
@@ -94,11 +87,11 @@ void MainWindow::refreshRow(const QString& strStation) {
     const auto itRow = m_mapRow.constFind(strStation);
     if (itRow == m_mapRow.constEnd()) return;   // 不是本方案里的工位：不显示也不登记
     // 20260903 ZJH 构造函数里先建行再刷一次，那时计数还没建；用一个局部零值代替插入，行文本照样是正确的初始格式
-    const Counter cZero;
+    const quartz::ui::StationCounters cZero;
     const auto itCounter = m_mapCounter.constFind(strStation);
-    const Counter& c = itCounter == m_mapCounter.constEnd() ? cZero : itCounter.value();
+    const quartz::ui::StationCounters& c = itCounter == m_mapCounter.constEnd() ? cZero : itCounter.value();
     m_pStations->item(itRow.value())->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
-        .arg(strStation).arg(c.nRuns).arg(c.nOk).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
+        .arg(strStation).arg(c.nRuns).arg(c.nPass).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
     // 20260903 ZJH 终审 M10 的另一半（每条记录一次全量刷新 + 状态栏重绘）留给 S1 的 DisplayThrottle 一并做：
     // 内存里累加、定时器每 100–200 ms 刷一次 UI，别在 30–60 fps × N 工位时把主线程事件循环占满
 }
