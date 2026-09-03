@@ -92,8 +92,9 @@ void MainWindow::refreshRow(const QString& strStation) {
     const quartz::ui::StationCounters& c = itCounter == m_mapCounter.constEnd() ? cZero : itCounter.value();
     m_pStations->item(itRow.value())->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
         .arg(strStation).arg(c.nRuns).arg(c.nPass).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
-    // 20260903 ZJH 终审 M10 的另一半（每条记录一次全量刷新 + 状态栏重绘）留给 S1 的 DisplayThrottle 一并做：
-    // 内存里累加、定时器每 100–200 ms 刷一次 UI，别在 30–60 fps × N 工位时把主线程事件循环占满
+    // 20260904 ZJH 终审 M10 的另一半（每条记录一次全量刷新 + 状态栏重绘）已由 DisplayThrottle 解决（S1-a 落地）：
+    // 记录不再逐条进这里——桥把记录交给节流器，节流器在内存里累加计数、每工位只留最新一条，100 ms 定时器
+    // 才发一次 flushed()，本函数是那个信号的下游。所以 30–60 fps × N 工位也只有 ~10 次/秒的刷新，主线程占不满
 }
 
 }

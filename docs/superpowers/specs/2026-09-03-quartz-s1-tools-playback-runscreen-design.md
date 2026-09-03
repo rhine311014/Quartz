@@ -195,7 +195,9 @@ XLD 轮廓由算子在 `run()` 里用 `get_contour_xld` 抽成点序列再放表
 ### 5.2 `DisplayPack`（`src/01视觉内核/DisplayPack.h`，不依赖 QtGui，不含像素）
 
 ```cpp
-struct NodeBrief { QString strNode; abi::ToolStatus status = abi::ToolStatus::Ok; qint64 nUs = 0; };
+// 20260904 终审 I3：NodeBrief 加 bOk = 节点自身的判定（结果表里的 `节点.ok`，没写就退回「状态 Ok 即通过」）。
+// 只有 status 画不出 §6.1 要求的「红 = NG」——NG 与合格的 status 都是 Ok
+struct NodeBrief { QString strNode; abi::ToolStatus status = abi::ToolStatus::Ok; qint64 nUs = 0; bool bOk = false; };
 struct DisplayPack {
     QVector<abi::OverlayItem> overlays;   // 按拓扑序，带 strNode
     QVector<abi::CheckItem>   items;      // 带 strNode
@@ -204,7 +206,13 @@ struct DisplayPack {
 };
 ```
 
-打包在 `StationRunner::runOne` 里、`FlowEngine::run` 之后、发布之前，工位线程执行：按拓扑序收各节点 `overlay/items/ok`，节点状态与耗时来自 `RunReport`；工位结果 = 有判定节点（`typeName()=="Judge"`）取其 `ok`，否则各节点 `ok` 的 AND。像素一个字节都不拷：界面直接显示 `pFrame->hoImage`。打包失败只记警告，记录照发（`pDisplay` 为空）。
+打包在 `StationRunner::runOne` 里、`FlowEngine::run` 之后、发布之前，工位线程执行：按拓扑序收各节点 `overlay/items/ok`，节点状态与耗时来自 `RunReport`；工位结果 = `!bAborted && 各节点ok的AND && (有判定节点 ? 该判定的ok : true)`。像素一个字节都不拷：界面直接显示 `pFrame->hoImage`。打包失败只记警告，记录照发（`pDisplay` 为空）。
+
+> 20260904 终审 I1 修订：原文是「有判定节点取其 `ok`，否则各节点 `ok` 的 AND」——有判定节点时把**故障维度**整个丢掉了。
+> 判定算子扫的是**它跑那一刻**结果表里的 `节点.ok` 键，排在它后面才失败的节点、以及还没跑到算子第一条语句就挂了
+> （引擎超时未跑、`inst.tools.at()` 抛异常被转 `Failed`）从而根本没写过 `ok` 键的节点，判定一个也看不见——
+> 于是一个真故障可以让工位报「合格」，正是 §2 原则 3 的红线。两个维度（故障 / 判据）正交，AND 起来只会更严。
+> 多判定节点不必单独处理：每个 Judge 都写自己的 `节点.ok`，已被「各节点 ok 的 AND」全部涵盖。
 
 ### 5.3 适配层
 

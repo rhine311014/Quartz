@@ -26,7 +26,9 @@ struct DisplayPack {
     QVector<abi::OverlayItem> overlays;
     QVector<abi::CheckItem>   items;
     QVector<NodeBrief>        nodes;
-    bool                      bOk = false;   // 工位结果：有判定节点取它的 ok，否则各节点 ok 的 AND
+    // 20260904 ZJH 工位结果（终审 I1 收紧）：!bAborted && 各节点 ok 的 AND && (有判定节点 ? 该判定的 ok : true)。
+    // 故障维度（bAll）与判据维度（判定）是两条正交的闸门，缺一条就可能把真故障读成合格，理由见 StationRunner::runOne
+    bool                      bOk = false;
 };
 
 }

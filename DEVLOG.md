@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 01:17 - S1-a 终审修复波记录与状态同步
+- **修改文件**: `docs/验收记录-S1a.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `src/09界面/运行画面/MainWindow.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 验收记录新增「终审（opus）与修复波」一节（C1/C2/I1–I5 逐条处置 + 提交号），修正验收表第 3/4/5/7/8/9 行的判定措辞（原判提前/错误的原因逐条写明，第 7 行即终审 I5 点名的那条），基线更新为 RESULT total=118，遗留 Minor 补终审分诊后的最终状态表（T3-①④、T5-① 已修；T3-②③⑤、T5-③、T7、T8-①② 延后并写明理由），记录 Ruling 9（卡尺边坐标置 NaN）经终审核实前提不成立已**撤回**，无头实测数据换成修复波后的重测并补 node 行 `notOk=` 的口径提醒；新增「S1-b 必须知道」八条（叠加坐标约定、ROI 编辑器的 base 设计洞、显示包内容含新增 `NodeBrief::bOk`、持帧账与池公式、桥在途上限的界面契约、节流器取数接口缺口、`RecordView` 缺三个标量、形状匹配参考原点契约）；spec §5.2 同步 `NodeBrief::bOk` 与工位结果新口径；`MainWindow::refreshRow` 尾注改写现状（节流器已落地，原注释是误导性的，Task 5 遗留 ①）
+- **关联功能**: S1-a 终审修复波收尾
+
 ### 01:10 - 终审 I1–I4：工位判定、卡尺出界、节点判定位、池公式与桥在途上限
 - **修改文件**: `src/01视觉内核/DisplayPack.h`, `src/01视觉内核/StationRunner.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/07适配层/RecordView.h`, `src/07适配层/README.md`, `src/tests/TestStationRunner.cpp`, `src/tests/TestCaliper.cpp`, `src/tests/TestSignalBridge.cpp`
 - **修改类型**: 修改 / 新增
