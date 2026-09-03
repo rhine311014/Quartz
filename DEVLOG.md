@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 03:46 - resize 补异常防护
+- **修改文件**: `src/09界面/运行画面/HalconView.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 2 质量复核修复波（spec ✅，quality 一项 Important + 两项 Minor）。①`resizeEvent` 里 `SetWindowExtents` 是全文件唯一没包 try/catch 的裸 HALCON 调用——控件 resize/reparent/销毁前后正是原生句柄最容易失效的时机，异常穿过 Qt 事件循环会直接崩进程，现按文件里既有的 `catch (HalconCpp::HException&)` 写法把它与它喂给的 `SetPart`/`redraw` 分支一起包住，只记一条 Warn 不重新抛出；②`fitToWindow()` 原来只判图幅（`m_nImgW/H`）为 0，没判控件自身 `width()/height()` 为 0——控件还没铺开时若恰好收到首帧，会把 `m_bPartValid` 错误置真且套用全零矩形，补上控件尺寸这半句判断，仍在同一处提前返回；③`drawOverlays()` 原来在四种图元的有效性判断之前就统一 `SetColor`，跳过的图元（点数不够的 Polyline/Rect）白白设一次色，改成 `SetColor` 挪到每个分支各自的有效性判断之后
+- **关联功能**: 运行画面（S1 设计 §6.1，Task 2 质量复核修复波）
+
 ### 03:26 - S1-b Task 2：HALCON 图像视图
 - **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

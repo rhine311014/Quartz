@@ -89,9 +89,11 @@ void HalconView::setFrozen(bool bFrozen) {
 }
 
 void HalconView::fitToWindow() {
-    // 20260904 ZJH 图幅为 0（还没收到过带尺寸的帧）时 fitRect 内部的除零保护会直接返回全零矩形——那样的矩形
-    // 毫无意义，也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口
-    if (m_nImgW <= 0 || m_nImgH <= 0) return;
+    // 20260904 ZJH 图幅为 0（还没收到过带尺寸的帧）或控件自身尚无有效尺寸（第一帧恰好在控件还没铺开、
+    // width()/height() 仍是 0 时到达）时，fitRect 内部的除零保护都会直接返回全零矩形——那样的矩形毫无意义，
+    // 也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口。少了控件尺寸这半句
+    // 判断的话，m_bPartValid 会被错误地置真，直到下一次真正 resize 之前，SetPart(0,0,0,0) 会一直生效
+    if (m_nImgW <= 0 || m_nImgH <= 0 || width() <= 0 || height() <= 0) return;
     m_part = fitRect(m_nImgW, m_nImgH, width(), height());
     m_bPartValid = true;
     redraw();
@@ -200,16 +202,24 @@ void HalconView::showEvent(QShowEvent* pEvent) {
 
 void HalconView::resizeEvent(QResizeEvent* pEvent) {
     if (m_pWindow) {
-        // 20260904 ZJH 控件本身的像素尺寸变了，先同步给 HALCON 窗口，不然它还按旧尺寸画，新露出来的边角是空的
-        m_pWindow->SetWindowExtents(0, 0, width(), height());
-        if (m_bPartValid) {
-            // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
-            // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
-            // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
-            // 它会走 SetPart 分支，不会重新触发 fitToWindow()
-            redraw();
-        } else {
-            fitToWindow();
+        // 20260904 ZJH SetWindowExtents 作用在一个存活的原生句柄上，控件在 resize/reparent/销毁前后都可能触发
+        // 这个事件，恰恰是句柄最容易失效的几个时机；Qt 的事件处理函数绝不能让 HException 穿过事件循环（会直接
+        // 崩进程），全文件其余每处 HALCON 调用都包了 try/catch，这里连同它喂给的 SetPart/redraw 分支一起补上：
+        // 只记一条 Warn，不重新抛出，函数照常往下走到 QWidget::resizeEvent(pEvent)
+        try {
+            // 20260904 ZJH 控件本身的像素尺寸变了，先同步给 HALCON 窗口，不然它还按旧尺寸画，新露出来的边角是空的
+            m_pWindow->SetWindowExtents(0, 0, width(), height());
+            if (m_bPartValid) {
+                // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
+                // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
+                // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
+                // 它会走 SetPart 分支，不会重新触发 fitToWindow()
+                redraw();
+            } else {
+                fitToWindow();
+            }
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("resizeEvent 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         }
     }
     QWidget::resizeEvent(pEvent);
@@ -332,10 +342,10 @@ void HalconView::drawOverlays() {
     for (const abi::OverlayItem& item : m_pDisplay->overlays) {
         // 20260904 ZJH 节点过滤：选中某节点时只看它产的图元；空串（未选中任何节点）显示全部节点的叠加，方便整体看
         if (!m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
-        m_pWindow->SetColor(overlayColorName(item.color));
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {
-            if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过
+            if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过——先判有效性再设色，色只花在真正会画的图元上
+            m_pWindow->SetColor(overlayColorName(item.color));
             std::vector<double> vecRow, vecCol;
             vecRow.reserve(static_cast<size_t>(item.pts.size()));
             vecCol.reserve(static_cast<size_t>(item.pts.size()));
@@ -346,11 +356,14 @@ void HalconView::drawOverlays() {
             break;
         }
         case abi::OverlayKind::Circle:
-            // 20260904 ZJH Circle 专用 dRow/dCol/dRadius（Overlay.h 注释），不走 pts
+            // 20260904 ZJH Circle 专用 dRow/dCol/dRadius（Overlay.h 注释），不走 pts；这一支没有可跳过的无效
+            // 状态，SetColor 仍放在真正画之前这个位置，与其余分支保持同一顺序
+            m_pWindow->SetColor(overlayColorName(item.color));
             m_pWindow->DispCircle(item.dRow, item.dCol, item.dRadius);
             break;
         case abi::OverlayKind::Rect: {
-            if (item.pts.size() < 4) break;   // 20260904 ZJH 四角不全画不出闭合矩形，跳过
+            if (item.pts.size() < 4) break;   // 20260904 ZJH 四角不全画不出闭合矩形，跳过——同上，先判再设色
+            m_pWindow->SetColor(overlayColorName(item.color));
             std::vector<double> vecRow, vecCol;
             vecRow.reserve(5); vecCol.reserve(5);
             for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }
@@ -363,7 +376,8 @@ void HalconView::drawOverlays() {
             break;
         }
         case abi::OverlayKind::Text:
-            if (item.pts.isEmpty()) break;   // 20260904 ZJH 没有锚点：没法定位文字，跳过
+            if (item.pts.isEmpty()) break;   // 20260904 ZJH 没有锚点：没法定位文字，跳过——同上，先判再设色
+            m_pWindow->SetColor(overlayColorName(item.color));
             // 20260904 ZJH Text 的锚点存在 pts[0]（Overlay.h 注释："Text：锚点"），不是 dRow/dCol——那两个字段
             // 连同 dRadius 专属 Circle；四舍五入到整数像素给 SetTposition（它收 Hlong）
             m_pWindow->SetTposition(static_cast<Hlong>(std::llround(item.pts.first().y())),
