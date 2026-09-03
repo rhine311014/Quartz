@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 11:55 - S0-b3 Task 3：FlowEngine
+- **修改文件**: `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFlowEngine.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 流程实例化（校验、拓扑序、逐节点创建与参数校验应用）、串行执行报告（节点状态/耗时/序号、失败不中断、停止短路 Aborted、截止 Timeout、算子异常转 Failed）、基准坐标系取前驱的 base、applyParams 热更新入口回显修正；内建 SpyTool 测试；88 项全绿
+- **关联功能**: 视觉内核（设计文档 §5.4、§2 原则 3/4/7）
+
 ### 11:38 - S0-b3 Task 2：Flow 数据模型
 - **修改文件**: `src/01视觉内核/Flow.h`, `src/01视觉内核/Flow.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFlow.cpp`
 - **修改类型**: 新增 / 修改

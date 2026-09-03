@@ -1,0 +1,49 @@
+#pragma once
+#include "Flow.h"
+#include "ITool.h"
+#include "RunContext.h"
+#include "ToolRegistry.h"
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <map>
+#include <memory>
+
+namespace quartz::vision {
+
+// 20260903 ZJH 一次运行的报告（spec §5.4）：bOk 只是「全部节点 Ok」的汇总，不是产品判定（判定归判定算子，§2 原则 3）；
+// bAborted 与 bOk 分开：被停止不是失败
+struct NodeReport {
+    QString         strName;
+    abi::ToolStatus status = abi::ToolStatus::Ok;
+    qint64          nUs = 0;
+    QString         strErr;
+};
+struct RunReport {
+    bool                bOk = false;
+    bool                bAborted = false;
+    qint64              nTotalUs = 0;
+    QVector<NodeReport> nodes;
+};
+
+// 20260903 ZJH 实例化后的流程：算子有状态（模板、缓存），一个工位线程独占一份；flow 是实例化时的参数快照
+struct FlowInstance {
+    Flow                                              flow;
+    QStringList                                       order;   // 拓扑序
+    std::map<QString, std::unique_ptr<abi::ITool>>    tools;   // 20260903 ZJH std::map：QHash 要求值可拷贝，unique_ptr 不行
+    std::map<QString, QStringList>                    preds;   // 每节点的前驱（按连线顺序）
+};
+
+// 20260903 ZJH 全静态无成员，可重入（spec §5.4）。v1 串行；节点间查停止标志与截止时间
+class FlowEngine {
+public:
+    // 20260903 ZJH validate → 拓扑序 → 逐节点 create、按 ParamSpec 校验参数、applyParams；任一失败返回 false 并说明节点
+    static bool instantiate(const Flow& flow, ToolRegistry& registry, FlowInstance& out, QString* pErr);
+    // 20260903 ZJH 停止标志置位：当前节点记 Aborted、后面不跑、bAborted=true；截止已过：该节点记 Timeout、继续记后面的；
+    // 节点 Failed 不中断后续（判定算子要看见缺值）；算子抛出的异常（不该发生）转 Failed 并记文本
+    static RunReport run(FlowInstance& inst, abi::RunContext& rc);
+    // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
+    static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
+};
+
+}
