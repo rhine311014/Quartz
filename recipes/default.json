@@ -25,7 +25,7 @@
               "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
           { "name": "找圆", "type": "FindCircle", "params": {
               "circleRoi": { "row": 243.65, "col": 277.06, "radius": 199.6 },
-              "measureLength1": 15, "measureLength2": 5, "numMeasures": 60, "threshold": 8, "transition": "all", "minScore": 0.2,
+              "measureLength1": 20, "measureLength2": 5, "numMeasures": 40, "threshold": 8, "transition": "all", "minScore": 0.2,
               "diameterMin": 385, "diameterMax": 420 } },
           { "name": "卡尺", "type": "Caliper", "params": {
               "measureRoi": { "row": 243.65, "col": 456.06, "phi": 0, "len1": 40, "len2": 5 },
