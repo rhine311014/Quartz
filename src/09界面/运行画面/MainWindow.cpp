@@ -167,6 +167,15 @@ void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVi
 }
 
 void MainWindow::onStationSelected(const QString& strStation) {
+    // 20260904 ZJH Ruling 14：切工位是「给我看别的」的明确动作，必须压过之前的冻结；否则清空后的画面永远
+    // 等不到新底图。冻结中切到一个没有缓存记录的工位，下面的 clear() 会把画面清空，而 showRecord 在冻结期间
+    // 直接返回（终审 I3），新工位的帧一张都进不来——用户看到的是一块永远不会填上的黑，而「冻结」按钮远在
+    // 右上角，没人会把两件事联系起来。setFrozen 与按钮的选中态一起改：界面不能在模式上说谎
+    if (m_pView->frozen()) {
+        m_pView->setFrozen(false);
+        m_pBtnFreeze->setChecked(false);   // 程序化 setChecked 不发 clicked()，不会绕一圈触发 onToggleFreeze
+    }
+
     // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
     // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、属性表都清掉节点级过滤
     m_pView->setNodeFilter(QString());
