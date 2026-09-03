@@ -27,6 +27,9 @@ struct RunReport {
 };
 
 // 20260903 ZJH 实例化后的流程：算子有状态（模板、缓存），一个工位线程独占一份；flow 是实例化时的参数快照
+// 20260903 ZJH 终审 M5：`flow` 只是实例化那一刻的快照。改它**不会**同步 `order`/`tools`/`preds`——
+// 加节点、删节点、改连线之后必须重新 instantiate，否则 run() 按老的 order 走、在 tools/preds 里查不到新名字
+// （查不到会抛 std::out_of_range，被 run() 自己接住转成 Failed）。热更新参数走 applyParams，那条路才会同步快照
 struct FlowInstance {
     Flow                                              flow;
     QStringList                                       order;   // 拓扑序

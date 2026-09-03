@@ -35,6 +35,12 @@ struct StationStats {
 // 校验过的值集入队，工作线程下一轮开跑前 applyParams。线程契约：start/stop 彼此串行（m_lifecycleMutex 串行化整个函数体，
 // 含 join）；setParam/softTrigger/stats 与它们并发无妨；queue() 的 push 任意线程；发布回调在工作线程上执行；
 // stop() 不得在工作线程上调用（例如发布回调内部）——那会让工作线程等自己 join 自己，死锁
+// 20260903 ZJH 终审 I3：setParam 之间也可并发——整段「读镜像 → 改一个键 → 校验 → 写回镜像并入队」在同一把
+// m_mutex 里做，两个线程各改一个键不会互相覆盖（S1 属性表、S3 远程改参就是第二、第三个调用方）
+// 20260903 ZJH 终审建议 4：stop() 拿到 Terminated（工作线程被 TerminateThread 强杀）就置 m_bPoisoned。被杀的
+// 线程可能正持着 m_mutex（runOne 的统计段、publish 的取回调段都在锁内），那把锁永远不会被释放，此后任何取锁的
+// 成员都会永久死锁。所以中毒之后：start/setParam 直接返回 false 并说明「工位已被强制终止，需重启进程」，
+// softTrigger 返回 false，stats() 返回全零且**不取锁**——报错比死锁强得多
 class StationRunner {
 public:
     using TriggerFn = std::function<bool()>;   // 20260903 ZJH Software 模式：让相机发一次软触发
@@ -52,7 +58,7 @@ public:
     void setTriggerFn(TriggerFn fn);
     bool softTrigger();                               // 20260903 ZJH 非 Software 模式或未运行返回 false
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
-    StationStats stats() const;
+    StationStats stats() const;                       // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
 
 private:
@@ -79,6 +85,7 @@ private:
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用
     std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop
     std::atomic<bool>                          m_bRunning{false};
+    std::atomic<bool>                          m_bPoisoned{false};  // 20260903 ZJH 工作线程被强杀过：m_mutex 可能永远拿不到，见类注释
     std::atomic<bool>                          m_bWaitingFrame{false};
     std::atomic<qint64>                        m_nWaitDeadlineUs{0};
     std::atomic<quint64>                       m_nRunSeq{0};

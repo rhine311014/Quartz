@@ -64,7 +64,16 @@ bool Solution::save(const QString& strPath, QString* pErr) {
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写不了方案文件：%1（%2）").arg(strPath, f.errorString()); return false; }
     const QByteArray bytes = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
     if (f.write(bytes) != bytes.size()) { if (pErr) *pErr = QStringLiteral("方案文件写入不完整：%1").arg(strPath); return false; }
+    // 20260903 ZJH 终审 M12：write() 只是把字节交给 QFile 的写缓冲，磁盘满、网络盘断开、U 盘拔掉这类错误往往要到
+    // flush/close 才现形。原来写完直接 close() 不看返回值、照样 return true 并清脏标记——用户以为存上了，文件其实
+    // 是半截的，而脏标记一清，关窗时连「要不要保存」都不会再问。方案存网络盘或 U 盘是产线常规做法，这是真会丢数据。
+    // QFileDevice::close() 只在 flush 与引擎关闭都成功时才 unsetError()，所以关完再查 error() 能同时兜住这两种失败
+    const bool bFlushed = f.flush();
     f.close();
+    if (!bFlushed || f.error() != QFileDevice::NoError) {
+        if (pErr) *pErr = QStringLiteral("方案文件落盘失败：%1（%2）").arg(strPath, f.errorString());
+        return false;   // 20260903 ZJH 失败不清脏标记：内存里的改动还没安全落盘，方案就还是脏的
+    }
     m_bDirty = false;
     return true;
 }
@@ -86,7 +95,13 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     FlowNode* pNode = pStation->flow.node(strNode);
     if (!pNode) { if (pErr) *pErr = QStringLiteral("工位 %1 没有节点 %2").arg(strStation, strNode); return false; }
     const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
-    if (vecSpecs.isEmpty()) { if (pErr) *pErr = QStringLiteral("类型 %1 未登记或没有参数").arg(pNode->strType); return false; }
+    if (vecSpecs.isEmpty()) {
+        // 20260903 ZJH 终审 M12：「插件没加载」与「这个算子本来就没有参数」是两种完全不同的处境——前者要去插件面板
+        // 看指纹为什么不符，后者是用户点错了节点。合成一句「未登记或没有参数」等于把排查方向留给读的人猜
+        if (pErr) *pErr = registry.has(pNode->strType) ? QStringLiteral("类型 %1 没有任何参数").arg(pNode->strType)
+                                                       : QStringLiteral("类型 %1 未登记：算子插件没加载（看插件面板的跳过原因）").arg(pNode->strType);
+        return false;
+    }
     bool bKnown = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnown = true; break; }
     if (!bKnown) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }

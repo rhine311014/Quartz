@@ -15,6 +15,8 @@ struct ToolContext {
     ResultTable& table() const { Q_ASSERT(pRun->pTable); return *pRun->pTable; }
     const Frame* frame() const { return pRun->frame.get(); }
     bool stopRequested() const { return pRun->pStop && pRun->pStop->load(); }
+    // 20260903 ZJH 终审 M2：S0-b3 的 nDeadlineUs 没有生产写入方（恒为 0），所以本函数在线上恒返回 false；
+    // S1 由 StationDef 的节拍预算填上之后才会真正生效。算子照常在长循环里查它（写法不用改），只是现在还不会触发
     bool deadlinePassed() const { return pRun->nDeadlineUs > 0 && quartz::foundation::nowUs() > pRun->nDeadlineUs; }
 };
 }

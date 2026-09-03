@@ -60,15 +60,21 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc) {
         abi::ToolContext ctx(rc);
         ctx.strNode = strName;
         ctx.nNodeIndex = i;
-        const QStringList& lstPreds = inst.preds[strName];
-        if (!lstPreds.isEmpty()) {
-            // 20260903 ZJH 基准坐标系取第一个前驱的 <前驱>.base；没有就是单位阵，算子里不许出现「有没有基准」的分支
-            const QString strKey = abi::ResultTable::keyOf(lstPreds.first(), QStringLiteral("base"));
-            if (rc.pTable && rc.pTable->hasFrameMat(strKey)) ctx.hoBase = rc.pTable->frameMat(strKey);
-        }
-        abi::ITool* pTool = inst.tools[strName].get();
-        const qint64 nNodeStart = foundation::nowUs();
+        qint64 nNodeStart = foundation::nowUs();
         try {
+            // 20260903 ZJH 终审 M5：两处查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会**默认插入**：
+            // tools 里插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
+            // WorkerHost 的 try 只接异常接不住访问违例，结果是带 dump 的进程崩溃，栈顶在引擎里，看不出根因是
+            // 「有人改了 inst.flow 却没重新 instantiate」。at() 抛 std::out_of_range，被下面自己的 catch 转成 Failed
+            // 并把节点名与异常文本记进报告，定位立刻清楚
+            const QStringList& lstPreds = inst.preds.at(strName);
+            if (!lstPreds.isEmpty()) {
+                // 20260903 ZJH 基准坐标系取第一个前驱的 <前驱>.base；没有就是单位阵，算子里不许出现「有没有基准」的分支
+                const QString strKey = abi::ResultTable::keyOf(lstPreds.first(), QStringLiteral("base"));
+                if (rc.pTable && rc.pTable->hasFrameMat(strKey)) ctx.hoBase = rc.pTable->frameMat(strKey);
+            }
+            abi::ITool* pTool = inst.tools.at(strName).get();
+            nNodeStart = foundation::nowUs();   // 20260903 ZJH 查表与取基准坐标系不算进节点耗时：nUs 的口径仍是「算子自己跑了多久」
             nr.status = pTool->run(ctx);
         } catch (const std::exception& e) {   // 20260903 ZJH 算子契约是绝不抛；真抛了也不许穿透工位线程（§2 原则 7）
             nr.status = abi::ToolStatus::Failed;

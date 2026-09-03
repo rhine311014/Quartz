@@ -7,6 +7,7 @@
 #include "StationRunner.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QThread>
 #include <vector>
@@ -46,8 +47,9 @@ struct Collector {
     std::vector<RunRecord> vec;
     RecordPublisher publisher() { return [this](const RunRecord& r) { QMutexLocker l(&mutex); vec.push_back(r); }; }
     size_t count() { QMutexLocker l(&mutex); return vec.size(); }
+    // 20260903 ZJH 终审 M9：不提供 last()。停机时在途的那一帧会被协作中止（Aborted、耗时不足），最后一条记录
+    // 天生不稳定，Ruling 6/8 已经把两处断言都改成读固定下标；把这个取法留在工具类里只会等着下一个用例误用
     RunRecord at(size_t i) { QMutexLocker l(&mutex); return vec.at(i); }
-    RunRecord last() { QMutexLocker l(&mutex); return vec.back(); }
 };
 
 bool waitCount(Collector& c, size_t n, int nMaxMs) {
@@ -194,4 +196,18 @@ TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 star
     CHECK_FALSE(badRunner.start(&strErr));
     CHECK(strErr.contains("未登记"));
     CHECK_FALSE(badRunner.isRunning());
+    // 20260903 ZJH 终审 I5：心跳周期是工位级可选键。JSON 里没写就用默认 2000 ms（老方案文件语义不变），
+    // 写了就要能往返；低于 100 ms 直接拒绝而不是钳位——喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期
+    // 在真实工位上一定是配错的，悄悄改成用户没写过的数字只会让「工位一直红着」变成查不出来的悬案
+    StationDef beat = templateStation("工位F", TriggerMode::Continuous);
+    CHECK(beat.nHeartbeatMs == 2000);
+    beat.nHeartbeatMs = 4000;
+    StationDef beatBack;
+    REQUIRE(beatBack.fromJson(beat.toJson(), &strErr));
+    CHECK(beatBack.nHeartbeatMs == 4000);
+    QJsonObject oTooFast = beat.toJson();
+    oTooFast.insert("heartbeatMs", 50);
+    StationDef rejected;
+    CHECK_FALSE(rejected.fromJson(oTooFast, &strErr));
+    CHECK(strErr.contains("heartbeatMs"));
 }

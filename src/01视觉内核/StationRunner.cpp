@@ -36,6 +36,9 @@ StationRunner::~StationRunner() { stop(); }
 
 bool StationRunner::start(QString* pErr) {
     QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：start/stop 全程互斥（含 join），工作线程从不取它，不会死锁
+    // 20260903 ZJH 终审建议 4：上一次 stop() 是强杀收场的，被杀线程可能正持着 m_mutex，下面任何取锁的动作都会永久
+    // 挂住（连这把生命周期锁一起赔进去）。宁可在这里明确拒绝，让上层看见「需重启进程」，也不要挂死在锁上
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
     if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("already running"); return false; }
     auto pFlow = std::make_unique<FlowInstance>();
     if (!FlowEngine::instantiate(m_def.flow, m_registry, *pFlow, pErr)) return false;
@@ -58,9 +61,22 @@ bool StationRunner::start(QString* pErr) {
     m_pFlow = std::move(pFlow);
     m_bStop.store(false);
     m_bWaitingFrame.store(false);
+    // 20260903 ZJH 终审 M7：restart() 只把停止标志放回来，队列里停机前残留的在途帧仍在。这是有意保留的——
+    // 换型/改配置重启工位时，停机瞬间已经采到的帧继续跑完比丢掉更符合现场直觉，超龄的由队列的 maxAgeMs
+    // （默认 500 ms）自动清掉兜底。S1 若需要「重启即清空」的语义，再给 FrameQueue 加 clear() 并在这里调
     m_pQueue->restart();
-    auto pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<Worker>(this, m_def.strName), 500);   // 20260903 ZJH 循环每 ≤50 ms 喂一次，500 ms 周期够宽
-    if (!pHost->start()) { if (pErr) *pErr = QStringLiteral("worker start failed"); return false; }
+    // 20260903 ZJH 终审 I5：心跳周期取工位配的 heartbeatMs，不再写死。原注释「循环每 ≤50 ms 喂一次」只在没帧可跑时
+    // 成立——有帧时 beat() 之间隔的是一整轮流程（取帧 + 跑完 FlowEngine + 发布），也就是**喂狗间隔等于一轮流程的
+    // 耗时**。周期定得比现场节拍短，看门狗就会每轮 Warn、十轮升 Alarm，工位一直红着，真报警反而没人信了
+    auto pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<Worker>(this, m_def.strName), m_def.nHeartbeatMs);
+    if (!pHost->start()) {
+        // 20260903 ZJH 终审 M4：失败路径必须回滚到「从未 start 过」。上面 restart() 已经把队列放开、m_pFlow 也换了新的，
+        // 而 m_bRunning 还是 false，stop() 会走 NotRunning 直接返回，队列从此再没人 stop——相机若已在推帧就一直堆到丢弃
+        m_pQueue->stop();
+        m_pFlow.reset();
+        if (pErr) *pErr = QStringLiteral("worker start failed");
+        return false;
+    }
     { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }
     m_bRunning.store(true);
     QZ_LOGI("StationRunner", QStringLiteral("%1 started, trigger=%2, nodes=%3").arg(m_def.strName, QLatin1String(triggerModeName(m_def.trigger))).arg(m_pFlow->order.size()));
@@ -75,7 +91,13 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
     std::unique_ptr<foundation::WorkerHost> pHost;
     { QMutexLocker locker(&m_mutex); pHost = std::move(m_pHost); }
     const foundation::StopResult result = pHost ? pHost->stop(nTimeoutMs) : foundation::StopResult::NotRunning;
-    if (result == foundation::StopResult::Terminated) QZ_LOGF("StationRunner", QStringLiteral("%1 worker terminated").arg(m_def.strName));
+    if (result == foundation::StopResult::Terminated) {
+        // 20260903 ZJH 终审建议 4：被 TerminateThread 杀掉的线程可能正持着 m_mutex（runOne 的统计段、publish 的
+        // 取回调段都在锁内），那把锁再也不会被释放。置毒标志让后续 start/setParam/softTrigger 直接报错、stats() 走
+        // 不取锁的零值分支，把「永久死锁」换成「一条能查的错误」。恢复只有一条路：重启进程
+        m_bPoisoned.store(true);
+        QZ_LOGF("StationRunner", QStringLiteral("%1 worker terminated，工位已中毒，需重启进程").arg(m_def.strName));
+    }
     QZ_LOGI("StationRunner", QStringLiteral("%1 stopped").arg(m_def.strName));
     return result;
 }
@@ -85,7 +107,8 @@ void StationRunner::setPublisher(RecordPublisher fn) { QMutexLocker locker(&m_mu
 void StationRunner::setTriggerFn(TriggerFn fn) { QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
 
 bool StationRunner::softTrigger() {
-    if (!m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
+    // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
+    if (m_bPoisoned.load() || !m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
     TriggerFn fn;
     { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }
     // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
@@ -98,27 +121,34 @@ bool StationRunner::softTrigger() {
 }
 
 bool StationRunner::setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections) {
-    const FlowNode* pNode = m_def.flow.node(strNode);
+    // 20260903 ZJH 终审建议 4：中毒的工位下面取不到 m_mutex，直接说清楚，别挂死在锁上
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
+    const FlowNode* pNode = m_def.flow.node(strNode);   // 20260903 ZJH m_def 是构造后只读的副本，不需要锁
     if (!pNode) { if (pErr) *pErr = QStringLiteral("节点不存在：%1").arg(strNode); return false; }
-    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);   // 20260903 ZJH 注册表自带锁与缓存，锁外查
     bool bKnownKey = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnownKey = true; break; }
     if (!bKnownKey) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
-    abi::ParamSet params;
-    {
-        QMutexLocker locker(&m_mutex);
-        params = m_mapParamMirror.value(strNode, pNode->params);
-    }
-    params.set(strKey, value);
-    // 20260903 ZJH 在调用线程同步校验回显（§2 原则 4）；校验过的整套值入队，工作线程两轮之间应用
-    if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;
+    // 20260903 ZJH 终审 I3：读镜像—改一个键—校验—写回镜像并入队，整段必须在同一把锁里。分成两段（锁外改与校验）时，
+    // 两个线程各改同一节点的一个键，都读到同一份旧镜像、各自写回**整套**值集，后写者会把先写者的键覆盖回旧值——
+    // 丢的是配置，现场表现为「我明明改了，跑起来还是老值」，比崩溃难查。ParamSet::validate 是纯计算：不回调、不阻塞、
+    // 不取别的锁，放锁内跑没有死锁风险，代价只是几微秒。校验失败时 validate 保证 params 不动，镜像也没写，事务语义完整
     QMutexLocker locker(&m_mutex);
+    abi::ParamSet params = m_mapParamMirror.value(strNode, pNode->params);
+    params.set(strKey, value);
+    if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;   // 在调用线程同步校验回显（§2 原则 4）
     m_mapParamMirror.insert(strNode, params);
-    m_vecPending.push_back({strNode, params});
+    m_vecPending.push_back({strNode, params});   // 校验过的整套值入队，工作线程两轮之间应用
     return true;
 }
 
-StationStats StationRunner::stats() const { QMutexLocker locker(&m_mutex); return m_stats; }
+StationStats StationRunner::stats() const {
+    // 20260903 ZJH 终审建议 4：中毒后**不取锁**——被强杀的工作线程可能正持着 m_mutex，这里一取就是永久挂起，
+    // 而 stats() 的调用方是界面刷新与无头统计行，挂住主线程比读到一行零值糟糕得多
+    if (m_bPoisoned.load()) return StationStats{};
+    QMutexLocker locker(&m_mutex);
+    return m_stats;
+}
 
 void StationRunner::applyPendingParams() {
     QVector<QPair<QString, abi::ParamSet>> vecPending;
@@ -182,9 +212,16 @@ void StationRunner::publishTimeout() {
     rec.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
+    // 20260903 ZJH 终审 M1：超时记录的触发源要如实写这个工位是怎么被触发的（Ruling 15 刚立的规矩），不能留默认的
+    // Continuous——超时只可能发生在软触发工位上，标成连续触发会让界面/日志里的这条记录指向错误的排查方向。
+    // nFrameTsUs 保持 0：这一轮根本没有帧，没有采集时刻可写，读的人靠 bHasFrame=false 分辨
+    rec.source = triggerSourceOf(m_def.trigger);
     rec.report.bOk = false;
     rec.queueStats = m_pQueue->stats();
-    { QMutexLocker locker(&m_mutex); ++m_stats.nRuns; ++m_stats.nTimeouts; }
+    // 20260903 ZJH 终审 M1：超时**不计入 nRuns**，只计 nTimeouts。nRuns 是「真正跑过流程的轮次」，nAvgUs 是这些轮次
+    // 的增量均值（见 runOne）；超时那轮没跑流程、没有耗时可算，计进 nRuns 却不更新 nAvgUs，就会让均值的分母被污染，
+    // 超时越多均值被拉得越低。两个数各管各的：nRuns/nAvgUs 说「跑起来有多快」，nTimeouts 说「有多少次压根没跑成」
+    { QMutexLocker locker(&m_mutex); ++m_stats.nTimeouts; }
     QZ_LOGW("StationRunner", QStringLiteral("%1 soft trigger timeout after %2 ms").arg(m_def.strName).arg(m_def.nTriggerTimeoutMs));
     publish(rec);
 }

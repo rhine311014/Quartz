@@ -11,6 +11,12 @@ namespace quartz::vision {
 enum class TriggerMode { Continuous, Hardware, Software, Comm };
 const char* triggerModeName(TriggerMode mode);
 bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
+// 20260903 ZJH 工位配的触发模式（vision::TriggerMode）→ 帧上要写的触发来源标签（abi::TriggerSource）。
+// 两个枚举分属不同层（工位配置 vs 帧元数据），故意不合并成一个类型——任一层以后各自演化（比如 abi 给回放/调试帧
+// 加一个新来源）都不牵连另一层；写成显式 switch 而不是 static_cast，多出来的枚举值忘了改这里时不会「数值凑巧对上」。
+// 放在这里而不是各调用方本地一份：终审 M1 之后 StationRunner（超时记录）与 SolutionAssembler（扇出标签）都要用它，
+// 两份一样的 switch 迟早会改歪一边
+abi::TriggerSource triggerSourceOf(TriggerMode mode);
 
 // 20260903 ZJH 工位定义（spec §5.5）：名字、执行器（local 或 slave:<名字>）、相机列表、触发、队列、标定引用、流程；未知键保留
 struct StationDef {
@@ -19,6 +25,11 @@ struct StationDef {
     QStringList lstCameras;
     TriggerMode trigger = TriggerMode::Continuous;
     int         nTriggerTimeoutMs = 500;
+    // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
+    // 的耗时（取到帧就一路跑到发布记录才回到循环顶），周期定得比现场节拍短就会每轮 Warn、十轮升 Alarm，把真报警
+    // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；
+    // S1 的形状匹配/卡尺在大图上单轮过秒是常态，现场按实际节拍往上调
+    int         nHeartbeatMs = 2000;
     int         nQueueCapacity = kDefaultFrameQueueCapacity;
     qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;
     QString     strCalibration;

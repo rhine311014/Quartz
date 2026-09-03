@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:14 - 单锁改参、心跳可配、超时统计
+- **修改文件**: `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/RunContext.h`, `src/01视觉内核/abi/ToolContext.h`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 修改
+- **修改内容**: 终审 I3——`StationRunner::setParam` 的读镜像—改键—校验—写回整段收进同一把 `m_mutex`，并发改同一节点的不同键不再互相覆盖（`validate` 是纯计算，锁内跑无死锁风险）；I5——`StationDef` 加工位级可选键 `heartbeatMs`（默认 2000，<100 拒绝并说明理由），`start()` 按它建 `WorkerHost`，改掉「每 ≤50 ms 喂一次」的错误注释（喂狗间隔等于一轮流程耗时，周期短于节拍会持续误报把真报警淹掉）；M1——超时记录不再计入 `nRuns`（只计 `nTimeouts`，`nAvgUs` 是真跑轮次的均值）、`source` 按工位触发模式如实写；M4——`WorkerHost::start()` 失败时回滚 `m_pQueue->stop()` 与 `m_pFlow.reset()`，不留半启动；M5——`FlowEngine::run` 两处查表改 `at()`（越界抛异常被自身 catch 转 Failed，不再默认插入空 unique_ptr 后空指针解引用），`FlowInstance` 注明 `flow` 是快照、改结构必须重新 instantiate；M9——删掉已成死代码的 `Collector::last()`；M12——「未登记 / 没有参数」按 `registry.has()` 分开报，`save()` 查 `flush()` 与 `close()` 后的错误状态、失败不清脏标记；M2/M7 补注释（`nDeadlineUs` 无生产写入方、`restart()` 有意保留在途帧）；终审建议 4——`m_bPoisoned`：`stop()` 拿到 `Terminated` 即置位，此后 `start`/`setParam`/`softTrigger` 报「工位已被强制终止，需重启进程」，`stats()` 不取锁返回全零，把永久死锁换成能查的错误。98 项全绿（断言 826 → 832）
+- **关联功能**: 视觉内核工位线程与方案（S0-b3 终审修复波 B）
+
 ### 15:07 - Frame 成员顺序保证保活
 - **修改文件**: `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/README.md`, `src/tests/TestSimCamera.cpp`
 - **修改类型**: 修改

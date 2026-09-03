@@ -13,6 +13,16 @@ const char* triggerModeName(TriggerMode mode) {
     return "?";
 }
 
+abi::TriggerSource triggerSourceOf(TriggerMode mode) {
+    switch (mode) {
+    case TriggerMode::Continuous: return abi::TriggerSource::Continuous;
+    case TriggerMode::Hardware:   return abi::TriggerSource::Hardware;
+    case TriggerMode::Software:   return abi::TriggerSource::Software;
+    case TriggerMode::Comm:       return abi::TriggerSource::Comm;
+    }
+    return abi::TriggerSource::Continuous;   // 20260903 ZJH 理论到不了：四个 case 已覆盖全部枚举值，纯粹堵 /W4 C4715
+}
+
 bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
     for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm}) {
         if (strName == QLatin1String(triggerModeName(m))) { if (pOut) *pOut = m; return true; }
@@ -22,7 +32,7 @@ bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
 
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
-                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow")};
+                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs")};
     strName = o.value(QStringLiteral("name")).toString();
     if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位缺 name"); return false; }
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));
@@ -32,6 +42,11 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     const QString strMode = trig.value(QStringLiteral("mode")).toString(QStringLiteral("Continuous"));
     if (!triggerModeFromName(strMode, &trigger)) { if (pErr) *pErr = QStringLiteral("工位 %1：未知触发模式 %2").arg(strName, strMode); return false; }
     nTriggerTimeoutMs = trig.value(QStringLiteral("timeoutMs")).toInt(500);
+    // 20260903 ZJH 终审 I5：心跳周期是可选键，方案里没写就用结构体默认值（2000 ms），不改变已有方案文件的语义。
+    // 下界 100 ms 是硬拒绝而不是钳位：喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期在真实工位上一定是配错了，
+    // 悄悄改成一个用户没写的数字，只会让「工位一直红着」变成一桩查不出来的悬案
+    nHeartbeatMs = o.value(QStringLiteral("heartbeatMs")).toInt(nHeartbeatMs);
+    if (nHeartbeatMs < 100) { if (pErr) *pErr = QStringLiteral("工位 %1：heartbeatMs 不得小于 100（当前 %2），喂狗间隔等于一轮流程耗时，周期比节拍短会持续误报").arg(strName).arg(nHeartbeatMs); return false; }
     const QJsonObject q = o.value(QStringLiteral("queue")).toObject();
     nQueueCapacity = q.value(QStringLiteral("capacity")).toInt(kDefaultFrameQueueCapacity);
     nQueueMaxAgeMs = static_cast<qint64>(q.value(QStringLiteral("maxAgeMs")).toDouble(static_cast<double>(kDefaultFrameMaxAgeMs)));
@@ -57,6 +72,7 @@ QJsonObject StationDef::toJson() const {
     trig.insert(QStringLiteral("mode"), QLatin1String(triggerModeName(trigger)));
     trig.insert(QStringLiteral("timeoutMs"), nTriggerTimeoutMs);
     o.insert(QStringLiteral("trigger"), trig);
+    o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值
     QJsonObject q;
     q.insert(QStringLiteral("capacity"), nQueueCapacity);
     q.insert(QStringLiteral("policy"), QStringLiteral("DropOldest"));
