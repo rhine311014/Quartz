@@ -74,7 +74,7 @@ Quartz 是一款从零设计的工业机器视觉检测软件：HALCON 为核、
 主机 Master                                    从机 Slave，0 到 N 台
 ┌────────────────────────────────┐            ┌───────────────────────────┐
 │ ui  运行画面 工位页 设备 标定 系统│            │ ui  本地诊断页，可不加载    │
-│ adapter  信号桥 HImage→QImage   │            │ adapter                    │
+│ adapter  信号桥 记录持帧→HWindow │            │ adapter                    │
 │ vision                          │            │ vision                     │
 │   Solution 全量方案，唯一真值     │◄─ 主从链路 ─►│   本机工位 Flow 缓存        │
 │   LocalExecutor ×N 本机工位      │  TCP 定长帧 │   LocalExecutor ×N         │
@@ -193,7 +193,7 @@ struct Frame {
 using FramePtr = std::shared_ptr<const Frame>;
 ```
 
-不可变。跨线程只传 `FramePtr`；`HImage` 到 `QImage` 的转换只在适配层，且显式拷贝一次。
+不可变。跨线程只传 `FramePtr`；实时显示由界面线程把 `HImage` 交给 HALCON `HWindow`，不转 `QImage`，帧由运行记录持有（S1 用户决策，2026-09-03）；存图/缩略图若需转换，只在适配层且显式拷贝一次。
 
 ### 5.2 ITool 与 ParamSpec
 
@@ -623,7 +623,7 @@ E:\DevelopmentTools\Quartz\
     ├── 05主从/        LinkFrame LinkMessage LinkSession IStationExecutor LocalExecutor RemoteExecutor SlaveAgent PartAggregator TimeSync
     ├── 06检测工具/    每个子目录一个 SHARED target → plugins/tools/quartz_tool_<名字>.dll
     │                  01图像源 02形状匹配 03卡尺 04找圆 05像素转物理 06判定 07PLC读 08PLC写 09存图
-    ├── 07适配层/      SignalBridge ImageConvert DisplayThrottle
+    ├── 07适配层/      SignalBridge DisplayThrottle（ImageConvert 留给存图）
     ├── 08权限/        Role Capability PermGuard AuditLog
     ├── 09界面/        运行画面 工位页 设备页 标定页 系统页 向导 登录
     ├── 10应用/        main 组合根 无头模式 命令行

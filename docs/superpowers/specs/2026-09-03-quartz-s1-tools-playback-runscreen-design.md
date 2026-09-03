@@ -18,7 +18,7 @@
 | 3 | 判定规则形态 | 固定 4 槽，每槽「左字段、右字段、运算（差/比）、下限、上限、显示名」；现场不写表达式 |
 | 4 | 形状模型来源 | S1 就做在图 ROI 编辑器 + 「训练」按钮 |
 | 5 | 运行画面布局 | B2：左侧窄图标栏切工位/节点，图像为主，属性表悬浮抽屉，底部可折叠检查项面板 |
-| 6 | 图像与图元到界面的通路 | 记录自带显示包（`DisplayPack`，`shared_ptr` 传递），界面按节流器刷新 |
+| 6 | 图像与图元到界面的通路 | 记录持帧（`FramePtr`）+ 显示包（图元/检查项）经 `shared_ptr` 传递；界面用 HALCON `HWindow` 直接显示帧，不转 QImage。同机基准（Release，200 帧中位数）：640×512 一次拷贝+QGraphicsView 0.93 ms vs HWindow 1.6 ms；5 MP 2.5 ms vs 1.3 ms；用户选 HWindow |
 
 ## 2. 结果表键名表与检查项模型
 
@@ -184,33 +184,33 @@ XLD 轮廓由算子在 `run()` 里用 `get_contour_xld` 抽成点序列再放表
 | 非 Ok 节点日志节流 | `FlowEngine::run`：同一节点同一状态 5 s 内只记一条，节流期间计数；恢复 Ok 记一条「恢复（期间 N 次）」（遗留 6） |
 | `RunRecord` 重字段 | 见 §5 |
 
-## 5. 显示包、RunRecord 与 SignalBridge
+## 5. 记录持帧、显示包与 SignalBridge
 
-### 5.1 `DisplayPack`（`src/01视觉内核/DisplayPack.h`，不依赖 QtGui）
+### 5.1 `RunRecord` 改动
+
+加 `bool bOk`（工位结果）、`abi::FramePtr pFrame`（本轮的帧，帧持池保活）与 `std::shared_ptr<const DisplayPack> pDisplay`；其余标量不变。无帧超时记录 `pFrame` 为空、`pDisplay` 为空。
+
+**记录持帧的代价——谁囤记录谁占池块**：界面的 `DisplayThrottle` 每工位只留最新一条（旧的随之释放帧）；无头 `Tally` 只聚合不存记录；测试里的 `Collector` 存记录前先 `rec.pFrame.reset()`；装配器给相机池按「队列容量 × 2 + 4 + 消费该相机的工位数」留块（每工位最多被界面多持 1 帧）。
+
+### 5.2 `DisplayPack`（`src/01视觉内核/DisplayPack.h`，不依赖 QtGui，不含像素）
 
 ```cpp
-struct NodeBrief { QString strNode; abi::ToolStatus status; qint64 nUs; };
+struct NodeBrief { QString strNode; abi::ToolStatus status = abi::ToolStatus::Ok; qint64 nUs = 0; };
 struct DisplayPack {
-    QByteArray gray8;  int nWidth = 0, nHeight = 0, nStride = 0;   // 最长边 ≤ 1024 的 8 位灰度，一次拷贝
-    double     dScale = 1.0;                                      // 显示图 / 原图
-    QVector<abi::OverlayItem> overlays;                           // 按拓扑序，带 strNode
-    QVector<abi::CheckItem>   items;                              // 带 strNode
-    QVector<NodeBrief>        nodes;                              // 左栏圆点用
-    bool                      bOk = false;                        // 工位结果
+    QVector<abi::OverlayItem> overlays;   // 按拓扑序，带 strNode
+    QVector<abi::CheckItem>   items;      // 带 strNode
+    QVector<NodeBrief>        nodes;      // 左栏圆点用
+    bool                      bOk = false;   // 工位结果
 };
 ```
 
-打包在 `StationRunner::runOne` 里、`FlowEngine::run` 之后、发布之前，工位线程执行：`zoom_image_size`（需要时）→ `get_image_pointer1` 拷出；按拓扑序收各节点 `overlay/items/ok`；工位结果 = 有判定节点取其 `ok`，否则各节点 AND。打包失败只记警告，记录照发（`pDisplay` 为空）。
-
-### 5.2 `RunRecord` 改动
-
-加 `bool bOk` 与 `std::shared_ptr<const DisplayPack> pDisplay`；无帧超时记录二者为 false/空。`Tally`、验收记录里的统计口径不变。
+打包在 `StationRunner::runOne` 里、`FlowEngine::run` 之后、发布之前，工位线程执行：按拓扑序收各节点 `overlay/items/ok`，节点状态与耗时来自 `RunReport`；工位结果 = 有判定节点（`typeName()=="Judge"`）取其 `ok`，否则各节点 `ok` 的 AND。像素一个字节都不拷：界面直接显示 `pFrame->hoImage`。打包失败只记警告，记录照发（`pDisplay` 为空）。
 
 ### 5.3 适配层
 
-- `SignalBridge`：信号改为 `recordReady(quartz::ui::RecordView)`，`RecordView` = 7 个标量 + `shared_ptr<const DisplayPack>`，`Q_DECLARE_METATYPE` + `qRegisterMetaType`，queued 到主线程零拷贝；旧信号 `recordPublished` 删除（S0-b3 的工位行改吃 `RecordView`）
-- `DisplayThrottle`：每工位只留最新一包，累加计数；100 ms 定时器把「最新包 + 计数快照」发给界面（`flushed(strStation, RecordView, StationCounters)`）
-- `ImageConvert`：`DisplayPack` → `QImage`（`Format_Grayscale8`，外部缓冲，闭包持住 `shared_ptr`），只在此处
+- `SignalBridge`：信号改为 `recordReady(quartz::ui::RecordView)`，`RecordView` = 7 个标量 + `abi::FramePtr` + `shared_ptr<const DisplayPack>`，`Q_DECLARE_METATYPE` + `qRegisterMetaType`，queued 到主线程零拷贝；旧信号 `recordPublished` 删除（S0-b3 的工位行改吃 `RecordView`）
+- `DisplayThrottle`：每工位只留最新一条 `RecordView`，累加计数；100 ms 定时器把「最新记录 + 计数快照」发给界面（`flushed(strStation, RecordView, StationCounters)`）
+- 不再有 `ImageConvert`：实时显示不转 QImage（用户决策 6）；存图/缩略图若要转换，S3 存图算子时再定
 
 ## 6. 运行画面 B2、属性表与 ROI 编辑器
 
@@ -221,7 +221,7 @@ struct DisplayPack {
 | 控件 | 职责 |
 |---|---|
 | `RailBar` | 左侧窄栏：上段工位圆点，下段当前工位的节点圆点；颜色 = 最近一条记录状态（灰未跑 / 绿 Ok / 红 NG、Failed / 黄 Timeout）；悬停显示名字与耗时；点节点 = 选中节点 |
-| `ImageView`（`QGraphicsView`） | 底图 `QGraphicsPixmapItem`；叠加图元按 `dScale` 转 `QGraphicsItem`，可按选中节点过滤；滚轮缩放、拖拽平移、双击适配；「冻结」开关停止换图但计数照走；ROI 编辑模式按 `rect1/rect2/circle` 画带手柄的形状，确定/取消浮在图上 |
+| `HalconView`（QWidget 承载 HALCON `HWindow`） | `WA_PaintOnScreen + WA_NativeWindow`，`HWindow(0,0,w,h, winId(), "visible", "")`，resize 时 `SetWindowExtents`；`set_window_param("flush","false")` + `flush_buffer` 双缓冲防闪；底图 `DispObj(pFrame->hoImage)`；叠加图元按 `OverlayItem` 点序列用 `disp_polygon / disp_circle / disp_rectangle1 / disp_text` 画，可按选中节点过滤；滚轮缩放、拖拽平移 = 改 `SetPart`，双击适配；「冻结」开关停止换帧但计数照走；ROI 编辑用 HALCON drawing object（`create_drawing_object_rectangle1 / rectangle2 / circle` + `attach_drawing_object_to_window`，非阻塞、自带手柄），确定/取消按钮浮在控件上，确定时 `get_drawing_object_params` 转 JSON |
 | `PropertyDrawer` | 右侧悬浮抽屉：`QTreeWidget` 按「层 › 分组」组织，默认只展开「现场」层；编辑器按 `ParamType`（Bool 复选、Int/Double 旋钮含 min/max/decimals/suffix/`bOddOnly`、Text 行编辑、Enum 下拉、Button 按钮、Roi「在图上编辑」+ 数值摘要）；`strDependKey/lstShowWhen` 控制显示；提交时机 = 编辑完成；点图像空白处收起 |
 | `CheckItemPanel` | 底部可折叠表：名称 / 来源 / 实测 / 下限 / 上限 / 单位 / 结果，NG 行标红，随节流器刷新 |
 | 状态栏 | 记录数、丢帧/过期、最近一轮耗时、方案脏标记 ● |
@@ -236,7 +236,7 @@ struct DisplayPack {
 
 ### 6.4 训练与参考图
 
-「训练」按钮 → 窗口调 `StationRunner::snapshotNextFrame(strPath, done)`（工位线程把下一帧全分辨率 `write_image` 为 PNG，完成回调经桥 queued 到主线程）→ 窗口 `setParam(refImage=path)` 与 `setParam(trainRequest=旧值+1)` → 算子 `applyParams` 建模。显示包是缩过的，训练不用它。`snapshotNextFrame` 是 `StationRunner` 的新公开方法（不进 abi）。
+「训练」按钮 → 窗口把当前冻结帧写成全分辨率参考图（界面持有 `RecordView.pFrame`，直接 `pFrame->hoImage.WriteImage("png", 0, path)`，路径 `recipes/assets/<工位>/<节点>.ref.png`）→ `setParam(refImage=path)` 与 `setParam(trainRequest=旧值+1)` → 算子 `applyParams` 建模。不需要内核提供快照接口。
 
 ### 6.5 关窗
 
@@ -253,8 +253,8 @@ struct DisplayPack {
 | 回放 | 临时目录用 HALCON 写 3 张不同灰度 PNG：顺序、件号递增、`bLoop=false` 停流、尺寸不一致跳过、`softTrigger` 逐张 |
 | 软触发端到端 | `TestHeadless` 加 `--solution` 指向软触发工位的方案：每触发一条记录、超时无帧记录（补遗留 8） |
 | 预算 | `TestStationRunner`：模板算子 `delayMs` 超 `budgetMs` → 节点 `Timeout` |
-| 显示包与桥 | `TestStationRunner`：记录带显示包、尺寸/比例正确、`items/overlays/nodes` 数量与节点一致；`TestSignalBridge` 改传 `RecordView`；`DisplayThrottle`：5 条记录 100 ms 内只刷一次且计数为 5 |
-| 界面 | 离屏 `QApplication`：`PropertyDrawer` 按层分组、提交走 `Solution::setParam` 且回显修正、`lstShowWhen` 隐藏生效；`ImageView` ROI 三种形状 JSON 往返与坐标换算 |
+| 记录持帧、显示包与桥 | `TestStationRunner`：记录带 `pFrame` 与显示包、`items/overlays/nodes` 数量与节点一致、超时记录二者为空；`TestSignalBridge` 改传 `RecordView`（跨线程后 `pFrame` 引用计数正确）；`DisplayThrottle`：5 条记录 100 ms 内只刷一次且计数为 5、被替换的旧记录的帧已释放（相机池 `nUsed` 回落） |
+| 界面 | 离屏 `QApplication`：`PropertyDrawer` 按层分组、提交走 `Solution::setParam` 且回显修正、`lstShowWhen` 隐藏生效；`HalconView` 用 `"buffer"` 模式的 `HWindow`（不需要真窗口）：三种 ROI 的 drawing object 参数 ↔ JSON 往返、`SetPart` 缩放/平移换算 |
 
 零警告、`%TEMP%` 无残留、过滤名与文件名一致，沿用 S0-b3 规矩。
 
@@ -275,7 +275,8 @@ struct DisplayPack {
 
 - abi 保持 v2：不改 `ITool`、`ResultTable`、`ParamSpec` 的布局与导出；新增的 `CheckItem.h`、`Overlay.h` 是 header-only；ROI 形状用 `lstEnumText[0]` 约定
 - §5.5 的 `RunRecord`「检查项、叠加图元、缩略图」在本切片落地为 `DisplayPack`
-- §7 适配层的 `ImageConvert`、`DisplayThrottle` 在本切片落地
+- §7 适配层的 `DisplayThrottle` 在本切片落地；`ImageConvert` 不做（实时显示走 HWindow）
+- 架构文档 §5.1/§7 原文「`HImage` 到 `QImage` 的转换只在适配层且显式拷贝一次」按用户决策 6 修订为「实时显示由界面线程把 `HImage` 交给 HALCON `HWindow`，不转 QImage；帧由记录持有」（本次同步改）
 - §15 不做的项不变：无自由布局、无脚本、无热替换
 
 ## 9. 明确不在 S1
@@ -288,5 +289,7 @@ struct DisplayPack {
 |---|---|
 | HALCON 示例目录在别的机器上没有 | `${HALCONEXAMPLES}` 展开失败退回合成图，验收记录写明 |
 | ROI 编辑器工作量超预期 | S1-b 单独立任务，人工验收；S1-a 不依赖它（缺省方案自带 ROI） |
+| HALCON 窗口嵌 Qt：原生子窗口不走 Qt 合成，DPI 缩放、resize 闪烁、与 Qt 浮层（确定/取消按钮）叠放 | `WA_NativeWindow` + `SetWindowExtents` 跟随 resize；双缓冲 `flush`；浮层用独立顶层无边框小部件跟随控件位置；S1-b 人工验收项 |
+| 界面持帧占池块 | 节流器每工位只留一条；池按工位数多留块；测试 Collector 放掉帧 |
 | 建模在 `applyParams` 里跑（一次约 100 ms） | 一次点击一次，工位线程两轮之间执行，记录里能看到一轮变慢 |
 | `brake_disk` 旋转范围大，匹配分数偏低 | 角度范围全开，`minScore` 缺省 0.5，验收时记录实际分数分布 |

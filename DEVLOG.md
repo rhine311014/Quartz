@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 18:20 - S1 显示改为 HALCON 窗口
+- **修改文件**: `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`
+- **修改类型**: 修改
+- **修改内容**: 同机基准（640×512：一次拷贝+QGraphicsView 0.93 ms vs HWindow 1.6 ms；5 MP：2.5 ms vs 1.3 ms）后用户选 HWindow：记录持帧（RunRecord.pFrame）、DisplayPack 只含图元/检查项/节点状态、HalconView 承载 HWindow、ROI 用 drawing object、去掉 ImageConvert 与快照接口；架构文档 §3 图与 §5.1、§12 目录相应修订
+- **关联功能**: S1 设计
+
 ### 17:35 - S1 设计文档
 - **修改文件**: `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`
 - **修改类型**: 新增
