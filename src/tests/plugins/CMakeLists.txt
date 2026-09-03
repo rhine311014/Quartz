@@ -12,3 +12,4 @@ add_dependencies(quartz_tests quartz_tool_fakegood quartz_tool_fakebad)
 # 20260903 ZJH 模板插件落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_template)
 add_dependencies(quartz_tests quartz_tool_imagesource quartz_tool_judge quartz_tool_shapematch)
+add_dependencies(quartz_tests quartz_tool_caliper quartz_tool_findcircle)

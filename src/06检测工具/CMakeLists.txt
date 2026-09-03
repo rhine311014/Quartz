@@ -2,4 +2,6 @@
 add_subdirectory(00模板)
 add_subdirectory(01图像源)
 add_subdirectory(02形状匹配)
+add_subdirectory(03卡尺)
+add_subdirectory(04找圆)
 add_subdirectory(06判定)

@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 22:40 - S1-a Task 8：卡尺与找圆算子
+- **修改文件**: `src/06检测工具/03卡尺/*`, `src/06检测工具/04找圆/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestCaliper.cpp`, `src/tests/TestFindCircle.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 卡尺 DLL（rect2 ROI 随基准系、measure_pairs 首/末/最宽、限值、边线叠加、量不到 NaN 不通过）；找圆 DLL（metrology 圆量测、模型缓存、圆心随基准系、拟合圆与量测点叠加）；两个用例
+- **关联功能**: 检测工具（S1 设计 §3.3、§3.4）
+
 ### 21:35 - S1-a Task 7：形状匹配算子
 - **修改文件**: `src/06检测工具/02形状匹配/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增 / 修改
