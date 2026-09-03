@@ -22,8 +22,13 @@ namespace quartz::ui {
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
+    // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
+    // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
+    // Solution::defaultPath() 并顺带把这个文件建出来。窗口自己无从得知来源（Solution 不记录加载路径），
+    // 只能由构造方给——否则 --solution 打开的方案，改动会写进 default.json，两个文件同时被毁
     MainWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
-               const QVector<vision::PluginRecord>& records, QWidget* pParent = nullptr);
+               const QVector<vision::PluginRecord>& records, const QString& strSolutionPath = QString(),
+               QWidget* pParent = nullptr);
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏计数、图像与叠加、检查项表、状态栏
@@ -42,10 +47,17 @@ private slots:
     void onDrawerButton(const QString& strKey);      // 训练链
     void onViewClicked();                            // 点图像空白处收起抽屉
     void onToggleFreeze();
+    // 20260904 ZJH 终审 C3(b)：ROI 编辑期间用户点了窄栏另一行，RailBar 拒绝了这次切换并发信号过来——
+    // 在状态栏留一句「先确定或取消」，否则用户只会看到点了没反应，以为窄栏卡死了
+    void onSelectionRefused();
 
 private:
     void layoutOverlayWidgets();   // 悬浮抽屉与浮动按钮按当前窗口尺寸摆位
     void updateStatusBar();
+    // 20260904 ZJH 终审 C3(b) 配套：状态栏的临时提示活不过 100 ms——updateStatusBar() 在每一条 onFlushed
+    // （每工位 ≤10 次/秒）末尾用无超时的 showMessage 重刷整条状态栏，QStatusBar 的临时消息立刻被顶掉。
+    // 改成把提示连同截止时刻记进成员，由 updateStatusBar() 每次拼串时追加，到点自然消失
+    void showStickyHint(const QString& strText, int nMs);
     bool trainCurrentNode(QString* pErr);   // 20260904 ZJH 把当前帧写成参考图并递增 trainRequest（设计 §6.4）
 
     vision::Solution&           m_solution;
@@ -61,8 +73,16 @@ private:
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
     QString                     m_strRoiKey;              // 正在图上编辑的 Roi 参数键
+    // 20260904 ZJH 终审 C3(a)：只记键名不够——同名键在真实方案里是常态（一个工件上放 2~4 把卡尺，每把都有
+    // measureRoi），编辑期间若选中态被换掉，「确定」就会把框提交到另一个节点且能通过校验，静默毁配方。
+    // 这两个字段钉住「这次编辑是从哪个工位的哪个节点发起的」，onRoiEdited 按它们提交，不看当前选中态
+    QString                     m_strRoiStation, m_strRoiNode;
     quint64                     m_nTotal = 0;
     QString                     m_strStatusBase;
+    // 20260904 ZJH 关窗自动存的目标文件（终审 C1）：空串表示内建缺省方案，存回 Solution::defaultPath()
+    QString                     m_strSolutionPath;
+    QString                     m_strStickyMsg;           // 20260904 ZJH 状态栏挂着的临时提示（空串 = 没有）
+    qint64                      m_nStickyUntilMs = 0;     // 该提示的截止时刻（epoch 毫秒），过期即不再追加
 };
 
 }

@@ -4,6 +4,7 @@
 #include "Logger.h"
 #include "Paths.h"
 #include <QCloseEvent>
+#include <QDateTime>   // 20260904 ZJH 终审 C3(b) 配套：状态栏临时提示按 epoch 毫秒计时
 #include <QDockWidget>
 #include <QHeaderView>
 #include <QMessageBox>
@@ -20,8 +21,8 @@
 namespace quartz::ui {
 
 MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
-                        const QVector<vision::PluginRecord>& records, QWidget* pParent)
-    : QMainWindow(pParent), m_solution(solution), m_registry(registry) {
+                        const QVector<vision::PluginRecord>& records, const QString& strSolutionPath, QWidget* pParent)
+    : QMainWindow(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
     setWindowTitle(QStringLiteral("Quartz"));
     resize(1280, 800);
 
@@ -94,6 +95,8 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     // 报告"声明顺序"一节写了为什么
     connect(m_pRail, &RailBar::stationSelected, this, &MainWindow::onStationSelected);
     connect(m_pRail, &RailBar::nodeSelected, this, &MainWindow::onNodeSelected);
+    // 20260904 ZJH 终审 C3(b)：窄栏在 ROI 编辑期间拒绝切换时发这一条，窗口负责把原因说给用户听
+    connect(m_pRail, &RailBar::selectionRefused, this, &MainWindow::onSelectionRefused);
     connect(m_pDrawer, &PropertyDrawer::roiEditRequested, this, &MainWindow::onRoiEditRequested);
     connect(m_pDrawer, &PropertyDrawer::buttonPressed, this, &MainWindow::onDrawerButton);
     // 20260904 ZJH paramCommitted 按 PropertyDrawer.h 的注释原文是"用它更新状态栏的脏标记"，直接接到
@@ -197,6 +200,15 @@ void MainWindow::onStationSelected(const QString& strStation) {
         if (it->pDisplay) {
             m_pRail->setNodes(strStation, it->pDisplay->nodes);
         }
+    } else {
+        // 20260904 ZJH 终审 C2：缓存未命中（这个工位自进程启动从没发布过记录——相机没起来、软触发还没来、
+        // bLoop=false 的回放还没开始）时必须**显式清空**，不能让两个控件保持原样。原实现没有这个 else 分支，
+        // 于是窄栏高亮已经是「工位2」、抽屉已经换成工位2 的节点，图像与检查项表却还在显示工位1 的零件、
+        // 实测值与合格/不合格——操作员据此判读就是「把一个错的测量当成对的看」。
+        // 两个控件各清各的：视图的帧与显示包归 HalconView::clear()（内部 redraw() 会 ClearWindow 涂黑），
+        // 检查项表给一份空表；窄栏节点链已由上面的 setNodeNames 播种成全灰，不用再动
+        m_pView->clear();
+        m_pChecks->setItems(QVector<abi::CheckItem>());
     }
 }
 
@@ -216,6 +228,11 @@ void MainWindow::onRoiEditRequested(const QString& strKey, const QString& strSha
     // 20260904 ZJH PropertyDrawer::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先记住是哪个参数键，
     // onRoiEdited 要用它把结果提交回方案（对应 PropertyDrawer::applyRoi 的第一个参数）
     m_strRoiKey = strKey;
+    // 20260904 ZJH 终审 C3(a)：连同「这个键属于哪个工位的哪个节点」一起钉住。抽屉此刻正显示着这个 Roi 行，
+    // 它的 station()/node() 就是发起编辑的那个节点；onRoiEdited 按这两个名字提交，不按提交那一刻的选中态——
+    // 同名键（两把卡尺都有 measureRoi）会让「提交到当前选中节点」既通过校验又写错节点，是不会报错的配方损坏
+    m_strRoiStation = m_pDrawer->station();
+    m_strRoiNode = m_pDrawer->node();
     // 20260904 ZJH 在动的图上画框没法对齐（简报原文）：没冻结就自动冻结一下——用户此刻是要精确圈一个区域，
     // 画面还在随工位节拍换底图，手柄会跟着图跳，根本拖不准。只在"还没冻结"时才动，避免对已经手动冻结的
     // 视图做多余的重复赋值
@@ -232,6 +249,11 @@ void MainWindow::onRoiEditRequested(const QString& strKey, const QString& strSha
         m_pDrawer->hide();   // 抽屉暂时让出画面：它和 ROI 手柄都在图像右侧区域，浮在上面会挡住正在拖的手柄
         m_pBtnRoiOk->show();
         m_pBtnRoiCancel->show();
+        // 20260904 ZJH 终审 C3(b)：编辑期间锁住窄栏的选中态。抽屉虽然被 hide() 了，窄栏却一直可点，用户
+        // 换个节点再点「确定」就会走进 C3 描述的串台路径；锁上之后 RailBar 会原地退回原选中行并发
+        // selectionRefused，由 onSelectionRefused 在状态栏说明「先确定或取消」。
+        // 只在真正进入编辑态时才锁——beginRoiEdit 同步失败的那条路径上 roiEditing() 为假，不该把窄栏锁死
+        m_pRail->setSelectionLocked(true);
     }
 }
 
@@ -239,11 +261,34 @@ void MainWindow::onRoiEdited(const QVariantMap& roi) {
     // 20260904 ZJH HalconView::roiEdited：用户点了「确定」按钮触发 endRoiEdit(true)。走与手改数值同一条提交
     // 通路——PropertyDrawer::applyRoi 内部转 commitFromEditor → PropertyModel::commit → Solution::setParam，
     // 钳制、拒绝、回显都在那一条线上，这里不重复处理；收尾把确定/取消按钮收起、抽屉换回来
-    m_pDrawer->applyRoi(m_strRoiKey, roi);
+    // 20260904 ZJH 终审 C3(a)：先把发起时钉住的三元组取出来，再清成员——下面的 showNode/applyRoi 都可能
+    // 再发信号绕回本类，成员必须在那之前就回到「没有进行中的 ROI 编辑」状态
+    const QString strKey = m_strRoiKey;
+    const QString strStation = m_strRoiStation;
+    const QString strNode = m_strRoiNode;
     m_strRoiKey.clear();
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
+    m_pRail->setSelectionLocked(false);   // 编辑结束，窄栏恢复可切换
     m_pBtnRoiOk->hide();
     m_pBtnRoiCancel->hide();
     m_pDrawer->show();
+    if (strKey.isEmpty()) {
+        // 20260904 ZJH 没有记录在案的编辑目标却收到了 roiEdited：理论不可能（beginRoiEdit 之前必然经过
+        // onRoiEditRequested）。宁可丢掉这次结果也不猜一个目标，猜错就是把框写进别的节点
+        QZ_LOGW("MainWindow", QStringLiteral("忽略 roiEdited：没有记录在案的 ROI 编辑目标"));
+        return;
+    }
+    // 20260904 ZJH 终审 C3(a) 的落点：提交必须打到「发起编辑时的那个节点」。实现选的是「先把抽屉指回
+    // 记住的节点，再走 applyRoi」，而不是在这里直接调 Solution::setParam——后者要在窗口里另开一条写通路，
+    // 把钳制回显、拒绝提示、Roi 摘要刷新、paramCommitted 全部重写一遍，「提交只有一条路」这条设计 §6.2 的
+    // 约束就破了。C3(b) 的窄栏锁生效时这两个名字与抽屉当前显示的节点本来就相同，这一支是给「将来有别的
+    // 代码路径改动了选中态」留的兜底，走到就记一条 Warn（正常操作不会出现）
+    if (m_pDrawer->station() != strStation || m_pDrawer->node() != strNode) {
+        QZ_LOGW("MainWindow", QStringLiteral("ROI 提交目标与抽屉当前节点不一致，按发起时的 %1/%2 提交").arg(strStation, strNode));
+        m_pDrawer->showNode(strStation, strNode);
+    }
+    m_pDrawer->applyRoi(strKey, roi);
 }
 
 void MainWindow::onRoiEditCancelled() {
@@ -252,9 +297,27 @@ void MainWindow::onRoiEditCancelled() {
     // 时发出。三种情况都只需要清掉正在编辑的键、把确定/取消按钮收起（本来就可能还没显示过，hide() 是 no-op）、
     // 抽屉还回来，不需要弹框——beginRoiEdit 内部已经用 QZ_LOGW 记过失败原因
     m_strRoiKey.clear();
+    // 20260904 ZJH 终审 C3：取消同样要把发起目标与窄栏锁一并解除，三个字段与锁必须同生共死，
+    // 否则一次失败的 beginRoiEdit 会把窄栏永久锁死（用户再也切不了工位/节点）
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
+    m_pRail->setSelectionLocked(false);
     m_pBtnRoiOk->hide();
     m_pBtnRoiCancel->hide();
     m_pDrawer->show();
+}
+
+void MainWindow::onSelectionRefused() {
+    // 20260904 ZJH 终审 C3(b)：窄栏拒绝了一次切换。用挂得住的提示（showStickyHint）而不是 showMessage 的
+    // 超时重载——后者会在下一条 onFlushed（≤100 ms）里被 updateStatusBar 顶掉，用户根本来不及看见
+    showStickyHint(QStringLiteral(" | 正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位/节点"), 4000);
+}
+
+void MainWindow::showStickyHint(const QString& strText, int nMs) {
+    // 20260904 ZJH 记下提示与截止时刻，立刻重刷一次状态栏让它当场出现；到期后 updateStatusBar 自然不再追加
+    m_strStickyMsg = strText;
+    m_nStickyUntilMs = QDateTime::currentMSecsSinceEpoch() + nMs;
+    updateStatusBar();
 }
 
 void MainWindow::onDrawerButton(const QString& strKey) {
@@ -367,15 +430,20 @@ void MainWindow::onToggleFreeze() {
 
 void MainWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
-    // 固定存回 Solution::defaultPath()——main.cpp 加载缺省方案时也是从这个路径读的，读写落在同一个路径上
+    // 存回**这份方案实际读进来的那个文件**（终审 C1）——原实现无条件写 Solution::defaultPath()，于是
+    // `quartz.exe --solution recipes/产线A.json` 改完关窗，改动一个字都没进产线A.json（丢改动），
+    // default.json 反而被整个换成产线A 的内容（覆盖另一份配方），一次操作两处静默损坏。
+    // m_strSolutionPath 由 main.cpp 把它自己算出来的加载路径原样传进来；空串 = 内建缺省方案，此时目标是
+    // defaultPath()，文件还不存在就顺手建出来（与原行为一致：内建缺省方案本来就该落到缺省路径上）
+    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
     if (m_solution.isDirty()) {
         QString strErr;
-        if (!m_solution.save(vision::Solution::defaultPath(), &strErr)) {
+        if (!m_solution.save(strSavePath, &strErr)) {
             // 20260904 ZJH 存失败不阻止退出（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满/网络盘断开/
             // 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定是不是要先处理好磁盘问题再重开
             QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
         } else {
-            QZ_LOGI("MainWindow", QStringLiteral("关窗前已保存方案到 %1").arg(vision::Solution::defaultPath()));
+            QZ_LOGI("MainWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
         }
     }
     pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
@@ -426,6 +494,9 @@ void MainWindow::updateStatusBar() {
     const StationCounters c = m_mapCounter.value(m_pRail->currentStation());
     QString strMsg = m_strStatusBase + QStringLiteral(" | 记录 %1 | 丢帧 %2 | 上轮 %3 ms").arg(m_nTotal).arg(c.nDropped).arg(c.nLastUs / 1000);
     if (m_solution.isDirty()) strMsg += QStringLiteral(" | ●");   // 20260904 ZJH 脏标记：方案有未保存的改动
+    // 20260904 ZJH 终审 C3(b) 配套：未过期的临时提示每次都跟着拼进去。QStatusBar::showMessage 的超时重载在
+    // 这里没用——本函数每 100 ms 就把整条状态栏重写一遍，临时消息活不到超时那一刻
+    if (!m_strStickyMsg.isEmpty() && QDateTime::currentMSecsSinceEpoch() < m_nStickyUntilMs) strMsg += m_strStickyMsg;
     statusBar()->showMessage(strMsg);
 }
 

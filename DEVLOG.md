@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 07:15 - 终审修复波 A：数据安全与选中一致性
+- **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`, `src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: 终审 C1/C2/C3——① C1 关窗自动存改存回方案实际加载的那个文件（`MainWindow` 新增构造参数 `strSolutionPath`，main.cpp 传它自己算的加载路径；空串=内建缺省方案仍存 `defaultPath()`），原实现无条件写 `defaultPath()` 会同时丢掉 `--solution` 方案的改动并覆盖 `default.json`；② C2 `onStationSelected` 补 else 分支，缓存未命中时调新增的 `HalconView::clear()`（清帧/显示包/图幅/可视矩形并涂黑窗口）+ `CheckItemPanel::setItems({})`，不再让新工位显示上一个工位的图与检查项；③ C3 记住 ROI 编辑发起时的工位/节点/键，`onRoiEdited` 按记住的目标提交（必要时先把抽屉指回该节点，仍走 applyRoi 单一通路），并新增 `RailBar::setSelectionLocked` 在编辑期间拒绝窄栏切换（原地退回选中行 + `selectionRefused` 信号 + 状态栏可持续提示 `showStickyHint`）
+- **关联功能**: 运行画面（S1 设计 §6.1–6.5，终审 C1/C2/C3）
+
 ### 06:47 - S1-b 收尾：验收记录与文档同步
 - **修改文件**: `docs/验收记录-S1b.md`, `README.md`, `HANDOFF.md`, `src/09界面/README.md`
 - **修改类型**: 新增 / 修改

@@ -75,6 +75,20 @@ void HalconView::showRecord(const RecordView& view) {
     redraw();
 }
 
+void HalconView::clear() {
+    // 20260904 ZJH 终审 C2：把「正在显示的这一帧」整套状态归零。四个字段必须一起清，缺一个都会留下假象：
+    // m_pFrame 是底图（redraw() 看它为空就 ClearWindow 涂黑），m_pDisplay 是叠加图元（不清就会把旧工位的
+    // 轮廓画在黑底上），m_nImgW/H 是图幅（不清则下一张同幅图到达时 showRecord 的「图幅变了才 fit」判断
+    // 不成立、沿用上一个工位的缩放矩形），m_bPartValid 让下一次 applyPart 重新走 fitToWindow。
+    // 释放 m_pFrame 同时把那一块相机池块还给池子——界面持帧账要求视图只钉住"当前正在看的那一帧"
+    m_pFrame.reset();
+    m_pDisplay.reset();
+    m_nImgW = 0;
+    m_nImgH = 0;
+    m_bPartValid = false;
+    redraw();
+}
+
 void HalconView::setNodeFilter(const QString& strNode) {
     // 20260904 ZJH 立刻重画：切换选中节点时叠加图元的过滤要马上反映，不等下一帧——工位可能已经停了，下一帧
     // 遥遥无期，用户点了节点树没反应会以为是卡住了

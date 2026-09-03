@@ -132,7 +132,11 @@ int main(int argc, char* argv[]) {
     // assembler.stationNames()——窗口自己持 solution/registry 的引用，工位名从 solution.stations 按
     // strExecutor=="local" 现取，状态栏的算子清单从 m_registry.typeNames() 现取，两份原来在这里算好再拷进去的
     // QStringList 快照就不需要了
-    quartz::ui::MainWindow window(solution, registry, host.records());
+    // 20260904 ZJH 终审 C1：把上面算出来的 strSolutionPath 原样交给窗口当「关窗自动存的目标文件」。
+    // 窗口原来无条件存回 Solution::defaultPath()，于是 --solution 打开的方案改了也不落回原文件，
+    // 反倒把 default.json 覆盖成另一份配方。这里传的就是 load() 用的那个路径，读写落在同一个文件上；
+    // 空串（内建缺省方案）时窗口自己退回 defaultPath()，与原行为一致
+    quartz::ui::MainWindow window(solution, registry, host.records(), strSolutionPath);
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::MainWindow::onFlushed);
     if (!assembler.startAll(&strErr)) {

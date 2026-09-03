@@ -29,6 +29,14 @@ void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
     pItem->setToolTip(strText);
 }
 
+// 20260904 ZJH 终审 C3(b)：把列表的当前行原地退回到 strName 那一行。整段包 QSignalBlocker——退回本身是
+// 程序化操作，不能再触发一遍 currentRowChanged（否则就是无穷递归）。找不到这个名字（空串，或该行已不在
+// 表里）时 setCurrentItem(nullptr) 清空选中，不去猜一个别的行：宁可没有选中，也不要选中一个错的
+void restoreCurrentRow(QListWidget* pList, const QString& strName) {
+    const QSignalBlocker blocker(pList);
+    pList->setCurrentItem(findItemByName(pList, strName));
+}
+
 }   // namespace
 
 RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
@@ -55,6 +63,13 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
         if (nRow < 0) return;   // 20260904 ZJH 防御性跳过：clear() 等操作理论上可能带来的 -1 过渡态，不当成"选中了第 -1 行"处理
         QListWidgetItem* pItem = m_pStations->item(nRow);
         if (!pItem) return;
+        if (m_bSelectionLocked) {
+            // 20260904 ZJH 终审 C3(b)：ROI 编辑期间拒绝换工位。必须在下面清 m_strNode/m_pNodes 之前拦下——
+            // 那两句是不可逆的（节点列表清掉就得等下一次播种才回来），拦晚了即使不发信号，窄栏也已经被毁了
+            restoreCurrentRow(m_pStations, m_strStation);
+            emit selectionRefused();
+            return;
+        }
         m_strStation = pItem->data(Qt::UserRole).toString();   // 原始工位名（不含圆点/计数装饰）
         m_strNode.clear();
         m_pNodes->clear();
@@ -66,6 +81,11 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
         if (nRow < 0) return;
         QListWidgetItem* pItem = m_pNodes->item(nRow);
         if (!pItem) return;
+        if (m_bSelectionLocked) {
+            restoreCurrentRow(m_pNodes, m_strNode);   // 20260904 ZJH 终审 C3(b)：同上，ROI 编辑期间拒绝换节点
+            emit selectionRefused();
+            return;
+        }
         m_strNode = pItem->data(Qt::UserRole).toString();
         emit nodeSelected(m_strStation, m_strNode);
     });

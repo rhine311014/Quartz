@@ -22,6 +22,10 @@ public:
 
     // 20260904 ZJH 节流器每 100 ms 给一条：冻结时只更新叠加与内部状态、不换底图；view.pFrame 可能为空（桥的在途上限）
     void showRecord(const RecordView& view);
+    // 20260904 ZJH 终审 C2：丢掉当前帧与显示包并把窗口涂黑。切到一个还没出过记录的工位时必须显式调它——
+    // 否则视图会一直显示上一个工位的零件与叠加，而窄栏/抽屉已经换成了新工位，操作员会把旧工位的画面
+    // 当成新工位的实况读。顺带释放那一块相机池块（持帧账，见 src/07适配层/README.md）
+    void clear();
     void setNodeFilter(const QString& strNode);   // 空串 = 显示全部节点的图元
     void setFrozen(bool bFrozen);
     bool frozen() const { return m_bFrozen; }
