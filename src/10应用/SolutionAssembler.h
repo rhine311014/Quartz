@@ -26,7 +26,8 @@ public:
     bool build(const vision::Solution& solution, const vision::SimCameraConfig& camTemplate, QString* pErr);
     // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳。方案侧 setParam 校验修正过之后要有人把值转给对应工位的运行实例，
     // 否则「属性表改值 → 下一轮生效」这条链在装配层断掉，界面只能自己去持 StationRunner*，绕过分层。
-    // build() 成功之后调一次；solution 必须比本装配器活得久（回调裸捕获 this，本装配器也必须比 solution 活得久）
+    // build() 成功之后调一次。生命周期只有一个方向的要求（定向复审）：本类**不保存** Solution 引用，只把一个
+    // 裸捕获 this 的回调装进 solution，所以**装配器必须比 solution 活得久**——声明顺序上装配器排在方案之前
     void bindSolution(vision::Solution& solution);
     bool startAll(QString* pErr);   // 20260903 ZJH 先起工位再起相机取流：帧不会丢进没人消费的队列
     void stopAll();                 // 20260903 ZJH 先停相机（源）再停工位

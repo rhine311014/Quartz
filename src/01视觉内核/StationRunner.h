@@ -40,7 +40,8 @@ struct StationStats {
 // 20260903 ZJH 终审建议 4：stop() 拿到 Terminated（工作线程被 TerminateThread 强杀）就置 m_bPoisoned。被杀的
 // 线程可能正持着 m_mutex（runOne 的统计段、publish 的取回调段都在锁内），那把锁永远不会被释放，此后任何取锁的
 // 成员都会永久死锁。所以中毒之后：start/setParam 直接返回 false 并说明「工位已被强制终止，需重启进程」，
-// softTrigger 返回 false，stats() 返回全零且**不取锁**——报错比死锁强得多
+// softTrigger 返回 false，setPublisher/setTriggerFn 直接返回（这个工位再也不会跑，换回调没有意义，更不该把装配层
+// 的逐工位换回调挂死），stats() 返回全零且**不取锁**——报错比死锁强得多
 class StationRunner {
 public:
     using TriggerFn = std::function<bool()>;   // 20260903 ZJH Software 模式：让相机发一次软触发

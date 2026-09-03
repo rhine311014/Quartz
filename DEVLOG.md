@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:45 - 复审残留：声明顺序与守卫
+- **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/tests/TestSolution.cpp`
+- **修改类型**: 修改
+- **修改内容**: 定向复审残留四条——① I4 引入的生命周期倒置：`bindSolution` 把裸捕获装配器 this 的回调存进 `Solution`，装配器必须比方案后死，故把 `SolutionAssembler` 的声明提到 `Solution` 之前（界面：桥 → 装配器 → 方案 → 窗口；无头：tally → 装配器 → 方案），两处各写明顺序理由；② `SolutionAssembler.h` 里自相矛盾的契约文字改成唯一成立的那个方向（本类不保存 Solution 引用，只要求装配器比 solution 活得久）；③ poisoned 守卫补全 `setPublisher`/`setTriggerFn`（否则一个中毒工位能把装配层的逐工位换回调挂死），头文件契约同步列出；④ 终审 M11：`TestSolution` 三个临时 `.json` 改用 `FileGuard` 作用域守卫（与 `TestHeadless` 的 `RootGuard` 同思路），中途 REQUIRE 失败也不会在 `%TEMP%` 留残留。零警告，99 项全绿
+- **关联功能**: S0-b3 终审修复波定向复审残留
+
 ### 15:25 - 终审修复波记录与状态同步
 - **修改文件**: `docs/验收记录-S0b3.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`
 - **修改类型**: 修改

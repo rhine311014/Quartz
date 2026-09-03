@@ -20,6 +20,9 @@ ToolRegistry& templateRegistry() {
     if (!s_bLoaded) { PluginHost host; host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry); s_bLoaded = true; }
     return s_registry;
 }
+// 20260903 ZJH 终审 M11：临时 .json 原来只靠用例末尾的 QFile::remove 清理，中途任何 REQUIRE 失败都会直接跳出，
+// %TEMP% 里就留下 quartz_solution_*.json。改用与 TestHeadless 的 RootGuard 同一个思路：作用域守卫，析构必删
+struct FileGuard { QString strPath; ~FileGuard() { QFile::remove(strPath); } };
 QString tempFile(const char* szTag) {
     return QDir::tempPath() + QStringLiteral("/quartz_solution_") + QLatin1String(szTag) + QLatin1Char('_') + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".json");
 }
@@ -49,6 +52,7 @@ TEST_CASE("Solution: load(save()) 恒等且四层未知键保留") {
     CHECK(s.stations[0].flow.extra.value("layout").toString() == "grid");
     CHECK(s.stations[0].flow.nodes[0].extra.value("color").toString() == "red");
     const QString strPath = tempFile("rt");
+    FileGuard guardPath{strPath};
     REQUIRE(s.save(strPath, &strErr));
     Solution back;
     REQUIRE(back.load(strPath, &strErr));
@@ -56,7 +60,6 @@ TEST_CASE("Solution: load(save()) 恒等且四层未知键保留") {
     const QJsonObject o = back.toJson();
     CHECK(o.value("site").toString() == "车间A");
     CHECK(o.value("stations").toArray().at(0).toObject().value("operatorNote").toString() == "keep");
-    QFile::remove(strPath);
 }
 
 TEST_CASE("Solution: setParam 校验修正回显、拒绝未知工位/节点/键、回调与脏标记") {
@@ -83,9 +86,9 @@ TEST_CASE("Solution: setParam 校验修正回显、拒绝未知工位/节点/键
     CHECK(strErr.contains("没有参数"));
     CHECK(seen.nCalls == 1);                                                 // 被拒绝的不回调
     const QString strPath = tempFile("dirty");
+    FileGuard guardPath{strPath};
     REQUIRE(s.save(strPath, &strErr));
     CHECK_FALSE(s.isDirty());                                                // 存过就不脏
-    QFile::remove(strPath);
 }
 
 TEST_CASE("Solution: 缺省方案通过校验并能实例化") {
@@ -114,10 +117,10 @@ TEST_CASE("Solution: 空方案往返；文件缺失与 JSON 损坏报错；工�
     CHECK_FALSE(back.load(QDir::tempPath() + "/quartz_no_such_solution.json", &strErr));
     CHECK(strErr.contains("打不开"));
     const QString strBad = tempFile("bad");
+    FileGuard guardBad{strBad};
     { QFile f(strBad); REQUIRE(f.open(QIODevice::WriteOnly)); f.write("{ not json"); }
     CHECK_FALSE(back.load(strBad, &strErr));
     CHECK(strErr.contains("无效"));
-    QFile::remove(strBad);
     Solution dup;
     CHECK_FALSE(dup.fromJson(QJsonDocument::fromJson(R"({"stations":[{"name":"x","flow":{}},{"name":"x","flow":{}}]})").object(), &strErr));
     CHECK(strErr.contains("重复"));

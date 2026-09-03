@@ -103,8 +103,10 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
 }
 
 bool StationRunner::isRunning() const { return m_bRunning.load(); }
-void StationRunner::setPublisher(RecordPublisher fn) { QMutexLocker locker(&m_mutex); m_publisher = std::move(fn); }
-void StationRunner::setTriggerFn(TriggerFn fn) { QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
+// 20260903 ZJH 定向复审：这两个也要过中毒闸。被强杀的线程可能正持着 m_mutex，而 SolutionAssembler::setPublisher
+// 会挨个工位调过来——一个中毒工位就能把整条装配层的换回调挂死。中毒后静默返回：反正这个工位再也不会跑了
+void StationRunner::setPublisher(RecordPublisher fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_publisher = std::move(fn); }
+void StationRunner::setTriggerFn(TriggerFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
 
 bool StationRunner::softTrigger() {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）

@@ -90,6 +90,11 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     }
     out << "tools: " << registry.typeNames().join(QLatin1Char(',')) << "\n";
 
+    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：tally → 装配器 → 方案；逆序析构正好反过来——
+    // 方案先死（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），装配器随后（工位线程在这里停下），
+    // tally 垫底（工位线程的发布回调里要取 tally.mutex）。两者的构造都不依赖方案，提前到这里没有代价
+    Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
+    SolutionAssembler assembler(registry);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
     if (!opt.strSolution.isEmpty()) {
@@ -113,11 +118,6 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     SimCameraConfig camTemplate;
     camTemplate.nWidth = opt.nWidth; camTemplate.nHeight = opt.nHeight; camTemplate.dFps = opt.dFps;
     camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;   // 20260903 ZJH 一台相机可能喂多条队列
-    // 20260903 ZJH 终审 I2：tally 必须声明在 assembler **之前**。作用域逆序析构，tally 排在后面就会先死，而 assembler
-    // 还拥有着可能正在调发布回调（回调里 tally.add 要取 tally.mutex）的工位线程——那是往已释放的互斥量上加锁。
-    // 现在靠声明顺序保证「工位先停、tally 后死」，此后谁在 setPublisher 与 stopAll 之间加提前 return 都自动安全
-    Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
-    SolutionAssembler assembler(registry);
     if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
     // 20260903 ZJH 终审 I4：无头模式没有属性表，这一跳挂上去也不会有人触发；照样调，是为了让两条路径（界面与无头）
     // 的装配步骤逐字一致——以后谁改其中一条，另一条的差异一眼可见，不会出现「只在界面里才接得上的链」

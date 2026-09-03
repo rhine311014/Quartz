@@ -88,6 +88,12 @@ int main(int argc, char* argv[]) {
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     host.loadAll(Paths::pluginsTools(), registry);
+    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：桥 → 装配器 → 方案 → 窗口；逆序析构正好反过来——
+    // 窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），再是装配器（工位线程在这里
+    // 停下），桥垫底（工位线程的发布回调裸捕获桥）。装配器的构造只要 registry，提前到这里没有别的代价；谁调整这几行
+    // 都必须保持这个顺序，否则析构期就是 UAF
+    quartz::ui::SignalBridge bridge;
+    quartz::app::SolutionAssembler assembler(registry);
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
@@ -106,10 +112,6 @@ int main(int argc, char* argv[]) {
                             .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);
     quartz::vision::SimCameraConfig camTemplate;
     camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
-    // 20260903 ZJH 终审 I2：桥必须声明在装配器**之前**。作用域逆序析构，桥排在后面就会先死，而装配器还拥有着可能
-    // 正在调 publisher() 回调的工位线程——那是写已析构 QObject 的 UAF。声明顺序换一下，此后谁再加提前 return 都自动安全
-    quartz::ui::SignalBridge bridge;
-    quartz::app::SolutionAssembler assembler(registry);
     if (!assembler.build(solution, camTemplate, &strErr)) {
         // 20260903 ZJH 终审 I1：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
         // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
