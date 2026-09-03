@@ -146,6 +146,9 @@ TEST_CASE("SimCamera: 特征读写与软触发") {
     CHECK(cam.poolStats().nUsed == 0);
 }
 
+// 20260903 ZJH 终审 C1：本用例走的就是「帧比相机活得久」这条保活路径，它的正确性依赖 abi::Frame 里
+// pKeepAlive 声明在 hoImage **之前**——成员逆序析构，池必须比引用它内存的 HImage 后死。谁「整理」结构体时
+// 把这两行换回去，这里读到的就是已经 delete[] 掉的 arena（x86 上多半照样跑过，所以别指望本用例报错）
 TEST_CASE("SimCamera: 相机先析构，帧仍持有像素（abi v2 帧持池）") {
     REQUIRE(HalconEngine::init(nullptr));
     FramePtr pHeld;
@@ -154,13 +157,16 @@ TEST_CASE("SimCamera: 相机先析构，帧仍持有像素（abi v2 帧持池）
         QString strErr;
         REQUIRE(cam.open("SimD", &strErr));
         QMutex mutex;
+        // 20260903 ZJH 终审 I7：主线程不能裸读 pHeld 等它就位——shared_ptr 是指针加控制块两个字，非原子，
+        // 与相机工作线程的写并发就是数据竞争（UB）。另开一个 atomic<bool> 在锁内置位、主线程只轮询它
+        std::atomic<bool> bGot{false};
         REQUIRE(cam.startGrab([&](const RawFrame& raw) {
             FramePtr p = buildFrame(raw, cam.pool(), "SimD", TriggerSource::Continuous, nullptr);
             QMutexLocker locker(&mutex);
-            if (p && !pHeld) pHeld = p;                        // 20260903 ZJH 只留第一帧，其余随即归池
+            if (p && !pHeld) { pHeld = p; bGot.store(true); }   // 20260903 ZJH 只留第一帧，其余随即归池
         }, &strErr));
-        for (int i = 0; i < 50 && !pHeld; ++i) QThread::msleep(10);
-        cam.stopGrab();
+        for (int i = 0; i < 50 && !bGot.load(); ++i) QThread::msleep(10);
+        cam.stopGrab();                                        // 20260903 ZJH 停流之后工作线程不再碰 pHeld，下面主线程独占，读它安全
         REQUIRE(pHeld);
         CHECK(cam.poolStats().nUsed == 1);
     }                                                          // 相机死了，池被帧持住

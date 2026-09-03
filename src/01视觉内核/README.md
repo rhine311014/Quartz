@@ -7,7 +7,7 @@
 | 文件 | 放什么 |
 |---|---|
 | `AbiExport.h` | `QUARTZ_ABI_API` 导出宏（S0-b2 已落地） |
-| `Frame.h` | 不可变帧：帧号、时间戳、件号、相机名、触发来源、HImage；`FramePtr` |
+| `Frame.h` | 不可变帧：帧号、时间戳、件号、相机名、触发来源、`pKeepAlive`（持住像素所在的池）、HImage；`FramePtr`。**`pKeepAlive` 必须声明在 `hoImage` 之前**（成员逆序析构，池要比引用它内存的 HImage 后死），别调换；算子把 `frame()->hoImage` 拷出去且寿命超过 `FramePtr` 时，必须同时持住 `pKeepAlive` 或先 `CopyImage()` 深拷贝 |
 | `ITool.h` | 算子唯一接口；虚函数只准尾部追加 |
 | `ParamSpec.h` | 参数静态声明：键、显示名、层级、分组、类型、范围、枚举、显示条件、奇数约束 |
 | `ParamSet.h/.cpp` | 校验后的参数值集 |

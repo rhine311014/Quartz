@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:07 - Frame 成员顺序保证保活
+- **修改文件**: `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/README.md`, `src/tests/TestSimCamera.cpp`
+- **修改类型**: 修改
+- **修改内容**: 终审 C1——`pKeepAlive` 移到 `hoImage` 之前声明：成员逆序析构，池排在后面就会先死，`~Frame()` 里 arena 被 `delete[]` 之后 HALCON 才拿悬空 pData 调 `clearProc`，另一个活池的 arena 复用到这段地址时 `owns()` 会误判并把别人正在用的块二次借出；`kAbiVersion` 保持 2（v2 未推送、无第三方插件编过），`ToolPluginAbi.h` 的 v2 说明补一行布局意图，`Frame.h` 与内核 README 写明「顺序有意义」与算子拷 HImage 出去要持池的契约；终审 I7——保活用例主线程改轮询锁内置位的 `atomic<bool>`，不再裸读 `shared_ptr`。干净重编（插件 DLL 内嵌 Frame 布局）零警告，98 项全绿
+- **关联功能**: abi v2 帧与池生命周期（S0-b3 终审修复波 A）
+
 ### 14:37 - 补齐两目录 README 标记
 - **修改文件**: `src/01视觉内核/README.md`, `src/07适配层/README.md`
 - **修改类型**: 修改

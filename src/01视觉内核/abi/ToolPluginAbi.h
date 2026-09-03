@@ -11,6 +11,8 @@ class IToolRegistry;   // Task 2 定义
 
 // 20260903 ZJH v2（S0-b3）：ToolStatus 追加 Aborted；Frame 加 pKeepAlive；RunContext 加 strStation/nRunSeq/nDeadlineUs；
 // ToolContext 改由 RunContext 构造并加 nNodeIndex。任何契约改动即 +1，主程序要求严格相等
+// 20260903 ZJH v2 布局意图（终审 C1）：Frame 里 pKeepAlive 声明在 hoImage 之前，池要比引用它内存的 HImage 后析构；
+// 这是同一版本内的定案（v2 尚未推送、仓库外没有第三方插件编过 v2），故 kAbiVersion 不再动，但改回去就是布局变更
 inline constexpr quint32 kAbiVersion = 2;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
