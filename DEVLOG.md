@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 07:53 - ROI 二次编辑与收尾解冻
+- **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`
+- **修改类型**: 修改
+- **修改内容**: Ruling 15 三项——① `onRoiEditRequested` 把「记住工位/节点/键」与自动冻结一并移到 `beginRoiEdit` 之后的 `roiEditing()` 块内（`beginRoiEdit` 首句会同步取消上一次编辑并清空这三个字段，先赋值会被自己清掉，编辑期再点一次「在图上编辑」时「确定」会静默丢框）；② 新增 `m_bRoiAutoFroze` 标志与 `unfreezeAfterRoi()`，`onRoiEdited`/`onRoiEditCancelled` 各调一次，把本流程自动加的冻结还回去并同步按钮态（用户自己先按下的冻结不动），避免 ROI 结束后整块画面连叠加一起冻死；③ sticky 状态栏提示改配单次 `QTimer` 成员自清（新提示 `start()` 重启计时，不叠回调），工位停止发布记录后陈旧提示不再永久挂着
+- **关联功能**: 运行画面（S1 设计 §6.1，Ruling 15）
+
 ### 07:36 - 切工位自动解除冻结
 - **修改文件**: `src/09界面/运行画面/MainWindow.cpp`
 - **修改类型**: 修改

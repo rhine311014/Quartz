@@ -12,6 +12,7 @@
 #include <QVector>
 
 class QPushButton;
+class QTimer;
 
 namespace quartz::ui {
 
@@ -58,6 +59,8 @@ private:
     // （每工位 ≤10 次/秒）末尾用无超时的 showMessage 重刷整条状态栏，QStatusBar 的临时消息立刻被顶掉。
     // 改成把提示连同截止时刻记进成员，由 updateStatusBar() 每次拼串时追加，到点自然消失
     void showStickyHint(const QString& strText, int nMs);
+    // 20260904 ZJH Ruling 15 ②：把 ROI 流程自动加的那次冻结还回去（用户自己按下的冻结不动）
+    void unfreezeAfterRoi();
     // 20260904 ZJH 把当前帧写成参考图并递增 trainRequest（设计 §6.4）。pRefPath 出参回传写出去的参考图
     // 绝对路径（终审 I1：成功弹框要点名到文件，光说"成功了"操作员还得自己去文件管理器里翻）
     bool trainCurrentNode(QString* pErr, QString* pRefPath = nullptr);
@@ -85,6 +88,9 @@ private:
     QString                     m_strSolutionPath;
     QString                     m_strStickyMsg;           // 20260904 ZJH 状态栏挂着的临时提示（空串 = 没有）
     qint64                      m_nStickyUntilMs = 0;     // 该提示的截止时刻（epoch 毫秒），过期即不再追加
+    // 20260904 ZJH Ruling 15 ②：真 = 当前这次 ROI 编辑的冻结是本流程自动加的，收尾时该由本流程解开
+    bool                        m_bRoiAutoFroze = false;
+    QTimer*                     m_pStickyTimer = nullptr;   // 20260904 ZJH Ruling 15 ③：单次定时器，到点清掉 sticky 提示
 };
 
 }

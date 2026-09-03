@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QStatusBar>
+#include <QTimer>   // 20260904 ZJH Ruling 15 ③：sticky 提示的自清定时器
 #include <QTableWidget>
 #include <algorithm>
 
@@ -139,6 +140,15 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     // 20260904 ZJH 构造完就把悬浮部件摆到正确位置，不等第一次 resizeEvent——顶层窗口 resize() 在 show() 之前
     // 调不保证同步派发 QResizeEvent，且此刻 m_pView 等部件都已建好，直接算一次更省事、更不会闪一下错误位置
     layoutOverlayWidgets();
+
+    // 20260904 ZJH Ruling 15 ③：sticky 提示的自清定时器。以 this 为父随窗口一起销毁；单次触发，showStickyHint
+    // 每次 start() 都重新计时；回调只清文本再刷一次状态栏——不碰 m_nStickyUntilMs 的判据，两道各自独立成立
+    m_pStickyTimer = new QTimer(this);
+    m_pStickyTimer->setSingleShot(true);
+    connect(m_pStickyTimer, &QTimer::timeout, this, [this]() {
+        m_strStickyMsg.clear();
+        updateStatusBar();
+    });
 }
 
 void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
@@ -234,27 +244,34 @@ void MainWindow::onNodeSelected(const QString& strStation, const QString& strNod
 }
 
 void MainWindow::onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
-    // 20260904 ZJH PropertyDrawer::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先记住是哪个参数键，
-    // onRoiEdited 要用它把结果提交回方案（对应 PropertyDrawer::applyRoi 的第一个参数）
-    m_strRoiKey = strKey;
-    // 20260904 ZJH 终审 C3(a)：连同「这个键属于哪个工位的哪个节点」一起钉住。抽屉此刻正显示着这个 Roi 行，
-    // 它的 station()/node() 就是发起编辑的那个节点；onRoiEdited 按这两个名字提交，不按提交那一刻的选中态——
-    // 同名键（两把卡尺都有 measureRoi）会让「提交到当前选中节点」既通过校验又写错节点，是不会报错的配方损坏
-    m_strRoiStation = m_pDrawer->station();
-    m_strRoiNode = m_pDrawer->node();
-    // 20260904 ZJH 在动的图上画框没法对齐（简报原文）：没冻结就自动冻结一下——用户此刻是要精确圈一个区域，
-    // 画面还在随工位节拍换底图，手柄会跟着图跳，根本拖不准。只在"还没冻结"时才动，避免对已经手动冻结的
-    // 视图做多余的重复赋值
-    if (!m_pView->frozen()) {
-        m_pBtnFreeze->setChecked(true);   // 20260904 ZJH 程序化 setChecked 不发 clicked()，不会绕一圈触发 onToggleFreeze
-        m_pView->setFrozen(true);
-    }
+    // 20260904 ZJH PropertyDrawer::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先把 drawing object 挂上去，
+    // 记住编辑目标与自动冻结都排在它之后——理由见下面 if 块里的注释（Ruling 15 ①）
     m_pView->beginRoiEdit(strShape, roi);
     // 20260904 ZJH 只在真正进入编辑态时才让出画面、亮出确定/取消——beginRoiEdit 可能同步失败（窗口未就绪 /
     // ROI JSON 缺键 / HALCON 异常）并同步 emit roiEditCancelled()，那种情况 onRoiEditCancelled 已经在这一句
     // 调用内部跑完（清键、把抽屉 show() 回来），如果这里不加判断、无条件 hide() 抽屉，就会把它刚做完的事
     // 原地撤销一遍——这是本任务自查发现的一处时序坑，借这次改 ROI 按钮的机会一并修掉，不是新引入的分支
     if (m_pView->roiEditing()) {
+        // 20260904 ZJH Ruling 15 ①：这三个字段必须在 beginRoiEdit **之后**才赋值。beginRoiEdit 第一句就是
+        // `if (m_pDrawing) endRoiEdit(false);`，它会同步走到 onRoiEditCancelled 把这三个字段清空——先赋值就会
+        // 被自己清掉。可达路径：编辑期间抽屉虽被 hide()，「属性 ☰」能把它叫回来，再点一次「在图上编辑」就是这条。
+        // 字段被清空后「确定」会撞上 onRoiEdited 的空键提前返回，用户只得到一行日志，画好的框静默丢失
+        m_strRoiKey = strKey;
+        // 20260904 ZJH 终审 C3(a)：连同「这个键属于哪个工位的哪个节点」一起钉住。抽屉此刻正显示着这个 Roi 行，
+        // 它的 station()/node() 就是发起编辑的那个节点；onRoiEdited 按这两个名字提交，不按提交那一刻的选中态——
+        // 同名键（两把卡尺都有 measureRoi）会让「提交到当前选中节点」既通过校验又写错节点，是不会报错的配方损坏
+        m_strRoiStation = m_pDrawer->station();
+        m_strRoiNode = m_pDrawer->node();
+        // 20260904 ZJH 在动的图上画框没法对齐（简报原文）：没冻结就自动冻结一下——用户此刻是要精确圈一个区域，
+        // 画面还在随工位节拍换底图，手柄会跟着图跳，根本拖不准。同样排在 beginRoiEdit 之后（Ruling 15 ①/②）：
+        // 上一次编辑被同步取消时 onRoiEditCancelled 会解除本流程加的冻结，先冻就会被那一步撤销，第二次编辑
+        // 反而落在活动画面上。m_bRoiAutoFroze 记住「这次冻结是本流程加的」，编辑结束才知道该不该解——
+        // 用户自己先按下的冻结不属于本流程，收尾时不能替他解开
+        if (!m_pView->frozen()) {
+            m_pBtnFreeze->setChecked(true);   // 20260904 ZJH 程序化 setChecked 不发 clicked()，不会绕一圈触发 onToggleFreeze
+            m_pView->setFrozen(true);
+            m_bRoiAutoFroze = true;
+        }
         m_pDrawer->hide();   // 抽屉暂时让出画面：它和 ROI 手柄都在图像右侧区域，浮在上面会挡住正在拖的手柄
         m_pBtnRoiOk->show();
         m_pBtnRoiCancel->show();
@@ -279,6 +296,7 @@ void MainWindow::onRoiEdited(const QVariantMap& roi) {
     m_strRoiStation.clear();
     m_strRoiNode.clear();
     m_pRail->setSelectionLocked(false);   // 编辑结束，窄栏恢复可切换
+    unfreezeAfterRoi();                   // 20260904 ZJH Ruling 15 ②：本流程加的冻结在这里还回去
     m_pBtnRoiOk->hide();
     m_pBtnRoiCancel->hide();
     m_pDrawer->show();
@@ -311,6 +329,7 @@ void MainWindow::onRoiEditCancelled() {
     m_strRoiStation.clear();
     m_strRoiNode.clear();
     m_pRail->setSelectionLocked(false);
+    unfreezeAfterRoi();                   // 20260904 ZJH Ruling 15 ②：本流程加的冻结在这里还回去
     m_pBtnRoiOk->hide();
     m_pBtnRoiCancel->hide();
     m_pDrawer->show();
@@ -327,6 +346,23 @@ void MainWindow::showStickyHint(const QString& strText, int nMs) {
     m_strStickyMsg = strText;
     m_nStickyUntilMs = QDateTime::currentMSecsSinceEpoch() + nMs;
     updateStatusBar();
+    // 20260904 ZJH Ruling 15 ③：给提示配一个自清定时器。原来它只被下一次 updateStatusBar() 挤掉，而那个函数
+    // 只由 onFlushed / paramCommitted 驱动——工位停止发布记录（回放放完、相机断线、工位停机）之后就再没人调，
+    // 陈旧提示会一直挂在状态栏上。定时器是单次的成员而不是自由函数 QTimer::singleShot：新提示直接 start() 重启
+    // 计时，不会叠出好几个先后到期的回调（旧的那个会把新提示提前抹掉）
+    m_pStickyTimer->start(nMs);
+}
+
+void MainWindow::unfreezeAfterRoi() {
+    // 20260904 ZJH Ruling 15 ②：ROI 编辑收尾时把「本流程自动加的冻结」还回去，与 Ruling 14 的切工位解冻同款。
+    // 不还的话画面在编辑结束后仍然是死的：终审 I3 之后底图与叠加一起冻住，整块图像区一动不动，唯一线索是
+    // 右上角那个按下去的「冻结」按钮——这是走查里最像「软件卡死」的一刻。
+    // 只解本流程加的那一次：用户在点「在图上编辑」之前自己就按下了冻结时 m_bRoiAutoFroze 为假，那是他的选择，
+    // 不替他解开。标志位用完即清，下一次编辑重新判断
+    if (!m_bRoiAutoFroze) return;
+    m_bRoiAutoFroze = false;
+    m_pView->setFrozen(false);
+    m_pBtnFreeze->setChecked(false);   // 20260904 ZJH 按钮态跟着改：界面不能在模式上说谎（同 Ruling 14）
 }
 
 void MainWindow::onDrawerButton(const QString& strKey) {
