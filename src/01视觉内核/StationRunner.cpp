@@ -185,6 +185,8 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rc.pStop = &m_bStop;
     rc.strStation = m_def.strName;
     rc.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
+    // 20260903 ZJH S1：节拍预算进截止时间（S0-b3 终审 M2 的生产写入方）。0 = 不限，引擎与算子都按 nDeadlineUs > 0 判断
+    rc.nDeadlineUs = m_def.nBudgetMs > 0 ? foundation::nowUs() + static_cast<qint64>(m_def.nBudgetMs) * 1000 : 0;
     RunRecord rec;
     rec.strStation = m_def.strName;
     rec.nRunSeq = rc.nRunSeq;

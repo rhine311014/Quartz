@@ -30,6 +30,8 @@ abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
     for (int nLeft = m_params.delayMs(); nLeft > 0; nLeft -= 10) {
         // 20260903 ZJH 协作停止返回 Aborted：引擎记「本轮被停止」，不是 NG（abi v2）
         if (ctx.stopRequested()) { ctx.strError = QStringLiteral("stop requested"); return abi::ToolStatus::Aborted; }
+        // 20260903 ZJH 节拍预算到了返回 Timeout（S1）：这是 S1 五个算子长循环的范例——过期就收手，别把工位拖过节拍
+        if (ctx.deadlinePassed()) { ctx.strError = QStringLiteral("deadline passed"); return abi::ToolStatus::Timeout; }
         QThread::msleep(static_cast<unsigned long>(nLeft < 10 ? nLeft : 10));
     }
     if (m_params.simulateFail()) { ctx.strError = QStringLiteral("simulateFail"); return abi::ToolStatus::Failed; }

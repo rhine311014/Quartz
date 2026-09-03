@@ -1,6 +1,7 @@
 #pragma once
 #include "Flow.h"
 #include "ITool.h"
+#include "LogThrottle.h"
 #include "RunContext.h"
 #include "ToolRegistry.h"
 #include <QString>
@@ -35,6 +36,7 @@ struct FlowInstance {
     QStringList                                       order;   // 拓扑序
     std::map<QString, std::unique_ptr<abi::ITool>>    tools;   // 20260903 ZJH std::map：QHash 要求值可拷贝，unique_ptr 不行
     std::map<QString, QStringList>                    preds;   // 每节点的前驱（按连线顺序）
+    LogThrottle throttle;   // 20260903 ZJH 非 Ok 节点日志节流，每实例一份（工位线程独占）
 };
 
 // 20260903 ZJH 全静态无成员，可重入（spec §5.4）。v1 串行；节点间查停止标志与截止时间

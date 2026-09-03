@@ -30,6 +30,10 @@ struct StationDef {
     // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；
     // S1 的形状匹配/卡尺在大图上单轮过秒是常态，现场按实际节拍往上调
     int         nHeartbeatMs = 2000;
+    // 20260903 ZJH S1 节拍预算（JSON 可选键 budgetMs，工位级，缺省 0 = 不限）：runOne 组 RunContext 时填 nDeadlineUs =
+    // nowUs + budgetMs，引擎在节点间查、算子在长循环里查 deadlinePassed()。S0-b3 终审 M2 指出这个 abi 字段没有生产写入方，
+    // 这里就是那个写入方。与 heartbeatMs 的关系：预算是「一轮该多快」，心跳是「多久没喂狗算失联」，前者应明显小于后者
+    int         nBudgetMs = 0;
     int         nQueueCapacity = kDefaultFrameQueueCapacity;
     qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;
     QString     strCalibration;

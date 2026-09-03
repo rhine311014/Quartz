@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 19:05 - S1-a Task 2：节拍预算与日志节流
+- **修改文件**: `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/abi/RunContext.h`, `src/01视觉内核/abi/ToolContext.h`, `src/01视觉内核/LogThrottle.h`, `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/tests/TestFlowEngine.cpp`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: StationDef.budgetMs（JSON 可选，缺省 0）→ runOne 填 nDeadlineUs，模板算子睡眠循环查 deadlinePassed 返回 Timeout；LogThrottle 让 FlowEngine 对非 Ok 节点同键同状态 5 s 只记一条并在恢复时记一条；两个用例
+- **关联功能**: 视觉内核（S1 设计 §4.2）
+
 ### 18:46 - S1-a Task 1：abi 检查项/叠加/路径助手
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/abi/Overlay.h`, `src/01视觉内核/abi/PathExpand.h`, `src/01视觉内核/abi/ParamSpec.h`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestResultTable.cpp`
 - **修改类型**: 新增 / 修改

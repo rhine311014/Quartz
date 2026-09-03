@@ -16,10 +16,8 @@ struct RunContext {
     IInferenceEngine*  pInfer = nullptr;
     QString            strStation;        // 20260903 ZJH 工位名：日志与记录用
     quint64            nRunSeq = 0;       // 20260903 ZJH 工位内运行序号，单调递增
-    // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限
-    // 20260903 ZJH 终审 M2：S0-b3 **没有生产写入方**——StationRunner::runOne 组 RunContext 时不设它，StationDef 也
-    // 还没有节拍预算字段，所以线上恒为 0，ToolContext::deadlinePassed() 恒返回 false，引擎里那条 Timeout 分支只有
-    // 单测走得到。S1 给 StationDef 加节拍预算后由 runOne 填（nowUs() + 预算），算子那时写的提前退出才真正生效
+    // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限。S1 起由 StationRunner::runOne 按 StationDef.budgetMs 填（S0-b3 终审 M2 的
+    // 生产写入方）；引擎在节点间查它，算子在长循环里查 ToolContext::deadlinePassed()
     qint64             nDeadlineUs = 0;
 };
 }

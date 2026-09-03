@@ -211,3 +211,39 @@ TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 star
     CHECK_FALSE(rejected.fromJson(oTooFast, &strErr));
     CHECK(strErr.contains("heartbeatMs"));
 }
+
+TEST_CASE("StationRunner: budgetMs 节拍预算超时，算子在长循环里看 deadlinePassed 返回 Timeout") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationDef def = templateStation("工位F", TriggerMode::Continuous);
+    def.nBudgetMs = 20;                                                     // 20260903 ZJH 20 ms 预算
+    def.flow.nodes[0].params.set("delayMs", 60);                            // 算子要睡 60 ms，必超
+    StationRunner runner(def, templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, 3, 3000));
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    const RunRecord first = col.at(0);                                      // 20260903 ZJH 读第一条，不读最后一条（Ruling 6 的教训）
+    REQUIRE(first.report.nodes.size() == 1);
+    CHECK(first.report.nodes[0].status == ToolStatus::Timeout);
+    CHECK(first.report.nodes[0].nUs >= 15000);                              // 至少跑到了预算附近
+    CHECK(first.report.nodes[0].nUs < 55000);                               // 没睡满 60 ms：在循环里提前退出
+    CHECK_FALSE(first.report.bOk);
+    CHECK(runner.stats().nNotOk >= 1);
+    // 20260903 ZJH JSON 往返：budgetMs 写出、读回、缺省 0、负数拒绝
+    QJsonObject o = def.toJson();
+    CHECK(o.value("budgetMs").toInt() == 20);
+    StationDef back;
+    REQUIRE(back.fromJson(o, &strErr));
+    CHECK(back.nBudgetMs == 20);
+    o.remove("budgetMs");
+    REQUIRE(back.fromJson(o, &strErr));
+    CHECK(back.nBudgetMs == 0);
+    o.insert("budgetMs", -5);
+    CHECK_FALSE(back.fromJson(o, &strErr));
+    CHECK(strErr.contains("budgetMs"));
+}

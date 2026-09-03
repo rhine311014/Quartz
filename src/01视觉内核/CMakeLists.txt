@@ -10,6 +10,7 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    LogThrottle.h
     Station.h
     Station.cpp
     RunRecord.h

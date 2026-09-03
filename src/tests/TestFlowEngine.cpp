@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include "FlowEngine.h"
 #include "HalconEngine.h"
+#include "LogThrottle.h"
 #include <QJsonDocument>
 #include <QThread>
 #include <atomic>
@@ -192,4 +193,27 @@ TEST_CASE("FlowEngine: instantiate 拒绝未登记类型；applyParams 热更新
     const RunReport rep = FlowEngine::run(inst, rc);
     CHECK(rep.bOk);
     CHECK(rep.nodes[0].nUs >= 30000);                                          // 20260903 ZJH 新参数下一轮生效
+}
+
+TEST_CASE("LogThrottle: 同键同状态窗口内只放行一条，状态变化立即放行，恢复 Ok 报一次并带略过计数") {
+    quartz::vision::LogThrottle th(5'000'000);   // 5 s 窗口
+    int nSup = -1;
+    CHECK(th.shouldLog("卡尺", 4, 1'000'000, &nSup));        // 第一条 Failed：放行
+    CHECK(nSup == 0);
+    CHECK_FALSE(th.shouldLog("卡尺", 4, 2'000'000, &nSup));  // 1 s 后同状态：压住
+    CHECK_FALSE(th.shouldLog("卡尺", 4, 3'000'000, &nSup));
+    CHECK(th.shouldLog("卡尺", 2, 3'500'000, &nSup));        // 状态变了（BadInput）：立即放行，带上略过的 2 条
+    CHECK(nSup == 2);
+    CHECK_FALSE(th.shouldLog("卡尺", 2, 4'000'000, &nSup));
+    CHECK(th.shouldLog("卡尺", 2, 9'000'000, &nSup));        // 窗口到期：放行，略过 1 条
+    CHECK(nSup == 1);
+    CHECK(th.shouldLog("找圆", 4, 9'000'000, &nSup));        // 不同键互不影响
+    CHECK(nSup == 0);
+    CHECK_FALSE(th.shouldLog("卡尺", 2, 9'500'000, &nSup));
+    CHECK(th.noteOk("卡尺", &nSup));                         // 恢复 Ok：报一次，期间略过 1 条
+    CHECK(nSup == 1);
+    CHECK_FALSE(th.noteOk("卡尺", &nSup));                   // 一直 Ok：不报
+    CHECK_FALSE(th.noteOk("从没坏过", &nSup));
+    CHECK(th.shouldLog("卡尺", 4, 9'600'000, &nSup));        // 恢复后再坏：立即放行（窗口从头算）
+    CHECK(nSup == 0);
 }

@@ -32,7 +32,8 @@ bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
 
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
-                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs")};
+                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),
+                                           QStringLiteral("budgetMs")};
     strName = o.value(QStringLiteral("name")).toString();
     if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位缺 name"); return false; }
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));
@@ -47,6 +48,8 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     // 悄悄改成一个用户没写的数字，只会让「工位一直红着」变成一桩查不出来的悬案
     nHeartbeatMs = o.value(QStringLiteral("heartbeatMs")).toInt(nHeartbeatMs);
     if (nHeartbeatMs < 100) { if (pErr) *pErr = QStringLiteral("工位 %1：heartbeatMs 不得小于 100（当前 %2），喂狗间隔等于一轮流程耗时，周期比节拍短会持续误报").arg(strName).arg(nHeartbeatMs); return false; }
+    nBudgetMs = o.value(QStringLiteral("budgetMs")).toInt(0);
+    if (nBudgetMs < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：budgetMs 不得为负（当前 %2）").arg(strName).arg(nBudgetMs); return false; }
     const QJsonObject q = o.value(QStringLiteral("queue")).toObject();
     nQueueCapacity = q.value(QStringLiteral("capacity")).toInt(kDefaultFrameQueueCapacity);
     nQueueMaxAgeMs = static_cast<qint64>(q.value(QStringLiteral("maxAgeMs")).toDouble(static_cast<double>(kDefaultFrameMaxAgeMs)));
@@ -73,6 +76,7 @@ QJsonObject StationDef::toJson() const {
     trig.insert(QStringLiteral("timeoutMs"), nTriggerTimeoutMs);
     o.insert(QStringLiteral("trigger"), trig);
     o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值
+    o.insert(QStringLiteral("budgetMs"), nBudgetMs);         // 20260903 ZJH 始终写出，往返恒等；读回时缺键才用默认值 0（不限）
     QJsonObject q;
     q.insert(QStringLiteral("capacity"), nQueueCapacity);
     q.insert(QStringLiteral("policy"), QStringLiteral("DropOldest"));

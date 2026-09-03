@@ -89,7 +89,15 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc) {
         if (nr.status == abi::ToolStatus::Aborted) { rep.bAborted = true; break; }
         if (nr.status != abi::ToolStatus::Ok) {
             bAllOk = false;
-            QZ_LOGW("FlowEngine", QStringLiteral("%1/%2 node %3 %4: %5").arg(rc.strStation).arg(rc.nRunSeq).arg(strName, QLatin1String(abi::toolStatusName(nr.status)), nr.strErr));
+            // 20260903 ZJH 节流（S0-b3 遗留 6）：判定类非 Ok 是正常业务结果，NG 批次不能每帧刷一条 Warn 把真告警淹掉。
+            // 同节点同状态 5 s 内只记一条，状态变化立即记，期间略过的条数带在文案里
+            int nSuppressed = 0;
+            if (inst.throttle.shouldLog(strName, static_cast<int>(nr.status), foundation::nowUs(), &nSuppressed)) {
+                QZ_LOGW("FlowEngine", QStringLiteral("%1/%2 node %3 %4: %5（期间略过 %6 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName, QLatin1String(abi::toolStatusName(nr.status)), nr.strErr).arg(nSuppressed));
+            }
+        } else {
+            int nSuppressed = 0;
+            if (inst.throttle.noteOk(strName, &nSuppressed)) QZ_LOGI("FlowEngine", QStringLiteral("%1/%2 node %3 恢复 Ok（期间略过 %4 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName).arg(nSuppressed));
         }
     }
     rep.nTotalUs = foundation::nowUs() - nStart;
