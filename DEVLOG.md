@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 01:40 - S1-a 计划执行后记回写
+- **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s1a-kernel-tools.md`, `docs/验收记录-S1a.md`
+- **修改类型**: 修改
+- **修改内容**: 计划正文同步修复波中可逐字对应的 7 处改动并追加「执行后记」（提交清单、计划自身四处缺陷与裁定、终审 C1/C2/I1–I5 与修复结论）；验收记录补一条定向复审的次级观察（重训失败时 ConfigError 文案不准）
+- **关联功能**: S1-a 收尾
+
 ### 01:17 - S1-a 终审修复波记录与状态同步
 - **修改文件**: `docs/验收记录-S1a.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `src/09界面/运行画面/MainWindow.cpp`
 - **修改类型**: 修改 / 新增

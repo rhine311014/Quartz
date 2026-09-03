@@ -630,7 +630,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ```cpp
 namespace {
-// 20260903 ZJH 回放用例的临时图目录：三张 64×48 灰度 PNG（名字故意 1/2/10，考自然序）+ 一张 32×32（尺寸不符要跳过）
+// 20260903 ZJH 回放用例的临时图目录：三张 64×48 灰度 PNG（名字故意 1/2/10，考自然序）+ 一张 32×32 img_bad.png（尺寸不符要跳过；排最后，别抢第一张的图幅）
 struct FolderGuard { QString strDir; ~FolderGuard() { QDir(strDir).removeRecursively(); } };
 QString makeImageFolder() {
     const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_simfolder_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -645,7 +645,7 @@ QString makeImageFolder() {
     }
     HalconCpp::HImage bad;
     bad.GenImageConst("byte", 32, 32);
-    bad.WriteImage("png", 0, (strDir + QStringLiteral("/bad_5.png")).toStdString().c_str());
+    bad.WriteImage("png", 0, (strDir + QStringLiteral("/img_bad.png")).toStdString().c_str());   // 20260903 ZJH 名字要排在 img_* 之后：自然序里 bad_* 会排到最前面，成为 open() 定图幅的第一张（Ruling 7）
     return strDir;
 }
 struct Seen { QMutex mutex; std::vector<std::pair<quint64, int>> vec; };   // (件号, 左上角灰度)
@@ -873,8 +873,18 @@ bool SimCamera::produceFromFolder(foundation::ByteBlock* pBlock, RawFrame* pRaw)
                 if (!m_setSizeWarned.contains(nIdx)) { m_setSizeWarned.insert(nIdx); QZ_LOGW("SimCamera", QStringLiteral("%1 跳过尺寸不符的 %2（%3x%4，期望 %5x%6）").arg(m_cfg.strName, m_lstFiles[nIdx]).arg(nW).arg(nH).arg(m_cfg.nWidth).arg(m_cfg.nHeight)); }
                 continue;
             }
+            // 20260904 ZJH 终审 C2 的第二道防线：上面 open() 的池守卫本该让这条永不成立，但 memcpy 一旦越界就是
+            // 无声的堆破坏（既不抛也不崩在当场），代价与「多一次整数比较」完全不对等，所以在交指针之前再拦一次。
+            // 拦下时归还块并返回 false（与「这轮不出帧」的既有契约一致），调用方 produce() 不会重复归还
+            const size_t nCopyBytes = static_cast<size_t>(nW) * static_cast<size_t>(nH);
+            if (pBlock->nBytes < nCopyBytes) {
+                QZ_LOGW("SimCamera", QStringLiteral("%1 池块 %2 字节装不下 %3（%4x%5，需 %6 字节），本轮不出帧")
+                            .arg(m_cfg.strName).arg(static_cast<qulonglong>(pBlock->nBytes)).arg(m_lstFiles[nIdx]).arg(nW).arg(nH).arg(static_cast<qulonglong>(nCopyBytes)));
+                m_pPool->release(pBlock);
+                return false;
+            }
             void* pSrc = img.GetImagePointer1(&strType, &nW, &nH);
-            std::memcpy(pBlock->pData, pSrc, static_cast<size_t>(nW) * static_cast<size_t>(nH));   // 20260903 ZJH 一次拷贝进池块，与真相机 SDK 回调同形
+            std::memcpy(pBlock->pData, pSrc, nCopyBytes);   // 20260903 ZJH 一次拷贝进池块，与真相机 SDK 回调同形
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("SimCamera", QStringLiteral("%1 读图失败 %2：%3").arg(m_cfg.strName, m_lstFiles[nIdx], QString::fromUtf8(e.ErrorMessage().Text())));
             continue;
@@ -1055,10 +1065,15 @@ Expected: 编译错误（`pFrame`、`pDisplay`、`nPass` 不存在）。
 namespace quartz::vision {
 
 // 20260903 ZJH 左栏圆点用的节点摘要：名字、状态、耗时（来自 RunReport）
+// 20260904 ZJH 终审 I3：加 bOk = 这个节点**自己的判定**（结果表里的 `节点.ok`，算子没写就退回「状态 Ok 即通过」）。
+// 只有 status 不够画 S1-b 的 RailBar：设计 §6.1 要「灰未跑 / 绿 Ok / 红 NG 或 Failed / 黄 Timeout」，
+// 而「跑通了但判 NG」与「跑通了且合格」的 status 都是 Ok，两者只能靠 bOk 区分；从 items 反推也不行——
+// 图像源这类节点一条检查项都没有。工位线程本来就算出了这个值（拿去推工位结果），顺手存下来，别让 S1-b 半路回头改内核
 struct NodeBrief {
     QString         strNode;
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
+    bool            bOk = false;
 };
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，
@@ -1068,7 +1083,9 @@ struct DisplayPack {
     QVector<abi::OverlayItem> overlays;
     QVector<abi::CheckItem>   items;
     QVector<NodeBrief>        nodes;
-    bool                      bOk = false;   // 工位结果：有判定节点取它的 ok，否则各节点 ok 的 AND
+    // 20260904 ZJH 工位结果（终审 I1 收紧）：!bAborted && 各节点 ok 的 AND && (有判定节点 ? 该判定的 ok : true)。
+    // 故障维度（bAll）与判据维度（判定）是两条正交的闸门，缺一条就可能把真故障读成合格，理由见 StationRunner::runOne
+    bool                      bOk = false;
 };
 
 }
@@ -1281,6 +1298,7 @@ TEST_CASE("DisplayThrottle: 周期内多条只刷一次且计数齐全，旧记�
     RecordView v1 = makeView(1, true);
     const quartz::abi::FramePtr pFirst = v1.pFrame;
     th.onRecord(v1);
+    v1.pFrame.reset();                         // 20260903 ZJH 放掉测试自己那份：下面只看 pFirst 与节流器两处引用
     th.onRecord(makeView(2, false));
     th.onRecord(makeView(3, true));
     th.onRecord(makeView(4, false, false));   // 超时记录：无帧
@@ -2363,8 +2381,14 @@ public:
     double  greediness() const { return m_dGreediness; }
     QString subpixel() const { return m_strSubpixel; }
     double  scoreMin() const { return m_dScoreMin; }
-    // 20260903 ZJH 建模相关键（ROI、参考图、模型文件、专家层建模参数）是否与另一份不同：applyParams 用它决定要不要重建
-    bool modelInputsDiffer(const ShapeMatchParams& other) const;
+    // 20260904 ZJH 终审 C1：原来一个 modelInputsDiffer 把两类完全不同的变化混在一起，applyParams 只能一视同仁地
+    // 「作废模型 → 重新 loadModel」，于是改了模型区域也会把**按旧区域训出来的**那份 .shm 原样读回来，
+    // 而 run() 的参考原点又取的是**新区域**中心 —— base 就带上两个中心之差的常量平移，一声不吭，下游 ROI 全体偏移。
+    // 所以拆成两个谓词，各自对应一种正确处置：
+    // ① 模型来源（refImage / modelFile / trainRequest）变了 = 磁盘上换了一份模型，重新读它是对的；
+    // ② 建模输入（modelRoi 四角 / numLevels / contrast）变了 = 磁盘上那份已经过期，只能重训或作废，绝不许 loadModel
+    bool modelSourceDiffers(const ShapeMatchParams& other) const;
+    bool modelBuildInputsDiffer(const ShapeMatchParams& other) const;
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
     QString m_strRefImage, m_strModelFile;
@@ -2440,9 +2464,16 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
     return true;
 }
-bool ShapeMatchParams::modelInputsDiffer(const ShapeMatchParams& o) const {
-    return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest
-        || m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
+// 20260904 ZJH 终审 C1 ①「模型来源」：指向哪一份模型变了。磁盘上换了一份 .shm（或换了参考图重新推导出的 .shm
+// 路径），重新 loadModel/train 都是对的，不会产生「模型与参考原点错配」
+bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
+    return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest;
+}
+// 20260904 ZJH 终审 C1 ②「建模输入」：同一份 .shm 已经过期。modelRoi 四角决定 HALCON 的模型原点（ROI 外接矩形中心，
+// 也就是 run() 里 base 的参考原点），numLevels/contrast 决定金字塔与边缘提取 —— 这三样任一变化，磁盘上那份
+// 都不再是「用当前区域训出来的模型」，读回来就是静默系统偏移，只能重训或作废
+bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
+    return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
         || m_nNumLevels != o.m_nNumLevels || m_nContrast != o.m_nContrast;
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {
@@ -2480,7 +2511,8 @@ void ShapeMatchParams::fromJson(const QJsonObject& o) {
 #include <memory>
 namespace quartz::tools {
 // 20260903 ZJH 形状匹配（S1 设计 §3.2）：create/find_shape_model；模型在 applyParams 里建（唯一允许的重活，一次点击一次），
-// 落盘 .shm；base = VectorAngleToRigid(refRow, refCol, 0, row, col, angle)，refRow/refCol 是 ROI 几何中心（HALCON 的模型原点）
+// 落盘 .shm；base = VectorAngleToRigid(refRow, refCol, 0, row, col, angle)，refRow/refCol 是**建这份模型时**的
+// ROI 外接矩形中心（HALCON 的模型原点）的快照 m_dRefRow/m_dRefCol，不是每轮现算的 m_params.modelRoi()（终审 C1）
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -2502,6 +2534,14 @@ private:
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系），画叠加用
     bool                      m_bHasModel = false;
     bool                      m_bParamsEverSet = false;
+    // 20260904 ZJH 终审 C1：**当前这份模型**建立时用的参考原点（= 当时 modelRoi 外接矩形中心，也就是 HALCON 的模型原点）。
+    // run() 的 base 只许用这两个快照，绝不能用 m_params.modelRoi() 现算 —— 参数随时可能被属性表改成另一个区域，
+    // 而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死
+    double                    m_dRefRow = 0.0;
+    double                    m_dRefCol = 0.0;
+    // 20260904 ZJH 模型作废的具体原因，run() 报 ConfigError 时原样吐出来。空 = 从来没有过模型（沿用旧文案）；
+    // 非空 = 建模输入变了但没有参考图可重训，现场要看到的是「改了区域要重训」而不是笼统的「未训练」
+    QString                   m_strNoModelReason;
 };
 }
 ```
@@ -3038,6 +3078,21 @@ abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1
     const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
     it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by), QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
     return it;
+}
+// 20260904 ZJH 终审 I2：量测框被基准系推出图外时，是否该判「业务 NG」而不是交给 HALCON 抛异常。
+// 终审实测（HALCON 26.05，200×200 图）：矩形中心在图内、哪怕框已经探出图边，measure_pairs 都正常返回 0 对边；
+// 中心一旦落到图外（如 (100,400)、(-500,-500)）就抛 #3022 "Wrong size of filter for Gauss"。
+// 所以判据是「四角包围盒与图像完全不相交」**或**「中心已经出图」——两条都是确定性的整数/浮点比较，不靠异常：
+// 前者盖住「框整个飞走」，后者盖住「框还压着图边但中心出去了」这个 HALCON 真正会抛的形状。
+// 二者都不成立时才交给 HALCON，外层 try/catch 仍留着当最后一道网（真出别的异常还是记 Failed）
+bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, double dLen2, double dWidth, double dHeight) {
+    if (dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth) return true;   // 中心出图：HALCON 必抛
+    const double c = std::cos(dPhi), s = std::sin(dPhi);
+    // 20260904 ZJH 四角与 rectOverlay 同一套几何（长轴沿 phi、短轴垂直），保证「拦下来的框」与「画出来的框」是同一个
+    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
+    const double dR1 = dRow - std::abs(ay) - std::abs(by), dR2 = dRow + std::abs(ay) + std::abs(by);
+    const double dC1 = dCol - std::abs(ax) - std::abs(bx), dC2 = dCol + std::abs(ax) + std::abs(bx);
+    return dR2 < 0.0 || dR1 >= dHeight || dC2 < 0.0 || dC1 >= dWidth;   // 包围盒与 [0,H)×[0,W) 无交集
 }
 abi::OverlayItem edgeOverlay(double dRow, double dCol, double dPhi, double dLen2, abi::OverlayColor color) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline; it.color = color;
@@ -3632,3 +3687,25 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 **占位符扫描**：验收记录里「（实际时间）」「（Task 1–9 各自的提交号）」「（执行时由评审结论填写）」「（执行时由台账填写）」是运行期填写项；缺省方案 ROI 数值是起点、Task 9 Step 6 调定；HalconCpp 重载差异按 Global Constraints 的规则处理；其余无 TBD。
 
 **类型一致性**：`CheckItem::inRange/unlimited`、`checkItemsToList/checkItemsFromList`、`overlaysToList/overlaysFromList`、`kFieldOk/kFieldItems/kFieldOverlay/kFieldBase` 在 Task 1 定义，Task 4/6/7/8 使用一致；`expandEnv/resolveRecipePath` Task 1 定义，Task 3（SimCamera）、Task 7（模型路径）、Task 9（装配器）使用一致；`RawFrame::nPartNo` Task 3 加，`buildFrame` 带进 `Frame::nPartNo`；`DisplayPack{overlays,items,nodes,bOk}`/`NodeBrief` Task 4 定义，Task 5 `RecordView` 与测试使用一致；`RunRecord::bOk/pFrame/pDisplay` Task 4 定义，Task 5 桥与 Task 4/9 测试一致；`StationStats::nPass` Task 4 定义，Task 4 无头 `pass=` 与 Task 9 用例一致；`StationDef::nBudgetMs` Task 2 定义，Task 9 方案 JSON 写 `budgetMs`；`Solution::cameras` Task 9 定义，装配器同任务使用；测试计数 99 → 101 → 103 → 104 → 105 → 106 → 109 → 111 → 113 → 114 与各任务 Expected 一致。
+
+---
+
+## 执行后记（2026-09-03 至 09-04，子代理驱动执行）
+
+**提交**：T1 6bb6bbf · T2 8992ef1 · T3 bbab3df · T4 b4674ce · T5 4c9243e · T6 8c993e5 · T7 6cf4820 · T8 cec736a · T9 586ad86 + 269143e · T10 336ca4f（另有控制端提交 c2a866a 更正 DEVLOG 时间戳）。终审修复波：9de47d6 · 862a4b6 · e21de18 · ae5f7a5。测试 99 → 118，干净重编零警告，无头缺省方案 `records=20 target=20 pass=20`，五节点 `notOk=0`。
+
+**每任务评审**：全部 spec ✅ / quality Approved；只有 Task 9 触发一轮修复（缺省方案里两个找圆参数是探针程序的误留默认值，未在调参表披露，已恢复计划值并重跑）。
+
+**计划本身的缺陷（执行期发现并已按裁定改正）**：
+1. Task 3 的测试夹具 `bad_5.png` 在自然序里排在 `img_*` 之前，会成为 `open()` 定图幅的第一张，反转用例意图 → 改名 `img_bad.png`（裁定 7，正文已同步）。
+2. Task 5 的 `TestDisplayThrottle` 断言 `use_count == 1`，但局部变量 `v1` 仍持帧 → 在 `onRecord(v1)` 后加 `v1.pFrame.reset()`（裁定 4，正文已同步）。
+3. Task 8 的 `AffineTransPoint2d`/`HomMat2dToAffinePar` 调用形式与 HALCON 26.05 头文件不符（返回首个坐标而非双出参）→ 派工时直接给了真实签名（裁定 3）。
+4. 设计文档与本计划都把 HALCON 的 `brake_disk` 目录当成「20 张同一零件」，实为 11 张 `brake_disk_bike_*`（640×512）加 9 张 `brake_disk_part_*`（1280×1024，另一个零件）；20 条记录来自 11 张唯一图循环，另 9 张按图幅跳过（裁定 10，spec §1、§7.2 已改准）。
+
+**终审（opus，整支 0bcc503..269143e + docs）**：With fixes，C=2 / I=5 / M=15。
+- C1 `ShapeMatchTool`：只改 `modelRoi` 不点训练时重载旧 `.shm` 却用新 ROI 中心当参考原点，`base` 静默带系统性偏移（RED 复现为 5 px 列偏移）。
+- C2 `SimCamera`：`close()` 后换更大图幅的目录再 `open()`，池仍是旧块尺寸，`memcpy` 越界。
+- I1 工位判定在有判定节点时丢弃 `bAll`（RED 复现：判定之后的 Failed 节点仍报 pass）；I2 卡尺量测框出界抛 #3022 被当故障；I3 `NodeBrief` 缺 `bOk`；I4 池公式偏离 spec §5.1 且桥的已投递事件是无界持帧方；I5 台账与代码不符。
+- 修复波一波（裁定 13–17）四个提交全部修完，定向复审 Approved 无新缺陷；遗留 minor 的分诊与「S1-b 必须知道」写进 `docs/验收记录-S1a.md`。裁定 9（卡尺边坐标置 NaN）被终审撤销：结果表每轮新建，陈值不会外泄。
+
+**正文同步范围**：修复波中能逐字对应的 7 处 hunk 已回写进本计划；`StationRunner.cpp`、`SimCamera.cpp/.h`、`ShapeMatchTool.cpp`、`CaliperTool.cpp`、`SignalBridge.cpp/.h`、`MainWindow.cpp`、`SolutionAssembler.cpp` 在正文里只有改动点摘录，其终审修复以提交为准。
