@@ -70,7 +70,7 @@ XLD 轮廓由算子在 `run()` 里用 `get_contour_xld` 抽成点序列再放表
 
 ### 2.4 `ParamSpec` 的 ROI 形状约定
 
-`ParamType::Roi` 的值是 JSON 对象；形状写在 `lstEnumText[0]`：`rect1` → `{r1,c1,r2,c2}`，`rect2` → `{row,col,phi,len1,len2}`（`phi` 为弧度），`circle` → `{row,col,radius}`。写进 `ParamSpec.h` 注释，属性表与 `ImageView` 按它选编辑器。
+`ParamType::Roi` 的值是 JSON 对象；形状写在 `lstEnumText[0]`：`rect1` → `{r1,c1,r2,c2}`，`rect2` → `{row,col,phi,len1,len2}`（`phi` 为弧度），`circle` → `{row,col,radius}`。写进 `ParamSpec.h` 注释，属性表与 `HalconView` 按它选编辑器。
 
 ## 3. 五个算子 DLL
 
@@ -232,7 +232,7 @@ struct DisplayPack {
 
 ### 6.3 节点与工位切换
 
-`RailBar` 选中变化 → 窗口更新：抽屉换成该节点的参数、`ImageView` 叠加过滤到该节点（工位选中时显示全部）、`CheckItemPanel` 显示该工位。
+`RailBar` 选中变化 → 窗口更新：抽屉换成该节点的参数、`HalconView` 叠加过滤到该节点（工位选中时显示全部）、`CheckItemPanel` 显示该工位。
 
 ### 6.4 训练与参考图
 
