@@ -5,7 +5,6 @@
 #include "PathExpand.h"
 #include <QCollator>
 #include <QDir>
-#include <QFileInfo>
 #include <QTimer>
 #include <algorithm>
 #include <cstring>
@@ -80,7 +79,22 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
         QZ_LOGI("SimCamera", QStringLiteral("%1 回放 %2 张，%3x%4，loop=%5").arg(m_cfg.strName).arg(m_lstFiles.size()).arg(m_cfg.nWidth).arg(m_cfg.nHeight).arg(m_cfg.bLoop));
     }
     // 20260903 ZJH 池只能 init 一次；关了再开复用同一个池
-    if (m_pPool->stats().nTotal == 0 && !m_pPool->init(static_cast<size_t>(m_cfg.nWidth) * static_cast<size_t>(m_cfg.nHeight), m_cfg.nPoolBlocks, pErr)) return false;
+    // 20260904 ZJH 终审 C2：正因为「只能 init 一次」，块大小是终身固定的，而回放模式每次 open() 都拿新目录第一张图
+    // 重定 m_cfg.nWidth/nHeight。序列 open(640×512) → close() → setFeature("Folder", 1280×1024 的目录) → open()
+    // 之后，produceFromFolder 的图幅守卫拿**新**尺寸比对会通过，然后往仍是 640×512 的块里 memcpy 1.25 MB ——
+    // 堆缓冲区越界写，砸的是相邻帧正在用的像素或 arena 边界，是 UB 而不是异常。所以在 init 之前就把两个尺寸摆出来
+    // 当场拒绝，绝不让它走到 memcpy。换图幅的正确做法是**新建一个 SimCamera 对象**（连池一起换），不是 close/open
+    const size_t nNeedBytes = static_cast<size_t>(m_cfg.nWidth) * static_cast<size_t>(m_cfg.nHeight);
+    const foundation::BlockPoolStats stPool = m_pPool->stats();
+    if (stPool.nTotal == 0) {
+        if (!m_pPool->init(nNeedBytes, m_cfg.nPoolBlocks, pErr)) return false;
+    } else if (stPool.nBlockBytes < nNeedBytes) {
+        // 20260904 ZJH 报文把两个尺寸都点名：现场看到的要是「块 3072 字节装不下 128×96（12288 字节）」，
+        // 不是笼统的「打开失败」——一眼看得出是换了图幅，也一眼看得出该怎么办
+        if (pErr) *pErr = QStringLiteral("池块 %1 字节装不下新图幅 %2×%3（需 %4 字节）：池只能 init 一次，换图幅请新建相机对象")
+                              .arg(static_cast<qulonglong>(stPool.nBlockBytes)).arg(m_cfg.nWidth).arg(m_cfg.nHeight).arg(static_cast<qulonglong>(nNeedBytes));
+        return false;
+    }
     m_bOpen.store(true);
     return true;
 }
@@ -224,8 +238,18 @@ bool SimCamera::produceFromFolder(foundation::ByteBlock* pBlock, RawFrame* pRaw)
                 if (!m_setSizeWarned.contains(nIdx)) { m_setSizeWarned.insert(nIdx); QZ_LOGW("SimCamera", QStringLiteral("%1 跳过尺寸不符的 %2（%3x%4，期望 %5x%6）").arg(m_cfg.strName, m_lstFiles[nIdx]).arg(nW).arg(nH).arg(m_cfg.nWidth).arg(m_cfg.nHeight)); }
                 continue;
             }
+            // 20260904 ZJH 终审 C2 的第二道防线：上面 open() 的池守卫本该让这条永不成立，但 memcpy 一旦越界就是
+            // 无声的堆破坏（既不抛也不崩在当场），代价与「多一次整数比较」完全不对等，所以在交指针之前再拦一次。
+            // 拦下时归还块并返回 false（与「这轮不出帧」的既有契约一致），调用方 produce() 不会重复归还
+            const size_t nCopyBytes = static_cast<size_t>(nW) * static_cast<size_t>(nH);
+            if (pBlock->nBytes < nCopyBytes) {
+                QZ_LOGW("SimCamera", QStringLiteral("%1 池块 %2 字节装不下 %3（%4x%5，需 %6 字节），本轮不出帧")
+                            .arg(m_cfg.strName).arg(static_cast<qulonglong>(pBlock->nBytes)).arg(m_lstFiles[nIdx]).arg(nW).arg(nH).arg(static_cast<qulonglong>(nCopyBytes)));
+                m_pPool->release(pBlock);
+                return false;
+            }
             void* pSrc = img.GetImagePointer1(&strType, &nW, &nH);
-            std::memcpy(pBlock->pData, pSrc, static_cast<size_t>(nW) * static_cast<size_t>(nH));   // 20260903 ZJH 一次拷贝进池块，与真相机 SDK 回调同形
+            std::memcpy(pBlock->pData, pSrc, nCopyBytes);   // 20260903 ZJH 一次拷贝进池块，与真相机 SDK 回调同形
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("SimCamera", QStringLiteral("%1 读图失败 %2：%3").arg(m_cfg.strName, m_lstFiles[nIdx], QString::fromUtf8(e.ErrorMessage().Text())));
             continue;

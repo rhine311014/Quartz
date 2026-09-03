@@ -25,6 +25,9 @@ struct SimCameraConfig {
 // 20260903 ZJH 内建模拟相机（spec §5.7 的内建例外）：一条 WorkerHost 工作线程按帧率产帧，图案是行渐变加一条移动竖条，
 // 帧号写进图里便于肉眼核对顺序。TriggerMode=On 时只在 softTrigger 产帧。帧持住池，相机可以先于帧析构（abi v2）
 // 回放模式：open 扫目录一次、自然序，产帧线程逐张 read_image → 灰度 → 拷进池块；放完不循环时只停产帧不停线程（工作线程不能 join 自己），folderDone() 为真
+// 20260904 ZJH 已知限制（终审 C2）：**一个相机对象只服务一种图幅**。池只能 init 一次、块大小终身固定，而 open() 每次都按新目录
+// 第一张图重定图幅，所以 close() → setFeature("Folder", 更大图幅的目录) → open() 会被 open() 里的池守卫当场拒绝（报两个尺寸）。
+// 界面要换到不同图幅的回放目录，正确做法是**重建 SimCamera 对象**（连池一起换），不是 close/open —— Ruling 5 的补充
 class SimCamera : public ICamera {
 public:
     explicit SimCamera(const SimCameraConfig& cfg);

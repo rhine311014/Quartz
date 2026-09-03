@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 01:05 - 终审 C2：回放换图幅的池守卫与 Folder 特征用例
+- **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/tests/TestSimCamera.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: `open()` 在 `init` 之前加池块守卫——池已 init 且块小于新图幅所需字节时直接失败并同时点名块大小与新图幅（原来直接跳过 init，随后 `produceFromFolder` 会往旧尺寸块里 memcpy 新图幅，是堆越界写）；`produceFromFolder` 的 memcpy 前再查一次块容量作为第二道防线（归还块 + 一条 Warn + 本轮不出帧）；类注释写明「一个相机对象只服务一种图幅，换图幅要重建对象」（Ruling 5 补充）；删除未用的 `#include <QFileInfo>`（Task 3 遗留 ①）；新增 Folder 特征用例（换同图幅目录生效、坏路径拒绝并报路径、换大图幅被守卫拦下，Task 3 遗留 ④）
+- **关联功能**: 相机 / SimCamera 文件夹回放（S1 设计 §4.1，终审 C2 / Ruling 14）
+
 ### 00:52 - 终审 C1：形状匹配基准原点随模型走
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改 / 新增

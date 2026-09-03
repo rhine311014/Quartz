@@ -240,6 +240,19 @@ QString makeImageFolder() {
     bad.WriteImage("png", 0, (strDir + QStringLiteral("/img_bad.png")).toStdString().c_str());
     return strDir;
 }
+// 20260904 ZJH Folder 特征与池守卫用例要的目录：两张同尺寸的常量灰度图，尺寸与灰度由参数给，
+// 灰度就是这个目录的「指纹」——回调里读左上角像素即可断定帧来自哪个目录
+QString makeUniformFolder(int nWidth, int nHeight, int nGray) {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_simfolder2_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    for (int i = 1; i <= 2; ++i) {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nWidth, nHeight);
+        img = img.ScaleImage(0.0, static_cast<double>(nGray));
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/img_%1.png").arg(i)).toStdString().c_str());
+    }
+    return strDir;
+}
 struct Seen { QMutex mutex; std::vector<std::pair<quint64, int>> vec; };   // (件号, 左上角灰度)
 ICamera::FrameHandler collectInto(Seen& seen, SimCamera& cam) {
     return [&seen, &cam](const RawFrame& raw) {
@@ -303,4 +316,53 @@ TEST_CASE("SimCamera: 文件夹回放——自然序、件号递增、尺寸不�
     SimCamera camBad(bad);
     CHECK_FALSE(camBad.open("SimG", &strErr));
     CHECK(strErr.contains("nope"));
+}
+
+// 20260904 ZJH 验收记录 Task 3 遗留 ④「Folder 特征无直接用例」与终审 C2 的池守卫必须一起写：
+// 正是「换目录没有用例」这块缺口掩盖了 C2 —— close() 之后换成更大图幅的目录再 open()，池块还是旧尺寸，
+// produceFromFolder 会往 64×48 的块里 memcpy 128×96，是越界写堆（UB、不抛不崩在当场），不是可恢复的错误。
+// 本用例把三条都钉住：换同图幅目录要真的换、坏路径要当场拒绝并报路径、换大图幅要被守卫拦在 memcpy 之前
+TEST_CASE("SimCamera: Folder 特征换目录生效、坏路径拒绝、换大图幅被池守卫拦下") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const QString strA = makeUniformFolder(64, 48, 60);
+    const QString strB = makeUniformFolder(64, 48, 180);
+    const QString strBig = makeUniformFolder(128, 96, 200);
+    FolderGuard guardA{strA}, guardB{strB}, guardBig{strBig};
+    SimCameraConfig cfg;
+    cfg.strName = "SimH"; cfg.dFps = 100.0; cfg.nPoolBlocks = 4;
+    cfg.strFolder = strA;                                              // 20260904 ZJH 图幅由 A 的第一张图定成 64×48，池按它 init
+    SimCamera cam(cfg);
+    QString strErr;
+    REQUIRE(cam.open("SimH", &strErr));
+    Seen seenA;
+    REQUIRE(cam.startGrab(collectInto(seenA, cam), &strErr));
+    for (int i = 0; i < 100 && seenCount(seenA) < 2; ++i) QThread::msleep(10);
+    cam.stopGrab();
+    REQUIRE(seenCount(seenA) >= 2);
+    { QMutexLocker l(&seenA.mutex); CHECK(seenA.vec[0].second == 60); }   // 帧来自 A 目录（灰度即指纹）
+    // 20260904 ZJH 换到**同图幅**的另一个目录：停流状态下允许，帧立刻改从新目录出
+    REQUIRE(cam.setFeature("Folder", strB, &strErr));
+    QVariant varOut;
+    REQUIRE(cam.getFeature("Folder", &varOut, &strErr));
+    CHECK(varOut.toString() == strB);                                    // 写进去读得回来
+    Seen seenB;
+    REQUIRE(cam.startGrab(collectInto(seenB, cam), &strErr));
+    for (int i = 0; i < 100 && seenCount(seenB) < 2; ++i) QThread::msleep(10);
+    cam.stopGrab();
+    REQUIRE(seenCount(seenB) >= 2);
+    { QMutexLocker l(&seenB.mutex); CHECK(seenB.vec[0].second == 180); }  // 换目录真的生效，不是还在放 A
+    // 20260904 ZJH 不存在的目录：setFeature 当场拒绝，报文点名路径（现场靠它判断是打错了还是盘没挂上）
+    strErr.clear();
+    CHECK_FALSE(cam.setFeature("Folder", strA + QStringLiteral("/nope"), &strErr));
+    CHECK(strErr.contains("nope"));
+    // 20260904 ZJH 终审 C2：换成更大图幅的目录，扫目录这一步没问题（文件是好的），但 open() 必须被池守卫拦下。
+    // 拦不住的后果不是打不开相机，而是下一帧就把 12288 字节写进 3072 字节的块里
+    strErr.clear();
+    cam.close();
+    REQUIRE(cam.setFeature("Folder", strBig, &strErr));
+    CHECK_FALSE(cam.open("SimH", &strErr));
+    CHECK(strErr.contains("池块"));
+    CHECK(strErr.contains("128"));                                       // 报文里两个尺寸都要有：块多大、新图幅多大
+    CHECK(strErr.contains("96"));
+    CHECK(cam.poolStats().nUsed == 0);                                   // 拒绝路径不借块也不漏块
 }
