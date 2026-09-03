@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 18:46 - S1-a Task 1：abi 检查项/叠加/路径助手
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/abi/Overlay.h`, `src/01视觉内核/abi/PathExpand.h`, `src/01视觉内核/abi/ParamSpec.h`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestResultTable.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 结果表键名常量、CheckItem/OverlayItem 及其 QVariantMap 往返、${ENV} 展开与相对 recipes 路径解析；Roi 形状约定写进 ParamSpec.h 注释；两个用例；abi 保持 v2
+- **关联功能**: 视觉内核 abi（S1 设计 §2）
+
 ### 19:05 - S1-a 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s1a-kernel-tools.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`
 - **修改类型**: 新增 / 修改

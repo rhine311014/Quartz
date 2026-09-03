@@ -7,6 +7,11 @@
 namespace quartz::abi {
 
 enum class ParamTier { Field, Judge, Expert, Display };   // 现场 / 判定 / 专家 / 显示
+// 20260903 ZJH Roi 类型的值是 JSON 对象，形状写在 ParamSpec::lstEnumText[0]（S1 设计 §2.4；abi 不加字段、不升版）：
+//   "rect1"  → {"r1","c1","r2","c2"}（轴对齐矩形）
+//   "rect2"  → {"row","col","phi","len1","len2"}（旋转矩形，phi 弧度）
+//   "circle" → {"row","col","radius"}
+// 属性表与 HalconView 按它选编辑器；算子的 Params 类按它解析
 enum class ParamType { Bool, Int, Double, Text, Enum, Button, Roi };
 
 // 20260902 ZJH 算子静态声明参数（spec §2 原则 4）：界面按它渲染，没有手写的算子对话框；
