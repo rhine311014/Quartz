@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 04:24 - S1-b Task 4：属性抽屉
+- **修改文件**: `src/09界面/运行画面/PropertyDrawer.h`, `src/09界面/运行画面/PropertyDrawer.cpp`, `src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 右侧悬浮抽屉：按「层›分组」建树、只展开现场层、六种 ParamType 各自的编辑器（含 Roi 摘要 + 在图上编辑、Button 发信号）、编辑完成才提交、修正回显与拒绝原因、依赖键变化重建
+- **关联功能**: 运行画面（S1 设计 §6.1、§6.2）
+
 ### 03:51 - S1-b Task 3：属性表模型
 - **修改文件**: `src/09界面/运行画面/PropertyModel.h`, `src/09界面/运行画面/PropertyModel.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPropertyModel.cpp`
 - **修改类型**: 新增 / 修改

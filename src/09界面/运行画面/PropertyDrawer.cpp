@@ -1,0 +1,359 @@
+#include "PropertyDrawer.h"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <limits>
+
+namespace quartz::ui {
+namespace {
+
+// 20260904 ZJH 按键在当前行集合里找一行：commitFromEditor 回写编辑器、Roi 摘要重绘都要知道这一行的 ParamType/
+// Roi 形状，而 commitFromEditor 本身只收到 key 和 value，没有整行——找不到时返回空指针，调用方各自跳过回写
+const PropertyRow* findRow(const QVector<PropertyRow>& vecRows, const QString& strKey) {
+    for (const PropertyRow& row : vecRows) {
+        if (row.strKey == strKey) return &row;
+    }
+    return nullptr;
+}
+
+// 20260904 ZJH Roi 摘要文字：按形状把 map 里的字段拼成一行人读的文本，字段名与顺序取自 abi/ParamSpec.h 顶部
+// 的形状约定表（rect1: r1/c1/r2/c2；rect2: row/col/phi/len1/len2；circle: row/col/radius）。
+// 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着
+QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
+    auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
+    if (strShape == QStringLiteral("rect1")) {
+        return QStringLiteral("r1,c1,r2,c2 = %1,%2,%3,%4")
+            .arg(field(QStringLiteral("r1")), field(QStringLiteral("c1")), field(QStringLiteral("r2")), field(QStringLiteral("c2")));
+    }
+    if (strShape == QStringLiteral("rect2")) {
+        return QStringLiteral("row,col,phi,len1,len2 = %1,%2,%3,%4,%5")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
+            .arg(field(QStringLiteral("len1")), field(QStringLiteral("len2")));
+    }
+    if (strShape == QStringLiteral("circle")) {
+        return QStringLiteral("row,col,radius = %1,%2,%3")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("radius")));
+    }
+    return QString();   // 20260904 ZJH 未知形状：strRoiShape 来自 Task 1 的 roiShapeOf，只产出这三种之一，理论不会走到这里
+}
+
+// 20260904 ZJH 把提交生效后的值写回编辑器控件；调用方须先确认 pEditor 是这一行当前挂着的编辑器。全程 QSignalBlocker：
+// 写显示值这个动作本身会触发编辑器的 valueChanged/toggled/currentIndexChanged 信号，不挡住的话这条回写会被当成
+// "用户又编辑了一次"，再送一轮提交，形成 提交 → 回写 → 触发信号 → 再提交 的死循环（简报明确点名的头号风险）
+void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) {
+    switch (row.type) {
+    case abi::ParamType::Bool:
+        if (auto* pCheck = qobject_cast<QCheckBox*>(pEditor)) {
+            const QSignalBlocker blocker(pCheck);
+            pCheck->setChecked(value.toBool());
+        }
+        break;
+    case abi::ParamType::Int:
+        if (auto* pSpin = qobject_cast<QSpinBox*>(pEditor)) {
+            const QSignalBlocker blocker(pSpin);
+            pSpin->setValue(value.toInt());
+        }
+        break;
+    case abi::ParamType::Double:
+        if (auto* pSpin = qobject_cast<QDoubleSpinBox*>(pEditor)) {
+            const QSignalBlocker blocker(pSpin);
+            pSpin->setValue(value.toDouble());
+        }
+        break;
+    case abi::ParamType::Text:
+        if (auto* pLine = qobject_cast<QLineEdit*>(pEditor)) {
+            const QSignalBlocker blocker(pLine);
+            pLine->setText(value.toString());
+        }
+        break;
+    case abi::ParamType::Enum:
+        if (auto* pCombo = qobject_cast<QComboBox*>(pEditor)) {
+            const QSignalBlocker blocker(pCombo);
+            pCombo->setCurrentIndex(pCombo->findData(value));
+        }
+        break;
+    case abi::ParamType::Roi:
+        // 20260904 ZJH Roi 的"编辑器"是个复合 QWidget（摘要 QLabel + 按钮），QLabel 没有会触发提交的信号，不需要
+        // QSignalBlocker；找它唯一的 QLabel 子控件重写摘要文字即可（makeEditor 里只放了这一个 QLabel）
+        if (QLabel* pSummary = pEditor->findChild<QLabel*>()) {
+            pSummary->setText(roiSummaryText(row.strRoiShape, value.toMap()));
+        }
+        break;
+    case abi::ParamType::Button:
+        break;   // 20260904 ZJH Button 不提交值：makeEditor 里 Button 的 clicked 只 emit buttonPressed，从不调 commitFromEditor，这里理论不会被调用
+    }
+}
+
+}   // namespace
+
+PropertyDrawer::PropertyDrawer(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent)
+    : QWidget(pParent), m_solution(solution), m_registry(registry) {
+    // 20260904 ZJH 固定宽度：抽屉贴在图像右侧悬浮，MainWindow::layoutOverlayWidgets（Task 6）按这个宽度算横向摆位
+    setFixedWidth(360);
+    // 20260904 ZJH 不透明背景：HalconView 是 WA_PaintOnScreen 的原生窗口，不进 Qt 的合成绘制栈，本控件悬浮在它
+    // 前面必须自己画满整块背景，否则会透出底下原生窗口没画到的区域（黑色或花屏）；浅灰用来和图像区分开
+    QPalette pal = palette();
+    pal.setColor(QPalette::Window, QColor(240, 240, 240));
+    setPalette(pal);
+    setAutoFillBackground(true);
+
+    auto* pLayout = new QVBoxLayout(this);
+
+    // 20260904 ZJH 标题：显示当前「工位 / 节点」；showNode 之前先给个占位文字，不留空白
+    m_pTitle = new QLabel(QStringLiteral("未选中节点"), this);
+    // 20260904 ZJH 防御性编程自查发现：QLabel 默认 Qt::AutoText 会按内容"像不像 HTML"启发式决定要不要当富文本解析；
+    // 标题文字里的工位名/节点名来自方案文件（recipe JSON，配置作者写的，不是完全不可控），万一恰好含 '<'/'>' 字符，
+    // AutoText 可能把它当成没写全的标签而截断/错渲染。强制 PlainText，文字永远按字面显示，不做任何解析
+    m_pTitle->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pTitle);
+
+    m_pTree = new QTreeWidget(this);
+    m_pTree->setHeaderLabels({QStringLiteral("参数"), QStringLiteral("值")});
+    m_pTree->setColumnWidth(0, 150);
+    m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 隔行底色：现场层常见 5~8 行，颜色交替更容易对齐看清哪行对哪个编辑器
+    pLayout->addWidget(m_pTree, 1);           // 20260904 ZJH stretch=1：树占满标题和提示条之外的全部竖直空间
+
+    // 20260904 ZJH 底部提示条：默认空文本自动换行；showCorrections 按"修正/拒绝/都没有"三种情况填内容与颜色
+    m_pHint = new QLabel(this);
+    m_pHint->setWordWrap(true);
+    // 20260904 ZJH 同上：拒绝原因来自 Solution::setParam 拼的错误文案，理论上是程序自己生成的文本，但拼接过程中
+    // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
+    m_pHint->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pHint);
+}
+
+void PropertyDrawer::showNode(const QString& strStation, const QString& strNode) {
+    // 20260904 ZJH 空节点名 = 清空：MainWindow::onStationSelected（Task 6）切工位时用空节点名调这里，先收起旧节点的属性表
+    m_model.setNode(m_solution, m_registry, strStation, strNode);
+    rebuild();
+}
+
+void PropertyDrawer::refresh() {
+    // 20260904 ZJH 用当前 station()/node() 重新从方案读一遍值（训练后 refImage/trainRequest 变了、或外部改了参数）；
+    // 沿用当前这两个名字，不改变"正在看哪个节点"这件事
+    m_model.setNode(m_solution, m_registry, m_model.station(), m_model.node());
+    rebuild();
+}
+
+void PropertyDrawer::applyRoi(const QString& strKey, const QVariantMap& roi) {
+    // 20260904 ZJH 与手改数值同一条提交通路：校验、修正回显、失败回滚、依赖行重建全部复用 commitFromEditor；
+    // 成功后这一行摘要文字的刷新也在 commitFromEditor 的回写步骤里统一处理（writeBack 的 Roi 分支找 QLabel 改文字）
+    commitFromEditor(strKey, roi);
+}
+
+void PropertyDrawer::rebuild() {
+    m_mapEditors.clear();
+    m_pTree->clear();   // 20260904 ZJH QTreeWidget 拥有 setItemWidget 挂上去的编辑器：删项连带删掉，不用逐个 delete
+    // 20260904 ZJH 标题先按当前 station()/node() 写好：节点名为空时明确提示"未选中节点"，非空时"<工位> / <节点>"
+    m_pTitle->setText(m_model.node().isEmpty() ? QStringLiteral("未选中节点")
+                                                : QStringLiteral("%1 / %2").arg(m_model.station(), m_model.node()));
+    if (m_model.node().isEmpty()) return;   // 20260904 ZJH 没有节点：树留空，标题已经写好，不用往下建树
+
+    // 20260904 ZJH 层的显示顺序固定为 现场/判定/专家/显示（设计 §6.1）。核实：本工程唯一的 ParamTier 定义
+    // （src/01视觉内核/abi/ParamSpec.h:9，架构设计文档 §5.7 附录同款定义）声明顺序 Field/Judge/Expert/Display 恰好
+    // 对应现场/判定/专家/显示这个顺序（枚举声明行自带的中文注释就是这么配的），但这里仍然显式列出、不直接拿
+    // static_cast<ParamTier>(i) 挨个转下标遍历——UI 要求的显示顺序和 abi 头文件的枚举声明顺序是两件事，只是眼下
+    // 数值恰好相等；写成显式表以后 abi 一侧插入新档位或调整声明顺序，这里不用跟着联动改，也不会因为巧合被打破而静默排错
+    struct TierInfo { abi::ParamTier tier; QString strLabel; };
+    static const TierInfo kTierOrder[] = {
+        {abi::ParamTier::Field,   QStringLiteral("现场")},
+        {abi::ParamTier::Judge,   QStringLiteral("判定")},
+        {abi::ParamTier::Expert,  QStringLiteral("专家")},
+        {abi::ParamTier::Display, QStringLiteral("显示")},
+    };
+
+    const QVector<PropertyRow> vecRows = m_model.rows();
+    for (const TierInfo& tierInfo : kTierOrder) {
+        QTreeWidgetItem* pTierItem = nullptr;          // 20260904 ZJH 懒建：这一层第一次遇到可见行才建，层下没有可见行就不建该层节点
+        QMap<QString, QTreeWidgetItem*> mapGroups;     // 20260904 ZJH 本层内 分组名 → 分组节点，出了这层循环就不再用
+        for (const PropertyRow& row : vecRows) {
+            if (row.tier != tierInfo.tier) continue;   // 不是这一层的行，留给它自己所在的那一轮处理
+            if (!m_model.isVisible(row)) continue;      // 依赖键的当前值不在 lstShowWhen 里：这一行现在不该显示
+            if (!pTierItem) {
+                pTierItem = new QTreeWidgetItem(m_pTree);
+                pTierItem->setText(0, tierInfo.strLabel);
+                // 20260904 ZJH 设计 §6.1：只有现场层默认展开，其余三层默认折叠——操作员一进来先看到最常用的那组
+                if (tierInfo.tier == abi::ParamTier::Field) pTierItem->setExpanded(true);
+            }
+            QTreeWidgetItem*& pGroupItem = mapGroups[row.strGroup];   // 不存在的键，QMap 按值类型默认构造成 nullptr
+            if (!pGroupItem) {
+                pGroupItem = new QTreeWidgetItem(pTierItem);
+                pGroupItem->setText(0, row.strGroup);
+            }
+            auto* pLeaf = new QTreeWidgetItem(pGroupItem);
+            pLeaf->setText(0, row.strLabel);
+            pLeaf->setToolTip(0, row.strTip);
+            QWidget* pEditor = makeEditor(row);
+            pEditor->setProperty("qzKey", row.strKey);   // 20260904 ZJH 简报要求的调试线索：本实现用 m_mapEditors 按键回写，这个属性备用（例如以后用 Qt 检查器核对某个控件对应哪个键）
+            m_pTree->setItemWidget(pLeaf, 1, pEditor);
+            m_mapEditors.insert(row.strKey, pEditor);
+        }
+    }
+}
+
+QWidget* PropertyDrawer::makeEditor(const PropertyRow& row) {
+    // 20260904 ZJH lambda 只能安全捕获"值"：row 引用的是 rebuild() 局部变量 vecRows 里的一个元素，makeEditor
+    // 返回之后这个引用就失效了；下面每个 connect 的 lambda 都只捕获从 row 拷出来的 QString（strKey/strShape），
+    // 绝不捕获 row 本身或它的引用
+    switch (row.type) {
+    case abi::ParamType::Bool: {
+        auto* pWidget = new QCheckBox();
+        pWidget->setChecked(row.varValue.toBool());   // 20260904 ZJH 初值先设：这时还没 connect，不会触发提交
+        const QString strKey = row.strKey;
+        // 20260904 ZJH toggled(bool)：用户点击切换勾选状态时触发，携带切换后的新状态；Bool 没有中间态，直接提交
+        connect(pWidget, &QCheckBox::toggled, this, [this, strKey](bool bChecked) {
+            commitFromEditor(strKey, bChecked);
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Int: {
+        auto* pWidget = new QSpinBox();
+        // 20260904 ZJH 范围为空 QVariant（规格没写上下限）时兜到 int 全范围，否则 QSpinBox 默认 0..99 会把不在
+        // 这个区间的缺省值/当前值卡住；"是否设了范围"用 isValid() 判断，与 abi::ParamSet::validate 的钳制判据一致
+        const int nMin = row.varMin.isValid() ? row.varMin.toInt() : std::numeric_limits<int>::min();
+        const int nMax = row.varMax.isValid() ? row.varMax.toInt() : std::numeric_limits<int>::max();
+        pWidget->setRange(nMin, nMax);
+        if (!row.strSuffix.isEmpty()) pWidget->setSuffix(row.strSuffix);
+        // 20260904 ZJH 奇数专用步进：上下箭头每次 ±2 仍是奇数；真正"拒绝偶数"的校验在 ParamSet::validate，
+        // 这里只是让默认的上下箭头顺着约束走，不代替校验
+        if (row.bOddOnly) pWidget->setSingleStep(2);
+        pWidget->setValue(row.varValue.toInt());   // 20260904 ZJH 初值先设，之后才 connect，理由同 Bool 分支
+        const QString strKey = row.strKey;
+        connect(pWidget, &QSpinBox::editingFinished, this, [this, pWidget, strKey]() {
+            // 20260904 ZJH editingFinished：失焦或按回车时触发一次，连续调整数值的中间过程不会逐次触发，符合"编辑完成才提交"
+            commitFromEditor(strKey, pWidget->value());
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Double: {
+        auto* pWidget = new QDoubleSpinBox();
+        pWidget->setDecimals(row.nDecimals);
+        const double dMin = row.varMin.isValid() ? row.varMin.toDouble() : -1e9;
+        const double dMax = row.varMax.isValid() ? row.varMax.toDouble() : 1e9;
+        pWidget->setRange(dMin, dMax);
+        if (!row.strSuffix.isEmpty()) pWidget->setSuffix(row.strSuffix);
+        pWidget->setValue(row.varValue.toDouble());
+        const QString strKey = row.strKey;
+        connect(pWidget, &QDoubleSpinBox::editingFinished, this, [this, pWidget, strKey]() {
+            commitFromEditor(strKey, pWidget->value());
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Text: {
+        auto* pWidget = new QLineEdit();
+        pWidget->setText(row.varValue.toString());
+        const QString strKey = row.strKey;
+        // 20260904 ZJH editingFinished：失焦或回车触发；不用 textChanged——那个逐字符触发，会把每一次按键都当成一次提交
+        connect(pWidget, &QLineEdit::editingFinished, this, [this, pWidget, strKey]() {
+            commitFromEditor(strKey, pWidget->text());
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Enum: {
+        auto* pWidget = new QComboBox();
+        // 20260904 ZJH lstEnumText/lstEnumValue 按下标一一对应（ParamSpec 的约定）：显示文字给人看，userData 是真正要提交的值；
+        // 两张表长度理论上相等，取较短者兜底，避免规格写漏一半时越界
+        const int nCount = static_cast<int>(std::min(row.lstEnumText.size(), row.lstEnumValue.size()));
+        for (int i = 0; i < nCount; ++i) pWidget->addItem(row.lstEnumText[i], row.lstEnumValue[i]);
+        const int nIndex = pWidget->findData(row.varValue);   // 20260904 ZJH QVariant 比较用 findData，不用字符串比大小
+        // 20260904 ZJH 防御性编程自查发现：addItem 从空到非空那一下会把 currentIndex 自动跳到 0（Qt 的默认行为），
+        // 如果这里当 nIndex<0（当前值不在枚举表里，比如规格升级、方案文件被手改坏）时什么都不做，编辑器会停在
+        // "看起来选中了第 0 项"的假象上——用户会以为当前值就是第 0 项，但方案里真正存的其实是别的值。
+        // setCurrentIndex(-1) 是 QComboBox 的合法输入，效果是清空选中显示（不可编辑的 QComboBox 会显示空白），
+        // 用"看得出不对劲的空白"替换"看不出是假的第 0 项"，不强行选一个假值
+        pWidget->setCurrentIndex(nIndex);
+        const QString strKey = row.strKey;
+        connect(pWidget, &QComboBox::currentIndexChanged, this, [this, pWidget, strKey](int) {
+            // 20260904 ZJH currentIndexChanged(int)：用户选中新项时触发（代码调用 setCurrentIndex 也会触发，
+            // 所以上面设初值必须在这个 connect 之前，否则这里会把初值当成一次"用户提交"打进去）
+            commitFromEditor(strKey, pWidget->currentData());
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Button: {
+        auto* pWidget = new QPushButton(row.strLabel);
+        const QString strKey = row.strKey;
+        // 20260904 ZJH clicked：点击触发，不带数据。Button 类型参数（比如形状匹配的"训练"）本身不提交任何值，
+        // 点击语义完全由 MainWindow::onDrawerButton（Task 6）按键名解释，这里只负责转发
+        connect(pWidget, &QPushButton::clicked, this, [this, strKey]() {
+            emit buttonPressed(strKey);
+        });
+        return pWidget;
+    }
+    case abi::ParamType::Roi: {
+        auto* pWidget = new QWidget();
+        auto* pRowLayout = new QHBoxLayout(pWidget);
+        pRowLayout->setContentsMargins(0, 0, 0, 0);
+        auto* pSummary = new QLabel(roiSummaryText(row.strRoiShape, row.varValue.toMap()), pWidget);
+        auto* pBtnEdit = new QPushButton(QStringLiteral("在图上编辑"), pWidget);
+        pRowLayout->addWidget(pSummary, 1);
+        pRowLayout->addWidget(pBtnEdit, 0);
+        const QString strKey = row.strKey;
+        const QString strShape = row.strRoiShape;
+        // 20260904 ZJH 「在图上编辑」本身不产生任何提交：只是把当前值连同形状请求给 MainWindow，它转给 HalconView
+        // 挂 drawing object 编辑；用户拖完手柄确定后的结果经 MainWindow 转回本类的 applyRoi 槽才真正提交（同一条通路）。
+        // 取值用 m_model.value(strKey) 现读而不是捕获 row.varValue 的快照，保证点击那一刻拿到的是当前真值
+        connect(pBtnEdit, &QPushButton::clicked, this, [this, strKey, strShape]() {
+            emit roiEditRequested(strKey, strShape, m_model.value(strKey).toMap());
+        });
+        return pWidget;
+    }
+    }
+    return nullptr;   // 20260904 ZJH switch 已覆盖 ParamType 的全部枚举值，这行只是让函数在所有路径上都有明确返回值，理论不会走到
+}
+
+void PropertyDrawer::commitFromEditor(const QString& strKey, const QVariant& value) {
+    QString strErr;
+    QStringList lstFixes;
+    // 20260904 ZJH 提交的唯一通路：PropertyModel::commit 内部转 Solution::setParam，校验/钳制/置脏/回调工位全在
+    // 那一层；成功时 commit 已经把方案里落下的值同步回 m_model，下面统一用 m_model.value(strKey) 取"这一刻应该
+    // 显示的值"——失败分支这一读法本身就等于"提交前的旧值"（commit 失败时模型不动，见 PropertyModel.cpp 注释）
+    const bool bCommitted = m_model.commit(m_solution, m_registry, strKey, value, &strErr, &lstFixes);
+    showCorrections(bCommitted ? lstFixes : QStringList{}, bCommitted ? QString{} : strErr);
+
+    // 20260904 ZJH 回写编辑器：无论成功失败，编辑器上此刻显示的都可能不是 m_model 里的真值（成功时用户敲的原始
+    // 值可能被钳制/修正过；失败时编辑器还停在被拒绝的那个值），统一在这里校平。writeBack 内部全程 QSignalBlocker——
+    // 这是防「提交 → 回写 → 触发编辑器信号 → 又提交」死循环的关键一步，写显示值这个动作不能被误当成一次新编辑
+    QWidget* pEditor = m_mapEditors.value(strKey, nullptr);
+    const QVector<PropertyRow> vecRows = m_model.rows();
+    const PropertyRow* pRow = findRow(vecRows, strKey);
+    if (pEditor && pRow) writeBack(pEditor, *pRow, m_model.value(strKey));
+
+    if (!bCommitted) return;   // 20260904 ZJH 拒绝：方案和模型都没变，没有下游要通知，到此为止
+    emit paramCommitted(strKey);
+    // 20260904 ZJH 依赖键变化可能让别的行的可见性跟着变（isVisible 靠依赖键的当前值判断 lstShowWhen）：只要有别的
+    // 行 strDependKey 指向这个刚提交的键，就整树重建——新可见的行带着当前值出现，刚变不可见的行消失
+    bool bHasDependents = false;
+    for (const PropertyRow& row : vecRows) {
+        if (row.strDependKey == strKey) { bHasDependents = true; break; }
+    }
+    if (bHasDependents) rebuild();
+}
+
+void PropertyDrawer::showCorrections(const QStringList& lstFixes, const QString& strErr) {
+    if (!strErr.isEmpty()) {
+        // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
+        m_pHint->setStyleSheet(QStringLiteral("color: red;"));
+        m_pHint->setText(QStringLiteral("拒绝：%1").arg(strErr));
+    } else if (!lstFixes.isEmpty()) {
+        // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误——橙色区别于拒绝的红色
+        m_pHint->setStyleSheet(QStringLiteral("color: darkorange;"));
+        m_pHint->setText(QStringLiteral("已修正：%1").arg(lstFixes.join(QStringLiteral("；"))));
+    } else {
+        // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
+        m_pHint->setStyleSheet(QString());
+        m_pHint->clear();
+    }
+}
+
+}
