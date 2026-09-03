@@ -149,7 +149,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         const QueueStats qs = pRunner->queue().stats();
         // 20260903 ZJH Ruling 14：下面这些数字直接问 StationRunner::stats()/队列自己的统计，不经过 Tally 的封顶——
         // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
-        out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
+        // 20260903 ZJH pass= 是判定口径（rec.bOk），ok= 是引擎口径
+        out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " pass=" << st.nPass << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
             << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
             << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
         QMutexLocker locker(&tally.mutex);

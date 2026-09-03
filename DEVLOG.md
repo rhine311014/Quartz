@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 20:04 - S1-a Task 4：记录持帧与显示包
+- **修改文件**: `src/01视觉内核/DisplayPack.h`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/tests/TestStationRunner.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestTemplatePlugin.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: RunRecord 带帧（pFrame）、工位结果（bOk）与显示包（节点状态/检查项/叠加）；runOne 按拓扑序打包，判定节点优先否则 AND；StationStats.nPass 与无头 pass=；相机池按工位数加块；模板算子写 ok/items/overlay 作范例；测试 Collector 存前放帧
+- **关联功能**: 视觉内核（S1 设计 §5.1–5.2）
+
 ### 19:33 - S1-a Task 3：SimCamera 文件夹回放
 - **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/tests/TestSimCamera.cpp`
 - **修改类型**: 修改

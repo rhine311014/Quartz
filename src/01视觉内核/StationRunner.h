@@ -23,6 +23,7 @@ inline constexpr int kSoftTriggerTimeoutPolicy = 0;   // 0 = 无帧超时记录�
 struct StationStats {
     quint64 nRuns = 0;
     quint64 nOk = 0;
+    quint64 nPass = 0;   // 20260903 ZJH 工位结果 bOk 为真的轮次（判定口径），nOk 是引擎口径
     quint64 nNotOk = 0;
     quint64 nAborted = 0;
     quint64 nTimeouts = 0;

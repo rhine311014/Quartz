@@ -71,6 +71,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             if (!m_mapCameras.count(strCam)) {
                 SimCameraConfig cfg = camTemplate;
                 cfg.strName = strCam;
+                // 20260903 ZJH S1 记录持帧：界面每工位最多多持 1 帧、桥队列里还可能排着 1 帧，池按工位数加块，否则显示会把相机池占空
+                cfg.nPoolBlocks = camTemplate.nPoolBlocks + 2 * static_cast<int>(solution.stations.size());
                 auto pCam = std::make_unique<SimCamera>(cfg);
                 QString strErr;
                 if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }

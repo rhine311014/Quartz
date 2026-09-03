@@ -50,7 +50,14 @@ StationDef makeStation(const QString& strStation, const QString& strCamera, Trig
 struct Collector {
     QMutex mutex;
     std::vector<RunRecord> vec;
-    RecordPublisher publisher() { return [this](const RunRecord& r) { QMutexLocker l(&mutex); vec.push_back(r); }; }
+    RecordPublisher publisher() {
+        return [this](const RunRecord& r) {
+            RunRecord copy = r;
+            copy.pFrame.reset();   // 20260903 ZJH 记录持帧：测试囤记录会把相机池占空，存之前放掉帧，显示包留着
+            QMutexLocker l(&mutex);
+            vec.push_back(std::move(copy));
+        };
+    }
     size_t count() { QMutexLocker l(&mutex); return vec.size(); }
     RunRecord at(size_t i) { QMutexLocker l(&mutex); return vec.at(i); }
 };

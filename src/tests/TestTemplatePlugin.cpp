@@ -31,7 +31,7 @@ TEST_CASE("模板插件: 从 plugins/tools 加载并创建 Template 算子") {
     CHECK(pTool->category() == "输出");
     CHECK(pTool->paramSpecs().size() == 2);
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Expert);   // 20260903 ZJH 层级必填：没有分层的参数界面画不出来
-    CHECK(pTool->outputFields().size() == 2);
+    CHECK(pTool->outputFields().size() == 5);
 }
 
 TEST_CASE("模板插件: run 写出 elapsedUs 与 width 且状态 Ok；simulateFail 转 Failed") {

@@ -1,5 +1,7 @@
 #include "TemplateTool.h"
+#include "CheckItem.h"
 #include "Clock.h"
+#include "Overlay.h"
 #include <QMetaType>
 #include <QThread>
 #include <HalconCpp.h>
@@ -17,7 +19,21 @@ QVector<abi::FieldDesc> TemplateTool::outputFields() const {
     width.strDisplay = QStringLiteral("图宽");
     width.nType = QMetaType::LongLong;
     width.strUnit = QStringLiteral("px");
-    return {elapsed, width};
+    abi::FieldDesc ok;
+    ok.strName = QStringLiteral("ok");
+    ok.strDisplay = QStringLiteral("通过");
+    ok.nType = QMetaType::Bool;
+    abi::FieldDesc items;
+    items.strName = QStringLiteral("items");
+    items.strDisplay = QStringLiteral("检查项");
+    items.nType = QMetaType::QVariantList;
+    items.bMultiRow = true;
+    abi::FieldDesc overlay;
+    overlay.strName = QStringLiteral("overlay");
+    overlay.strDisplay = QStringLiteral("叠加");
+    overlay.nType = QMetaType::QVariantList;
+    overlay.bMultiRow = true;
+    return {elapsed, width, ok, items, overlay};
 }
 
 bool TemplateTool::applyParams(const abi::ParamSet& params, QString* pErr) {
@@ -26,6 +42,10 @@ bool TemplateTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 
 abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
     const qint64 nStart = foundation::nowUs();
+    // 20260903 ZJH S1 约定（设计 §2.1）：每轮先清本节点的 ok/items/overlay，失败路径下游看到的是「没有」而不是上一轮的旧值
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     // 20260903 ZJH 模拟耗时分片睡：停止请求来了立刻退出，不让工位线程等满整段
     for (int nLeft = m_params.delayMs(); nLeft > 0; nLeft -= 10) {
         // 20260903 ZJH 协作停止返回 Aborted：引擎记「本轮被停止」，不是 NG（abi v2）
@@ -45,7 +65,17 @@ abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
             return abi::ToolStatus::Failed;
         }
     }
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("elapsedUs"), {static_cast<qlonglong>(foundation::nowUs() - nStart)});
+    const qlonglong nElapsed = foundation::nowUs() - nStart;
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("elapsedUs"), {nElapsed});
+    // 20260903 ZJH 范例：一条检查项（不限值，恒通过）+ 一条文字图元；S1 的五个算子照这个形状写
+    abi::CheckItem item;
+    item.strName = QStringLiteral("耗时"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("elapsedUs"));
+    item.dValue = static_cast<double>(nElapsed); item.strUnit = QStringLiteral("us"); item.bOk = abi::CheckItem::inRange(item.dValue, item.dMin, item.dMax);
+    abi::OverlayItem text;
+    text.kind = abi::OverlayKind::Text; text.color = abi::OverlayColor::Info; text.pts = {QPointF(10, 10)}; text.strText = QStringLiteral("Template");
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList({text}));
+    ctx.table().setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {true});
     return abi::ToolStatus::Ok;
 }
 

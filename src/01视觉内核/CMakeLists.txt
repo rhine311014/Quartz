@@ -13,6 +13,7 @@ add_library(quartz_vision STATIC
     LogThrottle.h
     Station.h
     Station.cpp
+    DisplayPack.h
     RunRecord.h
     StationRunner.h
     StationRunner.cpp

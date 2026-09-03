@@ -1,9 +1,11 @@
 #pragma once
 #include "BoundedQueue.h"
+#include "DisplayPack.h"
 #include "FlowEngine.h"
 #include "Frame.h"
 #include <QString>
 #include <functional>
+#include <memory>
 
 namespace quartz::vision {
 
@@ -20,6 +22,11 @@ struct RunRecord {
     bool                     bHasFrame = false;
     RunReport                report;
     foundation::QueueStats   queueStats;
+    // 20260903 ZJH S1（设计 §5.1）：记录持帧——帧持池，界面持到下一帧替换为止；谁囤记录谁占池块（Collector 存之前放掉）。
+    // bOk 是工位结果（判定算子或各节点 AND），与 report.bOk（引擎「全部节点 Ok」）分开：NG 件 report.bOk 为真而 bOk 为假
+    bool                              bOk = false;
+    abi::FramePtr                     pFrame;
+    std::shared_ptr<const DisplayPack> pDisplay;   // 超时记录为空
 };
 
 // 20260903 ZJH 发布走 std::function（spec §5.5）：在工位线程上调用，接收方必须线程安全且不阻塞；适配层转成 Qt 信号

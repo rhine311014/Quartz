@@ -1,8 +1,11 @@
 #include "StationRunner.h"
+#include "CheckItem.h"
 #include "Clock.h"
 #include "CrashGuard.h"
 #include "HalconEngine.h"
 #include "Logger.h"
+#include "Overlay.h"
+#include "ResultTable.h"
 #include <QThread>
 #include <QTimer>
 
@@ -196,6 +199,28 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rec.source = pFrame->source;
     rec.bHasFrame = true;
     rec.report = FlowEngine::run(*m_pFlow, rc);
+    // 20260903 ZJH S1 显示包（设计 §5.2）：按拓扑序（report.nodes 的顺序）收各节点的 ok/items/overlay，节点状态与耗时来自报告。
+    // 节点没写 ok（S0 的算子）就按「状态 Ok 即通过」；有判定节点（Judge）工位结果取它，否则各节点 AND。不碰 HALCON、不抛
+    {
+        auto pPack = std::make_shared<DisplayPack>();
+        bool bAll = true;
+        bool bHasJudge = false, bJudgeOk = false;
+        for (const NodeReport& nr : rec.report.nodes) {
+            pPack->nodes.push_back({nr.strName, nr.status, nr.nUs});
+            const QString strOkKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOk));
+            bool bNodeOk = nr.status == abi::ToolStatus::Ok;
+            if (table.hasScalar(strOkKey)) { const QVariantList lst = table.scalar(strOkKey); bNodeOk = bNodeOk && !lst.isEmpty() && lst.first().toBool(); }
+            for (abi::CheckItem it : abi::checkItemsFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldItems))))) { it.strNode = nr.strName; pPack->items.push_back(it); }
+            for (abi::OverlayItem ov : abi::overlaysFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOverlay))))) { ov.strNode = nr.strName; pPack->overlays.push_back(ov); }
+            const auto itTool = m_pFlow->tools.find(nr.strName);
+            if (itTool != m_pFlow->tools.end() && itTool->second && itTool->second->typeName() == QStringLiteral("Judge")) { bHasJudge = true; bJudgeOk = bNodeOk; }
+            bAll = bAll && bNodeOk;
+        }
+        pPack->bOk = !rec.report.bAborted && (bHasJudge ? bJudgeOk : bAll);
+        rec.bOk = pPack->bOk;
+        rec.pFrame = pFrame;
+        rec.pDisplay = std::move(pPack);
+    }
     rec.nDoneTsUs = foundation::nowUs();
     rec.queueStats = m_pQueue->stats();
     {
@@ -204,6 +229,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         if (rec.report.bAborted) ++m_stats.nAborted;
         else if (rec.report.bOk) ++m_stats.nOk;
         else ++m_stats.nNotOk;
+        if (rec.bOk) ++m_stats.nPass;
         m_stats.nLastUs = rec.report.nTotalUs;
         m_stats.nAvgUs = m_stats.nAvgUs + (rec.report.nTotalUs - m_stats.nAvgUs) / static_cast<qint64>(m_stats.nRuns);   // 增量均值
     }

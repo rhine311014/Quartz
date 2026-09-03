@@ -45,7 +45,14 @@ StationDef templateStation(const QString& strName, TriggerMode mode) {
 struct Collector {
     QMutex mutex;
     std::vector<RunRecord> vec;
-    RecordPublisher publisher() { return [this](const RunRecord& r) { QMutexLocker l(&mutex); vec.push_back(r); }; }
+    RecordPublisher publisher() {
+        return [this](const RunRecord& r) {
+            RunRecord copy = r;
+            copy.pFrame.reset();   // 20260903 ZJH 记录持帧：测试囤记录会把相机池占空，存之前放掉帧，显示包留着
+            QMutexLocker l(&mutex);
+            vec.push_back(std::move(copy));
+        };
+    }
     size_t count() { QMutexLocker l(&mutex); return vec.size(); }
     // 20260903 ZJH 终审 M9：不提供 last()。停机时在途的那一帧会被协作中止（Aborted、耗时不足），最后一条记录
     // 天生不稳定，Ruling 6/8 已经把两处断言都改成读固定下标；把这个取法留在工具类里只会等着下一个用例误用
@@ -159,6 +166,9 @@ TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布
     const RunRecord t = col.at(3);
     CHECK_FALSE(t.bHasFrame);
     CHECK_FALSE(t.report.bOk);
+    CHECK_FALSE(t.pFrame);
+    CHECK_FALSE(t.pDisplay);
+    CHECK_FALSE(t.bOk);
     CHECK(runner.stats().nTimeouts == 1);
     feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
@@ -246,4 +256,55 @@ TEST_CASE("StationRunner: budgetMs 节拍预算超时，算子在长循环里看
     o.insert("budgetMs", -5);
     CHECK_FALSE(back.fromJson(o, &strErr));
     CHECK(strErr.contains("budgetMs"));
+}
+
+TEST_CASE("StationRunner: 记录持帧与显示包——节点状态、检查项、叠加、工位结果") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位G", TriggerMode::Continuous), templateRegistry(), 1);
+    // 20260903 ZJH 这里的 Collector 不放帧：专门验证 pFrame 真的到了发布方且持住像素
+    struct HoldingCollector { QMutex mutex; std::vector<RunRecord> vec; size_t count() { QMutexLocker l(&mutex); return vec.size(); } } hold;
+    runner.setPublisher([&hold](const RunRecord& r) { QMutexLocker l(&hold.mutex); if (hold.vec.size() < 2) hold.vec.push_back(r); });
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    for (int i = 0; i < 300 && hold.count() < 2; ++i) QThread::msleep(10);
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    REQUIRE(hold.count() == 2);
+    const RunRecord rec = hold.vec[0];
+    REQUIRE(rec.pFrame);
+    CHECK(rec.pFrame->hoImage.Width() == 64);                      // 帧持池，相机停了像素仍在
+    REQUIRE(rec.pDisplay);
+    REQUIRE(rec.pDisplay->nodes.size() == 1);
+    CHECK(rec.pDisplay->nodes[0].strNode == "模板");
+    CHECK(rec.pDisplay->nodes[0].status == ToolStatus::Ok);
+    CHECK(rec.pDisplay->nodes[0].nUs >= 0);
+    REQUIRE(rec.pDisplay->items.size() == 1);                      // 模板算子写一条「耗时」检查项
+    CHECK(rec.pDisplay->items[0].strNode == "模板");
+    CHECK(rec.pDisplay->items[0].strName == "耗时");
+    CHECK(rec.pDisplay->items[0].bOk);
+    REQUIRE(rec.pDisplay->overlays.size() == 1);                   // 一条文字图元
+    CHECK(rec.pDisplay->overlays[0].strNode == "模板");
+    CHECK(rec.pDisplay->overlays[0].kind == quartz::abi::OverlayKind::Text);
+    CHECK(rec.pDisplay->bOk);
+    CHECK(rec.bOk);
+    CHECK(runner.stats().nPass >= 1);
+    // 20260903 ZJH 没有判定节点时工位结果 = 各节点 ok 的 AND：让模板失败，ok 变 false
+    StationDef defFail = templateStation("工位H", TriggerMode::Continuous);
+    defFail.flow.nodes[0].params.set("simulateFail", true);
+    StationRunner runnerFail(defFail, templateRegistry(), 1);
+    Collector col;
+    runnerFail.setPublisher(col.publisher());
+    REQUIRE(runnerFail.start(&strErr));
+    CamFeed feed2(50.0, false);
+    feed2.feed(runnerFail);
+    REQUIRE(waitCount(col, 2, 3000));
+    feed2.cam.stopGrab();
+    CHECK(runnerFail.stop() == quartz::foundation::StopResult::Clean);
+    const RunRecord bad = col.at(0);
+    REQUIRE(bad.pDisplay);
+    CHECK_FALSE(bad.bOk);
+    CHECK(bad.pDisplay->nodes[0].status == ToolStatus::Failed);
+    CHECK(runnerFail.stats().nPass == 0);
 }
