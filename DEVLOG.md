@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 14:14 - S0-b3 Task 7：SignalBridge 与运行画面工位列表
+- **修改文件**: `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestSignalBridge.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 内核到界面的唯一通道 SignalBridge（发布回调拷字段后 queued 到主线程发信号）；运行画面左侧工位列表显示运行/通过/未通过/停止/超时/丢帧/上轮耗时；GUI 路径装配方案（--solution → recipes/default.json → 缺省方案）并起工位与模拟相机，关窗先停工位再停底座；98 项全绿
+- **关联功能**: 适配层与界面（设计文档 §14 S0/S1 过渡、07适配层 README）
+
 ### 14:01 - 无头计数封顶、扇出帧源随触发
 - **修改文件**: `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/SolutionAssembler.h`
 - **修改类型**: 修改

@@ -9,11 +9,15 @@
 #include "MainWindow.h"
 #include "Paths.h"
 #include "PluginHost.h"
+#include "SignalBridge.h"
+#include "Solution.h"
+#include "SolutionAssembler.h"
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
 #include "Watchdog.h"
 #include <QApplication>
 #include <QCoreApplication>
+#include <QFile>
 #include <QMessageBox>
 #include <QTextStream>
 #include <cstdio>
@@ -78,9 +82,31 @@ int main(int argc, char* argv[]) {
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     host.loadAll(Paths::pluginsTools(), registry);
-    quartz::ui::MainWindow window(host.records(), registry.typeNames());
+    // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
+    quartz::vision::Solution solution;
+    const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
+                                  : (QFile::exists(quartz::vision::Solution::defaultPath()) ? quartz::vision::Solution::defaultPath() : QString());
+    if (!strSolutionPath.isEmpty()) {
+        if (!solution.load(strSolutionPath, &strErr)) {
+            QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案加载失败：%1").arg(strErr));
+            shutdownFoundation();
+            return 6;
+        }
+    } else {
+        solution = quartz::vision::Solution::makeDefault();
+    }
+    quartz::vision::SimCameraConfig camTemplate;
+    camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
+    quartz::app::SolutionAssembler assembler(registry);
+    if (!assembler.build(solution, camTemplate, &strErr)) QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strErr));
+    quartz::ui::SignalBridge bridge;
+    assembler.setPublisher(bridge.publisher());
+    quartz::ui::MainWindow window(host.records(), registry.typeNames(), assembler.stationNames());
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordPublished, &window, &quartz::ui::MainWindow::onRecord);
+    if (!assembler.startAll(&strErr)) QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));
     window.show();
     const int nExit = app.exec();
-    shutdownFoundation();   // 20260903 ZJH 窗口关了再停底座：停机日志要落盘
+    assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
+    shutdownFoundation();
     return nExit;
 }

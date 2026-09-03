@@ -10,7 +10,7 @@
 
 namespace quartz::ui {
 
-MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStringList& toolTypes, QWidget* pParent)
+MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStringList& toolTypes, const QStringList& stations, QWidget* pParent)
     : QMainWindow(pParent) {
     setWindowTitle(QStringLiteral("Quartz"));
     resize(1280, 800);
@@ -20,11 +20,23 @@ MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStri
     pCenter->setAlignment(Qt::AlignCenter);
     setCentralWidget(pCenter);
 
-    // 20260903 ZJH 左侧：工位列表，S0-b3 读方案后填
+    // 20260903 ZJH 左侧：工位列表，方案里每个工位一行，实时显示运行/通过/未通过/停止/超时/丢帧/上轮耗时（S0-b3 起接 SignalBridge 是真数据）
     auto* pStationDock = new QDockWidget(QStringLiteral("工位"), this);
     auto* pStations = new QListWidget(pStationDock);
-    pStations->addItem(QStringLiteral("（空方案，S0-b3 起显示工位）"));
-    pStations->setEnabled(false);
+    m_pStations = pStations;
+    if (stations.isEmpty()) {
+        // 20260903 ZJH 空方案：没有工位可列，放一行占位并禁用，跟 S0-b2 空画面保持一样的视觉语言
+        pStations->addItem(QStringLiteral("（空方案）"));
+        pStations->setEnabled(false);
+    } else {
+        for (const QString& strStation : stations) {
+            // 20260903 ZJH 先插入拿到行号存进 m_mapRow，再调 refreshRow 用默认构造的 Counter（全零）填出初始文本，
+            // 这样窗口一显示就有正确格式的一行，不用等第一条记录到达
+            auto* pItem = new QListWidgetItem(strStation, pStations);
+            m_mapRow[strStation] = pStations->row(pItem);
+            refreshRow(strStation);
+        }
+    }
     pStationDock->setWidget(pStations);
     addDockWidget(Qt::LeftDockWidgetArea, pStationDock);
 
@@ -47,10 +59,39 @@ MainWindow::MainWindow(const QVector<vision::PluginRecord>& records, const QStri
     pPluginDock->setWidget(pTable);
     addDockWidget(Qt::BottomDockWidgetArea, pPluginDock);
 
-    statusBar()->showMessage(QStringLiteral("Quartz %1 | HALCON %2 | 插件 已加载 %3 跳过 %4 | 算子 %5")
+    // 20260903 ZJH 状态栏前半（版本/HALCON/插件统计/算子清单）存进成员 m_strStatusBase：onRecord 每次到达只在后面
+    // 追加「| 记录 N」，不用每次都重新拼这一大串固定不变的部分
+    m_strStatusBase = QStringLiteral("Quartz %1 | HALCON %2 | 插件 已加载 %3 跳过 %4 | 算子 %5")
                                  .arg(QLatin1String(foundation::versionString()), vision::HalconEngine::versionString())
                                  .arg(nLoaded).arg(records.size() - nLoaded)
-                                 .arg(toolTypes.isEmpty() ? QStringLiteral("（无）") : toolTypes.join(QLatin1Char(','))));
+                                 .arg(toolTypes.isEmpty() ? QStringLiteral("（无）") : toolTypes.join(QLatin1Char(',')));
+    statusBar()->showMessage(m_strStatusBase);
+}
+
+void MainWindow::onRecord(const QString& strStation, quint64 nRunSeq, bool bOk, bool bAborted, bool bHasFrame, qint64 nTotalUs, quint64 nQueueDropped) {
+    Q_UNUSED(nRunSeq);   // 20260903 ZJH 序号只用于测试/调试观察，界面计数不需要按序号做任何事
+    Counter& c = m_mapCounter[strStation];
+    ++c.nRuns;
+    // 20260903 ZJH 四个互斥分支：没帧（软触发超时）优先于协作中止，中止优先于 bOk/notOk——一条记录只能落进一个桶，
+    // 与 refreshRow 打印的「运行/通过/未通过/停止/超时」一一对应
+    if (!bHasFrame) ++c.nTimeouts;
+    else if (bAborted) ++c.nAborted;
+    else if (bOk) ++c.nOk;
+    else ++c.nNotOk;
+    c.nDropped = nQueueDropped;   // 20260903 ZJH 丢帧是队列的累计值不是增量，直接覆盖即为最新
+    c.nLastUs = nTotalUs;
+    ++m_nTotal;
+    refreshRow(strStation);
+    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 记录 %1").arg(m_nTotal));   // m_strStatusBase 在构造时保存
+}
+
+void MainWindow::refreshRow(const QString& strStation) {
+    // 20260903 ZJH 空方案时 m_pStations 存在但 m_mapRow 是空的（占位行没登记），防御式跳过；
+    // 正常路径这两个条件在构造函数里已经保证成立
+    if (!m_pStations || !m_mapRow.contains(strStation)) return;
+    const Counter& c = m_mapCounter[strStation];
+    m_pStations->item(m_mapRow[strStation])->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
+        .arg(strStation).arg(c.nRuns).arg(c.nOk).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
 }
 
 }

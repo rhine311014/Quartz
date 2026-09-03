@@ -23,10 +23,12 @@ add_executable(quartz_tests
     TestTemplatePlugin.cpp
     TestSimCamera.cpp
     TestHeadless.cpp
+    TestSignalBridge.cpp
 )
-# 20260903 ZJH 改链 quartz_vision：本任务新增的 ToolRegistry/PluginHost 编进这个静态库，quartz_abi 与 quartz_foundation
-# 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列
-target_link_libraries(quartz_tests PRIVATE quartz_vision doctest::doctest Qt6::Core)
+# 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/MainWindow 编进这个静态库，quartz_vision/quartz_abi/
+# quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
+# 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
+target_link_libraries(quartz_tests PRIVATE quartz_ui doctest::doctest Qt6::Core)
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
