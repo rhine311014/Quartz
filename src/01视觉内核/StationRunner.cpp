@@ -35,13 +35,24 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
 StationRunner::~StationRunner() { stop(); }
 
 bool StationRunner::start(QString* pErr) {
+    QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：start/stop 全程互斥（含 join），工作线程从不取它，不会死锁
     if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("already running"); return false; }
     auto pFlow = std::make_unique<FlowInstance>();
     if (!FlowEngine::instantiate(m_def.flow, m_registry, *pFlow, pErr)) return false;
+    // 20260903 ZJH Ruling 8：把上一轮 setParam 生效过的值集回放到这个新实例上，重启不能悄悄丢掉热更新（spec §5.6「下一轮生效」
+    // 一直生效到下次改，不是到下次重启）；持久化进方案文件是 Task 5 的事，这里只保证同进程内 stop()+start() 不丢刚生效的值。
+    // FlowEngine::applyParams 校验通过后会把值写回 inst.flow 节点的 params 快照（见 FlowEngine.cpp），所以下面重建镜像时
+    // 会自然带上这些回放值，不需要再手工塞回镜像；首次 start 时镜像是空的，回放循环什么也不做
+    QMap<QString, abi::ParamSet> mapPrevMirror;
+    { QMutexLocker locker(&m_mutex); mapPrevMirror = m_mapParamMirror; }
+    for (auto it = mapPrevMirror.constBegin(); it != mapPrevMirror.constEnd(); ++it) {
+        QString strReplayErr;
+        if (!FlowEngine::applyParams(*pFlow, it.key(), it.value(), &strReplayErr)) QZ_LOGW("StationRunner", QStringLiteral("%1 重启回放 %2 失败：%3").arg(m_def.strName, it.key(), strReplayErr));
+    }
     {
         QMutexLocker locker(&m_mutex);
         m_mapParamMirror.clear();
-        for (const FlowNode& n : pFlow->flow.nodes) m_mapParamMirror.insert(n.strName, n.params);   // 实例化后的生效值
+        for (const FlowNode& n : pFlow->flow.nodes) m_mapParamMirror.insert(n.strName, n.params);   // 实例化后的生效值（已含上面回放的热更新值）
         m_vecPending.clear();
     }
     m_pFlow = std::move(pFlow);
@@ -57,6 +68,7 @@ bool StationRunner::start(QString* pErr) {
 }
 
 foundation::StopResult StationRunner::stop(int nTimeoutMs) {
+    QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：与 start() 共享同一把生命周期锁；绝不能在工作线程（发布回调内）调用本函数，否则工作线程会等自己 join 自己
     if (!m_bRunning.exchange(false)) return foundation::StopResult::NotRunning;
     m_bStop.store(true);                      // 20260903 ZJH 引擎在节点间看它，长算子在 stopRequested 里看它
     m_pQueue->stop();                         // 唤醒卡在 pop 里的工作线程
@@ -74,11 +86,13 @@ void StationRunner::setTriggerFn(TriggerFn fn) { QMutexLocker locker(&m_mutex); 
 
 bool StationRunner::softTrigger() {
     if (!m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
-    if (m_bWaitingFrame.load()) return false;   // 20260903 ZJH 上一次触发还没等到帧或超时，不叠加
     TriggerFn fn;
     { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }
+    // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
+    // 先写后抢就不会出现「抢到位但读到的还是上一轮的旧截止时间」而误发假超时；抢位失败的一方白写了几微秒的截止时间，无害
     m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);
-    m_bWaitingFrame.store(true);
+    bool bExpected = false;
+    if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) return false;   // 20260903 ZJH 原子抢占等帧位：并发调用只有一个赢家，不会双发触发
     if (fn && !fn()) { m_bWaitingFrame.store(false); return false; }
     return true;
 }

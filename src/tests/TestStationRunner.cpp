@@ -166,14 +166,28 @@ TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布
 TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 start 失败；重启可行") {
     REQUIRE(HalconEngine::init(nullptr));
     StationRunner runner(templateStation("工位D", TriggerMode::Continuous), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
     QString strErr;
     CHECK_FALSE(runner.softTrigger());
     REQUIRE(runner.start(&strErr));
     CHECK_FALSE(runner.softTrigger());
+    REQUIRE(runner.setParam("模板", "delayMs", 30, &strErr));                // 20260903 ZJH Ruling 8：热更新值要能扛过 stop()+start() 重启
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    const size_t nCountAtRestart = col.count();                             // 20260903 ZJH 重启前已发布的记录数：重启后第一条记录的下标
     REQUIRE(runner.start(&strErr));                                         // 20260903 ZJH 宿主一次性，但工位可重启（每次新建宿主）
     CHECK(runner.isRunning());
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, nCountAtRestart + 2, 3000));                     // 20260903 ZJH 重启后至少收到 2 条，避免只等到马上要被 stop() 打断的那条
+    feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    // 20260903 ZJH 取重启后第一条而非最后一条（同 126 行注释的教训）：stop() 可能把在途帧协作中止成 Aborted、耗时不足 30 ms
+    const RunRecord firstAfterRestart = col.at(nCountAtRestart);
+    CHECK(firstAfterRestart.bHasFrame);
+    REQUIRE(firstAfterRestart.report.nodes.size() == 1);
+    CHECK(firstAfterRestart.report.nodes[0].status == ToolStatus::Ok);
+    CHECK(firstAfterRestart.report.nodes[0].nUs >= 30000);                  // 20260903 ZJH Ruling 8：重启前设的 delayMs=30 在重启后依然生效
     StationDef bad = templateStation("工位E", TriggerMode::Continuous);
     bad.flow.nodes[0].strType = "Nope";
     StationRunner badRunner(bad, templateRegistry(), 1);

@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 12:47 - 修复工位并发与重启重放
+- **修改文件**: `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 修改
+- **修改内容**: review 发现 2 项重要 + 2 项次要问题（Ruling 7/8/9），一次性修完：① softTrigger() 并发 TOCTOU，`m_bWaitingFrame` 由「读后写」改成 `compare_exchange_strong` 原子抢位，截止时间先于抢位写入；② start()/stop() 缺生命周期互斥，新增 `m_lifecycleMutex` 串行化两者全程（含 join），更新线程契约注释；③ 热更新参数在 stop()+start() 重启后丢失，start() 里在重新实例化后、重建镜像前把上一轮镜像回放到新实例（FlowEngine::applyParams 会把值写回快照，镜像重建自动带上）；④ 头文件里一处指向不存在方法的注释改指向 `publishTimeout`。重启测试用例扩到覆盖热更新回放；92 项全绿
+- **关联功能**: 视觉内核（设计文档 §5.5、§5.6）
+
 ### 12:25 - S0-b3 Task 4 修复：热更新用例读第 5 条记录
 - **修改文件**: `src/tests/TestStationRunner.cpp`
 - **修改类型**: 修改
