@@ -123,8 +123,13 @@ TEST_CASE("StationRunner: 热更新下一轮生效并回显修正，未知键拒
     REQUIRE(waitCount(col, 5, 3000));
     feed.cam.stopGrab();
     runner.stop();
-    const RunRecord last = col.last();
-    CHECK(last.report.nodes[0].nUs >= 30000);                              // 20260903 ZJH 新参数已生效
+    // 20260903 ZJH 读第 5 条而不是最后一条：stop() 置停止标志后，在途的那一帧会被算子协作中止（Aborted，耗时不足 30 ms）
+    // 并作为末条发布；waitCount 等到 5 条时这 5 条都已完整跑完，且待应用参数在首轮开跑前就已生效
+    const RunRecord fifth = col.at(4);
+    CHECK(fifth.bHasFrame);
+    REQUIRE(fifth.report.nodes.size() == 1);
+    CHECK(fifth.report.nodes[0].status == ToolStatus::Ok);
+    CHECK(fifth.report.nodes[0].nUs >= 30000);                             // 新参数已生效
 }
 
 TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布无帧记录") {

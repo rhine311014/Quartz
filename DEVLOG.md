@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 12:25 - S0-b3 Task 4 修复：热更新用例读第 5 条记录
+- **修改文件**: `src/tests/TestStationRunner.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用例原本 stop() 后读最后一条记录，可能拿到被协作中止的在途帧（Aborted，耗时不足 30 ms）；改为读等到的第 5 条并断言其状态 Ok、有帧、耗时 ≥ 30 ms
+- **关联功能**: 视觉内核测试（设计文档 §5.5）
+
 ### 12:18 - S0-b3 Task 4：Station、RunRecord 与 StationRunner
 - **修改文件**: `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestStationRunner.cpp`
 - **修改类型**: 新增 / 修改
