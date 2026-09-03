@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 21:05 - S1-a Task 6：图像源与判定算子
+- **修改文件**: `src/06检测工具/01图像源/*`, `src/06检测工具/06判定/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestImageSource.cpp`, `src/tests/TestJudge.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 图像源 DLL（帧 → image/width/height，转灰度可选，无帧 BadInput）；判定 DLL（useNodes AND + 四槽规则差/比、限值哨兵、缺字段 NaN 不通过，items 只含规则项）；三个用例
+- **关联功能**: 检测工具（S1 设计 §3.1、§3.5）
+
 ### 20:25 - S1-a Task 5：桥传整条记录与节流器
 - **修改文件**: `src/07适配层/RecordView.h`, `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/07适配层/DisplayThrottle.h`, `src/07适配层/DisplayThrottle.cpp`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSignalBridge.cpp`, `src/tests/TestDisplayThrottle.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

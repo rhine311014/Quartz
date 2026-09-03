@@ -21,6 +21,8 @@ add_executable(quartz_tests
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestImageSource.cpp
+    TestJudge.cpp
     TestSimCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp

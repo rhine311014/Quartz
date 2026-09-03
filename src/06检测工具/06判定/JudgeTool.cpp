@@ -1,0 +1,77 @@
+#include "JudgeTool.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include <QMetaType>
+#include <QStringList>
+#include <cmath>
+#include <limits>
+namespace quartz::tools {
+namespace {
+abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, bool bMulti = false) {
+    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.bMultiRow = bMulti; return f;
+}
+// 20260903 ZJH 取一个「节点.字段」的第一个数值；缺键或非数值返回 NaN 并把键名记进 lstMissing
+double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringList& lstMissing) {
+    if (!table.hasScalar(strKey)) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
+    const QVariantList lst = table.scalar(strKey);
+    bool bOk = false;
+    const double d = lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble(&bOk);
+    if (!bOk) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
+    return d;
+}
+}
+QVector<abi::FieldDesc> JudgeTool::outputFields() const {
+    QVector<abi::FieldDesc> vec{field(abi::kFieldOk, "通过", QMetaType::Bool)};
+    for (int i = 1; i <= JudgeParams::kRules; ++i) vec.push_back(field(QStringLiteral("rule%1Value").arg(i).toUtf8().constData(), "规则值", QMetaType::Double));
+    vec.push_back(field(abi::kFieldItems, "检查项", QMetaType::QVariantList, true));
+    vec.push_back(field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, true));
+    return vec;
+}
+abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    QStringList lstMissing;
+    // 20260903 ZJH 参与节点：显式列表，或结果表里所有带 .ok 的节点（自己除外）——不需要拓扑信息，上游跑过的都在表里
+    QStringList lstNodes = m_params.useNodes();
+    if (lstNodes.isEmpty()) {
+        const QString strSuffix = QLatin1Char('.') + QLatin1String(abi::kFieldOk);
+        for (const QString& strKey : table.scalarKeys()) {
+            if (!strKey.endsWith(strSuffix)) continue;
+            const QString strNode = strKey.left(strKey.size() - strSuffix.size());
+            if (strNode != ctx.strNode) lstNodes << strNode;
+        }
+    }
+    bool bAll = true;
+    for (const QString& strNode : lstNodes) {
+        const QString strKey = abi::ResultTable::keyOf(strNode, QLatin1String(abi::kFieldOk));
+        if (!table.hasScalar(strKey)) { bAll = false; lstMissing << strKey; continue; }   // 点名的节点没跑/没 ok：当不通过
+        const QVariantList lst = table.scalar(strKey);
+        if (lst.isEmpty() || !lst.first().toBool()) bAll = false;
+    }
+    QVector<abi::CheckItem> vecItems;
+    for (int i = 0; i < JudgeParams::kRules; ++i) {
+        const JudgeRule& r = m_params.rules()[static_cast<size_t>(i)];
+        const QString strValueKey = QStringLiteral("rule%1Value").arg(i + 1);
+        if (r.empty()) { table.setScalar(ctx.strNode, strValueKey, {}); continue; }
+        const double dLeft = scalarOf(table, r.strLeft, lstMissing);
+        const double dRight = scalarOf(table, r.strRight, lstMissing);
+        double dValue = std::numeric_limits<double>::quiet_NaN();
+        if (r.strOp == QStringLiteral("ratio")) { if (dRight != 0.0) dValue = dLeft / dRight; }   // 除零 → NaN → 不通过
+        else dValue = dLeft - dRight;
+        abi::CheckItem item;
+        item.strName = r.strName.isEmpty() ? QStringLiteral("规则%1").arg(i + 1) : r.strName;
+        item.strSource = abi::ResultTable::keyOf(ctx.strNode, strValueKey);
+        item.dValue = dValue; item.dMin = r.dMin; item.dMax = r.dMax;
+        item.bOk = abi::CheckItem::inRange(dValue, r.dMin, r.dMax);
+        bAll = bAll && item.bOk;
+        vecItems.push_back(item);
+        table.setScalar(ctx.strNode, strValueKey, {dValue});
+    }
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bAll});
+    if (!lstMissing.isEmpty()) ctx.strError = QStringLiteral("缺字段：%1").arg(lstMissing.join(QLatin1String(", ")));
+    return abi::ToolStatus::Ok;   // 20260903 ZJH 不通过是业务结果，不是故障；缺字段也只在 strError 说明
+}
+}
