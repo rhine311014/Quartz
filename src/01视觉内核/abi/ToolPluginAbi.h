@@ -9,8 +9,9 @@ namespace quartz::abi {
 
 class IToolRegistry;   // Task 2 定义
 
-// 20260902 ZJH 任何契约（ITool、ResultTable、ParamSpec……）改动即 +1，主程序要求严格相等
-inline constexpr quint32 kAbiVersion = 1;
+// 20260903 ZJH v2（S0-b3）：ToolStatus 追加 Aborted；Frame 加 pKeepAlive；RunContext 加 strStation/nRunSeq/nDeadlineUs；
+// ToolContext 改由 RunContext 构造并加 nNodeIndex。任何契约改动即 +1，主程序要求严格相等
+inline constexpr quint32 kAbiVersion = 2;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
 struct ToolPluginAbi {

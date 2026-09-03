@@ -28,13 +28,12 @@ private:
     QTimer*    m_pTimer = nullptr;
 };
 
-SimCamera::SimCamera(const SimCameraConfig& cfg) : m_cfg(cfg) {
-    BlockPoolRegistry::add(&m_pool);
+SimCamera::SimCamera(const SimCameraConfig& cfg) : m_cfg(cfg), m_pPool(std::make_shared<foundation::ByteBlockPool>()) {
+    BlockPoolRegistry::add(m_pPool);
 }
 
 SimCamera::~SimCamera() {
     stopGrab();
-    BlockPoolRegistry::remove(&m_pool);
 }
 
 QVector<CameraInfo> SimCamera::enumerate() {
@@ -45,7 +44,7 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
     if (strSerial != m_cfg.strName) { if (pErr) *pErr = QStringLiteral("no such camera: %1").arg(strSerial); return false; }
     if (m_bOpen.load()) return true;
     // 20260903 ZJH 池只能 init 一次；关了再开复用同一个池
-    if (m_pool.stats().nTotal == 0 && !m_pool.init(static_cast<size_t>(m_cfg.nWidth) * static_cast<size_t>(m_cfg.nHeight), m_cfg.nPoolBlocks, pErr)) return false;
+    if (m_pPool->stats().nTotal == 0 && !m_pPool->init(static_cast<size_t>(m_cfg.nWidth) * static_cast<size_t>(m_cfg.nHeight), m_cfg.nPoolBlocks, pErr)) return false;
     m_bOpen.store(true);
     return true;
 }
@@ -138,7 +137,7 @@ bool SimCamera::softTrigger() {
 }
 
 void SimCamera::produce() {
-    foundation::ByteBlock* pBlock = m_pool.acquire();
+    foundation::ByteBlock* pBlock = m_pPool->acquire();
     if (!pBlock) return;   // 20260903 ZJH 池空即丢帧，池的 nFailed 就是丢帧数（spec §4.3），绝不等
     const quint64 nId = m_nFrameId.fetch_add(1) + 1;
     const int nW = m_cfg.nWidth, nH = m_cfg.nHeight;
@@ -155,7 +154,7 @@ void SimCamera::produce() {
     FrameHandler handler;
     { QMutexLocker locker(&m_mutex); handler = m_handler; }
     if (handler) handler(raw);
-    else m_pool.release(pBlock);   // 20260903 ZJH 没人接就立刻归还，块不能凭空消失
+    else m_pPool->release(pBlock);   // 20260903 ZJH 没人接就立刻归还，块不能凭空消失
 }
 
 }

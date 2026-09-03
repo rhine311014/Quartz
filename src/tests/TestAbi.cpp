@@ -9,6 +9,7 @@ TEST_CASE("Abi: 指纹字段来自编译期宏") {
     const ToolPluginAbi fp = makeFingerprint("test", "0.1");
     CHECK(fp.nStructSize == static_cast<quint32>(sizeof(ToolPluginAbi)));
     CHECK(fp.nAbiVersion == kAbiVersion);
+    CHECK(kAbiVersion == 2u);   // 20260903 ZJH 钉住本切片升版：abi v2（S0-b3 Task 1）
     CHECK(fp.nMsvcVersion == static_cast<quint32>(_MSC_VER));
     CHECK(fp.nQtVersion == static_cast<quint32>(QT_VERSION));
     CHECK(fp.nHalconMajor == 26u);
@@ -37,7 +38,8 @@ TEST_CASE("Abi: 指纹比对逐字段报差异") {
     CHECK(fingerprintDiff(mine, theirs).contains(QStringLiteral("nQtVersion")));
     theirs = mine;
     theirs.nAbiVersion = 999;
-    CHECK(fingerprintDiff(mine, theirs).contains(QStringLiteral("nAbiVersion 1 != 999")));
+    // 20260903 ZJH abi v2：mine.nAbiVersion 现在是 2（kAbiVersion 已升版），不再是 1
+    CHECK(fingerprintDiff(mine, theirs).contains(QStringLiteral("nAbiVersion 2 != 999")));
     theirs = mine;
     theirs.nStructSize += 4;
     CHECK(fingerprintDiff(mine, theirs).startsWith(QStringLiteral("nStructSize")));

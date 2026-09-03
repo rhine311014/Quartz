@@ -17,6 +17,9 @@ struct Frame {
     QString            strCamera;                          // 相机名
     TriggerSource      source   = TriggerSource::Continuous;
     HalconCpp::HImage  hoImage;
+    // 20260903 ZJH 持住像素所在的池：帧活着池就不会死（S0-b2 终审建议 4）。类型用 void 是因为 abi 不认识 ByteBlockPool，
+    // 也不该认识；谁建帧谁往里放自己的池
+    std::shared_ptr<void> pKeepAlive;
 };
 using FramePtr = std::shared_ptr<const Frame>;
 

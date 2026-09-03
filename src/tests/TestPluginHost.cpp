@@ -45,7 +45,7 @@ TEST_CASE("PluginHost: 指纹不符的插件被跳过且原因写明字段") {
     REQUIRE(it != recs.end());
     CHECK_FALSE(it->bLoaded);
     CHECK(it->strName == "quartz_tool_fakebad");   // 20260903 ZJH 指纹名改由 CMake 的 QUARTZ_PLUGIN_NAME 下发（终审 M7），等于 DLL 目标名
-    CHECK(it->strReason.contains("nAbiVersion 1 != 999"));
+    CHECK(it->strReason.contains("nAbiVersion 2 != 999"));
     CHECK_FALSE(registry.typeNames().contains("ShouldNeverRegister"));
 }
 
@@ -68,7 +68,7 @@ TEST_CASE("PluginHost: 合格插件登记工厂，重名拒绝，同文件不重
     CHECK(pTool->typeName() == "FakeTool");
     ResultTable table;
     RunContext rc; rc.pTable = &table;
-    ToolContext ctx; ctx.strNode = "假"; ctx.pRun = &rc;
+    ToolContext ctx(rc); ctx.strNode = "假";
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("假.answer")[0].toInt() == 42);
     // 20260903 ZJH 第二次扫同一目录：一个都不再加载，记录数不变

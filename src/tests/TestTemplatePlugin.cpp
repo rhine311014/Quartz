@@ -46,7 +46,7 @@ TEST_CASE("模板插件: run 写出 elapsedUs 与 width 且状态 Ok；simulateF
     pFrame->hoImage.GenImageConst("byte", 64, 48);
     ResultTable table;
     RunContext rc; rc.frame = pFrame; rc.pTable = &table;
-    ToolContext ctx; ctx.strNode = "模板"; ctx.pRun = &rc;
+    ToolContext ctx(rc); ctx.strNode = "模板";
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("模板.elapsedUs")[0].toLongLong() >= 5000);
     CHECK(table.scalar("模板.width")[0].toLongLong() == 64);

@@ -19,6 +19,8 @@ struct PluginRecord {
 
 // 20260903 ZJH 插件宿主（spec §5.7 加载流程）：按文件名排序扫描、SEH 下 LoadLibrary、逐字段比指纹、调注册函数、
 // 已加载的 DLL 进程内常驻绝不 FreeLibrary（HALCON 与 Qt 对象仍活在里面时卸载等于崩溃）
+// 20260903 ZJH 线程契约（S0-b2 终审建议 5）：loadAll 只在主线程、启动时调一次，自身不加锁；v1 不做运行中热卸载
+// （Windows 锁住已加载的 DLL，且 HALCON/Qt 对象仍活在里面时卸载等于崩溃）。改插件 → 重启主程序
 class PluginHost {
 public:
     static const abi::ToolPluginAbi& hostFingerprint();          // 20260903 ZJH 主程序自己的指纹，在本编译单元展开

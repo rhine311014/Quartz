@@ -51,7 +51,7 @@ TEST_CASE("SimCamera: 帧经 FrameBuilder 变 HImage，释放后块归池") {
     std::vector<FramePtr> vecFrames;
     REQUIRE(cam.startGrab([&](const RawFrame& raw) {
         QString strBuildErr;
-        FramePtr p = buildFrame(raw, "SimB", TriggerSource::Continuous, &strBuildErr);
+        FramePtr p = buildFrame(raw, cam.pool(), "SimB", TriggerSource::Continuous, &strBuildErr);
         QMutexLocker locker(&mutex);
         if (p && vecFrames.size() < 3) vecFrames.push_back(p);   // 20260903 ZJH 只留 3 帧，其余的 FramePtr 随即销毁→块归池
     }, &strErr));
@@ -76,7 +76,7 @@ TEST_CASE("SimCamera: 池空时计丢帧不阻塞") {
     QMutex mutex;
     std::vector<FramePtr> vecHeld;
     REQUIRE(cam.startGrab([&](const RawFrame& raw) {
-        FramePtr p = buildFrame(raw, "SimC", TriggerSource::Continuous, nullptr);
+        FramePtr p = buildFrame(raw, cam.pool(), "SimC", TriggerSource::Continuous, nullptr);
         QMutexLocker locker(&mutex);
         if (p) vecHeld.push_back(p);                               // 20260903 ZJH 全都扣住不放：两块用完后产帧必须失败而不是等
     }, &strErr));
@@ -92,22 +92,21 @@ TEST_CASE("SimCamera: 池空时计丢帧不阻塞") {
 // 20260903 ZJH 终审 I2：块比 宽×高×通道 小时必须在交指针给 HALCON 之前拦下来。
 // 拦不住的后果不是抛异常而是越界读，Windows 8 以上直接 __fastfail，既没有 dump 也没有遗言，所以这条必须有测试
 TEST_CASE("FrameBuilder: 块太小拒绝并归还") {
-    quartz::foundation::ByteBlockPool pool;
+    auto pPool = std::make_shared<quartz::foundation::ByteBlockPool>();
     QString strErr;
-    REQUIRE(pool.init(64, 2, &strErr));                          // 20260903 ZJH 每块只有 64 字节
-    BlockPoolRegistry::add(&pool);                               // 登记后 buildFrame 的归还才找得到这个池
-    quartz::foundation::ByteBlock* pBlock = pool.acquire();
+    REQUIRE(pPool->init(64, 2, &strErr));                        // 20260903 ZJH 每块只有 64 字节
+    BlockPoolRegistry::add(pPool);                               // 20260903 ZJH abi v2：登记表只存弱引用，pPool 出作用域即自动失效，无需 remove
+    quartz::foundation::ByteBlock* pBlock = pPool->acquire();
     REQUIRE(pBlock);
-    CHECK(pool.stats().nUsed == 1);
+    CHECK(pPool->stats().nUsed == 1);
     RawFrame raw;
     // 20260903 ZJH 声称 64×48 单通道 = 3072 字节，是块的 48 倍：模拟 S2 改了分辨率而池块还是老尺寸
     raw.pBlock = pBlock; raw.nWidth = 64; raw.nHeight = 48; raw.nChannels = 1;
     raw.nFrameId = 1; raw.nTsUs = quartz::foundation::nowUs();
     QString strBuildErr;
-    CHECK(buildFrame(raw, "SimGuard", TriggerSource::Continuous, &strBuildErr) == nullptr);
+    CHECK(buildFrame(raw, pPool, "SimGuard", TriggerSource::Continuous, &strBuildErr) == nullptr);
     CHECK(strBuildErr.contains("block too small"));
-    CHECK(pool.stats().nUsed == 0);                              // 20260903 ZJH 拒绝也要归还，否则每来一帧漏一块
-    BlockPoolRegistry::remove(&pool);                            // 池要先于登记表消失，否则后面的用例会查到野指针
+    CHECK(pPool->stats().nUsed == 0);                            // 20260903 ZJH 拒绝也要归还，否则每来一帧漏一块
 }
 
 // 20260903 ZJH 终审 I6：setFeature/getFeature/softTrigger/触发模式原本零覆盖。
@@ -145,6 +144,30 @@ TEST_CASE("SimCamera: 特征读写与软触发") {
     REQUIRE(cam.getFeature("TriggerMode", &varOut, &strErr));
     CHECK(varOut.toString() == "On");                             // 停流不改特征
     CHECK(cam.poolStats().nUsed == 0);
+}
+
+TEST_CASE("SimCamera: 相机先析构，帧仍持有像素（abi v2 帧持池）") {
+    REQUIRE(HalconEngine::init(nullptr));
+    FramePtr pHeld;
+    {
+        SimCamera cam(smallCam("SimD", 100.0, 4));
+        QString strErr;
+        REQUIRE(cam.open("SimD", &strErr));
+        QMutex mutex;
+        REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+            FramePtr p = buildFrame(raw, cam.pool(), "SimD", TriggerSource::Continuous, nullptr);
+            QMutexLocker locker(&mutex);
+            if (p && !pHeld) pHeld = p;                        // 20260903 ZJH 只留第一帧，其余随即归池
+        }, &strErr));
+        for (int i = 0; i < 50 && !pHeld; ++i) QThread::msleep(10);
+        cam.stopGrab();
+        REQUIRE(pHeld);
+        CHECK(cam.poolStats().nUsed == 1);
+    }                                                          // 相机死了，池被帧持住
+    CHECK(pHeld->hoImage.Width() == 64);
+    CHECK(pHeld->hoImage.GetGrayval(47, 0).L() >= 240);        // 像素仍可读
+    pHeld.reset();                                             // 最后一个引用放手：clearProc → 登记表里池已死或归还成功，都不能崩
+    CHECK(BlockPoolRegistry::liveCount() >= 0);
 }
 
 TEST_CASE("FrameQueue: 消费慢时 DropOldest 且帧龄过期可见") {

@@ -17,7 +17,7 @@ struct SimCameraConfig {
 };
 
 // 20260903 ZJH 内建模拟相机（spec §5.7 的内建例外）：一条 WorkerHost 工作线程按帧率产帧，图案是行渐变加一条移动竖条，
-// 帧号写进图里便于肉眼核对顺序。TriggerMode=On 时只在 softTrigger 产帧。相机对象必须比它产出的所有帧活得久
+// 帧号写进图里便于肉眼核对顺序。TriggerMode=On 时只在 softTrigger 产帧。帧持住池，相机可以先于帧析构（abi v2）
 class SimCamera : public ICamera {
 public:
     explicit SimCamera(const SimCameraConfig& cfg);
@@ -31,15 +31,16 @@ public:
     bool startGrab(FrameHandler handler, QString* pErr) override;
     void stopGrab() override;
     bool softTrigger() override;
-    foundation::BlockPoolStats poolStats() const { return m_pool.stats(); }
+    foundation::BlockPoolStats poolStats() const { return m_pPool->stats(); }
+    std::shared_ptr<foundation::ByteBlockPool> pool() const { return m_pPool; }   // 20260903 ZJH 给 buildFrame 保活用
     quint64 framesProduced() const { return m_nFrameId.load(); }
 private:
     class SimWorker;
     friend class SimWorker;
     void produce();   // 20260903 ZJH 只在工作线程调用：取块、填图案、回调；池空只计数不等
-    SimCameraConfig                        m_cfg;
-    foundation::ByteBlockPool              m_pool;
-    std::unique_ptr<foundation::WorkerHost> m_pHost;
+    SimCameraConfig                            m_cfg;
+    std::shared_ptr<foundation::ByteBlockPool> m_pPool;
+    std::unique_ptr<foundation::WorkerHost>    m_pHost;
     FrameHandler                           m_handler;
     // 20260903 ZJH 护 m_handler、m_mapFeatures、m_cfg.dFps 与 m_pHost（其余 m_cfg 字段 open 之后只读）。
     // 20260903 ZJH m_pHost 也进来（终审 I3）：softTrigger 可能在工位线程读它，而 startGrab/stopGrab 在控制线程写它。

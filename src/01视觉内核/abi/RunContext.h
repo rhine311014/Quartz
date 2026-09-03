@@ -1,10 +1,12 @@
 #pragma once
 #include "Frame.h"
 #include "ResultTable.h"
+#include <QString>
 #include <atomic>
 namespace quartz::abi {
 class ICommAccess; class ICalibView; class IInferenceEngine;
-// 20260902 ZJH 一次运行共享的东西（spec §5.4），由 StationRunner 准备；算子经 ToolContext 间接访问
+// 20260903 ZJH 一次运行共享的东西（spec §5.4），由 StationRunner 准备；算子经 ToolContext 间接访问。
+// ABI 规则：本结构与 ToolContext 的任何字段增删改序 = 升 kAbiVersion。S0-b3 一次加齐可预见字段后冻结（abi v2）
 struct RunContext {
     FramePtr           frame;
     ResultTable*       pTable = nullptr;
@@ -12,5 +14,8 @@ struct RunContext {
     ICommAccess*       pComm  = nullptr;
     const ICalibView*  pCalib = nullptr;
     IInferenceEngine*  pInfer = nullptr;
+    QString            strStation;        // 20260903 ZJH 工位名：日志与记录用
+    quint64            nRunSeq = 0;       // 20260903 ZJH 工位内运行序号，单调递增
+    qint64             nDeadlineUs = 0;   // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限
 };
 }

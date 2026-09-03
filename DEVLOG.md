@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 11:22 - S0-b3 Task 1：abi v2
+- **修改文件**: `src/01视觉内核/abi/`（ToolStatus.h Frame.h RunContext.h ToolContext.h ITool.h ToolPluginAbi.h）, `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.h`, `src/03相机/FrameBuilder.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/TestTemplatePlugin.cpp`, `src/tests/TestSimCamera.cpp`
+- **修改类型**: 修改
+- **修改内容**: kAbiVersion 升 2：ToolStatus 追加 Aborted；Frame 加 pKeepAlive 持池，池登记表改弱引用自动剔除，相机可先于帧析构；RunContext 加工位名/运行序号/截止时间并写死「改结构即升版本」，ToolContext 由 RunContext 构造并加节点序号与 deadlinePassed；applyParams 契约改为收已校验值集；注册表加 paramSpecs 缓存与 has；PluginHost 写明主线程与不热卸载；模板算子停止返回 Aborted；80 项全绿
+- **关联功能**: 契约 v2（设计文档 §5.1–5.4、§5.7；验收记录 S0b2 待决事项 2–7）
+
 ### 10:56 - S0-b3 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s0b3-flow-station-solution-headless.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

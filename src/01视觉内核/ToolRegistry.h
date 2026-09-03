@@ -1,8 +1,10 @@
 #pragma once
 #include "IToolRegistry.h"
+#include <QHash>
 #include <QMap>
 #include <QMutex>
 #include <QStringList>
+#include <QVector>
 
 namespace quartz::vision {
 
@@ -18,9 +20,14 @@ public:
     QStringList typeNames() const;
     int count() const;
     void clear();
+    // 20260903 ZJH 静态参数声明按类型缓存：Solution::setParam 校验时不必为了问 ParamSpec 造一个算子；
+    // 首次查询构造一次实例取 paramSpecs() 后释放。未知类型返回空表
+    QVector<abi::ParamSpec> paramSpecs(const QString& strTypeName) const;
+    bool has(const QString& strTypeName) const;
 private:
-    mutable QMutex           m_mutex;
-    QMap<QString, Factory>   m_mapFactories;
+    mutable QMutex                                  m_mutex;
+    QMap<QString, Factory>                          m_mapFactories;
+    mutable QHash<QString, QVector<abi::ParamSpec>> m_mapSpecCache;   // 20260903 ZJH 同一把 m_mutex 保护
 };
 
 }

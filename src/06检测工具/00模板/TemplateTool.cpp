@@ -28,7 +28,8 @@ abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
     const qint64 nStart = foundation::nowUs();
     // 20260903 ZJH 模拟耗时分片睡：停止请求来了立刻退出，不让工位线程等满整段
     for (int nLeft = m_params.delayMs(); nLeft > 0; nLeft -= 10) {
-        if (ctx.stopRequested()) { ctx.strError = QStringLiteral("stop requested"); return abi::ToolStatus::Failed; }
+        // 20260903 ZJH 协作停止返回 Aborted：引擎记「本轮被停止」，不是 NG（abi v2）
+        if (ctx.stopRequested()) { ctx.strError = QStringLiteral("stop requested"); return abi::ToolStatus::Aborted; }
         QThread::msleep(static_cast<unsigned long>(nLeft < 10 ? nLeft : 10));
     }
     if (m_params.simulateFail()) { ctx.strError = QStringLiteral("simulateFail"); return abi::ToolStatus::Failed; }

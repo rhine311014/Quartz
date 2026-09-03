@@ -78,7 +78,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     std::atomic<quint64> nBuildFailed{0};
     if (!cam.startGrab([&](const RawFrame& raw) {
             QString strBuildErr;
-            abi::FramePtr p = buildFrame(raw, camCfg.strName, abi::TriggerSource::Continuous, &strBuildErr);
+            abi::FramePtr p = buildFrame(raw, cam.pool(), camCfg.strName, abi::TriggerSource::Continuous, &strBuildErr);
             if (!p) { ++nBuildFailed; return; }
             pQueue->push(std::move(p));                    // 20260903 ZJH 满了丢最旧，丢弃计入队列统计，采集绝不被处理拖住
         }, &strErr)) {

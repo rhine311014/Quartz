@@ -1,17 +1,20 @@
 #pragma once
 #include "RunContext.h"
+#include "Clock.h"
 #include <QString>
 namespace quartz::abi {
-// 20260902 ZJH 单个节点的运行上下文（spec §5.4）：RunContext 全部内容加节点名、基准坐标系、错误文本。
-// hoBase 默认单位阵：算子里不许出现「有没有基准坐标系」的分支
+// 20260903 ZJH 单个节点的运行上下文（spec §5.4）。只能由 RunContext 构造：pRun 永不为空；pTable 由引擎保证非空。
+// hoBase 默认单位阵：算子里不许出现「有没有基准坐标系」的分支。ABI 规则见 RunContext.h
 struct ToolContext {
+    explicit ToolContext(RunContext& run) : pRun(&run) { hoBase.HomMat2dIdentity(); }
     QString               strNode;
-    RunContext*           pRun = nullptr;
+    int                   nNodeIndex = -1;   // 20260903 ZJH 拓扑序里的位置，报告与界面用
+    RunContext*           pRun;
     HalconCpp::HHomMat2D  hoBase;
     QString               strError;
-    ToolContext() { hoBase.HomMat2dIdentity(); }
-    ResultTable& table() const { return *pRun->pTable; }
-    const Frame* frame() const { return pRun ? pRun->frame.get() : nullptr; }
-    bool stopRequested() const { return pRun && pRun->pStop && pRun->pStop->load(); }
+    ResultTable& table() const { Q_ASSERT(pRun->pTable); return *pRun->pTable; }
+    const Frame* frame() const { return pRun->frame.get(); }
+    bool stopRequested() const { return pRun->pStop && pRun->pStop->load(); }
+    bool deadlinePassed() const { return pRun->nDeadlineUs > 0 && quartz::foundation::nowUs() > pRun->nDeadlineUs; }
 };
 }

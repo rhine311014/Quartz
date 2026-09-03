@@ -17,6 +17,8 @@ public:
     virtual QString category() const = 0;                       // 采集 / 定位 / 测量 / 判定 / 通信 / 输出
     virtual const QVector<ParamSpec>& paramSpecs() const = 0;   // 静态声明，不跑也能问
     virtual QVector<FieldDesc> outputFields() const = 0;
+    // 20260903 ZJH 收到的是宿主（Solution::setParam）已按 ParamSpec 校验并修正过的值集；算子可防御性再校验，
+    // 但回显修正是宿主的事，算子不得依赖这里报错来提示用户（abi v2 契约）
     virtual bool applyParams(const ParamSet& params, QString* pErr) = 0;
     virtual ToolStatus run(ToolContext& ctx) = 0;              // 绝不抛异常
     virtual void save(QJsonObject& o) const = 0;
