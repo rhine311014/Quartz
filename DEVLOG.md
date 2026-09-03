@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 17:35 - S1 设计文档
+- **修改文件**: `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`
+- **修改类型**: 新增
+- **修改内容**: S1 设计：结果表键名表与检查项/叠加模型（abi 保持 v2，header-only 助手）、五个算子 DLL 参数与输出、SimCamera 文件夹回放与内核小补（budgetMs、日志节流）、DisplayPack/RunRecord/SignalBridge/DisplayThrottle、运行画面 B2 与属性表/ROI 编辑器、测试与人工验收、切分 S1-a/S1-b；记录本次用户六项决策
+- **关联功能**: S1 设计
+
 ### 15:53 - HANDOFF 删去收尾进行中行
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改
