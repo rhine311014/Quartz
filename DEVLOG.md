@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 06:20 - ROI确定取消+窄栏显式播种
+- **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 6 Ruling 11 预评审修复——① ROI 编辑加专职「确定/取消」浮动按钮（贴图像底部居中，仅编辑期间可见），分别调 endRoiEdit(true/false)，「属性 ☰」恢复单一开合抽屉职责；② RailBar 新增显式 setNodeNames(station, names) 播种入口替换 setNodes 两次调用的取巧写法，「未跑」灰色文字/配色抽成 paintUnrun 私有辅助函数供两条路径共用
+- **关联功能**: 运行画面（S1 设计 §6.1，Task 6 pre-review fix）
+
 ### 05:58 - S1-b Task 6：运行画面装配与训练链
 - **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`
 - **修改类型**: 修改

@@ -22,6 +22,9 @@ public:
     void setStations(const QStringList& lstStations);
     void setStationState(const QString& strStation, const StationCounters& counters, bool bLastOk);
     void setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);
+    // 20260904 ZJH 工位刚被选中、还没有任何记录时，用方案里的完整节点表把链条先摆出来（全灰「未跑」）。
+    // 没有它就只能靠 setNodes 的「缺席置灰」side effect 变相播种，那是取巧：读代码的人无法从签名看出意图
+    void setNodeNames(const QString& strStation, const QStringList& lstNodes);
     QString currentStation() const { return m_strStation; }
     QString currentNode() const { return m_strNode; }
 

@@ -56,6 +56,8 @@ private:
     CheckItemPanel*             m_pChecks = nullptr;
     QPushButton*                m_pBtnDrawer = nullptr;   // 20260904 ZJH 浮在图像右上角：开合抽屉
     QPushButton*                m_pBtnFreeze = nullptr;
+    QPushButton*                m_pBtnRoiOk = nullptr;      // 20260904 ZJH Ruling 11 补：ROI 编辑期间浮出，贴图像底部居中——确定
+    QPushButton*                m_pBtnRoiCancel = nullptr;  // 20260904 ZJH 同上——取消；两者平时隐藏，只在 m_pView->roiEditing() 为真时可见
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
     QString                     m_strRoiKey;              // 正在图上编辑的 Roi 参数键

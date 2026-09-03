@@ -19,6 +19,16 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
     return nullptr;   // 没找到：调用方各自决定怎么处理（不存在 vs 清空选中）
 }
 
+// 20260904 ZJH 灰「未跑」这一份文字+颜色的唯一产出点（Task 6 Ruling 11）：setNodes 的"这一轮缺席"回扫分支与
+// setNodeNames 的显式播种都调用它，不允许两处各自维护一份格式字符串——那样以后调文案或配色，改了一处忘了
+// 另一处，两条本该看起来完全一样的路径就会悄悄长出差异，操作员会误以为"未跑"和"播种占位"是两种不同的状态
+void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
+    const QString strText = QStringLiteral("● %1  未跑").arg(strName);
+    pItem->setText(strText);
+    pItem->setForeground(QColor(160, 160, 160));   // 灰：与 setStations 初始占位、setStationState 的 nRuns==0 分支同一个 RGB
+    pItem->setToolTip(strText);
+}
+
 }   // namespace
 
 RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
@@ -161,10 +171,7 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
             if (node.strNode == strName) { bInLatest = true; break; }   // 这一轮报告里有它，上面那个循环已经刷新过
         }
         if (bInLatest) continue;
-        const QString strText = QStringLiteral("● %1  未跑").arg(strName);
-        pItem->setText(strText);
-        pItem->setForeground(QColor(160, 160, 160));   // 灰：与 setStations 初始占位、setStationState 的 nRuns==0 分支同一个 RGB
-        pItem->setToolTip(strText);
+        paintUnrun(pItem, strName);   // 20260904 ZJH 灰「未跑」的唯一产出点，setNodeNames 的显式播种共用同一份（Ruling 11）
     }
 
     // 20260904 ZJH 选中态：合并模型下已有的行不会被删除（只会改色/改文字），Qt 的 currentItem 天然保持不变，
@@ -177,6 +184,26 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         m_strNode.clear();
         emit nodeSelected(m_strStation, QString());
     }
+}
+
+void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNodes) {
+    // 20260904 ZJH 只接受当前选中工位的数据，理由同 setNodes：非当前工位此刻没人看这份窄栏，填了也白填
+    if (strStation != m_strStation) return;
+    // 20260904 ZJH 显式播种入口（Task 6 Ruling 11）：调用方（MainWindow::onStationSelected）只在刚选中
+    // 一个工位、还没有任何记录时调用它，此刻 m_pNodes 理应已经是空的（切工位的两条既有路径——用户点击的
+    // currentRowChanged lambda、setStations 换方案——都会先 clear() 再选中新工位）。这里仍然显式 clear()
+    // 一次而不是假设调用方已经清过：这个方法的契约是"按给定顺序把这份名单原样摆成灰色"，契约不应该依赖
+    // "调用者恰好在空列表上调它"这种没有类型系统保证的隐性前提
+    const QSignalBlocker blocker(m_pNodes);   // 程序化重建不当"用户点选"处理，理由同 setStations/setNodes
+    m_pNodes->clear();
+    for (const QString& strName : lstNodes) {
+        auto* pItem = new QListWidgetItem(m_pNodes);   // 按 lstNodes 的顺序依次追加
+        pItem->setData(Qt::UserRole, strName);          // 存原始名字，供 findItemByName 反查
+        paintUnrun(pItem, strName);                     // 全部涂灰「未跑」——与 setNodes 缺席回扫用的是同一份颜色/文字
+    }
+    // 20260904 ZJH 不设选中态、不发信号（简报原文）：这只是把链条摆出来看，不是一次真实的"节点被选中"事件。
+    // clear() 本身已经让 currentRow() 归零态（-1），不需要再显式调 setCurrentRow(-1)；m_strNode 是否清空
+    // 由调用方（切工位的既有两条路径）负责，本方法不越权去动它
 }
 
 }

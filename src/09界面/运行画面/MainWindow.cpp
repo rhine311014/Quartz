@@ -76,6 +76,18 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     m_pBtnFreeze->setCheckable(true);   // 20260904 ZJH 冻结是开关态，不是一次性动作
     m_pBtnFreeze->raise();
 
+    // 20260904 ZJH Ruling 11 补：设计 §6.1 原文「确定/取消按钮浮在控件上」——ROI 编辑没有专门的完成手势
+    // 是计划的缺口，不是本任务的活儿该自己现凑一个。同其余悬浮部件一样以窗口为父（HalconView 原生窗口盖住
+    // Qt 子部件的问题见类头注释），平时隐藏，只在 m_pView->roiEditing() 为真的这段时间可见（onRoiEditRequested
+    // 成功进入编辑态时显示，onRoiEdited/onRoiEditCancelled 收尾时隐藏）
+    m_pBtnRoiOk = new QPushButton(QStringLiteral("确定"), this);
+    m_pBtnRoiOk->raise();   // 20260904 ZJH raise() 即使此刻隐藏也要调——同 m_pDrawer/m_pBtnDrawer/m_pBtnFreeze
+                            // 的既有写法，先把 Qt 侧的叠放顺序排到 HalconView 那块原生 HWND 之上，等 show() 时才不会被原生窗口盖住
+    m_pBtnRoiOk->hide();
+    m_pBtnRoiCancel = new QPushButton(QStringLiteral("取消"), this);
+    m_pBtnRoiCancel->raise();
+    m_pBtnRoiCancel->hide();
+
     // 20260904 ZJH 连接必须排在下面 setStations() 之前：setStations() 对非空方案会同步 emit stationSelected(第一个
     // 工位)，这一条信号要能被 onStationSelected 接住（播种窄栏灰色节点链、清空属性表），窗口才算从"刚起来"就
     // 处在正确的初始态，不用等用户手动点一次工位才补上。这是本任务对简报 Step 2 要点 1 罗列顺序的一处主动调整，
@@ -91,22 +103,17 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     connect(m_pView, &HalconView::roiEditCancelled, this, &MainWindow::onRoiEditCancelled);
     connect(m_pView, &HalconView::viewClicked, this, &MainWindow::onViewClicked);
     connect(m_pBtnFreeze, &QPushButton::clicked, this, &MainWindow::onToggleFreeze);
+    // 20260904 ZJH Ruling 11：「属性 ☰」恢复单一职责——开合抽屉，不再兼职 ROI 确定（那两下已经分给
+    // m_pBtnRoiOk/m_pBtnRoiCancel 专职处理）
     connect(m_pBtnDrawer, &QPushButton::clicked, this, [this]() {
-        // 20260904 ZJH 「属性 ☰」按钮身兼二职。第一职是它自己原有的：开合抽屉。第二职是本任务发现并补上的一处
-        // 简报/计划文档共有的缺口——从 onRoiEditRequested 到 onRoiEditCancelled 这三个槽，简报通篇只处理"进入
-        // 编辑"与"响应结束"，没有任何一处真正调用 HalconView::endRoiEdit()（beginRoiEdit 内部那句"已有旧的先
-        // endRoiEdit(false)"是自动取消上一个编辑，不算用户手势）。没有它，用户拖完 ROI 手柄永远没法确定——
-        // Task 7 简报里的人工验收第 5 条明确写着"拖好后确定，抽屉里的摘要数字变了"，这一步必须能做到。
-        // ROI 编辑期间抽屉本来就被 onRoiEditRequested 强制 hide()，这个按钮原有的"开合抽屉"功能此刻派不上
-        // 用场，借它当"确定"用：零新增成员、零新协议，是在给定头文件（Step 1 明确"替换整个类声明"）范围内
-        // 能做的最小修复。报告"自查笔记"一节写了完整推导；没有对应的"取消"手势，已在报告里如实列为遗留
-        if (m_pView->roiEditing()) {
-            m_pView->endRoiEdit(true);
-            return;
-        }
         if (m_pDrawer->isVisible()) m_pDrawer->hide();
         else { m_pDrawer->show(); m_pDrawer->raise(); }
     });
+    // 20260904 ZJH 按钮本身只做一件事：把用户的选择转给 HalconView::endRoiEdit(bAccept)。收尾（隐藏这两个
+    // 按钮、把抽屉还回来）统一交给 onRoiEdited/onRoiEditCancelled 做——那两个槽本来就是 endRoiEdit 内部
+    // emit 出来的信号的下游，一条路径，不在按钮点击处理器里重复
+    connect(m_pBtnRoiOk, &QPushButton::clicked, this, [this]() { m_pView->endRoiEdit(true); });
+    connect(m_pBtnRoiCancel, &QPushButton::clicked, this, [this]() { m_pView->endRoiEdit(false); });
 
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
@@ -163,25 +170,15 @@ void MainWindow::onStationSelected(const QString& strStation) {
     m_pChecks->setNodeFilter(QString());
     m_pDrawer->showNode(strStation, QString());   // 空节点名 = 清空（PropertyDrawer::showNode 注释原文）
 
-    // 20260904 ZJH Ruling 10 播种：选中工位后、第一条记录到达前，先把这个工位在方案里的完整节点链铺一遍灰色，
-    // 操作员不用等流水线跑完一轮就能看到链条有几步、叫什么名字。RailBar::setNodes 是合并语义（Task 5 Ruling 10）：
-    // vecNodes 里有的节点按 status/bOk 着色，不在 vecNodes 里、但列表里已经存在的节点才会被第二段回扫判"未跑"涂灰。
-    // 核对过 RailBar.cpp 的着色代码：第一段循环里 status==Ok（NodeBrief 默认值）配 bOk==false（默认值）会落进"红"，
-    // 逐一试过 status 的全部七个取值配 bOk 的两个取值，没有任何一种组合会在第一段循环里直接产出灰色——灰色只在
-    // 第二段"这一轮缺席"的回扫分支里出现。于是这里先用只填了名字的 NodeBrief 表占位（颜色无所谓，两次调用之间
-    // 没有回到事件循环，这一帧不会被真的画出来），再传一个空表触发回扫，让刚占位的每一项都判定为"缺席"而被涂
-    // 灰——这是唯一不必改 RailBar.cpp 就能拿到真灰色的办法，比在 NodeBrief 上硬凑一个视觉上"最接近"的错误颜色
-    // 更诚实。报告"自查笔记"一节写了完整推导
+    // 20260904 ZJH Ruling 10 播种（Ruling 11 改用显式入口）：选中工位后、第一条记录到达前，先把这个工位在
+    // 方案里的完整节点链铺一遍灰色，操作员不用等流水线跑完一轮就能看到链条有几步、叫什么名字。
+    // RailBar::setNodeNames 是专为这个场景开的入口（不是借 setNodes 的"缺席回扫"side effect 变相播种——
+    // 那种写法读代码的人看不出意图，见 Task 6 Ruling 11），只管把名字表按顺序摆成灰色「未跑」，不设选中、不发信号
     if (const vision::StationDef* pStation = m_solution.station(strStation)) {
-        QVector<vision::NodeBrief> vecSeed;
-        vecSeed.reserve(pStation->flow.nodes.size());
-        for (const vision::FlowNode& node : pStation->flow.nodes) {
-            vision::NodeBrief seed;
-            seed.strNode = node.strName;   // 只需要名字：颜色由下一行的空表调用统一定成灰
-            vecSeed.push_back(seed);
-        }
-        m_pRail->setNodes(strStation, vecSeed);           // 先落名字
-        m_pRail->setNodes(strStation, QVector<vision::NodeBrief>());   // 再传空表，触发"未跑"回扫涂灰
+        QStringList lstNodeNames;
+        lstNodeNames.reserve(pStation->flow.nodes.size());
+        for (const vision::FlowNode& node : pStation->flow.nodes) lstNodeNames << node.strName;
+        m_pRail->setNodeNames(strStation, lstNodeNames);
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在
@@ -218,23 +215,36 @@ void MainWindow::onRoiEditRequested(const QString& strKey, const QString& strSha
         m_pView->setFrozen(true);
     }
     m_pView->beginRoiEdit(strShape, roi);
-    m_pDrawer->hide();   // 20260904 ZJH 抽屉暂时让出画面：它和 ROI 手柄都在图像右侧区域，浮在上面会挡住正在拖的手柄
+    // 20260904 ZJH 只在真正进入编辑态时才让出画面、亮出确定/取消——beginRoiEdit 可能同步失败（窗口未就绪 /
+    // ROI JSON 缺键 / HALCON 异常）并同步 emit roiEditCancelled()，那种情况 onRoiEditCancelled 已经在这一句
+    // 调用内部跑完（清键、把抽屉 show() 回来），如果这里不加判断、无条件 hide() 抽屉，就会把它刚做完的事
+    // 原地撤销一遍——这是本任务自查发现的一处时序坑，借这次改 ROI 按钮的机会一并修掉，不是新引入的分支
+    if (m_pView->roiEditing()) {
+        m_pDrawer->hide();   // 抽屉暂时让出画面：它和 ROI 手柄都在图像右侧区域，浮在上面会挡住正在拖的手柄
+        m_pBtnRoiOk->show();
+        m_pBtnRoiCancel->show();
+    }
 }
 
 void MainWindow::onRoiEdited(const QVariantMap& roi) {
-    // 20260904 ZJH HalconView::roiEdited：ROI 编辑确定（本任务里由构造函数那个 m_pBtnDrawer 的 lambda 触发
-    // endRoiEdit(true) 换来）。走与手改数值同一条提交通路——PropertyDrawer::applyRoi 内部转 commitFromEditor →
-    // PropertyModel::commit → Solution::setParam，钳制、拒绝、回显都在那一条线上，这里不重复处理
+    // 20260904 ZJH HalconView::roiEdited：用户点了「确定」按钮触发 endRoiEdit(true)。走与手改数值同一条提交
+    // 通路——PropertyDrawer::applyRoi 内部转 commitFromEditor → PropertyModel::commit → Solution::setParam，
+    // 钳制、拒绝、回显都在那一条线上，这里不重复处理；收尾把确定/取消按钮收起、抽屉换回来
     m_pDrawer->applyRoi(m_strRoiKey, roi);
     m_strRoiKey.clear();
+    m_pBtnRoiOk->hide();
+    m_pBtnRoiCancel->hide();
     m_pDrawer->show();
 }
 
 void MainWindow::onRoiEditCancelled() {
-    // 20260904 ZJH HalconView::roiEditCancelled：beginRoiEdit 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）
-    // 时同步发出，也可能在下一次 beginRoiEdit 顶部"先取消上一个"时发出。两种情况都只需要清掉正在编辑的键、
-    // 把抽屉还回来，不需要弹框——beginRoiEdit 内部已经用 QZ_LOGW 记过原因
+    // 20260904 ZJH HalconView::roiEditCancelled：用户点了「取消」触发 endRoiEdit(false)；也可能是 beginRoiEdit
+    // 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）时同步发出，或下一次 beginRoiEdit 顶部"先取消上一个"
+    // 时发出。三种情况都只需要清掉正在编辑的键、把确定/取消按钮收起（本来就可能还没显示过，hide() 是 no-op）、
+    // 抽屉还回来，不需要弹框——beginRoiEdit 内部已经用 QZ_LOGW 记过失败原因
     m_strRoiKey.clear();
+    m_pBtnRoiOk->hide();
+    m_pBtnRoiCancel->hide();
     m_pDrawer->show();
 }
 
@@ -386,6 +396,17 @@ void MainWindow::layoutOverlayWidgets() {
     const int nBtnW = 80, nBtnH = 28, nGap = 4;
     m_pBtnFreeze->setGeometry(rcView.right() - nBtnW - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
     m_pBtnDrawer->setGeometry(rcView.right() - 2 * nBtnW - nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+
+    // 20260904 ZJH Ruling 11 补：ROI 确定/取消贴 m_pView 底部居中横排，与右上角这一对刻意分开摆——
+    // 两对按钮的可见时机不重叠（确定/取消只在 roiEditing() 期间才 show()，见 onRoiEditRequested/onRoiEdited/
+    // onRoiEditCancelled），但几何布局仍然各自独立算，不依赖"此刻另一对是不是隐藏的"这种运行期状态，
+    // 少一个隐性依赖；底部居中是操作员完成一次编辑动作最顺手够到的位置，不会被右上角那两个常驻按钮遮挡
+    const int nRoiBtnW = 80, nRoiBtnH = 32, nRoiGap = 8;
+    const int nRoiTotalW = nRoiBtnW * 2 + nRoiGap;
+    const int nRoiX = rcView.left() + (rcView.width() - nRoiTotalW) / 2;
+    const int nRoiY = rcView.bottom() - nRoiBtnH - nMargin;
+    m_pBtnRoiOk->setGeometry(nRoiX, nRoiY, nRoiBtnW, nRoiBtnH);
+    m_pBtnRoiCancel->setGeometry(nRoiX + nRoiBtnW + nRoiGap, nRoiY, nRoiBtnW, nRoiBtnH);
 }
 
 void MainWindow::updateStatusBar() {
