@@ -120,13 +120,21 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
 void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
     if (strStation != m_strStation) return;   // 20260904 ZJH 简报明确：只在这批数据是"当前选中工位"的时候才更新，别的工位的数据直接丢弃
 
-    const QString strPrevNode = m_strNode;    // 20260904 ZJH 重建前记下选中节点名：QListWidgetItem 指针本身会随 clear() 失效，只有名字能带过重建
+    // 20260904 ZJH Ruling 10 预评审修复：改成合并更新，不再整批清空重建。中止/超时的那一轮报告里，后面还没
+    // 跑到的节点在 vecNodes 里根本没有条目（FlowEngine::run 遇到 stopRequested() 直接 break，不会为剩下的节点
+    // 补一条 NodeReport，见 FlowEngine.cpp:46-51）——链条不该因此变短。整批清空重建的旧写法会让这些节点跟着
+    // 从列表里消失，操作员看到的是"链条突然变短"，比"这一行看着有点旧"更容易被误读成"配方被改了"。
+    // 合并规则三条：① vecNodes 里有的节点原地更新颜色/文字；② 本站之前上过榜、这一轮没出现的节点保留原有
+    // 位置，改画成"未跑"灰色（视觉上与从未跑过的节点完全一样）；③ 全新节点按 vecNodes 的遍历顺序追加到末尾，
+    // 已有节点的相对顺序不因为合并而改变——操作员靠位置认链条上的第几步，位置不能因为哪一轮报告不全就跳动
     const QSignalBlocker blocker(m_pNodes);   // 下面这些程序化操作不当"用户点选"处理，理由同 setStations
-    m_pNodes->clear();
-    for (const vision::NodeBrief& node : vecNodes) {
-        auto* pItem = new QListWidgetItem(m_pNodes);
-        pItem->setData(Qt::UserRole, node.strNode);   // 存原始节点名，供 findItemByName 反查
 
+    for (const vision::NodeBrief& node : vecNodes) {
+        QListWidgetItem* pItem = findItemByName(m_pNodes, node.strNode);
+        if (!pItem) {
+            pItem = new QListWidgetItem(m_pNodes);        // 20260904 ZJH 找不到：全新节点，追加到列表末尾，与 vecNodes 的遍历顺序一致
+            pItem->setData(Qt::UserRole, node.strNode);    // 存原始节点名，供 findItemByName 反查
+        }
         // 20260904 ZJH 节点圆点着色：不能只看 status——「跑通了但判 NG」的 status 也是 Ok，必须看 bOk（终审 I3）
         QColor colorFg;
         if (node.status != abi::ToolStatus::Ok) {
@@ -142,19 +150,33 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         pItem->setToolTip(strText);   // 悬停给完整文字，理由同 setStationState
     }
 
-    // 20260904 ZJH 按名字找回原来选中的节点：这一批 vecNodes 可能因为上一轮流程中止而比之前少几个节点，
-    // 原来选中的节点未必还在
-    QListWidgetItem* pRestored = strPrevNode.isEmpty() ? nullptr : findItemByName(m_pNodes, strPrevNode);
-    if (pRestored) {
-        m_pNodes->setCurrentItem(pRestored);   // 信号仍被阻塞，不会误触发上面注册的槽
-        return;                                // m_strNode 不用变，还是 strPrevNode 这个名字
+    // 20260904 ZJH 反向扫一遍：本站列表里已经存在、但没出现在这一轮 vecNodes 里的行，保留位置改画成"未跑"灰色。
+    // 不保留旧的耗时数字——那是上一次真正跑出来的值，跟"未跑"的灰色放在一起会显得自相矛盾；文字与颜色都要
+    // 跟"从未跑过"的节点完全一样，操作员不该看出"这行曾经跑过"与"这行从没跑过"有任何视觉区别
+    for (int i = 0; i < m_pNodes->count(); ++i) {
+        QListWidgetItem* pItem = m_pNodes->item(i);
+        const QString strName = pItem->data(Qt::UserRole).toString();
+        bool bInLatest = false;
+        for (const vision::NodeBrief& node : vecNodes) {
+            if (node.strNode == strName) { bInLatest = true; break; }   // 这一轮报告里有它，上面那个循环已经刷新过
+        }
+        if (bInLatest) continue;
+        const QString strText = QStringLiteral("● %1  未跑").arg(strName);
+        pItem->setText(strText);
+        pItem->setForeground(QColor(160, 160, 160));   // 灰：与 setStations 初始占位、setStationState 的 nRuns==0 分支同一个 RGB
+        pItem->setToolTip(strText);
     }
-    m_pNodes->setCurrentRow(-1);
-    const bool bHadSelection = !strPrevNode.isEmpty();
-    m_strNode.clear();
-    // 20260904 ZJH 只有"原来确实选中了某个节点、这次却找不到了"才通知外部（比如上一轮中止，流程没跑到它）；
-    // 原本就没选中任何节点时不要每 100 ms 刷新一次就空发一次信号——下游 MainWindow 会跟着做一次没必要的收起动作
-    if (bHadSelection) emit nodeSelected(m_strStation, QString());
+
+    // 20260904 ZJH 选中态：合并模型下已有的行不会被删除（只会改色/改文字），Qt 的 currentItem 天然保持不变，
+    // 不需要再像整批重建那样"记名字→clear→按名字找回来"。这里只做一次防御性核对——万一 m_strNode 指向一个
+    // 合并后仍然找不到的名字（正常情况下只有切工位那条路径才会清空列表，而那条路径本身已经在 setStations 与
+    // 上面 currentRowChanged 的 lambda 里清空了 m_strNode，理论到不了这里），清空选中并通知外部，不留一个
+    // "选中了个不存在的节点"的假状态
+    if (!m_strNode.isEmpty() && !findItemByName(m_pNodes, m_strNode)) {
+        m_pNodes->setCurrentRow(-1);
+        m_strNode.clear();
+        emit nodeSelected(m_strStation, QString());
+    }
 }
 
 }
