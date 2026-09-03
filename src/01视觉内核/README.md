@@ -21,6 +21,9 @@
 | `IToolRegistry.h` | 主程序实现、递给插件的注册接口 |
 | `IInferenceEngine.h` | 推理引擎接口（从 02引擎 挪来，ToolContext 持其指针） |
 | `ToolPluginAbi.h/.cpp` | 插件指纹结构与两个导出函数的签名（S0-b2 已落地） |
+| `CheckItem.h` | 检查项结构与 QVariantMap 往返（S1-a 已落地） |
+| `Overlay.h` | 叠加图元结构与 QVariantMap 往返（S1-a 已落地） |
+| `PathExpand.h` | 路径展开与相对 recipes 路径解析（S1-a 已落地） |
 | `ICommAccess.h` `ICalibView.h` | 算子访问通信与标定的只读接口，实现在主程序 |
 
 ## 其余（quartz_vision，静态库）
@@ -34,5 +37,7 @@
 | `Station.h/.cpp` | 工位定义（S0-b3） |
 | `StationRunner.h/.cpp` | 工位线程：触发、取帧、跑流程、发布（S0-b3） |
 | `RunRecord.h` | 一次运行的冻结结果（S0-b3） |
+| `DisplayPack.h` | 显示包：叠加图元、检查项、节点状态（S1-a 已落地） |
+| `LogThrottle.h` | 日志节流器（S1-a 已落地） |
 | `Solution.h/.cpp` | 方案文件读写、`setParam` 热更新、脏标记（S0-b3） |
 | `CalibTable.h/.cpp` | 工位标定结果（mm/px、坐标系），对位扩展的落点（S5） |

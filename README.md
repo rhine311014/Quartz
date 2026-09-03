@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S0-b3 完成**（abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，99 项测试全绿），S1 进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md) 和 [`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)。
+当前状态：**S1-a 完成**（五个算子 DLL、SimCamera 文件夹回放、记录持帧与显示包、brake_disk 缺省方案无头 20/20，114 项测试全绿），S1-b 运行画面进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)、[`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md) 和 [`docs/验收记录-S1a.md`](docs/验收记录-S1a.md)。
 
 ---
 
@@ -40,7 +40,7 @@
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
 | `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
-| `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案 |
+| `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案；`assets/` 训练产物不入库 |
 | `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面、工位页、设备页、标定页、系统页、向导、登录 |
@@ -88,9 +88,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -Filter "*ByteBlo
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*TestSimCamera*"
 ```
 
-测试通过的判据是脚本末行打印的 `RESULT total=99 passed=99 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
+测试通过的判据是脚本末行打印的 `RESULT total=114 passed=114 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
-无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。
+无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
 
 统计行示例（`recipes/default.json` 的刹车盘五算子链，`--frames 20 --fps 20`）：
 
@@ -122,7 +122,8 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 | 切片 | 交付物 |
 |---|---|
 | S0 | CMake 骨架、`quartz_abi.dll`、插件宿主与指纹校验、空算子插件模板、SimCamera、空运行画面、无头模式 |
-| S1 | 五个算子 DLL：图像源、形状匹配、卡尺、找圆、判定；运行画面清单；属性表热更新 |
+| S1-a | 五个算子 DLL：图像源、形状匹配、卡尺、找圆、判定；SimCamera 文件夹回放；记录持帧与显示包；缺省方案 brake_disk 端到端 |
+| S1-b | 运行画面清单与叠加；属性表与 ROI 编辑器；训练按钮链路；关窗自动存 |
 | S2 | 真海康相机、四种触发、池与队列统计、日志与崩溃守卫、看门狗 |
 | S3 | MC 3E 与 PC-Link、PLC 读写算子、通信触发、换型 |
 | S4 | 主从：链路、执行器、方案分发、件号汇总、失联缓冲、时间同步 |

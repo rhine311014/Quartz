@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 00:09 - S1-a 收尾：验收记录与状态同步
+- **修改文件**: `docs/验收记录-S1a.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/03相机/README.md`, `src/06检测工具/README.md`, `src/07适配层/README.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S1-a 验收记录（114 项全绿、干净重编零警告、一项人工、无头实测数据）；设计文档 §1 决策 1 与 §7.2 人工验收 2 改 brake_disk 实际构成（11 张 bike_*、9 张 part_* 跳过）；README 状态、RESULT 行、缺省方案说明、切片表 S1 拆 S1-a/S1-b；HANDOFF 指向 S1-b 与 §16 决策；各目录 README 标记已落地件
+- **关联功能**: S1-a 收尾
+
 ### 00:00 - S1-a Task 9 复审修复：找圆参数回到计划值
 - **修改文件**: `recipes/default.json`
 - **修改类型**: 修改
