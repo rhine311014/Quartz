@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 14:01 - 无头计数封顶、扇出帧源随触发
+- **修改文件**: `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/SolutionAssembler.h`
+- **修改类型**: 修改
+- **修改内容**: Ruling 14——`Tally` 加 `nTarget`（构造时定死），`add()` 里到达目标后直接短路不再计数，`records=` 与逐节点聚合从此恒等于 target，不再因为轮询周期与工位发布并发而偶发多算（复现过 9 跑 2 次 `records=11 target=10`）；station 统计行边上补注释说明 `runs=`/`pushed=`/`popped=` 走的是 `StationRunner::stats()`/队列自己的统计、不经 `Tally` 封顶、允许比 target 大。Ruling 15——扇出条目从裸 `StationRunner*` 换成 `{pRunner, source}`，`source` 在 `build()` 里按该工位 `def().trigger` 算好存下，`startAll()` 逐帧只读不重算，相机产的帧不再无脑标 `Continuous`；一台相机扇出给多个触发模式不同的工位时（同一个 `Frame` 对象共享、池块只能被 `clearProc` 归还一次，不能按目标各建一份）取第一个目标的标签，注释说明与 `build()` 里"一工位多相机软触发戳第一台"的 v1 取舍同思路；过滤跑十遍稳定 4/4，全量 97/97
+- **关联功能**: 应用与无头模式（S0-b3 Task 6 复审修复 round 1）
+
 ### 13:38 - Task 6 预审修复：build() 失败清空容器
 - **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`
 - **修改类型**: 修改

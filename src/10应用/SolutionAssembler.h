@@ -1,4 +1,5 @@
 #pragma once
+#include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "RunRecord.h"
 #include "SimCamera.h"
 #include "Solution.h"
@@ -35,10 +36,17 @@ private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
     void resetContainers();
+    // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
+    // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
+    // 不能不看工位配的什么触发模式，一律写死 Continuous
+    struct FanoutTarget {
+        vision::StationRunner* pRunner;
+        abi::TriggerSource     source;
+    };
     vision::ToolRegistry&                                        m_registry;
     std::map<QString, std::unique_ptr<vision::SimCamera>>        m_mapCameras;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
-    std::map<QString, std::vector<vision::StationRunner*>>       m_mapFanout;   // 相机名 → 消费它的工位
+    std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签）
     bool                                                         m_bStarted = false;
 };
 

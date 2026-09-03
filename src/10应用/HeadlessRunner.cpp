@@ -24,13 +24,27 @@ using namespace quartz::vision;
 
 namespace {
 // 20260903 ZJH 记录汇总：发布回调在工位线程上跑，只做加锁累加；每节点平均耗时用增量均值
+// 20260903 ZJH Ruling 14：多个工位各自的发布回调各在自己的工位线程上跑，主线程只按 nPeriodMs 周期醒来看一眼
+// nRecords 有没有到 nTarget——轮询醒来之前工位线程可能又发布了好几条，不封顶的话 records 经常比 target 多
+// （复现过 9 次跑里 2 次 records=11 target=10）。修法是 Tally 自己在 nTarget 处封顶：add() 里先看是否已到
+// nTarget，到了就直接返回、这条记录一次都不算——nRecords 本身、每工位每节点的 avgUs/notOk 聚合，全部只统计
+// 「排在前 nTarget 条」的记录，不多不少，所以打印出来的 records=、以及每一条 node 聚合，都是恰好 nTarget 条
+// 记录算出来的，不再依赖轮询醒来的时机快慢。但下面打印 station 统计行时用的 runs=/pushed=/popped= 等不是从
+// 这里来的，是直接问 StationRunner::stats()/队列自己的统计——工位线程只知道"我自己又跑完一帧"，不知道"全局
+// 记录数是否已经达标"，所以主线程判定达标、真正调 stopAll() 让工位停下来之前，工位还会继续跑、继续累加自己的
+// runs/pushed/popped，这些数字可能比 target 大，是预期行为，不是 bug（station 输出行边上也有一句同样的话）
 struct Tally {
-    QMutex mutex;
-    quint64 nRecords = 0;
+    // 20260903 ZJH nTarget 用构造函数强制"一造出来就定好"：不给默认值再指望调用方另外赋值——那样默认值 0 会让
+    // add() 从第一条记录起就直接短路返回，是比忘记设置更隐蔽的坑
+    explicit Tally(quint64 nTargetIn) : nTarget(nTargetIn) {}
+    QMutex         mutex;
+    quint64        nRecords = 0;
+    const quint64  nTarget;
     std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
     void add(const RunRecord& rec) {
         QMutexLocker locker(&mutex);
+        if (nRecords >= nTarget) return;   // 20260903 ZJH 已封顶：这条记录不计数，避免 records 超过 target
         ++nRecords;
         for (const NodeReport& nr : rec.report.nodes) {
             auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];
@@ -100,7 +114,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     camTemplate.nWidth = opt.nWidth; camTemplate.nHeight = opt.nHeight; camTemplate.dFps = opt.dFps;
     camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;   // 20260903 ZJH 一台相机可能喂多条队列
     SolutionAssembler assembler(registry);
-    Tally tally;
+    Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
     if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
     assembler.setPublisher([&tally](const RunRecord& rec) { tally.add(rec); });
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
@@ -110,7 +124,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     const int nPeriodMs = static_cast<int>(1000.0 / opt.dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / opt.dFps + 0.5);
     bool bTimeout = false;
     while (true) {
-        { QMutexLocker locker(&tally.mutex); if (tally.nRecords >= static_cast<quint64>(opt.nFrames)) break; }
+        { QMutexLocker locker(&tally.mutex); if (tally.nRecords >= tally.nTarget) break; }
         if (nowUs() > nDeadlineUs) { bTimeout = true; break; }
         for (const QString& strStation : assembler.stationNames()) {
             StationRunner* pRunner = assembler.runner(strStation);
@@ -122,11 +136,13 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
 
     quint64 nRecords = 0;
     { QMutexLocker locker(&tally.mutex); nRecords = tally.nRecords; }
-    out << "records=" << nRecords << " target=" << opt.nFrames << "\n";
+    out << "records=" << nRecords << " target=" << opt.nFrames << "\n";   // 20260903 ZJH Ruling 14：Tally::add() 在 nTarget 处封顶过，这行绝不会比 target 大
     for (const QString& strStation : assembler.stationNames()) {
         StationRunner* pRunner = assembler.runner(strStation);
         const StationStats st = pRunner->stats();
         const QueueStats qs = pRunner->queue().stats();
+        // 20260903 ZJH Ruling 14：下面这些数字直接问 StationRunner::stats()/队列自己的统计，不经过 Tally 的封顶——
+        // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
         out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
             << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
             << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
