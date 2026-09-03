@@ -23,7 +23,7 @@
 - 命名：camelCase；成员 `m_` + 类型前缀（`m_nX m_strX m_bX m_pX m_vecX m_mapX m_hoX`）；全局 `g_`；静态 `s_`；局部带类型前缀；类与文件 PascalCase；HALCON 对象 `ho`、`HTuple` 用 `ht`。
 - 注释一律以 `20260903 ZJH ` 开头并说明为什么（含短尾注）；简体中文；UTF-8 无 BOM。
 - 每次代码修改后 `DEVLOG.md` 顶部当日段加条目（时间取 `Get-Date -Format HH:mm`）；**每个任务的提交都带 DEVLOG 条目**；提交只 `git add` 本任务的具体路径；提交信息末尾空一行加 `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`；不推送。
-- 测试：doctest 单 exe；过滤验证一律 `-sf="*Test<文件>*"`；`scripts\run_tests.ps1` 末行 `RESULT total=N passed=N failed=0` 是判据（匹配 0 条会以 4 退出）；本切片计数 79 → 80 → 84 → 88 → 92 → 96 → 98 → 99；每任务全量跑三遍；`%TEMP%` 不得残留 `quartz_*`。
+- 测试：doctest 单 exe；过滤验证一律 `-sf="*Test<文件>*"`；`scripts\run_tests.ps1` 末行 `RESULT total=N passed=N failed=0` 是判据（匹配 0 条会以 4 退出）；本切片计数 79 → 80 → 84 → 88 → 92 → 96 → 97 → 98；每任务全量跑三遍；`%TEMP%` 不得残留 `quartz_*`。
 - 界面无自动化测试（工位列表按人工验收记「部分」）；`SignalBridge` 用 `QCoreApplication` 级测试。
 - 计时类测试给足余量（周期 ≥ 50 ms、等待用「上限轮询」而非固定 sleep），避免 CI 抖动。
 
@@ -127,7 +127,11 @@ struct RunContext {
     IInferenceEngine*  pInfer = nullptr;
     QString            strStation;        // 20260903 ZJH 工位名：日志与记录用
     quint64            nRunSeq = 0;       // 20260903 ZJH 工位内运行序号，单调递增
-    qint64             nDeadlineUs = 0;   // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限
+    // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限
+    // 20260903 ZJH 终审 M2：S0-b3 **没有生产写入方**——StationRunner::runOne 组 RunContext 时不设它，StationDef 也
+    // 还没有节拍预算字段，所以线上恒为 0，ToolContext::deadlinePassed() 恒返回 false，引擎里那条 Timeout 分支只有
+    // 单测走得到。S1 给 StationDef 加节拍预算后由 runOne 填（nowUs() + 预算），算子那时写的提前退出才真正生效
+    qint64             nDeadlineUs = 0;
 };
 }
 ```
@@ -152,6 +156,8 @@ struct ToolContext {
     ResultTable& table() const { Q_ASSERT(pRun->pTable); return *pRun->pTable; }
     const Frame* frame() const { return pRun->frame.get(); }
     bool stopRequested() const { return pRun->pStop && pRun->pStop->load(); }
+    // 20260903 ZJH 终审 M2：S0-b3 的 nDeadlineUs 没有生产写入方（恒为 0），所以本函数在线上恒返回 false；
+    // S1 由 StationDef 的节拍预算填上之后才会真正生效。算子照常在长循环里查它（写法不用改），只是现在还不会触发
     bool deadlinePassed() const { return pRun->nDeadlineUs > 0 && quartz::foundation::nowUs() > pRun->nDeadlineUs; }
 };
 }
@@ -828,6 +834,9 @@ struct RunReport {
 };
 
 // 20260903 ZJH 实例化后的流程：算子有状态（模板、缓存），一个工位线程独占一份；flow 是实例化时的参数快照
+// 20260903 ZJH 终审 M5：`flow` 只是实例化那一刻的快照。改它**不会**同步 `order`/`tools`/`preds`——
+// 加节点、删节点、改连线之后必须重新 instantiate，否则 run() 按老的 order 走、在 tools/preds 里查不到新名字
+// （查不到会抛 std::out_of_range，被 run() 自己接住转成 Failed）。热更新参数走 applyParams，那条路才会同步快照
 struct FlowInstance {
     Flow                                              flow;
     QStringList                                       order;   // 拓扑序
@@ -917,15 +926,21 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc) {
         abi::ToolContext ctx(rc);
         ctx.strNode = strName;
         ctx.nNodeIndex = i;
-        const QStringList& lstPreds = inst.preds[strName];
-        if (!lstPreds.isEmpty()) {
-            // 20260903 ZJH 基准坐标系取第一个前驱的 <前驱>.base；没有就是单位阵，算子里不许出现「有没有基准」的分支
-            const QString strKey = abi::ResultTable::keyOf(lstPreds.first(), QStringLiteral("base"));
-            if (rc.pTable && rc.pTable->hasFrameMat(strKey)) ctx.hoBase = rc.pTable->frameMat(strKey);
-        }
-        abi::ITool* pTool = inst.tools[strName].get();
-        const qint64 nNodeStart = foundation::nowUs();
+        qint64 nNodeStart = foundation::nowUs();
         try {
+            // 20260903 ZJH 终审 M5：两处查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会**默认插入**：
+            // tools 里插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
+            // WorkerHost 的 try 只接异常接不住访问违例，结果是带 dump 的进程崩溃，栈顶在引擎里，看不出根因是
+            // 「有人改了 inst.flow 却没重新 instantiate」。at() 抛 std::out_of_range，被下面自己的 catch 转成 Failed
+            // 并把节点名与异常文本记进报告，定位立刻清楚
+            const QStringList& lstPreds = inst.preds.at(strName);
+            if (!lstPreds.isEmpty()) {
+                // 20260903 ZJH 基准坐标系取第一个前驱的 <前驱>.base；没有就是单位阵，算子里不许出现「有没有基准」的分支
+                const QString strKey = abi::ResultTable::keyOf(lstPreds.first(), QStringLiteral("base"));
+                if (rc.pTable && rc.pTable->hasFrameMat(strKey)) ctx.hoBase = rc.pTable->frameMat(strKey);
+            }
+            abi::ITool* pTool = inst.tools.at(strName).get();
+            nNodeStart = foundation::nowUs();   // 20260903 ZJH 查表与取基准坐标系不算进节点耗时：nUs 的口径仍是「算子自己跑了多久」
             nr.status = pTool->run(ctx);
         } catch (const std::exception& e) {   // 20260903 ZJH 算子契约是绝不抛；真抛了也不许穿透工位线程（§2 原则 7）
             nr.status = abi::ToolStatus::Failed;
@@ -1221,6 +1236,12 @@ namespace quartz::vision {
 enum class TriggerMode { Continuous, Hardware, Software, Comm };
 const char* triggerModeName(TriggerMode mode);
 bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
+// 20260903 ZJH 工位配的触发模式（vision::TriggerMode）→ 帧上要写的触发来源标签（abi::TriggerSource）。
+// 两个枚举分属不同层（工位配置 vs 帧元数据），故意不合并成一个类型——任一层以后各自演化（比如 abi 给回放/调试帧
+// 加一个新来源）都不牵连另一层；写成显式 switch 而不是 static_cast，多出来的枚举值忘了改这里时不会「数值凑巧对上」。
+// 放在这里而不是各调用方本地一份：终审 M1 之后 StationRunner（超时记录）与 SolutionAssembler（扇出标签）都要用它，
+// 两份一样的 switch 迟早会改歪一边
+abi::TriggerSource triggerSourceOf(TriggerMode mode);
 
 // 20260903 ZJH 工位定义（spec §5.5）：名字、执行器（local 或 slave:<名字>）、相机列表、触发、队列、标定引用、流程；未知键保留
 struct StationDef {
@@ -1229,6 +1250,11 @@ struct StationDef {
     QStringList lstCameras;
     TriggerMode trigger = TriggerMode::Continuous;
     int         nTriggerTimeoutMs = 500;
+    // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
+    // 的耗时（取到帧就一路跑到发布记录才回到循环顶），周期定得比现场节拍短就会每轮 Warn、十轮升 Alarm，把真报警
+    // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；
+    // S1 的形状匹配/卡尺在大图上单轮过秒是常态，现场按实际节拍往上调
+    int         nHeartbeatMs = 2000;
     int         nQueueCapacity = kDefaultFrameQueueCapacity;
     qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;
     QString     strCalibration;
@@ -1260,6 +1286,16 @@ const char* triggerModeName(TriggerMode mode) {
     return "?";
 }
 
+abi::TriggerSource triggerSourceOf(TriggerMode mode) {
+    switch (mode) {
+    case TriggerMode::Continuous: return abi::TriggerSource::Continuous;
+    case TriggerMode::Hardware:   return abi::TriggerSource::Hardware;
+    case TriggerMode::Software:   return abi::TriggerSource::Software;
+    case TriggerMode::Comm:       return abi::TriggerSource::Comm;
+    }
+    return abi::TriggerSource::Continuous;   // 20260903 ZJH 理论到不了：四个 case 已覆盖全部枚举值，纯粹堵 /W4 C4715
+}
+
 bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
     for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm}) {
         if (strName == QLatin1String(triggerModeName(m))) { if (pOut) *pOut = m; return true; }
@@ -1269,7 +1305,7 @@ bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
 
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
-                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow")};
+                                           QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs")};
     strName = o.value(QStringLiteral("name")).toString();
     if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位缺 name"); return false; }
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));
@@ -1279,6 +1315,11 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     const QString strMode = trig.value(QStringLiteral("mode")).toString(QStringLiteral("Continuous"));
     if (!triggerModeFromName(strMode, &trigger)) { if (pErr) *pErr = QStringLiteral("工位 %1：未知触发模式 %2").arg(strName, strMode); return false; }
     nTriggerTimeoutMs = trig.value(QStringLiteral("timeoutMs")).toInt(500);
+    // 20260903 ZJH 终审 I5：心跳周期是可选键，方案里没写就用结构体默认值（2000 ms），不改变已有方案文件的语义。
+    // 下界 100 ms 是硬拒绝而不是钳位：喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期在真实工位上一定是配错了，
+    // 悄悄改成一个用户没写的数字，只会让「工位一直红着」变成一桩查不出来的悬案
+    nHeartbeatMs = o.value(QStringLiteral("heartbeatMs")).toInt(nHeartbeatMs);
+    if (nHeartbeatMs < 100) { if (pErr) *pErr = QStringLiteral("工位 %1：heartbeatMs 不得小于 100（当前 %2），喂狗间隔等于一轮流程耗时，周期比节拍短会持续误报").arg(strName).arg(nHeartbeatMs); return false; }
     const QJsonObject q = o.value(QStringLiteral("queue")).toObject();
     nQueueCapacity = q.value(QStringLiteral("capacity")).toInt(kDefaultFrameQueueCapacity);
     nQueueMaxAgeMs = static_cast<qint64>(q.value(QStringLiteral("maxAgeMs")).toDouble(static_cast<double>(kDefaultFrameMaxAgeMs)));
@@ -1304,6 +1345,7 @@ QJsonObject StationDef::toJson() const {
     trig.insert(QStringLiteral("mode"), QLatin1String(triggerModeName(trigger)));
     trig.insert(QStringLiteral("timeoutMs"), nTriggerTimeoutMs);
     o.insert(QStringLiteral("trigger"), trig);
+    o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值
     QJsonObject q;
     q.insert(QStringLiteral("capacity"), nQueueCapacity);
     q.insert(QStringLiteral("policy"), QStringLiteral("DropOldest"));
@@ -1373,7 +1415,7 @@ namespace quartz::vision {
 // ======================= 用户决策（设计文档 §16 第 1 条） =======================
 // 20260903 ZJH 软触发后相机在 timeoutMs 内没给帧怎么办：停线报警、沿用上一帧、还是重发触发？本切片实现的是
 // 「发布一条无帧的超时记录（bHasFrame=false），计入 nTimeouts，不重发」。请用户在此写 5 到 10 行决策，
-// 并按决策改 kSoftTriggerTimeoutPolicy 的取值与 StationRunner::Worker::onTriggerTimeout 的分支
+// 并按决策改 kSoftTriggerTimeoutPolicy 的取值与 StationRunner::publishTimeout 的分支
 inline constexpr int kSoftTriggerTimeoutPolicy = 0;   // 0 = 无帧超时记录；1 = 沿用上一帧；2 = 重发触发（后两者待决策后实现）
 // ==============================================================================
 
@@ -1389,8 +1431,15 @@ struct StationStats {
 
 // 20260903 ZJH 工位线程（spec §5.5）：组合一个 WorkerHost（不继承：宿主一次性，每次 start 新建）加一条有界帧队列；
 // 循环「等触发 → 取帧 → 跑 FlowEngine → 打包 RunRecord → 发布」。热更新在两轮之间应用：setParam 在调用线程同步校验回显，
-// 校验过的值集入队，工作线程下一轮开跑前 applyParams。线程契约：start/stop/setParam/softTrigger 任意线程可调，彼此可并发；
-// queue() 的 push 任意线程；发布回调在工作线程上执行
+// 校验过的值集入队，工作线程下一轮开跑前 applyParams。线程契约：start/stop 彼此串行（m_lifecycleMutex 串行化整个函数体，
+// 含 join）；setParam/softTrigger/stats 与它们并发无妨；queue() 的 push 任意线程；发布回调在工作线程上执行；
+// stop() 不得在工作线程上调用（例如发布回调内部）——那会让工作线程等自己 join 自己，死锁
+// 20260903 ZJH 终审 I3：setParam 之间也可并发——整段「读镜像 → 改一个键 → 校验 → 写回镜像并入队」在同一把
+// m_mutex 里做，两个线程各改一个键不会互相覆盖（S1 属性表、S3 远程改参就是第二、第三个调用方）
+// 20260903 ZJH 终审建议 4：stop() 拿到 Terminated（工作线程被 TerminateThread 强杀）就置 m_bPoisoned。被杀的
+// 线程可能正持着 m_mutex（runOne 的统计段、publish 的取回调段都在锁内），那把锁永远不会被释放，此后任何取锁的
+// 成员都会永久死锁。所以中毒之后：start/setParam 直接返回 false 并说明「工位已被强制终止，需重启进程」，
+// softTrigger 返回 false，stats() 返回全零且**不取锁**——报错比死锁强得多
 class StationRunner {
 public:
     using TriggerFn = std::function<bool()>;   // 20260903 ZJH Software 模式：让相机发一次软触发
@@ -1408,7 +1457,7 @@ public:
     void setTriggerFn(TriggerFn fn);
     bool softTrigger();                               // 20260903 ZJH 非 Software 模式或未运行返回 false
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
-    StationStats stats() const;
+    StationStats stats() const;                       // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
 
 private:
@@ -1427,6 +1476,7 @@ private:
     std::unique_ptr<FlowInstance>              m_pFlow;             // 20260903 ZJH start 时在调用线程建，之后只有工作线程碰
     std::unique_ptr<foundation::WorkerHost>    m_pHost;
     mutable QMutex                             m_mutex;             // 20260903 ZJH 护 m_publisher、m_triggerFn、m_stats、m_vecPending、m_mapParamMirror、m_pHost
+    QMutex                                      m_lifecycleMutex;    // 20260903 ZJH 串行化 start/stop 全程（含 join）；工作线程从不取它，不会死锁
     RecordPublisher                            m_publisher;
     TriggerFn                                  m_triggerFn;
     StationStats                               m_stats;
@@ -1434,6 +1484,7 @@ private:
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用
     std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop
     std::atomic<bool>                          m_bRunning{false};
+    std::atomic<bool>                          m_bPoisoned{false};  // 20260903 ZJH 工作线程被强杀过：m_mutex 可能永远拿不到，见类注释
     std::atomic<bool>                          m_bWaitingFrame{false};
     std::atomic<qint64>                        m_nWaitDeadlineUs{0};
     std::atomic<quint64>                       m_nRunSeq{0};
@@ -1481,21 +1532,48 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
 StationRunner::~StationRunner() { stop(); }
 
 bool StationRunner::start(QString* pErr) {
+    QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：start/stop 全程互斥（含 join），工作线程从不取它，不会死锁
+    // 20260903 ZJH 终审建议 4：上一次 stop() 是强杀收场的，被杀线程可能正持着 m_mutex，下面任何取锁的动作都会永久
+    // 挂住（连这把生命周期锁一起赔进去）。宁可在这里明确拒绝，让上层看见「需重启进程」，也不要挂死在锁上
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
     if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("already running"); return false; }
     auto pFlow = std::make_unique<FlowInstance>();
     if (!FlowEngine::instantiate(m_def.flow, m_registry, *pFlow, pErr)) return false;
+    // 20260903 ZJH Ruling 8：把上一轮 setParam 生效过的值集回放到这个新实例上，重启不能悄悄丢掉热更新（spec §5.6「下一轮生效」
+    // 一直生效到下次改，不是到下次重启）；持久化进方案文件是 Task 5 的事，这里只保证同进程内 stop()+start() 不丢刚生效的值。
+    // FlowEngine::applyParams 校验通过后会把值写回 inst.flow 节点的 params 快照（见 FlowEngine.cpp），所以下面重建镜像时
+    // 会自然带上这些回放值，不需要再手工塞回镜像；首次 start 时镜像是空的，回放循环什么也不做
+    QMap<QString, abi::ParamSet> mapPrevMirror;
+    { QMutexLocker locker(&m_mutex); mapPrevMirror = m_mapParamMirror; }
+    for (auto it = mapPrevMirror.constBegin(); it != mapPrevMirror.constEnd(); ++it) {
+        QString strReplayErr;
+        if (!FlowEngine::applyParams(*pFlow, it.key(), it.value(), &strReplayErr)) QZ_LOGW("StationRunner", QStringLiteral("%1 重启回放 %2 失败：%3").arg(m_def.strName, it.key(), strReplayErr));
+    }
     {
         QMutexLocker locker(&m_mutex);
         m_mapParamMirror.clear();
-        for (const FlowNode& n : pFlow->flow.nodes) m_mapParamMirror.insert(n.strName, n.params);   // 实例化后的生效值
+        for (const FlowNode& n : pFlow->flow.nodes) m_mapParamMirror.insert(n.strName, n.params);   // 实例化后的生效值（已含上面回放的热更新值）
         m_vecPending.clear();
     }
     m_pFlow = std::move(pFlow);
     m_bStop.store(false);
     m_bWaitingFrame.store(false);
+    // 20260903 ZJH 终审 M7：restart() 只把停止标志放回来，队列里停机前残留的在途帧仍在。这是有意保留的——
+    // 换型/改配置重启工位时，停机瞬间已经采到的帧继续跑完比丢掉更符合现场直觉，超龄的由队列的 maxAgeMs
+    // （默认 500 ms）自动清掉兜底。S1 若需要「重启即清空」的语义，再给 FrameQueue 加 clear() 并在这里调
     m_pQueue->restart();
-    auto pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<Worker>(this, m_def.strName), 500);   // 20260903 ZJH 循环每 ≤50 ms 喂一次，500 ms 周期够宽
-    if (!pHost->start()) { if (pErr) *pErr = QStringLiteral("worker start failed"); return false; }
+    // 20260903 ZJH 终审 I5：心跳周期取工位配的 heartbeatMs，不再写死。原注释「循环每 ≤50 ms 喂一次」只在没帧可跑时
+    // 成立——有帧时 beat() 之间隔的是一整轮流程（取帧 + 跑完 FlowEngine + 发布），也就是**喂狗间隔等于一轮流程的
+    // 耗时**。周期定得比现场节拍短，看门狗就会每轮 Warn、十轮升 Alarm，工位一直红着，真报警反而没人信了
+    auto pHost = std::make_unique<foundation::WorkerHost>(std::make_unique<Worker>(this, m_def.strName), m_def.nHeartbeatMs);
+    if (!pHost->start()) {
+        // 20260903 ZJH 终审 M4：失败路径必须回滚到「从未 start 过」。上面 restart() 已经把队列放开、m_pFlow 也换了新的，
+        // 而 m_bRunning 还是 false，stop() 会走 NotRunning 直接返回，队列从此再没人 stop——相机若已在推帧就一直堆到丢弃
+        m_pQueue->stop();
+        m_pFlow.reset();
+        if (pErr) *pErr = QStringLiteral("worker start failed");
+        return false;
+    }
     { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }
     m_bRunning.store(true);
     QZ_LOGI("StationRunner", QStringLiteral("%1 started, trigger=%2, nodes=%3").arg(m_def.strName, QLatin1String(triggerModeName(m_def.trigger))).arg(m_pFlow->order.size()));
@@ -1503,13 +1581,20 @@ bool StationRunner::start(QString* pErr) {
 }
 
 foundation::StopResult StationRunner::stop(int nTimeoutMs) {
+    QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：与 start() 共享同一把生命周期锁；绝不能在工作线程（发布回调内）调用本函数，否则工作线程会等自己 join 自己
     if (!m_bRunning.exchange(false)) return foundation::StopResult::NotRunning;
     m_bStop.store(true);                      // 20260903 ZJH 引擎在节点间看它，长算子在 stopRequested 里看它
     m_pQueue->stop();                         // 唤醒卡在 pop 里的工作线程
     std::unique_ptr<foundation::WorkerHost> pHost;
     { QMutexLocker locker(&m_mutex); pHost = std::move(m_pHost); }
     const foundation::StopResult result = pHost ? pHost->stop(nTimeoutMs) : foundation::StopResult::NotRunning;
-    if (result == foundation::StopResult::Terminated) QZ_LOGF("StationRunner", QStringLiteral("%1 worker terminated").arg(m_def.strName));
+    if (result == foundation::StopResult::Terminated) {
+        // 20260903 ZJH 终审建议 4：被 TerminateThread 杀掉的线程可能正持着 m_mutex（runOne 的统计段、publish 的
+        // 取回调段都在锁内），那把锁再也不会被释放。置毒标志让后续 start/setParam/softTrigger 直接报错、stats() 走
+        // 不取锁的零值分支，把「永久死锁」换成「一条能查的错误」。恢复只有一条路：重启进程
+        m_bPoisoned.store(true);
+        QZ_LOGF("StationRunner", QStringLiteral("%1 worker terminated，工位已中毒，需重启进程").arg(m_def.strName));
+    }
     QZ_LOGI("StationRunner", QStringLiteral("%1 stopped").arg(m_def.strName));
     return result;
 }
@@ -1519,38 +1604,48 @@ void StationRunner::setPublisher(RecordPublisher fn) { QMutexLocker locker(&m_mu
 void StationRunner::setTriggerFn(TriggerFn fn) { QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
 
 bool StationRunner::softTrigger() {
-    if (!m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
-    if (m_bWaitingFrame.load()) return false;   // 20260903 ZJH 上一次触发还没等到帧或超时，不叠加
+    // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
+    if (m_bPoisoned.load() || !m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
     TriggerFn fn;
     { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }
+    // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
+    // 先写后抢就不会出现「抢到位但读到的还是上一轮的旧截止时间」而误发假超时；抢位失败的一方白写了几微秒的截止时间，无害
     m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);
-    m_bWaitingFrame.store(true);
+    bool bExpected = false;
+    if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) return false;   // 20260903 ZJH 原子抢占等帧位：并发调用只有一个赢家，不会双发触发
     if (fn && !fn()) { m_bWaitingFrame.store(false); return false; }
     return true;
 }
 
 bool StationRunner::setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections) {
-    const FlowNode* pNode = m_def.flow.node(strNode);
+    // 20260903 ZJH 终审建议 4：中毒的工位下面取不到 m_mutex，直接说清楚，别挂死在锁上
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
+    const FlowNode* pNode = m_def.flow.node(strNode);   // 20260903 ZJH m_def 是构造后只读的副本，不需要锁
     if (!pNode) { if (pErr) *pErr = QStringLiteral("节点不存在：%1").arg(strNode); return false; }
-    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);   // 20260903 ZJH 注册表自带锁与缓存，锁外查
     bool bKnownKey = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnownKey = true; break; }
     if (!bKnownKey) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
-    abi::ParamSet params;
-    {
-        QMutexLocker locker(&m_mutex);
-        params = m_mapParamMirror.value(strNode, pNode->params);
-    }
-    params.set(strKey, value);
-    // 20260903 ZJH 在调用线程同步校验回显（§2 原则 4）；校验过的整套值入队，工作线程两轮之间应用
-    if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;
+    // 20260903 ZJH 终审 I3：读镜像—改一个键—校验—写回镜像并入队，整段必须在同一把锁里。分成两段（锁外改与校验）时，
+    // 两个线程各改同一节点的一个键，都读到同一份旧镜像、各自写回**整套**值集，后写者会把先写者的键覆盖回旧值——
+    // 丢的是配置，现场表现为「我明明改了，跑起来还是老值」，比崩溃难查。ParamSet::validate 是纯计算：不回调、不阻塞、
+    // 不取别的锁，放锁内跑没有死锁风险，代价只是几微秒。校验失败时 validate 保证 params 不动，镜像也没写，事务语义完整
     QMutexLocker locker(&m_mutex);
+    abi::ParamSet params = m_mapParamMirror.value(strNode, pNode->params);
+    params.set(strKey, value);
+    if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;   // 在调用线程同步校验回显（§2 原则 4）
     m_mapParamMirror.insert(strNode, params);
-    m_vecPending.push_back({strNode, params});
+    m_vecPending.push_back({strNode, params});   // 校验过的整套值入队，工作线程两轮之间应用
     return true;
 }
 
-StationStats StationRunner::stats() const { QMutexLocker locker(&m_mutex); return m_stats; }
+StationStats StationRunner::stats() const {
+    // 20260903 ZJH 终审建议 4：中毒后**不取锁**——被强杀的工作线程可能正持着 m_mutex，这里一取就是永久挂起，
+    // 而 stats() 的调用方是界面刷新与无头统计行，挂住主线程比读到一行零值糟糕得多
+    if (m_bPoisoned.load()) return StationStats{};
+    QMutexLocker locker(&m_mutex);
+    return m_stats;
+}
 
 void StationRunner::applyPendingParams() {
     QVector<QPair<QString, abi::ParamSet>> vecPending;
@@ -1614,9 +1709,16 @@ void StationRunner::publishTimeout() {
     rec.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
+    // 20260903 ZJH 终审 M1：超时记录的触发源要如实写这个工位是怎么被触发的（Ruling 15 刚立的规矩），不能留默认的
+    // Continuous——超时只可能发生在软触发工位上，标成连续触发会让界面/日志里的这条记录指向错误的排查方向。
+    // nFrameTsUs 保持 0：这一轮根本没有帧，没有采集时刻可写，读的人靠 bHasFrame=false 分辨
+    rec.source = triggerSourceOf(m_def.trigger);
     rec.report.bOk = false;
     rec.queueStats = m_pQueue->stats();
-    { QMutexLocker locker(&m_mutex); ++m_stats.nRuns; ++m_stats.nTimeouts; }
+    // 20260903 ZJH 终审 M1：超时**不计入 nRuns**，只计 nTimeouts。nRuns 是「真正跑过流程的轮次」，nAvgUs 是这些轮次
+    // 的增量均值（见 runOne）；超时那轮没跑流程、没有耗时可算，计进 nRuns 却不更新 nAvgUs，就会让均值的分母被污染，
+    // 超时越多均值被拉得越低。两个数各管各的：nRuns/nAvgUs 说「跑起来有多快」，nTimeouts 说「有多少次压根没跑成」
+    { QMutexLocker locker(&m_mutex); ++m_stats.nTimeouts; }
     QZ_LOGW("StationRunner", QStringLiteral("%1 soft trigger timeout after %2 ms").arg(m_def.strName).arg(m_def.nTriggerTimeoutMs));
     publish(rec);
 }
@@ -1651,6 +1753,7 @@ void StationRunner::publish(const RunRecord& rec) {
 #include "StationRunner.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QThread>
 #include <vector>
@@ -1690,8 +1793,9 @@ struct Collector {
     std::vector<RunRecord> vec;
     RecordPublisher publisher() { return [this](const RunRecord& r) { QMutexLocker l(&mutex); vec.push_back(r); }; }
     size_t count() { QMutexLocker l(&mutex); return vec.size(); }
+    // 20260903 ZJH 终审 M9：不提供 last()。停机时在途的那一帧会被协作中止（Aborted、耗时不足），最后一条记录
+    // 天生不稳定，Ruling 6/8 已经把两处断言都改成读固定下标；把这个取法留在工具类里只会等着下一个用例误用
     RunRecord at(size_t i) { QMutexLocker l(&mutex); return vec.at(i); }
-    RunRecord last() { QMutexLocker l(&mutex); return vec.back(); }
 };
 
 bool waitCount(Collector& c, size_t n, int nMaxMs) {
@@ -1767,8 +1871,13 @@ TEST_CASE("StationRunner: 热更新下一轮生效并回显修正，未知键拒
     REQUIRE(waitCount(col, 5, 3000));
     feed.cam.stopGrab();
     runner.stop();
-    const RunRecord last = col.last();
-    CHECK(last.report.nodes[0].nUs >= 30000);                              // 20260903 ZJH 新参数已生效
+    // 20260903 ZJH 读第 5 条而不是最后一条（执行期 Ruling 6）：stop() 置停止标志后，在途的那一帧会被算子协作中止（Aborted，耗时不足 30 ms）
+    // 并作为末条发布；waitCount 等到 5 条时这 5 条都已完整跑完，且待应用参数在首轮开跑前就已生效
+    const RunRecord fifth = col.at(4);
+    CHECK(fifth.bHasFrame);
+    REQUIRE(fifth.report.nodes.size() == 1);
+    CHECK(fifth.report.nodes[0].status == ToolStatus::Ok);
+    CHECK(fifth.report.nodes[0].nUs >= 30000);                             // 新参数已生效
 }
 
 TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布无帧记录") {
@@ -1805,20 +1914,48 @@ TEST_CASE("StationRunner: 软触发模式每次触发一条记录，超时发布
 TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 start 失败；重启可行") {
     REQUIRE(HalconEngine::init(nullptr));
     StationRunner runner(templateStation("工位D", TriggerMode::Continuous), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
     QString strErr;
     CHECK_FALSE(runner.softTrigger());
     REQUIRE(runner.start(&strErr));
     CHECK_FALSE(runner.softTrigger());
+    REQUIRE(runner.setParam("模板", "delayMs", 30, &strErr));                // 20260903 ZJH Ruling 8：热更新值要能扛过 stop()+start() 重启
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    const size_t nCountAtRestart = col.count();                             // 20260903 ZJH 重启前已发布的记录数：重启后第一条记录的下标
     REQUIRE(runner.start(&strErr));                                         // 20260903 ZJH 宿主一次性，但工位可重启（每次新建宿主）
     CHECK(runner.isRunning());
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, nCountAtRestart + 2, 3000));                     // 20260903 ZJH 重启后至少收到 2 条，避免只等到马上要被 stop() 打断的那条
+    feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    // 20260903 ZJH 取重启后第一条而非最后一条（同 126 行注释的教训）：stop() 可能把在途帧协作中止成 Aborted、耗时不足 30 ms
+    const RunRecord firstAfterRestart = col.at(nCountAtRestart);
+    CHECK(firstAfterRestart.bHasFrame);
+    REQUIRE(firstAfterRestart.report.nodes.size() == 1);
+    CHECK(firstAfterRestart.report.nodes[0].status == ToolStatus::Ok);
+    CHECK(firstAfterRestart.report.nodes[0].nUs >= 30000);                  // 20260903 ZJH Ruling 8：重启前设的 delayMs=30 在重启后依然生效
     StationDef bad = templateStation("工位E", TriggerMode::Continuous);
     bad.flow.nodes[0].strType = "Nope";
     StationRunner badRunner(bad, templateRegistry(), 1);
     CHECK_FALSE(badRunner.start(&strErr));
     CHECK(strErr.contains("未登记"));
     CHECK_FALSE(badRunner.isRunning());
+    // 20260903 ZJH 终审 I5：心跳周期是工位级可选键。JSON 里没写就用默认 2000 ms（老方案文件语义不变），
+    // 写了就要能往返；低于 100 ms 直接拒绝而不是钳位——喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期
+    // 在真实工位上一定是配错的，悄悄改成用户没写过的数字只会让「工位一直红着」变成查不出来的悬案
+    StationDef beat = templateStation("工位F", TriggerMode::Continuous);
+    CHECK(beat.nHeartbeatMs == 2000);
+    beat.nHeartbeatMs = 4000;
+    StationDef beatBack;
+    REQUIRE(beatBack.fromJson(beat.toJson(), &strErr));
+    CHECK(beatBack.nHeartbeatMs == 4000);
+    QJsonObject oTooFast = beat.toJson();
+    oTooFast.insert("heartbeatMs", 50);
+    StationDef rejected;
+    CHECK_FALSE(rejected.fromJson(oTooFast, &strErr));
+    CHECK(strErr.contains("heartbeatMs"));
 }
 ```
 
@@ -1877,7 +2014,9 @@ namespace quartz::vision {
 
 // 20260903 ZJH 方案（spec §5.6）：可读 JSON，未知键原样保留（前向兼容），模板/标定/模型只存相对路径（S1 起）。
 // 热更新语义：setParam 按 ParamSpec 校验 → 能自动修正的修正并回显，不能的拒绝并给原因 → 写进方案 → 发 paramChanged → 置脏。
-// 谁调 setParam 谁负责把回调接到 StationRunner::setParam（装配层做），本类不认识工位线程
+// 谁调 setParam 谁负责把回调接到 StationRunner::setParam，本类不认识工位线程。
+// 20260903 ZJH 终审 I4：这一跳由装配层的 SolutionAssembler::bindSolution(*this) 接上（build() 成功后调一次），
+// 界面/无头都走它，不要在界面层自己去持 StationRunner*——那会绕过「内核到界面只有一条通道」的分层约束
 class Solution {
 public:
     using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
@@ -1893,8 +2032,8 @@ public:
     QJsonObject toJson() const;
     bool        load(const QString& strPath, QString* pErr);          // 20260903 ZJH 文件不存在、JSON 坏、结构错都返回 false 并给原因
     bool        save(const QString& strPath, QString* pErr);          // 20260903 ZJH 建父目录、缩进写出，成功后清脏
-    StationDef*       station(const QString& strName);
-    const StationDef* station(const QString& strName) const;
+    StationDef*       station(const QString& strStation);
+    const StationDef* station(const QString& strStation) const;
 
     bool setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
                   const ToolRegistry& registry, QString* pErr, QStringList* pCorrections = nullptr);
@@ -1985,18 +2124,27 @@ bool Solution::save(const QString& strPath, QString* pErr) {
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写不了方案文件：%1（%2）").arg(strPath, f.errorString()); return false; }
     const QByteArray bytes = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
     if (f.write(bytes) != bytes.size()) { if (pErr) *pErr = QStringLiteral("方案文件写入不完整：%1").arg(strPath); return false; }
+    // 20260903 ZJH 终审 M12：write() 只是把字节交给 QFile 的写缓冲，磁盘满、网络盘断开、U 盘拔掉这类错误往往要到
+    // flush/close 才现形。原来写完直接 close() 不看返回值、照样 return true 并清脏标记——用户以为存上了，文件其实
+    // 是半截的，而脏标记一清，关窗时连「要不要保存」都不会再问。方案存网络盘或 U 盘是产线常规做法，这是真会丢数据。
+    // QFileDevice::close() 只在 flush 与引擎关闭都成功时才 unsetError()，所以关完再查 error() 能同时兜住这两种失败
+    const bool bFlushed = f.flush();
     f.close();
+    if (!bFlushed || f.error() != QFileDevice::NoError) {
+        if (pErr) *pErr = QStringLiteral("方案文件落盘失败：%1（%2）").arg(strPath, f.errorString());
+        return false;   // 20260903 ZJH 失败不清脏标记：内存里的改动还没安全落盘，方案就还是脏的
+    }
     m_bDirty = false;
     return true;
 }
 
-StationDef* Solution::station(const QString& strName) {
-    for (StationDef& d : stations) if (d.strName == strName) return &d;
+StationDef* Solution::station(const QString& strStation) {
+    for (StationDef& d : stations) if (d.strName == strStation) return &d;
     return nullptr;
 }
 
-const StationDef* Solution::station(const QString& strName) const {
-    for (const StationDef& d : stations) if (d.strName == strName) return &d;
+const StationDef* Solution::station(const QString& strStation) const {
+    for (const StationDef& d : stations) if (d.strName == strStation) return &d;
     return nullptr;
 }
 
@@ -2007,7 +2155,13 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     FlowNode* pNode = pStation->flow.node(strNode);
     if (!pNode) { if (pErr) *pErr = QStringLiteral("工位 %1 没有节点 %2").arg(strStation, strNode); return false; }
     const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
-    if (vecSpecs.isEmpty()) { if (pErr) *pErr = QStringLiteral("类型 %1 未登记或没有参数").arg(pNode->strType); return false; }
+    if (vecSpecs.isEmpty()) {
+        // 20260903 ZJH 终审 M12：「插件没加载」与「这个算子本来就没有参数」是两种完全不同的处境——前者要去插件面板
+        // 看指纹为什么不符，后者是用户点错了节点。合成一句「未登记或没有参数」等于把排查方向留给读的人猜
+        if (pErr) *pErr = registry.has(pNode->strType) ? QStringLiteral("类型 %1 没有任何参数").arg(pNode->strType)
+                                                       : QStringLiteral("类型 %1 未登记：算子插件没加载（看插件面板的跳过原因）").arg(pNode->strType);
+        return false;
+    }
     bool bKnown = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnown = true; break; }
     if (!bKnown) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
@@ -2222,6 +2376,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ```cpp
 #pragma once
+#include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "RunRecord.h"
 #include "SimCamera.h"
 #include "Solution.h"
@@ -2246,6 +2401,10 @@ public:
     SolutionAssembler& operator=(const SolutionAssembler&) = delete;
 
     bool build(const vision::Solution& solution, const vision::SimCameraConfig& camTemplate, QString* pErr);
+    // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳。方案侧 setParam 校验修正过之后要有人把值转给对应工位的运行实例，
+    // 否则「属性表改值 → 下一轮生效」这条链在装配层断掉，界面只能自己去持 StationRunner*，绕过分层。
+    // build() 成功之后调一次；solution 必须比本装配器活得久（回调裸捕获 this，本装配器也必须比 solution 活得久）
+    void bindSolution(vision::Solution& solution);
     bool startAll(QString* pErr);   // 20260903 ZJH 先起工位再起相机取流：帧不会丢进没人消费的队列
     void stopAll();                 // 20260903 ZJH 先停相机（源）再停工位
     void setPublisher(vision::RecordPublisher fn);
@@ -2255,10 +2414,20 @@ public:
     static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 物理核数 / 工位数，最小 1（spec §9 预算）
 
 private:
+    // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
+    // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
+    void resetContainers();
+    // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
+    // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
+    // 不能不看工位配的什么触发模式，一律写死 Continuous
+    struct FanoutTarget {
+        vision::StationRunner* pRunner;
+        abi::TriggerSource     source;
+    };
     vision::ToolRegistry&                                        m_registry;
     std::map<QString, std::unique_ptr<vision::SimCamera>>        m_mapCameras;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
-    std::map<QString, std::vector<vision::StationRunner*>>       m_mapFanout;   // 相机名 → 消费它的工位
+    std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签）
     bool                                                         m_bStarted = false;
 };
 
@@ -2277,6 +2446,31 @@ namespace quartz::app {
 
 using namespace quartz::vision;
 
+namespace {
+// 20260903 ZJH Ruling 13：build() 里除了「已在跑」那条早退，往下任何一条 return false 都必须让三个容器回到清空
+// 状态再走——某工位有多台相机、前面几台 open() 成功、后面一台失败时，这一站的局部 pRunner（还没 push 进
+// m_vecRunners）在失败分支返回时被析构，但它的裸指针可能已经塞进了前面成功那台相机的 m_mapFanout 条目，
+// 不清空就是悬空指针。用一个通用的作用域退出守卫代替在每条 return false 前手写三行 clear()：构造时记下要做的
+// 收尾动作，析构时如果没被 dismiss() 就执行；唯一的成功路径（return true 之前）显式 dismiss()，其余分支
+// （含以后新增的失败分支）离开作用域时自动收尾，不用每处都记得改。模板而非 std::function：闭包类型在编译期
+// 确定，没有类型擦除开销，也不需要额外 #include <functional>
+template <typename Fn>
+class ScopeGuard {
+public:
+    explicit ScopeGuard(Fn fn) : m_fn(std::move(fn)) {}
+    ~ScopeGuard() { if (m_bArmed) m_fn(); }
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+    void dismiss() { m_bArmed = false; }
+private:
+    Fn   m_fn;
+    bool m_bArmed = true;
+};
+template <typename Fn> ScopeGuard<Fn> makeScopeGuard(Fn fn) { return ScopeGuard<Fn>(std::move(fn)); }
+}
+// 20260903 ZJH Ruling 15 的触发模式 → 帧触发来源映射原来在这里本地一份；终审 M1 之后 StationRunner 的超时记录
+// 也要同一份映射，两处各写一个 switch 迟早改歪一边，故上移到 Station.h/.cpp 的 triggerSourceOf()，理由写在那边
+
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry) : m_registry(registry) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
 
@@ -2286,11 +2480,19 @@ int SolutionAssembler::halconThreadsPerStation(int nStations) {
     return nPer < 1 ? 1 : nPer;
 }
 
-bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
-    if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+void SolutionAssembler::resetContainers() {
+    // 20260903 ZJH build() 开局清空与失败回滚共用这一份：三个容器永远同生共死，不能只清一部分
     m_mapCameras.clear();
     m_vecRunners.clear();
     m_mapFanout.clear();
+}
+
+bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
+    if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    resetContainers();
+    // 20260903 ZJH Ruling 13：从这里开始任何一条失败 return 都要让三个容器回到空状态，见上面 ScopeGuard 的注释；
+    // 只有函数末尾成功路径会 dismiss()
+    auto guard = makeScopeGuard([this] { resetContainers(); });
     int nLocal = 0;
     for (const StationDef& def : solution.stations) if (def.strExecutor == QStringLiteral("local")) ++nLocal;
     const int nThreads = halconThreadsPerStation(nLocal);
@@ -2313,7 +2515,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
                 m_mapCameras[strCam] = std::move(pCam);
             }
-            m_mapFanout[strCam].push_back(pRunner.get());
+            // 20260903 ZJH Ruling 15：这一站的触发源标签在这里算好存进扇出条目，startAll() 的逐帧回调直接读，不用每帧现算
+            m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger)});
             if (def.trigger == TriggerMode::Software) {
                 // 20260903 ZJH 软触发工位：相机切触发模式，工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
                 QString strErr;
@@ -2326,7 +2529,40 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         }
         m_vecRunners.push_back(std::move(pRunner));
     }
+    // 20260903 ZJH 终审 I6：同一台相机被多个工位共用时，触发模式必须一致。TriggerMode 是相机自己仅有一份的属性，
+    // 一个 Software 工位把它切成 On，共用同一台相机的 Continuous 工位就永远等不到帧——`startAll()` 照样返回 true，
+    // 进程照样在跑，那个工位的计数永远是 0，一条错误都不打。「工位安静地不工作」在现场最难查，排查方向还会被
+    // 指向相机或算子。装配器是唯一看得见全局扇出关系的地方，检测成本只是一个循环，那就在装配期直接拒绝。
+    // 放在这里（guard.dismiss() 之前）：拒绝时守卫照常把三个容器清空回「从未 build 过」
+    for (const auto& [strCam, vecTargets] : m_mapFanout) {
+        for (size_t i = 1; i < vecTargets.size(); ++i) {
+            if (vecTargets[i].source == vecTargets.front().source) continue;
+            // 20260903 ZJH 报文用 triggerModeName 而不是把枚举转成整数：现场看到的要是「Continuous 与 Software」，
+            // 不是「0 与 2」。工位名从扇出条目里的运行实例反查，两边都点名，用户一眼知道改哪两处
+            const StationDef& defFirst = vecTargets.front().pRunner->def();
+            const StationDef& defOther = vecTargets[i].pRunner->def();
+            if (pErr) *pErr = QStringLiteral("相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持")
+                                  .arg(strCam, defFirst.strName, QLatin1String(triggerModeName(defFirst.trigger)),
+                                       defOther.strName, QLatin1String(triggerModeName(defOther.trigger)));
+            return false;
+        }
+    }
+    guard.dismiss();   // 20260903 ZJH 走到这里说明全部工位都装配成功，容器保留，不回滚
     return true;
+}
+
+void SolutionAssembler::bindSolution(Solution& solution) {
+    // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳——方案侧校验通过后，把值转给对应工位的运行实例，下一轮生效。
+    // 回调在调用线程（界面/控制线程）同步执行，StationRunner::setParam 自己再校验一次并入队，工作线程两轮之间应用。
+    // 回调裸捕获 this：本装配器必须比 solution 活得久（谁调 bindSolution 谁保证声明顺序）
+    solution.setParamChanged([this](const QString& strStation, const QString& strNode,
+                                    const QString& strKey, const QVariant& value) {
+        StationRunner* pRunner = runner(strStation);
+        if (!pRunner) return;   // 20260903 ZJH 工位没装配（slave:* 执行器 / 本机不跑它）：方案里改了，本机没有运行实例可通知，不是错误
+        QString strErr;
+        if (!pRunner->setParam(strNode, strKey, value, &strErr))
+            QZ_LOGW("Assembler", QStringLiteral("%1/%2/%3 热更新失败：%4").arg(strStation, strNode, strKey, strErr));
+    });
 }
 
 bool SolutionAssembler::startAll(QString* pErr) {
@@ -2337,12 +2573,17 @@ bool SolutionAssembler::startAll(QString* pErr) {
     for (auto& [strCam, pCam] : m_mapCameras) {
         SimCamera* pCamRaw = pCam.get();
         const QString strName = strCam;
-        std::vector<StationRunner*> vecTargets = m_mapFanout[strCam];
-        if (!pCamRaw->startGrab([pCamRaw, strName, vecTargets](const RawFrame& raw) {
+        std::vector<FanoutTarget> vecTargets = m_mapFanout[strCam];
+        // 20260903 ZJH Ruling 15：一台相机的一帧只建一个 Frame 对象、扇出给所有目标共用同一个 FramePtr——池块的归还
+        // 回调（FrameBuilder.cpp 的 clearProc）挂在 HImage 身上，同一块内存建两个 HImage 就是两次归还、双重释放。
+        // 所以触发源标签只能整帧共用一个值，取第一个目标工位算好的那个；触发模式不一致的共用相机已经在 build() 里
+        // 被拒绝（终审 I6），走到这里的目标标签必然全都一样，取哪个都相同
+        const abi::TriggerSource source = vecTargets.empty() ? abi::TriggerSource::Continuous : vecTargets.front().source;
+        if (!pCamRaw->startGrab([pCamRaw, strName, vecTargets, source](const RawFrame& raw) {
                 QString strBuildErr;
-                abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strName, abi::TriggerSource::Continuous, &strBuildErr);
+                abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strName, source, &strBuildErr);
                 if (!p) return;
-                for (StationRunner* pRunner : vecTargets) pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
+                for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
             }, pErr)) {
             stopAll();
             return false;
@@ -2416,13 +2657,27 @@ using namespace quartz::vision;
 
 namespace {
 // 20260903 ZJH 记录汇总：发布回调在工位线程上跑，只做加锁累加；每节点平均耗时用增量均值
+// 20260903 ZJH Ruling 14：多个工位各自的发布回调各在自己的工位线程上跑，主线程只按 nPeriodMs 周期醒来看一眼
+// nRecords 有没有到 nTarget——轮询醒来之前工位线程可能又发布了好几条，不封顶的话 records 经常比 target 多
+// （复现过 9 次跑里 2 次 records=11 target=10）。修法是 Tally 自己在 nTarget 处封顶：add() 里先看是否已到
+// nTarget，到了就直接返回、这条记录一次都不算——nRecords 本身、每工位每节点的 avgUs/notOk 聚合，全部只统计
+// 「排在前 nTarget 条」的记录，不多不少，所以打印出来的 records=、以及每一条 node 聚合，都是恰好 nTarget 条
+// 记录算出来的，不再依赖轮询醒来的时机快慢。但下面打印 station 统计行时用的 runs=/pushed=/popped= 等不是从
+// 这里来的，是直接问 StationRunner::stats()/队列自己的统计——工位线程只知道"我自己又跑完一帧"，不知道"全局
+// 记录数是否已经达标"，所以主线程判定达标、真正调 stopAll() 让工位停下来之前，工位还会继续跑、继续累加自己的
+// runs/pushed/popped，这些数字可能比 target 大，是预期行为，不是 bug（station 输出行边上也有一句同样的话）
 struct Tally {
-    QMutex mutex;
-    quint64 nRecords = 0;
+    // 20260903 ZJH nTarget 用构造函数强制"一造出来就定好"：不给默认值再指望调用方另外赋值——那样默认值 0 会让
+    // add() 从第一条记录起就直接短路返回，是比忘记设置更隐蔽的坑
+    explicit Tally(quint64 nTargetIn) : nTarget(nTargetIn) {}
+    QMutex         mutex;
+    quint64        nRecords = 0;
+    const quint64  nTarget;
     std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
     void add(const RunRecord& rec) {
         QMutexLocker locker(&mutex);
+        if (nRecords >= nTarget) return;   // 20260903 ZJH 已封顶：这条记录不计数，避免 records 超过 target
         ++nRecords;
         for (const NodeReport& nr : rec.report.nodes) {
             auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];
@@ -2491,9 +2746,15 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     SimCameraConfig camTemplate;
     camTemplate.nWidth = opt.nWidth; camTemplate.nHeight = opt.nHeight; camTemplate.dFps = opt.dFps;
     camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;   // 20260903 ZJH 一台相机可能喂多条队列
+    // 20260903 ZJH 终审 I2：tally 必须声明在 assembler **之前**。作用域逆序析构，tally 排在后面就会先死，而 assembler
+    // 还拥有着可能正在调发布回调（回调里 tally.add 要取 tally.mutex）的工位线程——那是往已释放的互斥量上加锁。
+    // 现在靠声明顺序保证「工位先停、tally 后死」，此后谁在 setPublisher 与 stopAll 之间加提前 return 都自动安全
+    Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
     SolutionAssembler assembler(registry);
-    Tally tally;
     if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
+    // 20260903 ZJH 终审 I4：无头模式没有属性表，这一跳挂上去也不会有人触发；照样调，是为了让两条路径（界面与无头）
+    // 的装配步骤逐字一致——以后谁改其中一条，另一条的差异一眼可见，不会出现「只在界面里才接得上的链」
+    assembler.bindSolution(solution);
     assembler.setPublisher([&tally](const RunRecord& rec) { tally.add(rec); });
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
 
@@ -2502,7 +2763,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     const int nPeriodMs = static_cast<int>(1000.0 / opt.dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / opt.dFps + 0.5);
     bool bTimeout = false;
     while (true) {
-        { QMutexLocker locker(&tally.mutex); if (tally.nRecords >= static_cast<quint64>(opt.nFrames)) break; }
+        { QMutexLocker locker(&tally.mutex); if (tally.nRecords >= tally.nTarget) break; }
         if (nowUs() > nDeadlineUs) { bTimeout = true; break; }
         for (const QString& strStation : assembler.stationNames()) {
             StationRunner* pRunner = assembler.runner(strStation);
@@ -2514,11 +2775,13 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
 
     quint64 nRecords = 0;
     { QMutexLocker locker(&tally.mutex); nRecords = tally.nRecords; }
-    out << "records=" << nRecords << " target=" << opt.nFrames << "\n";
+    out << "records=" << nRecords << " target=" << opt.nFrames << "\n";   // 20260903 ZJH Ruling 14：Tally::add() 在 nTarget 处封顶过，这行绝不会比 target 大
     for (const QString& strStation : assembler.stationNames()) {
         StationRunner* pRunner = assembler.runner(strStation);
         const StationStats st = pRunner->stats();
         const QueueStats qs = pRunner->queue().stats();
+        // 20260903 ZJH Ruling 14：下面这些数字直接问 StationRunner::stats()/队列自己的统计，不经过 Tally 的封顶——
+        // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
         out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
             << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
             << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
@@ -2650,7 +2913,7 @@ TEST_CASE("Headless: 参数非法退出码 1 并给原因") {
 - [ ] **Step 4: 编译、手工跑、跑全量**
 
 Run: `cmake --build --preset debug --target quartz_tests`；手工 `build\Debug\quartz.exe --headless --frames 20 --fps 60`（`build\Debug\recipes\` 不存在 → 空方案：`stations=0`、退出 0）；再 `build\Debug\quartz.exe --headless --frames 20 --fps 60 --solution <临时保存的 makeDefault 方案>` → `records=20`、`node 工位1/模板 avgUs=`；`build\Debug\quartz_tests.exe -sf="*TestHeadless*"` 三遍；全量三遍
-Expected: 零警告；`test cases: 98 | 98 passed | 0 failed | 0 skipped`；`%TEMP%` 无 `quartz_headless_*`。
+Expected: 零警告；`test cases: 97 | 97 passed | 0 failed | 0 skipped`；`%TEMP%` 无 `quartz_headless_*`。
 
 - [ ] **Step 5: DEVLOG 与提交**
 
@@ -2659,7 +2922,7 @@ DEVLOG 顶部：
 ### HH:MM - S0-b3 Task 6：方案装配与无头跑方案
 - **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `README.md`, `src/tests/TestHeadless.cpp`
 - **修改类型**: 新增 / 修改
-- **修改内容**: 方案装配器（相机按名去重、帧扇出到多工位、软触发工位接相机、先起工位后起相机、先停相机后停工位、HALCON 线程预算）；无头模式改为跑方案（--solution → recipes/default.json → 内建空方案），累计记录数达标即停，打印工位统计与每节点平均耗时，退出码 6 = 方案加载失败；四个真进程用例；98 项全绿
+- **修改内容**: 方案装配器（相机按名去重、帧扇出到多工位、软触发工位接相机、先起工位后起相机、先停相机后停工位、HALCON 线程预算）；无头模式改为跑方案（--solution → recipes/default.json → 内建空方案），累计记录数达标即停，打印工位统计与每节点平均耗时，退出码 6 = 方案加载失败；四个真进程用例；97 项全绿
 - **关联功能**: 应用与无头模式（设计文档 §14 S0「无头跑空方案」、§9）
 ```
 
@@ -2697,11 +2960,15 @@ namespace quartz::ui {
 
 // 20260903 ZJH 内核到界面的唯一通道（07适配层 README）：发布回调在工位线程上跑，这里把需要显示的字段拷出来，
 // queued 投递到本对象所在线程再发信号。不传 RunRecord 整体：界面只要计数与耗时，图像与结果表留在内核
+// 20260903 ZJH 终审 I2 生命周期契约：publisher() 返回的回调**裸捕获 this**。桥必须比所有持有该回调的
+// StationRunner 活得久，或者调用方保证桥析构之前已经 stopAll()。最省事的做法是声明顺序上让桥排在
+// SolutionAssembler（工位线程的拥有者）**之前**——作用域逆序析构，工位先停、桥后死，此后任何新增的提前 return
+// 都自动安全，不必靠「记得先 stopAll」
 class SignalBridge : public QObject {
     Q_OBJECT
 public:
     explicit SignalBridge(QObject* pParent = nullptr) : QObject(pParent) {}
-    vision::RecordPublisher publisher();   // 20260903 ZJH 返回的回调可在任意线程调用
+    vision::RecordPublisher publisher();   // 20260903 ZJH 返回的回调可在任意线程调用；寿命见类注释
 signals:
     void recordPublished(const QString& strStation, quint64 nRunSeq, bool bOk, bool bAborted, bool bHasFrame, qint64 nTotalUs, quint64 nQueueDropped);
 };
@@ -2908,7 +3175,7 @@ TEST_CASE("SignalBridge: 跨线程发布在主线程发信号且字段正确") {
 - [ ] **Step 6: 编译、人工验收、全量回归**
 
 Run: `cmake --preset vs2026`（09界面 目标源文件变化）；`cmake --build --preset debug --target quartz_tests`；起 `build\Debug\quartz.exe`
-Expected（人工，记进验收记录）：左侧「工位」停靠窗有一行 `工位1  运行 N | 通过 N | …`，N 每秒约加 10；状态栏末尾 `记录 N` 同步增加；关窗后 `build\Debug\logs\quartz.log` 末尾依次有 `StationRunner 工位1 stopped`、`SimCamera` 停流、`底座停机`。全量三遍：`test cases: 99 | 99 passed | 0 failed | 0 skipped`，零警告。
+Expected（人工，记进验收记录）：左侧「工位」停靠窗有一行 `工位1  运行 N | 通过 N | …`，N 每秒约加 10；状态栏末尾 `记录 N` 同步增加；关窗后 `build\Debug\logs\quartz.log` 末尾依次有 `StationRunner 工位1 stopped`、`SimCamera` 停流、`底座停机`。全量三遍：`test cases: 98 | 98 passed | 0 failed | 0 skipped`，零警告。
 
 - [ ] **Step 7: DEVLOG 与提交**
 
@@ -2917,7 +3184,7 @@ DEVLOG 顶部：
 ### HH:MM - S0-b3 Task 7：SignalBridge 与运行画面工位列表
 - **修改文件**: `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestSignalBridge.cpp`
 - **修改类型**: 新增 / 修改
-- **修改内容**: 内核到界面的唯一通道 SignalBridge（发布回调拷字段后 queued 到主线程发信号）；运行画面左侧工位列表显示运行/通过/未通过/停止/超时/丢帧/上轮耗时；GUI 路径装配方案（--solution → recipes/default.json → 缺省方案）并起工位与模拟相机，关窗先停工位再停底座；99 项全绿
+- **修改内容**: 内核到界面的唯一通道 SignalBridge（发布回调拷字段后 queued 到主线程发信号）；运行画面左侧工位列表显示运行/通过/未通过/停止/超时/丢帧/上轮耗时；GUI 路径装配方案（--solution → recipes/default.json → 缺省方案）并起工位与模拟相机，关窗先停工位再停底座；98 项全绿
 - **关联功能**: 适配层与界面（设计文档 §14 S0/S1 过渡、07适配层 README）
 ```
 
@@ -2939,7 +3206,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 - [ ] **Step 1: 全量跑一遍并干净重编**
 
 Run: `powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1`
-Expected: `RESULT total=99 passed=99 failed=0`，退出码 0。再 `cmake --build --preset debug --clean-first --target quartz_tests`，输出里搜不到 "warning"。`Get-ChildItem $env:TEMP -Directory -Filter "quartz_*"` 与 `-Filter "quartz_*" -File` 都为空。
+Expected: `RESULT total=98 passed=98 failed=0`，退出码 0。再 `cmake --build --preset debug --clean-first --target quartz_tests`，输出里搜不到 "warning"。`Get-ChildItem $env:TEMP -Directory -Filter "quartz_*"` 与 `-Filter "quartz_*" -File` 都为空。
 
 - [ ] **Step 2: 写 docs/验收记录-S0b3.md**
 
@@ -2948,7 +3215,7 @@ Expected: `RESULT total=99 passed=99 failed=0`，退出码 0。再 `cmake --buil
 
 > 记录时间：（实际时间）
 > 对应计划：docs/superpowers/plans/2026-09-03-quartz-s0b3-flow-station-solution-headless.md
-> 自动化基线：scripts/run_tests.ps1 → RESULT total=99 passed=99 failed=0；干净重编零警告
+> 自动化基线：scripts/run_tests.ps1 → RESULT total=98 passed=98 failed=0；干净重编零警告
 > 提交：（Task 1–7 各自的提交号）
 
 | # | 验收项 | 判定 | 证据 |
@@ -2975,9 +3242,9 @@ Expected: `RESULT total=99 passed=99 failed=0`，退出码 0。再 `cmake --buil
 
 - [ ] **Step 3: 更新 README、HANDOFF、各目录 README**
 
-README：状态段改为「当前状态：**S0-b3 完成**（abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，99 项测试全绿），S1 进行中。」并把验收记录链接加上 S0b3；③ 节 `RESULT total=98 …`/`total=76` 改为 `RESULT total=99 passed=99 failed=0`；无头段补 `--solution` 与退出码 6（Task 6 已写则核对）；② 目录导览加 `recipes/`（方案文件，`default.json` 是缺省方案）一行。
+README：状态段改为「当前状态：**S0-b3 完成**（abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，98 项测试全绿），S1 进行中。」并把验收记录链接加上 S0b3；③ 节 `RESULT total=98 …`/`total=76` 改为 `RESULT total=98 passed=98 failed=0`；无头段补 `--solution` 与退出码 6（Task 6 已写则核对）；② 目录导览加 `recipes/`（方案文件，`default.json` 是缺省方案）一行。
 
-HANDOFF：第 2 节加 `- [x] S0-b3 完成：abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，99 项测试全绿，验收记录 docs/验收记录-S0b3.md`；第 3 节改为 `- [ ] 写 S1 计划：五个算子 DLL（图像源、形状匹配、卡尺、找圆、判定）、SimCamera 文件夹回放（裁定 12）、运行画面清单与属性表热更新、RunRecord 检查项与叠加图元` 与 `- [ ] 用户写 §16 第 1 条（StationRunner.h）与第 2 条（FrameQueue.h）的决策`；第 5 节：1. 读验收记录 S0b3 遗留；2. 写 S1 计划；3. 每次改动后更新 DEVLOG.md；第 6 节：推送与 §16 决策。
+HANDOFF：第 2 节加 `- [x] S0-b3 完成：abi v2、Flow/FlowEngine、Station/StationRunner、Solution 与热更新、无头跑方案、运行画面工位列表，98 项测试全绿，验收记录 docs/验收记录-S0b3.md`；第 3 节改为 `- [ ] 写 S1 计划：五个算子 DLL（图像源、形状匹配、卡尺、找圆、判定）、SimCamera 文件夹回放（裁定 12）、运行画面清单与属性表热更新、RunRecord 检查项与叠加图元` 与 `- [ ] 用户写 §16 第 1 条（StationRunner.h）与第 2 条（FrameQueue.h）的决策`；第 5 节：1. 读验收记录 S0b3 遗留；2. 写 S1 计划；3. 每次改动后更新 DEVLOG.md；第 6 节：推送与 §16 决策。
 
 各目录 README：`01视觉内核` 表标 Flow/FlowEngine/Station/StationRunner/RunRecord/Solution 已落地（S0-b3），CalibTable S5；`07适配层` SignalBridge 已落地，ImageConvert/DisplayThrottle S1；`09界面` 运行画面行加「S0-b3 工位列表与计数」；`10应用` 加 `SolutionAssembler.h/.cpp | 方案装配：相机去重、帧扇出、软触发接线（S0-b3）`，CompositionRoot 标 S4。
 
@@ -2986,7 +3253,7 @@ DEVLOG 顶部：
 ### HH:MM - S0-b3 收尾：验收记录与状态同步
 - **修改文件**: `docs/验收记录-S0b3.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/07适配层/README.md`, `src/09界面/README.md`, `src/10应用/README.md`
 - **修改类型**: 新增 / 修改
-- **修改内容**: S0-b3 验收记录（99 项全绿、干净重编零警告、两项人工/待决）；README 状态、RESULT 行、无头 --solution 与 recipes/ 说明；HANDOFF 指向 S1 与 §16 决策；各目录 README 标记已落地件
+- **修改内容**: S0-b3 验收记录（98 项全绿、干净重编零警告、两项人工/待决）；README 状态、RESULT 行、无头 --solution 与 recipes/ 说明；HANDOFF 指向 S1 与 §16 决策；各目录 README 标记已落地件
 - **关联功能**: S0-b3 收尾
 ```
 
@@ -3007,4 +3274,23 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 **占位符扫描**：验收记录里「（实际时间）」「（Task 1–7 各自的提交号）」「（执行时由评审结论填写）」「（执行时由台账填写）」是运行期填写项；MainWindow.cpp 只给了改动点与两个函数的完整代码，构造函数其余部分沿用 S0-b2 已有代码（实施者可读现有文件）；其余无 TBD。
 
-**类型一致性**：`ToolContext(RunContext&)` 在 Task 1 定义、Task 3 引擎与 Task 1 测试改法一致；`buildFrame(raw, pool, name, source, pErr)` 在 Task 1 定义、Task 4 测试与 Task 6 装配器一致；`FlowEngine::applyParams(inst, node, params, pErr, pCorrections)` 在 Task 3 定义、Task 4 `applyPendingParams` 调用一致；`StationRunner::queue()/def()/stats()/setPublisher()/setTriggerFn()/softTrigger()/setParam()` 在 Task 4 定义、Task 6 装配器与无头模式使用一致；`RunRecord{strStation nRunSeq bHasFrame report queueStats}` 在 Task 4 定义、Task 6 Tally 与 Task 7 SignalBridge 使用一致；`Solution::load/save/defaultPath/makeEmpty/makeDefault/stations` 在 Task 5 定义、Task 6/7 使用一致；`SimCameraConfig` 字段沿用 S0-b2；测试计数 79 → 80 → 84 → 88 → 92 → 96 → 98 → 99 与各任务 Expected 一致。
+**类型一致性**：`ToolContext(RunContext&)` 在 Task 1 定义、Task 3 引擎与 Task 1 测试改法一致；`buildFrame(raw, pool, name, source, pErr)` 在 Task 1 定义、Task 4 测试与 Task 6 装配器一致；`FlowEngine::applyParams(inst, node, params, pErr, pCorrections)` 在 Task 3 定义、Task 4 `applyPendingParams` 调用一致；`StationRunner::queue()/def()/stats()/setPublisher()/setTriggerFn()/softTrigger()/setParam()` 在 Task 4 定义、Task 6 装配器与无头模式使用一致；`RunRecord{strStation nRunSeq bHasFrame report queueStats}` 在 Task 4 定义、Task 6 Tally 与 Task 7 SignalBridge 使用一致；`Solution::load/save/defaultPath/makeEmpty/makeDefault/stations` 在 Task 5 定义、Task 6/7 使用一致；`SimCameraConfig` 字段沿用 S0-b2；测试计数 79 → 80 → 84 → 88 → 92 → 96 → 97 → 98 与各任务 Expected 一致。
+
+---
+
+## 执行后记（2026-09-03，子代理驱动执行）
+
+**提交**：T1 04783b6 · T2 61f77b6 · T3 fc0502d · T4 d9b3991 + 1320bd0 + f96faac · T5 7f24422 · T6 8fe9b8b + 23f436f + 44184a6 · T7 17408f9 · T8 6ba4b06（+ 目录 README 补齐提交）。测试 79 → 98，零警告，`RESULT total=98 passed=98 failed=0`。
+
+**计划本身的缺陷（执行期发现并已按裁定改正，正文已同步）**：
+1. Task 4 热更新用例读 `col.last()`，stop() 后可能读到被协作中止的在途记录 → 改读第 5 条（裁定 6）。
+2. Task 4 `softTrigger()` 用 load+store 判「等帧中」可双发触发；`start()` 只在末尾置 running，并发 start 对 `m_pFlow` 无保护 → 截止时间先写再 CAS 抢位；新增 `m_lifecycleMutex` 串行化 start/stop（裁定 7）。热更新值在 stop+start 后被原值覆盖 → start() 重放镜像（裁定 8）。§16 注释引用了不存在的 `Worker::onTriggerTimeout`（裁定 9）。
+3. Task 5 `station(strName)` 形参遮蔽成员触发 C4458 → 改名 `strStation`（裁定 10）。
+4. Task 6 起的测试计数把「换 4 例」算成净增 2：98/99 应为 97/98（裁定 11）；`build()` 中途失败留下悬空 `StationRunner*` → ScopeGuard 清容器（裁定 13）；无头 `records` 由主线程轮询、各工位线程发布，达标到停机之间会超出 target，精确断言 2/9 抖动 → Tally 锁内达标封顶（裁定 14）；扇出帧 source 硬编码 Continuous → 按目标工位触发模式映射，一帧只 build 一次（裁定 15）。
+5. 派工附注两处措辞与计划相反（过滤名、停机顺序），计划文本为准（裁定 12）。
+
+**评审形态**：每任务 sonnet 评审（T4、T6 各一轮修复 + 定向复审，T6 另有一次评审前小修），全部 spec ✅ / Approved；遗留 minor 12 条与裁定 1–17 记在 `docs/验收记录-S0b3.md`。
+
+**终审（opus，整支 3f2a505..17408f9 + docs）**：With fixes，C=1 / I=7 / M=12。C1：`Frame::pKeepAlive` 声明在 `hoImage` 之后，逆序析构使池先于 HImage 释放，abi v2 刚立的帧持池保活在自己的析构函数里失效（v2 未推送，改成员顺序不升版本）。I1 界面吞掉装配/启动失败；I2 发布回调目标（Tally/SignalBridge）声明在装配器之后；I3 `StationRunner::setParam` 读改校验写不在一把锁内；I4 §5.6 热更新链缺 `setParamChanged` 接线；I5 心跳周期写死 500 ms 慢流程误报；I6 共用相机触发模式冲突静默；I7 保活用例无锁轮询。修复波一波（opus，裁定 18–21）：5ae1ba3（abi：C1/I7）、c8730ca（内核：I3/I5 `StationDef.heartbeatMs` 缺省 2000/M1/M4/M5/M9/M12/poisoned runner）、1bae097（应用与界面：I1/I2/I4 `SolutionAssembler::bindSolution`/I6/M3/M10 + 新用例 `TestSolutionAssembler.cpp`，计数 98 → 99）、b99325e（docs）。推迟：M2（仅注释，S1 由 StationDef 节拍预算填）、M6、M7（注释写明有意保留 + maxAgeMs 兜底）、M10 节流（S1 DisplayThrottle）；终审建议 2/3/4 作为「S1 计划输入」写进验收记录。计划正文已回写修复波中能逐字对应的 23 处 hunk；`Frame.h`、`ToolPluginAbi.h`、`MainWindow.cpp`、`main.cpp`、`tests/CMakeLists.txt`、`TestSimCamera.cpp` 在正文里只有改动点摘录，其终审修复以提交为准。
+
+**定向复审（opus）**：C1/I1–I7/M1/M3/M4/M5/M9/M10/M12/poisoned/M2/M7/docs 全部确认修复；残留三小项——I4 接线引入的生命周期倒置（Solution 声明在装配器之前，回调裸捕获装配器 this）、poisoned 守卫漏掉 setPublisher/setTriggerFn、M11 未做——由同一实施者以残留提交 d8fd5a5 补齐（裁定 22），控制端自行核对：零警告、99/99 ×2、`*TestSolution*` 5/5 ×3、无头退出 0、%TEMP% 无残留。最终：`RESULT total=99 passed=99 failed=0`。

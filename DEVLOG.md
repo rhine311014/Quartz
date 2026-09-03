@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:50 - S0-b3 计划执行后记回写
+- **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s0b3-flow-station-solution-headless.md`, `docs/验收记录-S0b3.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 计划正文同步执行期裁定 6–15 与终审修复波的代码改动（能逐字对应的 hunk），追加「执行后记」（提交清单、计划缺陷、终审与定向复审结论）；验收记录补裁定 17–22；HANDOFF 删去收尾进行中行
+- **关联功能**: S0-b3 收尾
+
 ### 15:45 - 复审残留：声明顺序与守卫
 - **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.h`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/tests/TestSolution.cpp`
 - **修改类型**: 修改
