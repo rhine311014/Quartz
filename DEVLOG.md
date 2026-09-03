@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 21:35 - S1-a Task 7：形状匹配算子
+- **修改文件**: `src/06检测工具/02形状匹配/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 形状匹配 DLL：参数三层分组、ROI rect1、参考图 + 训练计数建模并写 .shm、无 .shm 时训练、位姿/分数/found、base 基准系、模型轮廓叠加抽稀；两个用例（合成零件平移旋转、持久化、无模型 ConfigError、坏路径不崩）
+- **关联功能**: 检测工具（S1 设计 §3.2）
+
 ### 21:05 - S1-a Task 6：图像源与判定算子
 - **修改文件**: `src/06检测工具/01图像源/*`, `src/06检测工具/06判定/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestImageSource.cpp`, `src/tests/TestJudge.cpp`
 - **修改类型**: 新增 / 修改
