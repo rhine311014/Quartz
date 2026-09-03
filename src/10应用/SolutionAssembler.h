@@ -32,6 +32,9 @@ public:
     static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 物理核数 / 工位数，最小 1（spec §9 预算）
 
 private:
+    // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
+    // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
+    void resetContainers();
     vision::ToolRegistry&                                        m_registry;
     std::map<QString, std::unique_ptr<vision::SimCamera>>        m_mapCameras;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;

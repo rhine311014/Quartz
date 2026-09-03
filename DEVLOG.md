@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 13:38 - Task 6 预审修复：build() 失败清空容器
+- **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`
+- **修改类型**: 修改
+- **修改内容**: Ruling 13——`build()` 任一失败分支（Comm 触发拒绝、相机打不开）都必须把 `m_mapCameras`/`m_vecRunners`/`m_mapFanout` 三个容器清空回到「从未 build 过」的空状态，否则某工位多台相机、前面打开成功后面失败时，失败工位的局部 `pRunner` 被析构，`m_mapFanout` 里指向它的裸指针悬空；改用一个作用域退出守卫（模板 `ScopeGuard`，零 `std::function` 类型擦除开销）代替逐个失败分支手写清空，成功路径末尾 `dismiss()`，新增私有 `resetContainers()` 供开局清空与失败回滚共用；未加测试用例（97 项不变），逐字节手工验证 Comm 拒绝分支退出码 4、进程干净退出
+- **关联功能**: 应用与无头模式（S0-b3 Task 6 预审修复）
+
 ### 13:24 - S0-b3 Task 6：方案装配与无头跑方案
 - **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `README.md`, `src/tests/TestHeadless.cpp`
 - **修改类型**: 新增 / 修改

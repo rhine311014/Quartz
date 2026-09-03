@@ -7,6 +7,29 @@ namespace quartz::app {
 
 using namespace quartz::vision;
 
+namespace {
+// 20260903 ZJH Ruling 13：build() 里除了「已在跑」那条早退，往下任何一条 return false 都必须让三个容器回到清空
+// 状态再走——某工位有多台相机、前面几台 open() 成功、后面一台失败时，这一站的局部 pRunner（还没 push 进
+// m_vecRunners）在失败分支返回时被析构，但它的裸指针可能已经塞进了前面成功那台相机的 m_mapFanout 条目，
+// 不清空就是悬空指针。用一个通用的作用域退出守卫代替在每条 return false 前手写三行 clear()：构造时记下要做的
+// 收尾动作，析构时如果没被 dismiss() 就执行；唯一的成功路径（return true 之前）显式 dismiss()，其余分支
+// （含以后新增的失败分支）离开作用域时自动收尾，不用每处都记得改。模板而非 std::function：闭包类型在编译期
+// 确定，没有类型擦除开销，也不需要额外 #include <functional>
+template <typename Fn>
+class ScopeGuard {
+public:
+    explicit ScopeGuard(Fn fn) : m_fn(std::move(fn)) {}
+    ~ScopeGuard() { if (m_bArmed) m_fn(); }
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+    void dismiss() { m_bArmed = false; }
+private:
+    Fn   m_fn;
+    bool m_bArmed = true;
+};
+template <typename Fn> ScopeGuard<Fn> makeScopeGuard(Fn fn) { return ScopeGuard<Fn>(std::move(fn)); }
+}
+
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry) : m_registry(registry) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
 
@@ -16,11 +39,19 @@ int SolutionAssembler::halconThreadsPerStation(int nStations) {
     return nPer < 1 ? 1 : nPer;
 }
 
-bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
-    if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+void SolutionAssembler::resetContainers() {
+    // 20260903 ZJH build() 开局清空与失败回滚共用这一份：三个容器永远同生共死，不能只清一部分
     m_mapCameras.clear();
     m_vecRunners.clear();
     m_mapFanout.clear();
+}
+
+bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
+    if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    resetContainers();
+    // 20260903 ZJH Ruling 13：从这里开始任何一条失败 return 都要让三个容器回到空状态，见上面 ScopeGuard 的注释；
+    // 只有函数末尾成功路径会 dismiss()
+    auto guard = makeScopeGuard([this] { resetContainers(); });
     int nLocal = 0;
     for (const StationDef& def : solution.stations) if (def.strExecutor == QStringLiteral("local")) ++nLocal;
     const int nThreads = halconThreadsPerStation(nLocal);
@@ -56,6 +87,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         }
         m_vecRunners.push_back(std::move(pRunner));
     }
+    guard.dismiss();   // 20260903 ZJH 走到这里说明全部工位都装配成功，容器保留，不回滚
     return true;
 }
 
