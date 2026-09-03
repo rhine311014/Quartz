@@ -1257,3 +1257,28 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 **占位符扫描**：验收记录里「（实际时间）」「（Task 1–6 各自的提交号）」「（执行时由评审结论填写）」「（执行时由台账填写）」是运行期填写项；T2/T4/T5 的 `.cpp` 用「实现要点」逐条列出而不是贴完整代码——这些是 Qt 外壳代码，要点已到「哪个信号连哪个槽、哪个属性设什么值」的粒度，且逻辑部分全部在 T1/T3 的完整代码里；其余无 TBD。
 
 **类型一致性**：`ViewRect`/`fitRect`/`zoomRect`/`panRect`/`widgetToImage`/`overlayColorName`/`roiShapeOf`/`roiToDrawingParams`/`drawingParamsToRoi` 在 T1 定义，T2 消费；`PropertyRow`/`PropertyModel::setNode/rows/isVisible/commit/value` 在 T3 定义，T4 消费；`HalconView::showRecord/setNodeFilter/setFrozen/currentFrame/beginRoiEdit/endRoiEdit` 与信号 `roiEdited/roiEditCancelled/viewClicked` 在 T2 定义，T6 消费；`RailBar::setStations/setStationState/setNodes` 与 `CheckItemPanel::setItems/setNodeFilter` 在 T5 定义，T6 消费；`PropertyDrawer::showNode/refresh/applyRoi` 与信号 `roiEditRequested/buttonPressed/paramCommitted` 在 T4 定义，T6 消费；`MainWindow` 新构造签名在 T6 定义，`main.cpp` 同任务改；测试计数 118 → 120 → 120 → 122 → 122 → 122 → 122 与各任务 Expected 一致。
+
+---
+
+## 执行后记（2026-09-04，子代理驱动执行）
+
+**提交**：T1 920401d · T2 2f8ba5a + b3fa532 · T3 3fe7941 · T4 fff5938 · T5 c2c1198 + 321d6e0 · T6 8fdc7e1 + ec52d57 + 7784e90 · T7 1439412。终审修复波：1c0beb9 · 4f6adcd · 774ee98 · 788400d · badd66c。测试 118 → 123，干净重编零警告，无头缺省方案仍 `pass=20`，界面起停干净（退出码 0、无强杀、无 Fatal）。
+
+**逐任务评审**：全部 spec ✅ / quality Approved。T2 一轮修复（resize 路径缺异常防护），T5 与 T6 各一次评审前小修（节点行合并更新、ROI 确定/取消按钮与显式灰播种），T6 另有一条评审后小修（重选工位回填节点颜色）。
+
+**计划本身的缺陷（执行期发现并已按裁定改正）**：
+1. T1 用例把 `fitRect` 的留白轴写反（640×480 图进 800×400 窗口应行精确、列撑开），实现正确、用例错（裁定 6）。
+2. T1 参考实现两处 bug：`panRect` 的夹持会让整幅图移出视野；`roiToDrawingParams` 只报第一个缺键。
+3. T2 头文件把「增量平移的上一点」与「本次按下的起点」混成一个成员，拖拽结束会误发点击信号（裁定 7）。
+4. T4 计划称 `ParamTier` 枚举顺序与显示顺序不同，实为相同（裁定 9）。
+5. T5 `setNodes` 整批替换，中止时链条会变短（裁定 10）。
+6. **计划从未安排任何地方调用 `endRoiEdit()`**——ROI 编辑无法结束；设计 §6.1 原文有「确定/取消按钮浮在控件上」，计划漏接（裁定 11）。
+
+**终审（opus，整支 0d9c358..7784e90 + docs）**：With fixes，C=3 / I=5 / M=13。
+- C1 关窗保存写死 `defaultPath()`：`--solution` 加载的方案改动全丢且覆盖缺省方案（丢数据）。
+- C2 切到无记录的工位时图像与检查项仍是上一工位的数据。
+- C3 ROI 编辑期切节点，「确定」提交到另一个节点；同名键（两把卡尺）静默写错配方。
+- I1 训练无反馈；I2 持帧账与实现不符；I3 冻结只冻底图叠加继续跳；I4 可提交空 ROI；I5 焦点穿越即置脏。
+- 修复波（裁定 13–15）五个提交全部修完；定向复审 Approved，另发现并修掉「ROI 二次编辑静默丢弃」，顺带补上「编辑结束自动解冻」与「状态栏提示自清」。
+
+**未被自动化覆盖的部分**：`HalconView`、`PropertyDrawer`、`RailBar`、`CheckItemPanel`、`MainWindow` 五个类没有自动化用例（原生 HWND 与 QWidget 无法离屏构造，裁定 4），闸门是零警告构建 + 全量用例 + 带超时的界面冒烟；全部鼠标交互、ROI 确定/取消、训练链、抽屉编辑器均只经代码复核。`docs/验收记录-S1b.md` 的人工验收清单（16 步，含第 0 步浮层可见性）就是补这块的。
