@@ -65,6 +65,11 @@ bool ShapeMatchTool::train(QString* pErr) {
             if (nSlash > 0) QDir().mkpath(strModel.left(nSlash));
             m_model.WriteShapeModel(strModel.toStdString().c_str());
         }
+        // 20260904 ZJH 终审 C1：参考原点快照就取**这次真正用来建模的那个 r**，不是以后某个时刻的 m_params.modelRoi()。
+        // 模型与原点从这一刻起绑定在一起，run() 只认这两个数
+        m_dRefRow = r.centerRow();
+        m_dRefCol = r.centerCol();
+        m_strNoModelReason.clear();   // 20260904 ZJH 有模型了，之前的作废理由作废
         m_bHasModel = true;
         return true;
     } catch (HalconCpp::HException& e) {
@@ -79,6 +84,14 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
     try {
         m_model.ReadShapeModel(strModel.toStdString().c_str());
         m_contours = m_model.GetShapeModelContours(1);
+        // 20260904 ZJH 终审 C1 的契约边界：.shm 里**没有**记录当时是用哪个 ROI 训的（HALCON 只存模型本身），
+        // 从文件读回来时训练区域不可知，只能拿当前 modelRoi 中心当参考原点。这条成立的前提是：
+        // **一套方案里 .shm 与它的 modelRoi 是一起走的**（同一个 recipes 目录、同一次保存、同一次拷贝）。
+        // applyParams 已经保证「建模输入变了绝不走这条路」（见那边的 bBuildInputsChanged 分支），
+        // 所以能走到这里的 modelRoi 只可能是当初和这份 .shm 一起存下来的那个，不会出现模型与原点错配
+        m_dRefRow = m_params.modelRoi().centerRow();
+        m_dRefCol = m_params.modelRoi().centerCol();
+        m_strNoModelReason.clear();
         m_bHasModel = true;
         return true;
     } catch (HalconCpp::HException& e) {
@@ -93,7 +106,9 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     // 20260903 ZJH 重建条件：训练计数变了（界面点了「训练」）或首次拿到参数。建模是 applyParams 唯一允许的重活（设计 §3.2），
     // 一次点击一次；其它键（分数、角度范围）变化不重建。首次：有 .shm 就读，没有但有参考图就训练，都没有就等 run 报「未训练」
     const bool bTrainRequested = m_bParamsEverSet && next.trainRequest() != m_params.trainRequest();
-    const bool bModelInputsChanged = m_bParamsEverSet && next.modelInputsDiffer(m_params);
+    // 20260904 ZJH 终审 C1：两类变化分开判，处置完全不同，见 ShapeMatchParams.h 的注释
+    const bool bSourceChanged = m_bParamsEverSet && next.modelSourceDiffers(m_params);
+    const bool bBuildInputsChanged = m_bParamsEverSet && next.modelBuildInputsDiffer(m_params);
     m_params = next;
     m_bParamsEverSet = true;
     QString strErr;
@@ -101,7 +116,20 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
         return true;
     }
-    if (!m_bHasModel || bModelInputsChanged) {
+    if (bBuildInputsChanged) {
+        // 20260904 ZJH 终审 C1 的正题：模型区域/建模参数改了，磁盘上那份 .shm 是按**旧区域**训的，读回来必错。
+        // 有参考图就当场重训（属性表拖 ROI 的默认路径，用户不必再记得点「训练」）；没有参考图就让模型作废，
+        // 让 run() 明明白白报 ConfigError —— 宁可停线，也绝不能带着一个「像个数」的系统偏移继续判合格
+        m_bHasModel = false;
+        if (!m_params.refImage().isEmpty()) {
+            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+            return true;
+        }
+        m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改，而 .shm 是按旧区域训的（不能复用），"
+                                            "又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
+        return true;   // 20260904 ZJH 参数本身合法，applyParams 不算失败；不合格的是「当前没有可用模型」这个状态，由 run() 报
+    }
+    if (!m_bHasModel || bSourceChanged) {
         m_bHasModel = false;
         if (loadModel(&strErr)) return true;
         if (!m_params.refImage().isEmpty()) { if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; } }
@@ -114,7 +142,12 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("found"), {false});
-    if (!m_bHasModel) { ctx.strError = QStringLiteral("未训练：没有模型文件也没有参考图"); return abi::ToolStatus::ConfigError; }
+    // 20260904 ZJH 终审 C1：没有模型分两种，现场要看到的文案不一样。m_strNoModelReason 非空 = 建模输入改了却没法重训
+    // （最危险的那种，必须点名是「区域改了」）；空 = 从来没有过模型，沿用原文案，老用例与现场习惯都不变
+    if (!m_bHasModel) {
+        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        return abi::ToolStatus::ConfigError;
+    }
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -130,9 +163,11 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         // 20260903 ZJH base：参考图坐标 → 当前图坐标。模型原点 = ROI 几何中心（HALCON 把原点放在模型区域重心）
         // 20260903 ZJH HALCON 偏差（HHomMat2D.h 确认）：VectorAngleToRigid 是 void 成员函数，原地改写调用它的对象，不返回值；
         // 不能写 base = base.VectorAngleToRigid(...)（把 void 赋给 HHomMat2D 编译不过），直接调用即可，base 已被改写
-        const Rect1 r = m_params.modelRoi();   // 20260903 ZJH 同上：Rect1 是 quartz::tools 命名空间级类型，不带 ShapeMatchParams:: 前缀
+        // 20260904 ZJH 终审 C1：参考原点用**建模时**的快照 m_dRefRow/m_dRefCol，绝不用 m_params.modelRoi() 现算。
+        // 现算的后果是「模型还是旧的、原点已经是新的」，base 平白多出两个区域中心之差的常量平移，
+        // 而且找得到、分数正常、一条错都不报 —— 下游卡尺/找圆的 ROI 整体偏移，限值又是按旧位置调的，就是静默误判
         HalconCpp::HHomMat2D base;
-        base.VectorAngleToRigid(r.centerRow(), r.centerCol(), 0.0, dRow, dCol, dAngle);
+        base.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, dRow, dCol, dAngle);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
         table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
         table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});

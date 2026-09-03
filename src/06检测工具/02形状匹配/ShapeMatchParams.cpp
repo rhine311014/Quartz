@@ -56,9 +56,16 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
     return true;
 }
-bool ShapeMatchParams::modelInputsDiffer(const ShapeMatchParams& o) const {
-    return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest
-        || m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
+// 20260904 ZJH 终审 C1 ①「模型来源」：指向哪一份模型变了。磁盘上换了一份 .shm（或换了参考图重新推导出的 .shm
+// 路径），重新 loadModel/train 都是对的，不会产生「模型与参考原点错配」
+bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
+    return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest;
+}
+// 20260904 ZJH 终审 C1 ②「建模输入」：同一份 .shm 已经过期。modelRoi 四角决定 HALCON 的模型原点（ROI 外接矩形中心，
+// 也就是 run() 里 base 的参考原点），numLevels/contrast 决定金字塔与边缘提取 —— 这三样任一变化，磁盘上那份
+// 都不再是「用当前区域训出来的模型」，读回来就是静默系统偏移，只能重训或作废
+bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
+    return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
         || m_nNumLevels != o.m_nNumLevels || m_nContrast != o.m_nContrast;
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {

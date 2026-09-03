@@ -27,8 +27,14 @@ public:
     double  greediness() const { return m_dGreediness; }
     QString subpixel() const { return m_strSubpixel; }
     double  scoreMin() const { return m_dScoreMin; }
-    // 20260903 ZJH 建模相关键（ROI、参考图、模型文件、专家层建模参数）是否与另一份不同：applyParams 用它决定要不要重建
-    bool modelInputsDiffer(const ShapeMatchParams& other) const;
+    // 20260904 ZJH 终审 C1：原来一个 modelInputsDiffer 把两类完全不同的变化混在一起，applyParams 只能一视同仁地
+    // 「作废模型 → 重新 loadModel」，于是改了模型区域也会把**按旧区域训出来的**那份 .shm 原样读回来，
+    // 而 run() 的参考原点又取的是**新区域**中心 —— base 就带上两个中心之差的常量平移，一声不吭，下游 ROI 全体偏移。
+    // 所以拆成两个谓词，各自对应一种正确处置：
+    // ① 模型来源（refImage / modelFile / trainRequest）变了 = 磁盘上换了一份模型，重新读它是对的；
+    // ② 建模输入（modelRoi 四角 / numLevels / contrast）变了 = 磁盘上那份已经过期，只能重训或作废，绝不许 loadModel
+    bool modelSourceDiffers(const ShapeMatchParams& other) const;
+    bool modelBuildInputsDiffer(const ShapeMatchParams& other) const;
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
     QString m_strRefImage, m_strModelFile;

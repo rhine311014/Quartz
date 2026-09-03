@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 00:52 - 终审 C1：形状匹配基准原点随模型走
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: `modelInputsDiffer` 拆成 `modelSourceDiffers`（refImage/modelFile/trainRequest）与 `modelBuildInputsDiffer`（modelRoi 四角/numLevels/contrast）；建模输入变了绝不 `loadModel` 旧 .shm——有参考图当场重训，无参考图作废模型并让 `run()` 报 ConfigError 点名「模型区域已改」；新增 `m_dRefRow/m_dRefCol` 参考原点快照，`train()` 取真正建模用的 ROI、`loadModel()` 取当前 ROI（.shm 与 modelRoi 同行同止的契约写进注释），`run()` 的 base 只用快照；新增回归用例（RED 实证：旧实现列方向静默偏移 5 px）
+- **关联功能**: 检测工具 / 形状匹配（S1 设计 §3.2，终审 C1 / Ruling 13）
+
 ### 00:09 - S1-a 收尾：验收记录与状态同步
 - **修改文件**: `docs/验收记录-S1a.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`, `src/03相机/README.md`, `src/06检测工具/README.md`, `src/07适配层/README.md`
 - **修改类型**: 新增 / 修改

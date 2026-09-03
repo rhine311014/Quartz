@@ -128,6 +128,69 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     CHECK(table.scalar("形状匹配.found")[0].toBool());
     CHECK(table.scalar("形状匹配.angle")[0].toDouble() == doctest::Approx(10.0).epsilon(0.15));
 }
+// 20260904 ZJH 终审 C1 回归：base 的参考原点必须**跟着当前这份模型走**。旧实现里，只改 modelRoi 而不递增 trainRequest 时，
+// applyParams 会把按**旧区域**训出来的 .shm 原样读回来，run() 却拿**新区域**中心当参考原点算 base ——
+// 找得到、分数正常、一条错都不报，但 base 平白多出两个区域中心之差的常量平移，下游卡尺/找圆的 ROI 全体偏移。
+// 本用例钉死两条允许的出路：有参考图就当场重训；没有参考图就作废模型报 ConfigError。「旧模型 + 新原点」一条也不许留
+TEST_CASE("形状匹配: 改 modelRoi 不重训——有参考图当场重训、无参考图 ConfigError，绝不复用旧模型") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_shapematch_roi_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    const QString strModel = strDir + QStringLiteral("/model.shm");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20260904 ZJH 区域 A：外接矩形 (60,60)-(140,160)，中心 (100,110) —— HALCON 把模型原点放在这里，找到的 row/col 就是它
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.6);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    auto pFrame = std::make_shared<Frame>();
+    pFrame->hoImage = synthPart();
+    ResultTable table;
+    table.setImage("图像源", "image", pFrame->hoImage);
+    RunContext rc; rc.frame = pFrame; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "形状匹配";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("形状匹配.col")[0].toDouble() == doctest::Approx(110.0).epsilon(0.02));   // 原点 = 区域 A 中心
+    // 20260904 ZJH 区域 B：外接矩形 (60,50)-(140,160)，中心 (100,105) —— 只改 modelRoi，trainRequest 一动不动。
+    // 参考图还在，所以正确行为是「当场按区域 B 重训」，找到的原点随之变成 105
+    ps.set("modelRoi", roi(60, 50, 140, 160));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("形状匹配.row")[0].toDouble() == doctest::Approx(100.0).epsilon(0.02));
+    CHECK(table.scalar("形状匹配.col")[0].toDouble() == doctest::Approx(105.0).epsilon(0.02));   // 旧实现这里仍是 110
+    // 20260904 ZJH 决定性断言：参考图与当前图是同一张，模型又是按当前区域训的，所以 base 必须是单位阵。
+    // 旧实现的 base = VectorAngleToRigid(区域B中心, 找到的旧模型原点) = 列方向 +5 的平移，这条会当场炸
+    const HHomMat2D base = table.frameMat("形状匹配.base");
+    double dColOut = 0;
+    const double dRowOut = base.AffineTransPoint2d(30.0, 40.0, &dColOut);
+    CHECK(dRowOut == doctest::Approx(30.0).epsilon(0.01));
+    CHECK(dColOut == doctest::Approx(40.0).epsilon(0.01));
+    // 20260904 ZJH 另一半：没有参考图可重训时必须作废模型。第二个实例只给 modelFile + 区域 B（与盘上那份 .shm 配套），
+    // 先跑通一轮证明模型读得动；再把区域改回 A 而不递增 trainRequest —— 这时只能报 ConfigError，绝不许静默复用
+    std::unique_ptr<ITool> pOther = registry.create("ShapeMatch");
+    ParamSet ps2;
+    ps2.set("modelFile", strModel);
+    ps2.set("modelRoi", roi(60, 50, 140, 160));
+    ps2.set("minScore", 0.6);
+    REQUIRE_MESSAGE(pOther->applyParams(ps2, &strErr), strErr.toStdString());
+    ToolContext ctx2(rc); ctx2.strNode = "形状匹配";
+    REQUIRE(pOther->run(ctx2) == ToolStatus::Ok);
+    CHECK(table.scalar("形状匹配.col")[0].toDouble() == doctest::Approx(105.0).epsilon(0.02));
+    ps2.set("modelRoi", roi(60, 60, 140, 160));
+    REQUIRE_MESSAGE(pOther->applyParams(ps2, &strErr), strErr.toStdString());   // 参数本身合法，applyParams 不算失败
+    CHECK(pOther->run(ctx2) == ToolStatus::ConfigError);                        // 不合格的是「当前没有可用模型」这个状态
+    CHECK(ctx2.strError.contains("模型区域"));
+    CHECK_FALSE(table.scalar("形状匹配.ok")[0].toBool());                        // 提前 return 也留下显式的 ok=false
+    CHECK_FALSE(table.scalar("形状匹配.found")[0].toBool());
+}
 TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路径报错但不崩") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
