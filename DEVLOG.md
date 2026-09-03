@@ -8,7 +8,7 @@
 - **修改内容**: 结果表键名常量、CheckItem/OverlayItem 及其 QVariantMap 往返、${ENV} 展开与相对 recipes 路径解析；Roi 形状约定写进 ParamSpec.h 注释；两个用例；abi 保持 v2
 - **关联功能**: 视觉内核 abi（S1 设计 §2）
 
-### 19:05 - S1-a 实施计划
+### 18:35 - S1-a 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s1a-kernel-tools.md`, `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`
 - **修改类型**: 新增 / 修改
 - **修改内容**: S1-a 计划十个任务（abi 助手、节拍预算与日志节流、SimCamera 文件夹回放、记录持帧与显示包、桥与节流器、图像源/判定、形状匹配、卡尺/找圆、方案相机段与 brake_disk 缺省方案端到端、收尾），测试 99 → 114；设计文档两处 ImageView 改 HalconView
