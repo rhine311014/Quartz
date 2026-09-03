@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 11:38 - S0-b3 Task 2：Flow 数据模型
+- **修改文件**: `src/01视觉内核/Flow.h`, `src/01视觉内核/Flow.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFlow.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: DAG 数据模型：节点（名、类型、参数、位置、未知键保留）与连线；JSON 往返恒等；validate 查名字唯一、边端点、自环、成环、类型已登记；Kahn 拓扑序同层按名字稳定；前驱查询；84 项全绿
+- **关联功能**: 视觉内核（设计文档 §5.4）
+
 ### 11:22 - S0-b3 Task 1：abi v2
 - **修改文件**: `src/01视觉内核/abi/`（ToolStatus.h Frame.h RunContext.h ToolContext.h ITool.h ToolPluginAbi.h）, `src/01视觉内核/ToolRegistry.h`, `src/01视觉内核/ToolRegistry.cpp`, `src/01视觉内核/PluginHost.h`, `src/03相机/FrameBuilder.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/TestTemplatePlugin.cpp`, `src/tests/TestSimCamera.cpp`
 - **修改类型**: 修改

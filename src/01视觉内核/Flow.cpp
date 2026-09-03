@@ -1,0 +1,157 @@
+#include "Flow.h"
+#include "ToolRegistry.h"
+#include <QJsonArray>
+#include <QSet>
+#include <algorithm>
+#include <map>
+
+namespace quartz::vision {
+namespace {
+const QString kNodes  = QStringLiteral("nodes");
+const QString kEdges  = QStringLiteral("edges");
+const QString kName   = QStringLiteral("name");
+const QString kType   = QStringLiteral("type");
+const QString kParams = QStringLiteral("params");
+const QString kPos    = QStringLiteral("pos");
+const QString kFrom   = QStringLiteral("from");
+const QString kTo     = QStringLiteral("to");
+}
+
+bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
+    nodes.clear();
+    edges.clear();
+    extra = QJsonObject();
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        if (it.key() != kNodes && it.key() != kEdges) extra.insert(it.key(), it.value());   // 20260903 ZJH 未知键原样保留
+    }
+    const QJsonArray arrNodes = o.value(kNodes).toArray();
+    for (int i = 0; i < arrNodes.size(); ++i) {
+        const QJsonObject on = arrNodes.at(i).toObject();
+        FlowNode node;
+        node.strName = on.value(kName).toString();
+        node.strType = on.value(kType).toString();
+        if (node.strName.isEmpty() || node.strType.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("nodes[%1]: name 与 type 必填").arg(i);
+            return false;
+        }
+        node.params = abi::ParamSet::fromJson(on.value(kParams).toObject());
+        const QJsonObject pos = on.value(kPos).toObject();
+        node.dPosX = pos.value(QStringLiteral("x")).toDouble(0.0);
+        node.dPosY = pos.value(QStringLiteral("y")).toDouble(0.0);
+        for (auto it = on.constBegin(); it != on.constEnd(); ++it) {
+            if (it.key() != kName && it.key() != kType && it.key() != kParams && it.key() != kPos) node.extra.insert(it.key(), it.value());
+        }
+        nodes.push_back(node);
+    }
+    const QJsonArray arrEdges = o.value(kEdges).toArray();
+    for (int i = 0; i < arrEdges.size(); ++i) {
+        const QJsonObject oe = arrEdges.at(i).toObject();
+        FlowEdge edge{oe.value(kFrom).toString(), oe.value(kTo).toString()};
+        if (edge.strFrom.isEmpty() || edge.strTo.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("edges[%1]: from 与 to 必填").arg(i);
+            return false;
+        }
+        edges.push_back(edge);
+    }
+    return true;
+}
+
+QJsonObject Flow::toJson() const {
+    QJsonObject o = extra;   // 20260903 ZJH 先放未知键，再用已知键覆盖：已知键永远以内存里的为准
+    QJsonArray arrNodes;
+    for (const FlowNode& node : nodes) {
+        QJsonObject on = node.extra;
+        on.insert(kName, node.strName);
+        on.insert(kType, node.strType);
+        on.insert(kParams, node.params.toJson());
+        QJsonObject pos;
+        pos.insert(QStringLiteral("x"), node.dPosX);
+        pos.insert(QStringLiteral("y"), node.dPosY);
+        on.insert(kPos, pos);
+        arrNodes.push_back(on);
+    }
+    QJsonArray arrEdges;
+    for (const FlowEdge& edge : edges) {
+        QJsonObject oe;
+        oe.insert(kFrom, edge.strFrom);
+        oe.insert(kTo, edge.strTo);
+        arrEdges.push_back(oe);
+    }
+    o.insert(kNodes, arrNodes);
+    o.insert(kEdges, arrEdges);
+    return o;
+}
+
+const FlowNode* Flow::node(const QString& strName) const {
+    for (const FlowNode& n : nodes) if (n.strName == strName) return &n;
+    return nullptr;
+}
+
+FlowNode* Flow::node(const QString& strName) {
+    for (FlowNode& n : nodes) if (n.strName == strName) return &n;
+    return nullptr;
+}
+
+QStringList Flow::predecessors(const QString& strName) const {
+    QStringList lst;
+    for (const FlowEdge& e : edges) if (e.strTo == strName) lst << e.strFrom;
+    return lst;
+}
+
+bool Flow::validate(const Flow& flow, const ToolRegistry* pRegistry, QString* pErr) {
+    QSet<QString> setNames;
+    for (const FlowNode& n : flow.nodes) {
+        if (n.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点名不能为空"); return false; }
+        if (setNames.contains(n.strName)) { if (pErr) *pErr = QStringLiteral("节点名重复：%1").arg(n.strName); return false; }
+        setNames.insert(n.strName);
+        if (pRegistry && !pRegistry->has(n.strType)) {
+            if (pErr) *pErr = QStringLiteral("节点 %1 的类型 %2 未登记（插件未加载？）").arg(n.strName, n.strType);
+            return false;
+        }
+    }
+    for (const FlowEdge& e : flow.edges) {
+        if (!setNames.contains(e.strFrom) || !setNames.contains(e.strTo)) {
+            if (pErr) *pErr = QStringLiteral("连线 %1 -> %2 引用了不存在的节点").arg(e.strFrom, e.strTo);
+            return false;
+        }
+        if (e.strFrom == e.strTo) { if (pErr) *pErr = QStringLiteral("节点 %1 自环").arg(e.strFrom); return false; }
+    }
+    QString strTopoErr;
+    if (topoOrder(flow, &strTopoErr).size() != flow.nodes.size()) {   // 20260903 ZJH 空流程拓扑序也是空，size 相等即无环
+        if (pErr) *pErr = strTopoErr;
+        return false;
+    }
+    return true;
+}
+
+QStringList Flow::topoOrder(const Flow& flow, QString* pErr) {
+    // 20260903 ZJH std::map 按名字有序：同一层里字典序小的先出，顺序与节点在 JSON 里的书写顺序无关，稳定可复现
+    std::map<QString, int> mapIndegree;
+    std::map<QString, QStringList> mapSucc;
+    for (const FlowNode& n : flow.nodes) { mapIndegree[n.strName] = 0; mapSucc[n.strName] = QStringList(); }
+    for (const FlowEdge& e : flow.edges) {
+        if (!mapIndegree.count(e.strFrom) || !mapIndegree.count(e.strTo)) continue;   // 悬空边由 validate 报，这里跳过
+        ++mapIndegree[e.strTo];
+        mapSucc[e.strFrom] << e.strTo;
+    }
+    std::map<QString, int> mapReady;   // 用作有序集合
+    for (const auto& [strName, nDeg] : mapIndegree) if (nDeg == 0) mapReady[strName] = 0;
+    QStringList lstOrder;
+    while (!mapReady.empty()) {
+        const QString strName = mapReady.begin()->first;
+        mapReady.erase(mapReady.begin());
+        lstOrder << strName;
+        for (const QString& strNext : mapSucc[strName]) {
+            if (--mapIndegree[strNext] == 0) mapReady[strNext] = 0;
+        }
+    }
+    if (lstOrder.size() != static_cast<qsizetype>(mapIndegree.size())) {
+        QStringList lstCycle;
+        for (const auto& [strName, nDeg] : mapIndegree) if (nDeg > 0) lstCycle << strName;
+        if (pErr) *pErr = QStringLiteral("流程成环，环上节点：%1").arg(lstCycle.join(QStringLiteral(", ")));
+        return QStringList();
+    }
+    return lstOrder;
+}
+
+}

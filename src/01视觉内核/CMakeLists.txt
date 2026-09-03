@@ -6,6 +6,8 @@ add_library(quartz_vision STATIC
     ToolRegistry.cpp
     PluginHost.h
     PluginHost.cpp
+    Flow.h
+    Flow.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h
