@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 02:41 - S1-b Task 1：视图几何与 ROI 换算
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestViewGeometry.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: SetPart 矩形的适配/以鼠标为锚缩放（带上下限）/平移（带兜底）、屏幕到图像坐标、语义色到 HALCON 颜色名、ROI JSON 与 drawing object 参数互转（缺键报错不静默补 0）；两个用例。TDD 红灯阶段实测暴露方案参考代码本身两处 bug 并已修正：① `panRect` 远距离平移的兜底夹的是矩形中心，原夹取范围（中心 ±1 倍图幅）过松，能把视图整体推到图像外面去，改为把中心直接夹在图像 `[0,nImgW]x[0,nImgH]` 内；② `roiToDrawingParams` 原来遇到第一个缺键就报错返回，测试用例里 circle 同时缺 col 与 radius 两个键，只报第一个（col）过不了断言，改成先收集全部缺键再一次性报出，对手写坏的 ROI 更有用。另有测试文件自身两处期望值把 pillarbox/letterbox 的留白方向写反了（fitRect 两个子用例：视图比图像更扁时应是行不留白、列留白，即两侧留黑边，如 4:3 片子放进 16:9 银幕；原断言写反成行留白），已按物理定义订正断言与其内联注释，未改动实现（实现本身是对的）；其余测试逐字照抄方案未改动
+- **关联功能**: 运行画面（S1 设计 §6.1）
+
 ### 02:35 - S1-b 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-04-quartz-s1b-runscreen.md`
 - **修改类型**: 新增

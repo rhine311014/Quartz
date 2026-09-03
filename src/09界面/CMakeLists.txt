@@ -7,6 +7,8 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     运行画面/MainWindow.h
+    运行画面/ViewGeometry.h
+    运行画面/ViewGeometry.cpp
     运行画面/MainWindow.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR})

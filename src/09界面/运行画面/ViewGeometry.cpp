@@ -1,0 +1,123 @@
+#include "ViewGeometry.h"
+#include <algorithm>
+
+namespace quartz::ui {
+namespace {
+// 20260904 ZJH 可视矩形的尺寸上下限：小于 1 像素就只剩噪点且鼠标再也退不出来；大于 8 倍图幅纯属浪费
+constexpr double kMinExtent = 1.0;
+constexpr double kMaxScale = 8.0;
+}
+
+ViewRect fitRect(int nImgW, int nImgH, int nViewW, int nViewH) {
+    ViewRect part;
+    if (nImgW <= 0 || nImgH <= 0 || nViewW <= 0 || nViewH <= 0) return part;
+    const double dImgW = nImgW - 1.0, dImgH = nImgH - 1.0;
+    const double dViewAspect = static_cast<double>(nViewW) / static_cast<double>(nViewH);
+    const double dImgAspect = (dImgW + 1.0) / (dImgH + 1.0);
+    if (dImgAspect > dViewAspect) {
+        // 20260904 ZJH 图比视图宽：以宽为准，行方向按视图宽高比补足并居中
+        part.dCol1 = 0.0; part.dCol2 = dImgW;
+        const double dH = dImgW / dViewAspect;
+        const double dCenter = dImgH / 2.0;
+        part.dRow1 = dCenter - dH / 2.0; part.dRow2 = dCenter + dH / 2.0;
+    } else {
+        part.dRow1 = 0.0; part.dRow2 = dImgH;
+        const double dW = dImgH * dViewAspect;
+        const double dCenter = dImgW / 2.0;
+        part.dCol1 = dCenter - dW / 2.0; part.dCol2 = dCenter + dW / 2.0;
+    }
+    return part;
+}
+
+ViewRect zoomRect(const ViewRect& part, double dFactor, double dAnchorRow, double dAnchorCol, int nImgW, int nImgH) {
+    const double dH = part.height(), dW = part.width();
+    if (dH <= 0.0 || dW <= 0.0 || dFactor <= 0.0) return part;
+    double dNewH = dH * dFactor, dNewW = dW * dFactor;
+    const double dMaxH = std::max(1.0, nImgH * kMaxScale), dMaxW = std::max(1.0, nImgW * kMaxScale);
+    // 20260904 ZJH 两个方向同比例夹紧，避免夹了一边把宽高比弄歪
+    const double dClamp = std::min({1.0, dMaxH / dNewH, dMaxW / dNewW});
+    dNewH *= dClamp; dNewW *= dClamp;
+    const double dGrow = std::max({1.0, kMinExtent / dNewH, kMinExtent / dNewW});
+    dNewH *= dGrow; dNewW *= dGrow;
+    // 20260904 ZJH 锚点相对位置守恒：新矩形的起点 = 锚点 - 锚点原来的相对位置 × 新尺寸
+    const double dFracRow = (dAnchorRow - part.dRow1) / dH;
+    const double dFracCol = (dAnchorCol - part.dCol1) / dW;
+    ViewRect out;
+    out.dRow1 = dAnchorRow - dFracRow * dNewH;
+    out.dCol1 = dAnchorCol - dFracCol * dNewW;
+    out.dRow2 = out.dRow1 + dNewH;
+    out.dCol2 = out.dCol1 + dNewW;
+    return out;
+}
+
+ViewRect panRect(const ViewRect& part, double dDeltaRow, double dDeltaCol, int nImgW, int nImgH) {
+    ViewRect out{part.dRow1 + dDeltaRow, part.dCol1 + dDeltaCol, part.dRow2 + dDeltaRow, part.dCol2 + dDeltaCol};
+    // 20260904 ZJH 兜底：把可视矩形的中心夹在图像范围 [0,nImgW]x[0,nImgH] 内——中心落在图像内部时，
+    // 矩形自身宽/高至少有一半仍与图像重叠（中心到图像最近边的距离 <= 图像半跨度，而矩形半跨度盖住这段距离），
+    // 免得一甩就把图甩没了找不回来。原先夹的是「中心不超出图像外一整幅」，边界太松：矩形可以整个飘到图像外面
+    const double dCenterRow = (out.dRow1 + out.dRow2) / 2.0, dCenterCol = (out.dCol1 + out.dCol2) / 2.0;
+    const double dFixRow = std::clamp(dCenterRow, 0.0, static_cast<double>(nImgH)) - dCenterRow;
+    const double dFixCol = std::clamp(dCenterCol, 0.0, static_cast<double>(nImgW)) - dCenterCol;
+    out.dRow1 += dFixRow; out.dRow2 += dFixRow;
+    out.dCol1 += dFixCol; out.dCol2 += dFixCol;
+    return out;
+}
+
+void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY, double* pRow, double* pCol) {
+    if (pRow) *pRow = nViewH > 0 ? part.dRow1 + part.height() * (static_cast<double>(nY) / static_cast<double>(nViewH)) : part.dRow1;
+    if (pCol) *pCol = nViewW > 0 ? part.dCol1 + part.width() * (static_cast<double>(nX) / static_cast<double>(nViewW)) : part.dCol1;
+}
+
+const char* overlayColorName(abi::OverlayColor color) {
+    switch (color) {
+    case abi::OverlayColor::Ok:   return "green";
+    case abi::OverlayColor::Ng:   return "red";
+    case abi::OverlayColor::Info: return "cyan";
+    }
+    return "cyan";   // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一行纯粹堵 /W4 C4715
+}
+
+QString roiShapeOf(const abi::ParamSpec& spec) {
+    return spec.lstEnumText.isEmpty() ? QStringLiteral("rect1") : spec.lstEnumText.first();
+}
+
+bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector<double>* pOut, QString* pErr) {
+    static const QVector<QPair<QString, QStringList>> s_vecShapes = {
+        {QStringLiteral("rect1"),  {QStringLiteral("r1"), QStringLiteral("c1"), QStringLiteral("r2"), QStringLiteral("c2")}},
+        {QStringLiteral("rect2"),  {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("len1"), QStringLiteral("len2")}},
+        {QStringLiteral("circle"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("radius")}},
+    };
+    for (const auto& [strName, lstKeys] : s_vecShapes) {
+        if (strName != strShape) continue;
+        // 20260904 ZJH 先扫一遍收集所有缺的键再一起报，不要看到第一个缺的就退出——手写 ROI 一次性可能缺好几个键，
+        // 只报第一个的话，改一个、重跑、又报下一个，来回好几轮才能改完；一次报全，一步到位
+        QStringList lstMissing;
+        for (const QString& strKey : lstKeys) { if (!roi.contains(strKey)) lstMissing.push_back(strKey); }
+        if (!lstMissing.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("ROI 缺键 %1（形状 %2）").arg(lstMissing.join(QStringLiteral(", ")), strShape);
+            return false;
+        }
+        QVector<double> vec;
+        for (const QString& strKey : lstKeys) vec.push_back(roi.value(strKey).toDouble());
+        if (pOut) *pOut = vec;
+        return true;
+    }
+    if (pErr) *pErr = QStringLiteral("未知 ROI 形状：%1").arg(strShape);
+    return false;
+}
+
+QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& params) {
+    QVariantMap out;
+    if (strShape == QStringLiteral("rect1") && params.size() >= 4) {
+        out.insert(QStringLiteral("r1"), params[0]); out.insert(QStringLiteral("c1"), params[1]);
+        out.insert(QStringLiteral("r2"), params[2]); out.insert(QStringLiteral("c2"), params[3]);
+    } else if (strShape == QStringLiteral("rect2") && params.size() >= 5) {
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]);
+        out.insert(QStringLiteral("phi"), params[2]); out.insert(QStringLiteral("len1"), params[3]); out.insert(QStringLiteral("len2"), params[4]);
+    } else if (strShape == QStringLiteral("circle") && params.size() >= 3) {
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("radius"), params[2]);
+    }
+    return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
+}
+
+}
