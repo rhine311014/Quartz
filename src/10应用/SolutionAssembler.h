@@ -24,6 +24,10 @@ public:
     SolutionAssembler& operator=(const SolutionAssembler&) = delete;
 
     bool build(const vision::Solution& solution, const vision::SimCameraConfig& camTemplate, QString* pErr);
+    // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳。方案侧 setParam 校验修正过之后要有人把值转给对应工位的运行实例，
+    // 否则「属性表改值 → 下一轮生效」这条链在装配层断掉，界面只能自己去持 StationRunner*，绕过分层。
+    // build() 成功之后调一次；solution 必须比本装配器活得久（回调裸捕获 this，本装配器也必须比 solution 活得久）
+    void bindSolution(vision::Solution& solution);
     bool startAll(QString* pErr);   // 20260903 ZJH 先起工位再起相机取流：帧不会丢进没人消费的队列
     void stopAll();                 // 20260903 ZJH 先停相机（源）再停工位
     void setPublisher(vision::RecordPublisher fn);

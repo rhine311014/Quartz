@@ -12,7 +12,9 @@ namespace quartz::vision {
 
 // 20260903 ZJH 方案（spec §5.6）：可读 JSON，未知键原样保留（前向兼容），模板/标定/模型只存相对路径（S1 起）。
 // 热更新语义：setParam 按 ParamSpec 校验 → 能自动修正的修正并回显，不能的拒绝并给原因 → 写进方案 → 发 paramChanged → 置脏。
-// 谁调 setParam 谁负责把回调接到 StationRunner::setParam（装配层做），本类不认识工位线程
+// 谁调 setParam 谁负责把回调接到 StationRunner::setParam，本类不认识工位线程。
+// 20260903 ZJH 终审 I4：这一跳由装配层的 SolutionAssembler::bindSolution(*this) 接上（build() 成功后调一次），
+// 界面/无头都走它，不要在界面层自己去持 StationRunner*——那会绕过「内核到界面只有一条通道」的分层约束
 class Solution {
 public:
     using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;

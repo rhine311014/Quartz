@@ -34,6 +34,12 @@ QString abiFingerprintDiff() {
                                         quartz::abi::abiSelfFingerprint());
 }
 
+// 20260903 ZJH 终审 M3：崩溃遗言里的「崩的时候在跑什么」。contextProvider 在崩溃处理器里执行——那时进程状态
+// 可能已经损坏、堆锁可能正被别的线程持着——所以处理器里只准读一个早就写好的静态串（QString 的拷贝只是原子加
+// 引用计数，不分配内存），绝不能在那里拼字符串或去访问方案对象。这个串由主线程在方案定下来之后、任何工位线程
+// 存在之前写一次，之后只读；原来写死的 "gui, empty solution" 是 S0-b2 的遗言文案，正好抹掉最有用的那条信息
+QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
+
 }
 
 int main(int argc, char* argv[]) {
@@ -61,7 +67,7 @@ int main(int argc, char* argv[]) {
     // 20260903 ZJH 与无头模式同一顺序：崩溃守卫 → abi 指纹 → 日志 → 看门狗 → HALCON 自检 → 插件
     CrashGuardConfig crashCfg;
     crashCfg.strCrashDir = Paths::logs() + QStringLiteral("/crash");
-    crashCfg.contextProvider = [] { return QStringLiteral("gui, empty solution"); };
+    crashCfg.contextProvider = [] { return s_strCrashContext; };   // 20260903 ZJH 终审 M3：只读已写好的静态串，见定义处
     CrashGuard::install(crashCfg, &strErr);
     // 20260903 ZJH 紧挨着崩溃守卫之后（终审 I5）：守卫先装好，这一步万一自己崩了也留得下 dump；
     // 而它必须排在日志与 HALCON 之前——abi 都对不上时，后面每一次跨边界调用都是在赌运气
@@ -95,15 +101,35 @@ int main(int argc, char* argv[]) {
     } else {
         solution = quartz::vision::Solution::makeDefault();
     }
+    // 20260903 ZJH 终审 M3：方案定下来了，把崩溃遗言的上下文换成真的方案名与来源；此刻还没有任何工位线程，主线程独写
+    s_strCrashContext = QStringLiteral("gui, 方案 %1（%2）")
+                            .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);
     quartz::vision::SimCameraConfig camTemplate;
     camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
-    quartz::app::SolutionAssembler assembler(registry);
-    if (!assembler.build(solution, camTemplate, &strErr)) QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strErr));
+    // 20260903 ZJH 终审 I2：桥必须声明在装配器**之前**。作用域逆序析构，桥排在后面就会先死，而装配器还拥有着可能
+    // 正在调 publisher() 回调的工位线程——那是写已析构 QObject 的 UAF。声明顺序换一下，此后谁再加提前 return 都自动安全
     quartz::ui::SignalBridge bridge;
+    quartz::app::SolutionAssembler assembler(registry);
+    if (!assembler.build(solution, camTemplate, &strErr)) {
+        // 20260903 ZJH 终审 I1：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
+        // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
+        // 与无头模式同一处理：弹框说明原因，退同一个码 4（README 退出码表已写明界面模式弹框报同一条）
+        QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strErr));
+        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案装配失败：%1").arg(strErr));
+        shutdownFoundation();
+        return 4;
+    }
+    assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
     assembler.setPublisher(bridge.publisher());
     quartz::ui::MainWindow window(host.records(), registry.typeNames(), assembler.stationNames());
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordPublished, &window, &quartz::ui::MainWindow::onRecord);
-    if (!assembler.startAll(&strErr)) QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));
+    if (!assembler.startAll(&strErr)) {
+        // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
+        QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));
+        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("工位或相机启动失败：%1").arg(strErr));
+        shutdownFoundation();
+        return 4;
+    }
     window.show();
     const int nExit = app.exec();
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座

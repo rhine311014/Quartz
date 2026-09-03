@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:21 - 界面报错、热更新接线、共用相机
+- **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h`, `src/07适配层/SignalBridge.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestSolutionAssembler.cpp`, `README.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 终审 I1——界面路径的 `build()`/`startAll()` 失败不再只写一行日志，改为弹框报原因并 `return 4`（与无头同码，README 退出码 4 补「界面模式弹框报同一条」）；I2——`SignalBridge`/`Tally` 声明到 `SolutionAssembler` 之前，靠逆序析构保证「工位先停、回调目标后死」，`SignalBridge.h` 补生命周期契约；I4——新增 `SolutionAssembler::bindSolution()` 接上 §5.6 热更新链的中间一跳（方案 setParam → 工位 setParam → 下一轮生效），界面与无头都调，`Solution.h` 的契约文字改成指向它；I6——`build()` 末尾检出「同一台相机被触发模式不同的工位共用」并拒绝，报文用 `triggerModeName` 点名相机与两个工位，`startAll()` 里那段长注释相应收敛；M3——崩溃上下文改读方案定下来后写好的静态串（处理器里不分配内存），不再是 "gui, empty solution"；M10——`refreshRow` 改 `constFind`，未知工位直接返回不再静默插空计数（节流留 S1 的 DisplayThrottle）。新增 `TestSolutionAssembler.cpp`（1 个用例 2 个 SUBCASE：热更新链端到端 + 共用相机冲突），把 `SolutionAssembler.cpp` 编进 `quartz_tests`；99 项全绿
+- **关联功能**: 应用装配与界面（S0-b3 终审修复波 C）
+
 ### 15:14 - 单锁改参、心跳可配、超时统计
 - **修改文件**: `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/RunContext.h`, `src/01视觉内核/abi/ToolContext.h`, `src/tests/TestStationRunner.cpp`
 - **修改类型**: 修改

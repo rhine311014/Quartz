@@ -24,7 +24,15 @@ add_executable(quartz_tests
     TestSimCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
+    TestSolutionAssembler.cpp
+    # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
+    # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
+    # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
+    ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
 )
+# 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
+# 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
+target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用)
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/MainWindow 编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成

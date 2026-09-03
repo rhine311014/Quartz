@@ -88,10 +88,19 @@ void MainWindow::onRecord(const QString& strStation, quint64 nRunSeq, bool bOk, 
 void MainWindow::refreshRow(const QString& strStation) {
     // 20260903 ZJH 空方案时 m_pStations 存在但 m_mapRow 是空的（占位行没登记），防御式跳过；
     // 正常路径这两个条件在构造函数里已经保证成立
-    if (!m_pStations || !m_mapRow.contains(strStation)) return;
-    const Counter& c = m_mapCounter[strStation];
-    m_pStations->item(m_mapRow[strStation])->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
+    // 20260903 ZJH 终审 M10：两张表都用 constFind 查，不用非 const 的 operator[]——后者在键不存在时会**静默插入**
+    // 一条空计数，本方案里根本没有的工位名（S3 的 Comm 记录、S4 从机汇总）会悄悄在表里长出来，越积越多且没人显示
+    if (!m_pStations) return;
+    const auto itRow = m_mapRow.constFind(strStation);
+    if (itRow == m_mapRow.constEnd()) return;   // 不是本方案里的工位：不显示也不登记
+    // 20260903 ZJH 构造函数里先建行再刷一次，那时计数还没建；用一个局部零值代替插入，行文本照样是正确的初始格式
+    const Counter cZero;
+    const auto itCounter = m_mapCounter.constFind(strStation);
+    const Counter& c = itCounter == m_mapCounter.constEnd() ? cZero : itCounter.value();
+    m_pStations->item(itRow.value())->setText(QStringLiteral("%1  运行 %2 | 通过 %3 | 未通过 %4 | 停止 %5 | 超时 %6 | 丢帧 %7 | 上轮 %8 ms")
         .arg(strStation).arg(c.nRuns).arg(c.nOk).arg(c.nNotOk).arg(c.nAborted).arg(c.nTimeouts).arg(c.nDropped).arg(c.nLastUs / 1000));
+    // 20260903 ZJH 终审 M10 的另一半（每条记录一次全量刷新 + 状态栏重绘）留给 S1 的 DisplayThrottle 一并做：
+    // 内存里累加、定时器每 100–200 ms 刷一次 UI，别在 30–60 fps × N 工位时把主线程事件循环占满
 }
 
 }

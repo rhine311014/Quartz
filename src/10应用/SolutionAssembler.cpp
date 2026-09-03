@@ -28,21 +28,9 @@ private:
     bool m_bArmed = true;
 };
 template <typename Fn> ScopeGuard<Fn> makeScopeGuard(Fn fn) { return ScopeGuard<Fn>(std::move(fn)); }
-
-// 20260903 ZJH Ruling 15：工位配的触发模式（vision::TriggerMode）与帧上要写的触发来源标签（abi::TriggerSource）
-// 目前四个值恰好一一对应，但两个枚举分属不同层（工位配置 vs 帧元数据），故意不合并成一个类型——以后任一层各自
-// 演化（比如 abi 给回放/调试帧加一个新来源）都不用担心牵连另一层。写成显式 switch 而非 static_cast<>：
-// 万一以后哪层加了新枚举值忘了改这里，多出来的分支好歹能在别处露出行为异常，不会是「数值凑巧对上」的隐性巧合
-abi::TriggerSource toTriggerSource(TriggerMode mode) {
-    switch (mode) {
-    case TriggerMode::Continuous: return abi::TriggerSource::Continuous;
-    case TriggerMode::Hardware:   return abi::TriggerSource::Hardware;
-    case TriggerMode::Software:   return abi::TriggerSource::Software;
-    case TriggerMode::Comm:       return abi::TriggerSource::Comm;
-    }
-    return abi::TriggerSource::Continuous;   // 20260903 ZJH 理论到不了：四个 case 已经覆盖全部枚举值，纯粹堵 /W4 C4715
 }
-}
+// 20260903 ZJH Ruling 15 的触发模式 → 帧触发来源映射原来在这里本地一份；终审 M1 之后 StationRunner 的超时记录
+// 也要同一份映射，两处各写一个 switch 迟早改歪一边，故上移到 Station.h/.cpp 的 triggerSourceOf()，理由写在那边
 
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry) : m_registry(registry) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
@@ -89,7 +77,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 m_mapCameras[strCam] = std::move(pCam);
             }
             // 20260903 ZJH Ruling 15：这一站的触发源标签在这里算好存进扇出条目，startAll() 的逐帧回调直接读，不用每帧现算
-            m_mapFanout[strCam].push_back({pRunner.get(), toTriggerSource(def.trigger)});
+            m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger)});
             if (def.trigger == TriggerMode::Software) {
                 // 20260903 ZJH 软触发工位：相机切触发模式，工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
                 QString strErr;
@@ -102,8 +90,40 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         }
         m_vecRunners.push_back(std::move(pRunner));
     }
+    // 20260903 ZJH 终审 I6：同一台相机被多个工位共用时，触发模式必须一致。TriggerMode 是相机自己仅有一份的属性，
+    // 一个 Software 工位把它切成 On，共用同一台相机的 Continuous 工位就永远等不到帧——`startAll()` 照样返回 true，
+    // 进程照样在跑，那个工位的计数永远是 0，一条错误都不打。「工位安静地不工作」在现场最难查，排查方向还会被
+    // 指向相机或算子。装配器是唯一看得见全局扇出关系的地方，检测成本只是一个循环，那就在装配期直接拒绝。
+    // 放在这里（guard.dismiss() 之前）：拒绝时守卫照常把三个容器清空回「从未 build 过」
+    for (const auto& [strCam, vecTargets] : m_mapFanout) {
+        for (size_t i = 1; i < vecTargets.size(); ++i) {
+            if (vecTargets[i].source == vecTargets.front().source) continue;
+            // 20260903 ZJH 报文用 triggerModeName 而不是把枚举转成整数：现场看到的要是「Continuous 与 Software」，
+            // 不是「0 与 2」。工位名从扇出条目里的运行实例反查，两边都点名，用户一眼知道改哪两处
+            const StationDef& defFirst = vecTargets.front().pRunner->def();
+            const StationDef& defOther = vecTargets[i].pRunner->def();
+            if (pErr) *pErr = QStringLiteral("相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持")
+                                  .arg(strCam, defFirst.strName, QLatin1String(triggerModeName(defFirst.trigger)),
+                                       defOther.strName, QLatin1String(triggerModeName(defOther.trigger)));
+            return false;
+        }
+    }
     guard.dismiss();   // 20260903 ZJH 走到这里说明全部工位都装配成功，容器保留，不回滚
     return true;
+}
+
+void SolutionAssembler::bindSolution(Solution& solution) {
+    // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳——方案侧校验通过后，把值转给对应工位的运行实例，下一轮生效。
+    // 回调在调用线程（界面/控制线程）同步执行，StationRunner::setParam 自己再校验一次并入队，工作线程两轮之间应用。
+    // 回调裸捕获 this：本装配器必须比 solution 活得久（谁调 bindSolution 谁保证声明顺序）
+    solution.setParamChanged([this](const QString& strStation, const QString& strNode,
+                                    const QString& strKey, const QVariant& value) {
+        StationRunner* pRunner = runner(strStation);
+        if (!pRunner) return;   // 20260903 ZJH 工位没装配（slave:* 执行器 / 本机不跑它）：方案里改了，本机没有运行实例可通知，不是错误
+        QString strErr;
+        if (!pRunner->setParam(strNode, strKey, value, &strErr))
+            QZ_LOGW("Assembler", QStringLiteral("%1/%2/%3 热更新失败：%4").arg(strStation, strNode, strKey, strErr));
+    });
 }
 
 bool SolutionAssembler::startAll(QString* pErr) {
@@ -116,10 +136,9 @@ bool SolutionAssembler::startAll(QString* pErr) {
         const QString strName = strCam;
         std::vector<FanoutTarget> vecTargets = m_mapFanout[strCam];
         // 20260903 ZJH Ruling 15：一台相机的一帧只建一个 Frame 对象、扇出给所有目标共用同一个 FramePtr——池块的归还
-        // 回调（FrameBuilder.cpp 的 clearProc）挂在 HImage 身上，同一块内存的数据要是建两个 HImage 就是两次归还、
-        // 双重释放。所以触发源标签只能整帧共用一个值，取第一个目标工位算好的那个；一台相机扇出给多个触发模式不同的
-        // 工位是 v1 少见场景（且物理相机的触发模式本就是相机自己仅有一份的属性，两个工位配不同模式已经是方案本身的
-        // 建模冲突），先取第一个目标，跟 build() 里"一个工位多台相机时软触发戳第一台"的 v1 取舍是同一个思路
+        // 回调（FrameBuilder.cpp 的 clearProc）挂在 HImage 身上，同一块内存建两个 HImage 就是两次归还、双重释放。
+        // 所以触发源标签只能整帧共用一个值，取第一个目标工位算好的那个；触发模式不一致的共用相机已经在 build() 里
+        // 被拒绝（终审 I6），走到这里的目标标签必然全都一样，取哪个都相同
         const abi::TriggerSource source = vecTargets.empty() ? abi::TriggerSource::Continuous : vecTargets.front().source;
         if (!pCamRaw->startGrab([pCamRaw, strName, vecTargets, source](const RawFrame& raw) {
                 QString strBuildErr;
