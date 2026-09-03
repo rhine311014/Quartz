@@ -82,13 +82,27 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
                 if (camJson.contains(QStringLiteral("height"))) cfg.nHeight = camJson.value(QStringLiteral("height")).toInt(cfg.nHeight);
                 if (camJson.contains(QStringLiteral("startIndex"))) cfg.nStartIndex = camJson.value(QStringLiteral("startIndex")).toInt(0);
-                if (camJson.contains(QStringLiteral("poolBlocks"))) cfg.nPoolBlocks = camJson.value(QStringLiteral("poolBlocks")).toInt(cfg.nPoolBlocks);
+                const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));   // 20260904 ZJH 方案显式给了就以它为基数，见下
+                if (bExplicitPoolBlocks) cfg.nPoolBlocks = camJson.value(QStringLiteral("poolBlocks")).toInt(cfg.nPoolBlocks);
                 if (!cfg.strFolder.isEmpty() && !QDir(abi::expandEnv(cfg.strFolder)).exists()) {
                     QZ_LOGW("Assembler", QStringLiteral("相机 %1 的回放目录不存在（%2），退回合成图").arg(strCam, cfg.strFolder));
                     cfg.strFolder.clear();
                 }
-                // 20260903 ZJH S1 记录持帧：界面每工位最多多持 1 帧、桥队列里还可能排着 1 帧，池按工位数加块，否则显示会把相机池占空
-                cfg.nPoolBlocks = cfg.nPoolBlocks + 2 * static_cast<int>(solution.stations.size());
+                // 20260904 ZJH 终审 I4：池块数回到 spec §5.1 的形状「队列容量 × 2 + 4 + 消费该相机的工位数」。
+                // 原实现是「模板给的块数 + 2 × 方案里**全部**工位数」，两处都不对：
+                // ① 基数不该是模板的固定值，队列容量才是决定在途帧数的那个量（队列满 + 正在跑 + 采集侧刚借出）；
+                // ② 加数按方案总工位数是白给——不把这台相机写进 cameras 的工位一块也不会持。改成数「真的消费这台相机」的工位，
+                //    每个这样的工位在最坏路径上多持 1 帧（节流器留的那条最新记录；桥的在途事件已被 SignalBridge 的
+                //    在途上限兜住，不再是无界持帧方，所以这里 ×1 就够，见 SignalBridge::kMaxInFlight）。
+                // 方案里显式写了 poolBlocks 就以它为基数：现场按实机调大过的值不该被公式悄悄覆盖掉。
+                // 队列容量取所有消费工位里最大的那个——同一台相机喂多个工位时，最深的那条队列决定在途上限
+                int nConsumers = 0, nQueueCap = 0;
+                for (const StationDef& consumer : solution.stations) {
+                    if (!consumer.lstCameras.contains(strCam)) continue;
+                    ++nConsumers;
+                    if (consumer.nQueueCapacity > nQueueCap) nQueueCap = consumer.nQueueCapacity;
+                }
+                cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + nConsumers;
                 auto pCam = std::make_unique<SimCamera>(cfg);
                 QString strErr;
                 if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }

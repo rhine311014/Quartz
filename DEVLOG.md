@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 01:10 - 终审 I1–I4：工位判定、卡尺出界、节点判定位、池公式与桥在途上限
+- **修改文件**: `src/01视觉内核/DisplayPack.h`, `src/01视觉内核/StationRunner.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/07适配层/SignalBridge.h`, `src/07适配层/SignalBridge.cpp`, `src/07适配层/RecordView.h`, `src/07适配层/README.md`, `src/tests/TestStationRunner.cpp`, `src/tests/TestCaliper.cpp`, `src/tests/TestSignalBridge.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: I1 工位结果改 `!bAborted && bAll && (有判定 ? 判定ok : true)`——有判定节点时不再把故障维度整个丢掉（判定只看得见它跑那一刻表里的 ok，排在它后面的故障节点原来一律隐形，真故障能被报成合格）；I2 卡尺量测框加出图预检（四角包围盒与图无交集、或中心出图），命中即 `value=NaN`、`ok=false`、状态 Ok 并照常画框，不再撞 HALCON #3022 被记成 Failed（找圆已核：圆心出图时 metrology 返回空 → NaN，行为本就正确，不改）；I3 `NodeBrief` 加 `bOk`，`runOne` 把已算出的节点判定位一并存进显示包（S1-b RailBar 分「NG」与「合格」）；I4 池块公式回到 spec §5.1「(方案显式 poolBlocks，否则 队列容量×2+4) + 消费该相机的工位数」，`SignalBridge` 加原子在途计数与 `kMaxInFlight=4` 上限——超限的记录只丢 `pFrame`、计数与显示包照发，桥不再是无界持帧方；持帧账与「bHasFrame 真也可能 pFrame 空」的界面契约写进 07适配层 README 与 RecordView 注释；三条回归用例（RED 均已实证）
+- **关联功能**: 视觉内核 / 检测工具 / 适配层 / 装配（S1 设计 §5.1–§5.3，终审 I1–I4 / Ruling 13、15）
+
 ### 01:05 - 终审 C2：回放换图幅的池守卫与 Folder 特征用例
 - **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/tests/TestSimCamera.cpp`
 - **修改类型**: 修改 / 新增

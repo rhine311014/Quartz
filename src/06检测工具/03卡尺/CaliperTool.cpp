@@ -25,6 +25,21 @@ abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1
     it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by), QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
     return it;
 }
+// 20260904 ZJH 终审 I2：量测框被基准系推出图外时，是否该判「业务 NG」而不是交给 HALCON 抛异常。
+// 终审实测（HALCON 26.05，200×200 图）：矩形中心在图内、哪怕框已经探出图边，measure_pairs 都正常返回 0 对边；
+// 中心一旦落到图外（如 (100,400)、(-500,-500)）就抛 #3022 "Wrong size of filter for Gauss"。
+// 所以判据是「四角包围盒与图像完全不相交」**或**「中心已经出图」——两条都是确定性的整数/浮点比较，不靠异常：
+// 前者盖住「框整个飞走」，后者盖住「框还压着图边但中心出去了」这个 HALCON 真正会抛的形状。
+// 二者都不成立时才交给 HALCON，外层 try/catch 仍留着当最后一道网（真出别的异常还是记 Failed）
+bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, double dLen2, double dWidth, double dHeight) {
+    if (dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth) return true;   // 中心出图：HALCON 必抛
+    const double c = std::cos(dPhi), s = std::sin(dPhi);
+    // 20260904 ZJH 四角与 rectOverlay 同一套几何（长轴沿 phi、短轴垂直），保证「拦下来的框」与「画出来的框」是同一个
+    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
+    const double dR1 = dRow - std::abs(ay) - std::abs(by), dR2 = dRow + std::abs(ay) + std::abs(by);
+    const double dC1 = dCol - std::abs(ax) - std::abs(bx), dC2 = dCol + std::abs(ax) + std::abs(bx);
+    return dR2 < 0.0 || dR1 >= dHeight || dC2 < 0.0 || dC1 >= dWidth;   // 包围盒与 [0,H)×[0,W) 无交集
+}
 abi::OverlayItem edgeOverlay(double dRow, double dCol, double dPhi, double dLen2, abi::OverlayColor color) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline; it.color = color;
     const double bx = dLen2 * std::sin(dPhi), by = dLen2 * std::cos(dPhi);
@@ -54,17 +69,25 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         // 变换后的第一个坐标（Qx）由返回值给出，不是 (Px,Py,*Qx,*Qy) 四参数形式；与 Task 7 base.AffineTransPoint2d 用法一致
         dRow = ctx.hoBase.AffineTransPoint2d(roi.dRow, roi.dCol, &dCol);
         const double dPhi = roi.dPhi + rotationOf(ctx.hoBase);
-        HalconCpp::HMeasure measure(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, img.Width(), img.Height(), "nearest_neighbor");
-        HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter;
-        const char* szSelect = m_params.pairSelect() == QStringLiteral("first") ? "first" : m_params.pairSelect() == QStringLiteral("last") ? "last" : "all";
-        measure.MeasurePairs(img, m_params.sigma(), m_params.threshold(), m_params.transition().toStdString().c_str(), szSelect, &r1, &c1, &a1, &r2, &c2, &a2, &intra, &inter);
+        // 20260904 ZJH 终审 I2：量测框先做出图预检。零件缺失、来料偏位、形状匹配定位到别处，都会让变换后的框飞出图外——
+        // 这是**正常业务情形**，不是设备故障。原来这条路径直接撞进 HALCON 的 #3022，被下面的 catch 记成 Failed：
+        // 现场看到的是一串英文错误码而不是「框超出图像」，S1-b 的 RailBar 会画成故障色而不是 NG 色，notOk 统计也串味。
+        // 预检不成立时按业务 NG 走：value=NaN、ok=false、状态 Ok，并**照常画出量测框**——现场一眼看得见框飞哪去了
+        const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
+        const bool bOutside = rectOutsideImage(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, dWidth, dHeight);
         QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, roi.dLen1, roi.dLen2)};
+        HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter;
         double dValue = dNaN;
         Hlong nPick = -1;
-        if (intra.Length() > 0) {
-            nPick = 0;
-            if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
-            dValue = intra[nPick].D();
+        if (!bOutside) {
+            HalconCpp::HMeasure measure(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, img.Width(), img.Height(), "nearest_neighbor");
+            const char* szSelect = m_params.pairSelect() == QStringLiteral("first") ? "first" : m_params.pairSelect() == QStringLiteral("last") ? "last" : "all";
+            measure.MeasurePairs(img, m_params.sigma(), m_params.threshold(), m_params.transition().toStdString().c_str(), szSelect, &r1, &c1, &a1, &r2, &c2, &a2, &intra, &inter);
+            if (intra.Length() > 0) {
+                nPick = 0;
+                if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
+                dValue = intra[nPick].D();
+            }
         }
         const bool bOk = abi::CheckItem::inRange(dValue, m_params.min(), m_params.max());
         if (nPick >= 0) {
@@ -73,6 +96,10 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
             const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             ov.push_back(edgeOverlay(r1[nPick].D(), c1[nPick].D(), dPhi, roi.dLen2, color));
             ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, roi.dLen2, color));
+        } else if (bOutside) {
+            // 20260904 ZJH 报文点名中心坐标与图幅：现场据此判断是「零件没来」还是「定位跑飞了」，不用再去翻日志里的错误码
+            ctx.strError = QStringLiteral("量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4")
+                               .arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(static_cast<qlonglong>(img.Width())).arg(static_cast<qlonglong>(img.Height()));
         } else {
             ctx.strError = QStringLiteral("量不到边对（threshold=%1）").arg(m_params.threshold());
         }

@@ -8,10 +8,15 @@
 namespace quartz::vision {
 
 // 20260903 ZJH 左栏圆点用的节点摘要：名字、状态、耗时（来自 RunReport）
+// 20260904 ZJH 终审 I3：加 bOk = 这个节点**自己的判定**（结果表里的 `节点.ok`，算子没写就退回「状态 Ok 即通过」）。
+// 只有 status 不够画 S1-b 的 RailBar：设计 §6.1 要「灰未跑 / 绿 Ok / 红 NG 或 Failed / 黄 Timeout」，
+// 而「跑通了但判 NG」与「跑通了且合格」的 status 都是 Ok，两者只能靠 bOk 区分；从 items 反推也不行——
+// 图像源这类节点一条检查项都没有。工位线程本来就算出了这个值（拿去推工位结果），顺手存下来，别让 S1-b 半路回头改内核
 struct NodeBrief {
     QString         strNode;
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
+    bool            bOk = false;
 };
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，

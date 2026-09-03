@@ -280,6 +280,7 @@ TEST_CASE("StationRunner: 记录持帧与显示包——节点状态、检查项
     CHECK(rec.pDisplay->nodes[0].strNode == "模板");
     CHECK(rec.pDisplay->nodes[0].status == ToolStatus::Ok);
     CHECK(rec.pDisplay->nodes[0].nUs >= 0);
+    CHECK(rec.pDisplay->nodes[0].bOk);                             // 20260904 ZJH 终审 I3：节点自己的判定位，RailBar 要靠它分「NG」与「合格」
     REQUIRE(rec.pDisplay->items.size() == 1);                      // 模板算子写一条「耗时」检查项
     CHECK(rec.pDisplay->items[0].strNode == "模板");
     CHECK(rec.pDisplay->items[0].strName == "耗时");
@@ -306,5 +307,50 @@ TEST_CASE("StationRunner: 记录持帧与显示包——节点状态、检查项
     REQUIRE(bad.pDisplay);
     CHECK_FALSE(bad.bOk);
     CHECK(bad.pDisplay->nodes[0].status == ToolStatus::Failed);
+    CHECK_FALSE(bad.pDisplay->nodes[0].bOk);                       // 20260904 ZJH 终审 I3：状态 Failed 的节点，bOk 必须也是假
     CHECK(runnerFail.stats().nPass == 0);
+}
+
+// 20260904 ZJH 终审 I1 回归：有判定节点时，工位结果原来只看判定的 ok，把 bAll（故障维度）整个丢掉。
+// 判定算子扫的是**它跑那一刻**结果表里的 `节点.ok` 键，所以排在判定后面的节点它一个也看不见——
+// 本用例就把一个必然 Failed 的模板节点排在判定之后（靠一条边钉死拓扑序），旧实现会得出「工位合格」，
+// 一个真故障被读成合格，正是 spec §2 原则 3 的红线。新口径 !bAborted && bAll && 判定ok 必须判不合格
+TEST_CASE("StationRunner: 有判定节点时，判定之后的节点故障仍要让工位判不合格") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationDef def;
+    QString strErr;
+    // 20260904 ZJH 边「判定 → 后置模板」只用来钉死执行顺序（Kahn 同层按名字排序太隐晦，显式一条边一目了然）；
+    // 判定的 useNodes 留空 = 扫表里所有已跑节点的 ok，它跑的时候表里只有它自己 → 判定通过。
+    // 后置模板 simulateFail 必 Failed：它写过 ok=false，但判定早跑完了，看不见
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({
+        "name": "工位J", "cameras": ["Sim1"],
+        "trigger": {"mode": "Continuous", "timeoutMs": 200},
+        "queue": {"capacity": 4, "policy": "DropOldest", "maxAgeMs": 500},
+        "flow": {
+            "nodes": [{"name": "判定", "type": "Judge", "params": {}},
+                      {"name": "后置模板", "type": "Template", "params": {"simulateFail": true}}],
+            "edges": [{"from": "判定", "to": "后置模板"}]
+        }
+    })").object(), &strErr));
+    StationRunner runner(def, templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    CamFeed feed(50.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, 2, 3000));
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    const RunRecord r = col.at(0);
+    REQUIRE(r.pDisplay);
+    REQUIRE(r.pDisplay->nodes.size() == 2);
+    CHECK(r.pDisplay->nodes[0].strNode == "判定");
+    CHECK(r.pDisplay->nodes[0].status == ToolStatus::Ok);
+    CHECK(r.pDisplay->nodes[0].bOk);                               // 判定自己确实判「通过」——它扫表时故障节点还没跑
+    CHECK(r.pDisplay->nodes[1].strNode == "后置模板");
+    CHECK(r.pDisplay->nodes[1].status == ToolStatus::Failed);
+    CHECK_FALSE(r.pDisplay->nodes[1].bOk);
+    CHECK_FALSE(r.bOk);                                            // 20260904 ZJH 关键断言：旧实现这里是 true
+    CHECK_FALSE(r.pDisplay->bOk);
+    CHECK(runner.stats().nPass == 0);                              // pass 统计走同一口径，不能把故障计成通过
 }

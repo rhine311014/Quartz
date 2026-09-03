@@ -18,7 +18,10 @@ struct RecordView {
     bool    bHasFrame = false;
     qint64  nTotalUs = 0;
     quint64 nQueueDropped = 0;
-    abi::FramePtr                              pFrame;     // 帧持池；节流器每工位只留最新一条，旧的随之释放
+    // 20260904 ZJH 帧持池；节流器每工位只留最新一条，旧的随之释放。
+    // 终审 I4：**bHasFrame 为真也可能 pFrame 为空**——桥的在途事件超过 kMaxInFlight 时，这一条只带计数与显示包
+    // 不带像素（主线程正堵着，画了也看不见），界面此时只更新计数不画图。见 07适配层/README.md 的持帧账
+    abi::FramePtr                              pFrame;
     std::shared_ptr<const vision::DisplayPack> pDisplay;
 };
 

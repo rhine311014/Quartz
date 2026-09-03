@@ -3,6 +3,7 @@
 #include "RunRecord.h"
 #include <QObject>
 #include <QString>
+#include <atomic>
 
 namespace quartz::ui {
 
@@ -20,9 +21,20 @@ public:
         qRegisterMetaType<quartz::ui::RecordView>("quartz::ui::RecordView");
         qRegisterMetaType<quartz::ui::StationCounters>("quartz::ui::StationCounters");
     }
+    // 20260904 ZJH 终审 I4：已投递未消费的桥事件是一个**无界**的持帧方——`QMetaObject::invokeMethod` 的 queued 事件队列
+    // 没有上限，主线程一被挡住（模态框、ROI 拖拽、HWindow 重绘），事件就堆积，每个事件里的 RecordView 都钉住一块相机池块。
+    // 十来块池 ÷ 10 fps ≈ 主线程卡 1 秒池就空，采集侧开始丢帧，而检测机漏件是严重后果。
+    // 上限之上只丢**帧**、不丢事件：计数、bOk、显示包照常到，界面的计数与工位行不会缺一拍，只是那几条没有像素可画
+    // ——反正主线程正卡着，画了也看不见。取舍就是「宁可少画几帧，绝不让界面把相机饿死」。
+    // 4 是「主线程正常时的在途深度」的宽松上界（每工位最多 1 条在途 + 余量），不是调优出来的数
+    static constexpr int kMaxInFlight = 4;
     vision::RecordPublisher publisher();   // 20260903 ZJH 返回的回调可在任意线程调用；寿命见类注释
+    int inFlight() const { return m_nInFlight.load(); }   // 20260904 ZJH 已投递未消费的事件数，用例与排障用
 signals:
     void recordReady(const quartz::ui::RecordView& view);
+private:
+    // 20260904 ZJH 投递时 +1、queued lambda 真正跑起来时 -1。工位线程写、主线程写，必须是原子的
+    std::atomic<int> m_nInFlight{0};
 };
 
 }

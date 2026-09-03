@@ -73,6 +73,23 @@ TEST_CASE("卡尺: 量宽 40、限值判定、随基准系平移、量不到边 
     CHECK(std::isnan(table.scalar("卡尺.value")[0].toDouble()));
     CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
     CHECK(checkItemsFromList(table.scalar("卡尺.items")).size() == 1);
+    // 20260904 ZJH 终审 I2：基准系把量测框整个推出图外（这里平移 +400 列，中心到 (100,500)，图只有 200 宽）。
+    // 零件缺失/来料偏位/定位跑飞都是**业务情形**，不是设备故障：必须 value=NaN、ok=false、状态仍 Ok，
+    // 报文说人话而不是 HALCON 的 #3022，并且照常把量测框画出来——现场要看得见框飞到哪去了。
+    // 旧实现在这里撞 HALCON 异常，被 catch 记成 Failed（故障色 + notOk 统计串味）
+    table.setImage("图像源", "image", barImage());
+    ctx.hoBase.HomMat2dIdentity();
+    ctx.hoBase = ctx.hoBase.HomMat2dTranslate(0.0, 400.0);
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("卡尺.value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
+    CHECK(ctx.strError.contains("超出图像"));
+    CHECK_FALSE(ctx.strError.contains("3022"));                            // 现场看到的不该是 HALCON 错误码
+    const QVector<OverlayItem> ovOut = overlaysFromList(table.scalar("卡尺.overlay"));
+    REQUIRE(ovOut.size() == 1);                                            // 只剩量测框，没有边线
+    CHECK(ovOut[0].kind == OverlayKind::Rect);
+    CHECK(checkItemsFromList(table.scalar("卡尺.items")).size() == 1);      // 检查项在场性一致：NG 那一帧也有「宽度」这一行
+    ctx.hoBase.HomMat2dIdentity();
     // 20260903 ZJH 没有输入图：BadInput
     ResultTable empty; rc.pTable = &empty;
     ToolContext ctx2(rc); ctx2.strNode = "卡尺";
