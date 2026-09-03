@@ -2,6 +2,8 @@
 
 分两半。`abi/` 子目录进 `quartz_abi.dll`，是主程序与全部算子 DLL 共用的契约；其余进 `quartz_vision` 静态库，只有主程序用，算子看不见。两半都是 QtCore 加 HALCON，**禁止 QtGui 与 QtWidgets**。
 
+命名的一条例外（终审 M8）：**与 JSON 键一一对应的 DTO 公开成员沿用键名，不加类型前缀**——`Flow::nodes/edges/extra`、`Solution::stations/comm/assets`、`StationDef::flow`、`FlowInstance::order/tools/preds`、`RunRecord::report/queueStats` 都是这一类，改成 `vecNodes`/`mapTools` 反而会破坏「读 JSON 就知道对应哪个成员」的往返可读性，与既有 abi 结构（`RunContext::frame`、`pTable`）也是一脉相承。这是有意的取舍，不是疏漏，别顺手「修正」。**私有成员一律按规范**：`m_` + 类型前缀。
+
 ## abi/（quartz_abi.dll，共享库）
 
 | 文件 | 放什么 |

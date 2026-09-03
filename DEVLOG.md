@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 15:25 - 终审修复波记录与状态同步
+- **修改文件**: `docs/验收记录-S0b3.md`, `README.md`, `HANDOFF.md`, `src/01视觉内核/README.md`
+- **修改类型**: 修改
+- **修改内容**: 验收记录基线改 99、行 4/6 证据补 TestSolutionAssembler，新增「终审（opus）与修复波」逐条对照表（C1/I1–I7/M1/M3/M4/M5/M9/M12 + 建议 4，各带提交号）与「S1 计划输入（终审建议）」（ResultTable 键名表、applyParams 廉价契约、RunRecord 重字段 shared_ptr、Software 触发端到端用例、非 Ok 节点日志节流、中毒工位的处置策略），遗留 Minor 追加 M2/M6/M7/M10 节流/M11 并注明 M8 已处理；README 状态行与 RESULT 行改 99；内核 README 写下命名例外（与 JSON 键一一对应的 DTO 公开成员沿用键名，私有成员一律 `m_`+类型前缀）；HANDOFF 完成行改 99 并附三个修复波提交号、收尾行改「已提交待定向复审」、下次会话步骤加「读 S1 计划输入」
+- **关联功能**: S0-b3 终审修复波收尾（修复波 D）
+
 ### 15:21 - 界面报错、热更新接线、共用相机
 - **修改文件**: `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h`, `src/07适配层/SignalBridge.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestSolutionAssembler.cpp`, `README.md`
 - **修改类型**: 新增 / 修改
