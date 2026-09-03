@@ -10,4 +10,13 @@
 | `向导/` | 四步：图从哪来、加检查项、判定、发给设备 | S5 |
 | `登录/` | 登录框 | S5 |
 
+| 运行画面组件 | 放什么 | 切片 |
+|---|---|---|
+| `ViewGeometry.h/.cpp` | 视图几何与 ROI 换算 | 已落地（S1-b） |
+| `HalconView.h/.cpp` | HALCON 窗口承载 | 已落地（S1-b） |
+| `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
+| `PropertyDrawer.h/.cpp` | 属性抽屉 | 已落地（S1-b） |
+| `RailBar.h/.cpp` | 工位节点栏 | 已落地（S1-b） |
+| `CheckItemPanel.h/.cpp` | 检查项表 | 已落地（S1-b） |
+
 没有任何算子专用对话框。需要 OpenCV 或 HALCON 绘图的地方只在界面线程，且不进 worker。
