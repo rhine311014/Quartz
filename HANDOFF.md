@@ -15,7 +15,8 @@
 - [x] S0-b2 完成：quartz_abi.dll、插件宿主与指纹、模板算子、SimCamera、无头模式、空运行画面，终审修复波（7f41c34/dc0a370/f38cdeb）后 79 项测试全绿，验收记录 `docs/验收记录-S0b2.md`
 
 ## 3. 未完成的工作 (重要!)
-- [ ] 写 S0-b3 计划：Flow/FlowEngine、Station/StationRunner、Solution JSON 与热更新、无头跑空方案、运行画面工位列表
+- [x] S0-b3 计划已写：`docs/superpowers/plans/2026-09-03-quartz-s0b3-flow-station-solution-headless.md`（8 任务，测试 79 → 99；abi 升 v2）
+- [ ] 执行 S0-b3（待用户确认执行方式，推荐子代理驱动）
 - [ ] 是否推送 main 到 origin 由用户决定（本地领先远程多个提交）
 - [ ] S0-b3 计划前先读 docs/验收记录-S0b2.md 的「待 S1 / 待 S0-b3 计划决定」
 

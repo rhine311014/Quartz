@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 10:56 - S0-b3 实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-03-quartz-s0b3-flow-station-solution-headless.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: S0-b3 计划（8 任务，测试 79 → 99）：abi v2（Aborted、帧持池、上下文冻结、注册表 ParamSpec 缓存）、Flow、FlowEngine、Station/RunRecord/StationRunner（§16 第 1 条落点）、Solution 与热更新、方案装配与无头跑方案（--solution、退出码 6）、SignalBridge 与运行画面工位列表、收尾；对 S0b2 待决事项 2–7 逐条作答；HANDOFF 同步
+- **关联功能**: S0-b3 计划（设计文档 §5.4–5.6、§9、§14、§16）
+
 ### 02:49 - S0-b2 终审复审收尾：残余记录
 - **修改文件**: `docs/验收记录-S0b2.md`, `HANDOFF.md`
 - **修改类型**: 修改
