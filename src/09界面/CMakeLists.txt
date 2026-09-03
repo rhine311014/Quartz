@@ -16,6 +16,10 @@ add_library(quartz_ui STATIC
     运行画面/PropertyModel.cpp
     运行画面/PropertyDrawer.h
     运行画面/PropertyDrawer.cpp
+    运行画面/RailBar.h
+    运行画面/RailBar.cpp
+    运行画面/CheckItemPanel.h
+    运行画面/CheckItemPanel.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR})
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)

@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 05:09 - S1-b Task 5：工位节点栏与检查项面板
+- **修改文件**: `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/CheckItemPanel.h`, `src/09界面/运行画面/CheckItemPanel.cpp`, `src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 左侧窄栏（工位/节点两段圆点，颜色取 bOk 而非只看 status，选中发信号）；底部检查项表（七列、限值不限显示破折号、不合格整行标红、按节点过滤、行数不变时只改文本）
+- **关联功能**: 运行画面（S1 设计 §6.1）
+
 ### 04:24 - S1-b Task 4：属性抽屉
 - **修改文件**: `src/09界面/运行画面/PropertyDrawer.h`, `src/09界面/运行画面/PropertyDrawer.cpp`, `src/09界面/CMakeLists.txt`
 - **修改类型**: 新增 / 修改
