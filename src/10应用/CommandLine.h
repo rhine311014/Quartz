@@ -12,6 +12,7 @@ struct CommandLineOptions {
     int     nWidth    = 640;
     int     nHeight   = 480;
     QString strRoot;             // 空 = exe 所在目录（Paths 缺省根）
+    QString strSolution;         // 20260903 ZJH 空 = recipes/default.json（存在时）或内建空方案
     bool    bValid    = true;
     QString strError;
 };

@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 13:24 - S0-b3 Task 6：方案装配与无头跑方案
+- **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `README.md`, `src/tests/TestHeadless.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 方案装配器（相机按名去重、帧扇出到多工位、软触发工位接相机、先起工位后起相机、先停相机后停工位、HALCON 线程预算）；无头模式改为跑方案（--solution → recipes/default.json → 内建空方案），累计记录数达标即停，打印工位统计与每节点平均耗时，退出码 6 = 方案加载失败；四个真进程用例；97 项全绿
+- **关联功能**: 应用与无头模式（设计文档 §14 S0「无头跑空方案」、§9）
+
 ### 13:02 - S0-b3 Task 5：Solution 方案与热更新
 - **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestSolution.cpp`
 - **修改类型**: 新增 / 修改

@@ -1,71 +1,96 @@
-// 20260903 ZJH 无头模式走真进程：起崩溃守卫、日志、看门狗、HALCON、插件、模拟相机，消费 20 帧退出 0
+// 20260903 ZJH 无头模式走真进程：空方案、指定方案（带模板算子）、损坏方案退出码 6、参数错退出码 1
 #include <doctest/doctest.h>
+#include "Solution.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QUuid>
 
-static QString quartzExe() { return QCoreApplication::applicationDirPath() + QStringLiteral("/quartz.exe"); }
+using namespace quartz::vision;
 
-TEST_CASE("Headless: 空插件目录跑 20 帧退出 0 并打印统计") {
-    REQUIRE(QFile::exists(quartzExe()));
-    const QString strRoot = QDir::tempPath() + QStringLiteral("/quartz_headless_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    REQUIRE(QDir().mkpath(strRoot));
+namespace {
+QString quartzExe() { return QCoreApplication::applicationDirPath() + QStringLiteral("/quartz.exe"); }
+QString tempRoot(const char* szTag) {
+    const QString s = QDir::tempPath() + QStringLiteral("/quartz_headless_") + QLatin1String(szTag) + QLatin1Char('_') + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(s));
+    return s;
+}
+struct RootGuard { QString strDir; ~RootGuard() { QDir(strDir).removeRecursively(); } };   // 20260903 ZJH REQUIRE 失败也清理
+struct Run { int nExit = -1; QString strOut; };
+Run runHeadless(const QStringList& args) {
     QProcess proc;
     proc.setProgram(quartzExe());
-    proc.setArguments({"--headless", "--frames", "20", "--fps", "100", "--width", "64", "--height", "48", "--root", strRoot});
+    proc.setArguments(args);
     proc.start();
-    REQUIRE(proc.waitForStarted(5000));
-    REQUIRE(proc.waitForFinished(20000));
-    const QString strOut = QString::fromUtf8(proc.readAllStandardOutput());
-    INFO(strOut.toStdString());
-    CHECK(proc.exitStatus() == QProcess::NormalExit);
-    CHECK(proc.exitCode() == 0);
-    CHECK(strOut.contains("halcon=26.5"));
-    CHECK(strOut.contains("plugins: loaded=0 skipped=0"));   // 20260903 ZJH 临时根下没有 plugins/tools
-    CHECK(strOut.contains("frames=20"));
-    CHECK(strOut.contains("result=ok"));
-    CHECK(QFile::exists(strRoot + QStringLiteral("/logs/quartz.log")));   // 日志落在 --root 下
-    QDir(strRoot).removeRecursively();
+    Run r;
+    if (!proc.waitForStarted(5000) || !proc.waitForFinished(30000)) return r;
+    r.nExit = proc.exitCode();
+    r.strOut = QString::fromUtf8(proc.readAllStandardOutput());
+    return r;
+}
 }
 
-// 20260903 ZJH 终审 M10：原来只测了「空插件目录 loaded=0」，带插件的那条链路（扫目录 → 比指纹 → 调注册函数 →
-// 类型进注册表 → 打印出来）只有人工验过。这里把模板 DLL 拷进一个临时根，让真进程自己跑一遍
-TEST_CASE("Headless: 带模板插件的根目录跑通并列出算子") {
+TEST_CASE("Headless: 无方案文件时跑内建空方案，stations=0 退出 0") {
     REQUIRE(QFile::exists(quartzExe()));
-    const QString strSrcDll = QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools/quartz_tool_template.dll");
-    REQUIRE(QFile::exists(strSrcDll));
-    const QString strRoot = QDir::tempPath() + QStringLiteral("/quartz_headless_plugin_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString strRoot = tempRoot("empty");
+    RootGuard guard{strRoot};
+    const Run r = runHeadless({"--headless", "--frames", "5", "--fps", "100", "--root", strRoot});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains("plugins: loaded=0 skipped=0"));
+    CHECK(r.strOut.contains("solution=空方案 stations=0"));
+    CHECK(r.strOut.contains("records=0"));
+    CHECK(r.strOut.contains("result=ok"));
+    CHECK(QFile::exists(strRoot + QStringLiteral("/logs/quartz.log")));
+}
+
+TEST_CASE("Headless: 缺省方案（模板算子）跑到目标记录数并打印工位与节点统计") {
+    REQUIRE(QFile::exists(quartzExe()));
+    const QString strRoot = tempRoot("default");
+    RootGuard guard{strRoot};
     REQUIRE(QDir().mkpath(strRoot + QStringLiteral("/plugins/tools")));
-    // 20260903 ZJH 拷贝而不是软链：--root 指过去之后 Paths::pluginsTools() 就是这个目录，宿主按真文件扫
-    REQUIRE(QFile::copy(strSrcDll, strRoot + QStringLiteral("/plugins/tools/quartz_tool_template.dll")));
-    QProcess proc;
-    proc.setProgram(quartzExe());
-    proc.setArguments({"--headless", "--frames", "10", "--fps", "100", "--root", strRoot});
-    proc.start();
-    REQUIRE(proc.waitForStarted(5000));
-    REQUIRE(proc.waitForFinished(20000));
-    const QString strOut = QString::fromUtf8(proc.readAllStandardOutput());
-    INFO(strOut.toStdString());
-    CHECK(proc.exitStatus() == QProcess::NormalExit);
-    CHECK(proc.exitCode() == 0);
-    CHECK(strOut.contains("plugins: loaded=1 skipped=0"));   // 20260903 ZJH 一个加载、零跳过：指纹与注册都过了
-    CHECK(strOut.contains("tools: Template"));               // 20260903 ZJH 类型名真的进了注册表
-    CHECK(strOut.contains("result=ok"));
-    QDir(strRoot).removeRecursively();
+    REQUIRE(QFile::copy(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools/quartz_tool_template.dll"),
+                        strRoot + QStringLiteral("/plugins/tools/quartz_tool_template.dll")));
+    Solution s = Solution::makeDefault();
+    QString strErr;
+    REQUIRE(s.save(strRoot + QStringLiteral("/recipes/default.json"), &strErr));   // 20260903 ZJH 走「缺省路径」分支
+    const Run r = runHeadless({"--headless", "--frames", "10", "--fps", "100", "--width", "64", "--height", "48", "--root", strRoot});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains("plugins: loaded=1 skipped=0"));
+    CHECK(r.strOut.contains("solution=示例线 stations=1"));
+    CHECK(r.strOut.contains("station 工位1 trigger=Continuous nodes=1"));
+    CHECK(r.strOut.contains("records=10 target=10"));
+    CHECK(r.strOut.contains("station 工位1 runs="));
+    CHECK(r.strOut.contains("node 工位1/模板 avgUs="));
+    CHECK(r.strOut.contains("result=ok"));
+}
+
+TEST_CASE("Headless: --solution 指定空方案文件退出 0；损坏文件退出 6") {
+    REQUIRE(QFile::exists(quartzExe()));
+    const QString strRoot = tempRoot("solution");
+    RootGuard guard{strRoot};
+    Solution empty = Solution::makeEmpty("空壳");
+    QString strErr;
+    const QString strEmpty = strRoot + QStringLiteral("/empty.json");
+    REQUIRE(empty.save(strEmpty, &strErr));
+    const Run ok = runHeadless({"--headless", "--frames", "3", "--fps", "100", "--root", strRoot, "--solution", strEmpty});
+    INFO(ok.strOut.toStdString());
+    CHECK(ok.nExit == 0);
+    CHECK(ok.strOut.contains("solution=空壳 stations=0"));
+    const QString strBad = strRoot + QStringLiteral("/bad.json");
+    { QFile f(strBad); REQUIRE(f.open(QIODevice::WriteOnly)); f.write("{ nope"); }
+    const Run bad = runHeadless({"--headless", "--frames", "3", "--fps", "100", "--root", strRoot, "--solution", strBad});
+    INFO(bad.strOut.toStdString());
+    CHECK(bad.nExit == 6);
+    CHECK(bad.strOut.contains("solution load failed"));
 }
 
 TEST_CASE("Headless: 参数非法退出码 1 并给原因") {
     REQUIRE(QFile::exists(quartzExe()));
-    QProcess proc;
-    proc.setProgram(quartzExe());
-    proc.setArguments({"--headless", "--fps", "0"});
-    proc.start();
-    REQUIRE(proc.waitForStarted(5000));
-    REQUIRE(proc.waitForFinished(10000));
-    const QString strOut = QString::fromUtf8(proc.readAllStandardOutput());
-    CHECK(proc.exitCode() == 1);
-    CHECK(strOut.contains("usage error"));
-    CHECK(strOut.contains("--fps"));
+    const Run r = runHeadless({"--headless", "--fps", "0"});
+    CHECK(r.nExit == 1);
+    CHECK(r.strOut.contains("usage error"));
+    CHECK(r.strOut.contains("--fps"));
 }

@@ -45,7 +45,7 @@ int main(int argc, char* argv[]) {
         QTextStream out(stdout);
         const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
         if (!opt.bValid) { out << "usage error: " << opt.strError << "\n"; out.flush(); return 1; }
-        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot}, out);
+        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution}, out);
     }
     QApplication app(argc, argv);
     const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());

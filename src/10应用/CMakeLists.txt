@@ -5,6 +5,8 @@ add_executable(quartz
     CommandLine.cpp
     HeadlessRunner.h
     HeadlessRunner.cpp
+    SolutionAssembler.h
+    SolutionAssembler.cpp
 )
 target_link_libraries(quartz PRIVATE quartz_ui quartz_vision Qt6::Core Qt6::Widgets)
 # 20260903 ZJH Qt 的三个 DLL 与平台插件拷到 exe 旁：双击、测试、脚本都不依赖 PATH；插件目标名带配置后缀由 Qt 自己处理
