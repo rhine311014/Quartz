@@ -2,6 +2,8 @@
 #include "ICamera.h"
 #include "WorkerHost.h"
 #include <QMutex>
+#include <QSet>
+#include <QStringList>
 #include <QVariantMap>
 #include <atomic>
 #include <memory>
@@ -14,10 +16,15 @@ struct SimCameraConfig {
     int     nHeight = 480;
     double  dFps = 30.0;
     int     nPoolBlocks = 8;   // 20260903 ZJH 采集队列容量 + 工位队列容量 + 2（spec §4.3）
+    // 20260903 ZJH S1 文件夹回放（设计 §4.1）：非空即回放模式，图幅由第一张图决定（覆盖 nWidth/nHeight）；支持 ${ENV}
+    QString strFolder;
+    bool    bLoop = true;
+    int     nStartIndex = 0;
 };
 
 // 20260903 ZJH 内建模拟相机（spec §5.7 的内建例外）：一条 WorkerHost 工作线程按帧率产帧，图案是行渐变加一条移动竖条，
 // 帧号写进图里便于肉眼核对顺序。TriggerMode=On 时只在 softTrigger 产帧。帧持住池，相机可以先于帧析构（abi v2）
+// 回放模式：open 扫目录一次、自然序，产帧线程逐张 read_image → 灰度 → 拷进池块；放完不循环时只停产帧不停线程（工作线程不能 join 自己），folderDone() 为真
 class SimCamera : public ICamera {
 public:
     explicit SimCamera(const SimCameraConfig& cfg);
@@ -34,6 +41,8 @@ public:
     foundation::BlockPoolStats poolStats() const { return m_pPool->stats(); }
     std::shared_ptr<foundation::ByteBlockPool> pool() const { return m_pPool; }   // 20260903 ZJH 给 buildFrame 保活用
     quint64 framesProduced() const { return m_nFrameId.load(); }
+    int  fileCount() const { return static_cast<int>(m_lstFiles.size()); }   // 20260903 ZJH 回放模式下扫描到的文件数（含尺寸不符的）
+    bool folderDone() const { return m_bFolderDone.load(); }                 // 20260903 ZJH 不循环且已放完
 private:
     class SimWorker;
     friend class SimWorker;
@@ -51,6 +60,13 @@ private:
     std::atomic<bool>                      m_bGrabbing{false};
     std::atomic<bool>                      m_bTriggerMode{false};
     std::atomic<quint64>                   m_nFrameId{0};
+    QStringList                            m_lstFiles;         // 20260903 ZJH open 时扫一次，自然序；只在控制线程写，产帧线程只读
+    std::atomic<int>                       m_nNextIndex{0};    // 下一张的下标
+    std::atomic<quint64>                   m_nPartNo{0};
+    std::atomic<bool>                      m_bFolderDone{false};
+    QSet<int>                              m_setSizeWarned;    // 20260903 ZJH 尺寸不符只警告一次（产帧线程独占）
+    bool produceFromFolder(foundation::ByteBlock* pBlock, RawFrame* pRaw);   // 20260903 ZJH 工作线程：读下一张进块；返回 false 表示这轮不出帧（块已归还）
+    static QStringList scanFolder(const QString& strFolder, QString* pErr);
 };
 
 }

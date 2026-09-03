@@ -4,8 +4,10 @@
 #include "FrameQueue.h"
 #include "HalconEngine.h"
 #include "SimCamera.h"
+#include <QDir>
 #include <QMutex>
 #include <QThread>
+#include <QUuid>
 #include <atomic>
 #include <vector>
 
@@ -214,4 +216,91 @@ TEST_CASE("HalconEngine: 初始化一次、版本串与 Hlong 8 字节") {
     CHECK(HalconEngine::versionString() == "26.5");
     CHECK(sizeof(Hlong) == 8);
     CHECK(HalconEngine::setThreadNum(2, &strErr));
+}
+
+namespace {
+// 20260903 ZJH 回放用例的临时图目录：三张 64×48 灰度 PNG（名字故意 1/2/10，考自然序）+ 一张 32×32（尺寸不符要跳过）
+struct FolderGuard { QString strDir; ~FolderGuard() { QDir(strDir).removeRecursively(); } };
+QString makeImageFolder() {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_simfolder_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    const int nGray[3] = {50, 100, 150};
+    const char* szName[3] = {"img_1.png", "img_2.png", "img_10.png"};
+    for (int i = 0; i < 3; ++i) {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img = img.ScaleImage(0.0, static_cast<double>(nGray[i]));   // 常量图：0 * 0 + gray
+        img.WriteImage("png", 0, (strDir + QLatin1Char('/') + QLatin1String(szName[i])).toStdString().c_str());
+    }
+    HalconCpp::HImage bad;
+    bad.GenImageConst("byte", 32, 32);
+    // 20260903 ZJH 命名 img_bad 而非 bad_5：自然序按字符比较，'b' < 'i'，若叫 bad_5.png 会排在 img_1 前面，
+    // 变成 m_lstFiles.first()、把回放尺寸定成 32×32，img_1/2/10 反倒成了「尺寸不符」——起名 img_ 前缀且首字符是字母（非数字），
+    // 保证在 img_1/img_2/img_10 之后（QCollator：同前缀下数字段先于字母段），不动摇 open() 用第一张图定图幅的设计
+    bad.WriteImage("png", 0, (strDir + QStringLiteral("/img_bad.png")).toStdString().c_str());
+    return strDir;
+}
+struct Seen { QMutex mutex; std::vector<std::pair<quint64, int>> vec; };   // (件号, 左上角灰度)
+ICamera::FrameHandler collectInto(Seen& seen, SimCamera& cam) {
+    return [&seen, &cam](const RawFrame& raw) {
+        { QMutexLocker l(&seen.mutex); seen.vec.push_back({raw.nPartNo, static_cast<int>(raw.pBlock->pData[0])}); }
+        cam.pool()->release(raw.pBlock);   // 20260903 ZJH 不建 Frame，直接归还
+    };
+}
+size_t seenCount(Seen& s) { QMutexLocker l(&s.mutex); return s.vec.size(); }
+}
+
+TEST_CASE("SimCamera: 文件夹回放——自然序、件号递增、尺寸不符跳过、循环/停流、软触发逐张") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const QString strDir = makeImageFolder();
+    FolderGuard guard{strDir};
+    SimCameraConfig cfg;
+    cfg.strName = "SimF"; cfg.dFps = 100.0; cfg.nPoolBlocks = 4;
+    cfg.strFolder = strDir;                                           // 20260903 ZJH 尺寸由第一张图决定，cfg 的 640×480 会被覆盖
+    SimCamera cam(cfg);
+    QString strErr;
+    REQUIRE(cam.open("SimF", &strErr));
+    CHECK(cam.fileCount() == 4);                                       // 扫描收了 4 个文件，尺寸不符的在产帧时跳过
+    Seen seen;
+    REQUIRE(cam.startGrab(collectInto(seen, cam), &strErr));
+    for (int i = 0; i < 100 && seenCount(seen) < 7; ++i) QThread::msleep(10);
+    cam.stopGrab();
+    REQUIRE(seenCount(seen) >= 7);
+    {
+        QMutexLocker l(&seen.mutex);
+        // 20260903 ZJH 顺序 1,2,10 → 灰度 50,100,150，img_bad 被跳过，然后循环
+        CHECK(seen.vec[0].second == 50);
+        CHECK(seen.vec[1].second == 100);
+        CHECK(seen.vec[2].second == 150);
+        CHECK(seen.vec[3].second == 50);
+        for (size_t i = 0; i < seen.vec.size(); ++i) CHECK(seen.vec[i].first == i + 1);   // 件号 1 起单调，跨循环不回绕
+    }
+    // 20260903 ZJH 不循环：放完就不再产帧（线程照常喂狗），folderDone 为真
+    REQUIRE(cam.setFeature("Loop", false, &strErr));
+    REQUIRE(cam.setFeature("StartIndex", 0, &strErr));
+    Seen once;
+    REQUIRE(cam.startGrab(collectInto(once, cam), &strErr));
+    for (int i = 0; i < 60; ++i) QThread::msleep(10);
+    cam.stopGrab();
+    CHECK(seenCount(once) == 3);
+    CHECK(cam.folderDone());
+    // 20260903 ZJH 软触发：每触发出下一张
+    REQUIRE(cam.setFeature("Loop", true, &strErr));
+    REQUIRE(cam.setFeature("TriggerMode", "On", &strErr));
+    Seen trig;
+    REQUIRE(cam.startGrab(collectInto(trig, cam), &strErr));
+    QThread::msleep(50);
+    CHECK(seenCount(trig) == 0);
+    REQUIRE(cam.softTrigger());
+    for (int i = 0; i < 50 && seenCount(trig) < 1; ++i) QThread::msleep(10);
+    REQUIRE(cam.softTrigger());
+    for (int i = 0; i < 50 && seenCount(trig) < 2; ++i) QThread::msleep(10);
+    cam.stopGrab();
+    REQUIRE(seenCount(trig) == 2);
+    { QMutexLocker l(&trig.mutex); CHECK(trig.vec[0].second == 50); CHECK(trig.vec[1].second == 100); }
+    // 20260903 ZJH 空目录 / 不存在的目录：open 失败并报路径
+    SimCameraConfig bad = cfg; bad.strName = "SimG"; bad.strFolder = strDir + QStringLiteral("/nope");
+    SimCamera camBad(bad);
+    CHECK_FALSE(camBad.open("SimG", &strErr));
+    CHECK(strErr.contains("nope"));
 }

@@ -2,7 +2,12 @@
 #include "Clock.h"
 #include "FrameBuilder.h"
 #include "Logger.h"
+#include "PathExpand.h"
+#include <QCollator>
+#include <QDir>
+#include <QFileInfo>
 #include <QTimer>
+#include <algorithm>
 #include <cstring>
 
 namespace quartz::vision {
@@ -40,9 +45,40 @@ QVector<CameraInfo> SimCamera::enumerate() {
     return {CameraInfo{m_cfg.strName, QStringLiteral("SimCamera"), brand()}};
 }
 
+QStringList SimCamera::scanFolder(const QString& strFolder, QString* pErr) {
+    const QString strDir = abi::expandEnv(strFolder);
+    QDir dir(strDir);
+    if (!dir.exists()) { if (pErr) *pErr = QStringLiteral("回放目录不存在：%1").arg(strDir); return {}; }
+    QStringList lst = dir.entryList({QStringLiteral("*.png"), QStringLiteral("*.bmp"), QStringLiteral("*.tif"), QStringLiteral("*.tiff"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg")}, QDir::Files);
+    if (lst.isEmpty()) { if (pErr) *pErr = QStringLiteral("回放目录里没有图片：%1").arg(strDir); return {}; }
+    // 20260903 ZJH 自然序：img_2 排在 img_10 前面，与人看文件夹的顺序一致（QCollator numeric）
+    QCollator collator;
+    collator.setNumericMode(true);
+    std::sort(lst.begin(), lst.end(), [&collator](const QString& a, const QString& b) { return collator.compare(a, b) < 0; });
+    for (QString& s : lst) s = dir.absoluteFilePath(s);
+    return lst;
+}
+
 bool SimCamera::open(const QString& strSerial, QString* pErr) {
     if (strSerial != m_cfg.strName) { if (pErr) *pErr = QStringLiteral("no such camera: %1").arg(strSerial); return false; }
     if (m_bOpen.load()) return true;
+    if (!m_cfg.strFolder.isEmpty()) {
+        // 20260903 ZJH 回放模式：先扫目录、用第一张图定图幅，池按它 init；第一张读不出来就当目录坏了
+        m_lstFiles = scanFolder(m_cfg.strFolder, pErr);
+        if (m_lstFiles.isEmpty()) return false;
+        try {
+            HalconCpp::HImage first;
+            first.ReadImage(m_lstFiles.first().toStdString().c_str());
+            m_cfg.nWidth = static_cast<int>(first.Width());
+            m_cfg.nHeight = static_cast<int>(first.Height());
+        } catch (HalconCpp::HException& e) {
+            if (pErr) *pErr = QStringLiteral("读第一张图失败 %1：%2").arg(m_lstFiles.first(), QString::fromUtf8(e.ErrorMessage().Text()));
+            return false;
+        }
+        m_nNextIndex.store(m_cfg.nStartIndex < 0 || m_cfg.nStartIndex >= m_lstFiles.size() ? 0 : m_cfg.nStartIndex);
+        m_bFolderDone.store(false);
+        QZ_LOGI("SimCamera", QStringLiteral("%1 回放 %2 张，%3x%4，loop=%5").arg(m_cfg.strName).arg(m_lstFiles.size()).arg(m_cfg.nWidth).arg(m_cfg.nHeight).arg(m_cfg.bLoop));
+    }
     // 20260903 ZJH 池只能 init 一次；关了再开复用同一个池
     if (m_pPool->stats().nTotal == 0 && !m_pPool->init(static_cast<size_t>(m_cfg.nWidth) * static_cast<size_t>(m_cfg.nHeight), m_cfg.nPoolBlocks, pErr)) return false;
     m_bOpen.store(true);
@@ -63,6 +99,28 @@ bool SimCamera::setFeature(const QString& strName, const QVariant& v, QString* p
         if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("Fps cannot change while grabbing"); return false; }
         m_cfg.dFps = v.toDouble();
         return true;
+    } else if (strName == QStringLiteral("Folder")) {
+        if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("Folder cannot change while grabbing"); return false; }
+        m_cfg.strFolder = v.toString();
+        QStringList lst = scanFolder(m_cfg.strFolder, pErr);   // 20260903 ZJH 改目录立刻重扫，坏路径当场报
+        if (lst.isEmpty()) return false;
+        m_lstFiles = lst;
+        m_nNextIndex.store(0);
+        m_bFolderDone.store(false);
+        return true;
+    } else if (strName == QStringLiteral("Loop")) {
+        if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("Loop cannot change while grabbing"); return false; }
+        m_cfg.bLoop = v.toBool();
+        m_bFolderDone.store(false);
+        return true;
+    } else if (strName == QStringLiteral("StartIndex")) {
+        if (m_bGrabbing.load()) { if (pErr) *pErr = QStringLiteral("StartIndex cannot change while grabbing"); return false; }
+        const int n = v.toInt();
+        if (n < 0 || (m_lstFiles.size() > 0 && n >= m_lstFiles.size())) { if (pErr) *pErr = QStringLiteral("StartIndex out of range"); return false; }
+        m_cfg.nStartIndex = n;
+        m_nNextIndex.store(n);
+        m_bFolderDone.store(false);
+        return true;
     } else if (strName != QStringLiteral("ExposureTime") && strName != QStringLiteral("Gain")) {
         if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName);
         return false;
@@ -75,6 +133,9 @@ bool SimCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr
     QMutexLocker locker(&m_mutex);
     if (strName == QStringLiteral("TriggerMode")) { if (pOut) *pOut = m_bTriggerMode.load() ? QStringLiteral("On") : QStringLiteral("Off"); return true; }
     if (strName == QStringLiteral("Fps")) { if (pOut) *pOut = m_cfg.dFps; return true; }
+    if (strName == QStringLiteral("Folder")) { if (pOut) *pOut = m_cfg.strFolder; return true; }
+    if (strName == QStringLiteral("Loop")) { if (pOut) *pOut = m_cfg.bLoop; return true; }
+    if (strName == QStringLiteral("StartIndex")) { if (pOut) *pOut = m_cfg.nStartIndex; return true; }
     if (!m_mapFeatures.contains(strName)) { if (pErr) *pErr = QStringLiteral("unknown feature: %1").arg(strName); return false; }
     if (pOut) *pOut = m_mapFeatures.value(strName);
     return true;
@@ -105,7 +166,8 @@ bool SimCamera::startGrab(FrameHandler handler, QString* pErr) {
     }
     // 20260903 ZJH m_pHost 的赋值也在锁内（终审 I3）：softTrigger 可能同时在别的线程读它
     { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }
-    QZ_LOGI("SimCamera", QStringLiteral("%1 grabbing at %2 fps, %3x%4").arg(m_cfg.strName).arg(dFps).arg(m_cfg.nWidth).arg(m_cfg.nHeight));
+    QZ_LOGI("SimCamera", QStringLiteral("%1 grabbing at %2 fps, %3x%4, %5").arg(m_cfg.strName).arg(dFps).arg(m_cfg.nWidth).arg(m_cfg.nHeight)
+                .arg(m_cfg.strFolder.isEmpty() ? QStringLiteral("synthetic") : QStringLiteral("folder")));
     return true;
 }
 
@@ -136,21 +198,65 @@ bool SimCamera::softTrigger() {
     return pHost->invoke([this] { produce(); });
 }
 
+bool SimCamera::produceFromFolder(foundation::ByteBlock* pBlock, RawFrame* pRaw) {
+    // 20260903 ZJH 工作线程独占本函数：m_lstFiles 在 open/setFeature（停流时）写、这里只读；尺寸不符的文件跳过并只警告一次；
+    // 连续跳过一整轮说明没有一张能用，退出避免死循环
+    for (int nTried = 0; nTried < m_lstFiles.size(); ++nTried) {
+        int nIdx = m_nNextIndex.load();
+        if (nIdx >= m_lstFiles.size()) {
+            if (!m_cfg.bLoop) {
+                if (!m_bFolderDone.exchange(true)) QZ_LOGI("SimCamera", QStringLiteral("%1 回放结束（不循环）").arg(m_cfg.strName));
+                m_pPool->release(pBlock);
+                return false;   // 20260903 ZJH 只停产帧不停线程：工作线程不能 join 自己，stopGrab 归控制线程
+            }
+            nIdx = 0;
+        }
+        m_nNextIndex.store(nIdx + 1);
+        try {
+            HalconCpp::HImage img;
+            img.ReadImage(m_lstFiles[nIdx].toStdString().c_str());
+            if (img.CountChannels() > 1) img = img.Rgb1ToGray();
+            HalconCpp::HString strType;
+            Hlong nW = 0, nH = 0;
+            img.GetImagePointer1(&strType, &nW, &nH);
+            if (std::string(strType.Text()) != "byte") img = img.ConvertImageType("byte");
+            if (nW != m_cfg.nWidth || nH != m_cfg.nHeight) {
+                if (!m_setSizeWarned.contains(nIdx)) { m_setSizeWarned.insert(nIdx); QZ_LOGW("SimCamera", QStringLiteral("%1 跳过尺寸不符的 %2（%3x%4，期望 %5x%6）").arg(m_cfg.strName, m_lstFiles[nIdx]).arg(nW).arg(nH).arg(m_cfg.nWidth).arg(m_cfg.nHeight)); }
+                continue;
+            }
+            void* pSrc = img.GetImagePointer1(&strType, &nW, &nH);
+            std::memcpy(pBlock->pData, pSrc, static_cast<size_t>(nW) * static_cast<size_t>(nH));   // 20260903 ZJH 一次拷贝进池块，与真相机 SDK 回调同形
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("SimCamera", QStringLiteral("%1 读图失败 %2：%3").arg(m_cfg.strName, m_lstFiles[nIdx], QString::fromUtf8(e.ErrorMessage().Text())));
+            continue;
+        }
+        pRaw->nPartNo = m_nPartNo.fetch_add(1) + 1;
+        return true;
+    }
+    m_pPool->release(pBlock);
+    return false;
+}
+
 void SimCamera::produce() {
     foundation::ByteBlock* pBlock = m_pPool->acquire();
     if (!pBlock) return;   // 20260903 ZJH 池空即丢帧，池的 nFailed 就是丢帧数（spec §4.3），绝不等
-    const quint64 nId = m_nFrameId.fetch_add(1) + 1;
     const int nW = m_cfg.nWidth, nH = m_cfg.nHeight;
-    quint8* pPixels = pBlock->pData;
-    // 20260903 ZJH 图案：每行灰度 = 行号 * 255 / 高（行渐变），再画一条随帧号右移的 16 像素白竖条，肉眼能看出顺序
-    const int nBarX = static_cast<int>((nId * 8) % static_cast<quint64>(nW));
-    for (int y = 0; y < nH; ++y) {
-        std::memset(pPixels + static_cast<size_t>(y) * static_cast<size_t>(nW), static_cast<int>(y * 255 / (nH > 1 ? nH - 1 : 1)), static_cast<size_t>(nW));
-        for (int x = nBarX; x < nBarX + 16 && x < nW; ++x) pPixels[static_cast<size_t>(y) * static_cast<size_t>(nW) + static_cast<size_t>(x)] = 255;
-    }
     RawFrame raw;
     raw.pBlock = pBlock; raw.nWidth = nW; raw.nHeight = nH; raw.nChannels = 1;
-    raw.nFrameId = nId; raw.nTsUs = foundation::nowUs();
+    if (!m_lstFiles.isEmpty()) {
+        if (!produceFromFolder(pBlock, &raw)) return;   // 块已在里面归还
+    } else {
+        quint8* pPixels = pBlock->pData;
+        const quint64 nIdForBar = m_nFrameId.load() + 1;
+        // 20260903 ZJH 图案：每行灰度 = 行号 * 255 / 高（行渐变），再画一条随帧号右移的 16 像素白竖条，肉眼能看出顺序
+        const int nBarX = static_cast<int>((nIdForBar * 8) % static_cast<quint64>(nW));
+        for (int y = 0; y < nH; ++y) {
+            std::memset(pPixels + static_cast<size_t>(y) * static_cast<size_t>(nW), static_cast<int>(y * 255 / (nH > 1 ? nH - 1 : 1)), static_cast<size_t>(nW));
+            for (int x = nBarX; x < nBarX + 16 && x < nW; ++x) pPixels[static_cast<size_t>(y) * static_cast<size_t>(nW) + static_cast<size_t>(x)] = 255;
+        }
+    }
+    raw.nFrameId = m_nFrameId.fetch_add(1) + 1;
+    raw.nTsUs = foundation::nowUs();
     FrameHandler handler;
     { QMutexLocker locker(&m_mutex); handler = m_handler; }
     if (handler) handler(raw);

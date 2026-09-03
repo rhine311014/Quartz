@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 19:33 - S1-a Task 3：SimCamera 文件夹回放
+- **修改文件**: `src/03相机/SimCamera.h`, `src/03相机/SimCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/tests/TestSimCamera.cpp`
+- **修改类型**: 修改
+- **修改内容**: strFolder/bLoop/nStartIndex 与 Folder/Loop/StartIndex 特征；open 扫目录自然序、第一张定图幅；产帧线程逐张 read_image → 灰度 → 池块，尺寸不符跳过只警告一次，不循环放完只停产帧；RawFrame.nPartNo 单调递增进 Frame；一个用例
+- **关联功能**: 相机（S1 设计 §4.1）
+
 ### 19:05 - S1-a Task 2：节拍预算与日志节流
 - **修改文件**: `src/01视觉内核/Station.h`, `src/01视觉内核/Station.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/abi/RunContext.h`, `src/01视觉内核/abi/ToolContext.h`, `src/01视觉内核/LogThrottle.h`, `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/00模板/TemplateTool.cpp`, `src/tests/TestFlowEngine.cpp`, `src/tests/TestStationRunner.cpp`
 - **修改类型**: 新增 / 修改

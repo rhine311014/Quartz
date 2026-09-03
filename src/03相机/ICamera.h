@@ -15,6 +15,7 @@ struct RawFrame {
     int     nWidth = 0, nHeight = 0, nChannels = 1;
     quint64 nFrameId = 0;
     qint64  nTsUs = 0;
+    quint64 nPartNo = 0;   // 20260903 ZJH S1：文件夹回放时 1 起单调递增（一张图一件），合成图/真相机为 0 = 未知（件号归 S3 通信层）
 };
 
 // 20260903 ZJH 线程契约（终审 I3、建议 8）——所有实现都按这条写，所有调用方都按这条用：

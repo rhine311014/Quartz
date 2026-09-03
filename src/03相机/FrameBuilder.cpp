@@ -73,6 +73,7 @@ abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::
         return nullptr;
     }
     pFrame->nFrameId   = raw.nFrameId;
+    pFrame->nPartNo    = raw.nPartNo;   // 20260903 ZJH S1 文件夹回放：件号随 RawFrame 带进 Frame，合成图/真相机仍为 0
     pFrame->nTsUs      = raw.nTsUs;
     pFrame->strCamera  = strCamera;
     pFrame->source     = source;
