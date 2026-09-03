@@ -40,6 +40,9 @@ qrc_*.cpp
 # 20260902 ZJH 打包产物，含 HALCON 运行时，绝不入库
 /dist/
 
+# 20260903 ZJH S1：训练出来的 .shm 与参考图副本不入库（Task 9 裁定，见 recipes/default.json 的 modelFile）
+/recipes/assets/
+
 # 20260902 ZJH 运行期日志与崩溃转储
 /logs/
 

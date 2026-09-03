@@ -9,7 +9,7 @@
 
 namespace quartz::vision {
 namespace {
-const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("comm"), QStringLiteral("assets")};
+const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("assets")};
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -26,6 +26,7 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
         }
         stations.push_back(def);
     }
+    cameras = o.value(QStringLiteral("cameras")).toObject();
     comm = o.value(QStringLiteral("comm")).toObject();
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
@@ -41,6 +42,7 @@ QJsonObject Solution::toJson() const {
     QJsonArray arr;
     for (const StationDef& def : stations) arr.push_back(def.toJson());
     o.insert(QStringLiteral("stations"), arr);
+    o.insert(QStringLiteral("cameras"), cameras);
     o.insert(QStringLiteral("comm"), comm);
     o.insert(QStringLiteral("assets"), assets);
     return o;

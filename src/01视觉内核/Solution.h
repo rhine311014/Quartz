@@ -22,6 +22,9 @@ public:
     int                 nVersion = 1;
     QString             strName;
     QVector<StationDef> stations;
+    // 20260903 ZJH S1：相机段（设计 §3.6 / §4.1），相机名 → {folder, loop, fps, width, height, startIndex, poolBlocks}，键都可选；
+    // 装配器按它配每台 SimCamera，缺的键用命令行/缺省模板补。S2 真相机时再加品牌与序列号
+    QJsonObject         cameras;
     QJsonObject         comm;      // 20260903 ZJH S3 才解释，现在原样存
     QJsonObject         assets;    // 20260903 ZJH S1 才解释，现在原样存
     QJsonObject         extra;

@@ -94,3 +94,34 @@ TEST_CASE("Headless: 参数非法退出码 1 并给原因") {
     CHECK(r.strOut.contains("usage error"));
     CHECK(r.strOut.contains("--fps"));
 }
+
+TEST_CASE("Headless: 缺省方案 brake_disk 回放五算子链，20 条记录全部通过") {
+    REQUIRE(QFile::exists(quartzExe()));
+    const QString strExamples = qEnvironmentVariable("HALCONEXAMPLES");
+    if (strExamples.isEmpty() || !QDir(strExamples + QStringLiteral("/images/brake_disk")).exists()) {
+        MESSAGE("skipped: HALCONEXAMPLES 未设置或没有 images/brake_disk");   // 20260903 ZJH 别的机器上没有示例图：跳过并说明，不算失败
+        CHECK(true);
+        return;
+    }
+    const QString strRoot = tempRoot("brake");
+    RootGuard guard{strRoot};
+    REQUIRE(QDir().mkpath(strRoot + QStringLiteral("/plugins/tools")));
+    REQUIRE(QDir().mkpath(strRoot + QStringLiteral("/recipes")));
+    const QString strBin = QCoreApplication::applicationDirPath();
+    for (const char* szDll : {"quartz_tool_imagesource.dll", "quartz_tool_shapematch.dll", "quartz_tool_findcircle.dll", "quartz_tool_caliper.dll", "quartz_tool_judge.dll"}) {
+        REQUIRE(QFile::copy(strBin + QStringLiteral("/plugins/tools/") + QLatin1String(szDll), strRoot + QStringLiteral("/plugins/tools/") + QLatin1String(szDll)));
+    }
+    REQUIRE(QFile::copy(strBin + QStringLiteral("/recipes/default.json"), strRoot + QStringLiteral("/recipes/default.json")));   // 构建目录里的缺省方案
+    const Run r = runHeadless({"--headless", "--frames", "20", "--fps", "20", "--root", strRoot});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains("plugins: loaded=5 skipped=0"));
+    CHECK(r.strOut.contains("solution=刹车盘示例 stations=1"));
+    CHECK(r.strOut.contains("station 工位1 trigger=Continuous nodes=5"));
+    CHECK(r.strOut.contains("records=20 target=20"));
+    CHECK(r.strOut.contains(" pass=20 "));                          // 20260903 ZJH 判定口径：五节点链 20 张全通过
+    CHECK(r.strOut.contains("node 工位1/形状匹配 avgUs="));
+    CHECK(r.strOut.contains("node 工位1/判定 avgUs="));
+    CHECK(r.strOut.contains("result=ok"));
+    CHECK(QFile::exists(strRoot + QStringLiteral("/recipes/assets/工位1/形状匹配.shm")));   // 首次装配训练出来的模型
+}

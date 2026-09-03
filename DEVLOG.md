@@ -2,6 +2,12 @@
 
 ## [2026-09-03]
 
+### 23:39 - S1-a Task 9：方案相机段与缺省方案端到端
+- **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CMakeLists.txt`, `recipes/default.json`, `.gitignore`, `README.md`, `src/tests/TestSolution.cpp`, `src/tests/TestHeadless.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 方案 cameras 段（相机名 → 回放目录/帧率/循环等）；装配器按方案配 SimCamera，目录不存在退回合成图；缺省方案 brake_disk 五算子链入库并随构建拷到 recipes/；无头 brake_disk 端到端用例（HALCONEXAMPLES 缺失跳过）；README pass= 说明
+- **关联功能**: 方案与装配（S1 设计 §3.6、§4.1、§7.1）
+
 ### 22:40 - S1-a Task 8：卡尺与找圆算子
 - **修改文件**: `src/06检测工具/03卡尺/*`, `src/06检测工具/04找圆/*`, `src/06检测工具/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestCaliper.cpp`, `src/tests/TestFindCircle.cpp`
 - **修改类型**: 新增 / 修改

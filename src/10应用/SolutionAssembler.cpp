@@ -1,6 +1,9 @@
 #include "SolutionAssembler.h"
 #include "FrameBuilder.h"
 #include "Logger.h"
+#include "PathExpand.h"
+#include <QDir>
+#include <QJsonObject>
 #include <QThread>
 
 namespace quartz::app {
@@ -71,8 +74,21 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             if (!m_mapCameras.count(strCam)) {
                 SimCameraConfig cfg = camTemplate;
                 cfg.strName = strCam;
+                // 20260903 ZJH S1：方案 cameras 段覆盖模板；回放目录不存在就退回合成图并记警告，程序照常起（设计 §7.1）
+                const QJsonObject camJson = solution.cameras.value(strCam).toObject();
+                if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = camJson.value(QStringLiteral("folder")).toString();
+                if (camJson.contains(QStringLiteral("loop"))) cfg.bLoop = camJson.value(QStringLiteral("loop")).toBool(true);
+                if (camJson.contains(QStringLiteral("fps"))) cfg.dFps = camJson.value(QStringLiteral("fps")).toDouble(cfg.dFps);
+                if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
+                if (camJson.contains(QStringLiteral("height"))) cfg.nHeight = camJson.value(QStringLiteral("height")).toInt(cfg.nHeight);
+                if (camJson.contains(QStringLiteral("startIndex"))) cfg.nStartIndex = camJson.value(QStringLiteral("startIndex")).toInt(0);
+                if (camJson.contains(QStringLiteral("poolBlocks"))) cfg.nPoolBlocks = camJson.value(QStringLiteral("poolBlocks")).toInt(cfg.nPoolBlocks);
+                if (!cfg.strFolder.isEmpty() && !QDir(abi::expandEnv(cfg.strFolder)).exists()) {
+                    QZ_LOGW("Assembler", QStringLiteral("相机 %1 的回放目录不存在（%2），退回合成图").arg(strCam, cfg.strFolder));
+                    cfg.strFolder.clear();
+                }
                 // 20260903 ZJH S1 记录持帧：界面每工位最多多持 1 帧、桥队列里还可能排着 1 帧，池按工位数加块，否则显示会把相机池占空
-                cfg.nPoolBlocks = camTemplate.nPoolBlocks + 2 * static_cast<int>(solution.stations.size());
+                cfg.nPoolBlocks = cfg.nPoolBlocks + 2 * static_cast<int>(solution.stations.size());
                 auto pCam = std::make_unique<SimCamera>(cfg);
                 QString strErr;
                 if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }

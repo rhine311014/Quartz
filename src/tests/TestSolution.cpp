@@ -51,6 +51,8 @@ TEST_CASE("Solution: load(save()) 恒等且四层未知键保留") {
     CHECK(s.stations[0].extra.value("operatorNote").toString() == "keep");
     CHECK(s.stations[0].flow.extra.value("layout").toString() == "grid");
     CHECK(s.stations[0].flow.nodes[0].extra.value("color").toString() == "red");
+    // 20260903 ZJH S1：相机段一起往返（Task 9），确认 fps/folder 存取正确、cameras 是已知键不落进 extra
+    s.cameras = QJsonObject{{"Sim1", QJsonObject{{"folder", "${HALCONEXAMPLES}/images/brake_disk"}, {"fps", 10.0}, {"loop", true}}}};
     const QString strPath = tempFile("rt");
     FileGuard guardPath{strPath};
     REQUIRE(s.save(strPath, &strErr));
@@ -60,6 +62,9 @@ TEST_CASE("Solution: load(save()) 恒等且四层未知键保留") {
     const QJsonObject o = back.toJson();
     CHECK(o.value("site").toString() == "车间A");
     CHECK(o.value("stations").toArray().at(0).toObject().value("operatorNote").toString() == "keep");
+    CHECK(back.cameras.value("Sim1").toObject().value("fps").toDouble() == doctest::Approx(10.0));
+    CHECK(back.cameras.value("Sim1").toObject().value("folder").toString() == "${HALCONEXAMPLES}/images/brake_disk");
+    CHECK_FALSE(back.extra.contains("cameras"));   // 20260903 ZJH 已是已知键，不进 extra
 }
 
 TEST_CASE("Solution: setParam 校验修正回显、拒绝未知工位/节点/键、回调与脏标记") {

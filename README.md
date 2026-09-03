@@ -92,6 +92,16 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。
 
+统计行示例（`recipes/default.json` 的刹车盘五算子链，`--frames 20 --fps 20`）：
+
+```
+station 工位1 runs=20 ok=20 pass=20 notOk=0 aborted=0 timeouts=0 avgUs=6303 pushed=20 popped=20 dropped=0 expired=0 peak=1
+node 工位1/判定 avgUs=135 notOk=0
+node 工位1/形状匹配 avgUs=3803 notOk=0
+```
+
+`pass=` 是判定算子/各节点 AND 的通过数，`ok=` 是引擎「全部节点 Ok」的数——两者口径不同：一个节点抛异常/超时会让 `ok` 减少，但只有判定算子判不合格（或它的上游节点判不合格）才会让 `pass` 减少。
+
 底座的 `Logger` 与 `Watchdog` 单例故意泄漏、永不析构（析构顺序由首次调用决定，崩溃处理器与巡检线程可能在静态析构期还在用它们），所以进程退出前必须显式调一次 `quartz::foundation::shutdownFoundation()`：顺序是崩溃守卫不停 → 工位线程由应用自己停 → 看门狗 → 日志垫底（日志最后停，前面几步的停机日志才落得了盘）。
 
 ---

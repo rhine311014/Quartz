@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "刹车盘示例",
+  "cameras": {
+    "Sim1": { "folder": "${HALCONEXAMPLES}/images/brake_disk", "fps": 10, "loop": true }
+  },
+  "stations": [
+    {
+      "name": "工位1",
+      "executor": "local",
+      "cameras": ["Sim1"],
+      "trigger": { "mode": "Continuous", "timeoutMs": 500 },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": { "capacity": 4, "policy": "DropOldest", "maxAgeMs": 500 },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          { "name": "图像源", "type": "ImageSource", "params": { "toGray": true } },
+          { "name": "形状匹配", "type": "ShapeMatch", "params": {
+              "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
+              "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
+              "modelFile": "assets/工位1/形状匹配.shm",
+              "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
+              "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
+          { "name": "找圆", "type": "FindCircle", "params": {
+              "circleRoi": { "row": 243.65, "col": 277.06, "radius": 199.6 },
+              "measureLength1": 15, "measureLength2": 5, "numMeasures": 60, "threshold": 8, "transition": "all", "minScore": 0.2,
+              "diameterMin": 385, "diameterMax": 420 } },
+          { "name": "卡尺", "type": "Caliper", "params": {
+              "measureRoi": { "row": 243.65, "col": 456.06, "phi": 0, "len1": 40, "len2": 5 },
+              "sigma": 1.0, "threshold": 20, "transition": "all", "pairSelect": "widest",
+              "min": 8, "max": 50 } },
+          { "name": "判定", "type": "Judge", "params": {
+              "useNodes": "",
+              "rule1Left": "找圆.diameter", "rule1Right": "卡尺.value", "rule1Op": "diff", "rule1Min": 335, "rule1Max": 405, "rule1Name": "直径−环宽" } }
+        ],
+        "edges": [
+          { "from": "图像源", "to": "形状匹配" },
+          { "from": "形状匹配", "to": "找圆" },
+          { "from": "形状匹配", "to": "卡尺" },
+          { "from": "找圆", "to": "判定" },
+          { "from": "卡尺", "to": "判定" }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}
