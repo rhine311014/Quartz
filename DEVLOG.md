@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 03:26 - S1-b Task 2：HALCON 图像视图
+- **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 原生子窗口（WA_PaintOnScreen/WA_NativeWindow）承载 HWindow（`SetWindowParam("flush","false")` 关自动刷新防闪）、显示帧与按节点过滤的叠加图元（Polyline/Rect 用 DispPolygon 转置行列并手动闭合、Circle 用 DispCircle、Text 锚点取自 `pts[0]` 而非 dRow/dCol——Overlay.h 注释核实）、以鼠标为锚缩放/拖拽平移/双击适配、冻结只停换图不停叠加、drawing object 非阻塞画 ROI 并按形状取 HALCON 参数名（rect1: row1/column1/row2/column2；rect2: row/column/phi/length1/length2；circle: row/column/radius，本机 get_drawing_object_params 参考文档 + `.tmp_test/` 一次性探针编译运行三形状全部往返核对一致后已删除）回传按 ViewGeometry 形状约定组好的 JSON。实现期发现头文件原定的单一 `m_ptDragFrom` 字段与 `panRect` 的相对位移语义冲突——mouseMoveEvent 必须逐帧更新它才能正确增量平移，但这样 mouseReleaseEvent 再拿它判"点击 vs 拖拽"必然误判（松手前最后一帧位置天然紧贴松手点，长距离拖拽收尾也会被判成点击、误发 `viewClicked()` 收起属性抽屉），加一个新私有字段 `m_ptPressPos` 钉住按下点专供点击判定，`m_ptDragFrom` 专供逐帧增量，两者分工在头文件与实现里都写明原因
+- **关联功能**: 运行画面（S1 设计 §6.1）
+
 ### 02:41 - S1-b Task 1：视图几何与 ROI 换算
 - **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestViewGeometry.cpp`
 - **修改类型**: 新增 / 修改

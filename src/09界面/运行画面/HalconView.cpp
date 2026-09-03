@@ -1,0 +1,389 @@
+#include "HalconView.h"
+#include "Logger.h"
+#include "Overlay.h"
+#include <QMouseEvent>
+#include <QPalette>
+#include <QResizeEvent>
+#include <QShowEvent>
+#include <QWheelEvent>
+#include <cmath>
+#include <vector>
+
+namespace quartz::ui {
+
+HalconView::HalconView(QWidget* pParent)
+    : QWidget(pParent) {
+    // 20260904 ZJH 原生窗口三件套（类注释已说明为什么要原生窗口）：
+    // WA_PaintOnScreen    这块区域自己管显示内容，Qt 的合成绘制别插手——HALCON 直接画在真 HWND 上
+    // WA_NativeWindow     强制立刻分配一个真正的 HWND，showEvent 时 winId() 才能给 HWindow 当父窗口用
+    // WA_OpaquePaintEvent 告诉 Qt 这个控件自己会画满整个区域，不用先擦一遍背景色再等重绘，省一次无意义的填色
+    setAttribute(Qt::WA_PaintOnScreen);
+    setAttribute(Qt::WA_NativeWindow);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    // 20260904 ZJH 不按住按钮也要收到 mouseMoveEvent：wheelEvent 的缩放锚点等着鼠标当前位置，不能只在按下时才更新
+    setMouseTracking(true);
+    setMinimumSize(320, 240);
+    // 20260904 ZJH HALCON 窗口建成前（第一次 showEvent 之前）这块区域先垫成黑色：比 Qt 默认的系统灰更像"取景器"，
+    // 开窗失败时也不会露出刺眼的控件默认底色
+    QPalette pal = palette();
+    pal.setColor(QPalette::Window, Qt::black);
+    setPalette(pal);
+    setAutoFillBackground(true);
+}
+
+HalconView::~HalconView() {
+    // 20260904 ZJH 顺序有意义（Step 2.13）：drawing object 必须先于窗口处理。它还挂在窗口上时先 detach 再释放；
+    // 若窗口先没了，detach 会对着已失效的窗口句柄抛异常。整段包 try/catch——析构函数抛异常等于 std::terminate，
+    // 这里再危险的失败也不能向外传
+    if (m_pDrawing) {
+        try {
+            if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("析构 detach drawing object 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        } catch (...) {
+        }
+        m_pDrawing.reset();
+    }
+    m_pWindow.reset();
+}
+
+void HalconView::showRecord(const RecordView& view) {
+    // 20260904 ZJH 显示包无论冻结与否都换新——冻结只冻底图，判定结果照样跟着新一轮走：操作员能一边盯着冻住的
+    // 图看细节，一边看最新的合格/不合格状态更新（叠加色、检查项）
+    m_pDisplay = view.pDisplay;
+    // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；
+    // 冻结时也不换图：用户手动定住的这帧不该被新数据打断
+    if (!m_bFrozen && view.pFrame) {
+        m_pFrame = view.pFrame;
+        try {
+            // 20260904 ZJH HImage::Width()/Height() 返回 HTuple（单元素），.L() 取第一个元素的整数值；
+            // 图幅正常时不会抛，但帧数据万一异常（理论上不该发生），这里兜一下，别让 showRecord 直接崩出去
+            const int nW = static_cast<int>(m_pFrame->hoImage.Width().L());
+            const int nH = static_cast<int>(m_pFrame->hoImage.Height().L());
+            if (nW != m_nImgW || nH != m_nImgH) {
+                // 20260904 ZJH 图幅变了（换方案、换相机分辨率）：旧的可视矩形是按老图幅算的，直接沿用会错位
+                // 或露黑边，重新以新图幅居中适配；fitToWindow() 内部会调 redraw()，下面不用再画一次
+                m_nImgW = nW;
+                m_nImgH = nH;
+                fitToWindow();
+                return;
+            }
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("读取帧尺寸失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
+    }
+    redraw();
+}
+
+void HalconView::setNodeFilter(const QString& strNode) {
+    // 20260904 ZJH 立刻重画：切换选中节点时叠加图元的过滤要马上反映，不等下一帧——工位可能已经停了，下一帧
+    // 遥遥无期，用户点了节点树没反应会以为是卡住了
+    m_strNodeFilter = strNode;
+    redraw();
+}
+
+void HalconView::setFrozen(bool bFrozen) {
+    // 20260904 ZJH 单纯翻标志位：画面此刻不变——冻结不影响已经显示的这帧，只影响下一次 showRecord 要不要换
+    // 底图；这里不主动 redraw()，没有新数据也没什么可重画的
+    m_bFrozen = bFrozen;
+}
+
+void HalconView::fitToWindow() {
+    // 20260904 ZJH 图幅为 0（还没收到过带尺寸的帧）时 fitRect 内部的除零保护会直接返回全零矩形——那样的矩形
+    // 毫无意义，也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口
+    if (m_nImgW <= 0 || m_nImgH <= 0) return;
+    m_part = fitRect(m_nImgW, m_nImgH, width(), height());
+    m_bPartValid = true;
+    redraw();
+}
+
+void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiInit) {
+    // 20260904 ZJH 已经在编辑另一个 ROI：先按"取消"结束上一个，不留悬挂的 drawing object，也不让两个 ROI
+    // 编辑叠在一起（画面上会出现两套手柄，谁都拖不清楚）
+    if (m_pDrawing) endRoiEdit(false);
+    if (!m_pWindow) {
+        // 20260904 ZJH 没窗口没法挂 drawing object（开窗失败，或还没到第一次 showEvent）：视为取消，不静默吞掉
+        QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：窗口未就绪"));
+        emit roiEditCancelled();
+        return;
+    }
+    QVector<double> vecParams;
+    QString strErr;
+    // 20260904 ZJH 手写/回填的 ROI JSON 缺键就地报错，不静默补 0——ViewGeometry.h 的约定
+    if (!roiToDrawingParams(strShape, roiInit, &vecParams, &strErr)) {
+        QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：%1").arg(strErr));
+        emit roiEditCancelled();
+        return;
+    }
+    try {
+        m_pDrawing = std::make_unique<HalconCpp::HDrawingObject>();
+        // 20260904 ZJH CreateDrawingObjectRectangle1/2/Circle 是"就地构造"的成员函数而非静态工厂（HALCON 26.05
+        // 头文件确认，任务简报已核实），直接在刚 new 出来的默认对象上调；参数顺序与 roiToDrawingParams 的输出
+        // 顺序一一对应（ViewGeometry.h 注释：rect1→row1,col1,row2,col2；rect2→row,col,phi,len1,len2；circle→row,col,radius）
+        if (strShape == QStringLiteral("rect1") && vecParams.size() >= 4) {
+            m_pDrawing->CreateDrawingObjectRectangle1(vecParams[0], vecParams[1], vecParams[2], vecParams[3]);
+        } else if (strShape == QStringLiteral("rect2") && vecParams.size() >= 5) {
+            m_pDrawing->CreateDrawingObjectRectangle2(vecParams[0], vecParams[1], vecParams[2], vecParams[3], vecParams[4]);
+        } else if (strShape == QStringLiteral("circle") && vecParams.size() >= 3) {
+            m_pDrawing->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[2]);
+        } else {
+            // 20260904 ZJH roiToDrawingParams 只认 rect1/rect2/circle 三种且已按形状校验过键的个数，理论上
+            // 走不到这里；防御式兜底，不让半初始化的 m_pDrawing 挂到窗口上
+            m_pDrawing.reset();
+            QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：未知形状或参数不足 %1").arg(strShape));
+            emit roiEditCancelled();
+            return;
+        }
+        // 20260904 ZJH 挂到窗口上才会真正出现手柄、才能交互；非阻塞——挂完立刻返回，用户拖动由 HALCON 自己接管
+        m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+        m_bRoiEditing = true;
+        m_strRoiShape = strShape;
+    } catch (HalconCpp::HException& e) {
+        m_pDrawing.reset();
+        QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        emit roiEditCancelled();
+    }
+}
+
+void HalconView::endRoiEdit(bool bAccept) {
+    if (!m_pDrawing) return;   // 20260904 ZJH 没有正在编辑的 ROI（重复调用，或 beginRoiEdit 本身没成功过）：无事可做
+    if (bAccept) {
+        try {
+            // 20260904 ZJH GenParamName 用的是 HALCON 自己的参数名（get_drawing_object_params 参考文档核实，
+            // 报告里写了核实过程），与 roiToDrawingParams/drawingParamsToRoi 用的 JSON 键名（r1/c1/... 等）
+            // 是两套不同的名字，只靠顺序一一对应；按形状拼出对应的参数名 tuple，一次取回，不用来回调好几次
+            HalconCpp::HTuple htNames;
+            if (m_strRoiShape == QStringLiteral("rect1")) {
+                htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
+                       .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
+            } else if (m_strRoiShape == QStringLiteral("rect2")) {
+                htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                       .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
+            } else if (m_strRoiShape == QStringLiteral("circle")) {
+                htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+            }
+            if (htNames.Length() > 0) {
+                const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
+                QVector<double> vecParams;
+                // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
+                for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
+                emit roiEdited(drawingParamsToRoi(m_strRoiShape, vecParams));
+            } else {
+                // 20260904 ZJH m_strRoiShape 不是这三种已知形状之一：理论上不会——beginRoiEdit 只在三种形状之一
+                // 成功建出 drawing object 时才会置位 m_strRoiShape；防御式当取消处理，不发一个空 roi 出去
+                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：未知形状 %1").arg(m_strRoiShape));
+                emit roiEditCancelled();
+            }
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            emit roiEditCancelled();
+        }
+    } else {
+        emit roiEditCancelled();
+    }
+    try {
+        if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("endRoiEdit detach 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    m_pDrawing.reset();
+    m_bRoiEditing = false;
+    redraw();   // 20260904 ZJH ROI 手柄本身也是窗口上的图形，撤下后要重画一次，不然残影会留在屏幕上
+}
+
+void HalconView::showEvent(QShowEvent* pEvent) {
+    // 20260904 ZJH HWindow 要一个真 HWND 当父窗口；WA_NativeWindow 保证 winId() 到第一次 show 时已经是真句柄，
+    // 构造函数刚跑完那一刻 winId() 可能还没分配，所以开窗放在这里而不是构造函数里
+    ensureWindow();
+    QWidget::showEvent(pEvent);
+}
+
+void HalconView::resizeEvent(QResizeEvent* pEvent) {
+    if (m_pWindow) {
+        // 20260904 ZJH 控件本身的像素尺寸变了，先同步给 HALCON 窗口，不然它还按旧尺寸画，新露出来的边角是空的
+        m_pWindow->SetWindowExtents(0, 0, width(), height());
+        if (m_bPartValid) {
+            // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
+            // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
+            // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
+            // 它会走 SetPart 分支，不会重新触发 fitToWindow()
+            redraw();
+        } else {
+            fitToWindow();
+        }
+    }
+    QWidget::resizeEvent(pEvent);
+}
+
+void HalconView::wheelEvent(QWheelEvent* pEvent) {
+    // 20260904 ZJH 没窗口（开窗失败/还没显示过）或没帧（还没画出任何东西）时，缩放没有基准可言，忽略；
+    // 仍然 accept()，免得事件继续冒泡给父级（比如被外层容器当成普通滚动处理）
+    if (m_pWindow && m_pFrame) {
+        double dAnchorRow = 0.0, dAnchorCol = 0.0;
+        const QPointF ptPos = pEvent->position();   // 20260904 ZJH Qt6：position() 取代已弃用的 pos()，控件坐标
+        widgetToImage(m_part, width(), height(), static_cast<int>(ptPos.x()), static_cast<int>(ptPos.y()), &dAnchorRow, &dAnchorCol);
+        // 20260904 ZJH 滚轮向前（远离用户，angleDelta().y() > 0）放大：可视矩形变小，用 0.8 倍；向后缩小用
+        // 1.25 倍——两者互为近似倒数，来回滚感觉像"原路返回"
+        const double dFactor = pEvent->angleDelta().y() > 0 ? 0.8 : 1.25;
+        m_part = zoomRect(m_part, dFactor, dAnchorRow, dAnchorCol, m_nImgW, m_nImgH);
+        redraw();
+    }
+    pEvent->accept();
+}
+
+void HalconView::mousePressEvent(QMouseEvent* pEvent) {
+    // 20260904 ZJH ROI 编辑中：交互全部交给 HALCON 的 drawing object（它自己响应鼠标改手柄），本控件不能抢
+    // 事件，否则用户拖不动 ROI 手柄
+    if (!m_bRoiEditing && pEvent->button() == Qt::LeftButton) {
+        // 20260904 ZJH m_ptPressPos 全程钉住不动，只给 mouseReleaseEvent 判"这一下是点击还是拖拽"用；
+        // m_ptDragFrom 会在 mouseMoveEvent 里逐帧更新，用来算相邻两帧之间的增量位移——两者用途不同，见头文件
+        // 里 m_ptPressPos 声明处的说明
+        m_ptPressPos = pEvent->position().toPoint();
+        m_ptDragFrom = m_ptPressPos;
+        m_bDragging = true;
+    }
+    QWidget::mousePressEvent(pEvent);
+}
+
+void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
+    if (m_bDragging && m_pWindow && m_pFrame && height() > 0) {
+        const QPoint ptNow = pEvent->position().toPoint();
+        const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
+        // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10
+        // 原文），与 fitRect 保持宽高比一致的前提吻合。符号取负——鼠标往下拖，画面内容应跟着往下走（像抓着
+        // 图拖），也就是可视矩形往上（行变小的方向）挪
+        const double dScale = m_part.height() / static_cast<double>(height());
+        m_part = panRect(m_part, -ptDelta.y() * dScale, -ptDelta.x() * dScale, m_nImgW, m_nImgH);
+        m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
+        redraw();
+    }
+    QWidget::mouseMoveEvent(pEvent);
+}
+
+void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
+    if (m_bDragging) {
+        m_bDragging = false;
+        const QPoint ptNow = pEvent->position().toPoint();
+        // 20260904 ZJH 必须用按下时刻钉住的 m_ptPressPos，不能用逐帧更新的 m_ptDragFrom——鼠标是连续移动的，
+        // 松手前最后一次 mouseMoveEvent 记录的位置天然紧挨着松手位置，拿它判点击会把每一次拖拽的收尾都误判
+        // 成点击，松手后属性抽屉被 viewClicked() 意外收起（头文件里 m_ptPressPos 声明处有详细说明）
+        if ((ptNow - m_ptPressPos).manhattanLength() < 3) emit viewClicked();   // 20260904 ZJH 点空白处：MainWindow 用它收起属性抽屉
+    }
+    QWidget::mouseReleaseEvent(pEvent);
+}
+
+void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
+    fitToWindow();
+    QWidget::mouseDoubleClickEvent(pEvent);
+}
+
+void HalconView::ensureWindow() {
+    if (m_pWindow) return;   // 20260904 ZJH 已经建过：showEvent 可能触发多次（隐藏再显示），不重复开窗
+    try {
+        // 20260904 ZJH winId() 到这里才是真 HWND：WA_NativeWindow 保证 showEvent 时已分配。father window 用
+        // void* 重载（HALCON 26.05 头文件确认存在，见报告），mode "visible" 建好即可见，machine 传空串代表本机
+        m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, width(), height(),
+                                                           reinterpret_cast<void*>(winId()),
+                                                           "visible", "");
+        // 20260904 ZJH 关自动 flush：每次 Disp* 调用都立刻刷屏会闪（尤其一帧里叠加好几个图元时一项项蹦出来），
+        // 改成手动攒到 redraw() 末尾一次性 FlushBuffer()
+        m_pWindow->SetWindowParam("flush", "false");
+        // 20260904 ZJH margin：区域只画轮廓不画实心。叠加图元本来就是细线/角点，不需要整片填色挡住底图
+        m_pWindow->SetDraw("margin");
+        m_pWindow->SetLineWidth(2);
+    } catch (HalconCpp::HException& e) {
+        // 20260904 ZJH 开窗失败（极端情况，比如 HALCON 运行时没起来）：清空指针退回"没有窗口"状态，redraw()
+        // 等函数看 m_pWindow 是否为空就知道要不要跳过；原因记 tooltip 给现场肉眼看，日志走 QZ_LOGE 留痕
+        m_pWindow.reset();
+        setToolTip(QStringLiteral("HALCON 窗口创建失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        QZ_LOGE("HalconView", QStringLiteral("ensureWindow 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    } catch (...) {
+        m_pWindow.reset();
+        setToolTip(QStringLiteral("HALCON 窗口创建失败：未知异常"));
+        QZ_LOGE("HalconView", QStringLiteral("ensureWindow 失败：未知异常"));
+    }
+}
+
+void HalconView::redraw() {
+    if (!m_pWindow) return;   // 20260904 ZJH 窗口都没有：开窗失败，或还没到第一次 showEvent，什么都不做
+    try {
+        if (!m_pFrame) {
+            // 20260904 ZJH 没帧可画（方案刚启动/相机还没出第一帧/桥在途丢帧后一直没补上）：清空窗口，别留着
+            // 上一次的残影误导操作员以为还是当前帧
+            m_pWindow->ClearWindow();
+            m_pWindow->FlushBuffer();
+            return;
+        }
+        applyPart();
+        m_pWindow->DispObj(m_pFrame->hoImage);
+        drawOverlays();
+        m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：底图 + 叠加一次性呈现，不会看见半张图
+    } catch (HalconCpp::HException& e) {
+        // 20260904 ZJH 画一帧失败不该弹窗、不该崩——工位还在跑，下一帧很快又来；这里只记一条 Warn，
+        // 频繁失败靠日志本身的出现频率体现，不用额外做节流
+        QZ_LOGW("HalconView", QStringLiteral("redraw 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    } catch (...) {
+        QZ_LOGW("HalconView", QStringLiteral("redraw 失败：未知异常"));
+    }
+}
+
+void HalconView::drawOverlays() {
+    if (!m_pDisplay) return;   // 20260904 ZJH 还没收到任何显示包（刚起，第一条记录都没到）：无图元可画
+    for (const abi::OverlayItem& item : m_pDisplay->overlays) {
+        // 20260904 ZJH 节点过滤：选中某节点时只看它产的图元；空串（未选中任何节点）显示全部节点的叠加，方便整体看
+        if (!m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
+        m_pWindow->SetColor(overlayColorName(item.color));
+        switch (item.kind) {
+        case abi::OverlayKind::Polyline: {
+            if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过
+            std::vector<double> vecRow, vecCol;
+            vecRow.reserve(static_cast<size_t>(item.pts.size()));
+            vecCol.reserve(static_cast<size_t>(item.pts.size()));
+            // 20260904 ZJH pts 是 (col,row)=(x,y)（Overlay.h 注释），HALCON 要行在前列在后，这里做转置
+            for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }
+            m_pWindow->DispPolygon(HalconCpp::HTuple(vecRow.data(), static_cast<Hlong>(vecRow.size())),
+                                    HalconCpp::HTuple(vecCol.data(), static_cast<Hlong>(vecCol.size())));
+            break;
+        }
+        case abi::OverlayKind::Circle:
+            // 20260904 ZJH Circle 专用 dRow/dCol/dRadius（Overlay.h 注释），不走 pts
+            m_pWindow->DispCircle(item.dRow, item.dCol, item.dRadius);
+            break;
+        case abi::OverlayKind::Rect: {
+            if (item.pts.size() < 4) break;   // 20260904 ZJH 四角不全画不出闭合矩形，跳过
+            std::vector<double> vecRow, vecCol;
+            vecRow.reserve(5); vecCol.reserve(5);
+            for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }
+            // 20260904 ZJH DispPolygon 不会自动闭合：把第一个点再接一遍，四角连成闭合折线——比 DispRectangle1
+            // 更通用，旋转矩形（rect2 的 ROI 结果）也画得出（Step 2.6）
+            vecRow.push_back(vecRow.front());
+            vecCol.push_back(vecCol.front());
+            m_pWindow->DispPolygon(HalconCpp::HTuple(vecRow.data(), static_cast<Hlong>(vecRow.size())),
+                                    HalconCpp::HTuple(vecCol.data(), static_cast<Hlong>(vecCol.size())));
+            break;
+        }
+        case abi::OverlayKind::Text:
+            if (item.pts.isEmpty()) break;   // 20260904 ZJH 没有锚点：没法定位文字，跳过
+            // 20260904 ZJH Text 的锚点存在 pts[0]（Overlay.h 注释："Text：锚点"），不是 dRow/dCol——那两个字段
+            // 连同 dRadius 专属 Circle；四舍五入到整数像素给 SetTposition（它收 Hlong）
+            m_pWindow->SetTposition(static_cast<Hlong>(std::llround(item.pts.first().y())),
+                                     static_cast<Hlong>(std::llround(item.pts.first().x())));
+            m_pWindow->WriteString(item.strText.toUtf8().constData());
+            break;
+        }
+    }
+}
+
+void HalconView::applyPart() {
+    if (!m_bPartValid) {
+        // 20260904 ZJH 兜底：理论上走到这里之前应该已经 fit 过一次（showRecord 收到首帧即适配），但 applyPart
+        // 是私有工具函数，防它将来被别的路径先调用，仍保留这条自愈分支
+        fitToWindow();
+        return;
+    }
+    // 20260904 ZJH SetPart 收 Hlong（整数），可视矩形是 double；四舍五入而不是截断，避免长期累积的半像素漂移
+    m_pWindow->SetPart(static_cast<Hlong>(std::llround(m_part.dRow1)), static_cast<Hlong>(std::llround(m_part.dCol1)),
+                        static_cast<Hlong>(std::llround(m_part.dRow2)), static_cast<Hlong>(std::llround(m_part.dCol2)));
+}
+
+}

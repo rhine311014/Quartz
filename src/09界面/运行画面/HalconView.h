@@ -1,0 +1,80 @@
+#pragma once
+#include "RecordView.h"
+#include "ViewGeometry.h"
+#include <QPoint>
+#include <QString>
+#include <QVariantMap>
+#include <QWidget>
+#include <memory>
+#include <HalconCpp.h>
+
+namespace quartz::ui {
+
+// 20260904 ZJH 运行画面的图像视图（设计 §6.1，用户决策 6）：一个原生子窗口，直接把 HALCON 的 HWindow 画在上面，
+// 不转 QImage。为什么用原生窗口：HWindow 要一个 HWND 当父窗口，Qt 的合成绘制拿不到；代价是它不参与 Qt 的绘制栈，
+// 所以浮在它上面的按钮必须是独立的顶层无边框部件（见 MainWindow），不能是它的子部件。
+// 线程：只在主线程用。帧的所有权在 RecordView 里，本类只借出去画，不持有到下一帧之后。
+class HalconView : public QWidget {
+    Q_OBJECT
+public:
+    explicit HalconView(QWidget* pParent = nullptr);
+    ~HalconView() override;
+
+    // 20260904 ZJH 节流器每 100 ms 给一条：冻结时只更新叠加与内部状态、不换底图；view.pFrame 可能为空（桥的在途上限）
+    void showRecord(const RecordView& view);
+    void setNodeFilter(const QString& strNode);   // 空串 = 显示全部节点的图元
+    void setFrozen(bool bFrozen);
+    bool frozen() const { return m_bFrozen; }
+    abi::FramePtr currentFrame() const { return m_pFrame; }   // 训练用：把当前这张写成参考图
+    void fitToWindow();
+
+    // 20260904 ZJH ROI 编辑：非阻塞。挂一个 HALCON drawing object 到窗口上，用户拖手柄，确定时取参数发信号
+    void beginRoiEdit(const QString& strShape, const QVariantMap& roiInit);
+    void endRoiEdit(bool bAccept);
+    bool roiEditing() const { return m_bRoiEditing; }
+
+signals:
+    void roiEdited(const QVariantMap& roi);   // 20260904 ZJH 确定：携带按形状约定组好的 JSON（设计 §2.4）
+    void roiEditCancelled();
+    void viewClicked();                        // 20260904 ZJH 点空白处：MainWindow 用它收起属性抽屉
+
+protected:
+    // 20260904 ZJH 原生窗口：Qt 不替它画，这两个属性让它拿到自己的 HWND；paintEvent 不做事，重绘走 HALCON
+    QPaintEngine* paintEngine() const override { return nullptr; }
+    void showEvent(QShowEvent* pEvent) override;
+    void resizeEvent(QResizeEvent* pEvent) override;
+    void wheelEvent(QWheelEvent* pEvent) override;
+    void mousePressEvent(QMouseEvent* pEvent) override;
+    void mouseMoveEvent(QMouseEvent* pEvent) override;
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+
+private:
+    void ensureWindow();     // 20260904 ZJH 第一次 show 时建 HWindow（此前 winId() 还没有真句柄）
+    void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
+    void drawOverlays();
+    void applyPart();
+
+    std::unique_ptr<HalconCpp::HWindow>        m_pWindow;
+    std::unique_ptr<HalconCpp::HDrawingObject> m_pDrawing;
+    abi::FramePtr                              m_pFrame;
+    std::shared_ptr<const vision::DisplayPack> m_pDisplay;
+    ViewRect                                   m_part;
+    QString                                    m_strNodeFilter;
+    QString                                    m_strRoiShape;
+    QPoint                                     m_ptDragFrom;
+    // 20260904 ZJH 实现笔记（Task 2 自查发现，Step 2.10 原文只给了 m_ptDragFrom 一个点）：panRect 是相对位移
+    // 语义（每次调用把 m_part 挪一个 delta，不是挪到绝对位置），mouseMoveEvent 要拿它算「这一小步」的增量并把
+    // m_ptDragFrom 逐帧更新为当前位置，否则要么拖拽方向错乱要么位移越叠越多；但这样一来松手时 m_ptDragFrom 已经
+    // 紧挨着松手位置了（鼠标连续移动，不会瞬移），拿它判「位移 < 3 像素 = 点击」会把每一次拖拽的收尾都误判成
+    // 点击。两个用途天然冲突，必须分两个字段记：m_ptDragFrom 逐帧更新供算增量，m_ptPressPos 按下时钉住不动，
+    // 只给 mouseReleaseEvent 判点击/拖拽用（报告里详细写了这处偏离）
+    QPoint                                     m_ptPressPos;
+    int                                        m_nImgW = 0, m_nImgH = 0;
+    bool                                       m_bFrozen = false;
+    bool                                       m_bDragging = false;
+    bool                                       m_bRoiEditing = false;
+    bool                                       m_bPartValid = false;
+};
+
+}
