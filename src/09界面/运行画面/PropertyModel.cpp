@@ -3,6 +3,25 @@
 
 namespace quartz::ui {
 
+bool sameAsRowValue(const PropertyRow& row, const QVariant& value) {
+    const QVariant& varCur = row.varValue;
+    if (!varCur.isValid()) return false;   // 20260904 ZJH 这一行还没有值：谈不上"没变"，照常提交
+    switch (row.type) {
+    case abi::ParamType::Bool:   return value.toBool() == varCur.toBool();
+    case abi::ParamType::Int:    return value.toLongLong() == varCur.toLongLong();
+    // 20260904 ZJH Double 用精确相等：两边都是 QDoubleSpinBox 这一次与上一次产出的同一个 double，中间没有
+    // 累加运算，不存在需要容差的浮点误差。存量值精度高于规格 nDecimals 时（spin box 按 decimals() 取整）
+    // 两边确实不等、仍会提交一次——那是终审 I5 记的潜伏项，出货五个算子的缺省值精度都不超过各自 nDecimals；
+    // 不为一个当前不可达的场景引入"看着相等就算相等"的模糊判据
+    case abi::ParamType::Double: return value.toDouble() == varCur.toDouble();
+    case abi::ParamType::Text:   return value.toString() == varCur.toString();
+    case abi::ParamType::Enum:   return value == varCur;   // 枚举值原样存原样比，不做数值归一化
+    case abi::ParamType::Roi:    return value.toMap() == varCur.toMap();
+    case abi::ParamType::Button: return false;             // Button 从不提交值，走不到这里
+    }
+    return false;   // 20260904 ZJH switch 已覆盖全部枚举值；兜底选"不相等"= 照常提交，宁可多提交也不吞掉真编辑
+}
+
 void PropertyModel::setNode(const vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode) {
     m_strStation = strStation;
     m_strNode = strNode;

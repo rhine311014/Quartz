@@ -58,7 +58,9 @@ private:
     // （每工位 ≤10 次/秒）末尾用无超时的 showMessage 重刷整条状态栏，QStatusBar 的临时消息立刻被顶掉。
     // 改成把提示连同截止时刻记进成员，由 updateStatusBar() 每次拼串时追加，到点自然消失
     void showStickyHint(const QString& strText, int nMs);
-    bool trainCurrentNode(QString* pErr);   // 20260904 ZJH 把当前帧写成参考图并递增 trainRequest（设计 §6.4）
+    // 20260904 ZJH 把当前帧写成参考图并递增 trainRequest（设计 §6.4）。pRefPath 出参回传写出去的参考图
+    // 绝对路径（终审 I1：成功弹框要点名到文件，光说"成功了"操作员还得自己去文件管理器里翻）
+    bool trainCurrentNode(QString* pErr, QString* pRefPath = nullptr);
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;

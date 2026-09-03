@@ -325,12 +325,22 @@ void MainWindow::onDrawerButton(const QString& strKey) {
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
     if (strKey != QStringLiteral("train")) return;
     QString strErr;
-    if (!trainCurrentNode(&strErr)) {
+    QString strRefPath;
+    if (!trainCurrentNode(&strErr, &strRefPath)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+        return;
     }
+    // 20260904 ZJH 终审 I1：成功也必须弹框。原实现只往状态栏写一句 5 秒临时消息，而 updateStatusBar() 在
+    // 每一条 onFlushed（每工位 ≤10 次/秒）末尾用无超时的 showMessage 重刷整条状态栏，那句「已训练」平均
+    // 活不过 100 ms——操作员点完训练看不到任何反应，只能去文件管理器里翻 .ref.png 存没存出来。
+    // 文案措辞也要准：两次 setParam 成功只代表「参数进了方案」，真正的 create_shape_model 在工位线程的
+    // applyParams 里异步执行（设计 §3.2），此刻还没发生，不能说成"已建模"
+    QMessageBox::information(this, QStringLiteral("Quartz"),
+                             QStringLiteral("已保存参考图并提交训练请求：\n%1\n\n建模在下一轮由工位线程执行，"
+                                            "请看窄栏该节点的颜色确认结果。").arg(strRefPath));
 }
 
-bool MainWindow::trainCurrentNode(QString* pErr) {
+bool MainWindow::trainCurrentNode(QString* pErr, QString* pRefPath) {
     // 20260904 ZJH 训练链只对"抽屉当前正看着的节点"生效——训练按钮就长在这个节点的参数树里，天然对应
     // m_pDrawer 此刻的 station()/node()，不需要另外记一份"正在训练哪个节点"
     const QString strStation = m_pDrawer->station();
@@ -412,7 +422,11 @@ bool MainWindow::trainCurrentNode(QString* pErr) {
     // 20260904 ZJH 两次提交都成功：抽屉里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值（PropertyModel
     // 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍，摘要文字才会更新
     m_pDrawer->refresh();
-    statusBar()->showMessage(m_strStatusBase + QStringLiteral(" | 已训练 %1/%2").arg(strStation, strNode), 5000);
+    // 20260904 ZJH 终审 I1：状态栏那一句留着（挂在 showStickyHint 上才活得过下一次 updateStatusBar），
+    // 但它不再是唯一的反馈渠道——真正的结果由 onDrawerButton 弹框告诉用户。把写出去的那张参考图的
+    // 绝对路径回传给调用方，弹框里点名到文件，用户不用去文件管理器里翻
+    if (pRefPath) *pRefPath = strFullPath;
+    showStickyHint(QStringLiteral(" | 已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), 5000);
     return true;
 }
 

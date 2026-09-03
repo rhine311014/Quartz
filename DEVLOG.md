@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 07:24 - 终审修复波 B：交互正确性
+- **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/PropertyDrawer.cpp`, `src/09界面/运行画面/PropertyModel.h`, `src/09界面/运行画面/PropertyModel.cpp`, `src/tests/TestPropertyModel.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 终审 I1/I3/I4/I5——① I1 训练结果改弹框反馈（成功 `QMessageBox::information` 点名参考图绝对路径并说明建模在下一轮由工位线程执行，失败仍弹 warning），状态栏那句改挂 `showStickyHint` 才活得过下一次 `updateStatusBar`；② I3 `showRecord` 冻结期间直接返回，底图与显示包一起冻住，叠加图元不再跟新帧跑到零件外面（计数与检查项表由 MainWindow 另走一路照常刷新）；③ I4 `endRoiEdit(true)` 换算出空 ROI 时当取消处理（发 `roiEditCancelled` + 一条带形状名的 Warn），不把空表提交进方案；④ I5 提交前先比值，无变化不走内核、不置脏——比较规则 `sameAsRowValue` 放进 `PropertyModel`（纯逻辑，新增一条 doctest 用例钉住七种 ParamType 的归一化比较），抽屉 `commitFromEditor` 调它
+- **关联功能**: 运行画面（S1 设计 §6.1–6.4，终审 I1/I3/I4/I5）；自动化基线 122 → 123
+
 ### 07:15 - 终审修复波 A：数据安全与选中一致性
 - **修改文件**: `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`, `src/10应用/main.cpp`
 - **修改类型**: 修改

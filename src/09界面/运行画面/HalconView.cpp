@@ -48,12 +48,17 @@ HalconView::~HalconView() {
 }
 
 void HalconView::showRecord(const RecordView& view) {
-    // 20260904 ZJH 显示包无论冻结与否都换新——冻结只冻底图，判定结果照样跟着新一轮走：操作员能一边盯着冻住的
-    // 图看细节，一边看最新的合格/不合格状态更新（叠加色、检查项）
+    // 20260904 ZJH 终审 I3：冻结期间底图与叠加**一起**冻住，直接返回。原实现只冻底图、显示包照换，于是
+    // 冻住第 3 张图、100 ms 后画上去的却是第 4 张算出来的轮廓/卡尺框/拟合圆——框明显不在零件上。
+    // 冻结是为了「把这一帧看仔细」，图元必须和这一帧同源，否则操作员看到的是一个永远对不齐的画面，
+    // 最自然的结论是「这个算子在乱量」。计数与检查项表由 MainWindow 另走一路，照常刷新（设计 §6.1
+    // 「图像停住，计数继续走」仍然成立）
+    if (m_bFrozen) return;
     m_pDisplay = view.pDisplay;
     // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；
-    // 冻结时也不换图：用户手动定住的这帧不该被新数据打断
-    if (!m_bFrozen && view.pFrame) {
+    // 保留原帧而不是清空：这一跳只是没给像素，不代表"没有图"，清了会以 10 Hz 闪黑
+    // （冻结的情况已在函数顶部返回，这里不必再判 m_bFrozen）
+    if (view.pFrame) {
         m_pFrame = view.pFrame;
         try {
             // 20260904 ZJH HImage::Width()/Height() 返回 HTuple（单元素），.L() 取第一个元素的整数值；
@@ -183,7 +188,20 @@ void HalconView::endRoiEdit(bool bAccept) {
                 QVector<double> vecParams;
                 // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
                 for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
-                emit roiEdited(drawingParamsToRoi(m_strRoiShape, vecParams));
+                // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
+                // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
+                // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
+                // 缺口，本切片不动 abi），一个字都不校验，`{}` 原样落进方案、置脏、关窗写盘，且原值已被覆盖
+                // 不可恢复。概率低（要求 GetDrawingObjectParams 返回的元素数少于请求数）× 不可逆 = 现在就堵：
+                // 换算失败当取消处理，绝不把空表当成一次有效编辑发出去
+                const QVariantMap mapRoi = drawingParamsToRoi(m_strRoiShape, vecParams);
+                if (mapRoi.isEmpty()) {
+                    QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：drawing object 参数换算得到空 ROI（形状 %1，取回 %2 个）")
+                                              .arg(m_strRoiShape).arg(vecParams.size()));
+                    emit roiEditCancelled();
+                } else {
+                    emit roiEdited(mapRoi);
+                }
             } else {
                 // 20260904 ZJH m_strRoiShape 不是这三种已知形状之一：理论上不会——beginRoiEdit 只在三种形状之一
                 // 成功建出 drawing object 时才会置位 m_strRoiShape；防御式当取消处理，不发一个空 roi 出去

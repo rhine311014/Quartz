@@ -92,3 +92,45 @@ TEST_CASE("PropertyModel: 提交走 Solution::setParam，钳制回显、拒绝�
     fake.strDependKey = QStringLiteral("不存在的键");
     CHECK(model.isVisible(fake));                                  // 20260904 ZJH 依赖键不存在时显示，别把参数藏没了
 }
+// 20260904 ZJH 终审 I5：属性抽屉在提交前用 sameAsRowValue 判「这次编辑器交上来的值到底变没变」。
+// 变了才提交，没变就不走内核——否则 Tab 穿过抽屉（编辑器失焦无条件 emit editingFinished）就会置脏，
+// 关窗自动存于是每次都重写方案文件。这条规则是纯逻辑，在这里钉住；抽屉那一侧的接线只能靠代码复核
+TEST_CASE("PropertyModel: 无变化不提交——按 ParamType 归一化比较编辑器值与当前值") {
+    PropertyRow row;
+    // 20260904 ZJH Double：spin box 产出 double，方案里存的可能是任何数值底层类型，归一化后比数值
+    row.type = ParamType::Double;
+    row.varValue = 0.5;
+    CHECK(sameAsRowValue(row, 0.5));
+    CHECK(sameAsRowValue(row, QVariant(QStringLiteral("0.5"))));   // 同一个数的另一种底层类型，仍算没变
+    CHECK_FALSE(sameAsRowValue(row, 0.6));
+    // 20260904 ZJH Int：spin box 产出 int，而方案 JSON 里读出来常是 qint64/double——直接拿 QVariant 比会
+    // 判不等，等于这个守卫没加，所以必须先归一化成整数再比
+    row.type = ParamType::Int;
+    row.varValue = QVariant(static_cast<qint64>(7));
+    CHECK(sameAsRowValue(row, 7));
+    CHECK(sameAsRowValue(row, QVariant(7.0)));
+    CHECK_FALSE(sameAsRowValue(row, 8));
+    // 20260904 ZJH Text / Bool：按各自的产出类型比
+    row.type = ParamType::Text;
+    row.varValue = QStringLiteral("a.png");
+    CHECK(sameAsRowValue(row, QStringLiteral("a.png")));
+    CHECK_FALSE(sameAsRowValue(row, QStringLiteral("b.png")));
+    row.type = ParamType::Bool;
+    row.varValue = true;
+    CHECK(sameAsRowValue(row, true));
+    CHECK_FALSE(sameAsRowValue(row, false));
+    // 20260904 ZJH Roi：整张表逐键比，任一字段变了就是变了（ROI 编辑的提交也走同一条通路）
+    row.type = ParamType::Roi;
+    row.varValue = QVariantMap{{"r1", 1.0}, {"c1", 2.0}, {"r2", 3.0}, {"c2", 4.0}};
+    CHECK(sameAsRowValue(row, QVariantMap{{"r1", 1.0}, {"c1", 2.0}, {"r2", 3.0}, {"c2", 4.0}}));
+    CHECK_FALSE(sameAsRowValue(row, QVariantMap{{"r1", 1.0}, {"c1", 2.0}, {"r2", 3.0}, {"c2", 9.0}}));
+    CHECK_FALSE(sameAsRowValue(row, QVariantMap()));   // 空表≠原值：I4 之外的第二道防线，空 ROI 不会被当成"没变"而静默吞掉
+    // 20260904 ZJH 行还没有值（模型里查不到这个键）：不能当成"没变"，否则真编辑会被吞掉
+    PropertyRow blank;
+    blank.type = ParamType::Double;
+    CHECK_FALSE(sameAsRowValue(blank, 1.0));
+    // 20260904 ZJH Button 不提交值，恒判"不相等"（走不到，兜底不吞事件）
+    row.type = ParamType::Button;
+    row.varValue = QStringLiteral("train");
+    CHECK_FALSE(sameAsRowValue(row, QStringLiteral("train")));
+}

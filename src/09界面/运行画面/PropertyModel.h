@@ -23,6 +23,18 @@ struct PropertyRow {
     QString          strRoiShape;   // 20260904 ZJH 仅 Roi 类型有效：rect1 / rect2 / circle
 };
 
+// 20260904 ZJH 终审 I5：编辑器交上来的值与这一行当前值是不是同一个值（按 ParamType 归一化后比较）。
+// 为什么需要它：QAbstractSpinBox::focusOutEvent 末尾**无条件** emit editingFinished()（Qt 源码里
+// d->pendingEmit 只挡 interpret()，不挡这条 emit），QLineEdit 在输入可接受时同样无条件发。于是把焦点从一个
+// 编辑器移到另一个——哪怕一个字符都没改——也会走一遍提交，而 Solution::setParam 不比较新旧值、一律置脏；
+// 状态栏的 ● 于是从"有未保存的改动"退化成"打开过抽屉"，关窗自动存每次都重写方案文件。
+// 归一化按「编辑器产出什么类型就比什么类型」：QSpinBox 给 int、QDoubleSpinBox 给 double、QLineEdit 给
+// QString、QCheckBox 给 bool——直接拿 QVariant 比会因为存量值的底层类型不同（方案 JSON 里的整数可能是
+// qint64/double）而永远判不等，等于没加这个守卫。
+// 放在这里而不是 PropertyDrawer.cpp 的匿名 namespace 里：这是一条纯逻辑规则，唯一能被离屏用例钉住的
+// 位置就是本文件（QWidget 一侧没有离屏可测的缝，裁定 4）
+bool sameAsRowValue(const PropertyRow& row, const QVariant& value);
+
 // 20260904 ZJH 属性表模型（不含任何 QWidget，方便离屏测）：一个节点的行集合、可见性规则、提交通路。
 // 提交只走 Solution::setParam——校验修正回显、置脏、发 paramChanged 都在那里，装配器再转给工位（设计 §6.2）
 class PropertyModel {

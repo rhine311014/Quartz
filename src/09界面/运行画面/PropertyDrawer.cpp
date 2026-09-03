@@ -313,6 +313,16 @@ QWidget* PropertyDrawer::makeEditor(const PropertyRow& row) {
 }
 
 void PropertyDrawer::commitFromEditor(const QString& strKey, const QVariant& value) {
+    // 20260904 ZJH 终审 I5：值真的变了才往下走。行的类型与当前值在提交前就要取（提交成功后 m_model 里的
+    // 值会被换成方案里落下的那个，比不出"用户这次改没改"）；找不到这一行时不拦——宁可多提交一次，
+    // 也不因为一次查找失败把用户真的编辑吞掉
+    const QVector<PropertyRow> vecBefore = m_model.rows();
+    if (const PropertyRow* pRowBefore = findRow(vecBefore, strKey)) {
+        // 20260904 ZJH 纯焦点穿越（Tab 走过一遍抽屉、鼠标点到别的编辑器）：不提交、不置脏、不刷提示条，
+        // 也不发 paramCommitted——状态栏的 ● 必须只在真有改动时才亮，它是关窗自动存的唯一门禁。
+        // 比较规则本身在 PropertyModel.h/.cpp（纯逻辑，被 TestPropertyModel 的用例钉住）
+        if (sameAsRowValue(*pRowBefore, value)) return;
+    }
     QString strErr;
     QStringList lstFixes;
     // 20260904 ZJH 提交的唯一通路：PropertyModel::commit 内部转 Solution::setParam，校验/钳制/置脏/回调工位全在
