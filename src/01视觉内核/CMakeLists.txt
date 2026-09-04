@@ -27,6 +27,8 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/FrameBuilder.cpp
     ${QZ_CAMERA_DIR}/SimCamera.h
     ${QZ_CAMERA_DIR}/SimCamera.cpp
+    ${QZ_CAMERA_DIR}/CameraPluginHost.h
+    ${QZ_CAMERA_DIR}/CameraPluginHost.cpp
 )
 target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR})
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)

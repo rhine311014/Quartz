@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 11:17 - 相机插件宿主 CameraPluginHost
+- **修改文件**: `src/03相机/CameraPluginHost.h`, `src/03相机/CameraPluginHost.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestCameraPluginHost.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: S2-a Task 2——扫目录按文件名排序、同名 `.json` 清单展开 `runtimeDirs`（缺失/损坏按空处理，写 Debug 日志）、`SetDllDirectoryA`→`LoadLibraryW`（还原走 RAII 守卫 `DllDirectoryGuard`，覆盖多条返回路径）、SEH 隔离在无 C++ 对象的独立函数 `loadLibrarySeh`（同 `PluginHost.cpp` 手法，避免 MSVC C2712）、`GetProcAddress` 取两个导出符号、只比主版本号、核 `nStructSize`、按品牌登记进 `m_mapByBrand`；**绝不 FreeLibrary**（加载失败、以及版本/函数表核验不过两种情形都不例外），类注释写明三条线程/生命周期约束（原因是海康 `MV_CC_EnumDevices` 陷阱）。TDD：先加 `TestCameraPluginHost.cpp`（含用 `quartz_abi.dll` 顶替「非插件 DLL」的第 4 例）接入 `src/tests/CMakeLists.txt`，构建到 C1083 找不到 `CameraPluginHost.h`（RED），再实现头文件/`.cpp`、接入 `src/01视觉内核/CMakeLists.txt` 的 `quartz_vision` 源列表，到全绿（GREEN），用例数 126→130，1465 项断言全过，零警告
+- **关联功能**: S2-a 相机链路（S2 设计 §3，Task 2/8）
+
 ### 10:48 - 相机 C-ABI、插件宏与假相机插件
 - **修改文件**: `src/03相机/CameraAbi.h`, `cmake/QuartzCameraPlugin.cmake`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/假相机/CMakeLists.txt`, `src/03相机/插件/假相机/quartz_cam_fake.json`, `src/tests/TestCameraAbi.cpp`, `src/tests/CMakeLists.txt`, `CMakeLists.txt`
 - **修改类型**: 新增
