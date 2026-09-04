@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 21:02 - PluginCamera 骨架：池、宿主回调与 SPSC
+- **修改文件**: `src/03相机/ICamera.h`, `src/03相机/SimCamera.h`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: S2-a Task 4——`ICamera` 加纯虚 `pool()`（未 open 返回空指针，装配层日后按接口取池保活，不必向下转型），`SimCamera::pool()` 补 `override`。新增 `PluginCamera : ICamera`：一个包装类服务所有品牌插件相机，持有 vtable、插件实例句柄、块池、`QuartzCameraHostApi`，厂商回调线程里只做「反查块→组 RawFrame→推 SPSC」，不构 HImage（留给 Task 5 的采集线程，避开 HALCON 全局锁）。`open()` 五步顺序按硬约束实现：①填 `m_hostApi` ②`vtable->open`（失败原样交出 `pErr`、不建池）③先按 `spec.mapFeatures` 逐条下发（单条失败只 Warn）④再问 `payloadSize()` 与「直接问插件的当前 Width×Height」取大者⑤建池（首次 `make_shared`+`init`+`BlockPoolRegistry::add`，复用时校验够大，不够拒绝并报两个尺寸提示重建对象——同 S1-a 终审 C2）；③在④前的理由写进注释（features 可能改 Width/Height，先建池后改分辨率会让每帧静默撞「块不够大」被丢，现象是「相机在跑但一帧不上屏」）。自查补一处：④/⑤在②成功之后失败时，原实现会漏调 `pVt->close` 回滚插件侧的打开状态，导致 `isConnected()`（直接转发插件）与 `m_bOpen`（我方状态）互相矛盾、重试 `open()` 会对已开句柄二次 open（真 SDK 未定义），补齐两处 `pVt->close` 回滚。`onFrame` 用 `std::atomic<bool>` CAS 保证首帧才装 `CrashGuard::installForCurrentThread()` 并 `Watchdog::registerWorker("cam:"+名字, 周期)`，此后每帧 `beat`（SDK 回调线程不是 WorkerHost 线程，MSVC 的 `set_terminate` 按线程生效，不装则逃逸异常直接 `__fastfail`）；`push` 失败必须先归还块再计 `nSpscDropped`，否则块永久漏在外面。`close()`：`stopGrab()`→`vtable->close`→排空 SPSC 归还残留块→注销看门狗，幂等（可重复调用，析构会再调一次）。SPSC 容量 `max(16, 2×nPoolBlocks)`。看门狗周期 `dExpectedFps>0 ? max(200,3000/fps) : 2000` 毫秒（S2-b 再调）。TDD：先加 6 条用例到 `TestPluginCamera.cpp`（内含一处 brief 原文的命名空间小问题——`foundation::BlockPoolStats` 在非 `quartz::vision` 命名空间体内不解析，仿 `TestSimCamera.cpp` 既有写法改全限定名 `quartz::foundation::`），接入 `CMakeLists.txt`，构建到 C1083 找不到 `PluginCamera.h`（RED），再实现到全绿（GREEN），用例数 135→141，1524 项断言全过，零警告；3 遍稳定性复跑（含自查修复后再跑 3 遍）全部 141/141 通过
+- **关联功能**: S2-a 相机链路（S2 设计 §3，Task 4/8）
+
 ### 11:50 - 相机段解析 CameraSpec
 - **修改文件**: `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/tests/TestCameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

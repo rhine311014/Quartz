@@ -4,6 +4,7 @@
 #include <QVariant>
 #include <QVector>
 #include <functional>
+#include <memory>
 
 namespace quartz::vision {
 
@@ -39,6 +40,9 @@ public:
     virtual bool startGrab(FrameHandler handler, QString* pErr) = 0;
     virtual void stopGrab() = 0;
     virtual bool softTrigger() = 0;
+    // 20260904 ZJH S2：装配层要把池交给 buildFrame 保活，但它只认识 ICamera（相机可能是模拟的也可能来自插件），
+    // 所以取池必须是接口的一部分，不能靠向下转型。未 open 的相机返回空指针
+    virtual std::shared_ptr<foundation::ByteBlockPool> pool() const = 0;
 };
 
 }

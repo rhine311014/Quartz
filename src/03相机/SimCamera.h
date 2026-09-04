@@ -42,7 +42,7 @@ public:
     void stopGrab() override;
     bool softTrigger() override;
     foundation::BlockPoolStats poolStats() const { return m_pPool->stats(); }
-    std::shared_ptr<foundation::ByteBlockPool> pool() const { return m_pPool; }   // 20260903 ZJH 给 buildFrame 保活用
+    std::shared_ptr<foundation::ByteBlockPool> pool() const override { return m_pPool; }   // 20260903 ZJH 给 buildFrame 保活用
     quint64 framesProduced() const { return m_nFrameId.load(); }
     int  fileCount() const { return static_cast<int>(m_lstFiles.size()); }   // 20260903 ZJH 回放模式下扫描到的文件数（含尺寸不符的）
     bool folderDone() const { return m_bFolderDone.load(); }                 // 20260903 ZJH 不循环且已放完
