@@ -17,3 +17,5 @@ add_dependencies(quartz_tests quartz_tool_caliper quartz_tool_findcircle)
 add_dependencies(quartz_tests quartz_tool_blob)
 # 20260905 ZJH 浓淡检测落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_gray)
+# 20260905 ZJH 拟合直线落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_fitline)

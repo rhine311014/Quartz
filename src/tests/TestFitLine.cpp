@@ -1,0 +1,131 @@
+// 20260905 ZJH 拟合直线：上暗下亮的水平阶跃边（行 100）→ 拟合出 row≈100、phi≈0；
+// 角度限值判定；随基准系平移；平坦图拟合失败判 NG；无输入图 BadInput；load(save()) 恒等
+// 20260905 ZJH 追加覆盖（继承斑点/浓淡两轮评审定下的标准）：基准系带旋转的用例（全项目第三条，
+// 前两条见 TestBlob.cpp 修复轮 3 / TestGray.cpp）——placeLine() 与前两个任务的 placeRoi() 是两份
+// 独立代码（本工具 ROI 只有 rect2 一种形状，不复用 C4），这条覆盖不能省
+#include <doctest/doctest.h>
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include "ResultTable.h"
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <QVariantMap>
+#include <HalconCpp.h>
+#include <cmath>
+using namespace quartz::vision;
+using namespace quartz::abi;
+using namespace HalconCpp;
+namespace {
+std::unique_ptr<ITool> loadFitLine(ToolRegistry& registry) {
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    return registry.create(QStringLiteral("FitLine"));
+}
+// 20260905 ZJH 底 40，从 dEdgeRow 行往下整片涂 220：一条干净的水平阶跃边。
+// 拟合结果的行坐标应当就是 dEdgeRow，与量测点数、阈值都无关，判据不含浮点巧合
+HImage edgeImage(double dEdgeRow) {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 40.0);
+    HRegion lower; lower.GenRectangle1(dEdgeRow, 0.0, 199.0, 199.0);
+    return img.PaintRegion(lower, 220.0, "fill");
+}
+}
+TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准系平移、基准系旋转、拟合失败判 NG、无输入图 BadInput、load(save()) 恒等") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    CHECK(pTool->typeName() == "FitLine");
+    CHECK(pTool->category() == "测量");
+    ParamSet ps;
+    // 20260905 ZJH ROI 骑在边上：中心行 100 就是边所在行，phi=0 让长轴沿列方向铺开 ±60 列，
+    // 垂直搜索半宽 20 行足够跨过阶跃
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    table.setImage("图像源", "image", edgeImage(100.0));
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "拟合线";
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("拟合线.row1")[0].toDouble() == doctest::Approx(100.0).epsilon(0.02));
+    CHECK(table.scalar("拟合线.row2")[0].toDouble() == doctest::Approx(100.0).epsilon(0.02));
+    CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+    CHECK(table.scalar("拟合线.length")[0].toDouble() > 100.0);
+    CHECK(table.scalar("拟合线.ok")[0].toBool());
+    const QVector<CheckItem> items = checkItemsFromList(table.scalar("拟合线.items"));
+    REQUIRE(items.size() == 1);
+    CHECK(items[0].strName == "角度");
+    const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
+    REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线
+    // 20260905 ZJH 角度窗口挪到 [45,90]：水平边的 0° 落在窗外，判不合格
+    ps.set("angleMin", 45.0); ps.set("angleMax", 90.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
+    // 20260905 ZJH 基准系平移 (+30,0)：边挪到行 130，ROI 跟着走，仍应拟合到边上
+    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    table.setImage("图像源", "image", edgeImage(130.0));
+    ctx.hoBase.HomMat2dIdentity();
+    ctx.hoBase = ctx.hoBase.HomMat2dTranslate(30.0, 0.0);
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("拟合线.row1")[0].toDouble() == doctest::Approx(130.0).epsilon(0.02));
+    CHECK(table.scalar("拟合线.ok")[0].toBool());
+    // 20260905 ZJH 平坦图无边可拟合：端点与角度全 NaN、不通过、状态仍是 Ok（业务 NG 不是设备故障）
+    HImage flat; flat.GenImageConst("byte", 200, 200);
+    table.setImage("图像源", "image", flat);
+    ctx.hoBase.HomMat2dIdentity();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("拟合线.phi")[0].toDouble()));
+    CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
+    // 20260905 ZJH 无输入图：BadInput 且 strError 指名缺哪个键
+    ResultTable empty;
+    RunContext rc2; rc2.pTable = &empty;
+    ToolContext ctx2(rc2); ctx2.strNode = "拟合线";
+    CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
+    CHECK(ctx2.strError.contains("图像源.image"));
+    // 20260905 ZJH 基准系带旋转（全项目第三条）：placeLine() 里 p.dPhi = roi.dPhi + rotationOf(hoBase)
+    // 的符号专门守住。判据是解析预测值，不是抄的实测值——推导：
+    // ① ROI 中心 (100,100) 取作旋转轴心，AffineTransPoint2d 后中心不动（受考验的只有方向）；
+    //    nominal roi.dPhi=0，故 p.dPhi 理论上精确等于 rotationOf(hoRot)。
+    // ② 物理边缘不用平移/旋转现成图片来凑，而是直接用 HRegion::GenRectangle2(centerRow,centerCol,
+    //    dTheta,300,300) 在图像坐标系里画一个方向角为 dTheta、近边恰好经过 (100,100) 的超大半平面矩形：
+    //    中心沿垂直方向 (cosθ,sinθ) 偏移半宽 300，近边 = 中心 − 300·(cosθ,sinθ) = (100,100)；
+    //    远边 600 开外，切向半长 300 覆盖 200×200 图像的全部范围。
+    //    这里的 (cosθ,sinθ) 是与 FitLineTool.cpp 里 dAx=Len1·cosφ, dAy=−Len1·sinφ 代数一致推出的
+    //    垂直单位向量（见任务报告推导），不是另起炉灶的假设。
+    // ③ gen_rectangle2 的 Phi 与 hom_mat2d_rotate 的 Phi 用的是同一套 HALCON 全局坐标约定（官方文档
+    //    《2D Transformations》: row 对应内部坐标系的 x、column 对应 y，两个算子都按这套约定定义旋转
+    //    方向），所以只要 ROI 真的对准了这条物理边缘（即 placeLine() 符号正确），拟合出的 phi 就该
+    //    精确等于 dTheta——不依赖猜 HomMat2dRotate 内部符号，只依赖 HALCON 内部自洽这一基本事实。
+    // ④ FitLineTool.cpp 内 atan2(-(dR2-dR1), dC2-dC1) 对由 p.dPhi 生成的两个端点（dRowBegin/dColBegin/
+    //    dRowEnd/dColEnd）回代，代数化简后精确等于 p.dPhi（dR2-dR1=-2·Len1·sinφ, dC2-dC1=2·Len1·cosφ，
+    //    atan2(2·Len1·sinφ, 2·Len1·cosφ)=φ），所以拟合出的 phi 应精确等于 dTheta（度），不是近似套用。
+    // 符号写反时（roi.dPhi − rotationOf(hoBase)）：ROI 方向偏离物理边缘方向 2×dTheta=60°，
+    // len1=60 处垂直偏差 ≈60·sin60°≈51.96 px，远超搜索半宽 len2=20，绝大多数量测点找不到边——RED 见任务报告
+    const double dTheta = std::acos(-1.0) / 6.0;   // 30°，非对称角度，与斑点/浓淡两条旋转用例同一约定
+    HHomMat2D hoRot; hoRot.HomMat2dIdentity();
+    hoRot = hoRot.HomMat2dRotate(dTheta, 100.0, 100.0);
+    const double dThetaDeg = dTheta * 180.0 / std::acos(-1.0);
+    const double dHalfC = 300.0;
+    const double dCenterRow = 100.0 + dHalfC * std::cos(dTheta);
+    const double dCenterCol = 100.0 + dHalfC * std::sin(dTheta);
+    HImage imgRot; imgRot.GenImageConst("byte", 200, 200); imgRot = imgRot.ScaleImage(0.0, 40.0);
+    HRegion halfPlane; halfPlane.GenRectangle2(dCenterRow, dCenterCol, dTheta, 300.0, dHalfC);
+    table.setImage("图像源", "image", imgRot.PaintRegion(halfPlane, 220.0, "fill"));
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleMin", dThetaDeg - 10.0); ps.set("angleMax", dThetaDeg + 10.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ctx.hoBase = hoRot;
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(dThetaDeg).epsilon(0.02));
+    CHECK(table.scalar("拟合线.length")[0].toDouble() > 100.0);
+    CHECK(table.scalar("拟合线.ok")[0].toBool());
+    QJsonObject o; pTool->save(o);
+    std::unique_ptr<ITool> pOther = registry.create("FitLine");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+}

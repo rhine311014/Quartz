@@ -1,0 +1,58 @@
+#include "FitLineParams.h"
+#include <QVariantMap>
+namespace quartz::tools {
+namespace {
+abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
+    abi::ParamSpec s; s.strKey = QLatin1String(szKey); s.strLabel = QString::fromUtf8(szLabel); s.tier = tier; s.strGroup = QString::fromUtf8(szGroup); s.type = type; s.varDefault = varDefault; return s;
+}
+}
+const QVector<abi::ParamSpec>& FitLineParams::specs() {
+    static const QVector<abi::ParamSpec> s_vecSpecs = [] {
+        using T = abi::ParamTier; using P = abi::ParamType;
+        QVector<abi::ParamSpec> v;
+        // 20260905 ZJH 只有 rect2 一种形状（lstEnumText 单元素声明形状，界面据此选编辑器），无 strDependKey——
+        // 不像斑点/浓淡那样要在三种 ROI 形状间切换显示
+        abi::ParamSpec roi = spec("lineRoi", "直线区域", T::Field, "量测", P::Roi,
+                                  QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+        roi.lstEnumText = {QStringLiteral("rect2")};
+        roi.strTip = QStringLiteral("相对基准坐标系的期望直线：长轴沿边、短轴是垂直搜索半宽");
+        v.push_back(roi);
+        abi::ParamSpec mw = spec("measureWidth", "量测切向半宽", T::Field, "量测", P::Double, 5.0); mw.varMin = 1.0; mw.varMax = 100.0; v.push_back(mw);
+        abi::ParamSpec nm = spec("numMeasures", "量测点数", T::Field, "量测", P::Int, 30); nm.varMin = 5; nm.varMax = 360; v.push_back(nm);
+        abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0; v.push_back(th);
+        abi::ParamSpec tr = spec("transition", "边极性", T::Field, "边提取", P::Enum, QStringLiteral("all"));
+        tr.lstEnumText = {QStringLiteral("全部"), QStringLiteral("暗→亮"), QStringLiteral("亮→暗")}; tr.lstEnumValue = {QStringLiteral("all"), QStringLiteral("positive"), QStringLiteral("negative")}; v.push_back(tr);
+        abi::ParamSpec ms = spec("minScore", "拟合分数下限", T::Field, "量测", P::Double, 0.5); ms.varMin = 0.0; ms.varMax = 1.0; v.push_back(ms);
+        v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        abi::ParamSpec amin = spec("angleMin", "角度下限", T::Judge, "判定", P::Double, -1e9); amin.varMin = -1e9; amin.varMax = 1e9; amin.strSuffix = QStringLiteral("°"); amin.nDecimals = 3; v.push_back(amin);
+        abi::ParamSpec amax = spec("angleMax", "角度上限", T::Judge, "判定", P::Double, 1e9); amax.varMin = -1e9; amax.varMax = 1e9; amax.strSuffix = QStringLiteral("°"); amax.nDecimals = 3; v.push_back(amax);
+        return v;
+    }();
+    return s_vecSpecs;
+}
+bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
+    abi::ParamSet c = params;
+    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
+    const QVariantMap r = c.value(QStringLiteral("lineRoi")).toMap();
+    m_roi.dRow = r.value(QStringLiteral("row")).toDouble(); m_roi.dCol = r.value(QStringLiteral("col")).toDouble();
+    m_roi.dPhi = r.value(QStringLiteral("phi")).toDouble();
+    m_roi.dLen1 = r.value(QStringLiteral("len1")).toDouble(); m_roi.dLen2 = r.value(QStringLiteral("len2")).toDouble();
+    m_dMeasureWidth = c.value(QStringLiteral("measureWidth")).toDouble();
+    m_nNumMeasures = c.value(QStringLiteral("numMeasures")).toInt();
+    m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
+    m_strTransition = c.value(QStringLiteral("transition")).toString();
+    m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
+    m_dAngleMin = c.value(QStringLiteral("angleMin")).toDouble(); m_dAngleMax = c.value(QStringLiteral("angleMax")).toDouble();
+    return true;
+}
+void FitLineParams::toJson(QJsonObject& o) const {
+    o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
+    o.insert(QStringLiteral("lineRoi"), QJsonObject{{"row", m_roi.dRow}, {"col", m_roi.dCol}, {"phi", m_roi.dPhi}, {"len1", m_roi.dLen1}, {"len2", m_roi.dLen2}});
+    o.insert(QStringLiteral("measureWidth"), m_dMeasureWidth);
+    o.insert(QStringLiteral("numMeasures"), m_nNumMeasures); o.insert(QStringLiteral("threshold"), m_dThreshold);
+    o.insert(QStringLiteral("transition"), m_strTransition); o.insert(QStringLiteral("minScore"), m_dMinScore);
+    o.insert(QStringLiteral("angleMin"), m_dAngleMin); o.insert(QStringLiteral("angleMax"), m_dAngleMax);
+}
+void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
+}

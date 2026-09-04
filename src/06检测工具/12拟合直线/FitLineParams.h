@@ -1,0 +1,36 @@
+#pragma once
+#include "ParamSet.h"
+#include "ParamSpec.h"
+#include <QJsonObject>
+#include <QString>
+#include <QVector>
+namespace quartz::tools {
+// 20260905 ZJH 直线区域只有 rect2 一种形状（中心 + 方向 + 沿线半长 + 垂直半宽），不需要 C4 的三形状归一
+struct Rect2Roi { double dRow = 100, dCol = 100, dPhi = 0, dLen1 = 60, dLen2 = 20; };
+// 20260905 ZJH 拟合直线参数（T1 设计 §5.3）：metrology 直线量测，产出线段两端点、角度、长度
+class FitLineParams {
+public:
+    static const QVector<abi::ParamSpec>& specs();
+    bool fromSet(const abi::ParamSet& params, QString* pErr);
+    void toJson(QJsonObject& o) const;
+    void fromJson(const QJsonObject& o);
+    QString  imageFrom() const { return m_strImageFrom; }
+    Rect2Roi roi() const { return m_roi; }
+    double   measureWidth() const { return m_dMeasureWidth; }
+    int      numMeasures() const { return m_nNumMeasures; }
+    double   threshold() const { return m_dThreshold; }
+    QString  transition() const { return m_strTransition; }
+    double   minScore() const { return m_dMinScore; }
+    double   angleMin() const { return m_dAngleMin; }
+    double   angleMax() const { return m_dAngleMax; }
+private:
+    QString  m_strImageFrom = QStringLiteral("图像源.image");
+    Rect2Roi m_roi;
+    double   m_dMeasureWidth = 5.0;
+    int      m_nNumMeasures = 30;
+    double   m_dThreshold = 20.0;
+    QString  m_strTransition = QStringLiteral("all");
+    double   m_dMinScore = 0.5;
+    double   m_dAngleMin = -1e9, m_dAngleMax = 1e9;
+};
+}

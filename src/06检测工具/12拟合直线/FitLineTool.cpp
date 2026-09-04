@@ -1,0 +1,158 @@
+#include "FitLineTool.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include <QMetaType>
+#include <QPointF>
+#include <cmath>
+#include <limits>
+namespace quartz::tools {
+namespace {
+abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
+    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
+}
+// 20260905 ZJH 基准系的旋转角：HomMat2dToAffinePar 拆出 Phi（刚体变换 Theta=0、Sx=Sy=1）
+// 20260905 ZJH HALCON 偏差（HHomMat2D.h 确认）：HomMat2dToAffinePar 实际只有 5 个出参指针（Sy/Phi/Theta/Tx/Ty），
+// 第一个输出 Sx 由返回值给出，不是 6 出参形式；本函数只要 Phi，sx 拿到即弃，标 [[maybe_unused]] 避免 /W4 C4189
+double rotationOf(const HalconCpp::HHomMat2D& mat) {
+    double sy = 1, phi = 0, theta = 0, tx = 0, ty = 0;
+    [[maybe_unused]] const double sx = mat.HomMat2dToAffinePar(&sy, &phi, &theta, &tx, &ty);
+    return phi;
+}
+abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
+    abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
+    const double c = std::cos(dPhi), s = std::sin(dPhi);
+    // 20260905 ZJH 矩形四角（列=x 行=y）：长轴沿 phi，短轴垂直
+    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
+    it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by), QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
+    return it;
+}
+// 20260905 ZJH 出图预检：ROI 被基准系推出图外是正常业务情形（零件缺失、来料偏位、定位到别处），
+// 判业务 NG 而不是让 HALCON 抛异常记 Failed——现场看错误码看不懂，运行画面会画成故障色而非 NG 色，notOk 统计也串味。
+// 判据只有一条「中心是否出图」，这就够了：矩形与圆都必然包含自己的中心，所以「中心在图内」已经蕴含
+// 「ROI 与图必有交集」。既有 CaliperTool.cpp 在中心检查之后还算了一遍四角包围盒与 [0,H)×[0,W) 的相交，
+// 并注释说它「盖住框整个飞走」——那段是死代码：中心检查放行后 dRow∈[0,H)，于是
+// dR2 = dRow+|ay|+|by| ≥ 0 恒真、dR1 = dRow−|ay|−|by| < H 恒真，列同理，四个比较全假。
+// 「框整个飞走但中心还在图内」这种情形不存在，不要把那段抄过来
+bool centerOutsideImage(double dRow, double dCol, double dWidth, double dHeight) {
+    return dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth;
+}
+// 20260905 ZJH 只有 rect2 一种形状，不需要 C4 的三形状归一：中心过基准系、方向角加基准系旋转
+struct PlacedLine { double dRow = 0, dCol = 0, dPhi = 0, dLen1 = 0, dLen2 = 0; };
+PlacedLine placeLine(const Rect2Roi& roi, const HalconCpp::HHomMat2D& hoBase) {
+    PlacedLine p;
+    // 20260905 ZJH HALCON 偏差（HHomMat2D.h 确认）：double 重载 AffineTransPoint2d(Px,Py,*Qy) 只带一个出参，
+    // 变换后的第一个坐标由返回值给出，不是四参数形式
+    p.dRow = hoBase.AffineTransPoint2d(roi.dRow, roi.dCol, &p.dCol);
+    p.dPhi = roi.dPhi + rotationOf(hoBase);
+    p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;   // 刚体变换无缩放，半长不变
+    return p;
+}
+}
+QVector<abi::FieldDesc> FitLineTool::outputFields() const {
+    return {field("row1", "起点行", QMetaType::Double, "px"), field("col1", "起点列", QMetaType::Double, "px"),
+            field("row2", "终点行", QMetaType::Double, "px"), field("col2", "终点列", QMetaType::Double, "px"),
+            field("phi", "角度", QMetaType::Double, "deg"), field("length", "长度", QMetaType::Double, "px"),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("row1"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("col1"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("row2"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("col2"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("phi"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("length"), {dNaN});
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    try {
+        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        const Hlong nW = img.Width(), nH = img.Height();
+        if (!m_bModelReady || nW != m_nModelWidth || nH != m_nModelHeight) {
+            m_model.CreateMetrologyModel();
+            m_model.SetMetrologyModelImageSize(nW, nH);
+            m_nModelWidth = nW; m_nModelHeight = nH; m_bModelReady = true;
+        } else {
+            m_model.ClearMetrologyObject("all");   // 20260905 ZJH 线的位置随基准系每轮不同：清掉重加，一个对象的开销可忽略
+        }
+        const PlacedLine p = placeLine(m_params.roi(), ctx.hoBase);
+        // 20260905 ZJH 与 rectOverlay 同一套几何（列=x 行=y、长轴沿 phi）：
+        // 保证「拟合用的线段」与「画出来的框」是同一个东西，现场看到的框就是实际扫描的范围
+        const double dCos = std::cos(p.dPhi), dSin = std::sin(p.dPhi);
+        const double dAx = p.dLen1 * dCos, dAy = -p.dLen1 * dSin;
+        const double dRowBegin = p.dRow - dAy, dColBegin = p.dCol - dAx;
+        const double dRowEnd   = p.dRow + dAy, dColEnd   = p.dCol + dAx;
+        // 20260905 ZJH 出图预检：与卡尺同口径，框飞出图判业务 NG 而不是撞 HALCON 异常
+        const double dWidth = static_cast<double>(nW), dHeight = static_cast<double>(nH);
+        const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
+        QVector<abi::OverlayItem> ov{rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2)};
+        double dR1 = dNaN, dC1 = dNaN, dR2 = dNaN, dC2 = dNaN, dPhiDeg = dNaN, dLength = dNaN;
+        if (!bOutside) {
+            // 20260905 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
+            // 逐个 Append 拼，与找圆同手法
+            HalconCpp::HTuple htNames;
+            htNames.Append("num_measures");
+            htNames.Append("measure_transition");
+            htNames.Append("min_score");
+            HalconCpp::HTuple htValues;
+            htValues.Append(static_cast<Hlong>(m_params.numMeasures()));
+            htValues.Append(m_params.transition().toStdString().c_str());
+            htValues.Append(m_params.minScore());
+            // 20260905 ZJH add_metrology_object_line_measure 的两个 MeasureLength 与卡尺 HMeasure 的 len1/len2
+            // 语义相反——已用 HMetrologyModel.h 与 HALCON 官方算子文档
+            // （doc_en_US/html/reference/operators/add_metrology_object_line_measure.html）核对：
+            // "MeasureLength1: Half length of the measure regions perpendicular to the boundary."
+            // "MeasureLength2: Half length of the measure regions tangential to the boundary."
+            // 即 MeasureLength1 是垂直于对象的搜索半长（= ROI 短轴 p.dLen2），MeasureLength2 是沿对象切向的
+            // 半宽（= measureWidth）；brief 给的映射与官方文档逐字一致，不是凭 brief 断言直接抄
+            const Hlong nIndex = m_model.AddMetrologyObjectLineMeasure(dRowBegin, dColBegin, dRowEnd, dColEnd,
+                                                                      p.dLen2, m_params.measureWidth(), 1.0, m_params.threshold(), htNames, htValues);
+            m_model.ApplyMetrologyModel(img);
+            const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
+            if (htResult.Length() >= 4) {
+                dR1 = htResult[0].D(); dC1 = htResult[1].D(); dR2 = htResult[2].D(); dC2 = htResult[3].D();
+                // 20260905 ZJH 行向下为正，所以行差取负号再 atan2，与 rectOverlay 的 phi 约定一致；
+                // 归一到 [-90,90]：一条直线的方向与它反向是同一条线，180° 翻转不该让判定窗口失效
+                constexpr double kRadToDeg = 57.295779513082320876798154814105;   // 180/π，MSVC 默认不给 M_PI，不要 include <math.h> 靠它
+                dPhiDeg = std::atan2(-(dR2 - dR1), dC2 - dC1) * kRadToDeg;
+                if (dPhiDeg > 90.0)  dPhiDeg -= 180.0;
+                if (dPhiDeg < -90.0) dPhiDeg += 180.0;
+                dLength = std::hypot(dR2 - dR1, dC2 - dC1);
+                abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline;
+                seg.pts = {QPointF(dC1, dR1), QPointF(dC2, dR2)};
+                ov.push_back(seg);                                   // 颜色在判定算出后再定，见下
+                // 20260905 ZJH 量测点折线（青）：现场看得出哪一段没量到，照找圆 FindCircleTool.cpp:67-71
+                HalconCpp::HTuple htMRow, htMCol;
+                m_model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
+                abi::OverlayItem pts; pts.kind = abi::OverlayKind::Polyline; pts.color = abi::OverlayColor::Info;
+                for (Hlong i = 0; i < htMRow.Length(); ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
+                if (pts.pts.size() >= 2) ov.push_back(pts);
+            } else {
+                ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());
+            }
+        }
+        const bool bOk = abi::CheckItem::inRange(dPhiDeg, m_params.angleMin(), m_params.angleMax());
+        // 20260905 ZJH 拟合线段的颜色要等判定出来才知道：上面先 push 了 Info 色，这里回填
+        for (abi::OverlayItem& it : ov) if (it.kind == abi::OverlayKind::Polyline && it.pts.size() == 2) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        table.setScalar(ctx.strNode, QStringLiteral("row1"), {dR1});
+        table.setScalar(ctx.strNode, QStringLiteral("col1"), {dC1});
+        table.setScalar(ctx.strNode, QStringLiteral("row2"), {dR2});
+        table.setScalar(ctx.strNode, QStringLiteral("col2"), {dC2});
+        table.setScalar(ctx.strNode, QStringLiteral("phi"), {dPhiDeg});
+        table.setScalar(ctx.strNode, QStringLiteral("length"), {dLength});
+        abi::CheckItem item;
+        item.strName = QStringLiteral("角度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("phi"));
+        item.dValue = dPhiDeg; item.dMin = m_params.angleMin(); item.dMax = m_params.angleMax(); item.strUnit = QStringLiteral("deg"); item.bOk = bOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        m_bModelReady = false;   // 20260905 ZJH 模型状态不明就重建
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+}
