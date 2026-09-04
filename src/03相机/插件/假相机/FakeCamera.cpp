@@ -19,8 +19,8 @@ struct FakeCam {
     std::atomic<bool>   bTriggerMode{false};
     std::atomic<unsigned long long> nFrameId{0};
     std::thread         thread;
-    int                 nWidth  = 64;
-    int                 nHeight = 48;
+    int                 nWidth  = 64;    // 20260904 ZJH 取流期间不得改，见 ICamera.h 线程契约（open 时下发、取流期间不变），produceOne 才能安全无锁读
+    int                 nHeight = 48;    // 20260904 ZJH 同上
     double              dFps    = 50.0;
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
 };
@@ -65,7 +65,16 @@ int fakeEnumerate(char* pBuf, int nBufBytes) {
     return 1;
 }
 
-void* fakeCreate(void) { return new FakeCam(); }
+// 20260904 ZJH C++ 异常不许穿过 extern "C" 边界：new 失败抛的 std::bad_alloc 若原样穿透，宿主（可能是
+// 另一个编译器/运行时）收到的是未定义行为而不是「创建失败」。接住后转成 C-ABI 惯用的空指针失败语义——
+// 海康等真插件（Task 7）照此纪律处理；本文件里只有这里和 fakeStartGrab 真的分配/起线程，其余函数不用包
+void* fakeCreate(void) {
+    try {
+        return new FakeCam();
+    } catch (...) {
+        return nullptr;
+    }
+}
 
 void fakeClose(void* h);
 
@@ -138,13 +147,21 @@ int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
     if (p->bGrabbing.load()) return 0;
     p->bGrabbing.store(true);
     const int nIntervalMs = p->dFps > 0.0 ? static_cast<int>(1000.0 / p->dFps) : 20;
-    p->thread = std::thread([p, nIntervalMs] {
-        while (p->bGrabbing.load()) {
-            // 20260904 ZJH 触发模式下定时器不产帧，只有 softTrigger 产；掉线状态下也不产
-            if (!p->bTriggerMode.load() && p->bConnected.load()) produceOne(p);
-            std::this_thread::sleep_for(std::chrono::milliseconds(nIntervalMs));
-        }
-    });
+    // 20260904 ZJH C++ 异常不许穿过 extern "C" 边界：std::thread 构造在系统线程句柄耗尽等极端场景可能抛
+    // std::system_error。接住后把 bGrabbing 复位（不留「已声明在抓但线程没起来」的半开语义），转成错误码回传
+    try {
+        p->thread = std::thread([p, nIntervalMs] {
+            while (p->bGrabbing.load()) {
+                // 20260904 ZJH 触发模式下定时器不产帧，只有 softTrigger 产；掉线状态下也不产
+                if (!p->bTriggerMode.load() && p->bConnected.load()) produceOne(p);
+                std::this_thread::sleep_for(std::chrono::milliseconds(nIntervalMs));
+            }
+        });
+    } catch (...) {
+        p->bGrabbing.store(false);
+        quartzCamCopyStr(pErr, nErrBytes, "thread start failed");
+        return 2;
+    }
     return 0;
 }
 
@@ -157,7 +174,9 @@ void fakeStopGrab(void* h) {
 
 int fakeSoftTrigger(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
-    if (!p || !p->bGrabbing.load() || !p->bConnected.load()) return 0;
+    // 20260904 ZJH 真相机在 TriggerMode=Off 时忽略 TriggerSoftware 命令，这里保持一致：否则连续模式下
+    // 定时器线程与本次调用线程会同时 produceOne，变成两个生产者同时推 Task 4 的单生产者 SPSC 队列
+    if (!p || !p->bGrabbing.load() || !p->bConnected.load() || !p->bTriggerMode.load()) return 0;
     produceOne(p);
     return 1;
 }
