@@ -1,9 +1,13 @@
 // 20260905 ZJH 拟合直线：上暗下亮的水平阶跃边（行 100）→ 拟合出 row≈100、phi≈0；
-// 角度限值判定；随基准系平移；平坦图拟合失败判 NG；无输入图 BadInput；load(save()) 恒等
+// 角度判定；随基准系平移；平坦图拟合失败判 NG；无输入图 BadInput；load(save()) 恒等
 // 20260905 ZJH 追加覆盖（继承斑点/浓淡两轮评审定下的标准，brief 给的 Step2 用例未覆盖）：
 // ①基准系带旋转的用例（全项目第三条，前两条见 TestBlob.cpp 修复轮 3 / TestGray.cpp）——placeLine()
 // 与前两个任务的 placeRoi() 是两份独立代码（本工具 ROI 只有 rect2 一种形状，不复用 C4），这条覆盖不能省；
 // ②ROI 出图预检（centerOutsideImage）分支，brief 的 run() 骨架里写了这段但给的用例没测到
+// 20260905 ZJH 评审修复轮 1：角度判据从 angleMin/angleMax（线性区间）换成 angleRef/angleTol（参考角+
+// 容差，见 FitLineParams.h/FitLineTool.cpp 的 angularDiffDeg），补一条跨归一化环绕点（±90°）的用例——
+// 这是修复轮 1 的 Important 项，旧线性判据在环绕点必然留盲区，本文件所有既有 angleMin/angleMax 用法
+// 同步改写成等价的 angleRef/angleTol；NG 分支（出图/拟合失败）补齐四端点+length 的 NaN 断言（Minor 项）
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
@@ -32,7 +36,7 @@ HImage edgeImage(double dEdgeRow) {
     return img.PaintRegion(lower, 220.0, "fill");
 }
 }
-TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准系平移、基准系旋转、拟合失败判 NG、无输入图 BadInput、load(save()) 恒等") {
+TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、随基准系平移、基准系旋转、跨环绕点判定、拟合失败判 NG、无输入图 BadInput、load(save()) 恒等") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadFitLine(registry);
     REQUIRE(pTool);
@@ -42,7 +46,7 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     // 20260905 ZJH ROI 骑在边上：中心行 100 就是边所在行，phi=0 让长轴沿列方向铺开 ±60 列，
     // 垂直搜索半宽 20 行足够跨过阶跃
     ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
-    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);
     QString strErr;
     REQUIRE(pTool->applyParams(ps, &strErr));
     ResultTable table;
@@ -60,13 +64,13 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     CHECK(items[0].strName == "角度");
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
     REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线
-    // 20260905 ZJH 角度窗口挪到 [45,90]：水平边的 0° 落在窗外，判不合格
-    ps.set("angleMin", 45.0); ps.set("angleMax", 90.0);
+    // 20260905 ZJH 参考角挪到 45°、容差 10°：水平边的 0° 与 45° 相差 45°，远超容差，判不合格
+    ps.set("angleRef", 45.0); ps.set("angleTol", 10.0);
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
     // 20260905 ZJH 基准系平移 (+30,0)：边挪到行 130，ROI 跟着走，仍应拟合到边上
-    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);
     REQUIRE(pTool->applyParams(ps, &strErr));
     table.setImage("图像源", "image", edgeImage(130.0));
     ctx.hoBase.HomMat2dIdentity();
@@ -80,7 +84,14 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     ctx.hoBase.HomMat2dIdentity();
     ctx.hoBase = ctx.hoBase.HomMat2dTranslate(9000.0, 9000.0);
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    // 20260905 ZJH 评审修复轮 1（Minor）：Global Constraint 8「拟合失败时四个端点、phi、length 全 NaN」
+    // 原来只验了 phi 一项（六分之一），照约束把四端点+length 一起补上
     CHECK(std::isnan(table.scalar("拟合线.phi")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.row1")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.col1")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.row2")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.col2")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.length")[0].toDouble()));
     CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("拟合线.overlay")).size() >= 1);
     // 20260905 ZJH 平坦图无边可拟合：端点与角度全 NaN、不通过、状态仍是 Ok（业务 NG 不是设备故障）
@@ -88,7 +99,13 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     table.setImage("图像源", "image", flat);
     ctx.hoBase.HomMat2dIdentity();
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    // 20260905 ZJH 评审修复轮 1（Minor）：同上，四端点+length 一起补
     CHECK(std::isnan(table.scalar("拟合线.phi")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.row1")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.col1")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.row2")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.col2")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("拟合线.length")[0].toDouble()));
     CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
     // 20260905 ZJH 无输入图：BadInput 且 strError 指名缺哪个键
     ResultTable empty;
@@ -126,13 +143,40 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     HRegion halfPlane; halfPlane.GenRectangle2(dCenterRow, dCenterCol, dTheta, 300.0, dHalfC);
     table.setImage("图像源", "image", imgRot.PaintRegion(halfPlane, 220.0, "fill"));
     ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
-    ps.set("angleMin", dThetaDeg - 10.0); ps.set("angleMax", dThetaDeg + 10.0);
+    // 20260905 ZJH ref=dThetaDeg,tol=10 与旧版 [dThetaDeg-10,dThetaDeg+10] 等价——原窗口本就对称，直译过来
+    ps.set("angleRef", dThetaDeg); ps.set("angleTol", 10.0);
     REQUIRE(pTool->applyParams(ps, &strErr));
     ctx.hoBase = hoRot;
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(dThetaDeg).epsilon(0.02));
     CHECK(table.scalar("拟合线.length")[0].toDouble() > 100.0);
     CHECK(table.scalar("拟合线.ok")[0].toBool());
+    // 20260905 ZJH 评审修复轮 1（Important）——跨环绕点用例：既有旋转用例只跑过 0° 与 30°，恰好离
+    // phi 归一化的环绕点（±90°）最远，测不出线性区间在环绕点留的盲区。这里把物理边缘的方向角设到
+    // dThetaWrap=95°：FitLineTool.cpp 内 atan2 拟合出的原始角度就是 95°（同上面 30° 用例的代数推导，
+    // atan2 对由 p.dPhi=95° 生成的端点回代精确还原 95°），随后 `if (dPhiDeg>90) dPhiDeg-=180` 把它
+    // 折成 -85°——这正是评审指出的场景的放大版（90.3°→-89.7° 那种折算方向，用 95°→-85° 复现同一种病理，
+    // 折算幅度更大更抗噪）。第一次实现用 90.3°（只比 90° 多 0.3°）时，180×0.3°/π≈0.63px 的横向像素位移
+    // 在 200×200 图上被光栅化直接吃掉——实测拟合出 phi=90.0（不是预期的 90.3° 折算值），证明 0.3° 级别
+    // 的偏转在这个分辨率下不可分辨；换成 95°（横向位移 ≈120·sin5°≈10.5px，远超光栅化噪声）后能稳定拟合出
+    // 非平凡角度，见下方 GREEN 验证。参考角设 angleRef=90（真实垂直方向），折叠后的 -85° 与 90° 的
+    // 模 180° 角差 = 180-|(-85)-90|=180-175=5°，容差 10° 宽松纳入，但仍能与旧版线性 inRange(dPhiDeg,85,95)
+    // 的必然失败（-85 不在 [85,95] 里）区分开——RED 见下方验证
+    const double dThetaWrap = 95.0 * std::acos(-1.0) / 180.0;   // 95°（弧度）
+    HHomMat2D hoRotWrap; hoRotWrap.HomMat2dIdentity();
+    hoRotWrap = hoRotWrap.HomMat2dRotate(dThetaWrap, 100.0, 100.0);
+    const double dCenterRowWrap = 100.0 + dHalfC * std::cos(dThetaWrap);
+    const double dCenterColWrap = 100.0 + dHalfC * std::sin(dThetaWrap);
+    HImage imgWrap; imgWrap.GenImageConst("byte", 200, 200); imgWrap = imgWrap.ScaleImage(0.0, 40.0);
+    HRegion halfPlaneWrap; halfPlaneWrap.GenRectangle2(dCenterRowWrap, dCenterColWrap, dThetaWrap, 300.0, dHalfC);
+    table.setImage("图像源", "image", imgWrap.PaintRegion(halfPlaneWrap, 220.0, "fill"));
+    ps.set("angleRef", 90.0); ps.set("angleTol", 10.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ctx.hoBase = hoRotWrap;
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    // 20260905 ZJH 95° 折成 -85°：解析预测值，见上方推导，不是抄的实测数
+    CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(-85.0).epsilon(0.02));
+    CHECK(table.scalar("拟合线.ok")[0].toBool());   // 关键断言：跨环绕点仍应判合格，旧版线性判据在这里会失败
     QJsonObject o; pTool->save(o);
     std::unique_ptr<ITool> pOther = registry.create("FitLine");
     pOther->load(o);

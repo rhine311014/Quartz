@@ -24,8 +24,17 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         tr.lstEnumText = {QStringLiteral("全部"), QStringLiteral("暗→亮"), QStringLiteral("亮→暗")}; tr.lstEnumValue = {QStringLiteral("all"), QStringLiteral("positive"), QStringLiteral("negative")}; v.push_back(tr);
         abi::ParamSpec ms = spec("minScore", "拟合分数下限", T::Field, "量测", P::Double, 0.5); ms.varMin = 0.0; ms.varMax = 1.0; v.push_back(ms);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
-        abi::ParamSpec amin = spec("angleMin", "角度下限", T::Judge, "判定", P::Double, -1e9); amin.varMin = -1e9; amin.varMax = 1e9; amin.strSuffix = QStringLiteral("°"); amin.nDecimals = 3; v.push_back(amin);
-        abi::ParamSpec amax = spec("angleMax", "角度上限", T::Judge, "判定", P::Double, 1e9); amax.varMin = -1e9; amax.varMax = 1e9; amax.strSuffix = QStringLiteral("°"); amax.nDecimals = 3; v.push_back(amax);
+        // 20260905 ZJH 评审修复轮 1（Important）：angleMin/angleMax（线性区间）换成 angleRef/angleTol（参考角+容差）。
+        // phi 是无向直线的角度，模 180° 后与它反向的角是同一条线，归一到 [-90,90] 后再用线性 CheckItem::inRange
+        // 判定，会在归一化的环绕点（±90°）留一圈盲区——90.3° 折成 -89.7°，[85,95] 这种线性窗口会把它挡在外面，
+        // 而 90.3° 与 90° 物理上几乎是同一条边。CheckItem::inRange 是纯线性比较、在 abi 里不可改，只能换判据类型：
+        // 参考角 + 容差 + 模 180° 的角差（见 FitLineTool.cpp 的 angularDiffDeg），任何窄于 180° 的窗口都能
+        // 等价表示（原 [10,50] 就是 ref=30,tol=20），表达力不损失
+        abi::ParamSpec aref = spec("angleRef", "参考角", T::Judge, "判定", P::Double, 0.0); aref.varMin = -90.0; aref.varMax = 90.0; aref.strSuffix = QStringLiteral("°"); aref.nDecimals = 3; v.push_back(aref);
+        // 20260905 ZJH angleTol 上界钳到 90：angularDiffDeg() 的值域本就是 [0,90]（模 180° 折半），
+        // 容差钳到 90 与「不限」在效果上完全等价（dDiff<=90 恒真），钳这个上界不会丢失「不限」这个语义，
+        // 默认值 1e9 走 ParamSet::validate() 的「键缺省时原样填入不裁剪」分支，两条路径殊途同归
+        abi::ParamSpec atol = spec("angleTol", "角度容差", T::Judge, "判定", P::Double, 1e9); atol.varMin = 0.0; atol.varMax = 90.0; atol.strSuffix = QStringLiteral("°"); atol.nDecimals = 3; v.push_back(atol);
         return v;
     }();
     return s_vecSpecs;
@@ -43,7 +52,7 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
     m_strTransition = c.value(QStringLiteral("transition")).toString();
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
-    m_dAngleMin = c.value(QStringLiteral("angleMin")).toDouble(); m_dAngleMax = c.value(QStringLiteral("angleMax")).toDouble();
+    m_dAngleRef = c.value(QStringLiteral("angleRef")).toDouble(); m_dAngleTol = c.value(QStringLiteral("angleTol")).toDouble();
     return true;
 }
 void FitLineParams::toJson(QJsonObject& o) const {
@@ -52,7 +61,7 @@ void FitLineParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("measureWidth"), m_dMeasureWidth);
     o.insert(QStringLiteral("numMeasures"), m_nNumMeasures); o.insert(QStringLiteral("threshold"), m_dThreshold);
     o.insert(QStringLiteral("transition"), m_strTransition); o.insert(QStringLiteral("minScore"), m_dMinScore);
-    o.insert(QStringLiteral("angleMin"), m_dAngleMin); o.insert(QStringLiteral("angleMax"), m_dAngleMax);
+    o.insert(QStringLiteral("angleRef"), m_dAngleRef); o.insert(QStringLiteral("angleTol"), m_dAngleTol);
 }
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

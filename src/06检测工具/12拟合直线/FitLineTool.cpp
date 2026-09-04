@@ -47,6 +47,13 @@ PlacedLine placeLine(const Rect2Roi& roi, const HalconCpp::HHomMat2D& hoBase) {
     p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;   // 刚体变换无缩放，半长不变
     return p;
 }
+// 20260905 ZJH 无向直线的角差：先取模 180 落进 [0,180)，再折到 [0,90]——
+// 一条线与它反向是同一条线，所以 179° 与 1° 的差是 2° 而不是 178°。
+// NaN 原样传播：拟合失败时 dPhiDeg 是 NaN，角差也是 NaN，比较为 false，自然判不合格
+double angularDiffDeg(double dA, double dB) {
+    double d = std::fmod(std::abs(dA - dB), 180.0);
+    return d > 90.0 ? 180.0 - d : d;
+}
 }
 QVector<abi::FieldDesc> FitLineTool::outputFields() const {
     return {field("row1", "起点行", QMetaType::Double, "px"), field("col1", "起点列", QMetaType::Double, "px"),
@@ -133,7 +140,13 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());
             }
         }
-        const bool bOk = abi::CheckItem::inRange(dPhiDeg, m_params.angleMin(), m_params.angleMax());
+        // 20260905 ZJH 评审修复轮 1（Important）：不能用 abi::CheckItem::inRange(dPhiDeg, angleMin, angleMax) 判角度——
+        // inRange 是纯线性区间比较（在 abi 里，不可改），phi 却是循环量（无向直线模 180° 同一条），
+        // 归一到 [-90,90] 后线性窗口在环绕点（±90°）必然留盲区：90.3° 折成 -89.7°，[85,95] 这种窗口会把
+        // 物理上几乎垂直的边挡在外面。换成「参考角+容差」原语：先算与参考角的模 180° 角差（angularDiffDeg，
+        // 定义见上），再跟容差比，环绕点天然连续，不存在盲区
+        const double dDiff = angularDiffDeg(dPhiDeg, m_params.angleRef());
+        const bool bOk = !std::isnan(dDiff) && (m_params.angleTol() >= 1e9 || dDiff <= m_params.angleTol());
         // 20260905 ZJH 拟合线段的颜色要等判定出来才知道：上面先 push 了 Info 色，这里回填
         for (abi::OverlayItem& it : ov) if (it.kind == abi::OverlayKind::Polyline && it.pts.size() == 2) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         table.setScalar(ctx.strNode, QStringLiteral("row1"), {dR1});
@@ -144,7 +157,9 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("length"), {dLength});
         abi::CheckItem item;
         item.strName = QStringLiteral("角度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("phi"));
-        item.dValue = dPhiDeg; item.dMin = m_params.angleMin(); item.dMax = m_params.angleMax(); item.strUnit = QStringLiteral("deg"); item.bOk = bOk;
+        // 20260905 ZJH item.dValue 填角差（偏离参考角多少度），不是绝对角度 dPhiDeg 本身——
+        // 现场看到「偏离参考角 X 度」比看绝对角度更直接，dMin=0（角差非负）、dMax=容差
+        item.dValue = dDiff; item.dMin = 0.0; item.dMax = m_params.angleTol(); item.strUnit = QStringLiteral("deg"); item.bOk = bOk;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});

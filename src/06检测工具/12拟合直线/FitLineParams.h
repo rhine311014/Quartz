@@ -21,8 +21,11 @@ public:
     double   threshold() const { return m_dThreshold; }
     QString  transition() const { return m_strTransition; }
     double   minScore() const { return m_dMinScore; }
-    double   angleMin() const { return m_dAngleMin; }
-    double   angleMax() const { return m_dAngleMax; }
+    // 20260905 ZJH 评审修复轮 1：angleMin/angleMax（线性区间）换成 angleRef/angleTol（参考角+容差）——
+    // phi 是循环量（无向直线模 180° 同一条），线性区间在归一化的环绕点（±90°）必然留盲区，
+    // 见 FitLineTool.cpp 里 angularDiffDeg() 的注释与本文件外的评审记录
+    double   angleRef() const { return m_dAngleRef; }
+    double   angleTol() const { return m_dAngleTol; }
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     Rect2Roi m_roi;
@@ -31,6 +34,6 @@ private:
     double   m_dThreshold = 20.0;
     QString  m_strTransition = QStringLiteral("all");
     double   m_dMinScore = 0.5;
-    double   m_dAngleMin = -1e9, m_dAngleMax = 1e9;
+    double   m_dAngleRef = 0.0, m_dAngleTol = 1e9;
 };
 }
