@@ -270,7 +270,7 @@ struct RuntimeStats { QVector<CameraStats> cameras;
 | `TestTriggerWiring` | 四种模式各自下发的 feature 序列正确，且 `TriggerActivation` 排在 `TriggerMode=On` 之后 |
 | `TestStationConflict` | 两个工位给同一相机配不同触发模式 → 装配报错并点名 |
 
-**需要真机（人工验收清单，写进 `docs/验收记录-S2.md`）**：枚举到 MV-CU120-10GM；连续取流出图；软触发一次出一帧；
+**需要真机（人工验收清单，写进 `docs/验收记录-S2a.md`）**：枚举到 MV-CU120-10GM；连续取流出图；软触发一次出一帧；
 软触发超时产 NG 且界面标红；硬触发配置下发成功且三十秒不出帧、切回连续立刻出帧（D-S2-1 的降级验收）；
 拔网线后界面标红重连中、插回自动恢复；连跑 1 小时判据全绿。
 

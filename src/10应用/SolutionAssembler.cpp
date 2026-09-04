@@ -193,8 +193,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             if (def.trigger == TriggerMode::Software) {
                 // 20260903 ZJH 软触发工位：工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
                 // 20260904 ZJH Task 6：这里不再自己 setFeature("TriggerMode","On")——统一挪到 startAll() 里
-                // 按 triggerFeatureSequence 下发（排在相机段 features 之后、startGrab 之前，能覆盖用户在
-                // features 里手写的 TriggerMode），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
+                // 按 triggerFeatureSequence 下发（startGrab 之前；终审修复波 M7 之后 PluginCamera::open() 会跳过
+                // 触发三键，这里是它们唯一的下发方），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
                 // 两件事分开各管各的，不重复下发一次
                 if (strCam == def.lstCameras.first()) {
                     ICamera* pCam = m_mapCameras[strCam].get();
@@ -256,10 +256,10 @@ bool SolutionAssembler::startAll(QString* pErr) {
         const abi::TriggerSource source = vecTargets.empty() ? abi::TriggerSource::Continuous : vecTargets.front().source;
 
         // 20260904 ZJH Task 6：在 startGrab 之前、按这台相机对应工位的触发模式下发 triggerFeatureSequence——
-        // 必须排在 startGrab 之前（相机此时还没真正开始取流，改触发相关特征是安全的），也必须排在相机段自己的
-        // features 之后（features 在 open() 里已经下发过，见 PluginCamera::open() 步骤③注释），因为这一组要能
-        // 覆盖用户在 features 里手写的 TriggerMode——顺序反了，方案作者想在 features 里关掉触发反而会被这里
-        // 悄悄覆盖回去，因果颠倒的坑很难现场查出来。触发模式与触发线同 source 一样取第一个目标工位算好的那份
+        // 必须排在 startGrab 之前（相机此时还没真正开始取流，改触发相关特征是安全的）。终审修复波 M7 之后
+        // PluginCamera::open() 会跳过 features 里的 TriggerMode/TriggerSource/TriggerActivation，所以这里是触发
+        // 三键唯一的下发方——工位的触发模式是唯一真相，方案作者不必也不能在 features 里另写一份。
+        // 触发模式与触发线同 source 一样取第一个目标工位算好的那份
         // （vecTargets 为空是防御性分支，理论到不了——建过的相机在 build() 里必然至少有一条扇出，见 m_mapFanout 的写入处）
         const TriggerMode mode = vecTargets.empty() ? TriggerMode::Continuous : vecTargets.front().pRunner->def().trigger;
         const QString strTriggerLine = vecTargets.empty() ? QString() : vecTargets.front().strTriggerLine;

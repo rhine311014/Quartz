@@ -21,7 +21,7 @@ struct FakeCam {
     std::atomic<unsigned long long> nFrameId{0};
     std::thread         thread;
     int                 nWidth  = 64;    // 20260904 ZJH 取流期间不得改，见 ICamera.h 线程契约（open 时下发、取流期间不变），produceOne 才能安全无锁读
-                                          // 20260905 ZJH 终审修复波（M9）：TriggerMode 也必须在 startGrab 之前切，否则定时器线程与
+                                          // 20260905 ZJH 终审修复波（M9，复审收窄措辞）：TriggerMode 可在取流中切（宿主用例就这么做），但不得与 softTrigger 并发，否则定时器线程与
                                           // softTrigger 调用线程有双生产者窗口——fakeStartGrab 起的定时器线程按 bTriggerMode 决定
                                           // 要不要自己 produceOne，取流期间才切会让"定时器线程读到旧值继续自动产帧"与"这一刻
                                           // softTrigger 调用线程也在 produceOne"同时发生，两个线程一起摸同一条单生产者 SPSC

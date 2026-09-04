@@ -192,9 +192,12 @@ void PluginCamera::close() {
     // 留着是为了覆盖「从未 startGrab 过就直接 close」之外的任何遗漏路径，成本几乎为零
     // 20260905 ZJH 终审修复波（I2）：两个闩锁同 stopGrab()④同样的复位方式，理由见那里的注释
     m_bCbGuardInstalled.store(false);
-    if (m_bCbWatchdogRegistered.exchange(false)) {
-        foundation::Watchdog::instance().unregisterWorker(watchdogName());
-    }
+    // 20260905 ZJH 复审 Important 1：无条件注销，不再按标志决定。onFrame 是「先置标志、后 registerWorker」，
+    // 控制线程若恰在这两步之间切了 TriggerMode 并把标志 exchange 走，就留下「表里有、标志为假」的僵尸登记，
+    // 只按标志清理永远清不掉它，巡检线程会对着一个永不 beat 的名字升到 Alarm。unregisterWorker 对不存在的名字
+    // 是空操作（Watchdog.cpp 的 erase），无条件调的代价可忽略
+    m_bCbWatchdogRegistered.store(false);
+    foundation::Watchdog::instance().unregisterWorker(watchdogName());
 }
 
 void PluginCamera::drainSpscToPool() {
@@ -362,13 +365,12 @@ void PluginCamera::stopGrab() {
     // 直接 __fastfail，连 minidump 都没有；而且停采之后 worker 本该注销，不注销的话看门狗还按旧心跳时间
     // 巡检一台已经不取流的相机，迟早误报 Warn→Alarm。close() 里同样的动作保留作幂等兜底
     // 20260905 ZJH 终审修复波（I2）：两个闩锁分别复位——m_bCbGuardInstalled 无条件 store(false)，让下一次
-    // startGrab 的新回调线程能重新装 CrashGuard（复位时机与原 m_bCbThreadReady 一致，理由不变）；
-    // m_bCbWatchdogRegistered 只在 exchange 拿到真时才去 unregisterWorker——触发模式的会话从未登记过，
-    // exchange 会拿到假，不必对着一个从未注册过的名字空调一次 unregisterWorker
+    // startGrab 的新回调线程能重新装 CrashGuard（复位时机与原 m_bCbThreadReady 一致，理由不变）。
+    // 20260905 ZJH 复审 Important 1：看门狗也无条件注销——onFrame 先置标志后登记，setFeature 切模式若落在
+    // 这两步之间会留下标志为假的僵尸登记，按标志决定要不要注销就清不掉；对未登记名字 unregister 是空操作
     m_bCbGuardInstalled.store(false);
-    if (m_bCbWatchdogRegistered.exchange(false)) {
-        foundation::Watchdog::instance().unregisterWorker(watchdogName());
-    }
+    m_bCbWatchdogRegistered.store(false);
+    foundation::Watchdog::instance().unregisterWorker(watchdogName());
 }
 
 bool PluginCamera::softTrigger() {
