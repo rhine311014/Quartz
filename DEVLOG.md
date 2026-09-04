@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 03:37 - S2-b Task 1：RuntimeStats 与装配器的相机启停拆分
+- **修改文件**: `src/01视觉内核/RuntimeStats.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestRuntimeStats.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/重构
+- **修改内容**: 新增 `RuntimeStats.h`（`CameraStats`/`RuntimeStats` 两个聚合结构，按 brief 原样）。装配器把 `startAll()` 里「按工位触发模式下发 `triggerFeatureSequence` → `startGrab`」那一段原样拆成 `startCameraLocked(strCamera,pErr)`，供新增的 `startCamera/stopCamera/restartCamera/startAll` 共用；新增相机控制锁 `m_cameraCtrlMutex`（护 `startCamera/stopCamera/restartCamera/startAll/stopAll` 的相机控制段，`*Locked` 私有实现避免递归锁）与统计锁 `m_statsMutex`（只护 `CameraRuntime` 的 `strState/nAttempt/nReconnects` 三字段与 `vecFpsWindow`，`collectStats()` 绝不因相机控制被卡住）。新增私有 `CameraRuntime`（`spec`/`bIsSim` 在 `build()` 写一次终身只读，不需要加锁）与 `std::map<QString,CameraRuntime> m_mapRuntime`，`build()` 里与 `m_mapCameras` 同步填入。`collectStats()`：`PluginCamera` 走 `dynamic_cast` 取 `stats()/isConnected()`（`pool()` 是 `ICamera` 接口本身的虚函数不必转型），`SimCamera` 走 `framesProduced()/poolStats()`；fps 滑窗——每次采样点先入窗、清掉超过 10 秒的旧点，再用剩余窗口最早/最新两点算速率，只有一个点时 0。`restartCamera`：锁内 `stopGrab→close→open(Sim 传相机名/插件传 spec.strSerial)→startCameraLocked`。`setCameraState` 只写状态三字段，护 `m_statsMutex`，留给 S2-b Task 2 的监视器回调用；`stopAll()` 顶部留一行 Task 2「停监视器」占位注释。TDD：先加三条用例（brief 原文，均补 `PluginHost::loadAll` 头——`makeDefault()` 带模板节点，不加载工具插件装配会因未知算子类型失败），建到 RED（`RuntimeStats`/`collectStats`/`startCamera`/`stopCamera` 未声明的一串 C2039/C2065），实现后一次编译暴露一处真实 bug——`SolutionAssembler.h` 全文本无 `using namespace quartz::vision;`（.cpp 有），`vision::` 前缀在头文件里是硬约束不是风格，`RuntimeStats collectStats()` 裸写直接 C3646/C2059 编译失败；改成 `vision::RuntimeStats collectStats()` 后转 GREEN。全量 3 遍 `161 passed 0 failed 1 skipped`（1777 项断言，较基线 158+1 多 3，符合预期）；`-tc` 单独对新增 3 条用例各再跑 5 遍额外稳定性验证，全绿。两次独立编译（`quartz`/`quartz_tests`，含 main.cpp/HeadlessRunner.cpp/TestSolutionAssembler.cpp/TestTriggerWiring.cpp 因头文件改动触发的重编）均零警告零错误。无头冒烟 `--frames 20 --fps 20` `pass=20 result=ok`。自审：`startAll`/`stopAll` 新旧行为逐项等价（失败路径的清理范围、station-then-camera 停止顺序、`m_bStarted` 语义均未变）；两把锁的临界区互不嵌套（`m_cameraCtrlMutex` 一侧代码从不碰 `m_statsMutex`，反之亦然），不存在 AB-BA 死锁路径。`restartCamera` 本任务无自动化用例直接覆盖（三条给定用例只测 `startCamera/stopCamera`，`restartCamera` 留给 Task 2 的重连场景验证），已人工核对与 `build()` 两条分支的 `open()` 参数完全一致
+- **关联功能**: S2-b 监视与长跑 Task 1（RuntimeStats 聚合 + 相机级启停拆分，为 Task 2 CameraSupervisor 的掉线重连打地基）
+
 ### 03:40 - S2-b 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md`
 - **修改类型**: 新增

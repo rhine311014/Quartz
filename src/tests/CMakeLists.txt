@@ -41,6 +41,7 @@ add_executable(quartz_tests
     TestDisplayThrottle.cpp
     TestViewGeometry.cpp
     TestSolutionAssembler.cpp
+    TestRuntimeStats.cpp
     TestTriggerWiring.cpp
     TestPropertyModel.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），

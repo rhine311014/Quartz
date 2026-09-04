@@ -1,12 +1,15 @@
 #pragma once
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：build() 按品牌问宿主要函数表；构造期传入，指针不拥有
+#include "CameraSpec.h"         // 20260905 ZJH S2-b：CameraRuntime 按值存一份 spec，供 collectStats/restartCamera 读，需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "RunRecord.h"
+#include "RuntimeStats.h"       // 20260905 ZJH S2-b：collectStats() 的返回类型
 #include "SimCamera.h"
 #include "Solution.h"
 #include "StationRunner.h"
 #include "ToolRegistry.h"
+#include <QMutex>               // 20260905 ZJH S2-b：m_cameraCtrlMutex/m_statsMutex
 #include <QPair>
 #include <QString>
 #include <QStringList>
@@ -52,10 +55,24 @@ public:
     // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
     static QVector<QPair<QString, QString>> triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine);
 
+    // 20260905 ZJH S2-b：相机级启停，startAll/stopAll 与监视器的重连共用；四个函数都在 m_cameraCtrlMutex 内执行整段，
+    // 保证 ICamera 契约要求的「控制调用串行」在主线程与监视线程之间也成立
+    bool startCamera(const QString& strCamera, QString* pErr);    // 触发序列下发 + startGrab（扇出 lambda 同 startAll）
+    void stopCamera(const QString& strCamera);                    // stopGrab
+    bool restartCamera(const QString& strCamera, QString* pErr);  // stopGrab → close → open(serial) → startCamera
+    vision::RuntimeStats collectStats();                          // 任意线程可调（各统计源自带锁/原子）；本头文件里其它 vision 类型都显式加 vision:: 前缀（无 using namespace），这里跟随同一惯例
+    void setCameraState(const QString& strCamera, const QString& strState, int nAttempt, int nReconnects);   // 监视器写
+
 private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
     void resetContainers();
+    // 20260905 ZJH S2-b：startCamera/stopCamera/startAll/stopAll/restartCamera 的无锁实现——调用方必须已持有
+    // m_cameraCtrlMutex；拆出来是为了让 restartCamera 内部调 startCameraLocked、startAll 循环内部逐台调
+    // startCameraLocked 时不必（也不能）再对同一把非递归锁加第二次，见五个公开函数各自的实现注释
+    bool startCameraLocked(const QString& strCamera, QString* pErr);
+    void stopCameraLocked(const QString& strCamera);
+    void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
     // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
     // 不能不看工位配的什么触发模式，一律写死 Continuous
@@ -67,11 +84,26 @@ private:
         abi::TriggerSource     source;
         QString                strTriggerLine;
     };
+    // 20260905 ZJH S2-b：每台相机的运行期状态（装配器私有）。spec/bIsSim 只在 build() 写一次、此后终身只读——
+    // 本类既有的只读函数（stationNames()/camera() 等）从不为 m_mapCameras/m_mapFanout 的结构加锁，沿用的是
+    // 「build() 与其它调用不并发（控制线程串行）」这条既定假设；spec/bIsSim 同样不需要额外加锁就能读。
+    // strState/nAttempt/nReconnects/vecFpsWindow 会被监视器（S2-b Task 2 的 CameraSupervisor 线程）与
+    // collectStats() 并发读写，受 m_statsMutex 保护，见 collectStats()/setCameraState() 实现
+    struct CameraRuntime {
+        vision::CameraSpec spec;
+        bool                bIsSim = false;
+        QString             strState = QStringLiteral("Connected");
+        int                 nAttempt = 0, nReconnects = 0;
+        QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
+    };
     vision::ToolRegistry&                                        m_registry;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
     std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
+    std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入
+    QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
+    QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住
     bool                                                         m_bStarted = false;
 };
 
