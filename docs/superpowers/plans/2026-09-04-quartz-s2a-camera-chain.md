@@ -987,7 +987,7 @@ Run: 构建测试目标。Expected: FAIL。
 `PluginCamera::startGrab(handler, pErr)`：先存 handler，再 `m_pHost = std::make_unique<WorkerHost>(std::make_unique<AcquisitionWorker>(...), 心跳周期)` 并 `start()`，最后才调 `pVt->startGrab`——顺序反了会让第一批帧进了 SPSC 却没人取，SPSC 满了就白丢。
 `stopGrab()`：先 `pVt->stopGrab()`（断源），再停 `WorkerHost`，最后把 SPSC 排空归还。`WorkerHost` 是一次性的，每次 `startGrab` 新建（与 `SimCamera` 同）。
 
-**处理器为空指针时**（用例第三条）仍要起线程，只是不调处理器——但那样帧会堆在 SPSC；所以排空循环里遇到空处理器时直接归还块，不能只 pop 不还。
+**处理器为空指针时**（用例第三条，以及 Task 4 的全部用例）**不起采集线程**：帧留在 SPSC 里等 `popRaw`，`close()` 负责把残留块排空归还。这样 Task 4 那些直接 `popRaw` 的用例在本任务之后仍然成立——若起了线程去排空，它们就会与用例抢同一条 SPSC 而变得时灵时不灵。
 
 - [ ] **Step 3：跑到全绿并提交**
 
