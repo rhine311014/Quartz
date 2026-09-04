@@ -32,10 +32,14 @@ struct PluginCameraStats {
 // 20260904 ZJH 线程契约同 ICamera.h 顶部那条通用约定，但 softTrigger 这一条在本类里比通用约定更窄
 // （Task 4 评审 I2）：open/close/setFeature/getFeature/startGrab/stopGrab 仍由调用方的控制线程串行调用；
 // softTrigger **不再**是「可在任意线程调用」——只许在控制线程或唯一的一条工位线程上调用，且不得与
-// TriggerMode 切换并发。原因：宿主的 SPSC 是单生产者队列，softTrigger 触发时插件通常会在调用它的那条
-// 线程上同步产一帧（假插件 fakeSoftTrigger 就是这么做的），这条调用线程会与 SDK 自己的回调/产帧线程
-// 同时往 SPSC push；两个线程同时 push 会互相覆盖写指针指向的同一个槽位，被覆盖那份 RawFrame 里的块
-// 永远不会被归还——是块泄漏，不只是丢帧（CameraAbi.h::QuartzCameraHostApi 注释同一份道理）。
+// TriggerMode 切换、startGrab/stopGrab 并发（Task 5 评审 I2 补充这最后一条：即便 m_bGrabbing 已经改成只在
+// vtable->startGrab 真正成功之后才置真，softTrigger 内部「查 m_bGrabbing → 调 vtable->softTrigger」这两步
+// 不是原子的，若与 stopGrab 交叠，仍可能在 stopGrab 已经把 m_bGrabbing 置假、但 vtable->stopGrab 还没调用
+// 完成的窄窗口里，softTrigger 一侧已经读到旧值 true 并正在调 vtable->softTrigger——两个线程同时摸同一个
+// 插件句柄 m_h，C-ABI 没有承诺这种交叠是安全的）。原因：宿主的 SPSC 是单生产者队列，softTrigger 触发时插件
+// 通常会在调用它的那条线程上同步产一帧（假插件 fakeSoftTrigger 就是这么做的），这条调用线程会与 SDK 自己的
+// 回调/产帧线程同时往 SPSC push；两个线程同时 push 会互相覆盖写指针指向的同一个槽位，被覆盖那份 RawFrame
+// 里的块永远不会被归还——是块泄漏，不只是丢帧（CameraAbi.h::QuartzCameraHostApi 注释同一份道理）。
 // 四个静态转发函数（sAcquireBlock 等）在厂商 SDK 自己的线程上跑——那不是 WorkerHost 线程，没人替它装
 // CrashGuard，见 onFrame() 实现里的注释
 class PluginCamera : public ICamera {
@@ -88,6 +92,10 @@ private:
     // 成员（不经过这个函数），这里保留给 stopGrab/close 等非热路径调用，语义不变、代价从「拼接」降到「返回引用/拷贝」
     QString watchdogName() const { return m_strWatchdogName; }
     int     watchdogPeriodMs() const;   // 20260904 ZJH 定义见 .cpp：S2-b 会再调，这里先按保守值给
+    // 20260904 ZJH 把 SPSC 里当前的帧全部弹出归还池（Task 5 评审 I3）：三处共用——stopGrab 正常路径、
+    // startGrab 里 vtable->startGrab 失败的回滚、close() 的兜底。原来是三份几乎一样的 while 循环，
+    // 抽出来一处改全改，不会漏改其中一份
+    void drainSpscToPool();
 
     const QuartzCameraVTable*                  m_pVt;        // 20260904 ZJH 插件那侧的函数表，不拥有它的生命周期（CameraPluginHost 常驻持有，绝不 FreeLibrary）
     CameraSpec                                  m_spec;
@@ -96,7 +104,8 @@ private:
     std::shared_ptr<foundation::ByteBlockPool>  m_pPool;               // 20260904 ZJH 首次 open() 成功才创建；一旦创建，close() 也不清空——帧可能持着池活得比相机久（Frame::pKeepAlive 同款道理）
     foundation::SpscRingQueue<RawFrame>         m_spsc;                // 容量在构造时按 spec.nPoolBlocks 定，见 .cpp 的 spscCapacityFor
     std::atomic<bool>                           m_bOpen{false};
-    std::atomic<bool>                           m_bGrabbing{false};
+    std::atomic<bool>                           m_bGrabbing{false};      // 20260904 ZJH 只在 vtable->startGrab 真正返回 0 之后才置真（Task 5 评审 I2）；softTrigger() 就靠它判断「现在允许触发」
+    std::atomic<bool>                           m_bStarting{false};      // 20260904 ZJH startGrab() 的防重入哨兵（Task 5 评审 I2），与 m_bGrabbing 分开：函数一进来就置真、任何 return 路径都清回假，只圈住「正在执行 startGrab 这个函数」的窗口，见 startGrab() 实现注释
     std::atomic<bool>                           m_bTriggerMode{false};   // 20260904 ZJH 跟随最近一次 TriggerMode 特征值；当前 softTrigger() 不靠它判断（直接问插件），留给以后需要「不问插件就知道当前触发模式」的调用方用
     std::atomic<bool>                           m_bCbThreadReady{false}; // 20260904 ZJH 回调线程第一次进 onFrame 的门闩，见 onFrame() 实现注释
     std::atomic<quint64>                        m_nFrames{0};
@@ -105,11 +114,11 @@ private:
     std::atomic<quint64>                        m_nSpscDropped{0};
     std::atomic<qint64>                         m_nLastFrameUs{0};
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
-    FrameHandler                                 m_handler;             // 20260904 ZJH 控制线程侧的记录：startGrab 存、stopGrab 清，不被任何线程读——真正消费帧的是 AcquisitionWorker 自己持有的独立拷贝（构造时整份转交，见 AcquisitionWorker.h 类注释）。留着这份只为了与 Task 4 的既有结构保持一致、方便调试时在控制线程侧看到「当前是否登记了处理器」
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）
-    // 20260904 ZJH 护 m_handler 与 m_pHost：按 ICamera.h 的线程契约，open/close/startGrab/stopGrab 只由控制线程
-    // 串行调用，AcquisitionWorker 也不回读这两个成员，理论上眼下没有第二个线程会碰它们。仍然上锁是延续 Task 4
-    // 定下的纪律（同 SimCamera 的 m_pHost 处理）：startGrab/stopGrab 里涉及它们的读写全部限定在极小的临界区，
+    // 20260904 ZJH 只护 m_pHost（Task 5 评审 M6 删了原来同护的 m_handler：那份拷贝只存不读，是无谓的复制——
+    // 真正消费帧的是 AcquisitionWorker 构造时拿到的独立副本）。按 ICamera.h 的线程契约，open/close/
+    // startGrab/stopGrab 只由控制线程串行调用，理论上眼下没有第二个线程会碰 m_pHost。仍然上锁是延续 Task 4
+    // 定下的纪律（同 SimCamera 的 m_pHost 处理）：startGrab/stopGrab 里涉及它的读写全部限定在极小的临界区，
     // 锁内只做「查/改指针」，锁外才调可能阻塞的 WorkerHost::stop()（等采集线程收尾，最长 3 秒）——绝不持锁跨越
     // 一次阻塞调用，这样哪怕将来真的多出一个读者，也不会因为这把锁踩中死锁
     mutable QMutex                               m_mutex;

@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 22:34 - AcquisitionWorker 评审修复轮 1（C1/I2/I3/M4/M5/M6）
+- **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestAcquisitionWorker.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 5 评审结论「需修（1 Critical / 2 Important / 若干 minor）」的修复轮 1。**C1（Critical）**：`AcquisitionWorker` 的排空循环原来只有 `while (m_pOwner->popRaw(&raw))`，处理器吞吐低于相机帧率时循环一直不返回 `exec()`，`WorkerHost::stop()` 排队的 `onStopping`/`quit` 派发不到，3 秒后被 `TerminateThread` 强杀——杀在 `handler` 里正持着块就永久漏出。改成 `while (!stopRequested() && m_pOwner->popRaw(&raw))`（`WorkerHost.h:16` 既有契约），循环内每帧调 `beatIfDue()`（新私有方法，`QElapsedTimer` 节流到至多 200ms 真正碰一次看门狗锁，同时解决 **M5**：原来 1ms 定时器每 tick 都无条件 `beat()`，与 SDK 回调线程抢同一把 Watchdog 全局锁）。TDD 先在未修代码上加回归用例「过载时 stopGrab 仍能干净停下」（池 8 块、handler 每帧 `msleep(500)`、预跑 600ms 后计时 `stopGrab()`）跑出 RED：耗时 3003ms（撞满 3000ms 超时）、`nUsed==1`（一块永久泄漏）；修复后 GREEN：整条用例仅耗时约 1.0s（含 600ms 预跑），`stopGrab()` 本身远小于 500ms。**I2（Important）**：`m_bGrabbing` 原来在函数入口就 CAS 置真，早于 `vtable->startGrab`，`softTrigger()` 单一工位线程按 `m_bGrabbing` 放行会打在插件尚未真正 startGrab 的句柄上。改用独立哨兵 `m_bStarting` 做防重入 CAS，`m_bGrabbing` 只在 `vtable->startGrab` 返回 0 之后才置真（回滚路径不置）；同时补一条本没被审到但同源的漏洞——`m_bStarting` 只挡"同时两个 startGrab"，挡不住"已在采集中又调一次"，补 `if (m_bGrabbing.load())` 二次拒绝，否则会重新起第二个 AcquisitionWorker 覆盖 `m_pHost`，短暂窗口内两条采集线程同时 `popRaw`。`PluginCamera.h` 线程契约补一句 softTrigger 不得与 startGrab/stopGrab 交叠，`CameraAbi.h` 单生产者注释同步。**I3（Important）**：`vtable->startGrab` 失败的回滚原来只停 worker 不排空，插件可能已部分启动吐出一两帧，漏到下一会话。抽出私有 `drainSpscToPool()`（stopGrab 正常路径、startGrab 回滚、close 兜底三处共用），回滚路径加上调用；`startGrab` 注释补充"返回 false 不代表 handler 一次没被调用过"。**M4**：`AcquisitionWorker` 构造函数加 `Q_ASSERT(pOwner)`，回调里 `pool()` 不再判空（open 成功后终身非空，与 `m_pOwner` 不判空同一道理）。**M6**：删除 `PluginCamera::m_handler` 成员（只存不读，AcquisitionWorker 持独立副本），`startGrab`/`stopGrab` 对应清理。**M8**：`WorkerHost::start()` 失败分支不可达，按裁定不动。新增回归用例 2「停止取流后再次取流，第二会话照常出帧」验证加固①（闩锁复位后新回调线程可重新登记）在两次完整 start/stop 循环下仍成立。用例数 144→146，1545 项断言全过，零警告（全量重编覆盖所有受影响文件），连跑 5 遍全绿稳定
+- **关联功能**: S2-a 相机链路 Task 5 评审修复（控制端裁定 1 Critical / 2 Important / 若干 minor，均已修复）
+
 ### 22:26 - T1 工具库补齐设计（基恩士 VS 对标）
 - **修改文件**: `docs/superpowers/specs/2026-09-04-quartz-t1-tool-library-design.md`（新增）
 - **修改类型**: 新增

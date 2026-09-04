@@ -1,6 +1,7 @@
 #include "AcquisitionWorker.h"
 #include "PluginCamera.h"
 #include <QTimer>
+#include <QtGlobal>
 #include <utility>
 
 namespace quartz::vision {
@@ -10,6 +11,7 @@ AcquisitionWorker::AcquisitionWorker(PluginCamera* pOwner, const QString& strNam
     , m_pOwner(pOwner)
     , m_handler(std::move(handler))
 {
+    Q_ASSERT(pOwner);   // 20260904 ZJH Task 5 评审 M4：构造期就炸，见头文件构造函数注释
 }
 
 void AcquisitionWorker::onStarted() {
@@ -17,12 +19,18 @@ void AcquisitionWorker::onStarted() {
     m_pTimer = new QTimer(this);
     m_pTimer->setTimerType(Qt::PreciseTimer);
     connect(m_pTimer, &QTimer::timeout, this, [this] {
-        beat();   // 20260904 ZJH 先喂狗：哪怕这一轮 SPSC 是空的，也证明这条线程本身还活着，不能等排到帧才 beat
+        beatIfDue();
         RawFrame raw;
         // 20260904 ZJH 一次性排空而不是每个定时器周期只处理一帧：1ms 定时器周期是“多久检查一次有没有新帧”的
         // 轮询间隔，不是帧率上限——如果只处理一帧就等下一轮 timeout，相当于把帧率钳死在 1000 fps，
-        // 攒了几帧就应该一次性都交出去
-        while (m_pOwner->popRaw(&raw)) {
+        // 攒了几帧就应该一次性都交出去。
+        // 20260904 ZJH stopRequested() 守卫是 Task 5 评审 C1 的修复（WorkerHost.h:16 的既有契约：循环体里要
+        // 定期查 stopRequested() 及时退出）：处理器吞吐低于相机帧率时 SPSC 可能连续非空，不加这条，这个 while
+        // 会一直不返回 exec()，WorkerHost::stop() 排队的 onStopping/quit 永远派发不到，3 秒后被 TerminateThread
+        // 强杀——杀在 popRaw() 中间是槽已清、m_nRead 已推进但块没归还，永久漏出；杀在 m_handler(raw) 里可能正
+        // 持着 HALCON 全局锁。stopRequested() 一旦为真立即跳出，这一轮没排完的帧留给 PluginCamera::stopGrab()
+        // 里 join 采集线程之后的排空步骤处理——那一步排在 join 之后，顺序本来就对，不会跟这里抢 SPSC
+        while (!stopRequested() && m_pOwner->popRaw(&raw)) {
             if (m_handler) {
                 // 20260904 ZJH 块所有权交给处理器：从这一刻起这个块归处理器处置（转交 HImage 保活或用完释放），
                 // 本线程不再碰这块内存。处理器内部若抛异常，WorkerHost 工作线程顶层已有 try/CrashGuard 兜底
@@ -32,9 +40,13 @@ void AcquisitionWorker::onStarted() {
             } else {
                 // 20260904 ZJH handler 为空：没有下游能接这一帧，直接归还池，不能只 pop 不还——否则这个块
                 // 永远漏在外面，是池泄漏而不是丢帧统计能覆盖的路径。当前 PluginCamera::startGrab 只在
-                // handler 非空时才会构造本类，这个分支是防御性兜底（万一以后有调用方直接构造本类并传空 handler）
-                if (raw.pBlock && m_pOwner->pool()) m_pOwner->pool()->release(raw.pBlock);
+                // handler 非空时才会构造本类，这个分支是防御性兜底（万一以后有调用方直接构造本类并传空 handler）。
+                // pool() 不再判空（Task 5 评审 M4）：本类只可能在 PluginCamera::open() 成功之后才被构造
+                // （startGrab 顶部先查 m_bOpen），而 pool() 一旦创建就终身非空（ICamera::pool() 注释），
+                // 与上面 m_pOwner 不判空同一个道理——统一按「这里不会是空」处理，不该判的地方判了反而掩盖真正的 bug
+                if (raw.pBlock) m_pOwner->pool()->release(raw.pBlock);
             }
+            beatIfDue();   // 20260904 ZJH 每处理一帧都调一次：排空长队列时不能只靠循环外层入口那一次 beat
         }
     });
     m_pTimer->start(1);
@@ -42,6 +54,16 @@ void AcquisitionWorker::onStarted() {
 
 void AcquisitionWorker::onStopping() {
     if (m_pTimer) m_pTimer->stop();   // 20260904 ZJH 停表：返回后不会再有新的 timeout 事件排进这条线程的队列
+}
+
+void AcquisitionWorker::beatIfDue() {
+    // 20260904 ZJH 首次调用必打（isValid() 为假，短路不读 elapsed()，避免读未启动计时器的未定义行为）；
+    // 此后每 200ms 才真正碰一次 Watchdog 的全局锁。心跳参数是 2000ms（PluginCamera.cpp::kAcqHeartbeatMs），
+    // 200ms 节流后仍有 10 倍余量，不会因为省了这些调用而被巡检线程误报
+    if (!m_beatTimer.isValid() || m_beatTimer.elapsed() >= 200) {
+        beat();
+        m_beatTimer.restart();
+    }
 }
 
 }
