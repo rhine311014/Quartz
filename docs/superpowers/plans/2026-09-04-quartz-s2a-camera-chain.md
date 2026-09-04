@@ -1248,3 +1248,31 @@ git commit -m "feat(camera): 海康 MVS 相机插件"
 git add recipes/hik.json "src/03相机/README.md" "src/01视觉内核/StationRunner.h" "src/03相机/FrameQueue.h" docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md HANDOFF.md DEVLOG.md
 git commit -m "docs(camera): 真机方案、S1 两条遗留决策回填与 S2-a 收尾"
 ```
+
+
+---
+
+## 执行后记（2026-09-05 01:55，控制端回写）
+
+按 subagent-driven-development 执行，八个任务各经实施 → 任务评审（T4/T5 用 opus）→ 修复轮 → 定向复审。实际落点：
+
+| 任务 | 提交 | 评审结论 | 用例数 |
+|---|---|---|---|
+| T1 C-ABI + 假插件 | c8cc47b + 5de94a8（评审前修：softTrigger 在 Off 时不产帧，防双生产者） | 通过 | 126 |
+| T2 插件宿主 | 971807c + 6e8e92b（控制端改 `SetDllDirectoryW`：A 版按 ANSI 代码页转码会弄坏路径） | 通过（1 I 计划自带） | 130 |
+| T3 CameraSpec | cdfcb56 | 通过 | 135 |
+| T4 PluginCamera | 3d776ee | 通过（2 I 并入 T5） | 141 |
+| T5 采集线程 | 7f6f42b + d52d7d4 + ef2fdfe | 需修 → 通过：排空循环缺 `stopRequested()`，过载时 `stop()` 撞 3 s 超时强杀线程（实测 3003 ms 漏 1 块） | 146（+2 回归用例） |
+| T6 装配层 | 364794d | 通过 | 151（含外来 TestBlob） |
+| T7 海康插件 | d058cf7 + 13215b0 + 3d12541 | 需修 → 通过：回调线程与销毁无同步，加回调计数 + 有界等待 | 153 + 1 skip |
+| T8 收尾 | 8b1e6bf（+ a7daf25 更正设计出处） | — | 不变 |
+
+**与计划的偏差（都已裁定并记台账）**：
+1. 用例目标 148 → 实际 153 跑 + 1 skip：T5 为 Critical 补两条回归用例（Ruling 10）；T7 真机用例默认 skip；另一并行工作流加了自己的用例。
+2. 「§16 两条遗留决策」不在 S1 设计文档（它只到 §10），在 `2026-09-02-quartz-architecture-design.md` §16——T8 实施者发现，设计文档已更正（a7daf25），本计划 T8 的文件清单保持原样作为记录。
+3. T4 Step 3 的 features 下发顺序在写计划自检时已改到 payloadSize 之前；T4 评审再并入 T5 七条加固（Ruling 9）。
+4. T6 池块数：Sim 路径保留派生公式，插件路径取 `max(spec.nPoolBlocks, 派生值)`（Ruling 8）。
+5. T7 的回调同步机制（`nInCallback` 计数 + 2 s 有界等待）是评审后新增，计划未写；只剩「`MV_CC_StopGrabbing` 返回后不再有新回调」一条弱假设。
+6. `--headless` 缺省 `--frames` 为 50，`pass=20` 需带 `--frames 20`（计划命令漏写）。
+7. **真机验证未完成**：相机所在网口自傍晚起物理断开（`MediaConnectState=Disconnected`），真机用例与 `recipes/hik.json` 无头冒烟待链路恢复后执行：`build/Debug/quartz_tests.exe -tc="真机*" --no-skip`（两遍）、`build/Debug/quartz.exe --headless --solution recipes/hik.json --frames 30`。`nHostTimeStamp` 按文档毫秒假设也待真机复核。
+8. 执行环境：同一工作树上有另一会话并行做工具算子工作流，共享的 `src/tests/CMakeLists.txt` 曾被写覆盖一次（T6 代理核对后重加）；本切片所有提交只 add 具体路径。子代理今晚被流看门狗判停 5 次（都在读大文件时），均以 SendMessage 恢复同一代理、无工作丢失。
