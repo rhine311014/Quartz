@@ -177,6 +177,23 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     // 20260905 ZJH 95° 折成 -85°：解析预测值，见上方推导，不是抄的实测数
     CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(-85.0).epsilon(0.02));
     CHECK(table.scalar("拟合线.ok")[0].toBool());   // 关键断言：跨环绕点仍应判合格，旧版线性判据在这里会失败
+    // 20260905 ZJH 评审修复轮 2：angleTol 哨兵值回归——FlowEngine::instantiate() 先对刚组装的 ParamSet
+    // 跑一次 validate()（angleTol 键缺省，原样填入哨兵 1e9，不裁剪，走 ParamSet.cpp:21 的缺省分支），
+    // 随后 applyParams()→fromSet() 内部又跑第二次 validate()（此时键已存在，若 varMax<1e9 会被钳到
+    // varMax）——两级 validate 级联，任何「varDefault 与 varMax 不相等」的哨兵参数都会在这条路径上被
+    // 静默改写成 varMax 而不是哨兵，界面就会把「不限」显示成一个看似真实的具体限值，持久化快照（1e9）
+    // 与运行期生效值（90）也会不一致。这里直接模拟第一级 validate() 之后的状态（angleTol 键已存在、
+    // 值是未裁剪的 1e9）喂给 applyParams()，验证第二级 validate() 不会把它钳掉——items[0].dMax
+    // 读回来仍应满足 CheckItem::unlimited（不是被静默改写成 90）
+    ctx.hoBase.HomMat2dIdentity();
+    table.setImage("图像源", "image", edgeImage(100.0));
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    const QVector<CheckItem> itemsSentinel = checkItemsFromList(table.scalar("拟合线.items"));
+    REQUIRE(itemsSentinel.size() == 1);
+    CHECK(CheckItem::unlimited(itemsSentinel[0].dMax));
     QJsonObject o; pTool->save(o);
     std::unique_ptr<ITool> pOther = registry.create("FitLine");
     pOther->load(o);

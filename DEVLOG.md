@@ -8,6 +8,12 @@
 - **修改内容**: 六个任务：RuntimeStats 与装配器相机级启停拆分（重连复用）、CameraSupervisor（只认回调、退避 1/2/4/8/10 s、连续模式才用无帧判据）、告警桥与软触发超时节流日志、StatsPanel 与工位标红、`--soak` 连跑与六条判据的纯函数、收尾。自检钉死两处含糊（makeDefault 形状、LogThrottle 构造）并修掉一条空断言（Watchdog::stateOf 对未登记名字也返回 Ok，改查快照）
 - **关联功能**: S2-b 监视与长跑（设计 §5.4/§7/§8/§10）
 
+### 03:16 - T1 Task 3 修复轮 2：angleTol 的 varMax 撞两级 validate 钳制暗坑
+- **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.cpp`, `src/tests/TestFitLine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审复核了修复轮 1 的 `angularDiffDeg` 全区间验算与跨环绕点用例，均确认无误；沿着自查那条线追出修复轮 1 参数表自带的一处坑——`angleTol` 的 `varDefault=1e9`（哨兵）配 `varMax=90`（"物理合理范围"），两者不相等，破坏了全仓库既有哨兵参数（`BlobParams.areaMax`、`FindCircleParams.diameterMax`、`CaliperParams`、`GrayParams`）的惯例（`varDefault` 与 `varMax` 一律相等）。读 `ParamSet.cpp:12-62` 逐行核实两级钳制的真实路径：`FlowEngine::instantiate()` 第一次 `validate()` 时 `angleTol` 键缺省，走第 21 行的缺省分支原样填入未裁剪的 `1e9`；紧接着 `applyParams()`→`fromSet()` 内部第二次 `validate()` 时键已存在，落进第 36-44 行的 Double 钳制分支，`1e9>varMax(90)` 被静默钳成 `90.0`——`FlowEngine::applyParams()` 热更新路径同构地重复一次。判定结果不受影响（`angularDiffDeg` 值域本就是 `[0,90]`，`dDiff<=90` 恒真，与"不限"效果等价，此前的功能等价性判断成立），但两个真实副作用：① `item.dMax` 存的是 90 而非 1e9，`CheckItem::unlimited(90)` 返回 false，界面会把「不限」显示成一个看似真实存在的具体限值 `90.000`；② 持久化快照（1e9）与运行期生效值（90）不一致，违背 `FlowEngine.cpp:114` 注释「save 出去的是生效值」的设计承诺。**修复**：一行改动，`angleTol` 的 `varMax` 从 `90.0` 改成 `1e9`，加注释写明哨兵参数的 `varMax` 必须等于哨兵值、否则会被两级 `validate()` 静默改写，`angularDiffDeg` 值域天然封顶在 90、放宽声明上界不影响任何判定。**补回归用例**：`TestFitLine.cpp` 新增一段，直接模拟 `FlowEngine` 第一次 `validate()` 之后的状态（`angleTol` 键已存在、值是未裁剪的 `1e9`）喂给 `applyParams()`，跑 `run()` 后断言 `CheckItem::unlimited(items[0].dMax)`。**RED 证据**（改 varMax 之前）：先写好回归断言、不动 `FitLineParams.cpp`，重建 `quartz_tests` 后跑 `-SourceFilter "*TestFitLine*"`，精确命中新断言失败：`E:\DevelopmentTools\Quartz\src\tests\TestFitLine.cpp(196): ERROR: CHECK( CheckItem::unlimited(itemsSentinel[0].dMax) ) is NOT correct! values: CHECK( false )`（52 项其余断言不受影响）；改 `varMax` 后重建，GREEN（53 项断言全过）。分文件 `-SourceFilter "*TestFitLine*"`：`RESULT total=1 passed=1 failed=0`（53 项断言，49→53）；全量连跑 3 遍 `RESULT total=158 passed=158 failed=0`（1756 项断言），稳定；`quartz_tool_fitline`/`quartz_tests` 两次独立编译零警告零错误。提交前重读两个共享 CMakeLists（本轮未编辑），grep 确认 `TestFitLine.cpp`/`quartz_tool_fitline` 两行仍在场，未被并行会话（S2-b 实施计划、S2-a 收尾同时在写）覆盖
+- **关联功能**: T1 工具库补齐 Task 3 评审修复轮 2（哨兵参数 varMax 惯例修正，两级 validate 级联暗坑已用源码逐行核实并写回归用例守住）
+
 ### 03:12 - S2-a 收尾：复审一行修复与验收记录
 - **修改文件**: `src/03相机/PluginCamera.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`, `docs/验收记录-S2a.md`, `HANDOFF.md`
 - **修改类型**: 修改/新增
