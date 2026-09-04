@@ -185,6 +185,11 @@ void hikDestroy(void* h) {
 int hikOpen(void* h, const char* szSerial, const QuartzCameraHostApi* pApi, char* pErr, int nErrBytes) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p || !pApi) { quartzCamCopyStr(pErr, nErrBytes, "null handle or api"); return 1; }
+    // 防御性幂等：正常路径下 PluginCamera::open() 自己已经幂等（m_bOpen 为真直接返回，不会重复调 vtable->open），
+    // 这里是给直接摸 vtable 的调用方多一道保险——不加这条，重复 open() 会在没有先 close() 的情况下再跑一遍
+    // CreateHandle/OpenDevice，覆盖掉 p->pHandle，泄漏第一次的真实 SDK 句柄（FakeCamera 没有这个风险，它没有
+    // 真正的操作系统资源可漏；本插件有，这里补上假插件不需要的这一道）
+    if (p->pHandle) return 0;
     ensureSdkInitialized();
 
     // quartzCameraVTable::enumerate 只吐字符串，MV_CC_CreateHandle 需要原始 MV_CC_DEVICE_INFO*，
