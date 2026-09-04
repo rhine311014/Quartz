@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 02:31 - T1 Task 3 自审补漏：ROI 出图预检分支零覆盖
+- **修改文件**: `src/tests/TestFitLine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 提交后自审代码发现：`FitLineTool::run()` 的 `centerOutsideImage`/`bOutside` 出图预检分支（brief 的 run() 骨架明确写了这段，与斑点/浓淡同款 C3 helper）在 brief 给的 Step2 用例里完全没被触发过（brief 的用例只测了平移落在图内的情形），照 `TestBlob.cpp`/`TestGray.cpp` 同款「基准系平移 (9000,9000)」手法补一段：断言状态仍 `Ok`（业务 NG 不是设备故障）、`phi` 为 NaN、`ok` 为 false、overlay 至少 1 项（ROI 框照画）。断言数 31→35。分文件 `-SourceFilter "*TestFitLine*"`：`RESULT total=1 passed=1 failed=0`（35 项断言）；全量连跑 3 遍 `failed=0`（total 154→156→157，因并行会话 S2-a 同时在提交，符合 Global Constraint 8 只断言 failed=0 的要求）。`quartz_tests` 零警告零错误
+- **关联功能**: T1 工具库补齐 Task 3 自审修复（提交 373fa0f 后发现的覆盖缺口，未改动 `FitLineTool.cpp`/`FitLineParams.cpp` 任何一行，纯粹补测试覆盖）
+
 ### 02:26 - T1 Task 3：拟合直线算子 quartz_tool_fitline
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.h`（新增）, `src/06检测工具/12拟合直线/FitLineParams.cpp`（新增）, `src/06检测工具/12拟合直线/FitLineTool.h`（新增）, `src/06检测工具/12拟合直线/FitLineTool.cpp`（新增）, `src/06检测工具/12拟合直线/Plugin.cpp`（新增）, `src/06检测工具/12拟合直线/CMakeLists.txt`（新增）, `src/06检测工具/CMakeLists.txt`, `src/tests/TestFitLine.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增

@@ -1,8 +1,9 @@
 // 20260905 ZJH 拟合直线：上暗下亮的水平阶跃边（行 100）→ 拟合出 row≈100、phi≈0；
 // 角度限值判定；随基准系平移；平坦图拟合失败判 NG；无输入图 BadInput；load(save()) 恒等
-// 20260905 ZJH 追加覆盖（继承斑点/浓淡两轮评审定下的标准）：基准系带旋转的用例（全项目第三条，
-// 前两条见 TestBlob.cpp 修复轮 3 / TestGray.cpp）——placeLine() 与前两个任务的 placeRoi() 是两份
-// 独立代码（本工具 ROI 只有 rect2 一种形状，不复用 C4），这条覆盖不能省
+// 20260905 ZJH 追加覆盖（继承斑点/浓淡两轮评审定下的标准，brief 给的 Step2 用例未覆盖）：
+// ①基准系带旋转的用例（全项目第三条，前两条见 TestBlob.cpp 修复轮 3 / TestGray.cpp）——placeLine()
+// 与前两个任务的 placeRoi() 是两份独立代码（本工具 ROI 只有 rect2 一种形状，不复用 C4），这条覆盖不能省；
+// ②ROI 出图预检（centerOutsideImage）分支，brief 的 run() 骨架里写了这段但给的用例没测到
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
@@ -73,6 +74,15 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("拟合线.row1")[0].toDouble() == doctest::Approx(130.0).epsilon(0.02));
     CHECK(table.scalar("拟合线.ok")[0].toBool());
+    // 20260905 ZJH ROI 被推出图外：业务 NG（状态仍 Ok）、数值 NaN、ROI 框照画——brief 的 run() 骨架里
+    // 显式要求了 centerOutsideImage 出图预检（与斑点/浓淡同款 C3 helper），但 brief 给的 Step2 用例
+    // 没有覆盖这条分支，照 TestBlob.cpp/TestGray.cpp 同款用法补上，不能让这段代码零覆盖
+    ctx.hoBase.HomMat2dIdentity();
+    ctx.hoBase = ctx.hoBase.HomMat2dTranslate(9000.0, 9000.0);
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("拟合线.phi")[0].toDouble()));
+    CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
+    CHECK(overlaysFromList(table.scalar("拟合线.overlay")).size() >= 1);
     // 20260905 ZJH 平坦图无边可拟合：端点与角度全 NaN、不通过、状态仍是 Ok（业务 NG 不是设备故障）
     HImage flat; flat.GenImageConst("byte", 200, 200);
     table.setImage("图像源", "image", flat);
