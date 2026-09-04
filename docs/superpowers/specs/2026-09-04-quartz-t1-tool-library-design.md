@@ -32,7 +32,7 @@
 
 | 子项 | 内容 | 状态 |
 |---|---|---|
-| **T1 工具库补齐** | 斑点、浓淡、几何拟合、几何运算、一维码、二维码、OCR | **本文档** |
+| **T1 工具库补齐** | 斑点、浓淡、拟合直线、几何运算、一维码、二维码、OCR | **本文档** |
 | T2 调参闭环 | NG 图回灌重跑与新旧参数对比、检测口径统计与成品率、共享 ROI 与预处理 | 待办 |
 | T3 产线运维 | 子任务/换型切换、通信改参数、故障自动追溯、只读 Web 看板 | 与既有 S3/S4 重叠，并入 |
 | T4 AI 闭环 | 数据集管理、自动图像选择器、追加学习 | 与既有 S6 重叠，并入 |
@@ -47,7 +47,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 | 图形搜索 / 轮廓搜索 ST3 | 已有（形状匹配） | 不做 |
 | 斑点工具 / 面积工具 | 无 | **做**，面积并入斑点做成输出字段，不单开 DLL |
 | 浓淡检测 | 无 | **做** |
-| 几何测量 | 无（卡尺只给边缘对宽度、找圆只给圆） | **做**，拆成几何拟合 + 几何运算 |
+| 几何测量 | 部分（找圆已是 metrology 圆拟合；卡尺只给边缘对宽度）。缺**直线拟合**与**元素间的关系量** | **做**，拆成拟合直线 + 几何运算；圆不重做 |
 | 一维码 / 二维码 / OCR | 无 | **做** |
 | 瑕疵工具 / 差异过滤 | 无 | 不在 T1（需模板训练与落盘，见 §11） |
 | 彩色检测 | 无 | 不在 T1（无彩色片源，见 §11） |
@@ -62,7 +62,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 | D-T1-1 | 先深挖哪个子项 | **T1 工具库补齐** | T2/T3/T4 只留路线图，本文档不展开 |
 | D-T1-2 | T1 覆盖范围 | **批 A + 批 B** | 斑点、浓淡、几何、一维码、二维码、OCR；瑕疵/彩色/图像校正出局 |
 | D-T1-3 | 与 S2-a 怎么排 | **并行，现在就开** | 禁止改 ABI；测试计数不得断言全局总数（§9） |
-| D-T1-4 | 几何测量怎么切 | **拆成几何拟合 + 几何运算，共 7 个 DLL** | 每工具职责单一，组合交给 DAG |
+| D-T1-4 | 几何测量怎么切 | **拆成拟合 + 运算两层，共 7 个 DLL** | 每工具职责单一，组合交给 DAG；圆已由找圆覆盖，拟合层只补直线（§5.3） |
 
 ---
 
@@ -76,9 +76,9 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
    → 反过来说，若要支持多对象就必须扩 ABI；那会让全项目重编、插件指纹全变，与 D-T1-3 的并行前提冲突。**T1 不扩 ABI**。
 
 2. **`Roi` 的形状由 `ParamSpec::lstEnumText[0]` 静态声明**（`rect1` / `rect2` / `circle`），一个 ROI 参数只能是一种形状。
-   → 需要多形状的工具（斑点、浓淡、几何拟合）**声明多个 ROI 参数**，用 `strDependKey` + `lstShowWhen` 按 `shape` 枚举切换显示。界面只渲染当前生效的那个。
+   → 需要多形状的工具（斑点、浓淡）**声明多个 ROI 参数**，用 `strDependKey` + `lstShowWhen` 按 `shape` 枚举切换显示。界面只渲染当前生效的那个。
 
-3. **`ResultTable` 是扁平 `节点/字段` 键值表**，`scalar(keyOf(节点, 字段))` 可读任意上游节点的输出。
+3. **`ResultTable` 是扁平 `节点.字段` 键值表**，`scalar(keyOf(节点, 字段))` 可读任意上游节点的输出。
    → 「几何运算」可以独立成节点，读上游几何元素，不必把派生量塞进拟合工具里。
 
 ---
@@ -118,22 +118,22 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 - **输出**：`mean`、`deviation`、`min`、`max`、`range`、`value`（= 所选统计量，供判定与下游统一取用）。
 - **判定**：`value` 一项 `inRange`。
 
-### 5.3 几何拟合 `quartz_tool_geofit`（`src/06检测工具/12几何拟合/`）
+### 5.3 拟合直线 `quartz_tool_fitline`（`src/06检测工具/12拟合直线/`）
 
-- **ROI**：`shape` 枚举 `直线/圆`；直线用 `roiRect2`（长轴即测量方向），圆用 `roiCircle`。
-- **HALCON**：`HMetrologyModel` 单对象。
-  `CreateMetrologyModel` → `SetMetrologyModelImageSize(w,h)` →
-  `AddMetrologyObjectLineMeasure` 或 `AddMetrologyObjectCircleMeasure` →
-  `SetMetrologyObjectParam`（`measure_length1/2`、`measure_sigma`、`measure_threshold`、`measure_transition`、`measure_select`、`num_measures`、`min_score`）→
-  `ApplyMetrologyModel` → `GetMetrologyObjectResult` 取参数，`GetMetrologyObjectResultContour` 取轮廓做叠加。
-  用 metrology 而不是「多卡尺 + fit_line」是因为它自带亚像素测量点分布与离群点剔除（`min_score`），不必自己实现 RANSAC。
-- **参数**：`shape`、测量点数 `num_measures`、`measure_sigma`、`measure_threshold`、极性 `measure_transition`、`min_score`；圆另有半径上下限，直线另有角度上下限。
-- **输出**：
-  - 直线：`row1` `col1` `row2` `col2`（拟合线段两端点）、`phi`（弧度）、`score`
-  - 圆：`row` `col` `radius` `diameter`、`score`
-  字段命名**刻意与既有找圆一致**（`row`/`col`/`radius`/`diameter`），使几何运算能统一对待两者，见 §6。
-- **判定**：`score` 下限 + 形状专属上下限。
-- **模型句柄**：`HMetrologyModel` 每次 `run()` 重建。理由：ROI 与参数可被属性表热改，缓存模型要处理失效判定，而单对象模型的创建开销在毫秒级以下，不值得为它引入缓存与失效逻辑。若后续实测成为瓶颈再优化。
+**为什么只做直线，不做圆**：读 `04找圆/FindCircleTool.cpp` 发现**找圆已经是 metrology 圆拟合**——它调 `AddMetrologyObjectCircleMeasure`，参数就是 `num_measures`/`transition`/`min_score`，输出 `row`/`col`/`radius`/`diameter`。再做一个能拟合圆的工具是纯粹的重复。真正的空洞只有**直线**：没有它就没法量角度、没法量点到边的距离。故本工具专做直线，ROI 只有一种形状，不需要 §3 的多 ROI 切换。
+
+- **ROI**：`lineRoi`，形状 `rect2`（旋转矩形；长轴 `len1` 即沿边扫描方向，短轴 `len2` 是每个测量点的半宽）。
+- **HALCON**：`HMetrologyModel`，**模型缓存在算子成员里**，完全照抄 `FindCircleTool` 已验收的写法：
+  首次或图幅变化时 `CreateMetrologyModel` + `SetMetrologyModelImageSize(w,h)`；否则 `ClearMetrologyObject("all")`。
+  每轮 `AddMetrologyObjectLineMeasure(row1,col1,row2,col2, len1,len2, sigma, threshold, htNames, htValues)` →
+  `ApplyMetrologyModel(img)` → `GetMetrologyObjectResult(nIndex,"all","result_type","all_param")` 取 `row1 col1 row2 col2`。
+  `catch` 里把 `m_bModelReady` 置 false（模型状态不明就重建），同找圆。
+  用 metrology 而不是「多卡尺 + `fit_line_contour_xld`」是因为它自带测量点分布与离群点剔除（`min_score`），不必自己实现 RANSAC。
+- **参数**：`lineRoi`、`measureLength2`（半宽）、`numMeasures`、`threshold`、`transition`、`minScore`、`angleMin`/`angleMax`（度，判定用）。
+  参数键名与找圆逐一对齐（`numMeasures`/`threshold`/`transition`/`minScore`），现场从找圆切到拟合直线不用重新学。
+- **输出**：`row1` `col1` `row2` `col2`（拟合线段两端点）、`phi`（度，`atan2` 归一到 [-90, 90]）、`length`。
+- **判定**：`phi` 一项 `inRange(angleMin, angleMax)`。拟合失败时四个端点与 `phi` 全 NaN，`inRange` 对 NaN 返回 false，自然判不合格。
+- **叠加**：拟合线段（Polyline，Ok/Ng 配色）+ 量测点折线（Polyline，Info 色），照找圆 `GetMetrologyObjectMeasures` 的写法。
 
 ### 5.4 几何运算 `quartz_tool_geocalc`（`src/06检测工具/13几何运算/`）
 
@@ -181,15 +181,17 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 ## 6. 几何运算的上游接线约定
 
-不改任何已验收算子。几何运算按 `kind` 读**约定字段名**，而现有工具恰好已经符合这套命名：
+不改任何已验收算子。几何运算按 `kind` 读**约定字段名**，而现有工具恰好已经符合这套命名。
+
+**键的分隔符是点号**：`ResultTable::keyOf(节点, 字段)` 产出 `节点.字段`（实测 `TestFindCircle.cpp:43` 用的是 `table.scalar("找圆.diameter")`），不是斜杠。
 
 | `kind` | 读的字段 | 现成可接的上游 |
 |---|---|---|
-| 点 | `<节点>/row`、`<节点>/col` | 形状匹配（位姿点）、找圆（圆心）、几何拟合（圆心） |
-| 圆 | `<节点>/row`、`<节点>/col`、`<节点>/radius` | **找圆（直接可用）**、几何拟合（圆） |
-| 线 | `<节点>/row1`、`<节点>/col1`、`<节点>/row2`、`<节点>/col2` | 几何拟合（直线） |
+| 点 | `<节点>.row`、`<节点>.col` | 形状匹配（位姿点）、找圆（圆心） |
+| 圆 | `<节点>.row`、`<节点>.col`、`<节点>.radius` | **找圆（直接可用）** |
+| 线 | `<节点>.row1`、`<节点>.col1`、`<节点>.row2`、`<节点>.col2` | 拟合直线 |
 
-所以「找圆 + 几何拟合直线 → 圆心到直线的距离」不需要写任何胶水代码，也不需要动 S1 已验收的找圆。
+所以「找圆 + 拟合直线 → 圆心到直线的距离」不需要写任何胶水代码，也不需要动 S1 已验收的找圆。
 
 **度量定义**（避免实现时各写各的）：
 
@@ -207,7 +209,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 ## 7. CMake 与产物
 
-- 七个子目录，编号接在既有 `09存图` 之后：`10斑点`、`11浓淡检测`、`12几何拟合`、`13几何运算`、`14一维码`、`15二维码`、`16OCR`。
+- 七个子目录，编号接在既有 `09存图` 之后：`10斑点`、`11浓淡检测`、`12拟合直线`、`13几何运算`、`14一维码`、`15二维码`、`16OCR`。
 - 每个目录一个 `CMakeLists.txt`，一行 `quartz_add_tool_plugin(quartz_tool_<名> SOURCES ...)`。
 - 父 `src/06检测工具/CMakeLists.txt` 逐个加 `add_subdirectory`。**这是七个任务唯一共享的文件**，故 T1 内部串行执行（§10）。
 - 产物落 `build/<配置>/plugins/tools/quartz_tool_<名>.dll`，主程序启动扫描加载，重启 `quartz.exe` 即生效。
@@ -223,7 +225,7 @@ T1 收尾时在 `recipes/` 加一份 `t1_demo.json`，把七个工具串成一�
 图像源 → 形状匹配（出基准系）
         ├→ 斑点         （验证 ROI 跟随基准系）
         ├→ 浓淡检测
-        ├→ 几何拟合(线) ─┐
+        ├→ 拟合直线     ─┐
         ├→ 找圆         ─┴→ 几何运算（圆心到线的距离）
         ├→ 一维码
         ├→ 二维码
@@ -295,7 +297,7 @@ T1 收尾时在 `recipes/` 加一份 `t1_demo.json`，把七个工具串成一�
 | # | 风险 | 影响 | 对策 |
 |---|---|---|---|
 | R1 | 两条线并行改 `src/tests/` 下不同文件，但 `CMakeLists.txt` 的测试源列表是共享的 | 编译冲突 | 测试源在 `src/tests/CMakeLists.txt` 显式列举——T1 每个任务只追加自己那一行，提交前复核 staged |
-| R2 | `HMetrologyModel` 每帧重建的开销未实测 | 拟合工具拖慢节拍 | 用例里记 `avgUs`；超过 5 ms 就改缓存并在台账留裁定 |
+| R2 | 拟合直线若不缓存 `HMetrologyModel`，每帧重建拖慢节拍 | 节拍下降 | 已消解：照抄找圆已验收的缓存写法（按图幅重建 + 每轮 `ClearMetrologyObject("all")`），不自创方案 |
 | R3 | 经典 OCR 的字符分割对低对比/点阵字符不稳 | 现场识别率不达标 | v1 把分割参数全部暴露到属性表；真正的解法是 S6 的 Deep OCR，本文档已留升级路径 |
 | R4 | 读码超时参数与工位节拍冲突 | 工位超时被判 `Failed` 而非 NG | 超时默认值取得远小于工位超时；用例覆盖「读不到码 → 业务 NG」 |
 | R5 | 斑点在噪声图上产生上万个区域 | 叠加拖垮显示、结果表膨胀 | `SelectShape` 面积下限有非零默认值；叠加轮廓数设上限并在超限时只画包围盒 |
@@ -309,9 +311,9 @@ T1 收尾时在 `recipes/` 加一份 `t1_demo.json`，把七个工具串成一�
 
 | # | 任务 | 依赖 |
 |---|---|---|
-| 1 | 斑点 `quartz_tool_blob` | 无。同时立起三形状 ROI 切换的写法，后续复用 |
+| 1 | 斑点 `quartz_tool_blob` | 无。同时立起三形状 ROI 切换的写法，任务 2 复用 |
 | 2 | 浓淡检测 `quartz_tool_gray` | 复用任务 1 的 ROI 切换 |
-| 3 | 几何拟合 `quartz_tool_geofit` | 无 |
+| 3 | 拟合直线 `quartz_tool_fitline` | 无（照抄找圆的 metrology 缓存写法） |
 | 4 | 几何运算 `quartz_tool_geocalc` | 任务 3（用它的直线输出做用例） |
 | 5 | 一维码 `quartz_tool_barcode` | 无 |
 | 6 | 二维码 `quartz_tool_datacode` | 复用任务 5 的码文输出与判定写法 |
