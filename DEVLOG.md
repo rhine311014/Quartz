@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 23:08 - T1 Task 1：斑点算子 quartz_tool_blob
+- **修改文件**: `src/06检测工具/10斑点/BlobParams.h`（新增）, `src/06检测工具/10斑点/BlobParams.cpp`（新增）, `src/06检测工具/10斑点/BlobTool.h`（新增）, `src/06检测工具/10斑点/BlobTool.cpp`（新增）, `src/06检测工具/10斑点/Plugin.cpp`（新增）, `src/06检测工具/10斑点/CMakeLists.txt`（新增）, `src/06检测工具/CMakeLists.txt`, `src/tests/TestBlob.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 七个新算子的第一个——斑点检测（ROI 内阈值分割 + 连通域 + 面积筛选，产出 `Blob.count`/`areaSum`/`areaMax`/`row`/`col`/`ok`/`items`/`overlay`）。落地本任务的核心样式「三形状 ROI（rect1/rect2/circle）按 `shape` + `strDependKey`/`lstShowWhen` 切换显示」，供任务 2（浓淡检测）照抄。裁定并执行任务下发方的矛盾修正：brief 原有 `polarity`（斑点极性）参数与「run() 不为它写分支」自相矛盾，**完全删除** `polarity`——不进 `specs()`、`BlobParams` 不留成员、`fromSet`/`toJson` 都不读写；灰度区间只由 `grayMin`/`grayMax` 决定。HALCON 签名逐一查头文件确认（未发现新偏差，全部与 `FindCircleTool.cpp`/`TestFindCircle.cpp` 已验收写法一致）：`HRegion::AreaCenter(HTuple*,HTuple*)`、`SelectObj(Hlong)`（对象数组从 1 起）、`GetRegionContour(HTuple*,HTuple*)` 均为 void/出参形式；`GenRectangle2`/`GenCircle` 是成员函数原地改写；`HImage::PaintRegion`/`ScaleImage`/`ReduceDomain`/`Threshold` 与 `HHomMat2D::AffineTransPoint2d`/`HomMat2dToAffinePar` 与既有代码同款。额外发现并补齐 brief 文件清单外的一处必要挂钩：`src/tests/plugins/CMakeLists.txt` 缺 `add_dependencies(quartz_tests quartz_tool_blob)` 会导致单独 `--target quartz_tests` 不会自动重建新插件 DLL（与仓库里每一个既有算子插件的挂钩方式一致，findcircle/caliper/imagesource 等均已挂），照既有模式补上。TDD：先按 brief 写 `TestBlob.cpp`（合成三圆——两个半径 10、一个半径 3——验证计数、总面积≈2×π×10²、面积筛选剔小斑、随 `hoBase` 平移、ROI 出图判业务 NG 但状态仍 Ok、无输入图 BadInput、`load(save())` 恒等），实际把 `BlobParams.cpp`/`BlobTool.cpp` 挪出目录后跑 `cmake --preset vs2026` 复现 RED——CMake generate 阶段报 `Cannot find source file: BlobParams.cpp`（10斑点 还未实现），符合 brief 预期的两种 RED 之一；恢复实现后 GREEN。分文件 `-SourceFilter "*TestBlob*"`：`RESULT total=1 passed=1 failed=0`（26 项断言全过）；全量回归 `RESULT total=147 passed=147 failed=0`（1571 项断言），连跑 3 遍稳定；触发文件重编未见任何 warning/error（零警告）
+- **关联功能**: T1 工具库补齐 Task 1（与 S2-a 相机链路并行，零文件重叠；未触碰 `src/03相机/`）
+
 ### 22:34 - AcquisitionWorker 评审修复轮 1（C1/I2/I3/M4/M5/M6）
 - **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestAcquisitionWorker.cpp`
 - **修改类型**: 修改
