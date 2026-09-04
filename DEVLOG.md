@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-09-05]
+
+### 00:09 - T1 Task 1 修复轮 2：中心出图预检去死代码 + circle/rect2 检测覆盖 + areaMax NaN
+- **修改文件**: `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审结论 Spec ✅ + Task quality Approved，本轮修三条 brief 自带的缺陷（均非实现判断失误）。**Important 1**：`rectOutsideImage` 中心检查通过后 `dRow∈[0,dHeight)`，四角包围盒的 `dR2<0.0 || dR1>=dHeight || dC2<0.0 || dC1>=dWidth` 四个比较恒假（矩形与圆都必然包含自己的中心，「中心在图内」已蕴含「ROI 与图必有交集」），是死代码。删掉包围盒计算，函数改名 `centerOutsideImage`（原名声称查矩形、实际只查中心，名字要对齐行为），签名从 `(dRow,dCol,dPhi,dLen1,dLen2,dWidth,dHeight)` 精简成 `(dRow,dCol,dWidth,dHeight)`，调用点同步；`CaliperTool.cpp` 里同款死代码按裁定不动（已验收代码，清理超出本任务范围）。**Important 2**：`TestBlob.cpp` 原来只用 `shape=rect1` 调过 `run()`，`roiRegion()` 的 `GenCircle` 分支与 `GenRectangle2` 带非零 `phi` 的调用从未被断言覆盖过。补两段：circle ROI（圆心 (100,100) 半径 50，覆盖两个大斑，断言 `count==2`、`areaSum` 与 rect1 那次一致）；rect2 且 `phi=-π/4`（`len1=45`/`len2=15` 的窄长矩形，两个大斑的连线正好落在这条对角线上，`phi` 符号一旦搞反两个斑一个都框不住）。`phi` 的符号没有手推三角函数猜——写了一次性诊断程序（`.tmp_test/phi_probe`，已删除未提交）直接用 `HRegion::GenRectangle2` + `TestRegionPoint`/`Difference`+`AreaCenter` 实测：`phi=+π/4` 两个斑一个都框不住，`phi=-π/4` 两个斑整盘都落在框内（Difference 后面积为 0），锁定 `-π/4` 才是能通过的、有区分力的取值。**Minor 3**：`dAreaMax = 0.0` 在循环前初始化，零个斑时循环不执行，`dAreaMax` 留在 0——同一分支里 `dMaxRow`/`dMaxCol` 靠 `nMax` 停在 -1 正确留了 NaN，`dAreaMax` 没跟上同一条契约（Global Constraint 4：无数据→NaN），补 `else { dAreaMax = dNaN; }`；`dAreaSum` 不受影响，零个斑的总面积确实是 0。补一条断言：`areaMin` 设成 1e6（单个大斑面积≈314，远小于 1e6）全部斑被滤掉，断言 `count==0`、`areaSum==0`、`areaMax` 是 NaN。TDD：Important 1/2 是新增覆盖既有正确代码路径（无回归可复现，用 `git show HEAD:` 只读切回修复轮 1 版本的 `BlobTool.cpp` 实测确认：改名前后行为一致，circle/rect2 断言在两版上都通过——证明这两条真的是「补覆盖」不是「修 bug」）；Minor 3 是真实行为修复，同样手法切回旧版复现 RED——`CHECK(std::isnan(...areaMax...))` 在 `TestBlob.cpp:90` 精确命中失败（`values: CHECK( false )`），其余 45 项断言（含新增的 circle/rect2 覆盖）在旧版上照样全过，换回修复后的 `BlobTool.cpp`，GREEN。`-SourceFilter "*TestBlob*"`：`RESULT total=1 passed=1 failed=0`（46 项断言，33→46 新增 13 条）；全量 `RESULT total=151 passed=151 failed=0`（1607 项断言），连跑 3 遍稳定，零警告
+- **关联功能**: T1 工具库补齐 Task 1 评审修复轮 2（Important 1/2、Minor 3 均为 brief 自带缺陷，非实现判断失误；评审同时确认逐个头文件核对 HALCON 签名的做法）
+
 ## [2026-09-04]
 
 ### 23:29 - T1 Task 1 修复轮 1：ShapeRoi 三形状中心不再共享

@@ -58,6 +58,41 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     REQUIRE(items.size() == 2);
     CHECK(items[0].strName == "个数");
     CHECK(items[1].strName == "总面积");
+    // 20260904 ZJH 修复轮 2（评审 Important 2）：circle 与 rect2 的检测路径此前从未被 run() 断言覆盖过，
+    // 只在修复轮 1 的持久化回归里出现过 shape 名字，从没验证过实际检测。circle ROI：圆心 (100,100)、
+    // 半径 50，覆盖两个大斑（(80,80)/(120,120)，各半径 10，距圆心 28.28+10=38.28<50，留有余量）；
+    // 断言个数与总面积与 rect1 那次一致——同样的斑、换个框法，结果应当相同
+    ps.set("shape", QStringLiteral("circle"));
+    ps.set("roiCircle", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"radius", 50.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(2.0));
+    CHECK(table.scalar("斑点.areaSum")[0].toDouble() == doctest::Approx(628.0).epsilon(0.05));
+    // 20260904 ZJH rect2 且 phi≠0：专门验 GenRectangle2 的 phi 符号有没有写反。中心 (100,100)，
+    // len1=45（长轴）/len2=15（短轴），phi=-π/4——两个大斑的连线正好落在这条对角线上，phi 符号一旦搞反，
+    // 长轴会转到垂直方向，两个斑一个都框不住（count 会是 0 而不是 2）。这个符号已经用一次性诊断程序实测
+    // 过（HRegion::TestRegionPoint + GenRectangle2 直接验证：phi=+π/4 两个斑都框不住，phi=-π/4 两个斑
+    // 整盘都在框内，不是手推三角函数猜的）
+    const double dPhi = -std::acos(-1.0) / 4.0;
+    ps.set("shape", QStringLiteral("rect2"));
+    ps.set("roiRect2", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", dPhi}, {"len1", 45.0}, {"len2", 15.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(2.0));
+    // 20260904 ZJH 修复轮 2（评审 Minor 3）：面积筛选把所有斑都滤掉时，count/areaSum 都是「零个斑」的
+    // 合法读数（0），但 areaMax 是「未定义」，必须是 NaN——不能留在循环前初始化的 0 上，否则现场会把它
+    // 误读成「最大斑面积恰好是 0」。areaMin 设成 1e6（单个大斑面积≈314，远小于 1e6），全部斑被滤掉
+    ps.set("areaMin", 1e6);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(0.0));
+    CHECK(table.scalar("斑点.areaSum")[0].toDouble() == doctest::Approx(0.0));
+    CHECK(std::isnan(table.scalar("斑点.areaMax")[0].toDouble()));
+    // 20260904 ZJH 复位回 rect1/areaMin=50：后续几段沿用最初的形状与筛选阈值，roiRect1 一直没被覆盖
+    // 过，仍是测试开头设的 (40,40,160,160)
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("areaMin", 50.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
     // 20260904 ZJH 放开面积下限，半径 3 的小斑回来 → 个数 3，撞上限 2 判不合格
     ps.set("areaMin", 10.0);
     REQUIRE(pTool->applyParams(ps, &strErr));

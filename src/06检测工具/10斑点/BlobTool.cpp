@@ -28,14 +28,12 @@ abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1
 }
 // 20260904 ZJH 出图预检：ROI 被基准系推出图外是正常业务情形（零件缺失、来料偏位、定位到别处），
 // 判业务 NG 而不是让 HALCON 抛异常记 Failed——现场看错误码看不懂，运行画面会画成故障色而非 NG 色，notOk 统计也串味。
-// 两条确定性比较：中心出图（HALCON 必抛），或四角包围盒与 [0,H)×[0,W) 无交集（框整个飞走）
-bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, double dLen2, double dWidth, double dHeight) {
-    if (dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth) return true;
-    const double c = std::cos(dPhi), s = std::sin(dPhi);
-    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
-    const double dR1 = dRow - std::abs(ay) - std::abs(by), dR2 = dRow + std::abs(ay) + std::abs(by);
-    const double dC1 = dCol - std::abs(ax) - std::abs(bx), dC2 = dCol + std::abs(ax) + std::abs(bx);
-    return dR2 < 0.0 || dR1 >= dHeight || dC2 < 0.0 || dC1 >= dWidth;
+// 判据只有一条「中心是否出图」，这就够了：矩形与圆都必然包含自己的中心，所以「中心在图内」已经蕴含
+// 「ROI 与图必有交集」。既有 CaliperTool.cpp 在中心检查之后还算了一遍四角包围盒相交并注释说它
+// 「盖住框整个飞走」，那段是死代码——中心检查放行后 dRow∈[0,H)，dR2≥0 与 dR1<H 恒成立，四个比较全假
+// 20260904 ZJH 修复轮 2（评审 Important 1）：原名 rectOutsideImage 声称检查矩形、实际只检查中心，改名对齐行为
+bool centerOutsideImage(double dRow, double dCol, double dWidth, double dHeight) {
+    return dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth;
 }
 // 20260904 ZJH 三形状归一成「中心 + 方向 + 两个半长」或「中心 + 半径」，再统一过基准系。
 // rect1 折成 rect2（phi=0）的理由：基准系带旋转时轴对齐矩形会变成旋转矩形，
@@ -95,7 +93,7 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         const PlacedRoi p = placeRoi(m_params.roi(), ctx.hoBase);
         // 20260904 ZJH 出图预检在生成区域之前：ReduceDomain 到一个完全在图外的区域，
         // 后续 Threshold/Connection 的行为依 HALCON 版本而异，不如自己先拦下来判业务 NG
-        const bool bOutside = rectOutsideImage(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2, dWidth, dHeight);
+        const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
         QVector<abi::OverlayItem> ov;
         if (p.bCircle) { abi::OverlayItem c; c.kind = abi::OverlayKind::Circle; c.color = abi::OverlayColor::Info; c.dRow = p.dRow; c.dCol = p.dCol; c.dRadius = p.dRadius; ov.push_back(c); }
         else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
@@ -117,7 +115,11 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
                 dAreaSum += dA;
                 if (dA > dAreaMax) { dAreaMax = dA; nMax = i; }
             }
-            if (nMax >= 0) { dMaxRow = htRow[nMax].D(); dMaxCol = htCol[nMax].D(); }
+            // 20260904 ZJH 修复轮 2（评审 Minor 3）：零个斑时循环不执行，dAreaMax 留在初始化的 0——
+            // 看起来是一个合法读数，但「没有斑」时「最大斑面积」是未定义，不是 0。dMaxRow/dMaxCol 已经靠
+            // nMax 停在 -1 正确留了 NaN，dAreaMax 必须补上同一条契约（Global Constraint 4：无数据→NaN）；
+            // dAreaSum 不受影响——零个斑的总面积确实是 0，是有意义的读数，不是「未定义」
+            if (nMax >= 0) { dMaxRow = htRow[nMax].D(); dMaxCol = htCol[nMax].D(); } else { dAreaMax = dNaN; }
             // 20260904 ZJH 叠加轮廓上限：噪声图上斑点能上万，全画会把显示包撑爆、拖垮界面线程。
             // 超限就只留 ROI 框，现场看到「框在但没画斑」就知道该收紧面积下限
             if (htArea.Length() <= static_cast<Hlong>(m_params.maxOverlay())) {
