@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 00:24 - T1 Task 1 修复轮 3：补基准系旋转覆盖（全项目首条）
+- **修改文件**: `src/tests/TestBlob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 复审判定修复轮 1/2 全部 ADDRESSED、无新破坏，phi 符号也经独立推算确认是真验证（φ=-π/4 可由项目约定 `(cos φ, -sin φ)` 与两斑对角线独立导出，区分力余量 len1=45 对所需 38.28）。复审顺带发现一个全项目缺口并判定本轮补掉：`placeRoi()` 的 `p.dPhi += rotationOf(hoBase)` 这一行是 Task 2 `placeRoi()`/Task 3 `placeLine()` 都会照抄的样板，但全项目至今没有一条用例给基准系加过旋转——卡尺、找圆、斑点此前都只测过 `HomMat2dTranslate`，位置补正的旋转分量零覆盖，正是现场「零件一平移能跟上、一旋转 ROI 就跑偏」的来源。在现有唯一 `TEST_CASE` 里（无输入图 BadInput 检查之后、修复轮 1 的切形状持久化回归之前）补一段：绕 `(100,100)` 旋转 `θ=30°`（非对称角度，不取 45°/90° 这种符号错了也可能碰巧对上的角）构造刚体基准系 `hoRot`；两个大斑的实际位置直接用同一个 `hoRot.AffineTransPoint2d()` 变换参考帧坐标 `(80,80)`/`(120,120)` 算出来，不手推三角函数摆坐标——这样测试的正确性只取决于 `rotationOf(hoBase)` 与 `AffineTransPoint2d` 对同一个 `hoBase` 内部自洽，不依赖猜对 `HomMat2dRotate(Phi,Px,Py)` 的参数顺序/符号约定（旋转中心取 `(100,100)`，行列相等，Px/Py 顺序错了也无影响）；`roiRect2` 沿用修复轮 2 已验证的 `phi=-π/4`、`len1=45`/`len2=15` 窄长矩形，`ctx.hoBase = hoRot`，断言 `count==2`——只有 `+=` 符号正确、ROI 真的跟着基准系转了，窄框才能罩住旋转后的两个斑。TDD：本轮要求的 RED 证据是把 `placeRoi()` 里的 `+=` 临时改成 `-=`（本地改动，`git diff --stat` 确认改完立即复原、未提交）：重建 `quartz_tool_blob`，`TestBlob.cpp:149` 精确命中 `CHECK(count==2.0)` 失败（`values: CHECK( 0 == Approx( 2 ) )`），其余 48 项断言全过——证明这条用例确实对符号错误敏感，不是巧合通过的弱测试；改回 `+=`，GREEN。`-SourceFilter "*TestBlob*"`：`RESULT total=1 passed=1 failed=0`（49 项断言，46→49 新增 3 条）；全量 `RESULT total=152 passed=152 failed=0`（1613 项断言，含并行线新增的 `TestHikCamera.cpp` 1 条用例，1 项 skipped 判定是对方门控真实硬件的用例、与本任务无关），连跑 3 遍稳定，零警告。过程中撞过两次 MSVC 增量构建的瞬时文件锁（`C1083`/`LNK1168`，与并行编译的另一进程竞争 `.obj`/`.dll` 句柄），重跑一次即过，非代码问题
+- **关联功能**: T1 工具库补齐 Task 1 评审修复轮 3（复审发现的缺口，全项目第一条覆盖旋转位置补正的用例，为 Task 2/3 立样板）
+
 ### 00:09 - T1 Task 1 修复轮 2：中心出图预检去死代码 + circle/rect2 检测覆盖 + areaMax NaN
 - **修改文件**: `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`
 - **修改类型**: 修改
