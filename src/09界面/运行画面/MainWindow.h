@@ -10,6 +10,7 @@
 #include <QMainWindow>
 #include <QMap>
 #include <QVector>
+#include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
 class QPushButton;
 class QTimer;
@@ -31,6 +32,17 @@ public:
                const QVector<vision::PluginRecord>& records, const QString& strSolutionPath = QString(),
                QWidget* pParent = nullptr);
 
+    // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
+    using RunControlFn = std::function<bool(QString* pErr)>;
+    // 20260904 ZJH 分层（设计 §6.2 / §7）：窗口**不持** SolutionAssembler*/StationRunner*，只收三个回调——
+    // 谁去启停、怎么启停由 main.cpp（组合根）决定，界面只负责「按钮按下时调哪一个」和「按当前状态显示什么字」。
+    // 直接把装配器指针塞进窗口是最省事的写法，但那等于让界面层认识应用层的具体类型，属性表改参数那条链
+    // （PropertyDrawer → Solution::setParam → 装配器 → 工位）为了避开这件事绕的一大圈就白绕了。
+    // 构造后立刻调（main.cpp 在 startAll 之后、show 之前）；三个都为空时启停按钮自己隐藏，绝不摆一个按下去
+    // 没反应的按钮出来。fnIsRunning 每次要用时现问，窗口不自己缓存运行态——真正的状态在装配器那边，
+    // 缓存一份只会在「启动失败」「工位自己挂了」这类情况下和事实对不上
+    void setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning);
+
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏计数、图像与叠加、检查项表、状态栏
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);
@@ -48,6 +60,8 @@ private slots:
     void onDrawerButton(const QString& strKey);      // 训练链
     void onViewClicked();                            // 点图像空白处收起抽屉
     void onToggleFreeze();
+    // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新按钮字样与状态栏
+    void onToggleRun();
     // 20260904 ZJH 终审 C3(b)：ROI 编辑期间用户点了窄栏另一行，RailBar 拒绝了这次切换并发信号过来——
     // 在状态栏留一句「先确定或取消」，否则用户只会看到点了没反应，以为窄栏卡死了
     void onSelectionRefused();
@@ -55,6 +69,10 @@ private slots:
 private:
     void layoutOverlayWidgets();   // 悬浮抽屉与浮动按钮按当前窗口尺寸摆位
     void updateStatusBar();
+    // 20260904 ZJH 缺陷 2：按 fnIsRunning() 的现问结果刷新启停按钮的字样与提示（运行中显示「停止」，反之「启动」）
+    void updateRunButton();
+    // 20260904 ZJH 缺陷 3：状态栏里那一小段运行态文字。没装启停回调时返回空串（不谎报「已停止」）
+    QString runStateText() const;
     // 20260904 ZJH 终审 C3(b) 配套：状态栏的临时提示活不过 100 ms——updateStatusBar() 在每一条 onFlushed
     // （每工位 ≤10 次/秒）末尾用无超时的 showMessage 重刷整条状态栏，QStatusBar 的临时消息立刻被顶掉。
     // 改成把提示连同截止时刻记进成员，由 updateStatusBar() 每次拼串时追加，到点自然消失
@@ -73,6 +91,8 @@ private:
     CheckItemPanel*             m_pChecks = nullptr;
     QPushButton*                m_pBtnDrawer = nullptr;   // 20260904 ZJH 浮在图像右上角：开合抽屉
     QPushButton*                m_pBtnFreeze = nullptr;
+    // 20260904 ZJH 缺陷 2：启停按钮。与「冻结」刻意分开——冻结只停显示（工位照跑、计数照走），这个是真停工位
+    QPushButton*                m_pBtnRun = nullptr;
     QPushButton*                m_pBtnRoiOk = nullptr;      // 20260904 ZJH Ruling 11 补：ROI 编辑期间浮出，贴图像底部居中——确定
     QPushButton*                m_pBtnRoiCancel = nullptr;  // 20260904 ZJH 同上——取消；两者平时隐藏，只在 m_pView->roiEditing() 为真时可见
     QMap<QString, StationCounters> m_mapCounter;
@@ -91,6 +111,11 @@ private:
     // 20260904 ZJH Ruling 15 ②：真 = 当前这次 ROI 编辑的冻结是本流程自动加的，收尾时该由本流程解开
     bool                        m_bRoiAutoFroze = false;
     QTimer*                     m_pStickyTimer = nullptr;   // 20260904 ZJH Ruling 15 ③：单次定时器，到点清掉 sticky 提示
+    // 20260904 ZJH 缺陷 2：三个启停回调（setRunControl 注入）。空 = 没人给窗口启停能力，此时按钮隐藏、
+    // 状态栏也不显示运行态。三个是一套，setRunControl 要么三个都给要么都不给（内部按「三个都非空」判定可用）
+    RunControlFn                m_fnStart;
+    RunControlFn                m_fnStop;
+    std::function<bool()>       m_fnIsRunning;
 };
 
 }

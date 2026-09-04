@@ -43,8 +43,13 @@ signals:
     void viewClicked();                        // 20260904 ZJH 点空白处：MainWindow 用它收起属性抽屉
 
 protected:
-    // 20260904 ZJH 原生窗口：Qt 不替它画，这两个属性让它拿到自己的 HWND；paintEvent 不做事，重绘走 HALCON
+    // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」
     QPaintEngine* paintEngine() const override { return nullptr; }
+    // 20260904 ZJH 缺陷 1 修复：必须实现 paintEvent 并在里面重画。WA_PaintOnScreen + paintEngine()==nullptr 把
+    // 绘制责任整个交给了本类，Qt 既不缓存这块区域的像素、也不会替它补画；原来只有「新记录到达」「resize」两条
+    // 路径会调 redraw()，于是窗口被别的窗口盖住又露出来、最小化后还原、或系统出于任何理由要求重绘时，屏幕上
+    // 留的还是上一次画完的旧像素（工位停了更是永远刷不过来）。系统要求重绘 = 必须由我们把 HALCON 的内容重新画上去
+    void paintEvent(QPaintEvent* pEvent) override;
     void showEvent(QShowEvent* pEvent) override;
     void resizeEvent(QResizeEvent* pEvent) override;
     void wheelEvent(QWheelEvent* pEvent) override;

@@ -78,6 +78,15 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     m_pBtnFreeze->setCheckable(true);   // 20260904 ZJH 冻结是开关态，不是一次性动作
     m_pBtnFreeze->raise();
 
+    // 20260904 ZJH 缺陷 2：启停按钮。与上面两个同款处理（以窗口为父 + raise()，HalconView 是原生窗口，
+    // 普通兄弟部件会被它盖住），但**不** setCheckable——它不是开关态而是「按一下做一件事」：字样由
+    // updateRunButton() 按 fnIsRunning() 现问的结果决定，而不是由按钮自己记的选中状态决定。运行态的真相在
+    // 装配器那边（启动可能失败、工位也可能自己挂掉），按钮记一份只会说谎。
+    // 初始 hide()：还没调 setRunControl（没有启停能力）时不摆这个按钮出来，setRunControl 里再 show()
+    m_pBtnRun = new QPushButton(QStringLiteral("启动"), this);
+    m_pBtnRun->raise();
+    m_pBtnRun->hide();
+
     // 20260904 ZJH Ruling 11 补：设计 §6.1 原文「确定/取消按钮浮在控件上」——ROI 编辑没有专门的完成手势
     // 是计划的缺口，不是本任务的活儿该自己现凑一个。同其余悬浮部件一样以窗口为父（HalconView 原生窗口盖住
     // Qt 子部件的问题见类头注释），平时隐藏，只在 m_pView->roiEditing() 为真的这段时间可见（onRoiEditRequested
@@ -107,6 +116,7 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     connect(m_pView, &HalconView::roiEditCancelled, this, &MainWindow::onRoiEditCancelled);
     connect(m_pView, &HalconView::viewClicked, this, &MainWindow::onViewClicked);
     connect(m_pBtnFreeze, &QPushButton::clicked, this, &MainWindow::onToggleFreeze);
+    connect(m_pBtnRun, &QPushButton::clicked, this, &MainWindow::onToggleRun);   // 20260904 ZJH 缺陷 2：启停
     // 20260904 ZJH Ruling 11：「属性 ☰」恢复单一职责——开合抽屉，不再兼职 ROI 确定（那两下已经分给
     // m_pBtnRoiOk/m_pBtnRoiCancel 专职处理）
     connect(m_pBtnDrawer, &QPushButton::clicked, this, [this]() {
@@ -149,6 +159,23 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
         m_strStickyMsg.clear();
         updateStatusBar();
     });
+}
+
+void MainWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning) {
+    // 20260904 ZJH 缺陷 2：由组合根（main.cpp）在构造之后注入启停能力。std::move 而不是拷贝——三个都是可能捕获
+    // 了引用的闭包对象，拷贝一份没有意义
+    m_fnStart = std::move(fnStart);
+    m_fnStop = std::move(fnStop);
+    m_fnIsRunning = std::move(fnIsRunning);
+    // 20260904 ZJH 三个必须齐全才认这套能力：少任何一个都会让「按下去发生什么」或「按钮该显示什么字」无从判断，
+    // 与其半残地摆一个按钮出来，不如当作没给（按钮保持隐藏、状态栏也不显示运行态）
+    const bool bReady = m_fnStart && m_fnStop && m_fnIsRunning;
+    m_pBtnRun->setVisible(bReady);
+    if (bReady) {
+        m_pBtnRun->raise();      // 20260904 ZJH show() 之后再排一次叠放顺序：原生 HWND 之上（同其余悬浮部件）
+        updateRunButton();       // 字样按此刻的真实运行态定（main.cpp 是在 startAll 成功之后才调过来的，此时应显示「停止」）
+    }
+    updateStatusBar();           // 20260904 ZJH 缺陷 3：运行态这一段立刻出现在状态栏，不等第一条记录来才刷
 }
 
 void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
@@ -487,6 +514,33 @@ void MainWindow::onToggleFreeze() {
     m_pView->setFrozen(m_pBtnFreeze->isChecked());
 }
 
+void MainWindow::onToggleRun() {
+    // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。没注入过启停回调时按钮本该是隐藏的，走到这里只可能是编程错误
+    // （或将来有人改了可见性逻辑）；直接返回，绝不解引用空的 std::function（那是 std::bad_function_call）
+    if (!m_fnStart || !m_fnStop || !m_fnIsRunning) return;
+    // 20260904 ZJH 按「按下这一刻的真实运行态」决定做哪件事：现问 fnIsRunning() 而不是看按钮上写着什么字——
+    // 按钮字样只是上一次刷新的结果，工位可能在这中间自己停了
+    const bool bRunning = m_fnIsRunning();
+    QString strErr;
+    const bool bOk = bRunning ? m_fnStop(&strErr) : m_fnStart(&strErr);
+    if (!bOk) {
+        // 20260904 ZJH 失败必须弹框（同装配失败/训练失败的既有处理）：产线软件里「按了没反应」是最坏的反馈，
+        // 操作员会反复按。原因是回调写进 pErr 的那一句；万一回调返回假却没写原因，兜一句通用文案
+        const QString strWhat = bRunning ? QStringLiteral("停止") : QStringLiteral("启动");
+        QMessageBox::warning(this, QStringLiteral("Quartz"),
+                             QStringLiteral("工位%1失败：%2").arg(strWhat, strErr.isEmpty() ? QStringLiteral("未知原因") : strErr));
+        QZ_LOGW("MainWindow", QStringLiteral("工位%1失败：%2").arg(strWhat, strErr));
+    } else {
+        QZ_LOGI("MainWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
+    }
+    // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把按钮字样拉回与真实状态一致（比如启动失败后
+    // 装配器仍是「已停止」，按钮必须还写着「启动」让用户能再试一次）
+    updateRunButton();
+    updateStatusBar();
+    // 20260904 ZJH 停止之后记录不再到达，HalconView 会一直显示最后一帧——这是有意的（设计上「停了还能回看最后
+    // 一张」比涂黑有用得多），所以这里**不**调 m_pView->clear()。状态栏的「已停止」负责说清画面为什么不动了
+}
+
 void MainWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
     // 存回**这份方案实际读进来的那个文件**（终审 C1）——原实现无条件写 Solution::defaultPath()，于是
@@ -528,10 +582,13 @@ void MainWindow::layoutOverlayWidgets() {
     const int nDrawerHeight = std::max(0, rcView.height() - 2 * nMargin);
     m_pDrawer->setGeometry(rcView.right() - nDrawerWidth - nMargin, rcView.top() + nMargin, nDrawerWidth, nDrawerHeight);
 
-    // 20260904 ZJH 两个浮动按钮贴 m_pView 右上角横排：冻结靠最右边，属性按钮挨着它左边，中间留 4px 缝
+    // 20260904 ZJH 三个浮动按钮贴 m_pView 右上角横排：冻结靠最右边，属性按钮挨着它左边，启停再往左，中间各留 4px 缝。
+    // 20260904 ZJH 缺陷 2：启停排在最左（离右边缘最远）是有意的——它是三个里唯一会真正改变产线状态的动作，
+    // 放在最顺手的角落容易被误碰；隐藏时照样算它的几何，不依赖「此刻可不可见」这种运行期状态（同 ROI 那一对的写法）
     const int nBtnW = 80, nBtnH = 28, nGap = 4;
     m_pBtnFreeze->setGeometry(rcView.right() - nBtnW - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
     m_pBtnDrawer->setGeometry(rcView.right() - 2 * nBtnW - nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+    m_pBtnRun->setGeometry(rcView.right() - 3 * nBtnW - 2 * nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
 
     // 20260904 ZJH Ruling 11 补：ROI 确定/取消贴 m_pView 底部居中横排，与右上角这一对刻意分开摆——
     // 两对按钮的可见时机不重叠（确定/取消只在 roiEditing() 期间才 show()，见 onRoiEditRequested/onRoiEdited/
@@ -545,13 +602,35 @@ void MainWindow::layoutOverlayWidgets() {
     m_pBtnRoiCancel->setGeometry(nRoiX + nRoiBtnW + nRoiGap, nRoiY, nRoiBtnW, nRoiBtnH);
 }
 
+void MainWindow::updateRunButton() {
+    // 20260904 ZJH 缺陷 2：按钮上写的是「按下去会发生什么」，不是「现在是什么状态」——运行中就写「停止」。
+    // 两种写法都常见，这里选前者是因为它和相邻的「冻结」（按下去会冻结）语义一致，同一排按钮不该一半是动作
+    // 一半是状态。真实状态由旁边的状态栏文字回答（缺陷 3），两者互补不重复
+    if (!m_fnIsRunning) return;   // 20260904 ZJH 没注入回调：按钮此刻是隐藏的，字样无所谓，也不能调空 function
+    const bool bRunning = m_fnIsRunning();
+    m_pBtnRun->setText(bRunning ? QStringLiteral("停止") : QStringLiteral("启动"));
+    m_pBtnRun->setToolTip(bRunning ? QStringLiteral("停止所有本地工位与相机取流（画面停在最后一帧）")
+                                   : QStringLiteral("启动所有本地工位与相机取流"));
+}
+
+QString MainWindow::runStateText() const {
+    // 20260904 ZJH 缺陷 3：没注入启停回调时返回空串——此时窗口根本不知道工位跑没跑（比如将来某个只读的
+    // 查看器场景），写死「运行中」是编造，写「已停止」同样是编造，那就什么都别说
+    if (!m_fnIsRunning) return QString();
+    return m_fnIsRunning() ? QStringLiteral(" | 运行中") : QStringLiteral(" | 已停止");
+}
+
 void MainWindow::updateStatusBar() {
     // 20260904 ZJH 丢帧与上轮耗时取"当前选中工位"的最新快照：简报公式里的 D/X 没写明按哪个工位取，
     // updateStatusBar() 不带参数、能查的只有按工位存的 m_mapCounter；选"当前选中工位"是和图像/检查项表
     // "只画当前工位"同一条原则——操作员此刻正看着这个工位，这两个数字答的也该是这个工位的情况。这是一处
     // 需要控制端确认的解读判断，报告里列出来了
     const StationCounters c = m_mapCounter.value(m_pRail->currentStation());
-    QString strMsg = m_strStatusBase + QStringLiteral(" | 记录 %1 | 丢帧 %2 | 上轮 %3 ms").arg(m_nTotal).arg(c.nDropped).arg(c.nLastUs / 1000);
+    // 20260904 ZJH 缺陷 3：运行态排在最前面（紧跟版本那一段）——它是操作员最需要一眼看到的信息：画面不动时，
+    // 「已停止」立刻解释了为什么，否则只能靠猜是相机坏了还是软件卡了。与右上角按钮同源（都问 fnIsRunning()），
+    // 两处永远说同一件事
+    QString strMsg = m_strStatusBase + runStateText()
+                   + QStringLiteral(" | 记录 %1 | 丢帧 %2 | 上轮 %3 ms").arg(m_nTotal).arg(c.nDropped).arg(c.nLastUs / 1000);
     if (m_solution.isDirty()) strMsg += QStringLiteral(" | ●");   // 20260904 ZJH 脏标记：方案有未保存的改动
     // 20260904 ZJH 终审 C3(b) 配套：未过期的临时提示每次都跟着拼进去。QStatusBar::showMessage 的超时重载在
     // 这里没用——本函数每 100 ms 就把整条状态栏重写一遍，临时消息活不到超时那一刻

@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "Overlay.h"
 #include <QMouseEvent>
+#include <QPaintEvent>   // 20260904 ZJH 缺陷 1 修复：新增的 paintEvent 重载要这个事件类型的完整定义
 #include <QPalette>
 #include <QResizeEvent>
 #include <QShowEvent>
@@ -225,6 +226,17 @@ void HalconView::endRoiEdit(bool bAccept) {
     redraw();   // 20260904 ZJH ROI 手柄本身也是窗口上的图形，撤下后要重画一次，不然残影会留在屏幕上
 }
 
+void HalconView::paintEvent(QPaintEvent* pEvent) {
+    // 20260904 ZJH 缺陷 1 修复（残影：窗口「刷不过来」）：WA_PaintOnScreen 把绘制责任交给了本类，Qt 不会替它画——
+    // 系统（被遮挡后重新露出、最小化还原、DPI/主题变化、窗口移动出屏幕再回来）要求重绘时，必须由我们把 HALCON 的
+    // 内容重新画上去，否则屏幕上留的是上一次 redraw() 留下的旧像素。原实现只在「新记录到达」和「resize」两处调
+    // redraw()，工位一停就再也没有下一条记录，画面从此定格在被遮挡时的残缺状态。
+    // 不调 QWidget::paintEvent(pEvent)：基类实现对 WA_PaintOnScreen 的部件什么都不做，且这里绝不能让 Qt 的绘制栈
+    // 插手这块原生 HWND。redraw() 内部自带 try/catch，异常不会从事件处理函数里漏出去把事件循环带崩
+    Q_UNUSED(pEvent)
+    redraw();
+}
+
 void HalconView::showEvent(QShowEvent* pEvent) {
     // 20260904 ZJH HWindow 要一个真 HWND 当父窗口；WA_NativeWindow 保证 winId() 到第一次 show 时已经是真句柄，
     // 构造函数刚跑完那一刻 winId() 可能还没分配，所以开窗放在这里而不是构造函数里
@@ -247,8 +259,14 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                 // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
                 // 它会走 SetPart 分支，不会重新触发 fitToWindow()
                 redraw();
-            } else {
+            } else if (m_nImgW > 0 && m_nImgH > 0) {
+                // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
                 fitToWindow();
+            } else {
+                // 20260904 ZJH 缺陷 1 修复配套：一帧都还没来过（m_nImgW/H 仍是 0）时 fitToWindow() 会在开头直接
+                // 返回、一笔都不画，而 SetWindowExtents 刚把窗口改成新尺寸——新露出来的那块是没人画过的区域。
+                // 这里直接 redraw() 走「没有帧」分支把整窗涂黑，保证任何时刻 resize 之后窗口内容都是确定的
+                redraw();
             }
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("HalconView", QStringLiteral("resizeEvent 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
@@ -356,10 +374,19 @@ void HalconView::redraw() {
             m_pWindow->FlushBuffer();
             return;
         }
+        // 20260904 ZJH 缺陷 1 修复（残影：缩放窗口留残影）：有帧可画的这条路径也必须先清窗口。图像按原比例
+        // letterbox/pillarbox 摆在窗口里（fitRect 保持宽高比），DispObj 只覆盖图像自己那一块，四周的留白带
+        // 谁也不碰——里面留着的正是上一次画上去的旧内容。窗口一改尺寸，宽高比跟着变，留白带的位置和大小都变，
+        // 于是旧画面的边条被原样留在新露出来的地方，就是用户看到的残影。原实现只在「没有帧」的分支里 ClearWindow，
+        // 恰好漏掉了最常见的这条路。
+        // 位置必须在 applyPart()/DispObj 之前、且和它们同处一段缓冲序列内：ensureWindow 里关掉了自动 flush，
+        // 清屏与重画一起攒到末尾那一次 FlushBuffer 才上屏，中间不会出现「先黑一下再出图」的闪烁；反过来把
+        // ClearWindow 放到 FlushBuffer 之后（或自己单独 flush 一次）就一定会闪
+        m_pWindow->ClearWindow();
         applyPart();
         m_pWindow->DispObj(m_pFrame->hoImage);
         drawOverlays();
-        m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：底图 + 叠加一次性呈现，不会看见半张图
+        m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
     } catch (HalconCpp::HException& e) {
         // 20260904 ZJH 画一帧失败不该弹窗、不该崩——工位还在跑，下一帧很快又来；这里只记一条 Warn，
         // 频繁失败靠日志本身的出现频率体现，不用额外做节流

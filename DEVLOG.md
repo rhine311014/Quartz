@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 09:52 - 补重绘响应与清屏，加工位启停控制
+- **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.h`
+- **修改类型**: 修改
+- **修改内容**: 人工验收三条缺陷——① 残影/「刷不过来」两处根因各修一处：`HalconView` 新增 `paintEvent` 重载并在里面 `redraw()`（`WA_PaintOnScreen` + `paintEngine()==nullptr` 把绘制责任整个交给本类，Qt 不替它补画，原来只有「新记录到达」与 resize 两条路径会重画，遮挡后露出/最小化还原/工位停止后画面就定格），`redraw()` 的有帧分支开头补 `ClearWindow()`（图像 letterbox 摆放，`DispObj` 只盖图像那一块，四周留白带留着上一帧的旧内容，缩放改宽高比时旧边条被留在新露出来的地方——清屏必须在 `applyPart()`/`DispObj` 之前且与它们同处一段缓冲序列内，末尾仍只 flush 一次才不闪），`resizeEvent` 的 else 拆两支（还没来过帧时 `fitToWindow()` 会提前返回一笔不画，补 `redraw()` 走无帧分支涂黑）；② 新增「启动/停止」浮动按钮，`MainWindow` 不持装配器指针，改由 `setRunControl(fnStart, fnStop, fnIsRunning)` 注入三个回调，main.cpp 用 lambda 接到 `assembler.startAll/stopAll/started()`（新增 `SolutionAssembler::started()`），按钮字样与状态栏都按「现问」的运行态刷新，失败弹 `QMessageBox::warning`，停止后**不清视图**（保留最后一帧）；③ 状态栏加「运行中 / 已停止」，与按钮同源。`app.exec()` 之后的 `stopAll()` 保留，复核其幂等（两处 `exchange(false)` 守卫）
+- **关联功能**: 运行画面（S1 设计 §6.1/§6.2）；自动化基线 123 保持
+
 ### 08:00 - S1-b 计划执行后记回写
 - **修改文件**: `docs/superpowers/plans/2026-09-04-quartz-s1b-runscreen.md`, `HANDOFF.md`
 - **修改类型**: 修改

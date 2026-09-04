@@ -146,6 +146,18 @@ int main(int argc, char* argv[]) {
         shutdownFoundation();
         return 4;
     }
+    // 20260904 ZJH 缺陷 2：把启停能力交给窗口。这里传的是三个 lambda 而不是 &assembler——分层要求界面层不认识
+    // SolutionAssembler/StationRunner（设计 §6.2 / §7），窗口只知道「有三件事可做」，具体是谁在做由组合根决定。
+    // 捕获引用是安全的：assembler 声明在 window 之前，析构逆序 ⇒ window 先死，这三个回调全程指向一个活对象
+    // （同一条理由已经写在上面那段"声明顺序即生命周期契约"里）。
+    // 放在 startAll 成功之后调：setRunControl 内部会现问一次运行态来定按钮字样与状态栏文字，此刻问到的是「运行中」，
+    // 界面从第一眼起就和事实一致；放到 startAll 之前的话会先显示「已停止」，要等第一条记录来才纠正过来
+    window.setRunControl(
+        [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); },
+        // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
+        // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
+        [&assembler](QString*) { assembler.stopAll(); return true; },
+        [&assembler] { return assembler.started(); });
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写（PropertyDrawer 的编辑提交、
@@ -153,6 +165,10 @@ int main(int argc, char* argv[]) {
     // Solution 对象），所以在 stopAll() 之前存是安全的。stopAll() 仍然紧跟在 app.exec() 之后，先停工位与相机、
     // 再停底座这个顺序不变（架构 §9），关窗保存与停机顺序是两件独立的事，不能因为都在这一段就以为谁依赖谁
     const int nExit = app.exec();
+    // 20260904 ZJH 缺陷 2 复核：用户可能已经按过界面上的「停止」，这一句于是成了第二次 stopAll()——安全。
+    // stopAll() 幂等：SimCamera::stopGrab 首句 `m_bGrabbing.exchange(false)` 为假直接返回，
+    // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
+    // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     shutdownFoundation();
     return nExit;
