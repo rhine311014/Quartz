@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>   // 20260905 ZJH std::atoi/atof（下面 setFeature 解析 Width/Height/AcquisitionFrameRate 用）；此前一直靠 <string> 传递包含才编得过，显式补上不再赌 STL 实现的间接包含关系
 #include <cstring>
 #include <mutex>
 #include <string>

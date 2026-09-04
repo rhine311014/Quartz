@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "海康真机验收",
+  "cameras": {
+    "Cam1": { "brand": "Hik", "serial": "DA4634385", "poolBlocks": 8,
+              "features": { "PixelFormat": "Mono8", "ExposureTime": 8000, "Gain": 2.0, "PacketSize": 8164 } }
+  },
+  "stations": [
+    {
+      "name": "真机工位",
+      "executor": "local",
+      "cameras": ["Cam1"],
+      "trigger": { "mode": "Continuous", "timeoutMs": 500 },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": { "capacity": 4, "policy": "DropOldest", "maxAgeMs": 500 },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          { "name": "图像源", "type": "ImageSource", "params": { "toGray": true } },
+          { "name": "判定", "type": "Judge", "params": { "useNodes": "" } }
+        ],
+        "edges": [
+          { "from": "图像源", "to": "判定" }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}
