@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 10:44 - S2-a 实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-04-quartz-s2a-camera-chain.md`
+- **修改类型**: 新增
+- **修改内容**: 八个任务：C-ABI 与假相机插件、插件宿主、相机段解析、PluginCamera 池与 SPSC、采集线程、装配层品牌分发与四种触发下发、海康插件、真机方案与收尾。用例数从 123 走到 148。自检抓到四处并就地修正：① `features` 里可能带 Width/Height/PixelFormat，下发必须排在 `payloadSize` 定池之前，否则池按旧尺寸建好、之后每帧都撞「块不够大」被丢，现象是「相机在跑但一帧不上屏」极难反查；② `HeadlessRunner.cpp:97` 也建一个 SolutionAssembler，不给它相机宿主则真机方案在无头模式必失败，而 Task 8 的验收正要用无头跑真机；③ `--frames` 是既有开关（CommandLine.cpp:23），去掉计划里的含糊兜底；④ 设计 §11 表里的 TestStationConflict 已由 TestSolutionAssembler.cpp:73 覆盖，改为「不新增、只保证不破坏」
+- **关联功能**: S2-a 相机链路
+
 ### 10:20 - S2 设计定稿：真相机、四种触发、统计与看门狗
 - **修改文件**: `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`
 - **修改类型**: 新增
