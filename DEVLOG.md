@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 10:20 - S2 设计定稿：真相机、四种触发、统计与看门狗
+- **修改文件**: `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`
+- **修改类型**: 新增
+- **修改内容**: 先用一次性探测程序实测真机拿基线（MV-CU120-10GM，4024x3036 Mono8，单帧 11.65 MB，千兆网 9.17 fps 零丢包，触发源 Software/Line0/Line2/Counter0，TriggerActivation 只在 TriggerMode=On 时可访问），再据实写设计。四条用户决策落文档 §1：硬触发无真实信号故验收降级为「配置生效且无信号不出帧」、软触发超时产 NG 记录并报警、掉线自动重连加界面标红、池 8 块队列 4 帧龄 500ms（同时回填 S1 §16 两条遗留）。设计要点：相机插件走 C-ABI 单版本号（主版本相等即加载，与工具插件的严格指纹相反），一个 `PluginCamera` 包装类服务所有品牌，厂商回调线程只做取块 memcpy 推 SPSC 三件事，`AcquisitionWorker` 才构 HImage（避开 HALCON 全局锁）；新建假相机插件让整条链在无相机的机器上可测；海康五条已知陷阱逐条落地。自检修掉四处歧义（结构体大小判定、帧周期来源、队列增长判据、fps 窗口），并按 S1-a/S1-b 的先例把切片分成 S2-a 相机链路与 S2-b 监视长跑
+- **关联功能**: S2 切片（架构文档 §14）
+
 ### 09:52 - 补重绘响应与清屏，加工位启停控制
 - **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.h`
 - **修改类型**: 修改
