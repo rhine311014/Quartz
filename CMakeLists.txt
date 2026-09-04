@@ -43,12 +43,14 @@ target_link_libraries(halcon::cppxl INTERFACE
 message(STATUS "HALCON: ${HALCON_ROOT}")
 
 include(cmake/QuartzToolPlugin.cmake)
+include(cmake/QuartzCameraPlugin.cmake)
 
 enable_testing()
 add_subdirectory(src/00工程底座)
 add_subdirectory(src/01视觉内核/abi)
 add_subdirectory(src/01视觉内核)
 add_subdirectory(src/06检测工具)
+add_subdirectory(src/03相机/插件/假相机)
 add_subdirectory(src/09界面)
 add_subdirectory(src/10应用)
 add_subdirectory(src/tests)

@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 10:40 - 相机 C-ABI、插件宏与假相机插件
+- **修改文件**: `src/03相机/CameraAbi.h`, `cmake/QuartzCameraPlugin.cmake`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/假相机/CMakeLists.txt`, `src/03相机/插件/假相机/quartz_cam_fake.json`, `src/tests/TestCameraAbi.cpp`, `src/tests/CMakeLists.txt`, `CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: S2-a Task 1——相机插件的 C 边界：`CameraAbi.h` 四个类型（`QuartzRawFrameC`/`QuartzCameraHostApi`/`QuartzCameraVTable`/`quartzCamCopyStr`）加两个导出符号，只比一个版本号不比字段指纹，与工具插件（`quartz_abi`）的严格 C++ 指纹刻意相反；`quartz_add_camera_plugin` CMake 宏产物落 `plugins/cameras/`、无 lib 前缀、不链 `quartz_abi`（避免把 Qt/HALCON 拖进相机插件）；假相机插件（渐变帧产帧线程 + `FailNext`/`Disconnect`/`Reconnect` 三个测试钩子）与同目录清单 `quartz_cam_fake.json` 验证整条链可编译可加载。TDD：先把 `TestCameraAbi.cpp` 加入测试源列表构建到 C1083 找不到 `CameraAbi.h`（RED），再补齐头文件/宏/插件到全绿（GREEN），用例数 123→126，零警告
+- **关联功能**: S2-a 相机链路（S2 设计 §3/§11，Task 1/8）
+
 ### 10:44 - S2-a 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-04-quartz-s2a-camera-chain.md`
 - **修改类型**: 新增

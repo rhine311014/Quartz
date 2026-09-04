@@ -27,6 +27,7 @@ add_executable(quartz_tests
     TestCaliper.cpp
     TestFindCircle.cpp
     TestSimCamera.cpp
+    TestCameraAbi.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
     TestDisplayThrottle.cpp
