@@ -31,7 +31,13 @@ typedef struct QuartzRawFrameC {
 } QuartzRawFrameC;
 
 // 20260904 ZJH 宿主给插件的四个回调。acquireBlock 返回 NULL 表示池空，插件应当直接丢弃这一帧并返回，
-// 绝不能自己 malloc 顶上——那会让「运行期零分配」这条原则失效，也会绕过丢帧统计
+// 绝不能自己 malloc 顶上——那会让「运行期零分配」这条原则失效，也会绕过丢帧统计。
+// 20260904 ZJH 单生产者约束（Task 4 评审 I2）：acquireBlock/onFrame 必须串行调用——同一时刻只允许一条线程
+// 在调（通常就是 SDK 自己的回调线程）。插件若在 softTrigger 的调用线程上同步产帧（宿主没有另起线程去调
+// softTrigger，而是直接在调用者的线程上执行 acquireBlock→填像素→onFrame 这一串），必须自己保证：那一刻
+// 没有别的线程也在产帧（比如连续模式的定时器/回调线程恰好也在同时产一帧）。原因：宿主侧的 SPSC 队列是单
+// 生产者实现，两个线程同时 push 会互相覆盖同一个写指针指向的槽位，被覆盖那份帧里引用的块永远不会被归还——
+// 是块泄漏，不只是丢帧
 typedef struct QuartzCameraHostApi {
     void*           pUser;
     unsigned char* (*acquireBlock)(void* pUser, unsigned long long* pnBytes);

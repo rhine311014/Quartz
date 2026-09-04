@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 21:50 - 采集线程 AcquisitionWorker + Task 4 评审七条加固
+- **修改文件**: `src/03相机/AcquisitionWorker.h`（新增）, `src/03相机/AcquisitionWorker.cpp`（新增）, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/CameraAbi.h`, `src/tests/TestAcquisitionWorker.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: S2-a Task 5——新增 `AcquisitionWorker : foundation::WorkerBase`（独立 .h/.cpp，非 `PluginCamera` 私有嵌套类：只用 `popRaw`/`pool()` 两个公开接口，不必 friend），形状抄 `SimCamera::SimWorker`：`onStarted()` 里 new 1ms `Qt::PreciseTimer`，定时器回调先 `beat()` 再 `while (m_pOwner->popRaw(&raw))` 一次性排空——handler 非空交给它（块所有权转移），为空则直接 `pool()->release()` 归还，不能只 pop 不还。`PluginCamera::startGrab`：新增 `m_bGrabbing` 的 CAS 守卫（Task 4 没有——Task 5 起了真消费者线程后，重复 startGrab 会起两个 AcquisitionWorker 同时 popRaw，双消费者会撞坏 SpscRingQueue 单消费者假设、同一块被双重归还，属于自查补充）→ 存 handler → **handler 非空才**建 `WorkerHost(AcquisitionWorker, 2000ms)` 并 `start()` → 最后才 `vtable->startGrab`（顺序反了帧会白丢在 SPSC 里没人取）；`vtable->startGrab` 失败时新增回滚——若已起了采集线程必须停掉，否则 `m_bGrabbing` 退回 false 后没人能再 stop 它。`stopGrab`：`vtable->stopGrab`（断源，join 厂商线程）→ 锁内挪出 `m_pHost`、锁外 `stop(3000)`（Terminated 记 `QZ_LOGE` 仍继续）→ 排空 SPSC 归还残留块 → 复位 `m_bCbThreadReady` 闩锁并 `unregisterWorker`。`close()` 代码不变（排空/注销降级为兜底，stopGrab 已经做过一遍）。并入 Task 4 评审七条加固：①`stopGrab` 复位一次性闩锁+看门狗注销（不然 `startGrab→stopGrab→startGrab` 不经 close 时第二条厂商回调线程永远装不上 CrashGuard）②`CameraAbi.h`/`PluginCamera.h` 写明宿主 SPSC 单生产者约束，`softTrigger` 线程契约收窄为「控制线程或单一工位线程，不得与 TriggerMode 切换并发」③`ICamera::pool()` 注释改「从未成功 open 过返回空指针；close 之后仍非空」④`onFrame` 看门狗名缓存进构造函数算好的 `m_strWatchdogName` 成员，不再每帧拼 QString⑤`stopGrab` 也排空 SPSC（不留到 close）⑥`PluginCamera` 显式删除拷贝构造/赋值（`m_hostApi.pUser=this`，拷贝即悬垂）⑦`popRaw` 头文件注释写明单消费者约束（采集线程运行期间独占，控制线程只在两条线程都 join 后才可调）。TDD：`TestAcquisitionWorker.cpp` 三条用例照 brief（`foundation::BlockPoolStats` 同 Task 4 手法补 `quartz::` 限定），构建通过但 2/3 用例运行期 RED（handler 从未被调用，`nSeen` 停在 0）；实现后 GREEN，用例数 141→144，1535 项断言全过，零警告（全量重编含所有受影响文件），连跑 5 遍全绿稳定
+- **关联功能**: S2-a 相机链路（S2 设计 §3，Task 5/8；七条加固对应 Task 4 评审 Ruling 9 的 I1/I2/M1/M2/M4/M5/M8）
+
 ### 21:02 - PluginCamera 骨架：池、宿主回调与 SPSC
 - **修改文件**: `src/03相机/ICamera.h`, `src/03相机/SimCamera.h`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

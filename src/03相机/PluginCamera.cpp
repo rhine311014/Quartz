@@ -1,4 +1,5 @@
 #include "PluginCamera.h"
+#include "AcquisitionWorker.h"
 #include "CrashGuard.h"
 #include "FrameBuilder.h"
 #include "Logger.h"
@@ -15,6 +16,11 @@ namespace {
 // 256 字节留了充足余量；真超了 quartzCamCopyStr 会截断而不是越界，不是安全问题，只是消息不完整
 constexpr int kStrBufBytes = 256;
 
+// 20260904 ZJH 采集线程 WorkerHost 的看门狗心跳周期，固定 2000ms（S2-a 预检裁定，与 SimCamera 的 WorkerHost
+// 心跳同量级）：AcquisitionWorker 的 1ms 定时器每次 timeout 都 beat 一次，2000ms 给了充分余量，不会在正常
+// 排空节奏里被巡检线程误判 Warn
+constexpr int kAcqHeartbeatMs = 2000;
+
 // 20260904 ZJH SPSC 容量下限 16、且至少是池块数的两倍（预检裁定）：块数很小（比如 2）时，两倍容量太窄，
 // 队列还没真正体现出「缓冲」的意义就已经因为容量太小而丢，16 是给小池子留的地板
 size_t spscCapacityFor(int nPoolBlocks) {
@@ -28,6 +34,7 @@ PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec
     : m_pVt(pVt)
     , m_spec(spec)
     , m_spsc(spscCapacityFor(spec.nPoolBlocks))
+    , m_strWatchdogName(QStringLiteral("cam:") + spec.strName)   // 20260904 ZJH 缓存看门狗名（Task 4 评审 M4）：构造时算一次，onFrame() 每帧直接用这个成员，不再每帧现拼 QString
 {
     // 20260904 ZJH 池不在这里建：块大小要等 open() 问过插件的 payloadSize() 才知道，构造这一刻问不出来
     if (!m_pVt || !m_pVt->create) {
@@ -154,22 +161,26 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
 }
 
 void PluginCamera::close() {
-    stopGrab();   // 20260904 ZJH stopGrab 内部有幂等 guard（m_bGrabbing.exchange(false)），未取流时什么也不做
+    // 20260904 ZJH stopGrab 内部有幂等 guard（m_bGrabbing.exchange(false)），未取流时什么也不做；已取流时
+    // stopGrab 会自己把厂商线程/采集线程都停掉、排空 SPSC、复位闩锁并注销看门狗（Task 5 起，见 stopGrab
+    // 实现注释①-④）——下面的排空与注销因此在正常路径下总是扑空，是兜底而不是主力
+    stopGrab();
     // 20260904 ZJH 无条件调用 pVt->close：即便 open() 从未成功过也调（假插件的 fakeClose 对未打开的句柄同样安全，
     // 这是 C-ABI 对 close() 的隐含契约——它不像 open() 那样有失败返回码，插件必须让它能接受任意由 create()
     // 产生的句柄）。这样不必在这里再判断「open 是否真正成功过」，逻辑更简单也更不容易在某条分支上漏调
     if (m_h && m_pVt && m_pVt->close) m_pVt->close(m_h);
     m_bOpen.store(false);
 
-    // 20260904 ZJH 把 SPSC 里残留的块全部归还：不归还就是池泄漏——close() 之后这些块再也没有别的路径能把它们
-    // 要回来，下次 open()（复用同一个池）会因为可用块变少而更快饿死，长期看等于每 close 一次池就小一圈
+    // 20260904 ZJH 兜底：把 SPSC 里残留的块全部归还。正常路径下 stopGrab() 已经排空过一次，这里应该扑空；
+    // 留着是防御性的最后一道——不归还就是池泄漏，close() 之后这些块再也没有别的路径能把它们要回来，
+    // 下次 open()（复用同一个池）会因为可用块变少而更快饿死，长期看等于每 close 一次池就小一圈
     RawFrame raw;
     while (m_spsc.pop(raw)) {
         if (raw.pBlock && m_pPool) m_pPool->release(raw.pBlock);
     }
 
-    // 20260904 ZJH 回调线程可能只在取流期间才登记过看门狗（见 onFrame）；close 时统一注销，避免相机对象
-    // 还活着但已经不取流时看门狗继续拿旧心跳时间巡检、误报 Alarm。下次再 startGrab 时 onFrame 会重新登记
+    // 20260904 ZJH 兜底：正常路径下 stopGrab() 已经把闩锁复位、注销过一次看门狗，这里的 exchange 会拿到
+    // false 而跳过；留着是为了覆盖「从未 startGrab 过就直接 close」之外的任何遗漏路径，成本几乎为零
     if (m_bCbThreadReady.exchange(false)) {
         foundation::Watchdog::instance().unregisterWorker(watchdogName());
     }
@@ -213,26 +224,99 @@ bool PluginCamera::getFeature(const QString& strName, QVariant* pOut, QString* p
 bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     if (!m_bOpen.load()) { if (pErr) *pErr = QStringLiteral("camera not open"); return false; }
     if (!m_pVt || !m_pVt->startGrab) { if (pErr) *pErr = QStringLiteral("vtable incomplete"); return false; }
-    // 20260904 ZJH 本任务只存 handler，不起线程消费它——Task 5 的采集线程起来后会从 m_spsc 里 popRaw 再调它。
-    // 写用 m_mutex 护住：虽然本任务里没有别的线程读它，但 Task 5 加进来的采集线程会读，先按最终形态写好
-    { QMutexLocker locker(&m_mutex); m_handler = std::move(handler); }
+    // 20260904 ZJH 查改必须原子：Task 5 起了真正的 SPSC 消费者线程（AcquisitionWorker）之后，两次 startGrab
+    // 前后脚进来（重复调用、或两条线程都以为自己是控制线程）会各建一个 AcquisitionWorker，两条线程同时
+    // popRaw 是对单消费者 SpscRingQueue 的直接违反——不只是顺序错乱，是同一个槽位被两个线程同时取出、
+    // 同一个块被双重归还的内存损坏（SimCamera::startGrab 同款判断，此处新增，Task 4 未有此守卫）
+    bool bExpected = false;
+    if (!m_bGrabbing.compare_exchange_strong(bExpected, true)) {
+        if (pErr) *pErr = QStringLiteral("already grabbing");
+        return false;
+    }
+
+    // 20260904 ZJH ①存 handler：控制线程侧的记录，startGrab/stopGrab 语义与 Task 4 保持一致（见 m_handler 成员注释）。
+    // 真正被消费的是下面传给 AcquisitionWorker 构造函数的独立拷贝，两份互不依赖
+    { QMutexLocker locker(&m_mutex); m_handler = handler; }
+
+    // 20260904 ZJH ②只有 handler 非空才起 AcquisitionWorker：handler 为空时帧留在 SPSC 里等调用方直接
+    // popRaw——Task 4 的既有用例（startGrab(nullptr) 后直接 popRaw）与本任务第三条用例都靠这条分支继续成立。
+    // 若空 handler 也起线程去排空，就会跟这些用例的 popRaw 抢同一条 SPSC，变成双消费者
+    std::unique_ptr<foundation::WorkerHost> pHost;
+    if (handler) {
+        pHost = std::make_unique<foundation::WorkerHost>(
+            std::make_unique<AcquisitionWorker>(this, m_spec.strName + QStringLiteral("-acq"), std::move(handler)),
+            kAcqHeartbeatMs);
+        if (!pHost->start()) {
+            if (pErr) *pErr = QStringLiteral("acquisition worker start failed");
+            QMutexLocker locker(&m_mutex);
+            m_handler = nullptr;
+            m_bGrabbing.store(false);   // 20260904 ZJH 退回原状态：不留「已经声明在采集但其实没有」的半开语义
+            return false;
+        }
+    }
+    { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }   // 20260904 ZJH handler 为空时 pHost 也是空，赋出去等于把 m_pHost 清空——与「没起线程」的状态一致
+
+    // 20260904 ZJH ③最后才调 vtable->startGrab：顺序反了的话，厂商线程可能在 AcquisitionWorker 还没起来之前
+    // 就已经开始往 SPSC 推第一批帧，没人排空、SPSC 很快满，白丢（brief 硬约束）
     char szErr[kStrBufBytes] = {};
     const int nRc = m_pVt->startGrab(m_h, szErr, kStrBufBytes);
     if (nRc != 0) {
         if (pErr) *pErr = QString::fromUtf8(szErr);
-        QMutexLocker locker(&m_mutex);
-        m_handler = nullptr;   // 20260904 ZJH 失败退回原状态，不留「已经存了 handler 但其实没在采集」的半开语义
+        // 20260904 ZJH 插件没能真正开始采集：如果上面已经起了采集线程，必须把它停掉——否则它会对着一台
+        // 「自称在采集但插件其实没在采集」的相机永远空转 popRaw（合法但白费，且下面要把 m_bGrabbing 退回
+        // false，之后任何人再调 stopGrab 都会被它开头的幂等 guard 挡住，这条线程再也没人收拾）
+        std::unique_ptr<foundation::WorkerHost> pFailedHost;
+        { QMutexLocker locker(&m_mutex); pFailedHost = std::move(m_pHost); m_handler = nullptr; }
+        if (pFailedHost) {
+            const foundation::StopResult result = pFailedHost->stop(3000);
+            if (result == foundation::StopResult::Terminated)
+                QZ_LOGE(logTag(), QStringLiteral("启动失败回滚：采集线程 3 秒内未停止，已强制终止"));
+        }
+        m_bGrabbing.store(false);
         return false;
     }
-    m_bGrabbing.store(true);
     return true;
 }
 
 void PluginCamera::stopGrab() {
-    if (!m_bGrabbing.exchange(false)) return;   // 20260904 ZJH 已经停了：避免对着没在采集的句柄重复调 vtable->stopGrab
+    if (!m_bGrabbing.exchange(false)) return;   // 20260904 ZJH 已经停了：避免对着没在采集的句柄重复调 vtable->stopGrab、重复 join 已经空的宿主
+
+    // 20260904 ZJH ①断源：先停厂商侧产帧线程（假插件 fakeStopGrab 会 join 它自己的产帧线程），这一步返回后
+    // 厂商再也不会调 onFrame，SPSC 再也不会有新的 push——下面才能安全地把它当成单生产者已经停止来处理
     if (m_pVt && m_pVt->stopGrab) m_pVt->stopGrab(m_h);
-    QMutexLocker locker(&m_mutex);
-    m_handler = nullptr;
+
+    // 20260904 ZJH ②停采集线程：锁内把 m_pHost 搬进局部量再放锁，锁外调 stop()——WorkerHost::stop() 要等
+    // 工作线程处理完 onStopping/quit 两个排队事件、最长阻塞到超时，绝不能持锁等它（同 SimCamera::stopGrab
+    // 纪律，也是 m_mutex 成员注释里写的那条底线）。handler 为空时 m_pHost 本来就是空，pHost 也是空，下面的
+    // if (pHost) 直接跳过
+    std::unique_ptr<foundation::WorkerHost> pHost;
+    { QMutexLocker locker(&m_mutex); pHost = std::move(m_pHost); m_handler = nullptr; }
+    if (pHost) {
+        const foundation::StopResult result = pHost->stop(3000);
+        // 20260904 ZJH Terminated：3 秒没停下、线程被强杀（S2-a 预检裁定）。worker 对象本身被 WorkerHost 弃置
+        // 不释放，但线程既然已经不再运行，就不会再有第二个消费者跟下面的排空抢 SPSC，照常继续收尾
+        if (result == foundation::StopResult::Terminated)
+            QZ_LOGE(logTag(), QStringLiteral("采集线程 3 秒内未停止，已强制终止"));
+    }
+
+    // 20260904 ZJH ③排空 SPSC 归还残留块（Task 4 评审 M5）：必须在上面两条线程都已经不再运行之后才做——
+    // 采集线程还活着时控制线程在这里 pop 就是第二个消费者（Task 4 评审 M1）。上一采集会话的残帧不该在
+    // 下一次 startGrab 之后才冒出来，所以每次 stopGrab 都清一遍，不留到 close() 才清（close() 里同样的
+    // 循环因此在正常路径下总是扑空，只作兜底）
+    RawFrame raw;
+    while (m_spsc.pop(raw)) {
+        if (raw.pBlock && m_pPool) m_pPool->release(raw.pBlock);
+    }
+
+    // 20260904 ZJH ④一次性闩锁在这里复位 + 看门狗注销（Task 4 评审 I1）：假插件每次 startGrab 都新建一条
+    // std::thread，下一次取流时 onFrame 会在一条全新的厂商回调线程上跑。闩锁如果只在 close() 里复位，
+    // 「startGrab→stopGrab→startGrab」不经 close 的场景下，第二次那条新线程会因为闩锁已经置位而永远等不到
+    // CrashGuard::installForCurrentThread()——MSVC 的 set_terminate 按线程生效，这条线程上任何逃逸异常
+    // 直接 __fastfail，连 minidump 都没有；而且停采之后 worker 本该注销，不注销的话看门狗还按旧心跳时间
+    // 巡检一台已经不取流的相机，迟早误报 Warn→Alarm。close() 里同样的动作保留作幂等兜底
+    if (m_bCbThreadReady.exchange(false)) {
+        foundation::Watchdog::instance().unregisterWorker(watchdogName());
+    }
 }
 
 bool PluginCamera::softTrigger() {
@@ -318,15 +402,17 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     bool bExpected = false;
     if (m_bCbThreadReady.compare_exchange_strong(bExpected, true)) {
         foundation::CrashGuard::installForCurrentThread();
-        foundation::Watchdog::instance().registerWorker(watchdogName(), watchdogPeriodMs());
+        foundation::Watchdog::instance().registerWorker(m_strWatchdogName, watchdogPeriodMs());
     } else {
-        foundation::Watchdog::instance().beat(watchdogName());
+        // 20260904 ZJH 直接用缓存成员，不经 watchdogName()（Task 4 评审 M4）：这是每帧都会走到的分支，
+        // SDK 回调线程要求微秒级返回，省下每帧一次 QString 拼接的堆分配
+        foundation::Watchdog::instance().beat(m_strWatchdogName);
     }
 
     if (!pFrame || !pFrame->pData) return;   // 20260904 ZJH 防御：插件不该传空，但回调线程里崩溃代价极高，宁可多判一次
 
     // 20260904 ZJH 反查块 → 组 RawFrame → 推 SPSC；这是本函数除门闩之外唯一该做的事，HImage 构造留给
-    // Task 5 的采集线程（避开 HALCON 全局锁，S2 设计 §3）
+    // 采集线程（AcquisitionWorker）里的 FrameHandler 去做（避开 HALCON 全局锁，S2 设计 §3）
     foundation::ByteBlock* pBlock = m_pPool ? m_pPool->fromData(pFrame->pData) : nullptr;
     if (!pBlock) {
         log(3, "onFrame: pData 不属于本池，插件违反了 C-ABI 契约");   // 3 = Error，见 log() 的级别映射

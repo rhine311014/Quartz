@@ -41,7 +41,10 @@ public:
     virtual void stopGrab() = 0;
     virtual bool softTrigger() = 0;
     // 20260904 ZJH S2：装配层要把池交给 buildFrame 保活，但它只认识 ICamera（相机可能是模拟的也可能来自插件），
-    // 所以取池必须是接口的一部分，不能靠向下转型。未 open 的相机返回空指针
+    // 所以取池必须是接口的一部分，不能靠向下转型。**从未成功 open 过的相机返回空指针；close 之后仍非空**——
+    // 帧可能还引用着池（Frame::pKeepAlive 保活），close 只是停止取流/断开连接，不代表没有帧还活着。
+    // 不要把 pool()!=nullptr 当 is-open 判据（Task 4 评审 M2）：一台已经 close() 过的相机 pool() 仍然非空
+    // 是正常状态，不是 bug；是否 open 只能由 open()/close() 的返回值和调用方自己维护的状态决定
     virtual std::shared_ptr<foundation::ByteBlockPool> pool() const = 0;
 };
 
