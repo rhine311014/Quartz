@@ -27,6 +27,7 @@ add_executable(quartz_tests
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp
+    TestGray.cpp
     TestSimCamera.cpp
     TestCameraAbi.cpp
     TestCameraPluginHost.cpp
