@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 11:50 - 相机段解析 CameraSpec
+- **修改文件**: `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/tests/TestCameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: S2-a Task 3——把方案 `cameras` 段松散的 `QJsonObject` 解析成强类型 `CameraSpec`，供装配层（Task 6）按 `brand` 分发。`brand`/`serial`/`triggerLine` 给了非字符串类型直接拒绝、不静默转换；`poolBlocks` 校验 `[1,64]`（越界或非数值统一用 `toInt(-1)` 哨兵落进同一条边界检查）；`expectedFps` 同理用 `toDouble(-1.0)` 哨兵统一处理非数值与负数；`features` 必须是对象，值按字符串/布尔/数字分别转换（数字用 `QString::number(d,'g',15)` 避免指数写法与多余小数位），嵌套对象/数组点名到 `features.<键>`；S1 模拟相机六键（`folder/fps/loop/startIndex/width/height`）按 `SolutionAssembler::build()`（约 78-84 行）现有读法逐键对齐，键名、缺省值、Qt 内建的宽松类型转换语义都不变，`isSim()` 判据（`strBrand` 空或忽略大小写等于 `Sim`）与 brief 一致。TDD：先加 `TestCameraSpec.cpp` 接入 `src/tests/CMakeLists.txt`，构建到 C1083 找不到 `CameraSpec.h`（RED），再实现头文件/`.cpp`、接入 `src/01视觉内核/CMakeLists.txt` 的 `quartz_vision` 源列表，到全绿（GREEN），用例数 130→135，1491 项断言全过，零警告
+- **关联功能**: S2-a 相机链路（S2 设计 §3 D-S2-4，Task 3/8）
+
 ### 11:38 - 相机插件宿主改用宽字符 DLL 目录 API
 - **修改文件**: `src/03相机/CameraPluginHost.cpp`
 - **修改类型**: 修改

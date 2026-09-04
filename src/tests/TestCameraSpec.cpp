@@ -1,0 +1,63 @@
+#include "CameraSpec.h"
+#include <doctest/doctest.h>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+using namespace quartz::vision;
+
+static QJsonObject obj(const char* szJson) {
+    return QJsonDocument::fromJson(QByteArray(szJson)).object();
+}
+
+TEST_CASE("缺 brand 即模拟相机，S1 的键一字不改地读出来") {
+    CameraSpec spec; QString strErr;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("Sim1"),
+        obj(R"({"folder":"D:/img","fps":10,"loop":false,"startIndex":3})"), &spec, &strErr));
+    CHECK(spec.isSim());
+    CHECK(spec.strName == QStringLiteral("Sim1"));
+    CHECK(spec.strFolder == QStringLiteral("D:/img"));
+    CHECK(spec.dFps == doctest::Approx(10.0));
+    CHECK_FALSE(spec.bLoop);
+    CHECK(spec.nStartIndex == 3);
+}
+
+TEST_CASE("真相机段解析出品牌序列号与特征表") {
+    CameraSpec spec; QString strErr;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("Cam1"),
+        obj(R"({"brand":"Hik","serial":"DA4634385","poolBlocks":8,"triggerLine":"Line2",
+                "features":{"PixelFormat":"Mono8","ExposureTime":8000,"Gain":2.0}})"), &spec, &strErr));
+    CHECK_FALSE(spec.isSim());
+    CHECK(spec.strBrand == QStringLiteral("Hik"));
+    CHECK(spec.strSerial == QStringLiteral("DA4634385"));
+    CHECK(spec.nPoolBlocks == 8);
+    CHECK(spec.strTriggerLine == QStringLiteral("Line2"));
+    // 20260904 ZJH 数值必须按不带指数、不带多余零的形式转字符串：插件那侧是 atof/atoi，
+    // "8e+03" 这种写法在部分厂商 SDK 的字符串接口上会被拒
+    CHECK(spec.mapFeatures.value(QStringLiteral("ExposureTime")) == QStringLiteral("8000"));
+    CHECK(spec.mapFeatures.value(QStringLiteral("Gain")) == QStringLiteral("2"));
+    CHECK(spec.mapFeatures.value(QStringLiteral("PixelFormat")) == QStringLiteral("Mono8"));
+}
+
+TEST_CASE("布尔特征转成 On/Off 之外的原样字符串") {
+    CameraSpec spec; QString strErr;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("Cam1"),
+        obj(R"({"brand":"Hik","features":{"ReverseX":true}})"), &spec, &strErr));
+    CHECK(spec.mapFeatures.value(QStringLiteral("ReverseX")) == QStringLiteral("true"));
+}
+
+TEST_CASE("坏值被拒并给出人看得懂的原因") {
+    CameraSpec spec; QString strErr;
+    CHECK_FALSE(CameraSpec::fromJson(QStringLiteral("Cam1"), obj(R"({"brand":"Hik","poolBlocks":0})"), &spec, &strErr));
+    CHECK(strErr.contains(QStringLiteral("poolBlocks")));
+    strErr.clear();
+    CHECK_FALSE(CameraSpec::fromJson(QStringLiteral("Cam1"), obj(R"({"brand":"Hik","features":[1,2]})"), &spec, &strErr));
+    CHECK(strErr.contains(QStringLiteral("features")));
+}
+
+TEST_CASE("缺省值就是设计文档 D-S2-4 那一档") {
+    CameraSpec spec; QString strErr;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("Cam1"), obj(R"({"brand":"Hik"})"), &spec, &strErr));
+    CHECK(spec.nPoolBlocks == 8);
+    CHECK(spec.strTriggerLine == QStringLiteral("Line0"));
+    CHECK(spec.dExpectedFps == doctest::Approx(0.0));
+}

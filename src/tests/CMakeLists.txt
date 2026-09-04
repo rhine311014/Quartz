@@ -29,6 +29,7 @@ add_executable(quartz_tests
     TestSimCamera.cpp
     TestCameraAbi.cpp
     TestCameraPluginHost.cpp
+    TestCameraSpec.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
     TestDisplayThrottle.cpp

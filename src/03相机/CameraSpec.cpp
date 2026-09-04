@@ -1,0 +1,94 @@
+#include "CameraSpec.h"
+
+namespace quartz::vision {
+
+namespace {
+
+// 20260904 ZJH features 里一个值转成插件下发用的字符串：字符串原样、布尔转 "true"/"false"、数字用
+// QString::number(d,'g',15)（整数值给 "8000" 不是 "8000.000000"，也不出 "8e+03"——插件那侧是 atof/atoi，
+// 指数写法在部分厂商 SDK 的字符串接口上会被拒，见 brief 用例）。嵌套对象/数组/null 都不是合法特征值，报错并
+// 点名到 features.<键名>，比只说「features 有问题」更省一次翻方案文件
+bool featureValueToString(const QString& strKey, const QJsonValue& v, QString* pStrOut, QString* pErr) {
+    if (v.isString()) { *pStrOut = v.toString(); return true; }                                                    // 20260904 ZJH 字符串原样
+    if (v.isBool())   { *pStrOut = v.toBool() ? QStringLiteral("true") : QStringLiteral("false"); return true; }   // 20260904 ZJH 布尔转 true/false 字面量
+    if (v.isDouble()) { *pStrOut = QString::number(v.toDouble(), 'g', 15); return true; }                          // 20260904 ZJH 数字：'g' 格式去掉多余零与指数
+    if (pErr) *pErr = QStringLiteral("features.%1 必须是字符串/数字/布尔").arg(strKey);                              // 20260904 ZJH 其余类型（对象/数组/null）都是坏值
+    return false;
+}
+
+}  // namespace
+
+bool CameraSpec::isSim() const {
+    // 20260904 ZJH 与方案约定一致：cameras.<name> 没写 brand，或写了但等于 "Sim"（忽略大小写）都算内建模拟相机
+    return strBrand.isEmpty() || strBrand.compare(QStringLiteral("Sim"), Qt::CaseInsensitive) == 0;
+}
+
+bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr) {
+    CameraSpec spec;   // 20260904 ZJH 先在局部装好，全部键都校验通过才整体搬进 *pOut：中途任何一条失败都不留半成品在调用方手里
+    spec.strName = strName;   // 20260904 ZJH 相机名不经方案 JSON 传入，直接来自调用方给的键名（Solution::cameras 的 key）
+
+    // 20260904 ZJH brand/serial/triggerLine：给了就必须是字符串，不做静默类型转换——写错类型（比如 brand 写成数字）
+    // 现场很难从「装配失败」反查到「JSON 里那个字段类型不对」，宁可在解析这一步就直接点名拒绝
+    if (o.contains(QStringLiteral("brand"))) {
+        const QJsonValue v = o.value(QStringLiteral("brand"));
+        if (!v.isString()) { if (pErr) *pErr = QStringLiteral("brand 必须是字符串"); return false; }
+        spec.strBrand = v.toString();
+    }
+    if (o.contains(QStringLiteral("serial"))) {
+        const QJsonValue v = o.value(QStringLiteral("serial"));
+        if (!v.isString()) { if (pErr) *pErr = QStringLiteral("serial 必须是字符串"); return false; }
+        spec.strSerial = v.toString();
+    }
+    if (o.contains(QStringLiteral("triggerLine"))) {
+        const QJsonValue v = o.value(QStringLiteral("triggerLine"));
+        if (!v.isString()) { if (pErr) *pErr = QStringLiteral("triggerLine 必须是字符串"); return false; }
+        spec.strTriggerLine = v.toString();
+    }
+
+    // 20260904 ZJH poolBlocks：必须在 [1,64]（S2 设计 D-S2-4）。用 toInt(-1) 取值——JSON 类型不是数字时 Qt 静默退回
+    // 哨兵 -1，和「给了数字但越界」共用下面这一条边界检查，不用为「类型不对」再单独分支、再想一句错误文案
+    if (o.contains(QStringLiteral("poolBlocks"))) {
+        const int n = o.value(QStringLiteral("poolBlocks")).toInt(-1);
+        if (n < 1 || n > 64) {
+            if (pErr) *pErr = QStringLiteral("poolBlocks 必须在 [1,64]，当前 %1").arg(n);
+            return false;
+        }
+        spec.nPoolBlocks = n;
+    }
+
+    // 20260904 ZJH expectedFps：可选 double，缺省 0.0。用 toDouble(-1.0) 取值——非数值类型时的哨兵 -1.0 与「给了
+    // 数字但是负数」一起落进下面的 d<0 分支，一条检查覆盖两种坏输入，理由同 poolBlocks 那条
+    if (o.contains(QStringLiteral("expectedFps"))) {
+        const double d = o.value(QStringLiteral("expectedFps")).toDouble(-1.0);
+        if (d < 0.0) { if (pErr) *pErr = QStringLiteral("expectedFps 不能为负或非数值"); return false; }
+        spec.dExpectedFps = d;
+    }
+
+    // 20260904 ZJH features：给了就必须是 JSON 对象（键→特征名，值→特征值），逐项转字符串塞进 mapFeatures；
+    // 单项转换失败时 featureValueToString 已经把 pErr 点名到 features.<键>，这里直接透传返回，不用再包一层
+    if (o.contains(QStringLiteral("features"))) {
+        const QJsonValue vFeatures = o.value(QStringLiteral("features"));
+        if (!vFeatures.isObject()) { if (pErr) *pErr = QStringLiteral("features 必须是对象"); return false; }
+        const QJsonObject featObj = vFeatures.toObject();
+        for (auto it = featObj.constBegin(); it != featObj.constEnd(); ++it) {   // 20260904 ZJH 遍历这台相机的每一条特征
+            QString strVal;
+            if (!featureValueToString(it.key(), it.value(), &strVal, pErr)) return false;   // 20260904 ZJH 任何一项转换失败就整体拒绝
+            spec.mapFeatures.insert(it.key(), strVal);
+        }
+    }
+
+    // 20260904 ZJH 以下六个键是 S1 模拟相机段，读取语义与 SolutionAssembler::build()（10应用/SolutionAssembler.cpp
+    // 约 78-84 行）逐键对齐：缺键不动缺省值；给了就用 QJsonValue::to*(缺省值) 的 Qt 内建语义——类型不对时静默退回
+    // 缺省值，这不是本类新加的校验，是照抄装配层现有的宽松行为，否则 Task 6 切换过去后 S1 现有方案的解析结果会变
+    if (o.contains(QStringLiteral("folder"))) spec.strFolder = o.value(QStringLiteral("folder")).toString();
+    if (o.contains(QStringLiteral("loop"))) spec.bLoop = o.value(QStringLiteral("loop")).toBool(true);
+    if (o.contains(QStringLiteral("fps"))) spec.dFps = o.value(QStringLiteral("fps")).toDouble(spec.dFps);
+    if (o.contains(QStringLiteral("width"))) spec.nWidth = o.value(QStringLiteral("width")).toInt(spec.nWidth);
+    if (o.contains(QStringLiteral("height"))) spec.nHeight = o.value(QStringLiteral("height")).toInt(spec.nHeight);
+    if (o.contains(QStringLiteral("startIndex"))) spec.nStartIndex = o.value(QStringLiteral("startIndex")).toInt(0);
+
+    *pOut = std::move(spec);   // 20260904 ZJH 全部校验通过，一次性把局部结果搬进调用方的输出参数
+    return true;
+}
+
+}
