@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 22:26 - T1 工具库补齐设计（基恩士 VS 对标）
+- **修改文件**: `docs/superpowers/specs/2026-09-04-quartz-t1-tool-library-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 抓取基恩士中国 B 站账号（mid=3546585923324529）全部 152 条投稿并聚类，发现 48 条（约三分之一）集中在「VS 视觉软件本身怎么用」，重点是工具库、调参闭环、换型、统计四件工程化的事。对标拆出 T1 工具库补齐 / T2 调参闭环 / T3 产线运维 / T4 AI 闭环四个子项，本次只深挖 T1。核对现状：Quartz 实际只有 5 个算子（图像源、形状匹配、卡尺、找圆、判定），`05像素转物理`/`07PLC读`/`08PLC写`/`09存图` 是空占位目录未进父 CMakeLists；「位置补正」已是 ABI 内建机制（`ToolContext::hoBase` + `FlowEngine.cpp:74` 注入），不必补工具。读 `ParamSpec.h` 得到决定设计形状的硬约束：无数组/可重复参数，故 `HMetrologyModel` 的多对象量测模型在当前 ABI 下表达不出来 → 定为「一工具一 ROI 一几何元素」，多元素靠 DAG 串接，T1 全程不扩 ABI（这是与 S2-a 并行的前提）。定稿七个算子 DLL：斑点、浓淡检测、几何拟合、几何运算、一维码、二维码、OCR，并规定七条共同不变量（ROI 经 `hoBase` 变换、出图预检按业务 NG 而非 Failed、HALCON 异常转 `Failed`、进 `run()` 先置默认输出等）。几何运算按 `kind` 读约定字段名（点 `row/col`、圆 `+radius`、线 `row1/col1/row2/col2`），与既有找圆/形状匹配的字段命名天然一致，零改动即可接线。HALCON 侧可行性已实测：`HBarCode`、`HDataCode2D`、`HMetrologyModel`、`HOCRMlp`/`HOCRCnn` 及 Document/DotPrint/Industrial/OCRA/OCRB/Pharma/SEMI/Universal 预训练字体齐备，无需第三方依赖。测试策略解决并行计数冲突：每任务只断言自己文件的用例数（`-SourceFilter`），全量只断言 `failed=0` 不断言 total，全局总数收尾时对账一次
+- **关联功能**: T1 工具库补齐（与 S2-a 相机链路并行，零文件重叠）
+
 ### 21:50 - 采集线程 AcquisitionWorker + Task 4 评审七条加固
 - **修改文件**: `src/03相机/AcquisitionWorker.h`（新增）, `src/03相机/AcquisitionWorker.cpp`（新增）, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/CameraAbi.h`, `src/tests/TestAcquisitionWorker.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增/修改
