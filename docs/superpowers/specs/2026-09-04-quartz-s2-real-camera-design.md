@@ -263,7 +263,7 @@ struct RuntimeStats { QVector<CameraStats> cameras;
 | 用例 | 断言 |
 |---|---|
 | `TestCameraAbi` | 版本号主次拆分、`nStructSize` 兼容判断、字符串截断保结尾 `\0` |
-| `TestCameraPluginHost` | 加载假插件成功；主版本不符拒绝并给原因；同文件不重复加载；清单缺失时用内置回退目录 |
+| `TestCameraPluginHost` | 加载假插件成功；主版本不符拒绝并给原因；同文件不重复加载；清单缺失时按系统默认搜索顺序加载，Debug 日志说明 |
 | `TestPluginCamera` | 开、取流、收帧、关；池空时计 `nPoolStarved` 不崩；块不够大时拒绝并告警 |
 | `TestAcquisitionWorker` | RawFrame 到 Frame 零拷贝（像素指针落在池块内）；扇出到两个工位队列拿到同一个 `FramePtr` |
 | `TestCameraSupervisor` | 假插件报掉线 → 进 Reconnecting → 退避重试 → 重连成功后 feature 被重放 |
@@ -284,7 +284,7 @@ struct RuntimeStats { QVector<CameraStats> cameras;
 | 风险 | 处置 |
 |---|---|
 | 千兆网带宽打满，长跑可能出丢包 | 统计里单列 `nLostPacket`；验收判据不要求为 0，但要求不随时间加速 |
-| 11.65 MB × 8 块 = 93 MB 每相机，多相机时内存可观 | `poolBlocks` 可配；`StatsPanel` 直接显示池字节数 |
+| 11.65 MB × 8 块 = 93 MB 每相机，多相机时内存可观；加消费工位数，单工位实际 9 块 ≈ 105 MB | `poolBlocks` 可配；`StatsPanel` 直接显示池字节数 |
 | 厂商回调线程里的异常 | `installForCurrentThread()`；回调体内不抛，全部错误走 `log` 回调 |
 | 假插件与真插件行为分叉，测试绿而现场红 | 人工验收清单里每条都点名对应的自动用例，两边对照 |
 | HALCON 在 4024×3036 上的算子耗时未知 | S2 的真机方案只挂图像源与判定；形状匹配的真机调参留给现场示教 |

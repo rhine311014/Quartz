@@ -1,5 +1,7 @@
 #include "CameraPluginHost.h"
 #include "CameraSpec.h"
+#include "FrameBuilder.h"       // 20260905 ZJH 终审修复波（I3）新用例：buildFrame() 往返
+#include "FrameQueue.h"         // 20260905 ZJH 同上：makeFrameQueue() 模拟一帧扇出到两条工位队列
 #include "PluginCamera.h"
 #include <doctest/doctest.h>
 #include <QCoreApplication>
@@ -8,6 +10,7 @@
 #include <atomic>
 
 using namespace quartz::vision;
+using namespace quartz::abi;   // 20260905 ZJH 终审修复波（I3）新用例：FramePtr/TriggerSource，与 TestSolutionAssembler.cpp 同款写法
 
 // 20260904 ZJH 与 TestPluginCamera 同款取表方式；两个用例文件各自持一个宿主没问题，
 // 宿主内部对同一个文件有去重，重复 loadAll 只会命中缓存
@@ -147,4 +150,79 @@ TEST_CASE("停止取流后再次取流，第二会话照常出帧") {
     cam.close();
     const quartz::foundation::BlockPoolStats st = cam.pool()->stats();
     CHECK(st.nUsed == 0);
+}
+
+// 20260905 ZJH 终审修复波（I3）：插件相机路径的 buildFrame 往返此前零覆盖——本文件与 TestPluginCamera.cpp
+// 现有用例都只验证 RawFrame 本身（SPSC 里的裸块指针），从没有人真正调过 buildFrame() 把插件相机的 RawFrame
+// 转成 abi::Frame/HImage 再验证零拷贝、扇出共享同一指针、池块正确归还——这条把 SolutionAssembler::startAll()
+// 里真实生产路径的那一串（buildFrame → 推多条工位队列）在插件相机上单独跑一遍
+TEST_CASE("插件相机的 RawFrame 经 buildFrame 变成 Frame：零拷贝、扇出共享同一指针、池块正确归还") {
+    CameraSpec spec;
+    spec.strName = QStringLiteral("Cam1");
+    spec.strBrand = QStringLiteral("Fake");
+    spec.nPoolBlocks = 6;
+    PluginCamera cam(fakeVtableAcq(), spec);
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+
+    auto pQueueA = makeFrameQueue();
+    auto pQueueB = makeFrameQueue();
+    std::atomic<bool> bDone{false};
+    std::atomic<bool> bBuildFailed{false};
+
+    // 20260905 ZJH 只收第一帧：exchange 第一次返回旧值 false 走 if 之后的正常处理并把 bDone 置真，
+    // 此后每次 exchange 都返回真，直接归还块——不让队列/池状态在断言期间继续被后续帧改变。
+    // 断言不放在 handler 里（这条线程是 AcquisitionWorker 工作线程，不是主测试线程）：本文件其它用例
+    // 一律靠原子标志把结果带回主线程再断言，这条沿用同一约定
+    REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+        if (bDone.exchange(true)) {
+            if (raw.pBlock) cam.pool()->release(raw.pBlock);
+            return;
+        }
+        QString strBuildErr;
+        FramePtr p = buildFrame(raw, cam.pool(), QStringLiteral("Cam1"), TriggerSource::Continuous, &strBuildErr);
+        if (!p) { bBuildFailed.store(true); return; }
+        pQueueA->push(p);
+        pQueueB->push(p);   // 20260905 ZJH 同一个 FramePtr 推两条队列：模拟一台相机扇出给两个工位（Ruling 15 同款道理）
+    }, &strErr));
+
+    QElapsedTimer timer; timer.start();
+    while (timer.elapsed() < 3000 && !bDone.load()) QThread::msleep(5);
+    REQUIRE(bDone.load());
+    cam.stopGrab();
+    REQUIRE_FALSE(bBuildFailed.load());
+
+    FramePtr pFromA, pFromB;
+    REQUIRE(pQueueA->pop(pFromA, 1000));
+    REQUIRE(pQueueB->pop(pFromB, 1000));
+    REQUIRE(pFromA != nullptr);
+    CHECK(pFromA.get() == pFromB.get());   // 20260905 ZJH 同一帧扇出到两条队列，两边必须是同一个对象，不是各自的拷贝
+
+    CHECK(cam.pool()->stats().nUsed >= 1);   // 20260905 ZJH 持帧期间池至少有一块借出中（这一帧引用的那块）
+
+    // 20260905 ZJH 零拷贝断言：hoImage 的外部像素指针必须落在这台相机自己的池范围内——照 FrameBuilder.cpp::
+    // buildFrame() 的建图方式取指针（GenImage1Extern 建的是 "byte" 单通道图，GetImagePointer1 原样取回同一个
+    // 外部指针，与 SimCamera.cpp 里同款用法一致）
+    HalconCpp::HString strType;
+    Hlong nW = 0, nH = 0;
+    void* pPixelPtr = pFromA->hoImage.GetImagePointer1(&strType, &nW, &nH);
+    CHECK(cam.pool()->owns(pPixelPtr));
+
+    // 20260905 ZJH 全部释放后，池必须在 HALCON 的 clearProc 归还下回到 0：两条队列各自的引用与本地两个
+    // FramePtr 都要清空，最后一个引用消失时 HImage 析构触发 clearProc → BlockPoolRegistry::release()。
+    // 队列本身已经被 pop 空，clear() 是防御性的（万一以后改动上面的 pop 逻辑，别漏这一步）
+    pFromA.reset();
+    pFromB.reset();
+    pQueueA->clear();
+    pQueueB->clear();
+
+    QElapsedTimer waitTimer; waitTimer.start();
+    quartz::foundation::BlockPoolStats stPool = cam.pool()->stats();
+    while (waitTimer.elapsed() < 1000 && stPool.nUsed != 0) {
+        QThread::msleep(10);
+        stPool = cam.pool()->stats();
+    }
+    CHECK(stPool.nUsed == 0);
+
+    cam.close();
 }

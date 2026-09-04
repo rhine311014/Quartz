@@ -1,4 +1,4 @@
-// 20260905 ZJH 海康 MVS 相机插件（S2-a Task 7，S2 设计 §3）：真机实现，静态链 MvCameraControl.lib。
+// 20260905 ZJH 海康 MVS 相机插件（S2-a Task 7，S2 设计 §4）：真机实现，静态链 MvCameraControl.lib。
 // 结构与假插件 FakeCamera.cpp 一一对应（那是本文件的结构样板）：每个 vtable 函数一个实现、g_vtable 表、
 // 两个 extern "C" 导出、quartzCamCopyStr 做安全字符串拷贝、异常不出 C 边界。
 // 本文件绝不 include Qt/HALCON、绝不链 quartz_abi——相机插件是 C 边界（CameraAbi.h 顶部注释），
@@ -227,13 +227,22 @@ void* hikCreate(void) {
 //     （宁可担一次极小概率的"delete 时回调仍在跑"的残余风险，也不能让 close() 卡死不返回）。
 // 现在唯一剩下的弱假设是"StopGrabbing 返回后 SDK 不会再发起新的回调"——这条比"在途回调已跑完"弱得多，
 // 是几乎所有厂商 GigE Vision SDK 都会遵守的基本约定（不这样实现，StopGrabbing 这个 API 本身就没有意义）。
+// 20260905 ZJH 终审修复波（I1）：原来在函数最开头用 `if (!p->bGrabbing.load()) return;` 当"幂等门"，本意
+// 只是"别对着已经停了的句柄重复调 SDK"，但它把③的自旋等待也一并挡掉了——`PluginCamera::stopGrab` 会先调
+// 一次本函数（可能等满 2000ms 才超时返回），随后 `close()` 走到 `hikClose` 时无条件再调一次本函数，此时
+// `bGrabbing` 已经是假，旧写法直接 return，根本不会再等 nInCallback；如果第一次那 2000ms 恰好没等够（回调
+// 线程被系统调度晚跑一拍这种极小概率场景），第二次调用本该是"再给一次机会等它跑完"，结果却被幂等门连自旋
+// 都省了，`hikClose` 紧接着的 CloseDevice/DestroyHandle 就可能在回调仍然在途时执行。
+// 修法：幂等门只挡"重复调用 SDK 的 MV_CC_StopGrabbing"这一件事（用 exchange 的返回值判断是不是由真变假的
+// 这一次），③的自旋等待改成无条件执行——已经是 0 的情况下 while 条件一次性为假，只多一次原子读，代价可
+// 忽略；`bGrabbing` 早已是假的第二次调用（典型是 hikClose 里那次）因此也能替第一次没等够的情况兜底。
 void hikStopGrab(void* h) {
     HikCam* p = static_cast<HikCam*>(h);
-    if (!p || !p->bGrabbing.load()) return;   // 幂等：未取流时直接返回，避免对着没在采集的句柄重复调 SDK
-    p->bGrabbing.store(false);                                 // ①
-    if (p->pHandle) (void)MV_CC_StopGrabbing(p->pHandle);       // ②：失败没有更好的补救，返回值不影响后续动作
+    if (!p) return;
+    const bool bWasGrabbing = p->bGrabbing.exchange(false);                    // ①：只有由真变假的这一次才需要往下②调 SDK
+    if (bWasGrabbing && p->pHandle) (void)MV_CC_StopGrabbing(p->pHandle);      // ②：失败没有更好的补救，返回值不影响后续动作；已经停过的句柄不重复调
 
-    const auto tpDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);   // ③
+    const auto tpDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);   // ③：无条件执行，不受幂等门影响
     while (p->nInCallback.load() != 0 && std::chrono::steady_clock::now() < tpDeadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -246,9 +255,13 @@ void hikClose(void* h) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p) return;
     // 20260905 ZJH 评审修复轮 1（C1）：无条件先经 hikStopGrab——它内部的有界自旋等待是本文件里唯一
-    // 保证"回调不再碰这个 HikCam"的地方，DestroyHandle 之前必须先走这一步（未取流时 hikStopGrab 自己
-    // 幂等直接返回，代价可忽略）。超时（对应 log 级别 3=Error）后 hikStopGrab 仍会返回、本函数仍会继续往
-    // 下 Close/Destroy——见 hikStopGrab 注释，这是"不能无限等"与"尽量安全"之间的权衡，不是漏改
+    // 保证"回调不再碰这个 HikCam"的地方，DestroyHandle 之前必须先走这一步。超时（对应 log 级别 3=Error）
+    // 后 hikStopGrab 仍会返回、本函数仍会继续往下 Close/Destroy——见 hikStopGrab 注释，这是"不能无限等"
+    // 与"尽量安全"之间的权衡，不是漏改。
+    // 20260905 ZJH 终审修复波（I1）：本函数几乎总是 hikStopGrab 的"第二次调用"（正常路径下调用方已经先
+    // 显式 stopGrab 过一次）——幂等门只跳过重复调 SDK 的那一步，自旋等待本身无条件执行，已经是 0 时只是
+    // 一次原子读，代价可忽略；若第一次调用恰好没等够（nInCallback 仍非零），这一次会再给一个 2000ms 的
+    // 窗口，不会因为 bGrabbing 早已是假就直接跳过等待——见 hikStopGrab 函数体上方的详细注释
     hikStopGrab(h);
     if (p->pHandle) {
         (void)MV_CC_CloseDevice(p->pHandle);

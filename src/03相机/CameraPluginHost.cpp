@@ -115,8 +115,19 @@ int CameraPluginHost::loadAll(const QString& strDir) {
             hModule = loadLibrarySeh(wstrPath.c_str(), &dwLastError, &dwSehCode);
         }
         if (!hModule) {
-            rec.strReason = dwSehCode ? QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'))
-                                      : QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);
+            if (dwSehCode) {
+                rec.strReason = QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'));
+            } else {
+                rec.strReason = QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);
+                // 20260905 ZJH 终审修复波（I5）：126（ERROR_MOD_NOT_FOUND）与 193（ERROR_BAD_EXE_FORMAT）现场
+                // 最常见的成因就是清单缺失、或清单里没列全厂商运行时目录——依赖的厂商 DLL 不在系统默认搜索
+                // 路径上，或者 32/64 位版本选错了（CLAUDE.md 海康陷阱 #5 同一类问题）。加一句提示，省得现场
+                // 对着一个裸错误码去翻 MSDN；宿主本身仍然按系统默认搜索顺序加载，不为品牌内置任何回退目录
+                // （S2 设计 §11：清单缺失/损坏时不置目录，只按系统默认顺序 LoadLibrary，Debug 日志说明）
+                if (dwLastError == 126 || dwLastError == 193) {
+                    rec.strReason += QStringLiteral("（同名 .json 清单缺失或未列出厂商运行时目录时，依赖的厂商 DLL 可能找不到或位数不符）");
+                }
+            }
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -128,7 +139,13 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         const auto pFnVersion = reinterpret_cast<QuartzCameraAbiVersionFn>(GetProcAddress(hModule, kAbiVersionFnName));
         const auto pFnVTable  = reinterpret_cast<QuartzCameraVTableFn>(GetProcAddress(hModule, kVTableFnName));
         if (!pFnVersion || !pFnVTable) {
-            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(QString::fromLatin1(!pFnVersion ? kAbiVersionFnName : kVTableFnName));
+            // 20260905 ZJH 终审修复波（M5/⑧）：原来两个符号都缺时报文只点名 kAbiVersionFnName 那一个
+            // （三目表达式短路，!pFnVersion 为真就不会看 !pFnVTable 那一支）——现场按报文只修好一个符号，
+            // 重新加载还是失败，才会发现另一个也缺。改成把缺的符号名都列出来，一次说清
+            QStringList lstMissing;
+            if (!pFnVersion) lstMissing << QString::fromLatin1(kAbiVersionFnName);
+            if (!pFnVTable)  lstMissing << QString::fromLatin1(kVTableFnName);
+            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(lstMissing.join(QStringLiteral("、")));
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -141,6 +158,19 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         if (nTheirMajor != nHostMajor) {
             // 20260904 ZJH 只比主版本：次版本插件可以低于宿主（S2 设计 §3），现场换驱动不必要求整套软件同版本重编
             rec.strReason = QStringLiteral("插件主版本 %1，宿主主版本 %2").arg(nTheirMajor).arg(nHostMajor);
+            QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
+            m_vecRecords.push_back(rec);
+            continue;
+        }
+        // 20260905 ZJH 终审修复波（M6）：次版本插件只准小于等于宿主（S2 设计 §3 原文："低 16 位（次版本）
+        // 插件可小于等于宿主"）——这条此前没有代码落实，只比了主版本。次版本插件更高意味着它可能依赖了
+        // 宿主这个次版本还不认识的结构体尾部字段（v1 约定「函数表只准尾部增长」）或回调语义，宿主按自己
+        // 旧版本的字段布局去读会读到不认识的内容，不是"插件更新就该更兼容"这种直觉——反过来才对，插件必须
+        // 兼容宿主，不能要求宿主兼容插件
+        const unsigned int nTheirMinor = QUARTZ_CAM_ABI_MINOR(nTheirVersion);
+        const unsigned int nHostMinor  = QUARTZ_CAM_ABI_MINOR(QUARTZ_CAMERA_ABI_VERSION);
+        if (nTheirMinor > nHostMinor) {
+            rec.strReason = QStringLiteral("插件次版本 %1 高于宿主 %2").arg(nTheirMinor).arg(nHostMinor);
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;

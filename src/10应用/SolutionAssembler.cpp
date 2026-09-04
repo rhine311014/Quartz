@@ -7,7 +7,8 @@
 #include <QDir>
 #include <QJsonObject>
 #include <QThread>
-#include <algorithm>        // 20260904 ZJH Task 6：std::max（插件路径池块数取较大者）
+#include <algorithm>        // 20260905 ZJH 终审修复波（I4）：原来的 std::max（插件路径池块数取较大者）已删，
+                            // 现存唯一用途是 startAll() 里 std::min<qsizetype>（Sim 相机只发触发序列第一条）
 
 namespace quartz::app {
 
@@ -151,7 +152,10 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 20260904 ZJH Task 6 插件路径（S2）：按 spec.strBrand 问宿主要函数表，找不到就直接失败——
                     // 报文点名品牌与已加载品牌清单，现场一眼看出是没部署这个品牌的插件还是方案里牌子名打错字
                     if (!m_pCamHost) {
-                        if (pErr) *pErr = QStringLiteral("未加载相机插件宿主");
+                        // 20260905 ZJH 终审修复波（M5/⑲）：原报文「未加载相机插件宿主」不点名是哪台相机、
+                        // 哪个品牌撞上的——多相机方案里现场看到这句话得自己去反查是哪一行 cameras 配置引发的。
+                        // 补齐两处点名，与下面「找不到品牌」分支的报文风格一致
+                        if (pErr) *pErr = QStringLiteral("相机 %1（品牌 %2）需要相机插件，但未加载相机插件宿主").arg(strCam, spec.strBrand);
                         return false;
                     }
                     const QuartzCameraVTable* pVt = m_pCamHost->vtableOf(spec.strBrand);
@@ -160,10 +164,23 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                                               .arg(spec.strBrand, m_pCamHost->brands().join(QStringLiteral(", ")));
                         return false;
                     }
-                    // 20260904 ZJH 控制端裁定 8：插件路径的池块数取「spec 给的值」与「派生值」的较大者——一台相机
-                    // 被多个工位消费时，只按 spec 固定值走可能不够深，饿死其中一个工位；写回 spec.nPoolBlocks 再
-                    // 构造 PluginCamera，PluginCamera 内部的 SPSC 容量（spscCapacityFor）就按这个最终值来算
-                    spec.nPoolBlocks = std::max(spec.nPoolBlocks, nQueueCap * 2 + 4 + nConsumers);
+                    // 20260905 ZJH 终审修复波（I4）：改成与上面 Sim 分支同一条规则——(bExplicit ? spec.nPoolBlocks
+                    // : 派生值) + nConsumers，去掉原来的 std::max。旧写法「取较大者」在用户显式调小 poolBlocks
+                    // （比如现场刻意压内存）时会被派生值悄悄顶回去，与 Sim 分支「方案显式给了就以它为基数」这条
+                    // 早就定下的原则矛盾——两条分支该是同一条规则，不该因为走的是插件相机就换一套语义。
+                    // CameraSpec::fromJson 不区分「用户没写 poolBlocks」与「用户写了但恰好等于缺省值 8」，
+                    // 所以这里另外问一次 camJson 本身有没有这个键（camJson 是上面已经解析出 spec 的同一段 JSON）
+                    const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));
+                    const int nDerivedPoolBlocks = nQueueCap * 2 + 4;
+                    const int nFinalPoolBlocks = (bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks) + nConsumers;
+                    if (bExplicitPoolBlocks && nFinalPoolBlocks != spec.nPoolBlocks) {
+                        // 20260905 ZJH 终审修复波（㉑）：最终值与用户显式值不同时打一行 Info——差值只可能来自
+                        // +nConsumers，现场看统计面板里的池总数对不上方案文件写的数字时，日志能直接说明差值
+                        // 是怎么来的，不用去翻公式
+                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 poolBlocks %2 → %3（+%4 个消费工位）")
+                                                  .arg(strCam).arg(spec.nPoolBlocks).arg(nFinalPoolBlocks).arg(nConsumers));
+                    }
+                    spec.nPoolBlocks = nFinalPoolBlocks;
                     auto pCam = std::make_unique<PluginCamera>(pVt, spec);
                     QString strErr;
                     if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }

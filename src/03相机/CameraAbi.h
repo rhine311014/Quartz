@@ -32,6 +32,10 @@ typedef struct QuartzRawFrameC {
 
 // 20260904 ZJH 宿主给插件的四个回调。acquireBlock 返回 NULL 表示池空，插件应当直接丢弃这一帧并返回，
 // 绝不能自己 malloc 顶上——那会让「运行期零分配」这条原则失效，也会绕过丢帧统计。
+// 20260905 ZJH 终审修复波（⑩）：acquireBlock 通过 *pnBytes 交回这块内存的真实容量，插件绝不得写超过
+// *pnBytes 字节——那是块的硬上限，不是"建议大小"；越界写是堆越界（UB，不一定当场崩，可能悄悄破坏相邻块或
+// 池自身的元数据），比返回错误码严重得多。块不够大时正确做法是不 memcpy、releaseBlock 归还、log(Warn) 后
+// 直接丢这一帧（HikCamera.cpp::hikImageCallback、FakeCamera.cpp::produceOne 都按这条实现）。
 // 20260904 ZJH 单生产者约束（Task 4 评审 I2）：acquireBlock/onFrame 必须串行调用——同一时刻只允许一条线程
 // 在调（通常就是 SDK 自己的回调线程）。插件若在 softTrigger 的调用线程上同步产帧（宿主没有另起线程去调
 // softTrigger，而是直接在调用者的线程上执行 acquireBlock→填像素→onFrame 这一串），必须自己保证：那一刻

@@ -1,5 +1,5 @@
 #pragma once
-// 20260904 ZJH 相机段解析（S2 设计 §3、S2-a Task 3）：把方案 cameras 段里松散的 QJsonObject（相机名 → 对象）解析成
+// 20260904 ZJH 相机段解析（S2 设计 §9、S2-a Task 3）：把方案 cameras 段里松散的 QJsonObject（相机名 → 对象）解析成
 // 强类型 CameraSpec，供装配层（Task 6）按 brand 分发——缺省或 "Sim" 走既有 SimCamera，其它品牌走插件相机。
 // S1 的模拟相机键（folder/fps/loop/startIndex/width/height/poolBlocks）读取语义与 SolutionAssembler::build() 现有
 // 实现逐键对齐（键名、缺省值一致，见该函数 §5.1 附近注释），本类只管解析，不做池块数那类要看方案全局才能算的
@@ -10,7 +10,7 @@
 
 namespace quartz::vision {
 
-// 20260904 ZJH 单台相机的解析结果（S2 设计 §3 D-S2-4）：真相机字段（brand/serial/triggerLine/poolBlocks/
+// 20260904 ZJH 单台相机的解析结果（S2 设计 §1 D-S2-4）：真相机字段（brand/serial/triggerLine/poolBlocks/
 // expectedFps/features）与模拟相机字段（folder/loop/startIndex/width/height/fps）共用一个结构体，isSim() 判断
 // 走哪条路，装配层按它分发。mapFeatures 打开相机后按序下发给插件，值一律转成字符串——插件 C-ABI（CameraAbi.h）
 // 的 setFeature 只认字符串，不认 QVariant 那一套跨 DLL 边界的类型系统

@@ -111,7 +111,19 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     // 之后每一帧都会在 onFrame 里撞「块不够大」而被丢（FrameBuilder 那道二次拦截），现象是「相机在跑但一帧
     // 都上不了屏」——没有报错、没有崩溃，只是屏幕一直黑，非常难反查，所以顺序在这里是硬约束不是随意安排。
     // 单条特征下发失败只记 Warn：现场少一个可选节点（比如某型号没有 GainAuto 节点）不该让整台相机开不了
+    // 20260905 ZJH 终审修复波（M7）：跳过 TriggerMode/TriggerSource/TriggerActivation 三个键——它们由装配层
+    // 在 startGrab 之前按消费这台相机的工位触发模式统一下发（SolutionAssembler::startAll() 的
+    // triggerFeatureSequence，顺序保证先 TriggerMode=On 再 TriggerActivation，见其调用点注释）。这里若也
+    // 下发一遍，用户在方案 features 里手写的 TriggerActivation 就可能在 open() 这一刻、早于 TriggerMode=On
+    // 被下发，撞真机实测的 0x80000106（TriggerMode=Off 时 TriggerActivation 不可访问，S2 设计 §6）。用户若
+    // 在 features 里预置了触发相关值，这里的跳过让它们静默失效——由 startAll() 那条统一序列覆盖，避免两处
+    // 各发一遍、顺序还可能对不上
     for (auto it = m_spec.mapFeatures.constBegin(); it != m_spec.mapFeatures.constEnd(); ++it) {
+        if (it.key() == QStringLiteral("TriggerMode") || it.key() == QStringLiteral("TriggerSource") ||
+            it.key() == QStringLiteral("TriggerActivation")) {
+            QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(it.key()));
+            continue;
+        }
         QString strFeatErr;
         if (!applyFeatureString(it.key(), it.value(), &strFeatErr))
             QZ_LOGW(logTag(), QStringLiteral("打开时下发特征 %1=%2 失败：%3").arg(it.key(), it.value(), strFeatErr));
@@ -176,9 +188,11 @@ void PluginCamera::close() {
     // 会因为可用块变少而更快饿死，长期看等于每 close 一次池就小一圈
     drainSpscToPool();
 
-    // 20260904 ZJH 兜底：正常路径下 stopGrab() 已经把闩锁复位、注销过一次看门狗，这里的 exchange 会拿到
-    // false 而跳过；留着是为了覆盖「从未 startGrab 过就直接 close」之外的任何遗漏路径，成本几乎为零
-    if (m_bCbThreadReady.exchange(false)) {
+    // 20260904 ZJH 兜底：正常路径下 stopGrab() 已经把闩锁复位、注销过一次看门狗，这里应该扑空；
+    // 留着是为了覆盖「从未 startGrab 过就直接 close」之外的任何遗漏路径，成本几乎为零
+    // 20260905 ZJH 终审修复波（I2）：两个闩锁同 stopGrab()④同样的复位方式，理由见那里的注释
+    m_bCbGuardInstalled.store(false);
+    if (m_bCbWatchdogRegistered.exchange(false)) {
         foundation::Watchdog::instance().unregisterWorker(watchdogName());
     }
 }
@@ -203,7 +217,16 @@ bool PluginCamera::applyFeatureString(const QString& strName, const QString& str
     // 20260904 ZJH TriggerMode 的值同步进 m_bTriggerMode：当前 softTrigger() 不消费它（未取流直接返回假，
     // 已取流就直接问插件，见该函数注释），留给以后需要「不问插件就知道当前触发模式」的调用方（比如 Task 6
     // 的装配层要按触发模式决定要不要接 PLC 信号）
-    if (strName == QStringLiteral("TriggerMode")) m_bTriggerMode.store(strValue == QStringLiteral("On"));
+    if (strName == QStringLiteral("TriggerMode")) {
+        m_bTriggerMode.store(strValue == QStringLiteral("On"));
+        // 20260905 ZJH 终审修复波（I2）：触发模式一旦改变，看门狗登记状态必须失效重算——旧登记是按旧模式
+        // 做的判断（只有连续模式才登记），模式切换后如果不清掉，onFrame() 里"已登记就只 beat"的分支会继续
+        // 用旧登记、不会重新走一遍"现在该不该登记"的判断。清掉之后下一帧到达 onFrame() 时会按新的
+        // m_bTriggerMode 重新决定要不要登记（S2 设计 §5.4）
+        if (m_bCbWatchdogRegistered.exchange(false)) {
+            foundation::Watchdog::instance().unregisterWorker(m_strWatchdogName);
+        }
+    }
     return true;
 }
 
@@ -338,7 +361,12 @@ void PluginCamera::stopGrab() {
     // CrashGuard::installForCurrentThread()——MSVC 的 set_terminate 按线程生效，这条线程上任何逃逸异常
     // 直接 __fastfail，连 minidump 都没有；而且停采之后 worker 本该注销，不注销的话看门狗还按旧心跳时间
     // 巡检一台已经不取流的相机，迟早误报 Warn→Alarm。close() 里同样的动作保留作幂等兜底
-    if (m_bCbThreadReady.exchange(false)) {
+    // 20260905 ZJH 终审修复波（I2）：两个闩锁分别复位——m_bCbGuardInstalled 无条件 store(false)，让下一次
+    // startGrab 的新回调线程能重新装 CrashGuard（复位时机与原 m_bCbThreadReady 一致，理由不变）；
+    // m_bCbWatchdogRegistered 只在 exchange 拿到真时才去 unregisterWorker——触发模式的会话从未登记过，
+    // exchange 会拿到假，不必对着一个从未注册过的名字空调一次 unregisterWorker
+    m_bCbGuardInstalled.store(false);
+    if (m_bCbWatchdogRegistered.exchange(false)) {
         foundation::Watchdog::instance().unregisterWorker(watchdogName());
     }
 }
@@ -377,10 +405,21 @@ bool PluginCamera::popRaw(RawFrame* pOut) {
 }
 
 int PluginCamera::watchdogPeriodMs() const {
-    // 20260904 ZJH S2-b 再定：回调线程只在真出帧时 beat，触发模式下长时间没帧是正常工况（等 PLC 信号），
-    // 周期宁宽勿窄——给太窄会在触发间隔期间被巡检线程误判成 Alarm。连续模式下按期望帧率的 3 帧宽裕度换算，
-    // 至少 200ms 打底；没配期望帧率就退回一个保守的 2000ms
-    return m_spec.dExpectedFps > 0.0 ? std::max(200, static_cast<int>(3000.0 / m_spec.dExpectedFps)) : 2000;
+    // 20260905 ZJH 终审修复波（I2）：本函数现在只会在连续模式下被调用（onFrame 里触发模式不登记看门狗，
+    // 见 onFrame() 实现），公式按 S2 设计 §5.4 定案：周期 = max(3 × 1000/fps, 3000) ms——3 帧宽裕度换算的
+    // 毫秒数与 3000ms 地板取更宽的那个，宁宽勿窄，给巡检线程足够余量，不会在正常出帧节奏里被误判 Warn。
+    // fps 来源顺序（§5.4）：spec.dExpectedFps → spec.mapFeatures["AcquisitionFrameRate"] → 兜底 5 fps
+    // （§5.4 原文"三者都取不到时判据整体失效"是指 S2-b CameraSupervisor 的掉线判据，本函数只负责给出一个
+    // Watchdog 登记周期，兜底 5fps 保证这里总能算出一个具体数字）。原先的 max(200, 3000/fps) 与 2000ms
+    // 缺省档已废弃——旧公式在高帧率下算出的周期可能低到 200ms，连续模式偶尔一次调度抖动就会被误报。
+    double dFps = m_spec.dExpectedFps;
+    if (dFps <= 0.0) {
+        const auto it = m_spec.mapFeatures.constFind(QStringLiteral("AcquisitionFrameRate"));
+        if (it != m_spec.mapFeatures.constEnd()) dFps = it.value().toDouble();
+    }
+    if (dFps <= 0.0) dFps = 5.0;   // 兜底 5 fps
+    const int nByFps = static_cast<int>(3.0 * 1000.0 / dFps);
+    return std::max(nByFps, 3000);
 }
 
 unsigned char* PluginCamera::sAcquireBlock(void* pUser, unsigned long long* pnBytes) {
@@ -418,25 +457,34 @@ void PluginCamera::releaseBlock(unsigned char* pBlock) {
 }
 
 void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
-    // 20260904 ZJH 第一次进本函数时才装 CrashGuard 并登记看门狗，此后每帧只 beat：SDK 回调线程不是 WorkerHost
-    // 工作线程，没人替它自动装。std::set_terminate 在 MSVC 上是每线程生效的（CrashGuard.h 类注释、CLAUDE.md
-    // 已记的坑）：不装的话这条线程上任何逃逸异常直接 __fastfail 掉整个进程，连 minidump 和遗言都没有。
-    // compare_exchange_strong 保证只做一次：正常只有一个生产者线程会调 onFrame，但门闩本身几乎零开销，
-    // 用原子操作换绝对安全不吝啬这一次
-    bool bExpected = false;
-    if (m_bCbThreadReady.compare_exchange_strong(bExpected, true)) {
+    // 20260905 ZJH 终审修复波（I2）：CrashGuard 与看门狗登记拆成两件独立的事。CrashGuard 只认"这是不是这条
+    // 回调线程第一次进本函数"，与触发模式无关，任何一条厂商回调线程都要装——不装的话这条线程上任何逃逸异常
+    // 直接 __fastfail 掉整个进程（std::set_terminate 在 MSVC 上按线程生效，CrashGuard.h 类注释、CLAUDE.md
+    // 已记的坑）。compare_exchange_strong 保证只做一次，门闩本身几乎零开销
+    bool bGuardExpected = false;
+    if (m_bCbGuardInstalled.compare_exchange_strong(bGuardExpected, true)) {
         foundation::CrashGuard::installForCurrentThread();
-        foundation::Watchdog::instance().registerWorker(m_strWatchdogName, watchdogPeriodMs());
-    } else {
-        // 20260904 ZJH 直接用缓存成员，不经 watchdogName()（Task 4 评审 M4）：这是每帧都会走到的分支，
-        // SDK 回调线程要求微秒级返回，省下每帧一次 QString 拼接的堆分配
-        foundation::Watchdog::instance().beat(m_strWatchdogName);
+    }
+    // 20260905 ZJH 看门狗登记只在连续模式下才做（S2 设计 §5.4 明文：硬触发与软触发下不能用无帧判掉线——
+    // 产线两班之间没有工件就是没有帧，那不是故障；触发模式下登记了，巡检线程会在两次触发的正常间隔里把它
+    // 误判成 Warn/Alarm）。触发模式下这整段 if 都不会进：既不 register 也不 beat——没登记过就没有"心跳"这
+    // 回事，Watchdog::beat() 对未登记的名字本来就是空操作（Watchdog.h::beat 注释"未登记的忽略"），这里不调
+    // 纯粹是省一次无意义的函数调用，不是为了避免出错
+    if (!m_bTriggerMode.load()) {
+        bool bWatchdogExpected = false;
+        if (m_bCbWatchdogRegistered.compare_exchange_strong(bWatchdogExpected, true)) {
+            foundation::Watchdog::instance().registerWorker(m_strWatchdogName, watchdogPeriodMs());
+        } else {
+            // 20260904 ZJH 直接用缓存成员，不经 watchdogName()（Task 4 评审 M4）：这是每帧都会走到的分支，
+            // SDK 回调线程要求微秒级返回，省下每帧一次 QString 拼接的堆分配
+            foundation::Watchdog::instance().beat(m_strWatchdogName);
+        }
     }
 
     if (!pFrame || !pFrame->pData) return;   // 20260904 ZJH 防御：插件不该传空，但回调线程里崩溃代价极高，宁可多判一次
 
     // 20260904 ZJH 反查块 → 组 RawFrame → 推 SPSC；这是本函数除门闩之外唯一该做的事，HImage 构造留给
-    // 采集线程（AcquisitionWorker）里的 FrameHandler 去做（避开 HALCON 全局锁，S2 设计 §3）
+    // 采集线程（AcquisitionWorker）里的 FrameHandler 去做（避开 HALCON 全局锁，S2 设计 §5.2）
     foundation::ByteBlock* pBlock = m_pPool ? m_pPool->fromData(pFrame->pData) : nullptr;
     if (!pBlock) {
         log(3, "onFrame: pData 不属于本池，插件违反了 C-ABI 契约");   // 3 = Error，见 log() 的级别映射

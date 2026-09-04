@@ -1,6 +1,7 @@
 // 20260903 ZJH 方案装配器（终审 I4/I6）：§5.6 热更新链的端到端——方案侧 setParam 校验通过 → 装配器把值转给对应
 // 工位的运行实例 → 工位下一轮生效；以及一台相机被触发模式不同的工位共用时装配期直接拒绝
 #include <doctest/doctest.h>
+#include "CameraPluginHost.h"   // 20260905 ZJH 终审修复波（I4）新用例：装配插件相机需要先加载假插件宿主
 #include "HalconEngine.h"
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
@@ -129,4 +130,36 @@ TEST_CASE("SolutionAssembler: 热更新链端到端下一轮生效；共用相�
         CHECK(strErr.contains("Software"));
         CHECK(assembler.stationNames().isEmpty());     // Ruling 13 的守卫照常把三个容器清回空
     }
+}
+
+// 20260905 ZJH 终审修复波（I4）：插件相机路径的池块数规则改成与 Sim 分支同一条——(bExplicit ? spec.nPoolBlocks
+// : 派生值) + nConsumers，不再用 std::max。这条用 Fake 品牌相机（走插件分支）验证：方案显式给 poolBlocks=4，
+// 一个消费工位，最终池块数应为 4+1=5——旧写法 std::max(4, 派生值+1) 在派生值+1 恰好 <=4 时才会得到 4（不是
+// 5），本用例的队列容量走 makeStation() 的缺省 4（派生值=4*2+4=12，+1=13），旧写法会得到 max(4,13)=13，
+// 与新规则的 5 明显不同，能把这条改动的行为差异测出来
+TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（Fake 品牌，显式 poolBlocks + 一个消费工位）") {
+    REQUIRE(HalconEngine::init(nullptr));
+
+    // 20260905 ZJH 与 TestPluginCamera.cpp::fakeVtable()/TestCameraPluginHost.cpp 同款取表方式：
+    // 宿主内部对同一文件有去重，这里另起一个局部宿主不会导致重复注册
+    CameraPluginHost host;
+    REQUIRE(host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")) >= 1);
+    REQUIRE(host.brands().contains(QStringLiteral("Fake")));
+
+    SolutionAssembler assembler(templateRegistry(), &host);
+    Solution solution = Solution::makeEmpty(QStringLiteral("插件相机池块数方案"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("poolBlocks"), 4);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+
+    SimCameraConfig camTemplate;   // 20260905 ZJH 这条相机走插件分支，camTemplate 用不到，给默认值只是满足 build() 的签名
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+
+    ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
+    REQUIRE(pCam != nullptr);
+    REQUIRE(pCam->pool() != nullptr);   // 20260905 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
+    CHECK(pCam->pool()->stats().nTotal == 5);
 }

@@ -1,5 +1,5 @@
 #pragma once
-// 20260904 ZJH 插件相机包装类（S2 设计 §3、S2-a Task 4/5）：一个类服务所有品牌的插件相机（Hik/… 都走这条路，
+// 20260904 ZJH 插件相机包装类（S2 设计 §5.2、S2-a Task 4/5）：一个类服务所有品牌的插件相机（Hik/… 都走这条路，
 // 品牌差异全部封在插件 DLL 里）。持有 vtable（插件那侧的函数表，不拥有其生命周期）、插件实例句柄 m_h、
 // 块池、QuartzCameraHostApi 实例（四个宿主回调）。厂商 SDK 自己的线程回调进来时只做「反查块 → 组 RawFrame →
 // 推 SPSC」三件事，绝不在回调线程里构 HImage/做重活——那会撞 HALCON 全局锁，留给采集线程去做。
@@ -91,7 +91,10 @@ private:
     // 这个分配是无谓的抖动。真正的值改成在构造函数里算一次、缓存进 m_strWatchdogName，onFrame() 直接用那个
     // 成员（不经过这个函数），这里保留给 stopGrab/close 等非热路径调用，语义不变、代价从「拼接」降到「返回引用/拷贝」
     QString watchdogName() const { return m_strWatchdogName; }
-    int     watchdogPeriodMs() const;   // 20260904 ZJH 定义见 .cpp：S2-b 会再调，这里先按保守值给
+    // 20260905 ZJH 终审修复波（I2）：周期公式已按 S2 设计 §5.4 定案，定义见 .cpp——这里只算 Watchdog 登记用的
+    // 周期数；真正的"掉线判据"（连续模式下无帧超过 3 倍周期算掉线）仍是 S2-b 的 CameraSupervisor 要实现的事，
+    // 本类只负责让连续模式下的心跳周期符合 §5.4 定下的公式
+    int     watchdogPeriodMs() const;
     // 20260904 ZJH 把 SPSC 里当前的帧全部弹出归还池（Task 5 评审 I3）：三处共用——stopGrab 正常路径、
     // startGrab 里 vtable->startGrab 失败的回滚、close() 的兜底。原来是三份几乎一样的 while 循环，
     // 抽出来一处改全改，不会漏改其中一份
@@ -107,7 +110,13 @@ private:
     std::atomic<bool>                           m_bGrabbing{false};      // 20260904 ZJH 只在 vtable->startGrab 真正返回 0 之后才置真（Task 5 评审 I2）；softTrigger() 就靠它判断「现在允许触发」
     std::atomic<bool>                           m_bStarting{false};      // 20260904 ZJH startGrab() 的防重入哨兵（Task 5 评审 I2），与 m_bGrabbing 分开：函数一进来就置真、任何 return 路径都清回假，只圈住「正在执行 startGrab 这个函数」的窗口，见 startGrab() 实现注释
     std::atomic<bool>                           m_bTriggerMode{false};   // 20260904 ZJH 跟随最近一次 TriggerMode 特征值；当前 softTrigger() 不靠它判断（直接问插件），留给以后需要「不问插件就知道当前触发模式」的调用方用
-    std::atomic<bool>                           m_bCbThreadReady{false}; // 20260904 ZJH 回调线程第一次进 onFrame 的门闩，见 onFrame() 实现注释
+    // 20260905 ZJH 终审修复波（I2）：原来的单一门闩 m_bCbThreadReady 拆成两个——CrashGuard 装没装、看门狗
+    // 登没登记，是两件不同的事，不该共用一次性判断。CrashGuard 只认"这是不是这条回调线程第一次进 onFrame"，
+    // 与触发模式无关，任何一条厂商回调线程都要装；看门狗登记只在连续模式下才做（S2 设计 §5.4：硬触发/软
+    // 触发下没有帧是正常工况，登记了会被巡检线程按"太久没心跳"误判 Warn/Alarm），且触发模式切换时要能重新
+    // 判断（见 applyFeatureString 里 TriggerMode 分支），拆开后两件事各自独立复位，互不牵连
+    std::atomic<bool>                           m_bCbGuardInstalled{false};      // 回调线程第一次进 onFrame 时装 CrashGuard 的门闩，见 onFrame() 实现注释
+    std::atomic<bool>                           m_bCbWatchdogRegistered{false};  // 看门狗是否已登记（仅连续模式登记），见 onFrame()/applyFeatureString() 实现注释
     std::atomic<quint64>                        m_nFrames{0};
     std::atomic<quint64>                        m_nLostPacket{0};
     std::atomic<quint64>                        m_nPoolStarved{0};

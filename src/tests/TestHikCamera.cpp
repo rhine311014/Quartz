@@ -32,12 +32,14 @@ CameraPluginHost& hikHost() {
 }  // namespace
 
 // 20260905 ZJH 无相机也要过：只验证宿主能找到 "Hik" 品牌、函数表大小与本地头文件对齐（ABI 没漂移）、
-// brand() 回报正确。SDK 缺失时插件目标在 CMake 配置期就被跳过（quartz_cam_hik/CMakeLists.txt），
-// 那种机器上本用例会失败在 REQUIRE(pVt != nullptr)——这是预期状态，不在本任务的验收范围内
-// （本机已装 MVS SDK，构建产物包含 quartz_cam_hik.dll）。
+// brand() 回报正确。SDK 缺失时插件目标在 CMake 配置期就被跳过（quartz_cam_hik/CMakeLists.txt）——
+// 20260905 ZJH 终审修复波（M4）：那种机器上本用例原来会硬失败在 REQUIRE(pVt != nullptr)，但「没装 MVS SDK」
+// 是完全合理的开发机状态、不是这台机器的缺陷，不该让整条自动化套件在这种机器上直接报红。改成软跳过——
+// 找不到 "Hik" 品牌就打一条 MESSAGE 说明原因后 return，不算失败也不算通过（本机已装 MVS SDK，构建产物包含
+// quartz_cam_hik.dll，这条用例在本机仍会正常执行到底并跑完下面两条断言）。
 TEST_CASE("海康插件可加载且函数表齐全") {
     const QuartzCameraVTable* pVt = hikHost().vtableOf(QStringLiteral("Hik"));
-    REQUIRE(pVt != nullptr);
+    if (!pVt) { MESSAGE("未构建海康插件（无 MVS SDK），跳过"); return; }
     CHECK(pVt->nStructSize == sizeof(QuartzCameraVTable));
     CHECK(QString::fromUtf8(pVt->brand()) == QStringLiteral("Hik"));
 }

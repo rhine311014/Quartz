@@ -40,7 +40,8 @@ struct StationStats {
 // 20260903 ZJH 工位线程（spec §5.5）：组合一个 WorkerHost（不继承：宿主一次性，每次 start 新建）加一条有界帧队列；
 // 循环「等触发 → 取帧 → 跑 FlowEngine → 打包 RunRecord → 发布」。热更新在两轮之间应用：setParam 在调用线程同步校验回显，
 // 校验过的值集入队，工作线程下一轮开跑前 applyParams。线程契约：start/stop 彼此串行（m_lifecycleMutex 串行化整个函数体，
-// 含 join）；setParam/softTrigger/stats 与它们并发无妨；queue() 的 push 任意线程；发布回调在工作线程上执行；
+// 含 join）；setParam/softTrigger/stats 与它们并发无妨（相机侧另有更窄约束：见 PluginCamera.h 线程契约，不得与相机的
+// startGrab/stopGrab 交叠）；queue() 的 push 任意线程；发布回调在工作线程上执行；
 // stop() 不得在工作线程上调用（例如发布回调内部）——那会让工作线程等自己 join 自己，死锁
 // 20260903 ZJH 终审 I3：setParam 之间也可并发——整段「读镜像 → 改一个键 → 校验 → 写回镜像并入队」在同一把
 // m_mutex 里做，两个线程各改一个键不会互相覆盖（S1 属性表、S3 远程改参就是第二、第三个调用方）

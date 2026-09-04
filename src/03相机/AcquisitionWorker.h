@@ -1,5 +1,5 @@
 #pragma once
-// 20260904 ZJH 采集线程（S2 设计 §3、S2-a Task 5）：PluginCamera 内部持有，唯一职责是把宿主 SPSC 排空、
+// 20260904 ZJH 采集线程（S2 设计 §5.3、S2-a Task 5）：PluginCamera 内部持有，唯一职责是把宿主 SPSC 排空、
 // 交给装配层给的 FrameHandler——真正的 HImage 构造、HALCON 全局锁都发生在 handler 里，不在本类里。
 // 形状抄 SimCamera::SimWorker（QTimer 必须在 onStarted() 里 new，它才归工作线程；onStopping() 里 stop()），
 // 但本类是独立的 .h/.cpp（不像 SimWorker 是 SimCamera 的私有嵌套类）：本类只用 PluginCamera 的公开接口

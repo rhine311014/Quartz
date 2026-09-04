@@ -24,6 +24,9 @@ bool CameraSpec::isSim() const {
 }
 
 bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr) {
+    // 20260905 ZJH 终审修复波（M5/⑥）：pOut 为空直接拒绝——不判的话函数末尾 "*pOut = std::move(spec);" 会
+    // 解引用空指针，是本函数自己就能挡住的可避免崩溃，不该留给调用方去撞
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("pOut 为空"); return false; }
     CameraSpec spec;   // 20260904 ZJH 先在局部装好，全部键都校验通过才整体搬进 *pOut：中途任何一条失败都不留半成品在调用方手里
     spec.strName = strName;   // 20260904 ZJH 相机名不经方案 JSON 传入，直接来自调用方给的键名（Solution::cameras 的 key）
 
