@@ -239,7 +239,8 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     { QMutexLocker locker(&m_mutex); m_handler = handler; }
 
     // 20260904 ZJH ②只有 handler 非空才起 AcquisitionWorker：handler 为空时帧留在 SPSC 里等调用方直接
-    // popRaw——Task 4 的既有用例（startGrab(nullptr) 后直接 popRaw）与本任务第三条用例都靠这条分支继续成立。
+    // popRaw——TestPluginCamera.cpp 里 startGrab(nullptr) 后直接 popRaw 的既有用例、以及
+    // TestAcquisitionWorker.cpp 第三条「关闭时 SPSC 残留块全部归还」都靠这条分支继续成立。
     // 若空 handler 也起线程去排空，就会跟这些用例的 popRaw 抢同一条 SPSC，变成双消费者
     std::unique_ptr<foundation::WorkerHost> pHost;
     if (handler) {
