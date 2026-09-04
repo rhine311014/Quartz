@@ -1,5 +1,6 @@
 // 20260903 ZJH 入口（10应用 README）：崩溃守卫先装，再校验 abi 指纹，再起日志，再读配置。无头与界面用不同的
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填 MainWindow
+#include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
 #include "DisplayThrottle.h"
@@ -89,16 +90,28 @@ int main(int argc, char* argv[]) {
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     host.loadAll(Paths::pluginsTools(), registry);
-    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：桥、节流器 → 装配器 → 方案 → 窗口；逆序析构正好反过来——
-    // 窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），再是装配器（工位线程在这里
-    // 停下），桥垫底（工位线程的发布回调裸捕获桥）。装配器的构造只要 registry，提前到这里没有别的代价；谁调整这几行
-    // 都必须保持这个顺序，否则析构期就是 UAF
+    // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表；每条 record 写一行日志，
+    // 加载成功 Info、失败 Warn 带原因——现场部署相机插件出问题时不用现场加断点，日志文件里就能看到是哪个 DLL、
+    // 为什么没生效（CameraPluginHost::loadAll 本身的返回值只是个数，看不出具体是谁失败）
+    quartz::vision::CameraPluginHost camHost;
+    camHost.loadAll(Paths::pluginsCameras());
+    for (const quartz::vision::CameraPluginRecord& rec : camHost.records()) {
+        if (rec.bLoaded) QZ_LOGI("main", QStringLiteral("相机插件 %1 已加载：品牌=%2 版本=%3").arg(rec.strFile, rec.strBrand, rec.strVersion));
+        else             QZ_LOGW("main", QStringLiteral("相机插件 %1 未加载：%2").arg(rec.strFile, rec.strReason));
+    }
+    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：camHost → 桥、节流器 → 装配器 → 方案 → 窗口；
+    // 逆序析构正好反过来——窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），
+    // 再是装配器（工位线程在这里停下，顺带析构掉它持有的插件相机对象，那些对象析构时要调 vtable->destroy），
+    // 桥垫底（工位线程的发布回调裸捕获桥）。camHost 声明最靠前、析构最靠后（20260904 ZJH Task 6 补：插件相机
+    // 析构用到的函数表指针全程有效，纪律与「DLL 绝不 FreeLibrary」一致，即使函数表本身活在 DLL 静态内存里、
+    // 理论上不受 camHost 这个 C++ 对象析构影响，也不该把这条声明顺序契约留出一个例外）。装配器的构造只要
+    // registry 和 camHost 指针，提前到这里没有别的代价；谁调整这几行都必须保持这个顺序，否则析构期就是 UAF
     // 20260904 ZJH S1-b Task 6 追加：MainWindow 现在直接持 solution 与 registry 的引用（不再是构造时拷走的
     // QStringList 快照），这份顺序又多了一层理由——solution 声明在 window 之前，析构时 window 先死、solution
     // 后死，window 内部那份 Solution& 全程指向一个活对象，不会悬空；registry 声明得更靠前，同理安全
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
-    quartz::app::SolutionAssembler assembler(registry);
+    quartz::app::SolutionAssembler assembler(registry, &camHost);
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution

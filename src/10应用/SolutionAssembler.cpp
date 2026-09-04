@@ -1,10 +1,13 @@
 #include "SolutionAssembler.h"
+#include "CameraSpec.h"     // 20260904 ZJH Task 6：build() 用它把相机段解析成强类型规格再按品牌分发
 #include "FrameBuilder.h"
 #include "Logger.h"
 #include "PathExpand.h"
+#include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
 #include <QDir>
 #include <QJsonObject>
 #include <QThread>
+#include <algorithm>        // 20260904 ZJH Task 6：std::max（插件路径池块数取较大者）
 
 namespace quartz::app {
 
@@ -35,13 +38,33 @@ template <typename Fn> ScopeGuard<Fn> makeScopeGuard(Fn fn) { return ScopeGuard<
 // 20260903 ZJH Ruling 15 的触发模式 → 帧触发来源映射原来在这里本地一份；终审 M1 之后 StationRunner 的超时记录
 // 也要同一份映射，两处各写一个 switch 迟早改歪一边，故上移到 Station.h/.cpp 的 triggerSourceOf()，理由写在那边
 
-SolutionAssembler::SolutionAssembler(ToolRegistry& registry) : m_registry(registry) {}
+SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginHost* pCamHost)
+    : m_registry(registry), m_pCamHost(pCamHost) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
 
 int SolutionAssembler::halconThreadsPerStation(int nStations) {
     const int nCores = QThread::idealThreadCount() > 0 ? QThread::idealThreadCount() : 1;
     const int nPer = nStations > 0 ? nCores / nStations : nCores;
     return nPer < 1 ? 1 : nPer;
+}
+
+QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine) {
+    using P = QPair<QString, QString>;
+    switch (mode) {
+    case vision::TriggerMode::Continuous:
+        return {P{QStringLiteral("TriggerMode"), QStringLiteral("Off")}};
+    case vision::TriggerMode::Hardware:
+        // 20260904 ZJH 顺序有意义，别调换：TriggerActivation 在 TriggerMode=Off 时不可访问（真机实测 0x80000106）
+        return {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
+                P{QStringLiteral("TriggerSource"), strTriggerLine},
+                P{QStringLiteral("TriggerActivation"), QStringLiteral("RisingEdge")}};
+    case vision::TriggerMode::Software:
+    case vision::TriggerMode::Comm:
+        // 20260904 ZJH 通信触发在相机侧与软触发完全一样，差别只在谁来按那一下（S3 的通信层）
+        return {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
+                P{QStringLiteral("TriggerSource"), QStringLiteral("Software")}};
+    }
+    return {};
 }
 
 void SolutionAssembler::resetContainers() {
@@ -71,51 +94,93 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         }
         auto pRunner = std::make_unique<StationRunner>(def, m_registry, nThreads);
         for (const QString& strCam : def.lstCameras) {
+            // 20260904 ZJH Task 6：相机段先解析成强类型 CameraSpec——不管这台相机是不是第一次被引用都重新解析
+            // 一遍；fromJson 是纯函数（同一个 strCam 对应同一段 camJson，方案对象在 build() 期间不会被别的线程改），
+            // 第二次起重复解析只是重复计算不是重复副作用，换来的是 strTriggerLine 在每个引用它的工位这里都能
+            // 就地拿到，不用另外为「相机名 → 触发线」开一张表。解析失败（如 poolBlocks 越界）直接让 build() 失败，
+            // 原样带出 CameraSpec::fromJson 给的原因，只加一层「哪台相机」的前缀（与本函数其余错误文案的风格一致）
+            const QJsonObject camJson = solution.cameras.value(strCam).toObject();
+            CameraSpec spec;
+            QString strSpecErr;
+            if (!CameraSpec::fromJson(strCam, camJson, &spec, &strSpecErr)) {
+                if (pErr) *pErr = QStringLiteral("相机 %1 解析失败：%2").arg(strCam, strSpecErr);
+                return false;
+            }
             if (!m_mapCameras.count(strCam)) {
-                SimCameraConfig cfg = camTemplate;
-                cfg.strName = strCam;
-                // 20260903 ZJH S1：方案 cameras 段覆盖模板；回放目录不存在就退回合成图并记警告，程序照常起（设计 §7.1）
-                const QJsonObject camJson = solution.cameras.value(strCam).toObject();
-                if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = camJson.value(QStringLiteral("folder")).toString();
-                if (camJson.contains(QStringLiteral("loop"))) cfg.bLoop = camJson.value(QStringLiteral("loop")).toBool(true);
-                if (camJson.contains(QStringLiteral("fps"))) cfg.dFps = camJson.value(QStringLiteral("fps")).toDouble(cfg.dFps);
-                if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
-                if (camJson.contains(QStringLiteral("height"))) cfg.nHeight = camJson.value(QStringLiteral("height")).toInt(cfg.nHeight);
-                if (camJson.contains(QStringLiteral("startIndex"))) cfg.nStartIndex = camJson.value(QStringLiteral("startIndex")).toInt(0);
-                const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));   // 20260904 ZJH 方案显式给了就以它为基数，见下
-                if (bExplicitPoolBlocks) cfg.nPoolBlocks = camJson.value(QStringLiteral("poolBlocks")).toInt(cfg.nPoolBlocks);
-                if (!cfg.strFolder.isEmpty() && !QDir(abi::expandEnv(cfg.strFolder)).exists()) {
-                    QZ_LOGW("Assembler", QStringLiteral("相机 %1 的回放目录不存在（%2），退回合成图").arg(strCam, cfg.strFolder));
-                    cfg.strFolder.clear();
-                }
                 // 20260904 ZJH 终审 I4：池块数回到 spec §5.1 的形状「队列容量 × 2 + 4 + 消费该相机的工位数」。
                 // 原实现是「模板给的块数 + 2 × 方案里**全部**工位数」，两处都不对：
                 // ① 基数不该是模板的固定值，队列容量才是决定在途帧数的那个量（队列满 + 正在跑 + 采集侧刚借出）；
                 // ② 加数按方案总工位数是白给——不把这台相机写进 cameras 的工位一块也不会持。改成数「真的消费这台相机」的工位，
                 //    每个这样的工位在最坏路径上多持 1 帧（节流器留的那条最新记录；桥的在途事件已被 SignalBridge 的
                 //    在途上限兜住，不再是无界持帧方，所以这里 ×1 就够，见 SignalBridge::kMaxInFlight）。
-                // 方案里显式写了 poolBlocks 就以它为基数：现场按实机调大过的值不该被公式悄悄覆盖掉。
-                // 队列容量取所有消费工位里最大的那个——同一台相机喂多个工位时，最深的那条队列决定在途上限
+                // 队列容量取所有消费工位里最大的那个——同一台相机喂多个工位时，最深的那条队列决定在途上限。
+                // 20260904 ZJH Task 6：两条分支（Sim/插件）共用这一段计数，各自怎么用这两个数见下方两个分支
                 int nConsumers = 0, nQueueCap = 0;
                 for (const StationDef& consumer : solution.stations) {
                     if (!consumer.lstCameras.contains(strCam)) continue;
                     ++nConsumers;
                     if (consumer.nQueueCapacity > nQueueCap) nQueueCap = consumer.nQueueCapacity;
                 }
-                cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + nConsumers;
-                auto pCam = std::make_unique<SimCamera>(cfg);
-                QString strErr;
-                if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
-                m_mapCameras[strCam] = std::move(pCam);
+                if (spec.isSim()) {
+                    // 20260903 ZJH S1：方案 cameras 段覆盖模板；回放目录不存在就退回合成图并记警告，程序照常起（设计 §7.1）
+                    // 20260904 ZJH Task 6：S1 行为一字不改——这里刻意不用上面刚解析出来的 spec 同名字段（folder/loop/
+                    // fps/width/height/startIndex）：CameraSpec::fromJson 对这几个键的缺省值来自结构体自身的硬编码
+                    // 默认值，不认识 camTemplate；方案没写某键时，本分支要保留的是「用 camTemplate 的值」而不是
+                    // 「换成 CameraSpec 的默认值」——两者眼下可能凑巧相等，但那是巧合不是约定，不能依赖
+                    SimCameraConfig cfg = camTemplate;
+                    cfg.strName = strCam;
+                    if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = camJson.value(QStringLiteral("folder")).toString();
+                    if (camJson.contains(QStringLiteral("loop"))) cfg.bLoop = camJson.value(QStringLiteral("loop")).toBool(true);
+                    if (camJson.contains(QStringLiteral("fps"))) cfg.dFps = camJson.value(QStringLiteral("fps")).toDouble(cfg.dFps);
+                    if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
+                    if (camJson.contains(QStringLiteral("height"))) cfg.nHeight = camJson.value(QStringLiteral("height")).toInt(cfg.nHeight);
+                    if (camJson.contains(QStringLiteral("startIndex"))) cfg.nStartIndex = camJson.value(QStringLiteral("startIndex")).toInt(0);
+                    const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));   // 20260904 ZJH 方案显式给了就以它为基数，见下
+                    if (bExplicitPoolBlocks) cfg.nPoolBlocks = camJson.value(QStringLiteral("poolBlocks")).toInt(cfg.nPoolBlocks);
+                    if (!cfg.strFolder.isEmpty() && !QDir(abi::expandEnv(cfg.strFolder)).exists()) {
+                        QZ_LOGW("Assembler", QStringLiteral("相机 %1 的回放目录不存在（%2），退回合成图").arg(strCam, cfg.strFolder));
+                        cfg.strFolder.clear();
+                    }
+                    // 20260904 ZJH 方案里显式写了 poolBlocks 就以它为基数：现场按实机调大过的值不该被公式悄悄覆盖掉
+                    cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + nConsumers;
+                    auto pCam = std::make_unique<SimCamera>(cfg);
+                    QString strErr;
+                    if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
+                    m_mapCameras[strCam] = std::move(pCam);
+                } else {
+                    // 20260904 ZJH Task 6 插件路径（S2）：按 spec.strBrand 问宿主要函数表，找不到就直接失败——
+                    // 报文点名品牌与已加载品牌清单，现场一眼看出是没部署这个品牌的插件还是方案里牌子名打错字
+                    if (!m_pCamHost) {
+                        if (pErr) *pErr = QStringLiteral("未加载相机插件宿主");
+                        return false;
+                    }
+                    const QuartzCameraVTable* pVt = m_pCamHost->vtableOf(spec.strBrand);
+                    if (!pVt) {
+                        if (pErr) *pErr = QStringLiteral("找不到品牌 %1 的相机插件，已加载的品牌：%2")
+                                              .arg(spec.strBrand, m_pCamHost->brands().join(QStringLiteral(", ")));
+                        return false;
+                    }
+                    // 20260904 ZJH 控制端裁定 8：插件路径的池块数取「spec 给的值」与「派生值」的较大者——一台相机
+                    // 被多个工位消费时，只按 spec 固定值走可能不够深，饿死其中一个工位；写回 spec.nPoolBlocks 再
+                    // 构造 PluginCamera，PluginCamera 内部的 SPSC 容量（spscCapacityFor）就按这个最终值来算
+                    spec.nPoolBlocks = std::max(spec.nPoolBlocks, nQueueCap * 2 + 4 + nConsumers);
+                    auto pCam = std::make_unique<PluginCamera>(pVt, spec);
+                    QString strErr;
+                    if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
+                    m_mapCameras[strCam] = std::move(pCam);
+                }
             }
             // 20260903 ZJH Ruling 15：这一站的触发源标签在这里算好存进扇出条目，startAll() 的逐帧回调直接读，不用每帧现算
-            m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger)});
+            // 20260904 ZJH Task 6：一并存 spec.strTriggerLine，理由见 FanoutTarget 定义处注释
+            m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger), spec.strTriggerLine});
             if (def.trigger == TriggerMode::Software) {
-                // 20260903 ZJH 软触发工位：相机切触发模式，工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
-                QString strErr;
-                m_mapCameras[strCam]->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr);
+                // 20260903 ZJH 软触发工位：工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
+                // 20260904 ZJH Task 6：这里不再自己 setFeature("TriggerMode","On")——统一挪到 startAll() 里
+                // 按 triggerFeatureSequence 下发（排在相机段 features 之后、startGrab 之前，能覆盖用户在
+                // features 里手写的 TriggerMode），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
+                // 两件事分开各管各的，不重复下发一次
                 if (strCam == def.lstCameras.first()) {
-                    SimCamera* pCam = m_mapCameras[strCam].get();
+                    ICamera* pCam = m_mapCameras[strCam].get();
                     pRunner->setTriggerFn([pCam] { return pCam->softTrigger(); });
                 }
             }
@@ -164,7 +229,7 @@ bool SolutionAssembler::startAll(QString* pErr) {
         if (!pRunner->start(pErr)) { stopAll(); return false; }
     }
     for (auto& [strCam, pCam] : m_mapCameras) {
-        SimCamera* pCamRaw = pCam.get();
+        ICamera* pCamRaw = pCam.get();
         const QString strName = strCam;
         std::vector<FanoutTarget> vecTargets = m_mapFanout[strCam];
         // 20260903 ZJH Ruling 15：一台相机的一帧只建一个 Frame 对象、扇出给所有目标共用同一个 FramePtr——池块的归还
@@ -172,6 +237,33 @@ bool SolutionAssembler::startAll(QString* pErr) {
         // 所以触发源标签只能整帧共用一个值，取第一个目标工位算好的那个；触发模式不一致的共用相机已经在 build() 里
         // 被拒绝（终审 I6），走到这里的目标标签必然全都一样，取哪个都相同
         const abi::TriggerSource source = vecTargets.empty() ? abi::TriggerSource::Continuous : vecTargets.front().source;
+
+        // 20260904 ZJH Task 6：在 startGrab 之前、按这台相机对应工位的触发模式下发 triggerFeatureSequence——
+        // 必须排在 startGrab 之前（相机此时还没真正开始取流，改触发相关特征是安全的），也必须排在相机段自己的
+        // features 之后（features 在 open() 里已经下发过，见 PluginCamera::open() 步骤③注释），因为这一组要能
+        // 覆盖用户在 features 里手写的 TriggerMode——顺序反了，方案作者想在 features 里关掉触发反而会被这里
+        // 悄悄覆盖回去，因果颠倒的坑很难现场查出来。触发模式与触发线同 source 一样取第一个目标工位算好的那份
+        // （vecTargets 为空是防御性分支，理论到不了——建过的相机在 build() 里必然至少有一条扇出，见 m_mapFanout 的写入处）
+        const TriggerMode mode = vecTargets.empty() ? TriggerMode::Continuous : vecTargets.front().pRunner->def().trigger;
+        const QString strTriggerLine = vecTargets.empty() ? QString() : vecTargets.front().strTriggerLine;
+        const QVector<QPair<QString, QString>> vecTrigSeq = triggerFeatureSequence(mode, strTriggerLine);
+        // 20260904 ZJH SimCamera::setFeature 不认识 TriggerSource/TriggerActivation（该函数里未知特征名直接
+        // 返回 false，只认 TriggerMode/Fps/Folder/Loop/StartIndex/ExposureTime/Gain），全量下发会在第二条就把
+        // startAll() 拖垮——Continuous 模式的序列本来就只有一条不受影响，但 Software 模式的模拟相机场景会
+        // 因为这一条新增下发直接启动失败，S1 回放不能因为这个跟真机对齐的动作而起不来。模拟相机唯一需要生效
+        // 的只是「触发模式开关」本身（决定定时器要不要自己产帧），所以 isSim 分支只发序列的第一条；插件相机
+        // （真机／假插件）四条特征都认，全量下发
+        const bool bIsSim = pCamRaw->brand() == QStringLiteral("Sim");
+        const qsizetype nSendCount = bIsSim ? std::min<qsizetype>(1, vecTrigSeq.size()) : vecTrigSeq.size();
+        for (qsizetype i = 0; i < nSendCount; ++i) {
+            QString strTrigErr;
+            if (!pCamRaw->setFeature(vecTrigSeq[i].first, vecTrigSeq[i].second, &strTrigErr)) {
+                if (pErr) *pErr = QStringLiteral("相机 %1 下发触发特征 %2 失败：%3").arg(strName, vecTrigSeq[i].first, strTrigErr);
+                stopAll();
+                return false;
+            }
+        }
+
         if (!pCamRaw->startGrab([pCamRaw, strName, vecTargets, source](const RawFrame& raw) {
                 QString strBuildErr;
                 abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strName, source, &strBuildErr);
@@ -207,7 +299,7 @@ StationRunner* SolutionAssembler::runner(const QString& strStation) {
     return nullptr;
 }
 
-SimCamera* SolutionAssembler::camera(const QString& strCamera) {
+ICamera* SolutionAssembler::camera(const QString& strCamera) {
     const auto it = m_mapCameras.find(strCamera);
     return it == m_mapCameras.end() ? nullptr : it->second.get();
 }

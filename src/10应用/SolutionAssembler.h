@@ -1,12 +1,16 @@
 #pragma once
+#include "CameraPluginHost.h"   // 20260904 ZJH Task 6：build() 按品牌问宿主要函数表；构造期传入，指针不拥有
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
+#include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "RunRecord.h"
 #include "SimCamera.h"
 #include "Solution.h"
 #include "StationRunner.h"
 #include "ToolRegistry.h"
+#include <QPair>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <map>
 #include <memory>
 #include <vector>
@@ -14,11 +18,15 @@
 namespace quartz::app {
 
 // 20260903 ZJH 组合根的 v1（10应用 README 的 CompositionRoot 在主从落地时再拆）：把方案装成「相机 → 工位」对象图。
-// 每个相机名一台 SimCamera（S2 起按品牌走相机插件），每个 executor==local 的工位一个 StationRunner，
-// 相机帧扇出到所有列出它的工位（同一个 FramePtr 进多条队列，帧不可变所以安全）。slave:* 工位记日志跳过（S4）
+// 20260904 ZJH Task 6：每个相机名一台相机对象——CameraSpec::isSim() 为真时是 SimCamera（S1 语义一字不改），
+// 否则按 spec.strBrand 问 CameraPluginHost 要函数表建 PluginCamera（S2）。每个 executor==local 的工位一个
+// StationRunner，相机帧扇出到所有列出它的工位（同一个 FramePtr 进多条队列，帧不可变所以安全）。
+// slave:* 工位记日志跳过（S4）
 class SolutionAssembler {
 public:
-    explicit SolutionAssembler(vision::ToolRegistry& registry);
+    // 20260904 ZJH Task 6：pCamHost 缺省空指针——只测 Sim 路径的既有调用方不用为每处构造都现造一个宿主；
+    // build() 遇到非 Sim 相机时才会用到它（找不到就报错失败，见 build() 实现）
+    explicit SolutionAssembler(vision::ToolRegistry& registry, const vision::CameraPluginHost* pCamHost = nullptr);
     ~SolutionAssembler();
     SolutionAssembler(const SolutionAssembler&) = delete;
     SolutionAssembler& operator=(const SolutionAssembler&) = delete;
@@ -38,8 +46,11 @@ public:
     void setPublisher(vision::RecordPublisher fn);
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
-    vision::SimCamera* camera(const QString& strCamera);
+    vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
     static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 物理核数 / 工位数，最小 1（spec §9 预算）
+    // 20260904 ZJH Task 6：触发模式 → 有序（特征名,值）序列，纯函数，是 TestTriggerWiring 的被测对象——独立于
+    // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
+    static QVector<QPair<QString, QString>> triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine);
 
 private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
@@ -48,14 +59,19 @@ private:
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
     // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
     // 不能不看工位配的什么触发模式，一律写死 Continuous
+    // 20260904 ZJH Task 6：多存一份 strTriggerLine（这台相机的硬触发线，CameraSpec::strTriggerLine）——它是相机级
+    // 属性，跟着扇出条目走最省事，startAll() 组 triggerFeatureSequence 时直接从这里取，不用另开一张
+    // 「相机名 → 触发线」的表；同一台相机的多个扇出条目里这个值必然相同（都来自同一次 CameraSpec::fromJson）
     struct FanoutTarget {
         vision::StationRunner* pRunner;
         abi::TriggerSource     source;
+        QString                strTriggerLine;
     };
     vision::ToolRegistry&                                        m_registry;
-    std::map<QString, std::unique_ptr<vision::SimCamera>>        m_mapCameras;
+    const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
+    std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
-    std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签）
+    std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
     bool                                                         m_bStarted = false;
 };
 

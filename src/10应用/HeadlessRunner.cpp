@@ -1,4 +1,5 @@
 #include "HeadlessRunner.h"
+#include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，无头模式也要能跑真机（Task 8）
 #include "Clock.h"
 #include "CrashGuard.h"
 #include "Foundation.h"
@@ -90,11 +91,26 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     }
     out << "tools: " << registry.typeNames().join(QLatin1Char(',')) << "\n";
 
-    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：tally → 装配器 → 方案；逆序析构正好反过来——
-    // 方案先死（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），装配器随后（工位线程在这里停下），
-    // tally 垫底（工位线程的发布回调里要取 tally.mutex）。两者的构造都不依赖方案，提前到这里没有代价
+    // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表——无头模式同样要跑真机
+    // （Task 8 的验收），不能只有界面那条路径才装得上；每条 record 打一行到 out，现场跑无头脚本时不用去翻
+    // 日志文件就能看出哪个品牌没装上，格式与上面工具插件那段对齐
+    CameraPluginHost camHost;
+    const int nCamLoaded = camHost.loadAll(Paths::pluginsCameras());
+    const auto vecCamRecords = camHost.records();
+    out << "cameraPlugins: loaded=" << nCamLoaded << " skipped=" << (vecCamRecords.size() - nCamLoaded) << "\n";
+    for (const CameraPluginRecord& rec : vecCamRecords) {
+        out << "cameraPlugin " << rec.strFile << " " << (rec.bLoaded ? "loaded" : "skipped") << " " << rec.strBrand << " " << rec.strVersion;
+        if (!rec.strReason.isEmpty()) out << " " << rec.strReason;
+        out << "\n";
+    }
+
+    // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：camHost → tally → 装配器 → 方案；逆序析构正好反过来——
+    // 方案先死（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），装配器随后（工位线程在这里停下，
+    // 顺带析构掉它持有的插件相机对象），tally 垫底（工位线程的发布回调里要取 tally.mutex）。camHost 声明最靠前、
+    // 析构最靠后（20260904 ZJH Task 6 补：插件相机析构用到的函数表指针全程有效）。两者（tally/装配器）的构造都
+    // 不依赖方案，提前到这里没有代价
     Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
-    SolutionAssembler assembler(registry);
+    SolutionAssembler assembler(registry, &camHost);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
     if (!opt.strSolution.isEmpty()) {
