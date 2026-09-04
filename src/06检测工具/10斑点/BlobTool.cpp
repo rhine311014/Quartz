@@ -45,11 +45,11 @@ PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBase) {
     PlacedRoi p;
     double dRow0 = 0, dCol0 = 0;
     if (roi.strShape == QLatin1String("circle")) {
-        p.bCircle = true; dRow0 = roi.dRow; dCol0 = roi.dCol;
+        p.bCircle = true; dRow0 = roi.dRowC; dCol0 = roi.dColC;
         p.dRadius = roi.dRadius;                           // 基准系是刚体变换（无缩放），半径不变
         p.dLen1 = p.dLen2 = roi.dRadius;                   // 出图预检按外接正方形算，够用且偏保守
     } else if (roi.strShape == QLatin1String("rect2")) {
-        dRow0 = roi.dRow; dCol0 = roi.dCol; p.dPhi = roi.dPhi; p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;
+        dRow0 = roi.dRow2; dCol0 = roi.dCol2; p.dPhi = roi.dPhi; p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;
     } else {
         dRow0 = (roi.dR1 + roi.dR2) * 0.5; dCol0 = (roi.dC1 + roi.dC2) * 0.5;
         p.dPhi = 0.0;

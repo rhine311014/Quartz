@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 23:29 - T1 Task 1 修复轮 1：ShapeRoi 三形状中心不再共享
+- **修改文件**: `src/06检测工具/10斑点/BlobParams.h`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 修复评审 Concern 2（`ShapeRoi` 让 rect2 与 circle 共用一对 `dRow`/`dCol`，导致 `toJson()` 把当前形状的中心同时写进 `roiRect2` 与 `roiCircle` 两处，用户「调好圆再切回矩形」时矩形中心被冲掉）。`ShapeRoi` 拆成三组独立字段：`dRow2`/`dCol2`（rect2 中心）、`dRowC`/`dColC`（circle 中心与半径），rect1 的 `dR1/dC1/dR2/dC2` 不变。`placeRoi()` 按形状取对应那组。`fromSet()` 删掉原来「只有 shape==circle 才读 roiCircle 中心」的条件分支与「rect2 在前、circle 在后」的顺序 hack，改成三组无条件全读——字段不共享之后就没有顺序依赖了。`toJson()` 对应改成 `roiRect2` 写 `dRow2/dCol2`、`roiCircle` 写 `dRowC/dColC`，各写各的。回归用例加进 `TestBlob.cpp` 现有的唯一 `TEST_CASE`（未新开用例）：`shape=rect2` 中心调到 A(300,400) 存一次 → 切 `shape=circle` 圆心调到 B(55,66) 存一次 → 切回 `shape=rect2`（`roiRect2` 仍传 A）存第三次，断言存出来的 `roiRect2` 中心仍是 A、`roiCircle` 圆心仍是 B——单次 `load(save())` 恒等测不出这个 bug，因为它全程只用一个 shape。TDD：用 `git show HEAD:<path>` 只读取出修复前（commit b3dd03d）的 `BlobParams.h/.cpp`/`BlobTool.cpp` 内容临时换上（未用任何丢弃工作区改动的 git 命令，全程本地备份可复原），跑新用例复现 RED——`oSavedCircle.row/col` 读到 300/400（rect2 的中心）而不是期望的 55/66，与 Concern 2 描述的现象精确吻合；换回修复后的三个文件，GREEN。验证期间发现 `quartz_tests` 因并行会话（S2-a Task 6）当时尚未完成的 `SolutionAssembler.h/.cpp` WIP 而整体链接失败（与本次改动无关），为了不触碰对方文件，临时搭了一个隔离脚手架（新增又已删除的 `.tmp_test/verify_blob`：独立 `add_executable` 只链 `quartz_vision`，不经 `quartz_ui`/`quartz`/`SolutionAssembler.cpp`），据此完成上面的 RED/GREEN 验证；对方随后在 23:23 完成收尾，之后改用真正的 `quartz_tests` 复核一遍：分文件 `-SourceFilter "*TestBlob*"` `RESULT total=1 passed=1 failed=0`（33 项断言）；全量 `RESULT total=151 passed=151 failed=0`（1594 项断言，含对方新增的 `TestTriggerWiring.cpp` 4 条用例），连跑 3 遍稳定，零警告
+- **关联功能**: T1 工具库补齐 Task 1 评审修复轮 1（Concern 2 裁定）；`.tmp_test/verify_blob` 已按规则整体删除，未提交
+
 ### 23:23 - S2-a Task 6：装配层按品牌分发相机并下发四种触发
 - **修改文件**: `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestTriggerWiring.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增/修改

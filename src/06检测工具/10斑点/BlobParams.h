@@ -5,14 +5,18 @@
 #include <QString>
 #include <QVector>
 namespace quartz::tools {
-// 20260904 ZJH 三形状共用一个结构：按 strShape 只取其中几个字段。分三个结构体要写三套解析与三条变换路径，
-// 而形状之间只差两三个字段，不值得
+// 20260904 ZJH 三形状共用一个结构，但三组中心各存各的、不许共用一对 dRow/dCol。
+// 20260904 ZJH 修复轮 1（控制端裁定）：本结构原来让 rect2 与 circle 共用一对 dRow/dCol，
+// 理由是「反正每次只用当前形状那组」——但 toJson() 要把三个形状的框都持久化出去（用户切形状再切回来，
+// 之前调好的框不能丢），而 dRow/dCol 只有一份，写 roiRect2 和 roiCircle 时都是从同一对字段读出来的，
+// 后写的那次必然把先写的那次冲掉。字段不共享之后，fromSet() 才能做到「三组无条件全读」、toJson() 才能
+// 三组各写各的，形状之间才真正互不干扰。rect1 用 dR1/dC1/dR2/dC2 表示左上右下，本来就没有这个共享问题
 struct ShapeRoi {
-    QString strShape = QStringLiteral("rect1");
-    double  dR1 = 60, dC1 = 60, dR2 = 140, dC2 = 140;
-    double  dRow = 100, dCol = 100;
-    double  dPhi = 0, dLen1 = 40, dLen2 = 40;
-    double  dRadius = 40;
+    QString strShape = QStringLiteral("rect1");            // rect1 / rect2 / circle
+    double  dR1 = 60, dC1 = 60, dR2 = 140, dC2 = 140;      // rect1：左上、右下
+    double  dRow2 = 100, dCol2 = 100;                      // rect2 的中心
+    double  dPhi = 0, dLen1 = 40, dLen2 = 40;              // rect2：方向角（弧度）与两个半长
+    double  dRowC = 100, dColC = 100, dRadius = 40;        // circle 的中心与半径
 };
 // 20260904 ZJH 斑点参数（T1 设计 §5.1）：阈值分割 + 连通域 + 面积筛选。
 // 20260904 ZJH 裁定（任务下发方）：brief 原有 polarity（斑点极性）参数与「run() 不为它写分支」矛盾——

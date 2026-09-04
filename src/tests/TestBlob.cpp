@@ -86,6 +86,27 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     ToolContext ctx2(rc2); ctx2.strNode = "斑点";
     CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
     CHECK(ctx2.strError.contains("图像源.image"));
+    // 20260904 ZJH 修复轮 1 回归：切形状不该冲掉另一个形状已经调好的框（BlobParams.h 头注记录的教训——
+    // ShapeRoi 原来让 rect2 与 circle 共用一对 dRow/dCol，toJson() 写 roiRect2 与 roiCircle 时读的是
+    // 同一份字段，后写的把先写的冲掉）。rect2 中心调到 A(300,400) 存一次；切到 circle 圆心调到 B(55,66) 存一次；
+    // 再切回 rect2（roiRect2 仍传 A，模拟界面回显的还是用户自己调过的框而非重新输入）存第三次——
+    // 单次 load(save()) 恒等测不出这个 bug，因为它全程只用一个 shape，问题只在「切走再切回」时才会现形
+    ps.set("shape", QStringLiteral("rect2"));
+    ps.set("roiRect2", QVariantMap{{"row", 300.0}, {"col", 400.0}, {"phi", 0.0}, {"len1", 40.0}, {"len2", 40.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ps.set("shape", QStringLiteral("circle"));
+    ps.set("roiCircle", QVariantMap{{"row", 55.0}, {"col", 66.0}, {"radius", 40.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ps.set("shape", QStringLiteral("rect2"));
+    ps.set("roiRect2", QVariantMap{{"row", 300.0}, {"col", 400.0}, {"phi", 0.0}, {"len1", 40.0}, {"len2", 40.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject oShapeSwitch; pTool->save(oShapeSwitch);
+    const QJsonObject oSavedRect2 = oShapeSwitch.value(QStringLiteral("roiRect2")).toObject();
+    const QJsonObject oSavedCircle = oShapeSwitch.value(QStringLiteral("roiCircle")).toObject();
+    CHECK(oSavedRect2.value(QStringLiteral("row")).toDouble() == doctest::Approx(300.0));
+    CHECK(oSavedRect2.value(QStringLiteral("col")).toDouble() == doctest::Approx(400.0));
+    CHECK(oSavedCircle.value(QStringLiteral("row")).toDouble() == doctest::Approx(55.0));
+    CHECK(oSavedCircle.value(QStringLiteral("col")).toDouble() == doctest::Approx(66.0));
     QJsonObject o; pTool->save(o);
     std::unique_ptr<ITool> pOther = registry.create("Blob");
     pOther->load(o);

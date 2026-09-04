@@ -45,15 +45,14 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_roi.dR1 = r1.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = r1.value(QStringLiteral("c1")).toDouble();
     m_roi.dR2 = r1.value(QStringLiteral("r2")).toDouble(); m_roi.dC2 = r1.value(QStringLiteral("c2")).toDouble();
     const QVariantMap r2 = c.value(QStringLiteral("roiRect2")).toMap();
-    m_roi.dRow = r2.value(QStringLiteral("row")).toDouble(); m_roi.dCol = r2.value(QStringLiteral("col")).toDouble();
+    m_roi.dRow2 = r2.value(QStringLiteral("row")).toDouble(); m_roi.dCol2 = r2.value(QStringLiteral("col")).toDouble();
     m_roi.dPhi = r2.value(QStringLiteral("phi")).toDouble();
     m_roi.dLen1 = r2.value(QStringLiteral("len1")).toDouble(); m_roi.dLen2 = r2.value(QStringLiteral("len2")).toDouble();
     const QVariantMap rc = c.value(QStringLiteral("roiCircle")).toMap();
-    // 20260904 ZJH 圆的中心覆盖 rect2 的中心：形状是 circle 时才用得上，
-    // 但两者共用 dRow/dCol，所以顺序不能反——rect2 在前、circle 在后，按当前 shape 取到的才是对的
-    if (m_roi.strShape == QStringLiteral("circle")) {
-        m_roi.dRow = rc.value(QStringLiteral("row")).toDouble(); m_roi.dCol = rc.value(QStringLiteral("col")).toDouble();
-    }
+    // 20260904 ZJH 修复轮 1：三组 ROI 无条件全读，不再按 shape 挑着读。rect2 与 circle 现在各存各的中心
+    // （dRow2/dCol2 与 dRowC/dColC），不存在「读哪个」的选择；若只读当前形状那组，另外两组会停在
+    // ParamSpec 的默认值上，toJson() 再把默认值写回去，用户在非当前形状里调好的框就被静默冲掉了
+    m_roi.dRowC = rc.value(QStringLiteral("row")).toDouble(); m_roi.dColC = rc.value(QStringLiteral("col")).toDouble();
     m_roi.dRadius = rc.value(QStringLiteral("radius")).toDouble();
     m_dGrayMin = c.value(QStringLiteral("grayMin")).toDouble(); m_dGrayMax = c.value(QStringLiteral("grayMax")).toDouble();
     m_dAreaMin = c.value(QStringLiteral("areaMin")).toDouble(); m_dAreaMax = c.value(QStringLiteral("areaMax")).toDouble();
@@ -66,8 +65,8 @@ void BlobParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
     o.insert(QStringLiteral("shape"), m_roi.strShape);
     o.insert(QStringLiteral("roiRect1"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
-    o.insert(QStringLiteral("roiRect2"), QJsonObject{{"row", m_roi.dRow}, {"col", m_roi.dCol}, {"phi", m_roi.dPhi}, {"len1", m_roi.dLen1}, {"len2", m_roi.dLen2}});
-    o.insert(QStringLiteral("roiCircle"), QJsonObject{{"row", m_roi.dRow}, {"col", m_roi.dCol}, {"radius", m_roi.dRadius}});
+    o.insert(QStringLiteral("roiRect2"), QJsonObject{{"row", m_roi.dRow2}, {"col", m_roi.dCol2}, {"phi", m_roi.dPhi}, {"len1", m_roi.dLen1}, {"len2", m_roi.dLen2}});
+    o.insert(QStringLiteral("roiCircle"), QJsonObject{{"row", m_roi.dRowC}, {"col", m_roi.dColC}, {"radius", m_roi.dRadius}});
     o.insert(QStringLiteral("grayMin"), m_dGrayMin); o.insert(QStringLiteral("grayMax"), m_dGrayMax);
     o.insert(QStringLiteral("areaMin"), m_dAreaMin); o.insert(QStringLiteral("areaMax"), m_dAreaMax);
     o.insert(QStringLiteral("maxOverlay"), m_nMaxOverlay);
