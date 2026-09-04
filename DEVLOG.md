@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 03:12 - S2-a 收尾：复审一行修复与验收记录
+- **修改文件**: `src/03相机/PluginCamera.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`, `docs/验收记录-S2a.md`, `HANDOFF.md`
+- **修改类型**: 修改/新增
+- **修改内容**: 终审修复波（5f48a40）经 opus 复审通过，唯一 Important 由控制端修：`PluginCamera::stopGrab/close` 改为无条件 `unregisterWorker`——onFrame 先置标志后登记，控制线程在两步之间切 TriggerMode 会留下标志为假的僵尸登记，按标志清理清不掉（对未登记名字 unregister 是空操作）。同步收窄假插件 M9 注释、更新装配层两段过时的「覆盖 features」因果说明、设计 §11 指针改 S2a。新增 `docs/验收记录-S2a.md`：12 条裁定、八任务评审链、终审 0 C / 5 I / 12 M 的分诊、真机人工验收九步（含冒烟前先删 `.shm` 缓存）。**真机验证未完成**：相机网口自 09-04 傍晚起物理断开，链路恢复后按验收记录 §5 逐条走。158 跑 + 1 skip，零警告
+- **关联功能**: S2-a 相机链路收尾
+
 ### 02:59 - T1 Task 3 修复轮 1：角度判据换成参考角+容差，补 NaN 覆盖
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.h`, `src/06检测工具/12拟合直线/FitLineParams.cpp`, `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/tests/TestFitLine.cpp`
 - **修改类型**: 修改
