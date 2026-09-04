@@ -12,11 +12,14 @@
 #include <MvCameraControl.h>
 #pragma warning(pop)
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -66,10 +69,61 @@ bool parseBoolLoose(const std::string& strValue) {
            strValue == "1" || strValue == "On" || strValue == "on";
 }
 
+// 20260905 ZJH 评审修复轮 1（I1）：陷阱③要求的四个定长字段——chSerialNumber/chModelName/chUserDefinedName/
+// chManufacturerName——原来只用了前两个，后两个"为读而读"没有真实用途。抽出这个结构体让四个字段都派上用场：
+// chUserDefinedName 用于 hikOpen 按用户自定义名匹配（现场常在 MVS 客户端给相机起别名，比序列号好记好维护），
+// chManufacturerName 用于 open 成功后的一行诊断日志。GigE 与 USB3 两条 SpecialInfo 分支只在这一处出现，
+// hikEnumerate 与 hikOpen 都调用本函数，不再各抄一遍（M1 DRY）。
+struct HikDevIdent {
+    std::string  strSerial;
+    std::string  strModel;
+    std::string  strUser;      // chUserDefinedName
+    std::string  strVendor;    // chManufacturerName（GigE/USB3 两种结构体都有这个字段，语义一致）
+    unsigned int nIp = 0;      // 仅 GigE 有意义（主机字节序，高位在前）；USB3 恒为 0
+    bool         bValid = false;   // nTLayerType 既非 GigE 也非 USB3 时为假，调用方应跳过这一台
+};
+
+HikDevIdent identOf(const MV_CC_DEVICE_INFO* pInfo) {
+    HikDevIdent id;
+    if (!pInfo) return id;
+    if (pInfo->nTLayerType == MV_GIGE_DEVICE) {
+        const MV_GIGE_DEVICE_INFO& gige = pInfo->SpecialInfo.stGigEInfo;
+        id.strSerial = fixedArrToStr(gige.chSerialNumber, sizeof(gige.chSerialNumber));           // 陷阱③
+        id.strModel  = fixedArrToStr(gige.chModelName, sizeof(gige.chModelName));                 // 陷阱③
+        id.strUser   = fixedArrToStr(gige.chUserDefinedName, sizeof(gige.chUserDefinedName));     // 陷阱③
+        id.strVendor = fixedArrToStr(gige.chManufacturerName, sizeof(gige.chManufacturerName));   // 陷阱③
+        id.nIp       = gige.nCurrentIp;
+        id.bValid    = true;
+    } else if (pInfo->nTLayerType == MV_USB_DEVICE) {
+        const MV_USB3_DEVICE_INFO& usb = pInfo->SpecialInfo.stUsb3VInfo;
+        id.strSerial = fixedArrToStr(usb.chSerialNumber, sizeof(usb.chSerialNumber));             // 陷阱③
+        id.strModel  = fixedArrToStr(usb.chModelName, sizeof(usb.chModelName));                   // 陷阱③
+        id.strUser   = fixedArrToStr(usb.chUserDefinedName, sizeof(usb.chUserDefinedName));       // 陷阱③
+        id.strVendor = fixedArrToStr(usb.chManufacturerName, sizeof(usb.chManufacturerName));     // 陷阱③
+        id.nIp       = 0;   // USB3 没有网络地址
+        id.bValid    = true;
+    }
+    return id;   // 既非 GigE 也非 USB3：bValid 保持假，调用方按此跳过
+}
+
 struct HikCam {
     void*                pHandle = nullptr;   // MV_CC_CreateHandle 交回的句柄；空表示尚未成功 open()
     QuartzCameraHostApi  api{};                // open() 时整份写入一次，取流期间不再变（回调线程据此安全无锁读，同 FakeCamera.cpp 的 nWidth 注释同一道理）
-    bool                 bGrabbing = false;    // 只在控制线程读写（startGrab/stopGrab 由调用方串行调用，ICamera.h 线程契约），不需要原子量
+    // 20260905 ZJH 评审修复轮 1（C1）：两个字段都改成原子量、且都要被回调线程真正读/写，不再是"只在控制线程
+    // 读写"的旧结论——旧结论的漏洞正是本轮要修的东西，见 InCallbackGuard 与 hikStopGrab 的注释
+    std::atomic<bool>    bGrabbing{false};    // 起流成功后为真；stopGrab 最先置假，回调据此决定还要不要处理这一帧
+    std::atomic<int>     nInCallback{0};      // 正在执行 hikImageCallback 函数体的线程数（正常只会是 0 或 1）
+};
+
+// 20260905 ZJH 评审修复轮 1（C1）：RAII 计数器，进 hikImageCallback 函数体的瞬间加一，任何路径退出（包括提前
+// return）都保证减一。存在的唯一目的是让 hikStopGrab 能"数出"当前有没有回调正在执行，从而不依赖
+// "MV_CC_StopGrabbing 返回时在途回调已经跑完"这个头文件（MvCameraControl.h:638-653 remarks）没有做出的承诺。
+struct InCallbackGuard {
+    std::atomic<int>& n;
+    explicit InCallbackGuard(std::atomic<int>& counter) : n(counter) { n.fetch_add(1); }
+    ~InCallbackGuard() { n.fetch_sub(1); }
+    InCallbackGuard(const InCallbackGuard&) = delete;
+    InCallbackGuard& operator=(const InCallbackGuard&) = delete;
 };
 
 // 20260905 ZJH 取流回调：__stdcall 调用约定要与 MvImageCallbackEx 类型定义完全一致（MvCameraControl.h）。
@@ -79,7 +133,17 @@ struct HikCam {
 // （StartGrabbing/StopGrabbing/CloseDevice 等）——那些函数很可能与本线程的调用者产生锁序问题。
 void __stdcall hikImageCallback(unsigned char* pData, MV_FRAME_OUT_INFO_EX* pFrameInfo, void* pUser) {
     HikCam* p = static_cast<HikCam*>(pUser);
-    if (!p || !pData || !pFrameInfo) return;                 // 防御：SDK 理论上不会传空，但回调线程崩溃代价极高
+    if (!p || !pData || !pFrameInfo) return;                 // 防御：SDK 理论上不会传空，但回调线程崩溃代价极高；
+                                                               // p 判空必须排在最前——没有它没法碰 p->nInCallback
+
+    // 20260905 ZJH 评审修复轮 1（C1）：先计数、再检查 bGrabbing，顺序不能反。反了的话会有这样一个窗口：
+    // hikStopGrab 已经读过 nInCallback==0（判定"没有在途回调"）并往下走 CloseDevice/DestroyHandle，
+    // 但本线程这次调用其实是"检查 bGrabbing 那一刻还没来得及加计数"——加计数在检查之后，stopGrab 那边数
+    // 的时候数不到它。先加计数（RAII，任何 return 都会在析构里减回去）再检查，就不存在这个窗口：stopGrab
+    // 只要观察到计数归零，就能保证所有"检查 bGrabbing 之前已经进了函数体"的调用都已经跑完退出。
+    InCallbackGuard guard(p->nInCallback);
+    if (!p->bGrabbing.load()) return;   // stopGrab 已经在收尾（已置假）：这一帧不再处理，直接放弃
+
     if (!p->api.acquireBlock || !p->api.onFrame) return;      // 宿主函数表不完整：没法交帧，直接放弃这一帧
 
     const unsigned long long nNeed = static_cast<unsigned long long>(pFrameInfo->nWidth) *
@@ -114,36 +178,31 @@ void __stdcall hikImageCallback(unsigned char* pData, MV_FRAME_OUT_INFO_EX* pFra
 const char* hikBrand(void) { return "Hik"; }
 
 int hikEnumerate(char* pBuf, int nBufBytes) {
-    ensureSdkInitialized();
-    MV_CC_DEVICE_INFO_LIST stList{};
-    // 陷阱① 的另一半：枚举完成后不对 SDK/DLL 做任何卸载动作。没有网卡/相机时返回 0 台不算错误
-    // （resolution 明确），只在 EnumDevices 本身失败时才提前返回。
-    if (MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &stList) != MV_OK) return 0;
+    // 20260905 ZJH 评审修复轮 1（M2）：本函数会构造多个 std::string，理论上可能抛 std::bad_alloc；
+    // 异常不许穿过 C-ABI 边界（文件头注释），接住转成"0 台"这个已经在契约里的合法返回值——
+    // enumerate() 的调用方（PluginCamera::enumerate）本来就把 <=0 当"没有更多可用"处理，语义上不冲突。
+    try {
+        ensureSdkInitialized();
+        MV_CC_DEVICE_INFO_LIST stList{};
+        // 陷阱① 的另一半：枚举完成后不对 SDK/DLL 做任何卸载动作。没有网卡/相机时返回 0 台不算错误
+        // （resolution 明确），只在 EnumDevices 本身失败时才提前返回。
+        if (MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &stList) != MV_OK) return 0;
 
-    std::string strAll;
-    int nCount = 0;
-    for (unsigned int i = 0; i < stList.nDeviceNum; ++i) {
-        MV_CC_DEVICE_INFO* pInfo = stList.pDeviceInfo[i];   // 陷阱③ 见下：定长数组一律走 fixedArrToStr
-        if (!pInfo) continue;
-        std::string strSerial, strModel;
-        if (pInfo->nTLayerType == MV_GIGE_DEVICE) {
-            const MV_GIGE_DEVICE_INFO& gige = pInfo->SpecialInfo.stGigEInfo;
-            strSerial = fixedArrToStr(gige.chSerialNumber, sizeof(gige.chSerialNumber));   // 陷阱③
-            strModel  = fixedArrToStr(gige.chModelName, sizeof(gige.chModelName));         // 陷阱③
-        } else if (pInfo->nTLayerType == MV_USB_DEVICE) {
-            const MV_USB3_DEVICE_INFO& usb = pInfo->SpecialInfo.stUsb3VInfo;
-            strSerial = fixedArrToStr(usb.chSerialNumber, sizeof(usb.chSerialNumber));     // 陷阱③
-            strModel  = fixedArrToStr(usb.chModelName, sizeof(usb.chModelName));           // 陷阱③
-        } else {
-            continue;   // 既非 GigE 也非 USB3：本插件目前只处理这两种传输层（枚举掩码本身也只要了这两种）
+        std::string strAll;
+        int nCount = 0;
+        for (unsigned int i = 0; i < stList.nDeviceNum; ++i) {
+            const HikDevIdent id = identOf(stList.pDeviceInfo[i]);   // 陷阱③：定长数组一律走 fixedArrToStr，见 identOf()
+            if (!id.bValid) continue;   // 既非 GigE 也非 USB3：本插件目前只处理这两种传输层（枚举掩码本身也只要了这两种）
+            strAll += id.strSerial; strAll += '\t'; strAll += id.strModel; strAll += "\tHik\n";   // 每行「序列号\t型号\t品牌」
+            ++nCount;
         }
-        strAll += strSerial; strAll += '\t'; strAll += strModel; strAll += "\tHik\n";   // 每行「序列号\t型号\t品牌」
-        ++nCount;
+        const int nNeed = static_cast<int>(strAll.size()) + 1;
+        if (!pBuf || nBufBytes < nNeed) return -nNeed;   // 缓冲不足：按契约返回所需字节数的相反数
+        quartzCamCopyStr(pBuf, nBufBytes, strAll.c_str());
+        return nCount;
+    } catch (...) {
+        return -1;   // M2：异常按"需要至少 1 字节缓冲"上报，调用方重试一次后仍会因为拿不到真实数据而落到 <=0 分支
     }
-    const int nNeed = static_cast<int>(strAll.size()) + 1;
-    if (!pBuf || nBufBytes < nNeed) return -nNeed;   // 缓冲不足：按契约返回所需字节数的相反数
-    quartzCamCopyStr(pBuf, nBufBytes, strAll.c_str());
-    return nCount;
 }
 
 // 20260905 ZJH create()：new 失败（std::bad_alloc）与假插件同款处理——接住转成空指针，异常不出 C 边界
@@ -158,17 +217,39 @@ void* hikCreate(void) {
     }
 }
 
+// 20260905 ZJH 评审修复轮 1（C1）：原来的正确性押在"MV_CC_StopGrabbing 返回时在途回调已经跑完"，但
+// MvCameraControl.h:638-653 的 remarks 没有做这个承诺。改成不依赖它的写法，分三步：
+//   ① bGrabbing 先置假——下一次（或正在检查的这一次）hikImageCallback 读到假就会自己放弃这一帧；
+//   ② MV_CC_StopGrabbing——现在只用来让 SDK 不再"发起新的"回调，不再指望它替我们等在途回调收尾；
+//   ③ 有界自旋等 nInCallback 归零——这才是真正的同步点：InCallbackGuard 保证只要回调函数体还没退出，
+//     计数就不会是 0，等到 0 就意味着所有"在①③之间已经进入函数体"的回调都已经跑完退出，可以安全往下
+//     CloseDevice/DestroyHandle 了。上限 2000ms，超时不代表可以无限等——记一条 Error 日志后照常往下走
+//     （宁可担一次极小概率的"delete 时回调仍在跑"的残余风险，也不能让 close() 卡死不返回）。
+// 现在唯一剩下的弱假设是"StopGrabbing 返回后 SDK 不会再发起新的回调"——这条比"在途回调已跑完"弱得多，
+// 是几乎所有厂商 GigE Vision SDK 都会遵守的基本约定（不这样实现，StopGrabbing 这个 API 本身就没有意义）。
 void hikStopGrab(void* h) {
     HikCam* p = static_cast<HikCam*>(h);
-    if (!p || !p->bGrabbing) return;   // 幂等：未取流时直接返回，避免对着没在采集的句柄重复调 SDK
-    if (p->pHandle) (void)MV_CC_StopGrabbing(p->pHandle);   // 停止路径上的失败没有更好的补救，返回值不影响后续动作
-    p->bGrabbing = false;
+    if (!p || !p->bGrabbing.load()) return;   // 幂等：未取流时直接返回，避免对着没在采集的句柄重复调 SDK
+    p->bGrabbing.store(false);                                 // ①
+    if (p->pHandle) (void)MV_CC_StopGrabbing(p->pHandle);       // ②：失败没有更好的补救，返回值不影响后续动作
+
+    const auto tpDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);   // ③
+    while (p->nInCallback.load() != 0 && std::chrono::steady_clock::now() < tpDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (p->nInCallback.load() != 0 && p->api.log) {
+        p->api.log(p->api.pUser, 3, "callback still in flight after StopGrabbing");   // 3=Error，见 hikClose 调用点注释
+    }
 }
 
 void hikClose(void* h) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p) return;
-    hikStopGrab(h);   // 先停流（幂等），确保 CloseDevice 之前 SDK 不再往回调里塞新帧
+    // 20260905 ZJH 评审修复轮 1（C1）：无条件先经 hikStopGrab——它内部的有界自旋等待是本文件里唯一
+    // 保证"回调不再碰这个 HikCam"的地方，DestroyHandle 之前必须先走这一步（未取流时 hikStopGrab 自己
+    // 幂等直接返回，代价可忽略）。超时（对应 log 级别 3=Error）后 hikStopGrab 仍会返回、本函数仍会继续往
+    // 下 Close/Destroy——见 hikStopGrab 注释，这是"不能无限等"与"尽量安全"之间的权衡，不是漏改
+    hikStopGrab(h);
     if (p->pHandle) {
         (void)MV_CC_CloseDevice(p->pHandle);
         (void)MV_CC_DestroyHandle(p->pHandle);
@@ -185,192 +266,251 @@ void hikDestroy(void* h) {
 int hikOpen(void* h, const char* szSerial, const QuartzCameraHostApi* pApi, char* pErr, int nErrBytes) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p || !pApi) { quartzCamCopyStr(pErr, nErrBytes, "null handle or api"); return 1; }
-    // 防御性幂等：正常路径下 PluginCamera::open() 自己已经幂等（m_bOpen 为真直接返回，不会重复调 vtable->open），
-    // 这里是给直接摸 vtable 的调用方多一道保险——不加这条，重复 open() 会在没有先 close() 的情况下再跑一遍
-    // CreateHandle/OpenDevice，覆盖掉 p->pHandle，泄漏第一次的真实 SDK 句柄（FakeCamera 没有这个风险，它没有
-    // 真正的操作系统资源可漏；本插件有，这里补上假插件不需要的这一道）
+    // 20260905 ZJH 评审修复轮 1（M3 补充）：已经打开时忽略新传入的 pApi/szSerial，直接成功返回——
+    // 宿主 PluginCamera::open() 自身已经幂等（m_bOpen 为真直接返回，不会重复调 vtable->open），这一条短路
+    // 是给直接摸 vtable 的调用方多一道保险：不加的话，不经 close() 直接再次 open() 会重新
+    // CreateHandle/OpenDevice，覆盖掉 p->pHandle，泄漏第一次的真实 SDK 句柄（FakeCamera 没有这个风险，
+    // 它没有真正的操作系统资源可漏）。直接摸 vtable 的调用方如果确实需要换相机/换 pApi，必须自己先
+    // close() 再 open()，本函数不会替它做这个判断。
     if (p->pHandle) return 0;
-    ensureSdkInitialized();
 
-    // quartzCameraVTable::enumerate 只吐字符串，MV_CC_CreateHandle 需要原始 MV_CC_DEVICE_INFO*，
-    // 所以这里重新枚举一次拿指针——与官方 BasicDemo 的用法一致（枚举后立即用同一份列表 CreateHandle）
-    MV_CC_DEVICE_INFO_LIST stList{};
-    if (MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &stList) != MV_OK || stList.nDeviceNum == 0) {
-        quartzCamCopyStr(pErr, nErrBytes, "未枚举到任何海康相机");
-        return 2;
-    }
+    // 20260905 ZJH 评审修复轮 1（M2）：从枚举到匹配全程在构造 std::string/std::vector，理论上可能抛
+    // std::bad_alloc；异常不许穿过 C-ABI 边界（文件头注释），整段包 try/catch。
+    try {
+        ensureSdkInitialized();
 
-    // 逐台取序列号找目标：陷阱③ 定长数组一律走 fixedArrToStr，绝不裸 reinterpret_cast 构 std::string
-    std::vector<std::pair<std::string, MV_CC_DEVICE_INFO*>> vecDevices;
-    for (unsigned int i = 0; i < stList.nDeviceNum; ++i) {
-        MV_CC_DEVICE_INFO* pInfo = stList.pDeviceInfo[i];
-        if (!pInfo) continue;
-        std::string strSerial;
-        if (pInfo->nTLayerType == MV_GIGE_DEVICE)
-            strSerial = fixedArrToStr(pInfo->SpecialInfo.stGigEInfo.chSerialNumber, sizeof(pInfo->SpecialInfo.stGigEInfo.chSerialNumber));
-        else if (pInfo->nTLayerType == MV_USB_DEVICE)
-            strSerial = fixedArrToStr(pInfo->SpecialInfo.stUsb3VInfo.chSerialNumber, sizeof(pInfo->SpecialInfo.stUsb3VInfo.chSerialNumber));
-        else
-            continue;
-        vecDevices.emplace_back(std::move(strSerial), pInfo);
-    }
+        // quartzCameraVTable::enumerate 只吐字符串，MV_CC_CreateHandle 需要原始 MV_CC_DEVICE_INFO*，
+        // 所以这里重新枚举一次拿指针——与官方 BasicDemo 的用法一致（枚举后立即用同一份列表 CreateHandle）
+        MV_CC_DEVICE_INFO_LIST stList{};
+        if (MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &stList) != MV_OK || stList.nDeviceNum == 0) {
+            quartzCamCopyStr(pErr, nErrBytes, "未枚举到任何海康相机");
+            return 2;
+        }
 
-    const std::string strWant(szSerial ? szSerial : "");
-    MV_CC_DEVICE_INFO* pTarget = nullptr;
-    if (strWant.empty()) {
-        if (!vecDevices.empty()) pTarget = vecDevices.front().second;   // 空 serial：取枚举到的第一台
-    } else {
-        for (const auto& kv : vecDevices) { if (kv.first == strWant) { pTarget = kv.second; break; } }
-    }
-    if (!pTarget) {
-        std::string strAvail;
-        for (size_t i = 0; i < vecDevices.size(); ++i) { if (i) strAvail += ", "; strAvail += vecDevices[i].first; }
-        const std::string strMsg = "未找到序列号 " + strWant + "，可见：" + strAvail;
-        quartzCamCopyStr(pErr, nErrBytes, strMsg.c_str());
-        return 3;
-    }
+        // 20260905 ZJH 评审修复轮 1（I1/M1）：陷阱③的四个字段现在真正派上用场，用 identOf() 统一取出——
+        // GigE/USB3 分支只在 identOf() 内部出现一次，hikEnumerate 与这里都调它，不再各抄一遍
+        std::vector<std::pair<HikDevIdent, MV_CC_DEVICE_INFO*>> vecDevices;
+        for (unsigned int i = 0; i < stList.nDeviceNum; ++i) {
+            HikDevIdent id = identOf(stList.pDeviceInfo[i]);
+            if (!id.bValid) continue;
+            vecDevices.emplace_back(std::move(id), stList.pDeviceInfo[i]);
+        }
 
-    int nRc = MV_CC_CreateHandle(&p->pHandle, pTarget);
-    if (nRc != MV_OK) {
-        char szBuf[128];
-        std::snprintf(szBuf, sizeof(szBuf), "MV_CC_CreateHandle 失败，错误码 0x%08X", static_cast<unsigned int>(nRc));
-        quartzCamCopyStr(pErr, nErrBytes, szBuf);
-        p->pHandle = nullptr;
-        return 4;
-    }
+        const std::string strWant(szSerial ? szSerial : "");
+        MV_CC_DEVICE_INFO* pTarget = nullptr;
+        HikDevIdent identTarget;
+        if (strWant.empty()) {
+            // 空 serial：取枚举到的第一台
+            if (!vecDevices.empty()) { pTarget = vecDevices.front().second; identTarget = vecDevices.front().first; }
+        } else {
+            // 20260905 ZJH 评审修复轮 1（I1）：先按序列号匹配，找不到再按用户自定义名（chUserDefinedName）
+            // 匹配——现场常在 MVS 客户端给相机起了好记的别名（比如 "Cam1"），方案文件写别名比写一串序列号
+            // 数字好维护
+            for (const auto& kv : vecDevices) {
+                if (kv.first.strSerial == strWant) { pTarget = kv.second; identTarget = kv.first; break; }
+            }
+            if (!pTarget) {
+                for (const auto& kv : vecDevices) {
+                    if (kv.first.strUser == strWant) { pTarget = kv.second; identTarget = kv.first; break; }
+                }
+            }
+        }
+        if (!pTarget) {
+            std::string strAvail;
+            for (size_t i = 0; i < vecDevices.size(); ++i) {
+                if (i) strAvail += "; ";
+                strAvail += vecDevices[i].first.strSerial + "/" + vecDevices[i].first.strUser;
+            }
+            const std::string strMsg = "未找到序列号或用户名 " + strWant + "，可见（序列号/用户名）：" + strAvail;
+            quartzCamCopyStr(pErr, nErrBytes, strMsg.c_str());
+            return 3;
+        }
 
-    nRc = MV_CC_OpenDevice(p->pHandle, MV_ACCESS_Exclusive, 0);
-    if (nRc != MV_OK) {
-        char szBuf[192];
-        std::snprintf(szBuf, sizeof(szBuf), "MV_CC_OpenDevice 失败，错误码 0x%08X（相机是否被 MVS 客户端占用？）", static_cast<unsigned int>(nRc));
-        quartzCamCopyStr(pErr, nErrBytes, szBuf);
-        (void)MV_CC_DestroyHandle(p->pHandle);
-        p->pHandle = nullptr;
-        return 5;
-    }
+        int nRc = MV_CC_CreateHandle(&p->pHandle, pTarget);
+        if (nRc != MV_OK) {
+            char szBuf[128];
+            std::snprintf(szBuf, sizeof(szBuf), "MV_CC_CreateHandle 失败，错误码 0x%08X", static_cast<unsigned int>(nRc));
+            quartzCamCopyStr(pErr, nErrBytes, szBuf);
+            p->pHandle = nullptr;
+            return 4;
+        }
 
-    nRc = MV_CC_RegisterImageCallBackEx(p->pHandle, &hikImageCallback, p);
-    if (nRc != MV_OK) {
-        char szBuf[128];
-        std::snprintf(szBuf, sizeof(szBuf), "MV_CC_RegisterImageCallBackEx 失败，错误码 0x%08X", static_cast<unsigned int>(nRc));
-        quartzCamCopyStr(pErr, nErrBytes, szBuf);
-        (void)MV_CC_CloseDevice(p->pHandle);
-        (void)MV_CC_DestroyHandle(p->pHandle);
-        p->pHandle = nullptr;
-        return 6;
-    }
+        nRc = MV_CC_OpenDevice(p->pHandle, MV_ACCESS_Exclusive, 0);
+        if (nRc != MV_OK) {
+            char szBuf[192];
+            std::snprintf(szBuf, sizeof(szBuf), "MV_CC_OpenDevice 失败，错误码 0x%08X（相机是否被 MVS 客户端占用？）", static_cast<unsigned int>(nRc));
+            quartzCamCopyStr(pErr, nErrBytes, szBuf);
+            (void)MV_CC_DestroyHandle(p->pHandle);
+            p->pHandle = nullptr;
+            return 5;
+        }
 
-    p->api = *pApi;   // 整份拷走，回调线程从此按这份读（HikCam::api 注释：取流期间不再变，安全无锁读）
-    // 陷阱② open() 到此结束：不下发任何触发/曝光/像素格式默认值。TriggerMode/TriggerSource/TriggerActivation
-    // 等全部交给宿主在 open() 成功之后按 CameraSpec.mapFeatures 或装配层的触发序列显式 setFeature——
-    // 插件自己绝不假设"连续模式"或"硬触发"这类默认，避免出现"上电即锁死在某个触发模式"的现场事故
-    // （CLAUDE.md 海康陷阱 #2 的教训）。
-    return 0;
+        nRc = MV_CC_RegisterImageCallBackEx(p->pHandle, &hikImageCallback, p);
+        if (nRc != MV_OK) {
+            char szBuf[128];
+            std::snprintf(szBuf, sizeof(szBuf), "MV_CC_RegisterImageCallBackEx 失败，错误码 0x%08X", static_cast<unsigned int>(nRc));
+            quartzCamCopyStr(pErr, nErrBytes, szBuf);
+            (void)MV_CC_CloseDevice(p->pHandle);
+            (void)MV_CC_DestroyHandle(p->pHandle);
+            p->pHandle = nullptr;
+            return 6;
+        }
+
+        p->api = *pApi;   // 整份拷走，回调线程从此按这份读（HikCam::api 注释：取流期间不再变，安全无锁读）
+
+        // 20260905 ZJH 评审修复轮 1（I1）：open 成功后打一行诊断日志，四个陷阱③字段全部用上（不再是
+        // "为读而读"）。GigE 用 nCurrentIp 拆四段点分十进制（高位字节在前，与 MVS 客户端界面显示一致）；
+        // USB3 没有网络地址，写死 "usb"。level=1（Info）：不是错误，是正常打开时留的一条现场可查记录。
+        {
+            char szMsg[400];   // 四个字段最长各到 64 字节（USB3 INFO_MAX_BUFFER_SIZE）+ 字面量前缀，留够余量
+            if (identTarget.nIp != 0) {
+                std::snprintf(szMsg, sizeof(szMsg), "opened: vendor=%s model=%s serial=%s user=%s ip=%u.%u.%u.%u",
+                    identTarget.strVendor.c_str(), identTarget.strModel.c_str(),
+                    identTarget.strSerial.c_str(), identTarget.strUser.c_str(),
+                    (identTarget.nIp >> 24) & 0xFFu, (identTarget.nIp >> 16) & 0xFFu,
+                    (identTarget.nIp >> 8) & 0xFFu, identTarget.nIp & 0xFFu);
+            } else {
+                std::snprintf(szMsg, sizeof(szMsg), "opened: vendor=%s model=%s serial=%s user=%s ip=usb",
+                    identTarget.strVendor.c_str(), identTarget.strModel.c_str(),
+                    identTarget.strSerial.c_str(), identTarget.strUser.c_str());
+            }
+            if (p->api.log) p->api.log(p->api.pUser, 1, szMsg);
+        }
+
+        // 陷阱② open() 到此结束：不下发任何触发/曝光/像素格式默认值。TriggerMode/TriggerSource/TriggerActivation
+        // 等全部交给宿主在 open() 成功之后按 CameraSpec.mapFeatures 或装配层的触发序列显式 setFeature——
+        // 插件自己绝不假设"连续模式"或"硬触发"这类默认，避免出现"上电即锁死在某个触发模式"的现场事故
+        // （CLAUDE.md 海康陷阱 #2 的教训）。
+        return 0;
+    } catch (...) {
+        quartzCamCopyStr(pErr, nErrBytes, "exception");
+        return 9;
+    }
 }
 
 int hikSetFeature(void* h, const char* szName, const char* szValue, char* pErr, int nErrBytes) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p || !p->pHandle || !szName || !szValue) { quartzCamCopyStr(pErr, nErrBytes, "null arg or camera not open"); return 1; }
-    const std::string strName(szName);
-    const char* szAlias = vendorNodeName(strName);          // 陷阱④ 别名表：命中用厂商节点名，否则同名透传
-    const std::string strNode = szAlias ? szAlias : strName;
+    // 20260905 ZJH 评审修复轮 1（M2）：strName/strNode/parseBoolLoose 里都在构造 std::string，
+    // 理论上可能抛 std::bad_alloc；异常不许穿过 C-ABI 边界
+    try {
+        const std::string strName(szName);
+        const char* szAlias = vendorNodeName(strName);          // 陷阱④ 别名表：命中用厂商节点名，否则同名透传
+        const std::string strNode = szAlias ? szAlias : strName;
 
-    // 陷阱④：写 ExposureTime 前先关自动曝光、写 Gain 前先关自动增益。GenICam 里 ExposureAuto/GainAuto
-    // 出厂默认是 Continuous，此时 ExposureTime/Gain 节点只读，直接写会被拒（真机实测 rc=7 ParamRejected）。
-    // 两次尝试失败都忽略——部分机型/虚拟相机没有对应的 Auto 节点，不能因为这一步失败就连累真正要写的那个值。
-    if (strNode == "ExposureTime")      (void)MV_CC_SetEnumValueByString(p->pHandle, "ExposureAuto", "Off");
-    else if (strNode == "Gain")         (void)MV_CC_SetEnumValueByString(p->pHandle, "GainAuto", "Off");
+        // 陷阱④：写 ExposureTime 前先关自动曝光、写 Gain 前先关自动增益。GenICam 里 ExposureAuto/GainAuto
+        // 出厂默认是 Continuous，此时 ExposureTime/Gain 节点只读，直接写会被拒（真机实测 rc=7 ParamRejected）。
+        // 两次尝试失败都忽略——部分机型/虚拟相机没有对应的 Auto 节点，不能因为这一步失败就连累真正要写的那个值。
+        if (strNode == "ExposureTime")      (void)MV_CC_SetEnumValueByString(p->pHandle, "ExposureAuto", "Off");
+        else if (strNode == "Gain")         (void)MV_CC_SetEnumValueByString(p->pHandle, "GainAuto", "Off");
 
-    // 分派顺序：先枚举、再浮点、再整型、再布尔、再字符串，第一个 MV_OK 即成功；全部失败把最后一个错误码
-    // 以 0x%08X 写进 pErr。这样现场能直接调任意 GenICam 节点，不需要为每个节点类型单独写分支。
-    int nLastRc = MV_CC_SetEnumValueByString(p->pHandle, strNode.c_str(), szValue);
-    if (nLastRc == MV_OK) return 0;
+        // 分派顺序：先枚举、再浮点、再整型、再布尔、再字符串，第一个 MV_OK 即成功；全部失败把最后一个错误码
+        // 以 0x%08X 写进 pErr。这样现场能直接调任意 GenICam 节点，不需要为每个节点类型单独写分支。
+        int nLastRc = MV_CC_SetEnumValueByString(p->pHandle, strNode.c_str(), szValue);
+        if (nLastRc == MV_OK) return 0;
 
-    char* pEnd = nullptr;
-    const double dVal = std::strtod(szValue, &pEnd);
-    if (pEnd != szValue) {   // 能解析出数值才尝试数值类接口，纯字面量（"On"/"RisingEdge"等）留给下面的枚举/字符串
-        const int nRc = MV_CC_SetFloatValue(p->pHandle, strNode.c_str(), static_cast<float>(dVal));
-        if (nRc == MV_OK) return 0;
-        nLastRc = nRc;
-    }
-    pEnd = nullptr;
-    const long long nVal = std::strtoll(szValue, &pEnd, 10);
-    if (pEnd != szValue) {
-        const int nRc = MV_CC_SetIntValueEx(p->pHandle, strNode.c_str(), nVal);
-        if (nRc == MV_OK) return 0;
-        nLastRc = nRc;
-    }
-    {
-        const int nRc = MV_CC_SetBoolValue(p->pHandle, strNode.c_str(), parseBoolLoose(std::string(szValue)));
-        if (nRc == MV_OK) return 0;
-        nLastRc = nRc;
-    }
-    {
-        const int nRc = MV_CC_SetStringValue(p->pHandle, strNode.c_str(), szValue);
-        if (nRc == MV_OK) return 0;
-        nLastRc = nRc;
-    }
+        char* pEnd = nullptr;
+        const double dVal = std::strtod(szValue, &pEnd);
+        if (pEnd != szValue) {   // 能解析出数值才尝试数值类接口，纯字面量（"On"/"RisingEdge"等）留给下面的枚举/字符串
+            const int nRc = MV_CC_SetFloatValue(p->pHandle, strNode.c_str(), static_cast<float>(dVal));
+            if (nRc == MV_OK) return 0;
+            nLastRc = nRc;
+        }
+        pEnd = nullptr;
+        const long long nVal = std::strtoll(szValue, &pEnd, 10);
+        if (pEnd != szValue) {
+            const int nRc = MV_CC_SetIntValueEx(p->pHandle, strNode.c_str(), nVal);
+            if (nRc == MV_OK) return 0;
+            nLastRc = nRc;
+        }
+        {
+            const int nRc = MV_CC_SetBoolValue(p->pHandle, strNode.c_str(), parseBoolLoose(std::string(szValue)));
+            if (nRc == MV_OK) return 0;
+            nLastRc = nRc;
+        }
+        {
+            const int nRc = MV_CC_SetStringValue(p->pHandle, strNode.c_str(), szValue);
+            if (nRc == MV_OK) return 0;
+            nLastRc = nRc;
+        }
 
-    char szBuf[32];
-    std::snprintf(szBuf, sizeof(szBuf), "0x%08X", static_cast<unsigned int>(nLastRc));
-    quartzCamCopyStr(pErr, nErrBytes, szBuf);
-    return 7;
+        char szBuf[32];
+        std::snprintf(szBuf, sizeof(szBuf), "0x%08X", static_cast<unsigned int>(nLastRc));
+        quartzCamCopyStr(pErr, nErrBytes, szBuf);
+        return 7;
+    } catch (...) {
+        quartzCamCopyStr(pErr, nErrBytes, "exception");
+        return 9;
+    }
 }
 
 int hikGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p || !p->pHandle || !szName) return 1;
-    const std::string strName(szName);
-    const char* szAlias = vendorNodeName(strName);
-    const std::string strNode = szAlias ? szAlias : strName;
+    // 20260905 ZJH 评审修复轮 1（M2）：strName/strNode 在构造 std::string，理论上可能抛 std::bad_alloc；
+    // 异常不许穿过 C-ABI 边界。本函数没有 pErr 可写，异常与"五种接口全部失败"用同一个返回码（9）区分于其它
+    // 失败码即可，调用方（PluginCamera::getFeature）只关心 nRc!=0
+    try {
+        const std::string strName(szName);
+        const char* szAlias = vendorNodeName(strName);
+        const std::string strNode = szAlias ? szAlias : strName;
 
-    // 分派顺序：GetStringValue → GetEnumValue(+EntrySymbolic) → GetFloatValue → GetIntValueEx → GetBoolValue，
-    // 第一个成功的转成字符串交回——每个 Get 函数只认对应的 GenICam 节点类型，类型不符会返回失败而不是垃圾值，
-    // 所以按序尝试等价于"问 SDK 这个节点到底是什么类型"。
-    MVCC_STRINGVALUE stStr{};
-    if (MV_CC_GetStringValue(p->pHandle, strNode.c_str(), &stStr) == MV_OK) {
-        quartzCamCopyStr(pOut, nOutBytes, stStr.chCurValue);
-        return 0;
-    }
-    MVCC_ENUMVALUE stEnum{};
-    if (MV_CC_GetEnumValue(p->pHandle, strNode.c_str(), &stEnum) == MV_OK) {
-        MVCC_ENUMENTRY stEntry{};
-        stEntry.nValue = stEnum.nCurValue;
-        if (MV_CC_GetEnumEntrySymbolic(p->pHandle, strNode.c_str(), &stEntry) == MV_OK) {
-            quartzCamCopyStr(pOut, nOutBytes, stEntry.chSymbolic);
-        } else {
-            char szBuf[32];
-            std::snprintf(szBuf, sizeof(szBuf), "%u", stEnum.nCurValue);   // 拿不到符号名就退回数字，至少不是空
-            quartzCamCopyStr(pOut, nOutBytes, szBuf);
+        // 分派顺序：GetStringValue → GetEnumValue(+EntrySymbolic) → GetFloatValue → GetIntValueEx → GetBoolValue，
+        // 第一个成功的转成字符串交回——每个 Get 函数只认对应的 GenICam 节点类型，类型不符会返回失败而不是垃圾值，
+        // 所以按序尝试等价于"问 SDK 这个节点到底是什么类型"。
+        MVCC_STRINGVALUE stStr{};
+        if (MV_CC_GetStringValue(p->pHandle, strNode.c_str(), &stStr) == MV_OK) {
+            // 20260905 ZJH 评审修复轮 1（M4）：chCurValue[256] 与陷阱③同款问题——头文件没有承诺 NUL 结尾，
+            // 裸传给 quartzCamCopyStr（内部逐字节扫到 '\0' 才停）在字段被写满时有越界读风险；
+            // 用 fixedArrToStr 先按 sizeof 上界取出安全的 std::string，再拷进 pOut
+            const std::string strVal = fixedArrToStr(reinterpret_cast<const unsigned char*>(stStr.chCurValue), sizeof(stStr.chCurValue));
+            quartzCamCopyStr(pOut, nOutBytes, strVal.c_str());
+            return 0;
         }
-        return 0;
+        MVCC_ENUMVALUE stEnum{};
+        if (MV_CC_GetEnumValue(p->pHandle, strNode.c_str(), &stEnum) == MV_OK) {
+            MVCC_ENUMENTRY stEntry{};
+            stEntry.nValue = stEnum.nCurValue;
+            if (MV_CC_GetEnumEntrySymbolic(p->pHandle, strNode.c_str(), &stEntry) == MV_OK) {
+                // 20260905 ZJH chSymbolic[64] 同款问题：MVCC_ENUMENTRY 也是定长字符数组，同样没有 NUL 结尾承诺
+                const std::string strSym = fixedArrToStr(reinterpret_cast<const unsigned char*>(stEntry.chSymbolic), sizeof(stEntry.chSymbolic));
+                quartzCamCopyStr(pOut, nOutBytes, strSym.c_str());
+            } else {
+                char szBuf[32];
+                std::snprintf(szBuf, sizeof(szBuf), "%u", stEnum.nCurValue);   // 拿不到符号名就退回数字，至少不是空
+                quartzCamCopyStr(pOut, nOutBytes, szBuf);
+            }
+            return 0;
+        }
+        MVCC_FLOATVALUE stFloat{};
+        if (MV_CC_GetFloatValue(p->pHandle, strNode.c_str(), &stFloat) == MV_OK) {
+            char szBuf[64];
+            std::snprintf(szBuf, sizeof(szBuf), "%g", static_cast<double>(stFloat.fCurValue));
+            quartzCamCopyStr(pOut, nOutBytes, szBuf);
+            return 0;
+        }
+        MVCC_INTVALUE_EX stInt{};
+        if (MV_CC_GetIntValueEx(p->pHandle, strNode.c_str(), &stInt) == MV_OK) {
+            char szBuf[32];
+            std::snprintf(szBuf, sizeof(szBuf), "%lld", static_cast<long long>(stInt.nCurValue));
+            quartzCamCopyStr(pOut, nOutBytes, szBuf);
+            return 0;
+        }
+        bool bVal = false;
+        if (MV_CC_GetBoolValue(p->pHandle, strNode.c_str(), &bVal) == MV_OK) {
+            quartzCamCopyStr(pOut, nOutBytes, bVal ? "true" : "false");
+            return 0;
+        }
+        return 3;   // 五种接口全部失败：节点不存在，或类型不在这五种之内
+    } catch (...) {
+        return 9;   // M2：没有 pErr 可写，只能靠非零返回码告诉调用方失败
     }
-    MVCC_FLOATVALUE stFloat{};
-    if (MV_CC_GetFloatValue(p->pHandle, strNode.c_str(), &stFloat) == MV_OK) {
-        char szBuf[64];
-        std::snprintf(szBuf, sizeof(szBuf), "%g", static_cast<double>(stFloat.fCurValue));
-        quartzCamCopyStr(pOut, nOutBytes, szBuf);
-        return 0;
-    }
-    MVCC_INTVALUE_EX stInt{};
-    if (MV_CC_GetIntValueEx(p->pHandle, strNode.c_str(), &stInt) == MV_OK) {
-        char szBuf[32];
-        std::snprintf(szBuf, sizeof(szBuf), "%lld", static_cast<long long>(stInt.nCurValue));
-        quartzCamCopyStr(pOut, nOutBytes, szBuf);
-        return 0;
-    }
-    bool bVal = false;
-    if (MV_CC_GetBoolValue(p->pHandle, strNode.c_str(), &bVal) == MV_OK) {
-        quartzCamCopyStr(pOut, nOutBytes, bVal ? "true" : "false");
-        return 0;
-    }
-    return 3;   // 五种接口全部失败：节点不存在，或类型不在这五种之内
 }
 
 int hikStartGrab(void* h, char* pErr, int nErrBytes) {
     HikCam* p = static_cast<HikCam*>(h);
     if (!p || !p->pHandle) { quartzCamCopyStr(pErr, nErrBytes, "not open"); return 1; }
-    if (p->bGrabbing) return 0;   // 幂等：已经在采集直接成功，与假插件 fakeStartGrab 同款约定
+    if (p->bGrabbing.load()) return 0;   // 幂等：已经在采集直接成功，与假插件 fakeStartGrab 同款约定
 
     // 像素格式守卫（S2 只支持 Mono8）：复用 hikGetFeature 走一遍 GetEnumValue+EntrySymbolic，不是 Mono8
     // 直接拒绝——宿主侧 S2 只建单通道 uint8 的 HImage（FrameBuilder 现有限制），喂别的格式会造成后续解释
@@ -394,7 +534,7 @@ int hikStartGrab(void* h, char* pErr, int nErrBytes) {
         quartzCamCopyStr(pErr, nErrBytes, szBuf);
         return 4;
     }
-    p->bGrabbing = true;
+    p->bGrabbing.store(true);   // 只有 MV_CC_StartGrabbing 真正成功之后才置真：回调据此判断"现在该不该处理帧"
     return 0;
 }
 
