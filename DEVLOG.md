@@ -2,6 +2,12 @@
 
 ## [2026-09-04]
 
+### 11:38 - 相机插件宿主改用宽字符 DLL 目录 API
+- **修改文件**: `src/03相机/CameraPluginHost.cpp`
+- **修改类型**: 修改
+- **修改内容**: T2 评审指出计划自带的缺陷：`SetDllDirectoryA(toLocal8Bit())` 按进程 ANSI 代码页转码，路径含代码页外字符会被静默弄坏成另一个目录，之后 LoadLibrary 失败会被误诊成「找不到 DLL」。改为 `SetDllDirectoryW(strDir.utf16())`，QString 内部就是 UTF-16 零转换直通；还原路径同步改 W 版。控制端自改自验：增量重编零警告、130/130
+- **关联功能**: S2-a Task 2 评审修复
+
 ### 11:17 - 相机插件宿主 CameraPluginHost
 - **修改文件**: `src/03相机/CameraPluginHost.h`, `src/03相机/CameraPluginHost.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestCameraPluginHost.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

@@ -33,16 +33,18 @@ HMODULE loadLibrarySeh(const wchar_t* szPath, DWORD* pdwLastError, DWORD* pdwSeh
     }
 }
 
-// 20260904 ZJH SetDllDirectoryA 的作用域守卫：strDir 为空时构造函数什么也不做（清单没给运行时目录，
+// 20260904 ZJH SetDllDirectoryW 的作用域守卫：strDir 为空时构造函数什么也不做（清单没给运行时目录，
 // 多数插件——包括假插件——都是这种情况，直接按默认搜索顺序 LoadLibrary）；析构时无论 LoadLibraryW
-// 成功、失败还是被 SEH 接住都会还原，调用侧不必在每条返回路径上都手写 SetDllDirectoryA(nullptr)
+// 成功、失败还是被 SEH 接住都会还原，调用侧不必在每条返回路径上都手写 SetDllDirectoryW(nullptr)
 class DllDirectoryGuard {
 public:
     explicit DllDirectoryGuard(const QString& strDir) : m_bActive(!strDir.isEmpty()) {
-        if (m_bActive) SetDllDirectoryA(strDir.toLocal8Bit().constData());   // 本地 8 位编码：Win32 A 系列 API 的约定
+        // 20260904 ZJH 走 W 版（T2 评审）：A 版按进程 ANSI 代码页转码，路径含代码页外字符会被静默弄坏成另一个目录，
+        // 之后 LoadLibrary 失败会被误诊成「找不到 DLL」；QString 内部就是 UTF-16，utf16() 零转换直通
+        if (m_bActive) SetDllDirectoryW(reinterpret_cast<const wchar_t*>(strDir.utf16()));
     }
     ~DllDirectoryGuard() {
-        if (m_bActive) SetDllDirectoryA(nullptr);   // 20260904 ZJH 还原成进程默认搜索顺序，不影响后续其它 DLL 的加载
+        if (m_bActive) SetDllDirectoryW(nullptr);   // 20260904 ZJH 还原成进程默认搜索顺序，不影响后续其它 DLL 的加载
     }
     DllDirectoryGuard(const DllDirectoryGuard&) = delete;
     DllDirectoryGuard& operator=(const DllDirectoryGuard&) = delete;
