@@ -129,10 +129,10 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
   `ApplyMetrologyModel(img)` → `GetMetrologyObjectResult(nIndex,"all","result_type","all_param")` 取 `row1 col1 row2 col2`。
   `catch` 里把 `m_bModelReady` 置 false（模型状态不明就重建），同找圆。
   用 metrology 而不是「多卡尺 + `fit_line_contour_xld`」是因为它自带测量点分布与离群点剔除（`min_score`），不必自己实现 RANSAC。
-- **参数**：`lineRoi`、`measureLength2`（半宽）、`numMeasures`、`threshold`、`transition`、`minScore`、`angleMin`/`angleMax`（度，判定用）。
+- **参数**：`lineRoi`、`measureLength2`（半宽）、`numMeasures`、`threshold`、`transition`、`minScore`、`angleRef`/`angleTol`（度，判定用；**参考角 ± 容差**而非上下限——角度是循环量，线性区间套在 ±90° 环绕点上会把 90.3° 折成 −89.7° 而判 NG，见 Ruling 16）。
   参数键名与找圆逐一对齐（`numMeasures`/`threshold`/`transition`/`minScore`），现场从找圆切到拟合直线不用重新学。
 - **输出**：`row1` `col1` `row2` `col2`（拟合线段两端点）、`phi`（度，`atan2` 归一到 [-90, 90]）、`length`。
-- **判定**：`phi` 一项 `inRange(angleMin, angleMax)`。拟合失败时四个端点与 `phi` 全 NaN，`inRange` 对 NaN 返回 false，自然判不合格。
+- **判定**：`|phi − angleRef|` 取模 180° 再折到 [0, 90] 的角差 ≤ `angleTol`。`angleTol` 的 `varMax` 必须等于哨兵 1e9（Ruling 18：否则 FlowEngine 两级 validate 会把哨兵钳掉）。拟合失败时 `phi` 是 NaN，角差也是 NaN，比较为 false，自然判不合格。
 - **叠加**：拟合线段（Polyline，Ok/Ng 配色）+ 量测点折线（Polyline，Info 色），照找圆 `GetMetrologyObjectMeasures` 的写法。
 
 ### 5.4 几何运算 `quartz_tool_geocalc`（`src/06检测工具/13几何运算/`）
@@ -142,7 +142,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 - **读法**：按 `kind` 去 `ResultTable` 取约定字段，见 §6。
 - **输出**：`value`（所选度量）、`row`/`col`（`measure=交点` 时有效，否则 NaN）。
 - **判定**：`value` 一项 `inRange`。
-- **错误路径**：上游键缺失或值为 NaN → `ctx.strError` 写明缺哪个键，返回 `ToolStatus::BadInput`（不是 `Failed`——这是接线错误，不是运行故障）。
+- **错误路径（三档）**：上游键**缺失** → `ctx.strError` 写明缺哪个键，返回 `ToolStatus::BadInput`（接线错误，不是运行故障）；上游键存在但值为 **NaN**（上游本轮拟合失败）→ 状态 `Ok`、`value=NaN`、`ok=false`——业务 NG 顺着传下来，**不升级成 BadInput，也不为 NaN 写特判分支**，让它在算术里自然传播、`inRange` 对 NaN 返回 false 即是正确结果。
   几何上无解的组合（两平行线求交点、点到点求夹角）→ `value=NaN`、`ok=false`、状态 `Ok`，按业务 NG 走。
 - **叠加**：参与运算的两个元素 + 度量本身（距离画线段、夹角画弧、交点画十字）。
 
@@ -197,9 +197,9 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 | `measure` | A / B 类型要求 | 定义 |
 |---|---|---|
-| 距离 | 点-点 / 点-线 / 点-圆 / 线-线(平行) / 圆-圆 | 点点为欧氏距离；点线为垂距；点圆为 \|dist(点,心) − r\|；圆圆为 \|dist(心,心) − r1 − r2\|（外距，可为负表示相交） |
+| 距离 | 点-点 / 点-线 / 点-圆 / 线-线(平行) / 圆-圆 | 点点为欧氏距离；点线为垂距；点圆为 dist(点,心) − r（带符号，负值 = 点在圆内）；圆圆为 dist(心,心) − r1 − r2（**带符号，不取绝对值**：负值 = 两圆重叠；取 abs 会把重叠 −5 显示成间隙 +5，查最小间隙时假合格） |
 | 夹角 | 线-线 | 两方向向量夹角，归一到 [0°, 90°] |
-| 交点 | 线-线 | 无穷直线交点；平行（夹角 < 阈值）时 NaN |
+| 交点 | 线-线 | 无穷直线交点，写进 `row`/`col`。**这是点度量，没有测量标量**：`value` = **交点个数**（求到 = 1.0，平行或上游 NaN = NaN），`ok` = 是否求到交点，`valueMin`/`valueMax` 对本度量不参与判定（两参数 `strTip` 注明），`CheckItem` 名「交点个数」。成功时 `value` 不能是 NaN：`CheckItemPanel.cpp` 有条有意的防御规则 `bRowFail = !bOk || isnan(value)`（NaN 永不显示绿，防上游漏判），恒 NaN 会让成功的交点在面板上标红；1.0 既满足该不变量又不像 0.000 那样被误读成零值测量。平行判据写成 fail-closed 的 `!(\|叉积\| >= 1e-9)`，让 NaN 落进「无解」分支而不需要 isnan 特判 |
 | 垂距 | 点-线 | 同「点-线距离」，但带符号（点在线的哪一侧） |
 | 同心度 | 圆-圆 / 点-圆 | 两心距离 |
 
