@@ -1,7 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-05 18:48
-> 触发原因: 会话曾中断两次；S2-b 执行中（T1 完成、T2 进行中）
+> 保存时间: 2026-09-05 21:22
+> 触发原因: S2-b 执行中（T1–T4 完成、T5 进行中）；会话曾中断多次，定期刷新
 
 ## 1. 当前任务主题
 S2-b 监视与长跑按 `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md` 用 subagent-driven-development 逐任务执行中；S2-a 真机验证仍待相机接回。
@@ -14,7 +14,7 @@ S2-b 监视与长跑按 `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor
 
 ## 3. 未完成的工作 (重要!)
 - [ ] **真机验证**（需用户先接回相机）：网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`。恢复后按 `docs/验收记录-S2a.md` §5 九步走：先删 `build/Debug` 下形状匹配 `.shm` 缓存；`build/Debug/quartz_tests.exe -tc="真机*" --no-skip` 两遍；`build/Debug/quartz.exe --headless --solution recipes/hik.json --frames 30`；用帧间隔核 `nHostTimeStamp` 单位（若差 ≈ 1e3/fps 则 `HikCamera.cpp` 去掉 ×1000）
-- [ ] **S2-b 执行**（台账 `.superpowers/sdd/2026-09-05-quartz-s2b-supervisor-stats-soak/progress.md`）：T1 RuntimeStats 与相机级启停 ✅ 42dd048（评审通过）；T2 CameraSupervisor 进行中（sonnet 实施，opus 评审）；T3 告警桥与超时节流；T4 StatsPanel 与标红；T5 `--soak` 与判据；T6 收尾 `docs/验收记录-S2b.md`。S2-a 复审遗留（M12 插件 include 目录只暴露 CameraAbi.h；M6/I5 补用例；⑯ handler > 2000 ms 饿看门狗）在 T6 收尾时分诊
+- [ ] **S2-b 执行**（台账 `.superpowers/sdd/2026-09-05-quartz-s2b-supervisor-stats-soak/progress.md`）：T1 RuntimeStats 与相机级启停 ✅ 42dd048；T2 CameraSupervisor ✅ ae327bd + 8959c75（opus 评审需修 → 修复轮 → 复审通过：巡检可中止、起流播种、主机时钟、回调加锁）；T3 告警桥与超时节流 ✅ bf37639；T4 StatsPanel 与标红 ✅ 8876e0f；T5 `--soak` 与判据 进行中；T6 收尾 `docs/验收记录-S2b.md`。用例 170 跑 + 1 skip（含另一会话的）。S2-a 复审遗留（M12 插件 include 目录只暴露 CameraAbi.h；M6/I5 补用例；⑯ handler > 2000 ms 饿看门狗）在 T6 收尾时分诊
 - [ ] 另一会话在同一工作树并行做工具算子工作流（斑点/浓淡/拟合直线），共享 `src/tests/CMakeLists.txt`/`DEVLOG.md`/顶层 CMake 有互相覆盖风险；本切片提交一律只 add 具体路径
 - [ ] main 领先 origin 40+ 提交未推送；推送需用户明确要求
 
