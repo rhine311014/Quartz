@@ -1,13 +1,26 @@
 // 20260905 ZJH S2-b Task 2：相机掉线监视与自动重连（S2 设计 §5.4）。全部用假回调，不碰真相机/真插件，
-// 状态机与退避表在毫秒级跑完；第 3 条例外——真起一条 WorkerHost 线程验证看门狗登记/注销
+// 状态机与退避表在毫秒级跑完；第 3 条例外——真起一条 WorkerHost 线程验证看门狗登记/注销。
+// 20260905 ZJH S2-b Task 6 收尾追加第 4 条例外：文件末尾的整链集成用例——真 SolutionAssembler + 真
+// PluginCamera（Fake 插件）+ 真监视线程（500 ms 巡检），验证 T1-T5 落地的重连链能通过装配器真正跑通
+// （集成验证，不是新功能，见 task-6-brief.md）
 #include "CameraSupervisor.h"
 #include "Clock.h"
+#include "HalconEngine.h"        // 20260905 ZJH Task 6：buildFrame 内部构 HImage 需要 HALCON 运行时先初始化
+#include "PluginCamera.h"        // 20260905 ZJH Task 6：dynamic_cast 到具体类型才能调 setFeature("Disconnect"/"Reconnect")
+#include "PluginHost.h"          // 20260905 ZJH Task 6：装配器需要一个加载过工具插件的 ToolRegistry
+#include "SolutionAssembler.h"   // 20260905 ZJH Task 6：整链集成用例的被测对象
 #include "Watchdog.h"
 #include <doctest/doctest.h>
 #include <atomic>
+#include <QCoreApplication>      // 20260905 ZJH Task 6：applicationDirPath() 找插件目录
+#include <QElapsedTimer>         // 20260905 ZJH Task 6：上限轮询计时
+#include <QJsonDocument>         // 20260905 ZJH Task 6：makeStation() 用 JSON 走一遍 fromJson
+#include <QMutex>                // 20260905 ZJH Task 6：护 vecStates（状态回调在监视线程上跑）
+#include <QThread>               // 20260905 ZJH Task 6：QThread::msleep 轮询步长
 
 using namespace quartz::vision;
 using quartz::foundation::nowUs;
+using quartz::app::SolutionAssembler;   // 20260905 ZJH Task 6
 
 TEST_CASE("退避表") {
     CHECK(CameraSupervisor::backoffMs(1) == 1000);
@@ -89,4 +102,141 @@ TEST_CASE("监视线程起停，看门狗登记 camsup") {
     bFound = false;
     for (const auto& w : quartz::foundation::Watchdog::instance().snapshot()) if (w.strName == QStringLiteral("camsup")) bFound = true;
     CHECK_FALSE(bFound);
+}
+
+namespace {
+// 20260905 ZJH Task 6：与 TestSolutionAssembler.cpp 同款帮手，各测试 .cpp 的匿名命名空间互不可见（内部链接），
+// 只能各留一份；工具插件按进程只加载一次
+ToolRegistry& templateRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+// 20260905 ZJH 与 TestSolutionAssembler.cpp::makeStation() 同款：一台相机、一个模板节点，JSON 走一遍 fromJson
+// 让队列/触发的默认值与真方案一致；本文件只需要 Continuous 模式，不像原版那样接收 mode 参数
+StationDef makeStation(const QString& strStation, const QString& strCamera) {
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({
+        "name": "工位", "cameras": ["Cam"],
+        "trigger": {"mode": "Continuous", "timeoutMs": 200},
+        "queue": {"capacity": 4, "policy": "DropOldest", "maxAgeMs": 500},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}
+    })").object(), &strErr));
+    def.strName = strStation;
+    def.lstCameras = QStringList{strCamera};
+    def.trigger = TriggerMode::Continuous;
+    return def;
+}
+
+// 20260905 ZJH 上限轮询而不是固定 sleep（同 TestSolutionAssembler.cpp::waitCount 的既有手法）：按 50 ms 步长
+// 查 fn()，到 true 或超时为止；循环退出后再查一次兜底，避免最后一段 sleep 之后没有再验证一次就误判超时
+bool waitUntilTrue(const std::function<bool()>& fn, int nMaxMs) {
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < nMaxMs) {
+        if (fn()) return true;
+        QThread::msleep(50);
+    }
+    return fn();
+}
+}  // namespace
+
+// 20260905 ZJH S2-b Task 6：整链集成用例（brief Step 1 第二部分）——不是新功能，是验证 T1-T5 落地的重连链真的
+// 能通过 SolutionAssembler 接到一台真实 PluginCamera（Fake 品牌插件）上跑通。用真实的巡检线程（500 ms 间隔，
+// attachSupervisor() 里 m_pSupervisor->start() 的缺省值），不调 checkNow()——CameraSupervisor.h 类注释明文：
+// start() 之后再调 checkNow() 会与巡检线程并发访问同一批状态，是 UB；只能像界面/soak 循环一样轮询
+// collectStats() 等状态翻转
+TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconnect 后自动重连成功且帧继续增长") {
+    REQUIRE(HalconEngine::init(nullptr));
+
+    CameraPluginHost camHost;
+    REQUIRE(camHost.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")) >= 1);
+    REQUIRE(camHost.brands().contains(QStringLiteral("Fake")));
+
+    SolutionAssembler assembler(templateRegistry(), &camHost);
+    Solution solution = Solution::makeEmpty(QStringLiteral("重连集成方案"));
+    QJsonObject featJson;                                        // 20260905 ZJH brief 指定 features{Width:64,Height:48}
+    featJson.insert(QStringLiteral("Width"), 64);
+    featJson.insert(QStringLiteral("Height"), 48);
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("features"), featJson);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("Cam1")));
+
+    SimCameraConfig camTemplate;   // 20260905 ZJH 这条相机走插件分支，camTemplate 用不到，给默认值只是满足 build() 的签名（同 TestSolutionAssembler.cpp 池块数用例）
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+
+    // 20260905 ZJH 用状态回调收全程序列，收尾断言首个是断开、末个是恢复（brief 明文）；回调在监视线程上跑，
+    // 与本函数（调 collectStats()/最终读 vecStates）不是同一条线程，读写都要过锁
+    QMutex mutexStates;
+    QVector<CameraLink> vecStates;
+    assembler.setCameraLinkCallback([&](const QString&, CameraLink state, int, int, const QString&) {
+        QMutexLocker lock(&mutexStates);
+        vecStates.push_back(state);
+    });
+
+    REQUIRE(assembler.startAll(&strErr));
+
+    // 20260905 ZJH 起流后先等到 nFrames >= 3：Fake 相机默认 50 fps（未下发 AcquisitionFrameRate），正常几十
+    // 毫秒内就能等到；3 s 上限只是防慢机器，不是预期耗时
+    REQUIRE(waitUntilTrue([&] {
+        const RuntimeStats st = assembler.collectStats();
+        return !st.cameras.isEmpty() && st.cameras[0].nFrames >= 3;
+    }, 3000));
+
+    ICamera* pCamRaw = assembler.camera(QStringLiteral("Cam1"));
+    REQUIRE(pCamRaw != nullptr);
+    PluginCamera* pPlugin = dynamic_cast<PluginCamera*>(pCamRaw);
+    REQUIRE(pPlugin != nullptr);
+
+    // 20260905 ZJH FakeCamera.cpp::fakeSetFeature："Disconnect"="1" 让 bConnected 立刻变假、定时器线程立刻
+    // 停止产帧（isConnected() 与 checkOne() 判据都直接读这个标志，不用等静默上限）
+    QString strFeatErr;
+    REQUIRE(pPlugin->setFeature(QStringLiteral("Disconnect"), QStringLiteral("1"), &strFeatErr));
+
+    // 20260905 ZJH isConnected() 已经立刻变假，监视器最多 500 ms 一次巡检就该判掉线；3 s 上限留够余量
+    REQUIRE(waitUntilTrue([&] {
+        const RuntimeStats st = assembler.collectStats();
+        return !st.cameras.isEmpty() && st.cameras[0].strState == QStringLiteral("Reconnecting");
+    }, 3000));
+
+    // 20260905 ZJH Reconnect="1" 让假插件立刻 bConnected=true（brief 称"双保险"：真正的恢复由监视器退避到点后
+    // 自动调 fnRestart→restartCamera()→close/open 驱动，fakeOpen() 也会把 bConnected 置真，即使不手动调这行
+    // 也会恢复；这一步只是加速+顺带覆盖 setFeature("Reconnect",...) 分支）
+    REQUIRE(pPlugin->setFeature(QStringLiteral("Reconnect"), QStringLiteral("1"), &strFeatErr));
+
+    // 20260905 ZJH CameraSupervisor::checkOne() 在 Reconnecting 状态下只认退避时钟（见 .cpp 类注释：不会因为
+    // isConnected() 提前翻真就跳过重启直接判 Connected），首次退避 1 s + 巡检间隔 500 ms + 重启耗时；12 s 上限
+    // 留够余量。strState=="Connected" 单独可能因为 isConnected() 已经翻真而提前出现（collectStats() 的
+    // bPluginDisconnected 现查，不等监视器落盘），必须同时看 nReconnects>=1 才说明真的走完一次 fnRestart
+    quint64 nFramesAtRecover = 0;
+    REQUIRE(waitUntilTrue([&] {
+        const RuntimeStats st = assembler.collectStats();
+        if (!st.cameras.isEmpty() && st.cameras[0].strState == QStringLiteral("Connected") && st.cameras[0].nReconnects >= 1) {
+            nFramesAtRecover = st.cameras[0].nFrames;
+            return true;
+        }
+        return false;
+    }, 12000));
+
+    // 20260905 ZJH 断言帧继续增长：恢复那一刻的帧数存了快照，再等半秒后应该比快照更多——证明 AcquisitionWorker
+    // 真的在新一轮 startGrab 后继续产帧，不是状态翻对了但帧其实没动
+    QThread::msleep(500);
+    const quint64 nFramesLater = assembler.collectStats().cameras[0].nFrames;
+    CHECK(nFramesLater > nFramesAtRecover);
+
+    assembler.stopAll();
+
+    REQUIRE(vecStates.size() >= 2);
+    CHECK(vecStates.front() == CameraLink::Reconnecting);
+    CHECK(vecStates.back() == CameraLink::Connected);
 }

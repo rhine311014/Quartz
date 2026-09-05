@@ -16,7 +16,8 @@
 | `HalconView.h/.cpp` | HALCON 窗口承载 | 已落地（S1-b） |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyDrawer.h/.cpp` | 属性抽屉 | 已落地（S1-b） |
-| `RailBar.h/.cpp` | 工位节点栏 | 已落地（S1-b） |
+| `RailBar.h/.cpp` | 工位节点栏 | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`） |
 | `CheckItemPanel.h/.cpp` | 检查项表 | 已落地（S1-b） |
+| `StatsPanel.h/.cpp` | 悬浮统计面板（左下角，与右上角属性抽屉不重叠）：两列「项\|值」树，相机/队列/工位/看门狗四组，各挂实例子树；可见时 1 秒轮询 `RuntimeStats`，相机离线/看门狗告警时整行标红 | 已落地（S2-b） |
 
 没有任何算子专用对话框。需要 OpenCV 或 HALCON 绘图的地方只在界面线程，且不进 worker。

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "假相机连跑验收",
+  "cameras": {
+    "Cam1": { "brand": "Fake", "poolBlocks": 8, "expectedFps": 30,
+              "features": { "Width": 640, "Height": 480, "AcquisitionFrameRate": 30 } }
+  },
+  "stations": [
+    {
+      "name": "假相机工位",
+      "executor": "local",
+      "cameras": ["Cam1"],
+      "trigger": { "mode": "Continuous", "timeoutMs": 500 },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": { "capacity": 4, "policy": "DropOldest", "maxAgeMs": 500 },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          { "name": "图像源", "type": "ImageSource", "params": { "toGray": true } },
+          { "name": "判定", "type": "Judge", "params": { "useNodes": "" } }
+        ],
+        "edges": [
+          { "from": "图像源", "to": "判定" }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}

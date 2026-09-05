@@ -187,8 +187,10 @@ void CameraSupervisor::checkOne(const QString& strName, qint64 nNowUs, bool* pRo
         if (e.state == CameraLink::Connected) {
             // 20260905 ZJH 判据（S2 设计 §5.4 / 任务约束）：!isConnected() 为真，或者（仅连续模式）无帧时长超限。
             // nRef 取「最近一帧时刻」与「起流时刻」两者较大值——刚 start/重启后还没出过帧时（fnLastFrameUs()==0）
-            // 用起流时刻兜底，避免起步空窗期被误判掉线；nRef>0 这个 guard 顺带处理了"两者都是 0"（刚 add()、
-            // 从没连过）的情况——此时无帧判据整体不生效，只剩 isConnected() 一条
+            // 用起流时刻兜底，避免起步空窗期被误判掉线。
+            // 20260905 ZJH S2-b Task 6 收尾改写：add() 现在无条件把 nStartedGrabUs 播种成调用那一刻的 now()
+            // （见 add() 实现），"两者都是 0"（刚 add()、从没连过）这个情形评审修复轮 1（I1）之后已经不可达——
+            // nRef>0 这个 guard 因此只剩防御意义（万一未来 add() 的播种逻辑被改掉，也不会让判据整体失效）
             const qint64 nLastFrame = e.cam.fnLastFrameUs ? e.cam.fnLastFrameUs() : 0;
             const qint64 nRef = std::max(nLastFrame, e.nStartedGrabUs);
             const bool bConnected = e.cam.fnIsConnected && e.cam.fnIsConnected();
