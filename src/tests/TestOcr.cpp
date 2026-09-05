@@ -206,20 +206,42 @@ TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP�
     ps.set("ignoreReject", true);
     REQUIRE(pTool->applyParams(ps, &strErr));
 
-    // 20260905 ZJH 空白图：分割不到字符 → charCount=0（真实值，两态之一）、confidence 留 NaN（没有字符可量，
-    // "没有数据"而非"量出来是0"）、rejectCount=0（真实值，扫了但没有任何段，自然也没有拒识段）、text 空、
-    // 不通过，状态仍是 Ok（业务 NG 不是设备故障）。ScaleImage(0.0, 255.0) 用 Mult=0 把 GenImageConst 留下的任意
-    // 内容强制清成均匀灰度 255——落在默认 polarity=dark/threshold=128 的 [0,128] 分割区间之外，不管 GenImageConst
-    // 的原始填充值是什么都保证分割不到前景
+    // 20260906 ZJH 空白图：分割不到字符 → charCount=0（真实值，两态之一）、confidence 留 NaN（没有字符可量，
+    // "没有数据"而非"量出来是0"）、rejectCount=0（真实值，扫了但没有任何段，自然也没有拒识段）、text 空。
+    // ScaleImage(0.0, 255.0) 用 Mult=0 把 GenImageConst 留下的任意内容强制清成均匀灰度 255——落在默认
+    // polarity=dark/threshold=128 的 [0,128] 分割区间之外，不管 GenImageConst 的原始填充值是什么都保证分割不到前景
     HImage blank; blank.GenImageConst("byte", 200, 200); blank = blank.ScaleImage(0.0, 255.0);
     table.setImage("图像源", "image", blank);
     ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+
+    // 20260906 ZJH Ruling 35 核心用例：charCountMin=0（「可选文字」，合法现场配置——刹车盘这类无字图案就该这样配）
+    // + 无字图 → 必须能过。修复前 RED：默认 ignoreReject=true 下 confidence 恒为 NaN，
+    // CheckItem::inRange(NaN,...) 恒 false，ok 恒为 false，这条合法配置永远过不了——与一维码/二维码的
+    // countMin=0 已经能过不一致，三个追溯算子行为矛盾（见 task-7-report.md 修复轮 2 的 RED 记录）
+    ps.set("charCountMin", 0.0); ps.set("charCountMax", 1e9); ps.set("confidenceMin", 0.5);
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK(std::isnan(table.scalar("识别.confidence")[0].toDouble()));
     CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK(table.scalar("识别.text")[0].toString().isEmpty());
+    CHECK(table.scalar("识别.ok")[0].toBool());   // 20260906 ZJH Ruling 35：charCount==0 时置信度不适用，不拖累整体判定
+    // 20260906 ZJH 置信度这一项不该出现在 items 里（charCount==0 时不发，OcrTool.cpp 的 Ruling 35 抑制逻辑）——
+    // 若这里还能翻出一条 strName=="置信度" 的项，说明抑制逻辑失效，界面会显示一条 NaN 却 bOk=true 的自相矛盾行
+    {
+        const QVector<CheckItem> vecItems = checkItemsFromList(table.scalar("识别.items"));
+        bool bHasConfItem = false;
+        for (const CheckItem& it : vecItems) { if (it.strName == QStringLiteral("置信度")) bHasConfItem = true; }
+        CHECK_FALSE(bHasConfItem);
+    }
+
+    // 20260906 ZJH 同一张空白图，charCountMin 收紧到 1：字符数窗口仍在起作用，ok 必须重新变回 false——
+    // 这也是"分割不到字符 → ok=false"这条既有意图的显式版本（之前隐式依赖上文窗口用例遗留的 charCountMin=1，
+    // 修复轮 2 改成显式设置，不再依赖调用顺序里的残留状态）
+    ps.set("charCountMin", 1.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
 
     // 20260905 ZJH 无输入图：BadInput 且 strError 指名缺哪个键

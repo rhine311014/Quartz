@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 23:48 - OCR 修复轮 2（Ruling 35）：charCount==0 时置信度不适用，示例方案撤绕行
+- **修改文件**: `src/06检测工具/16OCR/OcrTool.cpp`, `src/tests/TestOcr.cpp`, `recipes/t1_demo.json`, `docs/验收记录-T1.md`
+- **修改类型**: 修改
+- **修改内容**: 收尾任务（Task 8）的示例方案 `t1_demo.json` 把 OCR 配成 `charCountMin=0`（Ruling 31 合法演示口径：刹车盘图无字）后暴露判定缺陷——默认 `ignoreReject=true` 下无候选时 `confidence` 落 NaN，`CheckItem::inRange(NaN,...)` 恒 false，这条合法配置永远过不了，收尾实施者用 `ignoreReject=false`+`confidenceMin=0.0` 绕过去并如实标注。**Ruling 35 判定改法**：`bConfOk=(charCount==0)?true:inRange(confidence,confidenceMin,1e9)`（没有字符可谈置信度，交给字符数窗口判定，不适用不是失败；`confidence` 字段仍输出 NaN 不伪造）；`CheckItem` 置信度项在 `charCount==0` 时**不发**（不是发一条 `dValue=NaN,bOk=true` 的——`CheckItemPanel.cpp:70` 的 `bRowFail=!bOk||isnan(dValue)` 防御规则会把它标红，与整体 `ok=true` 打架）。**TDD**：先跑既有实现确认 RED（`TestOcr.cpp(228/235)`：`charCountMin=0` 时 `ok` 读到 `false`，且置信度 `CheckItem` 确实被发出——`bHasConfItem` 读到 `true`），修复后转 GREEN。测试新增：空白图 `charCountMin=0,confidenceMin=0.5` → `ok=true`、`items` 里无置信度项；同图 `charCountMin=1` → `ok=false`（窗口仍在起作用，替代此前隐式依赖调用顺序残留状态的写法）。**示例方案排查**：仅删除 `ignoreReject=false`/`confidenceMin=0.0` 绕行不足以让 `pass=10` 成立——刹车盘是亮金属盘体压纯黑背景，`polarity=dark` 全幅扫描下轮毂镂空/背景纹理会被切成 61~157 个"候选字符"，分类器给出的置信度普遍低于默认 0.5，`ok` 恒 false（`charCount!=0`，不落入新逻辑的豁免分支，这是应有行为）。用 `Read` 工具肉眼看图定位到修复点：把 OCR 的 `roi` 收窄到找圆量出的圆心 `(243.65,277.06)`（轮毂凸台，实心亮面，无镂空），20×20px 框逐张验证 10 张 `brake_disk_bike_01..10.png`（`--frames 10` 实际用到的子集，`SimCamera` 按文件名字典序回放）全部 `charCount==0`（早先尝试的纯黑背景角落不可靠：小 ROI 里的纯黑区经 `Threshold` 后会整块被圈成一个恰好等于 ROI 尺寸的实心色块，稳定"误判"成 1 个字符）。`t1_demo.json` 最终配置：`roi={r1:233.65,c1:267.06,r2:253.65,c2:287.06}`+`charCountMin=0`，`ignoreReject`/`confidenceMin` 均用默认。无头回归：`build/Debug/quartz.exe --headless --frames 10 --fps 10 --solution recipes/t1_demo.json` 连跑 3 次稳定 `pass=10 notOk=0 result=ok`（OCR 节点 `avgUs` 从 12174 降到 667，小 ROI 附带的耗时收益）。`docs/验收记录-T1.md` §3.1/§3.2/§3.3 同步重写、追加 Ruling 35/36（36：HALCON 偏差表以 9 项为准，之前口头提及的"10 项"把控制方自己对 `ReadOcrClassMlp` 的误判也计入了一条，实际就是表格第 8 条的说明文字，不重复计数）。`-SourceFilter "*TestOcr*"`：`total=1 passed=1 failed=0`（87 项断言）；全量连跑 3 遍稳定 `total=179 passed=179 failed=0`
+- **关联功能**: T1 检测算子库 Task 7（OCR）修复轮 2，评审 Ruling 35/36；T1 Task 8 示例方案联动修复
+
 ### 23:13 - T1 Task 8 收尾：示例方案、README 回填、全量对账、验收记录
 - **修改文件**: `recipes/t1_demo.json`（新增）, `README.md`, `docs/验收记录-T1.md`（新增）
 - **修改类型**: 新增/修改

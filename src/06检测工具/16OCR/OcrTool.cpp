@@ -178,7 +178,12 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 dConfidence = (nChars > 0) ? dMinConfAll : dNaN;
             }
             bCountOk = abi::CheckItem::inRange(dCharCount, m_params.charCountMin(), m_params.charCountMax());
-            bConfOk = abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
+            // 20260906 ZJH Ruling 35：charCount==0（真实的 0，扫了但没有字符，不是出图的 NaN）时"没有字符可谈
+            // 置信度"，不适用不是失败——判定交给字符数窗口（countMin=0 是合法配置，如刹车盘这类无字图案；
+            // 一维码/二维码的 countMin=0 已经能过，OCR 之前默认 ignoreReject=true 下 confidence 恒为 NaN、
+            // inRange 对 NaN 恒 false，导致这条合法配置永远过不了，三个追溯算子行为不一致）。
+            // confidence 字段本身仍输出 NaN（不伪造成 0/1），只是不参与这条判定
+            bConfOk = (dCharCount == 0.0) ? true : abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
             if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
             // 20260905 ZJH 叠加每个字符外接框：颜色跟着「本轮整体判定」走，不按字符单独分色——
             // 通过/不通过是字符数/置信度/文本比对判定项的事，不是单个字符自己的事（与一维码/二维码同一取舍）
@@ -203,10 +208,16 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         itCount.strName = QStringLiteral("字符数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("charCount"));
         itCount.dValue = dCharCount; itCount.dMin = m_params.charCountMin(); itCount.dMax = m_params.charCountMax(); itCount.bOk = bCountOk;
         items.push_back(itCount);
-        abi::CheckItem itConf;
-        itConf.strName = QStringLiteral("置信度"); itConf.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("confidence"));
-        itConf.dValue = dConfidence; itConf.dMin = m_params.confidenceMin(); itConf.dMax = 1e9; itConf.bOk = bConfOk;
-        items.push_back(itConf);
+        // 20260906 ZJH Ruling 35：charCount==0 时不发置信度这条 CheckItem，而不是发一条 dValue=NaN、bOk=true 的——
+        // CheckItemPanel.cpp:70 的防御规则 `bRowFail = !item.bOk || bNanValue` 对 NaN 值一律标红，若这里带着
+        // bOk=true 硬发一条 NaN 值的项，会被面板标红却又跟整体 ok=true 打架，看着自相矛盾。没有字符就没有这一行，
+        // 面板只显示字符数与文本比对两项，语义上更准确（置信度本来就无从谈起，不是"有一条不合格的度量"）
+        if (dCharCount != 0.0) {
+            abi::CheckItem itConf;
+            itConf.strName = QStringLiteral("置信度"); itConf.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("confidence"));
+            itConf.dValue = dConfidence; itConf.dMin = m_params.confidenceMin(); itConf.dMax = 1e9; itConf.bOk = bConfOk;
+            items.push_back(itConf);
+        }
         // 20260905 ZJH 字符比对只在 expectText 非空时加这一项：留空表示不比对，不该产出一条恒真的判定项占地方
         if (!m_params.expectText().isEmpty()) {
             abi::CheckItem itText;

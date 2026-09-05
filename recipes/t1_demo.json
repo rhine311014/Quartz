@@ -44,9 +44,8 @@
           { "name": "二维码", "type": "DataCode", "params": {
               "countMin": 0 } },
           { "name": "OCR", "type": "Ocr", "params": {
-              "ignoreReject": false,
-              "charCountMin": 0,
-              "confidenceMin": 0.0 } },
+              "roi": { "r1": 233.65, "c1": 267.06, "r2": 253.65, "c2": 287.06 },
+              "charCountMin": 0 } },
           { "name": "判定", "type": "Judge", "params": {
               "useNodes": "" } }
         ],
