@@ -41,7 +41,11 @@ bool readElem(const abi::ResultTable& table, const QString& strNode, const QStri
     pOut->dRadius = 0.0;
     return true;
 }
-// 20260905 ZJH 点到无穷直线的带符号垂距：叉积除以线长。线退化成一点（长度 0）时返回 NaN 而不是除零
+// 20260905 ZJH 点到无穷直线的带符号垂距：叉积除以线长。线退化成一点（长度 0）时返回 NaN 而不是除零。
+// 正负号约定（图像坐标系 row 向下、col 向右）：以线的方向向量 (line.dR2-dR1, line.dC2-dC1) 为「行进方向」，
+// 点落在行进方向左侧（row 更小的一侧）时结果为正，右侧（row 更大的一侧）为负。例：线 (150,0)→(150,200)
+// 方向沿 +col（水平向右）；点 (100,100) 的 row=100 比线的 150 小，在行进方向左侧，量出 +50；点 (200,100)
+// 的 row=200 比 150 大，在右侧，量出 -50——这两个数字就是 TestGeoCalc.cpp 里 signed 正负号用例钉死的值
 double signedDistToLine(double dRow, double dCol, const GeoElem& line) {
     const double dDR = line.dR2 - line.dR1, dDC = line.dC2 - line.dC1;
     const double dLen = std::hypot(dDR, dDC);
@@ -63,7 +67,13 @@ bool lineIntersection(const GeoElem& a, const GeoElem& b, double* pRow, double* 
     const double dRA = a.dR2 - a.dR1, dCA = a.dC2 - a.dC1;
     const double dRB = b.dR2 - b.dR1, dCB = b.dC2 - b.dC1;
     const double dCross = dRA * dCB - dCA * dRB;
-    if (std::abs(dCross) < 1e-9) return false;
+    // 20260905 ZJH 评审 Important 1（Ruling 22）：fail-closed 写法——判据取反用 `!(>=)`，不是把 `<` 简单地
+    // 加个 `!`（那等价变换对普通数值没问题，但这里是刻意为 NaN 选边）。dCross 若因上游端点是 NaN 而是 NaN，
+    // `NaN < 1e-9` 是 false（原写法据此判"不平行"，落进下面解方程的分支，用 NaN 算出 NaN 的 row/col，
+    // 但外层的 value 之前被误设成常数，导致 NaN 输入被判定"合格"——这是修复前的真实 bug）；
+    // `NaN >= 1e-9` 同样是 false，取反后 `!(NaN>=1e-9)` 为 true，让 NaN 和真正的平行一样落进「无解」分支
+    // 返回 false。不需要额外 std::isnan 特判——NaN 走安全分支是比较运算符本身的语义决定的，不是分支硬编码出来的
+    if (!(std::abs(dCross) >= 1e-9)) return false;
     const double dT = (dCB * (b.dR1 - a.dR1) - dRB * (b.dC1 - a.dC1)) / dCross;
     *pRow = a.dR1 + dT * dRA;
     *pCol = a.dC1 + dT * dCA;
@@ -146,6 +156,9 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::BadInput;
     };
     double dValue = dNaN, dRow = dNaN, dCol = dNaN;
+    // 20260905 ZJH intersect 专用：是否求到交点，独立于 dValue/inRange——见下面 Important 2 的处理。
+    // 只有 measure=intersect 时才有意义，其余度量恒为 false，不参与它们的判定
+    bool bFoundIntersect = false;
     // 20260905 ZJH 只在两者都是线时才有意义；a/b 不是线时四个端点分量恒为 0（readElem 的默认值），
     // 提前算好给 angle/intersect 的判定分支与叠加的弧线锚点共用，不重复算
     const double dRA = a.dR2 - a.dR1, dCA = a.dC2 - a.dC1;
@@ -161,17 +174,18 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             if (dCos > 1.0) dCos = 1.0; else if (dCos < -1.0) dCos = -1.0;   // 数值误差可能让 |cos| 略超 1，acos 对越界输入返回 NaN
             constexpr double kRadToDeg = 57.295779513082320876798154814105;   // 180/π，MSVC 默认不给 M_PI
             dValue = std::acos(std::abs(dCos)) * kRadToDeg;
-        } else {   // intersect：解二元一次方程，叉积绝对值 < 1e-9 视为平行 → value/row/col 全 NaN（默认值原样保留）
+        } else {   // intersect：解二元一次方程，lineIntersection 内部的 fail-closed 判据把「平行」与「NaN 输入」
+                   // 都归到"无解"，返回 false
             double dIR = dNaN, dIC = dNaN;
-            if (lineIntersection(a, b, &dIR, &dIC)) {
-                dRow = dIR; dCol = dIC;
-                // 20260905 ZJH brief 未定义 intersect 的"度量值"是什么——row/col 才是这个度量的主产出。
-                // 取 0.0（"求解无偏差"）而不是留 NaN：留 NaN 会让下面通用的 inRange(dValue,...) 恒为 false，
-                // 交点找到了却永远报 NG，与"求到交点就是这个度量成功了"的直觉矛盾；平行(无解)时 dValue
-                // 保持 dNaN 不变，NG 判定仍然成立。valueMin/valueMax 对 intersect 没有天然物理意义，
-                // 默认哨兵(∓1e9)下这个选择不影响任何判定，只是让"找到即合格"的默认行为符合直觉
-                dValue = 0.0;
-            }
+            bFoundIntersect = lineIntersection(a, b, &dIR, &dIC);
+            if (bFoundIntersect) { dRow = dIR; dCol = dIC; }
+            // 20260905 ZJH 评审 Important 2（Ruling 23，撤销此前 Ruling 19 的 value=0.0 权宜）：intersect 是
+            // 点度量，没有标量——dValue 恒为 NaN，成功也是 NaN，不像其它度量那样有一个"量出来的数"。
+            // 这里不把 dValue 设成 0.0 的原因：0.0 会被 CheckItemPanel 之类的界面当成"真实测出一个零值"显示，
+            // 操作员会误读；而且 dValue 一旦参与下面通用的 inRange(dValue, valueMin, valueMax)，用户只要把
+            // valueMin 设成任何 >0 的数，intersect 就会永远判 NG 且没有任何提示——这是本条评审要解决的真问题。
+            // 判定不走 inRange，直接用 bFoundIntersect 当 ok（见下面 CheckItem 构造那段的专属分支），
+            // valueMin/valueMax 对 intersect 完全不参与判定，哨兵 ∓1e9 也好、随便填个 1.0 也好，结果不受影响
         }
     } else if (strM == QStringLiteral("signed")) {
         if (b.strKind != QStringLiteral("line") || a.strKind == QStringLiteral("line")) return typeErr("point/circle", "line");
@@ -186,21 +200,35 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             // 线线：A 起点到 B 的垂距，不取绝对值——两线不平行时该值无物理意义，但仍照算，由用户负责
             dValue = signedDistToLine(a.dR1, a.dC1, b);
         } else if (!bALine && !bBLine) {
-            // 点/圆 × 点/圆：中心距减两半径的绝对值。点半径为 0，天然退化成点点(0)/点圆(单半径)/圆圆(双半径)
-            // 三种情形，不必分支——这正是"点视为半径 0 的圆"这条约定在 distance 度量下的体现
-            dValue = std::abs(std::hypot(b.dRow - a.dRow, b.dCol - a.dCol) - a.dRadius - b.dRadius);
+            // 20260905 ZJH 评审 Important 3（Ruling 24）：点/圆 × 点/圆——中心距减两半径，**带符号**，
+            // 撤销了原来套在外层的 abs。点半径为 0，这一条公式天然覆盖点点/点圆/圆圆三种情形，不必分支：
+            // 点点两半径都是 0，hypot 本身非负，摘不摘 abs 结果一样，不受影响；点圆退化成"到圆周的带符号
+            // 距离"，负值 = 点在圆内；圆圆负值 = 两圆重叠。不取 abs 的原因：套 abs 会把"重叠"这个真实的
+            // 负值伪装成正的间隙——两个重叠 5 的孔，abs 会显示间隙 +5，把该判 NG 的重叠孔判成合格，
+            // 是要命的假合格；不摘 abs，重叠孔如实显示 -5，配合 valueMin=0 之类的下限就能正确判 NG
+            dValue = std::hypot(b.dRow - a.dRow, b.dCol - a.dCol) - a.dRadius - b.dRadius;
         } else {
-            // 20260905 ZJH 点/圆 × 线（任一顺序）：圆心到线的垂距绝对值减半径，可为负表示线穿过圆
-            // （与"圆-圆"的 |dist(心,心)-r1-r2| 可为负表示相交同一套约定）。点视为半径 0 的圆在这里
-            // 天然退化成"点线：垂距的绝对值"，所以点-线与圆-线不必分两条分支——按数学结构组织，不为了
-            // 对齐度量表的分类去拆分支。评审裁定：原度量表漏列了圆-线这一条（不是有意排除），已按
-            // 「|点线垂距(圆心,线)| − r」补上，A/B 顺序不影响结果（下面统一按谁是线取出 line/circleLike）
+            // 20260905 ZJH 点/圆 × 线（任一顺序）：圆心到线的垂距绝对值减半径，可为负表示线穿过圆。
+            // 点视为半径 0 的圆在这里天然退化成"点线：垂距的绝对值"，所以点-线与圆-线不必分两条分支——
+            // 按数学结构组织，不为了对齐度量表的分类去拆分支。评审裁定：原度量表漏列了圆-线这一条
+            // （不是有意排除），已按「|点线垂距(圆心,线)| − r」补上，A/B 顺序不影响结果（下面统一按
+            // 谁是线取出 line/circleLike）。
+            // 20260905 ZJH 评审 Important 3（Ruling 24）补记：这里对垂距取 abs、上面圆-圆那条不取 abs，
+            // 两者看似矛盾，其实是同一套"负值=穿透/重叠"的带符号约定在不同几何结构下的自然形状——
+            // 垂距是"点到无穷直线的有向距离"，本身已经用符号区分了线的两侧，取 abs 只是把"在哪一侧"这个
+            // 与本度量无关的信息丢掉，只留"多远"，再减半径后负值仍然如实表示"线穿进圆内部多深"；
+            // 圆-圆的 hypot(中心距) 从定义上就是非负标量，没有"在哪一侧"可丢，外层 abs 只会把重叠的负值
+            // 拗成正的假间隙。两条分支的 abs 用法各自成立、互不冲突，不能因为"看着像"就统一成同一种写法
             const GeoElem& line       = bALine ? a : b;
             const GeoElem& circleLike = bALine ? b : a;
             dValue = std::abs(signedDistToLine(circleLike.dRow, circleLike.dCol, line)) - circleLike.dRadius;
         }
     }
-    const bool bOk = abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());
+    // 20260905 ZJH 评审 Important 2（Ruling 23）：intersect 的 ok 不走 inRange——它是本度量自己的业务谓词
+    // （有没有求到交点），不是对 NaN 的特判分支，直接取 bFoundIntersect 就是这条评审明确允许的写法。
+    // 其余度量维持原样：dValue 与 valueMin/valueMax 一起过 inRange（NaN 恒不在范围内）
+    const bool bIsIntersect = strM == QStringLiteral("intersect");
+    const bool bOk = bIsIntersect ? bFoundIntersect : abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());
     const abi::OverlayColor colMeasure = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
     QVector<abi::OverlayItem> ov;
     ov += elemOverlay(a, abi::OverlayColor::Info);
@@ -224,15 +252,23 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             arc.pts = arcPoints(dIR, dIC, dRA, dCA, dRB, dCB);
             ov.push_back(arc);
         }   // 平行：没有交点可锚，弧线跳过不画，不影响判定
-    } else if (strM == QStringLiteral("intersect") && !std::isnan(dRow)) {
+    } else if (bIsIntersect && bFoundIntersect) {
         ov += crossOverlay(dRow, dCol, colMeasure);
     }
     table.setScalar(ctx.strNode, QStringLiteral("value"), {dValue});
     table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
     table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});
     abi::CheckItem item;
-    item.strName = QStringLiteral("度量"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
-    item.dValue = dValue; item.dMin = m_params.valueMin(); item.dMax = m_params.valueMax(); item.bOk = bOk;
+    // 20260905 ZJH 评审 Important 2（Ruling 23）：intersect 的 CheckItem 单独处理——名字改「交点」
+    // （不再是笼统的「度量」，交点没有标量，叫「度量」会让人以为 dValue 那栏有意义）；dMin/dMax 固定用
+    // 哨兵 ∓1e9（无论用户在 valueMin/valueMax 里填了什么，intersect 不看这两个参数，界面按 unlimited()
+    // 识别哨兵会显示"不限"，不会把用户填的无关数字晃给操作员看，见 CheckItemPanel.cpp 的 unlimited() 用法）
+    item.strName = bIsIntersect ? QStringLiteral("交点") : QStringLiteral("度量");
+    item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
+    item.dValue = dValue;
+    item.dMin = bIsIntersect ? -1e9 : m_params.valueMin();
+    item.dMax = bIsIntersect ? 1e9 : m_params.valueMax();
+    item.bOk = bOk;
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});

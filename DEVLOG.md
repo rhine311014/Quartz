@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 19:19 - T1 Task 4 修复轮 1：intersect 判定解耦、NaN 落无解分支、圆圆改带符号距离
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/06检测工具/13几何运算/GeoCalcParams.cpp`, `src/tests/TestGeoCalc.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审三条 Important 的修复轮。**Important 1**（Ruling 22）：`lineIntersection` 的平行判据 `abs(dCross)<1e-9` 对 NaN 恒假，NaN 输入会落进「非平行」分支解出 NaN 的 row/col，但 `dValue` 曾被无条件设成 0.0，`inRange(0,...)` 为真，`ok` 被错判 true——上游拟合失败的 NG 被静默吃成合格。改成 fail-closed 写法 `if (!(abs(dCross)>=1e-9)) return false;`，NaN 参与 `>=` 恒假、取反恒真，自然落进「无解」分支返回 false，不加 `std::isnan` 特判。**Important 2**（Ruling 23，撤销此前 Ruling 19 的 value=0.0 权宜）：`intersect` 是点度量没有标量，`value` 改成恒为 NaN（成功也是 NaN），`ok` 直接取 `lineIntersection()` 的返回值，不再经过 `inRange`，`valueMin`/`valueMax` 对 `intersect` 完全不参与判定（两个参数的 `strTip` 补充说明这一点）；`CheckItem` 名从「度量」改成「交点」，`dMin`/`dMax` 固定哨兵 `∓1e9`（界面按 `unlimited()` 显示"不限"，不会把用户填的无关数字晃给操作员看）。修复前用户只要把 `valueMin` 设成任意正数，`intersect` 就永远 NG 且无提示。**Important 3**（Ruling 24）：`distance` 的点/圆×点/圆分支曾套 `std::abs(hypot(中心距)-rA-rB)`，与 brief"可为负表示相交"的说法自相矛盾，且有实害——两个重叠 5 的孔会显示成间隙 +5，假合格。去掉外层 abs 改带符号：点点仍非负（hypot 本身非负）、点圆退化成"到圆周的带符号距离"（负=点在圆内）、圆圆负值=两圆重叠；圆-线分支的内层 `abs(垂距)-r` 不变（垂距已用符号区分线的两侧，abs 只是丢掉"哪一侧"，圆圆的 hypot 没有"哪一侧"可丢，两者 abs 用法互不冲突，注释里写明原因）。**Minor**：`signedDistToLine` 注释补正负号约定的具体例子（线 (150,0)→(150,200) 沿 +col，点 (100,100) 在行进方向左侧得 +50，点 (200,100) 在右侧得 -50）；`distance`/`angle`/`signed`/`concentric` 四种非 `intersect` 路径各补 `CHECK(isnan(row))`/`CHECK(isnan(col))` 断言，把此前只靠代码结构隐性保证的"row/col 恒 NaN"钉成显式断言。**TDD**：先在两个既有 `TEST_CASE` 里加全部新断言跑 RED（用旧代码验证 6 处失败：NaN线+intersect 的 `value`/`ok` 误判、intersect 与 valueMin=1.0 耦合误判、重叠圆 `-5` 读成 `+5`、点在圆内 `-15` 读成 `+15`），实际输出六条 `ERROR`（如 `CHECK(false)`、`CHECK(5==Approx(-5))`），随后应用三处修复转 GREEN；顺带更新了上一轮遗留的一条过期断言（`intersect` 成功 value 曾断言 `Approx(0.0)`，随 Important 2 改成 `isnan`）。确认判定算子 `JudgeTool.cpp` 汇总时读的是上游节点自己的 `.ok` 标量字段（`table.scalar(node+".ok")`），不重算 `inRange(dValue,...)`——Important 2 的方案成立。分文件 `-SourceFilter "*TestGeoCalc*"`：`RESULT total=2 passed=2 failed=0`（110 项断言）；全量连跑 3 遍 `RESULT total=167 passed=167 failed=0`（1912 项断言）；`quartz_tool_geocalc` 独立清空中间产物重编零警告
+- **关联功能**: T1 工具库补齐 Task 4（几何运算）评审修复轮 1
+
 ### 19:18 - S2-b Task 2：CameraSupervisor 掉线重连 + Task 1 三处 minor
 - **修改文件**: `src/03相机/CameraSupervisor.h`（新增）, `src/03相机/CameraSupervisor.cpp`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestCameraSupervisor.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/03相机/插件/海康/HikCamera.cpp`, `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`
 - **修改类型**: 新增/修改

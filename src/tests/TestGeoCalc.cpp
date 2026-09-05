@@ -57,6 +57,9 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(50.0).epsilon(1e-9));
     CHECK(table.scalar("几何.ok")[0].toBool());
+    // 20260905 ZJH Minor：非 intersect 的度量路径下 row/col 恒 NaN——之前只靠代码结构隐性保证，没有断言守
+    CHECK(std::isnan(table.scalar("几何.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何.col")[0].toDouble()));
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("几何.items"));
     REQUIRE(items.size() == 1);
     // 20260904 ZJH 圆心到线距离：|50 - 20| = 30，验证 kindA=circle 确实多读了 radius
@@ -67,6 +70,8 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(0.0).scale(1.0));   // 自己跟自己同心
+    CHECK(std::isnan(table.scalar("几何.row")[0].toDouble()));   // 20260905 ZJH Minor：concentric 路径 row/col 恒 NaN
+    CHECK(std::isnan(table.scalar("几何.col")[0].toDouble()));
     // 20260904 ZJH 水平线与 45° 斜线的夹角正好 45°
     ps.set("nodeA", QStringLiteral("拟合线")); ps.set("kindA", QStringLiteral("line"));
     ps.set("nodeB", QStringLiteral("斜线"));   ps.set("kindB", QStringLiteral("line"));
@@ -74,6 +79,8 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(45.0).epsilon(1e-6));
+    CHECK(std::isnan(table.scalar("几何.row")[0].toDouble()));   // 20260905 ZJH Minor：angle 路径 row/col 恒 NaN
+    CHECK(std::isnan(table.scalar("几何.col")[0].toDouble()));
     // 20260904 ZJH 交点：行 150 水平线与 45° 斜线交于 (150,150)
     ps.set("measure", QStringLiteral("intersect"));
     REQUIRE(pTool->applyParams(ps, &strErr));
@@ -94,6 +101,30 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(std::isnan(table.scalar("几何.value")[0].toDouble()));
     CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+    // 20260905 ZJH 评审 Important 1（Ruling 22）：NaN 线 + intersect——nodeA=拟合线（有效）、
+    // nodeB=坏线（四端点 NaN，上一步刚用过）。修复前：平行判据 `abs(dCross)<1e-9` 对 NaN 恒假，
+    // 落进"非平行"分支解出 NaN 的 row/col，但 dValue 被无条件设成 0.0，inRange(0,...) 为真，ok 被错判 true。
+    // 修复后：判据改 fail-closed，NaN 落回"无解"分支，row/col/value 全 NaN，ok=false
+    ps.set("measure", QStringLiteral("intersect"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("几何.value")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何.col")[0].toDouble()));
+    CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+    // 20260905 ZJH 评审 Important 2（Ruling 23）：intersect 的判定要与 valueMin/valueMax 解耦。
+    // nodeA=拟合线、nodeB=斜线（有效两线，交于 (150,150)，早前的用例已验证过这个交点），
+    // 但 valueMin 改成 1.0——修复前 dValue 恒为 0.0，inRange(0,1.0,1e9) 为假，ok 被错判 false，
+    // 即"用户随手设个下限，intersect 就永远 NG"。修复后：value 恒为 NaN，ok 只看是否求到交点，
+    // 与 valueMin/valueMax 完全无关，求到交点仍应 ok=true
+    ps.set("nodeB", QStringLiteral("斜线")); ps.set("valueMin", 1.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("几何.value")[0].toDouble()));
+    CHECK(table.scalar("几何.row")[0].toDouble() == doctest::Approx(150.0).epsilon(1e-6));
+    CHECK(table.scalar("几何.col")[0].toDouble() == doctest::Approx(150.0).epsilon(1e-6));
+    CHECK(table.scalar("几何.ok")[0].toBool());
+    ps.set("valueMin", -1e9);   // 20260905 ZJH 复位哨兵，不影响后面几条用例
     // 20260904 ZJH 节点名写错：键不存在 → BadInput，strError 指名缺哪个键
     ps.set("nodeB", QStringLiteral("不存在的节点"));
     REQUIRE(pTool->applyParams(ps, &strErr));
@@ -142,19 +173,25 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(50.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));   // 20260905 ZJH Minor：signed 路径 row/col 恒 NaN
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH 换到线另一侧的点 (200,100)：signedDistToLine 的叉积符号翻转，手算 = -50
     ps.set("nodeA", QStringLiteral("点B"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-50.0).epsilon(1e-9));
-    // 20260905 ZJH intersect 成功时的 value 字段：brief 度量表没定义这个取值，本实现选 0.0（见 GeoCalcTool.cpp
-    // 里的注释：留 NaN 会让 inRange(dValue,...) 恒为假，交点求到了却永远判 NG，与直觉矛盾）
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
+    // 20260905 ZJH intersect 成功时的 value 字段：评审 Important 2（Ruling 23）撤销了此前 Ruling 19 的
+    // value=0.0 权宜——intersect 是点度量没有标量，value 恒为 NaN（成功也是 NaN），ok 由是否求到交点
+    // 直接决定，不再经过 inRange，valueMin/valueMax 对 intersect 完全不参与判定（见 TC1 里 valueMin=1.0
+    // 仍能 ok=true 的那条用例）
     ps.set("nodeA", QStringLiteral("水平线")); ps.set("kindA", QStringLiteral("line"));
     ps.set("nodeB", QStringLiteral("斜线"));   ps.set("kindB", QStringLiteral("line"));
     ps.set("measure", QStringLiteral("intersect"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
-    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(0.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.value")[0].toDouble()));
     CHECK(table.scalar("几何2.ok")[0].toBool());
     // 20260905 ZJH 平行线求交点：value 与 col 也要是 NaN，不只 row——三个数值输出字段全部顺带核对到
     ps.set("nodeB", QStringLiteral("平行线"));
@@ -173,12 +210,16 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(30.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));   // 20260905 ZJH Minor：distance 路径 row/col 恒 NaN
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH A/B 顺序对调（kindA=line, kindB=circle）应给出相同结果——公式对调用顺序对称
     ps.set("nodeA", QStringLiteral("水平线")); ps.set("kindA", QStringLiteral("line"));
     ps.set("nodeB", QStringLiteral("圆A"));   ps.set("kindB", QStringLiteral("circle"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(30.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH 点-线与圆-线合并成同一条公式后，退化情形（kind=point，半径 0）不能被改坏：
     // 点A(100,100) 到水平线的垂距仍是 50（与 brief 给定用例的第一条断言一致）
     ps.set("nodeA", QStringLiteral("点A")); ps.set("kindA", QStringLiteral("point"));
@@ -186,6 +227,8 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(50.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH concentric：一方是线 → BadInput（区别于原用例里 angle 的点-线不匹配，这里换一个度量）
     ps.set("measure", QStringLiteral("concentric"));
     REQUIRE(pTool->applyParams(ps, &strErr));
@@ -202,11 +245,42 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-150.0 / std::sqrt(2.0)).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH distance 圆圆：心距 hypot(0,100)=100，两半径 20+15，手算 |100-20-15| = 65
+    // （评审 Ruling 24 之后这条公式不再取外层 abs，但两圆分离时结果本来就是正的，数值不受影响，
+    // 这条断言原样保留，用来证明"既有用例值不受影响"）
     ps.set("nodeA", QStringLiteral("圆A")); ps.set("kindA", QStringLiteral("circle"));
     ps.set("nodeB", QStringLiteral("圆B")); ps.set("kindB", QStringLiteral("circle"));
     ps.set("measure", QStringLiteral("distance"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(65.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
+    // 20260905 ZJH 评审 Important 3（Ruling 24）：重叠圆——圆C(100,100,r=20)、圆D(100,130,r=15)，
+    // 心距 hypot(0,30)=30，两半径和 35 > 心距，两圆重叠。修复前 distance = |30-20-15| = |-5| = +5（假合格：
+    // 把重叠 5 的孔显示成间隙 +5）；修复后不取外层 abs，distance = 30-20-15 = -5（精确值，如实表示重叠量）
+    putCircle(table, "圆C", 100.0, 100.0, 20.0);
+    putCircle(table, "圆D", 100.0, 130.0, 15.0);
+    ps.set("nodeA", QStringLiteral("圆C")); ps.set("kindA", QStringLiteral("circle"));
+    ps.set("nodeB", QStringLiteral("圆D")); ps.set("kindB", QStringLiteral("circle"));
+    ps.set("measure", QStringLiteral("distance"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-5.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
+    // 20260905 ZJH 评审 Important 3（Ruling 24）：点在圆内——点A(100,100) 到圆E(105,100,r=20) 的心距
+    // hypot(5,0)=5，点视为半径 0 的圆，distance = 5-0-20 = -15（点在圆内部 15 深）。
+    // 修复前 abs(5-20)=15（正号，读起来像"点在圆外 15 远"，实际是在圆内，符号信息被 abs 吃掉了）
+    putCircle(table, "圆E", 105.0, 100.0, 20.0);
+    ps.set("nodeA", QStringLiteral("点A")); ps.set("kindA", QStringLiteral("circle"));
+    ps.set("nodeB", QStringLiteral("圆E")); ps.set("kindB", QStringLiteral("circle"));
+    ps.set("measure", QStringLiteral("distance"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-15.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
 }

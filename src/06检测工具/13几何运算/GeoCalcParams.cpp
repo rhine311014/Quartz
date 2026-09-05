@@ -25,8 +25,14 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
         v.push_back(ms);
         // 20260905 ZJH 评审已定下的哨兵纪律：varDefault 是哨兵值 ∓1e9 时，varMin/varMax 必须原样等于哨兵值，
         // 不能写成看似"合理"的较小上下界——否则 FlowEngine 两级 validate() 级联会把哨兵静默钳掉（Task 3 的教训）
-        abi::ParamSpec vmin = spec("valueMin", "下限", T::Judge, "判定", P::Double, -1e9); vmin.varMin = -1e9; vmin.varMax = 1e9; vmin.nDecimals = 3; v.push_back(vmin);
-        abi::ParamSpec vmax = spec("valueMax", "上限", T::Judge, "判定", P::Double, 1e9); vmax.varMin = -1e9; vmax.varMax = 1e9; vmax.nDecimals = 3; v.push_back(vmax);
+        abi::ParamSpec vmin = spec("valueMin", "下限", T::Judge, "判定", P::Double, -1e9); vmin.varMin = -1e9; vmin.varMax = 1e9; vmin.nDecimals = 3;
+        // 20260905 ZJH 评审 Important 2（Ruling 23）：intersect（交点）没有标量，这两个参数对它不参与判定——
+        // 提示写进 strTip，避免用户以为给 intersect 设了下限就能卡掉"没求到交点"之类的场景
+        vmin.strTip = QStringLiteral("对交点(intersect)度量无效——交点没有标量，判定只看是否求到交点");
+        v.push_back(vmin);
+        abi::ParamSpec vmax = spec("valueMax", "上限", T::Judge, "判定", P::Double, 1e9); vmax.varMin = -1e9; vmax.varMax = 1e9; vmax.nDecimals = 3;
+        vmax.strTip = QStringLiteral("对交点(intersect)度量无效——交点没有标量，判定只看是否求到交点");
+        v.push_back(vmax);
         return v;
     }();
     return s_vecSpecs;
