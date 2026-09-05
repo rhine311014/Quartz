@@ -21,8 +21,10 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
                               QStringLiteral("Industrial_0-9A-Z_Rej.omc"), QStringLiteral("DotPrint_0-9A-Z_Rej.omc"),
                               QStringLiteral("Document_0-9A-Z_Rej.omc"), QStringLiteral("OCRA_0-9A-Z_Rej.omc"),
                               QStringLiteral("OCRB_0-9A-Z_Rej.omc"), QStringLiteral("Pharma_0-9_Rej.omc")};
+        // 20260905 ZJH 修复轮 1（Ruling 33）：DotPrint 显示文本追加闭运算提示——闭运算默认改成 1×1（恒等）后，
+        // 选点阵字体的人容易漏配 closeWidth/closeHeight，让提示跟着字体名走，选中那一刻就看得到
         font.lstEnumText = {QStringLiteral("通用 数字+大写"), QStringLiteral("通用 纯数字"), QStringLiteral("工业 数字+大写"),
-                             QStringLiteral("点阵 数字+大写"), QStringLiteral("文档 数字+大写"), QStringLiteral("OCR-A"),
+                             QStringLiteral("点阵 数字+大写（配合闭运算 5~9）"), QStringLiteral("文档 数字+大写"), QStringLiteral("OCR-A"),
                              QStringLiteral("OCR-B"), QStringLiteral("医药 纯数字")};
         v.push_back(font);
         // 20260905 ZJH 极性：分割阈值按哪一侧取字符。暗字亮底（如喷码常见）用 dark，亮字暗底用 bright
@@ -39,11 +41,23 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         // Threshold 直接 Connection 会把每个点切成一个独立区域，字符数暴涨、每个碎片单独送分类器全是垃圾结果；
         // 必须先用 ClosingRectangle1 把同一字符内的点粘合成一体。实测：3×3 时示例图 dot_print_01.png 的
         // charCount=136（RED，点被切碎）；7×7 收敛到 charCount=12，与再放大到 9×9 的结果完全一致（说明 7×7 已经
-        // 把点粘合完整，再大没有收益、只会增加相邻字符被错误粘连的风险），默认取 7×7（更大的点距需要现场调大）
-        abi::ParamSpec closeW = spec("closeWidth", "闭运算宽", T::Field, "分割", P::Int, 7); closeW.varMin = 1; closeW.varMax = 50; v.push_back(closeW);
-        abi::ParamSpec closeH = spec("closeHeight", "闭运算高", T::Field, "分割", P::Int, 7); closeH.varMin = 1; closeH.varMax = 50; v.push_back(closeH);
+        // 把点粘合完整，再大没有收益、只会增加相邻字符被错误粘连的风险）。
+        // 20260905 ZJH 修复轮 1（Ruling 33）：默认改成 1×1（恒等闭运算，对连续印刷字体零影响）而不是 7×7——
+        // 7×7 对全部 8 种字体无条件生效，其中 7 种是连续印刷字体，从未验证过闭运算会不会把相邻字符错误粘连；
+        // 与其找一张非点阵图去验证，不如让默认状态什么都不做，点阵/喷码字体现场按需调 5~9
+        abi::ParamSpec closeW = spec("closeWidth", "闭运算宽", T::Field, "分割", P::Int, 1); closeW.varMin = 1; closeW.varMax = 50;
+        closeW.strTip = QStringLiteral("点阵/喷码字体设 5~9 把点连成字符；连续印刷字体保持 1"); v.push_back(closeW);
+        abi::ParamSpec closeH = spec("closeHeight", "闭运算高", T::Field, "分割", P::Int, 1); closeH.varMin = 1; closeH.varMax = 50;
+        closeH.strTip = QStringLiteral("点阵/喷码字体设 5~9 把点连成字符；连续印刷字体保持 1"); v.push_back(closeH);
+        // 20260905 ZJH 修复轮 1（Ruling 32）：ignoreReject 剔除 chr(26) 拒识占位符。HALCON 文档
+        // create_ocr_class_mlp.html 原文："The rejection class is by convention an additional symbol chr(26)"——
+        // 拒识段是"分割出来但不是字符"，混进 text/charCount/confidence 会让追溯工具最核心的用法（拿识别文本去比对
+        // 人类可读的期望值）永远失败，默认剔除。rejectCount 单独出到输出字段，诊断用，不加判定参数（YAGNI）
+        v.push_back(spec("ignoreReject", "忽略拒识段", T::Field, "识别", P::Bool, true));
         // 20260905 ZJH Text 类型不需要 varMin/varMax：比对文本没有范围概念，非空即启用比对
-        v.push_back(spec("expectText", "比对文本", T::Judge, "判定", P::Text, QString()));
+        abi::ParamSpec expectText = spec("expectText", "比对文本", T::Judge, "判定", P::Text, QString());
+        expectText.strTip = QStringLiteral("与剔除拒识段后的识别文本全等比对；关闭『忽略拒识段』后比对原始文本（含占位符）");
+        v.push_back(expectText);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         // 20260905 ZJH charCountMax 默认 1e9，varMax 必须同为 1e9（Task 3 踩过的哨兵钳制坑：默认值必须落在
         // [varMin,varMax] 内，否则 FlowEngine 两级 validate() 会把哨兵钳掉，与一维码/二维码同一纪律）
@@ -70,6 +84,7 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
     m_nCloseWidth = c.value(QStringLiteral("closeWidth")).toInt();
     m_nCloseHeight = c.value(QStringLiteral("closeHeight")).toInt();
+    m_bIgnoreReject = c.value(QStringLiteral("ignoreReject")).toBool();
     m_strExpectText = c.value(QStringLiteral("expectText")).toString();
     m_dCharCountMin = c.value(QStringLiteral("charCountMin")).toDouble();
     m_dCharCountMax = c.value(QStringLiteral("charCountMax")).toDouble();
@@ -88,6 +103,7 @@ void OcrParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("charHeightMax"), m_dCharHeightMax);
     o.insert(QStringLiteral("closeWidth"), m_nCloseWidth);
     o.insert(QStringLiteral("closeHeight"), m_nCloseHeight);
+    o.insert(QStringLiteral("ignoreReject"), m_bIgnoreReject);
     o.insert(QStringLiteral("expectText"), m_strExpectText);
     o.insert(QStringLiteral("charCountMin"), m_dCharCountMin);
     o.insert(QStringLiteral("charCountMax"), m_dCharCountMax);

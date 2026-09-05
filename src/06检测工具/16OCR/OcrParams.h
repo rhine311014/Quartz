@@ -15,9 +15,12 @@ struct OcrRoi {
 // closeWidth/closeHeight 是 TDD 过程中由 RED 驱动出来的补充参数（brief 计划外允许项）：点阵喷码的字符由离散的点
 // 组成，Threshold 直接 Connection 会把每个点切成一个区域，字符数暴涨、每个碎片单独送进分类器全是垃圾识别结果——
 // 必须先用 ClosingRectangle1 把同一字符内的点粘合成一体，核大小因喷码点距不同而异，暴露给现场按实际点距调。
-// 20260905 ZJH 默认值实测依据：示例图 dot_print_01.png 上 3×3 核跑出 charCount=136（RED，点被切碎，
-// 见 task-7-report.md），7×7 收敛到 charCount=12 且与 9×9 结果完全一致（说明 7×7 已经把每个字符内的点粘合
-// 完整，继续加大核没有变化，只会增加相邻字符被错误粘连的风险），故默认取更保守的 7×7
+// 20260905 ZJH 修复轮 1（Ruling 33）：默认改成 1×1（恒等闭运算），不再默认 7×7——7×7 对全部 8 种字体无条件生效，
+// 其中 7 种是连续印刷字体，没验证过粘连风险；1×1 让默认状态对连续印刷字体零影响，点阵/喷码字体现场按需调 5~9
+// （示例图 dot_print_01.png 实测：3×3 跑出 charCount=136，7×7 收敛到 12，与 9×9 结果一致，见 task-7-report.md）
+// 20260905 ZJH 修复轮 1（Ruling 32）：ignoreReject 剔除 chr(26) 拒识占位符——HALCON 文档「按惯例，拒识类别是
+// 额外符号 chr(26)」，追溯工具最核心的用法是拿识别文本去比对人类可读的期望值，混进控制字符会让比对永远失败，
+// 默认剔除；rejectCount 是诊断字段，不加判定参数（YAGNI）
 class OcrParams {
 public:
     static const QVector<abi::ParamSpec>& specs();
@@ -35,6 +38,7 @@ public:
     double  charHeightMax() const { return m_dCharHeightMax; }
     int     closeWidth() const { return m_nCloseWidth; }
     int     closeHeight() const { return m_nCloseHeight; }
+    bool    ignoreReject() const { return m_bIgnoreReject; }
     QString expectText() const { return m_strExpectText; }
     double  charCountMin() const { return m_dCharCountMin; }
     double  charCountMax() const { return m_dCharCountMax; }
@@ -47,7 +51,8 @@ private:
     double  m_dThreshold = 128.0;
     double  m_dCharWidthMin = 3.0, m_dCharWidthMax = 200.0;
     double  m_dCharHeightMin = 5.0, m_dCharHeightMax = 200.0;
-    int     m_nCloseWidth = 7, m_nCloseHeight = 7;
+    int     m_nCloseWidth = 1, m_nCloseHeight = 1;
+    bool    m_bIgnoreReject = true;
     QString m_strExpectText;
     double  m_dCharCountMin = -1e9, m_dCharCountMax = 1e9;
     double  m_dConfidenceMin = 0.5;

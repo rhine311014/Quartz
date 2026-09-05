@@ -1,7 +1,6 @@
 #include "OcrTool.h"
 #include "CheckItem.h"
 #include "Overlay.h"
-#include "PathExpand.h"
 #include <QMetaType>
 #include <QPointF>
 #include <cmath>
@@ -64,7 +63,10 @@ HalconCpp::HRegion roiRegion(const PlacedRoi& p) {
 }
 }
 QVector<abi::FieldDesc> OcrTool::outputFields() const {
+    // 20260905 ZJH 修复轮 1（Ruling 32）：rejectCount 是诊断字段（多少段被判成拒识），不接判定参数——
+    // 现场靠它排查"识别文本比预期短"是不是拒识吃掉了字符，但它本身不该是一条 CheckItem（YAGNI）
     return {field("text", "识别文本", QMetaType::QString), field("confidence", "置信度", QMetaType::Double), field("charCount", "字符数", QMetaType::Double),
+            field("rejectCount", "拒识段数", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
@@ -79,6 +81,9 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
     // 跑完后按分支落成真实值或 NaN
     table.setScalar(ctx.strNode, QStringLiteral("confidence"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("charCount"), {dNaN});
+    // 20260905 ZJH 修复轮 1（Ruling 32）：rejectCount 与 charCount/confidence 同一套两态语义——
+    // 出图（没扫）留 NaN，扫了就是真实值（含 0：没有任何段被判成拒识）
+    table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -88,7 +93,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
         QVector<abi::OverlayItem> ov;
         ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
-        double dCharCount = dNaN, dConfidence = dNaN;   // 出图时留 NaN（没扫）；扫了就落成真实值（含 0/NaN 两态见上）
+        double dCharCount = dNaN, dConfidence = dNaN, dRejectCount = dNaN;   // 出图时留 NaN（没扫）；扫了就落成真实值（含 0/NaN 两态见上）
         QString strText;
         bool bCountOk = false;   // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bConfOk = false;
@@ -97,26 +102,17 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             // 20260905 ZJH .omc 是 MLP 分类器、.occ 是 CNN 分类器，两套算子不通用，按扩展名分派——不做成独立 engine
             // 参数：用户选字体已隐含分类器，再给一个开关只会让两者不一致时行为不可预测（brief Step 5 同一取舍）
             const bool bCnn = m_params.font().endsWith(QStringLiteral(".occ"), Qt::CaseInsensitive);
-            // 20260905 ZJH 读字体（缓存，字体名变了才重读）：控制方已核实块裁定用构造函数+重新赋值，不用成员函数
-            // ReadOcrClassMlp/Cnn——虽然 HOCRMlp.h:141/HOCRCnn.h:139 实际也声明了这两个非静态成员重载（与已核实块
-            // 「成员写法在类 API 里不存在」的说法有偏差，此处按头文件如实记录），但两种写法都能把新读的分类器换到
-            // m_mlp/m_cnn 里，构造函数写法更符合"新对象整体替换"的直觉、也是控制方裁定的写法，故遵照裁定实现
+            // 20260905 ZJH 读字体（缓存，字体名变了才重读）
+            // 20260905 ZJH HALCON 偏差（HOCRMlp.h 确认）：HOCRMlp.h:141/HOCRCnn.h:139 也声明了 ReadOcrClassMlp/Cnn
+            // 非静态成员函数重载（原地改写句柄），构造函数写法同样合法；按裁定用后者（构造函数+整体赋值）
             if (!m_bFontReady || m_strLoadedFont != m_params.font()) {
                 const QString strFont = m_params.font();
                 const std::string strFontStd = strFont.toStdString();
-                try {
-                    // 20260905 ZJH 先试裸文件名：read_ocr_class_mlp/_cnn 文档候选值全是裸名，暗示 HALCON 会自己到
-                    // 安装目录的 ocr/ 下找（控制方已核实块）
-                    if (bCnn) m_cnn = HalconCpp::HOCRCnn(strFontStd.c_str());
-                    else      m_mlp = HalconCpp::HOCRMlp(strFontStd.c_str());
-                } catch (HalconCpp::HException&) {
-                    // 20260905 ZJH 裸名找不到的退路：拼 HALCONROOT/ocr/<name> 绝对路径（控制方已核实块），
-                    // 复用 abi::expandEnv 而不是自己再实现一遍 ${VAR} 展开
-                    const QString strAbs = abi::expandEnv(QStringLiteral("${HALCONROOT}/ocr/") + strFont);
-                    const std::string strAbsStd = strAbs.toStdString();
-                    if (bCnn) m_cnn = HalconCpp::HOCRCnn(strAbsStd.c_str());
-                    else      m_mlp = HalconCpp::HOCRMlp(strAbsStd.c_str());
-                }
+                // 20260905 ZJH 修复轮 1（Ruling 34 Minor）：裸文件名直接命中（实测确认），删掉 HALCONROOT/ocr/<name>
+                // 绝对路径退路——若裸名找不到，HALCON 内部同样要靠 HALCONROOT 环境变量定位该目录，退路会同样失败，
+                // 是一条零覆盖的死代码分支
+                if (bCnn) m_cnn = HalconCpp::HOCRCnn(strFontStd.c_str());
+                else      m_mlp = HalconCpp::HOCRMlp(strFontStd.c_str());
                 m_strLoadedFont = strFont;
                 m_bFontReady = true;
             }
@@ -137,23 +133,49 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                                                   .Connection().SelectShape(htFeatures, "and", htMin, htMax);
             regionChars = regionChars.SortRegion("character", "true", "row");
             const Hlong nChars = regionChars.CountObj();
-            dCharCount = static_cast<double>(nChars);   // 分割不到字符时真实值是 0，不是 NaN（两态之一）
+            // 20260905 ZJH 修复轮 1（Ruling 32）：拒识段判据——HALCON 文档 create_ocr_class_mlp.html 原文
+            // "The rejection class is by convention an additional symbol chr(26)"，逐字符比较类别字符串本身是否
+            // 恰好等于这个控制字符，不猜长度或编码
+            static const QChar skRejectChar(0x1A);
+            Hlong nReject = 0;
+            QString strRaw;    // 全量拼接（含拒识占位符），ignoreReject=false 时用它做 text
+            QString strKept;   // 剔除拒识段后的拼接，ignoreReject=true（默认）时用它做 text
+            double dMinConfAll = 1.0, dMinConfKept = 1.0;
+            bool bHasKept = false;
             if (nChars > 0) {
                 HalconCpp::HTuple htConfidence;
                 // 20260905 ZJH DoOcrMultiClassMlp/Cnn 签名（控制方已核实块，HOCRMlp.h:185 / HOCRCnn.h:93 确认）：
                 // (Character region, Image, Confidence*) → 返回 Class（HTuple of string），逐字符置信度走 Confidence 出参
                 const HalconCpp::HTuple htClass = bCnn ? m_cnn.DoOcrMultiClassCnn(regionChars, roiImg, &htConfidence)
                                                         : m_mlp.DoOcrMultiClassMlp(regionChars, roiImg, &htConfidence);
-                QString strBuilt;
-                double dMinConf = 1.0;
-                // 20260905 ZJH confidence 取全字符最小值，不是平均——一个字识错就该拉低整体，平均值会把它稀释掉
+                // 20260905 ZJH confidence 取最小值，不是平均——一个字识错就该拉低整体，平均值会把它稀释掉。
+                // 拆两套 min：dMinConfAll 含拒识段（ignoreReject=false 用）、dMinConfKept 只算保留下来的真字符
+                // （ignoreReject=true 用，默认）——拒识段的置信度本就没有意义，不该拉低"真正识别到的字符"的置信度
                 for (Hlong i = 0; i < htClass.Length(); ++i) {
-                    strBuilt += QString::fromUtf8(htClass[i].S().Text());
+                    const QString strCh = QString::fromUtf8(htClass[i].S().Text());
                     const double dC = htConfidence[i].D();
-                    if (i == 0 || dC < dMinConf) dMinConf = dC;
+                    strRaw += strCh;
+                    if (i == 0 || dC < dMinConfAll) dMinConfAll = dC;
+                    if (strCh.size() == 1 && strCh.at(0) == skRejectChar) {
+                        ++nReject;
+                    } else {
+                        strKept += strCh;
+                        if (!bHasKept || dC < dMinConfKept) dMinConfKept = dC;
+                        bHasKept = true;
+                    }
                 }
-                strText = strBuilt;
-                dConfidence = dMinConf;
+            }
+            dRejectCount = static_cast<double>(nReject);   // 两态：扫了是真实值（含 0），出图分支在外层保持 NaN
+            if (m_params.ignoreReject()) {
+                dCharCount = static_cast<double>(nChars - nReject);
+                strText = strKept;
+                // 20260905 ZJH 全部字符都被拒识（或本来就没有字符）时没有"保留下来的字符"可量，confidence 留 NaN——
+                // 与「没有数据」同一套两态语义，不是「量出来是 0」
+                dConfidence = bHasKept ? dMinConfKept : dNaN;
+            } else {
+                dCharCount = static_cast<double>(nChars);   // 分割不到字符时真实值是 0，不是 NaN（两态之一）
+                strText = strRaw;
+                dConfidence = (nChars > 0) ? dMinConfAll : dNaN;
             }
             bCountOk = abi::CheckItem::inRange(dCharCount, m_params.charCountMin(), m_params.charCountMax());
             bConfOk = abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
@@ -175,6 +197,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("confidence"), {dConfidence});
         table.setScalar(ctx.strNode, QStringLiteral("charCount"), {dCharCount});
+        table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dRejectCount});
         QVector<abi::CheckItem> items;
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("字符数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("charCount"));

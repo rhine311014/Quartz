@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 22:40 - OCR 修复轮 1：默认剔除拒识段出 rejectCount，闭运算默认惰性
+- **修改文件**: `src/06检测工具/16OCR/OcrParams.h`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrTool.cpp`, `src/tests/TestOcr.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 Ruling 32/33/34 两条 Important + 三条 Minor。**Ruling 32**：新增 Bool 参数 `ignoreReject`（默认 `true`）——追溯工具最核心用法是拿识别文本比对人类可读期望值，而 `chr(26)` 拒识占位符混进去会让比对永远失败（在自己的主用例上就复现）；`true` 时 `text`/`charCount` 剔除拒识段、`confidence` 的 min 不含拒识段，剔除数量出到新字段 `rejectCount`（诊断用，不接判定参数，YAGNI）；`false` 时保留原始行为（三者都含拒识段），`rejectCount` 仍输出（不受 `ignoreReject` 影响，两态语义与 `charCount` 同款：出图 NaN，扫了是真实值含 0）。`expectText`/`font`（DotPrint 显示文本追加提示）加 `strTip`。**Ruling 33**：`closeWidth`/`closeHeight` 默认从 7×7 改成 1×1（恒等闭运算）——7×7 对全部 8 种字体（其中 7 种连续印刷字体）无条件生效但从未验证过粘连风险，1×1 让默认状态对连续印刷字体零影响，点阵/喷码字体现场按需调 5~9（`strTip` 提示）；补一条 `closeWidth=closeHeight=1` 时 `charCount>30` 的区分力回归（对应 RED 阶段实测的 136 量级，锁进回归防止参数失效）。**Minor（Ruling 34）**：删除 `HALCONROOT/ocr/<name>` 绝对路径退路（裸文件名直接命中，退路是零覆盖死代码，删除后一并去掉 `PathExpand.h` 的 include）；`ReadOcrClassMlp/Cnn` 偏差注释改成统一前缀格式。**TDD**：改参数前先跑默认路径 `expectText="0649H0306"` 用例确认在旧实现下失败（RED：`TestOcr.cpp(113): CHECK(ok) is NOT correct`），实现后转 GREEN。实测重新钉死：默认路径 MLP `charCount=9`、`text="0649H0306"`、`rejectCount=3`、`confidence=0.437748`（与含拒识段时完全一样——本图置信度最低的字符本就不是被拒识的那几个）；CNN `charCount=10`、`text="06NWH0306W"`、`rejectCount=2`、`confidence=0.316585`；`ignoreReject=false` 路径的两条旧钉死断言（含 `chr(26)` 的原始文本、`charCount=12`）迁移保留未删除。`-SourceFilter "*TestOcr*"`：`total=1 passed=1 failed=0`；全量连跑 3 遍稳定 `total=178 passed=178 failed=0`
+- **关联功能**: T1 检测算子库 Task 7（OCR）修复轮 1，评审 Ruling 32/33/34
+
 ### 22:08 - OCR 算子：字符分割+MLP/CNN 字体识别，T1 七个检测算子收尾
 - **修改文件**: `src/06检测工具/16OCR/OcrParams.h`（新增）, `src/06检测工具/16OCR/OcrParams.cpp`（新增）, `src/06检测工具/16OCR/OcrTool.h`（新增）, `src/06检测工具/16OCR/OcrTool.cpp`（新增）, `src/06检测工具/16OCR/Plugin.cpp`（新增）, `src/06检测工具/16OCR/CMakeLists.txt`（新增）, `src/06检测工具/CMakeLists.txt`, `src/tests/TestOcr.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增/修改

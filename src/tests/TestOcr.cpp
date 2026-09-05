@@ -2,7 +2,12 @@
 // 闭运算时 Connection 会把喷码的离散点各自切成一个区域，charCount 暴涨——靠 ClosingRectangle1 把点粘成字符修好，
 // 详见 DEVLOG/task-7-report 的 RED 记录）；MLP(.omc)/CNN(.occ) 两个分类器分支都真跑，证明分派不是死代码；
 // 字符数窗口判 NG；比对文本不符判 NG；空白图 charCount=0 判 NG（状态仍 Ok）；ROI 出图 charCount 留 NaN；
-// 平移基准系（Ruling 27）；无输入图 BadInput；load(save()) 恒等
+// 平移基准系（Ruling 27）；无输入图 BadInput；load(save()) 恒等。
+// 修复轮 1（Ruling 32/33）：ignoreReject 默认剔除 chr(26) 拒识段——追溯工具最核心的用法是拿识别文本去比对人类
+// 可读的期望值，混进控制字符会让比对永远失败，默认路径必须能过现场用法（expectText="0649H0306"）；
+// ignoreReject=false 保留原始行为（含拒识段，两个旧钉死断言迁移到这里）；closeWidth/closeHeight 默认改惰性
+// 1×1（对 7 种连续印刷字体零影响），点阵图用例显式设 7×7；补一条 closeWidth=1 时 charCount 远大于真实字符数的
+// 区分力断言，把 RED 机制锁进回归
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
@@ -27,7 +32,7 @@ std::unique_ptr<ITool> loadOcr(ToolRegistry& registry) {
     return registry.create(QStringLiteral("Ocr"));
 }
 }
-TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字符数窗口、比对文本、空白图判NG、无输入图BadInput、load(save())恒等") {
+TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP与CNN两分类器分支、字符数窗口、比对文本、空白图判NG、无输入图BadInput、load(save())恒等") {
     // 20260905 ZJH 示例图缺失要响亮地失败，不能静默跳过——静默跳过等于这条用例常年不跑却一直显示绿
     const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/dot_print_01.png"));
     REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
@@ -41,31 +46,27 @@ TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字�
     table.setImage("图像源", "image", img);
     RunContext rc; rc.pTable = &table;
     ToolContext ctx(rc); ctx.strNode = "识别";
+    const QChar kReject(0x1A);   // 20260905 ZJH HALCON 文档 create_ocr_class_mlp.html："拒识类别按惯例是额外符号 chr(26)"
     ParamSet ps;
     ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
     ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
     ps.set("polarity", QStringLiteral("dark"));
+    // 20260905 ZJH 修复轮 1（Ruling 33）：closeWidth/closeHeight 默认已改成惰性 1×1，点阵图用例必须显式设成
+    // 5~9 才能把点粘成字符——7×7 是实测收敛值（3×3 时 charCount=136，7×7 收敛到与 9×9 一致，见 task-7-report.md）
+    ps.set("closeWidth", 7); ps.set("closeHeight", 7);
     ps.set("charCountMin", 1.0); ps.set("charCountMax", 1e9);
-    // 20260905 ZJH 测试强化（GREEN 之后钉死，Step 6）：实测 confidence=0.437748，收紧到 0.3——比 RED 阶段的宽松值
-    // 0.1 紧得多，又留了足够余量不会被浮点尾数波动误伤
+    // 20260905 ZJH 测试强化（跑通后钉死）：实测剔除拒识段后的 confidence 与含拒识段时完全一样（0.437748/0.316585，
+    // 见下方两处钉死值）——说明本图里置信度最低的字符恰好不是被拒识的那几个，收紧到 0.3（比 RED 阶段宽松值紧、
+    // 又在两个实测值下方留余量）
     ps.set("confidenceMin", 0.3);
     QString strErr;
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
-    const double dCharCountMlp = table.scalar("识别.charCount")[0].toDouble();
-    // 20260905 ZJH 精确断言比非空/宽松区间断言更强：RED 阶段闭运算核不够时 charCount 是 136（3×3）／116（3×3 另一次
-    // 度量误差）——不做闭运算或核太小都会显著偏离这个数；7×7 时与放大到 9×9 结果一致，稳定收敛在 12
-    // （9 个可识别字符 + 3 个字母数字字体无法识别、被 Rej 分类器判为拒识的分隔符/标记，是本图真实的分割结果）
-    CHECK(dCharCountMlp == doctest::Approx(12.0));
-    const QString strTextMlp = table.scalar("识别.text")[0].toString();
-    // 20260905 ZJH 实测钉死：DotPrint_0-9A-Z_Rej.omc 在 dot_print_01.png 上的识别文本是 "06"+拒识+"49H"+拒识+"0306"+拒识
-    // （长度 12，与 charCount 一致）。3 个拒识占位符对应 3 个数字/大写字母之外的分隔符/标记被正确拒识，不是 bug。
-    // kReject=chr(26)（0x1A）不是我们编的：create_ocr_class_mlp.html 原文写明"The rejection class is by convention
-    // an additional symbol chr(26)"——拒识类别本来就是这个控制字符，不是空串，text 字段原样保留（不做静默过滤/丢弃），
-    // 保真优先于好看：过滤掉会让"有字符被拒识"这个信息悄悄消失
-    const QChar kReject(0x1A);
-    const QString strExpectMlp = QStringLiteral("06") + kReject + QStringLiteral("49H") + kReject + QStringLiteral("0306") + kReject;
-    CHECK(strTextMlp == strExpectMlp);
+    // 20260905 ZJH 默认路径（ignoreReject=true）：这就是现场用法——识别文本干净、可以直接跟人类可读的期望值比对。
+    // 实测钉死：charCount=9（12 个分割段 - 3 个被拒识）、text="0649H0306"（不含 chr(26)）、rejectCount=3
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(9.0));
+    CHECK(table.scalar("识别.text")[0].toString() == "0649H0306");
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(3.0));
     const double dConfidenceMlp = table.scalar("识别.confidence")[0].toDouble();
     CHECK(dConfidenceMlp == doctest::Approx(0.437748).epsilon(0.001));
     CHECK(dConfidenceMlp > 0.0);
@@ -74,33 +75,53 @@ TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字�
     CHECK(overlaysFromList(table.scalar("识别.overlay")).size() >= 1);
 
     // 20260905 ZJH .occ 分类器分支：同一张图换成 CNN 字体，证明 DoOcrMultiClassCnn 分支不是死代码。
-    // CNN 用的是通用字体（非点阵专训），对本图的识别结果与 MLP 不同（部分分隔符被误判成字母而不是拒识），
-    // 这恰好证明两条分支真的各自跑了各自的分类器，不是共用一份缓存结果
+    // CNN 用的是通用字体（非点阵专训），把其中 2 个分隔符误判成字母 N/W 而不是拒识（只剩 2 个 rejectCount，
+    // charCount=10），识别结果与 MLP 明显不同，证明两条分支各自真跑了各自的分类器
     ps.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
-    const double dCharCountCnn = table.scalar("识别.charCount")[0].toDouble();
-    CHECK(dCharCountCnn == doctest::Approx(12.0));   // 分割逻辑与字体无关，字符数与 MLP 分支相同
-    const QString strTextCnn = table.scalar("识别.text")[0].toString();
-    // 20260905 ZJH 实测钉死：Universal_0-9A-Z_Rej.occ（通用 CNN，非点阵专训）在同一图上把其中 2 个分隔符误判成
-    // 字母 N/W 而不是拒识，只剩 2 个拒识占位符（"06NW"+拒识+"H"+拒识+"0306W"，长度仍是 12）——与 MLP 的识别结果
-    // 明显不同，证明两条分支真的各自跑了各自的分类器，不是共用一份缓存结果
-    const QString strExpectCnn = QStringLiteral("06NW") + kReject + QStringLiteral("H") + kReject + QStringLiteral("0306W");
-    CHECK(strTextCnn == strExpectCnn);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(10.0));
+    CHECK(table.scalar("识别.text")[0].toString() == "06NWH0306W");
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(2.0));
     const double dConfidenceCnn = table.scalar("识别.confidence")[0].toDouble();
     CHECK(dConfidenceCnn == doctest::Approx(0.316585).epsilon(0.001));
     CHECK(dConfidenceCnn > 0.0);
     CHECK(dConfidenceCnn <= 1.0);
 
-    // 20260905 ZJH 切回 MLP 字体：后续窗口/比对文本/基准系用例都假定 DotPrint
+    // 20260905 ZJH ignoreReject=false 路径：保留原始行为（含拒识段），两条 chr(26) 钉死断言从修复前的默认路径
+    // 迁移到这里（未删除）——charCount 回到 12（分割段总数，不剔除），text 含 chr(26) 占位符，confidence 不变
+    // （拒识段不是本图置信度最低的字符，min 不受影响）。confidenceMin 保持 0.3（两个实测值都在其上方）
     ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
+    ps.set("ignoreReject", false);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(12.0));
+    const QString strExpectMlpRaw = QStringLiteral("06") + kReject + QStringLiteral("49H") + kReject + QStringLiteral("0306") + kReject;
+    CHECK(table.scalar("识别.text")[0].toString() == strExpectMlpRaw);
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(3.0));   // rejectCount 不受 ignoreReject 影响，仍是诊断真值
+    CHECK(table.scalar("识别.confidence")[0].toDouble() == doctest::Approx(0.437748).epsilon(0.001));
+    CHECK(table.scalar("识别.ok")[0].toBool());
+
+    ps.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(12.0));
+    const QString strExpectCnnRaw = QStringLiteral("06NW") + kReject + QStringLiteral("H") + kReject + QStringLiteral("0306W");
+    CHECK(table.scalar("识别.text")[0].toString() == strExpectCnnRaw);
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(2.0));
+    CHECK(table.scalar("识别.confidence")[0].toDouble() == doctest::Approx(0.316585).epsilon(0.001));
+    CHECK(table.scalar("识别.ok")[0].toBool());
+
+    // 20260905 ZJH 复位：切回 MLP 字体、默认 ignoreReject=true，后续窗口/比对文本/基准系/闭运算区分力用例都假定这个状态
+    ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
+    ps.set("ignoreReject", true);
     REQUIRE(pTool->applyParams(ps, &strErr));
 
-    // 20260905 ZJH 字符数窗口收到 [1,1]：实际字符数 > 1，判不合格，状态仍 Ok
+    // 20260905 ZJH 字符数窗口收到 [1,1]：默认路径实际字符数是 9（不再是修复前的 12），仍 > 1，判不合格，状态仍 Ok
     ps.set("charCountMin", 1.0); ps.set("charCountMax", 1.0);
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
-    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(12.0));   // 个数没变，仍是 12，只是撞了上限
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(9.0));   // 个数没变，仍是 9，只是撞了上限
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
     ps.set("charCountMin", 1.0); ps.set("charCountMax", 1e9);
     REQUIRE(pTool->applyParams(ps, &strErr));
@@ -110,7 +131,22 @@ TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字�
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
+
+    // 20260905 ZJH 修复轮 1（Ruling 32）核心用例——现场用法：人类可读的期望文本，默认 ignoreReject=true 时必须能过。
+    // 这条是本次修复要解决的根本问题：追溯工具的比对对象是"0649H0306"这种人写的期望值，不是带控制字符的原始输出
+    ps.set("expectText", QStringLiteral("0649H0306"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.ok")[0].toBool());
+    // 20260905 ZJH 同一期望在 ignoreReject=false 下必须判不合格——原始文本带 chr(26)，跟人类可读期望值对不上，
+    // 这条反向断言证明 ignoreReject 真的在切换比对对象，不是摆设参数
+    ps.set("ignoreReject", false);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
+    // 20260905 ZJH 复位：expectText 清空、ignoreReject 回默认 true，后续基准系/闭运算区分力/空白图用例假定这个状态
     ps.set("expectText", QString());
+    ps.set("ignoreReject", true);
     REQUIRE(pTool->applyParams(ps, &strErr));
 
     // 20260905 ZJH 基准系平移证明 hoBase 生效（Ruling 27：只证明平移，不强制旋转）：从刚识别出的字符外接框
@@ -134,30 +170,47 @@ TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     // 20260905 ZJH 窄框只是把同一批字符往外扩了 20px 余量，分割/识别结果应与整幅 ROI 时完全一致——
     // 精确断言而不是非空断言，才能证明 hoBase 平移后识别到的还是同一批字符，不是随便识别到点什么就算数
-    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(12.0));
-    CHECK(table.scalar("识别.text")[0].toString() == strExpectMlp);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(9.0));
+    CHECK(table.scalar("识别.text")[0].toString() == "0649H0306");
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(3.0));
     CHECK(table.scalar("识别.ok")[0].toBool());
 
-    // 20260905 ZJH 反过来：巨大平移把 ROI 推出图外——业务 NG（状态仍是 Ok），charCount/confidence 这里真正留 NaN
-    // （没扫），与上面「空白图→charCount=0」的分支要分清：出图是「没扫」，扫了没找到是「扫了但没有」，语义不同
+    // 20260905 ZJH 反过来：巨大平移把 ROI 推出图外——业务 NG（状态仍是 Ok），charCount/confidence/rejectCount
+    // 这里真正留 NaN（没扫），与下面「空白图→charCount=0」的分支要分清：出图是「没扫」，扫了没找到是「扫了但没有」
     ctx.hoBase.HomMat2dIdentity();
     ctx.hoBase = ctx.hoBase.HomMat2dTranslate(9000.0, 9000.0);
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(std::isnan(table.scalar("识别.charCount")[0].toDouble()));
     CHECK(std::isnan(table.scalar("识别.confidence")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("识别.rejectCount")[0].toDouble()));
     CHECK(table.scalar("识别.text")[0].toString().isEmpty());
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("识别.overlay")).size() >= 1);   // ROI 框仍照画，只是没有字符外接框
 
-    // 20260905 ZJH 复位基准系与 ROI：后续空白图用例假定 identity
+    // 20260905 ZJH 复位基准系与 ROI：后续闭运算区分力/空白图用例假定 identity + 覆盖整幅
     ctx.hoBase.HomMat2dIdentity();
     ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
     REQUIRE(pTool->applyParams(ps, &strErr));
 
+    // 20260905 ZJH 修复轮 1（Ruling 33）区分力断言：同一张点阵图、同一字体，closeWidth=closeHeight=1（新默认值，
+    // 即"什么都不做"）时字符被切碎，charCount 远大于真实字符数——这条直接对应 RED 阶段实测的 136（3×3 时的量级），
+    // 断言 >30 即可（不抄具体数字，允许 HALCON 版本/环境差异），把"闭运算参数真的在起作用"这个事实锁进回归。
+    // 用 ignoreReject=false 让 charCount 直接等于分割段总数，跟 RED 记录的语义一一对应，不被拒识剔除稀释
+    ps.set("closeWidth", 1); ps.set("closeHeight", 1);
+    ps.set("ignoreReject", false);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() > 30.0);
+    // 20260905 ZJH 复位：闭运算核与 ignoreReject 都回到本用例后续假定的状态
+    ps.set("closeWidth", 7); ps.set("closeHeight", 7);
+    ps.set("ignoreReject", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+
     // 20260905 ZJH 空白图：分割不到字符 → charCount=0（真实值，两态之一）、confidence 留 NaN（没有字符可量，
-    // "没有数据"而非"量出来是0"）、text 空、不通过，状态仍是 Ok（业务 NG 不是设备故障）。
-    // ScaleImage(0.0, 255.0) 用 Mult=0 把 GenImageConst 留下的任意内容强制清成均匀灰度 255——落在默认
-    // polarity=dark/threshold=128 的 [0,128] 分割区间之外，不管 GenImageConst 的原始填充值是什么都保证分割不到前景
+    // "没有数据"而非"量出来是0"）、rejectCount=0（真实值，扫了但没有任何段，自然也没有拒识段）、text 空、
+    // 不通过，状态仍是 Ok（业务 NG 不是设备故障）。ScaleImage(0.0, 255.0) 用 Mult=0 把 GenImageConst 留下的任意
+    // 内容强制清成均匀灰度 255——落在默认 polarity=dark/threshold=128 的 [0,128] 分割区间之外，不管 GenImageConst
+    // 的原始填充值是什么都保证分割不到前景
     HImage blank; blank.GenImageConst("byte", 200, 200); blank = blank.ScaleImage(0.0, 255.0);
     table.setImage("图像源", "image", blank);
     ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
@@ -165,6 +218,7 @@ TEST_CASE("OCR: 点阵喷码示例图识别、MLP与CNN两分类器分支、字�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK(std::isnan(table.scalar("识别.confidence")[0].toDouble()));
+    CHECK(table.scalar("识别.rejectCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK(table.scalar("识别.text")[0].toString().isEmpty());
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
 
