@@ -92,8 +92,11 @@ SoakVerdict soakVerdict(const QVector<SoakSample>& vecSamples, qint64 nMaxAgeLim
     }
     const quint64 nExpiredInc = last.nQueueExpired - first.nQueueExpired;
     const double dExpiredRatio = last.nFrames > 0 ? static_cast<double>(nExpiredInc) / static_cast<double>(last.nFrames) : 0.0;
-    // 20260905 ZJH 总帧为 0 时没有分母，与②同样的道理不能悄悄当 0/0=pass；此时只有 nExpiredInc 本身也是 0
-    // 才说得通（没有帧却有过期帧是自相矛盾的坏数据），否则保守判失败
+    // 20260906 ZJH 修复轮 2（M2）：上一版注释说"不能悄悄当 0/0=pass"，但下面这一行在 nFrames==0 且
+    // nExpiredInc==0 时确实让 bC4Expired 判 true——注释与实现原本对不上。实际口径：总帧为 0 这个异常已经
+    // 由判据②显式判失败（"总帧数为 0：soak 期间没有采集到任何帧"，见上面 bC2 分支），整条 soakVerdict 的
+    // bPass 早就被②拖成假，这里不需要再重复挡一次；④这个子判据只在"没有帧却仍有过期帧计数"这种自相矛盾的
+    // 坏数据时才保守判失败（nExpiredInc != 0 那一支），单纯的"总帧为 0"交给②负责，不是本行的职责
     const bool bC4Expired = last.nFrames > 0 ? dExpiredRatio < 0.001 : (nExpiredInc == 0);
     const bool bC4 = bC4Age && bC4Expired;
     lines << QStringLiteral("④ 帧龄：峰值 %1 us / 上限 %2 us；过期帧：增量 %3 / 总帧 %4 = %5% %6")

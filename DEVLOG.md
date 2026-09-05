@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-09-06]
+
+### 00:28 - S2-b 修复波轮 2：统计状态复位、日志节流加锁、文案与注释
+- **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/StatsPanel.cpp`, `src/10应用/SoakVerdict.cpp`, `src/tests/TestSoakVerdict.cpp`, `src/tests/TestCameraSupervisor.cpp`, `docs/验收记录-S2b.md`, `.superpowers/sdd/2026-09-05-quartz-s2b-supervisor-stats-soak/fix-wave-report.md`
+- **修改类型**: 修改
+- **修改内容**: opus 对昨晚（09-05）终审修复波（`54d8a55`/`b85fe54`）的复审：2 条 Important（本波引入的回归/漏洞）+ 6 条 minor，一次改完，一条新 commit。**I1（回归）**：`attachSupervisor()` 从不复位 `rt.strState`/`rt.nAttempt`——终审 C1 去掉 `isConnected()` 遮蔽后，`rt.strState` 只剩监视器跃迁回调与 `start()` 失败分支两处写；掉线→点「停止」（`Reconnecting` 留在 `m_mapRuntime`，旧监视器随 `stopAll()` 销毁不再发回调）→物理恢复→点「启动」（不重跑 `build()`，新监视器从"当前健康"起步、永不跃迁）这条路径下，`StatsPanel` 会永久显示「离线（重连中）」。修法：`attachSupervisor()` 开头（`start()` 之前）锁 `m_statsMutex` 把每台相机 `strState` 复位 `"Connected"`、`nAttempt` 复位 `0`，`start()` 失败分支（原有代码）仍在此基础上改写成 `"Offline"`。**I2**：`PluginCamera::log()` 的 `LogThrottle` 单线程前提不成立——`HikCamera.cpp:255`（`hikStopGrab` 等 `nInCallback` 归零超时 2000ms 后在**控制线程**打 level 3 Error）与 `HikCamera.cpp:164`（厂商回调线程打 level 2 Warn）可能并发调 `PluginCamera::log()`，`LogThrottle` 内部 `QHash` 的插入/查找无锁并发是数据竞争。修法：`PluginCamera` 加 `QMutex m_logMutex`，`log()` 的 Warn/Error 分支把 `shouldLog()` 调用限定在 `QMutexLocker` 临界区内，`QZ_LOGW`/`QZ_LOGE` 留在锁外。**Minor 六条**：M1（`startAll()` 取锁点仍无超时）按裁定不改代码，只加注释说明可接受原因；M2（`SoakVerdict.cpp` 判据④"总帧为 0"注释与实现不符）改注释为"已由判据②判失败，这里不重复"；M5（`TestSoakVerdict.cpp` 新用例缺失败原因断言）补 `CHECK(r.lstFailures.join(' ').contains("过期"))`；M6（`Offline`/`Reconnecting` 面板文案未区分）`StatsPanel.cpp` 按 `strState=="Offline"` 分支显示「离线（监视器未运行）」，`MainWindow.cpp` 因 `CameraLink` 枚举只有 `Connected`/`Reconnecting` 两个值、`onCameraLinkChanged()` 结构上收不到 `Offline` 通知，改在 `onToggleRun` 启动成功分支现问一次 `collectStats()` 主动挂 `RailBar` 告警；M7（验收记录与报告两处 `--soak 1` 证据数值不一致）本轮重跑一次（帧龄峰值 1462us），同一份输出贴进 `docs/验收记录-S2b.md` 与 `fix-wave-report.md` 两处；M8（`TestCameraSupervisor.cpp` 过期注释"默认 50 fps"）改为"方案下发 30 fps"。**验证**：全量 3 遍 `179 passed 0 failed 1 skipped`（用例数不变，本轮只在既有用例里加断言）；`TestCameraSupervisor`/`TestSoakVerdict` 单独复核 5/5、6/6；构建零警告零错误；无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`；`--soak 1` 重跑 `result=pass`、`EXIT=0`。
+- **关联功能**: S2-b 相机监视与长跑，终审修复波轮 2（opus 复审后的第二轮修复）
+
 ## [2026-09-05]
 
 ### 23:55 - S2-b 终审修复波：统计不摸插件句柄、停机锁超时、告警清除、日志节流、判据④过期口径

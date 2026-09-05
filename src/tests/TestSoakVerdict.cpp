@@ -57,4 +57,8 @@ TEST_CASE("过期帧占比超千分之一判失败") {
     for (int i = 0; i < 60; ++i) v[i].nQueueExpired = 5ull * (i + 1);
     const SoakVerdict r = soakVerdict(v, 500000);
     CHECK_FALSE(r.bPass);
+    // 20260906 ZJH 修复轮 2（M5）：只断言 bPass 为假还不够精确——万一以后有人不小心把这条用例的失败原因
+    // 从"过期帧占比"改错成别的判据，CHECK_FALSE(r.bPass) 照样能过，测不出回归。钉死失败原因文案里含"过期"
+    // 两个字（实际文案见 SoakVerdict.cpp 的 "过期帧占比 %1%（增量 %2 / 总帧 %3）达到或超过 0.1% 阈值"）
+    CHECK(r.lstFailures.join(' ').contains("过期"));
 }

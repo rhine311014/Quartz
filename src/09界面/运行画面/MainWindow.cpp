@@ -612,6 +612,20 @@ void MainWindow::onToggleRun() {
             for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
                 for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
             }
+        } else if (m_fnStats) {
+            // 20260906 ZJH 修复轮 2（M6）：刚成功启动时，若某台相机的监视器线程没能起来（attachSupervisor()
+            // 的 start() 失败分支，见 SolutionAssembler.cpp），rt.strState 会被直接置 "Offline"——但这条路径
+            // 不经过 CameraSupervisor 的状态回调（CameraLink 枚举只有 Connected/Reconnecting 两个值，
+            // "Offline" 根本不在它的类型系统里，onCameraLinkChanged() 永远收不到这个通知），RailBar 对此
+            // 毫无所知，会一直显示正常，操作员完全看不出监视器没在跑。现问一次 provider，把 strState==
+            // "Offline" 的相机对应的每个工位显式挂上告警——这是 RailBar 唯一能得知"监视器没跑"这件事的入口
+            const vision::RuntimeStats stats = m_fnStats();
+            for (const vision::CameraStats& cam : stats.cameras) {
+                if (cam.strState != QStringLiteral("Offline")) continue;
+                const QString strAlarm = QStringLiteral("相机 %1 离线（监视器未运行）").arg(cam.strName);
+                for (const QString& strStation : stats.cameraStations.value(cam.strName))
+                    m_pRail->setStationAlarm(strStation, strAlarm);
+            }
         }
     }
     // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把按钮字样拉回与真实状态一致（比如启动失败后

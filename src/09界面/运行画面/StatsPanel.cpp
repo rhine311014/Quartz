@@ -118,10 +118,15 @@ void StatsPanel::refreshCameras(const QVector<vision::CameraStats>& vecCameras) 
         setSeen.insert(cam.strName);
         QTreeWidgetItem* pInst = findOrCreateChild(m_pCatCameras, cam.strName);
         const bool bOffline = cam.strState != QStringLiteral("Connected");
-        // 20260905 ZJH S2-b 终审修复波（M3）：nAttempt 可能是 0（监视器线程启动失败时直接置 Offline，从未真正
-        // 进过一次重试，见 SolutionAssembler::attachSupervisor()），std::max(1, ...) 兜底显示成"至少第一次"，
-        // 避免印出不通顺的"第 0 次"；正常重试路径 nAttempt 本就从 1 起数，不受影响
-        const QString strOfflineText = QStringLiteral("离线（重连中，第 %1 次）").arg(std::max(1, cam.nAttempt));
+        // 20260906 ZJH 修复轮 2（M6）：Offline（监视器线程没能起来，从未进入过重试循环，见
+        // SolutionAssembler::attachSupervisor() 的 start() 失败分支）与 Reconnecting（正常掉线重试中）文案
+        // 分开——继续统一显示"重连中，第 N 次"会在监视器根本没跑的场景下撒谎：nAttempt 恒为 0（M3 的
+        // std::max(1,...) 只是把"第 0 次"这种不通顺的数字兜成"第 1 次"，并没有说清楚真相是"根本没有监视器
+        // 在重试"），操作员看着"重连中"却永远等不到恢复提示。Reconnecting 分支仍保留 std::max(1, ...) 兜底：
+        // 正常重试路径 nAttempt 本就从 1 起数，这里只是防御性保留，不影响正常显示
+        const QString strOfflineText = cam.strState == QStringLiteral("Offline")
+            ? QStringLiteral("离线（监视器未运行）")
+            : QStringLiteral("离线（重连中，第 %1 次）").arg(std::max(1, cam.nAttempt));
 
         // 20260905 ZJH brief 明文：相机顶层行（这台相机的实例行）与"状态"叶子行都要红字，并显示这句离线文案——
         // 折叠子树时也能一眼看出这台相机有问题，不用展开才看得到

@@ -194,7 +194,8 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
 
     REQUIRE(assembler.startAll(&strErr));
 
-    // 20260905 ZJH 起流后先等到 nFrames >= 3：Fake 相机默认 50 fps（未下发 AcquisitionFrameRate），正常几十
+    // 20260906 ZJH 修复轮 2（M8）：起流后先等到 nFrames >= 3——方案 features 已下发 AcquisitionFrameRate:30
+    // （终审 I3 改的那份，见上面 featJson），open() 步骤③会把它下发给假相机，实际按 30 fps 出帧，正常几十
     // 毫秒内就能等到；3 s 上限只是防慢机器，不是预期耗时
     REQUIRE(waitUntilTrue([&] {
         const RuntimeStats st = assembler.collectStats();

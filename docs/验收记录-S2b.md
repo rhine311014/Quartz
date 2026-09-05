@@ -92,21 +92,21 @@ T6 自身评审另发现的 3 处文字问题（`Ruling 9` 并入本波一起改
 - **②③⑥⑪ 已修/安全删除，不再列入遗留**：② 插件相机 `strModel` 为空——T2 已把 `build()` 时 `getFeature("Model")` 填 `CameraRuntime.strModel` 折进代码；③「相机 %1 不存在」两处重复——T2 已抽 `cameraNotFound()` 折进代码；⑥ `CameraSupervisor.cpp:190` 过期注释——T6 已改写；⑪ `AlarmBridge` 错误早退分支未显式 `setCallback(nullptr)`——终审复核确认 `shutdownFoundation()` 的 join 已经保证安全，是纯防御性缺口，判定不需要代码改动，从遗留移除（②③⑥ 三条此前就已经不在 §6 遗留列表里，这里只是终审确认其去向；⑪ 是本轮唯一实际从列表移除的一条）。
 - **其余保留，标 defer**：§6「遗留」列出的 ⑦⑧⑨⑩⑫⑬⑭⑮⑯⑰⑱ 与 S2-a 复审遗留 M12/M6/I5/S2-a⑯ 均维持原判——本波终审未推翻其中任何一条的既有分诊结论，继续 defer，不在本波处理范围内。
 
-**本波修复后 `--soak 1` 冒烟**（`recipes/soak_fake.json`，验证 I5 判据④新口径与 `expired=` 字段确实生效）：
+**修复轮 2 重跑 `--soak 1` 冒烟**（`recipes/soak_fake.json`，验证 I5 判据④新口径与 `expired=` 字段确实生效；复审 M7 指出本节与 `fix-wave-report.md` §3 此前各贴了一次不同批次的输出——帧龄峰值分别是 1612us/1306us，数值不同是因为两次是独立的两次运行，soak 场景下帧龄峰值本就随线程调度小幅波动，不代表结果不稳定，但两处贴不同批次的输出会让人怀疑数据被篡改，容易误导；本节与 `fix-wave-report.md` §3 现在贴的是同一次运行的同一份输出，往后如再重跑，两处需一并同步替换）：
 
 ```
 soak t=10 frames=299 fps=0.0 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=44 wdAlarms=0
-soak t=20 frames=597 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=0 rssMB=45 wdAlarms=0
+soak t=20 frames=597 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=45 wdAlarms=0
 soak t=30 frames=895 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=45 wdAlarms=0
 soak t=40 frames=1193 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=45 wdAlarms=0
 soak t=50 frames=1491 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=45 wdAlarms=0
 soak t=60 frames=1789 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 expired=0 maxAgeMs=1 rssMB=45 wdAlarms=0
-station 假相机工位 runs=1789 ok=1789 pass=1789 notOk=0 aborted=0 timeouts=0 avgUs=164 pushed=1789 popped=1789 dropped=0 expired=0 peak=1
+station 假相机工位 runs=1789 ok=1789 pass=1789 notOk=0 aborted=0 timeouts=0 avgUs=149 pushed=1789 popped=1789 dropped=0 expired=0 peak=1
 ① 崩溃目录：首=0 末=0 ✓
 ② 池借不到：0 / 总帧 1789 = 0.0000% ✓
 ③ 队列丢弃：前半段增量=0 后半段增量=0 ✓
-④ 帧龄：峰值 1612 us / 上限 500000 us；过期帧：增量 0 / 总帧 1789 = 0.0000% ✓
-⑤ RSS：基准(#1)=45.02MB 末值=45.11MB 增长=0.2184% ✓
+④ 帧龄：峰值 1462 us / 上限 500000 us；过期帧：增量 0 / 总帧 1789 = 0.0000% ✓
+⑤ RSS：基准(#1)=45.06MB 末值=45.13MB 增长=0.1454% ✓
 ⑥ 看门狗 Alarm：末值=0 ✓
 result=pass
 ```

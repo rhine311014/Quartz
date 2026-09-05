@@ -328,6 +328,11 @@ bool SolutionAssembler::startAll(QString* pErr) {
         if (!pRunner->start(pErr)) { stopAll(); return false; }   // 20260905 ZJH 此刻还没碰 m_cameraCtrlMutex，下面 stopAll() 正常加锁不会撞
     }
     {
+        // 20260906 ZJH 修复轮 2（M1，不改，仅注释）：这里仍是无超时的 QMutexLocker，C2 只加固了 stopAll()
+        // 的退出路径（tryLock(3000)），没有把 startAll() 这个入口路径也一并改掉。若监视线程此刻曾经被强杀
+        // 且仍持有这把锁（C2 描述的那种场景），startAll() 会在这里无限等下去——但届时进程状态本就已经不可信
+        // （见 C2 注释：建议重启），startAll() 挂死不是一个需要额外加固的新风险点，用户下一步动作大概率也是
+        // 杀掉进程重来，不值得为这条本就该重启的路径再引入一层 tryLock 的复杂度
         QMutexLocker lock(&m_cameraCtrlMutex);
         // 20260905 ZJH 按名字逐台调 startCameraLocked——不直接用结构化绑定里的 value（unique_ptr<ICamera>），
         // 避免引入一个只在这里用一次的别名；startCameraLocked 自己会按名字再查一次 m_mapCameras，相机数很小，
@@ -356,6 +361,23 @@ void SolutionAssembler::stopAllLocked() {
 }
 
 void SolutionAssembler::attachSupervisor() {
+    // 20260906 ZJH 修复轮 2（I1，回归）：复位每台相机的 rt.strState/rt.nAttempt——本函数每次 startAll()
+    // 成功都会重新调用一次（每次都新建一个 CameraSupervisor，见下面注释），但 m_mapRuntime 本身跨越整个
+    // 装配器生命周期只建一次（build() 时），不会随 stop()/start() 重新初始化。终审 C1 修复之后 collectStats()
+    // 的 strState 只认 rt.strState 这个唯一真相：如果上一轮相机曾经掉线（rt.strState 停在 "Reconnecting"）、
+    // 用户点了「停止」（旧监视器随 stopAll() 销毁，不再发任何回调，rt.strState 原地不动，见 MainWindow::
+    // onToggleRun 的 I2 修复注释——同一个"监视器销毁后不会再有回调"的道理）、相机物理侧其实已经恢复、用户
+    // 再点「启动」——新监视器从"当前健康"起步，checkOne() 从未观察到一次"从连接到断开"的跃迁，
+    // setCameraState() 也就永远不会再被调用，rt.strState 会永久卡在上一轮遗留的 "Reconnecting"，
+    // StatsPanel/RailBar 从此一直显示这台其实健康的相机在掉线重连，且永远等不到恢复。
+    // 修法：每次重新挂监视器之前，先把全部相机的状态乐观复位成 "Connected"（新监视器如果发现相机其实还没
+    // 连上，checkOne() 会在下一次巡检里正常判掉线、重新走一遍 setCameraState()，不会被这里的乐观复位盖住）、
+    // nAttempt 复位成 0（上一轮的重试计数与这一轮无关）；下面 start() 失败分支仍会在这基础上再改写成
+    // "Offline"，两者不冲突，后者晚执行、后者赢
+    {
+        QMutexLocker lock(&m_statsMutex);
+        for (auto& kv : m_mapRuntime) { kv.second.strState = QStringLiteral("Connected"); kv.second.nAttempt = 0; }
+    }
     // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次（见 startAll() 尾部）。每次都新建一个
     // CameraSupervisor——它内部的 WorkerHost 宿主一次性，不能跨 stop()/start() 复用，同 SimCamera::startGrab
     // 每次都新建 WorkerHost 的既有约定

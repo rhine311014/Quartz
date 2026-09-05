@@ -531,18 +531,25 @@ void PluginCamera::log(int nLevel, const char* szMsg) {
     // 文字反复报才算"同一件事"在压，不同文本各自独立计数、互不压制，nLevel 当 shouldLog 的"状态"参数传入——
     // 掉线期间 Warn/Error 交替出现时视为状态变化立即放行，不会被对方的窗口盖住。为真才真正记日志，末尾按
     // LogThrottle 语义追加期间被压的条数（0 条时不追加，不给一句正常日志硬凑一个"抑制 0 条"的空话）
+    // 20260906 ZJH 修复轮 2（I2）：shouldLog() 这一步锁 m_logMutex——回调线程与控制线程（stopGrab 超时告警，
+    // 见 .h m_logMutex 注释）都会调用本函数，QHash 内部操作不是线程安全的。临界区严格只圈住 shouldLog()
+    // 这一次调用，QZ_LOGW/E 留在锁外调用，不把日志子系统的行为引入这把窄锁
     switch (nLevel) {
         case 0: QZ_LOGD(strTag, strText); break;
         case 1: QZ_LOGI(strTag, strText); break;
         case 2: {
             int nSuppressed = 0;
-            if (m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed))
+            bool bShouldLog = false;
+            { QMutexLocker lock(&m_logMutex); bShouldLog = m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed); }
+            if (bShouldLog)
                 QZ_LOGW(strTag, nSuppressed > 0 ? strText + QStringLiteral("（期间抑制 %1 条）").arg(nSuppressed) : strText);
             break;
         }
         default: {
             int nSuppressed = 0;
-            if (m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed))
+            bool bShouldLog = false;
+            { QMutexLocker lock(&m_logMutex); bShouldLog = m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed); }
+            if (bShouldLog)
                 QZ_LOGE(strTag, nSuppressed > 0 ? strText + QStringLiteral("（期间抑制 %1 条）").arg(nSuppressed) : strText);
             break;
         }
