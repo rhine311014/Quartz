@@ -23,3 +23,5 @@ add_dependencies(quartz_tests quartz_tool_fitline)
 add_dependencies(quartz_tests quartz_tool_geocalc)
 # 20260905 ZJH 一维码落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_barcode)
+# 20260905 ZJH 二维码落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_datacode)

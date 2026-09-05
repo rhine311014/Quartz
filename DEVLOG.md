@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 21:12 - T1 Task 6：二维码算子 quartz_tool_datacode，类型切换重建句柄
+- **修改文件**: `src/06检测工具/15二维码/DataCodeParams.h`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.h`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/15二维码/Plugin.cpp`, `src/06检测工具/15二维码/CMakeLists.txt`, `src/06检测工具/CMakeLists.txt`, `src/tests/TestDataCode.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增（含三处 CMakeLists 接线）
+- **修改内容**: 新增第二个追溯类算子「二维码」（`HDataCode2D`）。输出字段与一维码逐一同名（`text`/`texts`/`codeType`/`count`+`ok`/`items`/`overlay`）。核心差异：`codeType`（符号类型）在 `CreateDataCode2dModel` 建模时定死，运行时改参数换不了，缓存 `m_strModelType` 与当前参数比对，不一致才重建句柄；`codeType` 没有 `auto`，输出直接回显参数（对着 `get_data_code_2d_results.html` 核实结果名里没有 `symbol_type`）。HALCON 签名先读 `HDataCode2D.h` 核实：`SetDataCode2dParam` 的 `char*` 重载只接字符串对，数值参数 `timeout` 走 `HTuple` 重载；`FindDataCode2d` 返回 `HXLDCont`（不是一维码的 `HRegion`），轮廓用 `GetContourXld`。发现并修正 brief 示意代码两处经文档/实测双重确认的缺陷：① `polarity="any"` 时跳过下发——`default_parameters` 复位后 standard 档的隐式默认是 `dark_on_light` 而非 `any`（`set_data_code_2d_param.html` 原文核实），照抄会导致面板显示与实际解码行为不一致，改为无条件下发；② `FindDataCode2d` 传空 `GenParamName/GenParamValue`——`find_data_code_2d.html`「Functionality of the symbol search」明确「不指定 `stop_after_result_num` 时找到第 1 个即停」，双码用例实测 RED（count 恒为 1），照抄会让 Step 2 自己要求的 `texts` 多码用例失真，改为显式传 `stop_after_result_num=1000`（与 countMax 判定阈值解耦，保证 `count` 反映物理真实数量而非被判定阈值提前截断）。测试完整转写自 `TestBarCode.cpp`，额外补类型切换重建句柄用例（切 QR Code 读 DataMatrix 图应得 0，切回后再读应 ≥1）与多码 `texts` 用例（`TileImagesOffset` 上下拼接）；钉死解码码文 `"T249A601\r\n1082"`（HALCON 自带 `ecc200_cpu_001.png`，中间是实测确认的 CR+LF）。RED：先漏 `lstEnumText`/`lstEnumValue` 类型不匹配致编译失败（C2679），修复后跑出 4 处断言失败（解码字符串占位符错误 + 多码 count=1 非 2），逐一定位修复后 GREEN。`-SourceFilter "*TestDataCode*"`：`RESULT total=1 passed=1 failed=0`（58 项断言）连跑 3 遍稳定；全量连跑 3 遍稳定 `RESULT total=171 passed=171 failed=0`（2033 项断言）
+- **关联功能**: T1 工具库 Task 6（追溯类第二个算子，二维码识别）
+
 ### 21:02 - S2-b Task 4：StatsPanel 统计面板与相机离线/看门狗/超时界面标红
 - **修改文件**: `src/09界面/运行画面/StatsPanel.h`（新增）, `src/09界面/运行画面/StatsPanel.cpp`（新增）, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/MainWindow.h`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`
 - **修改类型**: 新增/修改
