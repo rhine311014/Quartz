@@ -1990,7 +1990,7 @@ git diff --staged --stat
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C3、C5、C6、C7、C8；ROI 只有 `rect1`，变换同任务 5。
-- Produces: `Ocr.text`（识别文本）、`Ocr.confidence`（全字符最小置信度）、`Ocr.charCount`（double）、`Ocr.ok` `Ocr.items` `Ocr.overlay`。
+- Produces: `Ocr.text`（识别文本）、`Ocr.confidence`（全字符最小置信度）、`Ocr.charCount`（double）、`Ocr.rejectCount`（double，被剔除的拒识段数，Ruling 32）、`Ocr.ok` `Ocr.items` `Ocr.overlay`。
 
 **参数表**：
 
@@ -2000,6 +2000,9 @@ git diff --staged --stat
 | `font` | 字体 | Field | 识别 | Enum | `Universal_0-9A-Z_Rej.occ` | 见下表 |
 | `polarity` | 字符极性 | Field | 分割 | Enum | `dark` | 暗字`dark`/亮字`bright` |
 | `threshold` | 分割阈值 | Field | 分割 | Double | 128 | 0/255 |
+| `closeWidth` | 闭运算核宽 | Field | 分割 | Int | **1** | 1/50 | 点阵/喷码字体设 5~9 把点连成字符；连续印刷字体保持 1（惰性），Ruling 33 |
+| `closeHeight` | 闭运算核高 | Field | 分割 | Int | **1** | 1/50 | 同上 |
+| `ignoreReject` | 忽略拒识段 | Field | 识别 | Bool | true | — | reject 占位符 `chr(26)` 按分类器语义是「分割出但不是字符」：为 true 时从 `text`/`charCount` 剔除、不参与 `confidence` 的 min，数量出 `rejectCount`；为 false 保留原始串，Ruling 32 |
 | `charWidthMin` | 字符最小宽 | Field | 分割 | Double | 3 | 1/500 |
 | `charWidthMax` | 字符最大宽 | Field | 分割 | Double | 200 | 1/500 |
 | `charHeightMin` | 字符最小高 | Field | 分割 | Double | 5 | 1/500 |
@@ -2080,7 +2083,7 @@ CHECK(table.scalar("识别.ok")[0].toBool());
 
 并逐条写出：字符数窗口收到 `[1,1]` 判不合格；`expectText` 给必然不符的值判不合格；空白图 `charCount=0`、`text` 空、不通过且状态 `Ok`；无输入图 `BadInput` 且 `strError` 含 `图像源.image`；`load(save())` 恒等。
 
-**关于分割参数**：点阵喷码的字符是断开的点，`connection` 会把每个点切成一个区域。**先用 `HRegion::Dilation` 或 `closing_rectangle1` 把点连成字符再 `connection`**——这一步的必要性在 RED 阶段就会暴露（`charCount` 会大得离谱）。发现后在 `run()` 里补上形态学闭运算，并加一个 `closeWidth`/`closeHeight` 参数（默认 3×3）暴露给现场。**这是允许的计划外补充**，因为它是 TDD 过程中由失败驱动发现的真实需求，不是范围扩张；补完在报告里说明。
+**关于分割参数**：点阵喷码的字符是断开的点，`connection` 会把每个点切成一个区域。**先用 `HRegion::Dilation` 或 `closing_rectangle1` 把点连成字符再 `connection`**——这一步的必要性在 RED 阶段就会暴露（`charCount` 会大得离谱）。发现后在 `run()` 里补上形态学闭运算，并加一个 `closeWidth`/`closeHeight` 参数暴露给现场（**默认 1×1 惰性**，7/8 的连续印刷字体默认零影响；点阵用例显式设 7，并加一条 close=1 时 charCount 远大于期望的区分力断言，Ruling 33）。**这是允许的计划外补充**，因为它是 TDD 过程中由失败驱动发现的真实需求，不是范围扩张；补完在报告里说明。
 
 **测试强化（GREEN 之后必做）**：跑通后把实际识别出的文本与实测置信度记下来，把非空断言升级成精确断言、把 `confidenceMin` 收紧到实测值下方一点。
 

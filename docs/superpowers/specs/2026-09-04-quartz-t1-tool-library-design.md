@@ -171,9 +171,9 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
   - `.omc` → `HOCRMlp::ReadOcrClassMlp` + `DoOcrMultiClassMlp`
   - `.occ` → `HOCRCnn::ReadOcrClassCnn` + `DoOcrMultiClassCnn`（`Universal_*` 系列是 CNN 字体，工业场景通用性最好）
   两条分支只差类与算子名，字体名由参数给出，HALCON 自己在安装目录下找文件，不需要工具拼绝对路径。
-- **参数**：字体枚举、极性、字符宽高与面积的上下限（分割用）、期望字符数、比对文本（可选）、置信度下限。
+- **参数**：字体枚举、极性、字符宽高与面积的上下限（分割用）、闭运算核宽/高（默认 1 惰性，点阵字体设 5~9，Ruling 33）、忽略拒识段 `ignoreReject`（默认 true，Ruling 32）、期望字符数、比对文本（可选）、置信度下限。
 - **可用字体**（`$HALCONROOT/ocr/`，实测 26.05 装机自带）：Document、DotPrint、Industrial、OCRA、OCRB、Pharma、SEMI、HandWritten（`.omc`）；Universal（`.occ`）。各带 `_0-9`、`_0-9A-Z`、`_A-Z+`、`_Rej`/`_NoRej` 变体。
-- **输出**：`text`、`confidence`（全字符最小置信度）、`charCount`。
+- **输出**：`text`、`confidence`（全字符最小置信度）、`charCount`、`rejectCount`。默认剔除 reject 占位符 `chr(26)`（分类器语义为「分割出但不是字符」），否则点阵码的期望文本永远比不上识别串。
 - **判定**：`charCount` 等于期望数、`confidence` 过下限；若填了比对文本再加相等判定。
 - **不做 Deep OCR**：`HDlModelOcr` 与 `pretrained_deep_ocr_detection/recognition.hdl` 装机就有，但它要 DL 运行时、首次加载慢、CPU 推理每帧几十到上百毫秒。T1 的前提是与 S6 完全解耦（D-T1-3），所以 v1 只做经典 OCR。等 S6 的 DL 引擎落地后，本工具加一个 `engine` 参数即可平滑升级，届时旧方案因参数有默认值而向后兼容。**现在加这个开关属于 YAGNI**。
 
