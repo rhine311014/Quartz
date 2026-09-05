@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 19:30 - T1 Task 4 修复轮 2：intersect 的 value 改为交点个数
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/tests/TestGeoCalc.cpp`
+- **修改类型**: 修改
+- **修改内容**: 修复轮 1 报告里记的顾虑（`CheckItemPanel.cpp:66-70` 的 `bRowFail = !item.bOk || bNanValue`）被控制方核实属实——那是有意的安全网（"NaN 永远不能显示绿"，即使上游漏判界面也不把量不出来的行画成合格），不该为 `intersect` 削弱它，要改的是 `intersect` 自己（**Ruling 26**，修正 Ruling 23 的后半段）。`intersect` 的 `value` 从"恒为 NaN"改成"交点个数"：求到交点 `value=1.0`（line×line 只有 0/1 个交点），平行或上游 NaN 时仍是 NaN（不变）。选 1.0 而不是继续 0.0 的原因是"交点个数"这个语义站得住、不会被误读成一次真实的零值测量；选 1.0 而不是 NaN 的原因是满足 `CheckItemPanel` 的不变量——`ok=true` 时 `value` 不能是 NaN，否则面板会把成功的交点显示成"不合格"。`ok` 依然只看 `lineIntersection()` 的返回值，不经过 `inRange`；`valueMin`/`valueMax` 依然不参与 `intersect` 的判定；`CheckItem.strName` 从「交点」改成「交点个数」（跟数字对得上）。`CheckItemPanel.cpp` 本身未改动（不在本任务范围，且那条 NaN 强制标红规则是对的）。**TDD**：先把测试断言改成 `Approx(1.0)`、临时注释掉代码里的 `dValue=1.0` 赋值制造 RED——实测 `TestGeoCalc.cpp(124)`/`(197)` 两处 `CHECK(nan==Approx(1))` 失败；恢复赋值后转 GREEN。分文件 `-SourceFilter "*TestGeoCalc*"`：`RESULT total=2 passed=2 failed=0`（110 项断言，数量不变，只是断言内容换了）；全量连跑 3 遍 `RESULT total=167 passed=167 failed=0`；`quartz_tool_geocalc` 独立清空中间产物（`GeoCalcTool.obj`/`GeoCalcParams.obj`/DLL）重编零警告
+- **关联功能**: T1 工具库补齐 Task 4（几何运算）评审修复轮 2
+
 ### 19:19 - T1 Task 4 修复轮 1：intersect 判定解耦、NaN 落无解分支、圆圆改带符号距离
 - **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/06检测工具/13几何运算/GeoCalcParams.cpp`, `src/tests/TestGeoCalc.cpp`
 - **修改类型**: 修改

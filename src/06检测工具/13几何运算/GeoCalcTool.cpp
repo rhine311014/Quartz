@@ -179,13 +179,16 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             double dIR = dNaN, dIC = dNaN;
             bFoundIntersect = lineIntersection(a, b, &dIR, &dIC);
             if (bFoundIntersect) { dRow = dIR; dCol = dIC; }
-            // 20260905 ZJH 评审 Important 2（Ruling 23，撤销此前 Ruling 19 的 value=0.0 权宜）：intersect 是
-            // 点度量，没有标量——dValue 恒为 NaN，成功也是 NaN，不像其它度量那样有一个"量出来的数"。
-            // 这里不把 dValue 设成 0.0 的原因：0.0 会被 CheckItemPanel 之类的界面当成"真实测出一个零值"显示，
-            // 操作员会误读；而且 dValue 一旦参与下面通用的 inRange(dValue, valueMin, valueMax)，用户只要把
-            // valueMin 设成任何 >0 的数，intersect 就会永远判 NG 且没有任何提示——这是本条评审要解决的真问题。
-            // 判定不走 inRange，直接用 bFoundIntersect 当 ok（见下面 CheckItem 构造那段的专属分支），
-            // valueMin/valueMax 对 intersect 完全不参与判定，哨兵 ∓1e9 也好、随便填个 1.0 也好，结果不受影响
+            // 20260905 ZJH 评审 Ruling 26（修正 Important 2/Ruling 23 的后半段）：dValue 不能恒为 NaN——
+            // `src/09界面/运行画面/CheckItemPanel.cpp` 的 `bRowFail = !item.bOk || bNanValue` 是有意的交叉
+            // 验证不变量（"NaN 永远不能显示绿"，即使上游漏判也不让量不出来的行画成合格），这是工厂 HMI 的
+            // 安全网，不该为了 intersect 一个算子削弱它——若 dValue 恒 NaN，成功求到交点时面板会因为
+            // bNanValue=true 强制显示"不合格"，跟 ok=true 自相矛盾。改成：求到交点 dValue=1.0（「交点
+            // 个数」——line×line 只有 0 或 1 个交点，1.0 既不是 NaN（面板不会强制标红）也不是 0.0
+            // （不会被误读成"量出来的真实值是零"）；平行或上游 NaN 时 dValue 保持默认的 dNaN 不变（面板
+            // 正确标红，跟 ok=false 一致）。ok 依然只看 bFoundIntersect，不经过 inRange，valueMin/valueMax
+            // 依然不参与 intersect 的判定——Ruling 23 关于"判定与上下限解耦"的部分不变，只有 value 的取值改了
+            if (bFoundIntersect) dValue = 1.0;
         }
     } else if (strM == QStringLiteral("signed")) {
         if (b.strKind != QStringLiteral("line") || a.strKind == QStringLiteral("line")) return typeErr("point/circle", "line");
@@ -259,11 +262,14 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
     table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});
     abi::CheckItem item;
-    // 20260905 ZJH 评审 Important 2（Ruling 23）：intersect 的 CheckItem 单独处理——名字改「交点」
-    // （不再是笼统的「度量」，交点没有标量，叫「度量」会让人以为 dValue 那栏有意义）；dMin/dMax 固定用
-    // 哨兵 ∓1e9（无论用户在 valueMin/valueMax 里填了什么，intersect 不看这两个参数，界面按 unlimited()
-    // 识别哨兵会显示"不限"，不会把用户填的无关数字晃给操作员看，见 CheckItemPanel.cpp 的 unlimited() 用法）
-    item.strName = bIsIntersect ? QStringLiteral("交点") : QStringLiteral("度量");
+    // 20260905 ZJH 评审 Important 2（Ruling 23）+ Ruling 26：intersect 的 CheckItem 单独处理——名字改
+    // 「交点个数」（不再是笼统的「度量」，也不是 Ruling 23 最初定的「交点」；dValue 现在真的是个数
+    // ——见上面 intersect 分支 dValue=1.0 的注释，Ruling 26——叫「交点个数」跟这个数字对得上，操作员
+    // 在检查项面板里看到"交点个数 1.000/ok=绿"或"交点个数 —（NaN）/ok=红"都读得懂，不会误读成零值测量）。
+    // dMin/dMax 固定用哨兵 ∓1e9（无论用户在 valueMin/valueMax 里填了什么，intersect 不看这两个参数，
+    // 界面按 unlimited() 识别哨兵会显示"不限"，不会把用户填的无关数字晃给操作员看，见 CheckItemPanel.cpp
+    // 的 unlimited() 用法）
+    item.strName = bIsIntersect ? QStringLiteral("交点个数") : QStringLiteral("度量");
     item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
     item.dValue = dValue;
     item.dMin = bIsIntersect ? -1e9 : m_params.valueMin();
