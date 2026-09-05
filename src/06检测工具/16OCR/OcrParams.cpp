@@ -1,0 +1,97 @@
+#include "OcrParams.h"
+#include <QVariantMap>
+namespace quartz::tools {
+namespace {
+abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
+    abi::ParamSpec s; s.strKey = QLatin1String(szKey); s.strLabel = QString::fromUtf8(szLabel); s.tier = tier; s.strGroup = QString::fromUtf8(szGroup); s.type = type; s.varDefault = varDefault; return s;
+}
+}
+const QVector<abi::ParamSpec>& OcrParams::specs() {
+    static const QVector<abi::ParamSpec> s_vecSpecs = [] {
+        using T = abi::ParamTier; using P = abi::ParamType;
+        QVector<abi::ParamSpec> v;
+        // 20260905 ZJH ROI 只有 rect1 一种形状：不设「shape」切换参数，唯一的 Roi 参数自己声明形状即可（与一维码/二维码同款）
+        abi::ParamSpec roi = spec("roi", "识别区域", T::Field, "区域", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 479.0}, {"c2", 639.0}});
+        roi.lstEnumText = {QStringLiteral("rect1")};
+        v.push_back(roi);
+        // 20260905 ZJH 字体枚举：HALCON 26.05 装机自带（$HALCONROOT/ocr/），.omc 是 MLP 分类器、.occ 是 CNN 分类器。
+        // 不做独立的 engine 参数——选字体已隐含分类器（brief 顶部核实块 + Step 5 分派注释同一取舍）
+        abi::ParamSpec font = spec("font", "字体", T::Field, "识别", P::Enum, QStringLiteral("Universal_0-9A-Z_Rej.occ"));
+        font.lstEnumValue = {QStringLiteral("Universal_0-9A-Z_Rej.occ"), QStringLiteral("Universal_0-9_Rej.occ"),
+                              QStringLiteral("Industrial_0-9A-Z_Rej.omc"), QStringLiteral("DotPrint_0-9A-Z_Rej.omc"),
+                              QStringLiteral("Document_0-9A-Z_Rej.omc"), QStringLiteral("OCRA_0-9A-Z_Rej.omc"),
+                              QStringLiteral("OCRB_0-9A-Z_Rej.omc"), QStringLiteral("Pharma_0-9_Rej.omc")};
+        font.lstEnumText = {QStringLiteral("通用 数字+大写"), QStringLiteral("通用 纯数字"), QStringLiteral("工业 数字+大写"),
+                             QStringLiteral("点阵 数字+大写"), QStringLiteral("文档 数字+大写"), QStringLiteral("OCR-A"),
+                             QStringLiteral("OCR-B"), QStringLiteral("医药 纯数字")};
+        v.push_back(font);
+        // 20260905 ZJH 极性：分割阈值按哪一侧取字符。暗字亮底（如喷码常见）用 dark，亮字暗底用 bright
+        abi::ParamSpec polarity = spec("polarity", "字符极性", T::Field, "分割", P::Enum, QStringLiteral("dark"));
+        polarity.lstEnumValue = {QStringLiteral("dark"), QStringLiteral("bright")};
+        polarity.lstEnumText = {QStringLiteral("暗字"), QStringLiteral("亮字")};
+        v.push_back(polarity);
+        abi::ParamSpec threshold = spec("threshold", "分割阈值", T::Field, "分割", P::Double, 128.0); threshold.varMin = 0.0; threshold.varMax = 255.0; v.push_back(threshold);
+        abi::ParamSpec cwMin = spec("charWidthMin", "字符最小宽", T::Field, "分割", P::Double, 3.0); cwMin.varMin = 1.0; cwMin.varMax = 500.0; v.push_back(cwMin);
+        abi::ParamSpec cwMax = spec("charWidthMax", "字符最大宽", T::Field, "分割", P::Double, 200.0); cwMax.varMin = 1.0; cwMax.varMax = 500.0; v.push_back(cwMax);
+        abi::ParamSpec chMin = spec("charHeightMin", "字符最小高", T::Field, "分割", P::Double, 5.0); chMin.varMin = 1.0; chMin.varMax = 500.0; v.push_back(chMin);
+        abi::ParamSpec chMax = spec("charHeightMax", "字符最大高", T::Field, "分割", P::Double, 200.0); chMax.varMin = 1.0; chMax.varMax = 500.0; v.push_back(chMax);
+        // 20260905 ZJH closeWidth/closeHeight：计划外补充（TDD RED 驱动，brief 已预先授权）。点阵喷码的字符由离散的点组成，
+        // Threshold 直接 Connection 会把每个点切成一个独立区域，字符数暴涨、每个碎片单独送分类器全是垃圾结果；
+        // 必须先用 ClosingRectangle1 把同一字符内的点粘合成一体。实测：3×3 时示例图 dot_print_01.png 的
+        // charCount=136（RED，点被切碎）；7×7 收敛到 charCount=12，与再放大到 9×9 的结果完全一致（说明 7×7 已经
+        // 把点粘合完整，再大没有收益、只会增加相邻字符被错误粘连的风险），默认取 7×7（更大的点距需要现场调大）
+        abi::ParamSpec closeW = spec("closeWidth", "闭运算宽", T::Field, "分割", P::Int, 7); closeW.varMin = 1; closeW.varMax = 50; v.push_back(closeW);
+        abi::ParamSpec closeH = spec("closeHeight", "闭运算高", T::Field, "分割", P::Int, 7); closeH.varMin = 1; closeH.varMax = 50; v.push_back(closeH);
+        // 20260905 ZJH Text 类型不需要 varMin/varMax：比对文本没有范围概念，非空即启用比对
+        v.push_back(spec("expectText", "比对文本", T::Judge, "判定", P::Text, QString()));
+        v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        // 20260905 ZJH charCountMax 默认 1e9，varMax 必须同为 1e9（Task 3 踩过的哨兵钳制坑：默认值必须落在
+        // [varMin,varMax] 内，否则 FlowEngine 两级 validate() 会把哨兵钳掉，与一维码/二维码同一纪律）
+        abi::ParamSpec ccMin = spec("charCountMin", "字符数下限", T::Judge, "判定", P::Double, -1e9); ccMin.varMin = -1e9; ccMin.varMax = 1e9; v.push_back(ccMin);
+        abi::ParamSpec ccMax = spec("charCountMax", "字符数上限", T::Judge, "判定", P::Double, 1e9); ccMax.varMin = -1e9; ccMax.varMax = 1e9; v.push_back(ccMax);
+        abi::ParamSpec confMin = spec("confidenceMin", "置信度下限", T::Judge, "判定", P::Double, 0.5); confMin.varMin = 0.0; confMin.varMax = 1.0; v.push_back(confMin);
+        return v;
+    }();
+    return s_vecSpecs;
+}
+bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
+    abi::ParamSet c = params;
+    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
+    const QVariantMap roi = c.value(QStringLiteral("roi")).toMap();
+    m_roi.dR1 = roi.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = roi.value(QStringLiteral("c1")).toDouble();
+    m_roi.dR2 = roi.value(QStringLiteral("r2")).toDouble(); m_roi.dC2 = roi.value(QStringLiteral("c2")).toDouble();
+    m_strFont = c.value(QStringLiteral("font")).toString();
+    m_strPolarity = c.value(QStringLiteral("polarity")).toString();
+    m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
+    m_dCharWidthMin = c.value(QStringLiteral("charWidthMin")).toDouble();
+    m_dCharWidthMax = c.value(QStringLiteral("charWidthMax")).toDouble();
+    m_dCharHeightMin = c.value(QStringLiteral("charHeightMin")).toDouble();
+    m_dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
+    m_nCloseWidth = c.value(QStringLiteral("closeWidth")).toInt();
+    m_nCloseHeight = c.value(QStringLiteral("closeHeight")).toInt();
+    m_strExpectText = c.value(QStringLiteral("expectText")).toString();
+    m_dCharCountMin = c.value(QStringLiteral("charCountMin")).toDouble();
+    m_dCharCountMax = c.value(QStringLiteral("charCountMax")).toDouble();
+    m_dConfidenceMin = c.value(QStringLiteral("confidenceMin")).toDouble();
+    return true;
+}
+void OcrParams::toJson(QJsonObject& o) const {
+    o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
+    o.insert(QStringLiteral("roi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
+    o.insert(QStringLiteral("font"), m_strFont);
+    o.insert(QStringLiteral("polarity"), m_strPolarity);
+    o.insert(QStringLiteral("threshold"), m_dThreshold);
+    o.insert(QStringLiteral("charWidthMin"), m_dCharWidthMin);
+    o.insert(QStringLiteral("charWidthMax"), m_dCharWidthMax);
+    o.insert(QStringLiteral("charHeightMin"), m_dCharHeightMin);
+    o.insert(QStringLiteral("charHeightMax"), m_dCharHeightMax);
+    o.insert(QStringLiteral("closeWidth"), m_nCloseWidth);
+    o.insert(QStringLiteral("closeHeight"), m_nCloseHeight);
+    o.insert(QStringLiteral("expectText"), m_strExpectText);
+    o.insert(QStringLiteral("charCountMin"), m_dCharCountMin);
+    o.insert(QStringLiteral("charCountMax"), m_dCharCountMax);
+    o.insert(QStringLiteral("confidenceMin"), m_dConfidenceMin);
+}
+void OcrParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
+}

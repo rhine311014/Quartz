@@ -25,3 +25,5 @@ add_dependencies(quartz_tests quartz_tool_geocalc)
 add_dependencies(quartz_tests quartz_tool_barcode)
 # 20260905 ZJH 二维码落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_datacode)
+# 20260905 ZJH OCR 落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_ocr)
