@@ -31,6 +31,11 @@ public:
     // 节点（同名键场景下还能通过校验，静默毁配方）；锁上之后本类把选中行原地退回去、不改 m_strStation/
     // m_strNode、不发 stationSelected/nodeSelected，只发一条 selectionRefused 让窗口去解释原因
     void setSelectionLocked(bool bLocked) { m_bSelectionLocked = bLocked; }
+    // 20260905 ZJH S2-b Task 4：工位告警标红。空串 strText 清除告警；非空则该工位在窄栏里画红底白字「!」，
+    // tooltip 给出原因（沿用 QListWidgetItem::setToolTip 这套 RailBar 现成的提示机制，不必另外接 event()）。
+    // 优先级高于 bLastOk 那套判定颜色——不管这一条记录本身是不是"通过"，只要工位挂着告警（相机离线/看门狗
+    // 静默），窄栏就该继续显示红底感叹号，不能被下一条正常记录悄悄盖掉（setStationState 内部会检查这个表）
+    void setStationAlarm(const QString& strStation, const QString& strText);
 
 signals:
     void stationSelected(const QString& strStation);                          // 20260904 ZJH 点工位：叠加显示全部节点
@@ -46,6 +51,15 @@ private:
     // 没有历史；不跟"上一次收到的快照"比对增量，这条着色规则根本算不出来。补一个私有成员记住每工位最近一次的快照
     QMap<QString, StationCounters> m_mapPrevCounters;
     bool         m_bSelectionLocked = false;   // 20260904 ZJH 真 = 正在图上编辑 ROI，拒绝一切用户发起的选中变化
+    // 20260905 ZJH S2-b Task 4：告警文本缓存。键不存在或值空串 = 该工位当前无告警。相机离线时这个工位往往
+    // 根本没有新记录进来（帧流本身就断了），setStationAlarm 解除告警必须能立刻复原正常配色，不能靠"等下一条
+    // onFlushed"——那一条可能永远不来
+    QMap<QString, QString> m_mapAlarm;
+    // 20260905 ZJH 配合上面：setStationState 每次都把这一轮的 bLastOk 存一份，供 setStationAlarm 解除告警时
+    // 复原灰/绿/红三档配色用；不追求连"刚超时/中止"的黄色瞬时态也一并复原——那本是"最近发生过一次"的提示，
+    // 告警解除时（往往是重连成功之后好一会儿）多半早已时过境迁，复原成更晚近的绿/红反而更准确，没必要为这个
+    // 次要细节再多存一份历史快照
+    QMap<QString, bool>    m_mapLastOk;
 };
 
 }

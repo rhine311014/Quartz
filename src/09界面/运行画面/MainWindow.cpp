@@ -3,6 +3,7 @@
 #include "HalconEngine.h"
 #include "Logger.h"
 #include "Paths.h"
+#include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
 #include <QDateTime>   // 20260904 ZJH 终审 C3(b) 配套：状态栏临时提示按 epoch 毫秒计时
 #include <QDockWidget>
@@ -72,8 +73,19 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     m_pDrawer->raise();
     m_pDrawer->hide();
 
+    // 20260905 ZJH S2-b Task 4：统计面板，同款浮层写法（父为窗口本身、raise()、初始 hide()）——HalconView 是
+    // 原生窗口，普通子部件挂在它上面画不出来，理由同 m_pDrawer 那句类头注释。摆右上角的抽屉冲突，本面板
+    // 摆左下角（layoutOverlayWidgets() 里算），两者天然不重叠
+    m_pStats = new StatsPanel(this);
+    m_pStats->raise();
+    m_pStats->hide();
+
     m_pBtnDrawer = new QPushButton(QStringLiteral("属性 ☰"), this);
     m_pBtnDrawer->raise();
+    // 20260905 ZJH S2-b Task 4：统计按钮，与属性按钮同排、紧挨着摆（layoutOverlayWidgets() 里的顺序注释写了
+    // 为什么）。不像 m_pBtnRun 那样受 setRunControl 门控——纯视图开关，不改变产线状态，永远可点
+    m_pBtnStats = new QPushButton(QStringLiteral("统计"), this);
+    m_pBtnStats->raise();
     m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
     m_pBtnFreeze->setCheckable(true);   // 20260904 ZJH 冻结是开关态，不是一次性动作
     m_pBtnFreeze->raise();
@@ -122,6 +134,12 @@ MainWindow::MainWindow(vision::Solution& solution, const vision::ToolRegistry& r
     connect(m_pBtnDrawer, &QPushButton::clicked, this, [this]() {
         if (m_pDrawer->isVisible()) m_pDrawer->hide();
         else { m_pDrawer->show(); m_pDrawer->raise(); }
+    });
+    // 20260905 ZJH S2-b Task 4：统计按钮同款开合逻辑。show()/hide() 触发 StatsPanel::showEvent/hideEvent，
+    // 面板自己的 1 秒轮询定时器在那两个事件里起停，这里不用管定时器
+    connect(m_pBtnStats, &QPushButton::clicked, this, [this]() {
+        if (m_pStats->isVisible()) m_pStats->hide();
+        else { m_pStats->show(); m_pStats->raise(); }
     });
     // 20260904 ZJH 按钮本身只做一件事：把用户的选择转给 HalconView::endRoiEdit(bAccept)。收尾（隐藏这两个
     // 按钮、把抽屉还回来）统一交给 onRoiEdited/onRoiEditCancelled 做——那两个槽本来就是 endRoiEdit 内部
@@ -178,14 +196,58 @@ void MainWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::f
     updateStatusBar();           // 20260904 ZJH 缺陷 3：运行态这一段立刻出现在状态栏，不等第一条记录来才刷
 }
 
+void MainWindow::setStatsProvider(std::function<vision::RuntimeStats()> fn) {
+    m_pStats->setProvider(fn);   // 20260905 ZJH 面板自己的 1 秒轮询用它
+    m_fnStats = std::move(fn);   // 窗口自留一份，onCameraLinkChanged 现问 cameraStations 时用；先拷给面板、
+                                  // 最后一份用 move 存自己，两处各自持有独立的 std::function 对象，互不干扰
+}
+
+void MainWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int nAttempt, int nReconnects, const QString& strDetail) {
+    Q_UNUSED(strDetail);   // 20260905 ZJH strDetail 是原始故障详情（供日志/未来扩展），本槽的提示文案按简报口径固定，不直接透出它
+    // 20260905 ZJH 用最近一次 collectStats() 的 cameraStations 查这台相机喂给哪些工位。面板此刻可能没打开
+    // （StatsPanel 隐藏时自己不轮询），这里现问一次 provider，保证映射不是陈旧的（决议原文）
+    if (m_fnStats) {
+        const vision::RuntimeStats stats = m_fnStats();
+        m_mapCameraStations = stats.cameraStations;
+    }
+    const QStringList lstStations = m_mapCameraStations.value(strCam);
+    if (bConnected) {
+        // 20260905 ZJH 恢复：清掉这台相机名下每个工位的告警，状态栏留一句临时提示——红底感叹号一撤，操作员
+        // 也该被明确告知"刚才断的那台相机回来了"，不能只是窄栏悄悄变回正常颜色没有任何提示
+        for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, QString());
+        showStickyHint(QStringLiteral(" | 相机 %1 已恢复（第 %2 次重连）").arg(strCam).arg(nReconnects), 5000);
+    } else {
+        // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
+        // tooltip；不弹状态栏临时提示——红底感叹号是常驻指示，不需要额外的一次性提示跟它抢地方
+        const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(nAttempt);
+        for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
+    }
+}
+
+void MainWindow::onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSilentMs) {
+    // 20260905 ZJH 只在 Alarm 态才打扰操作员——Warn 是"还在观察"的中间态，真正说明"这个 worker 卡住了"的
+    // 只有 Alarm（Watchdog 类头注释：沉默超过 10 倍周期才升 Alarm）。nState 是 Watchdog::State 的整数值
+    // （信号注释原文），这里转回枚举比较，不裸写数字
+    if (nState != static_cast<int>(foundation::Watchdog::State::Alarm)) return;
+    showStickyHint(QStringLiteral(" | 看门狗告警：%1 已静默 %2 ms").arg(strWorker).arg(nSilentMs), 5000);
+}
+
 void MainWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
     // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
     // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
     const auto it = m_mapCounter.constFind(strStation);
     const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;   // 找不到旧记录当成 0（这个工位第一次到）
+    // 20260905 ZJH S2-b Task 4：软触发超时报警——趁 it 还指向"上一条快照"（下面 m_mapCounter[strStation]=counters
+    // 一旦执行就把它盖掉了），先取出待比较的 nTimeouts。只在这一条比上一条真的涨了才弹一次提示，不是每条
+    // onFlushed（≤10 次/秒）都重复报同一次超时
+    const quint64 nTimeoutsBefore = it == m_mapCounter.constEnd() ? 0 : it->nTimeouts;
     m_mapCounter[strStation] = counters;
     m_nTotal += counters.nRuns - nBefore;   // 20260904 ZJH 同 S0-b3 的算法：nRuns 是每工位累计值，总数按增量累加
     m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+
+    if (counters.nTimeouts > nTimeoutsBefore) {
+        showStickyHint(QStringLiteral(" | 工位 %1 软触发超时（累计 %2）").arg(strStation).arg(counters.nTimeouts), 4000);
+    }
 
     m_pRail->setStationState(strStation, counters, latest.bOk);
     // 20260904 ZJH 节点级明细只喂给"当前选中工位"：RailBar 只有一份 m_pNodes，推非当前工位的数据进去也白推
@@ -582,13 +644,23 @@ void MainWindow::layoutOverlayWidgets() {
     const int nDrawerHeight = std::max(0, rcView.height() - 2 * nMargin);
     m_pDrawer->setGeometry(rcView.right() - nDrawerWidth - nMargin, rcView.top() + nMargin, nDrawerWidth, nDrawerHeight);
 
-    // 20260904 ZJH 三个浮动按钮贴 m_pView 右上角横排：冻结靠最右边，属性按钮挨着它左边，启停再往左，中间各留 4px 缝。
-    // 20260904 ZJH 缺陷 2：启停排在最左（离右边缘最远）是有意的——它是三个里唯一会真正改变产线状态的动作，
-    // 放在最顺手的角落容易被误碰；隐藏时照样算它的几何，不依赖「此刻可不可见」这种运行期状态（同 ROI 那一对的写法）
+    // 20260905 ZJH S2-b Task 4：统计面板贴 m_pView 左下角，宽度与抽屉同款 360，高度是视图高度的一半封顶——
+    // 抽屉在右上角，这样摆两者天然不重叠，都是"浮在图像上但不挡满整个视图"的设计
+    const int nStatsWidth = 360;
+    const int nStatsHeight = std::max(0, rcView.height() / 2);
+    m_pStats->setGeometry(rcView.left() + nMargin, rcView.bottom() - nStatsHeight - nMargin, nStatsWidth, nStatsHeight);
+
+    // 20260904 ZJH 四个浮动按钮贴 m_pView 右上角横排：冻结靠最右边，属性按钮挨着它左边，统计再挨着属性，
+    // 启停最靠左，中间各留 4px 缝。
+    // 20260904 ZJH 缺陷 2：启停排在最左（离右边缘最远）是有意的——它是几个里唯一会真正改变产线状态的动作，
+    // 放在最顺手的角落容易被误碰；隐藏时照样算它的几何，不依赖「此刻可不可见」这种运行期状态（同 ROI 那一对的写法）。
+    // 20260905 ZJH S2-b Task 4：统计按钮插在属性与启停之间——它和属性一样是纯视图开关（不改变产线状态），
+    // 紧挨着属性摆更符合直觉分组，也不挤占启停"离右边缘最远"这条既有安全考量
     const int nBtnW = 80, nBtnH = 28, nGap = 4;
     m_pBtnFreeze->setGeometry(rcView.right() - nBtnW - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
     m_pBtnDrawer->setGeometry(rcView.right() - 2 * nBtnW - nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
-    m_pBtnRun->setGeometry(rcView.right() - 3 * nBtnW - 2 * nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+    m_pBtnStats->setGeometry(rcView.right() - 3 * nBtnW - 2 * nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
+    m_pBtnRun->setGeometry(rcView.right() - 4 * nBtnW - 3 * nGap - nMargin, rcView.top() + nMargin, nBtnW, nBtnH);
 
     // 20260904 ZJH Ruling 11 补：ROI 确定/取消贴 m_pView 底部居中横排，与右上角这一对刻意分开摆——
     // 两对按钮的可见时机不重叠（确定/取消只在 roiEditing() 期间才 show()，见 onRoiEditRequested/onRoiEdited/

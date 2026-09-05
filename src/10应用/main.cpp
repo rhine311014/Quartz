@@ -176,6 +176,13 @@ int main(int argc, char* argv[]) {
     quartz::ui::MainWindow window(solution, registry, host.records(), strSolutionPath);
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::MainWindow::onFlushed);
+    // 20260905 ZJH S2-b Task 4：统计源与两个告警信号在这里接上——窗口不认识 SolutionAssembler/AlarmBridge 的
+    // 具体来处，组合根（这个函数）负责把三层粘起来，同 window.setRunControl 那三个 lambda 一样的分层要求。
+    // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
+    // show() 之前没有生命周期风险
+    window.setStatsProvider([&assembler] { return assembler.collectStats(); });
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::MainWindow::onCameraLinkChanged);
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::MainWindow::onWatchdogAlarm);
     if (!assembler.startAll(&strErr)) {
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));

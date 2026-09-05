@@ -1,4 +1,5 @@
 #include "RailBar.h"
+#include <QBrush>
 #include <QColor>
 #include <QLabel>
 #include <QListWidget>
@@ -27,6 +28,26 @@ void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
     pItem->setText(strText);
     pItem->setForeground(QColor(160, 160, 160));   // 灰：与 setStations 初始占位、setStationState 的 nRuns==0 分支同一个 RGB
     pItem->setToolTip(strText);
+}
+
+// 20260905 ZJH S2-b Task 4：正常态（非告警）文字/背景的唯一产出点——setStationState 的非告警分支与
+// setStationAlarm 解除告警时的复原分支都调用它，不允许两处各自拼一份"● 名字  pass/runs"格式字符串
+// （理由同 paintUnrun：以后调文案/配色，两处不会因为各写各的而悄悄长出差异）
+void paintNormal(QListWidgetItem* pItem, const QString& strStation, const StationCounters& counters, const QColor& colorFg) {
+    pItem->setBackground(QBrush());   // 清掉告警态 paintAlarm 可能留下的红底，恢复默认背景
+    const QString strText = QStringLiteral("● %1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
+    pItem->setText(strText);
+    pItem->setForeground(colorFg);
+    pItem->setToolTip(strText);
+}
+
+// 20260905 ZJH 告警态红底白字「!」的唯一产出点：setStationState（告警期间又收到一条新计数，不能被正常颜色
+// 盖掉）与 setStationAlarm（告警刚产生的那一刻）都调用它
+void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText) {
+    pItem->setText(QStringLiteral("● %1  !").arg(strStation));
+    pItem->setForeground(Qt::white);
+    pItem->setBackground(QColor(200, 0, 0));
+    pItem->setToolTip(strText);   // 20260905 ZJH tooltip 给出告警原因原文（"相机 X 离线（重连中，第 N 次）"这类），不是重复"!"
 }
 
 // 20260904 ZJH 终审 C3(b)：把列表的当前行原地退回到 strName 那一行。整段包 QSignalBlocker——退回本身是
@@ -99,6 +120,10 @@ void RailBar::setStations(const QStringList& lstStations) {
     m_pNodes->clear();
     m_strNode.clear();
     m_mapPrevCounters.clear();   // 20260904 ZJH 旧方案各工位的增量比对基线全部作废，换了方案后从零重新累计
+    // 20260905 ZJH S2-b Task 4：旧方案各工位的告警与"最近一次 bLastOk"缓存同理作废——新方案的工位名可能与旧的
+    // 撞名但语义完全不同，绝不能让上一份方案遗留的红色告警带进新方案
+    m_mapAlarm.clear();
+    m_mapLastOk.clear();
 
     for (const QString& strStation : lstStations) {
         auto* pItem = new QListWidgetItem(m_pStations);       // 追加到 m_pStations 末尾
@@ -139,12 +164,40 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
         colorFg = QColor(200, 0, 0);       // 红：最近一条不通过，但不是刚发生的超时或中止——普通判定 NG 或 Failed
     }
     m_mapPrevCounters[strStation] = counters;   // 更新快照，供下一次调用比较增量
+    m_mapLastOk[strStation] = bLastOk;          // 20260905 ZJH S2-b Task 4：缓存最近一次 bLastOk，供 setStationAlarm 解除告警时复原颜色
 
+    // 20260905 ZJH S2-b Task 4：告警优先级高于这一整套判定颜色——即使这一条记录本身是"通过"，只要工位挂着
+    // 告警（相机离线/看门狗静默），窄栏就该继续显示红底感叹号，不能被这一条正常记录悄悄盖掉
+    const auto itAlarm = m_mapAlarm.constFind(strStation);
+    if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
+        paintAlarm(pItem, strStation, itAlarm.value());
+        return;
+    }
     // 20260904 ZJH 圆点用文本前缀「●」而不是图标：setForeground 给整个 item 的文字（含前缀）统一上色，简单、省一次绘制
-    const QString strText = QStringLiteral("● %1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
-    pItem->setText(strText);
-    pItem->setForeground(colorFg);
-    pItem->setToolTip(strText);   // 20260904 ZJH 名字可能被 150px 窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）
+    // 20260904 ZJH 名字可能被 150px 窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）——paintNormal 内部处理
+    paintNormal(pItem, strStation, counters, colorFg);
+}
+
+void RailBar::setStationAlarm(const QString& strStation, const QString& strText) {
+    if (strText.isEmpty()) m_mapAlarm.remove(strStation);
+    else                   m_mapAlarm[strStation] = strText;
+
+    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
+    if (!pItem) return;   // 20260905 ZJH 工位不在当前列表里（方案已换/名字打错）：静默忽略，同 setStationState 的既有约定
+
+    if (!strText.isEmpty()) {
+        paintAlarm(pItem, strStation, strText);
+        return;
+    }
+    // 20260905 ZJH 告警解除：立刻用缓存的最近一次计数/判定复原正常配色，不等下一条 onFlushed——相机离线期间
+    // 这个工位很可能根本没有新记录进来（帧流本身就断了），干等的话红底会一直留到不知道什么时候。
+    // 只算灰/绿/红三档（跳过"刚超时/中止"的黄色瞬时态）：见 m_mapLastOk 类头注释，告警解除时那多半早已时过境迁
+    const StationCounters counters = m_mapPrevCounters.value(strStation);
+    const bool bLastOk = m_mapLastOk.value(strStation, false);
+    const QColor colorFg = counters.nRuns == 0 ? QColor(160, 160, 160)
+                          : bLastOk            ? QColor(0, 150, 0)
+                                               : QColor(200, 0, 0);
+    paintNormal(pItem, strStation, counters, colorFg);
 }
 
 void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {

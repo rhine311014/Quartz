@@ -5,7 +5,9 @@
 #include "PropertyDrawer.h"
 #include "RailBar.h"
 #include "RecordView.h"
+#include "RuntimeStats.h"   // 20260905 ZJH S2-b Task 4：setStatsProvider 的参数类型；纯数据结构（Task 1 就是为了给界面用而设计的 DTO），窗口认识它不算破分层——真正不能认识的是 SolutionAssembler 本身
 #include "Solution.h"
+#include "StatsPanel.h"     // 20260905 ZJH S2-b Task 4：统计面板，浮层写法同 PropertyDrawer
 #include "ToolRegistry.h"
 #include <QMainWindow>
 #include <QMap>
@@ -43,9 +45,22 @@ public:
     // 缓存一份只会在「启动失败」「工位自己挂了」这类情况下和事实对不上
     void setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning);
 
+    // 20260905 ZJH S2-b Task 4：统计源注入，分层要求同 setRunControl 那三个 lambda——窗口不认识 SolutionAssembler，
+    // 只收一个会返回 RuntimeStats 快照的函数。转给 StatsPanel（它自己 1 秒轮询一次），窗口自己也留一份：
+    // onCameraLinkChanged 断线时要用 cameraStations 查这台相机喂给哪些工位（决议：面板未显示时也可以直接现调
+    // 一次 provider 拿最新映射，不依赖面板的轮询节奏）。main.cpp 在 window 构造之后、show() 之前调
+    void setStatsProvider(std::function<vision::RuntimeStats()> fn);
+
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏计数、图像与叠加、检查项表、状态栏
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);
+    // 20260905 ZJH S2-b Task 4：AlarmBridge::cameraLinkChanged 的下游槽——该信号内部经 QMetaObject::invokeMethod
+    // (..., Qt::QueuedConnection) 投递，emit 时已在主线程，本槽只会被主线程调用，不需要另加锁。
+    // 断开：给这台相机名下的每个工位挂 RailBar 告警（红底感叹号）；恢复：清除告警 + 状态栏临时提示
+    void onCameraLinkChanged(const QString& strCam, bool bConnected, int nAttempt, int nReconnects, const QString& strDetail);
+    // 20260905 ZJH S2-b Task 4：AlarmBridge::watchdogAlarm 的下游槽（同上，主线程调用）。nState 是
+    // foundation::Watchdog::State 的整数值（信号注释原文）；只在 Alarm 态才弹状态栏临时提示，Warn/Ok 不打扰操作员
+    void onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSilentMs);
 
 protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 20260904 ZJH 关窗自动存（设计 §6.5）
@@ -89,7 +104,9 @@ private:
     RailBar*                    m_pRail = nullptr;
     PropertyDrawer*             m_pDrawer = nullptr;
     CheckItemPanel*             m_pChecks = nullptr;
+    StatsPanel*                 m_pStats = nullptr;       // 20260905 ZJH S2-b Task 4：统计面板，浮在图像左下角
     QPushButton*                m_pBtnDrawer = nullptr;   // 20260904 ZJH 浮在图像右上角：开合抽屉
+    QPushButton*                m_pBtnStats = nullptr;    // 20260905 ZJH 「统计」按钮，与「属性」同排；纯视图开关，与 m_pBtnRun 不同，恒可见
     QPushButton*                m_pBtnFreeze = nullptr;
     // 20260904 ZJH 缺陷 2：启停按钮。与「冻结」刻意分开——冻结只停显示（工位照跑、计数照走），这个是真停工位
     QPushButton*                m_pBtnRun = nullptr;
@@ -116,6 +133,12 @@ private:
     RunControlFn                m_fnStart;
     RunControlFn                m_fnStop;
     std::function<bool()>       m_fnIsRunning;
+    // 20260905 ZJH S2-b Task 4：统计源（setStatsProvider 注入）。空 = 没人给窗口统计能力，onCameraLinkChanged
+    // 此时查不到 cameraStations 映射，直接跳过告警标红（同 m_fnStart 一套"三个/一个都为空则功能不可用"的纪律）
+    std::function<vision::RuntimeStats()> m_fnStats;
+    // 20260905 ZJH 相机 → 工位映射缓存：来自最近一次 m_fnStats() 的 cameraStations。onCameraLinkChanged 断线时
+    // 用它找出该给哪些工位挂告警——决议：面板未显示时也可以直接现调一次 provider 拿最新映射，不依赖面板轮询
+    QMap<QString, QStringList>  m_mapCameraStations;
 };
 
 }
