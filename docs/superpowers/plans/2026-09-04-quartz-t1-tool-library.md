@@ -1937,11 +1937,16 @@ if (!m_bModelReady || m_strModelType != m_params.codeType()) {
 // 20260904 ZJH 先查 HDataCode2D.h：SetDataCode2dParam 的重载、default_parameters 的取值名、
 // FindDataCode2d 的出参个数与顺序（符号 XLD、结果句柄、解码字符串）都要确认后再写
 m_model.SetDataCode2dParam("default_parameters", m_params.preset().toStdString().c_str());
-if (m_params.polarity() != QStringLiteral("any")) m_model.SetDataCode2dParam("polarity", m_params.polarity().toStdString().c_str());
+// 20260905 ZJH polarity 必须无条件下发，包括 "any"：standard_recognition 档的隐式默认是 dark_on_light 不是 any，
+// "any 时跳过"等于强制深底浅码，浅底深码的现场永远读不到（Task 6 实测 + set_data_code_2d_param.html 确认）
+m_model.SetDataCode2dParam("polarity", m_params.polarity().toStdString().c_str());
 m_model.SetDataCode2dParam("timeout", static_cast<Hlong>(m_params.timeoutMs()));
 const HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
 HalconCpp::HTuple htHandles, htDecoded;
-const HalconCpp::HXLDCont symbols = m_model.FindDataCode2d(roiImg, HalconCpp::HTuple(), HalconCpp::HTuple(), &htHandles, &htDecoded);
+// 20260905 ZJH 不能传空参数：find_data_code_2d 的 stop_after_result_num 缺省是 1，只找一个符号就停，
+// 与多码用例矛盾（find_data_code_2d.html 明文）。显式给一个远大于任何合理 countMax 的上限，判定仍由 countMax 决定
+constexpr Hlong kMaxSymbols = 1000;   // 上限不是判定阈值，暴露成参数属 YAGNI
+const HalconCpp::HXLDCont symbols = m_model.FindDataCode2d(roiImg, HalconCpp::HTuple("stop_after_result_num"), HalconCpp::HTuple(kMaxSymbols), &htHandles, &htDecoded);
 ```
 
 随后与任务 5 同样地填 `count`/`text`/`texts`/`codeType`、两项判定、ROI 框 + 符号轮廓叠加。`catch` 里除填 `strError` 外把 `m_bModelReady = false`（句柄状态不明就重建）。
