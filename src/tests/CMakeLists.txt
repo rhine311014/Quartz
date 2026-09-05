@@ -34,6 +34,7 @@ add_executable(quartz_tests
     TestGray.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp
+    TestBarCode.cpp
     TestSimCamera.cpp
     TestCameraAbi.cpp
     TestCameraPluginHost.cpp
