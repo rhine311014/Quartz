@@ -74,6 +74,15 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     logCfg.strDir = Paths::logs();
     if (!Logger::instance().start(logCfg, &strErr)) out << "logger: " << strErr << "\n";
     Watchdog::instance().start(500);
+    // 20260905 ZJH S2-b Task 3：soak 判据要看这一趟跑下来看门狗有没有报过 Alarm。setCallback 的回调在巡检线程上
+    // 跑，主线程要在结束段读它打印，两边必须是原子操作而不是普通 int（数据竞争，UB）
+    std::atomic<int> nAlarms{0};
+    Watchdog::instance().setCallback([&nAlarms](const QString& strName, Watchdog::State state, qint64 nSilentMs) {
+        if (state == Watchdog::State::Alarm) {
+            ++nAlarms;
+            QZ_LOGE("Headless", QStringLiteral("看门狗 %1 报警（沉默 %2 ms）").arg(strName).arg(nSilentMs));
+        }
+    });
     QZ_LOGI("Headless", QStringLiteral("start target=%1 fps=%2 %3x%4 solution=%5").arg(opt.nFrames).arg(opt.dFps).arg(opt.nWidth).arg(opt.nHeight).arg(opt.strSolution));
 
     if (!HalconEngine::init(&strErr)) { out << "halcon init failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 2; }
@@ -174,10 +183,14 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode] << "\n";
         }
     }
+    out << "watchdogAlarms=" << nAlarms.load() << "\n";   // 20260905 ZJH S2-b Task 3：soak 判据，见 run() 顶部 nAlarms 注释
     out << "log dropped=" << Logger::instance().droppedCount() << "\n";
     out << "result=" << (bTimeout ? "timeout" : "ok") << "\n";
     out.flush();
     QZ_LOGI("Headless", QStringLiteral("done records=%1 result=%2").arg(nRecords).arg(bTimeout ? QStringLiteral("timeout") : QStringLiteral("ok")));
+    // 20260905 ZJH S2-b Task 3：与 main.cpp 同一纪律（见其退出段注释）——退出前先清回调，抢在 shutdownFoundation()
+    // 内部真正 stop() 巡检线程之前，不依赖"这几行离得近"这种脆弱假设
+    Watchdog::instance().setCallback(nullptr);
     shutdownFoundation();
     return bTimeout ? 3 : 0;
 }

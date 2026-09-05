@@ -4,6 +4,8 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
+    ${QZ_ADAPTER_DIR}/AlarmBridge.h
+    ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     运行画面/MainWindow.h

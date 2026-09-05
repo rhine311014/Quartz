@@ -243,6 +243,14 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         m_stats.nLastUs = rec.report.nTotalUs;
         m_stats.nAvgUs = m_stats.nAvgUs + (rec.report.nTotalUs - m_stats.nAvgUs) / static_cast<qint64>(m_stats.nRuns);   // 增量均值
     }
+    // 20260905 ZJH S2-b Task 3：这一轮真出帧了——如果之前有过软触发超时（m_timeoutThrottle 记着"坏"），在这里
+    // 报一次「恢复」，日志里就看得出超时不是一直卡着、什么时候好的。noteOk 的语义是"之前没坏过就什么也不做、
+    // 返回 false"（见 LogThrottle.h），所以连续/硬触发工位（这个键从来不会被 shouldLog 标记为坏）、以及一直
+    // 正常出帧的软触发工位，每帧调这一下都是一次廉价的哈希查找加返回 false，不会刷屏
+    int nRecoverSuppressed = 0;
+    if (m_timeoutThrottle.noteOk(QStringLiteral("timeout:") + m_def.strName, &nRecoverSuppressed)) {
+        QZ_LOGI("Station", QStringLiteral("工位 %1 软触发超时已恢复（期间抑制 %2 条）").arg(m_def.strName).arg(nRecoverSuppressed));
+    }
     publish(rec);
 }
 
@@ -261,8 +269,19 @@ void StationRunner::publishTimeout() {
     // 20260903 ZJH 终审 M1：超时**不计入 nRuns**，只计 nTimeouts。nRuns 是「真正跑过流程的轮次」，nAvgUs 是这些轮次
     // 的增量均值（见 runOne）；超时那轮没跑流程、没有耗时可算，计进 nRuns 却不更新 nAvgUs，就会让均值的分母被污染，
     // 超时越多均值被拉得越低。两个数各管各的：nRuns/nAvgUs 说「跑起来有多快」，nTimeouts 说「有多少次压根没跑成」
-    { QMutexLocker locker(&m_mutex); ++m_stats.nTimeouts; }
-    QZ_LOGW("StationRunner", QStringLiteral("%1 soft trigger timeout after %2 ms").arg(m_def.strName).arg(m_def.nTriggerTimeoutMs));
+    quint64 nTimeoutsNow = 0;   // 20260905 ZJH 锁内自增顺带取走当前累计值，日志文案里要报「累计第几次」
+    { QMutexLocker locker(&m_mutex); nTimeoutsNow = ++m_stats.nTimeouts; }
+    // 20260905 ZJH S2-b Task 3：软触发工位一旦长期掉线/取不到帧，每一轮 loopOnce() 都会走到这里——不节流的话，
+    // 一个卡住的工位能在几分钟内刷出成百上千条一模一样的 Warn，把 Logger 队列挤爆（droppedCount 涨，
+    // 真正有用的日志反而被顶掉）。键="timeout:"+工位名（同一工位的连续超时算一种状态，与另一工位互不影响），
+    // 状态码固定传 1（这个类只有"超时"这一种坏状态，用什么数字不重要，同一处 shouldLog/noteOk 只要前后一致），
+    // 窗口 1 s：与 CameraSupervisor::m_logThrottle 的节流思路一致，见其成员注释。nowUs 直接复用上面已经取过的
+    // rec.nDoneTsUs，不必再问一次时钟——两者本来就该是同一个"现在"
+    int nSuppressed = 0;
+    if (m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {
+        QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
+                    .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
+    }
     publish(rec);
 }
 

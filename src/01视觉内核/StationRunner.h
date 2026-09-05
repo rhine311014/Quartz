@@ -1,6 +1,8 @@
 #pragma once
 #include "FlowEngine.h"
 #include "FrameQueue.h"
+#include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
+                           // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
 #include "Station.h"
 #include "ToolRegistry.h"
@@ -98,6 +100,11 @@ private:
     std::atomic<bool>                          m_bWaitingFrame{false};
     std::atomic<qint64>                        m_nWaitDeadlineUs{0};
     std::atomic<quint64>                       m_nRunSeq{0};
+    // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
+    // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用
+    // （见上面私有成员声明处的类内注释「工作线程：软触发超时」），不会有并发写，因此不放进 m_mutex 保护的那组
+    // 字段，也不用做成原子量，写法与 CameraSupervisor::m_logThrottle 是同一个道理（见其成员注释）
+    LogThrottle                                m_timeoutThrottle{1000 * 1000};
 };
 
 }

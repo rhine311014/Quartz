@@ -1,5 +1,6 @@
 // 20260903 ZJH 入口（10应用 README）：崩溃守卫先装，再校验 abi 指纹，再起日志，再读配置。无头与界面用不同的
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填 MainWindow
+#include "AlarmBridge.h"   // 20260905 ZJH S2-b Task 3：看门狗/相机链路告警投递主线程的桥
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -109,8 +110,23 @@ int main(int argc, char* argv[]) {
     // 20260904 ZJH S1-b Task 6 追加：MainWindow 现在直接持 solution 与 registry 的引用（不再是构造时拷走的
     // QStringList 快照），这份顺序又多了一层理由——solution 声明在 window 之前，析构时 window 先死、solution
     // 后死，window 内部那份 Solution& 全程指向一个活对象，不会悬空；registry 声明得更靠前，同理安全
+    // 20260905 ZJH S2-b Task 3 追加：alarmBridge 插进 桥、节流器 与 装配器 之间，同一层——它也被"工位线程之外的
+    // 另一条线程"（看门狗巡检线程、CameraSupervisor 的监视线程）裸引用捕获（见下方 setCallback/
+    // setCameraLinkCallback 的 lambda），必须比这两条线程活得久。声明在 assembler 之前 ⇒ 逆序析构时 assembler
+    // 先死（stopAll() 已经把两条线程都停掉；看门狗巡检线程另有 exec 段的 setCallback(nullptr) 兜底，见那处注释），
+    // alarmBridge 后死，回调用到它的时候它必定还活着
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
+    quartz::ui::AlarmBridge alarmBridge;    // 20260905 ZJH S2-b Task 3：告警桥，见上方追加注释
+    // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程
+    // 随时可能触发。Alarm 状态额外记一条 QZ_LOGE：巡检线程自己只把 Warn/Alarm 两级写进日志（见
+    // Watchdog::checkNow()），这里加的是"界面/运维更容易一眼看到"的第二条日志，与相机断线的日志各自独立
+    Watchdog::instance().setCallback(
+        [&alarmBridge](const QString& strName, Watchdog::State state, qint64 nSilentMs) {
+            if (state == Watchdog::State::Alarm)
+                QZ_LOGE("main", QStringLiteral("看门狗 %1 报警（沉默 %2 ms）").arg(strName).arg(nSilentMs));
+            alarmBridge.postWatchdog(strName, state, nSilentMs);   // 任意线程可调，桥内部转投主线程
+        });
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
@@ -141,6 +157,14 @@ int main(int argc, char* argv[]) {
     }
     assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
     assembler.setPublisher(bridge.publisher());
+    // 20260905 ZJH S2-b Task 3：相机链路变化（掉线进入重连/重连恢复）转发给告警桥。装配器只认回调，不认识
+    // alarmBridge 是谁——分层要求同下面 window.setRunControl 那三个 lambda 一样的道理（设计 §6.2/§7）：
+    // 组合根（这个函数）负责把两层粘起来，两层互相都不认识对方的类型。窗口订阅 alarmBridge 的信号槽接线是 Task 4，
+    // 这里只保证告警一路投递到桥、桥稳定发出 Qt 信号
+    assembler.setCameraLinkCallback(
+        [&alarmBridge](const QString& strCam, quartz::vision::CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
+            alarmBridge.postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
+        });
     // 20260904 ZJH S1-b Task 6：构造签名改为 (Solution&, ToolRegistry&, records)，不再传 registry.typeNames() 与
     // assembler.stationNames()——窗口自己持 solution/registry 的引用，工位名从 solution.stations 按
     // strExecutor=="local" 现取，状态栏的算子清单从 m_registry.typeNames() 现取，两份原来在这里算好再拷进去的
@@ -183,6 +207,11 @@ int main(int argc, char* argv[]) {
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
+    // 20260905 ZJH S2-b Task 3：清空看门狗回调，抢在 shutdownFoundation()（内部才真正调 Watchdog::instance().stop()
+    // 去 join 巡检线程，见 Foundation.cpp「先停看门狗，再停日志」那句注释）之前显式做一次。stopAll() 与
+    // shutdownFoundation() 之间巡检线程理论上仍在跑，不清掉的话，回调仍然裸引用着 alarmBridge——虽然眼下这两行
+    // 紧挨着、窗口极小，但这份纪律不该依赖"两行离得近"这种脆弱假设，谁在中间插一段耗时逻辑都不该引入悬垂引用
+    Watchdog::instance().setCallback(nullptr);
     shutdownFoundation();
     return nExit;
 }

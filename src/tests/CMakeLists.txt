@@ -1,4 +1,8 @@
 find_package(doctest CONFIG REQUIRED)
+# 20260905 ZJH S2-b Task 3：TestAlarmBridge.cpp 用 QSignalSpy 验证跨线程投递；顶层 CMakeLists.txt 只找了
+# Core/Gui/Widgets（quartz.exe 本身用不到 Test 模块），Test 组件只有测试目标需要，单独在这里找，
+# 不逼主程序也背上这个依赖。Qt6 的 find_package 允许对同一个包分次要不同组件，两次调用会合并
+find_package(Qt6 REQUIRED COMPONENTS Test)
 
 add_executable(quartz_tests
     TestMain.cpp
@@ -46,6 +50,7 @@ add_executable(quartz_tests
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
     TestPropertyModel.cpp
+    TestAlarmBridge.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
@@ -57,13 +62,18 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/MainWindow 编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
-target_link_libraries(quartz_tests PRIVATE quartz_ui doctest::doctest Qt6::Core)
+target_link_libraries(quartz_tests PRIVATE quartz_ui doctest::doctest Qt6::Core Qt6::Test)
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
 add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Core>
+        $<TARGET_FILE_DIR:quartz_tests>)
+# 20260905 ZJH S2-b Task 3：QSignalSpy 所在的 Qt6::Test 也是共享库，同一个理由再拷一份
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Test>
         $<TARGET_FILE_DIR:quartz_tests>)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
