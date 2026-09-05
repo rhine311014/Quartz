@@ -72,6 +72,11 @@ QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(visio
     return {};
 }
 
+QString SolutionAssembler::cameraNotFound(const QString& strCamera) {
+    // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ③：startCameraLocked()/restartCamera() 共用同一份文案
+    return QStringLiteral("相机 %1 不存在").arg(strCamera);
+}
+
 void SolutionAssembler::resetContainers() {
     // 20260903 ZJH build() 开局清空与失败回滚共用这一份：三个容器永远同生共死，不能只清一部分
     m_mapCameras.clear();
@@ -196,6 +201,15 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // 的写入时机严格对齐——startCameraLocked/collectStats/restartCamera 都假定按相机名总能在
                 // m_mapRuntime 里查到对应记录，见 collectStats() 实现注释
                 m_mapRuntime[strCam] = CameraRuntime{spec, spec.isSim()};
+                // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：open() 已经成功，问一次型号填进运行期状态。
+                // Sim 分支：SimCamera::getFeature 不认识 "Model"，返回 false，strModel 留空——无所谓，
+                // collectStats() 对 Sim 相机仍然硬编码 "SimCamera"，不读这个字段。插件分支：假插件/海康插件
+                // 都认识这个语义名（假插件直接返回 "FakeCam"；海康插件的别名表把 "Model" 转到厂商节点
+                // "DeviceModelName"，见 HikCamera.cpp::vendorNodeName），失败（真机断线/不支持）也只是留空，
+                // 不影响 build() 本身的成败——型号只是展示用的一条信息，不是判断相机能不能用的判据
+                QVariant vModel;
+                if (m_mapCameras[strCam]->getFeature(QStringLiteral("Model"), &vModel, nullptr))
+                    m_mapRuntime[strCam].strModel = vModel.toString();
             }
             // 20260903 ZJH Ruling 15：这一站的触发源标签在这里算好存进扇出条目，startAll() 的逐帧回调直接读，不用每帧现算
             // 20260904 ZJH Task 6：一并存 spec.strTriggerLine，理由见 FanoutTarget 定义处注释
@@ -255,7 +269,7 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     // 调用方必须已持有 m_cameraCtrlMutex（本函数自己不加锁），见 .h 里 *Locked 一组函数的类注释
     const auto it = m_mapCameras.find(strCamera);
     if (it == m_mapCameras.end()) {
-        if (pErr) *pErr = QStringLiteral("相机 %1 不存在").arg(strCamera);
+        if (pErr) *pErr = cameraNotFound(strCamera);
         return false;
     }
     ICamera* pCamRaw = it->second.get();
@@ -321,6 +335,8 @@ bool SolutionAssembler::startAll(QString* pErr) {
         }
     }
     m_bStarted = true;
+    attachSupervisor();   // 20260905 ZJH S2-b Task 2：相机都起流成功之后再挂监视器——build()/startAll() 期间的
+                           // 中间失败态不该被监视器看见（那些失败分支各自已经在往回滚，不是"掉线"）
     return true;
 }
 
@@ -333,9 +349,77 @@ void SolutionAssembler::stopAllLocked() {
     for (auto& kv : m_mapCameras) kv.second->stopGrab();   // 20260903 ZJH 先停源：工位停了以后没人再往队列推
 }
 
+void SolutionAssembler::attachSupervisor() {
+    // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次（见 startAll() 尾部）。每次都新建一个
+    // CameraSupervisor——它内部的 WorkerHost 宿主一次性，不能跨 stop()/start() 复用，同 SimCamera::startGrab
+    // 每次都新建 WorkerHost 的既有约定
+    m_pSupervisor = std::make_unique<CameraSupervisor>();
+    for (auto& kv : m_mapCameras) {
+        const QString& strCam = kv.first;
+        ICamera* pCamRaw = kv.second.get();
+        // 20260905 ZJH isConnected()/stats() 是 PluginCamera 独有的能力，不在 ICamera 接口上（同 collectStats()
+        // 用 dynamic_cast 的手法）；Sim 恒真、fnLastFrameUs 恒返回"现在"——监视器接的是同一套代码路径，
+        // 只是对 Sim 相机形同虚设（判据永远算不出"掉线"），不用为 Sim 另开一条分支
+        PluginCamera* pPlugin = dynamic_cast<PluginCamera*>(pCamRaw);
+
+        SupervisedCamera sc;
+        sc.strName = strCam;
+        sc.fnIsConnected = pPlugin ? std::function<bool()>([pPlugin] { return pPlugin->isConnected(); })
+                                    : std::function<bool()>([] { return true; });
+        sc.fnLastFrameUs = pPlugin ? std::function<qint64()>([pPlugin] { return pPlugin->stats().nLastFrameUs; })
+                                    : std::function<qint64()>([] { return foundation::nowUs(); });
+
+        // 20260905 ZJH 触发模式取这台相机第一个消费工位的 def().trigger——同一台相机被多个工位共用时触发模式
+        // 必须一致（build() 终审 I6 已经拒绝了不一致的情形），取第一个即可，同 startCameraLocked() 的既有手法
+        const std::vector<FanoutTarget>& vecTargets = m_mapFanout[strCam];
+        const TriggerMode mode = vecTargets.empty() ? TriggerMode::Continuous : vecTargets.front().pRunner->def().trigger;
+        sc.nSilenceLimitUs = 0;
+        if (mode == TriggerMode::Continuous) {
+            // 20260905 ZJH fps 来源顺序与 PluginCamera::watchdogPeriodMs() 同一份公式（S2 设计 §5.4）：
+            // spec.dExpectedFps → spec.mapFeatures["AcquisitionFrameRate"] → 兜底 5 fps。两处各算各的、
+            // 用途不同（那边算 Watchdog 登记周期的毫秒数，这里算掉线判据的静默上限微秒数），公式形状相同但
+            // 单位与地板值都不同（3000ms 对 3e6us），不值得为了这几行共用抽一个跨两种单位的辅助函数
+            const auto itRt = m_mapRuntime.find(strCam);
+            double dFps = itRt != m_mapRuntime.end() ? itRt->second.spec.dExpectedFps : 0.0;
+            bool bFellBack = false;
+            if (dFps <= 0.0 && itRt != m_mapRuntime.end()) {
+                const auto itFeat = itRt->second.spec.mapFeatures.constFind(QStringLiteral("AcquisitionFrameRate"));
+                if (itFeat != itRt->second.spec.mapFeatures.constEnd()) dFps = itFeat.value().toDouble();
+            }
+            // 20260905 ZJH 设计 §5.4 措辞已改（本任务同步修订）：三者都取不到时不再让判据整体失效，
+            // 兜底按 5 fps 计算（与 S2-a 给看门狗定的周期同源），并写一条 Info 日志说明用了兜底
+            if (dFps <= 0.0) { dFps = 5.0; bFellBack = true; }
+            sc.nSilenceLimitUs = static_cast<qint64>(std::max(3.0 * 1'000'000.0 / dFps, 3'000'000.0));
+            if (bFellBack)
+                QZ_LOGI("Assembler", QStringLiteral("相机 %1 未配置帧率（expectedFps 与 features.AcquisitionFrameRate 均缺失），"
+                                                     "掉线判据兜底按 5 fps 计算静默上限（与 S2-a 给看门狗定的周期同源）").arg(strCam));
+        }
+        sc.fnRestart = [this, strCam](QString* pErr) { return restartCamera(strCam, pErr); };
+        m_pSupervisor->add(sc);
+    }
+    m_pSupervisor->setStateCallback([this](const QString& strCam, CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
+        // 20260905 ZJH 监视线程上调（CameraSupervisor::StateFn 的既定约定）：只做 setCameraState 落盘 + 转发给
+        // 外部回调这两件轻量的事，不做重活——真正的界面更新/告警联动是 m_fnCameraLink 接收方（Task 3 AlarmBridge）自己的事
+        setCameraState(strCam, state == CameraLink::Connected ? QStringLiteral("Connected") : QStringLiteral("Reconnecting"), nAttempt, nReconnects);
+        if (m_fnCameraLink) m_fnCameraLink(strCam, state, nAttempt, nReconnects, strDetail);
+    });
+    if (!m_pSupervisor->start())
+        QZ_LOGE("Assembler", QStringLiteral("相机掉线监视器线程启动失败，本次运行不会自动重连"));
+}
+
 void SolutionAssembler::stopAll() {
-    // 20260905 ZJH S2-b Task 2 占位：这里以后会先停"相机掉线监视器"（避免相机在下面被主动停止的过程中，
-    // 监视器把这次正常关闭误判成掉线、抢着去重连），再往下走本函数现有两步；Task 1 本身不实现监视器，先留这行占位
+    // 20260905 ZJH S2-b Task 2：死锁审计——停监视器必须在这里，在拿 m_cameraCtrlMutex 之前、在锁外。
+    // 监视线程的 fnRestart 最终会调 restartCamera()，它要拿 m_cameraCtrlMutex；本函数往下要 join 监视线程
+    // （m_pSupervisor->stop() 内部的 WorkerHost::stop() 会等巡检线程收尾，巡检线程可能正卡在 fnRestart 里）。
+    // 如果本函数先拿 m_cameraCtrlMutex 再调 m_pSupervisor->stop()：本线程持锁等监视线程退出，监视线程卡在
+    // fnRestart 里等同一把锁——两边互等，死锁。所以必须先在锁外把监视器停掉、等它的线程真正退出，
+    // 此时它不可能再持有或再去申请 m_cameraCtrlMutex，本函数再往下拿锁停相机才是安全的。
+    // 顺带避免了另一个问题：相机在下面被主动停止的过程中，监视器如果还在跑，会把这次正常关闭误判成掉线、
+    // 抢着去重连——先停监视器，这个误判的窗口根本不存在
+    if (m_pSupervisor) {
+        m_pSupervisor->stop();
+        m_pSupervisor.reset();   // 20260905 ZJH 宿主一次性：下次 startAll() 成功会在 attachSupervisor() 里重新建一个，这份不留着
+    }
     {
         QMutexLocker lock(&m_cameraCtrlMutex);
         stopAllLocked();
@@ -358,7 +442,7 @@ bool SolutionAssembler::restartCamera(const QString& strCamera, QString* pErr) {
     QMutexLocker lock(&m_cameraCtrlMutex);
     const auto it = m_mapCameras.find(strCamera);
     if (it == m_mapCameras.end()) {
-        if (pErr) *pErr = QStringLiteral("相机 %1 不存在").arg(strCamera);
+        if (pErr) *pErr = cameraNotFound(strCamera);
         return false;
     }
     ICamera* pCam = it->second.get();
@@ -387,6 +471,10 @@ RuntimeStats SolutionAssembler::collectStats() {
     // 四个容器的结构只在 build() 时改变，调用规则要求 build() 与本函数不并发（同 stationNames()/camera() 等
     // 既有只读函数的既定假设），所以遍历它们的结构不需要另外加锁；需要锁的只是 CameraRuntime 里会被监视器
     // （setCameraState）并发改写的状态字段和 fps 滑窗，见下面 m_statsMutex 临界区
+    // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ①：本函数不与自身并发调用（唯一调用方是界面定时器 / soak 循环，
+    // 两者都是串行轮询，不会有第二个调用者同时进来）；fps 滑窗的采样点在 m_statsMutex 外取值（nNowUs/nFramesNow
+    // 在进临界区之前就已经算好）、push 在锁内——这个顺序假定只有一个调用者，两个并发调用方各自算一次采样点、
+    // 再各自 push，push 的先后顺序未必等于取值的先后顺序，会让滑窗里的点乱序（新点在旧点前面），dFps 算出负值
     RuntimeStats out;
     const qint64 nNowUs = foundation::nowUs();
     out.nCollectedUs = nNowUs;
@@ -420,6 +508,8 @@ RuntimeStats SolutionAssembler::collectStats() {
             cs.nPoolStarved = pst.nPoolStarved;
             cs.nSpscDropped = pst.nSpscDropped;
             if (const auto pPool = pRaw->pool()) cs.pool = pPool->stats();   // 20260905 ZJH pool() 是 ICamera 接口本身的虚函数，不必再 dynamic_cast
+            // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：build() 里 getFeature("Model") 填的型号，失败则留空
+            if (itRt != m_mapRuntime.end()) cs.strModel = itRt->second.strModel;
         }
         const bool bPluginDisconnected = pPlugin && !pPlugin->isConnected();
 
@@ -474,6 +564,13 @@ void SolutionAssembler::setCameraState(const QString& strCamera, const QString& 
     it->second.strState    = strState;
     it->second.nAttempt    = nAttempt;
     it->second.nReconnects = nReconnects;
+}
+
+void SolutionAssembler::setCameraLinkCallback(CameraSupervisor::StateFn fn) {
+    // 20260905 ZJH 见 .h 声明处注释：约定由控制线程在装配阶段调用；即使调用方在 startAll() 之后才调，
+    // attachSupervisor() 里注册给监视器的转发 lambda 每次触发都重新读 m_fnCameraLink 这个成员，
+    // 不是把调用时的副本捕获死，下一次监视线程状态变化就会用上新值
+    m_fnCameraLink = std::move(fn);
 }
 
 void SolutionAssembler::setPublisher(RecordPublisher fn) {

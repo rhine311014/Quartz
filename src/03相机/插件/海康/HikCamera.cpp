@@ -51,12 +51,17 @@ std::string fixedArrToStr(const unsigned char* p, size_t nCap) {
 // "ExposureTime"——方便现场脚本用毫秒/微秒两种习惯叫法；PacketSize/PacketDelay 是比 GevSCPSPacketSize/
 // GevSCPD 好记的别名。表里没有的名字按同名透传：TriggerMode/TriggerSource/TriggerActivation/Gain/Width/
 // Height 等标准 GenICam 节点名本来就与语义名相同，不需要额外映射。返回 nullptr 表示同名透传，调用方用原名。
+// 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②补充：新增 "Model"→"DeviceModelName"——SolutionAssembler::build()
+// 现在 open() 成功后会问一次语义名 "Model" 填运行期状态；GenICam 标准节点名是 DeviceModelName，不是
+// "Model" 本身，不加这条别名的话 "Model" 会按同名透传去问一个不存在的厂商节点，GetStringValue 等五种接口
+// 全部失败（hikGetFeature 返回码 3），型号永远读不到
 const char* vendorNodeName(const std::string& strName) {
     static const std::unordered_map<std::string, const char*> s_map = {
         {"PacketSize",     "GevSCPSPacketSize"},
         {"PacketDelay",    "GevSCPD"},
         {"ExposureTimeUs", "ExposureTime"},
         {"ExposureTime",   "ExposureTime"},
+        {"Model",          "DeviceModelName"},
     };
     const auto it = s_map.find(strName);
     return it != s_map.end() ? it->second : nullptr;

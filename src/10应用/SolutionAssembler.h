@@ -1,6 +1,7 @@
 #pragma once
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：build() 按品牌问宿主要函数表；构造期传入，指针不拥有
 #include "CameraSpec.h"         // 20260905 ZJH S2-b：CameraRuntime 按值存一份 spec，供 collectStats/restartCamera 读，需要完整类型
+#include "CameraSupervisor.h"   // 20260905 ZJH S2-b Task 2：m_pSupervisor 的完整类型；StateFn 出现在 setCameraLinkCallback 的公开签名里，也需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "RunRecord.h"
@@ -62,17 +63,30 @@ public:
     bool restartCamera(const QString& strCamera, QString* pErr);  // stopGrab → close → open(serial) → startCamera
     vision::RuntimeStats collectStats();                          // 任意线程可调（各统计源自带锁/原子）；本头文件里其它 vision 类型都显式加 vision:: 前缀（无 using namespace），这里跟随同一惯例
     void setCameraState(const QString& strCamera, const QString& strState, int nAttempt, int nReconnects);   // 监视器写
+    // 20260905 ZJH S2-b Task 2：CameraSupervisor 的状态回调经本类转一手（先 setCameraState 落盘，再转发这里）；
+    // Task 3 的 AlarmBridge 靠它把 Reconnecting/Connected 变化接到告警面板。约定与 setPublisher 同款：
+    // 调用方（main.cpp 的组合根）在控制线程完成装配期间调用，不与监视线程并发——注册进去的转发 lambda
+    // 每次触发时都重新读 m_fnCameraLink 这个成员（不是把调用时的副本捕获死），所以哪怕调用方在 startAll() 之后
+    // 才调本函数也不会丢：下一次监视线程状态变化就会用上新值，见 .cpp attachSupervisor() 实现
+    void setCameraLinkCallback(vision::CameraSupervisor::StateFn fn);
 
 private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
     void resetContainers();
+    // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ③：startCameraLocked() 与 restartCamera() 里各有一句一字不差的
+    // 「相机 %1 不存在」，两处各写一遍以后改文案容易漏改一处，抽出来共用同一份
+    static QString cameraNotFound(const QString& strCamera);
     // 20260905 ZJH S2-b：startCamera/stopCamera/startAll/stopAll/restartCamera 的无锁实现——调用方必须已持有
     // m_cameraCtrlMutex；拆出来是为了让 restartCamera 内部调 startCameraLocked、startAll 循环内部逐台调
     // startCameraLocked 时不必（也不能）再对同一把非递归锁加第二次，见五个公开函数各自的实现注释
     bool startCameraLocked(const QString& strCamera, QString* pErr);
     void stopCameraLocked(const QString& strCamera);
     void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
+    // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次，建 CameraSupervisor 并把每台相机 add() 进去、
+    // 接上状态回调，再 start() 巡检线程。私有——外部不需要单独调它，生命周期完全由 startAll()/stopAll() 管理，
+    // 见 .cpp 实现与 stopAll() 里"先停监视器"那段的死锁审计注释
+    void attachSupervisor();
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
     // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
     // 不能不看工位配的什么触发模式，一律写死 Continuous
@@ -92,6 +106,10 @@ private:
     struct CameraRuntime {
         vision::CameraSpec spec;
         bool                bIsSim = false;
+        // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：build() 里 open() 成功后问一次 getFeature("Model") 填这里
+        // （失败留空，QString 默认就是空），collectStats() 的插件分支拿它填 CameraStats::strModel；
+        // Sim 分支不用这个字段，collectStats() 对 Sim 仍然硬编码 "SimCamera"（与 bIsSim 一样，只在 build() 写一次、此后终身只读）
+        QString             strModel;
         QString             strState = QStringLiteral("Connected");
         int                 nAttempt = 0, nReconnects = 0;
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
@@ -105,6 +123,11 @@ private:
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住
     bool                                                         m_bStarted = false;
+    // 20260905 ZJH S2-b Task 2：相机掉线监视器。每次 startAll() 成功都在 attachSupervisor() 里新建一个
+    // （WorkerHost 宿主一次性，见 CameraSupervisor 内部对 WorkerHost 的既有约定），stopAll() 先停它、再重置指针，
+    // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读
+    std::unique_ptr<vision::CameraSupervisor>                    m_pSupervisor;
+    vision::CameraSupervisor::StateFn                            m_fnCameraLink;   // 外部（Task 3 AlarmBridge）转发目标，见 setCameraLinkCallback()
 };
 
 }

@@ -36,6 +36,7 @@ add_executable(quartz_tests
     TestCameraSpec.cpp
     TestPluginCamera.cpp
     TestAcquisitionWorker.cpp
+    TestCameraSupervisor.cpp
     TestHikCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
