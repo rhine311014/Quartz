@@ -7,16 +7,24 @@
 #include "Logger.h"
 #include "Paths.h"
 #include "PluginHost.h"
+#include "SoakVerdict.h"        // 20260905 ZJH S2-b Task 5：soak 分支的六条判据纯函数
 #include "Solution.h"
 #include "SolutionAssembler.h"
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
 #include "Watchdog.h"
+#include <QDir>                 // 20260905 ZJH S2-b Task 5：logs/crash 目录数（判据①）
 #include <QFile>
 #include <QMutex>
 #include <QThread>
 #include <atomic>
+#include <limits>               // 20260905 ZJH S2-b Task 5：soak 分支不按帧数封顶 Tally，用 numeric_limits::max()
 #include <map>
+// 20260905 ZJH S2-b Task 5：RSS 采样用 GetProcessMemoryInfo；windows.h 必须排在 psapi.h 前面（后者依赖前者的基础
+// 类型），CMakeLists.txt 已全局加 NOMINMAX/WIN32_LEAN_AND_MEAN（见顶层 CMakeLists.txt 注释），与 Qt 头文件共存
+// 不会有 min/max 宏冲突，同 CrashGuard.cpp 里 <windows.h> 的既有用法一致
+#include <windows.h>
+#include <psapi.h>
 
 namespace quartz::app {
 
@@ -118,7 +126,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // 顺带析构掉它持有的插件相机对象），tally 垫底（工位线程的发布回调里要取 tally.mutex）。camHost 声明最靠前、
     // 析构最靠后（20260904 ZJH Task 6 补：插件相机析构用到的函数表指针全程有效）。两者（tally/装配器）的构造都
     // 不依赖方案，提前到这里没有代价
-    Tally tally(static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
+    // 20260905 ZJH S2-b Task 5：soak 分支按分钟数跑，不按 nFrames 收敛——沿用 opt.nFrames 封顶的话，跑分钟数
+    // 稍长一点（默认 nFrames=50）就会在真正意义上的"soak"才刚开始时被封死，此后 node 级 avgUs/notOk 统计全部
+    // 停在最早那 50 条记录上，与 soak 摘要里逐渐增长的 frames= 对不上。soak 模式下给一个不会被真实撞到的上限
+    Tally tally(opt.nSoakMinutes > 0 ? std::numeric_limits<quint64>::max() : static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
     SolutionAssembler assembler(registry, &camHost);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
@@ -150,6 +161,125 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     assembler.setPublisher([&tally](const RunRecord& rec) { tally.add(rec); });
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
 
+    // 20260905 ZJH S2-b Task 5：station/node 两行的打印口径两条路径（按帧数收敛 / soak 连跑）完全一样，抽成
+    // 一个局部 lambda 共用——避免以后谁改了统计口径，两条路径不小心改出两份不同的答案。裸引用捕获 assembler/
+    // tally/out：三者的生命周期都比这个 lambda 的最后一次调用长（lambda 只在 run() 返回之前用到），安全
+    auto printStationBlock = [&]() {
+        for (const QString& strStation : assembler.stationNames()) {
+            StationRunner* pRunner = assembler.runner(strStation);
+            const StationStats st = pRunner->stats();
+            const QueueStats qs = pRunner->queue().stats();
+            // 20260903 ZJH Ruling 14：下面这些数字直接问 StationRunner::stats()/队列自己的统计，不经过 Tally 的封顶——
+            // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
+            // 20260903 ZJH pass= 是判定口径（rec.bOk），ok= 是引擎口径
+            out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " pass=" << st.nPass << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
+                << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
+                << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
+            QMutexLocker locker(&tally.mutex);
+            for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
+                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode] << "\n";
+            }
+        }
+    };
+
+    if (opt.nSoakMinutes > 0) {
+        // 20260905 ZJH S2-b Task 5：soak 连跑——不看 nFrames，按分钟数跑到点。主循环每 1 s 醒一次：替 Software
+        // 工位戳一次软触发（沿用下面帧循环同款「遍历 stationNames() 找 Software 工位」的做法，只是节拍固定 1 秒），
+        // 采一次 collectStats() 把各队列 nLastAgeUs 的最大值滚动进「本窗口最大帧龄」；每凑够 10 s 落一条
+        // SoakSample、打一行摘要并立即 flush——长跑要能实时盯着看，不能等进程退出才把缓冲区冲出来
+        QVector<SoakSample> vecSamples;
+        const qint64 nStartUs = nowUs();
+        const qint64 nEndUs = nStartUs + static_cast<qint64>(opt.nSoakMinutes) * 60 * 1'000'000LL;
+        qint64 nNextSampleUs = nStartUs + 10 * 1'000'000LL;   // 20260905 ZJH 第一条样本落在 t=10s
+        qint64 nWindowMaxAgeUs = 0;                            // 本 10 s 窗口内看到的 nLastAgeUs 滚动最大值
+        quint64 nFramesAtWindowStart = 0;                      // 算本窗口 fps 用：本窗口末帧数 - 上一条样本时的帧数
+        bool bFirstWindow = true;                              // 第一条样本没有"上一条"可减，fps 打 0 而不是瞎猜
+        while (true) {
+            for (const QString& strStation : assembler.stationNames()) {
+                StationRunner* pRunner = assembler.runner(strStation);
+                if (pRunner && pRunner->def().trigger == TriggerMode::Software) pRunner->softTrigger();
+            }
+            const RuntimeStats rs = assembler.collectStats();
+            for (const auto& kv : rs.queues) {
+                if (kv.second.nLastAgeUs > nWindowMaxAgeUs) nWindowMaxAgeUs = kv.second.nLastAgeUs;
+            }
+            const qint64 nNowUs2 = nowUs();
+            if (nNowUs2 >= nNextSampleUs) {
+                // 20260905 ZJH 帧/丢包/池借不到按相机求和；池峰值取各相机峰值里的最大值（不是求和——峰值是
+                // "某一时刻用了多少块"，加起来没有物理意义）；队列丢弃=各工位 nDropped+nExpired 之和，峰值同理取 max
+                quint64 nFramesTotal = 0, nLostTotal = 0, nPoolFailedTotal = 0, nPoolUsedTotal = 0;
+                int nPoolPeak = 0;
+                for (const CameraStats& cs : rs.cameras) {
+                    nFramesTotal     += cs.nFrames;
+                    nLostTotal       += cs.nLostPacket;
+                    nPoolFailedTotal += cs.pool.nFailed;
+                    nPoolUsedTotal   += static_cast<quint64>(cs.pool.nUsed);
+                    if (cs.pool.nPeakUsed > nPoolPeak) nPoolPeak = cs.pool.nPeakUsed;
+                }
+                quint64 nQueueDroppedTotal = 0, nQueueDepthTotal = 0;
+                int nQueuePeak = 0;
+                for (const auto& kv : rs.queues) {
+                    const QueueStats& qs = kv.second;
+                    nQueueDroppedTotal += qs.nDropped + qs.nExpired;
+                    if (qs.nPeak > nQueuePeak) nQueuePeak = qs.nPeak;
+                    // 20260905 ZJH 队列没有现成的"当前深度"统计量：BoundedQueue 的恒等式是「推入 = 取出 + 丢弃 +
+                    // 过期 + 在队」（见 BoundedQueue.h push/pop 实现注释），反解出在队数；只用于这一行诊断打印，
+                    // 不进 SoakSample（判据不需要瞬时深度，只需要累计丢弃）
+                    const quint64 nOut = qs.nPopped + qs.nDropped + qs.nExpired;
+                    nQueueDepthTotal += (qs.nPushed > nOut) ? (qs.nPushed - nOut) : quint64{0};
+                }
+
+                SoakSample s;
+                s.nTsMs           = (nNowUs2 - nStartUs) / 1000;
+                s.nFrames          = nFramesTotal;
+                s.nLostPacket      = nLostTotal;
+                s.nPoolFailed      = nPoolFailedTotal;
+                s.nPoolPeak        = nPoolPeak;
+                s.nQueueDropped    = nQueueDroppedTotal;
+                s.nQueuePeak       = nQueuePeak;
+                s.nMaxAgeUs        = nWindowMaxAgeUs;
+                s.nWatchdogAlarms  = nAlarms.load();
+                PROCESS_MEMORY_COUNTERS pmc{};   // 20260905 ZJH 值初始化清零；GetProcessMemoryInfo 失败时 s.nRssBytes 保留默认 0，不留垃圾值
+                if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) s.nRssBytes = static_cast<quint64>(pmc.WorkingSetSize);
+                const QDir crashDir(Paths::logs() + QStringLiteral("/crash"));
+                // 20260905 ZJH entryList().size() 在 Qt6 下是 qsizetype（64 位），nCrashDirs 是 int：显式收窄，
+                // 否则 /W4 报 C4267——目录数不可能接近 2^31，收窄没有实际风险（同 SoakVerdict.cpp 里 n 的处理手法）
+                s.nCrashDirs = static_cast<int>(crashDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).size());
+
+                // 20260905 ZJH fps = 本窗口帧数增量 / 10s；第一条样本没有前值可减，打 0 避免拿总帧数硬除出虚高的第一行
+                const double dFpsWindow = bFirstWindow ? 0.0 : static_cast<double>(nFramesTotal - nFramesAtWindowStart) / 10.0;
+                out << "soak t=" << (s.nTsMs / 1000) << " frames=" << s.nFrames << " fps=" << QString::number(dFpsWindow, 'f', 1)
+                    << " lost=" << s.nLostPacket << " pool=" << nPoolUsedTotal << "/" << s.nPoolPeak << "/" << s.nPoolFailed
+                    << " q=" << nQueueDepthTotal << "/" << s.nQueuePeak << "/" << s.nQueueDropped
+                    << " maxAgeMs=" << (s.nMaxAgeUs / 1000) << " rssMB=" << (s.nRssBytes / 1000000) << " wdAlarms=" << s.nWatchdogAlarms << "\n";
+                out.flush();   // 20260905 ZJH 每条采样都 flush：长跑要能实时看，不能攒到进程退出才一次性冲出来
+
+                vecSamples.push_back(s);
+                nFramesAtWindowStart = nFramesTotal;
+                bFirstWindow = false;
+                nWindowMaxAgeUs = 0;                       // 滚动窗口：下一个 10 s 重新累计
+                nNextSampleUs += 10 * 1'000'000LL;
+            }
+            if (nNowUs2 > nEndUs) break;   // 20260905 ZJH 放在出样之后判断：分钟数到点的那一刻仍先把最后一条样本落好，不掐头去尾
+            QThread::msleep(1000);
+        }
+        assembler.stopAll();
+
+        printStationBlock();
+        const SoakVerdict verdict = soakVerdict(vecSamples, 500000);   // 20260905 ZJH 帧龄上限缺省 500 ms，与 recipes/default.json 的 queue.maxAgeMs 一致
+        out << verdict.strSummary << "\n";
+        out << "watchdogAlarms=" << nAlarms.load() << "\n";
+        out << "log dropped=" << Logger::instance().droppedCount() << "\n";
+        out << "result=" << (verdict.bPass ? "pass" : "fail") << "\n";
+        out.flush();
+        QZ_LOGI("Headless", QStringLiteral("soak done samples=%1 result=%2").arg(vecSamples.size()).arg(verdict.bPass ? QStringLiteral("pass") : QStringLiteral("fail")));
+        // 20260905 ZJH 与本函数原有结尾同一纪律（见下方非 soak 路径的同款注释）：退出前先清看门狗回调，抢在
+        // shutdownFoundation() 内部真正 stop() 巡检线程之前
+        Watchdog::instance().setCallback(nullptr);
+        shutdownFoundation();
+        return verdict.bPass ? 0 : 7;
+    }
+
     // 20260903 ZJH 软触发工位没有别人戳它，无头模式按帧率替它戳；其它模式等记录累计到目标
     const qint64 nDeadlineUs = nowUs() + static_cast<qint64>(opt.nFrames / opt.dFps * 1000.0 + 5000.0) * 1000;
     const int nPeriodMs = static_cast<int>(1000.0 / opt.dFps + 0.5) < 1 ? 1 : static_cast<int>(1000.0 / opt.dFps + 0.5);
@@ -168,21 +298,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     quint64 nRecords = 0;
     { QMutexLocker locker(&tally.mutex); nRecords = tally.nRecords; }
     out << "records=" << nRecords << " target=" << opt.nFrames << "\n";   // 20260903 ZJH Ruling 14：Tally::add() 在 nTarget 处封顶过，这行绝不会比 target 大
-    for (const QString& strStation : assembler.stationNames()) {
-        StationRunner* pRunner = assembler.runner(strStation);
-        const StationStats st = pRunner->stats();
-        const QueueStats qs = pRunner->queue().stats();
-        // 20260903 ZJH Ruling 14：下面这些数字直接问 StationRunner::stats()/队列自己的统计，不经过 Tally 的封顶——
-        // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
-        // 20260903 ZJH pass= 是判定口径（rec.bOk），ok= 是引擎口径
-        out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " pass=" << st.nPass << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
-            << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
-            << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
-        QMutexLocker locker(&tally.mutex);
-        for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
-            out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode] << "\n";
-        }
-    }
+    printStationBlock();   // 20260905 ZJH S2-b Task 5：station/node 两行的打印逻辑挪进了共用 lambda，见其定义处注释
     out << "watchdogAlarms=" << nAlarms.load() << "\n";   // 20260905 ZJH S2-b Task 3：soak 判据，见 run() 顶部 nAlarms 注释
     out << "log dropped=" << Logger::instance().droppedCount() << "\n";
     out << "result=" << (bTimeout ? "timeout" : "ok") << "\n";

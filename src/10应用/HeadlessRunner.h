@@ -11,6 +11,8 @@ struct HeadlessOptions {
     int     nHeight = 480;
     QString strRoot;
     QString strSolution;   // 20260903 ZJH 空 = recipes/default.json（存在时）或内建空方案
+    // 20260905 ZJH S2-b Task 5：0 = 未给，走既有的 nFrames 计数退出路径；>0 = soak 连跑分钟数，忽略 nFrames
+    int     nSoakMinutes = 0;
 };
 
 // 20260903 ZJH 无头模式（spec §2 原则 1：运行时不依赖界面）。顺序就是 main 的顺序：崩溃守卫 → abi 指纹 → 日志 →
@@ -18,6 +20,7 @@ struct HeadlessOptions {
 class HeadlessRunner {
 public:
     // 20260903 ZJH 退出码：0 成功；2 HALCON 自检失败；3 等记录超时；4 相机失败；5 abi 指纹不符；6 方案加载失败。1 由 main 用于命令行参数错误
+    // 20260905 ZJH S2-b Task 5 追加：7 soak 六条判据不通过（仅 nSoakMinutes>0 时才可能出现，见 run() 内 soak 分支）
     static int run(const HeadlessOptions& opt, QTextStream& out);
 };
 

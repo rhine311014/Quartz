@@ -5,10 +5,14 @@ add_executable(quartz
     CommandLine.cpp
     HeadlessRunner.h
     HeadlessRunner.cpp
+    SoakVerdict.h
+    SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
 )
-target_link_libraries(quartz PRIVATE quartz_ui quartz_vision Qt6::Core Qt6::Widgets)
+# 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
+# 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
+target_link_libraries(quartz PRIVATE quartz_ui quartz_vision Qt6::Core Qt6::Widgets psapi)
 # 20260903 ZJH Qt 的三个 DLL 与平台插件拷到 exe 旁：双击、测试、脚本都不依赖 PATH；插件目标名带配置后缀由 Qt 自己处理
 add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE:Qt6::Gui> $<TARGET_FILE:Qt6::Widgets> $<TARGET_FILE_DIR:quartz>

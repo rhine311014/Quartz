@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 21:54 - S2-b Task 5：`--soak` 无头连跑与六条判据（S2-b 全部完成）
+- **修改文件**: `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`, `src/10应用/SoakVerdict.h`（新增）, `src/10应用/SoakVerdict.cpp`（新增）, `src/10应用/HeadlessRunner.h`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestSoakVerdict.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: `CommandLine` 新增 `--soak <分钟>`（int ≥1，否则 `bValid=false`），`CommandLineOptions.nSoakMinutes`/`HeadlessOptions.nSoakMinutes`（0=未给），`main.cpp` 聚合初始化补最后一个实参。新增纯函数 `soakVerdict(vecSamples, nMaxAgeLimitUs)`（`SoakVerdict.h/.cpp`）：六条判据——①`nCrashDirs` 末==首；②池借不到/总帧 <0.1%（总帧0判「没有帧」）；③队列丢弃后半段增量≤前半段×1.5（前半段0时后半段≤5）；④所有采样 `nMaxAgeUs`<上限；⑤RSS 从基准样本（`min(30,max(1,n/10))`）到末值增长<5%；⑥`nWatchdogAlarms` 末值==0；样本<2条判「样本不足」；`strSummary` 六行各带数值与✓/✗。`HeadlessRunner::run()` 新增 `opt.nSoakMinutes>0` 分支：装配/`startAll` 同既有路径，主循环每 1s 采 `collectStats()` 滚动本窗口最大帧龄、每 10s 落一条 `SoakSample`（RSS 用 `GetProcessMemoryInfo`，链 `psapi`；崩溃目录数 `QDir(logs/crash).entryList(...).size()`）并打一行 `soak t=... frames=... fps=... pool=.../.../.  q=.../.../. maxAgeMs=... rssMB=... wdAlarms=...` 后立即 `flush()`；到点 `stopAll` → `soakVerdict` → 打印总表 → `result=pass|fail` → 退出码 0/7。station/node 两行打印逻辑从原按帧数收敛路径抽成局部 lambda `printStationBlock`，两条路径共用（行为不变，已用既有 `TestHeadless.cpp` 精确字符串断言回归验证）。Tally 在 soak 模式下改用 `numeric_limits<quint64>::max()` 封顶（不按 `nFrames` 提前截断 node 级统计）。**TDD**：先加 `TestSoakVerdict.cpp` 五条用例注册进 `quartz_tests`（仿 `SolutionAssembler.cpp` 的路数，`SoakVerdict.cpp` 直接列进测试目标源文件），`cmake --preset` 因 `SoakVerdict.cpp` 不存在报 RED；实现后转 GREEN。**踩坑**：`QString::arg()` 不认 printf 的 `%%` 转义（单个 `%` 本就原样保留），最初写 `%3%%` 在 `--soak 1` 冒烟里印出双百分号 `0.0000%%`，改回单 `%` 修复。全量连跑 3 遍稳定 `177 passed 0 failed 1 skipped`（2110 项断言，较改动前 171 跑+1 skip 基线净增 5 个 soak 用例；过程中一度看到 1 条无关失败 `TestOcr.cpp:57 CHECK(dCharCountMlp<=30.0)`，`git status` 核实 `src/tests/TestOcr.cpp`/`src/06检测工具/16OCR/`/`src/06检测工具/CMakeLists.txt` 均为并行会话 OCR 任务未提交的在途文件，与本任务改动零交集，且该失败自身不可复现——后续连跑再未复现，判定为并行会话瞬时状态噪声）。无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`；`--soak 1`（缺省 `recipes/default.json` 刹车盘方案，10 fps）实跑 60 秒：6 条 `soak` 行、`frames=605`、六条判据全 ✓、`result=pass`，退出码 0。构建零警告零错误（`/W4`）。S2-b 计划 Task 1–5 全部完成
+- **关联功能**: S2-b 监视与长跑 Task 5（soak 连跑判据，S2-b 计划收尾）
+
 ### 21:22 - T1 Task 6 评审前补（Ruling 30）：反相图验 polarity 下发，stop_after_result_num 具名常量
 - **修改文件**: `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/tests/TestDataCode.cpp`
 - **修改类型**: 修改

@@ -58,7 +58,9 @@ int main(int argc, char* argv[]) {
         QTextStream out(stdout);
         const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
         if (!opt.bValid) { out << "usage error: " << opt.strError << "\n"; out.flush(); return 1; }
-        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution}, out);
+        // 20260905 ZJH S2-b Task 5：追加 opt.nSoakMinutes——聚合初始化按 HeadlessOptions 成员声明顺序位置对应，
+        // 新字段加在结构体末尾，这里的实参列表也补在末尾，两边顺序必须一起改，见 HeadlessRunner.h 的字段顺序
+        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution, opt.nSoakMinutes}, out);
     }
     QApplication app(argc, argv);
     const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
