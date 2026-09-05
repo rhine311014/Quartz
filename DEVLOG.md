@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 20:43 - T1 Task 5 修复轮 1（评审 Important + Ruling 29）：auto 码制用例、码文比对哨兵上限
+- **修改文件**: `src/06检测工具/14一维码/BarCodeTool.cpp`, `src/tests/TestBarCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审结论 Spec ✅、Approved，五处 HALCON 签名逐条核实正确，双码用例与 count 的 0/NaN 两态判有效；一条 Important 一条 Minor（并入 Ruling 29）要修。**Important**：实现真的查了 `GetBarCodeResult(0,"decoded_types")`，但没有一条用例把 `codeType` 设成 `"auto"`——两处 `codeType=="Code 128"` 断言都是在参数本身已是 `"Code 128"` 时跑的，实现退化成「原样回显参数值」也照样全绿，对 decoded_types 路径零区分力。补一段：`ps.set("codeType","auto")` 后 `run()`，断言 `count>=1`、`text=="MVTec Software GmbH"`、`codeType` 精确等于 `"Code 128"`（真检出的类型，不是 `"auto"`）。**RED**：临时把 `BarCodeTool.cpp` 里 `decoded_types` 查询那几行换成直接回填 `m_params.codeType()`（模拟退化实现），重编重跑，新断言在 `TestBarCode.cpp:65` 报 `CHECK(codeType=="Code 128")` 失败（读到的是 `"auto"`），确认测试真的有区分力；随后从改动前的备份整体还原 `BarCodeTool.cpp`，恢复正确实现。**Minor（Ruling 29）**：`expectText` 的 `CheckItem` 原来 `dMin=dMax=1`，面板显示成「1.000 / 1.000–1.000」，不可读，且 Task 6 二维码要照抄这段。改成 `dMin=1.0, dMax=1e9`（走既有哨兵约定，`CheckItem::unlimited(1e9)` 为真，面板上限显示「—」），整行读作「码文比对 1.000 ≥1 ✓」；就地留注释说明为什么不用 `dMin=dMax=1`。`-SourceFilter "*TestBarCode*"`：`RESULT total=1 passed=1 failed=0`（55 项断言，较修复前 49 项净增 6 项）；全量连跑 3 遍稳定 `RESULT total=170 passed=170 failed=0`（1975 项断言）
+- **关联功能**: T1 工具库补齐 Task 5 评审修复轮 1（Important：auto 码制覆盖；Ruling 29：码文比对 CheckItem 编码，Task 6 二维码沿用）
+
 ### 20:27 - T1 Task 5 评审前补（Ruling 28）：texts 多码用例
 - **修改文件**: `src/tests/TestBarCode.cpp`
 - **修改类型**: 修改

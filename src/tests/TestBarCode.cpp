@@ -53,6 +53,19 @@ TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无�
     CHECK(table.scalar("读码.codeType")[0].toString() == "Code 128");
     CHECK(table.scalar("读码.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("读码.overlay")).size() >= 1);
+    // 20260905 ZJH 修复轮 1（评审 Important）：codeType="auto" 时必须真的走 decoded_types 查询路径。
+    // 上面几条 codeType=="Code 128" 断言全是在参数本身就是 "Code 128" 时跑的——就算实现退化成"原样回显参数值"
+    // 也照样全绿，对 decoded_types 那条路径零区分力。这里专门把参数设成 "auto"，断言输出精确等于真实检出的
+    // "Code 128"（不是回显参数值 "auto"），才是对这条路径有效的覆盖
+    ps.set("codeType", QStringLiteral("auto"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+    CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
+    CHECK(table.scalar("读码.codeType")[0].toString() == "Code 128");
+    // 20260905 ZJH 复位回显式码制："Code 128"：后续多码/基准系平移用例都假定这个值
+    ps.set("codeType", QStringLiteral("Code 128"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
     // 20260905 ZJH Ruling 28（评审前补，concern 1）：texts（全部码文）字段此前没有专门覆盖——示例图只有
     // 单码。用 TileImagesOffset 把同一张图上下拼接（留 20px 空白防止两个符号的静区粘连）造一张双码图，
     // 验证 count==2、texts 长度 2 且两条都是钉死的码文、countMax=1 时个数判定确实在起作用

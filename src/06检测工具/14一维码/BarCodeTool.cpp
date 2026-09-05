@@ -149,7 +149,10 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         if (!m_params.expectText().isEmpty()) {
             abi::CheckItem itText;
             itText.strName = QStringLiteral("码文比对"); itText.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("text"));
-            itText.dValue = bTextOk ? 1.0 : 0.0; itText.dMin = 1.0; itText.dMax = 1.0; itText.bOk = bTextOk;
+            // 20260905 ZJH 修复轮 1（评审 Ruling 29，并入 Minor）：dMin=dMax=1 时面板显示成「1.000 / 1.000–1.000」，
+            // 看着像个精密度量的容差区间，不可读——这里只是「相等与否」的 0/1 标记，不是真的有上限。
+            // 改成 dMax=1e9（CheckItem::unlimited(1e9) 为真，面板对上限显示「—」），整行读作「码文比对 1.000 ≥1 ✓」
+            itText.dValue = bTextOk ? 1.0 : 0.0; itText.dMin = 1.0; itText.dMax = 1e9; itText.bOk = bTextOk;
             items.push_back(itText);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
