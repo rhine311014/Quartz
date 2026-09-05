@@ -115,6 +115,9 @@ result=pass
 
 **本波修复提交**：`54d8a55`（代码 + 文档一并提交，含本节与 §2/§3/§5 的文字修正）；本节内出现的 SHA 由第二条 commit（只改本文档）回填，不使用 `--amend`。
 
+
+**修复波复审**：轮 1（opus）发现本波引入两条 Important——`rt.strState` 从不复位（掉线时停止、再启动后统计面板永久假红）与 `PluginCamera::log()` 节流的单线程前提被 `hikStopGrab` 控制线程的 Error 证伪——加六条 minor；轮 2 修复 `4f30873`（`attachSupervisor` 开头复位状态、`m_logMutex` 护节流、Offline 文案、判据④注释、用例失败原因断言、`--soak 1` 证据重跑对齐），轮 2 复审（sonnet）通过，零新问题。
+
 ## 5. 人工验收清单（需真机，链路恢复后逐条走）
 
 冒烟前先删 `build/Debug` 下形状匹配 `.shm` 缓存（`find build/Debug -name "*.shm" -delete`；本切片方案不用形状匹配，习惯保持，S2-a §5 同款教训）。

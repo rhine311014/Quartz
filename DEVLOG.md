@@ -2,6 +2,12 @@
 
 ## [2026-09-06]
 
+### 00:40 - S2-b 收尾：复审结论回填与 S2 里程碑
+- **修改文件**: `docs/验收记录-S2b.md`, `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 终审修复波两轮复审结论回填（轮 1 opus 发现本波引入的状态未复位与日志节流双线程两条 Important，轮 2 `4f30873` 修复后 sonnet 复审通过）；计划后记补终审行；HANDOFF 标记 S2 完成（S2-a + S2-b），列出真机验证步骤、S3 前整理提交清单与 S3 入口。删除 S2-b 的 SDD 工作区。最终 179 跑 + 1 skip，零警告
+- **关联功能**: S2 里程碑
+
 ### 00:28 - S2-b 修复波轮 2：统计状态复位、日志节流加锁、文案与注释
 - **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/09界面/运行画面/MainWindow.cpp`, `src/09界面/运行画面/StatsPanel.cpp`, `src/10应用/SoakVerdict.cpp`, `src/tests/TestSoakVerdict.cpp`, `src/tests/TestCameraSupervisor.cpp`, `docs/验收记录-S2b.md`, `.superpowers/sdd/2026-09-05-quartz-s2b-supervisor-stats-soak/fix-wave-report.md`
 - **修改类型**: 修改
