@@ -9,6 +9,7 @@
 #include "CameraAbi.h"
 #include "CameraSpec.h"
 #include "ICamera.h"
+#include "LogThrottle.h"        // 20260905 ZJH S2-b 终审修复波（I4）：m_logThrottle 的完整类型，log() 里 Warn/Error 节流用
 #include "SpscRingQueue.h"
 #include "WorkerHost.h"
 #include <QMutex>
@@ -131,6 +132,12 @@ private:
     // 锁内只做「查/改指针」，锁外才调可能阻塞的 WorkerHost::stop()（等采集线程收尾，最长 3 秒）——绝不持锁跨越
     // 一次阻塞调用，这样哪怕将来真的多出一个读者，也不会因为这把锁踩中死锁
     mutable QMutex                               m_mutex;
+    // 20260905 ZJH S2-b 终审修复波（I4，设计 §8-3）：log() 里 Warn/Error 两级的实例级节流——插件掉线/超时期间
+    // 厂商回调可能连续密集地报同一句告警，不节流会把 Logger 队列刷满，真正新出现的问题反而被 droppedCount
+    // 吞掉。窗口 1'000'000us=1s：比 LogThrottle.h 默认的 5s 窗口更短，相机告警比判定算子的 NG 状态更需要
+    // 及时看到"最新一条"，1s 足够压掉高频重复又不会让人等太久看到下一条。只被厂商回调这一条线程驱动
+    // （sLog→log 的调用链没有第二个来源，见类头线程契约），LogThrottle 内部不加锁的前提成立
+    LogThrottle                                  m_logThrottle{1'000'000};
 };
 
 }

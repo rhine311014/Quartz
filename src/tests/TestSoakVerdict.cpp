@@ -7,7 +7,7 @@ static QVector<SoakSample> healthy(int n) {
     QVector<SoakSample> v;
     for (int i = 0; i < n; ++i) {
         SoakSample s; s.nTsMs = i * 10000; s.nFrames = 90ull * (i + 1); s.nLostPacket = 0; s.nPoolFailed = 0; s.nPoolPeak = 3;
-        s.nQueueDropped = 2ull * (i + 1); s.nQueuePeak = 2; s.nMaxAgeUs = 120000; s.nRssBytes = 200000000ull + i * 1000; s.nWatchdogAlarms = 0; s.nCrashDirs = 0;
+        s.nQueueDropped = 2ull * (i + 1); s.nQueueExpired = 0; s.nQueuePeak = 2; s.nMaxAgeUs = 120000; s.nRssBytes = 200000000ull + i * 1000; s.nWatchdogAlarms = 0; s.nCrashDirs = 0;
         v.push_back(s);
     }
     return v;
@@ -46,4 +46,15 @@ TEST_CASE("帧龄超上限与看门狗 Alarm 各判失败") {
     CHECK_FALSE(soakVerdict(a, 500000).bPass);
     auto b = healthy(30); b.last().nWatchdogAlarms = 1;
     CHECK_FALSE(soakVerdict(b, 500000).bPass);
+}
+
+// 20260905 ZJH S2-b 终审修复波（I5）：判据④新分支——nMaxAgeUs 全程正常（沿用 healthy() 的 120000，远低于
+// 500000 上限），但过期帧持续累积。60 条样本，nQueueExpired = 5*(i+1)（与既有 nQueueDropped = 2*(i+1)
+// 同款累计写法）：末样本减首样本的增量 = 5*59 = 295，总帧数 = 90*60 = 5400，295/5400 ≈ 5.46%，远超
+// 0.1% 阈值——过期帧占比这一半必须能独立把判据④判失败，不依赖帧龄峰值同时越界
+TEST_CASE("过期帧占比超千分之一判失败") {
+    auto v = healthy(60);
+    for (int i = 0; i < 60; ++i) v[i].nQueueExpired = 5ull * (i + 1);
+    const SoakVerdict r = soakVerdict(v, 500000);
+    CHECK_FALSE(r.bPass);
 }

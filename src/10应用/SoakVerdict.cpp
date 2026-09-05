@@ -75,16 +75,31 @@ SoakVerdict soakVerdict(const QVector<SoakSample>& vecSamples, qint64 nMaxAgeLim
     lines << QStringLiteral("③ 队列丢弃：前半段增量=%1 后半段增量=%2 %3").arg(nFrontInc).arg(nBackInc).arg(mark(bC3));
     if (!bC3) out.lstFailures << QStringLiteral("队列丢弃加速：前半段增量 %1，后半段增量 %2").arg(nFrontInc).arg(nBackInc);
 
-    // ④ 帧龄：逐样本检查，只要有一条 nMaxAgeUs 达到或超过上限就判失败——上限是产线能容忍的最大延迟，
-    // 哪怕只在某一个 10 秒窗口内越界一次，也代表那段时间下游可能拿到过期图像，不能被后面的正常样本"平均"掉
+    // ④ 帧龄 + 过期帧占比：帧龄部分逐样本检查，只要有一条 nMaxAgeUs 达到或超过上限就判失败——上限是产线能
+    // 容忍的最大延迟，哪怕只在某一个 10 秒窗口内越界一次，也代表那段时间下游可能拿到过期图像，不能被后面的
+    // 正常样本"平均"掉。
+    // 20260905 ZJH S2-b 终审修复波（I5）：单看帧龄峰值有个漏洞——nMaxAgeUs 只是"当前还留在队列里那一帧"的龄，
+    // 被 DropOldest/超龄丢弃策略提前清掉的帧从来没机会被这个字段看到，队列可以一边把帧龄压得很低（旧帧总被
+    // 及时甩掉）一边持续批量丢过期帧，判据④原来会对这种工况视而不见。补上过期帧占比这一半：全程 nQueueExpired
+    // 增量（末样本减首样本，与③同款累计量取增量手法）占总帧数的比例必须 < 0.1%，与②「池借不到」用同一档
+    // 千分之一阈值——过期丢帧和池借不到都是"该给下游的帧没给到"，用同一档容忍度合理。两个子判据都要过，
+    // ④才算过
     qint64 nWorstAge = 0;
-    bool bC4 = true;
+    bool bC4Age = true;
     for (const SoakSample& s : vecSamples) {
         if (s.nMaxAgeUs > nWorstAge) nWorstAge = s.nMaxAgeUs;
-        if (s.nMaxAgeUs >= nMaxAgeLimitUs) bC4 = false;
+        if (s.nMaxAgeUs >= nMaxAgeLimitUs) bC4Age = false;
     }
-    lines << QStringLiteral("④ 帧龄：峰值 %1 us / 上限 %2 us %3").arg(nWorstAge).arg(nMaxAgeLimitUs).arg(mark(bC4));
-    if (!bC4) out.lstFailures << QStringLiteral("帧龄峰值 %1 us 达到或超过上限 %2 us").arg(nWorstAge).arg(nMaxAgeLimitUs);
+    const quint64 nExpiredInc = last.nQueueExpired - first.nQueueExpired;
+    const double dExpiredRatio = last.nFrames > 0 ? static_cast<double>(nExpiredInc) / static_cast<double>(last.nFrames) : 0.0;
+    // 20260905 ZJH 总帧为 0 时没有分母，与②同样的道理不能悄悄当 0/0=pass；此时只有 nExpiredInc 本身也是 0
+    // 才说得通（没有帧却有过期帧是自相矛盾的坏数据），否则保守判失败
+    const bool bC4Expired = last.nFrames > 0 ? dExpiredRatio < 0.001 : (nExpiredInc == 0);
+    const bool bC4 = bC4Age && bC4Expired;
+    lines << QStringLiteral("④ 帧龄：峰值 %1 us / 上限 %2 us；过期帧：增量 %3 / 总帧 %4 = %5% %6")
+                 .arg(nWorstAge).arg(nMaxAgeLimitUs).arg(nExpiredInc).arg(last.nFrames).arg(ratioToPercent(dExpiredRatio)).arg(mark(bC4));
+    if (!bC4Age) out.lstFailures << QStringLiteral("帧龄峰值 %1 us 达到或超过上限 %2 us").arg(nWorstAge).arg(nMaxAgeLimitUs);
+    if (!bC4Expired) out.lstFailures << QStringLiteral("过期帧占比 %1%（增量 %2 / 总帧 %3）达到或超过 0.1% 阈值").arg(ratioToPercent(dExpiredRatio)).arg(nExpiredInc).arg(last.nFrames);
 
     // ⑤ RSS：基准样本序号 = min(30, max(1, n/10))——采样数足够时基准落在第 5 分钟（第 30 条，每条间隔 10 秒）
     // 附近，采样数不足时退到总数的 10% 处（至少第 1 条，避免与首样本重合导致除零）；从基准到末值增长 < 5%，

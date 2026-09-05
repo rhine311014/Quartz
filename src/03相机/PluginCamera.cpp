@@ -526,11 +526,26 @@ void PluginCamera::log(int nLevel, const char* szMsg) {
     // 注释原文），未知级别按 Error 处理——宁可多报一级也不要让插件塞进来的告警被静默吞掉
     const QString strTag = logTag();
     const QString strText = QString::fromUtf8(szMsg ? szMsg : "");
+    // 20260905 ZJH S2-b 终审修复波（I4，设计 §8-3）：Warn/Error 两级加实例级节流（m_logThrottle，见 .h 类头注释），
+    // Debug/Info 不节流——这两级正常量就不大，节流反而会在调试时抹掉时序细节。键取"标签+消息文本"：同一段
+    // 文字反复报才算"同一件事"在压，不同文本各自独立计数、互不压制，nLevel 当 shouldLog 的"状态"参数传入——
+    // 掉线期间 Warn/Error 交替出现时视为状态变化立即放行，不会被对方的窗口盖住。为真才真正记日志，末尾按
+    // LogThrottle 语义追加期间被压的条数（0 条时不追加，不给一句正常日志硬凑一个"抑制 0 条"的空话）
     switch (nLevel) {
         case 0: QZ_LOGD(strTag, strText); break;
         case 1: QZ_LOGI(strTag, strText); break;
-        case 2: QZ_LOGW(strTag, strText); break;
-        default: QZ_LOGE(strTag, strText); break;
+        case 2: {
+            int nSuppressed = 0;
+            if (m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed))
+                QZ_LOGW(strTag, nSuppressed > 0 ? strText + QStringLiteral("（期间抑制 %1 条）").arg(nSuppressed) : strText);
+            break;
+        }
+        default: {
+            int nSuppressed = 0;
+            if (m_logThrottle.shouldLog(strTag + strText, nLevel, foundation::nowUs(), &nSuppressed))
+                QZ_LOGE(strTag, nSuppressed > 0 ? strText + QStringLiteral("（期间抑制 %1 条）").arg(nSuppressed) : strText);
+            break;
+        }
     }
 }
 

@@ -133,6 +133,11 @@ int fakeGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
     char szBuf[64];
     if (strName == "Width")       { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nWidth);  quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
     if (strName == "Height")      { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nHeight); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    // 20260905 ZJH S2-b 终审修复波（I3 配套）：TestCameraSupervisor.cpp 的整链集成用例新增"重连后 feature 被重放"
+    // 断言，需要能回读 AcquisitionFrameRate 才能验证断开期间的扰动值被重连覆盖回方案值。"%g" 而不是 "%f"：
+    // dFps 存的是 fakeSetFeature 用 atof() 解析出的 double，"%f" 默认 6 位小数会印成 "30.000000"，测试要按
+    // 方案原文精确比对 "30"；"%g" 对整数值的 double 只印必要位数
+    if (strName == "AcquisitionFrameRate") { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dFps); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
     if (strName == "PixelFormat") { quartzCamCopyStr(pOut, nOutBytes, "Mono8"); return 0; }
     if (strName == "Model")       { quartzCamCopyStr(pOut, nOutBytes, "FakeCam"); return 0; }
     if (strName == "Serial")      { quartzCamCopyStr(pOut, nOutBytes, "FAKE-0001"); return 0; }

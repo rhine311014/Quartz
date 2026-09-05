@@ -219,7 +219,10 @@ void MainWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int
     } else {
         // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
         // tooltip；不弹状态栏临时提示——红底感叹号是常驻指示，不需要额外的一次性提示跟它抢地方
-        const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(nAttempt);
+        // 20260905 ZJH S2-b 终审修复波（M3）：nAttempt 可能是 0（比如 attachSupervisor() 里 m_pSupervisor->start()
+        // 失败时直接把状态置 Offline，从未真正进过一次重试）——原样显示会印出"第 0 次"这种不通顺的文案，
+        // 用 std::max(1, nAttempt) 兜底成"至少第一次"，不影响正常重试路径（nAttempt 本就从 1 起数）
+        const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(std::max(1, nAttempt));
         for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
     }
 }
@@ -594,6 +597,22 @@ void MainWindow::onToggleRun() {
         QZ_LOGW("MainWindow", QStringLiteral("工位%1失败：%2").arg(strWhat, strErr));
     } else {
         QZ_LOGI("MainWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
+        // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
+        // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
+        // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，
+        // 误导操作员以为还有工位在告警。若 m_fnStats 非空，先沿用 onCameraLinkChanged 同款"现问一次 provider"
+        // 手法刷新 m_mapCameraStations（避免用陈旧映射漏清最近才挂上的工位）；随后不论是否刷新成功，都对
+        // m_mapCameraStations 里缓存的每一个工位清一遍告警——即便这次没能刷新（provider 未注入这种防御性场景），
+        // 也不能因此什么都不清，用上一次缓存兜底仍然好过让红字永久残留
+        if (bRunning) {
+            if (m_fnStats) {
+                const vision::RuntimeStats stats = m_fnStats();
+                m_mapCameraStations = stats.cameraStations;
+            }
+            for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
+                for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
+            }
+        }
     }
     // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把按钮字样拉回与真实状态一致（比如启动失败后
     // 装配器仍是「已停止」，按钮必须还写着「启动」让用户能再试一次）

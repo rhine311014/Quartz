@@ -7,6 +7,7 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QVariant>
+#include <algorithm>   // 20260905 ZJH S2-b 终审修复波（M3）：std::max 兜底 nAttempt 显示，见 refreshCameras() 离线文案
 
 namespace quartz::ui {
 
@@ -117,7 +118,10 @@ void StatsPanel::refreshCameras(const QVector<vision::CameraStats>& vecCameras) 
         setSeen.insert(cam.strName);
         QTreeWidgetItem* pInst = findOrCreateChild(m_pCatCameras, cam.strName);
         const bool bOffline = cam.strState != QStringLiteral("Connected");
-        const QString strOfflineText = QStringLiteral("离线（重连中，第 %1 次）").arg(cam.nAttempt);
+        // 20260905 ZJH S2-b 终审修复波（M3）：nAttempt 可能是 0（监视器线程启动失败时直接置 Offline，从未真正
+        // 进过一次重试，见 SolutionAssembler::attachSupervisor()），std::max(1, ...) 兜底显示成"至少第一次"，
+        // 避免印出不通顺的"第 0 次"；正常重试路径 nAttempt 本就从 1 起数，不受影响
+        const QString strOfflineText = QStringLiteral("离线（重连中，第 %1 次）").arg(std::max(1, cam.nAttempt));
 
         // 20260905 ZJH brief 明文：相机顶层行（这台相机的实例行）与"状态"叶子行都要红字，并显示这句离线文案——
         // 折叠子树时也能一眼看出这台相机有问题，不用展开才看得到

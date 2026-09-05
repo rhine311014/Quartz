@@ -273,7 +273,13 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
         return false;
     }
     ICamera* pCamRaw = it->second.get();
-    std::vector<FanoutTarget> vecTargets = m_mapFanout[strCamera];
+    // 20260905 ZJH S2-b 终审修复波（M1）：原来这里用 operator[]——找不到键时会往 m_mapFanout 插一个新的空 vector，
+    // 是一次结构性修改；collectStats()（任意线程可调，见其类头注释）遍历 m_mapFanout 时不持任何锁，前提正是
+    // "build() 之后这几张表的结构不再变"。这台相机理论上必然已经在 build() 里写过至少一条扇出（下面
+    // vecTargets.empty() 分支的注释也这么写），但"理论上"不该是并发安全的唯一保障——改 find()，找不到就地
+    // 退化成空 vector（不改 map 结构），下面已有的 empty() 分支照常处理这种情况
+    const auto itFanout = m_mapFanout.find(strCamera);
+    const std::vector<FanoutTarget> vecTargets = itFanout != m_mapFanout.end() ? itFanout->second : std::vector<FanoutTarget>{};
     // 20260903 ZJH Ruling 15：一台相机的一帧只建一个 Frame 对象、扇出给所有目标共用同一个 FramePtr——池块的归还
     // 回调（FrameBuilder.cpp 的 clearProc）挂在 HImage 身上，同一块内存建两个 HImage 就是两次归还、双重释放。
     // 所以触发源标签只能整帧共用一个值，取第一个目标工位算好的那个；触发模式不一致的共用相机已经在 build() 里
@@ -409,8 +415,17 @@ void SolutionAssembler::attachSupervisor() {
         { QMutexLocker lock(&m_statsMutex); fnLink = m_fnCameraLink; }
         if (fnLink) fnLink(strCam, state, nAttempt, nReconnects, strDetail);
     });
-    if (!m_pSupervisor->start())
-        QZ_LOGE("Assembler", QStringLiteral("相机掉线监视器线程启动失败，本次运行不会自动重连"));
+    if (!m_pSupervisor->start()) {
+        // 20260905 ZJH S2-b 终审修复波（C1 配套）：监视器线程没起来，往后不会再有任何一次 setCameraState() 调用——
+        // 每台相机的 rt.strState 会永远停在 CameraRuntime 的缺省值 "Connected"，哪怕相机其实已经掉线，
+        // collectStats() 现在只认 rt.strState（上面 C1 那条修复），界面会一直显示假的"正常"，操作员毫无
+        // 察觉。这里显式把每台相机标成 "Offline"——RuntimeStats.h 类头注释里三选一状态之一，此前全代码库
+        // 从无产出点，本次是它第一次真正被写入。锁 m_statsMutex：与 collectStats()/setCameraState() 的读写
+        // 用同一把锁保护 CameraRuntime 的状态字段，见 .h 类注释
+        QMutexLocker lock(&m_statsMutex);
+        for (auto& kv : m_mapRuntime) kv.second.strState = QStringLiteral("Offline");
+        QZ_LOGE("Assembler", QStringLiteral("相机掉线监视器线程启动失败，本次运行不会自动重连；全部相机状态已标记 Offline"));
+    }
 }
 
 void SolutionAssembler::stopAll() {
@@ -426,9 +441,19 @@ void SolutionAssembler::stopAll() {
         m_pSupervisor->stop();
         m_pSupervisor.reset();   // 20260905 ZJH 宿主一次性：下次 startAll() 成功会在 attachSupervisor() 里重新建一个，这份不留着
     }
-    {
-        QMutexLocker lock(&m_cameraCtrlMutex);
+    // 20260905 ZJH S2-b 终审修复波（C2）：上面 m_pSupervisor->stop() 内部的 WorkerHost::stop() 若巡检线程正卡在
+    // fnRestart()（慢重连，真机断网时 open() 可能阻塞数秒）里迟迟不返回，等到超时会把巡检线程强制终止——
+    // 强杀发生在线程持有 m_cameraCtrlMutex 的期间，被杀的线程永远不会执行到 unlock，这把非递归 QMutex 就此
+    // 永久上锁。原来这里用 QMutexLocker 无超时地等这把锁，遇到这种情况本函数（进而调用它的界面「停止」按钮/
+    // 主线程）会永久卡死——用户唯一能做的是杀掉整个进程。改用 tryLock(3000)：3 秒内拿不到就放弃停相机这一步，
+    // 只记一条 Fatal 日志说明「进程状态已不可信」（相机控制锁被卡死意味着 m_mapCameras 的相机对象随时可能处于
+    // 半开状态，不宜继续信任），把决定权交给操作员（人工重启进程）。下面工位停止那段不占用这把锁，无论
+    // 拿没拿到相机控制锁都必须照常执行——工位停下来不依赖相机是否已停，让它继续跑没有任何好处
+    if (!m_cameraCtrlMutex.tryLock(3000)) {
+        QZ_LOGF("Assembler", QStringLiteral("相机控制锁 3 秒内拿不到（监视线程可能已被强制终止且持锁），跳过停相机；进程状态已不可信，建议重启"));
+    } else {
         stopAllLocked();
+        m_cameraCtrlMutex.unlock();
     }
     for (auto& pRunner : m_vecRunners) pRunner->stop();   // 20260903 ZJH 相机已停，工位停不属于"相机控制段"，不占 m_cameraCtrlMutex
     m_bStarted = false;
@@ -477,10 +502,15 @@ RuntimeStats SolutionAssembler::collectStats() {
     // 四个容器的结构只在 build() 时改变，调用规则要求 build() 与本函数不并发（同 stationNames()/camera() 等
     // 既有只读函数的既定假设），所以遍历它们的结构不需要另外加锁；需要锁的只是 CameraRuntime 里会被监视器
     // （setCameraState）并发改写的状态字段和 fps 滑窗，见下面 m_statsMutex 临界区
-    // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ①：本函数不与自身并发调用（唯一调用方是界面定时器 / soak 循环，
-    // 两者都是串行轮询，不会有第二个调用者同时进来）；fps 滑窗的采样点在 m_statsMutex 外取值（nNowUs/nFramesNow
-    // 在进临界区之前就已经算好）、push 在锁内——这个顺序假定只有一个调用者，两个并发调用方各自算一次采样点、
-    // 再各自 push，push 的先后顺序未必等于取值的先后顺序，会让滑窗里的点乱序（新点在旧点前面），dFps 算出负值
+    // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ①（S2-b 终审修复波 M8 改写措辞）：本函数不与自身并发调用——但调用点
+    // 不止一个："唯一调用方"这个说法不准确，实际有界面定时器（StatsPanel 轮询）、链路回调槽
+    // （MainWindow::onCameraLinkChanged 现问一次 provider）、soak 循环三处都会调。三者从不会真的同时进来：
+    // 界面定时器与链路回调槽同在主线程的 Qt 事件循环里排队执行，从不并发；soak 循环是无头模式（quartz.exe
+    // --headless）下唯一的控制线程，无头进程根本没有 StatsPanel/MainWindow，与前两者不会共存于同一进程。
+    // 只在一条线程上串行调用（界面定时器 / 链路回调槽 / soak 循环都在主线程或无头控制线程）——这才是本函数
+    // 真正依赖的前提。fps 滑窗的采样点在 m_statsMutex 外取值（nNowUs/nFramesNow 在进临界区之前就已经算好）、
+    // push 在锁内——这个顺序假定只有一个调用者，两个并发调用方各自算一次采样点、再各自 push，push 的先后顺序
+    // 未必等于取值的先后顺序，会让滑窗里的点乱序（新点在旧点前面），dFps 算出负值
     RuntimeStats out;
     const qint64 nNowUs = foundation::nowUs();
     out.nCollectedUs = nNowUs;
@@ -517,7 +547,18 @@ RuntimeStats SolutionAssembler::collectStats() {
             // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：build() 里 getFeature("Model") 填的型号，失败则留空
             if (itRt != m_mapRuntime.end()) cs.strModel = itRt->second.strModel;
         }
-        const bool bPluginDisconnected = pPlugin && !pPlugin->isConnected();
+        // 20260905 ZJH S2-b 终审修复波（C1）：原来这里有一行 `pPlugin && !pPlugin->isConnected()`——collectStats()
+        // 任意线程可调（本函数类头注释），isConnected() 转发到插件句柄（PluginCamera::isConnected() 直接问
+        // vtable），与监视线程 restartCamera() 里的 close()/open()（同一句柄）并发，是双线程同时摸同一个 SDK
+        // 实例——PluginCamera.h 类头线程契约明文只许控制线程串行调 open/close/…，在非控制线程上问 isConnected()
+        // 就是违反契约，真机 SDK 没有承诺这种交叠安全，可能撞用后释放/未定义行为；假插件用 std::atomic<bool>
+        // 存 bConnected，天然线程安全，把这个坑整个掩盖掉了，用例测不出来。修法：strState 只认监视器通过
+        // setCameraState 落盘的 rt.strState——它是巡检线程一条线程串行产生的，是"这台相机现在什么状态"唯一
+        // 该问的人，不该在 collectStats() 里再另开一条问 isConnected() 的近路。副作用：Sim 相机与"从未被监视过"
+        // 的相机的 rt.strState 缺省就是 "Connected"（CameraRuntime 定义），不受影响；attachSupervisor() 若
+        // start() 失败会把每台相机的 rt.strState 显式置 "Offline"（见该函数实现），避免这种情况下无人写过
+        // strState 却仍显示假的 "Connected"——同时解决 I1（无帧判据掉线时 StatsPanel/RailBar 与这里此前一直
+        // 不一致，界面看起来仍是"正常"）
 
         // 20260905 ZJH 状态三字段（strState/nAttempt/nReconnects）由监视器通过 setCameraState 在另一条线程写，
         // 与本函数的读、以及本函数对 fps 滑窗的写，一起护在 m_statsMutex 下——临界区只做纯内存的表操作，
@@ -527,8 +568,8 @@ RuntimeStats SolutionAssembler::collectStats() {
             CameraRuntime& rt = itRt->second;
             cs.nAttempt    = rt.nAttempt;
             cs.nReconnects = rt.nReconnects;
-            // strState：PluginCamera 断线时用监视器写的值；否则（Sim，或已连接的插件相机）就是 "Connected"（brief 原话）
-            cs.strState = bPluginDisconnected ? rt.strState : QStringLiteral("Connected");
+            // strState：监视器写的状态是唯一真相（见上面 C1 修复注释）——不再现查 isConnected()
+            cs.strState = rt.strState;
 
             // 20260905 ZJH fps 滑窗：本次采样点先入窗，再清掉 10 秒以外的旧点，最后用剩下窗口里最早与最新两点算速率；
             // 只有一个点（刚 push 完还没来得及被清掉的第一次采样）时 size()<2，dFps 保持默认值 0.0（brief 原话）

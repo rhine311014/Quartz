@@ -162,9 +162,17 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
 
     SolutionAssembler assembler(templateRegistry(), &camHost);
     Solution solution = Solution::makeEmpty(QStringLiteral("重连集成方案"));
-    QJsonObject featJson;                                        // 20260905 ZJH brief 指定 features{Width:64,Height:48}
-    featJson.insert(QStringLiteral("Width"), 64);
-    featJson.insert(QStringLiteral("Height"), 48);
+    // 20260905 ZJH S2-b 终审修复波（I3）：原来 features{Width:64,Height:48} 与 FakeCamera.cpp 的默认值
+    // （nWidth=64,nHeight=48）完全相同——close()/open() 重连即使根本没有重放 spec.mapFeatures，插件那两个
+    // 字段的值也不会变，回读永远等于方案值，测不出"重连后 feature 被重放"这件事本身。改成 96×72（与假相机
+    // 默认值不同），下面 close→open 之后 getFeature 回读必须仍是 96/72 才能证明 PluginCamera::open() 步骤③
+    // 确实重新下发了一遍 spec.mapFeatures，不是插件"恰好没变过"。AcquisitionFrameRate:30 同理用于验证下面的
+    // 断开期间扰动分支——poolBlocks 不变（未在这台相机的 features 里配，走 CameraSpec 默认；块大小由
+    // FakeCamera::fakePayloadSize() 按 Width×Height 现算，不受 poolBlocks 影响）
+    QJsonObject featJson;
+    featJson.insert(QStringLiteral("Width"), 96);
+    featJson.insert(QStringLiteral("Height"), 72);
+    featJson.insert(QStringLiteral("AcquisitionFrameRate"), 30);
     QJsonObject camJson;
     camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
     camJson.insert(QStringLiteral("features"), featJson);
@@ -209,6 +217,13 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
         return !st.cameras.isEmpty() && st.cameras[0].strState == QStringLiteral("Reconnecting");
     }, 3000));
 
+    // 20260905 ZJH S2-b 终审修复波（I3）：断开期间扰动 AcquisitionFrameRate——改成与方案值（30）不同的 5，
+    // 验证下面重连成功后这个特征被 PluginCamera::open() 步骤③重新下发覆盖回方案值，而不是停留在这次扰动值。
+    // fakeSetFeature 不检查 bConnected（设置永远成功，只有产帧/softTrigger 才看连接状态），此刻相机已经
+    // Reconnecting，调用不会因为"未连接"被拒绝
+    QString strPerturbErr;
+    REQUIRE(pPlugin->setFeature(QStringLiteral("AcquisitionFrameRate"), QStringLiteral("5"), &strPerturbErr));
+
     // 20260905 ZJH Reconnect="1" 让假插件立刻 bConnected=true（brief 称"双保险"：真正的恢复由监视器退避到点后
     // 自动调 fnRestart→restartCamera()→close/open 驱动，fakeOpen() 也会把 bConnected 置真，即使不手动调这行
     // 也会恢复；这一步只是加速+顺带覆盖 setFeature("Reconnect",...) 分支）
@@ -216,8 +231,10 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
 
     // 20260905 ZJH CameraSupervisor::checkOne() 在 Reconnecting 状态下只认退避时钟（见 .cpp 类注释：不会因为
     // isConnected() 提前翻真就跳过重启直接判 Connected），首次退避 1 s + 巡检间隔 500 ms + 重启耗时；12 s 上限
-    // 留够余量。strState=="Connected" 单独可能因为 isConnected() 已经翻真而提前出现（collectStats() 的
-    // bPluginDisconnected 现查，不等监视器落盘），必须同时看 nReconnects>=1 才说明真的走完一次 fnRestart
+    // 留够余量。S2-b 终审修复波 C1 之后 collectStats() 的 strState 已经不再现查 isConnected()，只读监视器落盘的
+    // rt.strState（见 SolutionAssembler.cpp collectStats() 实现），strState=="Connected" 因而不会再提前出现；
+    // 这里仍然同时看 nReconnects>=1，是为了确认这次翻转确实来自一次真正走完的 fnRestart（而不是"从来没断过"
+    // 这种平凡情形——初始 Connected 时 nReconnects 恒为 0，二者合取排除了这种误判）
     quint64 nFramesAtRecover = 0;
     REQUIRE(waitUntilTrue([&] {
         const RuntimeStats st = assembler.collectStats();
@@ -228,10 +245,28 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
         return false;
     }, 12000));
 
+    // 20260905 ZJH S2-b 终审修复波（I3）：重连后 feature 被重放——close()/open() 重开这台相机时，PluginCamera::
+    // open() 步骤③会按 m_spec.mapFeatures（build() 时存的方案原值，重连不改这份 spec）逐条重新下发一遍。
+    // Width/Height 用与假相机默认（64×48）不同的方案值 96/72 回读，证明确实是"重放"而不是插件"恰好没变过"；
+    // AcquisitionFrameRate 在断开期间被扰动成 5（上面那次 setFeature），这里回读必须是方案值 30，证明重连的
+    // close/open 把扰动值覆盖回去了，不是"重连忘了管它，扰动值一直留到现在"
+    QVariant vWidth, vHeight, vFps;
+    QString strGetErr;
+    REQUIRE(pPlugin->getFeature(QStringLiteral("Width"), &vWidth, &strGetErr));
+    CHECK(vWidth.toString() == QStringLiteral("96"));
+    REQUIRE(pPlugin->getFeature(QStringLiteral("Height"), &vHeight, &strGetErr));
+    CHECK(vHeight.toString() == QStringLiteral("72"));
+    REQUIRE(pPlugin->getFeature(QStringLiteral("AcquisitionFrameRate"), &vFps, &strGetErr));
+    CHECK(vFps.toString() == QStringLiteral("30"));
+
     // 20260905 ZJH 断言帧继续增长：恢复那一刻的帧数存了快照，再等半秒后应该比快照更多——证明 AcquisitionWorker
     // 真的在新一轮 startGrab 后继续产帧，不是状态翻对了但帧其实没动
     QThread::msleep(500);
-    const quint64 nFramesLater = assembler.collectStats().cameras[0].nFrames;
+    // 20260905 ZJH T6 评审 minor：与前面三处 waitUntilTrue lambda 里的 !st.cameras.isEmpty() 守卫保持一致——
+    // 这里直接 .cameras[0] 之前先 REQUIRE 非空，避免万一队列结构在这一刻反常清空时的越界访问
+    const RuntimeStats stLater = assembler.collectStats();
+    REQUIRE_FALSE(stLater.cameras.isEmpty());
+    const quint64 nFramesLater = stLater.cameras[0].nFrames;
     CHECK(nFramesLater > nFramesAtRecover);
 
     assembler.stopAll();

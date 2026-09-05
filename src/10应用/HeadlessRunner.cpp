@@ -216,11 +216,15 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                     nPoolUsedTotal   += static_cast<quint64>(cs.pool.nUsed);
                     if (cs.pool.nPeakUsed > nPoolPeak) nPoolPeak = cs.pool.nPeakUsed;
                 }
-                quint64 nQueueDroppedTotal = 0, nQueueDepthTotal = 0;
+                // 20260905 ZJH S2-b 终审修复波（I5）：nQueueExpiredTotal 单独存一份「全部工位累计 nExpired」（不含
+                // nDropped），供 SoakSample.nQueueExpired（判据④过期帧占比用）；nQueueDroppedTotal 仍是
+                // dropped+expired 之和，不受影响，判据③照旧
+                quint64 nQueueDroppedTotal = 0, nQueueExpiredTotal = 0, nQueueDepthTotal = 0;
                 int nQueuePeak = 0;
                 for (const auto& kv : rs.queues) {
                     const QueueStats& qs = kv.second;
                     nQueueDroppedTotal += qs.nDropped + qs.nExpired;
+                    nQueueExpiredTotal += qs.nExpired;
                     if (qs.nPeak > nQueuePeak) nQueuePeak = qs.nPeak;
                     // 20260905 ZJH 队列没有现成的"当前深度"统计量：BoundedQueue 的恒等式是「推入 = 取出 + 丢弃 +
                     // 过期 + 在队」（见 BoundedQueue.h push/pop 实现注释），反解出在队数；只用于这一行诊断打印，
@@ -236,6 +240,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 s.nPoolFailed      = nPoolFailedTotal;
                 s.nPoolPeak        = nPoolPeak;
                 s.nQueueDropped    = nQueueDroppedTotal;
+                s.nQueueExpired    = nQueueExpiredTotal;   // 20260905 ZJH S2-b 终审修复波（I5）：判据④过期帧占比用
                 s.nQueuePeak       = nQueuePeak;
                 s.nMaxAgeUs        = nWindowMaxAgeUs;
                 s.nWatchdogAlarms  = nAlarms.load();
@@ -248,9 +253,11 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
 
                 // 20260905 ZJH fps = 本窗口帧数增量 / 10s；第一条样本没有前值可减，打 0 避免拿总帧数硬除出虚高的第一行
                 const double dFpsWindow = bFirstWindow ? 0.0 : static_cast<double>(nFramesTotal - nFramesAtWindowStart) / 10.0;
+                // 20260905 ZJH S2-b 终审修复波（I5）：soak 行追加 expired=<n>——判据④现在也看过期帧占比，长跑时要能
+                // 实时盯着这个数走，不能只在跑完之后的六行总表里才第一次看到
                 out << "soak t=" << (s.nTsMs / 1000) << " frames=" << s.nFrames << " fps=" << QString::number(dFpsWindow, 'f', 1)
                     << " lost=" << s.nLostPacket << " pool=" << nPoolUsedTotal << "/" << s.nPoolPeak << "/" << s.nPoolFailed
-                    << " q=" << nQueueDepthTotal << "/" << s.nQueuePeak << "/" << s.nQueueDropped
+                    << " q=" << nQueueDepthTotal << "/" << s.nQueuePeak << "/" << s.nQueueDropped << " expired=" << s.nQueueExpired
                     << " maxAgeMs=" << (s.nMaxAgeUs / 1000) << " rssMB=" << (s.nRssBytes / 1000000) << " wdAlarms=" << s.nWatchdogAlarms << "\n";
                 out.flush();   // 20260905 ZJH 每条采样都 flush：长跑要能实时看，不能攒到进程退出才一次性冲出来
 
