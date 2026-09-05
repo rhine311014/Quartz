@@ -694,3 +694,27 @@ git commit -m "feat(app): --soak 无头连跑与六条判据"
 git add "docs/验收记录-S2b.md" recipes/soak_fake.json "src/03相机/README.md" src/tests/TestCameraSupervisor.cpp HANDOFF.md DEVLOG.md
 git commit -m "docs(camera): S2-b 验收记录、假相机五分钟连跑与收尾"
 ```
+
+
+---
+
+## 执行后记（2026-09-05 23:05，控制端回写；终审修复波落地后补最后一行）
+
+| 任务 | 提交 | 评审结论 | 用例数 |
+|---|---|---|---|
+| T1 RuntimeStats 与相机级启停 | 42dd048 | 通过（0 C / 0 I / 5 M） | 161 |
+| T2 CameraSupervisor | ae327bd + 8959c75 | opus 需修 → 通过：巡检不可取消（多相机断网串行重启撞 10 s 停机预算、terminate 永锁控制互斥量）加协作取消 + 每轮一台；起流时刻播种；厂商时间戳换主机单调钟；回调加锁；每台喂狗 | 167 |
+| T3 告警桥与超时节流 | bf37639 | 通过（0/0/2 M） | 170 |
+| T4 StatsPanel 与标红 | 8876e0f | 通过（0/0/2 M）；两条界面冒烟 | 170 |
+| T5 `--soak` 与判据 | b7688e0 | 通过（0/0/4 M）；`--soak 1` 回放方案 pass | 177 |
+| T6 收尾 | 2cef9e6 | （评审与终审并行） | 178 + 1 skip |
+
+**与计划的偏差**：
+1. 用例数目标 158→177 的路径中夹着另一并行工作流的用例，最终以实测为准（178 跑 + 1 skip）。
+2. T1 后两条用例计划漏了 `loadAll` 工具插件（`makeDefault` 带模板节点），控制端裁定三条都加。
+3. T2 的 C1（协作取消与每轮一台重启）、I2（`PluginCamera::onFrame` 改记主机 `nowUs()`）是评审后新增，计划未写；设计 §5.4「三者都取不到时判据失效」改为「兜底 5 fps」。
+4. T4 的 `RailBar` 实际是 `QListWidget` 项文本而非 `paintEvent`，按兜底条款适配。
+5. T5 额外改了 `HeadlessRunner.h`/`main.cpp`（`nSoakMinutes` 传递，必要）；`QString::arg` 不认 `%%`，判据文本一处自修。
+6. T6 的 `--soak 5` 首次被另一会话重链插件 DLL 杀掉（t≈90 s），重跑通过；重连集成用例实测断开 509 ms → 恢复 1522 ms。
+7. **真机验证仍未完成**（相机网口自 09-04 傍晚断开）：S2-a 九步 + S2-b 的拔网线/插回、真机 `--soak 60` 全部待链路恢复。
+8. 执行环境：子代理被流看门狗判停累计 8 次（本切片 3 次，均在读文件阶段，恢复同一代理无损失）；共享文件与 `build/` 目录与另一会话互相影响两次（CMake 重配、进程被替换）。
