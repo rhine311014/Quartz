@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "name": "T1 示例：七个检测算子演示（斑点/浓淡/拟合直线/几何运算/一维码/二维码/OCR）",
+  "cameras": {
+    "Sim1": { "folder": "${HALCONEXAMPLES}/images/brake_disk", "fps": 10, "loop": true }
+  },
+  "stations": [
+    {
+      "name": "工位1",
+      "executor": "local",
+      "cameras": ["Sim1"],
+      "trigger": { "mode": "Continuous", "timeoutMs": 500 },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": { "capacity": 4, "policy": "DropOldest", "maxAgeMs": 500 },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          { "name": "图像源", "type": "ImageSource", "params": { "toGray": true } },
+          { "name": "形状匹配", "type": "ShapeMatch", "params": {
+              "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
+              "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
+              "modelFile": "assets/工位1/t1_形状匹配.shm",
+              "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
+              "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
+          { "name": "找圆", "type": "FindCircle", "params": {
+              "circleRoi": { "row": 243.65, "col": 277.06, "radius": 199.6 },
+              "measureLength1": 20, "measureLength2": 5, "numMeasures": 40, "threshold": 8, "transition": "all", "minScore": 0.2,
+              "diameterMin": 385, "diameterMax": 420 } },
+          { "name": "斑点", "type": "Blob", "params": {
+              "shape": "circle",
+              "roiCircle": { "row": 243.65, "col": 277.06, "radius": 80 } } },
+          { "name": "浓淡检测", "type": "Gray", "params": {
+              "shape": "rect1",
+              "roiRect1": { "r1": 200, "c1": 240, "r2": 280, "c2": 320 } } },
+          { "name": "拟合直线", "type": "FitLine", "params": {
+              "lineRoi": { "row": 243.65, "col": 476.66, "phi": 1.5707963267948966, "len1": 30, "len2": 25 } } },
+          { "name": "几何运算", "type": "GeoCalc", "params": {
+              "nodeA": "找圆", "kindA": "circle",
+              "nodeB": "拟合直线", "kindB": "line",
+              "measure": "distance" } },
+          { "name": "一维码", "type": "BarCode", "params": {
+              "countMin": 0 } },
+          { "name": "二维码", "type": "DataCode", "params": {
+              "countMin": 0 } },
+          { "name": "OCR", "type": "Ocr", "params": {
+              "ignoreReject": false,
+              "charCountMin": 0,
+              "confidenceMin": 0.0 } },
+          { "name": "判定", "type": "Judge", "params": {
+              "useNodes": "" } }
+        ],
+        "edges": [
+          { "from": "图像源", "to": "形状匹配" },
+          { "from": "形状匹配", "to": "斑点" },
+          { "from": "形状匹配", "to": "浓淡检测" },
+          { "from": "形状匹配", "to": "拟合直线" },
+          { "from": "形状匹配", "to": "找圆" },
+          { "from": "形状匹配", "to": "一维码" },
+          { "from": "形状匹配", "to": "二维码" },
+          { "from": "形状匹配", "to": "OCR" },
+          { "from": "找圆", "to": "几何运算" },
+          { "from": "拟合直线", "to": "几何运算" },
+          { "from": "斑点", "to": "判定" },
+          { "from": "浓淡检测", "to": "判定" },
+          { "from": "几何运算", "to": "判定" },
+          { "from": "一维码", "to": "判定" },
+          { "from": "二维码", "to": "判定" },
+          { "from": "OCR", "to": "判定" }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}

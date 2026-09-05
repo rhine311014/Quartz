@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S1 完成**（五个算子 DLL、文件夹回放、记录持帧与显示包、运行画面与属性表热更新，122 项测试全绿），S2 真海康相机进行中。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)、[`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)、[`docs/验收记录-S1a.md`](docs/验收记录-S1a.md) 和 [`docs/验收记录-S1b.md`](docs/验收记录-S1b.md)。
+当前状态：**S1 完成**（五个算子 DLL、文件夹回放、记录持帧与显示包、运行画面与属性表热更新，122 项测试全绿），S2 真海康相机进行中，**T1 完成**（七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 [`recipes/t1_demo.json`](recipes/t1_demo.json)）。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)、[`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)、[`docs/验收记录-S1a.md`](docs/验收记录-S1a.md)、[`docs/验收记录-S1b.md`](docs/验收记录-S1b.md) 和 [`docs/验收记录-T1.md`](docs/验收记录-T1.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | `src/03相机/` | `quartz_vision` + `quartz_cam_<品牌>.dll` | 相机接口、C-ABI 宿主、模拟相机、海康插件，产物在 `plugins/cameras/` |
 | `src/04通信/` | `quartz_vision` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link |
 | `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
-| `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/` |
+| `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/`。S1 五个：图像源、形状匹配、卡尺、找圆、判定；T1 新增七个：斑点（`Blob`，灰度阈值分割后按面积筛选计数）、浓淡检测（`Gray`，区域灰度统计量：均值/标准差/极值/极差）、拟合直线（`FitLine`，metrology 直线量测与参考角+容差判定）、几何运算（`GeoCalc`，点/线/圆两两之间距离/夹角/交点/垂距/同心度的纯数学度量）、一维码（`BarCode`，Code128/EAN/UPC 等条码解码）、二维码（`DataCode`，Data Matrix/QR/PDF417 等二维码解码）、OCR（`Ocr`，MLP/CNN 字符识别，含点阵字符闭运算与拒识剔除） |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
 | `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
 | `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案；`assets/` 训练产物不入库 |
@@ -68,6 +68,8 @@
 cmake --preset vs2026
 cmake --build --preset debug --target quartz_tests
 ```
+
+**CMake 陷阱（T1 任务 5 发现）**：新增一个算子子目录后，若那次 `add_subdirectory` 触发的 configure 失败过一次（例如子目录的 `CMakeLists.txt` 还没写全、源文件还没补齐），Visual Studio 生成器**不会在源文件补齐后自动重新 configure**——`cmake --build` 会一直拿着失败前的旧构建图跑，新增/修改的源文件不会被编译，报错也可能文不对题。补完源文件与 `CMakeLists.txt` 后必须手动重新跑一次 `cmake --preset vs2026`，再 `cmake --build`，不能指望增量构建自己发现"配置已经过期"。
 
 跑测试：
 
@@ -130,3 +132,4 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 | S5 | 权限、向导、审计、标定页、像素转物理 |
 | S6 | HALCON DL 引擎、异常检测工具、投票与降级、样本落盘 |
 | S7 | 对位、画布、ONNX，按需单独立项 |
+| T1 | 七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 `recipes/t1_demo.json` |
