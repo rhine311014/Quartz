@@ -61,32 +61,32 @@ soak t=300 frames=8944 fps=29.8 lost=0 pool=0/1/0 q=0/1/0 maxAgeMs=1 rssMB=45 wd
 
 ## 4. 终审（opus）
 
-> opus 对整条 S2-b 分支（`00c4324..2cef9e6`，T1–T6 全部提交，排除并行会话的工具库改动）做的独立终审。台账 `progress.md`「Final review (opus)」行：**Needs rework**——2 Critical / 5 Important / 9 Minor（M1–M9）。同一轮里 T6 收尾本身的文档/用例也先被挑出 3 处文字问题（`Ruling 9`），与终审的实质性发现并成一波（`Ruling 10`）一次改完。本节逐条记一句话结论与本波修复去向；提交号先占位 `__FIXWAVE__`，第二条 commit（只改本文档）回填实际 SHA。下表的 M1–M9 是本轮终审独立给出的编号，与 §2 Ruling 6 里 T2 修复轮 1 内部的 M1–M5、§6「遗留」里的 ①–⑱ 是两套不同的编号体系，同名不同指，请勿混淆。
+> opus 对整条 S2-b 分支（`00c4324..2cef9e6`，T1–T6 全部提交，排除并行会话的工具库改动）做的独立终审。台账 `progress.md`「Final review (opus)」行：**Needs rework**——2 Critical / 5 Important / 9 Minor（M1–M9）。同一轮里 T6 收尾本身的文档/用例也先被挑出 3 处文字问题（`Ruling 9`），与终审的实质性发现并成一波（`Ruling 10`）一次改完。本节逐条记一句话结论与本波修复去向；代码+文档提交 `54d8a55`（第二条 commit 只改本文档，把这份提交号从占位符回填到下表，不使用 `--amend`）。下表的 M1–M9 是本轮终审独立给出的编号，与 §2 Ruling 6 里 T2 修复轮 1 内部的 M1–M5、§6「遗留」里的 ①–⑱ 是两套不同的编号体系，同名不同指，请勿混淆。
 
 | # | 一句话 | 处理 |
 |---|---|---|
-| C1 | `collectStats()` 在非控制线程调 `PluginCamera::isConnected()`，与监视线程 `restartCamera()` 的 `close()/open()` 并发摸同一个 SDK 句柄，真机上是未定义行为 | 已修复，`__FIXWAVE__`——`strState` 改只读监视器落盘的 `rt.strState`，`collectStats()` 不再问插件；`attachSupervisor()` 的 `m_pSupervisor->start()` 失败分支补 `rt.strState="Offline"` |
-| C2 | 监视线程若在 `restartCamera()` 里被 `WorkerHost::stop()` 超时强杀，`m_cameraCtrlMutex` 永久上锁，`stopAll()`（进而界面「停止」按钮/主线程）无超时地等这把锁，永久挂死 | 已修复，`__FIXWAVE__`——`stopAll()` 改 `tryLock(3000)`，拿不到只记一条 `QZ_LOGF` 并跳过停相机，工位停止不受影响照常执行 |
-| I1 | 无帧判据判定掉线时，`StatsPanel`/`RailBar` 仍显示 `Connected`（`collectStats()` 现查 `isConnected()` 与判据实际使用的状态不是同一份真相） | 随 C1 一并修复，`__FIXWAVE__`——`strState` 单一真相来源之后，两处显示与判据天然一致 |
-| I2 | 离线期间点「停止」后，`RailBar` 红「!」永久残留——监视器随 `stopAll()` 销毁，不会再有恢复回调去清它 | 已修复，`__FIXWAVE__`——`MainWindow::onToggleRun` 停止成功分支主动清全部工位告警 |
-| I3 | §11「重连后 feature 被重放」零断言——集成用例的方案 features（`Width:64,Height:48`）与假相机默认值完全相同，回读测不出重放与否 | 已修复，`__FIXWAVE__`——改用 `96×72`（与假相机默认不同）+ 断开期间扰动 `AcquisitionFrameRate`，重连后三项特征回读断言 |
-| I4 | §8-3 相机侧高频错误未节流——`PluginCamera::log()` 逐帧 Warn/Error 会在掉线/超时期间把 Logger 队列刷满 | 已修复，`__FIXWAVE__`——`PluginCamera` 加实例级 `LogThrottle`（1 s 窗口），Warn/Error 节流，Debug/Info 不节流 |
-| I5 | soak 判据④只看 `nMaxAgeUs` 峰值，队列过期帧从未被这个字段看到，全程批量过期仍可能判 pass | 已修复，`__FIXWAVE__`——`SoakSample` 新增 `nQueueExpired`，判据④补「过期帧占比 < 0.1%」子判据，`soak` 行追加 `expired=` |
-| M1 | `startCameraLocked()` 的 `m_mapFanout[strCamera]` 用 `operator[]`，找不到键会静默插入空 vector，与 `collectStats()` 无锁遍历同一张表存在理论竞态 | 已修复，`__FIXWAVE__`——改 `find()` + 判空，不再有结构性修改 |
-| M2 | 人工验收清单第 6 条把 60 分钟长跑写成「60 条 `soak` 行」，实际应为 360 条（每 10 秒一条，60 分钟 ×60/10=360） | 已修复，`__FIXWAVE__`——本文档 §5 已改 |
-| M3 | 离线文案 `nAttempt` 可能是 0（监视器启动失败直接置 Offline 时），显示「第 0 次」不通顺 | 已修复，`__FIXWAVE__`——`StatsPanel.cpp`/`MainWindow.cpp` 两处离线文案改 `std::max(1, nAttempt)` |
+| C1 | `collectStats()` 在非控制线程调 `PluginCamera::isConnected()`，与监视线程 `restartCamera()` 的 `close()/open()` 并发摸同一个 SDK 句柄，真机上是未定义行为 | 已修复，`54d8a55`——`strState` 改只读监视器落盘的 `rt.strState`，`collectStats()` 不再问插件；`attachSupervisor()` 的 `m_pSupervisor->start()` 失败分支补 `rt.strState="Offline"` |
+| C2 | 监视线程若在 `restartCamera()` 里被 `WorkerHost::stop()` 超时强杀，`m_cameraCtrlMutex` 永久上锁，`stopAll()`（进而界面「停止」按钮/主线程）无超时地等这把锁，永久挂死 | 已修复，`54d8a55`——`stopAll()` 改 `tryLock(3000)`，拿不到只记一条 `QZ_LOGF` 并跳过停相机，工位停止不受影响照常执行 |
+| I1 | 无帧判据判定掉线时，`StatsPanel`/`RailBar` 仍显示 `Connected`（`collectStats()` 现查 `isConnected()` 与判据实际使用的状态不是同一份真相） | 随 C1 一并修复，`54d8a55`——`strState` 单一真相来源之后，两处显示与判据天然一致 |
+| I2 | 离线期间点「停止」后，`RailBar` 红「!」永久残留——监视器随 `stopAll()` 销毁，不会再有恢复回调去清它 | 已修复，`54d8a55`——`MainWindow::onToggleRun` 停止成功分支主动清全部工位告警 |
+| I3 | §11「重连后 feature 被重放」零断言——集成用例的方案 features（`Width:64,Height:48`）与假相机默认值完全相同，回读测不出重放与否 | 已修复，`54d8a55`——改用 `96×72`（与假相机默认不同）+ 断开期间扰动 `AcquisitionFrameRate`，重连后三项特征回读断言 |
+| I4 | §8-3 相机侧高频错误未节流——`PluginCamera::log()` 逐帧 Warn/Error 会在掉线/超时期间把 Logger 队列刷满 | 已修复，`54d8a55`——`PluginCamera` 加实例级 `LogThrottle`（1 s 窗口），Warn/Error 节流，Debug/Info 不节流 |
+| I5 | soak 判据④只看 `nMaxAgeUs` 峰值，队列过期帧从未被这个字段看到，全程批量过期仍可能判 pass | 已修复，`54d8a55`——`SoakSample` 新增 `nQueueExpired`，判据④补「过期帧占比 < 0.1%」子判据，`soak` 行追加 `expired=` |
+| M1 | `startCameraLocked()` 的 `m_mapFanout[strCamera]` 用 `operator[]`，找不到键会静默插入空 vector，与 `collectStats()` 无锁遍历同一张表存在理论竞态 | 已修复，`54d8a55`——改 `find()` + 判空，不再有结构性修改 |
+| M2 | 人工验收清单第 6 条把 60 分钟长跑写成「60 条 `soak` 行」，实际应为 360 条（每 10 秒一条，60 分钟 ×60/10=360） | 已修复，`54d8a55`——本文档 §5 已改 |
+| M3 | 离线文案 `nAttempt` 可能是 0（监视器启动失败直接置 Offline 时），显示「第 0 次」不通顺 | 已修复，`54d8a55`——`StatsPanel.cpp`/`MainWindow.cpp` 两处离线文案改 `std::max(1, nAttempt)` |
 | M4–M7、M9 | 台账 `progress.md` 的终审记录以「M1–M9」合记，未逐条展开一句话文本 | 本波未展开、未选中处理——`Ruling 10` 只把 M1/M2/M3 与下面 M8 四条纳入本波修复范围，其余五条未定性，视同随 §6 遗留的历史 minor 池一并 defer，留待后续整理提交时补齐台账原文再逐条处理（本行是如实记录这一空缺，不是虚构五条内容） |
-| M8 | `collectStats()` 并发注释写「唯一调用方是界面定时器 / soak 循环」，与实际存在的第三个调用点（`onCameraLinkChanged` 链路回调槽）不符 | 已修复，`__FIXWAVE__`——注释改「只在一条线程上串行调用（界面定时器 / 链路回调槽 / soak 循环都在主线程或无头控制线程）」，如实列出三个调用点并说明为什么互不并发 |
+| M8 | `collectStats()` 并发注释写「唯一调用方是界面定时器 / soak 循环」，与实际存在的第三个调用点（`onCameraLinkChanged` 链路回调槽）不符 | 已修复，`54d8a55`——注释改「只在一条线程上串行调用（界面定时器 / 链路回调槽 / soak 循环都在主线程或无头控制线程）」，如实列出三个调用点并说明为什么互不并发 |
 
 T6 自身评审另发现的 3 处文字问题（`Ruling 9` 并入本波一起改，均属本文档自身）：
 
 | # | 一句话 | 处理 |
 |---|---|---|
-| T6-a | 裁定表 Ruling 1 误写「无终审」，与台账 `progress.md` Ruling 1 原文「…终审 opus」不符 | 已修复，`__FIXWAVE__`——本文档 §2 Ruling 1 改回「终审 opus」 |
-| T6-b | 评审链 T2 行把复审模型写成 sonnet，实际台账记录复审也是 opus | 已修复，`__FIXWAVE__`——本文档 §3 T2 行改「opus 需修 → 修复轮 1 → opus 复审通过」 |
-| T6-c | §1/§6（原编号）只引用 `task-6-report.md` 的首尾 soak 数据与六行总表，未贴原文 | 已修复，`__FIXWAVE__`——本文档 §1、§7 均已贴入原文 |
+| T6-a | 裁定表 Ruling 1 误写「无终审」，与台账 `progress.md` Ruling 1 原文「…终审 opus」不符 | 已修复，`54d8a55`——本文档 §2 Ruling 1 改回「终审 opus」 |
+| T6-b | 评审链 T2 行把复审模型写成 sonnet，实际台账记录复审也是 opus | 已修复，`54d8a55`——本文档 §3 T2 行改「opus 需修 → 修复轮 1 → opus 复审通过」 |
+| T6-c | §1/§6（原编号）只引用 `task-6-report.md` 的首尾 soak 数据与六行总表，未贴原文 | 已修复，`54d8a55`——本文档 §1、§7 均已贴入原文 |
 
-外加集成用例 minor 一处：`TestCameraSupervisor.cpp` 帧继续增长断言前少一处 `isEmpty()` 守卫，与前面三处 `waitUntilTrue` lambda 的守卫风格不一致——已修复，`__FIXWAVE__`。
+外加集成用例 minor 一处：`TestCameraSupervisor.cpp` 帧继续增长断言前少一处 `isEmpty()` 守卫，与前面三处 `waitUntilTrue` lambda 的守卫风格不一致——已修复，`54d8a55`。
 
 **遗留分诊**（按本轮终审结论更新；②③ 是 S2-b Task 1 评审的 minor 编号，⑥ 是 Task 2 复审延后项编号，⑪ 是 Task 3 评审 minor 编号）：
 - **②③⑥⑪ 已修/安全删除，不再列入遗留**：② 插件相机 `strModel` 为空——T2 已把 `build()` 时 `getFeature("Model")` 填 `CameraRuntime.strModel` 折进代码；③「相机 %1 不存在」两处重复——T2 已抽 `cameraNotFound()` 折进代码；⑥ `CameraSupervisor.cpp:190` 过期注释——T6 已改写；⑪ `AlarmBridge` 错误早退分支未显式 `setCallback(nullptr)`——终审复核确认 `shutdownFoundation()` 的 join 已经保证安全，是纯防御性缺口，判定不需要代码改动，从遗留移除（②③⑥ 三条此前就已经不在 §6 遗留列表里，这里只是终审确认其去向；⑪ 是本轮唯一实际从列表移除的一条）。
@@ -113,7 +113,7 @@ result=pass
 
 退出码 0（`EXIT=0`）。6 条 `soak` 行（t=10 至 t=60，1 分钟 ×6/10s），`soak` 行与判据④摘要均已印出 `expired=`/「过期帧」字样，判据④新口径确认生效。
 
-**本波修复提交**：`__FIXWAVE__`（代码 + 文档一并提交，含本节与 §2/§3/§5 的文字修正）；本节内出现的 SHA 由第二条 commit（只改本文档）回填，不使用 `--amend`。
+**本波修复提交**：`54d8a55`（代码 + 文档一并提交，含本节与 §2/§3/§5 的文字修正）；本节内出现的 SHA 由第二条 commit（只改本文档）回填，不使用 `--amend`。
 
 ## 5. 人工验收清单（需真机，链路恢复后逐条走）
 
