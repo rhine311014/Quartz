@@ -1,10 +1,10 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-05 03:12
-> 触发原因: 里程碑（S2-a 相机链路完成，待真机验证与 S2-b）
+> 保存时间: 2026-09-05 18:48
+> 触发原因: 会话曾中断两次；S2-b 执行中（T1 完成、T2 进行中）
 
 ## 1. 当前任务主题
-S2-a 完成（真海康相机插件链路）；真机验证因链路断开未做；下一步 S2-b（监视与长跑）。
+S2-b 监视与长跑按 `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md` 用 subagent-driven-development 逐任务执行中；S2-a 真机验证仍待相机接回。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a/S0-b1/S0-b2/S0-b3/S1-a/S1-b 均完成（见各 `docs/验收记录-*.md`）
@@ -14,7 +14,7 @@ S2-a 完成（真海康相机插件链路）；真机验证因链路断开未做
 
 ## 3. 未完成的工作 (重要!)
 - [ ] **真机验证**（需用户先接回相机）：网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`。恢复后按 `docs/验收记录-S2a.md` §5 九步走：先删 `build/Debug` 下形状匹配 `.shm` 缓存；`build/Debug/quartz_tests.exe -tc="真机*" --no-skip` 两遍；`build/Debug/quartz.exe --headless --solution recipes/hik.json --frames 30`；用帧间隔核 `nHostTimeStamp` 单位（若差 ≈ 1e3/fps 则 `HikCamera.cpp` 去掉 ×1000）
-- [ ] S2-b 计划（设计 §14 表）：CameraSupervisor 掉线重连（§5.4）、RuntimeStats + StatsPanel（§7）、看门狗告警出口与日志节流（§8）、`--soak` 连跑 1 小时（§10）、`TestCameraSupervisor`、`docs/验收记录-S2b.md`。S2-b 首个提交要处理复审留下的：M12 插件 include 目录只暴露 CameraAbi.h；M6 次版本拒绝与 I5 126/193 文案补用例；⑯ 单次 handler > 2000 ms 饿看门狗（定周期时看）
+- [ ] **S2-b 执行**（台账 `.superpowers/sdd/2026-09-05-quartz-s2b-supervisor-stats-soak/progress.md`）：T1 RuntimeStats 与相机级启停 ✅ 42dd048（评审通过）；T2 CameraSupervisor 进行中（sonnet 实施，opus 评审）；T3 告警桥与超时节流；T4 StatsPanel 与标红；T5 `--soak` 与判据；T6 收尾 `docs/验收记录-S2b.md`。S2-a 复审遗留（M12 插件 include 目录只暴露 CameraAbi.h；M6/I5 补用例；⑯ handler > 2000 ms 饿看门狗）在 T6 收尾时分诊
 - [ ] 另一会话在同一工作树并行做工具算子工作流（斑点/浓淡/拟合直线），共享 `src/tests/CMakeLists.txt`/`DEVLOG.md`/顶层 CMake 有互相覆盖风险；本切片提交一律只 add 具体路径
 - [ ] main 领先 origin 40+ 提交未推送；推送需用户明确要求
 
@@ -27,7 +27,7 @@ S2-a 完成（真海康相机插件链路）；真机验证因链路断开未做
 
 ## 5. 下次会话应该做什么 (关键!)
 1. 问用户相机是否已接回；是 → 跑 §3 第一条的真机验证并把结果写进 `docs/验收记录-S2a.md` §1；
-2. 用 writing-plans 写 S2-b 计划（`docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md`），任务：CameraSupervisor、RuntimeStats+collectStats、StatsPanel、看门狗出口/节流、--soak、验收；
+2. 读台账末尾定位 S2-b 进度（每任务 BASE/提交/评审结论）；`git log --oneline -8` 核对；按台账继续下一个没有 `complete` 行的任务（流程：派实施 → `scripts/review-package` 打包 → 派评审 → 裁定 → 记 complete）；六任务全完成后派 opus 终审（BASE 00c4324，diff 只圈本切片文件、排除外来 tools 提交）；
 3. 每次改动更新 DEVLOG.md。
 
 ## 6. 需要用户确认的决策
