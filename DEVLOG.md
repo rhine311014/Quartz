@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 19:41 - S2-b Task 2 评审修复轮 1：巡检可中止、起流时刻播种、跨插件时钟统一、回调加锁
+- **修改文件**: `src/03相机/CameraSupervisor.h`, `src/03相机/CameraSupervisor.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/PluginCamera.cpp`, `src/tests/TestCameraSupervisor.cpp`
+- **修改类型**: 修改
+- **修改内容**: opus 评审 Task 2（1 Critical/4 Important/5 minor），逐条修复。**C1（Critical）**：`checkAll()` 原来一轮内对所有到期相机挨个调 `fnRestart`，真实相机重启 4~6 s，两台以上单轮就可能拖过 `stop()` 的 10 s 超时预算，超时后 `WorkerHost` 强制 `terminate()` 巡检线程，而 `fnRestart` 这时正持着装配器的 `m_cameraCtrlMutex`——线程被强杀等于这把锁永久锁死，`stopAll()` 此后每次调用都会卡死。修法：新增 `std::atomic<bool> m_bAborting`，`stop()` 在停宿主之前先置真、`start()` 时清；`checkAll` 循环每台之间查一次、`checkOne` 真正调 `fnRestart` 之前再查一次，为真立即放弃；`checkAll` 新增"本轮最多真正调用一次 `fnRestart`"的名额（`bool* pRoundBudgetUsed` 传给 `checkOne`），其余到期相机原样留到下一轮不改状态——把单轮最坏耗时从"N 台相机重启耗时之和"压到"一次重启"，`stop()` 的 join 最坏只用等一次在途重启。**I1**：`add()` 原来不播种 `nStartedGrabUs`（留 0），导致"开流成功但从未真正出帧"的相机（如触发模式配错、真机默认硬触发）永远测不出静默判据——`nRef=max(fnLastFrameUs()=0,nStartedGrabUs=0)=0` 让 `nRef>0` 这个 guard 永久短路掉整条判据。改成 `add()` 里播种成调用那一刻的 `now()`；新增测试钩子 `seedStartedGrabForTests()`，第三条用例改用它把播种时刻拨到 `now-10s`，让稍后设的 `nLast=now-5s` 能在 `max()` 里胜出。**I2**：`PluginCamera::onFrame()` 原来把 `m_nLastFrameUs` 存成 `pFrame->nTsUs`（海康插件按厂商 `nHostTimeStamp×1000` 换算），与 `CameraSupervisor::checkOne()` 用来做差的 `foundation::nowUs()`（`steady_clock`）不是同一时钟纪元——纪元偏差会让判据要么永远不触发（真断线判不出来），要么把健康相机判成永久静默、卡进重连死循环（假插件用 `nowUs()` 所以这条 bug 之前测不出来）。改成 `onFrame()` 直接存 `foundation::nowUs()`（主机到达时刻，与判据同源），厂商时间戳继续只留在 `RawFrame::nTsUs`（不同用途，不受影响）。**I3**：`SolutionAssembler::m_fnCameraLink` 原来无锁读写（`setCameraLinkCallback()` 写、监视线程转发 lambda 读），`std::function` 的拷贝赋值不是原子操作，是 UB。改成 `setCameraLinkCallback()` 与转发点都经 `m_statsMutex`（锁内拷一份、锁外调用，避免外部回调反过来卡自己）；头文件注释同步改写，删掉原来"约定不并发"那段站不住的口头保证。**I4**：原来只在每轮 tick 开头 `beat()` 一次，一轮如果卡在慢速 `fnRestart` 里会让 `camsup` 被看门狗判 Warn/Alarm——`checkAll` 新增 `fnBeat` 回调参数，`Worker` 传 `[this]{beat();}`，每台相机之间都喂一次；`checkNow()` 传空（调用线程没有 `WorkerBase` 可喂）。**M1**：`checkNow()` 声明处补"仅供测试，不得在 `start()` 之后调用"的警告（并发调 `checkOne` 会双重重启、撞无锁的 `LogThrottle`）。**M2**：`checkAll` 不再共用进入时的单一 `nNowUs`，改成每台相机现采一次 `foundation::nowUs()`。M3/M4/M5 按控制端裁定不动。TDD：改动前后用同一份四条用例回归（未新增用例，`checkNow` 均为单线程调用不受 C1 的中止/名额逻辑影响，仍走原有断言路径），零警告零错误；全量 3 遍 `167 passed 0 failed 1 skipped` 不变；无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`
+- **关联功能**: S2-b 监视与长跑 Task 2 评审修复轮 1（opus 评审 C1/I1-I4/M1-M2）
+
 ### 19:30 - T1 Task 4 修复轮 2：intersect 的 value 改为交点个数
 - **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/tests/TestGeoCalc.cpp`
 - **修改类型**: 修改

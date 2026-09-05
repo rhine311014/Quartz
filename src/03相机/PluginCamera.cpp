@@ -1,5 +1,6 @@
 #include "PluginCamera.h"
 #include "AcquisitionWorker.h"
+#include "Clock.h"          // 20260905 ZJH S2-b Task 2 评审修复轮 1（I2）：onFrame() 改记 foundation::nowUs()，需要这个头
 #include "CrashGuard.h"
 #include "FrameBuilder.h"
 #include "Logger.h"
@@ -509,7 +510,15 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     }
     m_nFrames.fetch_add(1, std::memory_order_relaxed);
     m_nLostPacket.fetch_add(pFrame->nLostPacket, std::memory_order_relaxed);
-    m_nLastFrameUs.store(pFrame->nTsUs, std::memory_order_relaxed);
+    // 20260905 ZJH S2-b Task 2 评审修复轮 1（I2）：这里原来存的是 pFrame->nTsUs（厂商时间戳，海康插件按
+    // nHostTimeStamp×1000 换算，见 HikCamera.cpp），与 CameraSupervisor::checkOne() 拿来做差的 nNowUs
+    // （foundation::nowUs()，std::chrono::steady_clock）不是同一个时钟纪元——两个纪元的差值可正可负，
+    // 判据要么永远不触发（真断线判不出来），要么算出一个巨大的正差值把健康相机判成永远静默、卡进重连死循环。
+    // 本字段的用途在 PluginCamera.h 的注释里写得很清楚：「最近一帧的主机时刻，S2-b 的掉线判据要用」——
+    // 既然是给 S2-b 判据用的，就必须与判据自己取时刻的方式（foundation::nowUs()）同源，不能是厂商自己的计时。
+    // 帧本身携带的厂商时间戳继续原样走 RawFrame::nTsUs（上面 raw.nTsUs = pFrame->nTsUs 那行不受影响），
+    // 那是给下游做帧间隔分析等用途的，跟这里"判断相机是否还活着"是两件事，不能混用同一份存储
+    m_nLastFrameUs.store(foundation::nowUs(), std::memory_order_relaxed);
 }
 
 void PluginCamera::log(int nLevel, const char* szMsg) {

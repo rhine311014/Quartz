@@ -401,7 +401,13 @@ void SolutionAssembler::attachSupervisor() {
         // 20260905 ZJH 监视线程上调（CameraSupervisor::StateFn 的既定约定）：只做 setCameraState 落盘 + 转发给
         // 外部回调这两件轻量的事，不做重活——真正的界面更新/告警联动是 m_fnCameraLink 接收方（Task 3 AlarmBridge）自己的事
         setCameraState(strCam, state == CameraLink::Connected ? QStringLiteral("Connected") : QStringLiteral("Reconnecting"), nAttempt, nReconnects);
-        if (m_fnCameraLink) m_fnCameraLink(strCam, state, nAttempt, nReconnects, strDetail);
+        // 20260905 ZJH 评审修复轮 1（I3）：m_fnCameraLink 可能与 setCameraLinkCallback() 并发被改写——
+        // std::function 的拷贝/赋值不是原子操作，一个线程在读（这里）、另一个线程在写（setCameraLinkCallback），
+        // 没有同步就是 UB。锁内拷一份出来，锁外再调：调用外部回调是不可控代码（AlarmBridge 可能做任意事），
+        // 绝不能在持锁时调用它，否则它如果反过来调本类任何要 m_statsMutex 的函数就是自死锁
+        CameraSupervisor::StateFn fnLink;
+        { QMutexLocker lock(&m_statsMutex); fnLink = m_fnCameraLink; }
+        if (fnLink) fnLink(strCam, state, nAttempt, nReconnects, strDetail);
     });
     if (!m_pSupervisor->start())
         QZ_LOGE("Assembler", QStringLiteral("相机掉线监视器线程启动失败，本次运行不会自动重连"));
@@ -567,9 +573,9 @@ void SolutionAssembler::setCameraState(const QString& strCamera, const QString& 
 }
 
 void SolutionAssembler::setCameraLinkCallback(CameraSupervisor::StateFn fn) {
-    // 20260905 ZJH 见 .h 声明处注释：约定由控制线程在装配阶段调用；即使调用方在 startAll() 之后才调，
-    // attachSupervisor() 里注册给监视器的转发 lambda 每次触发都重新读 m_fnCameraLink 这个成员，
-    // 不是把调用时的副本捕获死，下一次监视线程状态变化就会用上新值
+    // 20260905 ZJH 评审修复轮 1（I3）：可以在任意时刻调用，不要求与监视线程不并发——与 attachSupervisor() 里
+    // 转发点用同一把 m_statsMutex（这把锁本来就是护"会被监视线程碰的状态"，这个回调成员正是这一类）
+    QMutexLocker lock(&m_statsMutex);
     m_fnCameraLink = std::move(fn);
 }
 

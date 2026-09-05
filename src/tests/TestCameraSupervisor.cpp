@@ -65,6 +65,11 @@ TEST_CASE("连续模式：超过静默上限判掉线；触发模式（上限 0�
     cont.fnLastFrameUs = [&] { return nLast.load(); }; cont.nSilenceLimitUs = 3000 * 1000; cont.fnRestart = [](QString*) { return true; };
     SupervisedCamera trig = cont; trig.strName = QStringLiteral("T"); trig.nSilenceLimitUs = 0;
     sup.add(cont); sup.add(trig);
+    // 20260905 ZJH 评审修复轮 1（I1）：add() 现在会把 nStartedGrabUs 自动播种成"刚才 add() 的那一刻"，
+    // 如果不把它拨到更早的过去，下面 nRef=max(fnLastFrameUs(),nStartedGrabUs) 会被这个新播种的"现在"盖过
+    // 稍后调低的 nLast（now-5s < 刚播种的 now()，max 取后者），5 秒没帧就测不出来——拨到 now-10s，
+    // 让它比等下要设置的 nLast(now-5s) 更早，判据才能按 fnLastFrameUs() 的真实值算
+    sup.seedStartedGrabForTests(QStringLiteral("C"), nowUs() - 10'000'000);
     sup.checkNow();
     CHECK(sup.stateOf(QStringLiteral("C")) == CameraLink::Connected);
     nLast = nowUs() - 5000 * 1000;                           // 5 秒没帧

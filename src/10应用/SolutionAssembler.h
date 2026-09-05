@@ -64,10 +64,10 @@ public:
     vision::RuntimeStats collectStats();                          // 任意线程可调（各统计源自带锁/原子）；本头文件里其它 vision 类型都显式加 vision:: 前缀（无 using namespace），这里跟随同一惯例
     void setCameraState(const QString& strCamera, const QString& strState, int nAttempt, int nReconnects);   // 监视器写
     // 20260905 ZJH S2-b Task 2：CameraSupervisor 的状态回调经本类转一手（先 setCameraState 落盘，再转发这里）；
-    // Task 3 的 AlarmBridge 靠它把 Reconnecting/Connected 变化接到告警面板。约定与 setPublisher 同款：
-    // 调用方（main.cpp 的组合根）在控制线程完成装配期间调用，不与监视线程并发——注册进去的转发 lambda
-    // 每次触发时都重新读 m_fnCameraLink 这个成员（不是把调用时的副本捕获死），所以哪怕调用方在 startAll() 之后
-    // 才调本函数也不会丢：下一次监视线程状态变化就会用上新值，见 .cpp attachSupervisor() 实现
+    // Task 3 的 AlarmBridge 靠它把 Reconnecting/Connected 变化接到告警面板。
+    // 20260905 ZJH 评审修复轮 1（I3）：可以在任意时刻设置——不再要求"控制线程在装配阶段调用、不与监视线程
+    // 并发"这条口头约定（那条约定本身没有任何机制保证：监视线程随时可能已经在跑，调用方却还没来得及设置）。
+    // 内部与 attachSupervisor() 里的转发点共用 m_statsMutex 加锁，见 .cpp 两处实现
     void setCameraLinkCallback(vision::CameraSupervisor::StateFn fn);
 
 private:
