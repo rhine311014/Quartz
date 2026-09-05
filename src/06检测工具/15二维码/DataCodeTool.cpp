@@ -10,6 +10,12 @@ namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
     abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
 }
+// 20260905 ZJH FindDataCode2d 的 stop_after_result_num 搜索上限（评审 Minor：裸字面量改具名常量）：
+// find_data_code_2d.html 明确「不指定 stop_after_result_num 时找到第 1 个即停」，本任务要求的多码 texts 用例
+// 靠它才能读全图上的符号。这是搜索预算的上限，不是判定阈值——特意不跟 countMax 挂钩：countMax=1 时如果把它也
+// 设成 1，搜索会真的提前停在 1 个，"countMax=1 时 count 仍是 2" 这条用例就会失真（判定阈值与物理计数混为一谈）。
+// 1000 是一个远超现实产线单画面符号数的固定上限，慢下来的兜底仍是 timeoutMs
+constexpr Hlong kMaxSearchSymbols = 1000;   // 上限不是判定阈值，不暴露成参数（YAGNI）
 // 20260905 ZJH 基准系的旋转角：HomMat2dToAffinePar 拆出 Phi（刚体变换 Theta=0、Sx=Sy=1）
 // 20260905 ZJH HALCON 偏差（HHomMat2D.h 确认，与既有 BlobTool/BarCodeTool 同款）：HomMat2dToAffinePar 实际只有 5 个
 // 出参指针（Sy/Phi/Theta/Tx/Ty），第一个输出 Sx 由返回值给出；本函数只要 Phi，sx 拿到即弃
@@ -123,16 +129,8 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             // 不是 HRegion::GetRegionContour
             //
             // 20260905 ZJH 与 brief 示意代码的实测确认偏差（Step 2 多码 texts 用例暴露）：brief Step 5 给的写法用
-            // 空 GenParamName/GenParamValue 调 FindDataCode2d。find_data_code_2d.html「Functionality of the symbol
-            // search」一节原文："Without specifying this number [stop_after_result_num] the search stops as soon as
-            // one symbol could be decoded."——即默认只找 1 个，不像一维码 find_bar_code 那样默认找全部。照抄 brief
-            // 会让本文件的双码用例 count 恒为 1（本机实测：双码拼接图在空参数下确实只读到 1 个，见 TDD RED 记录），
-            // 与 brief 自己在 Step 2 里要求的「count==2、texts 长度 2」矛盾，是经文档 + 实测双重确认的 brief 缺陷。
-            // 修复：显式传 stop_after_result_num，让搜索不在找到第 1 个后就停。取值特意不跟 countMax 挂钩——
-            // countMax 是判定阈值不是搜索预算，若把 stop_after_result_num 设成 countMax，"countMax=1 时 count 仍是
-            // 2"这条用例会失真（countMax=1 会让搜索真的提前停在 1 个，个数判定与物理计数就分不清谁在起作用了）。
-            // kMaxSearchSymbols 是与判定阈值无关的固定搜索上限，只保证「找全图上的符号」，慢下来的兜底仍是 timeoutMs
-            const Hlong kMaxSearchSymbols = 1000;
+            // 空 GenParamName/GenParamValue 调 FindDataCode2d，会让搜索在找到第 1 个符号后就停（依据与取值见上方
+            // kMaxSearchSymbols 定义处的注释），与 brief 自己要求的「count==2、texts 长度 2」多码用例矛盾
             const HalconCpp::HTuple htFindParamName("stop_after_result_num");
             const HalconCpp::HTuple htFindParamValue(kMaxSearchSymbols);
             const HalconCpp::HXLDCont symbols = m_model.FindDataCode2d(roiImg, htFindParamName, htFindParamValue, &htHandles, &htDecoded);

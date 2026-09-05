@@ -55,6 +55,41 @@ TEST_CASE("二维码: 示例图解码、比对文本、读不到码判 NG、无�
     CHECK(table.scalar("读码.codeType")[0].toString() == "Data Matrix ECC 200");
     CHECK(table.scalar("读码.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("读码.overlay")).size() >= 1);
+    // 20260905 ZJH 评审前补（Ruling 30）：反相图验证 polarity 真的被下发。示例图本身是深底浅码，polarity="any"
+    // 与 "dark_on_light" 在它上面结果一样，测不出 brief 缺陷①（polarity="any" 时跳过下发 SetDataCode2dParam）
+    // 的修复。把图反相（HImage::InvertImage，无参成员函数，HImage.h 确认返回 HImage）变成浅底深码，"any"/
+    // "light_on_dark" 应该仍读得到、"dark_on_light"（深底浅码专用）应该读不到——这才是对该修复有区分力的用例：
+    // 若实现退化回「any 时跳过下发」，standard 档隐式默认恰好是 dark_on_light，"any" 这一步会被悄悄当成
+    // dark_on_light 下发，在反相图上读不到码，下面 count>=1 的断言就会失败
+    {
+        const HImage imgInv = img.InvertImage();
+        table.setImage("图像源", "image", imgInv);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(imgInv.Height() - 1)}, {"c2", static_cast<double>(imgInv.Width() - 1)}});
+        ps.set("polarity", QStringLiteral("any"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+        CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");   // 反相不改码文内容，钉死值不变
+        CHECK(table.scalar("读码.ok")[0].toBool());
+        // 20260905 ZJH 深底浅码模式在浅底深码图上必须读不到——直接证明 polarity 真的下发且生效，不是摆设参数
+        ps.set("polarity", QStringLiteral("dark_on_light"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(0.0));
+        CHECK_FALSE(table.scalar("读码.ok")[0].toBool());
+        // 20260905 ZJH 正向确认取值名对：light_on_dark 是浅底深码专用，在反相图上应该读得到
+        ps.set("polarity", QStringLiteral("light_on_dark"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+        // 20260905 ZJH 复位：polarity 回到参数默认值 any、table 换回正相原图、roi 换回覆盖整幅，
+        // 不然后续类型切换/多码用例会跟着乱掉
+        ps.set("polarity", QStringLiteral("any"));
+        table.setImage("图像源", "image", img);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);   // 复位后重新解一次原图，保证后续用例状态正确
+    }
     // 20260905 ZJH 本任务独有的核心用例：create_data_code_2d_model 的类型是建模时定死的，运行时换不了。
     // 把类型切到 QR Code 再切回来，都必须能正常工作——句柄没重建的话第二次会拿着 QR 模型去读 DataMatrix，
     // 表现为「参数改回去了但就是读不出来」，是最难查的一类现场问题

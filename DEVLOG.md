@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 21:22 - T1 Task 6 评审前补（Ruling 30）：反相图验 polarity 下发，stop_after_result_num 具名常量
+- **修改文件**: `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/tests/TestDataCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审前裁定两条顾虑：① 修复无区分力用例——要补；② `stop_after_result_num=1000` 写死——判 Minor，不暴露参数（上限非判定阈值，YAGNI），但魔数须改具名常量。**Minor 处理**：把局部 `const Hlong kMaxSearchSymbols = 1000;` 提到文件级匿名命名空间，改 `constexpr`，注释集中到定义处（原依据不跟 countMax 挂钩的说明），`run()` 内只剩引用。**Important 处理（Ruling 30）**：原示例图 `ecc200_cpu_001.png` 是深底浅码，`polarity="any"` 与 `"dark_on_light"` 结果一样，测不出 brief 缺陷①（`any` 时跳过下发）的修复。在现有 TEST_CASE 里加一段：`HImage::InvertImage()`（`HImage.h` 确认无参成员函数返回 `HImage`）把图反相成浅底深码；`polarity="any"` 断言 `count>=1`、码文钉死值不变、`ok=true`；`polarity="dark_on_light"`（深底浅码专用）断言 `count==0`、`ok=false`——直接证明参数真的下发且生效；`polarity="light_on_dark"` 正向确认取值名对，`count>=1`。**RED**：临时把 `SetDataCode2dParam("polarity",...)` 改回 brief 原始的 `if (polarity != "any") ...` 跳过写法，重编重跑，`TestDataCode.cpp:71-73` 三处断言在反相图 `polarity="any"` 分支报错（`count: 0>=1` 失败、码文比对失败、`ok` 为 `false`——`standard` 档隐式默认落成 `dark_on_light`，在浅底深码图上读不到），与 diff 核对改动前后 `DataCodeTool.cpp` 逐字节相同确认已还原。GREEN 后 `-SourceFilter "*TestDataCode*"` 连跑 3 遍稳定 `RESULT total=1 passed=1 failed=0`（72 项断言，较修复前净增 14 项）；全量连跑 3 遍稳定 `RESULT total=171 passed=171 failed=0`（2047 项断言）
+- **关联功能**: T1 工具库 Task 6 评审前修复轮 0（二维码 polarity 下发区分力用例、魔数具名化）
+
 ### 21:12 - T1 Task 6：二维码算子 quartz_tool_datacode，类型切换重建句柄
 - **修改文件**: `src/06检测工具/15二维码/DataCodeParams.h`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.h`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/15二维码/Plugin.cpp`, `src/06检测工具/15二维码/CMakeLists.txt`, `src/06检测工具/CMakeLists.txt`, `src/tests/TestDataCode.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增（含三处 CMakeLists 接线）
