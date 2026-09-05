@@ -112,9 +112,12 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
 }
 // 20260905 ZJH 补充覆盖：上面那条用例逐字照抄自 brief，不再改动；这里单独一条用例补齐它没顾上的角落——
 // signed 的正负号、value 字段在 intersect 度量下的两种取值（成功=0.0/平行=NaN）、平行时 col 也要是 NaN
-// （不只 row）、distance 的线线与圆圆两种数值组合、以及 concentric/signed/distance(圆线) 三处未覆盖的类型不匹配。
-// 全部是解析算出的精确值，没有一处抄运行结果当阈值
-TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 value 字段、distance 线线/圆圆、更多类型不匹配组合") {
+// （不只 row）、distance 的线线/圆圆/圆线三种数值组合（圆线含 A/B 顺序对调与退化到点-线的回归）、
+// 以及 concentric/signed 两处未覆盖的类型不匹配。全部是解析算出的精确值，没有一处抄运行结果当阈值。
+// 20260905 ZJH 评审裁定补充：原 distance 度量表漏列了「圆-线」（不是有意排除，孔到边距离是产线常见量），
+// 公式补为 |点线垂距(圆心,线)| − r，可为负表示线穿过圆；点视为半径 0 的圆天然退化成"点线：垂距的绝对值"，
+// 实现里点-线与圆-线合并成同一条公式（GeoCalcTool.cpp 的 distance 分支），不再对圆-线判 BadInput
+TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 value 字段、distance 线线/圆圆/圆线、concentric/signed 类型不匹配") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadGeoCalc(registry);
     REQUIRE(pTool);
@@ -161,12 +164,28 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
     CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     CHECK_FALSE(table.scalar("几何2.ok")[0].toBool());
-    // 20260905 ZJH distance 的圆-线组合：度量表只列了点点/点线/点圆/线线/圆圆五种，圆线未定义公式 → BadInput
+    // 20260905 ZJH distance 的圆-线组合：评审裁定原度量表漏列了这一条（不是有意排除），公式补为
+    // |点线垂距(圆心,线)| − r。圆A(100,100,r=20) 到水平线(150,0)-(150,200) 的垂距是 50，
+    // 减半径 20，手算精确值 = 30
     ps.set("nodeA", QStringLiteral("圆A")); ps.set("kindA", QStringLiteral("circle"));
     ps.set("nodeB", QStringLiteral("水平线")); ps.set("kindB", QStringLiteral("line"));
     ps.set("measure", QStringLiteral("distance"));
     REQUIRE(pTool->applyParams(ps, &strErr));
-    CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(30.0).epsilon(1e-9));
+    // 20260905 ZJH A/B 顺序对调（kindA=line, kindB=circle）应给出相同结果——公式对调用顺序对称
+    ps.set("nodeA", QStringLiteral("水平线")); ps.set("kindA", QStringLiteral("line"));
+    ps.set("nodeB", QStringLiteral("圆A"));   ps.set("kindB", QStringLiteral("circle"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(30.0).epsilon(1e-9));
+    // 20260905 ZJH 点-线与圆-线合并成同一条公式后，退化情形（kind=point，半径 0）不能被改坏：
+    // 点A(100,100) 到水平线的垂距仍是 50（与 brief 给定用例的第一条断言一致）
+    ps.set("nodeA", QStringLiteral("点A")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("水平线")); ps.set("kindB", QStringLiteral("line"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(50.0).epsilon(1e-9));
     // 20260905 ZJH concentric：一方是线 → BadInput（区别于原用例里 angle 的点-线不匹配，这里换一个度量）
     ps.set("measure", QStringLiteral("concentric"));
     REQUIRE(pTool->applyParams(ps, &strErr));

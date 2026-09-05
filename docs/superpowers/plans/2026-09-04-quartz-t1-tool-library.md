@@ -68,6 +68,15 @@ quartz_add_tool_plugin(quartz_tool_blob
 add_subdirectory(10斑点)
 ```
 
+**还有第三个 CMakeLists 要改，别漏**：`src/tests/plugins/CMakeLists.txt` 末尾追加一行，否则 `--target quartz_tests` 单独编时不会带上新算子的 DLL，测试跑起来 `registry.create(...)` 返回空指针。每个既有算子都有这么一行：
+
+```cmake
+# 20260904 ZJH 斑点落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_blob)
+```
+
+所以**每个算子任务实际要改三个 CMakeLists**：自己目录的、父目录的、`src/tests/plugins/` 的；加上 `src/tests/CMakeLists.txt` 的测试源列表，共四处接线。
+
 ### C2. `Plugin.cpp`（每个算子一份，只改两处名字）
 
 以任务 1 为例。`XxxTool.h` 与 `quartz::tools::XxxTool` 是仅有的两处需要替换的地方。
@@ -126,14 +135,13 @@ abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1
 }
 // 20260904 ZJH 出图预检：ROI 被基准系推出图外是正常业务情形（零件缺失、来料偏位、定位到别处），
 // 判业务 NG 而不是让 HALCON 抛异常记 Failed——现场看错误码看不懂，运行画面会画成故障色而非 NG 色，notOk 统计也串味。
-// 两条确定性比较：中心出图（HALCON 必抛），或四角包围盒与 [0,H)×[0,W) 无交集（框整个飞走）
-bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, double dLen2, double dWidth, double dHeight) {
-    if (dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth) return true;
-    const double c = std::cos(dPhi), s = std::sin(dPhi);
-    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
-    const double dR1 = dRow - std::abs(ay) - std::abs(by), dR2 = dRow + std::abs(ay) + std::abs(by);
-    const double dC1 = dCol - std::abs(ax) - std::abs(bx), dC2 = dCol + std::abs(ax) + std::abs(bx);
-    return dR2 < 0.0 || dR1 >= dHeight || dC2 < 0.0 || dC1 >= dWidth;
+// 判据只有一条「中心是否出图」，这就够了：矩形与圆都必然包含自己的中心，所以「中心在图内」已经蕴含
+// 「ROI 与图必有交集」。既有 CaliperTool.cpp 在中心检查之后还算了一遍四角包围盒与 [0,H)×[0,W) 的相交，
+// 并注释说它「盖住框整个飞走」——那段是死代码：中心检查放行后 dRow∈[0,H)，于是
+// dR2 = dRow+|ay|+|by| ≥ 0 恒真、dR1 = dRow−|ay|−|by| < H 恒真，列同理，四个比较全假。
+// 「框整个飞走但中心还在图内」这种情形不存在，不要把那段抄过来
+bool centerOutsideImage(double dRow, double dCol, double dWidth, double dHeight) {
+    return dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth;
 }
 ```
 
@@ -146,12 +154,16 @@ bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, doubl
 ```cpp
 // 20260904 ZJH 三形状共用一个结构：按 strShape 只取其中几个字段。
 // 分三个结构体要写三套解析与三条变换路径，而形状之间只差两三个字段，不值得
+// 20260904 ZJH 但三个形状各自持有自己的中心，**不许共用一对 dRow/dCol**：
+// 共用的话 toJson() 只能把当前形状的中心同时写进 roiRect2 与 roiCircle 两处，
+// 用户「切到圆调好 → 切回旋转矩形」时，之前调好的矩形中心已经被圆的中心冲掉了。
+// 三套字段各存各的，fromSet 无条件读满三组、toJson 各写各的，切形状无损
 struct ShapeRoi {
     QString strShape = QStringLiteral("rect1");            // rect1 / rect2 / circle
     double  dR1 = 60, dC1 = 60, dR2 = 140, dC2 = 140;      // rect1：左上、右下
-    double  dRow = 100, dCol = 100;                        // rect2 与 circle 的中心
+    double  dRow2 = 100, dCol2 = 100;                      // rect2 的中心
     double  dPhi = 0, dLen1 = 40, dLen2 = 40;              // rect2：方向角（弧度）与两个半长
-    double  dRadius = 40;                                  // circle
+    double  dRowC = 100, dColC = 100, dRadius = 40;        // circle 的中心与半径
 };
 ```
 
@@ -166,11 +178,11 @@ PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBase) {
     PlacedRoi p;
     double dRow0 = 0, dCol0 = 0;
     if (roi.strShape == QLatin1String("circle")) {
-        p.bCircle = true; dRow0 = roi.dRow; dCol0 = roi.dCol;
+        p.bCircle = true; dRow0 = roi.dRowC; dCol0 = roi.dColC;
         p.dRadius = roi.dRadius;                           // 基准系是刚体变换（无缩放），半径不变
         p.dLen1 = p.dLen2 = roi.dRadius;                   // 出图预检按外接正方形算，够用且偏保守
     } else if (roi.strShape == QLatin1String("rect2")) {
-        dRow0 = roi.dRow; dCol0 = roi.dCol; p.dPhi = roi.dPhi; p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;
+        dRow0 = roi.dRow2; dCol0 = roi.dCol2; p.dPhi = roi.dPhi; p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;
     } else {
         dRow0 = (roi.dR1 + roi.dR2) * 0.5; dCol0 = (roi.dC1 + roi.dC2) * 0.5;
         p.dPhi = 0.0;
@@ -212,7 +224,9 @@ abi::ParamSpec rc = spec("roiCircle", "圆区域", T::Field, "区域", P::Roi, Q
 rc.lstEnumText = {QStringLiteral("circle")}; rc.strDependKey = QStringLiteral("shape"); rc.lstShowWhen = {QStringLiteral("circle")}; v.push_back(rc);
 ```
 
-`fromSet()` 里三个都读，`toJson()` 里三个都写——**不能只存当前形状那一个**，否则用户切形状再切回来，之前调好的框就丢了。
+`fromSet()` 里三组**无条件读满**、`toJson()` 里三组**各写各的字段**——不能只存当前形状那一组，也不能让两个形状共用一对中心；否则用户切形状再切回来，之前调好的框就丢了。
+
+**这条要有回归用例守住**（`load(save())` 的单次往返测不出来）：设 `shape=rect2` 把中心调到 A → 切 `shape=circle` 把圆心调到 B → 切回 `shape=rect2` → 断言中心仍是 A。
 
 ### C5. `XxxParams` 类的骨架
 
@@ -383,6 +397,7 @@ CHECK(o2 == o);
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(10斑点)`）
 - Test: `src/tests/TestBlob.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestBlob.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_blob)`）
 
 **Interfaces:**
 - Consumes: `abi::ITool`、`abi::ToolContext`（`hoBase`、`table()`、`strNode`、`strError`）、`abi::ResultTable`、`abi::CheckItem::inRange`、`abi::OverlayItem`、`abi::ParamSet::validate`。共用写法 C2–C8。
@@ -397,7 +412,6 @@ CHECK(o2 == o);
 | `roiRect1` | 矩形区域 | Field | 区域 | Roi | r1=60,c1=60,r2=140,c2=140 | — | `shape==rect1` 时显示 |
 | `roiRect2` | 旋转矩形区域 | Field | 区域 | Roi | row=100,col=100,phi=0,len1=40,len2=40 | — | `shape==rect2` 时显示 |
 | `roiCircle` | 圆区域 | Field | 区域 | Roi | row=100,col=100,radius=40 | — | `shape==circle` 时显示 |
-| `polarity` | 斑点极性 | Field | 分割 | Enum | `dark` | — | 暗斑`dark`/亮斑`bright`，决定阈值区间取法 |
 | `grayMin` | 灰度下限 | Field | 分割 | Double | 0 | 0/255 | |
 | `grayMax` | 灰度上限 | Field | 分割 | Double | 128 | 0/255 | |
 | `areaMin` | 单斑面积下限 | Field | 筛选 | Double | 20 | 1/1e9 | 非零默认值是防噪保护，见风险 R5 |
@@ -408,8 +422,6 @@ CHECK(o2 == o);
 | `countMax` | 个数上限 | Judge | 判定 | Double | 1e9 | ±1e9 | |
 | `areaSumMin` | 总面积下限 | Judge | 判定 | Double | -1e9 | ±1e9 | 后缀 `px²`，`nDecimals=1` |
 | `areaSumMax` | 总面积上限 | Judge | 判定 | Double | 1e9 | ±1e9 | 后缀 `px²`，`nDecimals=1` |
-
-**极性怎么用**：`polarity==dark` 时阈值区间取 `[grayMin, grayMax]`（找暗于 `grayMax` 的像素）；`bright` 时取 `[grayMin, grayMax]` 但把默认值改成亮区间。**实际上两者对 `Threshold` 的调用完全一样**——极性的意义在于给现场一个语义标签并驱动默认值，不引入分支。所以：`polarity` 只影响 `specs()` 里两个灰度默认值的语义说明（`strTip`），`run()` 里**不为它写分支**。这是有意的 YAGNI：写成分支会让「我明明设了灰度区间，为什么极性一改结果全变」成为现场困惑。
 
 - [ ] **Step 1: 建目录与六个文件的骨架，接进两个 CMakeLists**
 
@@ -464,7 +476,6 @@ public:
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     ShapeRoi m_roi;
-    QString  m_strPolarity = QStringLiteral("dark");
     double   m_dGrayMin = 0.0, m_dGrayMax = 128.0;
     double   m_dAreaMin = 20.0, m_dAreaMax = 1e9;
     int      m_nMaxOverlay = 50;
@@ -603,17 +614,14 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_roi.dR1 = r1.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = r1.value(QStringLiteral("c1")).toDouble();
     m_roi.dR2 = r1.value(QStringLiteral("r2")).toDouble(); m_roi.dC2 = r1.value(QStringLiteral("c2")).toDouble();
     const QVariantMap r2 = c.value(QStringLiteral("roiRect2")).toMap();
-    m_roi.dRow = r2.value(QStringLiteral("row")).toDouble(); m_roi.dCol = r2.value(QStringLiteral("col")).toDouble();
+    m_roi.dRow2 = r2.value(QStringLiteral("row")).toDouble(); m_roi.dCol2 = r2.value(QStringLiteral("col")).toDouble();
     m_roi.dPhi = r2.value(QStringLiteral("phi")).toDouble();
     m_roi.dLen1 = r2.value(QStringLiteral("len1")).toDouble(); m_roi.dLen2 = r2.value(QStringLiteral("len2")).toDouble();
+    // 20260904 ZJH 三组无条件读满，不看当前 shape：只读当前形状那一组的话，
+    // 另外两组会退回默认值，toJson 再写回去就把用户调好的框冲掉了
     const QVariantMap rc = c.value(QStringLiteral("roiCircle")).toMap();
-    // 20260904 ZJH 圆的中心覆盖 rect2 的中心：形状是 circle 时才用得上，
-    // 但两者共用 dRow/dCol，所以顺序不能反——rect2 在前、circle 在后，按当前 shape 取到的才是对的
-    if (m_roi.strShape == QStringLiteral("circle")) {
-        m_roi.dRow = rc.value(QStringLiteral("row")).toDouble(); m_roi.dCol = rc.value(QStringLiteral("col")).toDouble();
-    }
+    m_roi.dRowC = rc.value(QStringLiteral("row")).toDouble(); m_roi.dColC = rc.value(QStringLiteral("col")).toDouble();
     m_roi.dRadius = rc.value(QStringLiteral("radius")).toDouble();
-    m_strPolarity = c.value(QStringLiteral("polarity")).toString();
     m_dGrayMin = c.value(QStringLiteral("grayMin")).toDouble(); m_dGrayMax = c.value(QStringLiteral("grayMax")).toDouble();
     m_dAreaMin = c.value(QStringLiteral("areaMin")).toDouble(); m_dAreaMax = c.value(QStringLiteral("areaMax")).toDouble();
     m_nMaxOverlay = c.value(QStringLiteral("maxOverlay")).toInt();
@@ -645,7 +653,7 @@ const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<do
 const PlacedRoi p = placeRoi(m_params.roi(), ctx.hoBase);
 // 20260904 ZJH 出图预检在生成区域之前：ReduceDomain 到一个完全在图外的区域，
 // 后续 Threshold/Connection 的行为依 HALCON 版本而异，不如自己先拦下来判业务 NG
-const bool bOutside = rectOutsideImage(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2, dWidth, dHeight);
+const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
 QVector<abi::OverlayItem> ov;
 if (p.bCircle) { abi::OverlayItem c; c.kind = abi::OverlayKind::Circle; c.color = abi::OverlayColor::Info; c.dRow = p.dRow; c.dCol = p.dCol; c.dRadius = p.dRadius; ov.push_back(c); }
 else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
@@ -725,7 +733,7 @@ Expected: `failed=0`。**不要断言 `total` 的具体数字**——S2-a 在并
 `DEVLOG.md` 的 `## [2026-09-04]` 下按倒序插入一条（时间取本机系统时间）。
 
 ```bash
-git add src/06检测工具/10斑点/BlobParams.h src/06检测工具/10斑点/BlobParams.cpp src/06检测工具/10斑点/BlobTool.h src/06检测工具/10斑点/BlobTool.cpp src/06检测工具/10斑点/Plugin.cpp src/06检测工具/10斑点/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestBlob.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/10斑点/BlobParams.h src/06检测工具/10斑点/BlobParams.cpp src/06检测工具/10斑点/BlobTool.h src/06检测工具/10斑点/BlobTool.cpp src/06检测工具/10斑点/Plugin.cpp src/06检测工具/10斑点/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestBlob.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -746,6 +754,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(11浓淡检测)`）
 - Test: `src/tests/TestGray.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestGray.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_gray)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2–C8。`ShapeRoi`/`PlacedRoi`/`placeRoi()`/`roiRegion()` 在任务 1 定稿，**照抄一份到 `GrayParams.h` 与 `GrayTool.cpp`**——两个 DLL 各自编译，不共享头文件。不许为它们新建公共头，那会变成事实上的第二个 ABI（Global Constraint 2）。
@@ -775,7 +784,7 @@ quartz_add_tool_plugin(quartz_tool_gray
     SOURCES GrayParams.h GrayParams.cpp GrayTool.h GrayTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(11浓淡检测)`；`src/tests/CMakeLists.txt` 追加 `TestGray.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(11浓淡检测)`；`src/tests/CMakeLists.txt` 追加 `TestGray.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_gray)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `Plugin.cpp` 按 C2（`GrayTool.h` / `quartz::tools::GrayTool`）。
 `GrayTool.h` 按 C6：`staticTypeName()` 返回 `"Gray"`、`displayName()` 返回 `"浓淡检测"`、`category()` 返回 `"检测"`，私有成员只有 `GrayParams m_params;`。
 
@@ -962,7 +971,7 @@ Expected: `failed=0`。**不断言 `total`**——S2-a 在并行加用例。连�
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/11浓淡检测/GrayParams.h src/06检测工具/11浓淡检测/GrayParams.cpp src/06检测工具/11浓淡检测/GrayTool.h src/06检测工具/11浓淡检测/GrayTool.cpp src/06检测工具/11浓淡检测/Plugin.cpp src/06检测工具/11浓淡检测/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestGray.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/11浓淡检测/GrayParams.h src/06检测工具/11浓淡检测/GrayParams.cpp src/06检测工具/11浓淡检测/GrayTool.h src/06检测工具/11浓淡检测/GrayTool.cpp src/06检测工具/11浓淡检测/Plugin.cpp src/06检测工具/11浓淡检测/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestGray.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -979,6 +988,7 @@ git diff --staged --stat
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(12拟合直线)`）
 - Test: `src/tests/TestFitLine.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestFitLine.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_fitline)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C3、C5、C6、C7、C8。**不用 C4**——本工具 ROI 只有 `rect2` 一种形状。
@@ -997,8 +1007,24 @@ git diff --staged --stat
 | `transition` | 边极性 | Field | 边提取 | Enum | `all` | 全部`all`/暗→亮`positive`/亮→暗`negative` |
 | `minScore` | 拟合分数下限 | Field | 量测 | Double | 0.5 | 0/1 |
 | `imageFrom` | 输入图键 | Expert | 输入 | Text | `图像源.image` | — |
-| `angleMin` | 角度下限 | Judge | 判定 | Double | -1e9 | ±1e9，后缀 `°`，`nDecimals=3` |
-| `angleMax` | 角度上限 | Judge | 判定 | Double | 1e9 | ±1e9，后缀 `°`，`nDecimals=3` |
+| `angleRef` | 参考角 | Judge | 判定 | Double | 0 | -90/90，后缀 `°`，`nDecimals=3` |
+| `angleTol` | 角度容差 | Judge | 判定 | Double | 1e9 | **0/1e9**，后缀 `°`，`nDecimals=3`（≥1e9 视为不限） |
+
+**`varMax` 必须等于哨兵值 `1e9`，不能写成物理上合理的 `90`。** 这是全仓库既有哨兵参数的隐式惯例（`areaMax`、`diameterMax`、`areaSumMax` 的 `varDefault` 与 `varMax` 都是 `1e9`），破坏它会触发一条两级钳制的暗坑：`FlowEngine::instantiate()` 先调一次 `ParamSet::validate()`，键不存在时把默认值 `1e9` **未裁剪**写进 `params`；紧接着 `applyParams()` → `fromSet()` **再调一次** `validate()`，此时键已存在、落进 Double 钳制分支，被钳成 `varMax`。结果是运行期实际值 90、持久化快照 1e9，界面把「不限」显示成一个看似真实的 `90.000` 限值。`angularDiffDeg` 值域天然封顶在 90，声明上界放宽到 `1e9` 不影响任何判定。
+
+**判定用「参考角 ± 容差」而不是「上下限」**：角度是**循环量**（无向直线模 180° 是同一条），线性区间套在循环量上必然在环绕点留盲区——归一到 `[-90,90]` 时 90.3° 会变成 −89.7°，于是「验证垂直边」的窗口 `[85,95]` 接受 89.7° 却拒绝 90.3°，物理上几乎相同的两条边一半被静默判 NG；改成 `[0,180)` 只是把盲区搬到水平边，不解决问题。
+
+判据是模 180° 的角差：
+
+```cpp
+// 20260905 ZJH 无向直线的角差：先取模 180 落进 [0,180)，再折到 [0,90]——
+// 一条线与它反向是同一条线，所以 179° 与 1° 的差是 2° 而不是 178°。
+// NaN 原样传播：拟合失败时 dPhiDeg 是 NaN，角差也是 NaN，比较为 false，自然判不合格
+double angularDiffDeg(double dA, double dB) {
+    double d = std::fmod(std::abs(dA - dB), 180.0);
+    return d > 90.0 ? 180.0 - d : d;
+}
+```
 
 参数键名 `numMeasures`/`threshold`/`transition`/`minScore` 与找圆逐一对齐，现场从找圆切到拟合直线不用重新学。
 
@@ -1040,7 +1066,7 @@ quartz_add_tool_plugin(quartz_tool_fitline
     SOURCES FitLineParams.h FitLineParams.cpp FitLineTool.h FitLineTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(12拟合直线)`；`src/tests/CMakeLists.txt` 追加 `TestFitLine.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(12拟合直线)`；`src/tests/CMakeLists.txt` 追加 `TestFitLine.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_fitline)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `FitLineParams.h` 里定义 `struct Rect2Roi { double dRow = 100, dCol = 100, dPhi = 0, dLen1 = 60, dLen2 = 20; };`。
 `FitLineTool.h` 按 C6，私有成员**与 `FindCircleTool.h` 逐字一致**：
 
@@ -1097,7 +1123,7 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     // 20260904 ZJH ROI 骑在边上：中心行 100 就是边所在行，phi=0 让长轴沿列方向铺开 ±60 列，
     // 垂直搜索半宽 20 行足够跨过阶跃
     ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
-    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);          // 水平边：参考角 0°，容差 1°
     QString strErr;
     REQUIRE(pTool->applyParams(ps, &strErr));
     ResultTable table;
@@ -1116,12 +1142,12 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、角度限值、随基准�
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
     REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线
     // 20260904 ZJH 角度窗口挪到 [45,90]：水平边的 0° 落在窗外，判不合格
-    ps.set("angleMin", 45.0); ps.set("angleMax", 90.0);
+    ps.set("angleRef", 60.0); ps.set("angleTol", 5.0);         // 参考角挪到 60°：水平边的 0° 角差 60°>5°，判不合格
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK_FALSE(table.scalar("拟合线.ok")[0].toBool());
     // 20260904 ZJH 基准系平移 (+30,0)：边挪到行 130，ROI 跟着走，仍应拟合到边上
-    ps.set("angleMin", -1.0); ps.set("angleMax", 1.0);
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);          // 水平边：参考角 0°，容差 1°
     REQUIRE(pTool->applyParams(ps, &strErr));
     table.setImage("图像源", "image", edgeImage(130.0));
     ctx.hoBase.HomMat2dIdentity();
@@ -1201,7 +1227,7 @@ const PlacedLine p = placeLine(m_params.roi(), ctx.hoBase);
 // …按上面的几何算出 dRowBegin/dColBegin/dRowEnd/dColEnd…
 // 20260904 ZJH 出图预检：与卡尺同口径，框飞出图判业务 NG 而不是撞 HALCON 异常
 const double dWidth = static_cast<double>(nW), dHeight = static_cast<double>(nH);
-const bool bOutside = rectOutsideImage(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2, dWidth, dHeight);
+const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
 QVector<abi::OverlayItem> ov{rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2)};
 double dR1 = dNaN, dC1 = dNaN, dR2 = dNaN, dC2 = dNaN, dPhiDeg = dNaN, dLength = dNaN;
 if (!bOutside) {
@@ -1243,7 +1269,9 @@ if (!bOutside) {
         ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());
     }
 }
-const bool bOk = abi::CheckItem::inRange(dPhiDeg, m_params.angleMin(), m_params.angleMax());
+// 20260905 ZJH 角度是循环量，不能用线性区间判：先算模 180 的角差再取到最近方向的那一侧
+const double dDiff = angularDiffDeg(dPhiDeg, m_params.angleRef());   // NaN 传播：拟合失败时结果为 NaN
+const bool bOk = !(std::isnan(dDiff)) && (m_params.angleTol() >= 1e9 || dDiff <= m_params.angleTol());
 // 20260904 ZJH 拟合线段的颜色要等判定出来才知道：上面先 push 了 Info 色，这里回填
 for (abi::OverlayItem& it : ov) if (it.kind == abi::OverlayKind::Polyline && it.pts.size() == 2) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
 ```
@@ -1273,7 +1301,7 @@ Expected: `failed=0`（不断言 `total`）。连跑 3 遍。
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/12拟合直线/FitLineParams.h src/06检测工具/12拟合直线/FitLineParams.cpp src/06检测工具/12拟合直线/FitLineTool.h src/06检测工具/12拟合直线/FitLineTool.cpp src/06检测工具/12拟合直线/Plugin.cpp src/06检测工具/12拟合直线/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestFitLine.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/12拟合直线/FitLineParams.h src/06检测工具/12拟合直线/FitLineParams.cpp src/06检测工具/12拟合直线/FitLineTool.h src/06检测工具/12拟合直线/FitLineTool.cpp src/06检测工具/12拟合直线/Plugin.cpp src/06检测工具/12拟合直线/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestFitLine.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -1290,6 +1318,7 @@ git diff --staged --stat
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(13几何运算)`）
 - Test: `src/tests/TestGeoCalc.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestGeoCalc.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_geocalc)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C5、C6、C8。**C7 的骨架要改一处**——本工具不需要输入图，删掉 `hasImage` 检查那一行。
@@ -1316,7 +1345,7 @@ git diff --staged --stat
 
 | `measure` | A / B 类型要求 | 定义 |
 |---|---|---|
-| `distance` | 点-点 / 点-线 / 点-圆 / 线-线 / 圆-圆 | 点点为欧氏距离；点线为垂距的绝对值；点圆为 \|dist(点,心) − r\|；线线取 A 起点到 B 的垂距（两线不平行时该值无物理意义，但仍照算，由用户负责）；圆圆为 \|dist(心,心) − r1 − r2\|，可为负表示相交 |
+| `distance` | 点-点 / 点-线 / 点-圆 / **圆-线** / 线-线 / 圆-圆 | 点点为欧氏距离；点线为垂距的绝对值；点圆为 \|dist(点,心) − r\|；线线取 A 起点到 B 的垂距（两线不平行时该值无物理意义，但仍照算，由用户负责）；圆线为 \|点线垂距(心,线)\| − r（孔到边的距离，产线常测，可为负表示边穿过圆）；圆圆为 \|dist(心,心) − r1 − r2\|，可为负表示相交 |
 | `angle` | 线-线 | 两方向向量夹角，归一到 [0°, 90°] |
 | `intersect` | 线-线 | 无穷直线交点；平行（叉积绝对值 < 1e-9）时 `value` 与 `row`/`col` 全 NaN |
 | `signed` | 点-线 | 带符号垂距（点在线的哪一侧） |
@@ -1339,7 +1368,7 @@ quartz_add_tool_plugin(quartz_tool_geocalc
     SOURCES GeoCalcParams.h GeoCalcParams.cpp GeoCalcTool.h GeoCalcTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(13几何运算)`；`src/tests/CMakeLists.txt` 追加 `TestGeoCalc.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(13几何运算)`；`src/tests/CMakeLists.txt` 追加 `TestGeoCalc.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_geocalc)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `GeoCalcTool.h` 按 C6：`staticTypeName()` 返回 `"GeoCalc"`、`displayName()` 返回 `"几何运算"`、`category()` 返回 `"测量"`，私有成员只有 `GeoCalcParams m_params;`。**头文件不需要 `#include <HalconCpp.h>`**（本工具不碰 HALCON），但 `ITool.h` 链上可能已经带进来了，按实际编译结果决定。
 
 - [ ] **Step 2: 写失败的测试**
@@ -1588,7 +1617,7 @@ Expected: `failed=0`（不断言 `total`）。连跑 3 遍。
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/13几何运算/GeoCalcParams.h src/06检测工具/13几何运算/GeoCalcParams.cpp src/06检测工具/13几何运算/GeoCalcTool.h src/06检测工具/13几何运算/GeoCalcTool.cpp src/06检测工具/13几何运算/Plugin.cpp src/06检测工具/13几何运算/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestGeoCalc.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/13几何运算/GeoCalcParams.h src/06检测工具/13几何运算/GeoCalcParams.cpp src/06检测工具/13几何运算/GeoCalcTool.h src/06检测工具/13几何运算/GeoCalcTool.cpp src/06检测工具/13几何运算/Plugin.cpp src/06检测工具/13几何运算/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestGeoCalc.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -1603,6 +1632,7 @@ git diff --staged --stat
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(14一维码)`）
 - Test: `src/tests/TestBarCode.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestBarCode.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_barcode)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C3、C5、C6、C7、C8。ROI 只有 `rect1` 一种形状（条码框是轴对齐矩形；条码本身可以是斜的，`find_bar_code` 自己会找方向）。
@@ -1633,7 +1663,7 @@ quartz_add_tool_plugin(quartz_tool_barcode
     SOURCES BarCodeParams.h BarCodeParams.cpp BarCodeTool.h BarCodeTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(14一维码)`；`src/tests/CMakeLists.txt` 追加 `TestBarCode.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(14一维码)`；`src/tests/CMakeLists.txt` 追加 `TestBarCode.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_barcode)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `BarCodeTool.h` 按 C6：`staticTypeName()` 返回 `"BarCode"`、`displayName()` 返回 `"一维码"`、`category()` 返回 `"追溯"`。
 成员除 `BarCodeParams m_params;` 外加 `HalconCpp::HBarCode m_model;` 与 `bool m_bModelReady = false;`——句柄按 `codeType` 无关地复用，参数每轮 `SetBarCodeParam` 下发。
 
@@ -1792,7 +1822,7 @@ Expected: `failed=0`（不断言 `total`）。连跑 3 遍。
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/14一维码/BarCodeParams.h src/06检测工具/14一维码/BarCodeParams.cpp src/06检测工具/14一维码/BarCodeTool.h src/06检测工具/14一维码/BarCodeTool.cpp src/06检测工具/14一维码/Plugin.cpp src/06检测工具/14一维码/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestBarCode.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/14一维码/BarCodeParams.h src/06检测工具/14一维码/BarCodeParams.cpp src/06检测工具/14一维码/BarCodeTool.h src/06检测工具/14一维码/BarCodeTool.cpp src/06检测工具/14一维码/Plugin.cpp src/06检测工具/14一维码/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestBarCode.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -1807,6 +1837,7 @@ git diff --staged --stat
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(15二维码)`）
 - Test: `src/tests/TestDataCode.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestDataCode.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_datacode)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C3、C5、C6、C7、C8；ROI 只有 `rect1`，变换同任务 5。
@@ -1847,7 +1878,7 @@ quartz_add_tool_plugin(quartz_tool_datacode
     SOURCES DataCodeParams.h DataCodeParams.cpp DataCodeTool.h DataCodeTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(15二维码)`；`src/tests/CMakeLists.txt` 追加 `TestDataCode.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(15二维码)`；`src/tests/CMakeLists.txt` 追加 `TestDataCode.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_datacode)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `DataCodeTool.h` 按 C6 + 上面的私有成员：`staticTypeName()` 返回 `"DataCode"`、`displayName()` 返回 `"二维码"`、`category()` 返回 `"追溯"`。
 
 - [ ] **Step 2: 写失败的测试**
@@ -1935,7 +1966,7 @@ Expected: `failed=0`（不断言 `total`）。连跑 3 遍。
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/15二维码/DataCodeParams.h src/06检测工具/15二维码/DataCodeParams.cpp src/06检测工具/15二维码/DataCodeTool.h src/06检测工具/15二维码/DataCodeTool.cpp src/06检测工具/15二维码/Plugin.cpp src/06检测工具/15二维码/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestDataCode.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/15二维码/DataCodeParams.h src/06检测工具/15二维码/DataCodeParams.cpp src/06检测工具/15二维码/DataCodeTool.h src/06检测工具/15二维码/DataCodeTool.cpp src/06检测工具/15二维码/Plugin.cpp src/06检测工具/15二维码/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestDataCode.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 
@@ -1950,6 +1981,7 @@ git diff --staged --stat
 - Modify: `src/06检测工具/CMakeLists.txt`（追加 `add_subdirectory(16OCR)`）
 - Test: `src/tests/TestOcr.cpp`
 - Modify: `src/tests/CMakeLists.txt`（追加 `TestOcr.cpp`）
+- Modify: `src/tests/plugins/CMakeLists.txt`（追加 `add_dependencies(quartz_tests quartz_tool_ocr)`，见 C1 的四处接线）
 
 **Interfaces:**
 - Consumes: 共用写法 C2、C3、C5、C6、C7、C8；ROI 只有 `rect1`，变换同任务 5。
@@ -2015,7 +2047,7 @@ quartz_add_tool_plugin(quartz_tool_ocr
     SOURCES OcrParams.h OcrParams.cpp OcrTool.h OcrTool.cpp Plugin.cpp)
 ```
 
-父 `CMakeLists.txt` 追加 `add_subdirectory(16OCR)`；`src/tests/CMakeLists.txt` 追加 `TestOcr.cpp`。
+父 `CMakeLists.txt` 追加 `add_subdirectory(16OCR)`；`src/tests/CMakeLists.txt` 追加 `TestOcr.cpp`；`src/tests/plugins/CMakeLists.txt` 追加 `add_dependencies(quartz_tests quartz_tool_ocr)`（C1 的第四处接线，漏了它单独编 quartz_tests 不带新 DLL）。
 `OcrTool.h` 按 C6 + 上面的私有成员：`staticTypeName()` 返回 `"Ocr"`、`displayName()` 返回 `"OCR"`、`category()` 返回 `"追溯"`。
 
 - [ ] **Step 2: 写失败的测试**
@@ -2111,7 +2143,7 @@ Expected: `failed=0`（不断言 `total`）。连跑 3 遍。
 - [ ] **Step 8: DEVLOG + 提交**
 
 ```bash
-git add src/06检测工具/16OCR/OcrParams.h src/06检测工具/16OCR/OcrParams.cpp src/06检测工具/16OCR/OcrTool.h src/06检测工具/16OCR/OcrTool.cpp src/06检测工具/16OCR/Plugin.cpp src/06检测工具/16OCR/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestOcr.cpp src/tests/CMakeLists.txt DEVLOG.md
+git add src/06检测工具/16OCR/OcrParams.h src/06检测工具/16OCR/OcrParams.cpp src/06检测工具/16OCR/OcrTool.h src/06检测工具/16OCR/OcrTool.cpp src/06检测工具/16OCR/Plugin.cpp src/06检测工具/16OCR/CMakeLists.txt src/06检测工具/CMakeLists.txt src/tests/TestOcr.cpp src/tests/CMakeLists.txt src/tests/plugins/CMakeLists.txt DEVLOG.md
 git diff --staged --stat
 ```
 

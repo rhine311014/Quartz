@@ -179,7 +179,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     } else if (strM == QStringLiteral("concentric")) {
         if (a.strKind == QStringLiteral("line") || b.strKind == QStringLiteral("line")) return typeErr("point/circle", "point/circle");
         dValue = std::hypot(b.dRow - a.dRow, b.dCol - a.dCol);
-    } else {   // distance：按 A/B 的类型组合分派，五种合法组合见任务说明的度量表；圆-线未定义，判类型不匹配
+    } else {   // distance：按 A/B 的类型组合分派，点/圆×点/圆、线×线、点/圆×线（含圆-线）三条公式覆盖全部组合，无类型限制
         const bool bALine = a.strKind == QStringLiteral("line");
         const bool bBLine = b.strKind == QStringLiteral("line");
         if (bALine && bBLine) {
@@ -189,16 +189,15 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             // 点/圆 × 点/圆：中心距减两半径的绝对值。点半径为 0，天然退化成点点(0)/点圆(单半径)/圆圆(双半径)
             // 三种情形，不必分支——这正是"点视为半径 0 的圆"这条约定在 distance 度量下的体现
             dValue = std::abs(std::hypot(b.dRow - a.dRow, b.dCol - a.dCol) - a.dRadius - b.dRadius);
-        } else if (a.strKind == QStringLiteral("point") || b.strKind == QStringLiteral("point")) {
-            const GeoElem& line = bALine ? a : b;
-            const GeoElem& pt   = bALine ? b : a;
-            dValue = std::abs(signedDistToLine(pt.dRow, pt.dCol, line));   // 点线：垂距的绝对值
         } else {
-            // 剩下唯一的组合是圆-线：度量表没有为它定义公式（只列了点点/点线/点圆/线线/圆圆），
-            // 不是"点视为半径 0 的圆"能自动兜住的情形——半径非零的圆到直线的"距离"该不该减去半径，
-            // 度量表没说，宁可拒绝也不要凭空造一个没人验证过的公式
-            ctx.strError = QStringLiteral("度量 distance 不支持 %1/%2 组合（仅支持 点+点、点+线、点+圆、线+线、圆+圆）").arg(a.strKind, b.strKind);
-            return abi::ToolStatus::BadInput;
+            // 20260905 ZJH 点/圆 × 线（任一顺序）：圆心到线的垂距绝对值减半径，可为负表示线穿过圆
+            // （与"圆-圆"的 |dist(心,心)-r1-r2| 可为负表示相交同一套约定）。点视为半径 0 的圆在这里
+            // 天然退化成"点线：垂距的绝对值"，所以点-线与圆-线不必分两条分支——按数学结构组织，不为了
+            // 对齐度量表的分类去拆分支。评审裁定：原度量表漏列了圆-线这一条（不是有意排除），已按
+            // 「|点线垂距(圆心,线)| − r」补上，A/B 顺序不影响结果（下面统一按谁是线取出 line/circleLike）
+            const GeoElem& line       = bALine ? a : b;
+            const GeoElem& circleLike = bALine ? b : a;
+            dValue = std::abs(signedDistToLine(circleLike.dRow, circleLike.dCol, line)) - circleLike.dRadius;
         }
     }
     const bool bOk = abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());

@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 18:41 - T1 Task 4 评审前修复：distance 补「圆-线」
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/tests/TestGeoCalc.cpp`, `docs/superpowers/plans/2026-09-04-quartz-t1-tool-library.md`
+- **修改类型**: 修改
+- **修改内容**: 实施者按 brief 度量表把 `distance` 的「圆-线」组合判成 `BadInput`，属正确读取——但那张表是控制方的疏漏（列了点点/点线/点圆/线线/圆圆，唯独漏圆线），而「孔到边的距离」是产线最常测的量之一（Ruling 20）。补为 `|点线垂距(圆心,线)| − r`，可为负表示边穿过圆（与圆圆的 `|dist(心,心)−r1−r2|` 同一套约定）。实现上把点-线与圆-线**合并成同一条公式**：点视为半径 0 的圆天然退化，不为对齐度量表的分类去拆分支——度量表是给用户看的能力清单，代码按数学结构组织。A/B 顺序无关（按谁是线取出 line/circleLike）。用例：原「圆线 → BadInput」断言替换为圆A(100,100,r=20)到行 150 水平线距离 = 50−20 = **30**、A/B 对调仍 30、点A 退化情形仍 50，全部手算精确值。分文件 68/68 断言，全量 163/163 ×3，零警告。计划文档同步：度量表补圆-线、七处 `git add` 示例统一补上 `src/tests/plugins/CMakeLists.txt`（Ruling 21，与 Ruling 5/12 同源的第三处遗漏）。原实施代理在跑回归时被流看门狗判停并随旧会话失效，本条由控制方核实 diff 后代为记录提交
+- **关联功能**: T1 工具库补齐 Task 4（几何运算）
+
 ### 03:51 - T1 Task 4：几何运算算子 quartz_tool_geocalc
 - **修改文件**: `src/06检测工具/13几何运算/GeoCalcParams.h`（新增）, `src/06检测工具/13几何运算/GeoCalcParams.cpp`（新增）, `src/06检测工具/13几何运算/GeoCalcTool.h`（新增）, `src/06检测工具/13几何运算/GeoCalcTool.cpp`（新增）, `src/06检测工具/13几何运算/Plugin.cpp`（新增）, `src/06检测工具/13几何运算/CMakeLists.txt`（新增）, `src/06检测工具/CMakeLists.txt`, `src/tests/TestGeoCalc.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增
