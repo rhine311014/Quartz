@@ -1798,7 +1798,7 @@ const HalconCpp::HXLDCont symbols = m_model.FindBarCode(roiImg, m_params.codeTyp
 
 随后：`count = htDecoded.Length()`；`text` 取第 0 个（空则空串）；`texts` 逐个转 `QString` 装 `QVariantList`；`codeType` 直接回填参数值（`auto` 时应改为从结果查询实际码制——**先查 `HBarCode.h` 有无 `GetBarCodeResult("all","decoded_types")` 一类接口**，有就用实际值，没有就回填参数值并在注释里写明这个限制）。
 
-判定两项：`count` 的 `inRange`；`expectText` 非空时加一条「码文比对」的 `CheckItem`（`dValue` 用 1/0 表示相等与否，`dMin=dMax=1`）。
+判定两项：`count` 的 `inRange`；`expectText` 非空时加一条「码文比对」的 `CheckItem`（`dValue` 用 1/0 表示相等与否，**`dMin=1`、`dMax=1e9`**——上限走既有哨兵约定在面板显示成「—」，整行读作「码文比对 1.000 ≥1 ✓」；不要写 `dMin=dMax=1`，那会显示成不可读的「1.000–1.000」，Ruling 29）。
 
 叠加：ROI 框 + 每个符号的 XLD 轮廓（`symbols` 逐个取轮廓点，照找圆里 `GetMetrologyObjectMeasures` 组 Polyline 的手法；**先查 `HXLDCont.h` 的 `GetContourXld` 出参形式**）。
 
