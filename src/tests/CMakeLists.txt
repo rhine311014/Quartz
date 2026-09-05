@@ -37,6 +37,9 @@ add_executable(quartz_tests
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp
+    # 20260906 ZJH T1 终审修复波 F（延后项 ⑤ 落地）：参数不变量回归，守 Ruling 18 两级 validate 钳制的坑
+    # 与 Enum 默认值不在表内会让算子加载即失败——遍历全部已登记算子的 paramSpecs()，不针对单个算子
+    TestParamSpecInvariants.cpp
     TestSimCamera.cpp
     TestCameraAbi.cpp
     TestCameraPluginHost.cpp

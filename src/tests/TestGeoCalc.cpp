@@ -62,6 +62,9 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     CHECK(std::isnan(table.scalar("几何.col")[0].toDouble()));
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("几何.items"));
     REQUIRE(items.size() == 1);
+    // 20260906 ZJH Important 1（Ruling 38）：正常用例必须仍然产出叠加——防止下面「坏线」用例守的 NaN 守卫
+    // 被写成「全跳过」（一个恒为空的 overlay 也能让坏线用例的 finite 遍历空转过关，必须在正常路径反向钉死）
+    CHECK(overlaysFromList(table.scalar("几何.overlay")).size() >= 1);
     // 20260904 ZJH 圆心到线距离：|50 - 20| = 30，验证 kindA=circle 确实多读了 radius
     ps.set("kindA", QStringLiteral("circle")); ps.set("kindB", QStringLiteral("point"));
     ps.set("nodeB", QStringLiteral("找圆"));
@@ -101,6 +104,15 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(std::isnan(table.scalar("几何.value")[0].toDouble()));
     CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+    // 20260906 ZJH Important 1（Ruling 38）RED→GREEN：坏线（四端点 NaN）的叠加不能带 NaN 坐标出去——
+    // HALCON 的 DispCircle(NaN) 在 26.05 实测会抛 #3510，运行画面 redraw 的顶层 catch 接住了异常，
+    // 但 FlushBuffer 在其后，该帧就不上屏——NG 帧冻在上一帧是现场最难查的表现。遍历本轮全部叠加项，
+    // Polyline 的 pts 每个点、Circle 的 dRow/dCol/dRadius 都必须是有限值（本用例 a=拟合线有效、
+    // b=坏线全 NaN，预期 overlay 里只剩 a 的线本体一项，b 的元素本体与连接线段/弧线全部被守卫跳过）
+    for (const OverlayItem& ovIt : overlaysFromList(table.scalar("几何.overlay"))) {
+        for (const QPointF& pt : ovIt.pts) { CHECK(std::isfinite(pt.x())); CHECK(std::isfinite(pt.y())); }
+        if (ovIt.kind == OverlayKind::Circle) { CHECK(std::isfinite(ovIt.dRow)); CHECK(std::isfinite(ovIt.dCol)); CHECK(std::isfinite(ovIt.dRadius)); }
+    }
     // 20260905 ZJH 评审 Important 1（Ruling 22）：NaN 线 + intersect——nodeA=拟合线（有效）、
     // nodeB=坏线（四端点 NaN，上一步刚用过）。修复前：平行判据 `abs(dCross)<1e-9` 对 NaN 恒假，
     // 落进"非平行"分支解出 NaN 的 row/col，但 dValue 被无条件设成 0.0，inRange(0,...) 为真，ok 被错判 true。
@@ -136,6 +148,14 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     ps.set("measure", QStringLiteral("angle"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    // 20260906 ZJH Minor 4：上游字段类型检查——「假节点.row」故意塞一个非数值字符串，模拟接线错误
+    // （现场把文本框、字符串比对结果误连到几何运算的数值输入口）。nodeB/kindB/measure 沿用上一条用例的
+    // 残留状态不影响结果：readElem(a) 在 run() 里排第一位，遇到类型错误立即返回 BadInput，不会继续往下走
+    table.setScalar(QStringLiteral("假节点"), QStringLiteral("row"), {QStringLiteral("abc")});
+    ps.set("nodeA", QStringLiteral("假节点")); ps.set("kindA", QStringLiteral("point"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    CHECK(ctx.strError.contains("不是数值"));
     QJsonObject o; pTool->save(o);
     std::unique_ptr<ITool> pOther = registry.create("GeoCalc");
     pOther->load(o);
@@ -181,6 +201,24 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-50.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
+    // 20260906 ZJH Minor 3（Ruling 40）：signed 对 circle A 减半径——到圆周的带符号距离，不再是只用圆心。
+    // 圆A(100,100,r=20) 相对水平线：圆心带符号垂距与点A同一手算 = +50（同一个圆心位置），沿正号方向退
+    // 半径 20，value = 50 - 20 = 30，正是 brief 给定的验收值
+    ps.set("nodeA", QStringLiteral("圆A")); ps.set("kindA", QStringLiteral("circle"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(30.0).epsilon(1e-9));
+    CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
+    // 20260906 ZJH 对调到负侧：新建圆F(200,100,r=20)，圆心带符号垂距与点B同一手算 = -50，沿负号方向退
+    // 半径，value = -50 - (-1)*20 = -30，同样是 brief 给定的验收值
+    putCircle(table, "圆F", 200.0, 100.0, 20.0);
+    ps.set("nodeA", QStringLiteral("圆F"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何2.value")[0].toDouble() == doctest::Approx(-30.0).epsilon(1e-9));
     CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
     CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH intersect 成功时的 value 字段：评审 Important 2（Ruling 23）撤销了此前 Ruling 19 的

@@ -99,6 +99,17 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(3.0));
     CHECK_FALSE(table.scalar("斑点.ok")[0].toBool());
+    // 20260906 ZJH Minor 2：个数超上限判 NG 时，斑的轮廓叠加要跟着显示 NG 色——spec §5.1「Ok/Ng 配色」，
+    // 追溯三个算子（一维码/二维码/OCR）的符号框都随整体判定走，斑点这里之前恒为 Ok 色，是本条要修的问题。
+    // ROI 框（Rect/Circle，Info 色）不受这条约束，只检查斑轮廓（Polyline）
+    {
+        int nPolyline = 0;
+        for (const OverlayItem& ovIt : overlaysFromList(table.scalar("斑点.overlay"))) {
+            if (ovIt.kind == OverlayKind::Polyline) { ++nPolyline; CHECK(ovIt.color == OverlayColor::Ng); }
+            else { CHECK(ovIt.color == OverlayColor::Info); }   // ROI 框恒 Info，不随判定变色
+        }
+        CHECK(nPolyline == 3);   // 3 个斑都通过了面积筛选（areaMin=10 时半径 3 的小斑也进 SelectShape），各画一条轮廓
+    }
     // 20260904 ZJH 基准系平移 (+20,+15)：斑点跟着移，ROI 也跟着移，计数应回到平移前的结果
     ps.set("areaMin", 50.0); ps.set("countMax", 2.0);
     REQUIRE(pTool->applyParams(ps, &strErr));

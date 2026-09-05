@@ -61,9 +61,21 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         // 20260905 ZJH charCountMax 默认 1e9，varMax 必须同为 1e9（Task 3 踩过的哨兵钳制坑：默认值必须落在
         // [varMin,varMax] 内，否则 FlowEngine 两级 validate() 会把哨兵钳掉，与一维码/二维码同一纪律）
-        abi::ParamSpec ccMin = spec("charCountMin", "字符数下限", T::Judge, "判定", P::Double, -1e9); ccMin.varMin = -1e9; ccMin.varMax = 1e9; v.push_back(ccMin);
+        // 20260906 ZJH Important 2（Ruling 37）：charCountMin 默认从 -1e9（哨兵，"不限"）改成 1——现场首次拖
+        // OCR 节点上线不会去翻判定参数，默认「不限」意味着分割不到任何字符（接线错、ROI 错、字体错）也判合格，
+        // 追溯工具的核心职责就是"认出字符"，没识别到东西必须默认判 NG，与一维码/二维码的 countMin 默认 1
+        // 保持一致（BarCodeParams.cpp/DataCodeParams.cpp 的 countMin 默认都是 1.0，不是哨兵）。varMin 仍留
+        // -1e9，可选文字场景（如刹车盘无字图案）现场把 charCountMin 手动调回 0 仍然合法（Ruling 35 用例）
+        abi::ParamSpec ccMin = spec("charCountMin", "字符数下限", T::Judge, "判定", P::Double, 1.0); ccMin.varMin = -1e9; ccMin.varMax = 1e9;
+        ccMin.strTip = QStringLiteral("默认 1：没识别到任何字符判 NG，与一维码/二维码一致；可选文字（如可能缺失的标签）设 0");
+        v.push_back(ccMin);
         abi::ParamSpec ccMax = spec("charCountMax", "字符数上限", T::Judge, "判定", P::Double, 1e9); ccMax.varMin = -1e9; ccMax.varMax = 1e9; v.push_back(ccMax);
-        abi::ParamSpec confMin = spec("confidenceMin", "置信度下限", T::Judge, "判定", P::Double, 0.5); confMin.varMin = 0.0; confMin.varMax = 1.0; v.push_back(confMin);
+        // 20260906 ZJH Minor 6：confidenceMin 默认从 0.5 改成 0.3——confidence 是全字符最小值口径（一个字识错
+        // 就拉低整体，不是平均），HALCON 自带点阵图两种字体实测最低置信度 0.437748/0.316585，默认 0.5 会让
+        // 现场第一次配置点阵/喷码字体就直接撞 NG，误以为是接线或字体选错。0.3 在两个实测值下方留了余量
+        abi::ParamSpec confMin = spec("confidenceMin", "置信度下限", T::Judge, "判定", P::Double, 0.3); confMin.varMin = 0.0; confMin.varMax = 1.0;
+        confMin.strTip = QStringLiteral("按全部字符的最小置信度判定（一个字识错即拉低整体），点阵字体常见 0.3~0.5");
+        v.push_back(confMin);
         return v;
     }();
     return s_vecSpecs;

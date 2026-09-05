@@ -54,7 +54,10 @@ private:
     int     m_nCloseWidth = 1, m_nCloseHeight = 1;
     bool    m_bIgnoreReject = true;
     QString m_strExpectText;
-    double  m_dCharCountMin = -1e9, m_dCharCountMax = 1e9;
-    double  m_dConfidenceMin = 0.5;
+    // 20260906 ZJH Important 2（Ruling 37）：charCountMin 成员默认同步 specs() 的新默认值 1（没识别到任何
+    // 字符判 NG，与一维码/二维码一致）；Minor 6：confidenceMin 成员默认同步 0.3（HALCON 自带点阵图两种
+    // 字体实测最低置信度 0.437748/0.316585，默认 0.5 现场首次配置点阵字体必撞 NG）
+    double  m_dCharCountMin = 1.0, m_dCharCountMax = 1e9;
+    double  m_dConfidenceMin = 0.3;
 };
 }

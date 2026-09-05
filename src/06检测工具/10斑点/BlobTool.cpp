@@ -98,6 +98,9 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         if (p.bCircle) { abi::OverlayItem c; c.kind = abi::OverlayKind::Circle; c.color = abi::OverlayColor::Info; c.dRow = p.dRow; c.dCol = p.dCol; c.dRadius = p.dRadius; ov.push_back(c); }
         else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
         double dCount = dNaN, dAreaSum = dNaN, dAreaMax = dNaN, dMaxRow = dNaN, dMaxCol = dNaN;
+        // 20260906 ZJH Minor 2：提到这里声明——出图分支（bOutside）保持 false，NaN 判 inRange 天然不合格，
+        // 不需要另写；扫了的分支在下面算出真实值后立即赋值，供轮廓叠加取色与最终 bOk 共用，不重复调用
+        bool bCountOk = false, bAreaOk = false;
         if (!bOutside) {
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
@@ -120,6 +123,12 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
             // nMax 停在 -1 正确留了 NaN，dAreaMax 必须补上同一条契约（Global Constraint 4：无数据→NaN）；
             // dAreaSum 不受影响——零个斑的总面积确实是 0，是有意义的读数，不是「未定义」
             if (nMax >= 0) { dMaxRow = htRow[nMax].D(); dMaxCol = htCol[nMax].D(); } else { dAreaMax = dNaN; }
+            // 20260906 ZJH Minor 2：轮廓叠加色要随整体判定走——spec §5.1 写「Ok/Ng 配色」，一维码/二维码/OCR
+            // 三个追溯类算子的符号框都是这个取舍（bSymbolOk 之类的命名），斑点这里之前恒为 Ok 色，个数超上限
+            // 判 NG 时轮廓还是绿的，跟整体判定不一致。dCount/dAreaSum 到这里已经是本轮最终值，提前算出
+            // bCountOk/bAreaOk（下面 bOk 计算时复用，避免重复调用 CheckItem::inRange）
+            bCountOk = abi::CheckItem::inRange(dCount, m_params.countMin(), m_params.countMax());
+            bAreaOk  = abi::CheckItem::inRange(dAreaSum, m_params.areaSumMin(), m_params.areaSumMax());
             // 20260904 ZJH 叠加轮廓上限：噪声图上斑点能上万，全画会把显示包撑爆、拖垮界面线程。
             // 超限就只留 ROI 框，现场看到「框在但没画斑」就知道该收紧面积下限
             if (htArea.Length() <= static_cast<Hlong>(m_params.maxOverlay())) {
@@ -131,16 +140,18 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
                     // 20260904 ZJH HALCON 偏差（HRegion.h 确认）：GetRegionContour 是 void 原地走两个出参 HTuple*，
                     // 不是返回 HTuple 的形式
                     single.GetRegionContour(&htContourRow, &htContourCol);
-                    // 20260904 ZJH 每个通过面积筛选的斑都是「合格的检出」，统一画 Ok 色；
-                    // 通过/不通过是 count/areaSum 判定项的事，不是单个斑自己的事，不必按斑再分色
-                    abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline; contour.color = abi::OverlayColor::Ok;
+                    // 20260906 ZJH Minor 2：轮廓色跟着「本轮整体判定」走（bCountOk && bAreaOk），不再恒为 Ok——
+                    // 通过/不通过是 count/areaSum 判定项的事，不是单个斑自己的事，不必按斑再分色，但整体 NG 时
+                    // 轮廓也该显示 NG 色，跟一维码/二维码/OCR 三个追溯算子的符号框取色同一套约定
+                    abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline;
+                    contour.color = (bCountOk && bAreaOk) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
                     for (Hlong j = 0; j < htContourRow.Length(); ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
                     if (contour.pts.size() >= 2) ov.push_back(contour);
                 }
             }
         }
-        const bool bCountOk = abi::CheckItem::inRange(dCount, m_params.countMin(), m_params.countMax());
-        const bool bAreaOk  = abi::CheckItem::inRange(dAreaSum, m_params.areaSumMin(), m_params.areaSumMax());
+        // 20260906 ZJH Minor 2：bCountOk/bAreaOk 已经在 !bOutside 分支里算过（供轮廓取色用），这里不重复调用
+        // CheckItem::inRange——出图分支两者仍是声明时的 false，NaN 判 inRange 本就恒不合格，结果一致
         const bool bOk = bCountOk && bAreaOk;
         table.setScalar(ctx.strNode, QStringLiteral("count"), {dCount});
         table.setScalar(ctx.strNode, QStringLiteral("areaSum"), {dAreaSum});

@@ -91,7 +91,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
    → 白拿位置补正：上游形状匹配一动，所有下游 ROI 跟着动。
 2. **出图预检**。ROI 变换后飞出图像是**正常业务情形**（零件缺失、来料偏位、定位到别处），按业务 NG 走：数值 NaN、`ok=false`、状态仍是 `ToolStatus::Ok`，并**照常画出 ROI 框**让现场看见框飞哪去了。
    不得让它撞进 HALCON 异常被记成 `Failed`——那样现场看到的是英文错误码，运行画面会画成故障色而不是 NG 色，`notOk` 统计也串味。
-   判据复用卡尺的两条确定性比较：中心出图 **或** 四角包围盒与图像无交集。
+   判据只有一条：**中心是否出图**（Ruling 7——原稿写的「两条比较」在实现里是死代码：矩形与圆都必然包含自身中心，中心检查放行后四角包围盒与图像必有交集，第二条比较恒假，不必再算）。
 3. **所有 HALCON 调用包 `try/catch (HalconCpp::HException&)`**，转 `ToolStatus::Failed` 并填 `ctx.strError`。异常穿出 `run()` 在工作线程里等于 terminate 整个进程。
 4. **进 `run()` 先把全部输出置默认**（数值 NaN、`ok=false`、列表空），再走逻辑。任何提前 return 的分支下结果表都是完整的。
 5. **输出必含** `abi::kFieldOk`、`abi::kFieldItems`（检查项）、`abi::kFieldOverlay`（叠加）。
@@ -105,7 +105,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 - **ROI**：`shape` 枚举 `矩形/旋转矩形/圆`，对应 `roiRect1` / `roiRect2` / `roiCircle` 三个 ROI 参数按 `shape` 切换显示。
 - **HALCON**：`gen_rectangle1|gen_rectangle2|gen_circle` 生成 ROI 区域 → `HImage::ReduceDomain` → `Threshold(min,max)` → `Connection()` → `SelectShape("area", "and", minArea, maxArea)` → `AreaCenter()`。
-- **参数**：灰度下限、灰度上限、极性（暗斑/亮斑，决定阈值区间取法）、单斑面积下限、单斑面积上限、个数下限、个数上限、总面积下限、总面积上限。
+- **参数**：灰度下限、灰度上限、单斑面积下限、单斑面积上限、个数下限、个数上限、总面积下限、总面积上限（Ruling 3：不设独立的「极性」枚举——`Threshold(grayMin,grayMax)` 的区间本身已经能表达暗斑/亮斑，多一个极性参数是重复的自由度）。
 - **输出**：`count` 个数、`areaSum` 总面积、`areaMax` 最大斑面积、`row`/`col` 最大斑重心。
 - **判定**：`count`、`areaSum` 两项 `CheckItem::inRange`，AND 成 `ok`。
 - **叠加**：ROI 框 + 每个入选斑的轮廓（Ok/Ng 配色）。斑数上限做保护，避免一帧画上万条轮廓拖垮显示。
@@ -129,7 +129,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
   `ApplyMetrologyModel(img)` → `GetMetrologyObjectResult(nIndex,"all","result_type","all_param")` 取 `row1 col1 row2 col2`。
   `catch` 里把 `m_bModelReady` 置 false（模型状态不明就重建），同找圆。
   用 metrology 而不是「多卡尺 + `fit_line_contour_xld`」是因为它自带测量点分布与离群点剔除（`min_score`），不必自己实现 RANSAC。
-- **参数**：`lineRoi`、`measureLength2`（半宽）、`numMeasures`、`threshold`、`transition`、`minScore`、`angleRef`/`angleTol`（度，判定用；**参考角 ± 容差**而非上下限——角度是循环量，线性区间套在 ±90° 环绕点上会把 90.3° 折成 −89.7° 而判 NG，见 Ruling 16）。
+- **参数**：`lineRoi`、`measureWidth`（半宽；实现里的参数键是 `measureWidth` 不是 `measureLength2`——见 `FitLineParams.cpp`）、`numMeasures`、`threshold`、`transition`、`minScore`、`angleRef`/`angleTol`（度，判定用；**参考角 ± 容差**而非上下限——角度是循环量，线性区间套在 ±90° 环绕点上会把 90.3° 折成 −89.7° 而判 NG，见 Ruling 16）。
   参数键名与找圆逐一对齐（`numMeasures`/`threshold`/`transition`/`minScore`），现场从找圆切到拟合直线不用重新学。
 - **输出**：`row1` `col1` `row2` `col2`（拟合线段两端点）、`phi`（度，`atan2` 归一到 [-90, 90]）、`length`。
 - **判定**：`|phi − angleRef|` 取模 180° 再折到 [0, 90] 的角差 ≤ `angleTol`。`angleTol` 的 `varMax` 必须等于哨兵 1e9（Ruling 18：否则 FlowEngine 两级 validate 会把哨兵钳掉）。拟合失败时 `phi` 是 NaN，角差也是 NaN，比较为 false，自然判不合格。
@@ -150,7 +150,7 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 - **ROI**：`roiRect1`。
 - **HALCON**：`HBarCode`。`CreateBarCodeModel` → `FindBarCode(img, &codeType, ...)` 得符号区域与解码字符串。
-- **参数**：码制多选（`auto` / Code 128 / Code 39 / EAN-13 / EAN-8 / UPC-A / ITF / Codabar…）、期望个数下限与上限、`element_size_min`、超时毫秒、比对文本（可选，非空时要求解码结果与之相等）。
+- **参数**：码制单选枚举（`auto` / Code 128 / Code 39 / EAN-13 / EAN-8 / UPC-A / ITF / Codabar…——单个 `Enum` 参数选一种，不是多选勾选框；`FindBarCode` 本身一次调用只接受一个码制字符串，实现与文档原稿的「多选」不符）、期望个数下限与上限、`element_size_min`、超时毫秒、比对文本（可选，非空时要求解码结果与之相等）。
 - **输出**：`text`（第一个码文）、`texts`（全部码文，`QVariantList`）、`codeType`、`count`。
 - **判定**：`count` 在期望区间；若填了比对文本则再加一项相等判定。
 - **超时**：`set_bar_code_param(handle, 'timeout', ms)`，超时按业务 NG（读不到码是正常的 NG，不是设备故障）。
@@ -166,12 +166,12 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 ### 5.7 OCR `quartz_tool_ocr`（`src/06检测工具/16OCR/`）
 
 - **ROI**：`roiRect1`。
-- **字符分割**：`ReduceDomain` → `Threshold`（极性可选）→ `Connection` → `SelectShape` 按宽高面积滤除噪点 → `SortRegion("character", "true", "row")` 排成阅读顺序。
+- **字符分割**：`ReduceDomain` → `Threshold`（极性可选）→ `ClosingRectangle1(closeWidth,closeHeight)`（点阵/喷码字体把离散点粘合成字符，默认 1×1 惰性，Ruling 33）→ `Connection` → `SelectShape` 按**宽高**（`width`/`height`，不含面积）滤除噪点 → `SortRegion("character", "true", "row")` 排成阅读顺序。
 - **识别**：按字体文件扩展名分派——
   - `.omc` → `HOCRMlp::ReadOcrClassMlp` + `DoOcrMultiClassMlp`
   - `.occ` → `HOCRCnn::ReadOcrClassCnn` + `DoOcrMultiClassCnn`（`Universal_*` 系列是 CNN 字体，工业场景通用性最好）
   两条分支只差类与算子名，字体名由参数给出，HALCON 自己在安装目录下找文件，不需要工具拼绝对路径。
-- **参数**：字体枚举、极性、字符宽高与面积的上下限（分割用）、闭运算核宽/高（默认 1 惰性，点阵字体设 5~9，Ruling 33）、忽略拒识段 `ignoreReject`（默认 true，Ruling 32）、期望字符数、比对文本（可选）、置信度下限。
+- **参数**：字体枚举、极性、字符宽高的上下限（分割用，只有宽高，没有面积——`SelectShape` 的筛选特征就是 `width`/`height`）、闭运算核宽 `closeWidth`/高 `closeHeight`（默认 1 惰性，点阵字体设 5~9，Ruling 33）、忽略拒识段 `ignoreReject`（默认 true，Ruling 32）、期望字符数下限 `charCountMin`（默认 **1**，没识别到任何字符判 NG，与一维码/二维码一致，Ruling 37；可选文字场景手动设 0）与上限 `charCountMax`、比对文本（可选）、置信度下限 `confidenceMin`（默认 **0.3**，Minor 6：HALCON 自带点阵图两种字体实测最低置信度 0.437748/0.316585，默认 0.5 现场首次配置点阵字体必撞 NG）。
 - **可用字体**（`$HALCONROOT/ocr/`，实测 26.05 装机自带）：Document、DotPrint、Industrial、OCRA、OCRB、Pharma、SEMI、HandWritten（`.omc`）；Universal（`.occ`）。各带 `_0-9`、`_0-9A-Z`、`_A-Z+`、`_Rej`/`_NoRej` 变体。
 - **输出**：`text`、`confidence`（全字符最小置信度）、`charCount`、`rejectCount`。默认剔除 reject 占位符 `chr(26)`（分类器语义为「分割出但不是字符」），否则点阵码的期望文本永远比不上识别串。
 - **判定**：`charCount` 等于期望数、`confidence` 过下限；若填了比对文本再加相等判定。
@@ -197,10 +197,10 @@ Quartz 现有算子只有 **5 个**（图像源、形状匹配、卡尺、找圆
 
 | `measure` | A / B 类型要求 | 定义 |
 |---|---|---|
-| 距离 | 点-点 / 点-线 / 点-圆 / 线-线(平行) / 圆-圆 | 点点为欧氏距离；点线为垂距；点圆为 dist(点,心) − r（带符号，负值 = 点在圆内）；圆圆为 dist(心,心) − r1 − r2（**带符号，不取绝对值**：负值 = 两圆重叠；取 abs 会把重叠 −5 显示成间隙 +5，查最小间隙时假合格） |
+| 距离 | 点-点 / 点-线 / 点-圆 / 线-线(平行) / 圆-圆 / 圆-线 | 点点为欧氏距离；点线为垂距；点圆为 dist(点,心) − r（带符号，负值 = 点在圆内）；圆圆为 dist(心,心) − r1 − r2（**带符号，不取绝对值**：负值 = 两圆重叠；取 abs 会把重叠 −5 显示成间隙 +5，查最小间隙时假合格）；**圆-线**为 \|垂距(心,线)\| − r（可为负，表示线穿过圆——原度量表漏列这一条，孔到边距离是产线常见量，已补上；点视为半径 0 的圆，点-线与圆-线实现上是同一条公式） |
 | 夹角 | 线-线 | 两方向向量夹角，归一到 [0°, 90°] |
 | 交点 | 线-线 | 无穷直线交点，写进 `row`/`col`。**这是点度量，没有测量标量**：`value` = **交点个数**（求到 = 1.0，平行或上游 NaN = NaN），`ok` = 是否求到交点，`valueMin`/`valueMax` 对本度量不参与判定（两参数 `strTip` 注明），`CheckItem` 名「交点个数」。成功时 `value` 不能是 NaN：`CheckItemPanel.cpp` 有条有意的防御规则 `bRowFail = !bOk || isnan(value)`（NaN 永不显示绿，防上游漏判），恒 NaN 会让成功的交点在面板上标红；1.0 既满足该不变量又不像 0.000 那样被误读成零值测量。平行判据写成 fail-closed 的 `!(\|叉积\| >= 1e-9)`，让 NaN 落进「无解」分支而不需要 isnan 特判 |
-| 垂距 | 点-线 | 同「点-线距离」，但带符号（点在线的哪一侧） |
+| 垂距 | **点/圆-线**（Ruling 40：原稿只写「点-线」，已扩到圆） | 同「点-线距离」，但带符号（点在线的哪一侧）；A 为圆时按**到圆周的带符号距离**：先求圆心到线的带符号垂距 d，再沿 d 的符号方向（离圆心更远的那一侧）退半径 r，`value = d − sign(d)·r`；d==0（圆心正好在线上）按 +1 处理退出 −r，与 distance 度量「圆-线」的 \|d\|−r 是同一套「负值=线穿透圆」约定，只是这里保留符号不取 abs。A 为点时 r=0，公式天然退化成原来的写法 |
 | 同心度 | 圆-圆 / 点-圆 | 两心距离 |
 
 不满足类型要求的组合 → `BadInput` 并在 `strError` 写明「度量 X 要求 A 为 线、B 为 线，实得 点/圆」。

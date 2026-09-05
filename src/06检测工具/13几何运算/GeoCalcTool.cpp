@@ -24,7 +24,13 @@ bool readOne(const abi::ResultTable& table, const QString& strNode, const QStrin
     if (!table.hasScalar(strKey)) { *pErr = QStringLiteral("上游缺字段：%1").arg(strKey); return false; }
     const QVariantList lst = table.scalar(strKey);
     if (lst.isEmpty()) { *pErr = QStringLiteral("上游字段为空：%1").arg(strKey); return false; }
-    *pOut = lst[0].toDouble();
+    // 20260906 ZJH Minor 4：上游字段类型要先查——QString("abc").canConvert<double>() 是 true（Qt 认为字符串
+    // 「可以尝试转换」），但 toDouble() 真转不出来时静默得 0，会把一次接线错误伪装成「量出来的值就是 0」。
+    // QString 必须显式排除（数值型字符串也当接线错误处理——上游几何输出从不会以字符串形式给数值）；
+    // 其余能转 double 的类型（int/qlonglong/bool 等）放行
+    const QVariant& v = lst[0];
+    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) { *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey); return false; }
+    *pOut = v.toDouble();
     return true;
 }
 bool readElem(const abi::ResultTable& table, const QString& strNode, const QString& strKind, GeoElem* pOut, QString* pErr) {
@@ -122,6 +128,17 @@ QVector<QPointF> arcPoints(double dRow, double dCol, double dRA, double dCA, dou
     }
     return pts;
 }
+// 20260906 ZJH 叠加只收有限坐标：上游拟合失败时元素是 NaN，HALCON 的 DispCircle(NaN) 会抛 #3510，
+// 运行画面的 redraw 虽有顶层 catch，但 FlushBuffer 在其后，该帧就不上屏了——NG 帧冻在上一帧是现场最难查的表现。
+// 六个 ROI 算子都守住了「NaN 不推叠加」（找圆 FindCircleTool.cpp:60 是成例），几何运算不能破例
+bool finite(const GeoElem& e) {
+    if (e.strKind == QStringLiteral("line"))
+        return std::isfinite(e.dR1) && std::isfinite(e.dC1) && std::isfinite(e.dR2) && std::isfinite(e.dC2);
+    if (e.strKind == QStringLiteral("circle"))
+        return std::isfinite(e.dRow) && std::isfinite(e.dCol) && std::isfinite(e.dRadius);
+    return std::isfinite(e.dRow) && std::isfinite(e.dCol);   // point
+}
+bool finitePt(double dRow, double dCol) { return std::isfinite(dRow) && std::isfinite(dCol); }
 }
 QVector<abi::FieldDesc> GeoCalcTool::outputFields() const {
     return {field("value", "度量值", QMetaType::Double),
@@ -192,7 +209,15 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         }
     } else if (strM == QStringLiteral("signed")) {
         if (b.strKind != QStringLiteral("line") || a.strKind == QStringLiteral("line")) return typeErr("point/circle", "line");
-        dValue = signedDistToLine(a.dRow, a.dCol, b);
+        // 20260906 ZJH Minor 3（Ruling 40）：signed 原来只用圆心、不减半径——kindA=circle 时结果其实是「圆心到线」
+        // 而不是「圆周到线」，跟 distance 度量的圆-线公式（|垂距|−r）读数对不上，同一个圆算出两个不同口径的数。
+        // 改成到圆周的带符号距离：d=圆心到线的带符号垂距，沿 d 的符号方向（离圆心更远的那一侧）退半径 r；
+        // a.dRadius 对点恒为 0，这条公式对点天然退化成原来的写法，不必按 kind 分支。d==0（圆心正好在线上）时
+        // 符号方向没有意义，按 +1 处理退出 −r——圆心在线上意味着线已经贯穿整个圆，与 distance 圆-线
+        // 「负值=线穿透圆」是同一套约定，只是这里保留符号而不取 abs
+        const double dCenter = signedDistToLine(a.dRow, a.dCol, b);
+        const double dSign = (dCenter < 0.0) ? -1.0 : 1.0;
+        dValue = dCenter - dSign * a.dRadius;
     } else if (strM == QStringLiteral("concentric")) {
         if (a.strKind == QStringLiteral("line") || b.strKind == QStringLiteral("line")) return typeErr("point/circle", "point/circle");
         dValue = std::hypot(b.dRow - a.dRow, b.dCol - a.dCol);
@@ -234,8 +259,9 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     const bool bOk = bIsIntersect ? bFoundIntersect : abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());
     const abi::OverlayColor colMeasure = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
     QVector<abi::OverlayItem> ov;
-    ov += elemOverlay(a, abi::OverlayColor::Info);
-    ov += elemOverlay(b, abi::OverlayColor::Info);
+    // 20260906 ZJH Important 1（Ruling 38）：NaN 元素不推叠加，理由见上面 finite() 的注释
+    if (finite(a)) ov += elemOverlay(a, abi::OverlayColor::Info);
+    if (finite(b)) ov += elemOverlay(b, abi::OverlayColor::Info);
     if (strM == QStringLiteral("distance") || strM == QStringLiteral("signed")) {
         // 20260905 ZJH 连接线段：两端各是"元素上离对方最近的代表点"——点/圆用中心，线用垂足；
         // 线线（distance 分支）取 A 起点到 B 垂足，跟数值公式用的是同一对点，画的是"到底量了哪一段"
@@ -246,16 +272,21 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         else if (bALine)           { ptA = footOnLine(b.dRow, b.dCol, a); ptB = QPointF(b.dCol, b.dRow); }
         else if (bBLine)           { ptA = QPointF(a.dCol, a.dRow); ptB = footOnLine(a.dRow, a.dCol, b); }
         else                       { ptA = QPointF(a.dCol, a.dRow); ptB = QPointF(b.dCol, b.dRow); }
-        abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = colMeasure; seg.pts = {ptA, ptB};
-        ov.push_back(seg);
+        // 20260906 ZJH Important 1（Ruling 38）：两端点任一非有限（上游 NaN 顺传到端点或垂足）就跳过，不画半截线
+        if (finitePt(ptA.y(), ptA.x()) && finitePt(ptB.y(), ptB.x())) {
+            abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = colMeasure; seg.pts = {ptA, ptB};
+            ov.push_back(seg);
+        }
     } else if (strM == QStringLiteral("angle")) {
         double dIR = dNaN, dIC = dNaN;
-        if (lineIntersection(a, b, &dIR, &dIC)) {
+        // 20260906 ZJH Important 1（Ruling 38）：锚点非有限也跳过（fail-closed 的 lineIntersection 正常情况下
+        // 已经把 NaN 输入挡在「无解」分支，这里的 finitePt 是双保险，不因为「看似不会发生」就省掉）
+        if (lineIntersection(a, b, &dIR, &dIC) && finitePt(dIR, dIC)) {
             abi::OverlayItem arc; arc.kind = abi::OverlayKind::Polyline; arc.color = colMeasure;
             arc.pts = arcPoints(dIR, dIC, dRA, dCA, dRB, dCB);
             ov.push_back(arc);
         }   // 平行：没有交点可锚，弧线跳过不画，不影响判定
-    } else if (bIsIntersect && bFoundIntersect) {
+    } else if (bIsIntersect && bFoundIntersect && finitePt(dRow, dCol)) {
         ov += crossOverlay(dRow, dCol, colMeasure);
     }
     table.setScalar(ctx.strNode, QStringLiteral("value"), {dValue});

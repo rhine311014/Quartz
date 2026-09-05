@@ -74,6 +74,39 @@ TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP�
     CHECK(table.scalar("识别.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("识别.overlay")).size() >= 1);
 
+    // 20260906 ZJH 延后项 ⑫（必修）：置信度判定的正反用例——此前从未有「置信度低于阈值 → NG」的覆盖，
+    // 只测过 confidenceMin 恰好卡在实测值下方的合法通过路径。同图同字体（DotPrint，closeWidth/closeHeight
+    // 已在上面显式设成 7），confidenceMin=0.9 高过实测的 0.437748，必须判 NG；charCount 不受影响仍是 9
+    // （字符数窗口没变，只是置信度这一项单独判不合格），items 里必须能翻出一条 strName=="置信度"、bOk=false
+    // 的项——这条断言同时守住 Ruling 35「charCount>0 时置信度项存在」的半边（另一半是 charCount==0 时不存在，
+    // 见下方空白图用例）
+    ps.set("confidenceMin", 0.9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(9.0));
+    CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
+    {
+        const QVector<CheckItem> vecItems = checkItemsFromList(table.scalar("识别.items"));
+        bool bFoundConf = false, bConfOk = true;
+        for (const CheckItem& it : vecItems) { if (it.strName == QStringLiteral("置信度")) { bFoundConf = true; bConfOk = it.bOk; } }
+        CHECK(bFoundConf);
+        CHECK_FALSE(bConfOk);
+    }
+    // 20260906 ZJH 反向：confidenceMin 收紧回 0.3（实测值 0.437748 之下留余量），置信度项必须回到 bOk=true，
+    // 整体 ok 也应回到 true——证明上面的 NG 是 confidenceMin 真的在起作用，不是这张图/这个字体本身就过不了
+    ps.set("confidenceMin", 0.3);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(9.0));
+    CHECK(table.scalar("识别.ok")[0].toBool());
+    {
+        const QVector<CheckItem> vecItems = checkItemsFromList(table.scalar("识别.items"));
+        bool bFoundConf = false, bConfOk = false;
+        for (const CheckItem& it : vecItems) { if (it.strName == QStringLiteral("置信度")) { bFoundConf = true; bConfOk = it.bOk; } }
+        CHECK(bFoundConf);
+        CHECK(bConfOk);
+    }
+
     // 20260905 ZJH .occ 分类器分支：同一张图换成 CNN 字体，证明 DoOcrMultiClassCnn 分支不是死代码。
     // CNN 用的是通用字体（非点阵专训），把其中 2 个分隔符误判成字母 N/W 而不是拒识（只剩 2 个 rejectCount，
     // charCount=10），识别结果与 MLP 明显不同，证明两条分支各自真跑了各自的分类器
@@ -243,6 +276,29 @@ TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP�
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(0.0));
     CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
+
+    // 20260906 ZJH Important 2（Ruling 37）RED→GREEN：charCountMin 一个字都不设、走 OcrParams::specs() 声明的
+    // 默认值——修复前默认是哨兵 -1e9（"不限"），空白图 charCount=0 落在 [-1e9,1e9] 内判合格，等于「OCR 节点
+    // 接错线/字体选错/没识别到任何字符」默认反而"通过"，追溯工具最基本的职责就是"认出字符"，不该默认放行。
+    // 修复后默认改 1，同一张空白图不设 charCountMin 时必须 ok=false——与上面 Ruling 35 用例（显式设
+    // charCountMin=0 时仍要 ok=true，可选文字场景的合法放开）分别钉死"默认值安全"与"手动放开仍可用"两态，
+    // 不能因为改默认值就把 Ruling 35 那条用例改坏。用全新 ParamSet（不复用上面链式复用的 ps）确保
+    // charCountMin 真的一个字都没被设置过，不是恰好残留了 1.0
+    {
+        ParamSet psDefault;
+        psDefault.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+        psDefault.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
+        psDefault.set("polarity", QStringLiteral("dark"));
+        psDefault.set("closeWidth", 7); psDefault.set("closeHeight", 7);
+        QString strErrDefault;
+        REQUIRE(pTool->applyParams(psDefault, &strErrDefault));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(0.0));
+        CHECK_FALSE(table.scalar("识别.ok")[0].toBool());
+        // 20260906 ZJH 复位：后续用例（无输入图/load-save）不依赖 ps 的具体值，但为了不影响 pTool 内部状态
+        // 之外的任何隐含假设，把 ps（外层那份，后面还会用到）重新下发一遍，回到本用例前面假定的状态
+        REQUIRE(pTool->applyParams(ps, &strErr));
+    }
 
     // 20260905 ZJH 无输入图：BadInput 且 strError 指名缺哪个键
     ResultTable empty;
