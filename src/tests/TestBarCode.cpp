@@ -53,6 +53,52 @@ TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无�
     CHECK(table.scalar("读码.codeType")[0].toString() == "Code 128");
     CHECK(table.scalar("读码.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("读码.overlay")).size() >= 1);
+    // 20260905 ZJH Ruling 28（评审前补，concern 1）：texts（全部码文）字段此前没有专门覆盖——示例图只有
+    // 单码。用 TileImagesOffset 把同一张图上下拼接（留 20px 空白防止两个符号的静区粘连）造一张双码图，
+    // 验证 count==2、texts 长度 2 且两条都是钉死的码文、countMax=1 时个数判定确实在起作用
+    {
+        const Hlong nGap = 20;
+        const HImage twoUp = img.ConcatObj(img);   // 20260905 ZJH ConcatObj 把两个对象接成一个 2 元素的图像元组
+        HTuple htOffsetRow, htOffsetCol;
+        htOffsetRow.Append(static_cast<Hlong>(0));
+        htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));   // 第二张图从「第一张高度+间隔」处起贴
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        // 20260905 ZJH HALCON 偏差（实测确认，HImage.h 的 TileImagesOffset 签名本身不体现这条约束）：
+        // Row1/Col1/Row2/Col2 传单元素 HTuple(-1) 想让它广播到两张图，报 HALCON error #1403「Wrong number
+        // of values of control parameter 3」——tile_images_offset 不像大多数算子那样把标量参数自动广播到
+        // 多个输入对象，长度必须与 Images 的对象数（这里是 2）一一对应，-1 仍是「整幅拷贝」的合法值，只是要填够两份
+        HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
+        const Hlong nTiledW = img.Width();
+        const Hlong nTiledH = img.Height() * 2 + nGap;
+        const HImage tiled = twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+        table.setImage("图像源", "image", tiled);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(nTiledH - 1)}, {"c2", static_cast<double>(nTiledW - 1)}});
+        ps.set("countMin", 2.0); ps.set("countMax", 2.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+        const QVariantList lstTexts = table.scalar("读码.texts");
+        REQUIRE(lstTexts.size() == 2);
+        CHECK(lstTexts[0].toString() == "MVTec Software GmbH");
+        CHECK(lstTexts[1].toString() == "MVTec Software GmbH");
+        CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");   // 首个码文口径不变
+        CHECK(table.scalar("读码.codeType")[0].toString() == "Code 128");
+        CHECK(table.scalar("读码.ok")[0].toBool());
+        // 20260905 ZJH 反向：countMax=1 时 count 仍是 2（个数没变），但撞上限判不合格——证明这条判定真的在起作用
+        ps.set("countMax", 1.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+        CHECK_FALSE(table.scalar("读码.ok")[0].toBool());
+        // 20260905 ZJH 复位：table 换回单码图，ps 的 roi/countMin/countMax 换回后续用例假定的值，
+        // 不然下面的基准系平移用例（算质心用的就是单码图上的符号轮廓）会跟着乱掉
+        table.setImage("图像源", "image", img);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+        ps.set("countMin", 1.0); ps.set("countMax", 1e9);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);   // 复位后重新解一次单码图，保证后面读轮廓质心时状态正确
+    }
     // 20260905 ZJH 基准系平移证明 hoBase 生效（继承 T1-T4 纪律；brief Step 2 给的字面用例没覆盖这条）：
     // 从刚解出的符号轮廓算出条码真实质心，构造一个故意偏移 (dOff,dOff) 的窄 ROI，
     // 再用同样 (dOff,dOff) 的平移基准系把它推回条码上——如果 hoBase 没真正落到 placeRoi() 里，

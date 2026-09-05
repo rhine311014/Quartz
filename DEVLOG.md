@@ -2,6 +2,12 @@
 
 ## [2026-09-05]
 
+### 20:27 - T1 Task 5 评审前补（Ruling 28）：texts 多码用例
+- **修改文件**: `src/tests/TestBarCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审前控制方裁定 Task 5 报告里的 concern 1（`texts` 复数字段无专门测试）要补，因为 `texts` 是下一个任务「二维码」要照抄的契约字段。示例图只有单码，用 `HImage::ConcatObj` 把 `code12801.png` 接成 2 元素图像元组，再用 `TileImagesOffset` 上下拼接（第二张贴在「第一张高度+20px 间隔」处，避免两个符号的静区粘连）造一张 771×1554 的双码图。**HALCON 偏差（实测确认）**：`Row1`/`Col1`/`Row2`/`Col2` 传单元素 `HTuple(-1)` 想让它广播到两张图，报 `HALCON error #1403: Wrong number of values of control parameter 3`——`tile_images_offset` 不像大多数算子那样把标量参数自动广播到多个输入对象，长度必须与 `Images` 的对象数一一对应，改成两个 `-1` 的 2 元素 `HTuple` 后解除。新增断言：整幅 ROI 覆盖双码图、`countMin=countMax=2` 时 `count==2`（精确）、`texts` 长度 2 且两条都钉死 `"MVTec Software GmbH"`、`text`（首个）与 `codeType` 口径不变、`ok=true`；反向 `countMax=1` 时 `count` 仍是 2 但 `ok=false`，证明个数判定确实在起作用。用例结束复位 `table`/`ps` 回单码图状态，避免影响后续的基准系平移用例（该用例靠读取符号轮廓质心定位）。**RED 实况**：先写断言直接跑，命中的是测试自己构造图像时的 HALCON 异常（#1403，上述广播假设错误），不是 `BarCodeTool.cpp` 的缺陷——doctest 报"THREW exception: unknown exception"（`HException` 不是 `std::exception` 子类，未加 try/catch 时该异常穿透显示为"unknown"），加临时 try/catch 打印 `ErrorMessage()` 定位到具体是哪个参数错。修正测试的 `HTuple` 构造后一次性转 GREEN——`count`/`texts`/`ok`/`countMax` 判定这几条路径在 `BarCodeTool.cpp` 里本来就已经按元组语义正确实现（`htDecoded.Length()`/逐元素 `.S()`/`CheckItem::inRange`），如实记录为「实现已覆盖，本用例是回归守护，不是缺陷修复」，未改动 `BarCodeTool.cpp`/`BarCodeParams.cpp` 一行代码。`-SourceFilter "*TestBarCode*"`：`RESULT total=1 passed=1 failed=0`（49 项断言，较修复前 34 项新增 15 项）；全量连跑 3 遍稳定 `RESULT total=170 passed=170 failed=0`（1969 项断言）
+- **关联功能**: T1 工具库补齐 Task 5 评审前修复（Ruling 28，concern 1 闭环）
+
 ### 20:13 - T1 Task 5：一维码算子 quartz_tool_barcode（首个追溯类算子）
 - **修改文件**: `src/06检测工具/14一维码/BarCodeParams.h`（新增）, `src/06检测工具/14一维码/BarCodeParams.cpp`（新增）, `src/06检测工具/14一维码/BarCodeTool.h`（新增）, `src/06检测工具/14一维码/BarCodeTool.cpp`（新增）, `src/06检测工具/14一维码/Plugin.cpp`（新增）, `src/06检测工具/14一维码/CMakeLists.txt`（新增）, `src/06检测工具/CMakeLists.txt`, `src/tests/TestBarCode.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增/修改
