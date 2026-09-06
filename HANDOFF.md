@@ -21,7 +21,7 @@ S2 全部落地并过终审；真机验证因相机链路断开未做；下一�
 - [ ] S3 前整理提交（S2-a/S2-b 复审分诊 defer 项）：M12 插件 include 目录只暴露 `CameraAbi.h`；M6 次版本拒绝 / I5 126-193 提示补用例；`startAll` 也用 tryLock；`SolutionAssembler.cpp:380` 的 `m_mapFanout[]`；`LogThrottle` 在插件日志上无界（加 `noteOk`/上限）；`CameraSupervisor::start()` 锁内赋 `m_pHost`；`m_fnState` 加锁；N 台同时掉线的重试节奏写进注释
 - [ ] S3 设计：brainstorming（通信层 §7.2、通信触发把报文转软触发、换型）
 - [x] 另一会话的 T1 工具库补齐**已完成**（见文末「T1 工具库补齐」节）；main 上两条线交错提交，评审包按 SHA 构建、提交只 add 具体路径的纪律保住了零文件重叠
-- [ ] main 领先 origin 80+ 提交未推送；推送需用户明确要求
+- [x] 2026-09-06 08:25 用户授权推送：main 已推到 origin（c3cb852..9d25a98）；之后的推送仍需用户明确要求
 
 ## 4. 关键文件路径
 - `docs/验收记录-S2a.md` / `docs/验收记录-S2b.md`: 裁定、评审链、终审、人工验收清单、遗留
@@ -36,7 +36,7 @@ S2 全部落地并过终审；真机验证因相机链路断开未做；下一�
 3. 用 brainstorming 开 S3（架构设计 §7.2 通信、§14 表 S3 行）。
 
 ## 6. 需要用户确认的决策
-- 是否推送 main 到 origin。
+- 相机何时接回（真机验证的前提）。
 
 ---
 
