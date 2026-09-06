@@ -92,38 +92,73 @@ NodeItem::NodeItem(const QString& strName, const QString& strType, QGraphicsItem
     // 20260907 ZJH 两个端口做成子图元，构造顺序上父项（this）此刻已经是完整的 QGraphicsItem，可安全当父用
     m_pPortIn = new PortItem(this, false);
     m_pPortOut = new PortItem(this, true);
+    rebuildTextCache();   // 20260907 ZJH 先把字体与省略后的文字算出来，paint() 里就不必每帧再算一遍
+}
+
+// 20260907 ZJH 修复轮 1（M9）：字体与省略结果的唯一产出点。字体从令牌现取（换主题会变字族/字号），
+// 省略宽度用卡片可用宽（总宽减去左右各 kTextMargin）。第二行为空串时不做省略、也不画，省一次无谓计算
+void NodeItem::rebuildTextCache() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_fontTitle = QFont(t.strFontFamily, t.nFontPt);
+    m_fontTitle.setBold(true);                                        // 标题加粗：卡片上唯一的主信息
+    m_fontBody = QFont(t.strFontFamily, qMax(7, t.nFontPt - 1));      // 体内两行比正文小 1pt，qMax 兜住下限防非法字号
+    const double dTextW = kNodeW - 2.0 * kTextMargin;                 // 可用文字宽，三段共用同一个上界
+    // 20260907 ZJH 节点名可以很长（去重后还带" 2"后缀），超宽中间省略——宁可看不全也不能画到卡片外面去
+    m_strTitleShown = QFontMetricsF(m_fontTitle).elidedText(m_strName, Qt::ElideMiddle, dTextW);
+    const QFontMetricsF fmBody(m_fontBody);
+    m_strLine1Shown = fmBody.elidedText(m_strLine1, Qt::ElideRight, dTextW);
+    m_strLine2Shown = m_strLine2.isEmpty() ? QString() : fmBody.elidedText(m_strLine2, Qt::ElideRight, dTextW);
+    update();   // 排版变了必然要重画；本函数的每个调用点都是"内容真的变了"，不存在白刷
+}
+
+void NodeItem::refreshTheme() {
+    rebuildTextCache();   // 20260907 ZJH 换主题：字族/字号可能变，省略结果必须按新字体重算，不能只 update()
 }
 
 void NodeItem::setNodeName(const QString& strName) {
+    if (m_strName == strName) return;   // 20260907 ZJH 改成同一个名字是无操作，不必白重排一次版
     m_strName = strName;
     setToolTip(strName);
-    update();   // 标题条文字变了，必须重绘；moved 信号带的名字下次发时自然是新名字
+    rebuildTextCache();   // 标题文字变了要按新名字重算省略并重绘；moved 信号带的名字下次发时自然是新名字
 }
 
 void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 20260907 ZJH 判据与 RailBar::nodeColor() 逐条对齐：Timeout 优先（它既不算通过也不算判废，单独给琥珀），
     // 然后才是"跑通且自判合格"给绿；剩下的（status 是别的失败值，或 status Ok 但 bOk 假的"跑通了但 NG"）一律红
+    // 修复轮 1（I2）：先算到三个局部量里，跟成员比过之后才决定要不要落库——见下面那道相等守卫
+    NodeState state = NodeState::Ng;
+    QString   strLine1;
     if (brief.status == abi::ToolStatus::Timeout) {
-        m_state = NodeState::Timeout;
-        m_strLine1 = QStringLiteral("超时");
+        state = NodeState::Timeout;
+        strLine1 = QStringLiteral("超时");
     } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
-        m_state = NodeState::Ok;
-        m_strLine1 = QStringLiteral("OK");
+        state = NodeState::Ok;
+        strLine1 = QStringLiteral("OK");
     } else {
-        m_state = NodeState::Ng;
-        m_strLine1 = QStringLiteral("NG");
+        state = NodeState::Ng;
+        strLine1 = QStringLiteral("NG");
     }
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
-    m_strLine2 = QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
-    update();
+    const QString strLine2 = QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
+    // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
+    // 节点过一遍，而相邻两帧之间绝大多数节点的状态与两行文字完全没变；没有这道守卫就是上百个 update()
+    // 加上百次重排版，白烧 CPU。WireItem::setDownstreamNg 早就有同款守卫，当初节点侧漏了。
+    // 耗时字符串参与比较——它变了本来就该重画，不能为了少刷几次把它排除在外（那会让画面停在旧数字上）
+    if (state == m_state && strLine1 == m_strLine1 && strLine2 == m_strLine2) return;
+    m_state = state;
+    m_strLine1 = strLine1;
+    m_strLine2 = strLine2;
+    rebuildTextCache();   // 内部已经 update()，这里不必再调一次
 }
 
 void NodeItem::clearBrief() {
+    // 20260907 ZJH 修复轮 1（I2）同款守卫：换工位/应用拓扑后 clearBriefs 会把全部节点过一遍，而多数本就是灰的
+    if (m_state == NodeState::Unrun && m_strLine1 == QStringLiteral("未跑") && m_strLine2.isEmpty()) return;
     m_state = NodeState::Unrun;
     m_strLine1 = QStringLiteral("未跑");
     m_strLine2.clear();   // 20260907 ZJH 连旧耗时一起抹掉：留着一个"上次跑出来的数字"配灰色未跑框自相矛盾（同 RailBar 的取舍）
-    update();
+    rebuildTextCache();
 }
 
 void NodeItem::setCycleHighlight(bool bOn) {
@@ -156,31 +191,23 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     pPainter->restore();
 
     // 20260907 ZJH 标题文字：彩底之上一律 colorOnAccent（U1-b Task 2 新增的令牌），不写 Qt::white 字面量，
-    // 也不用 colorText——后者是按"中性面板底"设计的，压在饱和类别色上对比度不够
-    QFont fontTitle(t.strFontFamily, t.nFontPt);
-    fontTitle.setBold(true);
-    pPainter->setFont(fontTitle);
+    // 也不用 colorText——后者是按"中性面板底"设计的，压在饱和类别色上对比度不够。
+    // 修复轮 1（M9）：字体与省略结果都来自 rebuildTextCache() 的成员缓存，paint 里一次排版都不做
+    pPainter->setFont(m_fontTitle);
     pPainter->setPen(t.colorOnAccent);
     const QRectF rcHeadText(kTextMargin, 0.0, kNodeW - 2.0 * kTextMargin, static_cast<double>(kHeadH));
-    // 20260907 ZJH 节点名可以很长（去重后还会带" 2"后缀），超宽就中间省略——宁可看不全也不能画到卡片外面去
-    const QString strTitle = QFontMetricsF(fontTitle).elidedText(m_strName, Qt::ElideMiddle, rcHeadText.width());
-    pPainter->drawText(rcHeadText, Qt::AlignVCenter | Qt::AlignLeft, strTitle);
+    pPainter->drawText(rcHeadText, Qt::AlignVCenter | Qt::AlignLeft, m_strTitleShown);
 
-    // 20260907 ZJH 体内两行都用 colorTextDim：它们是从属信息（状态词 + 耗时），压过标题会喧宾夺主。
-    // 字号比正文再小 1pt，用 qMax 兜住下限，防止将来有人把 nFontPt 调到很小时算出非法字号
-    QFont fontBody(t.strFontFamily, qMax(7, t.nFontPt - 1));
-    pPainter->setFont(fontBody);
+    // 20260907 ZJH 体内两行都用 colorTextDim：它们是从属信息（状态词 + 耗时），压过标题会喧宾夺主
+    pPainter->setFont(m_fontBody);
     pPainter->setPen(t.colorTextDim);
     const double dLineH = 19.0;                    // 两行各 19px，加上下留白正好铺满 kBodyH=44
     const double dBodyTop = static_cast<double>(kHeadH) + 3.0;
     const QRectF rcLine1(kTextMargin, dBodyTop, kNodeW - 2.0 * kTextMargin, dLineH);
     const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
-    const QFontMetricsF fmBody(fontBody);
-    pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft,
-                       fmBody.elidedText(m_strLine1, Qt::ElideRight, rcLine1.width()));
-    if (!m_strLine2.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 elidedText + drawText
-        pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft,
-                           fmBody.elidedText(m_strLine2, Qt::ElideRight, rcLine2.width()));
+    pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
+    if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText
+        pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft, m_strLine2Shown);
     }
 
     // 20260907 ZJH 状态边框 1.5px：内缩半个笔宽（0.75）画，让描边完全落在卡片矩形之内，

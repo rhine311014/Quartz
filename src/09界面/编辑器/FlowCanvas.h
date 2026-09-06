@@ -53,6 +53,10 @@ protected:
     void wheelEvent(QWheelEvent* pEvent) override;
     void keyPressEvent(QKeyEvent* pEvent) override;
     void keyReleaseEvent(QKeyEvent* pEvent) override;   // 20260907 ZJH 简报没列，但"空格松开退出平移"必须靠它，缺了就永远回不到框选
+    // 20260907 ZJH 修复轮 1（I1）：Alt-Tab、改名对话框、Task 5 的 ROI 浮层……任何东西抢走焦点，空格的
+    // keyRelease 就再也不会到，m_bSpacePan 永真、dragMode 卡在 ScrollHandDrag，端口拉线被 !m_bSpacePan 挡死，
+    // 用户从此连不出线。失焦时把三个瞬时手势态（空格平移、中键平移、临时连线）一次性复位
+    void focusOutEvent(QFocusEvent* pEvent) override;
     void mousePressEvent(QMouseEvent* pEvent) override;
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
@@ -80,6 +84,7 @@ private:
     void      applyBriefsFromCache();                               // 用 m_mapBriefs 刷一遍全部节点与连线的运行态配色
     void      restoreLockedSelection();                             // 锁定期把选中原地退回 m_strLockedNode
     void      clearCycleHighlight();                                // 关掉上一次成环高亮并停表
+    void      restoreIdleDragMode();                                // 回到"当前该有的静止手势"：锁定期 NoDrag，其余 RubberBandDrag
     void      repaintTheme();                                       // Theme::changed：全部图元 update() + 背景重画
     PortItem* portAt(const QPoint& ptView) const;                   // 视口坐标下最上层的端口，没有返回空
     NodeItem* dropTargetNode(const QPoint& ptView) const;           // 连线松手处的落点节点（输入端口或卡片体都算）
@@ -90,14 +95,14 @@ private:
     QVector<WireItem*>                   m_vecWires;                // 全部正式连线；所有权同样在场景
     QMap<QString, vision::NodeBrief>     m_mapBriefs;               // 最近一次 applyBriefs 的原始数据，供重建场景后原样复原配色
     WireItem*                            m_pTempWire = nullptr;     // 拖拽中的临时虚线；不在 m_vecWires 里，随手势生灭
-    PortItem*                            m_pDragFromPort = nullptr; // 临时线的起点端口（上游输出）
-    bool                                 m_bSelectionLocked = false;// 真 = ROI 编辑期，拒绝选中变化/删除/改名
+    PortItem*                            m_pDragFromPort = nullptr;  // 临时线的起点端口（上游输出）
+    bool                                 m_bSelectionLocked = false;  // 真 = ROI 编辑期，拒绝选中变化/删除/改名
     QString                              m_strLockedNode;           // 上锁那一刻的单选节点，锁定期一切选中都退回它
     QString                              m_strSelectedEmitted;      // 最近一次真正发出去的 nodeSelected 值，用来去重
     bool                                 m_bSpacePan = false;       // 空格按住中：dragMode 已切成 ScrollHandDrag
     bool                                 m_bMiddlePan = false;      // 中键拖拽平移中（自己算滚动条位移，不走 ScrollHandDrag）
     QPoint                               m_ptPanAnchor;             // 中键平移的上一个鼠标位置（视口坐标）
-    bool                                 m_bNodeMovePending = false;// 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
+    bool                                 m_bNodeMovePending = false;  // 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
     QStringList                          m_lstCycleShown;           // 当前正在闪红框的节点名，供定时器到点后精确复原
     QTimer*                              m_pCycleTimer = nullptr;   // 成环高亮的单次定时器，父对象是 this
     abi::ParamSet                        m_copiedParams;            // 「复制参数」的剪贴内容（画布内私有，不进系统剪贴板）

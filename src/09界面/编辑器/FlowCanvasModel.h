@@ -34,6 +34,12 @@ public:
     bool connect(const QString& strFrom, const QString& strTo, QString* pErr, QStringList* pCycleNodes = nullptr);
     bool disconnect(const QString& strFrom, const QString& strTo);   // 精确匹配 (strFrom,strTo) 这一条边；不存在返回 false
     void moveNode(const QString& strName, double dX, double dY);     // 节点不存在则安静地什么都不做
+    // 20260907 ZJH 修复轮 1（I3 / 控制端 Ruling 10）：把参数集逐键写进某个节点的草稿参数。原本画布的
+    // 「粘贴参数」是 const_cast 掉 flow() 的 const 直接写 m_flow，违反"每个写动作都经模型"这条分层约定，
+    // 补这个写接口把那处 cast 换掉。逐键 set 而不是整份赋值：目标节点可能有源节点没有的键（版本差异、
+    // 未知键前向兼容），整份覆盖会连它们一起抹掉。不在这里做类型/取值校验——草稿阶段本就允许中间态，
+    // 真正的把关在 Solution::replaceFlow 之前的 Flow::validate 与之后逐键 setParam 那一层。节点不存在返回 false
+    bool setNodeParams(const QString& strName, const abi::ParamSet& params);
     // 20260907 ZJH 按拓扑深度分层摆放：depth(n) = 所有前驱 depth 的最大值 + 1（无前驱为 0，按 topoOrder 顺序
     // 递推，保证算 depth(n) 时前驱已经算好）；同一 depth 内按 topoOrder 出现顺序编 row 号（0,1,2…）；
     // dPosX = 40 + depth*200，dPosY = 40 + row*120。若当前图成环（topoOrder 节点数对不上）则安静跳过——

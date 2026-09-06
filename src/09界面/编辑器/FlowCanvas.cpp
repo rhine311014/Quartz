@@ -24,6 +24,7 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QTransform>
 #include <QWheelEvent>
 #include <cmath>
 
@@ -35,7 +36,7 @@ constexpr double kMinScale = 0.25;    // 缩放下限：再小卡片上的文字
 constexpr double kMaxScale = 3.0;     // 缩放上限：3 倍已经能看清 1px 描边，再放大只是浪费
 constexpr double kZoomStep = 1.15;    // 每一格滚轮的缩放倍率，手感值
 constexpr double kGridPx = 16.0;      // 背景网点间距（场景单位）
-constexpr double kGridMinScale = 0.5; // 低于这个缩放就不画网点：点会密到糊成一片噪声，还白花时间
+constexpr double kGridMinScale = 0.5;  // 低于这个缩放就不画网点：点会密到糊成一片噪声，还白花时间
 constexpr double kFitPad = 40.0;      // 适配全图时四周留白，免得卡片边框顶在视口边缘
 constexpr int    kCycleMs = 800;      // 成环红框闪烁时长
 
@@ -189,6 +190,10 @@ void FlowCanvas::setSelectionLocked(bool bLocked) {
     // 20260907 ZJH 上锁这一刻把当前单选节点记下来，锁定期内任何选中变化都被原地退回它；解锁时清空，
     // 免得留着一个过期名字，下一次上锁前若节点已被删掉会退回到一个不存在的目标（表现为"怎么点都选不中"）
     m_strLockedNode = bLocked ? selectedNode() : QString();
+    // 20260907 ZJH 修复轮 1（I4 / 评审 Minor 5 的更干净做法）：锁定期直接把手势切成 NoDrag，从源头堵住框选。
+    // 原来靠 restoreLockedSelection 事后退回——用户拉一次框，途中每纳入一个图元就退回一次、也就连发一条
+    // 同文案的 rejected，提示区被同一句话刷屏。切 NoDrag 之后拉不出框，也就没有那串无谓的拒绝
+    restoreIdleDragMode();
 }
 
 void FlowCanvas::onSelectionChanged() {
@@ -245,15 +250,34 @@ void FlowCanvas::clearCycleHighlight() {
 
 void FlowCanvas::fitAll() {
     if (!scene() || scene()->items().isEmpty()) return;   // 空画布 itemsBoundingRect 是空矩形，fitInView 会除零
-    fitInView(scene()->itemsBoundingRect().adjusted(-kFitPad, -kFitPad, kFitPad, kFitPad), Qt::KeepAspectRatio);
-    // 20260907 ZJH 只有一两个节点时 fitInView 会把它们放大到占满视口（可能到 5×、10×），那不是"适配"想要的效果；
-    // 超过 1:1 就复位成原始比例，宁可四周留白也不要一个被撑得巨大的卡片
-    if (transform().m11() > 1.0) resetTransform();
+    const QRectF rcAll = scene()->itemsBoundingRect().adjusted(-kFitPad, -kFitPad, kFitPad, kFitPad);
+    fitInView(rcAll, Qt::KeepAspectRatio);
+    // 20260907 ZJH 修复轮 1（M5）：fitInView 之后把缩放夹回 [kMinScale, 1.0] 这个区间，两头都要管。
+    // 上头：只有一两个节点时它会放大到 5×、10×，那不是"适配"想看到的东西；下头：节点铺得很开时它会缩到
+    // 0.1× 以下，卡片上的字全糊成灰条、连网点都不画了（<0.5× 的门限），还不如停在 0.25 让用户自己滚轮找。
+    // 原实现只夹了上限、且用 resetTransform() 顺手把 fitInView 的居中也丢了，所以小图会被顶到左上角。
+    // 这里改成 setTransform 直接置绝对比例再手工 centerOn——不能用 scale()，本视图的变换锚点是
+    // AnchorUnderMouse，程序化缩放走它会以鼠标当前所在位置为轴，结果跟鼠标停在哪儿有关，不可预期
+    const double dCur = transform().m11();
+    const double dTarget = qBound(kMinScale, dCur, 1.0);
+    if (!qFuzzyCompare(dCur, dTarget)) {
+        setTransform(QTransform::fromScale(dTarget, dTarget));
+        centerOn(rcAll.center());
+    }
 }
 
 void FlowCanvas::repaintTheme() {
     if (scene()) {
-        for (QGraphicsItem* pItem : scene()->items()) pItem->update();   // 颜色是 paint 时现取的，重画即换肤
+        for (QGraphicsItem* pItem : scene()->items()) {
+            // 20260907 ZJH 修复轮 1（M9 配套）：卡片节点要走 refreshTheme() 而不是光 update()。它把字体与
+            // 省略后的文字按新令牌重算一遍——换主题可能换字族/字号，缓存里那份省略结果是按旧字体算的，
+            // 只重画不重排版会让偏宽的字溢出卡片。端口与连线没有文字缓存，普通 update() 就够
+            if (NodeItem* pNode = qgraphicsitem_cast<NodeItem*>(pItem)) {
+                pNode->refreshTheme();
+            } else {
+                pItem->update();   // 颜色是 paint 时现取的，重画即换肤
+            }
+        }
     }
     viewport()->update();   // 背景底色与网点画在 drawBackground 里，不属于任何图元，得单独让视口重画
 }
@@ -301,21 +325,37 @@ void FlowCanvas::deleteSelection() {
     }
     if (vecNodes.isEmpty() && setWires.isEmpty()) return;   // 什么都没选中：不发 modelChanged，免得白置一次脏
 
-    // 20260907 ZJH 先删节点：它会顺带删掉自己身上的连线，并把这些指针从 setWires 里剔除，
-    // 这样下面第二轮就不会对同一个已经 delete 掉的 WireItem 再 delete 一次
-    for (NodeItem* pNode : vecNodes) {
-        removeNodeInternal(pNode->nodeName(), &setWires);
+    {
+        // 20260907 ZJH 修复轮 1（M1）：整段删除包 QSignalBlocker。多选删除时图元是一个一个析构的，每删掉
+        // 一个被选中的图元场景都会发一次 selectionChanged，中途那几次算出来的"当前单选节点"是还没删完的
+        // 剩余项——宿主会先收到一条指向"马上也要被删掉的那个节点"的 nodeSelected，属性面板闪一下幽灵节点。
+        // 屏蔽掉全过程，末尾手工调一次 onSelectionChanged() 只播报最终结果（此时选中集合已经是空的）
+        const QSignalBlocker blocker(scene());
+        // 20260907 ZJH 先删节点：它会顺带删掉自己身上的连线，并把这些指针从 setWires 里剔除，
+        // 这样下面第二轮就不会对同一个已经 delete 掉的 WireItem 再 delete 一次
+        for (NodeItem* pNode : vecNodes) {
+            removeNodeInternal(pNode->nodeName(), &setWires);
+        }
+        for (WireItem* pWire : setWires) {
+            m_pModel->disconnect(pWire->fromNode(), pWire->toNode());
+            m_vecWires.removeAll(pWire);
+            delete pWire;
+        }
     }
-    for (WireItem* pWire : setWires) {
-        m_pModel->disconnect(pWire->fromNode(), pWire->toNode());
-        m_vecWires.removeAll(pWire);
-        delete pWire;
-    }
+    viewport()->update();   // 屏蔽期间场景发出的增量脏区可能丢失，补一帧全画（同 restoreLockedSelection 的理由）
+    onSelectionChanged();   // 手工播报最终选中态（一般是空），补上被屏蔽掉的那一次
     emit modelChanged();
 }
 
 void FlowCanvas::deleteWire(WireItem* pWire) {
     if (!m_pModel || !pWire) return;
+    // 20260907 ZJH 修复轮 1（C1）第二道闸：临时连线不是编辑对象，它没有对应的 FlowEdge，两端名字都是空串，
+    // 走下面的 disconnect("","") 只会白跑一趟，而 delete 之后 m_pTempWire 还指着它就是悬空指针。
+    // 走 cancelTempWire() 这条正规回收路径（它会把 m_pTempWire/m_pDragFromPort 一起置空），并且不发 modelChanged
+    if (pWire == m_pTempWire) {
+        cancelTempWire();
+        return;
+    }
     if (m_bSelectionLocked) {
         emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除"));
         return;
@@ -376,20 +416,19 @@ void FlowCanvas::copyParams(const QString& strNode) {
 
 void FlowCanvas::pasteParams(const QString& strNode) {
     if (!m_pModel || !m_bHasCopied) return;
-    // 20260907 ZJH const_cast 的理由（不是偷懒）：Task 2 的 FlowCanvasModel 只暴露了 flow() 这个 const 访问器，
-    // 没有"改某个节点参数"的写接口，而本任务的文件范围不含 FlowCanvasModel.h/.cpp（简报 Step 5 的提交清单
-    // 逐个路径列死），不能顺手给它加方法。被 cast 掉 const 的对象本身是非 const 的 FlowCanvasModel::m_flow
-    // （m_pModel 就是非 const 指针），所以经此写入是良定义行为，不是对真 const 对象动手。
-    // 后续建议（已写进报告 concerns）：给 FlowCanvasModel 补一个 setNodeParams()，把这处 cast 换掉
-    vision::Flow& flowDraft = const_cast<vision::Flow&>(m_pModel->flow());
-    vision::FlowNode* pNode = flowDraft.node(strNode);
+    // 20260907 ZJH 修复轮 1（I4）：锁定期拒绝粘贴。ROI 本身就是 params 里的一个键，ROI 编辑进行到一半时
+    // 把整份参数糊上去，正在编辑的那个框会被悄悄覆盖，用户点「确定」时提交的已经不是他画的那个框
+    if (m_bSelectionLocked) {
+        emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法粘贴参数"));
+        return;
+    }
+    const vision::FlowNode* pNode = m_pModel->flow().node(strNode);
     if (!pNode) return;
     if (pNode->strType != m_strCopiedType) return;   // 只准粘到同类型节点上：跨类型的键根本对不上，粘过去只会制造垃圾键
-    // 20260907 ZJH 逐键 set 而不是整份赋值：目标节点可能有源节点没有的键（版本差异、未知键前向兼容），
-    // 整份覆盖会把它们一起抹掉；逐键写入只更新交集，其余原样保留
-    for (const QString& strKey : m_copiedParams.keys()) {
-        pNode->params.set(strKey, m_copiedParams.value(strKey));
-    }
+    // 20260907 ZJH 修复轮 1（I3）：改走模型新加的 setNodeParams()，替掉原来 const_cast 掉 flow() 的 const
+    // 直接写 m_flow 那条旁路——"每个写动作都经模型"这条分层约定不能为了省一个方法就破例。
+    // 逐键覆盖的语义留在模型里实现（目标节点原有的其它键保留），画布这边只负责把剪贴内容递过去
+    if (!m_pModel->setNodeParams(strNode, m_copiedParams)) return;   // 节点已不在模型里：什么也没写，不发脏
     emit modelChanged();
 }
 
@@ -479,36 +518,72 @@ void FlowCanvas::wheelEvent(QWheelEvent* pEvent) {
     pEvent->accept();   // 一定要吃掉：不然基类会把它当滚动，缩放的同时画面还在上下窜
 }
 
+void FlowCanvas::restoreIdleDragMode() {
+    // 20260907 ZJH 修复轮 1（I4/M5 配套）：三处（松开空格、解锁、失焦复位）都要回到"当前该有的静止手势"，
+    // 逻辑收在一处免得三份各写各的。锁定期是 NoDrag——ROI 编辑时压根不该拉得出框选（拉了也只会被
+    // restoreLockedSelection 一次次退回，还连发一串同文案的 rejected）；其余时候是缺省的 RubberBandDrag
+    setDragMode(m_bSelectionLocked ? QGraphicsView::NoDrag : QGraphicsView::RubberBandDrag);
+}
+
 void FlowCanvas::keyPressEvent(QKeyEvent* pEvent) {
-    if (pEvent->key() == Qt::Key_Delete) {
-        deleteSelection();
-        pEvent->accept();
-        return;
-    }
-    if (pEvent->key() == Qt::Key_F) {
-        fitAll();
-        pEvent->accept();
-        return;
-    }
-    // 20260907 ZJH 空格进平移模式。isAutoRepeat 判断不可少：按住空格系统会连发按下事件，每一次都
-    // setDragMode 会把正在进行的手抓拖拽打断，表现为"按住空格拖不动"
-    if (pEvent->key() == Qt::Key_Space && !pEvent->isAutoRepeat()) {
-        m_bSpacePan = true;
-        setDragMode(QGraphicsView::ScrollHandDrag);
-        pEvent->accept();
-        return;
+    // 20260907 ZJH 修复轮 1（M6）：只在没有任何修饰键时认这几个裸键。Ctrl+F（将来的查找）、Shift+Delete、
+    // Alt+Space（系统窗口菜单）都不该被画布当成适配/删除/平移吃掉——它们该原样交回基类往上冒泡
+    if (pEvent->modifiers() == Qt::NoModifier) {
+        if (pEvent->key() == Qt::Key_Delete) {
+            deleteSelection();
+            pEvent->accept();
+            return;
+        }
+        if (pEvent->key() == Qt::Key_F) {
+            fitAll();
+            pEvent->accept();
+            return;
+        }
+        // 20260907 ZJH 修复轮 1（M4）：Esc 放弃正在拉的那根线。没有它的话，用户拉到一半后悔了只能随便
+        // 找块空白松手（虽然也不出错，但"按 Esc 取消"是所有编辑器的肌肉记忆）。没有临时线时不吃这个键，
+        // 交回基类——宿主对话框/浮层可能还等着用 Esc 关闭自己
+        if (pEvent->key() == Qt::Key_Escape && m_pTempWire) {
+            cancelTempWire();
+            pEvent->accept();
+            return;
+        }
+        // 20260907 ZJH 空格进平移模式。isAutoRepeat 判断不可少：按住空格系统会连发按下事件，每一次都
+        // setDragMode 会把正在进行的手抓拖拽打断，表现为"按住空格拖不动"
+        if (pEvent->key() == Qt::Key_Space && !pEvent->isAutoRepeat()) {
+            m_bSpacePan = true;
+            setDragMode(QGraphicsView::ScrollHandDrag);
+            pEvent->accept();
+            return;
+        }
     }
     QGraphicsView::keyPressEvent(pEvent);
 }
 
 void FlowCanvas::keyReleaseEvent(QKeyEvent* pEvent) {
+    // 20260907 ZJH 松开这一下不查 modifiers()：按下空格之后用户完全可能先按住 Shift 再松空格，
+    // 那时 modifiers() 已经不是 NoModifier 了；若这里也卡修饰键条件，平移态就会永久卡住（正是 I1 那类故障）
     if (pEvent->key() == Qt::Key_Space && !pEvent->isAutoRepeat()) {
         m_bSpacePan = false;
-        setDragMode(QGraphicsView::RubberBandDrag);   // 恢复缺省手势，否则松开空格后再也框选不了
+        restoreIdleDragMode();   // 恢复静止手势，否则松开空格后再也框选不了
         pEvent->accept();
         return;
     }
     QGraphicsView::keyReleaseEvent(pEvent);
+}
+
+void FlowCanvas::focusOutEvent(QFocusEvent* pEvent) {
+    // 20260907 ZJH 修复轮 1（I1，Important）：焦点一走，键盘与鼠标的"抬起"事件就都到不了本控件了。
+    // 空格平移最要命——m_bSpacePan 会永久为真，dragMode 卡在 ScrollHandDrag，mousePressEvent 里
+    // 端口拉线那一支被 !m_bSpacePan 挡死，用户从此再也连不出一根线，而且无论怎么点都恢复不了。
+    // 触发它的都是日常操作：Alt-Tab、右键菜单、改名对话框、Task 5 的 ROI 浮层。三个瞬时手势态一起复位
+    m_bSpacePan = false;
+    if (m_bMiddlePan) {
+        m_bMiddlePan = false;
+        viewport()->unsetCursor();
+    }
+    cancelTempWire();        // 拉了一半的线跟着焦点一起作废，别留一根跟不动鼠标的僵尸虚线
+    restoreIdleDragMode();
+    QGraphicsView::focusOutEvent(pEvent);
 }
 
 // ---------------------------------------------------------------- 鼠标（平移 / 连线 / 框选三者互斥）
@@ -519,7 +594,9 @@ void FlowCanvas::mousePressEvent(QMouseEvent* pEvent) {
     if (pEvent->button() == Qt::MiddleButton) {
         m_bMiddlePan = true;
         m_ptPanAnchor = pEvent->position().toPoint();
-        setCursor(Qt::ClosedHandCursor);
+        // 20260907 ZJH 修复轮 1（M8）：光标设在 viewport() 而不是视图本身。QAbstractScrollArea 的鼠标事件
+        // 都发生在视口里，视口有自己的光标；设在外层视图上会被视口的光标盖住，用户看不到抓手反馈
+        viewport()->setCursor(Qt::ClosedHandCursor);
         pEvent->accept();
         return;
     }
@@ -537,6 +614,14 @@ void FlowCanvas::mousePressEvent(QMouseEvent* pEvent) {
 }
 
 void FlowCanvas::mouseMoveEvent(QMouseEvent* pEvent) {
+    // 20260907 ZJH 修复轮 1（C1 第三道闸 / M3）自愈：两个"按住期间"的手势都以按键真的还按着为前提。
+    // 抬起事件是可能丢的——右键菜单、模态对话框、Alt-Tab、鼠标拖出窗口后在别处松手，都会让 release 走丢，
+    // 状态位就此永久为真。每次移动顺手核对一次 buttons()：按键已经不在了就地复位，而不是等一个永不到来的抬起
+    if (m_pTempWire && !(pEvent->buttons() & Qt::LeftButton)) cancelTempWire();
+    if (m_bMiddlePan && !(pEvent->buttons() & Qt::MiddleButton)) {
+        m_bMiddlePan = false;
+        viewport()->unsetCursor();   // 光标是设在视口上的（见 mousePressEvent），这里也必须从视口还原
+    }
     if (m_bMiddlePan) {
         // 20260907 ZJH 逐帧差分而不是与按下点比：滚动条动过之后视口坐标系本身就跟着变了，
         // 用绝对差会越拖越偏。每次都把锚点更新成当前位置，只累加这一帧的位移
@@ -559,7 +644,7 @@ void FlowCanvas::mouseMoveEvent(QMouseEvent* pEvent) {
 void FlowCanvas::mouseReleaseEvent(QMouseEvent* pEvent) {
     if (m_bMiddlePan && pEvent->button() == Qt::MiddleButton) {
         m_bMiddlePan = false;
-        unsetCursor();   // 还原成视图缺省光标（空格平移期间的手形由 dragMode 自己管，不受这里影响）
+        viewport()->unsetCursor();   // 20260907 ZJH（M8）从视口还原，与按下时 viewport()->setCursor 配对
         pEvent->accept();
         return;
     }
@@ -602,6 +687,10 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
     if (!pFromPort || !pFromPort->nodeItem() || !m_pModel) return;
     NodeItem* pToNode = dropTargetNode(ptView);
     if (!pToNode) return;   // 松在空白处：用户放弃这次连线，属正常操作，不提示
+    // 20260907 ZJH 修复轮 1（M2）：落点就是起点那张卡片自己时静默返回，不去惊动模型。最常见的触发不是
+    // "用户想连自环"，而是"在输出端口上按下又原地抬起"（一次普通点击）——那也会走到这里，落点算出来
+    // 正是本卡片，模型如实回一句「节点 X 自环」，提示区就毫无来由地弹出一条错误。真想连自环的人不存在
+    if (pToNode == pFromPort->nodeItem()) return;
 
     const QString strFrom = pFromPort->nodeItem()->nodeName();
     const QString strTo = pToNode->nodeName();
@@ -653,6 +742,12 @@ NodeItem* FlowCanvas::dropTargetNode(const QPoint& ptView) const {
 // ---------------------------------------------------------------- 右键菜单
 
 void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
+    // 20260907 ZJH 修复轮 1（C1，Critical）：弹菜单之前无条件收线。拖线途中按右键会走到这里，而模态菜单
+    // 会吃掉随后的左键抬起，finishTempWire 永远等不到——临时线于是永远留在场景里跟着光标跑，还会一路吞掉
+    // 基类调用让平移/框选全失灵；更糟的是它此刻就在 itemAt 命中范围内（z=3、shape 10px 带），
+    // 「删除连线」会把它 delete 掉而 m_pTempWire 不置空，之后 mouseMoveEvent 对已释放对象 setLooseEnd，
+    // 再来一次 cancelTempWire 就是 double free。收线放在最前面，这一整串路径一次性掐断
+    cancelTempWire();
     if (!m_pModel) {
         QGraphicsView::contextMenuEvent(pEvent);
         return;
@@ -708,6 +803,13 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     } else if (pChosen == pActFit) {
         fitAll();
     } else if (pChosen == pActLayout) {
+        // 20260907 ZJH 修复轮 1（I4）：锁定期拒绝自动布局。它会把每个节点挪到新坐标并整体 rebuildScene()，
+        // 而 ROI 浮层是按"节点此刻在屏幕上的位置"叠上去的——场景在它底下被换掉，浮层就悬在一个空位上，
+        // 用户对着错误的位置画完框再提交，配方直接被写坏
+        if (m_bSelectionLocked) {
+            emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法自动布局"));
+            return;
+        }
         // 20260907 ZJH 自动布局只改坐标，节点与边一个不动，但坐标是逐个节点改的，与其挨个 setPos 同步，
         // 不如整体重建一次场景——重建路径本来就要维护（setModel 也走它），少一条平行代码就少一处会走样的地方
         m_pModel->autoLayout();

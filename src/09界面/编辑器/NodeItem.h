@@ -4,6 +4,7 @@
 // 翻译成 FlowCanvasModel 调用是 FlowCanvas 的职责，本文件只负责"画"和"发信号"。这样切开之后，场景层可以
 // 随时整体 rebuildScene() 重建全部图元而模型一个字节都不动，两侧的生命周期互不牵扯
 #include "DisplayPack.h"
+#include <QFont>
 #include <QGraphicsEllipseItem>
 #include <QGraphicsObject>
 #include <QString>
@@ -68,6 +69,10 @@ public:
     void    setBrief(const vision::NodeBrief& brief);     // 运行态着色 + 体内两行文字
     void    clearBrief();                                 // 回到灰「未跑」
     void    setCycleHighlight(bool bOn);                  // 成环被拒时红框闪一下（FlowCanvas 用 QTimer 800ms 后关掉）
+    // 20260907 ZJH 修复轮 1（I2/M9）：主题换了要重算字体与省略后的文字，不能只靠 QGraphicsItem::update()——
+    // 那只重画不重排版，换主题后字号/字族变了，缓存下来的省略结果就按旧字体算，宽的字会溢出卡片。
+    // FlowCanvas::repaintTheme() 对每个 NodeItem 调它，其余图元仍走普通 update()
+    void    refreshTheme();
     PortItem* inputPort() const { return m_pPortIn; }
     PortItem* outputPort() const { return m_pPortOut; }
 
@@ -86,6 +91,11 @@ protected:
     void     mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) override;
 
 private:
+    // 20260907 ZJH 修复轮 1（M9）：重算字体与三段省略后的文字并 update()。原来 paint() 每帧都新建两个 QFont、
+    // 一个 QFontMetricsF 再跑三次 elidedText，设计 §11 的上百节点 × 20 fps 下这是纯浪费。改成只在
+    // 内容真的变了（构造 / 改名 / setBrief 内容变化 / 换主题）时算一次，paint 只管画现成的字符串
+    void      rebuildTextCache();
+
     QString   m_strName;                        // 节点名（模型里的唯一键，也是标题条显示的文字）
     QString   m_strType;                        // 算子类型名，用来查 ToolCatalog 拿类别色
     QString   m_strLine1;                       // 体内第一行：未跑 / OK / NG / 超时
@@ -94,6 +104,13 @@ private:
     bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）
     PortItem* m_pPortIn = nullptr;              // 左侧输入端口，构造时 new 成子图元，随本项一起析构
     PortItem* m_pPortOut = nullptr;             // 右侧输出端口，同上
+    // 20260907 ZJH 以下五个是 rebuildTextCache() 的产物，paint() 只读不算：两个字体对象与三段已经按卡片
+    // 可用宽度省略好的文字（标题中间省略，体内两行右侧省略）。m_strLine2Shown 为空表示"未跑"、第二行不画
+    QFont     m_fontTitle;                      // 标题条字体（加粗，正文字号）
+    QFont     m_fontBody;                       // 体内两行字体（比正文小 1pt，下限 7）
+    QString   m_strTitleShown;                  // 省略后的标题文字
+    QString   m_strLine1Shown;                  // 省略后的第一行
+    QString   m_strLine2Shown;                  // 省略后的第二行（未跑时为空）
 };
 
 }

@@ -167,6 +167,17 @@ bool FlowCanvasModel::disconnect(const QString& strFrom, const QString& strTo) {
     return false;   // 20260907 ZJH 没有这条边：不当异常，调用方（画布对着一根线做删除手势）按返回值自行决定是否提示
 }
 
+bool FlowCanvasModel::setNodeParams(const QString& strName, const abi::ParamSet& params) {
+    vision::FlowNode* pNode = m_flow.node(strName);
+    if (!pNode) return false;   // 20260907 ZJH 节点不存在：不当异常，调用方按返回值决定要不要提示
+    // 20260907 ZJH 逐键覆盖：只更新 params 里出现过的键，目标节点原有的其它键（含未知键）原样保留。
+    // 整份 pNode->params = params 会把它们一起丢掉，那在"粘贴参数到同类型但版本略不同的节点"时就是丢配置
+    for (const QString& strKey : params.keys()) {
+        pNode->params.set(strKey, params.value(strKey));
+    }
+    return true;
+}
+
 void FlowCanvasModel::moveNode(const QString& strName, double dX, double dY) {
     vision::FlowNode* pNode = m_flow.node(strName);
     if (!pNode) return;   // 20260907 ZJH 节点不存在：安静忽略——正常拖拽路径下落点节点必然存在，这里只是防御

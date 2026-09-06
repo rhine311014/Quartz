@@ -68,3 +68,34 @@ TEST_CASE("FlowCanvasModel: 无坐标方案自动分层布局，X 随拓扑深�
     CHECK(g.node(QStringLiteral("B"))->dPosY != g.node(QStringLiteral("D"))->dPosY);   // 同层纵向错开
     CHECK_FALSE(m.dirty());   // 自动布局写回坐标属于载入整理，不算用户改动
 }
+// 20260907 ZJH 修复轮 1（I3）：setNodeParams 是画布「粘贴参数」的唯一写入口，替掉原来 const_cast 掉 flow()
+// 的 const 直接写模型那条旁路。钉住三件事：存在的节点逐键写入且草稿变脏；不存在的节点返回 false 且一个字节都不动；
+// 逐键覆盖不抹掉目标节点原有的其它键（"粘到同类型但版本略不同的节点"时不能丢配置）
+TEST_CASE("FlowCanvasModel: setNodeParams 逐键写入草稿，节点不存在则拒绝且不置脏") {
+    Flow f;
+    FlowCanvasModel m;
+    m.load(f, registry());
+    const QString strName = m.addNode(QStringLiteral("Template"), QStringLiteral("模板"), 10, 20);
+    m.markApplied();                       // 把"刚拖进来的这个节点"设成基线，后面的脏只可能来自 setNodeParams
+    REQUIRE_FALSE(m.dirty());
+    // 20260907 ZJH 先塞一个只有本节点有的键，验证下面的逐键覆盖不会把它冲掉
+    quartz::abi::ParamSet only;
+    only.set(QStringLiteral("仅此节点"), 7);
+    REQUIRE(m.setNodeParams(strName, only));
+    m.markApplied();
+
+    quartz::abi::ParamSet src;
+    src.set(QStringLiteral("阈值"), 128);
+    src.set(QStringLiteral("名字"), QStringLiteral("甲"));
+    REQUIRE(m.setNodeParams(strName, src));
+    const FlowNode* pNode = m.flow().node(strName);
+    REQUIRE(pNode != nullptr);
+    CHECK(pNode->params.value(QStringLiteral("阈值")).toInt() == 128);
+    CHECK(pNode->params.value(QStringLiteral("名字")).toString() == QStringLiteral("甲"));
+    CHECK(pNode->params.value(QStringLiteral("仅此节点")).toInt() == 7);   // 逐键覆盖，原有键保留
+    CHECK(m.dirty());                      // 参数进了草稿，脏检查必须看得见
+
+    m.markApplied();
+    CHECK_FALSE(m.setNodeParams(QStringLiteral("根本没有这个节点"), src));
+    CHECK_FALSE(m.dirty());                // 拒绝路径：草稿一字未改
+}
