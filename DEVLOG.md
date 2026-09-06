@@ -2,6 +2,12 @@
 
 ## [2026-09-06]
 
+### 23:15 - U1 现代界面设计定稿
+- **修改文件**: `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`
+- **修改类型**: 新增
+- **修改内容**: 用户提出界面偏向现代风格（参考基恩士 CV-X 与 LabVIEW）、深浅主题、先中文、算子参数要能改、要有流程图。四条终端决策 + 三屏浏览器样稿点选：运行画面 A 布局 + 左侧状态栏、编辑器 E1（画布为主、图像预览底部可拉高）、节点 N1（卡片、类别着色、贝塞尔）、深色缺省、运行画面独立全屏与编辑器另开窗口、「参数无法修改」定性为入口问题。设计：令牌驱动的主题引擎（QSS + QPalette + 自绘控件订阅）、`RunWindow` 五区布局（判定块 ≥72pt、五列检查项、右栏页签 判定/统计/参数）、`EditorWindow`（ToolBox / FlowCanvas / PropertyPanel / PreviewStrip）、`Solution::replaceFlow` 拓扑修改与「应用到运行」停机重建、UI 侧 `ToolCatalog`（13 个类型名按插件 `staticTypeName()` 核对）。分 U1-a 主题与运行画面、U1-b 编辑器两个计划；S3 通信顺延
+- **关联功能**: U1 界面重构
+
 ### 01:00 - T1 终审修复波：GeoCalc NaN 叠加守卫、OCR 默认对齐读码、参数不变量测试与文档校正
 - **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/tests/TestGeoCalc.cpp`, `src/06检测工具/16OCR/OcrParams.h`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/tests/TestOcr.cpp`, `src/06检测工具/14一维码/BarCodeTool.cpp`, `src/tests/TestBarCode.cpp`, `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`, `src/06检测工具/12拟合直线/Plugin.cpp`, `src/tests/TestParamSpecInvariants.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-04-quartz-t1-tool-library-design.md`, `docs/验收记录-T1.md`
 - **修改类型**: 修改/新增
