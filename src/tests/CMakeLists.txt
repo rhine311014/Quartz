@@ -65,6 +65,8 @@ add_executable(quartz_tests
     TestCheckItemRows.cpp
     # 20260907 ZJH U1-b Task 1：Solution::replaceFlow 整段替换工位流程——校验通过才替换/置脏/回调，无效流程原方案不变
     TestSolutionReplaceFlow.cpp
+    # 20260907 ZJH U1-b Task 2：FlowCanvasModel 纯模型——去重命名/缺省参数/成环拒绝/删节点连带删边/自动布局
+    TestFlowCanvasModel.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起

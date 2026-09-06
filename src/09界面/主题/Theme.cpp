@@ -48,6 +48,7 @@ ThemeTokens darkTokens() {
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
+    t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260906 ZJH nRadiusPx/nSpacingPx/nFontPt/nTitleFontPt/nVerdictFontPt/strFontFamily 不赋值：
     // 两套主题这些尺寸字段本就同值（设计 §4：深浅只换颜色不换尺寸），用结构体默认成员初始值即可
     return t;
@@ -74,6 +75,7 @@ ThemeTokens lightTokens() {
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#2A2F3A"));
+    t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
     return t;
 }
 
@@ -134,9 +136,9 @@ void Theme::apply(ThemeKind kind) {
         pal.setColor(QPalette::Highlight, m_tokens.colorPrimary);
         // 20260907 ZJH T5 终审 I1：原 m_tokens.colorText 在浅色主题下是近黑字（约 #1C2230），压在 colorPrimary
         // 这块中等亮度蓝底（两套主题同值 #2B5FA8）上对比度约 2.4:1，选中行文字几乎读不出来。两套主题选中底色
-        // 相同、令牌表没有专门配一个"主色底专用文字色"字段，白色是唯一在深浅两套主题下都读得清的写法——
-        // 同 QTabBar::tab:selected（本文件 :313 一带）与 RailBar.cpp 告警行白字同一条道理
-        pal.setColor(QPalette::HighlightedText, QColor(Qt::white));
+        // 相同，白色是唯一在深浅两套主题下都读得清的写法——同 QTabBar::tab:selected（本文件靠下一带）与
+        // RailBar.cpp 告警行白字同一条道理。U1-b Task 2：这三处字面量收拢进 colorOnAccent 令牌，改引它
+        pal.setColor(QPalette::HighlightedText, m_tokens.colorOnAccent);
         pal.setColor(QPalette::ToolTipBase, m_tokens.colorPanel);
         pal.setColor(QPalette::ToolTipText, m_tokens.colorText);
         pal.setColor(QPalette::PlaceholderText, m_tokens.colorTextDim);
@@ -292,8 +294,8 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name()).arg(t.colorPrimary.name());
 
-    // ---- QTabWidget/QTabBar：未选中用面板色、选中用主色底；主色两套主题同值，白字是唯一能保证两套主题下
-    // 都读得清的选择（不是遗漏令牌，是有意的固定字面量——见下方注释），圆角只留上沿贴合"贴纸"观感 ----
+    // ---- QTabWidget/QTabBar：未选中用面板色、选中用主色底；主色两套主题同值，选中态文字用 colorOnAccent
+    // （彩底之上的文字色，两套都白，U1-b Task 2 收拢进令牌表），圆角只留上沿贴合"贴纸"观感 ----
     str += QStringLiteral(
         "QTabWidget::pane {"
         "  background-color: %1;"
@@ -310,17 +312,18 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  padding: %5px %6px;"
         "}"
         "QTabBar::tab:selected {"
-        // 20260906 ZJH 白字是刻意的固定字面量，不是漏填令牌：colorPrimary 深浅两套主题取值相同（设计 §4），
-        // 选中态背景在深/浅主题下都是同一块中等亮度蓝，令牌表里没有"主色底专用文字色"这个字段，
-        // 白色是唯一能在两套主题下都保证可读的写法；brief Step 2 对这一格明确写的就是"主色底白字"
+        // 20260907 ZJH U1-b Task 2：原来这格是刻意写死的 "color: white" 字面量（colorPrimary 深浅两套主题
+        // 取值相同、选中态背景两套主题都是同一块中等亮度蓝，此前令牌表没有"主色底专用文字色"字段）。
+        // 现在改引 colorOnAccent（%9），视觉结果不变（两套令牌都是 #FFFFFF），只是把字面量收拢进令牌表
         "  background-color: %7;"
-        "  color: white;"
+        "  color: %9;"
         "}"
         "QTabBar::tab:!selected:hover {"
         "  border: 1px solid %8;"
         "}"
     ).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(t.nRadiusPx).arg(t.colorText.name())
-     .arg(t.nSpacingPx / 2).arg(t.nSpacingPx).arg(t.colorPrimary.name()).arg(t.colorAccent.name());
+     .arg(t.nSpacingPx / 2).arg(t.nSpacingPx).arg(t.colorPrimary.name()).arg(t.colorAccent.name())
+     .arg(t.colorOnAccent.name());
 
     // ---- QTableWidget/QTreeWidget/QListWidget + 表头：面板底、网格线用边框色、选中用主色、表头加粗 ----
     str += QStringLiteral(
@@ -331,11 +334,11 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  gridline-color: %3;"
         "}"
         // 20260907 ZJH T5 终审 I1 双保险：QPalette::HighlightedText 只覆盖原生绘制路径，QSS 的
-        // color 属性优先级更高——不少这些控件的选中态实际吃的是这条规则而不是 QPalette，两处都要改白字，
-        // 少一处就会出现"改了调色板、某个表格选中行字色却纹丝不动"的半修状态
+        // color 属性优先级更高——不少这些控件的选中态实际吃的是这条规则而不是 QPalette，两处都要改，
+        // 少一处就会出现"改了调色板、某个表格选中行字色却纹丝不动"的半修状态。U1-b Task 2：字面量改引 colorOnAccent（%6）
         "QTableWidget::item:selected, QTreeWidget::item:selected, QListWidget::item:selected {"
         "  background-color: %4;"
-        "  color: white;"
+        "  color: %6;"
         "}"
         "QHeaderView::section {"
         "  background-color: %1;"
@@ -345,7 +348,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  font-weight: bold;"
         "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
-     .arg(t.colorPrimary.name()).arg(t.nSpacingPx / 2);
+     .arg(t.colorPrimary.name()).arg(t.nSpacingPx / 2).arg(t.colorOnAccent.name());
 
     // ---- QScrollBar：细窄、把手用边框色描边、无箭头（add/sub-line 高宽清零 + 背景透明） ----
     str += QStringLiteral(

@@ -85,10 +85,10 @@ void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString
     // 20260907 ZJH T5（A）：告警圆点同步给 colorNg——与红底白字同一个语义，文本去掉「● 」前缀
     pItem->setIcon(dotIcon(Theme::instance().tokens().colorNg));
     pItem->setText(QStringLiteral("%1  !").arg(strStation));
-    // 20260907 ZJH 白字是刻意的固定字面量，不是漏填令牌：红底之上要保证两套主题都读得清，令牌表里没有
-    // "危险底专用文字色"这个字段，白色是唯一在深浅两套 colorNg 上都可读的写法——同 Theme.cpp 里
-    // QTabBar::tab:selected 白字那处注释的同一条道理（主色/危险色底都不专门配一个文字色令牌）
-    pItem->setForeground(Qt::white);
+    // 20260907 ZJH U1-b Task 2：红底之上要保证两套主题都读得清，原来这里是刻意写死的白字面量，
+    // 现在改引 colorOnAccent——同 Theme.cpp 里 QTabBar::tab:selected 那处收拢的是同一个令牌，
+    // 两套主题取值都还是 #FFFFFF，视觉不变
+    pItem->setForeground(Theme::instance().tokens().colorOnAccent);
     pItem->setBackground(Theme::instance().tokens().colorNg);   // 红改令牌：原写死 QColor(200,0,0)
     pItem->setToolTip(strText);   // 20260905 ZJH tooltip 给出告警原因原文（"相机 X 离线（重连中，第 N 次）"这类），不是重复"!"
 }

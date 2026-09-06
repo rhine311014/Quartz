@@ -32,6 +32,9 @@ TEST_CASE("两套令牌完整且互不相同") {
     CHECK(d.colorBg != l.colorBg);
     CHECK(d.colorText != l.colorText);
     CHECK(d.colorPrimary == l.colorPrimary);   // 主色两套同值（设计 §4）
+    // 20260907 ZJH U1-b Task 2：colorOnAccent（彩底之上的文字色）两套都是纯白，收拢 QTabBar/表格选中行与
+    // VerdictBlock/RailBar 告警行原来各自写的 Qt::white 字面量
+    CHECK(darkTokens().colorOnAccent.isValid()); CHECK(lightTokens().colorOnAccent == QColor(QStringLiteral("#FFFFFF")));
     // 20260906 ZJH 深色底必须真的暗、浅色底必须真的亮：靠亮度而不是靠名字
     CHECK(d.colorBg.lightness() < 80);
     CHECK(l.colorBg.lightness() > 200);

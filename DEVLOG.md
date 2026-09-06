@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 05:09 - FlowCanvasModel 画布纯模型与 colorOnAccent 令牌（U1-b Task 2）
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h`（新增）, `src/09界面/编辑器/FlowCanvasModel.cpp`（新增）, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/09界面/运行画面/VerdictBlock.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestFlowCanvasModel.cpp`（新增）, `src/tests/TestTheme.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 + 修改
+- **修改内容**: 新增流程编辑器画布的纯模型 `quartz::ui::FlowCanvasModel`（不依赖 QGraphicsScene，可离屏测）：`load` 载入草稿并记基线，节点数≥2 且全部坐标为 (0,0) 时先 `autoLayout()` 再记基线；`addNode` 名字用显示名去重（已占用依次追加" 2"/" 3"…），参数按 `ToolRegistry::paramSpecs(type)` 缺省值预填（`Button` 类型跳过）；`removeNode`/`renameNode`/`disconnect`/`moveNode` 各自处理"对象不存在"的安静失败或拒绝；`connect` 拒绝自环/重复连线，成环时（试加边后 `Flow::topoOrder` 节点数对不上）撤回该边并用模型自己独立复刻的 Kahn 剪枝（反复摘入度为 0 的节点，剩下的就是环上及其下游）算出 `pCycleNodes`——不解析 `topoOrder` 失败时的错误文案，也不用"全部节点减拓扑序"这个在成环时恒等于全部节点的错误算法；`autoLayout` 按拓扑深度分层（`depth=前驱 depth 最大值+1`，`dPosX=40+depth*200`，同层按拓扑序编 row，`dPosY=40+row*120`）；`dirty()` 用 `Flow::toJson()` 深比较，核实其确实序列化了 `pos.x/y`，坐标变化能被正确捕捉，未需要额外维护一份坐标基线。`ThemeTokens` 加 `colorOnAccent`（彩底之上的文字色，两套主题都 `#FFFFFF`），收拢 `Theme.cpp`（`QPalette::HighlightedText`、QSS 里 `QTabBar::tab:selected` 与三个 `::item:selected` 选择器新增 `%9`/`%6` 占位）、`VerdictBlock.cpp`（大字+小字两处）、`RailBar.cpp`（告警行）合计 6 处原来各自写的 `Qt::white`/`color: white` 字面量，视觉结果不变。TDD：先加三条 `FlowCanvasModel` 用例与 `TestTheme` 两条 `colorOnAccent` 断言，编译失败于 `TestFlowCanvasModel.cpp(3,10): error C1083` 缺 `FlowCanvasModel.h`、`TestTheme.cpp(37)` 两处 `error C2039` 缺 `colorOnAccent`（RED）；实现后全部转绿。**验证**：`cmake --build --preset debug` 零警告零错误；`quartz_tests.exe` **198 passed + 1 skipped**（较基线 195 净增 3 用例），2613 断言全过（含新增 33 项 `FlowCanvasModel` 断言与 2 项 `colorOnAccent` 断言逐条核对）；无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`；GUI 冒烟 12 秒（`recipes/default.json`），`stillRunningAfter12s=True`（非自崩），`quartz.log` 新增 31 行均为 `[INFO]`/`[WARN]`（既有的示例图片尺寸不符警告，与本次改动无关）、零 `[ERROR]`，`logs/crash/` 全程无新目录。
+- **关联功能**: U1-b 流程编辑器 Task 2（画布纯模型层，供 Task 3 `FlowCanvas` 场景层消费；`colorOnAccent` 收拢 U1-a 终审遗留的白字字面量）
+
 ### 04:50 - Solution::replaceFlow 整段替换工位流程（U1-b Task 1）
 - **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/tests/TestSolutionReplaceFlow.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

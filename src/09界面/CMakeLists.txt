@@ -37,6 +37,9 @@ add_library(quartz_ui STATIC
     主题/Theme.cpp
     主题/ToolCatalog.h
     主题/ToolCatalog.cpp
+    # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
+    编辑器/FlowCanvasModel.h
+    编辑器/FlowCanvasModel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)

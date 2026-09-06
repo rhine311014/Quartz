@@ -14,6 +14,10 @@ struct ThemeTokens {
     QColor colorBg, colorPanel, colorBorder, colorText, colorTextDim;
     QColor colorPrimary, colorAccent;
     QColor colorOk, colorNg, colorMissing, colorSelected;
+    // 20260907 ZJH U1-b Task 2（U1-a 终审建议 2）：彩底（主色/OK/NG 等饱和色块）之上的文字色，两套主题都是纯白——
+    // colorText 是"在 colorBg/colorPanel 这类中性背景上保证可读"设计的，压在饱和彩色块上对比度不够。
+    // 收拢原来 Theme.cpp/VerdictBlock.cpp/RailBar.cpp 三处各自写的 Qt::white / "color: white" 字面量，改统一引用本字段
+    QColor colorOnAccent;
     QColor colorNodeAcquire, colorNodeLocate, colorNodeMeasure, colorNodeCode, colorNodeJudge, colorNodeOther;
     QColor colorImageBg;          // 图像视图底色（深色纯黑、浅色深灰，图像区永远是暗的）
     int    nRadiusPx = 6;

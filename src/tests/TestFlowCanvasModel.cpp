@@ -1,0 +1,70 @@
+// 20260907 ZJH 画布模型（设计 §9）：拖入去重命名与缺省参数；连线写边；成环拒绝且不写入并给出环上节点；删节点连带删边；坐标写回；自动布局 X 单调
+#include <doctest/doctest.h>
+#include "FlowCanvasModel.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include <QCoreApplication>
+using namespace quartz::ui;
+using namespace quartz::vision;
+namespace {
+ToolRegistry& registry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { PluginHost host; host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry); s_bLoaded = true; }
+    return s_registry;
+}
+}
+TEST_CASE("FlowCanvasModel: 拖入节点名字去重、参数取规格缺省、坐标写回") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    CHECK(m.addNode(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), 10, 20) == QStringLiteral("形状匹配"));
+    CHECK(m.addNode(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), 30, 40) == QStringLiteral("形状匹配 2"));
+    CHECK(m.addNode(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), 50, 60) == QStringLiteral("形状匹配 3"));
+    const FlowNode* p = m.flow().node(QStringLiteral("形状匹配 2"));
+    REQUIRE(p);
+    CHECK(p->strType == QStringLiteral("ShapeMatch"));
+    CHECK(p->dPosX == doctest::Approx(30)); CHECK(p->dPosY == doctest::Approx(40));
+    CHECK(p->params.contains(QStringLiteral("minScore")));   // 规格缺省值已填入
+    m.moveNode(QStringLiteral("形状匹配 2"), 100, 200);
+    CHECK(m.flow().node(QStringLiteral("形状匹配 2"))->dPosX == doctest::Approx(100));
+    CHECK(m.dirty());
+    m.markApplied();
+    CHECK_FALSE(m.dirty());
+}
+TEST_CASE("FlowCanvasModel: 连线写边、成环拒绝并给出环上节点、删节点连带删边") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString a = m.addNode(QStringLiteral("ImageSource"), QStringLiteral("图像源"), 0, 0);
+    const QString b = m.addNode(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), 0, 0);
+    const QString c = m.addNode(QStringLiteral("Judge"), QStringLiteral("判定"), 0, 0);
+    QString strErr;
+    REQUIRE(m.connect(a, b, &strErr));
+    REQUIRE(m.connect(b, c, &strErr));
+    CHECK(m.flow().edges.size() == 2);
+    CHECK_FALSE(m.connect(b, b, &strErr));            // 自环
+    CHECK_FALSE(m.connect(a, b, &strErr));            // 重复
+    QStringList lstCycle;
+    CHECK_FALSE(m.connect(c, a, &strErr, &lstCycle)); // 成环
+    CHECK(m.flow().edges.size() == 2);                // 未写入
+    CHECK(lstCycle.contains(a)); CHECK(lstCycle.contains(b)); CHECK(lstCycle.contains(c));
+    REQUIRE(m.removeNode(b));
+    CHECK(m.flow().edges.isEmpty());                  // 两条边都挂在 b 上
+    CHECK(m.flow().nodes.size() == 2);
+    CHECK(m.renameNode(a, c, &strErr) == false);      // 重名拒绝
+    REQUIRE(m.connect(a, c, &strErr));
+    REQUIRE(m.renameNode(a, QStringLiteral("相机"), &strErr));
+    CHECK(m.flow().edges[0].strFrom == QStringLiteral("相机"));
+}
+TEST_CASE("FlowCanvasModel: 无坐标方案自动分层布局，X 随拓扑深度单调递增") {
+    Flow f;
+    for (const char* sz : {"A", "B", "C", "D"}) { FlowNode n; n.strName = QString::fromUtf8(sz); n.strType = QStringLiteral("Template"); f.nodes.push_back(n); }
+    f.edges = {{QStringLiteral("A"), QStringLiteral("B")}, {QStringLiteral("B"), QStringLiteral("C")}, {QStringLiteral("A"), QStringLiteral("D")}};
+    FlowCanvasModel m;
+    m.load(f, registry());
+    const Flow& g = m.flow();
+    CHECK(g.node(QStringLiteral("A"))->dPosX < g.node(QStringLiteral("B"))->dPosX);
+    CHECK(g.node(QStringLiteral("B"))->dPosX < g.node(QStringLiteral("C"))->dPosX);
+    CHECK(g.node(QStringLiteral("A"))->dPosX < g.node(QStringLiteral("D"))->dPosX);
+    CHECK(g.node(QStringLiteral("B"))->dPosY != g.node(QStringLiteral("D"))->dPosY);   // 同层纵向错开
+    CHECK_FALSE(m.dirty());   // 自动布局写回坐标属于载入整理，不算用户改动
+}

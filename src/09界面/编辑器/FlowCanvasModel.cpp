@@ -1,0 +1,212 @@
+#include "FlowCanvasModel.h"
+#include <QMap>
+#include <algorithm>
+
+namespace quartz::ui {
+namespace {
+
+// 20260907 ZJH connect() 成环时定位高亮节点用：不解析 Flow::topoOrder 失败时 pErr 里那句给人看的中文提示
+// （那是文案，不是稳定的数据接口），也不能用"节点总数减去 topoOrder 的返回值"去反推——topoOrder 一旦成环
+// 就直接返回空列表（Flow.cpp:152），减出来恒等于全部节点，图里若还有节点既不在环上、也不是环的下游，
+// 这个算法会把它们也错误地标红。这里自己独立复刻一遍 Kahn 剪枝：反复摘掉入度为 0 的节点及其出边，
+// 摘不掉、最后仍然大于 0 的入度就是环上及其下游——与 topoOrder 内部算法同源但各自独立计算，互不依赖
+QStringList kahnRemainder(const vision::Flow& flow) {
+    QMap<QString, int> mapIndegree;          // 每个节点当前剩余入度，初始为 0
+    QMap<QString, QStringList> mapSucc;      // 每个节点的直接后继列表，用于剥离节点时联动递减后继的入度
+    for (const vision::FlowNode& n : flow.nodes) {
+        mapIndegree[n.strName] = 0;          // 20260907 ZJH 先把所有节点登记进表，哪怕暂时没有边指向它
+        mapSucc[n.strName] = QStringList();
+    }
+    for (const vision::FlowEdge& e : flow.edges) {
+        if (!mapIndegree.contains(e.strFrom) || !mapIndegree.contains(e.strTo)) continue;   // 悬空边不是本函数职责，跳过
+        ++mapIndegree[e.strTo];              // 每条边给终点的入度加一
+        mapSucc[e.strFrom] << e.strTo;
+    }
+    QStringList lstReady;                    // 兼当 BFS 队列：用下标当读指针往后扫，新解锁的节点直接追加到末尾
+    for (auto it = mapIndegree.constBegin(); it != mapIndegree.constEnd(); ++it) {
+        if (it.value() == 0) lstReady << it.key();   // 入度为 0：暂时没有未处理的前驱，可以第一批摘掉
+    }
+    for (int i = 0; i < lstReady.size(); ++i) {       // lstReady 会在循环体内被追加元素，size() 每次都重新求值
+        for (const QString& strNext : mapSucc.value(lstReady[i])) {
+            if (--mapIndegree[strNext] == 0) lstReady << strNext;   // 这个后继的最后一个前驱也被摘掉了，轮到它入队
+        }
+    }
+    QStringList lstRemain;                   // 摘不掉的节点：入度终值仍然 > 0，说明它在环上或者只能靠环上节点喂给它入边
+    for (auto it = mapIndegree.constBegin(); it != mapIndegree.constEnd(); ++it) {
+        if (it.value() > 0) lstRemain << it.key();
+    }
+    return lstRemain;
+}
+
+}   // namespace
+
+void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry& registry) {
+    m_flow = flow;          // 20260907 ZJH 值拷贝：编辑器改的是这一份草稿，不会牵动调用方传进来的原始 Flow
+    m_pRegistry = &registry;   // 不持有所有权，只借用来查 paramSpecs()/has()，调用方须保证其生命周期覆盖本对象
+    // 20260907 ZJH 判断"所有节点都没坐标"：节点数 < 2 时直接判 false（摆不出"层"的概念，没有自动布局的必要），
+    // 否则默认成立，只要发现任意一个节点坐标不是 (0,0) 就推翻它——旧方案里哪怕只有一个节点手动摆过位置，
+    // 也不该覆盖用户已经排过的布局
+    bool bAllZero = m_flow.nodes.size() >= 2;
+    for (const vision::FlowNode& n : m_flow.nodes) {
+        if (n.dPosX != 0.0 || n.dPosY != 0.0) { bAllZero = false; break; }
+    }
+    if (bAllZero) autoLayout();   // 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
+    m_baseline = m_flow.toJson();   // 20260907 ZJH 布局落定之后才记基线：自动布局产生的坐标变化属于"载入整理"，不算用户已经改过草稿
+}
+
+const vision::Flow& FlowCanvasModel::flow() const {
+    return m_flow;   // 20260907 ZJH 只读引用：场景层拿它渲染节点/连线，不经由本类不能改内容
+}
+
+bool FlowCanvasModel::dirty() const {
+    // 20260907 ZJH toJson() 深比较：节点/边/参数/坐标全部序列化成 JSON 再逐字段比对，任何一处不同都算脏
+    // （已核实 Flow::toJson 把 dPosX/dPosY 写进了 "pos" 字段，moveNode 单独改坐标也会被这里捕捉到）
+    return m_flow.toJson() != m_baseline;
+}
+
+void FlowCanvasModel::markApplied() {
+    m_baseline = m_flow.toJson();   // 20260907 ZJH 应用成功后把当前草稿设为新基线，dirty() 从这一刻起重新从"干净"算起
+}
+
+QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
+    QString strName = strDisplay;   // 20260907 ZJH 先假设显示名可以直接当节点名用
+    // 20260907 ZJH 去重命名：从 2 开始试 "strDisplay 2"、"strDisplay 3"……直到 m_flow 里找不到同名节点为止；
+    // node() 返回空指针即为空位，循环条件本身就是"还占用着"，找到空位就退出、不递增 nSuffix
+    for (int nSuffix = 2; m_flow.node(strName) != nullptr; ++nSuffix) {
+        strName = QStringLiteral("%1 %2").arg(strDisplay).arg(nSuffix);
+    }
+    vision::FlowNode node;   // 20260907 ZJH 待插入的新节点，字段逐个填齐再一次性 push_back
+    node.strName = strName;   // 去重后的真实节点名，也是返回值
+    node.strType = strType;   // 算子类型名，决定后面去哪张 paramSpecs 表要缺省值
+    node.dPosX = dX;          // 画布上放下时的落点坐标，直接使用调用方传入值，不做任何吸附/取整
+    node.dPosY = dY;
+    // 20260907 ZJH 参数缺省值：只有 load() 真正传过注册表才会走这条路径；m_pRegistry 理论上不会是空
+    // （构造后必然先 load() 才能 addNode()），这里判空只是防御，避免脱离正常调用顺序时的空指针解引用
+    if (m_pRegistry) {
+        for (const abi::ParamSpec& spec : m_pRegistry->paramSpecs(strType)) {
+            if (spec.type == abi::ParamType::Button) continue;   // Button 是界面上一个可点的动作，不是参数值，不进 ParamSet
+            node.params.set(spec.strKey, spec.varDefault);       // 其余类型：键+规格缺省值原样写入，等价于"刚拖入还没改过任何参数"
+        }
+    }
+    m_flow.nodes.push_back(node);   // 20260907 ZJH 追加到草稿末尾，节点原有的相对顺序不受影响
+    return strName;                 // 20260907 ZJH 返回去重后的真实名字：调用方（画布）用它给图形项贴标签、后续按名字索引这个节点
+}
+
+bool FlowCanvasModel::removeNode(const QString& strName) {
+    int nIdx = -1;   // 20260907 ZJH 目标节点在 m_flow.nodes 里的下标，-1 表示还没找到
+    for (int i = 0; i < m_flow.nodes.size(); ++i) {
+        if (m_flow.nodes[i].strName == strName) { nIdx = i; break; }   // 名字唯一（validate 保证），找到第一个就是唯一一个
+    }
+    if (nIdx < 0) return false;   // 20260907 ZJH 节点不存在：不当异常处理，直接告知调用方"没删成"
+    m_flow.nodes.remove(nIdx);    // 删掉节点本体
+    // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
+    // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
+    for (int i = m_flow.edges.size() - 1; i >= 0; --i) {
+        if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
+    }
+    return true;
+}
+
+bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr) {
+    if (strNew.trimmed().isEmpty()) {   // 20260907 ZJH trimmed()：全是空白字符的"名字"等同于空名，一并拒绝
+        if (pErr) *pErr = QStringLiteral("节点名不能为空");
+        return false;
+    }
+    vision::FlowNode* pNode = m_flow.node(strOld);
+    if (!pNode) {   // 20260907 ZJH 要改名的节点本身都不存在，直接拒绝，不产生任何副作用
+        if (pErr) *pErr = QStringLiteral("节点 %1 不存在").arg(strOld);
+        return false;
+    }
+    if (strNew == strOld) return true;   // 20260907 ZJH 改成和原来一样的名字：视为无操作，直接成功，不算"和自己重名"
+    if (m_flow.node(strNew)) {           // 20260907 ZJH 目标名字已被另一个节点占用：拒绝，维持模型两条不变式之一（节点名唯一）
+        if (pErr) *pErr = QStringLiteral("节点名 %1 已存在").arg(strNew);
+        return false;
+    }
+    pNode->strName = strNew;   // 改节点自身的名字字段
+    // 20260907 ZJH 边跟着改名：所有以 strOld 为端点（无论作为起点还是终点）的边，端点字符串同步替换成 strNew，
+    // 否则边会变成指向一个不存在的旧名字，下一次 validate() 就会报"引用了不存在的节点"
+    for (vision::FlowEdge& e : m_flow.edges) {
+        if (e.strFrom == strOld) e.strFrom = strNew;
+        if (e.strTo == strOld) e.strTo = strNew;
+    }
+    return true;
+}
+
+bool FlowCanvasModel::connect(const QString& strFrom, const QString& strTo, QString* pErr, QStringList* pCycleNodes) {
+    if (strFrom == strTo) {   // 20260907 ZJH 自环：起点终点是同一个节点，任何 DAG 都不允许，最先判、成本最低
+        if (pErr) *pErr = QStringLiteral("节点 %1 自环").arg(strFrom);
+        return false;
+    }
+    for (const vision::FlowEdge& e : m_flow.edges) {
+        if (e.strFrom == strFrom && e.strTo == strTo) {   // 20260907 ZJH 完全相同方向、相同端点的边已经存在：拒绝重复连线
+            if (pErr) *pErr = QStringLiteral("已有这条连线");
+            return false;
+        }
+    }
+    // 20260907 ZJH 试加边：先把这条边真的推进草稿，再用现成的 Flow::topoOrder 在"包含了这条待定边"的全图上
+    // 跑一遍拓扑排序——比自己另写一套"局部可达性判断"更不容易出错，复用的是 validate() 也在用的同一套算法
+    m_flow.edges.push_back(vision::FlowEdge{strFrom, strTo});
+    QString strTopoErr;   // 20260907 ZJH 只是占位接走 topoOrder 的错误文案，本函数不使用它（环上节点集合另算，见 kahnRemainder）
+    const QStringList lstOrder = vision::Flow::topoOrder(m_flow, &strTopoErr);
+    if (lstOrder.size() != m_flow.nodes.size()) {   // 20260907 ZJH 拓扑序凑不齐全部节点：说明加了这条边之后图里出现了环
+        if (pCycleNodes) *pCycleNodes = kahnRemainder(m_flow);   // 调用方要看高亮集合才去算，省一次无谓计算
+        m_flow.edges.pop_back();   // 20260907 ZJH 撤回试加的边：调用方看到返回 false 时，草稿必须与调用前完全一致，不留半点痕迹
+        if (pErr) *pErr = QStringLiteral("连线会成环");
+        return false;
+    }
+    return true;   // 20260907 ZJH 没有成环：边已经在上面 push_back 时写入了，这里不需要再做任何事，直接保留
+}
+
+bool FlowCanvasModel::disconnect(const QString& strFrom, const QString& strTo) {
+    for (int i = 0; i < m_flow.edges.size(); ++i) {
+        if (m_flow.edges[i].strFrom == strFrom && m_flow.edges[i].strTo == strTo) {   // 精确匹配同一方向、同一对端点
+            m_flow.edges.remove(i);
+            return true;
+        }
+    }
+    return false;   // 20260907 ZJH 没有这条边：不当异常，调用方（画布对着一根线做删除手势）按返回值自行决定是否提示
+}
+
+void FlowCanvasModel::moveNode(const QString& strName, double dX, double dY) {
+    vision::FlowNode* pNode = m_flow.node(strName);
+    if (!pNode) return;   // 20260907 ZJH 节点不存在：安静忽略——正常拖拽路径下落点节点必然存在，这里只是防御
+    pNode->dPosX = dX;    // 20260907 ZJH 直接覆盖为画布当前坐标，不做吸附/取整/边界钳制（那是场景层的职责，不是模型的）
+    pNode->dPosY = dY;
+}
+
+void FlowCanvasModel::autoLayout() {
+    QString strErr;   // 20260907 ZJH 只用于接住 topoOrder 的错误文案，本函数成环时直接放弃排布，不展示这句文案
+    const QStringList lstOrder = vision::Flow::topoOrder(m_flow, &strErr);
+    if (lstOrder.size() != m_flow.nodes.size()) return;   // 20260907 ZJH 成环排不出"深度"这个概念：正常路径 connect() 已经挡住成环，这里只防御外部直接塞进来的非法 Flow
+    // 20260907 ZJH depth(n) = 所有前驱 depth 的最大值 + 1，无前驱为 0；按 lstOrder（拓扑序）顺序递推，
+    // 保证算到某个节点时它的每一个前驱都已经在前面处理过、mapDepth 里已经有值，不会读到空洞
+    QMap<QString, int> mapDepth;
+    for (const QString& strName : lstOrder) {
+        int nDepth = 0;   // 20260907 ZJH 没有前驱（源头节点）时保持 0
+        for (const QString& strPred : m_flow.predecessors(strName)) {
+            nDepth = std::max(nDepth, mapDepth.value(strPred, 0) + 1);   // 取所有前驱里最长的那条链
+        }
+        mapDepth[strName] = nDepth;
+    }
+    // 20260907 ZJH 同一 depth 内按 lstOrder 出现的先后编 row 号（0,1,2…），纵向错开摆放；mapNextRow 记录
+    // "这一层下一个可用的 row 是几"，每分配一个就自增，天然保证同层内 row 号互不相同
+    QMap<int, int> mapNextRow;
+    for (const QString& strName : lstOrder) {
+        const int nDepth = mapDepth.value(strName, 0);
+        const int nRow = mapNextRow.value(nDepth, 0);
+        mapNextRow[nDepth] = nRow + 1;
+        vision::FlowNode* pNode = m_flow.node(strName);
+        if (pNode) {   // 20260907 ZJH lstOrder 里的名字都来自 m_flow 本身，理论上 node() 必命中，判空只是防御
+            pNode->dPosX = 40.0 + nDepth * 200.0;   // 20260907 ZJH 简报给定公式：深度每加一层，横向右移 200px，起点留 40px 边距
+            pNode->dPosY = 40.0 + nRow * 120.0;     // 同层内每多一行，纵向下移 120px
+        }
+    }
+}
+
+bool FlowCanvasModel::validate(QString* pErr) const {
+    // 20260907 ZJH 转调 Flow::validate：m_pRegistry 非空时连类型是否已注册也一并查，为空时只查结构
+    // （名字非空、名字唯一、边端点存在、无自环、无环），语义与 Flow::validate 本身完全一致，不重复实现
+    return vision::Flow::validate(m_flow, m_pRegistry, pErr);
+}
+
+}

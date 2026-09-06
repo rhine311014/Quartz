@@ -65,9 +65,9 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
     // colorText 定义成"在 colorBg/colorPanel 这类中性背景上保证可读"），压在 colorOk/colorNg 这种饱和彩色块上
     // 对比度不够、字几乎融进底色里；固定白字是唯一在深浅两套主题、OK/NG 两种饱和色底上都读得清的写法，
     // 同 Theme.cpp 里 QTabBar::tab:selected 白字那处（主色底）与 RailBar.cpp 里 paintAlarm 白字那处（危险底）
-    // 同一条道理——彩色底之上，令牌表没有专门配一个"底色专用文字色"字段，白色是唯一稳妥选择
+    // 同一条道理——彩色底之上专用 colorOnAccent 令牌（U1-b Task 2 收拢，两套主题都是白，视觉不变）
     const bool bColoredBg = !m_bIdle && (m_verdict == Verdict::Ok || m_verdict == Verdict::Ng);
-    painter.setPen(bColoredBg ? QColor(Qt::white) : t.colorText);
+    painter.setPen(bColoredBg ? t.colorOnAccent : t.colorText);
     painter.setFont(QFont(t.strFontFamily, t.nVerdictFontPt, QFont::Black));
     painter.drawText(rcBig, Qt::AlignCenter, strBig);
 
@@ -83,7 +83,7 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
     // 20260907 ZJH T5 终审 I2：小字（件号/耗时）与大字同一条理由（:63-68 裁定 6 那段注释）——彩色底之上
     // colorText 对比度不够，NG 时件号恰恰是最需要读到的追溯数据，不能因为它只是"小字"就不修。bColoredBg
     // 复用上面已经算好的同一个布尔，两处判据必须是同一条，不能各自重算出可能不一致的结果
-    QColor colorSmall = bColoredBg ? QColor(Qt::white) : t.colorText;
+    QColor colorSmall = bColoredBg ? t.colorOnAccent : t.colorText;
     colorSmall.setAlpha(180);   // 20260907 ZJH 简报原话"colorText 半透明"：只调 alpha 通道，RGB 仍然来自令牌，没有新写一个颜色字面量
     painter.setPen(colorSmall);
     painter.setFont(QFont(t.strFontFamily, t.nFontPt));
