@@ -2,6 +2,12 @@
 
 ## [2026-09-06]
 
+### 23:20 - U1-a 主题与运行画面实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md`
+- **修改类型**: 新增
+- **修改内容**: 五个任务：主题引擎（令牌表、QSS 生成纯函数、QSettings 持久化，4 条用例）、工具目录与检查项行生成（纯数据，7 条用例）、共享控件（PropertyPanel 抽取含只读、VerdictBlock、CheckItemTable、TopBar、StatusFooter）、RunWindow 五区重组与主题接线（MainWindow 改名、去浮层、ROI 编辑与训练链迁 U1-b、两张截图入库）、收尾验收记录。界面类无自动化用例（S1-b 裁定 4），能抽的逻辑全抽成纯函数测
+- **关联功能**: U1-a
+
 ### 23:15 - U1 现代界面设计定稿
 - **修改文件**: `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`
 - **修改类型**: 新增
