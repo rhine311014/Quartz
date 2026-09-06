@@ -1,10 +1,10 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-06 23:28
-> 触发原因: U1 界面重构启动（S3 通信顺延）；会话常中断，定期刷新
+> 保存时间: 2026-09-07 00:40
+> 触发原因: U1-a 执行中（T1–T3 完成、T4 进行中）；会话常中断，定期刷新
 
 ## 1. 当前任务主题
-U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`；U1-a 计划 `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md` 执行中（台账 `.superpowers/sdd/2026-09-06-quartz-u1a-theme-runwindow/progress.md`）；U1-b 编辑器计划待写。S2 真机验证仍待相机接回；S3 通信顺延。
+U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`；U1-a 计划 `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md` 执行中（台账 `.superpowers/sdd/2026-09-06-quartz-u1a-theme-runwindow/progress.md`）：T1 主题引擎 ✅ e876b0c、T2 工具目录与检查项行 ✅ 6de399d、T3 五个共享控件 ✅ 5cf490b（三者评审均零 C/I）、T4 RunWindow 重组进行中、T5 收尾待做；用例 191 跑 + 1 skip；U1-b 编辑器计划待写。S2 真机验证仍待相机接回；S3 通信顺延。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
