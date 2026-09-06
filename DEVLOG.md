@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 07:22 - 工具箱/顶栏/预览条三件
+- **修改文件**: `src/09界面/编辑器/ToolBox.h`（新增）, `src/09界面/编辑器/ToolBox.cpp`（新增）, `src/09界面/编辑器/EditorToolBar.h`（新增）, `src/09界面/编辑器/EditorToolBar.cpp`（新增）, `src/09界面/编辑器/PreviewStrip.h`（新增）, `src/09界面/编辑器/PreviewStrip.cpp`（新增）, `src/09界面/运行画面/TriggerModeText.h`（新增）, `src/09界面/主题/DotIcon.h`（新增）, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestToolCatalog.cpp`
+- **修改类型**: 新增 + 重构抽取
+- **修改内容**: U1-b Task 4——流程编辑器三个周边控件 + 两处共用头抽取。`ToolBox : QWidget`（对外基类按简报 Produces 精确匹配，内部私有 `ToolBoxTree : QTreeWidget` 才重写 `mimeData()/startDrag()`，MIME 复用 `FlowCanvas::kMimeToolType`、`Qt::CopyAction`）：按 `ToolCatalog::all()` 分组（线性归类不假设目录连续分段），一级类别可折叠、二级 `dotIcon(categoryColor)+strDisplay+Qt::UserRole=strType`，Template 缺省隐藏（`setHiddenTypesShown`），搜索框大小写不敏感过滤、类别全空一并隐藏。`EditorToolBar : QWidget`（同 TopBar 风格与分层）：工位下拉（单工位禁用、首项显式补发 `stationChanged`，同 RailBar 既有约定）、「应用到运行」高亮（`setProperty("primary",...)+style()->unpolish/polish`，`Theme.cpp` 按钮段 `.arg()` 链尾追加 `%10=colorOnAccent`、复用既有 `%8=colorPrimary`，不改 `%1-%9` 原编号）、提示区 5 秒自清 `QTimer`。`PreviewStrip : QWidget`：内嵌独立 `HalconView`（`view()` 借给 `EditorWindow` 做 ROI/训练）、`showRecord` 先过滤后画、摘要用 `checkItemRows` 取该节点「名 实测 判定」`·` 连接（无检查项「—」）、确定/取消只转发信号不自调 `endRoiEdit`、冻结按钮直接对自己的 view 生效同时仍发 `freezeToggled`。两处抽取：`TriggerModeText.h`（原 `RunWindow.cpp` 内 `triggerModeCn`，入参改直收 `TriggerMode`）、`主题/DotIcon.h`（原 `RailBar.cpp` 文件内 `dotIcon()`，inline 头文件后缓存全程序共享供 `ToolBox` 复用），两处调用点等价性以 GUI 截图逐像素目视核对确认无变化。**偏离**：`EditorToolBar`「方案名 chip」按版面摆出但未加 setter——Produces 接口与 Task 5 消费清单均未列，Task 5 窗口标题已显示方案名，先占位留待以后需要时补。**验证**：`cmake --build --preset debug` 零警告；`quartz_tests.exe` 200 passed + 1 skipped（较基线 199+1 净增 1 用例），2623 断言全过；无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`；12 秒 GUI 冒烟（`recipes/default.json`）新增日志 31 行零 `[ERROR]`、`logs/crash/` 无新目录，DPI 感知截图（2422×1406）与入库 `u1a-run-dark.png` 逐区域目视比对左栏圆点与顶栏「工位1 · 连续」像素级未变；`.tmp_test/u1b-t4/` 一次性冒烟程序验证三个新控件独立渲染行为（分类/隐藏/过滤计数、primary 高亮、摘要格式化、冻结按钮态）均符合预期，任务结束已整目录删除、根 `CMakeLists.txt` 临时引用行已回退。
+- **关联功能**: U1-b 流程编辑器 Task 4（三控件供 Task 5 `EditorWindow` 组装消费；`ToolBox` 依赖 Task 3 `FlowCanvas::kMimeToolType`）
+
 ### 06:32 - 画布场景层：节点、连线、交互
 - **修改文件**: `src/09界面/编辑器/NodeItem.h`（新增）, `src/09界面/编辑器/NodeItem.cpp`（新增）, `src/09界面/编辑器/WireItem.h`（新增）, `src/09界面/编辑器/WireItem.cpp`（新增）, `src/09界面/编辑器/FlowCanvas.h`（新增）, `src/09界面/编辑器/FlowCanvas.cpp`（新增）, `src/09界面/CMakeLists.txt`
 - **修改类型**: 新增

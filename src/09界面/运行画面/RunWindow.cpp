@@ -1,6 +1,7 @@
 #include "RunWindow.h"
 #include "Logger.h"
 #include "Theme.h"
+#include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
 #include <QMessageBox>
@@ -11,23 +12,6 @@
 #include <algorithm>
 
 namespace quartz::ui {
-namespace {
-
-// 20260907 ZJH T5 终审 m1：触发模式中文映射，仅供 TopBar 工位 chip 展示。**不改** src/01视觉内核/Station.h/.cpp
-// 里的英文名——那是方案 JSON 的持久化字面量（trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自
-// 枚举，Station.cpp:75/28），改了英文名等于改了文件格式，旧方案文件会读不回来。triggerModeName() 只产出下面
-// 四种之一，兜底分支理论不会被走到，但字符串比较不像枚举 switch 有编译期穷尽检查，稳妥起见还是给一个不静默
-// 吞值的退路——未知值原样回退英文，好过显示一个更让人摸不着头脑的空字符串
-QString triggerModeCn(const char* pszMode) {
-    const QString strMode = QString::fromLatin1(pszMode);
-    if (strMode == QStringLiteral("Continuous")) return QStringLiteral("连续");
-    if (strMode == QStringLiteral("Hardware"))   return QStringLiteral("硬触发");
-    if (strMode == QStringLiteral("Software"))   return QStringLiteral("软触发");
-    if (strMode == QStringLiteral("Comm"))       return QStringLiteral("通信");
-    return strMode;   // 未知：原样回退英文，不猜一个可能更误导人的中文词
-}
-
-}   // namespace
 
 RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
                       const QVector<vision::PluginRecord>& records, const QString& strSolutionPath, QWidget* pParent)
@@ -308,9 +292,11 @@ void RunWindow::onStationSelected(const QString& strStation) {
         for (const vision::FlowNode& node : pStation->flow.nodes) lstNodeNames << node.strName;
         m_pRail->setNodeNames(strStation, lstNodeNames);
         // 20260907 ZJH U1-a Task 4：TopBar「工位」chip——与上面播种节点链同一处取 StationDef，顺手把触发模式
-        // 亮出来。20260907 ZJH T5 终审 m1：原样透出 Station.h 的英文名对操作员不友好，改用文件顶部 triggerModeCn()
-        // 转成中文再显示；Station.h/.cpp 本身的英文名不动（那是方案 JSON 的持久化字面量）
-        m_pTopBar->setStation(strStation, triggerModeCn(vision::triggerModeName(pStation->trigger)));
+        // 亮出来。20260907 ZJH T5 终审 m1：原样透出 Station.h 的英文名对操作员不友好，改用 triggerModeText()
+        // 转成中文再显示；Station.h/.cpp 本身的英文名不动（那是方案 JSON 的持久化字面量）。20260907 ZJH U1-b
+        // Task 4：triggerModeText() 抽成 TriggerModeText.h 共用头后直接收 TriggerMode 本身，不用再先调
+        // triggerModeName() 转一道
+        m_pTopBar->setStation(strStation, triggerModeText(pStation->trigger));
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在

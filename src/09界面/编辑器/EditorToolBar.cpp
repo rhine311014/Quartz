@@ -1,0 +1,146 @@
+#include "EditorToolBar.h"
+
+#include "Theme.h"
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QStyle>
+#include <QTimer>
+
+namespace quartz::ui {
+
+namespace {
+constexpr int kHintTimeoutMs = 5000;   // 20260907 ZJH 简报：提示区 5 秒自清
+}   // namespace
+
+EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
+    setFixedHeight(44);   // 20260907 ZJH 简报硬指标：与 TopBar 同高
+
+    auto* pLayout = new QHBoxLayout(this);
+    pLayout->setContentsMargins(12, 0, 12, 0);   // 同 TopBar：左右边距 12，固定高度不留竖直边距
+    pLayout->setSpacing(8);                       // 同 TopBar：间距 8
+
+    // ---- 左侧：产品名 + 方案名 chip + 工位下拉，贴左排列 ----
+    m_pTitle = new QLabel(QStringLiteral("Quartz 编辑器"), this);
+    m_pTitle->setObjectName(QStringLiteral("title"));   // 复用 Theme.cpp 的 QLabel#title 规则（字号/加粗），颜色本类再叠一层 colorAccent
+    pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+
+    m_pSolutionChip = new QLabel(QStringLiteral("方案 —"), this);   // 占位文案，理由见头文件成员注释
+    m_pSolutionChip->setObjectName(QStringLiteral("chip"));
+    // 20260907 ZJH 同 TopBar 三处 chip 的既有防御（TopBar.cpp 构造函数注释原文）：万一以后接上真实方案名，
+    // 字符串来自方案 JSON、不完全可控，强制 PlainText 防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML
+    m_pSolutionChip->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+
+    m_pStations = new QComboBox(this);
+    // 20260907 ZJH currentTextChanged 直连转发：setStations() 内部用 QSignalBlocker 包住 clear()/addItems()/
+    // setCurrentIndex()，重建过程中的这些程序化变化不会被这条连接误当成"用户选择"转发出去；用户真的手动
+    // 切换下拉项时才会经这条连接变成 stationChanged
+    connect(m_pStations, &QComboBox::currentTextChanged, this, &EditorToolBar::stationChanged);
+    pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
+
+    pLayout->addStretch(1);   // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
+
+    // ---- 右侧：四个动作按钮 + 提示区 ----
+    m_pBtnTrial = new QPushButton(QStringLiteral("试跑一帧"), this);
+    connect(m_pBtnTrial, &QPushButton::clicked, this, &EditorToolBar::trialRunClicked);
+    pLayout->addWidget(m_pBtnTrial, 0, Qt::AlignVCenter);
+
+    m_pBtnApply = new QPushButton(QStringLiteral("应用到运行"), this);
+    connect(m_pBtnApply, &QPushButton::clicked, this, &EditorToolBar::applyClicked);
+    pLayout->addWidget(m_pBtnApply, 0, Qt::AlignVCenter);
+
+    m_pBtnSave = new QPushButton(QStringLiteral("保存"), this);
+    connect(m_pBtnSave, &QPushButton::clicked, this, &EditorToolBar::saveClicked);
+    pLayout->addWidget(m_pBtnSave, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 「主题」按钮只转发 themeClicked，本类不认识 Theme::toggle()——是否真的切主题由 EditorWindow
+    // 接线决定，符合 TopBar::m_pBtnTheme 同一条分层原则（TopBar.cpp 构造函数注释原文）
+    m_pBtnTheme = new QPushButton(this);
+    connect(m_pBtnTheme, &QPushButton::clicked, this, &EditorToolBar::themeClicked);
+    pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);
+
+    m_pHint = new QLabel(this);
+    // 20260907 ZJH 提示文字来自校验失败原因/应用失败原因等，内容可能包含节点名/JSON 片段等不受控字符串，
+    // 同上防 HTML 误解析
+    m_pHint->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
+
+    m_pHintTimer = new QTimer(this);
+    m_pHintTimer->setSingleShot(true);
+    connect(m_pHintTimer, &QTimer::timeout, this, [this] {
+        m_pHint->clear();
+        m_bHintError = false;
+        refreshHintColor();
+    });
+
+    // 20260907 ZJH 三处依赖令牌的展示——标题色、提示文字的错误红、主题按钮的 ☾/☀ 字样——都不是纯 QSS
+    // 选择器能覆盖的（局部样式表/文字内容随 kind 变），必须显式订阅 Theme::changed 主动刷新，否则深浅切换
+    // 那一刻这三处会停在旧配色/旧文字上（同 TopBar 构造函数末尾的既有写法）
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        refreshTitleColor();
+        refreshHintColor();
+        refreshThemeGlyph();
+    });
+
+    // 20260907 ZJH 构造完立刻按当前令牌与缺省状态刷一遍，不等外部第一次调用——否则窗口一显示出来，标题是
+    // 没上色的默认字、主题按钮是空文字（同 TopBar 构造函数末尾的既有写法）
+    refreshTitleColor();
+    refreshHintColor();
+    refreshThemeGlyph();
+}
+
+void EditorToolBar::setStations(const QStringList& lstStations) {
+    const QSignalBlocker blocker(m_pStations);   // 程序化重建，不当"用户选择"处理
+    m_pStations->clear();
+    m_pStations->addItems(lstStations);
+    m_pStations->setEnabled(lstStations.size() > 1);   // 20260907 ZJH 简报：单工位时下拉禁用
+    if (lstStations.isEmpty()) return;                  // 没有工位可选：不发 stationChanged，同 RailBar::setStations 的既有约定
+    m_pStations->setCurrentIndex(0);
+    emit stationChanged(lstStations.first());           // 显式补发：blocker 挡住了 setCurrentIndex 触发的那一次
+}
+
+QString EditorToolBar::currentStation() const {
+    return m_pStations->currentText();
+}
+
+void EditorToolBar::setApplyPending(bool bPending) {
+    m_pBtnApply->setProperty("primary", bPending);
+    // 20260907 ZJH unpolish+polish 是 Qt 动态属性驱动 QSS 变化的标准写法：QSS 属性选择器（Theme.cpp
+    // buildStyleSheet 新增的 QPushButton[primary="true"]）只在控件"重新走一遍样式匹配"时才会生效，单纯
+    // setProperty 不会自动触发这一步。unpolish 先清掉旧样式缓存，polish 按新属性值重新套用，两步都要
+    m_pBtnApply->style()->unpolish(m_pBtnApply);
+    m_pBtnApply->style()->polish(m_pBtnApply);
+    m_pBtnApply->update();
+}
+
+void EditorToolBar::setHint(const QString& strText, bool bError) {
+    m_bHintError = bError;
+    m_pHint->setText(strText);
+    refreshHintColor();
+    // 20260907 ZJH 每次调用重置计时：连续两条提示之间不足 5 秒时，清空时间点相应往后推，符合"最近一条提示
+    // 5 秒后消失"的直觉，不会出现"第一条提示还没到 5 秒、第二条提示却先被第一条的计时器清掉"的错乱
+    m_pHintTimer->start(kHintTimeoutMs);
+}
+
+void EditorToolBar::refreshTitleColor() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorAccent.name()));
+}
+
+void EditorToolBar::refreshHintColor() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 20260907 ZJH 清空本地样式表回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 TopBar::refreshCameraChip 的既有写法）
+    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNg.name()) : QString());
+}
+
+void EditorToolBar::refreshThemeGlyph() {
+    // 20260907 ZJH 图形隐喻同 TopBar::refreshThemeGlyph：月亮=当前深色、太阳=当前浅色，随 Theme::changed 保持同步
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+}
+
+}

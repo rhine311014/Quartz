@@ -1,0 +1,119 @@
+#include "PreviewStrip.h"
+
+#include "CheckItemRows.h"
+#include "HalconView.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QStringList>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);
+    pLayout->setContentsMargins(4, 4, 4, 4);
+    pLayout->setSpacing(4);
+
+    // ---- 顶部一行：标题 + 弹簧 + 确定/取消（缺省隐藏）+ 冻结 ----
+    auto* pTopLayout = new QHBoxLayout();
+    pTopLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_pTitle = new QLabel(this);
+    pTopLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+    pTopLayout->addStretch(1);
+
+    m_pBtnAccept = new QPushButton(QStringLiteral("确定"), this);
+    m_pBtnAccept->setVisible(false);   // 20260907 ZJH 简报：确定/取消缺省隐藏，ROI 编辑期由 EditorWindow 调 setRoiButtonsVisible(true) 才现身
+    connect(m_pBtnAccept, &QPushButton::clicked, this, &PreviewStrip::roiAccept);
+    pTopLayout->addWidget(m_pBtnAccept, 0, Qt::AlignVCenter);
+
+    m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
+    m_pBtnCancel->setVisible(false);
+    connect(m_pBtnCancel, &QPushButton::clicked, this, &PreviewStrip::roiCancel);
+    pTopLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
+
+    m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
+    m_pBtnFreeze->setCheckable(true);
+    connect(m_pBtnFreeze, &QPushButton::toggled, this, [this](bool bChecked) {
+        // 20260907 ZJH 本类直接拥有这个 HalconView（view() 返回的就是它），不像 TopBar 那样必须经外部窗口
+        // 转一圈才能拿到视图指针——按钮点下去立刻对自己的 view 生效，不依赖 EditorWindow 有没有连
+        // freezeToggled，避免出现"勾选框打上了、画面却没冻住"的死控件；freezeToggled 仍然照发，供外部需要
+        // 感知这一动作时使用（比如以后要在提示区补一句"已冻结"）
+        m_pView->setFrozen(bChecked);
+        emit freezeToggled(bChecked);
+    });
+    pTopLayout->addWidget(m_pBtnFreeze, 0, Qt::AlignVCenter);
+
+    pLayout->addLayout(pTopLayout);
+
+    // ---- 中间：HalconView ----
+    m_pView = new HalconView(this);
+    m_pView->setMinimumHeight(160);   // 20260907 ZJH 简报硬指标
+    pLayout->addWidget(m_pView, 1);
+
+    // ---- 底部：检查项摘要 ----
+    m_pSummary = new QLabel(this);
+    // 20260907 ZJH 摘要文字来自检查项名/实测值/判定，源头是算子产出与方案配置，不完全可控，同 TopBar 三处
+    // chip 的既有防御（TopBar.cpp 构造函数注释原文），防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML
+    m_pSummary->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pSummary, 0);
+
+    refreshTitle();
+    m_pSummary->setText(QStringLiteral("—"));   // 20260907 ZJH 构造完、第一次 showRecord 之前：没有任何检查项可言，同「无检查项」分支同一个占位符
+}
+
+HalconView* PreviewStrip::view() {
+    return m_pView;
+}
+
+void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
+    m_strNode = strNode;
+    refreshTitle();
+
+    m_pView->setNodeFilter(strNode);   // 20260907 ZJH 顺序要求（简报原文，见头文件 showRecord 声明处注释）
+    m_pView->showRecord(v);
+
+    // 20260907 ZJH 摘要行：该节点检查项「名 实测 判定」用 · 连接；没有检查项（这个节点本身不产出 CheckItem，
+    // 或还没跑到这个节点，或 pDisplay 为空——RecordView::bHasFrame 为真也可能 pFrame/pDisplay 为空，见
+    // RecordView.h 类头注释）显示「—」，与其它面板"未知用破折号"的既有约定一致（TopBar::refreshCameraChip 同款）。
+    // 显式构造空 QVector 而不是在三元表达式里写裸花括号——`cond ? v.pDisplay->items : {}` 这种写法里 `{}`
+    // 不是一个有类型的表达式，不能直接作为条件运算符的第三操作数，写成局部变量更保险也更清楚
+    const QVector<abi::CheckItem> vecItems = v.pDisplay ? v.pDisplay->items : QVector<abi::CheckItem>{};
+    const QVector<CheckItemRow> vecRows = checkItemRows(vecItems, strNode);
+    if (vecRows.isEmpty()) {
+        m_pSummary->setText(QStringLiteral("—"));
+        return;
+    }
+    QStringList lstParts;
+    lstParts.reserve(vecRows.size());
+    for (const CheckItemRow& row : vecRows) {
+        lstParts << QStringLiteral("%1 %2 %3").arg(row.strName, row.strValue, row.strVerdict);
+    }
+    m_pSummary->setText(lstParts.join(QStringLiteral(" · ")));
+}
+
+void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
+    m_pBtnAccept->setVisible(bVisible);
+    m_pBtnCancel->setVisible(bVisible);
+}
+
+void PreviewStrip::setFrozen(bool bFrozen) {
+    m_pView->setFrozen(bFrozen);
+    // 20260907 ZJH 窗口驱动按钮：QSignalBlocker 挡住 setChecked 触发的 toggled(bool)，不经用户点击就不重复
+    // 转发 freezeToggled——这条调用链是"外部已经决定冻结态，只是把按钮外观掰回去"，同 TopBar::setFrozen 的既有理由
+    const QSignalBlocker blocker(m_pBtnFreeze);
+    m_pBtnFreeze->setChecked(bFrozen);
+}
+
+bool PreviewStrip::frozen() const {
+    return m_pView->frozen();
+}
+
+void PreviewStrip::refreshTitle() {
+    m_pTitle->setText(m_strNode.isEmpty() ? QStringLiteral("预览") : QStringLiteral("预览 · %1").arg(m_strNode));
+}
+
+}

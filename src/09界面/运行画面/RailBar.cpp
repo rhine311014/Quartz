@@ -1,14 +1,10 @@
 #include "RailBar.h"
+#include "DotIcon.h"   // 20260907 ZJH U1-b Task 4：dotIcon() 抽到共用头，供 ToolBox 一并使用，本文件删掉原本地定义
 #include "Theme.h"
 #include <QBrush>
 #include <QColor>
-#include <QHash>
-#include <QIcon>
 #include <QLabel>
 #include <QListWidget>
-#include <QPainter>
-#include <QPair>   // 20260907 ZJH 终审修复波轮 2（简报项 6）：dotIcon() 缓存键改成 QPair<QRgb,int>（颜色 + DPI）
-#include <QPixmap>
 #include <QSignalBlocker>
 #include <QSize>
 #include <QVBoxLayout>
@@ -27,50 +23,11 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
     return nullptr;   // 没找到：调用方各自决定怎么处理（不存在 vs 清空选中）
 }
 
-// 20260907 ZJH T5 终审 Ruling 9（A）：圆点从「●」文字前缀改画 Qt::DecorationRole 图标——QStyledItemDelegate
-// 画选中行时只把 Qt::ForegroundRole 换成 HighlightedText，图标（DecorationRole）走自己的取色路径，不再被
-// 整体替换成文字色。这正是原来的缺陷根因：圆点原先是文字的一部分，`Theme.cpp` 的调色板 HighlightedText 一改，
-// 选中行的圆点也跟着变成文字色，单工位方案下当前工位永远选中，圆点色从没显示过（验收记录 §4 第 2/4 条据此
-// 写错，见 C 节订正）。
-// 20260907 ZJH 终审修复波轮 2（简报项 7）：措辞订正——选中行图标并非字面意义上的「不受选中态改色影响」。
-// Qt 默认风格（含 Windows）画选中行图标时会用 QIcon::Selected 模式取 pixmap；本类没有为 dotIcon() 单独提供
-// Selected 模式的专属图，QIcon 在缺失该模式时会退化用当前调色板的 Highlight 色对 Normal 模式的图做一次
-// 约 30% 强度的淡化混合，生成一版近似「选中态」的图。效果是圆点在选中行会带一点点主色调子，但底色主体
-// 仍是圆点本来的状态色，不会像修复前那样被整个替换成单一文字色——这才是本次要修的真实效果，不是「完全不变」
-// 12×12 逻辑像素透明底 + 抗锯齿实心圆，按颜色 + DPI 缓存到 QHash：工位/节点列表刷新频率不低（每条 onFlushed
-// 最多 10 次/秒），状态色种类却有限（灰/绿/红/琥珀），现画一份 QPixmap 只在第一次遇到某个「颜色+DPI」组合时发生
-// 20260907 ZJH 终审修复波轮 2（简报项 6）：补 DPI 感知——原先固定画 12×12 物理像素的 QPixmap，在系统缩放
-// （本机常见 150%）下被当成 12 个物理像素高的图标去逼近显示到实际更大的图标槽位，画面糊/发虚，与判定块/
-// HalconView 等其余自绘控件早就做的 DPI 处理不一致。改成接收调用方传入的 dpr（RailBar 各方法用自己的
-// devicePixelRatioF()，跟随控件实际所在屏幕的缩放，比全局 qApp->devicePixelRatio() 更准，多屏不同缩放时不会
-// 用错）：QPixmap 的物理像素尺寸按 dpr 放大，setDevicePixelRatio(dpr) 之后 QPainter 仍用未缩放的逻辑坐标
-// （1,1,10,10）作画，Qt 自动按 dpr 把画出来的内容映射到放大后的物理像素缓冲——这是 Qt 官方生成高 DPI
-// QPixmap/QIcon 的标准写法，不需要手动 painter.scale()。缓存键从单一 QRgb 扩成 QPair<QRgb,int>，dpr 量化到
-// 百分位取整再做键（127% 与 128% 这类几乎不可分辨的差异合并成同一份缓存，不为浮点精度差异无限生成新图标）
-QIcon dotIcon(const QColor& color, qreal dpr) {
-    static QHash<QPair<QRgb, int>, QIcon> s_mapCache;
-    const QPair<QRgb, int> key(color.rgba(), qRound(dpr * 100));   // 颜色（含 alpha）+ dpr 百分位一起做键
-    const auto it = s_mapCache.constFind(key);
-    if (it != s_mapCache.constEnd()) return it.value();
-    QPixmap pix(qRound(12 * dpr), qRound(12 * dpr));   // 物理像素按 dpr 放大，逻辑尺寸仍是 12×12
-    pix.setDevicePixelRatio(dpr);                       // 之后 QPainter 用逻辑坐标作画，Qt 自动按 dpr 缩放到物理像素
-    pix.fill(Qt::transparent);
-    QPainter painter(&pix);
-    painter.setRenderHint(QPainter::Antialiasing);   // 12px 的圆没有抗锯齿会很粗糙，同判定块/RailBar 其余自绘一致
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    painter.drawEllipse(1, 1, 10, 10);       // 20260907 ZJH 留 1px 边距：抗锯齿的边缘像素需要一点余量，贴满 12×12 会被裁切
-    painter.end();
-    const QIcon icon(pix);
-    s_mapCache.insert(key, icon);
-    return icon;
-}
-
 // 20260904 ZJH 灰「未跑」这一份文字+颜色的唯一产出点（Task 6 Ruling 11）：setNodes 的"这一轮缺席"回扫分支与
 // setNodeNames 的显式播种都调用它，不允许两处各自维护一份格式字符串——那样以后调文案或配色，改了一处忘了
 // 另一处，两条本该看起来完全一样的路径就会悄悄长出差异，操作员会误以为"未跑"和"播种占位"是两种不同的状态
 void paintUnrun(QListWidgetItem* pItem, const QString& strName, qreal dpr) {
-    // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon(dotIcon(...)) 承担——见文件顶部 dotIcon() 注释
+    // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon(dotIcon(...)) 承担——见 DotIcon.h 的 dotIcon() 注释
     const QString strText = QStringLiteral("%1  未跑").arg(strName);
     // 20260907 ZJH U1-a Task 4 主题接线：灰改令牌 colorTextDim（原写死 QColor(160,160,160)），深浅两套主题
     // 各自取值不同，现读 Theme::instance().tokens() 而不是缓存一份——本函数调用频率不高（每次数据变化才调
@@ -90,7 +47,7 @@ void paintNormal(QListWidgetItem* pItem, const QString& strStation, const Statio
     pItem->setBackground(QBrush());   // 清掉告警态 paintAlarm 可能留下的红底，恢复默认背景
     // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon 承担；文字色仍按原逻辑 setForeground(colorFg)
     // 不动——非选中行两处同色是原有效果，选中行文字被 HighlightedText 接管时，圆点仍走自己的状态色（只带约
-    // 30% 主色淡化，QIcon::Selected，见文件顶部 dotIcon() 注释），不再像修复前那样被整体替换成文字色
+    // 30% 主色淡化，QIcon::Selected，见 DotIcon.h 的 dotIcon() 注释），不再像修复前那样被整体替换成文字色
     // 20260907 ZJH 终审修复波轮 2（简报项 6）：新增 dpr 形参，原样转给 dotIcon()，理由同 paintUnrun()
     const QString strText = QStringLiteral("%1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
     pItem->setIcon(dotIcon(colorFg, dpr));
@@ -266,7 +223,7 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
     }
     // 20260907 ZJH 终审修复波轮 2（简报项 5）：订正旧注释——圆点自 Ruling 9（A）起已经不是文本前缀「●」，
     // 改由 paintNormal 内部 setIcon(dotIcon(colorFg, dpr)) 画图标；图标不会像修复前那样被选中态整体替换成
-    // 文字色（只带约 30% 主色淡化，QIcon::Selected，见文件顶部 dotIcon() 注释），setForeground 现在只管文字色
+    // 文字色（只带约 30% 主色淡化，QIcon::Selected，见 DotIcon.h 的 dotIcon() 注释），setForeground 现在只管文字色
     // 20260904 ZJH 名字可能被窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）——paintNormal 内部处理
     paintNormal(pItem, strStation, counters, colorFg, dpr);
 }

@@ -230,9 +230,19 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "QPushButton:disabled {"
         "  color: %9;"
         "}"
+        // 20260907 ZJH U1-b Task 4：EditorToolBar「应用到运行」高亮态——setApplyPending(true) 内部
+        // setProperty("primary", true) + style()->unpolish/polish 触发这条属性选择器。只在链尾追加 %10
+        // （colorOnAccent）这一个新占位，不改前面 %1-%9 的既有编号（Task 2 评审核过这一点）；background-color/
+        // border-color 复用已存在的 %8（colorPrimary，QPushButton:pressed/:checked 也是它），不必再引入新占位
+        "QPushButton[primary=\"true\"] {"
+        "  background-color: %8;"
+        "  color: %10;"
+        "  border-color: %8;"
+        "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
      .arg(t.nRadiusPx).arg(t.nSpacingPx / 2).arg(t.nSpacingPx)
-     .arg(t.colorAccent.name()).arg(t.colorPrimary.name()).arg(t.colorTextDim.name());
+     .arg(t.colorAccent.name()).arg(t.colorPrimary.name()).arg(t.colorTextDim.name())
+     .arg(t.colorOnAccent.name());
 
     // ---- QToolButton：工具条按钮，默认透明底，hover/pressed/checked 时才显形 ----
     str += QStringLiteral(

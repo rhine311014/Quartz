@@ -32,11 +32,15 @@ add_library(quartz_ui STATIC
     运行画面/TopBar.cpp
     运行画面/StatusFooter.h
     运行画面/StatusFooter.cpp
+    # 20260907 ZJH U1-b Task 4：触发模式中文映射，从 RunWindow.cpp 抽成头文件，供运行画面与 U1-b 编辑器共用
+    运行画面/TriggerModeText.h
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
     主题/ToolCatalog.h
     主题/ToolCatalog.cpp
+    # 20260907 ZJH U1-b Task 4：图标圆点，从 RailBar.cpp 抽成头文件，供 RailBar 与 ToolBox 共用
+    主题/DotIcon.h
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp
@@ -48,6 +52,13 @@ add_library(quartz_ui STATIC
     编辑器/WireItem.cpp
     编辑器/FlowCanvas.h
     编辑器/FlowCanvas.cpp
+    # 20260907 ZJH U1-b Task 4：编辑器三个周边控件——工具箱、编辑器顶栏、预览条（消费 Task 2/3 的模型与画布）
+    编辑器/ToolBox.h
+    编辑器/ToolBox.cpp
+    编辑器/EditorToolBar.h
+    编辑器/EditorToolBar.cpp
+    编辑器/PreviewStrip.h
+    编辑器/PreviewStrip.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)
