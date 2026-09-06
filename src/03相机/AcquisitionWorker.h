@@ -10,7 +10,7 @@
 #include <QElapsedTimer>
 #include <QString>
 
-class QTimer;   // 20260904 ZJH 前置声明足够：只在 .cpp 里 new，头文件不需要 QTimer 的完整定义（MainWindow.h 同款写法）
+class QTimer;   // 20260904 ZJH 前置声明足够：只在 .cpp 里 new，头文件不需要 QTimer 的完整定义（界面层头文件的同款写法）
 
 namespace quartz::vision {
 

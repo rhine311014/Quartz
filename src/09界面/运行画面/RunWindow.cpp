@@ -1,0 +1,363 @@
+#include "RunWindow.h"
+#include "Logger.h"
+#include "Theme.h"
+#include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
+#include <QCloseEvent>
+#include <QMessageBox>
+#include <QSplitter>
+#include <QTabWidget>
+#include <QVBoxLayout>
+#include <algorithm>
+
+namespace quartz::ui {
+
+RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
+                      const QVector<vision::PluginRecord>& records, const QString& strSolutionPath, QWidget* pParent)
+    : QMainWindow(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
+    // 20260907 ZJH U1-a 决议：窗口标题与初始尺寸按控制端裁定改为「Quartz 运行画面」/ 1600×900，不强制全屏——
+    // main.cpp 现有的 window.show() 调用本就不是 showMaximized()，这里不新加
+    setWindowTitle(QStringLiteral("Quartz 运行画面"));
+    resize(1600, 900);
+
+    // ============================================================================
+    // 五区固定布局（设计 §6.1，简报 Task 4）：TopBar（固定高 44）/ 水平分割器（RailBar | HalconView | 右栏）/
+    // StatusFooter（固定高 32）。中央部件是一个装 QVBoxLayout 的裸 QWidget，不再用 QMainWindow 的 dock 机制——
+    // dock 允许用户拖拽出悬浮/重排，与"五区固定布局"这条硬指标本身相悖（简报原文"固定布局"）
+    // ============================================================================
+
+    m_pTopBar = new TopBar(this);
+    m_pTopBar->setFixedHeight(44);   // 20260907 ZJH TopBar 自己不设定高度（外层布局决定"摆哪儿多大"），固定高由本类按布局表钉死
+
+    m_pRail = new RailBar(this);   // 20260907 ZJH 不再挂进 QDockWidget，直接作为分割器的第一个子部件
+    m_pView = new HalconView(this);
+
+    // 20260907 ZJH 右栏：判定块（固定高 160）在上，页签在下吃满剩余高度。三个页签共用同一份 solution/registry 引用——
+    // 「参数」页签的 PropertyPanel 与旧抽屉逻辑相同，只是 setReadOnly(true) 之后不再产生任何 setParam 调用
+    auto* pRightCol = new QWidget(this);
+    auto* pRightLayout = new QVBoxLayout(pRightCol);
+    pRightLayout->setContentsMargins(0, 0, 0, 0);
+    pRightLayout->setSpacing(0);
+
+    m_pVerdict = new VerdictBlock(pRightCol);
+    m_pVerdict->setFixedHeight(160);   // 20260907 ZJH 简报硬指标：判定块固定高 160（VerdictBlock::sizeHint 只是建议值，真正定死靠这里）
+    pRightLayout->addWidget(m_pVerdict);
+
+    auto* pTabs = new QTabWidget(pRightCol);
+    m_pChecks = new CheckItemTable(pTabs);
+    m_pStats = new StatsPanel(pTabs);
+    m_pProps = new PropertyPanel(m_solution, m_registry, pTabs);
+    m_pProps->setReadOnly(true);   // 20260907 ZJH 运行画面只看不改：ROI 编辑与训练链已随本任务删除，改配方迁 U1-b 编辑器
+    pTabs->addTab(m_pChecks, QStringLiteral("判定"));
+    pTabs->addTab(m_pStats, QStringLiteral("统计"));
+    pTabs->addTab(m_pProps, QStringLiteral("参数"));
+    pRightLayout->addWidget(pTabs, 1);
+
+    auto* pSplit = new QSplitter(Qt::Horizontal, this);
+    pSplit->addWidget(m_pRail);
+    pSplit->addWidget(m_pView);
+    pSplit->addWidget(pRightCol);
+    // 20260907 ZJH 简报硬指标：初始尺寸 {180, 1200, 360}；RailBar::setMinimumWidth(140) 与右栏无最大宽度限制，
+    // 分割器允许用户之后自行拖拽调整，这里只定初始值
+    pSplit->setSizes({180, 1200, 360});
+
+    m_pFooter = new StatusFooter(this);
+    m_pFooter->setFixedHeight(32);   // 20260907 ZJH 同 TopBar：固定高由本类钉死，StatusFooter 自己不管
+
+    auto* pCentral = new QWidget(this);
+    auto* pMainLayout = new QVBoxLayout(pCentral);
+    pMainLayout->setContentsMargins(0, 0, 0, 0);
+    pMainLayout->setSpacing(0);
+    pMainLayout->addWidget(m_pTopBar, 0);
+    pMainLayout->addWidget(pSplit, 1);   // 20260907 ZJH 唯一吃伸缩空间的区域：TopBar/StatusFooter 固定高之后，剩下的全归它
+    pMainLayout->addWidget(m_pFooter, 0);
+    setCentralWidget(pCentral);
+    // 20260907 ZJH 本类不调 statusBar()：QMainWindow::statusBar() 首次调用即懒建一条原生状态栏，五区布局已经有
+    // StatusFooter 专职做这件事，绝不能让两条"状态栏"同时存在——干脆一次都不调，这条原生状态栏全程不会被创建
+
+    // 20260904 ZJH 连接必须排在下面 setStations() 之前：setStations() 对非空方案会同步 emit stationSelected(第一个
+    // 工位)，这一条信号要能被 onStationSelected 接住（播种窄栏灰色节点链、清空属性表/判定块），窗口才算从"刚起来"就
+    // 处在正确的初始态，不用等用户手动点一次工位才补上
+    connect(m_pRail, &RailBar::stationSelected, this, &RunWindow::onStationSelected);
+    connect(m_pRail, &RailBar::nodeSelected, this, &RunWindow::onNodeSelected);
+    // 20260907 ZJH U1-a Task 4：RailBar::selectionRefused（ROI 编辑期间锁定选中态时发出）不再连接——
+    // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
+    // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
+    connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
+    // 20260907 ZJH 冻结：TopBar → HalconView 单向直连，不经过本类的槽——控制端裁定「freezeToggled 单向驱动视图，
+    // 视图不会自己改冻结态」，ROI 自动冻结/解冻那套双向同步逻辑已随 ROI 删除，不再需要中间人
+    connect(m_pTopBar, &TopBar::freezeToggled, m_pView, &HalconView::setFrozen);
+    // 20260907 ZJH 主题：TopBar 只喊"有人点了"，本类才是真正认识 Theme 单例的那一层（TopBar 分层要求见其类头注释）
+    connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
+    // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
+    connect(m_pTopBar, &TopBar::editFlowClicked, this, &RunWindow::editFlowRequested);
+
+    // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
+    // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
+    QStringList lstStations;
+    for (const vision::StationDef& station : m_solution.stations) {
+        if (station.strExecutor == QStringLiteral("local")) lstStations << station.strName;
+    }
+    m_pRail->setStations(lstStations);
+
+    // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
+    // 插件表在五区布局里都没有容身之处，聚合成一句「已加载 N 跳过 M」挂在方案 chip 的 tooltip 上
+    int nLoaded = 0;
+    for (const vision::PluginRecord& rec : records) {
+        if (rec.bLoaded) ++nLoaded;
+    }
+    m_pTopBar->setSolutionName(m_solution.strName,
+                               QStringLiteral("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded));
+}
+
+void RunWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning) {
+    // 20260904 ZJH 缺陷 2：由组合根（main.cpp）在构造之后注入启停能力。std::move 而不是拷贝——三个都是可能捕获
+    // 了引用的闭包对象，拷贝一份没有意义
+    m_fnStart = std::move(fnStart);
+    m_fnStop = std::move(fnStop);
+    m_fnIsRunning = std::move(fnIsRunning);
+    // 20260904 ZJH 三个必须齐全才认这套能力：少任何一个都会让「按下去发生什么」或「按钮该显示什么字」无从判断，
+    // 与其半残地摆一个按钮出来，不如当作没给（TopBar 隐藏启停按钮，也不显示运行态）
+    const bool bReady = m_fnStart && m_fnStop && m_fnIsRunning;
+    m_pTopBar->setRunControlAvailable(bReady);
+    // 20260904 ZJH 字样按此刻的真实运行态定（main.cpp 是在 startAll 成功之后才调过来的，此时应显示「停止」）——
+    // TopBar::setRunning 内部同时刷新按钮文字与运行态 chip，不需要再像旧版 updateRunButton() 那样单独调一次
+    if (bReady) m_pTopBar->setRunning(m_fnIsRunning());
+}
+
+void RunWindow::setStatsProvider(std::function<vision::RuntimeStats()> fn) {
+    m_pStats->setProvider(fn);   // 20260905 ZJH 面板自己的 1 秒轮询用它（仅「统计」页签当前可见时才真正轮询）
+    m_fnStats = std::move(fn);   // 窗口自留一份，onCameraLinkChanged 现问 cameraStations 时用；先拷给面板、
+                                  // 最后一份用 move 存自己，两处各自持有独立的 std::function 对象，互不干扰
+}
+
+void RunWindow::footerHint(const QString& strText, int nMs) {
+    m_pFooter->showHint(strText, nMs);
+}
+
+void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int nAttempt, int nReconnects, const QString& strDetail) {
+    Q_UNUSED(strDetail);   // 20260905 ZJH strDetail 是原始故障详情（供日志/未来扩展），本槽的提示文案按简报口径固定，不直接透出它
+    // 20260905 ZJH 用最近一次 collectStats() 的 cameraStations 查这台相机喂给哪些工位。面板此刻可能没打开
+    // （StatsPanel 不在前台页签时自己不轮询），这里现问一次 provider，保证映射不是陈旧的（决议原文）
+    if (m_fnStats) {
+        const vision::RuntimeStats stats = m_fnStats();
+        m_mapCameraStations = stats.cameraStations;
+    }
+    const QStringList lstStations = m_mapCameraStations.value(strCam);
+    if (bConnected) {
+        // 20260905 ZJH 恢复：清掉这台相机名下每个工位的告警，底栏留一句临时提示——红底感叹号一撤，操作员
+        // 也该被明确告知"刚才断的那台相机回来了"，不能只是窄栏悄悄变回正常颜色没有任何提示
+        for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, QString());
+        m_pFooter->showHint(QStringLiteral("相机 %1 已恢复（第 %2 次重连）").arg(strCam).arg(nReconnects), 5000);
+        // 20260907 ZJH U1-a Task 4：TopBar 相机 chip 同步刷新——它只反映"最近一次变化的那台相机"，多相机场景下
+        // 逐台的完整状态仍要去「统计」页签的相机分组看（StatsPanel 已经按相机分子树展示），顶栏这颗 chip 只做
+        // 一眼级别的"有没有相机在闹脾气"提示，不是取代统计面板的多相机汇总
+        m_pTopBar->setCameraLink(QStringLiteral("相机 %1 已恢复").arg(strCam), true);
+    } else {
+        // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
+        // tooltip；不弹底栏临时提示——红底感叹号是常驻指示，不需要额外的一次性提示跟它抢地方
+        // 20260905 ZJH S2-b 终审修复波（M3）：nAttempt 可能是 0（比如 attachSupervisor() 里 m_pSupervisor->start()
+        // 失败时直接把状态置 Offline，从未真正进过一次重试）——原样显示会印出"第 0 次"这种不通顺的文案，
+        // 用 std::max(1, nAttempt) 兜底成"至少第一次"，不影响正常重试路径（nAttempt 本就从 1 起数）
+        const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(std::max(1, nAttempt));
+        for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
+        m_pTopBar->setCameraLink(strAlarm, false);
+    }
+}
+
+void RunWindow::onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSilentMs) {
+    // 20260905 ZJH 只在 Alarm 态才打扰操作员——Warn 是"还在观察"的中间态，真正说明"这个 worker 卡住了"的
+    // 只有 Alarm（Watchdog 类头注释：沉默超过 10 倍周期才升 Alarm）。nState 是 Watchdog::State 的整数值
+    // （信号注释原文），这里转回枚举比较，不裸写数字
+    if (nState != static_cast<int>(foundation::Watchdog::State::Alarm)) return;
+    m_pFooter->showHint(QStringLiteral("看门狗告警：%1 已静默 %2 ms").arg(strWorker).arg(nSilentMs), 5000);
+}
+
+void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
+    // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
+    // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
+    const auto it = m_mapCounter.constFind(strStation);
+    const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;   // 找不到旧记录当成 0（这个工位第一次到）
+    // 20260905 ZJH S2-b Task 4：软触发超时报警——趁 it 还指向"上一条快照"（下面 m_mapCounter[strStation]=counters
+    // 一旦执行就把它盖掉了），先取出待比较的 nTimeouts。只在这一条比上一条真的涨了才弹一次提示，不是每条
+    // onFlushed（≤10 次/秒）都重复报同一次超时
+    const quint64 nTimeoutsBefore = it == m_mapCounter.constEnd() ? 0 : it->nTimeouts;
+    m_mapCounter[strStation] = counters;
+    m_nTotal += counters.nRuns - nBefore;   // 20260904 ZJH 同 S0-b3 的算法：nRuns 是每工位累计值，总数按增量累加
+    m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+
+    if (counters.nTimeouts > nTimeoutsBefore) {
+        m_pFooter->showHint(QStringLiteral("工位 %1 软触发超时（累计 %2）").arg(strStation).arg(counters.nTimeouts), 4000);
+    }
+
+    m_pRail->setStationState(strStation, counters, latest.bOk);
+    // 20260904 ZJH 节点级明细只喂给"当前选中工位"：RailBar 只有一份 m_pNodes，推非当前工位的数据进去也白推
+    // （下次真选中它时 onStationSelected 会重新播种），latest.pDisplay 判空防那种"只带计数不带显示包"的记录
+    if (strStation == m_pRail->currentStation() && latest.pDisplay) {
+        m_pRail->setNodes(strStation, latest.pDisplay->nodes);
+    }
+
+    // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中
+    // 工位更新——非当前工位此刻没人看，往这四处推数据也白推（下次真选中它时 onStationSelected 会从 m_mapLatest/
+    // m_mapCounter 重播）。这与旧版 updateStatusBar() 每条 onFlushed 都无条件重刷不同：旧版重刷是因为它每次都要
+    // 重新问一遍"当前选中工位是谁"再查缓存，効果与本写法在稳态下完全等价（缓存内容不变，重算结果也不变），
+    // 只是本写法省掉了非选中工位触发时的多余计算/重绘，报告里写了这处优化
+    if (strStation != m_pRail->currentStation()) return;
+
+    // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 的既有约定
+    // "nPartNo==0 表示未知"处理，VerdictBlock 会把 0 渲染成「件号 —」，不是显示一个会被误读成"第 0 件"的数字
+    const quint64 nPartNo = latest.pFrame ? latest.pFrame->nPartNo : 0;
+    // 20260907 ZJH 判定块：bHasFrame 为假（超时，没有帧也没有判定）一律 Ng，不看 latest.bOk 里可能残留的值——
+    // 控制端裁定：宁可保守报"不合格"，也不信任一条本就没跑完的记录里的判定字段
+    m_pVerdict->setVerdict(latest.bHasFrame ? (latest.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
+                                             : VerdictBlock::Verdict::Ng,
+                            nPartNo, latest.nTotalUs);
+    m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
+    m_pView->showRecord(latest);   // 20260904 ZJH 冻结时 HalconView 内部直接返回（终审 I3），本类不重复判断
+    m_pFooter->setCounters(nPartNo, counters.nPass, counters.nNotOk, latest.nTotalUs, counters.nDropped);
+}
+
+void RunWindow::onStationSelected(const QString& strStation) {
+    // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
+    // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、参数页签都清掉节点级过滤
+    m_pView->setNodeFilter(QString());
+    m_pChecks->setNodeFilter(QString());
+    m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
+
+    // 20260904 ZJH Ruling 10 播种（Ruling 11 改用显式入口）：选中工位后、第一条记录到达前，先把这个工位在
+    // 方案里的完整节点链铺一遍灰色，操作员不用等流水线跑完一轮就能看到链条有几步、叫什么名字
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        QStringList lstNodeNames;
+        lstNodeNames.reserve(pStation->flow.nodes.size());
+        for (const vision::FlowNode& node : pStation->flow.nodes) lstNodeNames << node.strName;
+        m_pRail->setNodeNames(strStation, lstNodeNames);
+        // 20260907 ZJH U1-a Task 4：TopBar「工位」chip——与上面播种节点链同一处取 StationDef，顺手把触发模式
+        // 亮出来（Continuous/Hardware/Software/Comm，Station.h 的既有英文名，不重新发明一套中文措辞）
+        m_pTopBar->setStation(strStation, QString::fromLatin1(vision::triggerModeName(pStation->trigger)));
+    }
+
+    // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在
+    // 后台跑），立刻用缓存的最近一条刷一次判定块/图像/检查项表/底栏计数，不等下一次节流器 tick。没缓存（这个
+    // 工位自进程启动起从没发布过记录）时四处都退到各自的空/灰初始态，等第一条 onFlushed 自然补上
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it != m_mapLatest.constEnd()) {
+        m_pView->showRecord(it.value());
+        m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
+        // 20260904 ZJH Ruling 12：播种给出完整链条，回填给出已知状态——两次调用缺一不可，顺序也有意义
+        // （必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的那些节点）
+        if (it->pDisplay) {
+            m_pRail->setNodes(strStation, it->pDisplay->nodes);
+        }
+        const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : 0;
+        m_pVerdict->setVerdict(it->bHasFrame ? (it->bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
+                                              : VerdictBlock::Verdict::Ng,
+                                nPartNo, it->nTotalUs);
+        const StationCounters c = m_mapCounter.value(strStation);
+        m_pFooter->setCounters(nPartNo, c.nPass, c.nNotOk, it->nTotalUs, c.nDropped);
+    } else {
+        // 20260904 ZJH 终审 C2：缓存未命中（这个工位自进程启动从没发布过记录——相机没起来、软触发还没来、
+        // bLoop=false 的回放还没开始）时必须**显式清空**，不能让控件保持原样，否则操作员会把旧工位的画面
+        // 当成新工位的实况读。视图的帧与显示包归 HalconView::clear()（内部 redraw() 会 ClearWindow 涂黑），
+        // 检查项表给一份空表，判定块回到 None（灰底「--」，不是 Idle——这个工位是否在跑，本类无从单独得知，
+        // "已停止"那句话只应由真正停机时的 onToggleRun 说出口，见该函数），底栏计数清零。窄栏节点链已由上面
+        // 的 setNodeNames 播种成全灰，不用再动
+        m_pView->clear();
+        m_pChecks->setItems(QVector<abi::CheckItem>());
+        m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);
+        m_pFooter->setCounters(0, 0, 0, 0, 0);
+    }
+}
+
+void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode) {
+    // 20260904 ZJH RailBar::nodeSelected：用户点了节点行；也可能在合并更新时因为原选中节点这一轮缺席而被
+    // RailBar 自己清空选中态时触发，此时 strNode 是空串（RailBar.cpp 的防御性核对分支）。PropertyPanel::showNode
+    // 对空节点名会正确显示"未选中节点"占位而不崩（同旧版属性抽屉的既有行为）。
+    // 20260907 ZJH U1-a Task 4：不再像旧版那样强制 show()/raise() 把参数面板拉到最前——参数页签现在是
+    // QTabWidget 的一个固定页，不会"弹出来"；是否切去看它由操作员自己点页签决定，这里只负责把内容准备好
+    m_pView->setNodeFilter(strNode);
+    m_pChecks->setNodeFilter(strNode);
+    m_pProps->showNode(strStation, strNode);
+}
+
+void RunWindow::onToggleRun() {
+    // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。没注入过启停回调时 TopBar 的启停按钮本该是隐藏的，走到这里
+    // 只可能是编程错误（或将来有人改了可见性逻辑）；直接返回，绝不解引用空的 std::function（那是 std::bad_function_call）
+    if (!m_fnStart || !m_fnStop || !m_fnIsRunning) return;
+    // 20260904 ZJH 按「按下这一刻的真实运行态」决定做哪件事：现问 fnIsRunning() 而不是看按钮上写着什么字——
+    // 按钮字样只是上一次刷新的结果，工位可能在这中间自己停了
+    const bool bRunning = m_fnIsRunning();
+    QString strErr;
+    const bool bOk = bRunning ? m_fnStop(&strErr) : m_fnStart(&strErr);
+    if (!bOk) {
+        // 20260904 ZJH 失败必须弹框（同装配失败的既有处理）：产线软件里「按了没反应」是最坏的反馈，
+        // 操作员会反复按。原因是回调写进 pErr 的那一句；万一回调返回假却没写原因，兜一句通用文案
+        const QString strWhat = bRunning ? QStringLiteral("停止") : QStringLiteral("启动");
+        QMessageBox::warning(this, QStringLiteral("Quartz"),
+                             QStringLiteral("工位%1失败：%2").arg(strWhat, strErr.isEmpty() ? QStringLiteral("未知原因") : strErr));
+        QZ_LOGW("RunWindow", QStringLiteral("工位%1失败：%2").arg(strWhat, strErr));
+    } else {
+        QZ_LOGI("RunWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
+        // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
+        // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
+        // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，
+        // 误导操作员以为还有工位在告警
+        if (bRunning) {
+            if (m_fnStats) {
+                const vision::RuntimeStats stats = m_fnStats();
+                m_mapCameraStations = stats.cameraStations;
+            }
+            for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
+                for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
+            }
+            // 20260907 ZJH 停止成功：判定块回到灰底「--」+ 小字「已停止」——这是本类唯一会调用 VerdictBlock::setIdle()
+            // 的地方，其余场景（切工位没缓存、超时记录）用的都是 setVerdict(None/Ng, ...)，语义不同不能混用
+            // （VerdictBlock.h 类头注释：None 是"跑着但答不出合格与否"，Idle 是"根本没在跑"）
+            m_pVerdict->setIdle();
+        } else if (m_fnStats) {
+            // 20260906 ZJH 修复轮 2（M6）：刚成功启动时，若某台相机的监视器线程没能起来（attachSupervisor()
+            // 的 start() 失败分支，见 SolutionAssembler.cpp），rt.strState 会被直接置 "Offline"——但这条路径
+            // 不经过 CameraSupervisor 的状态回调（CameraLink 枚举只有 Connected/Reconnecting 两个值，
+            // "Offline" 根本不在它的类型系统里，onCameraLinkChanged() 永远收不到这个通知），RailBar 对此
+            // 毫无所知，会一直显示正常，操作员完全看不出监视器没在跑。现问一次 provider，把 strState==
+            // "Offline" 的相机对应的每个工位显式挂上告警——这是 RailBar 唯一能得知"监视器没跑"这件事的入口
+            const vision::RuntimeStats stats = m_fnStats();
+            for (const vision::CameraStats& cam : stats.cameras) {
+                if (cam.strState != QStringLiteral("Offline")) continue;
+                const QString strAlarm = QStringLiteral("相机 %1 离线（监视器未运行）").arg(cam.strName);
+                for (const QString& strStation : stats.cameraStations.value(cam.strName))
+                    m_pRail->setStationAlarm(strStation, strAlarm);
+            }
+        }
+    }
+    // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把 TopBar 拉回与真实状态一致（比如启动失败后
+    // 装配器仍是「已停止」，字样必须还写着「启动」让用户能再试一次）
+    m_pTopBar->setRunning(m_fnIsRunning());
+    // 20260904 ZJH 停止之后记录不再到达，HalconView 会一直显示最后一帧——这是有意的（设计上「停了还能回看最后
+    // 一张」比涂黑有用得多），所以这里**不**调 m_pView->clear()。TopBar 的运行态 chip 负责说清画面为什么不动了
+}
+
+void RunWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
+    // 存回**这份方案实际读进来的那个文件**（终审 C1）——原实现无条件写 Solution::defaultPath()，于是
+    // `quartz.exe --solution recipes/产线A.json` 改完关窗，改动一个字都没进产线A.json（丢改动），
+    // default.json 反而被整个换成产线A 的内容（覆盖另一份配方），一次操作两处静默损坏。
+    // m_strSolutionPath 由 main.cpp 把它自己算出来的加载路径原样传进来；空串 = 内建缺省方案，此时目标是
+    // defaultPath()，文件还不存在就顺手建出来（与原行为一致：内建缺省方案本来就该落到缺省路径上）。
+    // 20260907 ZJH U1-a Task 4 附记：本任务把参数页签固定只读、ROI/训练链整体删除后，运行画面自身已经没有
+    // 任何路径会再把 solution 改脏——这段检查在当前切片形同防御性剩余逻辑，为将来（U1-b 编辑器接回写入
+    // 路径、或方案支持热加载）预留，不删；StationRunner 只读自己那份热更新后的快照，不会跟主线程一起碰同一个
+    // Solution 对象，在 stopAll() 之前存仍然是安全的
+    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    if (m_solution.isDirty()) {
+        QString strErr;
+        if (!m_solution.save(strSavePath, &strErr)) {
+            // 20260904 ZJH 存失败不阻止退出（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满/网络盘断开/
+            // 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定是不是要先处理好磁盘问题再重开
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
+        } else {
+            QZ_LOGI("RunWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
+        }
+    }
+    pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
+}
+
+}

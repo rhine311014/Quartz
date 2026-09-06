@@ -129,7 +129,7 @@ TEST_CASE("几何运算: 点线距离/夹角/交点、平行无解判 NG、上�
     // 但 valueMin 改成 1.0——修复前 dValue 恒为 0.0，inRange(0,1.0,1e9) 为假，ok 被错判 false，
     // 即"用户随手设个下限，intersect 就永远 NG"。修复后：ok 只看是否求到交点，与 valueMin/valueMax
     // 完全无关，求到交点仍应 ok=true；value 按 Ruling 26 是「交点个数」，求到交点=1.0（不是 NaN——
-    // CheckItemPanel 的 NaN 强制标红不变量要求成功时不能是 NaN，见 GeoCalcTool.cpp 里的注释）
+    // CheckItemRows 的 NaN 强制标红不变量要求成功时不能是 NaN，见 GeoCalcTool.cpp 里的注释）
     ps.set("nodeB", QStringLiteral("斜线")); ps.set("valueMin", 1.0);
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
@@ -222,8 +222,8 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
     CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH intersect 成功时的 value 字段：评审 Important 2（Ruling 23）撤销了此前 Ruling 19 的
-    // value=0.0 权宜，中途一度定为恒 NaN；评审 Ruling 26 又修正了这一半——CheckItemPanel 的
-    // `bRowFail = !item.bOk || bNanValue` 是有意的 NaN 强制标红不变量，dValue 恒 NaN 会让成功的交点在
+    // value=0.0 权宜，中途一度定为恒 NaN；评审 Ruling 26 又修正了这一半——检查项表格式化层（现为
+    // CheckItemRows.cpp）的 `bRowFail = !item.bOk || bNanValue` 是有意的 NaN 强制标红不变量，dValue 恒 NaN 会让成功的交点在
     // 面板上显示"不合格"跟 ok=true 自相矛盾。最终版本：value = 交点个数，求到交点 = 1.0（line×line
     // 只有 0/1 个交点），平行/NaN 输入时仍是 NaN；ok 依然只看是否求到交点，不经过 inRange，
     // valueMin/valueMax 对 intersect 依然完全不参与判定（见 TC1 里 valueMin=1.0 仍能 ok=true 的那条用例）

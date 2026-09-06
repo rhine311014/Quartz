@@ -1,6 +1,7 @@
 #include "HalconView.h"
 #include "Logger.h"
 #include "Overlay.h"
+#include "Theme.h"   // 20260907 ZJH U1-a Task 4：图像区底色改从令牌 colorImageBg 取，见构造函数与 ensureWindow()
 #include <QMouseEvent>
 #include <QPaintEvent>   // 20260904 ZJH 缺陷 1 修复：新增的 paintEvent 重载要这个事件类型的完整定义
 #include <QPalette>
@@ -24,12 +25,21 @@ HalconView::HalconView(QWidget* pParent)
     // 20260904 ZJH 不按住按钮也要收到 mouseMoveEvent：wheelEvent 的缩放锚点等着鼠标当前位置，不能只在按下时才更新
     setMouseTracking(true);
     setMinimumSize(320, 240);
-    // 20260904 ZJH HALCON 窗口建成前（第一次 showEvent 之前）这块区域先垫成黑色：比 Qt 默认的系统灰更像"取景器"，
-    // 开窗失败时也不会露出刺眼的控件默认底色
+    // 20260907 ZJH U1-a Task 4：HALCON 窗口建成前（第一次 showEvent 之前）或开窗失败时，这块区域先垫成令牌
+    // colorImageBg（原写死 Qt::black）——两套主题的图像底色都偏暗（深色纯黑、浅色深灰，ThemeTokens 类头注释
+    // 原文"图像区永远是暗的"），但浅色主题不是纯黑，写死黑色在那种主题下会显得突兀，跟旁边右栏的浅色调不成一体
     QPalette pal = palette();
-    pal.setColor(QPalette::Window, Qt::black);
+    pal.setColor(QPalette::Window, Theme::instance().tokens().colorImageBg);
     setPalette(pal);
     setAutoFillBackground(true);
+    // 20260907 ZJH 主题切换时这块兜底背景也要跟着换——HALCON 原生窗口一旦开成功基本不会再露出这层 QPalette
+    // （WA_PaintOnScreen 整块区域交给 HALCON 画，见类头注释），实际能看见它的只有"窗口还没开成功"这段时间，
+    // 但连这段时间的颜色都不跟主题走的话，深浅切换那一刻万一恰好开窗失败/还没显示，就会露出一块跟主题不搭的色块
+    connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens& t) {
+        QPalette p = palette();
+        p.setColor(QPalette::Window, t.colorImageBg);
+        setPalette(p);
+    });
 }
 
 HalconView::~HalconView() {
@@ -52,7 +62,7 @@ void HalconView::showRecord(const RecordView& view) {
     // 20260904 ZJH 终审 I3：冻结期间底图与叠加**一起**冻住，直接返回。原实现只冻底图、显示包照换，于是
     // 冻住第 3 张图、100 ms 后画上去的却是第 4 张算出来的轮廓/卡尺框/拟合圆——框明显不在零件上。
     // 冻结是为了「把这一帧看仔细」，图元必须和这一帧同源，否则操作员看到的是一个永远对不齐的画面，
-    // 最自然的结论是「这个算子在乱量」。计数与检查项表由 MainWindow 另走一路，照常刷新（设计 §6.1
+    // 最自然的结论是「这个算子在乱量」。计数与检查项表由运行画面窗口类另走一路，照常刷新（设计 §6.1
     // 「图像停住，计数继续走」仍然成立）
     if (m_bFrozen) return;
     m_pDisplay = view.pDisplay;
@@ -327,7 +337,7 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         // 20260904 ZJH 必须用按下时刻钉住的 m_ptPressPos，不能用逐帧更新的 m_ptDragFrom——鼠标是连续移动的，
         // 松手前最后一次 mouseMoveEvent 记录的位置天然紧挨着松手位置，拿它判点击会把每一次拖拽的收尾都误判
         // 成点击，松手后属性抽屉被 viewClicked() 意外收起（头文件里 m_ptPressPos 声明处有详细说明）
-        if ((ptNow - m_ptPressPos).manhattanLength() < 3) emit viewClicked();   // 20260904 ZJH 点空白处：MainWindow 用它收起属性抽屉
+        if ((ptNow - m_ptPressPos).manhattanLength() < 3) emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
     }
     QWidget::mouseReleaseEvent(pEvent);
 }
@@ -340,6 +350,23 @@ void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
 void HalconView::ensureWindow() {
     if (m_pWindow) return;   // 20260904 ZJH 已经建过：showEvent 可能触发多次（隐藏再显示），不重复开窗
     try {
+        // 20260907 ZJH U1-a Task 4：HALCON 窗口的清屏底色（ClearWindow 用它涂底）改用令牌 colorImageBg——
+        // 核实过 set_window_attr 的官方文档（HALCON 26.05 Operator Reference）：Attention 段明文写着"必须在
+        // open_window 之前调用"，对已开的窗口不生效；HSystem::SetWindowAttr 是静态方法（对应 HDevelop 的全局态
+        // set_window_attr），不是 HWindow 的实例方法，这也印证了它只能影响"接下来要开的窗口"。本类的窗口只在
+        // 这里开一次、全生命周期不重开（上面 if(m_pWindow) return 的早退守卫），所以运行期切主题不会重新触发
+        // 这一句——ClearWindow 会沿用开窗那一刻的令牌色，不像 QPalette 兜底色那样能实时跟着 Theme::changed 换；
+        // 两者不同步是 HALCON 这个 API 形状决定的已知限制（构造函数只能开一次窗），报告的"关注点"一节写了。
+        // set_color 的官方文档确认过颜色串接受 "#RRGGBB"（甚至带 alpha 的 "#RRGGBBAA"），同一套颜色语法这里
+        // 直接复用；toUtf8() 产生的临时对象在这一整条表达式求值期间存活，constData() 拿到的指针不会悬空
+        // （同 trainCurrentNode 那处 toStdString().c_str() 的既有写法同一条道理）
+        try {
+            HalconCpp::HSystem::SetWindowAttr("background_color", Theme::instance().tokens().colorImageBg.name().toUtf8().constData());
+        } catch (HalconCpp::HException& e) {
+            // 20260907 ZJH 这一句失败不该阻止开窗：清屏色定制只是锦上添花，退回 HALCON 内置默认色（通常是黑）
+            // 仍然能看图，比因为这一句异常导致整个视图开不出窗口划算得多
+            QZ_LOGW("HalconView", QStringLiteral("SetWindowAttr(background_color) 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
         // 20260904 ZJH winId() 到这里才是真 HWND：WA_NativeWindow 保证 showEvent 时已分配。father window 用
         // void* 重载（HALCON 26.05 头文件确认存在，见报告），mode "visible" 建好即可见，machine 传空串代表本机
         m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, width(), height(),

@@ -1,4 +1,5 @@
 #include "RailBar.h"
+#include "Theme.h"
 #include <QBrush>
 #include <QColor>
 #include <QLabel>
@@ -26,7 +27,10 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
 void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
     const QString strText = QStringLiteral("● %1  未跑").arg(strName);
     pItem->setText(strText);
-    pItem->setForeground(QColor(160, 160, 160));   // 灰：与 setStations 初始占位、setStationState 的 nRuns==0 分支同一个 RGB
+    // 20260907 ZJH U1-a Task 4 主题接线：灰改令牌 colorTextDim（原写死 QColor(160,160,160)），深浅两套主题
+    // 各自取值不同，现读 Theme::instance().tokens() 而不是缓存一份——本函数调用频率不高（每次数据变化才调
+    // 一次），没必要为省这一次查表再加个参数
+    pItem->setForeground(Theme::instance().tokens().colorTextDim);
     pItem->setToolTip(strText);
 }
 
@@ -45,9 +49,34 @@ void paintNormal(QListWidgetItem* pItem, const QString& strStation, const Statio
 // 盖掉）与 setStationAlarm（告警刚产生的那一刻）都调用它
 void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText) {
     pItem->setText(QStringLiteral("● %1  !").arg(strStation));
+    // 20260907 ZJH 白字是刻意的固定字面量，不是漏填令牌：红底之上要保证两套主题都读得清，令牌表里没有
+    // "危险底专用文字色"这个字段，白色是唯一在深浅两套 colorNg 上都可读的写法——同 Theme.cpp 里
+    // QTabBar::tab:selected 白字那处注释的同一条道理（主色/危险色底都不专门配一个文字色令牌）
     pItem->setForeground(Qt::white);
-    pItem->setBackground(QColor(200, 0, 0));
+    pItem->setBackground(Theme::instance().tokens().colorNg);   // 红改令牌：原写死 QColor(200,0,0)
     pItem->setToolTip(strText);   // 20260905 ZJH tooltip 给出告警原因原文（"相机 X 离线（重连中，第 N 次）"这类），不是重复"!"
+}
+
+// 20260907 ZJH U1-a Task 4：工位圆点颜色的唯一产出点，供 setStationState/setStationAlarm 首次判定与
+// repaintTheme() 换皮肤共用。bJustFlagged = 本轮比上一轮快照新增了超时或中止计数（琥珀，转瞬即逝的提示）；
+// repaintTheme() 没有"上一轮"可比，固定传 false——退化成灰/绿/红三档，理由见 RailBar.h 里 m_vecLastNodes
+// 旁边那段注释
+QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    if (nRuns == 0) return t.colorTextDim;      // 灰：这个工位还一条记录都没有
+    if (bJustFlagged) return t.colorSelected;   // 琥珀：本次快照比上一次多出了超时或中止计数
+    return bLastOk ? t.colorOk : t.colorNg;     // 绿：最近一条通过；红：不通过但不是刚发生的超时/中止
+}
+
+// 20260907 ZJH 节点圆点颜色的唯一产出点，供 setNodes 的主循环与 repaintTheme() 换皮肤共用——两处都要
+// 「不能只看 status，跑通了但判 NG 的 status 也是 Ok，只有 bOk 能区分」（终审 I3）这条既有规则
+QColor nodeColor(const vision::NodeBrief& node) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    if (node.status != abi::ToolStatus::Ok) {
+        // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
+        return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNg;
+    }
+    return node.bOk ? t.colorOk : t.colorNg;   // status 是 Ok：再看 bOk 才能分清"合格"还是"跑通了但 NG"
 }
 
 // 20260904 ZJH 终审 C3(b)：把列表的当前行原地退回到 strName 那一行。整段包 QSignalBlocker——退回本身是
@@ -61,10 +90,17 @@ void restoreCurrentRow(QListWidget* pList, const QString& strName) {
 }   // namespace
 
 RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
-    setFixedWidth(150);   // 20260904 ZJH 简报明确宽度：窄栏，不能占图像区域的地方
+    // 20260907 ZJH U1-a Task 4：从悬浮期的定宽 150 改为分割器可拖拽的最小宽 140（布局表：RailBar 最小 140，
+    // 初始 180，由 RunWindow 的 QSplitter::setSizes 给初始值）——setFixedWidth 会把 minimumSize 与 maximumSize
+    // 一起钉死在同一个数，分割器根本没法把它撑到 180，两条约束互相打架，改 setMinimumWidth 只钉住下限
+    setMinimumWidth(140);
 
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(4, 4, 4, 4);   // 20260904 ZJH Qt 默认边距在 150px 宽的窄栏里占比过大，收紧一点省地方
+    pLayout->setContentsMargins(4, 4, 4, 4);   // 20260904 ZJH Qt 默认边距在这么窄的栏里占比过大，收紧一点省地方
+
+    // 20260907 ZJH U1-a Task 4 主题接线：工位/节点圆点颜色改从令牌取，深浅切换时这些颜色值本身会变，
+    // 必须显式订阅 Theme::changed 主动重画一遍——QSS 重新生成这一步救不了本类手算的 QColor
+    connect(&Theme::instance(), &Theme::changed, this, [this] { repaintTheme(); });
 
     // 20260904 ZJH 上段：工位标签 + 工位列表，stretch=1 与下段对半分
     pLayout->addWidget(new QLabel(QStringLiteral("工位"), this));
@@ -151,18 +187,10 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
 
     // 20260904 ZJH 上一次看到的这个工位的快照；QMap 查不到键时 value() 返回默认构造（全零），当成"从未见过"
     const StationCounters prevCounters = m_mapPrevCounters.value(strStation);
-    QColor colorFg;
-    if (counters.nRuns == 0) {
-        colorFg = QColor(160, 160, 160);   // 灰：这个工位还一条记录都没有
-    } else if (counters.nAborted > prevCounters.nAborted || counters.nTimeouts > prevCounters.nTimeouts) {
-        // 20260904 ZJH 黄：本次快照比上一次多出了超时或中止计数——说明最近发生的是超时/中止而不是单纯判定 NG。
-        // StationCounters 只有累计数、没有"最近一条到底是什么状态"这个字段，只能靠跟上一次快照的差值近似判断
-        colorFg = QColor(210, 160, 0);
-    } else if (bLastOk) {
-        colorFg = QColor(0, 150, 0);       // 绿：最近一条通过，且这次没有新增超时/中止
-    } else {
-        colorFg = QColor(200, 0, 0);       // 红：最近一条不通过，但不是刚发生的超时或中止——普通判定 NG 或 Failed
-    }
+    // 20260904 ZJH 本次快照比上一次多出了超时或中止计数——说明最近发生的是超时/中止而不是单纯判定 NG。
+    // StationCounters 只有累计数、没有"最近一条到底是什么状态"这个字段，只能靠跟上一次快照的差值近似判断
+    const bool bJustFlagged = counters.nAborted > prevCounters.nAborted || counters.nTimeouts > prevCounters.nTimeouts;
+    const QColor colorFg = stationColor(counters.nRuns, bJustFlagged, bLastOk);   // 20260907 ZJH 改走令牌，见文件顶部 stationColor()
     m_mapPrevCounters[strStation] = counters;   // 更新快照，供下一次调用比较增量
     m_mapLastOk[strStation] = bLastOk;          // 20260905 ZJH S2-b Task 4：缓存最近一次 bLastOk，供 setStationAlarm 解除告警时复原颜色
 
@@ -174,7 +202,7 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
         return;
     }
     // 20260904 ZJH 圆点用文本前缀「●」而不是图标：setForeground 给整个 item 的文字（含前缀）统一上色，简单、省一次绘制
-    // 20260904 ZJH 名字可能被 150px 窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）——paintNormal 内部处理
+    // 20260904 ZJH 名字可能被窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）——paintNormal 内部处理
     paintNormal(pItem, strStation, counters, colorFg);
 }
 
@@ -191,17 +219,17 @@ void RailBar::setStationAlarm(const QString& strStation, const QString& strText)
     }
     // 20260905 ZJH 告警解除：立刻用缓存的最近一次计数/判定复原正常配色，不等下一条 onFlushed——相机离线期间
     // 这个工位很可能根本没有新记录进来（帧流本身就断了），干等的话红底会一直留到不知道什么时候。
-    // 只算灰/绿/红三档（跳过"刚超时/中止"的黄色瞬时态）：见 m_mapLastOk 类头注释，告警解除时那多半早已时过境迁
+    // 只算灰/绿/红三档（跳过"刚超时/中止"的琥珀瞬时态）：见 m_mapLastOk 类头注释，告警解除时那多半早已时过境迁
     const StationCounters counters = m_mapPrevCounters.value(strStation);
     const bool bLastOk = m_mapLastOk.value(strStation, false);
-    const QColor colorFg = counters.nRuns == 0 ? QColor(160, 160, 160)
-                          : bLastOk            ? QColor(0, 150, 0)
-                                               : QColor(200, 0, 0);
-    paintNormal(pItem, strStation, counters, colorFg);
+    paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk));
 }
 
 void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
     if (strStation != m_strStation) return;   // 20260904 ZJH 简报明确：只在这批数据是"当前选中工位"的时候才更新，别的工位的数据直接丢弃
+    // 20260907 ZJH U1-a Task 4：缓存这一份原始数据，供 repaintTheme() 在主题切换时不等新数据到达也能重算节点颜色
+    // （RailBar.h 里 m_vecLastNodes 旁边的注释写了为什么）；只存"当前选中工位"这一份，与上面的早退守卫一致
+    m_vecLastNodes = vecNodes;
 
     // 20260904 ZJH Ruling 10 预评审修复：改成合并更新，不再整批清空重建。中止/超时的那一轮报告里，后面还没
     // 跑到的节点在 vecNodes 里根本没有条目（FlowEngine::run 遇到 stopRequested() 直接 break，不会为剩下的节点
@@ -218,18 +246,12 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
             pItem = new QListWidgetItem(m_pNodes);        // 20260904 ZJH 找不到：全新节点，追加到列表末尾，与 vecNodes 的遍历顺序一致
             pItem->setData(Qt::UserRole, node.strNode);    // 存原始节点名，供 findItemByName 反查
         }
-        // 20260904 ZJH 节点圆点着色：不能只看 status——「跑通了但判 NG」的 status 也是 Ok，必须看 bOk（终审 I3）
-        QColor colorFg;
-        if (node.status != abi::ToolStatus::Ok) {
-            // 20260904 ZJH status 非 Ok：Timeout 单独给黄，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
-            colorFg = (node.status == abi::ToolStatus::Timeout) ? QColor(210, 160, 0) : QColor(200, 0, 0);
-        } else {
-            colorFg = node.bOk ? QColor(0, 150, 0) : QColor(200, 0, 0);   // status 是 Ok：再看 bOk 才能分清"合格"还是"跑通了但 NG"
-        }
+        // 20260904 ZJH 节点圆点着色：不能只看 status——「跑通了但判 NG」的 status 也是 Ok，必须看 bOk（终审 I3）。
+        // 20260907 ZJH 改走令牌：颜色计算挪进 nodeColor()（文件顶部），setNodes 与 repaintTheme() 共用同一份规则
         // 20260904 ZJH nUs 是微秒，除 1000.0 转毫秒、保留 1 位小数，格式对齐简报给的示例「12.3 ms」
         const QString strText = QStringLiteral("● %1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
         pItem->setText(strText);
-        pItem->setForeground(colorFg);
+        pItem->setForeground(nodeColor(node));
         pItem->setToolTip(strText);   // 悬停给完整文字，理由同 setStationState
     }
 
@@ -262,7 +284,7 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
 void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNodes) {
     // 20260904 ZJH 只接受当前选中工位的数据，理由同 setNodes：非当前工位此刻没人看这份窄栏，填了也白填
     if (strStation != m_strStation) return;
-    // 20260904 ZJH 显式播种入口（Task 6 Ruling 11）：调用方（MainWindow::onStationSelected）只在刚选中
+    // 20260904 ZJH 显式播种入口（Task 6 Ruling 11）：调用方（RunWindow::onStationSelected）只在刚选中
     // 一个工位、还没有任何记录时调用它，此刻 m_pNodes 理应已经是空的（切工位的两条既有路径——用户点击的
     // currentRowChanged lambda、setStations 换方案——都会先 clear() 再选中新工位）。这里仍然显式 clear()
     // 一次而不是假设调用方已经清过：这个方法的契约是"按给定顺序把这份名单原样摆成灰色"，契约不应该依赖
@@ -277,6 +299,43 @@ void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNode
     // 20260904 ZJH 不设选中态、不发信号（简报原文）：这只是把链条摆出来看，不是一次真实的"节点被选中"事件。
     // clear() 本身已经让 currentRow() 归零态（-1），不需要再显式调 setCurrentRow(-1)；m_strNode 是否清空
     // 由调用方（切工位的既有两条路径）负责，本方法不越权去动它
+}
+
+void RailBar::repaintTheme() {
+    // 20260907 ZJH U1-a Task 4：工位列表按缓存的计数/告警重新着色——不产生新数据，只是让已经在屏幕上的每一行
+    // 换一遍颜色；逻辑与 setStationState/setStationAlarm 一致（告警优先，其次灰/琥珀/绿/红），琥珀这里固定
+    // 传 false（见 RailBar.h m_vecLastNodes 旁的注释）
+    for (int i = 0; i < m_pStations->count(); ++i) {
+        QListWidgetItem* pItem = m_pStations->item(i);
+        const QString strStation = pItem->data(Qt::UserRole).toString();
+        const auto itAlarm = m_mapAlarm.constFind(strStation);
+        if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
+            paintAlarm(pItem, strStation, itAlarm.value());
+            continue;
+        }
+        const StationCounters counters = m_mapPrevCounters.value(strStation);
+        const bool bLastOk = m_mapLastOk.value(strStation, false);
+        paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk));
+    }
+
+    // 20260907 ZJH 节点列表：按 m_vecLastNodes（当前选中工位最近一次 setNodes 的原始数据）重算颜色；
+    // 不在其中的行——播种占位、或曾经跑过这一轮缺席的行——统一按"未跑"置灰，与 setNodes 反向扫一遍的规则一致
+    for (int i = 0; i < m_pNodes->count(); ++i) {
+        QListWidgetItem* pItem = m_pNodes->item(i);
+        const QString strName = pItem->data(Qt::UserRole).toString();
+        const vision::NodeBrief* pFound = nullptr;
+        for (const vision::NodeBrief& node : m_vecLastNodes) {
+            if (node.strNode == strName) { pFound = &node; break; }
+        }
+        if (!pFound) {
+            paintUnrun(pItem, strName);
+            continue;
+        }
+        const QString strText = QStringLiteral("● %1  %2 ms").arg(pFound->strNode).arg(pFound->nUs / 1000.0, 0, 'f', 1);
+        pItem->setText(strText);
+        pItem->setForeground(nodeColor(*pFound));
+        pItem->setToolTip(strText);
+    }
 }
 
 }

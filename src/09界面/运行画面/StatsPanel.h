@@ -12,11 +12,12 @@ class QHideEvent;
 
 namespace quartz::ui {
 
-// 20260905 ZJH 统计面板（S2-b 设计 §7/§8）：悬浮在图像左下角（抽屉在右上，两者不重叠），把 Task 1 的
-// RuntimeStats 摆成一棵两列「项 | 值」的 QTreeWidget——四个顶层分组（相机/队列/工位/看门狗）下面各挂若干
-// 实例子树（每台相机/每工位/每 worker 一棵），子树下是具体指标叶子行。只在可见时轮询（showEvent 起 1 秒
-// 定时器、hideEvent 停），provider 由 MainWindow::setStatsProvider 注入——本类不认识 SolutionAssembler，
-// 只认一个会返回 RuntimeStats 快照的函数（同 MainWindow::RunControlFn 的分层写法，界面层不认应用层的具体类型）
+// 20260905 ZJH 统计面板（S2-b 设计 §7/§8；U1-a Task 4 起改嵌运行画面右栏「统计」页签，不再是 S1-b 那版悬浮
+// 在图像左下角的浮层）：把 Task 1 的 RuntimeStats 摆成一棵两列「项 | 值」的 QTreeWidget——四个顶层分组
+// （相机/队列/工位/看门狗）下面各挂若干实例子树（每台相机/每工位/每 worker 一棵），子树下是具体指标叶子行。
+// 只在可见时轮询（showEvent 起 1 秒定时器、hideEvent 停——页签切到别处即隐藏，天然触发 hideEvent），
+// provider 由 RunWindow::setStatsProvider 注入——本类不认识 SolutionAssembler，
+// 只认一个会返回 RuntimeStats 快照的函数（同 RunWindow::RunControlFn 的分层写法，界面层不认应用层的具体类型）
 class StatsPanel : public QWidget {
     Q_OBJECT
 public:

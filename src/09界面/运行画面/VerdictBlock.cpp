@@ -60,19 +60,26 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
     const QRect rcBig(0, 0, width(), height() - nSmallH);
     const QRect rcSmall(0, height() - nSmallH, width(), nSmallH);
 
-    // 20260907 ZJH 大字颜色：简报没给"判定块大字"这个专门令牌字段，选 colorText——它的定义就是"在这套主题的
-    // 背景上保证可读"，colorOk/colorNg 两套主题下都不是极端饱和色，colorText 压上去对比度实测够，不必像
-    // QTabBar::tab:selected 那样另开一个白字例外（那处是因为 colorPrimary 两套主题同值，此处 colorOk/colorNg 不同值）
-    painter.setPen(t.colorText);
+    // 20260907 ZJH U1-a Task 4 控制端裁定 6：大字颜色改成——底为 colorOk/colorNg（真判定出结果）时固定白字，
+    // None/Idle 灰底才用 colorText。样稿 09-06 走查发现浅色主题下 colorText 是深灰近黑字（ThemeTokens 里
+    // colorText 定义成"在 colorBg/colorPanel 这类中性背景上保证可读"），压在 colorOk/colorNg 这种饱和彩色块上
+    // 对比度不够、字几乎融进底色里；固定白字是唯一在深浅两套主题、OK/NG 两种饱和色底上都读得清的写法，
+    // 同 Theme.cpp 里 QTabBar::tab:selected 白字那处（主色底）与 RailBar.cpp 里 paintAlarm 白字那处（危险底）
+    // 同一条道理——彩色底之上，令牌表没有专门配一个"底色专用文字色"字段，白色是唯一稳妥选择
+    const bool bColoredBg = !m_bIdle && (m_verdict == Verdict::Ok || m_verdict == Verdict::Ng);
+    painter.setPen(bColoredBg ? QColor(Qt::white) : t.colorText);
     painter.setFont(QFont(t.strFontFamily, t.nVerdictFontPt, QFont::Black));
     painter.drawText(rcBig, Qt::AlignCenter, strBig);
 
     // 20260907 ZJH 小字：Idle 与其余情况（含 None）分道扬镳——Idle 显示"已停止"，其余显示"件号 N · 耗时 M ms"。
-    // 耗时按 us→ms 整数截断，与 MainWindow::updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
-    // 数字含义不因为搬进新控件而换算法，操作员看惯的读数不变
+    // 耗时按 us→ms 整数截断，与旧版状态栏"上轮 %3 ms"（nLastUs / 1000）同一口径，数字含义不因为搬进新控件
+    // 而换算法，操作员看惯的读数不变。
+    // 20260907 ZJH 件号 0：Frame.h 对 nPartNo 的既有约定是"0 表示未知"（超时记录没有帧，RunWindow 按此约定
+    // 传 0 进来），显示"件号 0"会被误读成"第 0 件"这个具体编号，改显示「件号 —」更准确地传达"这条没有件号"
     const QString strSmall = m_bIdle
         ? QStringLiteral("已停止")
-        : QStringLiteral("件号 %1 · 耗时 %2 ms").arg(m_nPartNo).arg(m_nCycleUs / 1000);
+        : (m_nPartNo == 0 ? QStringLiteral("件号 — · 耗时 %1 ms").arg(m_nCycleUs / 1000)
+                          : QStringLiteral("件号 %1 · 耗时 %2 ms").arg(m_nPartNo).arg(m_nCycleUs / 1000));
     QColor colorSmall = t.colorText;
     colorSmall.setAlpha(180);   // 20260907 ZJH 简报原话"colorText 半透明"：只调 alpha 通道，RGB 仍然来自令牌，没有新写一个颜色字面量
     painter.setPen(colorSmall);

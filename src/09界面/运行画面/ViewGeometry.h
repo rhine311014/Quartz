@@ -28,7 +28,10 @@ ViewRect panRect(const ViewRect& part, double dDeltaRow, double dDeltaCol, int n
 // 20260904 ZJH 控件像素坐标 → 图像坐标：按可视矩形在两个方向各自线性映射（视图被拉伸时两向比例不同）
 void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY, double* pRow, double* pCol);
 
-// 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）
+// 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）。
+// 20260907 ZJH U1-a Task 4：实现改按 Theme::instance().tokens() 取色（colorOk/colorNg/colorAccent），签名
+// 原样保留——返回指针指向函数内部 static 缓冲区，调用方须拿到即用（HalconView::drawOverlays 单条语句内用完），
+// 不可缓存到下一次调用之后，实现细节见 ViewGeometry.cpp
 const char* overlayColorName(abi::OverlayColor color);
 
 // 20260904 ZJH ROI 形状写在 ParamSpec::lstEnumText[0]（设计 §2.4）；没写按 rect1 兜底

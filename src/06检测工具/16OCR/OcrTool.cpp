@@ -209,7 +209,8 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         itCount.dValue = dCharCount; itCount.dMin = m_params.charCountMin(); itCount.dMax = m_params.charCountMax(); itCount.bOk = bCountOk;
         items.push_back(itCount);
         // 20260906 ZJH Ruling 35：charCount==0 时不发置信度这条 CheckItem，而不是发一条 dValue=NaN、bOk=true 的——
-        // CheckItemPanel.cpp:70 的防御规则 `bRowFail = !item.bOk || bNanValue` 对 NaN 值一律标红，若这里带着
+        // CheckItemRows.cpp 的防御规则 `strVerdict = (bOk && !bMissing) ? OK : NG`（U1-a Task 4 起接手，逻辑与
+        // 旧版面板的 `bRowFail = !item.bOk || bNanValue` 等价）对 NaN 值一律标红，若这里带着
         // bOk=true 硬发一条 NaN 值的项，会被面板标红却又跟整体 ok=true 打架，看着自相矛盾。没有字符就没有这一行，
         // 面板只显示字符数与文本比对两项，语义上更准确（置信度本来就无从谈起，不是"有一条不合格的度量"）
         if (dCharCount != 0.0) {

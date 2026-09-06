@@ -18,10 +18,16 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     m_pSolutionChip = new QLabel(this);
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
+    // 20260907 ZJH T3 评审 minor ⑥：三处 chip（本行 + 下面工位 chip + 下方相机 chip）强制 PlainText——文字来自
+    // 方案名/工位名/相机名/告警文案，这些字符串源头是配方 JSON 或设备返回的原始文本（不是完全可控），万一恰好
+    // 含 '<'/'>' 字符，QLabel 默认 Qt::AutoText 的启发式可能把它当成没写全的 HTML 标签而截断/错渲染——
+    // 同 PropertyPanel::m_pTitle 已经踩过并修过的同一类坑（PropertyPanel.cpp 构造函数那处的既有注释）
+    m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
 
     m_pStationChip = new QLabel(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
+    m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
     pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
@@ -35,10 +41,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     m_pCameraChip = new QLabel(this);
     m_pCameraChip->setObjectName(QStringLiteral("chip"));
+    m_pCameraChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：相机名/告警文案来自设备与相机插件返回的原始字符串
     pLayout->addWidget(m_pCameraChip, 0, Qt::AlignVCenter);
 
-    // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 MainWindow::updateRunButton
-    // 的既有设计），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
+    // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 S1-b 那版运行画面窗口类
+    // updateRunButton 的既有设计——该方法已随 U1-a Task 4 的五区重组删除，职责整个搬进本类自己算，见下方
+    // refreshRunChip），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
     m_pBtnRun = new QPushButton(QStringLiteral("启动"), this);
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
@@ -78,8 +86,9 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshThemeGlyph();
 }
 
-void TopBar::setSolutionName(const QString& strName) {
+void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
     m_pSolutionChip->setText(strName);
+    m_pSolutionChip->setToolTip(strTooltip);   // 20260907 ZJH U1-a Task 4：空串等价于清空 tooltip（QLabel 的既有行为），不需要额外判断
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
@@ -119,7 +128,7 @@ void TopBar::refreshRunChip() {
     const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
     const QString strLabel = m_bRunning ? QStringLiteral("运行中") : QStringLiteral("已停止");
     m_pRunChip->setText(QStringLiteral("<span style='color:%1;'>%2</span> %3").arg(colorDot.name(), strDot, strLabel));
-    // 20260907 ZJH 缺陷预防（沿用 MainWindow::updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
+    // 20260907 ZJH 缺陷预防（沿用 S1-b 那版运行画面窗口类 updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
     // 运行中就该显示「停止」；与运行态 chip 同一个 m_bRunning 驱动，不会出现按钮说停止、chip 说已停止的自相矛盾
     m_pBtnRun->setText(m_bRunning ? QStringLiteral("停止") : QStringLiteral("启动"));
 }

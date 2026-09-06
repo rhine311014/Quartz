@@ -12,25 +12,18 @@
 namespace quartz::ui {
 
 StatsPanel::StatsPanel(QWidget* pParent) : QWidget(pParent) {
-    // 20260905 ZJH 固定宽度 360，抄 PropertyDrawer 的浮层写法；高度由 MainWindow::layoutOverlayWidgets() 按
-    // 视图高度现算（brief 要求"高不超过视图一半"，那是外部布局的事，本类不管自己应该多高）
-    setFixedWidth(360);
-    // 20260905 ZJH 不透明背景：HalconView 是 WA_PaintOnScreen 的原生窗口，不进 Qt 合成绘制栈，悬浮在它前面
-    // 的部件必须自己画满背景，否则透出底下没画到的区域（同 PropertyDrawer 构造函数注释）
-    QPalette pal = palette();
-    pal.setColor(QPalette::Window, QColor(240, 240, 240));
-    setPalette(pal);
-    setAutoFillBackground(true);
-
+    // 20260907 ZJH U1-a Task 4：不再是悬浮面板——原构造函数这里的固定宽度 360 + 不透明 QPalette 背景三行
+    // （悬浮在 HalconView 这个原生窗口前面必须自己画满背景，否则透出花屏）随浮层写法一起删除。本类现在摆进
+    // 运行画面右栏「统计」页签，多宽多高由 QTabWidget 跟着页签走，背景色交给 QSS 的 QWidget 基底规则统一上色
     auto* pLayout = new QVBoxLayout(this);
     m_pTree = new QTreeWidget(this);
     m_pTree->setHeaderLabels({QStringLiteral("项"), QStringLiteral("值")});
     m_pTree->setColumnWidth(0, 160);
-    m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 同 PropertyDrawer：隔行底色，行数一多更容易对齐看清
+    m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 同旧版属性抽屉：隔行底色，行数一多更容易对齐看清
     pLayout->addWidget(m_pTree);
 
     // 20260905 ZJH 1 秒轮询定时器：showEvent 起、hideEvent 停（brief 原文"不显示时零开销"）。不是单次触发——
-    // 面板打开期间要一直刷，不是刷一次就完事，与 MainWindow 那个 sticky 提示的单次定时器用途不同
+    // 面板打开期间要一直刷，不是刷一次就完事，与底栏 StatusFooter 那个提示消息的单次定时器用途不同
     m_pTimer = new QTimer(this);
     connect(m_pTimer, &QTimer::timeout, this, &StatsPanel::refresh);
 }

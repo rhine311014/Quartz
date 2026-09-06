@@ -31,7 +31,7 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
 }
 
 void CheckItemTable::setItems(const QVector<abi::CheckItem>& vecItems) {
-    // 20260907 ZJH 与 CheckItemPanel 同一约定：调用方（节流器）每次给的是全量快照不是增量，整份存下来，
+    // 20260907 ZJH 与旧版检查项表同一约定：调用方（节流器）每次给的是全量快照不是增量，整份存下来，
     // rebuild() 里按当前过滤器与 checkItemRows() 重新格式化一遍
     m_vecItems = vecItems;
     rebuild();
@@ -45,12 +45,12 @@ void CheckItemTable::setNodeFilter(const QString& strNode) {
 
 void CheckItemTable::rebuild() {
     // 20260907 ZJH 唯一的格式化入口：序号/范围/缺值破折号这些格式规则全在 checkItemRows()（Task 2），本类
-    // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与老 CheckItemPanel 的关键差异）
+    // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与旧版检查项表的关键差异）
     const QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
     const ThemeTokens& t = Theme::instance().tokens();
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
-    // CheckItemPanel 同款：几十行 × 5 列每 100 ms 整表重建的分配成本没必要付
+    // 旧版检查项表同款：几十行 × 5 列每 100 ms 整表重建的分配成本没必要付
     if (m_pTable->rowCount() != vecRows.size()) {
         m_pTable->setRowCount(static_cast<int>(vecRows.size()));
     }
@@ -80,7 +80,7 @@ void CheckItemTable::rebuild() {
     for (int i = 0; i < vecRows.size(); ++i) {
         const CheckItemRow& row = vecRows[i];
         // 20260907 ZJH 整行底色按状态三选一：Ok 用空画刷显式清掉（不然上一轮 Ng/Missing 涂的颜色会在这个
-        // QTableWidgetItem 被复用时残留下来，同 CheckItemPanel 的老教训）
+        // QTableWidgetItem 被复用时残留下来，同旧版检查项表的老教训）
         QBrush brushBg;
         switch (row.state) {
         case CheckRowState::Ng:      brushBg = QBrush(colorNgBg); break;

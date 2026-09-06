@@ -365,7 +365,7 @@ void SolutionAssembler::attachSupervisor() {
     // 成功都会重新调用一次（每次都新建一个 CameraSupervisor，见下面注释），但 m_mapRuntime 本身跨越整个
     // 装配器生命周期只建一次（build() 时），不会随 stop()/start() 重新初始化。终审 C1 修复之后 collectStats()
     // 的 strState 只认 rt.strState 这个唯一真相：如果上一轮相机曾经掉线（rt.strState 停在 "Reconnecting"）、
-    // 用户点了「停止」（旧监视器随 stopAll() 销毁，不再发任何回调，rt.strState 原地不动，见 MainWindow::
+    // 用户点了「停止」（旧监视器随 stopAll() 销毁，不再发任何回调，rt.strState 原地不动，见运行画面窗口类
     // onToggleRun 的 I2 修复注释——同一个"监视器销毁后不会再有回调"的道理）、相机物理侧其实已经恢复、用户
     // 再点「启动」——新监视器从"当前健康"起步，checkOne() 从未观察到一次"从连接到断开"的跃迁，
     // setCameraState() 也就永远不会再被调用，rt.strState 会永久卡在上一轮遗留的 "Reconnecting"，
@@ -526,9 +526,9 @@ RuntimeStats SolutionAssembler::collectStats() {
     // （setCameraState）并发改写的状态字段和 fps 滑窗，见下面 m_statsMutex 临界区
     // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ①（S2-b 终审修复波 M8 改写措辞）：本函数不与自身并发调用——但调用点
     // 不止一个："唯一调用方"这个说法不准确，实际有界面定时器（StatsPanel 轮询）、链路回调槽
-    // （MainWindow::onCameraLinkChanged 现问一次 provider）、soak 循环三处都会调。三者从不会真的同时进来：
+    // （运行画面窗口类 onCameraLinkChanged 现问一次 provider）、soak 循环三处都会调。三者从不会真的同时进来：
     // 界面定时器与链路回调槽同在主线程的 Qt 事件循环里排队执行，从不并发；soak 循环是无头模式（quartz.exe
-    // --headless）下唯一的控制线程，无头进程根本没有 StatsPanel/MainWindow，与前两者不会共存于同一进程。
+    // --headless）下唯一的控制线程，无头进程根本没有 StatsPanel/运行画面窗口，与前两者不会共存于同一进程。
     // 只在一条线程上串行调用（界面定时器 / 链路回调槽 / soak 循环都在主线程或无头控制线程）——这才是本函数
     // 真正依赖的前提。fps 滑窗的采样点在 m_statsMutex 外取值（nNowUs/nFramesNow 在进临界区之前就已经算好）、
     // push 在锁内——这个顺序假定只有一个调用者，两个并发调用方各自算一次采样点、再各自 push，push 的先后顺序

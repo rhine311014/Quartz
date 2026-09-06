@@ -99,7 +99,7 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
 
 PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent)
     : QWidget(pParent), m_solution(solution), m_registry(registry) {
-    // 20260907 ZJH 不再是悬浮抽屉：PropertyDrawer 构造函数这里原本有固定宽度 360 + 不透明 QPalette 背景三行
+    // 20260907 ZJH 不再是悬浮抽屉：旧版抽屉构造函数这里原本有固定宽度 360 + 不透明 QPalette 背景三行
     // （悬浮在 HalconView 这个原生窗口前面必须自己画满背景，否则透出花屏）。本类摆在哪儿、多宽由外层布局决定——
     // 运行画面右栏「参数」页签会把它嵌进 QTabWidget 跟着页签宽度走，U1-b 流程编辑器也可能是另一种容器，
     // 写死 360 反而妨碍复用；背景色交给 QSS 的 QWidget 基底规则统一上色，不用本类自己画
@@ -411,7 +411,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
 }
 
 void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& strErr) {
-    // 20260907 ZJH 红/橙字改从令牌取色（原 PropertyDrawer 写死 "red"/"darkorange"）：colorNg 语义就是"不合格/被拒绝"，
+    // 20260907 ZJH 红/橙字改从令牌取色（旧版抽屉写死 "red"/"darkorange"）：colorNg 语义就是"不合格/被拒绝"，
     // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省，且深浅主题都跟着换
     const ThemeTokens& t = Theme::instance().tokens();
     if (!strErr.isEmpty()) {

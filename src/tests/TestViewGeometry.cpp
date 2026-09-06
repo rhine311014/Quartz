@@ -1,5 +1,6 @@
 // 20260904 ZJH 视图几何：HALCON SetPart 矩形的缩放/平移/适配、屏幕到图像坐标、ROI JSON 与 drawing object 参数互转
 #include <doctest/doctest.h>
+#include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌算色，下面的用例改成对令牌比对
 #include "ViewGeometry.h"
 #include <QVariantMap>
 #include <cmath>
@@ -63,9 +64,14 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
     CHECK(dCol == doctest::Approx(639.0 * 0.5));
     CHECK(dRow == doctest::Approx(479.0 * 0.5));
 
-    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == "green");
-    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == "red");
-    CHECK(std::string(overlayColorName(OverlayColor::Info)) == "cyan");
+    // 20260907 ZJH U1-a Task 4：overlayColorName 改按 Theme::instance().tokens() 取色，不再是写死的 HALCON
+    // 颜色名——用例改成直接对当前令牌比对，而不是断言某个具体十六进制值：这样无论本进程此刻的全局主题是
+    // 深是浅（doctest 同进程跑多个用例，Theme 单例是全局态，TestTheme.cpp 的用例会切换它），本用例验证的
+    // 真实不变量「overlayColorName 与 tokens() 同源」都成立，不会因为用例执行顺序不同而偶发失败
+    const ThemeTokens& t = Theme::instance().tokens();
+    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == t.colorOk.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == t.colorNg.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Info)) == t.colorAccent.name().toStdString());
 
     ParamSpec spec;
     spec.type = ParamType::Roi;

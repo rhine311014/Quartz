@@ -60,6 +60,15 @@ private:
     // 告警解除时（往往是重连成功之后好一会儿）多半早已时过境迁，复原成更晚近的绿/红反而更准确，没必要为这个
     // 次要细节再多存一份历史快照
     QMap<QString, bool>    m_mapLastOk;
+    // 20260907 ZJH U1-a Task 4 主题接线：当前选中工位最近一次 setNodes() 收到的原始数据，供 repaintTheme()
+    // 在没有新数据到达时也能按新令牌重新算一遍节点圆点颜色（否则深浅切换那一刻节点列表会停在旧配色上，
+    // 直到下一条 onFlushed 才会自然纠正——RailBar 本身不缓存 vecNodes，之前也没这个需要）
+    QVector<vision::NodeBrief> m_vecLastNodes;
+    // 20260907 ZJH Theme::changed 订阅的重画入口：工位列表按 m_mapPrevCounters/m_mapLastOk/m_mapAlarm 重算，
+    // 节点列表按 m_vecLastNodes 重算；不产生新数据，只换皮肤。琥珀（刚超时/中止）这个瞬时态天生只活一次
+    // setStationState 调用，主题刷新时退化成不琥珀（按 bLastOk 走绿/红），这本就是原设计里转瞬即逝的提示，
+    // 不因为一次纯换色重绘而补发，报告里写了这处取舍
+    void repaintTheme();
 };
 
 }

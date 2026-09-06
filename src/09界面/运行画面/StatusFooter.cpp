@@ -46,7 +46,7 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
 void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
     m_pPartChip->setText(QStringLiteral("件号 %1").arg(nPartNo));
     m_pOkNgChip->setText(QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg));
-    // 20260907 ZJH us→ms 整数截断，与 MainWindow::updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
+    // 20260907 ZJH us→ms 整数截断，与旧版状态栏 updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
     // 操作员看惯的读数不因为搬进新控件换算法
     m_pCycleChip->setText(QStringLiteral("节拍 %1 ms").arg(nCycleUs / 1000));
     m_pDroppedChip->setText(QStringLiteral("丢帧 %1").arg(nDropped));

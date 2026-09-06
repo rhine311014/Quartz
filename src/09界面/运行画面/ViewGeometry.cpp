@@ -1,4 +1,5 @@
 #include "ViewGeometry.h"
+#include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌返回颜色串，见该函数注释
 #include <algorithm>
 
 namespace quartz::ui {
@@ -69,12 +70,25 @@ void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY,
 }
 
 const char* overlayColorName(abi::OverlayColor color) {
+    // 20260907 ZJH U1-a Task 4 主题接线：语义色不再写死 HALCON 颜色名（green/red/cyan），改按当前令牌算——
+    // 令牌是 QColor，HALCON SetColor 认的是字符串；签名必须保持 const char*（调用点 HalconView::drawOverlays
+    // 直接把返回值转给 HWindow::SetColor 的 const char* 重载，且这是 doctest 用例已经钉住的公开签名，改了要
+    // 同步改调用点与用例——不改签名是本任务的既定约束）。这就要求返回的指针在函数返回后仍然有效：用
+    // 函数局部 static QByteArray 当缓冲区，每次调用原地覆盖再返回 constData()。本类/本函数只在主线程用
+    // （HalconView 类头注释：整个界面线程之外不碰这些类型），不存在多线程同时改写这个 static 缓冲区的风险；
+    // 唯一要注意的是调用方必须"拿到就立刻用掉"，不能存指针留到下一次调用之后再读——HalconView::drawOverlays
+    // 的用法（SetColor(overlayColorName(...)) 单条语句内用完）正好满足这一点
+    static QByteArray s_buf;
+    const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
-    case abi::OverlayColor::Ok:   return "green";
-    case abi::OverlayColor::Ng:   return "red";
-    case abi::OverlayColor::Info: return "cyan";
+    case abi::OverlayColor::Ok:   s_buf = t.colorOk.name().toUtf8();     return s_buf.constData();
+    case abi::OverlayColor::Ng:   s_buf = t.colorNg.name().toUtf8();     return s_buf.constData();
+    case abi::OverlayColor::Info: s_buf = t.colorAccent.name().toUtf8(); return s_buf.constData();
     }
-    return "cyan";   // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一行纯粹堵 /W4 C4715
+    // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一支纯粹堵 /W4 C4715（不用 switch 里的 default，保留"新增枚举值
+    // 忘记加 case 时编译器照样警告"这条既有安全网——同原实现的既定写法，不因为本次改动而放弃这项检查）
+    s_buf = t.colorAccent.name().toUtf8();
+    return s_buf.constData();
 }
 
 QString roiShapeOf(const abi::ParamSpec& spec) {

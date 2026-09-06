@@ -31,7 +31,7 @@ struct PropertyRow {
 // 归一化按「编辑器产出什么类型就比什么类型」：QSpinBox 给 int、QDoubleSpinBox 给 double、QLineEdit 给
 // QString、QCheckBox 给 bool——直接拿 QVariant 比会因为存量值的底层类型不同（方案 JSON 里的整数可能是
 // qint64/double）而永远判不等，等于没加这个守卫。
-// 放在这里而不是 PropertyDrawer.cpp 的匿名 namespace 里：这是一条纯逻辑规则，唯一能被离屏用例钉住的
+// 放在这里而不是某个控件 .cpp 的匿名 namespace 里：这是一条纯逻辑规则，唯一能被离屏用例钉住的
 // 位置就是本文件（QWidget 一侧没有离屏可测的缝，裁定 4）
 bool sameAsRowValue(const PropertyRow& row, const QVariant& value);
 

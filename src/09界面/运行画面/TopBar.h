@@ -15,7 +15,10 @@ class TopBar : public QWidget {
     Q_OBJECT
 public:
     explicit TopBar(QWidget* pParent = nullptr);
-    void setSolutionName(const QString&);
+    // 20260907 ZJH U1-a Task 4：strTooltip 缺省空串——旧版状态栏基串里的"插件 已加载 N 跳过 M"在五区布局里
+    // 没有单独的地方摆一整张插件表，改挂在这颗方案 chip 的 tooltip 上（决议原文）。放进 setSolutionName 而不是
+    // 另开一个 setSolutionTooltip：名字和提示是同一次"这是哪份方案"更新一起发生的，没有必要拆成两次调用
+    void setSolutionName(const QString& strName, const QString& strTooltip = QString());
     void setStation(const QString& strStation, const QString& strTriggerMode);
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg

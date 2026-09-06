@@ -11,12 +11,12 @@ class QLabel;
 
 namespace quartz::ui {
 
-// 20260907 ZJH 属性面板（U1-a Task 3，从 PropertyDrawer 抽取）：只认 PropertyModel 的行，不认识任何具体算子；
-// 编辑完成（回车/失焦/选中变化）才提交，提交结果回显钳制后的值——这一整套逻辑与 PropertyDrawer 完全一致，
+// 20260907 ZJH 属性面板（U1-a Task 3，从 S1-b 那版悬浮属性抽屉抽取）：只认 PropertyModel 的行，不认识任何
+// 具体算子；编辑完成（回车/失焦/选中变化）才提交，提交结果回显钳制后的值——这一整套逻辑与旧版抽屉完全一致，
 // 逐函数原样迁入（showNode/refresh/applyRoi/rebuild/makeEditor/commitFromEditor/showCorrections）。
 // 唯一新增：setReadOnly(true) 后 rebuild() 走只读分支，第二列放纯文字 QLabel 而不建可交互编辑器——
 // 运行画面右栏「参数」页签用只读模式查看当前值，U1-b 的流程编辑器按可编辑模式复用同一个类，不必另写一份。
-// 本类不再像 PropertyDrawer 那样假定自己是悬浮在图像上的抽屉：不设固定宽度、不画不透明背景，
+// 本类不再像旧版抽屉那样假定自己是悬浮在图像上的浮层：不设固定宽度、不画不透明背景，
 // 摆在哪儿、多大交给外层布局决定（QSS 已经给 QWidget 基底上了色，普通面板嵌进任意容器都不会露底）。
 // 生命周期：持 Solution& 与 ToolRegistry& 的引用，两者都活得比本控件久（main.cpp 的声明顺序保证）
 class PropertyPanel : public QWidget {
@@ -54,7 +54,7 @@ private:
     vision::Solution&            m_solution;
     const vision::ToolRegistry&  m_registry;
     PropertyModel                m_model;
-    bool                         m_bReadOnly = false;   // 20260907 ZJH 缺省可编辑：与 PropertyDrawer 原行为一致，只读是显式选择
+    bool                         m_bReadOnly = false;   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
     QTreeWidget*                 m_pTree = nullptr;
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
     QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
