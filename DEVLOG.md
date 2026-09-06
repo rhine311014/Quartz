@@ -2,6 +2,12 @@
 
 ## [2026-09-06]
 
+### 23:39 - U1-a Task 1：主题引擎（令牌表、QSS 生成、深浅切换与持久化）
+- **修改文件**: `src/09界面/主题/ThemeTokens.h`（新增）, `src/09界面/主题/Theme.h`（新增）, `src/09界面/主题/Theme.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/TestTheme.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: TDD 落地令牌驱动主题引擎。`ThemeTokens` 结构体收全部界面颜色/尺寸令牌，`darkTokens()/lightTokens()` 按 U1 设计 §4 表填值（深浅两套仅节点类别色与主色 `#2B5FA8` 同值，其余不同）；`themeKindName/themeKindFromName` 做枚举↔字符串（`"dark"/"light"`）双向转换，后者忽略大小写、非法名返回 `false` 且不碰输出参数。`Theme` 单例（Meyers 单例，函数内 static）：`buildStyleSheet(t)` 纯静态函数逐段拼 QSS，覆盖 `QWidget`/`QMainWindow::separator`/`QPushButton` 四态/`QToolButton`/输入框三种+`QComboBox` 下拉/`QComboBox QAbstractItemView`/`QTabWidget::pane`+`QTabBar::tab`/`QTableWidget`+`QTreeWidget`+`QListWidget`+`QHeaderView::section`/`QScrollBar`（细窄无箭头）/`QToolTip`/`QSplitter::handle`/`QStatusBar`/`QMenu`/`QLabel#chip`/`QLabel#title`，所有颜色一律 `t.colorXxx.name()` 取值，唯一例外是 `QTabBar::tab:selected` 的 `color: white`（brief 明确「主色底白字」，`colorPrimary` 深浅同值，白字是两套主题下都可读的唯一写法，代码内有注释说明不是漏填令牌）。`apply(kind)` 写令牌后 `qobject_cast<QApplication*>(QCoreApplication::instance())` 判空——非空才 `setStyleSheet`+`setPalette`（12 个 QPalette 角色 + Disabled 组 3 个角色），空（测试/无头进程只有 `QCoreApplication`）则跳过、只更新令牌；随后不论有无 QApplication 都写 `QSettings(s_strOrg,s_strApp)` 键 `ui/theme` 并发 `changed` 信号。`applyFromSettings` 读同键，非法/缺失落 Dark；`toggle` 二选一互换；`setSettingsScope` 供测试切临时作用域不污染真实用户设置。`Q_DECLARE_METATYPE(ThemeTokens)` 放 `ThemeTokens.h` 末尾命名空间外。TDD：先加 `TestTheme.cpp`（4 用例，brief 原样）+ 登记 `CMakeLists.txt`，构建 RED（`Theme.h` 不存在，`C1083`）；实现后 GREEN，中途一次真实笔误（`QStringLiteral(kSettingsKeyTheme)` 对 `const char*` 变量而非字面量报 `C2146/C2059`，改 `QLatin1String` 修复）。全量 3 遍稳定 `184 passed 0 failed 1 skipped`（2489 断言，较基线 180+1/2425 净增 4 用例 64 断言）；无头 `quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 仍 `pass=20 result=ok`；`quartz_ui`/`quartz_tests` 零警告（`/W4 /permissive- /utf-8`）。自查：`grep '#[0-9A-Fa-f]{6}'` 命中全部落在 `darkTokens()/lightTokens()` 两个函数内（令牌表本身），`buildStyleSheet` 及其余代码不含硬编码十六进制颜色
+- **关联功能**: U1-a 主题引擎（U1 界面重构第一步）
+
 ### 23:20 - U1-a 主题与运行画面实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md`
 - **修改类型**: 新增
