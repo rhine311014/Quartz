@@ -20,7 +20,20 @@ vision::RecordPublisher SignalBridge::publisher() {
         // 若不加判断，nDoneTsUs-0 会算出一个"当前时间戳"量级的巨大无意义数字（约 10^15 us，显示成"耗时
         // 一万亿多毫秒"），比原先 nTotalUs 默认值 0 的占位更误导人。超时这一条没有端到端时延可言，与 nTotalUs
         // 的既有占位约定看齐，同样落到 0——这是本次改动对简报字面公式的唯一一处防御性收紧，理由见报告
-        v.nLatencyUs = rec.bHasFrame ? (rec.nDoneTsUs - rec.nFrameTsUs) : 0;
+        // 20260907 ZJH 终审修复波轮 2（D10 阻塞项，唯一必修）：上面那版只堵了"超时无帧"这一个洞，插件相机
+        // 正常出帧时同样会踩坑——nDoneTsUs 是 foundation::nowUs()（steady_clock 单调时钟），但 nFrameTsUs 在
+        // 插件相机链路上是厂商时间戳（HikCamera.cpp → PluginCamera.cpp:502 → FrameBuilder.cpp:77 →
+        // StationRunner.cpp:198 一路原样传下来的 pFrame->nTsUs），PluginCamera.cpp:513-520 已经就这同一个字段
+        // 裁定过"两者不是同一个时钟纪元，差值可正可负"——那次是为了 S2-b 掉线判据改存 nowUs 到另一个字段，
+        // 但帧本身携带的 nFrameTsUs 依旧是厂商纪元，不受那次修复影响，判定块这里读的正是这个未被修正的字段。
+        // 差值算出来一旦纪元不一致，可能是负数（厂商纪元领先/落后 nowUs）也可能是正到离谱的巨大数（两个纪元
+        // 的零点相差很远），两种情况都不是真实时延，不能直接显示给操作员。改成算出差值后加双重闸门：
+        // 负数、或 >= 60 秒（真实产线端到端时延不可能到这个量级，60s 只是一个远超正常值又便于记忆的上限，
+        // 不是精确推导出的边界）都判定"纪元不可比"，同上面 D10 的超时分支一样落到既有的 0 占位，不新增哨兵
+        // 语义。彻底解法是 FrameBuilder 另存一份与 nDoneTsUs 同源的 foundation::nowUs() 采集时刻，写入
+        // abi::Frame/RunRecord 需要改结构体，超出本轮"仅收口"范围，留 U1-b/S2 一并做
+        const qint64 nDelta = rec.nDoneTsUs - rec.nFrameTsUs;
+        v.nLatencyUs = (rec.bHasFrame && nDelta >= 0 && nDelta < 60'000'000) ? nDelta : 0;   // 60 s 以外视为纪元不一致
         v.nQueueDropped = rec.queueStats.nDropped;
         v.pDisplay = rec.pDisplay;
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，

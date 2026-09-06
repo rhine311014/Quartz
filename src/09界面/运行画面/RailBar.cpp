@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPainter>
+#include <QPair>   // 20260907 ZJH 终审修复波轮 2（简报项 6）：dotIcon() 缓存键改成 QPair<QRgb,int>（颜色 + DPI）
 #include <QPixmap>
 #include <QSignalBlocker>
 #include <QSize>
@@ -27,17 +28,32 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
 }
 
 // 20260907 ZJH T5 终审 Ruling 9（A）：圆点从「●」文字前缀改画 Qt::DecorationRole 图标——QStyledItemDelegate
-// 画选中行时只把 Qt::ForegroundRole 换成 HighlightedText，图标（DecorationRole）原样画，不受选中态改色影响。
-// 这正是原来的缺陷根因：圆点原先是文字的一部分，`Theme.cpp` 的调色板 HighlightedText 一改，选中行的圆点也
-// 跟着变成文字色，单工位方案下当前工位永远选中，圆点色从没显示过（验收记录 §4 第 2/4 条据此写错，见 C 节订正）。
-// 12×12 透明底 + 抗锯齿实心圆，按颜色缓存到 QHash：工位/节点列表刷新频率不低（每条 onFlushed 最多 10 次/秒），
-// 状态色种类却有限（灰/绿/红/琥珀），现画一份 QPixmap 只在第一次遇到某个颜色时发生
-QIcon dotIcon(const QColor& color) {
-    static QHash<QRgb, QIcon> s_mapCache;
-    const QRgb rgba = color.rgba();          // 含 alpha 一起做键：以后若有调用点传半透明色，不同透明度不会互相顶掉缓存
-    const auto it = s_mapCache.constFind(rgba);
+// 画选中行时只把 Qt::ForegroundRole 换成 HighlightedText，图标（DecorationRole）走自己的取色路径，不再被
+// 整体替换成文字色。这正是原来的缺陷根因：圆点原先是文字的一部分，`Theme.cpp` 的调色板 HighlightedText 一改，
+// 选中行的圆点也跟着变成文字色，单工位方案下当前工位永远选中，圆点色从没显示过（验收记录 §4 第 2/4 条据此
+// 写错，见 C 节订正）。
+// 20260907 ZJH 终审修复波轮 2（简报项 7）：措辞订正——选中行图标并非字面意义上的「不受选中态改色影响」。
+// Qt 默认风格（含 Windows）画选中行图标时会用 QIcon::Selected 模式取 pixmap；本类没有为 dotIcon() 单独提供
+// Selected 模式的专属图，QIcon 在缺失该模式时会退化用当前调色板的 Highlight 色对 Normal 模式的图做一次
+// 约 30% 强度的淡化混合，生成一版近似「选中态」的图。效果是圆点在选中行会带一点点主色调子，但底色主体
+// 仍是圆点本来的状态色，不会像修复前那样被整个替换成单一文字色——这才是本次要修的真实效果，不是「完全不变」
+// 12×12 逻辑像素透明底 + 抗锯齿实心圆，按颜色 + DPI 缓存到 QHash：工位/节点列表刷新频率不低（每条 onFlushed
+// 最多 10 次/秒），状态色种类却有限（灰/绿/红/琥珀），现画一份 QPixmap 只在第一次遇到某个「颜色+DPI」组合时发生
+// 20260907 ZJH 终审修复波轮 2（简报项 6）：补 DPI 感知——原先固定画 12×12 物理像素的 QPixmap，在系统缩放
+// （本机常见 150%）下被当成 12 个物理像素高的图标去逼近显示到实际更大的图标槽位，画面糊/发虚，与判定块/
+// HalconView 等其余自绘控件早就做的 DPI 处理不一致。改成接收调用方传入的 dpr（RailBar 各方法用自己的
+// devicePixelRatioF()，跟随控件实际所在屏幕的缩放，比全局 qApp->devicePixelRatio() 更准，多屏不同缩放时不会
+// 用错）：QPixmap 的物理像素尺寸按 dpr 放大，setDevicePixelRatio(dpr) 之后 QPainter 仍用未缩放的逻辑坐标
+// （1,1,10,10）作画，Qt 自动按 dpr 把画出来的内容映射到放大后的物理像素缓冲——这是 Qt 官方生成高 DPI
+// QPixmap/QIcon 的标准写法，不需要手动 painter.scale()。缓存键从单一 QRgb 扩成 QPair<QRgb,int>，dpr 量化到
+// 百分位取整再做键（127% 与 128% 这类几乎不可分辨的差异合并成同一份缓存，不为浮点精度差异无限生成新图标）
+QIcon dotIcon(const QColor& color, qreal dpr) {
+    static QHash<QPair<QRgb, int>, QIcon> s_mapCache;
+    const QPair<QRgb, int> key(color.rgba(), qRound(dpr * 100));   // 颜色（含 alpha）+ dpr 百分位一起做键
+    const auto it = s_mapCache.constFind(key);
     if (it != s_mapCache.constEnd()) return it.value();
-    QPixmap pix(12, 12);
+    QPixmap pix(qRound(12 * dpr), qRound(12 * dpr));   // 物理像素按 dpr 放大，逻辑尺寸仍是 12×12
+    pix.setDevicePixelRatio(dpr);                       // 之后 QPainter 用逻辑坐标作画，Qt 自动按 dpr 缩放到物理像素
     pix.fill(Qt::transparent);
     QPainter painter(&pix);
     painter.setRenderHint(QPainter::Antialiasing);   // 12px 的圆没有抗锯齿会很粗糙，同判定块/RailBar 其余自绘一致
@@ -46,20 +62,22 @@ QIcon dotIcon(const QColor& color) {
     painter.drawEllipse(1, 1, 10, 10);       // 20260907 ZJH 留 1px 边距：抗锯齿的边缘像素需要一点余量，贴满 12×12 会被裁切
     painter.end();
     const QIcon icon(pix);
-    s_mapCache.insert(rgba, icon);
+    s_mapCache.insert(key, icon);
     return icon;
 }
 
 // 20260904 ZJH 灰「未跑」这一份文字+颜色的唯一产出点（Task 6 Ruling 11）：setNodes 的"这一轮缺席"回扫分支与
 // setNodeNames 的显式播种都调用它，不允许两处各自维护一份格式字符串——那样以后调文案或配色，改了一处忘了
 // 另一处，两条本该看起来完全一样的路径就会悄悄长出差异，操作员会误以为"未跑"和"播种占位"是两种不同的状态
-void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
+void paintUnrun(QListWidgetItem* pItem, const QString& strName, qreal dpr) {
     // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon(dotIcon(...)) 承担——见文件顶部 dotIcon() 注释
     const QString strText = QStringLiteral("%1  未跑").arg(strName);
     // 20260907 ZJH U1-a Task 4 主题接线：灰改令牌 colorTextDim（原写死 QColor(160,160,160)），深浅两套主题
     // 各自取值不同，现读 Theme::instance().tokens() 而不是缓存一份——本函数调用频率不高（每次数据变化才调
     // 一次），没必要为省这一次查表再加个参数
-    pItem->setIcon(dotIcon(Theme::instance().tokens().colorTextDim));
+    // 20260907 ZJH 终审修复波轮 2（简报项 6）：新增 dpr 形参，原样转给 dotIcon()——调用方（setNodes/
+    // setNodeNames/repaintTheme）各自用自己的 devicePixelRatioF() 传进来，本函数不缓存、不重算
+    pItem->setIcon(dotIcon(Theme::instance().tokens().colorTextDim, dpr));
     pItem->setText(strText);
     pItem->setForeground(Theme::instance().tokens().colorTextDim);
     pItem->setToolTip(strText);
@@ -68,12 +86,14 @@ void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
 // 20260905 ZJH S2-b Task 4：正常态（非告警）文字/背景的唯一产出点——setStationState 的非告警分支与
 // setStationAlarm 解除告警时的复原分支都调用它，不允许两处各自拼一份"● 名字  pass/runs"格式字符串
 // （理由同 paintUnrun：以后调文案/配色，两处不会因为各写各的而悄悄长出差异）
-void paintNormal(QListWidgetItem* pItem, const QString& strStation, const StationCounters& counters, const QColor& colorFg) {
+void paintNormal(QListWidgetItem* pItem, const QString& strStation, const StationCounters& counters, const QColor& colorFg, qreal dpr) {
     pItem->setBackground(QBrush());   // 清掉告警态 paintAlarm 可能留下的红底，恢复默认背景
     // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon 承担；文字色仍按原逻辑 setForeground(colorFg)
-    // 不动——非选中行两处同色是原有效果，选中行文字被 HighlightedText 接管时，圆点色不受影响，这正是本次要修的
+    // 不动——非选中行两处同色是原有效果，选中行文字被 HighlightedText 接管时，圆点仍走自己的状态色（只带约
+    // 30% 主色淡化，QIcon::Selected，见文件顶部 dotIcon() 注释），不再像修复前那样被整体替换成文字色
+    // 20260907 ZJH 终审修复波轮 2（简报项 6）：新增 dpr 形参，原样转给 dotIcon()，理由同 paintUnrun()
     const QString strText = QStringLiteral("%1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
-    pItem->setIcon(dotIcon(colorFg));
+    pItem->setIcon(dotIcon(colorFg, dpr));
     pItem->setText(strText);
     pItem->setForeground(colorFg);
     pItem->setToolTip(strText);
@@ -81,15 +101,19 @@ void paintNormal(QListWidgetItem* pItem, const QString& strStation, const Statio
 
 // 20260905 ZJH 告警态红底白字「!」的唯一产出点：setStationState（告警期间又收到一条新计数，不能被正常颜色
 // 盖掉）与 setStationAlarm（告警刚产生的那一刻）都调用它
-void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText) {
-    // 20260907 ZJH T5（A）：告警圆点同步给 colorNg——与红底白字同一个语义，文本去掉「● 」前缀
-    pItem->setIcon(dotIcon(Theme::instance().tokens().colorNg));
+void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText, qreal dpr) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 20260907 ZJH 终审修复波轮 2（简报项 4）：告警圆点原引 colorNg（红），但下面 setBackground 用的同样是
+    // colorNg 红底——红底红点没有对比度，圆点实际不可见，等于告警行的状态点视觉上消失了。改用 colorOnAccent
+    // （彩底之上的通用文字色，两套主题都是白），与下面 setForeground 用的是同一个令牌，红底上清晰可见
+    // 20260907 ZJH 同上（简报项 6）：新增 dpr 形参，原样转给 dotIcon()，理由同 paintUnrun()
+    pItem->setIcon(dotIcon(t.colorOnAccent, dpr));
     pItem->setText(QStringLiteral("%1  !").arg(strStation));
     // 20260907 ZJH U1-b Task 2：红底之上要保证两套主题都读得清，原来这里是刻意写死的白字面量，
     // 现在改引 colorOnAccent——同 Theme.cpp 里 QTabBar::tab:selected 那处收拢的是同一个令牌，
     // 两套主题取值都还是 #FFFFFF，视觉不变
-    pItem->setForeground(Theme::instance().tokens().colorOnAccent);
-    pItem->setBackground(Theme::instance().tokens().colorNg);   // 红改令牌：原写死 QColor(200,0,0)
+    pItem->setForeground(t.colorOnAccent);
+    pItem->setBackground(t.colorNg);   // 红改令牌：原写死 QColor(200,0,0)
     pItem->setToolTip(strText);   // 20260905 ZJH tooltip 给出告警原因原文（"相机 X 离线（重连中，第 N 次）"这类），不是重复"!"
 }
 
@@ -231,17 +255,20 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
     const QColor colorFg = stationColor(counters.nRuns, bJustFlagged, bLastOk);   // 20260907 ZJH 改走令牌，见文件顶部 stationColor()
     m_mapPrevCounters[strStation] = counters;   // 更新快照，供下一次调用比较增量
     m_mapLastOk[strStation] = bLastOk;          // 20260905 ZJH S2-b Task 4：缓存最近一次 bLastOk，供 setStationAlarm 解除告警时复原颜色
+    const qreal dpr = devicePixelRatioF();      // 20260907 ZJH 终审修复波轮 2（简报项 6）：本控件所在屏幕的 DPI，供 dotIcon() 按物理像素画圆
 
     // 20260905 ZJH S2-b Task 4：告警优先级高于这一整套判定颜色——即使这一条记录本身是"通过"，只要工位挂着
     // 告警（相机离线/看门狗静默），窄栏就该继续显示红底感叹号，不能被这一条正常记录悄悄盖掉
     const auto itAlarm = m_mapAlarm.constFind(strStation);
     if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
-        paintAlarm(pItem, strStation, itAlarm.value());
+        paintAlarm(pItem, strStation, itAlarm.value(), dpr);
         return;
     }
-    // 20260904 ZJH 圆点用文本前缀「●」而不是图标：setForeground 给整个 item 的文字（含前缀）统一上色，简单、省一次绘制
+    // 20260907 ZJH 终审修复波轮 2（简报项 5）：订正旧注释——圆点自 Ruling 9（A）起已经不是文本前缀「●」，
+    // 改由 paintNormal 内部 setIcon(dotIcon(colorFg, dpr)) 画图标；图标不会像修复前那样被选中态整体替换成
+    // 文字色（只带约 30% 主色淡化，QIcon::Selected，见文件顶部 dotIcon() 注释），setForeground 现在只管文字色
     // 20260904 ZJH 名字可能被窄栏截断，悬停给完整文字（design §6.1「悬停显示名字」）——paintNormal 内部处理
-    paintNormal(pItem, strStation, counters, colorFg);
+    paintNormal(pItem, strStation, counters, colorFg, dpr);
 }
 
 void RailBar::setStationAlarm(const QString& strStation, const QString& strText) {
@@ -251,8 +278,9 @@ void RailBar::setStationAlarm(const QString& strStation, const QString& strText)
     QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
     if (!pItem) return;   // 20260905 ZJH 工位不在当前列表里（方案已换/名字打错）：静默忽略，同 setStationState 的既有约定
 
+    const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：同 setStationState()
     if (!strText.isEmpty()) {
-        paintAlarm(pItem, strStation, strText);
+        paintAlarm(pItem, strStation, strText, dpr);
         return;
     }
     // 20260905 ZJH 告警解除：立刻用缓存的最近一次计数/判定复原正常配色，不等下一条 onFlushed——相机离线期间
@@ -260,7 +288,7 @@ void RailBar::setStationAlarm(const QString& strStation, const QString& strText)
     // 只算灰/绿/红三档（跳过"刚超时/中止"的琥珀瞬时态）：见 m_mapLastOk 类头注释，告警解除时那多半早已时过境迁
     const StationCounters counters = m_mapPrevCounters.value(strStation);
     const bool bLastOk = m_mapLastOk.value(strStation, false);
-    paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk));
+    paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);
 }
 
 void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
@@ -268,6 +296,7 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     // 20260907 ZJH U1-a Task 4：缓存这一份原始数据，供 repaintTheme() 在主题切换时不等新数据到达也能重算节点颜色
     // （RailBar.h 里 m_vecLastNodes 旁边的注释写了为什么）；只存"当前选中工位"这一份，与上面的早退守卫一致
     m_vecLastNodes = vecNodes;
+    const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：本函数下面两处 dotIcon()/paintUnrun() 都要用
 
     // 20260904 ZJH Ruling 10 预评审修复：改成合并更新，不再整批清空重建。中止/超时的那一轮报告里，后面还没
     // 跑到的节点在 vecNodes 里根本没有条目（FlowEngine::run 遇到 stopRequested() 直接 break，不会为剩下的节点
@@ -291,7 +320,7 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         // colorNode 只算一次，图标与文字色共用同一个值，不重复调 nodeColor()
         const QColor colorNode = nodeColor(node);
         const QString strText = QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
-        pItem->setIcon(dotIcon(colorNode));
+        pItem->setIcon(dotIcon(colorNode, dpr));
         pItem->setText(strText);
         pItem->setForeground(colorNode);
         pItem->setToolTip(strText);   // 悬停给完整文字，理由同 setStationState
@@ -308,7 +337,7 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
             if (node.strNode == strName) { bInLatest = true; break; }   // 这一轮报告里有它，上面那个循环已经刷新过
         }
         if (bInLatest) continue;
-        paintUnrun(pItem, strName);   // 20260904 ZJH 灰「未跑」的唯一产出点，setNodeNames 的显式播种共用同一份（Ruling 11）
+        paintUnrun(pItem, strName, dpr);   // 20260904 ZJH 灰「未跑」的唯一产出点，setNodeNames 的显式播种共用同一份（Ruling 11）
     }
 
     // 20260904 ZJH 选中态：合并模型下已有的行不会被删除（只会改色/改文字），Qt 的 currentItem 天然保持不变，
@@ -340,10 +369,11 @@ void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNode
     // "调用者恰好在空列表上调它"这种没有类型系统保证的隐性前提
     const QSignalBlocker blocker(m_pNodes);   // 程序化重建不当"用户点选"处理，理由同 setStations/setNodes
     m_pNodes->clear();
+    const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：同 setStationState()
     for (const QString& strName : lstNodes) {
         auto* pItem = new QListWidgetItem(m_pNodes);   // 按 lstNodes 的顺序依次追加
         pItem->setData(Qt::UserRole, strName);          // 存原始名字，供 findItemByName 反查
-        paintUnrun(pItem, strName);                     // 全部涂灰「未跑」——与 setNodes 缺席回扫用的是同一份颜色/文字
+        paintUnrun(pItem, strName, dpr);                // 全部涂灰「未跑」——与 setNodes 缺席回扫用的是同一份颜色/文字
     }
     // 20260904 ZJH 不设选中态、不发信号（简报原文）：这只是把链条摆出来看，不是一次真实的"节点被选中"事件。
     // clear() 本身已经让 currentRow() 归零态（-1），不需要再显式调 setCurrentRow(-1)；m_strNode 是否清空
@@ -354,17 +384,18 @@ void RailBar::repaintTheme() {
     // 20260907 ZJH U1-a Task 4：工位列表按缓存的计数/告警重新着色——不产生新数据，只是让已经在屏幕上的每一行
     // 换一遍颜色；逻辑与 setStationState/setStationAlarm 一致（告警优先，其次灰/琥珀/绿/红），琥珀这里固定
     // 传 false（见 RailBar.h m_vecLastNodes 旁的注释）
+    const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：下面两段循环共用同一个 dpr
     for (int i = 0; i < m_pStations->count(); ++i) {
         QListWidgetItem* pItem = m_pStations->item(i);
         const QString strStation = pItem->data(Qt::UserRole).toString();
         const auto itAlarm = m_mapAlarm.constFind(strStation);
         if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
-            paintAlarm(pItem, strStation, itAlarm.value());
+            paintAlarm(pItem, strStation, itAlarm.value(), dpr);
             continue;
         }
         const StationCounters counters = m_mapPrevCounters.value(strStation);
         const bool bLastOk = m_mapLastOk.value(strStation, false);
-        paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk));
+        paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);
     }
 
     // 20260907 ZJH 节点列表：按 m_vecLastNodes（当前选中工位最近一次 setNodes 的原始数据）重算颜色；
@@ -377,13 +408,13 @@ void RailBar::repaintTheme() {
             if (node.strNode == strName) { pFound = &node; break; }
         }
         if (!pFound) {
-            paintUnrun(pItem, strName);
+            paintUnrun(pItem, strName, dpr);
             continue;
         }
         // 20260907 ZJH T5（A）：同 setNodes() 的节点主循环，文本去掉「● 」前缀、圆点改 setIcon，两处保持统一
         const QColor colorNode = nodeColor(*pFound);
         const QString strText = QStringLiteral("%1  %2 ms").arg(pFound->strNode).arg(pFound->nUs / 1000.0, 0, 'f', 1);
-        pItem->setIcon(dotIcon(colorNode));
+        pItem->setIcon(dotIcon(colorNode, dpr));
         pItem->setText(strText);
         pItem->setForeground(colorNode);
         pItem->setToolTip(strText);

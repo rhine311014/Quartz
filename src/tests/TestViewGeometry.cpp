@@ -9,6 +9,14 @@
 using namespace quartz::ui;
 using namespace quartz::abi;
 
+namespace {
+// 20260907 ZJH 终审修复波轮 2（简报项 8）：提为文件级 static，理由同 TestTheme.cpp 顶部同名静态量声明处的
+// 注释——局部 QTemporaryDir 在用例函数体结束时就会把目录从磁盘删掉，但下面 QSettings::setPath(IniFormat,
+// UserScope,...) 登记的自定义路径是进程级、按 (format,scope) 二元组生效、与 org/app 无关，且 Qt 没有提供
+// "取消登记"的 API——文件级 static 让目录活到整个测试进程退出，消掉"全局 path 指向已析构临时目录"的隐患
+static QTemporaryDir s_tmpThemeDir;
+}   // namespace
+
 TEST_CASE("ViewGeometry: 适配、缩放、平移都夹在图像范围内") {
     // 20260904 ZJH 适配：宽高比不同时按较小的缩放比来，短边留白居中；SetPart 的矩形允许超出图像，HALCON 自己填背景
     // 20260904 ZJH 自检修正：以下两组期望值按 pillarbox/letterbox 的物理定义重新核算过——视图比图像更「扁」（更宽）时，
@@ -74,16 +82,23 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
     // QSettings，同 TestTheme.cpp 的既有教训一样不能碰开发机真实的 Quartz/Quartz 设置——套同一层临时作用域，
     // 用完立刻还原，不依赖 TestTheme.cpp 是否已经在本进程跑过、跑没跑完清理
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QTemporaryDir tmpThemeDir;
-    REQUIRE(tmpThemeDir.isValid());
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmpThemeDir.path());
+    REQUIRE(s_tmpThemeDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_tmpThemeDir.path());
     Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("ViewGeometryTest"));
+    // 20260907 ZJH 终审修复波轮 2（简报项 8）：局部变量 + 用例末尾手动两行还原，中间任何一条 REQUIRE/CHECK
+    // 失败（doctest 用异常展开当前用例）都会让下面的手动还原跳过不执行，进程级的 QSettings 默认格式/Theme
+    // 作用域从此卡在测试专用值上，后面所有测试都会受污染。改成局部 RAII 守卫：不论函数体正常走完还是异常
+    // 提前展开，析构都会跑，两条路径统一，不必再枚举"哪些提前返回点也要记得还原"
+    struct SettingsRestore {
+        ~SettingsRestore() {
+            QSettings::setDefaultFormat(QSettings::NativeFormat);
+            Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));
+        }
+    } guard;
     Theme::instance().apply(ThemeKind::Dark);
     CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOk.name().toStdString());
     CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorNg.name().toStdString());
     CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorAccent.name().toStdString());
-    QSettings::setDefaultFormat(QSettings::NativeFormat);
-    Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));   // 还原生产作用域，理由同 TestTheme.cpp 用例末尾
 
     ParamSpec spec;
     spec.type = ParamType::Roi;

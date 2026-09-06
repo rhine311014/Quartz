@@ -12,7 +12,11 @@ enum class TriggerSource { Continuous, Hardware, Software, Comm };
 // HImage 到 QImage 的转换只在适配层且显式拷贝一次
 struct Frame {
     quint64            nFrameId = 0;                       // 相机内递增
-    qint64             nTsUs    = 0;                       // 采集时刻，单调时钟微秒（Clock.h 的 nowUs）
+    // 20260907 ZJH 终审修复波轮 2（D10 关联订正）：原注释「单调时钟微秒（Clock.h 的 nowUs）」只对假相机/
+    // SimCamera 成立；插件相机（如海康）这里存的是厂商自己的时间戳，与 nowUs 不同源，纪元不保证一致，
+    // 差值可正可负（PluginCamera.cpp:513-520 对同一现象的裁定）。下游要拿 nTsUs 跨相机来源做时延/间隔
+    // 计算前，必须先确认这一帧到底来自哪种相机，不能假设它总是 nowUs
+    qint64             nTsUs    = 0;                       // 采集时刻微秒：假相机/SimCamera 是单调时钟 nowUs（Clock.h），插件相机是厂商时间戳，纪元不保证一致
     quint64            nPartNo  = 0;                       // 件号，0 表示未知
     QString            strCamera;                          // 相机名
     TriggerSource      source   = TriggerSource::Continuous;

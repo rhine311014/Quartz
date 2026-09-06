@@ -101,3 +101,63 @@ TEST_CASE("SignalBridge: 在途上限之上只丢帧不丢记录，计数与显�
     }
     CHECK(pFrame.use_count() == 1 + nCap);                      // 测试自己 + vecGot 里前 nCap 条
 }
+
+// 20260907 ZJH 终审修复波轮 2（简报项 3，对应 D10 阻塞项的用例）：钉住 SignalBridge.cpp 里 nLatencyUs 的
+// 时钟纪元闸——(bHasFrame && delta>=0 && delta<60s) 三重条件才采用 nDoneTsUs-nFrameTsUs，任一条件不满足
+// 都落到既有的 0 占位（该文件行内注释解释了为什么：插件相机的 nFrameTsUs 是厂商时间戳，与 nDoneTsUs 所属
+// 的 foundation::nowUs() 不是同一个时钟纪元，差值可正可负）。四条子用例覆盖闸门的四个分支：
+// ① 正常记录（有帧、差值 5000us 的小正数）——放行，原样相减；
+// ② 超时记录（bHasFrame=false，没有帧，nFrameTsUs 保持默认 0）——不看差值，直接归零；
+// ③ 差值为负（nDoneTsUs 早于 nFrameTsUs，纪元颠倒）——归零；
+// ④ 差值超过 60 秒（纪元不一致的典型量级，远超真实产线端到端时延）——归零
+TEST_CASE("SignalBridge: nLatencyUs 时钟纪元闸——正常放行，超时/负差值/超 60s 一律归零") {
+    quartz::ui::SignalBridge bridge;
+    std::vector<quartz::ui::RecordView> vecGot;
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &bridge,
+                     [&](const quartz::ui::RecordView& v) { vecGot.push_back(v); });
+    RecordPublisher publish = bridge.publisher();
+
+    RunRecord recNormal;                           // ① 正常记录：两戳相差 5000us，闸门放行
+    recNormal.strStation = "工位闸";
+    recNormal.nRunSeq = 1;
+    recNormal.bHasFrame = true;
+    recNormal.report.bOk = true;
+    recNormal.nFrameTsUs = 1'000'000;
+    recNormal.nDoneTsUs  = 1'005'000;
+    publish(recNormal);
+
+    RunRecord recTimeout;                          // ② 超时记录：没有帧，nFrameTsUs 保持默认值 0
+    recTimeout.strStation = "工位闸";
+    recTimeout.nRunSeq = 2;
+    recTimeout.bHasFrame = false;
+    recTimeout.report.bOk = false;
+    recTimeout.nDoneTsUs = 2'000'000;              // 若不看 bHasFrame，会跟 0 相减算出一个荒谬的巨大"耗时"
+    publish(recTimeout);
+
+    RunRecord recNegative;                         // ③ 差值为负：插件相机纪元与 nowUs 不同源，先后顺序不保证
+    recNegative.strStation = "工位闸";
+    recNegative.nRunSeq = 3;
+    recNegative.bHasFrame = true;
+    recNegative.report.bOk = true;
+    recNegative.nFrameTsUs = 5'000'000;
+    recNegative.nDoneTsUs  = 4'999'000;            // 比 nFrameTsUs 还早
+    publish(recNegative);
+
+    RunRecord recTooLarge;                         // ④ 差值 > 60s：纪元不一致的典型表现，同样视为不可比
+    recTooLarge.strStation = "工位闸";
+    recTooLarge.nRunSeq = 4;
+    recTooLarge.bHasFrame = true;
+    recTooLarge.report.bOk = true;
+    recTooLarge.nFrameTsUs = 0;
+    recTooLarge.nDoneTsUs  = 60'000'001;
+    publish(recTooLarge);
+
+    QElapsedTimer timer;
+    timer.start();
+    while (static_cast<int>(vecGot.size()) < 4 && timer.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);   // 信号是 queued 的，要泵事件
+    REQUIRE(static_cast<int>(vecGot.size()) == 4);
+    CHECK(vecGot[0].nLatencyUs == 5000);            // ① 放行：5'005'000 - 1'000'000
+    CHECK(vecGot[1].nLatencyUs == 0);               // ② 超时无帧：归零
+    CHECK(vecGot[2].nLatencyUs == 0);               // ③ 负差值：归零
+    CHECK(vecGot[3].nLatencyUs == 0);               // ④ 超 60s：归零
+}

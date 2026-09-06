@@ -68,6 +68,17 @@ TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     REQUIRE(s_tmpThemeDir.isValid());
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_tmpThemeDir.path());
     Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("ThemeTest"));
+    // 20260907 ZJH 终审修复波轮 2（简报项 8）：原来的手动还原两行只在函数正常走到末尾时才执行——中间任何一条
+    // REQUIRE/CHECK 失败（doctest 用异常展开当前用例）都会跳过它们，让进程级 QSettings 默认格式/Theme 作用域
+    // 卡在本用例的测试专用值上，污染同进程后面的测试。改成局部 RAII 守卫：不论函数体正常走完还是异常提前
+    // 展开，析构都会跑，风险方向不变（仍不是"写坏开发机真实设置"，那个方向由 s_tmpThemeDir 的路径隔离挡住了；
+    // 而是"后面的测试以为自己在测生产作用域，其实测的是一个没清理过的残留作用域"），但覆盖的路径更全
+    struct SettingsRestore {
+        ~SettingsRestore() {
+            QSettings::setDefaultFormat(QSettings::NativeFormat);
+            Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));
+        }
+    } guard;
     Theme& theme = Theme::instance();
     theme.apply(ThemeKind::Light);
     CHECK(theme.current() == ThemeKind::Light);
@@ -77,11 +88,4 @@ TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     theme.applyFromSettings();                 // 上一次 apply 记的是 light
     CHECK(theme.current() == ThemeKind::Light);
     theme.apply(ThemeKind::Dark);              // 收尾恢复缺省，别影响同进程后续用例
-    // 20260907 ZJH T5 终审 m6（D9）：另一条防线——把进程级默认格式与 Theme 的设置作用域都还原成生产值。不这样
-    // 做的话，本用例之后任何测试若调用 Theme::apply()/applyFromSettings()，实际落盘的都会是 "QuartzTest"/
-    // "ThemeTest" 这个测试专用作用域而不是真正的 "Quartz"/"Quartz"——风险方向不是"写坏开发机真实设置"（那个
-    // 方向由 s_tmpThemeDir 的路径隔离挡住了），而是"后面的测试以为自己在测生产作用域，其实测的是一个没人
-    // 清理过的残留作用域"
-    QSettings::setDefaultFormat(QSettings::NativeFormat);
-    Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));
 }
