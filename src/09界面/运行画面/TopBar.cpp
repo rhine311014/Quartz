@@ -3,6 +3,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setFrozen() 程序化改按钮态时挡住 toggled 信号用
 
 namespace quartz::ui {
 
@@ -110,6 +111,23 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
     // 20260907 ZJH 隐藏而不是禁用：简报原话"隐藏启动按钮"——这不是"暂时不能点"的禁用态，是"这个场景压根不该有这个动作"
     // （比如某些只读查看器场景），禁用态的灰按钮反而会让人以为点了会有反应、只是暂时不给点
     m_pBtnRun->setVisible(bAvailable);
+    // 20260907 ZJH 评审修复轮 1 M6：运行态 chip 跟着一起隐藏——没有启停能力时 m_bRunning 永远停在构造时的
+    // 缺省值 false（RunWindow::setRunControl 只在三个回调齐全时才调 setRunning），chip 会一直显示「已停止」，
+    // 那是一句关于"当前有没有在跑"的断言，但压根没有装配器在背后驱动这套状态，这句断言无从谈起真假；索性
+    // 跟启动按钮一起藏起来，不谎报一个无法验证的状态
+    m_pRunChip->setVisible(bAvailable);
+}
+
+void TopBar::setFrozen(bool bFrozen) {
+    // 20260907 ZJH 评审修复轮 1 I3：窗口驱动按钮、按钮驱动视图（S1-b Ruling 14 语义在 U1-a Task 4 重组后恢复）——
+    // RunWindow::onStationSelected 切工位时若发现视图仍处于冻结态，会把视图解冻，同时要调这个方法把按钮的
+    // 按下态一并复位，否则按钮还显示"冻结"（checked 态），但视图其实已经跟着新工位继续更新了，操作员看着
+    // 按钮以为还冻在旧工位上。QSignalBlocker 挡住 setChecked 触发的 toggled(bool) → freezeToggled 转发——
+    // 这条调用链是"窗口已经决定要解冻，只是把按钮外观掰回去"，不能反过来又经 freezeToggled 转一圈回
+    // HalconView::setFrozen 重复调用一遍（结果虽然幂等，但会让"freezeToggled 只在用户真的点了这颗按钮时才
+    // 发"这条信号语义变得不诚实）
+    const QSignalBlocker blocker(m_pBtnFreeze);
+    m_pBtnFreeze->setChecked(bFrozen);
 }
 
 void TopBar::refreshTitleColor() {
@@ -134,7 +152,12 @@ void TopBar::refreshRunChip() {
 }
 
 void TopBar::refreshCameraChip() {
-    m_pCameraChip->setText(m_strCameraText);
+    // 20260907 ZJH 评审修复轮 1 缺陷 3：m_strCameraText 缺省空串（构造完、setCameraLink 从未被调用过时——
+    // 比如这台机器没有相机工位，或相机子系统还没上报过第一条链路事件）。原实现直接 setText 一个空串，chip
+    // 在顶栏上就是一段看不出宽度的空白，评审截图里「运行中」chip 旁边那个说不清是什么的空位就是它，容易让人
+    // 以为这颗 chip 没画出来/漏了一块内容。给个「相机 —」占位（与 StatusFooter/VerdictBlock 件号 0 显示
+    // 「件号 —」同一套"未知用破折号"的约定），至少能看出这是一颗相机链路 chip，只是还没收到过任何相机事件
+    m_pCameraChip->setText(m_strCameraText.isEmpty() ? QStringLiteral("相机 —") : m_strCameraText);
     if (m_bCameraOk) {
         // 20260907 ZJH 清空本地样式表：回退到 QSS #chip 的默认次文字色，不能让上一次"不 ok"时设的红字残留下来
         m_pCameraChip->setStyleSheet(QString());

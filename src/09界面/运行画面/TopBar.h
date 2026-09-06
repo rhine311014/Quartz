@@ -23,6 +23,10 @@ public:
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
+    // 20260907 ZJH 评审修复轮 1 I3：外部（RunWindow）用它把「冻结」按钮的按下态掰回去，不经过用户点击也不
+    // 回发 freezeToggled——窗口驱动按钮、按钮驱动视图（S1-b Ruling 14 语义），本类内部用 QSignalBlocker 挡住
+    // setChecked 触发的 toggled(bool) 转发，见 .cpp 实现
+    void setFrozen(bool bFrozen);
 
 signals:
     void runToggleClicked();

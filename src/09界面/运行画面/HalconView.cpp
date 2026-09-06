@@ -1,10 +1,9 @@
 #include "HalconView.h"
 #include "Logger.h"
 #include "Overlay.h"
-#include "Theme.h"   // 20260907 ZJH U1-a Task 4：图像区底色改从令牌 colorImageBg 取，见构造函数与 ensureWindow()
+#include "Theme.h"   // 20260907 ZJH ensureWindow() 里 HALCON 清屏色取自令牌 colorImageBg，见该函数注释
 #include <QMouseEvent>
 #include <QPaintEvent>   // 20260904 ZJH 缺陷 1 修复：新增的 paintEvent 重载要这个事件类型的完整定义
-#include <QPalette>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QWheelEvent>
@@ -25,21 +24,17 @@ HalconView::HalconView(QWidget* pParent)
     // 20260904 ZJH 不按住按钮也要收到 mouseMoveEvent：wheelEvent 的缩放锚点等着鼠标当前位置，不能只在按下时才更新
     setMouseTracking(true);
     setMinimumSize(320, 240);
-    // 20260907 ZJH U1-a Task 4：HALCON 窗口建成前（第一次 showEvent 之前）或开窗失败时，这块区域先垫成令牌
-    // colorImageBg（原写死 Qt::black）——两套主题的图像底色都偏暗（深色纯黑、浅色深灰，ThemeTokens 类头注释
-    // 原文"图像区永远是暗的"），但浅色主题不是纯黑，写死黑色在那种主题下会显得突兀，跟旁边右栏的浅色调不成一体
-    QPalette pal = palette();
-    pal.setColor(QPalette::Window, Theme::instance().tokens().colorImageBg);
-    setPalette(pal);
-    setAutoFillBackground(true);
-    // 20260907 ZJH 主题切换时这块兜底背景也要跟着换——HALCON 原生窗口一旦开成功基本不会再露出这层 QPalette
-    // （WA_PaintOnScreen 整块区域交给 HALCON 画，见类头注释），实际能看见它的只有"窗口还没开成功"这段时间，
-    // 但连这段时间的颜色都不跟主题走的话，深浅切换那一刻万一恰好开窗失败/还没显示，就会露出一块跟主题不搭的色块
-    connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens& t) {
-        QPalette p = palette();
-        p.setColor(QPalette::Window, t.colorImageBg);
-        setPalette(p);
-    });
+    // 20260907 ZJH 评审修复轮 1 I1：原先这里有一段"HALCON 窗口建成前先垫主题色"的 QPalette 兜底——
+    // pal.setColor(QPalette::Window, colorImageBg) + setAutoFillBackground(true)，外加 Theme::changed 里
+    // 重复同一套——已删除。根因：本构造函数最开头就设了 WA_PaintOnScreen，本类的 paintEngine() 也重载成永远
+    // 返回 nullptr（见头文件类声明），这两者叠加的直接后果是 Qt 的绘制栈根本不会替这块区域画任何东西，
+    // 包括 autoFillBackground 这层调色板填色——QWidget 只有在存在有效 paintEngine() 时才会在 paintEvent 之前
+    // 用 QPalette::Window 填底色。也就是说这段代码从写下的那一刻起就是死代码：无论 HALCON 窗口开没开成功、
+    // 无论主题深浅，屏幕上从来没有真正显示过这层颜色，唯一的效果是让 Theme::changed 每次都多做一次没人看得见
+    // 的调色板拷贝。真正会被用户看到的"HALCON 窗口开成功之前"那段空白，其颜色由 Windows 对这块原生子窗口
+    // 区域的默认擦除决定，不受 QPalette 控制；HALCON 窗口开成功之后的清屏色另有 ensureWindow() 里
+    // SetWindowAttr("background_color", ...) 一次性设定（与这里删掉的 QPalette 无关，不受本次改动影响，
+    // 该函数内有详细注释说明为什么只能设一次）
 }
 
 HalconView::~HalconView() {
@@ -262,7 +257,9 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
         // 只记一条 Warn，不重新抛出，函数照常往下走到 QWidget::resizeEvent(pEvent)
         try {
             // 20260904 ZJH 控件本身的像素尺寸变了，先同步给 HALCON 窗口，不然它还按旧尺寸画，新露出来的边角是空的
-            m_pWindow->SetWindowExtents(0, 0, width(), height());
+            // 20260907 ZJH 评审修复轮 1 I1：改用 deviceExtent()（物理像素），理由同 ensureWindow 里 HWindow 构造
+            // 那处——SetWindowExtents 最终也是设 HWND 客户区大小，同一套单位要求
+            m_pWindow->SetWindowExtents(0, 0, deviceExtent().width(), deviceExtent().height());
             if (m_bPartValid) {
                 // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
                 // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
@@ -290,8 +287,16 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
     // 仍然 accept()，免得事件继续冒泡给父级（比如被外层容器当成普通滚动处理）
     if (m_pWindow && m_pFrame) {
         double dAnchorRow = 0.0, dAnchorCol = 0.0;
-        const QPointF ptPos = pEvent->position();   // 20260904 ZJH Qt6：position() 取代已弃用的 pos()，控件坐标
-        widgetToImage(m_part, width(), height(), static_cast<int>(ptPos.x()), static_cast<int>(ptPos.y()), &dAnchorRow, &dAnchorCol);
+        const QPointF ptPos = pEvent->position();   // 20260904 ZJH Qt6：position() 取代已弃用的 pos()，控件坐标（逻辑像素）
+        // 20260907 ZJH 评审修复轮 1 I1：widgetToImage 算的是"鼠标位置 / 控件宽高"这个无量纲比例，分子分母只要
+        // 同源，用逻辑像素还是物理像素结果都一样（devicePixelRatioF() 会自行消掉）——这里仍然显式换算成与
+        // SetWindowExtents 一致的物理像素基准（事件坐标乘 devicePixelRatioF()，宽高用 deviceExtent()），不是因为
+        // 当前写法算出来的锚点是错的，而是不让这道比例式的分子分母以后被人拆开成两套不同单位（真出现那种半改
+        // 状态才会是评审报告里说的"锚点错位"），把"分子分母同源"这件事从注释里的口头约定变成代码本身能看出来的事实
+        const qreal dDpr = devicePixelRatioF();
+        const QSize szDev = deviceExtent();
+        widgetToImage(m_part, szDev.width(), szDev.height(),
+                      static_cast<int>(ptPos.x() * dDpr), static_cast<int>(ptPos.y() * dDpr), &dAnchorRow, &dAnchorCol);
         // 20260904 ZJH 滚轮向前（远离用户，angleDelta().y() > 0）放大：可视矩形变小，用 0.8 倍；向后缩小用
         // 1.25 倍——两者互为近似倒数，来回滚感觉像"原路返回"
         const double dFactor = pEvent->angleDelta().y() > 0 ? 0.8 : 1.25;
@@ -317,13 +322,19 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     if (m_bDragging && m_pWindow && m_pFrame && height() > 0) {
-        const QPoint ptNow = pEvent->position().toPoint();
+        const QPoint ptNow = pEvent->position().toPoint();   // 逻辑像素，与 m_ptDragFrom 同一套坐标系
         const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
         // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10
         // 原文），与 fitRect 保持宽高比一致的前提吻合。符号取负——鼠标往下拖，画面内容应跟着往下走（像抓着
         // 图拖），也就是可视矩形往上（行变小的方向）挪
-        const double dScale = m_part.height() / static_cast<double>(height());
-        m_part = panRect(m_part, -ptDelta.y() * dScale, -ptDelta.x() * dScale, m_nImgW, m_nImgH);
+        // 20260907 ZJH 评审修复轮 1 I1：dScale 的分母改用 deviceExtent().height()（物理像素，同 SetWindowExtents
+        // 的基准），分子 ptDelta 也一并乘 devicePixelRatioF() 换成物理像素——两者必须同源改、不能只改一边：
+        // 只改分母不改分子会让 dScale 变成"图像单位 / 物理像素"却仍然乘一个"逻辑像素"位移，凭空多除一次
+        // devicePixelRatioF()，150% 缩放下拖拽手感会变慢 1.5 倍（同分子一起乘回来，效果与原始全逻辑像素写法
+        // 完全等价，这里只是把"分子分母必须同一套单位"这件事显式钉死，不依赖两处以后一直被人同步维护）
+        const qreal dDpr = devicePixelRatioF();
+        const double dScale = m_part.height() / static_cast<double>(deviceExtent().height());
+        m_part = panRect(m_part, -(ptDelta.y() * dDpr) * dScale, -(ptDelta.x() * dDpr) * dScale, m_nImgW, m_nImgH);
         m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
         redraw();
     }
@@ -347,6 +358,26 @@ void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
     QWidget::mouseDoubleClickEvent(pEvent);
 }
 
+bool HalconView::event(QEvent* pEvent) {
+    // 20260907 ZJH 评审修复轮 1 I1：deviceExtent() 依赖 devicePixelRatioF()，这个比值只在"控件当前所在的那块
+    // 屏幕"变化时才会变（跨屏拖动到缩放比例不同的显示器、或系统缩放设置被修改），控件本身的逻辑尺寸
+    // width()/height() 可以完全不变——resizeEvent 不会触发，ensureWindow 只在第一次 showEvent 时跑一次，
+    // 两处都补不到这种"逻辑尺寸不变、物理尺寸变了"的情况，窗口会继续按旧 DPI 算出来的物理尺寸显示，出现
+    // 与 I1 修复前同样的"图像只填一部分"症状，只是触发条件从"这台机器的缩放设置"变成"挪到另一块屏幕"。
+    // m_pWindow 判空：DevicePixelRatioChange 在窗口还没开成功时也可能先于 showEvent 到达（比如构造后立刻被
+    // 加进一个已经跨屏的布局），此时没有原生句柄可设，交给随后真正的 ensureWindow() 用当时的 DPI 一次性算对
+    if (pEvent->type() == QEvent::DevicePixelRatioChange && m_pWindow) {
+        try {
+            const QSize szDev = deviceExtent();
+            m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());
+            redraw();
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("DevicePixelRatioChange 处理失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
+    }
+    return QWidget::event(pEvent);   // 20260907 ZJH 基类还要用这个事件做它自己的字体/DPI 内部记账，不能吞掉
+}
+
 void HalconView::ensureWindow() {
     if (m_pWindow) return;   // 20260904 ZJH 已经建过：showEvent 可能触发多次（隐藏再显示），不重复开窗
     try {
@@ -355,8 +386,10 @@ void HalconView::ensureWindow() {
         // open_window 之前调用"，对已开的窗口不生效；HSystem::SetWindowAttr 是静态方法（对应 HDevelop 的全局态
         // set_window_attr），不是 HWindow 的实例方法，这也印证了它只能影响"接下来要开的窗口"。本类的窗口只在
         // 这里开一次、全生命周期不重开（上面 if(m_pWindow) return 的早退守卫），所以运行期切主题不会重新触发
-        // 这一句——ClearWindow 会沿用开窗那一刻的令牌色，不像 QPalette 兜底色那样能实时跟着 Theme::changed 换；
-        // 两者不同步是 HALCON 这个 API 形状决定的已知限制（构造函数只能开一次窗），报告的"关注点"一节写了。
+        // 这一句——ClearWindow 会沿用开窗那一刻的令牌色，之后运行期切主题不会重新着色（评审修复轮 1 I1 已删掉
+        // 构造函数里那段"实时跟主题换"的 QPalette 兜底代码——那段在 WA_PaintOnScreen 下从未真正画出来过，是
+        // 死代码，见构造函数处注释，删除不影响这里）；两者不同步是 HALCON 这个 API 形状决定的已知限制（构造
+        // 函数只能开一次窗），报告的"关注点"一节写了。
         // set_color 的官方文档确认过颜色串接受 "#RRGGBB"（甚至带 alpha 的 "#RRGGBBAA"），同一套颜色语法这里
         // 直接复用；toUtf8() 产生的临时对象在这一整条表达式求值期间存活，constData() 拿到的指针不会悬空
         // （同 trainCurrentNode 那处 toStdString().c_str() 的既有写法同一条道理）
@@ -369,7 +402,12 @@ void HalconView::ensureWindow() {
         }
         // 20260904 ZJH winId() 到这里才是真 HWND：WA_NativeWindow 保证 showEvent 时已分配。father window 用
         // void* 重载（HALCON 26.05 头文件确认存在，见报告），mode "visible" 建好即可见，machine 传空串代表本机
-        m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, width(), height(),
+        // 20260907 ZJH 评审修复轮 1 I1：前两个尺寸参数改用 deviceExtent()（物理像素）而不是 width()/height()
+        // （逻辑像素）——这个构造函数最终把尺寸原样传给 Win32 层设置 HWND 客户区大小，HWND 是物理像素的世界，
+        // 塞逻辑像素进去在有缩放的显示器上开出来的窗口就会比控件实际占的屏幕区域小（本机 150% 缩放下小 1/1.5），
+        // 详见头文件 deviceExtent() 声明处的根因说明
+        const QSize szDev = deviceExtent();
+        m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, szDev.width(), szDev.height(),
                                                            reinterpret_cast<void*>(winId()),
                                                            "visible", "");
         // 20260904 ZJH 关自动 flush：每次 Disp* 调用都立刻刷屏会闪（尤其一帧里叠加好几个图元时一项项蹦出来），

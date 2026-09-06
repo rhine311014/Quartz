@@ -44,7 +44,11 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
 }
 
 void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
-    m_pPartChip->setText(QStringLiteral("件号 %1").arg(nPartNo));
+    // 20260907 ZJH 评审修复轮 1 M4：与 VerdictBlock 同一约定（Frame.h "nPartNo==0 表示未知"）——件号 0
+    // 不是真的第 0 件，是"这条没有件号"（超时记录没有帧，或这个工位从没产出过一条记录时 RunWindow 按 0
+    // 传进来，onStationSelected 缓存未命中分支）。两处展示件号的地方必须说同一套话，不能判定块显示
+    // 「件号 —」，底栏却显示「件号 0」，让操作员纳闷这是不是两个不同的状态
+    m_pPartChip->setText(nPartNo == 0 ? QStringLiteral("件号 —") : QStringLiteral("件号 %1").arg(nPartNo));
     m_pOkNgChip->setText(QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg));
     // 20260907 ZJH us→ms 整数截断，与旧版状态栏 updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
     // 操作员看惯的读数不因为搬进新控件换算法

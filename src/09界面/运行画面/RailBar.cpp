@@ -284,6 +284,13 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
 void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNodes) {
     // 20260904 ZJH 只接受当前选中工位的数据，理由同 setNodes：非当前工位此刻没人看这份窄栏，填了也白填
     if (strStation != m_strStation) return;
+    // 20260907 ZJH 评审修复轮 1 M2：切工位播种时必须把 m_vecLastNodes 一并清空——它缓存的是"当前选中工位"
+    // 最近一次 setNodes() 收到的原始数据，专供 repaintTheme() 在没有新数据到达时也能按新令牌重算节点颜色
+    // （RailBar.h 该字段声明处注释）。本方法只负责把节点链摆成全灰"未跑"占位，不触碰 m_vecLastNodes 的话，
+    // 它还留着切工位前那个旧工位的节点名与耗时数据；若换工位后、第一条 setNodes() 到达前用户恰好切换了一次
+    // 主题，repaintTheme() 会拿旧工位同名节点（节点名常常同名，比如都有"定位"/"测量"）的颜色/耗时重画这份
+    // 刚播种成全灰的新链条，界面上出现新工位还没跑过一次却显示着旧数据的颜色，与刚播种的灰色初始态自相矛盾
+    m_vecLastNodes.clear();
     // 20260904 ZJH 显式播种入口（Task 6 Ruling 11）：调用方（RunWindow::onStationSelected）只在刚选中
     // 一个工位、还没有任何记录时调用它，此刻 m_pNodes 理应已经是空的（切工位的两条既有路径——用户点击的
     // currentRowChanged lambda、setStations 换方案——都会先 clear() 再选中新工位）。这里仍然显式 clear()

@@ -223,7 +223,8 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
     // 20260905 ZJH intersect 成功时的 value 字段：评审 Important 2（Ruling 23）撤销了此前 Ruling 19 的
     // value=0.0 权宜，中途一度定为恒 NaN；评审 Ruling 26 又修正了这一半——检查项表格式化层（现为
-    // CheckItemRows.cpp）的 `bRowFail = !item.bOk || bNanValue` 是有意的 NaN 强制标红不变量，dValue 恒 NaN 会让成功的交点在
+    // CheckItemRows.cpp）的 `row.strVerdict = (ci.bOk && !bMissing) ? "OK" : "NG"`（bMissing = std::isnan(ci.dValue)）
+    // 是有意的 NaN 强制标红不变量，dValue 恒 NaN 会让成功的交点在
     // 面板上显示"不合格"跟 ok=true 自相矛盾。最终版本：value = 交点个数，求到交点 = 1.0（line×line
     // 只有 0/1 个交点），平行/NaN 输入时仍是 NaN；ok 依然只看是否求到交点，不经过 inRange，
     // valueMin/valueMax 对 intersect 依然完全不参与判定（见 TC1 里 valueMin=1.0 仍能 ok=true 的那条用例）

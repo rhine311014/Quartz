@@ -103,7 +103,9 @@ private:
     StatusFooter*                  m_pFooter = nullptr;
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
-    quint64                        m_nTotal = 0;
+    // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
+    // 的局部变量 nBefore 一并删除——五区布局定稿后没有任何控件展示这个总数，是从旧版状态栏基串搬过来时的
+    // 遗留死状态，见 onFlushed 里的详细注释
     // 20260904 ZJH 关窗自动存的目标文件（终审 C1）：空串表示内建缺省方案，存回 Solution::defaultPath()
     QString                        m_strSolutionPath;
     // 20260904 ZJH 缺陷 2：三个启停回调（setRunControl 注入）。空 = 没人给窗口启停能力，此时 TopBar 隐藏启停按钮、

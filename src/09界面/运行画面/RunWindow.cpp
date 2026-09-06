@@ -56,9 +56,20 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pSplit->addWidget(m_pRail);
     pSplit->addWidget(m_pView);
     pSplit->addWidget(pRightCol);
-    // 20260907 ZJH 简报硬指标：初始尺寸 {180, 1200, 360}；RailBar::setMinimumWidth(140) 与右栏无最大宽度限制，
-    // 分割器允许用户之后自行拖拽调整，这里只定初始值
-    pSplit->setSizes({180, 1200, 360});
+    // 20260907 ZJH 评审修复轮 1 M1：原简报硬指标 {180,1200,360} 合计 1740，超过窗口初始宽度 1600（上面
+    // resize(1600,900)），QSplitter 没有第四份"分割器手柄宽度"的余量可借，超出部分只能从后加入的部件身上扣，
+    // 实测右栏被压到 330（1600-180-1200 之后再减手柄），恰好比 CheckItemTable 五列展开所需宽度还窄，是 I2
+    // 表格显示不全的直接外因之一。改成 1060：180+1060+360=1600，与初始窗口宽度严丝合缝，不用分割器再帮忙压缩
+    // 任何一栏。三个 setStretchFactor 补窗口被拖宽/拖窄时的空间分配策略——RailBar/右栏是"内容驱动宽度"的
+    // 侧栏（工位名长度、检查项列宽），窗口变化不该按比例跟着变，伸缩因子给 0；HalconView 是唯一"越大越有用"
+    // 的区域，吃掉全部新增/减少的空间，伸缩因子给 1。setCollapsible(1,false) 锁住中间图像区不能被拖到 0 宽——
+    // 分割器默认允许把任意一块拖没，图像区一旦被拖没就没有拖手柄边界可再抓回来（两侧内容顶到一起），等于
+    // 图像区永久消失，必须显式关掉这个默认行为
+    pSplit->setSizes({180, 1060, 360});
+    pSplit->setStretchFactor(0, 0);
+    pSplit->setStretchFactor(1, 1);
+    pSplit->setStretchFactor(2, 0);
+    pSplit->setCollapsible(1, false);
 
     m_pFooter = new StatusFooter(this);
     m_pFooter->setFixedHeight(32);   // 20260907 ZJH 同 TopBar：固定高由本类钉死，StatusFooter 自己不管
@@ -176,13 +187,15 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
     // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
     const auto it = m_mapCounter.constFind(strStation);
-    const quint64 nBefore = it == m_mapCounter.constEnd() ? 0 : it->nRuns;   // 找不到旧记录当成 0（这个工位第一次到）
     // 20260905 ZJH S2-b Task 4：软触发超时报警——趁 it 还指向"上一条快照"（下面 m_mapCounter[strStation]=counters
     // 一旦执行就把它盖掉了），先取出待比较的 nTimeouts。只在这一条比上一条真的涨了才弹一次提示，不是每条
     // onFlushed（≤10 次/秒）都重复报同一次超时
     const quint64 nTimeoutsBefore = it == m_mapCounter.constEnd() ? 0 : it->nTimeouts;
     m_mapCounter[strStation] = counters;
-    m_nTotal += counters.nRuns - nBefore;   // 20260904 ZJH 同 S0-b3 的算法：nRuns 是每工位累计值，总数按增量累加
+    // 20260907 ZJH 评审修复轮 1 M3：原先这里还有一行 nBefore/m_nTotal += counters.nRuns - nBefore，累计一个
+    // "全部工位总产量"——五区布局定稿后底栏/顶栏/判定块没有任何一处展示这个总数（`grep -rn m_nTotal src` 只有
+    // 声明和这一处自增，找不到第三处读取者），是从旧版状态栏基串搬过来时没跟着一起删掉的死状态。字段与
+    // 计算一并删除，不再徒增一次 QMap::constFind 结果的解引用
     m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
 
     if (counters.nTimeouts > nTimeoutsBefore) {
@@ -214,9 +227,27 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
     m_pView->showRecord(latest);   // 20260904 ZJH 冻结时 HalconView 内部直接返回（终审 I3），本类不重复判断
     m_pFooter->setCounters(nPartNo, counters.nPass, counters.nNotOk, latest.nTotalUs, counters.nDropped);
+    // 20260907 ZJH 评审修复轮 1 M7：顶栏运行态 chip 只在用户点「启动/停止」按钮时由 onToggleRun 主动刷新
+    // （见该函数），装配器自己因故停止（比如某工位反复异常触发看门狗后自我停机）不会经过 onToggleRun 这条路径，
+    // chip 会一直停留在「运行中」——这里趁每条记录到达时顺手用 m_fnIsRunning() 现问一次真实运行态，与显示
+    // 同步。放在函数末尾（同 strStation 是否为当前选中工位一个判断域）而不是函数最开头：不需要每工位每条
+    // 记录都问一次同一个全局状态，等真正要刷新界面这一刻问一次即可，语义上也更贴近"界面这一帧该显示什么"
+    if (m_fnIsRunning) m_pTopBar->setRunning(m_fnIsRunning());
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
+    // 20260907 ZJH 评审修复轮 1 I3：冻结中切工位——TopBar::freezeToggled 单向直连到 HalconView::setFrozen（构造
+    // 函数注释），视图冻结后只挡"换底图"这一件事（HalconView::showRecord 内部实现），本类下面几行照样会把新
+    // 工位的判定块/检查项表/底栏计数刷成新工位的数据，于是出现"A 工位的图配 B 工位的判定"——图像还停在冻结
+    // 前那个工位最后一帧，其余四处却已经是新工位的实况，评审截图能看到这处不一致。修复恢复 S1-b Ruling 14
+    // 的语义：窗口驱动按钮、按钮驱动视图——发现视图仍处于冻结态就先解冻，视图解冻后 showRecord 才会真正换底图，
+    // 紧接着下面 it!=m_mapLatest.constEnd() 分支的 m_pView->showRecord(it.value()) 用的就是新工位缓存的最近一帧，
+    // 图像与判定块/检查项表/底栏这一次能对上。TopBar::setFrozen 内部用 QSignalBlocker 挡住 setChecked
+    // 触发的 freezeToggled 回环，只是把按钮外观掰回"未冻结"，不会绕一圈又调回 HalconView::setFrozen
+    if (m_pView->frozen()) {
+        m_pView->setFrozen(false);
+        m_pTopBar->setFrozen(false);
+    }
     // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
     // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、参数页签都清掉节点级过滤
     m_pView->setNodeFilter(QString());

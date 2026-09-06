@@ -19,7 +19,20 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
         QStringLiteral("序号"), QStringLiteral("检查项"), QStringLiteral("实测"),
         QStringLiteral("合格范围"), QStringLiteral("判定")});
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20260907 ZJH 只读展示：检查项来自算子运行结果，界面不允许改
-    m_pTable->horizontalHeader()->setStretchLastSection(true);      // 20260907 ZJH 最后一列（判定）拉伸吃满剩余宽度
+    // 20260907 ZJH 评审修复轮 1 I2：原来只有 setStretchLastSection(true)，其余四列吃 QHeaderView 默认列宽
+    // 100px，五列合计 500px，超过右栏页签实际可用宽度（分割器 M1 修复后初始约 330px）——表格横向被裁掉两列多，
+    // 只剩三列可见（评审截图现象）。改成显式给每列指定 resize mode：序号/实测/合格范围/判定四列内容短且
+    // 定长，用 ResizeToContents 按内容收紧；「检查项」文字长度不定，唯独它用 Stretch 吃掉表格减去其余四列
+    // 之后剩下的全部宽度。关掉水平滚动条：五列改成这样分配后正常情况下不会再溢出，出现滚动条反而说明布局
+    // 又出问题了，不如让它消失更容易第一时间被发现
+    QHeaderView* pHeader = m_pTable->horizontalHeader();
+    pHeader->setStretchLastSection(false);
+    pHeader->setSectionResizeMode(0, QHeaderView::ResizeToContents);   // 序号
+    pHeader->setSectionResizeMode(1, QHeaderView::Stretch);            // 检查项吃掉剩余宽度
+    pHeader->setSectionResizeMode(2, QHeaderView::ResizeToContents);   // 实测
+    pHeader->setSectionResizeMode(3, QHeaderView::ResizeToContents);   // 合格范围
+    pHeader->setSectionResizeMode(4, QHeaderView::ResizeToContents);   // 判定
+    m_pTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_pTable->verticalHeader()->setVisible(false);                  // 20260907 ZJH 不需要行号列，省出横向空间给正文
     m_pTable->verticalHeader()->setDefaultSectionSize(28);          // 20260907 ZJH 简报硬指标：行高 28
     pLayout->addWidget(m_pTable);

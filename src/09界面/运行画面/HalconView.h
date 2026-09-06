@@ -1,7 +1,9 @@
 #pragma once
 #include "RecordView.h"
 #include "ViewGeometry.h"
+#include <QEvent>      // 20260907 ZJH 评审修复轮 1 I1：event() 重载要判 QEvent::DevicePixelRatioChange，见该重载声明处注释
 #include <QPoint>
+#include <QSize>       // 20260907 ZJH 评审修复轮 1 I1：deviceExtent() 返回值类型
 #include <QString>
 #include <QVariantMap>
 #include <QWidget>
@@ -63,12 +65,26 @@ protected:
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    // 20260907 ZJH 评审修复轮 1 I1：显示器 DPI 变化（窗口被拖到另一块缩放比例不同的屏幕、或系统缩放设置被改）
+    // 时 Qt 发 QEvent::DevicePixelRatioChange——核实过 qtbase 源码（qwidget.cpp 里 QWidget::event() 的 switch
+    // 分支）：这个事件类型是在 event() 内部直接处理掉的（更新字体缓存等），并不会像 EnabledChange/PaletteChange
+    // 那批一样转发给 changeEvent()，所以必须重载 event() 本身，重载 changeEvent() 收不到它。HALCON 原生窗口的
+    // 物理像素尺寸（deviceExtent()）只在开窗（ensureWindow）与控件本身 resize（resizeEvent）两处同步，DPI 单独
+    // 变化、控件逻辑尺寸不变的这一种情况（同一逻辑尺寸对应的物理尺寸变了）原本两处都不会触发，这里补上
+    bool event(QEvent* pEvent) override;
 
 private:
     void ensureWindow();     // 20260904 ZJH 第一次 show 时建 HWindow（此前 winId() 还没有真句柄）
     void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
     void drawOverlays();
     void applyPart();
+    // 20260907 ZJH 评审修复轮 1 I1 根因：本控件设了 WA_NativeWindow，winId() 是一个真 HWND；HWindow 构造与
+    // SetWindowExtents 直接把这个 HWND 的尺寸告诉 HALCON 的 Win32 层，而原生 HWND 的尺寸单位是**物理像素**——
+    // width()/height() 是 Qt 的**逻辑像素**（HighDPI 缩放前的设备无关像素）。本机 150% 缩放下两者相差 1.5 倍，
+    // 原实现直接把逻辑像素传给按物理像素解释的 API，实际开出来的 HALCON 窗口只有该有大小的 1/1.5≈67%，
+    // 表现为图像只填满控件左上角一块、其余留白（评审截图现象）。deviceExtent() 统一算这个换算，两处开窗/
+    // 改窗口尺寸的调用都改用它，不再各自重复 devicePixelRatioF() 的乘法
+    QSize deviceExtent() const { const qreal d = devicePixelRatioF(); return QSize(qRound(width() * d), qRound(height() * d)); }
 
     std::unique_ptr<HalconCpp::HWindow>        m_pWindow;
     std::unique_ptr<HalconCpp::HDrawingObject> m_pDrawing;

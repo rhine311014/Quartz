@@ -78,17 +78,26 @@ const char* overlayColorName(abi::OverlayColor color) {
     // （HalconView 类头注释：整个界面线程之外不碰这些类型），不存在多线程同时改写这个 static 缓冲区的风险；
     // 唯一要注意的是调用方必须"拿到就立刻用掉"，不能存指针留到下一次调用之后再读——HalconView::drawOverlays
     // 的用法（SetColor(overlayColorName(...)) 单条语句内用完）正好满足这一点
-    static QByteArray s_buf;
+    // 20260907 ZJH 评审修复轮 1 M5：原实现三个枚举值共用同一个 static QByteArray，靠"调用方拿到就立刻用掉、
+    // 不跨调用存指针"这条纪律维持正确——核对过现有调用点（HalconView::drawOverlays 四处 SetColor(overlayColorName(...))、
+    // TestViewGeometry.cpp 三条 CHECK 各自单条语句内用完返回值）确实都遵守了这条纪律，此刻没有触发可见 bug，
+    // 但这是一个只靠"调用方自律"而不是"结构本身"保证正确性的脆弱写法：以后任何人写出
+    // SetColor(overlayColorName(a))/…/SetColor(overlayColorName(b)) 之间插入别的取色逻辑，或者哪天要在同一
+    // 表达式里同时取两种颜色（参数求值顺序 C++ 未规定先后），后一次调用都会原地覆盖同一块缓冲区，让前一次
+    // 拿到的指针在真正被读之前就已经指向另一个颜色的字节。枚举值只有三个，改成一个枚举值配一个独立的
+    // static QByteArray，从结构上彻底消除这类"共享单缓冲区"的隐患，不再依赖调用方多加小心；constData() 的
+    // 生命周期约定（函数返回后仍有效，直到下一次调用同一枚举值）不变，签名也不变
+    static QByteArray s_bufOk, s_bufNg, s_bufInfo;
     const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
-    case abi::OverlayColor::Ok:   s_buf = t.colorOk.name().toUtf8();     return s_buf.constData();
-    case abi::OverlayColor::Ng:   s_buf = t.colorNg.name().toUtf8();     return s_buf.constData();
-    case abi::OverlayColor::Info: s_buf = t.colorAccent.name().toUtf8(); return s_buf.constData();
+    case abi::OverlayColor::Ok:   s_bufOk = t.colorOk.name().toUtf8();     return s_bufOk.constData();
+    case abi::OverlayColor::Ng:   s_bufNg = t.colorNg.name().toUtf8();     return s_bufNg.constData();
+    case abi::OverlayColor::Info: s_bufInfo = t.colorAccent.name().toUtf8(); return s_bufInfo.constData();
     }
     // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一支纯粹堵 /W4 C4715（不用 switch 里的 default，保留"新增枚举值
     // 忘记加 case 时编译器照样警告"这条既有安全网——同原实现的既定写法，不因为本次改动而放弃这项检查）
-    s_buf = t.colorAccent.name().toUtf8();
-    return s_buf.constData();
+    s_bufInfo = t.colorAccent.name().toUtf8();
+    return s_bufInfo.constData();
 }
 
 QString roiShapeOf(const abi::ParamSpec& spec) {
