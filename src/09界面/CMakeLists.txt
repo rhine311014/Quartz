@@ -18,6 +18,8 @@ add_library(quartz_ui STATIC
     运行画面/PropertyModel.cpp
     运行画面/PropertyDrawer.h
     运行画面/PropertyDrawer.cpp
+    运行画面/PropertyPanel.h
+    运行画面/PropertyPanel.cpp
     运行画面/RailBar.h
     运行画面/RailBar.cpp
     运行画面/CheckItemPanel.h
@@ -26,6 +28,14 @@ add_library(quartz_ui STATIC
     运行画面/StatsPanel.cpp
     运行画面/CheckItemRows.h
     运行画面/CheckItemRows.cpp
+    运行画面/VerdictBlock.h
+    运行画面/VerdictBlock.cpp
+    运行画面/CheckItemTable.h
+    运行画面/CheckItemTable.cpp
+    运行画面/TopBar.h
+    运行画面/TopBar.cpp
+    运行画面/StatusFooter.h
+    运行画面/StatusFooter.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

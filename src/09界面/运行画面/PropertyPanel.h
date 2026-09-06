@@ -1,0 +1,64 @@
+#pragma once
+#include "PropertyModel.h"
+#include <QMap>
+#include <QString>
+#include <QVariantMap>
+#include <QWidget>
+
+class QTreeWidget;
+class QTreeWidgetItem;
+class QLabel;
+
+namespace quartz::ui {
+
+// 20260907 ZJH 属性面板（U1-a Task 3，从 PropertyDrawer 抽取）：只认 PropertyModel 的行，不认识任何具体算子；
+// 编辑完成（回车/失焦/选中变化）才提交，提交结果回显钳制后的值——这一整套逻辑与 PropertyDrawer 完全一致，
+// 逐函数原样迁入（showNode/refresh/applyRoi/rebuild/makeEditor/commitFromEditor/showCorrections）。
+// 唯一新增：setReadOnly(true) 后 rebuild() 走只读分支，第二列放纯文字 QLabel 而不建可交互编辑器——
+// 运行画面右栏「参数」页签用只读模式查看当前值，U1-b 的流程编辑器按可编辑模式复用同一个类，不必另写一份。
+// 本类不再像 PropertyDrawer 那样假定自己是悬浮在图像上的抽屉：不设固定宽度、不画不透明背景，
+// 摆在哪儿、多大交给外层布局决定（QSS 已经给 QWidget 基底上了色，普通面板嵌进任意容器都不会露底）。
+// 生命周期：持 Solution& 与 ToolRegistry& 的引用，两者都活得比本控件久（main.cpp 的声明顺序保证）
+class PropertyPanel : public QWidget {
+    Q_OBJECT
+public:
+    PropertyPanel(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent = nullptr);
+    void showNode(const QString& strStation, const QString& strNode);   // 空节点名 = 清空
+    void refresh();                                                      // 重新读方案里的值（训练后、外部改参后）
+    // 20260907 ZJH 只读开关：true 时 rebuild() 只显示文字不建编辑器，且 commitFromEditor 直接短路——
+    // 双保险：既不给用户递交互控件，也不给任何意外调用（比如外部误调 applyRoi）留下真能改方案的口子
+    void setReadOnly(bool bReadOnly);
+    bool readOnly() const { return m_bReadOnly; }
+    // 20260907 ZJH ROI 编辑确定后由外层调回来：把新 ROI 提交进方案（与手改数值同一条通路）；
+    // 只读模式下会被 commitFromEditor 的只读短路吞掉（不生效、不发信号），调用方理论上不该在只读面板上调这个
+    void applyRoi(const QString& strKey, const QVariantMap& roi);
+    QString station() const { return m_model.station(); }
+    QString node() const { return m_model.node(); }
+
+signals:
+    // 20260907 ZJH 用户点了 Roi 行的「在图上编辑」：转给外层挂 drawing object；只读模式下这一行连按钮都不显示，永不发出
+    void roiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);
+    // 20260907 ZJH 用户点了 Button 类型参数（形状匹配的「训练」）：只读模式下 Button 行整体不显示，永不发出
+    void buttonPressed(const QString& strKey);
+    // 20260907 ZJH 一个键提交成功：只读模式下 commitFromEditor 直接短路，永不发出
+    void paramCommitted(const QString& strKey);
+
+private:
+    void rebuild();                                    // 按行模型重建整棵树
+    QWidget* makeEditor(const PropertyRow& row);       // 按 ParamType 造编辑器（可编辑模式）
+    // 20260907 ZJH 只读模式的第二列：数值/枚举/布尔转成人读文字，Roi 显示摘要，Button 不建（调用方对 Button 整行 continue，不会调用本函数）
+    QWidget* makeReadOnlyLabel(const PropertyRow& row);
+    void commitFromEditor(const QString& strKey, const QVariant& value);
+    void showCorrections(const QStringList& lstFixes, const QString& strErr);
+
+    vision::Solution&            m_solution;
+    const vision::ToolRegistry&  m_registry;
+    PropertyModel                m_model;
+    bool                         m_bReadOnly = false;   // 20260907 ZJH 缺省可编辑：与 PropertyDrawer 原行为一致，只读是显式选择
+    QTreeWidget*                 m_pTree = nullptr;
+    QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
+    QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
+    QMap<QString, QWidget*>      m_mapEditors;          // 键 → 编辑器，refresh 时按值回写；只读模式下始终为空（没有编辑器可回写）
+};
+
+}

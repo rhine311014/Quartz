@@ -1,0 +1,60 @@
+#include "StatusFooter.h"
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QTimer>
+
+namespace quartz::ui {
+
+StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QHBoxLayout(this);
+    // 20260907 ZJH 简报只明写了 TopBar 的边距/间距（左右 12、间距 8）；StatusFooter 没单独给数字，但顶栏/底栏
+    // 在 Task 4 的五区布局里是同一家族的两条固定高度横栏，沿用同一套边距间距，视觉上才像一对而不是两种风格
+    pLayout->setContentsMargins(12, 0, 12, 0);
+    pLayout->setSpacing(8);
+
+    m_pPartChip = new QLabel(this);
+    m_pPartChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pPartChip, 0, Qt::AlignVCenter);
+
+    m_pOkNgChip = new QLabel(this);
+    m_pOkNgChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pOkNgChip, 0, Qt::AlignVCenter);
+
+    m_pCycleChip = new QLabel(this);
+    m_pCycleChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pCycleChip, 0, Qt::AlignVCenter);
+
+    m_pDroppedChip = new QLabel(this);
+    m_pDroppedChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pDroppedChip, 0, Qt::AlignVCenter);
+
+    pLayout->addStretch(1);   // 20260907 ZJH 四个计数 chip 贴左，提示文字贴右——提示通常比计数长，贴右不容易被遮一半
+
+    // 20260907 ZJH 提示不挂 #chip：这是一次性告警/状态文案（相机重连、看门狗告警、软触发超时……），不是常驻计数，
+    // 视觉上不该长得跟其余四个 chip 一样像"稳定不变的仪表读数"；保留 QWidget 基底默认样式即可
+    m_pHint = new QLabel(this);
+    m_pHint->setTextFormat(Qt::PlainText);   // 20260907 ZJH 提示文本来自程序拼接的告警文案，可能带用户/方案数据里的 '<'/'>'，同 PropertyPanel 的 m_pHint 一样锁死不解析
+    pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 单次定时器：到点只清空提示文字，不碰四个计数 chip。parent=this，随控件销毁自动释放，
+    // 不需要在析构函数里手动 delete
+    m_pHintTimer = new QTimer(this);
+    m_pHintTimer->setSingleShot(true);
+    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->clear(); });
+}
+
+void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
+    m_pPartChip->setText(QStringLiteral("件号 %1").arg(nPartNo));
+    m_pOkNgChip->setText(QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg));
+    // 20260907 ZJH us→ms 整数截断，与 MainWindow::updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
+    // 操作员看惯的读数不因为搬进新控件换算法
+    m_pCycleChip->setText(QStringLiteral("节拍 %1 ms").arg(nCycleUs / 1000));
+    m_pDroppedChip->setText(QStringLiteral("丢帧 %1").arg(nDropped));
+}
+
+void StatusFooter::showHint(const QString& strText, int nMs) {
+    m_pHint->setText(strText);
+    m_pHintTimer->start(nMs);   // 20260907 ZJH 已在跑的定时器 start() 会先停后启：这一行本身就是"重置计时"，不用先手动 stop()
+}
+
+}

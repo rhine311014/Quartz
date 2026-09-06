@@ -1,0 +1,146 @@
+#include "TopBar.h"
+#include "Theme.h"
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+
+namespace quartz::ui {
+
+TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QHBoxLayout(this);
+    pLayout->setContentsMargins(12, 0, 12, 0);   // 20260907 ZJH 简报硬指标：左右边距 12；上下边距 0——本控件固定高 44（Task 4），交给外层撑满，这里不用再留竖直边距
+    pLayout->setSpacing(8);                       // 20260907 ZJH 简报硬指标：间距 8
+
+    // ---- 左侧：产品名 + 方案名 + 工位/触发，贴左排列 ----
+    m_pTitle = new QLabel(QStringLiteral("Quartz"), this);
+    m_pTitle->setObjectName(QStringLiteral("title"));   // 20260907 ZJH QSS 的 QLabel#title 段给字号（nTitleFontPt）与加粗，颜色本类再叠一层 colorAccent（见 refreshTitleColor）
+    pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+
+    m_pSolutionChip = new QLabel(this);
+    m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
+    pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+
+    m_pStationChip = new QLabel(this);
+    m_pStationChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
+    pLayout->addStretch(1);
+
+    // ---- 右侧：运行态 + 相机 + 四个动作按钮 ----
+    m_pRunChip = new QLabel(this);
+    m_pRunChip->setObjectName(QStringLiteral("chip"));
+    m_pRunChip->setTextFormat(Qt::RichText);   // 20260907 ZJH 圆点字符要单独上色（其余文字仍用 #chip 的次文字色），需要局部富文本，不能整条纯文本一个颜色
+    pLayout->addWidget(m_pRunChip, 0, Qt::AlignVCenter);
+
+    m_pCameraChip = new QLabel(this);
+    m_pCameraChip->setObjectName(QStringLiteral("chip"));
+    pLayout->addWidget(m_pCameraChip, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 MainWindow::updateRunButton
+    // 的既有设计），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
+    m_pBtnRun = new QPushButton(QStringLiteral("启动"), this);
+    connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
+    pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 冻结是真正的开关态：checkable，按下去保持按下的视觉（QSS 的 QPushButton:checked 主色底），
+    // toggled(bool) 直接转发成本类的 freezeToggled 信号，本类不判断该不该冻结，那是外层（HalconView）的事
+    m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
+    m_pBtnFreeze->setCheckable(true);
+    connect(m_pBtnFreeze, &QPushButton::toggled, this, &TopBar::freezeToggled);
+    pLayout->addWidget(m_pBtnFreeze, 0, Qt::AlignVCenter);
+
+    m_pBtnEditFlow = new QPushButton(QStringLiteral("编辑流程"), this);
+    connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
+    pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
+    // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
+    m_pBtnTheme = new QPushButton(this);
+    connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);
+    pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH 四处依赖令牌（或依赖令牌 kind）的展示——标题色、运行态圆点色、相机不 ok 时的红字、主题按钮的
+    // ☾/☀ 字样——都不是纯 QSS 选择器能覆盖的（要么是局部富文本着色，要么文字内容本身随 kind 变），必须显式订阅
+    // Theme::changed 主动刷新，否则深浅切换那一刻这四处会停在旧配色/旧文字上
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        refreshTitleColor();
+        refreshRunChip();
+        refreshCameraChip();
+        refreshThemeGlyph();
+    });
+
+    // 20260907 ZJH 构造完立刻按当前令牌与缺省状态（m_bRunning=false、m_bCameraOk=true）刷一遍，不等外部第一次
+    // setXxx 调用——否则窗口一显示出来，标题是没上色的默认字、主题按钮是空文字，直到第一条业务事件才会补上
+    refreshTitleColor();
+    refreshRunChip();
+    refreshCameraChip();
+    refreshThemeGlyph();
+}
+
+void TopBar::setSolutionName(const QString& strName) {
+    m_pSolutionChip->setText(strName);
+}
+
+void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
+    m_pStationChip->setText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));
+}
+
+void TopBar::setRunning(bool bRunning) {
+    m_bRunning = bRunning;
+    refreshRunChip();   // 20260907 ZJH 同一个布尔驱动两处：运行态 chip 的圆点/文字，与「启动/停止」按钮的文字——单一数据源，不会两处说法不一致
+}
+
+void TopBar::setCameraLink(const QString& strText, bool bOk) {
+    m_strCameraText = strText;
+    m_bCameraOk = bOk;
+    refreshCameraChip();
+}
+
+void TopBar::setRunControlAvailable(bool bAvailable) {
+    // 20260907 ZJH 隐藏而不是禁用：简报原话"隐藏启动按钮"——这不是"暂时不能点"的禁用态，是"这个场景压根不该有这个动作"
+    // （比如某些只读查看器场景），禁用态的灰按钮反而会让人以为点了会有反应、只是暂时不给点
+    m_pBtnRun->setVisible(bAvailable);
+}
+
+void TopBar::refreshTitleColor() {
+    // 20260907 ZJH QSS 的 QLabel#title 规则已经给了 font-weight/font-size，这里本地样式表只追加 color 一条属性；
+    // Qt 样式表按属性级联，widget 自己的样式表对同名属性优先级最高，未覆盖的属性仍然吃 app 级样式表——
+    // 不会因为本地设了 color 就把 #title 规则的字号/加粗一并冲掉
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorAccent.name()));
+}
+
+void TopBar::refreshRunChip() {
+    // 20260907 ZJH 只有圆点字符局部上色（简报原话"圆点字符颜色"），圆点后面的文字沿用 #chip 的默认次文字色——
+    // 富文本 span 只包住圆点这一个字符，label 的其余文字走 QLabel 自身颜色（即 QSS #chip 的 color）
+    const ThemeTokens& t = Theme::instance().tokens();
+    const QColor colorDot = m_bRunning ? t.colorOk : t.colorTextDim;
+    const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
+    const QString strLabel = m_bRunning ? QStringLiteral("运行中") : QStringLiteral("已停止");
+    m_pRunChip->setText(QStringLiteral("<span style='color:%1;'>%2</span> %3").arg(colorDot.name(), strDot, strLabel));
+    // 20260907 ZJH 缺陷预防（沿用 MainWindow::updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
+    // 运行中就该显示「停止」；与运行态 chip 同一个 m_bRunning 驱动，不会出现按钮说停止、chip 说已停止的自相矛盾
+    m_pBtnRun->setText(m_bRunning ? QStringLiteral("停止") : QStringLiteral("启动"));
+}
+
+void TopBar::refreshCameraChip() {
+    m_pCameraChip->setText(m_strCameraText);
+    if (m_bCameraOk) {
+        // 20260907 ZJH 清空本地样式表：回退到 QSS #chip 的默认次文字色，不能让上一次"不 ok"时设的红字残留下来
+        m_pCameraChip->setStyleSheet(QString());
+    } else {
+        const ThemeTokens& t = Theme::instance().tokens();
+        m_pCameraChip->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+    }
+}
+
+void TopBar::refreshThemeGlyph() {
+    // 20260907 ZJH 文字含义是"点了会切到哪种主题"还是"当前是哪种主题"，简报没有明说是哪一种；这里选"当前主题"
+    // 的图形隐喻（月亮=当前深色、太阳=当前浅色，与很多系统的主题图标语义一致），随 Theme::changed 保持同步，
+    // 不管这次切换是不是本按钮自己点出来的（比如以后有另一个设置入口也能切主题）
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+}
+
+}

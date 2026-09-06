@@ -1,0 +1,31 @@
+#pragma once
+#include <QWidget>
+
+namespace quartz::ui {
+
+// 20260907 ZJH 判定块（U1 设计 §6.1 右栏顶部）：自绘一块圆角色块，正中大字「OK/NG/--」是操作员离屏幕最远时
+// 第一眼要看懂的信息，下面一行小字给件号与耗时这类次要细节。不认识 RecordView，外层（RunWindow）从记录里
+// 摘出 bOk/nPartNo/nCycleUs 三个标量喂给 setVerdict——本控件只管怎么画，不管这一条判定从哪来
+class VerdictBlock : public QWidget {
+    Q_OBJECT
+public:
+    // 20260907 ZJH None：有记录但这个工位没有判定节点（没有 abi::kFieldOk 的来源），显示上与 Idle 同为灰底「--」，
+    // 但小字不同——None 仍然是"跑着但答不出合格与否"，小字照常显示件号/耗时；Idle 是"根本没在跑"，小字是「已停止」
+    enum class Verdict { None, Ok, Ng };
+
+    explicit VerdictBlock(QWidget* pParent = nullptr);
+    void setVerdict(Verdict v, quint64 nPartNo, qint64 nCycleUs);   // None 显示「--」灰底
+    void setIdle();                                                 // 已停止：灰底「--」，小字「已停止」
+    QSize sizeHint() const override;                                // 高 160；宽度只是个建议值，外层布局通常会横向撑满
+
+protected:
+    void paintEvent(QPaintEvent*) override;   // 20260907 ZJH 自绘：字号 tokens().nVerdictFontPt，底色跟结果，订阅 Theme::changed 重绘
+
+private:
+    Verdict  m_verdict = Verdict::None;   // 20260907 ZJH 缺省 None：构造完、第一条记录到达前就是"有面板但没结果"的状态
+    quint64  m_nPartNo = 0;
+    qint64   m_nCycleUs = 0;
+    bool     m_bIdle = false;   // 20260907 ZJH true = setIdle() 之后、下一次 setVerdict() 之前；决定小字走"已停止"还是"件号/耗时"这条支路
+};
+
+}
