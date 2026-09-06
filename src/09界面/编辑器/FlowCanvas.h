@@ -1,0 +1,108 @@
+#pragma once
+// 20260907 ZJH U1-b Task 3（设计 §9）：流程编辑器的节点画布。它是 FlowCanvasModel（Task 2 纯模型）之上的
+// 场景层——本类不保存任何流程数据，用户的每一个动作（拖入工具、连线、拖动、改名、删除、自动布局）都原封不动
+// 转成一次模型调用，再按模型的返回值决定要不要真的改场景图形。模型说"不行"（成环/重名），画布就只发一条
+// rejected 让宿主去提示，场景图一个像素都不动，两边永远不会出现"画面上连上了、模型里没连上"的分叉状态
+#include "DisplayPack.h"
+#include "ParamSet.h"
+
+#include <QGraphicsView>
+#include <QMap>
+#include <QPoint>
+#include <QSet>          // 20260907 ZJH removeNodeInternal 的 QSet<WireItem*>* 参数：模板类不便前置声明，直接包
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+class QTimer;
+
+namespace quartz::ui {
+
+class FlowCanvasModel;
+class NodeItem;
+class PortItem;
+class WireItem;
+
+class FlowCanvas : public QGraphicsView {
+    Q_OBJECT
+public:
+    // 20260907 ZJH 工具箱拖到画布上的 MIME 类型（与 Task 4 的 ToolBox 约定）：负载就是算子类型名的 UTF-8 字节。
+    // 公开成常量而不是让两边各写一遍字面量——拼错一个字符的后果是"拖不进去且毫无提示"，极难查
+    static constexpr const char* kMimeToolType = "application/x-quartz-tooltype";
+
+    explicit FlowCanvas(QWidget* pParent = nullptr);
+
+    void    setModel(FlowCanvasModel* pModel);                        // 不拥有；调用方保证其生命周期覆盖本控件。setModel 后立刻 rebuildScene()
+    void    rebuildScene();                                           // 按模型全量重建 item（节点/连线/坐标）
+    void    applyBriefs(const QVector<vision::NodeBrief>& vecNodes);   // 运行态着色 + 体内两行文字；未出现在列表里的节点置灰
+    void    clearBriefs();                                            // 换工位 / 拓扑应用之后全部回灰
+    QString selectedNode() const;                                     // 单选节点名；多选或无选中一律返回空串
+    void    setSelectionLocked(bool bLocked);                         // ROI 编辑期：拒绝选中变化、删除与改名
+    void    highlightCycle(const QStringList& lstNodes);              // 成环拒绝时红框闪一下（800 ms 后自动清）
+    void    fitAll();                                                 // F 键 / 工具栏「适配」
+
+signals:
+    void modelChanged();                              // 任何写模型的动作之后（加/删/连/断/移/改名/粘贴参数/自动布局）
+    void nodeSelected(const QString& strNode);        // 单选变化；空串 = 取消选中或变成了多选
+    void rejected(const QString& strReason);          // 成环/重名/锁定期被拒的一句话，交给工具栏提示区显示
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* pEvent) override;
+    void dragMoveEvent(QDragMoveEvent* pEvent) override;
+    void dropEvent(QDropEvent* pEvent) override;
+    void wheelEvent(QWheelEvent* pEvent) override;
+    void keyPressEvent(QKeyEvent* pEvent) override;
+    void keyReleaseEvent(QKeyEvent* pEvent) override;   // 20260907 ZJH 简报没列，但"空格松开退出平移"必须靠它，缺了就永远回不到框选
+    void mousePressEvent(QMouseEvent* pEvent) override;
+    void mouseMoveEvent(QMouseEvent* pEvent) override;
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;
+    void contextMenuEvent(QContextMenuEvent* pEvent) override;
+    void drawBackground(QPainter* pPainter, const QRectF& rcExposed) override;
+
+private slots:
+    void onSelectionChanged();                                      // 场景选中集合变化：去重后转成 nodeSelected，锁定期则原地退回
+    void onNodeMoved(const QString& strNode, const QPointF& ptPos);  // 卡片被拖动：同步模型坐标 + 重算相连的连线
+
+private:
+    NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);
+    WireItem* createWireItem(const QString& strFrom, const QString& strTo);
+    // 20260907 ZJH 删一个节点的全部后果（模型 + 连线 + 图元 + 缓存）收在一处，供 Delete 键与右键菜单共用。
+    // pPendingWires 非空时，被顺手删掉的连线会从这个待删集合里剔除，避免调用方随后二次 delete 同一个指针
+    bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
+    void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线
+    void      deleteWire(WireItem* pWire);                          // 右键菜单：删掉这一条连线
+    void      promptRename(const QString& strNode);                 // 双击标题 / 右键菜单：弹输入框改名
+    void      copyParams(const QString& strNode);                   // 右键菜单「复制参数」
+    void      pasteParams(const QString& strNode);                  // 右键菜单「粘贴参数」（仅同类型可用）
+    void      startTempWire(PortItem* pFromPort, const QPointF& ptScene);
+    void      finishTempWire(const QPoint& ptView);                 // 松手：命中输入端就调模型 connect，无论成败都收掉临时线
+    void      cancelTempWire();                                     // 无条件收掉临时线并清空两个拖拽指针
+    void      applyBriefsFromCache();                               // 用 m_mapBriefs 刷一遍全部节点与连线的运行态配色
+    void      restoreLockedSelection();                             // 锁定期把选中原地退回 m_strLockedNode
+    void      clearCycleHighlight();                                // 关掉上一次成环高亮并停表
+    void      repaintTheme();                                       // Theme::changed：全部图元 update() + 背景重画
+    PortItem* portAt(const QPoint& ptView) const;                   // 视口坐标下最上层的端口，没有返回空
+    NodeItem* dropTargetNode(const QPoint& ptView) const;           // 连线松手处的落点节点（输入端口或卡片体都算）
+    NodeItem* nodeUnder(QGraphicsItem* pItem) const;                // 把命中到的端口/卡片统一归到它所属的 NodeItem
+
+    FlowCanvasModel*                     m_pModel = nullptr;        // 唯一数据源，不拥有
+    QMap<QString, NodeItem*>             m_mapNodes;                // 节点名 → 卡片图元；图元所有权在场景，本表只是索引
+    QVector<WireItem*>                   m_vecWires;                // 全部正式连线；所有权同样在场景
+    QMap<QString, vision::NodeBrief>     m_mapBriefs;               // 最近一次 applyBriefs 的原始数据，供重建场景后原样复原配色
+    WireItem*                            m_pTempWire = nullptr;     // 拖拽中的临时虚线；不在 m_vecWires 里，随手势生灭
+    PortItem*                            m_pDragFromPort = nullptr; // 临时线的起点端口（上游输出）
+    bool                                 m_bSelectionLocked = false;// 真 = ROI 编辑期，拒绝选中变化/删除/改名
+    QString                              m_strLockedNode;           // 上锁那一刻的单选节点，锁定期一切选中都退回它
+    QString                              m_strSelectedEmitted;      // 最近一次真正发出去的 nodeSelected 值，用来去重
+    bool                                 m_bSpacePan = false;       // 空格按住中：dragMode 已切成 ScrollHandDrag
+    bool                                 m_bMiddlePan = false;      // 中键拖拽平移中（自己算滚动条位移，不走 ScrollHandDrag）
+    QPoint                               m_ptPanAnchor;             // 中键平移的上一个鼠标位置（视口坐标）
+    bool                                 m_bNodeMovePending = false;// 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
+    QStringList                          m_lstCycleShown;           // 当前正在闪红框的节点名，供定时器到点后精确复原
+    QTimer*                              m_pCycleTimer = nullptr;   // 成环高亮的单次定时器，父对象是 this
+    abi::ParamSet                        m_copiedParams;            // 「复制参数」的剪贴内容（画布内私有，不进系统剪贴板）
+    QString                              m_strCopiedType;           // 剪贴内容来自哪个算子类型：只准粘到同类型节点上
+    bool                                 m_bHasCopied = false;      // 是否复制过：空 ParamSet 也是合法内容，不能用"空"当哨兵
+};
+
+}

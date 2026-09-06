@@ -1,0 +1,99 @@
+#pragma once
+// 20260907 ZJH U1-b Task 3（设计 §9）：节点画布的两个基本图元——PortItem 是卡片左右两侧的连接圆点，
+// NodeItem 是 N1 卡片节点本体（标题条按算子类别着色、体内两行运行态文字）。两者都不持有模型：把用户手势
+// 翻译成 FlowCanvasModel 调用是 FlowCanvas 的职责，本文件只负责"画"和"发信号"。这样切开之后，场景层可以
+// 随时整体 rebuildScene() 重建全部图元而模型一个字节都不动，两侧的生命周期互不牵扯
+#include "DisplayPack.h"
+#include <QGraphicsEllipseItem>
+#include <QGraphicsObject>
+#include <QString>
+
+namespace quartz::ui {
+
+class NodeItem;
+
+// 20260907 ZJH 连接端口：节点左右各一个的小圆点，用户从右（输出）端口按下拖出连线、在左（输入）端口松手成边。
+// 做成 NodeItem 的子图元而不是在 NodeItem::paint 里画两个圆——子图元自带独立的命中测试与悬停事件，
+// 「点到的是端口还是卡片体」这个判断交给 Qt 的场景图去做，比自己在 mousePressEvent 里算坐标区间可靠得多
+class PortItem : public QGraphicsEllipseItem {
+public:
+    // 20260907 ZJH 常规直径 10、悬停放大到 14（设计给的手感值）：放大是给用户的"这里可以拖"提示，
+    // 同时也真的把命中区域变大，拖到附近就能吸住，不必像素级对准
+    static constexpr double kDiameter = 10.0;
+    static constexpr double kHoverDiameter = 14.0;
+    // 20260907 ZJH 自定义图元类型号：FlowCanvas 命中测试时用 qgraphicsitem_cast<PortItem*> 区分点到的
+    // 是端口、卡片还是连线。用 type() 而非 dynamic_cast——Qt 场景图的标准做法，不依赖 RTTI 也更快
+    enum { Type = UserType + 1 };
+
+    PortItem(NodeItem* pNode, bool bOutput);
+    int  type() const override { return Type; }
+    bool isOutput() const { return m_bOutput; }        // 真 = 右侧输出端口（连线的起点），假 = 左侧输入端口（终点）
+    NodeItem* nodeItem() const { return m_pNode; }     // 所属卡片；连线两端要靠它反查节点名
+    QPointF centerScenePos() const { return scenePos(); }   // 圆心的场景坐标：rect 以原点为中心，故 scenePos() 就是圆心
+
+protected:
+    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+
+private:
+    void setDiameter(double dDiameter);   // 20260907 ZJH 以原点为圆心重设外接矩形；setRect 内部会 prepareGeometryChange
+
+    NodeItem* m_pNode = nullptr;   // 所属卡片（同时也是 QGraphicsItem 父项，生命周期由它管，本类不 delete）
+    bool      m_bOutput = false;   // 输出/输入之分，构造后不变
+};
+
+// 20260907 ZJH N1 卡片节点。派生自 QGraphicsObject 而非 QGraphicsItem：本类要发 moved/renameRequested 两个信号，
+// 必须是 QObject；QGraphicsObject 正是 Qt 为"既是图元又是 QObject"准备的现成基类，不必自己多重继承
+class NodeItem : public QGraphicsObject {
+    Q_OBJECT
+public:
+    // 20260907 ZJH 卡片尺寸（设计给定）：总高 = kHeadH + kBodyH = 68，宽 150。写成 static constexpr 而不是
+    // 宏或成员变量——编译期常量，FlowCanvas 计算端口/落点偏移时可以直接引用同一份定义，不会两边各写一个魔数
+    static constexpr int kNodeW = 150;
+    static constexpr int kHeadH = 24;
+    static constexpr int kBodyH = 44;
+    enum { Type = UserType + 2 };
+
+    // 20260907 ZJH 运行态四档，决定边框颜色与体内第一行文字。与 RailBar::nodeColor() 同一套规则：
+    // Timeout 单独给琥珀（超时是"没跑完"，既不是通过也不是判废），status==Ok && bOk 才给绿，其余一律红
+    enum class NodeState { Unrun, Ok, Ng, Timeout };
+
+    NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent = nullptr);
+
+    int     type() const override { return Type; }
+    QString nodeName() const { return m_strName; }
+    QString nodeType() const { return m_strType; }
+    void    setNodeName(const QString& strName);          // 重命名成功后由 FlowCanvas 调用，同步标题文字
+    void    setBrief(const vision::NodeBrief& brief);     // 运行态着色 + 体内两行文字
+    void    clearBrief();                                 // 回到灰「未跑」
+    void    setCycleHighlight(bool bOn);                  // 成环被拒时红框闪一下（FlowCanvas 用 QTimer 800ms 后关掉）
+    PortItem* inputPort() const { return m_pPortIn; }
+    PortItem* outputPort() const { return m_pPortOut; }
+
+    QRectF boundingRect() const override;
+    void   paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
+
+signals:
+    // 20260907 ZJH 拖动过程中每变一次位置就发一次（itemChange 里）：FlowCanvas 接住后同步 model->moveNode
+    // 并重算相连的连线路径。注意这个信号**不**代表"一次编辑完成"——真正的 modelChanged 要等鼠标释放才发，
+    // 否则拖一次会触发几百次脏检查（FlowCanvasModel::dirty 是整份 Flow 序列化成 JSON 再比对，不便宜）
+    void moved(const QString& strNode, const QPointF& ptPos);
+    void renameRequested(const QString& strNode);   // 双击标题条：请求宿主弹出改名对话框（本类不认识对话框）
+
+protected:
+    QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;
+    void     mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) override;
+
+private:
+    QString   m_strName;                        // 节点名（模型里的唯一键，也是标题条显示的文字）
+    QString   m_strType;                        // 算子类型名，用来查 ToolCatalog 拿类别色
+    QString   m_strLine1;                       // 体内第一行：未跑 / OK / NG / 超时
+    QString   m_strLine2;                       // 体内第二行：耗时「12.3 ms」，未跑时为空
+    NodeState m_state = NodeState::Unrun;       // 边框配色档位，随 setBrief/clearBrief 变
+    bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）
+    PortItem* m_pPortIn = nullptr;              // 左侧输入端口，构造时 new 成子图元，随本项一起析构
+    PortItem* m_pPortOut = nullptr;             // 右侧输出端口，同上
+};
+
+}

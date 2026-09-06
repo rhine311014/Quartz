@@ -1,0 +1,49 @@
+#pragma once
+// 20260907 ZJH U1-b Task 3（设计 §9）：节点之间的连线图元。一条 WireItem 对应 Flow 里的一条 FlowEdge，
+// 画成从上游右端口到下游左端口的三次贝塞尔曲线（水平出、水平入，所以两个控制点只在 x 方向偏移）。
+// 拖拽过程中那条"还没连上"的临时线也复用本类——只是终点跟着鼠标走、画成虚线，省得再写一个几乎一样的图元
+#include <QGraphicsPathItem>
+#include <QPointF>
+#include <QString>
+
+namespace quartz::ui {
+
+class PortItem;
+
+class WireItem : public QGraphicsPathItem {
+public:
+    enum { Type = UserType + 3 };
+
+    // 20260907 ZJH 正式连线传齐四个参数；临时连线传空名字与 pToPort=nullptr，终点改由 setLooseEnd() 每次鼠标移动给
+    WireItem(const QString& strFrom, const QString& strTo, PortItem* pFromPort, PortItem* pToPort,
+             QGraphicsItem* pParent = nullptr);
+
+    int     type() const override { return Type; }
+    QString fromNode() const { return m_strFrom; }   // 上游节点名（= FlowEdge::strFrom），删除/断开时要回传给模型
+    QString toNode() const { return m_strTo; }       // 下游节点名（= FlowEdge::strTo）
+    void    renameEndpoint(const QString& strOld, const QString& strNew);   // 节点改名后同步两端字符串
+    void    setDownstreamNg(bool bNg);               // 下游节点这一轮判 NG：整条线改红，让不合格的传播路径一眼可见
+    void    setDashed(bool bDashed);                 // 虚线（临时连线专用；正式连线永远是实线）
+    void    setLooseEnd(const QPointF& ptScene);     // 终点跟随鼠标（仅临时连线用；场景坐标）
+    void    updatePath();                            // 按两端端口的当前位置重算曲线；节点被拖动后必须调
+
+    QRectF       boundingRect() const override;
+    QPainterPath shape() const override;
+
+protected:
+    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+
+private:
+    QString   m_strFrom;                  // 两端节点名。图元不查模型，删除时把这两个字符串原样交回 FlowCanvas 即可
+    QString   m_strTo;
+    PortItem* m_pFromPort = nullptr;      // 起点端口（上游节点的输出）。不持有：端口是节点的子图元，随节点一起析构
+    PortItem* m_pToPort = nullptr;        // 终点端口（下游节点的输入）；临时连线期间为空，此时用 m_ptLooseEnd
+    QPointF   m_ptLooseEnd;               // 临时连线的终点（鼠标当前位置，场景坐标）
+    bool      m_bDownstreamNg = false;    // 下游 NG → 红线
+    bool      m_bDashed = false;          // 虚线（临时连线）
+    bool      m_bHover = false;           // 鼠标悬停 → 加粗到 3px，提示"这条线可以点中/删除"
+};
+
+}

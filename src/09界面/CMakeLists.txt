@@ -40,6 +40,14 @@ add_library(quartz_ui STATIC
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp
+    # 20260907 ZJH U1-b Task 3：画布场景层（N1 卡片节点 + 端口、贝塞尔连线、QGraphicsView 画布）。
+    # NodeItem.h 含 Q_OBJECT（QGraphicsObject 派生，要发 moved/renameRequested），靠顶层 CMAKE_AUTOMOC 处理
+    编辑器/NodeItem.h
+    编辑器/NodeItem.cpp
+    编辑器/WireItem.h
+    编辑器/WireItem.cpp
+    编辑器/FlowCanvas.h
+    编辑器/FlowCanvas.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)

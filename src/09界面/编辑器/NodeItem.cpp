@@ -1,0 +1,227 @@
+#include "NodeItem.h"
+
+#include "Theme.h"
+#include "ToolCatalog.h"
+
+#include <QFontMetricsF>
+#include <QGraphicsSceneHoverEvent>
+#include <QGraphicsSceneMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
+
+namespace quartz::ui {
+
+namespace {
+
+// 20260907 ZJH 卡片圆角半径。设计给的是固定 6，不走 ThemeTokens::nRadiusPx——那个令牌是给 QSS 控件用的，
+// 两套主题都是 6，此处硬编成同一个数值是为了让端口坐标、边框内缩量这些几何量在一处闭合，不受令牌改动牵连
+constexpr double kRadius = 6.0;
+constexpr double kTextMargin = 10.0;   // 体内文字左右留白：略大于端口半径（悬停 7），保证文字不会压到端口圆点上
+
+// 20260907 ZJH 按运行态取边框色。与 RailBar::nodeColor() 同一套判据（Timeout 琥珀 / Ok 且 bOk 绿 / 其余红），
+// 未跑用 colorBorder 这个中性描边色——它本来就是"没有语义、只是个框"的意思，正合"还没跑过"的语义
+QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
+    switch (state) {
+        case NodeItem::NodeState::Ok:      return t.colorOk;
+        case NodeItem::NodeState::Ng:      return t.colorNg;
+        case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
+        case NodeItem::NodeState::Unrun:   return t.colorBorder;
+    }
+    return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
+}
+
+}   // namespace
+
+// ---------------------------------------------------------------- PortItem
+
+PortItem::PortItem(NodeItem* pNode, bool bOutput)
+    : QGraphicsEllipseItem(pNode), m_pNode(pNode), m_bOutput(bOutput) {
+    // 20260907 ZJH 外接矩形以原点为中心（而不是设计文字里写的左上角 (-5, …)）：两种写法几何上完全等价，
+    // 但"原点即圆心"让 centerScenePos() 直接退化成 scenePos()，连线端点取值不必再算半径偏移，少一处出错点
+    setDiameter(kDiameter);
+    // 20260907 ZJH 圆心贴在卡片左/右边缘、体高中线上：输入在 x=0、输出在 x=kNodeW，y 都是标题条下沿加半个体高
+    const double dCy = NodeItem::kHeadH + NodeItem::kBodyH / 2.0;
+    setPos(bOutput ? static_cast<double>(NodeItem::kNodeW) : 0.0, dCy);
+    setAcceptHoverEvents(true);   // 悬停放大要靠它，QGraphicsItem 默认不收悬停事件
+    setZValue(2.0);               // 压在卡片体（z=1）之上，保证端口永远可点、不被父项遮住
+    // 20260907 ZJH 这里设一次 pen/brush 只是为了让基类 boundingRect() 把 1px 描边宽度算进去（它读 pen().widthF()）；
+    // 真正显示用的颜色在 paint() 里每次从令牌现取，所以主题切换后不需要回头改这两个值
+    const ThemeTokens& t = Theme::instance().tokens();
+    setPen(QPen(t.colorImageBg, 1.0));
+    setBrush(t.colorAccent);
+    setToolTip(bOutput ? QStringLiteral("输出：按住拖到下一个节点连线") : QStringLiteral("输入"));
+}
+
+void PortItem::setDiameter(double dDiameter) {
+    // 20260907 ZJH setRect 内部会调 prepareGeometryChange()，缩放端口不会留下重绘残影，本函数不必自己再调
+    setRect(-dDiameter / 2.0, -dDiameter / 2.0, dDiameter, dDiameter);
+}
+
+void PortItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidget*) {
+    // 20260907 ZJH 不调基类 paint、也不在这里 setPen/setBrush：基类靠成员 pen()/brush() 作画，而在 paint 里
+    // 改这两个成员会触发 update() 从而无限重绘。直接用局部画笔画同一个椭圆，既避开重绘环，又满足
+    // "颜色每次 paint 现取、不缓存"的主题要求
+    const ThemeTokens& t = Theme::instance().tokens();
+    pPainter->setRenderHint(QPainter::Antialiasing, true);
+    pPainter->setPen(QPen(t.colorImageBg, 1.0));   // 深色描边把圆点从卡片底色上分离出来
+    pPainter->setBrush(t.colorAccent);             // 主强调色填充：端口是"可交互"的视觉信号
+    pPainter->drawEllipse(rect());
+}
+
+void PortItem::hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) {
+    setDiameter(kHoverDiameter);   // 放大既是"这里能拖"的提示，也真的把命中区域变大，不必像素级对准
+    QGraphicsEllipseItem::hoverEnterEvent(pEvent);
+}
+
+void PortItem::hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) {
+    setDiameter(kDiameter);   // 复原，否则鼠标划过一圈之后满屏都是放大的端口
+    QGraphicsEllipseItem::hoverLeaveEvent(pEvent);
+}
+
+// ---------------------------------------------------------------- NodeItem
+
+NodeItem::NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent)
+    : QGraphicsObject(pParent), m_strName(strName), m_strType(strType),
+      m_strLine1(QStringLiteral("未跑")) {   // 20260907 ZJH 缺省第一行就是"未跑"，与 RailBar 从未跑过的节点措辞一致
+    // 20260907 ZJH 三个标志缺一不可：Movable 让用户拖动、Selectable 让删除/属性面板能选中它、
+    // SendsGeometryChanges 让 itemChange 收到 ItemPositionHasChanged（Qt 默认关掉这个通知以省开销）
+    setFlags(ItemIsMovable | ItemIsSelectable | ItemSendsGeometryChanges);
+    setZValue(1.0);   // 卡片压在连线（z=0）之上：连线从卡片背后穿过，视觉上才像"接到端口上"
+    setToolTip(strName);
+    // 20260907 ZJH 两个端口做成子图元，构造顺序上父项（this）此刻已经是完整的 QGraphicsItem，可安全当父用
+    m_pPortIn = new PortItem(this, false);
+    m_pPortOut = new PortItem(this, true);
+}
+
+void NodeItem::setNodeName(const QString& strName) {
+    m_strName = strName;
+    setToolTip(strName);
+    update();   // 标题条文字变了，必须重绘；moved 信号带的名字下次发时自然是新名字
+}
+
+void NodeItem::setBrief(const vision::NodeBrief& brief) {
+    // 20260907 ZJH 判据与 RailBar::nodeColor() 逐条对齐：Timeout 优先（它既不算通过也不算判废，单独给琥珀），
+    // 然后才是"跑通且自判合格"给绿；剩下的（status 是别的失败值，或 status Ok 但 bOk 假的"跑通了但 NG"）一律红
+    if (brief.status == abi::ToolStatus::Timeout) {
+        m_state = NodeState::Timeout;
+        m_strLine1 = QStringLiteral("超时");
+    } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
+        m_state = NodeState::Ok;
+        m_strLine1 = QStringLiteral("OK");
+    } else {
+        m_state = NodeState::Ng;
+        m_strLine1 = QStringLiteral("NG");
+    }
+    // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
+    // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
+    m_strLine2 = QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
+    update();
+}
+
+void NodeItem::clearBrief() {
+    m_state = NodeState::Unrun;
+    m_strLine1 = QStringLiteral("未跑");
+    m_strLine2.clear();   // 20260907 ZJH 连旧耗时一起抹掉：留着一个"上次跑出来的数字"配灰色未跑框自相矛盾（同 RailBar 的取舍）
+    update();
+}
+
+void NodeItem::setCycleHighlight(bool bOn) {
+    if (m_bCycleHighlight == bOn) return;   // 值没变就别白重绘一遍（highlightCycle 可能被连点几次触发）
+    m_bCycleHighlight = bOn;
+    update();
+}
+
+QRectF NodeItem::boundingRect() const {
+    // 20260907 ZJH 比卡片本体四周各多 2px：选中时的 2px 外框画在 -1 处、笔宽向外还占半像素，
+    // 不留这圈余量的话外框会被裁掉一半，拖动时还会留下重绘残影
+    return QRectF(-2.0, -2.0, kNodeW + 4.0, kHeadH + kBodyH + 4.0);
+}
+
+void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidget*) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 每次现取，主题切换后无需失效任何缓存
+    pPainter->setRenderHint(QPainter::Antialiasing, true);
+
+    const QRectF rcCard(0.0, 0.0, static_cast<double>(kNodeW), static_cast<double>(kHeadH + kBodyH));
+    QPainterPath pathCard;
+    pathCard.addRoundedRect(rcCard, kRadius, kRadius);
+    pPainter->fillPath(pathCard, t.colorPanel);   // 卡片底：与右侧属性面板同一个面板色，视觉上是"同一层材质"
+
+    // 20260907 ZJH 标题条要"上圆角、下直角"：直接 fillRect 会把左右上角的圆角填成方角，所以先把整张卡片的
+    // 圆角路径设成裁剪区，再填一个矩形——超出圆角的部分被裁掉，得到的正是想要的上圆下方形状
+    pPainter->save();
+    pPainter->setClipPath(pathCard);
+    const QColor colorHead = ToolCatalog::categoryColor(ToolCatalog::info(m_strType).category, t);
+    pPainter->fillRect(QRectF(0.0, 0.0, static_cast<double>(kNodeW), static_cast<double>(kHeadH)), colorHead);
+    pPainter->restore();
+
+    // 20260907 ZJH 标题文字：彩底之上一律 colorOnAccent（U1-b Task 2 新增的令牌），不写 Qt::white 字面量，
+    // 也不用 colorText——后者是按"中性面板底"设计的，压在饱和类别色上对比度不够
+    QFont fontTitle(t.strFontFamily, t.nFontPt);
+    fontTitle.setBold(true);
+    pPainter->setFont(fontTitle);
+    pPainter->setPen(t.colorOnAccent);
+    const QRectF rcHeadText(kTextMargin, 0.0, kNodeW - 2.0 * kTextMargin, static_cast<double>(kHeadH));
+    // 20260907 ZJH 节点名可以很长（去重后还会带" 2"后缀），超宽就中间省略——宁可看不全也不能画到卡片外面去
+    const QString strTitle = QFontMetricsF(fontTitle).elidedText(m_strName, Qt::ElideMiddle, rcHeadText.width());
+    pPainter->drawText(rcHeadText, Qt::AlignVCenter | Qt::AlignLeft, strTitle);
+
+    // 20260907 ZJH 体内两行都用 colorTextDim：它们是从属信息（状态词 + 耗时），压过标题会喧宾夺主。
+    // 字号比正文再小 1pt，用 qMax 兜住下限，防止将来有人把 nFontPt 调到很小时算出非法字号
+    QFont fontBody(t.strFontFamily, qMax(7, t.nFontPt - 1));
+    pPainter->setFont(fontBody);
+    pPainter->setPen(t.colorTextDim);
+    const double dLineH = 19.0;                    // 两行各 19px，加上下留白正好铺满 kBodyH=44
+    const double dBodyTop = static_cast<double>(kHeadH) + 3.0;
+    const QRectF rcLine1(kTextMargin, dBodyTop, kNodeW - 2.0 * kTextMargin, dLineH);
+    const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
+    const QFontMetricsF fmBody(fontBody);
+    pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft,
+                       fmBody.elidedText(m_strLine1, Qt::ElideRight, rcLine1.width()));
+    if (!m_strLine2.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 elidedText + drawText
+        pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft,
+                           fmBody.elidedText(m_strLine2, Qt::ElideRight, rcLine2.width()));
+    }
+
+    // 20260907 ZJH 状态边框 1.5px：内缩半个笔宽（0.75）画，让描边完全落在卡片矩形之内，
+    // 否则相邻卡片贴很近时两条边框会互相压住对方半个像素
+    pPainter->setBrush(Qt::NoBrush);
+    pPainter->setPen(QPen(borderColorFor(m_state, t), 1.5));
+    pPainter->drawRoundedRect(rcCard.adjusted(0.75, 0.75, -0.75, -0.75), kRadius, kRadius);
+
+    // 20260907 ZJH 选中外框：画在卡片外一圈（-1），与状态边框错开，两者可以同时看见——
+    // 用户需要同时知道"这个节点选中了"和"它上一轮是 OK 还是 NG"，不能互相覆盖
+    if (isSelected()) {
+        pPainter->setPen(QPen(t.colorSelected, 2.0));
+        pPainter->drawRoundedRect(rcCard.adjusted(-1.0, -1.0, 1.0, 1.0), kRadius + 1.0, kRadius + 1.0);
+    }
+    // 20260907 ZJH 成环高亮画在最后，位置与选中外框重合：连线被拒是需要立刻看见的错误反馈，
+    // 优先级高于"哪个节点当前选中"这种常驻状态，所以让红框覆盖琥珀选中框
+    if (m_bCycleHighlight) {
+        pPainter->setPen(QPen(t.colorNg, 2.0));
+        pPainter->drawRoundedRect(rcCard.adjusted(-1.0, -1.0, 1.0, 1.0), kRadius + 1.0, kRadius + 1.0);
+    }
+}
+
+QVariant NodeItem::itemChange(GraphicsItemChange change, const QVariant& value) {
+    // 20260907 ZJH 只关心"位置已经变完"这一种通知：用 HasChanged 而不是 ItemPositionChange（正在变），
+    // 后者要求返回修正后的位置、语义是"拦截并改写"，这里不需要吸附/限位，只想在事后同步模型与连线。
+    // 拖动过程中这个分支每像素都会进一次，所以里面只发信号、不做任何重活（脏检查留到鼠标释放）
+    if (change == ItemPositionHasChanged) {
+        emit moved(m_strName, pos());
+    }
+    return QGraphicsObject::itemChange(change, value);   // 其余通知一律交回基类，不改写任何返回值
+}
+
+void NodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) {
+    // 20260907 ZJH 只有双击"标题条"才当改名请求：卡片体是显示运行结果的区域，将来可能要接别的双击语义
+    // （例如双击体内跳到该节点的属性），现在就把触发区限死在标题条，避免以后语义打架
+    if (pEvent->pos().y() < static_cast<double>(kHeadH)) {
+        emit renameRequested(m_strName);
+        pEvent->accept();
+        return;
+    }
+    QGraphicsObject::mouseDoubleClickEvent(pEvent);
+}
+
+}
