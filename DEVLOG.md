@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 06:02 - U1-a 结项与 HANDOFF 刷新
+- **修改文件**: `HANDOFF.md`, `src/tests/TestSignalBridge.cpp`
+- **修改类型**: 修改
+- **修改内容**: U1-a 修复波轮 2（`98cbeba`）复审 Approved，切片结项；HANDOFF 覆盖重写为「U1-a 结项、U1-b T1/T2 完成、T3 进行中」；顺手订正复审指出的两处测试注释笔误（`TestSignalBridge.cpp` 纪元闸用例 ① 的数字与 ② 的措辞），不动断言
+- **关联功能**: U1-a 收口 / U1-b 执行
+
 ### 05:44 - U1-a 终审修复波轮 2：时延纪元闸、告警圆点、图标按 DPI、用例守卫、文档收口
 - **修改文件**: `src/07适配层/SignalBridge.cpp`, `src/01视觉内核/abi/Frame.h`, `src/tests/TestSignalBridge.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/tests/TestViewGeometry.cpp`, `src/tests/TestTheme.cpp`, `docs/验收记录-U1a.md`, `HANDOFF.md`, `docs/images/u1a-run-dark.png`（重截）
 - **修改类型**: 修复 + 用例新增 + 文档

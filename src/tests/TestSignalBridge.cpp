@@ -131,7 +131,7 @@ TEST_CASE("SignalBridge: nLatencyUs 时钟纪元闸——正常放行，超时/�
     recTimeout.nRunSeq = 2;
     recTimeout.bHasFrame = false;
     recTimeout.report.bOk = false;
-    recTimeout.nDoneTsUs = 2'000'000;              // 若不看 bHasFrame，会跟 0 相减算出一个荒谬的巨大"耗时"
+    recTimeout.nDoneTsUs = 2'000'000;              // 若不看 bHasFrame，会跟默认值 0 相减算出 2 s 的假"耗时"（生产里 nowUs 量级下更是荒谬巨数）
     publish(recTimeout);
 
     RunRecord recNegative;                         // ③ 差值为负：插件相机纪元与 nowUs 不同源，先后顺序不保证
@@ -156,7 +156,7 @@ TEST_CASE("SignalBridge: nLatencyUs 时钟纪元闸——正常放行，超时/�
     timer.start();
     while (static_cast<int>(vecGot.size()) < 4 && timer.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);   // 信号是 queued 的，要泵事件
     REQUIRE(static_cast<int>(vecGot.size()) == 4);
-    CHECK(vecGot[0].nLatencyUs == 5000);            // ① 放行：5'005'000 - 1'000'000
+    CHECK(vecGot[0].nLatencyUs == 5000);            // ① 放行：1'005'000 - 1'000'000
     CHECK(vecGot[1].nLatencyUs == 0);               // ② 超时无帧：归零
     CHECK(vecGot[2].nLatencyUs == 0);               // ③ 负差值：归零
     CHECK(vecGot[3].nLatencyUs == 0);               // ④ 超 60s：归零
