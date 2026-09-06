@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 04:43 - U1-b 流程编辑器实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`
+- **修改类型**: 新增
+- **修改内容**: 按 U1 设计 §6/§7/§9 写 U1-b 计划：7 个任务（`Solution::replaceFlow` + 回调、`FlowCanvasModel` 纯模型与 `colorOnAccent` 令牌、`FlowCanvas` 场景层、`ToolBox`/`EditorToolBar`/`PreviewStrip`、`EditorWindow` 组装含 ROI 编辑链与训练链恢复、组合根接线与运行画面联动、收尾）；Global Constraints 写入 U1-a 终审的五条硬性交接（参数编辑入口、ROI 在图编辑、训练链、只读参数页签刷新、关窗自动存）与「每个新控件深浅截图入库」
+- **关联功能**: U1-b 流程编辑器（计划，未开始执行）
+
 ### 04:36 - U1-a 整链 opus 终审修复波：选中行/判定块对比度、运行态心跳、冻结同源、圆点图标、触发模式中文、用例补齐、文档收尾
 - **修改文件**: 代码/用例/截图（提交 `6dd7f14`）——`src/09界面/主题/Theme.cpp`, `src/09界面/运行画面/{VerdictBlock,RailBar,CheckItemTable,PropertyPanel,RunWindow.h,RunWindow.cpp,StatusFooter.h,StatusFooter.cpp,StatsPanel,HalconView}.cpp`, `src/07适配层/{RecordView.h,SignalBridge.cpp}`, `src/tests/{TestCheckItemRows,TestTheme,TestViewGeometry}.cpp`, `docs/images/u1a-run-{dark,light,ng-dark}.png`（重截）+ `docs/images/u1a-run-ng-light.png`（新增）；文档（本次提交）——`docs/验收记录-U1a.md`, `src/09界面/README.md`, `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md`（补执行后记）, `HANDOFF.md`（覆盖重写）
 - **修改类型**: 修复 + 用例新增 + 文档
