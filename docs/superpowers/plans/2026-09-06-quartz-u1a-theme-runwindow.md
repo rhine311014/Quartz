@@ -556,3 +556,23 @@ HANDOFF：U1-a 完成，下一步 U1-b 编辑器（`docs/superpowers/plans/2026-
 git add "docs/验收记录-U1a.md" "src/09界面/README.md" HANDOFF.md DEVLOG.md
 git commit -m "docs(ui): U1-a 验收记录与收尾"
 ```
+
+## 执行后记（2026-09-07，控制端回写；整链终审修复波落地后补最后两行）
+
+| 任务 | 提交 | 评审结论 | 用例数 |
+|---|---|---|---|
+| T1 主题引擎 | `e876b0c` | 通过（0 C / 0 I / 3 M） | 184 + 1 skip |
+| T2 工具目录与检查项行 | `6de399d` | 通过（0 C / 0 I / 2 M） | 191 + 1 skip |
+| T3 共享控件 | `5cf490b` | 通过（0 C / 0 I / 3 M） | 191 + 1 skip |
+| T4 RunWindow 重组与主题接线 | `18decf4` + `c8697ea`（修复轮 1） | 首轮 opus Needs fixes（I1–I4 + M1–M9）→ 修复轮 1 全部处理（M8 defer）→ sonnet 复审 Approved | 191 + 1 skip |
+| T5 收尾 | `1ad3a04` | 纯文档任务，未派单独评审；后被整链终审的文档抽查发现 3 处文字问题 | 191 + 1 skip |
+| **整链终审修复波** | `6dd7f14`（代码+用例+截图）+ 本次文档提交（`docs(ui): U1-a 终审节、执行后记与 HANDOFF 收尾`，见 git log 紧邻其后一条） | opus Ready with fixes（0 C / 6 I / 12 M，简报枚举到 11 项）+ 控制端自查 2 项 + T5 文档评审 3 项，合并一波，全部 fix now 或明确 defer/drop | **193 + 1 skip**，2561 断言 |
+
+**与计划的偏差**：
+1. Task 5 计划步骤 1 只写"两张截图"（深浅各一），实际因 T4 首轮 opus 评审发现初版截图未做 DPI 感知（150% 缩放下物理/逻辑像素混淆，图像只填 2/3 区域），改用 `SetProcessDPIAware`+`GetWindowRect`+`CopyFromScreen` 的物理像素截图法重截；T5 自行加了第三张 NG 截图；本次终审修复波又加了第四张（浅色 NG）并把前三张全部按 Ruling 9 修复后的界面重截——最终四张（深色/浅色 × OK/NG）而非计划设想的两张。DPI 感知截图脚本三次独立编写（T4 修复轮 1、T5、本波），均按"一次性文件放 `.tmp_test/`、结束删除"的约定清理，仓库里不留脚本原文，只在验收记录里存档技术要点。
+2. 判定块「耗时」字段：`docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md` §5 原始定义就是 `RunRecord.bOk`、`nPartNo`、`nDoneTsUs - nFrameTsUs`（端到端时延），但 T3/T4 实施时误用了 `RecordView.nTotalUs`（节流器/引擎内部合帧耗时，与底栏「节拍」是同一个数），两处逐任务评审都未抓出这个语义偏差，直到整链终审才发现——本波补齐 `RecordView.nLatencyUs` 字段改正，回归 spec 原文的公式（超时记录额外加了防御性归零，见验收记录 §4 m3 行的偏离说明）。
+3. Task 1 计划未预见到的注册表细节：`QSettings("Quartz","Quartz").setValue("ui/theme", ...)` 在 Windows 原生后端下，值名里的 `/` 被当层级分隔符，实际落点是 `HKCU\Software\Quartz\Quartz\ui` 子键下的 `theme` 值，不是键下字面量 `"ui/theme"`；T4 修复轮 1 首次按误解的路径截的"浅色"截图实际仍是深色，发现后改用正确路径，这条订正一直延续到本波。
+4. Task 4 计划未预见到的界面缺陷类别：运行态 chip 缺独立心跳（装配器自行停机后 UI 无法自纠）、冻结语义只挡图像不挡右栏三件、`RailBar` 圆点是文字前缀而非图标（选中态盖色）、检查项表/属性面板只读表未禁选中——这些都是本切片交付后、通过 T4 opus 首轮评审 + 整链终审两轮独立评审才逐步暴露的，说明"界面控件类无自动化用例"（Ruling 3）这条 S1-b 沿用的裁定，把发现界面语义缺陷的责任几乎全部压在了人工评审这一侧，评审轮次因此比 T1/T2 这类有用例保护的任务更多。
+5. Global Constraints 里"U1-b 编辑器必须恢复 ROI 编辑与训练链"这条本次整链终审进一步坐实并补充了具体清单（恢复参数编辑入口 / 恢复 ROI 在图编辑 / 恢复形状匹配训练链，外加 `PropertyPanel::refresh()` 接线要求），计划原文只有一句话，未展开到这个颗粒度。
+
+**闸门数字**：`cmake --build --preset debug` 全程零警告零错误；`quartz_tests.exe` 最终 193 passed + 1 skipped，2561 断言全过；`quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 全程 `pass=20`；GUI 冒烟四次（深色 OK 满 12 秒 + 其余三次各 6 秒），`logs/quartz.log` 新增内容全程无 `[ERROR]`，`logs/crash/` 无新目录。
