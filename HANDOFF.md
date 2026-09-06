@@ -1,10 +1,10 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-06 00:40
-> 触发原因: 里程碑（S2 完成：S2-a 相机链路 + S2-b 监视与长跑；待真机验证）
+> 保存时间: 2026-09-06 23:28
+> 触发原因: U1 界面重构启动（S3 通信顺延）；会话常中断，定期刷新
 
 ## 1. 当前任务主题
-S2 全部落地并过终审；真机验证因相机链路断开未做；下一步 S3（通信：MC 3E / PC-Link、PLC 读写算子、通信触发、换型）。
+U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`；U1-a 计划 `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md` 执行中（台账 `.superpowers/sdd/2026-09-06-quartz-u1a-theme-runwindow/progress.md`）；U1-b 编辑器计划待写。S2 真机验证仍待相机接回；S3 通信顺延。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
@@ -31,9 +31,9 @@ S2 全部落地并过终审；真机验证因相机链路断开未做；下一�
 - 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`
 
 ## 5. 下次会话应该做什么 (关键!)
-1. 问用户相机是否已接回；是 → 按 §3 第一条跑真机验证，结果写进两份验收记录 §1；
-2. 做「S3 前整理提交」（§3 第二条，一次提交，附用例）；
-3. 用 brainstorming 开 S3（架构设计 §7.2 通信、§14 表 S3 行）。
+1. 读 U1-a 台账末尾定位进度（每任务 BASE/提交/评审结论）；`git log --oneline -8` 核对；按台账继续下一个没有 `complete` 行的任务（派实施 → `scripts/review-package` 打包 → 派评审 → 裁定 → 记 complete）；五任务完成后 opus 终审 → 一波修复 → 验收记录 `docs/验收记录-U1a.md`；
+2. 写 U1-b 编辑器计划（设计 §6/§7；Global Constraints 必须含「恢复 S1-b 的 ROI 编辑与训练链」，U1-a T4 把它们从运行画面移除了）并执行；
+3. 相机接回后跑 S2 真机验证（§3 第一条）；之后再做「S3 前整理提交」与 S3 设计。
 
 ## 6. 需要用户确认的决策
 - 相机何时接回（真机验证的前提）。
