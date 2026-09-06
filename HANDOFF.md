@@ -1,13 +1,13 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-07 06:02:00
-> 触发原因: U1-a 结项（终审修复波轮 2 复审 Approved）+ U1-b 执行中（T1/T2 完成、T3 进行中），里程碑保存
+> 保存时间: 2026-09-07 07:58:00
+> 触发原因: U1-b 执行中（T1–T4 完成、T5 进行中），定期刷新
 
 ## 1. 当前任务主题
 U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
 - **U1-a 主题与运行画面：已结项。** 五任务（T1 `e876b0c`、T2 `6de399d`、T3 `5cf490b`、T4 `18decf4`+`c8697ea`、T5 `1ad3a04`）+ 整链 opus 终审 → 唯一一波修复 `6dd7f14`/`273039c` → 复审轮 1 仅 D10 阻塞 → 轮 2 `98cbeba` → 复审 Approved（零 C/I，两处测试注释笔误已在本次 HANDOFF 提交里顺手改掉）。验收记录 `docs/验收记录-U1a.md`（§4 终审节含两轮复审结论与分诊表；§5 人工验收 14 条 8 ✅/6 ☐；§6 遗留）。台账工作区已按流程删除。
-- **U1-b 流程编辑器：执行中。** 计划 `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`（本会话控制端所写，提交 `fd8907c` + 预检订正 `8c0693d`，7 任务；Global Constraints 已含 U1-a 终审五条硬性交接：参数编辑入口 / ROI 在图编辑 / 训练链 / 只读参数页签刷新 / 关窗自动存）。台账 `.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`（含预检表与 Ruling 1–8）。进度：T1 `Solution::replaceFlow` ✅ `fa398fd`（sonnet 评审 Approved）；T2 `FlowCanvasModel` + `colorOnAccent` ✅ `b1a85cb`（Approved）；**T3 画布场景层（`NodeItem`/`WireItem`/`FlowCanvas`）进行中**（opus 实施，BASE `98cbeba`）；T4 工具箱/编辑器顶栏/预览条、T5 `EditorWindow`、T6 组合根接线、T7 收尾待做；各任务简报 `task-N-brief.md` 已生成在台账目录。
-- 用例 **199 跑 + 1 skip、2618 断言**，零警告；无头 `--frames 20 --fps 20` 仍 `pass=20`。S2 真机验证仍待相机接回；S3 通信顺延。
+- **U1-b 流程编辑器：执行中。** 计划 `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`（本会话控制端所写，提交 `fd8907c` + 预检订正 `8c0693d`，7 任务；Global Constraints 已含 U1-a 终审五条硬性交接：参数编辑入口 / ROI 在图编辑 / 训练链 / 只读参数页签刷新 / 关窗自动存）。台账 `.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`（含预检表与 Ruling 1–8）。进度：T1 `Solution::replaceFlow` ✅ `fa398fd`（sonnet 评审 Approved）；T2 `FlowCanvasModel` + `colorOnAccent` ✅ `b1a85cb`（Approved）；T3 画布场景层 ✅ `492cab6` + 修复轮 1 `5116e6f`（首轮 opus 1C/4I/11M → 修复 → 复审 Approved）；T4 工具箱/编辑器顶栏/预览条 + `TriggerModeText.h`/`DotIcon.h` ✅ `735e47a`（Approved）；**T5 `EditorWindow` 组装进行中**（opus 实施，BASE `5116e6f`）；T6 组合根接线、T7 收尾待做；各任务简报 `task-N-brief.md` 已生成在台账目录。
+- 用例 **201 跑 + 1 skip、2633 断言**，零警告；无头 `--frames 20 --fps 20` 仍 `pass=20`。S2 真机验证仍待相机接回；S3 通信顺延。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
@@ -15,13 +15,13 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - [x] S2-a 相机链路：八任务 + opus 终审修复波 `5f48a40` + `af93c27`；`docs/验收记录-S2a.md`
 - [x] S2-b 监视与长跑：六任务 + opus 终审修复波 `54d8a55`/`b85fe54` + 轮 2 `4f30873`；`docs/验收记录-S2b.md`
 - [x] U1-a 主题与运行画面：五任务 + 终审修复波两轮（`6dd7f14`、`273039c`、`98cbeba`）；`docs/验收记录-U1a.md`；计划末尾有执行后记
-- [x] U1-b 计划 `fd8907c`/`8c0693d`；T1 `fa398fd`；T2 `b1a85cb`
+- [x] U1-b 计划 `fd8907c`/`8c0693d`；T1 `fa398fd`；T2 `b1a85cb`；T3 `492cab6`+`5116e6f`；T4 `735e47a`
 - [x] 另一会话的 T1 工具库补齐已完成（见文末「T1 工具库补齐」节）
 - [x] 2026-09-06 08:25 用户授权推送：main 已推到 origin（c3cb852..9d25a98）；之后的推送仍需用户明确要求
 
 ## 3. 未完成的工作 (重要!)
-- [ ] **U1-b T3–T7**：按台账继续（T3 若已提交则打包评审；否则查 `git log` / 台账最后一行）。T3 评审用 opus（QGraphicsView 交互无用例护栏），T4 sonnet，T5 opus，T6 sonnet，T7 sonnet（台账 Ruling 3）。全部完成后 opus 整链终审 → 一波修复 → 定向复审 → `docs/验收记录-U1b.md` → 删工作区。
-- [ ] U1-b 终审分诊清单（各任务评审留下的小项）：T1 `Solution.cpp:120/126` 行尾注释无日期标签、DEVLOG 标题超 15 字；T2 `FlowCanvasModel.cpp` 四处注释缺标签、`connect` 不校验端点存在、`renameNode` 不 trim、`addNode` 空名无守卫、线程约定未注明。
+- [ ] **U1-b T5–T7**：按台账继续（T5 若已提交则打包评审；否则查 `git log` / 台账最后一行）。T3 评审用 opus（QGraphicsView 交互无用例护栏），T4 sonnet，T5 opus，T6 sonnet，T7 sonnet（台账 Ruling 3）。全部完成后 opus 整链终审 → 一波修复 → 定向复审 → `docs/验收记录-U1b.md` → 删工作区。
+- [ ] U1-b 终审分诊清单（各任务评审留下的小项）：T1 `Solution.cpp:120/126` 行尾注释无日期标签、DEVLOG 标题超 15 字；T2 `FlowCanvasModel.cpp` 四处注释缺标签、`connect` 不校验端点存在、`renameNode` 不 trim、`addNode` 空名无守卫、线程约定未注明；T3 `NodeItem::shape()` 圆角命中区、小键盘 Delete 被挡、中键抬起清掉空格平移光标、锁定期仍可拖节点写坐标、多选删除后不补发 `nodeSelected("")`、缺 `#include <QFocusEvent>`、锁定期程序化选中重复 `rejected`；T4 `ToolBox` 局部变量 `dpr` 无前缀、不订阅 `Theme::changed` 的理由未写注释、`setHiddenTypesShown` 全量重建、`PreviewStrip.cpp` IWYU。
 - [ ] U1-a 遗留（`docs/验收记录-U1a.md` §6，U1-b 视情况处理）：I5 左栏相机行、m11 `PropertyPanel` 不订阅 `Theme::changed`、M8 版本号上屏、⑦ chip 样板抽取、⑧ `PropertyPanel` 多余 getter、冻结未覆盖左栏节点行、`dotIcon` 静态缓存析构顺序、**端到端时延彻底解法（`FrameBuilder` 另存同源 `nowUs()` 采集时刻；现在插件相机纪元不一致时判定块耗时归零而非真实值）**。
 - [ ] U1-a 6 条人工验收项待用户交互确认（`docs/验收记录-U1a.md` §5 标 ☐）：缺值黄底、参数页签只读、深浅切换即时、重启记住（注册表键 `HKCU\Software\Quartz\Quartz\ui` 值 `theme`）、冻结（新语义：本帧三件随图像冻住，累计计数照走）、启停。
 - [ ] **真机验证**（需用户先接回相机，网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`）：
