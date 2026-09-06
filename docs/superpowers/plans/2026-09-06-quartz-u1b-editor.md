@@ -282,7 +282,7 @@ TEST_CASE("FlowCanvasModel: 无坐标方案自动分层布局，X 随拓扑深�
 `FlowCanvasModel.h` 按上面接口声明；私有：`vision::Flow m_flow; QJsonObject m_baseline; const vision::ToolRegistry* m_pRegistry = nullptr;`。要点：
 - `load`：拷贝流程；若**所有**节点 `dPosX==0 && dPosY==0` 且节点数 ≥ 2 → `autoLayout()`；然后 `m_baseline = m_flow.toJson()`。
 - `dirty()`：`m_flow.toJson() != m_baseline`。
-- `addNode`：名字 = `strDisplay`，已存在则 `strDisplay + " 2"`、`" 3"`… 直到唯一；参数：遍历 `m_pRegistry->paramSpecs(strType)`，`Button` 类型跳过，其余 `params.insert(spec.strKey, spec.varDefault)`（`abi::ParamSet` 的插入接口先 Read `ParamSet.h`）。
+- `addNode`：名字 = `strDisplay`，已存在则 `strDisplay + " 2"`、`" 3"`… 直到唯一；参数：遍历 `m_pRegistry->paramSpecs(strType)`，`Button` 类型跳过，其余 `params.set(spec.strKey, spec.varDefault)`（`abi::ParamSet` 的写接口是 `set`，读是 `value`/`contains`，已核 `ParamSet.h:13-15`）。
 - `connect`：自环 → 「节点 X 自环」；已存在 → 「已有这条连线」；试加边后 `Flow::topoOrder(m_flow, &err)`，若返回条数 != 节点数 → 撤回该边，`pCycleNodes` = 全部节点名减去拓扑序里出现的（Kahn 剩下的恰是环上及其下游），`pErr` = 「连线会成环」；否则保留。
 - `removeNode`：删节点 + 所有以它为端点的边。
 - `renameNode`：空名/重名拒绝；改节点名与所有边端点。
@@ -363,7 +363,7 @@ git commit -m "feat(ui): 画布纯模型（去重命名/成环拒绝/自动布�
 - 连线：`mousePressEvent` 命中 `PortItem` 且 `bOutput` → 建临时线；`mouseMoveEvent` 更新终点；`mouseReleaseEvent` 命中输入端口 → `m_pModel->connect(from, to, &err, &cycle)`：成功建正式线 + `modelChanged`；失败 `emit rejected(err)`，若 `cycle` 非空 `highlightCycle(cycle)`。任何情况删临时线。
 - 删除：`keyPressEvent(Delete)`：`m_bSelectionLocked` 时忽略；选中的 `WireItem` → `disconnect`；选中的 `NodeItem` → `removeNode`（连带删该节点的所有 `WireItem`）；`modelChanged`。
 - 重命名：`QInputDialog::getText` → `renameNode`，失败 `rejected(err)`；成功更新 item 与 `m_mapNodes`。
-- 右键菜单「复制参数」：把节点 `params` 存进 `m_copiedParams`；「粘贴参数」只对同类型节点启用，逐键 `params.insert`（草稿），`modelChanged`。
+- 右键菜单「复制参数」：把节点 `params` 存进 `m_copiedParams`；「粘贴参数」只对同类型节点启用，逐键 `params.set`（草稿；`abi::ParamSet` 的写接口是 `set`），`modelChanged`。
 - 缩放：`wheelEvent` 按 `1.15^delta` 缩放并夹在 `[0.25, 3.0]`；`fitAll()` = `fitInView(scene()->itemsBoundingRect().adjusted(-40,-40,40,40), KeepAspectRatio)` 后若缩放 > 1 则复位为 1。
 - 平移：空格按下 `setDragMode(ScrollHandDrag)`，松开恢复 `RubberBandDrag`；中键同。
 - 选中：`scene()->selectionChanged` → 若恰好一个 `NodeItem` 选中 `emit nodeSelected(name)`，否则 `emit nodeSelected(QString())`；`m_bSelectionLocked` 为真时把选中恢复为锁定时的节点（`blockSignals` 内 `setSelected`）。

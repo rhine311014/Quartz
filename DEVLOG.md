@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 04:45 - U1-b 计划预检订正
+- **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`
+- **修改类型**: 修改
+- **修改内容**: 预检扫描核对 `ParamSet.h` 后把 Task 2/Task 3 两处 `params.insert` 订正为真实接口 `params.set`；Task 5 ROI 编辑补「预览份额拉到一半、收尾还原」（设计 §6.4）
+- **关联功能**: U1-b 计划
+
 ### 04:43 - U1-b 流程编辑器实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`
 - **修改类型**: 新增
