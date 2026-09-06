@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 04:50 - Solution::replaceFlow 整段替换工位流程（U1-b Task 1）
+- **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/tests/TestSolutionReplaceFlow.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 给 `Solution` 加 `FlowChangedFn` 回调类型与 `replaceFlow(strStation, flow, registry, pErr)`——先查工位存在、再用 `Flow::validate` 带注册表校验结构与类型，通过才整段替换该工位的 `flow`、置脏并同步回调 `flowChanged(strStation)`；校验失败（成环/节点类型未登记/工位不存在）原方案一字节不动、不置脏、不回调。TDD 先写 `TestSolutionReplaceFlow.cpp` 两条用例确认编译因缺方法失败，再实现转绿。全量 `quartz_tests.exe` 195 passed + 1 skipped（较基线净增 2 用例），`cmake --build --preset debug` 零警告，无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`
+- **关联功能**: U1-b 流程编辑器 Task 1（模型层，供后续编辑器窗口与组合根接入）
+
 ### 04:45 - U1-b 计划预检订正
 - **修改文件**: `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`
 - **修改类型**: 修改

@@ -39,6 +39,13 @@ public:
     bool setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
                   const ToolRegistry& registry, QString* pErr, QStringList* pCorrections = nullptr);
     void setParamChanged(ParamChangedFn fn) { m_paramChanged = std::move(fn); }
+    // 20260907 ZJH U1-b（设计 §7）：整段替换某工位的流程——编辑器改的是本地草稿，「应用到运行」时整体提交。
+    // 只查结构与类型（Flow::validate 带注册表），通过才替换、置脏、回调；参数值不在这里校验（节点参数
+    // 仍走 setParam 的逐键校验，草稿里新节点带的是规格缺省值，本就合法）。回调与 ParamChangedFn 同款：
+    // 谁调 replaceFlow 谁负责把重装配接上（组合根 main.cpp 的 fnApplyTopology），本类不认识装配器
+    using FlowChangedFn = std::function<void(const QString& strStation)>;
+    bool replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr);
+    void setFlowChanged(FlowChangedFn fn) { m_flowChanged = std::move(fn); }
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
 
@@ -48,6 +55,7 @@ public:
 
 private:
     ParamChangedFn m_paramChanged;
+    FlowChangedFn  m_flowChanged;
     bool           m_bDirty = false;
 };
 
