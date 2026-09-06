@@ -15,6 +15,10 @@ class StatusFooter : public QWidget {
 public:
     explicit StatusFooter(QWidget* pParent = nullptr);
     void setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped);
+    // 20260907 ZJH T5 终审 D4：冻结期间只有跨帧累计（OK/NG/丢帧）继续走，件号与节拍属于"这一帧"必须随图像
+    // 一起冻住——RunWindow::onFlushed 的冻结分支改调这个只碰 OkNg/丢帧两个 chip 的窄接口，不再连带调
+    // setCounters()（那会把件号/节拍两个 chip 也刷成新数据，与仍然冻结着的图像不同源）
+    void setCumulative(quint64 nOk, quint64 nNg, quint64 nDropped);
     // 20260907 ZJH sticky 提示自清（从旧版 showStickyHint 迁入）：nMs 后自动清空；未到期前再次调用
     // 直接重新计时（QTimer::start() 对已在跑的定时器会先停后启，等价于把倒计时从头算起），不会叠出多个
     // 先后到期的回调互相打架

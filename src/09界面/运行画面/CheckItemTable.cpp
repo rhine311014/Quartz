@@ -19,6 +19,11 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
         QStringLiteral("序号"), QStringLiteral("检查项"), QStringLiteral("实测"),
         QStringLiteral("合格范围"), QStringLiteral("判定")});
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20260907 ZJH 只读展示：检查项来自算子运行结果，界面不允许改
+    // 20260907 ZJH T5 终审 Ruling 9 同根因修复（B）：点任一行会让选中底（主色）与 HighlightedText 盖掉 NG/缺值行
+    // 的红/黄底白字——本表只读展示，从不需要"选中"这个交互语义。NoSelection 连点击高亮都不产生，NoFocus 连
+    // Tab 焦点框都不会落在表格上，两者一起才能保证点哪一行屏幕都不变
+    m_pTable->setSelectionMode(QAbstractItemView::NoSelection);
+    m_pTable->setFocusPolicy(Qt::NoFocus);
     // 20260907 ZJH 评审修复轮 1 I2：原来只有 setStretchLastSection(true)，其余四列吃 QHeaderView 默认列宽
     // 100px，五列合计 500px，超过右栏页签实际可用宽度（分割器 M1 修复后初始约 330px）——表格横向被裁掉两列多，
     // 只剩三列可见（评审截图现象）。改成显式给每列指定 resize mode：序号/实测/合格范围/判定四列内容短且

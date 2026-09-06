@@ -2,9 +2,14 @@
 #include "Theme.h"
 #include <QBrush>
 #include <QColor>
+#include <QHash>
+#include <QIcon>
 #include <QLabel>
 #include <QListWidget>
+#include <QPainter>
+#include <QPixmap>
 #include <QSignalBlocker>
+#include <QSize>
 #include <QVBoxLayout>
 
 namespace quartz::ui {
@@ -21,15 +26,41 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
     return nullptr;   // 没找到：调用方各自决定怎么处理（不存在 vs 清空选中）
 }
 
+// 20260907 ZJH T5 终审 Ruling 9（A）：圆点从「●」文字前缀改画 Qt::DecorationRole 图标——QStyledItemDelegate
+// 画选中行时只把 Qt::ForegroundRole 换成 HighlightedText，图标（DecorationRole）原样画，不受选中态改色影响。
+// 这正是原来的缺陷根因：圆点原先是文字的一部分，`Theme.cpp` 的调色板 HighlightedText 一改，选中行的圆点也
+// 跟着变成文字色，单工位方案下当前工位永远选中，圆点色从没显示过（验收记录 §4 第 2/4 条据此写错，见 C 节订正）。
+// 12×12 透明底 + 抗锯齿实心圆，按颜色缓存到 QHash：工位/节点列表刷新频率不低（每条 onFlushed 最多 10 次/秒），
+// 状态色种类却有限（灰/绿/红/琥珀），现画一份 QPixmap 只在第一次遇到某个颜色时发生
+QIcon dotIcon(const QColor& color) {
+    static QHash<QRgb, QIcon> s_mapCache;
+    const QRgb rgba = color.rgba();          // 含 alpha 一起做键：以后若有调用点传半透明色，不同透明度不会互相顶掉缓存
+    const auto it = s_mapCache.constFind(rgba);
+    if (it != s_mapCache.constEnd()) return it.value();
+    QPixmap pix(12, 12);
+    pix.fill(Qt::transparent);
+    QPainter painter(&pix);
+    painter.setRenderHint(QPainter::Antialiasing);   // 12px 的圆没有抗锯齿会很粗糙，同判定块/RailBar 其余自绘一致
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(1, 1, 10, 10);       // 20260907 ZJH 留 1px 边距：抗锯齿的边缘像素需要一点余量，贴满 12×12 会被裁切
+    painter.end();
+    const QIcon icon(pix);
+    s_mapCache.insert(rgba, icon);
+    return icon;
+}
+
 // 20260904 ZJH 灰「未跑」这一份文字+颜色的唯一产出点（Task 6 Ruling 11）：setNodes 的"这一轮缺席"回扫分支与
 // setNodeNames 的显式播种都调用它，不允许两处各自维护一份格式字符串——那样以后调文案或配色，改了一处忘了
 // 另一处，两条本该看起来完全一样的路径就会悄悄长出差异，操作员会误以为"未跑"和"播种占位"是两种不同的状态
 void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
-    const QString strText = QStringLiteral("● %1  未跑").arg(strName);
-    pItem->setText(strText);
+    // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon(dotIcon(...)) 承担——见文件顶部 dotIcon() 注释
+    const QString strText = QStringLiteral("%1  未跑").arg(strName);
     // 20260907 ZJH U1-a Task 4 主题接线：灰改令牌 colorTextDim（原写死 QColor(160,160,160)），深浅两套主题
     // 各自取值不同，现读 Theme::instance().tokens() 而不是缓存一份——本函数调用频率不高（每次数据变化才调
     // 一次），没必要为省这一次查表再加个参数
+    pItem->setIcon(dotIcon(Theme::instance().tokens().colorTextDim));
+    pItem->setText(strText);
     pItem->setForeground(Theme::instance().tokens().colorTextDim);
     pItem->setToolTip(strText);
 }
@@ -39,7 +70,10 @@ void paintUnrun(QListWidgetItem* pItem, const QString& strName) {
 // （理由同 paintUnrun：以后调文案/配色，两处不会因为各写各的而悄悄长出差异）
 void paintNormal(QListWidgetItem* pItem, const QString& strStation, const StationCounters& counters, const QColor& colorFg) {
     pItem->setBackground(QBrush());   // 清掉告警态 paintAlarm 可能留下的红底，恢复默认背景
-    const QString strText = QStringLiteral("● %1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
+    // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon 承担；文字色仍按原逻辑 setForeground(colorFg)
+    // 不动——非选中行两处同色是原有效果，选中行文字被 HighlightedText 接管时，圆点色不受影响，这正是本次要修的
+    const QString strText = QStringLiteral("%1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
+    pItem->setIcon(dotIcon(colorFg));
     pItem->setText(strText);
     pItem->setForeground(colorFg);
     pItem->setToolTip(strText);
@@ -48,7 +82,9 @@ void paintNormal(QListWidgetItem* pItem, const QString& strStation, const Statio
 // 20260905 ZJH 告警态红底白字「!」的唯一产出点：setStationState（告警期间又收到一条新计数，不能被正常颜色
 // 盖掉）与 setStationAlarm（告警刚产生的那一刻）都调用它
 void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText) {
-    pItem->setText(QStringLiteral("● %1  !").arg(strStation));
+    // 20260907 ZJH T5（A）：告警圆点同步给 colorNg——与红底白字同一个语义，文本去掉「● 」前缀
+    pItem->setIcon(dotIcon(Theme::instance().tokens().colorNg));
+    pItem->setText(QStringLiteral("%1  !").arg(strStation));
     // 20260907 ZJH 白字是刻意的固定字面量，不是漏填令牌：红底之上要保证两套主题都读得清，令牌表里没有
     // "危险底专用文字色"这个字段，白色是唯一在深浅两套 colorNg 上都可读的写法——同 Theme.cpp 里
     // QTabBar::tab:selected 白字那处注释的同一条道理（主色/危险色底都不专门配一个文字色令牌）
@@ -105,11 +141,13 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // 20260904 ZJH 上段：工位标签 + 工位列表，stretch=1 与下段对半分
     pLayout->addWidget(new QLabel(QStringLiteral("工位"), this));
     m_pStations = new QListWidget(this);
+    m_pStations->setIconSize(QSize(12, 12));   // 20260907 ZJH T5（A）：圆点图标固定 12×12，与 dotIcon() 的画布尺寸一致
     pLayout->addWidget(m_pStations, 1);
 
     // 20260904 ZJH 下段：节点标签 + 节点列表（当前选中工位的节点），stretch=1
     pLayout->addWidget(new QLabel(QStringLiteral("节点"), this));
     m_pNodes = new QListWidget(this);
+    m_pNodes->setIconSize(QSize(12, 12));      // 20260907 ZJH T5（A）：同上
     pLayout->addWidget(m_pNodes, 1);
 
     // 20260904 ZJH currentRowChanged(int)：用户点了别的工位行时触发，携带新选中的行号（-1 = 没有选中行）。
@@ -249,9 +287,13 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         // 20260904 ZJH 节点圆点着色：不能只看 status——「跑通了但判 NG」的 status 也是 Ok，必须看 bOk（终审 I3）。
         // 20260907 ZJH 改走令牌：颜色计算挪进 nodeColor()（文件顶部），setNodes 与 repaintTheme() 共用同一份规则
         // 20260904 ZJH nUs 是微秒，除 1000.0 转毫秒、保留 1 位小数，格式对齐简报给的示例「12.3 ms」
-        const QString strText = QStringLiteral("● %1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
+        // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon 承担（同 paintNormal 等三处统一）；
+        // colorNode 只算一次，图标与文字色共用同一个值，不重复调 nodeColor()
+        const QColor colorNode = nodeColor(node);
+        const QString strText = QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
+        pItem->setIcon(dotIcon(colorNode));
         pItem->setText(strText);
-        pItem->setForeground(nodeColor(node));
+        pItem->setForeground(colorNode);
         pItem->setToolTip(strText);   // 悬停给完整文字，理由同 setStationState
     }
 
@@ -338,9 +380,12 @@ void RailBar::repaintTheme() {
             paintUnrun(pItem, strName);
             continue;
         }
-        const QString strText = QStringLiteral("● %1  %2 ms").arg(pFound->strNode).arg(pFound->nUs / 1000.0, 0, 'f', 1);
+        // 20260907 ZJH T5（A）：同 setNodes() 的节点主循环，文本去掉「● 」前缀、圆点改 setIcon，两处保持统一
+        const QColor colorNode = nodeColor(*pFound);
+        const QString strText = QStringLiteral("%1  %2 ms").arg(pFound->strNode).arg(pFound->nUs / 1000.0, 0, 'f', 1);
+        pItem->setIcon(dotIcon(colorNode));
         pItem->setText(strText);
-        pItem->setForeground(nodeColor(*pFound));
+        pItem->setForeground(colorNode);
         pItem->setToolTip(strText);
     }
 }

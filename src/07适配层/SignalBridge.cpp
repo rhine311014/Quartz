@@ -14,6 +14,13 @@ vision::RecordPublisher SignalBridge::publisher() {
         v.bAborted = rec.report.bAborted;
         v.bHasFrame = rec.bHasFrame;
         v.nTotalUs = rec.report.nTotalUs;
+        // 20260907 ZJH T5 终审 m3（D10）：判定块耗时改用端到端时延（spec §5 定义 = nDoneTsUs - nFrameTsUs），
+        // 与上面 nTotalUs 拆成两个数，不再共用一个。超时记录（bHasFrame=false）没有帧，StationRunner::
+        // publishTimeout() 里 nFrameTsUs 保持默认值 0（该函数注释："这一轮根本没有帧，没有采集时刻可写"）——
+        // 若不加判断，nDoneTsUs-0 会算出一个"当前时间戳"量级的巨大无意义数字（约 10^15 us，显示成"耗时
+        // 一万亿多毫秒"），比原先 nTotalUs 默认值 0 的占位更误导人。超时这一条没有端到端时延可言，与 nTotalUs
+        // 的既有占位约定看齐，同样落到 0——这是本次改动对简报字面公式的唯一一处防御性收紧，理由见报告
+        v.nLatencyUs = rec.bHasFrame ? (rec.nDoneTsUs - rec.nFrameTsUs) : 0;
         v.nQueueDropped = rec.queueStats.nDropped;
         v.pDisplay = rec.pDisplay;
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，

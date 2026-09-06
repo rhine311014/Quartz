@@ -118,6 +118,13 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     m_pTree->setHeaderLabels({QStringLiteral("参数"), QStringLiteral("值")});
     m_pTree->setColumnWidth(0, 150);
     m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 隔行底色：现场层常见 5~8 行，颜色交替更容易对齐看清哪行对哪个编辑器
+    // 20260907 ZJH T5 终审 B 同根因排查（先 Read 本类实现确认过）：本树不像 CheckItemTable 那样有整行红/黄底
+    // （rebuild() 从未调 setBackground），但选中态背景同样会盖掉列 0 的层/分组/参数名文字颜色；而这棵树从来
+    // 没连过 itemSelectionChanged，选中高亮本就是没有任何交互意义的视觉噪音。可编辑模式也一并关掉：列 1 的
+    // QSpinBox/QComboBox 等是真正的子控件（setItemWidget 挂上去的），点击直接落在控件自己身上、不经过树的
+    // 选中模型，Tab 焦点链走的是普通 QWidget 顺序，与树本身是否 NoFocus 无关——两种模式下都关不会影响任何编辑操作
+    m_pTree->setSelectionMode(QAbstractItemView::NoSelection);
+    m_pTree->setFocusPolicy(Qt::NoFocus);
     pLayout->addWidget(m_pTree, 1);           // 20260904 ZJH stretch=1：树占满标题和提示条之外的全部竖直空间
 
     // 20260904 ZJH 底部提示条：默认空文本自动换行；showCorrections 按"修正/拒绝/都没有"三种情况填内容与颜色

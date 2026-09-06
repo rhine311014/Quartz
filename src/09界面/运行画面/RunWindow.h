@@ -85,8 +85,18 @@ private slots:
     void onNodeSelected(const QString& strStation, const QString& strNode);
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
+    // 20260907 ZJH T5 终审 I4／Ruling 10：接管 TopBar::freezeToggled（原先直连 HalconView::setFrozen）。
+    // 冻结方向与原直连行为等价；解冻方向额外把图像/判定块/检查项表/底栏一次性追上到当前选中工位最近一条缓存
+    // 记录——不这样做的话，图像要等下一条 onFlushed 到达才会跟上，而 m_mapLatest 全程不受冻结影响，中间会有
+    // 一段"右栏已经是新数据、图像还是冻结前那帧"的反向不一致（RunWindow.cpp 该函数实现处有完整推导）
+    void onFreezeToggled(bool bFrozen);
 
 private:
+    // 20260907 ZJH T5 终审 D4：把"用这个工位最近一条缓存记录，把图像/判定块/检查项表/底栏摊开成它现在该有的
+    // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与 onFreezeToggled 解冻时的追上逻辑，此前是完全
+    // 相同的一段代码，只是各自嵌在不同函数里；抽出来两处共用，以后要改这四处的顺序/字段不会漏改一处。
+    // 没有缓存（这个工位从没发布过记录）时什么都不做——调用方各自决定要不要走别的分支
+    void replayStationFromCache(const QString& strStation);
     // 20260907 ZJH U1-a Task 4：旧版 updateRunButton()/runStateText()/updateStatusBar()/showStickyHint()/
     // layoutOverlayWidgets() 五个私有方法整体删除——按钮字样、运行态展示、计数/提示分别下放给 TopBar::setRunning()
     // 与 StatusFooter::setCounters()/showHint() 自己维护，窗口不再拼一整条状态栏字符串，也没有浮层需要摆位

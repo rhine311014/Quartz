@@ -17,6 +17,10 @@ struct RecordView {
     bool    bAborted = false;
     bool    bHasFrame = false;
     qint64  nTotalUs = 0;
+    // 20260907 ZJH T5 终审 m3（D10）：端到端时延 = nDoneTsUs - nFrameTsUs（取帧到出结果，spec §5 判定块字段定义
+    // 原话），SignalBridge.cpp 里由 RunRecord 的两个时间戳相减填入；与上面 nTotalUs（节流器/引擎内部合帧耗时，
+    // 底栏「节拍」用的就是它）是两个不同的量，不要混用——判定块显示的"耗时"该是这一个
+    qint64  nLatencyUs = 0;
     quint64 nQueueDropped = 0;
     // 20260904 ZJH 帧持池；节流器每工位只留最新一条，旧的随之释放。
     // 终审 I4：**bHasFrame 为真也可能 pFrame 为空**——桥的在途事件超过 kMaxInFlight 时，这一条只带计数与显示包

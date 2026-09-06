@@ -5,6 +5,16 @@
 
 using namespace quartz::ui;
 
+namespace {
+// 20260907 ZJH T5 终审 m6（D9）：提到文件级 static——局部 QTemporaryDir 在 TEST_CASE 函数体结束时就会把目录
+// 从磁盘删掉，但下面 QSettings::setPath(IniFormat, UserScope, ...) 登记的自定义路径是进程级、按 (format,scope)
+// 二元组生效、与 org/app 无关，且 Qt 没有提供"取消登记"的 API——只要还有任何测试之后显式用 IniFormat 构造
+// QSettings，就会被指向这个已经从磁盘删掉的目录。文件级 static 让目录活到整个测试进程退出，彻底消掉"全局
+// path 指向已析构临时目录"这个隐患；本文件测试用例末尾另外把 setDefaultFormat/setSettingsScope 都还原成
+// 生产值，两条防线不重复但互补（一条管"路径还有效"，一条管"默认值不再指向它"）
+static QTemporaryDir s_tmpThemeDir;
+}   // namespace
+
 TEST_CASE("两套令牌完整且互不相同") {
     const ThemeTokens d = darkTokens();
     const ThemeTokens l = lightTokens();
@@ -50,10 +60,10 @@ TEST_CASE("主题名往返与非法名") {
 
 TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     // 20260906 ZJH 换到临时作用域：测试绝不能改用户的 Quartz/Quartz 设置
+    // 20260907 ZJH T5 终审 m6（D9）：QTemporaryDir 改用文件级 static s_tmpThemeDir（声明处注释）
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
+    REQUIRE(s_tmpThemeDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_tmpThemeDir.path());
     Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("ThemeTest"));
     Theme& theme = Theme::instance();
     theme.apply(ThemeKind::Light);
@@ -64,4 +74,11 @@ TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     theme.applyFromSettings();                 // 上一次 apply 记的是 light
     CHECK(theme.current() == ThemeKind::Light);
     theme.apply(ThemeKind::Dark);              // 收尾恢复缺省，别影响同进程后续用例
+    // 20260907 ZJH T5 终审 m6（D9）：另一条防线——把进程级默认格式与 Theme 的设置作用域都还原成生产值。不这样
+    // 做的话，本用例之后任何测试若调用 Theme::apply()/applyFromSettings()，实际落盘的都会是 "QuartzTest"/
+    // "ThemeTest" 这个测试专用作用域而不是真正的 "Quartz"/"Quartz"——风险方向不是"写坏开发机真实设置"（那个
+    // 方向由 s_tmpThemeDir 的路径隔离挡住了），而是"后面的测试以为自己在测生产作用域，其实测的是一个没人
+    // 清理过的残留作用域"
+    QSettings::setDefaultFormat(QSettings::NativeFormat);
+    Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));
 }

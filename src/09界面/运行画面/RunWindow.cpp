@@ -6,10 +6,28 @@
 #include <QMessageBox>
 #include <QSplitter>
 #include <QTabWidget>
+#include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
 #include <QVBoxLayout>
 #include <algorithm>
 
 namespace quartz::ui {
+namespace {
+
+// 20260907 ZJH T5 终审 m1：触发模式中文映射，仅供 TopBar 工位 chip 展示。**不改** src/01视觉内核/Station.h/.cpp
+// 里的英文名——那是方案 JSON 的持久化字面量（trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自
+// 枚举，Station.cpp:75/28），改了英文名等于改了文件格式，旧方案文件会读不回来。triggerModeName() 只产出下面
+// 四种之一，兜底分支理论不会被走到，但字符串比较不像枚举 switch 有编译期穷尽检查，稳妥起见还是给一个不静默
+// 吞值的退路——未知值原样回退英文，好过显示一个更让人摸不着头脑的空字符串
+QString triggerModeCn(const char* pszMode) {
+    const QString strMode = QString::fromLatin1(pszMode);
+    if (strMode == QStringLiteral("Continuous")) return QStringLiteral("连续");
+    if (strMode == QStringLiteral("Hardware"))   return QStringLiteral("硬触发");
+    if (strMode == QStringLiteral("Software"))   return QStringLiteral("软触发");
+    if (strMode == QStringLiteral("Comm"))       return QStringLiteral("通信");
+    return strMode;   // 未知：原样回退英文，不猜一个可能更误导人的中文词
+}
+
+}   // namespace
 
 RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
                       const QVector<vision::PluginRecord>& records, const QString& strSolutionPath, QWidget* pParent)
@@ -94,13 +112,27 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
     connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
-    // 20260907 ZJH 冻结：TopBar → HalconView 单向直连，不经过本类的槽——控制端裁定「freezeToggled 单向驱动视图，
-    // 视图不会自己改冻结态」，ROI 自动冻结/解冻那套双向同步逻辑已随 ROI 删除，不再需要中间人
-    connect(m_pTopBar, &TopBar::freezeToggled, m_pView, &HalconView::setFrozen);
+    // 20260907 ZJH T5 终审 D4 改线：原先 TopBar → HalconView 单向直连（控制端 S1-b/S2-b 期间的裁定「freezeToggled
+    // 单向驱动视图，视图不会自己改冻结态」，ROI 自动冻结/解冻那套双向同步逻辑已随 ROI 删除，这条大方向不变）。
+    // 改接本类的 onFreezeToggled：冻结方向第一步仍是原样调 m_pView->setFrozen(bFrozen)，解冻方向额外补一次
+    // "右栏三件 + 图像"一起追上最新缓存记录（该槽实现处有完整推导），单向直连做不到这一步，必须由本类接管
+    connect(m_pTopBar, &TopBar::freezeToggled, this, &RunWindow::onFreezeToggled);
     // 20260907 ZJH 主题：TopBar 只喊"有人点了"，本类才是真正认识 Theme 单例的那一层（TopBar 分层要求见其类头注释）
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
     connect(m_pTopBar, &TopBar::editFlowClicked, this, &RunWindow::editFlowRequested);
+
+    // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
+    // 每条记录到达时顺手刷一次（:235 一带）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
+    // onToggleRun 这条用户点按钮的路径）时记录流同时断掉，onFlushed 从此不再执行，:235 那句也就再也不会跑，
+    // chip 会一直停留在「运行中」的假象上。独立 1 秒心跳兜底：不管有没有新记录到达，每秒现问一次 m_fnIsRunning()
+    // 并同步顶栏——onFlushed 末尾那句不删（有记录时它更及时，心跳只管"完全没有记录了"这种极端场景）。
+    // 定时器父对象是 this，随窗口一起构造/销毁，不需要在析构函数里手动 stop()/delete
+    auto* pRunStateTimer = new QTimer(this);
+    connect(pRunStateTimer, &QTimer::timeout, this, [this] {
+        if (m_fnIsRunning) m_pTopBar->setRunning(m_fnIsRunning());
+    });
+    pRunStateTimer->start(1000);
 
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
@@ -216,14 +248,27 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 只是本写法省掉了非选中工位触发时的多余计算/重绘，报告里写了这处优化
     if (strStation != m_pRail->currentStation()) return;
 
+    // 20260907 ZJH T5 终审 I4／Ruling 10：冻结＝「把这一帧看仔细」——右栏的本帧数据三件（判定块、检查项表、
+    // 底栏件号与节拍）随图像一起冻住，不能在操作员盯着冻结画面研究细节时被下一条记录悄悄换掉；底栏的跨帧
+    // 累计（OK/NG/丢帧）继续走，操作员仍需要看到"冻结期间流水线还在产多少件、丢了几帧"。理由同 HalconView
+    // 终审 I3 与修复轮 I3：判定与实测值必须和屏幕上这张图同源，图像没换、右栏三件却换了就是同一类不同源缺陷。
+    // HalconView::showRecord 内部自己在冻结时直接返回（不换底图，也不缓存这一条），本类不重复调用它，只处理
+    // 「跨帧累计要不要继续」这一半
+    if (m_pView->frozen()) {
+        m_pFooter->setCumulative(counters.nPass, counters.nNotOk, counters.nDropped);
+        return;
+    }
+
     // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 的既有约定
     // "nPartNo==0 表示未知"处理，VerdictBlock 会把 0 渲染成「件号 —」，不是显示一个会被误读成"第 0 件"的数字
     const quint64 nPartNo = latest.pFrame ? latest.pFrame->nPartNo : 0;
     // 20260907 ZJH 判定块：bHasFrame 为假（超时，没有帧也没有判定）一律 Ng，不看 latest.bOk 里可能残留的值——
     // 控制端裁定：宁可保守报"不合格"，也不信任一条本就没跑完的记录里的判定字段
+    // 20260907 ZJH T5 终审 m3（D10）：耗时改用端到端时延 nLatencyUs（=完成时刻-取帧时刻，SignalBridge.cpp 填），
+    // 不再是 nTotalUs（节流器合帧/引擎内部耗时，与底栏"节拍"是同一个数——判定块与底栏该显示两件不同的事）
     m_pVerdict->setVerdict(latest.bHasFrame ? (latest.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
                                              : VerdictBlock::Verdict::Ng,
-                            nPartNo, latest.nTotalUs);
+                            nPartNo, latest.nLatencyUs);
     m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
     m_pView->showRecord(latest);   // 20260904 ZJH 冻结时 HalconView 内部直接返回（终审 I3），本类不重复判断
     m_pFooter->setCounters(nPartNo, counters.nPass, counters.nNotOk, latest.nTotalUs, counters.nDropped);
@@ -236,8 +281,9 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
-    // 20260907 ZJH 评审修复轮 1 I3：冻结中切工位——TopBar::freezeToggled 单向直连到 HalconView::setFrozen（构造
-    // 函数注释），视图冻结后只挡"换底图"这一件事（HalconView::showRecord 内部实现），本类下面几行照样会把新
+    // 20260907 ZJH 评审修复轮 1 I3：冻结中切工位——TopBar::freezeToggled 经本类 onFreezeToggled 转发给
+    // HalconView::setFrozen（构造函数注释；T5 终审 D4 起不再是直连，但冻结方向的行为等价），视图冻结后只挡
+    // "换底图"这一件事（HalconView::showRecord 内部实现），本类下面几行照样会把新
     // 工位的判定块/检查项表/底栏计数刷成新工位的数据，于是出现"A 工位的图配 B 工位的判定"——图像还停在冻结
     // 前那个工位最后一帧，其余四处却已经是新工位的实况，评审截图能看到这处不一致。修复恢复 S1-b Ruling 14
     // 的语义：窗口驱动按钮、按钮驱动视图——发现视图仍处于冻结态就先解冻，视图解冻后 showRecord 才会真正换底图，
@@ -262,28 +308,18 @@ void RunWindow::onStationSelected(const QString& strStation) {
         for (const vision::FlowNode& node : pStation->flow.nodes) lstNodeNames << node.strName;
         m_pRail->setNodeNames(strStation, lstNodeNames);
         // 20260907 ZJH U1-a Task 4：TopBar「工位」chip——与上面播种节点链同一处取 StationDef，顺手把触发模式
-        // 亮出来（Continuous/Hardware/Software/Comm，Station.h 的既有英文名，不重新发明一套中文措辞）
-        m_pTopBar->setStation(strStation, QString::fromLatin1(vision::triggerModeName(pStation->trigger)));
+        // 亮出来。20260907 ZJH T5 终审 m1：原样透出 Station.h 的英文名对操作员不友好，改用文件顶部 triggerModeCn()
+        // 转成中文再显示；Station.h/.cpp 本身的英文名不动（那是方案 JSON 的持久化字面量）
+        m_pTopBar->setStation(strStation, triggerModeCn(vision::triggerModeName(pStation->trigger)));
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在
     // 后台跑），立刻用缓存的最近一条刷一次判定块/图像/检查项表/底栏计数，不等下一次节流器 tick。没缓存（这个
     // 工位自进程启动起从没发布过记录）时四处都退到各自的空/灰初始态，等第一条 onFlushed 自然补上
-    const auto it = m_mapLatest.constFind(strStation);
-    if (it != m_mapLatest.constEnd()) {
-        m_pView->showRecord(it.value());
-        m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
-        // 20260904 ZJH Ruling 12：播种给出完整链条，回填给出已知状态——两次调用缺一不可，顺序也有意义
-        // （必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的那些节点）
-        if (it->pDisplay) {
-            m_pRail->setNodes(strStation, it->pDisplay->nodes);
-        }
-        const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : 0;
-        m_pVerdict->setVerdict(it->bHasFrame ? (it->bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
-                                              : VerdictBlock::Verdict::Ng,
-                                nPartNo, it->nTotalUs);
-        const StationCounters c = m_mapCounter.value(strStation);
-        m_pFooter->setCounters(nPartNo, c.nPass, c.nNotOk, it->nTotalUs, c.nDropped);
+    if (m_mapLatest.contains(strStation)) {
+        // 20260907 ZJH T5 终审 D4：原地展开的四步（图像/检查项表/节点回填/判定块+底栏）抽成 replayStationFromCache()，
+        // 与 onFreezeToggled() 解冻时的追上逻辑共用同一份实现，见该方法声明处注释（RunWindow.h）与实现处注释
+        replayStationFromCache(strStation);
     } else {
         // 20260904 ZJH 终审 C2：缓存未命中（这个工位自进程启动从没发布过记录——相机没起来、软触发还没来、
         // bLoop=false 的回放还没开始）时必须**显式清空**，不能让控件保持原样，否则操作员会把旧工位的画面
@@ -296,6 +332,31 @@ void RunWindow::onStationSelected(const QString& strStation) {
         m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);
         m_pFooter->setCounters(0, 0, 0, 0, 0);
     }
+}
+
+void RunWindow::replayStationFromCache(const QString& strStation) {
+    // 20260907 ZJH T5 终审 D4：从 onStationSelected 原来的"缓存命中"分支原样抽出来，改为本方法与
+    // onFreezeToggled() 解冻时共用；四步顺序不变：图像 → 检查项表 → 节点回填 → 判定块 + 底栏。
+    // 20260904 ZJH Ruling 12（onStationSelected 调用场景下的顺序依据，原样保留）：切工位时上面已经先用
+    // setNodeNames 播种过一次全灰的完整节点链——播种给出完整链条，这里的 setNodes 回填给出已知状态，两次
+    // 调用缺一不可，顺序也有意义（必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的
+    // 那些节点）。onFreezeToggled() 调用本方法时没有前置的播种步骤——RailBar 的工位/节点圆点从不受冻结影响
+    // （onFlushed 里冻结判断插在 RailBar 更新之后才做，见该函数实现），这里的 setNodes 只是把已经是最新值的
+    // 东西再镜像一遍，幂等、无害
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it == m_mapLatest.constEnd()) return;   // 没有缓存：调用方各自决定要不要走别的分支（本方法只管有缓存的情况）
+    m_pView->showRecord(it.value());
+    m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
+    if (it->pDisplay) {
+        m_pRail->setNodes(strStation, it->pDisplay->nodes);
+    }
+    const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : 0;
+    // 20260907 ZJH T5 终审 m3（D10）：判定块耗时同 onFlushed，改用端到端时延 nLatencyUs
+    m_pVerdict->setVerdict(it->bHasFrame ? (it->bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
+                                          : VerdictBlock::Verdict::Ng,
+                            nPartNo, it->nLatencyUs);
+    const StationCounters c = m_mapCounter.value(strStation);
+    m_pFooter->setCounters(nPartNo, c.nPass, c.nNotOk, it->nTotalUs, c.nDropped);
 }
 
 void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode) {
@@ -364,6 +425,22 @@ void RunWindow::onToggleRun() {
     m_pTopBar->setRunning(m_fnIsRunning());
     // 20260904 ZJH 停止之后记录不再到达，HalconView 会一直显示最后一帧——这是有意的（设计上「停了还能回看最后
     // 一张」比涂黑有用得多），所以这里**不**调 m_pView->clear()。TopBar 的运行态 chip 负责说清画面为什么不动了
+}
+
+void RunWindow::onFreezeToggled(bool bFrozen) {
+    // 20260907 ZJH T5 终审 D4：原先 TopBar::freezeToggled 直连 HalconView::setFrozen，本类不经手；现在解冻这
+    // 一刻需要追加"右栏三件 + 图像一起追上最新缓存记录"这一步，直连做不到，改成本类接管。
+    // 冻结方向（bFrozen==true）：只做这一件事，与原直连行为等价——HalconView::showRecord 之后自己会在
+    // m_bFrozen 为真时直接返回，不换底图；RunWindow::onFlushed 也已经在 D4 的改动里把本帧三件跟着冻住。
+    // 解冻方向（bFrozen==false）：m_mapLatest 全程不受冻结影响（onFlushed 顶部无条件更新，早于冻结判断），
+    // 操作员盯着冻结画面研究的这段时间里，工位可能已经又跑了好几条记录——若只翻标志位不追赶，图像要等下一条
+    // onFlushed 到达（最长一个节流周期）才会真正换底图，中间会有一段"右栏是不是也该等"的暧昧状态。这里让
+    // 图像和右栏用同一条缓存记录立即一起追上，不留哪怕一个节流周期的不同源窗口——与本文件其余"同源"类注释
+    // （HalconView 终审 I3、onFlushed 的 D4 注释）是同一条道理，只是应用在"解冻"这个时间点上
+    m_pView->setFrozen(bFrozen);
+    if (!bFrozen) {
+        replayStationFromCache(m_pRail->currentStation());
+    }
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

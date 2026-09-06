@@ -1,4 +1,5 @@
 #include "StatsPanel.h"
+#include "Theme.h"   // 20260907 ZJH T5 终审 m2：setRowAlarm 改从令牌取告警色，见该函数实现
 #include <QBrush>
 #include <QHideEvent>
 #include <QShowEvent>
@@ -86,8 +87,15 @@ QTreeWidgetItem* StatsPanel::findOrCreateChild(QTreeWidgetItem* pParent, const Q
 }
 
 void StatsPanel::setRowAlarm(QTreeWidgetItem* pItem, bool bAlarm) {
+    // 20260907 ZJH T5 终审 m2：红改令牌 colorNg，但 colorNg 是给大块底色用的饱和色，深色面板下直接当文字色
+    // 只有约 2.1:1 对比度——填充色令牌不能直接当文字色用，这是本次改动要记住的教训。深色主题下 .lighter(170)
+    // 提亮到可读；浅色主题背景本就浅，colorNg 原值当文字色对比度已经足够，不必再提亮。本方法每秒被 refresh()
+    // 重新调用一次（面板可见时），主题切换后最多 1 秒内颜色自然跟上，不必像 RailBar/CheckItemTable 那样
+    // 额外订阅 Theme::changed
+    const ThemeTokens& t = Theme::instance().tokens();
+    const QColor colorAlarm = (t.kind == ThemeKind::Dark) ? t.colorNg.lighter(170) : t.colorNg;
     for (int nCol = 0; nCol < 2; ++nCol) {
-        if (bAlarm) pItem->setForeground(nCol, QBrush(Qt::red));            // 20260905 ZJH brief 明文指定的写法
+        if (bAlarm) pItem->setForeground(nCol, QBrush(colorAlarm));
         else        pItem->setData(nCol, Qt::ForegroundRole, QVariant());   // 清掉可能残留的红字，落回默认色（跟随主题/交替行底色，不是硬编码黑）
     }
 }

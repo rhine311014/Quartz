@@ -2,6 +2,8 @@
 #include <doctest/doctest.h>
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌算色，下面的用例改成对令牌比对
 #include "ViewGeometry.h"
+#include <QSettings>       // 20260907 ZJH T5 终审 m7（D9）：显式钉主题需要调 Theme::apply()，同 TestTheme.cpp 一样要临时换设置作用域
+#include <QTemporaryDir>   // 20260907 ZJH 同上
 #include <QVariantMap>
 #include <cmath>
 using namespace quartz::ui;
@@ -64,14 +66,24 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
     CHECK(dCol == doctest::Approx(639.0 * 0.5));
     CHECK(dRow == doctest::Approx(479.0 * 0.5));
 
-    // 20260907 ZJH U1-a Task 4：overlayColorName 改按 Theme::instance().tokens() 取色，不再是写死的 HALCON
-    // 颜色名——用例改成直接对当前令牌比对，而不是断言某个具体十六进制值：这样无论本进程此刻的全局主题是
-    // 深是浅（doctest 同进程跑多个用例，Theme 单例是全局态，TestTheme.cpp 的用例会切换它），本用例验证的
-    // 真实不变量「overlayColorName 与 tokens() 同源」都成立，不会因为用例执行顺序不同而偶发失败
-    const ThemeTokens& t = Theme::instance().tokens();
-    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == t.colorOk.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == t.colorNg.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Info)) == t.colorAccent.name().toStdString());
+    // 20260907 ZJH U1-a Task 4：overlayColorName 改按 Theme::instance().tokens() 取色，不再是写死的 HALCON 颜色名。
+    // 20260907 ZJH T5 终审 m7（D9）订正：原本这里比对的是"当前令牌"（不管进程此刻全局主题是深是浅都自洽），
+    // 钉不住"dark 这一套具体应该是什么颜色"，只能测出"自己与自己一致"。改成显式把主题钉死成 Dark 再对
+    // darkTokens() 的具体值比对——不这样做的话，若本进程此刻全局主题恰好是 Light（Theme 单例是全局态，
+    // TestTheme.cpp 等用例会切换它），下面三条断言会随执行顺序偶发失败或偶然通过。Theme::apply() 内部会落一次
+    // QSettings，同 TestTheme.cpp 的既有教训一样不能碰开发机真实的 Quartz/Quartz 设置——套同一层临时作用域，
+    // 用完立刻还原，不依赖 TestTheme.cpp 是否已经在本进程跑过、跑没跑完清理
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QTemporaryDir tmpThemeDir;
+    REQUIRE(tmpThemeDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmpThemeDir.path());
+    Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("ViewGeometryTest"));
+    Theme::instance().apply(ThemeKind::Dark);
+    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOk.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorNg.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorAccent.name().toStdString());
+    QSettings::setDefaultFormat(QSettings::NativeFormat);
+    Theme::setSettingsScope(QStringLiteral("Quartz"), QStringLiteral("Quartz"));   // 还原生产作用域，理由同 TestTheme.cpp 用例末尾
 
     ParamSpec spec;
     spec.type = ParamType::Roi;

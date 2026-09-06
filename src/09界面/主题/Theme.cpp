@@ -132,7 +132,11 @@ void Theme::apply(ThemeKind kind) {
         pal.setColor(QPalette::Button, m_tokens.colorPanel);
         pal.setColor(QPalette::ButtonText, m_tokens.colorText);
         pal.setColor(QPalette::Highlight, m_tokens.colorPrimary);
-        pal.setColor(QPalette::HighlightedText, m_tokens.colorText);
+        // 20260907 ZJH T5 终审 I1：原 m_tokens.colorText 在浅色主题下是近黑字（约 #1C2230），压在 colorPrimary
+        // 这块中等亮度蓝底（两套主题同值 #2B5FA8）上对比度约 2.4:1，选中行文字几乎读不出来。两套主题选中底色
+        // 相同、令牌表没有专门配一个"主色底专用文字色"字段，白色是唯一在深浅两套主题下都读得清的写法——
+        // 同 QTabBar::tab:selected（本文件 :313 一带）与 RailBar.cpp 告警行白字同一条道理
+        pal.setColor(QPalette::HighlightedText, QColor(Qt::white));
         pal.setColor(QPalette::ToolTipBase, m_tokens.colorPanel);
         pal.setColor(QPalette::ToolTipText, m_tokens.colorText);
         pal.setColor(QPalette::PlaceholderText, m_tokens.colorTextDim);
@@ -326,8 +330,12 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  border: 1px solid %3;"
         "  gridline-color: %3;"
         "}"
+        // 20260907 ZJH T5 终审 I1 双保险：QPalette::HighlightedText 只覆盖原生绘制路径，QSS 的
+        // color 属性优先级更高——不少这些控件的选中态实际吃的是这条规则而不是 QPalette，两处都要改白字，
+        // 少一处就会出现"改了调色板、某个表格选中行字色却纹丝不动"的半修状态
         "QTableWidget::item:selected, QTreeWidget::item:selected, QListWidget::item:selected {"
         "  background-color: %4;"
+        "  color: white;"
         "}"
         "QHeaderView::section {"
         "  background-color: %1;"

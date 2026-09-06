@@ -57,8 +57,13 @@ void HalconView::showRecord(const RecordView& view) {
     // 20260904 ZJH 终审 I3：冻结期间底图与叠加**一起**冻住，直接返回。原实现只冻底图、显示包照换，于是
     // 冻住第 3 张图、100 ms 后画上去的却是第 4 张算出来的轮廓/卡尺框/拟合圆——框明显不在零件上。
     // 冻结是为了「把这一帧看仔细」，图元必须和这一帧同源，否则操作员看到的是一个永远对不齐的画面，
-    // 最自然的结论是「这个算子在乱量」。计数与检查项表由运行画面窗口类另走一路，照常刷新（设计 §6.1
-    // 「图像停住，计数继续走」仍然成立）
+    // 最自然的结论是「这个算子在乱量」。
+    // 20260907 ZJH T5 终审 Ruling 10（D4）改写：旧注释这里原话是"计数与检查项表由运行画面窗口类另走一路，
+    // 照常刷新（设计 §6.1「图像停住，计数继续走」仍然成立）"——那是"只冻图像"的窄语义，已被收紧：右栏的
+    // 本帧数据三件（判定块/检查项表/底栏件号与节拍）现在跟图像一起冻住，只有底栏的跨帧累计（OK/NG/丢帧）
+    // 继续走。判定/检查项表本就该和屏幕上这张图同源（同本函数上面这条 I3 的理由），冻结中途换成下一帧算出
+    // 来的判定，操作员没法把"这个数字"跟"眼前这张图"对上。真正实现这套收紧语义的开关在 RunWindow::onFlushed
+    // （m_pView->frozen() 为真时提前 return，只调 StatusFooter::setCumulative），本类只负责图像这一半，不重复判断
     if (m_bFrozen) return;
     m_pDisplay = view.pDisplay;
     // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；
@@ -259,7 +264,11 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
             // 20260904 ZJH 控件本身的像素尺寸变了，先同步给 HALCON 窗口，不然它还按旧尺寸画，新露出来的边角是空的
             // 20260907 ZJH 评审修复轮 1 I1：改用 deviceExtent()（物理像素），理由同 ensureWindow 里 HWindow 构造
             // 那处——SetWindowExtents 最终也是设 HWND 客户区大小，同一套单位要求
-            m_pWindow->SetWindowExtents(0, 0, deviceExtent().width(), deviceExtent().height());
+            // 20260907 ZJH T5 终审 m9（D11）：提取成局部变量只调一次，与 :event() 里 DevicePixelRatioChange 分支
+            // 的写法统一——原写法两次调用 deviceExtent()，各自重算一遍 devicePixelRatioF() 乘法，结果不会不一致
+            // （同一帧内 DPI 不会变），纯粹是没必要的重复计算，不是正确性问题
+            const QSize szDev = deviceExtent();
+            m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());
             if (m_bPartValid) {
                 // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
                 // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看

@@ -4,6 +4,15 @@
 #include <QTimer>
 
 namespace quartz::ui {
+namespace {
+
+// 20260907 ZJH T5 终审 D4：OK/NG 与丢帧两个 chip 的格式化唯一产出点——setCounters（全量刷新）与新增的
+// setCumulative（冻结期间只刷跨帧累计）共用，不允许两处各自拼一份格式字符串（同 RailBar.cpp paintNormal
+// 等函数注释里反复出现的那条纪律：两条本该看起来完全一样的路径，不能因为各写各的而悄悄长出差异）
+QString formatOkNg(quint64 nOk, quint64 nNg) { return QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg); }
+QString formatDropped(quint64 nDropped) { return QStringLiteral("丢帧 %1").arg(nDropped); }
+
+}   // namespace
 
 StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);
@@ -49,11 +58,18 @@ void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64
     // 传进来，onStationSelected 缓存未命中分支）。两处展示件号的地方必须说同一套话，不能判定块显示
     // 「件号 —」，底栏却显示「件号 0」，让操作员纳闷这是不是两个不同的状态
     m_pPartChip->setText(nPartNo == 0 ? QStringLiteral("件号 —") : QStringLiteral("件号 %1").arg(nPartNo));
-    m_pOkNgChip->setText(QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg));
+    m_pOkNgChip->setText(formatOkNg(nOk, nNg));
     // 20260907 ZJH us→ms 整数截断，与旧版状态栏 updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
     // 操作员看惯的读数不因为搬进新控件换算法
     m_pCycleChip->setText(QStringLiteral("节拍 %1 ms").arg(nCycleUs / 1000));
-    m_pDroppedChip->setText(QStringLiteral("丢帧 %1").arg(nDropped));
+    m_pDroppedChip->setText(formatDropped(nDropped));
+}
+
+void StatusFooter::setCumulative(quint64 nOk, quint64 nNg, quint64 nDropped) {
+    // 20260907 ZJH T5 终审 D4：只刷跨帧累计两个 chip，件号（m_pPartChip）/节拍（m_pCycleChip）两个 chip 原样
+    // 保留——冻结期间它们必须跟图像一起停在冻结那一刻，不能被这个只管累计的窄接口顺带刷新掉
+    m_pOkNgChip->setText(formatOkNg(nOk, nNg));
+    m_pDroppedChip->setText(formatDropped(nDropped));
 }
 
 void StatusFooter::showHint(const QString& strText, int nMs) {
