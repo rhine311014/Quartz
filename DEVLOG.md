@@ -2,6 +2,12 @@
 
 ## [2026-09-06]
 
+### 23:52 - U1-a Task 2：工具目录与检查项行生成（纯数据/纯函数，可测）
+- **修改文件**: `src/09界面/主题/ToolCatalog.h`（新增）, `src/09界面/主题/ToolCatalog.cpp`（新增）, `src/09界面/运行画面/CheckItemRows.h`（新增）, `src/09界面/运行画面/CheckItemRows.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/TestToolCatalog.cpp`（新增）, `src/tests/TestCheckItemRows.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: TDD 落地两个纯数据/纯函数模块，供后续 RunWindow 工具箱与检查项表复用。`ToolCatalog`：函数内 `static const QVector<ToolInfo>` 静态目录表 13 条，类型名逐条核对自 `src/06检测工具` 各插件 `staticTypeName()`（该目录 17 个子目录中，像素转物理/PLC读/PLC写/存图 4 个不实现 `ITool`、不进 `ToolRegistry`，不在表内），声明顺序即「工具箱顺序」（采集→定位→测量→读码识别→判定→模板）；`info()` 未命中线性表则回退 `{strType, strType, Other, false}`；`categoryName`/`categoryColor` 两个 `switch` 覆盖全部 7 个 `ToolCategory` 值+兜底 `return`（消 `/W4` 不是所有路径都返回值），`Template` 没有独立节点色，映射到 `ThemeTokens::colorNodeOther`。`CheckItemRows`：`checkItemRows()` 按 `strNodeFilter` 过滤（空=全部）后重新连续编号；`std::isnan(dValue)` 判缺值→值列 `"—"`、状态 `Missing`；判定文本 `bOk && !Missing ? "OK" : "NG"`（缺值即使 `bOk` 误置 `true` 也强制 `NG`）；数值统一 `QString::number(d,'g',6)`，单位非空才接「空格+单位」。`formatRange()` 单独暴露：两边都 `CheckItem::unlimited()`（`|d|>=1e9` 哨兵）→ `"—"`（不接单位，没有数值可挂）；只不限下限→`"≤ max"`；只不限上限→`"≥ min"`；两边都有限→`"min ~ max"`，三种有数值的分支单位非空才追加。**TDD**：先加 `TestToolCatalog.cpp`/`TestCheckItemRows.cpp`（7 条用例，brief 原样）+ 登记 `src/tests/CMakeLists.txt`，此时未创建 `ToolCatalog.h`/`CheckItemRows.h`、未改 `09界面/CMakeLists.txt`，构建 RED（两处 `C1083` 找不到头文件）；创建两对头文件（接口按 brief 原样）+ 实现 + 登记 `09界面/CMakeLists.txt` 后 GREEN。**验证**：全量连跑 3 遍稳定 `191 passed 0 failed 1 skipped`（2555 断言，较基线 184+1/2489 净增 7 用例 66 断言，与 brief 预期「+7」一致）；无头 `quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 仍 `pass=20 result=ok`，其 `tools:` 行打印的 13 个已注册类型名（`BarCode,Blob,Caliper,DataCode,FindCircle,FitLine,GeoCalc,Gray,ImageSource,Judge,Ocr,ShapeMatch,Template`）与 `ToolCatalog` 静态表逐一核对一致；`quartz_ui`/`quartz_tests` 增量重编译零警告零错误（`/W4 /permissive- /utf-8`）。自查：`grep '[個這為說買開關現學麼對從裡]'` 未在新文件命中繁体字（中途一次笔误「誤」已自查改回「误」）
+- **关联功能**: U1-a 工具目录与检查项行生成（RunWindow 工具箱面板、五列检查项表的数据来源）
+
 ### 23:39 - U1-a Task 1：主题引擎（令牌表、QSS 生成、深浅切换与持久化）
 - **修改文件**: `src/09界面/主题/ThemeTokens.h`（新增）, `src/09界面/主题/Theme.h`（新增）, `src/09界面/主题/Theme.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/TestTheme.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

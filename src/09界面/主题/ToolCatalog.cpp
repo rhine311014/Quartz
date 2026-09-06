@@ -1,0 +1,74 @@
+#include "ToolCatalog.h"
+
+namespace quartz::ui {
+
+namespace {
+
+// 20260906 ZJH 静态目录表（U1 设计 §8）：13 条，类型名以各插件 staticTypeName() 为准、逐条核对过
+// （src/06检测工具 下 13 个子目录各暴露一个 staticTypeName，另外 4 个子目录——像素转物理/PLC读/PLC写/存图——
+// 不实现 ITool、不进 ToolRegistry，不在此表里）。声明顺序即「工具箱顺序」：采集 → 定位 → 测量 → 读码识别 → 判定 → 模板，
+// all() 直接原样返回，不再另排序。函数内 static 只构造一次，QVector<ToolInfo> 用聚合初始化（ToolInfo 是聚合类型）
+const QVector<ToolInfo>& catalogTable() {
+    static const QVector<ToolInfo> table = {
+        { QStringLiteral("ImageSource"), QStringLiteral("图像源"),   ToolCategory::Acquire,  false },
+        { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false },
+        { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false },
+        { QStringLiteral("Caliper"),     QStringLiteral("卡尺"),     ToolCategory::Measure,  false },
+        { QStringLiteral("FindCircle"),  QStringLiteral("找圆"),     ToolCategory::Measure,  false },
+        { QStringLiteral("Blob"),        QStringLiteral("斑点"),     ToolCategory::Measure,  false },
+        { QStringLiteral("Gray"),        QStringLiteral("浓淡检测"), ToolCategory::Measure,  false },
+        { QStringLiteral("GeoCalc"),     QStringLiteral("几何运算"), ToolCategory::Measure,  false },
+        { QStringLiteral("BarCode"),     QStringLiteral("一维码"),   ToolCategory::Code,     false },
+        { QStringLiteral("DataCode"),    QStringLiteral("二维码"),   ToolCategory::Code,     false },
+        { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Code,     false },
+        { QStringLiteral("Judge"),       QStringLiteral("判定"),     ToolCategory::Judge,    false },
+        // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
+        { QStringLiteral("Template"),    QStringLiteral("模板"),     ToolCategory::Template, true  },
+    };
+    return table;
+}
+
+}   // namespace
+
+ToolInfo ToolCatalog::info(const QString& strType) {
+    // 20260906 ZJH 13 条数据线性查找足够快，不必为这点数据量另建 QHash 索引
+    for (const ToolInfo& ti : catalogTable()) {
+        if (ti.strType == strType) return ti;   // 命中：原样返回表里那条
+    }
+    // 20260906 ZJH 未查到 = 未登记类型（新插件还没来得及录入目录，或调用方传错了名字）：
+    // 回退成「其它类别 + 中文名退化为类型名本身」，strDisplay==strType 这一点可供调用方识别出是回退值
+    return ToolInfo{ strType, strType, ToolCategory::Other, false };
+}
+
+QVector<ToolInfo> ToolCatalog::all() {
+    return catalogTable();   // 20260906 ZJH 顺序即目录声明顺序 = 工具箱顺序，调用方不需要再排序
+}
+
+QString ToolCatalog::categoryName(ToolCategory c) {
+    switch (c) {
+        case ToolCategory::Acquire:  return QStringLiteral("采集");
+        case ToolCategory::Locate:   return QStringLiteral("定位");
+        case ToolCategory::Measure:  return QStringLiteral("测量");
+        case ToolCategory::Code:     return QStringLiteral("读码识别");
+        case ToolCategory::Judge:    return QStringLiteral("判定");
+        case ToolCategory::Template: return QStringLiteral("模板");
+        case ToolCategory::Other:    return QStringLiteral("其它");
+    }
+    return QStringLiteral("其它");   // 20260906 ZJH 兜底：枚举 7 个值上面已全覆盖，这行只为消掉 /W4 的“不是所有路径都返回值”
+}
+
+QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
+    switch (c) {
+        case ToolCategory::Acquire:  return t.colorNodeAcquire;
+        case ToolCategory::Locate:   return t.colorNodeLocate;
+        case ToolCategory::Measure:  return t.colorNodeMeasure;
+        case ToolCategory::Code:     return t.colorNodeCode;
+        case ToolCategory::Judge:    return t.colorNodeJudge;
+        // 20260906 ZJH ThemeTokens 只留了 6 个节点色（没有单独的「模板」节点色），模板类别映射到「其它」色
+        case ToolCategory::Template: return t.colorNodeOther;
+        case ToolCategory::Other:    return t.colorNodeOther;
+    }
+    return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
+}
+
+}

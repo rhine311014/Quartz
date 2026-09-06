@@ -24,9 +24,13 @@ add_library(quartz_ui STATIC
     运行画面/CheckItemPanel.cpp
     运行画面/StatsPanel.h
     运行画面/StatsPanel.cpp
+    运行画面/CheckItemRows.h
+    运行画面/CheckItemRows.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
+    主题/ToolCatalog.h
+    主题/ToolCatalog.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)
