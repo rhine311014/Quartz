@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 23:08 - SM Task 5 多实例/排序/个数/超时/叠加契约测试
+- **修改文件**: `src/tests/TestShapeMatchMulti.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: 新增 `TestShapeMatchMulti.cpp`（文件头逐字抄共用写法 C1），三个用例覆盖 Task 3 的多实例/排序/个数判定/超时契约，`ShapeMatchTool.cpp` 未改一行——三处都是直接命中、无缺陷。①「多实例」：`threeParts()` 三个零件（原点分别在 (100,110)/(250,110)/(100,260)）一次 `numMatches=5` 找全 3 个，`sortBy=row/col` 两种排序顺序按 (row,col)/(col,row) 双关键字精确核对（`checkPositions` 用 `Approx(...).epsilon(0.005)` 相对误差，200~260px 量级下约 0.5~1.3px 容差），`numMatches=2` 截断后 `count==2` 且叠加含 2 组轮廓+1 组原点十字（首实例 Ok 色、其余 Info 色，`ov.size()>=4`）。②「个数判定」：`countMin=3` 时 `items[1]=="个数"` 且 `dValue==3.0`、`bOk` 随 `countMin` 4→3 翻转，`countMin=0` 时「个数」检查项消失（`items.size()==1`），未找到时即使 `countMin=0` 仍 `ok=false`（旧契约：未找到＝不通过）。③「超时」：**按任务简报「Facts you need」的注记而非简报正文字面代码写**——`trained()` 内部会在拷贝调用方 `ParamSet` 之后把 `minScore` 强制覆写成 0.5，若像简报正文那样在调用 `trained()` 之前就把 `minScore=0.1/greediness=0/timeoutMs=1` 塞进 `ps`，返回时 `minScore` 已被打回 0.5，凑不齐 Task 1 验证过的「在 3000×3000 空白图上触发 HALCON #9400」这组参数（0.5 门槛会让搜索提前剪枝）；改成先 `trained()` 拿到默认模型，再重新 `set` 这三个查找期键并单独 `applyParams` 一次（这三个键都不在 `bBuildInputsChanged` 范围内，重下发不触发重训），实测确实稳定复现 9400→业务「未找到」+`strError` 含「超时」，`timeoutMs=0` 后同一模型对干净图恢复 `found=true`。`CMakeLists.txt` 在 `TestShapeMatchMask.cpp` 行后加一行 `TestShapeMatchMulti.cpp`。聚焦跑 `total=3 passed=3 failed=0`（69 断言全过），全量跑 `total=223 passed=223 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 5（多实例/排序/个数判定/超时/叠加契约测试，消费 Task 3 的 `numMatches/sortBy/countMin/timeoutMs` 与列表字段）
+
 ### 22:48 - U1-c T5 收尾：冒烟截图与验收记录
 - **修改文件**: `docs/验收记录-U1c.md`（新增）, `docs/images/u1c-grid-dark.png`（新增）, `docs/images/u1c-grid-light.png`（新增）, `src/09界面/README.md`, `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`, `HANDOFF.md`
 - **修改类型**: 新增/修改
