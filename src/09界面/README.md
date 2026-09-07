@@ -2,7 +2,8 @@
 
 | 子目录 | 放什么 | 切片 |
 |---|---|---|
-| `运行画面/` | 全屏第二窗口：判定大字、检查项清单、改公差、人工复判、换型、看板（S0-b2 空壳与插件面板；S0-b3 工位列表与计数；U1-a Task 4 起重组为五区固定布局——顶栏/工位节点栏/图像/右栏判定与页签/底栏，去悬浮抽屉，主题接线） | S1 |
+| `运行画面/` | 全屏第二窗口：判定大字、检查项清单、改公差、人工复判、换型、看板（S0-b2 空壳与插件面板；S0-b3 工位列表与计数；U1-a Task 4 起重组为五区固定布局——顶栏/工位节点栏/图像/右栏判定与页签/底栏，去悬浮抽屉，主题接线；U1-b 起参数入口/ROI 在图编辑/训练链整体迁到 `编辑器/`，本窗口参数页签固定只读） | S1 |
+| `编辑器/` | 独立窗口的 LabVIEW 式节点画布流程编辑器（E1 布局）：拖节点、连线、改参数、在图上画 ROI、训练形状匹配、把新拓扑应用到运行；恢复 U1-a 从运行画面移除的参数编辑入口 / ROI 在图编辑 / 形状匹配训练链 | U1-b |
 | `工位页/` | 工具链列表、属性表（按 ParamSpec 渲染）、带叠加层的图像视图、在图 ROI 编辑 | S1 |
 | `设备页/` | 相机与 PLC 卡片，带真实状态 | S2 / S3 |
 | `标定页/` | mm/px 与坐标系标定 | S5 |
@@ -12,7 +13,8 @@
 
 | 运行画面组件 | 放什么 | 切片 |
 |---|---|---|
-| `RunWindow.h/.cpp` | 运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器 | 已落地（S1-b）；U1-a Task 4 五区重组 |
+| `RunWindow.h/.cpp` | 运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器；U1-b Task 6 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode`，接组合根注入的 `EditorWindow` 联动 | 已落地（S1-b）；U1-a Task 4 五区重组；U1-b Task 6 接编辑器 |
+| `TriggerModeText.h` | `triggerModeText(TriggerMode)`：触发模式中文映射（连续/硬触发/软触发/通信），从 U1-a 修复波加在 `RunWindow.cpp` 里的映射抽出成头文件，供 `RunWindow` 与 `编辑器/EditorToolBar` 共用 | U1-b Task 4 抽取 |
 | `ViewGeometry.h/.cpp` | 视图几何与 ROI 换算；`overlayColorName` 按主题令牌取色 | 已落地（S1-b）；U1-a Task 4 主题接线 |
 | `HalconView.h/.cpp` | HALCON 窗口承载；图像区底色跟主题令牌 `colorImageBg` | 已落地（S1-b）；U1-a Task 4 主题接线 |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
@@ -26,12 +28,33 @@
 
 没有任何算子专用对话框。需要 OpenCV 或 HALCON 绘图的地方只在界面线程，且不进 worker。
 
+| 编辑器组件 | 放什么 | 切片 |
+|---|---|---|
+| `FlowCanvasModel.h/.cpp` | 画布的纯模型层（不依赖 `QGraphicsScene`，测试进程可离屏构造）：草稿 `Flow` + 坐标、`addNode` 去重命名 + 缺省参数、`removeNode`、`connect`/`disconnect`（成环拒绝并给出环上节点）、`moveNode` 写回 `dPosX/dPosY`、`autoLayout()`、`validate()`、相对上次应用基线的 `dirty()` | 已落地（U1-b Task 2） |
+| `NodeItem.h/.cpp` | N1 卡片 `QGraphicsObject`：标题条按 `ToolCatalog::categoryColor` 上色 + 中文名、两行结果/耗时、左右 `PortItem`、边框按运行结果着色、选中琥珀外框 | 已落地（U1-b Task 3） |
+| `WireItem.h/.cpp` | 三次贝塞尔 `QGraphicsPathItem` 连线；NG 变红；悬停加粗；可选中删除 | 已落地（U1-b Task 3） |
+| `FlowCanvas.h/.cpp` | `QGraphicsView`/`QGraphicsScene` 场景层：按模型重建场景（`rebuildScene`）、拖动/连线/删除/重命名/右键菜单/缩放/平移/框选/适配（`fitAll`）；运行态着色 `applyBriefs`/`clearBriefs`；按名字选中节点 `selectNode`；锁定 `setSelectionLocked`（ROI 编辑期）；成环高亮 `highlightCycle`。用户的每个动作都先转成一次模型调用，模型拒绝就不改场景图形 | 已落地（U1-b Task 3，修复轮 1 收紧交互边界） |
+| `ToolBox.h/.cpp` | 按 `ToolCatalog` 分类的折叠列表 + 搜索框；拖拽 MIME `application/x-quartz-tooltype`（`FlowCanvas::kMimeToolType`） | 已落地（U1-b Task 4） |
+| `EditorToolBar.h/.cpp` | 编辑器顶栏（固定高 44）：工位下拉 · 试跑一帧 · 应用到运行（有未应用改动时高亮）· 保存 · 主题 · 提示区；`setStationEnabled`/`setCurrentStation`/`setSolutionName` 供 `EditorWindow` 在 ROI 编辑期/多工位/换方案时驱动，不必绕 `findChild` | 已落地（U1-b Task 4，接口补于修复轮 1） |
+| `PreviewStrip.h/.cpp` | 第二个 `HalconView` + 「确定/取消」（ROI 编辑期可见）+ 「冻结」+ 该节点检查项一行摘要；`setFreezeEnabled` 供 ROI 编辑期禁用换帧；可拖高（外层 `QSplitter`） | 已落地（U1-b Task 4，接口补于修复轮 1） |
+| `EditorWindow.h/.cpp` | E1 版面组装点：左 `ToolBox` \| 中竖向分割器 `{FlowCanvas \| PreviewStrip}` \| 右 `PropertyPanel`（可编辑模式）；草稿（`FlowCanvasModel`）与已应用方案（`Solution::flow`）只在「应用到运行」合流（`replaceFlow` + 组合根注入的 `fnApplyTopology`）；恢复 U1-a 从运行画面删除的 ROI 在图编辑链与形状匹配训练链；工位切换/换工位/关窗共用同一个三选一 `askDraft()`；`m_bRebuildPending` 记「方案已改但运行未重建」，与草稿 `dirty()` 是两个不同的事实 | 已落地（U1-b Task 5，修复轮 1 补 3 个正式接口与双标志位） |
+
 `主题/` 子目录（`Theme.h/.cpp`、`ThemeTokens.h`）是全项目唯一允许出现颜色十六进制字面量的地方（`Theme.cpp` 的两个
 `darkTokens()/lightTokens()` 函数），其余界面代码一律读 `Theme::instance().tokens()` 取色；深浅切换靠 `Theme::changed`
-信号，自绘/手算颜色的控件（本目录的 `RailBar`/`HalconView`/`ViewGeometry`/`VerdictBlock`/`CheckItemTable`/`TopBar`）
-都显式订阅它主动重绘，QSS 驱动的普通控件（`TopBar`/`StatusFooter` 的 `#chip`、`QTabWidget` 等）随 `qApp` 整体重发样式表自动跟着换。
+信号，自绘/手算颜色的控件（本目录的 `RailBar`/`HalconView`/`ViewGeometry`/`VerdictBlock`/`CheckItemTable`/`TopBar`/
+`编辑器/FlowCanvas`）都显式订阅它主动重绘——`FlowCanvas::repaintTheme()`（U1-b Task 3）统一处理，画布上的 `NodeItem`/
+`WireItem` 图元本身不单独订阅，由 `FlowCanvas` driving 一次 `update()` 带动整个场景重画；QSS 驱动的普通控件（`TopBar`/
+`StatusFooter` 的 `#chip`、`QTabWidget` 等）随 `qApp` 整体重发样式表自动跟着换。已知例外：`编辑器/ToolBox` 不订阅
+`Theme::changed`（U1-b Task 4 评审记录的 Minor 项——工具类别色两套主题当前取值相同，尚未观察到实际影响，见
+`docs/验收记录-U1b.md` §6）。
 
 同目录下的 `ToolCatalog.h/.cpp`（20260907 ZJH 补充：U1-a Task 2 新增，此前遗漏未记录）是工具类型的静态目录表（13 条，按工具箱顺序
 声明：采集→定位→测量→读码识别→判定→模板），`info()` 按 `strType` 查名称/分类，`categoryColor()` 把 7 个 `ToolCategory` 映射到
 `ThemeTokens` 的节点色。20260907 ZJH T5 终审 m8 订正：目前无生产消费者（`CheckItemTable`/`CheckItemRows` 都不引用它，此前这里的
 「供检查项表复用」是过时描述），仅 `TestToolCatalog` 覆盖（与 `ToolRegistry::typeNames()` 交叉校验），首个消费者是 U1-b 工具箱面板。
+
+同目录下的 `DotIcon.h`（U1-b Task 4 新增）是圆点图标的共用 inline 函数 `dotIcon(const QColor& color, qreal dpr)`：固定
+12×12 逻辑像素、按调用方传入的 `dpr`（各控件自己的 `devicePixelRatioF()`）生成一枚抗锯齿实心圆 `QIcon`（内部
+`QHash<QPair<QRgb,int>,QIcon>` 按「颜色+dpr 百分位」缓存，避免每次刷新都新建 `QPixmap`），从 U1-a `RailBar.cpp` 里画工位/
+节点状态圆点的文件内 `static` 实现抽出，供 `RailBar`（状态圆点，`Qt::DecorationRole`）与 `编辑器/ToolBox`（工具分类圆点）
+共用，两处不再各画一份；inline 函数被多个 `.cpp` ODR 合并后，函数内 `static QHash` 缓存全程序唯一一份。

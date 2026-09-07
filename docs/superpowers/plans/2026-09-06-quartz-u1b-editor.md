@@ -592,3 +592,31 @@ git commit -m "feat(app): 编辑器接入组合根——应用拓扑重装、试
 git -c core.quotepath=false add "docs/验收记录-U1b.md" docs/images/u1b-editor-dark.png docs/images/u1b-editor-light.png "src/09界面/README.md" HANDOFF.md DEVLOG.md docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md
 git commit -m "docs(ui): U1-b 验收记录、截图与收尾"
 ```
+
+---
+
+## 执行后记（2026-09-07，T7 回写；整链 opus 终审与修复波落地后仍需控制端补最后一行）
+
+| 任务 | 提交 | 评审结论 | 用例数 |
+|---|---|---|---|
+| T1 `Solution::replaceFlow` + `FlowChangedFn` | `fa398fd` | 通过（0 C / 0 I / 4 M） | 195 + 1 skip，2578 断言 |
+| T2 `FlowCanvasModel` + `colorOnAccent` 令牌 | `b1a85cb` | 通过（0 C / 0 I / 5 M） | 198 + 1 skip，2613 断言 |
+| T3 `FlowCanvas` 场景层 | `492cab6` + `5116e6f`（修复轮 1） | 首轮 opus Needs fixes（1 C / 4 I / 11 M）→ 修复轮 1 全部落地（M10 留终审）→ opus 复审 Approved（新 Minor 5 条） | 201 + 1 skip，2633 断言 |
+| T4 `ToolBox`/`EditorToolBar`/`PreviewStrip` | `735e47a` | 通过（0 C / 0 I / 4 M） | 200 + 1 skip，2623 断言 |
+| T5 `EditorWindow` 组装 | `74b78fd`+`38bb622`，修复轮 1 `cb1d9b6` | 首轮 opus Needs fixes（0 C / 5 I / 5 M）→ 修复轮 1 全部落地（M5 记录不改）→ **复审与 T7 并行进行中（Ruling 18），结论未落盘** | 201 + 1 skip，2633 断言 |
+| T6 组合根接线 | `91a8329` | 通过（0 C / 2 I 跟进 / 2 M：I1→终审修复波固定项 F1，I2→T7 已补运行时验证） | 201 + 1 skip，pass=20 |
+| T7 本收尾 | 见本次提交（`docs(ui): U1-b 验收记录、截图与收尾`） | 纯文档 + 一次性驱动程序（未改动任何 `.cpp`/`.h`/`CMakeLists.txt`），未派单独评审，随整链终审一并抽查 | 201 + 1 skip，2633 断言（未新增用例） |
+| **整链终审 + 修复波** | 待做 | 待 T5 复审收口后开始，见 `docs/验收记录-U1b.md` §4 | — |
+
+**与计划的偏差**：
+
+1. **T7 Step 1 未按计划字面「拖入『卡尺』并连到『形状匹配』」截图**——Ruling 18 明文「截图用 `.tmp_test` 里的驱动程序 + 含额外节点的临时方案副本，不合成拖放」，与 T3/T5 报告里反复强调的同一条纪律一致（「合成拖放事件会挂 OLE」）。实际做法：用一次性驱动程序把 `recipes/t1_demo.json`（T1 交付的七算子示例方案）的副本跑起来，选中已存在的「找圆」节点截图，而不是现场拖入新节点——画面上呈现的「多节点分支/汇聚流程」效果与计划意图（展示一个内容丰富的画布）等价，只是「新增节点」这个动作被替换成「选用一份已经内容丰富的方案」。
+2. **T7 顺带补上了 T6 评审遗留的运行时验证缺口**——`paramCommitted → refreshParams` 这条链在 T6 报告里明确记录「未经运行时验证」（concern 2），计划原文的 Step 1/2 都没有提到要补这项测试；T7 在同一个驱动程序里追加了参数编辑 + 只读页签文字比对的验证步骤（`PARAM_VERIFY result=PASS`），使这条链从「编译期签名匹配」升级为「运行时证实生效」。
+3. **T3 首轮 opus 评审抓到 1 Critical（`contextMenuEvent` 不收临时连线导致 UAF/画布卡死）**，印证了 Ruling 3 把 T3/T5 定为 opus 评审（理由：QGraphicsView 交互多、无用例护栏）是正确的成本投入——sonnet 评审在 T1/T2/T4/T6 这类有用例或纯数据逻辑的任务上零 Critical/Important，而两个无用例护栏的 GUI 交互任务（T3/T5）opus 首轮各抓到 1 C+4 I、0 C+5 I，说明"界面类无自动化用例"（Global Constraints 沿用 S1-b 裁定 4）这条方针确实把发现语义缺陷的责任压在了评审模型能力上，选对模型比省评审成本更重要。
+4. **T5→T6 之间浮现一类计划未预见的产品语义问题**：T5 报告发现 `EditorWindow::closeEvent` 的关窗自动存在当时看来"逻辑上应该会触发"，但直到 T6 的一次性冒烟程序才第一次**真实触发**并因此意外把测试改动写进了 `build/Debug/recipes/default.json`（构建产物，非源文件，已复原）——这类"代码路径存在但从未被实际数据流走过"的缺口，同 U1-a 遗留的多个界面语义缺陷一样，只有真跑起来（冒烟/驱动程序）才会暴露，静态评审看不出来。
+5. **T5 首轮评审的 I3（三处 `findChild` 绕过内部控件）被要求改成正式公开接口**（`PreviewStrip::setFreezeEnabled`/`EditorToolBar::setStationEnabled`+`setCurrentStation`/`FlowCanvas::selectNode`），而不是接受"能用就行"的绕过方案——修复轮 1 落地后，这三个接口反过来成了 T7 截图驱动程序能够干净利落地选中节点、不必自己再绕 `findChild` 摸私有控件的基础，一次"評審从严"的investment 在两个任务之后就已经回本。
+6. **T7 截图过程中意外发现一处与本计划任务边界无关、但值得记录的界面缺陷**：`PropertyPanel`/`StatsPanel` 的 `QTreeWidget` 在浅色主题下交替行背景发黑、标签文字几乎不可读（深色主题不受影响）。这不是 U1-b 七个任务里任何一个引入的新代码（`PropertyPanel.cpp`/`StatsPanel.cpp` 均未被 U1-b 任何任务修改），是 U1-a 就存在、U1-a 自己的截图从未在浅色主题下截过一张属性面板展开多行的图、因此没被人工验收发现的既有缺陷，本次因为 U1-b 截图恰好展示了浅色主题下的编辑器属性面板才浮出水面。详见 `docs/验收记录-U1b.md` §6。
+
+**defer 项去向**（U1-a 遗留的 M8/⑦/⑧/m11/I5 五项，详见 `docs/验收记录-U1b.md` §6）：⑧（`PropertyPanel::station()`/`node()` 两个 getter）已在 T5/EditorWindow 里找到 5 处真实消费者，从遗留移除；其余四项（M8 版本号、⑦ chip 样板抽取、m11 `Theme::changed` 订阅缺口、I5 相机行）U1-b 全部七个任务均未触及对应文件，继续 defer。U1-b 自身新增的 Minor 项（T1–T6 评审遗留）与终审修复波固定项 F1（`DisplayThrottle::dropStation`）一并留给整链终审后的唯一一波修复处理。
+
+**闸门数字**：`cmake --build --preset debug` 全程零警告零错误；`quartz_tests.exe` 最终 **201 passed + 1 skipped，2633 断言全过**；`quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` `pass=20 result=ok`；T7 一次性驱动程序运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理），深浅主题切换两次、参数热更新链运行时验证一次，均按预期结果通过，两张截图入库。
