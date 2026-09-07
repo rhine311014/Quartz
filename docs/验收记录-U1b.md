@@ -89,7 +89,7 @@
 
 - **M8**（版本号未上屏）：**仍未做**。U1-b 七个任务的 File Structure 与 Global Constraints 均未提及版本号展示，`TopBar`/`EditorToolBar` 都没有加这个展示位，继续 defer。
 - **⑦**（chip 创建样板代码在 `TopBar.cpp`/`StatusFooter.cpp` 等处重复，未抽公共构造函数）：**仍未做**。U1-b 新增的 `EditorToolBar` 是否引入了同类样板重复未逐行核对，去向不变，continue defer。
-- **⑧**（`PropertyPanel` 多出 `station()`/`node()` 两个 getter，此前判定「沿用自 `PropertyDrawer` 迁移遗留」）：**已解决**。`src/09界面/编辑器/EditorWindow.cpp` 现有 5 处调用（`paramCommitted` 转发第 117 行、ROI 三元组钉住第 493-494 行、`onNodeSelected` 一致性检查第 588 行、训练链取当前节点第 647-648 行）——U1-b 落地后这两个 getter 有了真实的生产消费者，不再是「多余」，从遗留移除 |
+- **⑧**（`PropertyPanel` 多出 `station()`/`node()` 两个 getter，此前判定「沿用自 `PropertyDrawer` 迁移遗留」）：**已解决**。`src/09界面/编辑器/EditorWindow.cpp` 现有 5 处调用（`paramCommitted` 转发第 117 行、ROI 三元组钉住第 493-494 行、`onNodeSelected` 一致性检查第 588 行、训练链取当前节点第 647-648 行）——U1-b 落地后这两个 getter 有了真实的生产消费者，不再是「多余」，从遗留移除
 - **m11**（只读 `PropertyPanel` 不订阅 `Theme::changed`，切主题时底部提示条颜色不跟着换）：**仍未做**。`git log` 确认 U1-b 全部七个任务都未修改 `PropertyPanel.cpp`/`.h`，编辑器复用的是同一个未改动的类，可编辑模式下同样不订阅，去向不变（影响面依旧很小：提示条常年空文本）。
 - **I5**（`RailBar` 缺左栏「相机行」）：**仍未做**。`git log` 确认 U1-b 全部七个任务都未修改 `RailBar.cpp`/`.h`；U1-b 计划文档的 Global Constraints 也未把它列为交付项，相机状态仍由 `TopBar` 相机 chip + 统计页签相机分组承担，继续 defer 给以后的切片。
 
