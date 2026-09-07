@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 11:29 - U1-b 结项微轮收尾
+- **修改文件**: `src/09界面/运行画面/RunWindow.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/编辑器/EditorWindow.h`, `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/ToolBox.h`, `HANDOFF.md`, `docs/验收记录-U1b.md`, `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`, `DEVLOG.md`
+- **修改类型**: 修复（2 处逻辑）+ 修改（注释/文档订正，不新增用例）
+- **修改内容**: 修复波复审（opus）留下 6 条 Minor，控制端裁定 ①②③④⑥ 五条在结项前顺手收掉（⑤ `main.cpp` I3 守卫文案对「方案本来就没有本机工位」这种起因的因果表述不成立，留 U1-c，见 `docs/验收记录-U1b.md` §4.4/§6）。**①**：`RunWindow::onFlushed` 里 `m_mapLatest[strStation]=latest` 原排在 F1 第二道闸（`bAllKnown` 判断「记录里的节点名是否都在当前方案流程里」）之前且无条件——被闸挡下的旧拓扑记录本体照样进缓存，`replayStationFromCache()` 直接用缓存 `setNodes` 不过闸，切工位/解冻时鬼影行复活；抽私有 `bool RunWindow::nodesKnown(strStation, pDisplay) const`（`pDisplay` 为空或节点全在当前方案流程里返回真），`onFlushed` 写缓存前与 `replayStationFromCache` 里 `setNodes` 前均过闸。**②**：`EditorWindow::applyTopology()` 的 `m_pCanvas->clearBriefs()` 原无条件执行，只挪卡片位置（`bNeedRebuild==false`，终审 I2/Ruling 20 分支）时运行侧没停机重建、旧判定结论仍成立，不该被误伤回灰；改成 `if (bNeedRebuild) m_pCanvas->clearBriefs();`（用 `bNeedRebuild` 而非「是否真的调了回调」，保住无回调场景——无头/冒烟/单元测试——的既有行为）。**③**：`FlowCanvas.cpp`（5 处）/`EditorWindow.cpp`（1 处）/`ToolBox.h`（1 处）注释里写死的函数行号（`restoreLockedSelection:252`、`deleteSelection:373`、`Theme.cpp:44-49` 等）早随后续编辑漂移失真，全部改成只写函数名/文件名，grep `:[0-9]{2,3}` 复核三文件已无残留。**④**：`EditorWindow.h` 类头段落与 `topologyApplied` 信号行尾注释仍写「replaceFlow + fnApplyTopology 都成功之后」，与 I2 落地后仅版面变化分支不等 `fnApplyTopology`、信号照样会发的实际行为不符；改写为「replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）」。**⑥**：`HANDOFF.md` §6 称「上次授权推送止于 `9d25a98`」，实测 `git rev-parse origin/main` 已是 `2195e8e`，本地领先 32 个提交（含本次结项微轮），据实改写。**文档同步**：计划执行后记「整链终审 + 修复波」行补终审 `11cfde9`/修复波 `f1919d4`/结项微轮三者，闸门数字统一成 203+1 skip/2652 断言；`docs/验收记录-U1b.md` 新增「4.4 修复波复审（opus）」小节（Approved，6 条 Minor 逐条列出问题/处置/落点），§6「defer 到 U1-c 完整清单」表补「组合根」一行记 Minor ⑤ 去向。**验证**：`cmake --build --preset debug` 全量重建零警告零错误；`quartz_tests.exe` **203 passed + 1 skipped、2652 断言全过**（与结项时数字一致，本轮未增用例）；无头 `--frames 20 --fps 20` 仍 `pass=20 result=ok`；改了 `onFlushed` 缓存过闸逻辑，另跑 12 秒 GUI 冒烟（`quartz.exe --solution recipes/default.json`）核实：本次运行段新增日志 31 行、`[ERROR]` 0 条（全文件仅有的 3 条 `[ERROR]` 时间戳均早于本次运行）、`logs/crash/` 无新目录。
+- **关联功能**: U1-b 流程编辑器结项微轮
+
 ### 10:57 - U1-b 结项文档收口
 - **修改文件**: `docs/验收记录-U1b.md`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改（纯文档，未改动任何 `.cpp`/`.h`/`CMakeLists.txt`）

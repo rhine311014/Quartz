@@ -421,7 +421,7 @@ bool EditorWindow::applyTopology() {
     // 相机重开、模型重载）。坐标不参与运行，上面的 replaceFlow 已经把新坐标写进方案（关窗照常存盘），
     // 运行侧无事可跟。structureDirty() 比较的是"除坐标之外的一切"，见 FlowCanvasModel::structureDirty。
     // 或上 m_bRebuildPending：上一轮应用在重建这一步失败过、运行至今还停在旧拓扑上，那笔债跟这次草稿动没动
-    // 结构无关，必须还——否则下面第 429 行会把标志清成假，运行永远停在旧拓扑而按钮不再亮着提醒
+    // 结构无关，必须还——否则下方成功路径会把标志清成假，运行永远停在旧拓扑而按钮不再亮着提醒
     const bool bNeedRebuild = m_model.structureDirty() || m_bRebuildPending;
     bool bRebuilt = false;   // 20260907 ZJH 本次是否真的重建过运行，只用来决定最后那句提示的措辞
     if (m_fnApplyTopology && bNeedRebuild) {
@@ -459,7 +459,12 @@ bool EditorWindow::applyTopology() {
     // 20260907 ZJH 修复轮 1（I1）：FlowCanvas.h 的 clearBriefs 契约写明"换工位 / 拓扑应用之后全部回灰"。
     // 拓扑刚被重建，画布上挂着的还是**上一份拓扑**跑出来的判定色——节点名对得上不代表结论还算数，何况
     // 软触发工位可能很久都不来下一条记录，那片旧颜色会一直摆在那儿冒充新拓扑的结论
-    m_pCanvas->clearBriefs();
+    // 20260907 ZJH 复审 Minor②：上面这条理由只在 bNeedRebuild 为真时成立——bNeedRebuild 为假走的是终审
+    // I2（Ruling 20）「只挪了几个卡片位置」那条分支，拓扑（结构）压根没变，运行侧也没有跟着停机重装，
+    // 画布上挂着的判定色仍是当前这份拓扑跑出来的，不该被这里误伤回灰。判断用 bNeedRebuild 而不是「是否
+    // 真的调了回调」（bRebuilt）：无回调注入（无头/冒烟/单元测试）时 bRebuilt 恒为假，但只要结构确实变了
+    // bNeedRebuild 仍为真，这条路径原本就该 clearBriefs，用 bRebuilt 判断会把这条既有行为一并误伤
+    if (bNeedRebuild) m_pCanvas->clearBriefs();
     // 20260907 ZJH 刚被应用进去的新节点此刻才真正存在于 Solution 里，属性面板该能显示它了——补这一次
     // 刷新，免得出现"拖工具→选中→提示先应用→应用→面板还是空的，得再点一次节点"这种多此一举的一步。
     // 修复轮 1（I4）保底：画布无选中时（带节点打开、用户没点过画布的主路径）selectedNode() 是空串，

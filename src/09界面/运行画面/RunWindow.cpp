@@ -255,6 +255,20 @@ QString RunWindow::currentNode() const {
     return m_pRail->currentNode();
 }
 
+// 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：判断"这条记录里的节点名，方案当前流程还认不认"，
+// onFlushed 写缓存与 replayStationFromCache() 里 setNodes 之前都要过这一闸，避免各自核一遍时漏改一处。
+// pDisplay 为空（只带计数不带显示包的记录）没有节点名可核，视为放行；查不到工位（方案里已删掉它）按
+// "不认得"处理，与原来内联在 onFlushed 里的判断等价（只是从"只挡 setNodes"扩到"缓存写入也要挡"）
+bool RunWindow::nodesKnown(const QString& strStation, const vision::DisplayPack* pDisplay) const {
+    if (!pDisplay) return true;
+    const vision::StationDef* pStation = m_solution.station(strStation);
+    if (!pStation) return false;   // 查不到工位同样按"不认得"处理，不喂节点/不进缓存
+    for (const vision::NodeBrief& brief : pDisplay->nodes) {
+        if (!pStation->flow.node(brief.strNode)) return false;   // 一个陌生名字就够判定整条记录过期
+    }
+    return true;
+}
+
 void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
     // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
     // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
@@ -268,7 +282,15 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // "全部工位总产量"——五区布局定稿后底栏/顶栏/判定块没有任何一处展示这个总数（`grep -rn m_nTotal src` 只有
     // 声明和这一处自增，找不到第三处读取者），是从旧版状态栏基串搬过来时没跟着一起删掉的死状态。字段与
     // 计算一并删除，不再徒增一次 QMap::constFind 结果的解引用
-    m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+    // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：原先这里无条件写缓存，节点名过不过闸只影响下面
+    // 的 setNodes——被闸挡下的旧拓扑记录本体照样进了 m_mapLatest，而 replayStationFromCache()（切工位/解冻
+    // 都会调）直接拿缓存 setNodes 不再过闸，鬼影行就从这条路复活。改为先算好 nodesKnown 结果，写缓存与下面
+    // 的 setNodes 共用同一次判断——过不了闸的记录只在上面更新了 m_mapCounter，缓存与节点回填都跳过，等下一条
+    // 新拓扑记录到达再补上
+    const bool bNodesKnown = nodesKnown(strStation, latest.pDisplay.get());
+    if (bNodesKnown) {
+        m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+    }
 
     if (counters.nTimeouts > nTimeoutsBefore) {
         m_pFooter->showHint(QStringLiteral("工位 %1 软触发超时（累计 %2）").arg(strStation).arg(counters.nTimeouts), 4000);
@@ -283,15 +305,9 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
         // 认不到就只更新计数、不喂 setNodes——RailBar 的合并模型见到陌生名字会新建一行灰"未跑"，那就是鬼影行。
         // 会走到这里的是「dropStation 之后、装配器重启之前，旧拓扑的工位线程又发布了一条记录」这条窄缝：
         // EditorWindow::applyTopology 是先 replaceFlow（触发 dropStation）后 fnApplyTopology（才 stopAll），
-        // 中间这几百毫秒里旧线程仍在跑，第一道闸挡不住它之后新产生的记录
-        const vision::StationDef* pStation = m_solution.station(strStation);
-        bool bAllKnown = pStation != nullptr;   // 查不到工位（方案里已删掉它）同样按"不认得"处理，不喂节点
-        if (pStation) {
-            for (const vision::NodeBrief& brief : latest.pDisplay->nodes) {
-                if (!pStation->flow.node(brief.strNode)) { bAllKnown = false; break; }   // 一个陌生名字就够判定整条记录过期
-            }
-        }
-        if (bAllKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);
+        // 中间这几百毫秒里旧线程仍在跑，第一道闸挡不住它之后新产生的记录。判断结果已在上面算好（bNodesKnown），
+        // 这里直接复用，不重复遍历一次 latest.pDisplay->nodes
+        if (bNodesKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);
     }
 
     // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中
@@ -402,7 +418,11 @@ void RunWindow::replayStationFromCache(const QString& strStation) {
     if (it == m_mapLatest.constEnd()) return;   // 没有缓存：调用方各自决定要不要走别的分支（本方法只管有缓存的情况）
     m_pView->showRecord(it.value());
     m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
-    if (it->pDisplay) {
+    // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写缓存前已经过了 nodesKnown 这道闸，
+    // 这里按道理应该总是 true。仍然原样再核一次——闸摆在"用缓存的这一刻"而不是只信任"写缓存那一刻检查过"，
+    // 往后 m_mapLatest 的写入路径若有变化（或者被别的方法摆了一条进去），这里依旧兜得住，不依赖调用方记得
+    // 同步维护这条不变量
+    if (it->pDisplay && nodesKnown(strStation, it->pDisplay.get())) {
         m_pRail->setNodes(strStation, it->pDisplay->nodes);
     }
     const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : 0;

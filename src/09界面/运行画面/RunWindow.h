@@ -111,6 +111,12 @@ private:
     // 相同的一段代码，只是各自嵌在不同函数里；抽出来两处共用，以后要改这四处的顺序/字段不会漏改一处。
     // 没有缓存（这个工位从没发布过记录）时什么都不做——调用方各自决定要不要走别的分支
     void replayStationFromCache(const QString& strStation);
+    // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写 m_mapLatest 缓存之前、
+    // replayStationFromCache() 里 setNodes 之前，都要用它核一遍"这条记录里的节点名，方案当前流程还认不认"——
+    // 单独抽出来是因为两处原先各自核一遍容易漏改一处，且 replayStationFromCache 直接用缓存 setNodes 时
+    // 原来完全没过这道闸。pDisplay 为空（只带计数不带显示包的记录）没有节点名可核，直接放行；查不到工位
+    // （方案里已删掉它）按"不认得"处理，与原 onFlushed 那道闸行为一致
+    bool nodesKnown(const QString& strStation, const vision::DisplayPack* pDisplay) const;
     // 20260907 ZJH U1-a Task 4：旧版 updateRunButton()/runStateText()/updateStatusBar()/showStickyHint()/
     // layoutOverlayWidgets() 五个私有方法整体删除——按钮字样、运行态展示、计数/提示分别下放给 TopBar::setRunning()
     // 与 StatusFooter::setCounters()/showHint() 自己维护，窗口不再拼一整条状态栏字符串，也没有浮层需要摆位

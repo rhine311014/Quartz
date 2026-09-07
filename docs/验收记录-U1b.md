@@ -84,6 +84,21 @@
 | 一次性冒烟四场景 | `.tmp_test/u1b-fix/`（不合成拖放/右键；不调 `close()`，`closeEvent` 那条存盘路径根本走不到），**28 项断言全绿、失败 0**：① 旧拓扑压一条待刷记录 → `replaceFlow` 删「OCR」→ 左栏 11→10 行且不含 OCR、被丢的那条不再刷出、旧拓扑迟到记录也不产生鬼影行、累计产量 2→4→5 全程不清零；② 只 `setPos` 移动「找圆」后点「应用到运行」，`fnApplyTopology` 调用次数 **0** 而方案坐标从 0 变成 137，随后 Delete 删一个节点再应用则调用次数变 **1**；③ 把工位触发改成 `Comm` 让 `build()` 必然失败，容器被清空后守卫 lambda 返回 false 且文案与 `main.cpp` 逐字一致，对照组裸 `startAll()` 在空容器上确实恒返回真（正是 I3 要修的那个缺陷）；④ 在画布视口装事件过滤器数 `QEvent::Paint`，`fitAll()` 后（`ensureVisible` 不会滚动、排除其它重绘来源）两次 `selectNode` 各触发一次新的 Paint |
 | 方案文件 | `recipes/` 全程 `git status` 干净；`.tmp_test/u1b-fix/` 整目录已删、根 `CMakeLists.txt` 临时 `add_subdirectory` 行已回退 |
 
+### 4.4 修复波复审（opus）
+
+**结论：Approved。** 范围：终审修复波 `f1919d4` + 结项文档 `11cfde9`。复审留下 6 条 Minor，控制端裁定 ①②③④⑥ 五条在结项前顺手收掉（本次「结项微轮」），⑤ 留 U1-c。
+
+| # | 问题 | 处置 | 落点 |
+|---|---|---|---|
+| ① | `RunWindow::onFlushed` 里 `m_mapLatest[strStation] = latest` 排在 F1 第二道闸（`bAllKnown` 判断「记录里的节点名是否都在当前方案流程里」）之前且无条件——被闸挡下的旧拓扑记录本体照样进了缓存；`replayStationFromCache()` 直接用缓存 `setNodes` 不过闸，切工位/解冻时鬼影行复活 | **已修**：抽私有 `bool RunWindow::nodesKnown(strStation, pDisplay) const`，`onFlushed` 写 `m_mapLatest` 之前、`replayStationFromCache()` 里 `setNodes` 之前均过闸 | `RunWindow.h`、`RunWindow.cpp` |
+| ② | `EditorWindow::applyTopology()` 里 `m_pCanvas->clearBriefs()` 无条件执行——只挪卡片位置（`bNeedRebuild==false`，终审 I2/Ruling 20 那条分支）时运行侧没有停机重建，旧判定结论仍然成立，不该被这里误伤回灰 | **已修**：改成 `if (bNeedRebuild) m_pCanvas->clearBriefs();`（用 `bNeedRebuild` 而非「是否真的调了回调」，保住无回调场景——无头/冒烟/单元测试——的既有行为） | `EditorWindow.cpp:462` |
+| ③ | `FlowCanvas.cpp`（5 处）/`EditorWindow.cpp`（1 处）/`ToolBox.h`（1 处）注释里写死了引用同文件其它函数的具体行号（如 `restoreLockedSelection:252`、`Theme.cpp:44-49`），后续编辑早已让这些行号漂移失真，继续误导读注释的人 | **已修**：全部改成只写函数名/文件名与内容描述，不再写死行号 | `FlowCanvas.cpp`、`EditorWindow.cpp`、`ToolBox.h` |
+| ④ | `EditorWindow.h` 类头段落与 `topologyApplied` 信号的行尾注释都写「replaceFlow + fnApplyTopology 都成功之后」，但 I2（Ruling 20）落地后仅版面变化（`bNeedRebuild==false`）那条分支根本不等 `fnApplyTopology`，`topologyApplied` 照样会发——注释与代码实际行为不一致 | **已修**：改写为「replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）」 | `EditorWindow.h:9`、`:56` |
+| ⑤ | `main.cpp` I3 空容器启动守卫（`window.setRunControl` 的 start lambda，约 `:294`）报错文案固定说「方案未装配：**上一次**「应用到运行」的重建失败」，但 `assembler.stationNames().isEmpty()` 同样会在方案本来就没有任何本机执行（`strExecutor=="local"`）工位时成立——这条路径从未经历过重建，文案断言的因果对它不成立，会把「本来就没有本机工位」误导成「之前应用失败」 | **留 U1-c**：需要新增区分「从未有本机工位」与「重建失败清空过容器」两种起因的机制（例如另存一个「上次装配是否真的尝试且失败过」的标志），不是改一句文案就能干净解决，纳入 U1-c 候选清单一并规划 | `main.cpp:~294` |
+| ⑥ | `HANDOFF.md` §6（约 `:59`）称「上次授权推送止于 `9d25a98`」，但此刻 `origin/main` 实测已是 `2195e8e`（`git rev-parse origin/main`），本地领先 32 个提交（含本次结项微轮），旧数字与事实不符 | **已修**：按实测改写为「实际 `origin/main` 是 `2195e8e`」与「32 个（含结项微轮）」 | `HANDOFF.md:59` |
+
+**结项微轮提交**：本文档、`HANDOFF.md`、计划执行后记与上述 ①②③④⑥ 五处代码/注释改动同一次提交，见 git log『结项微轮』（不写死 sha，提交后以 `git log --oneline` 实查为准）。
+
 ## 5. 人工验收清单
 
 对照设计 §9 末尾七条 + Global Constraints 的五条 U1-a 硬性交接。能从截图（`u1b-editor-dark.png`/`u1b-editor-light.png`）、本任务一次性驱动程序的运行时输出、或已评审通过的其它任务报告核实的条目标 ✅ 并附证据；需要人交互才能确认的条目标 ☐，操作步骤留给用户。
@@ -144,6 +159,7 @@
 | 画布 | m6：小键盘 Delete 被 `modifiers()==NoModifier` 挡掉；锁定期仍可拖动节点写坐标；`NodeItem::shape()` 圆角命中区 | 三条都是 `FlowCanvas`/`NodeItem` 的交互细节 |
 | 编辑器 | m7：ROI 编辑期未禁用「应用到运行」/「试跑一帧」/「保存」与工具箱拖入；`m_bRebuildPending` 是单标志而非逐工位；T5 M5：`onSaveClicked` 无条件写盘会在内建缺省方案下生成 `default.json` | m7 是 T5 已禁用工位下拉与冻结键那条线的延伸；M5 与 `RunWindow` 既有行为一致，改则两处一起改 |
 | 应用级 | m11：关运行画面时编辑器仍开着、进程不退（`WA_QuitOnClose` 取舍） | 交产品定：编辑器是随主窗口一起关，还是独立窗口 |
+| 组合根 | Minor ⑤（修复波复审，见 §4.4）：`main.cpp` I3 空容器启动守卫的报错文案固定说「上一次「应用到运行」的重建失败」，对「方案本来就没有本机工位」这种起因的因果表述不成立 | 需要区分「从未有本机工位」与「重建失败清空过容器」两种起因（例如另存一个「上次装配是否真的尝试且失败过」的标志），不是改一句文案能干净解决 |
 | 其它 | m8 | Ruling 22 列入 defer，条目本身以终审报告为准 |
 | **U1-a 遗留 8 条** | 全部 defer，**`PropertyPanel` 订阅 `Theme::changed` 列第一优先** | 含本节开头列出的 M8/⑦/m11/I5 四项（⑧ 已解决）；第一优先那条即上面的 U1-a m11 |
 

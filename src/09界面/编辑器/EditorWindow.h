@@ -6,7 +6,7 @@
 //
 // 20260907 ZJH 本窗口的核心状态是「草稿 vs 已应用」这一对：FlowCanvasModel 是用户正在改的**本地草稿**，
 // Solution 里的 flow 才是**运行中真正生效**的那一份。两者只在「应用到运行」这一个动作里合流
-// （replaceFlow + fnApplyTopology）。所有"要不要提示先应用""能不能改这个节点的参数""关窗要不要问"
+// （replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后；仅版面变化不重建也会发）。所有"要不要提示先应用""能不能改这个节点的参数""关窗要不要问"
 // 的判断都来自这一对的差异（m_model.dirty()），不为它另设标志位——多一个同义标志位就多一处会和事实分叉的地方。
 // 20260907 ZJH 评审修复轮 1（I5 / Ruling 15）：`m_bRebuildPending` **不是** m_model.dirty() 的第二种说法，
 // 它记的是另一个事实——「方案已改，但运行还没按它重建」。replaceFlow 成功而 fnApplyTopology 失败时，草稿与
@@ -53,7 +53,7 @@ public:
 
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
-    void topologyApplied(const QString& strStation);                                              // replaceFlow + fnApplyTopology 都成功之后
+    void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
 
 public slots:
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);   // 同 RunWindow 的签名，main.cpp 把 DisplayThrottle::flushed 也连到这里

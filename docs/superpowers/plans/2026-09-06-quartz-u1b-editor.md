@@ -606,7 +606,7 @@ git commit -m "docs(ui): U1-b 验收记录、截图与收尾"
 | T5 `EditorWindow` 组装 | `74b78fd`+`38bb622`，修复轮 1 `cb1d9b6` | 首轮 opus Needs fixes（0 C / 5 I / 5 M）→ 修复轮 1 全部落地（M5 记录不改）→ **复审与 T7 并行进行中（Ruling 18），结论未落盘** | 201 + 1 skip，2633 断言 |
 | T6 组合根接线 | `91a8329` | 通过（0 C / 2 I 跟进 / 2 M：I1→终审修复波固定项 F1，I2→T7 已补运行时验证） | 201 + 1 skip，pass=20 |
 | T7 本收尾 | 见本次提交（`docs(ui): U1-b 验收记录、截图与收尾`） | 纯文档 + 一次性驱动程序（未改动任何 `.cpp`/`.h`/`CMakeLists.txt`），未派单独评审，随整链终审一并抽查 | 201 + 1 skip，2633 断言（未新增用例） |
-| **整链终审 + 修复波** | 待做 | 待 T5 复审收口后开始，见 `docs/验收记录-U1b.md` §4 | — |
+| **整链终审 + 修复波** | 终审 `11cfde9`；修复波 `f1919d4`；结项微轮见 git log『结项微轮』 | 终审：可结项——修复后可（0 C / 5 I / 12 M）；修复波复审（opus）：Approved（留 6 条 Minor，①②③④⑥ 已在结项微轮修复，⑤ defer U1-c），见 `docs/验收记录-U1b.md` §4 | 203 + 1 skip，2652 断言 |
 
 **与计划的偏差**：
 
@@ -619,4 +619,4 @@ git commit -m "docs(ui): U1-b 验收记录、截图与收尾"
 
 **defer 项去向**（U1-a 遗留的 M8/⑦/⑧/m11/I5 五项，详见 `docs/验收记录-U1b.md` §6）：⑧（`PropertyPanel::station()`/`node()` 两个 getter）已在 T5/EditorWindow 里找到 5 处真实消费者，从遗留移除；其余四项（M8 版本号、⑦ chip 样板抽取、m11 `Theme::changed` 订阅缺口、I5 相机行）U1-b 全部七个任务均未触及对应文件，继续 defer。U1-b 自身新增的 Minor 项（T1–T6 评审遗留）与终审修复波固定项 F1（`DisplayThrottle::dropStation`）一并留给整链终审后的唯一一波修复处理。
 
-**闸门数字**：`cmake --build --preset debug` 全程零警告零错误；`quartz_tests.exe` 最终 **201 passed + 1 skipped，2633 断言全过**；`quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` `pass=20 result=ok`；T7 一次性驱动程序运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理），深浅主题切换两次、参数热更新链运行时验证一次，均按预期结果通过，两张截图入库。
+**闸门数字**：`cmake --build --preset debug` 全程零警告零错误；`quartz_tests.exe` 经终审修复波 `f1919d4` 后最终 **203 passed + 1 skipped，2652 断言全过**（结项微轮为注释/判定色收口，不增用例，数字不变）；`quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` `pass=20 result=ok`；T7 一次性驱动程序运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理），深浅主题切换两次、参数热更新链运行时验证一次，均按预期结果通过，两张截图入库。
