@@ -68,7 +68,7 @@ private:
     QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
     QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
     QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
-    QButtonGroup* m_pViewModeGroup = nullptr; // 「实时」「单帧」互斥分组
+    QButtonGroup* m_pViewModeGroup = nullptr;   // 「实时」「单帧」互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnTheme     = nullptr;
 
