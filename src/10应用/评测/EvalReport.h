@@ -1,0 +1,65 @@
+// 20260907 ZJH SM Task 10：评测结果落地——单帧记录、按用例/引擎汇总统计、CSV/Markdown/JSON 三种报告输出、门槛判定
+#pragma once
+#include "EvalConfig.h"
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <limits>
+
+namespace quartz::app::eval {
+
+// 20260907 ZJH 一次匹配的完整记录：一行 = 一张图在一个引擎下跑一次的结果 + 真值。双精度成员缺省 NaN
+// （dScore/dTimeMs 例外缺省 0——它们不是"真值 vs 实测"这类误差量，NaN 没有意义，未采到就是 0）
+struct EvalRow {
+    QString strCase, strEngine, strImage, strKind;   // strKind: natural | synthetic | negative
+    double  dTruthRow = std::numeric_limits<double>::quiet_NaN();
+    double  dTruthCol = std::numeric_limits<double>::quiet_NaN();
+    double  dTruthAngle = std::numeric_limits<double>::quiet_NaN();
+    double  dTruthScale = std::numeric_limits<double>::quiet_NaN();
+    double  dRow = std::numeric_limits<double>::quiet_NaN();
+    double  dCol = std::numeric_limits<double>::quiet_NaN();
+    double  dAngle = std::numeric_limits<double>::quiet_NaN();
+    double  dScaleRow = std::numeric_limits<double>::quiet_NaN();
+    double  dScaleCol = std::numeric_limits<double>::quiet_NaN();
+    double  dScore = 0;
+    double  dClutter = std::numeric_limits<double>::quiet_NaN();   // 匹配到的杂波圆重叠得分（无杂波场景无意义，缺省 NaN）
+    int     nCount = 0;      // 该次匹配返回的候选数（多目标场景）
+    bool    bFound = false;
+    double  dTimeMs = 0;
+
+    double errPos() const;       // hypot(dRow-dTruthRow, dCol-dTruthCol)
+    double errAngleDeg() const;  // 角度差折到 [-180,180] 后取绝对值
+    double errScale() const;     // |dScaleRow - dTruthScale|（各向同性时 dScaleRow==dScaleCol；只用行向避免另一侧未填时被 NaN 污染）
+};
+
+// 20260907 ZJH 一个 (case, engine) 组合的汇总统计。误差类统计只看 kind=="synthetic" 且 bFound 的行——
+// 只有合成样本才有解析真值，natural/negative 没有真值可比；耗时统计不筛选，覆盖全部行
+struct EvalSummary {
+    QString strCase, strEngine;
+    int     nPositives = 0, nFound = 0, nNegatives = 0, nFalsePos = 0;
+    double  dDetectRate = 0, dFalsePosRate = 0;
+    double  dPosMean = 0, dPos3Sigma = 0, dPosMax = 0;
+    double  dAngMean = 0, dAng3Sigma = 0, dAngMax = 0;
+    double  dScaleMean = 0, dScale3Sigma = 0;
+    double  dTimeMean = 0, dTimeP95 = 0;
+};
+
+// 20260907 ZJH 纯函数：给定同一 (case, engine) 的全部行，算出一份汇总。3σ = 3×总体标准差（分母 n，不是 n-1）；
+// P95 = 最近秩（排序后取第 ceil(0.95·n) 个，1 起计数）
+EvalSummary summarize(const QString& strCase, const QString& strEngine, const QVector<EvalRow>& rows);
+
+// 20260907 ZJH CSV：20 列，逗号分隔；NaN 一律写空字符串（不是字面 "nan"，避免下游表格软件按文本处理列）
+QString csvHeader();
+QString csvLine(const EvalRow& r);
+
+// 20260907 ZJH 一张 Markdown 表（每个 EvalSummary 一行）+ 门槛行（lstGateLines 原样逐行追加，由调用方决定文案）
+QString summaryMarkdown(const QVector<EvalSummary>& vec, const QStringList& lstGateLines);
+
+// 20260907 ZJH 单个汇总转 JSON 对象，供 Task 12 的 CLI 落 eval_out/summary.json
+QJsonObject summaryJson(const EvalSummary& s);
+
+// 20260907 ZJH g.bSet 为假表示配置未写门槛，恒真放行；为真时逐条比较，失败项（含实测值与门槛值）追加进 *pFailures
+bool gatePass(const EvalSummary& s, const EvalGates& g, QStringList* pFailures);
+
+}   // namespace quartz::app::eval

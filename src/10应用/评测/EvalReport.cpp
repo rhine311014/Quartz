@@ -1,0 +1,209 @@
+// 20260907 ZJH EvalReport 实现：误差量、汇总统计、CSV/Markdown/JSON 报告、门槛判定，全是纯函数
+#include "EvalReport.h"
+#include <algorithm>
+#include <cmath>
+
+namespace quartz::app::eval {
+
+namespace {
+
+// 20260907 ZJH 总体均值；空集合返回 0（summarize 对空误差样本集就是这个口径：没有可比数据时报 0，不报 NaN，
+// 让门槛判定/报表展示不用额外判 NaN）
+double meanOf(const QVector<double>& v) {
+    if (v.isEmpty()) return 0.0;
+    double dSum = 0.0;
+    for (double d : v) dSum += d;
+    return dSum / static_cast<double>(v.size());
+}
+
+// 20260907 ZJH 总体标准差（分母是 n，不是 n-1）；空集合返回 0，与 meanOf 同口径
+double popStdDevOf(const QVector<double>& v, double dMean) {
+    if (v.isEmpty()) return 0.0;
+    double dSumSq = 0.0;
+    for (double d : v) dSumSq += (d - dMean) * (d - dMean);
+    return std::sqrt(dSumSq / static_cast<double>(v.size()));
+}
+
+double maxOf(const QVector<double>& v) {
+    double dMax = 0.0;
+    for (double d : v) if (d > dMax) dMax = d;
+    return dMax;
+}
+
+// 20260907 ZJH 最近秩百分位：排序后取第 ceil(p·n) 个（1 起计数）；n==0 返回 0
+double nearestRankPercentile(QVector<double> v, double p) {
+    if (v.isEmpty()) return 0.0;
+    std::sort(v.begin(), v.end());
+    const int n = v.size();
+    int nIdx = static_cast<int>(std::ceil(p * static_cast<double>(n)));   // 1 起计数的秩
+    if (nIdx < 1) nIdx = 1;
+    if (nIdx > n) nIdx = n;
+    return v[nIdx - 1];
+}
+
+// 20260907 ZJH NaN 写空字符串；否则用固定 6 位有效数字，兼顾像素级坐标与角度/得分等小数值
+QString fmtNum(double d) {
+    if (std::isnan(d)) return QString();
+    return QString::number(d, 'g', 10);
+}
+
+QString fmtPercent(double dRatio) {
+    return QString::number(dRatio * 100.0, 'f', 2) + QStringLiteral("%");
+}
+
+QString fmt3(double d) {
+    return QString::number(d, 'f', 3);
+}
+
+QString fmt2(double d) {
+    return QString::number(d, 'f', 2);
+}
+
+}   // namespace
+
+double EvalRow::errPos() const {
+    return std::hypot(dRow - dTruthRow, dCol - dTruthCol);
+}
+
+double EvalRow::errAngleDeg() const {
+    double d = dAngle - dTruthAngle;
+    // 20260907 ZJH 折到 [-180,180]：角度差可能因为 0/360 边界跨圈，循环折算比 fmod 更直白、不用处理负数取模的符号坑
+    while (d > 180.0) d -= 360.0;
+    while (d < -180.0) d += 360.0;
+    return std::fabs(d);
+}
+
+double EvalRow::errScale() const {
+    return std::fabs(dScaleRow - dTruthScale);
+}
+
+EvalSummary summarize(const QString& strCase, const QString& strEngine, const QVector<EvalRow>& rows) {
+    EvalSummary s;
+    s.strCase = strCase;
+    s.strEngine = strEngine;
+
+    QVector<double> vecPos, vecAng, vecScale, vecTime;
+    for (const EvalRow& r : rows) {
+        // 20260907 ZJH 正样本 = 不是 negative 的行（natural + synthetic）；negative 是"图里没有目标，
+        // 找到了就是误检"，不计入检出率的分母
+        const bool bNegative = r.strKind == QStringLiteral("negative");
+        if (bNegative) {
+            ++s.nNegatives;
+            if (r.bFound) ++s.nFalsePos;
+        } else {
+            ++s.nPositives;
+            if (r.bFound) ++s.nFound;
+        }
+        // 20260907 ZJH 误差类统计只看 synthetic 且 found：只有合成样本有解析真值，没找到的行没有 dRow/dCol
+        // 可比（很可能是 NaN 或缺省 0，硬算误差会污染统计）
+        if (r.strKind == QStringLiteral("synthetic") && r.bFound) {
+            vecPos << r.errPos();
+            vecAng << r.errAngleDeg();
+            vecScale << r.errScale();
+        }
+        vecTime << r.dTimeMs;   // 耗时不筛选，覆盖全部行（含未找到/负样本，耗时同样是评测关心的成本）
+    }
+
+    s.dDetectRate = s.nPositives > 0 ? static_cast<double>(s.nFound) / static_cast<double>(s.nPositives) : 0.0;
+    s.dFalsePosRate = s.nNegatives > 0 ? static_cast<double>(s.nFalsePos) / static_cast<double>(s.nNegatives) : 0.0;
+
+    const double dPosMean = meanOf(vecPos);
+    s.dPosMean = dPosMean;
+    s.dPos3Sigma = 3.0 * popStdDevOf(vecPos, dPosMean);
+    s.dPosMax = maxOf(vecPos);
+
+    const double dAngMean = meanOf(vecAng);
+    s.dAngMean = dAngMean;
+    s.dAng3Sigma = 3.0 * popStdDevOf(vecAng, dAngMean);
+    s.dAngMax = maxOf(vecAng);
+
+    const double dScaleMean = meanOf(vecScale);
+    s.dScaleMean = dScaleMean;
+    s.dScale3Sigma = 3.0 * popStdDevOf(vecScale, dScaleMean);
+
+    s.dTimeMean = meanOf(vecTime);
+    s.dTimeP95 = nearestRankPercentile(vecTime, 0.95);
+    return s;
+}
+
+QString csvHeader() {
+    return QStringLiteral("case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle");
+}
+
+QString csvLine(const EvalRow& r) {
+    QStringList f;
+    f << r.strCase << r.strEngine << r.strImage << r.strKind
+      << fmtNum(r.dTruthRow) << fmtNum(r.dTruthCol) << fmtNum(r.dTruthAngle) << fmtNum(r.dTruthScale)
+      << fmtNum(r.dRow) << fmtNum(r.dCol) << fmtNum(r.dAngle) << fmtNum(r.dScaleRow) << fmtNum(r.dScaleCol)
+      << fmtNum(r.dScore) << fmtNum(r.dClutter)
+      << QString::number(r.nCount) << (r.bFound ? QStringLiteral("1") : QStringLiteral("0")) << fmtNum(r.dTimeMs)
+      << fmtNum(r.errPos()) << fmtNum(r.errAngleDeg());
+    return f.join(QLatin1Char(','));
+}
+
+QString summaryMarkdown(const QVector<EvalSummary>& vec, const QStringList& lstGateLines) {
+    QStringList lines;
+    lines << QStringLiteral("| case | engine | 检出率 | 误检率 | 位置 mean/3σ/max | 角度 mean/3σ/max | 尺度 mean/3σ | 耗时 mean/P95 |");
+    lines << QStringLiteral("|---|---|---|---|---|---|---|---|");
+    for (const EvalSummary& s : vec) {
+        lines << QStringLiteral("| %1 | %2 | %3 | %4 | %5/%6/%7 | %8/%9/%10 | %11/%12 | %13/%14 |")
+                     .arg(s.strCase, s.strEngine, fmtPercent(s.dDetectRate), fmtPercent(s.dFalsePosRate))
+                     .arg(fmt3(s.dPosMean), fmt3(s.dPos3Sigma), fmt3(s.dPosMax))
+                     .arg(fmt3(s.dAngMean), fmt3(s.dAng3Sigma), fmt3(s.dAngMax))
+                     .arg(fmt3(s.dScaleMean), fmt3(s.dScale3Sigma))
+                     .arg(fmt2(s.dTimeMean), fmt2(s.dTimeP95));
+    }
+    if (!lstGateLines.isEmpty()) {
+        lines << QString();   // 表格与门槛行之间空一行，Markdown 渲染不会把门槛行当成表格的一部分
+        lines << lstGateLines;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+QJsonObject summaryJson(const EvalSummary& s) {
+    QJsonObject o;
+    o.insert("case", s.strCase);
+    o.insert("engine", s.strEngine);
+    o.insert("positives", s.nPositives);
+    o.insert("found", s.nFound);
+    o.insert("negatives", s.nNegatives);
+    o.insert("falsePos", s.nFalsePos);
+    o.insert("detectRate", s.dDetectRate);
+    o.insert("falsePosRate", s.dFalsePosRate);
+    o.insert("posMean", s.dPosMean);
+    o.insert("pos3Sigma", s.dPos3Sigma);
+    o.insert("posMax", s.dPosMax);
+    o.insert("angMean", s.dAngMean);
+    o.insert("ang3Sigma", s.dAng3Sigma);
+    o.insert("angMax", s.dAngMax);
+    o.insert("scaleMean", s.dScaleMean);
+    o.insert("scale3Sigma", s.dScale3Sigma);
+    o.insert("timeMean", s.dTimeMean);
+    o.insert("timeP95", s.dTimeP95);
+    return o;
+}
+
+bool gatePass(const EvalSummary& s, const EvalGates& g, QStringList* pFailures) {
+    if (pFailures) pFailures->clear();
+    if (!g.bSet) return true;   // 配置未写 gates 段：恒真放行，评测可以先跑数据、后补门槛
+    bool bOk = true;
+    if (s.dDetectRate < g.dDetectRateMin) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("检出率 %1 低于门槛 %2").arg(fmtPercent(s.dDetectRate), fmtPercent(g.dDetectRateMin));
+    }
+    if (s.dFalsePosRate > g.dFalsePosRateMax) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("误检率 %1 高于门槛 %2").arg(fmtPercent(s.dFalsePosRate), fmtPercent(g.dFalsePosRateMax));
+    }
+    if (s.dPos3Sigma > g.dPosErr3SigmaMax) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("位置误差 3σ=%1 高于门槛 %2").arg(fmt3(s.dPos3Sigma), fmt3(g.dPosErr3SigmaMax));
+    }
+    if (s.dAng3Sigma > g.dAngleErr3SigmaMax) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("角度误差 3σ=%1 高于门槛 %2").arg(fmt3(s.dAng3Sigma), fmt3(g.dAngleErr3SigmaMax));
+    }
+    return bOk;
+}
+
+}   // namespace quartz::app::eval

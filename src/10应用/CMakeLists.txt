@@ -9,7 +9,20 @@ add_executable(quartz
     SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
+    # 20260908 ZJH SM Task 10：评测纯逻辑
+    评测/EvalConfig.h
+    评测/EvalConfig.cpp
+    # 20260908 ZJH SM Task 10：评测纯逻辑
+    评测/EvalSynth.h
+    评测/EvalSynth.cpp
+    # 20260908 ZJH SM Task 10：评测纯逻辑
+    评测/EvalReport.h
+    评测/EvalReport.cpp
 )
+# 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
+# 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
+# （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响
+target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/评测)
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
 target_link_libraries(quartz PRIVATE quartz_ui quartz_vision Qt6::Core Qt6::Widgets psapi)

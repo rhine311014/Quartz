@@ -32,6 +32,8 @@ add_executable(quartz_tests
     TestShapeMatchMask.cpp
     TestShapeMatchMulti.cpp
     TestRegionEdit.cpp
+    # 20260908 ZJH SM Task 10：评测纯逻辑——配置解析/合成真值/CSV 与汇总报告
+    TestEvalCore.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp
@@ -81,10 +83,15 @@ add_executable(quartz_tests
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
+    # 20260908 ZJH SM Task 10：EvalConfig/EvalSynth/EvalReport 是纯函数（无 Qt 事件循环/相机/工位依赖），
+    # 同样属于 quartz 可执行目标却没有独立库可链，跟上面两个源文件一样直接把源文件编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalConfig.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalSynth.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalReport.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
-target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用)
+target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测)
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
