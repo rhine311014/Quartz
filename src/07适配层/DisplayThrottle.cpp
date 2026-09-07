@@ -25,6 +25,16 @@ void DisplayThrottle::onRecord(const RecordView& view) {
 
 void DisplayThrottle::flushNow() { m_timer.stop(); flush(); }
 
+void DisplayThrottle::dropStation(const QString& strStation) {
+    // 20260907 ZJH 终审 F1：拓扑替换那一刻丢掉这个工位排队待刷的旧记录——它按旧拓扑产生，节点名可能已不存在，
+    // 刷出去会让 RailBar 为已删节点新建灰行（鬼影）。只清 latest 与脏标记，绝不动 counters：
+    // 产量/OK/NG 是跨拓扑的累计量，清零等于告诉操作员这条线刚开工（T6 已定的「流程变更不清零」取舍）。
+    // 同理绝不 m_mapSlots.remove(strStation)——那会连 counters 一起抹掉，是同一个错误的另一种写法
+    const auto it = m_mapSlots.find(strStation);
+    if (it != m_mapSlots.end()) it->latest = RecordView();   // 顺带把那一块相机池块还给池子（覆盖即释放，同 onRecord 的注释）
+    m_setDirty.remove(strStation);                            // 已经排队待刷的那一条就此作废，flush() 不会再发它
+}
+
 void DisplayThrottle::flush() {
     if (m_setDirty.isEmpty()) return;
     const QSet<QString> setDirty = m_setDirty;   // 20260903 ZJH 先拷一份再发信号：接收方槽里可能再喂记录进来

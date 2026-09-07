@@ -12,6 +12,7 @@
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QFocusEvent>   // 20260907 ZJH 终审 m：focusOutEvent 的形参类型，原来靠 QWheelEvent 等头文件间接带进来
 #include <QGraphicsScene>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -89,7 +90,10 @@ void FlowCanvas::rebuildScene() {
         const QSignalBlocker blocker(scene());
         scene()->clear();
     }
-    if (!m_pModel) return;
+    // 20260907 ZJH 终审 I4：没有模型可画时也要补一帧——上面那段 QSignalBlocker(scene()) 连 QGraphicsScene::changed
+    // 一起挡掉了，clear() 期间产生的增量脏区随之丢失，视口会留着刚被删掉的那些图元的残影（同
+    // restoreLockedSelection:252 与 deleteSelection:373 已有的守卫与理由）
+    if (!m_pModel) { viewport()->update(); return; }
 
     const vision::Flow& flow = m_pModel->flow();
     for (const vision::FlowNode& node : flow.nodes) {
@@ -103,15 +107,19 @@ void FlowCanvas::rebuildScene() {
 
     // 20260907 ZJH 选中态尽量延续：节点还在就悄悄重新选上（不发信号，宿主本来就认为它是选中的）；
     // 已经不在了才发一条空的 nodeSelected，告诉宿主"你以为选中的那个节点没了"，免得属性面板停在幽灵节点上
-    if (strKeep.isEmpty()) return;
-    NodeItem* pKeep = m_mapNodes.value(strKeep, nullptr);
+    // 20260907 ZJH 终审 I4 改写：原来这一段用两次 return 提前退出，导致下面那句补画只覆盖得到其中一条路径。
+    // 改成先算出 pKeep、走完选中态、统一补一次画，最后才按需发信号；分支条件与原来逐一对应，行为不变
+    NodeItem* pKeep = strKeep.isEmpty() ? nullptr : m_mapNodes.value(strKeep, nullptr);
     if (pKeep) {
         const QSignalBlocker blocker(scene());
         pKeep->setSelected(true);
         m_strSelectedEmitted = strKeep;
-        return;
     }
-    emit nodeSelected(QString());
+    // 20260907 ZJH 终审 I4：整个重建过程有两段 QSignalBlocker(scene())（clear() 那段、恢复选中那段），
+    // 屏蔽期间场景发出的增量脏区会一起丢失——新建的节点/连线、刚被选上的那圈琥珀选中框都可能画不出来。
+    // 补一帧全画，理由与 restoreLockedSelection:252、deleteSelection:373 的同款守卫完全一致
+    viewport()->update();
+    if (!strKeep.isEmpty() && !pKeep) emit nodeSelected(QString());
 }
 
 NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene) {
@@ -187,7 +195,11 @@ QString FlowCanvas::selectedNode() const {
 void FlowCanvas::selectNode(const QString& strNode) {
     if (!scene()) return;
     // 20260907 ZJH 锁定期一视同仁地拒绝（理由见头文件声明处）：ROI 编辑中换节点会走进终审 C3 那条串台路径，
-    // 程序化调用与用户点选没有区别。拒绝理由与 restoreLockedSelection 那一处保持同一句措辞
+    // 程序化调用与用户点选没有区别。
+    // 20260907 ZJH 终审 m（注释订正）：这段原文说"拒绝理由与 restoreLockedSelection 那一处保持同一句措辞"，
+    // 但两处措辞其实**不同**且理应不同——这里说的是"你要切换的这次动作被拒了"（无法切换选中），
+    // restoreLockedSelection:267 说的是"你点别处没用，选中被按回来了"（已锁定当前节点）。同一句会把两种
+    // 不同的处境混为一谈，订正为：两处共享同一个前缀「正在编辑 ROI，已锁定」，后半句各自说清各自的后果
     if (m_bSelectionLocked) {
         emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法切换选中"));
         return;
@@ -208,6 +220,12 @@ void FlowCanvas::selectNode(const QString& strNode) {
         if (pTarget) pTarget->setSelected(true);
     }
     onSelectionChanged();   // 只播报最终结果；内部的 m_strSelectedEmitted 去重仍然生效（选的就是当前那个则不重发）
+    // 20260907 ZJH 终审 I4：上面那段 QSignalBlocker(scene()) 连 QGraphicsScene::changed 一起挡掉，屏蔽期间
+    // clearSelection()/setSelected(true) 产生的增量脏区随之丢失——从运行画面带节点打开编辑器时，卡片其实
+    // 已经是选中态，屏幕上那圈琥珀选中框却可能一直不出现。补一帧全画（同 restoreLockedSelection:252 与
+    // deleteSelection:373 的既有守卫）。排在 ensureVisible 之前：后者若真滚动了视口会自己再触发一次重绘，
+    // 补画放在它前面，两种情形（滚不滚）都不会漏
+    viewport()->update();
     // 20260907 ZJH 目标可能在视口外（自动布局把它摆到了右下角，或用户平移过画布）：选中了却看不见等于没选中
     if (pTarget) ensureVisible(pTarget);
 }
@@ -517,6 +535,12 @@ void FlowCanvas::dropEvent(QDropEvent* pEvent) {
             scene()->clearSelection();
             pItem->setSelected(true);
         }
+        // 20260907 ZJH 终审 I4：上面那段 QSignalBlocker(scene()) 连 QGraphicsScene::changed 一起挡掉，
+        // 屏蔽期间 clearSelection()/setSelected(true) 的增量脏区随之丢失——刚拖进来的卡片可能没有那圈琥珀
+        // 选中框、上一个选中卡片的框也可能擦不掉。补一帧全画（同 restoreLockedSelection:252 与
+        // deleteSelection:373 的既有守卫）；排在写 m_strSelectedEmitted 之前，与另两处"blocker 一关就补画"
+        // 的写法保持一致
+        viewport()->update();
         m_strSelectedEmitted = strName;
         emit nodeSelected(strName);
     }

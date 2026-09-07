@@ -61,10 +61,11 @@ private:
     void refreshThemeGlyph();     // 「主题」按钮的 ☾/☀ 字样，依赖当前令牌的 kind（同 TopBar::refreshThemeGlyph）
 
     QLabel*      m_pTitle        = nullptr;   // 产品名「Quartz 编辑器」
-    // 20260907 ZJH 方案名 chip：简报 Step 3 版面元素之一，但本任务 Produces 接口没有列出对应 setter，
-    // Task 5 的消费清单（task-5-brief.md 七步）里也没有任何一步调用它——窗口标题本身已经会显示
-    // 「Quartz 编辑器 · <方案名>」（Task 5 Step 1）。先把这个 chip 的版面位置摆出来，占位文案固定，
-    // 等以后哪个任务确实需要在工具栏里动态显示方案名，再补一个 setSolutionName 之类的公开方法
+    // 20260907 ZJH 方案名 chip：简报 Step 3 版面元素之一。Task 4 当时只把版面位置摆出来、没给 setter
+    // （Produces 接口与 Task 5 消费清单都没列），一直显示占位文案。
+    // 20260907 ZJH 终审 m（注释订正）：这段原文还写着"等以后哪个任务确实需要……再补一个 setSolutionName 之类的
+    // 公开方法"，但修复轮 1（M3）已经把 setSolutionName 补上了（见上方公开区），EditorWindow 构造时就会调它。
+    // 与代码脱节的旧措辞在此订正：本 chip 现在由 setSolutionName 填写，占位文案只在没人调过它时才看得到
     QLabel*      m_pSolutionChip = nullptr;
     QComboBox*   m_pStations     = nullptr;
     // 20260907 ZJH 外部（EditorWindow）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的

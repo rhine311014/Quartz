@@ -17,6 +17,12 @@ namespace quartz::ui {
 // 不出现在任何公开头文件里，此处仅前置声明供 m_pTree 成员指针使用
 class ToolBoxTree;
 
+// 20260907 ZJH 终审 m：本类**故意**不订阅 Theme::changed。树里唯一按主题取色的东西是二级项的类别圆点
+// （dotIcon(ToolCatalog::categoryColor(...))），而 Theme.cpp:44-49（深）与 :71-76（浅）里那六个 colorNode*
+// 令牌两套主题写的是同一批字面量——深浅切换时圆点颜色根本不变，订阅了也是白重建一次树，还会顺带把用户
+// 展开/折叠的类别状态与搜索框的过滤结果一并打回原形。**哪天把两套 colorNode* 改成不同值，本类必须补上
+// Theme::changed 订阅并在槽里 rebuildTree()**，否则工具箱会一直停在切换前那套配色上（同 RailBar/FlowCanvas
+// 已有的 repaintTheme() 做法）
 class ToolBox : public QWidget {
     Q_OBJECT
 public:

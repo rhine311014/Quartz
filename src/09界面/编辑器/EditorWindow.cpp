@@ -147,11 +147,27 @@ void EditorWindow::setSoftTrigger(SoftTriggerFn fn) {
 }
 
 void EditorWindow::openStation(const QString& strStation, const QString& strNode) {
+    // 20260907 ZJH 终审 I1：与 closeEvent 首句同款闸，理由也同。ROI 编辑期被从运行画面重新打开时，下面
+    // loadStation 会解冻、清预览并 redraw，而 HalconView::clear() 不 detach drawing object——界面会停在
+    // 「手柄看不见、下拉打不开、画布点不动」的半残状态。先按"取消"收掉，onRoiEditCancelled 会把界面
+    // （画布锁、冻结、按钮、分割器份额）全部复原。放在函数最前面：下面每一条 return 分支都可能顺带 show()
+    // 把窗口摆到用户面前，任何一条走出去时都不该留着一把没解开的选中锁
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
     // 20260907 ZJH 修复轮 1（M2）：只有本机执行的工位才在工具栏的工位表里，也才谈得上"应用到运行"与"试跑"。
     // 运行画面把一个从机工位（strExecutor=="slave:xxx"）传进来时不能硬载——载了下拉对不上、应用与试跑
     // 全都会失败，用户看到的是一连串没头没尾的报错。当场说清楚，窗口照常显示（他按了「编辑流程」）
-    if (!isLocalStation(strStation)) {
+    // 20260907 ZJH 终审 I1 追加空工位名短路：运行画面还没选中任何工位时传进来的是空串，它当然不 local，
+    // 原判据会弹一句主语是空串的「工位「」不在本机执行」。空串不是"从机工位"，只是"没指定"，不该报错
+    if (!strStation.isEmpty() && !isLocalStation(strStation)) {
         m_pToolBar->setHint(QStringLiteral("工位 %1 不在本机执行，无法编辑").arg(strStation), true);
+        show();
+        raise();
+        activateWindow();
+        return;
+    }
+    // 20260907 ZJH 终审 I1：空工位名只把窗口摆出来，保持它当前载着的工位不动——用户按「编辑流程」的意图是
+    // "打开编辑器"，没有指定要编哪个工位，下面那些 loadStation/selectNode 都无从谈起
+    if (strStation.isEmpty()) {
         show();
         raise();
         activateWindow();
@@ -184,8 +200,14 @@ void EditorWindow::openStation(const QString& strStation, const QString& strNode
     }
     // 20260907 ZJH 带节点打开：先把属性面板与预览指过去（未应用的节点由 showNodeIfApplied 给提示），
     // 再让画布把对应卡片选中。修复轮 1（I3）之前只做了前半句，画布上没有任何卡片高亮，右栏说的是一个
-    // 节点、画面上却看不出是哪个，两处对不上。selectNode 找不到该节点时只清选中——而"找不到"恰好等价于
-    // "它还没应用到画布上"，那一支 showNodeIfApplied 本来也没显示任何东西，两者不会打架
+    // 节点、画面上却看不出是哪个，两处对不上。
+    // 20260907 ZJH 终审 m（注释订正）：这段原文说"『画布上找不到』恰好等价于『它还没应用到画布上』，
+    // showNodeIfApplied 那一支本来也没显示任何东西，两者不会打架"——这句只对一半。两者判据不同：
+    // showNodeIfApplied 查的是**方案**（m_solution 的 flow），selectNode 查的是**草稿**（画布上的卡片）。
+    // 「节点还在方案里、但用户在草稿里已经把它删了、还没应用」这一种，方案查得到 ⇒ 面板正常显示它的参数，
+    // 画布查不到 ⇒ 选中被清空。实际行为就是：右栏显示着一个画布上已经没有卡片的节点，直到用户应用为止。
+    // 这不是缺陷（面板显示的确实是当前正在运行的那份参数，改它走的也是既有热更新链），但它与原注释所说的
+    // "不会打架"不是一回事，如实记在这里，免得下一个读代码的人按旧措辞去推断
     if (!strNode.isEmpty()) {
         showNodeIfApplied(strNode);
         m_pCanvas->selectNode(strNode);
@@ -336,7 +358,10 @@ void EditorWindow::noticeRebuildPending(bool bLeavingStation) {
     // 20260907 ZJH 修复轮 1（I5）：这里**不能**用三选一。三选一的「丢弃」承诺"退回已应用的那一份"，而此刻
     // 草稿与方案本来就一模一样，丢无可丢、方案照样会落盘——那是一句做不到的承诺。只陈述事实：方案会存，
     // 运行还没跟上，下次进来再点一次
-    QMessageBox::information(this, QStringLiteral("Quartz"),
+    // 20260907 ZJH 终审 m3：父窗口按"编辑器此刻是不是还看得见"来定。本方法也会被 closeEvent 调到——那一刻
+    // 窗口正在隐去，拿一个即将不可见的窗口当父，弹框会跟着它一起被藏在别的窗口后面，用户看不见却又被模态
+    // 挡住。不可见时传 nullptr，让它作为顶层窗口摆到最前面
+    QMessageBox::information(isVisible() ? this : nullptr, QStringLiteral("Quartz"),
                              QStringLiteral("运行尚未按新方案重建，方案会照常保存；下次打开编辑器可再点「应用到运行」。"));
     if (bLeavingStation) {
         m_bRebuildPending = false;
@@ -363,7 +388,12 @@ void EditorWindow::retryRebuild() {
     m_bRebuildPending = false;
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
-    m_pToolBar->setHint(QStringLiteral("已应用"), false);
+    // 20260907 ZJH 终审 m2：重建成功之后同样补一次面板刷新——本方法是"上一轮 replaceFlow 成功、只欠重建"
+    // 那条路径的收尾，方案里早就有新节点了，属性面板不该还停在应用之前的空状态。两行与 applyTopology
+    // 成功路径逐字相同（含 selectedNode() 为空时退到 m_strPreviewNode 的 I4 保底），排在写 hint 之前
+    const QString strSelected = m_pCanvas->selectedNode();
+    showNodeIfApplied(strSelected.isEmpty() ? m_strPreviewNode : strSelected);
+    m_pToolBar->setHint(QStringLiteral("已应用并重建"), false);   // 20260907 ZJH 终审 I2：本方法只在真重建成功时走到这里，措辞与 applyTopology 的同款分支一致
     emit topologyApplied(m_strStation);
 }
 
@@ -387,7 +417,14 @@ bool EditorWindow::applyTopology() {
     // 拓扑"（main.cpp 里的 stopAll → build → startAll），它失败不代表方案没变——文案必须把这个半成功状态
     // 说清楚，否则用户会以为"应用失败 = 什么都没发生"，转头关窗时那份改动却已经被存盘写进文件了
     // ------------------------------------------------------------------------
-    if (m_fnApplyTopology) {
+    // 20260907 ZJH 终审 I2（Ruling 20）：只挪了几个卡片位置的草稿不该换来一次停机重装（几百毫秒无帧、
+    // 相机重开、模型重载）。坐标不参与运行，上面的 replaceFlow 已经把新坐标写进方案（关窗照常存盘），
+    // 运行侧无事可跟。structureDirty() 比较的是"除坐标之外的一切"，见 FlowCanvasModel::structureDirty。
+    // 或上 m_bRebuildPending：上一轮应用在重建这一步失败过、运行至今还停在旧拓扑上，那笔债跟这次草稿动没动
+    // 结构无关，必须还——否则下面第 429 行会把标志清成假，运行永远停在旧拓扑而按钮不再亮着提醒
+    const bool bNeedRebuild = m_model.structureDirty() || m_bRebuildPending;
+    bool bRebuilt = false;   // 20260907 ZJH 本次是否真的重建过运行，只用来决定最后那句提示的措辞
+    if (m_fnApplyTopology && bNeedRebuild) {
         // 20260907 ZJH 先摆一句"正在应用"：stopAll → build → startAll 可能要好几百毫秒（相机重开、模型重建），
         // 这段时间界面是卡住的（同步调用），没有这一句用户只看到点了按钮却毫无反应
         m_pToolBar->setHint(QStringLiteral("正在应用…"), false);
@@ -395,7 +432,6 @@ bool EditorWindow::applyTopology() {
         if (!m_fnApplyTopology(m_strStation, &strApplyErr)) {
             const QString strMsg = QStringLiteral("方案已更新，运行重建失败：%1").arg(strApplyErr);
             QMessageBox::warning(this, QStringLiteral("Quartz"), strMsg);
-            m_pToolBar->setHint(strMsg, true);
             // 20260907 ZJH 修复轮 1（I5 / Ruling 15）：这里**必须** markApplied。草稿与方案此刻确实一致了，
             // 把 dirty() 硬留成真去充当"还有事没做完"的提示，会让 askDraft 的「丢弃」变成一句假话——丢弃后
             // 草稿内容与方案完全相同，什么都退不掉，方案还是会照常落盘。改成：如实记 markApplied，另用
@@ -404,8 +440,16 @@ bool EditorWindow::applyTopology() {
             m_model.markApplied();
             m_bRebuildPending = true;
             refreshApplyPending();
+            // 20260907 ZJH 终审 m2：这条失败路径上 replaceFlow 已经成功、新节点已经进了方案，属性面板
+            // 该能显示它了——与下面成功路径同样的两行，理由也同（免得出现"应用了、面板还是空的、得再点
+            // 一次节点"）。排在写 hint 之前：showNodeIfApplied 内部也可能写提示区，紧跟其后那句失败提示
+            // 才是最终结论，顺序不能反过来
+            const QString strSelectedOnFail = m_pCanvas->selectedNode();
+            showNodeIfApplied(strSelectedOnFail.isEmpty() ? m_strPreviewNode : strSelectedOnFail);
+            m_pToolBar->setHint(strMsg, true);
             return false;
         }
+        bRebuilt = true;   // 20260907 ZJH 终审 I2：走到这里说明真的停机重装过一次，最后那句提示要说"并重建"
     }
     // 20260907 ZJH 没注入回调（无头 / 冒烟 / 单元测试）时只做 replaceFlow：方案改了就算应用成功，
     // 本来就没有"运行"这一侧要跟上
@@ -422,7 +466,13 @@ bool EditorWindow::applyTopology() {
     // 直接传下去会把面板与预览一起清掉——退到 m_strPreviewNode（右栏此刻正看着的那个节点）
     const QString strSelected = m_pCanvas->selectedNode();
     showNodeIfApplied(strSelected.isEmpty() ? m_strPreviewNode : strSelected);
-    m_pToolBar->setHint(QStringLiteral("已应用"), false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
+    // 20260907 ZJH 终审 I2：三种结局各自的措辞——真停机重装过说"已应用并重建"；只挪了版面、运行没动过说
+    // "已应用（仅版面）"（用户看到没有那几百毫秒的卡顿，得知道这是设计如此，不是应用没生效）；结构确实变了
+    // 但根本没注入回调（无头 / 冒烟 / 单元测试）时保持原来那句"已应用"，因为这一路本就没有"运行"这一侧
+    const QString strDone = bRebuilt      ? QStringLiteral("已应用并重建")
+                          : bNeedRebuild  ? QStringLiteral("已应用")
+                                          : QStringLiteral("已应用（仅版面）");
+    m_pToolBar->setHint(strDone, false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
     emit topologyApplied(m_strStation);
     return true;
 }
@@ -766,8 +816,13 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
             return;
         }
         if (choice == DraftChoice::Apply) {
-            // 20260907 ZJH 应用失败不关窗：草稿此刻还在，关掉（= 隐藏）会让用户以为改动已经处理完了，
-            // 下次打开才发现按钮还高亮着。失败原因 applyTopology 已经弹过框
+            // 20260907 ZJH 应用失败不关窗：关掉（= 隐藏）会让用户以为改动已经处理完了，下次打开才发现
+            // 按钮还高亮着。失败原因 applyTopology 已经弹过框。
+            // 20260907 ZJH 终审 m（注释订正）：原文写的是"草稿此刻还在"，那是修复轮 1（I5）之前的事实。
+            // 现在失败分两种：① 校验/replaceFlow 就没过——方案一字未动、草稿确实还在（dirty 仍为真）；
+            // ② replaceFlow 成功、只是运行重建失败——applyTopology 那一支**已经** markApplied，草稿与方案
+            // 一致（dirty 为假），留下的是 m_bRebuildPending 这个"运行还没跟上"的另一个事实。两种情形下
+            // 「不关窗」的理由都成立，但成立的原因不同，不能再笼统说成"草稿还在"
             if (!applyTopology()) {
                 pEvent->ignore();
                 return;

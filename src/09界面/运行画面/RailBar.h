@@ -27,6 +27,11 @@ public:
     void setNodeNames(const QString& strStation, const QStringList& lstNodes);
     QString currentStation() const { return m_strStation; }
     QString currentNode() const { return m_strNode; }
+    // 20260907 ZJH 终审 F2：把"当前选中节点"清成无——流程被整段替换之后，原来选中的那个节点很可能已经不在
+    // 新拓扑里了，m_strNode 若还留着它，窄栏的选中态与右栏的过滤器都会卡在一个不存在的名字上。不发
+    // nodeSelected 信号：调用方（RunWindow::onFlowChanged）自己紧接着就在清右栏四处，再收一条自己触发的
+    // 信号只会绕一圈做同样的事
+    void clearCurrentNode();
     // 20260904 ZJH 终审 C3(b)：锁住选中态。ROI 在图上编辑期间，用户点窄栏另一行会让「确定」把框提交到别的
     // 节点（同名键场景下还能通过校验，静默毁配方）；锁上之后本类把选中行原地退回去、不改 m_strStation/
     // m_strNode、不发 stationSelected/nodeSelected，只发一条 selectionRefused 让窗口去解释原因

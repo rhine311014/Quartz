@@ -99,3 +99,31 @@ TEST_CASE("FlowCanvasModel: setNodeParams 逐键写入草稿，节点不存在�
     CHECK_FALSE(m.setNodeParams(QStringLiteral("根本没有这个节点"), src));
     CHECK_FALSE(m.dirty());                // 拒绝路径：草稿一字未改
 }
+
+// 20260907 ZJH 终审 I2：坐标不参与运行，仅位置不同的草稿不该触发一次停机重装。structureDirty() 比较的是
+// "除坐标之外的一切"——EditorWindow::applyTopology 据此决定要不要调 fnApplyTopology。这条用例钉住
+// dirty()/structureDirty() 在"只挪位置"与"真改结构"两种情形下的分歧
+TEST_CASE("FlowCanvasModel: structureDirty 只看结构——移动节点不算，增删节点算") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString strA = m.addNode(QStringLiteral("Gray"), QStringLiteral("灰度"), 10, 20);
+    m.markApplied();
+    REQUIRE_FALSE(m.dirty());
+    REQUIRE_FALSE(m.structureDirty());     // 刚记基线：两者都干净
+
+    m.moveNode(strA, 300, 400);
+    CHECK(m.dirty());                      // 坐标变了，整份 JSON 确实与基线不同
+    CHECK_FALSE(m.structureDirty());       // 关键断言：只挪了位置，结构一字未改，不该触发停机重建
+    CHECK(m.flow().node(strA)->dPosX == doctest::Approx(300));   // 新坐标确实进了草稿（后续会随 replaceFlow 落进方案）
+
+    m.addNode(QStringLiteral("Judge"), QStringLiteral("判定"), 500, 600);
+    CHECK(m.dirty());
+    CHECK(m.structureDirty());             // 多了一个节点：结构变了，必须重建
+
+    m.markApplied();                       // 把"移动 + 新增"一起设成新基线
+    CHECK_FALSE(m.dirty());
+    CHECK_FALSE(m.structureDirty());       // 基线两侧都过 stripPos，不会因为基线带坐标而恒不相等
+
+    REQUIRE(m.removeNode(strA));
+    CHECK(m.structureDirty());             // 删节点同样是结构变化
+}

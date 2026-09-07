@@ -17,6 +17,9 @@ public:
     explicit DisplayThrottle(int nPeriodMs = 100, QObject* pParent = nullptr);
     void setPeriodMs(int nPeriodMs) { m_nPeriodMs = nPeriodMs < 10 ? 10 : nPeriodMs; }
     void flushNow();   // 20260903 ZJH 有脏工位就立刻刷（测试与「冻结解除」用）
+    // 20260907 ZJH 终审 F1：拓扑替换那一刻丢掉这个工位排队待刷的旧记录。只清 latest 与脏标记，绝不清
+    // counters（产量/OK/NG 是跨拓扑的累计量），也绝不 remove 整个 slot——理由见 .cpp 实现处的长注释
+    void dropStation(const QString& strStation);
 public slots:
     void onRecord(const quartz::ui::RecordView& view);
 signals:

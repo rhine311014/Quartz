@@ -220,6 +220,12 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 选中了这个工位刚被删掉的那个节点，两个过滤器会一直卡在一个不存在的节点名上——重新开始出数据后过滤结果
     // 永远是空，界面看起来像"卡住了"，用户还得先点别的节点再点回来才能碰巧复位。onStationSelected 切工位时
     // 就是这么做的（同一文件、同一份两行代码），这里同理需要，不清掉的话是本任务会引入的一个新缺陷
+    // 20260907 ZJH 终审 F2：连窄栏自己记着的"当前选中节点"也要一并清掉。上面 setNodeNames 已经把节点列表
+    // 按新拓扑整批重建，但 RailBar::m_strNode 不在它的职责内（该方法注释原文："m_strNode 是否清空由调用方
+    // 负责"）——不清的话它会一直指着一个可能已经被删掉的节点名，用户下次点回那一行时 currentRowChanged 的
+    // 去重逻辑会认为"没变"而不发信号，右栏再也刷不出来。必须排在下面两条 setNodeFilter 之前概念上属同一件事：
+    // 三处记着的都是"我们此刻在看哪个节点"，要清就一起清
+    m_pRail->clearCurrentNode();
     m_pView->setNodeFilter(QString());
     m_pChecks->setNodeFilter(QString());
     m_pView->clear();
@@ -272,7 +278,20 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 20260904 ZJH 节点级明细只喂给"当前选中工位"：RailBar 只有一份 m_pNodes，推非当前工位的数据进去也白推
     // （下次真选中它时 onStationSelected 会重新播种），latest.pDisplay 判空防那种"只带计数不带显示包"的记录
     if (strStation == m_pRail->currentStation() && latest.pDisplay) {
-        m_pRail->setNodes(strStation, latest.pDisplay->nodes);
+        // 20260907 ZJH 终审 F1 纵深防御（第二道闸）：节流器那一侧已经在 replaceFlow 那一刻 dropStation 过
+        // （main.cpp 的 setFlowChanged 接线），这里再核一次"这一条记录里的节点名，方案的新流程还认不认"。
+        // 认不到就只更新计数、不喂 setNodes——RailBar 的合并模型见到陌生名字会新建一行灰"未跑"，那就是鬼影行。
+        // 会走到这里的是「dropStation 之后、装配器重启之前，旧拓扑的工位线程又发布了一条记录」这条窄缝：
+        // EditorWindow::applyTopology 是先 replaceFlow（触发 dropStation）后 fnApplyTopology（才 stopAll），
+        // 中间这几百毫秒里旧线程仍在跑，第一道闸挡不住它之后新产生的记录
+        const vision::StationDef* pStation = m_solution.station(strStation);
+        bool bAllKnown = pStation != nullptr;   // 查不到工位（方案里已删掉它）同样按"不认得"处理，不喂节点
+        if (pStation) {
+            for (const vision::NodeBrief& brief : latest.pDisplay->nodes) {
+                if (!pStation->flow.node(brief.strNode)) { bAllKnown = false; break; }   // 一个陌生名字就够判定整条记录过期
+            }
+        }
+        if (bAllKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);
     }
 
     // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中

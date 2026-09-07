@@ -51,6 +51,10 @@ TEST_CASE("QSS 生成包含全部关键颜色且深浅不同") {
     CHECK(strDark.contains(QStringLiteral("QPushButton")));
     CHECK(strDark.contains(QStringLiteral("QTableWidget")));
     CHECK(strDark.contains(QStringLiteral("QTreeWidget")));
+    // 20260907 ZJH 终审 Ruling 23：交替行底色必须真的出现在 QSS 里。只设 QPalette::AlternateBase 不够——
+    // 被样式表接管 background-color 的表不会回落到调色板，浅色主题下隔行底色会变近黑、文字读不出来。
+    // 钉住这条属性存在，防止以后重排 QSS 段落时把它整行删掉又没人发现（回归只在肉眼截图上才看得见）
+    CHECK(strDark.contains(QStringLiteral("alternate-background-color")));
 }
 
 TEST_CASE("主题名往返与非法名") {

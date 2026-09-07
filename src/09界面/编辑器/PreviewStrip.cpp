@@ -9,6 +9,7 @@
 #include <QSignalBlocker>
 #include <QStringList>
 #include <QVBoxLayout>
+#include <QVector>   // 20260907 ZJH 终审 m：showRecord 里直接构造 QVector<abi::CheckItem>{}，原来靠别的头文件间接带进来
 
 namespace quartz::ui {
 
@@ -22,6 +23,10 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pTopLayout->setContentsMargins(0, 0, 0, 0);
 
     m_pTitle = new QLabel(this);
+    // 20260907 ZJH 终审 m5：标题文字里带工位名与节点名，两者都来自方案配置、不完全可控，理由与下面 :59-61
+    // 那句摘要标签的既有防御逐字相同——防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML 标签，
+    // 轻则名字被吞掉一段，重则把配方里的一串文本当富文本渲染
+    m_pTitle->setTextFormat(Qt::PlainText);
     pTopLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
     pTopLayout->addStretch(1);
 

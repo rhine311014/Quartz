@@ -309,6 +309,16 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     }
 }
 
+void RailBar::clearCurrentNode() {
+    // 20260907 ZJH 终审 F2：只清"当前选中节点"这一件事，不动工位选中、不动列表内容、不发信号。
+    // QSignalBlocker 挡住 clearSelection() 触发的 currentRowChanged——那个 lambda 会把这次程序化清空
+    // 当成"用户点了一下"再发一条 nodeSelected 出去，而本方法的契约就是不发信号（头文件声明处注释）
+    m_strNode.clear();
+    const QSignalBlocker blocker(m_pNodes);
+    m_pNodes->clearSelection();
+    m_pNodes->setCurrentRow(-1);   // clearSelection() 只去掉高亮，currentItem 仍指着原来那一行，一并归零态
+}
+
 void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNodes) {
     // 20260904 ZJH 只接受当前选中工位的数据，理由同 setNodes：非当前工位此刻没人看这份窄栏，填了也白填
     if (strStation != m_strStation) return;

@@ -260,7 +260,15 @@ int main(int argc, char* argv[]) {
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
     // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
     // setApplyTopology 那个回调），onFlowChanged 只依赖 solution 本身，不依赖装配器这一步有没有做完
-    solution.setFlowChanged([&window](const QString& strStation) { window.onFlowChanged(strStation); });
+    // 20260907 ZJH 终审 F1（鬼影行）：节流器排在窗口前面先丢一次。replaceFlow 那一刻，节流器里很可能正压着
+    // 这个工位一条按旧拓扑产生、还没到刷新周期的记录；不丢掉的话它会在 onFlowChanged 刚把左栏按新拓扑重播种
+    // 之后被刷出去，RailBar::setNodes 的合并模型会为其中已删除的节点名新建灰行（鬼影）。dropStation 只清
+    // latest 与脏标记、不动 counters，累计产量跨拓扑继续（见 DisplayThrottle.cpp 该函数注释）。
+    // throttle 声明在 :169，早于 solution，逆序析构时 solution 先死、回调随之作废，捕获引用安全
+    solution.setFlowChanged([&throttle, &window](const QString& strStation) {
+        throttle.dropStation(strStation);
+        window.onFlowChanged(strStation);
+    });
 
     if (!assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
@@ -278,7 +286,17 @@ int main(int argc, char* argv[]) {
     // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
     // 记录来才纠正过来
     window.setRunControl(
-        [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); },
+        [&assembler](QString* pErrStart) {
+            // 20260907 ZJH 终审 I3：「应用到运行」的 build() 失败会清空装配容器（resetContainers），而
+            // startAll() 在空容器上恒返回真并置 m_bStarted——一个工位都没有，那个"挨个启动"的循环体一次
+            // 都不进，按钮从此显示「运行中」却一帧不来，操作员会以为是相机坏了。先拦住，把真正的处置方式
+            // 说出来（回编辑器修好重建失败的原因再应用一次），而不是让界面装作已经跑起来了
+            if (assembler.stationNames().isEmpty()) {
+                if (pErrStart) *pErrStart = QStringLiteral("方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用");
+                return false;
+            }
+            return assembler.startAll(pErrStart);
+        },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
         [&assembler](QString*) { assembler.stopAll(); return true; },

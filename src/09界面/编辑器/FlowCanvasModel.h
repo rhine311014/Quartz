@@ -3,6 +3,9 @@
 // 缺省参数填充、成环检测、自动布局、脏检查），不依赖 QGraphicsScene/QWidget 任何绘制设施，可在 QCoreApplication
 // 下离屏单元测试。场景层 FlowCanvas（Task 3）拿本类当唯一数据源，每次用户操作（拖入/连线/拖动/改名/删除）
 // 都转调本类对应方法，再按返回结果决定要不要真的改场景图形——接口签名是与 Task 3 的契约，不能改
+// 20260907 ZJH 终审 m 线程约定：本类**只在界面主线程使用**，内部不加任何锁。唯一的持有者是 EditorWindow
+// （画布、工具栏、属性面板都在主线程里对着它读写），运行侧那条链（StationRunner/DisplayThrottle）拿到的是
+// Solution::replaceFlow 之后各自的快照，从不碰这个对象。谁哪天想从工位线程读它，必须先自己加同步
 #include "Flow.h"
 #include "ToolRegistry.h"
 #include <QJsonObject>
@@ -19,6 +22,10 @@ public:
     void load(const vision::Flow& flow, const vision::ToolRegistry& registry);
     const vision::Flow& flow() const;   // 当前草稿（只读）
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
+    // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
+    // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
+    // （EditorWindow::applyTopology）据此决定要不要调 fnApplyTopology；坐标本身仍随 replaceFlow 进方案、关窗存盘
+    bool structureDirty() const;
     void markApplied();                 // 应用成功后把当前草稿的 toJson() 设为新基线
     // 20260907 ZJH 返回去重后的真实节点名：名字取 strDisplay，已被占用则依次尝试追加 " 2"/" 3"…直到唯一；
     // 参数按 ToolRegistry::paramSpecs(strType) 逐条填入缺省值（varDefault），Button 类型不是参数、跳过

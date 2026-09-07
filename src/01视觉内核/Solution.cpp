@@ -117,13 +117,13 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
 }
 
 bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr) {
-    StationDef* pDef = station(strStation);   // 未知工位：不是编辑器正常能走到的路径，拒绝并说明
+    StationDef* pDef = station(strStation);   // 20260907 ZJH 未知工位：不是编辑器正常能走到的路径，拒绝并说明
     if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
     // 20260907 ZJH 先校验后替换：validate 失败时 pDef->flow 一个字节都没动，调用方可以放心继续编辑草稿
     if (!Flow::validate(flow, &registry, pErr)) return false;
     pDef->flow = flow;
     m_bDirty = true;
-    if (m_flowChanged) m_flowChanged(strStation);   // 回调在调用线程同步执行（界面线程）
+    if (m_flowChanged) m_flowChanged(strStation);   // 20260907 ZJH 回调在调用线程同步执行（界面线程）
     return true;
 }
 

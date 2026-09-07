@@ -85,7 +85,7 @@ void ToolBox::rebuildTree() {
     // （ToolCategory 全部枚举值加起来 7 个），线性扫描足够快，不必为此建索引（同 ToolCatalog::info() 的既有取舍）
     QVector<QPair<ToolCategory, QTreeWidgetItem*>> vecCategoryItems;
     const ThemeTokens& tokens = Theme::instance().tokens();
-    const qreal dpr = m_pTree->devicePixelRatioF();
+    const qreal dDpr = m_pTree->devicePixelRatioF();   // 20260907 ZJH 终审 m：局部量补 d 前缀（double/qreal），与全项目命名规范一致
 
     for (const ToolInfo& info : ToolCatalog::all()) {
         if (info.bHiddenByDefault && !m_bShowHidden) continue;   // Template 等缺省隐藏项
@@ -103,7 +103,7 @@ void ToolBox::rebuildTree() {
         }
 
         auto* pToolItem = new QTreeWidgetItem(pCategoryItem);
-        pToolItem->setIcon(0, dotIcon(ToolCatalog::categoryColor(info.category, tokens), dpr));
+        pToolItem->setIcon(0, dotIcon(ToolCatalog::categoryColor(info.category, tokens), dDpr));
         pToolItem->setText(0, info.strDisplay);
         pToolItem->setData(0, Qt::UserRole, info.strType);   // 拖拽负载 + applyFilter 之外，也供以后双击/右键菜单等复用
     }

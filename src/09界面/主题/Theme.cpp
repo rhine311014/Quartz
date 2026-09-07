@@ -129,6 +129,9 @@ void Theme::apply(ThemeKind kind) {
         pal.setColor(QPalette::Window, m_tokens.colorBg);
         pal.setColor(QPalette::WindowText, m_tokens.colorText);
         pal.setColor(QPalette::Base, m_tokens.colorPanel);
+        // 20260907 ZJH 终审 Ruling 23：交替行底色。这一句只管**没被样式表接管**的原生绘制路径；被 QSS 设过
+        // background-color 的那些表（PropertyPanel/StatsPanel 都开了 setAlternatingRowColors）另需 QSS 里的
+        // alternate-background-color，见 buildStyleSheet 的 QTableWidget/QTreeWidget/QListWidget 段。两处取值同源
         pal.setColor(QPalette::AlternateBase, m_tokens.colorBg);
         pal.setColor(QPalette::Text, m_tokens.colorText);
         pal.setColor(QPalette::Button, m_tokens.colorPanel);
@@ -342,6 +345,13 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  color: %2;"
         "  border: 1px solid %3;"
         "  gridline-color: %3;"
+        // 20260907 ZJH 终审 Ruling 23（U1-a 遗留）：交替行底色必须在 QSS 里显式给出。上面 apply() 里那句
+        // pal.setColor(QPalette::AlternateBase, colorBg) 只管原生绘制路径——一旦某个 QAbstractItemView 被
+        // 样式表接管了 background-color，Qt 的 QSS 引擎就不再回落到调色板的 AlternateBase，而是用它自己的
+        // 缺省值（实测浅色主题下是近黑），于是 PropertyPanel/StatsPanel 开了 setAlternatingRowColors(true)
+        // 的那些表，隔行底色发黑、深色文字压在上面完全读不出来（深色主题因为底本来就深，看不出问题）。
+        // 取 colorBg（%7）与调色板那一句同源同值，深浅两套都是"比面板底稍微区分一档"的那个令牌
+        "  alternate-background-color: %7;"
         "}"
         // 20260907 ZJH T5 终审 I1 双保险：QPalette::HighlightedText 只覆盖原生绘制路径，QSS 的
         // color 属性优先级更高——不少这些控件的选中态实际吃的是这条规则而不是 QPalette，两处都要改，
@@ -358,7 +368,8 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  font-weight: bold;"
         "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
-     .arg(t.colorPrimary.name()).arg(t.nSpacingPx / 2).arg(t.colorOnAccent.name());
+     .arg(t.colorPrimary.name()).arg(t.nSpacingPx / 2).arg(t.colorOnAccent.name())
+     .arg(t.colorBg.name());   // 20260907 ZJH 终审 Ruling 23：%7 交替行底色，追加在链尾、已有 %1-%6 序号一个没动
 
     // ---- QScrollBar：细窄、把手用边框色描边、无箭头（add/sub-line 高宽清零 + 背景透明） ----
     str += QStringLiteral(

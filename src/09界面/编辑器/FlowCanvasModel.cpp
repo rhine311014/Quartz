@@ -1,4 +1,5 @@
 #include "FlowCanvasModel.h"
+#include <QJsonArray>   // 20260907 ZJH 终审 I2 的 stripPos() 要遍历 "nodes" 数组，头文件只带了 QJsonObject
 #include <QMap>
 #include <algorithm>
 
@@ -18,15 +19,15 @@ QStringList kahnRemainder(const vision::Flow& flow) {
         mapSucc[n.strName] = QStringList();
     }
     for (const vision::FlowEdge& e : flow.edges) {
-        if (!mapIndegree.contains(e.strFrom) || !mapIndegree.contains(e.strTo)) continue;   // 悬空边不是本函数职责，跳过
+        if (!mapIndegree.contains(e.strFrom) || !mapIndegree.contains(e.strTo)) continue;   // 20260907 ZJH 悬空边不是本函数职责，跳过
         ++mapIndegree[e.strTo];              // 每条边给终点的入度加一
         mapSucc[e.strFrom] << e.strTo;
     }
-    QStringList lstReady;                    // 兼当 BFS 队列：用下标当读指针往后扫，新解锁的节点直接追加到末尾
+    QStringList lstReady;                    // 20260907 ZJH 兼当 BFS 队列：用下标当读指针往后扫，新解锁的节点直接追加到末尾
     for (auto it = mapIndegree.constBegin(); it != mapIndegree.constEnd(); ++it) {
         if (it.value() == 0) lstReady << it.key();   // 入度为 0：暂时没有未处理的前驱，可以第一批摘掉
     }
-    for (int i = 0; i < lstReady.size(); ++i) {       // lstReady 会在循环体内被追加元素，size() 每次都重新求值
+    for (int i = 0; i < lstReady.size(); ++i) {       // 20260907 ZJH lstReady 会在循环体内被追加元素，size() 每次都重新求值
         for (const QString& strNext : mapSucc.value(lstReady[i])) {
             if (--mapIndegree[strNext] == 0) lstReady << strNext;   // 这个后继的最后一个前驱也被摘掉了，轮到它入队
         }
@@ -38,11 +39,26 @@ QStringList kahnRemainder(const vision::Flow& flow) {
     return lstRemain;
 }
 
+// 20260907 ZJH 终审 I2：把一份 Flow::toJson() 的结果去掉每个节点的坐标。坐标不参与运行，仅位置不同的草稿
+// 不该触发停机重建。键名 "pos" 与 Flow.cpp 的 kPos 常量一致（Flow::toJson 把 x/y 包成这个子对象）；这里
+// 不 include Flow.cpp 的匿名常量，就地写字面量，改键名时两处一起改——两边紧邻同一份序列化格式，比引入一个
+// 跨文件的公开常量更不容易长歪
+QJsonObject stripPos(QJsonObject o) {
+    QJsonArray arr = o.value(QStringLiteral("nodes")).toArray();
+    for (qsizetype i = 0; i < arr.size(); ++i) {
+        QJsonObject n = arr[i].toObject();
+        n.remove(QStringLiteral("pos"));   // 只摘坐标，节点的 name/type/params/未知键一律保留参与比较
+        arr[i] = n;
+    }
+    o.insert(QStringLiteral("nodes"), arr);   // 覆盖回去；edges 与 flow 级别的未知键原样参与比较
+    return o;
+}
+
 }   // namespace
 
 void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry& registry) {
     m_flow = flow;          // 20260907 ZJH 值拷贝：编辑器改的是这一份草稿，不会牵动调用方传进来的原始 Flow
-    m_pRegistry = &registry;   // 不持有所有权，只借用来查 paramSpecs()/has()，调用方须保证其生命周期覆盖本对象
+    m_pRegistry = &registry;   // 20260907 ZJH 不持有所有权，只借用来查 paramSpecs()/has()，调用方须保证其生命周期覆盖本对象
     // 20260907 ZJH 判断"所有节点都没坐标"：节点数 < 2 时直接判 false（摆不出"层"的概念，没有自动布局的必要），
     // 否则默认成立，只要发现任意一个节点坐标不是 (0,0) 就推翻它——旧方案里哪怕只有一个节点手动摆过位置，
     // 也不该覆盖用户已经排过的布局
@@ -50,7 +66,7 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     for (const vision::FlowNode& n : m_flow.nodes) {
         if (n.dPosX != 0.0 || n.dPosY != 0.0) { bAllZero = false; break; }
     }
-    if (bAllZero) autoLayout();   // 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
+    if (bAllZero) autoLayout();   // 20260907 ZJH 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
     m_baseline = m_flow.toJson();   // 20260907 ZJH 布局落定之后才记基线：自动布局产生的坐标变化属于"载入整理"，不算用户已经改过草稿
 }
 
@@ -62,6 +78,13 @@ bool FlowCanvasModel::dirty() const {
     // 20260907 ZJH toJson() 深比较：节点/边/参数/坐标全部序列化成 JSON 再逐字段比对，任何一处不同都算脏
     // （已核实 Flow::toJson 把 dPosX/dPosY 写进了 "pos" 字段，moveNode 单独改坐标也会被这里捕捉到）
     return m_flow.toJson() != m_baseline;
+}
+
+bool FlowCanvasModel::structureDirty() const {
+    // 20260907 ZJH 终审 I2：两侧都过一遍 stripPos 再比——基线那一侧也要抠，否则"基线带坐标、当前不带"必然
+    // 恒不相等。语义上 structureDirty() 为真必然 dirty() 也为真（结构变了 JSON 一定变），反之不成立：
+    // 只 moveNode 过的草稿 dirty() 真、structureDirty() 假，这正是本函数存在的意义
+    return stripPos(m_flow.toJson()) != stripPos(m_baseline);
 }
 
 void FlowCanvasModel::markApplied() {
@@ -101,7 +124,9 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     m_flow.nodes.remove(nIdx);    // 删掉节点本体
     // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
     // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
-    for (int i = m_flow.edges.size() - 1; i >= 0; --i) {
+    // 20260907 ZJH 终审 m4：循环变量用 qsizetype 而不是 int——QVector::size() 在 Qt 6 返 qsizetype
+    // （signed long long），用 int 接是一次隐式窄化，与 FlowCanvas.cpp:322 的同款循环保持一致
+    for (qsizetype i = m_flow.edges.size() - 1; i >= 0; --i) {
         if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
     }
     return true;
@@ -149,7 +174,7 @@ bool FlowCanvasModel::connect(const QString& strFrom, const QString& strTo, QStr
     QString strTopoErr;   // 20260907 ZJH 只是占位接走 topoOrder 的错误文案，本函数不使用它（环上节点集合另算，见 kahnRemainder）
     const QStringList lstOrder = vision::Flow::topoOrder(m_flow, &strTopoErr);
     if (lstOrder.size() != m_flow.nodes.size()) {   // 20260907 ZJH 拓扑序凑不齐全部节点：说明加了这条边之后图里出现了环
-        if (pCycleNodes) *pCycleNodes = kahnRemainder(m_flow);   // 调用方要看高亮集合才去算，省一次无谓计算
+        if (pCycleNodes) *pCycleNodes = kahnRemainder(m_flow);   // 20260907 ZJH 调用方要看高亮集合才去算，省一次无谓计算
         m_flow.edges.pop_back();   // 20260907 ZJH 撤回试加的边：调用方看到返回 false 时，草稿必须与调用前完全一致，不留半点痕迹
         if (pErr) *pErr = QStringLiteral("连线会成环");
         return false;
