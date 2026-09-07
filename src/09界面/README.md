@@ -2,7 +2,7 @@
 
 | 子目录 | 放什么 | 切片 |
 |---|---|---|
-| `运行画面/` | 全屏第二窗口：判定大字、检查项清单、改公差、人工复判、换型、看板（S0-b2 空壳与插件面板；S0-b3 工位列表与计数；U1-a Task 4 起重组为五区固定布局——顶栏/工位节点栏/图像/右栏判定与页签/底栏，去悬浮抽屉，主题接线；U1-b 起参数入口/ROI 在图编辑/训练链整体迁到 `编辑器/`，本窗口参数页签固定只读） | S1 |
+| `运行画面/` | 全屏第二窗口：判定大字、检查项清单、改公差、人工复判、换型、看板（S0-b2 空壳与插件面板；S0-b3 工位列表与计数；U1-a Task 4 起重组为五区固定布局——顶栏/工位节点栏/图像/右栏判定与页签/底栏，去悬浮抽屉，主题接线；U1-b 起参数入口/ROI 在图编辑/训练链整体迁到 `编辑器/`，本窗口参数页签固定只读；U1-c 起图像区由单个 `HalconView` 换成 `StationGrid` 多工位网格平铺，顶栏「冻结」单按钮换成「实时/单帧」两段开关 + 「下一帧」逐帧步进） | S1 |
 | `编辑器/` | 独立窗口的 LabVIEW 式节点画布流程编辑器（E1 布局）：拖节点、连线、改参数、在图上画 ROI、训练形状匹配、把新拓扑应用到运行；恢复 U1-a 从运行画面移除的参数编辑入口 / ROI 在图编辑 / 形状匹配训练链 | U1-b |
 | `工位页/` | 工具链列表、属性表（按 ParamSpec 渲染）、带叠加层的图像视图、在图 ROI 编辑 | S1 |
 | `设备页/` | 相机与 PLC 卡片，带真实状态 | S2 / S3 |
@@ -13,16 +13,20 @@
 
 | 运行画面组件 | 放什么 | 切片 |
 |---|---|---|
-| `RunWindow.h/.cpp` | 运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器；U1-b Task 6 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode`，接组合根注入的 `EditorWindow` 联动 | 已落地（S1-b）；U1-a Task 4 五区重组；U1-b Task 6 接编辑器 |
+| `RunWindow.h/.cpp` | 运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器；U1-b Task 6 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode`，接组合根注入的 `EditorWindow` 联动；U1-c Task 3 起 `m_pView`（单个 `HalconView`）换成 `m_pGrid`（`StationGrid`），`onFlushed` 改三段式（全工位喂格 + 选中工位过 `StepGate` 走右栏），新增 `m_stepGate`/`m_stepTimer` 与 N/→ 两个「下一帧」快捷键 | 已落地（S1-b）；U1-a Task 4 五区重组；U1-b Task 6 接编辑器；U1-c Task 3 接网格与步进 |
 | `TriggerModeText.h` | `triggerModeText(TriggerMode)`：触发模式中文映射（连续/硬触发/软触发/通信），从 U1-a 修复波加在 `RunWindow.cpp` 里的映射抽出成头文件，供 `RunWindow` 与 `编辑器/EditorToolBar` 共用 | U1-b Task 4 抽取 |
 | `ViewGeometry.h/.cpp` | 视图几何与 ROI 换算；`overlayColorName` 按主题令牌取色 | 已落地（S1-b）；U1-a Task 4 主题接线 |
-| `HalconView.h/.cpp` | HALCON 窗口承载；图像区底色跟主题令牌 `colorImageBg` | 已落地（S1-b）；U1-a Task 4 主题接线 |
+| `HalconView.h/.cpp` | HALCON 窗口承载；图像区底色跟主题令牌 `colorImageBg`；U1-c Task 2 起 `redraw()` 补 `!isVisible()` 早退（放大态隐藏的格不白画，重新可见时 `showEvent`+`paintEvent` 补齐） | 已落地（S1-b）；U1-a Task 4 主题接线；U1-c Task 2 隐藏格优化 |
+| `GridShape.h/.cpp` | `struct GridShape{int nRows,nCols;}`、纯函数 `gridShape(int nStations)`：工位数→网格行列（1→1×1，2→1×2，3–4→2×2，5–6→2×3，7–9→3×3，>9 封顶 3×3，调用方只铺前 9 个）；QtCore 级，无 Qt 事件循环依赖，`TestGridShape` 覆盖 | U1-c Task 1 |
+| `StepGate.h/.cpp` | 逐帧步进状态机（QtCore 级，可测）：`Mode{Live,Step}` + `setMode`/`arm`/`armed`/`admit`/`timedOut`；实时全放行，单帧默认拦截，`arm` 一次放行恰好一条后回到拦截，1 s 无帧超时回退一次；`TestStepGate` 覆盖 | U1-c Task 1 |
+| `StationTile.h/.cpp` | 多工位网格里的一格：顶部条 22 px（工位名·触发模式·件号·迷你判定块）+ 内嵌 `HalconView`（`HalconView` 是原生 HWND，普通 Qt 子部件叠不上去，选中外框由本类自绘在其外围内缩 2 px 处，点击/双击靠 `eventFilter` 捕获 `HalconView` 的鼠标事件转发）；`clicked`/`doubleClicked` 信号 | U1-c Task 2 |
+| `StationGrid.h/.cpp` | 按 `gridShape` 把 N 个 `StationTile` 排进 `QGridLayout`；`setStations`/`showRecord`/`setVerdict`/`setPartNo`/`setSelected`/`setFrozen`/`clearStation`/`setZoomed`（双击放大只显示选中格，其余 `setVisible(false)` 不 delete）/`view(name)`；`tileClicked`/`tileDoubleClicked`/`overflow` 转发信号，本类不认识 `Solution`/引擎，只管格子怎么摆 | U1-c Task 2 |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyPanel.h/.cpp` | 属性面板（从 S1-b 悬浮属性抽屉抽取）：`setReadOnly(true)` 后只显示不可编辑，运行画面右栏「参数」页签用只读模式，U1-b 流程编辑器复用可编辑模式 | 已落地（U1-a Task 3） |
 | `RailBar.h/.cpp` | 工位节点栏，最小宽 140；颜色跟主题令牌，`Theme::changed` 时重画 | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`）；U1-a Task 4 主题接线 |
 | `VerdictBlock.h/.cpp` | 判定块（右栏顶部，固定高 160）：大字 OK/NG/--，底为判定色时固定白字 | 已落地（U1-a Task 3） |
 | `CheckItemTable.h/.cpp` | 检查项表（右栏「判定」页签）：五列，数据经 `CheckItemRows.h` 格式化 | 已落地（U1-a Task 3） |
-| `TopBar.h/.cpp` | 顶栏（固定高 44）：产品/方案/工位/运行态/相机链路展示 + 启停/冻结/编辑流程/主题四个按钮 | 已落地（U1-a Task 3） |
+| `TopBar.h/.cpp` | 顶栏（固定高 44）：产品/方案/工位/运行态/相机链路展示 + 启停/「实时 \| 单帧」两段互斥开关 + 「下一帧」（缺省隐藏，仅单帧态可见）/编辑流程/主题几个按钮；U1-c Task 3 起旧「冻结」单按钮的 `setFrozen`/`freezeToggled` 已删除，只认 `setViewMode`/`viewModeToggled`+`nextFrameClicked` 这一条线 | 已落地（U1-a Task 3）；U1-c Task 2/3 冻结换实时/单帧+下一帧 |
 | `StatusFooter.h/.cpp` | 底栏（固定高 32）：件号/OK-NG/节拍/丢帧四个计数 chip + 自清提示 | 已落地（U1-a Task 3） |
 | `StatsPanel.h/.cpp` | 统计面板（右栏「统计」页签，U1-a Task 4 起不再悬浮）：两列「项\|值」树，相机/队列/工位/看门狗四组，各挂实例子树；可见（页签在前台）时 1 秒轮询 `RuntimeStats`，相机离线/看门狗告警时整行标红 | 已落地（S2-b）；U1-a Task 4 改嵌页签 |
 

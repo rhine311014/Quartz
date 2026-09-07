@@ -264,3 +264,25 @@ git commit -m "feat(app): 相机池块规则按网格持帧调整，四工位示
 git -c core.quotepath=false add "docs/验收记录-U1c.md" docs/images/u1c-grid-dark.png docs/images/u1c-grid-light.png "src/09界面/README.md" HANDOFF.md DEVLOG.md docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md
 git commit -m "docs(ui): U1-c 验收记录、截图与收尾"
 ```
+
+---
+
+## 执行后记（2026-09-07，T5 回写；整链终审已出结论、修复波尚未落地，仍需控制端后续补最后一行）
+
+| 任务 | 提交 | 评审结论 | 用例数 |
+|---|---|---|---|
+| T1 `gridShape` + `StepGate` 纯逻辑 | `e5e0252` | 通过（0 C / 0 I / 4 M，留终审分诊） | 208 + 1 skip，2701 断言 |
+| T2 `StationTile`/`StationGrid` + 顶栏两段开关 | `1347f56`+`d12357a`（首次）+ `55cf7af`（修复轮 1） | 首轮 opus Needs fixes（0 C / 4 I / 7 M）→ 修复轮 1 全部落地（M3/M5 归 T3）→ opus 复审 Approved | 213 + 1 skip，驱动程序 16 项+截图 |
+| T3 `RunWindow` 接入网格与步进 | `1e0913f` | opus Approved（0 C / 1 I / 7 M，**全部折入整链终审修复波**，不在 T3 本轮修） | 排除并行会话未提交改动后等价 213 + 1 skip，驱动程序 33 项 |
+| T4 相机池块规则 + 四工位示例方案 | `3eb0cfd` | 通过（0 C / 0 I / 1 M：DEVLOG 条目挂在并行会话提交上，记录不改） | 213 + 1 skip（含并行会话新增用例），`grid_demo --frames 80` 工位1/3 pass=20、2/4 pass=0 |
+| T5 本收尾 | 见本次提交（`docs(ui): U1-c 验收记录、截图与收尾`） | 纯文档 + 截图 + 一次性驱动程序（未改动任何 `.cpp`/`.h`/`CMakeLists.txt`），未派单独评审 | 219 + 1 skip，2941 断言（含并行 SM 会话已提交的新增用例，U1-c 自身未新增） |
+| **整链终审** | 评审包 `review-d4750b1..1e0913f-u1cpaths.diff` | **可结项——修复后可（0 C / 5 I / 11 M，含 T3 自身 1I/7M 折算）**；已裁定采纳 12 条修复清单（Ruling 12），**截至本次提交修复波尚未派发/实施** | 详细清单见 `docs/验收记录-U1c.md` §3/§4 |
+
+**与计划的偏差**：
+
+1. **T5 Step 1 驱动程序未按简报字面"链 quartz_ui + SolutionAssembler.cpp"照搬 T3 驱动程序的手法**——T3 自己的驱动程序为了让"下一帧恰好放行一条"这类断言精确成立，选择不起装配器、直接合成 `RecordView` 喂公开槽 `onFlushed`；T5 的七步（尤其步骤⑥"停掉该工位再按下一帧"）需要一个真实可以 `stopAll()` 的 `SolutionAssembler`，因此改照 U1-b T6/T7 报告记录的手法——真实装配器 + `recipes/grid_demo.json` 副本 + 真实 `RunWindow`，`main.cpp` 的 `assembleAndStart` 五步顺序原样照抄。两种手法在各自的任务里都是对的，不是互相矛盾。
+2. **T5 截图从"进程内 `Theme::toggle()`"改成"深浅各起一个独立进程"**——原计划设想深色截完在同一进程里 `toggle()` 切浅色再截一张。驱动程序实测发现两个环境相关的坑（均已用真实 `quartz.exe` 做 A/B 对照排除产品代码缺陷，详见 `docs/验收记录-U1c.md` §6/§7）：① `QProcess` 从 Qt GUI 应用内部起 PowerShell 截图子进程会挂起，改为进程外截图 + 标记文件握手；② 驱动程序经 Bash/Git-Bash(MSYS2) 启动时浅色主题下 `TopBar`/`RailBar` 面板底色不能正确刷新，改经 PowerShell `Start-Process` 启动即可。最终两张截图都在各自干净启动的独立进程里拍摄，`--light` 模式下 `Theme::instance().applyFromSettings()` 在任何控件构造之前就读到目标主题，天然避开了"进程内切换"这条路径本身是否有问题这个问题（该问题因此既未被证实也未被证伪，如实记录为遗留观察）。
+3. **T3 review 的 1 Important / 7 Minor 全部折入了整链终审修复波，没有在 T3 自己的任务里单开一轮修复**——与 U1-b T3 的先例（那次是"C1 UAF 必须马上修，其余等终审"）不同，U1-c 的控制端判断 T3 抓到的这些问题（放大态拉伸、超时空缓存提示、快捷键 enable 状态等）都不是阻断性的（无 Critical），值得攒到一起用一波修复统一处理，避免"评一次、改一次、再评一次"的多轮开销——这与 Ruling 11/12 的决策是一致的。
+4. **整链终审在 T5（本任务）执行期间就已经出结论**，比原计划设想的"五任务全部完成后再终审"提前——控制端判断 T5 只动文档/截图，与终审的代码评审范围（`d4750b1..1e0913f`）不冲突，可以并行（Ruling 11）。这意味着本任务落笔时终审结论已知，但修复波本身仍是**独立于 T5 的后续工作**，`docs/验收记录-U1c.md` §4 只据实转录结论，逐条修法与分诊表留给修复波落地后的收尾任务回填——这一点与 U1-b 当时"T7 与 T5 复审并行，结论未落盘"的情形（表格 T5 那行）类似，都是"文档任务追不上代码评审节奏"时的标准处理方式。
+
+**defer 项去向**：本切片没有产生新的 defer 项——U1-b 遗留 defer 到 U1-c 的完整清单（`docs/验收记录-U1b.md` §6：U1-a 遗留 8 条、工具箱 m1、画布 m6、编辑器 m7、应用级 m11）本切片五个任务均未触及对应文件，原样继续 defer，详见 `docs/验收记录-U1c.md` §6。整链终审修复波里标注 defer 的 M-8（池块基数项）、M-9（热切换契约）留在 U1-c 自己的修复波范围内跟踪，不再上浮成独立的跨切片 defer 项。

@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 22:48 - U1-c T5 收尾：冒烟截图与验收记录
+- **修改文件**: `docs/验收记录-U1c.md`（新增）, `docs/images/u1c-grid-dark.png`（新增）, `docs/images/u1c-grid-light.png`（新增）, `src/09界面/README.md`, `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: U1-c Task 5 收尾，纯文档+截图，未改任何 `.cpp/.h/CMakeLists.txt`（临时驱动程序与根 `CMakeLists.txt` 的临时 `add_subdirectory` 行已随任务结束整个回退/删除）。一次性驱动程序（`.tmp_test/u1c-t5/`，真实 `SolutionAssembler`+`recipes/grid_demo.json` 副本+真实 `RunWindow`，接线手法照 `main.cpp` 的 `assembleAndStart`）覆盖简报七步，33 项断言全 PASS：四工位出图、点格3双向选中、双击放大还原、单帧冻结（`currentFrame()` 指针比对）、下一帧恰好前进一条、停机后 1.6s 超时提示、切工位回实时。深浅两张截图入库 `docs/images/u1c-grid-*.png`（2422×1406，150% DPI 感知），排查中定位并绕过两处与产品代码无关的环境坑（均已用真实 `quartz.exe` 做 A/B 对照排除代码缺陷，详见验收记录 §7）：① `QProcess` 从本驱动程序内部起 PowerShell 截图子进程会在 `SetForegroundWindow` 一组 P/Invoke 之后挂起，改成进程外截图+标记文件握手（`ready_*.flag`/`ack_*.flag`，`QTimer::singleShot` 轮询不阻塞事件循环）；② 驱动程序经 Bash/Git-Bash(MSYS2) 启动时 `--light` 模式下 `TopBar`/`RailBar` 面板底色不能正确应用浅色主题（`Theme::current()` 内部诊断确认已读到 `Light`，但面板底色仍是深色），改用 PowerShell `Start-Process` 启动同一份二进制后完全正常。`docs/验收记录-U1c.md` 照 U1-b 结构写（结果一览/裁定表 Ruling 1-12/评审链/终审/人工验收清单十条（8 ✅ 2 ☐）/遗留/环境备注），**如实记录一项在收尾期间浮现的重要情况**：整链 opus 终审已出结论「可结项——修复后可，0C/5I/11M」（含 T3 自身 1I/7M 折算），控制端已裁定采纳 12 条修复清单（Ruling 12），**但截至本次提交修复波尚未派发实施**——§4 只转录终审结论与清单，详细分诊表与闸门实测留给修复波落地后的收尾任务回填；若修复波改变 UI 外观需重截本次入库的两张图（Ruling 10 预案）。`src/09界面/README.md` 补 `GridShape`/`StepGate`/`StationTile`/`StationGrid` 四个文件表行，`TopBar`/`RunWindow`/`HalconView` 行追加 U1-c 变更说明。计划文档末尾补「执行后记」（五任务提交表+评审结论+用例数、与计划的四处偏差、defer 去向）。`HANDOFF.md` 整体重写：U1-c 五任务完成状态、整链终审结论与修复波待实施的显式标注、下次会话命令级指引（先派修复波→定向复审→视外观变化重截→回填 §4→删台账→结项）；保留「T1 工具库补齐」与「SM 形状匹配升级」两个另一会话专节原样不动。收尾闸门：`cmake --build --preset debug` 全量零警告零错误，`quartz_tests.exe` **219 passed/0 failed/1 skipped，2941 断言全过**（HEAD `b2fcbee`，含并行 SM 会话已提交用例）；无头 `default.json --frames 20 --fps 20` 与 `grid_demo.json --frames 80` 两条複核仍 `pass=20`/`工位1,3 pass=20 工位2,4 pass=0 dropped=0`
+- **关联功能**: U1-c 运行画面多工位网格+实时/单帧步进 Task 5（收尾）
+
 ### 22:47 - SM Task 4 裁定修复——8515 译中文、clip_region 校正
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatchMask.cpp`
 - **修改类型**: 修改
