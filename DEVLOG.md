@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 19:10 - U1-c 实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`
+- **修改类型**: 新增
+- **修改内容**: 五任务：纯逻辑 gridShape/StepGate + 用例、StationTile/StationGrid 与顶栏两段开关、RunWindow 接入网格与步进、池块规则 +2N+1 与四工位示例方案、收尾（驱动程序冒烟七步、深浅截图、验收记录）
+- **关联功能**: U1-c 计划
+
 ### 19:07 - U1-c 设计文档
 - **修改文件**: `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`
 - **修改类型**: 新增
