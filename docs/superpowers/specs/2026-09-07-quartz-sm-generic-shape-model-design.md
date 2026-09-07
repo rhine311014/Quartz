@@ -148,13 +148,13 @@
 | 文件 | 写方 | 读方 | 内容 |
 |---|---|---|---|
 | `<节点>.ref.png` | 编辑器「训练」 | 算子 | 参考图（不变） |
-| `<节点>.gshm` | 算子 `train()` | 算子 `loadModel()` | 通用形状模型（`WriteShapeModel`）。**后缀改 `.gshm`** 以区分经典 `.shm`（§10） |
+| `<节点>.ref.gshm` | 算子 `train()` | 算子 `loadModel()` | 通用形状模型（`WriteShapeModel`）。**后缀改 `.gshm`** 以区分经典 `.shm`（§10）。stem 规则见下方说明（计划期订正：参考图叫 `<节点>.ref.png`，去一层扩展名后 stem 含 `.ref`） |
 | `<节点>.mask.hobj` | 编辑器掩模会话 | 算子 `train()`、「检视」 | 掩模区域（`WriteRegion`），参考图坐标 |
 | `<节点>.clutter.hobj` | 编辑器负区域会话 | 算子 `train()`、「检视」 | 负区域（`WriteRegion`），参考图坐标 |
-| `<节点>.contours.hobj` | 算子 `train()` | 「检视」 | 模型轮廓（第 1 层，`GetShapeModelContours(1)`，`WriteObject`），模型坐标系 |
-| `<节点>.model.json` | 算子 `train()` | 「检视」 | 训练摘要：`refImage / maskFile / clutterFile / roi / domainCentroidRow,Col / originRow,Col / contrastLow,High / minContrast / numLevels / trainedAt / paramDigest` |
+| `<节点>.ref.contours.hobj` | 算子 `train()` | 「检视」 | 模型轮廓（第 1 层，`GetShapeModelContours(1)`，原点设定之后取，`WriteObject`），模型坐标系 |
+| `<节点>.ref.model.json` | 算子 `train()` | 「检视」 | 训练摘要：`refImage / maskFile / clutterFile / roi / domainCentroidRow,Col / originRow,Col / contrastLow,High / minContrast / numLevels / trainedAt / paramDigest` |
 
-`modelFile` 非空时，其去后缀的 stem 作为上表 `.gshm/.contours.hobj/.model.json` 的公共 stem；否则 stem = `refImage` 去后缀。
+`modelFile` 非空时，其去**最后一个**扩展名的 stem 作为上表 `.gshm/.contours.hobj/.model.json` 的公共 stem；否则 stem = `refImage` 去最后一个扩展名（`assets/<工位>/<节点>.ref.png` → `…/<节点>.ref`）。「检视」按同一规则从参数值算 stem，不硬编码文件名。
 
 ### 5.2 训练 `train()`
 

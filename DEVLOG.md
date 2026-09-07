@@ -8,6 +8,12 @@
 - **修改内容**: 新增 `StationTile`（顶部条 22px + 内嵌 HalconView + 选中外框，装 eventFilter 补 HalconView 原生窗口区域的点击/双击转发）与 `StationGrid`（按 `gridShape` 排格、`qDeleteAll` 重建；放大态额外调整行列 stretch 让选中格铺满整个网格区域，不只是隐藏其余格；`overflow` 超 9 个工位只发一次）；`TopBar` 原「冻结」单按钮换成「实时/单帧」`QButtonGroup` 互斥两段 + 「下一帧」（缺省隐藏，复用 QSS `[primary="true"]` 高亮选中段），旧 `setFrozen`/`freezeToggled` 保留并映射到新开关以维持 `RunWindow` 可编译（Task 3 删）；一次性驱动程序 25 项检查全过、两张截图核对布局/外框/判定块配色，12s GUI 冒烟截图核对顶栏「实时｜单帧」渲染正确，全量 208 passed + 1 skipped 不变
 - **关联功能**: U1-c Task 2
 
+### 19:45 - SM 形状匹配升级实施计划
+- **修改文件**: `docs/superpowers/plans/2026-09-07-quartz-sm-generic-shape-model.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 12 个任务的实施计划（P1 算法核心 Task 1–5、P2 掩模与界面 Task 6–9、P3 评测与验收 Task 10–12），含全局约束 14 条、计划期裁定 R1–R10（`.gshm` 后缀、`maxClutter` 缺省 0.1、文档钉死的 V2/V3/V5、结果下标 0 起、轮廓设原点后取、界面测试边界）、共用写法 C1–C3 与逐任务测试代码；spec §5.1 资产表按 stem 规则订正为 `<节点>.ref.gshm / .ref.contours.hobj / .ref.model.json`
+- **关联功能**: 形状匹配算子、编辑器、评测
+
 ### 19:17 - 网格排布与步进纯逻辑
 - **修改文件**: `src/09界面/运行画面/GridShape.h`, `src/09界面/运行画面/GridShape.cpp`, `src/09界面/运行画面/StepGate.h`, `src/09界面/运行画面/StepGate.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestGridShape.cpp`, `src/tests/TestStepGate.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
