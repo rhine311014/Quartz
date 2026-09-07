@@ -1,5 +1,5 @@
 // 20260903 ZJH 形状匹配：合成参考图训练（applyParams 里的唯一重活）→ 平移旋转后的图上找到并给出位姿/基准系；
-// .shm 落盘后第二个实例只靠 modelFile 就能用；无模型 ConfigError；load(save()) 恒等
+// 20260907 ZJH SM Task 3 修复轮 1：模型落盘后缀由 .shm 改为 .gshm——.gshm 落盘后第二个实例只靠 modelFile 就能用；无模型 ConfigError；load(save()) 恒等
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
@@ -74,7 +74,7 @@ struct Rig {
     QVariantList lst(const char* szField) const { return table.scalar(QStringLiteral("形状匹配.") + QLatin1String(szField)); }
 };
 }
-TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 → 第二个实例直接读模型；无模型 ConfigError") {
+TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .gshm 落盘 → 第二个实例直接读模型；无模型 ConfigError") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
     REQUIRE(pTool);
@@ -156,7 +156,9 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     CHECK_FALSE(table.scalar("形状匹配.found")[0].toBool());
     CHECK_FALSE(table.scalar("形状匹配.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("形状匹配.overlay")).isEmpty());
-    // 20260903 ZJH 第二个实例：只给 modelFile 与 ROI（重建 base 用的参考原点），不给 refImage，直接读 .shm
+    // 20260907 ZJH SM Task 3 修复轮 1：第二个实例只给 modelFile 与 modelRoi，不给 refImage，直接读 .gshm——
+    // 重建 base 用的参考原点这次是从 <stem>.model.json 里的训练域重心读回来的（loadModel/readModelJson），
+    // 不是拿 modelRoi 现算；这里的 modelRoi 只用来满足 ParamSpec 校验，取值是否等于训练时的 ROI 不影响 base
     std::unique_ptr<ITool> pOther = registry.create("ShapeMatch");
     ParamSet ps2;
     ps2.set("modelFile", strModel);
@@ -168,6 +170,16 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     CHECK(pOther->run(ctx2) == ToolStatus::Ok);
     CHECK(table.scalar("形状匹配.found")[0].toBool());
     CHECK(table.scalar("形状匹配.angle")[0].toDouble() == doctest::Approx(10.0).epsilon(0.15));
+    // 20260907 ZJH 修复轮 1（评审 Important 1）：loadModel() 是生产路径（每次方案重载都走它），也是本任务改动最大的
+    // 地方——原点从 .model.json 里的训练域重心读回来，不再是 ROI 中心。此前只查 found/angle，即便 readModelJson
+    // 读到 0,0 这套断言也照样绿；补上与第一个实例同款的 base 断言（第一个实例也没有直接断言 row/col 原始字段——
+    // "row"/"col" 字段是模型原点 hom(0,0) 的像位置，不等于 (120,115)；(120,115) 是 base 把参考图点 (100,100)
+    // [相对原点偏移 (0,-10)] 映到当前图的结果，只能靠 base.AffineTransPoint2d 验，钉死加载路径重建的原点是对的
+    const HHomMat2D base2 = table.frameMat("形状匹配.base");
+    double dCol2 = 0;
+    const double dRow2 = base2.AffineTransPoint2d(100.0, 100.0, &dCol2);      // 旋转中心 (100,100) 只平移
+    CHECK(dRow2 == doctest::Approx(120.0).epsilon(0.02));
+    CHECK(dCol2 == doctest::Approx(115.0).epsilon(0.02));
 }
 // 20260904 ZJH 终审 C1 回归：base 的参考原点必须**跟着当前这份模型走**。旧实现里，只改 modelRoi 而不递增 trainRequest 时，
 // applyParams 会把按**旧区域**训出来的 .shm 原样读回来，run() 却拿**新区域**中心当参考原点算 base ——
@@ -418,13 +430,16 @@ TEST_CASE("形状匹配: 只改查找期键不重训但必须生效——minScor
     REQUIRE(pTool);
     const QString strDir = tempDir("search");
     DirGuard guard{strDir};
-    const QString strRef = strDir + QStringLiteral("/ref.png");
+    // 20260907 ZJH 修复轮 1（Minor）：参考图故意起双扩展名 part.ref.png，钉死 C3「只去最后一层扩展名」的规则——
+    // stem 应该是 .../part.ref，资产是 part.ref.gshm，不是把 .ref.png 一起当扩展名去掉变成 part.gshm
+    const QString strRef = strDir + QStringLiteral("/part.ref.png");
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     ParamSet ps;
     ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1); ps.set("minScore", 0.5);
     QString strErr;
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
-    const QFileInfo fi(strDir + QStringLiteral("/ref.gshm"));
+    const QFileInfo fi(strDir + QStringLiteral("/part.ref.gshm"));
+    REQUIRE(fi.exists());
     const QDateTime tTrained = fi.lastModified();
     Rig rig(moved(synthPart(), 3.0, 3.0, 5.0).AddNoiseWhite(40.0));   // 加噪让分数明显低于 0.99
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
@@ -433,7 +448,7 @@ TEST_CASE("形状匹配: 只改查找期键不重训但必须生效——minScor
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK_FALSE(rig.b("found"));
-    CHECK(QFileInfo(strDir + QStringLiteral("/ref.gshm")).lastModified() == tTrained);   // 没重训
+    CHECK(QFileInfo(strDir + QStringLiteral("/part.ref.gshm")).lastModified() == tTrained);   // 没重训
     ps.set("minScore", 0.5);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);

@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaType>
+#include <QtGlobal>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -59,7 +60,9 @@ bool ShapeMatchTool::isLegacyModelFile() const { return m_params.modelFile().end
 QString ShapeMatchTool::assetStem() const {
     const QString strBase = !m_params.modelFile().isEmpty() ? abi::resolveRecipePath(m_params.modelFile()) : abi::resolveRecipePath(m_params.refImage());
     if (strBase.isEmpty()) return QString();
-    const int nSlash = strBase.lastIndexOf(QLatin1Char('/'));
+    // 20260907 ZJH 修复轮 1（Minor）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠路径下把 nSlash 算小，
+    // 反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——用 qMax 兼容两种分隔符
+    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
     const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
@@ -127,7 +130,11 @@ bool ShapeMatchTool::writeModelJson(double dCentRow, double dCentCol, QString* p
     o.insert(QStringLiteral("paramDigest"), QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(build).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex()));
     QFile f(modelJsonPath());
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(f.fileName()); return false; }
-    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    // 20260907 ZJH 修复轮 1（Minor）：磁盘满/权限被收回等情况下 write() 可能只写一部分而不报错（返回值 < 待写字节数），
+    // 不查返回值会把半份 JSON 当成功——之后 loadModel() 再读到的是截断文件，报错会很远、很难查到这里。flush() 逼落盘再确认
+    const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
+    const qint64 nWritten = f.write(ba);
+    if (nWritten != ba.size() || !f.flush()) { if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(f.fileName()); return false; }
     return true;
 }
 bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const {
@@ -146,6 +153,8 @@ bool ShapeMatchTool::train(QString* pErr) {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toStdString().c_str());
         if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();
+        // 20260903 ZJH 偏差：ShapeMatchParams.h 里 Rect1 是命名空间级结构体（quartz::tools::Rect1），不是嵌套在
+        // ShapeMatchParams 里的成员类型，写成 ShapeMatchParams::Rect1 编译不过（C2039）；同一命名空间下直接用 Rect1
         const Rect1 r = m_params.modelRoi();
         HalconCpp::HRegion roi;
         roi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
@@ -211,11 +220,15 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         double dCentRow = 0, dCentCol = 0;
         if (!readModelJson(&dCentRow, &dCentCol, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
         m_model.ReadShapeModel(strModel.toStdString().c_str());
-        m_bClutter = !m_params.clutterFile().isEmpty();
-        if (m_bClutter) {
+        // 20260907 ZJH 修复轮 1（Minor）：m_bClutter 是「这份模型训练时是否带了负区域」的事实位，应该问模型本身（use_clutter），
+        // 不能只从当前 clutterFile 是否非空推断——旧写法在 clutterFile 为空但模型其实带了负区域时会把 m_bClutter 错记成 false，
+        // run() 就会跳过 clutter_score 读取、把它当成 NaN 输出，实际上模型里这个字段是有意义的
+        const HalconCpp::HTuple htUseClutter = m_model.GetGenericShapeModelParam(HalconCpp::HTuple("use_clutter"));
+        m_bClutter = QString::fromUtf8(htUseClutter[0].S().Text()) == QStringLiteral("true");
+        if (!m_params.clutterFile().isEmpty() && !m_bClutter) {
             // 20260907 ZJH V1 兜底（spec §5.4）：读回的模型若没带负区域，宁可重训也不能带着「以为有负区域」的模型跑
-            const HalconCpp::HTuple ht = m_model.GetGenericShapeModelParam(HalconCpp::HTuple("use_clutter"));
-            if (QString::fromUtf8(ht[0].S().Text()) != QStringLiteral("true")) { if (pErr) *pErr = QStringLiteral("模型文件未保存负区域，请重新训练"); return false; }
+            if (pErr) *pErr = QStringLiteral("模型文件未保存负区域，请重新训练");
+            return false;
         }
         setParam(m_model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
         setParam(m_model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
@@ -246,13 +259,16 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         return true;
     }
     if (bBuildInputsChanged) {
+        // 20260907 ZJH 终审 C1 的正题（随 SM Task 3 扩到掩模/负区域/缩放/原点等全部训练期键）：建模输入改了，磁盘上那份模型是按
+        // **旧输入**训的，读回来必错。有参考图就当场重训（属性表拖 ROI/改建模参数的默认路径，用户不必再记得点「训练」）；
+        // 没有参考图就让模型作废，让 run() 明明白白报 ConfigError —— 宁可停线，也绝不能带着一个「像个数」的系统偏移继续判合格
         m_bHasModel = false;
         if (!m_params.refImage().isEmpty()) {
             if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
             return true;
         }
         m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
-        return true;
+        return true;   // 20260904 ZJH 参数本身合法，applyParams 不算失败；不合格的是「当前没有可用模型」这个状态，由 run() 报
     }
     if (!m_bHasModel || bSourceChanged) {
         m_bHasModel = false;
@@ -266,7 +282,14 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         return true;
     }
     // 20260907 ZJH 只改了查找期键：经典 API 每次 find 传参，通用 API 的参数住在模型里，不写进去等于没改
-    applySearchParams();
+    try {
+        applySearchParams();
+    } catch (HalconCpp::HException& e) {
+        // 20260907 ZJH 修复轮 1（Minor）：这条路径不重训、不过 train()/loadModel() 的 try/catch，`SetGenericShapeModelParam`
+        // 本身也可能因为非法取值（如 angle_start>angle_end）抛异常；不接住会直接终止进程，必须转成 applyParams 失败返回
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        return false;
+    }
     return true;
 }
 abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
@@ -293,7 +316,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
-        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hom; };
+        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; };
         QVector<Inst> vec;
         for (Hlong i = 0; i < nCount; ++i) {
             const HalconCpp::HTuple sel(i);   // 裁定 R7：0 起下标
@@ -305,7 +328,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             in.dSc = res.GetGenericShapeModelResult(sel, "scale_column")[0].D();
             in.dScore = res.GetGenericShapeModelResult(sel, "score")[0].D();
             in.dClutter = m_bClutter ? res.GetGenericShapeModelResult(sel, "clutter_score")[0].D() : dNaN;
-            in.hom = HalconCpp::HHomMat2D(res.GetGenericShapeModelResult(sel, "hom_mat_2d"));
+            in.hoHom = HalconCpp::HHomMat2D(res.GetGenericShapeModelResult(sel, "hom_mat_2d"));
             vec.push_back(in);
         }
         // 20260907 ZJH 排序：score 保持 HALCON 顺序（分数降序）；row/col 按位置，stable 保证并列时仍按分数
@@ -314,7 +337,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         const Inst& first = vec.front();
         // 20260907 ZJH base：参考图坐标 → 当前图坐标 = 先把参考图点平移到模型坐标系（原点在 refRow/refCol），再套 HALCON 的 hom_mat_2d（含尺度）
         HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity(); toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
-        const HalconCpp::HHomMat2D base = first.hom.HomMat2dCompose(toModel);
+        const HalconCpp::HHomMat2D base = first.hoHom.HomMat2dCompose(toModel);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
         QVariantList rows, cols, angles, scores, srs, scs;
         for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; }
@@ -344,7 +367,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov;
         for (int i = 0; i < vec.size(); ++i) {
             const abi::OverlayColor color = i == 0 ? (bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
-            ov += contoursToOverlay(m_contours.AffineTransContourXld(vec[i].hom), color);
+            ov += contoursToOverlay(m_contours.AffineTransContourXld(vec[i].hoHom), color);
         }
         ov += originCross(first.dRow, first.dCol, bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng);
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

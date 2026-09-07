@@ -27,9 +27,9 @@ private:
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
     QString assetStem() const;                                            // C3：去掉最后一个扩展名
-    QString modelPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".gshm"); }
-    QString contoursPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".contours.hobj"); }
-    QString modelJsonPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".model.json"); }
+    QString modelPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
+    QString contoursPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
+    QString modelJsonPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
     bool writeModelJson(double dCentRow, double dCentCol, QString* pErr) const;
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const;
     ShapeMatchParams          m_params;
@@ -38,8 +38,13 @@ private:
     bool                      m_bHasModel = false;
     bool                      m_bParamsEverSet = false;
     bool                      m_bClutter = false;   // 当前这份模型训练时带了负区域
+    // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，
+    // 即 HALCON 通用形状模型的模型原点）。run() 的 base 只许用这两个快照，绝不能现算 —— 参数随时可能被属性表改成
+    // 另一个区域/掩模/偏移，而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死
     double                    m_dRefRow = 0.0;      // 参考图上的原点位置（训练域重心 + 偏移）快照
     double                    m_dRefCol = 0.0;
+    // 20260904 ZJH 模型作废的具体原因，run() 报 ConfigError 时原样吐出来。空 = 从来没有过模型（沿用旧文案）；
+    // 非空 = 建模输入变了但没有参考图可重训，现场要看到的是「改了区域要重训」而不是笼统的「未训练」
     QString                   m_strNoModelReason;
 };
 }

@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 22:05 - SM Task 3 修复轮 1——加载路径断言、注释恢复、健壮性
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审（opus）两条 Important：① `loadModel()`（每次方案重载都走的生产路径）此前只查 `found`/`angle`，`readModelJson` 就算读到 0,0 也照样绿——补上与第一个实例同款的 `base.AffineTransPoint2d(100,100,&dCol)`→(120,115) 断言（排查过程中发现「row/col 原始字段」本身不是 (120,115)，那是模型原点 hom(0,0) 的像位置；(120,115) 只在把 base 套到参考图点 (100,100) 上时才成立，已订正注释说明，不是走弯路留下的痕迹）；② 恢复 Task 3 全文替换时误删但代码仍在的四段既有注释（`m_dRefRow/m_dRefCol` 静默平移警告、`m_strNoModelReason` 字段注释、`bBuildInputsChanged` 分支的"宁可停线"理由与"参数本身合法"尾注、`train()` 里 `Rect1` 非成员类型导致 C2039 的偏差记录），前两处随原点语义（ROI 中心→训练域重心+偏移）改写措辞并重新落 `20260907` 日期，后两处内容未变、按"外围代码是否实质变化"分别落新旧日期。顺带处理评审列的非阻塞 Minor：`assetStem()` 用 `qMax` 兼容 `\`/`/` 两种分隔符；`applyParams` 里免重训路径的 `applySearchParams()` 补 `try/catch` 防止非法查找参数直接终止进程；`loadModel()` 里 `m_bClutter` 改成无条件读模型自身的 `use_clutter`（原来只从 `clutterFile` 是否非空推断，会在 `clutterFile` 恰好为空但模型确实带负区域时把 `clutter_score` 漏成 NaN）；`writeModelJson` 补 `write()` 字节数与 `flush()` 校验，短写按失败处理；`struct Inst` 的 `hom` 字段改名 `hoHom`、三个内联路径 helper 的 `s` 改名 `strStem`；`TestShapeMatch.cpp` 訂正三处过期的 `.shm` 措辞（文件头注释、首用例名、第二实例注释——原点现在来自 `.model.json` 而非 ROI）；新增一处双扩展名参考图（`part.ref.png`→`part.ref.gshm`）钉死 C3「只去最后一层扩展名」的规则。聚焦跑 `total=7 passed=7 failed=0`，全量跑 `total=217 passed=217 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 3 评审修复轮 1
+
 ### 21:28 - SM Task 3 形状匹配迁移通用形状模型
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改
