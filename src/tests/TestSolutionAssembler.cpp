@@ -134,9 +134,12 @@ TEST_CASE("SolutionAssembler: 热更新链端到端下一轮生效；共用相�
 
 // 20260905 ZJH 终审修复波（I4）：插件相机路径的池块数规则改成与 Sim 分支同一条——(bExplicit ? spec.nPoolBlocks
 // : 派生值) + nConsumers，不再用 std::max。这条用 Fake 品牌相机（走插件分支）验证：方案显式给 poolBlocks=4，
-// 一个消费工位，最终池块数应为 4+1=5——旧写法 std::max(4, 派生值+1) 在派生值+1 恰好 <=4 时才会得到 4（不是
-// 5），本用例的队列容量走 makeStation() 的缺省 4（派生值=4*2+4=12，+1=13），旧写法会得到 max(4,13)=13，
-// 与新规则的 5 明显不同，能把这条改动的行为差异测出来
+// 一个消费工位，在当时 +nConsumers 规则下最终池块数应为 4+1=5——旧写法 std::max(4, 派生值+1) 在派生值+1 恰好
+// <=4 时才会得到 4（不是 5），本用例的队列容量走 makeStation() 的缺省 4（派生值=4*2+4=12，+1=13），旧写法会
+// 得到 max(4,13)=13，与规则的 5 明显不同，能把这条改动的行为差异测出来
+// 20260907 ZJH U1-c Task 4：加数由 +nConsumers 改为 +2×nConsumers+1——网格每工位一格各持一帧 + 节流器每
+// 工位一槽 + 编辑器预览一帧（设计 §2.3），无头路径同一规则，多留几块无害。本用例仍是 1 个消费工位，断言改为
+// 4 + 2×1 + 1 = 7
 TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（Fake 品牌，显式 poolBlocks + 一个消费工位）") {
     REQUIRE(HalconEngine::init(nullptr));
 
@@ -161,5 +164,38 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（
     ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
     REQUIRE(pCam != nullptr);
     REQUIRE(pCam->pool() != nullptr);   // 20260905 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
-    CHECK(pCam->pool()->stats().nTotal == 5);
+    CHECK(pCam->pool()->stats().nTotal == 7);
+}
+
+// 20260907 ZJH U1-c Task 4：新增用例——两个工位共用同一台插件相机时，加数按「消费工位数」走，不是常量。
+// 只用上面单消费工位的用例测不出这条关键行为（1 个工位时 2×1+1=3 与随便哪个常量都可能撞上，压不住「乘 2」
+// 这条本质）；这里 2 个工位共用 Cam1、同样显式 poolBlocks=4，加数应为 2×2+1=5，最终 4+5=9，
+// 断言若仍算成「+nConsumers」的 4+2=6 或算成上一条用例误改出来的常量就会在这里失败
+TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共用一台相机按 2×消费工位数+1 累加") {
+    REQUIRE(HalconEngine::init(nullptr));
+
+    // 20260907 ZJH 与上一条用例同款取表方式：宿主内部对同一文件有去重，这里另起一个局部宿主不会导致重复注册
+    CameraPluginHost host;
+    REQUIRE(host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")) >= 1);
+    REQUIRE(host.brands().contains(QStringLiteral("Fake")));
+
+    SolutionAssembler assembler(templateRegistry(), &host);
+    Solution solution = Solution::makeEmpty(QStringLiteral("插件相机池块数方案-两工位共用"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("poolBlocks"), 4);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    // 20260907 ZJH 两个工位共用同一个相机名 Cam1，照 makeStation() 的构造方式各起一个；触发模式都用 Continuous
+    // 避免撞上「触发模式冲突」那条独立的装配期拒绝规则（§I6，与本用例要测的池块加数规则无关）
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(makeStation(QStringLiteral("工位2"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+
+    SimCameraConfig camTemplate;   // 20260907 ZJH 这条相机走插件分支，camTemplate 用不到，给默认值只是满足 build() 的签名
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+
+    ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
+    REQUIRE(pCam != nullptr);
+    REQUIRE(pCam->pool() != nullptr);   // 20260907 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
+    CHECK(pCam->pool()->stats().nTotal == 9);
 }
