@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 20:12 - SM Task 1 钉住通用形状模型 HALCON 行为
+- **修改文件**: `src/tests/TestShapeMatchGenericApi.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新增 4 条用例钉住后续任务依赖的 HALCON 26.05 通用形状模型行为：结果下标 0 起且 "all" 与下标一致、`hom_mat_2d` 六元组可仿射变换回图上位置、`contrast_low/high` 训练后读回是数（R3/R7）；写读 `.gshm` 保留 `clutter_region`/`origin_row`/`origin_column`，设原点后轮廓坐标随之偏移（V1/R8）；超时抛错误码 9400（V3/R4）；未附着窗口的 `HDrawingObject` 取 `GetDrawingObjectParams("row"/"column")` 本机版本实测不抛异常（用 try/catch 兜底降级为 WARN，未触发）。核实 brief 草稿一处笔误：`HTupleElementType` 枚举成员实际是 `eElementTypeString` 而非 `eTupleTypeString`（后者是另一个枚举 `HTupleType` 的成员，定义于 HTuple.h:34，`HTupleElementType` 定义于 HTupleElement.h:76），已按头文件订正。聚焦跑 `total=4 passed=4 failed=0`，全量跑 `total=212 passed=212 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 1（后续任务的行为前提）
+
 ### 20:02 - 工位格与网格控件、顶栏改造
 - **修改文件**: `src/09界面/运行画面/StationTile.h`, `src/09界面/运行画面/StationTile.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/运行画面/StationGrid.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

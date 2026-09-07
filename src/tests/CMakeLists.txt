@@ -28,6 +28,7 @@ add_executable(quartz_tests
     TestImageSource.cpp
     TestJudge.cpp
     TestShapeMatch.cpp
+    TestShapeMatchGenericApi.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp
