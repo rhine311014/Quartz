@@ -243,4 +243,4 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 （上面的 `//` 只是说明，真配置文件里不能有注释。）`outputDir` 相对**配置文件所在目录**解析。
 
 - **退出码**：`0` = 跑完且门槛全过；`2` = 跑完了但有门槛未过（配置里的 `gates` 只卡 `generic`；另有一条无条件门槛「通用不劣于经典」：检出率/误检率不给容差，位置 3σ 给 5%+0.01 px 容差）；`1` = 配置错误、图读不出、训练失败、插件加载不上等运行错误。
-- **产物**：`<outputDir>/<case>-<engine>.csv`（每图一行：真值、结果、分数、杂波分数、个数、耗时、位置/角度误差）、`summary.md`（每 `case×engine` 一行的汇总表 + 末尾门槛未过的原因行）、`summary.json`（同样的数字，机器可读）、`work/`（通用引擎训练时落的中间资产）。`eval_out/` 已在 `.gitignore` 里，不入库。
+- **产物**：`<outputDir>/<case>-<engine>.csv`（每图一行，21 列：`case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale`；未命中/该引擎不产出的量写空单元格）、`summary.md`（每 `case×engine` 一行的汇总表 + 末尾门槛未过的原因行）、`summary.json`（同样的数字，机器可读）、`work/`（通用引擎训练时落的中间资产）。`eval_out/` 已在 `.gitignore` 里，不入库。

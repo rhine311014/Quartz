@@ -100,14 +100,15 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 
 ---
 
-## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——已完成（12/12）
+## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——12/12 完成 + **终审修复波已落地**
 
-> 保存时间: 2026-09-08 02:11　触发原因: **SM 全部 12 个任务结项**，里程碑
+> 保存时间: 2026-09-08 03:20　触发原因: **全分支终审后的唯一一波修复完成**，里程碑
 > 与 U1-c 在同一 `main` 上并行；SM 只碰 `src/06检测工具/02形状匹配/`、`src/tests/TestShapeMatch*.cpp`/`TestRegionEdit.cpp`/`TestEval*.cpp`、`TestPropertyModel.cpp`/`TestHeadless.cpp` 的期望值、P2 的 `HalconView/ViewGeometry/PreviewStrip/EditorWindow/RegionEditSession`、P3 的 `src/10应用/评测/` + `CommandLine.*`/`main.cpp` + `evals/` + 文档。评审包一律按提交 SHA + 路径限定构建（Ruling E1）；本会话提交一律 `git commit -- <路径>` 形式（事故 E2 之后）。
 
 - **12/12 全部完成**（提交按时间序）：设计 `325e4b9` → 计划 `e959433` → **P1**：T1 `20eb226`+`92a8e44`、T2 `f8351e5`+`b420042`+`1758ab0`、T3 `d4e6d88`+`821844d`+`b2fcbee`、T4 `479844f`+`6516fec`、T5 `59778a8` → HANDOFF `387c23b`（事故 E2：卷入 11 个 U1-c 文件，已与对方会话收口）→ **P2**：T6 `1b1bc25`+`6e1cb2c`、T7 `02ef955`、T8 `25f3b8e`+`7a9fbf1`+`07d9909`、T9 `b121677` → **P3**：T10 `0044837`、T11 `09cb8b5`+`a79ac86` → HANDOFF `705ca80` → **T12 本次提交**（`evals/shapematch/halcon_sets.json`、`.gitignore` 加 `/eval_out/`、`docs/验收记录-SM.md`、README ⑥ 形状匹配节、HANDOFF、DEVLOG）。
-- **验收记录：`docs/验收记录-SM.md`** —— §1 结果一览、§2 任务与提交表、§3 裁定（计划期 R1–R10 + 执行期 20 条 + 事故 E2 + T12 自己的两处偏离）、§4 Task 1 spike 实测、§5 评测（配置/ROI 来源/探针数值/汇总表/逐用例解读/建议门槛）、§6 人工验收清单 18 条、§7 遗留、§8 HALCON 绑定偏差 11 条。台账目录不入库，本记录是裁定的唯一留痕。
-- **评测结果两行**：`quartz.exe --eval evals\shapematch\halcon_sets.json`，9 图集 × 2 引擎，墙钟 97 s，**退出码 2**——两条「通用不劣于经典」未过：`metal-parts` 通用位置 3σ 0.1795 劣于经典 0.0589（`maxDeformation=4` 只有通用支持，参数不对等）、`printer_chip` 通用检出率 44.44% 低于经典 51.11%（真实差距 6.67 个百分点）。其余：6 个用例两引擎检出率完全相同（3 个连误差都逐位相同）；`rings_and_nuts` 通用更准（位置 3σ 7.15 vs 8.91）；`crosses` 通用 100% vs 经典 10%（`polarity`/`minContrast` 只有通用支持），代价是 P95 15.5 s。
-- 全量用例 230/230 @ `a79ac86`（本任务未动任何生产代码与测试代码；ROI 探针 TEST_CASE 跑完已删，`git diff src/tests/TestEvalRunner.cpp` 为空）。
-- **待用户裁定**（记录 §5.5）：① `gates` 取值（给了全局单套与逐用例两套提案，口径 = 实测 −0.02 / ×1.5）；② `metal-parts` 的 `maxDeformation=4` 保留还是去掉后重跑求严格可比基线；③ `printer_chip` 的 6.67 个百分点是否深挖；④ `crosses` 那组参数是否强制配 `timeoutMs`。另有 §6 的 18 条人工验收清单需在真机界面上逐条勾。
-- **下一步（控制端）**：opus 整链终审（评审包按 SM 提交 SHA 列表 + 路径限定）→ 一波修复 → 定向复审 → 「Rulings I made」汇总 → 删 `.superpowers/sdd/2026-09-07-…/` 工作区 → **请求用户是否推送 origin**。
+- **验收记录：`docs/验收记录-SM.md`** —— §1 结果一览、§2 任务与提交表、§3 裁定（计划期 R1–R10 + 执行期 20 条 + **§3.4 终审修复波 F-1/F-2** + 事故 E2 + T12 自己的两处偏离）、§4 Task 1 spike 实测、§5 评测（配置/ROI 来源/探针数值/汇总表/**§5.3.1 复现性核对**/逐用例解读/建议门槛与样本量容差）、§6 人工验收清单 19 条、§7 遗留（按终审 triage 归并）、§8 HALCON 绑定偏差 13 条。台账目录不入库，本记录是裁定的唯一留痕。
+- **终审修复波已落地**（3 个提交）：`83b39a9` `fix(app)` 经典基线补 `polarity`/`minContrast`（终审 I1）、`NumMatches` 与通用对等（I3）、CSV 补 `errScale`（M2）+ 两个测试文件同步；`2b0eb43` `fix(tools)` 三份模型资产改「先写 `.tmp` 再改名」原子写盘、「检视」补 `.model.json` 缺键校验（I2 两半）；`docs(tools)` 本次提交（评测重跑与复跑核对、验收记录 §1/§2/§3.4/§5/§6/§7/§8 更正、README CSV 列说明、spec 两处勘误、DEVLOG/HANDOFF）。终审结论 **With fixes**（0 Critical / 3 Important / 8 Minor），Important + M2 已修完，其余 Minor 归 FIX-LATER（验收记录 §7.1）。
+- **评测结果（修复后重跑，两次）**：`quartz.exe --eval evals\shapematch\halcon_sets.json`，9 图集 × 2 引擎，run A 187 s / run B 191 s，**两次退出码都是 2**、未过的都是同两条：`metal-parts` 通用位置 3σ 0.291 劣于经典 0.057（`maxDeformation` 经典 API 原理上没有，参数不对等）、`printer_chip` 通用检出率 44.44% 低于经典 51.11%（两次逐位复现的真差距 6.67 pp）。**两条旧结论被新数据推翻并已在记录里撤销**：① `crosses` 经典由 10% 升到 **100%**（旧的「通用高 10 倍」是基线漏传两个键的假象），耗时 8.90 vs 9.23 s；② `rings_and_nuts`「通用更准」落进噪声（run B 7.558 vs 7.928）。复跑还测出 `board` 检出率在两次之间差一个样本（两引擎同步变），故新增验收记录 **§5.3.1 复现性核对**与 §5.5「样本量与容差」一节。
+- 全量用例 **230/230 failed=0**（3350 断言，1 skipped）@ 修复波 HEAD；逐文件闸门 `*TestEvalCore*` 3/3、`*TestEvalRunner*` 1/1、`*TestShapeMatch.cpp*` 7/7、`*TestShapeMatchMask*` 2/2、`*TestShapeMatchMulti*` 3/3。
+- **待用户裁定**（记录 §5.5）：① `gates` 取值（全局单套与逐用例两套提案，口径 = 两次跑较宽实测值 −0.02 / ×1.5）；② `metal-parts` 的 `maxDeformation=4` 保留还是去掉后重跑求严格可比基线；③ `printer_chip` 的 6.67 pp 是接受还是按记录 §5.4 给的方法深挖（钉死 `contrast`/`contrastLow`/`minContrast` 再跑）；④ `crosses` 那组参数是否强制配 `timeoutMs`（P95 15.9 s，**两条引擎都是**）；⑤ **新增**：「通用不劣于经典」零容差门槛要不要加计数容差或样本量下限（smd 只有 4 个正样本，1 个样本 = 25 pp）。另有 §6 的 19 条人工验收清单需在真机界面上逐条勾。
+- **下一步（控制端）**：对本修复波派**定向复审**（范围：`83b39a9`+`2b0eb43`+docs 提交）→ 「Rulings I made」汇总 → 删 `.superpowers/sdd/2026-09-07-…/` 工作区 → **请求用户是否推送 origin**。
