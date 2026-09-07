@@ -1,0 +1,53 @@
+#pragma once
+#include "VerdictBlock.h"   // 20260907 ZJH 只借用 VerdictBlock::Verdict 这一个枚举类型做迷你判定块的入参，不持有 VerdictBlock 实例
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+
+namespace quartz::ui {
+
+class HalconView;
+
+// 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.1/§6.1）：多工位网格里的一格——顶部 22px 状态条
+// （工位名·触发模式 / 件号 / 迷你判定块）+ 内嵌 HalconView。HalconView 是 WA_NativeWindow 的原生子窗口
+// （见 HalconView.h 类注释），Qt 子部件叠在它上面画不出来、它也会吃掉自己矩形范围内的鼠标事件，本类的
+// 两个应对：① 状态条与选中外框只占用 HalconView 之外的区域（构造函数 setContentsMargins(2,0,2,2) 内缩
+// 出这圈空间，paintEvent 画的外框永远落在这圈空间里，不会被原生窗口盖住）；② 在 HalconView 上装
+// eventFilter 补一份点击/双击转发（HalconView 自己的 mousePressEvent 不会把事件转发给父部件）
+class StationTile : public QWidget {
+    Q_OBJECT
+public:
+    explicit StationTile(const QString& strStation, QWidget* pParent = nullptr);
+
+    QString station() const { return m_strStation; }
+    HalconView* view() { return m_pView; }             // 内嵌 HalconView（内缩 2 px 留外框，见类注释）
+    void setHeader(const QString& strTriggerText);      // 顶部条「工位名 · 触发模式」
+    void setPartNo(quint64 nPartNo);                    // 0 显示「—」（与 VerdictBlock 件号 0 的既有约定一致）
+    void setVerdict(VerdictBlock::Verdict verdict);      // 迷你判定块：Ok 绿 / Ng 红 / None「--」灰（colorTextDim 底）
+    void setSelected(bool bSelected);                    // 2 px colorSelected 外框，否则 1 px colorBorder
+
+signals:
+    void clicked(const QString& strStation);
+    void doubleClicked(const QString& strStation);
+
+protected:
+    void paintEvent(QPaintEvent* pEvent) override;                 // 自绘整格底色 + 外框
+    void mousePressEvent(QMouseEvent* pEvent) override;            // 顶部条/留边区域的点击（HalconView 区域走 eventFilter）
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    bool eventFilter(QObject* pObj, QEvent* pEvent) override;      // 捕获 m_pView 的 MouseButtonPress/DblClick
+
+private:
+    void refreshHeaderColors();   // Theme::changed 时重设顶部条文字色 + 迷你判定块配色
+    void refreshVerdictStyle();   // 迷你判定块底色/文字：随 m_verdict 与当前令牌变化，setVerdict 与主题切换都要调
+
+    QString  m_strStation;                    // 20260907 ZJH 构造后不再改变：一格终生对应同一个工位名，随信号一起吐给外层
+    HalconView* m_pView       = nullptr;
+    QLabel*     m_pLblTitle   = nullptr;       // 「工位名 · 触发模式」
+    QLabel*     m_pLblPartNo  = nullptr;       // 件号，0 显示「—」
+    QLabel*     m_pLblVerdict = nullptr;       // 迷你判定块 40×22，圆角 3
+    VerdictBlock::Verdict m_verdict = VerdictBlock::Verdict::None;   // 20260907 ZJH 缺省 None：构造完、第一条记录到达前是"有格但没判定"的状态，同 VerdictBlock 缺省语义
+    bool        m_bSelected  = false;
+};
+
+}

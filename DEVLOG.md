@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 20:02 - 工位格与网格控件、顶栏改造
+- **修改文件**: `src/09界面/运行画面/StationTile.h`, `src/09界面/运行画面/StationTile.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/运行画面/StationGrid.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新增 `StationTile`（顶部条 22px + 内嵌 HalconView + 选中外框，装 eventFilter 补 HalconView 原生窗口区域的点击/双击转发）与 `StationGrid`（按 `gridShape` 排格、`qDeleteAll` 重建；放大态额外调整行列 stretch 让选中格铺满整个网格区域，不只是隐藏其余格；`overflow` 超 9 个工位只发一次）；`TopBar` 原「冻结」单按钮换成「实时/单帧」`QButtonGroup` 互斥两段 + 「下一帧」（缺省隐藏，复用 QSS `[primary="true"]` 高亮选中段），旧 `setFrozen`/`freezeToggled` 保留并映射到新开关以维持 `RunWindow` 可编译（Task 3 删）；一次性驱动程序 25 项检查全过、两张截图核对布局/外框/判定块配色，12s GUI 冒烟截图核对顶栏「实时｜单帧」渲染正确，全量 208 passed + 1 skipped 不变
+- **关联功能**: U1-c Task 2
+
 ### 19:17 - 网格排布与步进纯逻辑
 - **修改文件**: `src/09界面/运行画面/GridShape.h`, `src/09界面/运行画面/GridShape.cpp`, `src/09界面/运行画面/StepGate.h`, `src/09界面/运行画面/StepGate.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestGridShape.cpp`, `src/tests/TestStepGate.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

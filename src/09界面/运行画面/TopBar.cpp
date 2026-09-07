@@ -1,9 +1,12 @@
 #include "TopBar.h"
 #include "Theme.h"
+#include <QAbstractButton>   // 20260907 ZJH U1-c Task 2：QButtonGroup::buttonClicked(QAbstractButton*) 的槽形参类型
+#include <QButtonGroup>       // 20260907 ZJH U1-c Task 2：「实时/单帧」互斥两段开关
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setFrozen() 程序化改按钮态时挡住 toggled 信号用
+#include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setFrozen()/setViewMode() 程序化改按钮态时挡住 toggled 信号用
+#include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 
 namespace quartz::ui {
 
@@ -52,12 +55,40 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
-    // 20260907 ZJH 冻结是真正的开关态：checkable，按下去保持按下的视觉（QSS 的 QPushButton:checked 主色底），
-    // toggled(bool) 直接转发成本类的 freezeToggled 信号，本类不判断该不该冻结，那是外层（HalconView）的事
-    m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
-    m_pBtnFreeze->setCheckable(true);
-    connect(m_pBtnFreeze, &QPushButton::toggled, this, &TopBar::freezeToggled);
-    pLayout->addWidget(m_pBtnFreeze, 0, Qt::AlignVCenter);
+    // 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.4 决议）：原单个「冻结」checkable 按钮换成「实时/单帧」
+    // 互斥两段——运行画面起了逐帧步进这个新工作流，需要清楚区分"正常连续显示"与"手动逐帧核对"两种模式，
+    // 单按钮的按下/未按下视觉不够直觉（容易看不出这是个二选一），QButtonGroup 互斥两段更接近常见相机软件的
+    // 实时/单帧切换习惯。旧 freezeToggled 暂时与 viewModeToggled 一起发，见下方 buttonClicked 连接处注释
+    m_pBtnLive = new QPushButton(QStringLiteral("实时"), this);
+    m_pBtnLive->setCheckable(true);
+    m_pBtnLive->setChecked(true);   // 20260907 ZJH 缺省实时：与 HalconView::m_bFrozen 缺省 false（未冻结）一致，"缺省最不惊讶"
+    pLayout->addWidget(m_pBtnLive, 0, Qt::AlignVCenter);
+
+    m_pBtnStep = new QPushButton(QStringLiteral("单帧"), this);
+    m_pBtnStep->setCheckable(true);
+    pLayout->addWidget(m_pBtnStep, 0, Qt::AlignVCenter);
+
+    m_pViewModeGroup = new QButtonGroup(this);
+    m_pViewModeGroup->setExclusive(true);
+    m_pViewModeGroup->addButton(m_pBtnLive);
+    m_pViewModeGroup->addButton(m_pBtnStep);
+
+    m_pBtnNextFrame = new QPushButton(QStringLiteral("下一帧"), this);
+    m_pBtnNextFrame->setVisible(false);   // 20260907 ZJH 简报硬指标：缺省隐藏，只有单帧态才有意义
+    connect(m_pBtnNextFrame, &QPushButton::clicked, this, &TopBar::nextFrameClicked);
+    pLayout->addWidget(m_pBtnNextFrame, 0, Qt::AlignVCenter);
+
+    // 20260907 ZJH buttonClicked 只在用户真的点了按钮（或代码调 click()/animateClick()）时发，程序化 setChecked()
+    // 不会触发它——这与 setViewMode() 内部用 QSignalBlocker 挡 toggled 是两条独立防线，从信号源头就不去订阅
+    // 程序化改状态也会触发的那个信号，双保险确保"这是用户亲手点的"这条语义站得住，同 TopBar::setFrozen 头文件
+    // 声明处「窗口驱动按钮、按钮驱动视图」同一条 S1-b Ruling 14 原则
+    connect(m_pViewModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
+        const bool bStep = (pButton == m_pBtnStep);
+        m_pBtnNextFrame->setVisible(bStep);
+        refreshViewModeStyle();
+        emit viewModeToggled(bStep);
+        emit freezeToggled(bStep);   // 20260907 ZJH Task 3 删除：旧接口兼容，RunWindow::onFreezeToggled 还接在这根线上
+    });
 
     m_pBtnEditFlow = new QPushButton(QStringLiteral("编辑流程"), this);
     connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
@@ -85,6 +116,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshRunChip();
     refreshCameraChip();
     refreshThemeGlyph();
+    refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
 }
 
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
@@ -119,15 +151,29 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
 }
 
 void TopBar::setFrozen(bool bFrozen) {
-    // 20260907 ZJH 评审修复轮 1 I3：窗口驱动按钮、按钮驱动视图（S1-b Ruling 14 语义在 U1-a Task 4 重组后恢复）——
-    // RunWindow::onStationSelected 切工位时若发现视图仍处于冻结态，会把视图解冻，同时要调这个方法把按钮的
-    // 按下态一并复位，否则按钮还显示"冻结"（checked 态），但视图其实已经跟着新工位继续更新了，操作员看着
-    // 按钮以为还冻在旧工位上。QSignalBlocker 挡住 setChecked 触发的 toggled(bool) → freezeToggled 转发——
-    // 这条调用链是"窗口已经决定要解冻，只是把按钮外观掰回去"，不能反过来又经 freezeToggled 转一圈回
-    // HalconView::setFrozen 重复调用一遍（结果虽然幂等，但会让"freezeToggled 只在用户真的点了这颗按钮时才
-    // 发"这条信号语义变得不诚实）
-    const QSignalBlocker blocker(m_pBtnFreeze);
-    m_pBtnFreeze->setChecked(bFrozen);
+    // 20260907 ZJH U1-c Task 2 起：原本这里直接 QSignalBlocker 挡住唯一的「冻结」按钮、setChecked 一下；
+    // 单按钮换成两段开关后，"把外观掰回去、不经用户点击也不回发信号"这条语义整个转发给 setViewMode 复用，
+    // 不在这里重复一遍 QSignalBlocker 逻辑（bFrozen==true 就是单帧态，语义等价，见头文件声明处注释）
+    setViewMode(bFrozen);
+}
+
+void TopBar::setViewMode(bool bStep) {
+    // 20260907 ZJH 两个按钮都要挡：QButtonGroup 的互斥是靠"选中一个、联动取消另一个"实现的，只挡住本次显式
+    // setChecked 的那一个，另一个被联动取消选中时仍会正常发 toggled——QSignalBlocker 必须两个按钮都包住，
+    // 才能保证这是一次纯粹的"窗口把外观掰过去"、不经过 viewModeToggled/freezeToggled 转发一圈（同 setFrozen
+    // 原版实现的同一条理由，只是现在有两个按钮要一起挡）
+    const QSignalBlocker blockerLive(m_pBtnLive);
+    const QSignalBlocker blockerStep(m_pBtnStep);
+    m_pBtnStep->setChecked(bStep);
+    m_pBtnLive->setChecked(!bStep);
+    // 20260907 ZJH 「下一帧」按钮：单帧态才有意义显示，实时态整个藏起来——不是禁用，同 setRunControlAvailable
+    // 隐藏启动按钮那处注释同一条道理，实时态点"下一帧"这个动作压根不该存在，不是暂时不能点
+    m_pBtnNextFrame->setVisible(bStep);
+    refreshViewModeStyle();
+}
+
+void TopBar::setNextFrameEnabled(bool bEnabled) {
+    m_pBtnNextFrame->setEnabled(bEnabled);
 }
 
 void TopBar::refreshTitleColor() {
@@ -173,6 +219,22 @@ void TopBar::refreshThemeGlyph() {
     // 不管这次切换是不是本按钮自己点出来的（比如以后有另一个设置入口也能切主题）
     const ThemeTokens& t = Theme::instance().tokens();
     m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+}
+
+void TopBar::refreshViewModeStyle() {
+    // 20260907 ZJH 两段谁选中就给谁 QSS 的 [primary="true"]（Theme.cpp buildStyleSheet 新增的规则，同
+    // EditorToolBar::setApplyPending 的既有 unpolish/polish 手法）：QPushButton:checked 已经会把底色变成
+    // colorPrimary，但文字色不会跟着变，浅色主题下 colorText（给中性面板底设计的）压在 colorPrimary 这种
+    // 饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent。未选中段显式 primary=false，防止
+    // 上一次选中时设的属性残留（QSS 属性选择器不会因为按钮变回未选中就自动清掉本类自己 setProperty 的值）
+    m_pBtnLive->setProperty("primary", m_pBtnLive->isChecked());
+    m_pBtnLive->style()->unpolish(m_pBtnLive);
+    m_pBtnLive->style()->polish(m_pBtnLive);
+    m_pBtnLive->update();
+    m_pBtnStep->setProperty("primary", m_pBtnStep->isChecked());
+    m_pBtnStep->style()->unpolish(m_pBtnStep);
+    m_pBtnStep->style()->polish(m_pBtnStep);
+    m_pBtnStep->update();
 }
 
 }

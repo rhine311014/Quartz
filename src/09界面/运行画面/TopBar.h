@@ -4,13 +4,17 @@
 
 class QLabel;
 class QPushButton;
+class QButtonGroup;
 
 namespace quartz::ui {
 
 // 20260907 ZJH 顶栏（U1 设计 §6.1 五区布局之一，Task 4 里固定高 44）：产品名/方案名/工位/运行态/相机链路这些
-// 状态展示 + 启停/冻结/编辑流程/主题四个动作按钮。本类不认识 Solution/RecordView 这些内核类型，只认字符串
-// 和布尔值——外层（RunWindow）从各自的数据源摘出标量喂给 setXxx，四个动作只转发信号，不自己执行任何业务逻辑
-// （连"主题"按钮点了都不直接调 Theme::toggle()，交给外层接线，本类只负责喊一声"有人点了"）
+// 状态展示 + 启停/实时·单帧/下一帧/编辑流程/主题几个动作按钮。本类不认识 Solution/RecordView 这些内核类型，
+// 只认字符串和布尔值——外层（RunWindow）从各自的数据源摘出标量喂给 setXxx，各动作只转发信号，不自己执行
+// 任何业务逻辑（连"主题"按钮点了都不直接调 Theme::toggle()，交给外层接线，本类只负责喊一声"有人点了"）
+// 20260907 ZJH U1-c Task 2（简报 §Produces）：原「冻结」单按钮换成「实时/单帧」两段互斥开关 + 「下一帧」，
+// 支持逐帧步进这个新工作流；旧 setFrozen/freezeToggled 暂时保留并映射到新开关上（见 .cpp 与各自声明处注释），
+// Task 3 接好 RunWindow 新接线后删除
 class TopBar : public QWidget {
     Q_OBJECT
 public:
@@ -23,14 +27,25 @@ public:
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
-    // 20260907 ZJH 评审修复轮 1 I3：外部（RunWindow）用它把「冻结」按钮的按下态掰回去，不经过用户点击也不
-    // 回发 freezeToggled——窗口驱动按钮、按钮驱动视图（S1-b Ruling 14 语义），本类内部用 QSignalBlocker 挡住
-    // setChecked 触发的 toggled(bool) 转发，见 .cpp 实现
+    // 20260907 ZJH U1-c Task 2 起：旧接口整个转发给 setViewMode（bFrozen==true 就是单帧态），语义等价——
+    // RunWindow::onStationSelected 切工位时仍在用它把按钮外观从"冻结/单帧"掰回"未冻结/实时"（不经用户点击、
+    // 不回发 freezeToggled/viewModeToggled），窗口驱动按钮、按钮驱动视图（S1-b Ruling 14 语义）。
+    // Task 3 把 RunWindow 接到 setViewMode 之后本方法删除
     void setFrozen(bool bFrozen);
+    // 20260907 ZJH 简报 §Produces：程序化设置「实时/单帧」两段的外观（bStep=true 选中「单帧」），内部用
+    // QSignalBlocker 挡住两个按钮的 toggled，不回发 viewModeToggled/freezeToggled；bStep 时一并显示「下一帧」，
+    // 非 bStep 时隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
+    // 这个动作压根不该存在，不是暂时不能点）
+    void setViewMode(bool bStep);
+    void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
 
 signals:
     void runToggleClicked();
+    // 20260907 ZJH Task 3 删除：旧接口，用户点「实时」/「单帧」任一段时与 viewModeToggled 同时发一份，
+    // bFrozen==bStep（true 对应单帧），供 RunWindow::onFreezeToggled 这条既有连线继续收
     void freezeToggled(bool bFrozen);
+    void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
+    void nextFrameClicked();
     void editFlowClicked();
     void themeToggleClicked();
 
@@ -39,6 +54,10 @@ private:
     void refreshRunChip();        // 运行态 chip 的圆点颜色 + 「启动/停止」按钮文字，依赖 m_bRunning 与当前令牌
     void refreshCameraChip();     // 相机 chip 文字色（不 ok 时 colorNg），依赖 m_bCameraOk 与当前令牌
     void refreshThemeGlyph();     // 「主题」按钮的 ☾/☀ 文字，依赖当前令牌的 kind
+    // 20260907 ZJH 「实时/单帧」两段谁选中就给谁 QSS 的 [primary="true"]（QPushButton:checked 已经会把底色
+    // 变成 colorPrimary，但文字色不会跟着变，primary 属性额外把文字钉成 colorOnAccent，同 EditorToolBar::
+    // setApplyPending 的既有 unpolish/polish 手法）；setViewMode() 与用户点击两条路径都要调，两个按钮都要过一遍
+    void refreshViewModeStyle();
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     QLabel*      m_pSolutionChip = nullptr;  // 方案名
@@ -46,7 +65,10 @@ private:
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
     QLabel*      m_pCameraChip   = nullptr;  // 相机链路
     QPushButton* m_pBtnRun       = nullptr;
-    QPushButton* m_pBtnFreeze    = nullptr;
+    QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
+    QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
+    QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
+    QButtonGroup* m_pViewModeGroup = nullptr; // 「实时」「单帧」互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnTheme     = nullptr;
 

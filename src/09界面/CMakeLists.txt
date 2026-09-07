@@ -40,6 +40,12 @@ add_library(quartz_ui STATIC
     运行画面/GridShape.cpp
     运行画面/StepGate.h
     运行画面/StepGate.cpp
+    # 20260907 ZJH U1-c Task 2：多工位网格控件——StationTile 单格（顶部条 + HalconView + 选中外框），
+    # StationGrid 按 GridShape 结果把 N 个 StationTile 排进 QGridLayout，供 Task 3 RunWindow 接线消费
+    运行画面/StationTile.h
+    运行画面/StationTile.cpp
+    运行画面/StationGrid.h
+    运行画面/StationGrid.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
