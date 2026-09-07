@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 00:50 - SM Task 8 修复轮 1：opus 复审 3 条 Important + 6 条 Minor
+- **修改文件**: `src/09界面/编辑器/RegionEditSession.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestRegionEdit.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 8 复审 3 条 Important 全部修复，顺带做了 6 条不卡闸的 Minor。①`RegionEditSession::end()` 的注释订正——上一版误称"HObject/HRegion 没有 Clear() 方法"，实际 `HObjectBase::Clear()`（HObjectBase.h:66）是公开方法、HRegion 继承自它，那句话是错的；改用默认构造赋值的写法保留（效果与 `.Clear()` 等价，风格与 `HalconView::endStaticImage` 处理 `m_hoStatic`/`m_hoEditRegion` 一致），只删掉虚假声明。②`TestRegionEdit.cpp` 的「四种图形转区域」用例补一条闭合五点正方形（`{0,0,9,9,0}/{0,9,9,0,0}`）断言面积仍是 100，钉住 `shapeToRegion` polygon 分支里"首尾重复点丢弃"这条此前无测试覆盖的逻辑。③裁定 T8-2：`onRegionFinish` 落盘前用 `HRegion full; full.GenRectangle1(0,0,H-1,W-1)`（`H/W` 取自 `m_hoSessionRef.Height()/Width().L()`）与 `m_session.accumulated().Intersection(full)`（HRegion.h:340）把累计区域裁到参考图图幅内，裁剪后的 `hoOut` 才是判空与写文件的依据——不裁的话，越界拖拽出的区域会先让编辑器说「已保存…」，下一轮训练却被 `ShapeMatchTool::loadRegionFile`（ShapeMatchTool.cpp:70）以"掩模超出参考图"拒绝，成功提示撒了谎。Minor：(a) 空区域分支改成先 `setParam(...,QString())` 再 `QFile::remove`，删失败只记日志不阻断；(b) `bumpTrainRequest` 失败时不再说「已保存…并提交重训」，改成「已保存…但提交重训失败：原因」，`title(kind).left(2)` 这种取前两字的写法（「负区域编辑」截出「负区」）换成显式的 Mask→"掩模"/Clutter→"负区域" 标签；(c) `refreshRegionOverlay` 简化成一行 `setEditRegion(accumulated(), fillColor(kind))`——`HalconView::setEditRegion` 内部本来就用 `AreaCenter` 判空、空区域等价于 `clearEditRegion()`（HalconView.cpp:191-200），不必在调用方重复判一遍；(d) `endRegionSession` 补 `m_hoSessionRef = HalconCpp::HImage(); m_strSessionShape.clear();`，会话底图与形状选择随会话一起释放，不留陈旧对象；(e) `onRegionAdd` 在 `endRoiEdit(true)` 前后各拍一次 `shapeCount()` 快照，笔数没涨则兜底提示「这一笔没能加入（看日志）」；(f) 订正复审指出的两处不实注释——`bumpTrainRequest` 头注释"逐字未改"改成如实说明"补了掩模/负区域字样"，`beginRegionSession` 里钉住 `m_strRoiStation/m_strRoiNode` 那句"finishRoiUi/onFreezeToggled 等兜底路径认这两个字段"经核实两者都不读，改写成"目前没有会话期消费者，纯粹为了与 endRegionSession 清空它们成对"。闸门：`-SourceFilter "*TestRegionEdit*"` `total=3 passed=3 failed=0`（54 断言，较修复前 52 多本轮新增的 2 条闭合多边形断言）；`cmake --build --preset debug --target quartz` 0 错误 0 警告；全量 `total=229 passed=229 failed=0`（3312 断言——期间并行的 Task 10 会话已把全量基线从 226 台阶到 229，本轮净增 2 条断言、不增用例数）
+- **关联功能**: SM 形状匹配升级 P2 Task 8 修复轮 1（opus 复审 3 Important 落地）
+
 ### 00:45 - SM Task 10：评测纯逻辑——配置解析/合成真值/CSV 与汇总报告
 - **修改文件**: `src/10应用/评测/EvalConfig.h`（新增）, `src/10应用/评测/EvalConfig.cpp`（新增）, `src/10应用/评测/EvalSynth.h`（新增）, `src/10应用/评测/EvalSynth.cpp`（新增）, `src/10应用/评测/EvalReport.h`（新增）, `src/10应用/评测/EvalReport.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestEvalCore.cpp`（新增）
 - **修改类型**: 新增/修改

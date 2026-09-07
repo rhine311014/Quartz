@@ -24,9 +24,11 @@ void RegionEditSession::end() {
     m_kind = Kind::None;
     m_strStation.clear();
     m_strNode.clear();
-    // 20260908 ZJH HALCON 偏差（HObject.h/HRegion.h 确认）：简报原写 m_hoInitial.Clear()，但 HObject/HRegion
-    // 全文没有 Clear() 方法（搜过全部 halconcpp 头，只有若干模型类各自的同名 Clear()，不是 HObject 的通用接口）。
-    // 改用默认构造赋值达到同一效果——换回未初始化状态，不留着上一个会话的区域对象
+    // 20260908 ZJH 复审订正：上一版注释误称"HObject/HRegion 没有 Clear() 方法"——实际 HObjectBase::Clear()
+    // 是公开方法（HObjectBase.h:66），HRegion 继承自 HObjectBase，调得通，那句话是错的，已删除。这里仍然用
+    // 默认构造赋值而不是 m_hoInitial.Clear()：效果与 Clear() 等价（都是释放持有的 HALCON 对象、换回未初始化
+    // 状态），写法上与 HalconView::endStaticImage 的既有风格保持一致（该函数处理 m_hoStatic/m_hoEditRegion
+    // 用的也是 `= HalconCpp::HImage()/HRegion()` 而不是 .Clear()）
     m_hoInitial = HalconCpp::HRegion();
     m_bHasInitial = false;
     m_vecShapes.clear();

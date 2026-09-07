@@ -75,5 +75,9 @@ TEST_CASE("区域会话: 四种图形转区域面积精确") {
     CHECK(areaOf(r) == areaOf(refC));
     REQUIRE(RegionEditSession::shapeToRegion("polygon", QVariantMap{{"rows", QVariantList{0.0, 0.0, 9.0, 9.0}}, {"cols", QVariantList{0.0, 9.0, 9.0, 0.0}}}, &r, &strErr));
     CHECK(areaOf(r) == 100);
+    // 20260908 ZJH 复审 Important 2：钉住"闭合多边形去重"这条分支——首顶点在末尾重复一次（HALCON 交互式
+    // drawing object 可能回传的形态），面积应与上面的开放四边形完全相同，不因为多了一个重复点而算错
+    REQUIRE(RegionEditSession::shapeToRegion("polygon", QVariantMap{{"rows", QVariantList{0.0, 0.0, 9.0, 9.0, 0.0}}, {"cols", QVariantList{0.0, 9.0, 9.0, 0.0, 0.0}}}, &r, &strErr));
+    CHECK(areaOf(r) == 100);
     CHECK_FALSE(RegionEditSession::shapeToRegion("hexagon", QVariantMap{}, &r, &strErr));
 }
