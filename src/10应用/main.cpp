@@ -7,6 +7,7 @@
 #include "CrashGuard.h"
 #include "DisplayThrottle.h"
 #include "EditorWindow.h"   // 20260907 ZJH U1-b Task 6：流程编辑器窗口，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
 #include "HalconEngine.h"
 #include "HeadlessRunner.h"
@@ -93,15 +94,27 @@ int main(int argc, char* argv[]) {
     // 20260903 ZJH 只为「造 QCoreApplication 还是 QApplication」这一个决定而扫 argv：这一步必须发生在
     // application 对象存在之前，所以还用不上 QCoreApplication::arguments()。真正的解析在下面用 arguments() 做（终审 M9），
     // 那份才认 Qt 的原生宽字符命令行，中文路径的 --root 不会被本机 ANSI 代码页毁掉
-    bool bHeadless = false;
+    // 20260907 ZJH SM Task 11：--eval 同 --headless 一样不起界面，两个开关各自独立扫描（不用 break 提前退出循环，
+    // 否则 --eval 排在 --headless 之后的命令行会漏扫到）
+    bool bHeadless = false, bEval = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--headless") == 0) { bHeadless = true; break; }
+        if (std::strcmp(argv[i], "--headless") == 0) bHeadless = true;
+        if (std::strcmp(argv[i], "--eval") == 0) bEval = true;
     }
-    if (bHeadless) {
+    if (bHeadless || bEval) {
         QCoreApplication app(argc, argv);
         QTextStream out(stdout);
         const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
         if (!opt.bValid) { out << "usage error: " << opt.strError << "\n"; out.flush(); return 1; }
+        if (bEval) {
+            // 20260907 ZJH 评测与无头一样不起界面；插件目录取自 --root（缺省 exe 目录），HALCON 自检与 GUI 路径一致
+            quartz::foundation::Paths::setRoot(opt.strRoot);
+            QString strErr;
+            if (!quartz::vision::HalconEngine::init(&strErr)) { out << "halcon init failed: " << strErr << "\n"; out.flush(); return 2; }
+            const int nCode = quartz::app::eval::EvalRunner::runFile(opt.strEvalConfig, out);
+            out.flush();
+            return nCode;
+        }
         // 20260905 ZJH S2-b Task 5：追加 opt.nSoakMinutes——聚合初始化按 HeadlessOptions 成员声明顺序位置对应，
         // 新字段加在结构体末尾，这里的实参列表也补在末尾，两边顺序必须一起改，见 HeadlessRunner.h 的字段顺序
         return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution, opt.nSoakMinutes}, out);

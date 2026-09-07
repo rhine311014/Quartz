@@ -16,6 +16,8 @@ struct CommandLineOptions {
     // 20260905 ZJH S2-b Task 5：0 = 未给 --soak，走既有的按 nFrames 计数退出那条路；>0 = 连跑分钟数，
     // HeadlessRunner 收到非零值时忽略 nFrames，改成跑够这么多分钟再判定六条 soak 判据退出
     int     nSoakMinutes = 0;
+    // 20260907 ZJH SM Task 11：非空 = 评测模式，走 QCoreApplication 跑完退出（0 通过 / 1 错误 / 2 门槛未过）
+    QString strEvalConfig;
     bool    bValid    = true;
     QString strError;
 };

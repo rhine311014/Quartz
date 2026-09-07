@@ -16,7 +16,9 @@ CommandLineOptions parseCommandLine(const QStringList& args) {
     const QCommandLineOption optSolution(QStringLiteral("solution"), QStringLiteral("方案文件；缺省用 recipes/default.json，没有则跑空方案"), QStringLiteral("file"));
     // 20260905 ZJH S2-b Task 5：连跑分钟数；给了这个就忽略 --frames（HeadlessRunner 里判断，这里只管解析）
     const QCommandLineOption optSoak(QStringLiteral("soak"), QStringLiteral("连跑分钟数：给出时忽略 --frames，跑够这么多分钟后按六条判据出结论退出"), QStringLiteral("minutes"));
-    parser.addOptions({optHeadless, optFrames, optFps, optWidth, optHeight, optRoot, optSolution, optSoak});
+    // 20260907 ZJH SM Task 11：评测模式：按配置跑形状匹配经典 vs 通用引擎，写 CSV 与 summary 后退出（0 通过 / 1 错误 / 2 门槛未过）
+    const QCommandLineOption optEval(QStringLiteral("eval"), QStringLiteral("评测模式：按配置跑形状匹配经典 vs 通用引擎，写 CSV 与 summary 后退出（0 通过 / 1 错误 / 2 门槛未过）"), QStringLiteral("file"));
+    parser.addOptions({optHeadless, optFrames, optFps, optWidth, optHeight, optRoot, optSolution, optSoak, optEval});
     // 20260903 ZJH parse 而不是 process：process 遇错直接 exit，测试与无头模式都需要拿到错误文本自己处理
     if (!parser.parse(args)) { opt.bValid = false; opt.strError = parser.errorText(); return opt; }
     opt.bHeadless = parser.isSet(optHeadless);
@@ -31,6 +33,9 @@ CommandLineOptions parseCommandLine(const QStringList& args) {
     if (!bOk || opt.nHeight < 8) { opt.bValid = false; opt.strError = QStringLiteral("--height must be >= 8"); return opt; }
     opt.strRoot = parser.value(optRoot);
     opt.strSolution = parser.value(optSolution);
+    // 20260907 ZJH SM Task 11：未给 --eval 时 parser.value 返回空串，opt.strEvalConfig 空串本身就是"非评测模式"的标记，
+    // 不需要像 --soak 那样另外校验一遍数值范围——空串与非空文件路径两种取值都合法，交给 EvalRunner::runFile 去处理打不开的情形
+    opt.strEvalConfig = parser.value(optEval);
     // 20260905 ZJH S2-b Task 5：未给 --soak 时 parser.isSet 为假，nSoakMinutes 保持构造时的 0（未给的标记值），
     // 不去碰 parser.value(optSoak)——它在未设置时返回空串，toInt() 会失败，没必要为「未给」这条路径也校验一遍
     if (parser.isSet(optSoak)) {

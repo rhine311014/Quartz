@@ -34,6 +34,8 @@ add_executable(quartz_tests
     TestRegionEdit.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑——配置解析/合成真值/CSV 与汇总报告
     TestEvalCore.cpp
+    # 20260908 ZJH SM Task 11：评测端到端——经典/通用引擎跑合成用例，检出率与误检门槛
+    TestEvalRunner.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp
@@ -88,6 +90,9 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalConfig.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalSynth.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalReport.cpp
+    # 20260908 ZJH SM Task 11：EvalEngine（经典内联 HALCON 分类算子 + 通用真插件包装）与 EvalRunner（主循环）同理直接编源文件
+    ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalRunner.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

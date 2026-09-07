@@ -18,6 +18,11 @@ add_executable(quartz
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalReport.h
     评测/EvalReport.cpp
+    # 20260908 ZJH SM Task 11：评测引擎（经典 HALCON classic API 内联 / 通用真插件包装）与主循环
+    评测/EvalEngine.h
+    评测/EvalEngine.cpp
+    评测/EvalRunner.h
+    评测/EvalRunner.cpp
 )
 # 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
 # 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
