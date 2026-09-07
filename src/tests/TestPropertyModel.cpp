@@ -33,7 +33,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     PropertyModel model;
     model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
     const QVector<PropertyRow> rows = model.rows();
-    REQUIRE(rows.size() == 15);   // 形状匹配：现场 6 + 专家 8 + 判定 1
+    REQUIRE(rows.size() == 39);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 18 + 专家 19 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0;
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -45,9 +45,9 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
         if (r.strKey == QStringLiteral("subpixel")) { bFoundEnum = true; CHECK(r.lstEnumText.size() == r.lstEnumValue.size()); CHECK(r.lstEnumText.size() >= 3); }
         if (r.strKey == QStringLiteral("minScore")) { CHECK(r.type == ParamType::Double); CHECK(r.varMin.toDouble() == doctest::Approx(0.1)); CHECK(r.varMax.toDouble() == doctest::Approx(1.0)); }
     }
-    CHECK(nField == 6);
-    CHECK(nExpert == 8);
-    CHECK(nJudge == 1);
+    CHECK(nField == 18);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场层计数
+    CHECK(nExpert == 19);  // 20260907 ZJH SM Task 2 参数集：形状匹配专家层计数
+    CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);
     CHECK(bFoundEnum);
@@ -85,8 +85,8 @@ TEST_CASE("PropertyModel: 提交走 Solution::setParam，钳制回显、拒绝�
     PropertyRow fake;
     fake.strKey = QStringLiteral("fake");
     fake.strDependKey = QStringLiteral("subpixel");
-    fake.lstShowWhen = {QStringLiteral("least_squares")};
-    CHECK(model.isVisible(fake));                                  // 当前值就是 least_squares
+    fake.lstShowWhen = {QStringLiteral("least_squares_high")};   // 20260907 ZJH SM Task 2 参数集：subpixel 缺省改为 least_squares_high
+    CHECK(model.isVisible(fake));                                  // 当前值就是 least_squares_high
     fake.lstShowWhen = {QStringLiteral("none")};
     CHECK_FALSE(model.isVisible(fake));
     fake.strDependKey = QStringLiteral("不存在的键");
