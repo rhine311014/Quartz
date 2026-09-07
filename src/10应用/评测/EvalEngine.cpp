@@ -29,15 +29,26 @@ public:
             // 20260907 ZJH numLevels/contrast <= 0 时用 HALCON 的 "auto" 自动挡；>0 时转 Hlong 显式指定
             const HalconCpp::HTuple htLevels   = m_nNumLevels > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nNumLevels)) : HalconCpp::HTuple("auto");
             const HalconCpp::HTuple htContrast = m_nContrast   > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nContrast))  : HalconCpp::HTuple("auto");
+            // 20260908 ZJH 终审 I1：minContrast 与 numLevels/contrast 同款「0 = auto」口径——>0 传 Hlong 显式值，
+            // 否则回落 "auto"（与算子侧 ShapeMatchTool.cpp:25 的 autoOr 同一口径，两条引擎才拿到同一个有效值）
+            const HalconCpp::HTuple htMinContrast = m_nMinContrast > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nMinContrast)) : HalconCpp::HTuple("auto");
+            // 20260908 ZJH HALCON 偏差（HShapeModel.h 确认）：三条 Create* 的**全 HTuple 重载**（CreateAnisoShapeModel:354 /
+            // CreateScaledShapeModel:368 / CreateShapeModel:382）里 Metric 槽位的形参类型是 `const HString&`，**不是** `const HTuple&`
+            // （同一重载里 NumLevels/AngleStep/Optimization/Contrast/MinContrast 才是 HTuple）——所以极性只能按 const char* /
+            // HString 传，不能像 minContrast 那样包成 HTuple，否则会掉进另一条全标量重载或直接编译不过
+            const QByteArray baMetric = m_strMetric.toUtf8();   // 20260908 ZJH 具名局部：const char* 要在整条 Create 调用期间有效，不能用临时 QByteArray 的 constData()
             // 20260907 ZJH 三条 Create* 分支的实参顺序均已逐参数核对 HShapeModel.h:354-392（CreateAnisoShapeModel/
             // CreateScaledShapeModel/CreateShapeModel 各自的 (Template,NumLevels,AngleStart,AngleExtent,AngleStep,
             // Scale...,Optimization,Metric,Contrast,MinContrast) 重载），与简报给出的调用逐参数一致，无偏差
+            // 20260908 ZJH 终审 I1：Metric / MinContrast 两个槽位原先写死 "use_polarity" / "auto"，而经典 API 本来就
+            // 支持这两个参数——不传等于让基线少吃两个通用引擎会吃的键，crosses 那类「靠 ignore_local_polarity +
+            // 低 min_contrast 才找得到」的用例会把「参数不对等」误记成「引擎能力差距」。对比要成立，必须参数对等
             if (m_strScaleMode == QStringLiteral("iso"))
-                m_model.CreateScaledShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), m_dIsoMin, m_dIsoMax, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), "use_polarity", htContrast, HalconCpp::HTuple("auto"));
+                m_model.CreateScaledShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), m_dIsoMin, m_dIsoMax, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), baMetric.constData(), htContrast, htMinContrast);
             else if (m_strScaleMode == QStringLiteral("aniso"))
-                m_model.CreateAnisoShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), m_dRowMin, m_dRowMax, HalconCpp::HTuple("auto"), m_dColMin, m_dColMax, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), "use_polarity", htContrast, HalconCpp::HTuple("auto"));
+                m_model.CreateAnisoShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), m_dRowMin, m_dRowMax, HalconCpp::HTuple("auto"), m_dColMin, m_dColMax, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), baMetric.constData(), htContrast, htMinContrast);
             else
-                m_model.CreateShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), "use_polarity", htContrast, HalconCpp::HTuple("auto"));
+                m_model.CreateShapeModel(tmpl, htLevels, m_dAngleStart, m_dAngleExtent, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"), baMetric.constData(), htContrast, htMinContrast);
             return true;
         } catch (HalconCpp::HException& e) { if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text()); return false; }
     }
@@ -46,21 +57,27 @@ public:
             HalconCpp::HTuple r, c, a, sr, sc, s;
             // 20260907 ZJH 三条 Find* 分支的实参顺序均已逐参数核对 HShapeModel.h：FindScaledShapeModel:276、
             // FindAnisoShapeModel:262、FindShapeModel:290（均为 const char* SubPixel / Hlong NumLevels 的重载），
-            // 与简报给出的调用逐参数一致，无偏差；NumMatches 固定传 1（评测只要最佳一个匹配），NumLevels 传 0 表示全部层级自动
+            // 与简报给出的调用逐参数一致，无偏差；NumLevels 传 0 表示全部层级自动
+            // 20260908 ZJH 终审 I3：NumMatches 原先硬编码 1，而通用引擎原样下发用例的 numMatches（bga_gap 20 / smd 10 /
+            // crosses 5）——一边找 1 个、一边找 5–20 个，耗时列根本不可比。改成与通用同一个值，耗时对比才成立；
+            // 三条 Find* 的 NumMatches 形参在**全部**重载里都是 Hlong（HShapeModel.h:256/270/284 与 262/276/290），显式转一次
+            const Hlong nMatches = static_cast<Hlong>(m_nNumMatches);
             if (m_strScaleMode == QStringLiteral("iso")) {
-                m_model.FindScaledShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dIsoMin, m_dIsoMax, m_dMinScore, 1, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &sr, &s);
+                m_model.FindScaledShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dIsoMin, m_dIsoMax, m_dMinScore, nMatches, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &sr, &s);
                 sc = sr;   // 20260907 ZJH 各向同性缩放：行列同一个尺度，EvalHit 的 dScaleRow/dScaleCol 都填它
             } else if (m_strScaleMode == QStringLiteral("aniso")) {
-                m_model.FindAnisoShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dRowMin, m_dRowMax, m_dColMin, m_dColMax, m_dMinScore, 1, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &sr, &sc, &s);
+                m_model.FindAnisoShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dRowMin, m_dRowMax, m_dColMin, m_dColMax, m_dMinScore, nMatches, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &sr, &sc, &s);
             } else {
-                m_model.FindShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dMinScore, 1, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &s);
+                m_model.FindShapeModel(img, m_dAngleStart, m_dAngleExtent, m_dMinScore, nMatches, m_dMaxOverlap, m_strSubpixel.toUtf8().constData(), 0, m_dGreediness, &r, &c, &a, &s);
                 sr = HalconCpp::HTuple(1.0); sc = sr;   // 20260907 ZJH 刚体模式没有缩放输出，固定填 1.0（未缩放）
             }
             EvalHit hit;
-            hit.nCount = static_cast<int>(s.Length());
+            hit.nCount = static_cast<int>(s.Length());   // 20260908 ZJH 终审 I3：NumMatches>1 时这里就是真实实例数（与通用引擎的 count 同口径），不再恒为 0/1
             hit.bFound = hit.nCount > 0;
             // 20260907 ZJH 未命中时 EvalHit 的 double 成员保持构造时的 NaN 缺省，不去动它们——命中数为 0 时
             // r[0]/c[0] 等下标访问会抛异常，这条 if 同时也是防越界访问的必要条件，不是可有可无的优化
+            // 20260908 ZJH 终审 I3：多实例时位置/角度/分数一律取第 0 个——HALCON 的 Find*ShapeModel 按分数降序返回，
+            // 第 0 个即最佳匹配，与通用引擎 sortBy 缺省 "score" 时 vec.front() 的口径一致（误差统计只比最佳匹配）
             if (hit.bFound) { hit.dRow = r[0].D(); hit.dCol = c[0].D(); hit.dAngleDeg = a[0].D() * 180.0 / kPi; hit.dScaleRow = sr[0].D(); hit.dScaleCol = sc[0].D(); hit.dScore = s[0].D(); }
             *pHit = hit;
             return true;
@@ -89,12 +106,22 @@ private:
         m_dRowMax = p.value(QStringLiteral("scaleRowMax"), 1.1).toDouble();
         m_dColMin = p.value(QStringLiteral("scaleColMin"), 0.9).toDouble();
         m_dColMax = p.value(QStringLiteral("scaleColMax"), 1.1).toDouble();
+        // 20260908 ZJH 终审 I1：polarity / minContrast 两个键经典 API 本来就有对应槽位（Create* 的 Metric / MinContrast），
+        // 缺省值与算子侧 ShapeMatchParams 的缺省保持一致（polarity=use_polarity、minContrast=0 即 'auto'），
+        // 这样「配置没写这两个键」时两条引擎的有效值仍然相同，不会因为补读而改变既有用例的基线
+        m_strMetric     = p.value(QStringLiteral("polarity"), QStringLiteral("use_polarity")).toString();
+        m_nMinContrast  = p.value(QStringLiteral("minContrast"), 0).toInt();
+        // 20260908 ZJH 终审 I3：numMatches 缺省 1（与 ShapeMatchParams::numMatches 的缺省一致）——配置不写时行为与本波之前逐字相同
+        m_nNumMatches   = p.value(QStringLiteral("numMatches"), 1).toInt();
     }
     HalconCpp::HShapeModel m_model;
     double  m_dMinScore = 0.5, m_dAngleStart = -kPi, m_dAngleExtent = 2 * kPi, m_dMaxOverlap = 0.5, m_dGreediness = 0.9,
             m_dIsoMin = 0.9, m_dIsoMax = 1.1, m_dRowMin = 0.9, m_dRowMax = 1.1, m_dColMin = 0.9, m_dColMax = 1.1;
     int     m_nNumLevels = 0, m_nContrast = 0;
+    int     m_nMinContrast = 0;   // 20260908 ZJH 0 = 'auto'（HALCON 自动估计最小对比度），>0 = 显式阈值
+    int     m_nNumMatches = 1;    // 20260908 ZJH 一次 find 要找几个实例；与通用引擎的 numMatches 同键同义（0 = 全部）
     QString m_strSubpixel = QStringLiteral("least_squares_high"), m_strScaleMode = QStringLiteral("none");
+    QString m_strMetric = QStringLiteral("use_polarity");   // 20260908 ZJH 极性度量：use_polarity / ignore_global_polarity / ignore_local_polarity
 };
 
 // 20260907 ZJH 通用引擎：真跑 Quartz 的 ShapeMatch 插件（abi::ITool），把 EvalCase 的 ROI/参数/杂波圆翻译成

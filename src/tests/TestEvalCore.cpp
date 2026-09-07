@@ -86,6 +86,17 @@ TEST_CASE("汇总: 固定行集的检出率/误检率/误差 mean/3σ/max/P95 �
     CHECK_FALSE(gatePass(s, g, &lstFail));
     CHECK(lstFail.size() == 3);   // 检出率、误检率、位置 3σ
     g.bSet = false; CHECK(gatePass(s, g, &lstFail));
-    CHECK(csvLine(rows[0]).count(',') == 19);
+    // 20260908 ZJH 终审 M2：CSV 补了 errScale 列，21 个字段 = 20 个逗号（原 20 字段 19 逗号）
+    CHECK(csvLine(rows[0]).count(',') == 20);
+    // 20260908 ZJH 终审 M2：errScale 非零的一行——row() 造出的行 dScaleRow/dTruthScale 都是 1（errScale 恒 0，
+    // 钉不住这一列真的被写出来），单独把 dScaleRow 改成 1.1，断言最后一个字段就是 |1.1 − 1.0| = 0.1
+    EvalRow rScale = rows[0];
+    rScale.dScaleRow = 1.1; rScale.dTruthScale = 1.0;
+    CHECK(rScale.errScale() == doctest::Approx(0.1));
+    const QStringList lstF = csvLine(rScale).split(QLatin1Char(','));
+    REQUIRE(lstF.size() == 21);
+    CHECK(lstF.last().toDouble() == doctest::Approx(0.1));
+    CHECK(csvHeader().split(QLatin1Char(',')).size() == 21);   // 表头与数据行列数必须一致，否则表格软件读进来会错位
+    CHECK(csvHeader().endsWith(QLatin1String("errScale")));
     CHECK(summaryMarkdown({s}, {}).contains("generic"));
 }

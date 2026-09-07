@@ -127,7 +127,9 @@ EvalSummary summarize(const QString& strCase, const QString& strEngine, const QV
 }
 
 QString csvHeader() {
-    return QStringLiteral("case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle");
+    // 20260908 ZJH 终审 M2：末尾补 errScale——spec §7.3 明列 `…, errPos, errAngle, errScale` 三列，
+    // EvalRow::errScale() 早就实现且参与 summarize 的尺度统计，只有 CSV 这一层漏了，逐行数据没法复核尺度误差
+    return QStringLiteral("case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale");
 }
 
 QString csvLine(const EvalRow& r) {
@@ -137,7 +139,8 @@ QString csvLine(const EvalRow& r) {
       << fmtNum(r.dRow) << fmtNum(r.dCol) << fmtNum(r.dAngle) << fmtNum(r.dScaleRow) << fmtNum(r.dScaleCol)
       << fmtNum(r.dScore) << fmtNum(r.dClutter)
       << QString::number(r.nCount) << (r.bFound ? QStringLiteral("1") : QStringLiteral("0")) << fmtNum(r.dTimeMs)
-      << fmtNum(r.errPos()) << fmtNum(r.errAngleDeg());
+      // 20260908 ZJH 终审 M2：errScale 与前两列同款走 fmtNum——未命中行的 dScaleRow 是 NaN，errScale() 也是 NaN，写成空单元格
+      << fmtNum(r.errPos()) << fmtNum(r.errAngleDeg()) << fmtNum(r.errScale());
     return f.join(QLatin1Char(','));
 }
 
