@@ -1,5 +1,6 @@
 #include "ShapeMatchParams.h"
 #include <QVariantMap>
+#include <QtGlobal>
 namespace quartz::tools {
 namespace {
 abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
@@ -85,47 +86,58 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
 bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
-    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
-    m_strRefImage = c.value(QStringLiteral("refImage")).toString();
-    m_strModelFile = c.value(QStringLiteral("modelFile")).toString();
-    m_strMaskFile = c.value(QStringLiteral("maskFile")).toString();
-    m_strClutterFile = c.value(QStringLiteral("clutterFile")).toString();
-    m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();
+    // 20260907 ZJH 修复轮 1（终审 Important）：先解析进本地临时对象 p，全部区间校验通过才整体赋回 *this。
+    // 起因：fromJson 没有返回值通道给调用方，如果像旧写法那样一边解析一边直接写 m_* 成员、校验又排在赋值
+    // 之后才做，一旦某条区间检查失败就会中途 return false，*this 已经被前面的键改写、只差没改后面几个键——
+    // 停在"部分新值 + 部分旧值"的半成品状态，比整体保留旧值更糟（旧值至少自洽，能继续正常跑）。applyParams
+    // 那条路径本来就安全（外面套了一层 next 局部对象），这里补齐 fromSet 自身的事务性，两条调用路径都不再
+    // 依赖"调用方记得包一层"。p 从默认构造开始而不是拷贝 *this：validate() 已经把 c 里所有键都补成了缺省值
+    // （缺键填 varDefault），不存在"某个键漏读、沿用 *this 旧值"的情况，默认构造更直白
+    ShapeMatchParams p;
+    p.m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
+    p.m_strRefImage = c.value(QStringLiteral("refImage")).toString();
+    p.m_strModelFile = c.value(QStringLiteral("modelFile")).toString();
+    p.m_strMaskFile = c.value(QStringLiteral("maskFile")).toString();
+    p.m_strClutterFile = c.value(QStringLiteral("clutterFile")).toString();
+    p.m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();
     const QVariantMap r = c.value(QStringLiteral("modelRoi")).toMap();
-    m_roi.dR1 = r.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
-    m_roi.dR2 = r.value(QStringLiteral("r2")).toDouble(); m_roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
-    m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
-    m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();
-    m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
-    m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
-    m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
-    m_strSortBy = c.value(QStringLiteral("sortBy")).toString();
-    m_nCountMin = c.value(QStringLiteral("countMin")).toInt();
-    m_strScaleMode = c.value(QStringLiteral("scaleMode")).toString();
-    m_dIsoScaleMin = c.value(QStringLiteral("isoScaleMin")).toDouble(); m_dIsoScaleMax = c.value(QStringLiteral("isoScaleMax")).toDouble();
-    m_dScaleRowMin = c.value(QStringLiteral("scaleRowMin")).toDouble(); m_dScaleRowMax = c.value(QStringLiteral("scaleRowMax")).toDouble();
-    m_dScaleColMin = c.value(QStringLiteral("scaleColMin")).toDouble(); m_dScaleColMax = c.value(QStringLiteral("scaleColMax")).toDouble();
-    m_nNumLevels = c.value(QStringLiteral("numLevels")).toInt();
-    m_nContrast = c.value(QStringLiteral("contrast")).toInt();
-    m_nContrastLow = c.value(QStringLiteral("contrastLow")).toInt();
-    m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
-    m_strPolarity = c.value(QStringLiteral("polarity")).toString();
-    m_nMaxDeformation = c.value(QStringLiteral("maxDeformation")).toInt();
-    m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
-    m_strSubpixel = c.value(QStringLiteral("subpixel")).toString();
-    m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();
-    m_dOriginRow = c.value(QStringLiteral("originRow")).toDouble(); m_dOriginCol = c.value(QStringLiteral("originCol")).toDouble();
-    m_nClutterContrast = c.value(QStringLiteral("clutterContrast")).toInt();
-    m_dMaxClutter = c.value(QStringLiteral("maxClutter")).toDouble();
-    m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
-    // 20260907 ZJH 两键区间关系 validate 管不了（它只按单键 varMin/varMax 钳）；这里用 fail-closed 写法 !(a <= b)，NaN 也拦住
-    if (m_strScaleMode == QStringLiteral("iso") && !(m_dIsoScaleMin <= m_dIsoScaleMax)) { if (pErr) *pErr = QStringLiteral("isoScaleMin 必须 ≤ isoScaleMax"); return false; }
-    if (m_strScaleMode == QStringLiteral("aniso")) {
-        if (!(m_dScaleRowMin <= m_dScaleRowMax)) { if (pErr) *pErr = QStringLiteral("scaleRowMin 必须 ≤ scaleRowMax"); return false; }
-        if (!(m_dScaleColMin <= m_dScaleColMax)) { if (pErr) *pErr = QStringLiteral("scaleColMin 必须 ≤ scaleColMax"); return false; }
+    p.m_roi.dR1 = r.value(QStringLiteral("r1")).toDouble(); p.m_roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
+    p.m_roi.dR2 = r.value(QStringLiteral("r2")).toDouble(); p.m_roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
+    p.m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
+    p.m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();
+    p.m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
+    p.m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
+    p.m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
+    p.m_strSortBy = c.value(QStringLiteral("sortBy")).toString();
+    p.m_nCountMin = c.value(QStringLiteral("countMin")).toInt();
+    p.m_strScaleMode = c.value(QStringLiteral("scaleMode")).toString();
+    p.m_dIsoScaleMin = c.value(QStringLiteral("isoScaleMin")).toDouble(); p.m_dIsoScaleMax = c.value(QStringLiteral("isoScaleMax")).toDouble();
+    p.m_dScaleRowMin = c.value(QStringLiteral("scaleRowMin")).toDouble(); p.m_dScaleRowMax = c.value(QStringLiteral("scaleRowMax")).toDouble();
+    p.m_dScaleColMin = c.value(QStringLiteral("scaleColMin")).toDouble(); p.m_dScaleColMax = c.value(QStringLiteral("scaleColMax")).toDouble();
+    p.m_nNumLevels = c.value(QStringLiteral("numLevels")).toInt();
+    p.m_nContrast = c.value(QStringLiteral("contrast")).toInt();
+    p.m_nContrastLow = c.value(QStringLiteral("contrastLow")).toInt();
+    p.m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
+    p.m_strPolarity = c.value(QStringLiteral("polarity")).toString();
+    p.m_nMaxDeformation = c.value(QStringLiteral("maxDeformation")).toInt();
+    p.m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
+    p.m_strSubpixel = c.value(QStringLiteral("subpixel")).toString();
+    p.m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();
+    p.m_dOriginRow = c.value(QStringLiteral("originRow")).toDouble(); p.m_dOriginCol = c.value(QStringLiteral("originCol")).toDouble();
+    p.m_nClutterContrast = c.value(QStringLiteral("clutterContrast")).toInt();
+    p.m_dMaxClutter = c.value(QStringLiteral("maxClutter")).toDouble();
+    p.m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
+    // 20260907 ZJH 两键区间关系 validate 管不了（它只按单键 varMin/varMax 钳）；这里用 fail-closed 写法 !(a <= b)，NaN 也拦住。
+    // 检查全部对着局部对象 p 的成员做，*this 此刻还是改动前的旧值，任何一条不满足都能直接 return false 而不留手尾
+    if (p.m_strScaleMode == QStringLiteral("iso") && !(p.m_dIsoScaleMin <= p.m_dIsoScaleMax)) { if (pErr) *pErr = QStringLiteral("isoScaleMin 必须 ≤ isoScaleMax"); return false; }
+    if (p.m_strScaleMode == QStringLiteral("aniso")) {
+        if (!(p.m_dScaleRowMin <= p.m_dScaleRowMax)) { if (pErr) *pErr = QStringLiteral("scaleRowMin 必须 ≤ scaleRowMax"); return false; }
+        if (!(p.m_dScaleColMin <= p.m_dScaleColMax)) { if (pErr) *pErr = QStringLiteral("scaleColMin 必须 ≤ scaleColMax"); return false; }
     }
-    if (m_nContrastLow > 0 && m_nContrast > 0 && m_nContrastLow > m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
-    if (m_nClutterContrast > 0 && m_nMinContrast > 0 && m_nClutterContrast < m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
+    if (p.m_nContrastLow > 0 && p.m_nContrast > 0 && p.m_nContrastLow > p.m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
+    if (p.m_nClutterContrast > 0 && p.m_nMinContrast > 0 && p.m_nClutterContrast < p.m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
+    // 20260907 ZJH 全部校验通过，才整体覆盖 *this；上面任何一条 return false 之前 *this 都没被动过
+    *this = p;
     return true;
 }
 bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
@@ -177,6 +189,11 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
 }
 void ShapeMatchParams::fromJson(const QJsonObject& o) {
     QString strErr;
-    fromSet(abi::ParamSet::fromJson(o), &strErr);   // 20260903 ZJH 同一条校验路径：坏值钳回来，load(save()) 恒等
+    // 20260903 ZJH 同一条校验路径：坏值钳回来，load(save()) 恒等
+    // 20260907 ZJH 修复轮 1：fromJson 没有返回值通道给调用方，fromSet 拒绝时不能悄无声息——现在 fromSet
+    // 本身是事务式的（失败不改 *this），这里只需要把拒绝原因打到日志，方案文件里的坏值就此原地保留旧参数
+    if (!fromSet(abi::ParamSet::fromJson(o), &strErr)) {
+        qWarning("%s", qPrintable(QStringLiteral("ShapeMatchParams::fromJson 拒绝：%1").arg(strErr)));
+    }
 }
 }

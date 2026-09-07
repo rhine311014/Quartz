@@ -232,4 +232,45 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     psBad2.set("contrastLow", 50); psBad2.set("contrast", 20);
     CHECK_FALSE(pTool->applyParams(psBad2, &strErr));
     CHECK(strErr.contains("contrastLow"));
+    // 20260907 ZJH 修复轮 1（终审 Important）：fromJson 没有返回值通道给调用方，fromSet 拒绝时必须原地保留旧参数，
+    // 不能在成员被逐个覆盖到一半时就地报废。先记一份"坏值加载之前"的快照：contrast/contrastLow 走到这里都还没
+    // 被显式设过，仍是缺省值 0——先坐实这一点，后面的相等断言才不是巧合
+    QJsonObject oBeforeBadLoad; pTool->save(oBeforeBadLoad);
+    const int nContrastBefore = oBeforeBadLoad.value("contrast").toInt();
+    const int nContrastLowBefore = oBeforeBadLoad.value("contrastLow").toInt();
+    CHECK(nContrastBefore == 0);
+    CHECK(nContrastLowBefore == 0);
+    QJsonObject badJson = oBeforeBadLoad;
+    badJson["contrastLow"] = 50; badJson["contrast"] = 20;   // 违反 contrastLow ≤ contrast
+    pTool->load(badJson);                                     // load() 没有返回值通道，坏值只能被拒绝并原地保留旧参数
+    QJsonObject o3; pTool->save(o3);
+    CHECK(o3.value("contrast").toInt() == nContrastBefore);
+    CHECK(o3.value("contrastLow").toInt() == nContrastLowBefore);
+    CHECK(o3.value("contrast").toInt() == 0);
+    CHECK(o3.value("contrastLow").toInt() == 0);
+    // 20260907 ZJH 修复轮 1：补齐此前没测到的两条区间关系——aniso 的行/列缩放范围、clutterContrast≥minContrast
+    ParamSet psBad3;
+    psBad3.set("scaleMode", "aniso"); psBad3.set("scaleRowMin", 1.2); psBad3.set("scaleRowMax", 0.8);
+    CHECK_FALSE(pTool->applyParams(psBad3, &strErr));
+    CHECK(strErr.contains("scaleRowMin"));
+    ParamSet psBad4;
+    psBad4.set("scaleMode", "aniso"); psBad4.set("scaleColMin", 1.2); psBad4.set("scaleColMax", 0.8);
+    CHECK_FALSE(pTool->applyParams(psBad4, &strErr));
+    CHECK(strErr.contains("scaleColMin"));
+    ParamSet psBad5;
+    psBad5.set("clutterContrast", 10); psBad5.set("minContrast", 20);
+    CHECK_FALSE(pTool->applyParams(psBad5, &strErr));
+    CHECK(strErr.contains("clutterContrast"));
+    // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
+    // 用一个全新工具实例单独验证（不复用 pTool），避免与本用例前面 refImage/trainRequest 的历史状态互相干扰
+    // （pTool 此刻 trainRequest 还停在第 224 行那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
+    // ParamSet，validate() 会把 trainRequest 填回缺省 0，被 applyParams 误判成"trainRequest 变了"而触发重训，
+    // 这是与本次修复无关的既有调用惯例，不是 fromSet 半成品的证据，所以换一个从未成功过的干净实例来测）
+    std::unique_ptr<ITool> pClean = registry.create("ShapeMatch");
+    ParamSet psCleanBad;
+    psCleanBad.set("scaleMode", "iso"); psCleanBad.set("isoScaleMin", 1.2); psCleanBad.set("isoScaleMax", 0.8);
+    CHECK_FALSE(pClean->applyParams(psCleanBad, &strErr));
+    ParamSet psGood;
+    psGood.set("minScore", 0.6);
+    CHECK(pClean->applyParams(psGood, &strErr));
 }

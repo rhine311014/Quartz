@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 20:56 - SM Task 2 修复轮1——fromSet 事务式赋值
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 Important：`ShapeMatchParams::fromJson` 调 `fromSet` 却丢弃返回值，Task 2 新增的四条区间校验排在成员逐个赋值之后，一旦某条校验失败就会在 `*this` 已被部分改写时中途 return false，留下"半新半旧"的不自洽状态（`applyParams` 因为外面套了一层局部 `next` 才躲过这个坑）。修复：`fromSet` 改成事务式——解析进局部默认构造对象 `p`（validate 已把所有键补成缺省值，不存在"漏赋值沿用旧值"），全部区间校验对 `p` 的成员做，通过后才 `*this = p`，失败路径 `*this` 保持改动前原样；`fromJson` 判返回值，失败时 `qWarning` 打印拒绝原因（含 `<QtGlobal>`），不再无声吞掉。`TestShapeMatch.cpp` 第三用例追加：①`load()` 坏 JSON（contrastLow=50>contrast=20）后 `save()` 校验 contrast/contrastLow 仍是加载前的 0（先断言"加载前确实是 0"再断言"加载后还是 0"，排除巧合）；②补齐此前未覆盖的两条区间关系——aniso 的 scaleRowMin/Max 与 scaleColMin/Max、clutterContrast≥minContrast；③拒绝之后紧跟一次合法调用仍能成功——用全新工具实例验证（复用 pTool 会撞上第 224 行遗留的 trainRequest=7 与本次修复无关的既有重训判定，换洁净实例排除干扰）。聚焦跑 `total=3 passed=3 failed=0`，`TestParamSpecInvariants`/`TestPropertyModel` 均 `failed=0`，全量 `total=213 passed=213 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 2 评审修复轮 1
+
 ### 20:49 - 工位格评审修复轮1
 - **修改文件**: `src/09界面/运行画面/StationTile.h`, `src/09界面/运行画面/StationTile.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/运行画面/StationGrid.cpp`, `src/09界面/运行画面/TopBar.cpp`
 - **修改类型**: 修改
