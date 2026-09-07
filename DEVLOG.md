@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 22:36 - SM Task 4 掩模与负区域行为测试
+- **修改文件**: `src/tests/TestShapeMatchMask.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: 新增 `TestShapeMatchMask.cpp`（文件头逐字抄共用写法 C1），两个用例覆盖 Task 3 的掩模/负区域契约：①「掩模」——不掩时模型轮廓落在掩模区内（面积交集>0）、盖住亮圆后重训使交集为 0，掩了圆后只用矩形图仍能找到且原点＝ROI减掩模的剩余训练域重心（不再是 ROI 中心），训练区全被掩住/掩模超出参考图/掩模文件不存在三条报错文案。②「负区域」——干净图找到且 `clutterScore` 有限、负区域内填满杂波后剔除（`found=false`，两条路径：当场 `pTool` 重训与只靠 `.gshm`+`clutterFile` 读回的 `pOther` 结果一致）、负区域与模型轮廓相交时训练失败。TDD 跑红定位两处 brief 几何假设与本机环境不符（非算子缺陷）：① 本机 HALCON 无正式 license（`license/license.txt` 只有placeholder提示，`bin/x64-win64` 下是受限的 `license_cti.dat`），实测 `HRegion::GenRectangle1`（HRegion.h:556）生成的区域会被裁剪到「进程内迄今处理过的最大图像尺寸」这个隐性水印窗口——负坐标恒裁到 0（原方案的负坐标越界矩形落盘后完全落回参考图内测不出「超出参考图」），正向越界坐标裁到窗口上界；修法是先用 `HImage::GenImageConst("byte",512,512)` 摸一张更大的哑图把水印窗口撑大，再画一个正向越界矩形（150,150)-(250,250)，验证撑大后不再被裁剪，「掩模超出参考图」断言随之恢复真实语义。② 原方案画半径 8 的小圆做杂波（约占负区域面积 16%），实测 `clutterScore`≈0.072 仍低于 `maxClutter`=0.1 不足以触发剔除，是杂波强度假设偏弱，改成整块填满负区域后 `found` 正确转 false；③ 与轮廓相交的负区域这一几何下，HALCON 自己在 `TrainGenericShapeModel` 里先抛 `#8515 Shape model contour too near to clutter region`，落进 `train()` 的 catch 块给出「训练失败（...）：HALCON error...」文案而非算子自己的「负区域与模型轮廓相交」，按 brief 允许的「按异常文案改断言」处理，改成 `strErr.contains("相交") || strErr.contains("clutter", CaseInsensitive)` 兼容两条路径。未改动 `ShapeMatchTool.cpp`——三处失败均确认是测试几何假设与本机 HALCON 授权环境的偏差，不是算子缺陷。`CMakeLists.txt` 在 `TestShapeMatchGenericApi.cpp` 行后加一行 `TestShapeMatchMask.cpp`。聚焦跑 `total=2 passed=2 failed=0`，全量跑 `total=219 passed=219 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 4（掩模/负区域契约回归网，消费 Task 3 的资产文件与训练逻辑）
+
 ### 22:05 - SM Task 3 修复轮 1——加载路径断言、注释恢复、健壮性
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改
