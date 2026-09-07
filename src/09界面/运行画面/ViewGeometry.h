@@ -4,20 +4,13 @@
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
-#include <HalconCpp.h>   // 20260907 ZJH SM Task 6：多边形换算三个函数用 HalconCpp::HTuple 做参数/返回值
-// 20260907 ZJH HalconCpp.h 传递包含 windows.h，其 <WinDef.h> 给 16 位近/远指针时代遗留的 far/near 定义成
-// 空宏——本头文件加了这行 include 之后，任何下游翻译单元只要 #include "ViewGeometry.h"，凡是写了名叫
-// far/near 的局部变量都会被预处理器吞掉变量名（例如 TestViewGeometry.cpp 里 panRect 用例的 `const
-// ViewRect far = ...` 会被展开成 `const ViewRect = ...`，编译期报"在 = 前没有声明变量"）。HalconView.h
-// 早就直接 #include <HalconCpp.h>，同样的坑本来就存在，只是之前没有别的翻译单元同时"包含它"又"用 far/near
-// 当标识符"两个条件都占；本文件是纯几何/ROI 换算的公共头，被更多测试文件直接引用，风险面更大，这里
-// 直接就地 undef 掉，不指望调用方各自记得避开这两个词
-#ifdef far
-#undef far
-#endif
-#ifdef near
-#undef near
-#endif
+// 20260907 ZJH 修复轮 1 Important 3：不在头文件里 #include <HalconCpp.h>——它传递包含 windows.h，其
+// <WinDef.h> 会把 16 位近/远指针时代遗留的 far/near 定义成空宏，任何下游翻译单元只要 #include 本头文件、
+// 又恰好写了叫 far/near 的局部变量（TestViewGeometry.cpp 的 panRect 用例就有一个）就会被预处理器吞掉变量名。
+// 本文件下面三个函数只在参数里用 HalconCpp::HTuple 的指针/引用，不需要完整类型——前置声明就够，把
+// "拉整个 HalconCpp.h + windows.h 进来"这件事留给真正需要完整定义的 ViewGeometry.cpp 自己去做，不连累
+// 所有 #include 本头文件的下游翻译单元（PropertyModel.cpp 等一堆与 HALCON 无关的文件也会被迫吃这份 include）
+namespace HalconCpp { class HTuple; }
 
 namespace quartz::ui {
 

@@ -1,5 +1,7 @@
 #include "ViewGeometry.h"
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌返回颜色串，见该函数注释
+#include <HalconCpp.h>   // 20260907 ZJH 修复轮 1 Important 3：ViewGeometry.h 只前置声明 HTuple，完整定义
+                         // （Append/Length/operator[]/.D() 这些成员）只有本 .cpp 真正用到，包含范围收在这里
 #include <algorithm>
 #include <cmath>   // 20260907 ZJH SM Task 6：regularPolygonRoi 用 std::cos/std::sin 算正多边形顶点
 

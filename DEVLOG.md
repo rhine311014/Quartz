@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 23:55 - SM Task 6 修复轮 1：opus 复审 4 条 Important + 4 条 Minor
+- **修改文件**: `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/tests/TestRegionEdit.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 6 复审 4 条 Important 全部修复。①`clear()` 补齐静态图会话/编辑区域六个字段一起归零（就地置位，不调 `endStaticImage()`/`clearEditRegion()` 避免多画一遍），扩写"必须一起清"注释。②`setEditRegion` 不再无条件 `m_bEditRegion=true`——用 `HRegion::IsInitialized()`（HObjectBase.h:60）+`AreaCenter` 返回值（HRegion.h:1434，`<=0` 视为空）判空，兑现头文件"传空区域等价于清除"的承诺，两步都包 try/catch 按"空"兜底。③去掉 `ViewGeometry.h` 里 `#include <HalconCpp.h>` 与配套的 `#undef far/near`（会拖 windows.h 进所有下游翻译单元，含与 HALCON 无关的 `PropertyModel.cpp`）——改为前置声明 `namespace HalconCpp { class HTuple; }`（三个函数只用指针/引用），完整定义挪进 `ViewGeometry.cpp`；`quartz`/`quartz_tests` 全量重编译验证 forward-declare 路线可行（无 C4273），`TestViewGeometry.cpp` 的 `far` 局部变量因头文件不再传递引入 windows.h 而自然恢复正常，未改动该测试文件本身。④`endStaticImage` 的 `catch(HalconCpp::HException&){}` 补 `QZ_LOGW`，与 `beginStaticImage` 对称。顺带 4 条 Minor：`endStaticImage` 用默认构造对象释放 `m_hoStatic/m_hoEditRegion`；`m_bEditRegion=false` 改就地赋值不再调 `clearEditRegion()`（避免二次 redraw）；`redraw()` 编辑区域填充的 catch 分支把 `SetDraw("margin")` 提到 `SetColor("yellow")` 之前，即使兜底设色本身再抛也不遗留 fill 模式；`TestRegionEdit.cpp` 补三处断言精度（`<3` 消息断言含"顶点"、mismatch 消息断言含"不一致"、`regularPolygonRoi(2,...)` 夹到 3 顶点）。闸门：`-SourceFilter "*TestRegionEdit*"` `total=1 passed=1 failed=0`（26 断言）；`-SourceFilter "*TestViewGeometry*"` `total=2 passed=2 failed=0`（47 断言，确认头文件改动后仍能编译）；`cmake --build --preset debug --target quartz` 0 错误；全量 `total=224 passed=224 failed=0`（3040 断言）
+- **关联功能**: SM 形状匹配升级 P2 Task 6 修复轮 1（opus 复审 4 Important 落地）
+
 ### 23:45 - U1-c 结项微轮
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `docs/验收记录-U1c.md`, `HANDOFF.md`
 - **修改类型**: 修改

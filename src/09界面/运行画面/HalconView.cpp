@@ -97,16 +97,28 @@ void HalconView::showRecord(const RecordView& view) {
 }
 
 void HalconView::clear() {
-    // 20260904 ZJH 终审 C2：把「正在显示的这一帧」整套状态归零。四个字段必须一起清，缺一个都会留下假象：
+    // 20260904 ZJH 终审 C2：把「正在显示的这一帧」整套状态归零。这些字段必须一起清，缺一个都会留下假象：
     // m_pFrame 是底图（redraw() 看它为空就 ClearWindow 涂黑），m_pDisplay 是叠加图元（不清就会把旧工位的
     // 轮廓画在黑底上），m_nImgW/H 是图幅（不清则下一张同幅图到达时 showRecord 的「图幅变了才 fit」判断
-    // 不成立、沿用上一个工位的缩放矩形），m_bPartValid 让下一次 applyPart 重新走 fitToWindow。
+    // 不成立、沿用上一个工位的缩放矩形），m_bPartValid 让下一次 applyPart 重新走 fitToWindow；
+    // 20260907 ZJH 修复轮 1 Important 1 补：m_bStatic/m_hoStatic/m_vecStaticOverlays/m_bEditRegion/
+    // m_hoEditRegion/m_strEditColor 这一组静态图会话状态也必须一起清——clear() 常在切工位时调用，若漏了
+    // 这几个字段，m_bStatic 仍是 true 而上面几行已经把 m_nImgW/H 清零、m_bPartValid 置假，redraw() 会拿着
+    // 已经失效的图幅信息继续画 m_hoStatic（此刻理应已经离开静态会话），编辑区域也会跟着把上一个工位画的
+    // 内容叠到新工位的底图上。这里直接就地置位归零，不调 endStaticImage()/clearEditRegion()——那两个函数
+    // 各自都会 redraw() 一次，本函数末尾已经统一 redraw() 一次，调用现成函数只会多画一遍白费功夫
     // 释放 m_pFrame 同时把那一块相机池块还给池子——界面持帧账要求视图只钉住"当前正在看的那一帧"
     m_pFrame.reset();
     m_pDisplay.reset();
     m_nImgW = 0;
     m_nImgH = 0;
     m_bPartValid = false;
+    m_bStatic = false;
+    m_hoStatic = HalconCpp::HImage();       // 20260907 ZJH 释放静态底图持有的 HALCON 对象，不留着已经不代表任何东西的老图
+    m_vecStaticOverlays.clear();
+    m_bEditRegion = false;
+    m_hoEditRegion = HalconCpp::HRegion();  // 20260907 ZJH 同上，释放编辑区域对象
+    m_strEditColor.clear();
     redraw();
 }
 
@@ -147,20 +159,45 @@ void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
 }
 void HalconView::endStaticImage() {
     m_bStatic = false;
+    m_hoStatic = HalconCpp::HImage();       // 20260907 ZJH 修复轮 1 minor(a)：静态图会话结束，释放持有的 HALCON 对象，不留着已经不代表任何东西的老图
     m_vecStaticOverlays.clear();
-    clearEditRegion();
+    // 20260907 ZJH 修复轮 1 minor(b)：就地置位而不调 clearEditRegion()——那个函数自己会 redraw() 一次，
+    // 这里跟下面这一次 redraw()/fitToWindow() 合并成一次，不用画两遍
+    m_bEditRegion = false;
+    m_hoEditRegion = HalconCpp::HRegion();  // 同上，释放编辑区域对象
+    m_strEditColor.clear();
     // 20260907 ZJH 回到实况帧：尺寸可能与静态图不同，按 showRecord 同一套规则重新适配
     if (m_pFrame) {
         try {
             const int nW = static_cast<int>(m_pFrame->hoImage.Width().L()), nH = static_cast<int>(m_pFrame->hoImage.Height().L());
             if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }
-        } catch (HalconCpp::HException&) {}
+        } catch (HalconCpp::HException& e) {
+            // 20260907 ZJH 修复轮 1 Important 4：与 beginStaticImage 失败分支对称，之前这里是静默吞掉——
+            // 尺寸读取失败虽不致命（下面照样 redraw()，只是没重新 fit），但发生了就该留痕，不能连日志都没有
+            QZ_LOGW("HalconView", QStringLiteral("回实况帧尺寸读取失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
     }
     redraw();
 }
 void HalconView::setStaticOverlays(const QVector<abi::OverlayItem>& vec) { m_vecStaticOverlays = vec; redraw(); }
 void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) {
-    m_hoEditRegion = hoRegion; m_strEditColor = strColor; m_bEditRegion = true; redraw();
+    // 20260907 ZJH 修复轮 1 Important 2：头文件承诺"传空区域等价于 clearEditRegion()"，原实现却无条件把
+    // m_bEditRegion 置真——未初始化/空的 HRegion 会在每次 redraw() 都被 DispObj 一次，若这一步恰好抛异常
+    // （两次都抛：SetColor 的 try 分支与 catch 里的兜底分支都失败），紧跟在后面的 FlushBuffer() 会被跳过。
+    // 用 AreaCenter 的返回值判断是否真有内容——HRegion.h:1434 确认 `Hlong AreaCenter(double*, double*) const`
+    // 返回值就是区域像素数（面积），<=0 视为空；IsInitialized()（HObjectBase.h:60）先挡掉压根没初始化过的
+    // HRegion（对未初始化对象调 AreaCenter 本身就可能抛）。两步都可能抛，异常时按"空"处理，不能让这段
+    // 判断本身的失败挡住 m_hoEditRegion/m_strEditColor 的正常赋值
+    bool bEmpty = true;
+    try {
+        if (hoRegion.IsInitialized()) {
+            double dRow = 0.0, dCol = 0.0;
+            bEmpty = hoRegion.AreaCenter(&dRow, &dCol) <= 0;
+        }
+    } catch (HalconCpp::HException&) {
+        bEmpty = true;
+    }
+    m_hoEditRegion = hoRegion; m_strEditColor = strColor; m_bEditRegion = !bEmpty; redraw();
 }
 void HalconView::clearEditRegion() { m_bEditRegion = false; redraw(); }
 
@@ -544,9 +581,14 @@ void HalconView::redraw() {
         if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();
         if (m_bEditRegion) {
             // 20260907 ZJH 累计区域半透明填充：HALCON set_color 接受 '#rrggbbaa'；老驱动不认 alpha 时退回实心边框，不让会话画不出来
+            // 20260907 ZJH 修复轮 1 minor(c)：catch 分支第一句先把画笔模式复位成 margin，再去尝试 SetColor("yellow")——
+            // 原写法是先设色再设模式，若"设黄色"这一步本身又抛（两次失败），margin 这句永远执行不到，画笔会一直
+            // 停在上面 try 分支成功设过的 "fill"，后续任何一次画面（含函数末尾这行本该幂等的复位）全部遗漏，
+            // 编辑区域撤销之后别的图元也会被 fill 模式误染。调换顺序后即使 SetColor("yellow") 再抛一次，
+            // margin 已经落地，只是这一帧的黄色兜底轮廓没画出来（比"画笔模式泄漏"影响小得多）
             try { m_pWindow->SetColor(m_strEditColor.toUtf8().constData()); m_pWindow->SetDraw("fill"); m_pWindow->DispObj(m_hoEditRegion); }
-            catch (HalconCpp::HException&) { m_pWindow->SetColor("yellow"); m_pWindow->SetDraw("margin"); m_pWindow->DispObj(m_hoEditRegion); }
-            m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，画完还回去
+            catch (HalconCpp::HException&) { m_pWindow->SetDraw("margin"); m_pWindow->SetColor("yellow"); m_pWindow->DispObj(m_hoEditRegion); }
+            m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，正常路径画完也要还回去（catch 分支已经设过一次，这里对它是幂等的）
         }
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
     } catch (HalconCpp::HException& e) {
