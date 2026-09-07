@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 13:37 - main 推送到 origin
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户授权后 `git push origin main`（`2195e8e..5bbb402`，32 个提交，U1-a/U1-b 全部）；HANDOFF §2 记录推送、§6 删去「是否推送」待决项
+- **关联功能**: 版本管理
+
 ### 11:29 - U1-b 结项微轮收尾
 - **修改文件**: `src/09界面/运行画面/RunWindow.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/编辑器/EditorWindow.h`, `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/ToolBox.h`, `HANDOFF.md`, `docs/验收记录-U1b.md`, `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`, `DEVLOG.md`
 - **修改类型**: 修复（2 处逻辑）+ 修改（注释/文档订正，不新增用例）
