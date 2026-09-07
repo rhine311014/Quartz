@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 03:48 - SM 形状匹配升级结项
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 终审修复波（`83b39a9`/`2b0eb43`/`95870bc`）的定向复审 Approved（F1–F6 与两条 HALCON 偏差全部 ADDRESSED，0 Critical/Important 新增，10 Minor 遗留）；HANDOFF 文末 SM 节改为结项状态：全部提交清单、评测退出码 2 的两条未过项、定向复审遗留的 5 组事项（含 §5.3.1 跑间噪声真正原因是 `AddNoiseWhite` 用未播种的 HALCON 全局 RNG、`beginInspect` 的 `QFile` 跨模态框未关）、需用户决定的四件事（门槛取值、18 条人工验收、是否推送、是否另开一波）。台账工作区 `.superpowers/sdd/2026-09-07-quartz-sm-generic-shape-model/` 按流程删除，裁定全文见 `docs/验收记录-SM.md` §3
+- **关联功能**: 形状匹配升级（SM）收尾
+
 ### 03:20 - SM 终审修复波：经典基线参数对等、资产原子写盘、评测重跑推翻两条旧结论
 - **修改文件**: `src/10应用/评测/EvalEngine.cpp`, `src/10应用/评测/EvalReport.cpp`, `src/tests/TestEvalCore.cpp`, `src/tests/TestEvalRunner.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `docs/验收记录-SM.md`, `README.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `DEVLOG.md`, `HANDOFF.md`
 - **修改类型**: 修改

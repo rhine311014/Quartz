@@ -100,15 +100,18 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 
 ---
 
-## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——12/12 完成 + **终审修复波已落地**
+## SM 形状匹配升级（另一会话，2026-09-07 19:06 → 2026-09-08 03:45）——已结项，待用户裁定门槛与人工验收
 
-> 保存时间: 2026-09-08 03:20　触发原因: **全分支终审后的唯一一波修复完成**，里程碑
-> 与 U1-c 在同一 `main` 上并行；SM 只碰 `src/06检测工具/02形状匹配/`、`src/tests/TestShapeMatch*.cpp`/`TestRegionEdit.cpp`/`TestEval*.cpp`、`TestPropertyModel.cpp`/`TestHeadless.cpp` 的期望值、P2 的 `HalconView/ViewGeometry/PreviewStrip/EditorWindow/RegionEditSession`、P3 的 `src/10应用/评测/` + `CommandLine.*`/`main.cpp` + `evals/` + 文档。评审包一律按提交 SHA + 路径限定构建（Ruling E1）；本会话提交一律 `git commit -- <路径>` 形式（事故 E2 之后）。
+> 保存时间: 2026-09-08 03:45　触发原因: 12 任务 + 整链 opus 终审 + 唯一一波修复 + 定向复审 Approved，里程碑；台账工作区按流程删除，本节是唯一的仓库内摘要（细节在 `docs/验收记录-SM.md`）
 
-- **12/12 全部完成**（提交按时间序）：设计 `325e4b9` → 计划 `e959433` → **P1**：T1 `20eb226`+`92a8e44`、T2 `f8351e5`+`b420042`+`1758ab0`、T3 `d4e6d88`+`821844d`+`b2fcbee`、T4 `479844f`+`6516fec`、T5 `59778a8` → HANDOFF `387c23b`（事故 E2：卷入 11 个 U1-c 文件，已与对方会话收口）→ **P2**：T6 `1b1bc25`+`6e1cb2c`、T7 `02ef955`、T8 `25f3b8e`+`7a9fbf1`+`07d9909`、T9 `b121677` → **P3**：T10 `0044837`、T11 `09cb8b5`+`a79ac86` → HANDOFF `705ca80` → **T12 本次提交**（`evals/shapematch/halcon_sets.json`、`.gitignore` 加 `/eval_out/`、`docs/验收记录-SM.md`、README ⑥ 形状匹配节、HANDOFF、DEVLOG）。
-- **验收记录：`docs/验收记录-SM.md`** —— §1 结果一览、§2 任务与提交表、§3 裁定（计划期 R1–R10 + 执行期 20 条 + **§3.4 终审修复波 F-1/F-2** + 事故 E2 + T12 自己的两处偏离）、§4 Task 1 spike 实测、§5 评测（配置/ROI 来源/探针数值/汇总表/**§5.3.1 复现性核对**/逐用例解读/建议门槛与样本量容差）、§6 人工验收清单 19 条、§7 遗留（按终审 triage 归并）、§8 HALCON 绑定偏差 13 条。台账目录不入库，本记录是裁定的唯一留痕。
-- **终审修复波已落地**（3 个提交）：`83b39a9` `fix(app)` 经典基线补 `polarity`/`minContrast`（终审 I1）、`NumMatches` 与通用对等（I3）、CSV 补 `errScale`（M2）+ 两个测试文件同步；`2b0eb43` `fix(tools)` 三份模型资产改「先写 `.tmp` 再改名」原子写盘、「检视」补 `.model.json` 缺键校验（I2 两半）；`docs(tools)` 本次提交（评测重跑与复跑核对、验收记录 §1/§2/§3.4/§5/§6/§7/§8 更正、README CSV 列说明、spec 两处勘误、DEVLOG/HANDOFF）。终审结论 **With fixes**（0 Critical / 3 Important / 8 Minor），Important + M2 已修完，其余 Minor 归 FIX-LATER（验收记录 §7.1）。
-- **评测结果（修复后重跑，两次）**：`quartz.exe --eval evals\shapematch\halcon_sets.json`，9 图集 × 2 引擎，run A 187 s / run B 191 s，**两次退出码都是 2**、未过的都是同两条：`metal-parts` 通用位置 3σ 0.291 劣于经典 0.057（`maxDeformation` 经典 API 原理上没有，参数不对等）、`printer_chip` 通用检出率 44.44% 低于经典 51.11%（两次逐位复现的真差距 6.67 pp）。**两条旧结论被新数据推翻并已在记录里撤销**：① `crosses` 经典由 10% 升到 **100%**（旧的「通用高 10 倍」是基线漏传两个键的假象），耗时 8.90 vs 9.23 s；② `rings_and_nuts`「通用更准」落进噪声（run B 7.558 vs 7.928）。复跑还测出 `board` 检出率在两次之间差一个样本（两引擎同步变），故新增验收记录 **§5.3.1 复现性核对**与 §5.5「样本量与容差」一节。
-- 全量用例 **230/230 failed=0**（3350 断言，1 skipped）@ 修复波 HEAD；逐文件闸门 `*TestEvalCore*` 3/3、`*TestEvalRunner*` 1/1、`*TestShapeMatch.cpp*` 7/7、`*TestShapeMatchMask*` 2/2、`*TestShapeMatchMulti*` 3/3。
-- **待用户裁定**（记录 §5.5）：① `gates` 取值（全局单套与逐用例两套提案，口径 = 两次跑较宽实测值 −0.02 / ×1.5）；② `metal-parts` 的 `maxDeformation=4` 保留还是去掉后重跑求严格可比基线；③ `printer_chip` 的 6.67 pp 是接受还是按记录 §5.4 给的方法深挖（钉死 `contrast`/`contrastLow`/`minContrast` 再跑）；④ `crosses` 那组参数是否强制配 `timeoutMs`（P95 15.9 s，**两条引擎都是**）；⑤ **新增**：「通用不劣于经典」零容差门槛要不要加计数容差或样本量下限（smd 只有 4 个正样本，1 个样本 = 25 pp）。另有 §6 的 19 条人工验收清单需在真机界面上逐条勾。
-- **下一步（控制端）**：对本修复波派**定向复审**（范围：`83b39a9`+`2b0eb43`+docs 提交）→ 「Rulings I made」汇总 → 删 `.superpowers/sdd/2026-09-07-…/` 工作区 → **请求用户是否推送 origin**。
+- 设计 `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`（终审修复波已勘误 §7.2 键名与 §4.3 maxClutter 显示条件）；计划 `docs/superpowers/plans/2026-09-07-quartz-sm-generic-shape-model.md`。验收记录 **`docs/验收记录-SM.md`**：§2 任务/提交表、§3 全部裁定（计划期 R1–R10、执行期 20 条 + 修复波 F-1/F-2）、§4 Task 1 钉住的 HALCON 行为、§5 评测结果（run A/run B 两表 + 跑间噪声 §5.3.1 + 建议门槛 §5.5「待用户裁定」）、§6 人工验收 18 条全 ☐、§7 遗留（终审 FIX-LATER 清单）、§8 HALCON C++ 绑定偏差表。
+- 提交（全部在 main，未推送）：T1 `20eb226`+`92a8e44`；T2 `f8351e5`+`b420042`+`1758ab0`；T3 `d4e6d88`+`821844d`+`b2fcbee`；T4 `479844f`+`6516fec`；T5 `59778a8`；T6 `1b1bc25`+`6e1cb2c`；T7 `02ef955`；T8 `25f3b8e`+`7a9fbf1`+`07d9909`；T9 `b121677`；T10 `0044837`；T11 `09cb8b5`+`a79ac86`；T12 `e68fe60`+`5735f81`+`a03cc4e`；终审修复波 `83b39a9`+`2b0eb43`+`95870bc`；docs `387c23b`（卷入了 U1-c 修复波 11 个文件，见事故 E2）/`705ca80`/本次。
+- 全量用例 230/230（3350 断言）@ `95870bc`；`quartz.exe --eval evals/shapematch/halcon_sets.json` 退出码 **2**：两条「通用不劣于经典」未过——printer_chip 通用检出率 44.44% vs 经典 51.11%（45 个正样本，1 个 = 2.2 pp；真实差距，代码层面两引擎参数已对等）、metal-parts 通用位置 3σ 0.29 vs 0.06 px（配置只给通用 `maxDeformation=4`，参数不对等所致）。其余持平；crosses 参数对等后两引擎都 100%。通用引擎每次查找约慢 2×。
+- **定向复审 Approved 后遗留（未修，记在此处；本会话不再开第二波）**：
+  1. 验收记录 §5.3.1 把跑间噪声归因为「HALCON 内核复算抖动」——真正原因是 `EvalSynth.cpp` 的 `AddNoiseWhite` 用 HALCON 未播种的全局 RNG（几何采样有种子、噪声实现没有；同一次跑里两引擎共用同批图）。根治：评测开始时 `set_system('seed_rand', seed)`。§7.1 两行与 §5.3 标题仍引用被撤销的「2–7.6 倍」/「summary.md 原样」措辞；spec §4.3 括号里「strTip 注明」尚未落到 `ShapeMatchParams.cpp:81`。
+  2. `EditorWindow.cpp` `beginInspect` 读 `.model.json` 的 `QFile` 到函数结束才关（跨模态框），Windows 上会顶掉算子 remove+rename 的原子写盘——`readAll()` 后立即 `close()`。
+  3. 算子 tmp+rename 写盘：`WriteShapeModel`/`WriteObject` 抛异常时 tmp 不清理；三份资产非事务提交；注释把 remove+rename 说成原子。
+  4. 经典评测引擎不做 validate 钳制（`numMatches: 0`/非法 polarity 会与通用分叉）；`EvalEngine.cpp` 注释「HALCON 按分数降序返回」宜改措辞（行为已实测一致）。
+  5. 终审 FIX-LATER：`.model.json` 缺键（已在检视侧校验，算子 `readModelJson` 同款）；T3-3 显式 `.shm` 的 modelFile 永不收敛；clip_region 无 RAII 守卫；maxClutter 常显；stem 规则第三份拷贝；EditorWindow.h 经 RegionEditSession.h 把 HalconCpp.h 带进 main.cpp；「完成」触发两次重训；paramDigest 无人读；出错 find 耗时记 0；门槛按用例下放；全局 RNG 播种。
+- **需要用户决定**：① `gates` 取值（§5.5 两套提案）与是否接受两条未过项；② P2 人工验收 18 条（§6）——界面在 QCoreApplication 测试主机下无法构造，目前零证据；③ 是否推送 main（本地领先 origin，含 U1-c 与 SM 全部）；④ 是否另开一波修上面 1–4。
+- **下次会话**：先看 `docs/验收记录-SM.md` §5.5/§6 与本节「需要用户决定」；若开修复波，按上面 1–4 逐条派单（评审包按路径限定；提交用 `git commit -- <路径>`）。
