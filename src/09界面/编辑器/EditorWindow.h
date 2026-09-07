@@ -106,9 +106,9 @@ private:
     void endRegionSession();                                  // beginRegionSession 每一步的逆操作，成对出现
     void refreshRegionOverlay();                              // 按 m_session.accumulated() 刷新 HalconView 的编辑区域叠加
 
-    // ---- 检视模式（SM Task 9 实现，本任务只占位声明） ----
-    bool beginInspect() { return false; }
-    void endInspect() {}
+    // ---- 检视模式（SM Task 9）----
+    bool beginInspect();   // 读 .model.json/.contours.hobj/掩模/负区域，静态图+叠加进入检视界面；失败弹框返回 false
+    void endInspect();     // beginInspect 每一步的逆操作，成对出现（同 endRegionSession 的收尾顺序）
 
     // ---- ROI 编辑期的界面收放（进入/收尾各一处，成对出现，不散在四个槽里） ----
     void enterRoiUi();            // 冻结预览、亮出确定/取消、锁画布选中、禁工位下拉与冻结键、把预览拉到一半高
@@ -149,7 +149,7 @@ private:
     RegionEditSession   m_session;            // active()==false 时没有进行中的区域会话
     HalconCpp::HImage   m_hoSessionRef;       // 会话底图（算初始图形的中心/半径用）
     QString             m_strSessionShape;    // 「新图形」时选的形状，「加入」时按它转区域
-    bool                m_bInspecting = false;   // 20260907 ZJH SM Task 9 占位：检视模式是否进行中
+    bool                m_bInspecting = false;   // 20260908 ZJH SM Task 9：检视模式是否进行中（beginInspect/endInspect 成对置位）
 
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开

@@ -4,6 +4,7 @@
 #include "FlowCanvas.h"
 #include "HalconView.h"
 #include "Logger.h"
+#include "Overlay.h"      // 20260908 ZJH SM Task 9：abi::OverlayItem/OverlayKind/OverlayColor——检视模式拼 ROI/轮廓/原点叠加
 #include "Paths.h"
 #include "PathExpand.h"   // 20260907 ZJH SM Task 8：abi::resolveRecipePath——现有区域文件/参考图都存相对路径
 #include "PreviewStrip.h"
@@ -14,6 +15,8 @@
 
 #include <QCloseEvent>
 #include <QFile>
+#include <QJsonDocument>   // 20260908 ZJH SM Task 9：读 .model.json
+#include <QJsonObject>     // 20260908 ZJH SM Task 9：同上
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
@@ -22,6 +25,34 @@
 #include <algorithm>   // 20260907 ZJH SM Task 8：onRegionNewShape 用 std::min 算初始候选图形半径
 
 namespace quartz::ui {
+
+namespace {
+// 20260908 ZJH SM Task 9：与 src/06检测工具/02形状匹配/ShapeMatchTool.cpp 匿名命名空间内的同名函数逐字同一份；
+// 算子是运行时加载的 DLL，界面不能链接它，只能各自留一份完全相同的实现——改这两个函数时务必去 ShapeMatchTool.cpp
+// 同步改一遍，两处失配会导致检视叠加与运行时叠加各画各的
+// 20260907 ZJH XLD 轮廓 → 折线图元；超过 500 点按步长抽稀（沿用旧实现）
+QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi::OverlayColor color) {
+    QVector<abi::OverlayItem> vec;
+    const Hlong nObj = cont.CountObj();
+    for (Hlong i = 1; i <= nObj; ++i) {
+        HalconCpp::HTuple rows, cols;
+        cont.SelectObj(i).GetContourXld(&rows, &cols);
+        const Hlong n = rows.Length();
+        if (n < 2) continue;
+        const Hlong nStep = n > 500 ? n / 500 : 1;
+        abi::OverlayItem item; item.kind = abi::OverlayKind::Polyline; item.color = color;
+        for (Hlong k = 0; k < n; k += nStep) item.pts.push_back(QPointF(cols[k].D(), rows[k].D()));
+        vec.push_back(item);
+    }
+    return vec;
+}
+// 20260907 ZJH 原点十字：两条 12 px 折线
+QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColor color) {
+    abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
+    abi::OverlayItem v; v.kind = abi::OverlayKind::Polyline; v.color = color; v.pts = {QPointF(dCol, dRow - 6), QPointF(dCol, dRow + 6)};
+    return {h, v};
+}
+}
 
 EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strSolutionPath, QWidget* pParent)
@@ -1081,6 +1112,105 @@ void EditorWindow::endRegionSession() {
     // 若哪天代码路径变化、误在会话外读到它，读到的是空串而不是上一个会话的陈旧形状名
     m_hoSessionRef = HalconCpp::HImage();
     m_strSessionShape.clear();
+    finishRoiUi();
+}
+
+// ============================================================================
+// 检视模式（SM Task 9）：在参考图上叠显已训练模型的轮廓/训练域原点/掩模/负区域与估计对比度，供用户核对
+// 训练结果，不做任何写操作。界面复用 ROI 编辑那一套 enterRoiUi/finishRoiUi，静态底图与叠加走 Task 6 的
+// beginStaticImage/setStaticOverlays/setEditRegion（同 beginRegionSession，只是这里画的是只读信息而非可编辑区域）
+// ============================================================================
+
+bool EditorWindow::beginInspect() {
+    const QString strStation = m_pProps->station(), strNode = m_pProps->node();
+    QString strErr;
+    HalconCpp::HImage ref;
+    // 20260908 ZJH 没训练过（refImage 从没写过/文件被删）就没有底图可看，礼貌拒绝——不进任何界面状态
+    if (!loadRefImage(strStation, strNode, &ref, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("尚未训练（%1）").arg(strErr));
+        return false;
+    }
+    // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp:61）逐字一致：modelFile
+    // 非空用它、否则用 refImage，取绝对路径后去掉最后一个扩展名——两处算出同一个 stem 才能找到同一份资产
+    const QString strModelRel = nodeParam(strStation, strNode, QStringLiteral("modelFile"));
+    QString strStem = abi::resolveRecipePath(strModelRel.isEmpty() ? nodeParam(strStation, strNode, QStringLiteral("refImage")) : strModelRel);
+    // 20260908 ZJH 与算子同款修复（ShapeMatchTool.cpp:66）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠
+    // 路径下把 nSlash 算小，反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——qMax 兼容两种分隔符
+    const int nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strStem.lastIndexOf(QLatin1Char('.'));
+    if (nDot > nSlash) strStem = strStem.left(nDot);
+    QFile fJson(strStem + QStringLiteral(".model.json"));
+    // 20260908 ZJH 参考图存在但 .model.json 缺失 = 训练过旧版本/从未真正建模成功——两种情况都不该硬着头皮
+    // 往下读，缺哪个文件直接摆出来，用户知道该重新点「训练」
+    if (!fJson.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName()));
+        return false;
+    }
+    const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
+    // 20260908 ZJH 训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列（与 ShapeMatchTool.cpp:186
+    // 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆
+    const double dRefRow = o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble();
+    const double dRefCol = o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble();
+    QVector<abi::OverlayItem> ov;
+    try {
+        // 20260908 ZJH 训练时圈的 ROI 矩形（Info 色）：四角按 左上/右上/右下/左下 摆，与 abi::OverlayItem::pts
+        // 对 Rect 的约定（Overlay.h:19）一致
+        const QJsonObject r = o.value("roi").toObject();
+        abi::OverlayItem roiItem; roiItem.kind = abi::OverlayKind::Rect; roiItem.color = abi::OverlayColor::Info;
+        roiItem.pts = {QPointF(r.value("c1").toDouble(), r.value("r1").toDouble()), QPointF(r.value("c2").toDouble(), r.value("r1").toDouble()),
+                       QPointF(r.value("c2").toDouble(), r.value("r2").toDouble()), QPointF(r.value("c1").toDouble(), r.value("r2").toDouble())};
+        ov.push_back(roiItem);
+        // 20260908 ZJH 模型轮廓（.contours.hobj，模型坐标系、原点已偏移）平移到参考图坐标系：与
+        // ShapeMatchTool.cpp:189 训练时算 m_dRefRow/m_dRefCol 用的同一个 HomMat2dTranslate(row, col) 参数顺序
+        HalconCpp::HXLDCont cont;
+        cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
+        ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，已复制到本文件匿名命名空间
+        // 20260908 ZJH 负区域文件是可选的（没画过就没有）：存在才读、才叠红色边界，不存在不是错误
+        const QString strClutter = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("clutterFile")));
+        if (!strClutter.isEmpty() && QFile::exists(strClutter)) {
+            HalconCpp::HRegion clutter; clutter.ReadRegion(strClutter.toStdString().c_str());
+            ov += contoursToOverlay(clutter.GenContourRegionXld("border"), abi::OverlayColor::Ng);
+        }
+        ov += originCross(dRefRow, dRefCol, abi::OverlayColor::Ok);
+        // 20260908 ZJH 掩模也是可选的；读到才用 setEditRegion 半透明填充（同 RegionEditSession::fillColor(Mask)
+        // 与区域会话用的同一种颜色语义），检视模式下这块区域只读、不能再编辑
+        const QString strMask = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("maskFile")));
+        // 20260908 ZJH 前面这些读文件/建叠加步骤全部成功才走到这里——beginStaticImage 之后的任何失败（包括紧
+        // 接着的掩模读取）都会落进下面的 catch，catch 里对称调用 endStaticImage()，不会留下"视图已经切到静态
+        // 但状态没跟上"的半吊子中间态
+        m_pPreview->view()->beginStaticImage(ref);
+        if (!strMask.isEmpty() && QFile::exists(strMask)) {
+            HalconCpp::HRegion mask;
+            mask.ReadRegion(strMask.toStdString().c_str());
+            m_pPreview->view()->setEditRegion(mask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
+        }
+    } catch (HalconCpp::HException& e) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        m_pPreview->view()->endStaticImage();   // 20260908 ZJH 对称收尾：beginStaticImage 之后失败绝不能把视图留在静态模式
+        return false;
+    }
+    m_pPreview->view()->setStaticOverlays(ov);
+    m_bInspecting = true;
+    m_strRoiStation = strStation;
+    m_strRoiNode = strNode;   // 20260908 ZJH 钉住三元组，理由与 beginRegionSession 相同：与普通 ROI 编辑的约定形状保持一致
+    enterRoiUi();
+    m_pPreview->setRoiButtonsVisible(false);   // 检视模式没有确定/取消，只有区域条自己的「关闭」
+    m_pPreview->setRegionBarMode(PreviewStrip::RegionBarMode::Inspect, QStringLiteral("检视"));
+    m_pPreview->setRegionInfo(QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4 · 训练于 %5")
+                                  .arg(o.value("contrastLow").toDouble(), 0, 'f', 0).arg(o.value("contrastHigh").toDouble(), 0, 'f', 0).arg(o.value("minContrast").toDouble(), 0, 'f', 0)
+                                  .arg(o.value("numLevels").toInt()).arg(o.value("trainedAt").toString()));
+    return true;
+}
+
+void EditorWindow::endInspect() {
+    // 20260908 ZJH beginInspect 每一步的逆操作，成对出现，顺序与 endRegionSession 一致：视图（静态图+叠加+
+    // 编辑区域一并清掉）→ 区域条 → ROI 三元组钉住 → enterRoiUi 的界面收放排最后
+    m_bInspecting = false;
+    m_pPreview->view()->endStaticImage();   // 内部清静态叠加与编辑区域
+    m_pPreview->setRegionBarMode(PreviewStrip::RegionBarMode::Hidden, QString());
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
     finishRoiUi();
 }
 
