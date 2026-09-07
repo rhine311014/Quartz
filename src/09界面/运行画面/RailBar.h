@@ -27,6 +27,13 @@ public:
     void setNodeNames(const QString& strStation, const QStringList& lstNodes);
     QString currentStation() const { return m_strStation; }
     QString currentNode() const { return m_strNode; }
+    // 20260907 ZJH U1-c Task 3：程序化选中某个工位行——**不发** stationSelected。运行画面点网格里的格子时，
+    // 选中态要从格子同步回本栏；若这里再发一次 stationSelected，RunWindow::onStationSelected 会被同一次点击
+    // 触发两遍（点格那条路已经直接调过它一次），第二遍还会把刚建好的状态再推倒重来一次。同 setStations 内部
+    // 那条"程序化操作全程 QSignalBlocker、需要时由调用方自己补发"的既有纪律，只是这里连补发都不要。
+    // 内部状态与用户点击那条路径保持一致（记下新工位名、清空节点选中与节点列表，等调用方 setNodeNames 重播种）；
+    // 找不到这个工位名（空串，或该行已不在表里）时**什么都不做**——宁可保持原样，也不要把选中态清成"没有选中"
+    void selectStation(const QString& strStation);
     // 20260907 ZJH 终审 F2：把"当前选中节点"清成无——流程被整段替换之后，原来选中的那个节点很可能已经不在
     // 新拓扑里了，m_strNode 若还留着它，窄栏的选中态与右栏的过滤器都会卡在一个不存在的名字上。不发
     // nodeSelected 信号：调用方（RunWindow::onFlowChanged）自己紧接着就在清右栏四处，再收一条自己触发的

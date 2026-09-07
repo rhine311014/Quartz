@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 21:23 - 运行画面接入网格与步进
+- **修改文件**: `src/09界面/运行画面/RunWindow.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/HalconView.cpp`
+- **修改类型**: 修改
+- **修改内容**: U1-c Task 3——运行画面图像区由单个 `HalconView` 换成 `StationGrid` 多工位网格，顶栏「冻结」换成「实时/单帧 + 下一帧」，逐帧步进由 Task 1 的 `StepGate` 裁决。`onFlushed` 三段数据流：① 计数/左栏/缓存与 F1 两道闸对**所有**工位照旧；② `feedTile(s, latest, false)` 每个工位各喂各的格（图像+迷你判定块+件号三件绑一起，冻结的格整条跳过保证同源）；③ 选中工位过 `m_stepGate.admit()`——拦下时仍调 `setCumulative`（保住 T5 终审 D4「图像与本帧三件一起冻、跨帧累计继续走」的语义，简报只写 `return` 会把这半条退回去），放行且处于 Step 模式时 `feedTile(...,true)` 穿透冻结（解冻→showRecord→再冻，因为 `HalconView::setFrozen` 只翻标志位不重画）并停掉超时轮询。`onViewModeToggled` 取代 `onFreezeToggled`：进单帧冻选中格 + 显示/启用「下一帧」与 N/→ 快捷键，回实时先停表再解冻再 `replayStationFromCache`。`onNextFrame` → `StepGate::arm(currentMSecsSinceEpoch)` + `m_stepTimer.start(250)`；`onStepTimeout` 三分支（armed 已被消费→停表 / 未满 1 s→继续等 / 超时→停表 + 缓存回退 + 底栏「工位无新帧，显示最近一帧」3 s）。选中态双向：`RailBar::stationSelected`→`setSelected`，`tileClicked`→新增 `RailBar::selectStation`（QSignalBlocker 不回发信号，找不到不动）+ 同一个 `onStationSelected`；切工位一律回实时（旧格解冻、`setMode(Live)`、停表、`setViewMode(false)`、快捷键 disable）。`tileDoubleClicked`→`setZoomed(!zoomed())`，`overflow(n)`→底栏「仅显示前 9 个工位（共 N 个）」。`onStationSelected` 不再整块清图像区（每格只属于自己工位，无串画风险）；`onFlowChanged` 的 `clearStation` 提到「非当前工位就返回」**之前**（网格里非选中工位的格也一直摆着给人看，旧拓扑的图不能留）；节点过滤器改经新增私有 `setTileNodeFilter` 下发到该工位那一格。`TopBar` 删旧 `setFrozen()/freezeToggled()`；`HalconView::redraw()` 顶部补 Task 2 评审 M3 的 `if (!isVisible()) return;`（放大隐藏的格不白画，重新可见时 showEvent+paintEvent 补齐，已截图核实）。一次性驱动程序（`.tmp_test/u1c-t3/`，合成 RecordView 直喂公开槽 `onFlushed`，不起装配器）33 项断言全过：单帧未 arm 时选中格 `currentFrame()` 指针不变而其它格照换、下一帧恰好放行一条、停喂后 1256 ms 出超时提示并回退到缓存最近一帧、切工位顶栏回实时、放大/还原、`overflow`、`onFlowChanged` 清非选中格。`cmake --build --preset debug` 零警告；全量测试与 `TestShapeMatch`/`TestHeadless` 的形状匹配用例（另一会话未提交的 `.shm`→`.gshm` 改造）以外全绿；无头 `pass=20`；`default.json`(1×1)/`grid_demo.json`(2×2，工位 2/4 红) 各 12 s GUI 冒烟无 `[ERROR]`、`logs/crash/` 无新目录，`grid_demo` 截图核对 2×2 与顶栏「实时 | 单帧」
+- **关联功能**: U1-c 运行画面多工位网格 + 逐帧步进 Task 3
+
 ### 20:56 - SM Task 2 修复轮1——fromSet 事务式赋值
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改

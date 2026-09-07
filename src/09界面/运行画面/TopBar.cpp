@@ -5,7 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setFrozen()/setViewMode() 程序化改按钮态时挡住 toggled 信号用
+#include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 
 namespace quartz::ui {
@@ -58,7 +58,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.4 决议）：原单个「冻结」checkable 按钮换成「实时/单帧」
     // 互斥两段——运行画面起了逐帧步进这个新工作流，需要清楚区分"正常连续显示"与"手动逐帧核对"两种模式，
     // 单按钮的按下/未按下视觉不够直觉（容易看不出这是个二选一），QButtonGroup 互斥两段更接近常见相机软件的
-    // 实时/单帧切换习惯。旧 freezeToggled 暂时与 viewModeToggled 一起发，见下方 buttonClicked 连接处注释
+    // 实时/单帧切换习惯。20260907 ZJH U1-c Task 3：Task 2 期间与 viewModeToggled 一起发的旧 freezeToggled
+    // 已按计划删除（见下方 buttonClicked 连接处注释）
     m_pBtnLive = new QPushButton(QStringLiteral("实时"), this);
     m_pBtnLive->setCheckable(true);
     m_pBtnLive->setChecked(true);   // 20260907 ZJH 缺省实时：与 HalconView::m_bFrozen 缺省 false（未冻结）一致，"缺省最不惊讶"
@@ -80,14 +81,15 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     // 20260907 ZJH buttonClicked 只在用户真的点了按钮（或代码调 click()/animateClick()）时发，程序化 setChecked()
     // 不会触发它——这与 setViewMode() 内部用 QSignalBlocker 挡 toggled 是两条独立防线，从信号源头就不去订阅
-    // 程序化改状态也会触发的那个信号，双保险确保"这是用户亲手点的"这条语义站得住，同 TopBar::setFrozen 头文件
+    // 程序化改状态也会触发的那个信号，双保险确保"这是用户亲手点的"这条语义站得住，同 TopBar::setViewMode 头文件
     // 声明处「窗口驱动按钮、按钮驱动视图」同一条 S1-b Ruling 14 原则
     connect(m_pViewModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
         const bool bStep = (pButton == m_pBtnStep);
         m_pBtnNextFrame->setVisible(bStep);
         refreshViewModeStyle();
+        // 20260907 ZJH U1-c Task 3：这里原本还并发一条旧 freezeToggled(bStep) 供 RunWindow::onFreezeToggled 收，
+        // 该槽与该信号本任务一并删除——运行画面现在只认 viewModeToggled 这一条线
         emit viewModeToggled(bStep);
-        emit freezeToggled(bStep);   // 20260907 ZJH Task 3 删除：旧接口兼容，RunWindow::onFreezeToggled 还接在这根线上
     });
 
     m_pBtnEditFlow = new QPushButton(QStringLiteral("编辑流程"), this);
@@ -150,18 +152,11 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
     m_pRunChip->setVisible(bAvailable);
 }
 
-void TopBar::setFrozen(bool bFrozen) {
-    // 20260907 ZJH U1-c Task 2 起：原本这里直接 QSignalBlocker 挡住唯一的「冻结」按钮、setChecked 一下；
-    // 单按钮换成两段开关后，"把外观掰回去、不经用户点击也不回发信号"这条语义整个转发给 setViewMode 复用，
-    // 不在这里重复一遍 QSignalBlocker 逻辑（bFrozen==true 就是单帧态，语义等价，见头文件声明处注释）
-    setViewMode(bFrozen);
-}
-
 void TopBar::setViewMode(bool bStep) {
     // 20260907 ZJH 两个按钮都要挡：QButtonGroup 的互斥是靠"选中一个、联动取消另一个"实现的，只挡住本次显式
     // setChecked 的那一个，另一个被联动取消选中时仍会正常发 toggled——QSignalBlocker 必须两个按钮都包住，
-    // 才能保证这是一次纯粹的"窗口把外观掰过去"、不经过 viewModeToggled/freezeToggled 转发一圈（同 setFrozen
-    // 原版实现的同一条理由，只是现在有两个按钮要一起挡）
+    // 才能保证这是一次纯粹的"窗口把外观掰过去"、不经过 viewModeToggled 转发一圈（同 U1-a 期间单个「冻结」
+    // 按钮版 setFrozen() 的同一条理由，只是现在有两个按钮要一起挡）
     const QSignalBlocker blockerLive(m_pBtnLive);
     const QSignalBlocker blockerStep(m_pBtnStep);
     m_pBtnStep->setChecked(bStep);

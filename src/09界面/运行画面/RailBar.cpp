@@ -200,6 +200,25 @@ void RailBar::setStations(const QStringList& lstStations) {
     emit stationSelected(m_strStation);       // 20260904 ZJH 显式补发：等价于"选中第一项"这件事真正发生时该发的信号
 }
 
+void RailBar::selectStation(const QString& strStation) {
+    // 20260907 ZJH U1-c Task 3：先查得到行才动手——找不到就整段跳过（头文件声明处注释：宁可保持原样，
+    // 也不要像 restoreCurrentRow 那样把 setCurrentItem(nullptr) 当成"清空选中"用；那条函数是"退回原选中行"
+    // 的语义，找不到时清空是对的，本函数是"切到指定工位"，切不过去就该什么都不发生）
+    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
+    if (!pItem) return;
+    // 20260907 ZJH QSignalBlocker 挡住 setCurrentItem 触发的 currentRowChanged：那个 lambda 会把这次程序化
+    // 选中当成"用户点了一下"，emit 一条 stationSelected 出去（见构造函数里的连接）——调用方（RunWindow 点格
+    // 那条路）紧接着自己就会走一遍 onStationSelected，多绕这一圈只会把同一件事做两遍
+    const QSignalBlocker blocker(m_pStations);
+    m_pStations->setCurrentItem(pItem);
+    // 20260907 ZJH 三行内部状态与用户点击那条路径（构造函数里的 currentRowChanged lambda）逐字一致：
+    // 记下新工位名、清空当前节点、清空节点列表。少任何一行，本栏记着的"我在看哪个工位/哪个节点"就会与
+    // 屏幕上的高亮行对不上——currentStation() 是 onFlushed 判"这一条要不要上右栏"的唯一依据，绝不能滞后
+    m_strStation = strStation;
+    m_strNode.clear();
+    m_pNodes->clear();
+}
+
 void RailBar::setStationState(const QString& strStation, const StationCounters& counters, bool bLastOk) {
     QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
     if (!pItem) return;   // 20260904 ZJH 不在当前工位列表里（方案已经换过、或调用方传错名字）：不静默插入新行，直接忽略

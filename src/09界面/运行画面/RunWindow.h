@@ -1,12 +1,17 @@
 #pragma once
 #include "CheckItemTable.h"
-#include "HalconView.h"
 #include "PluginHost.h"
 #include "PropertyPanel.h"
 #include "RailBar.h"
 #include "RecordView.h"
 #include "RuntimeStats.h"   // 20260905 ZJH S2-b Task 4：setStatsProvider 的参数类型；纯数据结构（Task 1 就是为了给界面用而设计的 DTO），窗口认识它不算破分层——真正不能认识的是 SolutionAssembler 本身
 #include "Solution.h"
+// 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格，原 #include "HalconView.h"
+// 随之删除——本头文件里再没有 HalconView 类型的成员（网格自己前置声明它），顺带把 HalconCpp.h 这一大坨
+// 传递包含从所有 #include "RunWindow.h" 的翻译单元里摘掉；RunWindow.cpp 自己要调 HalconView::setNodeFilter，
+// 由它单独 include
+#include "StationGrid.h"
+#include "StepGate.h"       // 20260907 ZJH U1-c Task 1：逐帧步进状态机，按值持有一份（见 m_stepGate）
 #include "StatsPanel.h"
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
@@ -14,14 +19,22 @@
 #include "VerdictBlock.h"
 #include <QMainWindow>
 #include <QMap>
+#include <QTimer>   // 20260907 ZJH U1-c Task 3：单帧超时轮询定时器按值持有（见 m_stepTimer），不是前置声明得了的指针
 #include <QVector>
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
+class QShortcut;   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
+
 namespace quartz::ui {
 
+// 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
+// HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
+// 新数据流的分工写在 onFlushed 实现处：① 计数/左栏/缓存对**所有**工位照旧；② 每个工位各喂各的格（冻结的
+// 格自己忽略）；③ 只有选中工位的记录过 StepGate 才走右栏四件 + 底栏。选中态是双向的：左栏点行 → 网格换
+// 外框，点格 → 左栏程序化同步（RailBar::selectStation，不回发信号）再走同一个 onStationSelected
 // 20260907 ZJH U1-a Task 4：运行画面五区固定布局重组（设计 §6.1），本类由 S1-b/S2-b 那版浮层式窗口类改名而来。
-// 顶栏 TopBar（产品/方案/工位/运行态/相机链路 + 启停/冻结/编辑流程/主题四个按钮，固定高 44）→
-// 水平分割器（RailBar 工位节点栏 | HalconView 图像视图拉伸 | 右栏：VerdictBlock 判定块固定高 160 + 页签
+// 顶栏 TopBar（产品/方案/工位/运行态/相机链路 + 启停/实时·单帧/下一帧/编辑流程/主题几个按钮，固定高 44）→
+// 水平分割器（RailBar 工位节点栏 | StationGrid 多工位网格拉伸 | 右栏：VerdictBlock 判定块固定高 160 + 页签
 // {判定 CheckItemTable / 统计 StatsPanel / 参数 PropertyPanel(只读)}）→ 底栏 StatusFooter（计数 chip + 提示，固定高 32）。
 // 界面只持 Solution& 与 ToolRegistry&（两者都比窗口活得久，见 main.cpp 的声明顺序），改参数一律走 U1-b 的流程编辑器→
 // Solution::setParam → 装配器 → 工位（设计 §6.2），窗口不认识 StationRunner。
@@ -99,16 +112,23 @@ private slots:
     void onNodeSelected(const QString& strStation, const QString& strNode);
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
-    // 20260907 ZJH T5 终审 I4／Ruling 10：接管 TopBar::freezeToggled（原先直连 HalconView::setFrozen）。
-    // 冻结方向与原直连行为等价；解冻方向额外把图像/判定块/检查项表/底栏一次性追上到当前选中工位最近一条缓存
-    // 记录——不这样做的话，图像要等下一条 onFlushed 到达才会跟上，而 m_mapLatest 全程不受冻结影响，中间会有
-    // 一段"右栏已经是新数据、图像还是冻结前那帧"的反向不一致（RunWindow.cpp 该函数实现处有完整推导）
-    void onFreezeToggled(bool bFrozen);
+    // 20260907 ZJH U1-c Task 3：接 TopBar::viewModeToggled（用户真的点了「实时」/「单帧」某一段）。本槽取代
+    // U1-a 期间的 onFreezeToggled——语义从"冻不冻这一帧"升级成"用哪种模式看这个工位"：进单帧要连带冻住选中格
+    // 并放出「下一帧」按钮，回实时要解冻并把右栏追上最近一条缓存（原 onFreezeToggled 解冻方向那段推导原样适用，
+    // 见实现处）。**不接** TopBar 的旧 freezeToggled——该信号与 setFrozen() 已随本任务一并删除
+    void onViewModeToggled(bool bStep);
+    // 20260907 ZJH U1-c Task 3：「下一帧」——顶栏按钮与 N / → 两个快捷键共用这一个入口。arm 一次 StepGate
+    // （放行下一条到达的记录）并启动超时轮询定时器；非单帧态直接返回（快捷键在实时态可能仍被按到）
+    void onNextFrame();
+    // 20260907 ZJH U1-c Task 3：m_stepTimer 的 250 ms 轮询。armed 已被 onFlushed 消费掉就停表收工；
+    // 满 1 s 仍没等到新帧（工位停了/相机断了）则回退显示最近一帧并在底栏说明原因，不让用户对着不动的画面干等
+    void onStepTimeout();
 
 private:
     // 20260907 ZJH T5 终审 D4：把"用这个工位最近一条缓存记录，把图像/判定块/检查项表/底栏摊开成它现在该有的
-    // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与 onFreezeToggled 解冻时的追上逻辑，此前是完全
-    // 相同的一段代码，只是各自嵌在不同函数里；抽出来两处共用，以后要改这四处的顺序/字段不会漏改一处。
+    // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与解冻时的追上逻辑，此前是完全相同的一段代码，
+    // 只是各自嵌在不同函数里；抽出来共用，以后要改这四处的顺序/字段不会漏改一处。20260907 ZJH U1-c Task 3：
+    // 调用方增加到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
     // 没有缓存（这个工位从没发布过记录）时什么都不做——调用方各自决定要不要走别的分支
     void replayStationFromCache(const QString& strStation);
     // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写 m_mapLatest 缓存之前、
@@ -117,6 +137,16 @@ private:
     // 原来完全没过这道闸。pDisplay 为空（只带计数不带显示包的记录）没有节点名可核，直接放行；查不到工位
     // （方案里已删掉它）按"不认得"处理，与原 onFlushed 那道闸行为一致
     bool nodesKnown(const QString& strStation, const vision::DisplayPack* pDisplay) const;
+    // 20260907 ZJH U1-c Task 3：把一条记录摊到某个工位的**格**上——图像 + 迷你判定块 + 件号三件一起，
+    // 因为它们必须同源（同 HalconView 终审 I3 / onFlushed 的 D4：屏幕上这张图与它旁边的判定不能来自不同帧）。
+    // bThroughFreeze=false（onFlushed 逐工位喂格那一步）：格冻结着就整条跳过，三件一起停在冻结那一帧；
+    // bThroughFreeze=true（单帧放行、超时回退、切工位/退出单帧后的缓存重放）：解冻 → showRecord → 再冻回去，
+    // 因为 HalconView::setFrozen 只翻标志位不重画（该函数注释原文），不先解冻这一条根本画不上去
+    void feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze);
+    // 20260907 ZJH U1-c Task 3：节点过滤器下发到某个工位那一格的 HalconView。原来图像区只有一个 m_pView，
+    // 直接 m_pView->setNodeFilter() 即可；现在每格各有一个视图，"只显示选中节点的图元"这条过滤只对**当前
+    // 选中工位**那一格有意义（其余格显示各自工位的全部图元）。工位不在网格里（超过 9 个被截掉的那些）时静默跳过
+    void setTileNodeFilter(const QString& strStation, const QString& strNode);
     // 20260907 ZJH U1-a Task 4：旧版 updateRunButton()/runStateText()/updateStatusBar()/showStickyHint()/
     // layoutOverlayWidgets() 五个私有方法整体删除——按钮字样、运行态展示、计数/提示分别下放给 TopBar::setRunning()
     // 与 StatusFooter::setCounters()/showHint() 自己维护，窗口不再拼一整条状态栏字符串，也没有浮层需要摆位
@@ -125,7 +155,7 @@ private:
     const vision::ToolRegistry&    m_registry;
     TopBar*                        m_pTopBar = nullptr;
     RailBar*                       m_pRail = nullptr;
-    HalconView*                    m_pView = nullptr;
+    StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
@@ -149,6 +179,20 @@ private:
     // 20260905 ZJH 相机 → 工位映射缓存：来自最近一次 m_fnStats() 的 cameraStations。onCameraLinkChanged 断线时
     // 用它找出该给哪些工位挂告警——决议：面板未显示时也可以直接现调一次 provider 拿最新映射，不依赖面板轮询
     QMap<QString, QStringList>     m_mapCameraStations;
+    // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
+    // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
+    // 全窗口只有一份：单帧模式针对的是"当前正在看的这个工位"，切工位一律回实时（见 onStationSelected），
+    // 不存在"A 工位单帧、B 工位实时"同时成立的状态，因此不必按工位各存一份
+    StepGate                       m_stepGate;
+    // 20260907 ZJH U1-c Task 3：单帧超时轮询（250 ms）。StepGate::timedOut 是"调用方拿当前时刻来问"的纯函数，
+    // 自己不带定时器（StepGate.h 类头注释：不引入事件循环），必须由本类驱动。只在 arm 之后跑，判出超时或
+    // 发现 armed 已被 onFlushed 消费掉就 stop——不做常驻 1 Hz 心跳那种无条件轮询，实时模式下它完全不跑
+    QTimer                         m_stepTimer;
+    // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键（N 与 →）。存成员是为了能随模式 setEnabled——
+    // QShortcut 一旦建立就会在 WindowShortcut 上下文里抢下按键，即使槽函数里判模式后什么都不做，实时模式下
+    // 右方向键也已经被吃掉、传不到左栏列表/检查项表里做行内导航了。只在单帧态启用，实时态两个键行为照旧
+    QShortcut*                     m_pScNextFrameN = nullptr;
+    QShortcut*                     m_pScNextFrameRight = nullptr;
 };
 
 }

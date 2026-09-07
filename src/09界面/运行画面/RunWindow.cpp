@@ -1,10 +1,13 @@
 #include "RunWindow.h"
+#include "HalconView.h"   // 20260907 ZJH U1-c Task 3：RunWindow.h 已不再 include 它（图像区换成 StationGrid，网格只前置声明），但本文件要经 StationGrid::view() 拿到格内视图调 setNodeFilter，需要完整类型
 #include "Logger.h"
 #include "Theme.h"
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
+#include <QDateTime>   // 20260907 ZJH U1-c Task 3：StepGate::arm/timedOut 要的毫秒时间戳（currentMSecsSinceEpoch）
 #include <QMessageBox>
+#include <QShortcut>   // 20260907 ZJH U1-c Task 3：「下一帧」的 N / → 两个快捷键
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
@@ -12,6 +15,21 @@
 #include <algorithm>
 
 namespace quartz::ui {
+
+namespace {
+
+// 20260907 ZJH U1-c Task 3：一条记录 → 格子顶部那块迷你判定块该显示什么（简报口径）。与右栏大判定块
+// （onFlushed/replayStationFromCache 里那两处 setVerdict）**故意不同**：大判定块对 bHasFrame==false 的超时
+// 记录一律给 Ng（控制端裁定：宁可保守报不合格），而格子只有 40×22 一小块、旁边没有任何小字能解释"这个红
+// 是超时不是尺寸超差"，一个孤零零的红块会被当成真判定读；这里退一步给 None（灰底「--」＝"这一格现在答不出
+// 合格与否"），真正的原因由操作员点进这个工位后在右栏大判定块与检查项表里看。pDisplay 也要求非空：没有
+// 显示包就没有检查项，那条记录连"判过"都谈不上
+VerdictBlock::Verdict tileVerdict(const RecordView& v) {
+    if (!v.bHasFrame || !v.pDisplay) return VerdictBlock::Verdict::None;
+    return v.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng;
+}
+
+}   // namespace
 
 RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
                       const QVector<vision::PluginRecord>& records, const QString& strSolutionPath, QWidget* pParent)
@@ -22,7 +40,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     resize(1600, 900);
 
     // ============================================================================
-    // 五区固定布局（设计 §6.1，简报 Task 4）：TopBar（固定高 44）/ 水平分割器（RailBar | HalconView | 右栏）/
+    // 五区固定布局（设计 §6.1，简报 Task 4）：TopBar（固定高 44）/ 水平分割器（RailBar | StationGrid 图像区 | 右栏）/
     // StatusFooter（固定高 32）。中央部件是一个装 QVBoxLayout 的裸 QWidget，不再用 QMainWindow 的 dock 机制——
     // dock 允许用户拖拽出悬浮/重排，与"五区固定布局"这条硬指标本身相悖（简报原文"固定布局"）
     // ============================================================================
@@ -31,7 +49,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pTopBar->setFixedHeight(44);   // 20260907 ZJH TopBar 自己不设定高度（外层布局决定"摆哪儿多大"），固定高由本类按布局表钉死
 
     m_pRail = new RailBar(this);   // 20260907 ZJH 不再挂进 QDockWidget，直接作为分割器的第一个子部件
-    m_pView = new HalconView(this);
+    // 20260907 ZJH U1-c Task 3：图像区从单个 HalconView 换成多工位网格。QSplitter 里的位置（第二个子部件）
+    // 与下面 setSizes/setStretchFactor/setCollapsible 三行的参数全部不变——对分割器而言这一栏只是换了个
+    // 部件类型，"中间那一栏是图像区、吃掉全部伸缩空间、不许被拖到 0 宽"这三条布局约定原样成立。
+    // 工位表要等下面从 m_solution 摘出来才 setStations()，此刻先建一个空网格（0 工位 → GridShape 1×1 空布局）
+    m_pGrid = new StationGrid(this);
 
     // 20260907 ZJH 右栏：判定块（固定高 160）在上，页签在下吃满剩余高度。三个页签共用同一份 solution/registry 引用——
     // 「参数」页签的 PropertyPanel 与旧抽屉逻辑相同，只是 setReadOnly(true) 之后不再产生任何 setParam 调用
@@ -56,14 +78,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 
     auto* pSplit = new QSplitter(Qt::Horizontal, this);
     pSplit->addWidget(m_pRail);
-    pSplit->addWidget(m_pView);
+    pSplit->addWidget(m_pGrid);
     pSplit->addWidget(pRightCol);
     // 20260907 ZJH 评审修复轮 1 M1：原简报硬指标 {180,1200,360} 合计 1740，超过窗口初始宽度 1600（上面
     // resize(1600,900)），QSplitter 没有第四份"分割器手柄宽度"的余量可借，超出部分只能从后加入的部件身上扣，
     // 实测右栏被压到 330（1600-180-1200 之后再减手柄），恰好比 CheckItemTable 五列展开所需宽度还窄，是 I2
     // 表格显示不全的直接外因之一。改成 1060：180+1060+360=1600，与初始窗口宽度严丝合缝，不用分割器再帮忙压缩
     // 任何一栏。三个 setStretchFactor 补窗口被拖宽/拖窄时的空间分配策略——RailBar/右栏是"内容驱动宽度"的
-    // 侧栏（工位名长度、检查项列宽），窗口变化不该按比例跟着变，伸缩因子给 0；HalconView 是唯一"越大越有用"
+    // 侧栏（工位名长度、检查项列宽），窗口变化不该按比例跟着变，伸缩因子给 0；图像区（U1-c Task 3 起是
+    // StationGrid，格子越多越吃地方）是唯一"越大越有用"
     // 的区域，吃掉全部新增/减少的空间，伸缩因子给 1。setCollapsible(1,false) 锁住中间图像区不能被拖到 0 宽——
     // 分割器默认允许把任意一块拖没，图像区一旦被拖没就没有拖手柄边界可再抓回来（两侧内容顶到一起），等于
     // 图像区永久消失，必须显式关掉这个默认行为
@@ -96,11 +119,44 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
     connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
-    // 20260907 ZJH T5 终审 D4 改线：原先 TopBar → HalconView 单向直连（控制端 S1-b/S2-b 期间的裁定「freezeToggled
-    // 单向驱动视图，视图不会自己改冻结态」，ROI 自动冻结/解冻那套双向同步逻辑已随 ROI 删除，这条大方向不变）。
-    // 改接本类的 onFreezeToggled：冻结方向第一步仍是原样调 m_pView->setFrozen(bFrozen)，解冻方向额外补一次
-    // "右栏三件 + 图像"一起追上最新缓存记录（该槽实现处有完整推导），单向直连做不到这一步，必须由本类接管
-    connect(m_pTopBar, &TopBar::freezeToggled, this, &RunWindow::onFreezeToggled);
+    // 20260907 ZJH U1-c Task 3：「实时/单帧」两段开关与「下一帧」。U1-a 期间这里是 TopBar::freezeToggled →
+    // 本类 onFreezeToggled（更早的 S1-b/S2-b 期间还是 TopBar → HalconView 单向直连），信号与槽都已随本任务
+    // 删除；现在只有 viewModeToggled 这一条线，它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
+    // "窗口驱动按钮、按钮驱动视图"这条 S1-b Ruling 14 的大方向不变，只是中间多了一层状态机
+    connect(m_pTopBar, &TopBar::viewModeToggled, this, &RunWindow::onViewModeToggled);
+    connect(m_pTopBar, &TopBar::nextFrameClicked, this, &RunWindow::onNextFrame);
+    // 20260907 ZJH U1-c Task 3：网格三条信号。点格 = 换选中工位——StationGrid 自己不会因为被点了就改选中态
+    // （StationGrid.h 类头注释："窗口驱动格子、格子驱动视图"），必须由本类先把左栏程序化同步过去
+    // （RailBar::selectStation 不回发 stationSelected，否则 onStationSelected 会被同一次点击跑两遍），
+    // 再走与左栏点行完全同一个 onStationSelected，两条入口共用一份切工位逻辑
+    connect(m_pGrid, &StationGrid::tileClicked, this, [this](const QString& strStation) {
+        if (strStation == m_pRail->currentStation()) return;   // 点的就是当前工位：不做任何事，避免白跑一遍切工位（会清掉节点选中与右栏过滤）
+        m_pRail->selectStation(strStation);
+        onStationSelected(strStation);
+    });
+    // 20260907 ZJH 双击 = 放大/还原当前选中格。不在这里 setSelected：StationTile 的 press 先于 dblclick 发生，
+    // 上面 tileClicked 那条已经把选中切过去了，这里只管放大态这一个布尔
+    connect(m_pGrid, &StationGrid::tileDoubleClicked, this, [this](const QString&) {
+        m_pGrid->setZoomed(!m_pGrid->zoomed());
+    });
+    // 20260907 ZJH 超过 9 个工位：网格只铺前 9 个（StationGrid::setStations），剩下的既不分页也不滚动——
+    // 界面上没有任何地方能看出"还有工位没显示"，必须在底栏明说，否则操作员会以为方案里就这 9 个工位
+    connect(m_pGrid, &StationGrid::overflow, this, [this](int nStations) {
+        m_pFooter->showHint(QStringLiteral("仅显示前 9 个工位（共 %1 个）").arg(nStations), 5000);
+    });
+    // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键。N 是"next"的首字母，→ 照顾习惯用方向键逐帧翻看的
+    // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 onViewModeToggled 打开——理由见
+    // 头文件 m_pScNextFrameN 旁边那段注释（实时态不能把方向键从列表/表格手里抢走）
+    m_pScNextFrameN = new QShortcut(QKeySequence(Qt::Key_N), this);
+    m_pScNextFrameN->setEnabled(false);
+    connect(m_pScNextFrameN, &QShortcut::activated, this, &RunWindow::onNextFrame);
+    m_pScNextFrameRight = new QShortcut(QKeySequence(Qt::Key_Right), this);
+    m_pScNextFrameRight->setEnabled(false);
+    connect(m_pScNextFrameRight, &QShortcut::activated, this, &RunWindow::onNextFrame);
+    // 20260907 ZJH U1-c Task 3：单帧超时轮询。250 ms 是"够快让用户感觉不到延迟、又不至于空转"的折中
+    // （StepGate 的超时阈值是 1 s，四次轮询之内必然判到）；只在 onNextFrame 里 start、在 onStepTimeout 里
+    // stop，实时模式下这个定时器全程不跑，不构成常驻开销
+    connect(&m_stepTimer, &QTimer::timeout, this, &RunWindow::onStepTimeout);
     // 20260907 ZJH 主题：TopBar 只喊"有人点了"，本类才是真正认识 Theme 单例的那一层（TopBar 分层要求见其类头注释）
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
@@ -121,9 +177,20 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
     QStringList lstStations;
+    // 20260907 ZJH U1-c Task 3：与工位名一一对应的触发模式中文（StationTile 顶部条显示「工位名 · 触发模式」），
+    // 与 lstStations 在同一个循环里同步追加，天然保证两表等长、下标对齐（StationGrid::setStations 内部虽然
+    // 有"取较短者为界"的防御，但那是给调用方传错时兜底的，不是让调用方偷懒的理由）
+    QStringList lstTriggerText;
     for (const vision::StationDef& station : m_solution.stations) {
-        if (station.strExecutor == QStringLiteral("local")) lstStations << station.strName;
+        if (station.strExecutor != QStringLiteral("local")) continue;
+        lstStations << station.strName;
+        lstTriggerText << triggerModeText(station.trigger);
     }
+    // 20260907 ZJH 顺序要紧：网格必须在左栏之前铺好。m_pRail->setStations() 对非空方案会**同步** emit
+    // stationSelected(第一个工位)（RailBar::setStations 末尾的显式补发），那一条立刻走进本类的
+    // onStationSelected，而该槽会调 m_pGrid->setSelected()/replayStationFromCache()——网格此刻若还是空的，
+    // 第一个工位的外框与初始画面就都落空了，要等用户手动点一次才补上
+    m_pGrid->setStations(lstStations, lstTriggerText);
     m_pRail->setStations(lstStations);
 
     // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
@@ -213,7 +280,14 @@ void RunWindow::onFlowChanged(const QString& strStation) {
         QString strTopoErr;
         m_pRail->setNodeNames(strStation, vision::Flow::topoOrder(pStation->flow, &strTopoErr));
     }
-    if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏已经刷新，右栏四处此刻没人看，不用跟着动
+    // 20260907 ZJH U1-c Task 3：这个工位那一格清空（图像 + 迷你判定块 None + 件号「—」，StationGrid::clearStation）。
+    // 位置**必须在下面"非当前工位就返回"之前**——U1-a 期间这句是 m_pView->clear()，图像区只有一个视图、只画
+    // 当前选中工位，所以放在 return 之后是对的；改成网格之后每个工位都有自己常驻的一格，非选中工位的格子同样
+    // 一直摆在屏幕上给人看。旧拓扑那张图与它的叠加图元此刻已经作废（上面刚 m_mapLatest.remove 掉），装配器
+    // 重启完成、这个工位重新出记录之前不会有任何东西来盖掉它，留着就是让操作员对着一张按旧流程算出来的
+    // 轮廓/卡尺框看半天——与 onStationSelected 缓存未命中时必须显式清空（终审 C2）是同一条理由
+    m_pGrid->clearStation(strStation);
+    if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏与它自己那一格已经刷新，右栏四处此刻没人看，不用跟着动
     // 20260907 ZJH 评审自查：这里比简报多两行 setNodeFilter(QString())——HalconView/CheckItemTable 的按节点
     // 过滤是"记一个节点名、此后每次刷新都按它过滤"的持久状态（HalconView.cpp 的 m_strNodeFilter、
     // CheckItemTable.cpp 的 m_strNodeFilter），不会被下面的 clear()/setItems(空) 顺带重置。若用户编辑前正好
@@ -226,9 +300,8 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 去重逻辑会认为"没变"而不发信号，右栏再也刷不出来。必须排在下面两条 setNodeFilter 之前概念上属同一件事：
     // 三处记着的都是"我们此刻在看哪个节点"，要清就一起清
     m_pRail->clearCurrentNode();
-    m_pView->setNodeFilter(QString());
+    setTileNodeFilter(strStation, QString());   // 20260907 ZJH U1-c Task 3：原 m_pView->setNodeFilter()——节点过滤器现在挂在这个工位那一格的视图上
     m_pChecks->setNodeFilter(QString());
-    m_pView->clear();
     // 20260907 ZJH 判定块摆 Idle（"根本没在跑"）而不是 None（"跑着但答不出合格与否"，VerdictBlock.h 类头
     // 注释）：此刻装配器技术上还没真正停机（EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology，
     // 后者才会 stopAll()），但停机重启就在同一次调用链的下一步，几百毫秒内就会发生（设计 §7）。摆 Idle 更贴近
@@ -310,6 +383,12 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
         if (bNodesKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);
     }
 
+    // 20260907 ZJH U1-c Task 3 数据流第 ② 步：**每个**工位都把这一条摊到自己那一格上（图像 + 迷你判定块 +
+    // 件号）。这是从"图像区只画当前选中工位"到"九宫格同时看全部工位"的核心改动——非选中工位的格子不再是
+    // 摆着好看的占位，它必须实时反映各自工位的实况，否则多工位网格这个功能本身就不成立。冻结的格由 feedTile
+    // 内部整条跳过（bThroughFreeze=false），只有下面第 ③ 步的单帧放行才有资格穿透冻结
+    feedTile(strStation, latest, false);
+
     // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中
     // 工位更新——非当前工位此刻没人看，往这四处推数据也白推（下次真选中它时 onStationSelected 会从 m_mapLatest/
     // m_mapCounter 重播）。这与旧版 updateStatusBar() 每条 onFlushed 都无条件重刷不同：旧版重刷是因为它每次都要
@@ -317,13 +396,17 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 只是本写法省掉了非选中工位触发时的多余计算/重绘，报告里写了这处优化
     if (strStation != m_pRail->currentStation()) return;
 
-    // 20260907 ZJH T5 终审 I4／Ruling 10：冻结＝「把这一帧看仔细」——右栏的本帧数据三件（判定块、检查项表、
-    // 底栏件号与节拍）随图像一起冻住，不能在操作员盯着冻结画面研究细节时被下一条记录悄悄换掉；底栏的跨帧
-    // 累计（OK/NG/丢帧）继续走，操作员仍需要看到"冻结期间流水线还在产多少件、丢了几帧"。理由同 HalconView
-    // 终审 I3 与修复轮 I3：判定与实测值必须和屏幕上这张图同源，图像没换、右栏三件却换了就是同一类不同源缺陷。
-    // HalconView::showRecord 内部自己在冻结时直接返回（不换底图，也不缓存这一条），本类不重复调用它，只处理
-    // 「跨帧累计要不要继续」这一半
-    if (m_pView->frozen()) {
+    // 20260907 ZJH U1-c Task 3 数据流第 ③ 步：这一条要不要上右栏，由 StepGate 裁决（U1-c Task 1 状态机）。
+    // 实时模式 admit() 恒真，行为与 U1-a 完全一致；单帧模式只有用户刚按过「下一帧」（armed）才放行**恰好
+    // 这一条**，随后自动回到拦截。这一句取代了 U1-a 的 `if (m_pView->frozen())` 判断——冻结从"视图上的一个
+    // 布尔"升级成"窗口的一种模式"，判据的唯一真相来源随之搬到状态机里；格子的冻结标志位仍然存在，但它现在
+    // 是本类下发的**结果**（onViewModeToggled 里 setFrozen），不再是被回读的判据，两处不会各说各话。
+    // 20260907 ZJH T5 终审 I4／Ruling 10 的语义原样保留（这也是本任务在简报之外多写的一行 setCumulative）：
+    // 拦下这一条时右栏的本帧数据三件（判定块、检查项表、底栏件号与节拍）一起停住——它们必须和屏幕上这张图
+    // 同源（同 HalconView 终审 I3）；但底栏的**跨帧累计**（OK/NG/丢帧）继续走，操作员盯着单帧画面研究细节时
+    // 仍然需要知道流水线这会儿又产了多少件、丢了几帧。简报只写了 `if (!admit()) return;`，直接照抄会把这半条
+    // 已经上线的语义悄悄退回去
+    if (!m_stepGate.admit()) {
         m_pFooter->setCumulative(counters.nPass, counters.nNotOk, counters.nDropped);
         return;
     }
@@ -339,7 +422,15 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
                                              : VerdictBlock::Verdict::Ng,
                             nPartNo, latest.nLatencyUs);
     m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
-    m_pView->showRecord(latest);   // 20260904 ZJH 冻结时 HalconView 内部直接返回（终审 I3），本类不重复判断
+    // 20260907 ZJH U1-c Task 3：单帧模式下被放行的这一条，格子上还没有它——上面第 ② 步的 feedTile 撞在冻结
+    // 上被跳过了（格子正是在进入单帧那一刻被 onViewModeToggled 冻住的）。这里补一次穿透冻结的
+    // feedTile（解冻 → showRecord → 再冻回去，因为 HalconView::setFrozen 只翻标志位不重画），格子就停在
+    // 用户"点一次下一帧"要看的那一帧上，与右栏四件同源。实时模式什么都不用做：第 ② 步已经画过一遍，
+    // 再画一遍只是白白多一次 HALCON 底图 + 叠加 + FlushBuffer
+    if (m_stepGate.mode() == StepGate::Mode::Step) {
+        m_stepTimer.stop();   // 20260907 ZJH 等到帧了：超时轮询就地收工，不留一个还在空转、下一次 arm 时要靠 start() 重置的定时器
+        feedTile(strStation, latest, true);
+    }
     m_pFooter->setCounters(nPartNo, counters.nPass, counters.nNotOk, latest.nTotalUs, counters.nDropped);
     // 20260907 ZJH 评审修复轮 1 M7：顶栏运行态 chip 只在用户点「启动/停止」按钮时由 onToggleRun 主动刷新
     // （见该函数），装配器自己因故停止（比如某工位反复异常触发看门狗后自我停机）不会经过 onToggleRun 这条路径，
@@ -350,22 +441,29 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
-    // 20260907 ZJH 评审修复轮 1 I3：冻结中切工位——TopBar::freezeToggled 经本类 onFreezeToggled 转发给
-    // HalconView::setFrozen（构造函数注释；T5 终审 D4 起不再是直连，但冻结方向的行为等价），视图冻结后只挡
-    // "换底图"这一件事（HalconView::showRecord 内部实现），本类下面几行照样会把新
-    // 工位的判定块/检查项表/底栏计数刷成新工位的数据，于是出现"A 工位的图配 B 工位的判定"——图像还停在冻结
-    // 前那个工位最后一帧，其余四处却已经是新工位的实况，评审截图能看到这处不一致。修复恢复 S1-b Ruling 14
-    // 的语义：窗口驱动按钮、按钮驱动视图——发现视图仍处于冻结态就先解冻，视图解冻后 showRecord 才会真正换底图，
-    // 紧接着下面 it!=m_mapLatest.constEnd() 分支的 m_pView->showRecord(it.value()) 用的就是新工位缓存的最近一帧，
-    // 图像与判定块/检查项表/底栏这一次能对上。TopBar::setFrozen 内部用 QSignalBlocker 挡住 setChecked
-    // 触发的 freezeToggled 回环，只是把按钮外观掰回"未冻结"，不会绕一圈又调回 HalconView::setFrozen
-    if (m_pView->frozen()) {
-        m_pView->setFrozen(false);
-        m_pTopBar->setFrozen(false);
-    }
+    // 20260907 ZJH U1-c Task 3（承接 U1-a 评审修复轮 1 I3 的同一条结论，语义从"解冻"升级成"回实时"）：
+    // 切工位一律退出单帧模式。单帧是"把**这个**工位的这一帧看仔细"，换了工位就不再是那一帧、也不再是那个
+    // 工位，继续留在单帧态只会让新工位的格子凭空冻着不动，而右栏下面几行已经刷成新工位的数据——正是 I3 那次
+    // "A 工位的图配 B 工位的判定"的同一类不同源缺陷。三件事一起做，缺一不可：① 旧工位那一格解冻（不解的话
+    // 它会永远停在切走前那一帧，而它仍然摆在网格里给人看）；② 状态机回 Live（否则下一条记录会被 admit()
+    // 拦下，右栏再也不动）；③ 顶栏两段开关的外观掰回「实时」并关掉两个快捷键（TopBar::setViewMode 内部
+    // QSignalBlocker，不会回发 viewModeToggled 绕一圈）。界面不能在模式上说谎——同 S1-b Ruling 14
+    const QString strPrev = m_pGrid->selected();
+    if (!strPrev.isEmpty() && strPrev != strStation) m_pGrid->setFrozen(strPrev, false);
+    m_stepGate.setMode(StepGate::Mode::Live);
+    m_stepTimer.stop();   // 20260907 ZJH 可能正卡在"按了下一帧还没等到帧"的窗口里：连轮询一起停，别让超时提示在切完工位之后才弹出来说旧工位无新帧
+    m_pScNextFrameN->setEnabled(false);
+    m_pScNextFrameRight->setEnabled(false);
+    m_pTopBar->setViewMode(false);
+    // 20260907 ZJH U1-c Task 3：网格的选中外框跟着切。放大态下 StationGrid::setSelected 内部还会顺带换掉
+    // 当前可见的那一格（applyZoomVisibility），所以"放大着切工位"看到的是新工位被放大，不是一片空白
+    m_pGrid->setSelected(strStation);
     // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
     // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、参数页签都清掉节点级过滤
-    m_pView->setNodeFilter(QString());
+    // 20260907 ZJH U1-c Task 3：叠加过滤器改下发到**新工位那一格**的视图。旧工位那一格的过滤器不用管——
+    // 它此后显示的是自己工位的全部图元还是某个节点的图元，取决于用户上次在它上面选过什么节点；下次切回去
+    // 时这几行会再跑一遍把它清掉，而在那之前它并不是"当前正在被节点树驱动"的那一格
+    setTileNodeFilter(strStation, QString());
     m_pChecks->setNodeFilter(QString());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
 
@@ -389,16 +487,21 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 工位自进程启动起从没发布过记录）时四处都退到各自的空/灰初始态，等第一条 onFlushed 自然补上
     if (m_mapLatest.contains(strStation)) {
         // 20260907 ZJH T5 终审 D4：原地展开的四步（图像/检查项表/节点回填/判定块+底栏）抽成 replayStationFromCache()，
-        // 与 onFreezeToggled() 解冻时的追上逻辑共用同一份实现，见该方法声明处注释（RunWindow.h）与实现处注释
+        // 与「回实时」「单帧超时回退」两处的追上逻辑共用同一份实现，见该方法声明处注释（RunWindow.h）与实现处注释
         replayStationFromCache(strStation);
     } else {
         // 20260904 ZJH 终审 C2：缓存未命中（这个工位自进程启动从没发布过记录——相机没起来、软触发还没来、
         // bLoop=false 的回放还没开始）时必须**显式清空**，不能让控件保持原样，否则操作员会把旧工位的画面
-        // 当成新工位的实况读。视图的帧与显示包归 HalconView::clear()（内部 redraw() 会 ClearWindow 涂黑），
-        // 检查项表给一份空表，判定块回到 None（灰底「--」，不是 Idle——这个工位是否在跑，本类无从单独得知，
-        // "已停止"那句话只应由真正停机时的 onToggleRun 说出口，见该函数），底栏计数清零。窄栏节点链已由上面
-        // 的 setNodeNames 播种成全灰，不用再动
-        m_pView->clear();
+        // 当成新工位的实况读。
+        // 20260907 ZJH U1-c Task 3：原来这里第一句是 m_pView->clear()——图像区只有一个视图，切过去时它显示
+        // 的还是**上一个工位**的画面，必须涂黑。改成网格之后这一句删掉：每个工位有自己常驻的一格，新工位那
+        // 一格里本来就只可能有它自己的内容（没出过记录就是黑的），根本不存在"串到别的工位画面"的问题；反过来
+        // 若在这里 clearStation()，就会把这个工位好不容易攒下的画面在每次切过来时抹掉一次（缓存与格子内容
+        // 并非永远同生共死：nodesKnown 拦下的记录只喂格不进缓存）。简报原话"onStationSelected 不再整块
+        // clear() 图像区，只切右栏与选中格"。
+        // 下面三处仍要显式清：检查项表给一份空表，判定块回到 None（灰底「--」，不是 Idle——这个工位是否在跑，
+        // 本类无从单独得知，"已停止"那句话只应由真正停机时的 onToggleRun 说出口，见该函数），底栏计数清零。
+        // 窄栏节点链已由上面的 setNodeNames 播种成全灰，不用再动
         m_pChecks->setItems(QVector<abi::CheckItem>());
         m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);
         m_pFooter->setCounters(0, 0, 0, 0, 0);
@@ -406,17 +509,23 @@ void RunWindow::onStationSelected(const QString& strStation) {
 }
 
 void RunWindow::replayStationFromCache(const QString& strStation) {
-    // 20260907 ZJH T5 终审 D4：从 onStationSelected 原来的"缓存命中"分支原样抽出来，改为本方法与
-    // onFreezeToggled() 解冻时共用；四步顺序不变：图像 → 检查项表 → 节点回填 → 判定块 + 底栏。
+    // 20260907 ZJH T5 终审 D4：从 onStationSelected 原来的"缓存命中"分支原样抽出来，改为多处共用；四步顺序
+    // 不变：图像 → 检查项表 → 节点回填 → 判定块 + 底栏。20260907 ZJH U1-c Task 3：调用方从两处（切工位/解冻）
+    // 扩到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
     // 20260904 ZJH Ruling 12（onStationSelected 调用场景下的顺序依据，原样保留）：切工位时上面已经先用
     // setNodeNames 播种过一次全灰的完整节点链——播种给出完整链条，这里的 setNodes 回填给出已知状态，两次
     // 调用缺一不可，顺序也有意义（必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的
-    // 那些节点）。onFreezeToggled() 调用本方法时没有前置的播种步骤——RailBar 的工位/节点圆点从不受冻结影响
-    // （onFlushed 里冻结判断插在 RailBar 更新之后才做，见该函数实现），这里的 setNodes 只是把已经是最新值的
-    // 东西再镜像一遍，幂等、无害
+    // 那些节点）。另外两条调用路径（回实时、单帧超时回退）没有前置的播种步骤——RailBar 的工位/节点圆点从不受
+    // 单帧模式影响（onFlushed 里 StepGate 那道闸插在 RailBar 更新之后才做，见该函数实现），这里的 setNodes
+    // 只是把已经是最新值的东西再镜像一遍，幂等、无害
     const auto it = m_mapLatest.constFind(strStation);
     if (it == m_mapLatest.constEnd()) return;   // 没有缓存：调用方各自决定要不要走别的分支（本方法只管有缓存的情况）
-    m_pView->showRecord(it.value());
+    // 20260907 ZJH U1-c Task 3：原 m_pView->showRecord() 换成喂这个工位那一格，且**穿透冻结**
+    // （bThroughFreeze=true）。三条调用路径都要求它真的画上去：切工位（新工位那格一般本就没冻，穿透无副作用）、
+    // 退出单帧（onViewModeToggled 已经先解冻，同样无副作用）、单帧超时回退（格子此刻确实冻着，不穿透就什么
+    // 都不会发生，用户会以为"下一帧"这个按钮坏了）。顺带把格子的迷你判定块与件号一起摊到同一条记录上——
+    // 它们与格里那张图必须同源，这正是 feedTile 把三件绑在一起的原因
+    feedTile(strStation, it.value(), true);
     m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
     // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写缓存前已经过了 nodesKnown 这道闸，
     // 这里按道理应该总是 true。仍然原样再核一次——闸摆在"用缓存的这一刻"而不是只信任"写缓存那一刻检查过"，
@@ -440,7 +549,8 @@ void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode
     // 对空节点名会正确显示"未选中节点"占位而不崩（同旧版属性抽屉的既有行为）。
     // 20260907 ZJH U1-a Task 4：不再像旧版那样强制 show()/raise() 把参数面板拉到最前——参数页签现在是
     // QTabWidget 的一个固定页，不会"弹出来"；是否切去看它由操作员自己点页签决定，这里只负责把内容准备好
-    m_pView->setNodeFilter(strNode);
+    // 20260907 ZJH U1-c Task 3：原 m_pView->setNodeFilter()——节点过滤只对这个节点所属工位那一格有意义
+    setTileNodeFilter(strStation, strNode);
     m_pChecks->setNodeFilter(strNode);
     m_pProps->showNode(strStation, strNode);
 }
@@ -498,24 +608,98 @@ void RunWindow::onToggleRun() {
     // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把 TopBar 拉回与真实状态一致（比如启动失败后
     // 装配器仍是「已停止」，字样必须还写着「启动」让用户能再试一次）
     m_pTopBar->setRunning(m_fnIsRunning());
-    // 20260904 ZJH 停止之后记录不再到达，HalconView 会一直显示最后一帧——这是有意的（设计上「停了还能回看最后
-    // 一张」比涂黑有用得多），所以这里**不**调 m_pView->clear()。TopBar 的运行态 chip 负责说清画面为什么不动了
+    // 20260904 ZJH 停止之后记录不再到达，各格的 HalconView 会一直显示各自最后一帧——这是有意的（设计上「停了
+    // 还能回看最后一张」比涂黑有用得多），所以这里**不**调 m_pGrid->clearStation()。TopBar 的运行态 chip 负责
+    // 说清画面为什么不动了
 }
 
-void RunWindow::onFreezeToggled(bool bFrozen) {
-    // 20260907 ZJH T5 终审 D4：原先 TopBar::freezeToggled 直连 HalconView::setFrozen，本类不经手；现在解冻这
-    // 一刻需要追加"右栏三件 + 图像一起追上最新缓存记录"这一步，直连做不到，改成本类接管。
-    // 冻结方向（bFrozen==true）：只做这一件事，与原直连行为等价——HalconView::showRecord 之后自己会在
-    // m_bFrozen 为真时直接返回，不换底图；RunWindow::onFlushed 也已经在 D4 的改动里把本帧三件跟着冻住。
-    // 解冻方向（bFrozen==false）：m_mapLatest 全程不受冻结影响（onFlushed 顶部无条件更新，早于冻结判断），
-    // 操作员盯着冻结画面研究的这段时间里，工位可能已经又跑了好几条记录——若只翻标志位不追赶，图像要等下一条
-    // onFlushed 到达（最长一个节流周期）才会真正换底图，中间会有一段"右栏是不是也该等"的暧昧状态。这里让
-    // 图像和右栏用同一条缓存记录立即一起追上，不留哪怕一个节流周期的不同源窗口——与本文件其余"同源"类注释
-    // （HalconView 终审 I3、onFlushed 的 D4 注释）是同一条道理，只是应用在"解冻"这个时间点上
-    m_pView->setFrozen(bFrozen);
-    if (!bFrozen) {
-        replayStationFromCache(m_pRail->currentStation());
+void RunWindow::onViewModeToggled(bool bStep) {
+    // 20260907 ZJH U1-c Task 3：接 TopBar::viewModeToggled（只有用户亲手点了「实时」/「单帧」某一段才会来到
+    // 这里，程序化的 setViewMode() 被 QSignalBlocker 挡在源头，见 TopBar 构造函数注释）。本槽取代 U1-a 的
+    // onFreezeToggled，那一条的两个方向在这里都有对应，只是各自多带了模式相关的一步。
+    // 单帧模式只作用于**当前选中工位**那一格：其余格继续实时刷新——网格的意义正是"一眼看全部工位"，为了
+    // 盯住一格而把全场按停，等于把多工位网格降级成单工位画面
+    const QString strCur = m_pRail->currentStation();
+    m_stepGate.setMode(bStep ? StepGate::Mode::Step : StepGate::Mode::Live);
+    if (bStep) {
+        // 20260907 ZJH 进单帧（对应旧 onFreezeToggled 的 bFrozen==true 方向）：先把选中格冻住——StepGate 只
+        // 管右栏放不放行，格子那一半得靠 HalconView 自己的冻结标志位挡住 onFlushed 第 ② 步喂进来的新帧，
+        // 两处一起才是完整的"停在这一帧"。此刻**不**回放缓存：单帧的语义是"停在你按下按钮时看到的那一帧"，
+        // 重放一次最近缓存反而会在按下的瞬间把画面换成更新的一条
+        m_pGrid->setFrozen(strCur, true);
+        m_pTopBar->setNextFrameEnabled(true);
+        m_pScNextFrameN->setEnabled(true);
+        m_pScNextFrameRight->setEnabled(true);
+    } else {
+        // 20260907 ZJH 回实时（对应旧 onFreezeToggled 的 bFrozen==false 方向，那段推导原样适用）：解冻之后
+        // 必须立刻用缓存把画面与右栏一起追上。m_mapLatest 全程不受单帧影响（onFlushed 顶部无条件更新，早于
+        // StepGate 那道闸），用户盯着单帧画面研究的这段时间里工位可能已经又跑了好几条——只翻标志位不追赶的话，
+        // 画面要等下一条 onFlushed 到达（最长一个节流周期）才换，工位若已经停了则永远不换。
+        // 顺序：先停轮询（别让上一次 arm 的超时提示在回到实时之后才弹出来）→ 解冻（否则下面 replay 里
+        // feedTile 的穿透会把格子又冻回去）→ 回放
+        m_stepTimer.stop();
+        m_pScNextFrameN->setEnabled(false);
+        m_pScNextFrameRight->setEnabled(false);
+        m_pGrid->setFrozen(strCur, false);
+        replayStationFromCache(strCur);
     }
+}
+
+void RunWindow::onNextFrame() {
+    // 20260907 ZJH U1-c Task 3：顶栏「下一帧」按钮与 N / → 两个快捷键共用这一个入口。实时模式下直接返回——
+    // 按钮此刻是隐藏的（TopBar::setViewMode）、快捷键此刻是 disable 的，正常操作路径走不到这里；但"信号连线
+    // 还在、状态却已经变了"这类窄缝值得挡一道（同 StepGate::arm 内部对 Live 的忽略，两层各挡各的）
+    if (m_stepGate.mode() != StepGate::Mode::Step) return;
+    // 20260907 ZJH arm 记下此刻时间戳：下一条到达的记录会被 admit() 放行恰好一条；1 s 内没有任何记录到达
+    // （工位停了、相机断了、软触发没人发）则由 m_stepTimer 判超时，回退显示最近一帧并说明原因——不让用户
+    // 对着一个按下去毫无反应的按钮反复按
+    m_stepGate.arm(QDateTime::currentMSecsSinceEpoch());
+    m_stepTimer.start(250);
+}
+
+void RunWindow::onStepTimeout() {
+    // 20260907 ZJH U1-c Task 3：250 ms 轮询。三种结局各走一条路——
+    // ① armed 已经被 onFlushed 消费掉（帧来了）：收工停表。onFlushed 的放行分支自己也会 stop 一次，这里是
+    //    第二道保险，覆盖"放行发生在别的代码路径上"（比如将来切模式时清 armed）这类情况，stop 幂等无副作用
+    if (!m_stepGate.armed()) {
+        m_stepTimer.stop();
+        return;
+    }
+    // ② 还没到 1 s：继续等，什么都不做（StepGate::timedOut 内部按 nNow-arm 判，阈值是它的缺省 1000 ms）
+    if (!m_stepGate.timedOut(QDateTime::currentMSecsSinceEpoch())) return;
+    // ③ 超时：timedOut 命中时已经把 armed 清掉（StepGate.h 注释：只返回一次真），停表并回退到最近一帧。
+    // 回退走 replayStationFromCache——它内部的 feedTile 是穿透冻结的，格子此刻确实还冻着，不穿透就什么都
+    // 不会发生。底栏说明原因：画面没换不是界面卡了，是这个工位真的没有下一帧
+    m_stepTimer.stop();
+    const QString strCur = m_pRail->currentStation();
+    replayStationFromCache(strCur);
+    m_pFooter->showHint(QStringLiteral("工位无新帧，显示最近一帧"), 3000);
+}
+
+void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze) {
+    // 20260907 ZJH U1-c Task 3：图像 + 迷你判定块 + 件号三件一起摊到这个工位那一格上。为什么绑在一起：
+    // 格子顶部条的判定块与件号讲的就是"格里这张图判成什么、是第几件"，图冻住了它们还在跳，就是 HalconView
+    // 终审 I3 与 onFlushed 的 D4 反复修过的同一类不同源缺陷，只是缩到一格之内。
+    // 未知工位（不在网格里的、超过 9 个被截掉的那些）由 StationGrid 的三个 setter 各自静默忽略，这里不必先判
+    const bool bFrozen = m_pGrid->frozen(strStation);
+    // 20260907 ZJH 冻结且不许穿透（onFlushed 第 ② 步逐工位喂格）：整条跳过，三件一起停在冻结那一帧
+    if (bFrozen && !bThroughFreeze) return;
+    // 20260907 ZJH 穿透：HalconView::setFrozen 只翻标志位、不重画（该函数注释原文），所以顺序必须是
+    // 解冻 → showRecord（真正画）→ 再冻回去；少了首尾两句，showRecord 会被视图内部的 `if (m_bFrozen) return`
+    // 直接吞掉，画面一动不动。冻结态在本函数前后不变（进来什么样出去还什么样），调用方不需要自己配平
+    if (bFrozen) m_pGrid->setFrozen(strStation, false);
+    m_pGrid->showRecord(strStation, v);
+    if (bFrozen) m_pGrid->setFrozen(strStation, true);
+    m_pGrid->setVerdict(strStation, tileVerdict(v));
+    // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 既有约定
+    // "nPartNo==0 表示未知"，StationTile::setPartNo 会渲染成「—」，同右栏大判定块那处的处理
+    m_pGrid->setPartNo(strStation, v.pFrame ? v.pFrame->nPartNo : 0);
+}
+
+void RunWindow::setTileNodeFilter(const QString& strStation, const QString& strNode) {
+    // 20260907 ZJH U1-c Task 3：工位不在网格里（超过 9 个被截掉的那些）时 view() 返回 nullptr，静默跳过——
+    // 这个工位仍然在左栏里、右栏照常能看它的检查项表与参数，只是没有格子可画，不该因此崩掉或报错
+    if (HalconView* pView = m_pGrid->view(strStation)) pView->setNodeFilter(strNode);
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

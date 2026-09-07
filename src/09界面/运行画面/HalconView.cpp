@@ -440,6 +440,14 @@ void HalconView::ensureWindow() {
 
 void HalconView::redraw() {
     if (!m_pWindow) return;   // 20260904 ZJH 窗口都没有：开窗失败，或还没到第一次 showEvent，什么都不做
+    // 20260907 ZJH U1-c Task 2 评审 M3（本任务唯一允许改本文件的地方）：不可见时直接返回。多工位网格的
+    // "放大"是把非选中格 setVisible(false)（StationGrid::applyZoomVisibility），但那些格子的 HalconView 仍在
+    // 收 onFlushed 喂来的记录——每条都往一个看不见的原生窗口上画一遍底图 + 叠加 + FlushBuffer，是 9 格场景下
+    // 白扔掉的绝大部分绘制开销。安全性：WA_PaintOnScreen 的部件重新可见时 Qt 必定发 showEvent + paintEvent
+    // （见本文件 paintEvent 那处"缺陷 1 修复"的注释），paintEvent 无条件调 redraw()，此刻已经可见、不会被这条
+    // 新守卫拦下，屏幕内容会被补齐；被跳过期间 m_pFrame/m_pDisplay/m_part 这些状态照常在 showRecord 里更新，
+    // 补画用的是最新数据，不是跳过那一刻的旧数据
+    if (!isVisible()) return;
     try {
         if (!m_pFrame) {
             // 20260904 ZJH 没帧可画（方案刚启动/相机还没出第一帧/桥在途丢帧后一直没补上）：清空窗口，别留着
