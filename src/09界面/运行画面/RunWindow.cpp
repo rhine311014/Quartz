@@ -153,9 +153,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pScNextFrameRight = new QShortcut(QKeySequence(Qt::Key_Right), this);
     m_pScNextFrameRight->setEnabled(false);
     connect(m_pScNextFrameRight, &QShortcut::activated, this, &RunWindow::onNextFrame);
-    // 20260907 ZJH U1-c Task 3：单帧超时轮询。250 ms 是"够快让用户感觉不到延迟、又不至于空转"的折中
-    // （StepGate 的超时阈值是 1 s，四次轮询之内必然判到）；只在 onNextFrame 里 start、在 onStepTimeout 里
-    // stop，实时模式下这个定时器全程不跑，不构成常驻开销
+    // 20260907 ZJH U1-c Task 3：单帧超时轮询。20260907 ZJH 终审 M-6：周期由 250 改 100 ms——决定"按下按钮到
+    // 看见底栏提示"这段等待的是 StepGate 阈值(1 s) + 一个轮询周期，250 ms 时上界 1.25 s（实测 1256 ms）偏长，
+    // 100 ms 把上界收到 1.1 s。只在 onNextFrame 里 start、在 onStepTimeout / onFlushed 放行分支里 stop，
+    // 实时模式下这个定时器全程不跑，不构成常驻开销
     connect(&m_stepTimer, &QTimer::timeout, this, &RunWindow::onStepTimeout);
     // 20260907 ZJH 主题：TopBar 只喊"有人点了"，本类才是真正认识 Theme 单例的那一层（TopBar 分层要求见其类头注释）
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
@@ -287,6 +288,20 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 重启完成、这个工位重新出记录之前不会有任何东西来盖掉它，留着就是让操作员对着一张按旧流程算出来的
     // 轮廓/卡尺框看半天——与 onStationSelected 缓存未命中时必须显式清空（终审 C2）是同一条理由
     m_pGrid->clearStation(strStation);
+    // 20260907 ZJH 终审 I-4：流程被整段替换时，这个工位若正处在单帧态，必须一并把它拽回实时。不这么做的
+    // 后果是一个死局：上面 clearStation 刚把格子清成黑屏，而 StepGate 还停在 Step 且未 armed，格子本身也还
+    // 冻着——新拓扑的第一条记录到达时被 admit() 拦下（右栏不动），第 ② 步的 feedTile 又撞在冻结上（格子
+    // 不动），操作员看到的是一格永久黑屏配一栏不动的右栏，且顶栏还写着「单帧」，唯一的出路是他自己想到
+    // 去点一下「实时」。轮询也要停：用户可能正卡在"按了下一帧还没等到帧"的窗口里，那次 arm 等的是旧拓扑
+    // 的帧，让它照常走到超时只会在流程都换完之后弹一句"工位无新帧"来添乱。
+    // 位置在 clearStation 之后、"非当前工位就返回"之前：returnToLive 内部要动顶栏/快捷键这些全窗口唯一的
+    // 状态，只有当前选中工位才谈得上"顶栏正显示着它的模式"，非当前工位的流程被换掉不该去掰顶栏（那会把
+    // 用户正在看的**另一个**工位从单帧态里踢出来），所以那一句带 currentStation 判断。停表这一句则无条件
+    // 执行：定时器只是超时兜底，多停一次的代价是"用户正在 A 工位等的那次下一帧没有超时提示了"（记录真的
+    // 到达时 onFlushed 的放行分支照常显示，StepGate 的 armed 不受影响），而流程整段替换本就是个少见且
+    // 打断性的事件；反过来漏停的代价是刚换完流程就弹一句关于旧拓扑的"工位无新帧"，更容易误导操作员
+    m_stepTimer.stop();
+    if (strStation == m_pRail->currentStation()) returnToLive(strStation);
     if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏与它自己那一格已经刷新，右栏四处此刻没人看，不用跟着动
     // 20260907 ZJH 评审自查：这里比简报多两行 setNodeFilter(QString())——HalconView/CheckItemTable 的按节点
     // 过滤是"记一个节点名、此后每次刷新都按它过滤"的持久状态（HalconView.cpp 的 m_strNodeFilter、
@@ -383,6 +398,23 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
         if (bNodesKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);
     }
 
+    // 20260907 ZJH 终审 I-2（取代原计划的"只给 feedTile 加一道守卫"）：节点名过不了 nodesKnown 这道闸的记录，
+    // 从这里整条早退，一件显示都不驱动。为什么不是"只挡格"：格与右栏（判定块/检查项表/底栏本帧三件）讲的是
+    // 同一条记录，只挡住格会让格停在旧图、右栏却继续跟着这条旧拓扑记录跳，正是 HalconView 终审 I3 反复修过的
+    // "屏幕上这张图与它旁边的判定不同源"缺陷，只是从一格之内扩到了整屏。为什么早退不会推翻 onFlowChanged 的
+    // 清空：那边刚 clearStation() 把格清成黑屏 + None + 「—」，这里一条都不画，格就老老实实停在清空态等新拓扑
+    // 的第一条记录，而不是被这条窄缝里漏出来的旧记录重新画上一张按旧流程算出来的轮廓。为什么早退在 admit()
+    // **之前**：旧记录不该消耗用户刚按下的那一次 arm——单帧态下按「下一帧」等的是"下一条**能看**的帧"，被
+    // 一条注定不显示的旧记录吃掉，按钮就白按了一次（StepGate 的 armed 是一次性的，见 StepGate::admit）。
+    // 上面 m_mapCounter/setStationState/超时提示三处照旧执行：计数是跨拓扑连续的流水账，不该因为换了流程就断。
+    // 底栏跨帧累计只对当前选中工位补一次——非选中工位的底栏此刻没人看，同下面第 ③ 步的既有分工
+    if (!bNodesKnown) {
+        if (strStation == m_pRail->currentStation()) {
+            m_pFooter->setCumulative(counters.nPass, counters.nNotOk, counters.nDropped);
+        }
+        return;
+    }
+
     // 20260907 ZJH U1-c Task 3 数据流第 ② 步：**每个**工位都把这一条摊到自己那一格上（图像 + 迷你判定块 +
     // 件号）。这是从"图像区只画当前选中工位"到"九宫格同时看全部工位"的核心改动——非选中工位的格子不再是
     // 摆着好看的占位，它必须实时反映各自工位的实况，否则多工位网格这个功能本身就不成立。冻结的格由 feedTile
@@ -448,13 +480,14 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 它会永远停在切走前那一帧，而它仍然摆在网格里给人看）；② 状态机回 Live（否则下一条记录会被 admit()
     // 拦下，右栏再也不动）；③ 顶栏两段开关的外观掰回「实时」并关掉两个快捷键（TopBar::setViewMode 内部
     // QSignalBlocker，不会回发 viewModeToggled 绕一圈）。界面不能在模式上说谎——同 S1-b Ruling 14
-    const QString strPrev = m_pGrid->selected();
-    if (!strPrev.isEmpty() && strPrev != strStation) m_pGrid->setFrozen(strPrev, false);
-    m_stepGate.setMode(StepGate::Mode::Live);
-    m_stepTimer.stop();   // 20260907 ZJH 可能正卡在"按了下一帧还没等到帧"的窗口里：连轮询一起停，别让超时提示在切完工位之后才弹出来说旧工位无新帧
-    m_pScNextFrameN->setEnabled(false);
-    m_pScNextFrameRight->setEnabled(false);
-    m_pTopBar->setViewMode(false);
+    // 20260907 ZJH 终审 F3 + F4：这一整段换成 returnToLive()（三处共用的回实时实现，见头文件声明处注释）。
+    // 原地展开的那一版有两个缺陷：① 解冻那句带了 `strPrev != strStation` 的半条件——用户在单帧态下又点了一次
+    // **当前**这个工位（左栏点同一行、或点了它自己那一格），旧路径判"没换工位"于是跳过解冻，而模式已经掰回
+    // 实时、快捷键也关了，格子就永远冻在那一帧、再也没有任何入口能解开它；② 漏了 setNextFrameEnabled(false)，
+    // 顶栏「下一帧」按钮留在可点状态，点下去 onNextFrame 第一句判模式直接 return，按钮看着能用其实是死的。
+    // 解冻目标取 m_pGrid->selected()（切换**之前**的那一格）——必须在下面 setSelected 改掉它之前取，取到空串
+    // （网格刚建好还没选过任何一格）时 returnToLive 内部跳过解冻
+    returnToLive(m_pGrid->selected());
     // 20260907 ZJH U1-c Task 3：网格的选中外框跟着切。放大态下 StationGrid::setSelected 内部还会顺带换掉
     // 当前可见的那一格（applyZoomVisibility），所以"放大着切工位"看到的是新工位被放大，不是一片空白
     m_pGrid->setSelected(strStation);
@@ -508,7 +541,26 @@ void RunWindow::onStationSelected(const QString& strStation) {
     }
 }
 
-void RunWindow::replayStationFromCache(const QString& strStation) {
+void RunWindow::returnToLive(const QString& strStationToUnfreeze) {
+    // 20260907 ZJH 终审 I-4：「回到实时」这一整套六件事的唯一实现，三处调用（切工位 / 用户点回「实时」/
+    // 当前工位流程被整段替换）共用。六件事必须**齐全**才算真的回到实时——少任何一件，界面记着的模式与它
+    // 实际的行为就会对不上，操作员看到的是"点了实时但画面还是冻着""按钮能点但没反应"这类说不清的怪象。
+    // 顺序有讲究：先停轮询（别让上一次 arm 留下的超时提示在回到实时之后才弹出来说"工位无新帧"），再解冻
+    // （否则调用方紧接着的 replayStationFromCache 里 feedTile 的穿透会把格子又冻回去），最后才动模式与顶栏
+    m_stepTimer.stop();
+    // 20260907 ZJH 空串 = 调用方明确知道没有格需要解冻（网格还没选过任何一格）。非空一律解冻，不再判
+    // "是不是换了工位"——回实时就意味着这一格不该再冻着，见 onStationSelected 里那段 F3 的推导
+    if (!strStationToUnfreeze.isEmpty()) m_pGrid->setFrozen(strStationToUnfreeze, false);
+    m_stepGate.setMode(StepGate::Mode::Live);   // 20260907 ZJH 闸回到全放行，否则下一条记录仍被 admit() 拦下，右栏再也不动
+    // 20260907 ZJH 两个快捷键在实时态必须 disable：QShortcut 一旦建立就在 WindowShortcut 上下文里抢下按键，
+    // 即使槽里判模式后什么都不做，右方向键也已经传不到左栏列表/检查项表里做行内导航了（见头文件成员注释）
+    m_pScNextFrameN->setEnabled(false);
+    m_pScNextFrameRight->setEnabled(false);
+    m_pTopBar->setViewMode(false);              // 20260907 ZJH 两段开关的外观掰回「实时」；内部 QSignalBlocker，不会回发 viewModeToggled 绕一圈
+    m_pTopBar->setNextFrameEnabled(false);      // 20260907 ZJH 终审 F4：「下一帧」按钮一起收起来——实时态下它无事可做，留着就是一个按下去没反应的按钮
+}
+
+bool RunWindow::replayStationFromCache(const QString& strStation) {
     // 20260907 ZJH T5 终审 D4：从 onStationSelected 原来的"缓存命中"分支原样抽出来，改为多处共用；四步顺序
     // 不变：图像 → 检查项表 → 节点回填 → 判定块 + 底栏。20260907 ZJH U1-c Task 3：调用方从两处（切工位/解冻）
     // 扩到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
@@ -519,7 +571,10 @@ void RunWindow::replayStationFromCache(const QString& strStation) {
     // 单帧模式影响（onFlushed 里 StepGate 那道闸插在 RailBar 更新之后才做，见该函数实现），这里的 setNodes
     // 只是把已经是最新值的东西再镜像一遍，幂等、无害
     const auto it = m_mapLatest.constFind(strStation);
-    if (it == m_mapLatest.constEnd()) return;   // 没有缓存：调用方各自决定要不要走别的分支（本方法只管有缓存的情况）
+    // 20260907 ZJH 终审 F2：没有缓存时返回假而不是单纯 return——onStepTimeout 要靠这个返回值区分"回退到了
+    // 最近一帧"与"根本没有帧可回退"，两种情况该给操作员看的是两句不同的话（见该函数）。切工位与回实时那
+    // 两处调用方忽略返回值，它们各自另有分支处理缓存未命中
+    if (it == m_mapLatest.constEnd()) return false;
     // 20260907 ZJH U1-c Task 3：原 m_pView->showRecord() 换成喂这个工位那一格，且**穿透冻结**
     // （bThroughFreeze=true）。三条调用路径都要求它真的画上去：切工位（新工位那格一般本就没冻，穿透无副作用）、
     // 退出单帧（onViewModeToggled 已经先解冻，同样无副作用）、单帧超时回退（格子此刻确实冻着，不穿透就什么
@@ -541,6 +596,7 @@ void RunWindow::replayStationFromCache(const QString& strStation) {
                             nPartNo, it->nLatencyUs);
     const StationCounters c = m_mapCounter.value(strStation);
     m_pFooter->setCounters(nPartNo, c.nPass, c.nNotOk, it->nTotalUs, c.nDropped);
+    return true;   // 20260907 ZJH 终审 F2：四处显示确实都摊开了，调用方可以据此说"显示最近一帧"
 }
 
 void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode) {
@@ -620,8 +676,11 @@ void RunWindow::onViewModeToggled(bool bStep) {
     // 单帧模式只作用于**当前选中工位**那一格：其余格继续实时刷新——网格的意义正是"一眼看全部工位"，为了
     // 盯住一格而把全场按停，等于把多工位网格降级成单工位画面
     const QString strCur = m_pRail->currentStation();
-    m_stepGate.setMode(bStep ? StepGate::Mode::Step : StepGate::Mode::Live);
+    // 20260907 ZJH 终审 I-4：原先这里有一句跨两个方向的 `m_stepGate.setMode(bStep ? Step : Live)`。回实时那半
+    // 已经并进 returnToLive()（它内部就有 setMode(Live)），留在这里会变成同一件事写两遍、将来只改一处就分叉；
+    // 进单帧这半没有对应的公共方法，就地设，紧挨着它同组的三件 UI 动作
     if (bStep) {
+        m_stepGate.setMode(StepGate::Mode::Step);
         // 20260907 ZJH 进单帧（对应旧 onFreezeToggled 的 bFrozen==true 方向）：先把选中格冻住——StepGate 只
         // 管右栏放不放行，格子那一半得靠 HalconView 自己的冻结标志位挡住 onFlushed 第 ② 步喂进来的新帧，
         // 两处一起才是完整的"停在这一帧"。此刻**不**回放缓存：单帧的语义是"停在你按下按钮时看到的那一帧"，
@@ -637,11 +696,14 @@ void RunWindow::onViewModeToggled(bool bStep) {
         // 画面要等下一条 onFlushed 到达（最长一个节流周期）才换，工位若已经停了则永远不换。
         // 顺序：先停轮询（别让上一次 arm 的超时提示在回到实时之后才弹出来）→ 解冻（否则下面 replay 里
         // feedTile 的穿透会把格子又冻回去）→ 回放
-        m_stepTimer.stop();
-        m_pScNextFrameN->setEnabled(false);
-        m_pScNextFrameRight->setEnabled(false);
-        m_pGrid->setFrozen(strCur, false);
-        replayStationFromCache(strCur);
+        // 20260907 ZJH 终审 I-4：前四句（停表 / 关两个快捷键 / 解冻当前格）连同上面 setMode 那句，整体收进
+        // returnToLive()——它内部的顺序与这里逐字一致，另外还多做两件本分支原先漏掉的事：顶栏两段开关掰回
+        // 「实时」（用户是自己点回来的，外观本已正确，这一句幂等无害）与 setNextFrameEnabled(false)（F4：
+        // 本分支原先没关这个按钮，它会一直亮着，点下去 onNextFrame 判模式直接 return）。回放留在这里而不是
+        // 并进 returnToLive：另外两处调用方（切工位、流程替换）对"回实时之后要不要回放"各有各的判断，
+        // 切工位有自己的缓存命中/未命中两分支，流程替换更是刚把缓存丢掉、格子清空，回放只会把它又画回来
+        returnToLive(strCur);
+        replayStationFromCache(strCur);   // 20260907 ZJH 忽略返回值：这条路径下"没有缓存"就是什么都不做，格子已经解冻，等下一条 onFlushed 自然补上
     }
 }
 
@@ -654,11 +716,15 @@ void RunWindow::onNextFrame() {
     // （工位停了、相机断了、软触发没人发）则由 m_stepTimer 判超时，回退显示最近一帧并说明原因——不让用户
     // 对着一个按下去毫无反应的按钮反复按
     m_stepGate.arm(QDateTime::currentMSecsSinceEpoch());
-    m_stepTimer.start(250);
+    // 20260907 ZJH 终审 M-6：轮询周期 250 → 100 ms。StepGate 的阈值是 1 s，但真正决定"用户等多久才看到提示"的
+    // 是阈值 + 一个轮询周期（超时那一刻不一定正好撞上 tick）——250 ms 时实测约 1256 ms，操作员按下按钮到看见
+    // 底栏说话之间那 1/4 秒的额外空白足以让人再按一次。改 100 ms 后上界收到 1.1 s。代价可以忽略：这个定时器
+    // 只在 arm 之后跑、判出超时或帧到达就 stop（见 onStepTimeout / onFlushed），实时模式下全程不跑
+    m_stepTimer.start(100);
 }
 
 void RunWindow::onStepTimeout() {
-    // 20260907 ZJH U1-c Task 3：250 ms 轮询。三种结局各走一条路——
+    // 20260907 ZJH U1-c Task 3：100 ms 轮询（终审 M-6，原 250 ms）。三种结局各走一条路——
     // ① armed 已经被 onFlushed 消费掉（帧来了）：收工停表。onFlushed 的放行分支自己也会 stop 一次，这里是
     //    第二道保险，覆盖"放行发生在别的代码路径上"（比如将来切模式时清 armed）这类情况，stop 幂等无副作用
     if (!m_stepGate.armed()) {
@@ -672,8 +738,15 @@ void RunWindow::onStepTimeout() {
     // 不会发生。底栏说明原因：画面没换不是界面卡了，是这个工位真的没有下一帧
     m_stepTimer.stop();
     const QString strCur = m_pRail->currentStation();
-    replayStationFromCache(strCur);
-    m_pFooter->showHint(QStringLiteral("工位无新帧，显示最近一帧"), 3000);
+    // 20260907 ZJH 终审 F2：提示按**事实**二选一，不再无论如何都说"显示最近一帧"。这个工位从没发布过记录
+    // （相机没起来、软触发还没来、bLoop=false 的回放还没开始）时 replayStationFromCache 一件事都没做、画面
+    // 一动没动，此时说"显示最近一帧"是在向操作员陈述一件没发生的事，他会对着一片黑屏找那"最近一帧"在哪；
+    // 说"工位无可显示的帧"才是实情，也顺带把"该去查相机/触发"这条线索给出来
+    if (replayStationFromCache(strCur)) {
+        m_pFooter->showHint(QStringLiteral("工位无新帧，显示最近一帧"), 3000);
+    } else {
+        m_pFooter->showHint(QStringLiteral("工位无可显示的帧"), 3000);
+    }
 }
 
 void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze) {

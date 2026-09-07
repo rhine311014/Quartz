@@ -100,11 +100,12 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 
 ## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——执行中
 
-> 保存时间: 2026-09-07 22:14　触发原因: P1 过半（Task 1–3 完成，Task 4 派出中），中途保存
+> 保存时间: 2026-09-07 23:20　触发原因: **P1 算法核心完成（Task 1–5）**，里程碑；P2 Task 6 派出中
 > 与 U1-c 在同一 `main` 上并行；SM 只碰 `src/06检测工具/02形状匹配/`、`src/tests/TestShapeMatch*.cpp`、`TestPropertyModel.cpp`/`TestHeadless.cpp` 的期望值、后续 P2 的 `HalconView/PreviewStrip/EditorWindow/RegionEditSession`、P3 的 `src/10应用/评测/`。评审包一律按提交 SHA + 路径限定构建（Ruling E1）。
 
 - 设计 `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`（`325e4b9`，资产表订正 `e959433`）；计划 `docs/superpowers/plans/2026-09-07-quartz-sm-generic-shape-model.md`（`e959433`，12 任务 P1/P2/P3，用户已确认「提交然后子代理驱动」，阶段间不停）。
 - 台账 `.superpowers/sdd/2026-09-07-quartz-sm-generic-shape-model/progress.md`（预检表 + Ruling P1–P3、E1、T2-1/T2-2、T3-1/T3-2/T3-3）；简报 `task-N-brief.md`、报告 `task-N-report.md`、共用写法 `shared-conventions.md`、评审包 `review-*.diff`。
-- 进度：T1 ✅ `20eb226`+`92a8e44`（HALCON 行为钉住：下标 0 起、hom_mat_2d 六元组、写读保留负区域/原点、超时 9400、多边形参数名）；T2 ✅ `f8351e5`+`b420042`+`1758ab0`（参数 39 键三层、fromSet 事务式）；T3 ✅ `d4e6d88`+`821844d`+`b2fcbee`（算子迁通用模型、`.gshm/.contours.hobj/.model.json`、base 含尺度、多实例、超时、旧版 .shm 处理；opus 评审 0C/2I → 修复轮 1 Approved）；**T4 掩模/负区域契约测试派出中**（BASE `b2fcbee`）；T5 多实例测试、P2（T6–T9 界面）、P3（T10–T12 评测与验收）待做。
-- 全量用例 217/217 @ `b2fcbee`（含并行会话新增）。
+- 进度：T1 ✅ `20eb226`+`92a8e44`（HALCON 行为钉住：下标 0 起、hom_mat_2d 六元组、写读保留负区域/原点、超时 9400、多边形参数名）；T2 ✅ `f8351e5`+`b420042`+`1758ab0`（参数 39 键三层、fromSet 事务式）；T3 ✅ `d4e6d88`+`821844d`+`b2fcbee`（算子迁通用模型、`.gshm/.contours.hobj/.model.json`、base 含尺度、多实例、超时、旧版 .shm 处理；opus 评审 0C/2I → 修复轮 1 Approved）；T4 ✅ `479844f`+`6516fec`（掩模/负区域契约；裁定 T4-1 clip_region 诊断订正、T4-2 HALCON #8515 译中文「相交」文案、T4-3 杂波填满）；T5 ✅ `59778a8`（多实例排序/个数判定/超时/叠加契约）——**P1 结项**。**P2 Task 6（HalconView 静态底图/区域叠显/多边形）派出中**（BASE `59778a8`；注意并行会话 U1-c 修复波正改 `HalconView.cpp`，实现者带「工作区有他人未提交改动即 NEEDS_CONTEXT」的闸）；T7 预览条区域编辑条可与之错开先做（不碰 HalconView）；T8/T9 依赖 T6+T7；P3（T10–T12）待做。
+- 全量用例 223/223 @ `59778a8`（含并行会话新增）。
+- 台账已延后的 Minor（终审分诊）：T2 旧注释精简/一行注释缺前缀；T3 legacy `.shm` 方案永不收敛（Ruling T3-3：README 写明改 `.gshm`）；T4 clip_region 无 RAII 守卫、注释仍提 license 字样。
 - **下次会话**：读台账末尾 + `git log --oneline -8`；有 `Task N: complete` 的不重派；最后一行是 dispatched 而 git 里已有该任务提交 → 打包评审；否则重派（简报在台账目录，派发说明模板见 T3 那次：把共用写法文件、Task 1 钉住的 HALCON 事实、Global 3/7/8/11 规则一并给实现者）。P1 完成后再刷一次本节。

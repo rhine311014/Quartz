@@ -62,8 +62,12 @@ void HalconView::showRecord(const RecordView& view) {
     // 照常刷新（设计 §6.1「图像停住，计数继续走」仍然成立）"——那是"只冻图像"的窄语义，已被收紧：右栏的
     // 本帧数据三件（判定块/检查项表/底栏件号与节拍）现在跟图像一起冻住，只有底栏的跨帧累计（OK/NG/丢帧）
     // 继续走。判定/检查项表本就该和屏幕上这张图同源（同本函数上面这条 I3 的理由），冻结中途换成下一帧算出
-    // 来的判定，操作员没法把"这个数字"跟"眼前这张图"对上。真正实现这套收紧语义的开关在 RunWindow::onFlushed
-    // （m_pView->frozen() 为真时提前 return，只调 StatusFooter::setCumulative），本类只负责图像这一半，不重复判断
+    // 来的判定，操作员没法把"这个数字"跟"眼前这张图"对上。
+    // 20260907 ZJH 终审 F5 注释订正：这套收紧语义的开关在 U1-c 换成多工位网格时已经搬家——旧注释指的
+    // `RunWindow::onFlushed` 里那句 `m_pView->frozen()` 早已不存在（图像区不再是单个 HalconView，成员 m_pView
+    // 随之删除）。现在的判据是 `StepGate::admit()`（U1-c Task 1 的纯状态机）：它为假时 onFlushed 提前 return、
+    // 只调 StatusFooter::setCumulative 把跨帧累计放过去。本类的 m_bFrozen 从"被回读的判据"降级成"窗口下发的
+    // 结果"（RunWindow 进单帧时 setFrozen），只负责挡住图像这一半，不重复判断右栏该不该刷
     if (m_bFrozen) return;
     m_pDisplay = view.pDisplay;
     // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；

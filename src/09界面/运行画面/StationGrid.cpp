@@ -4,6 +4,7 @@
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
 #include "StationTile.h"
 #include <QGridLayout>
+#include <QTimer>   // 20260907 ZJH 终审 F1：放大/还原后的重适配要等布局真正重排完才做，靠 singleShot(0) 排到事件循环下一轮，见 applyZoomVisibility 末尾
 #include <algorithm>
 
 namespace quartz::ui {
@@ -35,6 +36,12 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
 
     const GridShape shape = gridShape(nCount);
     const int nPlaced = std::min(nCount, 9);   // 20260907 ZJH 简报硬指标：超过 9 个只铺前 9 个，其余不处理分页/滚动
+    // 20260907 ZJH 终审 M-1：**落位下标**与遍历下标分开。原来两者是同一个 i，重名工位被下面那条 continue
+    // 跳过之后，它占掉的那个网格位置就再也没人补上——4 个工位里第 2、3 重名时，实际只画 3 格却按 i=0/2/3
+    // 摆，2×2 网格的右上角凭空空着一块，看起来像"有个工位没起来"。分开之后 nSlot 只在真的放进一格时才 ++，
+    // 剩下的格子紧凑地往前挪，空洞消失。shape 仍按 nCount（去重**前**的工位数）算：重名是配方的输入错误，
+    // 排布不该因为这个错误而在 2×2 与 1×2 之间跳来跳去，保持"方案里写了几个工位就按几个工位排布"更可预期
+    int nSlot = 0;
     for (int i = 0; i < nPlaced; ++i) {
         const QString& strName = lstStations.at(i);
         // 20260907 ZJH 评审修复轮 1 M1：重复工位名——QMap::insert 对已存在的 key 会静默覆盖旧 value，覆盖前
@@ -51,7 +58,10 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
         connect(pTile, &StationTile::clicked, this, &StationGrid::tileClicked);
         connect(pTile, &StationTile::doubleClicked, this, &StationGrid::tileDoubleClicked);
         m_mapTiles.insert(strName, pTile);
-        m_pGridLayout->addWidget(pTile, i / shape.nCols, i % shape.nCols);
+        // 20260907 ZJH 终审 M-1：按 nSlot（真正落位的第几格）算行列，不是按 i（遍历到第几个名字）——见循环
+        // 开头那段。shape.nCols 恒 ≥ 1（GridShape 最小 1×1），不会除零
+        m_pGridLayout->addWidget(pTile, nSlot / shape.nCols, nSlot % shape.nCols);
+        ++nSlot;
     }
 
     // 20260907 ZJH 重建后立即按当前放大态重新校准可见性 + 行列 stretch（此时 m_strSelected 已清空，若
@@ -152,6 +162,26 @@ void StationGrid::applyZoomVisibility() {
         // 等分的缺省 stretch
         applyEqualStretch();
     }
+
+    // 20260907 ZJH 终审 F1（双击放大后图像被拉伸变形）：格子的**宽高比**在放大/还原这一刻会变（1×2 的一格
+    // 是扁的，铺满整个网格区之后接近正方；2×3 更明显），而 HalconView 的 resizeEvent 在 m_bPartValid 为真时
+    // 走的是"保持用户在意的可视矩形不变、只换显示尺寸"那一支（HalconView.cpp resizeEvent 内注释原文），
+    // 它会原样保留放大之前那个按旧宽高比 fit 出来的 part —— 同一块图像范围被塞进一个宽高比不同的窗口里，
+    // 看起来就是横向或纵向被拉长。HalconView::mouseDoubleClickEvent 里那句 fitToWindow() 帮不上忙：双击是
+    // 先于布局重排发生的，它拿的还是旧几何。
+    // 正确的时机只能是"布局真的重排完之后"——setVisible / setRowStretch 都只是向 Qt 投一个 LayoutRequest，
+    // 本函数返回时格子的 geometry 一个都还没变。singleShot(0) 把重适配排到事件循环下一轮，那时 resizeEvent
+    // 已经跑过、控件是新尺寸了，再 fitToWindow() 就是按新宽高比重新居中，不再变形。
+    // 上下文对象传 this：本控件先于定时器析构时 Qt 自动断开，不会回调到悬空指针上。
+    // 放大态只适配可见的那一格（其余格已 setVisible(false)，此刻 fit 到的是一个尚未生效的尺寸，白做且可能
+    // 按 0 尺寸算出无意义的 part）；还原态所有格都要适配——它们全都从"独占整块"缩回各自的小格子
+    const bool bZoomedNow = bHideOthers;
+    QTimer::singleShot(0, this, [this, bZoomedNow] {
+        for (auto it = m_mapTiles.constBegin(); it != m_mapTiles.constEnd(); ++it) {
+            if (bZoomedNow && it.key() != m_strSelected) continue;   // 放大态：跳过被隐藏的格
+            it.value()->view()->fitToWindow();   // 20260907 ZJH 按此刻的真实控件尺寸重新居中适配；无帧时它自己会在开头返回，无副作用
+        }
+    });
 }
 
 void StationGrid::applyEqualStretch() {

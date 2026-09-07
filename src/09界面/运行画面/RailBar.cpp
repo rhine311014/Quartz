@@ -201,6 +201,15 @@ void RailBar::setStations(const QStringList& lstStations) {
 }
 
 void RailBar::selectStation(const QString& strStation) {
+    // 20260907 ZJH 终审 F7：锁定期间一律不动。setSelectionLocked(true) 的语义是「ROI 正在图上编辑，选中态
+    // 必须钉死」（见头文件那段 C3(b)）——构造函数里两条用户点击路径（工位行/节点行的 currentRowChanged）
+    // 都已经把选中行原地退回去了，唯独本函数这条程序化入口没判锁，于是"点网格里的另一格"就成了绕过锁的
+    // 后门：格子那条路直接调本函数改掉 m_strStation，「确定」随后会把 ROI 框提交到别的节点上，同名参数键
+    // 场景下还能通过校验，静默毁配方——正是那条锁当初要防的事。
+    // **不**发 selectionRefused：那条信号是"用户点了窄栏另一行、被我拒了，请窗口去解释"的语义；本函数的
+    // 调用方是 RunWindow 自己（点格同步过来的），它紧接着就会走一遍 onStationSelected，再收一条自己触发的
+    // 拒绝提示只会绕一圈说同一件事。真正该拦住"点格"这个动作的地方在窗口那一层，不在本栏
+    if (m_bSelectionLocked) return;
     // 20260907 ZJH U1-c Task 3：先查得到行才动手——找不到就整段跳过（头文件声明处注释：宁可保持原样，
     // 也不要像 restoreCurrentRow 那样把 setCurrentItem(nullptr) 当成"清空选中"用；那条函数是"退回原选中行"
     // 的语义，找不到时清空是对的，本函数是"切到指定工位"，切不过去就该什么都不发生）

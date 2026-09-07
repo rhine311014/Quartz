@@ -21,7 +21,7 @@
           { "name": "形状匹配", "type": "ShapeMatch", "params": {
               "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
               "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
-              "modelFile": "assets/工位1/形状匹配.shm",
+              "modelFile": "assets/工位1/形状匹配.gshm",
               "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
               "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
           { "name": "找圆", "type": "FindCircle", "params": {
@@ -60,7 +60,7 @@
           { "name": "形状匹配", "type": "ShapeMatch", "params": {
               "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
               "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
-              "modelFile": "assets/工位2/形状匹配.shm",
+              "modelFile": "assets/工位2/形状匹配.gshm",
               "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
               "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
           { "name": "找圆", "type": "FindCircle", "params": {
@@ -99,7 +99,7 @@
           { "name": "形状匹配", "type": "ShapeMatch", "params": {
               "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
               "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
-              "modelFile": "assets/工位3/形状匹配.shm",
+              "modelFile": "assets/工位3/形状匹配.gshm",
               "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
               "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
           { "name": "找圆", "type": "FindCircle", "params": {
@@ -138,7 +138,7 @@
           { "name": "形状匹配", "type": "ShapeMatch", "params": {
               "modelRoi": { "r1": 170, "c1": 200, "r2": 380, "c2": 420 },
               "refImage": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png",
-              "modelFile": "assets/工位4/形状匹配.shm",
+              "modelFile": "assets/工位4/形状匹配.gshm",
               "minScore": 0.25, "angleStart": -180, "angleExtent": 360, "maxOverlap": 0.5,
               "numLevels": 0, "contrast": 0, "greediness": 0.9, "subpixel": "least_squares", "scoreMin": 0.3 } },
           { "name": "找圆", "type": "FindCircle", "params": {

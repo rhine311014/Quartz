@@ -120,17 +120,30 @@ private slots:
     // 20260907 ZJH U1-c Task 3：「下一帧」——顶栏按钮与 N / → 两个快捷键共用这一个入口。arm 一次 StepGate
     // （放行下一条到达的记录）并启动超时轮询定时器；非单帧态直接返回（快捷键在实时态可能仍被按到）
     void onNextFrame();
-    // 20260907 ZJH U1-c Task 3：m_stepTimer 的 250 ms 轮询。armed 已被 onFlushed 消费掉就停表收工；
-    // 满 1 s 仍没等到新帧（工位停了/相机断了）则回退显示最近一帧并在底栏说明原因，不让用户对着不动的画面干等
+    // 20260907 ZJH U1-c Task 3：m_stepTimer 的 100 ms 轮询（终审 M-6，原 250 ms）。armed 已被 onFlushed 消费掉
+    // 就停表收工；满 1 s 仍没等到新帧（工位停了/相机断了）则回退显示最近一帧并在底栏说明原因（有缓存/无缓存
+    // 两句不同的话，见实现），不让用户对着不动的画面干等
     void onStepTimeout();
 
 private:
+    // 20260907 ZJH 终审 I-4：「回到实时模式」这一整套动作抽成一个方法。原先它散在 onStationSelected（切工位）
+    // 与 onViewModeToggled 的 else 分支（用户手动点回「实时」）两处，各写各的六件事，已经出过两次不一致：
+    // 前者漏了 setNextFrameEnabled(false)（顶栏「下一帧」按钮留在可点状态，点了却没反应），且解冻那句多带了
+    // 一个 strPrev != strStation 的半条件（切回自己那一格时不解冻，格子永远冻着）。抽出来之后三处共用同一份
+    // 实现，第三处是 onFlowChanged——当前工位的流程被整段替换时也必须回实时，否则格子已被 clearStation 清成
+    // 黑屏、StepGate 还拦着，用户按「下一帧」也等不到东西（新拓扑的记录被旧模式的闸拦下）。
+    // strStationToUnfreeze：要解冻哪一格。空串 = 不解冻任何格（调用方自己知道没有格需要解冻时传空），
+    // 非空则一律解冻——不再判"是不是切到了别的工位"，回实时就意味着这一格不该再冻着
+    void returnToLive(const QString& strStationToUnfreeze);
     // 20260907 ZJH T5 终审 D4：把"用这个工位最近一条缓存记录，把图像/判定块/检查项表/底栏摊开成它现在该有的
     // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与解冻时的追上逻辑，此前是完全相同的一段代码，
     // 只是各自嵌在不同函数里；抽出来共用，以后要改这四处的顺序/字段不会漏改一处。20260907 ZJH U1-c Task 3：
     // 调用方增加到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
-    // 没有缓存（这个工位从没发布过记录）时什么都不做——调用方各自决定要不要走别的分支
-    void replayStationFromCache(const QString& strStation);
+    // 20260907 ZJH 终审 F2：返回值改成 bool——真 = 这个工位有缓存、四处显示确实被摊开了；假 = 没有缓存，
+    // 本方法一件事都没做。onStepTimeout 靠它把"工位无新帧，显示最近一帧"与"工位无可显示的帧"两句提示分开：
+    // 原来无论有没有缓存都统一说"显示最近一帧"，而没有缓存时画面根本没变，这句话是在向操作员陈述一件没发生
+    // 的事。另外两处调用方（切工位、回实时）忽略返回值——它们各自另有分支处理缓存未命中的情形
+    bool replayStationFromCache(const QString& strStation);
     // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写 m_mapLatest 缓存之前、
     // replayStationFromCache() 里 setNodes 之前，都要用它核一遍"这条记录里的节点名，方案当前流程还认不认"——
     // 单独抽出来是因为两处原先各自核一遍容易漏改一处，且 replayStationFromCache 直接用缓存 setNodes 时
@@ -184,7 +197,8 @@ private:
     // 全窗口只有一份：单帧模式针对的是"当前正在看的这个工位"，切工位一律回实时（见 onStationSelected），
     // 不存在"A 工位单帧、B 工位实时"同时成立的状态，因此不必按工位各存一份
     StepGate                       m_stepGate;
-    // 20260907 ZJH U1-c Task 3：单帧超时轮询（250 ms）。StepGate::timedOut 是"调用方拿当前时刻来问"的纯函数，
+    // 20260907 ZJH U1-c Task 3：单帧超时轮询（100 ms，终审 M-6 由 250 收紧，见 onNextFrame 处的推导）。
+    // StepGate::timedOut 是"调用方拿当前时刻来问"的纯函数，
     // 自己不带定时器（StepGate.h 类头注释：不引入事件循环），必须由本类驱动。只在 arm 之后跑，判出超时或
     // 发现 armed 已被 onFlushed 消费掉就 stop——不做常驻 1 Hz 心跳那种无条件轮询，实时模式下它完全不跑
     QTimer                         m_stepTimer;
