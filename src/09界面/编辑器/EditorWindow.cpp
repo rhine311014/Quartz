@@ -1,0 +1,717 @@
+#include "EditorWindow.h"
+
+#include "EditorToolBar.h"
+#include "FlowCanvas.h"
+#include "HalconView.h"
+#include "Logger.h"
+#include "Paths.h"
+#include "PreviewStrip.h"
+#include "PropertyPanel.h"
+#include "Theme.h"
+#include "ToolBox.h"
+#include "TriggerModeText.h"
+
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QVBoxLayout>
+#include <QWidget>
+
+namespace quartz::ui {
+
+EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
+                            const QString& strSolutionPath, QWidget* pParent)
+    : QMainWindow(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
+    setWindowTitle(QStringLiteral("Quartz 编辑器 · %1").arg(m_solution.strName));
+    resize(1500, 900);
+    // 20260907 ZJH 关闭 = 隐藏（简报 Step 6）：main.cpp 把本窗口当单例持有，用户每次点「编辑流程」都回到
+    // 同一个对象。WA_DeleteOnClose 本来就默认为假，这里显式写出来是为了让"关窗不会析构本对象"成为一条
+    // 读代码时看得见的约定——closeEvent 里丢弃草稿后重载、保存方案那些收尾动作全都建立在"对象还活着"之上
+    setAttribute(Qt::WA_DeleteOnClose, false);
+
+    // ============================================================================
+    // E1 版面（简报 Step 1）：顶栏 EditorToolBar（固定高 44，与运行画面 TopBar 同高）+
+    // 水平分割器{ ToolBox | 竖向分割器{ FlowCanvas | PreviewStrip } | PropertyPanel }。
+    // 与 RunWindow 一样用"中央部件 + QVBoxLayout"而不是 QMainWindow::setMenuWidget()：两个窗口的顶栏
+    // 摆法保持同一种，将来调高度/间距只需看一处；menuWidget 还会被 QMainWindow 当菜单区特殊对待
+    // （与 dock / 工具条区互相影响），这里不需要那些行为
+    // ============================================================================
+
+    m_pToolBar = new EditorToolBar(this);
+    m_pToolBar->setFixedHeight(44);   // 20260907 ZJH 同 RunWindow：控件自己不设高度，固定高由窗口按版面表钉死
+
+    m_pToolBox = new ToolBox(this);
+    m_pToolBox->setMinimumWidth(160);   // 20260907 ZJH 简报硬指标：工具箱最小 160（再窄类别名 + 中文工具名就要截断）
+
+    m_pCanvas  = new FlowCanvas(this);
+    m_pPreview = new PreviewStrip(this);
+    // 20260907 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
+    // 注释"缺省可编辑…只读是显式选择"）。运行画面那一份是只读的，编辑器这一份是唯一能改配方的地方
+    m_pProps = new PropertyPanel(m_solution, m_registry, this);
+
+    m_pMidSplit = new QSplitter(Qt::Vertical, this);
+    m_pMidSplit->addWidget(m_pCanvas);
+    m_pMidSplit->addWidget(m_pPreview);
+    m_pMidSplit->setSizes({520, 220});      // 简报硬指标：画布 520 / 预览 220
+    m_pMidSplit->setStretchFactor(0, 1);     // 窗口拉高时多出来的高度全给画布——预览条是"看一眼"的辅助区，节点越多越需要画布
+    m_pMidSplit->setStretchFactor(1, 0);
+    // 20260907 ZJH 简报硬指标：画布不可被拖到 0 高。分割器默认允许把任意一块拖没，画布一旦拖没，两侧内容
+    // 顶到一起就再没有可抓的边界能把它拉回来（同 RunWindow 对图像区 setCollapsible(1,false) 的既有理由）。
+    // 预览条保持可折叠：它折没了还能从画布那一侧的手柄拖回来，而且"暂时不想看预览"是合理诉求
+    m_pMidSplit->setCollapsible(0, false);
+
+    auto* pMainSplit = new QSplitter(Qt::Horizontal, this);
+    pMainSplit->addWidget(m_pToolBox);
+    pMainSplit->addWidget(m_pMidSplit);
+    pMainSplit->addWidget(m_pProps);
+    // 20260907 ZJH 三份合计 200+940+360 = 1500，与上面 resize(1500,900) 的宽度严丝合缝——不留超出量让分割器
+    // 自己去压缩某一栏（RunWindow 评审修复轮 1 M1 就是被这个坑住的：合计超过窗口宽，右栏被压到放不下内容）
+    pMainSplit->setSizes({200, 940, 360});
+    pMainSplit->setStretchFactor(0, 0);   // 工具箱：内容驱动宽度，窗口变宽不该跟着变
+    pMainSplit->setStretchFactor(1, 1);   // 中列：唯一"越大越有用"的区域，吃掉全部增减
+    pMainSplit->setStretchFactor(2, 0);   // 属性面板：同工具箱
+    pMainSplit->setCollapsible(1, false);
+
+    auto* pCentral = new QWidget(this);
+    auto* pMainLayout = new QVBoxLayout(pCentral);
+    pMainLayout->setContentsMargins(0, 0, 0, 0);
+    pMainLayout->setSpacing(0);
+    pMainLayout->addWidget(m_pToolBar, 0);
+    pMainLayout->addWidget(pMainSplit, 1);
+    setCentralWidget(pCentral);
+
+    // 20260907 ZJH 画布认草稿模型：setModel 内部会 rebuildScene() 一次（此刻模型还是空的，画个空场景），
+    // 真正的内容要等下面 setStations 触发的第一次 loadStation
+    m_pCanvas->setModel(&m_model);
+
+    // 20260907 ZJH 取两个内部子部件的指针（理由见头文件成员声明处）。工位下拉：EditorToolBar 里只有这一个
+    // QComboBox，findChild 不会认错。冻结键：PreviewStrip 有三个 QPushButton（确定/取消/冻结），只有冻结键
+    // 是 checkable 的，按这一条筛。两处都可能取不到（将来控件内部改结构），取不到只记一条 Warn 不影响主流程
+    m_pStationBox = m_pToolBar->findChild<QComboBox*>();
+    if (!m_pStationBox) QZ_LOGW("EditorWindow", QStringLiteral("没找到工具栏的工位下拉：ROI 编辑期改用拒绝切换兜底"));
+    const QList<QPushButton*> lstPreviewBtns = m_pPreview->findChildren<QPushButton*>();
+    for (QPushButton* pBtn : lstPreviewBtns) {
+        if (!pBtn->isCheckable()) continue;   // 确定/取消不是 checkable，跳过；只有冻结键是
+        m_pPreviewFreezeBtn = pBtn;
+        break;
+    }
+    if (!m_pPreviewFreezeBtn) QZ_LOGW("EditorWindow", QStringLiteral("没找到预览条的冻结键：ROI 编辑期改用解冻回弹兜底"));
+
+    // ============================================================================
+    // 连接：全部排在下面 setStations() 之前——setStations 对非空工位表会同步补发一次 stationChanged(首项)，
+    // 那一条要能被 onStationChanged 接住，窗口才算从"刚构造完"就处在正确的初始态（同 RunWindow 构造函数
+    // 里对 RailBar::setStations 的既有处理）
+    // ============================================================================
+    connect(m_pToolBar, &EditorToolBar::stationChanged,  this, &EditorWindow::onStationChanged);
+    connect(m_pToolBar, &EditorToolBar::applyClicked,    this, &EditorWindow::onApplyClicked);
+    connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &EditorWindow::onTrialRunClicked);
+    connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
+    // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
+    connect(m_pToolBar, &EditorToolBar::themeClicked, &Theme::instance(), &Theme::toggle);
+
+    // 20260907 ZJH 画布三条信号：任何写模型的动作之后重算「应用到运行」的高亮；被拒的动作（成环/重名/
+    // 锁定期）原样摆进提示区；单选变化转给属性面板与预览
+    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { m_pToolBar->setApplyPending(m_model.dirty()); });
+    connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
+
+    // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
+    connect(m_pProps, &PropertyPanel::roiEditRequested, this, &EditorWindow::onRoiEditRequested);
+    connect(m_pProps, &PropertyPanel::buttonPressed,    this, &EditorWindow::onPropButton);
+    // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
+    // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
+    connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
+        emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+    });
+
+    // 20260907 ZJH 预览条三条信号：确定/取消按钮只负责把动作转成 endRoiEdit，真正的界面收尾统一由本类在
+    // roiEdited / roiEditCancelled 两个槽里做（同 S1-b 的既有分工——按钮不自己收拾界面，否则"确定"与
+    // "HALCON 自己把编辑结束掉"两条路径会各留一套收尾逻辑，迟早改歪一边）
+    connect(m_pPreview, &PreviewStrip::roiAccept, this, [this] { m_pPreview->view()->endRoiEdit(true); });
+    connect(m_pPreview, &PreviewStrip::roiCancel, this, [this] { m_pPreview->view()->endRoiEdit(false); });
+    connect(m_pPreview, &PreviewStrip::freezeToggled, this, &EditorWindow::onFreezeToggled);
+
+    connect(m_pPreview->view(), &HalconView::roiEdited,        this, &EditorWindow::onRoiEdited);
+    connect(m_pPreview->view(), &HalconView::roiEditCancelled, this, &EditorWindow::onRoiEditCancelled);
+
+    // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
+    // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
+    // EditorToolBar::setStations 内部处理成"下拉留空、不发 stationChanged"，m_strStation 就一直是空串
+    QStringList lstStations;
+    for (const vision::StationDef& station : m_solution.stations) {
+        if (station.strExecutor == QStringLiteral("local")) lstStations << station.strName;
+    }
+    m_pToolBar->setStations(lstStations);
+}
+
+void EditorWindow::setApplyTopology(ApplyTopologyFn fn) {
+    // 20260907 ZJH std::move 而不是拷贝：闭包可能捕获了装配器的引用，拷一份没有意义（同 RunWindow::setRunControl）
+    m_fnApplyTopology = std::move(fn);
+}
+
+void EditorWindow::setSoftTrigger(SoftTriggerFn fn) {
+    m_fnSoftTrigger = std::move(fn);
+}
+
+void EditorWindow::openStation(const QString& strStation, const QString& strNode) {
+    const bool bSameStation = (strStation == m_strStation);
+    // 20260907 ZJH 换工位且草稿还脏：不能不打招呼就重载——那等于把用户没应用的改动静默丢掉。走与工具栏
+    // 切换完全相同的三选一；用户取消（或应用失败）就留在原工位，窗口照样显示出来——他本来就是要回编辑器
+    if (!bSameStation && m_model.dirty()) {
+        const DraftChoice choice = askDraft();
+        // 20260907 ZJH 应用失败（校验不过 / 运行重建失败）与取消同样处理：失败原因已经由 applyTopology
+        // 弹过框、写过提示区，这里不再叠一层提示
+        if (choice == DraftChoice::Cancel || (choice == DraftChoice::Apply && !applyTopology())) {
+            show();
+            raise();
+            activateWindow();
+            return;
+        }
+    }
+    // 20260907 ZJH "同一个工位 + 草稿还脏"是唯一不重载的情形：用户点「编辑流程」是想回来接着改，不是想从头
+    // 来过。其余情形（换工位、或本工位草稿干净）都重载一次，把方案里可能被别处改过的内容一并读进来
+    if (!bSameStation || !m_model.dirty()) {
+        syncStationBox(strStation);
+        loadStation(strStation);
+    }
+    // 20260907 ZJH 带节点打开：只把属性面板与预览指过去。画布的选中态动不了——FlowCanvas 没有公开的
+    // "按名字选中某节点"接口（见报告 concerns），这里不去翻场景图元硬选
+    if (!strNode.isEmpty()) showNodeIfApplied(strNode);
+    show();
+    raise();
+    activateWindow();
+}
+
+void EditorWindow::syncStationBox(const QString& strStation) {
+    if (!m_pStationBox) return;
+    const int nIdx = m_pStationBox->findText(strStation);
+    if (nIdx < 0) return;   // 表里没有这个工位（从机工位 / 名字打错）：什么都不改，免得把下拉定位到一个不相干的项
+    // 20260907 ZJH 程序化定位不是"用户切换"：blocker 挡住 currentTextChanged，否则 onStationChanged 会被
+    // 自己的还原动作再触发一次，草稿三选一会连弹两遍
+    const QSignalBlocker blocker(m_pStationBox);
+    m_pStationBox->setCurrentIndex(nIdx);
+}
+
+void EditorWindow::loadStation(const QString& strStation) {
+    m_strStation = strStation;
+    m_strPreviewNode.clear();   // 新工位没有"当前节点"可言，预览先回到"全部节点叠加"
+
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    if (pDef) {
+        m_model.load(pDef->flow, m_registry);
+    } else {
+        // 20260907 ZJH 工位不存在（空方案 / 名字打错 / 从机工位）：载一份空流程，而不是把上一个工位的草稿
+        // 留在画布上——留着就会出现"标题说工位B、画布画的是工位A"这种界面撒谎，是最难查的一类缺陷
+        m_model.load(vision::Flow(), m_registry);
+    }
+    m_pCanvas->rebuildScene();
+    m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
+    m_pProps->showNode(strStation, QString());
+
+    // 20260907 ZJH 预览条清空，三步顺序有讲究：① 先解冻——HalconView::showRecord 冻结时第一句就 return，
+    // 不解冻的话下面两步都写不进去，画面会一直停在上一个工位那一帧（同 Ruling 14「切工位解冻」的理由：
+    // 冻结是为了"把这一帧看仔细"，工位都换了，那一帧已经没有意义）；② showRecord(空记录, 空节点) 复位
+    // 标题、检查项摘要与节点过滤；③ view()->clear() 才是真正丢掉帧与显示包并涂黑（终审 C2 的那一套，
+    // 顺带把那一块相机池块还给池子）
+    m_pPreview->setFrozen(false);
+    m_pPreview->showRecord(RecordView(), QString());
+    m_pPreview->view()->clear();
+
+    m_pToolBar->setApplyPending(m_model.dirty());
+}
+
+void EditorWindow::onStationChanged(const QString& strStation) {
+    if (strStation.isEmpty()) return;                // 下拉清空重建时的空串，不当一次切换
+    if (strStation == m_strStation) return;          // 已经在这个工位（含 syncStationBox 之后可能的回声），无事可做
+    if (m_strStation.isEmpty()) {
+        // 20260907 ZJH 构造函数里 setStations 补发的第一条：此刻还没有任何草稿，m_model 仍是默认构造出来的
+        // 空模型——它的 dirty() 比的是"空流程的 toJson()"与"空 QJsonObject 基线"，恒为真。若不在这里短路，
+        // 窗口一构造就会弹一次"有未应用的拓扑改动"，而那显然是假的
+        loadStation(strStation);
+        return;
+    }
+    // 20260907 ZJH ROI 编辑期拒绝换工位：下拉此刻本已被 enterRoiUi 禁用，这一支是 findChild 取不到下拉时的
+    // 兜底（也挡住将来别的代码路径去程序化改选中项）。真换了工位，画布与面板都会重载，正在编辑的那个 ROI
+    // 就提交无门了
+    if (m_pPreview->view()->roiEditing()) {
+        syncStationBox(m_strStation);
+        m_pToolBar->setHint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位"), true);
+        return;
+    }
+    if (m_model.dirty()) {
+        const DraftChoice choice = askDraft();
+        if (choice == DraftChoice::Cancel) {
+            syncStationBox(m_strStation);   // 取消：把下拉退回原工位，界面不能停在一个没真正切过去的选项上
+            return;
+        }
+        if (choice == DraftChoice::Apply && !applyTopology()) {
+            syncStationBox(m_strStation);   // 应用失败也留在原工位：草稿还在，用户可以改完再切
+            return;
+        }
+    }
+    loadStation(strStation);
+}
+
+EditorWindow::DraftChoice EditorWindow::askDraft() {
+    // 20260907 ZJH 三键而不是"是/否"：这里有三种真实意图（提交上去、扔掉重来、我还没改完），两键会逼用户
+    // 把"取消"当成"丢弃"用。默认键给「应用」（最常见也最无损），Esc 给「取消」（误触的安全出口），
+    // 「丢弃」挂 DestructiveRole——它是唯一会真的弄丢用户工作的选项，交给样式把它摆在该在的位置
+    QMessageBox box(this);
+    box.setWindowTitle(QStringLiteral("Quartz"));
+    box.setIcon(QMessageBox::Question);
+    box.setText(QStringLiteral("工位「%1」有未应用的拓扑改动。").arg(m_strStation));
+    box.setInformativeText(QStringLiteral("应用 = 提交到运行；丢弃 = 退回已应用的那一份；取消 = 留在这里继续改。"));
+    QPushButton* pApply   = box.addButton(QStringLiteral("应用"), QMessageBox::AcceptRole);
+    QPushButton* pDiscard = box.addButton(QStringLiteral("丢弃"), QMessageBox::DestructiveRole);
+    QPushButton* pCancel  = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box.setDefaultButton(pApply);
+    box.setEscapeButton(pCancel);
+    box.exec();
+    if (box.clickedButton() == pApply)   return DraftChoice::Apply;
+    if (box.clickedButton() == pDiscard) return DraftChoice::Discard;
+    return DraftChoice::Cancel;   // 点了取消、按了 Esc、或直接关掉对话框：一律当"什么都别做"
+}
+
+void EditorWindow::onNodeSelected(const QString& strNode) {
+    showNodeIfApplied(strNode);
+}
+
+void EditorWindow::showNodeIfApplied(const QString& strNode) {
+    // 20260907 ZJH 预览节点先定下来：无论这个节点应用没应用，下一条记录到达时预览都按它过滤叠加
+    // （空串 = 全部节点）。属性面板则要看它在不在**已应用**的方案里——PropertyPanel 读的是 Solution，
+    // 草稿里刚拖进来还没应用的节点在 Solution 里根本不存在，面板只会显示一张空表，用户会以为"这个算子
+    // 没有参数"。宁可明说一句"先点应用"
+    m_strPreviewNode = strNode;
+    if (strNode.isEmpty()) {
+        m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
+        return;
+    }
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    if (pDef && pDef->flow.node(strNode)) {
+        m_pProps->showNode(m_strStation, strNode);
+        return;
+    }
+    m_pProps->showNode(m_strStation, QString());
+    m_pToolBar->setHint(QStringLiteral("该节点尚未应用到运行，先点「应用到运行」再改参数"), false);
+}
+
+// ============================================================================
+// 应用到运行 / 试跑 / 保存（简报 Step 3）
+// ============================================================================
+
+void EditorWindow::onApplyClicked() {
+    applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
+}
+
+bool EditorWindow::applyTopology() {
+    QString strErr;
+    // 20260907 ZJH 第一道闸：草稿自身的结构与类型（无环、名字唯一、算子已注册）。不过就地拒绝，连
+    // replaceFlow 都不调——Solution 里那份还在跑的流程绝不能被一份自己都过不了校验的草稿碰一下
+    if (!m_model.validate(&strErr)) {
+        m_pToolBar->setHint(strErr, true);
+        return false;
+    }
+    // 20260907 ZJH 第二道闸：Solution::replaceFlow 内部再用带注册表的 Flow::validate 查一遍并置脏。
+    // 失败一律不改方案（该函数的契约），所以这里失败 = 什么都没发生，弹框把原因摆出来即可
+    if (!m_solution.replaceFlow(m_strStation, m_model.flow(), m_registry, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("应用失败：%1").arg(strErr));
+        m_pToolBar->setHint(strErr, true);
+        return false;
+    }
+    // ------------------------------------------------------------------------
+    // 20260907 ZJH 越过这一行，方案**已经**被改了。下面 fnApplyTopology 是"让运行中的工位线程跟上这份新
+    // 拓扑"（main.cpp 里的 stopAll → build → startAll），它失败不代表方案没变——文案必须把这个半成功状态
+    // 说清楚，否则用户会以为"应用失败 = 什么都没发生"，转头关窗时那份改动却已经被存盘写进文件了
+    // ------------------------------------------------------------------------
+    if (m_fnApplyTopology) {
+        // 20260907 ZJH 先摆一句"正在应用"：stopAll → build → startAll 可能要好几百毫秒（相机重开、模型重建），
+        // 这段时间界面是卡住的（同步调用），没有这一句用户只看到点了按钮却毫无反应
+        m_pToolBar->setHint(QStringLiteral("正在应用…"), false);
+        QString strApplyErr;
+        if (!m_fnApplyTopology(m_strStation, &strApplyErr)) {
+            const QString strMsg = QStringLiteral("方案已更新，运行重建失败：%1").arg(strApplyErr);
+            QMessageBox::warning(this, QStringLiteral("Quartz"), strMsg);
+            m_pToolBar->setHint(strMsg, true);
+            // 20260907 ZJH 不 markApplied：草稿与方案此刻其实一致了，但运行没跟上，按钮留在高亮态才能让
+            // 用户看见"这里还有一件事没成"，再点一次就会重试 replaceFlow（同内容，幂等）+ 重建
+            return false;
+        }
+    }
+    // 20260907 ZJH 没注入回调（无头 / 冒烟 / 单元测试）时只做 replaceFlow：方案改了就算应用成功，
+    // 本来就没有"运行"这一侧要跟上
+    m_model.markApplied();
+    m_pToolBar->setApplyPending(false);
+    // 20260907 ZJH 刚被应用进去的新节点此刻才真正存在于 Solution 里，属性面板该能显示它了——补这一次
+    // 刷新，免得出现"拖工具→选中→提示先应用→应用→面板还是空的，得再点一次节点"这种多此一举的一步
+    showNodeIfApplied(m_pCanvas->selectedNode());
+    m_pToolBar->setHint(QStringLiteral("已应用"), false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
+    emit topologyApplied(m_strStation);
+    return true;
+}
+
+void EditorWindow::onTrialRunClicked() {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    if (!pDef) {
+        m_pToolBar->setHint(QStringLiteral("没有可试跑的工位"), true);
+        return;
+    }
+    // 20260907 ZJH 只有软触发工位才谈得上"试跑一帧"：连续/硬触发/通信三种模式下帧是外部送来的，画面本身
+    // 就是实时的，发一次软触发既无处可发也没有意义。简报原话点名了「连续/硬触发」，这里用 triggerModeText()
+    // 把第四种（通信）也一并说对——写死"连续/硬触发"的话，通信触发工位会收到一句和自己无关的提示
+    if (pDef->trigger != vision::TriggerMode::Software) {
+        m_pToolBar->setHint(QStringLiteral("%1模式下画面即实时，不需要试跑").arg(triggerModeText(pDef->trigger)), false);
+        return;
+    }
+    if (!m_fnSoftTrigger) {
+        // 20260907 ZJH 没注入软触发能力（无头 / 冒烟）：说明白是"没接上"，不要让用户以为是工位的问题
+        m_pToolBar->setHint(QStringLiteral("未接入运行控制，无法试跑"), true);
+        return;
+    }
+    if (!m_fnSoftTrigger(m_strStation)) {
+        m_pToolBar->setHint(QStringLiteral("工位未运行或不是软触发"), true);
+        return;
+    }
+    // 20260907 ZJH 成功只代表"触发已发出"：帧要等相机出图、工位跑完一轮才会经记录流回到 onFlushed，
+    // 这里不能说成"已跑完一帧"
+    m_pToolBar->setHint(QStringLiteral("已发出软触发，等待这一帧的结果"), false);
+}
+
+void EditorWindow::onSaveClicked() {
+    // 20260907 ZJH 存回**这份方案实际读进来的那个文件**，规则与 RunWindow::closeEvent 完全一致（终审 C1）：
+    // 空串 = 内建缺省方案，目标是 Solution::defaultPath()。无条件写而不像关窗那样只在脏时写——用户手点
+    // 「保存」就是明确要求落盘一次，不该因为"我觉得没改过"而静默什么都不做
+    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    QString strErr;
+    if (!m_solution.save(strSavePath, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
+        m_pToolBar->setHint(strErr, true);
+        return;
+    }
+    m_pToolBar->setHint(QStringLiteral("已保存 %1").arg(strSavePath), false);
+    QZ_LOGI("EditorWindow", QStringLiteral("已保存方案到 %1").arg(strSavePath));
+}
+
+// ============================================================================
+// ROI 在图编辑链（简报 Step 4；恢复 S1-b Ruling 15 与终审 C3，逐条对照旧
+// MainWindow::onRoiEditRequested / onRoiEdited / onRoiEditCancelled / unfreezeAfterRoi）
+// ============================================================================
+
+void EditorWindow::onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    // 20260904 ZJH PropertyPanel::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先把 drawing object
+    // 挂上去，记住编辑目标与自动冻结都排在它之后——理由见下面 if 块里的注释（Ruling 15 ①）
+    m_pPreview->view()->beginRoiEdit(strShape, roi);
+    // 20260904 ZJH 只在真正进入编辑态时才动界面——beginRoiEdit 可能同步失败（窗口未就绪 / ROI JSON 缺键 /
+    // HALCON 异常）并同步 emit roiEditCancelled()，那种情况 onRoiEditCancelled 已经在这一句调用内部跑完，
+    // 如果这里不加判断、无条件往下走，就会把它刚做完的复原原地撤销一遍
+    if (!m_pPreview->view()->roiEditing()) return;
+    // 20260904 ZJH Ruling 15 ①：这三个字段必须在 beginRoiEdit **之后**才赋值。beginRoiEdit 第一句就是
+    // `if (m_pDrawing) endRoiEdit(false);`，它会同步走到 onRoiEditCancelled 把这三个字段清空——先赋值就会
+    // 被自己清掉。可达路径：编辑期间再点一次别处的「在图上编辑」就是这条。字段被清空后「确定」会撞上
+    // onRoiEdited 的空键提前返回，用户只得到一行日志，画好的框静默丢失
+    m_strRoiKey = strKey;
+    // 20260904 ZJH 终审 C3(a)：连同"这个键属于哪个工位的哪个节点"一起钉住。面板此刻正显示着这个 Roi 行，
+    // 它的 station()/node() 就是发起编辑的那个节点；onRoiEdited 按这两个名字提交，不按提交那一刻的选中态——
+    // 同名键（两把卡尺都有 measureRoi）会让"提交到当前选中节点"既通过校验又写错节点，是不会报错的配方损坏
+    m_strRoiStation = m_pProps->station();
+    m_strRoiNode    = m_pProps->node();
+    enterRoiUi();
+}
+
+void EditorWindow::enterRoiUi() {
+    m_bRoiUiActive = true;
+    // 20260904 ZJH 在动的图上画框没法对齐：没冻结就自动冻结一下——用户此刻是要精确圈一个区域，画面还在
+    // 随工位节拍换底图，手柄会跟着图跳，根本拖不准。同样排在 beginRoiEdit 之后（Ruling 15 ①/②）：上一次
+    // 编辑被同步取消时 finishRoiUi 会解除本流程加的冻结，先冻就会被那一步撤销，第二次编辑反而落在活动画面上。
+    // m_bRoiAutoFroze 记住"这次冻结是本流程加的"，编辑结束才知道该不该解——用户自己先按下的冻结不属于
+    // 本流程，收尾时不能替他解开。PreviewStrip::setFrozen 内部已经同时管好视图与按钮态（QSignalBlocker），
+    // 不像旧 MainWindow 那样要分别调 setChecked + setFrozen 两句
+    if (!m_pPreview->frozen()) {
+        m_pPreview->setFrozen(true);
+        m_bRoiAutoFroze = true;
+    }
+    m_pPreview->setRoiButtonsVisible(true);
+    // 20260904 ZJH 终审 C3(b)：编辑期间锁住画布的选中态。画布一直可点，用户换个节点再点「确定」就会走进
+    // C3 描述的串台路径；锁上之后 FlowCanvas 会把选中原地退回并发 rejected，由提示区说明原因
+    m_pCanvas->setSelectionLocked(true);
+    // 20260907 ZJH T4 评审提示补的两处：换工位与换帧这两个入口在编辑期都要关掉。工位下拉记住原来的可用
+    // 状态再禁用——单工位方案里它本来就是禁用的（EditorToolBar::setStations 的既有行为），收尾时一律
+    // 还原成"可用"就会凭空多出一个点不出东西的下拉
+    if (m_pStationBox) {
+        m_bStationBoxWasEnabled = m_pStationBox->isEnabled();
+        m_pStationBox->setEnabled(false);
+    }
+    // 20260907 ZJH 冻结键禁用：它是 PreviewStrip 自驱动的（按钮的 toggled 直接调自己那个 HalconView 的
+    // setFrozen），不经过本类。编辑期让它可点，用户就能在 ROI 手柄底下把画面换成下一帧，框会落在另一张图上
+    if (m_pPreviewFreezeBtn) m_pPreviewFreezeBtn->setEnabled(false);
+    // 20260907 ZJH 设计 §6.4「底部预览拉高」：ROI 手柄要拖得准就得有足够大的画面。记下拉高前的份额，
+    // 收尾时原样还回去——用户自己调过的分割比例不该被一次 ROI 编辑永久改掉。
+    // 预览本来就已经占了一半以上时什么都不做（也不记份额）：那说明用户自己就想要大预览，替他"拉高"反而是缩小
+    const QList<int> lstSizes = m_pMidSplit->sizes();
+    if (lstSizes.size() != 2) return;   // 中列固定两块；不是两块说明版面被改过，宁可不动
+    const int nTotal = lstSizes.at(0) + lstSizes.at(1);
+    const int nWant  = nTotal / 2;
+    if (nWant <= lstSizes.at(1)) return;
+    m_lstMidSizesBeforeRoi = lstSizes;
+    m_pMidSplit->setSizes({nTotal - nWant, nWant});
+}
+
+void EditorWindow::finishRoiUi() {
+    // 20260907 ZJH 前三步无条件做且都幂等（与旧 MainWindow 的收尾顺序一致）：解锁选中、把本流程加的冻结
+    // 还回去、收起确定/取消。beginRoiEdit 同步失败那条路径上它们本来就没被打开过，重复关一次是 no-op
+    m_pCanvas->setSelectionLocked(false);
+    unfreezeAfterRoi();
+    m_pPreview->setRoiButtonsVisible(false);
+    // 20260907 ZJH 下面三步是"成对还原"——必须有过一次 enterRoiUi 才谈得上还原。beginRoiEdit 同步失败时
+    // onRoiEditCancelled 也会走到这里，那时 m_bStationBoxWasEnabled 里存的是上一轮的陈旧值，无条件还原会
+    // 把下拉的可用状态改错（把本该禁用的单工位下拉打开）
+    if (!m_bRoiUiActive) return;
+    m_bRoiUiActive = false;
+    if (m_pStationBox) m_pStationBox->setEnabled(m_bStationBoxWasEnabled);
+    if (m_pPreviewFreezeBtn) m_pPreviewFreezeBtn->setEnabled(true);
+    if (m_lstMidSizesBeforeRoi.size() == 2) {
+        m_pMidSplit->setSizes(m_lstMidSizesBeforeRoi);
+        m_lstMidSizesBeforeRoi.clear();   // 用完即清：下一次编辑重新记，免得拿着过期份额去还原
+    }
+}
+
+void EditorWindow::unfreezeAfterRoi() {
+    // 20260904 ZJH Ruling 15 ②：ROI 编辑收尾时把"本流程自动加的冻结"还回去，与 Ruling 14 的切工位解冻同款。
+    // 不还的话画面在编辑结束后仍然是死的：底图与叠加一起冻住，整块预览一动不动，唯一线索是那个按下去的
+    // 「冻结」按钮——这是走查里最像"软件卡死"的一刻。
+    // 只解本流程加的那一次：用户在点「在图上编辑」之前自己就按下了冻结时 m_bRoiAutoFroze 为假，那是他的
+    // 选择，不替他解开。标志位用完即清，下一次编辑重新判断
+    if (!m_bRoiAutoFroze) return;
+    m_bRoiAutoFroze = false;
+    m_pPreview->setFrozen(false);   // 20260907 ZJH 按钮态由 PreviewStrip::setFrozen 内部一并掰回去：界面不能在模式上说谎（同 Ruling 14）
+}
+
+void EditorWindow::onRoiEdited(const QVariantMap& roi) {
+    // 20260904 ZJH HalconView::roiEdited：用户点了「确定」按钮触发 endRoiEdit(true)。走与手改数值同一条提交
+    // 通路——PropertyPanel::applyRoi 内部转 commitFromEditor → PropertyModel::commit → Solution::setParam，
+    // 钳制、拒绝、回显都在那一条线上，这里不重复处理
+    // 20260904 ZJH 终审 C3(a)：先把发起时钉住的三元组取出来，再清成员——下面的 showNode/applyRoi 都可能
+    // 再发信号绕回本类，成员必须在那之前就回到"没有进行中的 ROI 编辑"状态
+    const QString strKey     = m_strRoiKey;
+    const QString strStation = m_strRoiStation;
+    const QString strNode    = m_strRoiNode;
+    m_strRoiKey.clear();
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
+    finishRoiUi();
+    if (strKey.isEmpty()) {
+        // 20260904 ZJH 没有记录在案的编辑目标却收到了 roiEdited：理论不可能（beginRoiEdit 之前必然经过
+        // onRoiEditRequested）。宁可丢掉这次结果也不猜一个目标，猜错就是把框写进别的节点
+        QZ_LOGW("EditorWindow", QStringLiteral("忽略 roiEdited：没有记录在案的 ROI 编辑目标"));
+        return;
+    }
+    // 20260904 ZJH 终审 C3(a) 的落点：提交必须打到"发起编辑时的那个节点"。实现选的是"先把面板指回记住的
+    // 节点，再走 applyRoi"，而不是在这里直接调 Solution::setParam——后者要在窗口里另开一条写通路，把钳制
+    // 回显、拒绝提示、Roi 摘要刷新、paramCommitted 全部重写一遍，"提交只有一条路"这条设计 §6.2 的约束就破了。
+    // C3(b) 的画布选中锁生效时这两个名字与面板当前节点本来就相同，这一支是给"将来有别的代码路径改动了
+    // 选中态"留的兜底，走到就记一条 Warn（正常操作不会出现）
+    if (m_pProps->station() != strStation || m_pProps->node() != strNode) {
+        QZ_LOGW("EditorWindow", QStringLiteral("ROI 提交目标与面板当前节点不一致，按发起时的 %1/%2 提交").arg(strStation, strNode));
+        m_pProps->showNode(strStation, strNode);
+    }
+    m_pProps->applyRoi(strKey, roi);
+}
+
+void EditorWindow::onRoiEditCancelled() {
+    // 20260904 ZJH HalconView::roiEditCancelled：用户点了「取消」触发 endRoiEdit(false)；也可能是 beginRoiEdit
+    // 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）时同步发出，或下一次 beginRoiEdit 顶部"先取消
+    // 上一个"时发出。三种情况都只需要清掉三元组并把界面复原，不需要弹框——beginRoiEdit 内部已经用
+    // QZ_LOGW 记过失败原因，为一次"没能进入编辑态"弹框只会打断用户
+    // 20260904 ZJH 终审 C3：取消同样要把发起目标与画布锁一并解除，三个字段与锁必须同生共死，否则一次失败的
+    // beginRoiEdit 会把画布选中永久锁死（用户再也切不了节点）
+    m_strRoiKey.clear();
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
+    finishRoiUi();
+}
+
+void EditorWindow::onFreezeToggled(bool bFrozen) {
+    // 20260907 ZJH ROI 编辑期解冻的兜底：正常路径下冻结键此刻已被 enterRoiUi 禁用，走不到这里。留这一支是
+    // 因为禁用依赖 findChild 取到的那个指针（见构造函数），取不到时按钮仍可点——真让它换了帧，正在拖的
+    // ROI 手柄底下的底图就换了，框会落在另一张图上。回弹是同步的（这一句与按钮内部的 setFrozen(false)
+    // 之间没有事件循环轮次），画面不会真的闪出下一帧
+    if (!m_pPreview->view()->roiEditing()) return;
+    if (bFrozen) return;   // 编辑期把画面冻得更死没有害处，只拦解冻方向
+    m_pPreview->setFrozen(true);
+    m_pToolBar->setHint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再解冻画面"), true);
+}
+
+// ============================================================================
+// 训练链（简报 Step 5；恢复旧 MainWindow::onDrawerButton / trainCurrentNode）
+// ============================================================================
+
+void EditorWindow::onPropButton(const QString& strKey) {
+    // 20260904 ZJH PropertyPanel::buttonPressed：目前唯一的 Button 类型参数是形状匹配的「训练」（key=="train"）。
+    // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
+    if (strKey != QStringLiteral("train")) return;
+    QString strErr;
+    QString strRefPath;
+    if (!trainCurrentNode(&strErr, &strRefPath)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+        return;
+    }
+    // 20260904 ZJH 终审 I1：成功也必须弹框。文案措辞要准：两次 setParam 成功只代表"参数进了方案"，真正的
+    // create_shape_model 在工位线程的 applyParams 里异步执行（设计 §3.2），此刻还没发生，不能说成"已建模"
+    QMessageBox::information(this, QStringLiteral("Quartz"),
+                             QStringLiteral("已保存参考图并提交训练请求：\n%1\n\n建模在下一轮由工位线程执行，"
+                                            "请看画布该节点的颜色确认结果。").arg(strRefPath));
+}
+
+bool EditorWindow::trainCurrentNode(QString* pErr, QString* pRefPath) {
+    // 20260904 ZJH 训练链只对"面板当前正看着的节点"生效——训练按钮就长在这个节点的参数树里，天然对应
+    // m_pProps 此刻的 station()/node()，不需要另外记一份"正在训练哪个节点"
+    const QString strStation = m_pProps->station();
+    const QString strNode    = m_pProps->node();
+
+    // 20260904 ZJH pFrame 即使 bHasFrame 为真也可能是空指针（桥的在途上限，RecordView.h 注释原文）；
+    // HalconView::currentFrame() 直接透传它内部的 m_pFrame，同样可能为空。训练要把这一帧写成文件，没有像素
+    // 数据就没什么好训练的，礼貌拒绝而不是解引用空指针崩掉
+    const abi::FramePtr pFrame = m_pPreview->view()->currentFrame();
+    if (!pFrame) {
+        if (pErr) *pErr = QStringLiteral("当前没有可用的图，先让工位跑一帧或取消冻结");
+        return false;
+    }
+
+    // 20260904 ZJH 两种路径分开算：写文件要磁盘上的真实绝对路径（HALCON WriteImage 认的是这个），存进方案的
+    // 要相对 recipes 的相对路径（方案要能搬机器，读侧由 abi::resolveRecipePath 负责把它还原成绝对路径——
+    // 那是 ShapeMatchTool::train()/run() 的活，本函数只管写这一侧）
+    const QString strAssetDir = foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation;
+    const QString strRelPath  = QStringLiteral("assets/%1/%2.ref.png").arg(strStation, strNode);
+    const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
+
+    QString strDirErr;
+    // 20260904 ZJH Paths::ensureDir 内部就是 QDir().mkpath()，比裸 mkpath 多一条错误文本可以往下传——
+    // 建目录失败（只读介质 / 权限不足）时能告诉用户具体原因
+    if (!foundation::Paths::ensureDir(strAssetDir, &strDirErr)) {
+        if (pErr) *pErr = QStringLiteral("创建参考图目录失败：%1").arg(strDirErr);
+        return false;
+    }
+
+    try {
+        // 20260904 ZJH WriteImage("png", 0, path)：PNG 无损格式，第二个参数（压缩质量）对 PNG 无意义，HALCON
+        // 接口要求给一个值，0 是文档示例里的写法；toStdString() 产生的临时对象在这一整条表达式求值期间存活，
+        // c_str() 拿到的指针不会悬空
+        pFrame->hoImage.WriteImage("png", 0, strFullPath.toStdString().c_str());
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("写参考图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    } catch (...) {
+        // 20260904 ZJH 兜底捕获：对齐 HalconView.cpp 全文件的 catch 习惯（HException + (...) 两段式）。这里在
+        // Qt 槽的调用链最深处（onPropButton → trainCurrentNode），任何没被前一个 catch 接住的异常一旦穿出这个
+        // 函数就会一路穿过 Qt 的事件循环——那是未定义行为，通常直接终止进程；不明种类的异常也要有明确处理
+        if (pErr) *pErr = QStringLiteral("写参考图失败：未知异常");
+        return false;
+    }
+
+    // 20260904 ZJH 两次提交，任一失败都要报出来：第一次只是把参考图路径记进方案，真正的建模发生在
+    // trainRequest 那一次（形状匹配算子 applyParams 里的逻辑），所以第一次失败就不用再试第二次
+    QString strErr1;
+    QStringList lstFixes1;
+    if (!m_solution.setParam(strStation, strNode, QStringLiteral("refImage"), strRelPath, m_registry, &strErr1, &lstFixes1)) {
+        if (pErr) *pErr = QStringLiteral("提交参考图路径失败：%1").arg(strErr1);
+        return false;
+    }
+
+    // 20260904 ZJH 旧值取"这个节点当前生效的 trainRequest"，缺省 0。PropertyPanel 的公开接口没有把内部
+    // PropertyModel 的取值能力转出来给外部查，这里等价地直接读同一份 m_solution 数据（PropertyModel::reload
+    // 读的也是 pNode->params.value(key)），不是新开一条通路
+    qint64 nOldTrainRequest = 0;
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
+            nOldTrainRequest = pNode->params.value(QStringLiteral("trainRequest"), 0).toLongLong();
+        }
+    }
+
+    QString strErr2;
+    QStringList lstFixes2;
+    if (!m_solution.setParam(strStation, strNode, QStringLiteral("trainRequest"), nOldTrainRequest + 1, m_registry, &strErr2, &lstFixes2)) {
+        // 20260904 ZJH 形状匹配的 applyParams 恰好在 trainRequest 这一次才真正建模（create_shape_model）；这里
+        // 失败意味着 refImage 已经落进方案但模型没建出来——不是"什么都没发生"，是"半成功"，错误文本原样透传，
+        // 让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
+        if (pErr) *pErr = QStringLiteral("提交训练计数失败（建模未执行）：%1").arg(strErr2);
+        return false;
+    }
+
+    // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
+    // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
+    m_pProps->refresh();
+    // 20260904 ZJH 把写出去的那张参考图的绝对路径回传给调用方，弹框里点名到文件，用户不用去文件管理器里翻
+    if (pRefPath) *pRefPath = strFullPath;
+    m_pToolBar->setHint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
+    return true;
+}
+
+// ============================================================================
+// 记录流与关闭（简报 Step 6）
+// ============================================================================
+
+void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest,
+                              const quartz::ui::StationCounters& counters) {
+    // 20260907 ZJH 编辑器只关心"正在编辑的这个工位"：别的工位的记录与画布上这张图无关，画上去就是假信息。
+    // 与 RunWindow 不同，这里也不缓存别的工位的最新记录——换工位时 loadStation 把预览整个清空，本来就不会
+    // 去回放缓存（编辑器的定位是"改配方时顺带看一眼画面"，不是监控台）
+    if (strStation != m_strStation) return;
+    // 20260907 ZJH 计数（产量/OK/NG/丢帧）在编辑器版面里没有容身之处——那是运行画面底栏的职责。参数照收是
+    // 为了与 RunWindow::onFlushed 保持同一个签名，main.cpp 才能把同一条 DisplayThrottle::flushed 连到两处
+    Q_UNUSED(counters);
+    // 20260907 ZJH 显示包可能为空（桥的在途上限那一条只带计数不带像素/显示包）：传空表进去，画布会把所有
+    // 节点置灰——那正是"这一轮没有节点结论可言"的诚实表达。显式构造空 QVector 而不是在三元表达式里写裸
+    // 花括号（`{}` 不是有类型的表达式，不能当条件运算符的第三操作数）
+    const QVector<vision::NodeBrief> vecNodes = latest.pDisplay ? latest.pDisplay->nodes : QVector<vision::NodeBrief>{};
+    m_pCanvas->applyBriefs(vecNodes);
+    // 20260907 ZJH 冻结判断在 HalconView::showRecord 内部（冻结时第一句就 return），本类不重复判断——
+    // 重复判断就会出现两处"什么算冻结"的定义，迟早分叉
+    m_pPreview->showRecord(latest, m_strPreviewNode);
+}
+
+void EditorWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。endRoiEdit(false) 会同步发
+    // roiEditCancelled，onRoiEditCancelled 顺带把界面（画布锁、冻结、按钮、分割器份额）全部复原——窗口只是
+    // 隐藏不是销毁，下次打开必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄和一把没解开的选中锁
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+
+    if (m_model.dirty()) {
+        const DraftChoice choice = askDraft();
+        if (choice == DraftChoice::Cancel) {
+            pEvent->ignore();   // 用户说"我还没改完"：窗口不关，草稿原样留着
+            return;
+        }
+        if (choice == DraftChoice::Apply) {
+            // 20260907 ZJH 应用失败不关窗：草稿此刻还在，关掉（= 隐藏）会让用户以为改动已经处理完了，
+            // 下次打开才发现按钮还高亮着。失败原因 applyTopology 已经弹过框
+            if (!applyTopology()) {
+                pEvent->ignore();
+                return;
+            }
+        } else {
+            // 20260907 ZJH 丢弃：立刻从方案重载一份干净草稿，而不是等下次 openStation 才收拾。窗口只是隐藏，
+            // 对象连同画布上那份已经被用户放弃的拓扑一起活着；隐藏期间 onFlushed 仍会按草稿给节点上色，
+            // 状态必须当场对上事实
+            loadStation(m_strStation);
+        }
+    }
+
+    // 20260907 ZJH 关窗自动存（设计 §6.5），规则与 RunWindow::closeEvent 逐字一致（终审 C1）：只有脏了才存，
+    // 存回这份方案实际读进来的那个文件；空串 = 内建缺省方案，目标是 defaultPath()
+    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    if (m_solution.isDirty()) {
+        QString strErr;
+        if (!m_solution.save(strSavePath, &strErr)) {
+            // 20260904 ZJH 存失败不阻止关闭（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满 /
+            // 网络盘断开 / 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定怎么处理
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
+        } else {
+            QZ_LOGI("EditorWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
+        }
+    }
+    pEvent->accept();   // 20260907 ZJH 走到这里就一定关（= 隐藏）；存盘成败不是"是否允许关闭"的门禁
+}
+
+}

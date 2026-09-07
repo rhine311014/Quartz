@@ -59,6 +59,11 @@ add_library(quartz_ui STATIC
     编辑器/EditorToolBar.cpp
     编辑器/PreviewStrip.h
     编辑器/PreviewStrip.cpp
+    # 20260907 ZJH U1-b Task 5：流程编辑器窗口——把 Task 2~4 的部件组装成 E1 版面，并恢复 U1-a 从运行画面
+    # 移除的 ROI 在图编辑链与形状匹配训练链。含 Q_OBJECT（QMainWindow 派生，要发 paramCommitted/topologyApplied
+    # 并有一批 private slots），靠顶层 CMAKE_AUTOMOC 处理
+    编辑器/EditorWindow.h
+    编辑器/EditorWindow.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)
