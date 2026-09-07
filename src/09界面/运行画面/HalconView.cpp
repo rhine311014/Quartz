@@ -128,8 +128,14 @@ void HalconView::fitToWindow() {
     // 也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口。少了控件尺寸这半句
     // 判断的话，m_bPartValid 会被错误地置真，直到下一次真正 resize 之前，SetPart(0,0,0,0) 会一直生效
     if (m_nImgW <= 0 || m_nImgH <= 0 || width() <= 0 || height() <= 0) return;
-    m_part = fitRect(m_nImgW, m_nImgH, width(), height());
+    // 20260907 ZJH 整数倍吸附：适配改按物理像素（deviceExtent()）算——倍率是"屏幕物理像素 / 图像像素"，吸附成整数
+    // 后每个图像像素要恰好是 n×n 个**物理**像素；用逻辑像素算在 150% 缩放下会吸附到错误的档位（本机 2.414 的
+    // 物理倍率对应 1.609 的逻辑倍率，会被吸成 1，图只占窗口四成）。原实现 fitRect 只关心宽高比，逻辑/物理像素
+    // 算出来一样，所以当时用 width()/height() 没错；现在倍率本身有物理意义，必须换
+    const QSize szDev = deviceExtent();
+    m_state = fitState(m_nImgW, m_nImgH, szDev.width(), szDev.height());
     m_bPartValid = true;
+    m_bAutoFit = true;   // 20260907 ZJH 回到"跟随窗口"态：之后 resize/DPI 变化都重新适配，直到用户再次滚轮/拖拽
     redraw();
 }
 
@@ -273,14 +279,18 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
             // （同一帧内 DPI 不会变），纯粹是没必要的重复计算，不是正确性问题
             const QSize szDev = deviceExtent();
             m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());
-            if (m_bPartValid) {
-                // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
-                // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
-                // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
+            if (m_bPartValid && !m_bAutoFit) {
+                // 20260904 ZJH 用户缩放/平移过：控件变大变小时保持用户选的视图不变——不能借机偷偷跳回 fit，否则
+                // 用户刚放大看完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
                 // 它会走 SetPart 分支，不会重新触发 fitToWindow()
+                // 20260907 ZJH 整数倍吸附：原来保持不变的是"图像范围"（矩形），倍率跟着窗口尺寸连续变，会把整数倍
+                // 拖成 2.3 倍这种非档位值；现在状态里存的是倍率与中心，applyPart() 用新的物理视图尺寸重新派生范围——
+                // 倍率不变、视野变大/变小，像素块始终均匀
                 redraw();
             } else if (m_nImgW > 0 && m_nImgH > 0) {
-                // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
+                // 20260904 ZJH 还没适配过但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
+                // 20260907 ZJH 整数倍吸附：仍处于"跟随窗口"态（m_bAutoFit，用户没动过缩放）时也走这里——窗口拉大时
+                // 吸附档位可能从 2 跳到 3，图跟着占满，符合"没动过就跟随窗口"的直觉
                 fitToWindow();
             } else {
                 // 20260904 ZJH 缺陷 1 修复配套：一帧都还没来过（m_nImgW/H 仍是 0）时 fitToWindow() 会在开头直接
@@ -299,21 +309,18 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
     // 20260904 ZJH 没窗口（开窗失败/还没显示过）或没帧（还没画出任何东西）时，缩放没有基准可言，忽略；
     // 仍然 accept()，免得事件继续冒泡给父级（比如被外层容器当成普通滚动处理）
     if (m_pWindow && m_pFrame) {
-        double dAnchorRow = 0.0, dAnchorCol = 0.0;
         const QPointF ptPos = pEvent->position();   // 20260904 ZJH Qt6：position() 取代已弃用的 pos()，控件坐标（逻辑像素）
-        // 20260907 ZJH 评审修复轮 1 I1：widgetToImage 算的是"鼠标位置 / 控件宽高"这个无量纲比例，分子分母只要
-        // 同源，用逻辑像素还是物理像素结果都一样（devicePixelRatioF() 会自行消掉）——这里仍然显式换算成与
-        // SetWindowExtents 一致的物理像素基准（事件坐标乘 devicePixelRatioF()，宽高用 deviceExtent()），不是因为
-        // 当前写法算出来的锚点是错的，而是不让这道比例式的分子分母以后被人拆开成两套不同单位（真出现那种半改
-        // 状态才会是评审报告里说的"锚点错位"），把"分子分母同源"这件事从注释里的口头约定变成代码本身能看出来的事实
+        // 20260907 ZJH 评审修复轮 1 I1：锚点换算统一用物理像素基准（事件坐标乘 devicePixelRatioF()，宽高用 deviceExtent()），
+        // 与 SetWindowExtents 同一套单位。整数倍吸附之后这不再只是"分子分母同源"的形式要求——倍率本身就是
+        // "物理像素 / 图像像素"，锚点必须按物理像素算才落在正确的格上
         const qreal dDpr = devicePixelRatioF();
         const QSize szDev = deviceExtent();
-        widgetToImage(m_part, szDev.width(), szDev.height(),
-                      static_cast<int>(ptPos.x() * dDpr), static_cast<int>(ptPos.y() * dDpr), &dAnchorRow, &dAnchorCol);
-        // 20260904 ZJH 滚轮向前（远离用户，angleDelta().y() > 0）放大：可视矩形变小，用 0.8 倍；向后缩小用
-        // 1.25 倍——两者互为近似倒数，来回滚感觉像"原路返回"
-        const double dFactor = pEvent->angleDelta().y() > 0 ? 0.8 : 1.25;
-        m_part = zoomRect(m_part, dFactor, dAnchorRow, dAnchorCol, m_nImgW, m_nImgH);
+        // 20260907 ZJH 整数倍吸附：滚轮向前（远离用户，angleDelta().y() > 0）放大一档、向后缩小一档（…1/2, 1, 2, 3…），
+        // 不再是 0.8/1.25 的连续倍率；zoomState 保证光标下的像素在缩放前后仍在光标下（误差 ≤ 半个屏幕像素）
+        if (!m_bPartValid) fitToWindow();   // 20260907 ZJH 没适配过就先按当前窗口适配一次，缩放要有基准
+        m_state = zoomState(m_state, pEvent->angleDelta().y() > 0, ptPos.x() * dDpr, ptPos.y() * dDpr,
+                            szDev.width(), szDev.height(), m_nImgW, m_nImgH);
+        m_bAutoFit = false;   // 20260907 ZJH 用户手动缩放过：之后 resize 不再自动重新适配，双击才回适配
         redraw();
     }
     pEvent->accept();
@@ -334,20 +341,16 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 }
 
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
-    if (m_bDragging && m_pWindow && m_pFrame && height() > 0) {
+    if (m_bDragging && m_pWindow && m_pFrame && m_bPartValid && height() > 0) {
         const QPoint ptNow = pEvent->position().toPoint();   // 逻辑像素，与 m_ptDragFrom 同一套坐标系
         const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
-        // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10
-        // 原文），与 fitRect 保持宽高比一致的前提吻合。符号取负——鼠标往下拖，画面内容应跟着往下走（像抓着
-        // 图拖），也就是可视矩形往上（行变小的方向）挪
-        // 20260907 ZJH 评审修复轮 1 I1：dScale 的分母改用 deviceExtent().height()（物理像素，同 SetWindowExtents
-        // 的基准），分子 ptDelta 也一并乘 devicePixelRatioF() 换成物理像素——两者必须同源改、不能只改一边：
-        // 只改分母不改分子会让 dScale 变成"图像单位 / 物理像素"却仍然乘一个"逻辑像素"位移，凭空多除一次
-        // devicePixelRatioF()，150% 缩放下拖拽手感会变慢 1.5 倍（同分子一起乘回来，效果与原始全逻辑像素写法
-        // 完全等价，这里只是把"分子分母必须同一套单位"这件事显式钉死，不依赖两处以后一直被人同步维护）
+        // 20260904 ZJH 鼠标往下拖，画面内容应跟着往下走（像抓着图拖）——panState 内部按"内容跟着鼠标"的约定把视野
+        // 中心反向挪、再按倍率换算成图像像素，这里只需把屏幕位移交过去
+        // 20260907 ZJH 评审修复轮 1 I1 / 整数倍吸附：位移乘 devicePixelRatioF() 换成物理像素再交给 panState——倍率是
+        // "物理像素 / 图像像素"，屏幕位移必须同一套单位，否则 150% 缩放下拖拽手感会慢 1.5 倍
         const qreal dDpr = devicePixelRatioF();
-        const double dScale = m_part.height() / static_cast<double>(deviceExtent().height());
-        m_part = panRect(m_part, -(ptDelta.y() * dDpr) * dScale, -(ptDelta.x() * dDpr) * dScale, m_nImgW, m_nImgH);
+        m_state = panState(m_state, ptDelta.x() * dDpr, ptDelta.y() * dDpr, m_nImgW, m_nImgH);
+        m_bAutoFit = false;   // 20260907 ZJH 用户手动平移过：之后 resize 不再自动重新适配，双击才回适配
         m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
         redraw();
     }
@@ -383,7 +386,10 @@ bool HalconView::event(QEvent* pEvent) {
         try {
             const QSize szDev = deviceExtent();
             m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());
-            redraw();
+            // 20260907 ZJH 整数倍吸附：DPI 变了意味着同一逻辑尺寸对应的物理像素数变了——"跟随窗口"态下重新适配
+            // （吸附档位可能随之变化），用户手动缩放过则保持倍率与中心、只重新派生视野范围（同 resizeEvent 的两个分支）
+            if (m_bAutoFit && m_nImgW > 0 && m_nImgH > 0) fitToWindow();
+            else redraw();
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("HalconView", QStringLiteral("DevicePixelRatioChange 处理失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         }
@@ -540,9 +546,14 @@ void HalconView::applyPart() {
         fitToWindow();
         return;
     }
-    // 20260904 ZJH SetPart 收 Hlong（整数），可视矩形是 double；四舍五入而不是截断，避免长期累积的半像素漂移
-    m_pWindow->SetPart(static_cast<Hlong>(std::llround(m_part.dRow1)), static_cast<Hlong>(std::llround(m_part.dCol1)),
-                        static_cast<Hlong>(std::llround(m_part.dRow2)), static_cast<Hlong>(std::llround(m_part.dCol2)));
+    // 20260907 ZJH 整数倍吸附：范围由状态（倍率 + 中心）按当前物理视图尺寸派生；SetPart 改走 HTuple(double) 重载——
+    // set_part 接受实数（HALCON 26.05 参考手册核实：Row1/Column1/Row2/Column2 为 integer/real），视图尺寸不被倍率
+    // 整除时（1583 宽 ÷ 2 = 791.5）范围仍能精确到半像素，HALCON 算出的倍率 = 视图宽 / 范围宽 恰好是整数；原来的
+    // llround 会把范围凑成整数，倍率退化成 1583/792 = 1.9987 这种非整数，像素块又会宽窄不匀
+    const QSize szDev = deviceExtent();
+    const ViewRect part = partOf(m_state, szDev.width(), szDev.height());
+    m_pWindow->SetPart(HalconCpp::HTuple(part.dRow1), HalconCpp::HTuple(part.dCol1),
+                        HalconCpp::HTuple(part.dRow2), HalconCpp::HTuple(part.dCol2));
 }
 
 }

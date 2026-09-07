@@ -90,12 +90,14 @@ private:
     std::unique_ptr<HalconCpp::HDrawingObject> m_pDrawing;
     abi::FramePtr                              m_pFrame;
     std::shared_ptr<const vision::DisplayPack> m_pDisplay;
-    ViewRect                                   m_part;
+    // 20260907 ZJH 整数倍吸附：状态从"可视矩形"改为"倍率 + 视野中心"（ViewGeometry.h ViewState 注释有完整理由），
+    // set_part 的范围由 applyPart() 按当前物理视图尺寸用 partOf() 派生，窗口尺寸变化不改变倍率
+    ViewState                                  m_state;
     QString                                    m_strNodeFilter;
     QString                                    m_strRoiShape;
     QPoint                                     m_ptDragFrom;
-    // 20260904 ZJH 实现笔记（Task 2 自查发现，Step 2.10 原文只给了 m_ptDragFrom 一个点）：panRect 是相对位移
-    // 语义（每次调用把 m_part 挪一个 delta，不是挪到绝对位置），mouseMoveEvent 要拿它算「这一小步」的增量并把
+    // 20260904 ZJH 实现笔记（Task 2 自查发现，Step 2.10 原文只给了 m_ptDragFrom 一个点）：panState（原 panRect）是相对
+    // 位移语义（每次调用把视野中心挪一个 delta，不是挪到绝对位置），mouseMoveEvent 要拿它算「这一小步」的增量并把
     // m_ptDragFrom 逐帧更新为当前位置，否则要么拖拽方向错乱要么位移越叠越多；但这样一来松手时 m_ptDragFrom 已经
     // 紧挨着松手位置了（鼠标连续移动，不会瞬移），拿它判「位移 < 3 像素 = 点击」会把每一次拖拽的收尾都误判成
     // 点击。两个用途天然冲突，必须分两个字段记：m_ptDragFrom 逐帧更新供算增量，m_ptPressPos 按下时钉住不动，
@@ -106,6 +108,10 @@ private:
     bool                                       m_bDragging = false;
     bool                                       m_bRoiEditing = false;
     bool                                       m_bPartValid = false;
+    // 20260907 ZJH 整数倍吸附："跟随窗口"态——用户还没滚轮/拖拽过（或刚双击回到适配）时为真，resize/DPI 变化都重新
+    // 适配（窗口拉大档位可能从 2 跳到 3，图跟着占满）；用户一旦手动缩放/平移就置假，之后 resize 只保持倍率与中心
+    // 不变、重新派生视野范围，不偷偷跳回适配
+    bool                                       m_bAutoFit = true;
 };
 
 }

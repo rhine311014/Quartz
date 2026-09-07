@@ -1,72 +1,112 @@
 #include "ViewGeometry.h"
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌返回颜色串，见该函数注释
 #include <algorithm>
+#include <cmath>   // 20260907 ZJH 整数倍吸附：snapZoom/alignStart 用 std::floor/ceil/round
 
 namespace quartz::ui {
 namespace {
-// 20260904 ZJH 可视矩形的尺寸上下限：小于 1 像素就只剩噪点且鼠标再也退不出来；大于 8 倍图幅纯属浪费
-constexpr double kMinExtent = 1.0;
-constexpr double kMaxScale = 8.0;
+// 20260907 ZJH 整数倍吸附（用户裁定）：缩放档位只允许 1/kMaxShrink … 1/2, 1, 2 … kMaxZoom。上限 32 倍——放大到
+// 32×32 的方块已经足够看清单个像素，再大只剩一片色块；下限 1/8——再小整幅图只剩一张缩略图，看不出任何内容
+constexpr double kMaxZoom = 32.0;
+constexpr double kMaxShrink = 8.0;
+// 20260907 ZJH 浮点容差：1584/792 这类刚好整除的比例算出来可能是 1.9999999…，floor/ceil 之前留一点余量，
+// 不让"恰好整数倍"因为最后一位二进制误差掉到下一档
+constexpr double kEps = 1e-9;
+
+// 20260907 ZJH 视野中心夹进图像像素中心范围 [0, W-1]×[0, H-1]：中心落在图像内，视野至少一半仍盖住图像，
+// 一甩就把图甩丢的情况不会发生（图幅未知（≤0）时不夹，交给调用方稍后 fit）
+void clampCenter(ViewState* pState, int nImgW, int nImgH) {
+    if (nImgW > 0) pState->dCenterCol = std::clamp(pState->dCenterCol, 0.0, nImgW - 1.0);   // 列方向夹紧
+    if (nImgH > 0) pState->dCenterRow = std::clamp(pState->dCenterRow, 0.0, nImgH - 1.0);   // 行方向夹紧
 }
 
-ViewRect fitRect(int nImgW, int nImgH, int nViewW, int nViewH) {
-    ViewRect part;
-    if (nImgW <= 0 || nImgH <= 0 || nViewW <= 0 || nViewH <= 0) return part;
-    const double dImgW = nImgW - 1.0, dImgH = nImgH - 1.0;
-    const double dViewAspect = static_cast<double>(nViewW) / static_cast<double>(nViewH);
-    const double dImgAspect = (dImgW + 1.0) / (dImgH + 1.0);
-    if (dImgAspect > dViewAspect) {
-        // 20260904 ZJH 图比视图宽：以宽为准，行方向按视图宽高比补足并居中
-        part.dCol1 = 0.0; part.dCol2 = dImgW;
-        const double dH = dImgW / dViewAspect;
-        const double dCenter = dImgH / 2.0;
-        part.dRow1 = dCenter - dH / 2.0; part.dRow2 = dCenter + dH / 2.0;
-    } else {
-        part.dRow1 = 0.0; part.dRow2 = dImgH;
-        const double dW = dImgH * dViewAspect;
-        const double dCenter = dImgW / 2.0;
-        part.dCol1 = dCenter - dW / 2.0; part.dCol2 = dCenter + dW / 2.0;
+// 20260907 ZJH 范围起点对齐：起点（连续坐标，像素 k 占 [k-0.5, k+0.5)）与 0.5 的差必须是 1/zoom 的整数倍，
+// 这样每条像素边界 (k+0.5) 都落在整数屏幕像素上，每个图像像素在屏幕上才是均匀的 zoom×zoom 方块（缩小档位 1/n
+// 时则是每个屏幕像素恰好盖住 n 个整像素）。四舍五入到最近的格，最多挪半个屏幕像素——这半个像素就是 zoomState
+// 承诺的锚点误差上限
+double alignStart(double dStart, double dZoom) {
+    const double dStep = 1.0 / dZoom;   // 一个屏幕像素对应的图像像素数
+    return 0.5 + std::round((dStart - 0.5) / dStep) * dStep;   // 返回对齐后的范围起点
+}
+}   // namespace
+
+double snapZoom(double dZoom) {
+    if (!(dZoom > 0.0)) return 1.0;   // 20260907 ZJH 0/负数/NaN 一律回到 1:1（!(x>0) 的写法连 NaN 一起拦住）
+    // 20260907 ZJH ≥1：向下取整（2.414→2），封顶 kMaxZoom
+    if (dZoom >= 1.0) return std::min(kMaxZoom, std::floor(dZoom + kEps));
+    // 20260907 ZJH <1：取 1/n，n = ceil(1/z)，即"每 n 个图像像素取 1 个"里仍能把整幅图放下的最小 n，封底 1/kMaxShrink
+    const double dN = std::min(kMaxShrink, std::ceil(1.0 / dZoom - kEps));
+    return 1.0 / std::max(1.0, dN);   // 返回 1/n
+}
+
+double stepZoom(double dZoom, bool bIn) {
+    const double dCur = snapZoom(dZoom);   // 20260907 ZJH 先吸附再走档：非档位输入（历史状态/外部传入）也能走对
+    if (dCur >= 1.0) {
+        if (bIn) return std::min(kMaxZoom, dCur + 1.0);   // 放大：整数档加一，封顶
+        return dCur > 1.0 ? dCur - 1.0 : 1.0 / 2.0;        // 缩小：整数档减一；1 再缩就是 1/2
     }
+    const double dN = std::round(1.0 / dCur);   // 当前是 1/n
+    if (bIn) return dN <= 2.0 ? 1.0 : 1.0 / (dN - 1.0);   // 放大：1/2→1，1/n→1/(n-1)
+    return 1.0 / std::min(kMaxShrink, dN + 1.0);          // 缩小：1/n→1/(n+1)，封底 1/kMaxShrink
+}
+
+ViewState fitState(int nImgW, int nImgH, int nViewW, int nViewH) {
+    ViewState state;   // 默认：1:1、中心 0
+    if (nImgW <= 0 || nImgH <= 0 || nViewW <= 0 || nViewH <= 0) return state;   // 20260907 ZJH 尺寸未知：返回默认，不做除法
+    // 20260907 ZJH 原始适配比例 = 两个方向里较小的那个（整幅图都要放得下），再吸附到档位
+    const double dFit = std::min(static_cast<double>(nViewW) / nImgW, static_cast<double>(nViewH) / nImgH);
+    state.dZoom = snapZoom(dFit);
+    state.dCenterRow = (nImgH - 1) / 2.0;   // 像素中心坐标系下的图像中心（640 宽 → 319.5）
+    state.dCenterCol = (nImgW - 1) / 2.0;
+    return state;
+}
+
+ViewRect partOf(const ViewState& state, int nViewW, int nViewH) {
+    const double dZoom = snapZoom(state.dZoom);   // 20260907 ZJH 防御：状态里若混入非档位倍率，这里最后一道吸附
+    const double dW = nViewW / dZoom, dH = nViewH / dZoom;   // 视野尺寸（图像像素）
+    const double dStartCol = alignStart(state.dCenterCol - dW / 2.0, dZoom);   // 范围起点（连续坐标）对齐到格
+    const double dStartRow = alignStart(state.dCenterRow - dH / 2.0, dZoom);
+    // 20260907 ZJH 连续范围 [start, start+dW) 换成 set_part 含端点的像素坐标：首像素中心 = start + 0.5，
+    // 末像素中心 = start + dW - 0.5，于是 col2 - col1 + 1 == dW，HALCON 算出的倍率 = nViewW / dW == dZoom，精确整数倍
+    ViewRect part;
+    part.dCol1 = dStartCol + 0.5;
+    part.dCol2 = dStartCol + dW - 0.5;
+    part.dRow1 = dStartRow + 0.5;
+    part.dRow2 = dStartRow + dH - 0.5;
     return part;
 }
 
-ViewRect zoomRect(const ViewRect& part, double dFactor, double dAnchorRow, double dAnchorCol, int nImgW, int nImgH) {
-    const double dH = part.height(), dW = part.width();
-    if (dH <= 0.0 || dW <= 0.0 || dFactor <= 0.0) return part;
-    double dNewH = dH * dFactor, dNewW = dW * dFactor;
-    const double dMaxH = std::max(1.0, nImgH * kMaxScale), dMaxW = std::max(1.0, nImgW * kMaxScale);
-    // 20260904 ZJH 两个方向同比例夹紧，避免夹了一边把宽高比弄歪
-    const double dClamp = std::min({1.0, dMaxH / dNewH, dMaxW / dNewW});
-    dNewH *= dClamp; dNewW *= dClamp;
-    const double dGrow = std::max({1.0, kMinExtent / dNewH, kMinExtent / dNewW});
-    dNewH *= dGrow; dNewW *= dGrow;
-    // 20260904 ZJH 锚点相对位置守恒：新矩形的起点 = 锚点 - 锚点原来的相对位置 × 新尺寸
-    const double dFracRow = (dAnchorRow - part.dRow1) / dH;
-    const double dFracCol = (dAnchorCol - part.dCol1) / dW;
-    ViewRect out;
-    out.dRow1 = dAnchorRow - dFracRow * dNewH;
-    out.dCol1 = dAnchorCol - dFracCol * dNewW;
-    out.dRow2 = out.dRow1 + dNewH;
-    out.dCol2 = out.dCol1 + dNewW;
+void viewToImage(const ViewState& state, int nViewW, int nViewH, double dX, double dY, double* pRow, double* pCol) {
+    // 20260907 ZJH 与 partOf 同源：从同一个对齐后的范围起点出发，每个屏幕像素走 1/zoom 个图像像素
+    const ViewRect part = partOf(state, nViewW, nViewH);
+    const double dZoom = snapZoom(state.dZoom);
+    if (pRow) *pRow = (part.dRow1 - 0.5) + dY / dZoom;   // 范围起点（连续坐标）= 首像素中心 - 0.5
+    if (pCol) *pCol = (part.dCol1 - 0.5) + dX / dZoom;
+}
+
+ViewState zoomState(const ViewState& state, bool bIn, double dX, double dY, int nViewW, int nViewH, int nImgW, int nImgH) {
+    ViewState out = state;
+    out.dZoom = snapZoom(state.dZoom);
+    const double dNewZoom = stepZoom(out.dZoom, bIn);
+    if (dNewZoom == out.dZoom) return out;   // 20260907 ZJH 已在顶/底档：状态原样返回，中心也不动
+    double dAnchorRow = 0.0, dAnchorCol = 0.0;
+    viewToImage(out, nViewW, nViewH, dX, dY, &dAnchorRow, &dAnchorCol);   // 缩放前光标下的图像点
+    // 20260907 ZJH 新倍率下让同一图像点仍落在光标处：新范围起点 = 锚点 - 光标屏幕坐标/新倍率，中心 = 起点 + 半个新视野
+    out.dZoom = dNewZoom;
+    out.dCenterCol = (dAnchorCol - dX / dNewZoom) + (nViewW / dNewZoom) / 2.0;
+    out.dCenterRow = (dAnchorRow - dY / dNewZoom) + (nViewH / dNewZoom) / 2.0;
+    clampCenter(&out, nImgW, nImgH);   // 20260907 ZJH 锚点靠边时中心可能被推出图像，夹回来（此时锚点会跟着挪，可接受）
     return out;
 }
 
-ViewRect panRect(const ViewRect& part, double dDeltaRow, double dDeltaCol, int nImgW, int nImgH) {
-    ViewRect out{part.dRow1 + dDeltaRow, part.dCol1 + dDeltaCol, part.dRow2 + dDeltaRow, part.dCol2 + dDeltaCol};
-    // 20260904 ZJH 兜底：把可视矩形的中心夹在图像范围 [0,nImgW]x[0,nImgH] 内——中心落在图像内部时，
-    // 矩形自身宽/高至少有一半仍与图像重叠（中心到图像最近边的距离 <= 图像半跨度，而矩形半跨度盖住这段距离），
-    // 免得一甩就把图甩没了找不回来。原先夹的是「中心不超出图像外一整幅」，边界太松：矩形可以整个飘到图像外面
-    const double dCenterRow = (out.dRow1 + out.dRow2) / 2.0, dCenterCol = (out.dCol1 + out.dCol2) / 2.0;
-    const double dFixRow = std::clamp(dCenterRow, 0.0, static_cast<double>(nImgH)) - dCenterRow;
-    const double dFixCol = std::clamp(dCenterCol, 0.0, static_cast<double>(nImgW)) - dCenterCol;
-    out.dRow1 += dFixRow; out.dRow2 += dFixRow;
-    out.dCol1 += dFixCol; out.dCol2 += dFixCol;
+ViewState panState(const ViewState& state, double dDeltaX, double dDeltaY, int nImgW, int nImgH) {
+    ViewState out = state;
+    out.dZoom = snapZoom(state.dZoom);
+    // 20260907 ZJH 内容跟着鼠标走：鼠标向右拖 dDeltaX 个屏幕像素，视野中心向左挪 dDeltaX/zoom 个图像像素（行同理）
+    out.dCenterCol -= dDeltaX / out.dZoom;
+    out.dCenterRow -= dDeltaY / out.dZoom;
+    clampCenter(&out, nImgW, nImgH);
     return out;
-}
-
-void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY, double* pRow, double* pCol) {
-    if (pRow) *pRow = nViewH > 0 ? part.dRow1 + part.height() * (static_cast<double>(nY) / static_cast<double>(nViewH)) : part.dRow1;
-    if (pCol) *pCol = nViewW > 0 ? part.dCol1 + part.width() * (static_cast<double>(nX) / static_cast<double>(nViewW)) : part.dCol1;
 }
 
 const char* overlayColorName(abi::OverlayColor color) {

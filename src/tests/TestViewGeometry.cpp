@@ -1,4 +1,5 @@
 // 20260904 ZJH 视图几何：HALCON SetPart 矩形的缩放/平移/适配、屏幕到图像坐标、ROI JSON 与 drawing object 参数互转
+// 20260907 ZJH 整数倍吸附改造：缩放/平移/适配改为「档位缩放 + 视野中心」状态（ViewState），set_part 范围由 partOf 派生
 #include <doctest/doctest.h>
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌算色，下面的用例改成对令牌比对
 #include "ViewGeometry.h"
@@ -17,62 +18,120 @@ namespace {
 static QTemporaryDir s_tmpThemeDir;
 }   // namespace
 
-TEST_CASE("ViewGeometry: 适配、缩放、平移都夹在图像范围内") {
-    // 20260904 ZJH 适配：宽高比不同时按较小的缩放比来，短边留白居中；SetPart 的矩形允许超出图像，HALCON 自己填背景
-    // 20260904 ZJH 自检修正：以下两组期望值按 pillarbox/letterbox 的物理定义重新核算过——视图比图像更「扁」（更宽）时，
-    // 图像的高先顶满视图高度（行方向不留白、贴边），列方向反而超出图像两侧留白（4:3 的片子放进 16:9 银幕，是画面左右留黑边，
-    // 不是上下留黑边）；原始期望值把留白方向写反了，会让 fitRect 在真正变宽的窗口里把图缩成一条窄带，是看得出来的界面错误
-    const ViewRect fit = fitRect(640, 480, 800, 400);   // 视图更扁：以高为准，列方向留白
-    CHECK(fit.dRow1 == doctest::Approx(0.0));
-    CHECK(fit.dRow2 == doctest::Approx(479.0));
-    CHECK((fit.dCol1 + fit.dCol2) / 2.0 == doctest::Approx(319.5));           // 居中
-    CHECK(fit.dCol2 - fit.dCol1 == doctest::Approx(479.0 * 800.0 / 400.0));   // 视图宽高比
-    const ViewRect fit2 = fitRect(640, 480, 400, 800);   // 视图更瘦：以宽为准，行方向留白
-    CHECK(fit2.dCol1 == doctest::Approx(0.0));
-    CHECK(fit2.dCol2 == doctest::Approx(639.0));
-    CHECK((fit2.dRow1 + fit2.dRow2) / 2.0 == doctest::Approx(239.5));
-
-    // 20260904 ZJH 缩放：锚点（鼠标下那个图像点）在缩放前后落在同一处，这是「以鼠标为中心缩放」的定义
-    const ViewRect base{0.0, 0.0, 479.0, 639.0};
-    const ViewRect zoomed = zoomRect(base, 0.5, 100.0, 200.0, 640, 480);      // 0.5 = 放大一倍（矩形变小）
-    CHECK(zoomed.dRow2 - zoomed.dRow1 == doctest::Approx(479.0 * 0.5));
-    CHECK(zoomed.dCol2 - zoomed.dCol1 == doctest::Approx(639.0 * 0.5));
-    const double dAnchorFracRow = (100.0 - base.dRow1) / (base.dRow2 - base.dRow1);
-    const double dAnchorFracRow2 = (100.0 - zoomed.dRow1) / (zoomed.dRow2 - zoomed.dRow1);
-    CHECK(dAnchorFracRow2 == doctest::Approx(dAnchorFracRow));
-
-    // 20260904 ZJH 缩放上限：不许把矩形缩到 1 像素以下（再缩就只剩噪点，鼠标也无法退出来）
-    ViewRect tiny = base;
-    for (int i = 0; i < 40; ++i) tiny = zoomRect(tiny, 0.5, 240.0, 320.0, 640, 480);
-    CHECK(tiny.dRow2 - tiny.dRow1 >= 1.0);
-    CHECK(tiny.dCol2 - tiny.dCol1 >= 1.0);
-    // 20260904 ZJH 缩放下限：最多缩到图像的 8 倍外框，再缩没有意义
-    ViewRect huge = base;
-    for (int i = 0; i < 40; ++i) huge = zoomRect(huge, 2.0, 240.0, 320.0, 640, 480);
-    CHECK(huge.dRow2 - huge.dRow1 <= 480.0 * 8.0 + 1.0);
-
-    // 20260904 ZJH 平移：整体挪动，尺寸不变；挪到离图像太远时被拉回来（图像至少留一半在视野里）
-    const ViewRect moved = panRect(base, 30.0, -20.0, 640, 480);
-    CHECK(moved.dRow2 - moved.dRow1 == doctest::Approx(base.dRow2 - base.dRow1));
-    CHECK(moved.dRow1 == doctest::Approx(30.0));
-    CHECK(moved.dCol1 == doctest::Approx(-20.0));
-    const ViewRect far = panRect(base, 100000.0, 0.0, 640, 480);
-    CHECK(far.dRow1 < 480.0);   // 没被推到图像外面去
+TEST_CASE("ViewGeometry: 缩放档位吸附——大于 1 取整数倍、小于 1 取整数分之一，阶梯逐档走") {
+    // 20260907 ZJH 整数倍吸附（用户裁定）：屏幕像素与图像像素只能是整数倍或整数分之一，这样每个图像像素在屏幕上
+    // 恰好是 n×n 的均匀方块（或每 n 个图像像素取 1 个），不会出现 2.414 倍那种 2 像素/3 像素宽窄不匀的块——
+    // 与 HDevelop 在 100%/200% 档位下的像素观感一致。上限 32 倍（再大没有查像素的价值），下限 1/8
+    CHECK(snapZoom(2.414) == 2.0);
+    CHECK(snapZoom(1.0) == 1.0);
+    CHECK(snapZoom(1.99) == 1.0);
+    CHECK(snapZoom(2.0) == 2.0);                                   // 恰好整数不能因浮点误差掉档
+    CHECK(snapZoom(0.603) == doctest::Approx(0.5));
+    CHECK(snapZoom(0.34) == doctest::Approx(1.0 / 3.0));
+    CHECK(snapZoom(100.0) == 32.0);
+    CHECK(snapZoom(0.01) == doctest::Approx(1.0 / 8.0));
+    CHECK(snapZoom(0.0) == 1.0);                                   // 非法输入回到 1:1，不产生 0/无穷
+    // 20260907 ZJH 滚轮每格走一档：… 1/3, 1/2, 1, 2, 3 …；到顶/到底原地不动
+    CHECK(stepZoom(1.0, true) == 2.0);
+    CHECK(stepZoom(2.0, true) == 3.0);
+    CHECK(stepZoom(32.0, true) == 32.0);
+    CHECK(stepZoom(3.0, false) == 2.0);
+    CHECK(stepZoom(1.0, false) == doctest::Approx(0.5));
+    CHECK(stepZoom(0.5, false) == doctest::Approx(1.0 / 3.0));
+    CHECK(stepZoom(0.5, true) == 1.0);
+    CHECK(stepZoom(1.0 / 3.0, true) == doctest::Approx(0.5));
+    CHECK(stepZoom(1.0 / 8.0, false) == doctest::Approx(1.0 / 8.0));
+    CHECK(stepZoom(2.414, true) == 3.0);                           // 非档位输入先吸附再走
 }
 
-TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawing object 参数互转") {
-    const ViewRect part{0.0, 0.0, 479.0, 639.0};
-    double dRow = 0, dCol = 0;
-    widgetToImage(part, 640, 480, 0, 0, &dRow, &dCol);
-    CHECK(dRow == doctest::Approx(0.0));
-    CHECK(dCol == doctest::Approx(0.0));
-    widgetToImage(part, 640, 480, 320, 240, &dRow, &dCol);
-    CHECK(dRow == doctest::Approx(479.0 * 240.0 / 480.0));
-    CHECK(dCol == doctest::Approx(639.0 * 320.0 / 640.0));
-    // 20260904 ZJH 视图被拉伸时按各自方向的比例换算，不假设等比
-    widgetToImage(part, 1280, 240, 640, 120, &dRow, &dCol);
-    CHECK(dCol == doctest::Approx(639.0 * 0.5));
-    CHECK(dRow == doctest::Approx(479.0 * 0.5));
+TEST_CASE("ViewGeometry: 适配吸附到整数倍并居中，set_part 范围按视图像素精确整除") {
+    // 20260907 ZJH 本机实例：640×512 的图放进 1584×1236 物理像素的 HALCON 窗口，原始适配比例 2.414 → 吸附到 2
+    const ViewState fit = fitState(640, 512, 1584, 1236);
+    CHECK(fit.dZoom == 2.0);
+    CHECK(fit.dCenterRow == doctest::Approx(255.5));   // 像素中心坐标系下的图像中心
+    CHECK(fit.dCenterCol == doctest::Approx(319.5));
+    // 20260907 ZJH set_part 语义：范围宽 = col2 - col1 + 1（HALCON 像素 k 占 [k-0.5, k+0.5]），HALCON 的缩放倍率 =
+    // 窗口宽 / 范围宽，所以范围宽必须恰好是 1584/2 = 792，行方向 1236/2 = 618；四周留白由范围越出图像来实现
+    const ViewRect part = partOf(fit, 1584, 1236);
+    CHECK(part.dCol2 - part.dCol1 + 1.0 == doctest::Approx(792.0));
+    CHECK(part.dRow2 - part.dRow1 + 1.0 == doctest::Approx(618.0));
+    CHECK((part.dCol1 + part.dCol2) / 2.0 == doctest::Approx(319.5));   // 居中
+    CHECK(part.dCol1 == doctest::Approx(-76.0));                        // 319.5 - 396 + 0.5
+    CHECK(part.dRow1 == doctest::Approx(-53.0));                        // 255.5 - 309 + 0.5
+    // 20260907 ZJH 大图缩小：2448×2048 的相机图在同一窗口里原始比例 0.603 → 1/2，每 2 个图像像素取 1 个
+    const ViewState small = fitState(2448, 2048, 1584, 1236);
+    CHECK(small.dZoom == doctest::Approx(0.5));
+    const ViewRect p2 = partOf(small, 1584, 1236);
+    CHECK(p2.dCol2 - p2.dCol1 + 1.0 == doctest::Approx(3168.0));
+    // 20260907 ZJH 视图尺寸不能被倍率整除时也精确（set_part 接受实数）：1583×1235 在 2 倍下范围宽 791.5
+    const ViewRect p3 = partOf(fitState(640, 512, 1583, 1235), 1583, 1235);
+    CHECK(p3.dCol2 - p3.dCol1 + 1.0 == doctest::Approx(791.5));
+    CHECK(p3.dRow2 - p3.dRow1 + 1.0 == doctest::Approx(617.5));
+    // 20260907 ZJH 非法输入（图幅/视图为 0）：回到 1:1、中心 0，不能产生 NaN
+    const ViewState bad = fitState(0, 512, 1584, 1236);
+    CHECK(bad.dZoom == 1.0);
+    CHECK(bad.dCenterRow == 0.0);
+    CHECK(partOf(fitState(640, 512, 0, 0), 0, 0).dCol2 == doctest::Approx(partOf(fitState(640, 512, 0, 0), 0, 0).dCol1 - 1.0));
+}
+
+TEST_CASE("ViewGeometry: 滚轮缩放锚点不动、平移夹在图像内、范围起点对齐屏幕像素") {
+    const int nW = 1584, nH = 1236;
+    const ViewState fit = fitState(640, 512, nW, nH);
+    // 20260907 ZJH 缩放锚点：光标下的图像点在缩放前后仍在光标下——允许的误差是半个屏幕像素（范围起点要对齐到
+    // 1/zoom 的整数格，最多挪半格），这是"块边界对齐屏幕像素"与"锚点绝对不动"之间必须做的取舍
+    double dRow0 = 0.0, dCol0 = 0.0;
+    viewToImage(fit, nW, nH, 300.0, 200.0, &dRow0, &dCol0);
+    const ViewState in = zoomState(fit, true, 300.0, 200.0, nW, nH, 640, 512);
+    CHECK(in.dZoom == 3.0);
+    double dRow1 = 0.0, dCol1 = 0.0;
+    viewToImage(in, nW, nH, 300.0, 200.0, &dRow1, &dCol1);
+    CHECK(std::abs(dRow1 - dRow0) <= 0.5 / 3.0 + 1e-9);
+    CHECK(std::abs(dCol1 - dCol0) <= 0.5 / 3.0 + 1e-9);
+    // 20260907 ZJH 到顶/到底：连滚 60 格停在 32 倍与 1/8，不会越界也不会翻转
+    ViewState top = fit;
+    for (int i = 0; i < 60; ++i) top = zoomState(top, true, 300.0, 200.0, nW, nH, 640, 512);
+    CHECK(top.dZoom == 32.0);
+    ViewState bottom = fit;
+    for (int i = 0; i < 60; ++i) bottom = zoomState(bottom, false, 300.0, 200.0, nW, nH, 640, 512);
+    CHECK(bottom.dZoom == doctest::Approx(1.0 / 8.0));
+    // 20260907 ZJH 平移：内容跟着鼠标走（向右拖 2 个屏幕像素，2 倍下视野中心向左挪 1 个图像像素）
+    const ViewState moved = panState(fit, 2.0, 0.0, 640, 512);
+    CHECK(moved.dCenterCol == doctest::Approx(fit.dCenterCol - 1.0));
+    CHECK(moved.dCenterRow == doctest::Approx(fit.dCenterRow));
+    CHECK(moved.dZoom == fit.dZoom);
+    // 20260907 ZJH 甩远被拉回：中心夹在图像像素中心范围 [0, W-1]×[0, H-1] 内，图像至少一半还在视野里
+    const ViewState far = panState(fit, -1.0e6, -1.0e6, 640, 512);
+    CHECK(far.dCenterCol == doctest::Approx(639.0));
+    CHECK(far.dCenterRow == doctest::Approx(511.0));
+    CHECK(panState(fit, 1.0e6, 1.0e6, 640, 512).dCenterCol == doctest::Approx(0.0));
+    // 20260907 ZJH 对齐：中心带任意小数时，范围起点 (col1 - 0.5) 仍是 1/zoom 的整数倍——像素块边界落在整数屏幕像素上，
+    // 这是"块大小均匀"在平移之后依然成立的前提
+    ViewState odd = fit;
+    odd.dCenterCol += 0.37;
+    odd.dCenterRow -= 0.21;
+    const ViewRect po = partOf(odd, nW, nH);
+    CHECK(std::abs(std::round((po.dCol1 - 0.5) * 2.0) - (po.dCol1 - 0.5) * 2.0) < 1e-9);
+    CHECK(std::abs(std::round((po.dRow1 - 0.5) * 2.0) - (po.dRow1 - 0.5) * 2.0) < 1e-9);
+    CHECK(po.dCol2 - po.dCol1 + 1.0 == doctest::Approx(792.0));   // 对齐不改变范围尺寸
+    // 20260907 ZJH viewToImage 与 partOf 同源：屏幕 (0,0) 落在范围起点，屏幕右下角落在范围终点
+    double dRow = 0.0, dCol = 0.0;
+    viewToImage(odd, nW, nH, 0.0, 0.0, &dRow, &dCol);
+    CHECK(dCol == doctest::Approx(po.dCol1 - 0.5));
+    CHECK(dRow == doctest::Approx(po.dRow1 - 0.5));
+    viewToImage(odd, nW, nH, static_cast<double>(nW), static_cast<double>(nH), &dRow, &dCol);
+    CHECK(dCol == doctest::Approx(po.dCol2 + 0.5));
+    CHECK(dRow == doctest::Approx(po.dRow2 + 0.5));
+    // 20260907 ZJH 缩小档位下同样对齐：1/2 时范围起点（连续坐标 = dCol1 - 0.5）与 0.5 的差是 2 的整数倍，即
+    // dCol1 = 1 + 2k——每个屏幕像素恰好盖住 2 个整像素，像素边界 (k+0.5) 落在屏幕像素边界上
+    ViewState half = fitState(2448, 2048, nW, nH);
+    half.dCenterCol += 0.7;
+    const ViewRect ph = partOf(half, nW, nH);
+    CHECK(std::abs(std::round((ph.dCol1 - 1.0) / 2.0) - (ph.dCol1 - 1.0) / 2.0) < 1e-9);
+}
+
+TEST_CASE("ViewGeometry: 语义色、ROI 与 drawing object 参数互转") {
+    // 20260907 ZJH 整数倍吸附改造：原本这里的 widgetToImage（按可视矩形线性映射屏幕坐标）已随 fitRect/zoomRect/
+    // panRect 一起删除，屏幕→图像坐标换算改由 viewToImage 承担，用例并入上一个 TEST_CASE（与 partOf 同源核对）
 
     // 20260907 ZJH U1-a Task 4：overlayColorName 改按 Theme::instance().tokens() 取色，不再是写死的 HALCON 颜色名。
     // 20260907 ZJH T5 终审 m7（D9）订正：原本这里比对的是"当前令牌"（不管进程此刻全局主题是深是浅都自洽），

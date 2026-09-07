@@ -86,6 +86,12 @@
 - **修改内容**: 12 个任务的实施计划（P1 算法核心 Task 1–5、P2 掩模与界面 Task 6–9、P3 评测与验收 Task 10–12），含全局约束 14 条、计划期裁定 R1–R10（`.gshm` 后缀、`maxClutter` 缺省 0.1、文档钉死的 V2/V3/V5、结果下标 0 起、轮廓设原点后取、界面测试边界）、共用写法 C1–C3 与逐任务测试代码；spec §5.1 资产表按 stem 规则订正为 `<节点>.ref.gshm / .ref.contours.hobj / .ref.model.json`
 - **关联功能**: 形状匹配算子、编辑器、评测
 
+### 19:25 - 图像视图整数倍缩放吸附
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/tests/TestViewGeometry.cpp`
+- **修改类型**: 修改 + 用例更新
+- **修改内容**: 用户观察"运行画面放大看像素与 HDevelop 里不一样，像不是 HALCON 原生窗口"。**检查**：HWND 树核实那块就是 HALCON 原生子窗口（类名 `HALCON`，`DispObj` 画原图）；用 `hdevelop -run` 开同一张 640×512 图、同尺寸 1584×1236 物理像素窗口做对照（`dev_set_lut('default')` 排除用户 HDevelop 里设的伪彩 LUT），逐行统计同色段长度：两边都是最近邻复制、都不插值（放大 12 倍时两边都是 12~13 像素硬边方块，`set_part_style` 默认 0）；差别只在倍率——应用按物理像素直接放 2.414 倍（段长 2/3 混杂，像素块宽窄不匀），HDevelop 在本机 150% 缩放下先按逻辑分辨率画再被放大 1.5 倍（段长 3 为主、1-2-3 节奏）。用户裁定改为**整数倍吸附**。**改法**：`ViewGeometry` 的状态从"可视矩形"改为 `ViewState{dZoom, dCenterRow, dCenterCol}`——`snapZoom`（≥1 向下取整、<1 取 1/ceil(1/z)，夹在 [1/8, 32]）、`fitState`、`stepZoom`（滚轮一格一档 …1/3, 1/2, 1, 2, 3…）、`zoomState`（光标下像素不动，误差 ≤ 半个屏幕像素）、`panState`（中心夹在 [0,W-1]×[0,H-1]）、`partOf`（视野 = 视图/倍率，范围起点对齐到 1/倍率 的整数格使像素块边界落在整数屏幕像素上，再按 HALCON 像素 [k-0.5, k+0.5) 模型换成含端点的 set_part 实数）、`viewToImage`；删除 `fitRect/zoomRect/panRect/widgetToImage`。`HalconView`：`m_part` 改 `m_state`，`applyPart` 改走 `SetPart(HTuple double)` 重载（set_part 接受实数，参考手册核实；视图尺寸不被倍率整除时范围精确到半像素，倍率仍是整数），适配/滚轮/拖拽全按物理像素（`deviceExtent()`）算；新增 `m_bAutoFit`——用户未手动缩放/平移时 resize/DPI 变化重新适配，手动过则保持倍率与中心只重派生范围，双击回适配。**验证**：全量 `203 passed 0 failed 1 skipped`（2663 断言，ViewGeometry 三组新用例 77 条断言），三目标零警告；启动应用抓 HALCON 视图像素（DPI 感知）：适应态 2191 段里 91.6% 为 2 的倍数、原先占一半的 3 段几乎消失（残余奇数段来自叠加线条的抗锯齿边缘），真实滚轮向上一格后段长以 3 为主（89.1% 为 3 的倍数），双击后直方图与适应态逐项相同；6 倍放大裁图目视为规整 2×2 方块网格。代价：适应态图像不再顶满窗口（2 倍而非 2.414 倍，四周留边），这是"像素块均匀"的直接取舍。
+- **关联功能**: 运行画面 HalconView 缩放/平移/适配
+
 ### 19:17 - 网格排布与步进纯逻辑
 - **修改文件**: `src/09界面/运行画面/GridShape.h`, `src/09界面/运行画面/GridShape.cpp`, `src/09界面/运行画面/StepGate.h`, `src/09界面/运行画面/StepGate.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestGridShape.cpp`, `src/tests/TestStepGate.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
