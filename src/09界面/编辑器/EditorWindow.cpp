@@ -1147,8 +1147,20 @@ bool EditorWindow::beginInspect() {
         return false;
     }
     const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
-    // 20260908 ZJH 训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列（与 ShapeMatchTool.cpp:186
-    // 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆
+    // 20260908 ZJH 终审 I2（读侧的一半）：缺键校验绝不能省。`.model.json` 由工位线程在 train() 里写、本函数在主线程读，
+    // 训练刚开始/正在写的一瞬间读到的可能是空文件或半份 JSON——fromJson 对残缺输入返回**空对象**而不报错，
+    // 于是 domainCentroidRow/Col 静默变 0、roi 四角全 0，轮廓被画到图像左上角、原点十字落在 (0,0)，
+    // 一条错都不报却全是错的（算子侧 readModelJson（ShapeMatchTool.cpp）早就做了同款检查，这一半原先漏了）。
+    // 写侧已改成「先写 .tmp 再改名」把窗口消掉，这里是第二道闸：手改坏文件、旧版本残留、跨卷改名失败都还能兜住
+    for (const char* szKey : {"domainCentroidRow", "domainCentroidCol", "roi"}) {
+        if (!o.contains(QLatin1String(szKey))) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName()));
+            return false;
+        }
+    }
+    // 20260908 ZJH 训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列（与 ShapeMatchTool.cpp
+    // 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆。originRow/Col 缺省 0 是**合法**语义
+    // （用户没设原点偏移就是 0），故不在上面的必需键清单里
     const double dRefRow = o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble();
     const double dRefCol = o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble();
     QVector<abi::OverlayItem> ov;

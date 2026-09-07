@@ -40,6 +40,29 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
     }
     return vec;
 }
+// 20260908 ZJH 终审 I2（写侧的一半）：`.gshm` / `.contours.hobj` / `.model.json` 三份资产由**工位线程**在 train() 里写，
+// 而编辑器的「检视」在**主线程**读同一批文件（EditorWindow.cpp beginInspect）。直接往目标路径写会留下一个毫秒级窗口：
+// 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）随即点「检视」，就可能读到半份文件——
+// `.contours.hobj` 读半截会抛异常、落进 catch 弹框（可接受），但 `.model.json` 读半截时 QJsonDocument::fromJson 返回
+// 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」：
+// 同卷改名是原子替换，读侧要么看到上一份完整文件、要么看到新的完整文件，不存在「半份」这个中间态
+// 20260908 ZJH 临时名把 `.tmp` 插在**最后一个扩展名之前**（x.contours.hobj → x.contours.tmp.hobj），不是简单地
+// 追加在末尾。原因是实测踩到的 HALCON 行为：`WriteObject` 的文件名若不以 `.hobj` 结尾，它会**自己补上** `.hobj`
+// ——写 `x.contours.hobj.tmp` 实际落盘的是 `x.contours.hobj.tmp.hobj`，随后的改名必然失败（源文件根本不存在）。
+// 保留原扩展名对另外两份资产也无害（.json 与 .gshm 都只按路径原样读写），因此三处统一用这一种命名
+QString tmpPathOf(const QString& strPath) {
+    const int nSlash = qMax(strPath.lastIndexOf(QLatin1Char('/')), strPath.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strPath.lastIndexOf(QLatin1Char('.'));
+    if (nDot <= nSlash) return strPath + QStringLiteral(".tmp");   // 没有扩展名可插：退回「末尾追加」
+    return strPath.left(nDot) + QStringLiteral(".tmp") + strPath.mid(nDot);
+}
+// 20260908 ZJH 把临时文件提交为正式文件：Windows 的 QFile::rename 不覆盖已存在的目标，必须先删旧的；
+// 任何一步失败都把 .tmp 删干净再返回 false，不在磁盘上留下半截垃圾让下一次训练更难查
+bool commitTmpFile(const QString& strTmp, const QString& strFinal) {
+    if (QFile::exists(strFinal) && !QFile::remove(strFinal)) { QFile::remove(strTmp); return false; }
+    if (!QFile::rename(strTmp, strFinal)) { QFile::remove(strTmp); return false; }
+    return true;
+}
 // 20260907 ZJH 原点十字：两条 12 px 折线
 QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColor color) {
     abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
@@ -129,13 +152,18 @@ bool ShapeMatchTool::writeModelJson(double dCentRow, double dCentCol, QString* p
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
     QJsonObject build; m_params.toJson(build);
     o.insert(QStringLiteral("paramDigest"), QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(build).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex()));
-    QFile f(modelJsonPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(f.fileName()); return false; }
+    // 20260908 ZJH 终审 I2：写 <path>.tmp 而不是直接写目标——失败文案里仍然点名**正式路径**（用户关心的是那个文件，
+    // 不是内部的临时名），所以下面三处消息统一用 strFinal 而不是 f.fileName()
+    const QString strFinal = modelJsonPath();
+    QFile f(tmpPathOf(strFinal));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(strFinal); return false; }
     // 20260907 ZJH 修复轮 1（Minor）：磁盘满/权限被收回等情况下 write() 可能只写一部分而不报错（返回值 < 待写字节数），
     // 不查返回值会把半份 JSON 当成功——之后 loadModel() 再读到的是截断文件，报错会很远、很难查到这里。flush() 逼落盘再确认
     const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
     const qint64 nWritten = f.write(ba);
-    if (nWritten != ba.size() || !f.flush()) { if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(f.fileName()); return false; }
+    if (nWritten != ba.size() || !f.flush()) { f.close(); QFile::remove(f.fileName()); if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
+    f.close();   // 20260908 ZJH 必须先关掉句柄再改名：Windows 上文件被本进程打开着 rename 会失败
+    if (!commitTmpFile(f.fileName(), strFinal)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
     return true;
 }
 bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const {
@@ -198,8 +226,16 @@ bool ShapeMatchTool::train(QString* pErr) {
         if (!strModel.isEmpty()) {
             const int nSlash = strModel.lastIndexOf(QLatin1Char('/'));
             if (nSlash > 0) QDir().mkpath(strModel.left(nSlash));
-            m_model.WriteShapeModel(strModel.toStdString().c_str());
-            m_contours.WriteObject(contoursPath().toStdString().c_str());
+            // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（主线程「检视」
+            // 可能正好读到工位线程写了一半的文件）。WriteShapeModel/WriteObject 自身失败仍按老路抛 HException，
+            // 由本函数末尾的 catch 统一译成「训练失败（...）」；这里只额外接住「改名替换不成功」这一种新失败
+            const QString strTmpModel = tmpPathOf(strModel);
+            m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
+            if (!commitTmpFile(strTmpModel, strModel)) { if (pErr) *pErr = QStringLiteral("写模型文件失败（无法替换旧文件）：%1").arg(strModel); m_bHasModel = false; return false; }
+            const QString strCont = contoursPath();
+            const QString strTmpCont = tmpPathOf(strCont);
+            m_contours.WriteObject(strTmpCont.toStdString().c_str());
+            if (!commitTmpFile(strTmpCont, strCont)) { if (pErr) *pErr = QStringLiteral("写模型轮廓失败（无法替换旧文件）：%1").arg(strCont); m_bHasModel = false; return false; }
             if (!writeModelJson(dCentRow, dCentCol, pErr)) { m_bHasModel = false; return false; }
         }
         m_dRefRow = dRefRow;
