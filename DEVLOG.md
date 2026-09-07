@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 23:45 - U1-c 结项微轮
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `docs/验收记录-U1c.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 修复波复审 Approved（3 Minor）：删去 `onFlowChanged` 里无条件的 `m_stepTimer.stop()`（当前工位由 `returnToLive` 停表；非当前工位流程替换不再掐掉当前工位的超时兜底）并改写注释；验收记录 §4 补复审结论、§6 补 M2；HANDOFF 记结项；清理 `build/Debug/` 遗留驱动程序 exe；自跑闸门 224 passed / 1 skipped、无头 pass=20
+- **关联功能**: U1-c 结项
+
 ### 23:40 - SM Task 7：PreviewStrip 区域编辑条
 - **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`
 - **修改类型**: 修改

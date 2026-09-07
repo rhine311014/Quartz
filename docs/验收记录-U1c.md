@@ -99,6 +99,10 @@
 
 
 
+### 4.x 修复波复审（opus）
+
+结论：**Approved**——12 条逐条落地，早退位置/`returnToLive` 六件事/新用例边界语义独立复核自洽，`-tc="StepGate*"` 实跑 5/5；用例总数、无头结果、提交清单与控制端自跑闸门（224 passed / 1 skipped @ `89286b4`）三组数字自洽。新发现 3 条 Minor：M1 `onFlowChanged` 无条件 `m_stepTimer.stop()` 会掐掉另一工位正在等的超时提示（**结项提交已修**：删去该行，停表由 `returnToLive` 覆盖）；M2 `setStations` 落位按 `gridShape(nCount)`、`applyEqualStretch` 按 `gridShape(去重后格数)`，≥5 工位含重名时形状不同源（既有缺陷，记 §6）；M3 `build/Debug/` 遗留一次性驱动程序 exe（结项时已删）。
+
 ## 5. 人工验收清单
 
 对照设计 §4 末尾十条。能从驱动程序输出、截图、或无头结果核实的条目标 ✅ 并附证据；需要真人交互或本任务未覆盖路径的条目标 ☐，操作步骤留给用户。
@@ -129,6 +133,8 @@
   - U1-a 遗留 8 条，**`PropertyPanel` 订阅 `Theme::changed`** 仍列第一优先（切主题时底部提示条颜色不跟着换）；其余 M8 版本号上屏、⑦ chip 创建样板抽公共构造、I5 左栏「相机行」、`dotIcon` 静态缓存析构顺序、端到端时延彻底解法（`FrameBuilder` 另存同源 `nowUs()` 采集时刻）。
   - 工具箱 m1（`Template` 等隐藏算子搜索不到）、画布 m6（小键盘 Delete/锁定期拖动/圆角命中区）、编辑器 m7（ROI 编辑期未禁用应用/试跑/保存与工具箱拖入、`m_bRebuildPending` 单标志非逐工位）、应用级 m11（`WA_QuitOnClose` 取舍交产品）。
 - **本任务截图过程中排查、确认与产品代码无关的两处环境坑**（供以后同类一次性驱动程序参考，详见 §7）：`QProcess` 从 Qt GUI 应用内部起 PowerShell 子进程会挂起（改为进程外截图 + 标记文件握手规避）；驱动程序经 Bash/Git-Bash(MSYS2) 启动时 `TopBar`/`RailBar` 面板底色不能正确响应 `Theme::applyFromSettings()` 定的浅色（经 PowerShell `Start-Process` 启动同一份二进制则完全正常，真实 `quartz.exe` 用相同方式启动全程正常）——两者均已用 A/B 对照排除产品代码缺陷的可能性，不列入 §4 终审清单。
+
+- 修复波复审 M2：`StationGrid::setStations` 与 `applyEqualStretch` 的网格形状不同源（前者 `gridShape(nCount)`，后者 `gridShape(m_mapTiles.size())`），≥5 工位且有重名时格会落在 stretch=0 的行列——修法：`setStations` 把形状存成员，`applyEqualStretch` 与放大还原共用；去向 U1-d。
 
 ## 7. 环境备注
 

@@ -296,11 +296,12 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 的帧，让它照常走到超时只会在流程都换完之后弹一句"工位无新帧"来添乱。
     // 位置在 clearStation 之后、"非当前工位就返回"之前：returnToLive 内部要动顶栏/快捷键这些全窗口唯一的
     // 状态，只有当前选中工位才谈得上"顶栏正显示着它的模式"，非当前工位的流程被换掉不该去掰顶栏（那会把
-    // 用户正在看的**另一个**工位从单帧态里踢出来），所以那一句带 currentStation 判断。停表这一句则无条件
-    // 执行：定时器只是超时兜底，多停一次的代价是"用户正在 A 工位等的那次下一帧没有超时提示了"（记录真的
-    // 到达时 onFlushed 的放行分支照常显示，StepGate 的 armed 不受影响），而流程整段替换本就是个少见且
-    // 打断性的事件；反过来漏停的代价是刚换完流程就弹一句关于旧拓扑的"工位无新帧"，更容易误导操作员
-    m_stepTimer.stop();
+    // 用户正在看的**另一个**工位从单帧态里踢出来），所以这一句带 currentStation 判断。
+    // 20260907 ZJH 终审修复波复审 M1：停表不再单独无条件执行——returnToLive 第一句就是 m_stepTimer.stop()，
+    // 当前工位那一半已被覆盖；而"非当前工位的流程被替换"这条路径原先也无条件停表，会把用户正在 A 工位等的
+    // 那次「下一帧」的超时兜底掐掉（StepGate 仍 armed、轮询却停了，A 此后再无记录到达时"工位无新帧"永不出现）。
+    // 旧拓扑那次 arm 会不会在流程换完后弹一句过时的"工位无新帧"？不会：那种情况只发生在被替换的正是当前工位，
+    // 而当前工位走的正是 returnToLive（停表 + 回实时），不留 armed 的定时器
     if (strStation == m_pRail->currentStation()) returnToLive(strStation);
     if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏与它自己那一格已经刷新，右栏四处此刻没人看，不用跟着动
     // 20260907 ZJH 评审自查：这里比简报多两行 setNodeFilter(QString())——HalconView/CheckItemTable 的按节点
