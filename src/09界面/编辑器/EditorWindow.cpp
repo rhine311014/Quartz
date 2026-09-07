@@ -542,6 +542,13 @@ void EditorWindow::onSaveClicked() {
 // ============================================================================
 
 void EditorWindow::onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    // 20260908 ZJH 裁定 T8-1：会话/检视期属性面板仍可交互（只锁了画布选中），若该节点还有别的 Roi 型参数
+    // （如形状匹配的 modelRoi），点它的「在图上编辑」会顶掉会话正占用的 drawing object 或另开一个编辑态——
+    // 会话期只准会话自己开 drawing object，这里先拒绝，不让 beginRoiEdit 有机会跑
+    if (m_session.active() || m_bInspecting) {
+        m_pToolBar->setHint(QStringLiteral("请先完成或取消当前的区域编辑/检视"), true);
+        return;
+    }
     // 20260904 ZJH PropertyPanel::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先把 drawing object
     // 挂上去，记住编辑目标与自动冻结都排在它之后——理由见下面 if 块里的注释（Ruling 15 ①）
     m_pPreview->view()->beginRoiEdit(strShape, roi);
@@ -713,6 +720,23 @@ void EditorWindow::onPropButton(const QString& strKey) {
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
     // 「检视」交给 Task 9 的 beginInspect（本任务只占位返回 false，不弹任何提示）
+    // 20260908 ZJH 裁定 T8-1：会话/检视期间四个 Button 都不准重入——属性面板在会话/检视期只锁了画布选中、
+    // 面板本身仍可交互，第二次点这几个键会顶掉当前会话正占用的静态底图/drawing object，或者用不同的 Kind
+    // 悄悄覆盖累计区域（比如掩模编辑到一半又点了负区域）。一次只能有一种"进会话/检视/训练"的动作在跑
+    if ((m_session.active() || m_bInspecting) &&
+        (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
+         strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect"))) {
+        m_pToolBar->setHint(QStringLiteral("请先完成或取消当前的区域编辑/检视"), true);
+        return;
+    }
+    // 20260908 ZJH 裁定 T8-1 反向：普通 ROI 编辑（PropertyPanel「在图上编辑」发起，不是本类的区域会话）进行中时，
+    // 「编辑掩模」「编辑负区域」「检视」都会另开静态底图 + enterRoiUi，跟正在跑的那个 ROI 编辑抢同一个
+    // drawing object——train 分支不受影响（训练只读 currentFrame()，不碰 ROI/drawing object，维持原行为）
+    if (m_pPreview->view()->roiEditing() && !m_session.active() &&
+        (strKey == QStringLiteral("editMask") || strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect"))) {
+        m_pToolBar->setHint(QStringLiteral("请先点「确定」或「取消」结束 ROI 编辑"), true);
+        return;
+    }
     if (strKey == QStringLiteral("editMask")) { beginRegionSession(RegionEditSession::Kind::Mask); return; }
     if (strKey == QStringLiteral("editClutter")) { beginRegionSession(RegionEditSession::Kind::Clutter); return; }
     if (strKey == QStringLiteral("inspect")) { beginInspect(); return; }

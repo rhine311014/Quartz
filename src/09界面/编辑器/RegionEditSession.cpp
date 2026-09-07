@@ -24,7 +24,10 @@ void RegionEditSession::end() {
     m_kind = Kind::None;
     m_strStation.clear();
     m_strNode.clear();
-    m_hoInitial = HalconCpp::HRegion();   // 20260907 ZJH 换回默认构造（未初始化）状态，不留着上一个会话的区域对象
+    // 20260908 ZJH HALCON 偏差（HObject.h/HRegion.h 确认）：简报原写 m_hoInitial.Clear()，但 HObject/HRegion
+    // 全文没有 Clear() 方法（搜过全部 halconcpp 头，只有若干模型类各自的同名 Clear()，不是 HObject 的通用接口）。
+    // 改用默认构造赋值达到同一效果——换回未初始化状态，不留着上一个会话的区域对象
+    m_hoInitial = HalconCpp::HRegion();
     m_bHasInitial = false;
     m_vecShapes.clear();
 }
@@ -96,7 +99,9 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
             // 重复一次）——GenRegionPolygonFilled 对闭合/不闭合两种输入算出来的区域完全相同（多边形本就首尾
             // 相接），但留着重复点会让"这一笔画了几个顶点"这类计数多算一个。首尾坐标在 1e-9 内视为同一点时
             // 丢掉末尾那个，不影响区域，只是让顶点数说实话
-            const Hlong nLen = htR.Length();   // 20260908 ZJH Hlong 是 HIntDef.h 里的全局 typedef，不在 HalconCpp 命名空间下（同 ViewGeometry.cpp 既有写法）
+            // 20260908 ZJH HALCON 偏差（HIntDef.h 确认）：Hlong 是该头文件里的全局 typedef（`typedef INT4_8 Hlong;`），
+            // 不在 HalconCpp 命名空间下——写 HalconCpp::Hlong 编不过，这里用裸 Hlong（同 ViewGeometry.cpp 既有写法）
+            const Hlong nLen = htR.Length();
             if (nLen >= 2) {
                 const double dR0 = htR[0].D(), dC0 = htC[0].D();
                 const double dRN = htR[nLen - 1].D(), dCN = htC[nLen - 1].D();

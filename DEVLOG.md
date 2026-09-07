@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 00:28 - SM Task 8 裁定 T8-1：会话/检视期拒绝 ROI 编辑与按钮重入
+- **修改文件**: `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/编辑器/RegionEditSession.cpp`
+- **修改类型**: 修改
+- **修改内容**: 控制器裁定 T8-1——属性面板在区域会话/检视期只锁了画布选中，面板本身仍可交互，`onRoiEditRequested`/`onPropButton` 原来没挡会话期重入。`onRoiEditRequested` 顶部加 `if (m_session.active() || m_bInspecting)` 守卫，拒绝并提示「请先完成或取消当前的区域编辑/检视」，挡在 `beginRoiEdit` 之前——不让第二个 drawing object 有机会顶掉会话正占用的那一个。`onPropButton` 加两层守卫：① 会话/检视期间 `train/editMask/editClutter/inspect` 四个键统一拒绝重入（同一句提示）；② 反向——普通 ROI 编辑进行中（`roiEditing() && !m_session.active()`）时 `editMask/editClutter/inspect` 三键拒绝并提示「请先点「确定」或「取消」结束 ROI 编辑」，`train` 分支按裁定保持原行为不受影响（训练只读 `currentFrame()`，不碰 drawing object）。顺带把 `RegionEditSession.cpp` 里 Task 8 两处对简报代码块的偏离补成裁定要求的 `HALCON 偏差（H<类>.h 确认）` 注释格式：`end()` 里 `HObject/HRegion` 没有 `Clear()` 方法（改用默认构造赋值）、`shapeToRegion` 的 polygon 分支里 `Hlong` 是 `HIntDef.h` 全局 typedef 不在 `HalconCpp` 命名空间下（改用裸 `Hlong`）——两处均为纯注释改动，无逻辑变化。闸门：`cmake --build --preset debug --target quartz` 0 错误 0 警告；`-SourceFilter "*TestRegionEdit*"` `total=3 passed=3 failed=0`（52 断言）；顺带跑了一次全量 `total=226 passed=226 failed=0`（3067 断言，与本任务收尾时持平，纯守卫/注释改动不改变用例数）
+- **关联功能**: SM 形状匹配升级 P2 Task 8 修复轮（控制器裁定 T8-1）
+
 ### 00:20 - SM Task 8：RegionEditSession 与编辑器掩模/负区域会话
 - **修改文件**: `src/09界面/编辑器/RegionEditSession.h`（新增）, `src/09界面/编辑器/RegionEditSession.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/09界面/编辑器/EditorWindow.h`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestRegionEdit.cpp`
 - **修改类型**: 新增/修改
