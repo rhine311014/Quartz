@@ -123,5 +123,5 @@ TEST_CASE("Headless: 缺省方案 brake_disk 回放五算子链，20 条记录�
     CHECK(r.strOut.contains("node 工位1/形状匹配 avgUs="));
     CHECK(r.strOut.contains("node 工位1/判定 avgUs="));
     CHECK(r.strOut.contains("result=ok"));
-    CHECK(QFile::exists(strRoot + QStringLiteral("/recipes/assets/工位1/形状匹配.shm")));   // 首次装配训练出来的模型
+    CHECK(QFile::exists(strRoot + QStringLiteral("/recipes/assets/工位1/形状匹配.gshm")));   // 20260907 ZJH 跟随 SM Task 3 模型文件后缀改为 .gshm（首次装配训练出来的模型）
 }
