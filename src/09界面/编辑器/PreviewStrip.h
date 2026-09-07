@@ -28,6 +28,12 @@ public:
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 转发到 view + 按钮态（QSignalBlocker，不重复转发 freezeToggled）
     bool frozen() const;
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：冻结键的可用性。为什么需要这个方法——本类的冻结键是
+    // **自驱动**的（按钮 toggled 直接调自己那个 HalconView::setFrozen，见构造函数），宿主不接 freezeToggled
+    // 也拦不住它换帧；而 EditorWindow 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
+    // 下一帧，画好的框落在另一张图上。原先 EditorWindow 靠 findChildren + isCheckable 从外面摸这个按钮，
+    // 那是绕过公开接口的脆弱做法（本类内部一改结构就静默失效），改成正式方法
+    void setFreezeEnabled(bool bEnabled);
 
 signals:
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 EditorWindow 统一收尾（同 S1-b）

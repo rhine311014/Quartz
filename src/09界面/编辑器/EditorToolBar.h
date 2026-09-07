@@ -26,6 +26,22 @@ public:
     // 对首项的处理一致：调用方须先连好 stationChanged 再调本方法，否则这一次补发会被错过
     void setStations(const QStringList& lstStations);
     QString currentStation() const;
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：工位下拉的可用性，供 EditorWindow 在 ROI 编辑期禁掉
+    // 「换工位」这个入口（换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了）。原先 EditorWindow
+    // 靠 findChild<QComboBox*> 从外面摸这个下拉，是绕过公开接口的脆弱做法，改成正式方法。
+    // **与 setStations 的「工位数 > 1」规则合并**而不是各管各的：两条规则都想说"这个下拉现在能不能点"，
+    // 分别 setEnabled 会互相覆盖——单工位方案里外部调一次 setStationEnabled(true) 就会凭空多出一个点了
+    // 也换不出别的工位的下拉。本类记住外部的意愿（m_bStationUserEnabled），两条规则取与
+    void setStationEnabled(bool bEnabled);
+    // 20260907 ZJH 评审修复轮 1（I3）：程序化把下拉定位到某个工位，**不**发 stationChanged。宿主有两处要
+    // 用它——带工位打开编辑器（openStation）、以及"用户切了工位但被草稿三选一挡回来"时把下拉退回原工位；
+    // 两处都不是"用户选择"，转发出去会让宿主的 onStationChanged 被自己的还原动作再触发一次（三选一连弹两遍）。
+    // 表里没有这个工位时什么都不改，不把下拉定位到一个不相干的项
+    void setCurrentStation(const QString& strStation);
+    // 20260907 ZJH 评审修复轮 1（M3）：方案名 chip。Task 4 按版面把这颗 chip 摆出来了但没给 setter
+    // （当时 Produces 接口与 Task 5 消费清单都没列），于是它一直显示占位文案——T7 截图会看到一颗空 chip。
+    // 本方法把它填上；名字为空时显示「未命名」，不留空 chip
+    void setSolutionName(const QString& strName);
     // 20260907 ZJH 「应用到运行」高亮：bPending 真时置成主色底 + colorOnAccent 字（Theme.cpp buildStyleSheet
     // 新增的 QPushButton[primary="true"] 规则），假时退回普通按钮外观
     void setApplyPending(bool bPending);
@@ -51,6 +67,9 @@ private:
     // 等以后哪个任务确实需要在工具栏里动态显示方案名，再补一个 setSolutionName 之类的公开方法
     QLabel*      m_pSolutionChip = nullptr;
     QComboBox*   m_pStations     = nullptr;
+    // 20260907 ZJH 外部（EditorWindow）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
+    // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
+    bool         m_bStationUserEnabled = true;
     QPushButton* m_pBtnTrial     = nullptr;
     QPushButton* m_pBtnApply     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;

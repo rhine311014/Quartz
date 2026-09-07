@@ -184,6 +184,34 @@ QString FlowCanvas::selectedNode() const {
     return strFound;
 }
 
+void FlowCanvas::selectNode(const QString& strNode) {
+    if (!scene()) return;
+    // 20260907 ZJH 锁定期一视同仁地拒绝（理由见头文件声明处）：ROI 编辑中换节点会走进终审 C3 那条串台路径，
+    // 程序化调用与用户点选没有区别。拒绝理由与 restoreLockedSelection 那一处保持同一句措辞
+    if (m_bSelectionLocked) {
+        emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法切换选中"));
+        return;
+    }
+    // 20260907 ZJH 找不到（空串、还没应用到画布上的节点、名字打错）一律只清选中，绝不退而求其次选一个
+    // 别的——宿主拿 nodeSelected 去驱动属性面板，选错节点等于把用户接下来的每一次改参数都打到别人身上
+    NodeItem* pTarget = nullptr;
+    if (!strNode.isEmpty()) {
+        const auto it = m_mapNodes.constFind(strNode);
+        if (it != m_mapNodes.cend()) pTarget = it.value();
+    }
+    {
+        // 20260907 ZJH 整段包 QSignalBlocker，末尾手工播报一次（同 deleteSelection 修复轮 1 M1 的既有做法）：
+        // clearSelection() 与 setSelected(true) 会各发一次 selectionChanged，不屏蔽的话宿主会先收到一条
+        // nodeSelected("")——属性面板闪一下空表、m_strPreviewNode 被清成空串再填回来，纯属无谓的中间态
+        const QSignalBlocker blocker(scene());
+        scene()->clearSelection();
+        if (pTarget) pTarget->setSelected(true);
+    }
+    onSelectionChanged();   // 只播报最终结果；内部的 m_strSelectedEmitted 去重仍然生效（选的就是当前那个则不重发）
+    // 20260907 ZJH 目标可能在视口外（自动布局把它摆到了右下角，或用户平移过画布）：选中了却看不见等于没选中
+    if (pTarget) ensureVisible(pTarget);
+}
+
 void FlowCanvas::setSelectionLocked(bool bLocked) {
     if (m_bSelectionLocked == bLocked) return;
     m_bSelectionLocked = bLocked;

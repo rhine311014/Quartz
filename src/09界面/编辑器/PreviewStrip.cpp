@@ -112,6 +112,12 @@ bool PreviewStrip::frozen() const {
     return m_pView->frozen();
 }
 
+void PreviewStrip::setFreezeEnabled(bool bEnabled) {
+    // 20260907 ZJH 只改可用性，不动勾选态：禁用期间按钮该显示成什么样（按下 / 弹起）由当前冻结态决定，
+    // 与"能不能点"是两件事。ROI 编辑期恰恰是"画面已冻住且不许再动"，两者必须同时成立
+    m_pBtnFreeze->setEnabled(bEnabled);
+}
+
 void PreviewStrip::refreshTitle() {
     m_pTitle->setText(m_strNode.isEmpty() ? QStringLiteral("预览") : QStringLiteral("预览 · %1").arg(m_strNode));
 }

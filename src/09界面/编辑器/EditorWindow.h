@@ -7,7 +7,12 @@
 // 20260907 ZJH 本窗口的核心状态是「草稿 vs 已应用」这一对：FlowCanvasModel 是用户正在改的**本地草稿**，
 // Solution 里的 flow 才是**运行中真正生效**的那一份。两者只在「应用到运行」这一个动作里合流
 // （replaceFlow + fnApplyTopology）。所有"要不要提示先应用""能不能改这个节点的参数""关窗要不要问"
-// 的判断都来自这一对的差异（m_model.dirty()），不另设标志位——多一个标志位就多一处会和事实分叉的地方。
+// 的判断都来自这一对的差异（m_model.dirty()），不为它另设标志位——多一个同义标志位就多一处会和事实分叉的地方。
+// 20260907 ZJH 评审修复轮 1（I5 / Ruling 15）：`m_bRebuildPending` **不是** m_model.dirty() 的第二种说法，
+// 它记的是另一个事实——「方案已改，但运行还没按它重建」。replaceFlow 成功而 fnApplyTopology 失败时，草稿与
+// 方案确实一致了（dirty() 该为假），可运行没跟上，按钮还得亮着。硬把 dirty() 留成真来充当这个提示，会让
+// askDraft 的「丢弃」承诺一个做不到的回退——丢弃后草稿内容与方案完全相同，什么都退不掉，方案还是会照常
+// 落盘。两个事实各用一个标志，两处提示各说各的话。
 //
 // 20260907 ZJH 分层：本类只经 std::function 与信号槽拿外部能力（重建拓扑、软触发），不 include 10应用 的任何
 // 东西；与 RunWindow 的既有约定一致（RunWindow::setRunControl 同款注入方式），窗口不认识 SolutionAssembler。
@@ -26,8 +31,6 @@
 #include <functional>
 
 class QCloseEvent;
-class QComboBox;
-class QPushButton;
 class QSplitter;
 
 namespace quartz::ui {
@@ -78,8 +81,11 @@ private:
 
     void loadStation(const QString& strStation);         // 把某工位的已应用流程读进草稿并重建画布/面板/预览
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
+    void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
+    void refreshApplyPending();                           // 20260907 ZJH I5：按「草稿脏 || 运行待重建」两个事实一起算按钮高亮
+    void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）
     void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
-    void syncStationBox(const QString& strStation);       // 程序化把工位下拉定位到某工位（QSignalBlocker，不当用户切换）
+    bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     bool trainCurrentNode(QString* pErr, QString* pRefPath);   // 形状匹配训练链：写参考图 + 两次 setParam
 
     // ---- ROI 编辑期的界面收放（进入/收尾各一处，成对出现，不散在四个槽里） ----
@@ -100,13 +106,11 @@ private:
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方
     QSplitter*     m_pMidSplit = nullptr;   // 中列竖向分割器（画布 | 预览条）；ROI 编辑期要临时改它的份额
 
-    // 20260907 ZJH 这两个指针指向 Task 4 两个控件的内部子部件，靠 findChild 取。为什么要它们：ROI 编辑期
-    // 必须禁掉「换工位」和「换帧」两个入口（否则用户能在 ROI 手柄底下把画面换掉，画好的框会落在另一张图 /
-    // 另一个节点上），而 EditorToolBar/PreviewStrip 的公开接口都没有对应的 setXxxEnabled——见报告 concerns。
-    // 取不到时为空指针，所有用到它们的地方都判空，并且另有两条纯公开接口的兜底（onStationChanged 顶部的
-    // roiEditing 拒绝、onFreezeToggled 里的解冻回弹），findChild 将来失配也不会真的放行这两个入口
-    QComboBox*   m_pStationBox       = nullptr;
-    QPushButton* m_pPreviewFreezeBtn = nullptr;
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：原先这里有 m_pStationBox / m_pPreviewFreezeBtn 两个靠
+    // findChild 从 Task 4 控件内部摸出来的子部件指针（ROI 编辑期要禁「换工位」「换帧」两个入口），已整体
+    // 删除——EditorToolBar::setStationEnabled / PreviewStrip::setFreezeEnabled / EditorToolBar::setCurrentStation
+    // 三个正式接口落地后不再需要绕过公开接口。两条纯信号槽的兜底保留（onStationChanged 顶部的 roiEditing
+    // 拒绝、onFreezeToggled 里的解冻回弹）：它们挡的是"别的代码路径改动选中/冻结态"，与 findChild 无关
 
     QString m_strStation;       // 当前正在编辑的工位；空串 = 还没载入过任何工位（构造函数刚起步的那一瞬）
     QString m_strPreviewNode;   // 预览条只叠加这个节点的图元；空串 = 全部节点
@@ -117,8 +121,12 @@ private:
     QString    m_strRoiNode;                   // …………与节点，提交按它们走，不按提交那一刻的选中态
     bool       m_bRoiAutoFroze  = false;       // 20260904 ZJH Ruling 15 ②：这次冻结是本流程加的，收尾才该解
     bool       m_bRoiUiActive   = false;       // 真 = enterRoiUi 真的改过界面，finishRoiUi 才需要做那几步"成对"的还原
-    bool       m_bStationBoxWasEnabled = true;  // 禁用工位下拉之前它本来是不是可用的（单工位方案里它本就禁用，不能一律还原成可用）
     QList<int> m_lstMidSizesBeforeRoi;          // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原
+
+    // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
+    // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开
+    // 同一工位还能接着重试），换工位时清（它说的是"这个工位的运行没跟上"，新工位不该继承）
+    bool       m_bRebuildPending = false;
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
     SoftTriggerFn   m_fnSoftTrigger;     // 空 = 没人给试跑能力，「试跑一帧」只提示

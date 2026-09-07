@@ -97,7 +97,9 @@ void EditorToolBar::setStations(const QStringList& lstStations) {
     const QSignalBlocker blocker(m_pStations);   // 程序化重建，不当"用户选择"处理
     m_pStations->clear();
     m_pStations->addItems(lstStations);
-    m_pStations->setEnabled(lstStations.size() > 1);   // 20260907 ZJH 简报：单工位时下拉禁用
+    // 20260907 ZJH 简报：单工位时下拉禁用。修复轮 1（I3）起与外部意愿取与——外部（ROI 编辑期）说不许点，
+    // 这里重建工位表时也不能把它又打开；反过来单工位方案里外部说可以点，也仍然该禁用
+    m_pStations->setEnabled(m_bStationUserEnabled && lstStations.size() > 1);
     if (lstStations.isEmpty()) return;                  // 没有工位可选：不发 stationChanged，同 RailBar::setStations 的既有约定
     m_pStations->setCurrentIndex(0);
     emit stationChanged(lstStations.first());           // 显式补发：blocker 挡住了 setCurrentIndex 触发的那一次
@@ -105,6 +107,28 @@ void EditorToolBar::setStations(const QStringList& lstStations) {
 
 QString EditorToolBar::currentStation() const {
     return m_pStations->currentText();
+}
+
+void EditorToolBar::setCurrentStation(const QString& strStation) {
+    const int nIdx = m_pStations->findText(strStation);
+    if (nIdx < 0) return;   // 表里没有这个工位（从机工位 / 名字打错）：什么都不改
+    // 20260907 ZJH blocker 挡住 setCurrentIndex 触发的 currentTextChanged（同 setStations 的既有理由）：
+    // 这条调用链是"外部已经决定看哪个工位，只是把下拉掰过去"，不是一次用户选择
+    const QSignalBlocker blocker(m_pStations);
+    m_pStations->setCurrentIndex(nIdx);
+}
+
+void EditorToolBar::setStationEnabled(bool bEnabled) {
+    // 20260907 ZJH 记住外部意愿再取与（理由见头文件声明处）：调用方不必知道"单工位本来就禁用"这条规则，
+    // 也就不必像修复前那样自己先读一次 isEnabled() 存起来、收尾时再还原——那份"记忆"放在调用方手里，
+    // 一旦中途 setStations 改了工位数就会拿着过期值去还原
+    m_bStationUserEnabled = bEnabled;
+    m_pStations->setEnabled(m_bStationUserEnabled && m_pStations->count() > 1);
+}
+
+void EditorToolBar::setSolutionName(const QString& strName) {
+    // 20260907 ZJH 空名字不留空 chip：方案 JSON 的 name 可以缺省，chip 上只印一个「方案」比印一个空框好读
+    m_pSolutionChip->setText(QStringLiteral("方案 %1").arg(strName.isEmpty() ? QStringLiteral("未命名") : strName));
 }
 
 void EditorToolBar::setApplyPending(bool bPending) {

@@ -37,6 +37,12 @@ public:
     void    applyBriefs(const QVector<vision::NodeBrief>& vecNodes);   // 运行态着色 + 体内两行文字；未出现在列表里的节点置灰
     void    clearBriefs();                                            // 换工位 / 拓扑应用之后全部回灰
     QString selectedNode() const;                                     // 单选节点名；多选或无选中一律返回空串
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：按名字选中某个节点。为什么需要它——宿主（EditorWindow）
+    // 的 openStation(工位, 节点) 要把"运行画面当前看的那个节点"带进编辑器，此前只能把右栏属性面板指过去，
+    // 画布上却没有任何卡片被高亮，两处对不上。空串 = 只清选中；画布上没有这个名字（还没应用 / 打错）也
+    // 只清选中，不静默选一个别的。锁定期按 setSelectionLocked 的既有约定拒绝并 emit rejected——程序化选中
+    // 与用户点选在 ROI 编辑期是同一件不该发生的事，不给它开后门
+    void    selectNode(const QString& strNode);
     void    setSelectionLocked(bool bLocked);                         // ROI 编辑期：拒绝选中变化、删除与改名
     void    highlightCycle(const QStringList& lstNodes);              // 成环拒绝时红框闪一下（800 ms 后自动清）
     void    fitAll();                                                 // F 键 / 工具栏「适配」
