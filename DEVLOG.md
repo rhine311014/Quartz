@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 23:40 - SM Task 7：PreviewStrip 区域编辑条
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`
+- **修改类型**: 修改
+- **修改内容**: 开工前按并行会话守卫跑 `git status --short src/09界面/`，无未提交改动，方才动手。头文件公开区加嵌套 `enum class RegionBarMode { Hidden, Edit, Inspect }`、`setRegionBarMode(mode, strTitle)`、`setRegionInfo(strText)`、`regionShape()`、`regionVertexCount()` 四个方法与 `regionNewShape/regionAdd/regionUndo/regionClear/regionFinish/regionCancel` 六个信号，前置声明补 `QComboBox`/`QSpinBox`；私有成员加 `m_pRegionBar`/`m_pRegionTitle`/`m_pShapeBox`/`m_pVertexBox`/`m_pBtnNewShape`/`m_pBtnAdd`/`m_pBtnUndo`/`m_pBtnClear`/`m_pBtnFinish`/`m_pBtnRegionCancel`/`m_pRegionInfo`。构造函数在 `pLayout->addLayout(pTopLayout);` 之后、`HalconView` 之前插入区域编辑条：形状下拉（矩形/旋转矩形/圆/多边形，`itemData` 存 `rect1/rect2/circle/polygon`）、顶点数 `QSpinBox`（4~12 步进 2，缺省隐藏，仅多边形态现身，`currentIndexChanged` 切形状时联动）、六个动作按钮各自转发同名信号、右侧信息标签，整条缺省 `setVisible(false)` 不占高度。`setRegionBarMode` 按 `bEdit` 收放形状框/顶点框（顶点框还要求当前形状为 polygon）/新图形/加入/撤销/清空/完成六项，取消按钮文案 Edit 态「取消」、非 Edit（Inspect）态「关闭」，Hidden 态额外清空信息文本；`setRegionInfo/regionShape/regionVertexCount` 均为对应控件的直接读写，`regionShape()` 取 `currentData()` 而非显示文本。`<QComboBox>`/`<QSpinBox>`/`<initializer_list>` 补齐 include。闸门：`cmake --build --preset debug --target quartz` 0 错误 0 警告；全量 `quartz_tests.exe` **224 passed / 0 failed / 1 skipped，3036 断言全过**（较 Task 6 收尾时的 224 持平——本任务无新增测试用例，纯 UI 控件+接口，测试侧按简报裁定 R10 不写，`QCoreApplication` 测试宿主下 `QWidget` 无法构造）
+- **关联功能**: SM 形状匹配升级 P2 Task 7（预览条区域编辑条，供 Task 8 掩模/负区域编辑会话与 Task 9「检视」模式复用）
+
 ### 23:32 - SM Task 6：HalconView 静态底图/编辑区域叠显/静态叠加/多边形 drawing object
 - **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/tests/TestRegionEdit.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增/修改

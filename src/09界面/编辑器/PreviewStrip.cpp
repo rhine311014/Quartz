@@ -3,13 +3,17 @@
 #include "CheckItemRows.h"
 #include "HalconView.h"
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStringList>
 #include <QVBoxLayout>
 #include <QVector>   // 20260907 ZJH 终审 m：showRecord 里直接构造 QVector<abi::CheckItem>{}，原来靠别的头文件间接带进来
+
+#include <initializer_list>   // 20260907 ZJH setRegionBarMode 里 std::initializer_list<QWidget*>——不同具体类型的控件要收进同一个统一指针类型的花括号列表才能遍历
 
 namespace quartz::ui {
 
@@ -53,6 +57,46 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pTopLayout->addWidget(m_pBtnFreeze, 0, Qt::AlignVCenter);
 
     pLayout->addLayout(pTopLayout);
+
+    // 20260907 ZJH SM P2：区域编辑条。放在视图上方而不是下方——用户的视线在图上，按钮在图的上沿离手近；缺省隐藏，不占高度
+    m_pRegionBar = new QWidget(this);
+    auto* pBar = new QHBoxLayout(m_pRegionBar);
+    pBar->setContentsMargins(0, 0, 0, 0);
+    pBar->setSpacing(6);
+    m_pRegionTitle = new QLabel(m_pRegionBar);
+    m_pRegionTitle->setTextFormat(Qt::PlainText);
+    pBar->addWidget(m_pRegionTitle);
+    m_pShapeBox = new QComboBox(m_pRegionBar);
+    m_pShapeBox->addItem(QStringLiteral("矩形"), QStringLiteral("rect1"));
+    m_pShapeBox->addItem(QStringLiteral("旋转矩形"), QStringLiteral("rect2"));
+    m_pShapeBox->addItem(QStringLiteral("圆"), QStringLiteral("circle"));
+    m_pShapeBox->addItem(QStringLiteral("多边形"), QStringLiteral("polygon"));
+    pBar->addWidget(m_pShapeBox);
+    m_pVertexBox = new QSpinBox(m_pRegionBar);
+    m_pVertexBox->setRange(4, 12); m_pVertexBox->setSingleStep(2); m_pVertexBox->setValue(4);
+    m_pVertexBox->setPrefix(QStringLiteral("顶点 "));
+    m_pVertexBox->setVisible(false);
+    pBar->addWidget(m_pVertexBox);
+    connect(m_pShapeBox, &QComboBox::currentIndexChanged, this, [this](int) { m_pVertexBox->setVisible(regionShape() == QStringLiteral("polygon")); });
+    m_pBtnNewShape = new QPushButton(QStringLiteral("新图形"), m_pRegionBar);
+    m_pBtnAdd = new QPushButton(QStringLiteral("加入"), m_pRegionBar);
+    m_pBtnUndo = new QPushButton(QStringLiteral("撤销"), m_pRegionBar);
+    m_pBtnClear = new QPushButton(QStringLiteral("清空"), m_pRegionBar);
+    m_pBtnFinish = new QPushButton(QStringLiteral("完成"), m_pRegionBar);
+    m_pBtnRegionCancel = new QPushButton(QStringLiteral("取消"), m_pRegionBar);
+    for (QPushButton* p : {m_pBtnNewShape, m_pBtnAdd, m_pBtnUndo, m_pBtnClear, m_pBtnFinish, m_pBtnRegionCancel}) pBar->addWidget(p);
+    connect(m_pBtnNewShape, &QPushButton::clicked, this, &PreviewStrip::regionNewShape);
+    connect(m_pBtnAdd, &QPushButton::clicked, this, &PreviewStrip::regionAdd);
+    connect(m_pBtnUndo, &QPushButton::clicked, this, &PreviewStrip::regionUndo);
+    connect(m_pBtnClear, &QPushButton::clicked, this, &PreviewStrip::regionClear);
+    connect(m_pBtnFinish, &QPushButton::clicked, this, &PreviewStrip::regionFinish);
+    connect(m_pBtnRegionCancel, &QPushButton::clicked, this, &PreviewStrip::regionCancel);
+    pBar->addStretch(1);
+    m_pRegionInfo = new QLabel(m_pRegionBar);
+    m_pRegionInfo->setTextFormat(Qt::PlainText);
+    pBar->addWidget(m_pRegionInfo);
+    m_pRegionBar->setVisible(false);
+    pLayout->addWidget(m_pRegionBar, 0);
 
     // ---- 中间：HalconView ----
     m_pView = new HalconView(this);
@@ -126,5 +170,23 @@ void PreviewStrip::setFreezeEnabled(bool bEnabled) {
 void PreviewStrip::refreshTitle() {
     m_pTitle->setText(m_strNode.isEmpty() ? QStringLiteral("预览") : QStringLiteral("预览 · %1").arg(m_strNode));
 }
+
+// 20260907 ZJH SM Task 7：三态切换。Hidden 整条隐藏；Edit 全部控件现身；Inspect 只留标题+信息+一个「关闭」——
+// 检视模式不许改形状/顶点数，也不许再画/加入/撤销/清空/完成，故这些控件与 Edit 共享同一批但按 bEdit 收放
+void PreviewStrip::setRegionBarMode(RegionBarMode mode, const QString& strTitle) {
+    const bool bEdit = mode == RegionBarMode::Edit;
+    m_pRegionBar->setVisible(mode != RegionBarMode::Hidden);
+    m_pRegionTitle->setText(strTitle);
+    for (QWidget* p : std::initializer_list<QWidget*>{m_pShapeBox, m_pBtnNewShape, m_pBtnAdd, m_pBtnUndo, m_pBtnClear, m_pBtnFinish}) p->setVisible(bEdit);
+    m_pVertexBox->setVisible(bEdit && regionShape() == QStringLiteral("polygon"));
+    m_pBtnRegionCancel->setText(bEdit ? QStringLiteral("取消") : QStringLiteral("关闭"));
+    if (mode == RegionBarMode::Hidden) m_pRegionInfo->clear();
+}
+
+void PreviewStrip::setRegionInfo(const QString& strText) { m_pRegionInfo->setText(strText); }
+
+QString PreviewStrip::regionShape() const { return m_pShapeBox->currentData().toString(); }
+
+int PreviewStrip::regionVertexCount() const { return m_pVertexBox->value(); }
 
 }

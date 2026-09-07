@@ -9,6 +9,8 @@
 
 class QLabel;
 class QPushButton;
+class QComboBox;
+class QSpinBox;
 
 namespace quartz::ui {
 
@@ -18,6 +20,10 @@ class PreviewStrip : public QWidget {
     Q_OBJECT
 public:
     explicit PreviewStrip(QWidget* pParent = nullptr);
+
+    // 20260907 ZJH SM Task 7：区域编辑条的三态——Hidden 缺省不占高度；Edit 供 Task 8 的掩模/负区域编辑会话
+    // 全部控件现身；Inspect 供 Task 9「检视」模式只看标题+信息、按钮收敛成一个「关闭」
+    enum class RegionBarMode { Hidden, Edit, Inspect };
 
     HalconView* view();   // 供 EditorWindow 做 ROI 编辑（beginRoiEdit/endRoiEdit/roiEditing）与训练（currentFrame）
 
@@ -35,10 +41,25 @@ public:
     // 那是绕过公开接口的脆弱做法（本类内部一改结构就静默失效），改成正式方法
     void setFreezeEnabled(bool bEnabled);
 
+    // 20260907 ZJH SM Task 7：区域编辑条对外接口，Task 8/9 消费。setRegionBarMode 切三态并按模式收放控件与
+    // 「取消/关闭」文案；setRegionInfo 只改右侧信息文本；regionShape/regionVertexCount 读当前形状选择与顶点数
+    void setRegionBarMode(RegionBarMode mode, const QString& strTitle);
+    void setRegionInfo(const QString& strText);
+    QString regionShape() const;          // "rect1" / "rect2" / "circle" / "polygon"
+    int     regionVertexCount() const;    // 4 / 6 / 8 / 12
+
 signals:
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 EditorWindow 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
     void freezeToggled(bool bFrozen);
+
+    // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
+    void regionNewShape();   // 「新图形」：开始画一个新的候选图形
+    void regionAdd();        // 「加入」：把当前候选图形并入区域
+    void regionUndo();       // 「撤销」：撤销上一次加入
+    void regionClear();      // 「清空」：清空已加入的全部图形
+    void regionFinish();     // 「完成」：结束编辑会话并提交
+    void regionCancel();     // 「取消」（Edit）/「关闭」（Inspect）：结束编辑会话不提交
 
 private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
@@ -50,6 +71,18 @@ private:
     HalconView*  m_pView      = nullptr;
     QLabel*      m_pSummary   = nullptr;   // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
+
+    QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
+    QLabel*      m_pRegionTitle  = nullptr;
+    QComboBox*   m_pShapeBox     = nullptr;
+    QSpinBox*    m_pVertexBox    = nullptr;   // 只在 polygon 时可见（裁定 R6）
+    QPushButton* m_pBtnNewShape  = nullptr;
+    QPushButton* m_pBtnAdd       = nullptr;
+    QPushButton* m_pBtnUndo      = nullptr;
+    QPushButton* m_pBtnClear     = nullptr;
+    QPushButton* m_pBtnFinish    = nullptr;
+    QPushButton* m_pBtnRegionCancel = nullptr;   // Edit 模式文案「取消」，Inspect 模式「关闭」
+    QLabel*      m_pRegionInfo   = nullptr;
 };
 
 }
