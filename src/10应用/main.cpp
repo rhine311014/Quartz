@@ -6,6 +6,7 @@
 #include "CommandLine.h"
 #include "CrashGuard.h"
 #include "DisplayThrottle.h"
+#include "EditorWindow.h"   // 20260907 ZJH U1-b Task 6：流程编辑器窗口，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "Foundation.h"
 #include "HalconEngine.h"
 #include "HeadlessRunner.h"
@@ -45,6 +46,47 @@ QString abiFingerprintDiff() {
 // 存在之前写一次，之后只读；原来写死的 "gui, empty solution" 是 S0-b2 的遗言文案，正好抹掉最有用的那条信息
 QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 
+}
+
+// 20260907 ZJH U1-b Task 6：把原来串在 main() 里的「build → bindSolution → setPublisher → setCameraLinkCallback →
+// startAll」五步抽成这一个文件静态函数，五步的相对顺序与原 main.cpp 逐字一致。抽出来的原因不只是"少写一遍"：
+// 编辑器「应用到运行」（EditorWindow::ApplyTopologyFn，见下方 main() 里 editor.setApplyTopology）每次被点击都要
+// 重新走一遍这五步——SolutionAssembler::stopAll() 不会清空 m_vecRunners，只有 build() 会（见 resetContainers()），
+// 而 build() 重建出来的是全新 StationRunner 对象，原来挂在旧对象上的 publisher/相机链路回调必须原样在新对象上
+// 重新挂一遍：SolutionAssembler::setPublisher() 的实现是"遍历当前 m_vecRunners 逐个 setPublisher()"，不是
+// "记一个值、以后新建的 StationRunner 自动继承"，所以 setPublisher/setCameraLinkCallback 不能只在启动时调一次。
+// 两种失败（build 失败 / startAll 失败）原样保留各自的报文前缀（「方案装配失败：」/「工位或相机启动失败：」）
+// 与日志 tag（"assemble:"/"start:"），调用方只需要把返回的 *pErr 原样弹框——原 main.cpp 里两处失败原本就共用
+// 同一个退出码 4，不需要靠这个前缀去分辨"是哪一步失败"，纯粹是为了不丢失原有的报文文案，报告里记了这一处等价性
+static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
+                              const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
+                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+    QString strStepErr;
+    if (!assembler.build(solution, camTemplate, &strStepErr)) {
+        // 20260903 ZJH 终审 I1（原样保留）：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
+        // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
+        // 与无头模式同一处理：弹框说明原因，退同一个码 4（README 退出码表已写明界面模式弹框报同一条）
+        QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strStepErr));
+        if (pErr) *pErr = QStringLiteral("方案装配失败：%1").arg(strStepErr);
+        return false;
+    }
+    assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
+    assembler.setPublisher(bridge.publisher());
+    // 20260905 ZJH S2-b Task 3：相机链路变化（掉线进入重连/重连恢复）转发给告警桥。装配器只认回调，不认识
+    // alarmBridge 是谁——分层要求同 main.cpp 里 window.setRunControl 那三个 lambda 一样的道理（设计 §6.2/§7）：
+    // 组合根负责把两层粘起来，两层互相都不认识对方的类型。窗口订阅 alarmBridge 的信号槽接线在 main() 里，
+    // 这里只保证告警一路投递到桥、桥稳定发出 Qt 信号
+    assembler.setCameraLinkCallback(
+        [&alarmBridge](const QString& strCam, quartz::vision::CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
+            alarmBridge.postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
+        });
+    if (!assembler.startAll(&strStepErr)) {
+        // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
+        QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
+        if (pErr) *pErr = QStringLiteral("工位或相机启动失败：%1").arg(strStepErr);
+        return false;
+    }
+    return true;
 }
 
 int main(int argc, char* argv[]) {
@@ -154,25 +196,6 @@ int main(int argc, char* argv[]) {
                             .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);
     quartz::vision::SimCameraConfig camTemplate;
     camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
-    if (!assembler.build(solution, camTemplate, &strErr)) {
-        // 20260903 ZJH 终审 I1：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
-        // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
-        // 与无头模式同一处理：弹框说明原因，退同一个码 4（README 退出码表已写明界面模式弹框报同一条）
-        QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strErr));
-        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案装配失败：%1").arg(strErr));
-        shutdownFoundation();
-        return 4;
-    }
-    assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
-    assembler.setPublisher(bridge.publisher());
-    // 20260905 ZJH S2-b Task 3：相机链路变化（掉线进入重连/重连恢复）转发给告警桥。装配器只认回调，不认识
-    // alarmBridge 是谁——分层要求同下面 window.setRunControl 那三个 lambda 一样的道理（设计 §6.2/§7）：
-    // 组合根（这个函数）负责把两层粘起来，两层互相都不认识对方的类型。窗口订阅 alarmBridge 的信号槽接线是 Task 4，
-    // 这里只保证告警一路投递到桥、桥稳定发出 Qt 信号
-    assembler.setCameraLinkCallback(
-        [&alarmBridge](const QString& strCam, quartz::vision::CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
-            alarmBridge.postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
-        });
     // 20260904 ZJH S1-b Task 6：构造签名是 (Solution&, ToolRegistry&, records)，不传 registry.typeNames() 与
     // assembler.stationNames()——窗口自己持 solution/registry 的引用，工位名从 solution.stations 按
     // strExecutor=="local" 现取；两份原来在这里算好再拷进去的 QStringList 快照就不需要了。
@@ -185,8 +208,23 @@ int main(int argc, char* argv[]) {
     // 反倒把 default.json 覆盖成另一份配方。这里传的就是 load() 用的那个路径，读写落在同一个文件上；
     // 空串（内建缺省方案）时窗口自己退回 defaultPath()，与原行为一致
     quartz::ui::RunWindow window(solution, registry, host.records(), strSolutionPath);
+    // 20260907 ZJH U1-b Task 6：流程编辑器单例——声明在 window 之后（先于 window 析构；两者都只持 solution/
+    // registry 的引用，构造不依赖装配器是否已经 build() 过——EditorWindow 的构造函数只读 solution.stations
+    // 铺工位下拉，跟上面这行 RunWindow 的构造函数一样，不碰任何运行期对象）。main.cpp 是唯一同时认识
+    // EditorWindow 与 SolutionAssembler 的地方，两个注入回调（fnApplyTopology/fnSoftTrigger）见下方
+    quartz::ui::EditorWindow editor(solution, registry, strSolutionPath);
+    // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
+    // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
+    // 排在这一整段连线之后，这不是新引入的顺序要求：startAll() 一旦返回，相机/工位线程立刻开始产帧并经
+    // bridge.publisher() 发 Qt 信号，DisplayThrottle::flushed 那时若还没接到 window/editor，头几条记录会在
+    // "信号发出但没人接"的空档里被 Qt 无声丢弃（emit 时若无已连接的槽，直接什么都不做，不会排队等以后补连）。
+    // 现在把「装配三步」（build/bindSolution/setPublisher 那一半）也并进了 assembleAndStart()，若仍在原来的
+    // 位置调用它就会连带把 startAll() 一起提前到 window/editor 构造与下面这些连线之前，重新引入这个丢帧窗口——
+    // 所以本任务把 window/editor 的构造与全部连线整体挪到 assembleAndStart() 调用点之前，结论与原代码一致，
+    // 只是"装配"与"启动"现在是同一次函数调用，没法再插在两者中间
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
+    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::EditorWindow::onFlushed);
     // 20260905 ZJH S2-b Task 4：统计源与两个告警信号在这里接上——窗口不认识 SolutionAssembler/AlarmBridge 的
     // 具体来处，组合根（这个函数）负责把三层粘起来，同 window.setRunControl 那三个 lambda 一样的分层要求。
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
@@ -194,15 +232,41 @@ int main(int argc, char* argv[]) {
     window.setStatsProvider([&assembler] { return assembler.collectStats(); });
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::RunWindow::onCameraLinkChanged);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::RunWindow::onWatchdogAlarm);
-    // 20260907 ZJH U1-a Task 4：TopBar「编辑流程」按钮 → RunWindow::editFlowRequested 转发出来——U1-b 的流程
-    // 编辑器接进来之前，先接一个只在底栏留句话的占位，不让按钮显得按下去毫无反应（brief Step 1.4 原文）
-    QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &window, [&window] {
-        window.footerHint(QStringLiteral("编辑器将在下一切片提供"), 3000);
+    // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
+    // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
+    QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &editor, [&] {
+        editor.openStation(window.currentStation(), window.currentNode());
+        editor.show();
+        editor.raise();
+        editor.activateWindow();
     });
-    if (!assembler.startAll(&strErr)) {
-        // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
-        QZ_LOGE("main", QStringLiteral("start: %1").arg(strErr));
-        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("工位或相机启动失败：%1").arg(strErr));
+    editor.setApplyTopology([&](const QString&, QString* pErr) {
+        // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已经摆过
+        // 「正在应用…」提示（EditorWindow::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
+        // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
+        assembler.stopAll();
+        return assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, pErr);
+    });
+    editor.setSoftTrigger([&assembler](const QString& strStation) {
+        auto* pRunner = assembler.runner(strStation);
+        return pRunner && pRunner->softTrigger();   // 20260907 ZJH 查不到工位/非 Software 模式/未运行都返回假，编辑器只提示不崩
+    });
+    // 20260907 ZJH 编辑器提交了一个参数（草稿节点已经应用过，走的是 Solution::setParam 那条既有热更新链）：
+    // 运行画面「参数」页签是只读镜像，此刻显示的值可能就是刚被改的这个，现问一次 PropertyPanel::refresh() 让它
+    // 重新从方案读一遍——不比较是不是同一个 station/node，重读一份没变的值代价可以忽略，比对反而多一处可能漏判的分支
+    QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &window,
+                      [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
+    // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
+    // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
+    // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
+    // setApplyTopology 那个回调），onFlowChanged 只依赖 solution 本身，不依赖装配器这一步有没有做完
+    solution.setFlowChanged([&window](const QString& strStation) { window.onFlowChanged(strStation); });
+
+    if (!assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)) {
+        // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
+        // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
+        // 启动失败：」）拼进了 strErr，这里原样弹出、原样退出码 4，两处失败合并成一处转发，结果与原来逐字一致
+        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), strErr);
         shutdownFoundation();
         return 4;
     }
@@ -210,8 +274,9 @@ int main(int argc, char* argv[]) {
     // SolutionAssembler/StationRunner（设计 §6.2 / §7），窗口只知道「有三件事可做」，具体是谁在做由组合根决定。
     // 捕获引用是安全的：assembler 声明在 window 之前，析构逆序 ⇒ window 先死，这三个回调全程指向一个活对象
     // （同一条理由已经写在上面那段"声明顺序即生命周期契约"里）。
-    // 放在 startAll 成功之后调：setRunControl 内部会现问一次运行态来定按钮字样与状态栏文字，此刻问到的是「运行中」，
-    // 界面从第一眼起就和事实一致；放到 startAll 之前的话会先显示「已停止」，要等第一条记录来才纠正过来
+    // 放在 assembleAndStart 成功之后调：setRunControl 内部会现问一次运行态来定按钮字样与状态栏文字，此刻问到
+    // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
+    // 记录来才纠正过来
     window.setRunControl(
         [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成

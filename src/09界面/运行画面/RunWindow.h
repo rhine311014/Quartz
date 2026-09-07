@@ -60,6 +60,11 @@ public:
     // （见下方 editFlowRequested）；U1-b 编辑器接上之前，main.cpp 暂时接一个 lambda 调这个公开方法在底栏留一句
     // 「编辑器将在下一切片提供」的提示，不让按钮显得毫无反应
     void footerHint(const QString& strText, int nMs);
+    // 20260907 ZJH U1-b Task 6：main.cpp「编辑流程」接上编辑器时要带上运行画面当前选中的工位/节点
+    // （editor.openStation(window.currentStation(), window.currentNode())）——本类不认识 EditorWindow，
+    // 只转发 RailBar 已有的这两个只读访问器，同 setRunControl 三个 lambda 一样的分层要求（窗口互相不认识对方）
+    QString currentStation() const;
+    QString currentNode() const;
 
 signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
@@ -76,6 +81,15 @@ public slots:
     // 20260905 ZJH S2-b Task 4：AlarmBridge::watchdogAlarm 的下游槽（同上，主线程调用）。nState 是
     // foundation::Watchdog::State 的整数值（信号注释原文）；只在 Alarm 态才弹底栏临时提示，Warn/Ok 不打扰操作员
     void onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSilentMs);
+    // 20260907 ZJH U1-b Task 6：接 Solution::setFlowChanged（main.cpp 接线）——编辑器「应用到运行」把某工位的
+    // flow 整段替换成功那一刻同步触发（调用线程即界面主线程）。此刻方案里的 flow 已经是新的，但装配器真正把
+    // 运行接上（main.cpp 的 assembleAndStart）还要再等一步：重播种左栏节点表（按新 flow 的拓扑序）、清掉这个
+    // 工位的显示缓存，是当前选中工位则连带把图像/判定块/检查项表/参数页签一起收回中性态——旧缓存是按旧拓扑
+    // 产生的，节点集合、检查项、参数键都可能已经对不上新流程，继续显示只会误导操作员
+    void onFlowChanged(const QString& strStation);
+    // 20260907 ZJH U1-b Task 6：接 EditorWindow::paramCommitted（main.cpp 接线）——编辑器提交了一个参数（走
+    // Solution::setParam 既有热更新链）之后调用。「参数」页签是只读镜像，重新从方案读一遍当前正显示的节点即可
+    void refreshParams();
 
 protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 20260904 ZJH 关窗自动存（设计 §6.5）

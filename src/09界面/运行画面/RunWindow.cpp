@@ -199,6 +199,56 @@ void RunWindow::onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSi
     m_pFooter->showHint(QStringLiteral("看门狗告警：%1 已静默 %2 ms").arg(strWorker).arg(nSilentMs), 5000);
 }
 
+void RunWindow::onFlowChanged(const QString& strStation) {
+    // 20260907 ZJH U1-b Task 6：Solution::replaceFlow 成功那一刻同步回调（main.cpp 的 solution.setFlowChanged
+    // 接线）。旧缓存是按旧拓扑产生的，节点集合、检查项、参数键都可能已经对不上新流程，先丢掉——下一条 onFlushed
+    // 到达前，这个工位没有"最近一条"可回放，切过去看会退到全灰初始态（同 onStationSelected 缓存未命中分支）
+    m_mapLatest.remove(strStation);
+    // 20260907 ZJH 按新 flow 重播种左栏节点表：用 Flow::topoOrder 而不是像构造函数/onStationSelected 那样直接
+    // 按 flow.nodes 的存储顺序取——那两处读的是"从 JSON 载入、从未被改过"的方案，存储顺序本就是拓扑序；这里的
+    // flow 刚被编辑器的草稿整段替换过，画布上拖节点/连线不保证 nodes 数组的物理顺序等于执行顺序，topoOrder 是
+    // 唯一的真相来源（成环的草稿会被 Solution::replaceFlow 内部的 Flow::validate 拒在替换之前，走不到这里，
+    // 但 topoOrder 万一算出空表也不崩——RailBar 只是暂时没有节点可显示）
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        QString strTopoErr;
+        m_pRail->setNodeNames(strStation, vision::Flow::topoOrder(pStation->flow, &strTopoErr));
+    }
+    if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏已经刷新，右栏四处此刻没人看，不用跟着动
+    // 20260907 ZJH 评审自查：这里比简报多两行 setNodeFilter(QString())——HalconView/CheckItemTable 的按节点
+    // 过滤是"记一个节点名、此后每次刷新都按它过滤"的持久状态（HalconView.cpp 的 m_strNodeFilter、
+    // CheckItemTable.cpp 的 m_strNodeFilter），不会被下面的 clear()/setItems(空) 顺带重置。若用户编辑前正好
+    // 选中了这个工位刚被删掉的那个节点，两个过滤器会一直卡在一个不存在的节点名上——重新开始出数据后过滤结果
+    // 永远是空，界面看起来像"卡住了"，用户还得先点别的节点再点回来才能碰巧复位。onStationSelected 切工位时
+    // 就是这么做的（同一文件、同一份两行代码），这里同理需要，不清掉的话是本任务会引入的一个新缺陷
+    m_pView->setNodeFilter(QString());
+    m_pChecks->setNodeFilter(QString());
+    m_pView->clear();
+    // 20260907 ZJH 判定块摆 Idle（"根本没在跑"）而不是 None（"跑着但答不出合格与否"，VerdictBlock.h 类头
+    // 注释）：此刻装配器技术上还没真正停机（EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology，
+    // 后者才会 stopAll()），但停机重启就在同一次调用链的下一步，几百毫秒内就会发生（设计 §7）。摆 Idle 更贴近
+    // 操作员马上就会看到的事实，也不会让人误以为旧拓扑还在正常出结果——本类原来只有 onToggleRun 停止成功那
+    // 一处调用 setIdle()，这是第二处，语义仍然是"这个工位当前没有可信的运行画面"
+    m_pVerdict->setIdle();
+    m_pChecks->setItems(QVector<abi::CheckItem>());
+    m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
+    m_pFooter->showHint(QStringLiteral("工位 %1 流程已更新").arg(strStation), 4000);
+}
+
+void RunWindow::refreshParams() {
+    // 20260907 ZJH U1-b Task 6：接 EditorWindow::paramCommitted（main.cpp 接线）。「参数」页签是只读镜像，
+    // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，
+    // 重读一份其实没变的值代价可以忽略，比对"是不是同一个节点"反而多一处可能漏判的分支
+    m_pProps->refresh();
+}
+
+QString RunWindow::currentStation() const {
+    return m_pRail->currentStation();
+}
+
+QString RunWindow::currentNode() const {
+    return m_pRail->currentNode();
+}
+
 void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters) {
     // 20260904 ZJH DisplayThrottle::flushed：每工位最多 10 次/秒，主线程直连调用。累计态对所有工位都要更新——
     // 不管这个工位现在是不是被选中，切回去看的时候数字不能是断的
