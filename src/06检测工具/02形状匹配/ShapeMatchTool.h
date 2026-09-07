@@ -4,9 +4,9 @@
 #include <HalconCpp.h>
 #include <memory>
 namespace quartz::tools {
-// 20260903 ZJH 形状匹配（S1 设计 §3.2）：create/find_shape_model；模型在 applyParams 里建（唯一允许的重活，一次点击一次），
-// 落盘 .shm；base = VectorAngleToRigid(refRow, refCol, 0, row, col, angle)，refRow/refCol 是**建这份模型时**的
-// ROI 外接矩形中心（HALCON 的模型原点）的快照 m_dRefRow/m_dRefCol，不是每轮现算的 m_params.modelRoi()（终审 C1）
+// 20260907 ZJH 形状匹配 SM 升级（设计 §3/§5）：HALCON 通用形状模型。模型在 applyParams 里建（唯一允许的重活，一次点击一次），
+// 落盘 <stem>.gshm + <stem>.contours.hobj + <stem>.model.json；训练域 = ROI − 掩模；负区域训练前设置；原点 = 训练域重心 + 偏移。
+// base = hom_mat_2d(实例 1) ∘ Translate(−refRow, −refCol)，refRow/refCol 是**建这份模型时**训练域重心加原点偏移的快照（终审 C1 的契约不变）
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -20,21 +20,26 @@ public:
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
-    bool train(QString* pErr);       // 参考图 + ROI → 模型 → 写 .shm
-    bool loadModel(QString* pErr);   // 读 .shm
-    QString modelPath() const;       // modelFile 为空时取 refImage 换后缀
+    bool train(QString* pErr);
+    bool loadModel(QString* pErr);
+    void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
+    void applySearchParams() const;                                       // 查找期参数 → m_model；模型是状态机，每次 applyParams 末尾都要写
+    bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
+    bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
+    QString assetStem() const;                                            // C3：去掉最后一个扩展名
+    QString modelPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".gshm"); }
+    QString contoursPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".contours.hobj"); }
+    QString modelJsonPath() const { const QString s = assetStem(); return s.isEmpty() ? s : s + QStringLiteral(".model.json"); }
+    bool writeModelJson(double dCentRow, double dCentCol, QString* pErr) const;
+    bool readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
-    HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系），画叠加用
+    HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用
     bool                      m_bHasModel = false;
     bool                      m_bParamsEverSet = false;
-    // 20260904 ZJH 终审 C1：**当前这份模型**建立时用的参考原点（= 当时 modelRoi 外接矩形中心，也就是 HALCON 的模型原点）。
-    // run() 的 base 只许用这两个快照，绝不能用 m_params.modelRoi() 现算 —— 参数随时可能被属性表改成另一个区域，
-    // 而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死
-    double                    m_dRefRow = 0.0;
+    bool                      m_bClutter = false;   // 当前这份模型训练时带了负区域
+    double                    m_dRefRow = 0.0;      // 参考图上的原点位置（训练域重心 + 偏移）快照
     double                    m_dRefCol = 0.0;
-    // 20260904 ZJH 模型作废的具体原因，run() 报 ConfigError 时原样吐出来。空 = 从来没有过模型（沿用旧文案）；
-    // 非空 = 建模输入变了但没有参考图可重训，现场要看到的是「改了区域要重训」而不是笼统的「未训练」
     QString                   m_strNoModelReason;
 };
 }

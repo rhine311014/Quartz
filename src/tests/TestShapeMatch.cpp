@@ -8,8 +8,10 @@
 #include "ToolRegistry.h"
 #include "ResultTable.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QUuid>
 #include <QVariantMap>
@@ -25,6 +27,12 @@ std::unique_ptr<ITool> loadShapeMatch(ToolRegistry& registry) {
     return registry.create(QStringLiteral("ShapeMatch"));
 }
 struct DirGuard { QString strDir; ~DirGuard() { QDir(strDir).removeRecursively(); } };
+// 20260907 ZJH C1：带标签的临时目录，四个新用例各自隔离；旧用例内联 QDir::tempPath()+UUID 的写法原样保留不动
+QString tempDir(const char* szTag) {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_sm_") + QLatin1String(szTag) + QLatin1Char('_') + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QDir().mkpath(strDir);
+    return strDir;
+}
 // 20260903 ZJH 合成零件：200×200 暗底，中央一块 60×40 亮矩形 + 右上角一个亮圆（打破旋转对称，角度才唯一）
 HImage synthPart() {
     HImage img;
@@ -36,15 +44,35 @@ HImage synthPart() {
     img = img.PaintRegion(dot, 220.0, "fill");
     return img;
 }
-// 20260903 ZJH 绕 (100,100) 转 angleDeg 再平移 (dRow, dCol)：HALCON 自己的约定生成，找到的角度就该等于 angleDeg
-HImage moved(const HImage& src, double dRow, double dCol, double dAngleDeg) {
+// 20260907 ZJH C1：绕 (100,100) 转 dAngleDeg、按 dScale 缩放、再平移 (dRow, dCol)；dScale 缺省 1.0，
+// 沿用原 3 参版本对旧用例（不传 dScale）的行为，HomMat2dTranslate(Tx,Ty) 的 Tx 对应行（本文件已证）
+HImage moved(const HImage& src, double dRow, double dCol, double dAngleDeg, double dScale = 1.0) {
     HHomMat2D mat;
     mat.HomMat2dIdentity();
     mat = mat.HomMat2dRotate(dAngleDeg * 3.14159265358979 / 180.0, 100.0, 100.0);
+    mat = mat.HomMat2dScale(dScale, dScale, 100.0, 100.0);
     mat = mat.HomMat2dTranslate(dRow, dCol);
     return src.AffineTransImage(mat, "constant", "false");
 }
 QVariantMap roi(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+// 20260907 ZJH C1：一套「训练完可跑」的上下文——表 + 帧 + 上下文，节点名固定「形状匹配」，四个新用例共用
+struct Rig {
+    ResultTable table;
+    std::shared_ptr<Frame> pFrame = std::make_shared<Frame>();
+    RunContext rc;
+    ToolContext ctx;
+    explicit Rig(const HImage& img) : ctx(rc) {
+        pFrame->hoImage = img;
+        table.setImage("图像源", "image", img);
+        rc.frame = pFrame; rc.pTable = &table;
+        ctx.strNode = "形状匹配";
+    }
+    void setImage(const HImage& img) { table.setImage("图像源", "image", img); }
+    double d(const char* szField) const { return table.scalar(QStringLiteral("形状匹配.") + QLatin1String(szField))[0].toDouble(); }
+    bool b(const char* szField) const { return table.scalar(QStringLiteral("形状匹配.") + QLatin1String(szField))[0].toBool(); }
+    int n(const char* szField) const { return table.scalar(QStringLiteral("形状匹配.") + QLatin1String(szField))[0].toInt(); }
+    QVariantList lst(const char* szField) const { return table.scalar(QStringLiteral("形状匹配.") + QLatin1String(szField)); }
+};
 }
 TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 → 第二个实例直接读模型；无模型 ConfigError") {
     ToolRegistry registry;
@@ -55,7 +83,7 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     REQUIRE(QDir().mkpath(strDir));
     DirGuard guard{strDir};
     const QString strRef = strDir + QStringLiteral("/ref.png");
-    const QString strModel = strDir + QStringLiteral("/model.shm");
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     ParamSet ps;
     QString strErr;
@@ -76,6 +104,8 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     ps.set("minScore", 0.6);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     CHECK(QFile::exists(strModel));
+    CHECK(QFile::exists(strDir + QStringLiteral("/model.contours.hobj")));
+    CHECK(QFile::exists(strDir + QStringLiteral("/model.model.json")));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);                          // 原图上找：位姿 (100,100,0)
     CHECK(table.scalar("形状匹配.found")[0].toBool());
     CHECK(table.scalar("形状匹配.row")[0].toDouble() == doctest::Approx(100.0).epsilon(0.02));
@@ -83,6 +113,12 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     CHECK(std::abs(table.scalar("形状匹配.angle")[0].toDouble()) < 1.0);
     CHECK(table.scalar("形状匹配.score")[0].toDouble() > 0.9);
     CHECK(table.scalar("形状匹配.ok")[0].toBool());
+    // 20260907 ZJH SM Task 3 修复：brief 原文把这三条新断言排在训练之后、本轮 run() 之前——但 count/scaleRow/clutterScore
+    // 是 run() 的输出字段，训练本身不碰结果表，那个位置读到的仍是文件顶部 ConfigError 早退时写的默认值（count=0/NaN），
+    // 跟实现对不对无关，恒定失败。挪到本轮 run() 成功之后再读，才是这三个字段第一次有意义的取值
+    CHECK(table.scalar("形状匹配.count")[0].toInt() == 1);
+    CHECK(table.scalar("形状匹配.scaleRow")[0].toDouble() == doctest::Approx(1.0).epsilon(0.01));
+    CHECK(std::isnan(table.scalar("形状匹配.clutterScore")[0].toDouble()));   // 未启用负区域 = NaN
     REQUIRE(table.hasFrameMat("形状匹配.base"));
     // 20260903 ZJH 平移 (20,15) 旋转 10°：位姿跟着走，base 把参考图上的点映射到当前图
     HImage img2 = moved(synthPart(), 20.0, 15.0, 10.0);
@@ -105,9 +141,14 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .shm 落盘 →
     CHECK(ov[0].color == OverlayColor::Ok);
     CHECK(ov[0].pts.size() >= 20);
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("形状匹配.items"));
-    REQUIRE(items.size() == 1);
+    // 20260907 ZJH SM Task 3 修复：countMin 缺省是 1（Task 2 既定默认，不是本任务改的），run() 只要 countMin>0
+    // 就会多出一条「个数」检查项（brief Step 3 原文如此），这里之前只找到 1 个实例、countMin=1 恰好通过，
+    // 老断言的 1 项改成 2 项——不是放宽判定，是老断言没跟上 Task 2 引入的 countMin 缺省值
+    REQUIRE(items.size() == 2);
     CHECK(items[0].strName == "分数");
     CHECK(items[0].bOk);
+    CHECK(items[1].strName == "个数");
+    CHECK(items[1].bOk);
     // 20260903 ZJH 找不到：空白图 → found=false、ok=false、状态仍 Ok（业务结果）、轮廓红色画在上一次位姿? 不——不画
     HImage blank; blank.GenImageConst("byte", 200, 200);
     table.setImage("图像源", "image", blank);
@@ -140,7 +181,7 @@ TEST_CASE("形状匹配: 改 modelRoi 不重训——有参考图当场重训、
     REQUIRE(QDir().mkpath(strDir));
     DirGuard guard{strDir};
     const QString strRef = strDir + QStringLiteral("/ref.png");
-    const QString strModel = strDir + QStringLiteral("/model.shm");
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     // 20260904 ZJH 区域 A：外接矩形 (60,60)-(140,160)，中心 (100,110) —— HALCON 把模型原点放在这里，找到的 row/col 就是它
     ParamSet ps;
@@ -273,4 +314,128 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     ParamSet psGood;
     psGood.set("minScore", 0.6);
     CHECK(pClean->applyParams(psGood, &strErr));
+}
+TEST_CASE("形状匹配: 各向同性缩放——scaleRow 反映真值、base 含尺度且 scale=1 时与刚体公式一致") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("scale");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1);
+    ps.set("minScore", 0.5); ps.set("scaleMode", "iso"); ps.set("isoScaleMin", 0.8); ps.set("isoScaleMax", 1.4);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(moved(synthPart(), 5.0, -8.0, 15.0, 1.2));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.b("found"));
+    CHECK(rig.d("scaleRow") == doctest::Approx(1.2).epsilon(0.02));
+    CHECK(rig.d("scaleCol") == doctest::Approx(1.2).epsilon(0.02));
+    CHECK(rig.d("angle") == doctest::Approx(15.0).epsilon(0.02));
+    // 20260907 ZJH 真值：参考图点 (100,110)（训练域重心）经同一变换应落到哪——用 HALCON 自己的矩阵算，不手推三角函数
+    HHomMat2D truth; truth.HomMat2dIdentity();
+    truth = truth.HomMat2dRotate(15.0 * 3.14159265358979 / 180.0, 100.0, 100.0);
+    truth = truth.HomMat2dScale(1.2, 1.2, 100.0, 100.0);
+    truth = truth.HomMat2dTranslate(5.0, -8.0);
+    double dTc = 0; const double dTr = truth.AffineTransPoint2d(100.0, 110.0, &dTc);
+    const HHomMat2D base = rig.table.frameMat("形状匹配.base");
+    double dBc = 0; const double dBr = base.AffineTransPoint2d(100.0, 110.0, &dBc);
+    CHECK(dBr == doctest::Approx(dTr).epsilon(0.003));   // 约 0.3 px
+    CHECK(dBc == doctest::Approx(dTc).epsilon(0.003));
+    // 尺度 1 时 base 与旧刚体公式逐元素相等
+    ps.set("scaleMode", "none");
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 建模输入变了：当场重训
+    rig.setImage(moved(synthPart(), 20.0, 15.0, 10.0));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    const HHomMat2D base2 = rig.table.frameMat("形状匹配.base");
+    HHomMat2D rigid; rigid.VectorAngleToRigid(100.0, 110.0, 0.0, rig.d("row"), rig.d("col"), rig.d("angle") * 3.14159265358979 / 180.0);
+    const HTuple htA = base2.ConvertToTuple(), htB = rigid.ConvertToTuple();
+    REQUIRE(htA.Length() == 6);
+    for (Hlong i = 0; i < 6; ++i) CHECK(htA[i].D() == doctest::Approx(htB[i].D()).epsilon(1e-6));
+}
+TEST_CASE("形状匹配: 原点偏移——row/col 相对无偏移恰好移动 R(θ)·(10,20)") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("origin");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1); ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(moved(synthPart(), 20.0, 15.0, 30.0));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    const double dRow0 = rig.d("row"), dCol0 = rig.d("col"), dAngle = rig.d("angle") * 3.14159265358979 / 180.0;
+    ps.set("originRow", 10.0); ps.set("originCol", 20.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    // 20260907 ZJH 原点在模型坐标系里向 (+10 行, +20 列) 偏移，找到的原点位置 = 无偏移位置 + R(θ)·(10,20)。
+    // HALCON 行列系的旋转：row' = row·cosθ − col·sinθ，col' = row·sinθ + col·cosθ（与 hom_mat2d_rotate 一致，角度正向 = 逆时针）
+    const double dExpRow = dRow0 + 10.0 * std::cos(dAngle) - 20.0 * std::sin(dAngle);
+    const double dExpCol = dCol0 + 10.0 * std::sin(dAngle) + 20.0 * std::cos(dAngle);
+    CHECK(rig.d("row") == doctest::Approx(dExpRow).epsilon(0.001));
+    CHECK(rig.d("col") == doctest::Approx(dExpCol).epsilon(0.001));
+    // 同一张图，base 把参考图上「偏移后的原点」(110,130) 映到找到的 row/col
+    const HHomMat2D base = rig.table.frameMat("形状匹配.base");
+    double dBc = 0; const double dBr = base.AffineTransPoint2d(110.0, 130.0, &dBc);
+    CHECK(dBr == doctest::Approx(rig.d("row")).epsilon(0.001));
+    CHECK(dBc == doctest::Approx(rig.d("col")).epsilon(0.001));
+}
+TEST_CASE("形状匹配: 旧版 .shm——有参考图自动重训成 .gshm，无参考图 ConfigError 含「旧版」") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("legacy");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    // 真做一份经典 .shm，模拟升级前留下的文件
+    HImage ref; ref.ReadImage(strRef.toStdString().c_str());
+    HRegion r; r.GenRectangle1(60.0, 60.0, 140.0, 160.0);
+    HShapeModel old; old.CreateShapeModel(ref.ReduceDomain(r), HTuple("auto"), -3.14, 6.28, HTuple("auto"), HTuple("auto"), "use_polarity", HTuple("auto"), HTuple("auto"));
+    const QString strOld = strDir + QStringLiteral("/model.shm");
+    old.WriteShapeModel(strOld.toStdString().c_str());
+    ParamSet ps;
+    ps.set("modelFile", strOld); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));   // 参数合法；没有可用模型是状态，run 报
+    Rig rig(synthPart());
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.ctx.strError.contains("旧版"));
+    ps.set("refImage", strRef);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(QFile::exists(strDir + QStringLiteral("/model.gshm")));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+}
+TEST_CASE("形状匹配: 只改查找期键不重训但必须生效——minScore 提到 0.99 就找不到，降回来又找到") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("search");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1); ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const QFileInfo fi(strDir + QStringLiteral("/ref.gshm"));
+    const QDateTime tTrained = fi.lastModified();
+    Rig rig(moved(synthPart(), 3.0, 3.0, 5.0).AddNoiseWhite(40.0));   // 加噪让分数明显低于 0.99
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.b("found"));
+    ps.set("minScore", 0.99);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(QFileInfo(strDir + QStringLiteral("/ref.gshm")).lastModified() == tTrained);   // 没重训
+    ps.set("minScore", 0.5);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
 }
