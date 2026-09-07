@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 22:47 - SM Task 4 裁定修复——8515 译中文、clip_region 校正
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatchMask.cpp`
+- **修改类型**: 修改
+- **修改内容**: 任务复核裁定 T4-1/T4-2 落地，订正 22:36 条目里两处不准确的结论（不重写旧条目，另记本条）。**T4-1**：上一轮把 `GenRectangle1` 裁坐标误诊成「本机 HALCON 无正式许可/水印限制」，裁定指出这其实是文档化的系统参数 `clip_region`（默认 `'true'`：区域裁剪到进程迄今处理过的最大图像尺寸，负坐标同理裁到 0），与许可无关——全量 219 条用例正常跑 HALCON 算子就是许可生效的证明。`TestShapeMatchMask.cpp` 「掩模超出参考图」改用 `HalconCpp::HSystem::SetSystem("clip_region","false"/"true")`（HSystem.h:49 确认签名）替换原来的「先摸一张更大哑图撑水印窗口」写法；实测发现 `ReadRegion` 落盘读回同样受 `clip_region` 摆布（写盘后若提前把开关转回 `'true'`，算子内部 `loadRegionFile` 读这份 `.hobj` 时又会被重新裁回参考图内），所以把关闭窗口从「只包住 `GenRectangle1`」延伸到「包到 `pTool->applyParams` 读完这份掩模文件为止」才让断言测到真正的越界。license 相关措辞已从测试注释里完全删除。**T4-2**：`ShapeMatchTool.cpp` 的 `train()` 在 `catch (HalconCpp::HException&)` 里新增 `kErrClutterTooNear = 8515`（`H_ERR_SM_CL_CONT`，HErrorDef.h:2426，"Shape model contour too near to clutter region"）分支——命中时给中文文案「负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外」，落 `20260907 ZJH` 注释说明 HALCON 自己在 `TrainGenericShapeModel` 内部先抛这个异常、走不到后面训练完的 contours∩clutter 后置检查（那段检查因此是纵深防御而非主防线），不是把翻译职责推给上层。测试断言收紧回 `CHECK(strErr.contains("相交"));`（撤销上一轮 `|| strErr.contains("clutter", CaseInsensitive)` 的放宽）。聚焦 `TestShapeMatchMask` `total=2 passed=2 failed=0`；`TestShapeMatch.cpp` 回归 `total=7 passed=7 failed=0`；全量 `total=219 passed=219 failed=0`
+- **关联功能**: SM 形状匹配升级 Task 4 裁定修复轮（T4-1/T4-2）
+
 ### 22:36 - SM Task 4 掩模与负区域行为测试
 - **修改文件**: `src/tests/TestShapeMatchMask.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增/修改

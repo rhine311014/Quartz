@@ -17,6 +17,7 @@ namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr Herror kErrTimeout = 9400;   // 20260907 ZJH H_ERR_TIMEOUT（HErrorDef.h:2929）：查找超时按业务未找到处理
+constexpr Herror kErrClutterTooNear = 8515;   // 20260907 ZJH 裁定 T4-2：H_ERR_SM_CL_CONT（HErrorDef.h:2426）"Shape model contour too near to clutter region"
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
     abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
 }
@@ -208,6 +209,11 @@ bool ShapeMatchTool::train(QString* pErr) {
         return true;
     } catch (HalconCpp::HException& e) {
         m_bHasModel = false;
+        // 20260907 ZJH 裁定 T4-2：负区域离最终轮廓太近/相交时，HALCON 自己在 TrainGenericShapeModel 内部就先抛
+        // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
+        // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
+        // 看着一句「训练失败（...）：HALCON error #8515: Shape model contour too near to clutter region」猜原因
+        if (e.ErrorCode() == kErrClutterTooNear) { if (pErr) *pErr = QStringLiteral("负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外"); return false; }
         if (pErr) *pErr = QStringLiteral("训练失败（%1）：%2").arg(strRef, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }

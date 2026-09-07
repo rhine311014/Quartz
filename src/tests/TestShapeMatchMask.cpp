@@ -122,17 +122,20 @@ TEST_CASE("形状匹配 掩模: 盖住亮圆后模型轮廓与掩模区域面积
     CHECK_FALSE(pTool->applyParams(ps, &strErr));
     CHECK(strErr.contains("训练区为空"));
     // 掩模超出参考图
-    // 20260907 ZJH HALCON 偏差（HRegion.h:556 GenRectangle1 确认）：本机 license/license.txt 提示未放置正式
-    // license_*.dat（bin 下只有受限的 license_cti.dat），探测证实 GenRectangle1 生成的区域会被裁剪到「进程内迄今
-    // 处理过的最大图像尺寸」这个隐性水印窗口——负坐标恒被裁到 0（原方案 (-10,-10)-(20,20) 落盘后变成 (0,0)-(20,20)，
-    // 完全落在参考图内，测不出「超出参考图」），正向坐标裁到该窗口上界（此刻恰好等于本用例已处理过的 200×200 参考图，
-    // 200-250 那段会被悄悄裁掉）。改法：先摸一张比目标坐标更大的哑图把水印窗口撑大，再画一个正向越界矩形——
-    // 右下角明确越过 199 边界，且验证过撑大之后不会被裁剪（探针见 task-4-report.md）
-    HImage warmup; warmup.GenImageConst("byte", 512, 512);
+    // 20260907 ZJH 裁定 T4-1 校正（HSystem.h:49 SetSystem(const char*,const char*) 确认）：上一轮把这里的现象误诊成
+    // 「无正式许可/水印限制」——实际是 HALCON 文档化的系统参数 clip_region（默认 'true'）：区域会被裁剪到进程迄今处理过
+    // 的最大图像尺寸（get_system('width'/'height')），负坐标同理裁到 0；与许可无关（本文件其余用例、全量 219 条用例都
+    // 在正常跑 HALCON 算子，license_cti.dat 就是生效中的许可）。原方案画负坐标矩形会被 clip_region 裁回参考图内，测不出
+    // 「超出参考图」。实测发现 clip_region 不只在 GenRectangle1 生成时起作用，ReadRegion 落盘再读回同样会按当时生效的
+    // clip_region 重新裁剪一遍（写盘时哪怕临时关掉，若在 pTool->applyParams 读这份文件之前就把它转回 'true'，算子内部
+    // ReadRegion 时又会把 (150,150)-(250,250) 裁回 (150,150)-(199,199)，测不出越界）——所以这里把关闭窗口一路延伸到
+    // 算子读完这份掩模文件（即 applyParams 调用完）才转回 'true'，而不是只包住 GenRectangle1 那一行
+    HalconCpp::HSystem::SetSystem("clip_region", "false");
     HRegion outside; outside.GenRectangle1(150.0, 150.0, 250.0, 250.0);
     outside.WriteRegion((strDir + QStringLiteral("/out.hobj")).toStdString().c_str());
     ps.set("maskFile", strDir + QStringLiteral("/out.hobj"));
     CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    HalconCpp::HSystem::SetSystem("clip_region", "true");
     CHECK(strErr.contains("超出参考图"));
     // 掩模文件不存在
     ps.set("maskFile", strDir + QStringLiteral("/nope.hobj"));
@@ -177,8 +180,8 @@ TEST_CASE("形状匹配 负区域: 区域内有杂波则剔除、无杂波则找
     bad.WriteRegion((strDir + QStringLiteral("/bad.hobj")).toStdString().c_str());
     ps.set("clutterFile", strDir + QStringLiteral("/bad.hobj"));
     CHECK_FALSE(pTool->applyParams(ps, &strErr));
-    // 20260907 ZJH 几何假设校正：这个相交程度下 HALCON 自己在 TrainGenericShapeModel 里先抛 #8515
-    // "Shape model contour too near to clutter region"，落进 train() 的 catch 块，走的是「训练失败（...）：HALCON error...」
-    // 文案，不是算子自己的「负区域与模型轮廓相交」——brief 允许按异常文案改断言（两条路径都是「训练失败、不产出可用模型」）
-    CHECK((strErr.contains(QStringLiteral("相交")) || strErr.contains(QStringLiteral("clutter"), Qt::CaseInsensitive)));
+    // 20260907 ZJH 裁定 T4-2：这个相交程度下 HALCON 自己在 TrainGenericShapeModel 里先抛 #8515（H_ERR_SM_CL_CONT），
+    // train() 的 catch 块现在按错误码把它译成中文「负区域与模型轮廓相交或过近」（ShapeMatchTool.cpp kErrClutterTooNear），
+    // 不再是裸的英文 HALCON 异常文案——断言恢复成 spec §5.6 要求的「错误文案指名原因」
+    CHECK(strErr.contains("相交"));
 }
