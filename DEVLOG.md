@@ -2,6 +2,18 @@
 
 ## [2026-09-07]
 
+### 20:31 - SM Task 2 形状匹配参数补齐
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: `ShapeMatchParams` 全文替换新增 18 个键——查找多实例/排序（numMatches/sortBy/countMin）、缩放（scaleMode/isoScaleMin,Max/scaleRowMin,Max/scaleColMin,Max）、建模细分（contrastLow/minContrast/polarity/maxDeformation）、查找超时（timeoutMs）、原点偏移（originRow/originCol）、负区域（maskFile/clutterFile/clutterContrast/maxClutter）；旧访问器与旧键语义一个不改，新键缺省全部等于旧行为（不缩放/找1个/无掩模负区域/原点不偏移），唯一例外 subpixel 缺省由 `least_squares` 改为 `least_squares_high`；`fromSet` 新增两键区间关系校验（validate 只钳单键，管不了两键关系）：`scaleMode=iso` 时 isoScaleMin≤isoScaleMax、`aniso` 时 scaleRowMin≤Max 与 scaleColMin≤Max、contrastLow≤contrast、clutterContrast≥minContrast，出错文案点名越界的键；`modelBuildInputsDiffer` 把全部训练期新键、掩模/负区域文件、原点并入判定。TDD 先改 `TestShapeMatch.cpp` 第三用例的分层计数（6/8/1→18/19/2）并追加两条区间校验断言跑红（`total=3 passed=2 failed=1`，6 处断言失败），再实现转绿。聚焦跑 `total=3 passed=3 failed=0`，`TestParamSpecInvariants` `total=1 passed=1 failed=0`（新键默认值全部落在声明的 varMin/varMax 内）。全量跑发现 `TestPropertyModel.cpp`（20260904，不在本任务改动范围）硬编码了 ShapeMatch 旧行数 15（6+8+1）与 `subpixel` 旧缺省 `least_squares`，随本次改动变红（`total=213 passed=211 failed=2`）——计划的任务间冲突预检未覆盖此文件，已用 spawn_task 标记为独立后续任务，未纳入本次改动范围（不在 Task 2 的四文件白名单内）
+- **关联功能**: SM 形状匹配升级 Task 2（Task 3–5、Task 11 消费本任务新增访问器）
+
+### 20:27 - 相机池块规则按网格持帧调整
+- **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/tests/TestSolutionAssembler.cpp`, `recipes/grid_demo.json`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 池块数加数由 `+消费工位数` 改为 `+2×消费工位数+1`（网格每工位一格各持一帧 + 节流器每工位一槽 + 编辑器预览一帧，设计 §2.3），Sim 与插件两条分支、日志文案同步；TDD 先改断言（1 消费工位期望 5→7，新增 2 工位共用一台相机期望 9）跑失败（实测 5/6），再改规则转绿；新增四工位网格示例 `recipes/grid_demo.json`（Sim1 喂工位1/2、Sim2 喂工位3/4，工位2/4 找圆量程收窄到 100/200 必 NG）。无头核对：`--frames 80`（全局 target=20×4 站，绕开 Tally 全局计数口径）下工位1/3 `pass=20`、工位2/4 `runs=20 pass=0`（全 NG，`notOk=` 字段是引擎级故障计数与业务判定无关，非本任务改动范围，如实记录），四工位 `dropped=0 expired=0`，日志无 starv/池 相关警告；`default.json` 回归 `pass=20 result=ok` 不变。全量 213 passed + 1 skipped（基线 211+2 新增用例）
+- **关联功能**: U1-c Task 4（运行画面多工位网格）
+
 ### 20:12 - SM Task 1 钉住通用形状模型 HALCON 行为
 - **修改文件**: `src/tests/TestShapeMatchGenericApi.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

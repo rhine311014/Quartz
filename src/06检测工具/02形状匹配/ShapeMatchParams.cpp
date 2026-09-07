@@ -7,30 +7,77 @@ abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier,
     s.strKey = QLatin1String(szKey); s.strLabel = QString::fromUtf8(szLabel); s.tier = tier; s.strGroup = QString::fromUtf8(szGroup); s.type = type; s.varDefault = varDefault;
     return s;
 }
+abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, double dDef, double dMin, double dMax, const char* szTip = "") {
+    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef); s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip); return s;
+}
+abi::ParamSpec integer(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, int nDef, int nMin, int nMax, const char* szTip = "") {
+    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Int, nDef); s.varMin = nMin; s.varMax = nMax; s.strTip = QString::fromUtf8(szTip); return s;
+}
+abi::ParamSpec button(const char* szKey, const char* szLabel, const char* szTip) {
+    abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Field, "模型", abi::ParamType::Button, QVariant()); s.strTip = QString::fromUtf8(szTip); return s;
+}
+// 20260907 ZJH 缩放范围键只在对应模式下显示（PropertyModel::isVisible 按 lstShowWhen 判）
+abi::ParamSpec scaleRange(const char* szKey, const char* szLabel, double dDef, const char* szMode) {
+    abi::ParamSpec s = dbl(szKey, szLabel, abi::ParamTier::Field, "缩放", dDef, 0.1, 10.0); s.strDependKey = QStringLiteral("scaleMode"); s.lstShowWhen = {QString::fromUtf8(szMode)}; return s;
+}
 }
 const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
         using T = abi::ParamTier; using P = abi::ParamType;
         QVector<abi::ParamSpec> v;
+        // ---- 现场 / 模型 ----
         abi::ParamSpec roi = spec("modelRoi", "模型区域", T::Field, "模型", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
-        roi.lstEnumText = {QStringLiteral("rect1")};   // 20260903 ZJH Roi 形状约定（ParamSpec.h 注释）
+        roi.lstEnumText = {QStringLiteral("rect1")};
         roi.strTip = QStringLiteral("参考图上的模型区域；在图上画或填四个数");
         v.push_back(roi);
-        abi::ParamSpec minScore = spec("minScore", "最低分数", T::Field, "查找", P::Double, 0.5); minScore.varMin = 0.1; minScore.varMax = 1.0; v.push_back(minScore);
-        abi::ParamSpec a0 = spec("angleStart", "起始角", T::Field, "查找", P::Double, -180.0); a0.varMin = -180.0; a0.varMax = 180.0; a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
-        abi::ParamSpec ae = spec("angleExtent", "角度范围", T::Field, "查找", P::Double, 360.0); ae.varMin = 0.0; ae.varMax = 360.0; ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
-        abi::ParamSpec ov = spec("maxOverlap", "最大重叠", T::Field, "查找", P::Double, 0.5); ov.varMin = 0.0; ov.varMax = 1.0; v.push_back(ov);
-        abi::ParamSpec train = spec("train", "训练", T::Field, "模型", P::Button, QVariant()); train.strTip = QStringLiteral("用当前冻结帧作参考图，按模型区域建模（界面动作，见设计 §6.4）"); v.push_back(train);
+        v.push_back(button("train", "训练", "用当前冻结帧作参考图，按模型区域建模"));
+        v.push_back(button("editMask", "编辑掩模", "在参考图上画要忽略的区域（可累加多个图形）"));
+        v.push_back(button("editClutter", "编辑负区域", "在参考图上画不该出现东西的区域；找到的实例若此处有杂波则按 maxClutter 剔除"));
+        v.push_back(button("inspect", "检视", "在参考图上叠显模型轮廓、训练域、掩模、负区域与原点，并回显自动估计的对比度"));
+        // ---- 现场 / 查找 ----
+        v.push_back(dbl("minScore", "最低分数", T::Field, "查找", 0.5, 0.1, 1.0));
+        abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", -180.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
+        abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 360.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
+        v.push_back(dbl("maxOverlap", "最大重叠", T::Field, "查找", 0.5, 0.0, 1.0));
+        v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多返回多少个实例；标量字段永远是第 1 个"));
+        abi::ParamSpec sb = spec("sortBy", "排序", T::Field, "查找", P::Enum, QStringLiteral("score"));
+        sb.lstEnumText = {QStringLiteral("分数"), QStringLiteral("行"), QStringLiteral("列")}; sb.lstEnumValue = {QStringLiteral("score"), QStringLiteral("row"), QStringLiteral("col")}; v.push_back(sb);
+        // ---- 现场 / 缩放 ----
+        abi::ParamSpec sm = spec("scaleMode", "缩放模式", T::Field, "缩放", P::Enum, QStringLiteral("none"));
+        sm.lstEnumText = {QStringLiteral("不缩放"), QStringLiteral("各向同性"), QStringLiteral("各向异性")}; sm.lstEnumValue = {QStringLiteral("none"), QStringLiteral("iso"), QStringLiteral("aniso")}; v.push_back(sm);
+        v.push_back(scaleRange("isoScaleMin", "缩放下限", 0.9, "iso"));
+        v.push_back(scaleRange("isoScaleMax", "缩放上限", 1.1, "iso"));
+        v.push_back(scaleRange("scaleRowMin", "行缩放下限", 0.9, "aniso"));
+        v.push_back(scaleRange("scaleRowMax", "行缩放上限", 1.1, "aniso"));
+        v.push_back(scaleRange("scaleColMin", "列缩放下限", 0.9, "aniso"));
+        v.push_back(scaleRange("scaleColMax", "列缩放上限", 1.1, "aniso"));
+        // ---- 判定 ----
+        v.push_back(dbl("scoreMin", "分数下限", T::Judge, "判定", 0.7, 0.0, 1.0));
+        v.push_back(integer("countMin", "个数下限", T::Judge, "判定", 1, 0, 100, "0 = 不判个数"));
+        // ---- 专家 ----
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         v.push_back(spec("refImage", "参考图", T::Expert, "模型", P::Text, QString()));
         v.push_back(spec("modelFile", "模型文件", T::Expert, "模型", P::Text, QString()));
-        abi::ParamSpec tr = spec("trainRequest", "训练计数", T::Expert, "模型", P::Int, 0); tr.varMin = 0; tr.varMax = 1000000000; v.push_back(tr);
-        abi::ParamSpec lv = spec("numLevels", "金字塔层数", T::Expert, "建模", P::Int, 0); lv.varMin = 0; lv.varMax = 10; lv.strTip = QStringLiteral("0 = auto"); v.push_back(lv);
-        abi::ParamSpec ct = spec("contrast", "对比度", T::Expert, "建模", P::Int, 0); ct.varMin = 0; ct.varMax = 255; ct.strTip = QStringLiteral("0 = auto"); v.push_back(ct);
-        abi::ParamSpec gr = spec("greediness", "贪婪度", T::Expert, "查找", P::Double, 0.9); gr.varMin = 0.0; gr.varMax = 1.0; v.push_back(gr);
-        abi::ParamSpec sp = spec("subpixel", "亚像素", T::Expert, "查找", P::Enum, QStringLiteral("least_squares"));
-        sp.lstEnumText = {QStringLiteral("无"), QStringLiteral("插值"), QStringLiteral("最小二乘")}; sp.lstEnumValue = {QStringLiteral("none"), QStringLiteral("interpolation"), QStringLiteral("least_squares")}; v.push_back(sp);
-        abi::ParamSpec sm = spec("scoreMin", "分数下限", T::Judge, "判定", P::Double, 0.7); sm.varMin = 0.0; sm.varMax = 1.0; v.push_back(sm);
+        v.push_back(spec("maskFile", "掩模文件", T::Expert, "模型", P::Text, QString()));
+        v.push_back(spec("clutterFile", "负区域文件", T::Expert, "模型", P::Text, QString()));
+        v.push_back(integer("trainRequest", "训练计数", T::Expert, "模型", 0, 0, 1000000000));
+        v.push_back(integer("numLevels", "金字塔层数", T::Expert, "建模", 0, 0, 10, "0 = auto"));
+        v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));
+        v.push_back(integer("contrastLow", "对比度（低阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
+        v.push_back(integer("minContrast", "最小对比度", T::Expert, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用"));
+        abi::ParamSpec po = spec("polarity", "极性", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
+        po.lstEnumText = {QStringLiteral("使用极性"), QStringLiteral("忽略全局极性"), QStringLiteral("忽略局部极性")};
+        po.lstEnumValue = {QStringLiteral("use_polarity"), QStringLiteral("ignore_global_polarity"), QStringLiteral("ignore_local_polarity")}; v.push_back(po);
+        v.push_back(integer("maxDeformation", "最大形变", T::Expert, "建模", 0, 0, 32, "像素；0 = 不允许形变"));
+        v.push_back(dbl("greediness", "贪婪度", T::Expert, "查找", 0.9, 0.0, 1.0));
+        abi::ParamSpec sp = spec("subpixel", "亚像素", T::Expert, "查找", P::Enum, QStringLiteral("least_squares_high"));
+        sp.lstEnumText = {QStringLiteral("无"), QStringLiteral("插值"), QStringLiteral("最小二乘"), QStringLiteral("最小二乘（高）"), QStringLiteral("最小二乘（极高）")};
+        sp.lstEnumValue = {QStringLiteral("none"), QStringLiteral("interpolation"), QStringLiteral("least_squares"), QStringLiteral("least_squares_high"), QStringLiteral("least_squares_very_high")}; v.push_back(sp);
+        v.push_back(integer("timeoutMs", "超时", T::Expert, "查找", 0, 0, 60000, "毫秒；0 = 不限。超时按「未找到」处理"));
+        v.push_back(dbl("originRow", "原点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
+        v.push_back(dbl("originCol", "原点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));
+        v.push_back(integer("clutterContrast", "杂波对比度", T::Expert, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
+        v.push_back(dbl("maxClutter", "杂波上限", T::Expert, "负区域", 0.1, 0.0, 1.0, "负区域内杂波分数超过它的实例被剔除"));
         return v;
     }();
     return s_vecSpecs;
@@ -41,6 +88,8 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_strRefImage = c.value(QStringLiteral("refImage")).toString();
     m_strModelFile = c.value(QStringLiteral("modelFile")).toString();
+    m_strMaskFile = c.value(QStringLiteral("maskFile")).toString();
+    m_strClutterFile = c.value(QStringLiteral("clutterFile")).toString();
     m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();
     const QVariantMap r = c.value(QStringLiteral("modelRoi")).toMap();
     m_roi.dR1 = r.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
@@ -49,39 +98,81 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();
     m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
     m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
+    m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
+    m_strSortBy = c.value(QStringLiteral("sortBy")).toString();
+    m_nCountMin = c.value(QStringLiteral("countMin")).toInt();
+    m_strScaleMode = c.value(QStringLiteral("scaleMode")).toString();
+    m_dIsoScaleMin = c.value(QStringLiteral("isoScaleMin")).toDouble(); m_dIsoScaleMax = c.value(QStringLiteral("isoScaleMax")).toDouble();
+    m_dScaleRowMin = c.value(QStringLiteral("scaleRowMin")).toDouble(); m_dScaleRowMax = c.value(QStringLiteral("scaleRowMax")).toDouble();
+    m_dScaleColMin = c.value(QStringLiteral("scaleColMin")).toDouble(); m_dScaleColMax = c.value(QStringLiteral("scaleColMax")).toDouble();
     m_nNumLevels = c.value(QStringLiteral("numLevels")).toInt();
     m_nContrast = c.value(QStringLiteral("contrast")).toInt();
+    m_nContrastLow = c.value(QStringLiteral("contrastLow")).toInt();
+    m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
+    m_strPolarity = c.value(QStringLiteral("polarity")).toString();
+    m_nMaxDeformation = c.value(QStringLiteral("maxDeformation")).toInt();
     m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
     m_strSubpixel = c.value(QStringLiteral("subpixel")).toString();
+    m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();
+    m_dOriginRow = c.value(QStringLiteral("originRow")).toDouble(); m_dOriginCol = c.value(QStringLiteral("originCol")).toDouble();
+    m_nClutterContrast = c.value(QStringLiteral("clutterContrast")).toInt();
+    m_dMaxClutter = c.value(QStringLiteral("maxClutter")).toDouble();
     m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
+    // 20260907 ZJH 两键区间关系 validate 管不了（它只按单键 varMin/varMax 钳）；这里用 fail-closed 写法 !(a <= b)，NaN 也拦住
+    if (m_strScaleMode == QStringLiteral("iso") && !(m_dIsoScaleMin <= m_dIsoScaleMax)) { if (pErr) *pErr = QStringLiteral("isoScaleMin 必须 ≤ isoScaleMax"); return false; }
+    if (m_strScaleMode == QStringLiteral("aniso")) {
+        if (!(m_dScaleRowMin <= m_dScaleRowMax)) { if (pErr) *pErr = QStringLiteral("scaleRowMin 必须 ≤ scaleRowMax"); return false; }
+        if (!(m_dScaleColMin <= m_dScaleColMax)) { if (pErr) *pErr = QStringLiteral("scaleColMin 必须 ≤ scaleColMax"); return false; }
+    }
+    if (m_nContrastLow > 0 && m_nContrast > 0 && m_nContrastLow > m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
+    if (m_nClutterContrast > 0 && m_nMinContrast > 0 && m_nClutterContrast < m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
     return true;
 }
-// 20260904 ZJH 终审 C1 ①「模型来源」：指向哪一份模型变了。磁盘上换了一份 .shm（或换了参考图重新推导出的 .shm
-// 路径），重新 loadModel/train 都是对的，不会产生「模型与参考原点错配」
 bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
     return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest;
 }
-// 20260904 ZJH 终审 C1 ②「建模输入」：同一份 .shm 已经过期。modelRoi 四角决定 HALCON 的模型原点（ROI 外接矩形中心，
-// 也就是 run() 里 base 的参考原点），numLevels/contrast 决定金字塔与边缘提取 —— 这三样任一变化，磁盘上那份
-// 都不再是「用当前区域训出来的模型」，读回来就是静默系统偏移，只能重训或作废
 bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
     return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
-        || m_nNumLevels != o.m_nNumLevels || m_nContrast != o.m_nContrast;
+        || m_strMaskFile != o.m_strMaskFile || m_strClutterFile != o.m_strClutterFile
+        || m_strScaleMode != o.m_strScaleMode
+        || m_dIsoScaleMin != o.m_dIsoScaleMin || m_dIsoScaleMax != o.m_dIsoScaleMax
+        || m_dScaleRowMin != o.m_dScaleRowMin || m_dScaleRowMax != o.m_dScaleRowMax || m_dScaleColMin != o.m_dScaleColMin || m_dScaleColMax != o.m_dScaleColMax
+        || m_nNumLevels != o.m_nNumLevels || m_nContrast != o.m_nContrast || m_nContrastLow != o.m_nContrastLow || m_nMinContrast != o.m_nMinContrast
+        || m_strPolarity != o.m_strPolarity || m_nMaxDeformation != o.m_nMaxDeformation
+        || m_dOriginRow != o.m_dOriginRow || m_dOriginCol != o.m_dOriginCol
+        || m_nClutterContrast != o.m_nClutterContrast || m_dMaxClutter != o.m_dMaxClutter;
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
     o.insert(QStringLiteral("refImage"), m_strRefImage);
     o.insert(QStringLiteral("modelFile"), m_strModelFile);
+    o.insert(QStringLiteral("maskFile"), m_strMaskFile);
+    o.insert(QStringLiteral("clutterFile"), m_strClutterFile);
     o.insert(QStringLiteral("trainRequest"), m_nTrainRequest);
     o.insert(QStringLiteral("modelRoi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
     o.insert(QStringLiteral("minScore"), m_dMinScore);
     o.insert(QStringLiteral("angleStart"), m_dAngleStart);
     o.insert(QStringLiteral("angleExtent"), m_dAngleExtent);
     o.insert(QStringLiteral("maxOverlap"), m_dMaxOverlap);
+    o.insert(QStringLiteral("numMatches"), m_nNumMatches);
+    o.insert(QStringLiteral("sortBy"), m_strSortBy);
+    o.insert(QStringLiteral("countMin"), m_nCountMin);
+    o.insert(QStringLiteral("scaleMode"), m_strScaleMode);
+    o.insert(QStringLiteral("isoScaleMin"), m_dIsoScaleMin); o.insert(QStringLiteral("isoScaleMax"), m_dIsoScaleMax);
+    o.insert(QStringLiteral("scaleRowMin"), m_dScaleRowMin); o.insert(QStringLiteral("scaleRowMax"), m_dScaleRowMax);
+    o.insert(QStringLiteral("scaleColMin"), m_dScaleColMin); o.insert(QStringLiteral("scaleColMax"), m_dScaleColMax);
     o.insert(QStringLiteral("numLevels"), m_nNumLevels);
     o.insert(QStringLiteral("contrast"), m_nContrast);
+    o.insert(QStringLiteral("contrastLow"), m_nContrastLow);
+    o.insert(QStringLiteral("minContrast"), m_nMinContrast);
+    o.insert(QStringLiteral("polarity"), m_strPolarity);
+    o.insert(QStringLiteral("maxDeformation"), m_nMaxDeformation);
     o.insert(QStringLiteral("greediness"), m_dGreediness);
     o.insert(QStringLiteral("subpixel"), m_strSubpixel);
+    o.insert(QStringLiteral("timeoutMs"), m_nTimeoutMs);
+    o.insert(QStringLiteral("originRow"), m_dOriginRow); o.insert(QStringLiteral("originCol"), m_dOriginCol);
+    o.insert(QStringLiteral("clutterContrast"), m_nClutterContrast);
+    o.insert(QStringLiteral("maxClutter"), m_dMaxClutter);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);
 }
 void ShapeMatchParams::fromJson(const QJsonObject& o) {

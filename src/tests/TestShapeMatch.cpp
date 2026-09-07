@@ -202,9 +202,9 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
         if (s.strKey == "modelRoi") { CHECK(s.type == ParamType::Roi); bRoiShape = !s.lstEnumText.isEmpty() && s.lstEnumText[0] == "rect1"; }
         CHECK_FALSE(s.strGroup.isEmpty());
     }
-    CHECK(nField == 6);   // modelRoi minScore angleStart angleExtent maxOverlap train
-    CHECK(nExpert == 8);  // imageFrom refImage modelFile trainRequest numLevels contrast greediness subpixel
-    CHECK(nJudge == 1);   // scoreMin
+    CHECK(nField == 18);   // 模型5(modelRoi train editMask editClutter inspect) + 查找6(minScore angleStart angleExtent maxOverlap numMatches sortBy) + 缩放7(scaleMode iso×2 row×2 col×2)
+    CHECK(nExpert == 19);  // 输入1 + 模型5(refImage modelFile maskFile clutterFile trainRequest) + 建模6(numLevels contrast contrastLow minContrast polarity maxDeformation) + 查找3(greediness subpixel timeoutMs) + 原点2 + 负区域2
+    CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
     ps.set("minScore", 5.0);                                            // 钳到 1
@@ -223,4 +223,13 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     ps.set("trainRequest", 7);
     CHECK_FALSE(pTool->applyParams(ps, &strErr));                       // 读不到参考图：applyParams 报错，不抛
     CHECK(strErr.contains("nothing.png"));
+    // 20260907 ZJH SM Task 2：两键区间关系 validate 管不了，fromSet 自己补；文案要点名键
+    ParamSet psBad;
+    psBad.set("scaleMode", "iso"); psBad.set("isoScaleMin", 1.2); psBad.set("isoScaleMax", 0.8);
+    CHECK_FALSE(pTool->applyParams(psBad, &strErr));
+    CHECK(strErr.contains("isoScaleMin"));
+    ParamSet psBad2;
+    psBad2.set("contrastLow", 50); psBad2.set("contrast", 20);
+    CHECK_FALSE(pTool->applyParams(psBad2, &strErr));
+    CHECK(strErr.contains("contrastLow"));
 }

@@ -7,6 +7,8 @@
 namespace quartz::tools {
 // 20260903 ZJH 形状匹配参数（S1 设计 §3.2）。ROI rect1 存成四个 double；角度对外是度
 struct Rect1 { double dR1 = 0, dC1 = 0, dR2 = 100, dC2 = 100; double centerRow() const { return (dR1 + dR2) / 2.0; } double centerCol() const { return (dC1 + dC2) / 2.0; } };
+// 20260907 ZJH SM 升级（设计 §4）：旧键一个不改、语义不改（contrast 定为 contrast_high，与经典单值 Contrast 的高阈一致）；
+// 新键缺省 = 旧行为（不缩放、找 1 个、无掩模/负区域、原点不偏移、用极性）。唯一例外 subpixel 缺省提到 least_squares_high
 class ShapeMatchParams {
 public:
     static const QVector<abi::ParamSpec>& specs();
@@ -16,34 +18,57 @@ public:
     QString imageFrom() const { return m_strImageFrom; }
     QString refImage() const { return m_strRefImage; }
     QString modelFile() const { return m_strModelFile; }
+    QString maskFile() const { return m_strMaskFile; }
+    QString clutterFile() const { return m_strClutterFile; }
     int     trainRequest() const { return m_nTrainRequest; }
     Rect1   modelRoi() const { return m_roi; }
     double  minScore() const { return m_dMinScore; }
     double  angleStartDeg() const { return m_dAngleStart; }
     double  angleExtentDeg() const { return m_dAngleExtent; }
     double  maxOverlap() const { return m_dMaxOverlap; }
+    int     numMatches() const { return m_nNumMatches; }
+    QString sortBy() const { return m_strSortBy; }
+    int     countMin() const { return m_nCountMin; }
+    QString scaleMode() const { return m_strScaleMode; }
+    double  isoScaleMin() const { return m_dIsoScaleMin; }
+    double  isoScaleMax() const { return m_dIsoScaleMax; }
+    double  scaleRowMin() const { return m_dScaleRowMin; }
+    double  scaleRowMax() const { return m_dScaleRowMax; }
+    double  scaleColMin() const { return m_dScaleColMin; }
+    double  scaleColMax() const { return m_dScaleColMax; }
     int     numLevels() const { return m_nNumLevels; }
-    int     contrast() const { return m_nContrast; }
+    int     contrast() const { return m_nContrast; }          // = contrast_high；0 = auto
+    int     contrastLow() const { return m_nContrastLow; }    // 0 = auto
+    int     minContrast() const { return m_nMinContrast; }    // 0 = auto
+    QString polarity() const { return m_strPolarity; }        // → metric
+    int     maxDeformation() const { return m_nMaxDeformation; }
     double  greediness() const { return m_dGreediness; }
     QString subpixel() const { return m_strSubpixel; }
+    int     timeoutMs() const { return m_nTimeoutMs; }        // 0 = 不限
+    double  originRow() const { return m_dOriginRow; }
+    double  originCol() const { return m_dOriginCol; }
+    int     clutterContrast() const { return m_nClutterContrast; }   // 0 = auto
+    double  maxClutter() const { return m_dMaxClutter; }
     double  scoreMin() const { return m_dScoreMin; }
-    // 20260904 ZJH 终审 C1：原来一个 modelInputsDiffer 把两类完全不同的变化混在一起，applyParams 只能一视同仁地
-    // 「作废模型 → 重新 loadModel」，于是改了模型区域也会把**按旧区域训出来的**那份 .shm 原样读回来，
-    // 而 run() 的参考原点又取的是**新区域**中心 —— base 就带上两个中心之差的常量平移，一声不吭，下游 ROI 全体偏移。
-    // 所以拆成两个谓词，各自对应一种正确处置：
-    // ① 模型来源（refImage / modelFile / trainRequest）变了 = 磁盘上换了一份模型，重新读它是对的；
-    // ② 建模输入（modelRoi 四角 / numLevels / contrast）变了 = 磁盘上那份已经过期，只能重训或作废，绝不许 loadModel
+    // 20260904 ZJH 终审 C1：两类变化分开判——① 模型来源变了 = 磁盘上换了一份模型，重读是对的；
+    // ② 建模输入变了 = 磁盘上那份已过期，只能重训或作废。SM 升级把全部训练期键（Global 13）、掩模/负区域文件与原点并入 ②
     bool modelSourceDiffers(const ShapeMatchParams& other) const;
     bool modelBuildInputsDiffer(const ShapeMatchParams& other) const;
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
-    QString m_strRefImage, m_strModelFile;
+    QString m_strRefImage, m_strModelFile, m_strMaskFile, m_strClutterFile;
     int     m_nTrainRequest = 0;
     Rect1   m_roi;
     double  m_dMinScore = 0.5, m_dAngleStart = -180.0, m_dAngleExtent = 360.0, m_dMaxOverlap = 0.5;
-    int     m_nNumLevels = 0, m_nContrast = 0;
+    int     m_nNumMatches = 1, m_nCountMin = 1;
+    QString m_strSortBy = QStringLiteral("score");
+    QString m_strScaleMode = QStringLiteral("none");
+    double  m_dIsoScaleMin = 0.9, m_dIsoScaleMax = 1.1, m_dScaleRowMin = 0.9, m_dScaleRowMax = 1.1, m_dScaleColMin = 0.9, m_dScaleColMax = 1.1;
+    int     m_nNumLevels = 0, m_nContrast = 0, m_nContrastLow = 0, m_nMinContrast = 0, m_nMaxDeformation = 0, m_nTimeoutMs = 0, m_nClutterContrast = 0;
+    QString m_strPolarity = QStringLiteral("use_polarity");
     double  m_dGreediness = 0.9;
-    QString m_strSubpixel = QStringLiteral("least_squares");
+    QString m_strSubpixel = QStringLiteral("least_squares_high");
+    double  m_dOriginRow = 0.0, m_dOriginCol = 0.0, m_dMaxClutter = 0.1;
     double  m_dScoreMin = 0.7;
 };
 }
