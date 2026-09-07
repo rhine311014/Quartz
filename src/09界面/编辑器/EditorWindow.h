@@ -22,6 +22,7 @@
 // 预览，代价可忽略，好处是重新显示时画面已经是最新的、不用等下一条记录。
 #include "FlowCanvasModel.h"
 #include "RecordView.h"
+#include "RegionEditSession.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include <QList>
@@ -73,6 +74,15 @@ private slots:
     void onRoiEditCancelled();                          // HalconView 取消 / beginRoiEdit 同步失败
     void onPropButton(const QString& strKey);           // 属性面板 Button 参数：目前只有形状匹配的 key=="train"
 
+    // 20260907 ZJH SM Task 8：区域编辑条（PreviewStrip::RegionBarMode::Edit）六个动作按钮的转发信号槽——
+    // 掩模/负区域编辑会话由这六个槽驱动 m_session + HalconView 的交互式绘制
+    void onRegionNewShape();   // 「新图形」：开始画一个新的候选图形
+    void onRegionAdd();        // 「加入」：把当前候选图形并入区域
+    void onRegionUndo();       // 「撤销」：撤销上一次加入
+    void onRegionClear();      // 「清空」：清空已加入的全部图形
+    void onRegionFinish();     // 「完成」：结束编辑会话并提交（写 .hobj、setParam、bumpTrainRequest）
+    void onRegionCancel();     // 「取消」（Edit）/「关闭」（Inspect）：结束编辑会话不提交
+
 private:
     // 20260907 ZJH 「草稿脏了却要离开当前草稿」时的三选一。工位切换、openStation 换工位、关窗三处都要问同一个
     // 问题、给同一组选项，抽成一个枚举 + 一个函数，三处的文案与按钮顺序不会各写各的分叉
@@ -87,6 +97,18 @@ private:
     void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     bool trainCurrentNode(QString* pErr, QString* pRefPath);   // 形状匹配训练链：写参考图 + 两次 setParam
+    bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);   // 20260907 ZJH 从 trainCurrentNode 抽出：读旧计数 +1 提交，供训练链与区域会话完成时共用
+    QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;   // 读方案里的参数（同 trainCurrentNode 读 trainRequest 的路径），缺省空串
+    bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;   // refImage → 绝对路径 → 读图（灰度化）
+
+    // ---- 掩模/负区域编辑会话（SM Task 8） ----
+    bool beginRegionSession(RegionEditSession::Kind kind);   // 读参考图与现有区域文件、进入静态图+ROI编辑界面；失败弹框返回 false
+    void endRegionSession();                                  // beginRegionSession 每一步的逆操作，成对出现
+    void refreshRegionOverlay();                              // 按 m_session.accumulated() 刷新 HalconView 的编辑区域叠加
+
+    // ---- 检视模式（SM Task 9 实现，本任务只占位声明） ----
+    bool beginInspect() { return false; }
+    void endInspect() {}
 
     // ---- ROI 编辑期的界面收放（进入/收尾各一处，成对出现，不散在四个槽里） ----
     void enterRoiUi();            // 冻结预览、亮出确定/取消、锁画布选中、禁工位下拉与冻结键、把预览拉到一半高
@@ -122,6 +144,12 @@ private:
     bool       m_bRoiAutoFroze  = false;       // 20260904 ZJH Ruling 15 ②：这次冻结是本流程加的，收尾才该解
     bool       m_bRoiUiActive   = false;       // 真 = enterRoiUi 真的改过界面，finishRoiUi 才需要做那几步"成对"的还原
     QList<int> m_lstMidSizesBeforeRoi;          // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原
+
+    // ---- 掩模/负区域编辑会话（SM Task 8）+ 检视模式（SM Task 9）的进行中状态 ----
+    RegionEditSession   m_session;            // active()==false 时没有进行中的区域会话
+    HalconCpp::HImage   m_hoSessionRef;       // 会话底图（算初始图形的中心/半径用）
+    QString             m_strSessionShape;    // 「新图形」时选的形状，「加入」时按它转区域
+    bool                m_bInspecting = false;   // 20260907 ZJH SM Task 9 占位：检视模式是否进行中
 
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开

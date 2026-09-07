@@ -1,0 +1,120 @@
+#include "RegionEditSession.h"
+
+#include "ViewGeometry.h"   // polygonRoiToTuples——本类不重复多边形换算这套逻辑，直接借 Task 6 那份
+
+#include <cmath>
+
+namespace quartz::ui {
+
+void RegionEditSession::begin(Kind kind, const QString& strStation, const QString& strNode,
+                               const HalconCpp::HRegion& hoInitial, bool bHasInitial) {
+    // 20260907 ZJH begin 之前调用方必须已经把上一个会话 end() 掉（EditorWindow::endRegionSession 保证）；
+    // 这里不做"已有会话"的保护性拒绝——纯状态机只管把新的一份状态原样记下来
+    m_kind = kind;
+    m_strStation = strStation;
+    m_strNode = strNode;
+    m_hoInitial = hoInitial;
+    m_bHasInitial = bHasInitial;
+    m_vecShapes.clear();
+}
+
+void RegionEditSession::end() {
+    // 20260907 ZJH 回到"没有进行中的会话"：kind 归 None 即是 active() 的唯一判据，其余字段留着不清也不会
+    // 被误读——下一次 begin() 会把它们整体覆盖，active()==false 期间没有代码会去读 station()/node()/accumulated()
+    m_kind = Kind::None;
+    m_strStation.clear();
+    m_strNode.clear();
+    m_hoInitial = HalconCpp::HRegion();   // 20260907 ZJH 换回默认构造（未初始化）状态，不留着上一个会话的区域对象
+    m_bHasInitial = false;
+    m_vecShapes.clear();
+}
+
+void RegionEditSession::add(const HalconCpp::HRegion& hoShape) {
+    m_vecShapes.push_back(hoShape);
+}
+
+bool RegionEditSession::undo() {
+    if (m_vecShapes.isEmpty()) return false;
+    m_vecShapes.removeLast();
+    return true;
+}
+
+void RegionEditSession::clear() {
+    m_vecShapes.clear();
+    m_bHasInitial = false;
+}
+
+HalconCpp::HRegion RegionEditSession::accumulated() const {
+    HalconCpp::HRegion acc;
+    acc.GenEmptyRegion();
+    if (m_bHasInitial) acc = acc.Union2(m_hoInitial);
+    for (const HalconCpp::HRegion& r : m_vecShapes) acc = acc.Union2(r);   // 20260907 ZJH 每次重算：笔数少（几十以内），换清晰不换缓存
+    return acc;
+}
+
+bool RegionEditSession::empty() const {
+    double a = 0, b = 0;
+    return accumulated().AreaCenter(&a, &b) <= 0;
+}
+
+QString RegionEditSession::paramKey(Kind kind) {
+    return kind == Kind::Clutter ? QStringLiteral("clutterFile") : QStringLiteral("maskFile");
+}
+
+QString RegionEditSession::fileSuffix(Kind kind) {
+    return kind == Kind::Clutter ? QStringLiteral(".clutter.hobj") : QStringLiteral(".mask.hobj");
+}
+
+QString RegionEditSession::title(Kind kind) {
+    return kind == Kind::Clutter ? QStringLiteral("负区域编辑") : QStringLiteral("掩模编辑");
+}
+
+QString RegionEditSession::fillColor(Kind kind) {
+    // 20260907 ZJH 带 alpha 的 HALCON 颜色串（'#rrggbbaa'，见 HalconView::setEditRegion 注释）：掩模用暖黄，
+    // 负区域用警示红——两者语义相反（掩模=参与，负区域=排斥），配色也不该撞在一起
+    return kind == Kind::Clutter ? QStringLiteral("#ff3b3080") : QStringLiteral("#ffd60080");
+}
+
+bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap& roi, HalconCpp::HRegion* pOut, QString* pErr) {
+    try {
+        if (strShape == QStringLiteral("rect1")) {
+            pOut->GenRectangle1(roi.value("r1").toDouble(), roi.value("c1").toDouble(), roi.value("r2").toDouble(), roi.value("c2").toDouble());
+            return true;
+        }
+        if (strShape == QStringLiteral("rect2")) {
+            pOut->GenRectangle2(roi.value("row").toDouble(), roi.value("col").toDouble(), roi.value("phi").toDouble(), roi.value("len1").toDouble(), roi.value("len2").toDouble());
+            return true;
+        }
+        if (strShape == QStringLiteral("circle")) {
+            pOut->GenCircle(roi.value("row").toDouble(), roi.value("col").toDouble(), roi.value("radius").toDouble());
+            return true;
+        }
+        if (strShape == QStringLiteral("polygon")) {
+            HalconCpp::HTuple htR, htC;
+            if (!polygonRoiToTuples(roi, &htR, &htC, pErr)) return false;
+            // 20260908 ZJH HALCON 交互式多边形 drawing object 回传的顶点数组可能是"闭合"的（首顶点在末尾又
+            // 重复一次）——GenRegionPolygonFilled 对闭合/不闭合两种输入算出来的区域完全相同（多边形本就首尾
+            // 相接），但留着重复点会让"这一笔画了几个顶点"这类计数多算一个。首尾坐标在 1e-9 内视为同一点时
+            // 丢掉末尾那个，不影响区域，只是让顶点数说实话
+            const Hlong nLen = htR.Length();   // 20260908 ZJH Hlong 是 HIntDef.h 里的全局 typedef，不在 HalconCpp 命名空间下（同 ViewGeometry.cpp 既有写法）
+            if (nLen >= 2) {
+                const double dR0 = htR[0].D(), dC0 = htC[0].D();
+                const double dRN = htR[nLen - 1].D(), dCN = htC[nLen - 1].D();
+                if (std::abs(dR0 - dRN) < 1e-9 && std::abs(dC0 - dCN) < 1e-9) {
+                    const HalconCpp::HTuple htLastIdx(nLen - 1);
+                    htR = htR.TupleRemove(htLastIdx);
+                    htC = htC.TupleRemove(htLastIdx);
+                }
+            }
+            pOut->GenRegionPolygonFilled(htR, htC);
+            return true;
+        }
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        return false;
+    }
+    if (pErr) *pErr = QStringLiteral("未知图形：%1").arg(strShape);
+    return false;
+}
+
+}

@@ -1,11 +1,13 @@
 // 20260907 ZJH SM P2：区域编辑的纯逻辑——多边形 ROI 换算（Task 6）与累加会话状态机（Task 8）。界面本体无法在 QCoreApplication 下构造，走人工验收
 #include <doctest/doctest.h>
+#include "RegionEditSession.h"
 #include "ViewGeometry.h"
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
 using namespace quartz::ui;
 using namespace HalconCpp;
+namespace { Hlong areaOf(const HRegion& r) { double a = 0, b = 0; return r.AreaCenter(&a, &b); } }   // 20260908 ZJH SM Task 8：会话/图形换算两个用例共用的取面积辅助函数
 TEST_CASE("多边形 ROI: 正多边形生成 → HTuple → 回 map 恒等；少于 3 点拒绝") {
     const QVariantMap sq = regularPolygonRoi(4, 100.0, 100.0, 50.0);
     const QVariantList rows = sq.value("rows").toList(), cols = sq.value("cols").toList();
@@ -38,4 +40,40 @@ TEST_CASE("多边形 ROI: 正多边形生成 → HTuple → 回 map 恒等；少
     const QVariantMap clamped = regularPolygonRoi(2, 0.0, 0.0, 10.0);
     CHECK(clamped.value("rows").toList().size() == 3);
     CHECK(clamped.value("cols").toList().size() == 3);
+}
+// 20260908 ZJH SM Task 8：RegionEditSession 会话状态机——加/撤销/清空的累计面积精确；初始区域参与累计但清空一并清掉
+TEST_CASE("区域会话: 加/撤销/清空的累计面积精确；初始区域参与累计但清空一并清掉") {
+    RegionEditSession s;
+    CHECK_FALSE(s.active());
+    HRegion init; init.GenRectangle1(0.0, 0.0, 4.0, 9.0);   // 50 px
+    s.begin(RegionEditSession::Kind::Mask, "工位1", "形状匹配", init, true);
+    CHECK(s.active());
+    CHECK(areaOf(s.accumulated()) == 50);
+    HRegion a; a.GenRectangle1(20.0, 20.0, 29.0, 29.0);    // 100 px
+    HRegion b; b.GenRectangle1(40.0, 40.0, 49.0, 49.0);    // 100 px，与 a 不交
+    s.add(a); CHECK(areaOf(s.accumulated()) == 150); CHECK(s.shapeCount() == 1);
+    s.add(b); CHECK(areaOf(s.accumulated()) == 250);
+    CHECK(s.undo()); CHECK(areaOf(s.accumulated()) == 150);
+    CHECK(s.undo()); CHECK(areaOf(s.accumulated()) == 50);
+    CHECK_FALSE(s.undo());                                 // 初始区域不是「一笔」，撤不掉
+    s.add(a); s.clear();
+    CHECK(s.empty()); CHECK(areaOf(s.accumulated()) == 0); CHECK(s.shapeCount() == 0);
+    s.end(); CHECK_FALSE(s.active());
+    CHECK(RegionEditSession::paramKey(RegionEditSession::Kind::Clutter) == "clutterFile");
+    CHECK(RegionEditSession::fileSuffix(RegionEditSession::Kind::Mask) == ".mask.hobj");
+}
+// 20260908 ZJH SM Task 8：四种图形（rect1/rect2/circle/polygon）→ HRegion 换算，未知形状拒绝
+TEST_CASE("区域会话: 四种图形转区域面积精确") {
+    HRegion r; QString strErr;
+    REQUIRE(RegionEditSession::shapeToRegion("rect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 9.0}, {"c2", 9.0}}, &r, &strErr));
+    CHECK(areaOf(r) == 100);
+    REQUIRE(RegionEditSession::shapeToRegion("rect2", QVariantMap{{"row", 50.0}, {"col", 50.0}, {"phi", 0.0}, {"len1", 4.5}, {"len2", 4.5}}, &r, &strErr));
+    HRegion ref2; ref2.GenRectangle2(50.0, 50.0, 0.0, 4.5, 4.5);
+    CHECK(areaOf(r) == areaOf(ref2));
+    REQUIRE(RegionEditSession::shapeToRegion("circle", QVariantMap{{"row", 50.0}, {"col", 50.0}, {"radius", 10.0}}, &r, &strErr));
+    HRegion refC; refC.GenCircle(50.0, 50.0, 10.0);
+    CHECK(areaOf(r) == areaOf(refC));
+    REQUIRE(RegionEditSession::shapeToRegion("polygon", QVariantMap{{"rows", QVariantList{0.0, 0.0, 9.0, 9.0}}, {"cols", QVariantList{0.0, 9.0, 9.0, 0.0}}}, &r, &strErr));
+    CHECK(areaOf(r) == 100);
+    CHECK_FALSE(RegionEditSession::shapeToRegion("hexagon", QVariantMap{}, &r, &strErr));
 }

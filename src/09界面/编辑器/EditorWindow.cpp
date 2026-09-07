@@ -5,6 +5,7 @@
 #include "HalconView.h"
 #include "Logger.h"
 #include "Paths.h"
+#include "PathExpand.h"   // 20260907 ZJH SM Task 8：abi::resolveRecipePath——现有区域文件/参考图都存相对路径
 #include "PreviewStrip.h"
 #include "PropertyPanel.h"
 #include "Theme.h"
@@ -12,11 +13,13 @@
 #include "TriggerModeText.h"
 
 #include <QCloseEvent>
+#include <QFile>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>   // 20260907 ZJH SM Task 8：onRegionNewShape 用 std::min 算初始候选图形半径
 
 namespace quartz::ui {
 
@@ -126,6 +129,15 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
 
     connect(m_pPreview->view(), &HalconView::roiEdited,        this, &EditorWindow::onRoiEdited);
     connect(m_pPreview->view(), &HalconView::roiEditCancelled, this, &EditorWindow::onRoiEditCancelled);
+
+    // 20260907 ZJH SM Task 8：区域编辑条六个动作按钮——掩模/负区域编辑会话（onPropButton 的 editMask/editClutter
+    // 分支进入）由这六个槽驱动 m_session + HalconView 的交互式绘制，会话未激活时六个槽各自顶部短路
+    connect(m_pPreview, &PreviewStrip::regionNewShape, this, &EditorWindow::onRegionNewShape);
+    connect(m_pPreview, &PreviewStrip::regionAdd,       this, &EditorWindow::onRegionAdd);
+    connect(m_pPreview, &PreviewStrip::regionUndo,      this, &EditorWindow::onRegionUndo);
+    connect(m_pPreview, &PreviewStrip::regionClear,     this, &EditorWindow::onRegionClear);
+    connect(m_pPreview, &PreviewStrip::regionFinish,    this, &EditorWindow::onRegionFinish);
+    connect(m_pPreview, &PreviewStrip::regionCancel,    this, &EditorWindow::onRegionCancel);
 
     // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
     // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
@@ -617,6 +629,17 @@ void EditorWindow::unfreezeAfterRoi() {
 }
 
 void EditorWindow::onRoiEdited(const QVariantMap& roi) {
+    if (m_session.active()) {
+        // 20260907 ZJH 会话期的「确定」是「加入一笔」，不是提交 ROI 参数：转区域并入累计，界面留在会话里。
+        // 必须在最上面短路——下面的 m_strRoiKey/finishRoiUi 那一套是给 PropertyPanel 的「在图上编辑」用的，
+        // 会话期 m_strRoiKey 本就是空的（beginRegionSession 不碰它），走下去会撞上"没有记录在案的编辑目标"分支
+        HalconCpp::HRegion shape; QString strErr;
+        if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &shape, &strErr)) { m_pToolBar->setHint(QStringLiteral("图形无效：%1").arg(strErr), true); return; }
+        m_session.add(shape);
+        refreshRegionOverlay();
+        m_pPreview->setRegionInfo(QStringLiteral("已加入 %1 笔").arg(m_session.shapeCount()));
+        return;
+    }
     // 20260904 ZJH HalconView::roiEdited：用户点了「确定」按钮触发 endRoiEdit(true)。走与手改数值同一条提交
     // 通路——PropertyPanel::applyRoi 内部转 commitFromEditor → PropertyModel::commit → Solution::setParam，
     // 钳制、拒绝、回显都在那一条线上，这里不重复处理
@@ -651,6 +674,10 @@ void EditorWindow::onRoiEdited(const QVariantMap& roi) {
 }
 
 void EditorWindow::onRoiEditCancelled() {
+    // 20260907 ZJH 会话（或检视）期间丢弃这一笔（onRegionNewShape 重开一笔前先 endRoiEdit(false)、onRegionFinish
+    // 收尾前也会走一次）不等于退出会话——那只是"这一笔没加入"，m_session 本身、静态底图、区域编辑条都还在，
+    // 什么都不用做。真正退出会话走 onRegionCancel/onRegionFinish → endRegionSession，不经过这里
+    if (m_session.active() || m_bInspecting) return;
     // 20260904 ZJH HalconView::roiEditCancelled：用户点了「取消」触发 endRoiEdit(false)；也可能是 beginRoiEdit
     // 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）时同步发出，或下一次 beginRoiEdit 顶部"先取消
     // 上一个"时发出。三种情况都只需要清掉三元组并把界面复原，不需要弹框——beginRoiEdit 内部已经用
@@ -669,7 +696,9 @@ void EditorWindow::onFreezeToggled(bool bFrozen) {
     // freezeToggled 是公开信号，将来别的代码路径（脚本、快捷键、别处的同步逻辑）也可能驱动它，真让它换了帧，
     // 正在拖的 ROI 手柄底下的底图就换了，框会落在另一张图上。回弹是同步的（这一句与按钮内部的
     // setFrozen(false) 之间没有事件循环轮次），画面不会真的闪出下一帧
-    if (!m_pPreview->view()->roiEditing()) return;
+    // 20260907 ZJH SM Task 8：会话/检视期间画面本就是静态底图（beginStaticImage），冻结键这时理论上已被
+    // enterRoiUi 经 setFreezeEnabled 禁用，这里补上同款兜底——三个条件任一为真都说明"画面此刻不该被换"
+    if (!m_pPreview->view()->roiEditing() && !m_session.active() && !m_bInspecting) return;
     if (bFrozen) return;   // 编辑期把画面冻得更死没有害处，只拦解冻方向
     m_pPreview->setFrozen(true);
     m_pToolBar->setHint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再解冻画面"), true);
@@ -682,6 +711,11 @@ void EditorWindow::onFreezeToggled(bool bFrozen) {
 void EditorWindow::onPropButton(const QString& strKey) {
     // 20260904 ZJH PropertyPanel::buttonPressed：目前唯一的 Button 类型参数是形状匹配的「训练」（key=="train"）。
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
+    // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
+    // 「检视」交给 Task 9 的 beginInspect（本任务只占位返回 false，不弹任何提示）
+    if (strKey == QStringLiteral("editMask")) { beginRegionSession(RegionEditSession::Kind::Mask); return; }
+    if (strKey == QStringLiteral("editClutter")) { beginRegionSession(RegionEditSession::Kind::Clutter); return; }
+    if (strKey == QStringLiteral("inspect")) { beginInspect(); return; }
     if (strKey != QStringLiteral("train")) return;
     QString strErr;
     QString strRefPath;
@@ -751,9 +785,24 @@ bool EditorWindow::trainCurrentNode(QString* pErr, QString* pRefPath) {
         return false;
     }
 
-    // 20260904 ZJH 旧值取"这个节点当前生效的 trainRequest"，缺省 0。PropertyPanel 的公开接口没有把内部
-    // PropertyModel 的取值能力转出来给外部查，这里等价地直接读同一份 m_solution 数据（PropertyModel::reload
-    // 读的也是 pNode->params.value(key)），不是新开一条通路
+    // 20260907 ZJH SM Task 8：读旧计数 +1 提交这一段抽成 bumpTrainRequest——区域会话「完成」（onRegionFinish）
+    // 写完 .hobj/setParam 之后也要提交同一个 trainRequest 计数，让形状匹配的 applyParams 按新的掩模/负区域重建模型
+    if (!bumpTrainRequest(strStation, strNode, pErr)) return false;
+
+    // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
+    // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
+    m_pProps->refresh();
+    // 20260904 ZJH 把写出去的那张参考图的绝对路径回传给调用方，弹框里点名到文件，用户不用去文件管理器里翻
+    if (pRefPath) *pRefPath = strFullPath;
+    m_pToolBar->setHint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
+    return true;
+}
+
+bool EditorWindow::bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr) {
+    // 20260907 ZJH SM Task 8：从 trainCurrentNode 抽出（原 :754-772），逐字未改——旧值取"这个节点当前生效的
+    // trainRequest"，缺省 0。PropertyPanel 的公开接口没有把内部 PropertyModel 的取值能力转出来给外部查，
+    // 这里等价地直接读同一份 m_solution 数据（PropertyModel::reload 读的也是 pNode->params.value(key)），
+    // 不是新开一条通路
     qint64 nOldTrainRequest = 0;
     if (const vision::StationDef* pStation = m_solution.station(strStation)) {
         if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
@@ -765,19 +814,194 @@ bool EditorWindow::trainCurrentNode(QString* pErr, QString* pRefPath) {
     QStringList lstFixes2;
     if (!m_solution.setParam(strStation, strNode, QStringLiteral("trainRequest"), nOldTrainRequest + 1, m_registry, &strErr2, &lstFixes2)) {
         // 20260904 ZJH 形状匹配的 applyParams 恰好在 trainRequest 这一次才真正建模（create_shape_model）；这里
-        // 失败意味着 refImage 已经落进方案但模型没建出来——不是"什么都没发生"，是"半成功"，错误文本原样透传，
-        // 让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
+        // 失败意味着 refImage/掩模/负区域已经落进方案但模型没建出来——不是"什么都没发生"，是"半成功"，错误文本
+        // 原样透传，让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
         if (pErr) *pErr = QStringLiteral("提交训练计数失败（建模未执行）：%1").arg(strErr2);
         return false;
     }
-
-    // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
-    // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
-    m_pProps->refresh();
-    // 20260904 ZJH 把写出去的那张参考图的绝对路径回传给调用方，弹框里点名到文件，用户不用去文件管理器里翻
-    if (pRefPath) *pRefPath = strFullPath;
-    m_pToolBar->setHint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
     return true;
+}
+
+QString EditorWindow::nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const {
+    // 20260908 ZJH 与 trainCurrentNode（现 bumpTrainRequest）读 trainRequest 同一条路径：直接读方案里该节点的
+    // 参数表，缺省空串——本函数只读不校验，调用方（beginRegionSession 找现有区域文件、loadRefImage 找参考图）
+    // 各自决定"读到空串"该怎么办
+    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+        if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
+            return pNode->params.value(strKey).toString();
+        }
+    }
+    return QString();
+}
+
+bool EditorWindow::loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const {
+    // 20260908 ZJH 区域会话必须在已有参考图上画掩模/负区域——没训练过（refImage 从没写过）就没有底图可画，
+    // 礼貌拒绝而不是拿一张空图硬开会话。resolveRecipePath 把方案里存的相对路径换成磁盘上的绝对路径
+    // （trainCurrentNode 写 refImage 时存的正是相对 recipes 的那种路径）
+    const QString strPath = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("refImage")));
+    if (strPath.isEmpty() || !QFile::exists(strPath)) {
+        if (pErr) *pErr = QStringLiteral("参考图不存在：%1").arg(strPath.isEmpty() ? QStringLiteral("(refImage 为空)") : strPath);
+        return false;
+    }
+    try {
+        pOut->ReadImage(strPath.toStdString().c_str());
+        // 20260908 ZJH 训练用的参考图统一是灰度（trainCurrentNode 写的是相机原始帧，可能是彩色）；HalconView
+        // 的静态图与 setEditRegion 叠加对通道数没有要求，这里转灰度只是让会话底图与训练时实际喂给
+        // create_shape_model 的那张图保持同一种表示，不是强制要求
+        if (pOut->CountChannels() > 1) *pOut = pOut->Rgb1ToGray();
+        return true;
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        return false;
+    }
+}
+
+// ============================================================================
+// 掩模/负区域编辑会话（SM Task 8）：PreviewStrip 的区域编辑条驱动 RegionEditSession 这个纯状态机，
+// 「完成」把累计区域写成 .hobj、setParam 进方案、bumpTrainRequest 提交重训。会话期界面复用 ROI 编辑那一套
+// enterRoiUi/finishRoiUi（同样要冻结画面、锁画布选中、禁工位下拉），额外多了 HalconView 的静态底图 + 编辑区域叠加
+// ============================================================================
+
+bool EditorWindow::beginRegionSession(RegionEditSession::Kind kind) {
+    const QString strStation = m_pProps->station(), strNode = m_pProps->node();
+    QString strErr;
+    if (!loadRefImage(strStation, strNode, &m_hoSessionRef, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("请先点「训练」保存参考图（%1）").arg(strErr));
+        return false;
+    }
+    HalconCpp::HRegion init;
+    bool bHasInit = false;
+    const QString strExisting = abi::resolveRecipePath(nodeParam(strStation, strNode, RegionEditSession::paramKey(kind)));
+    if (!strExisting.isEmpty() && QFile::exists(strExisting)) {
+        try {
+            init.ReadRegion(strExisting.toStdString().c_str());
+            bHasInit = true;
+        } catch (HalconCpp::HException& e) {
+            // 20260908 ZJH 读失败（文件损坏/格式不对）不阻断会话——按空白开始，用户仍能重新画一遍；只记一条
+            // 日志，不弹框打断，弹框会让用户以为"打不开就没法编辑了"
+            QZ_LOGW("EditorWindow", QStringLiteral("读现有区域失败，按空白开始：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
+    }
+    m_session.begin(kind, strStation, strNode, init, bHasInit);
+    m_strRoiStation = strStation;
+    m_strRoiNode = strNode;   // 20260908 ZJH 与 ROI 编辑同款钉住（终审 C3）：finishRoiUi/onFreezeToggled 等兜底路径认这两个字段
+    m_pPreview->view()->beginStaticImage(m_hoSessionRef);
+    enterRoiUi();
+    m_pPreview->setRoiButtonsVisible(false);   // 20260907 ZJH 区域会话用区域编辑条自己的按钮组，不是 ROI 的确定/取消
+    m_pPreview->setRegionBarMode(PreviewStrip::RegionBarMode::Edit, RegionEditSession::title(kind));
+    m_pPreview->setRegionInfo(bHasInit ? QStringLiteral("已载入现有区域，可继续追加") : QStringLiteral("选形状 → 新图形 → 拖好 → 加入"));
+    refreshRegionOverlay();
+    return true;
+}
+
+void EditorWindow::refreshRegionOverlay() {
+    if (m_session.empty()) m_pPreview->view()->clearEditRegion();
+    else m_pPreview->view()->setEditRegion(m_session.accumulated(), RegionEditSession::fillColor(m_session.kind()));
+}
+
+void EditorWindow::onRegionNewShape() {
+    if (!m_session.active()) return;
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);   // 上一笔没加入就丢掉
+    m_strSessionShape = m_pPreview->regionShape();
+    double dH = 100, dW = 100;
+    try {
+        dH = static_cast<double>(m_hoSessionRef.Height().L());
+        dW = static_cast<double>(m_hoSessionRef.Width().L());
+    } catch (HalconCpp::HException&) {
+        // 20260908 ZJH 会话底图理论上一定有效（beginRegionSession 已经 loadRefImage 成功才走到这里）；万一
+        // Height()/Width() 仍然抛出，退到 100×100 的缺省画布尺寸算候选图形的初始位置，不让整个「新图形」失败
+    }
+    const double dCr = dH / 2, dCc = dW / 2, dR = std::min(dH, dW) / 4;
+    QVariantMap init;
+    if (m_strSessionShape == QStringLiteral("rect1")) init = {{"r1", dCr - dR}, {"c1", dCc - dR}, {"r2", dCr + dR}, {"c2", dCc + dR}};
+    else if (m_strSessionShape == QStringLiteral("rect2")) init = {{"row", dCr}, {"col", dCc}, {"phi", 0.0}, {"len1", dR}, {"len2", dR / 2}};
+    else if (m_strSessionShape == QStringLiteral("circle")) init = {{"row", dCr}, {"col", dCc}, {"radius", dR}};
+    else init = regularPolygonRoi(m_pPreview->regionVertexCount(), dCr, dCc, dR);
+    m_pPreview->view()->beginRoiEdit(m_strSessionShape, init);
+    if (!m_pPreview->view()->roiEditing()) m_pToolBar->setHint(QStringLiteral("画不出图形（看日志）"), true);
+}
+
+void EditorWindow::onRegionAdd() {
+    if (!m_session.active()) return;
+    if (!m_pPreview->view()->roiEditing()) { m_pToolBar->setHint(QStringLiteral("先点「新图形」在图上画一笔"), true); return; }
+    m_pPreview->view()->endRoiEdit(true);   // → roiEdited → onRoiEdited 顶部的会话分支负责真正加入
+}
+
+void EditorWindow::onRegionUndo() {
+    if (!m_session.active()) return;
+    if (!m_session.undo()) m_pToolBar->setHint(QStringLiteral("没有可撤销的图形"), true);
+    refreshRegionOverlay();
+}
+
+void EditorWindow::onRegionClear() {
+    if (!m_session.active()) return;
+    m_session.clear();
+    refreshRegionOverlay();
+}
+
+void EditorWindow::onRegionFinish() {
+    if (!m_session.active()) return;
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);   // 没加入的那一笔画好但没点「加入」，「完成」时一并丢弃
+    const QString strStation = m_session.station(), strNode = m_session.node();
+    const RegionEditSession::Kind kind = m_session.kind();
+    const QString strRel = QStringLiteral("assets/%1/%2%3").arg(strStation, strNode, RegionEditSession::fileSuffix(kind));
+    const QString strFull = foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QString strErr;
+    QStringList lstFixes;   // 20260908 ZJH 与 trainCurrentNode/bumpTrainRequest 同款：setParam 第 7 参是 QStringList*，传局部变量的地址，不传 nullptr
+    if (m_session.empty()) {
+        // 20260907 ZJH 空区域「完成」= 取消掩模/负区域：删文件、键置空，算子按"没有"重训——不是报错，是用户
+        // 明确表达"我不要这个区域了"（清空到底再点完成）
+        QFile::remove(strFull);
+        if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), QString(), m_registry, &strErr, &lstFixes)) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+            return;
+        }
+    } else {
+        if (!foundation::Paths::ensureDir(foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation, &strErr)) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+            return;
+        }
+        try {
+            m_session.accumulated().WriteRegion(strFull.toStdString().c_str());
+        } catch (HalconCpp::HException& e) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            return;
+        }
+        if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), strRel, m_registry, &strErr, &lstFixes)) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+            return;
+        }
+    }
+    // 20260907 ZJH 与训练链同一个约定（终审 I1）：setParam 成功只代表"参数进了方案"，真正的 create_shape_model
+    // 在工位线程的 applyParams 里异步执行，这里只提交计数、不等结果——bumpTrainRequest 失败是"半成功"（区域文件
+    // /参数已经落盘），提示但不回滚，用户可以再点一次「完成」重试（此时 m_session 已经是空的，会走"取消"分支）
+    if (!bumpTrainRequest(strStation, strNode, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+    }
+    endRegionSession();
+    m_pProps->refresh();
+    m_pToolBar->setHint(QStringLiteral("已保存%1并提交重训 %2/%3").arg(RegionEditSession::title(kind).left(2), strStation, strNode), false);
+}
+
+void EditorWindow::onRegionCancel() {
+    // 20260907 ZJH 一个按钮两种文案：区域编辑条 Edit 模式下是「取消」，Inspect 模式下是「关闭」（PreviewStrip
+    // 内部按 RegionBarMode 决定文案），两者发的都是同一个 regionCancel 信号——按"当前哪种模式在跑"分派
+    if (m_bInspecting) { endInspect(); return; }
+    if (m_session.active()) endRegionSession();
+}
+
+void EditorWindow::endRegionSession() {
+    // 20260907 ZJH beginRegionSession 每一步的逆操作，成对出现：ROI 编辑（若还开着）→ 会话状态 → 编辑区域叠加 →
+    // 静态底图 → 区域编辑条 → ROI 三元组钉住 → enterRoiUi 的界面收放。finishRoiUi 排最后：它内部会把
+    // m_bRoiUiActive 判断过一遍再决定要不要真的做那几步"成对"还原，前面几步谁先谁后不影响它
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+    m_session.end();
+    m_pPreview->view()->clearEditRegion();
+    m_pPreview->view()->endStaticImage();
+    m_pPreview->setRegionBarMode(PreviewStrip::RegionBarMode::Hidden, QString());
+    m_strRoiStation.clear();
+    m_strRoiNode.clear();
+    finishRoiUi();
 }
 
 // ============================================================================
