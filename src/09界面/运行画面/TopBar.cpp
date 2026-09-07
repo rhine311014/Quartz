@@ -222,8 +222,9 @@ void TopBar::refreshThemeGlyph() {
 }
 
 void TopBar::refreshViewModeStyle() {
-    // 20260907 ZJH 两段谁选中就给谁 QSS 的 [primary="true"]（Theme.cpp buildStyleSheet 新增的规则，同
-    // EditorToolBar::setApplyPending 的既有 unpolish/polish 手法）：QPushButton:checked 已经会把底色变成
+    // 20260907 ZJH 评审修复轮 1 M6 订正出处：[primary="true"] 是 U1-b Task 4 已有的 QSS 规则（Theme.cpp
+    // buildStyleSheet，EditorToolBar「应用到运行」高亮态引入），本任务只是复用，不是新增。两段谁选中就给
+    // 谁这个属性（同 EditorToolBar::setApplyPending 的既有 unpolish/polish 手法）：QPushButton:checked 已经会把底色变成
     // colorPrimary，但文字色不会跟着变，浅色主题下 colorText（给中性面板底设计的）压在 colorPrimary 这种
     // 饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent。未选中段显式 primary=false，防止
     // 上一次选中时设的属性残留（QSS 属性选择器不会因为按钮变回未选中就自动清掉本类自己 setProperty 的值）

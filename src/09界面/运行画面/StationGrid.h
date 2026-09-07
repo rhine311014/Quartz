@@ -24,7 +24,12 @@ public:
     explicit StationGrid(QWidget* pParent = nullptr);
 
     // 20260907 ZJH 重建全部格子：qDeleteAll 旧格、按 gridShape(lstStations.size()) 排入 QGridLayout；
-    // 两表长度不一致时取较短者为界（防御性处理，不整段拒绝）；超过 9 个只铺前 9 个并 emit overflow 一次
+    // 两表长度不一致时取较短者为界（防御性处理，不整段拒绝）；超过 9 个只铺前 9 个并 emit overflow 一次；
+    // 重复工位名只留第一个，后面的跳过并记警告日志（评审修复轮 1 M1）。
+    // 20260907 ZJH 评审修复轮 1 M4 补两条契约：① 调用后，此前 view(name) 拿到的所有指针立即失效——旧
+    // StationTile/HalconView 已随 qDeleteAll 销毁，继续持有旧指针解引用是未定义行为；② selected() 会被
+    // 清空（旧选中工位名可能已不在新表里），需要保留选中状态的调用方必须在 setStations 之后自己重新调
+    // setSelected，本类不会替调用方"记住"上一轮选的是谁
     void setStations(const QStringList& lstStations, const QStringList& lstTriggerText);
     void showRecord(const QString& strStation, const RecordView& v);           // 喂对应格；未知工位静默忽略
     void setVerdict(const QString& strStation, VerdictBlock::Verdict verdict);

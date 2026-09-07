@@ -16,39 +16,46 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     // 自己的高度与下方留边（下面 setContentsMargins）给出，不靠布局间距凑
     auto* pOuter = new QVBoxLayout(this);
     pOuter->setSpacing(0);
-    // 20260907 ZJH 左/右/下各留 2px、顶部留 0——这一圈空隙就是 paintEvent 画选中外框的地方，HalconView 的
-    // 原生窗口只占布局分给它的矩形，物理上够不到这圈空隙，外框才不会被原生窗口的置顶合成盖住；顶部留 0 是
-    // 因为顶部条本身贴着整格的上边缘，不需要额外空隙（顶部条自己就是一块不透明内容，外框在顶部这一段
-    // 画不画都会被它盖住，见 paintEvent 注释）
-    pOuter->setContentsMargins(2, 0, 2, 2);
+    // 20260907 ZJH 评审修复轮 1 I2：四边都留 2px——这一圈空隙就是 paintEvent 画选中外框的地方，HalconView
+    // 的原生窗口只占布局分给它的矩形，物理上够不到这圈空隙，外框才不会被原生窗口的置顶合成盖住。原版顶部
+    // 留 0（理由是"顶部条本身贴着整格的上边缘，画不画都被它盖住"），但顶部条 m_pHeader 是精确 QWidget 实例
+    // （不是 StationTile 这种子类），会被全局 QSS 的 `QWidget { background-color: ... }` 规则自动置
+    // WA_StyledBackground 画一块不透明底（Qt 只对精确 QWidget 实例这么做，子类必须自己显式处理，见 Qt 文档
+    // WA_StyledBackground 说明）——顶部留 0 时这块不透明底会一路铺到最上边，把外框的顶边整条盖住（评审 I2）。
+    // 顶部也留 2px 后，m_pHeader 不再顶到最上边缘，外框四边都能露出来
+    pOuter->setContentsMargins(2, 2, 2, 2);
 
     // ---- 顶部条：22px，工位名·触发模式 / 弹簧 / 件号 / 迷你判定块 ----
-    auto* pHeader = new QWidget(this);
-    pHeader->setFixedHeight(22);
-    auto* pHeaderLay = new QHBoxLayout(pHeader);
+    m_pHeader = new QWidget(this);
+    m_pHeader->setFixedHeight(22);
+    auto* pHeaderLay = new QHBoxLayout(m_pHeader);
     pHeaderLay->setContentsMargins(6, 0, 6, 0);
     pHeaderLay->setSpacing(6);
 
-    m_pLblTitle = new QLabel(m_strStation, pHeader);
+    m_pLblTitle = new QLabel(m_strStation, m_pHeader);
     // 20260907 ZJH 强制 PlainText：站名/触发模式文本来自配方 JSON（不完全可控），同 TopBar 三处 chip 已踩过
     // 并修过的同一类坑（TopBar.cpp 构造函数注释）——恰好含 '<'/'>' 时不能被当成没写全的 HTML 标签
     m_pLblTitle->setTextFormat(Qt::PlainText);
     pHeaderLay->addWidget(m_pLblTitle, 0, Qt::AlignVCenter);
     pHeaderLay->addStretch(1);   // 20260907 ZJH 简报 Step 1：标题与件号/判定块之间唯一一处弹簧，标题贴左，其余两项贴右
 
-    m_pLblPartNo = new QLabel(QStringLiteral("—"), pHeader);
+    m_pLblPartNo = new QLabel(QStringLiteral("—"), m_pHeader);
     m_pLblPartNo->setTextFormat(Qt::PlainText);
     pHeaderLay->addWidget(m_pLblPartNo, 0, Qt::AlignVCenter);
 
-    m_pLblVerdict = new QLabel(pHeader);
+    m_pLblVerdict = new QLabel(m_pHeader);
     m_pLblVerdict->setFixedSize(40, 22);   // 20260907 ZJH 简报硬指标：40×22，正好吃满顶部条整个高度
     m_pLblVerdict->setAlignment(Qt::AlignCenter);
     pHeaderLay->addWidget(m_pLblVerdict, 0, Qt::AlignVCenter);
 
-    pOuter->addWidget(pHeader);
+    pOuter->addWidget(m_pHeader);
 
     // ---- HalconView：吃掉剩余全部空间 ----
     m_pView = new HalconView(this);
+    // 20260907 ZJH 评审修复轮 1 I4：HalconView 缺省继承整屏视图的最小尺寸（约 320×240），3×3 九格时
+    // QGridLayout 的 minimumSizeHint 会顶到约 810px 高，顶穿常见 900px 高的窗口（拖不动、挤出滚动条甚至
+    // 布局崩溃）。格子终究只是缩略预览，不需要整屏视图那个下限，收紧到一个"看得出内容大致形状"的最小值
+    m_pView->setMinimumSize(120, 90);
     pOuter->addWidget(m_pView, 1);
     // 20260907 ZJH 简报 Step 1：HalconView 会吃掉自己矩形内的鼠标事件（原生窗口，不走 Qt 的事件转发链），
     // 装 eventFilter 补一份点击/双击转发；eventFilter() 里恒 return false，不拦截它自己的拖拽/缩放/双击适配
@@ -87,14 +94,17 @@ void StationTile::setSelected(bool bSelected) {
 void StationTile::paintEvent(QPaintEvent*) {
     const ThemeTokens& t = Theme::instance().tokens();
     QPainter painter(this);
-    // 20260907 ZJH 先铺满面板底色：顶部条本身不画背景（普通 QWidget，没设 WA_StyledBackground），靠这一层
-    // 透出来；HalconView 四周的 2px 留边（构造函数 setContentsMargins）也要看到这层颜色，不能是默认透明/
-    // 父窗口背景
+    // 20260907 ZJH 评审修复轮 1 I2 订正：这里铺的 colorPanel 只覆盖 setContentsMargins 内缩出的那圈 2px
+    // 留边（HalconView 四周）——顶部条 m_pHeader 不靠这层"透出来"，它是精确 QWidget 实例，会被全局 QSS 的
+    // `QWidget { background-color: ... }` 规则自动置 WA_StyledBackground、自己画一块不透明底（Qt 只对精确
+    // QWidget 实例这么做，StationTile 这种子类不会，必须像这里一样自己显式 fillRect）；m_pHeader 真正的
+    // colorPanel 底色由 refreshHeaderColors() 里的局部 styleSheet 显式盖过去，见该方法实现处注释
     painter.fillRect(rect(), t.colorPanel);
 
-    // 20260907 ZJH 外框贴着整格边缘画：HalconView 因为顶部(0)+侧/下(2px) 的内缩，物理上不会占到这一圈像素，
-    // 原生窗口再怎么置顶合成也盖不到这里；顶部这一小段与顶部条重叠，会被顶部条的不透明内容盖住，视觉上
-    // 无影响（顶部条本身就贴着上边缘，边框在那一小段画不画都被盖住，只有侧/下三边真正可见）
+    // 20260907 ZJH 评审修复轮 1 I2：外框贴着整格边缘画，四边都留了 2px（构造函数 setContentsMargins），
+    // HalconView 与 m_pHeader 物理上都不会占到这一圈像素——HalconView 原生窗口再怎么置顶合成也盖不到这里，
+    // m_pHeader 也不再顶到最上边缘，四边外框现在都能完整露出来（I2 之前顶部留 0，顶边被 m_pHeader 的不透明
+    // 底整条盖住，只有侧/下三边可见）
     const qreal dPenW = m_bSelected ? 2.0 : 1.0;
     painter.setPen(QPen(m_bSelected ? t.colorSelected : t.colorBorder, dPenW));
     painter.setBrush(Qt::NoBrush);
@@ -126,6 +136,10 @@ bool StationTile::eventFilter(QObject* pObj, QEvent* pEvent) {
 
 void StationTile::refreshHeaderColors() {
     const ThemeTokens& t = Theme::instance().tokens();
+    // 20260907 ZJH 评审修复轮 1 I2：m_pHeader 是精确 QWidget 实例，会被全局 QSS 自动画一块不透明底（当时
+    // 解析出来实际是 colorBg，不是设计要的 colorPanel）——局部 styleSheet 对同名属性优先级高于 app 级样式表，
+    // 这里显式设 colorPanel 盖过去，即为"真正"的顶部条底色；随 Theme::changed 重设，深浅切换要跟着换
+    m_pHeader->setStyleSheet(QStringLiteral("background-color: %1;").arg(t.colorPanel.name()));
     // 20260907 ZJH 顶部条文字：主标题 colorText，件号是次要信息用 colorTextDim（简报原话"文字 colorText/次要 colorTextDim"）
     m_pLblTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorText.name()));
     m_pLblPartNo->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
@@ -134,23 +148,27 @@ void StationTile::refreshHeaderColors() {
 }
 
 void StationTile::refreshVerdictStyle() {
-    // 20260907 ZJH 简报之外的核实结论（VerdictBlock.h:14 的实际枚举是 Verdict{None,Ok,Ng}，没有 Idle 值）：
-    // None 显示「--」灰底 colorTextDim，Ok 绿 colorOk，Ng 红 colorNg，字统一 colorOnAccent——colorTextDim 在
-    // 这里被当成一块视觉上够"沉"的中性底色用，不是它平时"次要文字色"的常规用途，但 ThemeTokens 里没有专门
-    // 给这种小色块留的中性背景令牌，colorPanel 会跟顶部条底色融成一片、反而看不出这是一块独立徽标
+    // 20260907 ZJH 评审修复轮 1 I3 订正：原版 None 用 colorTextDim 底 + colorOnAccent（固定白）字，深色主题下
+    // 实测对比度约 2.5:1，不达标（colorTextDim 本是"次要文字"色阶，不够暗，压不住白字）。改按 VerdictBlock.cpp
+    // 对 None/Idle 的既有映射对齐：None 用 colorPanel 底 + colorText 字（本控件确认过 colorText 在 colorPanel
+    // 上对比度是够的——同一套底色，TopBar/PropertyPanel 等一票面板标题都是这么读的）。Ok/Ng 仍是 colorOk/
+    // colorNg 饱和色块，字保持 colorOnAccent（colorText 是给中性背景设计的，压在饱和色块上依旧不够，这条
+    // 判断不变）。I2 之后顶部条也是 colorPanel 底，None 态的判定块如果只填色不描边会跟顶部条融成一片、看不出
+    // 这是一块独立徽标，统一给三态都补一道 1px colorBorder 描边（Ok/Ng 本来就靠饱和色够显眼，多这一圈边框
+    // 不碍事，换来三态视觉语言一致，不必再分状态讨论要不要描边）
     const ThemeTokens& t = Theme::instance().tokens();
-    QColor colorBg;
+    QColor colorBg, colorText;
     QString strText;
     switch (m_verdict) {
-    case VerdictBlock::Verdict::Ok:   colorBg = t.colorOk;      strText = QStringLiteral("OK"); break;
-    case VerdictBlock::Verdict::Ng:   colorBg = t.colorNg;      strText = QStringLiteral("NG"); break;
+    case VerdictBlock::Verdict::Ok:   colorBg = t.colorOk;      colorText = t.colorOnAccent; strText = QStringLiteral("OK"); break;
+    case VerdictBlock::Verdict::Ng:   colorBg = t.colorNg;      colorText = t.colorOnAccent; strText = QStringLiteral("NG"); break;
     case VerdictBlock::Verdict::None:
-    default:                          colorBg = t.colorTextDim; strText = QStringLiteral("--"); break;
+    default:                          colorBg = t.colorPanel;   colorText = t.colorText;     strText = QStringLiteral("--"); break;
     }
     m_pLblVerdict->setText(strText);
     m_pLblVerdict->setStyleSheet(
-        QStringLiteral("background-color: %1; color: %2; border-radius: 3px;")
-            .arg(colorBg.name(), t.colorOnAccent.name()));
+        QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px;")
+            .arg(colorBg.name(), colorText.name(), t.colorBorder.name()));
 }
 
 }

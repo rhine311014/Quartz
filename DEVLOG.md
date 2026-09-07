@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 20:49 - 工位格评审修复轮1
+- **修改文件**: `src/09界面/运行画面/StationTile.h`, `src/09界面/运行画面/StationTile.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/运行画面/StationGrid.cpp`, `src/09界面/运行画面/TopBar.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 2 评审（0 Critical/4 Important/7 Minor）修复轮 1，本轮做 I1–I4 + M1/M2/M4/M6/M7，M3（隐藏格仍 redraw）/M5（下一帧暂无接收者）留 Task 3。I1 `StationGrid::applyZoomVisibility` 可见性判据（只看 `m_bZoomed`）与 stretch 判据（还判 `pSelected`）不一致，放大态无合法选中时格子集体隐藏，改共用 `bHideOthers` 一个判据兜底为"全显+等分"；I2 `StationTile` 顶部条 `pHeader` 是精确 `QWidget` 实例，被全局 QSS 自动置 `WA_StyledBackground` 画出不透明 `colorBg` 底、把选中外框顶边整条盖住（原注释"顶部条不画背景"与事实相反），改存成员 `m_pHeader` + `refreshHeaderColors()` 里显式 `setStyleSheet` 盖成 `colorPanel`，外层 `setContentsMargins` 四边统一改 2px 让外框四面闭合，订正相关注释；I3 `None` 判定块原 `colorTextDim` 底配 `colorOnAccent` 字对比度约 2.5:1 不达标，改按 `VerdictBlock.cpp` 既有映射用 `colorPanel` 底 + `colorText` 字，三态统一补 1px `colorBorder` 描边防止跟顶部条融成一片；I4 格内 `HalconView` 继承整屏视图 320×240 最小尺寸致 3×3 九格 `minimumSizeHint` 约 810 顶穿常见 900 高窗口，`setMinimumSize(120,90)` 收紧；M1 `setStations` 补重复工位名跳过（`QZ_LOGW` 记警告，先到先得）；M2 `indexOf` 返回 -1 时防御性退回等分；M4 头文件补 `view()`/`selected()` 在 `setStations` 后失效的契约注释；M6/M7 两处注释出处订正（`[primary]` 规则属 U1-b Task 4 既有、格间距 4 出自设计 §2.1）+ `StationGrid.cpp` 两处 `qsizetype→int` 显式 `static_cast`。一次性驱动程序（`.tmp_test/u1c-t2fix/`）16 项检查全过——放大态无选中兜底全显、补选后正常收窄、12 工位含 1 对同名去重后仅 8 格且 `overflow(12)` 仍恰发一次、9 工位 `minimumSizeHint` 高 378<800；截图人工核对外框四面闭合、`None` 徽标可读。全量 `213 passed + 1 skipped` 不变（含无头 `pass=20`），`cmake --build --preset debug` 零警告
+- **关联功能**: U1-c Task 2 修复轮 1
+
 ### 20:31 - SM Task 2 形状匹配参数补齐
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改

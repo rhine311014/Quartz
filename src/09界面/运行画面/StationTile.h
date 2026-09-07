@@ -43,6 +43,10 @@ private:
 
     QString  m_strStation;                    // 20260907 ZJH 构造后不再改变：一格终生对应同一个工位名，随信号一起吐给外层
     HalconView* m_pView       = nullptr;
+    // 20260907 ZJH 评审修复轮 1 I2：存成员而不是构造函数局部变量——refreshHeaderColors() 要在主题切换时
+    // 反复拿它设 styleSheet（见该方法实现处注释：精确 QWidget 实例会被全局 QSS 自动画不透明底，必须显式
+    // 用局部 styleSheet 的 colorPanel 盖掉，不能指望它是透明的）
+    QWidget*    m_pHeader     = nullptr;
     QLabel*     m_pLblTitle   = nullptr;       // 「工位名 · 触发模式」
     QLabel*     m_pLblPartNo  = nullptr;       // 件号，0 显示「—」
     QLabel*     m_pLblVerdict = nullptr;       // 迷你判定块 40×22，圆角 3
