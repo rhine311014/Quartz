@@ -1,13 +1,15 @@
 # HANDOFF - 会话遗留工作
 
 > 保存时间: 2026-09-07 10:55:26
-> 触发原因: U1-b 终审修复波完成 —— **U1-b 结项**（里程碑）
+> 触发原因: U1-c 开工（设计 + 计划已提交，T1 进行中），定期刷新
 
 ## 1. 当前任务主题
 U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
 - **U1-a 主题与运行画面：已结项。** 五任务（T1 `e876b0c`、T2 `6de399d`、T3 `5cf490b`、T4 `18decf4`+`c8697ea`、T5 `1ad3a04`）+ 整链 opus 终审 → 唯一一波修复 `6dd7f14`/`273039c` → 复审轮 1 仅 D10 阻塞 → 轮 2 `98cbeba` → 复审 Approved（零 C/I，两处测试注释笔误已在本次 HANDOFF 提交里顺手改掉）。验收记录 `docs/验收记录-U1a.md`（§4 终审节含两轮复审结论与分诊表；§5 人工验收 14 条 8 ✅/6 ☐；§6 遗留）。台账工作区已按流程删除。
 - **U1-b 流程编辑器：已结项。** 七个任务 + 整链 opus 终审（**可结项——修复后可，0 C / 5 I / 12 M**）→ 唯一一波修复 `f1919d4`（代码 + 用例 + 浅色截图重截）+ 本次文档提交。修复内容：F1 鬼影行（`DisplayThrottle::dropStation` + `main.cpp` 接线 + `RunWindow::onFlushed` 第二道闸）、F2 `RailBar::clearCurrentNode()`、I1 `openStation` ROI 期闸与空工位名短路、I2 `FlowCanvasModel::structureDirty()`（坐标-only 不停机重建，Ruling 20）、I3 组合根空容器启动守卫（Ruling 21）、I4 `FlowCanvas` 三处补 `viewport()->update()`、m2–m5 + 注释纪律 8 项、Ruling 23 浅色主题交替行底黑（`Theme.cpp` QSS 补 `alternate-background-color`）。分诊表与逐条修法见 `docs/验收记录-U1b.md` §4。计划 `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`（提交 `fd8907c` + 预检订正 `8c0693d`，7 任务；Global Constraints 已含 U1-a 终审五条硬性交接：参数编辑入口 / ROI 在图编辑 / 训练链 / 只读参数页签刷新 / 关窗自动存；文末已补执行后记）。台账 `.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`（Ruling 1–18 全部裁定完毕）。进度：T1 `Solution::replaceFlow` ✅ `fa398fd`（sonnet Approved）；T2 `FlowCanvasModel`+`colorOnAccent` ✅ `b1a85cb`（Approved）；T3 画布场景层 ✅ `492cab6`+`5116e6f`（首轮 opus 1C/4I/11M → 修复 → 复审 Approved，新 Minor 5 条）；T4 工具箱/顶栏/预览条 ✅ `735e47a`（Approved）；T5 `EditorWindow` 组装 ✅ `74b78fd`+`38bb622`（首轮 opus 0C/5I/5M）→ 修复轮 1 `cb1d9b6`（当前 HEAD，I1–I5+M1–M4 全落地，M5 记录不改）→ 复审 **Approved**（Ruling 18；新 Minor 6 条全部在终审修复波修掉）；T6 组合根接线 ✅ `91a8329`（Approved；跟进项 I1→终审修复波固定项 F1 **已修**，I2→T7 已用一次性驱动程序补上运行时验证，`paramCommitted → refreshParams` 证实生效）；T7 收尾 ✅ `a8538a8`+`9084202`（sonnet Approved，0C/0I/2M——验收记录 §2 两处转录精简，已在本次文档提交里按台账原文订正）；**终审修复波 ✅ `f1919d4` + 本次文档提交**。**下一步：U1-c 或 S2 真机验证**，见 §3/§5。
 - 用例 **203 跑 + 1 skip、2652 断言**，零警告；无头 `--frames 20 --fps 20` 仍 `pass=20`；GUI 冒烟 12 s 零 `[ERROR]`、无新 crash 目录。S2 真机验证仍待相机接回；S3 通信顺延。
+
+- **U1-c 多工位网格 + 实时/单帧步进：执行中。** 用户 13:40 决策：单帧 = 显示级逐帧步进、多工位 = 网格平铺；设计 `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（`70acdc7`），计划 `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`（`d4750b1`，五任务：T1 gridShape/StepGate 纯逻辑、T2 StationTile/StationGrid + 顶栏两段开关、T3 RunWindow 接入、T4 池块规则 +2N+1 与 `recipes/grid_demo.json`、T5 收尾）。台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md`（预检表 + Ruling 1–4）。**T1 进行中**（sonnet，BASE `d4750b1`）。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
@@ -49,6 +51,7 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`
 
 ## 5. 下次会话应该做什么 (关键!)
+0. **U1-c 执行中**：读 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md` 末尾 + `git log --oneline -5` 定位进度（有 `Task N: complete` 的不重派；最后一行 dispatched 而 git 里已有该任务提交 → 打包评审；否则重派，简报在台账目录）；五任务完成后 opus 整链终审 → 一波修复 → 定向复审 → `docs/验收记录-U1c.md` → 删工作区。
 1. `git log --oneline -5` 确认 HEAD（应为本次文档提交或其后；修复波代码提交是 `f1919d4`）。查 `.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md` 最后一行，确认终审修复波的**定向复审**结论是否已落盘。
 2. 若定向复审 Approved：删台账工作区 `rm -rf .superpowers/sdd/2026-09-06-quartz-u1b-editor/`，U1-b 全部收尾完成。若 Needs fixes：resume 原修复波代理串行修一轮，提交后再复审。
 3. 之后二选一——**(a) 派 U1-c**：先 brainstorming，范围从 §3「U1-c 候选清单」六组里挑（`PropertyPanel` 订阅 `Theme::changed` 是第一优先，工具箱 m1 与设计 §8 直接冲突也应尽早），产出设计 → 计划 → subagent-driven-development；**(b) 先做 S2 真机验证**（需用户先接回相机，见 §3 与 §6）。
