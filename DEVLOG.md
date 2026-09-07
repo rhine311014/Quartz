@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 19:17 - 网格排布与步进纯逻辑
+- **修改文件**: `src/09界面/运行画面/GridShape.h`, `src/09界面/运行画面/GridShape.cpp`, `src/09界面/运行画面/StepGate.h`, `src/09界面/运行画面/StepGate.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestGridShape.cpp`, `src/tests/TestStepGate.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: `gridShape(n)` 工位数→行列映射（0/1→1×1、2→1×2、3–4→2×2、5–6→2×3、>6 封顶 3×3）；`StepGate` 逐帧步进状态机（Live 全放行、Step 按 arm 放行恰一条、1 s 超时回退一次、切模式清 armed）；TDD 先跑失败用例（缺头文件 C1083）再实现转绿；全量 208 passed + 1 skipped（基线 203 + 本任务 5）
+- **关联功能**: U1-c Task 1
+
 ### 19:10 - U1-c 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`
 - **修改类型**: 新增

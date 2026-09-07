@@ -34,6 +34,12 @@ add_library(quartz_ui STATIC
     运行画面/StatusFooter.cpp
     # 20260907 ZJH U1-b Task 4：触发模式中文映射，从 RunWindow.cpp 抽成头文件，供运行画面与 U1-b 编辑器共用
     运行画面/TriggerModeText.h
+    # 20260907 ZJH U1-c Task 1：网格排布（工位数→行列）+ 逐帧步进状态机，两段纯 QtCore 逻辑，供 Task 2 网格控件
+    # 与 Task 3 RunWindow 接线消费
+    运行画面/GridShape.h
+    运行画面/GridShape.cpp
+    运行画面/StepGate.h
+    运行画面/StepGate.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
