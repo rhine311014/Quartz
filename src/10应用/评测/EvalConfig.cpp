@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 
 namespace quartz::app::eval {
 
@@ -61,11 +62,16 @@ bool EvalConfig::parse(const QJsonObject& o, const QString& strBaseDir, EvalConf
         cfg.lstEngines << s;
     }
     if (cfg.lstEngines.isEmpty()) { if (pErr) *pErr = QStringLiteral("engines 为空"); return false; }
+    // 20260908 ZJH 修复轮 1 Minor 14：case 名是 EvalRunner 落 CSV 文件名（<case>-<engine>.csv）的唯一键，
+    // 重名会导致后一个用例的 CSV 静默覆盖前一个——用集合记已见过的名字，第二次撞名直接拒绝整份配置
+    QSet<QString> setCaseNames;
     for (const QJsonValue& v : o.value("cases").toArray()) {
         const QJsonObject c = v.toObject();
         EvalCase ec;
         ec.strName = c.value("name").toString(); ec.strRef = c.value("ref").toString();
         if (ec.strName.isEmpty() || ec.strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("case 缺 name/ref"); return false; }
+        if (setCaseNames.contains(ec.strName)) { if (pErr) *pErr = QStringLiteral("case 名重复：%1").arg(ec.strName); return false; }
+        setCaseNames.insert(ec.strName);
         const QJsonArray roi = c.value("modelRoi").toArray();
         if (roi.size() != 4) { if (pErr) *pErr = QStringLiteral("case %1 缺 modelRoi [r1,c1,r2,c2]").arg(ec.strName); return false; }
         ec.dR1 = roi[0].toDouble(); ec.dC1 = roi[1].toDouble(); ec.dR2 = roi[2].toDouble(); ec.dC2 = roi[3].toDouble();

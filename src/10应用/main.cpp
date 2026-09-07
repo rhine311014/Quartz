@@ -96,10 +96,13 @@ int main(int argc, char* argv[]) {
     // 那份才认 Qt 的原生宽字符命令行，中文路径的 --root 不会被本机 ANSI 代码页毁掉
     // 20260907 ZJH SM Task 11：--eval 同 --headless 一样不起界面，两个开关各自独立扫描（不用 break 提前退出循环，
     // 否则 --eval 排在 --headless 之后的命令行会漏扫到）
+    // 20260908 ZJH 修复轮 1 Important 3：QCommandLineParser 认 "--eval=<file>" 这种等号写法（下面 parseCommandLine
+    // 用的就是它），但这里的早判扫描原来只匹配裸 "--eval"——等号写法会被漏判成"两个开关都没给"，直接落进 GUI 分支，
+    // 用户明明给了 --eval=xxx.json 却弹出界面。strncmp 补上 "--eval=" 前缀匹配（7 = strlen("--eval=")）
     bool bHeadless = false, bEval = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--headless") == 0) bHeadless = true;
-        if (std::strcmp(argv[i], "--eval") == 0) bEval = true;
+        if (std::strcmp(argv[i], "--eval") == 0 || std::strncmp(argv[i], "--eval=", 7) == 0) bEval = true;
     }
     if (bHeadless || bEval) {
         QCoreApplication app(argc, argv);
@@ -110,7 +113,9 @@ int main(int argc, char* argv[]) {
             // 20260907 ZJH 评测与无头一样不起界面；插件目录取自 --root（缺省 exe 目录），HALCON 自检与 GUI 路径一致
             quartz::foundation::Paths::setRoot(opt.strRoot);
             QString strErr;
-            if (!quartz::vision::HalconEngine::init(&strErr)) { out << "halcon init failed: " << strErr << "\n"; out.flush(); return 2; }
+            // 20260908 ZJH 修复轮 1 Minor 4 裁定：HALCON 自检失败是"根本跑不起来"的运行错误，退出码归 1；
+            // 2 专门留给"跑完了但门槛没过"，两者语义不同，不能共用同一个退出码
+            if (!quartz::vision::HalconEngine::init(&strErr)) { out << "halcon init failed: " << strErr << "\n"; out.flush(); return 1; }
             const int nCode = quartz::app::eval::EvalRunner::runFile(opt.strEvalConfig, out);
             out.flush();
             return nCode;

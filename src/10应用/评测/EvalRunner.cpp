@@ -27,7 +27,9 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
     // 20260907 ZJH 工作目录：通用引擎训练落盘的 .ref.png/.gshm/.contours.hobj/.model.json/.clutter.hobj 全放这里，
     // 与 CSV/summary 分开，避免评测产物和中间训练资产混在 outputDir 根目录里
     const QString strWork = cfg.strOutputDir + QStringLiteral("/work");
-    QDir().mkpath(strWork);
+    // 20260908 ZJH 修复轮 1 Minor 9：与上面 strOutputDir 同款检查——mkpath 失败（权限/磁盘满/路径含非法字符）
+    // 不该被无视，静默继续只会让后面每一次训练落盘都莫名其妙地失败，报错信息离真正原因隔了好几层
+    if (!QDir().mkpath(strWork)) { out << "cannot create " << strWork << "\n"; return 1; }
     QVector<EvalSummary> vecAll;
     QStringList lstGateLines;
     int nExit = 0;
@@ -46,14 +48,49 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
         const QVector<SynthSample> vecSynth = generateSamples(c.synth, dOriginRow, dOriginCol);
         const QStringList lstNatural = EvalConfig::expandGlobs(cfg.strImageRoot, c.lstNatural);
         const QStringList lstNeg     = EvalConfig::expandGlobs(cfg.strImageRoot, c.lstNegatives);
+        // 20260908 ZJH 修复轮 1 Important 1+2：合成图必须在用例级别只做一次、两条引擎共用同一批图——
+        // (a) HImage::AddNoiseWhite 用的是 HALCON 自己的全局 RNG，不受 EvalSynth::generateSamples 的 mt19937
+        // 种子控制；如果每条引擎各自调一次 applySample，同一个 SynthSample 在 classic/generic 两次调用会各自吐出
+        // 不同的噪声实现，下面"通用不劣于经典"的逐用例对比就不是同一批图上的公平比较，噪声差异会被误判成引擎优劣；
+        // (b) 原来 applySample 是自然/合成/负样本三类图里唯一没有 try/catch 包住的一条路径——退化缩放（dScale
+        // 采样到接近 0）等边界输入触发的 HException 会一路逃出 run()/runFile()/main()，让整个评测进程崩溃而不是
+        // 报一行错误后继续跑其余样本。这里一次性建好这一批图，每个样本各自 try/catch，失败的样本记一行日志后跳过
+        // （不进 vecSynthImg/vecSynthOk），两条引擎因此看到完全相同的一批合成图，nPositives 在 classic/generic
+        // 之间也保持一致（都是"总样本数 − 本用例合成失败数"，与哪条引擎无关）
+        QVector<HalconCpp::HImage> vecSynthImg;
+        QVector<const SynthSample*> vecSynthOk;
+        for (const SynthSample& s : vecSynth) {
+            try {
+                vecSynthImg << applySample(ref, s, c);
+                vecSynthOk << &s;
+            } catch (HalconCpp::HException& e) {
+                out << c.strName << ": synth " << s.nIndex << " 合成失败: " << e.ErrorMessage().Text() << "\n";
+            }
+        }
         QMap<QString, EvalSummary> mapByEngine;
         for (const QString& strEngine : cfg.lstEngines) {
             std::unique_ptr<IEvalEngine> pEngine = makeEngine(strEngine, registry, &strErr);
-            if (!pEngine) { out << strErr << "\n"; return 1; }
+            if (!pEngine) {
+                out << strErr << "\n";
+                // 20260908 ZJH 修复轮 1 Minor 8：generic 引擎创建失败最常见的原因是插件目录扫描没找到/指纹校验不通过，
+                // PluginHost::records() 才知道具体是哪个 DLL、被拒的原因；只打"没有 ShapeMatch 算子"一行，现场排查
+                // 时没有任何线索能往下查
+                if (strEngine == QStringLiteral("generic")) {
+                    for (const quartz::vision::PluginRecord& rec : host.records())
+                        if (!rec.bLoaded) out << "  plugin " << rec.strFile << ": " << rec.strReason << "\n";
+                }
+                return 1;
+            }
             QElapsedTimer t; t.start();
             if (!pEngine->train(ref, c, strWork, &strErr)) { out << c.strName << "/" << strEngine << ": train failed: " << strErr << "\n"; return 1; }
             out << c.strName << "/" << strEngine << ": trained in " << t.elapsed() << " ms\n";
             QVector<EvalRow> rows;
+            // 20260908 ZJH 修复轮 1 Minor 6/7：这一个 (case, engine) 组合里 find() 报错的次数；出错那一次的
+            // "耗时"多半是异常处理提前返回，不代表真实查找耗时，选择"最简单又一致"的处理方式——不计时（dTimeMs
+            // 保持 EvalRow 缺省值 0），而不是仍然记一个会污染 mean/P95 的数字；报错次数跑完这个引擎后追加一行
+            // 提示到 lstGateLines（纯信息性，不改变 nExit——find 报错已经通过 hit.bFound==false 计入检出率了，
+            // 门槛判定不需要重复反映一遍）
+            int nFindErrors = 0;
             // 20260907 ZJH 三类图（自然/合成/负样本）共用同一段“跑一张图、记一行”的逻辑，用 lambda 抽出来避免复制三遍；
             // pS 非空时把合成样本的解析真值一并填进这一行，供后续 summarize() 算位置/角度/缩放误差
             auto runOne = [&](const HalconCpp::HImage& img, const QString& strImage, const char* szKind, const SynthSample* pS) {
@@ -62,26 +99,31 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
                 if (pS) { r.dTruthRow = pS->dTruthRow; r.dTruthCol = pS->dTruthCol; r.dTruthAngle = pS->dRotDeg; r.dTruthScale = pS->dScale; }
                 EvalHit hit;
                 QElapsedTimer tf; tf.start();
-                if (!pEngine->find(img, &hit, &strErr)) out << "  find error on " << strImage << ": " << strErr << "\n";
-                r.dTimeMs = tf.nsecsElapsed() / 1e6;
+                const bool bOk = pEngine->find(img, &hit, &strErr);
+                if (!bOk) { out << "  find error on " << strImage << ": " << strErr << "\n"; ++nFindErrors; }
+                r.dTimeMs = bOk ? tf.nsecsElapsed() / 1e6 : 0.0;   // 20260908 ZJH Minor 6/7：出错的这一次不计时
                 r.bFound = hit.bFound; r.nCount = hit.nCount;
                 r.dRow = hit.dRow; r.dCol = hit.dCol; r.dAngle = hit.dAngleDeg;
                 r.dScaleRow = hit.dScaleRow; r.dScaleCol = hit.dScaleCol; r.dScore = hit.dScore; r.dClutter = hit.dClutter;
                 rows << r;
             };
-            for (const QString& f : lstNatural) {
-                HalconCpp::HImage img;
-                try { img.ReadImage((cfg.strImageRoot + QLatin1Char('/') + f).toStdString().c_str()); if (img.CountChannels() > 1) img = img.Rgb1ToGray(); }
-                catch (HalconCpp::HException&) { continue; }   // 20260907 ZJH 读不到就跳过这一张，不让一张坏图拖垮整份评测
-                runOne(img, f, "natural", nullptr);
-            }
-            for (const SynthSample& s : vecSynth) runOne(applySample(ref, s, c), QStringLiteral("synth-%1").arg(s.nIndex), "synthetic", &s);
-            for (const QString& f : lstNeg) {
-                HalconCpp::HImage img;
-                try { img.ReadImage((cfg.strImageRoot + QLatin1Char('/') + f).toStdString().c_str()); if (img.CountChannels() > 1) img = img.Rgb1ToGray(); }
-                catch (HalconCpp::HException&) { continue; }
-                runOne(img, f, "negative", nullptr);
-            }
+            // 20260908 ZJH 修复轮 1 Minor 10：自然图与负样本图除了 kind 标签外，读图→坏图跳过→记一行三步完全一样，
+            // 抽成一个 lambda 消掉重复；合成图已经在上面按用例统一建好（Important 1+2），这里直接迭代现成的图
+            auto runGroup = [&](const QStringList& lst, const char* szKind) {
+                for (const QString& f : lst) {
+                    HalconCpp::HImage img;
+                    try {
+                        img.ReadImage((cfg.strImageRoot + QLatin1Char('/') + f).toStdString().c_str());
+                        if (img.CountChannels() > 1) img = img.Rgb1ToGray();
+                    } catch (HalconCpp::HException&) { continue; }   // 20260907 ZJH 读不到就跳过这一张，不让一张坏图拖垮整份评测
+                    runOne(img, f, szKind, nullptr);
+                }
+            };
+            runGroup(lstNatural, "natural");
+            for (int i = 0; i < vecSynthImg.size(); ++i)
+                runOne(vecSynthImg[i], QStringLiteral("synth-%1").arg(vecSynthOk[i]->nIndex), "synthetic", vecSynthOk[i]);
+            runGroup(lstNeg, "negative");
+            if (nFindErrors > 0) lstGateLines << QStringLiteral("%1/%2: %3 次查找出错").arg(c.strName, strEngine).arg(nFindErrors);
             QFile fCsv(cfg.strOutputDir + QLatin1Char('/') + c.strName + QLatin1Char('-') + strEngine + QStringLiteral(".csv"));
             if (fCsv.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
                 QTextStream ts(&fCsv);

@@ -30,20 +30,43 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
     EvalCase c; c.strName = "part"; c.strRef = "ref.png"; c.dR1 = 60; c.dC1 = 60; c.dR2 = 140; c.dC2 = 160;
     c.params = {{"minScore", 0.5}}; c.lstNatural = {"ref.png"}; c.lstNegatives = {"neg/*.png"};
     c.synth.nCount = 6; c.synth.nSeed = 3; c.synth.dRotMin = -30; c.synth.dRotMax = 30; c.synth.dShiftMin = -15; c.synth.dShiftMax = 15; c.synth.dScaleMin = 1; c.synth.dScaleMax = 1;
-    cfg.vecCases << c;
+    // 20260908 ZJH 修复轮 1 Minor 11：第二个用例覆盖各向同性缩放路径（scaleMode=iso），两条引擎共用同一个合成零件
+    // 与参考图，只是 modelRoi/params/synth 谱不同——同一份配置里跑两个用例，顺带覆盖 Minor 14 的「case 名不重复」校验
+    EvalCase c2; c2.strName = "part-iso"; c2.strRef = "ref.png"; c2.dR1 = 60; c2.dC1 = 60; c2.dR2 = 140; c2.dC2 = 160;
+    c2.params = {{"minScore", 0.5}, {"scaleMode", "iso"}, {"isoScaleMin", 0.8}, {"isoScaleMax", 1.25}};
+    c2.lstNatural = {"ref.png"};
+    c2.synth.nCount = 4; c2.synth.nSeed = 5; c2.synth.dRotMin = -20; c2.synth.dRotMax = 20; c2.synth.dShiftMin = -10; c2.synth.dShiftMax = 10; c2.synth.dScaleMin = 0.9; c2.synth.dScaleMax = 1.1;
+    cfg.vecCases << c << c2;
     QString strLog; QTextStream out(&strLog);
     QVector<EvalSummary> vec;
     const int nExit = EvalRunner::run(cfg, QCoreApplication::applicationDirPath() + "/plugins/tools", out, &vec);
     INFO(strLog.toStdString());
     CHECK(nExit == 0);
-    REQUIRE(vec.size() == 2);
+    REQUIRE(vec.size() == 4);   // 2 用例 × 2 引擎
     for (const EvalSummary& s : vec) {
-        CHECK(s.nPositives == 7); CHECK(s.nFound == 7); CHECK(s.dDetectRate == doctest::Approx(1.0));
-        CHECK(s.nNegatives == 1); CHECK(s.nFalsePos == 0);
-        CHECK(s.dPosMax < 0.5);
-        CHECK(QFile::exists(strDir + "/out/part-" + s.strEngine + ".csv"));
+        if (s.strCase == "part") {
+            CHECK(s.nPositives == 7); CHECK(s.nFound == 7); CHECK(s.dDetectRate == doctest::Approx(1.0));
+            CHECK(s.nNegatives == 1); CHECK(s.nFalsePos == 0);
+            CHECK(s.dPosMax < 0.5);
+        } else {
+            REQUIRE(s.strCase == "part-iso");
+            CHECK(s.nPositives == 5); CHECK(s.nFound == 5); CHECK(s.dDetectRate == doctest::Approx(1.0));   // 1 自然 + 4 合成
+            CHECK(s.dPosMax < 0.8);
+        }
+        CHECK(QFile::exists(strDir + "/out/" + s.strCase + "-" + s.strEngine + ".csv"));
     }
     CHECK(QFile::exists(strDir + "/out/summary.md"));
     CHECK(QFile::exists(strDir + "/out/summary.json"));
+    // 20260908 ZJH 修复轮 1 Minor 11：门槛检查——把位置误差 3σ 门槛收紧到 0（不可能通过：任何非零的匹配误差都会
+    // 违反它），确认 generic 引擎门槛未过时退出码是 2 且 summary 仍然落盘（门槛判定不阻断报告输出）
+    EvalConfig cfgGate = cfg;
+    cfgGate.gates.bSet = true;
+    cfgGate.gates.dPosErr3SigmaMax = 0.0;
+    QString strLogGate; QTextStream outGate(&strLogGate);
+    QVector<EvalSummary> vecGate;
+    const int nExitGate = EvalRunner::run(cfgGate, QCoreApplication::applicationDirPath() + "/plugins/tools", outGate, &vecGate);
+    INFO(strLogGate.toStdString());
+    CHECK(nExitGate == 2);
+    CHECK(QFile::exists(strDir + "/out/summary.md"));
     QDir(strDir).removeRecursively();
 }
