@@ -1,7 +1,7 @@
 # HANDOFF - 会话遗留工作
 
 > 保存时间: 2026-09-07 10:55:26
-> 触发原因: U1-c 开工（设计 + 计划已提交，T1 进行中），定期刷新
+> 触发原因: U1-c 执行中（T1/T4 完成，T2 修复轮 1 进行中，T3/T5 待做），定期刷新
 
 ## 1. 当前任务主题
 U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
@@ -9,7 +9,7 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - **U1-b 流程编辑器：已结项。** 七个任务 + 整链 opus 终审（**可结项——修复后可，0 C / 5 I / 12 M**）→ 唯一一波修复 `f1919d4`（代码 + 用例 + 浅色截图重截）+ 本次文档提交。修复内容：F1 鬼影行（`DisplayThrottle::dropStation` + `main.cpp` 接线 + `RunWindow::onFlushed` 第二道闸）、F2 `RailBar::clearCurrentNode()`、I1 `openStation` ROI 期闸与空工位名短路、I2 `FlowCanvasModel::structureDirty()`（坐标-only 不停机重建，Ruling 20）、I3 组合根空容器启动守卫（Ruling 21）、I4 `FlowCanvas` 三处补 `viewport()->update()`、m2–m5 + 注释纪律 8 项、Ruling 23 浅色主题交替行底黑（`Theme.cpp` QSS 补 `alternate-background-color`）。分诊表与逐条修法见 `docs/验收记录-U1b.md` §4。计划 `docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`（提交 `fd8907c` + 预检订正 `8c0693d`，7 任务；Global Constraints 已含 U1-a 终审五条硬性交接：参数编辑入口 / ROI 在图编辑 / 训练链 / 只读参数页签刷新 / 关窗自动存；文末已补执行后记）。台账 `.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`（Ruling 1–18 全部裁定完毕）。进度：T1 `Solution::replaceFlow` ✅ `fa398fd`（sonnet Approved）；T2 `FlowCanvasModel`+`colorOnAccent` ✅ `b1a85cb`（Approved）；T3 画布场景层 ✅ `492cab6`+`5116e6f`（首轮 opus 1C/4I/11M → 修复 → 复审 Approved，新 Minor 5 条）；T4 工具箱/顶栏/预览条 ✅ `735e47a`（Approved）；T5 `EditorWindow` 组装 ✅ `74b78fd`+`38bb622`（首轮 opus 0C/5I/5M）→ 修复轮 1 `cb1d9b6`（当前 HEAD，I1–I5+M1–M4 全落地，M5 记录不改）→ 复审 **Approved**（Ruling 18；新 Minor 6 条全部在终审修复波修掉）；T6 组合根接线 ✅ `91a8329`（Approved；跟进项 I1→终审修复波固定项 F1 **已修**，I2→T7 已用一次性驱动程序补上运行时验证，`paramCommitted → refreshParams` 证实生效）；T7 收尾 ✅ `a8538a8`+`9084202`（sonnet Approved，0C/0I/2M——验收记录 §2 两处转录精简，已在本次文档提交里按台账原文订正）；**终审修复波 ✅ `f1919d4` + 本次文档提交**。**下一步：U1-c 或 S2 真机验证**，见 §3/§5。
 - 用例 **203 跑 + 1 skip、2652 断言**，零警告；无头 `--frames 20 --fps 20` 仍 `pass=20`；GUI 冒烟 12 s 零 `[ERROR]`、无新 crash 目录。S2 真机验证仍待相机接回；S3 通信顺延。
 
-- **U1-c 多工位网格 + 实时/单帧步进：执行中。** 用户 13:40 决策：单帧 = 显示级逐帧步进、多工位 = 网格平铺；设计 `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（`70acdc7`），计划 `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`（`d4750b1`，五任务：T1 gridShape/StepGate 纯逻辑、T2 StationTile/StationGrid + 顶栏两段开关、T3 RunWindow 接入、T4 池块规则 +2N+1 与 `recipes/grid_demo.json`、T5 收尾）。台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md`（预检表 + Ruling 1–4）。**T1 进行中**（sonnet，BASE `d4750b1`）。
+- **U1-c 多工位网格 + 实时/单帧步进：执行中。** 用户 13:40 决策：单帧 = 显示级逐帧步进、多工位 = 网格平铺；设计 `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（`70acdc7`），计划 `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`（`d4750b1`，五任务：T1 gridShape/StepGate 纯逻辑、T2 StationTile/StationGrid + 顶栏两段开关、T3 RunWindow 接入、T4 池块规则 +2N+1 与 `recipes/grid_demo.json`、T5 收尾）。台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md`（预检表 + Ruling 1–4）。进度：T1 ✅ `e5e0252`（Approved）；T2 `1347f56`+`d12357a`（opus 评审 Needs fixes 0C/4I/7M → **修复轮 1 进行中**，简报 `task-2-fix1-brief.md`）；T4 ✅ `3eb0cfd`（Approved；池块规则 +2N+1、`recipes/grid_demo.json` 四工位）；T3（RunWindow 接入，opus）与 T5（收尾）待做。另一会话在同一 main 上并行做 SM 形状匹配升级（`(tools)` 提交交错），评审包按路径限定。
 
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
