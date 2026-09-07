@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 19:07 - U1-c 设计文档
+- **修改文件**: `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`
+- **修改类型**: 新增
+- **修改内容**: 运行画面多工位网格平铺（StationGrid/StationTile、gridShape、点格与左栏双向选中、双击放大、池块规则 +2N+1）与实时/单帧逐帧步进（StepGate 状态机、顶栏两段开关 + 下一帧、1 s 超时回退最近一帧）；用户决策 D-U1c-1/2 与不做清单
+- **关联功能**: U1-c 设计
+
 ### 19:06 - SM 形状匹配升级设计
 - **修改文件**: `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`
 - **修改类型**: 新增
