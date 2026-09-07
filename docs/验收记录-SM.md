@@ -15,7 +15,7 @@
 | 评测（本记录 §5） | `quartz.exe --eval evals/shapematch/halcon_sets.json`，9 个 HALCON 示例图集 × 2 引擎 = 18 行，**退出码 2**（两条「通用不劣于经典」未过，原样记在 §5.4，未调参凑绿） |
 | 评审结论 | Task 1–11 全部 Approved / review clean（Task 1/2/3/6/8/11 各经一轮修复轮后复审通过）；opus 评审 4 次（Task 3/6/8/11），其余 sonnet |
 | 控制方裁定 | 计划期 R1–R10（10 条）+ 执行期 20 条（P1–P3、E1/E3、T2-1/T2-2、T3-1..3、T4-1..3、T6-1/T6-2、T8-1/T8-2、T10-1、T11-1/T11-2）+ 1 起控制方自身事故（E2），逐条转录于 §3 |
-| 本切片提交范围 | `20eb226`..`a79ac86` 共 21 个任务提交（含修复轮与跟进）+ 3 个 docs 提交（`387c23b`/`705ca80`/本次） |
+| 本切片提交范围 | `20eb226`..`a79ac86` 共 21 个任务提交（含修复轮与跟进）+ 若干 docs 提交（`387c23b`、`705ca80`，以及 Task 12 的 `e68fe60`/`5735f81` 与本次修复轮提交） |
 
 ---
 
@@ -152,7 +152,7 @@ build\Debug\quartz.exe --eval evals\shapematch\halcon_sets.json
 
 - 墙钟：**01:59:12 → 02:00:49 = 97 秒**（9 用例 × 2 引擎，共 18 次训练 + 792 次查找）。
 - **退出码 2**（跑完了，但无条件门槛「通用不劣于经典」有两条未过；配置没写 `gates`，故 `gatePass` 恒真，2 全部来自无条件门槛）。
-- 训练耗时（stdout，classic/generic）：board 58/207 ms、metal-parts 29/71、printer_chip 137/298、rings_and_nuts 19/25、bga_gap 7/389、pen 18/26、smd 28/85、crosses 28/21、brake_disk 15/104 ms。通用引擎的训练普遍比经典慢 2–50 倍（`bga_gap` 因为要额外写负区域并跑 `set_shape_model_clutter`，`board` 因为多写三份资产文件），但都是**一次性**开销（`applyParams` 里做一次）。
+- 训练耗时（`eval_out/sm/stdout.txt` 的 `trained in X ms` 行，classic/generic）：board 56/265 ms、metal-parts 26/107、printer_chip 133/441、rings_and_nuts 19/45、bga_gap 7/410、pen 17/47、smd 29/117、crosses 26/52、brake_disk 14/107 ms。通用引擎的训练比经典慢 **2.0 倍**（crosses 26→52）到 **7.6 倍**（brake_disk 14→107），唯一的异常是 `bga_gap` 的 **58.6 倍**（7→410 ms）——它要额外把两个杂波圆并成负区域落盘、再走一次 `set_shape_model_clutter`。但训练都是**一次性**开销（`applyParams` 里做一次），绝对值最大的 printer_chip 也只有 441 ms。
 - 产物：`eval_out/sm/` 下 18 份 `<case>-<engine>.csv` + `summary.md` + `summary.json` + `work/`（通用引擎训练落的中间资产）。**不入库**。
 
 ### 5.3 汇总表（`eval_out/sm/summary.md` 原样转录）
