@@ -46,8 +46,8 @@ TEST_CASE("HALCON 通用模型: 结果下标 0 起、'all' 与下标一致、hom
     CHECK(dRow == doctest::Approx(100.0).epsilon(0.01));
     CHECK(dCol == doctest::Approx(110.0).epsilon(0.01));
     // 20260907 ZJH R3：'auto' 的对比度训练后读回是数值（非字符串占位），且 high >= low
-    // 注：HTupleElementType 枚举成员实际是 eElementTypeXxx（定义于 HTupleElement.h），brief 草稿里的
-    // eTupleTypeXxx 是另一个枚举 HTupleType（定义于 HTuple.h）的成员名，两者不可混用，读头文件后改正
+    // 20260907 ZJH HALCON 偏差（HTupleElement.h 确认）：HTupleElementType::eElementTypeString，非 brief 草稿的
+    // eTupleTypeString（HTuple.h:34 属另一枚举 HTupleType）
     const HTuple htLow = model.GetGenericShapeModelParam(HTuple("contrast_low"));
     const HTuple htHigh = model.GetGenericShapeModelParam(HTuple("contrast_high"));
     CHECK(htLow[0].Type() != HTupleElementType::eElementTypeString);
@@ -73,7 +73,7 @@ TEST_CASE("HALCON 通用模型: 写读 .shm 保留负区域与原点（V1）") {
     CHECK(QString::fromUtf8(back.GetGenericShapeModelParam(HTuple("use_clutter"))[0].S().Text()) == QStringLiteral("true"));
     CHECK(back.GetGenericShapeModelParam(HTuple("origin_row"))[0].D() == doctest::Approx(10.0));
     CHECK(back.GetGenericShapeModelParam(HTuple("origin_column"))[0].D() == doctest::Approx(20.0));
-    // R8：设了原点之后轮廓相对原点——原点上移 10、左移 20 等价于轮廓下移右移
+    // 20260907 ZJH R8：设了原点之后轮廓相对原点——原点上移 10、左移 20 等价于轮廓下移右移
     const HXLDCont cont = back.GetShapeModelContours(1);
     HTuple rows, cols;
     cont.SelectObj(1).GetContourXld(&rows, &cols);
@@ -95,7 +95,7 @@ TEST_CASE("HALCON 通用模型: 超时抛 9400（V3/R4）") {
     try {
         Hlong n = 0;
         model.FindGenericShapeModel(big, &n);
-    } catch (HException& e) {
+    } catch (const HException& e) {
         nCode = e.ErrorCode();
     }
     CHECK(nCode == 9400);
@@ -114,7 +114,7 @@ TEST_CASE("HALCON drawing object: 多边形 xld 参数名 row/column（V6）") {
         CHECK(htRows.Length() == 4);
         CHECK(htCols.Length() == 4);
         CHECK(htRows[2].D() == doctest::Approx(50.0));
-    } catch (HException& e) {
+    } catch (const HException& e) {
         WARN_MESSAGE(false, "V6 需在 P2 窗口内核实：未附着窗口的 HDrawingObject 取参数抛出 HException，错误码=" << e.ErrorCode());
     }
 }
