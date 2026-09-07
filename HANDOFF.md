@@ -14,6 +14,8 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
   - 用例 **223 passed / 0 failed / 1 skipped，3014 断言全过**，零警告；无头 `default.json --frames 20` 与 `grid_demo.json --frames 80` 两条都过（工位1/3 pass=20、2/4 pass=0，dropped=0）；1×1 与 2×2 各 12 s GUI 冒烟无 `[ERROR]`、无新 crash 目录；深浅两张截图已在修复波 HEAD 重截入库。**注**：用例总数含另一会话（SM 形状匹配升级，见文末专节）已提交的新增用例。
 - 另一会话在同一 `main` 上并行进行 **SM 形状匹配升级**（通用形状模型迁移，12 任务 P1/P2/P3），详见本文档文末「SM 形状匹配升级」专节——该会话独立维护自己的 HANDOFF 记录段，此处不重复摘要。
 
+- **U1-c 结项微轮**（`5dc7785`）：修复波复审 Approved（3 Minor），M1（`onFlowChanged` 无条件停表）已删去，M2 记 `docs/验收记录-U1c.md` §6 遗留，M3 构建目录遗留 exe 已清；控制端自跑闸门 224 passed / 1 skipped、无头 default `pass=20`、`grid_demo` 1/3 `pass=20` 2/4 `pass=0`。**U1-c 结项**，台账工作区已删除。
+
 ## 2. 已完成的关键步骤
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
 - [x] S2 设计 `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`（D-S2-1..4）
