@@ -68,7 +68,8 @@ void HalconView::showRecord(const RecordView& view) {
     // 随之删除）。现在的判据是 `StepGate::admit()`（U1-c Task 1 的纯状态机）：它为假时 onFlushed 提前 return、
     // 只调 StatusFooter::setCumulative 把跨帧累计放过去。本类的 m_bFrozen 从"被回读的判据"降级成"窗口下发的
     // 结果"（RunWindow 进单帧时 setFrozen），只负责挡住图像这一半，不重复判断右栏该不该刷
-    if (m_bFrozen) return;
+    // 20260907 ZJH SM P2 Task 6：静态图会话期间新帧一律不接，底图换成别的图，用户正在画的区域就落到另一张图上了
+    if (m_bFrozen || m_bStatic) return;
     m_pDisplay = view.pDisplay;
     // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；
     // 保留原帧而不是清空：这一跳只是没给像素，不代表"没有图"，清了会以 10 Hz 闪黑
@@ -133,6 +134,36 @@ void HalconView::fitToWindow() {
     redraw();
 }
 
+void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
+    m_hoStatic = hoImage;
+    m_bStatic = true;
+    try {
+        const int nW = static_cast<int>(hoImage.Width().L()), nH = static_cast<int>(hoImage.Height().L());
+        if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }   // fitToWindow 内部 redraw
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("静态图尺寸读取失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    redraw();
+}
+void HalconView::endStaticImage() {
+    m_bStatic = false;
+    m_vecStaticOverlays.clear();
+    clearEditRegion();
+    // 20260907 ZJH 回到实况帧：尺寸可能与静态图不同，按 showRecord 同一套规则重新适配
+    if (m_pFrame) {
+        try {
+            const int nW = static_cast<int>(m_pFrame->hoImage.Width().L()), nH = static_cast<int>(m_pFrame->hoImage.Height().L());
+            if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }
+        } catch (HalconCpp::HException&) {}
+    }
+    redraw();
+}
+void HalconView::setStaticOverlays(const QVector<abi::OverlayItem>& vec) { m_vecStaticOverlays = vec; redraw(); }
+void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) {
+    m_hoEditRegion = hoRegion; m_strEditColor = strColor; m_bEditRegion = true; redraw();
+}
+void HalconView::clearEditRegion() { m_bEditRegion = false; redraw(); }
+
 void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiInit) {
     // 20260904 ZJH 已经在编辑另一个 ROI：先按"取消"结束上一个，不留悬挂的 drawing object，也不让两个 ROI
     // 编辑叠在一起（画面上会出现两套手柄，谁都拖不清楚）
@@ -141,6 +172,26 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
         // 20260904 ZJH 没窗口没法挂 drawing object（开窗失败，或还没到第一次 showEvent）：视为取消，不静默吞掉
         QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：窗口未就绪"));
         emit roiEditCancelled();
+        return;
+    }
+    // 20260907 ZJH SM P2 Task 6：多边形是第四种形状，走独立的 xld drawing object 构造路径（顶点数组而非
+    // 固定参数个数），不复用下面 rect1/rect2/circle 共用的 roiToDrawingParams 换算——那条路径按形状固定
+    // 参数个数取键，多边形点数不固定，硬塞进去反而别扭
+    if (strShape == QStringLiteral("polygon")) {
+        HalconCpp::HTuple htRows, htCols;
+        QString strPolyErr;
+        if (!polygonRoiToTuples(roiInit, &htRows, &htCols, &strPolyErr)) { QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：%1").arg(strPolyErr)); emit roiEditCancelled(); return; }
+        try {
+            m_pDrawing = std::make_unique<HalconCpp::HDrawingObject>();
+            m_pDrawing->CreateDrawingObjectXld(htRows, htCols);
+            m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+            m_bRoiEditing = true;
+            m_strRoiShape = strShape;
+        } catch (HalconCpp::HException& e) {
+            m_pDrawing.reset();
+            QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 多边形失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            emit roiEditCancelled();
+        }
         return;
     }
     QVector<double> vecParams;
@@ -184,48 +235,62 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
 void HalconView::endRoiEdit(bool bAccept) {
     if (!m_pDrawing) return;   // 20260904 ZJH 没有正在编辑的 ROI（重复调用，或 beginRoiEdit 本身没成功过）：无事可做
     if (bAccept) {
-        try {
-            // 20260904 ZJH GenParamName 用的是 HALCON 自己的参数名（get_drawing_object_params 参考文档核实，
-            // 报告里写了核实过程），与 roiToDrawingParams/drawingParamsToRoi 用的 JSON 键名（r1/c1/... 等）
-            // 是两套不同的名字，只靠顺序一一对应；按形状拼出对应的参数名 tuple，一次取回，不用来回调好几次
-            HalconCpp::HTuple htNames;
-            if (m_strRoiShape == QStringLiteral("rect1")) {
-                htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
-                       .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
-            } else if (m_strRoiShape == QStringLiteral("rect2")) {
-                htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
-                       .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
-            } else if (m_strRoiShape == QStringLiteral("circle")) {
-                htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
-            }
-            if (htNames.Length() > 0) {
-                const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
-                QVector<double> vecParams;
-                // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
-                for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
-                // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
-                // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
-                // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
-                // 缺口，本切片不动 abi），一个字都不校验，`{}` 原样落进方案、置脏、关窗写盘，且原值已被覆盖
-                // 不可恢复。概率低（要求 GetDrawingObjectParams 返回的元素数少于请求数）× 不可逆 = 现在就堵：
-                // 换算失败当取消处理，绝不把空表当成一次有效编辑发出去
-                const QVariantMap mapRoi = drawingParamsToRoi(m_strRoiShape, vecParams);
-                if (mapRoi.isEmpty()) {
-                    QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：drawing object 参数换算得到空 ROI（形状 %1，取回 %2 个）")
-                                              .arg(m_strRoiShape).arg(vecParams.size()));
-                    emit roiEditCancelled();
-                } else {
-                    emit roiEdited(mapRoi);
-                }
-            } else {
-                // 20260904 ZJH m_strRoiShape 不是这三种已知形状之一：理论上不会——beginRoiEdit 只在三种形状之一
-                // 成功建出 drawing object 时才会置位 m_strRoiShape；防御式当取消处理，不发一个空 roi 出去
-                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：未知形状 %1").arg(m_strRoiShape));
+        // 20260907 ZJH SM P2 Task 6：多边形走独立取参路径——GetDrawingObjectParams("row"/"column") 直接拿
+        // 顶点数组（Task 1 已在本机验证：CreateDrawingObjectXld 建出的 xld drawing object 答得出这两个参数名，
+        // HDrawingObject.h:147/:136），不进下面 rect1/rect2/circle 共用的 htNames 定长参数表逻辑
+        if (m_strRoiShape == QStringLiteral("polygon")) {
+            try {
+                const QVariantMap mapRoi = tuplesToPolygonRoi(m_pDrawing->GetDrawingObjectParams("row"), m_pDrawing->GetDrawingObjectParams("column"));   // V6：参数名 row/column
+                if (mapRoi.value(QStringLiteral("rows")).toList().size() < 3) emit roiEditCancelled(); else emit roiEdited(mapRoi);
+            } catch (HalconCpp::HException& e) {
+                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 多边形取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
                 emit roiEditCancelled();
             }
-        } catch (HalconCpp::HException& e) {
-            QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-            emit roiEditCancelled();
+        } else {
+            try {
+                // 20260904 ZJH GenParamName 用的是 HALCON 自己的参数名（get_drawing_object_params 参考文档核实，
+                // 报告里写了核实过程），与 roiToDrawingParams/drawingParamsToRoi 用的 JSON 键名（r1/c1/... 等）
+                // 是两套不同的名字，只靠顺序一一对应；按形状拼出对应的参数名 tuple，一次取回，不用来回调好几次
+                HalconCpp::HTuple htNames;
+                if (m_strRoiShape == QStringLiteral("rect1")) {
+                    htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
+                           .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
+                } else if (m_strRoiShape == QStringLiteral("rect2")) {
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                           .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
+                } else if (m_strRoiShape == QStringLiteral("circle")) {
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+                }
+                if (htNames.Length() > 0) {
+                    const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
+                    QVector<double> vecParams;
+                    // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
+                    for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
+                    // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
+                    // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
+                    // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
+                    // 缺口，本切片不动 abi），一个字都不校验，`{}` 原样落进方案、置脏、关窗写盘，且原值已被覆盖
+                    // 不可恢复。概率低（要求 GetDrawingObjectParams 返回的元素数少于请求数）× 不可逆 = 现在就堵：
+                    // 换算失败当取消处理，绝不把空表当成一次有效编辑发出去
+                    const QVariantMap mapRoi = drawingParamsToRoi(m_strRoiShape, vecParams);
+                    if (mapRoi.isEmpty()) {
+                        QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：drawing object 参数换算得到空 ROI（形状 %1，取回 %2 个）")
+                                                  .arg(m_strRoiShape).arg(vecParams.size()));
+                        emit roiEditCancelled();
+                    } else {
+                        emit roiEdited(mapRoi);
+                    }
+                } else {
+                    // 20260904 ZJH m_strRoiShape 不是这三种已知形状之一（polygon 已在上面的分支拦截，走不到
+                    // 这里）：理论上不会——beginRoiEdit 只在三种形状之一成功建出 drawing object 时才会置位
+                    // m_strRoiShape；防御式当取消处理，不发一个空 roi 出去
+                    QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：未知形状 %1").arg(m_strRoiShape));
+                    emit roiEditCancelled();
+                }
+            } catch (HalconCpp::HException& e) {
+                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+                emit roiEditCancelled();
+            }
         }
     } else {
         emit roiEditCancelled();
@@ -453,7 +518,9 @@ void HalconView::redraw() {
     // 补画用的是最新数据，不是跳过那一刻的旧数据
     if (!isVisible()) return;
     try {
-        if (!m_pFrame) {
+        // 20260907 ZJH SM P2 Task 6：静态图会话（m_bStatic）时即使 m_pFrame 为空也有图可画（底图是
+        // m_hoStatic，不是 m_pFrame->hoImage）——两个条件都要满足才走"没帧可画"这条清屏分支
+        if (!m_bStatic && !m_pFrame) {
             // 20260904 ZJH 没帧可画（方案刚启动/相机还没出第一帧/桥在途丢帧后一直没补上）：清空窗口，别留着
             // 上一次的残影误导操作员以为还是当前帧
             m_pWindow->ClearWindow();
@@ -470,8 +537,17 @@ void HalconView::redraw() {
         // ClearWindow 放到 FlushBuffer 之后（或自己单独 flush 一次）就一定会闪
         m_pWindow->ClearWindow();
         applyPart();
-        m_pWindow->DispObj(m_pFrame->hoImage);
-        drawOverlays();
+        // 20260907 ZJH SM P2 Task 6：静态图会话画 m_hoStatic，否则照旧画当前实况帧
+        m_pWindow->DispObj(m_bStatic ? m_hoStatic : m_pFrame->hoImage);
+        // 20260907 ZJH 静态图期间叠加图元换成 m_vecStaticOverlays（独立数据源，见该成员声明处注释），且不过
+        // 节点过滤——静态图场景（编辑/检视）没有"选中节点"这个上下文，全部画出来
+        if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();
+        if (m_bEditRegion) {
+            // 20260907 ZJH 累计区域半透明填充：HALCON set_color 接受 '#rrggbbaa'；老驱动不认 alpha 时退回实心边框，不让会话画不出来
+            try { m_pWindow->SetColor(m_strEditColor.toUtf8().constData()); m_pWindow->SetDraw("fill"); m_pWindow->DispObj(m_hoEditRegion); }
+            catch (HalconCpp::HException&) { m_pWindow->SetColor("yellow"); m_pWindow->SetDraw("margin"); m_pWindow->DispObj(m_hoEditRegion); }
+            m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，画完还回去
+        }
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
     } catch (HalconCpp::HException& e) {
         // 20260904 ZJH 画一帧失败不该弹窗、不该崩——工位还在跑，下一帧很快又来；这里只记一条 Warn，
@@ -483,10 +559,19 @@ void HalconView::redraw() {
 }
 
 void HalconView::drawOverlays() {
+    // 20260907 ZJH SM P2 Task 6：实况路径的主体已抽到 drawOverlayItems——这里只负责"没有显示包就不画"这条
+    // 实况专属的早退（静态图会话不经过这个函数，见 redraw() 里的 m_bStatic 分支），以及"要不要过节点过滤"
+    // 这条实况专属的规则（true）
     if (!m_pDisplay) return;   // 20260904 ZJH 还没收到任何显示包（刚起，第一条记录都没到）：无图元可画
-    for (const abi::OverlayItem& item : m_pDisplay->overlays) {
+    drawOverlayItems(m_pDisplay->overlays, true);
+}
+
+void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter) {
+    for (const abi::OverlayItem& item : items) {
         // 20260904 ZJH 节点过滤：选中某节点时只看它产的图元；空串（未选中任何节点）显示全部节点的叠加，方便整体看
-        if (!m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
+        // 20260907 ZJH SM P2 Task 6：bApplyNodeFilter 为假时（静态图/编辑场景）整段过滤直接跳过——那些场景
+        // 没有"选中节点"这个概念，item.strNode 是不是等于 m_strNodeFilter 与画不画它无关
+        if (bApplyNodeFilter && !m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {
             if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过——先判有效性再设色，色只花在真正会画的图元上

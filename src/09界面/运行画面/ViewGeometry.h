@@ -4,6 +4,20 @@
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
+#include <HalconCpp.h>   // 20260907 ZJH SM Task 6：多边形换算三个函数用 HalconCpp::HTuple 做参数/返回值
+// 20260907 ZJH HalconCpp.h 传递包含 windows.h，其 <WinDef.h> 给 16 位近/远指针时代遗留的 far/near 定义成
+// 空宏——本头文件加了这行 include 之后，任何下游翻译单元只要 #include "ViewGeometry.h"，凡是写了名叫
+// far/near 的局部变量都会被预处理器吞掉变量名（例如 TestViewGeometry.cpp 里 panRect 用例的 `const
+// ViewRect far = ...` 会被展开成 `const ViewRect = ...`，编译期报"在 = 前没有声明变量"）。HalconView.h
+// 早就直接 #include <HalconCpp.h>，同样的坑本来就存在，只是之前没有别的翻译单元同时"包含它"又"用 far/near
+// 当标识符"两个条件都占；本文件是纯几何/ROI 换算的公共头，被更多测试文件直接引用，风险面更大，这里
+// 直接就地 undef 掉，不指望调用方各自记得避开这两个词
+#ifdef far
+#undef far
+#endif
+#ifdef near
+#undef near
+#endif
 
 namespace quartz::ui {
 
@@ -45,5 +59,17 @@ QString roiShapeOf(const abi::ParamSpec& spec);
 bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector<double>* pOut, QString* pErr);
 // 20260904 ZJH 反向：参数个数不对返回空表，调用方保留原值
 QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& params);
+
+// 20260907 ZJH SM P2 Task 6：多边形 ROI（"polygon" 形状，roi = {"rows":[...],"cols":[...]}）与 HALCON
+// xld drawing object 顶点数组（HTuple）互换，供 HalconView::beginRoiEdit/endRoiEdit 与 Task 7/8 的编辑
+// 会话复用。roi 是 UI/桥两侧都要过的 JSON 结构，HTuple 是 CreateDrawingObjectXld/GetDrawingObjectParams
+// 认的类型，两套表示各管一段，这三个函数是唯一的换算口子
+// 至少 3 个顶点才成多边形；rows/cols 数量必须一致——手写/回填的 roi 一旦有一处不对，pErr 里说清楚是哪一种
+bool polygonRoiToTuples(const QVariantMap& roi, HalconCpp::HTuple* pRows, HalconCpp::HTuple* pCols, QString* pErr);
+// 20260907 ZJH 反向：HTuple 顶点数组 → roi map，用于 endRoiEdit 把 drawing object 编辑完的结果包回 JSON
+QVariantMap tuplesToPolygonRoi(const HalconCpp::HTuple& htRows, const HalconCpp::HTuple& htCols);
+// 20260907 ZJH 生成正 nVertices 边形的 roi（用作多边形 ROI 的默认初值）：顶点 k 的角度从正上方起顺时针
+// 分布，row = 圆心行 − 半径·cos(2πk/n)，col = 圆心列 + 半径·sin(2πk/n)（HALCON 行列坐标系：行向下、列向右）
+QVariantMap regularPolygonRoi(int nVertices, double dCenterRow, double dCenterCol, double dRadius);
 
 }

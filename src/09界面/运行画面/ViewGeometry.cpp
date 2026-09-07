@@ -1,6 +1,7 @@
 #include "ViewGeometry.h"
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌返回颜色串，见该函数注释
 #include <algorithm>
+#include <cmath>   // 20260907 ZJH SM Task 6：regularPolygonRoi 用 std::cos/std::sin 算正多边形顶点
 
 namespace quartz::ui {
 namespace {
@@ -141,6 +142,45 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
         out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("radius"), params[2]);
     }
     return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
+}
+
+bool polygonRoiToTuples(const QVariantMap& roi, HalconCpp::HTuple* pRows, HalconCpp::HTuple* pCols, QString* pErr) {
+    const QVariantList rows = roi.value(QStringLiteral("rows")).toList(), cols = roi.value(QStringLiteral("cols")).toList();
+    // 20260907 ZJH 至少 3 个顶点才围得成一个多边形——2 点是线段，1 点/0 点没有意义；数量写进错误消息，
+    // 用例靠 strErr.contains("3") 断言这条分支真的触发了（不是碰巧因为别的原因返回 false）
+    if (rows.size() < 3) { if (pErr) *pErr = QStringLiteral("多边形至少 3 个顶点，收到 %1 个").arg(rows.size()); return false; }
+    // 20260907 ZJH rows/cols 必须一一对应：数量不一致说明手写/回填的 roi 本身就是坏的，不能硬凑（比如截断到
+    // 较短的那个），会悄悄丢用户画的顶点
+    if (rows.size() != cols.size()) { if (pErr) *pErr = QStringLiteral("多边形 rows/cols 数量不一致（%1/%2）").arg(rows.size()).arg(cols.size()); return false; }
+    HalconCpp::HTuple htR, htC;
+    // 20260907 ZJH HTuple::Append(const HTuple&) 返回 HTuple&（HTuple.h:144 确认），这里只用它的副作用
+    // （逐个追加），不链式使用返回值——链式写法在多个追加之间不会有可观察差异，保持逐条 Append 更直白
+    for (int i = 0; i < rows.size(); ++i) { htR.Append(HalconCpp::HTuple(rows[i].toDouble())); htC.Append(HalconCpp::HTuple(cols[i].toDouble())); }
+    *pRows = htR; *pCols = htC;
+    return true;
+}
+
+QVariantMap tuplesToPolygonRoi(const HalconCpp::HTuple& htRows, const HalconCpp::HTuple& htCols) {
+    QVariantList rows, cols;
+    // 20260907 ZJH 两个 HTuple 理论上长度相等（都来自同一个 drawing object 的顶点数组），但防御式取较短的一个，
+    // 不越界读取另一侧多出来的垃圾元素
+    const Hlong n = std::min(htRows.Length(), htCols.Length());
+    for (Hlong i = 0; i < n; ++i) { rows << htRows[i].D(); cols << htCols[i].D(); }
+    return QVariantMap{{QStringLiteral("rows"), rows}, {QStringLiteral("cols"), cols}};
+}
+
+QVariantMap regularPolygonRoi(int nVertices, double dCenterRow, double dCenterCol, double dRadius) {
+    QVariantList rows, cols;
+    // 20260907 ZJH 顶点数下限钉在 3——调用方传 <3 也能拿到一个能用的多边形，不必额外校验入参
+    const int n = std::max(3, nVertices);
+    for (int k = 0; k < n; ++k) {
+        // 20260907 ZJH 从正上方顺时针分布 n 个顶点：row 用 −cos，col 用 +sin（HALCON 行列坐标系行向下、列向右，
+        // 这样 k=0 落在圆心正上方，k 递增顺时针转）
+        const double dTheta = 2.0 * 3.14159265358979323846 * k / n;
+        rows << dCenterRow - dRadius * std::cos(dTheta);
+        cols << dCenterCol + dRadius * std::sin(dTheta);
+    }
+    return QVariantMap{{QStringLiteral("rows"), rows}, {QStringLiteral("cols"), cols}};
 }
 
 }

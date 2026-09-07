@@ -42,6 +42,21 @@ public:
     void endRoiEdit(bool bAccept);
     bool roiEditing() const { return m_bRoiEditing; }
 
+    // 20260907 ZJH SM P2 Task 6：静态底图会话（编辑区域/检视用，设计 P2）——底图换成一张固定的 HImage，
+    // 节流器再喂来的实况帧一律忽略（showRecord 早退），直到 endStaticImage() 换回来。三个成对/独立接口：
+    // beginStaticImage 开、endStaticImage 关（恢复实况帧，尺寸不同则重新 fit）、staticImage() 供调用方查当前
+    // 处于哪种模式（比如 RunWindow 决定要不要照常把新记录喂给这个视图）
+    void beginStaticImage(const HalconCpp::HImage& hoImage);   // 底图换成静态图并忽略节流器新帧
+    void endStaticImage();                                     // 恢复最近一帧
+    bool staticImage() const { return m_bStatic; }
+    // 20260907 ZJH 静态图期间要画的叠加：与实况的 m_pDisplay->overlays 是两条独立的数据源，互不干扰；
+    // 不过 setNodeFilter 的节点过滤——静态图场景（编辑/检视）没有"选中节点看它的图元"这回事，全部一起画
+    void setStaticOverlays(const QVector<abi::OverlayItem>& vec);
+    // 20260907 ZJH 累计编辑区域（Task 7/8 的掩膜/杂散光编辑会话用）：半透明填充叠在底图上，strColor 是带
+    // alpha 的 HALCON 颜色串（'#rrggbbaa'）；传空区域等价于 clearEditRegion()，调用方不用分两次调
+    void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);   // 半透明填充；空区域等于清除
+    void clearEditRegion();
+
 signals:
     void roiEdited(const QVariantMap& roi);   // 20260904 ZJH 确定：携带按形状约定组好的 JSON（设计 §2.4）
     void roiEditCancelled();
@@ -77,6 +92,7 @@ private:
     void ensureWindow();     // 20260904 ZJH 第一次 show 时建 HWindow（此前 winId() 还没有真句柄）
     void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
     void drawOverlays();
+    void drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter);   // 20260907 ZJH drawOverlays 的主体抽出来，静态叠加复用
     void applyPart();
     // 20260907 ZJH 评审修复轮 1 I1 根因：本控件设了 WA_NativeWindow，winId() 是一个真 HWND；HWindow 构造与
     // SetWindowExtents 直接把这个 HWND 的尺寸告诉 HALCON 的 Win32 层，而原生 HWND 的尺寸单位是**物理像素**——
@@ -106,6 +122,14 @@ private:
     bool                                       m_bDragging = false;
     bool                                       m_bRoiEditing = false;
     bool                                       m_bPartValid = false;
+    // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，
+    // 见上方声明处的注释）
+    HalconCpp::HImage          m_hoStatic;
+    bool                       m_bStatic = false;
+    QVector<abi::OverlayItem>  m_vecStaticOverlays;
+    HalconCpp::HRegion         m_hoEditRegion;
+    bool                       m_bEditRegion = false;
+    QString                    m_strEditColor;
 };
 
 }

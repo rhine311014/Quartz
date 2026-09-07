@@ -2,6 +2,12 @@
 
 ## [2026-09-07]
 
+### 23:32 - SM Task 6：HalconView 静态底图/编辑区域叠显/静态叠加/多边形 drawing object
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`, `src/tests/TestRegionEdit.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: P2（编辑区域）第一个任务，开工前先按并行会话守卫跑 `git status --short src/09界面/`——首次检查命中 `HalconView.cpp` 未提交改动（另一并行会话），停手报 NEEDS_CONTEXT；对方提交（`387c23b`）后复核已清空，方才动手。`ViewGeometry.h/.cpp` 追加三个多边形换算纯函数：`polygonRoiToTuples`（roi map→HTuple 顶点对，＜3 点或 rows/cols 数量不一致报错）、`tuplesToPolygonRoi`（反向）、`regularPolygonRoi`（生成正 n 边形初值，顶点从正上方顺时针分布）。`HalconView` 新增公开接口 `beginStaticImage/endStaticImage/staticImage/setStaticOverlays/setEditRegion/clearEditRegion` 与私有 `drawOverlayItems`（`drawOverlays` 主体抽出复用，`bApplyNodeFilter` 参数化节点过滤——静态图/编辑场景不过滤）；`showRecord()` 早退条件加 `m_bStatic`；`redraw()` 按 `m_bStatic` 切换底图源（`m_hoStatic`/`m_pFrame->hoImage`）与叠加源（`m_vecStaticOverlays`/`m_pDisplay->overlays`），并在 flush 前插入编辑区域半透明填充（`SetColor` 传 `'#rrggbbaa'` 失败时退回黄色 margin 兜底，画完还原 `SetDraw("margin")`）；`beginRoiEdit`/`endRoiEdit` 各加 `"polygon"` 形状的独立分支（`CreateDrawingObjectXld`/`GetDrawingObjectParams("row"/"column")`，Task 1 已核实过这两个参数名在 xld drawing object 上可用）。**一处简报之外的必要修复**：`ViewGeometry.h` 按简报要求加 `#include <HalconCpp.h>` 后，该头文件传递包含 `windows.h`，其 `<WinDef.h>` 把 16 位近/远指针年代的 `far`/`near` 定义成空宏，导致 `TestViewGeometry.cpp` 里已有的局部变量 `far`（`panRect` 用例）被预处理器吞掉变量名、编译期报错——在 `ViewGeometry.h` 引入 `HalconCpp.h` 之后立即 `#ifdef far #undef far #endif`（`near` 同理），把这个坑挡在头文件里，不改动 `TestViewGeometry.cpp` 本身。闸门：聚焦 `-SourceFilter "*TestRegionEdit*"` 先红（函数未声明）后绿 `total=1 passed=1 failed=0`（22 断言）；`cmake --build --preset debug --target quartz` 0 错误；全量 `total=224 passed=224 failed=0`（3036 断言，较全量基线 223 多本任务新增的 1 条用例）
+- **关联功能**: SM 形状匹配升级 P2 Task 6（HalconView 编辑区域基础设施，供 Task 7/8/9 的掩膜/杂散光编辑会话与检视复用）
+
 ### 23:31 - U1-c 结项：终审节、分诊表与遗留
 - **修改文件**: `docs/验收记录-U1c.md`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改
