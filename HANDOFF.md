@@ -100,15 +100,14 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 
 ---
 
-## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——执行中
+## SM 形状匹配升级（另一会话，2026-09-07 19:06 起）——已完成（12/12）
 
-> 保存时间: 2026-09-08 01:20　触发原因: **P2 掩模与界面完成（Task 6–9）**，里程碑；P3 Task 10 已完成、Task 11 评审中、Task 12 待派
-> 与 U1-c 在同一 `main` 上并行；SM 只碰 `src/06检测工具/02形状匹配/`、`src/tests/TestShapeMatch*.cpp`/`TestRegionEdit.cpp`/`TestEval*.cpp`、`TestPropertyModel.cpp`/`TestHeadless.cpp` 的期望值、P2 的 `HalconView/ViewGeometry/PreviewStrip/EditorWindow/RegionEditSession`、P3 的 `src/10应用/评测/` + `CommandLine.*`/`main.cpp`。评审包一律按提交 SHA + 路径限定构建（Ruling E1）；本会话提交一律 `git commit -- <路径>` 形式（事故 E2 之后）。
+> 保存时间: 2026-09-08 02:11　触发原因: **SM 全部 12 个任务结项**，里程碑
+> 与 U1-c 在同一 `main` 上并行；SM 只碰 `src/06检测工具/02形状匹配/`、`src/tests/TestShapeMatch*.cpp`/`TestRegionEdit.cpp`/`TestEval*.cpp`、`TestPropertyModel.cpp`/`TestHeadless.cpp` 的期望值、P2 的 `HalconView/ViewGeometry/PreviewStrip/EditorWindow/RegionEditSession`、P3 的 `src/10应用/评测/` + `CommandLine.*`/`main.cpp` + `evals/` + 文档。评审包一律按提交 SHA + 路径限定构建（Ruling E1）；本会话提交一律 `git commit -- <路径>` 形式（事故 E2 之后）。
 
-- 设计 `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`（`325e4b9`，资产表订正 `e959433`）；计划 `docs/superpowers/plans/2026-09-07-quartz-sm-generic-shape-model.md`（`e959433`，12 任务 P1/P2/P3，用户已确认「提交然后子代理驱动」，阶段间不停）。
-- 台账 `.superpowers/sdd/2026-09-07-quartz-sm-generic-shape-model/progress.md`（预检表 + Ruling P1–P3、E1–E3、T2-1/T2-2、T3-1/T3-2/T3-3、T4-1..3、T6-1/T6-2、T8-1/T8-2、T10-1；事故 E2 记录）；简报 `task-N-brief.md`、报告 `task-N-report.md`、共用写法 `shared-conventions.md`、评审包 `review-*.diff`。
-- 进度：**P1 结项**——T1 ✅ `20eb226`+`92a8e44`；T2 ✅ `f8351e5`+`b420042`+`1758ab0`；T3 ✅ `d4e6d88`+`821844d`+`b2fcbee`；T4 ✅ `479844f`+`6516fec`；T5 ✅ `59778a8`。**P2 结项**——T6 ✅ `1b1bc25`+`6e1cb2c`（HalconView 静态底图/编辑区域叠显/静态叠加/多边形；ViewGeometry 改前置声明 HTuple；opus 评审 0C/4I → 修复轮 1 Approved）；T7 ✅ `02ef955`（预览条区域编辑条）；T8 ✅ `25f3b8e`+`7a9fbf1`+`07d9909`（RegionEditSession + 编辑器掩模/负区域会话；裁定 T8-1 会话期重入闸、T8-2 落盘前裁到图幅；opus 评审 0C/3I → 修复轮 1 Approved）；T9 ✅ `b121677`（检视）。**P3**——T10 ✅ `0044837`（评测纯逻辑：配置/合成真值/CSV/汇总/门槛）；**T11 `09cb8b5`（经典内联 + 通用真插件引擎、主循环、`quartz --eval`）opus 评审中**；T12（HALCON 图集配置 `evals/shapematch/halcon_sets.json`、基线 vs 通用报告、`docs/验收记录-SM.md`、README、HANDOFF）待派。
-- 全量用例 230/230 @ `b121677`（含并行会话新增）。
-- 台账已延后的 Minor（终审分诊）：T2 旧注释精简/一行注释缺前缀；T3 legacy `.shm` 方案永不收敛（Ruling T3-3：README 写明改 `.gshm`）；T4 clip_region 无 RAII 守卫、注释仍提 license 字样；T7 顶点可见性逻辑两处重复等 4 条；T8 main.cpp 经 EditorWindow.h 间接引入 HalconCpp.h；T9 `.model.json` 缺键静默 0；T10 load() 非对象根文案空、maxOf 初值、CSV 未转义、errAngleDeg while 折叠。
-- 待人工验收（Task 12 写进 `docs/验收记录-SM.md` §6，界面无法用 QCoreApplication 测试主机构造）：隐藏的区域编辑条是否零高度；`SetColor("#rrggbbaa")` 半透明是否生效（不生效则填充不透明）；多边形取参是否闭合重复首点（代码已去重）；检视叠显与信息条；14 条清单见计划 Task 12。
-- **下次会话**：读台账末尾 + `git log --oneline -8`；有 `Task N: complete` 的不重派；最后一行是 dispatched 而 git 里已有该任务提交 → 打包评审；否则重派（简报在台账目录，派发说明模板见 T3/T8 那两次）。T11 通过后派 T12：四个无脚本 ROI 的图集（pen/smd/crosses/brake_disk）用临时探针 TEST_CASE（加进 TestEvalRunner.cpp、跑完删除、不提交）按计划表里的规则求 ROI；跑 `build\Debug\quartz.exe --eval evals\shapematch\halcon_sets.json`；`gates` 留空待用户裁定。全部完成后：opus 整链终审（评审包按 SM 提交 SHA 列表 + 路径限定）→ 一波修复 → 定向复审 → 「Rulings I made」汇总 → 删工作区 → 请求用户是否推送。
+- **12/12 全部完成**（提交按时间序）：设计 `325e4b9` → 计划 `e959433` → **P1**：T1 `20eb226`+`92a8e44`、T2 `f8351e5`+`b420042`+`1758ab0`、T3 `d4e6d88`+`821844d`+`b2fcbee`、T4 `479844f`+`6516fec`、T5 `59778a8` → HANDOFF `387c23b`（事故 E2：卷入 11 个 U1-c 文件，已与对方会话收口）→ **P2**：T6 `1b1bc25`+`6e1cb2c`、T7 `02ef955`、T8 `25f3b8e`+`7a9fbf1`+`07d9909`、T9 `b121677` → **P3**：T10 `0044837`、T11 `09cb8b5`+`a79ac86` → HANDOFF `705ca80` → **T12 本次提交**（`evals/shapematch/halcon_sets.json`、`.gitignore` 加 `/eval_out/`、`docs/验收记录-SM.md`、README ⑥ 形状匹配节、HANDOFF、DEVLOG）。
+- **验收记录：`docs/验收记录-SM.md`** —— §1 结果一览、§2 任务与提交表、§3 裁定（计划期 R1–R10 + 执行期 18 条 + 事故 E2 + T12 自己的两处偏离）、§4 Task 1 spike 实测、§5 评测（配置/ROI 来源/探针数值/汇总表/逐用例解读/建议门槛）、§6 人工验收清单 18 条、§7 遗留、§8 HALCON 绑定偏差 11 条。台账目录不入库，本记录是裁定的唯一留痕。
+- **评测结果两行**：`quartz.exe --eval evals\shapematch\halcon_sets.json`，9 图集 × 2 引擎，墙钟 97 s，**退出码 2**——两条「通用不劣于经典」未过：`metal-parts` 通用位置 3σ 0.1795 劣于经典 0.0589（`maxDeformation=4` 只有通用支持，参数不对等）、`printer_chip` 通用检出率 44.44% 低于经典 51.11%（真实差距 6.67 个百分点）。其余：6 个用例两引擎检出率完全相同（3 个连误差都逐位相同）；`rings_and_nuts` 通用更准（位置 3σ 7.15 vs 8.91）；`crosses` 通用 100% vs 经典 10%（`polarity`/`minContrast` 只有通用支持），代价是 P95 15.5 s。
+- 全量用例 230/230 @ `a79ac86`（本任务未动任何生产代码与测试代码；ROI 探针 TEST_CASE 跑完已删，`git diff src/tests/TestEvalRunner.cpp` 为空）。
+- **待用户裁定**（记录 §5.5）：① `gates` 取值（给了全局单套与逐用例两套提案，口径 = 实测 −0.02 / ×1.5）；② `metal-parts` 的 `maxDeformation=4` 保留还是去掉后重跑求严格可比基线；③ `printer_chip` 的 6.67 个百分点是否深挖；④ `crosses` 那组参数是否强制配 `timeoutMs`。另有 §6 的 18 条人工验收清单需在真机界面上逐条勾。
+- **下一步（控制端）**：opus 整链终审（评审包按 SM 提交 SHA 列表 + 路径限定）→ 一波修复 → 定向复审 → 「Rulings I made」汇总 → 删 `.superpowers/sdd/2026-09-07-…/` 工作区 → **请求用户是否推送 origin**。

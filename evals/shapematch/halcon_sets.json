@@ -1,0 +1,79 @@
+{
+  "imageRoot": "E:/DevelopmentTools/halcon/MvTec26/HALCON-26.05-Progress/examples/images",
+  "outputDir": "../../eval_out/sm",
+  "engines": ["classic", "generic"],
+  "cases": [
+    {
+      "name": "board",
+      "ref": "board/board_01.png",
+      "modelRoi": [450, 470, 580, 755],
+      "params": { "minScore": 0.6 },
+      "natural": ["board/board_0*.png"],
+      "negatives": ["pen/pen-0*.png"],
+      "synthetic": { "count": 60, "seed": 1, "rotDeg": [-180, 180], "shiftPx": [-60, 60], "occlusion": [0, 0.25], "brightness": [-40, 40], "noiseSigma": [0, 8] }
+    },
+    {
+      "name": "metal-parts",
+      "ref": "metal-parts/metal-parts-01.png",
+      "modelRoi": [165, 265, 320, 485],
+      "params": { "minScore": 0.45, "maxDeformation": 4 },
+      "natural": ["metal-parts/metal-parts-*.png"],
+      "negatives": ["board/board-0*.png"],
+      "synthetic": { "count": 60, "seed": 2, "rotDeg": [-180, 180], "shiftPx": [-60, 60], "occlusion": [0, 0.3], "noiseSigma": [0, 10] }
+    },
+    {
+      "name": "printer_chip",
+      "ref": "printer_chip/printer_chip_01.png",
+      "modelRoi": [310, 390, 670, 920],
+      "params": { "minScore": 0.7, "scaleMode": "aniso", "scaleRowMin": 0.9, "scaleRowMax": 1.1, "scaleColMin": 0.9, "scaleColMax": 1.1 },
+      "natural": ["printer_chip/printer_chip_*.png"],
+      "synthetic": { "count": 40, "seed": 3, "rotDeg": [-180, 180], "scale": [0.92, 1.08], "shiftPx": [-80, 80] }
+    },
+    {
+      "name": "rings_and_nuts",
+      "ref": "rings_and_nuts.png",
+      "modelRoi": [60, 60, 200, 200],
+      "params": { "minScore": 0.5, "angleStart": -22.0, "angleExtent": 68.0 },
+      "natural": ["rings_and_nuts.png"],
+      "synthetic": { "count": 60, "seed": 4, "rotDeg": [-20, 45], "shiftPx": [-40, 40], "brightness": [-150, 0], "noiseSigma": [0, 60] }
+    },
+    {
+      "name": "bga_gap",
+      "ref": "bga_gap/bga_gap_01.png",
+      "modelRoi": [725, 523, 782, 580],
+      "params": { "minScore": 0.83, "angleStart": 0.0, "angleExtent": 0.0, "scaleMode": "aniso", "scaleRowMin": 0.95, "scaleRowMax": 1.05, "scaleColMin": 0.95, "scaleColMax": 1.05, "numMatches": 20, "maxOverlap": 0.0, "greediness": 0.0, "maxClutter": 0.09 },
+      "clutterCircles": [[700.655, 548.666, 21.6273], [810.655, 550.611, 21.6273]],
+      "natural": ["bga_gap/bga_gap_*.png"]
+    },
+    {
+      "name": "pen",
+      "ref": "pen/pen-01.png",
+      "modelRoi": [87, 44, 219, 216],
+      "params": { "minScore": 0.6, "scaleMode": "iso", "isoScaleMin": 0.8, "isoScaleMax": 1.2 },
+      "natural": ["pen/pen-*.png"],
+      "negatives": ["board/board-0*.png"],
+      "synthetic": { "count": 60, "seed": 5, "rotDeg": [-180, 180], "scale": [0.85, 1.15], "shiftPx": [-40, 40] }
+    },
+    {
+      "name": "smd",
+      "ref": "smd/smd_capacitors_01.png",
+      "modelRoi": [171, 354, 236, 469],
+      "params": { "minScore": 0.7, "angleStart": -10.0, "angleExtent": 20.0, "scaleMode": "aniso", "scaleRowMin": 0.9, "scaleRowMax": 1.7, "scaleColMin": 0.9, "scaleColMax": 1.1, "numMatches": 10 },
+      "natural": ["smd/smd_capacitors_*.png"]
+    },
+    {
+      "name": "crosses",
+      "ref": "crosses/crosses_01.png",
+      "modelRoi": [97, 355, 222, 455],
+      "params": { "minScore": 0.4, "angleStart": -50.0, "angleExtent": 100.0, "scaleMode": "iso", "isoScaleMin": 0.75, "isoScaleMax": 1.25, "minContrast": 5, "numMatches": 5, "maxOverlap": 0.0, "greediness": 0.0, "polarity": "ignore_local_polarity" },
+      "natural": ["crosses/crosses_*.png"]
+    },
+    {
+      "name": "brake_disk",
+      "ref": "brake_disk/brake_disk_part_01.png",
+      "modelRoi": [766, 394, 884, 512],
+      "params": { "minScore": 0.7, "angleStart": 0.0, "angleExtent": 90.0, "polarity": "ignore_local_polarity" },
+      "natural": ["brake_disk/brake_disk_part_*.png"]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 工业机器视觉检测软件。HALCON 为核、OpenCV 辅助，按「工程底座 → 视觉内核与经典算法 → AI 推理」三层搭建，内核是 DAG，界面是工位工具链列表加属性表，支持主从多机，检测优先，对位后期扩展。
 
-当前状态：**S1 完成**（五个算子 DLL、文件夹回放、记录持帧与显示包、运行画面与属性表热更新，122 项测试全绿），S2 真海康相机进行中，**T1 完成**（七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 [`recipes/t1_demo.json`](recipes/t1_demo.json)）。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)、[`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)、[`docs/验收记录-S1a.md`](docs/验收记录-S1a.md)、[`docs/验收记录-S1b.md`](docs/验收记录-S1b.md) 和 [`docs/验收记录-T1.md`](docs/验收记录-T1.md)。
+当前状态：**S1 完成**（五个算子 DLL、文件夹回放、记录持帧与显示包、运行画面与属性表热更新，122 项测试全绿），S2 真海康相机进行中，**T1 完成**（七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 [`recipes/t1_demo.json`](recipes/t1_demo.json)），**SM 完成**（形状匹配迁到 HALCON 通用形状模型，补齐掩模/负区域/缩放/多实例/原点偏移/检视与 `--eval` 评测，见下面的「⑥ 形状匹配（通用形状模型）」一节）。架构设计见 [`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`](docs/superpowers/specs/2026-09-02-quartz-architecture-design.md)，逐日改动见 [`DEVLOG.md`](DEVLOG.md)，会话便签见 [`HANDOFF.md`](HANDOFF.md)，验收记录见 [`docs/验收记录-S0a.md`](docs/验收记录-S0a.md)、[`docs/验收记录-S0b1.md`](docs/验收记录-S0b1.md)、[`docs/验收记录-S0b2.md`](docs/验收记录-S0b2.md)、[`docs/验收记录-S0b3.md`](docs/验收记录-S0b3.md)、[`docs/验收记录-S1a.md`](docs/验收记录-S1a.md)、[`docs/验收记录-S1b.md`](docs/验收记录-S1b.md)、[`docs/验收记录-T1.md`](docs/验收记录-T1.md) 和 [`docs/验收记录-SM.md`](docs/验收记录-SM.md)。
 
 ---
 
@@ -133,3 +133,114 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 | S6 | HALCON DL 引擎、异常检测工具、投票与降级、样本落盘 |
 | S7 | 对位、画布、ONNX，按需单独立项 |
 | T1 | 七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 `recipes/t1_demo.json` |
+| SM | 形状匹配升级到 HALCON 通用形状模型：掩模、负区域、缩放容差、多实例、原点偏移、模型检视、`quartz.exe --eval` 评测（见 ⑥） |
+
+---
+
+## ⑥ 形状匹配（通用形状模型）
+
+`src/06检测工具/02形状匹配/` 的 `ShapeMatch` 算子从 HALCON 经典形状模型 API（`create_shape_model` / `find_shape_model` 家族）迁到**通用形状模型**（`create_generic_shape_model` + `train_generic_shape_model` + `find_generic_shape_model`）。**旧键一个没改，旧方案 JSON 原样能读**；新键的缺省值就是升级前的行为。设计见 [`docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`](docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md)，验收与实测数字见 [`docs/验收记录-SM.md`](docs/验收记录-SM.md)。
+
+### 参数三层
+
+属性表按 `ParamTier` 分三层显示：**现场层**（默认展开）、**判定层**（合格判据）、**专家层**（折起）。角度对外一律**度**，内部才换算弧度。
+
+**现场层**
+
+| 键 | 缺省 | 一句话 |
+|---|---|---|
+| `modelRoi` | `0,0,100,100`（rect1） | 参考图上的模型区域，可在图上画 |
+| `train` / `editMask` / `editClutter` / `inspect` | — | 四个按钮：训练、编辑掩模、编辑负区域、模型检视 |
+| `minScore` | 0.5（0.1–1） | 查找阈值 → `min_score` |
+| `angleStart` / `angleExtent` | −180° / 360° | 角度搜索区间，内部换算 `angle_end` |
+| `maxOverlap` | 0.5（0–1） | 多实例允许的重叠率 |
+| `numMatches` | 1（1–100） | 最多返回几个实例；标量输出永远是第 1 个 |
+| `sortBy` | `score` | 实例排序：`score` / `row` / `col` |
+| `scaleMode` | `none` | `none` 不缩放（旧行为）/ `iso` 各向同性 / `aniso` 各向异性 |
+| `isoScaleMin` / `isoScaleMax` | 0.9 / 1.1 | `scaleMode=iso` 时显示 |
+| `scaleRowMin` / `scaleRowMax` / `scaleColMin` / `scaleColMax` | 0.9 / 1.1 / 0.9 / 1.1 | `scaleMode=aniso` 时显示 |
+
+**判定层**
+
+| 键 | 缺省 | 一句话 |
+|---|---|---|
+| `scoreMin` | 0.7（0–1） | 实例 1 的分数下限 |
+| `countMin` | 1（0–100） | 找到个数下限；0 = 不判个数 |
+
+**专家层**
+
+| 键 | 缺省 | 一句话 |
+|---|---|---|
+| `imageFrom` | `图像源.image` | 输入图在结果表里的键 |
+| `refImage` / `modelFile` / `maskFile` / `clutterFile` | 空 | 四个资产路径（相对 `recipes/`），由编辑器写，手改后果自负 |
+| `trainRequest` | 0 | 训练计数，编辑器每次「训练/完成」+1，算子据此重训 |
+| `numLevels` | 0（0–10） | 金字塔层数，0 = auto |
+| `contrast` / `contrastLow` | 0 / 0（0–255） | 滞后阈值的高阈 / 低阈，0 = auto；`contrastLow ≤ contrast` |
+| `minContrast` | 0（0–255） | 查找时边缘至少要有的对比度，抗噪；0 = auto |
+| `polarity` | `use_polarity` | → `metric`：`use_polarity` / `ignore_global_polarity` / `ignore_local_polarity` |
+| `maxDeformation` | 0（0–32） | → `max_deformation`，像素 |
+| `greediness` | 0.9（0–1） | 0 = 穷举（慢但不漏），1 = 最贪婪（快但可能漏） |
+| `subpixel` | `least_squares_high` | 五档；**唯一一个缺省与升级前不同的键**（原 `least_squares`） |
+| `timeoutMs` | 0（0–60000） | 毫秒，0 = 不限；超时按「未找到」处理，状态仍是 Ok |
+| `originRow` / `originCol` | 0 / 0（±10000） | 原点偏移，相对训练域重心、参考图方向、像素 |
+| `clutterContrast` | 0（0–255） | 负区域内计杂波的对比度门槛，0 = auto；须 ≥ `minContrast` |
+| `maxClutter` | 0.1（0–1） | 负区域内杂波分数超过它的实例被剔除 |
+
+### 资产文件
+
+都落在 `recipes/assets/<工位>/`，方案里存相对路径，读侧走 `abi::resolveRecipePath`；`recipes/assets/` 不入库。公共 stem = `modelFile` 去最后一个扩展名（`modelFile` 为空时用 `refImage` 去最后一个扩展名，即 `<节点>.ref`）。
+
+| 文件 | 谁写 | 谁读 | 内容 |
+|---|---|---|---|
+| `<节点>.ref.png` | 编辑器「训练」 | 算子 | 参考图 |
+| `<节点>.ref.gshm` | 算子 `train()` | 算子 `loadModel()` | 通用形状模型（后缀 `.gshm`，区别于经典 `.shm`） |
+| `<节点>.ref.contours.hobj` | 算子 `train()` | 「检视」 | 第 1 层模型轮廓，**设完原点之后**取，模型坐标系 |
+| `<节点>.ref.model.json` | 算子 `train()` | 「检视」 | 训练摘要：训练域重心、原点、ROI、对比度低/高/最小、层数、训练时刻 |
+| `<节点>.mask.hobj` | 编辑器掩模会话 | 算子 `train()`、「检视」 | 掩模区域（参考图坐标）；训练域 = ROI − 掩模 |
+| `<节点>.clutter.hobj` | 编辑器负区域会话 | 算子 `train()`、「检视」 | 负区域（参考图坐标） |
+
+### 训练 / 编辑掩模 / 编辑负区域 / 检视
+
+1. 工位页选中形状匹配节点，运行画面**冻结**一帧（或已有参考图），在图上画出 `modelRoi`。
+2. 点**「训练」**：当前冻结帧存成 `<节点>.ref.png`，`trainRequest` +1；算子下一次 `applyParams` 时建模，落 `.gshm` / `.ref.contours.hobj` / `.ref.model.json`。
+3. 点**「编辑掩模」**：底图切到参考图、预览条变成区域编辑条、冻结键与工位下拉禁用。选形状（矩形/圆/多边形，多边形先在下拉里选 4/6/8/12 个初始顶点）→「新图形」在图上画 →「加入」把它并进累计区域（半透明叠显）→ 可以继续画下一个形状再「加入」→「撤销」去掉最后一笔、「清空」全清 →「完成」把累计区域裁到参考图图幅后写 `<节点>.mask.hobj`、回填 `maskFile`、`trainRequest` +1（触发重训）；「取消」不改文件也不改参数。再次进入会载入现有区域，可继续追加。
+4. 点**「编辑负区域」**：操作与掩模完全一样，只是颜色不同、写的是 `<节点>.clutter.hobj` 与 `clutterFile`。负区域若与模型轮廓相交或过近，HALCON 训练时抛 #8515，算子把它译成中文提示（文案含「相交」）。
+5. 点**「检视」**：在参考图上只读叠显模型轮廓、训练域矩形、掩模、负区域与原点十字，信息条回显自动估计出来的对比度（低/高/最小）、金字塔层数与训练时刻；点「关闭」回到实况。会话期与检视期一律拒绝 ROI 编辑与其它按钮，避免叠加两个编辑态。
+
+### 与旧方案的兼容
+
+- 旧方案 JSON 直接能开，形状匹配节点会多出「缩放」组与几个专家键，缺省值 = 旧行为（`scaleMode=none`、`numMatches=1`、无掩模/负区域、原点偏移 0、`polarity=use_polarity`）。
+- 模型文件后缀改成 `.gshm`。旧 `.shm` **不再读取**：有参考图时首次运行自动重训出 `.gshm`（与「第一次还没有模型」的路径完全相同），无参考图则报 ConfigError，文案含「旧版」。
+- **注意**：若旧方案里 `modelFile` 显式填了以 `.shm` 结尾的路径，它每次加载都会被判成旧版而重训一次、永不收敛（裁定 T3-3）。把该键改成 `.gshm` 或**直接清空**（清空时 stem 由 `refImage` 派生），一次改完即可。
+- 唯一的行为差异是 `subpixel` 缺省从 `least_squares` 提到 `least_squares_high`：旧方案里显式存过 `subpixel` 的按存的走，没存的会换到更高精度档。
+
+### `quartz.exe --eval`：经典基线 vs 通用引擎
+
+`build\Debug\quartz.exe --eval <config.json>` 不开界面，按配置在图集上把**经典 API 内联基线**（`classic`）与**真插件**（`generic`，走 `PluginHost` 加载 `quartz_tool_shapematch.dll`）跑同一批图，输出对比报告。仓库里的配置是 [`evals/shapematch/halcon_sets.json`](evals/shapematch/halcon_sets.json)（9 个 HALCON 示例图集）。
+
+```json
+{
+  "imageRoot": "<图集根目录，绝对路径>",
+  "outputDir": "../../eval_out/sm",
+  "engines": ["classic", "generic"],
+  "cases": [
+    { "name": "board",                                   // 唯一，同时是 CSV 文件名
+      "ref": "board/board_01.png",                       // 参考图，相对 imageRoot
+      "modelRoi": [450, 470, 580, 755],                  // [r1, c1, r2, c2]
+      "params": { "minScore": 0.6 },                     // 键名与算子参数完全一致，两条引擎共用
+      "natural":   ["board/board_0*.png"],               // 自然图（无真值），通配
+      "negatives": ["pen/pen-0*.png"],                   // 负样本，found=true 记误检
+      "clutterCircles": [[700.6, 548.6, 21.6]],          // 可选，[row, col, radius]，并成负区域喂给通用引擎
+      "synthetic": { "count": 60, "seed": 1,             // 可选，合成样本带解析真值
+                     "rotDeg": [-180, 180], "scale": [1, 1], "shiftPx": [-60, 60],
+                     "occlusion": [0, 0.25], "brightness": [-40, 40], "noiseSigma": [0, 8] } }
+  ],
+  "gates": { "detectRateMin": 0.9, "falsePosRateMax": 0.0,
+             "posErr3SigmaMax": 0.5, "angleErr3SigmaMax": 0.5 }   // 可选；不写则只跑「通用不劣于经典」
+}
+```
+
+（上面的 `//` 只是说明，真配置文件里不能有注释。）`outputDir` 相对**配置文件所在目录**解析。
+
+- **退出码**：`0` = 跑完且门槛全过；`2` = 跑完了但有门槛未过（配置里的 `gates` 只卡 `generic`；另有一条无条件门槛「通用不劣于经典」：检出率/误检率不给容差，位置 3σ 给 5%+0.01 px 容差）；`1` = 配置错误、图读不出、训练失败、插件加载不上等运行错误。
+- **产物**：`<outputDir>/<case>-<engine>.csv`（每图一行：真值、结果、分数、杂波分数、个数、耗时、位置/角度误差）、`summary.md`（每 `case×engine` 一行的汇总表 + 末尾门槛未过的原因行）、`summary.json`（同样的数字，机器可读）、`work/`（通用引擎训练时落的中间资产）。`eval_out/` 已在 `.gitignore` 里，不入库。

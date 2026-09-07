@@ -48,3 +48,6 @@ qrc_*.cpp
 
 # Playwright MCP 抓取时写在项目根的快照与控制台日志
 .playwright-mcp/
+
+# 20260908 ZJH SM 评测输出（quartz.exe --eval 产物：CSV/summary/训练中间资产），绝不入库
+/eval_out/
