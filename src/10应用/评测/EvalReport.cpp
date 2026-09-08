@@ -101,7 +101,12 @@ EvalSummary summarize(const QString& strCase, const QString& strEngine, const QV
             vecAng << r.errAngleDeg();
             vecScale << r.errScale();
         }
-        vecTime << r.dTimeMs;   // 耗时不筛选，覆盖全部行（含未找到/负样本，耗时同样是评测关心的成本）
+        // 20260907 ZJH 耗时不筛选，覆盖全部行（含未找到/负样本，耗时同样是评测关心的成本）
+        // 20260908 ZJH SM 后续波 W1-4：唯一的例外是 find() 报错的那些行——它们的 dTimeMs 是异常路径提前返回的
+        // 时间（EvalRunner 干脆记 0），既不是一次完整查找的成本，也不是"更快"，混进来只会把 mean/P95 拉低，
+        // 让"评测显示更快了"和"真的更快了"分不开。剔除的行数记进 nErrors，报表上看得见剔了几个
+        if (r.bError) ++s.nErrors;
+        else vecTime << r.dTimeMs;
     }
 
     s.dDetectRate = s.nPositives > 0 ? static_cast<double>(s.nFound) / static_cast<double>(s.nPositives) : 0.0;
@@ -129,7 +134,9 @@ EvalSummary summarize(const QString& strCase, const QString& strEngine, const QV
 QString csvHeader() {
     // 20260908 ZJH 终审 M2：末尾补 errScale——spec §7.3 明列 `…, errPos, errAngle, errScale` 三列，
     // EvalRow::errScale() 早就实现且参与 summarize 的尺度统计，只有 CSV 这一层漏了，逐行数据没法复核尺度误差
-    return QStringLiteral("case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale");
+    // 20260908 ZJH SM 后续波 W1-4：末尾再补 error（0/1）——耗时统计已经把出错行剔掉了，逐行数据里必须能看出
+    // 哪几行被剔了，否则拿 CSV 自己算一遍 mean 会与 summary 对不上，还以为是统计写错了
+    return QStringLiteral("case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale,error");
 }
 
 QString csvLine(const EvalRow& r) {
@@ -140,21 +147,27 @@ QString csvLine(const EvalRow& r) {
       << fmtNum(r.dScore) << fmtNum(r.dClutter)
       << QString::number(r.nCount) << (r.bFound ? QStringLiteral("1") : QStringLiteral("0")) << fmtNum(r.dTimeMs)
       // 20260908 ZJH 终审 M2：errScale 与前两列同款走 fmtNum——未命中行的 dScaleRow 是 NaN，errScale() 也是 NaN，写成空单元格
-      << fmtNum(r.errPos()) << fmtNum(r.errAngleDeg()) << fmtNum(r.errScale());
+      << fmtNum(r.errPos()) << fmtNum(r.errAngleDeg()) << fmtNum(r.errScale())
+      // 20260908 ZJH SM 后续波 W1-4：error 与 found 同款写 0/1 而不是 true/false——表格软件会把 0/1 当数字，
+      // 一列求和就是这一批的报错次数
+      << (r.bError ? QStringLiteral("1") : QStringLiteral("0"));
     return f.join(QLatin1Char(','));
 }
 
 QString summaryMarkdown(const QVector<EvalSummary>& vec, const QStringList& lstGateLines) {
     QStringList lines;
-    lines << QStringLiteral("| case | engine | 检出率 | 误检率 | 位置 mean/3σ/max | 角度 mean/3σ/max | 尺度 mean/3σ | 耗时 mean/P95 |");
-    lines << QStringLiteral("|---|---|---|---|---|---|---|---|");
+    // 20260908 ZJH SM 后续波 W1-4：末尾加「出错」列——耗时那两个数是**剔掉出错行之后**算的，不把剔了几行
+    // 摆在同一行里，读表的人会把一个偏乐观的耗时当成全量成本
+    lines << QStringLiteral("| case | engine | 检出率 | 误检率 | 位置 mean/3σ/max | 角度 mean/3σ/max | 尺度 mean/3σ | 耗时 mean/P95 | 出错 |");
+    lines << QStringLiteral("|---|---|---|---|---|---|---|---|---|");
     for (const EvalSummary& s : vec) {
-        lines << QStringLiteral("| %1 | %2 | %3 | %4 | %5/%6/%7 | %8/%9/%10 | %11/%12 | %13/%14 |")
+        lines << QStringLiteral("| %1 | %2 | %3 | %4 | %5/%6/%7 | %8/%9/%10 | %11/%12 | %13/%14 | %15 |")
                      .arg(s.strCase, s.strEngine, fmtPercent(s.dDetectRate), fmtPercent(s.dFalsePosRate))
                      .arg(fmt3(s.dPosMean), fmt3(s.dPos3Sigma), fmt3(s.dPosMax))
                      .arg(fmt3(s.dAngMean), fmt3(s.dAng3Sigma), fmt3(s.dAngMax))
                      .arg(fmt3(s.dScaleMean), fmt3(s.dScale3Sigma))
-                     .arg(fmt2(s.dTimeMean), fmt2(s.dTimeP95));
+                     .arg(fmt2(s.dTimeMean), fmt2(s.dTimeP95))
+                     .arg(s.nErrors);   // %15：出错行数；0 是常态，非 0 才需要顺着 CSV 的 error 列去查
     }
     if (!lstGateLines.isEmpty()) {
         lines << QString();   // 表格与门槛行之间空一行，Markdown 渲染不会把门槛行当成表格的一部分
@@ -183,6 +196,7 @@ QJsonObject summaryJson(const EvalSummary& s) {
     o.insert("scale3Sigma", s.dScale3Sigma);
     o.insert("timeMean", s.dTimeMean);
     o.insert("timeP95", s.dTimeP95);
+    o.insert("errors", s.nErrors);   // 20260908 ZJH SM 后续波 W1-4：与 summary.md 的「出错」列同源，机器可读侧也要拿得到
     return o;
 }
 

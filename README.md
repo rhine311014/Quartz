@@ -232,8 +232,11 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
       "negatives": ["pen/pen-0*.png"],                   // 负样本，found=true 记误检
       "clutterCircles": [[700.6, 548.6, 21.6]],          // 可选，[row, col, radius]，并成负区域喂给通用引擎
       "synthetic": { "count": 60, "seed": 1,             // 可选，合成样本带解析真值
+                     "seedRounds": 3,                    // 可选，缺省 1，范围 1–20：第 r 轮用种子 seed+r 再采 count 个
                      "rotDeg": [-180, 180], "scale": [1, 1], "shiftPx": [-60, 60],
-                     "occlusion": [0, 0.25], "brightness": [-40, 40], "noiseSigma": [0, 8] } }
+                     "occlusion": [0, 0.25], "brightness": [-40, 40], "noiseSigma": [0, 8] },
+      "gates": { "detectRateMin": 0.85 },                // 可选，逐用例门槛：键名同全局，写了就**整段**覆盖全局
+      "compareToClassic": false }                        // 可选，缺省 true；false = 该用例不参与「通用不劣于经典」
   ],
   "gates": { "detectRateMin": 0.9, "falsePosRateMax": 0.0,
              "posErr3SigmaMax": 0.5, "angleErr3SigmaMax": 0.5 }   // 可选；不写则只跑「通用不劣于经典」
@@ -242,5 +245,10 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 
 （上面的 `//` 只是说明，真配置文件里不能有注释。）`outputDir` 相对**配置文件所在目录**解析。
 
-- **退出码**：`0` = 跑完且门槛全过；`2` = 跑完了但有门槛未过（配置里的 `gates` 只卡 `generic`；另有一条无条件门槛「通用不劣于经典」：检出率/误检率不给容差，位置 3σ 给 5%+0.01 px 容差）；`1` = 配置错误、图读不出、训练失败、插件加载不上等运行错误。
-- **产物**：`<outputDir>/<case>-<engine>.csv`（每图一行，21 列：`case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale`；未命中/该引擎不产出的量写空单元格）、`summary.md`（每 `case×engine` 一行的汇总表 + 末尾门槛未过的原因行）、`summary.json`（同样的数字，机器可读）、`work/`（通用引擎训练时落的中间资产）。`eval_out/` 已在 `.gitignore` 里，不入库。
+- **`cases[].gates`**：键名与全局 `gates` 完全相同，写了就**整段**覆盖全局（不是逐键合并——否则「只想放宽检出率」的用例会悄悄继承全局其余三条，读配置时分不清哪条在生效）。不写则落回全局。图集难度差得远时用它，别去松全局那条线。
+- **`cases[].compareToClassic`**：缺省 `true`。为 `false` 时该用例**不参与**「通用不劣于经典」的无条件门槛，但两条引擎照跑、汇总表与 CSV 照出。给的是参数刻意不对等的用例（例如只给通用侧 `maxDeformation`，经典 API 根本没有这个参数）——比的不是同一件事，硬比只会得到一个必然的假红。
+- **`synthetic.seedRounds`**：缺省 1（= 只用 `seed` 采一轮，与之前逐字节一致）。第 r 轮（r 从 0 起）用种子 `seed + r` 重采 `count` 个样本，总样本数 = `count × seedRounds`，CSV 的 `image` 列写成 `synth-<轮>-<全局序号>`。用途是把样本量拉上去而不必改 `count`：下面「不劣于经典」的容差是「1 个样本」，样本越多这条容差能藏住的真实差距越小。越界（<1 或 >20）直接报配置错误，不静默钳制。
+- **退出码**：`0` = 跑完且门槛全过；`2` = 跑完了但有门槛未过（`gates` 只卡 `generic`，用例级优先于全局；另有一条无条件门槛「通用不劣于经典」，见下条）；`1` = 配置错误、图读不出、训练失败、插件加载不上等运行错误。
+- **「通用不劣于经典」的容差**：检出率 `generic ≥ classic − 1/正样本数`、误检率 `generic ≤ classic + 1/负样本数`（负样本为 0 时这一条不比）、位置 3σ `generic ≤ classic × 1.05 + 0.01`（两侧都是有限数时才比）。前两条的「1 个样本」容差是实测定下的：两条引擎在同一批图上仍会有个别落在 `minScore` 线附近的样本一个找到、一个没找到，那是亚像素细化与金字塔层数的实现差异，不是回归；差到 2 个样本就一定报。门槛未过的行会把实测值、基线值和容差三个数一起写出来（例：`board: 通用检出率 0.4444 低于经典 0.5111 超出 1 个样本的容差 0.0222`）。
+- **产物**：`<outputDir>/<case>-<engine>.csv`（每图一行，22 列：`case,engine,image,kind,truthRow,truthCol,truthAngle,truthScale,row,col,angle,scaleRow,scaleCol,score,clutterScore,count,found,timeMs,errPos,errAngle,errScale,error`；未命中/该引擎不产出的量写空单元格；末列 `error` = 这一次 `find` 本身是否报错，0/1）、`summary.md`（每 `case×engine` 一行的汇总表 + 末尾门槛未过的原因行）、`summary.json`（同样的数字，机器可读）、`work/`（通用引擎训练时落的中间资产）。`eval_out/` 已在 `.gitignore` 里，不入库。
+- **耗时口径**：`timeMean`/`timeP95` 与汇总表的「耗时」列**只统计 `error=0` 的行**——出错那一次的耗时是异常路径提前返回的时间，混进去只会把耗时拉低、看着像变快了。被剔掉了几行看汇总表的「出错」列（`summary.json` 里是 `errors`）。检出率的分母不受影响：出错仍然算「这个正样本没找到」。

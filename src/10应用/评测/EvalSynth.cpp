@@ -5,29 +5,40 @@
 namespace quartz::app::eval {
 
 QVector<SynthSample> generateSamples(const SynthSpec& spec, double dOriginRow, double dOriginCol) {
-    std::mt19937 rng(spec.nSeed);   // 20260907 ZJH 固定种子的确定性 PRNG：同 spec 同原点必同果，供测试核对可重复性
-    // 20260907 ZJH min==max 时不构造 uniform_real_distribution（a==b 是该分布构造函数的未定义行为），直接返回该常量
-    auto uni = [&rng](double a, double b) { return a >= b ? a : std::uniform_real_distribution<double>(a, b)(rng); };
     QVector<SynthSample> vec;
-    vec.reserve(spec.nCount);
-    for (int i = 0; i < spec.nCount; ++i) {
-        SynthSample s;
-        s.nIndex = i;
-        s.dRotDeg = uni(spec.dRotMin, spec.dRotMax);
-        s.dScale = uni(spec.dScaleMin, spec.dScaleMax);
-        s.dShiftRow = uni(spec.dShiftMin, spec.dShiftMax);
-        s.dShiftCol = uni(spec.dShiftMin, spec.dShiftMax);   // 行列各自独立采样，不共用同一个随机数
-        s.dOcclusion = uni(spec.dOcclMin, spec.dOcclMax);
-        s.dBright = uni(spec.dBrightMin, spec.dBrightMax);
-        s.dNoise = uni(spec.dNoiseMin, spec.dNoiseMax);
-        s.mat.HomMat2dIdentity();   // 从单位矩阵开始叠加，避免遗留上一轮循环的矩阵状态
-        // 20260907 ZJH 绕原点(dOriginRow, dOriginCol)转、绕原点缩：两步都以原点为不动点，原点变换前后位置不变
-        s.mat = s.mat.HomMat2dRotate(s.dRotDeg * kPi / 180.0, dOriginRow, dOriginCol);
-        s.mat = s.mat.HomMat2dScale(s.dScale, s.dScale, dOriginRow, dOriginCol);
-        s.mat = s.mat.HomMat2dTranslate(s.dShiftRow, s.dShiftCol);   // 最后平移，把不动的原点搬到真值位置
-        s.dTruthRow = dOriginRow + s.dShiftRow;   // 解析真值：直接用采样到的平移量算，不经过浮点矩阵累计误差
-        s.dTruthCol = dOriginCol + s.dShiftCol;
-        vec << s;
+    // 20260908 ZJH SM 后续波 W1-2：轮数兜底。EvalConfig::parse 已经把 JSON 里的 seedRounds 卡在 1–20，但
+    // SynthSpec 也可能被测试/调用方直接构造（默认成员初值是 1，写 0 或负数就会一个样本都不生成，看起来像是
+    // 合成谱没配对）——这里按 1 兜住，行为与「只采一轮」一致，不静默返回空
+    const int nRounds = spec.nSeedRounds > 0 ? spec.nSeedRounds : 1;
+    vec.reserve(static_cast<qsizetype>(spec.nCount) * nRounds);
+    int nGlobal = 0;   // 跨轮全局递增的样本序号：CSV/日志里指认某一个样本时用它，各轮之间不重号
+    for (int r = 0; r < nRounds; ++r) {
+        // 20260907 ZJH 固定种子的确定性 PRNG：同 spec 同原点必同果，供测试核对可重复性
+        // 20260908 ZJH SM 后续波 W1-2：第 r 轮用 nSeed + r。r == 0 时就是 nSeed 本身，所以 nSeedRounds == 1
+        // 的老配置采出来的样本与本波之前逐字节一致（这是「多轮只是加大样本量、不改变已有结论」的前提）
+        std::mt19937 rng(spec.nSeed + static_cast<unsigned>(r));
+        // 20260907 ZJH min==max 时不构造 uniform_real_distribution（a==b 是该分布构造函数的未定义行为），直接返回该常量
+        auto uni = [&rng](double a, double b) { return a >= b ? a : std::uniform_real_distribution<double>(a, b)(rng); };
+        for (int i = 0; i < spec.nCount; ++i) {
+            SynthSample s;
+            s.nIndex = nGlobal++;   // 全局序号；每轮内部的第几个由 nRound 配合看
+            s.nRound = r;
+            s.dRotDeg = uni(spec.dRotMin, spec.dRotMax);
+            s.dScale = uni(spec.dScaleMin, spec.dScaleMax);
+            s.dShiftRow = uni(spec.dShiftMin, spec.dShiftMax);
+            s.dShiftCol = uni(spec.dShiftMin, spec.dShiftMax);   // 行列各自独立采样，不共用同一个随机数
+            s.dOcclusion = uni(spec.dOcclMin, spec.dOcclMax);
+            s.dBright = uni(spec.dBrightMin, spec.dBrightMax);
+            s.dNoise = uni(spec.dNoiseMin, spec.dNoiseMax);
+            s.mat.HomMat2dIdentity();   // 从单位矩阵开始叠加，避免遗留上一轮循环的矩阵状态
+            // 20260907 ZJH 绕原点(dOriginRow, dOriginCol)转、绕原点缩：两步都以原点为不动点，原点变换前后位置不变
+            s.mat = s.mat.HomMat2dRotate(s.dRotDeg * kPi / 180.0, dOriginRow, dOriginCol);
+            s.mat = s.mat.HomMat2dScale(s.dScale, s.dScale, dOriginRow, dOriginCol);
+            s.mat = s.mat.HomMat2dTranslate(s.dShiftRow, s.dShiftCol);   // 最后平移，把不动的原点搬到真值位置
+            s.dTruthRow = dOriginRow + s.dShiftRow;   // 解析真值：直接用采样到的平移量算，不经过浮点矩阵累计误差
+            s.dTruthCol = dOriginCol + s.dShiftCol;
+            vec << s;
+        }
     }
     return vec;
 }

@@ -27,6 +27,11 @@ struct EvalRow {
     int     nCount = 0;      // 该次匹配返回的候选数（多目标场景）
     bool    bFound = false;
     double  dTimeMs = 0;
+    // 20260908 ZJH SM 后续波 W1-4：这一次 find() 本身报错了（引擎返回 false，不是「跑通了但没找到」）。
+    // 出错那一次的 dTimeMs 不代表真实查找耗时——多半是异常处理提前返回的一个极小值，混进 mean/P95 会把
+    // 耗时统计整体拉低、看上去"更快了"。summarize 因此**只统计 !bError 的行的耗时**；检出率的分母不变：
+    // 出错仍然算「这个正样本没找到」，报错次数另有 EvalSummary::nErrors 单独计
+    bool    bError = false;
 
     double errPos() const;       // hypot(dRow-dTruthRow, dCol-dTruthCol)
     double errAngleDeg() const;  // 角度差折到 [-180,180] 后取绝对值
@@ -35,9 +40,12 @@ struct EvalRow {
 
 // 20260907 ZJH 一个 (case, engine) 组合的汇总统计。误差类统计只看 kind=="synthetic" 且 bFound 的行——
 // 只有合成样本才有解析真值，natural/negative 没有真值可比；耗时统计不筛选，覆盖全部行
+// 20260908 ZJH SM 后续波 W1-4（上一句的订正）：耗时统计现在筛掉 bError 的行——出错那一次的耗时不是查找耗时。
+// 其余口径不变：正/负样本计数、检出率/误检率的分母都仍然覆盖全部行（含出错的）
 struct EvalSummary {
     QString strCase, strEngine;
     int     nPositives = 0, nFound = 0, nNegatives = 0, nFalsePos = 0;
+    int     nErrors = 0;   // 20260908 ZJH SM 后续波 W1-4：bError 的行数（耗时统计已把它们剔除，报表要能看见剔了几个）
     double  dDetectRate = 0, dFalsePosRate = 0;
     double  dPosMean = 0, dPos3Sigma = 0, dPosMax = 0;
     double  dAngMean = 0, dAng3Sigma = 0, dAngMax = 0;
@@ -50,6 +58,7 @@ struct EvalSummary {
 EvalSummary summarize(const QString& strCase, const QString& strEngine, const QVector<EvalRow>& rows);
 
 // 20260907 ZJH CSV：20 列，逗号分隔；NaN 一律写空字符串（不是字面 "nan"，避免下游表格软件按文本处理列）
+// 20260908 ZJH 列数订正：终审 M2 补 errScale 后是 21 列，SM 后续波 W1-4 再补末列 error（0/1）后是 22 列
 QString csvHeader();
 QString csvLine(const EvalRow& r);
 

@@ -40,6 +40,9 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
                  {"polarity", "ignore_local_polarity"}, {"minContrast", 5}};
     c2.lstNatural = {"ref.png"};
     c2.synth.nCount = 4; c2.synth.nSeed = 5; c2.synth.dRotMin = -20; c2.synth.dRotMax = 20; c2.synth.dShiftMin = -10; c2.synth.dShiftMax = 10; c2.synth.dScaleMin = 0.9; c2.synth.dScaleMax = 1.1;
+    // 20260908 ZJH SM 后续波 W1-2：这个用例采两轮（种子 5 与 6），端到端钉住 EvalRunner 真的按轮生成、按轮播种——
+    // 正样本数因此是 1 自然 + 4×2 合成 = 9（下面的断言），而不是单轮的 5
+    c2.synth.nSeedRounds = 2;
     cfg.vecCases << c << c2;
     QString strLog; QTextStream out(&strLog);
     QVector<EvalSummary> vec;
@@ -54,7 +57,8 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
             CHECK(s.dPosMax < 0.5);
         } else {
             REQUIRE(s.strCase == "part-iso");
-            CHECK(s.nPositives == 5); CHECK(s.nFound == 5); CHECK(s.dDetectRate == doctest::Approx(1.0));   // 1 自然 + 4 合成
+            // 20260908 ZJH SM 后续波 W1-2：seedRounds=2 ⇒ 1 自然 + 4×2 合成 = 9（原先单轮时是 5）
+            CHECK(s.nPositives == 9); CHECK(s.nFound == 9); CHECK(s.dDetectRate == doctest::Approx(1.0));
             CHECK(s.dPosMax < 0.8);
         }
         CHECK(QFile::exists(strDir + "/out/" + s.strCase + "-" + s.strEngine + ".csv"));
@@ -72,6 +76,21 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
     INFO(strLogGate.toStdString());
     CHECK(nExitGate == 2);
     CHECK(QFile::exists(strDir + "/out/summary.md"));
+    // 20260908 ZJH SM 后续波 W1-1：逐用例 gates 覆盖全局。全局仍是上面那条不可能过的 posErr3SigmaMax=0，
+    // 但两个用例都写了自己的 gates（EvalGates 的缺省值本身就是「恒过」：检出率下限 0、误检率上限 1、两个 3σ
+    // 上限 1e9），退出码必须重新变回 0——这正是「用例级存在就整段覆盖全局」的判据：若还按全局判，这一跑仍是 2。
+    // 同时把第二个用例设成 compareToClassic=false：它退出「通用不劣于经典」的比较，但两条引擎照跑、照出汇总与
+    // CSV（下面仍然要求 4 份汇总与 4 份 CSV 都在），而不是被整个跳过
+    EvalConfig cfgCaseGate = cfgGate;
+    for (EvalCase& ec : cfgCaseGate.vecCases) ec.gates.bSet = true;
+    cfgCaseGate.vecCases[1].bCompareToClassic = false;
+    QString strLogCase; QTextStream outCase(&strLogCase);
+    QVector<EvalSummary> vecCase;
+    const int nExitCase = EvalRunner::run(cfgCaseGate, QCoreApplication::applicationDirPath() + "/plugins/tools", outCase, &vecCase);
+    INFO(strLogCase.toStdString());
+    CHECK(nExitCase == 0);
+    REQUIRE(vecCase.size() == 4);   // 2 用例 × 2 引擎：compareToClassic=false 只退出比较，不少跑任何一条引擎
+    for (const EvalSummary& s : vecCase) CHECK(QFile::exists(strDir + "/out/" + s.strCase + "-" + s.strEngine + ".csv"));
     QDir(strDir).removeRecursively();
 }
 

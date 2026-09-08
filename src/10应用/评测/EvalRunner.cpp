@@ -50,6 +50,13 @@ unsigned pickSeed(const EvalConfig& cfg) {
     return 1u;
 }
 
+// 20260908 ZJH SM 后续波 W1-1：门槛未过的文案里要把「实测值 / 基线值 / 容差」三个数并排摆出来，用固定 4 位
+// 小数——检出率这类比值差一个样本往往只差千分之几，默认的 'g' 格式会写成 0.444444444 这种一长串，三个数排在
+// 一行里根本看不出差多少
+QString num4(double d) {
+    return QString::number(d, 'f', 4);
+}
+
 }   // namespace
 
 int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStream& out, QVector<EvalSummary>* pSummaries) {
@@ -103,13 +110,22 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
         // 但第 N 个用例拿到的噪声序列会取决于前 N−1 个用例一共消耗掉多少个随机数——改配置里任何一个用例的 count、
         // 或者只挑一个用例单独重跑，后面所有用例的噪声实现就全变了，跟整批跑的结果对不上。每个用例都从同一点重新
         // 开始，用例之间才彼此独立、可以单独复现
+        // 20260908 ZJH SM 后续波 W1-2：多种子多轮之后，播种从「每个用例一次」细化到「每个用例的每一轮一次」，
+        // 第 r 轮播 nSeed + r —— 与 EvalSynth::generateSamples 给第 r 轮用的 mt19937 种子同一个式子，几何量与
+        // 噪声实现这才是同一轮的一套。仍然从 nSeed 起（r == 0），所以 seedRounds == 1 的老配置行为一字不变。
+        // vecSynth 是按轮首尾相接拼出来的（第 0 轮的全部样本、再第 1 轮……），所以只要 nRound 一变就重播一次
+        int nCurRound = 0;
         if (!seedHalconRand(nSeed, out)) return 1;
         for (const SynthSample& s : vecSynth) {
+            if (s.nRound != nCurRound) {
+                nCurRound = s.nRound;
+                if (!seedHalconRand(nSeed + static_cast<unsigned>(nCurRound), out)) return 1;
+            }
             try {
                 vecSynthImg << applySample(ref, s, c);
                 vecSynthOk << &s;
             } catch (HalconCpp::HException& e) {
-                out << c.strName << ": synth " << s.nIndex << " 合成失败: " << e.ErrorMessage().Text() << "\n";
+                out << c.strName << ": synth " << s.nRound << "-" << s.nIndex << " 合成失败: " << e.ErrorMessage().Text() << "\n";
             }
         }
         QMap<QString, EvalSummary> mapByEngine;
@@ -147,6 +163,9 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
                 const bool bOk = pEngine->find(img, &hit, &strErr);
                 if (!bOk) { out << "  find error on " << strImage << ": " << strErr << "\n"; ++nFindErrors; }
                 r.dTimeMs = bOk ? tf.nsecsElapsed() / 1e6 : 0.0;   // 20260908 ZJH Minor 6/7：出错的这一次不计时
+                // 20260908 ZJH SM 后续波 W1-4：光把 dTimeMs 记 0 还不够——0 照样会被 summarize 当成一次「极快的
+                // 查找」算进 mean/P95，报错越多耗时看着越好。打上 bError，让 summarize 把这一行整个从耗时统计里剔掉
+                r.bError = !bOk;
                 r.bFound = hit.bFound; r.nCount = hit.nCount;
                 r.dRow = hit.dRow; r.dCol = hit.dCol; r.dAngle = hit.dAngleDeg;
                 r.dScaleRow = hit.dScaleRow; r.dScaleCol = hit.dScaleCol; r.dScore = hit.dScore; r.dClutter = hit.dClutter;
@@ -165,8 +184,10 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
                 }
             };
             runGroup(lstNatural, "natural");
+            // 20260908 ZJH SM 后续波 W1-2：image 列写 synth-<轮>-<全局序号>。带上轮号，是因为多轮之后「第 12 个
+            // 样本」这种说法已经不够定位——要复现某一张合成图，得知道它是第几轮（哪个种子）生成的
             for (int i = 0; i < vecSynthImg.size(); ++i)
-                runOne(vecSynthImg[i], QStringLiteral("synth-%1").arg(vecSynthOk[i]->nIndex), "synthetic", vecSynthOk[i]);
+                runOne(vecSynthImg[i], QStringLiteral("synth-%1-%2").arg(vecSynthOk[i]->nRound).arg(vecSynthOk[i]->nIndex), "synthetic", vecSynthOk[i]);
             runGroup(lstNeg, "negative");
             if (nFindErrors > 0) lstGateLines << QStringLiteral("%1/%2: %3 次查找出错").arg(c.strName, strEngine).arg(nFindErrors);
             QFile fCsv(cfg.strOutputDir + QLatin1Char('/') + c.strName + QLatin1Char('-') + strEngine + QStringLiteral(".csv"));
@@ -181,27 +202,54 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
             QStringList lstFail;
             // 20260907 ZJH 只对 generic 引擎跑配置里的 gates 段：classic 是评测基线，不该被 gates 卡；generic 才是
             // 真正要交付验收的那条路径
-            if (strEngine == QStringLiteral("generic") && !gatePass(s, cfg.gates, &lstFail)) {
+            // 20260908 ZJH SM 后续波 W1-1：用例写了自己的 gates 就用它，否则落回全局 gates。整段覆盖而不是逐键
+            // 合并——图集难度差得远（规整板卡 vs 细长笔杆），一条全局线要么松到卡不住难例、要么紧到误杀易例；
+            // 逐键合并则会让「只想放宽检出率」的用例悄悄继承全局其余三条，读配置的人分不清哪条在生效
+            const EvalGates& gates = c.gates.bSet ? c.gates : cfg.gates;
+            if (strEngine == QStringLiteral("generic") && !gatePass(s, gates, &lstFail)) {
                 nExit = 2;
                 for (const QString& l : lstFail) lstGateLines << c.strName + QStringLiteral(": ") + l;
             }
         }
         // 20260907 ZJH 无条件门槛（spec §7.3）：通用不劣于经典。浮点噪声给 5% + 0.01 px 的余量，检出率/误检率不给余量——
         // 这两个是计数比值，同一批样本上两条引擎理应给出完全确定的对比，没有"噪声"这一说
-        if (mapByEngine.contains(QStringLiteral("classic")) && mapByEngine.contains(QStringLiteral("generic"))) {
+        // 20260908 ZJH SM 后续波 W1-1（上一句的订正，裁定见 docs/验收记录-SM.md §3）：检出率/误检率**也**要给容差，
+        // 容差就是「1 个样本」（1/正样本数、1/负样本数）。理由是实测出来的：两条引擎在同一批合成图上仍会有个别样本
+        // 一个找到、一个没找到（亚像素细化与金字塔层数的实现差异，落在 minScore 门槛线附近的那一两张图上），把它当
+        // 「通用劣于经典」拦下来，拦的是噪声不是回归。容差只放到 1 个样本：差 2 个就一定报——真回归不会只差一个。
+        // 代价写明白：1 个样本以内的真实差距会被这条容差藏住；对冲手段是 W1-2 的 seedRounds——样本量翻倍，容差自己减半
+        // 20260908 ZJH SM 后续波 W1-1：bCompareToClassic 为 false 的用例整段跳过。这类用例两条引擎的参数是**刻意**
+        // 不对等的（比如只给通用侧 maxDeformation，经典 API 根本没这个参数），比的不是同一件事，硬比只会得到一个
+        // 必然的假红；但两条引擎的表和 CSV 照出，数据仍然留在报告里供人肉对照
+        if (c.bCompareToClassic && mapByEngine.contains(QStringLiteral("classic")) && mapByEngine.contains(QStringLiteral("generic"))) {
             const EvalSummary& a = mapByEngine[QStringLiteral("classic")];
             const EvalSummary& b = mapByEngine[QStringLiteral("generic")];
-            if (b.dDetectRate < a.dDetectRate) {
+            // 20260908 ZJH 容差用经典侧的样本数算：两条引擎跑的是同一批图（合成图在引擎循环之上一次性建好），
+            // nPositives/nNegatives 必然相等，取哪一侧都一样，取基线侧是为了读起来就是「相对基线放一个样本」。
+            // 分母为 0 时容差取 0：没有样本就没有「一个样本的余量」可言（检出率此时两侧都是 0，本来也不会触发）
+            const double dTolDetect = a.nPositives > 0 ? 1.0 / static_cast<double>(a.nPositives) : 0.0;
+            if (b.dDetectRate < a.dDetectRate - dTolDetect) {
                 nExit = 2;
-                lstGateLines << QStringLiteral("%1: 通用检出率 %2 低于经典 %3").arg(c.strName).arg(b.dDetectRate).arg(a.dDetectRate);
+                lstGateLines << QStringLiteral("%1: 通用检出率 %2 低于经典 %3 超出 1 个样本的容差 %4")
+                                    .arg(c.strName, num4(b.dDetectRate), num4(a.dDetectRate), num4(dTolDetect));
             }
-            if (b.dFalsePosRate > a.dFalsePosRate) {
-                nExit = 2;
-                lstGateLines << QStringLiteral("%1: 通用误检率 %2 高于经典 %3").arg(c.strName).arg(b.dFalsePosRate).arg(a.dFalsePosRate);
+            // 20260908 ZJH 负样本为 0 时这一条整个不比：误检率两侧都是 summarize 给的 0.0（分母为 0 的约定值），
+            // 比出来的「都是 0、没劣化」是个没有信息的恒真判断，还会让人误以为这个用例真的验过误检
+            if (a.nNegatives > 0) {
+                const double dTolFalse = 1.0 / static_cast<double>(a.nNegatives);
+                if (b.dFalsePosRate > a.dFalsePosRate + dTolFalse) {
+                    nExit = 2;
+                    lstGateLines << QStringLiteral("%1: 通用误检率 %2 高于经典 %3 超出 1 个样本的容差 %4")
+                                        .arg(c.strName, num4(b.dFalsePosRate), num4(a.dFalsePosRate), num4(dTolFalse));
+                }
             }
-            if (!std::isnan(a.dPos3Sigma) && !std::isnan(b.dPos3Sigma) && b.dPos3Sigma > a.dPos3Sigma * 1.05 + 0.01) {
+            // 20260908 ZJH 原来判的是 !isnan，改成 isfinite：dPos3Sigma 走的是标准差公式，理论上不会是 inf，但
+            // 「非 NaN」并不排除 inf，而 inf 参与 ×1.05+0.01 之后的比较会得到一条没法解读的门槛行。要比就两边都得是有限数
+            const double dTolPos = a.dPos3Sigma * 1.05 + 0.01;   // 相对 5% + 绝对 0.01 px：亚像素细化的实现差异量级
+            if (std::isfinite(a.dPos3Sigma) && std::isfinite(b.dPos3Sigma) && b.dPos3Sigma > dTolPos) {
                 nExit = 2;
-                lstGateLines << QStringLiteral("%1: 通用位置 3σ %2 劣于经典 %3").arg(c.strName).arg(b.dPos3Sigma).arg(a.dPos3Sigma);
+                lstGateLines << QStringLiteral("%1: 通用位置 3σ %2 劣于经典 %3 超出 ×1.05+0.01 的容差上限 %4")
+                                    .arg(c.strName, num4(b.dPos3Sigma), num4(a.dPos3Sigma), num4(dTolPos));
             }
         }
     }
