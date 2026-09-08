@@ -348,9 +348,12 @@ void EditorWindow::onStationChanged(const QString& strStation) {
         loadStation(strStation);
         return;
     }
-    // 20260907 ZJH ROI 编辑期拒绝换工位：下拉此刻本已被 enterRoiUi 经 EditorToolBar::setStationEnabled 禁用，
-    // 走不到这里。这一支保留作兜底——stationChanged 是公开信号，将来别的代码路径也可能驱动它；真换了工位，
-    // 画布与面板都会重载，正在编辑的那个 ROI 就提交无门了
+    // 20260907 ZJH ROI 编辑期拒绝换工位。
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"下拉此刻本已被 enterRoiUi 经
+    // EditorToolBar::setStationEnabled 禁用，走不到这里"——那是编辑器还自己进图上编辑时的事实，Task 6 之后
+    // 编辑器一次都不进（会话全在独立的设置窗口里，那边没有工位下拉可禁），下拉在本窗口里**从不**被禁用。
+    // 这一支现在是**纯兜底**：roiEditing() 是本窗口这个 HalconView 自己的事实，正常路径下恒为假；将来若有
+    // 别的代码路径开了编辑态，真换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了，故留着
     if (m_pPreview->view()->roiEditing()) {
         m_pToolBar->setCurrentStation(m_strStation);
         m_pToolBar->setHint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位"), true);
@@ -708,8 +711,13 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
         m_pPreview->setFrozen(true);
     }
     // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult
-    // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。退出这个态的出口
-    // 对编辑态同样有效——三条编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）
+    // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条
+    // 编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）"。那三条编辑路径
+    // 随控制器一起搬去设置窗口了，本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
+    // ① 用户按冻结键取消（onFreezeToggled(false)）；② 换工位（loadStation）。bPreviewLocked 为真（本窗口的
+    // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
+    // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
     QString strHint = localRunHint(result, m_strLocalNode, vecNodes, !bPreviewLocked);
     // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =

@@ -462,6 +462,18 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
         hint(QStringLiteral("方案里已经没有工位「%1」了").arg(m_strStation), true);
         return;
     }
+    // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：工位还在、**目标节点被删了**同样要拦住。
+    // 修复前推演：本窗口开着「工位1/形状匹配」，用户切回编辑器把这个节点删掉再「应用到运行」——方案里
+    // 的 flow 已经没有它了，而上面这道闸只查工位。于是 ① 「运行到此」把一个不存在的名字当 strStopAfter
+    // 交给执行器，`FlowEngine::run` 对匹配不上的截断名等价于"整条跑完"（设计 §8 明文），本窗口却照
+    // m_strLocalNode 非空这条分支报「已跑到「形状匹配」：N 个节点」——**跑的是整条、说的是跑到某节点**，
+    // 是不报错的假信息；② 「试跑」整条跑完之后 onLocalRunFinished 按 `item.strNode == m_strNode` 筛叠加，
+    // 一条都筛不出来，用户看到一张干净的图，最自然的结论是"这个算子什么都没找到"。
+    // 两种都比"当场说清楚"糟得多，故在这里一并拦下（本窗口没有草稿，方案就是唯一事实来源）
+    if (!pDef->flow.node(m_strNode)) {
+        hint(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
+        return;
+    }
     LocalRunRequest req;
     // 20260909 ZJH 跑**方案现行流程**（设计 §5.1），不是编辑器那份草稿——本窗口没有草稿的概念，它改的每个
     // 参数都已经热更新进方案了，方案里这一份就是"现在真正在跑的"那一份
@@ -594,6 +606,38 @@ void NodeSetupWindow::onFlushed(const QString& strStation, const quartz::ui::Rec
 
 void NodeSetupWindow::refreshParams() {
     m_pProps->refresh();
+}
+
+void NodeSetupWindow::onFlowChanged(const QString& strStation) {
+    // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：编辑器「应用到运行」把某工位的 flow 整段换掉了。
+    // **修复前推演**（本槽不存在时）：用户从编辑器点「训练」开出本窗口（目标 工位1/形状匹配）→ 切回编辑器
+    // 删掉形状匹配这个节点 → 点「应用到运行」。方案里的 flow 从此没有这个节点，而本窗口毫不知情，继续开着：
+    //   ① 面板 refresh() 读不出行 → 空表，看起来像"这个算子没有参数"；
+    //   ② 点「运行到此」→ 截断名匹配不上，FlowEngine 等价于整条跑完，提示却写「已跑到「形状匹配」」（假信息，
+    //      修复轮 1 的另一半已在 runLocal 里拦下）；
+    //   ③ 若此刻正开着区域编辑会话，「完成」会先把区域文件写到盘上、再 setParam 失败（节点不存在），
+    //      留下一个谁都不引用的孤儿文件。
+    // **修复后行为**：本窗口在这一刻就跟着方案走——不可见（用户根本没在用它）或不是本工位就什么都不做；
+    // 节点还在就只重读一遍参数（整段替换会连带把这个节点的参数换成合并后的那一份）；节点没了就收掉图上
+    // 交互并关窗，与 open() 第一道闸「节点不在方案里 → 不显示窗口」是同一个态度：不留一个什么都做不了的窗口。
+    // 为什么不弹模态框说明原因：本槽跑在 Solution::replaceFlow 的调用栈里（EditorWindow::applyTopology →
+    // replaceFlow → setFlowChanged 回调），模态框会在那次替换还没返回时起一个嵌套事件循环，用户能在半完成
+    // 状态下接着点编辑器——那是一类很难查的重入缺陷。改为写进提示行并记一条日志；用户此刻正看着编辑器，
+    // "我刚删掉这个节点、它的设置窗口关掉了"本身就是自洽的因果
+    if (!isVisible()) return;
+    if (strStation != m_strStation) return;
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    if (pDef && pDef->flow.node(m_strNode)) {
+        m_pProps->refresh();
+        return;
+    }
+    QZ_LOGI("NodeSetupWindow", QStringLiteral("节点 %1/%2 已不在新流程里，关闭设置窗口").arg(strStation, m_strNode));
+    // 20260909 ZJH 先收图上交互再关窗：cancelAll 会把静态底图、区域编辑条、drawing object、冻结键全部
+    // 归位。closeEvent 里也有同样一句（幂等），这里显式写出来是因为"节点没了 ⇒ 会话必须当场作废"是本槽
+    // 自己的结论，不该依赖另一个函数顺手替它做
+    m_pSetup->cancelAll();
+    hint(QStringLiteral("节点「%1」已不在新流程里，设置窗口已关闭").arg(m_strNode), true);
+    close();   // 20260909 ZJH = 隐藏（WA_DeleteOnClose 为假），closeEvent 顺带作废在途试跑并放开钉住的那一帧
 }
 
 void NodeSetupWindow::onSessionStateChanged(bool bActive) {

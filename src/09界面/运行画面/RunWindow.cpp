@@ -329,6 +329,14 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 去重逻辑会认为"没变"而不发信号，右栏再也刷不出来。必须排在下面两条 setNodeFilter 之前概念上属同一件事：
     // 三处记着的都是"我们此刻在看哪个节点"，要清就一起清
     m_pRail->clearCurrentNode();
+    // 20260909 ZJH U1-d Task 6 修复轮 1（I1）：清完选中节点必须**当场**把「模板设置」按钮禁掉。
+    // 修复前推演：clearCurrentNode() 内部用 QSignalBlocker 清列表选中（它的注释原文"不发 nodeSelected 信号：
+    // 调用方自己紧接着就在清右栏四处"），于是 onNodeSelected 这条正常的按钮同步路径**根本不会被走到**；
+    // 按钮停在编辑器改拓扑之前那次选中留下的"可点"状态，而 m_strNode 已经是空串——用户点下去落进
+    // TopBar::nodeSetupClicked 那条 lambda 的空节点兜底，只得到一句「先在左栏点一个节点」，界面自相矛盾
+    // （按钮亮着却按不动）。判据与 onStationSelected / onNodeSelected 两处逐字一致（都问 currentNode()），
+    // 三处同一种说法；写成现问而不是直接 false，是为了将来 clearCurrentNode 若改成"保留同名节点"能一起跟上
+    m_pTopBar->setNodeSetupEnabled(!m_pRail->currentNode().isEmpty());
     setTileNodeFilter(strStation, QString());   // 20260907 ZJH U1-c Task 3：原 m_pView->setNodeFilter()——节点过滤器现在挂在这个工位那一格的视图上
     m_pChecks->setNodeFilter(QString());
     // 20260907 ZJH 判定块摆 Idle（"根本没在跑"）而不是 None（"跑着但答不出合格与否"，VerdictBlock.h 类头

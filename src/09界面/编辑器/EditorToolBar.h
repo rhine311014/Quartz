@@ -31,7 +31,12 @@ public:
     // 靠 findChild<QComboBox*> 从外面摸这个下拉，是绕过公开接口的脆弱做法，改成正式方法。
     // **与 setStations 的「工位数 > 1」规则合并**而不是各管各的：两条规则都想说"这个下拉现在能不能点"，
     // 分别 setEnabled 会互相覆盖——单工位方案里外部调一次 setStationEnabled(true) 就会凭空多出一个点了
-    // 也换不出别的工位的下拉。本类记住外部的意愿（m_bStationUserEnabled），两条规则取与
+    // 也换不出别的工位的下拉。本类记住外部的意愿（m_bStationUserEnabled），两条规则取与。
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：ROI 编辑期禁「换工位」那个唯一的调用方（EditorWindow::
+    // lockEditorUiForSetup）随图上交互一起搬走了，本接口**当前没有生产调用方**。保留而不删：它是"外部能不能
+    // 临时禁掉换工位"这个能力本身，将来的锁定场景照样需要（评审裁定：保留接口）。核实过：本仓库当前**没有**
+    // 任何调用方，用例也没有（界面部件类没有自动化用例，测试进程只有 QCoreApplication）——如实记着，
+    // 免得下一个人按"有用例兜着"去改它的行为
     void setStationEnabled(bool bEnabled);
     // 20260907 ZJH 评审修复轮 1（I3）：程序化把下拉定位到某个工位，**不**发 stationChanged。宿主有两处要
     // 用它——带工位打开编辑器（openStation）、以及"用户切了工位但被草稿三选一挡回来"时把下拉退回原工位；

@@ -331,9 +331,14 @@ int main(int argc, char* argv[]) {
     // 之后被刷出去，RailBar::setNodes 的合并模型会为其中已删除的节点名新建灰行（鬼影）。dropStation 只清
     // latest 与脏标记、不动 counters，累计产量跨拓扑继续（见 DisplayThrottle.cpp 该函数注释）。
     // throttle 声明在 :169，早于 solution，逆序析构时 solution 先死、回调随之作废，捕获引用安全
-    solution.setFlowChanged([&throttle, &window](const QString& strStation) {
+    // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：第三个落点——节点设置窗口。它盯着的是**一个节点**，而这次
+    // 替换完全可能把那个节点删掉/改名；不通知它的话，窗口会继续开着一张空表、「运行到此」还会拿一个不存在
+    // 的截断名去跑（详见 NodeSetupWindow::onFlowChanged 的推演）。排在 window.onFlowChanged 之后：两者
+    // 互不依赖，但运行画面是主界面，先让它把左栏/格子摆正
+    solution.setFlowChanged([&throttle, &window, &setup](const QString& strStation) {
         throttle.dropStation(strStation);
         window.onFlowChanged(strStation);
+        setup.onFlowChanged(strStation);
     });
 
     if (!assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)) {

@@ -47,7 +47,13 @@ public:
     // 只清选中，不静默选一个别的。锁定期按 setSelectionLocked 的既有约定拒绝并 emit rejected——程序化选中
     // 与用户点选在 ROI 编辑期是同一件不该发生的事，不给它开后门
     void    selectNode(const QString& strNode);
-    void    setSelectionLocked(bool bLocked);                         // ROI 编辑期：拒绝选中变化、删除与改名
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
+    // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力
+    // （"此刻拒绝一切选中/删除/改名"），将来任何需要在画布上锁定的场景（多选拖拽、批量改名、只读查看）
+    // 都会用到（评审裁定：保留接口）。核实过：本仓库当前**没有**任何调用方，用例也没有——界面部件类没有
+    // 自动化用例（测试进程只有 QCoreApplication，起不了 QWidget），这一句如实记着，免得下一个人按"有用例
+    // 兜着"去改它的行为
+    void    setSelectionLocked(bool bLocked);                         // 拒绝选中变化、删除与改名（原 ROI 编辑期使用）
     void    highlightCycle(const QStringList& lstNodes);              // 成环拒绝时红框闪一下（800 ms 后自动清）
     void    fitAll();                                                 // F 键 / 工具栏「适配」
 

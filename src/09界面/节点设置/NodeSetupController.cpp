@@ -308,8 +308,12 @@ void NodeSetupController::finishRoiUi() {
     // 20260907 ZJH 前三步无条件做且都幂等（与旧 MainWindow 的收尾顺序一致）：解锁选中、把本流程加的冻结
     // 还回去、收起确定/取消。beginRoiEdit 同步失败那条路径上它们本来就没被打开过，重复关一次是 no-op
     // 20260909 ZJH U1-d Task 4：fnLock(false) 一并做了"解锁画布选中 + 恢复工位下拉 + 还原预览份额"三件事。
-    // 原文里前者无条件、后两者在 m_bRoiUiActive 闸内——把它们并到一处不改变行为：工位下拉的 setEnabled 本就
-    // 幂等，分割条还原在宿主钩子里自带"记过份额才还原"的守卫（m_lstMidSizesBeforeRoi 用完即清）
+    // 原文里前者无条件、后两者在 m_bRoiUiActive 闸内——把它们并到一处不改变行为：这三件事都是幂等的。
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文接着写"分割条还原在宿主钩子里自带『记过份额才
+    // 还原』的守卫（m_lstMidSizesBeforeRoi 用完即清）"——那说的是 Task 4 时唯一的宿主 EditorWindow 的实现细节，
+    // 而 Task 6 之后编辑器已经不再当宿主、那个钩子连同它的份额记忆一起删掉了，现在的宿主 NodeSetupWindow
+    // 传的是**空钩子**（它没有画布也没有工位下拉，画面本就占满左半边）。本处不假设钩子做了什么、更不假设
+    // 宿主有分割条：fnLock 可空（`if (m_fnLock)`），实现方各自保证自己那份"锁/解"成对且幂等
     if (m_fnLock) m_fnLock(false);
     unfreezeAfterRoi();
     m_view.setRoiButtonsVisible(false);

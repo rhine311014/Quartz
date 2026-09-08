@@ -72,6 +72,13 @@ public slots:
     // 20260909 ZJH 外部（编辑器/运行画面）改过同一个节点的参数：重读方案刷新面板。PropertyModel 不会自己
     // 感知外部对 Solution 的改动，与 EditorWindow 那侧的 refreshParams 同一个理由
     void refreshParams();
+    // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：接 Solution::setFlowChanged（main.cpp 接线，与
+    // RunWindow::onFlowChanged 同一条）——编辑器把某工位的 flow 整段替换成功那一刻同步触发（调用线程即界面
+    // 主线程）。本窗口盯着的是**一个节点**，而那次替换完全可能把这个节点删掉/改名：不看一眼的话，窗口会
+    // 继续开着一张"这个节点的设置界面"，面板空表、试跑落进另一条路（详见 runLocal 的 I2 注释）。
+    // 语义：不可见或不是本工位 → 什么都不做；节点还在 → 只 refreshParams()（替换会连带改参数）；
+    // 节点没了 → 收掉图上交互并关窗（= 隐藏），理由与 open() 第一道闸「节点不在方案里就不显示窗口」一致
+    void onFlowChanged(const QString& strStation);
 
 signals:
     // 20260909 ZJH 本窗口改了某个键（面板提交 / 控制器的训练两连击与区域会话写盘），供编辑器与运行画面刷新
