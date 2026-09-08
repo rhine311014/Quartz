@@ -57,8 +57,15 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // 或在 .model.json 里记一份三资产的版本号由读侧核对，代价都远大于本波的范围
 // 20260908 ZJH SM 后续波 W1-3（上面这条限制的收口）：改法既不是「临时目录整体改名」也不是「版本号核对」，
 // 而是「三份先全写成 .tmp、再集中改名，中途失败就把正式 json 删掉」——见下方 commitAssets 的整段说明。
-// 仍然**不是**真正的原子事务（改名到一半崩掉，盘上还是新旧混装），但错配组合不再对读侧可见：json 一没，
-// 读侧就是「尚未训练」，不会拿旧重心配新模型
+// 仍然**不是**真正的原子事务（改名到一半崩掉，盘上还是新旧混装）。
+// 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 2：上一句「错配组合不再对读侧可见」写绝对了，此处订正为分路径的
+// 准确说法）——错配窗口按提交是否走完分成两种，**只有失败路径是完全不可见的**：
+//   · 成功路径：窗口从「写一份大文件的整个耗时」缩到了 contours → gshm → json **三次改名之间**的两个瞬间。
+//     读侧若恰在此刻读，看到的是「新 .contours + 旧 .gshm + 旧 .model.json」这类组合——毫秒级、但确实存在，
+//     不能说不可见。兜底靠 json 排最后：json 换成新的时，前两份必定已经就位，反过来的错配（json 新、模型旧）
+//     不会出现，而那才是会让读侧静默算错位姿的方向
+//   · 失败路径：正式 json 被删掉（删不掉时文案要求用户手动删，见 commitAssets 的 pJsonRemoved），读侧一律走
+//     「训练摘要不存在」→「尚未训练」的明确报错路，**不会**拿旧重心配新模型——这一半才是真正完全不可见的
 // 20260908 ZJH 临时名把 `.tmp` 插在**最后一个扩展名之前**（x.contours.hobj → x.contours.tmp.hobj），不是简单地
 // 追加在末尾。原因是实测踩到的 HALCON 行为：`WriteObject` 的文件名若不以 `.hobj` 结尾，它会**自己补上** `.hobj`
 // ——写 `x.contours.hobj.tmp` 实际落盘的是 `x.contours.hobj.tmp.hobj`，随后的改名必然失败（源文件根本不存在）。
@@ -102,12 +109,24 @@ void dropTmpFiles(const QStringList& lstFinal) {
 // 注：commitTmpFile 的失败可能发生在 remove(旧) 之前（盘上其实还是完整的旧三份）或 rename 之前（旧文件已经没了），
 // 从返回值区分不出来，所以一律按「已经破坏」处理——代价是偶尔白扔一份其实还能用的旧模型，方向是安全的那一侧。
 // lstFinal 必须按提交顺序给，且**最后一个**必须是 `<stem>.model.json`（失败时要删的就是它）
-bool commitAssets(const QStringList& lstFinal, QString* pFailedPath) {
+// 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 3）：新增出参 pJsonRemoved——返回 false 时告诉调用方「正式 json
+// 现在是不是真的不在盘上了」。原先调用方的文案无条件写「已删除 <json>」，可 QFile::remove 明明会失败（被别的
+// 进程占着、只读、路径上是个目录…），删不掉时那句话就是假的：用户以为读侧已经失效，其实旧摘要还在，下一次
+// 训练再失败仍旧是「旧重心配新模型」。语义取「**已不在盘上**」而不是「remove 返回了 true」——首次训练时正式
+// json 本来就不存在，那已经是期望状态，不该报成一次删除失败
+bool commitAssets(const QStringList& lstFinal, QString* pFailedPath, bool* pJsonRemoved) {
+    // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 4）：把「最后一个必须是 .model.json」这条契约从注释升级成断言。
+    // 失败分支删的是 lstFinal.back()，调用方哪天调换了顺序（比如为了先提交 json），删掉的就会是 .gshm 或
+    // .contours.hobj——而 json 原样留着，正好是本函数极力要避免的那种错配，且不报任何错。Debug 下当场炸出来
+    Q_ASSERT(!lstFinal.isEmpty() && lstFinal.back().endsWith(QLatin1String(".model.json")));
     for (int i = 0; i < lstFinal.size(); ++i) {
         if (commitTmpFile(tmpPathOf(lstFinal[i]), lstFinal[i])) continue;   // 这一份提交成功，继续下一份
         if (pFailedPath) *pFailedPath = lstFinal[i];   // 点名失败的是哪一份，文案里要用
         dropTmpFiles(lstFinal.mid(i));                 // 第 i 份起都还没提交，.tmp 一律清掉
-        QFile::remove(lstFinal.back());                // 正式 json 删掉（理由见上方）；删不掉也没有更好的办法
+        const QString strJson = lstFinal.back();
+        // 正式 json 删掉（理由见上方）；删不掉时如实回报，由调用方改文案要求用户手动删
+        const bool bGone = !QFile::exists(strJson) || QFile::remove(strJson);
+        if (pJsonRemoved) *pJsonRemoved = bGone;
         return false;
     }
     return true;
@@ -298,8 +317,14 @@ bool ShapeMatchTool::train(QString* pErr) {
             // 20260908 ZJH SM 后续波 W1-3：第二阶段——按 contours → gshm → model.json 集中提交（顺序与失败处理
             // 的全部理由见 commitAssets 上方）。失败文案点名的是**正式路径**，用户在资产目录里能直接对上号
             QString strFailed;
-            if (!commitAssets({strCont, strModel, strJson}, &strFailed)) {
-                if (pErr) *pErr = QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson);
+            // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 3）：文案按 json 是否真的从盘上消失分两支。删成功
+            // （或本来就不存在）＝读侧已经失效，用户重训一次即可；删失败＝盘上还留着一份会让读侧静默算错位姿的
+            // 旧摘要，必须让用户先手动删掉，绝不能像原先那样一律写「已删除」
+            bool bJsonRemoved = false;
+            if (!commitAssets({strCont, strModel, strJson}, &strFailed, &bJsonRemoved)) {
+                if (pErr) *pErr = bJsonRemoved
+                    ? QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson)
+                    : QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练").arg(strFailed, strJson);
                 m_bHasModel = false;
                 return false;
             }

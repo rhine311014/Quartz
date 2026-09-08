@@ -11,6 +11,7 @@
 #include <QUuid>
 #include <HalconCpp.h>
 #include <cmath>
+#include <limits>   // 20260908 ZJH SM 后续波 W2-0：不劣于经典的边界用例要造 inf / NaN 的 3σ
 using namespace quartz::app::eval;
 using namespace HalconCpp;
 namespace {
@@ -185,4 +186,80 @@ TEST_CASE("汇总: 固定行集的检出率/误检率/误差 mean/3σ/max/P95 �
     CHECK(csvLine(rErr).endsWith(QLatin1String(",1")));      // error 列 = 1
     CHECK(csvLine(rows[0]).endsWith(QLatin1String(",0")));   // 正常行 = 0
     CHECK(summaryMarkdown({sErr}, {}).contains(QStringLiteral("出错")));   // 汇总表要能看见剔了几行
+}
+
+// 20260908 ZJH SM 后续波 W2-0（W1 评审的 Important）：「通用不劣于经典」原先三条比较内联在 EvalRunner::run 的
+// 主循环里，只有跑完整份评测才走得到，边界（恰好差 1 个样本 / 恰好落在 ×1.05+0.01 上）根本没法钉——W1 报告
+// §6 第 1 条自己也承认：合成 rig 造不出确定性的「通用劣于经典」，那要靠两条引擎在 minScore 线附近的实现差异，
+// 本身就不可复现。抽成 EvalReport 里的纯函数之后，直接构造两个 EvalSummary 就能把每一条边界钉死。
+// 判据一律取**恰好放行的那一侧**与**再差一点点必报**两个点：只测「差很多必报」证明不了容差的宽度是不是写对了
+TEST_CASE("不劣于经典: 差 1 个样本放行、差 2 个必报、负样本为 0 跳过误检、3σ 非有限跳过、3σ 恰在容差上限放行") {
+    // 20260908 ZJH 基线（经典）：4 正样本全命中、4 负样本零误检、位置 3σ = 1.0。样本数取 4 是**故意**的——
+    // 1/4 = 0.25 与 3/4 = 0.75 都是二进制精确值，「恰好差一个样本」这个边界才不会被浮点尾数搅浑
+    EvalSummary a;
+    a.strCase = QStringLiteral("a"); a.strEngine = QStringLiteral("classic");
+    a.nPositives = 4; a.nFound = 4; a.dDetectRate = 1.0;
+    a.nNegatives = 4; a.nFalsePos = 0; a.dFalsePosRate = 0.0;
+    a.dPos3Sigma = 1.0;
+    EvalSummary b = a; b.strEngine = QStringLiteral("generic");   // 通用：从"与基线完全相同"起步，逐条往坏里改
+    QStringList lstFail;
+    CHECK(compareToClassic(b, a, &lstFail));   // 两侧一模一样：三条全过
+    CHECK(lstFail.isEmpty());
+
+    // 20260908 ZJH 检出率：4 个正样本 ⇒ 容差 1/4 = 0.25。3/4 = 0.75 恰好等于 1.0 − 0.25，判据是**严格小于**，放行
+    b.nFound = 3; b.dDetectRate = 0.75;
+    CHECK(compareToClassic(b, a, &lstFail));
+    CHECK(lstFail.isEmpty());
+    // 差 2 个样本：0.50 < 0.75，必报；文案要把实测/基线/容差三个数按 4 位小数并排写出（W1-1 的口径）
+    b.nFound = 2; b.dDetectRate = 0.5;
+    CHECK_FALSE(compareToClassic(b, a, &lstFail));
+    REQUIRE(lstFail.size() == 1);
+    CHECK(lstFail[0].contains(QStringLiteral("检出率")));
+    CHECK(lstFail[0].contains(QStringLiteral("0.5000")));   // 实测
+    CHECK(lstFail[0].contains(QStringLiteral("1.0000")));   // 基线
+    CHECK(lstFail[0].contains(QStringLiteral("0.2500")));   // 容差
+    CHECK_FALSE(compareToClassic(b, a, nullptr));           // pFailures 传空指针不得崩（调用方可能只要判定结果）
+
+    // 20260908 ZJH 误检率：4 个负样本 ⇒ 容差 0.25，恰好高出 0.25 放行、高出 0.5 必报
+    b = a; b.strEngine = QStringLiteral("generic");
+    b.nFalsePos = 1; b.dFalsePosRate = 0.25;
+    CHECK(compareToClassic(b, a, &lstFail));
+    b.nFalsePos = 2; b.dFalsePosRate = 0.5;
+    CHECK_FALSE(compareToClassic(b, a, &lstFail));
+    REQUIRE(lstFail.size() == 1);
+    CHECK(lstFail[0].contains(QStringLiteral("误检率")));
+    // 20260908 ZJH 负样本数为 0：这一条**整个不比**。分母为 0 时 summarize 给的误检率是约定值 0.0，比出来的
+    // 「都是 0、没劣化」是个没有信息的恒真判断；这里把通用侧硬塞成 1.0（现实里出不来），仍然不许报，才钉得住"跳过"
+    EvalSummary a0 = a; a0.nNegatives = 0; a0.dFalsePosRate = 0.0;
+    EvalSummary b0 = a0; b0.strEngine = QStringLiteral("generic"); b0.dFalsePosRate = 1.0;
+    CHECK(compareToClassic(b0, a0, &lstFail));
+    CHECK(lstFail.isEmpty());
+
+    // 20260908 ZJH 位置 3σ：容差上限 = 经典 × 1.05 + 0.01。用同一个表达式算出上限再原样赋给通用侧，
+    // 边界点就是**逐位相同**的（写字面量 1.06 会因为 1.05 与 0.01 都不是二进制精确值而错开若干 ULP）
+    b = a; b.strEngine = QStringLiteral("generic");
+    const double dTolPos = a.dPos3Sigma * 1.05 + 0.01;
+    b.dPos3Sigma = dTolPos;
+    CHECK(compareToClassic(b, a, &lstFail));   // 恰好等于上限：判据是严格大于，放行
+    CHECK(lstFail.isEmpty());
+    b.dPos3Sigma = std::nextafter(dTolPos, 1e9);   // 比上限大**一个 ULP**：这是能构造出来的最小超限，必须报
+    CHECK_FALSE(compareToClassic(b, a, &lstFail));
+    REQUIRE(lstFail.size() == 1);
+    CHECK(lstFail[0].contains(QStringLiteral("3σ")));
+    // 20260908 ZJH 任一侧 3σ 非有限就整条跳过：inf 参与 ×1.05+0.01 之后得到的门槛行没法解读（W1-1 把判据从
+    // !isnan 改成 isfinite 就是为了这个）。两侧各试一次——基线为 inf、通用为 NaN
+    EvalSummary aInf = a; aInf.dPos3Sigma = std::numeric_limits<double>::infinity();
+    CHECK(compareToClassic(b, aInf, &lstFail));
+    CHECK(lstFail.isEmpty());
+    EvalSummary bNan = b; bNan.dPos3Sigma = std::numeric_limits<double>::quiet_NaN();
+    CHECK(compareToClassic(bNan, a, &lstFail));
+    CHECK(lstFail.isEmpty());
+
+    // 20260908 ZJH 三条同时超限时三条**都要**报出来：只报第一条会让人修完一条再跑一次才看见下一条
+    EvalSummary bAll = a; bAll.strEngine = QStringLiteral("generic");
+    bAll.nFound = 0; bAll.dDetectRate = 0.0;
+    bAll.nFalsePos = 4; bAll.dFalsePosRate = 1.0;
+    bAll.dPos3Sigma = 100.0;
+    CHECK_FALSE(compareToClassic(bAll, a, &lstFail));
+    CHECK(lstFail.size() == 3);
 }

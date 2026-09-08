@@ -495,4 +495,16 @@ TEST_CASE("形状匹配: 三份资产事务提交——提交失败保留已改�
     CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());   // 三份 .tmp 全清干净
     CHECK_FALSE(QFileInfo(strJson).exists());   // 正式 json 删掉 ⇒ 读侧走「尚未训练」，而不是拿旧摘要配新模型
     CHECK(QFile::exists(strModel));             // 已经改名成功的保留：这里是上一轮训好的 .gshm，没被这次失败牵连删掉
+    // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 3）：文案里的「已删除 <json>」原先是**无条件**写死的，可
+    // `QFile::remove` 明明会失败（json 被别的进程占着、只读、或像这里一样根本不是个文件）。删不掉时读侧那份旧
+    // 摘要还在盘上，用户照着「已重新训练即可」的提示去做，第二次训练要是又失败，仍然是拿旧重心配新模型——
+    // 正是本波要堵的那个静默错位。改成按实际删除结果分叉：删不掉就明说「请手动删除」。
+    // 注入手法与上面同款——在正式 json 的路径上建一个同名目录：`QFile::exists` 对目录返回 true、`QFile::remove`
+    // 删不掉目录，于是走到「该删而删不掉」这一支；`model.contours.hobj` 那个目录还在，提交照旧从第一份就失败
+    REQUIRE(QDir().mkpath(strJson));
+    ps.set("trainRequest", 3);   // 再递增一次，强制第三次训练
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("无法删除")));              // 不能再说「已删除」——那是一句假话
+    CHECK(strErr.contains(QStringLiteral("model.model.json")));      // 点名要用户手动删的是哪一份
+    CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());   // .tmp 仍然清干净
 }

@@ -1,5 +1,7 @@
 // 20260907 ZJH SM Task 11：评测主循环实现——每个用例先训练两条引擎各一次，再分别跑自然/合成/负样本三类图，
 // 每个 (case, engine) 落一份 CSV，全部跑完落 summary.md/summary.json，门槛判定与「通用不劣于经典」的无条件门槛都在这里
+// 20260908 ZJH SM 后续波 W2-0（上一句的订正）：两处门槛的**判据**都已下沉到 EvalReport 的纯函数
+// （gatePass 与 compareToClassic），本文件只剩「拿哪一份汇总跟哪一份比」「失败项怎么记进报告」「退出码怎么定」
 #include "EvalRunner.h"
 #include "EvalEngine.h"
 #include "EvalSynth.h"
@@ -12,7 +14,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
-#include <cmath>
 
 namespace quartz::app::eval {
 
@@ -44,26 +45,26 @@ bool seedHalconRand(unsigned nSeed, QTextStream& out) {
 // 20260908 ZJH 收尾波 C1：整份配置只取一个种子——第一个真正生成合成样本的用例（nCount > 0）的 seed。
 // 一个合成用例都没有时取 1（SynthSpec::nSeed 的缺省值）：此时没有 AddNoiseWhite 会被调用，取哪个常数都行，
 // 关键是「不随时间变」；取常数而不是随机值，是为了让「没有合成样本」的配置也保持逐次可复现
+// 20260908 ZJH SM 后续波 W2-0（上一句的适用范围订正）：合成图的播种已改成**每个用例用自己的 seed**，本函数
+// 因此只剩一个用途——run() 起手那一次「兜底播种」，保证进程里第一次 HALCON 随机调用之前发生器就已确定，
+// 不残留按系统时间自播的状态。它挑哪个用例的 seed 已不再影响任何一张合成图的内容
 unsigned pickSeed(const EvalConfig& cfg) {
     for (const EvalCase& c : cfg.vecCases)
         if (c.synth.nCount > 0) return c.synth.nSeed;
     return 1u;
 }
 
-// 20260908 ZJH SM 后续波 W1-1：门槛未过的文案里要把「实测值 / 基线值 / 容差」三个数并排摆出来，用固定 4 位
-// 小数——检出率这类比值差一个样本往往只差千分之几，默认的 'g' 格式会写成 0.444444444 这种一长串，三个数排在
-// 一行里根本看不出差多少
-QString num4(double d) {
-    return QString::number(d, 'f', 4);
-}
+// 20260908 ZJH SM 后续波 W2-0：原先这里还有一个 num4（4 位小数格式化），随「不劣于经典」的三条比较一起
+// 搬进了 EvalReport.cpp 的匿名命名空间——本文件已无人调用它，留着就是一个必然触发 C4505 的死函数
 
 }   // namespace
 
 int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStream& out, QVector<EvalSummary>* pSummaries) {
     // 20260908 ZJH 收尾波 C1：播种排在整个 run() 的最前面——配置已经解析好（cfg 是入参），而下面任何一次
     // ReadImage/applySample 都还没发生，第一张合成图起就走确定序列
-    const unsigned nSeed = pickSeed(cfg);
-    if (!seedHalconRand(nSeed, out)) return 1;
+    // 20260908 ZJH SM 后续波 W2-0：这一次是**兜底**（理由见 pickSeed 上方）；每个用例合成前还会用它自己的
+    // seed + 轮号再播一次，真正决定合成图内容的是那一次
+    if (!seedHalconRand(pickSeed(cfg), out)) return 1;
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     // 20260907 ZJH 只在真的要跑 generic 引擎时才扫插件目录：classic-only 的配置不依赖插件体系，跑不起来也不该因为
@@ -111,15 +112,21 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
         // 或者只挑一个用例单独重跑，后面所有用例的噪声实现就全变了，跟整批跑的结果对不上。每个用例都从同一点重新
         // 开始，用例之间才彼此独立、可以单独复现
         // 20260908 ZJH SM 后续波 W1-2：多种子多轮之后，播种从「每个用例一次」细化到「每个用例的每一轮一次」，
-        // 第 r 轮播 nSeed + r —— 与 EvalSynth::generateSamples 给第 r 轮用的 mt19937 种子同一个式子，几何量与
-        // 噪声实现这才是同一轮的一套。仍然从 nSeed 起（r == 0），所以 seedRounds == 1 的老配置行为一字不变。
+        // 第 r 轮播 <本用例的 seed> + r —— 与 EvalSynth::generateSamples 给第 r 轮用的 mt19937 种子同一个式子，
+        // 几何量与噪声实现这才是同一轮的一套。r == 0 时就是用例自己的 seed，所以 seedRounds == 1 的老配置行为一字不变。
         // vecSynth 是按轮首尾相接拼出来的（第 0 轮的全部样本、再第 1 轮……），所以只要 nRound 一变就重播一次
+        // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 1）：基准种子从 nSeed（= pickSeed(cfg)，**第一个**合成用例
+        // 的 seed）改成 c.synth.nSeed（**本用例**的 seed）。原先两者在「配置里所有用例的 seed 都一样」时才相等，
+        // 而本配置每个用例的 seed 各不相同（board 1、metal-parts 2 …）——于是同一个用例的几何量播的是 2+r、
+        // 噪声播的却是 1+r，「几何与噪声同源」这句注释与代码对不上。改用例自己的 seed 之后两者真正同源；
+        // 代价是带 noiseSigma 且 seed ≠ 首个用例的两个用例（metal-parts、rings_and_nuts）的噪声实现会变一次，
+        // 数字随之变动——本波要整体重跑并整表替换验收记录 §5，所以是重跑一次就收敛的一次性代价
         int nCurRound = 0;
-        if (!seedHalconRand(nSeed, out)) return 1;
+        if (!seedHalconRand(c.synth.nSeed, out)) return 1;
         for (const SynthSample& s : vecSynth) {
             if (s.nRound != nCurRound) {
                 nCurRound = s.nRound;
-                if (!seedHalconRand(nSeed + static_cast<unsigned>(nCurRound), out)) return 1;
+                if (!seedHalconRand(c.synth.nSeed + static_cast<unsigned>(nCurRound), out)) return 1;
             }
             try {
                 vecSynthImg << applySample(ref, s, c);
@@ -222,34 +229,13 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
         // 不对等的（比如只给通用侧 maxDeformation，经典 API 根本没这个参数），比的不是同一件事，硬比只会得到一个
         // 必然的假红；但两条引擎的表和 CSV 照出，数据仍然留在报告里供人肉对照
         if (c.bCompareToClassic && mapByEngine.contains(QStringLiteral("classic")) && mapByEngine.contains(QStringLiteral("generic"))) {
-            const EvalSummary& a = mapByEngine[QStringLiteral("classic")];
-            const EvalSummary& b = mapByEngine[QStringLiteral("generic")];
-            // 20260908 ZJH 容差用经典侧的样本数算：两条引擎跑的是同一批图（合成图在引擎循环之上一次性建好），
-            // nPositives/nNegatives 必然相等，取哪一侧都一样，取基线侧是为了读起来就是「相对基线放一个样本」。
-            // 分母为 0 时容差取 0：没有样本就没有「一个样本的余量」可言（检出率此时两侧都是 0，本来也不会触发）
-            const double dTolDetect = a.nPositives > 0 ? 1.0 / static_cast<double>(a.nPositives) : 0.0;
-            if (b.dDetectRate < a.dDetectRate - dTolDetect) {
+            // 20260908 ZJH SM 后续波 W2-0（W1 评审 Important）：三条比较连同容差公式与文案整段搬进了
+            // EvalReport::compareToClassic（纯函数，能对着构造好的 EvalSummary 单测边界）。这里只剩「谁跟谁比」
+            // 与「怎么记进报告」：文案前缀 c.strName 由本处统一加，与上面 gatePass 的失败项写法完全一致
+            QStringList lstWorse;
+            if (!compareToClassic(mapByEngine[QStringLiteral("generic")], mapByEngine[QStringLiteral("classic")], &lstWorse)) {
                 nExit = 2;
-                lstGateLines << QStringLiteral("%1: 通用检出率 %2 低于经典 %3 超出 1 个样本的容差 %4")
-                                    .arg(c.strName, num4(b.dDetectRate), num4(a.dDetectRate), num4(dTolDetect));
-            }
-            // 20260908 ZJH 负样本为 0 时这一条整个不比：误检率两侧都是 summarize 给的 0.0（分母为 0 的约定值），
-            // 比出来的「都是 0、没劣化」是个没有信息的恒真判断，还会让人误以为这个用例真的验过误检
-            if (a.nNegatives > 0) {
-                const double dTolFalse = 1.0 / static_cast<double>(a.nNegatives);
-                if (b.dFalsePosRate > a.dFalsePosRate + dTolFalse) {
-                    nExit = 2;
-                    lstGateLines << QStringLiteral("%1: 通用误检率 %2 高于经典 %3 超出 1 个样本的容差 %4")
-                                        .arg(c.strName, num4(b.dFalsePosRate), num4(a.dFalsePosRate), num4(dTolFalse));
-                }
-            }
-            // 20260908 ZJH 原来判的是 !isnan，改成 isfinite：dPos3Sigma 走的是标准差公式，理论上不会是 inf，但
-            // 「非 NaN」并不排除 inf，而 inf 参与 ×1.05+0.01 之后的比较会得到一条没法解读的门槛行。要比就两边都得是有限数
-            const double dTolPos = a.dPos3Sigma * 1.05 + 0.01;   // 相对 5% + 绝对 0.01 px：亚像素细化的实现差异量级
-            if (std::isfinite(a.dPos3Sigma) && std::isfinite(b.dPos3Sigma) && b.dPos3Sigma > dTolPos) {
-                nExit = 2;
-                lstGateLines << QStringLiteral("%1: 通用位置 3σ %2 劣于经典 %3 超出 ×1.05+0.01 的容差上限 %4")
-                                    .arg(c.strName, num4(b.dPos3Sigma), num4(a.dPos3Sigma), num4(dTolPos));
+                for (const QString& l : lstWorse) lstGateLines << c.strName + QStringLiteral(": ") + l;
             }
         }
     }

@@ -59,6 +59,14 @@ QString fmt2(double d) {
     return QString::number(d, 'f', 2);
 }
 
+// 20260908 ZJH SM 后续波 W2-0：随「不劣于经典」的比较一起从 EvalRunner.cpp 搬过来（原文照抄，行为不变）。
+// 20260908 ZJH SM 后续波 W1-1：门槛未过的文案里要把「实测值 / 基线值 / 容差」三个数并排摆出来，用固定 4 位
+// 小数——检出率这类比值差一个样本往往只差千分之几，默认的 'g' 格式会写成 0.444444444 这种一长串，三个数排在
+// 一行里根本看不出差多少
+QString num4(double d) {
+    return QString::number(d, 'f', 4);
+}
+
 }   // namespace
 
 double EvalRow::errPos() const {
@@ -219,6 +227,49 @@ bool gatePass(const EvalSummary& s, const EvalGates& g, QStringList* pFailures) 
     if (s.dAng3Sigma > g.dAngleErr3SigmaMax) {
         bOk = false;
         if (pFailures) *pFailures << QStringLiteral("角度误差 3σ=%1 高于门槛 %2").arg(fmt3(s.dAng3Sigma), fmt3(g.dAngleErr3SigmaMax));
+    }
+    return bOk;
+}
+
+// 20260908 ZJH SM 后续波 W2-0：实现整段搬自 EvalRunner::run（W1-1 写下的那一版），三条判据、容差公式与文案
+// **逐字不变**，只做两处纯搬迁必需的调整：① 文案不再自带用例名前缀（改由调用方拼，与 gatePass 一致）；
+// ② 三个 nExit = 2 换成累计 bOk = false，由调用方决定退出码。原注释一并搬来，不在搬迁中丢失判断依据
+bool compareToClassic(const EvalSummary& generic, const EvalSummary& classic, QStringList* pFailures) {
+    if (pFailures) pFailures->clear();
+    bool bOk = true;
+    // 20260907 ZJH 无条件门槛（spec §7.3）：通用不劣于经典。浮点噪声给 5% + 0.01 px 的余量，检出率/误检率不给余量——
+    // 这两个是计数比值，同一批样本上两条引擎理应给出完全确定的对比，没有"噪声"这一说
+    // 20260908 ZJH SM 后续波 W1-1（上一句的订正，裁定见 docs/验收记录-SM.md §3）：检出率/误检率**也**要给容差，
+    // 容差就是「1 个样本」（1/正样本数、1/负样本数）。理由是实测出来的：两条引擎在同一批合成图上仍会有个别样本
+    // 一个找到、一个没找到（亚像素细化与金字塔层数的实现差异，落在 minScore 门槛线附近的那一两张图上），把它当
+    // 「通用劣于经典」拦下来，拦的是噪声不是回归。容差只放到 1 个样本：差 2 个就一定报——真回归不会只差一个。
+    // 代价写明白：1 个样本以内的真实差距会被这条容差藏住；对冲手段是 W1-2 的 seedRounds——样本量翻倍，容差自己减半
+    // 20260908 ZJH 容差用经典侧的样本数算：两条引擎跑的是同一批图（合成图在引擎循环之上一次性建好），
+    // nPositives/nNegatives 必然相等，取哪一侧都一样，取基线侧是为了读起来就是「相对基线放一个样本」。
+    // 分母为 0 时容差取 0：没有样本就没有「一个样本的余量」可言（检出率此时两侧都是 0，本来也不会触发）
+    const double dTolDetect = classic.nPositives > 0 ? 1.0 / static_cast<double>(classic.nPositives) : 0.0;
+    if (generic.dDetectRate < classic.dDetectRate - dTolDetect) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("通用检出率 %1 低于经典 %2 超出 1 个样本的容差 %3")
+                                         .arg(num4(generic.dDetectRate), num4(classic.dDetectRate), num4(dTolDetect));
+    }
+    // 20260908 ZJH 负样本为 0 时这一条整个不比：误检率两侧都是 summarize 给的 0.0（分母为 0 的约定值），
+    // 比出来的「都是 0、没劣化」是个没有信息的恒真判断，还会让人误以为这个用例真的验过误检
+    if (classic.nNegatives > 0) {
+        const double dTolFalse = 1.0 / static_cast<double>(classic.nNegatives);
+        if (generic.dFalsePosRate > classic.dFalsePosRate + dTolFalse) {
+            bOk = false;
+            if (pFailures) *pFailures << QStringLiteral("通用误检率 %1 高于经典 %2 超出 1 个样本的容差 %3")
+                                             .arg(num4(generic.dFalsePosRate), num4(classic.dFalsePosRate), num4(dTolFalse));
+        }
+    }
+    // 20260908 ZJH 原来判的是 !isnan，改成 isfinite：dPos3Sigma 走的是标准差公式，理论上不会是 inf，但
+    // 「非 NaN」并不排除 inf，而 inf 参与 ×1.05+0.01 之后的比较会得到一条没法解读的门槛行。要比就两边都得是有限数
+    const double dTolPos = classic.dPos3Sigma * 1.05 + 0.01;   // 相对 5% + 绝对 0.01 px：亚像素细化的实现差异量级
+    if (std::isfinite(classic.dPos3Sigma) && std::isfinite(generic.dPos3Sigma) && generic.dPos3Sigma > dTolPos) {
+        bOk = false;
+        if (pFailures) *pFailures << QStringLiteral("通用位置 3σ %1 劣于经典 %2 超出 ×1.05+0.01 的容差上限 %3")
+                                         .arg(num4(generic.dPos3Sigma), num4(classic.dPos3Sigma), num4(dTolPos));
     }
     return bOk;
 }

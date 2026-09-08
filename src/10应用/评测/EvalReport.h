@@ -71,4 +71,15 @@ QJsonObject summaryJson(const EvalSummary& s);
 // 20260907 ZJH g.bSet 为假表示配置未写门槛，恒真放行；为真时逐条比较，失败项（含实测值与门槛值）追加进 *pFailures
 bool gatePass(const EvalSummary& s, const EvalGates& g, QStringList* pFailures);
 
+// 20260908 ZJH SM 后续波 W2-0（W1 评审的 Important）：「通用不劣于经典」的三条比较（spec §7.3 的无条件门槛）
+// 从 EvalRunner::run 的主循环里抽到这里，与 gatePass 并列成为纯函数——原先内联在主循环中，只有跑完整份评测
+// 才走得到，边界（恰好差 1 个样本、3σ 恰好落在 ×1.05+0.01 上）根本没法单测。三条判据与容差口径（裁定 W1-1）：
+//   ① 检出率：generic < classic − 1/classic.nPositives 才算劣（分母 0 时容差取 0）
+//   ② 误检率：generic > classic + 1/classic.nNegatives 才算劣；classic.nNegatives == 0 时**整条跳过**
+//   ③ 位置 3σ：generic > classic × 1.05 + 0.01 才算劣；任一侧非有限（inf/NaN）时**整条跳过**
+// 容差一律用**经典侧**的样本数算（两条引擎跑同一批图，样本数必然相等，取基线侧读起来就是「相对基线放一个样本」）。
+// 未过项的文案含「实测 / 基线 / 容差」三个数（4 位小数）追加进 *pFailures，**不带用例名前缀**——与 gatePass 同款，
+// 由调用方统一加，这个函数不需要知道自己在给哪个用例做比较。全部通过返回 true；pFailures 可为 nullptr
+bool compareToClassic(const EvalSummary& generic, const EvalSummary& classic, QStringList* pFailures);
+
 }   // namespace quartz::app::eval
