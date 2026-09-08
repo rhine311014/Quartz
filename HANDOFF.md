@@ -1,6 +1,6 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-09 05:14
+> 保存时间: 2026-09-09 05:42
 > 触发原因: **U1-c 结项**——五任务 + 整链 opus 终审 + 唯一一波修复（12 条）全部落地，里程碑保存
 
 ## 1. 当前任务主题
@@ -63,7 +63,7 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 
 ## 5. 下次会话应该做什么 (关键!)
 
-**2026-09-09 00:55 更新（U1-d 执行中）**：设计 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（`442a34c`）、计划 `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（`d1f7078`，七任务）已提交；台账 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/progress.md`（含裁定 Ruling 1–6）。进度：T1 内核接口 ✅ `c2311f1`（Approved）；T2 LocalFlowRunner ✅ `7c5e2ca`+修复轮 `65ae17f`（复审 All addressed）；T3 编辑器本地执行 ✅ `a78f036`+`1397eb3`+修复轮 `eccaa1c`（复审 All addressed，截图 `docs/images/u1d-editor-local-run.png`）；T4 抽 NodeSetupController ✅ `a845249`+修复轮 `b2b713f`（复审 All addressed）；T5 NodeSetupWindow ✅ `9de9530`+修复轮 `a871ffe`（复审 All addressed，截图 `docs/images/u1d-setup-window.png`）；T6 入口与接线 实施完成 `21c492a`+修复轮 `f85f7c0`（定向复审进行中，截图 `docs/images/u1d-setup-window-from-{editor,run}.png`）；接下来：整链终审（opus）→ 唯一一波修复 → 定向复审 → T7 收尾（README/07适配层 README 持帧账本/顶栏截图/LocalRunHint doctest/验收记录/HANDOFF）（简报已生成在台账目录）。新会话续做：读台账，从第一个没有「complete」行的任务继续（派实施者→任务评审→修复→定向复审），全部完成后整链终审 + 唯一一波修复 + 验收记录 `docs/验收记录-U1d.md`。用户 09-08 22:35 授权「设计完成后直接实施，明天来检查」，不推送。
+**2026-09-09 00:55 更新（U1-d 执行中）**：设计 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（`442a34c`）、计划 `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（`d1f7078`，七任务）已提交；台账 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/progress.md`（含裁定 Ruling 1–6）。进度：T1 内核接口 ✅ `c2311f1`（Approved）；T2 LocalFlowRunner ✅ `7c5e2ca`+修复轮 `65ae17f`（复审 All addressed）；T3 编辑器本地执行 ✅ `a78f036`+`1397eb3`+修复轮 `eccaa1c`（复审 All addressed，截图 `docs/images/u1d-editor-local-run.png`）；T4 抽 NodeSetupController ✅ `a845249`+修复轮 `b2b713f`（复审 All addressed）；T5 NodeSetupWindow ✅ `9de9530`+修复轮 `a871ffe`（复审 All addressed，截图 `docs/images/u1d-setup-window.png`）；T6 入口与接线 实施完成 `21c492a`+修复轮 `f85f7c0`（定向复审进行中，截图 `docs/images/u1d-setup-window-from-{editor,run}.png`）；整链终审（opus，05:37）：**可结项——修复后可，2C/3I/7M**。两条 Critical 根因都在 `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`（C1 本地执行线程与工位线程并发写同一组模型资产可能删掉正式模型；C2 新实例首次本地验证读盘上旧模型、报假 OK）——该文件是对端 SM 会话领地且有未提交改动，05:40 已发消息请对端裁定/落地（按 assetStem 互斥 + loadModel 比对 paramDigest），**等对端回复**；U1-d 侧修复波（I1 stopAfter 与预算分支、I2/I3 忙态提示、m1/m3 注释）已派 sonnet 实施。之后：定向复审 → T7 收尾（README/07适配层 README 持帧账本/顶栏「模板设置」截图/LocalRunHint doctest/验收记录 `docs/验收记录-U1d.md`/HANDOFF）。**若对端未能及时处理 C1/C2，验收记录须把它们列为「结项前提未满足」并在 HANDOFF §6 交用户决策**（简报已生成在台账目录）。新会话续做：读台账，从第一个没有「complete」行的任务继续（派实施者→任务评审→修复→定向复审），全部完成后整链终审 + 唯一一波修复 + 验收记录 `docs/验收记录-U1d.md`。用户 09-08 22:35 授权「设计完成后直接实施，明天来检查」，不推送。
 
 **2026-09-08 22:30 更新**：先按 brainstorm → spec → 计划 → 子代理执行开 U1-d（见 §3 第一条，用户已答复：试跑整条 + 单节点都要；模板独立窗口从编辑器和运行画面都能开、热更新不停机）。开工前 `git status` 确认对端 SM 会话未提交文件不碰；提交一律 `git commit -- <paths>`；推送需用户明确要求（origin 停在 `ef8a455`，本地领先若干提交）。
 0. `git log --oneline -10` 先看一眼当前 HEAD 是不是还在 U1-c/SM 两条线交错推进（两条线共用 `main`，`git add` 一律列具体路径，不要 `-A`/`.`）。
