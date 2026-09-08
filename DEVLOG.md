@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 21:18 - SM 后续波 W1：评测门槛下放、多种子多轮、出错耗时剔除、资产事务提交
+- **修改文件**: `src/10应用/评测/EvalConfig.h`, `EvalConfig.cpp`, `EvalSynth.h`, `EvalSynth.cpp`, `EvalReport.h`, `EvalReport.cpp`, `EvalRunner.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestEvalCore.cpp`, `src/tests/TestEvalRunner.cpp`, `src/tests/TestShapeMatch.cpp`, `README.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 验收记录 §7.1/§7.2 与 HANDOFF「需要用户决定 ④」的四项遗留，用户 20:57「全做」。**W1-1 门槛下放逐用例 + 不劣于经典带容差**：`EvalCase` 加 `gates`（键名同全局，`bSet` 为真时**整段**覆盖而非逐键合并）与 `bCompareToClassic`（缺省 true，false = 该用例退出「通用不劣于经典」但两条引擎照跑照出表/CSV，给参数刻意不对等的用例）；全局与逐用例共用新的 `parseGates`；「不劣于经典」改为检出率 `≥ classic − 1/正样本数`、误检率 `≤ classic + 1/负样本数`（负样本为 0 时不比）、位置 3σ `≤ classic×1.05+0.01`（`isnan` 判据改 `isfinite`），未过行把实测/基线/容差三个数用 4 位小数并排写出。**W1-2 多种子多轮**：`SynthSpec` 加 `nSeedRounds`（JSON `seedRounds`，缺省 1、范围 1–20，越界报错不钳制），`generateSamples` 第 r 轮用种子 `nSeed+r`、`nIndex` 跨轮全局递增、`SynthSample` 加 `nRound`；`EvalRunner` 每轮合成前用 `nSeed+r` 重播 `seed_rand`，CSV `image` 列写 `synth-<轮>-<序号>`；`seedRounds=1` 与本波之前逐字节一致（测试用 `==` 对 PRNG 序列逐位比对）。**W1-4 出错查找耗时剔除**：`EvalRow` 加 `bError`、`EvalSummary` 加 `nErrors`，`summarize` 的耗时统计只取 `!bError` 的行（检出率分母不变），CSV 末尾加 `error` 列（22 列）、汇总表加「出错」列、`summary.json` 加 `errors`。**W1-3 算子三份资产事务提交**：`train()` 先把 `.gshm`/`.contours.hobj`/`.model.json` 三份全写成 `.tmp`（`writeModelJson` 改名 `writeModelJsonTmp`，不再自己改名），再由新增的 `commitAssets` 按 contours → gshm → model.json 集中提交；任一提交失败则清掉未提交的 `.tmp`、**删掉正式 `.model.json`**（读侧以 json 为门，留着旧 json 会拿旧重心配新模型、静默算偏位姿；删掉则走「尚未训练」明确报错）并点名失败文件；catch 里的 `dropTmp` lambda 提成文件级 `dropTmpFiles` 与提交路径共用。TDD：先补 `TestShapeMatch` 一条（把 `<stem>.contours.hobj` 事先做成同名目录制造提交失败，Windows 上 `remove`/`rename` 必失败、稳定可复现）与 `TestEvalCore` 的 CSV 列数断言 → RED（`CHECK_FALSE(QFileInfo(strJson).exists())` 报 `true`、`20 == 21`），实现后 GREEN。README `--eval` 小节补两个新键、`seedRounds`、容差规则、22 列 CSV 与耗时口径。闸门：`-sf` 逐文件 `*TestEvalCore*` 4/4、`*TestEvalRunner*` 2/2、`*TestShapeMatch*` 17/17 全部 `failed=0`；`cmake --build --preset debug --target quartz` 0 错误；全量 `quartz_tests.exe` **`234 passed / 0 failed`**（3448 断言，1 skipped，本轮**无需**排除 `TestImageSource`——另一会话已提交且不再挂死，单跑 2/2 通过）
+- **关联功能**: 形状匹配升级（SM）后续波 — 评测门槛/样本量/耗时口径与算子资产落盘
+
 ### 21:14 - main 推送到 origin
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

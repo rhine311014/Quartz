@@ -30,7 +30,9 @@ private:
     QString modelPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
     QString contoursPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
     QString modelJsonPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
-    bool writeModelJson(double dCentRow, double dCentCol, QString* pErr) const;
+    // 20260908 ZJH SM 后续波 W1-3：只把训练摘要写到 `<stem>.model.tmp.json`，**不改名**——三份资产的改名由
+    // train() 里的 commitAssets 一起做（写全 → 再提交），中途失败才不会在盘上留下新旧混装的组合
+    bool writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const;
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;

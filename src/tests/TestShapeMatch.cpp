@@ -454,3 +454,45 @@ TEST_CASE("形状匹配: 只改查找期键不重训但必须生效——minScor
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.b("found"));
 }
+// 20260908 ZJH SM 后续波 W1-3：三份资产的事务提交。train() 先把 `.gshm` / `.contours.hobj` / `.model.json` 三份
+// 全部写成 `.tmp`，全写成功后才按 contours → gshm → model.json 的顺序提交；任一提交失败时，已经改名成功的那几份
+// **保留**（改不回去，硬删只会把上一次训练的成果也一并毁掉），但正式的 `.model.json` **必须删掉**——读侧
+// （本文件 loadModel/readModelJson，以及编辑器主线程的「检视」）都拿 json 当门：留着一份与新 `.gshm`/`.contours`
+// 错配的旧 json，读侧会拿**旧重心**去配**新模型**，位姿静默偏掉且一条错都不报；删掉它，读侧走的是「尚未训练」
+// 这条明明白白报错的路。停线好过错判，这是本条裁定的全部理由。
+// 20260908 ZJH 失败注入手法选「把 <stem>.contours.hobj 事先做成一个同名目录」：Windows 上 QFile::remove 删不掉
+// 目录、QFile::rename 也覆盖不了目录，commitTmpFile 的两步必然失败，且不需要改文件/目录权限（改 ACL 在不同
+// 机器与账户下行为不一致，做不到稳定复现）。挑 contours 而不是 json，是因为它排在提交顺序的第一位——正式 json
+// 这时还没被换过，能直接钉住「失败时把旧 json 删掉」这条新行为（旧实现会把旧 json 原样留在盘上）
+TEST_CASE("形状匹配: 三份资产事务提交——提交失败保留已改名的、删掉正式 model.json、无 .tmp 残留") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("commit");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/model.gshm");            // 模型本体
+    const QString strCont  = strDir + QStringLiteral("/model.contours.hobj");   // 模型轮廓（叠加用）
+    const QString strJson  = strDir + QStringLiteral("/model.model.json");      // 训练摘要（读侧的门）
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelFile", strModel); ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1); ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20260908 ZJH 正常训练：三份齐全，且一个 `.tmp` 都不剩——提交完就该改名走了，留下来的只会是排查时的噪声
+    CHECK(QFile::exists(strModel));
+    CHECK(QFile::exists(strCont));
+    CHECK(QFile::exists(strJson));
+    CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());
+    // 20260908 ZJH 注入失败：删掉轮廓文件、原地建一个同名目录。下一次训练写 `model.contours.tmp.hobj` 照常成功
+    // （那是另一个路径），提交这一份时才失败——正是「三份 .tmp 都写好了、提交到一半崩掉」这个要收口的现场
+    REQUIRE(QFile::remove(strCont));
+    REQUIRE(QDir().mkpath(strCont));
+    ps.set("trainRequest", 2);   // 递增 trainRequest：applyParams 走 bTrainRequested 分支，强制重训一次
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("model.contours.hobj")));   // 文案必须点名失败的是哪一份，否则现场无从下手
+    CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());   // 三份 .tmp 全清干净
+    CHECK_FALSE(QFileInfo(strJson).exists());   // 正式 json 删掉 ⇒ 读侧走「尚未训练」，而不是拿旧摘要配新模型
+    CHECK(QFile::exists(strModel));             // 已经改名成功的保留：这里是上一轮训好的 .gshm，没被这次失败牵连删掉
+}

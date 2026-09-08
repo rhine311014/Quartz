@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaType>
+#include <QStringList>   // 20260908 ZJH SM 后续波 W1-3：commitAssets/dropTmpFiles 用 QStringList 传三份资产路径
 #include <QtGlobal>
 #include <algorithm>
 #include <cmath>
@@ -54,6 +55,10 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // 20260908 ZJH 已知限制（本波不做，见 docs/验收记录-SM.md §7.1）：三份资产各自提交、**不构成一个事务**。
 // 中途失败会留下「新 .gshm + 旧 .model.json」这类错配组合；真要收口得写进同一个临时目录再整体改名，
 // 或在 .model.json 里记一份三资产的版本号由读侧核对，代价都远大于本波的范围
+// 20260908 ZJH SM 后续波 W1-3（上面这条限制的收口）：改法既不是「临时目录整体改名」也不是「版本号核对」，
+// 而是「三份先全写成 .tmp、再集中改名，中途失败就把正式 json 删掉」——见下方 commitAssets 的整段说明。
+// 仍然**不是**真正的原子事务（改名到一半崩掉，盘上还是新旧混装），但错配组合不再对读侧可见：json 一没，
+// 读侧就是「尚未训练」，不会拿旧重心配新模型
 // 20260908 ZJH 临时名把 `.tmp` 插在**最后一个扩展名之前**（x.contours.hobj → x.contours.tmp.hobj），不是简单地
 // 追加在末尾。原因是实测踩到的 HALCON 行为：`WriteObject` 的文件名若不以 `.hobj` 结尾，它会**自己补上** `.hobj`
 // ——写 `x.contours.hobj.tmp` 实际落盘的是 `x.contours.hobj.tmp.hobj`，随后的改名必然失败（源文件根本不存在）。
@@ -71,6 +76,40 @@ QString tmpPathOf(const QString& strPath) {
 bool commitTmpFile(const QString& strTmp, const QString& strFinal) {
     if (QFile::exists(strFinal) && !QFile::remove(strFinal)) { QFile::remove(strTmp); return false; }
     if (!QFile::rename(strTmp, strFinal)) { QFile::remove(strTmp); return false; }
+    return true;
+}
+// 20260908 ZJH SM 后续波 W1-3：把一批正式路径对应的 `.tmp` 逐个删掉；不存在就跳过，remove 失败也不报——
+// 清理永远是尽力而为，绝不该反过来盖掉真正的失败原因。strAsset 为空串（assetStem 拿不到路径）时 tmpPathOf
+// 会算出裸 ".tmp"，那是进程当前目录下的一个无关文件名，必须先挡掉
+void dropTmpFiles(const QStringList& lstFinal) {
+    for (const QString& strAsset : lstFinal) {
+        if (strAsset.isEmpty()) continue;
+        const QString strTmp = tmpPathOf(strAsset);
+        if (QFile::exists(strTmp)) QFile::remove(strTmp);
+    }
+}
+// 20260908 ZJH SM 后续波 W1-3（验收记录 §7.1 遗留项收口）：三份资产的**事务式**提交。原先是「写一份、提交一份」，
+// 中途失败会在盘上留下「新 .gshm + 旧 .model.json」这类错配组合；现在改成 train() 先把三份都写成 `.tmp`，
+// 一份都不提交，全部写成功后才调本函数集中改名。
+// 提交顺序固定 contours → gshm → model.json，**json 排最后**：读侧（本文件 loadModel/readModelJson 与编辑器
+// 主线程的「检视」）都拿 json 当门——json 在，才认为「训练好了」；把它排最后，前两份就一定是先就位的，
+// 读侧不会遇到「json 说有模型、模型文件还没换过来」。
+// 任一提交失败时做两件事：① 把**还没提交**的那几份 `.tmp` 删掉（失败的那一份 commitTmpFile 自己已经删过，
+// 对不存在的文件再 remove 一次是无害的 no-op）；② 把**正式的 `.model.json` 删掉**——已经改名成功的那几份没法
+// 改回去（硬删只会连上一次训练的成果一起毁掉），于是盘上必然是「新旧混装」，而旧 json 里的训练域重心配新模型
+// 会让读侧静默算出偏掉的位姿、一条错都不报。删掉 json，读侧走的是「训练摘要不存在」→「尚未训练」这条明明白白
+// 报错的路：停线好过错判。
+// 注：commitTmpFile 的失败可能发生在 remove(旧) 之前（盘上其实还是完整的旧三份）或 rename 之前（旧文件已经没了），
+// 从返回值区分不出来，所以一律按「已经破坏」处理——代价是偶尔白扔一份其实还能用的旧模型，方向是安全的那一侧。
+// lstFinal 必须按提交顺序给，且**最后一个**必须是 `<stem>.model.json`（失败时要删的就是它）
+bool commitAssets(const QStringList& lstFinal, QString* pFailedPath) {
+    for (int i = 0; i < lstFinal.size(); ++i) {
+        if (commitTmpFile(tmpPathOf(lstFinal[i]), lstFinal[i])) continue;   // 这一份提交成功，继续下一份
+        if (pFailedPath) *pFailedPath = lstFinal[i];   // 点名失败的是哪一份，文案里要用
+        dropTmpFiles(lstFinal.mid(i));                 // 第 i 份起都还没提交，.tmp 一律清掉
+        QFile::remove(lstFinal.back());                // 正式 json 删掉（理由见上方）；删不掉也没有更好的办法
+        return false;
+    }
     return true;
 }
 // 20260907 ZJH 原点十字：两条 12 px 折线
@@ -143,7 +182,7 @@ void ShapeMatchTool::applySearchParams() const {
     setParam(m_model, "subpixel", HalconCpp::HTuple(m_params.subpixel().toUtf8().constData()));
     setParam(m_model, "timeout", m_params.timeoutMs() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())) : HalconCpp::HTuple("false"));
 }
-bool ShapeMatchTool::writeModelJson(double dCentRow, double dCentCol, QString* pErr) const {
+bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const {
     const Rect1 r = m_params.modelRoi();
     QJsonObject o;
     o.insert(QStringLiteral("refImage"), m_params.refImage());
@@ -164,6 +203,8 @@ bool ShapeMatchTool::writeModelJson(double dCentRow, double dCentCol, QString* p
     o.insert(QStringLiteral("paramDigest"), QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(build).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex()));
     // 20260908 ZJH 终审 I2：写 <path>.tmp 而不是直接写目标——失败文案里仍然点名**正式路径**（用户关心的是那个文件，
     // 不是内部的临时名），所以下面三处消息统一用 strFinal 而不是 f.fileName()
+    // 20260908 ZJH SM 后续波 W1-3：本函数只负责**写 .tmp**，改名交给 train() 里的 commitAssets 与另外两份一起做
+    // （函数名也从 writeModelJson 改成 writeModelJsonTmp，免得读的人以为正式文件在这里就已经落定了）
     const QString strFinal = modelJsonPath();
     QFile f(tmpPathOf(strFinal));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(strFinal); return false; }
@@ -172,8 +213,7 @@ bool ShapeMatchTool::writeModelJson(double dCentRow, double dCentCol, QString* p
     const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
     const qint64 nWritten = f.write(ba);
     if (nWritten != ba.size() || !f.flush()) { f.close(); QFile::remove(f.fileName()); if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
-    f.close();   // 20260908 ZJH 必须先关掉句柄再改名：Windows 上文件被本进程打开着 rename 会失败
-    if (!commitTmpFile(f.fileName(), strFinal)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
+    f.close();   // 20260908 ZJH 必须先关掉句柄再改名：Windows 上文件被本进程打开着 rename 会失败（改名在 commitAssets 里做）
     return true;
 }
 bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const {
@@ -239,14 +279,30 @@ bool ShapeMatchTool::train(QString* pErr) {
             // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（主线程「检视」
             // 可能正好读到工位线程写了一半的文件）。WriteShapeModel/WriteObject 自身失败仍按老路抛 HException，
             // 由本函数末尾的 catch 统一译成「训练失败（...）」；这里只额外接住「改名替换不成功」这一种新失败
-            const QString strTmpModel = tmpPathOf(strModel);
-            m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
-            if (!commitTmpFile(strTmpModel, strModel)) { if (pErr) *pErr = QStringLiteral("写模型文件失败（无法替换旧文件）：%1").arg(strModel); m_bHasModel = false; return false; }
+            // 20260908 ZJH SM 后续波 W1-3：第一阶段——三份**只写 .tmp，一份都不提交**。写到一半抛 HException 时
+            // 盘上的正式三份还是完整的旧版本（一个都没动过），catch 里清掉孤儿 .tmp 就完事，读侧看到的仍是上一次
+            // 训练的那一套配套资产，不会出现新旧混装
             const QString strCont = contoursPath();
+            const QString strJson = modelJsonPath();
+            const QString strTmpModel = tmpPathOf(strModel);
             const QString strTmpCont = tmpPathOf(strCont);
+            m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
             m_contours.WriteObject(strTmpCont.toStdString().c_str());
-            if (!commitTmpFile(strTmpCont, strCont)) { if (pErr) *pErr = QStringLiteral("写模型轮廓失败（无法替换旧文件）：%1").arg(strCont); m_bHasModel = false; return false; }
-            if (!writeModelJson(dCentRow, dCentCol, pErr)) { m_bHasModel = false; return false; }
+            if (!writeModelJsonTmp(dCentRow, dCentCol, pErr)) {
+                // 20260908 ZJH 摘要 .tmp 都没写成（磁盘满/权限），此时一份都还没提交——把前两份 .tmp 清掉即可，
+                // **不**动正式 json：盘上那套旧资产此刻仍然是自洽的，删它等于白毁一份还能用的模型
+                dropTmpFiles({strModel, strCont, strJson});
+                m_bHasModel = false;
+                return false;
+            }
+            // 20260908 ZJH SM 后续波 W1-3：第二阶段——按 contours → gshm → model.json 集中提交（顺序与失败处理
+            // 的全部理由见 commitAssets 上方）。失败文案点名的是**正式路径**，用户在资产目录里能直接对上号
+            QString strFailed;
+            if (!commitAssets({strCont, strModel, strJson}, &strFailed)) {
+                if (pErr) *pErr = QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson);
+                m_bHasModel = false;
+                return false;
+            }
         }
         m_dRefRow = dRefRow;
         m_dRefCol = dRefCol;
@@ -261,14 +317,10 @@ bool ShapeMatchTool::train(QString* pErr) {
         // 用到（读的永远是正式名），却一直占着盘，还让下一个人排查资产目录时多一份看不懂的噪声。
         // 用正式路径反推临时名（tmpPathOf 与写侧同一个函数，不会算出不同的名字）；不存在就跳过，remove 失败也
         // 不改变本函数的返回值——训练已经失败了，清理是尽力而为，不该反过来盖掉真正的失败原因
-        auto dropTmp = [](const QString& strAsset) {
-            if (strAsset.isEmpty()) return;   // assetStem 为空（modelFile 与 refImage 都没有）时三条路径都是空串，没有 .tmp 可清
-            const QString strTmp = tmpPathOf(strAsset);
-            if (QFile::exists(strTmp)) QFile::remove(strTmp);
-        };
-        dropTmp(modelPath());        // .gshm.tmp → 实际名 <stem>.tmp.gshm
-        dropTmp(contoursPath());     // <stem>.contours.tmp.hobj
-        dropTmp(modelJsonPath());    // <stem>.model.tmp.json
+        // 20260908 ZJH SM 后续波 W1-3：原先这里内联一个 dropTmp lambda，与提交路径要用的清理逻辑一模一样；
+        // 提成文件级的 dropTmpFiles 后两边共用一份（含 assetStem 为空时三条路径都是空串、没有 .tmp 可清的判断）。
+        // 三份临时名分别是 <stem>.tmp.gshm、<stem>.contours.tmp.hobj、<stem>.model.tmp.json
+        dropTmpFiles({modelPath(), contoursPath(), modelJsonPath()});
         // 20260907 ZJH 裁定 T4-2：负区域离最终轮廓太近/相交时，HALCON 自己在 TrainGenericShapeModel 内部就先抛
         // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
