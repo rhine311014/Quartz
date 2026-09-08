@@ -83,7 +83,8 @@ TEST_CASE("评测配置: JSON 解析字段齐全、相对路径按配置目录�
     CHECK(strErr.contains("seedRounds"));
     const QString strDir = QDir::tempPath() + "/quartz_eval_glob_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     QDir().mkpath(strDir + "/a");
-    for (const char* sz : {"img-3.png", "img-1.png", "img-2.png", "other.png"}) { QFile f(strDir + "/a/" + sz); f.open(QIODevice::WriteOnly); f.write("x"); }
+    // 20260909 ZJH QFile::open 带 [[nodiscard]]（C4834，零警告闸门）：写不出夹具文件时用例应当场失败并点名，而不是往后在 expandGlobs 处给一个看不出原因的空列表
+    for (const char* sz : {"img-3.png", "img-1.png", "img-2.png", "other.png"}) { QFile f(strDir + "/a/" + sz); REQUIRE_MESSAGE(f.open(QIODevice::WriteOnly), f.fileName().toStdString()); f.write("x"); }
     CHECK(EvalConfig::expandGlobs(strDir, {"a/img-*.png"}) == QStringList{"a/img-1.png", "a/img-2.png", "a/img-3.png"});
     QDir(strDir).removeRecursively();
 }

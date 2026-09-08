@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 02:38 - TestEvalCore 消除 C4834 告警
+- **修改文件**: `src/tests/TestEvalCore.cpp`
+- **修改类型**: 修改
+- **修改内容**: 并行会话（U1-d）提醒全量构建有一条 `C4834`（`QFile::open` 带 `[[nodiscard]]`，返回值未接）来自 SM 的评测用例夹具循环；改为 `REQUIRE_MESSAGE(f.open(...), 文件名)`——写不出夹具文件时用例当场失败并点名，而不是往后在 `expandGlobs` 处得到看不出原因的空列表。零警告闸门恢复
+- **关联功能**: SM 评测子系统测试
+
 ### 02:29 - 节点设置控制器抽出
 
 - **修改文件**: `src/09界面/节点设置/ISetupView.h`（新增）, `NodeSetupController.h`（新增）, `NodeSetupController.cpp`（新增）, `PreviewStripSetupView.h`（新增）, `PreviewStripSetupView.cpp`（新增）, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestNodeSetupController.cpp`（新增）, `src/tests/CMakeLists.txt`
