@@ -60,11 +60,20 @@ public:
     // Timeout 单独给琥珀（超时是"没跑完"，既不是通过也不是判废），status==Ok && bOk 才给绿，其余一律红
     enum class NodeState { Unrun, Ok, Ng, Timeout };
 
+    // 20260909 ZJH U1-d Task 3：标题条最右侧那个 ▶「运行到此」热区，正方形、边长等于标题条高度。
+    // 做成 static 而不是实例方法：命中判断（mousePressEvent/hoverMoveEvent）与绘制（paint）都要用同一块矩形，
+    // 而它只由两个编译期常量决定，与具体哪张卡片无关；驱动程序/测试也能不构造图元就算出这块区域
+    static QRectF runButtonRect() { return QRectF(kNodeW - kHeadH, 0.0, kHeadH, kHeadH); }
+
     NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent = nullptr);
 
     int     type() const override { return Type; }
     QString nodeName() const { return m_strName; }
     QString nodeType() const { return m_strType; }
+    // 20260909 ZJH U1-d Task 3：当前运行态档位（只读）。本地试跑之后要能在图元之外回答"这张卡片上色了没有"——
+    // 一次性驱动程序按它断言「试跑后全部节点非 Unrun」「运行到此后只有前缀节点非 Unrun」。只读不改状态，
+    // 不给外部开任何写入口（配色仍只能经 setBrief/clearBrief 变）
+    NodeState state() const { return m_state; }
     void    setNodeName(const QString& strName);          // 重命名成功后由 FlowCanvas 调用，同步标题文字
     void    setBrief(const vision::NodeBrief& brief);     // 运行态着色 + 体内两行文字
     void    clearBrief();                                 // 回到灰「未跑」
@@ -85,10 +94,20 @@ signals:
     // 否则拖一次会触发几百次脏检查（FlowCanvasModel::dirty 是整份 Flow 序列化成 JSON 再比对，不便宜）
     void moved(const QString& strNode, const QPointF& ptPos);
     void renameRequested(const QString& strNode);   // 双击标题条：请求宿主弹出改名对话框（本类不认识对话框）
+    // 20260909 ZJH U1-d Task 3：标题条右侧 ▶ 被按下。本信号**不带节点名**——同 renameRequested 那种带名字的
+    // 写法比起来，这里的宿主（FlowCanvas::createNodeItem）建图元时本来就闭包捕获了名字，且名字可能被改，
+    // 让画布用它自己那份（改名时同步更新的）映射去补名字，比图元每次自带一份更不容易走样
+    void runRequested();
 
 protected:
     QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;
     void     mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) override;
+    // 20260909 ZJH U1-d Task 3：▶ 热区的按下与悬停。mousePressEvent 必须自己重写——基类那一版会把按下当成
+    // "选中 + 开始拖动"，点 ▶ 就会顺带改变选中（设计明确要求"点击不改变选中"）；hoverMoveEvent 只负责把光标
+    // 换成手型，让用户看得出那一小块是可点的
+    void     mousePressEvent(QGraphicsSceneMouseEvent* pEvent) override;
+    void     hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void     hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
 
 private:
     // 20260907 ZJH 修复轮 1（M9）：重算字体与三段省略后的文字并 update()。原来 paint() 每帧都新建两个 QFont、

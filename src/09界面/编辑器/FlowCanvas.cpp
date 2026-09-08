@@ -146,6 +146,10 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
     scene()->addItem(pItem);
     connect(pItem, &NodeItem::moved, this, &FlowCanvas::onNodeMoved);
     connect(pItem, &NodeItem::renameRequested, this, &FlowCanvas::promptRename);
+    // 20260909 ZJH U1-d Task 3：▶「运行到此」。名字**从图元现问**（pItem->nodeName()）而不是闭包捕获建卡片时的
+    // strName——节点可以被改名（promptRename → setNodeName），捕获的那份会停在旧名字上，宿主拿它去 flow 里找
+    // 节点就会找不到。改名后 m_mapNodes 的键也会更新，但图元自己那份名字是同一次更新里改的，取它最省事
+    connect(pItem, &NodeItem::runRequested, this, [this, pItem] { emit runToNodeRequested(pItem->nodeName()); });
     m_mapNodes.insert(strName, pItem);
     return pItem;
 }
@@ -833,8 +837,15 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     QAction* pActPaste = nullptr;
     QAction* pActFit = nullptr;
     QAction* pActLayout = nullptr;
+    QAction* pActRunTo = nullptr;   // 20260909 ZJH U1-d Task 3：节点分支的「运行到此」，与卡片上那个 ▶ 同一条出口
 
     if (pNode) {
+        // 20260909 ZJH U1-d Task 3：「运行到此」排在最前面并单独隔开——它是这个菜单里唯一"跑一次"的动作，
+        // 其余都是编辑动作（改名/删除/参数），混在一起容易误点。**锁定期不禁用它**：m_bSelectionLocked 挡的是
+        // "改动画布内容/选中"（ROI 编辑期改了就提交无门），而本地试跑一不改模型、二不改选中，正是 ROI 编辑
+        // 期间用户最想做的事（画完框立刻跑一遍看效果）
+        pActRunTo = menu.addAction(QStringLiteral("运行到此"));
+        menu.addSeparator();
         pActRename = menu.addAction(QStringLiteral("重命名"));
         pActDelete = menu.addAction(QStringLiteral("删除"));
         menu.addSeparator();
@@ -855,7 +866,9 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     pEvent->accept();
     if (!pChosen) return;   // 用户按 Esc 或点到菜单外面：什么都不做
 
-    if (pChosen == pActRename && pNode) {
+    if (pChosen == pActRunTo && pNode) {
+        emit runToNodeRequested(pNode->nodeName());   // 20260909 ZJH U1-d Task 3：与卡片 ▶ 完全同一条出口，宿主那边不必区分来源
+    } else if (pChosen == pActRename && pNode) {
         promptRename(pNode->nodeName());
     } else if (pChosen == pActDelete && pNode) {
         // 20260907 ZJH 走和 Delete 键同一条路：先补两个前置检查（锁定、模型在），再复用 removeNodeInternal

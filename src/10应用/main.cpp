@@ -234,7 +234,9 @@ int main(int argc, char* argv[]) {
     // 20260907 ZJH U1-b Task 6：流程编辑器单例——声明在 window 之后（先于 window 析构；两者都只持 solution/
     // registry 的引用，构造不依赖装配器是否已经 build() 过——EditorWindow 的构造函数只读 solution.stations
     // 铺工位下拉，跟上面这行 RunWindow 的构造函数一样，不碰任何运行期对象）。main.cpp 是唯一同时认识
-    // EditorWindow 与 SolutionAssembler 的地方，两个注入回调（fnApplyTopology/fnSoftTrigger）见下方
+    // EditorWindow 与 SolutionAssembler 的地方，注入回调（fnApplyTopology）见下方
+    // 20260909 ZJH U1-d Task 3（注释订正）：上一行原文写的是"两个注入回调（fnApplyTopology/fnSoftTrigger）"，
+    // 软触发注入随本任务删除，现在只剩一个
     quartz::ui::EditorWindow editor(solution, registry, strSolutionPath);
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
     // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
@@ -270,10 +272,9 @@ int main(int argc, char* argv[]) {
         assembler.stopAll();
         return assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, pErr);
     });
-    editor.setSoftTrigger([&assembler](const QString& strStation) {
-        auto* pRunner = assembler.runner(strStation);
-        return pRunner && pRunner->softTrigger();   // 20260907 ZJH 查不到工位/非 Software 模式/未运行都返回假，编辑器只提示不崩
-    });
+    // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
+    // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
+    // LocalFlowRunner，在工作线程里跑当前草稿），既不要求产线在跑，也不再挑触发模式，这条注入没有消费方了
     // 20260907 ZJH 编辑器提交了一个参数（草稿节点已经应用过，走的是 Solution::setParam 那条既有热更新链）：
     // 运行画面「参数」页签是只读镜像，此刻显示的值可能就是刚被改的这个，现问一次 PropertyPanel::refresh() 让它
     // 重新从方案读一遍——不比较是不是同一个 station/node，重读一份没变的值代价可以忽略，比对反而多一处可能漏判的分支

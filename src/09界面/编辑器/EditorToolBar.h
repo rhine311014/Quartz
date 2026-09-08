@@ -45,6 +45,11 @@ public:
     // 20260907 ZJH 「应用到运行」高亮：bPending 真时置成主色底 + colorOnAccent 字（Theme.cpp buildStyleSheet
     // 新增的 QPushButton[primary="true"] 规则），假时退回普通按钮外观
     void setApplyPending(bool bPending);
+    // 20260909 ZJH U1-d Task 3：「试跑一帧」按钮的可用性。为什么需要它——试跑改成本地执行（LocalFlowRunner
+    // 派工作线程跑一遍草稿）之后，一次试跑从点下去到出结果之间有一段真实的等待（instantiate 可能触发形状匹配
+    // 训练，秒级起步）。这段时间按钮必须禁用：本地执行器忙则忽略新请求，按钮还亮着只会让用户连点几次却毫无
+    // 反应，以为程序死了。与 setApplyPending 的分工——那个改的是"要不要高亮"，这个改的是"能不能点"，互不干扰
+    void setTrialRunEnabled(bool bEnabled);
     // 20260907 ZJH 右侧提示区；bError 真时用 colorNg 显示，5 秒后自动清空（QTimer 单次触发，每次调用本方法重置计时）
     void setHint(const QString& strText, bool bError);
 

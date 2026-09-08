@@ -46,6 +46,10 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
 
     // ---- 右侧：四个动作按钮 + 提示区 ----
     m_pBtnTrial = new QPushButton(QStringLiteral("试跑一帧"), this);
+    // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
+    // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与
+    // 产线跑没跑都无关。文字不动是为了不让熟手重新找按钮，语义差别写进 tooltip
+    m_pBtnTrial->setToolTip(QStringLiteral("用当前草稿在本地跑一遍（任何触发模式）"));
     connect(m_pBtnTrial, &QPushButton::clicked, this, &EditorToolBar::trialRunClicked);
     pLayout->addWidget(m_pBtnTrial, 0, Qt::AlignVCenter);
 
@@ -139,6 +143,12 @@ void EditorToolBar::setApplyPending(bool bPending) {
     m_pBtnApply->style()->unpolish(m_pBtnApply);
     m_pBtnApply->style()->polish(m_pBtnApply);
     m_pBtnApply->update();
+}
+
+void EditorToolBar::setTrialRunEnabled(bool bEnabled) {
+    // 20260909 ZJH U1-d Task 3：只改可用性，不碰文字与 primary 属性——忙态期间按钮该是"灰着的试跑一帧"，
+    // 不是"变成别的字的按钮"；忙不忙这件事由提示区那句「试跑中…」去说，两处各司其职
+    m_pBtnTrial->setEnabled(bEnabled);
 }
 
 void EditorToolBar::setHint(const QString& strText, bool bError) {

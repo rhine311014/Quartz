@@ -55,6 +55,10 @@ signals:
     void modelChanged();                              // 任何写模型的动作之后（加/删/连/断/移/改名/粘贴参数/自动布局）
     void nodeSelected(const QString& strNode);        // 单选变化；空串 = 取消选中或变成了多选
     void rejected(const QString& strReason);          // 成环/重名/锁定期被拒的一句话，交给工具栏提示区显示
+    // 20260909 ZJH U1-d Task 3：「运行到此」——用户点了某张卡片标题条右侧的 ▶，或在它上面右键选了同名菜单项。
+    // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（EditorWindow::onRunToNode）。
+    // 与 nodeSelected 的区别：这条信号**不**改变选中，用户可以一边看着 A 节点的属性一边点 B 节点的 ▶
+    void runToNodeRequested(const QString& strNode);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* pEvent) override;

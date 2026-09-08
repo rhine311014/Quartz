@@ -14,13 +14,17 @@
 // askDraft 的「丢弃」承诺一个做不到的回退——丢弃后草稿内容与方案完全相同，什么都退不掉，方案还是会照常
 // 落盘。两个事实各用一个标志，两处提示各说各的话。
 //
-// 20260907 ZJH 分层：本类只经 std::function 与信号槽拿外部能力（重建拓扑、软触发），不 include 10应用 的任何
+// 20260907 ZJH 分层：本类只经 std::function 与信号槽拿外部能力（重建拓扑），不 include 10应用 的任何
 // 东西；与 RunWindow 的既有约定一致（RunWindow::setRunControl 同款注入方式），窗口不认识 SolutionAssembler。
+// 20260909 ZJH U1-d Task 3（注释订正）：原文这里还列着"软触发"这第二种注入能力，那是「试跑一帧 = 给产线发
+// 一次软触发」时代的事。试跑改成本地执行之后 SoftTriggerFn 整条删除，本类现在只剩「重建拓扑」一个注入点，
+// 试跑能力由自己持有的 LocalFlowRunner（07适配层，同样不认识 10应用）提供。
 //
 // 20260907 ZJH 生命周期：main.cpp 持它为单例，关闭 = 隐藏（WA_DeleteOnClose 显式关掉），openStation() 再次
 // 显示时按传入的工位/节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直连着），届时只更新画布配色与
 // 预览，代价可忽略，好处是重新显示时画面已经是最新的、不用等下一条记录。
 #include "FlowCanvasModel.h"
+#include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "RecordView.h"
 #include "RegionEditSession.h"
 #include "Solution.h"
@@ -47,10 +51,16 @@ class EditorWindow : public QMainWindow {
 public:
     EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
-    using SoftTriggerFn   = std::function<bool(const QString& strStation)>;                  // main.cpp：runner(strStation)->softTrigger()
+    // 20260909 ZJH U1-d Task 3：原来这里还有 `using SoftTriggerFn` 与 setSoftTrigger——「试跑一帧」曾经是"给
+    // 软触发工位发一次软触发，等产线把结果送回来"。整条已删除：试跑改成本地执行（LocalFlowRunner 在工作线程
+    // 里直接跑一遍当前草稿），不再依赖产线在跑、也不再挑触发模式，那条注入自然没有存在意义。main.cpp 里
+    // 对应的 editor.setSoftTrigger(...) 接线一并删掉
     void setApplyTopology(ApplyTopologyFn fn);
-    void setSoftTrigger(SoftTriggerFn fn);
     void openStation(const QString& strStation, const QString& strNode = QString());        // 运行画面「编辑流程」带当前工位/节点打开
+    // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。给 Task 6 的节点设置窗口当"初始工作图"用——
+    // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
+    // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
+    abi::FramePtr previewFrame() const;
 
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
@@ -74,6 +84,10 @@ private slots:
     void onRoiEditCancelled();                          // HalconView 取消 / beginRoiEdit 同步失败
     void onPropButton(const QString& strKey);           // 属性面板 Button 参数：目前只有形状匹配的 key=="train"
 
+    // 20260909 ZJH U1-d Task 3：本地执行两条入口与一个回收点
+    void onRunToNode(const QString& strNode);                                     // 画布 ▶ / 右键「运行到此」：跑到这个节点（含）为止
+    void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
+
     // 20260907 ZJH SM Task 8：区域编辑条（PreviewStrip::RegionBarMode::Edit）六个动作按钮的转发信号槽——
     // 掩模/负区域编辑会话由这六个槽驱动 m_session + HalconView 的交互式绘制
     void onRegionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -89,6 +103,10 @@ private:
     enum class DraftChoice { Apply, Discard, Cancel };
     DraftChoice askDraft();
 
+    // 20260909 ZJH U1-d Task 3：一次本地试跑的发起点，「试跑一帧」（strStopAfter 为空 = 整条）与「运行到此」
+    // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
+    // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
+    void runLocal(const QString& strStopAfter);
     void loadStation(const QString& strStation);         // 把某工位的已应用流程读进草稿并重建画布/面板/预览
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
     void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
@@ -156,8 +174,20 @@ private:
     // 同一工位还能接着重试），换工位时清（它说的是"这个工位的运行没跟上"，新工位不该继承）
     bool       m_bRebuildPending = false;
 
+    // 20260909 ZJH U1-d Task 3：本地执行（试跑一帧 / 运行到此）
+    // 构造函数里 new 并把 this 当父对象，随窗口一起析构（析构里等工作线程收尾，见 LocalFlowRunner 的析构注释）。
+    // 界面线程一律只调 start()，绝不调 runSync()——后者在调用线程同步跑 instantiate/run，形状匹配训练是秒级起步，
+    // 在主线程上跑就是界面假死（LocalFlowRunner.h 里那条 I2 硬性约定）
+    LocalFlowRunner* m_pLocalRunner = nullptr;
+    // 20260909 ZJH 本地结果态：画布配色与预览画面来自一次本地试跑，不是产线记录流。为真时 onFlushed 整条早退——
+    // 否则下一条实时记录（连续模式下 100 ms 就来一条）立刻把用户刚跑出来的结果覆盖掉，本地试跑等于白点。
+    // 退出这个态有三条路：用户按「冻结」取消（= 我要回实时）、换工位（loadStation）、应用到运行成功
+    bool             m_bLocalResult = false;
+    // 20260909 ZJH 本次本地运行的目标节点（空 = 整条试跑）。两处要用：完成后预览按它过滤叠加（「运行到此」时
+    // 用户关心的就是这个节点画了什么），以及提示区措辞的分叉（整条才写 OK/NG，截断的只报"跑到哪、有无异常"）
+    QString          m_strLocalNode;
+
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
-    SoftTriggerFn   m_fnSoftTrigger;     // 空 = 没人给试跑能力，「试跑一帧」只提示
 };
 
 }

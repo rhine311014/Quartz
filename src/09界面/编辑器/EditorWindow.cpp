@@ -11,7 +11,8 @@
 #include "PropertyPanel.h"
 #include "Theme.h"
 #include "ToolBox.h"
-#include "TriggerModeText.h"
+// 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
+// 「%1模式下画面即实时，不需要试跑」那句提示。试跑改成本地执行、不再挑触发模式之后没有第二个使用点，一并删掉
 
 #include <QCloseEvent>
 #include <QFile>
@@ -54,6 +55,70 @@ QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColo
     abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
     abi::OverlayItem v; v.kind = abi::OverlayKind::Polyline; v.color = color; v.pts = {QPointF(dCol, dRow - 6), QPointF(dCol, dRow + 6)};
     return {h, v};
+}
+
+// 20260909 ZJH U1-d Task 3：一个节点算不算"异常"，判据与 NodeItem::setBrief 的配色逐条对齐——
+// status 非 Ok（Failed/ConfigError/Timeout…）或 status Ok 但自判 bOk 为假（判定节点判 NG），都算。
+// 提示区的"有 M 个节点异常"必须和画布上"有 M 张卡片不是绿的"是同一个数，否则用户会去数第二遍
+bool isNodeAbnormal(const vision::NodeBrief& brief) {
+    return !(brief.status == abi::ToolStatus::Ok && brief.bOk);
+}
+
+// 20260909 ZJH U1-d Task 3：第一个异常节点的「名字：原因」。原因优先取引擎报告里的 strErr（那是算子自己写的
+// 人话），算子没写就退回状态名；status 是 Ok 只是自判 NG 的（判定节点），说"判定不通过"。找不到异常节点返回空串。
+// 为什么要两份数据对着找——bOk 只在 NodeBrief 里有，strErr 只在 RunReport 里有，两者按节点名对齐
+QString firstAbnormalText(const vision::RunReport& report, const QVector<vision::NodeBrief>& vecNodes) {
+    for (const vision::NodeBrief& brief : vecNodes) {
+        if (!isNodeAbnormal(brief)) continue;                 // 绿的跳过，只找第一张不绿的卡片
+        QString strWhy;
+        for (const vision::NodeReport& node : report.nodes) {   // 按名字在报告里找同一个节点，取它的错误文本
+            if (node.strName != brief.strNode) continue;
+            strWhy = node.strErr;
+            break;
+        }
+        if (strWhy.isEmpty()) {
+            // 20260909 ZJH 算子没留错误文本：Ok 状态说明它跑通了、只是判定不合格；其余状态直接报英文状态名
+            // （NotFound/BadInput/ConfigError/Failed/Timeout/Aborted），那几个词日志里到处都是，运维认得
+            strWhy = brief.status == abi::ToolStatus::Ok ? QStringLiteral("判定不通过")
+                                                         : QString::fromLatin1(abi::toolStatusName(brief.status));
+        }
+        return QStringLiteral("%1：%2").arg(brief.strNode, strWhy);
+    }
+    return QString();
+}
+
+// 20260909 ZJH U1-d Task 3：一次成功的本地运行在提示区该说的那句话。两种措辞，分野在"跑没跑完整条"：
+// ① 整条试跑（strLocalNode 空）才敢写 OK/NG——那是工位判定口径（DisplayPack::bOk 的三道闸门）；
+// ② 「运行到此」截断了流程，判定节点很可能压根没跑到，此时 pDisplay->bOk 会退化成"合格"（三道闸门里
+//    「有判定节点就看它」那一条因为列表为空而恒真）。拿这个值去写 OK 是对用户撒谎——他会以为这条流程
+//    判合格了，其实只是判定还没轮到。所以截断的那一路一律只报事实：跑到哪、跑了几个、有没有异常节点
+QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& strLocalNode,
+                     const QVector<vision::NodeBrief>& vecNodes) {
+    int nAbnormal = 0;                                       // 非绿节点数，与画布配色同一个判据
+    for (const vision::NodeBrief& brief : vecNodes) {
+        if (isNodeAbnormal(brief)) ++nAbnormal;
+    }
+    const QString strMs = QStringLiteral("%1 ms").arg(result.nTotalUs / 1000.0, 0, 'f', 1);   // 与卡片体内第二行同格式
+    const QString strBad = firstAbnormalText(result.report, vecNodes);
+    // 20260909 ZJH 数字先转成字符串，下面一律走 QString::arg 的**多参数**重载：单参数连调（.arg(a).arg(b)）是
+    // 逐次替换，若前一个参数的内容里恰好含有 "%2" 这样的串（节点名是用户起的，做得到），后一次 arg 就会替换
+    // 进那段内容里去。多参数重载一次性替换全部占位符，没有这个洞
+    const QString strCount = QString::number(vecNodes.size());
+    // 20260909 ZJH 「点『冻结』取消可回到实时」两条措辞共用：本地结果态下冻结键的语义就是这个，
+    // 不说的话用户会以为画面卡死了（连续模式下画面确实不再动）
+    const QString strTail = QStringLiteral("；点「冻结」取消可回到实时");
+    if (!strLocalNode.isEmpty()) {
+        QString strText = nAbnormal == 0
+            ? QStringLiteral("已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)
+            : QStringLiteral("已跑到「%1」：%2 个节点，有 %3 个节点异常，%4").arg(strLocalNode, strCount, QString::number(nAbnormal), strMs);
+        if (!strBad.isEmpty()) strText += QStringLiteral("（%1）").arg(strBad);
+        return strText + strTail;
+    }
+    const bool bPassed = result.view.pDisplay && result.view.pDisplay->bOk;   // 整条跑完才认这个工位判定口径
+    QString strText = QStringLiteral("试跑完成：%1，%2 个节点，%3")
+                          .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), strCount, strMs);
+    if (!bPassed && !strBad.isEmpty()) strText += QStringLiteral("（%1）").arg(strBad);
+    return strText + strTail;
 }
 }
 
@@ -151,6 +216,14 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); });
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
+    // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
+    // 只是请本窗口派一次本地运行
+    connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+
+    // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait
+    // 等工作线程收尾）。finished 是队列连接投回主线程的，槽里可以放心碰部件
+    m_pLocalRunner = new LocalFlowRunner(m_registry, this);
+    connect(m_pLocalRunner, &LocalFlowRunner::finished, this, &EditorWindow::onLocalRunFinished);
 
     // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
     connect(m_pProps, &PropertyPanel::roiEditRequested, this, &EditorWindow::onRoiEditRequested);
@@ -195,8 +268,10 @@ void EditorWindow::setApplyTopology(ApplyTopologyFn fn) {
     m_fnApplyTopology = std::move(fn);
 }
 
-void EditorWindow::setSoftTrigger(SoftTriggerFn fn) {
-    m_fnSoftTrigger = std::move(fn);
+abi::FramePtr EditorWindow::previewFrame() const {
+    // 20260909 ZJH U1-d Task 3：预览条当前显示的那一帧（可空）。转调 HalconView::currentFrame() 而不是自己
+    // 另存一份——多存一份就多一处会和视图分叉的地方（冻结、清空、ROI 静态图都会改视图那一份）
+    return m_pPreview->view()->currentFrame();
 }
 
 void EditorWindow::openStation(const QString& strStation, const QString& strNode) {
@@ -286,6 +361,11 @@ void EditorWindow::loadStation(const QString& strStation) {
     if (m_bRebuildPending && strStation != m_strStation) noticeRebuildPending(true);
     m_strStation = strStation;
     m_strPreviewNode.clear();   // 新工位没有"当前节点"可言，预览先回到"全部节点叠加"
+    // 20260909 ZJH U1-d Task 3：本地结果态一并清掉。画布上那份配色与预览里那一帧都是**上一个工位**（或本工位
+    // 上一份拓扑）本地跑出来的，换工位之后一个字都不算数；不清的话 onFlushed 会因为 m_bLocalResult 为真而
+    // 整条早退，新工位的实时记录永远画不上去，画布会一直停在灰色未跑态。下面 setFrozen(false) 顺带把预览
+    // 从"看本地结果"的冻结态解开——那两件事本来就是同一个态的两半
+    m_bLocalResult = false;
 
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (pDef) {
@@ -439,6 +519,10 @@ void EditorWindow::retryRebuild() {
         return;   // 标志保持真，按钮继续亮着——用户改完外部条件（相机接回来之类）还能再点
     }
     m_bRebuildPending = false;
+    // 20260909 ZJH U1-d Task 3：与 applyTopology 成功路径同一件事——「应用到运行」被 I5 拆成了两条成功路径
+    // （整份应用 / 只重试重建），两条都得清本地结果态。只在一条清的话，走这一条时下面 clearBriefs 把颜色抹了
+    // 而 m_bLocalResult 还是真，onFlushed 继续早退，画布会永远停在灰色未跑态直到用户手动解冻
+    m_bLocalResult = false;
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
     // 20260907 ZJH 终审 m2：重建成功之后同样补一次面板刷新——本方法是"上一轮 replaceFlow 成功、只欠重建"
@@ -513,6 +597,9 @@ bool EditorWindow::applyTopology() {
     // 本来就没有"运行"这一侧要跟上
     m_model.markApplied();
     m_bRebuildPending = false;   // 20260907 ZJH I5：这一次连运行也跟上了，上一轮欠的重建（如果有）一并了结
+    // 20260909 ZJH U1-d Task 3：本地结果态清掉。这份草稿已经提交给运行了，接下来产线跑出来的就是这条流程的
+    // 真结果，没有理由再拿本地那次试跑的配色挡着实时记录（下面 bNeedRebuild 为真时还会 clearBriefs 把颜色也清了）
+    m_bLocalResult = false;
     refreshApplyPending();
     // 20260907 ZJH 修复轮 1（I1）：FlowCanvas.h 的 clearBriefs 契约写明"换工位 / 拓扑应用之后全部回灰"。
     // 拓扑刚被重建，画布上挂着的还是**上一份拓扑**跑出来的判定色——节点名对得上不代表结论还算数，何况
@@ -541,30 +628,83 @@ bool EditorWindow::applyTopology() {
 }
 
 void EditorWindow::onTrialRunClicked() {
+    // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
+    // SoftTriggerFn、发一次软触发再等产线把结果送回来"的逻辑，整段删除——用户的诉求是"我改了参数，现在就想
+    // 看这条流程跑出来什么"，那与工位是什么触发模式、产线跑没跑都无关。空串 = 不截断，整条跑到底
+    runLocal(QString());
+}
+
+void EditorWindow::onRunToNode(const QString& strNode) {
+    // 20260909 ZJH U1-d Task 3：画布 ▶ / 右键菜单「运行到此」。节点名空串在这里没有意义（那是"整条试跑"的
+    // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
+    // 跑成整条会让后面那些他此刻不想跑的重算子（形状匹配、大图卡尺）白跑一遍
+    if (strNode.isEmpty()) return;
+    runLocal(strNode);
+}
+
+void EditorWindow::runLocal(const QString& strStopAfter) {
+    // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
+    // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
+    QString strErr;
+    if (!m_model.validate(&strErr)) {
+        m_pToolBar->setHint(strErr, true);
+        return;
+    }
+    // 20260909 ZJH 第二道闸：执行器忙。理论上按钮此刻已被下面的 setTrialRunEnabled(false) 禁掉，但「运行到此」
+    // 那两个入口（卡片 ▶、右键菜单）没有"禁用"这一说，忙态时照样点得动，这里是它们的正式闸门
+    if (m_pLocalRunner->busy()) {
+        m_pToolBar->setHint(QStringLiteral("试跑进行中"), false);
+        return;
+    }
+    LocalRunRequest req;
+    // 20260909 ZJH 跑哪一份流程：草稿拓扑 + 方案现行参数，与「应用到运行」用的是同一份合并视图（flowForApply）。
+    // 为什么不直接用草稿 m_model.flow()——草稿是 loadStation 那一刻的值拷贝，之后属性面板改的参数走
+    // Solution::setParam 直接进方案、草稿并不知道；拿纯草稿去跑，用户刚改的参数一个都不会生效，试跑就成了
+    // 骗人的。方案里没有这个工位（空方案 / 名字对不上）时退回纯草稿，那种情形下方案侧本来就没有参数可合并
     const vision::StationDef* pDef = m_solution.station(m_strStation);
-    if (!pDef) {
-        m_pToolBar->setHint(QStringLiteral("没有可试跑的工位"), true);
+    req.flow         = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();
+    req.strStation   = m_strStation;
+    req.strStopAfter = strStopAfter;
+    // 20260909 ZJH 帧取预览条当前那一帧（可空）：相机来源必须有帧（执行器会先查、没有就报人话错误不执行），
+    // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
+    req.pFrame       = m_pPreview->view()->currentFrame();
+    req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
+    m_strLocalNode   = strStopAfter;                 // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
+    // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
+    // 但极端情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
+    m_pToolBar->setTrialRunEnabled(false);
+    m_pToolBar->setHint(strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
+                                               : QStringLiteral("运行到「%1」…").arg(strStopAfter), false);
+    m_pLocalRunner->start(req);
+}
+
+void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
+    // 20260909 ZJH 无论成败，按钮先恢复：这一句放在所有分支之前，任何一条提前 return 都不会把按钮永远禁死
+    m_pToolBar->setTrialRunEnabled(true);
+    if (!result.bOk) {
+        // 20260909 ZJH 执行本身没跑成（相机来源没帧、instantiate 失败、引擎抛异常）：strError 里已经点了节点名
+        // 与原因。画布**一个字都不动**——上一次的配色还是当时那次运行的真实结论，用一次失败的运行把它抹成灰色
+        // 会让用户以为"刚才那次结果也没了"
+        m_pToolBar->setHint(result.strError, true);
         return;
     }
-    // 20260907 ZJH 只有软触发工位才谈得上"试跑一帧"：连续/硬触发/通信三种模式下帧是外部送来的，画面本身
-    // 就是实时的，发一次软触发既无处可发也没有意义。简报原话点名了「连续/硬触发」，这里用 triggerModeText()
-    // 把第四种（通信）也一并说对——写死"连续/硬触发"的话，通信触发工位会收到一句和自己无关的提示
-    if (pDef->trigger != vision::TriggerMode::Software) {
-        m_pToolBar->setHint(QStringLiteral("%1模式下画面即实时，不需要试跑").arg(triggerModeText(pDef->trigger)), false);
+    // 20260909 ZJH 显示包理论上不会为空（bOk 为真时执行器必然打过包），仍然防一手：拿空表去 applyBriefs 会把
+    // 全部节点置灰，那不是这次运行的事实
+    if (!result.view.pDisplay) {
+        m_pToolBar->setHint(QStringLiteral("试跑完成，但没有可显示的结果"), true);
         return;
     }
-    if (!m_fnSoftTrigger) {
-        // 20260907 ZJH 没注入软触发能力（无头 / 冒烟）：说明白是"没接上"，不要让用户以为是工位的问题
-        m_pToolBar->setHint(QStringLiteral("未接入运行控制，无法试跑"), true);
-        return;
-    }
-    if (!m_fnSoftTrigger(m_strStation)) {
-        m_pToolBar->setHint(QStringLiteral("工位未运行或不是软触发"), true);
-        return;
-    }
-    // 20260907 ZJH 成功只代表"触发已发出"：帧要等相机出图、工位跑完一轮才会经记录流回到 onFlushed，
-    // 这里不能说成"已跑完一帧"
-    m_pToolBar->setHint(QStringLiteral("已发出软触发，等待这一帧的结果"), false);
+    const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
+    m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
+    // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
+    // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
+    // 就被下一条实时记录冲掉（虽然 m_bLocalResult 已经会挡住 onFlushed，但冻结键的按下态同时也是给用户看的
+    // "现在画面不是实时的"这个事实的唯一标记，必须一致）
+    m_pPreview->setFrozen(false);
+    m_pPreview->showRecord(result.view, m_strLocalNode.isEmpty() ? m_strPreviewNode : m_strLocalNode);
+    m_pPreview->setFrozen(true);
+    m_bLocalResult = true;
+    m_pToolBar->setHint(localRunHint(result, m_strLocalNode, vecNodes), false);
 }
 
 void EditorWindow::onSaveClicked() {
@@ -744,6 +884,18 @@ void EditorWindow::onRoiEditCancelled() {
 }
 
 void EditorWindow::onFreezeToggled(bool bFrozen) {
+    // 20260909 ZJH U1-d Task 3：本地结果态下，冻结键的语义就是「看本地结果 ⇄ 回实时」——用户按下取消（解冻）
+    // 就是在说"别看那次试跑了，我要看产线现在跑成什么样"。三个条件全不成立时才生效（ROI 编辑 / 区域会话 /
+    // 检视期间画面本就该钉死，那三种态下的解冻会被下面那段回弹掉，不该顺带把本地结果也清了）。
+    // clearBriefs 是必须的：清掉 m_bLocalResult 只是让 onFlushed 重新放行，而下一条实时记录到达之前画布上
+    // 还挂着本地那次的配色，中间这段空窗期它会冒充实时结论——软触发工位可能好几分钟都不来下一条
+    if (!bFrozen && m_bLocalResult && !m_pPreview->view()->roiEditing() && !m_session.active() && !m_bInspecting) {
+        m_bLocalResult = false;
+        m_pCanvas->clearBriefs();
+        m_pToolBar->setHint(QStringLiteral("已回到实时画面，等下一条记录上色"), false);
+        // 20260909 ZJH 不 return：下面那道兜底在这三个条件都不成立时本来就是直接 return，落下去结果完全相同，
+        // 少一条出口就少一处将来改动时会漏掉的分支
+    }
     // 20260907 ZJH ROI 编辑期解冻的兜底：正常路径下冻结键此刻已被 enterRoiUi 经 PreviewStrip::setFreezeEnabled
     // 禁用，走不到这里。修复轮 1（I3）把 findChild 换成正式接口之后这一支更不容易触发，但仍然保留——
     // freezeToggled 是公开信号，将来别的代码路径（脚本、快捷键、别处的同步逻辑）也可能驱动它，真让它换了帧，
@@ -1284,6 +1436,11 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
     // 与 RunWindow 不同，这里也不缓存别的工位的最新记录——换工位时 loadStation 把预览整个清空，本来就不会
     // 去回放缓存（编辑器的定位是"改配方时顺带看一眼画面"，不是监控台）
     if (strStation != m_strStation) return;
+    // 20260909 ZJH U1-d Task 3：本地结果态整条早退。画布上的配色与预览里那一帧都来自用户刚点的那次本地试跑，
+    // 实时记录一到就把它们覆盖掉的话，连续模式下用户连看一眼的机会都没有（100 ms 一条）。**整条**早退而不是
+    // 只跳过预览：画布 applyBriefs 同样会把本地结果的配色冲掉。退出这个态的三条路见 m_bLocalResult 声明处注释。
+    // 位置有讲究——排在工位名判断之后：别的工位的记录本来就该丢，那一条与本地结果态无关，先各管各的
+    if (m_bLocalResult) return;
     // 20260907 ZJH 计数（产量/OK/NG/丢帧）在编辑器版面里没有容身之处——那是运行画面底栏的职责。参数照收是
     // 为了与 RunWindow::onFlushed 保持同一个签名，main.cpp 才能把同一条 DisplayThrottle::flushed 连到两处
     Q_UNUSED(counters);

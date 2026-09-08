@@ -3,12 +3,14 @@
 #include "Theme.h"
 #include "ToolCatalog.h"
 
+#include <QCursor>       // 20260909 ZJH U1-d Task 3：▶ 热区换手型光标——QGraphicsItem::setCursor/cursor() 要完整的 QCursor 类型
 #include <QFontMetricsF>
 #include <QGraphicsSceneHoverEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QPolygonF>   // 20260909 ZJH U1-d Task 3：▶ 三角形用 QPolygonF 三点构造
 
 namespace quartz::ui {
 
@@ -89,6 +91,9 @@ NodeItem::NodeItem(const QString& strName, const QString& strType, QGraphicsItem
     setFlags(ItemIsMovable | ItemIsSelectable | ItemSendsGeometryChanges);
     setZValue(1.0);   // 卡片压在连线（z=0）之上：连线从卡片背后穿过，视觉上才像"接到端口上"
     setToolTip(strName);
+    // 20260909 ZJH U1-d Task 3：卡片本体也要收悬停事件（此前只有两个 PortItem 子图元收）——标题条右侧的
+    // ▶「运行到此」热区要在鼠标移进去时换成手型光标，没有这一行 hoverMoveEvent 一次都不会被调用
+    setAcceptHoverEvents(true);
     // 20260907 ZJH 两个端口做成子图元，构造顺序上父项（this）此刻已经是完整的 QGraphicsItem，可安全当父用
     m_pPortIn = new PortItem(this, false);
     m_pPortOut = new PortItem(this, true);
@@ -102,9 +107,12 @@ void NodeItem::rebuildTextCache() {
     m_fontTitle = QFont(t.strFontFamily, t.nFontPt);
     m_fontTitle.setBold(true);                                        // 标题加粗：卡片上唯一的主信息
     m_fontBody = QFont(t.strFontFamily, qMax(7, t.nFontPt - 1));      // 体内两行比正文小 1pt，qMax 兜住下限防非法字号
-    const double dTextW = kNodeW - 2.0 * kTextMargin;                 // 可用文字宽，三段共用同一个上界
+    const double dTextW = kNodeW - 2.0 * kTextMargin;                 // 可用文字宽，体内两行用它
+    // 20260909 ZJH U1-d Task 3：标题这一段的可用宽要再减去 ▶ 热区的边长（kHeadH）——热区压在标题条最右侧，
+    // 标题若仍按整条宽度省略，长名字会一路画到 ▶ 底下把它糊掉。体内两行不受影响（热区只占标题条那一行）
+    const double dTitleW = dTextW - static_cast<double>(kHeadH);
     // 20260907 ZJH 节点名可以很长（去重后还带" 2"后缀），超宽中间省略——宁可看不全也不能画到卡片外面去
-    m_strTitleShown = QFontMetricsF(m_fontTitle).elidedText(m_strName, Qt::ElideMiddle, dTextW);
+    m_strTitleShown = QFontMetricsF(m_fontTitle).elidedText(m_strName, Qt::ElideMiddle, dTitleW);
     const QFontMetricsF fmBody(m_fontBody);
     m_strLine1Shown = fmBody.elidedText(m_strLine1, Qt::ElideRight, dTextW);
     m_strLine2Shown = m_strLine2.isEmpty() ? QString() : fmBody.elidedText(m_strLine2, Qt::ElideRight, dTextW);
@@ -195,8 +203,23 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 修复轮 1（M9）：字体与省略结果都来自 rebuildTextCache() 的成员缓存，paint 里一次排版都不做
     pPainter->setFont(m_fontTitle);
     pPainter->setPen(t.colorOnAccent);
-    const QRectF rcHeadText(kTextMargin, 0.0, kNodeW - 2.0 * kTextMargin, static_cast<double>(kHeadH));
+    // 20260909 ZJH U1-d Task 3：标题矩形右侧让出 ▶ 热区的一格（宽度与 rebuildTextCache 里的 dTitleW 同源），
+    // 省略后的文字不会伸到三角形底下
+    const QRectF rcHeadText(kTextMargin, 0.0, kNodeW - 2.0 * kTextMargin - kHeadH, static_cast<double>(kHeadH));
     pPainter->drawText(rcHeadText, Qt::AlignVCenter | Qt::AlignLeft, m_strTitleShown);
+
+    // 20260909 ZJH U1-d Task 3：标题条右侧的 ▶「运行到此」。用 colorOnAccent 而不是字面量 Qt::white——
+    // 它底下是饱和的类别色（标题条），"压在强调色上的前景色"正是这个令牌的语义，浅色主题下白色三角会糊掉。
+    // 内缩 5 px 留出可视留白：热区（kHeadH×kHeadH=24×24）本身要够大好点，画出来的图形不必占满它
+    const QRectF rcRunGlyph = runButtonRect().adjusted(5.0, 5.0, -5.0, -5.0);
+    QPolygonF polyRun;
+    polyRun << QPointF(rcRunGlyph.left(), rcRunGlyph.top())                 // 左上
+            << QPointF(rcRunGlyph.right(), rcRunGlyph.center().y())         // 右中（三角尖，指向"往后跑"的方向）
+            << QPointF(rcRunGlyph.left(), rcRunGlyph.bottom());             // 左下
+    pPainter->setPen(Qt::NoPen);
+    pPainter->setBrush(t.colorOnAccent);
+    pPainter->drawPolygon(polyRun);
+    pPainter->setBrush(Qt::NoBrush);   // 20260909 ZJH 复位画刷：下面状态边框那一段假设 brush 是空的（只描边不填充）
 
     // 20260907 ZJH 体内两行都用 colorTextDim：它们是从属信息（状态词 + 耗时），压过标题会喧宾夺主
     pPainter->setFont(m_fontBody);
@@ -240,7 +263,49 @@ QVariant NodeItem::itemChange(GraphicsItemChange change, const QVariant& value) 
     return QGraphicsObject::itemChange(change, value);   // 其余通知一律交回基类，不改写任何返回值
 }
 
+void NodeItem::mousePressEvent(QGraphicsSceneMouseEvent* pEvent) {
+    // 20260909 ZJH U1-d Task 3：标题条右侧 ▶ 的命中。三点讲究：
+    // ① 只认左键——右键要留给画布的上下文菜单（那里也有一项「运行到此」），中键是平移手势；
+    // ② accept 之后**立刻 return**，不调基类——基类那一版会 setSelected(true) 并进入拖动态，于是点一次 ▶
+    //    就顺带把选中挪过来（属性面板、预览过滤跟着变），而设计明确要求"点击不改变选中"；
+    // ③ 不在这里做任何"能不能跑"的判断（忙态、草稿是否合法）——图元只喊"有人点了这里"，判断在 EditorWindow
+    if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->pos())) {
+        emit runRequested();
+        pEvent->accept();
+        return;
+    }
+    QGraphicsObject::mousePressEvent(pEvent);   // 其余位置维持原行为：选中 + 可拖动
+}
+
+void NodeItem::hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) {
+    // 20260909 ZJH U1-d Task 3：进出热区换光标。用 hoverMove 而不是 hoverEnter——热区只是卡片的一小块，
+    // 鼠标从卡片别处滑进这一块时不会再有 enter 事件，只有 move 能持续跟踪位置。setCursor 只在值真的要变时
+    // 才调（Qt 内部会因此改整个图元的光标属性并触发一次视图更新），避免鼠标在卡片上移动时每像素都设一遍
+    const bool bInRun = runButtonRect().contains(pEvent->pos());
+    if (bInRun && cursor().shape() != Qt::PointingHandCursor) {
+        setCursor(Qt::PointingHandCursor);
+    } else if (!bInRun && hasCursor()) {
+        unsetCursor();   // 回到卡片其余部分：交还给视图的缺省光标（拖动手势那套）
+    }
+    QGraphicsObject::hoverMoveEvent(pEvent);
+}
+
+void NodeItem::hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) {
+    // 20260909 ZJH U1-d Task 3：从热区直接滑出卡片外时 hoverMoveEvent 收不到"已经出去了"那一下，
+    // 手型光标会留在屏幕上。离开卡片一律复位，与上面的 unsetCursor 是同一件事的两条出口
+    if (hasCursor()) unsetCursor();
+    QGraphicsObject::hoverLeaveEvent(pEvent);
+}
+
 void NodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) {
+    // 20260909 ZJH U1-d Task 3：▶ 热区也在标题条内，但双击它绝不能弹改名框——用户想的是"再跑一次"。
+    // Qt 的次序是「press → release → doubleClick」，第一下 press 已经发过一次 runRequested，这一下补第二次，
+    // 与普通按钮被双击时发两次 clicked() 的行为对齐（第二次通常会被 EditorWindow 的忙态挡掉，这没关系）
+    if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->pos())) {
+        emit runRequested();
+        pEvent->accept();
+        return;
+    }
     // 20260907 ZJH 只有双击"标题条"才当改名请求：卡片体是显示运行结果的区域，将来可能要接别的双击语义
     // （例如双击体内跳到该节点的属性），现在就把触发区限死在标题条，避免以后语义打架
     if (pEvent->pos().y() < static_cast<double>(kHeadH)) {
