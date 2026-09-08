@@ -59,7 +59,7 @@
 | **后续波 W2-0** | `28543ef` | `fix(app)`：「不劣于经典」三条比较抽成 `EvalReport::compareToClassic` 纯函数 + 5 组边界用例；每轮 reseed 改用本用例的 `seed`；算子两处注释/文案订正（`pJsonRemoved` 分叉文案、`Q_ASSERT` 钉住 json 排最后） | 复审由控制端在本波之后派发 |
 | **后续波 W2-1/2/3** | `2af9f24` | 门槛定值写进 `evals/shapematch/halcon_sets.json`（逐用例 + 全局兜底 + `seedRounds: 3` + `metal-parts` 的 `compareToClassic:false`）、3 轮重跑 ×2、本记录 §1/§2/§3.6/§5/§7 与 README/spec/HANDOFF/DEVLOG | 同上 |
 | **后续波 W3**（人工验收） | 无提交 | 用一次性驱动程序 `.w3accept/`（跑完已删）走完 §6 的 19 条：✅ 16 / ❌ 1 / 需真人 2，产出 9 张截图与 3 条产品缺陷 D1–D3。`src/` 一个文件未改、零 `git add` | — |
-| **后续波 W4**（收口） | 本次 docs 提交 | 门槛按同源重推（W4-1）、`printer_chip` 对比度三变体诊断（W4-2，结论「真差距」，主配置参数未改）、W3 的 19 条并入 §6 + 截图入库（W4-3）、README 门槛公式一段、本记录 §1/§2/§3.7/§5/§6/§7 与 HANDOFF/DEVLOG | 复审由控制端在本波之后派发 |
+| **后续波 W4**（收口） | `de39b8f` | 门槛按同源重推（W4-1）、`printer_chip` 对比度三变体诊断（W4-2，结论「真差距」，主配置参数未改）、W3 的 19 条并入 §6 + 截图入库（W4-3）、README 门槛公式一段、本记录 §1/§2/§3.7/§5/§6/§7 与 HANDOFF/DEVLOG | 复审由控制端在本波之后派发 |
 | **收尾微轮 · C2** | `fae902e` | `EditorWindow::beginInspect` 读完 `.model.json` 立刻 `close()`——实现时另一会话正在同一个 `EditorWindow.cpp` 里改「图像源浏览…」且尚未提交，路径形式提交会把对方未完成的改动卷进来（事故 E2 的形态），故实现者未提交；控制端随后用 `git diff -U0` 只摘出这 7 行做成补丁 `git apply --cached` 后单独提交，对方改动原样留在工作区 | sonnet 复审 Approved（0 Important，1 Minor：本记录与 HANDOFF 曾把 C2 记成未提交，已订正） |
 
 ---
