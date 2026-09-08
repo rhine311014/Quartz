@@ -6,7 +6,7 @@
 
 namespace quartz::vision {
 
-bool FlowEngine::instantiate(const Flow& flow, ToolRegistry& registry, FlowInstance& out, QString* pErr) {
+bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, FlowInstance& out, QString* pErr) {
     if (!Flow::validate(flow, &registry, pErr)) return false;
     FlowInstance inst;
     inst.flow = flow;

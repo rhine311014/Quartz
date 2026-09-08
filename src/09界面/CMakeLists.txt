@@ -8,6 +8,10 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
+    # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、
+    # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
+    ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
+    ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
     运行画面/RunWindow.h
     运行画面/ViewGeometry.h
     运行画面/ViewGeometry.cpp

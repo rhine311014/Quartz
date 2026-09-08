@@ -1,6 +1,9 @@
 // 20260908 ZJH U1-d：buildDisplayPack 实现——原地从 StationRunner::runOne 搬来（逻辑与三道闸门一字不差），
 // 供 StationRunner 与后续「编辑器本地试跑」（LocalFlowRunner）共用同一套打包与合格判定口径
 #include "DisplayPack.h"
+// 20260908 ZJH U1-d Task2 Ruling1：DisplayPack.h 已把这里的直接 include 换成前置声明 struct RunReport，
+// 本 .cpp 要访问 rep.nodes/rep.bAborted 等字段（NodeReport 同理），必须自己补全 FlowEngine.h 的完整定义
+#include "FlowEngine.h"
 
 namespace quartz::vision {
 

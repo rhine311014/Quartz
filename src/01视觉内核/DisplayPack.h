@@ -1,6 +1,5 @@
 #pragma once
 #include "CheckItem.h"
-#include "FlowEngine.h"   // 20260908 ZJH U1-d：buildDisplayPack 的入参 RunReport 声明于此；FlowEngine.h 不反过来 include 本头，不成环
 #include "Overlay.h"
 #include "ResultTable.h"
 #include "ToolStatus.h"
@@ -9,6 +8,13 @@
 #include <QVector>
 
 namespace quartz::vision {
+
+// 20260908 ZJH U1-d Task2 Ruling1（定向复审）：改直接 include FlowEngine.h 为前置声明——本头只在 buildDisplayPack
+// 的函数签名里用到 RunReport 的引用（不需要完整类型），而 FlowEngine.h 还带进 Flow.h/ITool.h/ToolRegistry.h/
+// RunContext.h/LogThrottle.h 一整串，本头与它的消费方（FlowCanvas.h/RailBar.h/NodeItem.h/RecordView.h 等，均已核实
+// 不直接用 RunReport/FlowEngine/ToolRegistry）都用不上这些。真正要访问 RunReport 字段的 DisplayPack.cpp 自己补
+// #include "FlowEngine.h"；若日后某个消费方也需要完整类型，让那个消费方自己直接 include，不要退回本头的直接 include
+struct RunReport;
 
 // 20260903 ZJH 左栏圆点用的节点摘要：名字、状态、耗时（来自 RunReport）
 // 20260904 ZJH 终审 I3：加 bOk = 这个节点**自己的判定**（结果表里的 `节点.ok`，算子没写就退回「状态 Ok 即通过」）。

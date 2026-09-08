@@ -43,7 +43,11 @@ struct FlowInstance {
 class FlowEngine {
 public:
     // 20260903 ZJH validate → 拓扑序 → 逐节点 create、按 ParamSpec 校验参数、applyParams；任一失败返回 false 并说明节点
-    static bool instantiate(const Flow& flow, ToolRegistry& registry, FlowInstance& out, QString* pErr);
+    // 20260908 ZJH U1-d Task2：registry 改 const ToolRegistry&——ToolRegistry::create/paramSpecs/has 全是 const，
+    // Flow::validate 收的也是 const ToolRegistry*，本函数体内从没写过 registry，非 const 只是历史遗留（裁定见
+    // U1-d 设计 §4.2 注 3：实现只读就该改 const，裁定权在实施者）。LocalFlowRunner 的工作对象只存了 const 引用，
+    // 不改这个签名它编不过；StationRunner/HeadlessRunner/既有测试传的都是非 const 左值引用，绑定到 const& 天然兼容，不用改调用点
+    static bool instantiate(const Flow& flow, const ToolRegistry& registry, FlowInstance& out, QString* pErr);
     // 20260903 ZJH 停止标志置位：当前节点记 Aborted、后面不跑、bAborted=true；截止已过：该节点记 Timeout、继续记后面的；
     // 节点 Failed 不中断后续（判定算子要看见缺值）；算子抛出的异常（不该发生）转 Failed 并记文本
     // 20260908 ZJH U1-d 本地「运行到此」：strStopAfter 非空且命中 inst.order 里某个节点名——跑完该节点（含）后正常收尾，

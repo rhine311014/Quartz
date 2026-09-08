@@ -79,6 +79,9 @@ add_executable(quartz_tests
     # 20260907 ZJH U1-c Task 1：gridShape 工位数→行列映射 + StepGate 逐帧步进状态机，两段纯 QtCore 逻辑
     TestGridShape.cpp
     TestStepGate.cpp
+    # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
+    # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例
+    TestLocalFlowRunner.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
