@@ -60,7 +60,12 @@ public:
 
     bool busy() const;                        // 20260908 ZJH 上一次 start() 的请求还没跑完（worker 与主线程都可能读它）
     void start(const LocalRunRequest& req);      // 20260908 ZJH 忙则忽略；完成 emit finished（主线程）
-    LocalRunResult runSync(const LocalRunRequest& req);   // 20260908 ZJH 同步核心：缓存实例、帧规则、run、打包、源图回填
+    // 20260908 ZJH 同步核心：缓存实例、帧规则、run、打包、源图回填
+    // 20260909 ZJH 修复轮1 I2（硬性约定，不是建议）：本函数在**调用者所在线程**同步跑 instantiate/applyParams/run——
+    // instantiate 可能触发算子训练（形状匹配这类可能是秒级甚至更久），run 本身也不保证快。界面线程一律走 start()
+    // （工作线程跑，完成经 finished 信号回主线程）；只有测试、脚本这类明确不介意阻塞调用线程的场景才能直接调
+    // runSync。谁在 UI 线程上调 runSync，谁承担界面卡死的后果——这不是本函数文档的可选建议
+    LocalRunResult runSync(const LocalRunRequest& req);
 
     // 20260908 ZJH 节点名+类型、边按 from>to，各自排序后拼接、";" 分隔——只认拓扑，不含参数/画布坐标：
     // 改参数不该让缓存的 FlowInstance 作废（applyParams 热更新更便宜），改连线/增删节点必须重建

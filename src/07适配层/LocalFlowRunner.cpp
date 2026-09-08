@@ -21,6 +21,15 @@ class LocalFlowRunnerWorker : public QObject {
 public:
     explicit LocalFlowRunnerWorker(const vision::ToolRegistry& registry) : m_registry(registry) {}
     LocalRunResult runImpl(const LocalRunRequest& req);   // 20260908 ZJH 真正干活：runSync 与 start() 的异步路径共用同一份实现
+    // 20260909 ZJH 修复轮1 M4：跑 + 上报都收在这个成员函数里自己做——runImpl 算完（含异常兜底，见 .cpp 实现）
+    // 直接在这里 emit done(...)，不再由类外的 lambda 替 Worker 发它自己的信号。Q_INVOKABLE：允许经
+    // QMetaObject::invokeMethod 的字符串重载按名字调用（备用途径）；start() 目前仍走仿函数重载直接调用本方法，
+    // 不必为跨线程调用给 LocalRunRequest 注册元类型
+    Q_INVOKABLE void runAndReport(const LocalRunRequest& req);
+    // 20260909 ZJH 修复轮1 I3：析构前调用，给正在跑的这一轮 FlowEngine::run 一个提前收尾的机会——
+    // FlowEngine::run 只在节点之间查 rc.pStop（见 runImpl 里 rc.pStop = &m_bStop），不能打断正在执行中的单个节点，
+    // 但能让"这个节点跑完之后"的剩余节点不再继续跑，把析构 wait() 的等待上限从"整条流程剩余部分"缩到"当前这一个节点"
+    void requestStop() { m_bStop.store(true); }
 signals:
     void done(const quartz::ui::LocalRunResult& result);
 private:
@@ -28,6 +37,7 @@ private:
     std::unique_ptr<vision::FlowInstance> m_pInst;        // 20260908 ZJH 当前缓存的实例；拓扑变了整份换掉，不修修补补
     QString                               m_strInstKey;   // 20260908 ZJH m_pInst 对应的拓扑键（topologyKey 的结果），判断要不要重建
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
+    std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
 
 QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
@@ -35,12 +45,17 @@ QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // FlowInstance 作废（applyParams 热更新更便宜，尤其形状匹配训练很贵），改连线/增删节点必须重建
     QStringList lstParts;
     for (const vision::FlowNode& n : flow.nodes) lstParts << (n.strName + QLatin1Char(':') + n.strType);
-    lstParts.sort();   // 节点按名字排序：字典序即整串 "name:type" 的排序结果一致（name 是前缀）
+    lstParts.sort();   // 节点按名字排序：字典序即整串 "name:type" 的排序结果一致（name 是前缀）——节点顺序本身不影响运行语义
     QStringList lstEdges;
+    // 20260909 ZJH 修复轮1 I1：边**不排序**，按 flow.edges 原始数组顺序拼——Flow::predecessors() 按
+    // "edges 里出现的顺序"返回前驱（Flow.h 类注释原话），FlowEngine::run 在算基准坐标系时用 lstPreds.first()
+    // 取第一个前驱（FlowEngine.cpp 里查 preds.at(strName) 那段）。若两条边的端点集合相同、只是数组顺序不同，
+    // predecessors() 算出来的 first() 就可能不同——这时哪怕节点/连线的"集合"没变，也必须重建 FlowInstance
+    // 才能让新的前驱顺序生效；原来对边排序会把这种顺序差异抹平，导致该重建时被误判成"拓扑没变，只 applyParams"，
+    // 缓存的 preds 停留在旧顺序上，运行期悄悄用错基准坐标系（见 TestLocalFlowRunner.cpp 的边序回归用例）
     for (const vision::FlowEdge& e : flow.edges) lstEdges << (e.strFrom + QStringLiteral(">") + e.strTo);
-    lstEdges.sort();
     lstParts += lstEdges;
-    return lstParts.join(QLatin1Char(';'));   // 稳定序 + 固定分隔符：同一拓扑任何时候都算出同一个键
+    return lstParts.join(QLatin1Char(';'));   // 稳定序（节点名字典序 + 边原始序）+ 固定分隔符：同一拓扑任何时候都算出同一个键
 }
 
 QString LocalFlowRunner::cameraSourceNodeWithoutFrame(const vision::Flow& flow, bool bHasFrame) {
@@ -63,9 +78,13 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
     m_pWorker = new LocalFlowRunnerWorker(registry);   // 20260908 ZJH 无父对象：moveToThread 要求对象转移前没有父
     m_pThread = new QThread();
     m_pWorker->moveToThread(m_pThread);
-    // 20260908 ZJH 工作线程算完先落 m_bBusy=false 再转发 finished：主线程里 finished 槽内调用 busy() 看到的必是 false
-    // （下面 start() 用例：QCoreApplication::processEvents 排到这个 lambda 时就是这个次序）。显式 Qt::QueuedConnection：
-    // m_pWorker 在工作线程、this 在创建者线程，emit done(...) 时把这个 lambda 的调用投进 this 所在线程的事件队列
+    // 20260909 ZJH 修复轮1 M1（订正表述）：08 条目那句"工作线程算完先落 m_bBusy=false"容易让人读成"是在工作线程
+    // 里置的位"——不是。下面这个 lambda 经 Qt::QueuedConnection 投递、在 **this 所在线程**（创建 LocalFlowRunner
+    // 的那个线程，通常是主/界面线程）执行，m_bBusy.store(false) 这行实际跑在那个线程上；工作线程那边
+    // （LocalFlowRunnerWorker::runAndReport）只管把结果算完、emit done(res)，从不碰 m_bBusy。次序仍然保证：
+    // 本 lambda 里先清 m_bBusy 再 emit finished，所以 finished 的槽函数内调 busy() 看到的必是 false（下面
+    // start() 用例：QCoreApplication::processEvents 排到这个 lambda 时就是这个次序）。别把 m_bBusy.store(false)
+    // 搬进 Worker 那一侧——那样会让 busy() 在结果还没真正送达这个线程之前就先变假
     connect(m_pWorker, &LocalFlowRunnerWorker::done, this, [this](const LocalRunResult& res) {
         m_bBusy.store(false);
         emit finished(res);
@@ -74,7 +93,11 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
 }
 
 LocalFlowRunner::~LocalFlowRunner() {
-    // 20260908 ZJH 先 quit 工作线程的事件循环、wait 它真正退出，确认线程不再跑了才能安全删工作对象——
+    // 20260909 ZJH 修复轮1 I3：先请求停，再 quit()+wait()——FlowEngine::run 只在节点之间查停止标志，
+    // 不能打断正在执行中的单个节点，所以 wait() 仍会等"当前这一个节点"跑完，但不会再无限期等它之后剩下
+    // 的整条流程（形状匹配训练/大图算子可能是这条流程里最慢的一步，若排在后面，requestStop() 能让它被跳过）
+    m_pWorker->requestStop();
+    // 20260908 ZJH 再 quit 工作线程的事件循环、wait 它真正退出，确认线程不再跑了才能安全删工作对象——
     // 反过来（先删对象）会让还没处理完的排队调用访问已经释放的内存
     m_pThread->quit();
     m_pThread->wait();
@@ -92,25 +115,34 @@ void LocalFlowRunner::start(const LocalRunRequest& req) {
     LocalFlowRunnerWorker* pWorker = m_pWorker;
     // 20260908 ZJH invokeMethod 的仿函数重载按值把 req 整体搬进工作线程执行：这条路径不走 QMetaType 参数封送
     // （只有当参数要跨线程当"信号参数"传递时才需要 Q_DECLARE_METATYPE/qRegisterMetaType），LocalRunRequest 不必注册元类型
-    QMetaObject::invokeMethod(pWorker, [pWorker, req]() {
-        const LocalRunResult res = pWorker->runImpl(req);
-        emit pWorker->done(res);
-    }, Qt::QueuedConnection);
+    // 20260909 ZJH 修复轮1 M4：这里只负责把"跑一次"的调用投进工作线程的事件队列，真正干活 + 上报（含异常兜底，
+    // 见 runAndReport 实现）全部收在 Worker 自己身上——不再像之前那样在这个类外的 lambda 里单独调 runImpl
+    // 后越权替 Worker "代 emit" 它自己的信号，Worker 该管的信号只由它自己的成员函数发
+    QMetaObject::invokeMethod(pWorker, [pWorker, req]() { pWorker->runAndReport(req); }, Qt::QueuedConnection);
 }
 
 LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
-    // 20260908 ZJH 防御性编程补充：runSync 与 start() 共用同一个 LocalFlowRunnerWorker 的缓存状态
-    // （m_pInst/m_strInstKey/m_nRunSeq，均无锁），类注释里"调用方保证不并发"只是约定，代码本身此前一点没拦。
-    // 忙态时若真被并发调用，两个线程会同时踩这份状态——数据竞争，未定义行为。这里用 busy() 做早失败拦截，
-    // 至少把"最常见的误用"（start() 还没跑完就调 runSync）从静默 UB 变成明确报错；仍是尽力而为：
-    // busy() 到 runImpl() 真正开始之间还有一条极窄的 TOCTOU 窗口（另一线程恰好在这中间调 start()），
-    // 完整杜绝需要给 Worker 状态加互斥锁，超出本任务范围，此处如实记在收尾报告里
-    if (m_bBusy.load()) {
+    // 20260909 ZJH 修复轮1 M2：改用 compare_exchange_strong 原子地占住 m_bBusy，不是"先 load 判断、再跑"的
+    // 写法——旧写法在 busy() 检查与 runImpl() 真正开始之间有一条 TOCTOU 窗口，另一线程恰好在这中间调 start()
+    // 就会跟这次同步调用一起踩 LocalFlowRunnerWorker 的无锁缓存（m_pInst/m_strInstKey/m_nRunSeq）。占住之后
+    // 同步跑的这段时间内 busy() 也是 true——不仅挡 start()，也挡"嵌套事件循环里又调一次 runSync"（比如调用方
+    // 在某个进度对话框里转 QCoreApplication::processEvents 等这次 runSync 出结果，这时候界面上别的槽函数手滑
+    // 又调了一次 start()/runSync）。RAII 收尾：BusyGuard 的析构函数把 m_bBusy 放回 false，不管 runImpl 是正常
+    // return 还是从某个中途分支提前 return（甚至抛异常——runSync 不吞异常，见类注释新补的 I2 硬性约定：只有
+    // 明确不介意阻塞调用线程的场景才该走这条路，异常直接抛给这样的调用方处理），都不会漏掉复位，不会把执行器
+    // 锁成永久忙
+    bool bExpected = false;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
         LocalRunResult res;
-        res.strError = QStringLiteral("本地执行器忙：上一次 start() 请求还没跑完，不能在此期间调用 runSync");
+        res.strError = QStringLiteral("本地执行器忙：上一次请求还没跑完，不能在此期间调用 runSync");
         return res;
     }
-    // 20260908 ZJH 直接同步转调工作对象的实现：调用方保证不会与 start() 派出去的异步请求在同一实例上并发（类注释即契约）
+    struct BusyGuard {
+        std::atomic_bool& flag;
+        explicit BusyGuard(std::atomic_bool& f) : flag(f) {}
+        ~BusyGuard() { flag.store(false); }
+    } guard(m_bBusy);
+    // 20260908 ZJH 直接同步转调工作对象的实现（占住 m_bBusy 之后，这段时间跟 start() 派出去的异步请求互斥）
     return m_pWorker->runImpl(req);
 }
 
@@ -152,6 +184,10 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
     rc.frame = req.pFrame ? req.pFrame : std::make_shared<abi::Frame>();
     rc.pTable = &table;
+    // 20260909 ZJH 修复轮1 I3：喂给 FlowEngine::run 的停止标志指向本 Worker 的 m_bStop——正常同步/异步跑到底
+    // 它一直是 false（只有 LocalFlowRunner 析构时的 requestStop() 会把它置位），不影响这里的常规执行路径；
+    // 只在"Worker 即将被析构"这一种场景下起作用，见 requestStop() 声明处注释
+    rc.pStop = &m_bStop;
     rc.strStation = req.strStation;
     rc.nRunSeq = ++m_nRunSeq;   // 20260908 ZJH 本执行器实例内单调递增，不跨 LocalFlowRunner 实例共享
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
@@ -170,7 +206,16 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 时走 non-const→const 的隐式转换；反过来把 const 的 req.pFrame 硬塞回可写变量不合法（shared_ptr<const T> 不能
     // 隐式转 shared_ptr<T>）——brief 原伪代码 `pFrameOut = req.pFrame` 那句编不过，这里改成分支赋值到 const 的
     // pFrameOut，两条分支都只做「加 const」方向的转换
-    auto pFrameLocal = std::make_shared<abi::Frame>();
+    // 20260909 ZJH 修复轮1 C1（Critical）：pFrameLocal 有外部帧时**拷贝构造**自 *req.pFrame，而不是默认构造一个
+    // 空 Frame——默认构造给的 pKeepAlive 是空的。相机来源下 ImageSourceTool::run() 把 pFrame->hoImage 原样写进
+    // 结果表（img = pFrame->hoImage;），像素仍然引用着相机那次分配的池块；下面 bImg 分支只是把这同一个 HImage
+    // 句柄从结果表里取出来塞回 pFrameLocal->hoImage，句柄本身没变，但如果 pFrameLocal 是默认构造的、不持有
+    // pKeepAlive，这块像素内存的存活期就只剩 req.pFrame（调用方持的那份）——一旦调用方后续释放它、池块被回收，
+    // res.view.pFrame->hoImage 引用的内存就已经悬空（Frame.h:30-33 的契约：拷出 hoImage 且寿命可能超过原
+    // FramePtr，必须同时持住 pKeepAlive，或者深拷贝）。拷贝构造把 pKeepAlive 一起带过来（shared_ptr 拷贝，
+    // 引用计数 +1，池块因此多活一份引用），连带 nFrameId/nTsUs/nPartNo/strCamera/source 这些元数据也原样继承
+    // （文件/文件夹来源下这些字段本就该是"空白"或"这一路都没意义"，不影响正确性；下面循环只会覆盖 hoImage 一个字段）
+    auto pFrameLocal = req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>();
     bool bImg = false;
     for (const vision::FlowNode& n : req.flow.nodes) {
         if (n.strType != QStringLiteral("ImageSource")) continue;
@@ -197,6 +242,27 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     res.nTotalUs          = res.report.nTotalUs;
     res.bOk = true;   // 20260908 ZJH 跑到这里就是「流程走完了」，不代表判定合格——合格与否看 res.view.bOk（§2 原则 3）
     return res;
+}
+
+void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
+    // 20260909 ZJH 修复轮1 M3+M4：异步路径的异常兜底，且只在这里（Worker 自己的成员函数）emit 自己的信号。
+    // runImpl 内部——含它调用的 FlowEngine::instantiate/applyParams——没有全程 try/catch 保护：FlowEngine::run
+    // 自己包了"逐节点跑算子"那一段（FlowEngine.cpp 的 try/catch，把算子抛出的异常转成 Failed 状态），但
+    // instantiate()/applyParams() 本身不含 try/catch，插件的 applyParams（比如形状匹配训练路径）万一抛出
+    // 未捕获的异常（HALCON HException 或别的），会从这个跑在 Qt 事件循环里的槽穿出去——Qt 官方文档对"异常穿过
+    // 事件循环"的态度是未定义行为，MSVC 上实测多半直接 std::terminate 把整个进程带走。runSync() 是调用方自己
+    // 在自己的调用栈上同步调，异常能正常传给调用方处理（见 I2 硬性约定），不需要在这里兜底；但 start() 派出去
+    // 的这条异步路径没有"调用方的栈"可以传，必须在这里截住，转成 LocalRunResult::strError 发出去，绝不能让
+    // 一次算子/插件的异常带崩整个界面进程
+    LocalRunResult res;
+    try {
+        res = runImpl(req);
+    } catch (const std::exception& e) {
+        res.strError = QStringLiteral("本地试跑异常：%1").arg(QString::fromUtf8(e.what()));
+    } catch (...) {
+        res.strError = QStringLiteral("本地试跑异常：未知异常类型");
+    }
+    emit done(res);
 }
 
 }

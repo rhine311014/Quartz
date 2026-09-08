@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-09-09]
+
+### 00:42 - 本地执行器修复轮1
+- **修改文件**: `src/07适配层/LocalFlowRunner.h`, `LocalFlowRunner.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修复
+- **修改内容**: 针对提交 `7c5e2ca`（U1-d Task2 LocalFlowRunner）评审结论 Needs fixes 的修复轮1，1 Critical + 3 Important + 5 Minor 全修，同一分支新提交（不 amend）。**C1（Critical）**：源图回填的 `pFrameLocal` 原来永远默认构造（`std::make_shared<abi::Frame>()`），相机来源下 `ImageSourceTool::run()` 把 `pFrame->hoImage` 原样写进结果表、像素仍在相机池块上，默认构造的 Frame 没有 `pKeepAlive`，池块被相机侧回收后 `view.pFrame->hoImage` 悬空（Frame.h:30-33 契约）——改成 `req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>()`，有帧时拷贝构造带过 `pKeepAlive`/`nFrameId`/`nTsUs`/`nPartNo`/`strCamera`/`source`，下面只覆盖 `hoImage`。**I1**：`topologyKey` 原来把边也排序，与 `Flow::predecessors()`"按 edges 原始出现顺序"返回前驱、`FlowEngine::run` 用 `predecessors().first()` 取基准坐标系的语义冲突——边集合相同但数组顺序不同时，排序会把这种差异抹平，误判"拓扑没变只 applyParams"，缓存的 `preds` 停在旧顺序上，运行期悄悄用错基准坐标系；改成节点仍排序、边保留原始数组序。**I2**：`runSync()` 声明处补硬性约定注释——界面线程一律走 `start()`，`runSync` 只给测试/脚本这类不介意阻塞调用线程的场景，instantiate 可能触发算子训练（秒级）。**I3**：`LocalFlowRunnerWorker` 加 `std::atomic_bool m_bStop`、`rc.pStop = &m_bStop`、`requestStop()`；析构里先 `m_pWorker->requestStop()` 再 `quit()+wait()`——`FlowEngine::run` 只在节点间查停止标志，wait() 仍会等"当前节点"跑完，但不再无限期等它之后剩下的整条流程。**M1**：订正 08 条目与代码注释里"工作线程算完先落 m_bBusy=false"的表述——`m_bBusy.store(false)` 实际跑在 `this` 所在线程（构造 `LocalFlowRunner` 的那个线程）的 lambda 里（`Qt::QueuedConnection` 投递过去的），不是在工作线程里；工作线程侧从不碰 `m_bBusy`。**M2**：`runSync()` 改用 `compare_exchange_strong` 原子占位 + 局部 `BusyGuard` RAII 释放（不是"先 load 判断再跑"的 TOCTOU 写法），同步跑的这段时间内 `busy()` 也是 true，挡住嵌套事件循环里可能冒出的 `start()`/`runSync()`。**M3+M4**：`LocalFlowRunnerWorker` 新增 `Q_INVOKABLE void runAndReport(const LocalRunRequest&)`——`runImpl` 算完（含 try/catch(std::exception)/catch(...) 兜底，异常转 `LocalRunResult::strError`）后自己 `emit done(...)`，`start()` 只投递"调 `runAndReport`"这一步，不再由类外 lambda 单独调 `runImpl` 后代 Worker `emit` 它自己的信号；异步路径从此不会因一次算子/插件异常带崩整个进程。**M5**：本条目标题 ≤15 字。`TestLocalFlowRunner.cpp` 补两组回归断言（评审建议）：相机来源+带帧跑一次，断言 `view.pFrame->nPartNo`/`pKeepAlive` 与输入帧一致（C1）；两条边集合相同、数组顺序相反的 Flow，`topologyKey` 必须不同（I1）——均已用逻辑推演确认在修复前的旧代码上会失败（C1 两条断言会读到默认值 0/空指针，I1 断言两个 key 排序后相同）。闸门：`cmake --build --preset debug` 全量零警告零错误；`quartz_tests.exe` 全量 **243 passed / 0 failed / 1 skipped**（用例数不变，断言 3588→3593，新增 5 条 C1/I1 回归断言，无回归）；`TestLocalFlowRunner.cpp` 单独过滤 3 用例 32 断言全过；无头 `quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 输出 `pass=20`、`result=ok`
+- **关联功能**: 适配层 `LocalFlowRunner` —— U1-d 编辑器/节点设置窗口本地试跑地基（修复轮1）
+
 ## [2026-09-08]
 
 ### 23:59 - U1-d Task2：本地执行器 LocalFlowRunner

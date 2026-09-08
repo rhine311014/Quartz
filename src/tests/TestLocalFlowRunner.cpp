@@ -47,6 +47,18 @@ TEST_CASE("LocalFlowRunner: 文件来源无帧可跑，源图回填，stopAfter�
     CHECK(LocalFlowRunner::cameraSourceNodeWithoutFrame(cam.flow, false) == "图像源");
     CHECK(LocalFlowRunner::cameraSourceNodeWithoutFrame(cam.flow, true).isEmpty());
     CHECK(LocalFlowRunner::cameraSourceNodeWithoutFrame(q.flow, false).isEmpty());
+    // 20260909 ZJH 修复轮1 C1 回归：相机来源+带帧——源图回填必须继承 pFrame 的元数据与 pKeepAlive（而不是
+    // 默认构造一个空 Frame），否则相机帧像素背后的池块引用丢了，池释放后 view.pFrame->hoImage 就是悬空内存
+    auto pCamFrame = std::make_shared<abi::Frame>();
+    pCamFrame->nPartNo = 7;
+    pCamFrame->pKeepAlive = std::make_shared<int>(42);   // 哨兵对象：只用来验证 pKeepAlive 被原样带过去（同一控制块）
+    pCamFrame->hoImage.ReadImage(abi::expandEnv(kImg).toStdString().c_str());   // 给个真实可用的像素，跑 ImageSourceTool 不会因空图炸
+    LocalRunRequest camWithFrame; camWithFrame.flow = makeFlow("camera", ""); camWithFrame.strStation = "工位1"; camWithFrame.pFrame = pCamFrame;
+    LocalRunResult resCam = r.runSync(camWithFrame);
+    REQUIRE(resCam.bOk);
+    REQUIRE(resCam.view.pFrame);
+    CHECK(resCam.view.pFrame->nPartNo == 7);
+    CHECK(resCam.view.pFrame->pKeepAlive == pCamFrame->pKeepAlive);
 }
 TEST_CASE("LocalFlowRunner: 文件夹来源连续 runSync 逐张前进；改参数保留实例；改拓扑重建") {
     LocalFlowRunner r(reg());
@@ -63,6 +75,17 @@ TEST_CASE("LocalFlowRunner: 文件夹来源连续 runSync 逐张前进；改参�
     CHECK(LocalFlowRunner::topologyKey(f2) == LocalFlowRunner::topologyKey(q.flow));
     Flow f3 = q.flow; f3.edges.clear();                          // 拓扑变
     CHECK(LocalFlowRunner::topologyKey(f3) != LocalFlowRunner::topologyKey(q.flow));
+    // 20260909 ZJH 修复轮1 I1 回归：边集合相同、数组顺序不同——topologyKey 必须不同。Flow::predecessors() 按
+    // flow.edges 出现的原始顺序返回前驱，FlowEngine::run 用 predecessors().first() 取基准坐标系，边序变了
+    // 就必须重建 FlowInstance；对边排序会把这种顺序差异抹平，误判成"拓扑没变，只 applyParams"
+    FlowNode na; na.strName = "A"; na.strType = "ImageSource";
+    FlowNode nb; nb.strName = "B"; nb.strType = "ImageSource";
+    FlowNode nc; nc.strName = "C"; nc.strType = "Judge";
+    FlowEdge eA; eA.strFrom = "A"; eA.strTo = "C";
+    FlowEdge eB; eB.strFrom = "B"; eB.strTo = "C";
+    Flow fOrderA; fOrderA.nodes = {na, nb, nc}; fOrderA.edges = {eA, eB};
+    Flow fOrderB; fOrderB.nodes = {na, nb, nc}; fOrderB.edges = {eB, eA};   // 同一边集合，数组顺序相反
+    CHECK(LocalFlowRunner::topologyKey(fOrderA) != LocalFlowRunner::topologyKey(fOrderB));
 }
 TEST_CASE("LocalFlowRunner: start 异步完成并在主线程发 finished") {
     LocalFlowRunner r(reg());
