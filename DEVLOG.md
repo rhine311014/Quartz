@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 20:10 - SM 收尾微轮结项：C2 单独提交与文档订正
+- **修改文件**: `src/09界面/编辑器/EditorWindow.cpp`（提交 `fae902e`）, `HANDOFF.md`, `docs/验收记录-SM.md`
+- **修改类型**: 修改
+- **修改内容**: 实现者因另一会话在同一文件里有未提交改动而未提交的 C2（`beginInspect` 读完 `.model.json` 立即 `close()`），由控制端用 `git diff -U0` 摘出这 7 行、`git apply --cached` 后单独提交为 `fae902e`，对方改动原样留在工作区；收尾微轮 sonnet 复审 Approved（0 Important，1 Minor = 记录与 HANDOFF 曾把 C2 记成未提交），本条把 HANDOFF SM 节第 2 条与「下次会话」、验收记录 §2 表两行与 §3.5 的「未收口」措辞改为已提交 `fae902e`
+- **关联功能**: 形状匹配升级（SM）收尾
+
 ### 19:36 - SM 收尾微轮：评测播种可复现、经典引擎钳制、算子 tmp 收口
 - **修改文件**: `src/10应用/评测/EvalRunner.cpp`, `src/10应用/评测/EvalEngine.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/tests/TestEvalRunner.cpp`, `docs/验收记录-SM.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `HANDOFF.md`, `DEVLOG.md`（另有 `src/09界面/编辑器/EditorWindow.cpp` 改动在工作区**未提交**，原因见下）
 - **修改类型**: 修复/修改
