@@ -12,7 +12,7 @@ namespace quartz::tools {
 // 完全一致，无头 pass=20 不受影响
 class ImageSourceParams {
 public:
-    enum class Source { Camera, File };
+    enum class Source { Camera, File, Folder };
     static const QVector<abi::ParamSpec>& specs();
     bool fromSet(const abi::ParamSet& params, QString* pErr);
     void toJson(QJsonObject& o) const;

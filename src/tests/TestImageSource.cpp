@@ -126,3 +126,52 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     CHECK(o.value("source").toString() == "camera");
     CHECK(o.value("imageFile").toString().contains("no_such_file"));
 }
+
+// 20260908 ZJH 文件夹回放来源：source=folder 时扫目录（自然序）逐张出图、每轮前进一张、放完循环回第一张；
+// 输出 sourceFile（当前图的文件名）供追溯。缺文件夹/空目录 Failed。用 HALCON 自带 brake_disk（20 张连续命名）
+TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    // 枚举补了 folder；参数个数不变（folder 只是 source 的一个取值，不新增参数）
+    CHECK(pTool->paramSpecs().size() == 4);
+    CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
+
+    ParamSet ps;
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    ps.set(QStringLiteral("imageFile"), QStringLiteral("${HALCONEXAMPLES}/images/brake_disk"));
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    auto pFrame = std::make_shared<Frame>();
+    pFrame->hoImage.GenImageConst("byte", 64, 48);   // 帧只当节拍，文件夹来源不看它的像素
+    ResultTable table;
+    RunContext rc; rc.frame = pFrame; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "图像源";
+
+    // 第一轮：出第 1 张，sourceFile 带 01；图宽用的是盘上图（远大于 64）
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    const QString strFirst = table.scalar("图像源.sourceFile")[0].toString();
+    CHECK(strFirst.contains(QStringLiteral("brake_disk_bike_01")));
+    CHECK(table.image("图像源.image").Width() > 64);
+    // 第二轮前进到第 2 张
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_02")));
+    // 跑满 20 张后循环回第 1 张（第 3~20 轮 + 第 21 轮回到 01）
+    for (int i = 3; i <= 20; ++i) CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_01")));
+
+    // 缺文件夹：Failed + 原因非空 + ok=false
+    ps.set(QStringLiteral("imageFile"), QStringLiteral("${HALCONEXAMPLES}/images/no_such_dir"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Failed);
+    CHECK_FALSE(ctx.strError.isEmpty());
+    CHECK_FALSE(table.scalar("图像源.ok")[0].toBool());
+
+    // 相机来源：sourceFile 为空（该字段只对文件/文件夹有意义）
+    ps.set(QStringLiteral("source"), QStringLiteral("camera"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    rc.frame = pFrame;
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().isEmpty());
+}

@@ -93,6 +93,10 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     m_pMidSplit->setSizes({520, 220});      // 简报硬指标：画布 520 / 预览 220
     m_pMidSplit->setStretchFactor(0, 1);     // 窗口拉高时多出来的高度全给画布——预览条是"看一眼"的辅助区，节点越多越需要画布
     m_pMidSplit->setStretchFactor(1, 0);
+    // 20260908 ZJH 用户实测：拖预览分割条，画面留一排「预览/冻结」重影 + 白块。根因是预览条里嵌的是原生 HALCON
+    // 窗口（HalconView 设了 WA_PaintOnScreen，不进 Qt 合成栈），而 QSplitter 默认"拖动即时重排"（opaque），拖动
+    // 途中原生窗口与它上沿那条标题被反复搬位却擦不干净。关掉即时重排：拖动时只画一条橡皮筋，松手才真正重排+重绘，
+    // 原生窗口就不会在拖动途中留下轨迹。横向主分割条同理（它也会改变中列里那个原生视图的宽度），一并关
     // 20260907 ZJH 简报硬指标：画布不可被拖到 0 高。分割器默认允许把任意一块拖没，画布一旦拖没，两侧内容
     // 顶到一起就再没有可抓的边界能把它拉回来（同 RunWindow 对图像区 setCollapsible(1,false) 的既有理由）。
     // 预览条保持可折叠：它折没了还能从画布那一侧的手柄拖回来，而且"暂时不想看预览"是合理诉求
@@ -108,6 +112,8 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     pMainSplit->setStretchFactor(0, 0);   // 工具箱：内容驱动宽度，窗口变宽不该跟着变
     pMainSplit->setStretchFactor(1, 1);   // 中列：唯一"越大越有用"的区域，吃掉全部增减
     pMainSplit->setStretchFactor(2, 0);   // 属性面板：同工具箱
+    m_pMidSplit->setOpaqueResize(false);   // 20260908 ZJH 见上：原生 HALCON 窗口 + 即时重排 = 拖动残留
+    pMainSplit->setOpaqueResize(false);
     pMainSplit->setCollapsible(1, false);
 
     auto* pCentral = new QWidget(this);

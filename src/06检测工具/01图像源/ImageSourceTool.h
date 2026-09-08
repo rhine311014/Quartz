@@ -2,6 +2,7 @@
 #include "ITool.h"
 #include "ImageSourceParams.h"
 #include <QString>
+#include <QStringList>
 #include <HalconCpp.h>
 namespace quartz::tools {
 // 20260903 ZJH 图像源（S1 设计 §3.1）：每条流程的头节点，把帧交进结果表 image，后面的算子都从它取图
@@ -21,11 +22,15 @@ public:
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override;
 private:
-    bool loadFileImage(QString* pErr);   // 20260908 ZJH 按当前 imageFile 准备 m_hoFile：命中缓存直接返回，否则 read_image
-    void invalidateCache();              // 20260908 ZJH 路径/来源变了：丢掉缓存与缓存的错误，下一轮重读
+    // 20260908 ZJH 按当前来源准备 img：单张图片走 m_hoFile 缓存（路径变才 read_image）；文件夹走 m_lstFolder + m_nFolderIndex
+    // 逐张前进（目录变才重扫），出参 strFile 回填当前图的文件名供追溯。命中缓存/扫描失败都不重复撞盘
+    bool prepareImage(HalconCpp::HImage* pImg, QString* pFile, QString* pErr);
+    void invalidateCache();              // 20260908 ZJH 路径/来源变了：丢掉缓存、文件列表与缓存的错误，下一轮重读/重扫
     ImageSourceParams   m_params;
     HalconCpp::HImage   m_hoFile;         // 单张图片来源的底图缓存（HImage 是引用计数句柄，拷贝很便宜）
-    QString             m_strLoadedPath;  // m_hoFile 对应的展开后路径；空 = 没缓存
-    QString             m_strLoadError;   // 非空 = 上次按 m_strLoadedPath 读图失败的原因
+    QString             m_strLoadedPath;  // m_hoFile / m_lstFolder 对应的展开后路径（文件或目录）；空 = 没缓存
+    QString             m_strLoadError;   // 非空 = 上次按 m_strLoadedPath 读图/扫目录失败的原因
+    QStringList         m_lstFolder;      // 文件夹来源：目录里的图片绝对路径（自然序）
+    int                 m_nFolderIndex = 0;   // 下一张要出的下标（每轮 +1，放完对 size 取模循环）
 };
 }

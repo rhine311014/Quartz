@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 21:34 - 图像源文件夹回放 + 预览拖动残留
+- **修改文件**: `src/06检测工具/01图像源/ImageSourceParams.h`, `ImageSourceParams.cpp`, `ImageSourceTool.h`, `ImageSourceTool.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestImageSource.cpp`
+- **修改类型**: 新增/修复
+- **修改内容**: 用户实测反馈两条。① 文件夹加载：图像源「来源」加「图片文件夹」——扫目录（`QDir` 自然序，png/bmp/jpg/tif）逐张回放、每轮进一张、放完循环；目录变才重扫、空目录/缺目录 Failed；新增 `sourceFile` 输出（本轮上屏图的文件名，相机来源为空，追溯用）；「浏览…」在文件夹模式选目录。② 预览拖动残留：编辑器中列与主分割条改 `setOpaqueResize(false)`——预览条内嵌原生 HALCON 窗口（`WA_PaintOnScreen`），即时重排时拖动途中留「预览/冻结」重影+白块，改成松手才重排重绘。TDD：文件夹用例（前进 01→02→跑满 20 循环回 01、`sourceFile` 断言、缺目录 Failed、切回相机 sourceFile 空）先 RED 后 GREEN。图像源 3 用例/87 断言，全量 235 passed/1 skipped，零警告；无头 pass=20；12 s 冒烟正常退出。残留修复需人工拖动确认
+- **关联功能**: 图像源算子 / 流程编辑器
+
 ### 21:18 - SM 后续波 W1：评测门槛下放、多种子多轮、出错耗时剔除、资产事务提交
 - **修改文件**: `src/10应用/评测/EvalConfig.h`, `EvalConfig.cpp`, `EvalSynth.h`, `EvalSynth.cpp`, `EvalReport.h`, `EvalReport.cpp`, `EvalRunner.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestEvalCore.cpp`, `src/tests/TestEvalRunner.cpp`, `src/tests/TestShapeMatch.cpp`, `README.md`
 - **修改类型**: 新增/修改
