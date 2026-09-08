@@ -152,9 +152,19 @@ void EditorToolBar::setTrialRunEnabled(bool bEnabled) {
 }
 
 void EditorToolBar::setHint(const QString& strText, bool bError) {
+    setHint(strText, bError, false);   // 20260909 ZJH 终审修复波（I3）：默认非 sticky，行为与修复前逐字一致
+}
+
+void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
     m_bHintError = bError;
     m_pHint->setText(strText);
     refreshHintColor();
+    // 20260909 ZJH 终审修复波（I3）：无论 sticky 与否都先停掉计时器——sticky 时它不该再跑（哪怕上一条非
+    // sticky 提示留下的计时器还没到期，也不能让它在这条提示挂了几十秒之后忽然把它清掉）；非 sticky 时紧接着
+    // 又会重新 start，效果与直接 start（Qt 对运行中的单次定时器再 start 会自动重启）一致，写出来只是让两条
+    // 分支的意图各自独立、不用去记"start 对运行中定时器意味着什么"这条隐含规则
+    m_pHintTimer->stop();
+    if (bSticky) return;
     // 20260907 ZJH 每次调用重置计时：连续两条提示之间不足 5 秒时，清空时间点相应往后推，符合"最近一条提示
     // 5 秒后消失"的直觉，不会出现"第一条提示还没到 5 秒、第二条提示却先被第一条的计时器清掉"的错乱
     m_pHintTimer->start(kHintTimeoutMs);

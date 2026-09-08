@@ -44,6 +44,7 @@ public:
     // 20260904 ZJH 终审 C3(b)：锁住选中态。ROI 在图上编辑期间，用户点窄栏另一行会让「确定」把框提交到别的
     // 节点（同名键场景下还能通过校验，静默毁配方）；锁上之后本类把选中行原地退回去、不改 m_strStation/
     // m_strNode、不发 stationSelected/nodeSelected，只发一条 selectionRefused 让窗口去解释原因
+    // 20260909 ZJH U1-d 后编辑器不再进入 ROI 编辑，当前无生产调用方；保留给将来的锁定场景与用例
     void setSelectionLocked(bool bLocked) { m_bSelectionLocked = bLocked; }
     // 20260905 ZJH S2-b Task 4：工位告警标红。空串 strText 清除告警；非空则该工位在窄栏里画红底白字「!」，
     // tooltip 给出原因（沿用 QListWidgetItem::setToolTip 这套 RailBar 现成的提示机制，不必另外接 event()）。
@@ -54,6 +55,7 @@ public:
 signals:
     void stationSelected(const QString& strStation);                          // 20260904 ZJH 点工位：叠加显示全部节点
     void nodeSelected(const QString& strStation, const QString& strNode);     // 20260904 ZJH 点节点：属性抽屉换节点、叠加只显示它
+    // 20260909 ZJH U1-d 后编辑器不再进入 ROI 编辑，当前无生产调用方；保留给将来的锁定场景与用例
     void selectionRefused();                                                  // 20260904 ZJH 锁定期间用户点了另一行：这一次切换被拒绝
 
 private:

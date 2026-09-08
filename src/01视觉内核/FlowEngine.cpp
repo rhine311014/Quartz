@@ -55,6 +55,12 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             nr.strErr = QStringLiteral("deadline passed");
             rep.nodes.push_back(nr);
             bAllOk = false;
+            // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
+            // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
+            // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
+            // 已经记过 Timeout 了，语义与「正常跑完 strStopAfter 后收尾」一致——到点即停，只是这次记录的
+            // 状态是 Timeout 而不是 Ok；不命中（含 strStopAfter 为空）则照旧 continue，行为不变
+            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
             continue;
         }
         abi::ToolContext ctx(rc);

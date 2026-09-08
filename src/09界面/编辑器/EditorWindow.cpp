@@ -662,8 +662,11 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
     // 但极端情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
     m_pToolBar->setTrialRunEnabled(false);
+    // 20260909 ZJH U1-d 终审修复波（I3）：sticky——本地执行可能要跑几十秒（形状匹配训练秒级起步），原先这句
+    // 提示走两参 setHint，5 秒自清，用户还没等到结果提示已经先消失，只剩一个灰按钮，像卡死。收尾（下面
+    // onLocalRunFinished 里的三处 setHint）仍用两参版本、恢复自动清空——那才是"这次动作已经结束"该有的样子
     m_pToolBar->setHint(strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
-                                               : QStringLiteral("运行到「%1」…").arg(strStopAfter), false);
+                                               : QStringLiteral("运行到「%1」…").arg(strStopAfter), false, true);
     m_pLocalRunner->start(req);
 }
 

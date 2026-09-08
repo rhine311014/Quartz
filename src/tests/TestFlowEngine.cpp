@@ -251,3 +251,45 @@ TEST_CASE("FlowEngine: strStopAfter 跑到指定节点即收尾，其后节点�
     const RunReport rep2 = FlowEngine::run(inst, rc2, QStringLiteral("不存在的节点"));
     CHECK(rep2.nodes.size() == 2);
 }
+
+// 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中的那个节点的 break 原来只写在循环体末尾（跑完算子
+// 之后），而「截止已过」分支记完 Timeout 就直接 continue，绕过了它——预算耗尽时「运行到此」会把截断点
+// 之后的每个节点都记成 Timeout（本该只记到截断点这一个）。本用例复现并钉住修复：deadline 已过 + strStopAfter
+// 命中第一个节点时，只有这一个节点进报告；对照组（不设 stopAfter）两个节点都因截止已过记 Timeout，不受影响
+TEST_CASE("FlowEngine: strStopAfter 与截止已过协同——命中节点记 Timeout 后立即收尾，不继续处理后续节点") {
+    ToolRegistry registry;   // 20260909 ZJH 同 :225 的既有用例：要跑真实算子（ImageSource/Judge），不用 SpyTool
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    Flow flow;
+    FlowNode a; a.strName = QStringLiteral("图像源"); a.strType = QStringLiteral("ImageSource");
+    a.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    a.params.set(QStringLiteral("imageFile"), QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png"));
+    FlowNode b; b.strName = QStringLiteral("判定"); b.strType = QStringLiteral("Judge");
+    flow.nodes = {a, b};
+    FlowEdge e; e.strFrom = a.strName; e.strTo = b.strName; flow.edges = {e};
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(flow, registry, inst, &strErr));
+    {
+        ResultTable table;
+        RunContext rc;
+        rc.pTable = &table;
+        rc.nDeadlineUs = quartz::foundation::nowUs() - 1;   // 已过期：进入循环即刻记 Timeout，不会真的跑算子
+        const RunReport rep = FlowEngine::run(inst, rc, QStringLiteral("图像源"));   // 命中的是第一个节点
+        REQUIRE(rep.nodes.size() == 1);   // 修复前这里是 2（「判定」被继续处理并多记一条 Timeout）
+        CHECK(rep.nodes[0].strName == QStringLiteral("图像源"));
+        CHECK(rep.nodes[0].status == ToolStatus::Timeout);
+        CHECK_FALSE(rep.bOk);
+        CHECK_FALSE(rep.bAborted);   // 20260909 ZJH 到点即停是正常收尾，不是中止（与正常 stopAfter 收尾同一语义）
+    }
+    {
+        // 对照：不设 stopAfter，两个节点都因截止已过记 Timeout（行为不受本次修复影响）
+        ResultTable table;
+        RunContext rc;
+        rc.pTable = &table;
+        rc.nDeadlineUs = quartz::foundation::nowUs() - 1;
+        const RunReport rep = FlowEngine::run(inst, rc);
+        REQUIRE(rep.nodes.size() == 2);
+        for (const NodeReport& nr : rep.nodes) CHECK(nr.status == ToolStatus::Timeout);
+    }
+}

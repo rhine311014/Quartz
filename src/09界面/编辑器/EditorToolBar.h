@@ -57,6 +57,12 @@ public:
     void setTrialRunEnabled(bool bEnabled);
     // 20260907 ZJH 右侧提示区；bError 真时用 colorNg 显示，5 秒后自动清空（QTimer 单次触发，每次调用本方法重置计时）
     void setHint(const QString& strText, bool bError);
+    // 20260909 ZJH U1-d 终审修复波（I3）：bSticky 重载。本地执行改造后「试跑中…」/「运行到「X」…」这类提示
+    // 可能要挂几十秒（形状匹配训练秒级起步），原先一律 5 秒自清，用户还没等到结果提示已经先没了，只剩一个
+    // 灰按钮，像卡死。bSticky 为真时不启动 5 秒计时器（并停掉可能已在跑的那个），提示会一直挂着，直到下一次
+    // setHint 调用换掉它——调用方（EditorWindow::runLocal）负责在结果回来后再调一次两参版本，把行为交还给
+    // 自动清空；本类不替调用方猜"这次是不是该恢复自动清空"
+    void setHint(const QString& strText, bool bError, bool bSticky);
 
 signals:
     void stationChanged(const QString& strStation);

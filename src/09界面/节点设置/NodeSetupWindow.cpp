@@ -452,8 +452,15 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     if (m_strStation.isEmpty() || m_strNode.isEmpty()) return;   // 还没 open 过：没有可跑的对象
     // 20260909 ZJH 忙态闸门：按钮此刻已被 refreshBarEnabled 禁掉，但「训练成功后自动运行到此」那条路径不经过
     // 按钮，这里是它的正式闸门（同 EditorWindow::runLocal 对「运行到此」两个入口的既有处理）
+    // 20260909 ZJH U1-d 终审修复波（I2）：strHintPrefix 参数（例如训练成功后的「已保存参考图 …；」）原样拼进
+    // 这句提示，不能就这样吞掉——原来这里只报「试跑进行中」，命中的场景恰恰是「训练成功、runLocal 自动验证
+    // 却撞上另一次还没跑完的本地执行」：参考图确实已经落盘，这是用户下一步定位问题要用的信息，不该因为撞了
+    // 忙态就无声无息地丢掉。注意这里用的是**参数** strHintPrefix，不是成员 m_strRunHintPrefix——本函数此刻
+    // 还没走到给成员赋值那一句（下面第二道闸之后），m_strRunHintPrefix 眼下记的是**在途那次运行**的前缀；
+    // 若在这里改写成员，等在途运行真正 finished 时，onLocalRunFinished 会把这次训练的前缀错接到一次与训练
+    // 无关的运行结论上。"本次未自动验证"把话说透，免得用户以为参数已经生效验证过
     if (m_pLocalRunner->busy()) {
-        hint(QStringLiteral("试跑进行中"), false);
+        hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false);
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
