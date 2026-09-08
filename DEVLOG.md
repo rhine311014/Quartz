@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 21:14 - main 推送到 origin
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户授权后 `git push origin main`（`a42a05d..a1fb985`，52 个提交）；HANDOFF §2 推送记录更新
+- **关联功能**: 版本管理
+
 ### 21:00 - 图像源加来源参数
 - **修改文件**: `src/06检测工具/01图像源/ImageSourceParams.h`, `ImageSourceParams.cpp`, `ImageSourceTool.h`, `ImageSourceTool.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestImageSource.cpp`
 - **修改类型**: 新增
