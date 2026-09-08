@@ -74,3 +74,39 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
     CHECK(QFile::exists(strDir + "/out/summary.md"));
     QDir(strDir).removeRecursively();
 }
+
+// 20260908 ZJH 收尾波 C4：经典引擎补上「与通用侧 validate 对等」的参数钳制与枚举校验后，这条用例钉住两件事——
+// ① 数值键越界（numMatches=0）被钳到通用侧的 varMin=1，不抛异常、照常找得到；② 枚举键非法不钳成缺省值，
+// 而是训练失败并在文案里点名键。只跑 classic 一条引擎：本用例测的是经典引擎自己读参数的那段，不依赖插件目录，
+// 也就不会因为 ShapeMatch 插件没编出来而误红
+TEST_CASE("评测经典引擎参数钳制: numMatches=0 钳到 1 不抛异常；非法 polarity 拒绝训练并点名键") {
+    const QString strDir = QDir::tempPath() + "/quartz_eval_clamp_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir + "/imgs"));
+    synthPart().WriteImage("png", 0, (strDir + "/imgs/ref.png").toStdString().c_str());
+    EvalConfig cfg;
+    cfg.strImageRoot = strDir + "/imgs"; cfg.strOutputDir = strDir + "/out"; cfg.lstEngines = {"classic"};
+    EvalCase c; c.strName = "clamp"; c.strRef = "ref.png"; c.dR1 = 60; c.dC1 = 60; c.dR2 = 140; c.dC2 = 160;
+    // 20260908 ZJH numMatches=0 在 HALCON 语义里是「返回全部实例」，而通用侧 ParamSet::validate 按 varMin=1 钳成 1；
+    // 钳制补齐前经典引擎原样把 0 传进 Find*ShapeModel 的 NumMatches 槽位，两条引擎的 count 列口径就分叉了
+    c.params = {{"minScore", 0.5}, {"numMatches", 0}};
+    c.lstNatural = {"ref.png"};   // 只有一张自然图（参考图自身），不配合成谱：本用例不关心误差统计
+    cfg.vecCases << c;
+    QString strLog; QTextStream out(&strLog);
+    QVector<EvalSummary> vec;
+    const int nExit = EvalRunner::run(cfg, QCoreApplication::applicationDirPath() + "/plugins/tools", out, &vec);
+    INFO(strLog.toStdString());
+    CHECK(nExit == 0);            // 没有 generic 行、gates 未设 ⇒ 门槛判定全不触发，正常跑完就是 0
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].nPositives == 1);
+    CHECK(vec[0].nFound == 1);    // 参考图找自己：钳到 1 之后仍然至少有一个实例
+    // 20260908 ZJH 非法枚举**不**钳成缺省值，直接拒绝：train() 返回 false ⇒ run() 退出码 1，且文案必须点名
+    // polarity 这个键——否则用户只看到一句 HALCON 报文，看不出是配置里哪个键写错了
+    EvalConfig cfgBad = cfg;
+    cfgBad.vecCases[0].params.insert(QStringLiteral("polarity"), QStringLiteral("ignore_everything"));
+    QString strLogBad; QTextStream outBad(&strLogBad);
+    const int nExitBad = EvalRunner::run(cfgBad, QCoreApplication::applicationDirPath() + "/plugins/tools", outBad, nullptr);
+    INFO(strLogBad.toStdString());
+    CHECK(nExitBad == 1);
+    CHECK(strLogBad.contains(QStringLiteral("polarity")));
+    QDir(strDir).removeRecursively();
+}

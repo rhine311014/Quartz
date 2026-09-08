@@ -10,6 +10,7 @@
 #include "ToolContext.h"
 #include "ToolRegistry.h"
 #include <QVariantMap>
+#include <QtGlobal>   // 20260908 ZJH 收尾波 C4：qBound——经典引擎的数值键钳制
 
 namespace quartz::app::eval {
 
@@ -21,8 +22,11 @@ class ClassicEngine final : public IEvalEngine {
 public:
     QString name() const override { return QStringLiteral("classic"); }
     bool train(const HalconCpp::HImage& ref, const EvalCase& c, const QString&, QString* pErr) override {
+        // 20260908 ZJH 收尾波 C4：读参数/校验/钳制挪到 try 之外——它只读一个 QVariantMap、不碰任何 HALCON 算子，
+        // 抛不出 HException；放外面「键值非法」这类失败才能带着自己的中文文案直接返回，而不是被下面 catch 里的
+        // 「训练失败（<参考图>）：<HALCON 报文>」包一层，把「配置写错了」说成「HALCON 建模失败」
+        if (!readParams(c.params, pErr)) return false;
         try {
-            readParams(c.params);
             // 20260907 ZJH 训练域 = ROI 矩形，评测不用掩模（掩模是 ShapeMatchTool 的通用引擎特性，经典引擎没有这个概念）
             HalconCpp::HRegion roi; roi.GenRectangle1(c.dR1, c.dC1, c.dR2, c.dC2);
             const HalconCpp::HImage tmpl = ref.ReduceDomain(roi);
@@ -76,8 +80,12 @@ public:
             hit.bFound = hit.nCount > 0;
             // 20260907 ZJH 未命中时 EvalHit 的 double 成员保持构造时的 NaN 缺省，不去动它们——命中数为 0 时
             // r[0]/c[0] 等下标访问会抛异常，这条 if 同时也是防越界访问的必要条件，不是可有可无的优化
-            // 20260908 ZJH 终审 I3：多实例时位置/角度/分数一律取第 0 个——HALCON 的 Find*ShapeModel 按分数降序返回，
-            // 第 0 个即最佳匹配，与通用引擎 sortBy 缺省 "score" 时 vec.front() 的口径一致（误差统计只比最佳匹配）
+            // 20260908 ZJH 终审 I3 / 收尾波 C4（措辞订正）：多实例时位置/角度/分数一律**取第 0 个实例**作为最高分
+            // 实例，与通用引擎 sortBy 缺省 "score" 时 vec.front() 的口径一致（误差统计只比最佳匹配）。
+            // 原注释写的是「HALCON 的 Find*ShapeModel 按分数降序返回」——实测两条引擎的分数列确实逐行对得上
+            // （见 docs/验收记录-SM.md §5.4 的 crosses/smd 分数核对），但 find_shape_model 家族的文档**并不保证**
+            // 返回顺序，不该把「实测一致」写成「文档保证」。若将来发现两侧对不上，这里改成自己扫一遍 s 取 Score
+            // 最大的那个下标，而不是继续假定顺序
             if (hit.bFound) { hit.dRow = r[0].D(); hit.dCol = c[0].D(); hit.dAngleDeg = a[0].D() * 180.0 / kPi; hit.dScaleRow = sr[0].D(); hit.dScaleCol = sc[0].D(); hit.dScore = s[0].D(); }
             *pHit = hit;
             return true;
@@ -86,8 +94,14 @@ public:
 private:
     // 20260907 ZJH 键缺省表（EvalEngine.h 头注释同一份契约）：经典 API 没有的键（如通用引擎的 clutterFile/maskFile）
     // 原样忽略——c.params 是给两条引擎共用的同一份 QVariantMap，键名交集之外的键各自只认自己认识的那部分
-    void readParams(const QVariantMap& p) {
-        m_dMinScore = p.value(QStringLiteral("minScore"), 0.5).toDouble();
+    // 20260908 ZJH 收尾波 C4：通用引擎那一侧的 c.params 会先过 abi::ParamSet::validate——按 ShapeMatchParams::specs()
+    // 的 varMin/varMax 钳制数值、按 lstEnumValue 拒绝非法枚举；经典引擎原先直接吃原值。同一份 c.params 于是可能
+    // 让两条引擎拿到**不同的有效值**（配置里写 minScore: 1.5，通用被钳到 1.0、经典原样下发多半直接抛异常），
+    // 对比表上的差异就不再是引擎差异。这里补齐同一套口径：数值键按与通用侧 varMin/varMax **相同的数值**钳制，
+    // 枚举键（polarity）按同一份取值集拒绝并点名键——返回 false 让 train() 报错，而不是悄悄换一个值继续跑
+    bool readParams(const QVariantMap& p, QString* pErr) {
+        // 20260908 ZJH 与通用侧 dbl("minScore", …, 0.5, 0.1, 1.0) 的 varMin/varMax 钳制对等
+        m_dMinScore = qBound(0.1, p.value(QStringLiteral("minScore"), 0.5).toDouble(), 1.0);
         // 20260907 ZJH 配置里的角度是度数（与通用引擎 ShapeMatchParams 的 angleStart/angleExtent 单位一致，
         // 两条引擎读同一份 params 才有意义）；经典 classic API 的 Create/FindShapeModel 家族全部要弧度，这里转一次
         const double dAngleStartDeg  = p.value(QStringLiteral("angleStart"), -180.0).toDouble();
@@ -96,9 +110,11 @@ private:
         m_dAngleExtent = dAngleExtentDeg * kPi / 180.0;
         m_nNumLevels  = p.value(QStringLiteral("numLevels"), 0).toInt();
         m_nContrast   = p.value(QStringLiteral("contrast"), 0).toInt();
-        m_dGreediness = p.value(QStringLiteral("greediness"), 0.9).toDouble();
+        // 20260908 ZJH 与通用侧 dbl("greediness", …, 0.9, 0.0, 1.0) 的 varMin/varMax 钳制对等
+        m_dGreediness = qBound(0.0, p.value(QStringLiteral("greediness"), 0.9).toDouble(), 1.0);
         m_strSubpixel = p.value(QStringLiteral("subpixel"), QStringLiteral("least_squares_high")).toString();
-        m_dMaxOverlap = p.value(QStringLiteral("maxOverlap"), 0.5).toDouble();
+        // 20260908 ZJH 与通用侧 dbl("maxOverlap", …, 0.5, 0.0, 1.0) 的 varMin/varMax 钳制对等
+        m_dMaxOverlap = qBound(0.0, p.value(QStringLiteral("maxOverlap"), 0.5).toDouble(), 1.0);
         m_strScaleMode = p.value(QStringLiteral("scaleMode"), QStringLiteral("none")).toString();
         m_dIsoMin = p.value(QStringLiteral("isoScaleMin"), 0.9).toDouble();
         m_dIsoMax = p.value(QStringLiteral("isoScaleMax"), 1.1).toDouble();
@@ -110,9 +126,20 @@ private:
         // 缺省值与算子侧 ShapeMatchParams 的缺省保持一致（polarity=use_polarity、minContrast=0 即 'auto'），
         // 这样「配置没写这两个键」时两条引擎的有效值仍然相同，不会因为补读而改变既有用例的基线
         m_strMetric     = p.value(QStringLiteral("polarity"), QStringLiteral("use_polarity")).toString();
+        // 20260908 ZJH 收尾波 C4：polarity 是枚举键，取值集与通用侧 ShapeMatchParams::specs() 里 po.lstEnumValue
+        // 逐字相同。非法值不钳制、直接拒绝并点名键——钳成缺省值会让「配置写错了」表现成「基线莫名其妙地差」，
+        // 而 HALCON 那边只会抛一句看不出是哪个键的报文（Metric 槽位只认这三个字符串）
+        if (m_strMetric != QStringLiteral("use_polarity") && m_strMetric != QStringLiteral("ignore_global_polarity") && m_strMetric != QStringLiteral("ignore_local_polarity")) {
+            if (pErr) *pErr = QStringLiteral("params.polarity 取值非法：%1（只接受 use_polarity / ignore_global_polarity / ignore_local_polarity）").arg(m_strMetric);
+            return false;
+        }
         m_nMinContrast  = p.value(QStringLiteral("minContrast"), 0).toInt();
         // 20260908 ZJH 终审 I3：numMatches 缺省 1（与 ShapeMatchParams::numMatches 的缺省一致）——配置不写时行为与本波之前逐字相同
-        m_nNumMatches   = p.value(QStringLiteral("numMatches"), 1).toInt();
+        // 20260908 ZJH 收尾波 C4：与通用侧 integer("numMatches", …, 1, 1, 100) 的 varMin/varMax 钳制对等。
+        // 下界尤其重要：HALCON 的 NumMatches=0 表示「返回**全部**实例」，而通用侧的 validate 会把 0 钳成 1，
+        // 一份写着 numMatches: 0 的配置会让经典找全部、通用只找 1 个，`count` 列与耗时列全都不可比
+        m_nNumMatches   = qBound(1, p.value(QStringLiteral("numMatches"), 1).toInt(), 100);
+        return true;
     }
     HalconCpp::HShapeModel m_model;
     double  m_dMinScore = 0.5, m_dAngleStart = -kPi, m_dAngleExtent = 2 * kPi, m_dMaxOverlap = 0.5, m_dGreediness = 0.9,

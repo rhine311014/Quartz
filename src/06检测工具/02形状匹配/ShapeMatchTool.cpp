@@ -44,8 +44,16 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // 而编辑器的「检视」在**主线程**读同一批文件（EditorWindow.cpp beginInspect）。直接往目标路径写会留下一个毫秒级窗口：
 // 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）随即点「检视」，就可能读到半份文件——
 // `.contours.hobj` 读半截会抛异常、落进 catch 弹框（可接受），但 `.model.json` 读半截时 QJsonDocument::fromJson 返回
-// 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」：
-// 同卷改名是原子替换，读侧要么看到上一份完整文件、要么看到新的完整文件，不存在「半份」这个中间态
+// 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」。
+// 20260908 ZJH 收尾波 C3（措辞订正）：这**不是**真正的原子替换，早先的注释说过头了。Windows 的 QFile::rename
+// 不覆盖已存在的目标，commitTmpFile 只能走 remove(旧) + rename(.tmp) 两步，两步之间存在一个「正式文件根本
+// 不存在」的窗口，进程若恰在此刻被杀还会留下「只剩 .tmp、没有正式文件」的现场。它真正买到的是**读侧再也
+// 读不到半份文件**：原来的暴露窗口是「写一份大文件的整个耗时」，现在只剩两次目录项操作，且窗口内读到的是
+// 「文件不存在」（读侧会明明白白报错）而不是「半份内容」（读侧静默算错位置）。残余风险由读侧的缺键校验兜底
+// ——EditorWindow::beginInspect 与本文件 readModelJson 各有一份
+// 20260908 ZJH 已知限制（本波不做，见 docs/验收记录-SM.md §7.1）：三份资产各自提交、**不构成一个事务**。
+// 中途失败会留下「新 .gshm + 旧 .model.json」这类错配组合；真要收口得写进同一个临时目录再整体改名，
+// 或在 .model.json 里记一份三资产的版本号由读侧核对，代价都远大于本波的范围
 // 20260908 ZJH 临时名把 `.tmp` 插在**最后一个扩展名之前**（x.contours.hobj → x.contours.tmp.hobj），不是简单地
 // 追加在末尾。原因是实测踩到的 HALCON 行为：`WriteObject` 的文件名若不以 `.hobj` 结尾，它会**自己补上** `.hobj`
 // ——写 `x.contours.hobj.tmp` 实际落盘的是 `x.contours.hobj.tmp.hobj`，随后的改名必然失败（源文件根本不存在）。
@@ -58,6 +66,8 @@ QString tmpPathOf(const QString& strPath) {
 }
 // 20260908 ZJH 把临时文件提交为正式文件：Windows 的 QFile::rename 不覆盖已存在的目标，必须先删旧的；
 // 任何一步失败都把 .tmp 删干净再返回 false，不在磁盘上留下半截垃圾让下一次训练更难查
+// 20260908 ZJH 收尾波 C3：不要把这两步读成「原子提交」——remove 与 rename 之间正式文件是缺席的（详见
+// tmpPathOf 上方那段）。这里保证的只是「不留半份内容」，不是「任一时刻都能读到一份完整文件」
 bool commitTmpFile(const QString& strTmp, const QString& strFinal) {
     if (QFile::exists(strFinal) && !QFile::remove(strFinal)) { QFile::remove(strTmp); return false; }
     if (!QFile::rename(strTmp, strFinal)) { QFile::remove(strTmp); return false; }
@@ -245,6 +255,20 @@ bool ShapeMatchTool::train(QString* pErr) {
         return true;
     } catch (HalconCpp::HException& e) {
         m_bHasModel = false;
+        // 20260908 ZJH 收尾波 C3：训练中途抛异常时，把可能已经落盘的三份 `.tmp` 清掉。走到这里的典型情形是
+        // 「.gshm 的 .tmp 写成功、.contours 的 .tmp 写到一半抛了」——commitTmpFile 自己那条失败路径早就清过 .tmp，
+        // 但「还没走到 commit 就抛了」这一半原先没人管，会在资产目录里留下孤儿 `.tmp` 文件：它不会被任何读路径
+        // 用到（读的永远是正式名），却一直占着盘，还让下一个人排查资产目录时多一份看不懂的噪声。
+        // 用正式路径反推临时名（tmpPathOf 与写侧同一个函数，不会算出不同的名字）；不存在就跳过，remove 失败也
+        // 不改变本函数的返回值——训练已经失败了，清理是尽力而为，不该反过来盖掉真正的失败原因
+        auto dropTmp = [](const QString& strAsset) {
+            if (strAsset.isEmpty()) return;   // assetStem 为空（modelFile 与 refImage 都没有）时三条路径都是空串，没有 .tmp 可清
+            const QString strTmp = tmpPathOf(strAsset);
+            if (QFile::exists(strTmp)) QFile::remove(strTmp);
+        };
+        dropTmp(modelPath());        // .gshm.tmp → 实际名 <stem>.tmp.gshm
+        dropTmp(contoursPath());     // <stem>.contours.tmp.hobj
+        dropTmp(modelJsonPath());    // <stem>.model.tmp.json
         // 20260907 ZJH 裁定 T4-2：负区域离最终轮廓太近/相交时，HALCON 自己在 TrainGenericShapeModel 内部就先抛
         // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户

@@ -16,7 +16,47 @@
 
 namespace quartz::app::eval {
 
+namespace {
+
+// 20260908 ZJH 收尾波 C1：给 HALCON 自己的随机数发生器播种，让「同一份配置连跑两次」逐字节可复现。
+// 起因：合成样本的几何量（旋转/缩放/平移/遮挡/亮度/噪声幅值）由 EvalSynth::generateSamples 的 std::mt19937
+// 按 SynthSpec::nSeed 采样，同 spec 同果；但 applySample 最后一步的 HImage::AddNoiseWhite 用的是 **HALCON 的**
+// 随机源（add_noise_white 文档：噪声由 C 函数 drand48 生成，种子见 set_system 的 'seed_rand'），没播过种时它
+// 按系统时间自播——于是「噪声幅值 sigma」是确定的，而「按这个 sigma 抽出来的那一张噪声图」每次都不同。
+// 这正是验收记录 §5.3.1 记的「board 检出率两次跑差一个样本」的真正来源（原先被误归因成「HALCON 内核复算抖动」）。
+// 20260908 ZJH HALCON 偏差（HSystem.h 确认）：SetSystem 只有四个静态重载——(HTuple,HTuple):43、
+// (HString,HString):46、(const char*,const char*):49、(const wchar_t*,const wchar_t*):53，**没有**
+// 「const char* 键 + HTuple 值」的混合重载；键名必须与值一起包成 HTuple，才能稳定命中第一条而不是撞歧义
+// 20260908 ZJH set_system 文档原文：'seed_rand' 播的是**线程私有**（thread specific）发生器。本评测的合成图
+// 全部在调用 run() 的这一个线程上顺序生成（add_noise_white 只在 tuple 层/通道层自动并行，而这里是单图单通道），
+// 所以在这个线程上播一次就覆盖了后面所有 AddNoiseWhite；若将来把合成挪进线程池，每条工作线程都要各自播种
+bool seedHalconRand(unsigned nSeed, QTextStream& out) {
+    try {
+        HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("seed_rand"), HalconCpp::HTuple(static_cast<Hlong>(nSeed)));
+        return true;
+    } catch (HalconCpp::HException& e) {
+        // 20260908 ZJH 播种失败不能当没看见：整份评测的「可复现」承诺就靠这一行，静默继续等于悄悄退回旧的随机行为
+        out << "set_system('seed_rand') 失败: " << e.ErrorMessage().Text() << "\n";
+        return false;
+    }
+}
+
+// 20260908 ZJH 收尾波 C1：整份配置只取一个种子——第一个真正生成合成样本的用例（nCount > 0）的 seed。
+// 一个合成用例都没有时取 1（SynthSpec::nSeed 的缺省值）：此时没有 AddNoiseWhite 会被调用，取哪个常数都行，
+// 关键是「不随时间变」；取常数而不是随机值，是为了让「没有合成样本」的配置也保持逐次可复现
+unsigned pickSeed(const EvalConfig& cfg) {
+    for (const EvalCase& c : cfg.vecCases)
+        if (c.synth.nCount > 0) return c.synth.nSeed;
+    return 1u;
+}
+
+}   // namespace
+
 int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStream& out, QVector<EvalSummary>* pSummaries) {
+    // 20260908 ZJH 收尾波 C1：播种排在整个 run() 的最前面——配置已经解析好（cfg 是入参），而下面任何一次
+    // ReadImage/applySample 都还没发生，第一张合成图起就走确定序列
+    const unsigned nSeed = pickSeed(cfg);
+    if (!seedHalconRand(nSeed, out)) return 1;
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     // 20260907 ZJH 只在真的要跑 generic 引擎时才扫插件目录：classic-only 的配置不依赖插件体系，跑不起来也不该因为
@@ -59,6 +99,11 @@ int EvalRunner::run(const EvalConfig& cfg, const QString& strPluginDir, QTextStr
         // 之间也保持一致（都是"总样本数 − 本用例合成失败数"，与哪条引擎无关）
         QVector<HalconCpp::HImage> vecSynthImg;
         QVector<const SynthSample*> vecSynthOk;
+        // 20260908 ZJH 收尾波 C1：每个用例合成前再播一次同一个种子。只在 run() 开头播一次也能做到「整批跑两次相同」，
+        // 但第 N 个用例拿到的噪声序列会取决于前 N−1 个用例一共消耗掉多少个随机数——改配置里任何一个用例的 count、
+        // 或者只挑一个用例单独重跑，后面所有用例的噪声实现就全变了，跟整批跑的结果对不上。每个用例都从同一点重新
+        // 开始，用例之间才彼此独立、可以单独复现
+        if (!seedHalconRand(nSeed, out)) return 1;
         for (const SynthSample& s : vecSynth) {
             try {
                 vecSynthImg << applySample(ref, s, c);

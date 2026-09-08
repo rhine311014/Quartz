@@ -78,7 +78,12 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(dbl("originRow", "原点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
         v.push_back(dbl("originCol", "原点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));
         v.push_back(integer("clutterContrast", "杂波对比度", T::Expert, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
-        v.push_back(dbl("maxClutter", "杂波上限", T::Expert, "负区域", 0.1, 0.0, 1.0, "负区域内杂波分数超过它的实例被剔除"));
+        // 20260908 ZJH 收尾波 C3：tip 补「仅在负区域文件非空时生效」——这个键在属性表里是**常显**的，
+        // 但算子只在 m_bClutter（即 clutterFile 非空）时才把它下发成 max_clutter（ShapeMatchTool::train）。
+        // 本该按 lstShowWhen 隐藏，可 lstShowWhen 只能表达「依赖键 == 某枚举值」、判断不了「某 Text 键非空」
+        // （终审 M3 判为能力缺口而非实现遗漏，spec §4.3 已按此勘误），只能退而在 tip 里说清，
+        // 免得用户改了这个数却看不到任何效果、以为参数没生效
+        v.push_back(dbl("maxClutter", "杂波上限", T::Expert, "负区域", 0.1, 0.0, 1.0, "负区域内杂波分数超过它的实例被剔除；仅在负区域文件非空时生效"));
         return v;
     }();
     return s_vecSpecs;
