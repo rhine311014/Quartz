@@ -1,83 +1,77 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-09 05:42
-> 触发原因: **U1-c 结项**——五任务 + 整链 opus 终审 + 唯一一波修复（12 条）全部落地，里程碑保存
+> 保存时间: 2026-09-09 06:26
+> 触发原因: **U1-d 结项**——七任务 + 整链 opus 终审（2C/3I/7M）+ 唯一一波修复 + 对端落地的两条 Critical 全部完成，收尾任务（README/验收记录/doctest/截图/HANDOFF）落地，里程碑保存。**定向复审的结论待控制端回填**（见 §3 第一条：C1/C2 那一轮已回收并产生了对端修复轮 `275bf5e`；修复波那一轮尚未回收）。
 
 ## 1. 当前任务主题
-U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
-- **U1-a 主题与运行画面：已结项。** 五任务 + 整链 opus 终审 → 唯一一波修复 → 复审轮 2 Approved。验收记录 `docs/验收记录-U1a.md`。台账工作区已按流程删除。
-- **U1-b 流程编辑器：已结项。** 七任务 + 整链 opus 终审（可结项——修复后可，0C/5I/12M）→ 唯一一波修复 `f1919d4` + 结项微轮。验收记录 `docs/验收记录-U1b.md`（§4 终审含分诊表，§6 遗留含「defer 到 U1-c 的完整清单」）。台账工作区已按流程删除。
-- **U1-c 多工位网格 + 实时/单帧步进：已结项。** 五任务 + 整链 opus 终审（可结项——修复后可，0C/5I/11M）→ 唯一一波修复（12 条）**`387c23b`**。用户 13:40 决策：单帧＝显示级逐帧步进、多工位＝网格平铺；设计 `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（`70acdc7`），计划 `docs/superpowers/plans/2026-09-07-quartz-u1c-grid-step.md`（`d4750b1`，五任务；文末已补执行后记）。验收记录 `docs/验收记录-U1c.md`（§4 终审含 Important 五条修法、fix-now/defer/drop 分诊表、修复波闸门实测与驱动程序五场景观察值；§6 遗留含 defer 到 U1-d/S3 的清单；§7 含 `--frames` 全局累计 / `notOk` 引擎级两条口径提醒）。台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md`（Ruling 1–12 全部裁定完毕）。
-  - 进度：T1 `gridShape`/`StepGate` ✅ `e5e0252`；T2 `StationTile`/`StationGrid`+顶栏两段开关 ✅ `1347f56`+`d12357a`+修复轮 1 `55cf7af`（opus 首轮 Needs fixes 0C/4I/7M → 修复 → 复审 Approved）；T3 `RunWindow` 接入网格与步进 ✅ `1e0913f`（opus Approved：0C/1I/7M，全部折入终审修复波）；T4 相机池块规则+四工位示例方案 ✅ `3eb0cfd`；T5 收尾 ✅ `555b3b8`（sonnet Approved 0C/1I/2M，两项订正已并入修复波第 12 项）；**终审修复波 ✅ `387c23b`**。
-  - **修复波 12 条全部落地**：F1 放大/还原后 `QTimer::singleShot` 重适配（`StationGrid::applyZoomVisibility` 末尾）；I-2 旧拓扑记录在 `onFlushed` 整条早退（取代原 F6 的"只挡格"）；抽 `RunWindow::returnToLive()` 三处复用（切工位 / 显式回实时 / `onFlowChanged`，含 F3 半条件与 F4 `setNextFrameEnabled(false)`）；F2 超时提示按有无缓存二选一 + `replayStationFromCache` 改返回 `bool`；轮询 250→100 ms；F5 `HalconView.cpp:66` 注释订正；F7 `RailBar::selectStation` 尊重 `m_bSelectionLocked`；M-1 重名工位不留空洞；M-7 `arm` 连调两次补用例；`GridShape.cpp` 2×3 分支补「为什么」；`grid_demo.json` 四处 `modelFile` → `.gshm`。
-  - ⚠ **`387c23b` 的 subject 是 `docs: HANDOFF 记录 SM P1 算法核心结项`**——修复波 11 个文件在 `git add` 完成、`git commit` 之前被并行 SM 会话的裸 `git commit` 一并卷入，内容完整无缺、只是归属错位，控制端裁定不改写历史（`docs/验收记录-U1c.md` §4「提交归属」、台账 23:20）。**查 U1-c 修复波代码认 `387c23b` 而非其 subject。**
-  - 用例 **223 passed / 0 failed / 1 skipped，3014 断言全过**，零警告；无头 `default.json --frames 20` 与 `grid_demo.json --frames 80` 两条都过（工位1/3 pass=20、2/4 pass=0，dropped=0）；1×1 与 2×2 各 12 s GUI 冒烟无 `[ERROR]`、无新 crash 目录；深浅两张截图已在修复波 HEAD 重截入库。**注**：用例总数含另一会话（SM 形状匹配升级，见文末专节）已提交的新增用例。
-- 另一会话在同一 `main` 上并行进行 **SM 形状匹配升级**（通用形状模型迁移，12 任务 P1/P2/P3），详见本文档文末「SM 形状匹配升级」专节——该会话独立维护自己的 HANDOFF 记录段，此处不重复摘要。
 
-- **U1-c 结项微轮**（`5dc7785`）：修复波复审 Approved（3 Minor），M1（`onFlowChanged` 无条件停表）已删去，M2 记 `docs/验收记录-U1c.md` §6 遗留，M3 构建目录遗留 exe 已清；控制端自跑闸门 224 passed / 1 skipped、无头 default `pass=20`、`grid_demo` 1/3 `pass=20` 2/4 `pass=0`。**U1-c 结项**，台账工作区已删除。
+U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。总设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
+
+- **U1-a 主题与运行画面：已结项。** 验收记录 `docs/验收记录-U1a.md`。
+- **U1-b 流程编辑器：已结项。** 验收记录 `docs/验收记录-U1b.md`。
+- **U1-c 多工位网格 + 实时/单帧步进：已结项。** 验收记录 `docs/验收记录-U1c.md`（修复波 `387c23b`，subject 归属错位见其 §4「提交归属」）。
+- **U1-d 编辑器本地执行 + 独立节点设置窗口：本次完成，待用户明早验收。** 设计 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（`442a34c`，文末新增 §12「实施后记」记与设计的偏差）；计划 `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（`d1f7078`，七任务，文末有执行后记）；**验收记录 `docs/验收记录-U1d.md`**（§1 结果一览、§2 Ruling 0–16、§3 评审链、§4 终审与修复波含分诊表与闸门实测、**§5 人工验收清单——明早按这张表复测**、§6 遗留、§7 环境备注）。台账 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/progress.md`。
+  - **U1-d 做了什么（一句话）**：① 编辑器的「试跑一帧」对**任何触发模式**都在本地用当前草稿真跑一遍整条流程（产线停着也能跑，彻底解决用户 09-08 反馈的「点试跑没反应」），节点卡右上角新增 ▶「运行到此」跑到该节点为止；② 训练/掩模/负区域/检视/ROI 在图编辑全部搬进一个**独立的节点设置窗口**，编辑器与运行画面都能打开它，**产线跑着也能改**（参数/ROI 热更新即时生效、模型训完下一轮生效、不停机）。
+  - 进度：T1 内核接口 ✅ `c2311f1`；T2 `LocalFlowRunner` ✅ `7c5e2ca`+`65ae17f`；T3 编辑器本地执行 ✅ `a78f036`+`1397eb3`+`eccaa1c`；T4 抽 `NodeSetupController` ✅ `a845249`+`b2b713f`；T5 `NodeSetupWindow` ✅ `9de9530`+`a871ffe`；T6 入口与接线 ✅ `21c492a`+`f85f7c0`；**终审修复波（U1-d 侧 I1/I2/I3/m1/m3）✅ `3fc6d61`**；**终审 C1/C2（对端 SM 会话落地）✅ `fec3c3f`+复审修复轮 `275bf5e`**；T7 收尾 ✅（本次提交）。
+  - 闸门（在对端 `275bf5e` 落地后整套重跑）：**252 passed / 0 failed / 1 skipped，3762 断言**，零警告；无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`；`quartz.exe` 12 s GUI 冒烟 `ExitCode=0`、新增 33 行日志、0 条 `[ERROR]`、无新 crash 目录。五张截图入库 `docs/images/u1d-*.png`。
+- 另一会话在同一 `main` 上并行进行 **SM 形状匹配升级**（已结项，见本文档文末专节）。U1-d 终审的两条 Critical 根因在形状匹配算子，由该会话在 `fec3c3f` 落地、复审后又在 `275bf5e` 补了一轮（换参考图仍被静默复用 + 训练计算移出锁）。
 
 ## 2. 已完成的关键步骤
 
-- [x] **2026-09-08 实测修复日**（用户在编辑器里实测反馈，逐条 TDD 修复，均已提交、未推送）：图像源「来源」参数（相机/单张图片/图片文件夹，`sourceFile` 追溯输出，「浏览…」）`a1fb985`+`31abc1e`；应用到运行不再用过时草稿覆盖方案参数（`FlowCanvasModel::flowForApply`）`7139a4c`；预览分割条重影/拉伸（`AA_DontCreateNativeWidgetSiblings`、预览不可折叠、0 尺寸跳过 extents、`resizeRect` 保比例）`5bf1172`；退出断言 `f1f6612`。全量 238 passed / 1 skipped，无头 pass=20。
-- [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
-- [x] S2 设计 `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`（D-S2-1..4）
-- [x] S2-a 相机链路：八任务 + opus 终审修复波 `5f48a40` + `af93c27`；`docs/验收记录-S2a.md`
-- [x] S2-b 监视与长跑：六任务 + opus 终审修复波 `54d8a55`/`b85fe54` + 轮 2 `4f30873`；`docs/验收记录-S2b.md`
-- [x] U1-a 主题与运行画面：五任务 + 终审修复波两轮；`docs/验收记录-U1a.md`；计划末尾有执行后记
-- [x] U1-b 流程编辑器：七任务 + 整链终审修复波 `f1919d4` + 结项微轮；`docs/验收记录-U1b.md`；计划末尾有执行后记 —— **U1-b 结项**
-- [x] U1-c 多工位网格+实时/单帧步进：五任务（T1 `e5e0252`；T2 `1347f56`+`d12357a`+`55cf7af`；T3 `1e0913f`；T4 `3eb0cfd`；T5 `555b3b8`）+ 整链终审修复波 `387c23b`（12 条）+ 深浅两张截图 `docs/images/u1c-grid-*.png`（修复波 HEAD 重截）+ `docs/验收记录-U1c.md`；计划末尾有执行后记 —— **U1-c 结项**
-- [x] 另一会话的 T1 工具库补齐已完成（见文末「T1 工具库补齐」节）
-- [x] 2026-09-08 21:14 用户授权推送：main 已推到 origin（`a42a05d..a1fb985`，52 个提交，含 U1-c 全部、退出断言修复 `f1f6612`、图像源「来源」参数 `a1fb985`、并行 SM 会话的形状匹配升级）；之后的推送仍需用户明确要求
+- [x] **U1-d 七任务 + 终审 + 唯一一波修复**（见 §1）。用例 238 → 252，只增不减；`docs/验收记录-U1d.md` 已写全。
+- [x] **2026-09-08 实测修复日**：图像源「来源」参数（相机/单张图片/图片文件夹）`a1fb985`+`31abc1e`；应用到运行不再用过时草稿覆盖方案参数 `7139a4c`；预览分割条重影/拉伸 `5bf1172`；退出断言 `f1f6612`。
+- [x] S0-a … S1-b / S2-a / S2-b / T1 工具库 / U1-a / U1-b / U1-c / SM 形状匹配升级：各见对应 `docs/验收记录-*.md`。
+- [x] 2026-09-08 21:14 用户授权推送一次：main 推到 `origin`（`a42a05d..a1fb985`，52 个提交）。**之后的推送仍需用户明确要求。**
 
 ## 3. 未完成的工作 (重要!)
 
-- [ ] **U1-d（用户 09-08 已定方向，尚未 brainstorm/spec）**：① 编辑器本地执行——「试跑一帧」对任何触发模式都用当前草稿 + 图像源（文件/文件夹/抓一帧）在本地跑一遍 `FlowEngine::run`，结果显示到预览与节点；另加「单节点运行」（跑到选中节点为止）。根因：编辑器现在是被动的，产线不跑就全「未跑」，连续模式下试跑只弹提示（用户多次误以为没反应）。② 模板/ROI/参数标定改为**独立窗口**，编辑器和运行画面都能打开，生产运行中也能改（参数/ROI 热更新即时生效、模型训完下一轮生效、不停机），不在实时画面上做（回调 U1-b 把 ROI/训练放进编辑器预览条的决定）。仓库里 `标定页/设备页` 空壳可落此窗口。
-- [ ] 重影根因未在本机复现（程序化折叠/合成拖动均干净、无 #5154）；`resizeEvent` 告警已带逻辑/物理尺寸，若用户再遇到，看 `logs/quartz.log` 里那条尺寸即可定位。
-- [ ] 运行画面启停是同一个按钮（文字随运行态翻转）：09-08 日志显示用户三次在「停止」态点击导致产线停机；U1-d 若给编辑器加本地试跑，此困扰自然消解；否则考虑分成两个按钮或加二次确认。
-- [ ] **U1-c 台账工作区待删**：`.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/`（同 U1-a/U1-b 结项后的既有流程）。修复波报告 `final-fix-report.md` 已写入该目录，删前若需留档请先摘要进 `docs/验收记录-U1c.md`（§4 已含全部实测数字与观察值，正常情况下可直接删）。
-- [ ] **U1-c 候选清单（U1-d 或下一切片规划用）**：= `docs/验收记录-U1b.md` §6「defer 到 U1-c 的完整清单」+ U1-c 自己的 defer 项（`docs/验收记录-U1c.md` §6），U1-c 五个任务与修复波均未主动处理，原样转给下一切片：
-  1. **U1-a 遗留 8 条**——`PropertyPanel` 订阅 `Theme::changed` 仍列第一优先；其余 M8 版本号上屏、⑦ chip 创建样板抽公共构造、I5 左栏「相机行」、`dotIcon` 静态缓存析构顺序、端到端时延彻底解法（`FrameBuilder` 另存同源 `nowUs()` 采集时刻）。
-  2. **工具箱 m1**：`Template` 等 `bHiddenByDefault` 算子在搜索框里找不到，与设计 §8「可在搜索里找到」不符。
-  3. **画布**：m6 小键盘 Delete 被 `modifiers()==NoModifier` 挡掉；锁定期仍可拖动节点写坐标；`NodeItem::shape()` 圆角命中区。
-  4. **编辑器**：m7 ROI 编辑期未禁用「应用到运行」/「试跑一帧」/「保存」与工具箱拖入；`m_bRebuildPending` 是单标志而非逐工位；T5(U1-b) M5 `onSaveClicked` 无条件写盘。
+- [ ] **U1-d 定向复审结论待回填**（唯一还挂着的收尾动作）：06:01 与 T7 同时派出两轮——① **修复波定向复审**（sonnet，评审包 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/review-fixwave-3fc6d61.diff`）：**尚未回收**，`docs/验收记录-U1d.md` §4 末尾那张表里仍是「待回填（控制端）」占位；② **对端 C1/C2 复审**（opus，评审包 `review-peer-fec3c3f.diff`）：**已回收，结论 Needs fixes**，对端修复轮 1 已落地 `275bf5e`（1 Important「换了参考图仍被静默复用」——摘要故意不含 `refImage`，于是换图但建模参数没动时照旧读回旧模型；另把训练的计算相移出锁、锁键规范化），该轮已记进验收记录 §3/§4，**它自己的复审结论也待回填**。控制端回收后把结论填进那张表，新发现项按 fix-now/defer 追加进 §4 分诊表与 §6 遗留。**在回填之前，U1-d 的状态是「代码与文档已完成、复审结论待补」。**
+- [ ] **U1-d 台账工作区待删**：`.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/`（同 U1-a/U1-b/U1-c 结项后的既有流程）。删前先确认两轮复审已回填——`progress.md` 与七份 `task-N-report.md`、`fixwave-report.md` 里的细节都已摘进 `docs/验收记录-U1d.md`，正常情况下回填完即可直接删。
+- [ ] **用户明早的人工验收**：`docs/验收记录-U1d.md` §5 有两组清单——**A1–A10 是已由驱动程序/用例覆盖的（✅，附证据）**，**1–10 是需要真人在界面上点的（☐，每条都写了操作步骤）**。十条 ☐ 的要点：文件夹来源试跑一帧 · 节点卡 ▶ 只上色前缀且不改选中 · 产线停着也能试跑 · 产线运行中改参数即时生效 · 设置窗口训练后自动运行到此 · 换图/抓当前帧 · 编辑器四个图上入口转交设置窗口 · 关窗再开 · ROI 确定后四键恢复 · 拖分割条无重影。
+- [ ] **U1-d 遗留（defer，详见 `docs/验收记录-U1d.md` §6，各带一段「为什么现在不做 / 现网影响」）**：m2「运行到此」不省下游节点的实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 节点卡 ▶ 忙态无灰化无 tooltip；`EditorWindow::runLocal` 自身忙态分支（`:634`）提示未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传；T4 的 `onRegionFinish` 写盘路径与 `roiEditRequested` 连线无用例；三处归零的锁定类死接口保留；「运行到此」后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧（设计 §4.2 已知限制）。
+- [ ] **跨切片候选清单**（U1-a/U1-b/U1-c 的 defer，本切片未主动处理，原样转给下一切片）：
+  1. **U1-a 遗留 8 条**——`PropertyPanel` 订阅 `Theme::changed` 仍列第一优先（切主题时面板局部配色不跟；U1-d 新增的设置窗口沿用现状，影响面又大了一处）；其余 M8 版本号上屏、chip 创建样板抽公共构造、左栏「相机行」、`dotIcon` 静态缓存析构顺序、端到端时延彻底解法。
+  2. **工具箱 m1**：`Template` 等 `bHiddenByDefault` 算子在搜索框里找不到。
+  3. **画布**：小键盘 Delete 被 `modifiers()==NoModifier` 挡掉；锁定期仍可拖动节点写坐标；`NodeItem::shape()` 圆角命中区。
+  4. **编辑器**：`m_bRebuildPending` 是单标志而非逐工位；`onSaveClicked` 无条件写盘。（U1-b 的 m7「ROI 编辑期未禁用应用/试跑/保存」随 U1-d Task 6 自然消解——编辑器不再进入 ROI 编辑。）
   5. **应用级 m11**：关运行画面时编辑器仍开着、进程不退（`WA_QuitOnClose` 取舍，**交产品定**）。
-  6. **U1-c 自己新增的 defer 项**（修复波已结项，这四条正式上浮为跨切片候选，详见 `docs/验收记录-U1c.md` §6）：F8 `StepGate` 墙钟做超时基准（换 `QElapsedTimer`，要连带改 T1 定的签名与 `TestStepGate` 四条用例）；快捷键单帧态抢方向键（按焦点控件动态让路）；终审 M-8 池块基数项（需专门压力实测）；终审 M-9 热切换契约（`onFlowChanged`/`onToggleRun`/`assembleAndStart` 失败分支三处状态散落，缺统一契约）。
-- [ ] U1-a 6 条人工验收项待用户交互确认（`docs/验收记录-U1a.md` §5 标 ☐）：缺值黄底、参数页签只读、深浅切换即时、重启记住（注册表键 `HKCU\Software\Quartz\Quartz\ui` 值 `theme`）、冻结（U1-c 起语义已变为「实时/单帧」，见 `docs/验收记录-U1c.md`）、启停。U1-b 人工验收清单（`docs/验收记录-U1b.md` §5）：拖节点/连线的手势本身、深浅切换的「重启记住」、ROI 与训练链里「训练」按钮的运行时验证，均待用户交互确认。
-- [ ] **真机验证**（需用户先接回相机，网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`）：
-  1. 删 `build/Debug` 下形状匹配模型缓存（注意：SM 会话已把资产扩展名从 `.shm` 改成 `.gshm`，删缓存时两种后缀都要清）；
-  2. S2-a 九步（`docs/验收记录-S2a.md` §5）：`build/Debug/quartz_tests.exe -tc="真机*" --no-skip` 两遍、`quartz.exe --headless --solution recipes/hik.json --frames 30`、`nHostTimeStamp` 单位复核；
-  3. S2-b 清单（`docs/验收记录-S2b.md` §5）：界面开着拔网线 → 工位红「!」+ 统计面板「离线（重连中，第 N 次）」→ 插回自动恢复；软触发超时与看门狗提示；`quartz.exe --headless --solution recipes/hik.json --soak 60` 六条判据（360 条 soak 行）。
-- [ ] S3 前整理提交（S2-a/S2-b 复审分诊 defer 项）：M12 插件 include 目录只暴露 `CameraAbi.h`；M6 次版本拒绝 / I5 126-193 提示补用例；`startAll` 也用 tryLock；`SolutionAssembler.cpp:380` 的 `m_mapFanout[]`；`LogThrottle` 在插件日志上无界（加 `noteOk`/上限）；`CameraSupervisor::start()` 锁内赋 `m_pHost`；`m_fnState` 加锁；N 台同时掉线的重试节奏写进注释
-- [ ] S3 设计：brainstorming（通信层 §7.2、通信触发把报文转软触发、换型）
+  6. **U1-c 四条**：`StepGate` 墙钟做超时基准（换 `QElapsedTimer`）；快捷键单帧态抢方向键；**终审 M-8 池块基数项（需专门压力实测——U1-d 又加了一个持帧方，账本见 `src/07适配层/README.md`，缺省方案已是 14/16）**；终审 M-9 热切换契约。
+- [ ] **真机验证**（需用户先接回相机，网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`）：① 删 `build/Debug` 下形状匹配模型缓存（`.shm` 与 `.gshm` 两种后缀都要清）；② S2-a 九步（`docs/验收记录-S2a.md` §5）；③ S2-b 清单（`docs/验收记录-S2b.md` §5）。
+- [ ] S3 前整理提交（S2-a/S2-b 复审分诊 defer 项）：M12 插件 include 目录只暴露 `CameraAbi.h`；M6 次版本拒绝 / I5 126-193 提示补用例；`startAll` 也用 tryLock；`SolutionAssembler.cpp:380` 的 `m_mapFanout[]`；`LogThrottle` 在插件日志上无界；`CameraSupervisor::start()` 锁内赋 `m_pHost`；`m_fnState` 加锁；N 台同时掉线的重试节奏写进注释。
+- [ ] S3 设计：brainstorming（通信层 §7.2、通信触发把报文转软触发、换型）。
 
 ## 4. 关键文件路径
-- `docs/验收记录-S2a.md` / `docs/验收记录-S2b.md` / `docs/验收记录-U1a.md` / `docs/验收记录-U1b.md` / `docs/验收记录-U1c.md`：各切片裁定、评审链、终审、人工验收清单、遗留（U1-c §3/§4 有整链终审的完整清单与「修复波尚未实施」的显式标注；§6/§7 有环境坑排查记录与冒烟/截图手法存档）
-- `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`（U1-a/b 设计）、`docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（U1-c 设计）；计划 `docs/superpowers/plans/2026-09-06-quartz-u1a-theme-runwindow.md`、`2026-09-06-quartz-u1b-editor.md`、`2026-09-07-quartz-u1c-grid-step.md`（三份均已执行完、文末有执行后记）
-- `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/`：U1-c 台账 `progress.md`（Ruling 1–12，第 49–54 行是整链终审的详细记录）、简报/报告 `task-N-*.md`、评审包 `review-*.diff`（git-ignored）——**修复波实施+复审完成前不要删**
-- `src/09界面/主题/`（`ThemeTokens.h`、`Theme.*`、`ToolCatalog.*`、`DotIcon.h`）、`src/09界面/运行画面/`（`RunWindow`/`TopBar`/`RailBar`/`HalconView`/`VerdictBlock`/`CheckItemTable`/`CheckItemRows`/`StatusFooter`/`StatsPanel`/`PropertyPanel`/`PropertyModel`/`TriggerModeText.h`/**`GridShape.*`/`StepGate.*`/`StationTile.*`/`StationGrid.*`（U1-c 新增）**）、`src/09界面/编辑器/`（U1-b 全部组件，文件表见 `src/09界面/README.md`）
-- `src/01视觉内核/Solution.h`（`replaceFlow`/`FlowChangedFn`）、`src/07适配层/RecordView.h`（`nLatencyUs`）、`SignalBridge.cpp`（纪元闸）、`src/07适配层/DisplayThrottle.*`
-- `src/10应用/main.cpp`（`assembleAndStart()` 组合根，`EditorWindow` 单例注入点）、`src/10应用/SolutionAssembler.cpp`（U1-c Task 4 改过池块规则 `+2×消费工位数+1`）
-- `src/03相机/`：CameraAbi.h、CameraPluginHost、CameraSpec、PluginCamera、AcquisitionWorker、CameraSupervisor、插件/假相机、插件/海康
-- `recipes/hik.json`（真机）、`recipes/soak_fake.json`（假相机连跑）、`recipes/default.json`（截图与冒烟用，**不许改**）、`recipes/t1_demo.json`（七算子演示）、`recipes/grid_demo.json`（U1-c 四工位网格演示，**不许改**，工位2/4 恒 NG 是方案参数刻意配出来的）
-- 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`
+
+- **验收记录**：`docs/验收记录-U1d.md`（本切片，含明早的人工验收清单）；`-U1a.md` / `-U1b.md` / `-U1c.md` / `-S2a.md` / `-S2b.md` / `-T1.md` / `-SM.md`。
+- **设计与计划**：`docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（§12 实施后记）、`docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（执行后记）。
+- **U1-d 新增代码**：
+  - `src/07适配层/LocalFlowRunner.h/.cpp`（本地执行器：工作线程 + 拓扑键实例缓存 + 帧规则 + 源图回填）、`LocalRunHint.h/.cpp`（两个窗口共用的那句提示，`TestLocalRunHint` 钉住措辞分野）。
+  - `src/09界面/节点设置/`：`ISetupView.h`（控制器看视图的窄接口，`workingImage()` 是"必须脱离相机池块"的契约）、`NodeSetupController.h/.cpp`（四条链：训练/区域会话/检视/ROI）、`PreviewStripSetupView.h/.cpp`（唯一实现）、`NodeSetupWindow.h/.cpp`（独立窗口）、`NodeSetupBar.h/.cpp`（顶栏）。
+  - 改动：`src/01视觉内核/FlowEngine.h/.cpp`（`run` 加 `strStopAfter`）、`DisplayPack.h/.cpp`（`buildDisplayPack` 抽出）、`src/09界面/编辑器/*`（本地执行 + 转交）、`src/09界面/运行画面/TopBar.*`/`RunWindow.*`（「模板设置」）、`src/10应用/main.cpp`（三窗口五条接线）、`SolutionAssembler.cpp`（池块 `+2×N+2`）。
+- **README**（U1-d 已更新）：`src/09界面/README.md`（新增「节点设置组件」表；`EditorWindow`/`RunWindow`/`TopBar`/`NodeItem`/`FlowCanvas`/`PreviewStrip`/`EditorToolBar` 各行追加 U1-d 变更；主题订阅者名单 +2）、`src/07适配层/README.md`（新增 `LocalFlowRunner`/`LocalRunHint` 两行；**「谁持帧、各持几份」账本按现行公式重算**：`(显式 poolBlocks 或 队列容量×2+4) + 2×消费工位数 + 2`，缺省方案 16 块池、最坏持有 14 块）。
+- **截图**：`docs/images/u1d-editor-local-run.png`（编辑器试跑）、`u1d-setup-window.png`（设置窗口）、`u1d-setup-window-from-run.png` / `-from-editor.png`（两个入口）、`u1d-runwindow-node-setup-button.png`（顶栏「模板设置」）。
+- `recipes/hik.json`（真机）、`recipes/soak_fake.json`、`recipes/default.json`（截图与冒烟用，**不许改**）、`recipes/t1_demo.json`、`recipes/grid_demo.json`（**不许改**）。
+- 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`。
 
 ## 5. 下次会话应该做什么 (关键!)
 
-**2026-09-09 00:55 更新（U1-d 执行中）**：设计 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（`442a34c`）、计划 `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（`d1f7078`，七任务）已提交；台账 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/progress.md`（含裁定 Ruling 1–6）。进度：T1 内核接口 ✅ `c2311f1`（Approved）；T2 LocalFlowRunner ✅ `7c5e2ca`+修复轮 `65ae17f`（复审 All addressed）；T3 编辑器本地执行 ✅ `a78f036`+`1397eb3`+修复轮 `eccaa1c`（复审 All addressed，截图 `docs/images/u1d-editor-local-run.png`）；T4 抽 NodeSetupController ✅ `a845249`+修复轮 `b2b713f`（复审 All addressed）；T5 NodeSetupWindow ✅ `9de9530`+修复轮 `a871ffe`（复审 All addressed，截图 `docs/images/u1d-setup-window.png`）；T6 入口与接线 实施完成 `21c492a`+修复轮 `f85f7c0`（定向复审进行中，截图 `docs/images/u1d-setup-window-from-{editor,run}.png`）；整链终审（opus，05:37）：**可结项——修复后可，2C/3I/7M**。两条 Critical 根因都在 `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`（C1 本地执行线程与工位线程并发写同一组模型资产可能删掉正式模型；C2 新实例首次本地验证读盘上旧模型、报假 OK）——该文件是对端 SM 会话领地且有未提交改动，05:40 已发消息请对端裁定/落地（按 assetStem 互斥 + loadModel 比对 paramDigest），**等对端回复**；U1-d 侧修复波（I1 stopAfter 与预算分支、I2/I3 忙态提示、m1/m3 注释）已派 sonnet 实施。之后：定向复审 → T7 收尾（README/07适配层 README 持帧账本/顶栏「模板设置」截图/LocalRunHint doctest/验收记录 `docs/验收记录-U1d.md`/HANDOFF）。**若对端未能及时处理 C1/C2，验收记录须把它们列为「结项前提未满足」并在 HANDOFF §6 交用户决策**（简报已生成在台账目录）。新会话续做：读台账，从第一个没有「complete」行的任务继续（派实施者→任务评审→修复→定向复审），全部完成后整链终审 + 唯一一波修复 + 验收记录 `docs/验收记录-U1d.md`。用户 09-08 22:35 授权「设计完成后直接实施，明天来检查」，不推送。
+**给用户（明早验收）**：直接读 `docs/验收记录-U1d.md`——§1 是一眼看完的结果表，**§5 是复测清单**（A1–A10 已验、1–10 请你点一遍，每条都写了操作步骤与预期），§6 是我们知道但这次没做的事及各自的理由。跑起来只要 `build/Debug/quartz.exe`。
 
-**2026-09-08 22:30 更新**：先按 brainstorm → spec → 计划 → 子代理执行开 U1-d（见 §3 第一条，用户已答复：试跑整条 + 单节点都要；模板独立窗口从编辑器和运行画面都能开、热更新不停机）。开工前 `git status` 确认对端 SM 会话未提交文件不碰；提交一律 `git commit -- <paths>`；推送需用户明确要求（origin 停在 `ef8a455`，本地领先若干提交）。
-0. `git log --oneline -10` 先看一眼当前 HEAD 是不是还在 U1-c/SM 两条线交错推进（两条线共用 `main`，`git add` 一律列具体路径，不要 `-A`/`.`）。
-1. **U1-c 修复波是当前最高优先级**：读 `docs/验收记录-U1c.md` §3「整链终审」行与 §4，把 12 条清单（Important 5 + Minor 7，另 4 条 defer/范围外不用改）派给一个实施者（`RunWindow.cpp`/`StationGrid.cpp`/`HalconView.cpp` 为主，模型建议 opus——T3 首轮评审同一批文件已经证明这类交互密集的界面代码 sonnet 评审容易漏，实施同理）。简报可参照台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md` 第 52 行的 I-1~I-5/M-1~M-11 原文与 F-标签映射自己整理，或先起一轮 brainstorming/写简报再派。
-2. 修复波实施完成后：① 定向复审（sonnet 或 opus 视改动面）；② 若 UI 外观有可见变化（I-1/I-4 最可能），**重截** `docs/images/u1c-grid-dark.png`/`u1c-grid-light.png`——手法照 `docs/验收记录-U1c.md` §7「一次性驱动程序」一节（含两处环境坑的规避办法：PowerShell 启动 + 进程外截图握手）；③ 回填 `docs/验收记录-U1c.md` §4 的详细分诊表（fix-now/defer/drop）与闸门实测；④ 删台账工作区 `rm -rf .superpowers/sdd/2026-09-07-quartz-u1c-grid-step/`；⑤ U1-c 正式结项，更新本文档 §1/§2/§3。
-3. U1-c 结项后二选一——**(a) 派 U1-d/下一切片**：范围从 §3「U1-c 候选清单」六组里挑；**(b) 先做 S2 真机验证**（需用户先接回相机）。
-4. 「S3 前整理提交」与 S3 设计排在上述之后。SM 形状匹配升级（另一会话）按其自己 HANDOFF 专节的「下次会话」指引推进，两条线互不阻塞。
+**给下一个会话**：
+
+0. `git log --oneline -5` 与 `git status --short` 先看一眼——本仓库长期有两条线共用 `main`（U1 界面线 + SM 形状匹配线），**`git add` 一律列具体路径，提交一律 `git -c core.quotepath=false commit -m "..." -- <路径…>`，不要 `-A`/`.`/裸 commit**（U1-c 与本切片各撞过一次，教训见 `docs/验收记录-U1c.md` §7 与 `-U1d.md` §7）。
+1. **先把 U1-d 的定向复审结论回填**（§3 第一条：修复波那一轮 + 对端 `275bf5e` 那一轮），然后删台账工作区 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/`，U1-d 正式结项。
+2. **等用户的明早验收反馈**：§5 那十条 ☐ 若有不通过项，按 TDD 逐条修（先写复现脚本/驱动程序再改代码），修完补进 `docs/验收记录-U1d.md` §5 与 §6。
+3. 之后三选一，问用户：**(a)** 处理 §3 的跨切片候选清单（`PropertyPanel` 订阅 `Theme::changed` 与 U1-c 的池块压力实测这两条优先级最高）；**(b)** S2 真机验证（需先接回相机）；**(c)** 开 S3 设计（通信层）。
+4. **推送**：`origin/main` 停在 `3df110d`，本地领先 **26 个提交**（U1-d 全部 + SM 的 C1/C2 两轮）。上一次推送是 09-08 21:14 用户明确授权的那一次；**本次未推送，等用户点头**。
 
 ## 6. 需要用户确认的决策
-- 相机何时接回（真机验证的前提）。
-- **U1-c 修复波派给谁、什么时候派**：内容已经裁定（Ruling 12），只差实施——可以立即派，也可以先做别的再回头处理。
-- **U1-c 结项后下一步做什么**：派 U1-d（候选清单见 §3）还是先做 S2 真机验证。
-- **m11 `WA_QuitOnClose` 取舍交产品**：关掉运行画面时，编辑器窗口应该跟着一起关（进程退出），还是作为独立窗口留着？现状是留着、进程不退。
 
+1. **「试跑一帧」/「试跑」两处文案**（U1-d 终审 m6，判定为产品用词取舍、不是缺陷）：编辑器顶栏那颗叫「**试跑一帧**」（U1-b 起就叫这个，含义是"用一帧数据跑一遍"），节点设置窗口顶栏那颗叫「**试跑**」。要不要统一成同一个词？（若统一，建议统一到「试跑一帧」——它把"一帧"这个关键事实写在按钮上；改动只是两处字符串加对应截图重截。）
+2. **三处归零的锁定类死接口删不删**：`FlowCanvas::setSelectionLocked`、`EditorToolBar::setStationEnabled`、`RailBar::setSelectionLocked`/`selectionRefused`。U1-a/U1-d 之后都没有生产调用方、也没有用例引用，现在各自声明处注明「保留给将来的锁定场景」。留着=多四段没人走的代码；删掉=将来真要做"编辑期锁界面"时得重写。**当前裁定是保留**，交你定是否删。
+3. **是否推送 main**：本地领先 `origin/main`（`3df110d`）26 个提交。
+4. **相机何时接回**（真机验证的前提）。
+5. **m11 `WA_QuitOnClose` 取舍**（沿用）：关掉运行画面时，编辑器/设置窗口应该跟着一起关（进程退出），还是作为独立窗口留着？现状是留着、进程不退——U1-d 之后窗口从两个变成三个，这个问题更明显了。
 ---
 
 ## T1 工具库补齐（另一会话，2026-09-04 22:29 → 2026-09-06 01:07）——已完成

@@ -630,3 +630,39 @@ git commit -m "docs: U1-d 收尾——README/验收记录/HANDOFF" -- src/09界�
 - 规格覆盖：§4.1→T1；§4.2→T2；§4.3→T3；§5.2→T4；§5.1→T5；§5.3→T6；§8 测试分布在各任务；§9/§10 记入验收记录。
 - 类型一致：`LocalRunResult` 含 `strSourceFile`（T2 Step 1 说明处定义）；`buildDisplayPack(rep, table, lstJudgeNodes)` T1/T2 一致；`FlowEngine::run(inst, rc, strStopAfter)` T1/T2 一致；`ISetupView::setRegionBarMode(int, QString)` T4/T5 一致；`NodeSetupWindow::open(station,node,action,key,frame)` T5/T6 一致；`EditorWindow::previewFrame()` T3 产出、T6 消费；`RunWindow::currentFrame(station)` T6 产出并消费。
 - 占位扫描：无 TBD；UI 任务给出信号/槽/版面与文案，实现细节由实施者按仓库既有模式（Read 头文件）落地。
+
+---
+
+## 执行后记（2026-09-09）
+
+七个任务全部执行完毕。完整评审链、控制端裁定（Ruling 0–16）、终审分诊表、人工验收清单与遗留见 **`docs/验收记录-U1d.md`**；与设计的偏差见规格文末 §12「实施后记」。
+
+### 提交表
+
+| 任务 | 实施提交 | 修复轮 | 评审结论 |
+|---|---|---|---|
+| T1 内核最小接口（`strStopAfter` + `buildDisplayPack`） | `c2311f1` | — | sonnet **Approved** 0C/0I/2M |
+| T2 `07适配层/LocalFlowRunner` | `7c5e2ca` | `65ae17f` | opus Needs fixes **1C/3I/8M** → 定向复审 All addressed |
+| T3 编辑器本地执行（试跑/运行到此/本地结果态） | `a78f036` + `1397eb3` | `eccaa1c` | opus Needs fixes **1C/4I/4M** → 定向复审 All addressed |
+| T4 抽 `NodeSetupController` + `ISetupView`（行为不变） | `a845249` | `b2b713f` | opus Needs fixes **1C/3I/3M** → 定向复审 All addressed |
+| T5 `NodeSetupWindow` | `9de9530` | `a871ffe` | opus Needs fixes **1C/2I/3M** → 定向复审 All addressed |
+| T6 入口与接线（转交 / 「模板设置」/ main.cpp / 池块 +1） | `21c492a` | `f85f7c0` | opus Needs fixes **0C/2I/4M** → 定向复审 All addressed |
+| T7 收尾（README / 验收记录 / HANDOFF / doctest / 截图 / 两处后记） | 见 `git log` | — | 纯文档 + 一条用例 + 一张截图 |
+| **整链终审（opus）** | — | — | **可结项——修复后可，2C/3I/7M** |
+| **终审修复波（U1-d 侧 I1/I2/I3/m1/m3）** | `3fc6d61` | — | 唯一一波；定向复审待控制端回填 |
+| **终审 C1/C2（对端 SM 会话落地）** | `fec3c3f` | — | 根因在 `ShapeMatchTool.cpp`（对端领地）；复审待控制端回填 |
+
+### 用例与闸门
+
+- 用例 **238 passed / 1 skipped（开工基线）→ 251 passed / 0 failed / 1 skipped（3750 断言）**，全程只增不减。U1-d 自身 +11 例：`TestDisplayPack`(+2)、`TestLocalFlowRunner`(+3)、`TestNodeItemHitZone`(+1)、`TestNodeSetupController`(+3)、`TestFlowEngine` 的 stopAfter×deadline 回归(+1)、`TestLocalRunHint`(+1)；另 +2 例来自并行 SM 会话的 `fec3c3f`。
+- 每一次提交前四道闸门全绿：`cmake --build --preset debug` 零警告零错误；全量用例；无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`；`quartz.exe` 12 s GUI 冒烟 `ExitCode=0` / 0 条 `[ERROR]` / 无新 crash 目录。
+- 界面类无自动化用例（测试进程只有 `QCoreApplication`），靠五个一次性驱动程序 + 五张 DPI 感知截图覆盖：T3 2/2、T4 19/19（两轮）、T5 6/6→11/11、T6 18/18→19/19、T7 3/3。手法与两处环境坑见验收记录 §7。
+
+### 与计划的偏差
+
+1. **计划的自审记录里写 `LocalRunResult` 含 `strSourceFile`**，实际未落地——T2 实施时按简报"以文件为准"改写，源图信息由 `view.pFrame->hoImage` 直接承载（回填的就是算子实际看到的那张图），再存一份路径字符串是第二处会过期的事实来源。T3 消费方只用 `view`/`bOk`/`strError`/`report`，不受影响。
+2. **T4 的 `ApplyRoiFn` 比计划多两个参数**（`station`/`node`），**新增 `paramsChanged()` 与 `regionOrInspectActive()`**；理由见规格 §12.1 第 2 条与验收记录 §3。
+3. **T5 多抽了一个文件**（`07适配层/LocalRunHint.h/.cpp`，计划的文件清单里没有），理由见规格 §12.1 第 4 条。
+4. **T6 多改了两个文件**：`src/tests/TestSolutionAssembler.cpp`（池块常数项 +1 会让两条既有断言当场失败，而闸门要求全量通过；断言值与用例标题、注释一并更新，用例数不变）与 `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`（U1-c §2.3 的池块规则句**补一行带日期的更新说明**而不是改写原句——原句是 U1-c 当时的事实）。
+5. **T7 比计划多做四件**：`src/07适配层/README.md` 的持帧账本订正（T6 评审 M3）、顶栏「模板设置」截图（T6 评审 M4）、`TestLocalRunHint` doctest（终审 m4）、规格文末的实施后记（终审两处分叉的落点）。
+6. **规格文末的实施后记编号是 §12 而不是简报写的 §13**——规格正文只到 §11，§12 才是接得上的下一节。
