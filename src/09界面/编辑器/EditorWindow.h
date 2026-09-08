@@ -107,6 +107,11 @@ private:
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
     void runLocal(const QString& strStopAfter);
+    // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。三个调用点（用户按「冻结」取消、ROI/会话/检视
+    // 收尾时 unfreezeAfterRoi 把自动加的冻结还回去、换工位 loadStation）此前各写各的，其中 unfreezeAfterRoi
+    // 那一条**漏了**——它经 PreviewStrip::setFrozen(false) 解冻（内部 QSignalBlocker，不发 freezeToggled），
+    // 于是界面显示"未冻结"而 m_bLocalResult 仍为真、onFlushed 永远早退，画面再也不动，看起来就是卡死
+    void leaveLocalResult();
     void loadStation(const QString& strStation);         // 把某工位的已应用流程读进草稿并重建画布/面板/预览
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
     void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
@@ -186,6 +191,13 @@ private:
     // 20260909 ZJH 本次本地运行的目标节点（空 = 整条试跑）。两处要用：完成后预览按它过滤叠加（「运行到此」时
     // 用户关心的就是这个节点画了什么），以及提示区措辞的分叉（整条才写 OK/NG，截断的只报"跑到哪、有无异常"）
     QString          m_strLocalNode;
+    // 20260909 ZJH 修复轮 1（I2）：本地运行的「世代号」，防陈旧结果覆盖新画布。本地运行是异步的（工作线程
+    // 跑，finished 排队投回主线程），派工之后用户完全来得及换工位、点「应用到运行」——那之后画布上已经是
+    // 另一份拓扑，旧那次的结果落地会给新画布上色、还把 m_bLocalResult 重新置真，从此实时记录被永久挡住。
+    // 规则：任何一次"本地结果作废"的事件（换工位 / 应用成功 / 只重试重建成功 / 退出本地结果态）都 ++Epoch；
+    // runLocal 把当时的 Epoch 抄进 m_nPendingEpoch，onLocalRunFinished 发现两者对不上就整条丢弃这次结果
+    int              m_nLocalEpoch   = 0;
+    int              m_nPendingEpoch = 0;
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 };

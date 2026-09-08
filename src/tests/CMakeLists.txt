@@ -82,6 +82,10 @@ add_executable(quartz_tests
     # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
     # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例
     TestLocalFlowRunner.cpp
+    # 20260909 ZJH U1-d Task 3 修复轮 1（I1 附带）：节点卡「运行到此」▶ 热区的几何契约——runButtonRect() 是
+    # static 纯函数（不碰图元状态、不需要 QGuiApplication），是 mousePressEvent/mouseReleaseEvent/paint 三处
+    # 共用的唯一判据，改歪了三处会一起走样且不报编译错误。文件头注释写明了为何只测几何、不测事件
+    TestNodeItemHitZone.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起

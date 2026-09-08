@@ -277,6 +277,18 @@ void NodeItem::mousePressEvent(QGraphicsSceneMouseEvent* pEvent) {
     QGraphicsObject::mousePressEvent(pEvent);   // 其余位置维持原行为：选中 + 可拖动
 }
 
+void NodeItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* pEvent) {
+    // 20260909 ZJH 修复轮 1（I1）：与 mousePressEvent 成对。判据用 **buttonDownPos**（这一次按下时的图元局部
+    // 坐标）而不是 pEvent->pos()（松开时的位置）——用户可能在热区里按下、手抖着挪出几像素再松开，用松开点
+    // 判会漏判成"不是点 ▶"，于是落进基类那一支把选中挪过来，正是本条要修的现象。按下点在热区内就吃掉这次
+    // release：不调基类 = 不做那次推迟到 release 的 clearSelection + setSelected，选中原封不动
+    if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->buttonDownPos(Qt::LeftButton))) {
+        pEvent->accept();
+        return;
+    }
+    QGraphicsObject::mouseReleaseEvent(pEvent);   // 其余位置维持原行为：推迟选中 + 结束拖动
+}
+
 void NodeItem::hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) {
     // 20260909 ZJH U1-d Task 3：进出热区换光标。用 hoverMove 而不是 hoverEnter——热区只是卡片的一小块，
     // 鼠标从卡片别处滑进这一块时不会再有 enter 事件，只有 move 能持续跟踪位置。setCursor 只在值真的要变时

@@ -92,8 +92,11 @@ QString firstAbnormalText(const vision::RunReport& report, const QVector<vision:
 // ② 「运行到此」截断了流程，判定节点很可能压根没跑到，此时 pDisplay->bOk 会退化成"合格"（三道闸门里
 //    「有判定节点就看它」那一条因为列表为空而恒真）。拿这个值去写 OK 是对用户撒谎——他会以为这条流程
 //    判合格了，其实只是判定还没轮到。所以截断的那一路一律只报事实：跑到哪、跑了几个、有没有异常节点
+// 20260909 ZJH 修复轮 1（C1 附带）：bOfferUnfreeze 决定要不要带上那句「点「冻结」取消可回到实时」。
+// ROI 编辑 / 区域会话 / 检视期间冻结键已经被 enterRoiUi 经 setFreezeEnabled(false) **禁用**了，还去教用户
+// "点冻结取消"是一句他照做不了的指令——那种情形下改由调用方补一句"编辑期预览不刷新，画布已上色"
 QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& strLocalNode,
-                     const QVector<vision::NodeBrief>& vecNodes) {
+                     const QVector<vision::NodeBrief>& vecNodes, bool bOfferUnfreeze) {
     int nAbnormal = 0;                                       // 非绿节点数，与画布配色同一个判据
     for (const vision::NodeBrief& brief : vecNodes) {
         if (isNodeAbnormal(brief)) ++nAbnormal;
@@ -105,8 +108,8 @@ QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& st
     // 进那段内容里去。多参数重载一次性替换全部占位符，没有这个洞
     const QString strCount = QString::number(vecNodes.size());
     // 20260909 ZJH 「点『冻结』取消可回到实时」两条措辞共用：本地结果态下冻结键的语义就是这个，
-    // 不说的话用户会以为画面卡死了（连续模式下画面确实不再动）
-    const QString strTail = QStringLiteral("；点「冻结」取消可回到实时");
+    // 不说的话用户会以为画面卡死了（连续模式下画面确实不再动）。冻结键此刻被禁用时（编辑态）不说这句
+    const QString strTail = bOfferUnfreeze ? QStringLiteral("；点「冻结」取消可回到实时") : QString();
     if (!strLocalNode.isEmpty()) {
         QString strText = nAbnormal == 0
             ? QStringLiteral("已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)
@@ -354,6 +357,20 @@ bool EditorWindow::isLocalStation(const QString& strStation) const {
     return false;   // 方案里根本没有这个工位：同样不可编辑
 }
 
+void EditorWindow::leaveLocalResult() {
+    // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口（理由见头文件声明处）。两件事必须一起做——
+    // ① 清标志，让 onFlushed 重新放行；② clearBriefs，因为标志清掉之后到"下一条实时记录真的到达"之间有一段
+    // 空窗期（软触发工位可能好几分钟），画布上挂着的还是本地那次的配色，它会在这段时间里冒充实时结论。
+    // ③ ++Epoch（修复轮 1 I2）：正在路上的那次本地运行到此作废——用户既然按了"回实时"，就不该在两秒后被
+    // 一次早就发出去的试跑结果重新拽回本地结果态。
+    // 本函数**不碰冻结**：三个调用点对冻结的处理各不相同（用户按冻结键的那一路，按钮已经自己弹起来了；
+    // unfreezeAfterRoi 那一路紧接着自己解冻；loadStation 那一路后面统一 setFrozen(false)+清预览），
+    // 在这里再解一次会跟调用点的处理打架
+    m_bLocalResult = false;
+    ++m_nLocalEpoch;
+    m_pCanvas->clearBriefs();
+}
+
 void EditorWindow::loadStation(const QString& strStation) {
     // 20260907 ZJH 修复轮 1（I5）：真的换工位（不是同工位重载）之前，若上一个工位还欠一次运行重建，先说
     // 一句再把标志清掉——它说的是"那个工位的运行没跟上"，新工位的按钮态不该继承它。同工位重载（关窗
@@ -365,7 +382,10 @@ void EditorWindow::loadStation(const QString& strStation) {
     // 上一份拓扑）本地跑出来的，换工位之后一个字都不算数；不清的话 onFlushed 会因为 m_bLocalResult 为真而
     // 整条早退，新工位的实时记录永远画不上去，画布会一直停在灰色未跑态。下面 setFrozen(false) 顺带把预览
     // 从"看本地结果"的冻结态解开——那两件事本来就是同一个态的两半
-    m_bLocalResult = false;
+    // 20260909 ZJH 修复轮 1（I3）：改走统一出口（顺带 ++Epoch 作废在途的那次本地运行——换了工位之后它的
+    // 结果属于上一个工位，绝不能画到新画布上）。它内部的 clearBriefs 与下面那句重复，但 clearBrief 自带
+    // 增量守卫（值没变直接走人），重复一次是 no-op，为此把出口拆成两个版本反而更容易漏
+    leaveLocalResult();
 
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (pDef) {
@@ -522,9 +542,21 @@ void EditorWindow::retryRebuild() {
     // 20260909 ZJH U1-d Task 3：与 applyTopology 成功路径同一件事——「应用到运行」被 I5 拆成了两条成功路径
     // （整份应用 / 只重试重建），两条都得清本地结果态。只在一条清的话，走这一条时下面 clearBriefs 把颜色抹了
     // 而 m_bLocalResult 还是真，onFlushed 继续早退，画布会永远停在灰色未跑态直到用户手动解冻
+    // 20260909 ZJH 修复轮 1（I2+I4）：先记下"进来时是不是本地结果态"，清标志的同时 ++Epoch（作废在途的那次
+    // 本地运行——拓扑都重建过了，旧结果画到新画布上是假信息）。这里**不调** leaveLocalResult：它内部无条件
+    // clearBriefs，而本方法下一句本来就要 clearBriefs，语义上也不该由它代劳（applyTopology 那一侧的
+    // clearBriefs 还带着「只挪版面就不回灰」的 Minor② 条件，两侧必须各自保留自己的判断）
+    const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
+    ++m_nLocalEpoch;
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
+    // 20260909 ZJH 修复轮 1（I4 / 控制端 Ruling 7）：只清标志不解冻，会留下「画布已经跟着实时记录在变、
+    // 图像却停在本地那一帧且冻结键还按着」的自相矛盾画面。三个编辑态（ROI / 区域会话 / 检视）下不解——
+    // 那三种态里画面本就该钉死，解了正在拖的手柄底下的底图就换了（判据与 onFreezeToggled 的三条件一致）
+    if (bWasLocal && !m_pPreview->view()->roiEditing() && !m_session.active() && !m_bInspecting) {
+        m_pPreview->setFrozen(false);
+    }
     // 20260907 ZJH 终审 m2：重建成功之后同样补一次面板刷新——本方法是"上一轮 replaceFlow 成功、只欠重建"
     // 那条路径的收尾，方案里早就有新节点了，属性面板不该还停在应用之前的空状态。两行与 applyTopology
     // 成功路径逐字相同（含 selectedNode() 为空时退到 m_strPreviewNode 的 I4 保底），排在写 hint 之前
@@ -599,7 +631,12 @@ bool EditorWindow::applyTopology() {
     m_bRebuildPending = false;   // 20260907 ZJH I5：这一次连运行也跟上了，上一轮欠的重建（如果有）一并了结
     // 20260909 ZJH U1-d Task 3：本地结果态清掉。这份草稿已经提交给运行了，接下来产线跑出来的就是这条流程的
     // 真结果，没有理由再拿本地那次试跑的配色挡着实时记录（下面 bNeedRebuild 为真时还会 clearBriefs 把颜色也清了）
+    // 20260909 ZJH 修复轮 1（I2+I4）：同 retryRebuild 那一侧——记住进来时的态、清标志时 ++Epoch 作废在途的
+    // 本地运行，收尾处按 bWasLocal 决定要不要顺手解冻。同样不走 leaveLocalResult：本方法下面那句 clearBriefs
+    // 带着「只挪版面（bNeedRebuild 为假）就不回灰」的复审 Minor② 条件，交给统一出口会把这条既有行为误伤掉
+    const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
+    ++m_nLocalEpoch;
     refreshApplyPending();
     // 20260907 ZJH 修复轮 1（I1）：FlowCanvas.h 的 clearBriefs 契约写明"换工位 / 拓扑应用之后全部回灰"。
     // 拓扑刚被重建，画布上挂着的还是**上一份拓扑**跑出来的判定色——节点名对得上不代表结论还算数，何况
@@ -610,6 +647,12 @@ bool EditorWindow::applyTopology() {
     // 真的调了回调」（bRebuilt）：无回调注入（无头/冒烟/单元测试）时 bRebuilt 恒为假，但只要结构确实变了
     // bNeedRebuild 仍为真，这条路径原本就该 clearBriefs，用 bRebuilt 判断会把这条既有行为一并误伤
     if (bNeedRebuild) m_pCanvas->clearBriefs();
+    // 20260909 ZJH 修复轮 1（I4 / 控制端 Ruling 7）：进来时是本地结果态就顺手解冻，理由与 retryRebuild 那一侧
+    // 逐字相同——只清标志不解冻会留下「画布跟着实时记录在变、图像却停在本地那一帧且冻结键还按着」的矛盾画面。
+    // 三个编辑态下不解（画面本就该钉死），判据与 onFreezeToggled 的三条件一致
+    if (bWasLocal && !m_pPreview->view()->roiEditing() && !m_session.active() && !m_bInspecting) {
+        m_pPreview->setFrozen(false);
+    }
     // 20260907 ZJH 刚被应用进去的新节点此刻才真正存在于 Solution 里，属性面板该能显示它了——补这一次
     // 刷新，免得出现"拖工具→选中→提示先应用→应用→面板还是空的，得再点一次节点"这种多此一举的一步。
     // 修复轮 1（I4）保底：画布无选中时（带节点打开、用户没点过画布的主路径）selectedNode() 是空串，
@@ -643,13 +686,6 @@ void EditorWindow::onRunToNode(const QString& strNode) {
 }
 
 void EditorWindow::runLocal(const QString& strStopAfter) {
-    // 20260909 ZJH 第零道闸：草稿一个节点都没有（空方案 / 工位表为空 / 工位查不到时载进来的那份空流程）。
-    // 空流程本身过得了 validate、也真能"跑完"，于是会报出一句「试跑完成：OK，0 个节点」并把预览冻上——
-    // 对着一张空画布说"OK"是撒谎，冻结键还会莫名其妙地按下去。这一路直接说清楚是没东西可跑
-    if (m_model.flow().nodes.isEmpty()) {
-        m_pToolBar->setHint(QStringLiteral("画布上没有节点，无可试跑"), true);
-        return;
-    }
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -676,7 +712,18 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
     req.pFrame       = m_pPreview->view()->currentFrame();
     req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
+    // 20260909 ZJH 修复轮 1（M4）：空流程闸门挪到这里，判的是 **req.flow**（真正要跑的那一份）而不是
+    // m_model.flow()（纯草稿）。两者在 flowForApply 之后未必同形，判 A 跑 B 是一处会静默走样的地方；
+    // 挪到组完请求之后，判的与跑的是同一个对象。空流程过得了 validate 也真能"跑完"，会报出一句
+    // 「试跑完成：OK，0 个节点」并把预览冻上——对着空画布说 OK 是撒谎，冻结键还会莫名其妙按下去
+    if (req.flow.nodes.isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("画布上没有节点，无可试跑"), true);
+        return;
+    }
     m_strLocalNode   = strStopAfter;                 // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
+    // 20260909 ZJH 修复轮 1（I2）：把当前世代号抄进 m_nPendingEpoch。这次 start() 与它的 finished 之间，
+    // 用户完全来得及换工位 / 点「应用到运行」，那些动作会 ++m_nLocalEpoch；结果回来时两者对不上就整条丢弃
+    m_nPendingEpoch  = m_nLocalEpoch;
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
     // 但极端情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
     m_pToolBar->setTrialRunEnabled(false);
@@ -688,6 +735,12 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
 void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
     // 20260909 ZJH 无论成败，按钮先恢复：这一句放在所有分支之前，任何一条提前 return 都不会把按钮永远禁死
     m_pToolBar->setTrialRunEnabled(true);
+    // 20260909 ZJH 修复轮 1（I2）：陈旧结果整条丢弃。本地运行是异步的，派工到结果回来之间用户来得及换工位、
+    // 点「应用到运行」——那些动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一份**拓扑/工位，
+    // 画到当前画布上就是假信息，还会把 m_bLocalResult 重新置真、从此永久挡住实时记录。排在恢复按钮之后：
+    // 按钮该恢复是无条件的（这次派工确实结束了），丢弃的只是"把结果画出来"这件事。丢弃不写提示区——
+    // 那里此刻摆的是换工位/应用留下的最新结论，被一句过期的试跑结果盖掉反而误导
+    if (m_nPendingEpoch != m_nLocalEpoch) return;
     if (!result.bOk) {
         // 20260909 ZJH 执行本身没跑成（相机来源没帧、instantiate 失败、引擎抛异常）：strError 里已经点了节点名
         // 与原因。画布**一个字都不动**——上一次的配色还是当时那次运行的真实结论，用一次失败的运行把它抹成灰色
@@ -703,15 +756,32 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
-    // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
-    // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
-    // 就被下一条实时记录冲掉（虽然 m_bLocalResult 已经会挡住 onFlushed，但冻结键的按下态同时也是给用户看的
-    // "现在画面不是实时的"这个事实的唯一标记，必须一致）
-    m_pPreview->setFrozen(false);
-    m_pPreview->showRecord(result.view, m_strLocalNode.isEmpty() ? m_strPreviewNode : m_strLocalNode);
-    m_pPreview->setFrozen(true);
+    // 20260909 ZJH 修复轮 1（C1，Critical）：预览三步整体上闸。三个编辑态（ROI 在图编辑 / 区域会话 / 检视）
+    // 期间**一步都不能做**——① `setFrozen(false)` 之后 showRecord 会把底图换成这次运行的图，用户正在拖的
+    // ROI 手柄底下就换了一张图，画完的框会落到另一张图上、提交进配方；② 就算不换图，`PreviewStrip::showRecord`
+    // 第一步 `HalconView::setNodeFilter` 末尾是**无条件 redraw()**，不看冻结标志，会把挂着 drawing object 的
+    // 窗口整个重画一遍，手柄被涂掉。这与 onFlushed 里那条既有的 `if (!roiEditing) showRecord` 是同一个坑，
+    // 只是本地试跑这条路径当初漏了闸——而且比 onFlushed 更凶：那边只是"每 100 ms 涂一次白"，这边直接换底图。
+    // 判据用与 onFreezeToggled 完全相同的三条件，"什么情况下画面不该被动"全项目只有这一种说法
+    const bool bPreviewLocked = m_pPreview->view()->roiEditing() || m_session.active() || m_bInspecting;
+    if (!bPreviewLocked) {
+        // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
+        // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
+        // 就被下一条实时记录冲掉（虽然 m_bLocalResult 已经会挡住 onFlushed，但冻结键的按下态同时也是给用户看的
+        // "现在画面不是实时的"这个事实的唯一标记，必须一致）
+        m_pPreview->setFrozen(false);
+        m_pPreview->showRecord(result.view, m_strLocalNode.isEmpty() ? m_strPreviewNode : m_strLocalNode);
+        m_pPreview->setFrozen(true);
+    }
+    // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult
+    // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。退出这个态的出口
+    // 对编辑态同样有效——三条编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）
     m_bLocalResult = true;
-    m_pToolBar->setHint(localRunHint(result, m_strLocalNode, vecNodes), false);
+    QString strHint = localRunHint(result, m_strLocalNode, vecNodes, !bPreviewLocked);
+    // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =
+    // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
+    if (bPreviewLocked) strHint += QStringLiteral("（编辑期预览不刷新，画布已上色）");
+    m_pToolBar->setHint(strHint, false);
 }
 
 void EditorWindow::onSaveClicked() {
@@ -825,6 +895,13 @@ void EditorWindow::unfreezeAfterRoi() {
     // 选择，不替他解开。标志位用完即清，下一次编辑重新判断
     if (!m_bRoiAutoFroze) return;
     m_bRoiAutoFroze = false;
+    // 20260909 ZJH 修复轮 1（I3）：这一条路径此前**漏掉**了本地结果态。下面这句 setFrozen(false) 走的是
+    // PreviewStrip::setFrozen——它内部用 QSignalBlocker 把 freezeToggled 挡掉了（那是"外部已决定冻结态、
+    // 只是把按钮掰回去"的既有语义），所以 onFreezeToggled 里那段"解冻 = 回实时"的处理根本收不到通知：
+    // 界面显示未冻结、按钮已弹起，m_bLocalResult 却还是真，onFlushed 于是永远早退，画面再也不动——这正是
+    // 走查里最像"软件卡死"的一刻（与本函数原注释所防的那一幕同款，只是换了一个成因）。
+    // ROI 编辑/区域会话/检视三条收尾路径全都经 finishRoiUi → 本函数解冻，堵这一处就三条全堵住
+    if (m_bLocalResult) leaveLocalResult();
     m_pPreview->setFrozen(false);   // 20260907 ZJH 按钮态由 PreviewStrip::setFrozen 内部一并掰回去：界面不能在模式上说谎（同 Ruling 14）
 }
 
@@ -897,8 +974,7 @@ void EditorWindow::onFreezeToggled(bool bFrozen) {
     // clearBriefs 是必须的：清掉 m_bLocalResult 只是让 onFlushed 重新放行，而下一条实时记录到达之前画布上
     // 还挂着本地那次的配色，中间这段空窗期它会冒充实时结论——软触发工位可能好几分钟都不来下一条
     if (!bFrozen && m_bLocalResult && !m_pPreview->view()->roiEditing() && !m_session.active() && !m_bInspecting) {
-        m_bLocalResult = false;
-        m_pCanvas->clearBriefs();
+        leaveLocalResult();   // 20260909 ZJH 修复轮 1（I3）：清标志 + clearBriefs + ++Epoch 三件事收在一处
         m_pToolBar->setHint(QStringLiteral("已回到实时画面，等下一条记录上色"), false);
         // 20260909 ZJH 不 return：下面那道兜底在这三个条件都不成立时本来就是直接 return，落下去结果完全相同，
         // 少一条出口就少一处将来改动时会漏掉的分支

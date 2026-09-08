@@ -106,6 +106,11 @@ protected:
     // "选中 + 开始拖动"，点 ▶ 就会顺带改变选中（设计明确要求"点击不改变选中"）；hoverMoveEvent 只负责把光标
     // 换成手型，让用户看得出那一小块是可点的
     void     mousePressEvent(QGraphicsSceneMouseEvent* pEvent) override;
+    // 20260909 ZJH 修复轮 1（I1）：只吃掉 press 是**挡不住**选中的。QGraphicsItem 的选中不发生在 press，
+    // 而是推迟到 release——基类 mouseReleaseEvent 里判「左键、且按下点与松开点几乎没动」才 clearSelection +
+    // setSelected(true)（这样拖动过程中才不会边拖边改选中）。press 被我们 accept 之后本图元成了鼠标捕获者，
+    // release 照样送到这里、照样走基类那一支，选中还是被挪过来了。故必须成对重写 release
+    void     mouseReleaseEvent(QGraphicsSceneMouseEvent* pEvent) override;
     void     hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) override;
     void     hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
 
