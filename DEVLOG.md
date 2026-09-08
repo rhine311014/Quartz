@@ -2,6 +2,13 @@
 
 ## [2026-09-09]
 
+### 06:18 - 形状匹配 C1/C2 修复轮1
+
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`, `docs/验收记录-SM.md`
+- **修改类型**: 修复
+- **修改内容**: 针对 `fec3c3f`（形状匹配 C1/C2 热修）两侧评审结论的修复轮 1，1 Important + 3 项复审补充 + 若干 Minor 全修，同一分支新提交。**Important 1（换了参考图仍被静默复用）**：摘要（`buildInputsJson`）里故意不含 `refImage`（它是模型来源而非建模输入，含进去会废掉「第二个实例只给 modelFile 读盘复用」这条能力），于是漏了一条路——新实例首次 `applyParams` 时 `bSourceChanged` 恒为 false，老实例判出来也只是路由到 `loadModel()`，而 `loadModel` 只看摘要，摘要又不含 `refImage`，「换了参考图、建模参数一字没动」时照旧读回按旧参考图训的模型。修法：`readModelJson` 增 `pRefImage` 出参（写侧早就记了这个键），`loadModel` 在**当前 `refImage` 非空时**要求它与摘要里那张是同一个文件，不同则作废 + 文案「参考图与训练时不同（<旧> ≠ <新>），请重训」；`refImage` 为空时整条跳过。比的是**解析并规范化后**的路径（`abi::resolveRecipePath` + `normalizePathKey`）而不是原始串——同一张图在方案里可写成相对路径/绝对路径/`${HALCONEXAMPLES}/…`，比原始串会把同一张图判成「换了参考图」而白重训。**TDD**：新增用例（A 用 ref1 训 → B 只换 ref2 必须当场重训、盘上 `refImage` 变 ref2、摘要不变 → C 只给 modelFile 仍可复用），先把闸门 `#if 0` 掉跑出 RED（`refImage` 停在 ref1，两条断言炸），恢复后 GREEN。**B（锁粒度收窄）**：`train()` 原先整段持锁，工位线程的 `applyPendingParams` 会被本地执行器的一整次训练计算堵住（几百毫秒到数秒，界面像卡住）。改成只有**文件相**持锁（`mkpath` → 三份 `.tmp` → `commitAssets` → 失败清理），计算相（`ReadImage`/`ReduceDomain`/`TrainGenericShapeModel`/取轮廓）在锁外——它只碰本实例私有的 `HShapeModel`，一个文件都不写；文件相自带一层 `try/catch`，`WriteShapeModel`/`WriteObject` 抛异常时**在锁内**清掉孤儿 `.tmp` 再 `throw;`，外层 catch 从此只负责译文案（原先那句锁外的 `dropTmpFiles` 已删——留着就是「A 的 catch 删掉 B 刚写的 .tmp」那条撞法）。**Minor 全修**：锁键与参考图比较统一走新的 `normalizePathKey`（`QDir::cleanPath` + Windows `toLower`，消掉 `a/./x`、反斜杠、NTFS 大小写三种「同一文件两把锁」）；`loadModel` 的 `strModel.isEmpty()` 提到取锁**之前**（不再往登记表里塞空串键）；不匹配分支的注释按「缺键=空串 / 旧口径=非空但不等」两种资产分开写；删掉 `loadModel` 里重复的 `m_strNoModelReason`（`applyParams` 会用同一句原样写一遍）；`.h` 契约措辞改为「锁保护的是磁盘上那组资产文件，各自持有独立实例的两条线程可以对同一组资产并发 `applyParams`」；用例侧订正一处过期注释（消费侧 `modelRoi` **必须**与训练时一致，ROI 四角进 `paramDigest`），并在断言「摘要不匹配」文案前清空复用的 `ctx.strError`（否则上一次的残留会让断言自己骗自己）。**文档**：`docs/验收记录-SM.md` §7 遗留表 M1（`paramDigest` 无人读、`maskFile` 缺一致性兜底）标注**已关闭**并写明落点——两条都被同一道摘要闸盖住（`maskFile` 本就是摘要键之一），且没有拿整份 `toJson` 做判据。**闸门**：`TestShapeMatch.cpp` **11 passed / 0 failed**（266 断言，本轮 +1 用例），并发用例连跑 4 次稳定；`TestShapeMatchMask` 2/0、`TestShapeMatchMulti` 3/0、`TestShapeMatchGenericApi` 4/0、`TestEvalRunner` 2/0；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均**零警告零错误**；全量 **252 passed / 0 failed / 1 skipped**（3762 断言）
+- **关联功能**: 形状匹配算子 —— 参考图一致性闸、训练计算移出锁、锁键规范化
+
 ### 05:53 - 形状匹配 C1/C2 热修
 
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`

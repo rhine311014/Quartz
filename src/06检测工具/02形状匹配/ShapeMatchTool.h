@@ -8,10 +8,12 @@ namespace quartz::tools {
 // 落盘 <stem>.gshm + <stem>.contours.hobj + <stem>.model.json；训练域 = ROI − 掩模；负区域训练前设置；原点 = 训练域重心 + 偏移。
 // base = hom_mat_2d(实例 1) ∘ Translate(−refRow, −refCol)，refRow/refCol 是**建这份模型时**训练域重心加原点偏移的快照（终审 C1 的契约不变）
 // 20260909 ZJH U1-d 终审 C1/C2（并发与复用的两条契约，实现见 .cpp 的 assetLockFor / buildInputsJson）：
-//   · train() 与 loadModel() 内部按 assetStem 加**进程内**互斥锁，工位线程与本地执行器可以安全地对同一个节点并发
-//     applyParams；run() 的查找路径**不加锁**（每帧都跑，且只读内存里的模型）
-//   · loadModel() 只认摘要（<stem>.model.json 的 paramDigest）与当前建模参数一致的模型；对不上（含老资产缺键）
-//     就作废，交给 applyParams 走「有参考图当场重训 / 没有则 run() 报 ConfigError」
+//   · 锁保护的是**磁盘上那组资产文件**，不是某个实例的成员：train() 的**文件相**（写三份 .tmp → 提交 → 失败清理）
+//     与 loadModel() 的读取按 assetStem 加**进程内**互斥锁，于是各自持有独立实例的两条线程可以对同一组资产并发
+//     applyParams；train() 的训练计算与 run() 的查找都**不加锁**（只碰各实例私有的 HShapeModel，不碰文件）
+//   · loadModel() 只认「摘要（<stem>.model.json 的 paramDigest）与当前建模参数一致」且「参考图与训练时同一张
+//     （仅在当前 refImage 非空时校验）」的模型；不满足就作废，交给 applyParams 走「有参考图当场重训 /
+//     没有则 run() 报 ConfigError」
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -40,7 +42,9 @@ private:
     bool writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const;
     // 20260909 ZJH U1-d 终审 C2：pDigest 出参回吐摘要里的 paramDigest（建模输入 MD5），loadModel 拿它与当前参数
     // 现算的 buildDigest 比对，对不上就不复用盘上那份模型。老资产没有这个键时回吐空串（同样按不匹配处理）
-    bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pErr) const;
+    // 20260909 ZJH 修复轮 1（Important 1）：pRefImage 出参回吐摘要里的 refImage（训练这份模型时用的那张参考图），
+    // loadModel 在当前 refImage 非空时要求两者是同一张图，堵住「换了参考图却照旧复用旧模型」那条静默路径
+    bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用

@@ -148,11 +148,27 @@ bool commitAssets(const QStringList& lstFinal, QString* pFailedPath, bool* pJson
 // 而按 stem 分锁恰好覆盖「同一批文件」这个真正的共享资源。登记表本身用 s_mtxRegistry 保护；返回 shared_ptr 而不是
 // 裸指针/引用，将来若要清理长期不用的表项，已经取到锁对象的线程仍然握着一份有效所有权，不会踩到悬垂引用
 // （当前实现只增不删：表项数量等于进程里出现过的模型路径数，有界，不值得为回收再引入一轮生命周期问题）
+// 20260909 ZJH C1/C2 修复轮 1（Minor 3）：把路径压成「同一份资产 → 同一把钥匙」的规范形式。下面三组写法指的
+// 其实是同一个文件，不规范化就会给同一批文件发出两把不同的锁，互斥当场形同虚设：
+//   · `a/./x` 与 `a/x`、`a//x` 与 `a/x` —— QDir::cleanPath 消掉 `.`/`..` 与重复分隔符
+//   · `a\x` 与 `a/x` —— Windows 的反斜杠，cleanPath 一并统一成 '/'（recipe 里手写的路径两种都有）
+//   · `A/X.gshm` 与 `a/x.gshm` —— NTFS 大小写不敏感，是同一个文件；类 Unix 文件系统则大小写敏感，绝不能压平
+// loadModel 比对参考图路径用的也是这一个函数（同一张图换个写法不该被判成「换了参考图」而白重训一次）
+QString normalizePathKey(const QString& strPath) {
+    const QString strClean = QDir::cleanPath(strPath);   // 归一 `.`/`..`/重复分隔符，并把 '\\' 统一成 '/'
+#ifdef Q_OS_WIN
+    return strClean.toLower();   // Windows：文件系统大小写不敏感，键也必须大小写不敏感
+#else
+    return strClean;             // 类 Unix：大小写敏感，原样返回
+#endif
+}
 std::mutex s_mtxRegistry;
 std::map<QString, std::shared_ptr<std::mutex>> s_mapStemLocks;
 std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
+    // 20260909 ZJH C1/C2 修复轮 1（Minor 3）：键一律走规范化，调用方不必记得自己先归一
+    const QString strKey = normalizePathKey(strStem);
     const std::lock_guard<std::mutex> guard(s_mtxRegistry);   // 只保护登记表的查找/插入，不是资产锁本身
-    std::shared_ptr<std::mutex>& pLock = s_mapStemLocks[strStem];   // 不存在则默认构造一个空 shared_ptr
+    std::shared_ptr<std::mutex>& pLock = s_mapStemLocks[strKey];   // 不存在则默认构造一个空 shared_ptr
     if (!pLock) pLock = std::make_shared<std::mutex>();             // 首次见到这个 stem：建它的锁
     return pLock;   // 调用方拿去 lock_guard；引用计数保证表项即便被别人清掉，这把锁也还活着
 }
@@ -306,9 +322,11 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
 }
 // 20260909 ZJH U1-d 终审 C2：多一个出参 pDigest —— 摘要文件里记的 paramDigest（建模输入的 MD5），由调用方
 // （loadModel）与当前参数现算的 buildDigest 比对。**缺这个键时返回空串而不是报错**：老资产（本次修复之前训的）
-// 里根本没有这个键，或者有也是按旧口径（整个参数集）算的，两种都无从证明模型与当前参数配套，一律交给 loadModel
-// 按「不匹配」处理。文件本身的缺键校验（重心）保持原样不动
-bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pErr) const {
+// 里根本没有这个键，无从证明模型与当前参数配套，交给 loadModel 按「不匹配」处理（按旧口径算的那种键是**有值**的，
+// 只是与新口径不相等，同样落在 loadModel 的不匹配分支）。文件本身的缺键校验（重心）保持原样不动
+// 20260909 ZJH C1/C2 修复轮 1（Important 1）：再多一个出参 pRefImage —— 训练这份模型时用的参考图（写侧
+// writeModelJsonTmp 早就记了这个键）。loadModel 拿它挡住「换了参考图却照旧复用旧模型」那条静默路径
+bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, QString* pErr) const {
     QFile f(modelJsonPath());
     if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("训练摘要不存在：%1").arg(f.fileName()); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
@@ -316,19 +334,19 @@ bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* 
     *pCentRow = o.value(QStringLiteral("domainCentroidRow")).toDouble();
     *pCentCol = o.value(QStringLiteral("domainCentroidCol")).toDouble();
     if (pDigest) *pDigest = o.value(QStringLiteral("paramDigest")).toString();   // 键不在 = 空串 = 视为不匹配
+    if (pRefImage) *pRefImage = o.value(QStringLiteral("refImage")).toString();  // 键不在 = 空串 = 与任何非空参考图都不相等
     return true;
 }
 bool ShapeMatchTool::train(QString* pErr) {
     const QString strRef = abi::resolveRecipePath(m_params.refImage());
     if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
-    // 20260909 ZJH U1-d 终审 C1：整段训练按 assetStem 持锁（理由见 assetLockFor 上方）。锁声明在 try **之外**，
-    // 是因为失败清理有一半在 catch 里——`dropTmpFiles` 删的是同一批 <stem>.tmp.*，而 C++ 先栈展开、再进 handler：
-    // 锁若声明在 try 内部，抛异常时它已经放掉了，catch 里的清理就成了裸奔，正好是「A 的 catch 删掉 B 刚写的 .tmp」
-    // 那条撞法。代价是连 TrainGenericShapeModel 的计算时间也一并串行化——同一个 stem 上本来就只该有一次训练在跑，
-    // 而且训练只在点「训练」/建模输入变化时发生（不是每帧），这个代价买的是「资产文件永远自洽」，划算。
-    // 锁不可重入：train() 与 loadModel() 互不调用（applyParams 是在锁外**依次**调它们的），不会自锁
-    const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
-    const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
+    // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B，锁粒度收窄）：本函数分**计算相**与**文件相**两段，只有文件相持锁。
+    // 计算相（ReadImage / ReduceDomain / TrainGenericShapeModel / GetShapeModelContours 与对比度估计读回）碰的全是
+    // **本实例私有**的 HShapeModel / HImage / HRegion，一个文件都不写，HALCON 算子本身线程安全——把它圈进锁里，
+    // 只会让工位线程的 applyPendingParams 白等本地执行器跑完一整次训练（几百毫秒到数秒，界面就像卡住）。
+    // 锁移到下方 `if (!strModel.isEmpty())` 那段的开头，覆盖 mkpath → 三份 .tmp → commitAssets → 失败清理，
+    // 并在**锁内**自带一层 try/catch（见那里的注释）——失败清理必须与写在同一把锁下，否则又回到
+    // 「A 的 catch 删掉 B 刚写好的 .tmp」那条撞法。锁不可重入：train() 与 loadModel() 互不调用
     try {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toStdString().c_str());
@@ -375,40 +393,57 @@ bool ShapeMatchTool::train(QString* pErr) {
         applySearchParams();
         const QString strModel = modelPath();
         if (!strModel.isEmpty()) {
-            const int nSlash = strModel.lastIndexOf(QLatin1Char('/'));
-            if (nSlash > 0) QDir().mkpath(strModel.left(nSlash));
-            // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（主线程「检视」
-            // 可能正好读到工位线程写了一半的文件）。WriteShapeModel/WriteObject 自身失败仍按老路抛 HException，
-            // 由本函数末尾的 catch 统一译成「训练失败（...）」；这里只额外接住「改名替换不成功」这一种新失败
-            // 20260908 ZJH SM 后续波 W1-3：第一阶段——三份**只写 .tmp，一份都不提交**。写到一半抛 HException 时
-            // 盘上的正式三份还是完整的旧版本（一个都没动过），catch 里清掉孤儿 .tmp 就完事，读侧看到的仍是上一次
-            // 训练的那一套配套资产，不会出现新旧混装
+            // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B）：**文件相**从这里开始，整段按 assetStem 持锁（登记表与
+            // 规范化见 assetLockFor / normalizePathKey）。上面的计算相不在锁内，两条线程可以同时算各自的模型，
+            // 到这里才排队——同一批文件在任一时刻只有一个写者，而工位线程最多等对方的**写盘**，不等对方的训练
+            const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
+            const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
             const QString strCont = contoursPath();
             const QString strJson = modelJsonPath();
-            const QString strTmpModel = tmpPathOf(strModel);
-            const QString strTmpCont = tmpPathOf(strCont);
-            m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
-            m_contours.WriteObject(strTmpCont.toStdString().c_str());
-            if (!writeModelJsonTmp(dCentRow, dCentCol, pErr)) {
-                // 20260908 ZJH 摘要 .tmp 都没写成（磁盘满/权限），此时一份都还没提交——把前两份 .tmp 清掉即可，
-                // **不**动正式 json：盘上那套旧资产此刻仍然是自洽的，删它等于白毁一份还能用的模型
+            // 20260909 ZJH 修复轮 1（B）：文件相自带一层 try/catch，**只为了让失败清理留在锁内**。C++ 先栈展开、
+            // 再进 handler：清理若放在函数末尾那个外层 catch 里，跑到那儿时本地的 lock_guard 已经析构、锁已经放掉，
+            // dropTmpFiles 就成了裸奔，正好是「A 的 catch 删掉 B 刚写好的 .tmp」那条撞法。这里清完原样 `throw;`，
+            // 文案仍由外层 catch 统一译成「训练失败（...）」，两处职责不变
+            try {
+                const int nSlash = strModel.lastIndexOf(QLatin1Char('/'));
+                if (nSlash > 0) QDir().mkpath(strModel.left(nSlash));
+                // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（主线程「检视」
+                // 可能正好读到工位线程写了一半的文件）。WriteShapeModel/WriteObject 自身失败仍按老路抛 HException，
+                // 由本函数末尾的 catch 统一译成「训练失败（...）」；这里只额外接住「改名替换不成功」这一种新失败
+                // 20260908 ZJH SM 后续波 W1-3：第一阶段——三份**只写 .tmp，一份都不提交**。写到一半抛 HException 时
+                // 盘上的正式三份还是完整的旧版本（一个都没动过），catch 里清掉孤儿 .tmp 就完事，读侧看到的仍是上一次
+                // 训练的那一套配套资产，不会出现新旧混装
+                const QString strTmpModel = tmpPathOf(strModel);
+                const QString strTmpCont = tmpPathOf(strCont);
+                m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
+                m_contours.WriteObject(strTmpCont.toStdString().c_str());
+                if (!writeModelJsonTmp(dCentRow, dCentCol, pErr)) {
+                    // 20260908 ZJH 摘要 .tmp 都没写成（磁盘满/权限），此时一份都还没提交——把前两份 .tmp 清掉即可，
+                    // **不**动正式 json：盘上那套旧资产此刻仍然是自洽的，删它等于白毁一份还能用的模型
+                    dropTmpFiles({strModel, strCont, strJson});
+                    m_bHasModel = false;
+                    return false;
+                }
+                // 20260908 ZJH SM 后续波 W1-3：第二阶段——按 contours → gshm → model.json 集中提交（顺序与失败处理
+                // 的全部理由见 commitAssets 上方）。失败文案点名的是**正式路径**，用户在资产目录里能直接对上号
+                QString strFailed;
+                // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 3）：文案按 json 是否真的从盘上消失分两支。删成功
+                // （或本来就不存在）＝读侧已经失效，用户重训一次即可；删失败＝盘上还留着一份会让读侧静默算错位姿的
+                // 旧摘要，必须让用户先手动删掉，绝不能像原先那样一律写「已删除」
+                bool bJsonRemoved = false;
+                if (!commitAssets({strCont, strModel, strJson}, &strFailed, &bJsonRemoved)) {
+                    if (pErr) *pErr = bJsonRemoved
+                        ? QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson)
+                        : QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练").arg(strFailed, strJson);
+                    m_bHasModel = false;
+                    return false;
+                }
+            } catch (HalconCpp::HException&) {
+                // 20260909 ZJH 修复轮 1（B）：WriteShapeModel/WriteObject 中途抛了——**在锁内**清掉可能已经落盘的
+                // 孤儿 .tmp（三份临时名分别是 <stem>.tmp.gshm、<stem>.contours.tmp.hobj、<stem>.model.tmp.json），
+                // 再把异常原样抛出去；正式资产此刻一份都没动过，读侧看到的仍是上一次训练那套自洽的组合
                 dropTmpFiles({strModel, strCont, strJson});
-                m_bHasModel = false;
-                return false;
-            }
-            // 20260908 ZJH SM 后续波 W1-3：第二阶段——按 contours → gshm → model.json 集中提交（顺序与失败处理
-            // 的全部理由见 commitAssets 上方）。失败文案点名的是**正式路径**，用户在资产目录里能直接对上号
-            QString strFailed;
-            // 20260908 ZJH SM 后续波 W2-0（W1 评审 Minor 3）：文案按 json 是否真的从盘上消失分两支。删成功
-            // （或本来就不存在）＝读侧已经失效，用户重训一次即可；删失败＝盘上还留着一份会让读侧静默算错位姿的
-            // 旧摘要，必须让用户先手动删掉，绝不能像原先那样一律写「已删除」
-            bool bJsonRemoved = false;
-            if (!commitAssets({strCont, strModel, strJson}, &strFailed, &bJsonRemoved)) {
-                if (pErr) *pErr = bJsonRemoved
-                    ? QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson)
-                    : QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练").arg(strFailed, strJson);
-                m_bHasModel = false;
-                return false;
+                throw;
             }
         }
         m_dRefRow = dRefRow;
@@ -427,7 +462,9 @@ bool ShapeMatchTool::train(QString* pErr) {
         // 20260908 ZJH SM 后续波 W1-3：原先这里内联一个 dropTmp lambda，与提交路径要用的清理逻辑一模一样；
         // 提成文件级的 dropTmpFiles 后两边共用一份（含 assetStem 为空时三条路径都是空串、没有 .tmp 可清的判断）。
         // 三份临时名分别是 <stem>.tmp.gshm、<stem>.contours.tmp.hobj、<stem>.model.tmp.json
-        dropTmpFiles({modelPath(), contoursPath(), modelJsonPath()});
+        // 20260909 ZJH 修复轮 1（B）：清理**已经上移**到文件相自己的 catch 里（在锁内做，做完 `throw;` 到这儿）。
+        // 本处不再清：走到这里而没经过文件相的那一半（ReadImage/训练本身抛异常）根本没写过任何 .tmp，无可清；
+        // 而在这里清等于在**锁外**动同一批临时名，正是 C1 要堵的撞法。本 catch 从此只负责把异常译成人话文案
         // 20260907 ZJH 裁定 T4-2：负区域离最终轮廓太近/相交时，HALCON 自己在 TrainGenericShapeModel 内部就先抛
         // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
@@ -440,29 +477,53 @@ bool ShapeMatchTool::train(QString* pErr) {
 bool ShapeMatchTool::loadModel(QString* pErr) {
     if (isLegacyModelFile()) return false;   // 裁定 R1：旧 .shm 不读
     const QString strModel = modelPath();
+    // 20260909 ZJH C1/C2 修复轮 1（Minor 4）：空 stem（既没有 modelFile 也没有 refImage）在**取锁之前**就早退——
+    // 否则登记表里会多出一条键为空串的表项，那把锁谁都不该用，纯属噪声
+    if (strModel.isEmpty()) return false;
     // 20260909 ZJH U1-d 终审 C1：读侧同样按 assetStem 持锁——与写侧（train 的 commitAssets）抢的是同一批文件。
     // 不加锁时，另一条线程的 commitTmpFile 正走在 remove(旧) 与 rename(.tmp) 之间，这里的 exists() 会看到
     // 「文件不存在」、或者 ReadShapeModel 打开到一半文件被换掉。锁从 exists() 一直罩到 ReadShapeModel 之后，
     // 之后的 GetShapeModelContours/applySearchParams 全在内存里做，顺手一起罩着也只是几微秒，换来一段直白的代码
     const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
     const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
-    if (strModel.isEmpty() || !QFile::exists(strModel)) return false;
+    if (!QFile::exists(strModel)) return false;
     try {
         double dCentRow = 0, dCentCol = 0;
-        QString strDigest;   // 摘要文件里记的建模输入 MD5；缺键时是空串
-        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
+        QString strDigest;     // 摘要文件里记的建模输入 MD5；缺键时是空串
+        QString strTrainedRef; // 摘要文件里记的参考图（训练这份模型时用的那张）；缺键时是空串
+        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, &strTrainedRef, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
         // 20260909 ZJH U1-d 终审 C2：**盘上这份模型是不是按当前这组建模参数训的**——不是就不认。
         // 起因：applyParams 里 bTrainRequested/bSourceChanged/bBuildInputsChanged 都带 `m_bParamsEverSet &&`，
         // 新实例的首次调用三者恒为 false，于是只走 loadModel()。本地执行器每次没有缓存实例时都是这条路：
         // 用户在设置窗口改了建模参数、还没来得及训练，执行器就拿盘上按**旧参数**训的模型跑完并提示「全部正常」——
         // 找得到、分数正常、一条错都不报，而那次训练其实根本没发生。这里逐字比对摘要，对不上就作废模型：
         // applyParams 现有流程会接着走「有参考图就当场重训 / 没有就让 run() 报 ConfigError」，与 C1 那条裁定同款。
-        // 空串（老资产没有 paramDigest 键、或按旧口径算的）一样按不匹配处理：无从证明配套，宁可要求重训
+        // 20260909 ZJH C1/C2 修复轮 1（Minor 6，措辞订正）：落进这个分支的有两种资产，别把它们混成一句话——
+        //   · **缺** paramDigest 键（本次修复之前训的老资产）：strDigest 是**空串**，与任何摘要都不等
+        //   · 键在、但值是按**旧口径**（整个参数集的 MD5）算的：strDigest **非空**，只是与新口径算出来的不相等
+        // 两种都无从证明模型与当前建模参数配套，一律要求重训
+        // 20260909 ZJH 修复轮 1（Minor 7）：这里**不写** m_strNoModelReason —— applyParams 在 loadModel 失败且没有
+        // 参考图可重训时会用 `未训练：%1`.arg(strErr) 原样写一遍（本文件 applyParams 末段），两处写同一句纯属重复
         if (strDigest != buildDigest(m_params)) {
             m_bHasModel = false;
-            const QString strWhy = QStringLiteral("磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
-            m_strNoModelReason = QStringLiteral("未训练：%1").arg(strWhy);   // applyParams 那条路径会用同样的前缀改写一遍，内容一致
-            if (pErr) *pErr = strWhy;
+            if (pErr) *pErr = QStringLiteral("磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
+            return false;
+        }
+        // 20260909 ZJH C1/C2 修复轮 1（Important 1）：**换了参考图**同样不许静默复用。摘要（buildInputsJson）里
+        // 故意**不含** refImage —— 它是「模型来源」而不是建模输入，含进去会把「第一个实例训、第二个实例只给
+        // modelFile 直接读盘复用」这条既有能力废掉（消费侧的 refImage 本来就是空的）。于是漏了这条路：
+        //   · 新实例：applyParams 里 bSourceChanged 带 `m_bParamsEverSet &&`，首次调用恒为 false，根本不比来源
+        //   · 老实例：bSourceChanged 为真也只是把它路由到 loadModel()，而 loadModel 只看摘要，摘要又不含 refImage
+        // 结果是「换了参考图、建模参数没动」时照旧读回按**旧参考图**训的模型，一条错都不报。这里补上：
+        // **仅当当前 refImage 非空**（用户确实指定了参考图）才要求它与摘要里记的那张一致；refImage 为空时
+        // 直接跳过（消费侧只给 modelFile 的复用路径原样不动）。
+        // 比的是两边**解析后**的路径（abi::resolveRecipePath + normalizePathKey）而不是原始串：同一张图在方案里
+        // 可以写成相对 recipes 的相对路径、绝对路径或 ${HALCONEXAMPLES}/… 三种写法，比原始串会把同一张图判成
+        // 「换了参考图」而白重训一次；规范化还顺手抹平 `a/./x`、反斜杠与 Windows 大小写（详见 normalizePathKey）
+        if (!m_params.refImage().isEmpty()
+            && normalizePathKey(abi::resolveRecipePath(strTrainedRef)) != normalizePathKey(abi::resolveRecipePath(m_params.refImage()))) {
+            m_bHasModel = false;
+            if (pErr) *pErr = QStringLiteral("参考图与训练时不同（%1 ≠ %2），请重训").arg(strTrainedRef, m_params.refImage());
             return false;
         }
         m_model.ReadShapeModel(strModel.toStdString().c_str());

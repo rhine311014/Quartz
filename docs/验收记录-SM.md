@@ -531,6 +531,7 @@ W3 共跑了 4 轮，结论取自其中两轮：**run 2**（`modelRoi=[60,60,190
 
 原表逐条转录自各任务台账的 `minor (deferred)` 行；全分支终审对每一条做了 **DROP / FIX-LATER** 判定（DROP = 已在修复轮落实、或改动收益低于噪声，不再是遗留），本表**只保留 FIX-LATER 的那些**，并合入终审自己新提的 M1–M8。DROP 掉的条目不再列出，以免看起来像还欠着的活。**收尾微轮（§3.5）修掉的三条也已从本表删除**：M3 的 `maxClutter` tip（已落到 `ShapeMatchParams.cpp`）、T11 的「经典引擎不做 validate 钳制」（已补钳制与 `polarity` 校验）、以及全局 RNG 播种（裁定 C-1）。
 **后续波 W1/W2（§3.6）修掉的又从本表删除了三条**：出错 `find` 的耗时剔除（`error` 列 + `summarize` 按行过滤，W1-4）、三份模型资产的事务式提交（先全写 `.tmp` 再集中改名、失败删正式 json，W1-3）、门槛按用例下放（`cases[].gates`，W1-1；原在 §7.2 第 1 条）。第四条「无条件门槛分支无用例覆盖」缩到只剩 clutter 路径（W2-0 把「不劣于经典」抽成纯函数并补了边界用例）。
+**2026-09-09（U1-d 终审 C1/C2 热修）**：**M1 已关闭**（`paramDigest` 从摆设变成 `loadModel` 的判据，`maskFile` 一致性由同一道闸盖住）——按本表既有惯例本该整行删除，此处**保留并标注为已关闭**，把落点写在原行里，便于回看这条遗留是怎么收的。同一波还落了 C1（`train()` 的文件相与 `loadModel()` 按 `assetStem` 互斥，工位线程与本地执行器并发写同一组资产不再互相毁资产）。
 
 | 出处 | FIX-LATER 项 | 为什么留到后续 |
 |---|---|---|
@@ -539,7 +540,7 @@ W3 共跑了 4 轮，结论取自其中两轮：**run 2**（`modelRoi=[60,60,190
 | T4 | 订正注释里仍留 `license_cti.dat` 字样 | 代码里关于许可的错误陈述会误导下一个读者（真实原因是 `clip_region`，见裁定 T4-1），删一句话的事 |
 | T7 | `regionVertexCount` 注释写「4/6/8/12」，而 SpinBox 是 4–12 步长 2（含 10） | 注释与代码不符，30 秒的事（同任务的 `updateVertexVisibility()` 抽取与成员注释前缀已 DROP） |
 | T8 / **M5** | `main.cpp` 经 `EditorWindow.h` 间接引入 `HalconCpp.h`，与 Ruling T6-1 刚做的事相反 | 收口只能把 `m_session` / `m_hoSessionRef` 两个值成员挪进 pimpl。不急（`main.cpp` 目前没有叫 `far`/`near` 的东西），但下一个在下游写这类变量名的人会踩到，且症状极难懂 |
-| **M1** | `paramDigest` 写了从来没人读；`maskFile` 缺少 `clutterFile` 那样的一致性兜底 | 冷启动时「按无掩模训出来的 `.gshm`」配上「写着 `maskFile=x.hobj` 的方案」会被静默接受（重心自洽、base 不偏，只是掩模没生效）。二选一：把 `.model.json` 里已有的 `refImage/maskFile/clutterFile/roi/origin` 五项与当前参数比一遍，或干脆删掉 `paramDigest`（它现在只是让人以为有校验）。**注意别拿整份 `toJson` 的摘要做判据**——那会把查找期键的正常变更也判成过期 |
+| **M1** ✅ **已关闭（2026-09-09，U1-d 终审 C2 热修 `fec3c3f` + 修复轮 1）** | ~~`paramDigest` 写了从来没人读；`maskFile` 缺少 `clutterFile` 那样的一致性兜底~~ | 落点：`src/06检测工具/02形状匹配/ShapeMatchTool.cpp` 新增 `buildInputsJson()` / `buildDigest()`（摘要的原像与算法），`writeModelJsonTmp` 改用它写 `paramDigest`，`loadModel()` 读回后**逐字比对**，不一致（含老资产缺键）就作废模型、交给 `applyParams` 走「有参考图当场重训 / 没有则 `run()` 报 ConfigError」。本行原来点名的两条**都被同一道闸盖住**：① `paramDigest` 从此是判据而不是摆设；② `maskFile` 与 `clutterFile`、ROI 四角、全部建模期键一样是摘要的组成部分（键集与 `ShapeMatchParams::modelBuildInputsDiffer` 逐个对齐），于是「按无掩模训出来的 `.gshm` + 写着 `maskFile=x.hobj` 的方案」这个静默组合会被当场拒绝。本行原来那句告诫也照办了——**没有**拿整份 `toJson` 做判据（那会把查找期键的正常变更判成过期，并废掉「第二个实例只给 `modelFile` 复用」的能力），摘要只收建模输入。修复轮 1 另补一道独立的闸：当前 `refImage` 非空时还要求它与摘要里记的那张是同一个文件（换了参考图不许复用），`refImage` 为空的复用路径不受影响 |
 | **M4** / Ruling F-2 | C3 的 stem 规则被抄了第三份（`EditorWindow.cpp` ← `ShapeMatchTool.cpp`），而 Ruling P2 只覆盖了 `contoursToOverlay/originCross` | stem 规则漂移会让「检视」找不到文件或找错文件（比抽稀逻辑漂移严重）。落点：`abi/` 之外新开 header-only 共享头，两边各自 include、不产生链接依赖；落在 Global 2 灰区，故不由实现者当场决定 |
 | **M7** | 区域会话「完成」触发两次重训（`setParam(maskFile\|clutterFile)` 已在 `modelBuildInputsDiffer` 里，`bumpTrainRequest` 再触发一次） | 训练链本来就是这个形状，属既有惯例；白跑一次的绝对代价在带负区域的用例上不小（`bga_gap` 通用训练 320 ms vs 经典 5 ms，两次跑都稳定）。若 `Solution::setParam` 支持批量提交，这里合成一次更好 |
 | **M8** | 四条小疵：`m_strNoModelReason` 在某条路径上保留上一轮旧文案；`run()` 每实例发 8 次 `GetGenericShapeModelResult`（`numMatches=20` 时 160 次往返，可用 `"all"` 选择器每字段取一次）；`EvalConfig.cpp` 对「合法 JSON 但根不是对象」打印 `err.errorString()`（即「no error occurred」）；`EvalReport::csvLine` 不做引号转义（文件名含逗号会串列） | 均不影响正确性；后两条在配置写错/文件名含逗号时能省一次排查 |

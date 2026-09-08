@@ -160,7 +160,11 @@ TEST_CASE("形状匹配: 训练 → 位姿与基准系正确 → .gshm 落盘 �
     CHECK(overlaysFromList(table.scalar("形状匹配.overlay")).isEmpty());
     // 20260907 ZJH SM Task 3 修复轮 1：第二个实例只给 modelFile 与 modelRoi，不给 refImage，直接读 .gshm——
     // 重建 base 用的参考原点这次是从 <stem>.model.json 里的训练域重心读回来的（loadModel/readModelJson），
-    // 不是拿 modelRoi 现算；这里的 modelRoi 只用来满足 ParamSpec 校验，取值是否等于训练时的 ROI 不影响 base
+    // 不是拿 modelRoi 现算
+    // 20260909 ZJH C1/C2 修复轮 1（评审 A，措辞订正）：上一句原先还写着「modelRoi 只用来满足 ParamSpec 校验，
+    // 取值是否等于训练时的 ROI 不影响 base」——U1-d 终审 C2 之后这话不成立了：ROI 四角是 paramDigest 的一部分，
+    // 消费侧的 modelRoi **必须与训练时一致**，否则 loadModel 判摘要不匹配、直接拒绝复用。改正为：
+    // modelRoi 必须与训练时一致（进 paramDigest），而 base 的参考原点仍旧从 .model.json 的重心读回，不拿 ROI 现算
     std::unique_ptr<ITool> pOther = registry.create("ShapeMatch");
     ParamSet ps2;
     ps2.set("modelFile", strModel);
@@ -640,6 +644,65 @@ TEST_CASE("形状匹配: 盘上模型按另一组建模参数训练——摘要�
     fw.close();
     std::unique_ptr<ITool> pE = registry.create("ShapeMatch");
     REQUIRE_MESSAGE(pE->applyParams(ps2, &strErr), strErr.toStdString());
+    // 20260909 ZJH C1/C2 修复轮 1（Minor 5）：断言文案之前先把 ctx.strError 清空。`ToolContext` 是本用例一路复用的
+    // 同一个对象，上面 pB 那次 ConfigError 往里写过同样一句「摘要不匹配」——不清空的话，即便 pE 这次**什么都没写**，
+    // 下面那条 contains 也会因为上一次的残留而变绿，是一条自己骗自己的断言
+    rig.ctx.strError.clear();
     CHECK(pE->run(rig.ctx) == ToolStatus::ConfigError);
     CHECK(rig.ctx.strError.contains(QStringLiteral("摘要不匹配")));
+}
+// 20260909 ZJH C1/C2 修复轮 1（Important 1）回归：**换了参考图**也不许静默复用盘上那份模型。摘要
+// （buildInputsJson）里故意不含 refImage —— 它是「模型来源」而不是建模输入，含进去会把「第一个实例训、第二个
+// 实例只给 modelFile 读盘复用」这条既有能力废掉。于是漏了这条路：新实例首次 applyParams 时 bSourceChanged 恒为
+// false（带 m_bParamsEverSet &&），老实例即便判出来也只是路由到 loadModel()，而 loadModel 从前只看摘要——
+// 摘要又不含 refImage，于是「换了参考图、建模参数一字没动」时照旧读回按**旧参考图**训的模型，一条错都不报。
+// 修法是 loadModel 在**当前 refImage 非空**时要求它与摘要里记的那张是同一个文件；refImage 为空时跳过检查。
+// 本用例三段分别钉死：A 用 ref1 训练 → B 只换参考图（ref2，ROI 与全部建模参数一字不改）必须**当场重训**
+// （盘上的 refImage 跟着变成 ref2）→ C 只给 modelFile（refImage 空）仍然允许复用
+TEST_CASE("形状匹配: 换了参考图不许复用旧模型——当场重训并改写摘要；只给 modelFile 的复用路径不受影响") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pA = loadShapeMatch(registry);
+    REQUIRE(pA);
+    const QString strDir = tempDir("refimg");
+    DirGuard guard{strDir};
+    const QString strRef1 = strDir + QStringLiteral("/ref1.png");
+    const QString strRef2 = strDir + QStringLiteral("/ref2.png");
+    // 20260909 ZJH 两张参考图**内容相同、路径不同**：这样重训出来的模型照样找得到目标，用例判的就纯是
+    // 「路径变了要不要重训」这一件事，不掺进「换了图所以分数变了」的干扰
+    synthPart().WriteImage("png", 0, strRef1.toStdString().c_str());
+    synthPart().WriteImage("png", 0, strRef2.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
+    const QString strJson = strDir + QStringLiteral("/model.model.json");
+    ParamSet ps;
+    ps.set("refImage", strRef1);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pA->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(readModelJsonFile(strJson).value(QStringLiteral("refImage")).toString() == strRef1);
+    const QString strDigest1 = digestOf(strJson);
+    // 20260909 ZJH 实例 B：只把 refImage 换成 ref2，ROI/建模参数一字不改（摘要必然相同），也不递增 trainRequest。
+    // 旧实现在这里读回按 ref1 训的模型就完事；正确行为是判出参考图不同 → 作废 → 有参考图 → 当场按 ref2 重训
+    std::unique_ptr<ITool> pB = registry.create("ShapeMatch");
+    ParamSet ps2 = ps;
+    ps2.set("refImage", strRef2);
+    REQUIRE_MESSAGE(pB->applyParams(ps2, &strErr), strErr.toStdString());
+    CHECK(readModelJsonFile(strJson).value(QStringLiteral("refImage")).toString() == strRef2);   // 真重训了才会变成 ref2
+    CHECK(digestOf(strJson) == strDigest1);   // 建模参数没动，摘要照旧相同——参考图这道闸独立于摘要那道
+    Rig rig(moved(synthPart(), 20.0, 15.0, 10.0));
+    CHECK(pB->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    // 20260909 ZJH 实例 C：只给 modelFile（refImage 为空）—— 参考图这道闸必须整条跳过，
+    // 「一个实例训、另一个实例直接读盘复用」这条既有能力一点都不能被误伤
+    std::unique_ptr<ITool> pC = registry.create("ShapeMatch");
+    ParamSet ps3;
+    ps3.set("modelFile", strModel);
+    ps3.set("modelRoi", roi(60, 60, 140, 160));
+    ps3.set("minScore", 0.5);
+    REQUIRE_MESSAGE(pC->applyParams(ps3, &strErr), strErr.toStdString());
+    CHECK(pC->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(readModelJsonFile(strJson).value(QStringLiteral("refImage")).toString() == strRef2);   // C 没有重训，盘上还是 ref2
 }
