@@ -643,6 +643,13 @@ void EditorWindow::onRunToNode(const QString& strNode) {
 }
 
 void EditorWindow::runLocal(const QString& strStopAfter) {
+    // 20260909 ZJH 第零道闸：草稿一个节点都没有（空方案 / 工位表为空 / 工位查不到时载进来的那份空流程）。
+    // 空流程本身过得了 validate、也真能"跑完"，于是会报出一句「试跑完成：OK，0 个节点」并把预览冻上——
+    // 对着一张空画布说"OK"是撒谎，冻结键还会莫名其妙地按下去。这一路直接说清楚是没东西可跑
+    if (m_model.flow().nodes.isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("画布上没有节点，无可试跑"), true);
+        return;
+    }
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
