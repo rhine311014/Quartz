@@ -31,6 +31,10 @@ public:
     static constexpr const char* kMimeToolType = "application/x-quartz-tooltype";
 
     explicit FlowCanvas(QWidget* pParent = nullptr);
+    // 20260908 ZJH 退出断言修复：scene 是本类子对象，会在 ~QObject 阶段（派生部分已析构）才销毁，销毁时删选中图元会
+    // emit selectionChanged 打到半析构的 this 上（Qt 断言 "Called object is not of the correct type"）。析构函数里先断连、
+    // 屏蔽信号并清空场景，让 ~QObject 删的是一个空场景。见 FlowCanvas.cpp 实现处注释
+    ~FlowCanvas() override;
 
     void    setModel(FlowCanvasModel* pModel);                        // 不拥有；调用方保证其生命周期覆盖本控件。setModel 后立刻 rebuildScene()
     void    rebuildScene();                                           // 按模型全量重建 item（节点/连线/坐标）

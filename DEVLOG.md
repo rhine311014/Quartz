@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 08:27 - 修退出断言
+- **修改文件**: `src/09界面/编辑器/FlowCanvas.h`, `src/09界面/编辑器/FlowCanvas.cpp`
+- **修改类型**: 修复
+- **修改内容**: 用户实机报错：关闭程序时弹 Qt6Cored 断言「Called object is not of the correct type」（`quartz::ui::FlowCanvas`）。根因：`QGraphicsScene` 是画布子对象，在 `~QObject` 阶段（派生部分已析构）才销毁，销毁时删除被选中图元 emit `selectionChanged`，按成员函数指针连到已半析构的 `this`。修法：新增 `~FlowCanvas()`——`scene()->disconnect(this)`、收临时线、`QSignalBlocker` 下 `scene()->clear()`、清 `m_mapNodes/m_vecWires`。TDD：一次性复现程序（打开编辑器 `openStation("工位1","图像源")` 选中节点后正常退出）修前 abort 退出码 3、修后 0；真实 `quartz.exe` `CloseMainWindow` 退出码 0；全量 230 passed / 1 skipped；无头 pass=20。之前所有冒烟都是强杀或 `_Exit` 退出，故未暴露
+- **关联功能**: 流程编辑器画布（U1-b）
+
 ### 03:48 - SM 形状匹配升级结项
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

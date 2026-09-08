@@ -64,6 +64,24 @@ FlowCanvas::FlowCanvas(QWidget* pParent) : QGraphicsView(pParent) {
     connect(&Theme::instance(), &Theme::changed, this, [this] { repaintTheme(); });
 }
 
+FlowCanvas::~FlowCanvas() {
+    // 20260908 ZJH 退出断言根因（用户实机报错：Qt6Cored qobjectdefs_impl.h:106 "Called object is not of the correct
+    // type"）：构造函数里 scene 是 new QGraphicsScene(this) 的子对象，它在 ~QObject 阶段才随子对象一起销毁——那时
+    // 本类的派生部分已经析构完、虚表退回到 QGraphicsView；场景销毁时逐个删除图元，删到被选中的那个就 emit
+    // selectionChanged，而这条信号是按成员函数指针连到 this 的 onSelectionChanged，Qt 在派发前核对接收对象的
+    // 动态类型，发现已经不是 FlowCanvas 就断言。之前所有冒烟都是强杀进程或 _Exit 退出，从没走过这条正常析构路，
+    // 所以直到用户在编辑器里选着一个节点关程序才暴露。修法：趁派生部分还活着，把场景到 this 的全部连接断掉、
+    // 收掉临时线，再在屏蔽信号下把场景清空——~QObject 随后删的只是一个空场景，无信号可发
+    if (QGraphicsScene* pScene = scene()) {
+        pScene->disconnect(this);            // 断掉 selectionChanged 等一切「场景 → 本类」的连接
+        cancelTempWire();                    // 临时线是场景图元，先按既有路径收掉并把 m_pTempWire/m_pDragFromPort 置空
+        const QSignalBlocker blocker(pScene);   // 双保险：即使还有别的连接，清场期间也一律不发
+        pScene->clear();
+    }
+    m_mapNodes.clear();                      // 图元已随场景清空，指针不再有效——清掉以免基类析构期间任何路径再碰到
+    m_vecWires.clear();
+}
+
 // ---------------------------------------------------------------- 模型接线与重建
 
 void FlowCanvas::setModel(FlowCanvasModel* pModel) {
