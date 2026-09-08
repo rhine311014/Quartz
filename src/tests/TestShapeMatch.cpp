@@ -706,3 +706,66 @@ TEST_CASE("形状匹配: 换了参考图不许复用旧模型——当场重训�
     CHECK(rig.b("found"));
     CHECK(readModelJsonFile(strJson).value(QStringLiteral("refImage")).toString() == strRef2);   // C 没有重训，盘上还是 ref2
 }
+// 20260909 ZJH C1/C2 修复轮 2：参考图闸的**另一半**——同一张图换个写法**不许**被判成「换了参考图」。上一条用例钉的是
+// 「换了图必须重训」，这条钉的是它的对偶「没换图就一次都不许白重训」：两条合起来才说明这道闸卡在正确的位置上。
+// 三种等价写法都要认（实现见 ShapeMatchTool.cpp 的 normalizePathKey）：`dir/./ref1.png`（QDir::cleanPath 消掉 `/./`）、
+// 反斜杠分隔（cleanPath 统一成 '/'）、目录名大小写不同（Windows 的 NTFS 大小写不敏感，同一个文件）。
+// 判据用「有没有重训」而不是「applyParams 返不返 true」——两条路都返 true（重训成功也是 true），只有盘上那份
+// 训练摘要动没动才分得出「复用了」还是「白训了一次」
+TEST_CASE("形状匹配: 参考图路径的等价写法不触发重训——./、反斜杠、目录大小写都认成同一张图") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("patheq");
+    DirGuard guard{strDir};
+    const QString strRef1 = strDir + QStringLiteral("/ref1.png");
+    synthPart().WriteImage("png", 0, strRef1.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
+    const QString strJson = strDir + QStringLiteral("/model.model.json");
+    ParamSet ps;
+    ps.set("refImage", strRef1);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20260909 ZJH 训练摘要里的 trainedAt 是这次训练的时间戳，重训必换；但它只精确到**秒**（Qt::ISODate），
+    // 同一秒内的重训会写出一模一样的字符串，单靠它会漏判。再钉一条 model.json 的落盘时间（毫秒级，重训必然改名重写），
+    // 两条一起才是「确实没有重新写过盘」的硬证据。
+    // 20260909 ZJH 这不是纸上推演：RED 实测（临时把 normalizePathKey 摘成原样返回）时两个变体都真重训了，而 trainedAt
+    // 因为落在同一秒里**一字未变**、断言照样绿，抓住它的只有下面那条落盘时间——这条 mtime 断言不是冗余，是主判据
+    const QString strTrainedAt = readModelJsonFile(strJson).value(QStringLiteral("trainedAt")).toString();
+    REQUIRE_FALSE(strTrainedAt.isEmpty());
+    const QDateTime tJsonWritten = QFileInfo(strJson).lastModified();
+    Rig rig(moved(synthPart(), 20.0, 15.0, 10.0));
+    // 20260909 ZJH 等价写法 1：`dir/./ref1.png`。新实例（首次 applyParams，三个变化标志全 false）只走 loadModel，
+    // 参考图闸必须放行 → 直接复用盘上那份模型，一次都不重训
+    std::unique_ptr<ITool> pDot = registry.create("ShapeMatch");
+    ParamSet psDot = ps;
+    psDot.set("refImage", strDir + QStringLiteral("/./ref1.png"));
+    REQUIRE_MESSAGE(pDot->applyParams(psDot, &strErr), strErr.toStdString());
+    CHECK(readModelJsonFile(strJson).value(QStringLiteral("trainedAt")).toString() == strTrainedAt);   // 没重训
+    CHECK(QFileInfo(strJson).lastModified() == tJsonWritten);                                          // 盘上那份一个字节都没动
+    CHECK(pDot->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));                                                                             // 复用的是真能用的模型
+#ifdef Q_OS_WIN
+    // 20260909 ZJH 等价写法 2（仅 Windows）：反斜杠分隔 + 目录部分全大写。NTFS 大小写不敏感，这与上面是同一个文件；
+    // 类 Unix 文件系统大小写敏感，`REF1.PNG` 确实是另一个文件，故本段只在 Windows 上编译（与 normalizePathKey 的
+    // `#ifdef Q_OS_WIN` 同一个口径）。文件名部分保持原样，只把目录名换成大写——大写的目录 + 原名的文件最像现场
+    // 手敲出来的路径
+    QString strWinVariant = strRef1;
+    strWinVariant.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    const int nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));
+    REQUIRE(nLastSep > 0);
+    strWinVariant = strWinVariant.left(nLastSep).toUpper() + strWinVariant.mid(nLastSep);
+    std::unique_ptr<ITool> pWin = registry.create("ShapeMatch");
+    ParamSet psWin = ps;
+    psWin.set("refImage", strWinVariant);
+    REQUIRE_MESSAGE(pWin->applyParams(psWin, &strErr), strErr.toStdString());
+    CHECK(readModelJsonFile(strJson).value(QStringLiteral("trainedAt")).toString() == strTrainedAt);   // 仍然没重训
+    CHECK(QFileInfo(strJson).lastModified() == tJsonWritten);
+    CHECK(pWin->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+#endif
+}

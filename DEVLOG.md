@@ -2,6 +2,13 @@
 
 ## [2026-09-09]
 
+### 06:36 - 形状匹配路径等价用例
+
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 新增/注释
+- **修改内容**: `275bf5e`（C1/C2 修复轮 1）复审的两条可选项，一并收口。**① `normalizePathKey` 补边界注释**：写明它**只做字符串归一**——不解析符号链接/junction、不还原 8.3 短名（`PROGRA~1`）、不还原 `subst` 虚拟盘符、也不把 UNC（`\\srv\share\x`）与映射盘符（`Z:\x`）认成同一个；这几种写法确实指同一个文件却会拿到**两把**锁、参考图比较也会判成「换了参考图」。可接受的理由一并写下：并发的两条线程（工位线程与本地执行器）读的是**同一个节点的同一份参数**，路径串逐字相同，产生不出这种分裂；真要收口得走 `QFileInfo::canonicalFilePath()`，每次打盘、文件不存在时还返回空串，代价压在每次 `applyParams` 上不值。**② 参考图闸的对偶用例**（`TestShapeMatch.cpp` 新增 1 条，是「换了图必须重训」那条的另一半）：`ref1.png` 训练后，新实例分别用 `dir/./ref1.png` 与（仅 Windows）**反斜杠 + 目录名全大写**两种等价写法 → `applyParams` 必须**不重训**、`run()` 照常 found。判据取「盘上那份摘要动没动」而不是返回值（重训成功也返 true）：`trainedAt` 不变 **且** `model.json` 落盘时间不变。**RED 实测**（临时把 `normalizePathKey` 摘成原样返回）：两个变体都真重训了，但 `trainedAt` 因为落在**同一秒**里一字未变、断言照样绿——抓住它的只有落盘时间那条，故 mtime 断言不是冗余而是主判据，这一点已写进用例注释。**闸门**：`TestShapeMatch.cpp` **12 passed / 0 failed**（280 断言，本轮 +1 用例）；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均零警告零错误；全量 **253 passed / 0 failed / 1 skipped**（3776 断言）
+- **关联功能**: 形状匹配算子 —— 参考图闸的路径等价性、锁键归一化的边界说明
+
 ### 06:35 - U1-d 收尾与验收记录
 
 - **修改文件**: `src/tests/TestLocalRunHint.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/README.md`, `src/07适配层/README.md`, `docs/验收记录-U1d.md`（新增）, `docs/images/u1d-runwindow-node-setup-button.png`（新增）, `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`, `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`, `HANDOFF.md`

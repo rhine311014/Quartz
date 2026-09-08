@@ -154,6 +154,12 @@ bool commitAssets(const QStringList& lstFinal, QString* pFailedPath, bool* pJson
 //   · `a\x` 与 `a/x` —— Windows 的反斜杠，cleanPath 一并统一成 '/'（recipe 里手写的路径两种都有）
 //   · `A/X.gshm` 与 `a/x.gshm` —— NTFS 大小写不敏感，是同一个文件；类 Unix 文件系统则大小写敏感，绝不能压平
 // loadModel 比对参考图路径用的也是这一个函数（同一张图换个写法不该被判成「换了参考图」而白重训一次）
+// 20260909 ZJH 修复轮 2（边界，务必知道它**不做**什么）：这里只做纯字符串意义上的归一，**不**解析符号链接/junction、
+// 不还原 8.3 短名（`PROGRA~1` vs `Program Files`）、不还原 `subst` 出来的虚拟盘符、也不把 UNC（`\\srv\share\x`）
+// 与映射盘符（`Z:\x`）认成同一个。这几种写法指的确实是同一个文件，却会拿到**两把**不同的锁、参考图比较也会判成
+// 「换了参考图」。可接受的理由：并发的两条线程（工位线程与本地执行器）读的是**同一个节点的同一份参数**，
+// 路径串逐字相同，压根产生不出这种分裂；真要收口得走 QFileInfo::canonicalFilePath()，它每次都打一次盘（还会在
+// 文件不存在时返回空串），代价压在每一次 applyParams 上，不值
 QString normalizePathKey(const QString& strPath) {
     const QString strClean = QDir::cleanPath(strPath);   // 归一 `.`/`..`/重复分隔符，并把 '\\' 统一成 '/'
 #ifdef Q_OS_WIN
