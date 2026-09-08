@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 22:16 - SM 后续波 W2 门槛定值与重跑
+- **修改文件**: `src/10应用/评测/EvalReport.h`, `EvalReport.cpp`, `EvalRunner.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestEvalCore.cpp`, `src/tests/TestShapeMatch.cpp`, `evals/shapematch/halcon_sets.json`, `docs/验收记录-SM.md`, `README.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `HANDOFF.md`
+- **修改类型**: 重构/新增/文档
+- **修改内容**: W2-0 收 W1 评审的 1 Important + 4 Minor：「通用不劣于经典」的三条比较抽成 `EvalReport::compareToClassic` 纯函数并补 5 组边界用例（差 1 个样本恰好放行 / 差 2 个必报 / 负样本为 0 跳过 / 3σ 非有限跳过 / 3σ 恰在 ×1.05+0.01 上放行、超一个 ULP 必报）；每轮 reseed 的基准种子改用本用例的 `seed`（与 `mt19937` 同源）；算子「错配不可见」注释改成分路径的准确说法、提交失败文案按 `QFile::remove` 实际结果分叉（删不掉改「无法删除…请手动删除」）、`Q_ASSERT` 钉住 json 排提交顺序最后。W2-1/2/3 把 §5.5 的较宽门槛提案写进配置（逐用例 `gates` + 全局兜底 + `seedRounds: 3` + `metal-parts` 的 `compareToClassic:false`），3 轮种子重跑两次（161.4 s / 157.2 s，退出码都是 2，去掉耗时列逐字节相同），验收记录 §1/§2/§3.6/§5/§7 与 README/spec/HANDOFF 同步
+- **关联功能**: 形状匹配评测 `--eval` / 模型资产提交
+
 ### 21:51 - 修应用到运行覆盖参数
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h`, `FlowCanvasModel.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestFlowCanvasModel.cpp`
 - **修改类型**: 修复

@@ -115,5 +115,15 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
   3. ✅ 算子 `train()` catch 分支清理三份 `.tmp`；`tmpPathOf`/`commitTmpFile` 的「原子」措辞已订正；三份资产非事务提交显式列为已知限制（§7.1 保留）。
   4. ✅ 经典评测引擎补与通用侧 `validate` 对等的钳制（minScore/greediness/maxOverlap/numMatches）与 polarity 枚举校验；「HALCON 按分数降序返回」措辞已改。
   5. 终审 FIX-LATER（**去掉本波修掉的三条**，其余仍在 §7.1）：T3-3 显式 `.shm` 的 modelFile 永不收敛；clip_region 无 RAII 守卫；`license_cti.dat` 字样；`regionVertexCount` 注释；stem 规则第三份拷贝；EditorWindow.h 经 RegionEditSession.h 把 HalconCpp.h 带进 main.cpp；「完成」触发两次重训；paramDigest 无人读 + maskFile 缺一致性兜底；M8 四条小疵；出错 find 与真未命中不可区分（耗时记 0）；**三份资产非事务提交**；训练失败丢弃已完成用例；clutter 路径与无条件门槛分支无用例覆盖；门槛按用例下放。
-- **需要用户决定**：① `gates` 取值（§5.5 两套提案）与是否接受两条未过项；② P2 人工验收 18 条（§6）——界面在 QCoreApplication 测试主机下无法构造，目前零证据；③ 是否推送 main（本地领先 origin，含 U1-c 与 SM 全部）；④ 是否再开一波做 §7.1/§7.2 里的后续项（尤其「换多个种子跑 N 轮」与「gates 下放到逐用例」）。
-- **下次会话**：先看 `docs/验收记录-SM.md` §5.5/§6 与本节「需要用户决定」。收尾微轮的评审已 Approved（0 Important，唯一 Minor 是本节此前把 C2 记成未提交，已订正）。若再开修复波，按 §7.1/§7.2 逐条派单（评审包按路径限定；提交一律 `git commit -- <路径>`；同一文件里有对方未提交改动时用 `git diff -U0` 摘 hunk + `git apply --cached` 的办法只提交自己的部分）。
+- ~~**需要用户决定**：① `gates` 取值…④ 是否再开一波做 §7.1/§7.2 里的后续项~~ —— **用户 20:57 批「全做」，①④ 已按此执行**（裁定见 `docs/验收记录-SM.md` §3.6）：
+  - **① `gates` 取值**：取 §5.5 两套提案里**较宽**的那套——逐用例 gates 用（b）表的推出值写进 `cases[].gates`，全局 gates 用（a）那套「各用例最宽」的值兜底；另加 `synthetic.seedRounds: 3`（合成样本 280 → 840）与 `metal-parts` 的 `compareToClassic: false`。**这批数值由控制端按「全做」的授权定值，不是用户逐条点过的，事后改只需动 `evals/shapematch/halcon_sets.json`，不涉及代码。**
+  - **④ 后续项**：开了 W1（代码四项）+ W2（W2-0 收 W1 评审的 1I+4M、W2-1 定门槛、W2-2 重跑、W2-3 记录）两波，见下面「后续波」一节。
+  - **② P2 人工验收 18 条**：不在本两波范围，由并行的 W3 会话处理（`docs/images/sm-accept-*.png`）。
+  - **③ 是否推送**：仍**未做**，由控制端在全部完成后按用户要求执行。
+- **后续波 W1/W2（2026-09-08 21:0x–22:xx）——已完成**：
+  - 代码提交 `c4c9641`（门槛下放逐用例 + `compareToClassic` + `seedRounds` + 出错 `find` 耗时剔除，CSV 22 列）、`aead740`（三份资产事务提交）、**`28543ef`**（W2-0：「不劣于经典」抽成 `EvalReport::compareToClassic` 纯函数 + 5 组边界用例；每轮 reseed 改用本用例 `seed`；算子注释与「无法删除 json」文案订正 + `Q_ASSERT`）；配置与文档提交见本次。
+  - **全量用例 237 passed / 0 failed（3530 断言，1 skipped），不排除任何文件**（`TestImageSource` 已不再挂死）。
+  - **3 轮种子重跑两次**：161.4 s / 157.2 s，**退出码都是 2**，两条未过**逐字相同**：`board: 检出率 46.56% 低于门槛 54.00%`（配置门槛第一次生效，红在「门槛按 1 轮定、跑的是 3 轮」的口径断层上——两条引擎检出率相同，经典基线一样红）、`printer_chip: 通用检出率 0.4400 低于经典 0.4640 超出 1 个样本的容差 0.0080`（真差距，净差 3 个样本，样本量翻 2.8 倍后既没扩大也没抹平）。**未调参凑绿、也未调门槛凑绿。** 可复现性：`summary.json` / `summary.md` / 抽比的 2 份 CSV 去掉墙钟耗时列后逐字节相同。
+  - **`metal-parts` 那条 3σ 本波不再报**——不是差距消失（仍 0.182 vs 0.070），是按 Ruling W1-1 用 `compareToClassic: false` 退出比较（`maxDeformation` 经典 API 原理上没有）。
+- **仍需用户定的**：① `board` 的 `detectRateMin=0.54` 是按 3 轮实测重定（≈0.44）还是当成待查的算法问题；② `printer_chip` 那 3 个样本的差距是接受还是深挖（钉死三个对比度参数再跑一次）；③ `crosses` 生产上是否强制配 `timeoutMs`（本波 P95 涨到 13.2–13.7 s，两条引擎都是）；④ 是否推送 main。
+- **下次会话**：先看 `docs/验收记录-SM.md` §3.6（两条新裁定）、§5.5（已采用的门槛 + `board` 的口径断层警示框）、§5.3.1（五）（3 轮改变了哪些数字）与 §6（人工验收）。W2-0 的复审由控制端在本波之后派发。若再开修复波，按 §7.1/§7.2 逐条派单（评审包按路径限定；提交一律 `git commit -- <路径>`；同一文件里有对方未提交改动时用 `git diff -U0` 摘 hunk + `git apply --cached` 的办法只提交自己的部分）。

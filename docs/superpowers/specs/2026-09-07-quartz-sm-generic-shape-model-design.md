@@ -280,9 +280,14 @@
 
 ### 7.3 输出
 
-- `<outputDir>/<case>-<engine>.csv`：每图一行（`image, kind, truthRow, truthCol, truthAngle, truthScale, row, col, angle, scaleRow, scaleCol, score, clutterScore, count, found, timeMs, errPos, errAngle, errScale`）。
-- `<outputDir>/summary.md` + `summary.json`：每 case×engine：检出率、误检率、位置误差 mean/3σ/max、角度误差 mean/3σ/max、尺度误差、耗时 mean/P95；末尾门槛核对表（通过/未过）。
+- `<outputDir>/<case>-<engine>.csv`：每图一行（`case, engine, image, kind, truthRow, truthCol, truthAngle, truthScale, row, col, angle, scaleRow, scaleCol, score, clutterScore, count, found, timeMs, errPos, errAngle, errScale, error`）。
+- `<outputDir>/summary.md` + `summary.json`：每 case×engine：检出率、误检率、位置误差 mean/3σ/max、角度误差 mean/3σ/max、尺度误差、耗时 mean/P95、出错行数；末尾门槛核对表（通过/未过）。
 - 门槛来源：**首次基线跑完后由用户裁定**（台账记 Ruling），spec 里的示例数只是占位；「通用引擎每项指标不劣于经典引擎」是无条件门槛。
+
+> **执行期勘误（20260908 ZJH，SM 后续波 W2-0）**：上面三条按实现与 README 订正——
+> ① CSV 列表原缺首两列 `case, engine` 与末列 `error`（`error` = 这一次 `find` 本身是否报错，0/1；实际共 **22 列**，`csvHeader()` 为准）。`error=1` 的行**不进** `timeMean`/`timeP95` 的统计（出错那一次的耗时是异常路径提前返回的时间），被剔的行数在汇总里单列一项「出错」（`summary.json` 的 `errors`）。
+> ② 「通用不劣于经典」不再是**无条件**的严格比较，现行规则是：三条判据各带一个容差——检出率 `generic ≥ classic − 1/正样本数`、误检率 `generic ≤ classic + 1/负样本数`（负样本为 0 时这一条不比）、位置 3σ `generic ≤ classic × 1.05 + 0.01`（两侧都是有限数时才比）；且用例可写 `compareToClassic: false` 整条退出比较（给参数刻意不对等的用例，两条引擎照跑照出表）。前两条的「1 个样本」容差是实测定下的（裁定 W1-1，见 `docs/验收记录-SM.md` §3.6），判据实现在 `EvalReport::compareToClassic`。
+> ③ `gates` 已从「全局一套」下放到**逐用例**（`cases[].gates`，写了就整段覆盖全局），并新增 `synthetic.seedRounds` 加大样本量。三者的完整语义以 README 的 `--eval` 一节为准。
 
 ### 7.4 图集
 
