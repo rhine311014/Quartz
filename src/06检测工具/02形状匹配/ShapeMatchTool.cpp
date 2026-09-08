@@ -14,6 +14,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>      // 20260909 ZJH U1-d 终审 C1：assetStem → 互斥量的登记表
+#include <memory>   // 20260909 ZJH U1-d 终审 C1：登记表存 shared_ptr<std::mutex>，取出后锁对象一定还活着
+#include <mutex>    // 20260909 ZJH U1-d 终审 C1：train()/loadModel() 按 assetStem 互斥读写三份模型资产
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -131,11 +134,76 @@ bool commitAssets(const QStringList& lstFinal, QString* pFailedPath, bool* pJson
     }
     return true;
 }
+// 20260909 ZJH U1-d 终审 C1（并发写同一组模型资产）：新场景是**节点设置窗口点「训练」**把 refImage/trainRequest 推给
+// 工位线程（Solution::setParam → applyPendingParams → applyParams → train()），而**本地执行器**（LocalFlowRunner 的
+// 工作线程）此刻正好对同一个节点 instantiate + applyParams，也会走进 train()/loadModel()——两条线程、两个
+// ShapeMatchTool 实例、同一个 assetStem()。撞车的后果有两种，都是静默的：
+//   · 两边同时 WriteShapeModel 到同一个 <stem>.tmp.gshm、同时 commitTmpFile（remove 旧 + rename .tmp）；一方 rename
+//     失败 → commitAssets 的失败分支把正式 .model.json 删掉 → 工位下一轮 loadModel 读不到 → ConfigError「未训练」
+//   · A 训练中途抛异常，catch 里的 dropTmpFiles 把 B 刚写好、还没提交的 .tmp 一并删掉 → B 的提交必然失败
+// 危险**全部在文件系统这一层**：HShapeModel 对象是各实例私有的，HALCON 算子本身线程安全（两条线程写的是不同的
+// HShapeModel、只是落到同一批文件），所以一把管住文件读写的锁就够了，绝不能把锁扩到 FindGenericShapeModel——
+// 那是每帧都跑的查找，锁在那儿等于把两个工位串成一条流水线。
+// 按 assetStem 而不是全局一把锁：不同节点/不同产品的模型文件互不相干，全局锁会让 A 工位的训练平白等 B 工位训完，
+// 而按 stem 分锁恰好覆盖「同一批文件」这个真正的共享资源。登记表本身用 s_mtxRegistry 保护；返回 shared_ptr 而不是
+// 裸指针/引用，将来若要清理长期不用的表项，已经取到锁对象的线程仍然握着一份有效所有权，不会踩到悬垂引用
+// （当前实现只增不删：表项数量等于进程里出现过的模型路径数，有界，不值得为回收再引入一轮生命周期问题）
+std::mutex s_mtxRegistry;
+std::map<QString, std::shared_ptr<std::mutex>> s_mapStemLocks;
+std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
+    const std::lock_guard<std::mutex> guard(s_mtxRegistry);   // 只保护登记表的查找/插入，不是资产锁本身
+    std::shared_ptr<std::mutex>& pLock = s_mapStemLocks[strStem];   // 不存在则默认构造一个空 shared_ptr
+    if (!pLock) pLock = std::make_shared<std::mutex>();             // 首次见到这个 stem：建它的锁
+    return pLock;   // 调用方拿去 lock_guard；引用计数保证表项即便被别人清掉，这把锁也还活着
+}
 // 20260907 ZJH 原点十字：两条 12 px 折线
 QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColor color) {
     abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
     abi::OverlayItem v; v.kind = abi::OverlayKind::Polyline; v.color = color; v.pts = {QPointF(dCol, dRow - 6), QPointF(dCol, dRow + 6)};
     return {h, v};
+}
+// 20260909 ZJH U1-d 终审 C2（新实例首次验证读到旧模型）：**建模输入的规范化 JSON**——它是 <stem>.model.json 里
+// paramDigest 的原像，也是 loadModel 判「盘上这份模型是不是按当前这组参数训的」的唯一依据。
+// 键集与 `ShapeMatchParams::modelBuildInputsDiffer`（ShapeMatchParams.cpp）比较的那一组**逐个对齐**，已核对无遗漏：
+// ROI 四角 / maskFile / clutterFile / scaleMode 与六个缩放范围 / numLevels / contrast / contrastLow / minContrast /
+// polarity / maxDeformation / originRow / originCol / clutterContrast / maxClutter。两者是同一条不变量的两半——
+// 那个函数管「参数变了要不要作废**内存里**的模型」，这份摘要管「**盘上**那份能不能复用」，任何一处漏一个键，
+// 都会留下一条静默复用旧模型的路。以后加建模期参数，两处必须同时加。
+// 只收建模期键：refImage/modelFile 是**模型来源**（由 modelSourceDiffers 管），minScore/angleStart/greediness 这些
+// 查找期键改了根本不需要重训——把它们算进摘要，第二个实例只给 modelFile（refImage 为空）就会被判成不匹配，
+// 「一个实例训、另一个实例直接读盘复用」这条既有能力会当场废掉。
+// 20260909 ZJH 顺带订正了摘要的口径：原先 paramDigest 取的是 `m_params.toJson()` 的 MD5（**整个**参数集），
+// 但全仓库没有一处读它，所以那个口径从来没被验证过；现在它成了判据，必须收窄到建模输入
+QJsonObject buildInputsJson(const ShapeMatchParams& p) {
+    const Rect1 r = p.modelRoi();   // 训练区外接矩形：四个角都进摘要，挪一个像素也算换了模型
+    QJsonObject o;
+    o.insert(QStringLiteral("roi"), QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
+    o.insert(QStringLiteral("maskFile"), p.maskFile());              // 掩模换了 = 训练域换了
+    o.insert(QStringLiteral("clutterFile"), p.clutterFile());        // 负区域换了 = 模型带的 clutter 换了
+    o.insert(QStringLiteral("scaleMode"), p.scaleMode());            // 以下六个缩放范围只在对应模式下生效，但一律入摘要（与 modelBuildInputsDiffer 同口径）
+    o.insert(QStringLiteral("isoScaleMin"), p.isoScaleMin());
+    o.insert(QStringLiteral("isoScaleMax"), p.isoScaleMax());
+    o.insert(QStringLiteral("scaleRowMin"), p.scaleRowMin());
+    o.insert(QStringLiteral("scaleRowMax"), p.scaleRowMax());
+    o.insert(QStringLiteral("scaleColMin"), p.scaleColMin());
+    o.insert(QStringLiteral("scaleColMax"), p.scaleColMax());
+    o.insert(QStringLiteral("numLevels"), p.numLevels());            // 训练期参数（Global 13）：金字塔层数
+    o.insert(QStringLiteral("contrast"), p.contrast());              // = contrast_high
+    o.insert(QStringLiteral("contrastLow"), p.contrastLow());
+    o.insert(QStringLiteral("minContrast"), p.minContrast());
+    o.insert(QStringLiteral("polarity"), p.polarity());              // → metric
+    o.insert(QStringLiteral("maxDeformation"), p.maxDeformation());
+    o.insert(QStringLiteral("originRow"), p.originRow());            // 原点偏移进摘要：它决定 base 的参考原点
+    o.insert(QStringLiteral("originCol"), p.originCol());
+    o.insert(QStringLiteral("clutterContrast"), p.clutterContrast());
+    o.insert(QStringLiteral("maxClutter"), p.maxClutter());
+    return o;
+}
+// 20260909 ZJH U1-d 终审 C2：上面那份 JSON 的 MD5，写进 .model.json 的 paramDigest、读回来逐字比较。
+// QJsonDocument 序列化时键名按字典序输出，同一组参数在任何机器、任何插入顺序下都得到同一串十六进制；
+// 用 MD5 不是为了抗攻击（这不是安全边界，只是「同不同」的指纹），是为了短到能直接躺在摘要文件里给人看
+QString buildDigest(const ShapeMatchParams& p) {
+    return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(buildInputsJson(p)).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex());
 }
 }
 QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
@@ -218,8 +286,9 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
     o.insert(QStringLiteral("minContrast"), m_model.GetGenericShapeModelParam(HalconCpp::HTuple("min_contrast"))[0].D());
     o.insert(QStringLiteral("numLevels"), static_cast<qint64>(m_model.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L()));
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
-    QJsonObject build; m_params.toJson(build);
-    o.insert(QStringLiteral("paramDigest"), QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(build).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex()));
+    // 20260909 ZJH U1-d 终审 C2：摘要改由 buildDigest 统一算（原先在这里内联 m_params.toJson 的 MD5）。写侧与读侧
+    // （loadModel）必须用同一个函数，否则两边口径一偏，盘上所有模型都会被判成不匹配、每次加载都强制重训
+    o.insert(QStringLiteral("paramDigest"), buildDigest(m_params));
     // 20260908 ZJH 终审 I2：写 <path>.tmp 而不是直接写目标——失败文案里仍然点名**正式路径**（用户关心的是那个文件，
     // 不是内部的临时名），所以下面三处消息统一用 strFinal 而不是 f.fileName()
     // 20260908 ZJH SM 后续波 W1-3：本函数只负责**写 .tmp**，改名交给 train() 里的 commitAssets 与另外两份一起做
@@ -235,18 +304,31 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
     f.close();   // 20260908 ZJH 必须先关掉句柄再改名：Windows 上文件被本进程打开着 rename 会失败（改名在 commitAssets 里做）
     return true;
 }
-bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const {
+// 20260909 ZJH U1-d 终审 C2：多一个出参 pDigest —— 摘要文件里记的 paramDigest（建模输入的 MD5），由调用方
+// （loadModel）与当前参数现算的 buildDigest 比对。**缺这个键时返回空串而不是报错**：老资产（本次修复之前训的）
+// 里根本没有这个键，或者有也是按旧口径（整个参数集）算的，两种都无从证明模型与当前参数配套，一律交给 loadModel
+// 按「不匹配」处理。文件本身的缺键校验（重心）保持原样不动
+bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pErr) const {
     QFile f(modelJsonPath());
     if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("训练摘要不存在：%1").arg(f.fileName()); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) { if (pErr) *pErr = QStringLiteral("训练摘要缺重心：%1").arg(f.fileName()); return false; }
     *pCentRow = o.value(QStringLiteral("domainCentroidRow")).toDouble();
     *pCentCol = o.value(QStringLiteral("domainCentroidCol")).toDouble();
+    if (pDigest) *pDigest = o.value(QStringLiteral("paramDigest")).toString();   // 键不在 = 空串 = 视为不匹配
     return true;
 }
 bool ShapeMatchTool::train(QString* pErr) {
     const QString strRef = abi::resolveRecipePath(m_params.refImage());
     if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    // 20260909 ZJH U1-d 终审 C1：整段训练按 assetStem 持锁（理由见 assetLockFor 上方）。锁声明在 try **之外**，
+    // 是因为失败清理有一半在 catch 里——`dropTmpFiles` 删的是同一批 <stem>.tmp.*，而 C++ 先栈展开、再进 handler：
+    // 锁若声明在 try 内部，抛异常时它已经放掉了，catch 里的清理就成了裸奔，正好是「A 的 catch 删掉 B 刚写的 .tmp」
+    // 那条撞法。代价是连 TrainGenericShapeModel 的计算时间也一并串行化——同一个 stem 上本来就只该有一次训练在跑，
+    // 而且训练只在点「训练」/建模输入变化时发生（不是每帧），这个代价买的是「资产文件永远自洽」，划算。
+    // 锁不可重入：train() 与 loadModel() 互不调用（applyParams 是在锁外**依次**调它们的），不会自锁
+    const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
+    const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
     try {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toStdString().c_str());
@@ -358,10 +440,31 @@ bool ShapeMatchTool::train(QString* pErr) {
 bool ShapeMatchTool::loadModel(QString* pErr) {
     if (isLegacyModelFile()) return false;   // 裁定 R1：旧 .shm 不读
     const QString strModel = modelPath();
+    // 20260909 ZJH U1-d 终审 C1：读侧同样按 assetStem 持锁——与写侧（train 的 commitAssets）抢的是同一批文件。
+    // 不加锁时，另一条线程的 commitTmpFile 正走在 remove(旧) 与 rename(.tmp) 之间，这里的 exists() 会看到
+    // 「文件不存在」、或者 ReadShapeModel 打开到一半文件被换掉。锁从 exists() 一直罩到 ReadShapeModel 之后，
+    // 之后的 GetShapeModelContours/applySearchParams 全在内存里做，顺手一起罩着也只是几微秒，换来一段直白的代码
+    const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
+    const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
     if (strModel.isEmpty() || !QFile::exists(strModel)) return false;
     try {
         double dCentRow = 0, dCentCol = 0;
-        if (!readModelJson(&dCentRow, &dCentCol, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
+        QString strDigest;   // 摘要文件里记的建模输入 MD5；缺键时是空串
+        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
+        // 20260909 ZJH U1-d 终审 C2：**盘上这份模型是不是按当前这组建模参数训的**——不是就不认。
+        // 起因：applyParams 里 bTrainRequested/bSourceChanged/bBuildInputsChanged 都带 `m_bParamsEverSet &&`，
+        // 新实例的首次调用三者恒为 false，于是只走 loadModel()。本地执行器每次没有缓存实例时都是这条路：
+        // 用户在设置窗口改了建模参数、还没来得及训练，执行器就拿盘上按**旧参数**训的模型跑完并提示「全部正常」——
+        // 找得到、分数正常、一条错都不报，而那次训练其实根本没发生。这里逐字比对摘要，对不上就作废模型：
+        // applyParams 现有流程会接着走「有参考图就当场重训 / 没有就让 run() 报 ConfigError」，与 C1 那条裁定同款。
+        // 空串（老资产没有 paramDigest 键、或按旧口径算的）一样按不匹配处理：无从证明配套，宁可要求重训
+        if (strDigest != buildDigest(m_params)) {
+            m_bHasModel = false;
+            const QString strWhy = QStringLiteral("磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
+            m_strNoModelReason = QStringLiteral("未训练：%1").arg(strWhy);   // applyParams 那条路径会用同样的前缀改写一遍，内容一致
+            if (pErr) *pErr = strWhy;
+            return false;
+        }
         m_model.ReadShapeModel(strModel.toStdString().c_str());
         // 20260907 ZJH 修复轮 1（Minor）：m_bClutter 是「这份模型训练时是否带了负区域」的事实位，应该问模型本身（use_clutter），
         // 不能只从当前 clutterFile 是否非空推断——旧写法在 clutterFile 为空但模型其实带了负区域时会把 m_bClutter 错记成 false，

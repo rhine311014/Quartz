@@ -12,11 +12,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>   // 20260909 ZJH U1-d 终审 C1/C2：新用例要读回 <stem>.model.json 核对摘要与重心
 #include <QJsonObject>
 #include <QUuid>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
+#include <thread>          // 20260909 ZJH U1-d 终审 C1：两个工具实例在两个线程里并发训练同一组资产
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -507,4 +509,137 @@ TEST_CASE("形状匹配: 三份资产事务提交——提交失败保留已改�
     CHECK(strErr.contains(QStringLiteral("无法删除")));              // 不能再说「已删除」——那是一句假话
     CHECK(strErr.contains(QStringLiteral("model.model.json")));      // 点名要用户手动删的是哪一份
     CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());   // .tmp 仍然清干净
+}
+namespace {
+// 20260909 ZJH U1-d 终审 C1/C2 共用：把 <stem>.model.json 整个读回来。读不到（文件不在/不是合法 JSON）返回空对象，
+// 由调用处的断言点名——两条新用例都要反复检查这份"训练摘要"，写成一个函数免得每处重复六行 QFile/QJsonDocument
+QJsonObject readModelJsonFile(const QString& strJson) {
+    QFile f(strJson);                                       // 读侧的"门"：它在，才认为盘上那套资产是训练好的
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject();  // 打不开 = 没训练成 / 被失败提交删掉了
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();   // 半份文件 fromJson 会返回空对象
+    f.close();                                              // 立刻关掉句柄：Windows 上占着文件会让下一轮训练的改名失败
+    return o;
+}
+// 20260909 ZJH U1-d 终审 C2：摘要串（建模输入的 MD5）。缺键时返回空串，调用处按"视为不匹配"断言
+QString digestOf(const QString& strJson) { return readModelJsonFile(strJson).value(QStringLiteral("paramDigest")).toString(); }
+}
+// 20260909 ZJH U1-d 终审 C1 回归：**同一组资产被两个线程同时写**。新场景是节点设置窗口点「训练」把 refImage/trainRequest
+// 推给工位线程（applyPendingParams → applyParams → train()），而本地执行器（LocalFlowRunner 的工作线程）此刻正好对同一个
+// 节点 instantiate + applyParams，也会走进 train()/loadModel()——两条线程、两个 ShapeMatchTool 实例、同一个 assetStem()。
+// 旧实现下两边会同时 WriteShapeModel 到同一个 <stem>.tmp.gshm、同时 commitTmpFile（remove 旧 + rename .tmp）：
+//   · 一方 rename 失败 → commitAssets 的失败分支把正式 .model.json 删掉 → 工位下一轮 loadModel 读不到 → ConfigError「未训练」
+//   · 或者 A 训练中途抛异常，catch 里的 dropTmpFiles 把 B 刚写好、还没提交的 .tmp 一起删掉 → B 的提交必然失败
+// 本用例重复 5 轮拉高撞车概率（单轮很可能侥幸不撞，这是竞态用例的常态）；每轮钉死四件事：两边 applyParams 都成功、
+// 没有 .tmp 残留、正式 model.json 还在且解析得出摘要与重心、最后两个实例都能用各自内存里的模型找到目标
+TEST_CASE("形状匹配: 两实例并发训练同一组资产——都成功、无 .tmp 残留、model.json 完好、两边都能找到") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pA = loadShapeMatch(registry);
+    REQUIRE(pA);
+    std::unique_ptr<ITool> pB = registry.create("ShapeMatch");   // 第二个实例：与 A 同类不同对象，模型各自在内存里
+    REQUIRE(pB);
+    const QString strDir = tempDir("race");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
+    const QString strJson = strDir + QStringLiteral("/model.model.json");
+    for (int nRound = 1; nRound <= 5; ++nRound) {   // 5 轮：竞态用例靠重复次数换命中率，单轮绿说明不了问题
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelFile", strModel);              // 两边同一个 modelFile ⇒ 同一个 assetStem ⇒ 同一组资产路径
+        ps.set("modelRoi", roi(60, 60, 140, 160));
+        ps.set("minScore", 0.5);
+        ps.set("trainRequest", nRound);             // 每轮递增：applyParams 走 bTrainRequested 分支，强制两边都真训练
+        // 20260909 ZJH 线程体里**不打 doctest 断言**：REQUIRE 靠抛异常实现，异常逃出 std::thread 的线程体会直接
+        // std::terminate，整个测试进程当场没了（还看不出是哪条断言）。只把返回值与错误文案记进局部变量，join
+        // 回到主线程再统一断言。ps 两边只读不写，QVariantMap 的隐式共享是原子引用计数，并发拷贝是安全的
+        bool bOkA = false, bOkB = false;
+        QString strErrA, strErrB;
+        std::thread thA([&] { bOkA = pA->applyParams(ps, &strErrA); });
+        std::thread thB([&] { bOkB = pB->applyParams(ps, &strErrB); });
+        thA.join();
+        thB.join();
+        CHECK_MESSAGE(bOkA, strErrA.toStdString());   // 谁失败就把它的原文打出来（多半是「提交模型资产失败」）
+        CHECK_MESSAGE(bOkB, strErrB.toStdString());
+        CHECK(QDir(strDir).entryList({QStringLiteral("*.tmp.*")}, QDir::Files).isEmpty());   // 谁都不许留下孤儿 .tmp
+        const QJsonObject o = readModelJsonFile(strJson);
+        CHECK_FALSE(o.isEmpty());                                              // 正式 json 还在（没被失败分支删掉）
+        CHECK(o.contains(QStringLiteral("domainCentroidRow")));                // 且是完整的一份，不是半截文件
+        CHECK_FALSE(o.value(QStringLiteral("paramDigest")).toString().isEmpty());
+    }
+    // 20260909 ZJH 并发之后两个实例都该持有一份能用的模型（各自内存里的 m_model，与盘上无关）：同一张图上都要找得到
+    Rig rig(moved(synthPart(), 20.0, 15.0, 10.0));
+    CHECK(pA->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(pB->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+}
+// 20260909 ZJH U1-d 终审 C2 回归：**新实例首次验证读到的必须是按当前建模参数训的模型**。applyParams 里
+// bTrainRequested/bSourceChanged/bBuildInputsChanged 都带 m_bParamsEverSet &&，首次调用三者全为 false，于是新实例
+// 只走 loadModel()——本地执行器恰好没有缓存实例时，读到的就是盘上按**另一组建模参数**训的旧模型，跑完还提示
+// 「全部正常」，而用户以为的那次训练根本没发生。修法是让 loadModel 比对 <stem>.model.json 里的 paramDigest
+// （建模输入的 MD5，键集与 ShapeMatchParams::modelBuildInputsDiffer 一致）：对不上就不认这份模型
+TEST_CASE("形状匹配: 盘上模型按另一组建模参数训练——摘要不匹配拒绝复用，重训后摘要更新、缺摘要键同样拒绝") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("digest");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
+    const QString strJson = strDir + QStringLiteral("/model.model.json");
+    // 参数集 P1：建模键全用缺省（contrast = 0 = auto）
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.5);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const QString strDigest1 = digestOf(strJson);
+    CHECK_FALSE(strDigest1.isEmpty());   // 摘要必须真写进去了，后面两条比较才有意义
+    // 20260909 ZJH 实例 B = 本地执行器新建的那个实例：只给 modelFile + 同 ROI（模型来源、区域都对得上），但建模键
+    // contrast 换成 40（参数集 P2），且没有 refImage 可重训。首次 applyParams 三个标志全 false，旧实现会把 P1 训的模型
+    // 原样读回来当好用的；正确行为是摘要对不上 → 不认这份模型 → applyParams 仍返回 true（参数本身合法），run() 报 ConfigError
+    std::unique_ptr<ITool> pB = registry.create("ShapeMatch");
+    ParamSet ps2;
+    ps2.set("modelFile", strModel);
+    ps2.set("modelRoi", roi(60, 60, 140, 160));
+    ps2.set("minScore", 0.5);
+    ps2.set("contrast", 40);
+    REQUIRE_MESSAGE(pB->applyParams(ps2, &strErr), strErr.toStdString());
+    Rig rig(synthPart());
+    CHECK(pB->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("摘要不匹配")));   // 文案要说清是「按另一组建模参数训的」，不是笼统的未训练
+    CHECK_FALSE(rig.b("found"));
+    // 20260909 ZJH 实例 C = 同一组 P2 但带参考图：applyParams 里 loadModel 失败后当场重训，盘上的摘要换成 P2 的
+    std::unique_ptr<ITool> pC = registry.create("ShapeMatch");
+    ParamSet ps3 = ps2;
+    ps3.set("refImage", strRef);
+    REQUIRE_MESSAGE(pC->applyParams(ps3, &strErr), strErr.toStdString());
+    const QString strDigest2 = digestOf(strJson);
+    CHECK_FALSE(strDigest2.isEmpty());
+    CHECK(strDigest2 != strDigest1);   // 建模参数变了，摘要必须跟着变，否则这道闸形同虚设
+    CHECK(pC->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    // 20260909 ZJH 实例 D = P2 + 只给 modelFile：现在摘要对得上，读盘复用是**允许**的（这道闸只拦不匹配的，
+    // 不能把「第二个实例只靠 modelFile 就能用」这条既有能力一起拦掉）
+    std::unique_ptr<ITool> pD = registry.create("ShapeMatch");
+    REQUIRE_MESSAGE(pD->applyParams(ps2, &strErr), strErr.toStdString());
+    CHECK(pD->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    // 20260909 ZJH 缺 paramDigest 键（升级前训的老资产）同样按不匹配处理：无从证明它是按当前参数训的，宁可要求重训
+    QJsonObject oNoDigest = readModelJsonFile(strJson);
+    REQUIRE_FALSE(oNoDigest.isEmpty());
+    oNoDigest.remove(QStringLiteral("paramDigest"));
+    QFile fw(strJson);
+    REQUIRE(fw.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    fw.write(QJsonDocument(oNoDigest).toJson(QJsonDocument::Indented));
+    fw.close();
+    std::unique_ptr<ITool> pE = registry.create("ShapeMatch");
+    REQUIRE_MESSAGE(pE->applyParams(ps2, &strErr), strErr.toStdString());
+    CHECK(pE->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("摘要不匹配")));
 }

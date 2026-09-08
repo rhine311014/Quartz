@@ -7,6 +7,11 @@ namespace quartz::tools {
 // 20260907 ZJH 形状匹配 SM 升级（设计 §3/§5）：HALCON 通用形状模型。模型在 applyParams 里建（唯一允许的重活，一次点击一次），
 // 落盘 <stem>.gshm + <stem>.contours.hobj + <stem>.model.json；训练域 = ROI − 掩模；负区域训练前设置；原点 = 训练域重心 + 偏移。
 // base = hom_mat_2d(实例 1) ∘ Translate(−refRow, −refCol)，refRow/refCol 是**建这份模型时**训练域重心加原点偏移的快照（终审 C1 的契约不变）
+// 20260909 ZJH U1-d 终审 C1/C2（并发与复用的两条契约，实现见 .cpp 的 assetLockFor / buildInputsJson）：
+//   · train() 与 loadModel() 内部按 assetStem 加**进程内**互斥锁，工位线程与本地执行器可以安全地对同一个节点并发
+//     applyParams；run() 的查找路径**不加锁**（每帧都跑，且只读内存里的模型）
+//   · loadModel() 只认摘要（<stem>.model.json 的 paramDigest）与当前建模参数一致的模型；对不上（含老资产缺键）
+//     就作废，交给 applyParams 走「有参考图当场重训 / 没有则 run() 报 ConfigError」
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -33,7 +38,9 @@ private:
     // 20260908 ZJH SM 后续波 W1-3：只把训练摘要写到 `<stem>.model.tmp.json`，**不改名**——三份资产的改名由
     // train() 里的 commitAssets 一起做（写全 → 再提交），中途失败才不会在盘上留下新旧混装的组合
     bool writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const;
-    bool readModelJson(double* pCentRow, double* pCentCol, QString* pErr) const;
+    // 20260909 ZJH U1-d 终审 C2：pDigest 出参回吐摘要里的 paramDigest（建模输入 MD5），loadModel 拿它与当前参数
+    // 现算的 buildDigest 比对，对不上就不复用盘上那份模型。老资产没有这个键时回吐空串（同样按不匹配处理）
+    bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用
