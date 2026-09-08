@@ -146,8 +146,16 @@ private:
     QList<int> m_lstMidSizesBeforeRoi;   // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原（lockEditorUiForSetup 用）
 
     // 20260909 ZJH U1-d Task 4：训练/掩模-负区域会话/检视/ROI 收放的全部状态与逻辑都在控制器里，本窗口只
-    // 转调。m_pSetupView 是 PreviewStrip 的薄适配器（QObject 子对象，随本窗口析构），m_pSetup 持它的引用，
-    // 故声明顺序无关紧要——两者的父对象都是 this，Qt 按插入顺序的逆序销毁，控制器不会在析构里回调视图
+    // 转调。m_pSetupView 是 PreviewStrip 的薄适配器（QObject 子对象），m_pSetup 持它的**引用**，两者的父对象
+    // 都是 this，随本窗口一起销毁。
+    // 20260909 ZJH 修复轮 1（M1，注释订正）：上一版这里写"Qt 按插入顺序的**逆序**销毁"——说反了。
+    // `QObject::~QObject` 遍历 children 列表**正序**逐个 delete（Qt 源码 qobject.cpp 的 deleteChildren），
+    // 也就是**先建的先死**。本窗口里 m_pSetupView 先 new、m_pSetup 后 new，于是**适配器先于控制器被销毁**，
+    // 控制器持有的那个 ISetupView& 在它自己的析构期已经是悬垂引用。
+    // **硬约束（改动本类或 NodeSetupController 时必须守住）**：控制器与适配器的析构函数，以及它们析构期间
+    // 会跑到的任何代码，一律**不得触碰视图**——不调 m_view 的任何方法、不发会被同步转成视图调用的信号。
+    // 现状满足：NodeSetupController 用编译器生成的析构（不收尾会话、不碰 m_view），PreviewStripSetupView
+    // 同样如此。真要在关窗时收干净，走 closeEvent 里的 cancelAll()（那时两者都还活着），不要挪到析构里
     PreviewStripSetupView* m_pSetupView = nullptr;
     NodeSetupController*   m_pSetup     = nullptr;
 

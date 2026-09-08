@@ -74,6 +74,10 @@ public:
     bool        m_bRoiButtons = false;                  // 确定/取消是否可见
     QString     m_strLastInfo;                          // 最近一次 setRegionInfo 的文本
     int         m_nLastBarMode = -1;                    // 最近一次 setRegionBarMode 的模式
+    // 20260909 ZJH 修复轮 1（I1）：假视图要能像真 HalconView 那样"在 endRoiEdit 内部同步回调控制器"，
+    // 故持一个回指针（用例构造完控制器后 setController）。不持所有权，生命期由用例保证（两者都是栈对象）
+    NodeSetupController* m_pCtl = nullptr;
+    QVariantMap m_roiOnAccept;                          // beginRoiEdit 传进来的 roi，「确定」时原样回吐
 
     // 20260909 ZJH 工作图：64×48 的常值灰度图。训练链要把它 WriteImage 成参考图，必须是一张真能落盘的 HALCON 图
     HalconCpp::HImage workingImage() const override {
@@ -88,12 +92,22 @@ public:
     }
     void setEditRegion(const HalconCpp::HRegion&, const QString&) override { m_lstCalls << QStringLiteral("setEditRegion"); }
     void clearEditRegion() override { m_lstCalls << QStringLiteral("clearEditRegion"); }
-    void beginRoiEdit(const QString& strShape, const QVariantMap&) override {
+    void beginRoiEdit(const QString& strShape, const QVariantMap& roi) override {
         m_lstCalls << QStringLiteral("beginRoiEdit(%1)").arg(strShape);
         m_bRoiEditing = true;   // 真 HalconView 成功挂上 drawing object 之后 roiEditing() 就为真，这里同款
+        m_roiOnAccept = roi;    // 「确定」时原样回吐（真视图回吐的是用户拖完手柄的实际参数，形状与键名相同）
     }
+    // 20260909 ZJH 修复轮 1（I1）：次序必须与真 HalconView::endRoiEdit（HalconView.cpp:318/:333 先 emit
+    // roiEdited/roiEditCancelled，:341 才 `m_bRoiEditing = false`）**逐句一致**。原实现当场先清标志再由用例
+    // 手动调控制器，等于让控制器在"已经不在编辑态"的世界里收尾——真 GUI 里直连槽是同步执行的，槽体内
+    // roiEditing() 仍为真。这一处次序反了，就把 C1（finishRoiUi 末尾 `sessionActive()` 恒真、
+    // sessionStateChanged 发出 true、宿主的 I3 出口永不成立）整个掩盖掉
     void endRoiEdit(bool bAccept) override {
         m_lstCalls << QStringLiteral("endRoiEdit(%1)").arg(bAccept ? 1 : 0);
+        if (m_pCtl) {   // 标志仍为真：控制器的收尾逻辑此刻看到的与真 GUI 一致
+            if (bAccept) m_pCtl->onRoiEdited(m_roiOnAccept);
+            else         m_pCtl->onRoiEditCancelled();
+        }
         m_bRoiEditing = false;
     }
     bool roiEditing() const override { return m_bRoiEditing; }
@@ -117,6 +131,8 @@ public:
     }
     bool frozen() const override { return m_bFrozen; }
     void setFreezeEnabled(bool bEnabled) override { m_lstCalls << QStringLiteral("setFreezeEnabled(%1)").arg(bEnabled ? 1 : 0); }
+
+    void setController(NodeSetupController* pCtl) { m_pCtl = pCtl; }   // 用例构造完控制器后接上这根回指
 };
 
 // 20260909 ZJH 方案取构建目录里那份 default.json（含 工位1/形状匹配 这个 ShapeMatch 节点）——手工拼一份方案
@@ -138,6 +154,7 @@ TEST_CASE("NodeSetupController: 训练链落盘、refImage 存相对路径、tra
 
     FakeSetupView view;
     NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
     QStringList lstHints;
     ctl.setHooks(nullptr, nullptr, [&lstHints](const QString& strText, bool) { lstHints << strText; });
     ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
@@ -166,7 +183,12 @@ TEST_CASE("NodeSetupController: 掩模会话新图形→取消的调用序列与
 
     FakeSetupView view;
     NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
     QList<bool> lstLock;
+    // 20260909 ZJH 修复轮 1（C1 回归）：宿主靠 sessionStateChanged 的**收尾那一次**退出本地结果态（Task 3 I3），
+    // 收尾时它必须是 false。记下整条序列，用例末尾断言最后一个值
+    QList<bool> lstSession;
+    QObject::connect(&ctl, &NodeSetupController::sessionStateChanged, &ctl, [&lstSession](bool bActive) { lstSession << bActive; });
     ctl.setHooks([&lstLock](bool bLock) { lstLock << bLock; }, nullptr, nullptr);
     ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
     // 会话必须画在参考图上：先训练一次把 refImage 写出来，否则 beginRegionSession 会走弹框拒绝那一支
@@ -196,6 +218,9 @@ TEST_CASE("NodeSetupController: 掩模会话新图形→取消的调用序列与
     CHECK(view.m_nLastBarMode == SetupRegionBar::Hidden);                     // 区域条收回去
     CHECK(view.m_lstCalls.contains(QStringLiteral("setFrozen(0)")));          // 本流程加的冻结还回去
     CHECK(lstLock == QList<bool>({true, false}));                             // 成对：进来 true，收尾 false
+    REQUIRE_FALSE(lstSession.isEmpty());
+    CHECK(lstSession.first() == true);    // 开工时通知宿主"图上交互开始了"
+    CHECK(lstSession.last() == false);    // 收尾时必须是 false——宿主的本地结果态出口就挂在这一次上
 }
 
 TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnApplyRoi 提交；会话期不走这条路") {
@@ -205,6 +230,9 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
 
     FakeSetupView view;
     NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    QList<bool> lstSession;
+    QObject::connect(&ctl, &NodeSetupController::sessionStateChanged, &ctl, [&lstSession](bool bActive) { lstSession << bActive; });
     struct AppliedRoi { QString strStation, strNode, strKey; QVariantMap roi; };
     QVector<AppliedRoi> vecApplied;
     ctl.setHooks(nullptr,
@@ -222,9 +250,9 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     CHECK(view.m_bRoiButtons);            // 确定/取消现身
     CHECK(ctl.sessionActive());           // ROI 编辑也算"进行中"，宿主据此挡住别的按钮
 
-    // 用户点「确定」：真 HalconView 是 endRoiEdit(true) → roiEdited，这里按同样的次序驱动
+    // 20260909 ZJH 修复轮 1（I1）：用户点「确定」= 一次 endRoiEdit(true)，roiEdited 的回调由假视图在**清标志
+    // 之前**同步发出（与 HalconView.cpp:318/:341 同序），用例不再自己补调 ctl.onRoiEdited
     view.endRoiEdit(true);
-    ctl.onRoiEdited(roi);
     REQUIRE(vecApplied.size() == 1);
     CHECK(vecApplied.at(0).strKey == QStringLiteral("modelRoi"));
     CHECK(vecApplied.at(0).strStation == QStringLiteral("工位1"));   // 按**发起时钉住**的工位/节点提交
@@ -233,6 +261,12 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     CHECK_FALSE(view.m_bRoiButtons);      // 收尾：确定/取消收起
     CHECK_FALSE(view.frozen());           // 本流程加的冻结还回去
     CHECK_FALSE(ctl.sessionActive());
+    // 20260909 ZJH 修复轮 1（C1 回归）：收尾这一次必须是 false。真 HalconView 在 emit roiEdited 时
+    // m_bRoiEditing 还没清，控制器若在 finishRoiUi 末尾拿 sessionActive() 当实参，发出去的会是 true，
+    // 宿主 `if (!bActive && m_bLocalResult && !frozen())` 永不成立 → Task 3 的 I3（解冻出口统一）整条回退
+    REQUIRE_FALSE(lstSession.isEmpty());
+    CHECK(lstSession.first() == true);
+    CHECK(lstSession.last() == false);
 
     // 会话期的「确定」是「加入一笔」，绝不能走 fnApplyRoi（那会把一笔候选图形当成 ROI 参数提交进配方）
     QString strErr, strRefPath;
@@ -240,10 +274,10 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     REQUIRE(ctl.beginRegionSession(RegionEditSession::Kind::Mask));
     ctl.onRegionNewShape();
     const int nBefore = vecApplied.size();
-    view.endRoiEdit(true);
-    ctl.onRoiEdited(roi);
+    view.endRoiEdit(true);                        // 假视图在清标志前同步回调 onRoiEdited（同真视图）
     CHECK(vecApplied.size() == nBefore);          // 没有新的参数提交
     CHECK(view.m_strLastInfo.contains(QStringLiteral("已加入")));   // 走的是会话分支：累计笔数
     ctl.onRegionCancel();
     CHECK_FALSE(ctl.sessionActive());
+    CHECK(lstSession.last() == false);            // 区域会话收尾同样必须是 false
 }

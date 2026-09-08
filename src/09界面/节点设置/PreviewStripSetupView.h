@@ -16,8 +16,9 @@ class PreviewStripSetupView : public QObject, public ISetupView {
 public:
     explicit PreviewStripSetupView(PreviewStrip* pStrip, QObject* pParent = nullptr);
 
-    // 20260909 ZJH 工作图 = 预览条当前那一帧的 hoImage；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的
-    // HImage，与原 EditorWindow::trainCurrentNode 里"pFrame 为空就礼貌拒绝"的判据等价
+    // 20260909 ZJH 工作图 = 预览条当前那一帧的图的**深拷贝**（修复轮 1 / I3：不钉相机池块，可跨帧持有，
+    // 契约见 ISetupView.h 与 Frame.h:30-32）；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的 HImage，
+    // 与原 EditorWindow::trainCurrentNode 里"pFrame 为空就礼貌拒绝"的判据一致
     HalconCpp::HImage workingImage() const override;
 
     void beginStaticImage(const HalconCpp::HImage& hoImage) override;

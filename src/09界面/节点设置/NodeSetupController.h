@@ -24,6 +24,10 @@
 #include <QVariantMap>
 #include <functional>
 
+// 20260909 ZJH 修复轮 1（I2）：只前向声明，不 include 任何部件头——本类要能编进"只有 QCoreApplication"的
+// 单元测试进程，`QWidget*` 作为不完整类型在函数指针/std::function 的签名里是合法的（.cpp 里才真正用它）
+class QWidget;
+
 namespace quartz::ui {
 
 class NodeSetupController : public QObject {
@@ -42,11 +46,22 @@ public:
     using ApplyRoiFn = std::function<void(const QString& strStation, const QString& strNode,
                                           const QString& strKey, const QVariantMap& roi)>;
     using HintFn     = std::function<void(const QString& strText, bool bError)>;   // 绑 EditorToolBar::setHint
+    // 20260909 ZJH 修复轮 1（I2）：弹框的父窗口从哪来。本类里九处 QMessageBox 原来一律传 nullptr = 顶层窗口，
+    // 在双屏机器上会跑到另一块屏、任务栏多出一项、还可能被编辑器窗口压在后面——用户看不见却又被模态挡住，
+    // 现象与"卡死"无异。宿主传一个"此刻该给谁当子窗口"的取值器（编辑器给 `isVisible() ? this : nullptr`：
+    // 窗口正在隐去时拿它当父，弹框会跟着一起被藏起来，那一路仍要退回顶层，同
+    // EditorWindow::noticeRebuildPending 的既有处理）。取值器而不是裸指针：可见性是随时会变的运行期事实，
+    // 存一个快照必然过期
+    using ParentWidgetFn = std::function<QWidget*()>;
 
     NodeSetupController(vision::Solution& solution, const vision::ToolRegistry& registry,
                         ISetupView& view, QObject* pParent = nullptr);
 
     void setHooks(LockUiFn fnLock, ApplyRoiFn fnApplyRoi, HintFn fnHint);
+    // 20260909 ZJH 修复轮 1（I2）：单独一个 setter 而不是给 setHooks 加第四参——三个钩子是"控制器要宿主
+    // 替它做的事"，弹框父窗口是"宿主的身份"，两类东西分开设，宿主不需要弹框归属时也不必写一个空的占位实参。
+    // 不设 = 保持原行为（父窗口 nullptr，顶层窗口），单元测试与无宿主场景照常
+    void setParentWidgetFn(ParentWidgetFn fn);
     // 20260909 ZJH 当前作用的工位/节点（编辑器：属性面板此刻显示的那个）。会话进行中换目标会先把进行中的
     // 一切取消（cancelAll）——否则会话按旧节点收尾、界面却已经指着新节点，两边说的不是同一件事
     void setTarget(const QString& strStation, const QString& strNode);
@@ -106,14 +121,16 @@ private:
     void finishRoiUi();            // 上面每一步的逆操作；beginRoiEdit 同步失败那条路径也会走到，必须幂等
     void unfreezeAfterRoi();       // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解
     void hint(const QString& strText, bool bError);   // m_fnHint 的空指针守卫，四条链里到处要写提示区
+    QWidget* dialogParent() const;                    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口，钩子没设就是 nullptr
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
     ISetupView&                 m_view;
 
-    LockUiFn   m_fnLock;
-    ApplyRoiFn m_fnApplyRoi;
-    HintFn     m_fnHint;
+    LockUiFn       m_fnLock;
+    ApplyRoiFn     m_fnApplyRoi;
+    HintFn         m_fnHint;
+    ParentWidgetFn m_fnParentWidget;   // 20260909 ZJH 修复轮 1（I2）：空 = 弹框仍走顶层窗口（原行为）
 
     QString m_strTargetStation;   // 当前作用的工位……
     QString m_strTargetNode;      // …………与节点（原 EditorWindow 里读的是 m_pProps->station()/node()）

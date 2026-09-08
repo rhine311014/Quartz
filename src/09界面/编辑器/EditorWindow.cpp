@@ -226,6 +226,11 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         },
         // 提示区：控制器四条链里的每一句人话都从这里出去
         [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
+    // 20260909 ZJH 修复轮 1（I2）：控制器九处 QMessageBox 的父窗口。取值器每次现问"本窗口此刻可不可见"——
+    // 可见就拿本窗口当父（弹框摆在编辑器上方、跟着它所在的那块屏、任务栏不多一项）；正在隐去时退回
+    // nullptr 让它作为顶层窗口摆到最前面，否则弹框会跟着一起被藏起来、用户看不见却又被模态挡住
+    // （与 EditorWindow::noticeRebuildPending 里 `isVisible() ? this : nullptr` 的既有口径逐字一致）
+    m_pSetup->setParentWidgetFn([this]() -> QWidget* { return isVisible() ? this : nullptr; });
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &EditorWindow::onSetupSessionStateChanged);
     // 20260909 ZJH 控制器改过方案里的参数（训练两连击 / 区域会话完成）后要刷新面板——PropertyModel 不会自己
     // 感知外部对 Solution 的改动，这一条接的就是原来那两处 m_pProps->refresh()
@@ -990,9 +995,17 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
 }
 
 void EditorWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20260909 ZJH 修复轮 1（M2）：关窗先把**进行中的一切**图上交互收掉——不只是 ROI 编辑，还有掩模/负区域
+    // 会话与检视。它们比 ROI 编辑留下的烂摊子更大：静态底图还挂着、区域编辑条还占着高度、画布选中锁与工位
+    // 下拉还禁着、中列分割条还停在拉高后的份额上；窗口只是隐藏不是销毁，下次打开就是这副半残样子。
+    // cancelAll 内部按"检视 → 区域会话 → 光有一个 ROI 编辑挂着"分派，每一支都走各自的成对收尾（endInspect /
+    // endRegionSession / endRoiEdit(false) → onRoiEditCancelled），锁与份额都会归还
+    m_pSetup->cancelAll();
     // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。endRoiEdit(false) 会同步发
     // roiEditCancelled，onRoiEditCancelled 顺带把界面（画布锁、冻结、按钮、分割器份额）全部复原——窗口只是
     // 隐藏不是销毁，下次打开必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄和一把没解开的选中锁
+    // 20260909 ZJH 修复轮 1（M2）：上面 cancelAll 之后这一句正常情况下已是 no-op，保留作兜底——roiEditing()
+    // 是视图自己的事实，将来若有别的代码路径在 cancelAll 与这里之间重新开了一个编辑态，仍会被它收掉
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
 
     if (m_model.dirty()) {

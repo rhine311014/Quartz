@@ -9,6 +9,7 @@
 #include <QJsonDocument>   // 20260908 ZJH SM Task 9：读 .model.json
 #include <QJsonObject>     // 20260908 ZJH SM Task 9：同上
 #include <QMessageBox>
+#include <QWidget>   // 20260909 ZJH 修复轮 1（I2）：dialogParent() 返回 QWidget*，实现文件里要完整类型
 #include <algorithm>       // 20260907 ZJH SM Task 8：onRegionNewShape 用 std::min 算初始候选图形半径
 
 namespace quartz::ui {
@@ -79,6 +80,16 @@ void NodeSetupController::cancelAll() {
     if (m_bInspecting) endInspect();
     else if (m_session.active()) endRegionSession();
     else if (m_view.roiEditing()) m_view.endRoiEdit(false);
+}
+
+void NodeSetupController::setParentWidgetFn(ParentWidgetFn fn) {
+    m_fnParentWidget = std::move(fn);
+}
+
+QWidget* NodeSetupController::dialogParent() const {
+    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口收在一处取。钩子没设（单元测试 / 还没接线的
+    // 宿主）返回 nullptr，行为与修复前一致——弹框作为顶层窗口摆出来，不会因为少接一根线就弹不出来
+    return m_fnParentWidget ? m_fnParentWidget() : nullptr;
 }
 
 void NodeSetupController::hint(const QString& strText, bool bError) {
@@ -286,8 +297,11 @@ void NodeSetupController::enterRoiUi() {
     // setFrozen），不经过本类。编辑期让它可点，用户就能在 ROI 手柄底下把画面换成下一帧，框会落在另一张图上
     m_view.setFreezeEnabled(false);
     // 20260909 ZJH 收尾：告诉宿主"图上交互开始了"（宿主据此禁启别的按钮）。排在最后——这一刻界面已经收拾成
-    // 编辑态，宿主槽里再去读 sessionActive()/frozen() 拿到的都是最终值
-    emit sessionStateChanged(sessionActive());
+    // 编辑态，宿主槽里再去读 frozen() 拿到的是最终值。
+    // 20260909 ZJH 修复轮 1（C1）：实参写死 true，不再传 sessionActive()。本函数只在"确实进了某种图上交互"
+    // 之后被调（三条链各自置好状态才调它），事实就是 true；与下面 finishRoiUi 写死 false 对称，两处都不再
+    // 依赖"此刻各标志算出来是什么"——那正是 C1 的成因
+    emit sessionStateChanged(true);
 }
 
 void NodeSetupController::finishRoiUi() {
@@ -309,8 +323,16 @@ void NodeSetupController::finishRoiUi() {
     // 20260909 ZJH 收尾信号排在最后一句：此刻 unfreezeAfterRoi 已经把本流程加的冻结还掉了，宿主槽里读
     // frozen() 才是收尾后的真值——编辑器正是靠"未冻结"这个条件判断该不该退出本地结果态（Task 3 的 I3）。
     // 无条件发（含 m_bRoiUiActive 为假那条 beginRoiEdit 同步失败路径）：宿主收到一次多余的"没在交互了"
-    // 是无害的，漏发一次却会让它停在编辑态的禁用界面上
-    emit sessionStateChanged(sessionActive());
+    // 是无害的，漏发一次却会让它停在编辑态的禁用界面上。
+    // 20260909 ZJH 修复轮 1（C1，Critical）：实参必须写死 false，**不能**传 sessionActive()。
+    // `HalconView::endRoiEdit` 先 emit roiEdited/roiEditCancelled（HalconView.cpp:318/:333）、最后才
+    // `m_bRoiEditing = false`（:341）——直连槽是同步执行的，本函数在那次 emit 的调用栈里跑，此刻
+    // `m_view.roiEditing()` **仍为真**，sessionActive() 于是恒真、发出去的是 true，宿主那句
+    // `if (!bActive && m_bLocalResult && !frozen()) leaveLocalResult()` 永不成立 → Task 3 修复轮 1 的
+    // I3（解冻出口统一）整条回退：编辑期试跑后点确定/取消，界面显示未冻结而 m_bLocalResult 还挂着，
+    // onFlushed 永远早退、画面再也不动，就是那一幕"最像软件卡死"的假死。
+    // 本函数是三条链**唯一**的收尾出口，走到这里"图上交互已经结束"就是事实，不必再去问各标志
+    emit sessionStateChanged(false);
 }
 
 void NodeSetupController::unfreezeAfterRoi() {
@@ -407,7 +429,7 @@ bool NodeSetupController::beginRegionSession(RegionEditSession::Kind kind) {
     const QString strStation = m_strTargetStation, strNode = m_strTargetNode;
     QString strErr;
     if (!loadRefImage(strStation, strNode, &m_hoSessionRef, &strErr)) {
-        QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("请先点「训练」保存参考图（%1）").arg(strErr));
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("请先点「训练」保存参考图（%1）").arg(strErr));
         return false;
     }
     HalconCpp::HRegion init;
@@ -534,7 +556,7 @@ void NodeSetupController::onRegionFinish() {
         // 文件还在、方案参数也还指着它，不会出现"参数指向一个已经被删掉的文件"这种比原样不动更糟的中间态；
         // 调换顺序后失败分支直接 return，文件都还没动
         if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), QString(), m_registry, &strErr, &lstFixes)) {
-            QMessageBox::warning(nullptr, QStringLiteral("Quartz"), strErr);
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }
         if (!QFile::remove(strFull) && QFile::exists(strFull)) {
@@ -544,17 +566,17 @@ void NodeSetupController::onRegionFinish() {
         }
     } else {
         if (!foundation::Paths::ensureDir(foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation, &strErr)) {
-            QMessageBox::warning(nullptr, QStringLiteral("Quartz"), strErr);
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }
         try {
             hoOut.WriteRegion(strFull.toStdString().c_str());   // 20260908 ZJH 写裁剪后的 hoOut，不是 m_session.accumulated() 原值
         } catch (HalconCpp::HException& e) {
-            QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             return;
         }
         if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), strRel, m_registry, &strErr, &lstFixes)) {
-            QMessageBox::warning(nullptr, QStringLiteral("Quartz"), strErr);
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }
     }
@@ -612,7 +634,7 @@ bool NodeSetupController::beginInspect() {
     HalconCpp::HImage ref;
     // 20260908 ZJH 没训练过（refImage 从没写过/文件被删）就没有底图可看，礼貌拒绝——不进任何界面状态
     if (!loadRefImage(strStation, strNode, &ref, &strErr)) {
-        QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("尚未训练（%1）").arg(strErr));
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("尚未训练（%1）").arg(strErr));
         return false;
     }
     // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp:61）逐字一致：modelFile
@@ -628,7 +650,7 @@ bool NodeSetupController::beginInspect() {
     // 20260908 ZJH 参考图存在但 .model.json 缺失 = 训练过旧版本/从未真正建模成功——两种情况都不该硬着头皮
     // 往下读，缺哪个文件直接摆出来，用户知道该重新点「训练」
     if (!fJson.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName()));
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName()));
         return false;
     }
     const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
@@ -646,7 +668,7 @@ bool NodeSetupController::beginInspect() {
     // 写侧已改成「先写 .tmp 再改名」把窗口消掉，这里是第二道闸：手改坏文件、旧版本残留、跨卷改名失败都还能兜住
     for (const char* szKey : {"domainCentroidRow", "domainCentroidCol", "roi"}) {
         if (!o.contains(QLatin1String(szKey))) {
-            QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName()));
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName()));
             return false;
         }
     }
@@ -690,7 +712,7 @@ bool NodeSetupController::beginInspect() {
             m_view.setEditRegion(mask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
         }
     } catch (HalconCpp::HException& e) {
-        QMessageBox::warning(nullptr, QStringLiteral("Quartz"), QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         m_view.endStaticImage();   // 20260908 ZJH 对称收尾：beginStaticImage 之后失败绝不能把视图留在静态模式
         return false;
     }
