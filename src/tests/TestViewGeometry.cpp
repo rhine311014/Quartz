@@ -137,3 +137,28 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
     CHECK(strErr.contains("nope"));
     CHECK(drawingParamsToRoi("rect1", QVector<double>{1.0}).isEmpty());   // 参数不够：返回空表，调用方保留原值
 }
+
+// 20260908 ZJH 用户实测（编辑器拖预览分割条）暴露：控件尺寸变了仍原样沿用旧可视矩形，HALCON set_part 不保宽高比，图被拉伸成椭圆。
+// resizeRect：保住「每屏幕像素对应的图像像素数」（缩放级别）与矩形中心，按新控件宽高比重算矩形——既不拉伸也不偷偷跳回 fit
+TEST_CASE("ViewGeometry: resizeRect 保缩放与中心、按新宽高比重算，不拉伸") {
+    const ViewRect fit = fitRect(640, 480, 800, 400);   // 视图更扁：高顶满，列方向留白，scale = 480/400 = 1.2 图像像素/屏幕像素
+    const double dScale = fit.width() / 800.0;
+    CHECK(dScale == doctest::Approx(fit.height() / 400.0));   // 适配结果本身两向等比
+    const ViewRect r = resizeRect(fit, 800, 400, 800, 800);   // 拉高一倍：宽不变、高翻倍
+    CHECK(r.width() == doctest::Approx(fit.width()));
+    CHECK(r.height() == doctest::Approx(fit.height() * 2.0));
+    CHECK(r.width() / 800.0 == doctest::Approx(dScale));      // 缩放级别不变
+    CHECK(r.height() / 800.0 == doctest::Approx(dScale));     // 两向仍等比 → 不拉伸
+    CHECK((r.dRow1 + r.dRow2) / 2.0 == doctest::Approx((fit.dRow1 + fit.dRow2) / 2.0));   // 中心不动
+    CHECK((r.dCol1 + r.dCol2) / 2.0 == doctest::Approx((fit.dCol1 + fit.dCol2) / 2.0));
+    // 任意（缩放过的）矩形同样成立：变窄一半
+    ViewRect z; z.dRow1 = 100; z.dCol1 = 200; z.dRow2 = 300; z.dCol2 = 600;   // 200 高 × 400 宽，对应 400×200 视图 → scale 1
+    const ViewRect n = resizeRect(z, 400, 200, 200, 200);
+    CHECK(n.width() == doctest::Approx(200));
+    CHECK(n.height() == doctest::Approx(200));
+    CHECK((n.dRow1 + n.dRow2) / 2.0 == doctest::Approx(200));
+    CHECK((n.dCol1 + n.dCol2) / 2.0 == doctest::Approx(400));
+    // 旧尺寸非法（首次 resize、oldSize 为 -1）：原样返回，交给调用方走 fit
+    const ViewRect same = resizeRect(z, -1, -1, 200, 200);
+    CHECK(same.dRow1 == z.dRow1); CHECK(same.dCol2 == z.dCol2);
+}

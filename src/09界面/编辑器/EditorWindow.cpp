@@ -101,6 +101,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 顶到一起就再没有可抓的边界能把它拉回来（同 RunWindow 对图像区 setCollapsible(1,false) 的既有理由）。
     // 预览条保持可折叠：它折没了还能从画布那一侧的手柄拖回来，而且"暂时不想看预览"是合理诉求
     m_pMidSplit->setCollapsible(0, false);
+    m_pMidSplit->setCollapsible(1, false);   // 20260908 ZJH 预览条同样不许折叠到 0 高：里面是原生 HALCON 窗口，0 高既没意义又给 SetWindowExtents 喂非法尺寸（用户实测 #5154），与 RunWindow 图像区 setCollapsible(1,false) 同款
 
     auto* pMainSplit = new QSplitter(Qt::Horizontal, this);
     pMainSplit->addWidget(m_pToolBox);

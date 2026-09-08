@@ -24,6 +24,9 @@ struct ViewRect {
 
 // 20260904 ZJH 适配：整幅图完整落进视图且居中，长边贴边、短边留白（保持像素不变形）
 ViewRect fitRect(int nImgW, int nImgH, int nViewW, int nViewH);
+// 20260908 ZJH 控件尺寸变化时按新宽高比重算可视矩形：保住缩放级别（每屏幕像素对应的图像像素数）与中心，不拉伸也不跳回 fit；
+// 旧尺寸非法（<=0，首次 resize 的 oldSize 为 -1）时原样返回，交给调用方走 fitToWindow
+ViewRect resizeRect(const ViewRect& part, int nOldW, int nOldH, int nNewW, int nNewH);
 
 // 20260904 ZJH 以图像点 (dAnchorRow, dAnchorCol) 为锚缩放：dFactor < 1 放大（可视矩形变小）。
 // 锚点在缩放前后位于矩形内同一相对位置，也就是「鼠标指着的像素不动」。夹在 [1 像素, 8 倍图幅] 之间

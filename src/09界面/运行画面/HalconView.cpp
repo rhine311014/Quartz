@@ -374,12 +374,19 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
             // 的写法统一——原写法两次调用 deviceExtent()，各自重算一遍 devicePixelRatioF() 乘法，结果不会不一致
             // （同一帧内 DPI 不会变），纯粹是没必要的重复计算，不是正确性问题
             const QSize szDev = deviceExtent();
+            // 20260908 ZJH 用户实测拖分割条时 SetWindowExtents 抛过 #5154（Wrong values for image area）：HALCON 不接受 0 宽/高
+            // （-1 才是"不变"），而 0 尺寸的窗口也没有任何东西可画——直接跳过，等下一次有效尺寸再同步，不让一条异常把
+            // 整段（含后面的清屏/重画）都掐掉
+            if (szDev.width() <= 0 || szDev.height() <= 0) { QWidget::resizeEvent(pEvent); return; }
             m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());
             if (m_bPartValid) {
                 // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
                 // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
                 // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
                 // 它会走 SetPart 分支，不会重新触发 fitToWindow()
+                // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
+                // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
+                m_part = resizeRect(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height());
                 redraw();
             } else if (m_nImgW > 0 && m_nImgH > 0) {
                 // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
@@ -391,7 +398,11 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                 redraw();
             }
         } catch (HalconCpp::HException& e) {
-            QZ_LOGW("HalconView", QStringLiteral("resizeEvent 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            // 20260908 ZJH 用户实测拖分割条时这里抛过 #5154（Wrong values for image area），只有一句原因查不出是哪组
+            // 尺寸触发的——把当时的逻辑尺寸与物理尺寸一并记下，日志本身就是复现证据
+            QZ_LOGW("HalconView", QStringLiteral("resizeEvent 失败：%1（逻辑 %2x%3，物理 %4x%5）")
+                                      .arg(QString::fromUtf8(e.ErrorMessage().Text()))
+                                      .arg(width()).arg(height()).arg(deviceExtent().width()).arg(deviceExtent().height()));
         }
     }
     QWidget::resizeEvent(pEvent);

@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 22:29 - 预览拖动重影与拉伸修复
+- **修改文件**: `src/10应用/main.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/ViewGeometry.h`, `ViewGeometry.cpp`, `src/tests/TestViewGeometry.cpp`
+- **修改类型**: 修复
+- **修改内容**: 用户实测拖编辑器预览分割条：整排「预览/冻结」重影 + 白块，日志 `HalconView resizeEvent 失败：#5154 Wrong values for image area` ×4。取证：程序化 `setSizes` 折叠/恢复与合成鼠标拖动（一次性驱动程序 `.tmp_test/residue/`，真实 `EditorWindow` + 喂帧 + DPI 感知截图）均**未复现**重影与 #5154，故按标准修法 + 日志留证：① `main.cpp` 在 `QApplication` 之前设 `AA_DontCreateNativeWidgetSiblings`——HalconView 是原生窗口，Qt 缺省把兄弟部件也升成原生 HWND，分割条一动多个原生窗口各自留旧位图；② 编辑器中列 `setCollapsible(1,false)`，预览条不再能压成 0 高（与运行画面图像区同款）；③ `resizeEvent` 对 0 尺寸跳过 `SetWindowExtents`，告警附带逻辑/物理尺寸。驱动程序顺带暴露并修复：④ 预览拉高后图像被纵向拉伸成椭圆——`set_part` 不保宽高比而旧矩形原样沿用；新增纯函数 `resizeRect`（保缩放级别与中心、按新宽高比重算，旧尺寸非法原样返回），`resizeEvent` 在 `m_bPartValid` 分支用 `oldSize` 重算后再画。TDD：`resizeRect` 用例先 RED 后 GREEN；几何 3 用例/60 断言，全量 238 passed/1 skipped，零警告；无头 pass=20；12 s 冒烟正常退出；驱动程序对照截图：拖到底停在最小高、拖回后圆保持圆。驱动程序与根 CMake 临时行已删除/回退
+- **关联功能**: 流程编辑器预览 / HALCON 视图
+
 ### 22:16 - SM 后续波 W2 门槛定值与重跑
 - **修改文件**: `src/10应用/评测/EvalReport.h`, `EvalReport.cpp`, `EvalRunner.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestEvalCore.cpp`, `src/tests/TestShapeMatch.cpp`, `evals/shapematch/halcon_sets.json`, `docs/验收记录-SM.md`, `README.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `HANDOFF.md`
 - **修改类型**: 重构/新增/文档

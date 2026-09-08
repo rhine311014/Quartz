@@ -33,6 +33,22 @@ ViewRect fitRect(int nImgW, int nImgH, int nViewW, int nViewH) {
     return part;
 }
 
+ViewRect resizeRect(const ViewRect& part, int nOldW, int nOldH, int nNewW, int nNewH) {
+    // 20260908 ZJH 用户实测：编辑器预览拉高后图像成椭圆——旧矩形原样喂给 set_part，HALCON 按窗口把它硬拉满。
+    // 这里取旧矩形的缩放级别（横向 width/oldW；fit/zoom/pan 产出的矩形两向等比，取一向即可）与中心，按新尺寸
+    // 重新张开矩形：新矩形宽高比 == 新控件宽高比，图不变形；缩放级别与中心都不变，用户放大看的细节不会被偷偷复位
+    if (nOldW <= 0 || nOldH <= 0 || nNewW <= 0 || nNewH <= 0) return part;
+    const double dScale = part.width() / nOldW;
+    const double dCenterRow = (part.dRow1 + part.dRow2) / 2.0;
+    const double dCenterCol = (part.dCol1 + part.dCol2) / 2.0;
+    const double dHalfH = nNewH * dScale / 2.0;
+    const double dHalfW = nNewW * dScale / 2.0;
+    ViewRect r;
+    r.dRow1 = dCenterRow - dHalfH; r.dRow2 = dCenterRow + dHalfH;
+    r.dCol1 = dCenterCol - dHalfW; r.dCol2 = dCenterCol + dHalfW;
+    return r;
+}
+
 ViewRect zoomRect(const ViewRect& part, double dFactor, double dAnchorRow, double dAnchorCol, int nImgW, int nImgH) {
     const double dH = part.height(), dW = part.width();
     if (dH <= 0.0 || dW <= 0.0 || dFactor <= 0.0) return part;

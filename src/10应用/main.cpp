@@ -124,6 +124,11 @@ int main(int argc, char* argv[]) {
         // 新字段加在结构体末尾，这里的实参列表也补在末尾，两边顺序必须一起改，见 HeadlessRunner.h 的字段顺序
         return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution, opt.nSoakMinutes}, out);
     }
+    // 20260908 ZJH 用户实测：拖编辑器预览分割条留下整排「预览/冻结」重影 + 白块。HalconView 是原生窗口（WA_NativeWindow +
+    // WA_PaintOnScreen），Qt 缺省会把原生部件的**兄弟**也全部提升成原生 HWND（标题标签、按钮、乃至画布），分割条一动，
+    // 多个原生窗口各自搬位、旧位置的位图没人擦。本属性是 Qt 嵌原生窗口的标准配置：兄弟保持非原生，由 Qt 的后备存储统一
+    // 重绘。必须在 QApplication 构造之前设置
+    QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     QApplication app(argc, argv);
     // 20260907 ZJH U1-a Task 4：QApplication 之后、任何窗口之前——包括下面 opt.bValid 失败时弹的第一个
     // QMessageBox::critical。主题只影响 QSS/QPalette，不依赖 Paths/Logger/CrashGuard 任何一步，早到这里
