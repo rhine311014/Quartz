@@ -1,6 +1,6 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-07 23:30
+> 保存时间: 2026-09-08 22:30
 > 触发原因: **U1-c 结项**——五任务 + 整链 opus 终审 + 唯一一波修复（12 条）全部落地，里程碑保存
 
 ## 1. 当前任务主题
@@ -17,6 +17,8 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - **U1-c 结项微轮**（`5dc7785`）：修复波复审 Approved（3 Minor），M1（`onFlowChanged` 无条件停表）已删去，M2 记 `docs/验收记录-U1c.md` §6 遗留，M3 构建目录遗留 exe 已清；控制端自跑闸门 224 passed / 1 skipped、无头 default `pass=20`、`grid_demo` 1/3 `pass=20` 2/4 `pass=0`。**U1-c 结项**，台账工作区已删除。
 
 ## 2. 已完成的关键步骤
+
+- [x] **2026-09-08 实测修复日**（用户在编辑器里实测反馈，逐条 TDD 修复，均已提交、未推送）：图像源「来源」参数（相机/单张图片/图片文件夹，`sourceFile` 追溯输出，「浏览…」）`a1fb985`+`31abc1e`；应用到运行不再用过时草稿覆盖方案参数（`FlowCanvasModel::flowForApply`）`7139a4c`；预览分割条重影/拉伸（`AA_DontCreateNativeWidgetSiblings`、预览不可折叠、0 尺寸跳过 extents、`resizeRect` 保比例）`5bf1172`；退出断言 `f1f6612`。全量 238 passed / 1 skipped，无头 pass=20。
 - [x] S0-a … S1-b 见各 `docs/验收记录-*.md`
 - [x] S2 设计 `docs/superpowers/specs/2026-09-04-quartz-s2-real-camera-design.md`（D-S2-1..4）
 - [x] S2-a 相机链路：八任务 + opus 终审修复波 `5f48a40` + `af93c27`；`docs/验收记录-S2a.md`
@@ -28,6 +30,10 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - [x] 2026-09-08 21:14 用户授权推送：main 已推到 origin（`a42a05d..a1fb985`，52 个提交，含 U1-c 全部、退出断言修复 `f1f6612`、图像源「来源」参数 `a1fb985`、并行 SM 会话的形状匹配升级）；之后的推送仍需用户明确要求
 
 ## 3. 未完成的工作 (重要!)
+
+- [ ] **U1-d（用户 09-08 已定方向，尚未 brainstorm/spec）**：① 编辑器本地执行——「试跑一帧」对任何触发模式都用当前草稿 + 图像源（文件/文件夹/抓一帧）在本地跑一遍 `FlowEngine::run`，结果显示到预览与节点；另加「单节点运行」（跑到选中节点为止）。根因：编辑器现在是被动的，产线不跑就全「未跑」，连续模式下试跑只弹提示（用户多次误以为没反应）。② 模板/ROI/参数标定改为**独立窗口**，编辑器和运行画面都能打开，生产运行中也能改（参数/ROI 热更新即时生效、模型训完下一轮生效、不停机），不在实时画面上做（回调 U1-b 把 ROI/训练放进编辑器预览条的决定）。仓库里 `标定页/设备页` 空壳可落此窗口。
+- [ ] 重影根因未在本机复现（程序化折叠/合成拖动均干净、无 #5154）；`resizeEvent` 告警已带逻辑/物理尺寸，若用户再遇到，看 `logs/quartz.log` 里那条尺寸即可定位。
+- [ ] 运行画面启停是同一个按钮（文字随运行态翻转）：09-08 日志显示用户三次在「停止」态点击导致产线停机；U1-d 若给编辑器加本地试跑，此困扰自然消解；否则考虑分成两个按钮或加二次确认。
 - [ ] **U1-c 台账工作区待删**：`.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/`（同 U1-a/U1-b 结项后的既有流程）。修复波报告 `final-fix-report.md` 已写入该目录，删前若需留档请先摘要进 `docs/验收记录-U1c.md`（§4 已含全部实测数字与观察值，正常情况下可直接删）。
 - [ ] **U1-c 候选清单（U1-d 或下一切片规划用）**：= `docs/验收记录-U1b.md` §6「defer 到 U1-c 的完整清单」+ U1-c 自己的 defer 项（`docs/验收记录-U1c.md` §6），U1-c 五个任务与修复波均未主动处理，原样转给下一切片：
   1. **U1-a 遗留 8 条**——`PropertyPanel` 订阅 `Theme::changed` 仍列第一优先；其余 M8 版本号上屏、⑦ chip 创建样板抽公共构造、I5 左栏「相机行」、`dotIcon` 静态缓存析构顺序、端到端时延彻底解法（`FrameBuilder` 另存同源 `nowUs()` 采集时刻）。
@@ -56,6 +62,8 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`
 
 ## 5. 下次会话应该做什么 (关键!)
+
+**2026-09-08 22:30 更新**：先按 brainstorm → spec → 计划 → 子代理执行开 U1-d（见 §3 第一条，用户已答复：试跑整条 + 单节点都要；模板独立窗口从编辑器和运行画面都能开、热更新不停机）。开工前 `git status` 确认对端 SM 会话未提交文件不碰；提交一律 `git commit -- <paths>`；推送需用户明确要求（origin 停在 `ef8a455`，本地领先若干提交）。
 0. `git log --oneline -10` 先看一眼当前 HEAD 是不是还在 U1-c/SM 两条线交错推进（两条线共用 `main`，`git add` 一律列具体路径，不要 `-A`/`.`）。
 1. **U1-c 修复波是当前最高优先级**：读 `docs/验收记录-U1c.md` §3「整链终审」行与 §4，把 12 条清单（Important 5 + Minor 7，另 4 条 defer/范围外不用改）派给一个实施者（`RunWindow.cpp`/`StationGrid.cpp`/`HalconView.cpp` 为主，模型建议 opus——T3 首轮评审同一批文件已经证明这类交互密集的界面代码 sonnet 评审容易漏，实施同理）。简报可参照台账 `.superpowers/sdd/2026-09-07-quartz-u1c-grid-step/progress.md` 第 52 行的 I-1~I-5/M-1~M-11 原文与 F-标签映射自己整理，或先起一轮 brainstorming/写简报再派。
 2. 修复波实施完成后：① 定向复审（sonnet 或 opus 视改动面）；② 若 UI 外观有可见变化（I-1/I-4 最可能），**重截** `docs/images/u1c-grid-dark.png`/`u1c-grid-light.png`——手法照 `docs/验收记录-U1c.md` §7「一次性驱动程序」一节（含两处环境坑的规避办法：PowerShell 启动 + 进程外截图握手）；③ 回填 `docs/验收记录-U1c.md` §4 的详细分诊表（fix-now/defer/drop）与闸门实测；④ 删台账工作区 `rm -rf .superpowers/sdd/2026-09-07-quartz-u1c-grid-step/`；⑤ U1-c 正式结项，更新本文档 §1/§2/§3。
