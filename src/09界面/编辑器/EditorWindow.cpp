@@ -459,7 +459,12 @@ bool EditorWindow::applyTopology() {
     }
     // 20260907 ZJH 第二道闸：Solution::replaceFlow 内部再用带注册表的 Flow::validate 查一遍并置脏。
     // 失败一律不改方案（该函数的契约），所以这里失败 = 什么都没发生，弹框把原因摆出来即可
-    if (!m_solution.replaceFlow(m_strStation, m_model.flow(), m_registry, &strErr)) {
+    // 20260908 ZJH 用户实测 bug：改了图像源来源/路径再点应用，参数回退成相机。草稿是 loadStation 时的值拷贝，属性面板
+    // 的参数改动走 Solution::setParam 直接进方案（并热更新到运行），草稿不知道；这里若把草稿整份写回去就把那些改动
+    // 覆盖掉了。改成 flowForApply：拓扑/坐标来自草稿，方案里已有同名同类型节点的参数以方案现行为准
+    const vision::StationDef* pLiveDef = m_solution.station(m_strStation);
+    const vision::Flow flowToApply = pLiveDef ? m_model.flowForApply(pLiveDef->flow) : m_model.flow();
+    if (!m_solution.replaceFlow(m_strStation, flowToApply, m_registry, &strErr)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("应用失败：%1").arg(strErr));
         m_pToolBar->setHint(strErr, true);
         return false;

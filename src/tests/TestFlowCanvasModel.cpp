@@ -127,3 +127,47 @@ TEST_CASE("FlowCanvasModel: structureDirty 只看结构——移动节点不算�
     REQUIRE(m.removeNode(strA));
     CHECK(m.structureDirty());             // 删节点同样是结构变化
 }
+
+// 20260908 ZJH 用户实测 bug：属性面板改了图像源「来源/路径」（走 Solution::setParam，写方案那份并热更新），点「应用到运行」
+// 后参数回退成相机采集。根因：草稿是 load() 时的值拷贝，之后没人把参数改动同步进草稿，applyTopology 又用
+// replaceFlow(m_model.flow()) 把草稿整份（含过时参数）覆盖回方案。修法：应用前用 flowForApply(方案现行流程) 取一份
+// "拓扑/坐标来自草稿、已有同名同类型节点的参数来自方案"的合并流程——草稿只拥有拓扑与坐标，已有节点的参数以方案为准
+TEST_CASE("FlowCanvasModel: flowForApply 保留方案里已有节点的现行参数，草稿只贡献拓扑与坐标") {
+    Flow flow;
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    flow.nodes.push_back(src);
+    FlowCanvasModel m;
+    m.load(flow, registry());
+    // 模拟属性面板走 Solution::setParam 改了方案里那份（草稿 m 毫不知情）
+    Flow live = flow;
+    live.node(QStringLiteral("图像源"))->params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    live.node(QStringLiteral("图像源"))->params.set(QStringLiteral("imageFile"), QStringLiteral("D:/imgs"));
+    // 草稿这边只动了拓扑：挪了坐标、新加了一个节点并连线
+    m.moveNode(QStringLiteral("图像源"), 300, 40);
+    const QString strJudge = m.addNode(QStringLiteral("Judge"), QStringLiteral("判定"), 500, 40);
+    QString strErr;
+    REQUIRE(m.connect(QStringLiteral("图像源"), strJudge, &strErr));
+    // 直接 flow() 就是 bug 的形状：参数还是 load 时的旧值
+    CHECK(m.flow().node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
+    const Flow merged = m.flowForApply(live);
+    const FlowNode* pSrc = merged.node(QStringLiteral("图像源"));
+    REQUIRE(pSrc);
+    CHECK(pSrc->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));   // 参数以方案现行为准
+    CHECK(pSrc->params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/imgs"));
+    CHECK(pSrc->dPosX == doctest::Approx(300));   // 坐标以草稿为准
+    CHECK(merged.node(strJudge) != nullptr);        // 新节点来自草稿，参数是规格缺省
+    CHECK(merged.edges.size() == 1);
+    // 同名但类型不同（草稿里删掉重拖成别的算子）：不能把旧类型的参数硬套上去，保留草稿那份
+    FlowCanvasModel m2;
+    m2.load(flow, registry());
+    REQUIRE(m2.removeNode(QStringLiteral("图像源")));
+    Flow live2 = live;   // 方案里"图像源"仍是 ImageSource，参数已是 folder
+    m2.addNode(QStringLiteral("Judge"), QStringLiteral("图像源"), 0, 0);   // 草稿重拖一个同名的判定节点
+    const Flow merged2 = m2.flowForApply(live2);
+    REQUIRE(merged2.node(QStringLiteral("图像源")));
+    CHECK(merged2.node(QStringLiteral("图像源"))->strType == QStringLiteral("Judge"));
+    CHECK_FALSE(merged2.node(QStringLiteral("图像源"))->params.contains(QStringLiteral("source")));
+    // 草稿本身不被合并动作污染：flowForApply 是 const，dirty 语义不变
+    CHECK(m.flow().node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
+}

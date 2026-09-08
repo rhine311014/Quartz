@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 21:51 - 修应用到运行覆盖参数
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h`, `FlowCanvasModel.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestFlowCanvasModel.cpp`
+- **修改类型**: 修复
+- **修改内容**: 用户实测：属性面板把图像源改成文件夹并选好路径，点「应用到运行」后回退成相机采集。根因是两份真相——参数改动走 `Solution::setParam` 直接写方案（并热更新到运行），而画布草稿是 `loadStation` 时的值拷贝、无人同步；`applyTopology` 用 `replaceFlow(m_model.flow())` 把草稿整份（含过时参数）覆盖回方案，随后重建运行按覆盖后的值来。草稿 dirty 与否都不拦（只跟自身基线比）。修法定在职责边界：草稿只拥有拓扑与坐标，已有节点的参数以方案现行为准——新增 `FlowCanvasModel::flowForApply(liveFlow)`（const，返回合并副本：节点/边/坐标取草稿，同名同类型节点 params 取方案；新节点与类型已变的节点保留草稿参数），`applyTopology` 改为 `replaceFlow(flowForApply(方案现行流程))`。TDD：先写复现用例（直接 `flow()` 仍是旧值 / 合并后取方案参数与草稿坐标 / 新节点缺省 / 同名异型保留草稿 / 草稿不被污染）RED 后实现 GREEN。全量 237 passed / 1 skipped，零警告；无头 pass=20；12 s 冒烟正常退出
+- **关联功能**: 流程编辑器 / 方案参数
+
 ### 21:34 - 图像源文件夹回放 + 预览拖动残留
 - **修改文件**: `src/06检测工具/01图像源/ImageSourceParams.h`, `ImageSourceParams.cpp`, `ImageSourceTool.h`, `ImageSourceTool.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestImageSource.cpp`
 - **修改类型**: 新增/修复

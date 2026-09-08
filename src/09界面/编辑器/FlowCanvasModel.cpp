@@ -74,6 +74,17 @@ const vision::Flow& FlowCanvasModel::flow() const {
     return m_flow;   // 20260907 ZJH 只读引用：场景层拿它渲染节点/连线，不经由本类不能改内容
 }
 
+vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
+    vision::Flow merged = m_flow;   // 20260908 ZJH 拓扑、边、坐标全部以草稿为准
+    for (vision::FlowNode& node : merged.nodes) {
+        const vision::FlowNode* pLive = liveFlow.node(node.strName);
+        // 20260908 ZJH 只有"方案里存在且类型相同"的节点才拿方案的参数：类型变了（草稿里删掉重拖成别的算子）
+        // 硬套旧类型的参数会让 validate 报未知键或把错的值灌进新算子；新节点方案里没有，保留规格缺省
+        if (pLive && pLive->strType == node.strType) node.params = pLive->params;
+    }
+    return merged;
+}
+
 bool FlowCanvasModel::dirty() const {
     // 20260907 ZJH toJson() 深比较：节点/边/参数/坐标全部序列化成 JSON 再逐字段比对，任何一处不同都算脏
     // （已核实 Flow::toJson 把 dPosX/dPosY 写进了 "pos" 字段，moveNode 单独改坐标也会被这里捕捉到）

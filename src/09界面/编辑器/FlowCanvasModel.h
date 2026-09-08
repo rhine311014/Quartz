@@ -21,6 +21,12 @@ public:
     // 坐标变化不会被 dirty() 误判成"用户已经动过这份草稿"
     void load(const vision::Flow& flow, const vision::ToolRegistry& registry);
     const vision::Flow& flow() const;   // 当前草稿（只读）
+    // 20260908 ZJH 用户实测 bug（改来源/路径后点应用回退成相机）：草稿是 load() 时的值拷贝，属性面板的参数改动走
+    // Solution::setParam 直接写方案那份并热更新，草稿毫不知情；应用时若把草稿整份 replaceFlow 回去，就把方案里更新的
+    // 参数覆盖成 load 时的旧值。职责边界定为：草稿只拥有拓扑与坐标，已有节点的参数以方案现行为准——本方法返回
+    // "节点/边/坐标来自草稿、同名同类型节点的 params 取 liveFlow 那份"的合并副本，新节点与类型已变的节点保留草稿参数。
+    // const：不碰 m_flow，dirty()/structureDirty() 语义不变
+    vision::Flow flowForApply(const vision::Flow& liveFlow) const;
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
