@@ -1,6 +1,14 @@
 #pragma once
 // 20260907 ZJH U1-b Task 5（设计 §7 / E1 版面）：流程编辑器窗口——把 Task 2~4 的部件组装成一个独立窗口，
 // 并把 U1-a 从运行画面移除的两条链（ROI 在图编辑、形状匹配训练）原样恢复到这里。三列版面：
+//
+// 20260909 ZJH U1-d Task 6（设计 §5.3，本类职责的一次收窄）：上面那句"两条链原样恢复到这里"到此为止——
+// 本窗口现在**只管流程的拓扑**（拖工具、连线、应用到运行、本地试跑），一次图上交互都不发起。
+//   训练 / 编辑掩模 / 编辑负区域 / 检视 / ROI 在图编辑 → `emit nodeSetupRequested(...)` 交给独立的
+//   NodeSetupWindow（那边有一张静态工作图，可以反复试、产线跑不跑都不影响）。
+// 三个窗口的分工从此是：运行画面 = 看产线现在跑成什么样；本窗口 = 改**拓扑**；设置窗口 = 改**一个节点**。
+// 由此本类的预览条是纯"看一眼"的：ROI 确定/取消按钮不显示、区域编辑条保持隐藏、不接 HalconView 的
+// roiEdited/roiEditCancelled——预览条上唯一还活着的交互是「冻结」（看本地试跑结果 ⇄ 回实时）。
 // 左 ToolBox（拖工具）| 中竖向分割器 { FlowCanvas 画布 | PreviewStrip 预览条 } | 右 PropertyPanel（可编辑），
 // 顶部 EditorToolBar（工位下拉 + 试跑/应用/保存/主题）。
 //
@@ -28,10 +36,10 @@
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
-#include <QList>
+// 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
+// 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
 #include <QMainWindow>
 #include <QString>
-#include <QVariantMap>
 #include <functional>
 
 class QCloseEvent;
@@ -41,11 +49,11 @@ namespace quartz::ui {
 
 class EditorToolBar;
 class FlowCanvas;
-// 20260909 ZJH U1-d Task 4：训练链/掩模-负区域会话/检视/ROI 收放整段迁到 NodeSetupController（09界面/节点设置），
-// 本窗口只持指针 + 转调；画面这一侧由 PreviewStripSetupView 适配到预览条上。两者都只在 .cpp 里用到完整类型
-class NodeSetupController;
+// 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
+// 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
+// 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
+// 两个前置声明随之删除——本窗口的 .cpp 里已经没有任何一处用到它们的完整类型
 class PreviewStrip;
-class PreviewStripSetupView;
 class PropertyPanel;
 class ToolBox;
 
@@ -68,9 +76,20 @@ public:
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上
+    // 编辑」（ROI）不再由本窗口自己执行，一律喊一声"请为这个节点开设置窗口，顺便替用户走一遍这个动作"。
+    //   strAction ∈ {"train","editMask","editClutter","inspect","roi"}（本类目前只发这五种；空串留给别的调用方
+    //     表示"只打开"）；strKey 仅 "roi" 用（要编辑哪个 Roi 型参数键），其余动作一律空串。
+    // 为什么是信号而不是本类直接持一个设置窗口指针：窗口互相不认识对方是这一层的既有纪律（同 RunWindow::
+    // editFlowRequested），谁去开那个窗口、用哪一帧当工作图由组合根 main.cpp 决定
+    void nodeSetupRequested(const QString& strStation, const QString& strNode, const QString& strAction, const QString& strKey);
 
 public slots:
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);   // 同 RunWindow 的签名，main.cpp 把 DisplayThrottle::flushed 也连到这里
+    // 20260909 ZJH U1-d Task 6：外部（节点设置窗口）改过同一个节点的参数：重读方案刷新右栏面板。PropertyModel
+    // 不会自己感知外部对 Solution 的改动，与 RunWindow::refreshParams / NodeSetupWindow::refreshParams 同一个理由；
+    // 同样不比较"是不是同一个 station/node"——重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支
+    void refreshParams();
 
 protected:
     void closeEvent(QCloseEvent*) override;
@@ -81,18 +100,14 @@ private slots:
     void onApplyClicked();                              // 「应用到运行」按钮
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
-    // 20260909 ZJH U1-d Task 4：本槽只剩"本地结果态"这一半（解冻 = 回实时），图上编辑期的解冻回弹已迁到
-    // NodeSetupController::onFreezeToggled，本槽末尾转调过去
+    // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的
+    // onFreezeToggled 随控制器一起移出——编辑器不再有任何图上编辑会话，也就没有"解冻要被弹回去"这回事
     void onFreezeToggled(bool bFrozen);                 // 预览条冻结键
-    void onPropButton(const QString& strKey);           // 属性面板 Button 参数：train/editMask/editClutter/inspect/pickImage
+    void onPropButton(const QString& strKey);           // 属性面板 Button 参数：pickImage 就地处理，其余四个转交设置窗口
 
     // 20260909 ZJH U1-d Task 3：本地执行两条入口与一个回收点
     void onRunToNode(const QString& strNode);                                     // 画布 ▶ / 右键「运行到此」：跑到这个节点（含）为止
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
-
-    // 20260909 ZJH U1-d Task 4：控制器收尾/开工时发的 sessionStateChanged。编辑器只关心"收尾"那一半——
-    // 图上编辑结束、画面也已经解冻时，本地结果态该跟着退出（Task 3 修复轮 1 的 I3，理由见 leaveLocalResult）
-    void onSetupSessionStateChanged(bool bActive);
 
 private:
     // 20260907 ZJH 「草稿脏了却要离开当前草稿」时的三选一。工位切换、openStation 换工位、关窗三处都要问同一个
@@ -104,10 +119,10 @@ private:
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
     void runLocal(const QString& strStopAfter);
-    // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。三个调用点（用户按「冻结」取消、ROI/会话/检视
-    // 收尾时 unfreezeAfterRoi 把自动加的冻结还回去、换工位 loadStation）此前各写各的，其中 unfreezeAfterRoi
-    // 那一条**漏了**——它经 PreviewStrip::setFrozen(false) 解冻（内部 QSignalBlocker，不发 freezeToggled），
-    // 于是界面显示"未冻结"而 m_bLocalResult 仍为真、onFlushed 永远早退，画面再也不动，看起来就是卡死
+    // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
+    // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。
+    // 第三个（图上编辑收尾时把自动加的冻结还回去）随控制器一起搬走了：编辑器不再有图上编辑会话，也就不再有
+    // 那条"解冻却收不到 freezeToggled"的路径（它当初正是 I3 那个"画面看着没冻、实则永远早退"的根源）
     void leaveLocalResult();
     void loadStation(const QString& strStation);         // 把某工位的已应用流程读进草稿并重建画布/面板/预览
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
@@ -116,10 +131,9 @@ private:
     void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）
     void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
-    // 20260909 ZJH U1-d Task 4：图上编辑期锁/解本窗口的那几处界面（画布选中、工位下拉、中列分割条份额）。
-    // 原 enterRoiUi/finishRoiUi 里那几行原样搬进来，经 NodeSetupController::LockUiFn 由控制器成对调用——
-    // 这三件事都只有"编辑器"做得到（Task 5 的设置窗口没有画布与工位下拉，那边传空钩子）
-    void lockEditorUiForSetup(bool bLock);
+    // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
+    // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，
+    // 而本任务之后编辑器一次都不进了（会话全在独立的设置窗口里，那边没有画布与工位下拉可锁）
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -132,7 +146,7 @@ private:
     FlowCanvas*    m_pCanvas   = nullptr;
     PreviewStrip*  m_pPreview  = nullptr;
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方
-    QSplitter*     m_pMidSplit = nullptr;   // 中列竖向分割器（画布 | 预览条）；ROI 编辑期要临时改它的份额
+    QSplitter*     m_pMidSplit = nullptr;   // 20260909 ZJH U1-d Task 6：中列竖向分割器（画布 | 预览条）。原注释还写着"ROI 编辑期要临时改它的份额"——那件事随 lockEditorUiForSetup 一并移出，现在只在构造期摆版面时用到
 
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：原先这里有 m_pStationBox / m_pPreviewFreezeBtn 两个靠
     // findChild 从 Task 4 控件内部摸出来的子部件指针（ROI 编辑期要禁「换工位」「换帧」两个入口），已整体
@@ -143,21 +157,10 @@ private:
     QString m_strStation;       // 当前正在编辑的工位；空串 = 还没载入过任何工位（构造函数刚起步的那一瞬）
     QString m_strPreviewNode;   // 预览条只叠加这个节点的图元；空串 = 全部节点
 
-    QList<int> m_lstMidSizesBeforeRoi;   // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原（lockEditorUiForSetup 用）
-
-    // 20260909 ZJH U1-d Task 4：训练/掩模-负区域会话/检视/ROI 收放的全部状态与逻辑都在控制器里，本窗口只
-    // 转调。m_pSetupView 是 PreviewStrip 的薄适配器（QObject 子对象），m_pSetup 持它的**引用**，两者的父对象
-    // 都是 this，随本窗口一起销毁。
-    // 20260909 ZJH 修复轮 1（M1，注释订正）：上一版这里写"Qt 按插入顺序的**逆序**销毁"——说反了。
-    // `QObject::~QObject` 遍历 children 列表**正序**逐个 delete（Qt 源码 qobject.cpp 的 deleteChildren），
-    // 也就是**先建的先死**。本窗口里 m_pSetupView 先 new、m_pSetup 后 new，于是**适配器先于控制器被销毁**，
-    // 控制器持有的那个 ISetupView& 在它自己的析构期已经是悬垂引用。
-    // **硬约束（改动本类或 NodeSetupController 时必须守住）**：控制器与适配器的析构函数，以及它们析构期间
-    // 会跑到的任何代码，一律**不得触碰视图**——不调 m_view 的任何方法、不发会被同步转成视图调用的信号。
-    // 现状满足：NodeSetupController 用编译器生成的析构（不收尾会话、不碰 m_view），PreviewStripSetupView
-    // 同样如此。真要在关窗时收干净，走 closeEvent 里的 cancelAll()（那时两者都还活着），不要挪到析构里
-    PreviewStripSetupView* m_pSetupView = nullptr;
-    NodeSetupController*   m_pSetup     = nullptr;
+    // 20260909 ZJH U1-d Task 6：Task 4 的 m_pSetupView / m_pSetup（PreviewStrip 适配器 + 节点设置控制器）与
+    // m_lstMidSizesBeforeRoi 三个成员整体删除。两个类本身**保留**且仍在用——宿主换成了独立的
+    // NodeSetupWindow（09界面/节点设置），编辑器这一侧只负责把用户的意图 emit 出去。附带的好处：Task 4 那条
+    // "控制器与适配器的析构期一律不得触碰视图"的硬约束在本类里不再有落点（那份推导原样留在 NodeSetupWindow.h）
 
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开

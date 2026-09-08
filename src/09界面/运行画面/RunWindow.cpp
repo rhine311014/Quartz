@@ -162,6 +162,19 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
     connect(m_pTopBar, &TopBar::editFlowClicked, this, &RunWindow::editFlowRequested);
+    // 20260909 ZJH U1-d Task 6：「模板设置」不能像上一条那样信号转信号——要把 RailBar 此刻选中的工位/节点
+    // 补进去（顶栏不认识 RailBar）。空节点名时就地返回：按钮此刻本该是禁用的（onStationSelected/onNodeSelected
+    // 两处按 currentNode() 现算），这一支是给"别的代码路径改动了选中态、按钮却还亮着"留的兜底——真放空节点名
+    // 出去，设置窗口会拿它去查方案、查不到再弹一句"该节点尚未应用到运行"，那句话对着一个根本没选节点的用户
+    // 是答非所问
+    connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
+        const QString strNode = m_pRail->currentNode();
+        if (strNode.isEmpty()) {
+            m_pFooter->showHint(QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
+            return;
+        }
+        emit nodeSetupRequested(m_pRail->currentStation(), strNode);
+    });
 
     // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
     // 每条记录到达时顺手刷一次（:235 一带）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
@@ -344,6 +357,16 @@ QString RunWindow::currentNode() const {
     return m_pRail->currentNode();
 }
 
+abi::FramePtr RunWindow::currentFrame(const QString& strStation) const {
+    // 20260909 ZJH U1-d Task 6：这个工位那一格此刻显示的帧（可空）。转调格子里那个视图的 currentFrame()，
+    // 不用 m_mapLatest 里缓存的那条记录——两者在"格冻结着"或"nodesKnown 拦下了这条记录"时并不相同，而用户
+    // 眼睛看到的是**格子里**那一张，设置窗口该拿的就是它（所见即所得，同 EditorWindow::previewFrame 的口径）。
+    // 工位不在网格里（超过 9 个被截掉、名字对不上）时 view() 返回空指针，这里给一个空 FramePtr——设置窗口
+    // 收到空帧会显示「无工作图：换图…或抓当前帧」，比崩掉或凭空造一帧诚实
+    HalconView* pView = m_pGrid->view(strStation);
+    return pView ? pView->currentFrame() : abi::FramePtr();
+}
+
 // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：判断"这条记录里的节点名，方案当前流程还认不认"，
 // onFlushed 写缓存与 replayStationFromCache() 里 setNodes 之前都要过这一闸，避免各自核一遍时漏改一处。
 // pDisplay 为空（只带计数不带显示包的记录）没有节点名可核，视为放行；查不到工位（方案里已删掉它）按
@@ -500,6 +523,10 @@ void RunWindow::onStationSelected(const QString& strStation) {
     setTileNodeFilter(strStation, QString());
     m_pChecks->setNodeFilter(QString());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
+    // 20260909 ZJH U1-d Task 6：切工位把节点选中清掉了（RailBar 切工位时内部 m_strNode.clear()），「模板设置」
+    // 随之失效——它要设置的是"某一个节点"，没有节点就没有对象。用 currentNode() 现问而不是直接写 false：
+    // 判据与 onNodeSelected 那一处逐字相同，将来若 RailBar 改成"切工位保留同名节点选中"，两处会一起跟上
+    m_pTopBar->setNodeSetupEnabled(!m_pRail->currentNode().isEmpty());
 
     // 20260904 ZJH Ruling 10 播种（Ruling 11 改用显式入口）：选中工位后、第一条记录到达前，先把这个工位在
     // 方案里的完整节点链铺一遍灰色，操作员不用等流水线跑完一轮就能看到链条有几步、叫什么名字
@@ -610,6 +637,9 @@ void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode
     setTileNodeFilter(strStation, strNode);
     m_pChecks->setNodeFilter(strNode);
     m_pProps->showNode(strStation, strNode);
+    // 20260909 ZJH U1-d Task 6：有选中节点才谈得上「模板设置」。strNode 为空的那一路（RailBar 在合并更新时
+    // 发现原选中节点这一轮缺席，自己清了选中）同样要走到这里把按钮禁掉，否则按钮会亮着指向一个已经不存在的节点
+    m_pTopBar->setNodeSetupEnabled(!strNode.isEmpty());
 }
 
 void RunWindow::onToggleRun() {

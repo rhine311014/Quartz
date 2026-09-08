@@ -140,6 +140,8 @@ TEST_CASE("SolutionAssembler: 热更新链端到端下一轮生效；共用相�
 // 20260907 ZJH U1-c Task 4：加数由 +nConsumers 改为 +2×nConsumers+1——网格每工位一格各持一帧 + 节流器每
 // 工位一槽 + 编辑器预览一帧（设计 §2.3），无头路径同一规则，多留几块无害。本用例仍是 1 个消费工位，断言改为
 // 4 + 2×1 + 1 = 7
+// 20260909 ZJH U1-d Task 6：常数项 +1 → +2（第四个持帧方：节点设置窗口可见时钉住的同工位最近一帧，
+// 设计 §5.3）。本用例断言随之改为 4 + 2×1 + 2 = 8
 TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（Fake 品牌，显式 poolBlocks + 一个消费工位）") {
     REQUIRE(HalconEngine::init(nullptr));
 
@@ -164,14 +166,16 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（
     ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
     REQUIRE(pCam != nullptr);
     REQUIRE(pCam->pool() != nullptr);   // 20260905 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
-    CHECK(pCam->pool()->stats().nTotal == 7);
+    CHECK(pCam->pool()->stats().nTotal == 8);   // 20260909 ZJH U1-d Task 6：4（显式）+ 2×1（格+节流器）+ 2（编辑器预览 + 节点设置窗口）
 }
 
 // 20260907 ZJH U1-c Task 4：新增用例——两个工位共用同一台插件相机时，加数按「消费工位数」走，不是常量。
 // 只用上面单消费工位的用例测不出这条关键行为（1 个工位时 2×1+1=3 与随便哪个常量都可能撞上，压不住「乘 2」
 // 这条本质）；这里 2 个工位共用 Cam1、同样显式 poolBlocks=4，加数应为 2×2+1=5，最终 4+5=9，
 // 断言若仍算成「+nConsumers」的 4+2=6 或算成上一条用例误改出来的常量就会在这里失败
-TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共用一台相机按 2×消费工位数+1 累加") {
+// 20260909 ZJH U1-d Task 6：常数项 +1 → +2（节点设置窗口那一块），加数变成 2×2+2=6、最终 4+6=10。
+// 「乘 2」这条本质仍被本用例压住：两条用例的差值（10−8=2）只可能来自 2×ΔnConsumers，与常数项无关
+TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共用一台相机按 2×消费工位数+2 累加") {
     REQUIRE(HalconEngine::init(nullptr));
 
     // 20260907 ZJH 与上一条用例同款取表方式：宿主内部对同一文件有去重，这里另起一个局部宿主不会导致重复注册
@@ -197,5 +201,5 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共�
     ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
     REQUIRE(pCam != nullptr);
     REQUIRE(pCam->pool() != nullptr);   // 20260907 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
-    CHECK(pCam->pool()->stats().nTotal == 9);
+    CHECK(pCam->pool()->stats().nTotal == 10);   // 20260909 ZJH U1-d Task 6：4（显式）+ 2×2（两工位各占格+节流器）+ 2（编辑器预览 + 节点设置窗口）
 }

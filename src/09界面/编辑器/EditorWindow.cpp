@@ -9,12 +9,12 @@
 // 搬运逐字，本文件下面 onLocalRunFinished 里的调用点一个字都没改
 #include "LocalRunHint.h"
 #include "Logger.h"
-// 20260909 ZJH U1-d Task 4：训练链/掩模-负区域会话/检视/ROI 收放整段迁到 NodeSetupController；本窗口构造它、
-// 给它三个钩子（锁界面 / ROI 提交打到属性面板 / 写提示区），信号槽改连到它身上
-#include "NodeSetupController.h"
+// 20260909 ZJH U1-d Task 6：原本这里 include "NodeSetupController.h" 与 "PreviewStripSetupView.h"——Task 4 把
+// 训练链/掩模-负区域会话/检视/ROI 收放搬进控制器之后，编辑器仍是它的宿主。本任务把宿主换成独立的
+// NodeSetupWindow，编辑器改成只 emit nodeSetupRequested（设计 §5.3），两个头文件在本文件里再无使用点，删除。
+// 两个类本身没有被删，只是不再由本窗口构造
 #include "Paths.h"
 #include "PreviewStrip.h"
-#include "PreviewStripSetupView.h"
 #include "PropertyPanel.h"
 #include "Theme.h"
 #include "ToolBox.h"
@@ -138,42 +138,26 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     m_pLocalRunner = new LocalFlowRunner(m_registry, this);
     connect(m_pLocalRunner, &LocalFlowRunner::finished, this, &EditorWindow::onLocalRunFinished);
 
-    // 20260909 ZJH U1-d Task 4：节点设置控制器。视图适配器与控制器都挂在 this 底下，随窗口析构；控制器
-    // 必须建在下面 setStations() 之前——那一句会同步补发 stationChanged(首项) → onStationChanged → loadStation，
-    // 而 loadStation 里要调 m_pSetup->setTarget()，控制器那时必须已经存在
-    m_pSetupView = new PreviewStripSetupView(m_pPreview, this);
-    m_pSetup     = new NodeSetupController(m_solution, m_registry, *m_pSetupView, this);
-    m_pSetup->setHooks(
-        // 锁/解本窗口的界面：原 enterRoiUi/finishRoiUi 里对画布选中、工位下拉、中列分割条的那几行
-        [this](bool bLock) { lockEditorUiForSetup(bLock); },
-        // ROI 提交：仍旧只有 PropertyPanel::applyRoi 这一条路（设计 §6.2），控制器把发起时钉住的工位/节点
-        // 一并交回来，本窗口据此决定要不要先把面板与预览指回去（终审 C3(a)，逐字保留在下面的实现里）
-        [this](const QString& strStation, const QString& strNode, const QString& strKey, const QVariantMap& roi) {
-            // 20260904 ZJH C3(b) 的画布选中锁生效时这两个名字与面板当前节点本来就相同，这一支是给"将来有别的
-            // 代码路径改动了选中态"留的兜底，走到就记一条 Warn（正常操作不会出现）
-            if (m_pProps->station() != strStation || m_pProps->node() != strNode) {
-                QZ_LOGW("EditorWindow", QStringLiteral("ROI 提交目标与面板当前节点不一致，按发起时的 %1/%2 提交").arg(strStation, strNode));
-                m_pProps->showNode(strStation, strNode);
-                // 20260907 ZJH 修复轮 1（M4）：预览的叠加过滤也要一起指回去。只把面板掰回来、预览还停在别的节点上，
-                // 用户会看着另一个节点的图元去核对刚画好的这个框——比两处都不对还难发现
-                m_strPreviewNode = strNode;
-            }
-            m_pProps->applyRoi(strKey, roi);
-        },
-        // 提示区：控制器四条链里的每一句人话都从这里出去
-        [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
-    // 20260909 ZJH 修复轮 1（I2）：控制器九处 QMessageBox 的父窗口。取值器每次现问"本窗口此刻可不可见"——
-    // 可见就拿本窗口当父（弹框摆在编辑器上方、跟着它所在的那块屏、任务栏不多一项）；正在隐去时退回
-    // nullptr 让它作为顶层窗口摆到最前面，否则弹框会跟着一起被藏起来、用户看不见却又被模态挡住
-    // （与 EditorWindow::noticeRebuildPending 里 `isVisible() ? this : nullptr` 的既有口径逐字一致）
-    m_pSetup->setParentWidgetFn([this]() -> QWidget* { return isVisible() ? this : nullptr; });
-    connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &EditorWindow::onSetupSessionStateChanged);
-    // 20260909 ZJH 控制器改过方案里的参数（训练两连击 / 区域会话完成）后要刷新面板——PropertyModel 不会自己
-    // 感知外部对 Solution 的改动，这一条接的就是原来那两处 m_pProps->refresh()
-    connect(m_pSetup, &NodeSetupController::paramsChanged, m_pProps, &PropertyPanel::refresh);
+    // 20260909 ZJH U1-d Task 6：Task 4 在这里 new 出 PreviewStripSetupView + NodeSetupController 并给三个钩子
+    // （锁界面 / ROI 提交打到属性面板 / 写提示区）的那一整段整体删除——两个对象的宿主换成了独立的
+    // NodeSetupWindow（设计 §5.3）。编辑器一次图上交互都不发起，也就不需要控制器、不需要视图适配器、
+    // 不需要那三个钩子，连带 loadStation/showNodeIfApplied 里"控制器目标与面板同步"的三处 setTarget 一并消失
+
+    // 20260909 ZJH U1-d Task 6：预览条在编辑器里是纯"看一眼"的——ROI 的确定/取消按钮显式藏起来。
+    // 它们缺省本来就隐藏（PreviewStrip 构造时 setRoiButtonsVisible(false)），这一句是**把约定写成代码**：
+    // 本窗口从此不接 roiAccept/roiCancel 两条信号，按钮若因为别处的改动冒出来就会变成按了没反应的死键。
+    // 区域编辑条同理保持缺省的 Hidden（本窗口一次都不调 setRegionBarMode）
+    m_pPreview->setRoiButtonsVisible(false);
 
     // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
-    connect(m_pProps, &PropertyPanel::roiEditRequested, m_pSetup, &NodeSetupController::onRoiEditRequested);
+    // 20260909 ZJH U1-d Task 6：第一条改为转交——「在图上编辑」不再由编辑器的预览条承接（那需要一整套图上
+    // 会话），而是请设置窗口用它那张静态工作图去编辑。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
+    // 自己会用同一份 PropertyModel 现查一遍（NodeSetupWindow::runAction 的 "roi" 分支），信号里带着一份可能
+    // 已经过期的快照跨窗口传反而多一处会分叉的事实来源
+    connect(m_pProps, &PropertyPanel::roiEditRequested, this,
+            [this](const QString& strKey, const QString&, const QVariantMap&) {
+                emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), QStringLiteral("roi"), strKey);
+            });
     connect(m_pProps, &PropertyPanel::buttonPressed,    this, &EditorWindow::onPropButton);
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
@@ -181,24 +165,12 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
     });
 
-    // 20260907 ZJH 预览条三条信号：确定/取消按钮只负责把动作转成 endRoiEdit，真正的界面收尾统一由本类在
-    // roiEdited / roiEditCancelled 两个槽里做（同 S1-b 的既有分工——按钮不自己收拾界面，否则"确定"与
-    // "HALCON 自己把编辑结束掉"两条路径会各留一套收尾逻辑，迟早改歪一边）
-    connect(m_pPreview, &PreviewStrip::roiAccept, this, [this] { m_pPreview->view()->endRoiEdit(true); });
-    connect(m_pPreview, &PreviewStrip::roiCancel, this, [this] { m_pPreview->view()->endRoiEdit(false); });
+    // 20260909 ZJH U1-d Task 6：预览条在编辑器里只剩「冻结」这一条信号。删掉的是三组：
+    //   ① roiAccept / roiCancel（确定/取消按钮 → endRoiEdit）——按钮已藏，本窗口也不再有 ROI 编辑可结束；
+    //   ② HalconView::roiEdited / roiEditCancelled → 控制器两个槽——编辑器不再发起 ROI 编辑，这两条永不触发；
+    //   ③ 区域编辑条六个动作按钮 → 控制器六个槽——区域条在编辑器里保持隐藏，同样永不触发。
+    // 三组的落点全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接
     connect(m_pPreview, &PreviewStrip::freezeToggled, this, &EditorWindow::onFreezeToggled);
-
-    connect(m_pPreview->view(), &HalconView::roiEdited,        m_pSetup, &NodeSetupController::onRoiEdited);
-    connect(m_pPreview->view(), &HalconView::roiEditCancelled, m_pSetup, &NodeSetupController::onRoiEditCancelled);
-
-    // 20260907 ZJH SM Task 8：区域编辑条六个动作按钮——掩模/负区域编辑会话（onPropButton 的 editMask/editClutter
-    // 分支进入）由这六个槽驱动 m_session + HalconView 的交互式绘制，会话未激活时六个槽各自顶部短路
-    connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
-    connect(m_pPreview, &PreviewStrip::regionAdd,       m_pSetup, &NodeSetupController::onRegionAdd);
-    connect(m_pPreview, &PreviewStrip::regionUndo,      m_pSetup, &NodeSetupController::onRegionUndo);
-    connect(m_pPreview, &PreviewStrip::regionClear,     m_pSetup, &NodeSetupController::onRegionClear);
-    connect(m_pPreview, &PreviewStrip::regionFinish,    m_pSetup, &NodeSetupController::onRegionFinish);
-    connect(m_pPreview, &PreviewStrip::regionCancel,    m_pSetup, &NodeSetupController::onRegionCancel);
 
     // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
     // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
@@ -219,6 +191,14 @@ abi::FramePtr EditorWindow::previewFrame() const {
     // 20260909 ZJH U1-d Task 3：预览条当前显示的那一帧（可空）。转调 HalconView::currentFrame() 而不是自己
     // 另存一份——多存一份就多一处会和视图分叉的地方（冻结、清空、ROI 静态图都会改视图那一份）
     return m_pPreview->view()->currentFrame();
+}
+
+void EditorWindow::refreshParams() {
+    // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
+    // paramCommitted 接到这里。右栏面板是同一份方案的另一个视图，PropertyModel 不会自己感知外部写入，
+    // 重读一遍即可——不比对"改的是不是我正显示的这个节点"：PropertyPanel::refresh() 自己认它 showNode() 定住
+    // 的是哪一个，重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支（与 RunWindow::refreshParams 同款）
+    m_pProps->refresh();
 }
 
 void EditorWindow::openStation(const QString& strStation, const QString& strNode) {
@@ -342,10 +322,9 @@ void EditorWindow::loadStation(const QString& strStation) {
     m_pCanvas->rebuildScene();
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
     m_pProps->showNode(strStation, QString());
-    // 20260909 ZJH U1-d Task 4：控制器的作用目标跟着面板走。换工位时若还有图上编辑在跑，setTarget 内部会
-    // 先 cancelAll 收干净——会话钉着的是**上一个**工位的节点，留着它跨工位继续跑，收尾时会把区域写进一个
-    // 界面上早已看不见的节点
-    m_pSetup->setTarget(strStation, QString());
+    // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
+    // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
+    // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉
 
     // 20260907 ZJH 预览条清空，三步顺序有讲究：① 先解冻——HalconView::showRecord 冻结时第一句就 return，
     // 不解冻的话下面两步都写不进去，画面会一直停在上一个工位那一帧（同 Ruling 14「切工位解冻」的理由：
@@ -420,20 +399,20 @@ void EditorWindow::showNodeIfApplied(const QString& strNode) {
     // （空串 = 全部节点）。属性面板则要看它在不在**已应用**的方案里——PropertyPanel 读的是 Solution，
     // 草稿里刚拖进来还没应用的节点在 Solution 里根本不存在，面板只会显示一张空表，用户会以为"这个算子
     // 没有参数"。宁可明说一句"先点应用"
+    // 20260909 ZJH U1-d Task 6：本方法原有三处 m_pSetup->setTarget(...)（与面板逐句同步控制器的作用目标）
+    // 一并删除，理由同 loadStation 那处——控制器已不归编辑器持有。面板的 station()/node() 现在是"该给设置
+    // 窗口哪个节点"的唯一来源（onPropButton 与 roiEditRequested 两处 emit 都从它取）
     m_strPreviewNode = strNode;
     if (strNode.isEmpty()) {
         m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
-        m_pSetup->setTarget(m_strStation, QString());  // 20260909 ZJH U1-d Task 4：控制器的作用目标与面板逐句同步
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     if (pDef && pDef->flow.node(strNode)) {
         m_pProps->showNode(m_strStation, strNode);
-        m_pSetup->setTarget(m_strStation, strNode);
         return;
     }
     m_pProps->showNode(m_strStation, QString());
-    m_pSetup->setTarget(m_strStation, QString());
     m_pToolBar->setHint(QStringLiteral("该节点尚未应用到运行，先点「应用到运行」再改参数"), false);
 }
 
@@ -503,9 +482,11 @@ void EditorWindow::retryRebuild() {
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
     // 20260909 ZJH 修复轮 1（I4 / 控制端 Ruling 7）：只清标志不解冻，会留下「画布已经跟着实时记录在变、
-    // 图像却停在本地那一帧且冻结键还按着」的自相矛盾画面。三个编辑态（ROI / 区域会话 / 检视）下不解——
-    // 那三种态里画面本就该钉死，解了正在拖的手柄底下的底图就换了（判据与 onFreezeToggled 的三条件一致）
-    if (bWasLocal && !m_pPreview->view()->roiEditing() && !m_pSetup->sessionActive()) {
+    // 图像却停在本地那一帧且冻结键还按着」的自相矛盾画面。
+    // 20260909 ZJH U1-d Task 6：判据由「roiEditing || 控制器会话」两条简化成 roiEditing 一条——编辑器不再
+    // 进入任何图上会话（那三种态现在只可能出现在设置窗口自己的预览条上，与本窗口这一份无关）。roiEditing()
+    // 保留是无害的兜底：它问的是本窗口这个 HalconView 自己的事实，将来若有别的代码路径开了编辑态仍拦得住
+    if (bWasLocal && !m_pPreview->view()->roiEditing()) {
         m_pPreview->setFrozen(false);
     }
     // 20260907 ZJH 终审 m2：重建成功之后同样补一次面板刷新——本方法是"上一轮 replaceFlow 成功、只欠重建"
@@ -600,8 +581,8 @@ bool EditorWindow::applyTopology() {
     if (bNeedRebuild) m_pCanvas->clearBriefs();
     // 20260909 ZJH 修复轮 1（I4 / 控制端 Ruling 7）：进来时是本地结果态就顺手解冻，理由与 retryRebuild 那一侧
     // 逐字相同——只清标志不解冻会留下「画布跟着实时记录在变、图像却停在本地那一帧且冻结键还按着」的矛盾画面。
-    // 三个编辑态下不解（画面本就该钉死），判据与 onFreezeToggled 的三条件一致
-    if (bWasLocal && !m_pPreview->view()->roiEditing() && !m_pSetup->sessionActive()) {
+    // 20260909 ZJH U1-d Task 6：同 retryRebuild，判据简化成 roiEditing 一条（编辑器不再有图上会话）
+    if (bWasLocal && !m_pPreview->view()->roiEditing()) {
         m_pPreview->setFrozen(false);
     }
     // 20260907 ZJH 刚被应用进去的新节点此刻才真正存在于 Solution 里，属性面板该能显示它了——补这一次
@@ -713,8 +694,10 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     // 第一步 `HalconView::setNodeFilter` 末尾是**无条件 redraw()**，不看冻结标志，会把挂着 drawing object 的
     // 窗口整个重画一遍，手柄被涂掉。这与 onFlushed 里那条既有的 `if (!roiEditing) showRecord` 是同一个坑，
     // 只是本地试跑这条路径当初漏了闸——而且比 onFlushed 更凶：那边只是"每 100 ms 涂一次白"，这边直接换底图。
-    // 判据用与 onFreezeToggled 完全相同的三条件，"什么情况下画面不该被动"全项目只有这一种说法
-    const bool bPreviewLocked = m_pPreview->view()->roiEditing() || m_pSetup->sessionActive();
+    // 判据用与 onFreezeToggled 完全相同的条件，"什么情况下画面不该被动"全项目只有这一种说法。
+    // 20260909 ZJH U1-d Task 6：编辑器不再进入图上会话，条件从「roiEditing || 控制器会话」收成 roiEditing 一条；
+    // 变量与下面那句"编辑期预览不刷新"的提示原样保留——它们挡的是本窗口这个视图自己的编辑态，仍是有效兜底
+    const bool bPreviewLocked = m_pPreview->view()->roiEditing();
     if (!bPreviewLocked) {
         // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
         // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
@@ -751,79 +734,38 @@ void EditorWindow::onSaveClicked() {
 }
 
 // ============================================================================
-// 图上编辑期"本窗口这一侧"的界面收放（U1-d Task 4）：ROI 在图编辑 / 掩模-负区域会话 / 检视三条链的逻辑
-// 本身已整段迁到 NodeSetupController（09界面/节点设置），留在这里的只有两件**只有编辑器才做得到**的事——
-// 锁画布选中 + 禁工位下拉 + 把预览拉高（控制器经 LockUiFn 成对调用），以及"图上编辑收尾了，本地结果态
-// 该不该跟着退出"这条本地态判断
+// 预览条冻结键（本地结果态 ⇄ 实时）。
+// 20260909 ZJH U1-d Task 6：本节原有的另外两个函数整体删除——
+//   ① lockEditorUiForSetup(bool)：图上编辑期锁画布选中 / 禁工位下拉 / 把预览拉高，经控制器的 LockUiFn 成对
+//      调用。编辑器不再发起图上编辑，这三件事没有触发点了；用它的 m_lstMidSizesBeforeRoi 一并删除。
+//   ② onSetupSessionStateChanged(bool)：控制器收尾时"本地结果态该不该跟着退出"那句判断。控制器已不归本窗口
+//      持有，sessionStateChanged 不再连到这里。**注意这不是把 I3 的修复删掉**：I3 修的是"经 setFrozen(false)
+//      解冻收不到 freezeToggled、m_bLocalResult 永远留真"这条路径，而那条路径本身就是图上编辑收尾特有的
+//      （unfreezeAfterRoi）。编辑器这一侧现在只剩用户手按冻结键这一条解冻路径，它走的是下面这个槽
 // ============================================================================
-
-void EditorWindow::lockEditorUiForSetup(bool bLock) {
-    // 20260904 ZJH 终审 C3(b)：编辑期间锁住画布的选中态。画布一直可点，用户换个节点再点「确定」就会走进
-    // C3 描述的串台路径；锁上之后 FlowCanvas 会把选中原地退回并发 rejected，由提示区说明原因
-    m_pCanvas->setSelectionLocked(bLock);
-    // 20260907 ZJH T4 评审提示补的两处之一：换工位这个入口在编辑期要关掉。修复轮 1（I3）起改走正式接口，
-    // 不再 findChild 摸子部件——也不必再自己记"下拉原来可不可用"了：EditorToolBar::setStationEnabled 内部
-    // 与"工位数 > 1"取与，单工位方案里传 true 回去它照样是禁用的（那份"记忆"放在调用方手里，中途
-    // setStations 改了工位数就会拿着过期值去还原）
-    m_pToolBar->setStationEnabled(!bLock);
-    if (bLock) {
-        // 20260907 ZJH 设计 §6.4「底部预览拉高」：ROI 手柄要拖得准就得有足够大的画面。记下拉高前的份额，
-        // 收尾时原样还回去——用户自己调过的分割比例不该被一次 ROI 编辑永久改掉。
-        // 预览本来就已经占了一半以上时什么都不做（也不记份额）：那说明用户自己就想要大预览，替他"拉高"反而是缩小
-        const QList<int> lstSizes = m_pMidSplit->sizes();
-        if (lstSizes.size() != 2) return;   // 中列固定两块；不是两块说明版面被改过，宁可不动
-        const int nTotal = lstSizes.at(0) + lstSizes.at(1);
-        const int nWant  = nTotal / 2;
-        if (nWant <= lstSizes.at(1)) return;
-        m_lstMidSizesBeforeRoi = lstSizes;
-        m_pMidSplit->setSizes({nTotal - nWant, nWant});
-        return;
-    }
-    // 20260907 ZJH 收尾这一侧自带守卫：只有真拉高过（份额记下来了）才还原——控制器的 finishRoiUi 在
-    // beginRoiEdit 同步失败那条路径上也会调到本函数，那时份额是空的，不会拿着陈旧值去改用户的版面
-    if (m_lstMidSizesBeforeRoi.size() == 2) {
-        m_pMidSplit->setSizes(m_lstMidSizesBeforeRoi);
-        m_lstMidSizesBeforeRoi.clear();   // 用完即清：下一次编辑重新记，免得拿着过期份额去还原
-    }
-}
-
-void EditorWindow::onSetupSessionStateChanged(bool bActive) {
-    // 20260909 ZJH U1-d Task 3 修复轮 1（I3）在本任务里的落点。原来这一句写在 unfreezeAfterRoi 中间
-    // （`if (m_bLocalResult) leaveLocalResult();`）：那条路径经 PreviewStrip::setFrozen(false) 解冻，而它内部
-    // 用 QSignalBlocker 挡掉了 freezeToggled，onFreezeToggled 里"解冻 = 回实时"的处理根本收不到通知——界面
-    // 显示未冻结、按钮已弹起，m_bLocalResult 却还是真，onFlushed 于是永远早退，画面再也不动，看起来就是卡死。
-    // 控制器不认识"本地结果态"，改由它在收尾时发一次 sessionStateChanged(false)，本窗口在这里补上同一句判断，
-    // 三条收尾路径（ROI 编辑 / 区域会话 / 检视）仍然共用这一个出口。
-    // 为什么还要看 !frozen()：控制器只解**它自己加的**那一次冻结（m_bRoiAutoFroze）；用户在进入编辑之前就
-    // 自己按下过冻结时，收尾后画面仍然冻着，那是他自己的选择，此刻还在"看这一帧"的态里，不该替他退出
-    if (!bActive && m_bLocalResult && !m_pPreview->frozen()) leaveLocalResult();
-}
 
 void EditorWindow::onFreezeToggled(bool bFrozen) {
     // 20260909 ZJH U1-d Task 3：本地结果态下，冻结键的语义就是「看本地结果 ⇄ 回实时」——用户按下取消（解冻）
-    // 就是在说"别看那次试跑了，我要看产线现在跑成什么样"。三个条件全不成立时才生效（ROI 编辑 / 区域会话 /
-    // 检视期间画面本就该钉死，那三种态下的解冻会被下面转调的那段回弹掉，不该顺带把本地结果也清了）。
+    // 就是在说"别看那次试跑了，我要看产线现在跑成什么样"。
     // clearBriefs 是必须的：清掉 m_bLocalResult 只是让 onFlushed 重新放行，而下一条实时记录到达之前画布上
     // 还挂着本地那次的配色，中间这段空窗期它会冒充实时结论——软触发工位可能好几分钟都不来下一条
-    // 20260909 ZJH U1-d Task 4：原来的三条件（roiEditing / m_session.active / m_bInspecting）现在归控制器管，
-    // 合成 sessionActive() 一问。roiEditing() 那一条 sessionActive() 内部已经含着，这里显式留着只为读起来
-    // 与上面那段注释逐条对得上，判断结果完全相同
-    if (!bFrozen && m_bLocalResult && !m_pPreview->view()->roiEditing() && !m_pSetup->sessionActive()) {
+    // 20260909 ZJH U1-d Task 6：判据由三条件（Task 4 合成的 roiEditing || sessionActive）收成 roiEditing 一条，
+    // 与本文件另外两处（retryRebuild / applyTopology / onLocalRunFinished）保持同一种说法：编辑器不再有图上
+    // 会话，"什么情况下画面不该被动"在本窗口里只剩"这个视图自己正在 ROI 编辑"这一种（保留作兜底）
+    if (!bFrozen && m_bLocalResult && !m_pPreview->view()->roiEditing()) {
         leaveLocalResult();   // 20260909 ZJH 修复轮 1（I3）：清标志 + clearBriefs + ++Epoch 三件事收在一处
         m_pToolBar->setHint(QStringLiteral("已回到实时画面，等下一条记录上色"), false);
-        // 20260909 ZJH 不 return：下面那道兜底在这三个条件都不成立时本来就是直接 return，落下去结果完全相同，
-        // 少一条出口就少一处将来改动时会漏掉的分支
     }
-    // 20260909 ZJH U1-d Task 4：图上编辑期"解冻就把画面重新冻上"的那道兜底整段迁到
-    // NodeSetupController::onFreezeToggled——判据里那三个标志现在都归它管，提示文案也随之走 HintFn 出来。
-    // 转调排在本地结果态处理之后，与原文里两段的先后顺序一致
-    m_pSetup->onFreezeToggled(bFrozen);
+    // 20260909 ZJH U1-d Task 6：Task 4 在这里转调 m_pSetup->onFreezeToggled(bFrozen)（图上编辑期"解冻就把画面
+    // 重新冻上"的兜底）。控制器随宿主搬去设置窗口，那道兜底在**那边**的 freezeToggled 上照常生效；编辑器
+    // 这一侧没有会话要保护，转调删除
 }
 
 // ============================================================================
 // 属性面板 Button 参数的分发（原「训练链」一节；简报 Step 5，源头是旧 MainWindow::onDrawerButton）。
-// 20260909 ZJH U1-d Task 4：训练/掩模/负区域/检视四条链的实现已整段迁到 NodeSetupController，本节只剩
-// "按键名分发 + 两道重入闸 + 训练成败的两个弹框"，以及不属于图上交互的 pickImage（系统文件框）
+// 20260909 ZJH U1-d Task 4：训练/掩模/负区域/检视四条链的实现已整段迁到 NodeSetupController。
+// 20260909 ZJH U1-d Task 6：连"发起"这一层也交出去了——本节现在只剩两件事：四个动作转成一条
+// nodeSetupRequested 信号，以及不属于图上交互的 pickImage（系统文件框，就地处理）
 // ============================================================================
 
 void EditorWindow::onPropButton(const QString& strKey) {
@@ -831,30 +773,21 @@ void EditorWindow::onPropButton(const QString& strKey) {
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
     // 「检视」交给 Task 9 的 beginInspect
-    // 20260909 ZJH U1-d Task 4：四个动作的实现都在 NodeSetupController 里，本槽只做"按键名分发 + 两道重入闸"。
-    // 分发这一层暂时留在编辑器（设计 §5.3 要到 Task 6 才改成 emit nodeSetupRequested 转交给独立设置窗口）
-    // 20260908 ZJH 裁定 T8-1：会话/检视期间四个 Button 都不准重入——属性面板在会话/检视期只锁了画布选中、
-    // 面板本身仍可交互，第二次点这几个键会顶掉当前会话正占用的静态底图/drawing object，或者用不同的 Kind
-    // 悄悄覆盖累计区域（比如掩模编辑到一半又点了负区域）。一次只能有一种"进会话/检视/训练"的动作在跑
-    // 20260909 ZJH 判据用 regionOrInspectActive() 而**不是** sessionActive()：后者把普通 ROI 编辑也算进来，
-    // 会连带把「训练」在 ROI 编辑期一并挡掉——而训练只读工作图、不碰 drawing object，原本就是允许的（见下一道闸）
-    if (m_pSetup->regionOrInspectActive() &&
-        (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
-         strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect"))) {
-        m_pToolBar->setHint(QStringLiteral("请先完成或取消当前的区域编辑/检视"), true);
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：四个动作（训练 / 编辑掩模 / 编辑负区域 / 检视）不再在编辑器里
+    // 执行，一律 emit nodeSetupRequested 交给独立的节点设置窗口——那边有一张静态工作图，可以反复训练、反复
+    // 画区域、反复试跑，而编辑器的预览条画的是产线实时帧，图随时会换，本就不是做模板的地方。
+    // 随之删除的是 Task 4 那两道重入闸（regionOrInspectActive / roiEditing 各挡一批键）：闸门要挡的"会话
+    // 撞会话"发生在**控制器那一侧**，宿主换到设置窗口之后由那边的 open()/onPropButton 各自把关（open 里
+    // `if (sessionActive()) cancelAll()`、面板按钮走同一个 runAction），编辑器这边再留一份判据就成了对着一个
+    // 自己看不见的状态做判断。
+    // 工位/节点取面板此刻的 station()/node()：那正是用户点这个按钮时右栏正显示的那个节点（按钮就长在面板上，
+    // 点击是同步的，中间没有机会切换选中）。未应用的草稿节点在方案里查不到，设置窗口 open() 的第一道闸会
+    // 明说一句「先点应用到运行」并且不开窗，这一层不重复判断
+    if (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
+        strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect")) {
+        emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), strKey, QString());
         return;
     }
-    // 20260908 ZJH 裁定 T8-1 反向：普通 ROI 编辑（PropertyPanel「在图上编辑」发起，不是控制器的区域会话）进行中时，
-    // 「编辑掩模」「编辑负区域」「检视」都会另开静态底图 + enterRoiUi，跟正在跑的那个 ROI 编辑抢同一个
-    // drawing object——train 分支不受影响（训练只读工作图，不碰 ROI/drawing object，维持原行为）
-    if (m_pPreview->view()->roiEditing() && !m_pSetup->regionOrInspectActive() &&
-        (strKey == QStringLiteral("editMask") || strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect"))) {
-        m_pToolBar->setHint(QStringLiteral("请先点「确定」或「取消」结束 ROI 编辑"), true);
-        return;
-    }
-    if (strKey == QStringLiteral("editMask")) { m_pSetup->beginRegionSession(RegionEditSession::Kind::Mask); return; }
-    if (strKey == QStringLiteral("editClutter")) { m_pSetup->beginRegionSession(RegionEditSession::Kind::Clutter); return; }
-    if (strKey == QStringLiteral("inspect")) { m_pSetup->beginInspect(); return; }
     if (strKey == QStringLiteral("pickImage")) {
         // 20260908 ZJH 图像源「浏览…」（用户 09-08「无法更改加载图像」）：弹系统文件框由用户自己挑图，选中后走与手改
         // 「图片文件」文本框完全相同的通路（Solution::setParam → 热更新 → 工位线程 applyParams 让缓存失效、下一轮重读），
@@ -883,18 +816,10 @@ void EditorWindow::onPropButton(const QString& strKey) {
         m_pToolBar->setHint(QStringLiteral("已选择图片：%1（下一轮生效）").arg(strFile), false);
         return;
     }
-    if (strKey != QStringLiteral("train")) return;
-    QString strErr;
-    QString strRefPath;
-    if (!m_pSetup->trainCurrentNode(&strErr, &strRefPath)) {
-        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
-        return;
-    }
-    // 20260904 ZJH 终审 I1：成功也必须弹框。文案措辞要准：两次 setParam 成功只代表"参数进了方案"，真正的
-    // create_shape_model 在工位线程的 applyParams 里异步执行（设计 §3.2），此刻还没发生，不能说成"已建模"
-    QMessageBox::information(this, QStringLiteral("Quartz"),
-                             QStringLiteral("已保存参考图并提交训练请求：\n%1\n\n建模在下一轮由工位线程执行，"
-                                            "请看画布该节点的颜色确认结果。").arg(strRefPath));
+    // 20260909 ZJH U1-d Task 6：原来这里是训练那一路的收尾（trainCurrentNode + 失败/成功两个弹框）。训练
+    // 已经在上面随四个动作一起转交给设置窗口，那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
+    // （设计 §5.1，比这里那句"建模在下一轮由工位线程执行"更接近用户真正想知道的事）。
+    // 走到这里 = 收到一个本类不认识的键名：什么都不做，不猜测语义（同本方法开头的既有约定）
 }
 
 // ============================================================================
@@ -931,17 +856,13 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
 }
 
 void EditorWindow::closeEvent(QCloseEvent* pEvent) {
-    // 20260909 ZJH 修复轮 1（M2）：关窗先把**进行中的一切**图上交互收掉——不只是 ROI 编辑，还有掩模/负区域
-    // 会话与检视。它们比 ROI 编辑留下的烂摊子更大：静态底图还挂着、区域编辑条还占着高度、画布选中锁与工位
-    // 下拉还禁着、中列分割条还停在拉高后的份额上；窗口只是隐藏不是销毁，下次打开就是这副半残样子。
-    // cancelAll 内部按"检视 → 区域会话 → 光有一个 ROI 编辑挂着"分派，每一支都走各自的成对收尾（endInspect /
-    // endRegionSession / endRoiEdit(false) → onRoiEditCancelled），锁与份额都会归还
-    m_pSetup->cancelAll();
-    // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。endRoiEdit(false) 会同步发
-    // roiEditCancelled，onRoiEditCancelled 顺带把界面（画布锁、冻结、按钮、分割器份额）全部复原——窗口只是
-    // 隐藏不是销毁，下次打开必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄和一把没解开的选中锁
-    // 20260909 ZJH 修复轮 1（M2）：上面 cancelAll 之后这一句正常情况下已是 no-op，保留作兜底——roiEditing()
-    // 是视图自己的事实，将来若有别的代码路径在 cancelAll 与这里之间重新开了一个编辑态，仍会被它收掉
+    // 20260909 ZJH U1-d Task 6：原来这里第一句是 m_pSetup->cancelAll()（关窗收掉进行中的一切图上交互）。
+    // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它
+    // 自己那份会话；编辑器替它收既做不到也不该做（两个窗口各自独立开关）
+    // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。窗口只是隐藏不是销毁，下次打开
+    // 必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄。
+    // 20260909 ZJH U1-d Task 6：本窗口已经不会主动进入 ROI 编辑，这一句因此正常情况下恒为 no-op，保留作
+    // 兜底——roiEditing() 是视图自己的事实，将来若有别的代码路径开了编辑态，仍会被它收掉
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
 
     if (m_model.dirty()) {

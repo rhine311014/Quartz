@@ -96,6 +96,16 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
     pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);
 
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」——为当前选中的节点开独立设置窗口（改模板/ROI/掩模，
+    // 产线跑着也能改）。摆在「编辑流程」右边：两者是运行画面上仅有的两个"从看跳到改"的入口，挨着放才好找；
+    // 顺序按"粒度从大到小"（改整条流程 → 改一个节点）。
+    // 缺省禁用：窗口刚起来还没有选中节点，此时按下去无从知道该设置哪一个。RunWindow 在切工位/换节点时用
+    // setNodeSetupEnabled(!node.isEmpty()) 现算，本类自己不判断（不认识 RailBar，同本类其余按钮的既有分层）
+    m_pBtnNodeSetup = new QPushButton(QStringLiteral("模板设置"), this);
+    m_pBtnNodeSetup->setEnabled(false);
+    connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
+    pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);
+
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
     m_pBtnTheme = new QPushButton(this);
@@ -169,6 +179,12 @@ void TopBar::setViewMode(bool bStep) {
 
 void TopBar::setNextFrameEnabled(bool bEnabled) {
     m_pBtnNextFrame->setEnabled(bEnabled);
+}
+
+void TopBar::setNodeSetupEnabled(bool bEnabled) {
+    // 20260909 ZJH U1-d Task 6：只翻可用性，不动可见性——理由见头文件声明处（"没选中节点"是暂时不能点，
+    // 不是这个动作不存在）。产线运行中同样可点：设置窗口用的是自己的静态工作图，与产线跑不跑无关（设计 §5.3）
+    m_pBtnNodeSetup->setEnabled(bEnabled);
 }
 
 void TopBar::refreshTitleColor() {

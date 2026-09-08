@@ -78,11 +78,20 @@ public:
     // 只转发 RailBar 已有的这两个只读访问器，同 setRunControl 三个 lambda 一样的分层要求（窗口互相不认识对方）
     QString currentStation() const;
     QString currentNode() const;
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：某个工位那一格此刻显示的那一帧（可空）。给节点设置窗口当
+    // "初始工作图"用——操作员在运行画面上看着哪一格点的「模板设置」，设置窗口就该拿那一格的画面开工，
+    // 而不是自己再去等一帧（软触发工位可能要等好几分钟）。经 StationGrid::view(strStation)->currentFrame()
+    // 转调，工位不在网格里（超过 9 个被截掉的那些、或名字对不上）时返回空。
+    // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
+    abi::FramePtr currentFrame(const QString& strStation) const;
 
 signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
     // 只负责把"有人点了编辑流程"这件事喊给组合根听，同 setRunControl 三个回调一样的分层要求
     void editFlowRequested();
+    // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
+    // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
+    void nodeSetupRequested(const QString& strStation, const QString& strNode);
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数

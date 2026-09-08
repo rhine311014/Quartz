@@ -130,6 +130,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // （StationTile 隐藏/放大时也不释放，不算在节流器那份里）。两者叠加是每工位 ×2；另外编辑器预览
                 // 条固定占 1 帧、与工位数无关，只需一次性 +1。加数因此从 nConsumers 改成 2×nConsumers+1
                 // （设计 §2.3），下方两个分支各改各的公式，日志文案同步
+                // 20260909 ZJH U1-d Task 6：常数项由 +1 改成 +2（设计 §5.3）——多出来的这一块是**节点设置窗口**：
+                // 它可见时把同工位的最近一帧记在 m_pLastLive 里（供「抓当前帧」用），那是一块实打实钉住的池块。
+                // 与编辑器预览那一块同款，与工位数无关（一次只可能开着一个设置窗口、盯着一个工位），所以是
+                // 常数项 +1 而不是 nConsumers 再乘一遍。窗口关掉时它自己 reset() 把块还回去（NodeSetupWindow::
+                // closeEvent），但池块预算要按"三方都开着"的最坏情形算——不然一开设置窗口就可能开始丢帧
                 int nConsumers = 0, nQueueCap = 0;
                 for (const StationDef& consumer : solution.stations) {
                     if (!consumer.lstCameras.contains(strCam)) continue;
@@ -161,7 +166,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 相机喂 N 个工位时，在途持帧不再只是「节流器每工位留最新一条」这一份，还多了「网格每工位
                     // 一格常驻持 1 帧」这一份（StationTile 隐藏/放大时也不释放，见设计 §2.3），加上编辑器预览
                     // 条固定占 1 帧——三项来源合起来是 2×N（格+节流器，每工位各一帧）+1（编辑器预览，与工位数无关）
-                    cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + 2 * nConsumers + 1;
+                    // 20260909 ZJH U1-d Task 6：常数项 +1 → +2，第四项是节点设置窗口可见时钉住的那一帧
+                    // （NodeSetupWindow::m_pLastLive，供「抓当前帧」用），同样与工位数无关。理由见上方计数处
+                    cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + 2 * nConsumers + 2;
                     auto pCam = std::make_unique<SimCamera>(cfg);
                     QString strErr;
                     if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
@@ -190,16 +197,18 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 所以这里另外问一次 camJson 本身有没有这个键（camJson 是上面已经解析出 spec 的同一段 JSON）
                     // 20260907 ZJH U1-c Task 4：加数由 +nConsumers 改为 +2×nConsumers+1，理由与上面 Sim 分支同一
                     // 处批注——网格每工位一格各持一帧 + 节流器每工位一槽 + 编辑器预览一帧（设计 §2.3）
+                    // 20260909 ZJH U1-d Task 6：常数项 +1 → +2（第四项：节点设置窗口的最近一帧），同 Sim 分支
                     const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));
                     const int nDerivedPoolBlocks = nQueueCap * 2 + 4;
-                    const int nFinalPoolBlocks = (bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks) + 2 * nConsumers + 1;
+                    const int nFinalPoolBlocks = (bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks) + 2 * nConsumers + 2;
                     if (bExplicitPoolBlocks && nFinalPoolBlocks != spec.nPoolBlocks) {
                         // 20260905 ZJH 终审修复波（㉑）：最终值与用户显式值不同时打一行 Info——差值只可能来自
                         // 消费工位加数，现场看统计面板里的池总数对不上方案文件写的数字时，日志能直接说明差值
                         // 是怎么来的，不用去翻公式
                         // 20260907 ZJH U1-c Task 4：差值来源由 +nConsumers 改为 +2×nConsumers+1，文案同步改，
                         // .arg 数量不变（仍是 strCam / 旧值 / 新值 / nConsumers 四个）
-                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 poolBlocks %2 → %3（+2×%4 个消费工位+1）")
+                        // 20260909 ZJH U1-d Task 6：常数项改成 +2，文案同步（现场核对池总数时能照着这句反推公式）
+                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 poolBlocks %2 → %3（+2×%4 个消费工位+2）")
                                                   .arg(strCam).arg(spec.nPoolBlocks).arg(nFinalPoolBlocks).arg(nConsumers));
                     }
                     spec.nPoolBlocks = nFinalPoolBlocks;

@@ -35,12 +35,21 @@ public:
     // 这个动作压根不该存在，不是暂时不能点）
     void setViewMode(bool bStep);
     void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」按钮的可用性。**禁用而不是隐藏**——与
+    // setRunControlAvailable/setViewMode 那两处"隐藏"的场景不同：那两处说的是"这个动作在这个场景压根不存在"，
+    // 而这里的动作一直存在，只是**此刻还没选中节点**、无从知道要设置哪一个。灰着的按钮正好告诉操作员
+    // "点一个节点就能用"，藏起来反而让人找不到这个功能。缺省禁用（构造完还没有任何选中）
+    void setNodeSetupEnabled(bool bEnabled);
 
 signals:
     void runToggleClicked();
     void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
     void nextFrameClicked();
     void editFlowClicked();
+    // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
+    // 当前选中的是谁（那是 RailBar 的事实），只喊一声"有人点了"，由 RunWindow 补上工位/节点再转发出去，
+    // 同 editFlowClicked 的既有分层
+    void nodeSetupClicked();
     void themeToggleClicked();
 
 private:
@@ -64,6 +73,7 @@ private:
     QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
     QButtonGroup* m_pViewModeGroup = nullptr;   // 「实时」「单帧」互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
+    QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
     QPushButton* m_pBtnTheme     = nullptr;
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"

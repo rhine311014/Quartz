@@ -12,6 +12,9 @@
 #include "HalconEngine.h"
 #include "HeadlessRunner.h"
 #include "Logger.h"
+// 20260909 ZJH U1-d Task 6：独立的节点设置窗口（09界面/节点设置）。第三个窗口单例，与 window/editor 一样
+// 只持 solution/registry 的引用；main.cpp 是唯一同时认识三个窗口的地方，三者互相不认识（各自只 emit 意图）
+#include "NodeSetupWindow.h"
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -238,6 +241,11 @@ int main(int argc, char* argv[]) {
     // 20260909 ZJH U1-d Task 3（注释订正）：上一行原文写的是"两个注入回调（fnApplyTopology/fnSoftTrigger）"，
     // 软触发注入随本任务删除，现在只剩一个
     quartz::ui::EditorWindow editor(solution, registry, strSolutionPath);
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口单例，第三个窗口。声明在 editor 之后（析构逆序 ⇒
+    // 它先死），同样只持 solution/registry 的引用、构造期不碰任何运行期对象（版面 + 控制器 + 本地执行器）。
+    // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/EditorWindow 的
+    // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
+    quartz::ui::NodeSetupWindow setup(solution, registry);
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
     // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
     // 排在这一整段连线之后，这不是新引入的顺序要求：startAll() 一旦返回，相机/工位线程立刻开始产帧并经
@@ -250,6 +258,10 @@ int main(int argc, char* argv[]) {
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::EditorWindow::onFlushed);
+    // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进
+    // m_pLastLive 供「抓当前帧」用，画面照旧是它自己那张静态工作图（NodeSetupWindow.h 约定 ②）。窗口不可见时
+    // 它自己整条早退，不替一个看不见的窗口钉着相机池块
+    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &setup, &quartz::ui::NodeSetupWindow::onFlushed);
     // 20260905 ZJH S2-b Task 4：统计源与两个告警信号在这里接上——窗口不认识 SolutionAssembler/AlarmBridge 的
     // 具体来处，组合根（这个函数）负责把三层粘起来，同 window.setRunControl 那三个 lambda 一样的分层要求。
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
@@ -280,6 +292,36 @@ int main(int argc, char* argv[]) {
     // 重新从方案读一遍——不比较是不是同一个 station/node，重读一份没变的值代价可以忽略，比对反而多一处可能漏判的分支
     QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &window,
                       [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
+
+    // ------------------------------------------------------------------------
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口的四条接线。这一段是"三个窗口互相不认识"的落点——
+    // 编辑器与运行画面各自只 emit 一条"请为这个节点开设置窗口"的意图，由这里决定拿哪一帧当初始工作图、
+    // 由谁去开；设置窗口改完参数之后再由这里把另外两处的参数面板叫醒
+    // ------------------------------------------------------------------------
+    // 编辑器 → 设置窗口：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上编辑」（ROI）。
+    // 初始工作图取编辑器预览条此刻那一帧（可空）——用户在编辑器里看着的就是它，设置窗口该拿同一张图开工，
+    // 而不是自己再去等一帧（软触发工位可能好几分钟才来一条）。open() 内部深拷贝这张图，随后调用方这一份即可释放
+    QObject::connect(&editor, &quartz::ui::EditorWindow::nodeSetupRequested, &setup,
+                     [&](const QString& strStation, const QString& strNode, const QString& strAction, const QString& strKey) {
+                         setup.open(strStation, strNode, strAction, strKey, editor.previewFrame());
+                     });
+    // 运行画面 →设置窗口：顶栏「模板设置」。动作与键都给空串——操作员点的是"我要设置这个节点"，没有指定
+    // 要立刻做哪一步（open() 收到空动作就只打开窗口）。初始工作图取那个工位**那一格**此刻显示的帧
+    QObject::connect(&window, &quartz::ui::RunWindow::nodeSetupRequested, &setup,
+                     [&](const QString& strStation, const QString& strNode) {
+                         setup.open(strStation, strNode, QString(), QString(), window.currentFrame(strStation));
+                     });
+    // 设置窗口改了参数（面板提交 / 训练两连击 / 区域会话写盘）→ 另外两个窗口的参数面板重读方案。
+    // 两条各写一遍而不是合成一个 lambda：两个窗口的生命期与可见性各自独立，接成两条连接，将来任一方先析构
+    // 时 Qt 只断它自己那一条（QObject 的连接是按接收方管理的），合成一条反而要在里面判两个对象还在不在
+    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &window,
+                     [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
+    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &editor,
+                     [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
+    // 反向：编辑器改了参数 → 设置窗口重读。它可能正开着同一个节点（用户从编辑器点「训练」进来、又切回编辑器
+    // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
+    QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &setup,
+                     [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
     // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
     // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
