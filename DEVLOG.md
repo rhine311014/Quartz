@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 21:00 - 图像源加来源参数
+- **修改文件**: `src/06检测工具/01图像源/ImageSourceParams.h`, `ImageSourceParams.cpp`, `ImageSourceTool.h`, `ImageSourceTool.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `src/tests/TestImageSource.cpp`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-08「无法更改加载图像」→ 图像源节点加「图像来源」（相机采集/单张图片）、「图片文件」（仅单张图片时显示，支持 `${HALCONEXAMPLES}` 等变量）、「浏览…」按钮三参数；算子 source=file 时忽略相机帧像素、`read_image` 读盘上的图当底图并缓存（路径变才重读，读失败缓存原因每轮报 Failed 节点变红），无帧也能出图（帧只当节拍）；`applyParams`/`load` 让缓存失效；编辑器 `onPropButton` 加 `pickImage` 分支：`QFileDialog` 选图后经 `Solution::setParam` 写入 imageFile 并刷新面板，热更新不重装。TDD：先补两条断言（4 参数、文件来源读 HALCON 例图宽高/无帧可跑/缺文件 Failed/切回相机/存读往返）确认 RED，再实现转 GREEN。全量 232 passed / 1 skipped / 3384 断言，零警告；无头 pass=20；12 s 冒烟无 ERROR
+- **关联功能**: 图像源算子 / 流程编辑器
+
 ### 20:10 - SM 收尾微轮结项：C2 单独提交与文档订正
 - **修改文件**: `src/09界面/编辑器/EditorWindow.cpp`（提交 `fae902e`）, `HANDOFF.md`, `docs/验收记录-SM.md`
 - **修改类型**: 修改

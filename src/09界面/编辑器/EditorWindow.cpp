@@ -18,6 +18,9 @@
 #include <QJsonDocument>   // 20260908 ZJH SM Task 9：读 .model.json
 #include <QJsonObject>     // 20260908 ZJH SM Task 9：同上
 #include <QMessageBox>
+#include <QFileDialog>   // 20260908 ZJH 图像源「浏览…」：由用户在系统文件框里挑图片
+#include <QFileInfo>
+#include "PathExpand.h"  // 20260908 ZJH 文件框起始目录用当前 imageFile 展开 ${VAR} 后的所在目录
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
@@ -771,6 +774,32 @@ void EditorWindow::onPropButton(const QString& strKey) {
     if (strKey == QStringLiteral("editMask")) { beginRegionSession(RegionEditSession::Kind::Mask); return; }
     if (strKey == QStringLiteral("editClutter")) { beginRegionSession(RegionEditSession::Kind::Clutter); return; }
     if (strKey == QStringLiteral("inspect")) { beginInspect(); return; }
+    if (strKey == QStringLiteral("pickImage")) {
+        // 20260908 ZJH 图像源「浏览…」（用户 09-08「无法更改加载图像」）：弹系统文件框由用户自己挑图，选中后走与手改
+        // 「图片文件」文本框完全相同的通路（Solution::setParam → 热更新 → 工位线程 applyParams 让缓存失效、下一轮重读），
+        // 不另开写路径。起始目录取当前 imageFile 展开 ${VAR} 后的所在目录，没有或不存在就退到 recipes 目录
+        const QString strStation = m_pProps->station();
+        const QString strNode = m_pProps->node();
+        QString strStart = foundation::Paths::recipes();
+        if (const vision::StationDef* pStation = m_solution.station(strStation)) {
+            if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
+                const QString strCur = abi::expandEnv(pNode->params.value(QStringLiteral("imageFile")).toString());
+                if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
+            }
+        }
+        const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
+                                                             QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+        if (strFile.isEmpty()) return;   // 用户取消：什么都不改
+        QString strPickErr;
+        QStringList lstFixes;
+        if (!m_solution.setParam(strStation, strNode, QStringLiteral("imageFile"), strFile, m_registry, &strPickErr, &lstFixes)) {
+            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("写入图片路径失败：%1").arg(strPickErr));
+            return;
+        }
+        m_pProps->refresh();   // 面板里「图片文件」那行此刻还是旧值，重读方案才会显示新路径
+        m_pToolBar->setHint(QStringLiteral("已选择图片：%1（下一轮生效）").arg(strFile), false);
+        return;
+    }
     if (strKey != QStringLiteral("train")) return;
     QString strErr;
     QString strRefPath;
@@ -1147,6 +1176,13 @@ bool EditorWindow::beginInspect() {
         return false;
     }
     const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
+    // 20260908 ZJH 收尾波 C2：读完立刻关句柄，绝不让它一路开到函数结束、跨过后面的 QMessageBox 与
+    // beginStaticImage 静态图会话（用户可能在检视界面停留很久）。原因是 Windows 的文件共享语义：本进程还开着
+    // 这份 `.model.json` 时，工位线程那边算子的 commitTmpFile（QFile::remove(旧文件) + QFile::rename(.tmp)）
+    // 会直接失败（ERROR_SHARING_VIOLATION），用户看到的是「写训练摘要失败（磁盘空间或权限）」——而磁盘和权限
+    // 都没问题，真正的原因是检视窗还开着。终审 I2 的「先写 .tmp 再改名」是写侧的一半，读侧不松手同样会把它顶掉。
+    // 注：QFile::fileName() 在 close() 之后仍然有效，下面的错误文案照常点名这份文件
+    fJson.close();
     // 20260908 ZJH 终审 I2（读侧的一半）：缺键校验绝不能省。`.model.json` 由工位线程在 train() 里写、本函数在主线程读，
     // 训练刚开始/正在写的一瞬间读到的可能是空文件或半份 JSON——fromJson 对残缺输入返回**空对象**而不报错，
     // 于是 domainCentroidRow/Col 静默变 0、roi 四角全 0，轮廓被画到图像左上角、原点十字落在 (0,0)，
@@ -1176,13 +1212,6 @@ bool EditorWindow::beginInspect() {
         // ShapeMatchTool.cpp:189 训练时算 m_dRefRow/m_dRefCol 用的同一个 HomMat2dTranslate(row, col) 参数顺序
         HalconCpp::HXLDCont cont;
         cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
-    // 20260908 ZJH 收尾波 C2：读完立刻关句柄，绝不让它一路开到函数结束、跨过后面的 QMessageBox 与
-    // beginStaticImage 静态图会话（用户可能在检视界面停留很久）。原因是 Windows 的文件共享语义：本进程还开着
-    // 这份 `.model.json` 时，工位线程那边算子的 commitTmpFile（QFile::remove(旧文件) + QFile::rename(.tmp)）
-    // 会直接失败（ERROR_SHARING_VIOLATION），用户看到的是「写训练摘要失败（磁盘空间或权限）」——而磁盘和权限
-    // 都没问题，真正的原因是检视窗还开着。终审 I2 的「先写 .tmp 再改名」是写侧的一半，读侧不松手同样会把它顶掉。
-    // 注：QFile::fileName() 在 close() 之后仍然有效，下面的错误文案照常点名这份文件
-    fJson.close();
         HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
         ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，已复制到本文件匿名命名空间
         // 20260908 ZJH 负区域文件是可选的（没画过就没有）：存在才读、才叠红色边界，不存在不是错误
