@@ -103,6 +103,7 @@
 | 全量用例（`3fc6d61` 提交那一刻，对端 C1/C2 尚未提交） | 248 passed / **2 failed** / 1 skipped——2 个失败**均在 `TestShapeMatch.cpp`**，根源是 `ShapeMatchTool.{cpp,h}` 当时处于并行 SM 会话的**未提交在途状态**，与本波五项改动无因果关系；`-sfe="*TestShapeMatch.cpp"` 排除后 **240 passed / 0 failed**。处理方式与 DEVLOG 2026-09-08「排除 `TestImageSource`：另一会话正在改那个文件」是同一先例 |
 | 全量用例（`fec3c3f`，两个提交都在场） | **250 passed / 0 failed / 1 skipped，3727 断言**——上面那 2 个失败随对端修复自然转绿，两组数字互相印证 |
 | 全量用例（`fec3c3f` + 本任务的 `TestLocalRunHint`） | **251 passed / 0 failed / 1 skipped，3750 断言**（+1 例 +23 断言） |
+| 全量用例（**最终 HEAD `bb334cf`**，控制端 06:40 实测：test cases:  253 |  253 passed | 0 failed | 1 skipped；assertions: 3776 | 3776 passed；无头 `default.json` pass=20；零警告） | 见左 |
 | 全量用例（T7 收尾时的工作树，含对端 `275bf5e`） | **252 passed / 0 failed / 1 skipped，3762 断言**（对端修复轮 1 再 +1 例 +12 断言） |
 | 无头 `default.json --frames 20 --fps 20` | `station 工位1 runs=20 ok=20 **pass=20** notOk=0 aborted=0 timeouts=0 dropped=0`，`result=ok`（四处 HEAD 上各跑一次，结果一致） |
 | GUI 冒烟 | 12 s，`ExitCode=0`；本次运行新增 33 行日志、**0 条 `[ERROR]`**；`logs/crash/` 无新目录 |
@@ -111,8 +112,9 @@
 
 | 复审 | 范围 | 结论 |
 |---|---|---|
-| 修复波定向复审（sonnet） | `review-fixwave-3fc6d61.diff`（I1/I2/I3/m1/m3 五项） | **待回填（控制端）** |
+| 修复波定向复审（sonnet，06:06 回收） | `review-fixwave-3fc6d61.diff`（I1/I2/I3/m1/m3 五项） | **All addressed，无新问题**（附带确认 `EditorWindow::runLocal` 自身忙态分支非 sticky 为已知遗留，见 §6） |
 | C1/C2 复审（opus） | `review-peer-fec3c3f.diff`（`ShapeMatchTool.h/.cpp` + `TestShapeMatch.cpp`） | **Needs fixes** → 对端修复轮 1 已落地 **`275bf5e`**：**1 Important**「换了参考图仍被静默复用」（摘要故意不含 `refImage`，于是新实例首次 `applyParams` 时 `bSourceChanged` 恒假、只走 `loadModel`，而 `loadModel` 只看摘要 → 换了参考图但建模参数一字没动时照旧读回旧模型；修法：`readModelJson` 增 `pRefImage` 出参，`loadModel` 在当前 `refImage` 非空时要求它与摘要里那张是**同一个文件**——比的是 `resolveRecipePath` + `normalizePathKey` 规范化之后的路径，不是原始串）+ 训练**计算相移出锁**（原先整段持锁会让工位线程被本地执行器的一次训练堵住几百毫秒到数秒）+ 锁键规范化等 Minor；新增 1 条用例（A 用 ref1 训 → B 只换 ref2 必须当场重训 → C 只给 modelFile 仍可复用），`#if 0` 掉闸门跑出 RED 后恢复 GREEN。**该修复轮自身的复审结论待控制端回填** |
+| C1/C2 修复轮 1 复审（opus，06:31 回收） | `review-peer-275bf5e.diff` | **All addressed**：refImage 闸两侧同形式、空 refImage 不比对、锁键归一、空 stem 不加锁、锁收窄后 tmp 原子性/成员赋值/失败清理/无重入均核实；闸门零警告、`TestShapeMatch` 11/11（并发用例 3 连跑稳定）、全量 252/1skip/3762。两条可选建议（canonical 归一边界注释、参考图闸路径等价用例）对端已在 `bb334cf` 追加落地 |
 
 > 两轮复审于 06:01 与 T7 收尾同时派出。C1/C2 那一轮已回收并产生了对端修复轮 1（`275bf5e`，上表已记）；**修复波那一轮本文档写作时尚未回收**。控制端回收后请把结论（Approved / 新发现项）填进上表，并在 §6 追加新产生的遗留项（若有）。**在这一行回填之前，本切片的结项状态是「代码与文档已完成、修复波复审结论待补」。**
 
@@ -151,6 +153,8 @@
 | 10 | **拖分割条无重影** | 编辑器与设置窗口里各拖一次中间的分割条（画布/预览、预览/参数面板）。预期：`HalconView` 区域不出现残影或拉伸变形（U1-b 已修过一轮 `AA_DontCreateNativeWidgetSiblings` + 保比例 `resizeRect`，本切片新增了一个同款宿主，需要复核） |
 
 ## 6. 遗留
+
+- **检视读侧不在插件互斥内（Ruling 17，接受并注明）**：`NodeSetupController::beginInspect` 在主线程直接读 `.model.json`/`.contours.hobj`，而 C1 的按 `assetStem` 互斥在形状匹配插件 DLL 的匿名命名空间里，界面层拿不到；剩余竞争窗口只有工位/本地线程提交资产时两次改名之间一瞬，读侧已有缺键校验且读完即关。最坏结果是检视弹一次「读不到/缺键」提示、用户再点一次即可；检视是人工动作，不值得为此在界面层加重试或把锁暴露成公共接口。
 
 > 终审分诊的 fix-now 七条全部落地（§4）。本节列 **defer** 与后续需要注意的项；drop 项（m6）单列在末尾。
 

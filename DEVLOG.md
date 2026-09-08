@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 06:39 - U1-d 复审回填结项
+- **修改文件**: `docs/验收记录-U1d.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 回填两轮定向复审结论（修复波 3fc6d61：All addressed；对端 C1/C2 修复轮 275bf5e：All addressed，追加 bb334cf）；补 Ruling 17（检视读侧不在插件互斥内，接受并注明）；最终 HEAD 闸门实测写入；删除 SDD 台账工作区
+- **关联功能**: U1-d 结项
+
 ### 06:36 - 形状匹配路径等价用例
 
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
