@@ -46,7 +46,10 @@ public:
     static bool instantiate(const Flow& flow, ToolRegistry& registry, FlowInstance& out, QString* pErr);
     // 20260903 ZJH 停止标志置位：当前节点记 Aborted、后面不跑、bAborted=true；截止已过：该节点记 Timeout、继续记后面的；
     // 节点 Failed 不中断后续（判定算子要看见缺值）；算子抛出的异常（不该发生）转 Failed 并记文本
-    static RunReport run(FlowInstance& inst, abi::RunContext& rc);
+    // 20260908 ZJH U1-d 本地「运行到此」：strStopAfter 非空且命中 inst.order 里某个节点名——跑完该节点（含）后正常收尾，
+    // 其后节点不执行也不进 rep.nodes；这不是中止，bAborted 不置位。名字不在 order 里（含缺省空串）时判断永远不成立，
+    // 等价于跑完整条流程，调用方不必先查节点是否存在
+    static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString());
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
     static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
 };

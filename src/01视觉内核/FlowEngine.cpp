@@ -35,7 +35,7 @@ bool FlowEngine::instantiate(const Flow& flow, ToolRegistry& registry, FlowInsta
     return true;
 }
 
-RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc) {
+RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter) {
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
@@ -99,6 +99,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc) {
             int nSuppressed = 0;
             if (inst.throttle.noteOk(strName, &nSuppressed)) QZ_LOGI("FlowEngine", QStringLiteral("%1/%2 node %3 恢复 Ok（期间略过 %4 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName).arg(nSuppressed));
         }
+        // 20260908 ZJH U1-d「运行到此」：跑完 strStopAfter 这个节点就正常收尾——不是中止（bAborted 不置位），
+        // 只是后面的节点不跑也不进报告；名字不在 order 里时本条件永远不成立，等价于跑完整条
+        if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
     }
     rep.nTotalUs = foundation::nowUs() - nStart;
     rep.bOk = bAllOk && !rep.bAborted;

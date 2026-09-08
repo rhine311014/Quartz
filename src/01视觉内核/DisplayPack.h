@@ -1,8 +1,11 @@
 #pragma once
 #include "CheckItem.h"
+#include "FlowEngine.h"   // 20260908 ZJH U1-d：buildDisplayPack 的入参 RunReport 声明于此；FlowEngine.h 不反过来 include 本头，不成环
 #include "Overlay.h"
+#include "ResultTable.h"
 #include "ToolStatus.h"
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace quartz::vision {
@@ -27,8 +30,14 @@ struct DisplayPack {
     QVector<abi::CheckItem>   items;
     QVector<NodeBrief>        nodes;
     // 20260904 ZJH 工位结果（终审 I1 收紧）：!bAborted && 各节点 ok 的 AND && (有判定节点 ? 该判定的 ok : true)。
-    // 故障维度（bAll）与判据维度（判定）是两条正交的闸门，缺一条就可能把真故障读成合格，理由见 StationRunner::runOne
+    // 故障维度（bAll）与判据维度（判定）是两条正交的闸门，缺一条就可能把真故障读成合格，理由见 buildDisplayPack
+    // 实现（DisplayPack.cpp；20260908 ZJH U1-d 从 StationRunner::runOne 抽出，原位置改调用本函数）
     bool                      bOk = false;
 };
+
+// 20260908 ZJH U1-d：显示包打包从 StationRunner::runOne 抽成公开函数——编辑器/节点设置窗口的本地试跑要用同一套
+// 三道闸门（未中止 / 全节点 ok / 判定节点 ok），不能各写一份口径。判定节点由调用方按 typeName()=="Judge" 列出，
+// 本函数只认名字，不碰工具实例，因而不依赖 FlowInstance
+DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table, const QStringList& lstJudgeNodes);
 
 }

@@ -22,6 +22,7 @@ add_executable(quartz_tests
     TestPluginHost.cpp
     TestFlow.cpp
     TestFlowEngine.cpp
+    TestDisplayPack.cpp
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp

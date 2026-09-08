@@ -14,6 +14,7 @@ add_library(quartz_vision STATIC
     Station.h
     Station.cpp
     DisplayPack.h
+    DisplayPack.cpp
     RunRecord.h
     StationRunner.h
     StationRunner.cpp

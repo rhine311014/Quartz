@@ -3,6 +3,8 @@
 #include "FlowEngine.h"
 #include "HalconEngine.h"
 #include "LogThrottle.h"
+#include "PluginHost.h"   // 20260908 ZJH U1-d：strStopAfter 用例要跑真实的 ImageSource/Judge，从插件目录加载
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QThread>
 #include <atomic>
@@ -216,4 +218,36 @@ TEST_CASE("LogThrottle: 同键同状态窗口内只放行一条，状态变化�
     CHECK_FALSE(th.noteOk("从没坏过", &nSup));
     CHECK(th.shouldLog("卡尺", 4, 9'600'000, &nSup));        // 恢复后再坏：立即放行（窗口从头算）
     CHECK(nSup == 0);
+}
+
+// 20260908 ZJH U1-d：本地「运行到此」——跑到 strStopAfter（含）即正常收尾，其后节点不出现在报告里
+TEST_CASE("FlowEngine: strStopAfter 跑到指定节点即收尾，其后节点不进报告") {
+    ToolRegistry registry;   // 20260908 ZJH 本用例要跑真实算子（ImageSource/Judge），不能用本文件顶部的 SpyTool
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 参考 TestImageSource.cpp 的 loadTool 写法
+    Flow flow;
+    FlowNode a; a.strName = QStringLiteral("图像源"); a.strType = QStringLiteral("ImageSource");
+    a.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    a.params.set(QStringLiteral("imageFile"), QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png"));
+    FlowNode b; b.strName = QStringLiteral("判定"); b.strType = QStringLiteral("Judge");
+    flow.nodes = {a, b};
+    FlowEdge e; e.strFrom = a.strName; e.strTo = b.strName; flow.edges = {e};
+    FlowInstance inst;   // 20260908 ZJH FlowInstance 是 quartz::vision 命名空间下的独立结构体，不是 FlowEngine 的嵌套类型（见 FlowEngine.h）
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(flow, registry, inst, &strErr));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    const RunReport rep = FlowEngine::run(inst, rc, QStringLiteral("图像源"));   // 停在「图像源」：判定节点不跑
+    REQUIRE(rep.nodes.size() == 1);
+    CHECK(rep.nodes[0].strName == QStringLiteral("图像源"));
+    CHECK(rep.nodes[0].status == ToolStatus::Ok);
+    CHECK(rep.bOk);
+    CHECK_FALSE(rep.bAborted);   // 20260908 ZJH 正常收尾，不是中止
+    // 名字不在 order 里 → 判断永远不成立，等价于跑完整条
+    ResultTable table2;
+    RunContext rc2;
+    rc2.pTable = &table2;
+    const RunReport rep2 = FlowEngine::run(inst, rc2, QStringLiteral("不存在的节点"));
+    CHECK(rep2.nodes.size() == 2);
 }

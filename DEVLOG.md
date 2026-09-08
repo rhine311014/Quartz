@@ -2,6 +2,12 @@
 
 ## [2026-09-08]
 
+### 23:32 - U1-d Task 1：FlowEngine::run 支持 strStopAfter；显示包打包抽成 buildDisplayPack
+- **修改文件**: `src/01视觉内核/FlowEngine.h`, `FlowEngine.cpp`, `src/01视觉内核/DisplayPack.h`, `DisplayPack.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/StationRunner.cpp`, `src/tests/TestFlowEngine.cpp`, `src/tests/TestDisplayPack.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: U1-d 编辑器本地试跑地基 Task 1。① `FlowEngine::run` 加第三参 `strStopAfter`（缺省空串）：非空且命中 `inst.order` 里某节点名——跑完该节点（含）即 `break` 正常收尾（不是中止，`bAborted` 不置位），其后节点不进 `rep.nodes`；名字不在 `order` 里时判断永远不成立，等价跑完整条。`break` 放在 for 循环体最末（所有既有 `continue`/`break` 分支之后），与「stop 标志」「截止超时」两条既有短路路径互不干扰（deadline 优先于 stopAfter：截止已过时该节点连同其后全记 Timeout，我的判断在 `continue` 分支里不会被走到，这是有意的既定语义）。② 把 `StationRunner::runOne` 里打包 `DisplayPack` 与三道闸门（`!bAborted && bAll && (hasJudge ? judgeOk : true)`，终审 I1）的整段逻辑逐字搬到新增的公开函数 `buildDisplayPack(rep, table, lstJudgeNodes)`（`DisplayPack.cpp`），判定节点由调用方按 `typeName()=="Judge"` 收集名字表传入，函数本身只认名字、不碰工具实例，因而不依赖 `FlowInstance`——后续编辑器/节点设置窗口的本地试跑可以直接复用同一套口径。`DisplayPack.h` 新增 `#include "FlowEngine.h"`/`"ResultTable.h"`：核实 `FlowEngine.h` 并未反过来 include `DisplayPack.h`（也未经其他头文件间接形成环），故未采用前置声明方案，直接 include；顺手把 `DisplayPack` 结构体注释里一处指向 `StationRunner::runOne` 的过时引用改指向新家 `buildDisplayPack`。`StationRunner.cpp` 改为收集判定节点名字表后调用 `buildDisplayPack`，原地三道闸门长注释随实现一并迁走，调用点留一句指路注释。TDD：先加两处失败用例确认 RED（`run` 不接受 3 参 / `buildDisplayPack` 标识符找不到），再分别实现转 GREEN。`TestFlowEngine.cpp` 新增用例用真实插件（`ImageSource`+`Judge`，经 `PluginHost::loadAll` 从 `plugins/tools` 加载，本文件原有 fixture 只有内建 `SpyTool`，参考 `TestImageSource.cpp` 的 `loadTool` 写法现场加载）而非简报片段里误写的 `FlowEngine::FlowInstance`（`FlowInstance` 实际是 `quartz::vision` 命名空间下与 `FlowEngine` 平级的结构体，不是其嵌套类型，按文件实际声明改写，行为不变）。闸门：`cmake --build --preset debug` 全量零警告零错误；`quartz_tests.exe` 全量 **240 passed / 0 failed / 1 skipped**（基线 238 + 新增 2 例，skip 数不变）；无头 `quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 输出 `pass=20`、`result=ok`
+- **关联功能**: 视觉内核 `FlowEngine` / 显示包打包 —— U1-d 编辑器本地试跑（试跑/运行到此）地基
+
 ### 22:42 - SM 后续波 W4 门槛同源重推与验收入档
 - **修改文件**: `evals/shapematch/halcon_sets.json`, `docs/验收记录-SM.md`, `README.md`, `HANDOFF.md`, `docs/images/sm-accept-01..09-*.png`（新增 9 张）
 - **修改类型**: 配置/文档
