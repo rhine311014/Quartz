@@ -1,0 +1,108 @@
+#include "NodeSetupBar.h"
+
+#include "Theme.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+
+namespace quartz::ui {
+
+NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
+    setFixedHeight(44);   // 20260909 ZJH 与 TopBar / EditorToolBar 同高：三个窗口的顶栏摆法保持同一种
+
+    auto* pLayout = new QHBoxLayout(this);
+    pLayout->setContentsMargins(12, 0, 12, 0);   // 同 EditorToolBar：左右边距 12，固定高度不留竖直边距
+    pLayout->setSpacing(8);                       // 同 EditorToolBar：间距 8
+
+    // ---- 左侧：产品名 + 「工位 · 节点 · 类型」chip，贴左排列 ----
+    m_pTitle = new QLabel(QStringLiteral("节点设置"), this);
+    m_pTitle->setObjectName(QStringLiteral("title"));   // 复用 Theme.cpp 的 QLabel#title 规则（字号/加粗），颜色下面再叠一层 colorAccent
+    pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+
+    m_pChip = new QLabel(QStringLiteral("—"), this);   // 20260909 ZJH 占位：open() 之前还不知道是哪个节点
+    m_pChip->setObjectName(QStringLiteral("chip"));
+    // 20260909 ZJH 同 TopBar 三处 chip 的既有防御：工位名/节点名来自方案 JSON、由用户自己起名，强制 PlainText
+    // 防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML 标签（轻则名字被吞掉一段，重则当富文本渲染）
+    m_pChip->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pChip, 0, Qt::AlignVCenter);
+
+    // ---- 中段：工作图来源（一格状态文字 + 两个换图按钮）----
+    // 20260909 ZJH 这一段与两侧各留一个弹簧：来源这一格的文字长短不一（文件名可能很长），夹在两个弹簧
+    // 中间才不会把右侧按钮挤出窗口，也不会在窗口拉宽时飘到正中间去
+    pLayout->addStretch(1);
+
+    auto* pSourceLabel = new QLabel(QStringLiteral("工作图来源："), this);
+    pLayout->addWidget(pSourceLabel, 0, Qt::AlignVCenter);
+
+    m_pSource = new QLabel(QStringLiteral("无工作图"), this);
+    m_pSource->setObjectName(QStringLiteral("chip"));
+    m_pSource->setTextFormat(Qt::PlainText);   // 20260909 ZJH 内容含用户选的文件名，同上防 HTML 误解析
+    pLayout->addWidget(m_pSource, 0, Qt::AlignVCenter);
+
+    m_pBtnPick = new QPushButton(QStringLiteral("换图…"), this);
+    m_pBtnPick->setToolTip(QStringLiteral("从磁盘选一张图片当工作图（参考图/试跑都用它）"));
+    connect(m_pBtnPick, &QPushButton::clicked, this, &NodeSetupBar::pickImageClicked);
+    pLayout->addWidget(m_pBtnPick, 0, Qt::AlignVCenter);
+
+    m_pBtnGrab = new QPushButton(QStringLiteral("抓当前帧"), this);
+    m_pBtnGrab->setToolTip(QStringLiteral("把这个工位产线上最近一帧取过来当工作图"));
+    connect(m_pBtnGrab, &QPushButton::clicked, this, &NodeSetupBar::grabFrameClicked);
+    pLayout->addWidget(m_pBtnGrab, 0, Qt::AlignVCenter);
+
+    pLayout->addStretch(1);
+
+    // ---- 右侧：两个运行按钮 + 关闭 ----
+    m_pBtnRun = new QPushButton(QStringLiteral("试跑"), this);
+    m_pBtnRun->setToolTip(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"));
+    connect(m_pBtnRun, &QPushButton::clicked, this, &NodeSetupBar::runAllClicked);
+    pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
+
+    m_pBtnRunTo = new QPushButton(QStringLiteral("运行到此"), this);
+    m_pBtnRunTo->setToolTip(QStringLiteral("只跑到这个节点（含）为止，后面的节点不跑"));
+    connect(m_pBtnRunTo, &QPushButton::clicked, this, &NodeSetupBar::runToNodeClicked);
+    pLayout->addWidget(m_pBtnRunTo, 0, Qt::AlignVCenter);
+
+    m_pBtnClose = new QPushButton(QStringLiteral("关闭"), this);
+    // 20260909 ZJH 「关闭」永远可点，不参与 setRunEnabled/setGrabEnabled 的禁用——用户任何时候都得能退出来，
+    // 会话进行中关窗由 NodeSetupWindow::closeEvent 的 cancelAll() 负责收干净
+    connect(m_pBtnClose, &QPushButton::clicked, this, &NodeSetupBar::closeClicked);
+    pLayout->addWidget(m_pBtnClose, 0, Qt::AlignVCenter);
+
+    // 20260909 ZJH 标题色不是纯 QSS 选择器能覆盖的（局部样式表随 kind 变），必须显式订阅 Theme::changed
+    // 主动刷新，否则深浅切换那一刻它会停在旧配色上（同 EditorToolBar 构造函数末尾的既有写法）
+    connect(&Theme::instance(), &Theme::changed, this, [this] { refreshTitleColor(); });
+    refreshTitleColor();
+}
+
+void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, const QString& strType) {
+    // 20260909 ZJH 三段用 " · " 连接，与运行画面 chip 的既有分隔符一致。两种情况只显示前两段：
+    // ① 类型为空（未知算子 / 还没 open 过）——不留一个尾随的分隔符；
+    // ② 节点名恰好就是类型的中文名（缺省方案里那个节点就叫「形状匹配」，很常见）——写成
+    //    「工位1 · 形状匹配 · 形状匹配」像是控件出了错，重复那一段不带任何信息
+    const bool bSame = (strType == strNode);
+    m_pChip->setText((strType.isEmpty() || bSame) ? QStringLiteral("%1 · %2").arg(strStation, strNode)
+                                                  : QStringLiteral("%1 · %2 · %3").arg(strStation, strNode, strType));
+}
+
+void NodeSetupBar::setSourceText(const QString& strText) {
+    // 20260909 ZJH 空串按「无工作图」显示：这一格永远有字，空着会被当成控件坏了
+    m_pSource->setText(strText.isEmpty() ? QStringLiteral("无工作图") : strText);
+}
+
+void NodeSetupBar::setRunEnabled(bool bEnabled) {
+    m_pBtnRun->setEnabled(bEnabled);
+    m_pBtnRunTo->setEnabled(bEnabled);
+}
+
+void NodeSetupBar::setGrabEnabled(bool bEnabled) {
+    m_pBtnPick->setEnabled(bEnabled);
+    m_pBtnGrab->setEnabled(bEnabled);
+}
+
+void NodeSetupBar::refreshTitleColor() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorAccent.name()));
+}
+
+}

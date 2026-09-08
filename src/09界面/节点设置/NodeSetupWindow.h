@@ -1,0 +1,144 @@
+#pragma once
+// 20260909 ZJH U1-d Task 5（设计 §5.1）：独立的节点设置窗口——用户点名要的「模板在单独界面做、生产时也能改」
+// 的载体。一句话概括它与另外两个窗口的分工：
+//   运行画面  = 看产线现在跑成什么样（只读）
+//   编辑器    = 改流程的**拓扑**（草稿 → 应用到运行）
+//   本窗口    = 改**一个节点**的参数/ROI/掩模/模型，用一张**静态工作图**反复试，产线跑不跑都不影响
+//
+// 版面（设计 §5.1 的版面图）：
+//   ┌ NodeSetupBar：「工位 · 节点 · 类型」chip │ 工作图来源[…|换图…|抓当前帧] │ 试跑 │ 运行到此 │ 关闭 ┐
+//   ├ QSplitter(Horizontal){ PreviewStrip（静态工作图 + 区域条 + 确定/取消） │ PropertyPanel（可编辑，330）} ┤
+//   └ 提示行（QLabel，PlainText）：本地试跑结果 / 训练结果 / 错误                                        ┘
+//
+// 20260909 ZJH 三条与编辑器不同的关键约定，改本类前先读：
+// ① **没有草稿**。本窗口改的每一个参数都经 PropertyPanel → PropertyModel::commit → Solution::setParam 直接
+//    热更新进方案（产线运行中即时生效，设计 §5.1 明文），所以没有"应用/丢弃/关窗要不要问"这一整套；
+//    关窗只是 hide()，也**不存盘**（落盘沿用 RunWindow/EditorWindow 的「脏则存」规则，由退出路径统一处理）。
+// ② **画面永远是静态工作图**，不是实时帧流。窗口内那个 PreviewStrip 的 HalconView 从不接 RecordView
+//    （onFlushed 只把最近一帧记在 m_pLastLive 里供「抓当前帧」用，一个像素都不画），底图只在四处换：
+//    open() 给的初始帧、「换图…」、「抓当前帧」、本地试跑完成后的算子实际看到的图。
+// ③ **训练/掩模/负区域/检视/ROI 全部走 NodeSetupController**（Task 4 从 EditorWindow 整段搬出来的那一份），
+//    本窗口只负责"给它一个目标节点、三个钩子、一个画面适配器"，四条链里一行逻辑都不重写。
+//
+// 20260909 ZJH 生命周期与 EditorWindow 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
+// （WA_DeleteOnClose 显式关掉），下次 open() 换目标节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直
+// 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
+#include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "RecordView.h"
+#include "Solution.h"
+#include "ToolRegistry.h"
+#include <HalconCpp.h>
+#include <QMainWindow>
+#include <QString>
+
+class QCloseEvent;
+class QLabel;
+class QSplitter;
+
+namespace quartz::ui {
+
+class NodeSetupBar;
+class NodeSetupController;
+class PreviewStrip;
+class PreviewStripSetupView;
+class PropertyPanel;
+
+class NodeSetupWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    NodeSetupWindow(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent = nullptr);
+
+    // 20260909 ZJH 打开（或换目标后重新打开）设置窗口。
+    //   strAction ∈ {"", "train", "editMask", "editClutter", "inspect", "roi"}——调用方（编辑器的属性面板
+    //     按钮、运行画面的「模板设置」）点的是哪个动作，窗口开好后立刻替用户走一遍那条链；空串 = 只打开。
+    //   strKey 仅 "roi" 用（要编辑哪个 Roi 型参数键）。
+    //   pFrame 可空 = 初始工作图（编辑器给预览条那一帧、运行画面给所选工位格那一帧）；窗口**深拷贝**它的
+    //     hoImage（不钉相机池块，Frame.h:30-32 的契约），之后调用方那一份随时可以释放。
+    // 节点不在**方案**里（编辑器草稿里刚拖进来还没应用）时弹一句人话并**不显示窗口**——那种节点连参数表
+    // 都读不出来（PropertyPanel 读的是 Solution），开出来只会是一张空表
+    void open(const QString& strStation, const QString& strNode, const QString& strAction,
+              const QString& strKey, const abi::FramePtr& pFrame);
+
+    // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
+    // 与 EditorWindow::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
+    // 工作图确实被算子实际看到的那张图换掉了"（界面层没有部件级自动化夹具，见任务报告）。返回值而不是
+    // 引用——调用方拿到的这份句柄生命期由它自己说了算，与 ISetupView::workingImage() 的契约一致
+    HalconCpp::HImage workingImage() const { return m_hoWork; }
+
+public slots:
+    // 20260909 ZJH 与 RunWindow/EditorWindow 同签名（main.cpp 把同一条 DisplayThrottle::flushed 连到三处）。
+    // 本窗口**只记不画**：把同工位的最近一帧存进 m_pLastLive 供「抓当前帧」用，画面照旧是静态工作图
+    void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);
+    // 20260909 ZJH 外部（编辑器/运行画面）改过同一个节点的参数：重读方案刷新面板。PropertyModel 不会自己
+    // 感知外部对 Solution 的改动，与 EditorWindow 那侧的 refreshParams 同一个理由
+    void refreshParams();
+
+signals:
+    // 20260909 ZJH 本窗口改了某个键（面板提交 / 控制器的训练两连击与区域会话写盘），供编辑器与运行画面刷新
+    // 各自的参数面板。strKey 为空串 = "这个节点的参数被批量改过，请整体刷新"（控制器那一路改的是 refImage/
+    // trainRequest/maskFile 等一组键，它只发 paramsChanged() 不报键名，硬编一个假键名比空串更误导）
+    void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
+
+protected:
+    void closeEvent(QCloseEvent*) override;   // 收掉进行中的图上交互 + 作废在途本地试跑 + 隐藏（不销毁、不存盘）
+
+private slots:
+    void onPickImage();          // 「换图…」：系统文件框选一张图当工作图
+    void onGrabFrame();          // 「抓当前帧」：用 onFlushed 记下的同工位最近一帧
+    void onRunAll();             // 「试跑」：本地整条
+    void onRunToNode();          // 「运行到此」：本地跑到本窗口这个节点（含）为止
+    void onPropButton(const QString& strKey);                          // 属性面板 Button 参数：train/editMask/editClutter/inspect/pickImage
+    void onLocalRunFinished(const quartz::ui::LocalRunResult& result);   // LocalFlowRunner::finished（已在主线程）
+    void onSessionStateChanged(bool bActive);                            // 控制器的图上交互开始/结束：禁启工具条
+
+private:
+    // 20260909 ZJH open() 的动作分派与属性面板 Button 的分派是**同一套**：用户从编辑器点「训练」进来，
+    // 与进来之后在本窗口的面板上点「训练」，该发生的事一模一样。合成一个函数，两处调用
+    void runAction(const QString& strAction, const QString& strKey);
+    // 20260909 ZJH 换工作图的唯一出口（四个来源都走它）：存一份 → 交给视图适配器（控制器的参考图/会话底图
+    // 从这里取）→ 换预览底图。会话进行中时**不换底图**（底图归会话所有），只更新前两步
+    void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource);
+    void runLocal(const QString& strStopAfter);   // 「试跑」（空串）与「运行到此」（本节点名）共用
+    void hint(const QString& strText, bool bError);   // 底部提示行；bError 真时用 colorNg
+    void refreshHintColor();                          // 主题切换时提示行的错误红要跟着换
+    void refreshBarEnabled();                         // 按"会话进行中 / 执行器忙"两个事实算工具条四个按钮的可用性
+
+    vision::Solution&           m_solution;
+    const vision::ToolRegistry& m_registry;
+
+    NodeSetupBar*  m_pBar     = nullptr;
+    PreviewStrip*  m_pPreview = nullptr;
+    PropertyPanel* m_pProps   = nullptr;   // 20260909 ZJH 可编辑模式（**不调** setReadOnly）：本窗口就是改配方的地方
+    QSplitter*     m_pSplit   = nullptr;
+    QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）
+    bool           m_bHintError = false;   // 20260909 ZJH 最近一条提示是不是错误：主题切换时 refreshHintColor 要按它重算
+
+    // 20260909 ZJH 与 EditorWindow 同款：适配器与控制器都挂在 this 底下随窗口析构；**硬约束**——两者的
+    // 析构期一律不得触碰视图（Qt 正序 delete children，先建的适配器先死，控制器持的 ISetupView& 那时已悬垂）。
+    // 要在关窗时收干净走 closeEvent 里的 cancelAll()，不要挪进析构（EditorWindow.h 同处注释有完整推导）
+    PreviewStripSetupView* m_pSetupView = nullptr;
+    NodeSetupController*   m_pSetup     = nullptr;
+
+    LocalFlowRunner* m_pLocalRunner = nullptr;   // 20260909 ZJH 界面线程一律只调 start()，绝不调 runSync()（LocalFlowRunner.h 的 I2 硬性约定）
+
+    QString m_strStation;   // 当前目标工位……
+    QString m_strNode;      // …………与节点；两者空 = 还没 open 过
+
+    // 20260909 ZJH 当前工作图。未初始化 = 没有工作图（提示「无工作图：换图…或抓当前帧」）。
+    // 它是本窗口的核心状态：训练的参考图、区域会话/检视的底图、本地试跑喂给流程的那一帧，全是它
+    HalconCpp::HImage m_hoWork;
+
+    // 20260909 ZJH 「抓当前帧」的来源：onFlushed 记下的同工位最近一帧（只在窗口可见时记，关窗 reset）。
+    // 持的是 FramePtr = 钉着一块相机池块，所以关窗必须放手（见 closeEvent）
+    abi::FramePtr m_pLastLive;
+
+    QString m_strLocalNode;   // 20260909 ZJH 本次本地运行的截断节点（空 = 整条）：完成时提示措辞按它分叉
+    // 20260909 ZJH 本地运行的「世代号」，防陈旧结果落到已经换了目标/已经关掉的窗口上（同 EditorWindow 的
+    // m_nLocalEpoch/m_nPendingEpoch，理由逐字相同）。任何一次"结果作废"的事件（换目标节点 / 关窗）都 ++Epoch
+    int m_nLocalEpoch   = 0;
+    int m_nPendingEpoch = 0;
+
+    QString m_strLastPickDir;   // 20260909 ZJH 「换图…」上次选图的目录：连着换几张时不必每次从头找
+};
+
+}

@@ -12,6 +12,11 @@ add_library(quartz_ui STATIC
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
+    # 20260909 ZJH U1-d Task 5：本地试跑之后提示区那句话（整条写 OK/NG、「运行到此」只报事实）。原本是
+    # EditorWindow.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
+    # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
+    ${QZ_ADAPTER_DIR}/LocalRunHint.h
+    ${QZ_ADAPTER_DIR}/LocalRunHint.cpp
     运行画面/RunWindow.h
     运行画面/ViewGeometry.h
     运行画面/ViewGeometry.cpp
@@ -91,6 +96,14 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupController.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp
+    # 20260909 ZJH U1-d Task 5：独立的节点设置窗口——静态工作图 + 可编辑参数面板 + 控制器四条链 + 本地试跑，
+    # 用户点名要的「模板在单独界面做、生产时也能改」的载体。两个类都含 Q_OBJECT（NodeSetupWindow 派生
+    # QMainWindow 有信号与一批槽，NodeSetupBar 派生 QWidget 有五个按钮信号），靠顶层 CMAKE_AUTOMOC 处理。
+    # 入口接线（编辑器/运行画面/main.cpp）是 Task 6，本切片只建窗口与工具条
+    节点设置/NodeSetupBar.h
+    节点设置/NodeSetupBar.cpp
+    节点设置/NodeSetupWindow.h
+    节点设置/NodeSetupWindow.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)
