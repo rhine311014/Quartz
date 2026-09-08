@@ -1,0 +1,67 @@
+#pragma once
+// 20260909 ZJH U1-d Task 4（设计 §5.2）：节点设置控制器要用到的**视图能力**接口。
+//
+// 为什么要这一层：训练链 / 掩模-负区域会话 / 检视 / ROI 在图编辑这四条链原本长在 EditorWindow 里，直接调
+// PreviewStrip 与它内部的 HalconView。Task 5 的独立节点设置窗口要复用同一套逻辑，但它的画面不是编辑器的预览条；
+// 单元测试更是连一个 QWidget 都不能构造（测试进程只有 QCoreApplication）。把"控制器对画面提的要求"收成一个
+// 纯虚接口，编辑器给它一个 PreviewStrip 的薄适配器（PreviewStripSetupView），测试给它一个假视图，控制器
+// 本身一行部件代码都没有。
+//
+// 20260909 ZJH 接口只出现"控制器真的会调"的那些方法，不做成 PreviewStrip 的完整镜像——多一个没人调的虚函数，
+// 就多一处将来实现方必须跟着写却没人验证的空壳。
+#include "Overlay.h"   // 20260909 ZJH abi::OverlayItem：检视模式把 ROI/轮廓/原点拼成静态叠加交给视图
+#include <HalconCpp.h>
+#include <QString>
+#include <QVariantMap>
+#include <QVector>
+
+namespace quartz::ui {
+
+// 20260909 ZJH 区域编辑条三态的 int 编码。为什么不直接用 PreviewStrip::RegionBarMode——那会把界面部件的头文件
+// 拖进控制器与单元测试（测试进程不能碰部件）。数值与 PreviewStrip::RegionBarMode 的枚举值逐一对应，
+// PreviewStripSetupView.cpp 里有 static_assert 钉住两者，改歪一边会编译期报错而不是运行期悄悄画错模式
+namespace SetupRegionBar {
+enum Mode {
+    Hidden  = 0,   // 缺省：区域编辑条不占高度
+    Edit    = 1,   // 掩模/负区域编辑会话：形状下拉 + 新图形/加入/撤销/清空/完成/取消
+    Inspect = 2    // 检视：只看标题与信息，按钮收敛成一个「关闭」
+};
+}
+
+class ISetupView {
+public:
+    virtual ~ISetupView() = default;
+
+    // 20260909 ZJH 当前工作图（训练参考图的来源）。编辑器的适配器返回预览条当前那一帧的 hoImage（没有帧就是
+    // 一张未初始化的空图），设置窗口返回它自己那张静态工作图。返回值而不是指针：调用方只是要一张图去写文件/
+    // 当会话底图，拿到值拷贝（HALCON 对象内部引用计数）就够了，不需要也不该钉住相机池块
+    virtual HalconCpp::HImage workingImage() const = 0;
+
+    // ---- 静态底图会话（区域编辑与检视共用）----
+    virtual void beginStaticImage(const HalconCpp::HImage& hoImage) = 0;   // 底图换成固定的一张，忽略新帧
+    virtual void endStaticImage() = 0;                                     // 恢复最近一帧（内部一并清静态叠加与编辑区域）
+    virtual void setStaticOverlays(const QVector<abi::OverlayItem>& vec) = 0;
+
+    // ---- 半透明编辑区域（掩模/负区域的累计区域、检视里的只读掩模）----
+    virtual void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) = 0;
+    virtual void clearEditRegion() = 0;
+
+    // ---- 图上交互式绘制（HALCON drawing object）----
+    virtual void beginRoiEdit(const QString& strShape, const QVariantMap& roi) = 0;
+    virtual void endRoiEdit(bool bAccept) = 0;
+    virtual bool roiEditing() const = 0;
+
+    // ---- 区域编辑条 ----
+    virtual void setRegionBarMode(int nMode, const QString& strTitle) = 0;   // nMode 取 SetupRegionBar::Mode
+    virtual void setRegionInfo(const QString& strText) = 0;
+    virtual QString regionShape() const = 0;         // "rect1" / "rect2" / "circle" / "polygon"
+    virtual int     regionVertexCount() const = 0;   // polygon 的顶点数
+
+    // ---- ROI 编辑期的画面收放 ----
+    virtual void setRoiButtonsVisible(bool bVisible) = 0;   // 确定/取消
+    virtual void setFrozen(bool bFrozen) = 0;
+    virtual bool frozen() const = 0;
+    virtual void setFreezeEnabled(bool bEnabled) = 0;       // 编辑期禁用冻结键：不许在手柄底下换帧
+};
+
+}

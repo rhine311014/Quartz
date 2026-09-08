@@ -26,7 +26,6 @@
 #include "FlowCanvasModel.h"
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "RecordView.h"
-#include "RegionEditSession.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include <QList>
@@ -42,7 +41,11 @@ namespace quartz::ui {
 
 class EditorToolBar;
 class FlowCanvas;
+// 20260909 ZJH U1-d Task 4：训练链/掩模-负区域会话/检视/ROI 收放整段迁到 NodeSetupController（09界面/节点设置），
+// 本窗口只持指针 + 转调；画面这一侧由 PreviewStripSetupView 适配到预览条上。两者都只在 .cpp 里用到完整类型
+class NodeSetupController;
 class PreviewStrip;
+class PreviewStripSetupView;
 class PropertyPanel;
 class ToolBox;
 
@@ -78,24 +81,18 @@ private slots:
     void onApplyClicked();                              // 「应用到运行」按钮
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
-    void onFreezeToggled(bool bFrozen);                 // 预览条冻结键：ROI 编辑期把解冻动作弹回去（禁用之外的兜底）
-    void onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);   // 属性面板「在图上编辑」
-    void onRoiEdited(const QVariantMap& roi);           // HalconView 确定：按发起时钉住的三元组提交
-    void onRoiEditCancelled();                          // HalconView 取消 / beginRoiEdit 同步失败
-    void onPropButton(const QString& strKey);           // 属性面板 Button 参数：目前只有形状匹配的 key=="train"
+    // 20260909 ZJH U1-d Task 4：本槽只剩"本地结果态"这一半（解冻 = 回实时），图上编辑期的解冻回弹已迁到
+    // NodeSetupController::onFreezeToggled，本槽末尾转调过去
+    void onFreezeToggled(bool bFrozen);                 // 预览条冻结键
+    void onPropButton(const QString& strKey);           // 属性面板 Button 参数：train/editMask/editClutter/inspect/pickImage
 
     // 20260909 ZJH U1-d Task 3：本地执行两条入口与一个回收点
     void onRunToNode(const QString& strNode);                                     // 画布 ▶ / 右键「运行到此」：跑到这个节点（含）为止
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
 
-    // 20260907 ZJH SM Task 8：区域编辑条（PreviewStrip::RegionBarMode::Edit）六个动作按钮的转发信号槽——
-    // 掩模/负区域编辑会话由这六个槽驱动 m_session + HalconView 的交互式绘制
-    void onRegionNewShape();   // 「新图形」：开始画一个新的候选图形
-    void onRegionAdd();        // 「加入」：把当前候选图形并入区域
-    void onRegionUndo();       // 「撤销」：撤销上一次加入
-    void onRegionClear();      // 「清空」：清空已加入的全部图形
-    void onRegionFinish();     // 「完成」：结束编辑会话并提交（写 .hobj、setParam、bumpTrainRequest）
-    void onRegionCancel();     // 「取消」（Edit）/「关闭」（Inspect）：结束编辑会话不提交
+    // 20260909 ZJH U1-d Task 4：控制器收尾/开工时发的 sessionStateChanged。编辑器只关心"收尾"那一半——
+    // 图上编辑结束、画面也已经解冻时，本地结果态该跟着退出（Task 3 修复轮 1 的 I3，理由见 leaveLocalResult）
+    void onSetupSessionStateChanged(bool bActive);
 
 private:
     // 20260907 ZJH 「草稿脏了却要离开当前草稿」时的三选一。工位切换、openStation 换工位、关窗三处都要问同一个
@@ -119,24 +116,10 @@ private:
     void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）
     void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
-    bool trainCurrentNode(QString* pErr, QString* pRefPath);   // 形状匹配训练链：写参考图 + 两次 setParam
-    bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);   // 20260907 ZJH 从 trainCurrentNode 抽出：读旧计数 +1 提交，供训练链与区域会话完成时共用
-    QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;   // 读方案里的参数（同 trainCurrentNode 读 trainRequest 的路径），缺省空串
-    bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;   // refImage → 绝对路径 → 读图（灰度化）
-
-    // ---- 掩模/负区域编辑会话（SM Task 8） ----
-    bool beginRegionSession(RegionEditSession::Kind kind);   // 读参考图与现有区域文件、进入静态图+ROI编辑界面；失败弹框返回 false
-    void endRegionSession();                                  // beginRegionSession 每一步的逆操作，成对出现
-    void refreshRegionOverlay();                              // 按 m_session.accumulated() 刷新 HalconView 的编辑区域叠加
-
-    // ---- 检视模式（SM Task 9）----
-    bool beginInspect();   // 读 .model.json/.contours.hobj/掩模/负区域，静态图+叠加进入检视界面；失败弹框返回 false
-    void endInspect();     // beginInspect 每一步的逆操作，成对出现（同 endRegionSession 的收尾顺序）
-
-    // ---- ROI 编辑期的界面收放（进入/收尾各一处，成对出现，不散在四个槽里） ----
-    void enterRoiUi();            // 冻结预览、亮出确定/取消、锁画布选中、禁工位下拉与冻结键、把预览拉到一半高
-    void finishRoiUi();           // 上面每一步的逆操作；beginRoiEdit 同步失败那条路径也会走到，必须幂等
-    void unfreezeAfterRoi();      // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解
+    // 20260909 ZJH U1-d Task 4：图上编辑期锁/解本窗口的那几处界面（画布选中、工位下拉、中列分割条份额）。
+    // 原 enterRoiUi/finishRoiUi 里那几行原样搬进来，经 NodeSetupController::LockUiFn 由控制器成对调用——
+    // 这三件事都只有"编辑器"做得到（Task 5 的设置窗口没有画布与工位下拉，那边传空钩子）
+    void lockEditorUiForSetup(bool bLock);
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -160,19 +143,13 @@ private:
     QString m_strStation;       // 当前正在编辑的工位；空串 = 还没载入过任何工位（构造函数刚起步的那一瞬）
     QString m_strPreviewNode;   // 预览条只叠加这个节点的图元；空串 = 全部节点
 
-    // ---- ROI 编辑的进行中状态（三元组同生共死，见 onRoiEdited/onRoiEditCancelled 的注释） ----
-    QString    m_strRoiKey;                    // 正在编辑哪个参数键；空 = 没有进行中的 ROI 编辑
-    QString    m_strRoiStation;                // 20260904 ZJH 终审 C3(a)：发起编辑那一刻的工位……
-    QString    m_strRoiNode;                   // …………与节点，提交按它们走，不按提交那一刻的选中态
-    bool       m_bRoiAutoFroze  = false;       // 20260904 ZJH Ruling 15 ②：这次冻结是本流程加的，收尾才该解
-    bool       m_bRoiUiActive   = false;       // 真 = enterRoiUi 真的改过界面，finishRoiUi 才需要做那几步"成对"的还原
-    QList<int> m_lstMidSizesBeforeRoi;          // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原
+    QList<int> m_lstMidSizesBeforeRoi;   // 预览拉高之前中列分割器的份额；空 = 没拉高过，无需还原（lockEditorUiForSetup 用）
 
-    // ---- 掩模/负区域编辑会话（SM Task 8）+ 检视模式（SM Task 9）的进行中状态 ----
-    RegionEditSession   m_session;            // active()==false 时没有进行中的区域会话
-    HalconCpp::HImage   m_hoSessionRef;       // 会话底图（算初始图形的中心/半径用）
-    QString             m_strSessionShape;    // 「新图形」时选的形状，「加入」时按它转区域
-    bool                m_bInspecting = false;   // 20260908 ZJH SM Task 9：检视模式是否进行中（beginInspect/endInspect 成对置位）
+    // 20260909 ZJH U1-d Task 4：训练/掩模-负区域会话/检视/ROI 收放的全部状态与逻辑都在控制器里，本窗口只
+    // 转调。m_pSetupView 是 PreviewStrip 的薄适配器（QObject 子对象，随本窗口析构），m_pSetup 持它的引用，
+    // 故声明顺序无关紧要——两者的父对象都是 this，Qt 按插入顺序的逆序销毁，控制器不会在析构里回调视图
+    PreviewStripSetupView* m_pSetupView = nullptr;
+    NodeSetupController*   m_pSetup     = nullptr;
 
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开

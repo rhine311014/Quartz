@@ -1,0 +1,135 @@
+#pragma once
+// 20260909 ZJH U1-d Task 4（设计 §5.2）：节点设置控制器——把原本长在 EditorWindow 里的四条链整段搬过来：
+//   ① 形状匹配训练链（写参考图 + refImage/trainRequest 两次 setParam）
+//   ② 掩模/负区域编辑会话（静态底图 + 交互式绘制 + 累计区域写 .hobj + setParam + 重训计数）
+//   ③ 检视模式（在参考图上叠显已训练模型的轮廓/原点/掩模/负区域，只读）
+//   ④ ROI 在图编辑（PropertyPanel 的「在图上编辑」→ drawing object → 按发起时钉住的三元组提交）
+//
+// 为什么要抽出来：Task 5 的独立节点设置窗口要复用**同一份**逻辑。四条链里全是"半成功""成对还原""钉住发起
+// 目标"这类踩过坑才写对的细节（见各方法内注释里点名的 Ruling / 终审条目），在两个窗口各写一份必然分叉。
+//
+// 分层：本类是 QObject 但不是部件，对画面的一切要求都经 ISetupView（编辑器给 PreviewStrip 的薄适配器，
+// 单元测试给假视图）。对**宿主窗口**才有的能力（锁画布选中、禁工位下拉、把预览拉高、把 ROI 提交打到属性
+// 面板、往提示区写字）走三个 std::function 钩子，宿主没有对应能力就传空。
+//
+// 20260909 ZJH QMessageBox 留在本类（父窗口一律传 nullptr）：那些弹框的文案与"哪一步失败了"绑得极死，
+// 搬到宿主就得把每一种失败原因再定义一遍枚举往上抛，得不偿失。父窗口传 nullptr = 作为顶层窗口摆到最前面，
+// 与 EditorWindow::noticeRebuildPending 在窗口不可见时的既有做法同款
+#include "ISetupView.h"
+#include "RegionEditSession.h"
+#include "Solution.h"
+#include "ToolRegistry.h"
+#include <QObject>
+#include <QString>
+#include <QVariantMap>
+#include <functional>
+
+namespace quartz::ui {
+
+class NodeSetupController : public QObject {
+    Q_OBJECT
+public:
+    // 20260909 ZJH 锁/解宿主界面。真 = 进入图上编辑（编辑器：锁画布选中、禁工位下拉、把预览拉到一半高），
+    // 假 = 逆操作。为什么把三件事压成一个布尔而不是三个钩子——它们在原 enterRoiUi/finishRoiUi 里本就是
+    // 成对出现、从不单独调用的一组；压成一个，宿主那边"进入做了什么、收尾就还什么"一眼对得上。可空
+    using LockUiFn   = std::function<void(bool bLock)>;
+    // 20260909 ZJH ROI 提交。绑 PropertyPanel::applyRoi，保持设计 §6.2「提交只有一条路」——钳制、拒绝提示、
+    // 摘要回显、paramCommitted 全在那条线上，本类不另开写通路。
+    // 20260909 ZJH 与简报签名的偏差（有意）：多带 strStation/strNode 两个参数。原 EditorWindow::onRoiEdited 在
+    // 调 applyRoi 之前会比对"面板此刻指着的节点"与"发起编辑时钉住的节点"，不一致就先把面板指回去再提交
+    // （终审 C3(a)：同名键 measureRoi 会让"提交到当前选中节点"既通过校验又写错节点，是不报错的配方损坏）。
+    // 面板指着谁只有宿主知道，所以把钉住的工位/节点交给宿主，那段比对与回指原样留在宿主的钩子里
+    using ApplyRoiFn = std::function<void(const QString& strStation, const QString& strNode,
+                                          const QString& strKey, const QVariantMap& roi)>;
+    using HintFn     = std::function<void(const QString& strText, bool bError)>;   // 绑 EditorToolBar::setHint
+
+    NodeSetupController(vision::Solution& solution, const vision::ToolRegistry& registry,
+                        ISetupView& view, QObject* pParent = nullptr);
+
+    void setHooks(LockUiFn fnLock, ApplyRoiFn fnApplyRoi, HintFn fnHint);
+    // 20260909 ZJH 当前作用的工位/节点（编辑器：属性面板此刻显示的那个）。会话进行中换目标会先把进行中的
+    // 一切取消（cancelAll）——否则会话按旧节点收尾、界面却已经指着新节点，两边说的不是同一件事
+    void setTarget(const QString& strStation, const QString& strNode);
+    QString targetStation() const { return m_strTargetStation; }
+    QString targetNode() const { return m_strTargetNode; }
+
+    // 20260909 ZJH 「有图上交互正在进行」：区域会话 / 检视 / ROI 编辑任一为真。宿主据此挡住会抢同一个
+    // drawing object 或静态底图的动作，以及判断"画面此刻不该被换"
+    bool sessionActive() const;
+    // 20260909 ZJH 只问"区域会话或检视"，不含普通 ROI 编辑。原 EditorWindow::onPropButton 的两道重入闸判的
+    // 正是这个更窄的条件——「训练」在普通 ROI 编辑期是**允许**的（训练只读工作图，不碰 drawing object），
+    // 用 sessionActive() 会把它一并挡掉，那是行为改变
+    bool regionOrInspectActive() const { return m_session.active() || m_bInspecting; }
+
+    // ---- 训练链 ----
+    bool trainCurrentNode(QString* pErr, QString* pRefPath);
+    bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
+    QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;
+    bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;
+
+    // ---- 掩模/负区域编辑会话 ----
+    bool beginRegionSession(RegionEditSession::Kind kind);
+    void endRegionSession();
+
+    // ---- 检视模式 ----
+    bool beginInspect();
+    void endInspect();
+
+    // 20260909 ZJH 关窗 / 换节点前：进行中的一切取消并把界面收回去。三种态互斥，按"最外层的先收"的顺序判
+    void cancelAll();
+
+public slots:
+    void onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);   // 属性面板「在图上编辑」
+    void onRoiEdited(const QVariantMap& roi);      // 视图「确定」：会话期=加入一笔，否则=按钉住的三元组提交
+    void onRoiEditCancelled();                     // 视图「取消」/ beginRoiEdit 同步失败
+    void onRegionNewShape();
+    void onRegionAdd();
+    void onRegionUndo();
+    void onRegionClear();
+    void onRegionFinish();
+    void onRegionCancel();
+    void onFreezeToggled(bool bFrozen);            // 图上编辑期把解冻动作弹回去（禁用之外的兜底）
+
+signals:
+    // 20260909 ZJH 「图上交互开始/结束」。宿主据此禁启别的按钮；编辑器还靠它接上「解冻 = 退出本地结果态」
+    // 那条出口（U1-d Task 3 修复轮 1 的 I3：本类收尾时经 setFrozen(false) 解冻，而 PreviewStrip::setFrozen
+    // 内部用 QSignalBlocker 挡住了 freezeToggled，宿主收不到通知就会停在"界面显示未冻结、本地结果态还挂着"
+    // 的假死状态）。发信号的时机排在 setFrozen 之后，宿主读 frozen() 拿到的才是收尾后的最终值
+    void sessionStateChanged(bool bActive);
+    // 20260909 ZJH 方案里的参数被本类改过了（训练两连击 / 区域会话完成），请宿主刷新属性面板——面板的
+    // PropertyModel 不会自己感知外部对 Solution 的改动。原 EditorWindow 里这两处直接调 m_pProps->refresh()
+    void paramsChanged();
+
+private:
+    void refreshRegionOverlay();   // 按 m_session.accumulated() 刷新视图的编辑区域叠加
+    void enterRoiUi();             // 冻结画面、亮出确定/取消、锁宿主界面、禁冻结键
+    void finishRoiUi();            // 上面每一步的逆操作；beginRoiEdit 同步失败那条路径也会走到，必须幂等
+    void unfreezeAfterRoi();       // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解
+    void hint(const QString& strText, bool bError);   // m_fnHint 的空指针守卫，四条链里到处要写提示区
+
+    vision::Solution&           m_solution;
+    const vision::ToolRegistry& m_registry;
+    ISetupView&                 m_view;
+
+    LockUiFn   m_fnLock;
+    ApplyRoiFn m_fnApplyRoi;
+    HintFn     m_fnHint;
+
+    QString m_strTargetStation;   // 当前作用的工位……
+    QString m_strTargetNode;      // …………与节点（原 EditorWindow 里读的是 m_pProps->station()/node()）
+
+    // ---- ROI 编辑的进行中状态（三元组同生共死，见 onRoiEdited/onRoiEditCancelled 的注释） ----
+    QString m_strRoiKey;                 // 正在编辑哪个参数键；空 = 没有进行中的 ROI 编辑
+    QString m_strRoiStation;             // 20260904 ZJH 终审 C3(a)：发起编辑那一刻的工位……
+    QString m_strRoiNode;                // …………与节点，提交按它们走，不按提交那一刻的选中态
+    bool    m_bRoiAutoFroze = false;     // 20260904 ZJH Ruling 15 ②：这次冻结是本流程加的，收尾才该解
+    bool    m_bRoiUiActive  = false;     // 真 = enterRoiUi 真的改过界面，finishRoiUi 才需要做那几步"成对"的还原
+
+    // ---- 掩模/负区域编辑会话 + 检视模式的进行中状态 ----
+    RegionEditSession m_session;         // active()==false 时没有进行中的区域会话
+    HalconCpp::HImage m_hoSessionRef;    // 会话底图（算初始图形的中心/半径用）
+    QString           m_strSessionShape; // 「新图形」时选的形状，「加入」时按它转区域
+    bool              m_bInspecting = false;   // 20260908 ZJH SM Task 9：检视模式是否进行中（beginInspect/endInspect 成对置位）
+};
+
+}
