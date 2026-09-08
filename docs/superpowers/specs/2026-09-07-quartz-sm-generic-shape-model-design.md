@@ -129,7 +129,7 @@
 | `timeoutMs` | Int | 0 | 0–60000 | 0 = 不限；→ `timeout` |
 | `originRow` / `originCol` | Double | 0 / 0 | ±10000 | 原点偏移，模型坐标系（参考图方向，单位像素），→ `origin_row/column` |
 | `clutterContrast` | Int | 0 | 0–255 | → `clutter_contrast`；0 = auto（V5） |
-| `maxClutter` | Double | HALCON 缺省（V5） | 0–1 | → `max_clutter`；**常显**（勘误 20260908 ZJH：原写「只在 `clutterFile` 非空时显示」，但 `ParamSpec.lstShowWhen` 只能表达「依赖键 == 某枚举值」，判断不了「某 Text 键非空」——能力缺口，非实现遗漏；`strTip` 里注明「仅在配了负区域文件时生效」） |
+| `maxClutter` | Double | HALCON 缺省（V5） | 0–1 | → `max_clutter`；**常显**，`strTip` 注明「仅在负区域文件非空时生效」（勘误 20260908 ZJH：原写「只在 `clutterFile` 非空时显示」，但 `ParamSpec.lstShowWhen` 只能表达「依赖键 == 某枚举值」，判断不了「某 Text 键非空」——能力缺口，非实现遗漏。**tip 已于收尾微轮落到 `ShapeMatchParams.cpp` 的 `maxClutter` 一行**，本行至此与代码一致） |
 
 ### 4.4 状态键（界面只读，编辑器写）
 
