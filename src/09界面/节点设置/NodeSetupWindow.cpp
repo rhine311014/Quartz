@@ -181,7 +181,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 没有参数"。不显示窗口，明说一句该去做什么
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (!pDef || !pDef->flow.node(strNode)) {
-        QMessageBox::information(this, QStringLiteral("Quartz"),
+        // 20260909 ZJH 修复轮 1（I2）：父窗口不能无条件传 this——走到这一支时窗口通常**还没显示**（本方法
+        // 的 show() 在下面），把一个应用模态框挂在隐藏的顶层窗口上，它会跑到别的屏、任务栏多出一项、
+        // 或被调用方窗口压在后面：用户看不见却又被模态挡住，现象与卡死无异。口径与下面给控制器的
+        // ParentWidgetFn 逐字一致（`isVisible() ? this : nullptr`），也与 EditorWindow::noticeRebuildPending 同款
+        QMessageBox::information(isVisible() ? this : nullptr, QStringLiteral("Quartz"),
                                  QStringLiteral("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
         return;
     }
@@ -209,6 +213,13 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 也就是说"先分派动作再 show"会让 strAction 一路全部落空。先 show 再干活，两者都落在一个已就绪的窗口上
     show();
 
+    // 20260909 ZJH 修复轮 1（I1）：预览条的**标题与检查项摘要**归零。它们只在 onLocalRunFinished 里被刷新，
+    // 换目标时不归零的话，新节点的画面上会挂着上一个节点那次试跑的「预览 · 旧节点名」与「分数 0.99 OK · …」
+    // ——那两行看起来正是"这个节点刚跑出来的结论"，是不报错的假信息。空 RecordView 走 PreviewStrip::showRecord
+    // 的既有路径：pDisplay 为空 → 摘要显示「—」（它自己的"没有检查项"占位符），标题换成新节点名；
+    // 对视图那一句在静态模式下自己早退、非静态时本窗口的 HalconView 本来也没有帧，两种情形都不动画面
+    m_pPreview->showRecord(RecordView{}, strNode);
+
     // ---- 初始工作图 ----
     if (pFrame) {
         try {
@@ -231,6 +242,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
 
     // ---- 按调用方点的动作替用户走一遍 ----
     runAction(strAction, strKey);
+
+    // 20260909 ZJH 修复轮 1（M2）：换目标是"重摆一次界面"的时刻，工具条的可用性也该跟着重算——上面
+    // runAction 若进了区域会话/检视/ROI，控制器已经发过 sessionStateChanged(true) 把四键禁掉（缓存已更新）；
+    // 没进任何会话时这一句把它们恢复成"能点"。少了它，上一次打开留下的禁用态会跨目标带过来
+    refreshBarEnabled();
 
     raise();
     activateWindow();
@@ -279,8 +295,11 @@ void NodeSetupWindow::runAction(const QString& strAction, const QString& strKey)
         // 本地这一跑会同步 instantiate 一份新实例，训练失败就当场以 ConfigError + strErr 摆在提示行里。
         // 与编辑器的差别（有意）：那边训练成功要弹一个"建模在下一轮由工位线程执行"的信息框，本窗口不弹——
         // 弹框会挡住紧接着就要看的那次本地运行结果，而"下一轮才生效"这句话在这里也不再是全部事实
-        hint(QStringLiteral("已保存参考图 %1，正在本地运行到「%2」验证训练结果…").arg(strRefPath, m_strNode), false);
-        runLocal(m_strNode);
+        // 20260909 ZJH 修复轮 1（M3）：参考图路径改成**这次运行的前缀**交给 runLocal，而不是先 hint 一句
+        // 再被它的「运行到「X」…」当场覆盖掉——本地运行是毫秒级的，原来那句话用户根本来不及看清参考图落在哪，
+        // 而"落盘路径"恰恰是训练这一步唯一需要留痕的产物（下一步查为什么训不出模型就得照着它去找那张图）。
+        // 前缀会一路贴到完成/失败的结论前面，最终稳定停在「已保存参考图 …；已跑到「X」：…」
+        runLocal(m_strNode, QStringLiteral("已保存参考图 %1；").arg(strRefPath));
         return;
     }
     // 20260909 ZJH 不认识的动作名：只记一条日志，不猜语义。调用方（Task 6 的接线）传错了动作名时，
@@ -351,6 +370,12 @@ void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QS
     // 换掉就等于把画好的区域挪到另一张图上。顶栏那两个换图键在会话期本来就被禁着，这里挡的是本地试跑
     // 回填这条路（试跑键同样禁着，双保险）
     if (m_pSetup->sessionActive()) return;
+    // 20260909 ZJH 修复轮 1（I1）：换底图之前**先把静态叠加清空**。HalconView::beginStaticImage 只换
+    // m_hoStatic，一个字都不动 m_vecStaticOverlays（只有 endStaticImage 才清），于是「换图…」/「抓当前帧」/
+    // 换目标节点之后，上一轮试跑算出来的匹配轮廓会原样叠在**新图**上——图变了、轮廓没变，用户会以为
+    // 这些图元是刚才那张新图算出来的（对不齐时更会以为算子在乱量）。清空排在换图之前：先清后换只有一次
+    // 重绘经过"新图 + 无叠加"的中间态，反过来会先闪一下"旧叠加 + 新图"的错帧
+    m_pPreview->view()->setStaticOverlays({});
     try {
         if (m_hoWork.IsInitialized()) {
             m_pPreview->view()->beginStaticImage(m_hoWork);
@@ -423,7 +448,7 @@ void NodeSetupWindow::onRunToNode() {
     runLocal(m_strNode);
 }
 
-void NodeSetupWindow::runLocal(const QString& strStopAfter) {
+void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHintPrefix) {
     if (m_strStation.isEmpty() || m_strNode.isEmpty()) return;   // 还没 open 过：没有可跑的对象
     // 20260909 ZJH 忙态闸门：按钮此刻已被 refreshBarEnabled 禁掉，但「训练成功后自动运行到此」那条路径不经过
     // 按钮，这里是它的正式闸门（同 EditorWindow::runLocal 对「运行到此」两个入口的既有处理）
@@ -447,20 +472,23 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter) {
     // 20260909 ZJH 帧 = 工作图。**只有真有图时才给帧**：给一个 hoImage 未初始化的空 Frame，会让执行器的
     // cameraSourceNodeWithoutFrame 判定"有帧"、于是把一张空图一路喂进算子，错误信息变得莫名其妙；不给帧时
     // 相机来源那条会被它抢先拦下并报一句人话（设计 §7 错误表），文件/文件夹来源则自己从盘上读、这一帧只当节拍
-    bool bHasWork = false;
+    // 20260909 ZJH 修复轮 1（M1）：判空与包帧**在同一个 try 里**。原来只有 IsInitialized() 包了 try，
+    // 而 `pWorkFrame->hoImage = m_hoWork` 落在 try 外——HObject 的赋值走 HALCON 的引用计数（句柄异常时会抛
+    // HException），一旦抛出就穿过 Qt 事件循环直接崩进程。两句本就是一件事的两半，合进一个 try 最省心：
+    // 任何一半失败都退化成"没有工作图"，由执行器的 cameraSourceNodeWithoutFrame 去报那句人话错误
     try {
-        bHasWork = m_hoWork.IsInitialized();
-    } catch (HalconCpp::HException&) {
-        bHasWork = false;   // 20260909 ZJH 判"有没有图"这一步自己失败：按没有处理，让执行器去报人话错误
-    }
-    if (bHasWork) {
-        // 20260909 ZJH 现造一个 Frame 包住工作图。pKeepAlive 留空是对的：工作图是本窗口 CopyImage/ReadImage
-        // 出来的独立 HALCON 对象，像素不坐落在任何相机池块上，没有"池必须比图活得久"这条约束（Frame.h:30-33
-        // 的顺序契约说的是引用池块的那种帧）。件号/时间戳/相机名全留缺省——本地试跑不进产线统计，这些字段
-        // 在这条路上没有消费者
-        auto pWorkFrame = std::make_shared<abi::Frame>();
-        pWorkFrame->hoImage = m_hoWork;
-        req.pFrame = pWorkFrame;
+        if (m_hoWork.IsInitialized()) {
+            // 20260909 ZJH 现造一个 Frame 包住工作图。pKeepAlive 留空是对的：工作图是本窗口 CopyImage/ReadImage
+            // 出来的独立 HALCON 对象，像素不坐落在任何相机池块上，没有"池必须比图活得久"这条约束（Frame.h:30-33
+            // 的顺序契约说的是引用池块的那种帧）。件号/时间戳/相机名全留缺省——本地试跑不进产线统计，这些字段
+            // 在这条路上没有消费者
+            auto pWorkFrame = std::make_shared<abi::Frame>();
+            pWorkFrame->hoImage = m_hoWork;
+            req.pFrame = pWorkFrame;   // 20260909 ZJH 赋值排在最后：上面任一句抛了，req.pFrame 就还是空的（= 没有工作图）
+        }
+    } catch (HalconCpp::HException& e) {
+        req.pFrame = abi::FramePtr();   // 20260909 ZJH 半途抛出时显式清干净，绝不把一个半成品帧交给执行器
+        QZ_LOGW("NodeSetupWindow", QStringLiteral("工作图打包成帧失败，按无工作图试跑：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
     if (req.flow.nodes.isEmpty()) {
         // 20260909 ZJH 空流程过得了校验也真能"跑完"，会报一句「试跑完成：OK，0 个节点」——对着空流程说 OK
@@ -470,10 +498,15 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter) {
     }
     m_strLocalNode  = strStopAfter;    // 完成时按它决定叠加过滤与提示措辞，start() 之后不再改
     m_nPendingEpoch = m_nLocalEpoch;   // 结果回来时两者对不上（换过目标节点/关过窗）就整条丢弃
+    // 20260909 ZJH 修复轮 1（M3）：这次运行的前情提要（训练那一路的参考图落盘路径）。无条件赋值——不带
+    // 前缀的普通试跑会把它清成空串，上一次训练的那句话不会赖在后面几次运行的提示里
+    m_strRunHintPrefix = strHintPrefix;
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句，两件事都排在 start() **之前**——start 是异步派工，但极端
     // 情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
     m_pBar->setRunEnabled(false);
-    hint(strStopAfter.isEmpty() ? QStringLiteral("试跑中…") : QStringLiteral("运行到「%1」…").arg(strStopAfter), false);
+    const QString strRunning = strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
+                                                      : QStringLiteral("运行到「%1」…").arg(strStopAfter);
+    hint(m_strRunHintPrefix + strRunning, false);
     m_pLocalRunner->start(req);
 }
 
@@ -486,16 +519,20 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一个**目标，画出来就是假信息。丢弃不写提示区——
     // 那里此刻摆的是最新那次动作留下的结论，被一句过期的试跑结果盖掉反而误导
     if (m_nPendingEpoch != m_nLocalEpoch) return;
+    // 20260909 ZJH 修复轮 1（M3）：这次运行的前情提要贴在**每一条**结论前面。训练那一路尤其要紧——训练成功、
+    // 本地验证却失败时，用户既要看到失败原因，也要知道参考图已经落在哪（下一步可能就是拿那张图去查为什么
+    // 训不出模型）。丢弃陈旧结果那一路不写提示区，故这一句排在世代号判断之后
+    const QString strPrefix = m_strRunHintPrefix;
     if (!result.bOk) {
         // 20260909 ZJH 执行本身没跑成（相机来源没工作图、instantiate 失败含形状匹配训练失败、引擎抛异常）：
         // strError 里已经点了节点名与原因，原样摆出来。画面一个像素都不动——上一次的结果还是当时那次运行的
         // 真实结论，用一次失败把它抹掉会让用户以为"刚才那次也没了"
-        hint(result.strError, true);
+        hint(strPrefix + result.strError, true);
         return;
     }
     if (!result.view.pDisplay) {
         // 20260909 ZJH bOk 为真时执行器必然打过包，仍然防一手：没有显示包就没有节点结论可言，不硬着头皮往下画
-        hint(QStringLiteral("试跑完成，但没有可显示的结果"), true);
+        hint(strPrefix + QStringLiteral("试跑完成，但没有可显示的结果"), true);
         return;
     }
     // 20260909 ZJH 算子实际看到的图成为新的工作图（设计 §5.1）：文件/文件夹来源时，用户看到的与算子看到的
@@ -533,7 +570,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
     // bOfferUnfreeze 传假：本窗口没有实时画面可回，"点冻结取消可回到实时"在这里是句错话
-    QString strHint = localRunHint(result, m_strLocalNode, vecNodes, false);
+    QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes, false);
     if (bViewLocked) strHint += QStringLiteral("（编辑期画面不刷新）");
     hint(strHint, false);
 }
@@ -560,20 +597,28 @@ void NodeSetupWindow::refreshParams() {
 }
 
 void NodeSetupWindow::onSessionStateChanged(bool bActive) {
-    // 20260909 ZJH 控制器发的是**事实通知**（进入发真、收尾发假），不是状态快照——但本窗口要的正好是
-    // "现在能不能换图/能不能试跑"这个当下事实，refreshBarEnabled 自己去问 sessionActive()/busy()，
-    // 不依赖参数值，参数只当"该重算一次了"的触发信号
-    Q_UNUSED(bActive);
+    // 20260909 ZJH 修复轮 1（C1，Critical）：**记下参数，绝不回问 sessionActive()**。
+    // 修复前推演：用户点「在图上编辑」→ 控制器 enterRoiUi 发 true → 四键禁用（正确）；用户点「确定」→
+    // PreviewStrip::roiAccept → HalconView::endRoiEdit(true)，它**先** emit roiEdited（:318）、**最后**才
+    // m_bRoiEditing = false（:341）；控制器 onRoiEdited → finishRoiUi → emit sessionStateChanged(false)——
+    // 这一整串是同步直连、跑在 endRoiEdit 的调用栈里，此刻 roiEditing() 仍为真。旧实现丢掉 bActive、
+    // 回头去问 m_pSetup->sessionActive()（内部含 m_view.roiEditing()）拿到的是 true，于是四键**保持禁用**；
+    // 而 refreshBarEnabled 的其余触发点（onLocalRunFinished / open）此时都到不了——试跑键已经禁了，
+    // 用户点不动，也就再没有任何事件会来重算，界面从此死在禁用态，只能关窗重开。
+    // 修复后：缓存这次通知的事实值，收尾那一下记的就是 false，四键当场恢复
+    m_bSessionActive = bActive;
     refreshBarEnabled();
 }
 
 void NodeSetupWindow::refreshBarEnabled() {
     // 20260909 ZJH 两个事实各管一半：图上编辑会话进行中 → 换图/抓帧/试跑/运行到此全禁（画面归会话所有）；
-    // 本地执行器忙 → 只禁两个运行键（此时换工作图无害，但换了也马上会被回填盖掉，一并禁掉更不容易误解）
-    const bool bSession = m_pSetup->sessionActive();
-    const bool bBusy    = m_pLocalRunner->busy();
-    m_pBar->setGrabEnabled(!bSession && !bBusy);
-    m_pBar->setRunEnabled(!bSession && !bBusy);
+    // 本地执行器忙 → 只禁两个运行键（此时换工作图无害，但换了也马上会被回填盖掉，一并禁掉更不容易误解）。
+    // 20260909 ZJH 修复轮 1（C1）：会话那一半读缓存 m_bSessionActive（上一次 sessionStateChanged 的参数），
+    // **不**回问控制器——理由见上面 onSessionStateChanged 里的推演。忙态那一半照旧现问执行器：busy() 是
+    // 原子标志、任何时刻都准（finished 的槽里读到的必是 false，见 LocalFlowRunner.cpp 那段次序说明）
+    const bool bBusy = m_pLocalRunner->busy();
+    m_pBar->setGrabEnabled(!m_bSessionActive && !bBusy);
+    m_pBar->setRunEnabled(!m_bSessionActive && !bBusy);
 }
 
 void NodeSetupWindow::hint(const QString& strText, bool bError) {

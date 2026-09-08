@@ -98,7 +98,12 @@ private:
     // 20260909 ZJH 换工作图的唯一出口（四个来源都走它）：存一份 → 交给视图适配器（控制器的参考图/会话底图
     // 从这里取）→ 换预览底图。会话进行中时**不换底图**（底图归会话所有），只更新前两步
     void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource);
-    void runLocal(const QString& strStopAfter);   // 「试跑」（空串）与「运行到此」（本节点名）共用
+    // 20260909 ZJH 「试跑」（空串）与「运行到此」（本节点名）共用。
+    // 20260909 ZJH 修复轮 1（M3）：strHintPrefix 是这次运行的"前情提要"，会**同时**贴在忙态提示与完成/失败
+    // 提示的前面。目前唯一的用处是训练那一路——「已保存参考图 …」原本紧接着就被本函数的「运行到「X」…」
+    // 覆盖掉，用户根本来不及看清参考图落在哪。为什么不是让调用方拼完整句再调：完成时的那句话是
+    // onLocalRunFinished 生成的，调用方拼不到那里去，只能由本类把前缀记到 m_strRunHintPrefix 里传下去
+    void runLocal(const QString& strStopAfter, const QString& strHintPrefix = QString());
     void hint(const QString& strText, bool bError);   // 底部提示行；bError 真时用 colorNg
     void refreshHintColor();                          // 主题切换时提示行的错误红要跟着换
     void refreshBarEnabled();                         // 按"会话进行中 / 执行器忙"两个事实算工具条四个按钮的可用性
@@ -132,7 +137,19 @@ private:
     // 持的是 FramePtr = 钉着一块相机池块，所以关窗必须放手（见 closeEvent）
     abi::FramePtr m_pLastLive;
 
+    // 20260909 ZJH 修复轮 1（C1，Critical）：控制器 sessionStateChanged 的**参数缓存**，refreshBarEnabled 只认它。
+    // 为什么不能回问 m_pSetup->sessionActive()：普通 ROI 编辑收尾时，控制器的 finishRoiUi 是在
+    // HalconView::endRoiEdit 的调用栈里发这个信号的（HalconView.cpp:318 先 emit roiEdited/roiEditCancelled、
+    // :341 才 m_bRoiEditing = false），此刻 roiEditing() **仍为真** → sessionActive() 恒真 → 工具条四个键
+    // 被永久禁死（此后再没有别的事件会来重算），「在图上编辑 → 确定 → 试跑」这条主用例第一步之后就点不动了。
+    // 控制器发的是**事实通知**（进入发 true、收尾发 false，见 NodeSetupController.cpp:327-335 那段写死 false
+    // 的理由），事实通知就该被原样记下来，不该再去问一个此刻还没更新完的状态查询
+    bool m_bSessionActive = false;
+
     QString m_strLocalNode;   // 20260909 ZJH 本次本地运行的截断节点（空 = 整条）：完成时提示措辞按它分叉
+    // 20260909 ZJH 修复轮 1（M3）：本次运行的提示前缀（见 runLocal 声明处）。start() 时记下，
+    // onLocalRunFinished 生成结论时贴在最前面；下一次不带前缀的运行会把它清掉
+    QString m_strRunHintPrefix;
     // 20260909 ZJH 本地运行的「世代号」，防陈旧结果落到已经换了目标/已经关掉的窗口上（同 EditorWindow 的
     // m_nLocalEpoch/m_nPendingEpoch，理由逐字相同）。任何一次"结果作废"的事件（换目标节点 / 关窗）都 ++Epoch
     int m_nLocalEpoch   = 0;
