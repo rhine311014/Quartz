@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 03:08 - 一维码尺寸/方向/阈值/多码制
+- **修改文件**: `src/06检测工具/14一维码/BarCodeParams.h`, `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/06检测工具/14一维码/BarCodeTool.cpp`, `src/tests/TestBarCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: T2 P1 Task 6：一维码新增六键 elementSizeMax/orientation/orientationTol/measThresh（每轮下发同名 HALCON 参数）、stopAfterResultNum（>0 才下发 stop_after_result_num，0=不限）、codeTypes（逗号分隔多码制清单，非空时以 HTuple 多值传给 FindBarCode，未知码制在 applyParams 拒绝）；新增输出 types（每轮先置空，解码后用 GetBarCodeResult("all","decoded_types") 回填，与 texts 按下标对应）；新增用例覆盖多码制、未知码制拒绝、提前停止、往返与缺键回落
+- **关联功能**: 检测工具 / 一维码（规格 §5.4）
+
 ### 02:47 - Task5 修复轮：maskSize 显示条件
 - **修改文件**: `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestBlob.cpp`
 - **修改类型**: 修改
