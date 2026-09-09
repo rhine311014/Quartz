@@ -595,3 +595,18 @@ git -c core.quotepath=false commit -m "feat(tools): T2 P1 Task8 OCR 字体表加
 git add docs/验收记录-T2.md
 git -c core.quotepath=false commit -m "docs: T2 P1 收尾——README 回填、验收记录、HANDOFF" -- "src/06检测工具/README.md" docs/验收记录-T2.md docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md HANDOFF.md DEVLOG.md
 ```
+
+---
+
+## 执行后记（2026-09-10）
+
+按 subagent-driven-development 逐任务执行：每任务一位实施者（opus/sonnet）+ 任务评审 + 修复轮 + 定向复审；整切片 opus 终审 Approved（0 Critical / 0 Important / 5 Minor，随修复波一并处理）。与计划文本的偏差（均已裁定并记入验收记录 `docs/验收记录-T2.md` §2）：
+
+- **Task 1 判据 2 改写**：计划以「HALCON 报的 row/column == 变换后原点」为判据，实测该值是 hom_mat_2d 的 point_2d 口径（180° 下与模型原点物理落点差 1 px），改为「参考图质心经 base 映到搜索图质心 ≤0.05 px，且旧口径差 ≈1 px」的地面真值判据（Ruling 3）。
+- **示例配方再标定**：口径改对后无头 `default.json` 掉到 `pass=17`（bike_08/bike_11 直径 383.6/383.1 破 diameterMin=385，旧口径本就只余 0.368 px）；实测候选后采纳「找圆 `measureLength1` 20→10 仅此一键」，新旧口径均 20/20（Ruling 4），`grid_demo`/`t1_demo` 同款（Ruling 5）。
+- **Task 3**：`*_strongest` 实测语义是「连续同极性的一串边只取幅值最强的那条参与配对」，计划用例按此改写；`sigma=40` 用例因既有 spec 上限 10 会被钳制，改用 len1=12+sigma=8。
+- **Task 4**：`measure_sigma` 不在 `add_metrology_object_*_measure` 的 GenParamName 表里，走位置参数；拟合直线半长键为 `lineRoi.len2`。
+- **Task 5**：`anisometryMax∈(0,1)` 会让 `select_shape` 抛异常，改为 applyParams 拒绝；`maskSize` 不用 `bOddOnly`（其语义是偶数静默 +1）。
+- **Task 7**：`deformation_tolerance` 文档分组为 DM ECC200 + QR（非 QR 专属）、取值 `low/curved`；`contrast_min` 对 DM 不可用；用例按文档改。
+- **Task 9 拆分**：README 回填由独立代理完成（`5de59bf`）；验收记录、HANDOFF 由控制端在终审修复波后写。
+- **DEVLOG**：对端会话全程持有未提交的 DEVLOG 条目，本切片条目一律由控制端用「只暂存自己的 hunk」方式单独提交。
