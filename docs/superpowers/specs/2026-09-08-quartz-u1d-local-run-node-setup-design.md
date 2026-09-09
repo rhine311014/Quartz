@@ -78,7 +78,7 @@ signals:
 - **回填源图**：结果 `view.pFrame` 指向一个新 `Frame`，其 `hoImage` = 结果表里第一个 `ImageSource` 节点的 `<节点>.image`（算子实际看到的图，文件/文件夹来源时与相机帧不同）；结果表没有该键时退回输入帧。`view.pDisplay` = `buildDisplayPack(...)`；`view.bHasFrame=true`、`bOk=pDisplay->bOk`、`bEngineOk=report.bOk`、`nRunSeq` 自增。
 - **线程**：`start()` 用 `QThread` + 工作对象（或 `QtConcurrent::run`），工作线程持 `LocalFlowRunner` 自己的缓存实例（缓存只在工作线程访问）；`finished` 以队列连接回主线程。`instantiate/applyParams` 可能同步训练（形状匹配），绝不在 UI 线程执行。
 - **工具实例隔离**：与运行工位共用同一 `ToolRegistry` 安全（每次 `create()` 都是新实例，无全局可变状态，见探索报告 Q5）。
-- 已知限制（不在本切片修）：实时路径里文件/文件夹来源的预览底图仍是相机帧而非文件图（`StationRunner` 发布的 `pFrame` 是相机帧）。
+- ~~已知限制（不在本切片修）：实时路径里文件/文件夹来源的预览底图仍是相机帧而非文件图~~ **2026-09-09 已修**：用户实测「改了图片运行还是旧图」正是它——`StationRunner::runOne` 发布前经 `displayFrameFor` 把文件/文件夹来源的显示帧换成算子实际看到的图（元数据与 pKeepAlive 从相机帧拷贝），相机来源不变。
 
 ### 4.3 编辑器接入（`EditorWindow`/`FlowCanvas`/`NodeItem`/`EditorToolBar`）
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "CheckItem.h"
+#include "Frame.h"
 #include "Overlay.h"
 #include "ResultTable.h"
 #include "ToolStatus.h"
@@ -45,5 +46,11 @@ struct DisplayPack {
 // 三道闸门（未中止 / 全节点 ok / 判定节点 ok），不能各写一份口径。判定节点由调用方按 typeName()=="Judge" 列出，
 // 本函数只认名字，不碰工具实例，因而不依赖 FlowInstance
 DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table, const QStringList& lstJudgeNodes);
+
+// 20260909 ZJH 用户实测：图像源改成文件后实时预览仍是相机帧。发布给显示的帧在「图像源来源是文件/文件夹」时改为算子实际
+// 看到的图（结果表 <节点>.image，且 <节点>.sourceFile 非空才算文件来源），元数据与 pKeepAlive 从相机帧拷贝——池块账不变；
+// 相机来源原样返回 pCamera（不把转灰后的图当底图，运行画面的彩色实况不受影响）。lstImageSourceNodes 由调用方按 typeName()
+// =="ImageSource" 收集（同 lstJudgeNodes 的分工：本头不认识 FlowInstance）
+abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera);
 
 }

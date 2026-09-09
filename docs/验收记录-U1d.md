@@ -91,7 +91,7 @@
 | 分诊 | 条目 | 去向 |
 |---|---|---|
 | **fix now（7 条，两处落地）** | C1 形状匹配按 `assetStem` 互斥读写资产；C2 `loadModel` 比对 `paramDigest` 拒绝复用旧模型 → **对端 `fec3c3f`**。I1 `stopAfter` 与预算分支协同 + 回归用例；I2 训练后忙态提示保留前缀并点明「本次未自动验证」；I3 长耗时提示 sticky；m1 接线注释四条→五条；m3 `RailBar` 两个死接口补注释 → **本线 `3fc6d61`** | 全部落地，见上三表 |
-| **defer（记 §6）** | m2 运行到此不省下游实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 ▶ 忙态无灰化无 tooltip；修复波留白：`EditorWindow::runLocal` 自身忙态分支（`:634`「试跑进行中」）未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传（Ruling 5）；T4 的 `onRegionFinish` 写盘路径与 `PropertyPanel::roiEditRequested` 连线无用例；`RailBar::setSelectionLocked`/`selectionRefused` 等三处死接口保留；运行到此后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧 | → §6 |
+| **defer（记 §6）** | m2 运行到此不省下游实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 ▶ 忙态无灰化无 tooltip；修复波留白：`EditorWindow::runLocal` 自身忙态分支（`:634`「试跑进行中」）未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传（Ruling 5）；T4 的 `onRegionFinish` 写盘路径与 `PropertyPanel::roiEditRequested` 连线无用例；`RailBar::setSelectionLocked`/`selectionRefused` 等三处死接口保留；运行到此后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧 | → §6 |　**→ 2026-09-09 08:5x 已修（用户实测触发）：`displayFrameFor`，见 DEVLOG。**
 | **drop** | m6（「试跑一帧」/「试跑」两处文案）——不是缺陷，是产品用词取舍，交用户定 | 见 §6 与 HANDOFF §6 |
 | **规格与代码分叉，裁定以代码为准** | ① 设计 §4.3 写「忙态时『试跑一帧』/▶/右键项**禁用**」，实现里 ▶ 与右键项**不禁用**、改用 `LocalFlowRunner::busy()` 闸门 + 提示（那两个入口本来就没有"禁用"这一说，而 ROI 编辑期正是用户最想跑一遍看效果的时候）；② 设计 §4.3 写「错误文本最多两条，其余『…』」，实现**只列第一个**（顶栏提示区是单行 `QLabel`，两条会挤到看不清） | 已在规格文末「实施后记」写明，见 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md` §12 |
 

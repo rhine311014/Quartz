@@ -205,11 +205,16 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // 本地试跑要用同一套口径，不能各写一份；这里只按 typeName()=="Judge" 收判定节点名字表——识别判定节点要看工具实例
     // （m_pFlow->tools），buildDisplayPack 本身不碰 FlowInstance，这一步留在调用方
     {
-        QStringList lstJudge;
-        for (const auto& kv : m_pFlow->tools) if (kv.second && kv.second->typeName() == QStringLiteral("Judge")) lstJudge << kv.first;
+        QStringList lstJudge, lstImageSource;
+        for (const auto& kv : m_pFlow->tools) {
+            if (!kv.second) continue;
+            if (kv.second->typeName() == QStringLiteral("Judge")) lstJudge << kv.first;
+            if (kv.second->typeName() == QStringLiteral("ImageSource")) lstImageSource << kv.first;   // 20260909 ZJH 显示帧替换要认图像源节点
+        }
         auto pPack = std::make_shared<DisplayPack>(buildDisplayPack(rec.report, table, lstJudge));
         rec.bOk = pPack->bOk;
-        rec.pFrame = pFrame;
+        // 20260909 ZJH 用户实测「改了图片运行还是旧图」：文件/文件夹来源下把算子实际看到的图当显示帧（相机来源不变）
+        rec.pFrame = displayFrameFor(table, lstImageSource, pFrame);
         rec.pDisplay = std::move(pPack);
     }
     rec.nDoneTsUs = foundation::nowUs();

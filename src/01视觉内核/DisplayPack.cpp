@@ -40,4 +40,21 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
     return pack;   // 20260908 ZJH 值返回：调用方（StationRunner）需要 shared_ptr 时自己 std::make_shared<DisplayPack>(buildDisplayPack(...))
 }
 
+
+abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera) {
+    for (const QString& strNode : lstImageSourceNodes) {
+        const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));
+        if (!table.hasScalar(strFileKey)) continue;
+        const QVariantList lst = table.scalar(strFileKey);
+        if (lst.isEmpty() || lst.first().toString().isEmpty()) continue;   // 相机来源：sourceFile 为空串
+        const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));
+        if (!table.hasImage(strImgKey)) continue;
+        // 20260909 ZJH 拷贝构造继承 nFrameId/nTsUs/nPartNo/strCamera/source/pKeepAlive（同 LocalFlowRunner 的源图回填做法，
+        // Frame.h 契约：跨 FramePtr 生命周期持图必须带 pKeepAlive），只把像素换成算子实际读到的文件图
+        auto pShown = pCamera ? std::make_shared<abi::Frame>(*pCamera) : std::make_shared<abi::Frame>();
+        pShown->hoImage = table.image(strImgKey);
+        return pShown;
+    }
+    return pCamera;
+}
 }

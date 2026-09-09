@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 08:40 - 实时显示帧用文件图
+- **修改文件**: `src/01视觉内核/DisplayPack.h`, `DisplayPack.cpp`, `StationRunner.cpp`, `src/tests/TestStationRunner.cpp`, 规格 §4.2, `docs/验收记录-U1d.md`
+- **修改类型**: 修复
+- **修改内容**: 用户实测「改了加载的图片但运行还是用旧图」：日志无读图失败，算子确实读了新文件（判定 NG 也符合），但实时路径发布给预览的 `pFrame` 是相机帧（模拟相机仍回放刹车盘目录），文件图没送到显示——即设计 §4.2 的已知限制。新增 `vision::displayFrameFor(table, lstImageSourceNodes, pCamera)`：图像源 `sourceFile` 非空（文件/文件夹来源）时返回相机帧的拷贝并把像素换成 `<节点>.image`（继承元数据与 pKeepAlive），相机来源原样；`StationRunner::runOne` 发布前调用。TDD：用例（文件来源显示帧宽 >64 而相机帧 64；相机来源仍 64）先 RED 后 GREEN；全量 3797 断言全过，零警告；无头 pass=20；12 s 冒烟
+- **关联功能**: 工位运行器 / 实时预览
+
 ### 08:29 - 启动后自动运行开关
 - **修改文件**: `src/07适配层/AppSettings.h`, `AppSettings.cpp`, `src/09界面/系统页/SettingsDialog.h`, `SettingsDialog.cpp`, `src/09界面/运行画面/TopBar.h`, `TopBar.cpp`, `RunWindow.h`, `RunWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAppSettings.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

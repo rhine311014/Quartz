@@ -354,3 +354,50 @@ TEST_CASE("StationRunner: 有判定节点时，判定之后的节点故障仍要
     CHECK_FALSE(r.pDisplay->bOk);
     CHECK(runner.stats().nPass == 0);                              // pass 统计走同一口径，不能把故障计成通过
 }
+
+// 20260909 ZJH 用户实测：图像源改成单张图片后，实时预览仍显示相机帧（模拟相机回放的刹车盘），算子实际吃的文件图没送到显示，
+// 被误以为「运行还是用旧图」。实时记录发布的 pFrame 在文件/文件夹来源下改为算子实际看到的图（保留相机帧的元数据与
+// pKeepAlive）；相机来源不变
+TEST_CASE("StationRunner: 文件来源时发布的显示帧是算子看到的文件图，相机来源仍是相机帧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({
+        "name": "工位F", "cameras": ["Sim1"],
+        "trigger": {"mode": "Continuous", "timeoutMs": 200},
+        "queue": {"capacity": 4, "policy": "DropOldest", "maxAgeMs": 500},
+        "flow": {"nodes": [{"name": "图像源", "type": "ImageSource", "params": {"source": "file", "imageFile": "${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png"}}], "edges": []}
+    })").object(), &strErr));
+    StationRunner runner(def, templateRegistry(), 1);
+    struct FrameProbe { QMutex m; std::vector<std::pair<int, quint64>> vec; } probe;   // (显示帧宽, 帧号)
+    runner.setPublisher([&probe](const RunRecord& r) {
+        int nW = r.pFrame ? static_cast<int>(r.pFrame->hoImage.Width()) : -1;
+        QMutexLocker l(&probe.m);
+        probe.vec.emplace_back(nW, r.nFrameId);
+    });
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    CamFeed feed(100.0, false);   // 相机帧 64x48
+    feed.feed(runner);
+    for (int i = 0; i < 300 && [&] { QMutexLocker l(&probe.m); return probe.vec.size() < 3; }(); ++i) QThread::msleep(10);
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    QMutexLocker l(&probe.m);
+    REQUIRE(probe.vec.size() >= 3);
+    CHECK(probe.vec[0].first > 64);   // 文件图（640 宽），不是 64 宽的相机帧
+    CHECK(probe.vec[0].second >= 1);  // 元数据仍来自相机帧（帧号递增）
+    // 对照：相机来源不变——用本文件既有的 Template 流程（不带图像源）之外，再起一个 camera 来源的工位
+    StationDef defCam = def; defCam.strName = QStringLiteral("工位C");
+    defCam.flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    StationRunner runnerCam(defCam, templateRegistry(), 1);
+    struct FrameProbe2 { QMutex m; std::vector<int> vec; } probeCam;
+    runnerCam.setPublisher([&probeCam](const RunRecord& r) { int nW = r.pFrame ? static_cast<int>(r.pFrame->hoImage.Width()) : -1; QMutexLocker l2(&probeCam.m); probeCam.vec.push_back(nW); });
+    REQUIRE_MESSAGE(runnerCam.start(&strErr), strErr.toStdString());
+    CamFeed feedCam(100.0, false);
+    feedCam.feed(runnerCam);
+    for (int i = 0; i < 300 && [&] { QMutexLocker l2(&probeCam.m); return probeCam.vec.size() < 2; }(); ++i) QThread::msleep(10);
+    feedCam.cam.stopGrab();
+    CHECK(runnerCam.stop() == quartz::foundation::StopResult::Clean);
+    QMutexLocker l2(&probeCam.m);
+    REQUIRE(probeCam.vec.size() >= 2);
+    CHECK(probeCam.vec[0] == 64);
+}
