@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 05:24 - T2 P1 验收记录与 HANDOFF
+- **修改文件**: `docs/验收记录-T2.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: T2 P1 结项：验收记录（结果一览与闸门实测、Ruling 0–7、评审链、终审与修复波分诊、人工验收清单、遗留、环境）；HANDOFF 改为结项状态（等用户验收，P2 为下一切片，未推送）；SDD 工作区删除
+- **关联功能**: 开发过程文档
+
 ### 05:17 - T2 P1 终审修复波
 - **修改文件**: `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestBarCode.cpp`, `src/tests/TestOcr.cpp`
 - **修改类型**: 修改
