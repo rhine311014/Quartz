@@ -51,6 +51,7 @@ signals:
     // 同 editFlowClicked 的既有分层
     void nodeSetupClicked();
     void themeToggleClicked();
+    void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
 
 private:
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
@@ -75,6 +76,7 @@ private:
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
     QPushButton* m_pBtnTheme     = nullptr;
+    QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
     bool    m_bCameraOk  = true;    // 20260907 ZJH 缺省 ok：还没收到过相机链路事件时不该显红，"未知"比"假装正常"更接近事实，但显红更容易被误读成"已确认故障"，两权取其轻选缺省不报警

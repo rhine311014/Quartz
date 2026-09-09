@@ -1,0 +1,16 @@
+#pragma once
+// 20260909 ZJH 应用级设置（QSettings 持久化）。用户 09-09 反馈「启动后自己运行了」：程序一开机就装配并启动全部工位，
+// 调试期容易误点启停、抢相机；用户决定加「启动后自动运行工位」开关（缺省开，无人值守产线断电重启能自恢复）。
+// 与 Theme 一样走 QSettings(org, app)，测试用 setSettingsScope 换到临时作用域，不污染用户设置。
+// 只放"读/写一个键"的薄函数，不做缓存：设置项极少、读取只在启动与对话框，QSettings 自己够快
+#include <QString>
+namespace quartz::ui {
+class AppSettings {
+public:
+    static bool autoStart();                 // run/autoStart，缺省 true；值非法（非 bool 可解析）按 true
+    static void setAutoStart(bool bEnabled);
+    static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
+private:
+    static QString s_strOrg, s_strApp;
+};
+}

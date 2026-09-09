@@ -69,6 +69,7 @@ add_executable(quartz_tests
     TestSoakVerdict.cpp
     # 20260906 ZJH U1-a Task 1：主题引擎令牌表 + QSS 生成 + 深浅切换/持久化用例
     TestTheme.cpp
+    TestAppSettings.cpp
     # 20260906 ZJH U1-a Task 2：工具目录（类型名→中文名/类别/类别色）与检查项行生成（五列文本+行状态）用例，纯数据/纯函数
     TestToolCatalog.cpp
     TestCheckItemRows.cpp

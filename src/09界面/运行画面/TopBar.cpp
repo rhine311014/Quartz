@@ -108,6 +108,11 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
+    // 20260909 ZJH 用户 09-09「启动后自己运行了」→ 加系统设置入口；按钮只发信号，对话框由 main.cpp 打开（顶栏不认识设置存储）
+    m_pBtnSettings = new QPushButton(QStringLiteral("设置"), this);
+    m_pBtnSettings->setToolTip(QStringLiteral("系统设置：启动后是否自动运行工位"));
+    connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
+    pLayout->addWidget(m_pBtnSettings, 0, Qt::AlignVCenter);
     m_pBtnTheme = new QPushButton(this);
     connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);
     pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);

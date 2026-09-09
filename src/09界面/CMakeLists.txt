@@ -12,6 +12,7 @@ add_library(quartz_ui STATIC
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
+    ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260909 ZJH U1-d Task 5：本地试跑之后提示区那句话（整条写 OK/NG、「运行到此」只报事实）。原本是
     # EditorWindow.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
@@ -104,6 +105,7 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupBar.cpp
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
+    系统页/SettingsDialog.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页)
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)

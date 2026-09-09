@@ -162,6 +162,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
     connect(m_pTopBar, &TopBar::editFlowClicked, this, &RunWindow::editFlowRequested);
+    connect(m_pTopBar, &TopBar::settingsClicked, this, &RunWindow::settingsRequested);   // 20260909 ZJH 同上：纯转发
     // 20260909 ZJH U1-d Task 6：「模板设置」不能像上一条那样信号转信号——要把 RailBar 此刻选中的工位/节点
     // 补进去（顶栏不认识 RailBar）。空节点名时就地返回：按钮此刻本该是禁用的（onStationSelected/onNodeSelected
     // 两处按 currentNode() 现算），这一支是给"别的代码路径改动了选中态、按钮却还亮着"留的兜底——真放空节点名

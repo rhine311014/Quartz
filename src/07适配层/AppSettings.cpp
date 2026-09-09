@@ -1,0 +1,27 @@
+#include "AppSettings.h"
+#include <QSettings>
+namespace quartz::ui {
+// 20260909 ZJH 与 Theme.cpp 同一组织/应用名：注册表落在 HKCU\Software\Quartz\Quartz 下，键里的 "/" 成为子键
+// （run 子键、autoStart 值），与 ui/theme 并列，方便现场人员手改
+QString AppSettings::s_strOrg = QStringLiteral("Quartz");
+QString AppSettings::s_strApp = QStringLiteral("Quartz");
+namespace {
+constexpr const char* kKeyAutoStart = "run/autoStart";
+}
+bool AppSettings::autoStart() {
+    // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
+    // 测试里 setDefaultFormat(IniFormat)+setPath 对它不起作用、会把测试值写进真实注册表（TestAppSettings 首版踩坑）；
+    // 生产缺省 defaultFormat 仍是 Native，行为不变
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    // 20260909 ZJH 缺键 → true：老安装没有这个键时行为与从前一致（开机自动运行）；值存在时按 QVariant::toBool
+    // （注册表里是字符串 "true"/"false"，toBool 认 "true"/"1"）
+    return settings.value(QLatin1String(kKeyAutoStart), true).toBool();
+}
+void AppSettings::setAutoStart(bool bEnabled) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyAutoStart), bEnabled);   // 同 autoStart() 的格式口径
+}
+void AppSettings::setSettingsScope(const QString& strOrg, const QString& strApp) {
+    s_strOrg = strOrg;
+    s_strApp = strApp;
+}
+}

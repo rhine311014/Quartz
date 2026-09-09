@@ -89,6 +89,7 @@ signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
     // 只负责把"有人点了编辑流程"这件事喊给组合根听，同 setRunControl 三个回调一样的分层要求
     void editFlowRequested();
+    void settingsRequested();   // 20260909 ZJH 顶栏「设置」：转发给 main.cpp 打开 SettingsDialog（窗口不认识设置存储）
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
     void nodeSetupRequested(const QString& strStation, const QString& strNode);

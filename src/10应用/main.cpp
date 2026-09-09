@@ -21,6 +21,8 @@
 #include "SignalBridge.h"
 #include "Solution.h"
 #include "SolutionAssembler.h"
+#include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
+#include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
@@ -62,7 +64,7 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 // 两种失败（build 失败 / startAll 失败）原样保留各自的报文前缀（「方案装配失败：」/「工位或相机启动失败：」）
 // 与日志 tag（"assemble:"/"start:"），调用方只需要把返回的 *pErr 原样弹框——原 main.cpp 里两处失败原本就共用
 // 同一个退出码 4，不需要靠这个前缀去分辨"是哪一步失败"，纯粹是为了不丢失原有的报文文案，报告里记了这一处等价性
-static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
+static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
     QString strStepErr;
@@ -84,6 +86,15 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         [&alarmBridge](const QString& strCam, quartz::vision::CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
             alarmBridge.postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
         });
+    return true;
+}
+
+static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
+                              const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
+                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+    // 20260909 ZJH 装配三步与启动拆成两段：AppSettings::autoStart 为假时启动只做装配、不 startAll（顶栏显示「启动」由用户手点）
+    if (!assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, pErr)) return false;
+    QString strStepErr;
     if (!assembler.startAll(&strStepErr)) {
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
@@ -347,7 +358,13 @@ int main(int argc, char* argv[]) {
         setup.onFlowChanged(strStation);
     });
 
-    if (!assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)) {
+    // 20260909 ZJH 用户 09-09「启动后自己运行了」：开机是否自动启动工位改成设置项（缺省开）。关着时只装配不启动，
+    // 顶栏按钮显示「启动」、运行态 chip「已停止」，热更新/统计/编辑器本地试跑都照常可用，只是产线等用户手点
+    const bool bAutoStart = quartz::ui::AppSettings::autoStart();
+    QZ_LOGI("main", QStringLiteral("启动后自动运行工位：%1").arg(bAutoStart ? QStringLiteral("开") : QStringLiteral("关（等待顶栏「启动」）")));
+    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)
+                                    : assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, &strErr);
+    if (!bBootOk) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
         // 启动失败：」）拼进了 strErr，这里原样弹出、原样退出码 4，两处失败合并成一处转发，结果与原来逐字一致
@@ -378,6 +395,10 @@ int main(int argc, char* argv[]) {
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
         [&assembler](QString*) { assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
+    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&window] {
+        quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
+        dlg.exec();
+    });
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写：StationRunner 只读自己那份
