@@ -77,3 +77,36 @@ TEST_CASE("找圆: 直径 80、限值判定、随基准系平移、空图不通�
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+// 20260910 ZJH T2 P1 Task4：sigma/distanceThreshold/randSeed 缺省值、applyParams 生效、
+// sigma>0.5×measureLength1 校验拒绝、固定 randSeed 两次 run() 逐位可复现、JSON 往返
+TEST_CASE("找圆 P1: sigma/distanceThreshold/randSeed 缺省与生效、sigma 校验、同 seed 逐位可复现、往返") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadFindCircle(registry); REQUIRE(pTool);
+    const QVector<ParamSpec>& specs = pTool->paramSpecs();
+    auto find = [&](const char* k) { for (const ParamSpec& s : specs) if (s.strKey == QLatin1String(k)) return &s; return static_cast<const ParamSpec*>(nullptr); };
+    REQUIRE(find("sigma")); CHECK(find("sigma")->varDefault.toDouble() == doctest::Approx(1.0));
+    REQUIRE(find("distanceThreshold")); CHECK(find("distanceThreshold")->varDefault.toDouble() == doctest::Approx(3.5));
+    REQUIRE(find("randSeed")); CHECK(find("randSeed")->varDefault.toInt() == 42);
+    ParamSet ps;
+    // 20260910 ZJH ROI/半径与本文件第一条用例同一取值（row=100,col=100,radius=42 配 discImage(100,100)）：
+    // 已验证过能稳定拟合出圆；measureLength1 不显式设置，走 specs() 缺省 20.0，与下面 sigma 校验用例的
+    // "半长 20" 对上
+    ps.set("circleRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"radius", 42.0}});
+    ps.set("sigma", 2.0); ps.set("distanceThreshold", 2.0); ps.set("randSeed", 7);
+    QString strErr; REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table; table.setImage("图像源", "image", discImage(100.0, 100.0));
+    RunContext rc; rc.pTable = &table; ToolContext ctx(rc); ctx.strNode = "找圆";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const double dR1 = table.scalar("找圆.row")[0].toDouble(), dC1 = table.scalar("找圆.col")[0].toDouble();
+    REQUIRE(!std::isnan(dR1));   // 20260910 ZJH 复现性断言的前提是真拟合成功：NaN==NaN 恒假，拟合失败会把"没拟合到"误判成"不可复现"
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("找圆.row")[0].toDouble() == dR1); CHECK(table.scalar("找圆.col")[0].toDouble() == dC1);   // 固定 seed：逐位一致
+    // 20260910 ZJH sigma 必须落在 spec 范围 [0.4,20] 内才有意义：超出范围的值会先被 ParamSet::validate
+    // 的通用 Double 钳制夹回 varMax=20（钳制不算拒绝），再落进这里的半长校验——用 40 会先被钳成 20，
+    // 校验用的其实是钳完的 20 而不是字面的 40，测不出「输入的 sigma 本身超半长」这条真实路径；
+    // 15 在范围内不会被钳，且 15 > 0.5×20=10，干净触发半长校验
+    ps.set("sigma", 15.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr)); CHECK(strErr.contains("sigma"));
+    ps.set("sigma", 2.0); REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o); CHECK(o.value("randSeed").toInt() == 7); CHECK(o.value("distanceThreshold").toDouble() == doctest::Approx(2.0));
+    std::unique_ptr<ITool> pOther = registry.create("FindCircle"); pOther->load(o); QJsonObject o2; pOther->save(o2); CHECK(o2 == o);
+}

@@ -95,14 +95,22 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         if (!bOutside) {
             // 20260905 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
             // 逐个 Append 拼，与找圆同手法
+            // 20260910 ZJH T2 P1 Task4 追加 distance_threshold/rand_seed 两对：已用 26.05 官方文档
+            // add_metrology_object_line_measure.html 的 GenParamName「List of values」核实过，这两个键在表内；
+            // measure_sigma 不在表内——它是下面的 MeasureSigma 位置参数，不走 GenParam（塞进 GenParam 会被
+            // HALCON 当未知参数名拒绝），这也是为什么原来写死的 1.0 是替掉那个位置参数，不是从这里删掉
             HalconCpp::HTuple htNames;
             htNames.Append("num_measures");
             htNames.Append("measure_transition");
             htNames.Append("min_score");
+            htNames.Append("distance_threshold");
+            htNames.Append("rand_seed");
             HalconCpp::HTuple htValues;
             htValues.Append(static_cast<Hlong>(m_params.numMeasures()));
             htValues.Append(m_params.transition().toStdString().c_str());
             htValues.Append(m_params.minScore());
+            htValues.Append(m_params.distanceThreshold());
+            htValues.Append(static_cast<Hlong>(m_params.randSeed()));
             // 20260905 ZJH add_metrology_object_line_measure 的两个 MeasureLength 与卡尺 HMeasure 的 len1/len2
             // 语义相反——已用 HMetrologyModel.h 与 HALCON 官方算子文档
             // （doc_en_US/html/reference/operators/add_metrology_object_line_measure.html）核对：
@@ -110,8 +118,11 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
             // "MeasureLength2: Half length of the measure regions tangential to the boundary."
             // 即 MeasureLength1 是垂直于对象的搜索半长（= ROI 短轴 p.dLen2），MeasureLength2 是沿对象切向的
             // 半宽（= measureWidth）；brief 给的映射与官方文档逐字一致，不是凭 brief 断言直接抄
+            // 20260910 ZJH MeasureSigma 位置参数不再写死 1.0，改传 m_params.sigma()——缺省 1.0 与旧写死值相同，
+            // 老配方（无 sigma 键）加载后这里的实参与升级前逐位一致。FitLineParams::fromSet 的半长校验用的
+            // 正是这里的 p.dLen2（= lineRoi.len2），与 MeasureLength1 实参保持同一个键，不是 measureWidth
             const Hlong nIndex = m_model.AddMetrologyObjectLineMeasure(dRowBegin, dColBegin, dRowEnd, dColEnd,
-                                                                      p.dLen2, m_params.measureWidth(), 1.0, m_params.threshold(), htNames, htValues);
+                                                                      p.dLen2, m_params.measureWidth(), m_params.sigma(), m_params.threshold(), htNames, htValues);
             m_model.ApplyMetrologyModel(img);
             const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
             if (htResult.Length() >= 4) {

@@ -23,6 +23,12 @@ public:
     double    minScore() const { return m_dMinScore; }
     double    diameterMin() const { return m_dDiameterMin; }
     double    diameterMax() const { return m_dDiameterMax; }
+    // 20260910 ZJH T2 P1 Task4：AddMetrologyObjectCircleMeasure 的 MeasureSigma 位置参数（不再写死 1.0）
+    double    sigma() const { return m_dSigma; }
+    // 20260910 ZJH GenParam "distance_threshold"：RANSAC 判内点的最大距离，HALCON 缺省 3.5
+    double    distanceThreshold() const { return m_dDistanceThreshold; }
+    // 20260910 ZJH GenParam "rand_seed"：RANSAC 随机种子，HALCON 缺省 42，固定后同参数复算结果逐位一致
+    int       randSeed() const { return m_nRandSeed; }
 private:
     QString   m_strImageFrom = QStringLiteral("图像源.image");
     CircleRoi m_roi;
@@ -32,5 +38,9 @@ private:
     QString   m_strTransition = QStringLiteral("all");
     double    m_dMinScore = 0.5;
     double    m_dDiameterMin = -1e9, m_dDiameterMax = 1e9;
+    // 20260910 ZJH 缺省与 HALCON 算子缺省逐一对齐（measure_sigma=1.0 与旧写死值相同、distance_threshold=3.5、
+    // rand_seed=42）：老配方没有这三个键时，validate() 缺省填入，结果与升级前逐位不变
+    double    m_dSigma = 1.0, m_dDistanceThreshold = 3.5;
+    int       m_nRandSeed = 42;
 };
 }

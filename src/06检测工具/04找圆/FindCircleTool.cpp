@@ -42,18 +42,28 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         const double dCol = ptBase.dCol;
         // 20260903 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
         // htNames("num_measures","measure_transition","min_score") 编不过；改用 Append 逐个拼，跟 htValues 手法一致
+        // 20260910 ZJH T2 P1 Task4 追加 distance_threshold/rand_seed 两对：已用 26.05 官方文档
+        // add_metrology_object_circle_measure.html 的 GenParamName「List of values」核实过，这两个键在表内；
+        // measure_sigma 不在表内——它是本调用下面的 MeasureSigma 位置参数，不走 GenParam（塞进 GenParam 会被
+        // HALCON 当未知参数名拒绝），这也是为什么原来写死的 1.0 是替掉那个位置参数，不是从这里删掉
         HalconCpp::HTuple htNames;
         htNames.Append("num_measures");
         htNames.Append("measure_transition");
         htNames.Append("min_score");
+        htNames.Append("distance_threshold");
+        htNames.Append("rand_seed");
         HalconCpp::HTuple htValues;
         htValues.Append(static_cast<Hlong>(m_params.numMeasures()));
         htValues.Append(m_params.transition().toStdString().c_str());
         htValues.Append(m_params.minScore());
+        htValues.Append(m_params.distanceThreshold());
+        htValues.Append(static_cast<Hlong>(m_params.randSeed()));
         // 20260903 ZJH HALCON 偏差（HMetrologyModel.h 确认）：AddMetrologyObjectCircleMeasure 返回 Hlong，不是 HTuple；
         // 存 Hlong 直传——GetMetrologyObjectResult 有 (Hlong Index, const char* Instance, …) 的精确重载；
         // GetMetrologyObjectMeasures 没有 Hlong 重载，但 HTuple(Hlong) 非 explicit，隐式转换匹配 (const HTuple&, …) 重载
-        const Hlong nIndex = m_model.AddMetrologyObjectCircleMeasure(dRow, dCol, roi.dRadius, m_params.measureLength1(), m_params.measureLength2(), 1.0, m_params.threshold(), htNames, htValues);
+        // 20260910 ZJH MeasureSigma 位置参数不再写死 1.0，改传 m_params.sigma()——缺省 1.0 与旧写死值相同，
+        // 老配方（无 sigma 键）加载后这里的实参与升级前逐位一致
+        const Hlong nIndex = m_model.AddMetrologyObjectCircleMeasure(dRow, dCol, roi.dRadius, m_params.measureLength1(), m_params.measureLength2(), m_params.sigma(), m_params.threshold(), htNames, htValues);
         m_model.ApplyMetrologyModel(img);
         const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
         QVector<abi::OverlayItem> ov;

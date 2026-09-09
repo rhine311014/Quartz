@@ -43,6 +43,18 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         // 不一致（save 出去的应是生效值，FlowEngine.cpp:114 的设计承诺）。varMax 放宽到 1e9 后这两条都不
         // 会发生，且不影响任何判定——见 TestFitLine.cpp 里模拟两级 validate 级联的回归用例
         abi::ParamSpec atol = spec("angleTol", "角度容差", T::Judge, "判定", P::Double, 1e9); atol.varMin = 0.0; atol.varMax = 1e9; atol.strSuffix = QStringLiteral("°"); atol.nDecimals = 3; v.push_back(atol);
+        // 20260910 ZJH T2 P1 Task4：新键一律追加在现有条目之后（JSON 按键名读写，顺序不影响老配方兼容）。
+        // 三者对应 add_metrology_object_line_measure 的 MeasureSigma 位置参数 + GenParam "distance_threshold"/
+        // "rand_seed"（已用 HMetrologyModel.h 与 26.05 官方 html 文档核实：measure_sigma 是位置参数，不在这两个
+        // 算子的 GenParamName 候选表内，不能塞进 GenParam；distance_threshold/rand_seed 才是真正的 GenParam）。
+        // strTip 里点名的「半长」是 lineRoi.len2（垂直搜索半宽，本算子调用里真正喂给 MeasureLength1 的那个键）——
+        // 不是 measureWidth（那个喂给 MeasureLength2，沿线切向半宽，与 Sigma 的 0.5× 约束无关，见 fromSet 的校验注释）
+        abi::ParamSpec sg = spec("sigma", "平滑 σ", T::Expert, "量测", P::Double, 1.0); sg.varMin = 0.4; sg.varMax = 20.0; sg.nDecimals = 1;
+        sg.strTip = QStringLiteral("HALCON measure_sigma：高斯平滑 σ，须 ≤ 0.5×量测半长（lineRoi.len2，垂直搜索半宽），否则量不到边"); v.push_back(sg);
+        abi::ParamSpec dt = spec("distanceThreshold", "RANSAC 距离阈值", T::Expert, "量测", P::Double, 3.5); dt.varMin = 0.1; dt.varMax = 100.0; dt.nDecimals = 1;
+        dt.strTip = QStringLiteral("HALCON distance_threshold：RANSAC 判内点的最大距离"); v.push_back(dt);
+        abi::ParamSpec rs = spec("randSeed", "随机种子", T::Expert, "量测", P::Int, 42); rs.varMin = 0; rs.varMax = 1000000;
+        rs.strTip = QStringLiteral("HALCON rand_seed：RANSAC 随机种子，固定后同参数复算结果逐位一致"); v.push_back(rs);
         return v;
     }();
     return s_vecSpecs;
@@ -50,17 +62,32 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
 bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
-    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
+    // 20260910 ZJH 跨键校验必须在写成员之前做（拒绝=一个字都没改，与 CaliperParams::fromSet 同一条纪律）：
+    // r/dLen2/dSigma 先从校验完的 c 里取出来，判完再决定要不要往下写成员
     const QVariantMap r = c.value(QStringLiteral("lineRoi")).toMap();
+    const double dLen2 = r.value(QStringLiteral("len2")).toDouble();
+    const double dSigma = c.value(QStringLiteral("sigma")).toDouble();
+    // 20260910 ZJH HALCON add_metrology_object_line_measure 的 MeasureSigma 须 ≤ 0.5×MeasureLength1；
+    // 本算子调用（见 FitLineTool.cpp）里 MeasureLength1 传的是 lineRoi.len2（垂直于线的搜索半宽），不是
+    // measureWidth（那是 MeasureLength2，沿线切向半宽，官方文档未把 Sigma 的约束跟它挂钩）——校验必须对齐
+    // 真正喂给 HALCON 的那个键，不能套字面上更像「半长」的 measureWidth。超了高斯核比搜索窗还宽，量不到边
+    if (dSigma > 0.5 * dLen2) {
+        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen2, 0, 'f', 2);
+        return false;
+    }
+    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_roi.dRow = r.value(QStringLiteral("row")).toDouble(); m_roi.dCol = r.value(QStringLiteral("col")).toDouble();
     m_roi.dPhi = r.value(QStringLiteral("phi")).toDouble();
-    m_roi.dLen1 = r.value(QStringLiteral("len1")).toDouble(); m_roi.dLen2 = r.value(QStringLiteral("len2")).toDouble();
+    m_roi.dLen1 = r.value(QStringLiteral("len1")).toDouble(); m_roi.dLen2 = dLen2;
     m_dMeasureWidth = c.value(QStringLiteral("measureWidth")).toDouble();
     m_nNumMeasures = c.value(QStringLiteral("numMeasures")).toInt();
     m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
     m_strTransition = c.value(QStringLiteral("transition")).toString();
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
     m_dAngleRef = c.value(QStringLiteral("angleRef")).toDouble(); m_dAngleTol = c.value(QStringLiteral("angleTol")).toDouble();
+    m_dSigma = dSigma;
+    m_dDistanceThreshold = c.value(QStringLiteral("distanceThreshold")).toDouble();
+    m_nRandSeed = c.value(QStringLiteral("randSeed")).toInt();
     return true;
 }
 void FitLineParams::toJson(QJsonObject& o) const {
@@ -70,6 +97,8 @@ void FitLineParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("numMeasures"), m_nNumMeasures); o.insert(QStringLiteral("threshold"), m_dThreshold);
     o.insert(QStringLiteral("transition"), m_strTransition); o.insert(QStringLiteral("minScore"), m_dMinScore);
     o.insert(QStringLiteral("angleRef"), m_dAngleRef); o.insert(QStringLiteral("angleTol"), m_dAngleTol);
+    // 20260910 ZJH 三个新键照常落盘；fromJson 走 ParamSet::validate，老配方缺这三个键时自动回落 specs() 缺省
+    o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
 }
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

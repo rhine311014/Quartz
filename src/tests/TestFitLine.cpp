@@ -202,3 +202,40 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+// 20260910 ZJH T2 P1 Task4：sigma/distanceThreshold/randSeed 缺省值、applyParams 生效、
+// sigma>0.5×半长校验拒绝、固定 randSeed 两次 run() 逐位可复现、JSON 往返。
+// 本算子「半长」不是 measureWidth——FitLineTool.cpp 的 AddMetrologyObjectLineMeasure 调用里
+// MeasureLength1（真正与 Sigma 的 0.5× 约束挂钩的那个位置参数）传的是 lineRoi.len2（垂直搜索半宽），
+// measureWidth 传的是 MeasureLength2（沿线切向半宽，与 Sigma 约束无关）；已用 HALCON 官方文档核实
+// （add_metrology_object_line_measure.html："perpendicular and tangential to the line are set in
+// MeasureLength1 and MeasureLength2"），校验必须对齐真正喂给 HALCON 的那个键，不能套字面上更像
+// "半长"的 measureWidth
+TEST_CASE("拟合直线 P1: sigma/distanceThreshold/randSeed 缺省与生效、sigma 校验、同 seed 逐位可复现、往返") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadFitLine(registry); REQUIRE(pTool);
+    const QVector<ParamSpec>& specs = pTool->paramSpecs();
+    auto find = [&](const char* k) { for (const ParamSpec& s : specs) if (s.strKey == QLatin1String(k)) return &s; return static_cast<const ParamSpec*>(nullptr); };
+    REQUIRE(find("sigma")); CHECK(find("sigma")->varDefault.toDouble() == doctest::Approx(1.0));
+    REQUIRE(find("distanceThreshold")); CHECK(find("distanceThreshold")->varDefault.toDouble() == doctest::Approx(3.5));
+    REQUIRE(find("randSeed")); CHECK(find("randSeed")->varDefault.toInt() == 42);
+    ParamSet ps;
+    // 20260910 ZJH ROI 与本文件第一条用例同一取值：中心骑在边行 100 上，len2=20 是下面 sigma 校验
+    // 用例里"半长 20"的真正出处
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);
+    ps.set("sigma", 2.0); ps.set("distanceThreshold", 2.0); ps.set("randSeed", 7);
+    QString strErr; REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table; table.setImage("图像源", "image", edgeImage(100.0));
+    RunContext rc; rc.pTable = &table; ToolContext ctx(rc); ctx.strNode = "拟合线";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const double dR1 = table.scalar("拟合线.row1")[0].toDouble(), dC1 = table.scalar("拟合线.col1")[0].toDouble();
+    REQUIRE(!std::isnan(dR1));   // 20260910 ZJH 复现性断言的前提是真拟合成功：NaN==NaN 恒假
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("拟合线.row1")[0].toDouble() == dR1); CHECK(table.scalar("拟合线.col1")[0].toDouble() == dC1);   // 固定 seed：逐位一致
+    // 20260910 ZJH sigma 必须落在 spec 范围 [0.4,20] 内才有意义（同 TestFindCircle.cpp 的同款用例注释）：
+    // 15 在范围内不会被 ParamSet::validate 的通用钳制改写，且 15 > 0.5×20=10，干净触发半长校验
+    ps.set("sigma", 15.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr)); CHECK(strErr.contains("sigma"));
+    ps.set("sigma", 2.0); REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o); CHECK(o.value("randSeed").toInt() == 7); CHECK(o.value("distanceThreshold").toDouble() == doctest::Approx(2.0));
+    std::unique_ptr<ITool> pOther = registry.create("FitLine"); pOther->load(o); QJsonObject o2; pOther->save(o2); CHECK(o2 == o);
+}
