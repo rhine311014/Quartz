@@ -1,50 +1,47 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-10 02:07:48
-> 触发原因: **T2 算子优化 P1 切片进行中（Task 1–4 已结项，Task 5 斑点实施中）**——阶段性保存，防压缩丢位。U1-d/U1-e 已结项（验收记录 `docs/验收记录-U1d.md`）。
+> 保存时间: 2026-09-10 05:24:10
+> 触发原因: **T2 算子优化 P1 切片结项**——八任务 + 整切片 opus 终审（0 C / 0 I / 5 M）+ 唯一一波修复 + 定向复审全部完成；验收记录 `docs/验收记录-T2.md` 已入库；SDD 工作区已删除。等用户验收。
 
 ## 1. 当前任务主题
 
-用户 09-09 给出 MVTec 公众号文章要求「读取所有文章对现有算子进行优化」→ 研究后提出 P1/P2/P3 方案，用户「可以」→ **P1 切片执行中**（P2 随后作为第二切片）。
-- 规格：`docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`（D1–D9；4/8 邻域不做见 §7）
-- 计划：`docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`（九任务）
-- 台账（恢复地图，压缩后以它和 `git log` 为准）：`.superpowers/sdd/2026-09-09-quartz-t2-operator-optimization-p1/progress.md`；各任务简报/报告/评审包同目录。
+用户 09-09 给出 MVTec 公众号文章要求「读取所有文章对现有算子进行优化」→ 研究后提出 P1/P2/P3 方案，用户「可以」→ **P1 切片已结项**；**P2 是下一个切片**（用户已批，尚未写规格/计划）。
+- 规格：`docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`
+- 计划：`docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`（文末执行后记）
+- **验收记录：`docs/验收记录-T2.md`**（§1 结果一览含闸门实测、§2 Ruling 0–7、§3 评审链、§4 终审与修复波、**§5 人工验收清单——用户按这张表复测**、§6 遗留、§7 环境）
 
 ## 2. 已完成的关键步骤
 
-- [x] Task 1 坐标系口径：`abi/BaseTransform.h`（`transformBasePoint`/`rotationOfBase`，affine_trans_pixel 像素口径）+ 八算子换用 `c7877b2`；配方再标定 `662dde8`（default.json 找圆 measureLength1 20→10，Ruling 4）、`3e7649a`（grid_demo/t1_demo 同款，Ruling 5）；修复轮 `655126b`、`9757999`、`e4a8d37`。评审 Approved。
-- [x] Task 2 引擎基准沿首前驱链继承：`31a3818` + 修复轮 `cb0d3b0`（SpyTool baseTx 可参数化）。复审全部 ADDRESSED。
-- [x] Task 3 卡尺（mode pairs/pos、interpolation、*_strongest、count/distances、sigma 校验）：`c16e979` + 修复轮 `406eb58`（实测 *_strongest 语义=同极性串内取最强）+ `9757999`。
-- [x] Task 4 找圆/拟合直线 sigma/distanceThreshold/randSeed：`be7e9cd` + `6bc76dd`（randSeed=0 提示）。measure_sigma 走位置参数（GenParam 表里没有它）。
-- [x] DEVLOG 条目全部由控制端用「只暂存自己的 hunk」方式单独提交（1f35bb0、fd7c28b、a4eef0f、91f8066、9d0f364、0d42963、9aef795）——因对端会话 quartz-a9 在工作树里有未提交的 DEVLOG 条目。
-- 闸门（Task 4 后）：零警告、**275 passed / 1 skipped**、无头 `default.json --frames 20 --fps 20` `pass=20`。
+- [x] T1 像素口径助手 `abi/BaseTransform.h` + 八算子换用（`c7877b2` + 修复轮）；示例配方找圆 `measureLength1` 20→10（`662dde8`、`3e7649a`，Ruling 4/5）
+- [x] T2 引擎基准沿首前驱链继承（`31a3818`、`cb0d3b0`）
+- [x] T3 卡尺（`c16e979`、`406eb58`、`9757999`）；T4 找圆/拟合直线（`be7e9cd`、`6bc76dd`）；T5 斑点（`8681474`、`f0aa36f`）；T6 一维码（`b4b26ba`、`a7d57ec`）；T7 二维码（`5a11edb`、`6627dad`）；T8 OCR 字体（`a850605`）；T9a README（`5de59bf`）
+- [x] 终审修复波 `a823953`；闸门：零警告、**279 passed / 1 skipped（4413 断言）**、无头 `default.json --frames 20 --fps 20` `pass=20 result=ok`、GUI 12 s 冒烟 ExitCode=0 / 0 条 `[ERROR]`
+- [x] DEVLOG 条目全部单独提交（对端 quartz-a9 持有未提交 DEVLOG 条目，用「只暂存自己的 hunk」方式）；验收记录 + HANDOFF 提交
 
 ## 3. 未完成的工作 (重要!)
 
-- [ ] Task 5 斑点（segMode fixed/auto/dyn/var、polarity、maskSize、dynOffset、varStdDev、varAbsThreshold、openRadius、closeRadius、circularityMin、anisometryMax、rectangularityMin）——实施者 opus 进行中（BASE `6bc76dd`）。
-- [ ] Task 6 一维码（elementSizeMax、orientation/Tol、measThresh、stopAfterResultNum、codeTypes、types 输出）
-- [ ] Task 7 二维码（stopAfterResultNum、moduleSize/symbolSize、contrastMin、contrastTolerance、deformationTolerance；取值表抄 26.05 文档）
-- [ ] Task 8 OCR 字体表加 SEMI/HandWritten
-- [ ] Task 9 收尾：`src/06检测工具/README.md` 回填、`docs/验收记录-T2.md`、计划执行后记、HANDOFF/DEVLOG；整切片 opus 终审 + 一波修复；删除 `.superpowers/sdd/...` 工作区。
-- [ ] P2 切片（用户已批）：形状匹配 contour_pruning 样本集训练进设置窗口；metrology/measure 对象复用；条码/二维码 train 与 ISO 15415；OCR find_text。P3：Deep OCR、预处理节点、灰度直方图。
-- [ ] 推送：本地领先 origin/main（a4308c1）很多提交，**只在用户要求时推送**。
+- [ ] **用户验收**：按 `docs/验收记录-T2.md` §5 复测；特别注意 §6 第一条「多跳基准继承是有意的行为变更」与示例配方 `measureLength1` 20→10（Ruling 4/5）是否接受。
+- [ ] **P2 切片**（用户已批，走 brainstorm→spec→plan→SDD）：形状匹配 `contour_pruning` 样本集训练进节点设置窗口；metrology/measure 对象复用（`align_metrology_model`/`translate_measure`，找圆/拟合直线/卡尺每帧不再重建）；条码/二维码 `train` 与 ISO 15415 质量输出；OCR `find_text` 分割。P3：Deep OCR、预处理节点、灰度直方图。形状匹配相关改动须与 SM 会话协调（`src/06检测工具/02形状匹配/*` 为其领地；SM 自身 row/col 与叠加/base 的 1 px 不一致也应由它统一）。
+- [ ] 推送：本地领先 origin/main（`a4308c1`）50+ 提交，**只在用户要求时推送**。
+- [ ] 遗留清单见 `docs/验收记录-T2.md` §6（grid_demo/t1_demo 无自动化覆盖、4/8 邻域不做、`fromJson` 静默吞错、二维码逐帧重下发等）。
 
 ## 4. 关键文件路径
 
-- `src/01视觉内核/abi/BaseTransform.h`：基准系点变换助手（像素口径）；`src/tests/TestBaseTransform.cpp`：两条判据（轮廓变换一致；通用形状模型 180° 质心地面真值）。
+- `src/01视觉内核/abi/BaseTransform.h`：基准系点变换助手（像素口径）；`src/tests/TestBaseTransform.cpp`：两条判据。
 - `src/01视觉内核/FlowEngine.cpp`：`mapEffBase` 沿首前驱链继承。
-- `src/06检测工具/{03卡尺,04找圆,12拟合直线}/*Params.cpp`：P1 新参数与跨键校验（卡尺 mode/edgeSelect/interpolation；sigma ≤ 0.5×半长）。
-- `recipes/default.json`、`grid_demo.json`、`t1_demo.json`：找圆 measureLength1=10（再标定，原因见台账 Ruling 4/5）。
+- `src/06检测工具/{03卡尺,04找圆,10斑点,12拟合直线,14一维码,15二维码,16OCR}/*Params.cpp`：P1 新参数与跨键校验（写成员之前拒绝）。
+- `src/06检测工具/README.md`：算子表 00–16 + 「T2 P1 算子参数补齐」小节。
+- `recipes/default.json`、`grid_demo.json`、`t1_demo.json`：找圆 `measureLength1=10`。
 
 ## 5. 下次会话应该做什么 (关键!)
 
-1. 读台账 `progress.md`：找最后一个 `Task N: complete`，从下一个任务继续；若最后一行是某任务的 dispatch/修复轮，用 `git log --oneline -15` 对照实施者是否已提交，再决定是复审还是重派。
-2. 每任务流程：`scripts/task-brief` 已为 Task 2–9 生成简报（同目录 `task-N-brief.md`）→ 派实施者（sonnet/opus）→ `scripts/review-package PLAN BASE HEAD` → 派评审 → 修复轮 → 定向复审 → 台账写 complete → DEVLOG 用「只暂存自己 hunk」方式提交（见台账做法：`git show HEAD:DEVLOG.md` 生成补丁 `git apply --cached` 后 `git diff --cached --name-only` 确认只有 DEVLOG 再 commit）。
-3. Task 9 前跑整切片终审（opus，范围 `ec2792f..HEAD`）+ 一波修复；验收记录 §6 必须写：形状匹配自身 row/col 与叠加/base 1 px 不一致（对端领地未改）、grid_demo/t1_demo 无自动化覆盖、grid_demo 工位2/4 diameterMin/Max=100/200 恒 NG（既有设定）、4/8 邻域不做。
+1. 先问用户：验收结论（§5 清单）、是否接受示例配方再标定与多跳继承的行为变更、是否推送。
+2. 若开 P2：先用 brainstorming 出方案（P2 四项各自的用户可见效果与 UI 落点：节点设置窗口里的样本集训练/train 按钮、质量输出字段），写 `docs/superpowers/specs/2026-09-1x-quartz-t2-p2-*-design.md` 与计划，再按 SDD 逐任务执行；metrology/measure 复用要注意 ROI/基准变化时的失效（`translate_measure`/`align_metrology_model` 只能平移旋转，尺度变化需重建）。
+3. 对端 quartz-a9 会话若仍持有未提交的 `DEVLOG.md`/两份 docs，继续用「只暂存自己的 hunk」方式提交 DEVLOG，不碰它们。
 
 ## 6. 需要用户确认的决策
 
-- 示例配方 `default.json`/`grid_demo.json`/`t1_demo.json` 的找圆 `measureLength1` 20→10 是控制端裁定（Ruling 4/5）的再标定：口径修正后 bike_08/bike_11 直径 383.6/383.1 破 diameterMin=385（旧口径本就只余 0.368 px），改后直径 [395.2, 409.6]、新旧口径均 20/20。若用户不接受，可回退 `662dde8`/`3e7649a`，但无头闸门会回到 pass=17。
+- 示例配方 `default.json`/`grid_demo.json`/`t1_demo.json` 的找圆 `measureLength1` 20→10（Ruling 4/5）：口径修正后 bike_08/bike_11 直径 383.6/383.1 破 diameterMin=385（旧口径本就只余 0.368 px），改后直径 [395.2, 409.6]、新旧口径均 20/20。不接受可回退 `662dde8`/`3e7649a`，但无头闸门会回到 pass=17。
 - 卡尺 `min/max` 标签「宽度下/上限」→「量测值下/上限」（单边模式下旧文案错），检查项名「宽度」/「边位置」不变。
 - 推送时机。
 
