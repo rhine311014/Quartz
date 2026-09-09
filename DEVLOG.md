@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 01:22 - Task3 修复轮：边对覆盖与在场性
+- **修改文件**: `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/06检测工具/03卡尺/CaliperParams.cpp`, `src/tests/TestCaliper.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 Minor：edge1/edge2 坐标每次 run 先预写 NaN（pairs→pos 切换不残留）；双竖条图断言 count/distances 两对、阶梯图（弱↑强↑↓）证明 *_strongest 顶掉弱边（实测语义：同极性串内取最强参与配对，不是只出一对，注释与 strTip 同步更正）；单边模式量不到边报文断言
+- **关联功能**: 检测工具 / 卡尺
+
 ### 01:00 - 卡尺单边模式与边对输出
 - **修改文件**: `src/06检测工具/03卡尺/CaliperParams.h`, `src/06检测工具/03卡尺/CaliperParams.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/tests/TestCaliper.cpp`
 - **修改类型**: 新增/修改
