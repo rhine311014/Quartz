@@ -62,6 +62,11 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("distances"), {});
     table.setScalar(ctx.strNode, QStringLiteral("amplitude"), {dNaN});
+    // 20260910 ZJH 修复轮 1 在场性对称：四个边坐标也一起预写 NaN。原来它们只在量到边时才写，于是
+    // 「边对模式量到 → 切单边模式（不写 edge2*）」或「上一帧量到、这一帧量不到」时，旧坐标会一直留在
+    // 结果表里被下游当成本帧的边——比 value 残留更隐蔽，因为 value/ok 看着都对，只有边坐标是上一帧的
+    table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {dNaN});
     const bool bPos = m_params.mode() == QStringLiteral("pos");   // 20260910 ZJH 单边找位（measure_pos）还是边对量宽（measure_pairs）
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {

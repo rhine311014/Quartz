@@ -24,6 +24,27 @@ HImage barImage(double dColShift = 0.0) {
     HRegion bar; bar.GenRectangle1(0.0, 80.0 + dColShift, 199.0, 119.0 + dColShift);
     return img.PaintRegion(bar, 220.0, "fill");
 }
+// 20260910 ZJH 修复轮 1：两条竖条（底 30；条 A 列 60..79 灰 220、条 B 列 120..139 灰 90）。
+// 沿列方向共四条边 59.5↑ / 79.5↓ / 119.5↑ / 139.5↓，极性交替、配成两对、两对**同宽 20**。
+// 用来覆盖「全部边对输出」（count=2、distances 两项）与「两对同宽时 widest 取先出现的那一对」；
+// 两条宽度故意取一样，才能确认 widest 挑中头一对是因为并列规则、不是因为它更宽
+HImage twoBarImage() {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion barA; barA.GenRectangle1(0.0, 60.0, 199.0, 79.0);     // 跳变 190：强
+    HRegion barB; barB.GenRectangle1(0.0, 120.0, 199.0, 139.0);   // 跳变 60：弱
+    return img.PaintRegion(barA, 220.0, "fill").PaintRegion(barB, 90.0, "fill");
+}
+// 20260910 ZJH 修复轮 1：带「台阶」的亮条 —— 底 30；列 60..79 灰 90（弱上升沿，跳变 60）、列 80..119 灰 220
+// （强上升沿，跳变 130），列 119.5 处一条下降沿（跳变 190）。沿量测方向的边序列是 ↑ ↑ ↓，**头两条同极性**。
+// measure_pairs 对「连续同极性的一串边」只取其中一条来配对：'all' 取先出现的（59.5 → 配出宽 60），
+// '*_strongest' 取幅值最强的（79.5 → 配出宽 40）。同一张图两个 transition 量出两个宽度，
+// 才真正把「_strongest 换掉了用哪条边」钉死，而不只是证明「参数被透传了」
+HImage steppedBarImage() {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion step; step.GenRectangle1(0.0, 60.0, 199.0, 79.0);    // 台阶：30 → 90
+    HRegion top;  top.GenRectangle1(0.0, 80.0, 199.0, 119.0);    // 顶面：90 → 220
+    return img.PaintRegion(step, 90.0, "fill").PaintRegion(top, 220.0, "fill");
+}
 QVariantMap rect2(double row, double col, double phi, double len1, double len2) { return {{"row", row}, {"col", col}, {"phi", phi}, {"len1", len1}, {"len2", len2}}; }
 }
 TEST_CASE("卡尺: 量宽 40、限值判定、随基准系平移、量不到边 NaN、load(save()) 恒等") {
@@ -150,6 +171,67 @@ TEST_CASE("卡尺 P1: 单边模式位置、插值、最强边对、全部边对�
     // 20260910 ZJH 换双线性插值：亚像素结果仍是 40（插值只影响取样，不该改变量到的宽度量级）
     ps.set("interpolation", "bilinear"); REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(40.0).epsilon(0.03));
+    // 20260910 ZJH 修复轮 1 之二：多边对覆盖。换成两条幅值不同的竖条，量测框（中心列 100、半长 60）罩住两条，
+    // 沿列方向能看到四条边、配成两对；threshold 留缺省 20，弱的条 B（跳变 60）也要能被抓到
+    table.setImage("图像源", "image", twoBarImage());
+    ps.set("transition", "all"); ps.set("pairSelect", "widest"); ps.set("min", 15.0); ps.set("max", 25.0);
+    REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 2);                                          // 两条条 = 两对边
+    REQUIRE(table.scalar("卡尺.distances").size() == 2);
+    CHECK(table.scalar("卡尺.distances")[0].toDouble() == doctest::Approx(20.0).epsilon(0.03));   // HALCON 顺序：沿量测方向，先条 A
+    CHECK(table.scalar("卡尺.distances")[1].toDouble() == doctest::Approx(20.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(20.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.edge1Col")[0].toDouble() == doctest::Approx(59.5).epsilon(0.02));    // 两对同宽 → 「最宽」取先出现的那对
+    CHECK(table.scalar("卡尺.ok")[0].toBool());
+    // 20260910 ZJH 「首对」与「最宽」在两对同宽时必须落在同一对上（并列取先出现的，实现里用严格大于）。
+    // 注意 count/distances 报的是 HALCON 这一次**真正返回了几对**：Select="first" 时 HALCON 只返回一对，
+    // 所以这里 count=1 而不是 2——这条是「全部边对输出」的口径本身，写死在用例里免得以后被误改成恒等于总边对数
+    ps.set("pairSelect", "first"); REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(20.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.edge1Col")[0].toDouble() == doctest::Approx(59.5).epsilon(0.02));
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
+    CHECK(table.scalar("卡尺.distances").size() == 1);
+    // 20260910 ZJH 同一张图上 all_strongest 仍是两对：*_strongest **不是**「只留全局最强的那一对」。
+    // 这里四条边极性交替（↑↓↑↓），没有「连续同极性」的一串可筛，于是它跟 all 的结果一模一样。
+    // 把这条实测值写死，免得后人照字面理解成「最强档 = 只出一对」而在配方里误用
+    ps.set("pairSelect", "widest"); ps.set("transition", "all_strongest");
+    REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 2);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(20.0).epsilon(0.03));
+    // 20260910 ZJH *_strongest 的判别力要用「连续同极性」的图才看得出来：带台阶的亮条给出 ↑(弱) ↑(强) ↓ 三条边，
+    // all 取先出现的那条上升沿（59.5）配出宽 60，all_strongest 取更强的那条（79.5）配出宽 40——弱边真的被顶掉了
+    table.setImage("图像源", "image", steppedBarImage());
+    ps.set("transition", "all"); ps.set("min", 15.0); ps.set("max", 65.0);
+    REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
+    REQUIRE(table.scalar("卡尺.distances").size() == 1);
+    CHECK(table.scalar("卡尺.distances")[0].toDouble() == doctest::Approx(60.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.edge1Col")[0].toDouble() == doctest::Approx(59.5).epsilon(0.02));
+    ps.set("transition", "all_strongest"); REQUIRE(pTool->applyParams(ps, &strErr)); REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
+    REQUIRE(table.scalar("卡尺.distances").size() == 1);
+    CHECK(table.scalar("卡尺.distances")[0].toDouble() == doctest::Approx(40.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.edge1Col")[0].toDouble() == doctest::Approx(79.5).epsilon(0.02));   // 弱的 59.5 被强的 79.5 顶掉
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(40.0).epsilon(0.03));
+    // 20260910 ZJH 修复轮 1 之三：单边模式量不到边的报文。均匀图 + pos，报文必须说「量不到边」而不是「量不到边对」——
+    // 单边模式下看到「边对」二字，现场第一反应是自己模式配错了，白排查一轮
+    HImage flatPos; flatPos.GenImageConst("byte", 200, 200);
+    table.setImage("图像源", "image", flatPos);
+    ps.set("mode", "pos"); ps.set("transition", "all"); ps.set("edgeSelect", "first"); ps.set("min", -30.0); ps.set("max", 50.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ctx.strError.clear();                                                   // run() 不清 strError，先清干净才能确认报文是这一轮写的
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                             // 量不到是业务结果，不是故障
+    CHECK(std::isnan(table.scalar("卡尺.value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
+    CHECK(ctx.strError.contains("量不到边"));
+    CHECK_FALSE(ctx.strError.contains("边对"));
+    CHECK(checkItemsFromList(table.scalar("卡尺.items"))[0].strName == "边位置");   // 检查项在场性：NG 那一帧也有这一行
+    // 20260910 ZJH 修复轮 1 之一：在场性对称——上一轮（边对模式）写过的 edge2* 不能残留到这一轮单边结果里
+    CHECK(std::isnan(table.scalar("卡尺.edge1Col")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("卡尺.edge2Col")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("卡尺.edge2Row")[0].toDouble()));
+    CHECK(std::isnan(table.scalar("卡尺.amplitude")[0].toDouble()));
+    ps.set("mode", "pairs");                                                // 下面两段（sigma 校验、往返）沿用边对模式
     // 20260910 ZJH sigma 上界校验：HALCON gen_measure_rectangle2 要求 Sigma ≤ 0.5×Length1，超了一条边都量不到。
     // 注意 sigma 的 varMin/varMax 是 [0.4, 10]，ParamSet::validate 会先把越界值钳进区间，所以不能拿 40 去试
     // （40 会被钳成 10，而 10 ≤ 0.5×60 反倒合法）；用「半长 12 + sigma 8」这组区间内的合法数来触发跨键校验
