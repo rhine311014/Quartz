@@ -16,7 +16,54 @@ abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const
 // 靠它才能读全图上的符号。这是搜索预算的上限，不是判定阈值——特意不跟 countMax 挂钩：countMax=1 时如果把它也
 // 设成 1，搜索会真的提前停在 1 个，"countMax=1 时 count 仍是 2" 这条用例就会失真（判定阈值与物理计数混为一谈）。
 // 1000 是一个远超现实产线单画面符号数的固定上限，慢下来的兜底仍是 timeoutMs
-constexpr Hlong kMaxSearchSymbols = 1000;   // 上限不是判定阈值，不暴露成参数（YAGNI）
+// 20260910 ZJH T2 P1 Task 7：这个常量的角色从「写死的搜索上限」变成「stopAfterResultNum=0（不限）时的兜底上限」。
+// 用户填了非 0 就照他给的数下发（见 run() 里的三元表达式），填 0 仍是这个远超现实产线单画面符号数的固定值
+constexpr Hlong kMaxSearchSymbols = 1000;   // 上限不是判定阈值，0=不限时的兜底
+// 20260910 ZJH T2 P1 Task 7：把一个参数下发给模型，HALCON 拒绝就转成一句点名参数与码制的中文报错。
+// HALCON 侧两类拒绝都靠这一层兜住：#8831 Unknown parameter name（这个码制根本没有这个参数）与
+// #8834 Invalid symbol size / #8857 Invalid value（参数有、取值对这个码制非法）。不接住的话异常会一路
+// 冒到 run() 的 catch 变成 Failed（故障色），现场看到的是「设备坏了」，真实原因却是「参数填在了不支持它的码制上」。
+// model 传 const 引用即可：SetDataCode2dParam 在 HDataCode2D 上声明为 const 成员（改的是句柄指向的模型状态）
+bool sendParam(const HalconCpp::HDataCode2D& model, const char* szParam, const HalconCpp::HTuple& htValue,
+               const QString& strCodeType, QString* pErr) {
+    try {
+        model.SetDataCode2dParam(HalconCpp::HTuple(szParam), htValue);
+        return true;
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("参数 %1 对码制 %2 不可用：%3").arg(QLatin1String(szParam), strCodeType, QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+}
+// 20260910 ZJH T2 P1 Task 7：把整套参数下发给一个模型句柄，任一条被拒就整体失败并带上原因。
+// 下发顺序是有讲究的：default_parameters 必须最先（set_data_code_2d_param.html 明确：与其它参数一起设置时
+// 它必须在最前面——它会把模型全部参数复位到该档位的默认值，包括 polarity 与本任务这七个可选参数），
+// 之后才是 polarity/timeout 与七个可选参数。可选参数一律「0 / preset 就不下发」：交给档位的隐式默认，
+// 这样老配方（八个键全缺 → 全落缺省）的解码行为与 Task 6 逐字节一致。
+// applyParams 与 run() 共用这一个函数，保证「试下发时验过的那套」与「真正跑的时候下发的那套」不会走岔
+bool configureModel(const HalconCpp::HDataCode2D& model, const DataCodeParams& params, QString* pErr) {
+    const QString strCodeType = params.codeType();   // 报错时点名码制，用户才知道该改参数还是改码制
+    if (!sendParam(model, "default_parameters", HalconCpp::HTuple(params.preset().toStdString().c_str()), strCodeType, pErr)) return false;
+    // 20260905 ZJH polarity 无条件下发（不是「非 any 才下发」）：default_parameters 复位后 polarity 的隐式默认
+    // 按档位而不同——standard 档是 'dark_on_light'、enhanced/maximum 档才是 'any'，跳过下发会让界面上选的 "any"
+    // 被悄悄复位成 dark_on_light，面板显示与实际解码行为不一致，
+    // 现场表现是"极性选了不限但深底浅码的符号读不出来"（原注释措辞原样保留，未在本任务内改动其结论）
+    if (!sendParam(model, "polarity", HalconCpp::HTuple(params.polarity().toStdString().c_str()), strCodeType, pErr)) return false;
+    // 20260905 ZJH HALCON 偏差：SetDataCode2dParam 的 char* 重载是 (const char*, const char*) 字符串对，
+    // 没有数值重载；'timeout'（毫秒）这类整数取值必须走 HTuple 重载
+    if (!sendParam(model, "timeout", HalconCpp::HTuple(static_cast<Hlong>(params.timeoutMs())), strCodeType, pErr)) return false;
+    // 20260910 ZJH 以下七个是 T2 P1 新增的可选参数，全部「非 0 / 非 preset 才下发」。
+    // 顺序与属性表一致（模块尺寸 → 符号尺寸 → 对比度 → 对比度容差 → 形变容差），报错时用户能对着面板从上往下找
+    if (params.moduleSizeMin() > 0 && !sendParam(model, "module_size_min", HalconCpp::HTuple(static_cast<Hlong>(params.moduleSizeMin())), strCodeType, pErr)) return false;
+    if (params.moduleSizeMax() > 0 && !sendParam(model, "module_size_max", HalconCpp::HTuple(static_cast<Hlong>(params.moduleSizeMax())), strCodeType, pErr)) return false;
+    if (params.symbolSizeMin() > 0 && !sendParam(model, "symbol_size_min", HalconCpp::HTuple(static_cast<Hlong>(params.symbolSizeMin())), strCodeType, pErr)) return false;
+    if (params.symbolSizeMax() > 0 && !sendParam(model, "symbol_size_max", HalconCpp::HTuple(static_cast<Hlong>(params.symbolSizeMax())), strCodeType, pErr)) return false;
+    if (params.contrastMin() > 0 && !sendParam(model, "contrast_min", HalconCpp::HTuple(static_cast<Hlong>(params.contrastMin())), strCodeType, pErr)) return false;
+    if (params.contrastTolerance() != QLatin1String(kDataCodePreset)
+        && !sendParam(model, "contrast_tolerance", HalconCpp::HTuple(params.contrastTolerance().toStdString().c_str()), strCodeType, pErr)) return false;
+    if (params.deformationTolerance() != QLatin1String(kDataCodePreset)
+        && !sendParam(model, "deformation_tolerance", HalconCpp::HTuple(params.deformationTolerance().toStdString().c_str()), strCodeType, pErr)) return false;
+    return true;
+}
 abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
     const double c = std::cos(dPhi), s = std::sin(dPhi);
@@ -61,6 +108,34 @@ QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
             field("codeType", "类型", QMetaType::QString), field("count", "个数", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
+// 20260910 ZJH T2 P1 Task 7：解析 → 在**临时模型**上试下发 → 全通过才提交到成员。
+// 「拒绝时不得让成员处于半改状态」这条裁定在这里是这么落的（本算子的做法，与 ShapeMatchTool 就地重训不同）：
+//   ① 参数先解析进局部 paramsNew，DataCodeParams::fromSet 内部的跨键校验也在写它自己的成员之前完成；
+//   ② 模型建在局部 modelNew 上，七个可选参数逐个下发给它——任何一条被 HALCON 拒，直接 return false，
+//      此时 m_params / m_model / m_strModelType / m_bModelReady 四个成员一个都没动过，工具继续按上一套参数正常跑；
+//   ③ 全部通过才整体提交。提交顺序无所谓：HDataCode2D 是引用计数句柄（HDataCode2D.h 确认有 operator=），
+//      赋值只是换指向，旧模型的引用计数归零后自动释放
+bool DataCodeTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    DataCodeParams paramsNew;                       // 局部副本：验完才覆盖 m_params
+    if (!paramsNew.fromSet(params, pErr)) return false;
+    HalconCpp::HDataCode2D modelNew;                // 局部句柄：验完才覆盖 m_model
+    try {
+        // 20260905 ZJH create_data_code_2d_model 建模时就定死符号类型，运行时 SetDataCode2dParam 换不了，
+        // 所以码制变了必须重建句柄——这里每次 applyParams 都重建一个，代价是一次点击一次，换来的是
+        // 「这套参数到底能不能用」在按下确定的当场就有答案
+        modelNew.CreateDataCode2dModel(paramsNew.codeType().toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
+    } catch (HalconCpp::HException& e) {
+        // 20260910 ZJH 建模本身失败（码制名非法等）也要转成 applyParams 失败，不能让异常冒到调用方
+        if (pErr) *pErr = QStringLiteral("建立 %1 模型失败：%2").arg(paramsNew.codeType(), QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    if (!configureModel(modelNew, paramsNew, pErr)) return false;   // pErr 已由 sendParam 写成点名参数与码制的中文报错
+    m_params = paramsNew;
+    m_model = modelNew;
+    m_strModelType = paramsNew.codeType();
+    m_bModelReady = true;
+    return true;
+}
 abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
@@ -101,21 +176,22 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 m_strModelType = m_params.codeType();
                 m_bModelReady = true;
             }
-            // 20260905 ZJH HALCON 偏差（HDataCode2D.h 确认，brief 顶部核实块同款）：SetDataCode2dParam 的 char*
-            // 重载是 (const char*, const char*) 字符串对，没有数值重载；'timeout'（毫秒）必须走 HTuple 重载，
-            // 直接传 static_cast<Hlong> 给 char* 重载编不过。'default_parameters'/'polarity' 都是字符串取值，走
-            // char* 重载即可。default_parameters 必须先下发（set_data_code_2d_param.html 明确：与其它参数一起设置时，
-            // 这个参数必须在最前面——它会把模型所有参数复位到该档位的默认值，包括 polarity），再覆盖 polarity
-            m_model.SetDataCode2dParam("default_parameters", m_params.preset().toStdString().c_str());
-            // 20260905 ZJH 与 brief 示意代码的偏差：brief 给的是 `if (polarity != "any") SetDataCode2dParam(...)`，
-            // 即取值为 "any"（本算子 polarity 参数的默认值）时跳过不下发。经查文档：default_parameters 复位后
-            // polarity 的隐式默认值按档位而不同——standard 档是 'dark_on_light'、enhanced/maximum 档才是 'any'
-            // （set_data_code_2d_param.html 'polarity' 一节："Default: 'dark_on_light' (enhanced: 'any')"）。
-            // 若照抄 brief 的跳过逻辑，用户在界面上选好的 "any"（默认识别档 standard 下）会被 default_parameters
-            // 复位成 'dark_on_light'、且因为跳过而永远不会被纠正回 'any'——面板显示与实际解码行为不一致，
-            // 现场表现是"极性选了不限但深底浅码的符号读不出来"。这里改成无条件下发，保证参数值与实际生效值一致
-            m_model.SetDataCode2dParam("polarity", m_params.polarity().toStdString().c_str());
-            m_model.SetDataCode2dParam(HalconCpp::HTuple("timeout"), HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())));
+            // 20260910 ZJH T2 P1 Task 7：原来在这里手写的 default_parameters / polarity / timeout 三行，
+            // 连同新增的七个可选参数，一起挪进了本文件顶部的 configureModel()——applyParams 的「临时模型试下发」
+            // 与这里的「真正下发」必须是同一份代码，否则「验的那套」与「跑的那套」会走岔（各自的取舍与
+            // HALCON 偏差说明都搬到了 configureModel 与 sendParam 的注释里）。
+            // 整套参数每轮重新下发，不是只在重建模型时下发一次，两个理由：
+            //   ① load() 走的是 m_params.fromJson()，**不经过 applyParams**，模型上还留着上一套值；
+            //   ② configureModel 第一步的 default_parameters 会把模型全部参数复位到档位默认，
+            //      polarity/timeout 与七个可选参数必须跟在它后面重下发，缺一个就被复位掉。
+            // 走 applyParams 进来的参数已经在临时模型上验过一遍，这里几乎不可能失败；真失败（只可能来自
+            // load() 那条不经 HALCON 校验的路径）就转成 Failed 并带上点名参数与码制的报错，比闷头跑出错误结果强
+            QString strConfigErr;
+            if (!configureModel(m_model, m_params, &strConfigErr)) {
+                m_bModelReady = false;            // 20260910 ZJH 下发到一半失败，模型状态不明，下一轮重建
+                ctx.strError = strConfigErr;
+                return abi::ToolStatus::Failed;
+            }
             const HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
             HalconCpp::HTuple htHandles, htDecoded;
             // 20260905 ZJH HALCON 偏差（HDataCode2D.h + find_data_code_2d.html 双重确认，brief 顶部核实块同款）：
@@ -128,7 +204,13 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             // 空 GenParamName/GenParamValue 调 FindDataCode2d，会让搜索在找到第 1 个符号后就停（依据与取值见上方
             // kMaxSearchSymbols 定义处的注释），与 brief 自己要求的「count==2、texts 长度 2」多码用例矛盾
             const HalconCpp::HTuple htFindParamName("stop_after_result_num");
-            const HalconCpp::HTuple htFindParamValue(kMaxSearchSymbols);
+            // 20260910 ZJH T2 P1 Task 7：提前停止个数。用户填了非 0 就照他给的数——「一个画面上只关心第 1 个码」
+            // 是产线常见诉求，解到就停能省掉后面所有搜索通道的时间；填 0（缺省）沿用 kMaxSearchSymbols 的兜底上限，
+            // 与 Task 6 行为一致。这个键**不能**跟 countMax 挂钩：countMax 是判定阈值，stop 是搜索预算，
+            // 混为一谈会让「countMax=1 时 count 仍是 2」那条既有用例失真（判定与物理计数是两回事）
+            const HalconCpp::HTuple htFindParamValue(m_params.stopAfterResultNum() > 0
+                                                     ? static_cast<Hlong>(m_params.stopAfterResultNum())
+                                                     : kMaxSearchSymbols);
             const HalconCpp::HXLDCont symbols = m_model.FindDataCode2d(roiImg, htFindParamName, htFindParamValue, &htHandles, &htDecoded);
             dCount = static_cast<double>(htDecoded.Length());
             for (Hlong i = 0; i < htDecoded.Length(); ++i) lstTexts.push_back(QString::fromUtf8(htDecoded[i].S().Text()));

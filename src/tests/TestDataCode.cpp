@@ -214,3 +214,192 @@ TEST_CASE("二维码: 示例图解码、比对文本、读不到码判 NG、无�
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+// 20260910 ZJH T2 P1 Task 7：二维码提前停止 / 模块尺寸 / 符号尺寸 / 对比度 / 对比度容差 / 形变容差。
+// 全部八个新键的缺省都是「不下发」（Int=0、Enum="preset"），所以第一段先钉死「老配方行为不变」；
+// 后面每个键都配一条**有区分力**的用例（把限值调到符号真实尺寸之外必须读不到），只断言 applyParams 返回 true
+// 等于什么都没测——参数下没下发看不出来。适用码制按本机 26.05 文档 set_data_code_2d_param.html 的分组标题：
+//   module_size_min/max          → All 2D code types except PDF417
+//   symbol_size_min/max          → DM ECC200 / QR / Micro QR / Aztec（PDF417 用的是 symbol_cols/rows_*，没有这两个键）
+//   contrast_min                 → All 2D code types **except** Data Matrix ECC 200, QR Code, Micro QR Code, and DotCode
+//   contrast_tolerance           → Data Matrix ECC 200, Micro QR Code, and QR Code
+//   deformation_tolerance        → Data Matrix ECC 200 **and** QR Code（不是 QR 专属！brief 的假设与文档不符）
+// 实测钉死值（本文件 Step 2 探针跑出来的，不是猜的）：ecc200_cpu_001.png 模块 ≈5.09px、符号 18×18；
+// qr_generated.png 模块 ≈12.11px、符号 29×29（version 3）
+TEST_CASE("二维码 P1: 提前停止/模块尺寸/符号尺寸/对比度容差/形变容差下发生效、码制不支持时拒绝、跨键校验、往返") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_cpu_001.png"));
+    const QString strQrImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/qrcode/qr_generated.png"));
+    // 20260910 ZJH 两张例图缺失都要响亮地失败（与本文件既有用例同一纪律）：静默跳过等于这条用例常年显示绿
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    REQUIRE_MESSAGE(QFileInfo::exists(strQrImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strQrImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "读码";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("countMin", 1.0); ps.set("countMax", 1e9);
+    QString strErr;
+    // 20260910 ZJH A) 老配方兼容：八个新键一个都不给，ParamSet::validate 会填 specs() 的缺省（0/preset），
+    // 实现必须一个都不下发，解码结果与 Task 6 完全一致——这条是「新参数不许改变老行为」的地基
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");
+    // 20260910 ZJH B) DM ECC200 支持的六个键一起下发，仍必须解得出来：module 2..30 把实测 5.09px 包在里面；
+    // symbol 10..144 是 DM 的合法方形尺寸（偶数，见文档 symbol_shape 限制表 cols/rows ≥10、≤144），把实测 18×18 包在里面
+    ps.set("stopAfterResultNum", 1);
+    ps.set("moduleSizeMin", 2); ps.set("moduleSizeMax", 30);
+    ps.set("symbolSizeMin", 10); ps.set("symbolSizeMax", 144);
+    ps.set("contrastTolerance", QStringLiteral("any"));
+    ps.set("deformationTolerance", QStringLiteral("curved"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");
+    // 20260910 ZJH C) module_size_min 真的下发（有区分力）：实测模块 ≈5.09px，下限抬到 20 就必须读不到。
+    // 探针实测的两条边界，写在这里省得后人再踩：① module_size_max 是**软上限**——压到 3（远小于实测 5.09）
+    // 仍能读出来，用它做区分力用例会假绿；压到 2 则直接被 HALCON 以 #8835 Invalid module size 拒掉
+    // （它小于 standard 档 module_size_min 的隐式默认 6）。② module_size_min 也不是硬门限，8/12 都还读得出来，
+    // 要拉到 20 才真的搜不到。所以「证明参数确实下发」只能用 min 侧且要拉够开
+    ps.set("moduleSizeMin", 20);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(0.0));
+    ps.set("moduleSizeMin", 2);                                   // 复位：后续用例假定模块尺寸区间够宽
+    // 20260910 ZJH D) symbol_size_min 真的下发：实测符号 18×18，下限抬到 20（DM 合法偶数尺寸）就必须读不到
+    ps.set("symbolSizeMin", 20);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(0.0));
+    ps.set("symbolSizeMin", 10);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));   // 放回去必须又能读到
+    // 20260910 ZJH E) stopAfterResultNum 真的下发：双码图上 0（不限，内部沿用 1000）应读到 2 个、1 应只读到 1 个。
+    // 单码图测不出这条——find_data_code_2d 不给 stop_after_result_num 时本来就是「解出 1 个即停」，
+    // 必须造一张双码图才有区分力（拼接手法与本文件既有 texts 用例同款）
+    {
+        const Hlong nGap = 20;
+        const HImage twoUp = img.ConcatObj(img);
+        HTuple htOffsetRow, htOffsetCol;
+        htOffsetRow.Append(static_cast<Hlong>(0));
+        htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        // 20260910 ZJH tile_images_offset 不广播标量：Row1/Col1/Row2/Col2 的长度必须与输入对象数一致（本文件既有注释同款坑）
+        HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
+        const Hlong nTiledW = img.Width();
+        const Hlong nTiledH = img.Height() * 2 + nGap;
+        const HImage tiled = twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+        table.setImage("图像源", "image", tiled);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(nTiledH - 1)}, {"c2", static_cast<double>(nTiledW - 1)}});
+        ps.set("countMin", 1.0); ps.set("countMax", 1e9);         // 个数判定放开，本段只看物理计数
+        ps.set("stopAfterResultNum", 0);                          // 0=不限：两个都要读到
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+        CHECK(table.scalar("读码.texts").size() == 2);
+        ps.set("stopAfterResultNum", 1);                          // 1=解出 1 个即停
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+        CHECK(table.scalar("读码.texts").size() == 1);
+        // 20260910 ZJH F) 跨键校验必须在写成员**之前**拒绝（与 BarCodeParams/CaliperParams 同一纪律）：
+        // max<min 会让 SetDataCode2dParam 或 FindDataCode2d 在别的地方莫名其妙地失败，现场看到的是一次
+        // 说不清原因的 NG。这里当场拒绝并点名，且拒绝后 run() 的行为必须完全等于上一次被接受的那套参数
+        ps.set("moduleSizeMin", 10); ps.set("moduleSizeMax", 5);
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("module_size")));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));   // 仍是上一次的 stopAfterResultNum=1
+        ps.set("moduleSizeMin", 2); ps.set("moduleSizeMax", 30);
+        ps.set("symbolSizeMin", 100); ps.set("symbolSizeMax", 20);
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("symbol_size")));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+        ps.set("symbolSizeMin", 10); ps.set("symbolSizeMax", 144);
+        // 20260910 ZJH 复位到单码图：后面的「码制不支持」用例要靠「拒绝后仍能读到原来那个码」证明成员没被改
+        table.setImage("图像源", "image", img);
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        CHECK(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    }
+    // 20260910 ZJH G1) 码制不支持 → applyParams 拒绝并点名参数与码制：contrast_min 的适用码制是
+    // 「All 2D code types except Data Matrix ECC 200, QR Code, Micro QR Code, and DotCode」，
+    // 对 DM ECC200 下发实测抛 HALCON error #8831 Unknown parameter name。不接住的话现场看到的是一次 Failed（故障色），
+    // 而真正的原因是参数填在了不支持它的码制上
+    ps.set("contrastMin", 5);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("contrast_min")));
+    CHECK(strErr.contains(QStringLiteral("Data Matrix ECC 200")));
+    // 20260910 ZJH 拒绝 = 一个字都没改：紧接着 run() 必须仍按上一次被接受的参数正常解码
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");
+    ps.set("contrastMin", 0);
+    // 20260910 ZJH G2) deformation_tolerance 的适用码制是「Data Matrix ECC 200 and QR Code」——**不是** QR 专属
+    // （brief 的假设与本机 26.05 文档不符，取值也不是 'high' 而是 'low'/'curved'，实测 'high' 抛 #8857）。
+    // 拿真正不支持它的 Micro QR Code 来证明拒绝路径。注意先把 symbolSize 收回 0：Micro QR 的合法符号尺寸是
+    // [11..17]，10/144 会先一步在 symbol_size 上被拒，错误信息就点不到 deformation_tolerance 头上了
+    ps.set("symbolSizeMin", 0); ps.set("symbolSizeMax", 0);
+    ps.set("codeType", QStringLiteral("Micro QR Code"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("deformation_tolerance")));
+    CHECK(strErr.contains(QStringLiteral("Micro QR Code")));
+    // 20260910 ZJH 关键：码制这种「必须重建模型」的键被拒绝后，工具仍必须停在旧码制上正常工作
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    CHECK(table.scalar("读码.codeType")[0].toString() == "Data Matrix ECC 200");
+    // 20260910 ZJH H) QR 例图：换码制 + QR 自己的合法符号尺寸区间 [21..177]（DM 的 10/144 在 QR 上非法），
+    // 形变容差 curved 在 QR 上同样支持，六个键一起下发仍必须解得出来
+    HImage qrImg; qrImg.ReadImage(strQrImg.toStdString().c_str());
+    table.setImage("图像源", "image", qrImg);
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(qrImg.Height() - 1)}, {"c2", static_cast<double>(qrImg.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("QR Code"));
+    ps.set("symbolSizeMin", 21); ps.set("symbolSizeMax", 177);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    CHECK(table.scalar("读码.codeType")[0].toString() == "QR Code");
+    // 20260910 ZJH 实测钉死（与本文件 ecc200 码文同一纪律）：qr_generated.png 解出来就是这个串，
+    // 精确断言能防住「读成了别的码文」，非空断言只能防住「完全没读到」
+    CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
+    // 20260910 ZJH I) 往返：八个新键都要落盘，load(save()) 恒等
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value(QStringLiteral("stopAfterResultNum")).toInt() == 1);
+    CHECK(o.value(QStringLiteral("moduleSizeMin")).toInt() == 2);
+    CHECK(o.value(QStringLiteral("moduleSizeMax")).toInt() == 30);
+    CHECK(o.value(QStringLiteral("symbolSizeMin")).toInt() == 21);
+    CHECK(o.value(QStringLiteral("symbolSizeMax")).toInt() == 177);
+    CHECK(o.value(QStringLiteral("contrastMin")).toInt() == 0);
+    CHECK(o.value(QStringLiteral("contrastTolerance")).toString() == "any");
+    CHECK(o.value(QStringLiteral("deformationTolerance")).toString() == "curved");
+    std::unique_ptr<ITool> pOther = registry.create("DataCode");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+    // 20260910 ZJH J) 老配方缺键回落缺省：把八个新键从 JSON 里删掉再 load，必须落回 0/preset（=不下发）
+    QJsonObject oOld = o;
+    for (const char* szKey : {"stopAfterResultNum", "moduleSizeMin", "moduleSizeMax", "symbolSizeMin",
+                              "symbolSizeMax", "contrastMin", "contrastTolerance", "deformationTolerance"}) {
+        oOld.remove(QLatin1String(szKey));
+    }
+    std::unique_ptr<ITool> pOld = registry.create("DataCode");
+    pOld->load(oOld);
+    QJsonObject o3; pOld->save(o3);
+    CHECK(o3.value(QStringLiteral("stopAfterResultNum")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("moduleSizeMin")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("moduleSizeMax")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("symbolSizeMin")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("symbolSizeMax")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("contrastMin")).toInt() == 0);
+    CHECK(o3.value(QStringLiteral("contrastTolerance")).toString() == "preset");
+    CHECK(o3.value(QStringLiteral("deformationTolerance")).toString() == "preset");
+}

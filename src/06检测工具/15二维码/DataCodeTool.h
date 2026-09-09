@@ -16,7 +16,11 @@ public:
     QString category() const override { return QStringLiteral("追溯"); }
     const QVector<abi::ParamSpec>& paramSpecs() const override { return DataCodeParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }
+    // 20260910 ZJH T2 P1 Task 7：applyParams 从「只解析参数」升级成「解析 + 在临时模型上试下发」，实现挪进 .cpp。
+    // 原因：新增的七个模型参数是否合法**取决于码制**（contrast_min 对 DM ECC200 是未知参数、deformation_tolerance
+    // 对 Micro QR/PDF417/Aztec 是未知参数、symbol_size_* 的合法区间每种码制都不同），只有真的下发给 HALCON 才知道。
+    // 不在这里拦，错误会推迟到 run() 变成一次 Failed（故障色），现场看到的是「设备坏了」而不是「参数填错了」
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
     abi::ToolStatus run(abi::ToolContext& ctx) override;
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }

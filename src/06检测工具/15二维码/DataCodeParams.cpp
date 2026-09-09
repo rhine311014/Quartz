@@ -46,6 +46,52 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
         // 否则 FlowEngine 两级 validate() 会把哨兵钳掉，与一维码同一纪律）
         abi::ParamSpec cmin = spec("countMin", "个数下限", T::Judge, "判定", P::Double, 1.0); cmin.varMin = -1e9; cmin.varMax = 1e9; v.push_back(cmin);
         abi::ParamSpec cmax = spec("countMax", "个数上限", T::Judge, "判定", P::Double, 1e9); cmax.varMin = -1e9; cmax.varMax = 1e9; v.push_back(cmax);
+        // 20260910 ZJH T2 P1 Task 7 八个新键一律追加在现有条目之后（JSON 按键名读写，顺序只影响属性表的排布，
+        // 不影响老配方兼容）。适用码制全部按本机 26.05 文档 set_data_code_2d_param.html 的分组标题抄写，
+        // 并已用探针逐一实测确认（不支持的组合 HALCON 抛 #8831 Unknown parameter name / #8834 Invalid symbol size）
+        abi::ParamSpec stopNum = spec("stopAfterResultNum", "提前停止个数", T::Field, "解码", P::Int, 0);
+        stopNum.varMin = 0; stopNum.varMax = 1000;
+        // 20260910 ZJH 这个键走的是 find_data_code_2d 的 GenParam（不是模型参数），全部码制通用，不会被拒
+        stopNum.strTip = QStringLiteral("find_data_code_2d 的 stop_after_result_num：成功解码 N 个即停；0=不限（内部按 1000 下发）");
+        v.push_back(stopNum);
+        abi::ParamSpec modMin = spec("moduleSizeMin", "模块尺寸下限", T::Expert, "解码", P::Int, 0);
+        modMin.varMin = 0; modMin.varMax = 100; modMin.strSuffix = QStringLiteral("px");
+        modMin.strTip = QStringLiteral("set_data_code_2d_param 的 module_size_min（文档取值 1..100 px）：0=按识别档位预设不下发；PDF417 不支持该参数");
+        v.push_back(modMin);
+        abi::ParamSpec modMax = spec("moduleSizeMax", "模块尺寸上限", T::Expert, "解码", P::Int, 0);
+        modMax.varMin = 0; modMax.varMax = 100; modMax.strSuffix = QStringLiteral("px");
+        modMax.strTip = QStringLiteral("set_data_code_2d_param 的 module_size_max（文档取值 2..100 px）：0=按识别档位预设不下发；PDF417 不支持该参数");
+        v.push_back(modMax);
+        // 20260910 ZJH symbol_size_* 的单位是「模块数」而不是像素，且合法区间随码制差很多（DM ECC200 是方形边长
+        // 10..144 的偶数、QR 21..177、Micro QR 11..17、Aztec 11..151，PDF417 根本没有这两个键，用的是
+        // symbol_cols_*/symbol_rows_*）。填错会被 HALCON 以 #8834 Invalid symbol size 拒掉，提示里必须把这层写清楚
+        abi::ParamSpec symMin = spec("symbolSizeMin", "符号尺寸下限", T::Expert, "解码", P::Int, 0);
+        symMin.varMin = 0; symMin.varMax = 200;
+        symMin.strTip = QStringLiteral("set_data_code_2d_param 的 symbol_size_min（模块数，含义随码制：DM=方形行列数 10..144 偶数、QR=21..177、Micro QR=11..17、Aztec=11..151）：0=按预设不下发；PDF417 不支持");
+        v.push_back(symMin);
+        abi::ParamSpec symMax = spec("symbolSizeMax", "符号尺寸上限", T::Expert, "解码", P::Int, 0);
+        symMax.varMin = 0; symMax.varMax = 200;
+        symMax.strTip = QStringLiteral("set_data_code_2d_param 的 symbol_size_max（模块数，含义随码制：DM=方形行列数 10..144 偶数、QR=21..177、Micro QR=11..17、Aztec=11..151）：0=按预设不下发；PDF417 不支持");
+        v.push_back(symMax);
+        // 20260910 ZJH contrast_min 的适用码制是「除 Data Matrix ECC 200 / QR Code / Micro QR Code / DotCode 之外的全部」——
+        // 也就是本算子 5 种码制里只有 PDF417 与 Aztec Code 能用。文档取值 1..255，这里的上界 100 按 T2 规格 §5.5 收窄
+        // （100 以内全是合法值，收窄不会造出非法取值，只是够不到 100..255 这段极高对比度门槛）
+        abi::ParamSpec conMin = spec("contrastMin", "最小对比度", T::Expert, "解码", P::Int, 0);
+        conMin.varMin = 0; conMin.varMax = 100;
+        conMin.strTip = QStringLiteral("set_data_code_2d_param 的 contrast_min（前景/背景最小灰度差，文档取值 1..255）：0=按预设不下发；仅 PDF417/Aztec Code 支持，DM/QR/Micro QR 下发会被拒");
+        v.push_back(conMin);
+        abi::ParamSpec conTol = spec("contrastTolerance", "对比度容差", T::Expert, "解码", P::Enum, QLatin1String(kDataCodePreset));
+        conTol.lstEnumValue = {QLatin1String(kDataCodePreset), QStringLiteral("low"), QStringLiteral("high"), QStringLiteral("any")};
+        conTol.lstEnumText = {QStringLiteral("按预设"), QStringLiteral("低（快，常用）"), QStringLiteral("高（抗反光）"), QStringLiteral("两种都试")};
+        conTol.strTip = QStringLiteral("set_data_code_2d_param 的 contrast_tolerance：局部对比度变化（反光/眩光）容差；preset=不下发；仅 Data Matrix ECC 200 / QR Code / Micro QR Code 支持");
+        v.push_back(conTol);
+        // 20260910 ZJH 形变容差**不是 QR 专属**：26.05 文档的分组标题是「Data Matrix ECC 200 and QR Code」，
+        // 取值也只有 low/curved 两个（探针实测传 'high' 抛 #8857 Invalid value for 'deformation_tolerance'）
+        abi::ParamSpec defTol = spec("deformationTolerance", "形变容差", T::Expert, "解码", P::Enum, QLatin1String(kDataCodePreset));
+        defTol.lstEnumValue = {QLatin1String(kDataCodePreset), QStringLiteral("low"), QStringLiteral("curved")};
+        defTol.lstEnumText = {QStringLiteral("按预设"), QStringLiteral("低（不做补偿）"), QStringLiteral("曲面补偿")};
+        defTol.strTip = QStringLiteral("set_data_code_2d_param 的 deformation_tolerance：curved 启用曲面弯曲补偿（贴在圆柱/曲面上的码）；preset=不下发；仅 Data Matrix ECC 200 与 QR Code 支持");
+        v.push_back(defTol);
         return v;
     }();
     return s_vecSpecs;
@@ -53,6 +99,23 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
 bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260910 ZJH T2 P1 Task 7：跨键校验必须在写成员**之前**做（与 BarCodeParams::fromSet 的
+    // element_size_max<min、CaliperParams::fromSet 的 sigma≤0.5×len1 同一条纪律）：「拒绝」要等于「一个字都没改」，
+    // 否则参数停在「一半新值一半旧值」的半成品状态，比整体保留旧值更糟——旧值至少自洽，还能继续正常跑。
+    // 上下限反了 HALCON 未必当场报错（module_size 上限小于下限时只是搜不到候选），现场看到的是一次
+    // 说不清原因的 NG；两端都非 0 才比（有一端是 0 表示那一端不下发，「不下发的一端」与另一端不构成区间矛盾）
+    const int nModuleSizeMin = c.value(QStringLiteral("moduleSizeMin")).toInt();
+    const int nModuleSizeMax = c.value(QStringLiteral("moduleSizeMax")).toInt();
+    if (nModuleSizeMax > 0 && nModuleSizeMin > 0 && nModuleSizeMax < nModuleSizeMin) {
+        if (pErr) *pErr = QStringLiteral("module_size_max=%1 小于 module_size_min=%2").arg(nModuleSizeMax).arg(nModuleSizeMin);
+        return false;
+    }
+    const int nSymbolSizeMin = c.value(QStringLiteral("symbolSizeMin")).toInt();
+    const int nSymbolSizeMax = c.value(QStringLiteral("symbolSizeMax")).toInt();
+    if (nSymbolSizeMax > 0 && nSymbolSizeMin > 0 && nSymbolSizeMax < nSymbolSizeMin) {
+        if (pErr) *pErr = QStringLiteral("symbol_size_max=%1 小于 symbol_size_min=%2").arg(nSymbolSizeMax).arg(nSymbolSizeMin);
+        return false;
+    }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     const QVariantMap roi = c.value(QStringLiteral("roi")).toMap();
     m_roi.dR1 = roi.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = roi.value(QStringLiteral("c1")).toDouble();
@@ -64,6 +127,15 @@ bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strExpectText = c.value(QStringLiteral("expectText")).toString();
     m_dCountMin = c.value(QStringLiteral("countMin")).toDouble();
     m_dCountMax = c.value(QStringLiteral("countMax")).toDouble();
+    m_nStopAfterResultNum = c.value(QStringLiteral("stopAfterResultNum")).toInt();
+    // 20260910 ZJH 复用上面跨键校验时已经读出来的四个局部变量，不再重复 c.value(...) 查一遍
+    m_nModuleSizeMin = nModuleSizeMin;
+    m_nModuleSizeMax = nModuleSizeMax;
+    m_nSymbolSizeMin = nSymbolSizeMin;
+    m_nSymbolSizeMax = nSymbolSizeMax;
+    m_nContrastMin = c.value(QStringLiteral("contrastMin")).toInt();
+    m_strContrastTolerance = c.value(QStringLiteral("contrastTolerance")).toString();
+    m_strDeformationTolerance = c.value(QStringLiteral("deformationTolerance")).toString();
     return true;
 }
 void DataCodeParams::toJson(QJsonObject& o) const {
@@ -76,6 +148,16 @@ void DataCodeParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("expectText"), m_strExpectText);
     o.insert(QStringLiteral("countMin"), m_dCountMin);
     o.insert(QStringLiteral("countMax"), m_dCountMax);
+    // 20260910 ZJH 八个新键照常落盘；反向的 fromJson 走 ParamSet::validate，老配方缺这八个键时自动填 specs()
+    // 的缺省（0/preset），等于「不下发」——老方案文件载入后解码行为与 Task 6 完全一致
+    o.insert(QStringLiteral("stopAfterResultNum"), m_nStopAfterResultNum);
+    o.insert(QStringLiteral("moduleSizeMin"), m_nModuleSizeMin);
+    o.insert(QStringLiteral("moduleSizeMax"), m_nModuleSizeMax);
+    o.insert(QStringLiteral("symbolSizeMin"), m_nSymbolSizeMin);
+    o.insert(QStringLiteral("symbolSizeMax"), m_nSymbolSizeMax);
+    o.insert(QStringLiteral("contrastMin"), m_nContrastMin);
+    o.insert(QStringLiteral("contrastTolerance"), m_strContrastTolerance);
+    o.insert(QStringLiteral("deformationTolerance"), m_strDeformationTolerance);
 }
 void DataCodeParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }
