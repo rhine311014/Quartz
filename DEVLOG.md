@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 01:00 - 卡尺单边模式与边对输出
+- **修改文件**: `src/06检测工具/03卡尺/CaliperParams.h`, `src/06检测工具/03卡尺/CaliperParams.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/tests/TestCaliper.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: T2 P1 Task 3：卡尺新增 mode(pairs|pos)/edgeSelect(first|last|strongest)/interpolation 三个参数键，transition 扩出三档 *_strongest；单边模式走 measure_pos 输出有符号边位置与 amplitude，边对模式补 count/distances 全部边对输出；applyParams 加 sigma≤0.5×半长、单边不支持 *_strongest 两条跨键校验；新增焦点用例一条
+- **关联功能**: 检测工具 / 卡尺（规格 §5.1）
+
 ### 00:39 - Task2 修复轮：覆盖用例区分力
 - **修改文件**: `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestFlowEngine.cpp`
 - **修改类型**: 修改
