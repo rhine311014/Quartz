@@ -1,83 +1,52 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-09 14:05
-> 触发原因: **U1-d 结项**——七任务 + 整链 opus 终审（2C/3I/7M）+ 唯一一波修复 + 对端落地的两条 Critical 全部完成，收尾任务（README/验收记录/doctest/截图/HANDOFF）落地，里程碑保存。**定向复审的结论待控制端回填**（见 §3 第一条：C1/C2 那一轮已回收并产生了对端修复轮 `275bf5e`；修复波那一轮尚未回收）。
+> 保存时间: 2026-09-10 02:07:48
+> 触发原因: **T2 算子优化 P1 切片进行中（Task 1–4 已结项，Task 5 斑点实施中）**——阶段性保存，防压缩丢位。U1-d/U1-e 已结项（验收记录 `docs/验收记录-U1d.md`）。
 
 ## 1. 当前任务主题
 
-U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文、参数入口、节点画布流程图）。总设计 `docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`。
-
-- **U1-a 主题与运行画面：已结项。** 验收记录 `docs/验收记录-U1a.md`。
-- **U1-b 流程编辑器：已结项。** 验收记录 `docs/验收记录-U1b.md`。
-- **U1-c 多工位网格 + 实时/单帧步进：已结项。** 验收记录 `docs/验收记录-U1c.md`（修复波 `387c23b`，subject 归属错位见其 §4「提交归属」）。
-- **U1-d 编辑器本地执行 + 独立节点设置窗口：本次完成，待用户明早验收。** 设计 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（`442a34c`，文末新增 §12「实施后记」记与设计的偏差）；计划 `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（`d1f7078`，七任务，文末有执行后记）；**验收记录 `docs/验收记录-U1d.md`**（§1 结果一览、§2 Ruling 0–16、§3 评审链、§4 终审与修复波含分诊表与闸门实测、**§5 人工验收清单——明早按这张表复测**、§6 遗留、§7 环境备注）。台账 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/progress.md`。
-  - **U1-d 做了什么（一句话）**：① 编辑器的「试跑一帧」对**任何触发模式**都在本地用当前草稿真跑一遍整条流程（产线停着也能跑，彻底解决用户 09-08 反馈的「点试跑没反应」），节点卡右上角新增 ▶「运行到此」跑到该节点为止；② 训练/掩模/负区域/检视/ROI 在图编辑全部搬进一个**独立的节点设置窗口**，编辑器与运行画面都能打开它，**产线跑着也能改**（参数/ROI 热更新即时生效、模型训完下一轮生效、不停机）。
-  - 进度：T1 内核接口 ✅ `c2311f1`；T2 `LocalFlowRunner` ✅ `7c5e2ca`+`65ae17f`；T3 编辑器本地执行 ✅ `a78f036`+`1397eb3`+`eccaa1c`；T4 抽 `NodeSetupController` ✅ `a845249`+`b2b713f`；T5 `NodeSetupWindow` ✅ `9de9530`+`a871ffe`；T6 入口与接线 ✅ `21c492a`+`f85f7c0`；**终审修复波（U1-d 侧 I1/I2/I3/m1/m3）✅ `3fc6d61`**；**终审 C1/C2（对端 SM 会话落地）✅ `fec3c3f`+复审修复轮 `275bf5e`**；T7 收尾 ✅（本次提交）。
-  - 闸门（在对端 `275bf5e` 落地后整套重跑）：**252 passed / 0 failed / 1 skipped，3762 断言**，零警告；无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`；`quartz.exe` 12 s GUI 冒烟 `ExitCode=0`、新增 33 行日志、0 条 `[ERROR]`、无新 crash 目录。五张截图入库 `docs/images/u1d-*.png`。
-- 另一会话在同一 `main` 上并行进行 **SM 形状匹配升级**（已结项，见本文档文末专节）。U1-d 终审的两条 Critical 根因在形状匹配算子，由该会话在 `fec3c3f` 落地、复审后又在 `275bf5e` 补了一轮（换参考图仍被静默复用 + 训练计算移出锁）。
+用户 09-09 给出 MVTec 公众号文章要求「读取所有文章对现有算子进行优化」→ 研究后提出 P1/P2/P3 方案，用户「可以」→ **P1 切片执行中**（P2 随后作为第二切片）。
+- 规格：`docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`（D1–D9；4/8 邻域不做见 §7）
+- 计划：`docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`（九任务）
+- 台账（恢复地图，压缩后以它和 `git log` 为准）：`.superpowers/sdd/2026-09-09-quartz-t2-operator-optimization-p1/progress.md`；各任务简报/报告/评审包同目录。
 
 ## 2. 已完成的关键步骤
 
-- [x] 2026-09-09 08:16 用户指示推送（由并行 SM 会话执行）：`3df110d..a4308c1`，origin/main = `a4308c1`。之后本线新增 `2a166cc`（启动后自动运行开关）**未推送**。
-- [x] 2026-09-09 08:30 用户 07:26「启动后自己运行了」→ 08:13 同意加开关：`run/autoStart`（缺省开）、顶栏「设置」→ 系统设置对话框（`src/09界面/系统页/SettingsDialog`）、关着时只装配不启动；`2a166cc`。观察：`TestTheme` 用两参 `QSettings(org,app)` 写测试值会落进真实注册表 `HKCU\Software\QuartzTest\ThemeTest`（已手工清理一次），`AppSettings` 已改四参构造避免，`Theme.cpp` 同款改法待做。
-
-- [x] **U1-d 七任务 + 终审 + 唯一一波修复**（见 §1）。用例 238 → 252，只增不减；`docs/验收记录-U1d.md` 已写全。
-- [x] **2026-09-08 实测修复日**：图像源「来源」参数（相机/单张图片/图片文件夹）`a1fb985`+`31abc1e`；应用到运行不再用过时草稿覆盖方案参数 `7139a4c`；预览分割条重影/拉伸 `5bf1172`；退出断言 `f1f6612`。
-- [x] S0-a … S1-b / S2-a / S2-b / T1 工具库 / U1-a / U1-b / U1-c / SM 形状匹配升级：各见对应 `docs/验收记录-*.md`。
-- [x] 2026-09-08 21:14 用户授权推送一次：main 推到 `origin`（`a42a05d..a1fb985`，52 个提交）。**之后的推送仍需用户明确要求。**
+- [x] Task 1 坐标系口径：`abi/BaseTransform.h`（`transformBasePoint`/`rotationOfBase`，affine_trans_pixel 像素口径）+ 八算子换用 `c7877b2`；配方再标定 `662dde8`（default.json 找圆 measureLength1 20→10，Ruling 4）、`3e7649a`（grid_demo/t1_demo 同款，Ruling 5）；修复轮 `655126b`、`9757999`、`e4a8d37`。评审 Approved。
+- [x] Task 2 引擎基准沿首前驱链继承：`31a3818` + 修复轮 `cb0d3b0`（SpyTool baseTx 可参数化）。复审全部 ADDRESSED。
+- [x] Task 3 卡尺（mode pairs/pos、interpolation、*_strongest、count/distances、sigma 校验）：`c16e979` + 修复轮 `406eb58`（实测 *_strongest 语义=同极性串内取最强）+ `9757999`。
+- [x] Task 4 找圆/拟合直线 sigma/distanceThreshold/randSeed：`be7e9cd` + `6bc76dd`（randSeed=0 提示）。measure_sigma 走位置参数（GenParam 表里没有它）。
+- [x] DEVLOG 条目全部由控制端用「只暂存自己的 hunk」方式单独提交（1f35bb0、fd7c28b、a4eef0f、91f8066、9d0f364、0d42963、9aef795）——因对端会话 quartz-a9 在工作树里有未提交的 DEVLOG 条目。
+- 闸门（Task 4 后）：零警告、**275 passed / 1 skipped**、无头 `default.json --frames 20 --fps 20` `pass=20`。
 
 ## 3. 未完成的工作 (重要!)
 
-- [x] **U1-e 已结项（2026-09-09 14:05）**：A 文件来源工位不开相机（`37a3ca8`+`a5de2bf`，评审+定向复审通过）；B 模板浏览窗（`5b06be0`+`477ce71`，评审+定向复审通过）；设计 `docs/superpowers/specs/2026-09-09-quartz-u1e-file-source-clock-template-pane-design.md`；结项回填见 `docs/验收记录-U1d.md` 末尾「U1-e 结项回填」。最终 HEAD 闸门 269/1skip/3985、无头 pass=20、冒烟 0 ERROR。**本地领先 origin/main（`a4308c1`）10 个提交（含本条 docs），未推送，等用户指令。**
-
-- [x] 06:40 U1-d 两轮定向复审结论已回填（修复波：All addressed；对端 `275bf5e`：All addressed；对端追加 `bb334cf` 路径等价用例+注释），台账工作区已删除；最终 HEAD `bb334cf` 闸门：test cases:  253 |  253 passed | 0 failed | 1 skipped，assertions: 3776 | 3776 passed，无头 pass=20，零警告
-- [ ] **U1-d 台账工作区待删**：`.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/`（同 U1-a/U1-b/U1-c 结项后的既有流程）。删前先确认两轮复审已回填——`progress.md` 与七份 `task-N-report.md`、`fixwave-report.md` 里的细节都已摘进 `docs/验收记录-U1d.md`，正常情况下回填完即可直接删。
-- [ ] **用户明早的人工验收**：`docs/验收记录-U1d.md` §5 有两组清单——**A1–A10 是已由驱动程序/用例覆盖的（✅，附证据）**，**1–10 是需要真人在界面上点的（☐，每条都写了操作步骤）**。十条 ☐ 的要点：文件夹来源试跑一帧 · 节点卡 ▶ 只上色前缀且不改选中 · 产线停着也能试跑 · 产线运行中改参数即时生效 · 设置窗口训练后自动运行到此 · 换图/抓当前帧 · 编辑器四个图上入口转交设置窗口 · 关窗再开 · ROI 确定后四键恢复 · 拖分割条无重影。
-- [ ] **U1-d 遗留（defer，详见 `docs/验收记录-U1d.md` §6，各带一段「为什么现在不做 / 现网影响」）**：m2「运行到此」不省下游节点的实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 节点卡 ▶ 忙态无灰化无 tooltip；`EditorWindow::runLocal` 自身忙态分支（`:634`）提示未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传；T4 的 `onRegionFinish` 写盘路径与 `roiEditRequested` 连线无用例；三处归零的锁定类死接口保留；「运行到此」后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧（设计 §4.2 已知限制）。
-- [ ] **跨切片候选清单**（U1-a/U1-b/U1-c 的 defer，本切片未主动处理，原样转给下一切片）：
-  1. **U1-a 遗留 8 条**——`PropertyPanel` 订阅 `Theme::changed` 仍列第一优先（切主题时面板局部配色不跟；U1-d 新增的设置窗口沿用现状，影响面又大了一处）；其余 M8 版本号上屏、chip 创建样板抽公共构造、左栏「相机行」、`dotIcon` 静态缓存析构顺序、端到端时延彻底解法。
-  2. **工具箱 m1**：`Template` 等 `bHiddenByDefault` 算子在搜索框里找不到。
-  3. **画布**：小键盘 Delete 被 `modifiers()==NoModifier` 挡掉；锁定期仍可拖动节点写坐标；`NodeItem::shape()` 圆角命中区。
-  4. **编辑器**：`m_bRebuildPending` 是单标志而非逐工位；`onSaveClicked` 无条件写盘。（U1-b 的 m7「ROI 编辑期未禁用应用/试跑/保存」随 U1-d Task 6 自然消解——编辑器不再进入 ROI 编辑。）
-  5. **应用级 m11**：关运行画面时编辑器仍开着、进程不退（`WA_QuitOnClose` 取舍，**交产品定**）。
-  6. **U1-c 四条**：`StepGate` 墙钟做超时基准（换 `QElapsedTimer`）；快捷键单帧态抢方向键；**终审 M-8 池块基数项（需专门压力实测——U1-d 又加了一个持帧方，账本见 `src/07适配层/README.md`，缺省方案已是 14/16）**；终审 M-9 热切换契约。
-- [ ] **真机验证**（需用户先接回相机，网口 192.168.99.250 自 09-04 傍晚起 `MediaConnectState=Disconnected`）：① 删 `build/Debug` 下形状匹配模型缓存（`.shm` 与 `.gshm` 两种后缀都要清）；② S2-a 九步（`docs/验收记录-S2a.md` §5）；③ S2-b 清单（`docs/验收记录-S2b.md` §5）。
-- [ ] S3 前整理提交（S2-a/S2-b 复审分诊 defer 项）：M12 插件 include 目录只暴露 `CameraAbi.h`；M6 次版本拒绝 / I5 126-193 提示补用例；`startAll` 也用 tryLock；`SolutionAssembler.cpp:380` 的 `m_mapFanout[]`；`LogThrottle` 在插件日志上无界；`CameraSupervisor::start()` 锁内赋 `m_pHost`；`m_fnState` 加锁；N 台同时掉线的重试节奏写进注释。
-- [ ] S3 设计：brainstorming（通信层 §7.2、通信触发把报文转软触发、换型）。
+- [ ] Task 5 斑点（segMode fixed/auto/dyn/var、polarity、maskSize、dynOffset、varStdDev、varAbsThreshold、openRadius、closeRadius、circularityMin、anisometryMax、rectangularityMin）——实施者 opus 进行中（BASE `6bc76dd`）。
+- [ ] Task 6 一维码（elementSizeMax、orientation/Tol、measThresh、stopAfterResultNum、codeTypes、types 输出）
+- [ ] Task 7 二维码（stopAfterResultNum、moduleSize/symbolSize、contrastMin、contrastTolerance、deformationTolerance；取值表抄 26.05 文档）
+- [ ] Task 8 OCR 字体表加 SEMI/HandWritten
+- [ ] Task 9 收尾：`src/06检测工具/README.md` 回填、`docs/验收记录-T2.md`、计划执行后记、HANDOFF/DEVLOG；整切片 opus 终审 + 一波修复；删除 `.superpowers/sdd/...` 工作区。
+- [ ] P2 切片（用户已批）：形状匹配 contour_pruning 样本集训练进设置窗口；metrology/measure 对象复用；条码/二维码 train 与 ISO 15415；OCR find_text。P3：Deep OCR、预处理节点、灰度直方图。
+- [ ] 推送：本地领先 origin/main（a4308c1）很多提交，**只在用户要求时推送**。
 
 ## 4. 关键文件路径
 
-- **验收记录**：`docs/验收记录-U1d.md`（本切片，含明早的人工验收清单）；`-U1a.md` / `-U1b.md` / `-U1c.md` / `-S2a.md` / `-S2b.md` / `-T1.md` / `-SM.md`。
-- **设计与计划**：`docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`（§12 实施后记）、`docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`（执行后记）。
-- **U1-d 新增代码**：
-  - `src/07适配层/LocalFlowRunner.h/.cpp`（本地执行器：工作线程 + 拓扑键实例缓存 + 帧规则 + 源图回填）、`LocalRunHint.h/.cpp`（两个窗口共用的那句提示，`TestLocalRunHint` 钉住措辞分野）。
-  - `src/09界面/节点设置/`：`ISetupView.h`（控制器看视图的窄接口，`workingImage()` 是"必须脱离相机池块"的契约）、`NodeSetupController.h/.cpp`（四条链：训练/区域会话/检视/ROI）、`PreviewStripSetupView.h/.cpp`（唯一实现）、`NodeSetupWindow.h/.cpp`（独立窗口）、`NodeSetupBar.h/.cpp`（顶栏）。
-  - 改动：`src/01视觉内核/FlowEngine.h/.cpp`（`run` 加 `strStopAfter`）、`DisplayPack.h/.cpp`（`buildDisplayPack` 抽出）、`src/09界面/编辑器/*`（本地执行 + 转交）、`src/09界面/运行画面/TopBar.*`/`RunWindow.*`（「模板设置」）、`src/10应用/main.cpp`（三窗口五条接线）、`SolutionAssembler.cpp`（池块 `+2×N+2`）。
-- **README**（U1-d 已更新）：`src/09界面/README.md`（新增「节点设置组件」表；`EditorWindow`/`RunWindow`/`TopBar`/`NodeItem`/`FlowCanvas`/`PreviewStrip`/`EditorToolBar` 各行追加 U1-d 变更；主题订阅者名单 +2）、`src/07适配层/README.md`（新增 `LocalFlowRunner`/`LocalRunHint` 两行；**「谁持帧、各持几份」账本按现行公式重算**：`(显式 poolBlocks 或 队列容量×2+4) + 2×消费工位数 + 2`，缺省方案 16 块池、最坏持有 14 块）。
-- **截图**：`docs/images/u1d-editor-local-run.png`（编辑器试跑）、`u1d-setup-window.png`（设置窗口）、`u1d-setup-window-from-run.png` / `-from-editor.png`（两个入口）、`u1d-runwindow-node-setup-button.png`（顶栏「模板设置」）。
-- `recipes/hik.json`（真机）、`recipes/soak_fake.json`、`recipes/default.json`（截图与冒烟用，**不许改**）、`recipes/t1_demo.json`、`recipes/grid_demo.json`（**不许改**）。
-- 海康 SDK `E:/DevelopmentTools/HIKMV/MVS/Development`；x64 运行时 `C:/Program Files (x86)/Common Files/MVS/Runtime/Win64_x64`。
+- `src/01视觉内核/abi/BaseTransform.h`：基准系点变换助手（像素口径）；`src/tests/TestBaseTransform.cpp`：两条判据（轮廓变换一致；通用形状模型 180° 质心地面真值）。
+- `src/01视觉内核/FlowEngine.cpp`：`mapEffBase` 沿首前驱链继承。
+- `src/06检测工具/{03卡尺,04找圆,12拟合直线}/*Params.cpp`：P1 新参数与跨键校验（卡尺 mode/edgeSelect/interpolation；sigma ≤ 0.5×半长）。
+- `recipes/default.json`、`grid_demo.json`、`t1_demo.json`：找圆 measureLength1=10（再标定，原因见台账 Ruling 4/5）。
 
 ## 5. 下次会话应该做什么 (关键!)
 
-**给用户（明早验收）**：直接读 `docs/验收记录-U1d.md`——§1 是一眼看完的结果表，**§5 是复测清单**（A1–A10 已验、1–10 请你点一遍，每条都写了操作步骤与预期），§6 是我们知道但这次没做的事及各自的理由。跑起来只要 `build/Debug/quartz.exe`。
-
-**给下一个会话**：
-
-0. `git log --oneline -5` 与 `git status --short` 先看一眼——本仓库长期有两条线共用 `main`（U1 界面线 + SM 形状匹配线），**`git add` 一律列具体路径，提交一律 `git -c core.quotepath=false commit -m "..." -- <路径…>`，不要 `-A`/`.`/裸 commit**（U1-c 与本切片各撞过一次，教训见 `docs/验收记录-U1c.md` §7 与 `-U1d.md` §7）。
-1. ~~先把 U1-d 的定向复审结论回填~~（06:40 已完成）（§3 第一条：修复波那一轮 + 对端 `275bf5e` 那一轮），然后删台账工作区 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/`，U1-d 正式结项。
-2. **等用户的明早验收反馈**：§5 那十条 ☐ 若有不通过项，按 TDD 逐条修（先写复现脚本/驱动程序再改代码），修完补进 `docs/验收记录-U1d.md` §5 与 §6。
-3. 之后三选一，问用户：**(a)** 处理 §3 的跨切片候选清单（`PropertyPanel` 订阅 `Theme::changed` 与 U1-c 的池块压力实测这两条优先级最高）；**(b)** S2 真机验证（需先接回相机）；**(c)** 开 S3 设计（通信层）。
-4. **推送**：`origin/main` 停在 `3df110d`，本地领先 **26 个提交**（U1-d 全部 + SM 的 C1/C2 两轮）。上一次推送是 09-08 21:14 用户明确授权的那一次；**本次未推送，等用户点头**。
+1. 读台账 `progress.md`：找最后一个 `Task N: complete`，从下一个任务继续；若最后一行是某任务的 dispatch/修复轮，用 `git log --oneline -15` 对照实施者是否已提交，再决定是复审还是重派。
+2. 每任务流程：`scripts/task-brief` 已为 Task 2–9 生成简报（同目录 `task-N-brief.md`）→ 派实施者（sonnet/opus）→ `scripts/review-package PLAN BASE HEAD` → 派评审 → 修复轮 → 定向复审 → 台账写 complete → DEVLOG 用「只暂存自己 hunk」方式提交（见台账做法：`git show HEAD:DEVLOG.md` 生成补丁 `git apply --cached` 后 `git diff --cached --name-only` 确认只有 DEVLOG 再 commit）。
+3. Task 9 前跑整切片终审（opus，范围 `ec2792f..HEAD`）+ 一波修复；验收记录 §6 必须写：形状匹配自身 row/col 与叠加/base 1 px 不一致（对端领地未改）、grid_demo/t1_demo 无自动化覆盖、grid_demo 工位2/4 diameterMin/Max=100/200 恒 NG（既有设定）、4/8 邻域不做。
 
 ## 6. 需要用户确认的决策
 
-1. **「试跑一帧」/「试跑」两处文案**（U1-d 终审 m6，判定为产品用词取舍、不是缺陷）：编辑器顶栏那颗叫「**试跑一帧**」（U1-b 起就叫这个，含义是"用一帧数据跑一遍"），节点设置窗口顶栏那颗叫「**试跑**」。要不要统一成同一个词？（若统一，建议统一到「试跑一帧」——它把"一帧"这个关键事实写在按钮上；改动只是两处字符串加对应截图重截。）
-2. **三处归零的锁定类死接口删不删**：`FlowCanvas::setSelectionLocked`、`EditorToolBar::setStationEnabled`、`RailBar::setSelectionLocked`/`selectionRefused`。U1-a/U1-d 之后都没有生产调用方、也没有用例引用，现在各自声明处注明「保留给将来的锁定场景」。留着=多四段没人走的代码；删掉=将来真要做"编辑期锁界面"时得重写。**当前裁定是保留**，交你定是否删。
-3. **是否推送 main**：本地领先 `origin/main`（`3df110d`）26 个提交。
-4. **相机何时接回**（真机验证的前提）。
-5. **m11 `WA_QuitOnClose` 取舍**（沿用）：关掉运行画面时，编辑器/设置窗口应该跟着一起关（进程退出），还是作为独立窗口留着？现状是留着、进程不退——U1-d 之后窗口从两个变成三个，这个问题更明显了。
----
+- 示例配方 `default.json`/`grid_demo.json`/`t1_demo.json` 的找圆 `measureLength1` 20→10 是控制端裁定（Ruling 4/5）的再标定：口径修正后 bike_08/bike_11 直径 383.6/383.1 破 diameterMin=385（旧口径本就只余 0.368 px），改后直径 [395.2, 409.6]、新旧口径均 20/20。若用户不接受，可回退 `662dde8`/`3e7649a`，但无头闸门会回到 pass=17。
+- 卡尺 `min/max` 标签「宽度下/上限」→「量测值下/上限」（单边模式下旧文案错），检查项名「宽度」/「边位置」不变。
+- 推送时机。
 
 ## T1 工具库补齐（另一会话，2026-09-04 22:29 → 2026-09-06 01:07）——已完成
 
