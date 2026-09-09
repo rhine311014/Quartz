@@ -45,9 +45,11 @@ abi::OverlayItem edgeOverlay(double dRow, double dCol, double dPhi, double dLen2
 QVector<abi::FieldDesc> CaliperTool::outputFields() const {
     // 20260910 ZJH T2 P1：value 在边对模式是宽度、在单边模式是「边相对框中心的有符号位置」，所以显示名取中性的「量测值」；
     // amplitude 只有单边模式写，count/distances 只有边对模式写——下游（判定、清单、外发）按键名取，取不到的按缺字段处理
+    // 20260910 ZJH 终审修复波 Minor：distances 一次量测可能有多对边、bMultiRow=true，nType 应为 QVariantList
+    // 才与 texts/types/items 等其它多行字段一致；原先写成 Double 是笔误
     return {field("value", "量测值", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
             field("edge2Row", "边2行", QMetaType::Double, "px"), field("edge2Col", "边2列", QMetaType::Double, "px"),
-            field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), field("distances", "全部边对宽度", QMetaType::Double, "px", true),
+            field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), field("distances", "全部边对宽度", QMetaType::QVariantList, "px", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {

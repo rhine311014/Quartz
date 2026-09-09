@@ -47,7 +47,8 @@ const QVector<abi::ParamSpec>& BarCodeParams::specs() {
         oriTol.strTip = QStringLiteral("HALCON find_bar_code 的 orientation_tol：方向容差（度），有效范围 [orientation-tol, orientation+tol]；90=任意方向（不限）");
         v.push_back(oriTol);
         abi::ParamSpec measThresh = spec("measThresh", "量测阈值", T::Expert, "解码", P::Double, 0.05);
-        measThresh.varMin = 0.0; measThresh.varMax = 1.0; measThresh.nDecimals = 2;
+        // 20260910 ZJH 终审修复波 Minor：HALCON set_bar_code_param.html 原文 meas_thresh 取值域是 (0.0, .., 1.0]，不含 0.0——填 0 不会被这里挡住，会一路带到 run() 里才被 HALCON 拒绝抛异常，现场看到的是莫名其妙的 Failed（故障色），下限收紧到 0.01 把非法边界值挡在参数校验层
+        measThresh.varMin = 0.01; measThresh.varMax = 1.0; measThresh.nDecimals = 2;
         measThresh.strTip = QStringLiteral("HALCON find_bar_code 的 meas_thresh：扫描线边缘检测阈值，相对灰度动态范围的比例值；噪声大/干扰多时适当调高");
         v.push_back(measThresh);
         abi::ParamSpec stopNum = spec("stopAfterResultNum", "提前停止个数", T::Field, "解码", P::Int, 0);
@@ -73,7 +74,9 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dElementSizeMin = c.value(QStringLiteral("elementSizeMin")).toDouble();
     const double dElementSizeMax = c.value(QStringLiteral("elementSizeMax")).toDouble();
     if (dElementSizeMax < dElementSizeMin) {
-        if (pErr) *pErr = QStringLiteral("element_size_max=%1 小于 element_size_min=%2").arg(dElementSizeMax, 0, 'f', 2).arg(dElementSizeMin, 0, 'f', 2);
+        // 20260910 ZJH 终审修复波 Minor：老配方若单独把 elementSizeMin 调大到超过缺省的 elementSizeMax（8.0）就会
+        // 触发这条拒绝，文案补一句该调哪个键，不然用户只看到两个数值、不知道是该调低 min 还是调高 max
+        if (pErr) *pErr = QStringLiteral("element_size_max=%1 小于 element_size_min=%2；请同时调高 elementSizeMax（缺省 8.0）").arg(dElementSizeMax, 0, 'f', 2).arg(dElementSizeMin, 0, 'f', 2);
         return false;
     }
     // 20260910 ZJH 跨键校验必须在写成员**之前**做（与 CaliperParams::fromSet 同一条纪律，ParamSet::validate

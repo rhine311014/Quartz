@@ -55,10 +55,11 @@ TEST_CASE("二维码: 示例图解码、比对文本、读不到码判 NG、无�
     CHECK(table.scalar("读码.codeType")[0].toString() == "Data Matrix ECC 200");
     CHECK(table.scalar("读码.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("读码.overlay")).size() >= 1);
-    // 20260905 ZJH 评审前补（Ruling 30）：反相图验证 polarity 真的被下发。示例图本身是深底浅码，polarity="any"
+    // 20260910 ZJH 终审修复波 Minor：极性中文描述订正——dark_on_light=浅底深码（深色码在浅底上）、light_on_dark=深底浅码，原注释两个词写反了，只改文字不改断言
+    // 20260905 ZJH 评审前补（Ruling 30）：反相图验证 polarity 真的被下发。示例图本身是浅底深码，polarity="any"
     // 与 "dark_on_light" 在它上面结果一样，测不出 brief 缺陷①（polarity="any" 时跳过下发 SetDataCode2dParam）
-    // 的修复。把图反相（HImage::InvertImage，无参成员函数，HImage.h 确认返回 HImage）变成浅底深码，"any"/
-    // "light_on_dark" 应该仍读得到、"dark_on_light"（深底浅码专用）应该读不到——这才是对该修复有区分力的用例：
+    // 的修复。把图反相（HImage::InvertImage，无参成员函数，HImage.h 确认返回 HImage）变成深底浅码，"any"/
+    // "light_on_dark" 应该仍读得到、"dark_on_light"（浅底深码专用）应该读不到——这才是对该修复有区分力的用例：
     // 若实现退化回「any 时跳过下发」，standard 档隐式默认恰好是 dark_on_light，"any" 这一步会被悄悄当成
     // dark_on_light 下发，在反相图上读不到码，下面 count>=1 的断言就会失败
     {
@@ -71,13 +72,13 @@ TEST_CASE("二维码: 示例图解码、比对文本、读不到码判 NG、无�
         CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
         CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");   // 反相不改码文内容，钉死值不变
         CHECK(table.scalar("读码.ok")[0].toBool());
-        // 20260905 ZJH 深底浅码模式在浅底深码图上必须读不到——直接证明 polarity 真的下发且生效，不是摆设参数
+        // 20260905 ZJH 浅底深码模式在深底浅码图上必须读不到——直接证明 polarity 真的下发且生效，不是摆设参数
         ps.set("polarity", QStringLiteral("dark_on_light"));
         REQUIRE(pTool->applyParams(ps, &strErr));
         CHECK(pTool->run(ctx) == ToolStatus::Ok);
         CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(0.0));
         CHECK_FALSE(table.scalar("读码.ok")[0].toBool());
-        // 20260905 ZJH 正向确认取值名对：light_on_dark 是浅底深码专用，在反相图上应该读得到
+        // 20260905 ZJH 正向确认取值名对：light_on_dark 是深底浅码专用，在反相图上应该读得到
         ps.set("polarity", QStringLiteral("light_on_dark"));
         REQUIRE(pTool->applyParams(ps, &strErr));
         CHECK(pTool->run(ctx) == ToolStatus::Ok);

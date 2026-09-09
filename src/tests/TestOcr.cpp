@@ -330,6 +330,10 @@ TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、�
         if (strVal.contains(QStringLiteral("SEMI")) || strVal.contains(QStringLiteral("HandWritten"))) lstNew << strVal;
     }
     CHECK(lstNew.size() == 2);
+    // 20260910 ZJH 终审修复波 Minor（Task 8 评审）：size==2 只防「多了/少了几个」，精确断言两个具体文件名
+    // 才防「拼错成别的名字但数量凑巧还是 2 个」这类问题——与 OcrParams.cpp 的 lstEnumValue 字面量逐字对齐
+    CHECK(lstNew.contains(QStringLiteral("SEMI_Rej.omc")));
+    CHECK(lstNew.contains(QStringLiteral("HandWritten_0-9_Rej.omc")));
     for (const QString& v : lstNew) {
         // 20260910 ZJH 与 OcrTool.cpp 同一套字体解析口径：OcrTool::run() 把 lstEnumValue 里的裸文件名原样交给
         // HOCRMlp/HOCRCnn 构造函数，不自己拼路径，靠 HALCON 内部按 HALCONROOT 环境变量在 ocr/ 目录下查找
@@ -353,6 +357,8 @@ TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、�
     ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
     ps.set("font", QStringLiteral("SEMI_Rej.omc"));
     ps.set("polarity", QStringLiteral("dark"));
+    // 20260910 ZJH 终审修复波 Minor（Task 8 评审）：7×7 沿用本文件 DotPrint 用例已验证的收敛值，非为 SEMI 专门
+    // 调参——本用例本就不断言识别结果，只要求 run() 状态 Ok，没有必要另外调阈值
     ps.set("closeWidth", 7); ps.set("closeHeight", 7);
     QString strErr;
     REQUIRE(pTool->applyParams(ps, &strErr));

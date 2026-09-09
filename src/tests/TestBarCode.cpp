@@ -213,9 +213,11 @@ TEST_CASE("一维码 P1: 多码制清单、types 输出、未知码制拒绝、s
     ps.set("codeTypes", QStringLiteral("EAN-13, Code 128"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
-    CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+    // 20260910 ZJH 终审修复波 Minor：code12801.png 只有一个码，用精确断言而不是 >=1——防的是「多解出/少解出」
+    // 都被 >= 放过去的问题，与本文件其它「count==N」断言的钉死风格一致
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
     const QVariantList lstTypes = table.scalar("读码.types");
-    REQUIRE(lstTypes.size() >= 1);
+    REQUIRE(lstTypes.size() == 1);
     CHECK(lstTypes[0].toString() == "Code 128");
     CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
     // 20260910 ZJH 未知码制名：applyParams 必须拒绝且文案指名是哪个词；拒绝要等于"一个字都没改"——
