@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 03:57 - 二维码提前停止与尺寸/对比度
+- **修改文件**: `src/06检测工具/15二维码/DataCodeParams.h`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.h`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/tests/TestDataCode.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: T2 P1 Task 7：二维码新增 stopAfterResultNum / moduleSizeMin,Max / symbolSizeMin,Max / contrastMin / contrastTolerance / deformationTolerance 八个键，缺省全为「不下发」（0/preset），老配方行为不变；applyParams 改为「解析→临时模型试下发→全通过才提交」，码制不支持某参数或取值时当场拒绝并点名（参数 X 对码制 Y 不可用），拒绝时成员一个不动；跨键校验（max<min）在写成员之前；stop_after_result_num 0→1000 兜底；适用码制按本机 26.05 文档抄并逐一实测（deformation_tolerance 为 DM ECC200+QR，取值 low/curved）
+- **关联功能**: 检测工具 / 二维码（规格 §5.5）
+
 ### 03:33 - Task6 修复轮：尺寸上下限校验
 - **修改文件**: `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/tests/TestBarCode.cpp`
 - **修改类型**: 修改
