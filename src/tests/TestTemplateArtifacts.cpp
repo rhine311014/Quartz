@@ -1,0 +1,213 @@
+// 20260909 ZJH U1-e B（设计 §4.4）：loadTemplateArtifacts 的纯逻辑用例——它是模板资产读取的**唯一**实现
+// （「检视」链与模板浏览窗两个消费者共用），所以它读到什么、读不到时说什么，都要有用例钉住。
+//
+// 20260909 ZJH 本用例不构造任何部件：测试进程只有 QCoreApplication（见 TestMain.cpp），而 TemplateArtifacts
+// 的硬约束就是"不依赖 QWidget"——这份用例本身即是那条约束的回归保护（哪天有人在里面 include 一个部件头
+// 并真去构造，本文件会在链接期/运行期当场翻车）。
+//
+// 20260909 ZJH 为什么把 Paths::setRoot 换到临时目录：方案里的 modelFile/maskFile 存的是相对 recipes 的路径，
+// resolveRecipePath 拿 Paths::recipes() 去拼；不换根就会读写真实构建目录、污染冒烟与手工验收。用完必须还原
+// （RootGuard 析构里 setRoot("")），Paths 是**进程级**单例，后面跑到的用例会拿着一个已被删掉的目录当根
+#include <doctest/doctest.h>
+
+#include "Overlay.h"
+#include "PathExpand.h"
+#include "Paths.h"
+#include "PluginHost.h"
+#include "Solution.h"
+#include "TemplateArtifacts.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QVariantMap>
+#include <HalconCpp.h>
+#include <memory>   // 20260909 ZJH registry.create 返回 std::unique_ptr<abi::ITool>
+
+using namespace quartz;
+using namespace quartz::ui;
+using namespace quartz::vision;
+using namespace HalconCpp;
+
+namespace {
+
+// 20260909 ZJH 文件级 static（同 TestNodeSetupController.cpp 顶部那条注释的理由）：局部 QTemporaryDir 在用例
+// 函数体结束时就把目录删了，而 Paths 的根是进程级状态；让目录活到测试进程退出，两者生命期才对得上
+static QTemporaryDir s_tmpRootDir;
+
+// 20260909 ZJH 进出用例成对切换 Paths 根。用 RAII 而不是在用例末尾写一行还原——REQUIRE 失败会直接抛出，
+// 写在末尾的还原会被跳过，后面的用例就拿着一个错误的根跑
+struct RootGuard {
+    RootGuard() { foundation::Paths::setRoot(s_tmpRootDir.path()); }
+    ~RootGuard() { foundation::Paths::setRoot(QString()); }
+};
+
+// 20260909 ZJH 算子注册表：插件目录**显式**用 applicationDirPath()+"/plugins/tools"，不能用 Paths::pluginsTools()——
+// 后者跟着上面被换掉的根走，临时目录里没有插件 DLL，registry 会是空的，create("ShapeMatch") 直接返回空指针
+ToolRegistry& reg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        bLoaded = true;
+    }
+    return s;
+}
+
+// 20260909 ZJH 合成零件（与 TestShapeMatch.cpp 的 synthPart 同一张图）：200×200 暗底 + 中央亮矩形 + 右上亮圆，
+// 圆打破旋转对称，训练出的轮廓点数足够多（用例要断言"至少有一条点数 > 2 的轮廓"）
+HImage synthPart() {
+    HImage img;
+    img.GenImageConst("byte", 200, 200);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rect; rect.GenRectangle1(80.0, 70.0, 119.0, 129.0);
+    HRegion dot;  dot.GenCircle(70.0, 140.0, 8.0);
+    img = img.PaintRegion(rect, 220.0, "fill");
+    img = img.PaintRegion(dot, 220.0, "fill");
+    return img;
+}
+
+QVariantMap roiOf(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+
+// 20260909 ZJH 方案取构建目录里那份 default.json（含 工位1/形状匹配 这个 ShapeMatch 节点）——与
+// TestNodeSetupController.cpp 同一个理由：断言的是"产品真正会加载的那份配方"，节点名/类型对不上时当场失败
+bool loadDefaultSolution(Solution* pOut) {
+    QString strErr;
+    return pOut->load(QCoreApplication::applicationDirPath() + QStringLiteral("/recipes/default.json"), &strErr);
+}
+
+// 20260909 ZJH 真训练一份模型资产（不是手工伪造 .model.json）：写参考图 → registry.create("ShapeMatch") →
+// applyParams(refImage + modelFile + modelRoi + trainRequest) 触发建模并落盘 <stem>.gshm/.contours.hobj/.model.json。
+// 为什么必须真训：loadTemplateArtifacts 的 stem 规则、轮廓平移公式、缺键清单全都要与**算子实际写出来的东西**
+// 对得上，伪造的摘要只能证明"我读得懂我自己写的 JSON"
+// 返回：真 = 训练成功；strRef/strModel 回传两个绝对路径
+bool trainInto(const QString& strDir, QString* pRef, QString* pModel) {
+    if (!QDir().mkpath(strDir)) return false;
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    const QString strModel = strDir + QStringLiteral("/model.gshm");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20260909 ZJH ITool/ParamSet 都在 quartz::abi 下，显式限定而不是 `using namespace quartz::abi`——
+    // 本文件同时用着 abi::OverlayKind 这类限定名，两种写法混用只会让"这个名字到底从哪来"更难认
+    std::unique_ptr<abi::ITool> pTool = reg().create(QStringLiteral("ShapeMatch"));
+    if (!pTool) return false;
+    abi::ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roiOf(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    QString strErr;
+    if (!pTool->applyParams(ps, &strErr)) return false;
+    *pRef = strRef;
+    *pModel = strModel;
+    return true;
+}
+
+// 20260909 ZJH 把方案里 工位1/形状匹配 的一个键改掉，走 Solution::setParam（真校验，与产品同一条路），
+// 失败当场把原因摆出来——用 REQUIRE 会让"参数没设进去"伪装成"读资产失败"，那是最难查的一类假阴性
+void setNodeParam(Solution& sol, const QString& strKey, const QVariant& value) {
+    QString strErr;
+    REQUIRE_MESSAGE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("形状匹配"), strKey, value, reg(), &strErr),
+                    strErr.toStdString());
+}
+
+// 20260909 ZJH 数一数某种图元有几个：用例对"叠加里到底有什么"下断言，靠计数而不是靠下标——图元的**顺序**
+// 是实现细节（ROI 框、轮廓、负区域、原点十字的先后随实现走），种类与数量才是契约
+int countKind(const QVector<abi::OverlayItem>& vec, abi::OverlayKind kind, abi::OverlayColor color) {
+    int n = 0;
+    for (const abi::OverlayItem& it : vec) {
+        if (it.kind == kind && it.color == color) ++n;
+    }
+    return n;
+}
+
+}   // namespace
+
+TEST_CASE("TemplateArtifacts: 未训练两种情形都不成立，原因说人话") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+    REQUIRE(sol.station(QStringLiteral("工位1")) != nullptr);
+    REQUIRE(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配")) != nullptr);
+
+    // ---- ① 连参考图都没有（refImage 为空）：从没训练过的节点就是这副样子 ----
+    // 20260909 ZJH 显式清空而不是依赖 default.json 里那一行：default.json 的 refImage 指向 ${HALCONEXAMPLES}，
+    // 那张图在开发机上**存在**，不清空的话本用例走的就不是"没有参考图"这一支，换台没装示例图的机器结论还会翻转
+    setNodeParam(sol, QStringLiteral("refImage"), QString());
+    const TemplateArtifacts none = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    CHECK_FALSE(none.bValid);
+    CHECK(none.strError.contains(QStringLiteral("尚未训练")));
+
+    // ---- ② 有参考图但没有 .model.json：训练过旧版本 / 建模从没成功 ----
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/untrained");
+    REQUIRE(QDir().mkpath(strDir));
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    setNodeParam(sol, QStringLiteral("refImage"), strRef);
+    setNodeParam(sol, QStringLiteral("modelFile"), strDir + QStringLiteral("/model.gshm"));
+    const TemplateArtifacts stale = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    CHECK_FALSE(stale.bValid);
+    CHECK(stale.strError.contains(QStringLiteral("尚未训练或模型为旧版")));
+    CHECK(stale.strError.contains(QStringLiteral("model.model.json")));   // 缺哪个文件必须点名，用户才知道该重训
+}
+
+TEST_CASE("TemplateArtifacts: 训练后读齐参考图/ROI框/轮廓/原点十字/摘要，掩模按 maskFile 出现") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/trained");
+    QString strRef, strModel;
+    REQUIRE(trainInto(strDir, &strRef, &strModel));
+    // 算子确实把三份资产都写出来了（stem = modelFile 去扩展名）——下面读的就是这三份
+    REQUIRE(QFile::exists(strDir + QStringLiteral("/model.model.json")));
+    REQUIRE(QFile::exists(strDir + QStringLiteral("/model.contours.hobj")));
+    setNodeParam(sol, QStringLiteral("refImage"), strRef);
+    setNodeParam(sol, QStringLiteral("modelFile"), strModel);
+
+    const TemplateArtifacts art = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    REQUIRE_MESSAGE(art.bValid, art.strError.toStdString());
+    CHECK(art.strRefPath == strRef);
+    CHECK(art.strModelStem == strDir + QStringLiteral("/model"));
+    // 参考图真的读进来了（合成零件是 200×200）
+    CHECK(static_cast<int>(art.hoRef.Width().L()) == 200);
+    CHECK(static_cast<int>(art.hoRef.Height().L()) == 200);
+
+    // ---- 叠加：ROI 框（Info 矩形）恰一个 ----
+    CHECK(countKind(art.overlays, abi::OverlayKind::Rect, abi::OverlayColor::Info) == 1);
+    // ---- 叠加：模型轮廓（Ok 折线，点数 > 2）至少一条；原点十字是两条**恰好 2 点**的 Ok 折线 ----
+    int nContour = 0, nCross = 0;
+    for (const abi::OverlayItem& it : art.overlays) {
+        if (it.kind != abi::OverlayKind::Polyline || it.color != abi::OverlayColor::Ok) continue;
+        if (it.pts.size() == 2) ++nCross; else if (it.pts.size() > 2) ++nContour;
+    }
+    CHECK(nContour >= 1);
+    CHECK(nCross == 2);   // 原点十字：一横一竖，各 2 点（originCross 的形状契约）
+    // 20260909 ZJH 十字必须落在**图内**：轮廓与十字都按 .model.json 的训练域重心平移，缺键校验若失效
+    // （fromJson 对残缺输入返回空对象、重心静默变 0）它们会全部挤到左上角 (0,0)——这条断言正是那条闸的回归
+    for (const abi::OverlayItem& it : art.overlays) {
+        if (it.kind == abi::OverlayKind::Polyline && it.color == abi::OverlayColor::Ok && it.pts.size() == 2) {
+            CHECK(it.pts.first().x() > 1.0);
+            CHECK(it.pts.first().y() > 1.0);
+        }
+    }
+
+    // ---- 信息行 ----
+    CHECK(art.strInfo.contains(QStringLiteral("层数")));
+    CHECK(art.strInfo.contains(QStringLiteral("对比度")));
+
+    // ---- 掩模：没设 maskFile 时没有；设上就有 ----
+    CHECK_FALSE(art.bHasMask);
+    const QString strMask = strDir + QStringLiteral("/mask.hobj");
+    HRegion mask;
+    mask.GenRectangle1(70.0, 60.0, 130.0, 140.0);
+    mask.WriteRegion(strMask.toStdString().c_str());
+    setNodeParam(sol, QStringLiteral("maskFile"), strMask);
+    const TemplateArtifacts masked = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    REQUIRE_MESSAGE(masked.bValid, masked.strError.toStdString());
+    CHECK(masked.bHasMask);
+    double dRow = 0.0, dCol = 0.0;
+    CHECK(masked.hoMask.AreaCenter(&dRow, &dCol) > 0);   // 读进来的是一块真有面积的区域，不是空对象
+}

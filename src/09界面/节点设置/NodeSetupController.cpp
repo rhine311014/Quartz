@@ -3,44 +3,19 @@
 #include "Logger.h"
 #include "Paths.h"
 #include "PathExpand.h"    // 20260907 ZJH SM Task 8：abi::resolveRecipePath——现有区域文件/参考图都存相对路径
+#include "TemplateArtifacts.h"   // 20260909 ZJH U1-e B：模板资产读取的唯一实现（nodeParamOf/loadNodeRefImage/loadTemplateArtifacts）
 #include "ViewGeometry.h"  // 20260909 ZJH U1-d Task 4：regularPolygonRoi——「新图形」选 polygon 时算初始顶点
 
 #include <QFile>
-#include <QJsonDocument>   // 20260908 ZJH SM Task 9：读 .model.json
-#include <QJsonObject>     // 20260908 ZJH SM Task 9：同上
 #include <QMessageBox>
 #include <QWidget>   // 20260909 ZJH 修复轮 1（I2）：dialogParent() 返回 QWidget*，实现文件里要完整类型
 #include <algorithm>       // 20260907 ZJH SM Task 8：onRegionNewShape 用 std::min 算初始候选图形半径
 
-namespace quartz::ui {
+// 20260909 ZJH U1-e B：本文件原有的匿名命名空间（contoursToOverlay/originCross）与 <QJsonDocument>/<QJsonObject>
+// 已随 beginInspect 的读文件段整体搬到 TemplateArtifacts.cpp——那段逻辑现在有「检视」与「模板浏览窗」两个
+// 消费者，只能有一份实现。本文件不再直接读 .model.json/.contours.hobj
 
-namespace {
-// 20260908 ZJH SM Task 9：与 src/06检测工具/02形状匹配/ShapeMatchTool.cpp 匿名命名空间内的同名函数逐字同一份；
-// 算子是运行时加载的 DLL，界面不能链接它，只能各自留一份完全相同的实现——改这两个函数时务必去 ShapeMatchTool.cpp
-// 同步改一遍，两处失配会导致检视叠加与运行时叠加各画各的
-// 20260907 ZJH XLD 轮廓 → 折线图元；超过 500 点按步长抽稀（沿用旧实现）
-QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi::OverlayColor color) {
-    QVector<abi::OverlayItem> vec;
-    const Hlong nObj = cont.CountObj();
-    for (Hlong i = 1; i <= nObj; ++i) {
-        HalconCpp::HTuple rows, cols;
-        cont.SelectObj(i).GetContourXld(&rows, &cols);
-        const Hlong n = rows.Length();
-        if (n < 2) continue;
-        const Hlong nStep = n > 500 ? n / 500 : 1;
-        abi::OverlayItem item; item.kind = abi::OverlayKind::Polyline; item.color = color;
-        for (Hlong k = 0; k < n; k += nStep) item.pts.push_back(QPointF(cols[k].D(), rows[k].D()));
-        vec.push_back(item);
-    }
-    return vec;
-}
-// 20260907 ZJH 原点十字：两条 12 px 折线
-QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColor color) {
-    abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
-    abi::OverlayItem v; v.kind = abi::OverlayKind::Polyline; v.color = color; v.pts = {QPointF(dCol, dRow - 6), QPointF(dCol, dRow + 6)};
-    return {h, v};
-}
-}   // namespace
+namespace quartz::ui {
 
 NodeSetupController::NodeSetupController(vision::Solution& solution, const vision::ToolRegistry& registry,
                                           ISetupView& view, QObject* pParent)
@@ -201,39 +176,17 @@ bool NodeSetupController::bumpTrainRequest(const QString& strStation, const QStr
     return true;
 }
 
+// 20260909 ZJH U1-e B：本类这两个公开方法的**实现**已搬进 TemplateArtifacts.cpp（自由函数 nodeParamOf /
+// loadNodeRefImage），这里只剩转调。为什么保留方法而不是让调用方直接用自由函数：它们是本类既有的公开 API
+// （宿主与用例都可能在用），删掉是破坏性改动；而"留一份副本"必然与模板浏览窗那边分叉——同一个节点的
+// refImage，两条读路径解释得不一样，就是不报错的假模板。二选一取"保留签名、转调唯一实现"
 QString NodeSetupController::nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const {
-    // 20260908 ZJH 与 trainCurrentNode（现 bumpTrainRequest）读 trainRequest 同一条路径：直接读方案里该节点的
-    // 参数表，缺省空串——本函数只读不校验，调用方（beginRegionSession 找现有区域文件、loadRefImage 找参考图）
-    // 各自决定"读到空串"该怎么办
-    if (const vision::StationDef* pStation = m_solution.station(strStation)) {
-        if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
-            return pNode->params.value(strKey).toString();
-        }
-    }
-    return QString();
+    return nodeParamOf(m_solution, strStation, strNode, strKey);
 }
 
 bool NodeSetupController::loadRefImage(const QString& strStation, const QString& strNode,
                                         HalconCpp::HImage* pOut, QString* pErr) const {
-    // 20260908 ZJH 区域会话必须在已有参考图上画掩模/负区域——没训练过（refImage 从没写过）就没有底图可画，
-    // 礼貌拒绝而不是拿一张空图硬开会话。resolveRecipePath 把方案里存的相对路径换成磁盘上的绝对路径
-    // （trainCurrentNode 写 refImage 时存的正是相对 recipes 的那种路径）
-    const QString strPath = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("refImage")));
-    if (strPath.isEmpty() || !QFile::exists(strPath)) {
-        if (pErr) *pErr = QStringLiteral("参考图不存在：%1").arg(strPath.isEmpty() ? QStringLiteral("(refImage 为空)") : strPath);
-        return false;
-    }
-    try {
-        pOut->ReadImage(strPath.toStdString().c_str());
-        // 20260908 ZJH 训练用的参考图统一是灰度（trainCurrentNode 写的是相机原始帧，可能是彩色）；HalconView
-        // 的静态图与 setEditRegion 叠加对通道数没有要求，这里转灰度只是让会话底图与训练时实际喂给
-        // create_shape_model 的那张图保持同一种表示，不是强制要求
-        if (pOut->CountChannels() > 1) *pOut = pOut->Rgb1ToGray();
-        return true;
-    } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
-        return false;
-    }
+    return loadNodeRefImage(m_solution, strStation, strNode, pOut, pErr);
 }
 
 // ============================================================================
@@ -634,102 +587,30 @@ void NodeSetupController::endRegionSession() {
 
 bool NodeSetupController::beginInspect() {
     const QString strStation = m_strTargetStation, strNode = m_strTargetNode;
-    QString strErr;
-    HalconCpp::HImage ref;
-    // 20260908 ZJH 没训练过（refImage 从没写过/文件被删）就没有底图可看，礼貌拒绝——不进任何界面状态
-    if (!loadRefImage(strStation, strNode, &ref, &strErr)) {
-        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("尚未训练（%1）").arg(strErr));
+    // 20260909 ZJH U1-e B（设计 §4.1）：读文件那一整段（stem 规则、缺键校验、轮廓平移、掩模/负区域）已搬进
+    // loadTemplateArtifacts——模板浏览窗要显示**同一份**资产，两处各读一遍必然分叉。本函数从此只负责
+    // "进检视这个界面状态"：判定与文案一个字都没变（失败原因原样进弹框）
+    const TemplateArtifacts art = loadTemplateArtifacts(m_solution, strStation, strNode);
+    if (!art.bValid) {
+        // 20260909 ZJH 四种失败原因（尚未训练 / 缺 .model.json / 摘要不完整 / 读资产失败）在 strError 里已经
+        // 是成句的人话，这里不再拼装第二层措辞——加前缀只会变成「Quartz：尚未训练（参考图不存在：…）」这种套娃
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), art.strError);
         return false;
     }
-    // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp:61）逐字一致：modelFile
-    // 非空用它、否则用 refImage，取绝对路径后去掉最后一个扩展名——两处算出同一个 stem 才能找到同一份资产
-    const QString strModelRel = nodeParam(strStation, strNode, QStringLiteral("modelFile"));
-    QString strStem = abi::resolveRecipePath(strModelRel.isEmpty() ? nodeParam(strStation, strNode, QStringLiteral("refImage")) : strModelRel);
-    // 20260908 ZJH 与算子同款修复（ShapeMatchTool.cpp:66）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠
-    // 路径下把 nSlash 算小，反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——qMax 兼容两种分隔符
-    const int nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strStem.lastIndexOf(QLatin1Char('.'));
-    if (nDot > nSlash) strStem = strStem.left(nDot);
-    QFile fJson(strStem + QStringLiteral(".model.json"));
-    // 20260908 ZJH 参考图存在但 .model.json 缺失 = 训练过旧版本/从未真正建模成功——两种情况都不该硬着头皮
-    // 往下读，缺哪个文件直接摆出来，用户知道该重新点「训练」
-    if (!fJson.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName()));
-        return false;
-    }
-    const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
-    // 20260908 ZJH 收尾波 C2：读完立刻关句柄，绝不让它一路开到函数结束、跨过后面的 QMessageBox 与
-    // beginStaticImage 静态图会话（用户可能在检视界面停留很久）。原因是 Windows 的文件共享语义：本进程还开着
-    // 这份 `.model.json` 时，工位线程那边算子的 commitTmpFile（QFile::remove(旧文件) + QFile::rename(.tmp)）
-    // 会直接失败（ERROR_SHARING_VIOLATION），用户看到的是「写训练摘要失败（磁盘空间或权限）」——而磁盘和权限
-    // 都没问题，真正的原因是检视窗还开着。终审 I2 的「先写 .tmp 再改名」是写侧的一半，读侧不松手同样会把它顶掉。
-    // 注：QFile::fileName() 在 close() 之后仍然有效，下面的错误文案照常点名这份文件
-    fJson.close();
-    // 20260908 ZJH 终审 I2（读侧的一半）：缺键校验绝不能省。`.model.json` 由工位线程在 train() 里写、本函数在主线程读，
-    // 训练刚开始/正在写的一瞬间读到的可能是空文件或半份 JSON——fromJson 对残缺输入返回**空对象**而不报错，
-    // 于是 domainCentroidRow/Col 静默变 0、roi 四角全 0，轮廓被画到图像左上角、原点十字落在 (0,0)，
-    // 一条错都不报却全是错的（算子侧 readModelJson（ShapeMatchTool.cpp）早就做了同款检查，这一半原先漏了）。
-    // 写侧已改成「先写 .tmp 再改名」把窗口消掉，这里是第二道闸：手改坏文件、旧版本残留、跨卷改名失败都还能兜住
-    for (const char* szKey : {"domainCentroidRow", "domainCentroidCol", "roi"}) {
-        if (!o.contains(QLatin1String(szKey))) {
-            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName()));
-            return false;
-        }
-    }
-    // 20260908 ZJH 训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列（与 ShapeMatchTool.cpp
-    // 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆。originRow/Col 缺省 0 是**合法**语义
-    // （用户没设原点偏移就是 0），故不在上面的必需键清单里
-    const double dRefRow = o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble();
-    const double dRefCol = o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble();
-    QVector<abi::OverlayItem> ov;
-    try {
-        // 20260908 ZJH 训练时圈的 ROI 矩形（Info 色）：四角按 左上/右上/右下/左下 摆，与 abi::OverlayItem::pts
-        // 对 Rect 的约定（Overlay.h:19）一致
-        const QJsonObject r = o.value("roi").toObject();
-        abi::OverlayItem roiItem; roiItem.kind = abi::OverlayKind::Rect; roiItem.color = abi::OverlayColor::Info;
-        roiItem.pts = {QPointF(r.value("c1").toDouble(), r.value("r1").toDouble()), QPointF(r.value("c2").toDouble(), r.value("r1").toDouble()),
-                       QPointF(r.value("c2").toDouble(), r.value("r2").toDouble()), QPointF(r.value("c1").toDouble(), r.value("r2").toDouble())};
-        ov.push_back(roiItem);
-        // 20260908 ZJH 模型轮廓（.contours.hobj，模型坐标系、原点已偏移）平移到参考图坐标系：与
-        // ShapeMatchTool.cpp:189 训练时算 m_dRefRow/m_dRefCol 用的同一个 HomMat2dTranslate(row, col) 参数顺序
-        HalconCpp::HXLDCont cont;
-        cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
-        HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
-        ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，已复制到本文件匿名命名空间
-        // 20260908 ZJH 负区域文件是可选的（没画过就没有）：存在才读、才叠红色边界，不存在不是错误
-        const QString strClutter = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("clutterFile")));
-        if (!strClutter.isEmpty() && QFile::exists(strClutter)) {
-            HalconCpp::HRegion clutter; clutter.ReadRegion(strClutter.toStdString().c_str());
-            ov += contoursToOverlay(clutter.GenContourRegionXld("border"), abi::OverlayColor::Ng);
-        }
-        ov += originCross(dRefRow, dRefCol, abi::OverlayColor::Ok);
-        // 20260908 ZJH 掩模也是可选的；读到才用 setEditRegion 半透明填充（同 RegionEditSession::fillColor(Mask)
-        // 与区域会话用的同一种颜色语义），检视模式下这块区域只读、不能再编辑
-        const QString strMask = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("maskFile")));
-        // 20260908 ZJH 前面这些读文件/建叠加步骤全部成功才走到这里——beginStaticImage 之后的任何失败（包括紧
-        // 接着的掩模读取）都会落进下面的 catch，catch 里对称调用 endStaticImage()，不会留下"视图已经切到静态
-        // 但状态没跟上"的半吊子中间态
-        m_view.beginStaticImage(ref);
-        if (!strMask.isEmpty() && QFile::exists(strMask)) {
-            HalconCpp::HRegion mask;
-            mask.ReadRegion(strMask.toStdString().c_str());
-            m_view.setEditRegion(mask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
-        }
-    } catch (HalconCpp::HException& e) {
-        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-        m_view.endStaticImage();   // 20260908 ZJH 对称收尾：beginStaticImage 之后失败绝不能把视图留在静态模式
-        return false;
-    }
-    m_view.setStaticOverlays(ov);
+    // 20260909 ZJH 视图三步的顺序与原实现一致：先换静态底图（叠加要画在它上面），掩模走 setEditRegion 的
+    // 半透明填充通道（与区域会话同一种颜色语义，检视期只读、不能再编辑），最后交叠加。
+    // 与原实现的差异：原来 beginStaticImage 排在掩模**读取**之前，读失败要靠 catch 里的 endStaticImage() 收回去；
+    // 现在文件全部读完才碰视图，不再可能出现"视图已切到静态、资产却没读完"的中间态，那条对称收尾也就不需要了
+    m_view.beginStaticImage(art.hoRef);
+    if (art.bHasMask) m_view.setEditRegion(art.hoMask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
+    m_view.setStaticOverlays(art.overlays);
     m_bInspecting = true;
     m_strRoiStation = strStation;
     m_strRoiNode = strNode;   // 20260908 ZJH 钉住三元组，理由与 beginRegionSession 相同：与普通 ROI 编辑的约定形状保持一致
     enterRoiUi();
     m_view.setRoiButtonsVisible(false);   // 检视模式没有确定/取消，只有区域条自己的「关闭」
     m_view.setRegionBarMode(SetupRegionBar::Inspect, QStringLiteral("检视"));
-    m_view.setRegionInfo(QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4 · 训练于 %5")
-                             .arg(o.value("contrastLow").toDouble(), 0, 'f', 0).arg(o.value("contrastHigh").toDouble(), 0, 'f', 0).arg(o.value("minContrast").toDouble(), 0, 'f', 0)
-                             .arg(o.value("numLevels").toInt()).arg(o.value("trainedAt").toString()));
+    m_view.setRegionInfo(art.strInfo);
     return true;
 }
 

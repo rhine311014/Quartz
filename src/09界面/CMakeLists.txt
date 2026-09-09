@@ -93,6 +93,11 @@ add_library(quartz_ui STATIC
     # 画面依赖走 ISetupView（编辑器给 PreviewStrip 的薄适配器，单元测试给假视图），供 Task 5 的独立设置窗口复用。
     # NodeSetupController.h 含 Q_OBJECT（QObject 派生，有 public slots 与两个信号），靠顶层 CMAKE_AUTOMOC 处理
     节点设置/ISetupView.h
+    # 20260909 ZJH U1-e B：模板资产读取的唯一实现（参考图 + .model.json + .contours.hobj + 掩模/负区域 → 一份
+    # 可直接画的叠加）。从 NodeSetupController::beginInspect 整段搬出，供「检视」链与模板浏览窗两个消费者共用；
+    # **不含任何 QWidget**，单元测试进程（只有 QCoreApplication）能直接跑
+    节点设置/TemplateArtifacts.h
+    节点设置/TemplateArtifacts.cpp
     节点设置/NodeSetupController.h
     节点设置/NodeSetupController.cpp
     节点设置/PreviewStripSetupView.h
@@ -103,6 +108,10 @@ add_library(quartz_ui STATIC
     # 入口接线（编辑器/运行画面/main.cpp）是 Task 6，本切片只建窗口与工具条
     节点设置/NodeSetupBar.h
     节点设置/NodeSetupBar.cpp
+    # 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻显示这个节点已训练出的参考图/轮廓/掩模/负区域）。
+    # 含 Q_OBJECT（QWidget 派生），靠顶层 CMAKE_AUTOMOC 处理
+    节点设置/TemplatePane.h
+    节点设置/TemplatePane.cpp
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
     系统页/SettingsDialog.cpp

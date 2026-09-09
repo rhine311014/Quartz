@@ -12,6 +12,8 @@
 #include "PreviewStripSetupView.h"
 #include "PropertyModel.h"      // 20260909 ZJH strAction=="roi" 那一路要现查这个键的形状与当前值（与属性面板同一份模型）
 #include "PropertyPanel.h"
+#include "TemplateArtifacts.h"   // 20260909 ZJH U1-e B：refreshTemplatePane 读一份模板资产交给浏览窗
+#include "TemplatePane.h"
 #include "Theme.h"
 #include "ToolCatalog.h"        // 20260909 ZJH 标题 chip 第三段：类型注册名 → 中文名
 
@@ -53,9 +55,30 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 注释"缺省可编辑…只读是显式选择"）。本窗口存在的理由就是改这一个节点的参数
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
 
+    // 20260909 ZJH U1-e B（设计 §4.3）：右栏由"只有属性面板"改成上下两块——上面照旧是参数表，下面是新的
+    // 「模板」浏览窗（常驻显示这个节点已经训练出来的参考图/轮廓/掩模/负区域）。为什么摆在右栏而不是另开一列：
+    // 用户改的是**这个节点**的参数，模板是这些参数的产物，两者同一列上下相邻，改一个数就能立刻低头对一眼；
+    // 中间那张大工作图仍然完整留给 ROI/掩模/负区域的在图交互，一个像素都没让出去
+    m_pTemplate = new TemplatePane(this);
+
+    m_pRightSplit = new QSplitter(Qt::Vertical, this);
+    m_pRightSplit->addWidget(m_pProps);
+    m_pRightSplit->addWidget(m_pTemplate);
+    // 20260909 ZJH 初始 60/40（设计 §4.3）：参数表是主要操作对象、行数多，占大头；模板窗格给 40% 已经能把
+    // 一张常见参考图看清楚。两份按窗口高度 860 折算，合计不留超出量（同上面水平分割器的既有做法）
+    m_pRightSplit->setSizes({static_cast<int>(860 * 0.6), static_cast<int>(860 * 0.4)});
+    m_pRightSplit->setStretchFactor(0, 1);   // 窗口变高时多出来的高度给参数表（能多露几行）
+    m_pRightSplit->setStretchFactor(1, 0);   // 模板窗格按内容驱动，不跟着一起长
+    // 20260909 ZJH 两栏都不许被拖没：模板窗格里是原生 HALCON 窗口（同中间那栏的理由，0 高既没意义又给
+    // SetWindowExtents 喂非法尺寸）；参数表拖没了就再也回不去（本窗口存在的理由就是改参数）。
+    // 想暂时不看模板可以把分割条拖到窗格的最小高度 240，够用
+    m_pRightSplit->setCollapsible(0, false);
+    m_pRightSplit->setCollapsible(1, false);
+    m_pRightSplit->setOpaqueResize(false);   // 20260909 ZJH 同下面水平分割器：原生 HALCON 窗口不进 Qt 合成栈，即时重排会留重影
+
     m_pSplit = new QSplitter(Qt::Horizontal, this);
     m_pSplit->addWidget(m_pPreview);
-    m_pSplit->addWidget(m_pProps);
+    m_pSplit->addWidget(m_pRightSplit);
     m_pSplit->setSizes({1400 - kPropsWidth, kPropsWidth});   // 两份合计 = 上面 resize 的宽度，不留超出量让分割器自己去压缩某一栏
     m_pSplit->setStretchFactor(0, 1);   // 画面：唯一"越大越有用"的区域，吃掉全部增减
     m_pSplit->setStretchFactor(1, 0);   // 属性面板：内容驱动宽度，窗口变宽不该跟着变
@@ -133,6 +156,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 知道（它们各自的参数面板还停在旧值上）。键名给空串 = "整体刷新"，理由见头文件 paramCommitted 处注释
     connect(m_pSetup, &NodeSetupController::paramsChanged, this, [this] {
         m_pProps->refresh();
+        // 20260909 ZJH U1-e B（设计 §4.3）：模板浏览窗跟着一起刷新。发这个信号的三条路径**恰好**就是会改变
+        // 模板的三件事——训练两连击（新模型/新轮廓/新摘要）、掩模会话写盘、负区域会话写盘，一条不多一条不少，
+        // 所以直接挂在它上面，不必另立一个"模板变了"的信号
+        refreshTemplatePane();
         emit paramCommitted(m_strStation, m_strNode, QString());
     });
 
@@ -219,6 +246,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 的既有路径：pDisplay 为空 → 摘要显示「—」（它自己的"没有检查项"占位符），标题换成新节点名；
     // 对视图那一句在静态模式下自己早退、非静态时本窗口的 HalconView 本来也没有帧，两种情形都不动画面
     m_pPreview->showRecord(RecordView{}, strNode);
+
+    // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
+    // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
+    // 用户从编辑器点「检视」进来时，先看到的就该是这个节点已有的模板，而不是空窗格
+    refreshTemplatePane();
 
     // ---- 初始工作图 ----
     if (pFrame) {
@@ -670,6 +702,36 @@ void NodeSetupWindow::refreshBarEnabled() {
     const bool bBusy = m_pLocalRunner->busy();
     m_pBar->setGrabEnabled(!m_bSessionActive && !bBusy);
     m_pBar->setRunEnabled(!m_bSessionActive && !bBusy);
+}
+
+void NodeSetupWindow::refreshTemplatePane() {
+    // 20260909 ZJH 只有形状匹配才有"模板"这回事（参考图 + 模型 + 掩模/负区域）。别的算子（找圆、卡尺、判定…）
+    // 摆一个永远写着「尚未训练」的空窗格，用户只会以为是这里坏了——整块隐藏，右栏就全给参数表
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    // 20260909 ZJH pNode 为空（还没 open 过 / 节点刚被删）也走隐藏这一支：没有节点就没有模板可显示，
+    // 与"类型不对"是同一个结论，不必分两种措辞
+    if (!pNode || pNode->strType != QStringLiteral("ShapeMatch")) {
+        m_pTemplate->setVisible(false);
+        return;
+    }
+    m_pTemplate->setVisible(true);
+    // 20260909 ZJH 与「检视」按钮读的是**同一份**实现（loadTemplateArtifacts），所以两处看到的模板、
+    // 两处对"为什么没有模板"的说法，永远是一致的——这正是把那段逻辑抽出来的目的
+    const TemplateArtifacts art = loadTemplateArtifacts(m_solution, m_strStation, m_strNode);
+    if (art.bValid) {
+        m_pTemplate->show(art);
+    } else {
+        // 20260909 ZJH 失败原因原样摆进信息行，不降级成"暂无模板"——用户要知道的是"为什么没有"（参考图被删？
+        // 只训练过旧版本？摘要正在重写？），三种情况该做的事完全不同
+        m_pTemplate->showEmpty(art.strError);
+    }
+    // 20260909 ZJH **已知的刷新盲区（本切片有意不做，设计 §4.3 明文「onLocalRunFinished 不调」）**：
+    // 点「训练」这条路上，控制器发 paramsChanged 的那一刻建模还没发生（工位线程与本地执行器都是异步训练），
+    // 于是这一次读到的仍是**上一版**模型资产；真正的新模型要等本地那一跑训完才落盘，而本窗口不在
+    // onLocalRunFinished 里重读。现象：刚训完的这一瞬间窗格显示的是旧模板，直到下一次 paramsChanged
+    // （再训一次 / 掩模或负区域完成）或重开窗口才更新。评审若认为该补，改动就是在 onLocalRunFinished 末尾
+    // 加一句 refreshTemplatePane()（只在本次运行确实跑过本节点时）
 }
 
 void NodeSetupWindow::hint(const QString& strText, bool bError) {

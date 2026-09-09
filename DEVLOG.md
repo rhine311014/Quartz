@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 13:24 - 模板浏览窗
+- **修改文件**: `src/09界面/节点设置/TemplateArtifacts.h/.cpp`（新增）, `src/09界面/节点设置/TemplatePane.h/.cpp`（新增）, `src/09界面/节点设置/NodeSetupController.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateArtifacts.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/images/u1e-template-pane.png`（新增）, `docs/验收记录-U1d.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-09 12:02「制作模板界面增加一个浏览窗显示提取到的模板图片和轮廓掩模」（U1-e 设计 §4，决策 E2）。① 模板资产读取从 `NodeSetupController::beginInspect` 整段抽成不含 QWidget 的 `loadTemplateArtifacts(Solution&, 工位, 节点)`（连同匿名命名空间的 `contoursToOverlay`/`originCross` 与 `nodeParam`/`loadRefImage`——控制器那两个公开方法改为转调，不留副本）：返回参考图 + ROI 框(Info)/轮廓(Ok)/负区域(Ng)/原点十字(Ok) 叠加 + 掩模区域 + 摘要行，失败写 `strError`（四句文案与原弹框逐字一致），stem 规则/缺键校验/读完立刻关 `.model.json` 句柄一并搬走；`beginInspect` 只剩"进检视界面状态"，且因文件全部读完才碰视图，不再可能留下"视图已切静态、资产没读完"的中间态。② 新增只读部件 `TemplatePane`（标题「模板」+ 静态图 `HalconView` + PlainText 信息行，最小高 240）。③ `NodeSetupWindow` 右栏改 `QSplitter(Vertical){ PropertyPanel | TemplatePane }`（初始 60/40、两栏都不可折叠、非即时重排），`refreshTemplatePane()` 在 `open()` 设完目标（**必须排在 show() 之后**，HALCON 窗口要等 showEvent）与控制器 `paramsChanged()` 两处调用，节点类型非 ShapeMatch 整块隐藏。TDD：`TestTemplateArtifacts.cpp` 先 RED（LNK2019）后 GREEN——用真算子训练一份模型再读回，断言 ROI 框恰一个/轮廓 ≥1 条/原点十字两条 2 点折线且不在 (0,0)/摘要含「层数」/掩模按 `maskFile` 出现，以及未训练两种情形的文案。闸门：零警告；全量 269 passed / 1 skipped / 3984 断言（`a5de2bf` 为 267/1/3948，只增不减）；无头 `pass=20`；`quartz.exe` 12 s 冒烟 ExitCode=0、本次运行 0 条 `[ERROR]`；一次性驱动截图入库 `docs/images/u1e-template-pane.png`（驱动目录与根 CMakeLists 临时行已删、已 `cmake --preset vs2026` 复位）
+- **关联功能**: 节点设置窗口 / 形状匹配模板
+
 ### 12:53 - 文件来源修复轮 1
 - **修改文件**: `src/01视觉内核/DisplayPack.cpp`, `src/01视觉内核/FrameClock.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/SolutionAssembler.h`, `src/tests/TestFrameClock.cpp`, `src/tests/TestSolutionAssembler.cpp`
 - **修改类型**: 修复

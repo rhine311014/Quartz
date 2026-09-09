@@ -172,6 +172,28 @@
 - **U1-a/U1-b/U1-c 的既有 defer 清单**（`docs/验收记录-U1c.md` §6 与其中引的 U1-b §6）本切片未主动处理，仍然有效、继续转给下一切片；其中 U1-c 的 **M-8 池块基数项** 与本切片的池块 +2 直接相关（见 `src/07适配层/README.md` 的余量核对：缺省方案 14/16，一台相机喂多个工位时公式本身仍然不够），**建议下一切片优先做一次专门的压力实测**。
 - **drop：m6「试跑一帧」/「试跑」两处按钮文案**。编辑器顶栏叫「试跑一帧」（U1-b 就叫这个，含义是"用一帧数据跑一遍"），设置窗口顶栏叫「试跑」。终审判定不是缺陷、是产品用词取舍，**交用户确认**（见 HANDOFF §6）：统一成一个词、还是保留两处各自的语境。
 
+### U1-e 追加（2026-09-09）
+
+U1-d 之后紧接着做的两项（设计 `docs/superpowers/specs/2026-09-09-quartz-u1e-file-source-clock-template-pane-design.md`）。两项各自独立提交，闸门各自实测，遗留并入本节。
+
+**A：文件来源工位不开相机（决策 E1）** —— 提交 `37a3ca8`（实施）+ `a5de2bf`（评审修复轮 1）。
+新增 `vision::frameSourceOf`（工位取图来源的唯一判据，装配器与运行画面共用）与 `vision::FrameClock`（文件/文件夹来源工位的内部节拍器）；装配器对文件来源工位不建相机、不计池块消费者，硬触发装配期拒绝，软触发把 `setTriggerFn` 接到 `tick()`；图像源加 `fps` 参数；运行画面相机 chip 显示「文件回放（不开相机）」。
+闸门（`a5de2bf` 实测）：零警告；全量 **267 passed / 1 skipped / 3948 断言**（基线 255/1/3797，只增不减）；无头 `pass=20 result=ok`；`quartz.exe` 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`；文件来源冒烟另跑一遍（default.json 副本改 `source=file`）ExitCode=0、日志见节拍器起停与累计出帧、0 条 `Sim1 grabbing`。
+
+**B：模板制作界面的「模板」浏览窗（决策 E2）** —— 用户 12:02 原话「制作模板界面增加一个浏览窗显示提取到的模板图片和轮廓掩模，这些都应该放在模板制作界面」。
+模板资产读取从 `NodeSetupController::beginInspect` 整段抽成不含 QWidget 的 `loadTemplateArtifacts()`（`src/09界面/节点设置/TemplateArtifacts.h/.cpp`），「检视」链与新窗格共用同一份实现与同一套文案；新增只读部件 `TemplatePane`（标题「模板」+ 静态图 + 信息行，最小高 240）；`NodeSetupWindow` 右栏改 `QSplitter(Vertical){ PropertyPanel | TemplatePane }`（初始 60/40），`refreshTemplatePane()` 在 `open()` 与控制器 `paramsChanged()` 两处调用，非 ShapeMatch 节点整块隐藏。
+闸门实测：零警告；全量 **269 passed / 1 skipped / 3984 断言**（`a5de2bf` 为 267/1/3948，只增不减；新增 `TestTemplateArtifacts.cpp` 两个用例，先 RED（`LNK2019` 未解析 `loadTemplateArtifacts`）后 GREEN）；无头 `pass=20`；`quartz.exe` 12 s 冒烟 `ExitCode=0`、本次运行 0 条 `[ERROR]`（日志里的三条 `[ERROR]` 全是 09-05/09-07 的历史行）。
+截图：`docs/images/u1e-template-pane.png` —— 一次性驱动（`.tmp_test/u1e-b/`，跑完整目录删除、根 `CMakeLists.txt` 临时行已回退并重新 `cmake --preset vs2026`）在临时 Paths 根上训练一份真模型（刹车盘例图 + ROI 170/200–380/420 + 轮毂圆掩模）后 `open("工位1","形状匹配","",QString(),nullptr)`，进程外 DPI 感知截图。图中右栏下半即模板窗格：参考图 + 蓝色 ROI 框 + 绿色模型轮廓 + 黄色半透明掩模 + 信息行「对比度 低/高/最小 = 6/18/4 · 层数 5 · 训练于 …」；左侧工作图为空（本次未给初始帧）是预期，底部提示行即为「无工作图」。
+
+**U1-e 遗留（并入本节）**
+
+- **A · 相机 chip 现算 `frameSourceOf` 而不是读 `RuntimeStats::clocks`**：现方案说的是"按方案配置这一站该不该有相机"，读 `clocks` 才是"按运行期实况它有没有节拍器"；后者更准但要给 `RunWindow` 再接一条统计线。
+- **A · `fps` 参数排在 `paramSpecs()` 末尾**：插到 `source` 之后更顺，但会连带改一批按下标取参数的既有断言；同属「采集」组，界面上仍与其余采集项相邻。
+- **A · `RuntimeStats::clocks` 未接统计页**：数据已可用且有用例，日志侧有节拍器起停与累计出帧；若要一栏「节拍器」，是 `StatsPanel.h/.cpp` 的独立小改。
+- **A · 文件来源方案仍起一个 0 相机的 `CameraSupervisor` 空转线程**：不报错、不打 ERROR，只是一条空转线程 + 一个看门狗登记项；`m_mapCameras.empty()` 时跳过 `attachSupervisor()` 即可省掉。
+- **B · 训练那一瞬间模板窗格显示的是上一版模型**（设计 §4.3 明文「`onLocalRunFinished` 不调」的直接后果，已在 `NodeSetupWindow::refreshTemplatePane` 末尾注明）：点「训练」→ 控制器发 `paramsChanged` 的那一刻，工位线程与本地执行器都还没训完，这一次读到的仍是旧资产；新模型要等本地那一跑落盘，而本窗口不在 `onLocalRunFinished` 里重读，于是窗格停在旧模板，直到下一次 `paramsChanged`（再训一次 / 掩模或负区域完成）或重开窗口。**修法**：在 `onLocalRunFinished` 末尾按"本次运行确实跑过本节点"加一句 `refreshTemplatePane()`。本切片按规格不做，**交评审定夺**。
+- **B · 界面层仍无部件级自动化夹具**：`TemplatePane` 与右栏分栏只有一次性驱动 + 截图这一条验收路径（`TemplateArtifacts` 本身有用例）。同 U1-d 的既有状况。
+
 ## 7. 环境备注
 
 - **实测环境**：Windows 11 Pro 10.0.22631，主显示器 150% DPI 缩放；CMake preset `vs2026`（生成器 Visual Studio 18 2026）、build preset `debug`；Qt 6.10.1 / HALCON 26.05 / doctest 2.4.12。

@@ -42,6 +42,7 @@ class NodeSetupController;
 class PreviewStrip;
 class PreviewStripSetupView;
 class PropertyPanel;
+class TemplatePane;
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -114,6 +115,11 @@ private:
     void hint(const QString& strText, bool bError);   // 底部提示行；bError 真时用 colorNg
     void refreshHintColor();                          // 主题切换时提示行的错误红要跟着换
     void refreshBarEnabled();                         // 按"会话进行中 / 执行器忙"两个事实算工具条四个按钮的可用性
+    // 20260909 ZJH U1-e B（设计 §4.3）：右栏下半的「模板」浏览窗重读一次。节点类型不是 ShapeMatch 就整块
+    // 隐藏——别的算子根本没有"模板"这个概念，摆一个永远写着"尚未训练"的空窗格只会让人以为这里出了问题。
+    // 调用点只有两处：open() 设完目标之后、控制器 paramsChanged()（训练成功、掩模/负区域写盘都会发）；
+    // **不**接 onLocalRunFinished——试跑不碰模板资产，跟着试跑重读一遍纯属白读一次盘
+    void refreshTemplatePane();
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -121,7 +127,10 @@ private:
     NodeSetupBar*  m_pBar     = nullptr;
     PreviewStrip*  m_pPreview = nullptr;
     PropertyPanel* m_pProps   = nullptr;   // 20260909 ZJH 可编辑模式（**不调** setReadOnly）：本窗口就是改配方的地方
-    QSplitter*     m_pSplit   = nullptr;
+    // 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻）。非 ShapeMatch 节点整块隐藏，见 refreshTemplatePane
+    TemplatePane*  m_pTemplate  = nullptr;
+    QSplitter*     m_pSplit     = nullptr;   // 水平：{ 画面 | 右栏 }
+    QSplitter*     m_pRightSplit = nullptr;  // 20260909 ZJH 垂直：{ 属性面板 | 模板浏览窗 }，整块作为上面那个分割器的第二栏
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）
     bool           m_bHintError = false;   // 20260909 ZJH 最近一条提示是不是错误：主题切换时 refreshHintColor 要按它重算
 
