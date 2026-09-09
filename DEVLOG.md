@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 05:17 - T2 P1 终审修复波
+- **修改文件**: `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestBarCode.cpp`, `src/tests/TestOcr.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整切片 opus 终审 5 条 Minor + Task 8 评审 2 条 Minor：meas_thresh 下限 0.0→0.01（HALCON 取值不含 0）；element_size_max<min 校验报文补调参指引；TestDataCode 极性中文注释对调回正确口径；TestBarCode 单码用例断言由 >=1 收紧为精确 1；卡尺 distances 字段 nType 改 QVariantList；TestOcr 补两条精确枚举断言与 7×7 注释。闸门：零警告、279 passed / 1 skipped（4413 断言）、无头 pass=20、GUI 12 s 冒烟 ExitCode=0、0 条 [ERROR]
+- **关联功能**: 检测工具 / 终审收尾
+
 ### 05:12 - T2 P1 计划执行后记
 - **修改文件**: `docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`
 - **修改类型**: 修改
