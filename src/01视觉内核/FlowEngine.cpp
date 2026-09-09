@@ -55,6 +55,12 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         // 异常的地方抛出（下面 try 块里 tools.at() 那条 M5 注释讲的是同一个道理，那处没动，这处是新挪出来的）
         const auto itPreds = inst.preds.find(strName);
         const QString strFirstPred = (itPreds != inst.preds.end() && !itPreds->second.isEmpty()) ? itPreds->second.first() : QString();
+        // 20260910 ZJH T2 P1 Task2 修复轮1（评审 Minor2）：截止分支（节点被跳过）与正常运行后都要「没发
+        // 就继承首前驱的有效基准」，原来是逐字重复的一行，抽成局部 lambda 避免重复；按引用捕获——
+        // strName/strFirstPred 每次循环都是新的一份，mapEffBase 要跨迭代累积，都不能按值捕获
+        const auto inheritFromFirstPred = [&mapEffBase, &strFirstPred, &strName] {
+            if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));
+        };
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
             nr.strErr = QStringLiteral("stop requested");
@@ -69,7 +75,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             bAllOk = false;
             // 20260909 ZJH T2 P1 Task 2：这个节点没跑、自己发不了 base，但链不能断在它这里——把首前驱的有效
             // 基准接力传下去，后面的节点（哪怕也被跳过）才能继续往下传，保持链不断
-            if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));
+            inheritFromFirstPred();
             // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
             // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
             // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
@@ -112,7 +118,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         // 有效基准接力传下去，下一个节点查 mapEffBase 时才不断链
         const QString strKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
         if (rc.pTable && rc.pTable->hasFrameMat(strKey)) mapEffBase.insert(strName, rc.pTable->frameMat(strKey));   // 自己发的优先
-        else if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));   // 否则继承
+        else inheritFromFirstPred();   // 否则继承
         if (nr.status == abi::ToolStatus::Aborted) { rep.bAborted = true; break; }
         if (nr.status != abi::ToolStatus::Ok) {
             bAllOk = false;

@@ -25,7 +25,11 @@ public:
             ParamSpec delay; delay.strKey = "delayMs"; delay.strLabel = "睡"; delay.tier = ParamTier::Expert; delay.strGroup = "测试"; delay.type = ParamType::Int; delay.varDefault = 0; delay.varMin = 0; delay.varMax = 1000;
             ParamSpec fail;  fail.strKey = "fail";     fail.strLabel = "失败"; fail.tier = ParamTier::Expert; fail.strGroup = "测试"; fail.type = ParamType::Bool; fail.varDefault = false;
             ParamSpec base;  base.strKey = "emitBase"; base.strLabel = "发基准"; base.tier = ParamTier::Expert; base.strGroup = "测试"; base.type = ParamType::Bool; base.varDefault = false;
-            return QVector<ParamSpec>{delay, fail, base};
+            // 20260910 ZJH T2 P1 Task2 修复轮1（评审 I1）：发基准时用的平移量原来硬编 5.0，A 继承给 B 的值
+            // 与 B 自己发的值永远相等，「自己发的优先于继承」这条分支反过来也测不出来。加一个可覆盖的参数，
+            // 缺省仍是 5.0——不改缺省行为，既有断言（写死 5.0 的那些）全部不用动
+            ParamSpec baseTx; baseTx.strKey = "baseTx"; baseTx.strLabel = "发基准X平移"; baseTx.tier = ParamTier::Expert; baseTx.strGroup = "测试"; baseTx.type = ParamType::Double; baseTx.varDefault = 5.0;
+            return QVector<ParamSpec>{delay, fail, base, baseTx};
         }();
         return s_vecSpecs;
     }
@@ -36,6 +40,7 @@ public:
         m_nDelayMs = checked.value("delayMs").toInt();
         m_bFail = checked.value("fail").toBool();
         m_bEmitBase = checked.value("emitBase").toBool();
+        m_dBaseTx = checked.value("baseTx").toDouble();   // 20260910 ZJH T2 P1 Task2 修复轮1：缺省 5.0 走 ParamSpec.varDefault，这里不用再兜底
         return true;
     }
     ToolStatus run(ToolContext& ctx) override {
@@ -48,17 +53,22 @@ public:
         if (m_bEmitBase) {
             HalconCpp::HHomMat2D hoMat;
             hoMat.HomMat2dIdentity();
-            ctx.table().setFrameMat(ctx.strNode, "base", hoMat.HomMat2dTranslate(5.0, 7.0));
+            // 20260910 ZJH T2 P1 Task2 修复轮1：x 平移量改用 m_dBaseTx（可参数化，缺省仍是 5.0），列平移 7.0
+            // 不参与本次修复要验证的事，保持不变
+            ctx.table().setFrameMat(ctx.strNode, "base", hoMat.HomMat2dTranslate(m_dBaseTx, 7.0));
         }
         if (m_bFail) { ctx.strError = "spy fail"; return ToolStatus::Failed; }
         return ToolStatus::Ok;
     }
-    void save(QJsonObject& o) const override { o.insert("delayMs", m_nDelayMs); o.insert("fail", m_bFail); o.insert("emitBase", m_bEmitBase); }
-    void load(const QJsonObject& o) override { m_nDelayMs = o.value("delayMs").toInt(); m_bFail = o.value("fail").toBool(); m_bEmitBase = o.value("emitBase").toBool(); }
+    void save(QJsonObject& o) const override { o.insert("delayMs", m_nDelayMs); o.insert("fail", m_bFail); o.insert("emitBase", m_bEmitBase); o.insert("baseTx", m_dBaseTx); }
+    // 20260910 ZJH T2 P1 Task2 修复轮1：load 对缺键回落到缺省——旧键不存在时 toDouble() 的显式缺省给 5.0，
+    // 不能像上面几行那样依赖 Qt 的隐式 0，否则老没有 baseTx 键的存档会悄悄把平移量改成 0
+    void load(const QJsonObject& o) override { m_nDelayMs = o.value("delayMs").toInt(); m_bFail = o.value("fail").toBool(); m_bEmitBase = o.value("emitBase").toBool(); m_dBaseTx = o.value("baseTx").toDouble(5.0); }
 private:
-    int  m_nDelayMs = 0;
-    bool m_bFail = false;
-    bool m_bEmitBase = false;
+    int    m_nDelayMs = 0;
+    bool   m_bFail = false;
+    bool   m_bEmitBase = false;
+    double m_dBaseTx = 5.0;
 };
 
 }
@@ -148,13 +158,17 @@ TEST_CASE("FlowEngine: 基准沿首前驱链继承——A(发基准)→B→C，C
     CHECK(table.scalar(QStringLiteral("B.baseTx"))[0].toDouble() == doctest::Approx(5.0));
     CHECK(table.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(5.0));   // 旧引擎这里是 0：C 只查直接前驱 B，B 没发 base 就回单位阵
     CHECK_FALSE(table.hasFrameMat(QStringLiteral("B.base")));                                 // 透传不写表：B 自己没发，结果表里不能凭空多出 B.base
-    // 中间节点也自己发 base：C 应看到 B 自己的（覆盖继承链）——数值凑巧仍是 (5,7)，这里只验证「有自己的就用自己的」这条路径不崩、结果依旧正确
+    // 20260910 ZJH T2 P1 Task2 修复轮1（评审 I1）：中间节点自己发 base，且发的值（11）故意不同于 A 的（5）——
+    // 只有两边数值不同，「C 看到 B 自己的」与「C 看到穿透继承来的 A 的」才是可区分的两个结果；原来两边都
+    // 硬编 5.0，就算把引擎里「自己发的优先于继承」这条判断颠倒了，断言也测不出来
     flow.nodes[1].params.set(QStringLiteral("emitBase"), true);
+    flow.nodes[1].params.set(QStringLiteral("baseTx"), 11.0);
     REQUIRE(FlowEngine::instantiate(flow, spyRegistry(), inst, &strErr));
     ResultTable table2;
     rc.pTable = &table2;
     FlowEngine::run(inst, rc);
-    CHECK(table2.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(5.0));
+    CHECK(table2.scalar(QStringLiteral("B.baseTx"))[0].toDouble() == doctest::Approx(5.0));    // B 跑之前看到的仍是 A 的基准（继承而来），与它自己随后发的 11 无关
+    CHECK(table2.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(11.0));   // C 看到 B 自己发的 11，不是穿透继承来的 A 的 5——自己发的优先于继承
     CHECK(table2.hasFrameMat(QStringLiteral("B.base")));
 }
 
