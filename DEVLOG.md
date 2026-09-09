@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 23:44 - Task1 修复轮：配方与用例口径
+- **修改文件**: `recipes/grid_demo.json`, `recipes/t1_demo.json`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/01视觉内核/abi/BaseTransform.h`, `src/tests/TestBaseTransform.cpp`, `src/tests/TestBlob.cpp`, `src/tests/TestGray.cpp`, `src/tests/TestFitLine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 I1：grid_demo（四工位）/t1_demo 找圆 measureLength1 20→10 同款再标定（无头实测工位1/工位3 与 t1_demo 均 17/20→20/20；grid_demo 工位2/4 pass=0 系既有 diameterMin/Max=100/200 设定）；Minor：两处 const 直接初始化、TestBlob/TestGray 旋转用例改用 transformBasePoint 钉像素口径并更正三处过时注释、判据 1 补带尺度（30°+2×）断言、注释去掉指向对端文件的行号
+- **关联功能**: 示例配方 / 基准坐标系用例
+
 ### 23:24 - 缺省方案找圆半长 20→10
 - **修改文件**: `recipes/default.json`
 - **修改类型**: 修改
