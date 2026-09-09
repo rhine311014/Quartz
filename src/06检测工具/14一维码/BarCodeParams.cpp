@@ -64,6 +64,18 @@ const QVector<abi::ParamSpec>& BarCodeParams::specs() {
 bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260910 ZJH 修复轮 1（评审 Important I1）：element_size_max/element_size_min 跨键一致性——HALCON
+    // set_bar_code_param.html 原文「the consistency of the parameters 'element_size_min' and
+    // 'element_size_max' is verified. Both parameters should be set in the same call.」，两者不满足
+    // max≥min 时 SetBarCodeParam 可能要到 run() 里才抛异常，现场看到的是一次莫名其妙的 Failed（故障色），
+    // 而不是「参数填错了」。挪到这里当场拒绝，与下面 codeTypes 校验、CaliperParams::fromSet 的
+    // sigma≤0.5×len1 同一条纪律：跨键校验必须在写成员之前做，拒绝要等于「一个字都没改」
+    const double dElementSizeMin = c.value(QStringLiteral("elementSizeMin")).toDouble();
+    const double dElementSizeMax = c.value(QStringLiteral("elementSizeMax")).toDouble();
+    if (dElementSizeMax < dElementSizeMin) {
+        if (pErr) *pErr = QStringLiteral("element_size_max=%1 小于 element_size_min=%2").arg(dElementSizeMax, 0, 'f', 2).arg(dElementSizeMin, 0, 'f', 2);
+        return false;
+    }
     // 20260910 ZJH 跨键校验必须在写成员**之前**做（与 CaliperParams::fromSet 同一条纪律，ParamSet::validate
     // 终审 I4）：「拒绝」要等于「一个字都没改」。codeTypes 是自由文本，ParamSet::validate 的 Text 分支不做任何
     // 校验（见 ParamSet.cpp），每一项是否为合法码制只能在这里查——按 codeType 的枚举表逐项核对，不含 auto
@@ -89,12 +101,13 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_roi.dR1 = roi.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = roi.value(QStringLiteral("c1")).toDouble();
     m_roi.dR2 = roi.value(QStringLiteral("r2")).toDouble(); m_roi.dC2 = roi.value(QStringLiteral("c2")).toDouble();
     m_strCodeType = c.value(QStringLiteral("codeType")).toString();
-    m_dElementSizeMin = c.value(QStringLiteral("elementSizeMin")).toDouble();
+    // 20260910 ZJH 修复轮 1：复用上面跨键校验时已经读出来的两个局部变量，不再重复 c.value(...) 查一遍
+    m_dElementSizeMin = dElementSizeMin;
     m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();
     m_strExpectText = c.value(QStringLiteral("expectText")).toString();
     m_dCountMin = c.value(QStringLiteral("countMin")).toDouble();
     m_dCountMax = c.value(QStringLiteral("countMax")).toDouble();
-    m_dElementSizeMax = c.value(QStringLiteral("elementSizeMax")).toDouble();
+    m_dElementSizeMax = dElementSizeMax;
     m_dOrientation = c.value(QStringLiteral("orientation")).toDouble();
     m_dOrientationTol = c.value(QStringLiteral("orientationTol")).toDouble();
     m_dMeasThresh = c.value(QStringLiteral("measThresh")).toDouble();

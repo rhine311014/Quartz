@@ -23,6 +23,26 @@ std::unique_ptr<ITool> loadBarCode(ToolRegistry& registry) {
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
     return registry.create(QStringLiteral("BarCode"));
 }
+// 20260910 ZJH 修复轮 1（评审 Minor 1）：「单码图上下拼接成两码图」这套构造此前在本文件出现两次、逐字相同——
+// 抽成 helper 避免两份手抄代码将来改一处忘改另一处（比如 nGap 取值、TileImagesOffset 的调用方式）。
+// 返回值自带 Width()/Height()，调用方直接拿它们建 ROI，不用再各自重算一遍拼接后的尺寸
+HImage makeTwoUpTiled(const HImage& img) {
+    const Hlong nGap = 20;                      // 20260905 ZJH 静区间隔：防止两个符号的静区粘连
+    const HImage twoUp = img.ConcatObj(img);     // ConcatObj 把两个对象接成一个 2 元素的图像元组
+    HTuple htOffsetRow, htOffsetCol;
+    htOffsetRow.Append(static_cast<Hlong>(0));
+    htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));   // 第二张图从「第一张高度+间隔」处起贴
+    htOffsetCol.Append(static_cast<Hlong>(0));
+    htOffsetCol.Append(static_cast<Hlong>(0));
+    // 20260905 ZJH HALCON 偏差（实测确认，HImage.h 的 TileImagesOffset 签名本身不体现这条约束）：
+    // Row1/Col1/Row2/Col2 传单元素 HTuple(-1) 想让它广播到两张图，报 HALCON error #1403「Wrong number
+    // of values of control parameter 3」——tile_images_offset 不像大多数算子那样把标量参数自动广播到
+    // 多个输入对象，长度必须与 Images 的对象数（这里是 2）一一对应，-1 仍是「整幅拷贝」的合法值，只是要填够两份
+    HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
+    const Hlong nTiledW = img.Width();
+    const Hlong nTiledH = img.Height() * 2 + nGap;
+    return twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+}
 }
 TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无输入图 BadInput、load(save()) 恒等") {
     // 20260904 ZJH 示例图缺失要响亮地失败，不能静默跳过——静默跳过等于这条用例常年不跑却一直显示绿
@@ -70,23 +90,9 @@ TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无�
     // 单码。用 TileImagesOffset 把同一张图上下拼接（留 20px 空白防止两个符号的静区粘连）造一张双码图，
     // 验证 count==2、texts 长度 2 且两条都是钉死的码文、countMax=1 时个数判定确实在起作用
     {
-        const Hlong nGap = 20;
-        const HImage twoUp = img.ConcatObj(img);   // 20260905 ZJH ConcatObj 把两个对象接成一个 2 元素的图像元组
-        HTuple htOffsetRow, htOffsetCol;
-        htOffsetRow.Append(static_cast<Hlong>(0));
-        htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));   // 第二张图从「第一张高度+间隔」处起贴
-        htOffsetCol.Append(static_cast<Hlong>(0));
-        htOffsetCol.Append(static_cast<Hlong>(0));
-        // 20260905 ZJH HALCON 偏差（实测确认，HImage.h 的 TileImagesOffset 签名本身不体现这条约束）：
-        // Row1/Col1/Row2/Col2 传单元素 HTuple(-1) 想让它广播到两张图，报 HALCON error #1403「Wrong number
-        // of values of control parameter 3」——tile_images_offset 不像大多数算子那样把标量参数自动广播到
-        // 多个输入对象，长度必须与 Images 的对象数（这里是 2）一一对应，-1 仍是「整幅拷贝」的合法值，只是要填够两份
-        HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
-        const Hlong nTiledW = img.Width();
-        const Hlong nTiledH = img.Height() * 2 + nGap;
-        const HImage tiled = twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+        const HImage tiled = makeTwoUpTiled(img);
         table.setImage("图像源", "image", tiled);
-        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(nTiledH - 1)}, {"c2", static_cast<double>(nTiledW - 1)}});
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(tiled.Height() - 1)}, {"c2", static_cast<double>(tiled.Width() - 1)}});
         ps.set("countMin", 2.0); ps.set("countMax", 2.0);
         REQUIRE(pTool->applyParams(ps, &strErr));
         CHECK(pTool->run(ctx) == ToolStatus::Ok);
@@ -201,6 +207,9 @@ TEST_CASE("一维码 P1: 多码制清单、types 输出、未知码制拒绝、s
     QString strErr;
     // 20260910 ZJH 多码制清单：逗号+空格都要认；EAN-13 陪跑（图上真实码制是 Code 128）证明清单不互相干扰，
     // types[0] 精确等于实际检出的码制（不是回显参数），与 texts[0] 按下标一一对应
+    // 20260910 ZJH 修复轮 1（评审 Minor 2）：本用例全程没有显式 ps.set("codeType", ...)，此处 codeType
+    // 缺省为 "auto"——「codeType 缺省 auto + 非空 codeTypes」这个组合已经被这一段顺带覆盖：codeTypeTuple()
+    // 只要 codeTypeList() 非空就用清单，单选的 codeType 是什么值都不影响这条路径的结果
     ps.set("codeTypes", QStringLiteral("EAN-13, Code 128"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
@@ -216,24 +225,31 @@ TEST_CASE("一维码 P1: 多码制清单、types 输出、未知码制拒绝、s
     CHECK(strErr.contains(QStringLiteral("Foo")));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
-    // 20260910 ZJH 提前停止：两码拼接图（手法与本文件上面的 texts 用例相同）+ stopAfterResultNum=1
-    // → 视野里两个码只解出 1 个，证明 stop_after_result_num 真的下发生效，不是摆设
+    // 20260910 ZJH 修复轮 1（评审 Important I1）：element_size_max < element_size_min 时 applyParams
+    // 必须拒绝、文案要能看到两个具体数值；HALCON set_bar_code_param.html 原文写明这两个参数的一致性会被
+    // 校验，不在这里挡住就会等到 run() 里才炸成 Failed（故障色），现场看到的是「莫名其妙的失败」而不是
+    // 「参数填错了」。先清掉 ps 里上一步留下的无效 codeTypes="EAN-13, Foo"，隔离出只有这一条校验在起作用
+    ps.set("codeTypes", QString());
+    ps.set("elementSizeMin", 10.0);
+    ps.set("elementSizeMax", 2.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("2")));
+    CHECK(strErr.contains(QStringLiteral("10")));
+    // 20260910 ZJH 拒绝要等于「一个字都没改」：紧接着再跑一次 run，验证上一轮（"EAN-13, Code 128"）
+    // 的解码结果原样保留——如果 elementSizeMin/Max 被半改写进了成员，这里的 text 会跟着不对
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
+    // 20260910 ZJH 复位成一组合法值：下面两码拼接块与新参数往返块都要 applyParams 成功，
+    // 不复位的话这里留在 ps 里的 10.0/2.0（max<min）会让后续所有 applyParams 跟着一起拒绝
+    ps.set("elementSizeMin", 1.5); ps.set("elementSizeMax", 8.0);
+    // 20260910 ZJH 提前停止：两码拼接图（手法与本文件上面的 texts 用例相同，已抽成 makeTwoUpTiled）+
+    // stopAfterResultNum=1 → 视野里两个码只解出 1 个，证明 stop_after_result_num 真的下发生效，不是摆设
     {
-        const Hlong nGap = 20;
-        const HImage twoUp = img.ConcatObj(img);
-        HTuple htOffsetRow, htOffsetCol;
-        htOffsetRow.Append(static_cast<Hlong>(0));
-        htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));
-        htOffsetCol.Append(static_cast<Hlong>(0));
-        htOffsetCol.Append(static_cast<Hlong>(0));
-        HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
-        const Hlong nTiledW = img.Width();
-        const Hlong nTiledH = img.Height() * 2 + nGap;
-        const HImage tiled = twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+        const HImage tiled = makeTwoUpTiled(img);
         table.setImage("图像源", "image", tiled);
         ps.set("codeTypes", QString());                  // 复位回单选：codeTypeList() 空转 codeType()
         ps.set("codeType", QStringLiteral("Code 128"));  // 与本文件既有两码用例同一口径，避免 auto 检出顺序引入不确定性
-        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(nTiledH - 1)}, {"c2", static_cast<double>(nTiledW - 1)}});
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(tiled.Height() - 1)}, {"c2", static_cast<double>(tiled.Width() - 1)}});
         ps.set("countMin", 0.0); ps.set("countMax", 1e9);
         ps.set("stopAfterResultNum", 1);
         REQUIRE(pTool->applyParams(ps, &strErr));
