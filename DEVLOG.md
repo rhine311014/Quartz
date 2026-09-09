@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 04:30 - OCR 字体表加 SEMI/手写
+- **修改文件**: `src/06检测工具/16OCR/OcrParams.cpp`, `src/tests/TestOcr.cpp`
+- **修改类型**: 修改
+- **修改内容**: T2 P1 Task 8：font 枚举追加 SEMI（半导体字体，SEMI_Rej.omc）与手写数字（HandWritten_0-9_Rej.omc），与现有 8 项同用 Rej 变体口径；用例断言两项在表内、字体文件存在且可读，SEMI 在 dot_print_01.png 上跑通完整链路
+- **关联功能**: 检测工具 / OCR（规格 §5.6）
+
 ### 03:57 - 二维码提前停止与尺寸/对比度
 - **修改文件**: `src/06检测工具/15二维码/DataCodeParams.h`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.h`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/tests/TestDataCode.cpp`
 - **修改类型**: 新增/修改
