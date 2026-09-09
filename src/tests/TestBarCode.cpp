@@ -182,3 +182,102 @@ TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无�
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+// 20260910 ZJH T2 P1 Task 6：多码制清单（codeTypes 覆盖单选 codeType）、types 输出（与 texts 按下标对应）、
+// 未知码制名拒绝（且拒绝要等于一个字都没改）、stopAfterResultNum 提前停止（两码图只解出一个）、
+// elementSizeMax/orientation/orientationTol/measThresh 四个新解码参数往返、老配方缺新键回落缺省
+TEST_CASE("一维码 P1: 多码制清单、types 输出、未知码制拒绝、stopAfterResultNum、新参数往返") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/barcode/code128/code12801.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBarCode(registry);
+    REQUIRE(pTool);
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "读码";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    QString strErr;
+    // 20260910 ZJH 多码制清单：逗号+空格都要认；EAN-13 陪跑（图上真实码制是 Code 128）证明清单不互相干扰，
+    // types[0] 精确等于实际检出的码制（不是回显参数），与 texts[0] 按下标一一对应
+    ps.set("codeTypes", QStringLiteral("EAN-13, Code 128"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+    const QVariantList lstTypes = table.scalar("读码.types");
+    REQUIRE(lstTypes.size() >= 1);
+    CHECK(lstTypes[0].toString() == "Code 128");
+    CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
+    // 20260910 ZJH 未知码制名：applyParams 必须拒绝且文案指名是哪个词；拒绝要等于"一个字都没改"——
+    // 紧接着用同一个 ctx 再跑一次 run，验证上一轮（"EAN-13, Code 128"）参数原样保留，没被半改
+    ps.set("codeTypes", QStringLiteral("EAN-13, Foo"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Foo")));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.text")[0].toString() == "MVTec Software GmbH");
+    // 20260910 ZJH 提前停止：两码拼接图（手法与本文件上面的 texts 用例相同）+ stopAfterResultNum=1
+    // → 视野里两个码只解出 1 个，证明 stop_after_result_num 真的下发生效，不是摆设
+    {
+        const Hlong nGap = 20;
+        const HImage twoUp = img.ConcatObj(img);
+        HTuple htOffsetRow, htOffsetCol;
+        htOffsetRow.Append(static_cast<Hlong>(0));
+        htOffsetRow.Append(static_cast<Hlong>(img.Height() + nGap));
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        htOffsetCol.Append(static_cast<Hlong>(0));
+        HTuple htWhole; htWhole.Append(static_cast<Hlong>(-1)); htWhole.Append(static_cast<Hlong>(-1));
+        const Hlong nTiledW = img.Width();
+        const Hlong nTiledH = img.Height() * 2 + nGap;
+        const HImage tiled = twoUp.TileImagesOffset(htOffsetRow, htOffsetCol, htWhole, htWhole, htWhole, htWhole, nTiledW, nTiledH);
+        table.setImage("图像源", "image", tiled);
+        ps.set("codeTypes", QString());                  // 复位回单选：codeTypeList() 空转 codeType()
+        ps.set("codeType", QStringLiteral("Code 128"));  // 与本文件既有两码用例同一口径，避免 auto 检出顺序引入不确定性
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(nTiledH - 1)}, {"c2", static_cast<double>(nTiledW - 1)}});
+        ps.set("countMin", 0.0); ps.set("countMax", 1e9);
+        ps.set("stopAfterResultNum", 1);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+        table.setImage("图像源", "image", img);           // 复位回单码图，后续用例假定这张图
+    }
+    // 20260910 ZJH 新参数往返：elementSizeMax/orientationTol/measThresh 改非默认值后单码图仍能正常解出，
+    // 且 save()/load() 逐位一致
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("codeTypes", QString());
+    ps.set("stopAfterResultNum", 1);
+    ps.set("elementSizeMax", 12.0);
+    ps.set("orientationTol", 45.0);
+    ps.set("measThresh", 0.1);
+    ps.set("countMin", 1.0); ps.set("countMax", 1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("elementSizeMax").toDouble() == doctest::Approx(12.0));
+    CHECK(o.value("orientation").toDouble() == doctest::Approx(0.0));
+    CHECK(o.value("orientationTol").toDouble() == doctest::Approx(45.0));
+    CHECK(o.value("measThresh").toDouble() == doctest::Approx(0.1));
+    CHECK(o.value("stopAfterResultNum").toInt() == 1);
+    CHECK(o.value("codeTypes").toString().isEmpty());
+    std::unique_ptr<ITool> pOther = registry.create("BarCode");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+    // 20260910 ZJH 老配方兼容：JSON 删掉六个新键（模拟老配方）后 load，新键必须落回 specs() 缺省值——
+    // 这些缺省与 HALCON 自身缺省一致（elementSizeMax=8.0/orientation=0/orientationTol=90/measThresh=0.05），
+    // stopAfterResultNum=0 不下发，老配方的解码结果逐位不变
+    QJsonObject oOld = o;
+    oOld.remove(QStringLiteral("elementSizeMax")); oOld.remove(QStringLiteral("orientation"));
+    oOld.remove(QStringLiteral("orientationTol")); oOld.remove(QStringLiteral("measThresh"));
+    oOld.remove(QStringLiteral("stopAfterResultNum")); oOld.remove(QStringLiteral("codeTypes"));
+    std::unique_ptr<ITool> pOld = registry.create("BarCode");
+    pOld->load(oOld);
+    QJsonObject oOldSaved; pOld->save(oOldSaved);
+    CHECK(oOldSaved.value("elementSizeMax").toDouble() == doctest::Approx(8.0));
+    CHECK(oOldSaved.value("orientation").toDouble() == doctest::Approx(0.0));
+    CHECK(oOldSaved.value("orientationTol").toDouble() == doctest::Approx(90.0));
+    CHECK(oOldSaved.value("measThresh").toDouble() == doctest::Approx(0.05));
+    CHECK(oOldSaved.value("stopAfterResultNum").toInt() == 0);
+    CHECK(oOldSaved.value("codeTypes").toString().isEmpty());
+}

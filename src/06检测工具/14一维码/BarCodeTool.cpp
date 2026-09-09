@@ -48,10 +48,25 @@ HalconCpp::HRegion roiRegion(const PlacedRoi& p) {
     reg.GenRectangle2(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2);
     return reg;
 }
+// 20260910 ZJH T2 P1：codeTypes 非空时覆盖单选的 codeType，FindBarCode 的 CodeType 参数接 HTuple 多值——
+// HBarCode.h 确认重载 (const HImage&, const HTuple& CodeType, HTuple* DecodedDataStrings)；const char* 单值
+// 会隐式转成单元素 HTuple，命中同一个重载，所以单选/多选走的是同一条调用路径，不用分支
+HalconCpp::HTuple codeTypeTuple(const BarCodeParams& params) {
+    const QStringList lstCodeTypes = params.codeTypeList();
+    HalconCpp::HTuple ht;
+    if (lstCodeTypes.isEmpty()) {
+        ht.Append(params.codeType().toStdString().c_str());   // 空清单：沿用原有单选 codeType（含 "auto"）
+    } else {
+        for (const QString& strType : lstCodeTypes) ht.Append(strType.toStdString().c_str());
+    }
+    return ht;
+}
 }
 QVector<abi::FieldDesc> BarCodeTool::outputFields() const {
+    // 20260910 ZJH T2 P1：types（全部码制）与 texts 按下标一一对应——多码制清单场景下每个候选符号的实际
+    // 解码码制可能不同（EAN-13、Code 128 混合出现），单一的 codeType 标量字段不够用，加一个多行列表
     return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),
-            field("codeType", "码制", QMetaType::QString), field("count", "个数", QMetaType::Double),
+            field("codeType", "码制", QMetaType::QString), field("types", "全部码制", QMetaType::QVariantList, "", true), field("count", "个数", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
@@ -63,6 +78,8 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("text"), {QString()});
     table.setScalar(ctx.strNode, QStringLiteral("texts"), {});
     table.setScalar(ctx.strNode, QStringLiteral("codeType"), {QString()});
+    // 20260910 ZJH T2 P1：types 每次 run 开头先置空列表（在场性——字段先存在，跑完覆盖成真值或保持空）
+    table.setScalar(ctx.strNode, QStringLiteral("types"), {});
     // 20260905 ZJH count 的语义不是「有没有数据」而是「个数」：读不到码时真实值是 0，不是 NaN；
     // 只有 ROI 出图（根本没扫）时才是 NaN。此处先置 NaN 是「还没跑」的初值，跑完后按分支落成 0 或 NaN
     table.setScalar(ctx.strNode, QStringLiteral("count"), {dNaN});
@@ -84,6 +101,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         // 出图分支不进 if(!bOutside) 那段逻辑，自然保留这个默认值，两个算子口径统一
         QString strCodeType = m_params.codeType();
         QVariantList lstTexts;
+        QVariantList lstTypes;                // 20260910 ZJH T2 P1：全部候选的实际解码码制，与 lstTexts 按下标一一对应
         bool bCountOk = false;                // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bTextOk = true;                  // expectText 为空时不参与判定，视为通过
         if (!bOutside) {
@@ -98,6 +116,17 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
             // 成 Hlong 再隐式转回 double，多绕一圈；'timeout'（ms）与 'element_size_min' 都直接走这个 double 重载
             m_model.SetBarCodeParam("element_size_min", m_params.elementSizeMin());
             m_model.SetBarCodeParam("timeout", static_cast<double>(m_params.timeoutMs()));
+            // 20260910 ZJH T2 P1：四个新解码参数每轮都下发（与 element_size_min/timeout 同一处、同一动机——
+            // 模型句柄缓存不重建，但属性表可能热改，参数必须每轮重新下发才能生效）
+            m_model.SetBarCodeParam("element_size_max", m_params.elementSizeMax());
+            m_model.SetBarCodeParam("orientation", m_params.orientation());
+            m_model.SetBarCodeParam("orientation_tol", m_params.orientationTol());
+            m_model.SetBarCodeParam("meas_thresh", m_params.measThresh());
+            // 20260910 ZJH stopAfterResultNum=0 是本项目自己的哨兵值，表示「不限」：不下发该 GenParam，
+            // 让 HALCON 走它自己的缺省行为（缺省不设=解码全部候选），不猜测字面值 0 在 HALCON 内部如何解释
+            if (m_params.stopAfterResultNum() > 0) {
+                m_model.SetBarCodeParam("stop_after_result_num", static_cast<double>(m_params.stopAfterResultNum()));
+            }
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
             HalconCpp::HTuple htDecoded;
@@ -106,7 +135,9 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
             // 的类型是 region，取轮廓要用 HRegion::GetRegionContour（与 BlobTool 处理连通域轮廓同一手法），不是
             // HXLDCont::GetContourXld。DecodedDataStrings 用 HTuple* 出参（不用 HString* 的单值重载）：codeType 一次
             // 可能读出多个码，HString* 那个重载只接受单值结果，多码场景会在运行期报错
-            const HalconCpp::HRegion symbols = m_model.FindBarCode(roiImg, m_params.codeType().toStdString().c_str(), &htDecoded);
+            // 20260910 ZJH T2 P1：CodeType 参数改传 codeTypeTuple()——codeTypes 清单非空时是多值 HTuple，
+            // 空清单退化成 m_params.codeType() 的单值 HTuple，两种情况都命中 FindBarCode(HTuple,HTuple*) 那个重载
+            const HalconCpp::HRegion symbols = m_model.FindBarCode(roiImg, codeTypeTuple(m_params), &htDecoded);
             dCount = static_cast<double>(htDecoded.Length());
             for (Hlong i = 0; i < htDecoded.Length(); ++i) lstTexts.push_back(QString::fromUtf8(htDecoded[i].S().Text()));
             strText = lstTexts.isEmpty() ? QString() : lstTexts.front().toString();
@@ -117,6 +148,11 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
                 // 与 text 只取首个码文的口径一致
                 const HalconCpp::HTuple htTypes = m_model.GetBarCodeResult(HalconCpp::HTuple(static_cast<Hlong>(0)), "decoded_types");
                 strCodeType = htTypes.Length() > 0 ? QString::fromUtf8(htTypes[0].S().Text()) : m_params.codeType();
+                // 20260910 ZJH T2 P1：types 输出——CandidateHandle="all" 一次性取回全部候选的 decoded_types，
+                // 候选号从 0 起、顺序与 FindBarCode 输出的 DecodedDataStrings（htDecoded/lstTexts）一致
+                // （HALCON get_bar_code_result.html 确认），下标天然与 texts 对应，不用额外拼下标
+                const HalconCpp::HTuple htTypesAll = m_model.GetBarCodeResult("all", "decoded_types");
+                for (Hlong i = 0; i < htTypesAll.Length(); ++i) lstTypes.push_back(QString::fromUtf8(htTypesAll[i].S().Text()));
             } else {
                 strCodeType = m_params.codeType();   // 没读到码时无「实际码制」可言，回填参数值
             }
@@ -141,6 +177,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("texts"), lstTexts);
         table.setScalar(ctx.strNode, QStringLiteral("codeType"), {strCodeType});
+        table.setScalar(ctx.strNode, QStringLiteral("types"), lstTypes);
         table.setScalar(ctx.strNode, QStringLiteral("count"), {dCount});
         QVector<abi::CheckItem> items;
         abi::CheckItem itCount;

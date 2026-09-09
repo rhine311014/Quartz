@@ -32,6 +32,31 @@ const QVector<abi::ParamSpec>& BarCodeParams::specs() {
         // 否则 FlowEngine 两级 validate() 会把哨兵钳掉）；countMin 默认 1，varMin 用 -1e9 同样满足「默认值在范围内」
         abi::ParamSpec cmin = spec("countMin", "个数下限", T::Judge, "判定", P::Double, 1.0); cmin.varMin = -1e9; cmin.varMax = 1e9; v.push_back(cmin);
         abi::ParamSpec cmax = spec("countMax", "个数上限", T::Judge, "判定", P::Double, 1e9); cmax.varMin = -1e9; cmax.varMax = 1e9; v.push_back(cmax);
+        // 20260910 ZJH T2 P1 新键一律追加在现有条目之后（JSON 按键名读写，顺序不影响老配方兼容）：
+        // 尺寸上限/方向/方向容差/量测阈值/提前停止/多码制清单，六键 + 输出新增 types（BarCodeTool.cpp）
+        abi::ParamSpec esmax = spec("elementSizeMax", "最大模块宽", T::Expert, "解码", P::Double, 8.0);
+        esmax.varMin = 1.0; esmax.varMax = 100.0; esmax.nDecimals = 1;
+        esmax.strTip = QStringLiteral("HALCON find_bar_code 的 element_size_max：模块最大宽度（像素），非严格上限——超出仍可能被找到，用于圈定候选搜索范围");
+        v.push_back(esmax);
+        abi::ParamSpec ori = spec("orientation", "预期方向", T::Expert, "解码", P::Double, 0.0);
+        ori.varMin = -90.0; ori.varMax = 90.0; ori.nDecimals = 1;
+        ori.strTip = QStringLiteral("HALCON find_bar_code 的 orientation：条码预期方向角（度），配合 orientationTol 限定候选方向范围");
+        v.push_back(ori);
+        abi::ParamSpec oriTol = spec("orientationTol", "方向容差", T::Expert, "解码", P::Double, 90.0);
+        oriTol.varMin = 0.0; oriTol.varMax = 90.0; oriTol.nDecimals = 1;
+        oriTol.strTip = QStringLiteral("HALCON find_bar_code 的 orientation_tol：方向容差（度），有效范围 [orientation-tol, orientation+tol]；90=任意方向（不限）");
+        v.push_back(oriTol);
+        abi::ParamSpec measThresh = spec("measThresh", "量测阈值", T::Expert, "解码", P::Double, 0.05);
+        measThresh.varMin = 0.0; measThresh.varMax = 1.0; measThresh.nDecimals = 2;
+        measThresh.strTip = QStringLiteral("HALCON find_bar_code 的 meas_thresh：扫描线边缘检测阈值，相对灰度动态范围的比例值；噪声大/干扰多时适当调高");
+        v.push_back(measThresh);
+        abi::ParamSpec stopNum = spec("stopAfterResultNum", "提前停止个数", T::Field, "解码", P::Int, 0);
+        stopNum.varMin = 0; stopNum.varMax = 100;
+        stopNum.strTip = QStringLiteral("HALCON find_bar_code 的 stop_after_result_num：成功解码 N 个即停；0=不限（不下发该参数，保持全部解码）");
+        v.push_back(stopNum);
+        abi::ParamSpec codeTypes = spec("codeTypes", "多码制清单", T::Field, "解码", P::Text, QString());
+        codeTypes.strTip = QStringLiteral("逗号分隔的多码制清单，取值须在「码制」枚举内（不含 auto）；非空时覆盖单选的「码制」参数，以多值传给 find_bar_code");
+        v.push_back(codeTypes);
         return v;
     }();
     return s_vecSpecs;
@@ -39,6 +64,26 @@ const QVector<abi::ParamSpec>& BarCodeParams::specs() {
 bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260910 ZJH 跨键校验必须在写成员**之前**做（与 CaliperParams::fromSet 同一条纪律，ParamSet::validate
+    // 终审 I4）：「拒绝」要等于「一个字都没改」。codeTypes 是自由文本，ParamSet::validate 的 Text 分支不做任何
+    // 校验（见 ParamSet.cpp），每一项是否为合法码制只能在这里查——按 codeType 的枚举表逐项核对，不含 auto
+    // （auto 不是「某个具体码制」，多码制清单里出现它没有意义，直接当未知码制拒绝）
+    const QString strCodeTypesRaw = c.value(QStringLiteral("codeTypes")).toString();
+    QStringList lstCodeTypeList;
+    if (!strCodeTypesRaw.trimmed().isEmpty()) {
+        QVariantList lstEnumValues;
+        for (const abi::ParamSpec& s : specs()) { if (s.strKey == QStringLiteral("codeType")) { lstEnumValues = s.lstEnumValue; break; } }
+        const QStringList lstRaw = strCodeTypesRaw.split(QLatin1Char(','));
+        for (const QString& strItem : lstRaw) {
+            const QString strTrim = strItem.trimmed();   // 20260910 ZJH 逗号后带空格也要认："EAN-13, Code 128"
+            if (strTrim.isEmpty()) continue;              // 20260910 ZJH 去空项：连续逗号/首尾逗号不当成一个码制
+            if (strTrim == QStringLiteral("auto") || !lstEnumValues.contains(strTrim)) {
+                if (pErr) *pErr = QStringLiteral("未知码制：%1").arg(strTrim);
+                return false;
+            }
+            lstCodeTypeList.push_back(strTrim);
+        }
+    }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     const QVariantMap roi = c.value(QStringLiteral("roi")).toMap();
     m_roi.dR1 = roi.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = roi.value(QStringLiteral("c1")).toDouble();
@@ -49,6 +94,13 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strExpectText = c.value(QStringLiteral("expectText")).toString();
     m_dCountMin = c.value(QStringLiteral("countMin")).toDouble();
     m_dCountMax = c.value(QStringLiteral("countMax")).toDouble();
+    m_dElementSizeMax = c.value(QStringLiteral("elementSizeMax")).toDouble();
+    m_dOrientation = c.value(QStringLiteral("orientation")).toDouble();
+    m_dOrientationTol = c.value(QStringLiteral("orientationTol")).toDouble();
+    m_dMeasThresh = c.value(QStringLiteral("measThresh")).toDouble();
+    m_nStopAfterResultNum = c.value(QStringLiteral("stopAfterResultNum")).toInt();
+    m_strCodeTypes = strCodeTypesRaw;
+    m_lstCodeTypeList = lstCodeTypeList;
     return true;
 }
 void BarCodeParams::toJson(QJsonObject& o) const {
@@ -60,6 +112,13 @@ void BarCodeParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("expectText"), m_strExpectText);
     o.insert(QStringLiteral("countMin"), m_dCountMin);
     o.insert(QStringLiteral("countMax"), m_dCountMax);
+    // 20260910 ZJH 六个新键照常落盘；反向的 fromJson 走 ParamSet::validate，老配方缺这六个键时自动填 specs() 缺省
+    o.insert(QStringLiteral("elementSizeMax"), m_dElementSizeMax);
+    o.insert(QStringLiteral("orientation"), m_dOrientation);
+    o.insert(QStringLiteral("orientationTol"), m_dOrientationTol);
+    o.insert(QStringLiteral("measThresh"), m_dMeasThresh);
+    o.insert(QStringLiteral("stopAfterResultNum"), m_nStopAfterResultNum);
+    o.insert(QStringLiteral("codeTypes"), m_strCodeTypes);
 }
 void BarCodeParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }
