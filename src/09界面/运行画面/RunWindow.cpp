@@ -1,6 +1,7 @@
 #include "RunWindow.h"
 #include "HalconView.h"   // 20260907 ZJH U1-c Task 3：RunWindow.h 已不再 include 它（图像区换成 StationGrid，网格只前置声明），但本文件要经 StationGrid::view() 拿到格内视图调 setNodeFilter，需要完整类型
 #include "Logger.h"
+#include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
@@ -550,6 +551,13 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // Task 4：triggerModeText() 抽成 TriggerModeText.h 共用头后直接收 TriggerMode 本身，不用再先调
         // triggerModeName() 转一道
         m_pTopBar->setStation(strStation, triggerModeText(pStation->trigger));
+        // 20260909 ZJH U1-e A（设计 §3.5）：文件/文件夹来源的工位压根没有相机（装配器不建，见 SolutionAssembler::
+        // build 里 frameSourceOf 那一段）。顶栏相机 chip 若还留着上一个工位的"相机 X 已恢复"或初始文案，操作员会
+        // 以为这一站也有一台相机在跑，进而把"图不刷新"往相机方向查——界面不能在这件事上说谎（同 S1-b Ruling 14）。
+        // bOk 传真：这不是故障态，是这一站本来就该有的样子，不该染成告警红。相机来源保持现状（chip 由
+        // onCameraLinkChanged 按真实链路状态驱动，本处一个字都不改）
+        if (vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera)
+            m_pTopBar->setCameraLink(QStringLiteral("文件回放（不开相机）"), true);
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在

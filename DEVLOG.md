@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 12:28 - 文件来源工位不开相机
+- **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`（新增）, `src/01视觉内核/FrameClock.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/RuntimeStats.h`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestStationFrameSource.cpp`（新增）, `src/tests/TestFrameClock.cpp`（新增）, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestImageSource.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-09「模拟相机为什么会常驻？不应该按照我配置的流程走吗」（U1-e 设计 §3，决策 E1）：工位取图来源改以流程里的图像源节点为准。新增纯函数 `vision::frameSourceOf(StationDef)`（首个 `ImageSource` 节点的 `params.source` ∈ {file,folder} → File/Folder，fps 取 `params.fps` 缺省 10 并钳进 [0.1,200]；无节点/缺键/camera → Camera），装配器与运行画面共用这一份判据；新增 `vision::FrameClock`（std::thread + atomic，连续模式按 fps 出只带元数据的帧 `strCamera="文件回放"`、`hoImage`/`pKeepAlive` 皆空不占池块，软触发只等 `tick()`，周期睡眠切 ≤50 ms 片保证 `stop()` 及时返回）。装配器 `build()` 对文件/文件夹来源工位不建相机、不进 `m_mapFanout`、不计 `nConsumers`（池块公式同步排除），硬触发装配期拒绝并报「不支持硬触发」，软触发把 `setTriggerFn` 接到 `tick()`；`startAll` 起工位后启节拍器（推帧进本工位队列），`stopAll` 顶部先停节拍器再停相机与工位，`resetContainers` 停后清；`RuntimeStats` 加 `clocks`（工位→已出帧数）；图像源加 `fps` 参数（Double，0.1–200，缺省 10，只在 file/folder 下显示）；运行画面相机 chip 对非相机来源工位显示「文件回放（不开相机）」。TDD：四个测试文件先 RED 后 GREEN；全量 265 passed / 1 skipped / 3928 断言（基线 255/1/3797，只增不减），零警告；无头 `pass=20 result=ok`；`quartz.exe` 12 s 冒烟 ExitCode=0、34 行日志、0 条 `[ERROR]`；文件来源冒烟（`build/Debug/recipes` 下 default.json 副本改 `source=file`）ExitCode=0、日志有「工位 工位1 图像源为文件来源，不开相机（图像源，内部节拍 10 fps）」与节拍器起停（累计出帧 112）、0 条 `Sim1 grabbing`、0 条 `[ERROR]`，副本已删
+- **关联功能**: 方案装配 / 工位节拍 / 图像源
+
 ### 08:40 - 实时显示帧用文件图
 - **修改文件**: `src/01视觉内核/DisplayPack.h`, `DisplayPack.cpp`, `StationRunner.cpp`, `src/tests/TestStationRunner.cpp`, 规格 §4.2, `docs/验收记录-U1d.md`
 - **修改类型**: 修复

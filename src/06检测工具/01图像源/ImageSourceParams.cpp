@@ -60,7 +60,27 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         pick.strDependKey = QStringLiteral("source");
         pick.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};
         pick.strTip = QStringLiteral("弹出选择框（单张图片选文件、文件夹选目录），选中的路径写入「图片路径」");
-        return QVector<abi::ParamSpec>{gray, src, file, pick};
+        // 20260909 ZJH U1-e A（设计 §3.2）：帧率。文件/文件夹来源的工位不开相机（用户 09-09 决策），节拍改由
+        // 工位内部的 FrameClock 给，出帧频率就是这一项。与 imageFile/pickImage 同一条显示规则（strDependKey=source，
+        // 只在 file/folder 下显示）——相机来源下节拍来自相机，这一项摆出来只会让人以为能改相机帧率。
+        // 范围 0.1–200：下界不取 0，0 fps 等于工位永不出帧（安静地不工作，spec §2 原则 3 的红线）；
+        // 上界 200 是一个远高于任何现场回放需求、又能挡住手滑输入 100000 的数量级闸门。1 位小数：0.5 fps
+        // 这类慢放需求要表达得出来，再细就没有现场意义了
+        abi::ParamSpec fps;
+        fps.strKey = QStringLiteral("fps");
+        fps.strLabel = QStringLiteral("帧率");
+        fps.tier = abi::ParamTier::Field;
+        fps.strGroup = QStringLiteral("采集");
+        fps.type = abi::ParamType::Double;
+        fps.varDefault = 10.0;
+        fps.varMin = 0.1;
+        fps.varMax = 200.0;
+        fps.nDecimals = 1;
+        fps.strSuffix = QStringLiteral("fps");
+        fps.strDependKey = QStringLiteral("source");
+        fps.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};
+        fps.strTip = QStringLiteral("文件/文件夹来源时工位内部节拍器的出帧频率（连续模式）；软触发模式忽略");
+        return QVector<abi::ParamSpec>{gray, src, file, pick, fps};
     }();
     return s_vecSpecs;
 }
@@ -70,17 +90,22 @@ bool ImageSourceParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_bToGray = checked.value(QStringLiteral("toGray")).toBool();
     m_source = sourceFromKey(checked.value(QStringLiteral("source")).toString());
     m_strImageFile = checked.value(QStringLiteral("imageFile")).toString();
+    m_dFps = checked.value(QStringLiteral("fps")).toDouble();   // 20260909 ZJH validate 已按 [0.1,200] 钳过、缺键已填缺省 10
     return true;
 }
 void ImageSourceParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("toGray"), m_bToGray);
     o.insert(QStringLiteral("source"), keyFromSource(m_source));
     o.insert(QStringLiteral("imageFile"), m_strImageFile);
+    o.insert(QStringLiteral("fps"), m_dFps);
 }
 void ImageSourceParams::fromJson(const QJsonObject& o) {
     m_bToGray = o.value(QStringLiteral("toGray")).toBool(true);
     // 20260908 ZJH 老方案没有这两个键：缺省相机采集 + 空路径，与加功能前完全一致
     m_source = sourceFromKey(o.value(QStringLiteral("source")).toString());
     m_strImageFile = o.value(QStringLiteral("imageFile")).toString();
+    // 20260909 ZJH 老方案没有 fps 键：回到缺省 10，与加这个参数之前的行为一致（那时装配器也是按 10 fps 之外的
+    // 相机节拍在跑，这里只保证"缺键不会变成 0 fps"这条底线）
+    m_dFps = o.value(QStringLiteral("fps")).toDouble(10.0);
 }
 }

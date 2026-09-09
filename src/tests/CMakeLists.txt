@@ -94,6 +94,9 @@ add_executable(quartz_tests
     # 守 Ruling 6 的措辞分野（整条试跑才写 OK/NG，「运行到此」一律只报事实）、异常节点只列第一个、
     # bOfferUnfreeze 的尾句。纯 QtCore + vision，无部件依赖
     TestLocalRunHint.cpp
+    # 20260909 ZJH U1-e A：工位取图来源的唯一判据（纯函数）与文件来源工位的内部节拍器（std::thread，不依赖 Qt 事件循环）
+    TestStationFrameSource.cpp
+    TestFrameClock.cpp
     # 20260903 ZJH 终审 I4/I6：装配器的热更新接线与共用相机冲突要在进程内真跑（不是起 quartz.exe 看输出），
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起

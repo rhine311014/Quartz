@@ -20,9 +20,15 @@ public:
     bool    toGray() const { return m_bToGray; }
     Source  source() const { return m_source; }
     QString imageFile() const { return m_strImageFile; }   // 未展开 ${VAR} 的原样字符串；展开交给读图的一方
+    // 20260909 ZJH U1-e A（设计 §3.2）：文件/文件夹来源时**工位内部节拍器**的出帧频率。算子自己一个字节都不用它——
+    // 消费者是装配层（SolutionAssembler 经 frameSourceOf 读出来建 FrameClock）。放在算子参数里而不是工位配置里，
+    // 是因为「来源」本身就长在这个节点上：改成文件来源的那一刻，"多久出一帧"就是同一处该回答的问题，
+    // 让用户在两个不同的界面各配一半才是真的反直觉
+    double  fps() const { return m_dFps; }
 private:
     bool    m_bToGray = true;
     Source  m_source = Source::Camera;
     QString m_strImageFile;
+    double  m_dFps = 10.0;
 };
 }

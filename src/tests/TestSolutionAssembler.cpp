@@ -203,3 +203,188 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共�
     REQUIRE(pCam->pool() != nullptr);   // 20260907 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
     CHECK(pCam->pool()->stats().nTotal == 10);   // 20260909 ZJH U1-d Task 6：4（显式）+ 2×2（两工位各占格+节流器）+ 2（编辑器预览 + 节点设置窗口）
 }
+
+
+// ================================ 20260909 ZJH U1-e A（设计 §3.4/§3.6）================================
+// 用户实测提的问题是「模拟相机为什么会常驻？不应该按照我配置的流程走吗」。以下四条用例钉住新规矩：工位的取图
+// 来源以**流程里的图像源节点**为准——文件/文件夹来源的工位一台相机都不建（方案 cameras 段里列了也不建），
+// 节拍由工位内部的 FrameClock 给；硬触发与文件来源不兼容，装配期就拒绝；相机来源的工位行为一个字节都不变
+#include "PathExpand.h"          // 20260909 ZJH 例图路径写成 ${HALCONEXAMPLES}/...，比对期望宽度时要先展开
+#include <HalconCpp.h>
+#include <QJsonArray>
+#include <QJsonObject>
+
+namespace {
+
+// 20260909 ZJH 文件来源工位：流程里一个图像源节点，source=file 指向 HALCON 自带例图。cameras 段仍写着相机名——
+// 这正是要测的场景（老方案原样保留 cameras，改了图像源来源之后就不该再开那台相机）
+StationDef makeFileSourceStation(const QString& strStation, const QString& strCamera, TriggerMode mode,
+                                 const QString& strImageFile, double dFps) {
+    QJsonObject params;
+    params.insert(QStringLiteral("source"), QStringLiteral("file"));
+    params.insert(QStringLiteral("imageFile"), strImageFile);
+    params.insert(QStringLiteral("fps"), dFps);
+    QJsonObject node;
+    node.insert(QStringLiteral("name"), QStringLiteral("图像源"));
+    node.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    node.insert(QStringLiteral("params"), params);
+    QJsonObject flow;
+    flow.insert(QStringLiteral("nodes"), QJsonArray{node});
+    flow.insert(QStringLiteral("edges"), QJsonArray{});
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), strStation);
+    o.insert(QStringLiteral("cameras"), QJsonArray{strCamera});
+    QJsonObject trig;
+    trig.insert(QStringLiteral("mode"), QLatin1String(triggerModeName(mode)));
+    trig.insert(QStringLiteral("timeoutMs"), 500);
+    o.insert(QStringLiteral("trigger"), trig);
+    o.insert(QStringLiteral("flow"), flow);
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(def.fromJson(o, &strErr), strErr.toStdString());
+    return def;
+}
+
+// 20260909 ZJH 与上面的 Collector 分工不同：这条要看**显示帧的像素宽**（证明 displayFrameFor 把节拍帧换成了
+// 盘上那张图），所以不能像 Collector 那样 reset 掉 pFrame，只在发布回调里就地把宽度记下来（节拍帧不持池块，
+// 显示帧的 HImage 是 HALCON 自有内存，囤着它没有池块账的问题；只留一个 int 更省事，也不会把帧带出工位线程）
+struct WidthCollector {
+    QMutex           mutex;
+    std::vector<int> vecWidths;
+    RecordPublisher publisher() {
+        return [this](const RunRecord& r) {
+            int nW = 0;
+            if (r.pFrame) { try { nW = static_cast<int>(r.pFrame->hoImage.Width().L()); } catch (HalconCpp::HException&) { nW = -1; } }
+            QMutexLocker l(&mutex);
+            vecWidths.push_back(nW);
+        };
+    }
+    size_t count() { QMutexLocker l(&mutex); return vecWidths.size(); }
+    int at(size_t i) { QMutexLocker l(&mutex); return vecWidths.at(i); }
+};
+
+bool waitWidths(WidthCollector& c, size_t n, int nMaxMs) {
+    for (int i = 0; i < nMaxMs / 10; ++i) { if (c.count() >= n) return true; QThread::msleep(10); }
+    return c.count() >= n;
+}
+
+const QString kFileSourceImage = QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png");
+
+}
+
+TEST_CASE("SolutionAssembler: 文件来源工位不开相机，节拍由内部节拍器给，显示帧是盘上那张图") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20260909 ZJH 先把例图的真实宽度读出来当期望值：与下面 camTemplate 的 64 宽明显不同，才能证明记录里的
+    // 显示帧是盘上那张图而不是任何一种相机/合成帧
+    HalconCpp::HImage ref;
+    ref.ReadImage(expandEnv(kFileSourceImage).toStdString().c_str());
+    const int nRefW = static_cast<int>(ref.Width().L());
+    REQUIRE(nRefW > 64);
+
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+
+    WidthCollector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("文件来源方案"));
+    // 20260909 ZJH cameras 段里**确实**有 Sim1，工位的 cameras 也列着它——旧规矩会照开一台模拟相机，新规矩不开
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Sim"));
+    solution.cameras.insert(QStringLiteral("Sim1"), camJson);
+    solution.stations.push_back(makeFileSourceStation(QStringLiteral("工位1"), QStringLiteral("Sim1"),
+                                                       TriggerMode::Continuous, kFileSourceImage, 20.0));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    CHECK(assembler.camera(QStringLiteral("Sim1")) == nullptr);   // 核心断言：这台相机压根没被建出来
+    CHECK(assembler.stationNames() == QStringList{QStringLiteral("工位1")});
+
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    // 20 fps 下 1.5 秒本该出 30 条，只要 3 条是给慢机器留的余量
+    REQUIRE(waitWidths(col, 3, 1500));
+    CHECK(col.at(0) == nRefW);   // 显示帧是盘上那张图（displayFrameFor 生效），不是空的节拍帧
+
+    // 20260909 ZJH 统计里要看得见节拍器的出帧数——没有相机的工位，"到底在不在动"只能靠这一栏回答
+    const RuntimeStats stats = assembler.collectStats();
+    CHECK(stats.cameras.isEmpty());                 // 一台相机都没建，相机统计自然是空的
+    REQUIRE(stats.clocks.size() == 1);
+    CHECK(stats.clocks[0].first == QStringLiteral("工位1"));
+    CHECK(stats.clocks[0].second >= 3);
+
+    assembler.stopAll();
+    CHECK_FALSE(assembler.started());
+    const size_t nAfterStop = col.count();
+    QThread::msleep(200);
+    CHECK(col.count() == nAfterStop);   // 停干净了：节拍器不再出帧，工位也不再发记录
+}
+
+TEST_CASE("SolutionAssembler: 文件来源 + 软触发，softTrigger() 恰好出一条记录") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+
+    WidthCollector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("文件来源软触发方案"));
+    solution.stations.push_back(makeFileSourceStation(QStringLiteral("工位1"), QStringLiteral("Sim1"),
+                                                       TriggerMode::Software, kFileSourceImage, 20.0));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    CHECK(assembler.camera(QStringLiteral("Sim1")) == nullptr);
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+
+    QThread::msleep(300);
+    CHECK(col.count() == 0);   // 软触发：没人按，节拍器一帧都不出（连续那条线不能顺手也开着）
+
+    StationRunner* pRunner = assembler.runner(QStringLiteral("工位1"));
+    REQUIRE(pRunner != nullptr);
+    REQUIRE(pRunner->softTrigger());
+    REQUIRE(waitWidths(col, 1, 1500));
+    QThread::msleep(300);                          // 再等一会儿，确认不会自己多出第二条
+    CHECK(col.count() == 1);
+    const RuntimeStats stats = assembler.collectStats();
+    REQUIRE(stats.clocks.size() == 1);
+    CHECK(stats.clocks[0].second == 1);
+    assembler.stopAll();
+}
+
+TEST_CASE("SolutionAssembler: 文件来源 + 硬触发，build 装配期直接拒绝并说人话") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("文件来源硬触发方案"));
+    solution.stations.push_back(makeFileSourceStation(QStringLiteral("工位1"), QStringLiteral("Sim1"),
+                                                       TriggerMode::Hardware, kFileSourceImage, 20.0));
+    QString strErr;
+    // 20260909 ZJH 硬触发是"相机上那根线来了信号才出帧"，而文件来源根本没有相机——不拒绝的话工位会安静地
+    // 一轮都不跑，现场只能看到"计数永远是 0"，排查方向还会被引到相机接线上去
+    CHECK_FALSE(assembler.build(solution, camTemplate, &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位1")));
+    CHECK(strErr.contains(QStringLiteral("不支持硬触发")));
+    CHECK(assembler.stationNames().isEmpty());   // Ruling 13 的守卫照常把容器清回空
+}
+
+TEST_CASE("SolutionAssembler: 相机来源工位行为不变（照建相机、照起流、没有节拍器）") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+
+    Collector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();   // 工位1 / 相机 Sim1 / Continuous / 一个模板节点（没有图像源节点）
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    CHECK(assembler.camera(QStringLiteral("Sim1")) != nullptr);   // 相机来源：一如既往地建
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 2, 3000));
+    CHECK(assembler.collectStats().clocks.isEmpty());   // 相机来源的工位不该有节拍器
+    assembler.stopAll();
+}

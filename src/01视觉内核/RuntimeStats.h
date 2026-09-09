@@ -29,6 +29,11 @@ struct RuntimeStats {
     QVector<QPair<QString, StationStats>>                  stations;
     QVector<foundation::Watchdog::WorkerStatus>            workers;
     QMap<QString, QStringList>                             cameraStations;   // 相机名 → 消费它的工位（界面标红用）
+    // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 内部节拍器已出帧数。只有**文件/文件夹来源**的工位有这一条
+    // （相机来源的工位不建节拍器，这张表里就没有它）。为什么非要单列一栏：这类工位一台相机都不建，cameras 那栏
+    // 里查无此人，"这个工位到底在不在动"在统计页/日志里就再没有第二个地方能回答——只看 stations 里的 nRuns 分不清
+    // 「节拍器没出帧」与「出了帧但流程每轮都被中止」，前者要查 fps/来源配置，后者要查算子，是两个方向
+    QVector<QPair<QString, quint64>>                       clocks;
     qint64                                                 nCollectedUs = 0;
 };
 

@@ -3,6 +3,7 @@
 #include "CameraSpec.h"         // 20260905 ZJH S2-b：CameraRuntime 按值存一份 spec，供 collectStats/restartCamera 读，需要完整类型
 #include "CameraSupervisor.h"   // 20260905 ZJH S2-b Task 2：m_pSupervisor 的完整类型；StateFn 出现在 setCameraLinkCallback 的公开签名里，也需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
+#include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "RunRecord.h"
 #include "RuntimeStats.h"       // 20260905 ZJH S2-b：collectStats() 的返回类型
@@ -117,6 +118,13 @@ private:
     vision::ToolRegistry&                                        m_registry;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
     std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
+    // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 该工位的内部节拍器。只有**文件/文件夹来源**的工位有一份
+    // （相机来源的工位不建，见 build() 里 frameSourceOf 那一段）。
+    // 声明位置有讲究，别往下挪：必须排在 m_vecRunners **之前**——成员按声明逆序析构，排在前面的后死。
+    // 软触发工位的 StationRunner::setTriggerFn 里裸捕获了本表某个节拍器的指针，节拍器的推帧函数又裸捕获了
+    // 工位的队列，两个方向都要求"工位先死、节拍器后死"这一侧成立才不会出现悬空调用（stopAll() 已经先停两者，
+    // 这条声明顺序是给"没走 stopAll 就直接析构"的路径兜底的第二道保险）
+    std::map<QString, std::unique_ptr<vision::FrameClock>>       m_mapClocks;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
     std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入

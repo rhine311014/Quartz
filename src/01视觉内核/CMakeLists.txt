@@ -13,6 +13,11 @@ add_library(quartz_vision STATIC
     LogThrottle.h
     Station.h
     Station.cpp
+    # 20260909 ZJH U1-e A：工位取图来源的唯一判定（装配器与运行画面共用）+ 文件来源工位的内部节拍器
+    StationFrameSource.h
+    StationFrameSource.cpp
+    FrameClock.h
+    FrameClock.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

@@ -5,6 +5,7 @@
 #include "Logger.h"
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
+#include "StationFrameSource.h"   // 20260909 ZJH U1-e A：build() 按"流程里的图像源节点"决定这一站开不开相机
 #include <QDir>
 #include <QJsonObject>
 #include <QThread>
@@ -79,9 +80,15 @@ QString SolutionAssembler::cameraNotFound(const QString& strCamera) {
 
 void SolutionAssembler::resetContainers() {
     // 20260903 ZJH build() 开局清空与失败回滚共用这一份：三个容器永远同生共死，不能只清一部分
+    // 20260909 ZJH U1-e A：第四个容器 m_mapClocks 一起清，但必须**先把节拍器停掉**再清工位——节拍器的推帧
+    // 函数裸捕获了工位队列的引用（见 startAll()），工位随 m_vecRunners.clear() 一起析构之后，一条还在跑的
+    // 节拍线程下一次推帧就是往已析构的队列里写。正常路径上 stopAll() 早已停过它们（stop() 幂等，这里再停一次
+    // 只是几次原子读），这一句是给"build() 失败回滚"这类没走 stopAll 的路径兜底的
+    for (auto& kv : m_mapClocks) kv.second->stop();
     m_mapCameras.clear();
     m_vecRunners.clear();
     m_mapFanout.clear();
+    m_mapClocks.clear();   // 20260909 ZJH 排在 m_vecRunners.clear() 之后：上一句已经把它们停干净，此刻谁先析构都安全
 }
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
@@ -103,6 +110,39 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             return false;
         }
         auto pRunner = std::make_unique<StationRunner>(def, m_registry, nThreads);
+        // 20260909 ZJH U1-e A（设计 §3.4，用户 09-09 决策 E1）：这一站的图**到底从哪来**，以流程里的图像源
+        // 节点为准。U1-d 给图像源加了「来源」之后，"图从哪来"事实上有了两套说法：装配器按方案 cameras 段开
+        // 相机当节拍，图像源节点又自己去读盘上的图——重叠的结果就是模拟相机白跑（开着、取着流、占着池块），
+        // 而它出的像素在文件来源下一个字节都不会被用到。用户原话「模拟相机为什么会常驻？不应该按照我配置的
+        // 流程走吗」问的就是这件事。判据只有 frameSourceOf 一处，装配器与运行画面都问它，谁也不自己解析键名
+        const StationFrameSource frameSource = frameSourceOf(def);
+        if (frameSource.kind != FrameSourceKind::Camera) {
+            // 20260909 ZJH 硬触发 = "相机上那根触发线来了信号才出帧"，而这一站根本没有相机。不在装配期拒绝的话，
+            // startAll() 照样返回 true、进程照样在跑，这个工位却一轮都不跑——现场只看得到"计数永远是 0"，
+            // 排查方向还会被引到相机接线上去，正是 spec §2 原则 3 最忌讳的那种失效（同终审 I6 拒绝共用相机
+            // 触发模式冲突的同一条道理：装配器是唯一看得见全局的地方，检测成本只是一个 if）
+            if (def.trigger == TriggerMode::Hardware) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发").arg(def.strName);
+                return false;
+            }
+            // 20260909 ZJH 不建相机、不进 m_mapFanout、不计 nConsumers（见下方消费工位计数处的同款判据）：
+            // 这一站压根不是任何相机的消费者。方案 cameras 段里那台相机若没有别的工位消费，就根本不会被建出来
+            QZ_LOGI("Assembler", QStringLiteral("工位 %1 图像源为%2来源，不开相机（%3，内部节拍 %4 fps）")
+                                      .arg(def.strName,
+                                           frameSource.kind == FrameSourceKind::File ? QStringLiteral("文件") : QStringLiteral("文件夹"),
+                                           frameSource.strNode).arg(frameSource.dFps));
+            auto pClock = std::make_unique<FrameClock>(def.strName, frameSource.dFps, triggerSourceOf(def.trigger));
+            if (def.trigger == TriggerMode::Software) {
+                // 20260909 ZJH 软触发工位：触发函数改戳节拍器（相机来源那一支戳的是相机的 softTrigger），
+                // 语义完全对齐——"按一下出一帧"。裸捕获的指针指向本表拥有的对象，生命周期见 .h 里 m_mapClocks
+                // 的声明顺序注释
+                FrameClock* pClockRaw = pClock.get();
+                pRunner->setTriggerFn([pClockRaw] { return pClockRaw->tick(); });
+            }
+            m_mapClocks[def.strName] = std::move(pClock);
+            m_vecRunners.push_back(std::move(pRunner));
+            continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）
+        }
         for (const QString& strCam : def.lstCameras) {
             // 20260904 ZJH Task 6：相机段先解析成强类型 CameraSpec——不管这台相机是不是第一次被引用都重新解析
             // 一遍；fromJson 是纯函数（同一个 strCam 对应同一段 camJson，方案对象在 build() 期间不会被别的线程改），
@@ -138,6 +178,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 int nConsumers = 0, nQueueCap = 0;
                 for (const StationDef& consumer : solution.stations) {
                     if (!consumer.lstCameras.contains(strCam)) continue;
+                    // 20260909 ZJH U1-e A：列了这台相机、但自己是文件/文件夹来源的工位**不是消费者**——它不进
+                    // 扇出表、一帧也收不到，自然一块池块都不会持。不排掉的话池块数会按一个永远不来取图的工位
+                    // 多算 2 块（公式里的 2×nConsumers），白占内存，且与 cameraStations（界面标红用）算出来的
+                    // 消费工位表对不上账
+                    if (frameSourceOf(consumer).kind != FrameSourceKind::Camera) continue;
                     ++nConsumers;
                     if (consumer.nQueueCapacity > nQueueCap) nQueueCap = consumer.nQueueCapacity;
                 }
@@ -349,6 +394,29 @@ bool SolutionAssembler::startAll(QString* pErr) {
     for (auto& pRunner : m_vecRunners) {
         if (!pRunner->start(pErr)) { stopAll(); return false; }   // 20260905 ZJH 此刻还没碰 m_cameraCtrlMutex，下面 stopAll() 正常加锁不会撞
     }
+    // 20260909 ZJH U1-e A（设计 §3.4）：工位起来之后启动各内部节拍器。必须排在工位 start() 之后——同"先起工位
+    // 再起相机"的既有理由：帧不该丢进一条还没人消费的队列。与下面相机那段的先后无所谓（两者喂的是不相交的
+    // 工位集合：一个工位要么有相机、要么有节拍器，不会两者都有），放在相机之前只是让"帧源"这两段挨在一起读。
+    // 失败按相机同款回滚（stopAll 会把已经起来的工位与节拍器一起停掉）
+    for (auto& kv : m_mapClocks) {
+        StationRunner* pRunner = runner(kv.first);
+        if (!pRunner) {
+            // 20260909 ZJH 理论到不了：build() 里每建一个节拍器都紧接着把同名工位 push 进 m_vecRunners。
+            // 防御性分支——真发生了说明两张表已经不同步，此刻推帧无处可去，宁可启动失败也不要静默地不出帧
+            if (pErr) *pErr = QStringLiteral("工位 %1 有节拍器却没有运行实例").arg(kv.first);
+            stopAll();
+            return false;
+        }
+        // 20260909 ZJH 推帧目标就是这个工位自己的队列（不扇出——节拍器与工位一对一）。捕获裸指针：工位由
+        // m_vecRunners 拥有，且 stopAll() 保证"先停节拍器再停工位"，见 stopAll() 顶部与 .h 的声明顺序注释。
+        // bContinuous 只看触发模式：Software 不起线程、只等 tick()（build() 已把 tick 接到 setTriggerFn 上）；
+        // Hardware 在 build() 就被拒了，Comm 更早被拒，走到这里只剩 Continuous 与 Software 两种
+        const bool bContinuous = pRunner->def().trigger == TriggerMode::Continuous;
+        if (!kv.second->start([pRunner](const abi::FramePtr& p) { pRunner->queue().push(p); }, bContinuous, pErr)) {
+            stopAll();
+            return false;
+        }
+    }
     {
         // 20260906 ZJH 修复轮 2（M1，不改，仅注释）：这里仍是无超时的 QMutexLocker，C2 只加固了 stopAll()
         // 的退出路径（tryLock(3000)），没有把 startAll() 这个入口路径也一并改掉。若监视线程此刻曾经被强杀
@@ -380,6 +448,10 @@ void SolutionAssembler::stopCameraLocked(const QString& strCamera) {
 
 void SolutionAssembler::stopAllLocked() {
     for (auto& kv : m_mapCameras) kv.second->stopGrab();   // 20260903 ZJH 先停源：工位停了以后没人再往队列推
+    // 20260909 ZJH U1-e A：内部节拍器（另一类帧源）**不在这里**停，而是在 stopAll() 顶部、这把锁之外先停掉——
+    // 它们与 m_cameraCtrlMutex 毫无关系（不碰任何相机对象），放进这段临界区只会让"相机控制锁卡死"这条既有的
+    // 降级路径（stopAll 里的 tryLock 超时分支）连带把节拍器也停不下来。本函数的唯一调用方就是 stopAll()，
+    // 那边先停节拍器再调本函数，"先停全部帧源再停工位"这条顺序照样成立
 }
 
 void SolutionAssembler::attachSupervisor() {
@@ -473,6 +545,12 @@ void SolutionAssembler::attachSupervisor() {
 }
 
 void SolutionAssembler::stopAll() {
+    // 20260909 ZJH U1-e A（设计 §3.4）：先停内部节拍器，再停相机与工位。节拍器与相机同属"帧源"，遵循与
+    // "先停源再停工位"完全一样的既有顺序（源停了才轮到消费者停，否则帧会继续往一条正在关的队列里灌）。
+    // 放在整个函数最顶上、任何锁之外：节拍器不属于相机控制段（不碰 m_cameraCtrlMutex），也就不该被下面
+    // 那把锁的 tryLock 超时路径连累——相机控制锁哪怕真的卡死，节拍器也必须停得下来。
+    // 本函数是 stopAllLocked() 的唯一调用方，所以"先停节拍器"这条顺序对两条路径同时成立
+    for (auto& kv : m_mapClocks) kv.second->stop();
     // 20260905 ZJH S2-b Task 2：死锁审计——停监视器必须在这里，在拿 m_cameraCtrlMutex 之前、在锁外。
     // 监视线程的 fnRestart 最终会调 restartCamera()，它要拿 m_cameraCtrlMutex；本函数往下要 join 监视线程
     // （m_pSupervisor->stop() 内部的 WorkerHost::stop() 会等巡检线程收尾，巡检线程可能正卡在 fnRestart 里）。
@@ -635,6 +713,11 @@ RuntimeStats SolutionAssembler::collectStats() {
         out.queues.push_back({pRunner->def().strName, pRunner->queue().stats()});
         out.stations.push_back({pRunner->def().strName, pRunner->stats()});
     }
+
+    // 20260909 ZJH U1-e A（设计 §3.4）：文件/文件夹来源工位的节拍器出帧数。m_mapClocks 的结构只在 build() 时
+    // 改变（同上面几张表的既定假设，见本函数开头的注释），遍历它不需要加锁；framesProduced() 本身是原子读，
+    // 与节拍线程并发安全。相机来源的工位不在这张表里，那一栏就是空的——不是"0 帧"，是"这个工位没有节拍器"
+    for (const auto& kv : m_mapClocks) out.clocks.push_back({kv.first, kv.second->framesProduced()});
 
     out.workers = foundation::Watchdog::instance().snapshot();
 

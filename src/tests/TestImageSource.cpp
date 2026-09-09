@@ -22,7 +22,7 @@ TEST_CASE("图像源: 灰度直通、RGB 转灰度、无帧 BadInput、load(save
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
     CHECK(pTool->category() == "采集");
-    CHECK(pTool->paramSpecs().size() == 4);   // 20260908 ZJH 来源功能：toGray + source + imageFile + pickImage
+    CHECK(pTool->paramSpecs().size() == 5);   // 20260909 ZJH U1-e A：来源功能的 toGray + source + imageFile + pickImage，再加内部节拍器的 fps
     CHECK(pTool->paramSpecs()[0].strKey == "toGray");
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Field);
     CHECK_FALSE(pTool->paramSpecs()[0].strGroup.isEmpty());
@@ -76,7 +76,7 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     REQUIRE(pTool);
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
-    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("pickImage")});
+    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("pickImage"), QStringLiteral("fps")});
     const ParamSpec& src = pTool->paramSpecs()[1];
     CHECK(src.type == ParamType::Enum);
     CHECK(src.varDefault.toString() == "camera");
@@ -127,14 +127,59 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     CHECK(o.value("imageFile").toString().contains("no_such_file"));
 }
 
+// 20260909 ZJH U1-e A（设计 §3.2）：文件/文件夹来源的工位不开相机，节拍由工位内部节拍器（FrameClock）给，
+// 出帧频率就配在这个 fps 参数上。它只对文件/文件夹来源可见（strDependKey=source），算子本身不消费它——
+// 消费者是装配器（frameSourceOf 读它建节拍器）。本用例守：声明形状（类型/缺省/范围/组/依赖键）、
+// 两级 validate 的钳制行为、以及 save/load 往返带上这个新键（老方案缺键时回到缺省 10）
+TEST_CASE("图像源: fps 参数声明与往返（文件/文件夹来源下的内部节拍器帧率）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    const ParamSpec* pFps = nullptr;
+    for (const ParamSpec& s : pTool->paramSpecs()) if (s.strKey == QStringLiteral("fps")) pFps = &s;
+    REQUIRE(pFps != nullptr);
+    CHECK(pFps->type == ParamType::Double);
+    CHECK(pFps->varDefault.toDouble() == doctest::Approx(10.0));
+    CHECK(pFps->varMin.toDouble() == doctest::Approx(0.1));
+    CHECK(pFps->varMax.toDouble() == doctest::Approx(200.0));
+    CHECK(pFps->nDecimals == 1);
+    CHECK(pFps->strSuffix == QStringLiteral("fps"));
+    CHECK(pFps->strGroup == QStringLiteral("采集"));
+    CHECK(pFps->strDependKey == QStringLiteral("source"));   // 相机来源下这一项在属性表里不显示
+    CHECK(pFps->lstShowWhen.contains(QStringLiteral("file")));
+    CHECK(pFps->lstShowWhen.contains(QStringLiteral("folder")));
+    CHECK_FALSE(pFps->strTip.isEmpty());
+
+    // 缺键（老方案）→ 缺省 10；越界 → 钳进范围（ParamSet::validate 的既有语义）
+    ParamSet ps;
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("fps").toDouble() == doctest::Approx(10.0));
+    ps.set(QStringLiteral("fps"), 1000.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o2; pTool->save(o2);
+    CHECK(o2.value("fps").toDouble() == doctest::Approx(200.0));
+    // load(save()) 恒等：新键跟着走完一圈
+    ps.set(QStringLiteral("fps"), 25.0);
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o3; pTool->save(o3);
+    std::unique_ptr<ITool> pOther = registry.create("ImageSource");
+    pOther->load(o3);
+    QJsonObject o4; pOther->save(o4);
+    CHECK(o4 == o3);
+    CHECK(o4.value("fps").toDouble() == doctest::Approx(25.0));
+}
+
 // 20260908 ZJH 文件夹回放来源：source=folder 时扫目录（自然序）逐张出图、每轮前进一张、放完循环回第一张；
 // 输出 sourceFile（当前图的文件名）供追溯。缺文件夹/空目录 Failed。用 HALCON 自带 brake_disk（20 张连续命名）
 TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
-    // 枚举补了 folder；参数个数不变（folder 只是 source 的一个取值，不新增参数）
-    CHECK(pTool->paramSpecs().size() == 4);
+    // 枚举补了 folder；folder 只是 source 的一个取值，不新增参数（第 5 个参数 fps 是 U1-e A 加的节拍器帧率，与本条无关）
+    CHECK(pTool->paramSpecs().size() == 5);
     CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
 
     ParamSet ps;

@@ -1,0 +1,110 @@
+#include "FrameClock.h"
+#include "Clock.h"
+#include "Logger.h"
+#include <algorithm>
+#include <chrono>
+
+namespace quartz::vision {
+
+namespace {
+// 20260909 ZJH 周期睡眠切片上限：stop() 最坏要等一整片睡完才看得见停止标志，50 ms 是"停止按钮的响应上限"
+// 与"每秒醒来次数"之间的折中（0.5 fps 时一个周期 2 秒，切成 40 片，多出来的 40 次醒来在这条线程上可以忽略）。
+// 设计 §3.3 明文要求 stop() ≤200 ms 返回，TestFrameClock 那条用例就是钉这个上界的
+constexpr qint64 kSleepSliceMs = 50;
+// 20260909 ZJH 追赶上限：出一帧的耗时（推进工位队列）理论上远小于周期，但机器卡顿/断点调试之后 nNextUs 可能
+// 已经落后很多个周期。不设上限就会连着补出一串挤在一起的帧（把队列瞬间填满、旧帧被 DropOldest 顶掉），
+// 落后超过一个周期就直接把基准拉回"现在"，宁可少出几帧也不制造节拍抖动
+constexpr int kMaxLagPeriods = 1;
+}
+
+FrameClock::FrameClock(const QString& strStation, double dFps, abi::TriggerSource source)
+    : m_strStation(strStation), m_dFps(dFps > 0.0 ? dFps : 10.0), m_source(source) {
+    // 20260909 ZJH dFps 兜底：调用方（装配器）拿的是 frameSourceOf 已经钳过的值，正常到不了这里；
+    // 但本类是公开类型，直接 new 一个 fps=0 的节拍器就是一条永不出帧的死线程，构造期就把它掰回缺省
+}
+
+FrameClock::~FrameClock() { stop(); }
+
+bool FrameClock::start(PushFn fnPush, bool bContinuous, QString* pErr) {
+    if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("工位 %1 的节拍器已在运行").arg(m_strStation); return false; }
+    // 20260909 ZJH 空推帧函数 = 造出来的帧没有去处。这不是"什么都不发生"而是配置错误：调用方多半是漏接了
+    // pRunner->queue()，工位会一帧都收不到，与 fps=0 同款的"安静地不工作"
+    if (!fnPush) { if (pErr) *pErr = QStringLiteral("工位 %1 的节拍器缺推帧函数").arg(m_strStation); return false; }
+    { QMutexLocker locker(&m_pushMutex); m_fnPush = std::move(fnPush); }
+    m_bStop.store(false);
+    m_bRunning.store(true);   // 20260909 ZJH 必须在起线程之前置真：线程体第一件事就是查这个标志，也让 tick() 立刻可用
+    if (bContinuous) {
+        // 20260909 ZJH 只有连续模式才起线程。软触发/通信触发下节拍来自外部的那一下（tick()），起一条什么都不做的
+        // 线程纯属浪费，还会让"没人按却出帧了"这种缺陷有机可乘（TestFrameClock 那条用例正是测这个）
+        m_thread = std::thread([this] { loop(); });
+    }
+    QZ_LOGI("FrameClock", QStringLiteral("工位 %1 节拍器启动，%2，%3 fps")
+                              .arg(m_strStation, bContinuous ? QStringLiteral("连续") : QStringLiteral("等触发")).arg(m_dFps));
+    return true;
+}
+
+void FrameClock::stop() {
+    m_bStop.store(true);          // 20260909 ZJH 先立停止标志再判是否在跑：幂等的关键——重复调用只是重复置真
+    if (!m_bRunning.exchange(false)) {
+        // 20260909 ZJH 没跑过或已经停过。线程句柄仍可能可 join（上一次 stop 已经 join 过就不可 join 了），
+        // 这里不再碰它，直接返回，保证第二、第三次 stop() 立即返回
+        return;
+    }
+    if (m_thread.joinable()) m_thread.join();   // 连续模式：等线程真正退出，之后 m_fnPush 才可以安全清掉
+    { QMutexLocker locker(&m_pushMutex); m_fnPush = PushFn(); }
+    QZ_LOGI("FrameClock", QStringLiteral("工位 %1 节拍器停止，累计出帧 %2").arg(m_strStation).arg(m_nFrames.load()));
+}
+
+bool FrameClock::tick() {
+    if (!m_bRunning.load()) return false;   // 未 start / 已 stop：不出帧（设计 §3.3）
+    pushOne();
+    return true;
+}
+
+void FrameClock::loop() {
+    const qint64 nPeriodUs = static_cast<qint64>(1'000'000.0 / m_dFps);
+    qint64 nNextUs = foundation::nowUs() + nPeriodUs;   // 20260909 ZJH 按绝对时刻推进而不是每轮 sleep(周期)：后者会把每轮的处理耗时累加成越走越慢的漂移
+    while (!m_bStop.load()) {
+        // 20260909 ZJH 分片睡到 nNextUs：每片 ≤50 ms，好让 stop() 及时被看见（理由见 kSleepSliceMs）
+        while (!m_bStop.load()) {
+            const qint64 nLeftUs = nNextUs - foundation::nowUs();
+            if (nLeftUs <= 0) break;
+            const qint64 nSliceMs = std::min<qint64>(kSleepSliceMs, (nLeftUs + 999) / 1000);   // 向上取整成毫秒，避免 <1 ms 的余量被截成 0 而空转
+            std::this_thread::sleep_for(std::chrono::milliseconds(nSliceMs));
+        }
+        if (m_bStop.load()) break;   // 睡眠期间被叫停：这一帧不出（停机瞬间不该再往队列里塞新帧）
+        pushOne();
+        nNextUs += nPeriodUs;
+        const qint64 nNowUs = foundation::nowUs();
+        // 20260909 ZJH 落后超过一个周期就把基准拉回现在，不补出一串挤在一起的帧（理由见 kMaxLagPeriods）
+        if (nNextUs < nNowUs - kMaxLagPeriods * nPeriodUs) nNextUs = nNowUs + nPeriodUs;
+    }
+}
+
+void FrameClock::pushOne() {
+    PushFn fn;
+    { QMutexLocker locker(&m_pushMutex); fn = m_fnPush; }   // 锁内拷一份、锁外再调：推帧要碰工位队列，绝不在持锁时调用外部代码
+    if (!fn) return;
+    // 20260909 ZJH 异常不外泄：本函数跑在节拍线程上（连续模式）或工位线程上（tick），任何一处抛出去都会
+    // 直接终止那条线程，整个工位从此静默。造帧本身不该抛（只填元数据），推帧那一下是队列的 push（也不抛），
+    // 但接收方是外部传进来的 std::function，谁也不能替它保证
+    try {
+        fn(makeFrame());
+    } catch (const std::exception& e) {
+        QZ_LOGE("FrameClock", QStringLiteral("工位 %1 推帧抛异常：%2").arg(m_strStation, QString::fromUtf8(e.what())));
+    } catch (...) {
+        QZ_LOGE("FrameClock", QStringLiteral("工位 %1 推帧抛未知异常").arg(m_strStation));
+    }
+}
+
+abi::FramePtr FrameClock::makeFrame() {
+    auto p = std::make_shared<abi::Frame>();
+    p->nFrameId = m_nFrames.fetch_add(1) + 1;   // 帧号从 1 起自增；fetch_add 之后 framesProduced() 恰好等于已出帧数
+    p->nTsUs = foundation::nowUs();             // 与 SimCamera 同源的单调时钟（Frame.h 对 nTsUs 的注释）
+    p->strCamera = QStringLiteral("文件回放");    // 20260909 ZJH 界面/日志上一眼看出这帧不是相机来的；与运行画面相机 chip 的措辞同源
+    p->source = m_source;                       // 工位配的触发模式决定（Ruling 15：记录要如实反映这帧是怎么触发出来的）
+    // hoImage 留空、pKeepAlive 留空：像素由流程里的图像源节点自己读盘，节拍帧不占任何池块（设计 §3.3）
+    return p;
+}
+
+}
