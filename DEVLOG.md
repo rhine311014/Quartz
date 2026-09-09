@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 02:29 - 斑点分割方式与形状筛选
+- **修改文件**: `src/06检测工具/10斑点/BlobParams.h`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: T2 P1 Task 5：按规格 §5.3 给斑点加 11 个参数键——分割方式（固定/自动 binary_threshold(max_separability)/动态 mean_image+dyn_threshold/方差 var_threshold）、极性、掩码尺寸、动态偏移、方差两参、开闭运算半径、圆度/各向异性/矩形度筛选；新增输出 usedThreshold（每轮先写 NaN，自动阈值覆盖）；run 流水 ReduceDomain → 分割 → 开 → 闭 → Connection → 面积筛选 → 一次 select_shape；maskSize 偶数与 anisometryMax∈(0,1)（HALCON select_shape Min>Max 抛异常）在写成员前拒绝；新增用例覆盖四种分割、开闭、三筛选、两校验、缺键回落与往返
+- **关联功能**: 检测工具 / 斑点（规格 §5.3）
+
 ### 01:53 - 找圆拟合直线量测参数化
 - **修改文件**: `src/06检测工具/04找圆/FindCircleParams.h`, `FindCircleParams.cpp`, `FindCircleTool.cpp`, `src/06检测工具/12拟合直线/FitLineParams.h`, `FitLineParams.cpp`, `FitLineTool.cpp`, `src/tests/TestFindCircle.cpp`, `src/tests/TestFitLine.cpp`
 - **修改类型**: 新增
