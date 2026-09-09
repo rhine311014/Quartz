@@ -191,7 +191,7 @@ U1-d 之后紧接着做的两项（设计 `docs/superpowers/specs/2026-09-09-qua
 - **A · `fps` 参数排在 `paramSpecs()` 末尾**：插到 `source` 之后更顺，但会连带改一批按下标取参数的既有断言；同属「采集」组，界面上仍与其余采集项相邻。
 - **A · `RuntimeStats::clocks` 未接统计页**：数据已可用且有用例，日志侧有节拍器起停与累计出帧；若要一栏「节拍器」，是 `StatsPanel.h/.cpp` 的独立小改。
 - **A · 文件来源方案仍起一个 0 相机的 `CameraSupervisor` 空转线程**：不报错、不打 ERROR，只是一条空转线程 + 一个看门狗登记项；`m_mapCameras.empty()` 时跳过 `attachSupervisor()` 即可省掉。
-- **B · 训练那一瞬间模板窗格显示的是上一版模型**（设计 §4.3 明文「`onLocalRunFinished` 不调」的直接后果，已在 `NodeSetupWindow::refreshTemplatePane` 末尾注明）：点「训练」→ 控制器发 `paramsChanged` 的那一刻，工位线程与本地执行器都还没训完，这一次读到的仍是旧资产；新模型要等本地那一跑落盘，而本窗口不在 `onLocalRunFinished` 里重读，于是窗格停在旧模板，直到下一次 `paramsChanged`（再训一次 / 掩模或负区域完成）或重开窗口。**修法**：在 `onLocalRunFinished` 末尾按"本次运行确实跑过本节点"加一句 `refreshTemplatePane()`。本切片按规格不做，**交评审定夺**。
+- **B · 「训练那一瞬间显示上一版模型」——评审 I1/I2，修复轮 1 已修（不再是遗留）**。原状：设计 §4.3 明文「`onLocalRunFinished` 不调」，于是点「训练」后窗格停在旧模板（发 `paramsChanged` 时异步建模尚未发生），掩模/负区域「完成」后更糟——窗格摆出「新掩模 + 旧轮廓」这幅从未真实存在过的画面且不会自愈。修复轮 1 把刷新时机补齐成五个调用点：`open()`、`paramsChanged`、`onLocalRunFinished`（**无论成败**——本地实例在 `instantiate` 阶段就已按新参数重训落盘）、`refreshParams`/`onFlowChanged`、属性面板直接提交四个模板键之一；并让区域会话全成功时新发 `regionSessionFinished`，由窗口触发一次本地「运行到此」，与训练链收敛到同一条路。一次性驱动实测整条链 7/7 PASS（详见 `.tmp_test/u1e-b-report.md` §修复轮 1）。
 - **B · 界面层仍无部件级自动化夹具**：`TemplatePane` 与右栏分栏只有一次性驱动 + 截图这一条验收路径（`TemplateArtifacts` 本身有用例）。同 U1-d 的既有状况。
 
 ## 7. 环境备注

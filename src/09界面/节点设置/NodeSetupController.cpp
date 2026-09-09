@@ -551,6 +551,11 @@ void NodeSetupController::onRegionFinish() {
         return;
     }
     hint(QStringLiteral("已保存%1并提交重训 %2/%3").arg(strKindLabel, strStation, strNode), false);
+    // 20260909 ZJH U1-e B 修复轮 1（I2）：全成功才发。上面 !bBumped 那一支是"半成功"（区域文件与参数确实
+    // 落盘了，但重训计数没提交上去），既有语义是"提示原因、请用户再点一次「完成」"——那一路发这条信号等于
+    // 替用户把重训做掉，会把一次需要他察觉的失败悄悄抹平。排在 hint 之后：宿主接到就去跑本地运行，
+    // 它的忙态提示会盖掉这句话，顺序反了用户连一眼都看不到（同训练链 runLocal 前缀的既有处理）
+    emit regionSessionFinished(strKindLabel);
 }
 
 void NodeSetupController::onRegionCancel() {

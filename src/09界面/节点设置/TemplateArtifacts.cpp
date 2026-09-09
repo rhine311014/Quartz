@@ -71,6 +71,14 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
     } catch (HalconCpp::HException& e) {
         if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
         return false;
+    } catch (...) {
+        // 20260909 ZJH 修复轮 1（M2）：兜底捕获，与本文件头「不抛异常」的承诺对齐（同
+        // NodeSetupController::trainCurrentNode 的 HException + (...) 两段式）。调用方多半跑在 Qt 事件循环里，
+        // 任何异常穿出去都是未定义行为、通常直接终止进程；不明种类的异常也要有一句人话。
+        // 文案点"参考图"而不是"模型资产"：本函数只读参考图这一样东西，调用方还会把它包进「尚未训练（…）」，
+        // 说成模型资产会把用户支到错误的文件上去
+        if (pErr) *pErr = QStringLiteral("读参考图失败：未知异常");
+        return false;
     }
 }
 
@@ -177,6 +185,13 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
         art.bHasMask = false;
         art.hoMask = HalconCpp::HRegion();
         art.strError = QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return art;
+    } catch (...) {
+        // 20260909 ZJH 修复轮 1（M2）：同上的兜底。归零与 HException 那一支逐字相同——半途失败一律整份作废，
+        // 带着残缺资产返回会让调用方画出"有掩模没轮廓"这种自相矛盾的画面
+        art.bHasMask = false;
+        art.hoMask = HalconCpp::HRegion();
+        art.strError = QStringLiteral("读模型资产失败：未知异常");
         return art;
     }
     art.overlays = ov;

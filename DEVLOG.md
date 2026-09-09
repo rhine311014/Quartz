@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 13:56 - 模板浏览窗修复轮1
+- **修改文件**: `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/节点设置/NodeSetupController.h/.cpp`, `src/09界面/节点设置/TemplateArtifacts.cpp`, `docs/验收记录-U1d.md`
+- **修改类型**: 修复
+- **修改内容**: U1-e B 评审（规格符合、代码质量 Needs fixes）修复轮 1，在 `5b06be0` 之上。**I1**：`onLocalRunFinished` 在世代校验之后、所有结论分支之前补 `refreshTemplatePane()`——一句同时盖住成功路径与 `!bOk`/无显示包两条早退；训练链发 `paramsChanged` 时建模尚未发生，新模型要等本地这一跑落盘，原来不重读会让窗格停在旧模板；失败路径同样要刷，因为本地实例在 `instantiate` 阶段就已按新参数重训落盘，失败可能发生在其后任何一步，继续画一份对不上的模板比摆出「尚未训练」更误导。**I2**：掩模/负区域「完成」后不触发重训 → 窗格「新掩模 + 旧轮廓」且不自愈（本窗口没有别的事件会再来重读）。控制器 `onRegionFinish` **全成功**时新发 `regionSessionFinished(strKindLabel)`（`!bBumped` 那条半成功路径不发，免得把需要用户察觉的失败悄悄抹平），窗口据此 `runLocal(m_strNode, "已保存X并提交重训；")`，与训练链收敛到同一条路；不挂在 `paramsChanged` 上，否则训练那一路会跑两次。**I3**：`refreshParams` 与 `onFlowChanged` 节点仍在分支各补一次刷新（外部改方案 / 应用拓扑后同名异型节点不再挂着旧模板）。**M1**：非 ShapeMatch 隐藏前先 `showEmpty(QString())` 放掉持有的静态底图/叠加/掩模区域。**M2**：`loadNodeRefImage` 与 `loadTemplateArtifacts` 各补 `catch (...)` 兜底（「读参考图失败：未知异常」/「读模型资产失败：未知异常」），与头文件「不抛异常」的承诺对齐。**M3**：属性面板直接提交 `refImage/modelFile/maskFile/clutterFile` 四键之一时才刷窗格，不无条件刷。闸门：零警告；全量 269 passed / 1 skipped / 3984 断言（`5b06be0` 同数，本轮无新增用例）；无头 `pass=20`；`quartz.exe` 12 s 冒烟 ExitCode=0、本次运行 0 条 `[ERROR]`；一次性驱动实测 I2 整条链 7/7 PASS（清空掩模→完成→提示行立刻变「已保存掩模并提交重训；运行到「形状匹配」…」→掩模文件已删→12 s 后信息行「训练于」由 13:53:10 变 13:53:12、对比度由 6/18/4 变 12/17/4，证明确实按去掉掩模后的训练域重训并被窗格读到），驱动目录与根 CMakeLists 临时行已删、已 `cmake --preset vs2026` 复位
+- **关联功能**: 节点设置窗口 / 形状匹配模板
+
 ### 13:24 - 模板浏览窗
 - **修改文件**: `src/09界面/节点设置/TemplateArtifacts.h/.cpp`（新增）, `src/09界面/节点设置/TemplatePane.h/.cpp`（新增）, `src/09界面/节点设置/NodeSetupController.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateArtifacts.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/images/u1e-template-pane.png`（新增）, `docs/验收记录-U1d.md`
 - **修改类型**: 新增

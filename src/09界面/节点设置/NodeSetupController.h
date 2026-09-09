@@ -114,6 +114,12 @@ signals:
     // 20260909 ZJH 方案里的参数被本类改过了（训练两连击 / 区域会话完成），请宿主刷新属性面板——面板的
     // PropertyModel 不会自己感知外部对 Solution 的改动。原 EditorWindow 里这两处直接调 m_pProps->refresh()
     void paramsChanged();
+    // 20260909 ZJH U1-e B 修复轮 1（I2）：区域会话「完成」**成功落盘并提交重训**那一刻额外发这一条。
+    // 为什么不复用 paramsChanged：宿主收到它要做的事不一样——paramsChanged 只是"参数变了，重读一遍"，
+    // 而这一条是"盘上的掩模/负区域换了、模型资产从此对不上参数了，请去把它重训出来"。训练链已经自己
+    // 触发过一次本地运行，若把重训挂在 paramsChanged 上，训练那一路会跑两次。
+    // strKindLabel = 「掩模」/「负区域」，供宿主拼提示（本类不认识宿主的提示行长什么样，只给事实）
+    void regionSessionFinished(const QString& strKindLabel);
 
 private:
     void refreshRegionOverlay();   // 按 m_session.accumulated() 刷新视图的编辑区域叠加

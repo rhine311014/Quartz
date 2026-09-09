@@ -158,9 +158,24 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         m_pProps->refresh();
         // 20260909 ZJH U1-e B（设计 §4.3）：模板浏览窗跟着一起刷新。发这个信号的三条路径**恰好**就是会改变
         // 模板的三件事——训练两连击（新模型/新轮廓/新摘要）、掩模会话写盘、负区域会话写盘，一条不多一条不少，
-        // 所以直接挂在它上面，不必另立一个"模板变了"的信号
+        // 所以直接挂在它上面，不必另立一个"模板变了"的信号。
+        // 20260909 ZJH 修复轮 1（I2 附记）：这一次读到的**可能还是旧资产**（此刻建模尚未发生），这是有意的
+        // ——它保证窗格立刻反映"盘上此刻的事实"，真正的新模型由紧接着那次本地运行落盘后经
+        // onLocalRunFinished 再刷一次（I1）。两次刷新的最终状态一致，中间那一次不会停在假象上
         refreshTemplatePane();
         emit paramCommitted(m_strStation, m_strNode, QString());
+    });
+    // 20260909 ZJH 修复轮 1（I2）：掩模/负区域「完成」之后也自动做一次本地「运行到此」，与训练链收敛到
+    // 同一条路上。
+    // **修复前推演**：区域会话「完成」写 .hobj + setParam + 提交重训计数 → 只发 paramsChanged → 窗格重读，
+    // 掩模换成了刚画的那一块（它直接来自方案里的 maskFile），而轮廓/ROI/摘要仍是**上一版模型**的（建模是
+    // 工位线程异步做的，此刻还没落盘）。于是窗格摆出一幅「新掩模 + 旧轮廓」的画面——它从未真实存在过，
+    // 而且**不会自愈**：本窗口没有别的事件会再来重读，用户只能重开窗口。掩模的用途恰恰是"把这块挖掉别参与
+    // 建模"，新掩模配旧轮廓正好把它的效果显示反了。
+    // **修复后行为**：控制器全成功时发 regionSessionFinished → 本地实例按新掩模重训并落盘 → I1 在
+    // onLocalRunFinished 里再刷一次窗格，轮廓与掩模从此对得上。前缀写法与训练链逐字同款
+    connect(m_pSetup, &NodeSetupController::regionSessionFinished, this, [this](const QString& strKindLabel) {
+        runLocal(m_strNode, QStringLiteral("已保存%1并提交重训；").arg(strKindLabel));
     });
 
     // 20260909 ZJH 属性面板三条信号，与编辑器接法一致：ROI 在图编辑直连控制器、Button 参数走本窗口分派、
@@ -170,6 +185,13 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
         // 20260909 ZJH 补的是面板此刻的 station()/node()，那正是刚被改的那个节点（提交是同步发生的，
         // 中间没有机会切换目标）
+        // 20260909 ZJH 修复轮 1（M3）：用户在参数表里**直接改**这四个键（比如手填一个 maskFile、把
+        // modelFile 指到另一份模型）时窗格要跟上——它们正是 loadTemplateArtifacts 读的全部输入。
+        // 只筛这四个、不无条件刷：本节点其余参数（minScore/angleStart/…）一个字都不影响模板资产，
+        // 每敲一次数字就去读一遍参考图 + 轮廓文件纯属白读盘
+        static const QStringList s_lstTemplateKeys{QStringLiteral("refImage"), QStringLiteral("modelFile"),
+                                                   QStringLiteral("maskFile"), QStringLiteral("clutterFile")};
+        if (s_lstTemplateKeys.contains(strKey)) refreshTemplatePane();
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
     });
 
@@ -570,6 +592,17 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一个**目标，画出来就是假信息。丢弃不写提示区——
     // 那里此刻摆的是最新那次动作留下的结论，被一句过期的试跑结果盖掉反而误导
     if (m_nPendingEpoch != m_nLocalEpoch) return;
+    // 20260909 ZJH 修复轮 1（I1）：模板窗格重读一次。位置排在世代校验**之后**、所有结论分支**之前**——
+    // 一句话同时盖住成功路径与下面两条早退（!bOk / 没有显示包），三处各写一遍只会漏掉将来新加的分支。
+    // **修复前推演**：点「训练」→ 控制器 emit paramsChanged 时建模还没发生（工位线程与本地执行器都是异步），
+    // 窗格读到的仍是**上一版**模型；真正的新模型由紧接着这次本地运行训完落盘，而本函数原来不重读——窗格
+    // 就停在旧模板上，直到下一次 paramsChanged 或重开窗口。
+    // **失败路径为什么也要刷**：这次运行失败**不等于**盘上的资产没动。本地实例在 instantiate 阶段就会按新的
+    // refImage/掩模重训并落盘，失败可能发生在它之后的任何一步（后续节点报错、预算超时）；更糟的是训练本身
+    // 失败——算子先写 .tmp 再改名的那一套只保住了"不写半份"，写不成时盘上留的仍是与当前参数对不上的旧模型。
+    // 继续画一份"已经对不上、甚至已经不存在的模板"，比当场把「尚未训练…」摆出来误导得多。
+    // **修复后行为**：无论成败，窗格显示的永远是磁盘此刻的事实
+    refreshTemplatePane();
     // 20260909 ZJH 修复轮 1（M3）：这次运行的前情提要贴在**每一条**结论前面。训练那一路尤其要紧——训练成功、
     // 本地验证却失败时，用户既要看到失败原因，也要知道参考图已经落在哪（下一步可能就是拿那张图去查为什么
     // 训不出模型）。丢弃陈旧结果那一路不写提示区，故这一句排在世代号判断之后
@@ -645,6 +678,10 @@ void NodeSetupWindow::onFlushed(const QString& strStation, const quartz::ui::Rec
 
 void NodeSetupWindow::refreshParams() {
     m_pProps->refresh();
+    // 20260909 ZJH 修复轮 1（I3）：外部（编辑器/运行画面）改的可能正是 refImage/modelFile/maskFile/clutterFile
+    // 之一——面板重读了、窗格不重读的话，两半显示的是同一个节点的两个版本。本槽是"外部改过这个节点"的
+    // 唯一入口，代价只是一次读盘，不值得再按键名分支（外部转发过来的信号本就不带键名）
+    refreshTemplatePane();
 }
 
 void NodeSetupWindow::onFlowChanged(const QString& strStation) {
@@ -668,6 +705,11 @@ void NodeSetupWindow::onFlowChanged(const QString& strStation) {
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (pDef && pDef->flow.node(m_strNode)) {
         m_pProps->refresh();
+        // 20260909 ZJH 修复轮 1（I3）：整段替换会连带把这个节点的参数换成合并后的那一份，**类型也可能变**
+        // （用户把「形状匹配」删掉又新建一个同名的卡尺节点，照样匹配 flow.node(m_strNode)）。不重读窗格的话，
+        // 一个已经不是形状匹配的节点会继续挂着上一版的模板图——refreshTemplatePane 内部按新类型判定，
+        // 非 ShapeMatch 会把整块收起来
+        refreshTemplatePane();
         return;
     }
     QZ_LOGI("NodeSetupWindow", QStringLiteral("节点 %1/%2 已不在新流程里，关闭设置窗口").arg(strStation, m_strNode));
@@ -712,6 +754,11 @@ void NodeSetupWindow::refreshTemplatePane() {
     // 20260909 ZJH pNode 为空（还没 open 过 / 节点刚被删）也走隐藏这一支：没有节点就没有模板可显示，
     // 与"类型不对"是同一个结论，不必分两种措辞
     if (!pNode || pNode->strType != QStringLiteral("ShapeMatch")) {
+        // 20260909 ZJH 修复轮 1（M1）：隐藏之前先把窗格里的东西放掉。setVisible(false) 只是不画，
+        // HalconView 内部仍攥着那张静态底图（HImage）、一整套叠加图元与掩模区域——换到一个非形状匹配的
+        // 节点之后，这些属于**上一个**节点的 HALCON 对象会一直占着内存直到下次显示模板才被换掉。
+        // 传空串：窗格此刻要藏起来，信息行写什么都没人看得见，写一句反而会在下次显示模板前的那一瞬间闪出来
+        m_pTemplate->showEmpty(QString());
         m_pTemplate->setVisible(false);
         return;
     }
@@ -726,12 +773,14 @@ void NodeSetupWindow::refreshTemplatePane() {
         // 只训练过旧版本？摘要正在重写？），三种情况该做的事完全不同
         m_pTemplate->showEmpty(art.strError);
     }
-    // 20260909 ZJH **已知的刷新盲区（本切片有意不做，设计 §4.3 明文「onLocalRunFinished 不调」）**：
-    // 点「训练」这条路上，控制器发 paramsChanged 的那一刻建模还没发生（工位线程与本地执行器都是异步训练），
-    // 于是这一次读到的仍是**上一版**模型资产；真正的新模型要等本地那一跑训完才落盘，而本窗口不在
-    // onLocalRunFinished 里重读。现象：刚训完的这一瞬间窗格显示的是旧模板，直到下一次 paramsChanged
-    // （再训一次 / 掩模或负区域完成）或重开窗口才更新。评审若认为该补，改动就是在 onLocalRunFinished 末尾
-    // 加一句 refreshTemplatePane()（只在本次运行确实跑过本节点时）
+    // 20260909 ZJH 修复轮 1：本函数现在有**五个**调用点，合起来才覆盖"模板会变"的全部时机——
+    //   ① open() 设完目标之后（换节点）；
+    //   ② 控制器 paramsChanged（训练两连击 / 掩模 / 负区域写盘）——读到的可能仍是旧资产，见该处注释；
+    //   ③ onLocalRunFinished（I1，无论成败）——异步建模落盘之后的那一次，最终状态由它兜底；
+    //   ④ refreshParams / onFlowChanged 节点仍在（I3）——外部改方案、应用拓扑；
+    //   ⑤ 属性面板直接提交 refImage/modelFile/maskFile/clutterFile 四键之一（M3）。
+    // 加调用点前先想清楚它是不是"模板可能变了"的时刻：本函数每次都真读一遍盘（参考图 + 轮廓文件），
+    // 挂到高频信号上会变成可观的开销（那时才该考虑按 mtime 做缓存）
 }
 
 void NodeSetupWindow::hint(const QString& strText, bool bError) {
