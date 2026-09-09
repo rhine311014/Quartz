@@ -22,8 +22,12 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         rc.lstEnumText = {QStringLiteral("circle")}; rc.strDependKey = QStringLiteral("shape"); rc.lstShowWhen = {QStringLiteral("circle")}; v.push_back(rc);
         // 20260904 ZJH 裁定：brief 原有 polarity 参数在此删除（矛盾说明见 BlobParams.h 头注）；
         // 灰度区间只由 grayMin/grayMax 决定，暗斑亮斑都用同一个 [min,max] 区间表达
-        abi::ParamSpec gmin = spec("grayMin", "灰度下限", T::Field, "分割", P::Double, 0.0); gmin.varMin = 0.0; gmin.varMax = 255.0; v.push_back(gmin);
-        abi::ParamSpec gmax = spec("grayMax", "灰度上限", T::Field, "分割", P::Double, 128.0); gmax.varMin = 0.0; gmax.varMax = 255.0; v.push_back(gmax);
+        // 20260910 ZJH T2 P1（设计 §5.3）：这两个键只在固定阈值模式下有意义，加显示条件让界面在切到
+        // 自动/动态/方差阈值时自动收起——其余字段（标签、范围、缺省、层、组）一个字都不动，老配方读出来完全一样
+        abi::ParamSpec gmin = spec("grayMin", "灰度下限", T::Field, "分割", P::Double, 0.0); gmin.varMin = 0.0; gmin.varMax = 255.0;
+        gmin.strDependKey = QStringLiteral("segMode"); gmin.lstShowWhen = {QStringLiteral("fixed")}; v.push_back(gmin);
+        abi::ParamSpec gmax = spec("grayMax", "灰度上限", T::Field, "分割", P::Double, 128.0); gmax.varMin = 0.0; gmax.varMax = 255.0;
+        gmax.strDependKey = QStringLiteral("segMode"); gmax.lstShowWhen = {QStringLiteral("fixed")}; v.push_back(gmax);
         abi::ParamSpec amin = spec("areaMin", "单斑面积下限", T::Field, "筛选", P::Double, 20.0); amin.varMin = 1.0; amin.varMax = 1e9; v.push_back(amin);
         abi::ParamSpec amax = spec("areaMax", "单斑面积上限", T::Field, "筛选", P::Double, 1e9); amax.varMin = 1.0; amax.varMax = 1e9; v.push_back(amax);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
@@ -32,6 +36,51 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         abi::ParamSpec cmax = spec("countMax", "个数上限", T::Judge, "判定", P::Double, 1e9); cmax.varMin = -1e9; cmax.varMax = 1e9; v.push_back(cmax);
         abi::ParamSpec asmin = spec("areaSumMin", "总面积下限", T::Judge, "判定", P::Double, -1e9); asmin.varMin = -1e9; asmin.varMax = 1e9; asmin.strSuffix = QStringLiteral("px2"); asmin.nDecimals = 1; v.push_back(asmin);
         abi::ParamSpec asmax = spec("areaSumMax", "总面积上限", T::Judge, "判定", P::Double, 1e9); asmax.varMin = -1e9; asmax.varMax = 1e9; asmax.strSuffix = QStringLiteral("px2"); asmax.nDecimals = 1; v.push_back(asmax);
+        // 20260910 ZJH T2 P1（设计 §5.3）新键一律追加在现有条目之后：JSON 按键名读写，顺序只影响属性表的
+        // 排布，不影响老配方兼容。以下 11 个键的缺省合起来就是本任务之前的老行为——固定阈值、不做形态学、三条筛选全关
+        abi::ParamSpec sm = spec("segMode", "分割方式", T::Field, "分割", P::Enum, QStringLiteral("fixed"));
+        sm.lstEnumText = {QStringLiteral("固定阈值"), QStringLiteral("自动阈值"), QStringLiteral("动态阈值"), QStringLiteral("方差阈值")};
+        sm.lstEnumValue = {QStringLiteral("fixed"), QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var")};
+        // 20260910 ZJH 提示里点名各档对应的 HALCON 算子，现场照着算子名就能去查文档；「照明不均」是选后两档的判据
+        sm.strTip = QStringLiteral("fixed=threshold 固定灰度区间；auto=binary_threshold(max_separability) 大津法自适应；"
+                                   "dyn=mean_image+dyn_threshold 与当地均值比；var=var_threshold 与当地均值+标准差比。照明不均时用后两档");
+        v.push_back(sm);
+        abi::ParamSpec pol = spec("polarity", "斑点极性", T::Field, "分割", P::Enum, QStringLiteral("light"));
+        pol.lstEnumText = {QStringLiteral("亮斑"), QStringLiteral("暗斑")};
+        pol.lstEnumValue = {QStringLiteral("light"), QStringLiteral("dark")};
+        pol.strTip = QStringLiteral("三种自适应阈值共用的 HALCON LightDark：light 取比阈值亮的、dark 取比阈值暗的（固定阈值模式由灰度区间表达，不用它）");
+        pol.strDependKey = QStringLiteral("segMode");
+        pol.lstShowWhen = {QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var")}; v.push_back(pol);
+        abi::ParamSpec ms = spec("maskSize", "掩码尺寸", T::Field, "分割", P::Int, 15); ms.varMin = 3; ms.varMax = 201; ms.strSuffix = QStringLiteral("px");
+        // 20260910 ZJH 掩码要比目标斑大——HALCON 文档给 dyn_threshold 的经验值是目标尺寸的约 2 倍：
+        // 掩码比斑小的话，斑的中心会被自己抬高的均值盖住，现场表现是「大斑只框到一圈边、中间空的」。
+        // 这里不设 bOddOnly（那是「偶数自动加一」的静默修正），偶数由 fromSet 直接拒绝——见下面的校验注释
+        ms.strTip = QStringLiteral("mean_image / var_threshold 的掩码边长（须为奇数）：取目标斑尺寸的约 2 倍，小于斑会把大斑掏空"); v.push_back(ms);
+        abi::ParamSpec dof = spec("dynOffset", "动态阈值偏移", T::Field, "分割", P::Double, 15.0); dof.varMin = 1.0; dof.varMax = 255.0; dof.nDecimals = 1;
+        dof.strTip = QStringLiteral("dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声");
+        dof.strDependKey = QStringLiteral("segMode"); dof.lstShowWhen = {QStringLiteral("dyn")}; v.push_back(dof);
+        abi::ParamSpec vsd = spec("varStdDev", "标准差系数", T::Expert, "分割", P::Double, 2.0); vsd.varMin = 0.1; vsd.varMax = 20.0; vsd.nDecimals = 1;
+        vsd.strTip = QStringLiteral("var_threshold 的 StdDevScale：阈值 = 当地均值 + 本系数×当地标准差，纹理越强要给得越大");
+        vsd.strDependKey = QStringLiteral("segMode"); vsd.lstShowWhen = {QStringLiteral("var")}; v.push_back(vsd);
+        abi::ParamSpec vat = spec("varAbsThreshold", "最小灰度差", T::Expert, "分割", P::Double, 15.0); vat.varMin = 0.0; vat.varMax = 255.0; vat.nDecimals = 1;
+        vat.strTip = QStringLiteral("var_threshold 的 AbsThreshold：与当地均值的最小灰度差，平坦区域靠它挡住噪声被当成斑");
+        vat.strDependKey = QStringLiteral("segMode"); vat.lstShowWhen = {QStringLiteral("var")}; v.push_back(vat);
+        abi::ParamSpec opr = spec("openRadius", "开运算半径", T::Field, "形态学", P::Double, 0.0); opr.varMin = 0.0; opr.varMax = 50.0; opr.nDecimals = 1; opr.strSuffix = QStringLiteral("px");
+        // 20260910 ZJH 开闭都在 Connection **之前**做（设计 §5.3 的流水顺序）：先把二值区域整形好再数连通域，
+        // 否则开运算删掉的碎点已经被数进个数里了，闭运算该合并的两半也已经被数成两个
+        opr.strTip = QStringLiteral("opening_circle 半径，0=关：先腐蚀后膨胀，去掉比它小的孤立噪点与毛刺（在连通域标记之前做）"); v.push_back(opr);
+        abi::ParamSpec clr = spec("closeRadius", "闭运算半径", T::Field, "形态学", P::Double, 0.0); clr.varMin = 0.0; clr.varMax = 50.0; clr.nDecimals = 1; clr.strSuffix = QStringLiteral("px");
+        clr.strTip = QStringLiteral("closing_circle 半径，0=关：先膨胀后腐蚀，填掉窄缝与小孔、把被断开的斑接回一块（在连通域标记之前做）"); v.push_back(clr);
+        // 20260910 ZJH 三条形状筛选都用 0 表示「关」，理由是它们的有效取值都不含 0：圆度/矩形度为 0 的区域
+        // 不存在（面积为 0 才可能），各向异性恒 ≥1。这样不用额外加三个 Bool 开关，界面上少三行
+        abi::ParamSpec cir = spec("circularityMin", "圆度下限", T::Field, "筛选", P::Double, 0.0); cir.varMin = 0.0; cir.varMax = 1.0;   // nDecimals 默认 2，与设计表一致
+        cir.strTip = QStringLiteral("select_shape 的 circularity 下限，0=关：圆为 1、正方形≈0.7、细长条≈0.2，越接近 1 越圆"); v.push_back(cir);
+        abi::ParamSpec ani = spec("anisometryMax", "各向异性上限", T::Field, "筛选", P::Double, 0.0); ani.varMin = 0.0; ani.varMax = 100.0; ani.nDecimals = 1;
+        // 20260910 ZJH 取值落在 (0,1) 由 fromSet 直接拒绝：anisometry 恒 ≥1，上限小于 1 会让筛选区间成空集，
+        // 而 HALCON 的 select_shape 在 Min > Max 时是抛异常（节点记 Failed）而不是「筛出 0 个」——理由见 fromSet 的校验 2
+        ani.strTip = QStringLiteral("select_shape 的 anisometry 上限，0=关：等效椭圆长轴/短轴，圆与正方形为 1、越细长越大；开启时须填 ≥1（填 0~1 会被拒绝）"); v.push_back(ani);
+        abi::ParamSpec rec = spec("rectangularityMin", "矩形度下限", T::Field, "筛选", P::Double, 0.0); rec.varMin = 0.0; rec.varMax = 1.0;   // nDecimals 默认 2
+        rec.strTip = QStringLiteral("select_shape 的 rectangularity 下限，0=关：与最小外接矩形的面积比，正矩形为 1、圆≈0.79"); v.push_back(rec);
         return v;
     }();
     return s_vecSpecs;
@@ -39,6 +88,28 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
 bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260910 ZJH T2 P1 maskSize 奇数校验必须在写任何成员**之前**（与 CaliperParams::fromSet 同一条纪律，
+    // 源头是 ParamSet::validate 终审 I4）：「拒绝」要等于「一个字都没改」，否则界面回显的是一份既没被接受、
+    // 也不等于用户输入的半成品参数。
+    // 为什么是拒绝而不是像 ParamSpec::bOddOnly 那样「偶数自动加一」：偶数掩码没有唯一的中心像素，
+    // 滤波结果会相对原图整体偏移半个像素，斑的位置就带上了半像素的系统误差（HALCON 文档给 mean_image /
+    // var_threshold 的建议值也全是 3,5,7… 这一串奇数）。静默加一虽然也能跑，但现场填 30 拿到的是按 31
+    // 算出来的结果、面板上还显示着 30，对不上账；不如当场说清楚让人自己改
+    const int nMaskSize = c.value(QStringLiteral("maskSize")).toInt();
+    if (nMaskSize % 2 == 0) {
+        if (pErr) *pErr = QStringLiteral("掩码尺寸 maskSize=%1 须为奇数：mean_image / var_threshold 的掩码要有唯一的中心像素，偶数会让结果整体偏移半个像素").arg(nMaskSize);
+        return false;
+    }
+    // 20260910 ZJH 校验 2：各向异性上限落在 (0,1) 是无意义配置——HALCON 的 anisometry 是「等效椭圆长轴/短轴」，
+    // 恒 ≥1，上限小于 1 意味着筛选区间 [1, 上限] 是空集。这不是「筛光所有斑」那么温和：实测 HALCON 26.05 的
+    // select_shape 在 Min > Max 时**直接抛异常**，整个节点会记成 Failed（界面上是故障色）。
+    // 参数填得没道理是业务问题、不是设备故障——现场看到故障色会去查相机和光源，查半天查不到这里。
+    // 所以在参数层当场拒绝并说清楚，与 CaliperParams::fromSet 拦「单边模式 + *_strongest」是同一条纪律
+    const double dAnisometryMax = c.value(QStringLiteral("anisometryMax")).toDouble();
+    if (dAnisometryMax > 0.0 && dAnisometryMax < 1.0) {
+        if (pErr) *pErr = QStringLiteral("各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 2);
+        return false;
+    }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_roi.strShape = c.value(QStringLiteral("shape")).toString();
     const QVariantMap r1 = c.value(QStringLiteral("roiRect1")).toMap();
@@ -59,6 +130,18 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nMaxOverlay = c.value(QStringLiteral("maxOverlay")).toInt();
     m_dCountMin = c.value(QStringLiteral("countMin")).toDouble(); m_dCountMax = c.value(QStringLiteral("countMax")).toDouble();
     m_dAreaSumMin = c.value(QStringLiteral("areaSumMin")).toDouble(); m_dAreaSumMax = c.value(QStringLiteral("areaSumMax")).toDouble();
+    // 20260910 ZJH T2 P1 11 个新键；maskSize 用上面校验过的局部量，不再从 c 里读第二遍
+    m_strSegMode = c.value(QStringLiteral("segMode")).toString();
+    m_strPolarity = c.value(QStringLiteral("polarity")).toString();
+    m_nMaskSize = nMaskSize;
+    m_dDynOffset = c.value(QStringLiteral("dynOffset")).toDouble();
+    m_dVarStdDev = c.value(QStringLiteral("varStdDev")).toDouble();
+    m_dVarAbsThreshold = c.value(QStringLiteral("varAbsThreshold")).toDouble();
+    m_dOpenRadius = c.value(QStringLiteral("openRadius")).toDouble();
+    m_dCloseRadius = c.value(QStringLiteral("closeRadius")).toDouble();
+    m_dCircularityMin = c.value(QStringLiteral("circularityMin")).toDouble();
+    m_dAnisometryMax = dAnisometryMax;   // 20260910 ZJH 用上面校验过的局部量，不再从 c 里读第二遍
+    m_dRectangularityMin = c.value(QStringLiteral("rectangularityMin")).toDouble();
     return true;
 }
 void BlobParams::toJson(QJsonObject& o) const {
@@ -72,6 +155,14 @@ void BlobParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("maxOverlay"), m_nMaxOverlay);
     o.insert(QStringLiteral("countMin"), m_dCountMin); o.insert(QStringLiteral("countMax"), m_dCountMax);
     o.insert(QStringLiteral("areaSumMin"), m_dAreaSumMin); o.insert(QStringLiteral("areaSumMax"), m_dAreaSumMax);
+    // 20260910 ZJH T2 P1 11 个新键照常落盘；反向的 fromJson 走 ParamSet::validate，
+    // 老配方缺这些键时逐个填 specs() 的缺省（fixed / light / 15 / 15 / 2.0 / 15 / 0 / 0 / 0 / 0 / 0），行为与本任务之前一致
+    o.insert(QStringLiteral("segMode"), m_strSegMode); o.insert(QStringLiteral("polarity"), m_strPolarity);
+    o.insert(QStringLiteral("maskSize"), m_nMaskSize); o.insert(QStringLiteral("dynOffset"), m_dDynOffset);
+    o.insert(QStringLiteral("varStdDev"), m_dVarStdDev); o.insert(QStringLiteral("varAbsThreshold"), m_dVarAbsThreshold);
+    o.insert(QStringLiteral("openRadius"), m_dOpenRadius); o.insert(QStringLiteral("closeRadius"), m_dCloseRadius);
+    o.insert(QStringLiteral("circularityMin"), m_dCircularityMin); o.insert(QStringLiteral("anisometryMax"), m_dAnisometryMax);
+    o.insert(QStringLiteral("rectangularityMin"), m_dRectangularityMin);
 }
 void BlobParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

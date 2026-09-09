@@ -1,5 +1,7 @@
 // 20260904 ZJH 斑点：合成三个实心圆 → 个数 3、总面积≈3πr²；面积筛选剔掉小斑；随基准系平移；
 // ROI 出图判业务 NG；无输入图 BadInput；load(save()) 恒等
+// 20260910 ZJH T2 P1 Task5 追加第二条用例：四种分割方式（固定/自动/动态/方差）、开闭运算、
+// 圆度/各向异性/矩形度三条形状筛选、maskSize 奇数校验、老配方缺新键回落缺省、11 个新键往返
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
@@ -9,9 +11,11 @@
 #include "ResultTable.h"
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <QStringList>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
+#include <limits>
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -30,6 +34,46 @@ HImage blobImage(double dOffRow, double dOffCol) {
     b.GenCircle(120.0 + dOffRow, 120.0 + dOffCol, 10.0);
     c.GenCircle(100.0 + dOffRow, 100.0 + dOffCol, 3.0);
     return img.PaintRegion(a.Union2(b).Union2(c), 20.0, "fill");
+}
+// 20260910 ZJH T2 P1 Task5 取值器：ResultTable::scalar 对缺键返回**空表**，直接 [0] 会越界崩溃。
+// 新字段（usedThreshold）在实现落地之前必须让用例「断言失败」而不是「整个测试进程挂掉」——
+// TDD 的红灯要能读出来才有用。缺键一律当 NaN，NaN 参与任何比较都是 false，红灯天然成立
+double scalarAt0(const ResultTable& table, const char* szKey) {
+    const QVariantList lstValues = table.scalar(QString::fromUtf8(szKey));
+    return lstValues.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lstValues[0].toDouble();
+}
+// 20260910 ZJH T2 P1 Task5 场景一：暗底 30 上放三块亮 220 的矩形 + 一个孤立亮噪点（1 px）。
+// 三块的形状特征故意拉开：20×20 方与 40×40 方的圆度≈0.7、各向异性≈1，10×60 长条的圆度≈0.21、各向异性≈6，
+// 于是「圆度下限 0.5」与「各向异性上限 2」各自只淘汰长条、都得到 2——两条筛选各自真的生效，
+// 不是「换了个参数碰巧还是数对了」。噪点只有 1 px，是开运算半径 1.5 唯一该吃掉的东西
+HImage blobScene() {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion a; a.GenRectangle1(20.0, 20.0, 39.0, 39.0);      // 20×20 = 400 px
+    HRegion b; b.GenRectangle1(60.0, 60.0, 99.0, 99.0);      // 40×40 = 1600 px
+    HRegion c; c.GenRectangle1(150.0, 20.0, 159.0, 79.0);    // 10×60 = 600 px 长条
+    HRegion n; n.GenRectangle1(120.0, 150.0, 120.0, 150.0);  // 单像素噪点
+    return img.PaintRegion(a.Union2(b).Union2(c).Union2(n), 220.0, "fill");
+}
+// 20260910 ZJH T2 P1 Task5 场景二：列向斜坡底（灰度=列号，0→199）上放三块「当地底色 + 40」的 20×20 亮方。
+// 三块的绝对灰度分别落在 70–89 / 140–159 / 200–219：任何一个固定灰度区间都不可能只框住这三块——
+// 区间一旦覆盖某一块，与它同灰度的那一整条斜坡列也跟着进来。这正是动态阈值/方差阈值存在的理由，
+// 也是本用例先用固定阈值断言「只取到最亮那一块」、再让 dyn/var 断言「三块全取到」的原因。
+// 亮方用「整幅 +40 → ReduceDomain 到三块 → PaintGray 贴回斜坡」生成，逐像素跟着当地底色走，不是画常数
+HImage rampScene() {
+    HImage ramp; ramp.GenImageSurfaceFirstOrder("byte", 0.0, 1.0, 0.0, 0.0, 0.0, 200, 200);
+    HRegion s1; s1.GenRectangle1(30.0, 30.0, 49.0, 49.0);
+    HRegion s2; s2.GenRectangle1(30.0, 100.0, 49.0, 119.0);
+    HRegion s3; s3.GenRectangle1(30.0, 160.0, 49.0, 179.0);
+    return ramp.ScaleImage(1.0, 40.0).ReduceDomain(s1.Union2(s2).Union2(s3)).PaintGray(ramp);
+}
+// 20260910 ZJH T2 P1 Task5 场景三：一块 20×20 的亮方被 2 px 宽的暗缝劈成左右两半（各 20×9=180 px）。
+// 不做闭运算是 2 个斑；闭运算半径 2（结构元直径 5 > 缝宽 2）把缝填上就并成 1 个斑。
+// 闭运算的行为只能这样验——参数往返只能证明它存得住，证明不了它接进了流水线
+HImage gapScene() {
+    HImage img; img.GenImageConst("byte", 100, 100); img = img.ScaleImage(0.0, 30.0);
+    HRegion l; l.GenRectangle1(40.0, 40.0, 59.0, 48.0);      // 左半：行 40–59、列 40–48
+    HRegion r; r.GenRectangle1(40.0, 51.0, 59.0, 59.0);      // 右半：行 40–59、列 51–59（中间空出列 49、50）
+    return img.PaintRegion(l.Union2(r), 220.0, "fill");
 }
 }
 TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出图判 NG、无输入图 BadInput、load(save()) 恒等") {
@@ -190,4 +234,171 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+// 20260910 ZJH T2 P1 Task5（设计 §5.3）：分割方式四选一 + 开闭运算 + 三条形状筛选。
+// 每一段都换掉**一个**参数再断言计数，这样计数变了只可能是那一个参数造成的；
+// 断言全部是精确值（不写 >=1 这类糊弄判据），三块矩形的面积也一并钉住，防止「数对了但形状被啃坏了」
+TEST_CASE("斑点 P1: 固定/自动/动态/方差分割、开闭运算、圆度/各向异性/矩形度筛选、maskSize 校验、老配方回落、往返") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});   // ROI 覆盖全图
+    ps.set("grayMin", 200.0); ps.set("grayMax", 255.0);      // 固定阈值取亮块（220）
+    ps.set("areaMin", 1.0); ps.set("areaMax", 1e9);          // 面积不设限：1 px 噪点要留到开运算那一段才被淘汰
+    QString strErr;
+    ResultTable table;
+    table.setImage("图像源", "image", blobScene());
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "斑点";
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    // ---- 固定阈值（缺省 segMode）：三块矩形 + 1 px 噪点 = 4
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(4.0));
+    // 20260910 ZJH usedThreshold 只有自动阈值模式才有意义，其余三种模式必须是 NaN：留 0 会被现场读成
+    // 「自动阈值算出来是 0」，留上一轮的值更糟——切回固定阈值后面板上还挂着一个早已失效的读数
+    CHECK(std::isnan(scalarAt0(table, "斑点.usedThreshold")));
+    // ---- 自动阈值（大津 max_separability，亮斑）：同样 4 块，并给出实际用的阈值
+    ps.set("segMode", QStringLiteral("auto")); ps.set("polarity", QStringLiteral("light"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(4.0));
+    // 20260910 ZJH 图上只有 30 与 220 两个灰度，大津阈值必然落在「背景灰度 ≤ t < 斑点灰度」这一段：
+    // 实测 HALCON 26.05 返回 30，也就是**暗类的最后一个灰度级**（取的是「比它更亮的」那一侧），
+    // 所以下界是闭的。不写死 30 是因为版本之间可能改成返回类间的中点；但落到 0 / 220 / 255 / NaN
+    // 都说明 UsedThreshold 根本没接上，这个区间照样拦得住
+    const double dUsed = scalarAt0(table, "斑点.usedThreshold");
+    CHECK(dUsed >= 30.0);
+    CHECK(dUsed < 220.0);
+    // ---- 极性 dark：同一张图、同一个自动阈值，取暗的那一侧——背景连成一整块（四块亮区是它的洞）
+    // 20260910 ZJH 这一段是 polarity 唯一的行为证据：它只在三种自适应阈值模式下起作用，
+    // 参数往返只能证明它存得住，证明不了它被传进了 binary_threshold 的 LightDark
+    ps.set("polarity", QStringLiteral("dark"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(1.0));
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(37399.0));   // 200×200 − (400+1600+600+1)
+    ps.set("polarity", QStringLiteral("light"));
+    // ---- 开运算半径 1.5：吃掉 1 px 噪点
+    ps.set("openRadius", 1.5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));
+    // 20260910 ZJH 「只去噪、不伤形」的证据：三块矩形 400+1600+600=2600，实测每块被削掉 4 个直角尖角
+    // 各 1 px（3×4=12），剩 2588。圆形结构元削直角是它的固有行为、不是缺陷——半径 1.5 的圆形结构元
+    // 盖不住 90° 尖角。这条断言写死 2588 的意义在于：半径给大了会把 10 px 宽的长条整体啃细、甚至啃断成
+    // 两截（面积会掉几十上百），只断言个数的话那种情况仍然是 3，看不出来
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(2588.0));
+    // ---- 圆度下限 0.5：长条圆度≈0.21 被筛掉，两块方还在
+    ps.set("circularityMin", 0.5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(2.0));
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(1992.0));   // (400−4)+(1600−4)，被筛掉的正是长条那 596
+    // ---- 各向异性上限 2：长条≈6 被筛掉，方≈1 留下（换一条筛选，结果同样是那两块方）
+    ps.set("circularityMin", 0.0); ps.set("anisometryMax", 2.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(2.0));
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(1992.0));
+    // 20260910 ZJH 退化设置必须拦在参数层：anisometry 恒 ≥1，上限填 0.5 让筛选区间 [1,0.5] 成空集。
+    // 本条断言的由来是实测——先写成「筛光所有斑但状态仍是 Ok」跑了一遍，结果 run() 返回 Failed：
+    // HALCON 26.05 的 select_shape 在 Min > Max 时直接抛异常，而不是温和地筛出 0 个。参数填得没道理是
+    // 业务问题、不是设备故障，让节点变故障色会把现场引去查相机和光源，所以改成 applyParams 当场拒绝。
+    // 拒绝之后工具的参数必须一个字都没变（下一行重跑仍是 2 块方，证明这一点）
+    ps.set("anisometryMax", 0.5);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("各向异性")));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(2.0));
+    // ---- 矩形度下限 0.9：三块都是正矩形，一块都不该掉——反向证明筛选不是「开了就少一块」
+    ps.set("anisometryMax", 0.0); ps.set("rectangularityMin", 0.9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(2588.0));
+    // ---- 闭运算：2 px 暗缝劈开的两半，闭运算半径 2 把缝填上并成一块
+    ps.set("rectangularityMin", 0.0); ps.set("openRadius", 0.0);
+    ps.set("segMode", QStringLiteral("fixed"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 99.0}, {"c2", 99.0}});   // 这张图是 100×100
+    ps.set("areaMin", 50.0);
+    table.setImage("图像源", "image", gapScene());
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(2.0));        // 闭运算关着：左右两半各算一个斑
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(360.0));    // 180+180
+    ps.set("closeRadius", 2.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(1.0));
+    // 20260910 ZJH 闭运算会在缝的两端留下小缺口（半径 2 的圆能从上下探进缝口一两个像素），
+    // 所以面积不写死：必须大于两半之和 360（缝确实被填了），又不会超过外接的 20×20=400（没有凭空长大）
+    const double dClosedArea = scalarAt0(table, "斑点.areaSum");
+    CHECK(dClosedArea > 360.0);
+    CHECK(dClosedArea <= 400.0);
+    // ---- 斜坡底：固定阈值只能取到最亮的那一块
+    ps.set("closeRadius", 0.0);
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+    ps.set("areaMin", 100.0);
+    table.setImage("图像源", "image", rampScene());
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    // 20260910 ZJH 三块亮方的绝对灰度是 70–89 / 140–159 / 200–219，固定区间 [200,255] 只够着最右那块；
+    // 想同时够着另两块就必须把下限压到 70，可那样整条斜坡的右半幅（列 ≥70）会连成一大片，更不是 3。
+    // 这一条断言就是「为什么需要动态/方差阈值」的现场证据
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(1.0));
+    // ---- 动态阈值：mean_image(31×31) 作参照，高出当地均值 15 灰度的才算——三块全取到
+    ps.set("segMode", QStringLiteral("dyn")); ps.set("maskSize", 31); ps.set("dynOffset", 15.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));
+    // 20260910 ZJH 三块各 20×20=400，总面积 1200：给 5% 余量是因为 31×31 掩码在方块边缘会有一两个
+    // 像素的进出，但整块被取全这件事必须成立——只断言个数的话，每块只取到中心几个像素也是 3
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(1200.0).epsilon(0.05));
+    // ---- 方差阈值：同一张图，换一条通路（局部均值 + 标准差）同样取到三块
+    ps.set("segMode", QStringLiteral("var")); ps.set("varStdDev", 0.5); ps.set("varAbsThreshold", 15.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(1200.0).epsilon(0.05));
+    CHECK(std::isnan(scalarAt0(table, "斑点.usedThreshold")));   // 非自动模式，阈值读数仍是 NaN
+    // ---- maskSize 偶数：applyParams 拒绝，且**一个字都没改**（拒绝语义见 ParamSet::validate 终审 I4）
+    ps.set("maskSize", 30);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("奇数")));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));   // 仍按被拒之前的 maskSize=31 跑
+    ps.set("maskSize", 31);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    // ---- 往返：11 个新键全部落盘，load(save()) 恒等
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value(QStringLiteral("segMode")).toString() == QStringLiteral("var"));
+    CHECK(o.value(QStringLiteral("maskSize")).toInt() == 31);
+    CHECK(o.value(QStringLiteral("varStdDev")).toDouble() == doctest::Approx(0.5));
+    std::unique_ptr<ITool> pOther = registry.create("Blob");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+    // ---- 老配方兼容：把 11 个新键从 JSON 里全删掉再 load，必须逐个回落到缺省（行为等价于本任务之前的斑点）
+    QJsonObject oLegacy = o;
+    const QStringList lstNewKeys = {QStringLiteral("segMode"), QStringLiteral("polarity"), QStringLiteral("maskSize"),
+                                    QStringLiteral("dynOffset"), QStringLiteral("varStdDev"), QStringLiteral("varAbsThreshold"),
+                                    QStringLiteral("openRadius"), QStringLiteral("closeRadius"), QStringLiteral("circularityMin"),
+                                    QStringLiteral("anisometryMax"), QStringLiteral("rectangularityMin")};
+    for (const QString& strKey : lstNewKeys) oLegacy.remove(strKey);
+    std::unique_ptr<ITool> pLegacy = registry.create("Blob");
+    pLegacy->load(oLegacy);
+    QJsonObject oBack; pLegacy->save(oBack);
+    CHECK(oBack.value(QStringLiteral("segMode")).toString() == QStringLiteral("fixed"));
+    CHECK(oBack.value(QStringLiteral("polarity")).toString() == QStringLiteral("light"));
+    CHECK(oBack.value(QStringLiteral("maskSize")).toInt() == 15);
+    CHECK(oBack.value(QStringLiteral("dynOffset")).toDouble() == doctest::Approx(15.0));
+    CHECK(oBack.value(QStringLiteral("varStdDev")).toDouble() == doctest::Approx(2.0));
+    CHECK(oBack.value(QStringLiteral("varAbsThreshold")).toDouble() == doctest::Approx(15.0));
+    CHECK(oBack.value(QStringLiteral("openRadius")).toDouble() == doctest::Approx(0.0));
+    CHECK(oBack.value(QStringLiteral("closeRadius")).toDouble() == doctest::Approx(0.0));
+    CHECK(oBack.value(QStringLiteral("circularityMin")).toDouble() == doctest::Approx(0.0));
+    CHECK(oBack.value(QStringLiteral("anisometryMax")).toDouble() == doctest::Approx(0.0));
+    CHECK(oBack.value(QStringLiteral("rectangularityMin")).toDouble() == doctest::Approx(0.0));
 }

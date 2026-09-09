@@ -22,6 +22,12 @@ struct ShapeRoi {
 // 20260904 ZJH 裁定（任务下发方）：brief 原有 polarity（斑点极性）参数与「run() 不为它写分支」矛盾——
 // 显式灰度区间 [grayMin, grayMax] 已经严格强于「极性 + 单阈值」，留一个不参与逻辑的参数只会让现场
 // 误以为改极性会变结果。故完全删除 polarity：不进 specs()，不留成员，fromSet/toJson 都不读写它
+// 20260910 ZJH T2 P1（设计 §5.3）polarity 在这里回来了，但**理由和当初被删时完全不同**，不是翻案：
+// 当初删它是因为固定阈值模式下 [grayMin,grayMax] 已经把「亮斑还是暗斑」表达完了，polarity 无事可做；
+// 本次新增的三种分割方式（自动/动态/方差阈值）都不接受灰度区间，只接受 HALCON 的 LightDark 参数——
+// binary_threshold / dyn_threshold / var_threshold 靠它决定取「比阈值亮的」还是「比阈值暗的」，
+// 没有它这三种模式根本没法表达暗斑。所以 polarity 的显示条件锁死在 segMode ∈ {auto,dyn,var}：
+// 固定阈值模式下它照旧不出现、也不参与逻辑，当初那条「不许留无效参数」的裁定一分不差地继续成立
 class BlobParams {
 public:
     static const QVector<abi::ParamSpec>& specs();
@@ -39,6 +45,18 @@ public:
     double   countMax() const { return m_dCountMax; }
     double   areaSumMin() const { return m_dAreaSumMin; }
     double   areaSumMax() const { return m_dAreaSumMax; }
+    // 20260910 ZJH T2 P1（设计 §5.3）分割方式：fixed 固定阈值 / auto 自动阈值 / dyn 动态阈值 / var 方差阈值
+    QString  segMode() const { return m_strSegMode; }
+    QString  polarity() const { return m_strPolarity; }              // HALCON LightDark：light / dark
+    int      maskSize() const { return m_nMaskSize; }                // dyn 的 mean_image 掩码、var 的 var_threshold 掩码（奇数）
+    double   dynOffset() const { return m_dDynOffset; }              // dyn_threshold 的 Offset
+    double   varStdDev() const { return m_dVarStdDev; }              // var_threshold 的 StdDevScale
+    double   varAbsThreshold() const { return m_dVarAbsThreshold; }  // var_threshold 的 AbsThreshold
+    double   openRadius() const { return m_dOpenRadius; }            // opening_circle 半径，0=关
+    double   closeRadius() const { return m_dCloseRadius; }          // closing_circle 半径，0=关
+    double   circularityMin() const { return m_dCircularityMin; }    // select_shape circularity 下限，0=关
+    double   anisometryMax() const { return m_dAnisometryMax; }      // select_shape anisometry 上限，0=关
+    double   rectangularityMin() const { return m_dRectangularityMin; }   // select_shape rectangularity 下限，0=关
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     ShapeRoi m_roi;
@@ -47,5 +65,14 @@ private:
     int      m_nMaxOverlay = 50;
     double   m_dCountMin = -1e9, m_dCountMax = 1e9;
     double   m_dAreaSumMin = -1e9, m_dAreaSumMax = 1e9;
+    // 20260910 ZJH T2 P1 新增成员的缺省值必须与 specs() 里的 varDefault 逐个对上：老配方缺这些键时
+    // fromJson → ParamSet::validate 会用 varDefault 填，两处不一致就会出现「JSON 里没写、内存里却不是缺省」的鬼
+    QString  m_strSegMode = QStringLiteral("fixed");     // 缺省固定阈值 = 本任务之前的老行为
+    QString  m_strPolarity = QStringLiteral("light");
+    int      m_nMaskSize = 15;
+    double   m_dDynOffset = 15.0;
+    double   m_dVarStdDev = 2.0, m_dVarAbsThreshold = 15.0;
+    double   m_dOpenRadius = 0.0, m_dCloseRadius = 0.0;                        // 0 = 不做形态学，老行为
+    double   m_dCircularityMin = 0.0, m_dAnisometryMax = 0.0, m_dRectangularityMin = 0.0;   // 0 = 该条筛选关闭
 };
 }

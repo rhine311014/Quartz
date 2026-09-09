@@ -65,10 +65,67 @@ HalconCpp::HRegion roiRegion(const PlacedRoi& p) {
     else           reg.GenRectangle2(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2);
     return reg;
 }
+// 20260910 ZJH T2 P1（设计 §5.3）四种分割方式收在一个出口：入参是已经 ReduceDomain 过的 ROI 图，
+// 出参是二值区域。pdUsedThreshold 只有自动阈值那一支会写——另外三支的「实际阈值」本来就不存在
+// （固定阈值是用户自己填的区间，动态/方差阈值是逐像素各不相同的阈值面），写任何数都是假读数。
+// polarity（HALCON 的 LightDark）三支自适应阈值共用；固定阈值那支由 [grayMin,grayMax] 表达亮暗，不看 polarity
+HalconCpp::HRegion segmentRoi(const HalconCpp::HImage& roiImg, const BlobParams& params, double* pdUsedThreshold) {
+    const QString strMode = params.segMode();
+    // 20260910 ZJH HString 从 QString 转：先 toUtf8() 拿 QByteArray 临时量，HString 构造时复制一份，
+    // 临时量活到本声明语句结束，够用；polarity 的取值受 ParamSpec 枚举表约束，只可能是 light / dark
+    const HalconCpp::HString hoPolarity(params.polarity().toUtf8().constData());
+    if (strMode == QLatin1String("auto")) {
+        HalconCpp::HTuple htUsed;
+        // 20260910 ZJH binary_threshold(Image, Region, Method, LightDark, UsedThreshold)：max_separability 就是
+        // 大津法（类间方差最大）。HImage.h 里带 HTuple* 出参的重载要求 Method/LightDark 都是 HString，
+        // 传 const char* 会挑到 Hlong* 出参那个重载，编译不过
+        const HalconCpp::HRegion reg = roiImg.BinaryThreshold(HalconCpp::HString("max_separability"), hoPolarity, &htUsed);
+        // 20260910 ZJH 空 HTuple 直接下标会越界：正常路径 UsedThreshold 必有一个元素，但不做假设，
+        // 取不到就让调用方保持 NaN（「这一轮没算出阈值」比写个 0 诚实）
+        if (pdUsedThreshold && htUsed.Length() > 0) *pdUsedThreshold = htUsed[0].D();
+        return reg;
+    }
+    if (strMode == QLatin1String("dyn")) {
+        const Hlong nMask = static_cast<Hlong>(params.maskSize());   // fromSet 已保证是 [3,201] 内的奇数
+        // 20260910 ZJH dyn_threshold(OrigImage, ThresholdImage, Region, Offset, LightDark)：参照图用 mean_image
+        // 现算，掩码取正方形（现场只给一个「掩码尺寸」，不分行列——分开给两个键在斑点这种各向同性的场景没有收益）
+        return roiImg.DynThreshold(roiImg.MeanImage(nMask, nMask), params.dynOffset(), hoPolarity);
+    }
+    if (strMode == QLatin1String("var")) {
+        const Hlong nMask = static_cast<Hlong>(params.maskSize());
+        // 20260910 ZJH var_threshold(Image, Region, MaskWidth, MaskHeight, StdDevScale, AbsThreshold, LightDark)：
+        // 阈值 = 当地均值 + StdDevScale×当地标准差，再要求与均值的差至少 AbsThreshold——后者是平坦区域的防噪底线
+        return roiImg.VarThreshold(nMask, nMask, params.varStdDev(), params.varAbsThreshold(), hoPolarity);
+    }
+    // 20260910 ZJH 兜底就是老行为（fixed）：枚举表只有四个取值，走到这里必然是 fixed
+    return roiImg.Threshold(params.grayMin(), params.grayMax());
+}
+// 20260910 ZJH T2 P1（设计 §5.3）三条形状筛选合成**一次** select_shape(Features, "and", Min, Max)：
+// 拆成三次调用语义等价，但每次都要把区域列表重扫一遍、HALCON 也会把区域矩重算一遍，斑数上千时白白多两轮。
+// 三条都用 0 表示「本条关闭」，理由是它们的有效取值都不含 0（圆度/矩形度为 0 的区域不存在，各向异性恒 ≥1）。
+// 上下界的方向按各特征的物理含义定死：圆度/矩形度是「越大越像」，给下限、上界钉在 1；
+// 各向异性是「越大越细长」，给上限、下界钉在 1（HALCON 的 anisometry = 等效椭圆长轴/短轴，恒 ≥1）。
+// 这里不再判 anisometryMax 是否 ≥1：BlobParams::fromSet 已经把 (0,1) 的无意义取值拒在参数层了
+// （HALCON 的 select_shape 在 Min > Max 时抛异常，不是筛出 0 个），到这里的值只可能是 0 或 ≥1
+HalconCpp::HRegion selectShapeFilters(const HalconCpp::HRegion& blobs, const BlobParams& params) {
+    HalconCpp::HTuple htFeatures, htMins, htMaxs;
+    if (params.circularityMin() > 0.0)    { htFeatures.Append("circularity");    htMins.Append(params.circularityMin()); htMaxs.Append(1.0); }
+    if (params.anisometryMax() > 0.0)     { htFeatures.Append("anisometry");     htMins.Append(1.0);                     htMaxs.Append(params.anisometryMax()); }
+    if (params.rectangularityMin() > 0.0) { htFeatures.Append("rectangularity"); htMins.Append(params.rectangularityMin()); htMaxs.Append(1.0); }
+    // 20260910 ZJH 三条全关时必须原样返回：select_shape 至少要一个特征名，空元组是无意义输入，
+    // 不去赌 HALCON 对它的反应（同一个算子在 Min > Max 时就是抛异常的，见上面的注释）。
+    // 而「三条筛选都没开」恰恰是缺省状态，也就是绝大多数老配方每一帧都会走的路径，赌不起
+    if (htFeatures.Length() == 0) return blobs;
+    return blobs.SelectShape(htFeatures, HalconCpp::HString("and"), htMins, htMaxs);
+}
 }
 QVector<abi::FieldDesc> BlobTool::outputFields() const {
+    // 20260910 ZJH T2 P1：usedThreshold 是自动阈值模式实际用上的那个灰度值，现场用它判断「大津法这一帧
+    // 找的阈值合不合理」（照明飘了阈值就会跟着飘）。其余三种分割方式写 NaN，下游按缺读数处理。
+    // 新字段插在数据字段末尾、ok/items/overlay 三个约定字段之前，与卡尺 T2 P1 的加法同一套排布
     return {field("count", "个数", QMetaType::Double), field("areaSum", "总面积", QMetaType::Double, "px2"),
             field("areaMax", "最大斑面积", QMetaType::Double, "px2"), field("row", "最大斑行", QMetaType::Double, "px"), field("col", "最大斑列", QMetaType::Double, "px"),
+            field("usedThreshold", "自动阈值", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
@@ -82,6 +139,10 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("areaMax"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("row"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("col"), {dNaN});
+    // 20260910 ZJH T2 P1 在场性：usedThreshold 每轮**开头**就写成 NaN。只有自动阈值模式会在下面覆盖它，
+    // 其余三种模式、出图分支、BadInput、HALCON 异常路径全都停在 NaN 上——否则用户从 auto 切回 fixed 后，
+    // 面板上还挂着上一帧的阈值读数，看起来像是固定阈值模式也在自适应
+    table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -94,14 +155,23 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         if (p.bCircle) { abi::OverlayItem c; c.kind = abi::OverlayKind::Circle; c.color = abi::OverlayColor::Info; c.dRow = p.dRow; c.dCol = p.dCol; c.dRadius = p.dRadius; ov.push_back(c); }
         else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
         double dCount = dNaN, dAreaSum = dNaN, dAreaMax = dNaN, dMaxRow = dNaN, dMaxCol = dNaN;
+        double dUsedThreshold = dNaN;   // 20260910 ZJH 只有自动阈值模式会被 segmentRoi 覆盖，见下
         // 20260906 ZJH Minor 2：提到这里声明——出图分支（bOutside）保持 false，NaN 判 inRange 天然不合格，
         // 不需要另写；扫了的分支在下面算出真实值后立即赋值，供轮廓叠加取色与最终 bOk 共用，不重复调用
         bool bCountOk = false, bAreaOk = false;
         if (!bOutside) {
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
-            const HalconCpp::HRegion segmented = roiImg.Threshold(m_params.grayMin(), m_params.grayMax());
-            const HalconCpp::HRegion blobs = segmented.Connection().SelectShape("area", "and", m_params.areaMin(), m_params.areaMax());
+            // 20260910 ZJH T2 P1 流水顺序（设计 §5.3，逐步都有理由，不能对调）：
+            //   ① 分割：四种方式共一个出口，自动阈值顺带回填 dUsedThreshold
+            //   ② 开运算 → ③ 闭运算：都在 Connection **之前**——先删碎点再数个数，才不会把噪点数进来；
+            //      先填窄缝再数个数，才不会把一个斑数成两个。顺序是先开后闭（先去噪再补缝），
+            //      反过来会把噪点先粘到斑上再也去不掉
+            //   ④ Connection 标记连通域 → ⑤ 面积筛选 → ⑥ 形状筛选（合成一次 select_shape）
+            HalconCpp::HRegion segmented = segmentRoi(roiImg, m_params, &dUsedThreshold);
+            if (m_params.openRadius() > 0.0)  segmented = segmented.OpeningCircle(m_params.openRadius());
+            if (m_params.closeRadius() > 0.0) segmented = segmented.ClosingCircle(m_params.closeRadius());
+            const HalconCpp::HRegion blobs = selectShapeFilters(segmented.Connection().SelectShape("area", "and", m_params.areaMin(), m_params.areaMax()), m_params);
             HalconCpp::HTuple htArea, htRow, htCol;
             // 20260904 ZJH 先查 HRegion.h：AreaCenter 对多连通域返回面积 HTuple、行列走出参；
             // 空区域时三个 HTuple 长度都是 0，不能直接下标
@@ -154,6 +224,7 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("areaMax"), {dAreaMax});
         table.setScalar(ctx.strNode, QStringLiteral("row"), {dMaxRow});
         table.setScalar(ctx.strNode, QStringLiteral("col"), {dMaxCol});
+        table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dUsedThreshold});
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = dCount; itCount.dMin = m_params.countMin(); itCount.dMax = m_params.countMax(); itCount.bOk = bCountOk;
