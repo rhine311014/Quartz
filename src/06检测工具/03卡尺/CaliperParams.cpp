@@ -18,11 +18,12 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         sg.strTip = QStringLiteral("HALCON measure 的 Sigma：须 ≤ 0.5×量测半长（len1），否则量不到边"); v.push_back(sg);
         abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0; v.push_back(th);
         abi::ParamSpec tr = spec("transition", "边极性", T::Field, "边提取", P::Enum, QStringLiteral("all"));
-        // 20260910 ZJH T2 P1 追加三个 *_strongest：measure_pairs 的 Transition 认这六个取值，「最强」档让 HALCON
-        // 自己只留幅值最强的那组边，比事后在 all 里挑更抗噪；measure_pos 不认它们（见 fromSet 的校验 2）
+        // 20260910 ZJH T2 P1 追加三个 *_strongest：measure_pairs 的 Transition 认这六个取值。「最强」档的真实语义
+        // （修复轮 1 实测）：连续同极性的一串边只取幅值最强的那条参与配对（all 取先出现的那条），不是「只出最强的一对」——
+        // 边缘带毛刺/阶梯时能顶掉弱边，比事后在 all 里挑更抗噪；measure_pos 不认它们（见 fromSet 的校验 2）
         tr.lstEnumText = {QStringLiteral("全部"), QStringLiteral("暗→亮"), QStringLiteral("亮→暗"), QStringLiteral("全部·最强"), QStringLiteral("正向·最强"), QStringLiteral("负向·最强")};
         tr.lstEnumValue = {QStringLiteral("all"), QStringLiteral("positive"), QStringLiteral("negative"), QStringLiteral("all_strongest"), QStringLiteral("positive_strongest"), QStringLiteral("negative_strongest")};
-        tr.strTip = QStringLiteral("measure_pairs 的 Transition；*_strongest 只保留最强的边，仅边对模式可用"); v.push_back(tr);
+        tr.strTip = QStringLiteral("measure_pairs 的 Transition；*_strongest：连续同极性的边只取幅值最强的一条参与配对（不是只出一对），仅边对模式可用"); v.push_back(tr);
         abi::ParamSpec sel = spec("pairSelect", "取对", T::Field, "边提取", P::Enum, QStringLiteral("widest"));
         sel.lstEnumText = {QStringLiteral("首对"), QStringLiteral("末对"), QStringLiteral("最宽")}; sel.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("widest")};
         // 20260910 ZJH 取对只在边对模式下有意义，单边模式由 edgeSelect 说了算：给依赖键，界面切到 pos 时这一行自动收起
