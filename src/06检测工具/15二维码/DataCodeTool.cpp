@@ -1,6 +1,7 @@
 #include "DataCodeTool.h"
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"
 #include <QMetaType>
 #include <QPointF>
 #include <cmath>
@@ -16,14 +17,6 @@ abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const
 // 设成 1，搜索会真的提前停在 1 个，"countMax=1 时 count 仍是 2" 这条用例就会失真（判定阈值与物理计数混为一谈）。
 // 1000 是一个远超现实产线单画面符号数的固定上限，慢下来的兜底仍是 timeoutMs
 constexpr Hlong kMaxSearchSymbols = 1000;   // 上限不是判定阈值，不暴露成参数（YAGNI）
-// 20260905 ZJH 基准系的旋转角：HomMat2dToAffinePar 拆出 Phi（刚体变换 Theta=0、Sx=Sy=1）
-// 20260905 ZJH HALCON 偏差（HHomMat2D.h 确认，与既有 BlobTool/BarCodeTool 同款）：HomMat2dToAffinePar 实际只有 5 个
-// 出参指针（Sy/Phi/Theta/Tx/Ty），第一个输出 Sx 由返回值给出；本函数只要 Phi，sx 拿到即弃
-double rotationOf(const HalconCpp::HHomMat2D& mat) {
-    double sy = 1, phi = 0, theta = 0, tx = 0, ty = 0;
-    [[maybe_unused]] const double sx = mat.HomMat2dToAffinePar(&sy, &phi, &theta, &tx, &ty);
-    return phi;
-}
 abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
     const double c = std::cos(dPhi), s = std::sin(dPhi);
@@ -48,10 +41,13 @@ PlacedRoi placeRoi(const DataCodeRoi& roi, const HalconCpp::HHomMat2D& hoBase) {
     // Length2 沿行（y），列差配 Len1、行差配 Len2，别写反（与 C4 同一坑）
     p.dLen1 = std::abs(roi.dC2 - roi.dC1) * 0.5;
     p.dLen2 = std::abs(roi.dR2 - roi.dR1) * 0.5;
-    // 20260905 ZJH HALCON 偏差（HHomMat2D.h 确认，与既有算子同款）：double 重载 AffineTransPoint2d(Px,Py,*Qy) 只带
-    // 一个出参，变换后的第一个坐标由返回值给出，不是四参数形式
-    p.dRow = hoBase.AffineTransPoint2d(dRow0, dCol0, &p.dCol);
-    p.dPhi = rotationOf(hoBase);
+    // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
+    // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
+    // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
+    const abi::BasePoint ptBase = abi::transformBasePoint(hoBase, dRow0, dCol0);
+    p.dRow = ptBase.dRow;
+    p.dCol = ptBase.dCol;
+    p.dPhi = abi::rotationOfBase(hoBase);
     return p;
 }
 HalconCpp::HRegion roiRegion(const PlacedRoi& p) {

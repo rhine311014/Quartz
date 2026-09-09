@@ -1,6 +1,7 @@
 #include "FindCircleTool.h"
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"
 #include <QMetaType>
 #include <cmath>
 #include <limits>
@@ -34,9 +35,12 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         }
         const CircleRoi roi = m_params.roi();
         double dRow = 0, dCol = 0;
-        // 20260903 ZJH HALCON 偏差（HHomMat2D.h 确认）：double 重载 AffineTransPoint2d(Px,Py,*Qy) 只带一个出参，
-        // 变换后的第一个坐标（Qx）由返回值给出，不是 (Px,Py,*Qx,*Qy) 四参数形式；与 Task 7 base.AffineTransPoint2d 用法一致
-        dRow = ctx.hoBase.AffineTransPoint2d(roi.dRow, roi.dCol, &dCol);
+        // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
+        // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
+        // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
+        const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, roi.dRow, roi.dCol);
+        dRow = ptBase.dRow;
+        dCol = ptBase.dCol;
         // 20260903 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
         // htNames("num_measures","measure_transition","min_score") 编不过；改用 Append 逐个拼，跟 htValues 手法一致
         HalconCpp::HTuple htNames;

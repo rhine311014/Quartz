@@ -1,6 +1,7 @@
 #include "CaliperTool.h"
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"
 #include <QMetaType>
 #include <cmath>
 #include <limits>
@@ -8,14 +9,6 @@ namespace quartz::tools {
 namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
     abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
-// 20260903 ZJH 基准系的旋转角：HomMat2dToAffinePar 拆出 Phi（刚体变换 Theta=0、Sx=Sy=1）
-// 20260903 ZJH HALCON 偏差（HHomMat2D.h 确认）：HomMat2dToAffinePar 实际只有 5 个出参指针（Sy/Phi/Theta/Tx/Ty），
-// 第一个输出 Sx 由返回值给出，不是 6 出参形式；本函数只要 Phi，sx 拿到即弃，标 [[maybe_unused]] 避免 /W4 C4189
-double rotationOf(const HalconCpp::HHomMat2D& mat) {
-    double sy = 1, phi = 0, theta = 0, tx = 0, ty = 0;
-    [[maybe_unused]] const double sx = mat.HomMat2dToAffinePar(&sy, &phi, &theta, &tx, &ty);
-    return phi;
 }
 abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
@@ -65,10 +58,13 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         const Rect2 roi = m_params.roi();
         // 20260903 ZJH ROI 定义在参考图坐标：中心经基准系变换，方向角加上基准系旋转
         double dRow = 0, dCol = 0;
-        // 20260903 ZJH HALCON 偏差（HHomMat2D.h 确认）：double 重载 AffineTransPoint2d(Px,Py,*Qy) 只带一个出参，
-        // 变换后的第一个坐标（Qx）由返回值给出，不是 (Px,Py,*Qx,*Qy) 四参数形式；与 Task 7 base.AffineTransPoint2d 用法一致
-        dRow = ctx.hoBase.AffineTransPoint2d(roi.dRow, roi.dCol, &dCol);
-        const double dPhi = roi.dPhi + rotationOf(ctx.hoBase);
+        // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
+        // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
+        // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
+        const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, roi.dRow, roi.dCol);
+        dRow = ptBase.dRow;
+        dCol = ptBase.dCol;
+        const double dPhi = roi.dPhi + abi::rotationOfBase(ctx.hoBase);
         // 20260904 ZJH 终审 I2：量测框先做出图预检。零件缺失、来料偏位、形状匹配定位到别处，都会让变换后的框飞出图外——
         // 这是**正常业务情形**，不是设备故障。原来这条路径直接撞进 HALCON 的 #3022，被下面的 catch 记成 Failed：
         // 现场看到的是一串英文错误码而不是「框超出图像」，S1-b 的 RailBar 会画成故障色而不是 NG 色，notOk 统计也串味。

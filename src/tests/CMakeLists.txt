@@ -37,6 +37,8 @@ add_executable(quartz_tests
     TestEvalCore.cpp
     # 20260908 ZJH SM Task 11：评测端到端——经典/通用引擎跑合成用例，检出率与误检门槛
     TestEvalRunner.cpp
+    # 20260909 ZJH T2 P1：基准系点变换口径判定——两条独立判据（AffineTransContourXld 落点、旋转 180° 的地面真值）
+    TestBaseTransform.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp

@@ -23,6 +23,8 @@ add_library(quartz_abi SHARED
     CheckItem.h
     Overlay.h
     PathExpand.h
+    # 20260909 ZJH T2 P1：基准系点变换口径（像素口径）的唯一实现，八个下游算子共用；同样是 header-only，不进导出表
+    BaseTransform.h
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）
