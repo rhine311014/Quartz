@@ -313,3 +313,48 @@ TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP�
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+
+// 20260910 ZJH T2 P1 Task 8（规格 §5.6）：font 枚举追加 SEMI 与 HandWritten_0-9——本机 %HALCONROOT%/ocr 目录确认
+// 只有 SEMI_Rej.omc/SEMI_NoRej.omc、HandWritten_0-9_Rej.omc/HandWritten_0-9_NoRej.omc 四个文件；现有 8 个条目
+// 全部只用 Rej 变体（一个 NoRej 都没有），按同一口径这里也只加 Rej 变体两项，断言数维持 2（不是 4）
+TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、可读") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadOcr(registry); REQUIRE(pTool);
+    const ParamSpec* pFont = nullptr; for (const ParamSpec& s : pTool->paramSpecs()) if (s.strKey == "font") pFont = &s;
+    REQUIRE(pFont);
+    // 20260910 ZJH ParamSpec::lstEnumValue 实际类型是 QVariantList（内部装 QVariant<QString>），不是 QStringList——
+    // 先 Read ParamSpec.h 确认字段类型（CLAUDE.md 规则 7：调已有 API 前必须先看头文件签名，不按计划盲写），
+    // 用 .toString() 转出真正的字符串再筛选，range-for 直接绑 const QString& 编不过
+    QStringList lstNew;
+    for (const QVariant& v : pFont->lstEnumValue) {
+        const QString strVal = v.toString();
+        if (strVal.contains(QStringLiteral("SEMI")) || strVal.contains(QStringLiteral("HandWritten"))) lstNew << strVal;
+    }
+    CHECK(lstNew.size() == 2);
+    for (const QString& v : lstNew) {
+        // 20260910 ZJH 与 OcrTool.cpp 同一套字体解析口径：OcrTool::run() 把 lstEnumValue 里的裸文件名原样交给
+        // HOCRMlp/HOCRCnn 构造函数，不自己拼路径，靠 HALCON 内部按 HALCONROOT 环境变量在 ocr/ 目录下查找
+        // （OcrTool.cpp:107-109 注释：修复轮 1 删掉的显式 HALCONROOT/ocr/<name> 拼接说明的正是这一套查找逻辑，
+        // 不是一条死代码退路）。测试要用 QFileInfo::exists 验真实文件存在，就得在测试这边显式拼出同一路径
+        const QString strPath = expandEnv(QStringLiteral("${HALCONROOT}/ocr/") + v);
+        REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+        HOCRMlp mlp; CHECK_NOTHROW(mlp.ReadOcrClassMlp(strPath.toStdString().c_str()));
+    }
+
+    // 20260910 ZJH 只证明新字体走通完整链路（不断言识别结果）：SEMI 字体在 HALCON 自带点阵示例图上跑一遍
+    // run()，只要求状态 Ok——SEMI 不是为点阵字体训练的，识别文本/字符数没有实际意义，不该也不需要钉死
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/dot_print_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "识别";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("font", QStringLiteral("SEMI_Rej.omc"));
+    ps.set("polarity", QStringLiteral("dark"));
+    ps.set("closeWidth", 7); ps.set("closeHeight", 7);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+}

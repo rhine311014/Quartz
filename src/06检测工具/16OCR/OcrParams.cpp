@@ -20,12 +20,19 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         font.lstEnumValue = {QStringLiteral("Universal_0-9A-Z_Rej.occ"), QStringLiteral("Universal_0-9_Rej.occ"),
                               QStringLiteral("Industrial_0-9A-Z_Rej.omc"), QStringLiteral("DotPrint_0-9A-Z_Rej.omc"),
                               QStringLiteral("Document_0-9A-Z_Rej.omc"), QStringLiteral("OCRA_0-9A-Z_Rej.omc"),
-                              QStringLiteral("OCRB_0-9A-Z_Rej.omc"), QStringLiteral("Pharma_0-9_Rej.omc")};
+                              QStringLiteral("OCRB_0-9A-Z_Rej.omc"), QStringLiteral("Pharma_0-9_Rej.omc"),
+                              // 20260910 ZJH T2 P1 Task 8（规格 §5.6）：追加 SEMI 与 HandWritten_0-9——本机
+                              // %HALCONROOT%/ocr 目录核实过（见 TestOcr.cpp 的存在性用例），只有 Rej 变体没有
+                              // NoRej 变体的场景不存在（两个字体各自的 Rej/NoRej 都在），但现有 8 个条目清一色只用
+                              // Rej（拒识）变体，没有一个 NoRej——同一口径下新增两项也只取 Rej，不引入 NoRej
+                              QStringLiteral("SEMI_Rej.omc"), QStringLiteral("HandWritten_0-9_Rej.omc")};
         // 20260905 ZJH 修复轮 1（Ruling 33）：DotPrint 显示文本追加闭运算提示——闭运算默认改成 1×1（恒等）后，
         // 选点阵字体的人容易漏配 closeWidth/closeHeight，让提示跟着字体名走，选中那一刻就看得到
         font.lstEnumText = {QStringLiteral("通用 数字+大写"), QStringLiteral("通用 纯数字"), QStringLiteral("工业 数字+大写"),
                              QStringLiteral("点阵 数字+大写（配合闭运算 5~9）"), QStringLiteral("文档 数字+大写"), QStringLiteral("OCR-A"),
-                             QStringLiteral("OCR-B"), QStringLiteral("医药 纯数字")};
+                             QStringLiteral("OCR-B"), QStringLiteral("医药 纯数字"),
+                             // 20260910 ZJH 与上面 lstEnumValue 新增的两项一一对应，下标必须对齐
+                             QStringLiteral("SEMI（半导体字体）"), QStringLiteral("手写数字")};
         v.push_back(font);
         // 20260905 ZJH 极性：分割阈值按哪一侧取字符。暗字亮底（如喷码常见）用 dark，亮字暗底用 bright
         abi::ParamSpec polarity = spec("polarity", "字符极性", T::Field, "分割", P::Enum, QStringLiteral("dark"));
