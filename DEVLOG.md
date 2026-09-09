@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 02:47 - Task5 修复轮：maskSize 显示条件
+- **修改文件**: `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestBlob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 Critical：maskSize 补 strDependKey=segMode、lstShowWhen={dyn,var}（固定/自动阈值下不再挂着不起作用的掩码尺寸）；TestBlob 对 grayMin/grayMax/polarity/maskSize/dynOffset/varStdDev/varAbsThreshold 七键的显示条件各断言一行（撤掉修复只红这一条，证明断言有区分力）；anisometryMax 拒绝文案小数位与 nDecimals 对齐
+- **关联功能**: 检测工具 / 斑点
+
 ### 02:29 - 斑点分割方式与形状筛选
 - **修改文件**: `src/06检测工具/10斑点/BlobParams.h`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/06检测工具/10斑点/BlobTool.cpp`, `src/tests/TestBlob.cpp`
 - **修改类型**: 新增/修改
