@@ -1,7 +1,9 @@
 #include "FlowEngine.h"
+#include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
 #include "Logger.h"
 #include "ResultTable.h"
+#include <QHash>   // 20260909 ZJH T2 P1 Task 2：mapEffBase 用；虽然 ResultTable.h 间接带得进来，显式声明不依赖它
 #include <exception>
 
 namespace quartz::vision {
@@ -39,10 +41,20 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
+    // 20260909 ZJH T2 P1 Task 2：节点看到的基准 = 首前驱链上最近一个发过 base 的节点的 base，不再只查直接
+    // 前驱这一跳（现场典型链「形状匹配→卡尺→浓淡」，卡尺不发 base，浓淡以前查一跳只能拿到单位矩阵）。
+    // mapEffBase 是引擎内部按拓扑序累积的「有效基准」缓存，只用来传递，不写回结果表——谁的 base 谁自己发，
+    // 透传节点的 <name>.base 键依旧不存在（下面 TestFlowEngine 的 hasFrameMat 断言钉住这一点）
+    QHash<QString, HalconCpp::HHomMat2D> mapEffBase;
     for (int i = 0; i < inst.order.size(); ++i) {
         const QString& strName = inst.order[i];
         NodeReport nr;
         nr.strName = strName;
+        // 20260909 ZJH T2 P1 Task 2：首前驱名字提到这里算一次，「停止」「截止」「正常运行」三条分支共用。
+        // 这里在 try 外面没有 catch 兜底，改用 find 不用 at()——找不到就当没有前驱（静默），不在没人接得住
+        // 异常的地方抛出（下面 try 块里 tools.at() 那条 M5 注释讲的是同一个道理，那处没动，这处是新挪出来的）
+        const auto itPreds = inst.preds.find(strName);
+        const QString strFirstPred = (itPreds != inst.preds.end() && !itPreds->second.isEmpty()) ? itPreds->second.first() : QString();
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
             nr.strErr = QStringLiteral("stop requested");
@@ -55,6 +67,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             nr.strErr = QStringLiteral("deadline passed");
             rep.nodes.push_back(nr);
             bAllOk = false;
+            // 20260909 ZJH T2 P1 Task 2：这个节点没跑、自己发不了 base，但链不能断在它这里——把首前驱的有效
+            // 基准接力传下去，后面的节点（哪怕也被跳过）才能继续往下传，保持链不断
+            if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));
             // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
             // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
             // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
@@ -68,17 +83,17 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         ctx.nNodeIndex = i;
         qint64 nNodeStart = foundation::nowUs();
         try {
-            // 20260903 ZJH 终审 M5：两处查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会**默认插入**：
-            // tools 里插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
+            // 20260909 ZJH T2 P1 Task 2：基准坐标系改查 mapEffBase（首前驱的「有效基准」——可能是它自己发的，
+            // 也可能是它接力继承来的），不再只看直接前驱这一跳发没发 base；删掉了原来的 keyOf + hasFrameMat
+            // 两行「只看一跳」的取法
+            ctx.hoBase.HomMat2dIdentity();
+            if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) ctx.hoBase = mapEffBase.value(strFirstPred);
+            // 20260903 ZJH 终审 M5：tools 查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会
+            // **默认插入**：插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
             // WorkerHost 的 try 只接异常接不住访问违例，结果是带 dump 的进程崩溃，栈顶在引擎里，看不出根因是
             // 「有人改了 inst.flow 却没重新 instantiate」。at() 抛 std::out_of_range，被下面自己的 catch 转成 Failed
-            // 并把节点名与异常文本记进报告，定位立刻清楚
-            const QStringList& lstPreds = inst.preds.at(strName);
-            if (!lstPreds.isEmpty()) {
-                // 20260903 ZJH 基准坐标系取第一个前驱的 <前驱>.base；没有就是单位阵，算子里不许出现「有没有基准」的分支
-                const QString strKey = abi::ResultTable::keyOf(lstPreds.first(), QStringLiteral("base"));
-                if (rc.pTable && rc.pTable->hasFrameMat(strKey)) ctx.hoBase = rc.pTable->frameMat(strKey);
-            }
+            // 并把节点名与异常文本记进报告，定位立刻清楚（20260909 ZJH：preds 那一处查表挪到 try 外面给三条
+            // 分支共用、改用 find 了，这里 tools 的 at() 不变，道理仍然成立）
             abi::ITool* pTool = inst.tools.at(strName).get();
             nNodeStart = foundation::nowUs();   // 20260903 ZJH 查表与取基准坐标系不算进节点耗时：nUs 的口径仍是「算子自己跑了多久」
             nr.status = pTool->run(ctx);
@@ -92,6 +107,12 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         nr.nUs = foundation::nowUs() - nNodeStart;
         nr.strErr = ctx.strError;
         rep.nodes.push_back(nr);
+        // 20260909 ZJH T2 P1 Task 2：跑完（无论状态，Failed/Aborted 也一样——S0-b3 约定 base 与 ok 无关）都要
+        // 刷新「有效基准」：自己发了 base（结果表里有 <name>.base）就用自己的覆盖继承值；没发就把首前驱的
+        // 有效基准接力传下去，下一个节点查 mapEffBase 时才不断链
+        const QString strKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
+        if (rc.pTable && rc.pTable->hasFrameMat(strKey)) mapEffBase.insert(strName, rc.pTable->frameMat(strKey));   // 自己发的优先
+        else if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));   // 否则继承
         if (nr.status == abi::ToolStatus::Aborted) { rep.bAborted = true; break; }
         if (nr.status != abi::ToolStatus::Ok) {
             bAllOk = false;

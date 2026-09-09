@@ -121,7 +121,41 @@ TEST_CASE("FlowEngine: 基准坐标系取自第一个前驱的 base，否则单�
     REQUIRE(FlowEngine::run(inst, rc).bOk);
     CHECK(table.scalar("a.baseTx")[0].toDouble() == doctest::Approx(0.0));   // 没有前驱：单位阵
     CHECK(table.scalar("b.baseTx")[0].toDouble() == doctest::Approx(5.0));   // a 发了 base
-    CHECK(table.scalar("c.baseTx")[0].toDouble() == doctest::Approx(0.0));   // b 没发：回到单位阵，不继承
+    // 20260909 ZJH T2 P1 Task 2：b 自己没发 base，但沿首前驱链继承自 a——c 也看到 5.0（旧引擎只查一跳会是
+    // 0，见下面新增的专门用例覆盖三跳链继承与「中间节点自发覆盖」两条路径）
+    CHECK(table.scalar("c.baseTx")[0].toDouble() == doctest::Approx(5.0));
+}
+
+TEST_CASE("FlowEngine: 基准沿首前驱链继承——A(发基准)→B→C，C 也看到 A 的基准；中间节点自发 base 则覆盖") {
+    // 20260909 ZJH T2 P1 Task 2：现场典型链「形状匹配→卡尺→浓淡」，卡尺不发 base，浓淡以前拿到的是单位矩阵；
+    // 建法照本文件既有的 strStopAfter 用例（显式构造 Flow/FlowNode/FlowEdge，不走 chain()/JSON 那条路）
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow flow;
+    FlowNode a; a.strName = QStringLiteral("A"); a.strType = QStringLiteral("Spy"); a.params.set(QStringLiteral("emitBase"), true);
+    FlowNode b; b.strName = QStringLiteral("B"); b.strType = QStringLiteral("Spy");
+    FlowNode c; c.strName = QStringLiteral("C"); c.strType = QStringLiteral("Spy");
+    flow.nodes = {a, b, c};
+    FlowEdge eAB; eAB.strFrom = QStringLiteral("A"); eAB.strTo = QStringLiteral("B");
+    FlowEdge eBC; eBC.strFrom = QStringLiteral("B"); eBC.strTo = QStringLiteral("C");
+    flow.edges = {eAB, eBC};
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(flow, spyRegistry(), inst, &strErr));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    FlowEngine::run(inst, rc);
+    CHECK(table.scalar(QStringLiteral("B.baseTx"))[0].toDouble() == doctest::Approx(5.0));
+    CHECK(table.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(5.0));   // 旧引擎这里是 0：C 只查直接前驱 B，B 没发 base 就回单位阵
+    CHECK_FALSE(table.hasFrameMat(QStringLiteral("B.base")));                                 // 透传不写表：B 自己没发，结果表里不能凭空多出 B.base
+    // 中间节点也自己发 base：C 应看到 B 自己的（覆盖继承链）——数值凑巧仍是 (5,7)，这里只验证「有自己的就用自己的」这条路径不崩、结果依旧正确
+    flow.nodes[1].params.set(QStringLiteral("emitBase"), true);
+    REQUIRE(FlowEngine::instantiate(flow, spyRegistry(), inst, &strErr));
+    ResultTable table2;
+    rc.pTable = &table2;
+    FlowEngine::run(inst, rc);
+    CHECK(table2.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(5.0));
+    CHECK(table2.hasFrameMat(QStringLiteral("B.base")));
 }
 
 TEST_CASE("FlowEngine: 失败不中断后续；停止短路记 Aborted；截止已过记 Timeout") {
