@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 03:33 - Task6 修复轮：尺寸上下限校验
+- **修改文件**: `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/tests/TestBarCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 Important：applyParams 加 elementSizeMax<elementSizeMin 跨键校验（写成员之前拒绝，文案点名两值；实测 HALCON 对 max<min 会在 run 抛异常成 Failed）；两码拼接图构造抽成 makeTwoUpTiled helper；多码制断言块注明 codeType=auto 与非空 codeTypes 的组合已覆盖
+- **关联功能**: 检测工具 / 一维码
+
 ### 03:08 - 一维码尺寸/方向/阈值/多码制
 - **修改文件**: `src/06检测工具/14一维码/BarCodeParams.h`, `src/06检测工具/14一维码/BarCodeParams.cpp`, `src/06检测工具/14一维码/BarCodeTool.cpp`, `src/tests/TestBarCode.cpp`
 - **修改类型**: 修改
