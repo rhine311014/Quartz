@@ -1,6 +1,6 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-09 08:33
+> 保存时间: 2026-09-09 12:33
 > 触发原因: **U1-d 结项**——七任务 + 整链 opus 终审（2C/3I/7M）+ 唯一一波修复 + 对端落地的两条 Critical 全部完成，收尾任务（README/验收记录/doctest/截图/HANDOFF）落地，里程碑保存。**定向复审的结论待控制端回填**（见 §3 第一条：C1/C2 那一轮已回收并产生了对端修复轮 `275bf5e`；修复波那一轮尚未回收）。
 
 ## 1. 当前任务主题
@@ -27,6 +27,8 @@ U1 界面重构（用户 09-06 提出：现代风格、深浅主题、先中文�
 - [x] 2026-09-08 21:14 用户授权推送一次：main 推到 `origin`（`a42a05d..a1fb985`，52 个提交）。**之后的推送仍需用户明确要求。**
 
 ## 3. 未完成的工作 (重要!)
+
+- [ ] **U1-e（2026-09-09 12:02 用户追加，设计 `docs/superpowers/specs/2026-09-09-quartz-u1e-file-source-clock-template-pane-design.md`，`f4bb555`）**：A 文件来源工位不开相机（`StationFrameSource`/`FrameClock`/装配器按流程选帧源/图像源 `fps`/运行画面「文件回放」）实施完成 `37a3ca8`（265/1skip/3928，无头 pass=20，文件来源冒烟无 `Sim1 grabbing`），**opus 评审进行中**；已知待裁定：读图失败时空节拍帧会让 `HalconView` 每帧刷一条 Warn（修法候选：`displayFrameFor` 无图时返回空 `FramePtr`）。B 模板浏览窗（`TemplateArtifacts`/`TemplatePane`/`NodeSetupWindow` 右栏上下分栏）**待 A 评审通过后派发**。两项各自提交，未推送（origin/main = `a4308c1`）。
 
 - [x] 06:40 U1-d 两轮定向复审结论已回填（修复波：All addressed；对端 `275bf5e`：All addressed；对端追加 `bb334cf` 路径等价用例+注释），台账工作区已删除；最终 HEAD `bb334cf` 闸门：test cases:  253 |  253 passed | 0 failed | 1 skipped，assertions: 3776 | 3776 passed，无头 pass=20，零警告
 - [ ] **U1-d 台账工作区待删**：`.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/`（同 U1-a/U1-b/U1-c 结项后的既有流程）。删前先确认两轮复审已回填——`progress.md` 与七份 `task-N-report.md`、`fixwave-report.md` 里的细节都已摘进 `docs/验收记录-U1d.md`，正常情况下回填完即可直接删。
