@@ -34,7 +34,7 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
         // 现场来料可能明暗不定）——该文档同时确认 polarity 适用于全部 5 种支持的符号类型（"All 2D code types" 分组）
         abi::ParamSpec polarity = spec("polarity", "极性", T::Field, "解码", P::Enum, QStringLiteral("any"));
         polarity.lstEnumValue = {QStringLiteral("any"), QStringLiteral("dark_on_light"), QStringLiteral("light_on_dark")};
-        polarity.lstEnumText = {QStringLiteral("不限"), QStringLiteral("深底浅码"), QStringLiteral("浅底深码")};
+        polarity.lstEnumText = {QStringLiteral("不限"), QStringLiteral("浅底深码"), QStringLiteral("深底浅码")};   // 20260910 ZJH Task7 评审顺带发现：文档 dark_on_light=「symbol dark on a light background」即浅底深码，原两档文案写反
         v.push_back(polarity);
         // 20260905 ZJH timeout：set_data_code_2d_param.html 确认 2D 码同样支持该参数（毫秒，<=0 关闭超时），
         // Suggested values 给的是 20..100，这里默认 200 留出余量
