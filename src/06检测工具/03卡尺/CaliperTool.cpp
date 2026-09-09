@@ -3,8 +3,10 @@
 #include "Overlay.h"
 #include "BaseTransform.h"
 #include <QMetaType>
+#include <QVariantList>
 #include <cmath>
 #include <limits>
+#include <string>
 namespace quartz::tools {
 namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
@@ -41,8 +43,11 @@ abi::OverlayItem edgeOverlay(double dRow, double dCol, double dPhi, double dLen2
 }
 }
 QVector<abi::FieldDesc> CaliperTool::outputFields() const {
-    return {field("value", "宽度", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
+    // 20260910 ZJH T2 P1：value 在边对模式是宽度、在单边模式是「边相对框中心的有符号位置」，所以显示名取中性的「量测值」；
+    // amplitude 只有单边模式写，count/distances 只有边对模式写——下游（判定、清单、外发）按键名取，取不到的按缺字段处理
+    return {field("value", "量测值", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
             field("edge2Row", "边2行", QMetaType::Double, "px"), field("edge2Col", "边2列", QMetaType::Double, "px"),
+            field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), field("distances", "全部边对宽度", QMetaType::Double, "px", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
@@ -52,6 +57,12 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("value"), {dNaN});
+    // 20260910 ZJH T2 P1 在场性：count/distances/amplitude 每轮先写成「没量到」的样子再让分支去覆盖。
+    // 不先写的话，上一帧或上一次换模式留下的旧值会一直挂在结果表里被下游当成本帧的数——这类串帧最难查
+    table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("distances"), {});
+    table.setScalar(ctx.strNode, QStringLiteral("amplitude"), {dNaN});
+    const bool bPos = m_params.mode() == QStringLiteral("pos");   // 20260910 ZJH 单边找位（measure_pos）还是边对量宽（measure_pairs）
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -71,36 +82,73 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
         const bool bOutside = rectOutsideImage(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, dWidth, dHeight);
         QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, roi.dLen1, roi.dLen2)};
-        HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter;
+        // 20260910 ZJH r1/c1/a1 两个模式共用（单边＝那条边，边对＝第一条边）；r2/c2/a2/intra/inter 只有边对模式写，
+        // posDist 是 measure_pos 的 Distance 出参（相邻边间距），本算子不用它，但 HALCON 要求给个接收处
+        HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter, posDist;
         double dValue = dNaN;
         Hlong nPick = -1;
         if (!bOutside) {
-            HalconCpp::HMeasure measure(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, img.Width(), img.Height(), "nearest_neighbor");
-            const char* szSelect = m_params.pairSelect() == QStringLiteral("first") ? "first" : m_params.pairSelect() == QStringLiteral("last") ? "last" : "all";
-            measure.MeasurePairs(img, m_params.sigma(), m_params.threshold(), m_params.transition().toStdString().c_str(), szSelect, &r1, &c1, &a1, &r2, &c2, &a2, &intra, &inter);
-            if (intra.Length() > 0) {
-                nPick = 0;
-                if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
-                dValue = intra[nPick].D();
+            // 20260910 ZJH T2 P1：插值档位改成参数（原来写死 nearest_neighbor）。量测框一带旋转角，取样点就落在
+            // 像素之间，最近邻会把亚像素信息抹平；bilinear/bicubic 更准但更慢，交给现场按精度需求选
+            const std::string strInterp = m_params.interpolation().toStdString();
+            HalconCpp::HMeasure measure(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, img.Width(), img.Height(), strInterp.c_str());
+            const std::string strTransition = m_params.transition().toStdString();
+            if (bPos) {
+                // 20260910 ZJH 单边找位：只有「一条边」，量的是它相对量测框中心的有符号位置。
+                // 「最强」HALCON 的 Select 里没有这一档，所以先用 all 把全部边取回来，再按 |Amplitude| 自己挑
+                const bool bStrongest = m_params.edgeSelect() == QStringLiteral("strongest");
+                const char* szSelect = bStrongest ? "all" : (m_params.edgeSelect() == QStringLiteral("last") ? "last" : "first");
+                measure.MeasurePos(img, m_params.sigma(), m_params.threshold(), strTransition.c_str(), szSelect, &r1, &c1, &a1, &posDist);
+                if (a1.Length() > 0) {
+                    nPick = 0;
+                    // 20260910 ZJH 严格大于：并列时保留先出现的那条（HALCON 沿量测方向出边，先出现＝更靠近框起点）
+                    if (bStrongest) { for (Hlong i = 1; i < a1.Length(); ++i) if (std::abs(a1[i].D()) > std::abs(a1[nPick].D())) nPick = i; }
+                    // 20260910 ZJH 有符号位置：把「框中心→边」这个向量投影到量测方向（dPhi 已含基准系旋转）。
+                    // 正号＝沿量测方向在框中心之后，负号＝之前；只取投影而不取欧氏距离，才分得出前后、才好设上下限
+                    dValue = (c1[nPick].D() - dCol) * std::cos(dPhi) + (r1[nPick].D() - dRow) * std::sin(dPhi);
+                }
+            } else {
+                const char* szSelect = m_params.pairSelect() == QStringLiteral("first") ? "first" : m_params.pairSelect() == QStringLiteral("last") ? "last" : "all";
+                measure.MeasurePairs(img, m_params.sigma(), m_params.threshold(), strTransition.c_str(), szSelect, &r1, &c1, &a1, &r2, &c2, &a2, &intra, &inter);
+                // 20260910 ZJH T2 P1 全部边对输出：value 只报选中的那一对，count/distances 把 HALCON 原样返回的
+                // 全部边对交出去（顺序即 HALCON 顺序，沿量测方向）。栅格/齿距这类「一次量一排」的活靠它，不必开 N 个卡尺
+                QVariantList lstDistances;
+                for (Hlong i = 0; i < intra.Length(); ++i) lstDistances.push_back(intra[i].D());
+                table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(intra.Length())});
+                table.setScalar(ctx.strNode, QStringLiteral("distances"), lstDistances);
+                if (intra.Length() > 0) {
+                    nPick = 0;
+                    if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
+                    dValue = intra[nPick].D();
+                }
             }
         }
         const bool bOk = abi::CheckItem::inRange(dValue, m_params.min(), m_params.max());
         if (nPick >= 0) {
-            table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {r1[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {c1[nPick].D()});
-            table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {r2[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {c2[nPick].D()});
             const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+            table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {r1[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {c1[nPick].D()});
             ov.push_back(edgeOverlay(r1[nPick].D(), c1[nPick].D(), dPhi, roi.dLen2, color));
-            ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, roi.dLen2, color));
+            if (bPos) {
+                // 20260910 ZJH 单边模式只有一条边：写它的幅值，edge2* 一个字都不写（写了下游会以为还有第二条边）。
+                // 幅值带符号——正＝暗到亮，负＝亮到暗，现场据此确认量到的是不是自己想要的那条边
+                table.setScalar(ctx.strNode, QStringLiteral("amplitude"), {a1[nPick].D()});
+            } else {
+                table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {r2[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {c2[nPick].D()});
+                ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, roi.dLen2, color));
+            }
         } else if (bOutside) {
             // 20260904 ZJH 报文点名中心坐标与图幅：现场据此判断是「零件没来」还是「定位跑飞了」，不用再去翻日志里的错误码
             ctx.strError = QStringLiteral("量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4")
                                .arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(static_cast<qlonglong>(img.Width())).arg(static_cast<qlonglong>(img.Height()));
         } else {
-            ctx.strError = QStringLiteral("量不到边对（threshold=%1）").arg(m_params.threshold());
+            // 20260910 ZJH 报文分模式：单边模式下说「边对」会让现场以为参数配错了模式，白排查一轮
+            ctx.strError = bPos ? QStringLiteral("量不到边（threshold=%1）").arg(m_params.threshold())
+                                : QStringLiteral("量不到边对（threshold=%1）").arg(m_params.threshold());
         }
         table.setScalar(ctx.strNode, QStringLiteral("value"), {dValue});
         abi::CheckItem item;
-        item.strName = QStringLiteral("宽度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
+        // 20260910 ZJH 检查项名跟着模式走：单边量的是位置不是宽度，清单/报表上必须一眼看出量的是哪一种
+        item.strName = bPos ? QStringLiteral("边位置") : QStringLiteral("宽度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
         item.dValue = dValue; item.dMin = m_params.min(); item.dMax = m_params.max(); item.strUnit = QStringLiteral("px"); item.bOk = bOk;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
