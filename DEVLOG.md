@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 22:22 - T2 算子优化 P1 立项
+- **修改文件**: `docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`, `docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`
+- **修改类型**: 新增
+- **修改内容**: 用户「可以」后立项：按 HALCON 26.05 文档核实口径，写 P1 切片规格（基准系点变换改像素口径、基准沿首前驱链继承、卡尺/找圆/直线/斑点/一维码/二维码/OCR 参数补齐；4/8 邻域因 set_system 进程级不做）与九任务计划
+- **关联功能**: 检测工具 / 流程引擎
+
 ### 14:04 - U1-e 结项回填
 - **修改文件**: `docs/验收记录-U1d.md`, `HANDOFF.md`
 - **修改类型**: 修改
