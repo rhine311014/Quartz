@@ -2,6 +2,12 @@
 
 ## [2026-09-10]
 
+### 01:53 - 找圆拟合直线量测参数化
+- **修改文件**: `src/06检测工具/04找圆/FindCircleParams.h`, `FindCircleParams.cpp`, `FindCircleTool.cpp`, `src/06检测工具/12拟合直线/FitLineParams.h`, `FitLineParams.cpp`, `FitLineTool.cpp`, `src/tests/TestFindCircle.cpp`, `src/tests/TestFitLine.cpp`
+- **修改类型**: 新增
+- **修改内容**: T2 P1 Task 4：找圆/拟合直线追加 sigma/distanceThreshold/randSeed 三参数（HALCON measure_sigma 走位置参数、distance_threshold/rand_seed 走 GenParam），sigma 校验 ≤0.5×量测半长（拟合直线用 lineRoi.len2），缺省与旧行为逐位对齐；同 seed 两次结果逐位一致用例
+- **关联功能**: 检测工具 / 找圆、拟合直线（规格 §5.2）
+
 ### 01:22 - Task3 修复轮：边对覆盖与在场性
 - **修改文件**: `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/06检测工具/03卡尺/CaliperParams.cpp`, `src/tests/TestCaliper.cpp`
 - **修改类型**: 修改
