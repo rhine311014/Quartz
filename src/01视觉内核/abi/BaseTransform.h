@@ -8,8 +8,8 @@ namespace quartz::abi {
 //   · affine_trans_point_2d：直接套矩阵，坐标原点在左上像素的**中心**；
 //   · affine_trans_pixel：先把坐标从「原点在左上像素中心」挪到「原点在左上像素左上角」（各 +0.5），套完矩阵再挪回来。
 // 变换图元的算子（affine_trans_contour_xld / _region / _image）走的是后一套，形状匹配的 hom_mat_2d 也是给后一套用的
-// （HALCON 文档：该矩阵用于把模型轮廓变换到找到的位置）——ShapeMatchTool.cpp:683 的实例叠加正是
-// m_contours.AffineTransContourXld(hoHom)，与下游收到的 base 同源。旧代码八处用的是前一套：纯平移时两者恒等
+// （HALCON 文档：该矩阵用于把模型轮廓变换到找到的位置）——形状匹配算子把模型轮廓叠到实例位置的那处
+// AffineTransContourXld，用的正是同一个 hom_mat_2d，与下游收到的 base 同源。旧代码八处用的是前一套：纯平移时两者恒等
 // （线性部分是单位阵，±0.5 来回抵消）所以一直没暴露，但基准系一带旋转就分家，180° 时 ROI 中心与叠加轮廓差整 1 px。
 // 这里只提供像素口径这一套，八个下游算子统一走这里，不再各自去调 HHomMat2D——口径是全局约定，不该由每个算子自选。
 // 判定依据见 src/tests/TestBaseTransform.cpp 的两条独立判据（轮廓落点、通用模型 hom_mat_2d 变换原点）

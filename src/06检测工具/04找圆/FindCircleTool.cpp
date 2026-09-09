@@ -34,13 +34,12 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
             m_model.ClearMetrologyObject("all");   // 20260903 ZJH 圆心随基准系每轮不同：清掉重加，一个对象的开销可忽略
         }
         const CircleRoi roi = m_params.roi();
-        double dRow = 0, dCol = 0;
         // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
         // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
         // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
         const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, roi.dRow, roi.dCol);
-        dRow = ptBase.dRow;
-        dCol = ptBase.dCol;
+        const double dRow = ptBase.dRow;
+        const double dCol = ptBase.dCol;
         // 20260903 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
         // htNames("num_measures","measure_transition","min_score") 编不过；改用 Append 逐个拼，跟 htValues 手法一致
         HalconCpp::HTuple htNames;

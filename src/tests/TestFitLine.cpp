@@ -114,9 +114,11 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
     CHECK(ctx2.strError.contains("图像源.image"));
     // 20260905 ZJH 基准系带旋转（全项目第三条）：placeLine() 里 p.dPhi = roi.dPhi + rotationOf(hoBase)
-    // 的符号专门守住。判据是解析预测值，不是抄的实测值——推导：
-    // ① ROI 中心 (100,100) 取作旋转轴心，AffineTransPoint2d 后中心不动（受考验的只有方向）；
-    //    nominal roi.dPhi=0，故 p.dPhi 理论上精确等于 rotationOf(hoRot)。
+    // 的符号专门守住（该函数现名 abi::rotationOfBase）。判据是解析预测值，不是抄的实测值——推导：
+    // ① ROI 中心 (100,100) 取作旋转轴心。20260909 ZJH T2 P1 修复轮 1：算子现在走 abi::transformBasePoint
+    //    （像素口径，映射是 M·(p+0.5)−0.5），旋转轴心**不再**是严格不动点，30° 时中心挪约 0.37 px；
+    //    但这条用例判的是角度，0.37 px 相对搜索半宽 len2=20 可忽略，物理边缘仍稳稳落在搜索带内。
+    //    nominal roi.dPhi=0，故 p.dPhi 理论上精确等于 abi::rotationOfBase(hoRot)。
     // ② 物理边缘不用平移/旋转现成图片来凑，而是直接用 HRegion::GenRectangle2(centerRow,centerCol,
     //    dTheta,300,300) 在图像坐标系里画一个方向角为 dTheta、近边恰好经过 (100,100) 的超大半平面矩形：
     //    中心沿垂直方向 (cosθ,sinθ) 偏移半宽 300，近边 = 中心 − 300·(cosθ,sinθ) = (100,100)；
@@ -130,7 +132,7 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     // ④ FitLineTool.cpp 内 atan2(-(dR2-dR1), dC2-dC1) 对由 p.dPhi 生成的两个端点（dRowBegin/dColBegin/
     //    dRowEnd/dColEnd）回代，代数化简后精确等于 p.dPhi（dR2-dR1=-2·Len1·sinφ, dC2-dC1=2·Len1·cosφ，
     //    atan2(2·Len1·sinφ, 2·Len1·cosφ)=φ），所以拟合出的 phi 应精确等于 dTheta（度），不是近似套用。
-    // 符号写反时（roi.dPhi − rotationOf(hoBase)）：ROI 方向偏离物理边缘方向 2×dTheta=60°，
+    // 符号写反时（roi.dPhi − abi::rotationOfBase(hoBase)）：ROI 方向偏离物理边缘方向 2×dTheta=60°，
     // len1=60 处垂直偏差 ≈60·sin60°≈51.96 px，远超搜索半宽 len2=20，绝大多数量测点找不到边——RED 见任务报告
     const double dTheta = std::acos(-1.0) / 6.0;   // 30°，非对称角度，与斑点/浓淡两条旋转用例同一约定
     HHomMat2D hoRot; hoRot.HomMat2dIdentity();

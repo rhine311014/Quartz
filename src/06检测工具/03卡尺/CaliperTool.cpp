@@ -57,13 +57,12 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const Rect2 roi = m_params.roi();
         // 20260903 ZJH ROI 定义在参考图坐标：中心经基准系变换，方向角加上基准系旋转
-        double dRow = 0, dCol = 0;
         // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
         // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
         // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
         const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, roi.dRow, roi.dCol);
-        dRow = ptBase.dRow;
-        dCol = ptBase.dCol;
+        const double dRow = ptBase.dRow;
+        const double dCol = ptBase.dCol;
         const double dPhi = roi.dPhi + abi::rotationOfBase(ctx.hoBase);
         // 20260904 ZJH 终审 I2：量测框先做出图预检。零件缺失、来料偏位、形状匹配定位到别处，都会让变换后的框飞出图外——
         // 这是**正常业务情形**，不是设备故障。原来这条路径直接撞进 HALCON 的 #3022，被下面的 catch 记成 Failed：

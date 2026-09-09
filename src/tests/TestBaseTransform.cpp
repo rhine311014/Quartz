@@ -1,7 +1,7 @@
 // 20260909 ZJH T2 P1 Task 1：基准系点变换口径判定——下游 ROI 中心必须和 HALCON 变换图元（轮廓/区域）落在同一处。
 // 本文件不测 Quartz 的业务逻辑，测的是「用哪一套坐标口径」这个前提，两条判据互为独立佐证：
 //   判据 1：单点 XLD 轮廓经 AffineTransContourXld 的落点 == transformBasePoint（叠加轮廓怎么走，ROI 就得怎么走——
-//           ShapeMatchTool.cpp:683 的实例叠加正是 m_contours.AffineTransContourXld(hoHom)，与 base 同源）；
+//           形状匹配算子叠加实例轮廓的那处 AffineTransContourXld 用的就是同一个 hom_mat_2d，与 base 同源）；
 //   判据 2：地面真值——把 base 作用到参考图亮块质心上，必须落到搜索图里**同一个物理特征**的质心。
 // 两条判据都特意选了旋转 180°：这是两套口径差得最开的姿态（整整 1 px），纯平移下两者恒等、分辨不出对错。
 #include <doctest/doctest.h>
@@ -53,6 +53,28 @@ TEST_CASE("BaseTransform: 与 AffineTransContourXld 同口径，旋转 180° 时
     CHECK(ptShift.dCol == doctest::Approx(9.0));
     CHECK(rotationOfBase(hoShift) == doctest::Approx(0.0));
     CHECK(std::fabs(rotationOfBase(hoRot)) == doctest::Approx(kPi).epsilon(1e-6));
+
+    // 20260909 ZJH T2 P1 修复轮 1（M3）：带尺度的基准系也必须同口径。上面两个矩阵都是刚体的，
+    // 而 ±0.5 的来回搬运只在**线性部分是单位阵**时才互相抵消，一旦带上缩放，两套口径的差值就不再是
+    // 旋转决定的那个常量——所以缩放这一路要单独钉一次，否则将来支持 scaleMode=iso/aniso 的基准系时
+    // 这条等价关系是否还成立，没有任何用例说得出来。绕 (100,100) 转 30° 再以同一点为心放大 2 倍
+    const double dPhi30 = kPi / 6.0;
+    HHomMat2D hoRotScale;
+    hoRotScale.HomMat2dIdentity();
+    hoRotScale = hoRotScale.HomMat2dRotate(dPhi30, 100.0, 100.0);
+    hoRotScale = hoRotScale.HomMat2dScale(2.0, 2.0, 100.0, 100.0);
+    HXLDCont hoProbeScale;
+    hoProbeScale.GenContourPolygonXld(HTuple(10.0), HTuple(20.0));
+    HTuple htRowScale, htColScale;
+    hoProbeScale.AffineTransContourXld(hoRotScale).GetContourXld(&htRowScale, &htColScale);
+    REQUIRE(htRowScale.Length() == 1);
+    const BasePoint ptScale = transformBasePoint(hoRotScale, 10.0, 20.0);
+    INFO("带尺度：轮廓落点=(" << htRowScale[0].D() << "," << htColScale[0].D()
+         << ") transformBasePoint=(" << ptScale.dRow << "," << ptScale.dCol << ")");
+    CHECK(ptScale.dRow == doctest::Approx(htRowScale[0].D()).epsilon(1e-6));
+    CHECK(ptScale.dCol == doctest::Approx(htColScale[0].D()).epsilon(1e-6));
+    // 20260909 ZJH 旋转分量与缩放无关：HomMat2dToAffinePar 拆出的 Phi 仍应是 30°
+    CHECK(rotationOfBase(hoRotScale) == doctest::Approx(dPhi30).epsilon(1e-6));
 }
 
 // 20260909 ZJH 判据 2（地面真值形式，裁定 Ruling 3）：断言锚在**图像内容**上，不锚在 HALCON 的报值上。
@@ -89,8 +111,8 @@ TEST_CASE("BaseTransform: base 把参考图上的点映到当前图的同一物�
     model.TrainGenericShapeModel(hoRef.ReduceDomain(hoDomain));
     model.SetGenericShapeModelParam(HTuple("min_score"), HTuple(0.7));
 
-    // 20260909 ZJH 模型原点在参考图里的位置：照 ShapeMatchTool.cpp:371-372 与 :389 的定义——
-    // 训练域的 area_center 加上用户原点偏移（本用例没设偏移，取 0）。读那个文件的定义，不改它
+    // 20260909 ZJH 模型原点在参考图里的位置：照形状匹配算子训练时的定义——取训练域的 area_center，
+    // 再加上用户设的原点偏移（本用例没设偏移，取 0）。读那个文件的定义，不改它
     double dRefRow = 0.0, dRefCol = 0.0;
     REQUIRE(hoDomain.AreaCenter(&dRefRow, &dRefCol) > 0);
 
@@ -101,7 +123,7 @@ TEST_CASE("BaseTransform: base 把参考图上的点映到当前图的同一物�
     const double dAngle = res.GetGenericShapeModelResult(htFirst, "angle")[0].D();
     const HHomMat2D hoHom(res.GetGenericShapeModelResult(htFirst, "hom_mat_2d"));
 
-    // 20260909 ZJH base 的组成与 ShapeMatchTool.cpp:652 完全一致：先把参考图点平移到模型坐标系
+    // 20260909 ZJH base 的组成与形状匹配算子里发 base 的那处 HomMat2dCompose 完全一致：先把参考图点平移到模型坐标系
     // （原点在 dRefRow/dRefCol），再套 HALCON 的 hom_mat_2d。下游算子收到的就是这个矩阵
     HHomMat2D hoToModel;
     hoToModel.HomMat2dIdentity();

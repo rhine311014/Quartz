@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "ResultTable.h"
@@ -133,20 +134,25 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
     CHECK(ctx2.strError.contains("图像源.image"));
     // 20260905 ZJH 修复轮 3（评审发现的缺口）：全项目至今没有一条用例给基准系加过旋转——卡尺、找圆、
-    // 斑点此前都只测过 HomMat2dTranslate。placeRoi() 的 p.dPhi += rotationOf(hoBase) 这一行会被 Task 2
+    // 斑点此前都只测过 HomMat2dTranslate。placeRoi() 的 p.dPhi += abi::rotationOfBase(hoBase) 这一行会被 Task 2
     // 的 placeRoi() 与 Task 3 的 placeLine() 原样照抄，符号写反了 ROI 方向就会跟着基准系反着转，现场表现
     // 正是「零件一平移能跟上、一旋转 ROI 就跑偏」。用绕 (100,100) 旋转 θ=30°（不取 45°/90° 这种对称到符号
     // 错了也可能碰巧对上的角度）的刚体基准系验证：ROI 中心 (100,100) 正好是旋转中心，变换后还是自己，
     // 真正受考验的是方向——len1=45/len2=15 的窄长矩形只有方向跟对了才罩得住两个斑
     // 20260905 ZJH 两个斑的实际位置用同一个 hoRot 变换算出来，不是自己手推三角函数摆坐标：这样测试的
-    // 正确性只取决于 rotationOf(hoBase) 与 AffineTransPoint2d 对同一个 hoBase 内部自洽，不依赖我猜对
+    // 正确性只取决于 rotationOfBase(hoBase) 与 transformBasePoint 对同一个 hoBase 内部自洽，不依赖我猜对
     // HomMat2dRotate 的参数顺序/符号约定——旋转中心取 (100,100)（行列相等），Px/Py 顺序错了也无影响
+    // 20260909 ZJH T2 P1 修复轮 1：摆斑点改走 transformBasePoint（像素口径），与算子 placeRoi() 同一条路径。
+    // 注意像素口径下旋转中心**不是**不动点（它把点映到 M·(p+0.5)−0.5，30° 时中心整体挪约 0.37 px），
+    // 但 ROI 中心与两个斑经的是同一个仿射映射，相对位置分毫不差，所以窄长矩形照样罩住两个斑；
+    // 反过来说，算子若改回 point_2d 口径，ROI 与斑点就会错开这 0.37 px——这条用例因此同时钉住了落点口径
     const double dTheta = std::acos(-1.0) / 6.0;   // 30°，非对称角度
     HHomMat2D hoRot; hoRot.HomMat2dIdentity();
     hoRot = hoRot.HomMat2dRotate(dTheta, 100.0, 100.0);
-    double dColRotA = 0.0, dColRotB = 0.0;
-    const double dRowRotA = hoRot.AffineTransPoint2d(80.0, 80.0, &dColRotA);
-    const double dRowRotB = hoRot.AffineTransPoint2d(120.0, 120.0, &dColRotB);
+    const BasePoint ptRotA = transformBasePoint(hoRot, 80.0, 80.0);
+    const BasePoint ptRotB = transformBasePoint(hoRot, 120.0, 120.0);
+    const double dRowRotA = ptRotA.dRow, dColRotA = ptRotA.dCol;
+    const double dRowRotB = ptRotB.dRow, dColRotB = ptRotB.dCol;
     HImage imgRot; imgRot.GenImageConst("byte", 200, 200); imgRot = imgRot.ScaleImage(0.0, 200.0);
     HRegion regRotA, regRotB;
     regRotA.GenCircle(dRowRotA, dColRotA, 10.0);

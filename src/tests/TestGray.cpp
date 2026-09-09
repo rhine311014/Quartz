@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "ResultTable.h"
@@ -112,8 +113,10 @@ TEST_CASE("浓淡检测: 均值/标准差/极差、统计量切换、随基准�
     CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
     CHECK(ctx2.strError.contains("图像源.image"));
     // 20260905 ZJH 基准系带旋转（全项目第二条，第一条见 TestBlob.cpp 修复轮 3）：placeRoi() 从 Task 1
-    // 逐字照抄，这条用例专门守住 p.dPhi += rotationOf(hoBase) 的符号；ROI 中心取旋转轴心 (100,100)
-    // （AffineTransPoint2d 后中心不动，受考验的只有方向）。
+    // 逐字照抄，这条用例专门守住 p.dPhi += abi::rotationOfBase(hoBase) 的符号；ROI 中心取旋转轴心 (100,100)。
+    // 20260909 ZJH T2 P1 修复轮 1：ROI 中心与亮斑都经 transformBasePoint（像素口径）这同一个仿射映射。
+    // 像素口径下旋转中心并非不动点（映射是 M·(p+0.5)−0.5，30° 时整体挪约 0.37 px），但两者挪的是同一个量，
+    // 亮斑相对 ROI 的位置分毫不差，故下面那段「局部坐标恒为 (60,0)」的推导依旧成立，受考验的仍只有方向
     // 20260905 ZJH 判据用 min/max/range（精确离散值 200/100 对 100/100，差距精确 100 点，免疫栅格化）
     // 而非 mean：mean 路线并非做不到更大缺口（修复轮 2：反例 r=20/d=26/len1=46/len2=3 时 mean≈143，
     // 见 DEVLOG），只是期望值要靠圆缺面积闭式解才算得出，断言里没人愿意验算，权衡后选离散值。
@@ -126,8 +129,8 @@ TEST_CASE("浓淡检测: 均值/标准差/极差、统计量切换、随基准�
     const double dTheta = std::acos(-1.0) / 6.0;   // 30°，非对称角度
     HHomMat2D hoRot; hoRot.HomMat2dIdentity();
     hoRot = hoRot.HomMat2dRotate(dTheta, 100.0, 100.0);
-    double dColRotSpot = 0.0;
-    const double dRowRotSpot = hoRot.AffineTransPoint2d(100.0, 160.0, &dColRotSpot);
+    const BasePoint ptRotSpot = transformBasePoint(hoRot, 100.0, 160.0);
+    const double dRowRotSpot = ptRotSpot.dRow, dColRotSpot = ptRotSpot.dCol;
     HImage imgRot; imgRot.GenImageConst("byte", 200, 200); imgRot = imgRot.ScaleImage(0.0, 100.0);
     HRegion regRotSpot; regRotSpot.GenCircle(dRowRotSpot, dColRotSpot, 20.0);
     table.setImage("图像源", "image", imgRot.PaintRegion(regRotSpot, 200.0, "fill"));
