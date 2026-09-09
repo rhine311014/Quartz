@@ -9,6 +9,7 @@
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "ResultTable.h"
+#include "ParamSpec.h"
 #include <QCoreApplication>
 #include <QJsonObject>
 #include <QStringList>
@@ -16,6 +17,7 @@
 #include <HalconCpp.h>
 #include <cmath>
 #include <limits>
+#include <string>
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -34,6 +36,20 @@ HImage blobImage(double dOffRow, double dOffCol) {
     b.GenCircle(120.0 + dOffRow, 120.0 + dOffCol, 10.0);
     c.GenCircle(100.0 + dOffRow, 100.0 + dOffCol, 3.0);
     return img.PaintRegion(a.Union2(b).Union2(c), 20.0, "fill");
+}
+// 20260910 ZJH 修复轮 1（评审 Critical）：把某个键的显示条件摊成一句 "依赖键=取值1,取值2" 的
+// std::string——doctest 对 QString/QVariantList 只会打印 {?}，摊成 std::string 后断言失败时
+// 两边的实际内容能直接读出来，不用再去翻代码猜哪个取值写漏了。键不存在时返回 "<无此键>"，
+// 与「依赖键为空」区分得开
+std::string showWhenOf(const ITool& tool, const char* szKey) {
+    const QString strKey = QString::fromLatin1(szKey);
+    for (const ParamSpec& sp : tool.paramSpecs()) {
+        if (sp.strKey != strKey) continue;
+        QStringList lstValues;
+        for (const QVariant& varShow : sp.lstShowWhen) lstValues << varShow.toString();
+        return (sp.strDependKey + QStringLiteral("=") + lstValues.join(QLatin1Char(','))).toStdString();
+    }
+    return std::string("<无此键>");
 }
 // 20260910 ZJH T2 P1 Task5 取值器：ResultTable::scalar 对缺键返回**空表**，直接 [0] 会越界崩溃。
 // 新字段（usedThreshold）在实现落地之前必须让用例「断言失败」而不是「整个测试进程挂掉」——
@@ -242,6 +258,18 @@ TEST_CASE("斑点 P1: 固定/自动/动态/方差分割、开闭运算、圆度/
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadBlob(registry);
     REQUIRE(pTool);
+    // ---- 面板显示条件（设计 §5.3 的「显示」列）：切分割方式时该出现/收起哪几行
+    // 20260910 ZJH 修复轮 1（评审 Critical）：maskSize 原本漏了 strDependKey/lstShowWhen——实现能跑、
+    // 用例全绿，只有对着规格表逐行核对才看得出来，因为显示条件是**纯界面元数据**，运行路径一个字都不碰它。
+    // 补上这一组断言之后它从此有回归保护：现场表现是「切到固定阈值，掩码尺寸这一行还挂在面板上、
+    // 调它没有任何反应」，比参数藏起来更容易让人怀疑软件坏了
+    CHECK(showWhenOf(*pTool, "grayMin") == "segMode=fixed");
+    CHECK(showWhenOf(*pTool, "grayMax") == "segMode=fixed");
+    CHECK(showWhenOf(*pTool, "polarity") == "segMode=auto,dyn,var");
+    CHECK(showWhenOf(*pTool, "maskSize") == "segMode=dyn,var");
+    CHECK(showWhenOf(*pTool, "dynOffset") == "segMode=dyn");
+    CHECK(showWhenOf(*pTool, "varStdDev") == "segMode=var");
+    CHECK(showWhenOf(*pTool, "varAbsThreshold") == "segMode=var");
     ParamSet ps;
     ps.set("shape", QStringLiteral("rect1"));
     ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});   // ROI 覆盖全图

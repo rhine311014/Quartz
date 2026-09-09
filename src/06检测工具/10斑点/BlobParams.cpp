@@ -55,7 +55,12 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         // 20260910 ZJH 掩码要比目标斑大——HALCON 文档给 dyn_threshold 的经验值是目标尺寸的约 2 倍：
         // 掩码比斑小的话，斑的中心会被自己抬高的均值盖住，现场表现是「大斑只框到一圈边、中间空的」。
         // 这里不设 bOddOnly（那是「偶数自动加一」的静默修正），偶数由 fromSet 直接拒绝——见下面的校验注释
-        ms.strTip = QStringLiteral("mean_image / var_threshold 的掩码边长（须为奇数）：取目标斑尺寸的约 2 倍，小于斑会把大斑掏空"); v.push_back(ms);
+        ms.strTip = QStringLiteral("mean_image / var_threshold 的掩码边长（须为奇数）：取目标斑尺寸的约 2 倍，小于斑会把大斑掏空");
+        // 20260910 ZJH 修复轮 1（评审 Critical）：掩码尺寸只被动态阈值的 mean_image 与方差阈值的 var_threshold 用到，
+        // 固定/自动阈值那两档根本不看它。原来漏了这两行，现场切到固定阈值后面板上还挂着一个不起作用的「掩码尺寸」，
+        // 调它没有任何反应——比参数藏起来更容易让人怀疑软件坏了。与 dynOffset/varStdDev 同款写法
+        ms.strDependKey = QStringLiteral("segMode");
+        ms.lstShowWhen = {QStringLiteral("dyn"), QStringLiteral("var")}; v.push_back(ms);
         abi::ParamSpec dof = spec("dynOffset", "动态阈值偏移", T::Field, "分割", P::Double, 15.0); dof.varMin = 1.0; dof.varMax = 255.0; dof.nDecimals = 1;
         dof.strTip = QStringLiteral("dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声");
         dof.strDependKey = QStringLiteral("segMode"); dof.lstShowWhen = {QStringLiteral("dyn")}; v.push_back(dof);
@@ -107,7 +112,7 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 所以在参数层当场拒绝并说清楚，与 CaliperParams::fromSet 拦「单边模式 + *_strongest」是同一条纪律
     const double dAnisometryMax = c.value(QStringLiteral("anisometryMax")).toDouble();
     if (dAnisometryMax > 0.0 && dAnisometryMax < 1.0) {
-        if (pErr) *pErr = QStringLiteral("各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 2);
+        if (pErr) *pErr = QStringLiteral("各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 1);   // 20260910 ZJH 修复轮 1（评审 Minor 2）：小数位与 ParamSpec 的 nDecimals=1 对齐，报文与面板显示一致
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
