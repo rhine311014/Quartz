@@ -5,7 +5,7 @@
 ### 08:29 - 启动后自动运行开关
 - **修改文件**: `src/07适配层/AppSettings.h`, `AppSettings.cpp`, `src/09界面/系统页/SettingsDialog.h`, `SettingsDialog.cpp`, `src/09界面/运行画面/TopBar.h`, `TopBar.cpp`, `RunWindow.h`, `RunWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAppSettings.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
-- **修改内容**: 用户 09-09「启动后自己运行了」→ 加设置项 `run/autoStart`（QSettings，缺省开）：`AppSettings` 读写（四参构造传 `QSettings::defaultFormat()`——两参构造在 Qt 6 写死 NativeFormat，测试的 IniFormat 隔离对它无效、首版把测试值写进了真实注册表 `HKCUSoftwareQuartzTest`，已清理；`TestTheme` 同款写法也在注册表留 `ThemeTest` 键，记为观察）；`main.cpp` 把 `assembleAndStart` 拆成 `assembleOnly`+启动，关着时只装配不 `startAll`，顶栏显示「启动」由用户手点，日志记「启动后自动运行工位：开/关」；顶栏加「设置」按钮→`RunWindow::settingsRequested`→`SettingsDialog`（系统页第一块：勾选框 + 「下次启动生效」）。用例 `TestAppSettings`（缺键真/写读回/非法串按 toBool 口径），全量 254 passed / 1 skipped / 3782 断言，零警告；无头 pass=20；冒烟：注册表置 false → 日志「关（等待顶栏「启动」）」且无 started，置 true → 「开」+ started，之后删除该值恢复缺省
+- **修改内容**: 用户 09-09「启动后自己运行了」→ 加设置项 `run/autoStart`（QSettings，缺省开）：`AppSettings` 读写（四参构造传 `QSettings::defaultFormat()`——两参构造在 Qt 6 写死 NativeFormat，测试的 IniFormat 隔离对它无效、首版把测试值写进了真实注册表 `HKCU\Software\QuartzTest`，已清理；`TestTheme` 同款写法也在注册表留 `ThemeTest` 键，记为观察）；`main.cpp` 把 `assembleAndStart` 拆成 `assembleOnly`+启动，关着时只装配不 `startAll`，顶栏显示「启动」由用户手点，日志记「启动后自动运行工位：开/关」；顶栏加「设置」按钮→`RunWindow::settingsRequested`→`SettingsDialog`（系统页第一块：勾选框 + 「下次启动生效」）。用例 `TestAppSettings`（缺键真/写读回/非法串按 toBool 口径），全量 254 passed / 1 skipped / 3782 断言，零警告；无头 pass=20；冒烟：注册表置 false → 日志「关（等待顶栏「启动」）」且无 started，置 true → 「开」+ started，之后删除该值恢复缺省
 - **关联功能**: 运行画面 / 系统设置
 
 ### 06:39 - U1-d 复审回填结项
