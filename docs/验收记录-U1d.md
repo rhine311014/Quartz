@@ -215,3 +215,9 @@ U1-d 之后紧接着做的两项（设计 `docs/superpowers/specs/2026-09-09-qua
   4. **纪律**：本切片所有提交一律 `git -c core.quotepath=false commit -m "..." -- <具体路径…>`，新文件先 `git add <具体文件>`；全程未用 `git add -A` / `git add .` / 裸 `git commit`；提交前 `git diff --staged --stat` 复核暂存清单与预期一致；未 push。
 - **T7 提交范围**：`src/tests/TestLocalRunHint.cpp`（新）、`src/tests/CMakeLists.txt`、`src/09界面/README.md`、`src/07适配层/README.md`、`docs/验收记录-U1d.md`（新）、`docs/images/u1d-runwindow-node-setup-button.png`（新）、`docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`、`docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`、`HANDOFF.md`、`DEVLOG.md`。`git status` 里对端正在改的 `src/06检测工具/02形状匹配/ShapeMatchTool.{h,cpp}` 与 `src/tests/TestShapeMatch.cpp` 一律不加、不 stash、不 checkout。
 - **无头输出口径提醒**（沿用 U1-c §7，验收时别误读）：`station`/`node` 行的 `notOk=N` 统计的是「引擎状态非 Ok」的次数（**故障维度**），不是「判定不合格」的次数——判定合格与否由 `pass` 证明，两者不可互相替代。本切片新引入的「运行到此」提示同理：截断路径下**只报事实**（跑到哪、几个节点、有没有异常节点），**不写 OK/NG**，因为判定节点很可能压根没跑到。
+
+**U1-e 结项回填（控制端，2026-09-09 14:05）**
+- A 文件来源工位不开相机：`37a3ca8` + 修复轮 `a5de2bf`；opus 评审「规格 ✅，0C/2I/7M」→ 修复轮定向复审 **All addressed**。
+- B 模板浏览窗：`5b06be0` + 修复轮 `477ce71`；opus 评审「规格 ✅，0C/3I/4M」→ 修复轮定向复审 **All addressed**（驱动实测：掩模会话完成 → 自动运行到此 → 窗格「训练于」时间戳更新 7/7）。
+- 最终 HEAD `477ce71` 闸门（控制端实测）：零警告；`quartz_tests.exe` **269 passed / 0 failed / 1 skipped，3985 断言**（断言数含 `TestFrameClock` 一条按实收帧数循环的断言，随机器浮动 ±1，不作门槛）；无头 `default.json` `pass=20 result=ok`；12 s GUI 冒烟 ExitCode=0、0 条 `[ERROR]`。
+- 遗留（延续）：运行画面相机 chip 按配置而非运行期 `RuntimeStats::clocks` 判定；`fps` 参数在面板里排在「浏览…」之后；`clocks` 未接统计页；文件来源方案仍起一个 0 相机的 `CameraSupervisor` 空转线程；`refreshTemplatePane` 每次读盘（人工频率可接受，挂高频信号前需 mtime 缓存）。

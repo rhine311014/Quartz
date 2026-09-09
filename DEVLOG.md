@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 14:04 - U1-e 结项回填
+- **修改文件**: `docs/验收记录-U1d.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: U1-e A/B 两部分评审与修复轮结论回填、最终 HEAD 477ce71 闸门实测、延续遗留清单；HANDOFF 标记 U1-e 结项；删除 .tmp_test 下的实施/评审临时材料
+- **关联功能**: U1-e 结项
+
 ### 13:56 - 模板浏览窗修复轮1
 - **修改文件**: `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/节点设置/NodeSetupController.h/.cpp`, `src/09界面/节点设置/TemplateArtifacts.cpp`, `docs/验收记录-U1d.md`
 - **修改类型**: 修复
