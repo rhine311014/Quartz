@@ -254,6 +254,8 @@ struct WidthCollector {
     RecordPublisher publisher() {
         return [this](const RunRecord& r) {
             int nW = 0;
+            // 20260909 ZJH 修复轮 1（I1）：三种取值各有含义——0 = 记录里根本没有帧（pFrame 空指针），
+            // -1 = 有帧但图幅读不出来（未初始化的 HImage，正是 I1 要根除的那种），>0 = 真图的像素宽
             if (r.pFrame) { try { nW = static_cast<int>(r.pFrame->hoImage.Width().L()); } catch (HalconCpp::HException&) { nW = -1; } }
             QMutexLocker l(&mutex);
             vecWidths.push_back(nW);
@@ -318,6 +320,43 @@ TEST_CASE("SolutionAssembler: 文件来源工位不开相机，节拍由内部�
     const size_t nAfterStop = col.count();
     QThread::msleep(200);
     CHECK(col.count() == nAfterStop);   // 停干净了：节拍器不再出帧，工位也不再发记录
+}
+
+// 20260909 ZJH 修复轮 1（I1）：文件来源 + 坏路径（图片不存在）。图像源算子报 Failed、结果表里没有 image 键，
+// displayFrameFor 拿不到任何可显示的图——此时**绝不能**把 FrameClock 那张只有元数据、hoImage 从未初始化的
+// 节拍帧交出去：HalconView 会每帧抛两次 HALCON 异常（读图幅一次、DispObj 一次），后一次抛在 try 块中间，
+// 紧跟其后的 FlushBuffer() 整段被跳过，屏幕冻在**上一张好图**上——操作员看着一张过期画面以为还在实时刷新，
+// 比黑屏危险得多。修法是交空指针（"这一轮没有图可显示"），本用例钉住它：记录照发、pFrame 为空、进程不崩
+TEST_CASE("SolutionAssembler: 文件来源 + 坏路径，记录照发但显示帧为空（不交未初始化的 HImage）") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+
+    WidthCollector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("文件来源坏路径方案"));
+    solution.stations.push_back(makeFileSourceStation(
+        QStringLiteral("工位1"), QStringLiteral("Sim1"), TriggerMode::Continuous,
+        QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/no_such_file_u1e.png"), 20.0));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    CHECK(assembler.camera(QStringLiteral("Sim1")) == nullptr);
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+
+    // 读图失败不该让工位停摆：节拍照给、流程照跑、记录照发（每轮都是一条 NG 记录，现场才看得见"在报错"）
+    REQUIRE(waitWidths(col, 3, 1500));
+    for (size_t i = 0; i < 3; ++i) CHECK(col.at(i) == 0);   // 0 = pFrame 为空；-1 就说明未初始化的 HImage 又漏出去了
+    const RuntimeStats stats = assembler.collectStats();
+    REQUIRE(stats.clocks.size() == 1);
+    CHECK(stats.clocks[0].second >= 3);                      // 节拍器本身照常在出帧，坏的只是那张图
+
+    assembler.stopAll();
+    CHECK_FALSE(assembler.started());
+    const size_t nAfterStop = col.count();
+    QThread::msleep(200);
+    CHECK(col.count() == nAfterStop);                        // 停干净
 }
 
 TEST_CASE("SolutionAssembler: 文件来源 + 软触发，softTrigger() 恰好出一条记录") {

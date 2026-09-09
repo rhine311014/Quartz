@@ -2,6 +2,12 @@
 
 ## [2026-09-09]
 
+### 12:53 - 文件来源修复轮 1
+- **修改文件**: `src/01视觉内核/DisplayPack.cpp`, `src/01视觉内核/FrameClock.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/SolutionAssembler.h`, `src/tests/TestFrameClock.cpp`, `src/tests/TestSolutionAssembler.cpp`
+- **修改类型**: 修复
+- **修改内容**: U1-e A 评审（规格符合、代码质量 Needs fixes）修复轮 1，在 `37a3ca8` 之上。I1：文件来源读图失败时 `displayFrameFor` 交出的是 hoImage 未初始化的节拍帧，`HalconView` 每帧抛两次（读图幅 + DispObj）且 `FlushBuffer` 被跳过、画面冻在上一张好图——改为 `if (pCamera && !pCamera->hoImage.IsInitialized()) return abi::FramePtr();`（消费方均容忍空 pFrame），并在 `HalconView::showRecord`/`redraw` 两处按 :193 对 HRegion 的写法加 `IsInitialized()` 守卫（底图未初始化时跳过 DispObj 但继续走到 FlushBuffer）；补用例「文件来源 + 坏路径」→ 记录照发、pFrame 为空、节拍器照出帧、stopAll 干净。I2：`RunWindow::onStationSelected` 的相机 chip 分支补 else，切回相机来源工位时回写空串（TopBar 渲染成「相机 —」），否则会一直挂着「文件回放（不开相机）」这句谎话。M1：`m_mapClocks` 声明顺序注释方向写反，改写为「安全由 stopAll/resetContainers 的显式 stop 保证，声明顺序只额外保住 triggerFn 裸指针那一侧」。M2：`FrameClock` 构造期 fps 两端都钳到 [0.1,200]（原只钳下界，上界大开会让周期算成 0 微秒、线程满速忙等），`nPeriodUs` 加地板 1；补钳位用例。M3：节拍帧 `nPartNo = nFrameId`（一帧一件），否则界面件号位恒显示「件号 —」。闸门：零警告；全量 267 passed / 1 skipped / 3948 断言（37a3ca8 为 265/3928，基线 255/3797，只增不减）；无头 `pass=20 result=ok`；`quartz.exe` 12 s 冒烟 ExitCode=0、0 条 `[ERROR]`；坏路径 12 s 冒烟 ExitCode=0、0 条 `[ERROR]`、**0 条 HalconView Warn**（只剩 FlowEngine 已节流的 12 条「读图失败 File not found」，正是该看见的真因），副本已删
+- **关联功能**: 显示帧 / 运行画面 / 工位节拍
+
 ### 12:28 - 文件来源工位不开相机
 - **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`（新增）, `src/01视觉内核/FrameClock.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/RuntimeStats.h`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestStationFrameSource.cpp`（新增）, `src/tests/TestFrameClock.cpp`（新增）, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestImageSource.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

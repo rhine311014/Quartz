@@ -55,6 +55,16 @@ abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& 
         pShown->hoImage = table.image(strImgKey);
         return pShown;
     }
+    // 20260909 ZJH U1-e A 修复轮 1（I1）：走到这里说明**没有**任何图像源节点交出可用的图（相机来源正常路径，
+    // 或者文件/文件夹来源读图失败——路径写错、文件被删、格式不认）。前者 pCamera 是相机帧，像素齐全，原样返回；
+    // 后者 pCamera 是 FrameClock 的节拍帧，hoImage 从来没被初始化过（设计 §3.3：节拍帧只带元数据不占池块）。
+    // 把一个未初始化的 HImage 交给界面的后果不是"这一帧没图"，而是 HalconView 每帧抛两次 HALCON 异常
+    // （读图幅那次 + DispObj 那次），第二次抛在 try 块中间，紧跟其后的 FlushBuffer() 被整段跳过——屏幕就冻在
+    // **上一张好图**上，操作员看着一张早就过期的画面以为还在实时刷新，比黑屏危险得多，日志还被 Warn 刷屏。
+    // 交空指针才是如实的表达："这一轮没有图可显示"。已核实全部消费方都容忍空 pFrame：HalconView::showRecord
+    // 用 `if (view.pFrame)` 守住、redraw() 有 `!m_bStatic && !m_pFrame` 的清屏分支，StationTile/DisplayThrottle/
+    // SignalBridge 传的都是 shared_ptr 本身不解引用，RunRecord::pFrame 本来就允许为空（超时记录一直是空的）
+    if (pCamera && !pCamera->hoImage.IsInitialized()) return abi::FramePtr();
     return pCamera;
 }
 }

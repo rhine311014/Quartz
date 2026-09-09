@@ -15,12 +15,26 @@ constexpr qint64 kSleepSliceMs = 50;
 // 已经落后很多个周期。不设上限就会连着补出一串挤在一起的帧（把队列瞬间填满、旧帧被 DropOldest 顶掉），
 // 落后超过一个周期就直接把基准拉回"现在"，宁可少出几帧也不制造节拍抖动
 constexpr int kMaxLagPeriods = 1;
+// 20260909 ZJH 修复轮 1（M2）：与 ImageSourceParams::specs() 的 fps 声明、StationFrameSource.cpp 的钳制
+// 完全同一组数字（缺省 10、范围 0.1–200）。三处各有各的入口（属性面板改值 / 方案 JSON 原样读 / 直接 new
+// 本类），任何一条都不该把一个 0 或 1e9 的 fps 放进节拍器，所以三处都各自钳一次，不互相假设对方已经钳过
+constexpr double kFpsDefault = 10.0;
+constexpr double kFpsMin = 0.1;
+constexpr double kFpsMax = 200.0;
+double clampFps(double dFps) {
+    if (dFps <= 0.0) return kFpsDefault;          // 0/负数：永不出帧的死线程，退回缺省而不是照单全收
+    if (dFps < kFpsMin) return kFpsMin;
+    if (dFps > kFpsMax) return kFpsMax;
+    return dFps;
+}
 }
 
 FrameClock::FrameClock(const QString& strStation, double dFps, abi::TriggerSource source)
-    : m_strStation(strStation), m_dFps(dFps > 0.0 ? dFps : 10.0), m_source(source) {
+    : m_strStation(strStation), m_dFps(clampFps(dFps)), m_source(source) {
     // 20260909 ZJH dFps 兜底：调用方（装配器）拿的是 frameSourceOf 已经钳过的值，正常到不了这里；
-    // 但本类是公开类型，直接 new 一个 fps=0 的节拍器就是一条永不出帧的死线程，构造期就把它掰回缺省
+    // 但本类是公开类型，直接 new 一个 fps=0 的节拍器就是一条永不出帧的死线程，构造期就把它掰回缺省。
+    // 20260909 ZJH 修复轮 1（M2）：原来只钳下界，上界大开——new FrameClock("x", 1e9, ...) 会让周期算成 0 微秒，
+    // 线程一刻不停地满速推帧，把工位队列打爆、CPU 吃满。两端都钳到与图像源参数声明同一组数字 [0.1,200]
 }
 
 FrameClock::~FrameClock() { stop(); }
@@ -62,7 +76,11 @@ bool FrameClock::tick() {
 }
 
 void FrameClock::loop() {
-    const qint64 nPeriodUs = static_cast<qint64>(1'000'000.0 / m_dFps);
+    qint64 nPeriodUs = static_cast<qint64>(1'000'000.0 / m_dFps);
+    // 20260909 ZJH 修复轮 1（M2）：地板 1 微秒。构造期钳位之后 200 fps 对应 5000 us，本行永远到不了 0；
+    // 这一句是给"以后有人把上界调高到 1e6 fps"留的护栏——nPeriodUs==0 时下面的 nNextUs 每轮原地不动，
+    // 分片睡眠那层的 nLeftUs 恒 <=0 直接 break，整个 while 变成一条不睡觉的忙等，一核吃满还把队列灌爆
+    if (nPeriodUs < 1) nPeriodUs = 1;
     qint64 nNextUs = foundation::nowUs() + nPeriodUs;   // 20260909 ZJH 按绝对时刻推进而不是每轮 sleep(周期)：后者会把每轮的处理耗时累加成越走越慢的漂移
     while (!m_bStop.load()) {
         // 20260909 ZJH 分片睡到 nNextUs：每片 ≤50 ms，好让 stop() 及时被看见（理由见 kSleepSliceMs）
@@ -103,6 +121,11 @@ abi::FramePtr FrameClock::makeFrame() {
     p->nTsUs = foundation::nowUs();             // 与 SimCamera 同源的单调时钟（Frame.h 对 nTsUs 的注释）
     p->strCamera = QStringLiteral("文件回放");    // 20260909 ZJH 界面/日志上一眼看出这帧不是相机来的；与运行画面相机 chip 的措辞同源
     p->source = m_source;                       // 工位配的触发模式决定（Ruling 15：记录要如实反映这帧是怎么触发出来的）
+    // 20260909 ZJH 修复轮 1（M3）：件号 = 帧号。文件/文件夹来源下"一帧就是一件"——单张图来源每轮复检同一件，
+    // 文件夹回放每轮进一张图也就是换一件，两种都没有第二种更贴切的编号可用。不给的话 nPartNo 恒为 0，
+    // Frame.h 对 0 的约定是"未知"，界面（StatusFooter/StationTile 的件号位）就一直显示「件号 —」，
+    // 操作员既数不出跑了多少件，也没法在记录里按件号回溯是哪一轮
+    p->nPartNo = p->nFrameId;
     // hoImage 留空、pKeepAlive 留空：像素由流程里的图像源节点自己读盘，节拍帧不占任何池块（设计 §3.3）
     return p;
 }

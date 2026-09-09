@@ -556,8 +556,15 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 以为这一站也有一台相机在跑，进而把"图不刷新"往相机方向查——界面不能在这件事上说谎（同 S1-b Ruling 14）。
         // bOk 传真：这不是故障态，是这一站本来就该有的样子，不该染成告警红。相机来源保持现状（chip 由
         // onCameraLinkChanged 按真实链路状态驱动，本处一个字都不改）
+        // 20260909 ZJH 修复轮 1（I2）：else 分支不能省。切到文件来源工位写了这句之后，再切回一个相机来源的
+        // 工位时，chip 会原样留着「文件回放（不开相机）」——那句话此刻是彻头彻尾的谎（这一站有相机、也在取流），
+        // 而 onCameraLinkChanged 只在**链路状态发生变化**时才写这颗 chip（相机一直正常就永远不触发），
+        // 靠它自愈是等不到的。回写空串：TopBar::refreshCameraChip 对空串的既有语义正是「相机 —」占位
+        // （见 TopBar.cpp:222），意思是"这一站有相机，只是还没收到过任何链路事件"，与切工位那一刻的事实相符
         if (vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera)
             m_pTopBar->setCameraLink(QStringLiteral("文件回放（不开相机）"), true);
+        else
+            m_pTopBar->setCameraLink(QString(), true);
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在

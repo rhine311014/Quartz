@@ -44,6 +44,8 @@ TEST_CASE("FrameClock: 连续模式按 fps 出帧、帧号递增、元数据齐�
     CHECK(p0->strCamera == QStringLiteral("文件回放"));          // 界面/日志上一眼看出这帧不是相机来的
     CHECK(p0->source == TriggerSource::Continuous);
     CHECK(p0->nTsUs > 0);
+    // 20260909 ZJH 修复轮 1（M3）：件号 = 帧号（一帧一件）。恒 0 会让界面件号位一直显示「件号 —」
+    CHECK(p0->nPartNo == p0->nFrameId);
     CHECK_FALSE(static_cast<bool>(p0->pKeepAlive));                          // 不占任何池块（设计 §3.3 的理由）
     // 帧号严格递增
     for (size_t i = 1; i < nCount; ++i) CHECK(sink.at(i)->nFrameId == sink.at(i - 1)->nFrameId + 1);
@@ -67,6 +69,15 @@ TEST_CASE("FrameClock: 软触发模式只有 tick() 出帧，一次一帧") {
     clock.stop();
     CHECK_FALSE(clock.tick());                  // 停了之后 tick 不再出帧
     CHECK(sink.count() == 2);
+}
+
+// 20260909 ZJH 修复轮 1（M2）：fps 两端都钳（原来只钳下界，上界大开会让周期算成 0 微秒、线程满速忙等）
+TEST_CASE("FrameClock: 构造期 fps 两端钳到 [0.1,200]，0 与负数退回缺省 10") {
+    CHECK(FrameClock(QStringLiteral("x"), 1e9, TriggerSource::Continuous).fps() == doctest::Approx(200.0));
+    CHECK(FrameClock(QStringLiteral("x"), 0.001, TriggerSource::Continuous).fps() == doctest::Approx(0.1));
+    CHECK(FrameClock(QStringLiteral("x"), 0.0, TriggerSource::Continuous).fps() == doctest::Approx(10.0));
+    CHECK(FrameClock(QStringLiteral("x"), -3.0, TriggerSource::Continuous).fps() == doctest::Approx(10.0));
+    CHECK(FrameClock(QStringLiteral("x"), 25.0, TriggerSource::Continuous).fps() == doctest::Approx(25.0));
 }
 
 TEST_CASE("FrameClock: 未 start 时 tick 返回假；start 需要非空推帧函数；重复 start 拒绝") {

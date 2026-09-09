@@ -120,10 +120,14 @@ private:
     std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
     // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 该工位的内部节拍器。只有**文件/文件夹来源**的工位有一份
     // （相机来源的工位不建，见 build() 里 frameSourceOf 那一段）。
-    // 声明位置有讲究，别往下挪：必须排在 m_vecRunners **之前**——成员按声明逆序析构，排在前面的后死。
-    // 软触发工位的 StationRunner::setTriggerFn 里裸捕获了本表某个节拍器的指针，节拍器的推帧函数又裸捕获了
-    // 工位的队列，两个方向都要求"工位先死、节拍器后死"这一侧成立才不会出现悬空调用（stopAll() 已经先停两者，
-    // 这条声明顺序是给"没走 stopAll 就直接析构"的路径兜底的第二道保险）
+    // 20260909 ZJH 修复轮 1（M1）：**安全性由显式停止保证，不是由声明顺序保证**——~SolutionAssembler 先调
+    // stopAll()、build() 开局与失败回滚走 resetContainers()，两条路径都在碰任何容器之前把全部节拍器 stop()
+    // 干净（stop() 会 join 节拍线程），此后不可能再有任何一次推帧。声明顺序只额外保住**另一个方向**的那一半：
+    // 软触发工位的 StationRunner::setTriggerFn 里裸捕获了本表某个节拍器的裸指针，工位析构时若节拍器已经先死，
+    // 那个闭包持有的就是野指针（虽然析构中的工位不会再调它，但让被引用方比引用方活得久是更稳的形状）。
+    // 因此本表排在 m_vecRunners **之前**：成员按声明逆序析构，排在前面的后死 ⇒ 工位先死、节拍器后死。
+    // 反过来的方向（节拍器推帧函数裸捕获工位队列）不靠声明顺序，只靠上面那两条显式 stop——把它写成"靠顺序"
+    // 是反的：真要靠顺序，就该让节拍器先死，与本行的排法正好相反
     std::map<QString, std::unique_ptr<vision::FrameClock>>       m_mapClocks;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
