@@ -2,6 +2,18 @@
 
 ## [2026-09-09]
 
+### 23:24 - 缺省方案找圆半长 20→10
+- **修改文件**: `recipes/default.json`
+- **修改类型**: 修改
+- **修改内容**: 口径修正后 bike_08/bike_11 直径 383.6/383.1 破 diameterMin=385（旧口径最小 385.368 只余 0.368 px，本就贴线）；找圆 measureLength1 20→10 后直径 [395.2, 409.6]、判定 diff [349.9, 394.9]，新旧口径均 20/20（Ruling 4，治根因：射线过长同时咬住盘缘内外两条边）
+- **关联功能**: 缺省示例方案 / 无头闸门
+
+### 23:24 - 基准系点变换改像素口径
+- **修改文件**: `src/01视觉内核/abi/BaseTransform.h`（新增）, `src/tests/TestBaseTransform.cpp`（新增）, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/06检测工具/{03卡尺,04找圆,10斑点,11浓淡检测,12拟合直线,14一维码,15二维码,16OCR}/*Tool.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: T2 P1 Task 1：下游八算子 ROI 中心过基准系统一改用 `affine_trans_pixel` 口径（与 HALCON 变换图元/形状匹配叠加轮廓同口径），抽 `abi::transformBasePoint`/`rotationOfBase`；两条判据用例（轮廓变换落点一致；通用形状模型 180° 下 base 把参考图质心映到搜索图质心误差 0.0008 px，旧口径差 1.0008 px）
+- **关联功能**: 检测工具 / 基准坐标系
+
 ### 22:22 - T2 算子优化 P1 立项
 - **修改文件**: `docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`, `docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`
 - **修改类型**: 新增
