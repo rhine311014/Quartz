@@ -22,7 +22,7 @@
 
 - [ ] **用户验收**：按 `docs/验收记录-T2.md` §5 复测；特别注意 §6 第一条「多跳基准继承是有意的行为变更」与示例配方 `measureLength1` 20→10（Ruling 4/5）是否接受。
 - [ ] **P2 切片**（用户已批，走 brainstorm→spec→plan→SDD）：形状匹配 `contour_pruning` 样本集训练进节点设置窗口；metrology/measure 对象复用（`align_metrology_model`/`translate_measure`，找圆/拟合直线/卡尺每帧不再重建）；条码/二维码 `train` 与 ISO 15415 质量输出；OCR `find_text` 分割。P3：Deep OCR、预处理节点、灰度直方图。形状匹配相关改动须与 SM 会话协调（`src/06检测工具/02形状匹配/*` 为其领地；SM 自身 row/col 与叠加/base 的 1 px 不一致也应由它统一）。
-- [ ] 推送：本地领先 origin/main（`a4308c1`）50+ 提交，**只在用户要求时推送**。
+- [x] 推送：用户 09-10 08:12「推送」→ `a4308c1..c4d0413` 已推到 origin/main（53 个提交）。后续新提交仍只在用户要求时推送。
 - [ ] 遗留清单见 `docs/验收记录-T2.md` §6（grid_demo/t1_demo 无自动化覆盖、4/8 邻域不做、`fromJson` 静默吞错、二维码逐帧重下发等）。
 
 ## 4. 关键文件路径
