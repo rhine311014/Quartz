@@ -243,3 +243,54 @@ TEST_CASE("卡尺 P1: 单边模式位置、插值、最强边对、全部边对�
     QJsonObject o; pTool->save(o); CHECK(o.value("mode").toString() == "pairs"); CHECK(o.value("interpolation").toString() == "bilinear");
     std::unique_ptr<ITool> pOther = registry.create("Caliper"); pOther->load(o); QJsonObject o2; pOther->save(o2); CHECK(o2 == o);
 }
+// 20260912 ZJH A1-T4（算子级判据）：基准系带**尺度**时，量测框的半长必须跟着一起放大。
+// TestBaseTransform.cpp 的 A1 用例只钉了助手本身的取值口径；这一条证明它真的接到了卡尺上，
+// 并且**具备分辨力**——刻意把参考图上的量测半长选得只比条宽富余一点点（len1=25 对半宽 20.5），
+// 放大 2 倍后条的半宽变成 41，不跟着缩放的 25 就够不着两条边，量不到边对（value=NaN、ok=false）；
+// 跟着缩放成 50 才够得着，量出宽 80。
+// 当前图不是手工摆的，而是用**同一个基准系矩阵**把参考图整幅仿射变换出来的（AffineTransImage 与
+// transformBasePoint 同属像素口径），所以「特征在当前图的哪里」由构造保证，不靠我另算一遍坐标——
+// 与 TestBaseTransform.cpp 判据 2 的地面真值手法同源
+TEST_CASE("卡尺 A1: 基准系带尺度时量测框半长跟着缩放") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    // 20260912 ZJH len1=25：参考图上条的半宽是 20.5（列 79.5…119.5），余量只有 4.5 px。
+    // 放大 2 倍后半宽 41，若半长不跟着变就只剩 25，两条边都在框外
+    ps.set("measureRoi", rect2(100, 100, 0.0, 25, 10));
+    ps.set("min", 35.0); ps.set("max", 85.0);   // 一个窗口同时容得下 40 与 80，判定不会成为干扰项
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    const HImage imgRef = barImage();
+    table.setImage("图像源", "image", imgRef);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "卡尺";
+    // ---- 基线：无基准系，量出宽 40 ----
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(40.0).epsilon(0.03));
+
+    // ---- 放大 2 倍：图与基准系用同一个矩阵，量出宽 80 ----
+    HHomMat2D hoScale;
+    hoScale.HomMat2dIdentity();
+    hoScale = hoScale.HomMat2dScale(2.0, 2.0, 0.0, 0.0);
+    // AdaptImageSize="true"：输出图自动放大到能装下整幅变换结果（正尺度绕原点，不会产生负坐标偏移）
+    table.setImage("图像源", "image", imgRef.AffineTransImage(hoScale, "bilinear", "true"));
+    ctx.hoBase = hoScale;
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(80.0).epsilon(0.03));
+    CHECK(table.scalar("卡尺.ok")[0].toBool());
+    // 量测框的两条边线叠加也该落在放大后的边上：edge1Col ≈ 2×79.5 + 0.5 = 159.5（像素口径 p'=M(p+0.5)−0.5）
+    CHECK(table.scalar("卡尺.edge1Col")[0].toDouble() == doctest::Approx(159.5).epsilon(0.02));
+    CHECK(table.scalar("卡尺.edge2Col")[0].toDouble() == doctest::Approx(239.5).epsilon(0.02));
+
+    // ---- 分辨力自证：把半长硬写成放大前的 25（模拟"不跟着缩放"），同一张图必须量不到边对 ----
+    // 这一步证明上面那条断言不是恒真的——若实现根本没缩放半长，跑出来的就是这里的结果
+    ps.set("measureRoi", rect2(100, 100, 0.0, 12.5, 5));   // 参考系里减半 ⇒ 放大后正好回到 25/10
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("卡尺.value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
+    ctx.hoBase.HomMat2dIdentity();
+}

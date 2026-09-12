@@ -2,6 +2,12 @@
 
 ## [2026-09-12]
 
+### 23:16 - A1-T4 基准系带尺度时 ROI 尺寸不跟随
+- **修改文件**: `src/01视觉内核/abi/BaseTransform.h`, `src/06检测工具/{03卡尺,04找圆,10斑点,11浓淡检测,12拟合直线,14一维码,15二维码,16OCR}/*Tool.cpp`, `src/tests/TestBaseTransform.cpp`, `src/tests/TestCaliper.cpp`
+- **修改类型**: 修改
+- **修改内容**: 八个带 ROI 的算子此前只把中心过了基准系、方向角加了基准系旋转，**半长/半径原样不动**。中心一直是对的（`transformBasePoint` 套的是整个矩阵、含尺度），漏的只有尺寸这一半；基准系一旦带尺度（形状匹配 `scaleMode=iso/aniso` 时 `hom_mat_2d` 里就有），现场表现是「零件大了一圈，框还是原来那么大」，量测框够不着边、ROI 把零件边缘切在框外。`BaseTransform.h` 新增 `lengthScaleOfBase(base, phi)` 与 `radiusScaleOfBase(base)`：取值用**变换后方向向量的模** `|M·u|` 而不是拆 `HomMat2dToAffinePar` 的 Sx/Sy——后者是矩阵主轴的尺度，ROI 带方向角时与「ROI 自己那两个方向」对不上；像素口径 `p'=M(p+0.5)−0.5` 两点相减常量项精确抵消，差分取模是精确的。圆在各向异性下的像是椭圆，半径取 `sqrt(|det M|)`（面积守恒等效半径），边界写在头文件注释里。`measureLength1/2`、`measureWidth` **不**跟随缩放（它们是搜索窗口深度，由成像质量决定，不是零件尺寸）。用例：`TestBaseTransform.cpp` 钉助手口径（刚体恒 1 且与方向无关、各向同性、各向异性按 φ=30° 手算预测值、轴对齐 phi=0），`TestCaliper.cpp` 钉算子级端到端（当前图由**同一个矩阵**仿射变换参考图得到，特征位置由构造保证；半长选得只比条宽富余 4.5 px，放大 2 倍后不跟随就量不到边——含把半长减半模拟「不跟随」的分辨力自证）。全量 283 passed / 0 failed（基线 279），刚体基准系下既有用例一条未变
+- **关联功能**: A 系列切片 A1 正确性收口 / 基准系契约
+
 ### 22:52 - A1-T3 OCR 字符宽高校验与字体句柄释放
 - **修改文件**: `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrTool.cpp`, `src/tests/TestOcr.cpp`
 - **修改类型**: 修改

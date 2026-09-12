@@ -1,5 +1,6 @@
 #pragma once
 #include <HalconCpp.h>
+#include <cmath>   // 20260912 ZJH A1-T4：长度缩放助手用 std::hypot / std::sqrt / std::fabs
 
 namespace quartz::abi {
 
@@ -37,6 +38,48 @@ inline double rotationOfBase(const HalconCpp::HHomMat2D& hoBase) {
     double dSy = 1.0, dPhi = 0.0, dTheta = 0.0, dTx = 0.0, dTy = 0.0;
     [[maybe_unused]] const double dSx = hoBase.HomMat2dToAffinePar(&dSy, &dPhi, &dTheta, &dTx, &dTy);
     return dPhi;
+}
+
+// 20260912 ZJH A1-T4 基准系的**长度**缩放。此前下游算子只把 ROI 中心过了基准系、方向角加了基准系旋转，
+// 半长/半径原样不动——基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），
+// 现场表现是「零件大了一圈，框还是原来那么大」：量测框罩不住变大的特征、斑点 ROI 切掉零件边缘。
+// 中心之所以一直是对的，是因为 transformBasePoint 套的是整个矩阵（含尺度）；漏掉的只有尺寸这一半。
+//
+// 取值方式：**用变换后的方向向量长度**，不去拆 HomMat2dToAffinePar 的 Sx/Sy。理由是后者给的是矩阵
+// 分解出来的主轴尺度，与「ROI 自己那两个方向」不是一回事——ROI 带方向角 phi 时，长轴未必对齐主轴，
+// 带 Theta（斜切）时更对不上。而 |M·u| 就是「参考系里长度为 1 的 u 方向，变换后有多长」，正是要的东西。
+// 像素口径的映射是 p' = M(p + 0.5) − 0.5，两点相减时常量项精确抵消、差值恰好是 M·u，
+// 所以直接用 transformBasePoint 的差分取模即可，精确，不必另外取矩阵元素
+struct BaseLengthScale {
+    double dAlongLen1 = 1.0;   // 沿 ROI 长轴（phi 方向）的长度缩放倍数
+    double dAlongLen2 = 1.0;   // 沿 ROI 短轴（垂直于 phi）的长度缩放倍数
+};
+
+// 20260912 ZJH dPhi 是 ROI 在**参考图坐标**里的方向角（roi.dPhi 本身），不是已经加过基准系旋转的那个。
+// 两个单位方向与各算子 rectOverlay 的几何同一套：len1 沿 phi 即 (Δrow, Δcol) = (−sinφ, cosφ)，
+// len2 垂直即 (cosφ, sinφ)。轴对齐矩形（rect1）按 phi=0 调用即可
+inline BaseLengthScale lengthScaleOfBase(const HalconCpp::HHomMat2D& hoBase, double dPhi) {
+    const double dCos = std::cos(dPhi), dSin = std::sin(dPhi);
+    const BasePoint ptO = transformBasePoint(hoBase, 0.0, 0.0);
+    const BasePoint ptU1 = transformBasePoint(hoBase, -dSin, dCos);
+    const BasePoint ptU2 = transformBasePoint(hoBase, dCos, dSin);
+    BaseLengthScale out;
+    out.dAlongLen1 = std::hypot(ptU1.dRow - ptO.dRow, ptU1.dCol - ptO.dCol);
+    out.dAlongLen2 = std::hypot(ptU2.dRow - ptO.dRow, ptU2.dCol - ptO.dCol);
+    return out;
+}
+
+// 20260912 ZJH 圆形 ROI 的半径缩放。各向同性时它精确等于那个尺度；各向异性时圆的像是**椭圆**，
+// 「半径」根本没有唯一的像，这里取 sqrt(|det M|)（面积守恒的那个等效半径）——比随便挑 Sx 或 Sy
+// 更不偏袒某个方向，也不会在 sx≠sy 时把 ROI 拉到某一侧去。各向异性缩放下圆 ROI 本就是近似，
+// 要精确得把 ParamSpec 的 ROI 形状扩到 ellipse（总体计划 M1-T6），不在本切片范围
+inline double radiusScaleOfBase(const HalconCpp::HHomMat2D& hoBase) {
+    const BasePoint ptO = transformBasePoint(hoBase, 0.0, 0.0);
+    const BasePoint ptE1 = transformBasePoint(hoBase, 1.0, 0.0);
+    const BasePoint ptE2 = transformBasePoint(hoBase, 0.0, 1.0);
+    const double dA = ptE1.dRow - ptO.dRow, dB = ptE1.dCol - ptO.dCol;
+    const double dC = ptE2.dRow - ptO.dRow, dD = ptE2.dCol - ptO.dCol;
+    return std::sqrt(std::fabs(dA * dD - dB * dC));
 }
 
 }   // namespace quartz::abi

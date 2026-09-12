@@ -40,6 +40,15 @@ PlacedRoi placeRoi(const BarCodeRoi& roi, const HalconCpp::HHomMat2D& hoBase) {
     const abi::BasePoint ptBase = abi::transformBasePoint(hoBase, dRow0, dCol0);
     p.dRow = ptBase.dRow;
     p.dCol = ptBase.dCol;
+    // 20260912 ZJH A1-T4：ROI 的两个半长也要跟着基准系的**尺度**走。此前只有中心过了基准系
+    // （transformBasePoint 套的是整个矩阵、含尺度，所以中心一直是对的）、方向角加了基准系旋转，
+    // 半长原样不动——基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），
+    // 零件大了一圈而 ROI 还是原来那么大，会把零件边缘切在框外。本 ROI 是 rect1（参考图坐标里方向角为 0），
+    // 所以按 phi=0 查两个方向的缩放：dAlongLen1 沿列、dAlongLen2 沿行，与上面「列差配 Len1、行差配 Len2」
+    // 的折算约定一致。刚体基准系下两个倍数恒为 1，既有方案一个数都不变
+    const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(hoBase, 0.0);
+    p.dLen1 *= scBase.dAlongLen1;
+    p.dLen2 *= scBase.dAlongLen2;
     p.dPhi = abi::rotationOfBase(hoBase);
     return p;
 }

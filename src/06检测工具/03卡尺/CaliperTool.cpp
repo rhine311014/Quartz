@@ -82,13 +82,23 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         const double dRow = ptBase.dRow;
         const double dCol = ptBase.dCol;
         const double dPhi = roi.dPhi + abi::rotationOfBase(ctx.hoBase);
+        // 20260912 ZJH A1-T4：量测框的两个半长也要跟着基准系的**尺度**走。此前只有中心过了基准系
+        //（transformBasePoint 套的是整个矩阵，含尺度，所以中心一直是对的）、方向角加了基准系旋转，
+        // 半长原样不动——基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），
+        // 零件大了一圈而量测框还是原来那么大，边可能整个落到框外，现场看到的是「定位明明对着，却量不到边」。
+        // lengthScaleOfBase 传的是**参考图坐标里的** roi.dPhi（不是上面已经加过基准系旋转的 dPhi）：
+        // 助手要的是「参考系里这两个方向」，旋转由它内部的矩阵自己带。刚体基准系下两个倍数恒为 1，
+        // 既有的纯平移/纯旋转方案一个数都不变（判据见 TestBaseTransform.cpp 的 A1 用例第 ① 段）
+        const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(ctx.hoBase, roi.dPhi);
+        const double dLen1 = roi.dLen1 * scBase.dAlongLen1;
+        const double dLen2 = roi.dLen2 * scBase.dAlongLen2;
         // 20260904 ZJH 终审 I2：量测框先做出图预检。零件缺失、来料偏位、形状匹配定位到别处，都会让变换后的框飞出图外——
         // 这是**正常业务情形**，不是设备故障。原来这条路径直接撞进 HALCON 的 #3022，被下面的 catch 记成 Failed：
         // 现场看到的是一串英文错误码而不是「框超出图像」，S1-b 的 RailBar 会画成故障色而不是 NG 色，notOk 统计也串味。
         // 预检不成立时按业务 NG 走：value=NaN、ok=false、状态 Ok，并**照常画出量测框**——现场一眼看得见框飞哪去了
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
-        const bool bOutside = rectOutsideImage(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, dWidth, dHeight);
-        QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, roi.dLen1, roi.dLen2)};
+        const bool bOutside = rectOutsideImage(dRow, dCol, dPhi, dLen1, dLen2, dWidth, dHeight);
+        QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, dLen1, dLen2)};
         // 20260910 ZJH r1/c1/a1 两个模式共用（单边＝那条边，边对＝第一条边）；r2/c2/a2/intra/inter 只有边对模式写，
         // posDist 是 measure_pos 的 Distance 出参（相邻边间距），本算子不用它，但 HALCON 要求给个接收处
         HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter, posDist;
@@ -98,7 +108,7 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
             // 20260910 ZJH T2 P1：插值档位改成参数（原来写死 nearest_neighbor）。量测框一带旋转角，取样点就落在
             // 像素之间，最近邻会把亚像素信息抹平；bilinear/bicubic 更准但更慢，交给现场按精度需求选
             const std::string strInterp = m_params.interpolation().toStdString();
-            HalconCpp::HMeasure measure(dRow, dCol, dPhi, roi.dLen1, roi.dLen2, img.Width(), img.Height(), strInterp.c_str());
+            HalconCpp::HMeasure measure(dRow, dCol, dPhi, dLen1, dLen2, img.Width(), img.Height(), strInterp.c_str());
             const std::string strTransition = m_params.transition().toStdString();
             if (bPos) {
                 // 20260910 ZJH 单边找位：只有「一条边」，量的是它相对量测框中心的有符号位置。
@@ -134,14 +144,14 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         if (nPick >= 0) {
             const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {r1[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {c1[nPick].D()});
-            ov.push_back(edgeOverlay(r1[nPick].D(), c1[nPick].D(), dPhi, roi.dLen2, color));
+            ov.push_back(edgeOverlay(r1[nPick].D(), c1[nPick].D(), dPhi, dLen2, color));
             if (bPos) {
                 // 20260910 ZJH 单边模式只有一条边：写它的幅值，edge2* 一个字都不写（写了下游会以为还有第二条边）。
                 // 幅值带符号——正＝暗到亮，负＝亮到暗，现场据此确认量到的是不是自己想要的那条边
                 table.setScalar(ctx.strNode, QStringLiteral("amplitude"), {a1[nPick].D()});
             } else {
                 table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {r2[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {c2[nPick].D()});
-                ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, roi.dLen2, color));
+                ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, dLen2, color));
             }
         } else if (bOutside) {
             // 20260904 ZJH 报文点名中心坐标与图幅：现场据此判断是「零件没来」还是「定位跑飞了」，不用再去翻日志里的错误码

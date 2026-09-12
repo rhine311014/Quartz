@@ -161,3 +161,75 @@ TEST_CASE("BaseTransform: base 把参考图上的点映到当前图的同一物�
     CHECK(dDevOldCol <= 1.1);
     CHECK(std::fabs(dAngle) == doctest::Approx(kPi).epsilon(0.02));
 }
+
+// 20260912 ZJH A1-T4：基准系的**长度**缩放。此前八个带 ROI 的算子只把中心过了基准系、方向角加了基准系旋转，
+// 半长/半径原样不动——基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），现场表现是
+// 「零件大了一圈，框还是原来那么大」。本用例钉的是两个助手的取值口径，判据全是解析预测值不是实测抄回来的数：
+//   · 纯刚体（无尺度）：两个方向都必须精确等于 1，且**与方向角无关**——这条保证既有的纯平移/纯旋转方案
+//     一个数都不变（八个算子的既有用例全在这一档上）
+//   · 各向同性放大 s：两个方向都等于 s，radiusScale 也等于 s
+//   · 各向异性 (sRow, sCol) + ROI 自带方向角：长轴方向的缩放是 |M·u1|，按 u1=(−sinφ, cosφ) 手算，
+//     刻意选 φ=30°、sRow=3、sCol=1.5 这组「主轴与 ROI 轴都不对齐」的姿态——若实现偷懒直接取
+//     HomMat2dToAffinePar 的 Sx/Sy，这一条就会对不上（那是矩阵主轴的尺度，不是 ROI 两个方向的）
+TEST_CASE("BaseTransform A1: 长度缩放助手（刚体恒 1、各向同性、各向异性按方向取）") {
+    // ---- ① 刚体：恒 1，且与查询方向无关 ----
+    HHomMat2D hoRigid;
+    hoRigid.HomMat2dIdentity();
+    hoRigid = hoRigid.HomMat2dTranslate(37.0, -12.0);
+    hoRigid = hoRigid.HomMat2dRotate(kPi / 5.0, 50.0, 60.0);
+    for (double dPhi : {0.0, 0.3, kPi / 4.0, -1.1}) {
+        const BaseLengthScale sc = lengthScaleOfBase(hoRigid, dPhi);
+        CHECK(sc.dAlongLen1 == doctest::Approx(1.0).epsilon(1e-9));
+        CHECK(sc.dAlongLen2 == doctest::Approx(1.0).epsilon(1e-9));
+    }
+    CHECK(radiusScaleOfBase(hoRigid) == doctest::Approx(1.0).epsilon(1e-9));
+
+    // ---- ② 各向同性放大 2.5 倍（顺带带上旋转，证明尺度与旋转分得开）----
+    HHomMat2D hoIso;
+    hoIso.HomMat2dIdentity();
+    hoIso = hoIso.HomMat2dRotate(kPi / 6.0, 100.0, 100.0);
+    hoIso = hoIso.HomMat2dScale(2.5, 2.5, 100.0, 100.0);
+    for (double dPhi : {0.0, 0.7, -2.0}) {
+        const BaseLengthScale sc = lengthScaleOfBase(hoIso, dPhi);
+        CHECK(sc.dAlongLen1 == doctest::Approx(2.5).epsilon(1e-9));
+        CHECK(sc.dAlongLen2 == doctest::Approx(2.5).epsilon(1e-9));
+    }
+    CHECK(radiusScaleOfBase(hoIso) == doctest::Approx(2.5).epsilon(1e-9));
+    // 旋转分量不受缩放影响（既有口径，这里顺带复核）
+    CHECK(rotationOfBase(hoIso) == doctest::Approx(kPi / 6.0).epsilon(1e-6));
+
+    // ---- ③ 各向异性：行向 3.0、列向 1.5，ROI 自带 30° 方向角 ----
+    // HomMat2dScale(Sx, Sy, ...) 的 Sx 作用在 HALCON 内部坐标的第一分量（图像 row），Sy 作用在第二分量（col）。
+    // 于是线性部分 M = diag(3.0, 1.5)（作用在 (row, col) 上）。
+    // ROI 长轴单位向量 u1 = (−sin30°, cos30°) = (−0.5, 0.866025…)
+    //   M·u1 = (3.0×(−0.5), 1.5×0.866025…) = (−1.5, 1.299038…)，模 = hypot(1.5, 1.299038…) = 1.984313…
+    // ROI 短轴单位向量 u2 = (cos30°, sin30°) = (0.866025…, 0.5)
+    //   M·u2 = (2.598076…, 0.75)，模 = hypot(2.598076…, 0.75) = 2.704163…
+    // 两个值明显不等，且都不等于 3.0 或 1.5 中的任何一个——这正是「按 ROI 自己的方向取」与
+    // 「直接抄 HomMat2dToAffinePar 的 Sx/Sy」的分水岭
+    HHomMat2D hoAniso;
+    hoAniso.HomMat2dIdentity();
+    hoAniso = hoAniso.HomMat2dScale(3.0, 1.5, 0.0, 0.0);
+    const double dPhi30 = kPi / 6.0;
+    const double dCos30 = std::cos(dPhi30), dSin30 = std::sin(dPhi30);
+    const double dExpect1 = std::hypot(3.0 * (-dSin30), 1.5 * dCos30);
+    const double dExpect2 = std::hypot(3.0 * dCos30, 1.5 * dSin30);
+    const BaseLengthScale scAniso = lengthScaleOfBase(hoAniso, dPhi30);
+    INFO("各向异性 30°：len1=" << scAniso.dAlongLen1 << "（预期 " << dExpect1 << "） len2=" << scAniso.dAlongLen2
+         << "（预期 " << dExpect2 << "）");
+    CHECK(scAniso.dAlongLen1 == doctest::Approx(dExpect1).epsilon(1e-9));
+    CHECK(scAniso.dAlongLen2 == doctest::Approx(dExpect2).epsilon(1e-9));
+    // 自证：两个方向的缩放确实不同，且都不等于 3.0/1.5——否则本用例对「按方向取」这件事没有分辨力
+    CHECK(std::fabs(scAniso.dAlongLen1 - scAniso.dAlongLen2) > 0.5);
+    CHECK(std::fabs(scAniso.dAlongLen1 - 3.0) > 0.5);
+    CHECK(std::fabs(scAniso.dAlongLen1 - 1.5) > 0.4);
+    // 圆的等效半径缩放取 sqrt(|det M|) = sqrt(3.0×1.5) = 2.1213…（面积守恒），落在两个轴向尺度之间
+    CHECK(radiusScaleOfBase(hoAniso) == doctest::Approx(std::sqrt(4.5)).epsilon(1e-9));
+
+    // ---- ④ 轴对齐矩形按 phi=0 查询：长轴沿列、短轴沿行 ----
+    // 同一个各向异性矩阵下，u1=(0,1)（沿 col）→ 1.5，u2=(1,0)（沿 row）→ 3.0。
+    // 这条钉的是「rect1 折成 rect2 时 Len1 配列差、Len2 配行差」那条既有约定（见各算子 placeRoi 的注释）
+    const BaseLengthScale scAxis = lengthScaleOfBase(hoAniso, 0.0);
+    CHECK(scAxis.dAlongLen1 == doctest::Approx(1.5).epsilon(1e-9));
+    CHECK(scAxis.dAlongLen2 == doctest::Approx(3.0).epsilon(1e-9));
+}

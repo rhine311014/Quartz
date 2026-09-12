@@ -40,7 +40,13 @@ PlacedLine placeLine(const Rect2Roi& roi, const HalconCpp::HHomMat2D& hoBase) {
     p.dRow = ptBase.dRow;
     p.dCol = ptBase.dCol;
     p.dPhi = roi.dPhi + abi::rotationOfBase(hoBase);
-    p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;   // 刚体变换无缩放，半长不变
+    // 20260912 ZJH A1-T4：半长要跟着基准系的**尺度**走。原注释「刚体变换无缩放，半长不变」这个前提
+    // 只对纯刚体基准系成立——形状匹配 scaleMode=iso/aniso 时发出的 hom_mat_2d 里就带尺度，零件大了一圈
+    // 而搜索带还是原来那么宽，线可能整段落到带外，现场看到的是「定位对着却拟合不出直线」。
+    // 中心一直是对的（transformBasePoint 套的是整个矩阵、含尺度），漏的只有尺寸这一半。
+    // 入参用 roi.dPhi（参考图坐标里的方向角），不是上一行已经加过基准系旋转的 p.dPhi
+    const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(hoBase, roi.dPhi);
+    p.dLen1 = roi.dLen1 * scBase.dAlongLen1; p.dLen2 = roi.dLen2 * scBase.dAlongLen2;
     return p;
 }
 // 20260905 ZJH 无向直线的角差：先取模 180 落进 [0,180)，再折到 [0,90]——

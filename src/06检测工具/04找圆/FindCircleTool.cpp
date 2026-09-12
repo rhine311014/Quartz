@@ -40,6 +40,15 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, roi.dRow, roi.dCol);
         const double dRow = ptBase.dRow;
         const double dCol = ptBase.dCol;
+        // 20260912 ZJH A1-T4：期望圆的**半径**要跟着基准系的尺度走。此前只有圆心过了基准系
+        // （transformBasePoint 套的是整个矩阵、含尺度，所以圆心一直是对的），半径原样不动——
+        // 基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），零件大了一圈而期望圆
+        // 还是原来那么大，量测扇区全落在真实圆周之外，现场看到的是「定位对着却拟合不出圆」。
+        // 各向异性时圆的像本是椭圆，radiusScaleOfBase 取 sqrt(|det M|)（面积守恒的等效半径），
+        // 理由与边界见 abi/BaseTransform.h 的注释。刚体基准系下恒为 1，既有方案一个数都不变。
+        // 注意 measureLength1/2 **不**跟着缩放：它们是沿径向的搜索窗口深度，由边缘成像质量决定，
+        // 不是零件尺寸的一部分；窗口本来就是套在（已经缩放过的）期望半径上的
+        const double dRadiusExpected = roi.dRadius * abi::radiusScaleOfBase(ctx.hoBase);
         // 20260903 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
         // htNames("num_measures","measure_transition","min_score") 编不过；改用 Append 逐个拼，跟 htValues 手法一致
         // 20260910 ZJH T2 P1 Task4 追加 distance_threshold/rand_seed 两对：已用 26.05 官方文档
@@ -63,7 +72,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         // GetMetrologyObjectMeasures 没有 Hlong 重载，但 HTuple(Hlong) 非 explicit，隐式转换匹配 (const HTuple&, …) 重载
         // 20260910 ZJH MeasureSigma 位置参数不再写死 1.0，改传 m_params.sigma()——缺省 1.0 与旧写死值相同，
         // 老配方（无 sigma 键）加载后这里的实参与升级前逐位一致
-        const Hlong nIndex = m_model.AddMetrologyObjectCircleMeasure(dRow, dCol, roi.dRadius, m_params.measureLength1(), m_params.measureLength2(), m_params.sigma(), m_params.threshold(), htNames, htValues);
+        const Hlong nIndex = m_model.AddMetrologyObjectCircleMeasure(dRow, dCol, dRadiusExpected, m_params.measureLength1(), m_params.measureLength2(), m_params.sigma(), m_params.threshold(), htNames, htValues);
         m_model.ApplyMetrologyModel(img);
         const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
         QVector<abi::OverlayItem> ov;
