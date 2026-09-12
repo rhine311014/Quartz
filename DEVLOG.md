@@ -2,6 +2,17 @@
 
 ## [2026-09-12]
 
+### 23:58 - A2 亚像素精度切片（T1 评测台 / T2 句柄复用 / T3 插值缺省 / T4 弧弦修正）
+- **修改文件**: `src/tests/SyntheticEdge.h`（新增）, `src/tests/TestSubpixelAccuracy.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/06检测工具/03卡尺/CaliperTool.{h,cpp}`, `src/06检测工具/03卡尺/CaliperParams.{h,cpp}`, `src/06检测工具/04找圆/FindCircle{Tool,Params}.{h,cpp}`, `src/06检测工具/12拟合直线/FitLine{Tool,Params}.{h,cpp}`, `src/tests/TestCaliper.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**:
+  **A2-T1 评测台**。`SyntheticEdge.h` 按解析式渲染真值精确已知的阶跃边与圆盘：理想阶跃 + 高斯 PSF（erf 闭式）+ **像元面积积分**（一维 16 子采样、二维 4×4）。第三段最容易漏，只在像素中心取样会系统性高估算法精度。`TestSubpixelAccuracy.cpp` 五条用例，系统偏差与重复性分开判，门槛留实测 1.5–3 倍余量并各自注明实测值。
+  **A2-T2 句柄复用**。卡尺按「框形状 + 图幅 + 插值档」缓存 `HMeasure`，中心漂移交给 `translate_measure`（官方文档确认越界时它自己退化成重建，无异常风险）。实测：双线性下每帧建句柄 65.1 μs 而量测本身仅 6.1 μs，复用后 7.9 μs。
+  **A2-T3 插值缺省改双线性**（行为变更，用户「全做」已批准）。依据：旋转 ROI 下平均定位偏差 最近邻 0.1199 px / 双线性 0.0051 px / 双三次 0.0079 px，最近邻差约 23 倍，而位置修正几乎必带旋转。同时给找圆与拟合直线补 `interpolation` 参数（HALCON `measure_interpolation`，已核实在两个 metrology 算子的 GenParam 表内）。实测所有配方都没存过这个键，故新缺省全局生效。
+  **A2-T4 找圆半径系统偏差定位与修正**。一次性诊断程序按标度律逐条排除假设：与合成图子采样密度无关（nSub 2→16 恒 −0.084）、与 PSF 无关（PSF 0→1.6 恒 −0.084）、**精确 ∝ 1/R**（bias×R ≈ 5.0 在 R=20…120 恒定）、**精确 ∝ L²**（L=1…12）。两条标度律合起来指向纯几何机理：量测框沿切向半宽 L 在圆周上平均到的是**弦**而非弧，解析推导 R − L²/(6R)。独立佐证：不带切向框的 XLD 路径（`edges_sub_pix` + `fit_circle_contour_xld`）在同一张图上偏差只有 1/7。据此加 `arcCorrection` 参数（缺省开）按解析式补 +L²/(6R)，**不是拟合系数**。实测半径偏差 缺省档 −0.0815 → −0.0146（改善 5.6 倍）、L=8 档 −0.203 → −0.025（改善 8 倍）。
+  闸门：全量 **289 passed / 0 failed**（4891 断言，基线 279），零警告，无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`。诊断程序按 `.tmp_test/` 规则跑完即删
+- **关联功能**: A 系列切片 A2 亚像素精度 / 卡尺·找圆·拟合直线
+
 ### 23:16 - A1-T4 基准系带尺度时 ROI 尺寸不跟随
 - **修改文件**: `src/01视觉内核/abi/BaseTransform.h`, `src/06检测工具/{03卡尺,04找圆,10斑点,11浓淡检测,12拟合直线,14一维码,15二维码,16OCR}/*Tool.cpp`, `src/tests/TestBaseTransform.cpp`, `src/tests/TestCaliper.cpp`
 - **修改类型**: 修改

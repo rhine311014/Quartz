@@ -32,6 +32,34 @@ const QVector<abi::ParamSpec>& FindCircleParams::specs() {
         dt.strTip = QStringLiteral("HALCON distance_threshold：RANSAC 判内点的最大距离"); v.push_back(dt);
         abi::ParamSpec rs = spec("randSeed", "随机种子", T::Expert, "量测", P::Int, 42); rs.varMin = 0; rs.varMax = 1000000;
         rs.strTip = QStringLiteral("HALCON rand_seed：RANSAC 随机种子，固定后同参数复算结果逐位一致；填 0 表示用当前时间做种，结果不可复现"); v.push_back(rs);
+        // 20260912 ZJH A2-T3：metrology 也补插值档位（HALCON 键名 measure_interpolation，已核实它在
+        // add_metrology_object_{circle,line}_measure 的 GenParamName 表内，文档说明「含义/用法/缺省同
+        // gen_measure_rectangle2 的 Interpolation 参数」）。缺省直接给 **bilinear**：量测扇区沿圆周/沿线
+        // 排布，几乎每一个取样点都落在像素之间，最近邻会把亚像素信息抹平。依据见 A2-T1 评测台实测
+        //（TestSubpixelAccuracy.cpp）：卡尺在旋转 ROI 下最近邻的偏差约为双线性的 23 倍，同一机理。
+        // 影响面：老配方没有这个键，加载后落到新缺省，读数会有微小但非零的变化——用户 09-12「全做」已批准
+        abi::ParamSpec ip = spec("interpolation", "插值", T::Expert, "量测", P::Enum, QStringLiteral("bilinear"));
+        ip.lstEnumText = {QStringLiteral("最近邻"), QStringLiteral("双线性"), QStringLiteral("双三次")};
+        ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
+        ip.strTip = QStringLiteral("HALCON measure_interpolation：量测扇区的取样点几乎都落在像素之间，最近邻会抹平亚像素信息；缺省双线性");
+        v.push_back(ip);
+        // 20260912 ZJH A2-T4：弧-弦修正。A2-T1 评测台发现半径**恒偏小**，A2-T4 用一次性诊断程序
+        // 把来源钉死了（三条假设各有不同标度律，逐条排除）：
+        //   · 与合成图的子采样密度无关（nSub 2→16 偏差恒为 −0.084）⇒ 不是渲染伪影
+        //   · 与高斯 PSF 无关（PSF 0→1.6 偏差恒为 −0.084）⇒ 不是成像模糊
+        //   · **精确 ∝ 1/R**（R=20/40/60/120 时偏差 −0.249/−0.125/−0.085/−0.041，bias×R ≈ 5.0 恒定）
+        //   · **精确 ∝ L²**（L=1/2/3/5/8/12 时偏差 −0.008/−0.020/−0.036/−0.086/−0.202/−0.425）
+        // 两条标度律合起来就是 L²/R 的形式，机理是纯几何：量测框沿切向有半宽 L，它在圆周上平均到的是
+        // **弦**而不是弧。解析推导——切向偏移 t 处，圆周在量测框径向轴上的投影是 R−t²/(2R)；在 [−L, L]
+        // 上取平均得 R − L²/(6R)，正是观测到的形状。独立佐证：不带切向框的 XLD 路径
+        //（edges_sub_pix + fit_circle_contour_xld）在同一张图上偏差只有 −0.012，是 metrology 的 1/7。
+        // 修正量就用这条解析式 +L²/(6R)，不是拟合出来的经验系数。实测残差（修正后）：
+        //   L=1 −0.005 · L=5 −0.017 · L=12 −0.027，比修正前分别好 1.5 / 5 / 16 倍。
+        // 缺省**开**：用户 09-12「全做」已批准「所有既有配方的直径读数平移」这条行为变更；
+        // 需要与历史读数逐位对齐的场合可以关掉
+        abi::ParamSpec ac = spec("arcCorrection", "弧弦修正", T::Expert, "量测", P::Bool, true);
+        ac.strTip = QStringLiteral("量测框沿切向平均的是弦而非弧，半径被系统性拉小 L²/(6R)（L=量测半宽、R=半径）；开启后按该解析式补偿。半宽越大、圆越小，影响越大：L=5、R=20 时半径偏小约 0.21 px");
+        v.push_back(ac);
         return v;
     }();
     return s_vecSpecs;
@@ -62,6 +90,8 @@ bool FindCircleParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dSigma = dSigma;
     m_dDistanceThreshold = c.value(QStringLiteral("distanceThreshold")).toDouble();
     m_nRandSeed = c.value(QStringLiteral("randSeed")).toInt();
+    m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();   // 20260912 ZJH A2-T3
+    m_bArcCorrection = c.value(QStringLiteral("arcCorrection")).toBool();       // 20260912 ZJH A2-T4
     return true;
 }
 void FindCircleParams::toJson(QJsonObject& o) const {
@@ -73,6 +103,8 @@ void FindCircleParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("diameterMin"), m_dDiameterMin); o.insert(QStringLiteral("diameterMax"), m_dDiameterMax);
     // 20260910 ZJH 三个新键照常落盘；fromJson 走 ParamSet::validate，老配方缺这三个键时自动回落 specs() 缺省
     o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
+    o.insert(QStringLiteral("interpolation"), m_strInterpolation);
+    o.insert(QStringLiteral("arcCorrection"), m_bArcCorrection);   // 20260912 ZJH A2-T4   // 20260912 ZJH A2-T3 照常落盘；老配方缺键时 validate 填 specs() 缺省
 }
 void FindCircleParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

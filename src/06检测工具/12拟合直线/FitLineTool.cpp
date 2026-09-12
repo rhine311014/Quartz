@@ -111,12 +111,17 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
             htNames.Append("min_score");
             htNames.Append("distance_threshold");
             htNames.Append("rand_seed");
+            // 20260912 ZJH A2-T3：插值档位。HALCON 键名 measure_interpolation，已核实它在本算子的
+            // GenParamName「List of values」表内（文档说明「含义/用法/缺省同 gen_measure_rectangle2 的
+            // Interpolation 参数」），与 measure_sigma 那种位置参数不同，这一个确实走 GenParam
+            htNames.Append("measure_interpolation");
             HalconCpp::HTuple htValues;
             htValues.Append(static_cast<Hlong>(m_params.numMeasures()));
             htValues.Append(m_params.transition().toStdString().c_str());
             htValues.Append(m_params.minScore());
             htValues.Append(m_params.distanceThreshold());
             htValues.Append(static_cast<Hlong>(m_params.randSeed()));
+            htValues.Append(m_params.interpolation().toStdString().c_str());
             // 20260905 ZJH add_metrology_object_line_measure 的两个 MeasureLength 与卡尺 HMeasure 的 len1/len2
             // 语义相反——已用 HMetrologyModel.h 与 HALCON 官方算子文档
             // （doc_en_US/html/reference/operators/add_metrology_object_line_measure.html）核对：

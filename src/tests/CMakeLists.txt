@@ -39,6 +39,9 @@ add_executable(quartz_tests
     TestEvalRunner.cpp
     # 20260909 ZJH T2 P1：基准系点变换口径判定——两条独立判据（AffineTransContourXld 落点、旋转 180° 的地面真值）
     TestBaseTransform.cpp
+    # 20260912 ZJH A2-T1：亚像素精度评测台。真值由 SyntheticEdge.h 解析渲染（阶跃 + 高斯 PSF + 像元面积积分）
+    # 精确给出，不靠另一套算法反推；系统偏差与重复性分开判，门槛留实测值 1.5–3 倍余量并各自注了实测数
+    TestSubpixelAccuracy.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
     TestBlob.cpp

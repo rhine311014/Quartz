@@ -61,12 +61,17 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         htNames.Append("min_score");
         htNames.Append("distance_threshold");
         htNames.Append("rand_seed");
+        // 20260912 ZJH A2-T3：插值档位。HALCON 键名 measure_interpolation，已核实它在本算子的
+        // GenParamName「List of values」表内（文档说明「含义/用法/缺省同 gen_measure_rectangle2 的
+        // Interpolation 参数」），与 measure_sigma 那种位置参数不同，这一个确实走 GenParam
+        htNames.Append("measure_interpolation");
         HalconCpp::HTuple htValues;
         htValues.Append(static_cast<Hlong>(m_params.numMeasures()));
         htValues.Append(m_params.transition().toStdString().c_str());
         htValues.Append(m_params.minScore());
         htValues.Append(m_params.distanceThreshold());
         htValues.Append(static_cast<Hlong>(m_params.randSeed()));
+        htValues.Append(m_params.interpolation().toStdString().c_str());
         // 20260903 ZJH HALCON 偏差（HMetrologyModel.h 确认）：AddMetrologyObjectCircleMeasure 返回 Hlong，不是 HTuple；
         // 存 Hlong 直传——GetMetrologyObjectResult 有 (Hlong Index, const char* Instance, …) 的精确重载；
         // GetMetrologyObjectMeasures 没有 Hlong 重载，但 HTuple(Hlong) 非 explicit，隐式转换匹配 (const HTuple&, …) 重载
@@ -77,8 +82,21 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
         QVector<abi::OverlayItem> ov;
         double dFitRow = dNaN, dFitCol = dNaN, dRadius = dNaN;
-        if (htResult.Length() >= 3) { dFitRow = htResult[0].D(); dFitCol = htResult[1].D(); dRadius = htResult[2].D(); }
-        else ctx.strError = QStringLiteral("圆拟合失败（minScore=%1）").arg(m_params.minScore());
+        if (htResult.Length() >= 3) {
+            dFitRow = htResult[0].D(); dFitCol = htResult[1].D(); dRadius = htResult[2].D();
+            // 20260912 ZJH A2-T4 弧-弦修正：量测框沿切向有半宽 L（= measureLength2），它在圆周上平均到的是
+            // **弦**而不是弧，于是量出来的半径系统性偏小。解析推导：切向偏移 t 处，圆周在量测框径向轴上的
+            // 投影是 R−t²/(2R)；在 [−L, L] 上取平均得 R − L²/(6R)。所以补回 +L²/(6R)。
+            // 这不是拟合出来的经验系数——A2-T4 的一次性诊断实测到两条标度律与它逐条吻合：偏差精确 ∝ 1/R
+            //（bias×R ≈ 5.0 在 R=20…120 上恒定）且精确 ∝ L²（L=1…12），而与 PSF、与合成图子采样密度都无关；
+            // 独立佐证是不带切向框的 XLD 路径在同一张图上偏差只有 1/7。修正后残差 L=5 时 −0.017 px（原 −0.086）。
+            // 守两个边界：半径必须为正（除零），且修正量不得超过半径本身（L 大到离谱时不让结果失控）
+            if (m_params.arcCorrection() && dRadius > 0.0) {
+                const double dL = m_params.measureLength2();
+                const double dDelta = (dL * dL) / (6.0 * dRadius);
+                if (dDelta < dRadius) dRadius += dDelta;
+            }
+        } else ctx.strError = QStringLiteral("圆拟合失败（minScore=%1）").arg(m_params.minScore());
         const double dDiameter = std::isnan(dRadius) ? dNaN : dRadius * 2.0;
         const bool bOk = abi::CheckItem::inRange(dDiameter, m_params.diameterMin(), m_params.diameterMax());
         if (!std::isnan(dRadius)) {

@@ -32,8 +32,10 @@ private:
     Rect2   m_roi;
     double  m_dSigma = 1.0, m_dThreshold = 20.0;
     QString m_strTransition = QStringLiteral("all"), m_strPairSelect = QStringLiteral("widest");
-    // 20260910 ZJH 缺省保持老行为：边对量宽 + 首边 + 最近邻插值，老配方（没有这三个键）加载后跑出来的结果一个字都不变
-    QString m_strMode = QStringLiteral("pairs"), m_strEdgeSelect = QStringLiteral("first"), m_strInterpolation = QStringLiteral("nearest_neighbor");
+    // 20260910 ZJH 缺省：边对量宽 + 首边。20260912 ZJH A2-T3：插值缺省由最近邻改双线性（精度依据见 .cpp）
+    QString m_strMode = QStringLiteral("pairs"), m_strEdgeSelect = QStringLiteral("first");
+    // 20260912 ZJH A2-T3：成员缺省与 specs() 的 varDefault 同步改成 bilinear（理由见 CaliperParams.cpp 的 ip 注释）
+    QString m_strInterpolation = QStringLiteral("bilinear");
     double  m_dMin = -1e9, m_dMax = 1e9;
 };
 }

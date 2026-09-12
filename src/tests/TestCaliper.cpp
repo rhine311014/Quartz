@@ -130,7 +130,12 @@ TEST_CASE("卡尺 P1: 单边模式位置、插值、最强边对、全部边对�
     const QVector<ParamSpec>& specs = pTool->paramSpecs();
     auto find = [&](const char* k) { for (const ParamSpec& s : specs) if (s.strKey == QLatin1String(k)) return &s; return static_cast<const ParamSpec*>(nullptr); };
     REQUIRE(find("mode")); CHECK(find("mode")->varDefault.toString() == "pairs");
-    REQUIRE(find("interpolation")); CHECK(find("interpolation")->varDefault.toString() == "nearest_neighbor");
+    // 20260912 ZJH A2-T3：插值缺省由 nearest_neighbor 改成 bilinear（用户 09-12「全做」批准的行为变更）。
+    // T2 P1 当初把缺省定在最近邻，理由是「保持老行为」；A2-T1 评测台实测推翻了这个取舍——
+    // 量测框带 0.3 rad 旋转时最近邻的平均定位偏差 0.1199 px，双线性 0.0051 px，差约 23 倍，
+    // 而位置修正几乎必然带旋转角。耗时不再是阻力：A2-T2 把句柄改成缓存复用 + translate_measure 之后，
+    // 双线性单次 7.9 μs，比原先「每帧重建 + 最近邻」的 9.8 μs 还快。判据随之改成新缺省
+    REQUIRE(find("interpolation")); CHECK(find("interpolation")->varDefault.toString() == "bilinear");
     REQUIRE(find("edgeSelect")); CHECK(find("edgeSelect")->strDependKey == "mode");
     // 20260910 ZJH lstShowWhen 的实际类型是 QVariantList（见 abi/ParamSpec.h），不是 QStringList
     CHECK(find("edgeSelect")->lstShowWhen == QVariantList{QStringLiteral("pos")});

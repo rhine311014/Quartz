@@ -29,6 +29,11 @@ public:
     double    distanceThreshold() const { return m_dDistanceThreshold; }
     // 20260910 ZJH GenParam "rand_seed"：RANSAC 随机种子，HALCON 缺省 42，固定后同参数复算结果逐位一致
     int       randSeed() const { return m_nRandSeed; }
+    // 20260912 ZJH A2-T3：GenParam "measure_interpolation"，缺省 bilinear（精度依据见 .cpp 的 ip 注释）
+    QString  interpolation() const { return m_strInterpolation; }
+    // 20260912 ZJH A2-T4：弧-弦修正开关（缺省开）。量测框切向半宽 L 在圆周上平均的是弦而非弧，
+    // 半径被系统性拉小 L²/(6R)；理由与实测标度律见 .cpp 的 ac 注释
+    bool     arcCorrection() const { return m_bArcCorrection; }
 private:
     QString   m_strImageFrom = QStringLiteral("图像源.image");
     CircleRoi m_roi;
@@ -42,5 +47,7 @@ private:
     // rand_seed=42）：老配方没有这三个键时，validate() 缺省填入，结果与升级前逐位不变
     double    m_dSigma = 1.0, m_dDistanceThreshold = 3.5;
     int       m_nRandSeed = 42;
+    QString  m_strInterpolation = QStringLiteral("bilinear");   // 20260912 ZJH A2-T3
+    bool     m_bArcCorrection = true;                           // 20260912 ZJH A2-T4
 };
 }

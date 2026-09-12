@@ -107,8 +107,31 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         if (!bOutside) {
             // 20260910 ZJH T2 P1：插值档位改成参数（原来写死 nearest_neighbor）。量测框一带旋转角，取样点就落在
             // 像素之间，最近邻会把亚像素信息抹平；bilinear/bicubic 更准但更慢，交给现场按精度需求选
-            const std::string strInterp = m_params.interpolation().toStdString();
-            HalconCpp::HMeasure measure(dRow, dCol, dPhi, dLen1, dLen2, img.Width(), img.Height(), strInterp.c_str());
+            // 20260912 ZJH A2-T2：句柄**缓存复用**，只在框的形状/图幅/插值档变了时才重建；中心随基准系
+            // 每帧漂移这一维交给 translate_measure。耗时对比见 CaliperTool.h 的表——换成双线性之后
+            // 建句柄要 65 μs 而量测本身只要 6 μs，不复用的话 A2-T3 换缺省值等于把节拍拖慢一个数量级。
+            // translate_measure 的边界行为已由官方文档确认（translate_measure.html）：
+            //「若平移后的量测对象仍完整落在图像内就高效平移，**否则按建句柄时的参数在新参考点重新生成**」，
+            // 也就是说探出图边时它自己会退化成重建，不会抛异常，我们不需要为此另写分支。
+            const QString strInterpQ = m_params.interpolation();
+            const Hlong nImgW = img.Width(), nImgH = img.Height();
+            const bool bShapeSame = m_cache.bReady && m_cache.dPhi == dPhi && m_cache.dLen1 == dLen1 && m_cache.dLen2 == dLen2
+                                    && m_cache.nWidth == nImgW && m_cache.nHeight == nImgH && m_cache.strInterp == strInterpQ;
+            if (!bShapeSame) {
+                const std::string strInterp = strInterpQ.toStdString();
+                m_measure = HalconCpp::HMeasure(dRow, dCol, dPhi, dLen1, dLen2, nImgW, nImgH, strInterp.c_str());
+                m_cache.bReady = true;
+                m_cache.dPhi = dPhi; m_cache.dLen1 = dLen1; m_cache.dLen2 = dLen2;
+                m_cache.dRow = dRow; m_cache.dCol = dCol;
+                m_cache.nWidth = nImgW; m_cache.nHeight = nImgH;
+                m_cache.strInterp = strInterpQ;
+            } else if (m_cache.dRow != dRow || m_cache.dCol != dCol) {
+                m_measure.TranslateMeasure(dRow, dCol);
+                m_cache.dRow = dRow; m_cache.dCol = dCol;
+            }
+            // 20260912 ZJH A2-T2：下面沿用 measure 这个名字指向缓存的句柄，避免把同一段量测代码改两遍；
+            // HMeasure 是引用计数句柄，这里是**引用**不是拷贝像素，代价可忽略
+            const HalconCpp::HMeasure& measure = m_measure;
             const std::string strTransition = m_params.transition().toStdString();
             if (bPos) {
                 // 20260910 ZJH 单边找位：只有「一条边」，量的是它相对量测框中心的有符号位置。
@@ -172,6 +195,10 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;   // 20260903 ZJH 量不到是业务结果：ok=false、value=NaN、状态 Ok
     } catch (HalconCpp::HException& e) {
+        // 20260912 ZJH A2-T2：句柄状态不明就作废缓存，下一轮重建（与找圆/拟合直线 catch 里
+        // `m_bModelReady = false` 同一条纪律）。异常可能恰好发生在 translate_measure 改写句柄的中途，
+        // 继续拿它当"形状还是原来那个"来复用是不安全的
+        m_cache.bReady = false;
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }

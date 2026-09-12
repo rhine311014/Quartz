@@ -55,6 +55,17 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         dt.strTip = QStringLiteral("HALCON distance_threshold：RANSAC 判内点的最大距离"); v.push_back(dt);
         abi::ParamSpec rs = spec("randSeed", "随机种子", T::Expert, "量测", P::Int, 42); rs.varMin = 0; rs.varMax = 1000000;
         rs.strTip = QStringLiteral("HALCON rand_seed：RANSAC 随机种子，固定后同参数复算结果逐位一致；填 0 表示用当前时间做种，结果不可复现"); v.push_back(rs);
+        // 20260912 ZJH A2-T3：metrology 也补插值档位（HALCON 键名 measure_interpolation，已核实它在
+        // add_metrology_object_{circle,line}_measure 的 GenParamName 表内，文档说明「含义/用法/缺省同
+        // gen_measure_rectangle2 的 Interpolation 参数」）。缺省直接给 **bilinear**：量测扇区沿圆周/沿线
+        // 排布，几乎每一个取样点都落在像素之间，最近邻会把亚像素信息抹平。依据见 A2-T1 评测台实测
+        //（TestSubpixelAccuracy.cpp）：卡尺在旋转 ROI 下最近邻的偏差约为双线性的 23 倍，同一机理。
+        // 影响面：老配方没有这个键，加载后落到新缺省，读数会有微小但非零的变化——用户 09-12「全做」已批准
+        abi::ParamSpec ip = spec("interpolation", "插值", T::Expert, "量测", P::Enum, QStringLiteral("bilinear"));
+        ip.lstEnumText = {QStringLiteral("最近邻"), QStringLiteral("双线性"), QStringLiteral("双三次")};
+        ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
+        ip.strTip = QStringLiteral("HALCON measure_interpolation：量测扇区的取样点几乎都落在像素之间，最近邻会抹平亚像素信息；缺省双线性");
+        v.push_back(ip);
         return v;
     }();
     return s_vecSpecs;
@@ -88,6 +99,7 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dSigma = dSigma;
     m_dDistanceThreshold = c.value(QStringLiteral("distanceThreshold")).toDouble();
     m_nRandSeed = c.value(QStringLiteral("randSeed")).toInt();
+    m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();   // 20260912 ZJH A2-T3
     return true;
 }
 void FitLineParams::toJson(QJsonObject& o) const {
@@ -99,6 +111,7 @@ void FitLineParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("angleRef"), m_dAngleRef); o.insert(QStringLiteral("angleTol"), m_dAngleTol);
     // 20260910 ZJH 三个新键照常落盘；fromJson 走 ParamSet::validate，老配方缺这三个键时自动回落 specs() 缺省
     o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
+    o.insert(QStringLiteral("interpolation"), m_strInterpolation);   // 20260912 ZJH A2-T3 照常落盘；老配方缺键时 validate 填 specs() 缺省
 }
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

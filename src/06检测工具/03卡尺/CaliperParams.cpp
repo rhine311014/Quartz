@@ -42,11 +42,18 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         // 20260910 ZJH 「最强」HALCON 的 measure_pos Select 里没有这一档，实现里先用 all 取回全部边再按 |Amplitude| 挑
         es.strTip = QStringLiteral("measure_pos 的 Select；最强=幅值绝对值最大的那条边（并列取先出现的）");
         es.strDependKey = QStringLiteral("mode"); es.lstShowWhen = {QStringLiteral("pos")}; v.push_back(es);
-        abi::ParamSpec ip = spec("interpolation", "插值", T::Expert, "量测", P::Enum, QStringLiteral("nearest_neighbor"));
+        // 20260912 ZJH A2-T3：缺省由 nearest_neighbor 改成 **bilinear**（用户 09-12「全做」已批准这条行为变更）。
+        // 依据是 A2-T1 评测台的实测（TestSubpixelAccuracy.cpp，合成阶跃边 + 高斯 PSF 0.8 px，八个亚像素相位）：
+        // 量测框带 0.3 rad 旋转时，平均 |定位偏差| 最近邻 0.1199 px、双线性 0.0051 px、双三次 0.0079 px ——
+        // 最近邻差约 23 倍。而位置修正（基准系）几乎必然带旋转角，所以旧缺省意味着现场跑的一直是最差那一档。
+        // 耗时不再是换挡的阻力：A2-T2 把量测句柄改成缓存复用 + translate_measure 之后，双线性单次 7.9 μs，
+        // 比原先「每帧重建 + 最近邻」的 9.8 μs 还快（实测表见 CaliperTool.h）。
+        // 影响面：老配方**没有**存过这个键（实测 recipes/*.json 全无 interpolation），所以加载后一律落到新缺省，
+        // 测量读数会有微小但非零的变化，判定上下限可能需要重标——这一条记在验收记录里，不是静默变更。
+        abi::ParamSpec ip = spec("interpolation", "插值", T::Expert, "量测", P::Enum, QStringLiteral("bilinear"));
         ip.lstEnumText = {QStringLiteral("最近邻"), QStringLiteral("双线性"), QStringLiteral("双三次")};
         ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
-        // 20260910 ZJH 量测框带旋转角时取样点落在像素之间，插值档位直接决定亚像素精度与耗时；缺省留最近邻＝老行为
-        ip.strTip = QStringLiteral("gen_measure_rectangle2 的 Interpolation：框带角度时双线性/双三次更准，也更慢"); v.push_back(ip);
+        ip.strTip = QStringLiteral("gen_measure_rectangle2 的 Interpolation：框带角度时最近邻会把亚像素信息抹平（实测偏差约为双线性的 23 倍），缺省双线性；最近邻只在明确不需要亚像素精度且要极致节拍时选"); v.push_back(ip);
         return v;
     }();
     return s_vecSpecs;
