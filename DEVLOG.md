@@ -2,6 +2,18 @@
 
 ## [2026-09-13]
 
+### 01:30 - A4-T2/T3 SIMD 三档运行时分发骨架与首个内核
+- **修改文件**: `src/00工程底座/simd/{CpuFeatures.h,CpuFeatures.cpp,Kernels.h,KernelImpl.inl,Dispatch.cpp,Kernels_sse2.cpp,Kernels_avx2.cpp,Kernels_avx512.cpp}`（新增）, `src/00工程底座/CMakeLists.txt`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestSimdDispatch.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 目标是「**同一个二进制在 i5 到 i9 全系都能跑**，快慢随机器而异，绝不因编译时选了较新指令集而在老机器上非法指令崩掉」。三档覆盖：SSE2（x86-64 基线，无条件可用）/ AVX2+FMA（2013 年 Haswell 起全部 i5/i7/i9，**现场主力档**）/ AVX-512（Xeon W、11 代、AMD Zen4 起；12–14 代消费级已在硅上禁用，命中率不高）。
+  结构：内核实现体只有一份（`KernelImpl.inl`），被三个 `.cpp` 各 include 一次编出三份机器码，运行时按表分发。**MSVC 的 `/arch` 是整个编译单元生效**，没有 GCC 那种按函数打 target 的办法——这是全部形状的由来。三条纪律写进 `Kernels.h` 顶部并在 CMake 注释里重复：`/arch` 只按文件加在两个内核单元上（`set_source_files_properties`），CPUID 探测与分发绑定**绝不带** `/arch`（否则"用来判断能不能用新指令的代码"自己先用上了新指令），新内核必须三档齐全。
+  探测同时查 CPUID **与 XGETBV/XCR0**：CPUID 只说 CPU 认不认得指令，XCR0 才说操作系统有没有接管 YMM/ZMM，漏检它是这类分发最常见的坑。AVX-512 要求 F/DQ/BW/VL 四子集齐全。环境变量 `QUARTZ_SIMD` 可**只向下**强制降档（A/B 基准、现场降级、逐档回归三种用途都不需要向上；允许向上等于发一张"在不支持的机器上执行非法指令"的许可证）。
+  首个内核选 `sumSqU8`（u8 缓冲的和与平方和）而非计划里写的合成图渲染，三个理由：真有用（均值/标准差是浓淡检测输出、大津法与差分比对的基础量，在 29 MP/150 MP 图上是实打实的每帧全图扫描）、**可逐位验证**（整数累加，加法可结合，三档必须完全相等而不是近似相等——浮点归约只能给容差，而容差判据挡不住少加一个元素这类真错）、形状典型。
+  源码放 `00工程底座/simd/` 但编进 `quartz_abi.dll`，与 Logger 等「进程唯一件」同一条理由：分发表与探测结果是进程唯一状态，留在静态库会让每个算子 DLL 各探测一次、各绑一张表，降档时还会出现"有的 DLL 降了有的没降"。
+  **本机实测**：探测档位 `avx2`（i9-12900HX 无 AVX-512，符合预期）；`QUARTZ_SIMD=sse2` 生效档位降到 `sse2`；无效值 `avx3` 被忽略、仍为 `avx2`。用例 102 断言全过，含空指针/零长度/4 路展开尾巴（0–3 余数）/全 255 上界/便捷入口与表一致。
+  闸门：全量 **292 passed / 0 failed**（5034 断言），零警告，无头 `pass=20 result=ok`
+- **关联功能**: A 系列切片 A4 地基与加速骨架
+
 ### 00:40 - A3 大图性能切片（T1 搜索区域 / T2 参数按需下发 / T3 热路径 reserve；T4 已撤销）
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatch{Tool,Params}.{h,cpp}`, `src/06检测工具/14一维码/BarCodeTool.{h,cpp}`, `src/06检测工具/15二维码/DataCodeTool.{h,cpp}`, `src/06检测工具/{04找圆,10斑点,12拟合直线,15二维码}/*Tool.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestShapeMatch.cpp`, `src/tests/TestPropertyModel.cpp`
 - **修改类型**: 新增/修改

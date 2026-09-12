@@ -17,7 +17,9 @@ add_library(quartz_foundation STATIC
     WorkerHost.h
     CrashGuard.h
 )
-target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# 20260913 ZJH A4-T2：simd/ 的头文件（CpuFeatures.h、Kernels.h）跟着底座走，源码编进 quartz_abi.dll
+# （理由同 Logger 等进程唯一件，见 ../01视觉内核/abi/CMakeLists.txt 的注释）。这里只加搜索路径
+target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/simd)
 target_link_libraries(quartz_foundation PUBLIC Qt6::Core)
 # 20260902 ZJH WorkerHost.h 的 Q_OBJECT 类 WorkerBase，真正的实现（WorkerHost.cpp）已迁去 ../01视觉内核/abi 编进 quartz_abi.dll；
 # 本目标不定义 QUARTZ_ABI_BUILD，WorkerBase 在这里是 dllimport。若仍对本头跑 AUTOMOC，moc 生成的

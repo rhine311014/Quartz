@@ -33,7 +33,28 @@ add_library(quartz_abi SHARED
     ${QZ_FOUNDATION_DIR}/Watchdog.cpp
     ${QZ_FOUNDATION_DIR}/CrashGuard.cpp
     ${QZ_FOUNDATION_DIR}/WorkerHost.cpp
+    # 20260913 ZJH A4-T2 SIMD 三档运行时分发。放进 abi.dll 而不是 quartz_foundation 静态库，
+    # 与上面几个"进程唯一件"同一条理由：分发表与档位探测结果都是**进程唯一状态**，留在静态库会让
+    # 每个算子 DLL 各探测一次、各绑一张表，`QUARTZ_SIMD` 降档时还会出现"有的 DLL 降了有的没降"。
+    # 五个文件的分工见 simd/Kernels.h 顶部；**/arch 只按文件加在下面两个内核单元上**，
+    # 其余（尤其是 CpuFeatures.cpp 与 Dispatch.cpp）绝不能带——那两处正是"用来判断能不能用新指令"的代码
+    ${QZ_FOUNDATION_DIR}/simd/CpuFeatures.h
+    ${QZ_FOUNDATION_DIR}/simd/CpuFeatures.cpp
+    ${QZ_FOUNDATION_DIR}/simd/Kernels.h
+    ${QZ_FOUNDATION_DIR}/simd/KernelImpl.inl
+    ${QZ_FOUNDATION_DIR}/simd/Dispatch.cpp
+    ${QZ_FOUNDATION_DIR}/simd/Kernels_sse2.cpp
+    ${QZ_FOUNDATION_DIR}/simd/Kernels_avx2.cpp
+    ${QZ_FOUNDATION_DIR}/simd/Kernels_avx512.cpp
 )
+# 20260913 ZJH A4-T2：/arch **按文件**加，不是按 target。MSVC 的 /arch 对整个编译单元生效——
+# 加在 target 上等于给每一个源文件都开，包括 CPUID 探测本身，那在不支持的机器上第一条指令就崩。
+# KernelImpl.inl 是被 include 的实现体、不是独立编译单元，所以不在这里列（它跟着 include 它的那个 .cpp 的档位走）。
+# 这两行是整套「一个二进制跑遍 i5–i9」机制里唯一允许出现 /arch 的地方，改动前请先读 simd/Kernels.h 顶部的三条纪律
+if(MSVC)
+    set_source_files_properties(${QZ_FOUNDATION_DIR}/simd/Kernels_avx2.cpp   PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    set_source_files_properties(${QZ_FOUNDATION_DIR}/simd/Kernels_avx512.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
+endif()
 # 20260902 ZJH QUARTZ_ABI_BUILD 只在编本 DLL 时定义：两个导出宏靠它切换 dllexport / dllimport
 target_compile_definitions(quartz_abi PRIVATE QUARTZ_ABI_BUILD)
 target_include_directories(quartz_abi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
