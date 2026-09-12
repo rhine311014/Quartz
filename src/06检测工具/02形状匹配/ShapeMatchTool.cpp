@@ -18,14 +18,12 @@
 #include <map>      // 20260909 ZJH U1-d 终审 C1：assetStem → 互斥量的登记表
 #include <memory>   // 20260909 ZJH U1-d 终审 C1：登记表存 shared_ptr<std::mutex>，取出后锁对象一定还活着
 #include <mutex>    // 20260909 ZJH U1-d 终审 C1：train()/loadModel() 按 assetStem 互斥读写三份模型资产
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr Herror kErrTimeout = 9400;   // 20260907 ZJH H_ERR_TIMEOUT（HErrorDef.h:2929）：查找超时按业务未找到处理
 constexpr Herror kErrClutterTooNear = 8515;   // 20260907 ZJH 裁定 T4-2：H_ERR_SM_CL_CONT（HErrorDef.h:2426）"Shape model contour too near to clutter region"
-abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
-    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
 // 20260907 ZJH 0 = auto 的整型参数：HALCON 这些参数既收整数也收字符串 'auto'，两种类型只能在 HTuple 这层合流
 HalconCpp::HTuple autoOr(int n) { return n > 0 ? HalconCpp::HTuple(static_cast<Hlong>(n)) : HalconCpp::HTuple("auto"); }
 void setParam(const HalconCpp::HShapeModel& model, const char* szName, const HalconCpp::HTuple& htValue) { model.SetGenericShapeModelParam(HalconCpp::HTuple(szName), htValue); }

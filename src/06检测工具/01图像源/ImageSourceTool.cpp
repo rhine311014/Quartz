@@ -6,12 +6,8 @@
 #include <QFileInfo>
 #include <QMetaType>
 #include <HalconCpp.h>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
-namespace {
-abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
-    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
-}
 QVector<abi::FieldDesc> ImageSourceTool::outputFields() const {
     return {field("image", "图像", QMetaType::UnknownType), field("width", "图宽", QMetaType::LongLong, "px"), field("height", "图高", QMetaType::LongLong, "px"),
             field("sourceFile", "来源文件", QMetaType::QString),   // 20260908 ZJH 文件/文件夹来源：本轮图的文件名（相机来源为空），追溯用

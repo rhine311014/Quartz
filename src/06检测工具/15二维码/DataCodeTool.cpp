@@ -6,11 +6,9 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
-abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
-    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
 // 20260905 ZJH FindDataCode2d 的 stop_after_result_num 搜索上限（评审 Minor：裸字面量改具名常量）：
 // find_data_code_2d.html 明确「不指定 stop_after_result_num 时找到第 1 个即停」，本任务要求的多码 texts 用例
 // 靠它才能读全图上的符号。这是搜索预算的上限，不是判定阈值——特意不跟 countMax 挂钩：countMax=1 时如果把它也
@@ -64,53 +62,11 @@ bool configureModel(const HalconCpp::HDataCode2D& model, const DataCodeParams& p
         && !sendParam(model, "deformation_tolerance", HalconCpp::HTuple(params.deformationTolerance().toStdString().c_str()), strCodeType, pErr)) return false;
     return true;
 }
-abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
-    abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
-    const double c = std::cos(dPhi), s = std::sin(dPhi);
-    // 20260905 ZJH 矩形四角（列=x 行=y）：长轴沿 phi，短轴垂直
-    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
-    it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by), QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
-    return it;
-}
-// 20260905 ZJH 出图预检：ROI 被基准系推出图外是正常业务情形（零件缺失、来料偏位），判业务 NG 而不是让 HALCON 抛异常记 Failed。
-// 判据只有「中心是否出图」，理由见 C3 定稿注释（矩形必含自身中心，中心在图内已蕴含 ROI 与图必有交集）
-bool centerOutsideImage(double dRow, double dCol, double dWidth, double dHeight) {
-    return dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth;
-}
-// 20260905 ZJH rect1 折成「中心 + 方向 + 两个半长」再过基准系（C4 placeRoi 的 else 分支，去掉了本任务用不到的
-// circle/rect2 分支，与一维码 BarCodeTool 同款）：基准系带旋转时轴对齐矩形会变成旋转矩形，
-// 按 r1c1r2c2 直接生成会画错方向
-struct PlacedRoi { double dRow = 0, dCol = 0, dPhi = 0, dLen1 = 0, dLen2 = 0; };
-PlacedRoi placeRoi(const DataCodeRoi& roi, const HalconCpp::HHomMat2D& hoBase) {
-    PlacedRoi p;
-    const double dRow0 = (roi.dR1 + roi.dR2) * 0.5, dCol0 = (roi.dC1 + roi.dC2) * 0.5;
-    // 20260905 ZJH gen_rectangle2 的 Length1 是沿 phi 的半长、Length2 是垂直方向半宽；phi=0 时 Length1 沿列（x）、
-    // Length2 沿行（y），列差配 Len1、行差配 Len2，别写反（与 C4 同一坑）
-    p.dLen1 = std::abs(roi.dC2 - roi.dC1) * 0.5;
-    p.dLen2 = std::abs(roi.dR2 - roi.dR1) * 0.5;
-    // 20260909 ZJH T2 P1：ROI 中心过基准系统一走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓
-    // 用的 AffineTransContourXld 同口径；旧代码这里用 AffineTransPoint2d，基准系一带旋转就差整 1 px。
-    // 口径判定与 HALCON 两个重载的形态说明见 abi/BaseTransform.h 与 src/tests/TestBaseTransform.cpp
-    const abi::BasePoint ptBase = abi::transformBasePoint(hoBase, dRow0, dCol0);
-    p.dRow = ptBase.dRow;
-    p.dCol = ptBase.dCol;
-    // 20260912 ZJH A1-T4：ROI 的两个半长也要跟着基准系的**尺度**走。此前只有中心过了基准系
-    // （transformBasePoint 套的是整个矩阵、含尺度，所以中心一直是对的）、方向角加了基准系旋转，
-    // 半长原样不动——基准系一旦带尺度（形状匹配 scaleMode=iso/aniso 时 hom_mat_2d 里就有），
-    // 零件大了一圈而 ROI 还是原来那么大，会把零件边缘切在框外。本 ROI 是 rect1（参考图坐标里方向角为 0），
-    // 所以按 phi=0 查两个方向的缩放：dAlongLen1 沿列、dAlongLen2 沿行，与上面「列差配 Len1、行差配 Len2」
-    // 的折算约定一致。刚体基准系下两个倍数恒为 1，既有方案一个数都不变
-    const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(hoBase, 0.0);
-    p.dLen1 *= scBase.dAlongLen1;
-    p.dLen2 *= scBase.dAlongLen2;
-    p.dPhi = abi::rotationOfBase(hoBase);
-    return p;
-}
-HalconCpp::HRegion roiRegion(const PlacedRoi& p) {
-    HalconCpp::HRegion reg;
-    reg.GenRectangle2(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2);
-    return reg;
-}
+// 20260913 ZJH A4-T1：几何与口径搬进 00公共/ToolHelpers.h（仅轴对齐矩形一种来源）。
+// 这里只留一个别名与一层薄包装：调用点（run() 里的 placeRoi(...)）一个字不用改，
+// 而「ROI 怎么过基准系」从此只有一处实现——A1-T4 给半长补尺度那种改动不会再漏文件
+using PlacedRoi = PlacedRect;
+inline PlacedRoi placeRoi(const DataCodeRoi& roi, const HalconCpp::HHomMat2D& hoBase) { return placeRect1Roi(roi, hoBase); }
 }
 QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
     return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),

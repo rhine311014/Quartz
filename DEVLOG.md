@@ -2,6 +2,16 @@
 
 ## [2026-09-13]
 
+### 02:05 - A4-T1 抽公共辅助头 ToolHelpers.h（= 总体计划 M0-T4）
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`（新增）, `cmake/QuartzToolPlugin.cmake`, 11 个 `*Tool.cpp` + 10 个 `*Params.cpp`
+- **修改类型**: 新增/重构
+- **修改内容**: 先用脚本剥掉注释、按函数体哈希比对，量化重复程度：`field` 11 处同一写法（判定算子那份签名不同，留在原地）、`spec` **10 处全同**、`rectOverlay` **7 处全同**、`centerOutsideImage` **6 处全同**、`roiRegion` 5 处两种、rect1 版 `placeRoi` 3 处仅 ROI 结构体名不同。据此抽 header-only 的 `ToolHelpers.h`（全 `inline`、**不进导出表、不改 ABI**，与 abi 的 `BaseTransform.h` 同样定位）：六个助手 + `PlacedShape`/`PlacedRect` 两个结果结构 + `placeShapeRoi`/`placeRect1Roi` 两个模板（模板而非具体类型，因为斑点与浓淡各自定义了同构不同名的 `ShapeRoi`，一维码/二维码/OCR 的三个 rect1 结构同理）。各算子只留 `using PlacedRoi = …` 别名与一层薄包装，**调用点一个字不用改**。
+  只收「多处逐字相同」的部分：卡尺独有的 `rectOutsideImage`、拟合直线独有的 `placeLine` 留在原地——把只用一次的东西搬进公共头只会让人多跳一次文件。搜索路径加在 `quartz_add_tool_plugin` 函数里而不是逐个子目录，新算子自动就有。
+  顺带收口 **Ruling 7b**：卡尺 `rectOutsideImage` 里中心检查之后那段四角包围盒相交是**可证明的死代码**（中心检查放行后 `dRow ∈ [0,H)`，于是 `dR2 ≥ 0` 恒真、`dR1 < H` 恒真，四个比较全假；矩形必然包含自己的中心，「框整个飞走但中心还在图内」不存在）。拟合直线/斑点/浓淡三处早已只留中心检查并写明推导，卡尺是最后一处。
+  真正的收益不是少几行，而是「改一处忘改另外几处」这条风险：A1-T4 给 ROI 半长补基准系尺度那一轮要同时改八个文件，漏一个就是只在带尺度定位时才现形的静默错值；现在几何与口径只有一处实现。
+  实测 **21 个文件净减 353 行**（54 增 / 407 删）。闸门：全量 **292 passed / 0 failed**（5034 断言，与重构前**逐条相同**），零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` 且 0 条 `[ERROR]`
+- **关联功能**: A 系列切片 A4 地基 / 总体计划 M0-T4
+
 ### 01:30 - A4-T2/T3 SIMD 三档运行时分发骨架与首个内核
 - **修改文件**: `src/00工程底座/simd/{CpuFeatures.h,CpuFeatures.cpp,Kernels.h,KernelImpl.inl,Dispatch.cpp,Kernels_sse2.cpp,Kernels_avx2.cpp,Kernels_avx512.cpp}`（新增）, `src/00工程底座/CMakeLists.txt`, `src/01视觉内核/abi/CMakeLists.txt`, `src/tests/TestSimdDispatch.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

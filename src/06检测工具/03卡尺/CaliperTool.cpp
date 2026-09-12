@@ -7,34 +7,18 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
-abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
-    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
-abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
-    abi::OverlayItem it; it.kind = abi::OverlayKind::Rect; it.color = abi::OverlayColor::Info;
-    const double c = std::cos(dPhi), s = std::sin(dPhi);
-    // 20260903 ZJH 矩形四角（列=x 行=y）：长轴沿 phi，短轴垂直
-    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
-    it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by), QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
-    return it;
-}
-// 20260904 ZJH 终审 I2：量测框被基准系推出图外时，是否该判「业务 NG」而不是交给 HALCON 抛异常。
+// 20260904 ZJH 终审 I2：量测框被基准系推出图外时，判「业务 NG」而不是交给 HALCON 抛异常。
 // 终审实测（HALCON 26.05，200×200 图）：矩形中心在图内、哪怕框已经探出图边，measure_pairs 都正常返回 0 对边；
 // 中心一旦落到图外（如 (100,400)、(-500,-500)）就抛 #3022 "Wrong size of filter for Gauss"。
-// 所以判据是「四角包围盒与图像完全不相交」**或**「中心已经出图」——两条都是确定性的整数/浮点比较，不靠异常：
-// 前者盖住「框整个飞走」，后者盖住「框还压着图边但中心出去了」这个 HALCON 真正会抛的形状。
-// 二者都不成立时才交给 HALCON，外层 try/catch 仍留着当最后一道网（真出别的异常还是记 Failed）
-bool rectOutsideImage(double dRow, double dCol, double dPhi, double dLen1, double dLen2, double dWidth, double dHeight) {
-    if (dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth) return true;   // 中心出图：HALCON 必抛
-    const double c = std::cos(dPhi), s = std::sin(dPhi);
-    // 20260904 ZJH 四角与 rectOverlay 同一套几何（长轴沿 phi、短轴垂直），保证「拦下来的框」与「画出来的框」是同一个
-    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
-    const double dR1 = dRow - std::abs(ay) - std::abs(by), dR2 = dRow + std::abs(ay) + std::abs(by);
-    const double dC1 = dCol - std::abs(ax) - std::abs(bx), dC2 = dCol + std::abs(ax) + std::abs(bx);
-    return dR2 < 0.0 || dR1 >= dHeight || dC2 < 0.0 || dC1 >= dWidth;   // 包围盒与 [0,H)×[0,W) 无交集
-}
+// 所以判据只要「中心是否出图」这一条，交给公共助手 abi 侧的 centerOutsideImage。
+// 20260913 ZJH A4-T1（Ruling 7b 收口）：这里原先在中心检查之后还算了一遍四角包围盒与 [0,H)×[0,W) 的相交，
+// 注释说它「盖住框整个飞走」——那段是**死代码**，可以直接证明：中心检查放行后 dRow ∈ [0,H)，于是
+// dR2 = dRow+|ay|+|by| ≥ dRow ≥ 0 恒真（`dR2 < 0` 恒假）、dR1 = dRow−|ay|−|by| ≤ dRow < H 恒真
+// （`dR1 >= H` 恒假），列同理，四个比较全假。「框整个飞走但中心还在图内」这种情形不存在
+// （矩形必然包含自己的中心）。拟合直线/斑点/浓淡三处早就只留中心检查并写明了这条推导，卡尺这份是最后一处。
 abi::OverlayItem edgeOverlay(double dRow, double dCol, double dPhi, double dLen2, abi::OverlayColor color) {
     abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline; it.color = color;
     const double bx = dLen2 * std::sin(dPhi), by = dLen2 * std::cos(dPhi);
@@ -97,7 +81,7 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         // 现场看到的是一串英文错误码而不是「框超出图像」，S1-b 的 RailBar 会画成故障色而不是 NG 色，notOk 统计也串味。
         // 预检不成立时按业务 NG 走：value=NaN、ok=false、状态 Ok，并**照常画出量测框**——现场一眼看得见框飞哪去了
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
-        const bool bOutside = rectOutsideImage(dRow, dCol, dPhi, dLen1, dLen2, dWidth, dHeight);
+        const bool bOutside = centerOutsideImage(dRow, dCol, dWidth, dHeight);
         QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, dLen1, dLen2)};
         // 20260910 ZJH r1/c1/a1 两个模式共用（单边＝那条边，边对＝第一条边）；r2/c2/a2/intra/inter 只有边对模式写，
         // posDist 是 measure_pos 的 Distance 出参（相邻边间距），本算子不用它，但 HALCON 要求给个接收处

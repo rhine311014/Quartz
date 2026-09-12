@@ -1,11 +1,7 @@
 #include "DataCodeParams.h"
 #include <QVariantMap>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
-namespace {
-abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
-    abi::ParamSpec s; s.strKey = QLatin1String(szKey); s.strLabel = QString::fromUtf8(szLabel); s.tier = tier; s.strGroup = QString::fromUtf8(szGroup); s.type = type; s.varDefault = varDefault; return s;
-}
-}
 const QVector<abi::ParamSpec>& DataCodeParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
         using T = abi::ParamTier; using P = abi::ParamType;

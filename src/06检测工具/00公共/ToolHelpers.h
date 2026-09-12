@@ -1,0 +1,173 @@
+#pragma once
+// 20260913 ZJH A4-T1（= 总体计划 M0-T4）：算子共用的小助手。
+//
+// 起因：这几个函数此前在各算子 .cpp 的匿名命名空间里**逐字重复**——`spec` 10 份、`field` 11 份、
+// `rectOverlay` 7 份、`centerOutsideImage` 6 份、`roiRegion` 5 份、rect1 版 `placeRoi` 3 份
+//（用脚本剥掉注释后按函数体哈希比对，除 ROI 结构体名外逐字相同）。重复本身不算错，真正的代价是
+// 「改一处忘改另外几处」：A1-T4 给 ROI 半长补基准系尺度那一轮就要同时改八个文件，一份漏掉就是
+// 一个只在带尺度定位时才现形的静默错值。
+//
+// 三条边界，决定了本文件**不是**什么：
+//   · header-only、全部 `inline`，**不进任何导出表**，不改 ABI（`kAbiVersion` 不动）。每个算子 DLL
+//     各自内联一份，与 abi 的 `BaseTransform.h` 同样的定位；
+//   · 只收「多处逐字相同」的部分。各算子独有的（卡尺的 `rectOutsideImage`、拟合直线的 `placeLine`）
+//     一律留在原地——把只用一次的东西搬进公共头，只会让读的人多跳一次文件；
+//   · 几何约定在这里**定死一次**：rect2 的 Length1 沿 phi、Length2 垂直；rect1 折成 rect2 时
+//     「列差配 Len1、行差配 Len2」。这条以前在七个文件里各写一遍注释，现在只写这一遍。
+#include "BaseTransform.h"
+#include "FieldDesc.h"
+#include "Overlay.h"
+#include "ParamSpec.h"
+#include <QLatin1String>
+#include <QPointF>
+#include <QString>
+#include <QVariant>
+#include <cmath>
+#include <HalconCpp.h>
+
+namespace quartz::tools {
+
+// 20260913 ZJH 结果字段描述子的构造糖。11 个算子逐字相同（判定算子那份签名少一个单位参数、
+// 调用点按位置传 bMulti，形状不同，留在它自己文件里不动）
+inline abi::FieldDesc field(const char* szName, const char* szDisplay, int nType,
+                            const char* szUnit = "", bool bMulti = false) {
+    abi::FieldDesc f;
+    f.strName = QLatin1String(szName);
+    f.strDisplay = QString::fromUtf8(szDisplay);
+    f.nType = nType;
+    f.strUnit = QLatin1String(szUnit);
+    f.bMultiRow = bMulti;
+    return f;
+}
+
+// 20260913 ZJH 参数规格的构造糖。10 个 *Params.cpp 逐字相同。
+// 只填最常用的六项，其余（varMin/varMax/lstEnumText/strTip/strDependKey…）由调用方按需再赋，
+// 这与原先各文件里的用法完全一致——刻意不做成「一口气填满」的大参数表，那种签名没人记得住
+inline abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier,
+                           const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
+    abi::ParamSpec s;
+    s.strKey = QLatin1String(szKey);
+    s.strLabel = QString::fromUtf8(szLabel);
+    s.tier = tier;
+    s.strGroup = QString::fromUtf8(szGroup);
+    s.type = type;
+    s.varDefault = varDefault;
+    return s;
+}
+
+// 20260913 ZJH 旋转矩形的四角叠加（列=x 行=y）。**几何约定的唯一出处**：长轴沿 phi、短轴垂直。
+// 七个算子逐字相同。顺序是左上→右上→右下→左下，与 OverlayKind::Rect 的约定一致
+inline abi::OverlayItem rectOverlay(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
+    abi::OverlayItem it;
+    it.kind = abi::OverlayKind::Rect;
+    it.color = abi::OverlayColor::Info;
+    const double c = std::cos(dPhi), s = std::sin(dPhi);
+    const double ax = dLen1 * c, ay = -dLen1 * s, bx = dLen2 * s, by = dLen2 * c;
+    it.pts = {QPointF(dCol - ax - bx, dRow - ay - by), QPointF(dCol + ax - bx, dRow + ay - by),
+              QPointF(dCol + ax + bx, dRow + ay + by), QPointF(dCol - ax + bx, dRow - ay + by)};
+    return it;
+}
+
+// 20260913 ZJH 出图预检：ROI 被基准系推出图外是**正常业务情形**（零件缺失、来料偏位、定位到别处），
+// 应判业务 NG 而不是让 HALCON 抛异常记 Failed——现场看不懂错误码，运行画面会画成故障色而非 NG 色，
+// notOk 统计也串味。判据只有「中心是否出图」这一条就够：矩形与圆都必然包含自己的中心，
+// 所以「中心在图内」已经蕴含「ROI 与图必有交集」。六个算子逐字相同。
+// （卡尺那份在中心检查之后还算了一遍四角包围盒，那段是死代码——中心检查放行后 dRow∈[0,H)，
+//   dR2≥0 与 dR1<H 恒成立，四个比较全假。它留在卡尺自己文件里，见那里的说明）
+inline bool centerOutsideImage(double dRow, double dCol, double dWidth, double dHeight) {
+    return dRow < 0.0 || dRow >= dHeight || dCol < 0.0 || dCol >= dWidth;
+}
+
+// 20260913 ZJH 过完基准系之后的 ROI 几何。两个形态：
+//   · PlacedShape —— 三形状（rect1 / rect2 / circle）归一后的结果，斑点与浓淡检测用；
+//   · PlacedRect  —— 只有轴对齐矩形一种来源的结果，一维码 / 二维码 / OCR 用。
+// 不合并成一个：后三者根本没有圆这条路，给它们一个永远为假的 bCircle 只会让读的人去找「圆在哪」
+struct PlacedShape {
+    bool   bCircle = false;
+    double dRow = 0, dCol = 0, dPhi = 0, dLen1 = 0, dLen2 = 0, dRadius = 0;
+};
+struct PlacedRect {
+    double dRow = 0, dCol = 0, dPhi = 0, dLen1 = 0, dLen2 = 0;
+};
+
+inline HalconCpp::HRegion roiRegion(const PlacedShape& p) {
+    // 20260913 ZJH 签名先查 HRegion.h：GenRectangle2 / GenCircle 是**原地改写自身**的成员函数，
+    // 不是返回新对象的工厂（TestFindCircle.cpp 里 `HRegion disc; disc.GenCircle(...)` 是成例）
+    HalconCpp::HRegion reg;
+    if (p.bCircle) reg.GenCircle(p.dRow, p.dCol, p.dRadius);
+    else           reg.GenRectangle2(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2);
+    return reg;
+}
+inline HalconCpp::HRegion roiRegion(const PlacedRect& p) {
+    HalconCpp::HRegion reg;
+    reg.GenRectangle2(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2);
+    return reg;
+}
+
+// 20260913 ZJH 三形状 ROI 过基准系。模板而不是具体类型：斑点与浓淡各自在自己的 Params.h 里
+// 定义了同构的 ShapeRoi（strShape / dR1 dC1 dR2 dC2 / dRow2 dCol2 dPhi dLen1 dLen2 / dRowC dColC dRadius），
+// 两个结构体不同名却同形，模板刚好覆盖，不必为了抽公共而把它们也合并（那会动到参数解析）。
+//
+// 三件事在这里一次做完，顺序有意义：
+//   ① rect1 折成 rect2（phi=0）——基准系带旋转时轴对齐矩形会变成旋转矩形，按 r1c1r2c2 直接生成
+//      会得到一个方向错误的框，现场表现是「ROI 不跟着零件转」；
+//   ② 中心过基准系走**像素口径**（abi::transformBasePoint），与形状匹配叠加轮廓用的
+//      AffineTransContourXld 同口径；用 AffineTransPoint2d 的话基准系一带旋转就差整 1 px；
+//   ③ 半长/半径跟着基准系的**尺度**走（A1-T4）。圆在各向异性下的像是椭圆、半径没有唯一的像，
+//      取 sqrt(|det M|) 的等效半径，边界见 BaseTransform.h
+template <class RoiT>
+inline PlacedShape placeShapeRoi(const RoiT& roi, const HalconCpp::HHomMat2D& hoBase) {
+    PlacedShape p;
+    double dRow0 = 0, dCol0 = 0;
+    if (roi.strShape == QLatin1String("circle")) {
+        p.bCircle = true;
+        dRow0 = roi.dRowC; dCol0 = roi.dColC;
+        p.dRadius = roi.dRadius;
+        p.dLen1 = p.dLen2 = roi.dRadius;   // 出图预检按外接正方形算，够用且偏保守
+    } else if (roi.strShape == QLatin1String("rect2")) {
+        dRow0 = roi.dRow2; dCol0 = roi.dCol2;
+        p.dPhi = roi.dPhi; p.dLen1 = roi.dLen1; p.dLen2 = roi.dLen2;
+    } else {
+        dRow0 = (roi.dR1 + roi.dR2) * 0.5; dCol0 = (roi.dC1 + roi.dC2) * 0.5;
+        p.dPhi = 0.0;
+        // 几何约定（与 rectOverlay 同一套）：phi=0 时 Length1 沿列（x）、Length2 沿行（y），
+        // 所以列差配 Len1、行差配 Len2，别写反
+        p.dLen1 = std::abs(roi.dC2 - roi.dC1) * 0.5;
+        p.dLen2 = std::abs(roi.dR2 - roi.dR1) * 0.5;
+    }
+    if (p.bCircle) {
+        const double dRadiusScale = abi::radiusScaleOfBase(hoBase);
+        p.dRadius *= dRadiusScale;
+        p.dLen1 *= dRadiusScale; p.dLen2 *= dRadiusScale;
+    } else {
+        const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(hoBase, p.dPhi);
+        p.dLen1 *= scBase.dAlongLen1;
+        p.dLen2 *= scBase.dAlongLen2;
+    }
+    const abi::BasePoint ptBase = abi::transformBasePoint(hoBase, dRow0, dCol0);
+    p.dRow = ptBase.dRow;
+    p.dCol = ptBase.dCol;
+    p.dPhi += abi::rotationOfBase(hoBase);
+    return p;
+}
+
+// 20260913 ZJH 只有轴对齐矩形一种来源的 ROI 过基准系（一维码 / 二维码 / OCR）。三处此前逐字相同，
+// 差别仅在 ROI 结构体名（BarCodeRoi / DataCodeRoi / OcrRoi，都只有 dR1 dC1 dR2 dC2），故用模板。
+// 折算与口径的理由同上面的 placeShapeRoi，不再重复
+template <class RoiT>
+inline PlacedRect placeRect1Roi(const RoiT& roi, const HalconCpp::HHomMat2D& hoBase) {
+    PlacedRect p;
+    const double dRow0 = (roi.dR1 + roi.dR2) * 0.5, dCol0 = (roi.dC1 + roi.dC2) * 0.5;
+    p.dLen1 = std::abs(roi.dC2 - roi.dC1) * 0.5;
+    p.dLen2 = std::abs(roi.dR2 - roi.dR1) * 0.5;
+    const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(hoBase, 0.0);
+    p.dLen1 *= scBase.dAlongLen1;
+    p.dLen2 *= scBase.dAlongLen2;
+    const abi::BasePoint ptBase = abi::transformBasePoint(hoBase, dRow0, dCol0);
+    p.dRow = ptBase.dRow;
+    p.dCol = ptBase.dCol;
+    p.dPhi = abi::rotationOfBase(hoBase);
+    return p;
+}
+
+}   // namespace quartz::tools

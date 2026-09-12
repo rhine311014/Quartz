@@ -1,13 +1,9 @@
 #include "ShapeMatchParams.h"
 #include <QVariantMap>
 #include <QtGlobal>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
-abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, abi::ParamType type, const QVariant& varDefault) {
-    abi::ParamSpec s;
-    s.strKey = QLatin1String(szKey); s.strLabel = QString::fromUtf8(szLabel); s.tier = tier; s.strGroup = QString::fromUtf8(szGroup); s.type = type; s.varDefault = varDefault;
-    return s;
-}
 abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, double dDef, double dMin, double dMax, const char* szTip = "") {
     abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef); s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip); return s;
 }

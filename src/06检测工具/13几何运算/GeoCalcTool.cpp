@@ -5,11 +5,9 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
-abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, const char* szUnit = "", bool bMulti = false) {
-    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.strUnit = QLatin1String(szUnit); f.bMultiRow = bMulti; return f;
-}
 // 20260905 ZJH 一个几何元素的统一表示：点只用 dRow/dCol；圆多一个 dRadius；线用四个端点坐标。
 // 三种形态塞一个结构而不是继承体系——这是纯数据，虚函数只会让调用点变复杂
 struct GeoElem {
