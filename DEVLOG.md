@@ -2,6 +2,18 @@
 
 ## [2026-09-12]
 
+### 22:52 - A1-T3 OCR 字符宽高校验与字体句柄释放
+- **修改文件**: `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrTool.cpp`, `src/tests/TestOcr.cpp`
+- **修改类型**: 修改
+- **修改内容**: ① 字符宽/高上下限倒置（min > max）缺跨键校验。RED 实测（HALCON 26.05）比预估更严重：`select_shape` 在区间为空时**直接抛异常**而不是筛出 0 个，整个节点记 Failed（故障色），现场会去查相机和光源而查不到这一行参数上——与 `BlobParams` 记录的 `select_shape` 行为一致。按同一条纪律在写成员**之前**拒绝，报文点名两个具体数值。② `.omc`(MLP) / `.occ`(CNN) 两族分类器各有一个成员句柄，原实现切字体时只给新族赋值，旧族一直挂着（CNN 字体几十到上百 MB），改为读新族前先把另一族赋默认构造句柄释放。新增用例 `OCR A1:`（倒置拒绝 + 拒绝等于一个字没改 + 两族来回切三轮），RED 4 条断言失败，修后 3/3 通过
+- **关联功能**: A 系列切片 A1 正确性收口 / OCR 算子
+
+### 22:45 - A1-T2 一维码参数下发口径
+- **修改文件**: `src/06检测工具/14一维码/BarCodeTool.cpp`, `src/tests/TestBarCode.cpp`
+- **修改类型**: 修改
+- **修改内容**: 两条缺陷都只在**同一个模型句柄被连续复用**时现形。① `stopAfterResultNum` 从 N 改回 0（不限）时原实现不下发，模型永久停在 N，现场表现「关掉提前停止后能读到的码数一直少一个，重启才恢复」。官方文档 `set_bar_code_param.html` 原文确认 0 就是 HALCON 自己的「解全部」取值，与本项目哨兵同义，改为无条件下发。② `element_size_min/max` 分两次调用，同一文档 Attention 段要求「Both parameters should be set in the same call」；把区间整体上移（缺省 [1.5,8] → [10,20]，这一对本身合法）时中间一瞬是 min>max，HALCON 抛异常记 Failed——参数层的 min≤max 校验比的是「新的一对」，挡不住「新 min 对旧 max」。改用 `SetBarCodeParam(HTuple,HTuple)` 名值对重载（HBarCode.h:235）。新增用例 `一维码 A1:`，RED 实测两条各失败一次（count 停在 1、run 返回 Failed），修后 3/3 通过
+- **关联功能**: A 系列切片 A1 正确性收口 / 一维码算子
+
 ### 22:34 - A1-T1 图像源来源切换崩溃
 - **修改文件**: `src/06检测工具/01图像源/ImageSourceTool.h`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/tests/TestImageSource.cpp`
 - **修改类型**: 修改

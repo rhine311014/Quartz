@@ -107,8 +107,20 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 // 20260905 ZJH 修复轮 1（Ruling 34 Minor）：裸文件名直接命中（实测确认），删掉 HALCONROOT/ocr/<name>
                 // 绝对路径退路——若裸名找不到，HALCON 内部同样要靠 HALCONROOT 环境变量定位该目录，退路会同样失败，
                 // 是一条零覆盖的死代码分支
-                if (bCnn) m_cnn = HalconCpp::HOCRCnn(strFontStd.c_str());
-                else      m_mlp = HalconCpp::HOCRMlp(strFontStd.c_str());
+                // 20260912 ZJH A1-T3：读进新族的同时**释放另一族**那个句柄。两族各有一个成员（m_mlp / m_cnn），
+                // 原实现只给新族赋值，切过来之后旧族的分类器一直挂着——CNN 字体（.occ）动辄几十到上百 MB，
+                // 现场在几个字体间来回试的时候两份同时驻留，白占内存到进程结束。赋一个默认构造的句柄
+                // （HOCRMlp.h:22 / HOCRCnn.h:22 都有 `HOCRMlp():HHandle() {}` 形式的默认构造）即可让引用计数
+                // 归零、HALCON 侧释放。顺序上先释放旧族再读新族：两者是不同的成员，互不影响，而万一读新字体
+                // 抛异常（字体文件缺失/损坏），旧族那份**本来也已经不该再用了**（m_bFontReady 在异常路径不会
+                // 被置真，下一轮还会重读），先释放不会留下"以为还能用"的错觉
+                if (bCnn) {
+                    m_mlp = HalconCpp::HOCRMlp();
+                    m_cnn = HalconCpp::HOCRCnn(strFontStd.c_str());
+                } else {
+                    m_cnn = HalconCpp::HOCRCnn();
+                    m_mlp = HalconCpp::HOCRMlp(strFontStd.c_str());
+                }
                 m_strLoadedFont = strFont;
                 m_bFontReady = true;
             }

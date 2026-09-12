@@ -299,3 +299,67 @@ TEST_CASE("一维码 P1: 多码制清单、types 输出、未知码制拒绝、s
     CHECK(oOldSaved.value("stopAfterResultNum").toInt() == 0);
     CHECK(oOldSaved.value("codeTypes").toString().isEmpty());
 }
+// 20260912 ZJH A1-T2：两条下发口径的缺陷，都只在**同一个模型句柄被连续复用**时才现形——句柄缓存在成员里
+// 不重建（BarCodeTool.cpp 的 m_bModelReady），参数每轮往同一个句柄上写，于是「这一轮没写的键」保持上一轮的值。
+//   ① stopAfterResultNum 从 N 改回 0（本项目的「不限」哨兵）时原实现**不下发**，模型永久停在 N。
+//      官方文档 set_bar_code_param.html 原文：「Number of successfully decoded bar codes after which the
+//      decoding will stop. If this parameter is not set (has a value of 0), all bar code candidates are
+//      decoded.」——0 本来就是 HALCON 自己的「解全部」取值，与本项目哨兵**恰好同义**，无条件下发即可，
+//      不存在「猜字面 0 在 HALCON 内部如何解释」的问题（原注释当时的顾虑）。
+//   ② element_size_min / element_size_max 分两次调用下发。同一文档的 Attention 段原文：「the consistency
+//      of the parameters 'element_size_min' and 'element_size_max' is verified. Both parameters should be
+//      set in the same call.」把新的 min 单独写进一个 max 还停在旧值的模型里，中间那一瞬是 min > max 的
+//      非法组合。参数层的 min≤max 跨键校验（本文件上一条用例已覆盖）挡不住它——那校验比的是**新的一对**，
+//      而这里撞的是「新 min 对旧 max」。
+// 判据都走可观测的解码行为，不去断言 HALCON 内部状态
+TEST_CASE("一维码 A1: stopAfterResultNum 改回不限要生效、element_size 两键同一次下发") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/barcode/code128/code12801.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBarCode(registry);
+    REQUIRE(pTool);
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    const HImage tiled = makeTwoUpTiled(img);   // 上下两个 Code 128，共 2 个可解码符号
+    ResultTable table;
+    table.setImage("图像源", "image", tiled);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "读码";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(tiled.Height() - 1)}, {"c2", static_cast<double>(tiled.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Code 128"));
+    ps.set("countMin", 0.0); ps.set("countMax", 1e9);
+    QString strErr;
+
+    // ---- ① 不限 → 限 1 → 再改回不限 ----
+    // 先在「不限」下确认这张图确实有两个码（基准读数，后面两步都拿它比）
+    ps.set("stopAfterResultNum", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+    // 限 1：只解出一个（这一步原实现就是对的，它会下发）
+    ps.set("stopAfterResultNum", 1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(1.0));
+    // 改回不限：**必须**重新解出两个。原实现在这里不下发任何值，同一个模型句柄仍停在 1，
+    // 现场表现是「把提前停止关掉了，可读到的码数一直少一个，重启软件才恢复」
+    ps.set("stopAfterResultNum", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+
+    // ---- ② 新 min 高过旧 max ----
+    // 当前模型里的一对是缺省 [1.5, 8.0]。整体上移到 [10, 20]：**这一对本身完全合法**（min ≤ max），
+    // 参数层不会拒绝；分两次下发时先写进去的 min=10 会与还停在 8.0 的旧 max 组成非法组合。
+    // 判据取「节点不因此变成 Failed（故障色）」——参数合法就不该出现设备故障，读不到码是业务结果
+    ps.set("elementSizeMin", 10.0);
+    ps.set("elementSizeMax", 20.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    // 再整体移回来，确认句柄没被这一轮搞坏：回到缺省区间应当又能读出两个码
+    ps.set("elementSizeMin", 1.5);
+    ps.set("elementSizeMax", 8.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+}

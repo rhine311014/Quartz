@@ -90,6 +90,27 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
 bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260912 ZJH A1-T3 跨键校验：字符宽/高的上下限倒置（min > max）必须在写任何成员**之前**拒绝
+    //（「拒绝 = 一个字都没改」，与 CaliperParams/BlobParams/BarCodeParams 三处同一条纪律，源头是
+    // ParamSet::validate 终审 I4）。为什么必须拦：这两对值直接喂给 OcrTool 里的
+    // `select_shape(htFeatures, "and", htMin, htMax)`，区间为空时 HALCON **不是**筛出 0 个字符，而是
+    // 直接抛异常 —— RED 实测 run() 返回 Failed，界面上是故障色，现场会去查相机和光源，查半天查不到
+    // 「字符最大宽填得比最小宽还小」这一行参数上（与 BlobParams::fromSet 校验 2 记录的 select_shape
+    // 行为完全一致）。报文点名两个具体数值，让人当场就能改回来
+    const double dCharWidthMin = c.value(QStringLiteral("charWidthMin")).toDouble();
+    const double dCharWidthMax = c.value(QStringLiteral("charWidthMax")).toDouble();
+    if (dCharWidthMin > dCharWidthMax) {
+        if (pErr) *pErr = QStringLiteral("字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错")
+                              .arg(dCharWidthMin, 0, 'f', 0).arg(dCharWidthMax, 0, 'f', 0);
+        return false;
+    }
+    const double dCharHeightMin = c.value(QStringLiteral("charHeightMin")).toDouble();
+    const double dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
+    if (dCharHeightMin > dCharHeightMax) {
+        if (pErr) *pErr = QStringLiteral("字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错")
+                              .arg(dCharHeightMin, 0, 'f', 0).arg(dCharHeightMax, 0, 'f', 0);
+        return false;
+    }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     const QVariantMap roi = c.value(QStringLiteral("roi")).toMap();
     m_roi.dR1 = roi.value(QStringLiteral("r1")).toDouble(); m_roi.dC1 = roi.value(QStringLiteral("c1")).toDouble();
@@ -97,10 +118,11 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strFont = c.value(QStringLiteral("font")).toString();
     m_strPolarity = c.value(QStringLiteral("polarity")).toString();
     m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
-    m_dCharWidthMin = c.value(QStringLiteral("charWidthMin")).toDouble();
-    m_dCharWidthMax = c.value(QStringLiteral("charWidthMax")).toDouble();
-    m_dCharHeightMin = c.value(QStringLiteral("charHeightMin")).toDouble();
-    m_dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
+    // 20260912 ZJH A1-T3：用上面校验过的四个局部量，不再从 c 里读第二遍（与 BlobParams 的 maskSize 同款写法）
+    m_dCharWidthMin = dCharWidthMin;
+    m_dCharWidthMax = dCharWidthMax;
+    m_dCharHeightMin = dCharHeightMin;
+    m_dCharHeightMax = dCharHeightMax;
     m_nCloseWidth = c.value(QStringLiteral("closeWidth")).toInt();
     m_nCloseHeight = c.value(QStringLiteral("closeHeight")).toInt();
     m_bIgnoreReject = c.value(QStringLiteral("ignoreReject")).toBool();

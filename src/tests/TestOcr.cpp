@@ -364,3 +364,73 @@ TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、�
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
 }
+// 20260912 ZJH A1-T3：字符宽/高的上下限缺**跨键校验**，以及字体族切换时另一族的分类器句柄不释放。
+//   ① 上下限倒置（min > max）时 select_shape 的筛选区间是空集。RED 实测（HALCON 26.05）：它**不是**温和地
+//      筛出 0 个字符，而是**直接抛异常**，整个节点记 Failed —— 界面上是故障色，现场会去查相机和光源，
+//      查半天查不到「字符最大宽填得比最小宽还小」这一行参数上。这与斑点 anisometryMax 那处记录的
+//      select_shape 行为完全一致（BlobParams::fromSet 的校验 2）。与卡尺 sigma、一维码 elementSize 同一条
+//      纪律：参数填得没道理要在 applyParams 当场拒绝并说清楚，不能留到运行期变成一个说不出原因的设备故障。
+//      这里同时守「拒绝 = 一个字都没改」：拒绝之后再跑一次，上一组合法参数的识别结果必须原样还在。
+//   ② `.omc`（MLP）与 `.occ`（CNN）两族分类器各有一个成员句柄，原实现切换字体时只给新族赋值，旧族那个
+//      句柄一直挂着（CNN 字体动辄几十上百 MB）。句柄释放本身在单元测试里看不见，本用例守的是切换**行为**
+//      正确：来回切三次，每次都要真的按当前字体识别，不会因为释放动作误伤正在用的那一族。
+TEST_CASE("OCR A1: 字符宽高上下限倒置要在参数层拒绝、字体族来回切换不误伤") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/dot_print_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "识别";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
+    ps.set("polarity", QStringLiteral("dark"));
+    ps.set("closeWidth", 7); ps.set("closeHeight", 7);
+    ps.set("charCountMin", 1.0); ps.set("charCountMax", 1e9);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const double dBaseCount = table.scalar("识别.charCount")[0].toDouble();
+    REQUIRE(dBaseCount >= 1.0);   // 基准读数：后面每次拒绝之后都拿它比，证明参数确实没被半改
+
+    // ---- ① 宽度上下限倒置：必须在 applyParams 就拒绝，且文案带上两个具体数值 ----
+    // 取值都落在 spec 范围 [1,500] 内，不会先被 ParamSet::validate 的通用钳制改写，干净触发跨键校验
+    ps.set("charWidthMin", 200.0);
+    ps.set("charWidthMax", 30.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("200")));
+    CHECK(strErr.contains(QStringLiteral("30")));
+    // 拒绝 = 一个字都没改：上一组参数原样生效
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(dBaseCount));
+    ps.set("charWidthMin", 3.0); ps.set("charWidthMax", 200.0);
+
+    // ---- ① 之二 高度上下限倒置 ----
+    ps.set("charHeightMin", 180.0);
+    ps.set("charHeightMax", 20.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("180")));
+    CHECK(strErr.contains(QStringLiteral("20")));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(dBaseCount));
+    ps.set("charHeightMin", 5.0); ps.set("charHeightMax", 200.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+
+    // ---- ② 字体族来回切换：MLP → CNN → MLP → CNN，每次都要真的按当前字体识别 ----
+    // 判据不碰句柄本身（单元测试看不见），只要求每一步都跑得通、且识别文本非空——释放旧族句柄的动作
+    // 若误伤了正在用的那一族，这里会立刻变成 Failed 或空文本
+    for (int i = 0; i < 2; ++i) {
+        ps.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));   // CNN
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("识别.charCount")[0].toDouble() >= 1.0);
+        ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));    // MLP
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(dBaseCount));
+    }
+}
