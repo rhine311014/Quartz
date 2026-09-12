@@ -22,7 +22,15 @@ bool ImageSourceTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     if (!m_params.fromSet(params, pErr)) return false;
     // 20260908 ZJH 参数变了就让缓存失效（来源切换、路径改动、或用户修好了原来读不到的文件再点一次应用）：
     // 只有展开后的路径与缓存的不同才丢——同一张图反复 setParam 别的键（比如 toGray）不该触发重读
-    if (abi::expandEnv(m_params.imageFile()) != m_strLoadedPath) invalidateCache();
+    // 20260912 ZJH A1-T1：判据补上**来源类型**。原来只比路径，于是「路径文本一个字没动、只翻来源下拉框」
+    // 时缓存被当成还有效，prepareImage 的两个分支各踩一条真实故障：
+    //   · 文件 → 文件夹：文件夹分支因 strPath == m_strLoadedPath 跳过重扫，m_lstFolder 还是空的，
+    //     而 m_strLoadError 因上一轮单张图读**成功**也是空的，错误早退放行，直接走到
+    //     `m_lstFolder.at(m_nFolderIndex % m_lstFolder.size())` —— size() 为 0，**整数除零**。
+    //     MSVC 下这是 SEH 而不是 C++ 异常，FlowEngine 的 catch(...) 接不住，工位线程带走整个进程。
+    //   · 文件夹 → 文件：文件分支同理跳过 ReadImage，把默认构造的未初始化 m_hoFile 当底图交出去。
+    // 两条的根因是同一个：缓存的身份本来就是「来源 + 路径」这一对，只拿路径当键是把另一半丢了
+    if (abi::expandEnv(m_params.imageFile()) != m_strLoadedPath || m_params.source() != m_srcLoaded) invalidateCache();
     return true;
 }
 
@@ -32,11 +40,20 @@ void ImageSourceTool::load(const QJsonObject& o) {
 }
 
 void ImageSourceTool::invalidateCache() {
-    m_hoFile = HalconCpp::HImage();
+    // 20260912 ZJH A1-T1：赋一个默认构造的 HImage 会析构旧句柄（内部走 clear_obj）。默认构造本身不调 HALCON 算子，
+    // 但析构会，按 README「所有 HALCON 调用必须 try/catch」的纪律包起来；丢缓存失败没有别的处置办法，
+    // 吞掉即可——后面几行照常把路径与列表清空，下一轮必定重读，最坏也只是多留一个句柄到进程结束
+    try {
+        m_hoFile = HalconCpp::HImage();
+    } catch (HalconCpp::HException&) {
+    }
     m_strLoadedPath.clear();
     m_strLoadError.clear();
     m_lstFolder.clear();
     m_nFolderIndex = 0;
+    // 20260912 ZJH A1-T1：缓存清空的同时把「缓存属于哪个来源」对齐到当前参数。两个调用方（applyParams / load）
+    // 都是先更新 m_params 再调本函数，所以这里读到的一定是新值；这样同一组参数连续 apply 两次不会反复失效
+    m_srcLoaded = m_params.source();
 }
 
 bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QString* pErr) {
@@ -63,6 +80,15 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
                 m_strLoadError = QStringLiteral("文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strPath);
         }
         if (!m_strLoadError.isEmpty()) { if (pErr) *pErr = m_strLoadError; return false; }   // 缓存的空目录/扫描失败，每轮同一句
+        // 20260912 ZJH A1-T1 纵深防御：空列表绝不能往下走到 `% m_lstFolder.size()` —— 那是**整数除零**，
+        // 代价是整个进程（SEH，引擎的 catch(...) 接不住）。上面 applyParams 的来源比对已经堵死了已知的那条路，
+        // 但这一层与失效逻辑完全独立：哪天再有别的路径让列表空着走到这儿，最坏也只是本节点 Failed。
+        // 正常情况下扫描为空时 m_strLoadError 必然非空、上一行就早退了，所以这条分支不该被走到——
+        // 真被走到就说明失效逻辑又漏了一种组合，报文点名「缓存未就绪」而不是照抄「文件夹没有图片」，便于分辨
+        if (m_lstFolder.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("文件夹列表未就绪（缓存未重扫）：%1").arg(strPath);
+            return false;
+        }
         const QString strFile = m_lstFolder.at(m_nFolderIndex % m_lstFolder.size());
         m_nFolderIndex = (m_nFolderIndex + 1) % m_lstFolder.size();   // 前进一张，放完回第一张
         try {
@@ -89,6 +115,13 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
         }
     }
     if (!m_strLoadError.isEmpty()) { if (pErr) *pErr = m_strLoadError; return false; }
+    // 20260912 ZJH A1-T1 纵深防御：缓存里那张图必须真的读进来过。未初始化的 HImage 交出去不会当场报错，
+    // 要等到下游 run() 的 CountChannels() 才抛一句与真实原因（缓存没失效）毫无关系的 HALCON 报文。
+    // 与上面文件夹分支的空列表判断同一动机：读侧早一步说清楚，好过让错误在三行之外以另一副面孔出现
+    if (!m_hoFile.IsInitialized()) {
+        if (pErr) *pErr = QStringLiteral("图片未加载（缓存未重读）：%1").arg(strPath);
+        return false;
+    }
     *pImg = m_hoFile;
     if (pFile) *pFile = QFileInfo(strPath).fileName();
     return true;

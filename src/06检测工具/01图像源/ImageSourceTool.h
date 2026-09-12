@@ -29,6 +29,11 @@ private:
     ImageSourceParams   m_params;
     HalconCpp::HImage   m_hoFile;         // 单张图片来源的底图缓存（HImage 是引用计数句柄，拷贝很便宜）
     QString             m_strLoadedPath;  // m_hoFile / m_lstFolder 对应的展开后路径（文件或目录）；空 = 没缓存
+    // 20260912 ZJH A1-T1：缓存的身份是**（来源类型, 展开后路径）这一对**，不是路径一个。少了这一半，
+    // 「路径文本不动、只翻来源下拉框」会被当成缓存仍然有效，两个方向各炸一次（详见 ImageSourceTool.cpp
+    // 的 applyParams 注释与 TestImageSource.cpp 的 A1 用例）。记的是**缓存属于哪个来源**，
+    // 由 invalidateCache() 在丢缓存时同步成当时的参数值
+    ImageSourceParams::Source m_srcLoaded = ImageSourceParams::Source::Camera;
     QString             m_strLoadError;   // 非空 = 上次按 m_strLoadedPath 读图/扫目录失败的原因
     QStringList         m_lstFolder;      // 文件夹来源：目录里的图片绝对路径（自然序）
     int                 m_nFolderIndex = 0;   // 下一张要出的下标（每轮 +1，放完对 size 取模循环）

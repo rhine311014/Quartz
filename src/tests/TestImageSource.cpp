@@ -220,3 +220,81 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("图像源.sourceFile")[0].toString().isEmpty());
 }
+
+// 20260912 ZJH A1-T1：**来源类型**切换必须让缓存失效。原实现的失效判据只比展开后的路径
+// （ImageSourceTool.cpp:25 `if (expandEnv(imageFile) != m_strLoadedPath) invalidateCache();`），
+// 路径文本一个字没动、只改来源类型时缓存原样留着，两个方向各有一条真实故障：
+//   · **文件 → 文件夹**（本用例前半段）：prepareImage 的文件夹分支因 `strPath == m_strLoadedPath` 跳过重扫，
+//     m_lstFolder 还是空的，而 m_strLoadError 因为上一轮单张图读**成功**也是空的，于是第 65 行的错误早退
+//     放行，直接走到 `m_lstFolder.at(m_nFolderIndex % m_lstFolder.size())` —— size() 是 0，**整数除零**。
+//     MSVC 下这是 SEH（EXCEPTION_INT_DIVIDE_BY_ZERO）而不是 C++ 异常，FlowEngine.cpp 的 catch(...) 接不住，
+//     工位线程直接带走整个进程。现场触发路径很平常：先指到一张图，想改成文件夹回放，先翻来源下拉框、
+//     还没来得及改路径，软件就没了。
+//   · **文件夹 → 文件**（后半段）：文件分支同理跳过 ReadImage，m_hoFile 还是默认构造的未初始化 HImage，
+//     被当作本轮底图交出去，报错要等到下游 CountChannels() 才抛，且报文与真实原因（缓存没失效）毫无关系。
+// 判据刻意不依赖具体报文，只要求「不崩 + 状态正确 + 真的换了来源」：文件→文件夹后必须能出第一张图，
+// 文件夹→文件后必须读到那张图本身
+TEST_CASE("图像源 A1: 来源类型切换让缓存失效（文件↔文件夹，路径文本不变）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    const QString strDir = QStringLiteral("${HALCONEXAMPLES}/images/brake_disk");
+    const QString strFile = strDir + QStringLiteral("/brake_disk_bike_01.png");
+    ParamSet ps;
+    QString strErr;
+    ResultTable table;
+    RunContext rc; rc.pTable = &table;   // 文件/文件夹来源不看帧，rc.frame 留空
+    ToolContext ctx(rc); ctx.strNode = "图像源";
+
+    // ---- 方向一：文件 → 文件夹，路径**保持**为那个文件 ----
+    // 第一步先让单张图片来源读成功（m_strLoadError 被清空，这是除零分支的前提）
+    ps.set(QStringLiteral("source"), QStringLiteral("file"));
+    ps.set(QStringLiteral("imageFile"), strFile);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const Hlong nFileW = table.image("图像源.image").Width();
+    REQUIRE(nFileW > 64);
+    // 只翻来源下拉框，路径一个字不动：修复前这一句就是除零、进程当场消失
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    // 路径指的是一个文件而不是目录，所以文件夹扫描扫不到图 —— 正确行为是 Failed + 说人话的原因，不是崩溃
+    CHECK(pTool->run(ctx) == ToolStatus::Failed);
+    CHECK_FALSE(ctx.strError.isEmpty());
+    CHECK_FALSE(table.scalar("图像源.ok")[0].toBool());
+    // 再把路径改成真目录：缓存该在这一步重扫，第一张必须是 01
+    ps.set(QStringLiteral("imageFile"), strDir);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_01")));
+
+    // ---- 方向二：文件夹 → 文件，路径**保持**为那个目录 ----
+    ps.set(QStringLiteral("source"), QStringLiteral("file"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    // 目录当单张图读不出来：Failed + 原因非空（修复前是交出未初始化 HImage，报文来自下游 CountChannels）
+    CHECK(pTool->run(ctx) == ToolStatus::Failed);
+    CHECK_FALSE(ctx.strError.isEmpty());
+    // 路径改回真文件：必须真的读到它
+    ps.set(QStringLiteral("imageFile"), strFile);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.image("图像源.image").Width() == nFileW);
+
+    // ---- 方向三：文件夹 → 相机 → 文件夹，路径始终是那个目录 ----
+    // 相机来源不碰 m_lstFolder，切回文件夹时若缓存没失效同样会落进空列表分支
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    ps.set(QStringLiteral("imageFile"), strDir);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    ps.set(QStringLiteral("source"), QStringLiteral("camera"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    auto pFrame = std::make_shared<Frame>();
+    pFrame->hoImage.GenImageConst("byte", 64, 48);
+    rc.frame = pFrame;
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.image("图像源.image").Width() == 64);
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    // 重扫后从头出：又是第 1 张
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_01")));
+}
