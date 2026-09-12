@@ -33,7 +33,9 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     PropertyModel model;
     model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
     const QVector<PropertyRow> rows = model.rows();
-    REQUIRE(rows.size() == 39);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 18 + 专家 19 + 判定 2
+    // 20260912 ZJH A3-T1：形状匹配新增 searchMode / searchRoi 两个现场层参数（可选搜索区域，缺省 full 不改行为），
+    // 现场层 18 → 20，总数 39 → 41
+    REQUIRE(rows.size() == 41);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 20 + 专家 19 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0;
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -45,7 +47,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
         if (r.strKey == QStringLiteral("subpixel")) { bFoundEnum = true; CHECK(r.lstEnumText.size() == r.lstEnumValue.size()); CHECK(r.lstEnumText.size() >= 3); }
         if (r.strKey == QStringLiteral("minScore")) { CHECK(r.type == ParamType::Double); CHECK(r.varMin.toDouble() == doctest::Approx(0.1)); CHECK(r.varMax.toDouble() == doctest::Approx(1.0)); }
     }
-    CHECK(nField == 18);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场层计数
+    // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi，现场层 18 → 20（缺省 full，不改既有行为）
+    CHECK(nField == 20);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场层计数
     CHECK(nExpert == 19);  // 20260907 ZJH SM Task 2 参数集：形状匹配专家层计数
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);

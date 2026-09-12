@@ -143,6 +143,11 @@ bool DataCodeTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     m_model = modelNew;
     m_strModelType = paramsNew.codeType();
     m_bModelReady = true;
+    // 20260912 ZJH A3-T2：置**真**而不是假。上面那行 configureModel(modelNew, paramsNew, …) 已经把整套参数
+    // 下发到了 modelNew 上，而 m_model 现在指的就是它、m_params 也正是 paramsNew —— 「当前句柄上已经是这套
+    // 参数」这个断言在此刻成立，run() 不必再发一遍。这正是本算子「验完才提交」那套写法顺带买到的好处：
+    // 验证用的临时模型就是最终要用的模型，验证本身已经完成了下发
+    m_bParamsSent = true;
     return true;
 }
 abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
@@ -184,6 +189,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 m_model.CreateDataCode2dModel(m_params.codeType().toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
                 m_strModelType = m_params.codeType();
                 m_bModelReady = true;
+                m_bParamsSent = false;   // 20260912 ZJH A3-T2：新句柄上什么都没设过，这一轮必须把整套参数发一遍
             }
             // 20260910 ZJH T2 P1 Task 7：原来在这里手写的 default_parameters / polarity / timeout 三行，
             // 连同新增的七个可选参数，一起挪进了本文件顶部的 configureModel()——applyParams 的「临时模型试下发」
@@ -195,11 +201,19 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             //      polarity/timeout 与七个可选参数必须跟在它后面重下发，缺一个就被复位掉。
             // 走 applyParams 进来的参数已经在临时模型上验过一遍，这里几乎不可能失败；真失败（只可能来自
             // load() 那条不经 HALCON 校验的路径）就转成 Failed 并带上点名参数与码制的报错，比闷头跑出错误结果强
+            // 20260912 ZJH A3-T2：整套参数只在**变过**之后才下发。下面这段注释里「整套参数每轮重新下发」
+            // 描述的是本次修改之前的行为，两条理由（load 不过 applyParams、default_parameters 会复位一切）
+            // 现在由 m_bParamsSent 这一个标记同时满足：load 把它清掉，重建句柄也把它清掉，
+            // 所以「标记为真」精确等价于「当前句柄上已经是这套参数、且 default_parameters 之后的都补齐了」。
+            // 省下来的是每帧一次 default_parameters（这一族里最贵的调用）加 3–10 次 SetDataCode2dParam
             QString strConfigErr;
-            if (!configureModel(m_model, m_params, &strConfigErr)) {
-                m_bModelReady = false;            // 20260910 ZJH 下发到一半失败，模型状态不明，下一轮重建
-                ctx.strError = strConfigErr;
-                return abi::ToolStatus::Failed;
+            if (!m_bParamsSent) {
+                if (!configureModel(m_model, m_params, &strConfigErr)) {
+                    m_bModelReady = false;            // 20260910 ZJH 下发到一半失败，模型状态不明，下一轮重建
+                    ctx.strError = strConfigErr;
+                    return abi::ToolStatus::Failed;
+                }
+                m_bParamsSent = true;   // 20260912 ZJH A3-T2：整套发完才置位；上面失败时留假，下一轮连同句柄一起重来
             }
             const HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
             HalconCpp::HTuple htHandles, htDecoded;
@@ -237,7 +251,16 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 HalconCpp::HTuple htContourRow, htContourCol;
                 single.GetContourXld(&htContourRow, &htContourCol);
                 abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline; contour.color = bSymbolOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-                for (Hlong j = 0; j < htContourRow.Length(); ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
+                // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
+                // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
+                // 直接拿底层数组取代 operator[]（后者每次访问要构造一个临时 HTupleElement），实测 HALCON 26.05
+                // 当场抛 #2「Illegal operation on tuple」：这两个访问器要求**整个元组是单一元素类型**的连续数组，
+                // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档里标 real 的出参也可能把恰好整数的值存成 int）。
+                // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
+                // reserve 这一半没有这个前提，是纯收益，予以保留
+                const Hlong nPts = htContourRow.Length();
+                contour.pts.reserve(static_cast<int>(nPts));
+                for (Hlong j = 0; j < nPts; ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
                 if (contour.pts.size() >= 2) ov.push_back(contour);
             }
         }

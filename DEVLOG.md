@@ -1,5 +1,29 @@
 # 开发记录
 
+## [2026-09-13]
+
+### 00:40 - A3 大图性能切片（T1 搜索区域 / T2 参数按需下发 / T3 热路径 reserve；T4 已撤销）
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatch{Tool,Params}.{h,cpp}`, `src/06检测工具/14一维码/BarCodeTool.{h,cpp}`, `src/06检测工具/15二维码/DataCodeTool.{h,cpp}`, `src/06检测工具/{04找圆,10斑点,12拟合直线,15二维码}/*Tool.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestShapeMatch.cpp`, `src/tests/TestPropertyModel.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**:
+  **A3-T1 形状匹配搜索区域**。此前对**整幅图**做 `FindGenericShapeModel`，超高分辨率相机（29 MP / 150 MP）上零件只占视野一小块却要整幅扫。新增 `searchMode`（full/roi，缺省 full＝老行为逐位不变）与 `searchRoi`，打开后先 `ReduceDomain` 再查找；区域过基准坐标系（与八个 ROI 算子同一套，含 A1-T4 的尺度）；没找到时也照画搜索框（「框画偏了」是最常见现场情形）。用例判「区域真的限制了搜索」这个可观测事实而非耗时：三实例图上把框只罩住其中一个，`count` 3→1 且留下的正是框内那个，换个框换个实例，切回 full 又回到 3。
+  **A3-T2 读码参数按需下发**。一维码此前每帧无条件发 7 个 `SetBarCodeParam`；二维码每帧调一次 `configureModel`，其第一步 `default_parameters` 会把模型全部参数复位（这一族里最贵的调用）再补 3–10 次。参数只能经 `applyParams` / `load` 改，故用一个「已下发」标记比算摘要**更精确且零每帧开销**；置假的时机只有三处（两个参数入口 + 重建句柄）。二维码 `applyParams` 提交后置**真**：它本来就在提交前把整套参数下发到了那个临时模型上，而提交后 `m_model` 指的就是它。
+  **A3-T3 热路径**：五处轮廓点循环加 `reserve`。
+  **A3-T4 metrology 对象缓存——已撤销，记为负面结果**（详见下条）
+- **关联功能**: A 系列切片 A3 大图性能
+
+### 00:35 - A3-T4 撤销：metrology 对象缓存触发 SIGSEGV（负面结果）
+- **修改文件**: 无（`FindCircleTool.{h,cpp}`、`FitLineTool.{h,cpp}` 的相关改动已 `git checkout --` 回退）
+- **修改类型**: 撤销
+- **修改内容**: 本意是「几何没变就别重建量测对象」——实测建对象在 num=100/len1=40 时要 234 μs，比量测本身的 141 μs 还贵，值得省。实现为「随基准系变化的几何逐位比 + 参数入口清标记」，与 A2-T2 卡尺句柄复用同一套写法。结果：`TestFindCircle` 稳定 **SIGSEGV**（崩溃进程被崩溃守卫的 minidump 流程挂住，还会以僵尸态锁住 `quartz_tool_*.dll`，造成后续构建 LNK1168 与「测试看似通过实则跑的是陈旧 DLL」的连锁假象——排查中一度误判到 FitLine 头上）。撤销后全量 290 passed / 0 failed。机理未查清，**不把一个没弄明白的内存故障留在量测主路径上换性能**；连同早先证伪的 `align_metrology_model`（实测与 clear+add+apply 等时、四档里两档更慢），metrology 每帧重建这条优化路线目前两条办法都不成立，一并记在验收记录里
+- **关联功能**: A 系列切片 A3 / 负面结果存档
+
+### 00:20 - A3-T3 订正：HTuple::DArr()/LArr() 不能当读 HALCON 出参的通用快路
+- **修改文件**: `src/06检测工具/{04找圆,10斑点,12拟合直线,14一维码,15二维码}/*Tool.cpp`
+- **修改类型**: 修改
+- **修改内容**: 原打算用 `DArr()` 拿底层 double 数组取代 `operator[]`（后者每次访问构造一个临时 `HTupleElement`）。实测 HALCON 26.05 当场抛 **#2「Illegal operation on tuple」**：这两个访问器要求**整个元组是单一元素类型**的连续数组，而 HALCON 出参元组的元素各自带类型、不保证同型（文档标 `real` 的出参也可能把恰好整数的值存成 int）。中途还发现 `get_region_contour` 的出参按文档就是**整数**元组（斑点/一维码两处），与 `get_contour_xld`、`get_metrology_object_measures` 的 `real` 不同——三个算子看着像同一段代码，底层类型却不同。定稿：只保留 `reserve`，取值一律回 `operator[]`；结论写进五处注释，避免后人再试一遍
+- **关联功能**: A 系列切片 A3 / HALCON 绑定偏差
+
 ## [2026-09-12]
 
 ### 23:58 - A2 亚像素精度切片（T1 评测台 / T2 句柄复用 / T3 插值缺省 / T4 弧弦修正）

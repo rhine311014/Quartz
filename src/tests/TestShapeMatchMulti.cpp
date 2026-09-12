@@ -204,3 +204,79 @@ TEST_CASE("形状匹配 超时: timeoutMs=1 大图 → 状态 Ok、found=false�
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.b("found"));
 }
+
+// 20260912 ZJH A3-T1：搜索区域。形状匹配此前对整幅图查找，在超高分辨率相机上（29 MP / 150 MP）纯浪费——
+// 零件只占视野一小块，金字塔顶层仍要把整幅扫一遍。功能判据取「区域真的限制了搜索」这个可观测事实，
+// 不去测耗时（耗时判据在 CI 上不稳，也容易变成"测机器性能"而不是"测这段代码"）：
+// threeParts() 的三个实例原点分别在 (100,110)、(250,110)、(100,260)，把搜索框只罩住其中一个，
+// count 必须从 3 降到 1，且留下的正是框内那一个。
+// 另外三条：① 缺省 full 时与加这两个键之前逐位一致（老配方兼容）；② 框罩在空白角落时是业务「未找到」
+//（状态仍 Ok）且**搜索框照画**——"框画偏了"是最常见的现场情形，看不见框只能猜；③ 两个新键往返
+TEST_CASE("形状匹配 A3: 搜索区域限制查找范围、缺省整幅图不变、框外未找到仍画框、往返") {
+    ToolRegistry registry;
+    const QString strDir = tempDir("searchroi");
+    DirGuard guard{strDir};
+    ParamSet ps;
+    ps.set("numMatches", 5);
+    ps.set("countMin", 0);
+    std::unique_ptr<ITool> pTool = trained(registry, strDir, &ps);
+    // 参数表：两个新键在表内、缺省正确、依赖键正确（界面完全按 paramSpecs 渲染，缺省错了现场第一次打开就跑偏）
+    const QVector<ParamSpec>& specs = pTool->paramSpecs();
+    auto find = [&](const char* k) { for (const ParamSpec& s : specs) if (s.strKey == QLatin1String(k)) return &s; return static_cast<const ParamSpec*>(nullptr); };
+    REQUIRE(find("searchMode"));
+    CHECK(find("searchMode")->varDefault.toString() == "full");
+    REQUIRE(find("searchRoi"));
+    CHECK(find("searchRoi")->strDependKey == "searchMode");
+    CHECK(find("searchRoi")->lstShowWhen == QVariantList{QStringLiteral("roi")});
+
+    Rig rig(threeParts());
+    QString strErr;
+    // ---- ① 缺省整幅图：三个实例全找到（与本文件既有用例同一读数）----
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("count") == 3);
+
+    // ---- ② 搜索框只罩住 (250,110) 那个：count 降到 1，且留下的就是它 ----
+    ps.set("searchMode", QStringLiteral("roi"));
+    ps.set("searchRoi", roi(200, 60, 300, 170));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("count") == 1);
+    CHECK(rig.d("row") == doctest::Approx(250.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(110.0).epsilon(0.01));
+
+    // ---- ③ 换成罩住 (100,260) 那个：留下的随之改变，证明不是碰巧只找到一个 ----
+    ps.set("searchRoi", roi(60, 210, 150, 320));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("count") == 1);
+    CHECK(rig.d("row") == doctest::Approx(100.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(260.0).epsilon(0.01));
+
+    // ---- ④ 框罩在空白角落：业务未找到（状态仍 Ok），且搜索框照画 ----
+    ps.set("searchRoi", roi(2, 2, 40, 40));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("count") == 0);
+    CHECK_FALSE(rig.b("found"));
+    const QVector<OverlayItem> ovNone = overlaysFromList(rig.lst("overlay"));
+    REQUIRE(ovNone.size() == 1);                     // 只剩搜索框，没有实例轮廓
+    CHECK(ovNone[0].kind == OverlayKind::Rect);
+    CHECK(ovNone[0].color == OverlayColor::Info);
+
+    // ---- ⑤ 切回整幅图：三个又都回来了（证明 ② ③ ④ 的收缩确实来自搜索框而不是别的状态残留）----
+    ps.set("searchMode", QStringLiteral("full"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("count") == 3);
+
+    // ---- ⑥ 往返：两个新键进 JSON，load(save()) 逐位一致 ----
+    ps.set("searchMode", QStringLiteral("roi"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("searchMode").toString() == "roi");
+    CHECK(o.value("searchRoi").toObject().value("r1").toDouble() == doctest::Approx(2.0));
+    std::unique_ptr<ITool> pOther = registry.create("ShapeMatch");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+}

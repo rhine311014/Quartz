@@ -226,7 +226,16 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
                     // 轮廓也该显示 NG 色，跟一维码/二维码/OCR 三个追溯算子的符号框取色同一套约定
                     abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline;
                     contour.color = (bCountOk && bAreaOk) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-                    for (Hlong j = 0; j < htContourRow.Length(); ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
+                    // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
+                    // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
+                    // 直接拿底层数组取代 operator[]（后者每次访问要构造一个临时 HTupleElement），实测 HALCON 26.05
+                    // 当场抛 #2「Illegal operation on tuple」：这两个访问器要求**整个元组是单一元素类型**的连续数组，
+                    // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档里标 real 的出参也可能把恰好整数的值存成 int）。
+                    // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
+                    // reserve 这一半没有这个前提，是纯收益，予以保留
+                    const Hlong nPts = htContourRow.Length();
+                    contour.pts.reserve(static_cast<int>(nPts));
+                    for (Hlong j = 0; j < nPts; ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
                     if (contour.pts.size() >= 2) ov.push_back(contour);
                 }
             }

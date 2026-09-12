@@ -52,6 +52,24 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(scaleRange("scaleRowMax", "行缩放上限", 1.1, "aniso"));
         v.push_back(scaleRange("scaleColMin", "列缩放下限", 0.9, "aniso"));
         v.push_back(scaleRange("scaleColMax", "列缩放上限", 1.1, "aniso"));
+        // ---- 现场 / 搜索区域（20260912 ZJH A3-T1）----
+        // 形状匹配此前对**整幅图**做 FindGenericShapeModel（ShapeMatchTool.cpp 的 run 里直接把 img 交进去）。
+        // 在半导体这类超高分辨率相机上（29 MP / 150 MP）这是纯浪费：零件只占视野一小块，金字塔顶层
+        // 仍要把整幅扫一遍。加一个可选的搜索区域，打开后先 ReduceDomain 再查找。
+        // 缺省 full＝不限，老配方（没有这两个键）行为逐位不变
+        abi::ParamSpec smode = spec("searchMode", "搜索范围", T::Field, "查找", P::Enum, QStringLiteral("full"));
+        smode.lstEnumText = {QStringLiteral("整幅图"), QStringLiteral("指定区域")};
+        smode.lstEnumValue = {QStringLiteral("full"), QStringLiteral("roi")};
+        smode.strTip = QStringLiteral("指定区域时只在框内搜索，大幅面相机上能省掉大量无谓扫描；区域跟随上游基准坐标系");
+        v.push_back(smode);
+        abi::ParamSpec sroi = spec("searchRoi", "搜索区域", T::Field, "查找", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
+        sroi.lstEnumText = {QStringLiteral("rect1")};
+        sroi.strDependKey = QStringLiteral("searchMode");
+        sroi.lstShowWhen = {QStringLiteral("roi")};
+        // 20260912 ZJH 提示点名「实例中心」而不是「实例」：HALCON 只要模型的参考点落在 domain 内就算命中，
+        // 轮廓可以探出框外。框画得刚好贴着零件时会漏掉偏位的那些，留够余量
+        sroi.strTip = QStringLiteral("只在这个框内搜索。判据是**实例中心**落在框内，轮廓可以探出框外；框要比零件可能出现的范围留余量");
+        v.push_back(sroi);
         // ---- 判定 ----
         v.push_back(dbl("scoreMin", "分数下限", T::Judge, "判定", 0.7, 0.0, 1.0));
         v.push_back(integer("countMin", "个数下限", T::Judge, "判定", 1, 0, 100, "0 = 不判个数"));
@@ -108,6 +126,11 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QVariantMap r = c.value(QStringLiteral("modelRoi")).toMap();
     p.m_roi.dR1 = r.value(QStringLiteral("r1")).toDouble(); p.m_roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
     p.m_roi.dR2 = r.value(QStringLiteral("r2")).toDouble(); p.m_roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
+    // 20260912 ZJH A3-T1：搜索范围与搜索区域。与 modelRoi 同样是 rect1，读法一致
+    p.m_strSearchMode = c.value(QStringLiteral("searchMode")).toString();
+    const QVariantMap sr = c.value(QStringLiteral("searchRoi")).toMap();
+    p.m_searchRoi.dR1 = sr.value(QStringLiteral("r1")).toDouble(); p.m_searchRoi.dC1 = sr.value(QStringLiteral("c1")).toDouble();
+    p.m_searchRoi.dR2 = sr.value(QStringLiteral("r2")).toDouble(); p.m_searchRoi.dC2 = sr.value(QStringLiteral("c2")).toDouble();
     p.m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
     p.m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();
     p.m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
@@ -167,6 +190,9 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("clutterFile"), m_strClutterFile);
     o.insert(QStringLiteral("trainRequest"), m_nTrainRequest);
     o.insert(QStringLiteral("modelRoi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
+    // 20260912 ZJH A3-T1 照常落盘；老配方缺这两个键时 validate 填 specs() 缺省（full + 100×100 框，不起作用）
+    o.insert(QStringLiteral("searchMode"), m_strSearchMode);
+    o.insert(QStringLiteral("searchRoi"), QJsonObject{{"r1", m_searchRoi.dR1}, {"c1", m_searchRoi.dC1}, {"r2", m_searchRoi.dR2}, {"c2", m_searchRoi.dC2}});
     o.insert(QStringLiteral("minScore"), m_dMinScore);
     o.insert(QStringLiteral("angleStart"), m_dAngleStart);
     o.insert(QStringLiteral("angleExtent"), m_dAngleExtent);

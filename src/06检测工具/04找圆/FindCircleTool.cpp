@@ -107,7 +107,16 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
             HalconCpp::HTuple htMRow, htMCol;
             m_model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
             abi::OverlayItem pts; pts.kind = abi::OverlayKind::Polyline; pts.color = abi::OverlayColor::Info;
-            for (Hlong i = 0; i < htMRow.Length(); ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
+            // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
+            // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
+            // 直接拿底层数组取代 operator[]（后者每次访问要构造一个临时 HTupleElement），实测 HALCON 26.05
+            // 当场抛 #2「Illegal operation on tuple」：这两个访问器要求**整个元组是单一元素类型**的连续数组，
+            // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档标 real 的出参也可能把恰好整数的值存成 int）。
+            // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
+            // reserve 这一半没有这个前提，是纯收益，予以保留
+            const Hlong nPts = htMRow.Length();
+            pts.pts.reserve(static_cast<int>(nPts));
+            for (Hlong i = 0; i < nPts; ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
             if (pts.pts.size() >= 2) ov.push_back(pts);
         }
         table.setScalar(ctx.strNode, QStringLiteral("row"), {dFitRow});

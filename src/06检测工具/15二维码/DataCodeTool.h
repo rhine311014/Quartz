@@ -23,11 +23,18 @@ public:
     bool applyParams(const abi::ParamSet& params, QString* pErr) override;
     abi::ToolStatus run(abi::ToolContext& ctx) override;
     void save(QJsonObject& o) const override { m_params.toJson(o); }
-    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+    // 20260912 ZJH A3-T2：load 不经 applyParams，参数换了一整套，已下发标记必须跟着作废
+    void load(const QJsonObject& o) override { m_params.fromJson(o); m_bParamsSent = false; }
 private:
     DataCodeParams          m_params;
     HalconCpp::HDataCode2D  m_model;
     bool                    m_bModelReady = false;
     QString                 m_strModelType;      // 20260905 ZJH 建模时的类型：与当前参数不一致就得重建句柄
+    // 20260912 ZJH A3-T2：整套解码参数是否已经下发到当前这个模型句柄上。原实现**每帧**调一次
+    // configureModel，而它的第一步是 `default_parameters`——把模型全部参数复位到档位默认，
+    // 是这一族里最贵的一个调用；后面还要跟 3 到 10 次 SetDataCode2dParam，每个都各带一层 try/catch。
+    // 参数在两帧之间几乎从不变化，所以改成「变过才发」。置 false 的时机只有三处：applyParams（下面那个
+    // 重载的末尾）、load、以及重建模型句柄（新句柄上什么都没设过），覆盖参数或句柄变化的全部路径
+    bool                    m_bParamsSent = false;
 };
 }

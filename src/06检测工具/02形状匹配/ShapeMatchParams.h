@@ -22,6 +22,9 @@ public:
     QString clutterFile() const { return m_strClutterFile; }
     int     trainRequest() const { return m_nTrainRequest; }
     Rect1   modelRoi() const { return m_roi; }
+    // 20260912 ZJH A3-T1：搜索范围 full=整幅图（缺省，老行为）/ roi=只在 searchRoi 内搜
+    QString searchMode() const { return m_strSearchMode; }
+    Rect1   searchRoi() const { return m_searchRoi; }
     double  minScore() const { return m_dMinScore; }
     double  angleStartDeg() const { return m_dAngleStart; }
     double  angleExtentDeg() const { return m_dAngleExtent; }
@@ -59,6 +62,8 @@ private:
     QString m_strRefImage, m_strModelFile, m_strMaskFile, m_strClutterFile;
     int     m_nTrainRequest = 0;
     Rect1   m_roi;
+    QString m_strSearchMode = QStringLiteral("full");   // 20260912 ZJH A3-T1
+    Rect1   m_searchRoi;                                // 20260912 ZJH A3-T1
     double  m_dMinScore = 0.5, m_dAngleStart = -180.0, m_dAngleExtent = 360.0, m_dMaxOverlap = 0.5;
     int     m_nNumMatches = 1, m_nCountMin = 1;
     QString m_strSortBy = QStringLiteral("score");

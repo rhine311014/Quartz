@@ -1,6 +1,7 @@
 #include "ShapeMatchTool.h"
 #include "CheckItem.h"
 #include "Overlay.h"
+#include "BaseTransform.h"   // 20260912 ZJH A3-T1：搜索区域过基准坐标系
 #include "PathExpand.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -623,9 +624,46 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20260912 ZJH A3-T1 搜索区域：此前对**整幅图**做 FindGenericShapeModel。在半导体这类超高分辨率
+        // 相机上（29 MP / 150 MP）这是纯浪费——零件只占视野一小块，金字塔顶层仍要把整幅扫一遍。
+        // searchMode=roi 时先 ReduceDomain 再查找，HALCON 只在 domain 内找候选。
+        // 两点契约写在这里，免得日后被当成 bug：
+        //   · 判据是**实例中心（模型参考点）**落在 domain 内，轮廓可以探出框外——这是 HALCON 的既有语义，
+        //     所以参数提示里要求用户给框留余量，算子不替他外扩（外扩多少只有现场知道）；
+        //   · 区域过基准坐标系，与其余八个带 ROI 的算子同一套（像素口径 + 旋转 + A1-T4 的尺度）。
+        //     形状匹配通常是基准的**生产者**、此时 hoBase 是单位阵、这段等于恒等变换；但它也可以接在
+        //     另一个定位之后做二级精定位，那时就该跟随，不该在这里破例
+        HalconCpp::HImage imgSearch = img;
+        QVector<abi::OverlayItem> ovPre;
+        if (m_params.searchMode() == QStringLiteral("roi")) {
+            const Rect1 sr = m_params.searchRoi();
+            const double dRow0 = (sr.dR1 + sr.dR2) * 0.5, dCol0 = (sr.dC1 + sr.dC2) * 0.5;
+            // rect1 折成 rect2 再过基准系：基准系带旋转时轴对齐框会变成旋转框，按 r1c1r2c2 直接生成方向是错的
+            // （与八个 ROI 算子 placeRoi 的 else 分支同一套折算：列差配 Len1、行差配 Len2）
+            double dLen1 = std::abs(sr.dC2 - sr.dC1) * 0.5;
+            double dLen2 = std::abs(sr.dR2 - sr.dR1) * 0.5;
+            const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(ctx.hoBase, 0.0);
+            dLen1 *= scBase.dAlongLen1;
+            dLen2 *= scBase.dAlongLen2;
+            const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, dRow0, dCol0);
+            const double dPhi = abi::rotationOfBase(ctx.hoBase);
+            HalconCpp::HRegion regSearch;
+            regSearch.GenRectangle2(ptBase.dRow, ptBase.dCol, dPhi, dLen1, dLen2);
+            imgSearch = img.ReduceDomain(regSearch);
+            // 搜索框照常画出来（Info 色）：现场一眼看得出"只在这块找"，也看得出框是不是画偏了
+            abi::OverlayItem itSearch; itSearch.kind = abi::OverlayKind::Rect; itSearch.color = abi::OverlayColor::Info;
+            const double dCos = std::cos(dPhi), dSin = std::sin(dPhi);
+            const double dAx = dLen1 * dCos, dAy = -dLen1 * dSin, dBx = dLen2 * dSin, dBy = dLen2 * dCos;
+            itSearch.pts = {QPointF(ptBase.dCol - dAx - dBx, ptBase.dRow - dAy - dBy), QPointF(ptBase.dCol + dAx - dBx, ptBase.dRow + dAy - dBy),
+                            QPointF(ptBase.dCol + dAx + dBx, ptBase.dRow + dAy + dBy), QPointF(ptBase.dCol - dAx + dBx, ptBase.dRow - dAy + dBy)};
+            ovPre.push_back(itSearch);
+        }
         Hlong nCount = 0;
-        const HalconCpp::HGenericShapeModelResult res = m_model.FindGenericShapeModel(img, &nCount);
+        const HalconCpp::HGenericShapeModelResult res = m_model.FindGenericShapeModel(imgSearch, &nCount);
         if (nCount <= 0) {
+            // 20260912 ZJH A3-T1：没找到时也要把搜索框画出来——"框画偏了导致找不到"是最常见的现场情形，
+            // 看不见框就只能猜。与八个 ROI 算子「出图分支也照画框」同一条约定
+            if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
             ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
@@ -677,7 +715,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.strUnit = QStringLiteral("个"); itCount.bOk = bCountOk; items.push_back(itCount);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
-        QVector<abi::OverlayItem> ov;
+        QVector<abi::OverlayItem> ov = ovPre;   // 20260912 ZJH A3-T1：搜索框排在实例轮廓之前
         for (int i = 0; i < vec.size(); ++i) {
             const abi::OverlayColor color = i == 0 ? (bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
             ov += contoursToOverlay(m_contours.AffineTransContourXld(vec[i].hoHom), color);

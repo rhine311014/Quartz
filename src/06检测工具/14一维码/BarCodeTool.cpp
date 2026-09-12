@@ -119,38 +119,47 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
             if (!m_bModelReady) {
                 m_model.CreateBarCodeModel(HalconCpp::HTuple(), HalconCpp::HTuple());
                 m_bModelReady = true;
+                m_bParamsSent = false;   // 20260912 ZJH A3-T2：新句柄上什么都没设过，这一轮必须把参数全发一遍
             }
-            // 20260905 ZJH HALCON 偏差（HBarCode.h 确认）：SetBarCodeParam 除通用的 (HTuple,HTuple) 名值对重载外，
-            // 数值标量只有 (const char*, double) 一个重载，没有单独的 Hlong 重载——brief 建议的 static_cast<Hlong> 会先转
-            // 成 Hlong 再隐式转回 double，多绕一圈；'timeout'（ms）与 'element_size_min' 都直接走这个 double 重载
-            // 20260912 ZJH A1-T2：element_size_min / element_size_max 必须**同一次调用**下发（HBarCode.h:235 的
-            // (HTuple,HTuple) 名值对重载）。官方文档 set_bar_code_param.html 的 Attention 段原文：「the consistency
-            // of the parameters 'element_size_min' and 'element_size_max' is verified. Both parameters should be
-            // set in the same call.」分两次写时，先写进去的新 min 要跟**还停在旧值**的 max 凑一对：把区间整体
-            // 上移（例如缺省 [1.5, 8] → [10, 20]，这一对本身完全合法）时中间那一瞬就是 min=10 > max=8，HALCON
-            // 当场抛异常、整个节点记 Failed（故障色）。参数层的 min ≤ max 跨键校验挡不住它——那校验比的是
-            // 「新的一对」，这里撞的是「新 min 对旧 max」。RED 实测 run() 返回 Failed，见 TestBarCode.cpp 的 A1 用例
-            HalconCpp::HTuple htElemNames, htElemValues;
-            htElemNames.Append("element_size_min");
-            htElemValues.Append(m_params.elementSizeMin());
-            htElemNames.Append("element_size_max");
-            htElemValues.Append(m_params.elementSizeMax());
-            m_model.SetBarCodeParam(htElemNames, htElemValues);
-            m_model.SetBarCodeParam("timeout", static_cast<double>(m_params.timeoutMs()));
-            // 20260910 ZJH T2 P1：四个新解码参数每轮都下发（与 element_size_*/timeout 同一处、同一动机——
-            // 模型句柄缓存不重建，但属性表可能热改，参数必须每轮重新下发才能生效）
-            m_model.SetBarCodeParam("orientation", m_params.orientation());
-            m_model.SetBarCodeParam("orientation_tol", m_params.orientationTol());
-            m_model.SetBarCodeParam("meas_thresh", m_params.measThresh());
-            // 20260912 ZJH A1-T2：stop_after_result_num 改成**无条件下发**。原来只在 > 0 时下发，理由是
-            // 「不猜测字面值 0 在 HALCON 内部如何解释」——这个顾虑现已由官方文档消除：set_bar_code_param.html
-            // 原文「Number of successfully decoded bar codes after which the decoding will stop. If this
-            // parameter is not set (has a value of 0), all bar code candidates are decoded.」0 本来就是
-            // HALCON 自己表示「解全部」的取值，与本项目的哨兵**恰好同义**。
-            // 不下发的真实后果：模型句柄缓存在成员里不重建，这一轮没写的键保持上一轮的值——用户把提前停止
-            // 从 N 改回「不限」后，模型永久停在 N，现场表现是「明明关掉了提前停止，能读到的码数一直少一个，
-            // 重启软件才恢复」。RED 实测改回 0 后 count 仍是 1，见 TestBarCode.cpp 的 A1 用例
-            m_model.SetBarCodeParam("stop_after_result_num", static_cast<double>(m_params.stopAfterResultNum()));
+            // 20260912 ZJH A3-T2：参数只在**变过**之后才下发。原实现每帧无条件发七个 SetBarCodeParam，
+            // 而参数在两帧之间几乎从不变化——每一次都要跨 C++/C 边界并在 HALCON 侧重新校验。
+            // 判据不是算摘要而是一个标记位：参数只能经 applyParams / load 改，句柄只在上面那处重建，
+            // 三处都把标记清掉，所以「标记为真」精确等价于「当前句柄上已经是这套参数」
+            if (!m_bParamsSent) {
+                // 20260905 ZJH HALCON 偏差（HBarCode.h 确认）：SetBarCodeParam 除通用的 (HTuple,HTuple) 名值对重载外，
+                // 数值标量只有 (const char*, double) 一个重载，没有单独的 Hlong 重载——brief 建议的 static_cast<Hlong> 会先转
+                // 成 Hlong 再隐式转回 double，多绕一圈；'timeout'（ms）与 'element_size_min' 都直接走这个 double 重载
+                // 20260912 ZJH A1-T2：element_size_min / element_size_max 必须**同一次调用**下发（HBarCode.h:235 的
+                // (HTuple,HTuple) 名值对重载）。官方文档 set_bar_code_param.html 的 Attention 段原文：「the consistency
+                // of the parameters 'element_size_min' and 'element_size_max' is verified. Both parameters should be
+                // set in the same call.」分两次写时，先写进去的新 min 要跟**还停在旧值**的 max 凑一对：把区间整体
+                // 上移（例如缺省 [1.5, 8] → [10, 20]，这一对本身完全合法）时中间那一瞬就是 min=10 > max=8，HALCON
+                // 当场抛异常、整个节点记 Failed（故障色）。参数层的 min ≤ max 跨键校验挡不住它——那校验比的是
+                // 「新的一对」，这里撞的是「新 min 对旧 max」。RED 实测 run() 返回 Failed，见 TestBarCode.cpp 的 A1 用例
+                HalconCpp::HTuple htElemNames, htElemValues;
+                htElemNames.Append("element_size_min");
+                htElemValues.Append(m_params.elementSizeMin());
+                htElemNames.Append("element_size_max");
+                htElemValues.Append(m_params.elementSizeMax());
+                m_model.SetBarCodeParam(htElemNames, htElemValues);
+                m_model.SetBarCodeParam("timeout", static_cast<double>(m_params.timeoutMs()));
+                // 20260910 ZJH T2 P1 的四个解码参数与上面两个同处下发。
+                // 20260912 ZJH A3-T2 订正：原注释写「每轮都下发」，那是本次修改之前的行为；现在是「参数变过才发」，
+                // 热改仍然即时生效——applyParams 会把 m_bParamsSent 清掉，下一帧就走进这个分支
+                m_model.SetBarCodeParam("orientation", m_params.orientation());
+                m_model.SetBarCodeParam("orientation_tol", m_params.orientationTol());
+                m_model.SetBarCodeParam("meas_thresh", m_params.measThresh());
+                // 20260912 ZJH A1-T2：stop_after_result_num 改成**无条件下发**。原来只在 > 0 时下发，理由是
+                // 「不猜测字面值 0 在 HALCON 内部如何解释」——这个顾虑现已由官方文档消除：set_bar_code_param.html
+                // 原文「Number of successfully decoded bar codes after which the decoding will stop. If this
+                // parameter is not set (has a value of 0), all bar code candidates are decoded.」0 本来就是
+                // HALCON 自己表示「解全部」的取值，与本项目的哨兵**恰好同义**。
+                // 不下发的真实后果：模型句柄缓存在成员里不重建，这一轮没写的键保持上一轮的值——用户把提前停止
+                // 从 N 改回「不限」后，模型永久停在 N，现场表现是「明明关掉了提前停止，能读到的码数一直少一个，
+                // 重启软件才恢复」。RED 实测改回 0 后 count 仍是 1，见 TestBarCode.cpp 的 A1 用例
+                m_model.SetBarCodeParam("stop_after_result_num", static_cast<double>(m_params.stopAfterResultNum()));
+                m_bParamsSent = true;   // 20260912 ZJH A3-T2：全部发完才置位；中途抛异常时标记留假，下一轮重发
+            }
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
             HalconCpp::HTuple htDecoded;
@@ -193,7 +202,16 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
                 HalconCpp::HTuple htContourRow, htContourCol;
                 single.GetRegionContour(&htContourRow, &htContourCol);
                 abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline; contour.color = bSymbolOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-                for (Hlong j = 0; j < htContourRow.Length(); ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
+                // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
+                // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
+                // 直接拿底层数组取代 operator[]（后者每次访问要构造一个临时 HTupleElement），实测 HALCON 26.05
+                // 当场抛 #2「Illegal operation on tuple」：这两个访问器要求**整个元组是单一元素类型**的连续数组，
+                // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档里标 real 的出参也可能把恰好整数的值存成 int）。
+                // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
+                // reserve 这一半没有这个前提，是纯收益，予以保留
+                const Hlong nPts = htContourRow.Length();
+                contour.pts.reserve(static_cast<int>(nPts));
+                for (Hlong j = 0; j < nPts; ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
                 if (contour.pts.size() >= 2) ov.push_back(contour);
             }
         }
@@ -224,6 +242,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
         m_bModelReady = false;   // 20260905 ZJH 模型状态不明就重建
+        m_bParamsSent = false;   // 20260912 ZJH A3-T2：句柄要重建，参数自然也要重发
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }
