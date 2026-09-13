@@ -16,3 +16,5 @@ add_subdirectory(16OCR)
 add_subdirectory(17位置修正)
 # 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
 add_subdirectory(21预处理)
+# 20260913 ZJH M6a：几何校正（A-02，摆正 / 圆环展开 / 裁剪缩放，均可跟随基准）
+add_subdirectory(22几何校正)

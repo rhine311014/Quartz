@@ -2,6 +2,18 @@
 
 ## [2026-09-13]
 
+### 11:50 - M6a 几何校正节点 Rectify（M6a 收口）
+- **修改文件**: `src/06检测工具/22几何校正/{RectifyParams.h,.cpp,RectifyTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestRectify.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-02。与预处理的分工：**预处理改灰度，本节点改几何**。三种模式：
+  **摆正**——用上游基准的**逆**把零件搬回参考位姿，之后下游 ROI 直接画在参考坐标里、不必再接基准（读码/OCR 对倾斜远比对平移敏感）。输出图幅固定与输入相同、**不做成参数**：摆正的全部价值就是「输出坐标系 = 参考坐标系」，让图幅跟着旋转外扩原点就漂了，正好毁掉这个模式存在的理由。实测整图转 25° 后摆正，圆心与参考位置偏差 **0.0029 px**；不接基准时找圆直接拟合失败（分辨力对照）。
+  **圆环展开**——角度成横轴、半径成纵轴，「沿圆周量」退化成「沿直线量」。实测（计划的验收判据）：壁厚 20 px 的环，展开带跨度 60 → 输出高 120（径向放大 2 倍），卡尺量到 **39.70 px**（理论 40）；把放大改成 1 倍量到 **19.69**（理论 20）——后者证明前者不是巧合。叠加画出展开带内外两圈，这是本模式最容易配错的地方（半径给窄了会把目标切掉一半，而展开图上只表现为「边上少了一条」）。
+  **裁剪缩放**——大画幅上切出一块，下游耗时按面积比例下降。跟随带旋转的基准时取变换后四角的**外接轴对齐包围盒**（`crop_rectangle1` 只能切轴对齐的），有意的近似并写明替代路径；框被推出图外时判**业务 NG**（状态仍 Ok）而不是让 HALCON 抛异常。
+  **projective 不做**并写明理由：它需要四组点对应（八个参数或四个上游节点，面板会难用到没人会填）或一份标定结果（属标定线 M5 的份额）；等 `ICalibView` 落地后加「按标定校正」模式才是对的分工。
+  口径澄清：`affine_trans_image` 与 `transformBasePoint` **同属像素口径**，摆正直接用矩阵即可，不需要位置修正那种 ±0.5 换算——那是「从坐标构造矩阵」时才有的问题。
+  用例四组 83 断言，一次通过。闸门：全量 **306 passed / 0 failed**（5704 断言，基线 302），零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`，日志确认两个新插件都正常加载
+- **关联功能**: M6a 算法补齐一 / 算法线
+
 ### 11:40 - M6a 预处理节点 Preprocess（含帧平均 SIMD 内核）
 - **修改文件**: `src/06检测工具/21预处理/{PreprocessParams.h,.cpp,PreprocessTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/00工程底座/simd/{Kernels.h,KernelImpl.inl,Kernels_sse2.cpp,Kernels_avx2.cpp,Kernels_avx512.cpp}`, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/{TestPreprocess.cpp（新增）,TestSimdDispatch.cpp,CMakeLists.txt}`
 - **修改类型**: 新增/修改

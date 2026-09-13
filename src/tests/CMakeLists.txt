@@ -57,6 +57,9 @@ add_executable(quartz_tests
     # 20260913 ZJH M6a：预处理五段流水。重点两条——帧平均按约 √N 压低噪声（自研 SIMD 内核的生产消费者）、
     # 各段与直接调 HALCON 的结果逐字节相同（挡参数传错，尤其中值的边长→半径换算与形态学的 (高,宽) 参数序）
     TestPreprocess.cpp
+    # 20260913 ZJH M6a：几何校正。核心判据是计划写明的「圆环展开后卡尺量宽」——展开图上量到的壁厚
+    # 必须等于「真实壁厚 × 径向放大倍数」，并用改放大倍数的对照证明这条不是巧合
+    TestRectify.cpp
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp
