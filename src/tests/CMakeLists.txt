@@ -10,6 +10,9 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 # target_link_libraries 的 PUBLIC 传递。少了这一行，配置期就报「Error evaluating
 # generator expression: $<TARGET_FILE:Qt6::Network>」——踩过一次
 find_package(Qt6 REQUIRED COMPONENTS Network)
+# 20260913 ZJH M4 串口切片：Qt6::SerialPort 同理要在**本目录**再找一次——
+# 导入目标是目录作用域的，不随 PUBLIC 链接传递，下面拷 DLL 的裸生成表达式需要它可见
+find_package(Qt6 REQUIRED COMPONENTS SerialPort)
 
 add_executable(quartz_tests
     TestMain.cpp
@@ -237,6 +240,13 @@ add_executable(quartz_tests
     # （只跑一档照不出字序错，而弄反在真机上是天文数字级的错值）、f32 是位模式重解释而非整数转浮点、
     # PLC 写失败时**一个字都不许落**（写了一半会让 PLC 拿到新旧混合的一组数）
     TestCommTools.cpp
+    # 20260913 ZJH M4 串口切片：Modbus RTU。三处与 TCP 的实质差异各有判据——没有 MBAP 头、
+    # CRC **低字节在前**（有一条专门的对照用例证明写反会得到不同报文）、
+    # 分帧从请求推长度且**异常应答比正常应答短**（不先认它会一直等到超时）
+    TestModbusRtu.cpp
+    # 20260913 ZJH M4 串口切片：串口传输。参数校验与错误路径不需要硬件；
+    # 真实收发要虚拟串口对，靠环境变量 QUARTZ_TEST_SERIAL_PAIR 开启
+    TestSerialTransport.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -264,6 +274,11 @@ add_custom_command(TARGET quartz_tests POST_BUILD
 add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Network>
+        $<TARGET_FILE_DIR:quartz_tests>)
+# 20260913 ZJH M4 串口切片：Qt6SerialPort.dll 同理要拷，理由见上面 Network 那条
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::SerialPort>
         $<TARGET_FILE_DIR:quartz_tests>)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
