@@ -2,6 +2,15 @@
 
 ## [2026-09-13]
 
+### 23:55 - M6c 收口：四道闸门在干净 HEAD 上复跑 + README 与 HANDOFF 回填，切片结项
+- **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: **四道闸门全部在本工作树的干净 HEAD 上实跑**（工作树本身就是 HEAD 的干净检出，`git status` 为空——M6b 那次「验证了工作树不是 HEAD」的教训在这里天然被结构挡住）：`--clean-first` 全量清理重建 **0 warning / 0 error**；全量用例 **506 passed / 0 failed**（14924 断言，开工基线 493）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `CloseMainWindow=True HasExited=True ExitCode=0`，日志 140 行、`[ERROR]` 0 条、`[WARN]` 0 条、26 个算子插件全部加载。`recipes/default.json` 与 `grid_demo.json` 一个字节未改。
+  **README 回填**（`src/06检测工具/README.md` 新增 M6c 章 + 算子表两行）。这一章的主线不是三个节点而是**一张表：三条判据来源**——轮廓缺陷靠**几何**（什么都不用教）、斑点 `block` 档靠**邻域**（调一个尺度）、差分比对靠**样本**（要示教）。往下走一格现场负担就重一格，能用上一格就别往下走。这张表同时解释了 A-21 为什么并进斑点而不是独立节点。其余按既有体例写清每个设计选择的理由与实测数，并把三项**明确没做**的东西连同理由一起列出（A-21 不另起节点 / DL 异常检测要先定 D6 / 轮廓缺陷只判最长那条轮廓）。
+  **HANDOFF 按线署名替换算法线那一节**，驱动与通讯线那一节原样保留（同一 worktree 五条会话并行，覆盖会毁掉别人的交接状态）。新节把「`origin/main` 因 `StationRunner.cpp:167` 编译不过、我的修复只在自己分支」「卡尺 `mode=pos` 带角度框读数反号需现场复核」「D5/D6 仍卡在用户决策」三条挂在最显眼的位置。
+  **M6c 切片结项**：分支 `worktree-m6c-defect-stain-compare` 上 8 个提交（`4725528` → 本次），**未合并回 main、未推送**，等用户放行
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 23:35 - M6c P4：浓淡加直方图与熵（A-24），四段开发全部走完
 - **修改文件**: `src/06检测工具/11浓淡检测/{GrayParams.h,GrayParams.cpp,GrayTool.cpp}`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestGray.cpp`
 - **修改类型**: 新增
