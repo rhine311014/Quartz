@@ -150,6 +150,10 @@ add_library(quartz_ui STATIC
     # SpcMath 是纯算术（无 Qt 部件、无 HALCON），单元用例用手算值逐条钉住常数与口径
     统计/SpcMath.h
     统计/SpcMath.cpp
+    # 20260913 ZJH H2 P1：SPC 数据层。接 SignalBridge::recordReady（不是节流器，那会丢件），
+    # 每序列一条环形缓冲 + 冻结的基线限线。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
+    统计/SpcStore.h
+    统计/SpcStore.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /

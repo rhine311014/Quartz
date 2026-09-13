@@ -191,6 +191,9 @@ add_executable(quartz_tests
     # 20260913 ZJH H2 P1：SPC 纯函数。全部精确期望值——SPC 的常数（d₂/A₂/D₄）写错时
     # "自洽往返"式的判据照不出来，只有手算值能照出
     TestSpcMath.cpp
+    # 20260913 ZJH H2 P1：SPC 存储。三条最要紧的判据——每件都进（钉住接入点选择）、
+    # 基线冻结后限线逐位不变、规格一变即重置
+    TestSpcStore.cpp
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
