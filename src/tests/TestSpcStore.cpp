@@ -99,6 +99,18 @@ TEST_CASE("SpcStore: NaN 不进缓冲但计无效点；规格一变即重置；�
     CHECK(pSeries->vecPoints.size() == 10);
     CHECK(pSeries->nInvalid == 1);
 
+    // 20260913 ZJH 修复项 4：±inf 同样不能进缓冲。之前只拦 NaN，inf 一旦落进基线窗口会让
+    // computeLimits 算出一组 NaN 限线、却仍然 bValid=true，此后所有判异规则静默不报且不可恢复——
+    // 这两条断言钉住 `!std::isfinite(...)` 这条判据，谁把它改回 `std::isnan(...)` 单独判就会失败
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem,
+                              std::numeric_limits<double>::infinity(), 9.0, 11.0, 901));
+    CHECK(pSeries->vecPoints.size() == 10);   // 20260913 ZJH +inf 不进缓冲，长度不变
+    CHECK(pSeries->nInvalid == 2);
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem,
+                              -std::numeric_limits<double>::infinity(), 9.0, 11.0, 902));
+    CHECK(pSeries->vecPoints.size() == 10);   // 20260913 ZJH −inf 同样不进缓冲
+    CHECK(pSeries->nInvalid == 3);
+
     // 20260913 ZJH 规格限变了 = 换了一把尺，旧数据对新规格没有意义（设计 D-6）
     store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.5, 10.5, 12));
     const SpcSeries* pReset = store.series(kKey);

@@ -73,8 +73,13 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
     }
     s.strUnit = item.strUnit;
 
-    // 20260913 ZJH NaN（卡尺量不到边、拟合失败）不进缓冲——当 0 处理会把中心线拉走（设计 §9）
-    if (std::isnan(item.dValue)) { ++s.nInvalid; return; }
+    // 20260913 ZJH 修复项 4：原来只拦 NaN，±inf 会混进缓冲——一旦某个 inf 落进基线窗口，
+    // computeLimits 算出来的中心线/UCL/LCL 全是 NaN（有限值减无穷、或无穷参与求和），但 bValid
+    // 仍然是真（nCount>=2 这一条件照样满足），此后 evaluateRules 用这组 NaN 限线去比较，每一次
+    // 比较结果都是 false，于是所有判异规则**静默不报**、图上限线也画不出来，且不手动点一次
+    // 「重算基线」永远恢复不了。改成 `!std::isfinite(...)`（一个词）同时拦 NaN 与 ±inf：
+    // 量到的数值本该是有限的物理量，不是有限数就一律当"没量到"处理，逻辑上与 NaN 同一类
+    if (!std::isfinite(item.dValue)) { ++s.nInvalid; return; }
 
     SpcPoint pt;
     pt.dValue = item.dValue;
