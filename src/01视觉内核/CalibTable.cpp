@@ -1,0 +1,829 @@
+#include "CalibTable.h"
+#include "PathExpand.h"
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QHash>
+#include <QStringList>
+#include <algorithm>
+#include <initializer_list>
+#include <cmath>
+#include <limits>
+
+using namespace HalconCpp;
+
+namespace quartz::vision {
+namespace {
+
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+// 20260913 ZJH HALCON 的世界坐标本位是**米**（标定板描述文件 .descr/.cpd 里的坐标就是米），
+// 本项目的标定文件与 ICalibView 一律 mm，所以要换算。
+//
+// **HALCON 偏差，第一版在这里栽过**：image_points_to_world_plane 的 Scale 参数不是「乘上去的因子」，
+// 而是**目标单位有多少米**——文档给的建议值是 'm'=1.0、'cm'=0.01、'mm'=0.001、'microns'=1e-6。
+// 要毫米就得传 0.001；传 1000 不会报错，只会让结果小 1e6 倍，然后一路静默地错下去
+//（症状是 worldMmToPixel 把每个点都投到主点上，且"精确 vs 一阶近似"的差值小得像零）。
+constexpr double kMeterPerMm = 0.001;      // 1 mm = 0.001 m，直接就是 Scale 参数要的那个数
+constexpr double kUmPerMm    = 1000.0;
+// 20260913 ZJH 雅可比中心差分的步长。取 0.5 px 而不是 1 px：畸变在视场边缘变化快，步长小一点更贴近
+// 「这一点上」的局部尺度；再小就开始被 double 的相减抵消吃掉有效位（世界坐标是 1e-1 量级的 mm）
+constexpr double kJacStepPx = 0.5;
+// 20260913 ZJH 投影变换的齐次分量下限：低于它说明该像素点被映到了无穷远（相机平面与世界平面接近平行于视线），
+// 这时没有有限的世界坐标，必须报失败而不是除出一个巨大的假数
+constexpr double kHomogeneousEps = 1e-12;
+
+QJsonArray vecToJsonArray(const QVector<double>& vec) {
+    QJsonArray arr;
+    for (double d : vec) arr.push_back(d);
+    return arr;
+}
+
+// 20260913 ZJH JSON 数组 → QVector<double>。非数值元素一律当 0 而不是跳过：跳过会让数组**变短**，
+// 于是「camPar 长度不对」这个错被改写成「camPar 里某个数是 0」，后者查起来难得多
+QVector<double> jsonArrayToVec(const QJsonValue& val) {
+    QVector<double> vec;
+    const QJsonArray arr = val.toArray();
+    vec.reserve(arr.size());
+    for (const QJsonValue& v : arr) vec.push_back(v.toDouble(0.0));
+    return vec;
+}
+
+bool allFinite(const QVector<double>& vec) {
+    for (double d : vec) {
+        if (!std::isfinite(d)) return false;
+    }
+    return true;
+}
+
+// 20260913 ZJH 6 元仿射 tuple → HHomMat2D。HALCON 的 hom_mat2d 是行优先的 2×3：
+//   [a b tx c d ty]  ⇒  Qx = a·Px + b·Py + tx；Qy = c·Px + d·Py + ty
+HHomMat2D makeAffine(double a, double b, double tx, double c, double d, double ty) {
+    const double arr[6] = {a, b, tx, c, d, ty};
+    return HHomMat2D(HTuple(arr, 6));
+}
+
+}   // namespace
+
+// ============================================================================
+// HTuple ↔ QVector<double>（CalibTable 与 CalibSolver 共用，声明在头文件里）
+// ============================================================================
+
+QVector<double> calibTupleToVec(const HTuple& tup) {
+    QVector<double> vec;
+    try {
+        // 20260913 ZJH 必须先 TupleReal()：位姿 tuple 的第 7 元是**整数**表示码，混合类型的 tuple
+        // 直接 DArr() 拿不到 double 数组；TupleReal() 把整数一并转成 double，之后取内部指针才安全
+        const HTuple tupReal = tup.TupleReal();
+        const Hlong nLen = tupReal.Length();
+        if (nLen <= 0) return vec;                       // 空 tuple：返回空表，不是错误
+        vec.reserve(static_cast<int>(nLen));
+        const double* pArr = tupReal.DArr();
+        if (!pArr) return vec;                           // 防御：拿不到内部指针就当空
+        for (Hlong i = 0; i < nLen; ++i) vec.push_back(pArr[i]);
+    } catch (HException&) {
+        vec.clear();                                     // 转换失败宁可给空表，也不给半截数据
+    }
+    return vec;
+}
+
+HTuple calibVecToTuple(const QVector<double>& vec) {
+    // 20260913 ZJH 空表要单独分支：HTuple(nullptr, 0) 不是合法用法
+    if (vec.isEmpty()) return HTuple();
+    return HTuple(vec.constData(), static_cast<Hlong>(vec.size()));
+}
+
+// ============================================================================
+// 模式枚举与镜头型号表
+// ============================================================================
+
+QString calibModeToString(CalibMode mode) {
+    switch (mode) {
+        case CalibMode::Scale:  return QStringLiteral("scale");
+        case CalibMode::NPoint: return QStringLiteral("nPoint");
+        case CalibMode::Plate:  return QStringLiteral("plate");
+        case CalibMode::None:   break;
+    }
+    return QStringLiteral("none");
+}
+
+CalibMode calibModeFromString(const QString& strMode, bool* pOk) {
+    if (pOk) *pOk = true;
+    if (strMode == QStringLiteral("scale"))  return CalibMode::Scale;
+    if (strMode == QStringLiteral("nPoint")) return CalibMode::NPoint;
+    if (strMode == QStringLiteral("plate"))  return CalibMode::Plate;
+    if (strMode == QStringLiteral("none"))   return CalibMode::None;
+    if (pOk) *pOk = false;                   // 20260913 ZJH 未知模式必须报错，不能悄悄退化成 none
+    return CalibMode::None;
+}
+
+// ============================================================================
+// 20260913 ZJH 镜头型号与内参槽位表。
+//
+// 逐条抄自 HALCON 26.05 文档 doc/html/reference/operators/toc_calibration.html 的「Camera Parameters」
+// 一节（14 种面阵型号），**不是凭记忆写的**。线扫的 4 种（line_scan_*）与面阵不同构，不在本阶段。
+//
+// 三处很容易记错、这里写清楚：
+//   ① 现行的内参 tuple **第一元是型号字符串**，其后才是数值。本表只描述数值部分。
+//   ② 物侧远心型号的首个数值是**放大倍率**，不是焦距——两者量纲都不同，填错了标定必然发散。
+//   ③ 远心与倾斜**可以组合**（tilt_object_side_telecentric / tilt_bilateral_telecentric），
+//      那正是半导体高精度测量最常用的一档。别按「远心和倾斜二选一」去设计界面。
+// 文档里带 * 的参数（多数型号的 Sy、双侧远心的 Sx/Sy）是**固定不参与优化**的，但它们仍占 tuple 的位置，
+// 所以本表照列——这张表描述的是「tuple 长什么样」，不是「哪些会被优化」
+// ============================================================================
+namespace {
+using S = CamParSlot;
+// 20260913 ZJH 几段共用的尾巴，避免每一行重复写
+const QVector<S> kTailSxSy   = {S::Sx, S::Sy, S::Cx, S::Cy, S::ImageWidth, S::ImageHeight};
+const QVector<S> kDivision   = {S::Kappa};
+const QVector<S> kPolynomial = {S::K1, S::K2, S::K3, S::P1, S::P2};
+
+QVector<S> joinSlots(std::initializer_list<QVector<S>> lst) {
+    QVector<S> out;
+    for (const QVector<S>& part : lst) out += part;
+    return out;
+}
+
+const QHash<QString, QVector<S>>& camParSlotTable() {
+    static const QHash<QString, QVector<S>> s_map = [] {
+        QHash<QString, QVector<S>> m;
+        // 投影（普通镜头）
+        m[QStringLiteral("area_scan_division")]    = joinSlots({{S::Focus}, kDivision, kTailSxSy});
+        m[QStringLiteral("area_scan_polynomial")]  = joinSlots({{S::Focus}, kPolynomial, kTailSxSy});
+        // 超远心
+        m[QStringLiteral("area_scan_hypercentric_division")]   = joinSlots({{S::Focus}, kDivision, kTailSxSy});
+        m[QStringLiteral("area_scan_hypercentric_polynomial")] = joinSlots({{S::Focus}, kPolynomial, kTailSxSy});
+        // 物侧远心：首元是放大倍率
+        m[QStringLiteral("area_scan_telecentric_division")]    = joinSlots({{S::Magnification}, kDivision, kTailSxSy});
+        m[QStringLiteral("area_scan_telecentric_polynomial")]  = joinSlots({{S::Magnification}, kPolynomial, kTailSxSy});
+        // 像面倾斜（Scheimpflug）：多 ImagePlaneDist / Tilt / Rot
+        m[QStringLiteral("area_scan_tilt_division")] =
+            joinSlots({{S::Focus}, kDivision, {S::ImagePlaneDist, S::Tilt, S::Rot}, kTailSxSy});
+        m[QStringLiteral("area_scan_tilt_polynomial")] =
+            joinSlots({{S::Focus}, kPolynomial, {S::ImagePlaneDist, S::Tilt, S::Rot}, kTailSxSy});
+        // 像侧远心 + 倾斜：没有 ImagePlaneDist（像侧远心时它无意义）
+        m[QStringLiteral("area_scan_tilt_image_side_telecentric_division")] =
+            joinSlots({{S::Focus}, kDivision, {S::Tilt, S::Rot}, kTailSxSy});
+        m[QStringLiteral("area_scan_tilt_image_side_telecentric_polynomial")] =
+            joinSlots({{S::Focus}, kPolynomial, {S::Tilt, S::Rot}, kTailSxSy});
+        // 物侧远心 + 倾斜：首元是放大倍率，且**有** ImagePlaneDist
+        m[QStringLiteral("area_scan_tilt_object_side_telecentric_division")] =
+            joinSlots({{S::Magnification}, kDivision, {S::ImagePlaneDist, S::Tilt, S::Rot}, kTailSxSy});
+        m[QStringLiteral("area_scan_tilt_object_side_telecentric_polynomial")] =
+            joinSlots({{S::Magnification}, kPolynomial, {S::ImagePlaneDist, S::Tilt, S::Rot}, kTailSxSy});
+        // 双侧远心 + 倾斜：放大倍率，没有 ImagePlaneDist
+        m[QStringLiteral("area_scan_tilt_bilateral_telecentric_division")] =
+            joinSlots({{S::Magnification}, kDivision, {S::Tilt, S::Rot}, kTailSxSy});
+        m[QStringLiteral("area_scan_tilt_bilateral_telecentric_polynomial")] =
+            joinSlots({{S::Magnification}, kPolynomial, {S::Tilt, S::Rot}, kTailSxSy});
+        return m;
+    }();
+    return s_map;
+}
+}   // namespace
+
+const QVector<CamParSlot>& calibCamParSlots(const QString& strCameraType) {
+    static const QVector<CamParSlot> s_empty;
+    const auto it = camParSlotTable().constFind(strCameraType);
+    return it == camParSlotTable().constEnd() ? s_empty : it.value();
+}
+
+const QStringList& calibCameraTypes() {
+    // 20260913 ZJH 顺序固定成「普通 → 远心 → 倾斜 → 超远心」，各自除式在前多项式在后：
+    // 这就是界面下拉框的顺序，按现场使用频度排，不按字母序
+    static const QStringList s_lstTypes = {
+        QStringLiteral("area_scan_division"),
+        QStringLiteral("area_scan_polynomial"),
+        QStringLiteral("area_scan_telecentric_division"),
+        QStringLiteral("area_scan_telecentric_polynomial"),
+        QStringLiteral("area_scan_tilt_division"),
+        QStringLiteral("area_scan_tilt_polynomial"),
+        QStringLiteral("area_scan_tilt_object_side_telecentric_division"),
+        QStringLiteral("area_scan_tilt_object_side_telecentric_polynomial"),
+        QStringLiteral("area_scan_tilt_bilateral_telecentric_division"),
+        QStringLiteral("area_scan_tilt_bilateral_telecentric_polynomial"),
+        QStringLiteral("area_scan_tilt_image_side_telecentric_division"),
+        QStringLiteral("area_scan_tilt_image_side_telecentric_polynomial"),
+        QStringLiteral("area_scan_hypercentric_division"),
+        QStringLiteral("area_scan_hypercentric_polynomial"),
+    };
+    return s_lstTypes;
+}
+
+bool calibCameraTypeValid(const QString& strType) { return camParSlotTable().contains(strType); }
+
+HTuple calibMakeCamParTuple(const QString& strCameraType, const QVector<double>& vecCamPar) {
+    // 20260913 ZJH 型号字符串必须在最前面。老式「不带型号、由 CameraType 参数另给」的形式 HALCON 仍认，
+    // 但那种形式下 8 个数的 division 与 8 个数的 telecentric_division **长度完全相同、无法区分**，
+    // 存进文件再读回来就分不清了。所以本项目统一用带型号的现行形式
+    const QByteArray baType = strCameraType.toUtf8();
+    HTuple tup{baType.constData()};
+    return tup.TupleConcat(calibVecToTuple(vecCamPar));
+}
+
+bool calibSplitCamParTuple(const HTuple& tup, QString* pType, QVector<double>* pVec) {
+    try {
+        if (tup.Length() < 2) return false;
+        // 20260913 ZJH 第一元必须是字符串；不是就说明拿到的是老式 tuple（或根本不是内参），
+        // 此时**不猜型号**——猜错会让后面所有换算静默错位，报失败让调用方去查
+        // 20260913 ZJH 转成 int 再比：HTupleType 的枚举量是由另一套 C 枚举（STRING_PAR 等）赋值的，
+        // 直接用 != 比会触发 MSVC C5054「不同类型的枚举之间的运算符已弃用」，而本项目是零警告红线
+        if (static_cast<int>(tup[0].Type()) != static_cast<int>(eTupleTypeString)) return false;
+        if (pType) *pType = QString::fromUtf8(tup[0].S().Text());
+        if (pVec) {
+            pVec->clear();
+            pVec->reserve(static_cast<int>(tup.Length()) - 1);
+            for (Hlong i = 1; i < tup.Length(); ++i) pVec->push_back(tup[i].D());
+        }
+        return true;
+    } catch (HException&) {
+        return false;
+    }
+}
+
+// ============================================================================
+// CalibResidual
+// ============================================================================
+
+QJsonObject CalibResidual::toJson() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("count"), nCount);
+    o.insert(QStringLiteral("rmsPx"), dRmsPx);
+    o.insert(QStringLiteral("maxPx"), dMaxPx);
+    o.insert(QStringLiteral("rmsMm"), dRmsMm);
+    o.insert(QStringLiteral("maxMm"), dMaxMm);
+    return o;
+}
+
+void CalibResidual::fromJson(const QJsonObject& o) {
+    nCount = o.value(QStringLiteral("count")).toInt(0);
+    dRmsPx = o.value(QStringLiteral("rmsPx")).toDouble(0.0);
+    dMaxPx = o.value(QStringLiteral("maxPx")).toDouble(0.0);
+    dRmsMm = o.value(QStringLiteral("rmsMm")).toDouble(0.0);
+    dMaxMm = o.value(QStringLiteral("maxMm")).toDouble(0.0);
+}
+
+// ============================================================================
+// 构造与装载
+// ============================================================================
+
+CalibTable::CalibTable() { clear(); }
+
+void CalibTable::clear() {
+    m_mode = CalibMode::None;
+    m_dMmPerPixel = 0.0;
+    m_bProjective = false;
+    m_vecPoints.clear();
+    m_plate = CalibPlateData();
+    m_residual = CalibResidual();
+    m_strNote.clear();
+    // 20260913 ZJH 四个矩阵都置单位阵而不是留默认构造：默认构造的 HHomMat2D 是无效句柄，
+    // 一旦被 worldFromPixel() 交出去，调用方用它就是一个 HALCON 异常，且现场看不出与「没标定」的区别
+    m_hoAffine.HomMat2dIdentity();
+    m_hoAffineInv.HomMat2dIdentity();
+    m_hoProj.HomMat2dIdentity();
+    m_hoProjInv.HomMat2dIdentity();
+    m_dAnchorRow = 0.0;
+    m_dAnchorCol = 0.0;
+}
+
+bool CalibTable::setScale(double dMmPerPixel, QString* pErr) {
+    // 20260913 ZJH 比例必须是有限正数：0 会让所有读数变成 0（看着像「量到了就是零」），负数没有物理意义
+    if (!std::isfinite(dMmPerPixel) || dMmPerPixel <= 0.0) {
+        if (pErr) *pErr = QStringLiteral("比例标定：mm/px 必须是有限正数，收到 %1").arg(dMmPerPixel);
+        return false;
+    }
+    const CalibTable backup = *this;              // 20260913 ZJH 失败不留半套模型：先备份，装不成就整体回滚
+    clear();
+    m_mode = CalibMode::Scale;
+    m_dMmPerPixel = dMmPerPixel;
+    if (!rebuildDerived(pErr)) { *this = backup; return false; }
+    return true;
+}
+
+bool CalibTable::setNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective, QString* pErr) {
+    // 20260913 ZJH 点数下限由数学决定，不是拍脑袋：仿射 6 个自由度需 3 点，投影 8 个自由度需 4 点。
+    // 现场实际应给更多点（九点标定就是 9 个）——多出来的点让最小二乘有意义，也才有残差可看
+    const int nMin = bProjective ? 4 : 3;
+    if (vecPoints.size() < nMin) {
+        if (pErr) *pErr = QStringLiteral("%1点标定至少要 %2 个点，收到 %3 个")
+                              .arg(bProjective ? QStringLiteral("投影") : QStringLiteral("仿射"))
+                              .arg(nMin).arg(vecPoints.size());
+        return false;
+    }
+    for (int i = 0; i < vecPoints.size(); ++i) {
+        const CalibPointPair& p = vecPoints[i];
+        if (!std::isfinite(p.dRow) || !std::isfinite(p.dCol) || !std::isfinite(p.dXMm) || !std::isfinite(p.dYMm)) {
+            if (pErr) *pErr = QStringLiteral("N 点标定：第 %1 个点含非有限数").arg(i + 1);
+            return false;
+        }
+    }
+    const CalibTable backup = *this;
+    clear();
+    m_mode = CalibMode::NPoint;
+    m_bProjective = bProjective;
+    m_vecPoints = vecPoints;
+    if (!rebuildDerived(pErr)) { *this = backup; return false; }
+    // 20260913 ZJH 残差在这里就算好并存进模型：向导要显示它，标定文件要记录它，
+    // 而它只有在「点对 + 刚解出的矩阵」都在手上时才算得出来
+    m_residual = computePointResidual();
+    return true;
+}
+
+bool CalibTable::setPlate(const CalibPlateData& plate, QString* pErr) {
+    if (!calibCameraTypeValid(plate.strCameraType)) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：未知镜头型号 %1").arg(plate.strCameraType);
+        return false;
+    }
+    // 20260913 ZJH 内参长度必须**精确**等于该型号的槽位数。这一条挡的是最危险的一类错：长度对不上时
+    // HALCON 未必报错，而是按它自己的解释去读，于是 Cx 的位置上读到的是 Tilt——程序照跑，读数静默地错。
+    // 有了槽位表就能在装载时挡住，不必等到量出怪值再去查
+    const QVector<CamParSlot>& vecSlots = calibCamParSlots(plate.strCameraType);
+    if (plate.vecCamPar.size() != vecSlots.size()) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：型号 %1 的内参应为 %2 个数，收到 %3 个")
+                              .arg(plate.strCameraType).arg(vecSlots.size()).arg(plate.vecCamPar.size());
+        return false;
+    }
+    if (!allFinite(plate.vecCamPar)) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：内参含非有限数");
+        return false;
+    }
+    // 20260913 ZJH 位姿固定 7 元（3 平移 + 3 旋转 + 1 表示码），这个长度与型号无关，可以硬校验
+    if (plate.vecPose.size() != 7 || !allFinite(plate.vecPose)) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：位姿必须是 7 元有限数，收到 %1 元").arg(plate.vecPose.size());
+        return false;
+    }
+    if (plate.nImageWidth <= 0 || plate.nImageHeight <= 0) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：图像尺寸非法 %1×%2").arg(plate.nImageWidth).arg(plate.nImageHeight);
+        return false;
+    }
+    const CalibTable backup = *this;
+    clear();
+    m_mode = CalibMode::Plate;
+    m_plate = plate;
+    if (!rebuildDerived(pErr)) { *this = backup; return false; }
+    return true;
+}
+
+// ============================================================================
+// 派生量
+// ============================================================================
+
+bool CalibTable::rebuildDerived(QString* pErr) {
+    try {
+        switch (m_mode) {
+            case CalibMode::None:
+                m_hoAffine.HomMat2dIdentity();
+                m_hoAffineInv.HomMat2dIdentity();
+                return true;
+
+            case CalibMode::Scale: {
+                // 20260913 ZJH 坐标口径（ICalibView.h 头注）：输入 (row, col)、输出 (X, Y)，且 X∥col、Y∥row。
+                // 于是 X = s·col、Y = s·row，矩阵是 [0 s 0; s 0 0]——**行列式为负是这条约定的必然结果，不是写反了**
+                const double s = m_dMmPerPixel;
+                m_hoAffine    = makeAffine(0.0, s, 0.0, s, 0.0, 0.0);
+                m_hoAffineInv = makeAffine(0.0, 1.0 / s, 0.0, 1.0 / s, 0.0, 0.0);
+                m_dAnchorRow = 0.0;
+                m_dAnchorCol = 0.0;
+                return true;                       // 20260913 ZJH 标称比例就是模型本身，不再由雅可比回算
+            }
+
+            case CalibMode::NPoint: {
+                const int nCount = m_vecPoints.size();
+                QVector<double> vecRow, vecCol, vecX, vecY, vecOne;
+                vecRow.reserve(nCount); vecCol.reserve(nCount);
+                vecX.reserve(nCount);   vecY.reserve(nCount);   vecOne.reserve(nCount);
+                double dSumRow = 0.0, dSumCol = 0.0;
+                for (const CalibPointPair& p : m_vecPoints) {
+                    vecRow.push_back(p.dRow); vecCol.push_back(p.dCol);
+                    vecX.push_back(p.dXMm);   vecY.push_back(p.dYMm);
+                    vecOne.push_back(1.0);
+                    dSumRow += p.dRow; dSumCol += p.dCol;
+                }
+                const HTuple htRow = calibVecToTuple(vecRow), htCol = calibVecToTuple(vecCol);
+                const HTuple htX   = calibVecToTuple(vecX),   htY   = calibVecToTuple(vecY);
+                const HTuple htOne = calibVecToTuple(vecOne);
+                // 20260913 ZJH 仿射永远都拟一份：投影模式下它当 worldFromPixel() 的一阶近似（拿同一组点对拟，
+                // 比另撒网格更贴切——近似要在标定点覆盖的区域最准）
+                m_hoAffine.VectorToHomMat2d(htRow, htCol, htX, htY);
+                m_hoAffineInv = m_hoAffine.HomMat2dInvert();
+                if (m_bProjective) {
+                    // HALCON 偏差：hom_vector_to_proj_hom_mat2d 吃的是**齐次**坐标（多一路权重 Pw/Qw，全填 1），
+                    // 且 C++ 里 HomVectorToProjHomMat2d 是 void、直接设 this；同名的 VectorToProjHomMat2d
+                    // 返回的是**协方差**不是矩阵，别照着名字短的那个写
+                    m_hoProj.HomVectorToProjHomMat2d(htRow, htCol, htOne, htX, htY, htOne,
+                                                     "normalized_dlt");
+                    // 20260913 ZJH 逆变换把点对反过来再拟一次：hom_mat2d_invert 只认 6 元仿射，9 元投影它不接
+                    m_hoProjInv.HomVectorToProjHomMat2d(htX, htY, htOne, htRow, htCol, htOne,
+                                                        "normalized_dlt");
+                }
+                // 20260913 ZJH 锚点取标定点的质心：标称比例应当报「标定覆盖到的区域」的尺度，
+                // 而不是图像中心（N 点标定完全可能只覆盖画面一角）
+                m_dAnchorRow = dSumRow / nCount;
+                m_dAnchorCol = dSumCol / nCount;
+                break;
+            }
+
+            case CalibMode::Plate: {
+                // 20260913 ZJH 交给 HALCON 的内参必须带上型号字符串（现行形式）：不带的话
+                // area_scan_division 与 area_scan_telecentric_division 都是 8 个数、HALCON 分不出是哪种
+                m_hoCamPar = HCamPar(calibMakeCamParTuple(m_plate.strCameraType, m_plate.vecCamPar));
+                m_hoPose   = HPose(calibVecToTuple(m_plate.vecPose));
+                m_hoWorldToCam = m_hoPose.PoseToHomMat3d();
+                // 20260913 ZJH 锚点取图像中心：标定板标定覆盖整幅图，中心是最有代表性的一点
+                m_dAnchorRow = 0.5 * (m_plate.nImageHeight - 1);
+                m_dAnchorCol = 0.5 * (m_plate.nImageWidth - 1);
+                if (!fitApproxAffineOnGrid(pErr)) return false;
+                break;
+            }
+        }
+
+        // 20260913 ZJH NPoint / Plate 的标称比例由锚点处的雅可比行列式回算：|det| 是「1 px² 等于多少 mm²」，
+        // 开方就是「1 px 等于多少 mm」。非线性模式下这个数只是**一个代表值**，真要读数请用 lengthMmAt
+        double dDet = 0.0;
+        if (!jacobianDet(m_dAnchorRow, m_dAnchorCol, &dDet) || !(std::fabs(dDet) > 0.0)) {
+            if (pErr) *pErr = QStringLiteral("标定模型退化：锚点 (%1, %2) 处的雅可比行列式为 0，"
+                                             "多半是标定点共线或全部重合")
+                                  .arg(m_dAnchorRow).arg(m_dAnchorCol);
+            return false;
+        }
+        m_dMmPerPixel = std::sqrt(std::fabs(dDet));
+        return true;
+    } catch (HException& e) {
+        if (pErr) *pErr = QStringLiteral("标定模型构造失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+}
+
+bool CalibTable::fitApproxAffineOnGrid(QString* pErr) {
+    // 20260913 ZJH 在整幅图上撒 5×5 网格，逐点走**精确**映射，再最小二乘拟一个仿射。
+    // 为什么不用四个角：角点落在畸变最大处，只用它们会把整幅图的近似往边缘拉偏；均匀网格才是「整幅图上的一阶近似」
+    constexpr int kGrid = 5;
+    QVector<double> vecRow, vecCol, vecX, vecY;
+    vecRow.reserve(kGrid * kGrid); vecCol.reserve(kGrid * kGrid);
+    vecX.reserve(kGrid * kGrid);   vecY.reserve(kGrid * kGrid);
+    const double dMaxRow = m_plate.nImageHeight - 1.0;
+    const double dMaxCol = m_plate.nImageWidth - 1.0;
+    for (int i = 0; i < kGrid; ++i) {
+        for (int j = 0; j < kGrid; ++j) {
+            const double dRow = dMaxRow * i / (kGrid - 1);
+            const double dCol = dMaxCol * j / (kGrid - 1);
+            double dX = 0.0, dY = 0.0;
+            // 20260913 ZJH 个别网格点映射失败（极端畸变下会有）就跳过，不让整套标定因为一个角点报废
+            if (!pixelToWorldMm(dRow, dCol, &dX, &dY)) continue;
+            vecRow.push_back(dRow); vecCol.push_back(dCol);
+            vecX.push_back(dX);     vecY.push_back(dY);
+        }
+    }
+    if (vecRow.size() < 3) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：整幅图上只有 %1 个点映射成功，无法拟一阶近似")
+                              .arg(vecRow.size());
+        return false;
+    }
+    try {
+        m_hoAffine.VectorToHomMat2d(calibVecToTuple(vecRow), calibVecToTuple(vecCol), calibVecToTuple(vecX), calibVecToTuple(vecY));
+        m_hoAffineInv = m_hoAffine.HomMat2dInvert();
+    } catch (HException& e) {
+        if (pErr) *pErr = QStringLiteral("标定板标定：一阶近似拟合失败：%1")
+                              .arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    return true;
+}
+
+bool CalibTable::jacobianDet(double dRow, double dCol, double* pDet) const {
+    if (pDet) *pDet = 0.0;
+    double dXrp = 0.0, dYrp = 0.0, dXrm = 0.0, dYrm = 0.0, dXcp = 0.0, dYcp = 0.0, dXcm = 0.0, dYcm = 0.0;
+    // 20260913 ZJH 中心差分：四次精确映射换一个二阶精度的导数，比前向差分（一阶）明显准，代价只多两次
+    if (!pixelToWorldMm(dRow + kJacStepPx, dCol, &dXrp, &dYrp)) return false;
+    if (!pixelToWorldMm(dRow - kJacStepPx, dCol, &dXrm, &dYrm)) return false;
+    if (!pixelToWorldMm(dRow, dCol + kJacStepPx, &dXcp, &dYcp)) return false;
+    if (!pixelToWorldMm(dRow, dCol - kJacStepPx, &dXcm, &dYcm)) return false;
+    const double dStep = 2.0 * kJacStepPx;
+    const double dXdRow = (dXrp - dXrm) / dStep;      // ∂X/∂row
+    const double dYdRow = (dYrp - dYrm) / dStep;      // ∂Y/∂row
+    const double dXdCol = (dXcp - dXcm) / dStep;      // ∂X/∂col
+    const double dYdCol = (dYcp - dYcm) / dStep;      // ∂Y/∂col
+    const double dDet = dXdRow * dYdCol - dXdCol * dYdRow;
+    if (!std::isfinite(dDet)) return false;
+    if (pDet) *pDet = dDet;
+    return true;
+}
+
+CalibResidual CalibTable::computePointResidual() const {
+    CalibResidual res;
+    double dSumSqMm = 0.0, dSumSqPx = 0.0;
+    for (const CalibPointPair& p : m_vecPoints) {
+        double dX = 0.0, dY = 0.0;
+        if (!pixelToWorldMm(p.dRow, p.dCol, &dX, &dY)) continue;
+        double dRow = 0.0, dCol = 0.0;
+        if (!worldMmToPixel(p.dXMm, p.dYMm, &dRow, &dCol)) continue;
+        // 20260913 ZJH 正反两个方向都记：像素残差用来跟「<0.05 px」这类通用门槛比，
+        // 物理残差才是现场关心的「这套标定能保证多少 µm」。只报一个方向会让另一头的问题看不见
+        const double dErrMm = std::hypot(dX - p.dXMm, dY - p.dYMm);
+        const double dErrPx = std::hypot(dRow - p.dRow, dCol - p.dCol);
+        dSumSqMm += dErrMm * dErrMm;
+        dSumSqPx += dErrPx * dErrPx;
+        res.dMaxMm = std::max(res.dMaxMm, dErrMm);
+        res.dMaxPx = std::max(res.dMaxPx, dErrPx);
+        ++res.nCount;
+    }
+    if (res.nCount > 0) {
+        res.dRmsMm = std::sqrt(dSumSqMm / res.nCount);
+        res.dRmsPx = std::sqrt(dSumSqPx / res.nCount);
+    }
+    return res;
+}
+
+// ============================================================================
+// abi::ICalibView
+// ============================================================================
+
+double CalibTable::mmPerPixel() const {
+    // 20260913 ZJH 没有标定时返回 0 而不是 NaN：hasScale() 已经说了「没有」，这里再给个 NaN 只会让
+    // 忘记判 hasScale 的调用方把 NaN 传播出去；0 至少在下游一眼看得出不对
+    return m_mode == CalibMode::None ? 0.0 : m_dMmPerPixel;
+}
+
+bool CalibTable::nonlinear() const {
+    // 20260913 ZJH Scale 与 NPoint(仿射) 下矩阵就是模型本身，精确；其余两种矩阵只是一阶近似
+    if (m_mode == CalibMode::Plate) return true;
+    if (m_mode == CalibMode::NPoint) return m_bProjective;
+    return false;
+}
+
+bool CalibTable::pixelToWorldMm(double dRow, double dCol, double* pXMm, double* pYMm) const {
+    if (pXMm) *pXMm = kNaN;                       // 20260913 ZJH 先写 NaN：失败路径上调用方不必自己清
+    if (pYMm) *pYMm = kNaN;
+    if (m_mode == CalibMode::None) return false;
+    if (!std::isfinite(dRow) || !std::isfinite(dCol)) return false;
+    try {
+        double dX = kNaN, dY = kNaN;
+        if (m_mode == CalibMode::Plate) {
+            HTuple htX, htY;
+            // HALCON 偏差：Scale 是**目标单位有多少米**（'mm' 等价于 0.001），不是乘上去的因子。
+            // 传数字而不传字符串：字符串拼错时 HALCON 报的错与单位无关、很难联想到这里
+            m_hoCamPar.ImagePointsToWorldPlane(m_hoPose, HTuple(dRow), HTuple(dCol), HTuple(kMeterPerMm), &htX, &htY);
+            if (htX.Length() < 1 || htY.Length() < 1) return false;
+            dX = htX.D();
+            dY = htY.D();
+        } else if (m_bProjective) {
+            double dQy = 0.0, dQw = 0.0;
+            // HALCON 偏差：ProjectiveTransPoint2d **返回** Qx，另外两路由指针出参给（与 AffineTransPoint2d 同形态）
+            const double dQx = m_hoProj.ProjectiveTransPoint2d(dRow, dCol, 1.0, &dQy, &dQw);
+            if (!(std::fabs(dQw) > kHomogeneousEps)) return false;   // 映到无穷远：没有有限世界坐标
+            dX = dQx / dQw;
+            dY = dQy / dQw;
+        } else {
+            dX = m_hoAffine.AffineTransPoint2d(dRow, dCol, &dY);
+        }
+        if (!std::isfinite(dX) || !std::isfinite(dY)) return false;
+        if (pXMm) *pXMm = dX;
+        if (pYMm) *pYMm = dY;
+        return true;
+    } catch (HException&) {
+        return false;                              // 20260913 ZJH 契约是「绝不抛」：算子在运行路径上调它
+    }
+}
+
+bool CalibTable::worldMmToPixel(double dXMm, double dYMm, double* pRow, double* pCol) const {
+    if (pRow) *pRow = kNaN;
+    if (pCol) *pCol = kNaN;
+    if (m_mode == CalibMode::None) return false;
+    if (!std::isfinite(dXMm) || !std::isfinite(dYMm)) return false;
+    try {
+        double dRow = kNaN, dCol = kNaN;
+        if (m_mode == CalibMode::Plate) {
+            // 20260913 ZJH 三步：mm → m（HALCON 位姿的平移分量是米）；世界点经位姿变到**相机坐标系**；
+            // 再由内参投影成像素。位姿本身就是「世界平面在相机坐标系下的位姿」，所以方向正好是世界→相机，不用求逆
+            double dCamY = 0.0, dCamZ = 0.0;
+            const double dCamX = m_hoWorldToCam.AffineTransPoint3d(dXMm * kMeterPerMm, dYMm * kMeterPerMm, 0.0,
+                                                                   &dCamY, &dCamZ);
+            HTuple htRow, htCol;
+            m_hoCamPar.Project3dPoint(HTuple(dCamX), HTuple(dCamY), HTuple(dCamZ), &htRow, &htCol);
+            if (htRow.Length() < 1 || htCol.Length() < 1) return false;
+            dRow = htRow.D();
+            dCol = htCol.D();
+        } else if (m_bProjective) {
+            double dQy = 0.0, dQw = 0.0;
+            const double dQx = m_hoProjInv.ProjectiveTransPoint2d(dXMm, dYMm, 1.0, &dQy, &dQw);
+            if (!(std::fabs(dQw) > kHomogeneousEps)) return false;
+            dRow = dQx / dQw;
+            dCol = dQy / dQw;
+        } else {
+            dRow = m_hoAffineInv.AffineTransPoint2d(dXMm, dYMm, &dCol);
+        }
+        if (!std::isfinite(dRow) || !std::isfinite(dCol)) return false;
+        if (pRow) *pRow = dRow;
+        if (pCol) *pCol = dCol;
+        return true;
+    } catch (HException&) {
+        return false;
+    }
+}
+
+double CalibTable::lengthMmAt(double dRow, double dCol, double dLenPx, double dDirRad) const {
+    if (m_mode == CalibMode::None) return kNaN;
+    if (!std::isfinite(dRow) || !std::isfinite(dCol) || !std::isfinite(dLenPx) || !std::isfinite(dDirRad)) return kNaN;
+    // 20260913 ZJH 把这一段的两个端点**各自精确映到世界**再求距离，不走局部雅可比。
+    // 同样的代价（两次映射 vs 四次），结果却是精确的：物理上直的边在图上被畸变弯了，但两个端点的世界坐标
+    // 仍然是那条边的两端，弦长就是真长度。跨越大畸变区时这一条比雅可比近似明显更准
+    const double dHalf = 0.5 * std::fabs(dLenPx);
+    // 20260913 ZJH 角度约定与拟合直线/位置修正同源：行向下为正，所以方向向量的行分量取负
+    const double dDRow = -std::sin(dDirRad) * dHalf;
+    const double dDCol = std::cos(dDirRad) * dHalf;
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+    if (!pixelToWorldMm(dRow - dDRow, dCol - dDCol, &dX1, &dY1)) return kNaN;
+    if (!pixelToWorldMm(dRow + dDRow, dCol + dDCol, &dX2, &dY2)) return kNaN;
+    return std::hypot(dX2 - dX1, dY2 - dY1);
+}
+
+double CalibTable::areaMm2At(double dRow, double dCol, double dAreaPx2) const {
+    if (m_mode == CalibMode::None) return kNaN;
+    if (!std::isfinite(dRow) || !std::isfinite(dCol) || !std::isfinite(dAreaPx2)) return kNaN;
+    // 20260913 ZJH 面积没有方向，锚点处的雅可比行列式就是完整的一阶答案（面积的一阶量本来就是行列式）。
+    // 这里确实是**局部近似**：斑点横跨大畸变区时会有偏差，要精确得把轮廓逐点映射后再算面积（节点层的事）
+    double dDet = 0.0;
+    if (!jacobianDet(dRow, dCol, &dDet)) return kNaN;
+    return std::fabs(dDet) * dAreaPx2;
+}
+
+// ============================================================================
+// 单位
+// ============================================================================
+
+bool CalibTable::unitValid(const QString& strUnit) {
+    return strUnit == QStringLiteral("mm") || strUnit == QStringLiteral("um");
+}
+
+double CalibTable::mmToUnit(double dMm, const QString& strUnit) {
+    return strUnit == QStringLiteral("um") ? dMm * kUmPerMm : dMm;
+}
+
+double CalibTable::unitToMm(double dValue, const QString& strUnit) {
+    return strUnit == QStringLiteral("um") ? dValue / kUmPerMm : dValue;
+}
+
+// ============================================================================
+// 文件
+// ============================================================================
+
+QJsonObject CalibTable::toJson() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("version"), 1);
+    o.insert(QStringLiteral("mode"), calibModeToString(m_mode));
+    // 20260913 ZJH 文件里写死 mm：这个键不是「可选单位」，是给读文件的人一个明确交代——
+    // 里面所有长度都是毫米。µm 只出现在算子的显示层（设计规格 §0 ③）
+    o.insert(QStringLiteral("unit"), QStringLiteral("mm"));
+    if (!m_strNote.isEmpty()) o.insert(QStringLiteral("note"), m_strNote);
+
+    // 20260913 ZJH 只写**当前模式**那一块。三块全写会让人以为另外两块也生效，
+    // 而且手工改了不生效的那块之后完全没有反馈，是最容易误导现场的一种文件格式
+    switch (m_mode) {
+        case CalibMode::Scale: {
+            QJsonObject s;
+            s.insert(QStringLiteral("mmPerPixel"), m_dMmPerPixel);
+            o.insert(QStringLiteral("scale"), s);
+            break;
+        }
+        case CalibMode::NPoint: {
+            QJsonObject n;
+            n.insert(QStringLiteral("projective"), m_bProjective);
+            QJsonArray arrPts;
+            for (const CalibPointPair& p : m_vecPoints) {
+                QJsonObject po;
+                po.insert(QStringLiteral("row"), p.dRow);
+                po.insert(QStringLiteral("col"), p.dCol);
+                po.insert(QStringLiteral("x"), p.dXMm);
+                po.insert(QStringLiteral("y"), p.dYMm);
+                arrPts.push_back(po);
+            }
+            n.insert(QStringLiteral("points"), arrPts);
+            o.insert(QStringLiteral("nPoint"), n);
+            break;
+        }
+        case CalibMode::Plate: {
+            QJsonObject p;
+            p.insert(QStringLiteral("cameraType"), m_plate.strCameraType);
+            p.insert(QStringLiteral("camPar"), vecToJsonArray(m_plate.vecCamPar));
+            p.insert(QStringLiteral("pose"), vecToJsonArray(m_plate.vecPose));
+            p.insert(QStringLiteral("plateDescr"), m_plate.strPlateDescr);
+            p.insert(QStringLiteral("imageWidth"), m_plate.nImageWidth);
+            p.insert(QStringLiteral("imageHeight"), m_plate.nImageHeight);
+            p.insert(QStringLiteral("poseCount"), m_plate.nPoseCount);
+            o.insert(QStringLiteral("plate"), p);
+            break;
+        }
+        case CalibMode::None:
+            break;
+    }
+    if (m_residual.valid()) o.insert(QStringLiteral("residual"), m_residual.toJson());
+    return o;
+}
+
+bool CalibTable::fromJson(const QJsonObject& o, QString* pErr) {
+    const int nVersion = o.value(QStringLiteral("version")).toInt(0);
+    // 20260913 ZJH 版本必须认得：将来 v2 加了新模型，老程序读到它应当**响亮地拒绝**，
+    // 而不是把认识的那部分读进去、剩下的当默认值——那会得到一套看着正常、实际不完整的标定
+    if (nVersion != 1) {
+        if (pErr) *pErr = QStringLiteral("标定文件版本 %1 不认识（本程序只认 1）").arg(nVersion);
+        return false;
+    }
+    bool bModeOk = false;
+    const CalibMode mode = calibModeFromString(o.value(QStringLiteral("mode")).toString(), &bModeOk);
+    if (!bModeOk) {
+        if (pErr) *pErr = QStringLiteral("标定文件：未知模式 %1").arg(o.value(QStringLiteral("mode")).toString());
+        return false;
+    }
+    const QString strNote = o.value(QStringLiteral("note")).toString();
+
+    bool bLoaded = false;
+    switch (mode) {
+        case CalibMode::None:
+            clear();
+            bLoaded = true;
+            break;
+        case CalibMode::Scale:
+            bLoaded = setScale(o.value(QStringLiteral("scale")).toObject()
+                                   .value(QStringLiteral("mmPerPixel")).toDouble(0.0), pErr);
+            break;
+        case CalibMode::NPoint: {
+            const QJsonObject n = o.value(QStringLiteral("nPoint")).toObject();
+            QVector<CalibPointPair> vecPts;
+            const QJsonArray arrPts = n.value(QStringLiteral("points")).toArray();
+            vecPts.reserve(arrPts.size());
+            for (const QJsonValue& v : arrPts) {
+                const QJsonObject po = v.toObject();
+                CalibPointPair p;
+                p.dRow = po.value(QStringLiteral("row")).toDouble(0.0);
+                p.dCol = po.value(QStringLiteral("col")).toDouble(0.0);
+                p.dXMm = po.value(QStringLiteral("x")).toDouble(0.0);
+                p.dYMm = po.value(QStringLiteral("y")).toDouble(0.0);
+                vecPts.push_back(p);
+            }
+            bLoaded = setNPoint(vecPts, n.value(QStringLiteral("projective")).toBool(false), pErr);
+            break;
+        }
+        case CalibMode::Plate: {
+            const QJsonObject pj = o.value(QStringLiteral("plate")).toObject();
+            CalibPlateData plate;
+            plate.strCameraType  = pj.value(QStringLiteral("cameraType")).toString();
+            plate.vecCamPar      = jsonArrayToVec(pj.value(QStringLiteral("camPar")));
+            plate.vecPose        = jsonArrayToVec(pj.value(QStringLiteral("pose")));
+            plate.strPlateDescr  = pj.value(QStringLiteral("plateDescr")).toString();
+            plate.nImageWidth    = pj.value(QStringLiteral("imageWidth")).toInt(0);
+            plate.nImageHeight   = pj.value(QStringLiteral("imageHeight")).toInt(0);
+            plate.nPoseCount     = pj.value(QStringLiteral("poseCount")).toInt(0);
+            bLoaded = setPlate(plate, pErr);
+            break;
+        }
+    }
+    if (!bLoaded) return false;
+    m_strNote = strNote;
+    // 20260913 ZJH 文件里的残差**盖过**刚才现算的那份。两个原因：① plate 的重投影残差只有解算时算得出，
+    // 现在根本算不了；② N 点现算的值与存的值本应一致，让文件说了算才能保证 load(save()) 逐字段恒等
+    if (o.contains(QStringLiteral("residual"))) m_residual.fromJson(o.value(QStringLiteral("residual")).toObject());
+    return true;
+}
+
+bool CalibTable::load(const QString& strPath, QString* pErr) {
+    // 20260913 ZJH 相对路径相对 recipes/（与模板 .shm、DL 模型同一条规矩，见 abi/PathExpand.h）
+    const QString strFull = abi::resolveRecipePath(strPath);
+    QFile file(strFull);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (pErr) *pErr = QStringLiteral("标定文件打不开：%1（%2）").arg(strFull, file.errorString());
+        return false;
+    }
+    const QByteArray ba = file.readAll();
+    file.close();
+    QJsonParseError parseErr{};
+    const QJsonDocument doc = QJsonDocument::fromJson(ba, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (pErr) *pErr = QStringLiteral("标定文件不是合法 JSON 对象：%1（%2）").arg(strFull, parseErr.errorString());
+        return false;
+    }
+    return fromJson(doc.object(), pErr);
+}
+
+bool CalibTable::save(const QString& strPath, QString* pErr) const {
+    const QString strFull = abi::resolveRecipePath(strPath);
+    // 20260913 ZJH 用 QSaveFile 而不是 QFile：标定是一份要用很久的资产，写到一半断电/崩溃不能把旧文件毁掉。
+    // QSaveFile 写临时文件、commit 时原子替换，失败就什么都没动
+    QSaveFile file(strFull);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (pErr) *pErr = QStringLiteral("标定文件写不了：%1（%2）").arg(strFull, file.errorString());
+        return false;
+    }
+    const QJsonDocument doc(toJson());
+    if (file.write(doc.toJson(QJsonDocument::Indented)) < 0) {
+        if (pErr) *pErr = QStringLiteral("标定文件写入失败：%1").arg(strFull);
+        return false;
+    }
+    if (!file.commit()) {
+        if (pErr) *pErr = QStringLiteral("标定文件提交失败：%1（%2）").arg(strFull, file.errorString());
+        return false;
+    }
+    return true;
+}
+
+}   // namespace quartz::vision

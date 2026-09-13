@@ -1,4 +1,5 @@
 #include "StationRunner.h"
+#include "CalibTable.h"
 #include "CheckItem.h"
 #include "Clock.h"
 #include "CrashGuard.h"
@@ -33,7 +34,32 @@ private:
 
 StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int nHalconThreads)
     : m_def(def), m_registry(registry), m_nHalconThreads(nHalconThreads < 1 ? 1 : nHalconThreads)
-    , m_pQueue(makeFrameQueue(def.nQueueCapacity, def.nQueueMaxAgeMs)) {}
+    , m_pQueue(makeFrameQueue(def.nQueueCapacity, def.nQueueMaxAgeMs)) {
+    // 20260913 ZJH M5：按工位定义加载标定，这里是 RunContext::pCalib 的**唯一生产来源**。
+    // 放构造函数而不是 start()：标定是这个工位的静态属性，start/stop 反复来回不该反复读盘；
+    // 而且界面在工位还没跑起来时就要能问「这一站标了没有」（calibration() != nullptr）。
+    //
+    // 加载失败**不让装配失败**，只记一条 Warn：整条产线不该因为一个工位的标定文件坏了就起不来，
+    // 其余工位（很多是不需要物理单位的，比如只读码、只判有无）照样该能跑。真正受影响的是
+    // 像素转物理这类节点——它们拿不到标定会各自报 ConfigError，那句话直接指向病因，
+    // 比在装配期给一句笼统的「方案加载失败」有用得多
+    if (!def.strCalibration.isEmpty()) {
+        auto pCalib = std::make_unique<CalibTable>();
+        QString strErr;
+        if (pCalib->load(def.strCalibration, &strErr)) {
+            m_pCalib = std::move(pCalib);
+            QZ_LOGI("Station", QStringLiteral("工位 %1 标定已加载：%2（%3 mm/px%4）")
+                                   .arg(def.strName, def.strCalibration)
+                                   .arg(m_pCalib->mmPerPixel())
+                                   .arg(m_pCalib->nonlinear() ? QStringLiteral("，含畸变校正") : QString()));
+        } else {
+            QZ_LOGW("Station", QStringLiteral("工位 %1 标定加载失败，本站的物理单位换算将报配置错：%2")
+                                   .arg(def.strName, strErr));
+        }
+    }
+}
+
+const abi::ICalibView* StationRunner::calibration() const { return m_pCalib.get(); }
 
 StationRunner::~StationRunner() { stop(); }
 
@@ -198,6 +224,10 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rc.frame = pFrame;
     rc.pTable = &table;
     rc.pStop = &m_bStop;
+    // 20260913 ZJH M5：把本工位的标定交给算子（像素转物理等按它换算物理单位）。
+    // 没有标定时是 nullptr，算子那边报 ConfigError——**不给一个「1 mm/px 的假标定」**：
+    // 那会让读数量纲看着对、数值全错，且没有任何信息指向病因
+    rc.pCalib = m_pCalib.get();
     rc.strStation = m_def.strName;
     rc.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
     // 20260903 ZJH S1：节拍预算进截止时间（S0-b3 终审 M2 的生产写入方）。0 = 不限，引擎与算子都按 nDeadlineUs > 0 判断

@@ -2,6 +2,31 @@
 #include <HalconCpp.h>
 namespace quartz::abi {
 // 20260902 ZJH 算子访问标定的只读接口（对位扩展的落点，spec §15）。S5 才有实现；没有标定时 hasScale 为 false
+//
+// ============================================================================
+// 20260913 ZJH M5：尾部追加点级映射。**为什么非加不可**（设计规格 §2.2）——
+//
+// 原来的三个函数把标定压成一个 `HHomMat2D`，那是 2×3 **仿射**：只能表达比例、旋转、平移、剪切。
+// 它**装不下**径向畸变（半径的偶次项）与像面倾斜（Scheimpflug）带来的透视项。半导体测量要的是
+// 微米级读数，拿一阶近似去承载标定板标出来的非线性模型，等于先把结果做坏再交给下游。
+//
+// 所以本次追加五个函数，走的是点级映射（内部由 image_points_to_world_plane / 投影变换实现），
+// 并新增 nonlinear() 让调用方**问得出**「那个矩阵到底是不是近似」。
+//
+// 既有三个函数一个不动，语义只做一处澄清：nonlinear() 为 true 时，worldFromPixel() 是整幅图上的
+// **最小二乘一阶近似**，只给「必须拿到一个矩阵」的旧调用方（叠加层预览、粗略换算）用；要读数就用
+// pixelToWorldMm / lengthMmAt。
+//
+// ABI 安全性论证（给架构线看）：追加虚函数改的是 vtable **尾部**，既有三个槽位序号不变；仓库内
+// 零个算子调用过本接口，且新槽位老插件根本不知道其存在、无法调用。头文件原注释「新虚函数只准追加
+// 在末尾」正是为此写的，故 kAbiVersion 保持 2 不动。架构线若判定要升版，改一个常量即可，本线无异议。
+//
+// 坐标口径（**全接口唯一约定，实现与调用方都按这条**）：
+//   · 像素侧第一坐标是 row、第二坐标是 col（与仓库其余部分、BaseTransform.h 一致）；
+//   · 世界侧 X 轴平行于 col（向右为正）、Y 轴平行于 row（向下为正），单位 **mm**；
+//   · 于是 (row, col) → (X, Y) 天然是一次坐标交换，scale 模式的矩阵是 [0 s 0; s 0 0]（行列式为负），
+//     这不是写反了，是这条约定的必然结果。CalibTable 的用例把它钉死了。
+// ============================================================================
 class ICalibView {
 public:
     virtual ~ICalibView() = default;
@@ -9,5 +34,29 @@ public:
     virtual double mmPerPixel() const = 0;
     virtual HalconCpp::HHomMat2D worldFromPixel() const = 0;
     // 新虚函数只准追加在末尾
+
+    // 20260913 ZJH M5 追加 ①：worldFromPixel() 是不是只是一阶近似。
+    // scale / nPoint(仿射) 模式为 false（矩阵就是模型本身，精确）；nPoint(投影) 与 plate 模式为 true
+    virtual bool nonlinear() const = 0;
+
+    // 20260913 ZJH M5 追加 ②：像素点 → 世界坐标（mm）。**这是非线性标定下唯一精确的取数口**。
+    // 返回 false = 没有标定或 HALCON 调用失败；此时 *pXMm / *pYMm 写 NaN，调用方不必自己判空
+    virtual bool pixelToWorldMm(double dRow, double dCol, double* pXMm, double* pYMm) const = 0;
+
+    // 20260913 ZJH M5 追加 ③：世界坐标（mm）→ 像素点。标定校验、把机械坐标画回图上要用。
+    // 返回 false 的含义同上
+    virtual bool worldMmToPixel(double dXMm, double dYMm, double* pRow, double* pCol) const = 0;
+
+    // 20260913 ZJH M5 追加 ④：一段像素长度换算成 mm。**必须给锚点与方向**——非线性标定下
+    // 「1 px 等于多少 mm」在画面不同位置、不同方向上并不相等，只给一个长度是问不出答案的。
+    // dDirRad 的角度约定与拟合直线/位置修正同源：行向下为正，故方向向量取 (−sin, cos) 配 (row, col)。
+    // 实现走「把这一段的两个端点各自精确映到世界再求距离」，不是局部雅可比近似——同样的代价，精确的结果。
+    // 无标定或失败返回 NaN（不返回 0：0 会被当成「量到了，就是零」，是最难查的一种错值）
+    virtual double lengthMmAt(double dRow, double dCol, double dLenPx, double dDirRad) const = 0;
+
+    // 20260913 ZJH M5 追加 ⑤：一块像素面积换算成 mm²。面积没有方向，锚点处的局部雅可比行列式就是
+    // 完整答案（面积的一阶量本来就是行列式），故这里确实是局部近似——斑点面积横跨大畸变区时会有偏差，
+    // 要精确请改用轮廓逐点映射后算面积（那是节点层的事，不进本接口）。无标定或失败返回 NaN
+    virtual double areaMm2At(double dRow, double dCol, double dAreaPx2) const = 0;
 };
 }

@@ -16,6 +16,8 @@
 
 namespace quartz::vision {
 
+class CalibTable;   // 20260913 ZJH M5：只做成员指针，完整类型在 StationRunner.cpp 里要
+
 // ======================= 用户决策（设计文档 §16 第 1 条，已回填） =======================
 // 20260905 ZJH 决策正文（S2 设计 §1 D-S2-2，用户 2026-09-04 当面确认）：软触发后相机在 timeoutMs 内没给帧，
 // 用户选定「产 NG 记录并报警」——即本行 kSoftTriggerTimeoutPolicy = 0 早已实现的行为：发布一条无帧的超时记录
@@ -89,6 +91,10 @@ public:
     void setCommAccess(abi::ICommAccess* pComm);
     StationStats stats() const;                       // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
+    // 20260913 ZJH M5：本工位的标定（`RunContext::pCalib` 的生产来源）。没有标定时返回 nullptr。
+    // 构造时按 StationDef::calibration 一次性加载，之后只读——标定不是热更新对象：换标定等于换测量口径，
+    // 必须整方案重载，不能在产线跑着的时候悄悄换掉（否则前后两批件的读数不可比，追溯时无从分辨）
+    const abi::ICalibView* calibration() const;
 
 private:
     class Worker;
@@ -103,6 +109,9 @@ private:
     ToolRegistry&                              m_registry;
     int                                        m_nHalconThreads;
     std::unique_ptr<FrameQueue>                m_pQueue;
+    // 20260913 ZJH M5：本工位的标定。用 unique_ptr 而不是按值——CalibTable 的完整类型只在 .cpp 里要，
+    // 头文件保持不引 CalibTable.h（它带 HalconCpp 与 QJson，没必要让所有包含本头的翻译单元都背上）
+    std::unique_ptr<CalibTable>                m_pCalib;
     std::unique_ptr<FlowInstance>              m_pFlow;             // 20260903 ZJH start 时在调用线程建，之后只有工作线程碰
     std::unique_ptr<foundation::WorkerHost>    m_pHost;
     mutable QMutex                             m_mutex;             // 20260903 ZJH 护 m_publisher、m_triggerFn、m_stats、m_vecPending、m_mapParamMirror、m_pHost

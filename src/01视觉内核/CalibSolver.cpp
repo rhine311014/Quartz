@@ -1,0 +1,262 @@
+#include "CalibSolver.h"
+#include "PathExpand.h"
+#include <QFileInfo>
+#include <algorithm>
+#include <cmath>
+
+using namespace HalconCpp;
+
+namespace quartz::vision {
+namespace {
+
+constexpr double kMeterPerMm = 0.001;
+constexpr double kMeterPerUm = 1.0e-6;
+// 20260913 ZJH 标定至少要 3 个姿态。低于这个数，内参与位姿在数学上分不开（同一组观测既可以解释成
+// 「镜头畸变大」也可以解释成「板放歪了」），HALCON 未必报错，但解出来的参数没有意义
+constexpr int kMinPoses = 3;
+
+// 20260913 ZJH 起始内参：按槽位表逐槽填。**不硬编码任何型号的下标**——
+// HALCON 的 gen_cam_par_area_scan_* 只是 HDevelop 的过程（procedures/ 目录里），
+// 库里没有对应的算子，C++ 侧只能自己拼；拼错顺序不会报错，只会让标定发散或静默错位，
+// 所以这里走 calibCamParSlots() 这份从文档抄来、并有单测对照的表
+double slotStartValue(CamParSlot slot, const CalibCameraSetup& setup, int nWidth, int nHeight) {
+    switch (slot) {
+        case CamParSlot::Focus:         return setup.dFocusMm * kMeterPerMm;
+        case CamParSlot::Magnification: return setup.dMagnification;
+        // 20260913 ZJH 畸变系数起始一律 0：HALCON 文档推荐从「无畸变」出发，让优化自己找
+        case CamParSlot::Kappa:
+        case CamParSlot::K1:
+        case CamParSlot::K2:
+        case CamParSlot::K3:
+        case CamParSlot::P1:
+        case CamParSlot::P2:            return 0.0;
+        // 20260913 ZJH 像面到透镜的距离，起始取焦距（HALCON 文档的推荐）。注意物侧远心 + 倾斜型号
+        // 的首参是放大倍率、tuple 里没有 Focus 槽，但这一槽仍要一个长度值——所以 setup 里两个字段都留着
+        case CamParSlot::ImagePlaneDist: return setup.dFocusMm * kMeterPerMm;
+        case CamParSlot::Tilt:
+        case CamParSlot::Rot:           return 0.0;                          // 起始按「没倾斜」
+        case CamParSlot::Sx:
+        case CamParSlot::Sy:            return setup.dPixelSizeUm * kMeterPerUm;
+        // 20260913 ZJH 主点起始取图心。Cx 是**列**、Cy 是**行**——两者写反在方形图上完全看不出来，
+        // 而工业相机绝大多数不是方形图，写反了标定会明显变差却不报错
+        case CamParSlot::Cx:            return nWidth * 0.5;
+        case CamParSlot::Cy:            return nHeight * 0.5;
+        case CamParSlot::ImageWidth:    return nWidth;
+        case CamParSlot::ImageHeight:   return nHeight;
+    }
+    return 0.0;
+}
+
+// 20260913 ZJH 把 HTuple 的第 i 个元素当 double 取；越界返回 0
+double tupleAt(const HTuple& tup, Hlong i) {
+    return (i >= 0 && i < tup.Length()) ? tup[i].D() : 0.0;
+}
+
+}   // namespace
+
+QVector<double> CalibSolver::startCamPar(const CalibCameraSetup& setup, int nWidth, int nHeight) {
+    QVector<double> vec;
+    const QVector<CamParSlot>& vecSlots = calibCamParSlots(setup.strCameraType);
+    vec.reserve(vecSlots.size());
+    for (CamParSlot slot : vecSlots) vec.push_back(slotStartValue(slot, setup, nWidth, nHeight));
+    return vec;
+}
+
+bool CalibSolver::solveScale(double dKnownLengthMm, double dPixelLength, CalibTable* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("内部错误：输出为空"); return false; }
+    if (!std::isfinite(dKnownLengthMm) || dKnownLengthMm <= 0.0) {
+        if (pErr) *pErr = QStringLiteral("比例标定：已知长度必须是有限正数");
+        return false;
+    }
+    // 20260913 ZJH 像素长度也要挡 0：现场量的时候没量到（两条边没找着）就会送一个 0 进来，
+    // 除下去得到 inf，再被 setScale 拒绝，报出来的错却是「mm/px 必须是有限正数」——离病因太远
+    if (!std::isfinite(dPixelLength) || dPixelLength <= 0.0) {
+        if (pErr) *pErr = QStringLiteral("比例标定：像素长度必须是有限正数（量到 %1，多半是这一段没量着）")
+                              .arg(dPixelLength);
+        return false;
+    }
+    if (!pOut->setScale(dKnownLengthMm / dPixelLength, pErr)) return false;
+    pOut->setNote(QStringLiteral("比例标定：已知 %1 mm 对应 %2 px").arg(dKnownLengthMm).arg(dPixelLength));
+    return true;
+}
+
+bool CalibSolver::solveNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective,
+                              CalibTable* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("内部错误：输出为空"); return false; }
+    if (!pOut->setNPoint(vecPoints, bProjective, pErr)) return false;
+    pOut->setNote(QStringLiteral("%1 点标定（%2），残差 RMS %3 mm")
+                      .arg(vecPoints.size())
+                      .arg(bProjective ? QStringLiteral("投影") : QStringLiteral("仿射"))
+                      .arg(pOut->residual().dRmsMm));
+    return true;
+}
+
+CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTable* pOut) {
+    CalibSolveReport report;
+    if (!pOut) { report.strError = QStringLiteral("内部错误：输出为空"); return report; }
+    if (!calibCameraTypeValid(input.setup.strCameraType)) {
+        report.strError = QStringLiteral("未知镜头型号：%1").arg(input.setup.strCameraType);
+        return report;
+    }
+    if (input.vecImages.size() < kMinPoses) {
+        report.strError = QStringLiteral("标定板标定至少要 %1 张不同姿态的图，收到 %2 张")
+                              .arg(kMinPoses).arg(input.vecImages.size());
+        return report;
+    }
+    // 20260913 ZJH 板描述文件走与模板/模型同一条路径规矩（相对 recipes/、支持 ${环境变量}）。
+    // 存在性在这里就查：HALCON 找不到板文件时报的是一个通用的文件错，看不出是「板」的问题
+    const QString strDescr = abi::resolveRecipePath(input.strPlateDescr);
+    if (strDescr.isEmpty() || !QFileInfo::exists(strDescr)) {
+        report.strError = QStringLiteral("标定板描述文件不存在：%1").arg(strDescr);
+        return report;
+    }
+    if (input.nRefPoseIndex < 0 || input.nRefPoseIndex >= input.vecImages.size()) {
+        report.strError = QStringLiteral("参考姿态序号 %1 超出范围（共 %2 张）")
+                              .arg(input.nRefPoseIndex).arg(input.vecImages.size());
+        return report;
+    }
+
+    try {
+        int nWidth = 0, nHeight = 0;
+        {
+            // 20260913 ZJH 图像尺寸从**第一张图**取，不让用户填：填错了会让主点起始值偏到画面外
+            const HImage& hoFirst = input.vecImages.front();
+            Hlong nW = 0, nH = 0;
+            hoFirst.GetImageSize(&nW, &nH);
+            nWidth = static_cast<int>(nW);
+            nHeight = static_cast<int>(nH);
+        }
+        if (nWidth <= 0 || nHeight <= 0) {
+            report.strError = QStringLiteral("第一张标定图尺寸非法");
+            return report;
+        }
+
+        const QVector<double> vecStart = CalibSolver::startCamPar(input.setup, nWidth, nHeight);
+        HCalibData calibData;
+        calibData.CreateCalibData("calibration_object", 1, 1);
+        // 20260913 ZJH CameraType 传空 tuple：内参 tuple 自己第一元就带着型号（现行形式），
+        // 两处都给反而会在不一致时报一个含糊的错。HALCON 示例 calibrate_cameras_precision.hdev 也是这么传的
+        calibData.SetCalibDataCamParam(HTuple(0), HTuple(),
+                                       HCamPar(calibMakeCamParTuple(input.setup.strCameraType, vecStart)));
+        calibData.SetCalibDataCalibObject(0, HTuple(strDescr.toUtf8().constData()));
+
+        // 20260913 ZJH 逐张找板。**一张失败不放弃整批**：现场十几张里有一两张没拍全是常态，
+        // 记下序号让向导标红即可。姿态序号沿用图序号（HALCON 允许稀疏），这样报告里的序号与用户看到的图一一对应
+        for (int i = 0; i < input.vecImages.size(); ++i) {
+            try {
+                calibData.FindCalibObject(input.vecImages[i], 0, 0, i, HTuple(), HTuple());
+                ++report.nUsedPoses;
+            } catch (HException&) {
+                report.vecFailedImages.push_back(i);
+            }
+        }
+        if (report.nUsedPoses < kMinPoses) {
+            report.strError = QStringLiteral("只在 %1 张图里找到标定板（至少要 %2 张）：检查板是否拍全、"
+                                             "有无反光、板描述文件是否与实物一致")
+                                  .arg(report.nUsedPoses).arg(kMinPoses);
+            return report;
+        }
+        if (report.vecFailedImages.contains(input.nRefPoseIndex)) {
+            report.strError = QStringLiteral("参考姿态那张图（第 %1 张）没找到标定板，"
+                                             "换一张作参考或重拍这一张").arg(input.nRefPoseIndex + 1);
+            return report;
+        }
+
+        report.dHalconErrorPx = calibData.CalibrateCameras();
+
+        const HTuple htCamPar = calibData.GetCalibData(HString("camera"), HTuple(0), HTuple("params"));
+        QString strTypeBack;
+        QVector<double> vecCamPar;
+        if (!calibSplitCamParTuple(htCamPar, &strTypeBack, &vecCamPar)) {
+            report.strError = QStringLiteral("标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
+            return report;
+        }
+
+        // 20260913 ZJH 位姿索引是**两元** [相机号, 姿态号]，不是一个数。传一个数不会报错，
+        // 只会取到别的东西——这是 get_calib_data 最容易用错的一处
+        HTuple htPoseIdx(static_cast<Hlong>(0));
+        htPoseIdx = htPoseIdx.TupleConcat(HTuple(static_cast<Hlong>(input.nRefPoseIndex)));
+        HTuple htPose = calibData.GetCalibData(HString("calib_obj_pose"), htPoseIdx, HTuple("pose"));
+
+        // 20260913 ZJH 把世界原点从板中心挪到用户指定处。set_origin_pose 的平移单位是**米**
+        if (input.dOriginDxMm != 0.0 || input.dOriginDyMm != 0.0) {
+            const HPose hoShifted = HPose(htPose).SetOriginPose(input.dOriginDxMm * kMeterPerMm,
+                                                                input.dOriginDyMm * kMeterPerMm, 0.0);
+            htPose = hoShifted.ConvertToTuple();
+        }
+
+        CalibPlateData plate;
+        plate.strCameraType = strTypeBack;
+        plate.vecCamPar     = vecCamPar;
+        plate.vecPose       = calibTupleToVec(htPose);
+        plate.strPlateDescr = QFileInfo(strDescr).fileName();
+        plate.nImageWidth   = nWidth;
+        plate.nImageHeight  = nHeight;
+        plate.nPoseCount    = report.nUsedPoses;
+
+        QString strErr;
+        if (!pOut->setPlate(plate, &strErr)) { report.strError = strErr; return report; }
+
+        // ====================================================================
+        // 20260913 ZJH 残差：用**最终落盘的那套模型**回算，不直接抄 calibrate_cameras 的返回值。
+        //
+        // 两者不是一回事，这一点很要紧：HALCON 返回的是全部姿态、全部观测在优化器内部的平均重投影误差；
+        // 而生产时真正被用到的只有「这一套内参 + 参考姿态」这一个组合，还可能被 set_origin_pose 挪过原点。
+        // 现场关心的是后者能保证多少 µm，所以这里拿参考姿态的观测点逐点回算：
+        //   · 板上标记点的世界坐标（get_calib_data 'calib_obj' 'x'/'y'，单位米）→ 减去原点平移 → mm
+        //   · 观测到的像素坐标（get_calib_data_observ_points）
+        //   · 正向：像素 → 世界，与板上真值比 → mm 残差
+        //   · 反向：世界 → 像素，与观测比 → px 残差
+        // HALCON 那个数仍然照实记在 dHalconErrorPx 里，两个都给，谁也不替代谁。
+        // ====================================================================
+        const HTuple htObjX = calibData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("x"));
+        const HTuple htObjY = calibData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("y"));
+        HTuple htRow, htCol, htIndex, htObsPose;
+        calibData.GetCalibDataObservPoints(0, 0, input.nRefPoseIndex, &htRow, &htCol, &htIndex, &htObsPose);
+
+        CalibResidual res;
+        double dSumSqMm = 0.0, dSumSqPx = 0.0;
+        const Hlong nObs = std::min<Hlong>(htRow.Length(), htCol.Length());
+        for (Hlong k = 0; k < nObs; ++k) {
+            const Hlong nIdx = (k < htIndex.Length()) ? htIndex[k].L() : k;
+            if (nIdx < 0 || nIdx >= htObjX.Length() || nIdx >= htObjY.Length()) continue;
+            // 板坐标（米）→ 世界坐标（mm，已按 set_origin_pose 挪过原点，所以这里同样要减）
+            const double dTrueXMm = tupleAt(htObjX, nIdx) / kMeterPerMm - input.dOriginDxMm;
+            const double dTrueYMm = tupleAt(htObjY, nIdx) / kMeterPerMm - input.dOriginDyMm;
+            const double dObsRow = tupleAt(htRow, k);
+            const double dObsCol = tupleAt(htCol, k);
+            double dX = 0.0, dY = 0.0, dRow = 0.0, dCol = 0.0;
+            if (!pOut->pixelToWorldMm(dObsRow, dObsCol, &dX, &dY)) continue;
+            if (!pOut->worldMmToPixel(dTrueXMm, dTrueYMm, &dRow, &dCol)) continue;
+            const double dErrMm = std::hypot(dX - dTrueXMm, dY - dTrueYMm);
+            const double dErrPx = std::hypot(dRow - dObsRow, dCol - dObsCol);
+            dSumSqMm += dErrMm * dErrMm;
+            dSumSqPx += dErrPx * dErrPx;
+            res.dMaxMm = std::max(res.dMaxMm, dErrMm);
+            res.dMaxPx = std::max(res.dMaxPx, dErrPx);
+            ++res.nCount;
+        }
+        if (res.nCount > 0) {
+            res.dRmsMm = std::sqrt(dSumSqMm / res.nCount);
+            res.dRmsPx = std::sqrt(dSumSqPx / res.nCount);
+        }
+        pOut->setResidual(res);
+        report.residual = res;
+
+        pOut->setNote(QStringLiteral("标定板标定：%1，%2 张姿态，板 %3，HALCON 重投影 %4 px，"
+                                     "参考姿态回算 RMS %5 px / %6 mm")
+                          .arg(strTypeBack)
+                          .arg(report.nUsedPoses)
+                          .arg(plate.strPlateDescr)
+                          .arg(report.dHalconErrorPx, 0, 'g', 4)
+                          .arg(res.dRmsPx, 0, 'g', 4)
+                          .arg(res.dRmsMm, 0, 'g', 4));
+        report.bOk = true;
+        return report;
+    } catch (HException& e) {
+        report.strError = QStringLiteral("标定失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return report;
+    }
+}
+
+}   // namespace quartz::vision

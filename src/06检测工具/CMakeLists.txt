@@ -4,6 +4,8 @@ add_subdirectory(01图像源)
 add_subdirectory(02形状匹配)
 add_subdirectory(03卡尺)
 add_subdirectory(04找圆)
+# 20260913 ZJH M5-T3：像素转物理（A-19）。把上游像素读数按工位标定换算成 µm/mm 并按物理单位判上下限
+add_subdirectory(05像素转物理)
 add_subdirectory(06判定)
 add_subdirectory(10斑点)
 add_subdirectory(11浓淡检测)

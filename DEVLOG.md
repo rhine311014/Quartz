@@ -56,6 +56,27 @@
   闸门：全量 **359 passed / 0 failed**（12371 断言，基线 323），零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]` / `logs/crash/` 前后均 0。
 - **关联功能**: 高并发架构线 HC1 吞吐与内存基线（结项）
 
+### 14:38 - M5 标定与物理单位（P1 承载 + P2 求解 + P3 节点）
+- **修改文件**: `src/01视觉内核/abi/ICalibView.h`, `src/01视觉内核/{CalibTable.h,.cpp,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/06检测工具/05像素转物理/`（新目录 6 个文件）, `src/06检测工具/CMakeLists.txt`, `src/01视觉内核/{StationRunner.h,.cpp}`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/{TestCalibTable.cpp,TestCalibSolver.cpp,TestPixelToPhysical.cpp,CMakeLists.txt,plugins/CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-calibration-design.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-11 定本会话为**高精度标定工程师**（陶瓷/石英芯片级板、非线性畸变 / 相机倾斜 / 镜片瑕疵、像素→微米），09-13「开始开发」。标定此前**能力为零**：`ICalibView` 三个纯虚零实现、`RunContext::pCalib` 全仓无赋值点、`StationDef::strCalibration` 无消费者、`05像素转物理/` 空目录、八个测量算子检查项全是 `px`。
+  **① ABI 尾追（`kAbiVersion` 不动）**：既有的 `worldFromPixel()` 返的是 2×3 **仿射**，装不下径向畸变与像面倾斜的透视项——拿一阶近似承载微米级标定是自欺。尾部追加 `nonlinear/pixelToWorldMm/worldMmToPixel/lengthMmAt/areaMm2At` 五个点级映射，既有三个槽位序号一个不动、仓库内零算子调用过本接口，故不升版（与同日 HC1-T3 给 `StationStats` 尾追字段同一条纪律）。坐标口径在头注定死一次：像素侧 (row, col)、世界侧 X∥col / Y∥row、单位 mm，于是 scale 模式矩阵是 `[0 s 0; s 0 0]`（行列式为负是必然结果，不是写反）。
+  **② `CalibTable`（承载）**：三模式 `scale` / `nPoint`（仿射 N≥3 或投影 N≥4）/ `plate`（HALCON 内参+位姿）+ `<工位>.calib.json` 读写 + 正反映射 + 残差。承载与求解**分家**：运行期每工位 new 一个注入 `pCalib`，不该把标定板检测与多姿态优化拖进生产路径。
+  **③ `CalibSolver`（求解）**：`calibrate_cameras` 全链 + **14 种面阵镜头型号的槽位表**（逐条抄自 HALCON 26.05 `toc_calibration.html`）。三处核实出来的事实：现行内参 tuple **第一元是型号字符串**；**远心与倾斜可以组合**（`tilt_object_side_telecentric_*`，正是半导体常用的一档，我第一版误判为「HALCON 没有」）；各型号参数**个数与顺序都不同**（8–15 个），硬编码下标是本模块最容易埋的雷，故一律走槽位表。残差用**最终落盘的那套模型**回算参考姿态观测（正反两向、mm 与 px 都给），不直接抄 `calibrate_cameras` 的内部平均值——生产时用到的只有「这套内参 + 参考姿态」这一个组合。
+  **④ `PixelToPhysical` 节点**：五种换算形状分**精确档**（两点距离 / 单点坐标 / 圆直径——端点各自映到世界再算，畸变多大都不影响）与**近似档**（长度 / 面积——锚点处局部比例，上游给的本来就是标量时才用）。圆直径特意做成精确档（两条对径弦的平均），不是「半径 × 比例」。缺省单位 **µm**。刻意**不提供**「本节点自己指一个标定文件」的参数——标定是工位属性；工位没标定就报 `ConfigError`，**绝不退化成 1 mm/px**（那会给出量纲对、数值全错的读数，且没有任何信息指向病因）。
+  **⑤ 实测（HALCON 自带 `calib_distorted` 12 张 + `caltab_100mm` 板）**：多项式模型 HALCON 重投影 **0.0398 px**、参考姿态回算 RMS 0.0273 px / **0.0125 mm**；同批图换除式模型 0.307 px（**差 7.7 倍**——这批图畸变强，一个 κ 装不下，选型比拍多少张更要命）；**畸变模型对仿射的对照**：整幅图上仿射偏差 RMS 1.11 mm / 最大 3.91 mm，是标定模型自身残差的约 **88 倍**。节点侧：画面角落 100 px 短段，精确 28.12 mm vs「像素距离 × 标称比例」27.75 mm，**差 1.32%**（同一套标定换横跨全图的长对角线只差 0.66%，中心与边缘偏差互相抵消——这正是近似档坑人的场景：小尺寸、偏离视场中心）。
+  **⑥ 修掉的两个真缺陷**（都是先跑出红再改）：`image_points_to_world_plane` 的 `Scale` 是**目标单位有多少米**（mm = 0.001），不是乘上去的因子——传 1000 不报错、结果小 1e6 倍，症状是 `worldMmToPixel` 把每个点都投到主点上；`HTupleType` 与 `STRING_PAR` 比会触发 MSVC C5054，转 int 再比。
+  **⑦ 接通 `RunContext::pCalib` 的生产注入**（`StationRunner`）：构造时按 `StationDef::calibration` 加载
+  `CalibTable`，`runOne` 里 `rc.pCalib = m_pCalib.get()`，另给界面一个 `calibration()` 供「这一站标了没有」。
+  放构造函数不放 `start()`——标定是工位的静态属性，start/stop 来回不该反复读盘，且界面在工位没跑起来时就要问得到。
+  加载失败**只记 Warn、不让装配失败**：整条产线不该因为一个工位的标定文件坏了就起不来，其余工位（只读码、
+  只判有无的）照样该跑；真正受影响的节点会各自报 ConfigError，那句话直接指向病因。标定**不做热更新**——
+  换标定等于换测量口径，必须整方案重载，否则前后两批件的读数不可比、追溯时无从分辨。
+  闸门：全量 **378 passed / 0 failed**（12549 断言，其中本轮新增 23 用例 / 499 断言），零警告，
+  无头 `--solution recipes/default.json --frames 20 --fps 20` → `pass=20 result=ok` / ExitCode=0，
+  GUI 12 s 冒烟 ExitCode=0 / **0 条 `[ERROR]`** / `logs/crash/` 0 个 / 新插件 `quartz_tool_pixeltophysical` 正常加载。
+- **关联功能**: M5 标定与物理单位（A-19 / O-10 算子与内核侧）
+
 ### 14:09 - HC1-T4 池块公式按消费工位数展开 + 装配期内存闸门
 - **修改文件**: `src/10应用/{SolutionAssembler.h,.cpp}`, `src/07适配层/README.md`, `src/tests/{TestPoolBudget.cpp,TestSolutionAssembler.cpp,CMakeLists.txt}`
 - **修改类型**: 修复/新增

@@ -5,7 +5,7 @@ namespace quartz::ui {
 namespace {
 
 // 20260906 ZJH 静态目录表（U1 设计 §8）：16 条（20260913 M2-T1 位置修正、M6a 预处理与几何校正），类型名以各插件 staticTypeName() 为准、逐条核对过
-// （src/06检测工具 下 13 个子目录各暴露一个 staticTypeName，另外 4 个子目录——像素转物理/PLC读/PLC写/存图——
+// （src/06检测工具 下的子目录各暴露一个 staticTypeName，另外 3 个子目录——PLC读/PLC写/存图——
 // 不实现 ITool、不进 ToolRegistry，不在此表里）。声明顺序即「工具箱顺序」：采集 → 定位 → 测量 → 读码识别 → 判定 → 模板，
 // all() 直接原样返回，不再另排序。函数内 static 只构造一次，QVector<ToolInfo> 用聚合初始化（ToolInfo 是聚合类型）
 const QVector<ToolInfo>& catalogTable() {
@@ -23,6 +23,9 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("Blob"),        QStringLiteral("斑点"),     ToolCategory::Measure,  false },
         { QStringLiteral("Gray"),        QStringLiteral("浓淡检测"), ToolCategory::Measure,  false },
         { QStringLiteral("GeoCalc"),     QStringLiteral("几何运算"), ToolCategory::Measure,  false },
+        // 20260913 ZJH M5-T3：像素转物理（A-19）。归「测量」类——它产出的是一个带单位的读数并按物理单位判上下限，
+        // 与卡尺/找圆同类；归「输出」不合适，输出类是把结果送出去（PLC、存图）
+        { QStringLiteral("PixelToPhysical"), QStringLiteral("像素转物理"), ToolCategory::Measure, false },
         { QStringLiteral("BarCode"),     QStringLiteral("一维码"),   ToolCategory::Code,     false },
         { QStringLiteral("DataCode"),    QStringLiteral("二维码"),   ToolCategory::Code,     false },
         { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Code,     false },
