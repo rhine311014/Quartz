@@ -13,6 +13,24 @@ namespace {
 QVector<double> baseSeries() {
     return {10.0, 10.2, 9.8, 10.1, 9.9, 10.3, 9.7, 10.0};
 }
+
+// 20260913 ZJH 造一条限线固定的"标尺"：中心 0、σ̂ = 1，于是点的数值直接就是它偏离中心几个 σ，
+// 用例里一眼看得出每个点落在哪个区带。computeLimits 是从数据反推限线的，这里要的是反过来——
+// 先钉死限线再喂点，才能精确构造"恰好命中/差一点不命中"的序列
+SpcLimits rulerLimits() {
+    SpcLimits lim;
+    lim.bValid = true;
+    lim.dCenter = 0.0;
+    lim.dSigmaWithin = 1.0;
+    lim.dMrBar = 1.128;            // 使 σ̂ = MR̄/d₂ = 1.0 自洽
+    lim.dUclI = 3.0;
+    lim.dLclI = -3.0;
+    lim.dUclMr = 3.267 * 1.128;
+    lim.nPoints = 50;
+    return lim;
+}
+
+bool hasRule(const QVector<SpcRule>& vec, SpcRule r) { return vec.contains(r); }
 }   // namespace
 
 TEST_CASE("SpcMath: I-MR 限线与常数") {
@@ -106,4 +124,54 @@ TEST_CASE("SpcMath: 单边规格、无规格、σ=0 三种边界") {
     CHECK_FALSE(capFlat.bHasCpk);
     CHECK_FALSE(capFlat.bHasPp);
     CHECK_FALSE(capFlat.bHasPpk);
+}
+
+TEST_CASE("SpcMath: 判异规则 ①②③⑤ 各有恰好命中与差一点不命中") {
+    const SpcLimits lim = rulerLimits();
+    const quint32 nAll = 0xFFFFFFFFu;
+
+    // ① 超 3σ：3.0 是限线本身（不算超），3.01 才算
+    CHECK_FALSE(hasRule(evaluateRules({0.0, 3.0}, lim, nAll), SpcRule::R1Beyond3Sigma));
+    CHECK(hasRule(evaluateRules({0.0, 3.01}, lim, nAll), SpcRule::R1Beyond3Sigma));
+    CHECK(hasRule(evaluateRules({0.0, -3.01}, lim, nAll), SpcRule::R1Beyond3Sigma));
+
+    // ② 连续 9 点同侧：8 点不报，第 9 点报。值取 0.5σ，绝不会触发别的规则
+    QVector<double> vecEight(8, 0.5);
+    CHECK_FALSE(hasRule(evaluateRules(vecEight, lim, nAll), SpcRule::R2NineSameSide));
+    QVector<double> vecNine(9, 0.5);
+    CHECK(hasRule(evaluateRules(vecNine, lim, nAll), SpcRule::R2NineSameSide));
+    // 20260913 ZJH 正好落在中心线上的点**不算任何一侧**，会打断连续计数
+    QVector<double> vecBroken(9, 0.5);
+    vecBroken[4] = 0.0;
+    CHECK_FALSE(hasRule(evaluateRules(vecBroken, lim, nAll), SpcRule::R2NineSameSide));
+
+    // ③ 连续 6 点单调：5 点不报，6 点报；相等**不算**递增
+    CHECK_FALSE(hasRule(evaluateRules({0.1, 0.2, 0.3, 0.4, 0.5}, lim, nAll), SpcRule::R3SixTrend));
+    CHECK(hasRule(evaluateRules({0.1, 0.2, 0.3, 0.4, 0.5, 0.6}, lim, nAll), SpcRule::R3SixTrend));
+    CHECK(hasRule(evaluateRules({0.6, 0.5, 0.4, 0.3, 0.2, 0.1}, lim, nAll), SpcRule::R3SixTrend));
+    CHECK_FALSE(hasRule(evaluateRules({0.1, 0.2, 0.3, 0.3, 0.4, 0.5}, lim, nAll), SpcRule::R3SixTrend));
+
+    // ⑤ 连续 3 点中 2 点超同侧 2σ：末点必须是其中之一，否则这条规则会在无关的点上反复报
+    CHECK(hasRule(evaluateRules({2.5, 0.1, 2.6}, lim, nAll), SpcRule::R5TwoOfThree));
+    CHECK_FALSE(hasRule(evaluateRules({2.5, 2.6, 0.1}, lim, nAll), SpcRule::R5TwoOfThree));
+    // 20260913 ZJH 一上一下不算：规则要求**同侧**
+    CHECK_FALSE(hasRule(evaluateRules({2.5, 0.1, -2.6}, lim, nAll), SpcRule::R5TwoOfThree));
+}
+
+TEST_CASE("SpcMath: 缺省只开四条，其余四条实现但默认关") {
+    const SpcLimits lim = rulerLimits();
+    // 20260913 ZJH ⑦ 连续 15 点全在 ±1σ 内：全开时报，缺省掩码下不报（设计 D-4：
+    // 八条全开误报率叠加到约每 90 点一次，操作员会被淹没）
+    const QVector<double> vecFifteen(15, 0.2);
+    CHECK(hasRule(evaluateRules(vecFifteen, lim, 0xFFFFFFFFu), SpcRule::R7FifteenInC));
+    CHECK_FALSE(hasRule(evaluateRules(vecFifteen, lim, kSpcDefaultRuleMask), SpcRule::R7FifteenInC));
+    // 20260913 ZJH 缺省掩码恰好是 ①②③⑤ 四条
+    CHECK(kSpcDefaultRuleMask == (spcRuleBit(SpcRule::R1Beyond3Sigma) | spcRuleBit(SpcRule::R2NineSameSide)
+                                  | spcRuleBit(SpcRule::R3SixTrend) | spcRuleBit(SpcRule::R5TwoOfThree)));
+    // 20260913 ZJH 每条规则都要有中文名，界面直接显示（顶栏提示要说清命中的是哪一条）
+    CHECK_FALSE(spcRuleName(SpcRule::R1Beyond3Sigma).isEmpty());
+    CHECK_FALSE(spcRuleName(SpcRule::R8EightOutC).isEmpty());
+    // 20260913 ZJH 限线无效时一条都不报（基线还没冻结就报警是假警）
+    SpcLimits invalid;
+    CHECK(evaluateRules({10.0, -10.0}, invalid, 0xFFFFFFFFu).isEmpty());
 }

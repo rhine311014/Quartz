@@ -76,4 +76,108 @@ SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimit
     return out;
 }
 
+namespace {
+
+// 20260913 ZJH 点相对中心线偏了几个 σ（带符号）。σ 为 0 时返回 0——那时所有点都在中心线上，
+// 区带判断没有意义，各规则据此自然不报
+double sigmaOffset(double dValue, const SpcLimits& lim) {
+    if (lim.dSigmaWithin <= 0.0) return 0.0;
+    return (dValue - lim.dCenter) / lim.dSigmaWithin;
+}
+
+}   // namespace
+
+QVector<SpcRule> evaluateRules(const QVector<double>& vecRecent, const SpcLimits& limits, quint32 nEnabledMask) {
+    QVector<SpcRule> vecHit;
+    if (!limits.bValid || vecRecent.isEmpty()) return vecHit;
+    const int n = static_cast<int>(vecRecent.size());
+
+    // 20260913 ZJH 先把全部点换算成"偏离几个 σ"，下面八条规则都只看这个数组
+    QVector<double> vecZ;
+    vecZ.reserve(n);
+    for (double dV : vecRecent) vecZ.push_back(sigmaOffset(dV, limits));
+    const double dLast = vecZ.last();
+
+    auto enabled = [&](SpcRule r) { return (nEnabledMask & spcRuleBit(r)) != 0; };
+    // 20260913 ZJH 末尾连续 nLen 个点是否都满足 pred
+    auto lastRun = [&](int nLen, auto pred) {
+        if (n < nLen) return false;
+        for (int i = n - nLen; i < n; ++i) if (!pred(vecZ[i])) return false;
+        return true;
+    };
+
+    // ① 1 点超 3σ。用 > 3.0 而不是 >= ：限线上的点不算超（与教科书一致）
+    if (enabled(SpcRule::R1Beyond3Sigma) && std::fabs(dLast) > 3.0) vecHit.push_back(SpcRule::R1Beyond3Sigma);
+
+    // ② 连续 9 点同侧。正好落在中心线上的点不算任何一侧，会打断连续计数
+    if (enabled(SpcRule::R2NineSameSide)) {
+        if (lastRun(9, [](double z) { return z > 0.0; }) || lastRun(9, [](double z) { return z < 0.0; })) {
+            vecHit.push_back(SpcRule::R2NineSameSide);
+        }
+    }
+
+    // ③ 连续 6 点单调。相等不算递增/递减（现场恒定读数会被误报成趋势）
+    if (enabled(SpcRule::R3SixTrend) && n >= 6) {
+        bool bUp = true, bDown = true;
+        for (int i = n - 5; i < n; ++i) {
+            if (!(vecZ[i] > vecZ[i - 1])) bUp = false;
+            if (!(vecZ[i] < vecZ[i - 1])) bDown = false;
+        }
+        if (bUp || bDown) vecHit.push_back(SpcRule::R3SixTrend);
+    }
+
+    // ④ 连续 14 点上下交替
+    if (enabled(SpcRule::R4FourteenAlternating) && n >= 14) {
+        bool bAlt = true;
+        for (int i = n - 13; i < n; ++i) {
+            const double dPrevDelta = (i >= 2) ? (vecZ[i - 1] - vecZ[i - 2]) : 0.0;
+            const double dDelta = vecZ[i] - vecZ[i - 1];
+            if (i > n - 13 && dDelta * dPrevDelta >= 0.0) { bAlt = false; break; }
+            if (dDelta == 0.0) { bAlt = false; break; }
+        }
+        if (bAlt) vecHit.push_back(SpcRule::R4FourteenAlternating);
+    }
+
+    // ⑤ 连续 3 点中 2 点超同侧 2σ。**末点必须是其中之一**，否则这条会在无关的点上反复报
+    if (enabled(SpcRule::R5TwoOfThree) && n >= 3 && std::fabs(dLast) > 2.0) {
+        const double dSign = dLast > 0.0 ? 1.0 : -1.0;
+        int nBeyond = 0;
+        for (int i = n - 3; i < n; ++i) if (vecZ[i] * dSign > 2.0) ++nBeyond;
+        if (nBeyond >= 2) vecHit.push_back(SpcRule::R5TwoOfThree);
+    }
+
+    // ⑥ 连续 5 点中 4 点超同侧 1σ，末点必须是其中之一
+    if (enabled(SpcRule::R6FourOfFive) && n >= 5 && std::fabs(dLast) > 1.0) {
+        const double dSign = dLast > 0.0 ? 1.0 : -1.0;
+        int nBeyond = 0;
+        for (int i = n - 5; i < n; ++i) if (vecZ[i] * dSign > 1.0) ++nBeyond;
+        if (nBeyond >= 4) vecHit.push_back(SpcRule::R6FourOfFive);
+    }
+
+    // ⑦ 连续 15 点全在 ±1σ 内（过程方差被低估或数据被修饰的信号）
+    if (enabled(SpcRule::R7FifteenInC) && lastRun(15, [](double z) { return std::fabs(z) < 1.0; })) {
+        vecHit.push_back(SpcRule::R7FifteenInC);
+    }
+
+    // ⑧ 连续 8 点全在 ±1σ 外（双峰/混料的信号）
+    if (enabled(SpcRule::R8EightOutC) && lastRun(8, [](double z) { return std::fabs(z) > 1.0; })) {
+        vecHit.push_back(SpcRule::R8EightOutC);
+    }
+    return vecHit;
+}
+
+QString spcRuleName(SpcRule rule) {
+    switch (rule) {
+    case SpcRule::R1Beyond3Sigma:    return QStringLiteral("超出控制限（3σ）");
+    case SpcRule::R2NineSameSide:    return QStringLiteral("连续 9 点在中心线同侧");
+    case SpcRule::R3SixTrend:        return QStringLiteral("连续 6 点单调");
+    case SpcRule::R4FourteenAlternating: return QStringLiteral("连续 14 点上下交替");
+    case SpcRule::R5TwoOfThree:      return QStringLiteral("3 点中 2 点超同侧 2σ");
+    case SpcRule::R6FourOfFive:      return QStringLiteral("5 点中 4 点超同侧 1σ");
+    case SpcRule::R7FifteenInC:      return QStringLiteral("连续 15 点全在 1σ 内");
+    case SpcRule::R8EightOutC:       return QStringLiteral("连续 8 点全在 1σ 外");
+    }
+    return QStringLiteral("未知规则");
+}
+
 }

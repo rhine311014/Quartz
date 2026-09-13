@@ -4,6 +4,7 @@
 // 而这两样都照不出"自洽往返"式的判据（算错的常数往返依然自洽）。
 #include <QString>
 #include <QVector>
+#include <QtGlobal>
 
 namespace quartz::ui {
 
@@ -48,5 +49,34 @@ struct SpcCapability {
 
 SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimits& limits,
                                 double dLsl, double dUsl);
+
+// 20260913 ZJH 判异规则（Nelson 编号，设计 D-4）。缺省只开 ①②③⑤ 四条：
+// 八条全开时误报率叠加到约每 90 点一次（单看 ① 是 1/370），几次假警之后操作员就再不看这张图了。
+// 其余四条实现但默认关，留给需要的现场自己开
+enum class SpcRule {
+    R1Beyond3Sigma = 1,      // 1 点超 3σ
+    R2NineSameSide,          // 连续 9 点在中心线同侧
+    R3SixTrend,              // 连续 6 点单调升或降
+    R4FourteenAlternating,   // 连续 14 点上下交替
+    R5TwoOfThree,            // 连续 3 点中 2 点超同侧 2σ
+    R6FourOfFive,            // 连续 5 点中 4 点超同侧 1σ
+    R7FifteenInC,            // 连续 15 点全在 ±1σ 内
+    R8EightOutC,             // 连续 8 点全在 ±1σ 外
+};
+constexpr int kSpcRuleCount = 8;
+
+constexpr quint32 spcRuleBit(SpcRule rule) { return 1u << (static_cast<int>(rule) - 1); }
+constexpr quint32 kSpcDefaultRuleMask =
+    spcRuleBit(SpcRule::R1Beyond3Sigma) | spcRuleBit(SpcRule::R2NineSameSide) |
+    spcRuleBit(SpcRule::R3SixTrend) | spcRuleBit(SpcRule::R5TwoOfThree);
+
+// 20260913 ZJH 评估**以 vecRecent 末点结尾**的窗口命中了哪些规则。
+// 传"最近若干点"而不是"整个序列 + 下标"：这样函数保持纯粹、用例能精确构造边界序列，
+// 而调用方（SpcStore）本来就有现成的环形缓冲可以切片。窗口不足规则所需长度时该规则自然不报。
+// limits.bValid 为假（基线未冻结）时返回空——基线还没定就报警是假警
+QVector<SpcRule> evaluateRules(const QVector<double>& vecRecent, const SpcLimits& limits, quint32 nEnabledMask);
+
+// 20260913 ZJH 规则的中文短语，界面直接显示（顶栏提示要说清命中的是哪一条）
+QString spcRuleName(SpcRule rule);
 
 }
