@@ -58,6 +58,10 @@ add_library(quartz_vision STATIC
     # 缓冲是有界环 + 丢最旧 + **丢了多少随心跳上报**——主机知不知道有洞是两件完全不同的事
     ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.h
     ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.cpp
+    # 20260913 ZJH HC6-T7：时钟偏移估计（四时间戳往返法）。只报偏移**绝不动本机时钟**——
+    # 本进程所有耗时测量都建立在单调时钟上，拨一下就让那些数全部失真一次
+    ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
