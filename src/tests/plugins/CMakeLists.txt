@@ -31,3 +31,10 @@ add_dependencies(quartz_tests quartz_tool_ocr)
 add_dependencies(quartz_tests quartz_tool_pixeltophysical)
 # 20260913 ZJH M4-P5 三个通信节点落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_plcread quartz_tool_plcwrite quartz_tool_sendresult)
+
+# 20260913 ZJH M6b/M6c/A-25 的七个算子原先漏在这张依赖表外。run_tests.ps1 只 --target quartz_tests，
+# 不列在这里的插件在干净克隆上根本不会被构建，对应的用例会全数假红（找不到 DLL，不是算法错）。
+# 现有的 DLL 是此前跑过全量构建留下的，遮住了这个缺口——新起工作树第一次就会踩到
+add_dependencies(quartz_tests quartz_tool_findellipse quartz_tool_findrect quartz_tool_findcorner
+                              quartz_tool_caliper_array quartz_tool_contourdefect
+                              quartz_tool_variationcompare quartz_tool_imagequality)

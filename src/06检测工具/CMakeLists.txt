@@ -36,3 +36,5 @@ add_subdirectory(26卡尺阵列)
 add_subdirectory(27轮廓缺陷)
 # 20260913 ZJH M6c：差分比对（A-22，多张 OK 图训方差模型；判据来源是**样本**，要示教）
 add_subdirectory(29差分比对)
+# 20260913 ZJH A-25：成像质量闸门（削顶/压黑/清晰度/对比度四条各自判，只判不改图）
+add_subdirectory(30成像质量)

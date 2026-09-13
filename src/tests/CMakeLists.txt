@@ -98,6 +98,7 @@ add_executable(quartz_tests
     # 也能通过。另有两条 ConfigError（没训练过、图幅不符）与对位的分辨力自证
     TestVariationCompare.cpp
     TestGray.cpp
+    TestImageQuality.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp
     # 20260913 ZJH M2-T1：位置修正。四组判据——像素口径（基准把参考点精确映到当前点，含 180° 姿态）、

@@ -1,0 +1,246 @@
+// 20260913 ZJH 成像质量闸门（A-25）。这一组用例照的是「削顶与清晰度必须分开出」这个设计选择。
+//
+// 用例的骨架是**同一张条纹图的四个变体，每个变体只动一个成因**：
+//   A 原图      —— 基准读数
+//   B = A × 0.5 —— 只变暗，一样清楚：**归一化清晰度必须不变**
+//   C = 高斯模糊 —— 只失焦：清晰度掉，削顶不动
+//   D = A × 2 后截到 252 —— 只过曝：削顶大涨，**清晰度也掉**
+//
+// D 那一条是整个节点存在的理由：过曝在清晰度上的表现和失焦**一模一样**，
+// 只看清晰度分不清「没对上焦」和「曝光过头」，而现场的处理一个是调焦一个是调光。
+// 真实数据佐证：红外同轴光 AA 区 99 张里，削顶占比与 Tenengrad 的相关系数 −0.837。
+//
+// B 那一条钉的是归一化：断言「清晰度不变」**且**「均值减半」，两条合起来就等价于
+// 「原始 Tenengrad 掉到四分之一」——不归一的话阈值会跟着曝光漂，根本没法设。
+#include <doctest/doctest.h>
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PluginHost.h"
+#include "ResultTable.h"
+#include "ToolRegistry.h"
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <QVariantMap>
+#include <HalconCpp.h>
+#include <cmath>
+using namespace quartz::vision;
+using namespace quartz::abi;
+using namespace HalconCpp;
+namespace {
+std::unique_ptr<ITool> loadIq(ToolRegistry& registry) {
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    return registry.create(QStringLiteral("ImageQuality"));
+}
+// 20260913 ZJH 竖条纹：暗 dLo / 亮 dHi 各 nW 列。选条纹不选点阵是因为读数可以手算：
+// 梯度只在条纹交界出现，均值恰好是 (dLo+dHi)/2，缩放与截断后的值也都是整数，没有取整噪声
+HImage stripes(double dLo, double dHi, int nW) {
+    HImage img; img.GenImageConst("byte", 512, 512); img = img.ScaleImage(0.0, dLo);
+    HRegion un; un.GenEmptyRegion();
+    for (int c = 0; c < 512; c += 2 * nW) {
+        HRegion r; r.GenRectangle1(0.0, static_cast<double>(c), 511.0, static_cast<double>(std::min(511, c + nW - 1)));
+        un = un.Union2(r);
+    }
+    return img.PaintRegion(un, dHi, "fill");
+}
+// 20260913 ZJH 按 dCeil 削顶。不能只靠 scale_image 的 byte 饱和——那个顶在 255，
+// 而真机的天花板常常低于 255（本批相机是 252），用例必须照着真机那个数来
+HImage clipAt(const HImage& img, double dCeil) {
+    HImage ceil; ceil.GenImageConst("byte", img.Width(), img.Height());
+    ceil = ceil.ScaleImage(0.0, dCeil);
+    return img.MinImage(ceil);
+}
+double res(ResultTable& t, const char* szKey) {
+    const QVariantList l = t.scalar(QStringLiteral("质量.") + QLatin1String(szKey));
+    return l.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : l[0].toDouble();
+}
+// 20260913 ZJH 把一张图跑进节点并返回结果表。ROI 固定罩住整幅（条纹是全图均匀的）
+void runOn(ITool* pTool, const HImage& img, ResultTable& tab) {
+    tab.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &tab;
+    ToolContext ctx(rc); ctx.strNode = "质量";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+}
+}   // namespace
+
+TEST_CASE("成像质量: 变暗不变清晰度 / 模糊只掉清晰度 / 过曝两个都掉——削顶必须单独出") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadIq(registry);
+    REQUIRE(pTool);
+    CHECK(pTool->typeName() == "ImageQuality");
+    CHECK(pTool->category() == "检测");
+    QString strErr;
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 491.0}});
+    ps.set("highLevel", 250);
+    ps.set("lowLevel", 5);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // ---- A 原图：暗 80 / 亮 160，各 8 列 ----
+    ResultTable tA; runOn(pTool.get(), stripes(80.0, 160.0, 8), tA);
+    const double dSharpA = res(tA, "sharpness"), dMeanA = res(tA, "mean"), dContA = res(tA, "contrast");
+    INFO("A 清晰度 " << dSharpA << " 均值 " << dMeanA << " 对比度 " << dContA);
+    CHECK(dMeanA == doctest::Approx(120.0).epsilon(0.02));
+    CHECK(dSharpA > 0.0);
+    CHECK(res(tA, "clipHigh") == doctest::Approx(0.0).scale(1.0));
+    CHECK(res(tA, "clipLow") == doctest::Approx(0.0).scale(1.0));
+
+    // ---- B = A × 0.5：只变暗，一样清楚 ----
+    ResultTable tB; runOn(pTool.get(), stripes(40.0, 80.0, 8), tB);
+    INFO("B 清晰度 " << res(tB, "sharpness") << "（必须≈A 的 " << dSharpA << "）均值 " << res(tB, "mean"));
+    // 这两条合起来 = 「原始 Tenengrad 掉到四分之一而归一化读数不变」
+    CHECK(res(tB, "mean") == doctest::Approx(dMeanA / 2.0).epsilon(0.02));
+    CHECK(res(tB, "sharpness") == doctest::Approx(dSharpA).epsilon(0.05));
+    CHECK(res(tB, "contrast") == doctest::Approx(dContA).epsilon(0.05));   // 对比度同样是无量纲的
+    CHECK(res(tB, "clipHigh") == doctest::Approx(0.0).scale(1.0));
+
+    // ---- C = A 高斯模糊：只失焦 ----
+    ResultTable tC; runOn(pTool.get(), stripes(80.0, 160.0, 8).GaussFilter(9), tC);
+    INFO("C 清晰度 " << res(tC, "sharpness") << "（必须明显低于 A 的 " << dSharpA << "）");
+    CHECK(res(tC, "sharpness") < dSharpA * 0.5);
+    CHECK(res(tC, "clipHigh") == doctest::Approx(0.0).scale(1.0));         // 模糊不产生削顶
+    CHECK(res(tC, "mean") == doctest::Approx(dMeanA).epsilon(0.03));       // 模糊也不改均值
+
+    // ---- D = A × 2 截到 252：只过曝 ----
+    // 亮条 160×2=320 顶到 252，暗条 80×2=160。削顶占比应当是亮条那一半
+    ResultTable tD; runOn(pTool.get(), clipAt(stripes(80.0, 160.0, 8).ScaleImage(2.0, 0.0), 252.0), tD);
+    INFO("D 削顶 " << res(tD, "clipHigh") << "%，清晰度 " << res(tD, "sharpness"));
+    CHECK(res(tD, "clipHigh") == doctest::Approx(50.0).epsilon(0.05));
+    // **这一条是本节点存在的理由**：过曝在清晰度上的表现和失焦一模一样
+    CHECK(res(tD, "sharpness") < dSharpA * 0.5);
+    CHECK(res(tD, "contrast") < dContA);
+}
+
+TEST_CASE("成像质量: 削顶电平是参数——按 255 判会得出「零削顶」的假结论") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadIq(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 491.0}});
+    ps.set("lowLevel", 5);
+    // 天花板 252 的图：这正是真机（红外同轴光那批）的情形
+    const HImage imgClipped = clipAt(stripes(80.0, 160.0, 8).ScaleImage(2.0, 0.0), 252.0);
+
+    ps.set("highLevel", 250);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t250; runOn(pTool.get(), imgClipped, t250);
+    CHECK(res(t250, "clipHigh") == doctest::Approx(50.0).epsilon(0.05));
+
+    // 按 255 判：一个像素都判不出来，闸门形同虚设。缺省值必须是 250 不是 255
+    ps.set("highLevel", 255);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t255; runOn(pTool.get(), imgClipped, t255);
+    INFO("按 255 判得到削顶 " << res(t255, "clipHigh") << "%——同一张图，天花板在 252");
+    CHECK(res(t255, "clipHigh") == doctest::Approx(0.0).scale(1.0));
+
+    // 压黑同理：整幅 3 的图，按 5 判是满屏压黑，按 2 判是零
+    HImage dark; dark.GenImageConst("byte", 512, 512); dark = dark.ScaleImage(0.0, 3.0);
+    ps.set("highLevel", 250); ps.set("lowLevel", 5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tD5; runOn(pTool.get(), dark, tD5);
+    CHECK(res(tD5, "clipLow") == doctest::Approx(100.0).epsilon(0.01));
+    ps.set("lowLevel", 2);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tD2; runOn(pTool.get(), dark, tD2);
+    CHECK(res(tD2, "clipLow") == doctest::Approx(0.0).scale(1.0));
+}
+
+TEST_CASE("成像质量: ROI 生效、判定四条、在场性、随基准系、load(save()) 恒等") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadIq(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 左半 256 列是条纹，右半是纯色——同一张图，两个 ROI 的清晰度必须天差地别
+    HImage img; img.GenImageConst("byte", 512, 512); img = img.ScaleImage(0.0, 120.0);
+    HRegion un; un.GenEmptyRegion();
+    for (int c = 0; c < 256; c += 16) {
+        HRegion r; r.GenRectangle1(0.0, static_cast<double>(c), 511.0, static_cast<double>(c + 7));
+        un = un.Union2(r);
+    }
+    img = img.PaintRegion(un, 200.0, "fill");
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 230.0}});   // 条纹侧
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tS; runOn(pTool.get(), img, tS);
+    const double dSharpStripe = res(tS, "sharpness");
+
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 280.0}, {"r2", 491.0}, {"c2", 491.0}});   // 纯色侧
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tF; runOn(pTool.get(), img, tF);
+    INFO("条纹侧清晰度 " << dSharpStripe << "，纯色侧 " << res(tF, "sharpness"));
+    CHECK(res(tF, "sharpness") == doctest::Approx(0.0).scale(1.0));
+    CHECK(dSharpStripe > 1.0);
+    CHECK(res(tF, "contrast") == doctest::Approx(0.0).scale(1.0));
+
+    // ---- 判定四条：检查项恒定四行，行序与名字稳定 ----
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 230.0}});
+    ps.set("clipHighMax", 1.0); ps.set("clipLowMax", 1.0);
+    ps.set("sharpnessMin", 1.0); ps.set("contrastMin", 0.1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tJ; runOn(pTool.get(), img, tJ);
+    const QVector<CheckItem> items = checkItemsFromList(tJ.scalar("质量.items"));
+    REQUIRE(items.size() == 4);
+    CHECK(items[0].strName == QStringLiteral("削顶占比"));
+    CHECK(items[1].strName == QStringLiteral("压黑占比"));
+    CHECK(items[2].strName == QStringLiteral("清晰度"));
+    CHECK(items[3].strName == QStringLiteral("对比度"));
+    CHECK(tJ.scalar("质量.ok")[0].toBool());
+    // 把清晰度下限提到读数之上 → 判 NG，且只有清晰度那一条红
+    ps.set("sharpnessMin", dSharpStripe * 10.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tN; runOn(pTool.get(), img, tN);
+    const QVector<CheckItem> bad = checkItemsFromList(tN.scalar("质量.items"));
+    REQUIRE(bad.size() == 4);
+    CHECK_FALSE(tN.scalar("质量.ok")[0].toBool());
+    CHECK(bad[0].bOk); CHECK(bad[1].bOk); CHECK_FALSE(bad[2].bOk); CHECK(bad[3].bOk);
+
+    // ---- 在场性：ROI 出图，四个读数全 NaN、判 NG，绝不留上一帧 ----
+    ps.set("sharpnessMin", 1.0);
+    ps.set("roiRect1", QVariantMap{{"r1", 900.0}, {"c1", 900.0}, {"r2", 1000.0}, {"c2", 1000.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tO; runOn(pTool.get(), img, tO);
+    CHECK(std::isnan(res(tO, "sharpness")));
+    CHECK(std::isnan(res(tO, "clipHigh")));
+    CHECK(std::isnan(res(tO, "mean")));
+    CHECK_FALSE(tO.scalar("质量.ok")[0].toBool());
+
+    // ---- 随基准系：整幅平移 100/100，ROI 跟着走，读数不变 ----
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 400.0}, {"c2", 230.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tR; runOn(pTool.get(), img, tR);
+    const double dRef = res(tR, "sharpness");
+    {
+        HHomMat2D hoM; hoM.HomMat2dIdentity(); hoM = hoM.HomMat2dTranslate(60.0, 60.0);
+        HImage moved = img.AffineTransImage(hoM, HString("bilinear"), HString("false"));
+        ResultTable t2; t2.setImage("图像源", "image", moved);
+        RunContext rc; rc.pTable = &t2;
+        ToolContext ctx(rc); ctx.strNode = "质量";
+        ctx.hoBase = hoM;   // 20260913 ZJH 上游定位节点发布的基准；ROI 跟着它走
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        INFO("接基准后清晰度 " << t2.scalar("质量.sharpness")[0].toDouble() << "（参考 " << dRef << "）");
+        CHECK(t2.scalar("质量.sharpness")[0].toDouble() == doctest::Approx(dRef).epsilon(0.15));
+    }
+
+    // ---- 无输入图 BadInput ----
+    {
+        ResultTable t3; RunContext rc; rc.pTable = &t3;
+        ToolContext ctx(rc); ctx.strNode = "质量";
+        CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    }
+
+    // ---- JSON 往返 ----
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("highLevel").toInt() == 250);
+    CHECK(o.value("lowLevel").toInt() == 5);
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("ImageQuality"));
+    REQUIRE(pOther);
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+}
