@@ -181,10 +181,18 @@ C# 示例本机 `dotnet build` + 跑通（.NET SDK 10.0.400），并用 GDI+ 读
 
 ## 3. 未完成
 
-- [ ] **推送**（十个提交都在本地，等用户指令）。
-- [ ] **合并**：与 `origin/main` 只有 `src/tests/CMakeLists.txt` 一个文件重叠
-      （两边各自往用例表末尾追加）。**注意本地 `main` 引用已过期、与 `origin/main` 分叉，
-      比对一律以 `origin/main` 为准。**
+- [x] **已并入主干**（用户 09-13 23:0x 指示「开发完了就合并回去」）：
+      本分支已 `git merge origin/main`（六个提交，无冲突）与 `git merge main`
+      （对端未推送的 `8d5a0bb`，**零内容变更**——那处修复我这条线的 `fe39957` 早已做过，
+      合并只记录血缘）。合并后全目标构建 0 警告、全量 **577 passed / 0 failed**。
+      **`main` 与 `origin/main` 现在都是本分支的祖先，`main` 可直接快进。**
+- [ ] **最后一步要在主检出里做**（本会话被限制在自己的工作树内，无法操作主检出）：
+      ```
+      cd E:\DevelopmentTools\Quartz
+      git merge --ff-only worktree-host-api
+      ```
+      这是纯快进，不会产生合并提交、不会有冲突。
+- [ ] **推送**（等用户指令，本会话不推）。
 - [ ] **八条人工验收**见 `docs/验收记录-HostApi.md` §4。最要紧的是第 4 条：
       彩色真相机下 `QZ_IMAGE_RAW`（RGB）与 `QZ_IMAGE_DISPLAY`（BGR）两档色序都对。
 - [ ] **两条跨线协调**：语义色表是否下沉到 `abi`（界面线）；
