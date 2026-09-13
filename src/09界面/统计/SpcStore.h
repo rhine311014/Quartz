@@ -50,6 +50,8 @@ public:
     explicit SpcStore(int nBaseline = 50, int nCapacity = 2000, QObject* pParent = nullptr);
 
     QVector<SpcKey> keys() const;                       // 当前有数据的全部序列，按加入顺序
+    // 20260913 ZJH 返回的指针拿到即用、不得跨调用缓存。原因：onRecord 遇到新的「工位+节点+检查项」
+    // 组合时会往 QHash 插入新序列，扩容会让先前发出的指针悬空。安全用法：每次要用时重新调 series() 取
     const SpcSeries* series(const SpcKey& key) const;   // 无该序列返回 nullptr
     void recomputeBaseline(const SpcKey& key);          // 「重算基线」按钮：拿缓冲里现有的点重算限线
     void clear();                                       // 换方案/停机时清空

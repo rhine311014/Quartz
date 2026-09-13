@@ -136,3 +136,35 @@ TEST_CASE("SpcStore: 同名检查项分节点各走各的，pDisplay 为空整�
     store.onRecord(vEmpty);
     CHECK(store.keys().size() == 2);
 }
+
+TEST_CASE("SpcStore: 判异信号只在未命中→命中的跳变时发一次") {
+    SpcStore store(50, 2000);
+    qRegisterMetaType<quartz::ui::SpcKey>("quartz::ui::SpcKey");
+    QSignalSpy spy(&store, &SpcStore::violation);
+
+    // 20260913 ZJH 前 50 件在中心线两侧交替，基线算出一个对称的限线
+    for (int i = 0; i < 50; ++i) {
+        const double dV = 10.0 + ((i % 2 == 0) ? 0.1 : -0.1);
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, dV, 9.0, 11.0,
+                                  static_cast<quint64>(i + 1)));
+    }
+    REQUIRE(spy.count() == 0);   // 20260913 ZJH 基线期不报
+
+    // 20260913 ZJH 第 51 件起连续 12 点都在中心线上方（+0.1，绝不超 3σ，只会触发规则 ②）。
+    // 第 9 个同侧点时成立一次，第 10、11、12 点仍成立但**不再发**——这就是 D-10
+    for (int i = 0; i < 12; ++i) {
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.1, 9.0, 11.0,
+                                  static_cast<quint64>(51 + i)));
+    }
+    REQUIRE(spy.count() == 1);
+    const QList<QVariant> args = spy.at(0);
+    REQUIRE(args.size() == 3);
+    CHECK(args.at(1).toInt() == static_cast<int>(SpcRule::R2NineSameSide));
+
+    // 20260913 ZJH 回到另一侧打断连续，再凑满 9 点才发第二次
+    for (int i = 0; i < 9; ++i) {
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 9.9, 9.0, 11.0,
+                                  static_cast<quint64>(63 + i)));
+    }
+    CHECK(spy.count() == 2);
+}
