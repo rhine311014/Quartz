@@ -269,4 +269,159 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
     }
 }
 
+
+// ============================================================================
+// 20260913 ZJH M5-T2 Q2 校验
+// ============================================================================
+
+CalibLengthCheck CalibSolver::verifyKnownLength(const abi::ICalibView& calib,
+                                                double dRow1, double dCol1, double dRow2, double dCol2,
+                                                double dNominalMm) {
+    CalibLengthCheck out;
+    out.dNominalMm = dNominalMm;
+    if (!calib.hasScale()) { out.strError = QStringLiteral("没有标定"); return out; }
+    if (!std::isfinite(dNominalMm) || dNominalMm <= 0.0) {
+        out.strError = QStringLiteral("标称长度必须是有限正数，收到 %1").arg(dNominalMm);
+        return out;
+    }
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+    // 20260913 ZJH 精确档：两端各自映到世界再求距离。用局部比例近似去校验标定是循环论证
+    //（近似本身就带着这套标定的误差，量出来当然「准」）
+    if (!calib.pixelToWorldMm(dRow1, dCol1, &dX1, &dY1) || !calib.pixelToWorldMm(dRow2, dCol2, &dX2, &dY2)) {
+        out.strError = QStringLiteral("这两个像素点映不到世界平面");
+        return out;
+    }
+    out.dMeasuredMm = std::hypot(dX2 - dX1, dY2 - dY1);
+    // 20260913 ZJH 偏差**带符号**：量偏大与量偏小是两种不同的问题（前者多半是比例偏大或板放低了，
+    // 后者反之），取绝对值会把这条线索抹掉
+    out.dDeviationMm = out.dMeasuredMm - dNominalMm;
+    out.dRelative = out.dDeviationMm / dNominalMm;
+    out.bOk = true;
+    return out;
+}
+
+CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, int nTrainPoses) {
+    CalibHoldoutResult out;
+    const int nTotal = input.vecImages.size();
+    // 20260913 ZJH 训练集本身要够解得动（kMinPoses），留出集至少要留 1 张，否则这个校验没有意义
+    if (nTrainPoses < kMinPoses || nTrainPoses >= nTotal) {
+        out.strError = QStringLiteral("留出法：训练张数要在 %1 到 %2 之间，收到 %3")
+                           .arg(kMinPoses).arg(nTotal - 1).arg(nTrainPoses);
+        return out;
+    }
+
+    // ---- 1) 只用训练集解标定 ----
+    CalibPlateInput trainInput = input;
+    trainInput.vecImages = input.vecImages.mid(0, nTrainPoses);
+    trainInput.nRefPoseIndex = 0;
+    CalibTable trained;
+    const CalibSolveReport rTrain = CalibSolver::solvePlate(trainInput, &trained);
+    if (!rTrain.bOk) { out.strError = QStringLiteral("训练集标定失败：%1").arg(rTrain.strError); return out; }
+    out.nTrainPoses = rTrain.nUsedPoses;
+    out.dFitRmsPx = rTrain.dHalconErrorPx;
+
+    try {
+        const QString strDescr = abi::resolveRecipePath(input.strPlateDescr);
+        const HCamPar hoCamPar(calibMakeCamParTuple(trained.plate().strCameraType, trained.plate().vecCamPar));
+
+        // ---- 2) 在留出集上找板。**内参固定用训练出来的那套**，只解位姿 ----
+        // 另建一个 HCalibData 只为借它的 find_calib_object 与板模型；位姿**不**由它算——
+        // 那会连内参一起再优化一遍，就不是「留出」了。位姿由下面的 vector_to_pose 在内参固定的前提下单独解
+        HCalibData testData;
+        testData.CreateCalibData("calibration_object", 1, 1);
+        testData.SetCalibDataCamParam(HTuple(0), HTuple(), hoCamPar);
+        testData.SetCalibDataCalibObject(0, HTuple(strDescr.toUtf8().constData()));
+        QVector<int> vecTestPoses;
+        for (int i = nTrainPoses; i < nTotal; ++i) {
+            try {
+                testData.FindCalibObject(input.vecImages[i], 0, 0, i, HTuple(), HTuple());
+                vecTestPoses.push_back(i);
+            } catch (HException&) { /* 这一张没检出就跳过，不让一张坏图废掉整个校验 */ }
+        }
+        if (vecTestPoses.isEmpty()) {
+            out.strError = QStringLiteral("留出集里一张也没找到标定板");
+            return out;
+        }
+        out.nTestPoses = vecTestPoses.size();
+
+        // 板上标记点的真值（板坐标系，单位米）
+        const QVector<double> vecObjX =
+            calibTupleToVec(testData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("x")));
+        const QVector<double> vecObjY =
+            calibTupleToVec(testData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("y")));
+        if (vecObjX.isEmpty() || vecObjY.size() != vecObjX.size()) {
+            out.strError = QStringLiteral("取不到标定板的标记点真值");
+            return out;
+        }
+
+        double dSumSqPx = 0.0, dSumSqMm = 0.0;
+        for (int nIdx : vecTestPoses) {
+            HTuple htRow, htCol, htIndex, htPose;
+            testData.GetCalibDataObservPoints(0, 0, nIdx, &htRow, &htCol, &htIndex, &htPose);
+            const QVector<double> vecRow = calibTupleToVec(htRow);
+            const QVector<double> vecCol = calibTupleToVec(htCol);
+            const QVector<double> vecIdx = calibTupleToVec(htIndex);
+            const int nObs = std::min(vecRow.size(), vecCol.size());
+            if (nObs < 4) continue;   // planar_analytic 至少要 4 个点对
+
+            HTuple htX, htY, htZ, htObsRow, htObsCol;
+            QVector<double> vecTrueXm, vecTrueYm;
+            for (int k = 0; k < nObs; ++k) {
+                const int nMark = (k < vecIdx.size()) ? static_cast<int>(vecIdx[k]) : k;
+                if (nMark < 0 || nMark >= vecObjX.size()) continue;
+                htX.Append(HTuple(vecObjX[nMark]));
+                htY.Append(HTuple(vecObjY[nMark]));
+                htZ.Append(HTuple(0.0));            // 标定板是平面，Z 恒 0
+                htObsRow.Append(HTuple(vecRow[k]));
+                htObsCol.Append(HTuple(vecCol[k]));
+                vecTrueXm.push_back(vecObjX[nMark]);
+                vecTrueYm.push_back(vecObjY[nMark]);
+            }
+            if (htX.Length() < 4) continue;
+
+            // 20260913 ZJH 内参固定、只解这一张的位姿。planar_analytic 是「点共面」该用的那一档；
+            // 生产时也正是这个处境——相机内参是标好的，工件位姿每件都不一样、必须现场解
+            double dQuality = 0.0;
+            const HPose hoPose = hoCamPar.VectorToPose(htX, htY, htZ, htObsRow, htObsCol,
+                                                       HString("planar_analytic"), HString("error"), &dQuality);
+
+            // 20260913 ZJH 误差走**生产同一条代码路径**：训练出的内参 + 这一张现解的位姿组一个 CalibTable，
+            // 再用它的 pixelToWorldMm / worldMmToPixel。另写一套「测试专用」的算法，
+            // 测的就不是要交付的那个东西了
+            CalibPlateData pd = trained.plate();
+            pd.vecPose = calibTupleToVec(hoPose.ConvertToTuple());
+            CalibTable poseCalib;
+            QString strErr;
+            if (!poseCalib.setPlate(pd, &strErr)) continue;
+
+            for (int k = 0; k < vecTrueXm.size(); ++k) {
+                const double dTrueXMm = vecTrueXm[k] / kMeterPerMm;
+                const double dTrueYMm = vecTrueYm[k] / kMeterPerMm;
+                const double dObsRow = htObsRow[k].D(), dObsCol = htObsCol[k].D();
+                double dX = 0.0, dY = 0.0, dRow = 0.0, dCol = 0.0;
+                if (!poseCalib.pixelToWorldMm(dObsRow, dObsCol, &dX, &dY)) continue;
+                if (!poseCalib.worldMmToPixel(dTrueXMm, dTrueYMm, &dRow, &dCol)) continue;
+                const double dErrMm = std::hypot(dX - dTrueXMm, dY - dTrueYMm);
+                const double dErrPx = std::hypot(dRow - dObsRow, dCol - dObsCol);
+                dSumSqMm += dErrMm * dErrMm;
+                dSumSqPx += dErrPx * dErrPx;
+                out.dHoldoutMaxMm = std::max(out.dHoldoutMaxMm, dErrMm);
+                out.dHoldoutMaxPx = std::max(out.dHoldoutMaxPx, dErrPx);
+                ++out.nTestPoints;
+            }
+        }
+        if (out.nTestPoints < 1) {
+            out.strError = QStringLiteral("留出集上一个点也没能换算，给不出精度");
+            return out;
+        }
+        out.dHoldoutRmsMm = std::sqrt(dSumSqMm / out.nTestPoints);
+        out.dHoldoutRmsPx = std::sqrt(dSumSqPx / out.nTestPoints);
+        out.bOk = true;
+        return out;
+    } catch (HException& e) {
+        out.strError = QStringLiteral("留出法校验失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return out;
+    }
+}
+
 }   // namespace quartz::vision

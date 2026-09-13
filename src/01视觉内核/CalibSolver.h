@@ -1,5 +1,6 @@
 #pragma once
 #include "CalibQuality.h"
+#include "ICalibView.h"
 #include "CalibTable.h"
 #include <QString>
 #include <QStringList>
@@ -62,6 +63,39 @@ struct CalibSolveReport {
     CalibQualityReport quality;
 };
 
+// ============================================================================
+// 20260913 ZJH M5-T2 Q2 校验（设计规格 §2.3）。
+//
+// **重投影误差不是精度。** 它是拟合残差：参数越多残差越小，哪怕在过拟合。Q1 已经用
+// 「多项式重投影赢一个数量级、焦距不确定度输 28 倍」证明了这一点。要说出「这套标定能保证多少微米」，
+// 只有一条诚实的路——**拿没参与解算的观测去量**。
+// ============================================================================
+
+// 20260913 ZJH 留出法校验的结果。dFitRmsPx 与 dHoldoutRmsPx 摆在一起才有意义：
+// 前者是「考卷自己出的」成绩，后者才是精度。两者差得越远，过拟合越重
+struct CalibHoldoutResult {
+    bool    bOk = false;
+    QString strError;
+    int     nTrainPoses = 0;
+    int     nTestPoses = 0;
+    int     nTestPoints = 0;
+    double  dFitRmsPx = 0.0;        // 训练集上 calibrate_cameras 给的重投影（拟合残差）
+    double  dHoldoutRmsPx = 0.0;    // 留出集上的重投影误差（**这才是精度**）
+    double  dHoldoutMaxPx = 0.0;
+    double  dHoldoutRmsMm = 0.0;    // 留出集上的世界坐标误差
+    double  dHoldoutMaxMm = 0.0;
+};
+
+// 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
+struct CalibLengthCheck {
+    bool    bOk = false;
+    QString strError;
+    double  dNominalMm = 0.0;
+    double  dMeasuredMm = 0.0;
+    double  dDeviationMm = 0.0;     // 实测 − 标称，带符号（偏大还是偏小是两种不同的问题）
+    double  dRelative = 0.0;        // 偏差 / 标称
+};
+
 class CalibSolver {
 public:
     // 20260913 ZJH 比例标定：已知长度 / 它的像素长度。放在这里而不是让调用方自己除，
@@ -74,6 +108,19 @@ public:
 
     // 20260913 ZJH 标定板标定。**唯一能纠正非线性畸变与像面倾斜的一条路**
     static CalibSolveReport solvePlate(const CalibPlateInput& input, CalibTable* pOut);
+
+    // 20260913 ZJH 留出法校验：前 nTrainPoses 张解标定，**剩下的全部**当从没见过的观测去量。
+    // 测试图上的板位姿由 vector_to_pose 现场解（内参固定用训练出来的那套）——生产时本来就不知道
+    // 工件的位姿，只知道相机的内参，所以这个划分与真实使用方式一致。
+    // 误差走的是 CalibTable 的 pixelToWorldMm / worldMmToPixel，与生产**同一条代码路径**，
+    // 不另写一套「测试专用」的算法（那样测的就不是要交付的东西了）
+    static CalibHoldoutResult holdoutValidate(const CalibPlateInput& input, int nTrainPoses);
+
+    // 20260913 ZJH 实物校验：给一段已知物理长度的两个端点像素坐标，报实测与偏差。
+    // 走精确档（两端各自映到世界再求距离），不用局部比例近似
+    static CalibLengthCheck verifyKnownLength(const abi::ICalibView& calib,
+                                              double dRow1, double dCol1, double dRow2, double dCol2,
+                                              double dNominalMm);
 
     // 20260913 ZJH 按型号拼起始内参（数值部分，不含型号字符串）。暴露出来有两个用处：
     // 向导要能预览「我这些数会变成什么」，单元测试要能直接拿它与 HALCON 文档的排布对照
