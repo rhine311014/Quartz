@@ -30,6 +30,10 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("DataCode"),    QStringLiteral("二维码"),   ToolCategory::Code,     false },
         { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Code,     false },
         { QStringLiteral("Judge"),       QStringLiteral("判定"),     ToolCategory::Judge,    false },
+        // 20260913 ZJH M4-P5：三个通信节点（O-02 / A-42）。排在判定之后——它们是「把判定结果送出去」的一环
+        { QStringLiteral("PlcRead"),     QStringLiteral("PLC读"),    ToolCategory::Comm,     false },
+        { QStringLiteral("PlcWrite"),    QStringLiteral("PLC写"),    ToolCategory::Comm,     false },
+        { QStringLiteral("SendResult"),  QStringLiteral("发送结果"), ToolCategory::Comm,     false },
         // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
         { QStringLiteral("Template"),    QStringLiteral("模板"),     ToolCategory::Template, true  },
     };
@@ -39,10 +43,6 @@ const QVector<ToolInfo>& catalogTable() {
 }   // namespace
 
 ToolInfo ToolCatalog::info(const QString& strType) {
-        // 20260913 ZJH M4-P5：三个通信节点（O-02 / A-42）。排在判定之后——它们是「把判定结果送出去」的一环
-        { QStringLiteral("PlcRead"),     QStringLiteral("PLC读"),    ToolCategory::Comm,     false },
-        { QStringLiteral("PlcWrite"),    QStringLiteral("PLC写"),    ToolCategory::Comm,     false },
-        { QStringLiteral("SendResult"),  QStringLiteral("发送结果"), ToolCategory::Comm,     false },
     // 20260906 ZJH 13 条数据线性查找足够快，不必为这点数据量另建 QHash 索引
     for (const ToolInfo& ti : catalogTable()) {
         if (ti.strType == strType) return ti;   // 命中：原样返回表里那条
@@ -63,6 +63,7 @@ QString ToolCatalog::categoryName(ToolCategory c) {
         case ToolCategory::Measure:  return QStringLiteral("测量");
         case ToolCategory::Code:     return QStringLiteral("读码识别");
         case ToolCategory::Judge:    return QStringLiteral("判定");
+        case ToolCategory::Comm:     return QStringLiteral("通信");
         case ToolCategory::Template: return QStringLiteral("模板");
         case ToolCategory::Other:    return QStringLiteral("其它");
     }
@@ -72,12 +73,14 @@ QString ToolCatalog::categoryName(ToolCategory c) {
 QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
     switch (c) {
         case ToolCategory::Acquire:  return t.colorNodeAcquire;
-        case ToolCategory::Comm:     return QStringLiteral("通信");
         case ToolCategory::Locate:   return t.colorNodeLocate;
         case ToolCategory::Measure:  return t.colorNodeMeasure;
         case ToolCategory::Code:     return t.colorNodeCode;
         case ToolCategory::Judge:    return t.colorNodeJudge;
         // 20260906 ZJH ThemeTokens 只留了 6 个节点色（没有单独的「模板」节点色），模板类别映射到「其它」色
+        // 20260913 ZJH M4-P5：通信类别同理映射到「其它」色——**不动 ThemeTokens**，
+        // 那是界面线的地盘，为一个新类别去加一个令牌不值得
+        case ToolCategory::Comm:     return t.colorNodeOther;
         case ToolCategory::Template: return t.colorNodeOther;
         case ToolCategory::Other:    return t.colorNodeOther;
     }
@@ -85,6 +88,3 @@ QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
 }
 
 }
-        // 20260913 ZJH M4-P5：通信类别同理映射到「其它」色——**不动 ThemeTokens**，
-        // 那是界面线的地盘，为一个新类别去加一个令牌不值得
-        case ToolCategory::Comm:     return t.colorNodeOther;
