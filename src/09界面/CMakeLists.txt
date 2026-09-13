@@ -13,6 +13,11 @@ add_library(quartz_ui STATIC
     # 是 HC2 的全部意义（150 MP 下那件事在界面线程上要占 61%，见 HC2 设计 §2 实测）
     ${QZ_ADAPTER_DIR}/ImageReducer.h
     ${QZ_ADAPTER_DIR}/ImageReducer.cpp
+    # 20260913 ZJH HC2-T2：显示出口的工作线程。把降采样挪出界面线程，产出小图后立刻放掉源帧
+    # （池块当场归还）。与 DisplayThrottle 的分工：那个管多久刷一次，这个管每次刷多大
+    ${QZ_ADAPTER_DIR}/DisplayImage.h
+    ${QZ_ADAPTER_DIR}/DisplayWorker.h
+    ${QZ_ADAPTER_DIR}/DisplayWorker.cpp
     # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h

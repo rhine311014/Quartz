@@ -7,23 +7,13 @@
 //   ImagePyramid —— 服务**交互式缩放**：多级常驻缓存、按瓦片抠像素喂 glTexImage2D，随视口反复取用；
 //   ImageReducer —— 只做**一次性降到视口尺寸**：无缓存、无瓦片、算完就走，产出一张独立的小图。
 // 两者接口不同、生命周期不同，不要合并。
+#include "DisplayImage.h"   // 20260913 ZJH HC2-T2：DisplayImage 拆去独立头，RecordView 也要带它
 #include <QString>
 #include <QtGlobal>
 #include <HalconCpp.h>
 
 namespace quartz::ui {
 
-// 20260913 ZJH 一张给界面用的缩小图。**像素是 HALCON 自有内存，绝不引用相机池块**——
-// 这是整条显示出口存在的理由：产出它之后，源帧（`abi::Frame`，可能引用池块）就能立刻归还，
-// 显示方不再长期扣着采集侧的内存。TestImageReducer ③ 用「源图析构后本图仍可读」钉住这条
-struct DisplayImage {
-    HalconCpp::HImage hoImage;      // 已缩到显示尺寸的图
-    int    nSrcWidth  = 0;          // 源图幅（界面把屏幕坐标换算回原图坐标要用）
-    int    nSrcHeight = 0;
-    double dScale     = 1.0;        // 缩放比 = 本图宽 / 源宽，恒 ≤ 1
-    int    nLevel     = 0;          // 逐级减半的级数，0 = 没缩
-    qint64 nReduceUs  = 0;          // 这一次降采样的耗时，进统计用
-};
 
 class ImageReducer {
 public:

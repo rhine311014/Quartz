@@ -1,4 +1,5 @@
 #pragma once
+#include "DisplayImage.h"   // 20260913 ZJH HC2-T2：pReduced 的完整类型
 #include "DisplayPack.h"
 #include "Frame.h"
 #include <QMetaType>
@@ -26,6 +27,12 @@ struct RecordView {
     // 终审 I4：**bHasFrame 为真也可能 pFrame 为空**——桥的在途事件超过 kMaxInFlight 时，这一条只带计数与显示包
     // 不带像素（主线程正堵着，画了也看不见），界面此时只更新计数不画图。见 07适配层/README.md 的持帧账
     abi::FramePtr                              pFrame;
+    // 20260913 ZJH HC2-T2：显示专用的缩小图，由 DisplayWorker 在**工作线程**上产出（HC2 设计 §3）。
+    // 与 pFrame 并存而不是取代它：适口预览用这一张（小、便宜、**不钉相机池块**），
+    // 要放大到 1:1 查细节时界面再按需要取全分辨率。为空表示这一条没经过显示出口
+    // （出口没开、上游没给帧、或降采样失败——三种情况界面都按"照旧用 pFrame"处理）。
+    // 出口默认在产出它之后**清掉 pFrame**，那正是这条出口的收益所在：池块当场归还
+    std::shared_ptr<const DisplayImage>        pReduced;
     std::shared_ptr<const vision::DisplayPack> pDisplay;
 };
 
