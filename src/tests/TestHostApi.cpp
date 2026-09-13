@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QString>
 #include <QUuid>
 
@@ -69,9 +70,22 @@ QString writeMinimalRecipe(const QString& strDir) {
     srcParams.insert(QStringLiteral("toGray"), true);
     nodeSrc.insert(QStringLiteral("params"), srcParams);
 
+    // 20260913 ZJH 挂一个浓淡检测：它的参数**全部有可用缺省**（ROI rect1 60..140、统计量 mean、
+    // 上下限不限、上游默认就是「图像源.image」），所以 params 留空即可跑。
+    // 加它是为了让方案产出**真实的检查项与叠加**——只有图像源的话，
+    // qz_item 与后面烧叠加图的用例都没有东西可照
+    QJsonObject nodeGray;
+    nodeGray.insert(QStringLiteral("name"), QString::fromUtf8("浓淡"));
+    nodeGray.insert(QStringLiteral("type"), QStringLiteral("Gray"));
+    nodeGray.insert(QStringLiteral("params"), QJsonObject{});
+
+    QJsonObject edge;
+    edge.insert(QStringLiteral("from"), QString::fromUtf8("图像源"));
+    edge.insert(QStringLiteral("to"), QString::fromUtf8("浓淡"));
+
     QJsonObject flow;
-    flow.insert(QStringLiteral("nodes"), QJsonArray{nodeSrc});
-    flow.insert(QStringLiteral("edges"), QJsonArray{});
+    flow.insert(QStringLiteral("nodes"), QJsonArray{nodeSrc, nodeGray});
+    flow.insert(QStringLiteral("edges"), QJsonArray{edge});
 
     QJsonObject trigger;
     trigger.insert(QStringLiteral("mode"), QStringLiteral("Software"));
@@ -163,4 +177,57 @@ TEST_CASE("宿主接口：坏方案路径要失败并给出原因") {
     CHECK(r.strOut.contains(QStringLiteral("OPEN=fail")));
     // 20260913 ZJH 原因不能是空的——「打不开」三个字帮不上现场，得说清是哪个文件
     CHECK(r.strOut.trimmed().endsWith(QStringLiteral("OPEN=fail")) == false);
+}
+
+TEST_CASE("宿主接口：触发后能拉到结果与检查项") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--trigger"), QStringLiteral("3")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    // 20260913 ZJH 三次触发要拿到三条结果。poll 自带超时等待，所以这一条与机器快慢无关
+    CHECK(r.strOut.count(QStringLiteral("RESULT=")) == 3);
+    CHECK(r.strOut.contains(QString::fromUtf8("station=工位1")));
+    // 20260913 ZJH 检查项要真的取得出来。只判 RESULT 行数的话，item_count 恒为 0 也照样通过——
+    // 那正好是「显示包忘了接上」这种缺陷的样子
+    CHECK(r.strOut.contains(QString::fromUtf8("ITEM=0 node=浓淡")));
+    CHECK_FALSE(r.strOut.contains(QStringLiteral("ITEM=0 fail")));
+    // 20260913 ZJH run_id 严格递增，从 1 起
+    CHECK(r.strOut.contains(QStringLiteral("RESULT=1 ")));
+    CHECK(r.strOut.contains(QStringLiteral("RESULT=3 ")));
+}
+
+TEST_CASE("宿主接口：队列满时丢最旧，且此后仍能继续出结果") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);
+
+    // 20260913 ZJH 连触 8 次一次都不 poll，队列容量 4
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--flood"), QStringLiteral("8")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+
+    // 20260913 ZJH 断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，
+    // 而上游的工位帧队列本身也是定长丢最旧的，一次丢帧就会让那个数变成 4 或 6，
+    // 用例会变成假红。改判三件对「丢最旧」这件事本身成立的事——
+    // 只要产出多于 4 条记录，下面三条恒成立：
+    //   ① 排空恰好排出容量那么多条（多一条都不行，否则就是没限住）；
+    //   ② 首条的 run_id **大于 1**（若策略写反成丢最新，首条必然是 1）；
+    //   ③ 排出来的是连续的一段（末 − 首 = 3），说明挤掉的是一头而不是随机挑
+    const QRegularExpression re(QStringLiteral(
+        R"(FLOOD_DRAINED=(\d+) FLOOD_FIRST=(\d+) FLOOD_LAST=(\d+))"));
+    const QRegularExpressionMatch m = re.match(r.strOut);
+    REQUIRE(m.hasMatch());
+    const int nDrained = m.captured(1).toInt();
+    const int nFirst   = m.captured(2).toInt();
+    const int nLast    = m.captured(3).toInt();
+    CHECK(nDrained == 4);
+    CHECK(nFirst > 1);
+    CHECK(nLast - nFirst == 3);
+
+    // 20260913 ZJH 灌满之后还能出结果——这条才是丢最旧策略存在的理由：
+    // 上位机拉得慢只该丢结果，绝不该把采集侧饿死
+    CHECK(r.strOut.contains(QStringLiteral("FLOOD_AFTER=ok")));
 }

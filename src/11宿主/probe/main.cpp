@@ -1,5 +1,5 @@
 // 20260913 ZJH quartz_host_probe：宿主接口的 C++ 示例，同时是自动化用例的载体。
-// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--image] [--param 工位/节点/键=值]
+// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N]
 // 每个动作打一行 KEY=VALUE 到 stdout，供 TestHostApi.cpp 断言。
 //
 // **本程序有意不创建任何 Qt 对象、不 include 任何 Qt 头**——它模拟的是真实上位机：
@@ -9,9 +9,12 @@
 // 控制台代码页对不对不影响被重定向时的字节内容。
 #include "quartz_host.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -36,12 +39,45 @@ std::string getStr(int (*fn)(QzInstance*, char*, int), QzInstance* h) {
     return std::string(buf.data());
 }
 
+// 20260913 ZJH 取第一个工位名（工位名以换行分隔）。示例里只用第一个工位，
+// 真实上位机应当把整串按 '\n' 切开填进下拉框
+std::string firstStation(QzInstance* h) {
+    const std::string s = getStr(qz_station_names, h);
+    const size_t      n = s.find('\n');
+    return n == std::string::npos ? s : s.substr(0, n);
+}
+
+// 20260913 ZJH 打印一条结果连同它的全部检查项，然后**放掉**。
+// release 是必须的：每条结果都钉着一块帧池块，不放的话上位机会白白丢掉后来的结果
+void printResultAndRelease(QzInstance* h, const QzResult& r) {
+    std::printf("RESULT=%lld station=%s ok=%d items=%d part=%lld frame=%lld\n",
+                r.run_id, r.station, r.ok, r.item_count, r.part_no, r.frame_id);
+    for (int i = 0; i < r.item_count; ++i) {
+        QzItem it;
+        if (qz_item(h, r.run_id, i, &it) != QZ_OK) {
+            std::printf("ITEM=%d fail\n", i);
+            continue;
+        }
+        std::printf("ITEM=%d node=%s name=%s value=%.4f min=%.4f max=%.4f unit=%s ok=%d\n",
+                    i, it.node, it.name, it.value, it.min, it.max, it.unit, it.ok);
+    }
+    qz_release_result(h, r.run_id);
+}
+
 }   // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--image] [--param 工位/节点/键=值]\n");
+        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N]\n");
         return 2;
+    }
+
+    // 20260913 ZJH 命令行只认两个可选动作，先扫一遍
+    int nTrigger = 0;
+    int nFlood   = 0;
+    for (int i = 3; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--trigger") == 0 && i + 1 < argc) nTrigger = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--flood") == 0 && i + 1 < argc) nFlood = std::atoi(argv[++i]);
     }
 
     // 20260913 ZJH 错误缓冲给 1 KB。接口保证「宁可截断也写进去」，且不会从汉字中间劈开
@@ -65,11 +101,9 @@ int main(int argc, char** argv) {
     }
     std::printf("OPEN=ok\n");
     std::printf("RECIPE=%s\n", getStr(qz_recipe_path, h).c_str());
-    // 20260913 ZJH 工位名换行分隔。这里把换行换成逗号只是为了让输出保持一行好断言，
-    // 真实上位机应当按 '\n' 切开填进下拉框
     std::string strStations = getStr(qz_station_names, h);
     for (char& c : strStations) {
-        if (c == '\n') c = ',';
+        if (c == '\n') c = ',';   // 只为让输出保持一行好断言
     }
     std::printf("STATIONS=%s\n", strStations.c_str());
 
@@ -81,13 +115,77 @@ int main(int argc, char** argv) {
     }
     std::printf("START=ok RUNNING=%d\n", qz_running(h));
 
-    /* 后续任务在这里追加 --trigger / --image / --param 的处理 */
+    const std::string strStation = firstStation(h);
 
-    // 20260913 ZJH ④ 停。stop 之后还能再 start，不必重建实例
+    // 20260913 ZJH ④ 触发并取结果。**拉模式**：触发之后自己来问，不等回调。
+    // 有意不做回调——回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩
+    for (int i = 0; i < nTrigger; ++i) {
+        if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) != QZ_OK) {
+            std::printf("TRIGGER=fail %s\n", err);
+            qz_stop(h);
+            qz_destroy(h);
+            return 6;
+        }
+        QzResult r;
+        // 20260913 ZJH 超时给 5 秒。返回 1 = 取到、0 = 这段时间里没有结果、负数 = 出错
+        const int nRc = qz_poll_result(h, &r, 5000);
+        if (nRc != 1) {
+            std::printf("POLL=fail rc=%d\n", nRc);
+            qz_stop(h);
+            qz_destroy(h);
+            return 7;
+        }
+        printResultAndRelease(h, r);
+    }
+
+    // 20260913 ZJH ⑤ 灌满队列，验「满了丢最旧」。这一段是用例专用，不是给客户看的用法。
+    // 触发之间要隔一下：不隔的话上游的工位帧队列（同样是定长丢最旧）会先丢帧，
+    // 那样丢掉的就不是「结果队列挤掉的」，用例照的东西就变了
+    if (nFlood > 0) {
+        for (int i = 0; i < nFlood; ++i) {
+            if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) != QZ_OK) {
+                std::printf("TRIGGER=fail %s\n", err);
+                qz_stop(h);
+                qz_destroy(h);
+                return 6;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        }
+
+        // 20260913 ZJH 排空。能排出来的条数就是队列容量，而**首条的 run_id 大于 1**
+        // 正是「丢的是最旧那几条」的证据——若策略写反成丢最新，首条会是 1
+        long long nFirst = 0, nLast = 0;
+        int       nDrained = 0;
+        while (true) {
+            QzResult r;
+            if (qz_poll_result(h, &r, 200) != 1) break;
+            if (nDrained == 0) nFirst = r.run_id;
+            nLast = r.run_id;
+            ++nDrained;
+            qz_release_result(h, r.run_id);
+        }
+        std::printf("FLOOD_DRAINED=%d FLOOD_FIRST=%lld FLOOD_LAST=%lld\n", nDrained, nFirst, nLast);
+
+        // 20260913 ZJH 灌满之后**还能继续出结果**——这条才是丢最旧策略存在的理由：
+        // 上位机拉得慢只该丢结果，绝不该把采集侧饿死
+        if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) == QZ_OK) {
+            QzResult r;
+            if (qz_poll_result(h, &r, 5000) == 1) {
+                std::printf("FLOOD_AFTER=ok run=%lld\n", r.run_id);
+                qz_release_result(h, r.run_id);
+            } else {
+                std::printf("FLOOD_AFTER=fail\n");
+            }
+        } else {
+            std::printf("FLOOD_AFTER=fail %s\n", err);
+        }
+    }
+
+    // 20260913 ZJH ⑥ 停。stop 之后还能再 start，不必重建实例
     qz_stop(h);
     std::printf("STOP=ok RUNNING=%d\n", qz_running(h));
 
-    // 20260913 ZJH ⑤ 销毁。这一步**同步等** Qt 线程退出才返回；
+    // 20260913 ZJH ⑦ 销毁。这一步**同步等** Qt 线程退出才返回；
     // 上位机若在此之前就卸载 DLL，线程还在跑，必崩
     qz_destroy(h);
     std::printf("DESTROY=ok\n");

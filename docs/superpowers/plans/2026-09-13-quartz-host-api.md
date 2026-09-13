@@ -640,7 +640,7 @@ public:
 }
 ```
 
-- [ ] **Step 1：写失败用例（追加到 `TestHostApi.cpp`）**
+- [x] **Step 1：写失败用例（追加到 `TestHostApi.cpp`）**
 
 ```cpp
 TEST_CASE("宿主接口：触发后能拉到结果与检查项") {
@@ -674,11 +674,11 @@ TEST_CASE("宿主接口：队列满时丢最旧，且帧池不被耗尽") {
 }
 ```
 
-- [ ] **Step 2：跑用例确认失败** → **Step 3：实现 `HostResultQueue`** → **Step 4：`HostCore` 的发布回调入队** → **Step 5：`HostApi` 实现三个函数** → **Step 6：探针加 `--trigger` / `--flood`** → **Step 7：确认通过**
+- [x] **Step 2：跑用例确认失败** → **Step 3：实现 `HostResultQueue`** → **Step 4：`HostCore` 的发布回调入队** → **Step 5：`HostApi` 实现三个函数** → **Step 6：探针加 `--trigger` / `--flood`** → **Step 7：确认通过**
 
 发布回调要点：`SolutionAssembler::setPublisher` 的回调**在工位线程上执行**，`HostResultQueue` 必须自己加锁。回调里**只做入队**，绝不做烧图或拷像素——那会拖慢工位线程。
 
-- [ ] **Step 8：提交**
+- [x] **Step 8：提交**
 
 ```bash
 git add src/11宿主 src/tests/TestHostApi.cpp

@@ -44,6 +44,15 @@ void writeErr(char* err, int errcap, const QString& strMsg) {
     writeUtf8(truncateUtf8(strMsg.toUtf8(), errcap - 1), err, errcap);
 }
 
+// 20260913 ZJH 把 UTF-8 串塞进 POD 里的定长字符数组。截断同样走 UTF-8 边界，
+// 并**恒以 0 结尾**——C# 那边按 [MarshalAs(UnmanagedType.ByValTStr)] 读，没有结尾 0 会一直读到相邻字段
+void copyFixed(char* dst, int nCap, const QString& str) {
+    if (!dst || nCap <= 0) return;
+    const QByteArray utf8 = truncateUtf8(str.toUtf8(), nCap - 1);
+    std::memcpy(dst, utf8.constData(), static_cast<size_t>(utf8.size()));
+    std::memset(dst + utf8.size(), 0, static_cast<size_t>(nCap) - static_cast<size_t>(utf8.size()));
+}
+
 }   // namespace
 
 // 20260913 ZJH 句柄的真身。C 那边只看得到不透明的 QzInstance*
@@ -154,6 +163,75 @@ QZ_API int qz_running(QzInstance* h) {
         // 上位机按钮上要写「启动」还是「停止」，看的是前者
         return h->core.isStarted() ? 1 : 0;
     } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_trigger(QzInstance* h, const char* station_utf8, char* err, int errcap) {
+    try {
+        if (!h || !station_utf8) {
+            writeErr(err, errcap, QStringLiteral("参数为空"));
+            return QZ_ERR_ARG;
+        }
+        QString strErr;
+        if (!h->core.trigger(QString::fromUtf8(station_utf8), &strErr)) {
+            writeErr(err, errcap, strErr);
+            return QZ_ERR_FAILED;
+        }
+        return QZ_OK;
+    } catch (...) {
+        writeErr(err, errcap, QStringLiteral("内部异常"));
+        return QZ_ERR_INTERNAL;
+    }
+}
+
+QZ_API int qz_poll_result(QzInstance* h, QzResult* out, int timeout_ms) {
+    try {
+        if (!h || !out) return QZ_ERR_ARG;
+        quartz::host::HostResultQueue::Entry e;
+        if (!h->core.pollResult(&e, timeout_ms)) return 0;   // 超时内没有结果，不是错
+
+        const quartz::vision::RunRecord& rec = e.record;
+        out->run_id     = e.nRunId;
+        copyFixed(out->station, static_cast<int>(sizeof(out->station)), rec.strStation);
+        out->part_no    = static_cast<long long>(rec.nPartNo);
+        // 20260913 ZJH 用 rec.bOk（工位判定）而不是 report.bOk（引擎「节点都没报错」）。
+        // NG 件的 report.bOk 是真而 bOk 是假——报错了后者，上位机会把废品放行
+        out->ok         = rec.bOk ? 1 : 0;
+        out->frame_id   = static_cast<long long>(rec.nFrameId);
+        out->done_ts_us = rec.nDoneTsUs;
+        // 20260913 ZJH 超时记录没有显示包，检查项数就是 0
+        out->item_count = rec.pDisplay ? static_cast<int>(rec.pDisplay->items.size()) : 0;
+        return 1;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_item(QzInstance* h, long long run_id, int index, QzItem* out) {
+    try {
+        if (!h || !out || index < 0) return QZ_ERR_ARG;
+        int nRc = QZ_ERR_NOT_FOUND;
+        h->core.queue().withEntry(run_id, [&](quartz::host::HostResultQueue::Entry& e) {
+            const auto pPack = e.record.pDisplay;
+            if (!pPack || index >= pPack->items.size()) { nRc = QZ_ERR_NOT_FOUND; return; }
+            const quartz::abi::CheckItem& it = pPack->items[index];
+            copyFixed(out->node, static_cast<int>(sizeof(out->node)), it.strNode);
+            copyFixed(out->name, static_cast<int>(sizeof(out->name)), it.strName);
+            copyFixed(out->unit, static_cast<int>(sizeof(out->unit)), it.strUnit);
+            out->value = it.dValue;
+            out->min   = it.dMin;
+            out->max   = it.dMax;
+            out->ok    = it.bOk ? 1 : 0;
+            nRc        = QZ_OK;
+        });
+        return nRc;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API void qz_release_result(QzInstance* h, long long run_id) {
+    try {
+        if (!h) return;
+        // 20260913 ZJH 放掉这一条钉着的帧池块。上位机忘了放也不会把池吃光
+        //（队列两段都限长），但会白丢结果——所以文档里把它写成必须调
+        h->core.queue().release(run_id);
+    } catch (...) { /* 释放路径不抛 */ }
 }
 
 QZ_API void qz_destroy(QzInstance* h) {

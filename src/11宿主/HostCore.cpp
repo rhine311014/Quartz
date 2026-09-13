@@ -23,6 +23,7 @@
 #include <QThread>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <future>
 #include <mutex>
 #include <thread>
@@ -81,6 +82,14 @@ struct HostCore::Impl {
     std::unique_ptr<Solution>               pSolution;
     QString                                 strRecipePath;
 
+    // 20260913 ZJH 结果队列。**不是** unique_ptr：它必须在 HostCore 一造出来就可用，
+    // 因为发布回调可能在 Qt 线程刚起来的那一瞬就被调到
+    HostResultQueue                         queue{4};
+    // 20260913 ZJH poll 的等待点。工位线程入队后敲它，上位机线程在这里睡够超时就醒。
+    // 不用忙等：产线上 poll 的调用频率就是节拍频率，忙等会白烧一个核
+    std::condition_variable                 cvResult;
+    std::mutex                              mtxResult;
+
     // 20260913 ZJH 线程函数。就绪或失败都通过 prom 交回给 start()；
     // 成功交空串，失败交人读的原因
     void threadMain(QString strRoot, std::promise<QString> prom);
@@ -88,6 +97,7 @@ struct HostCore::Impl {
     // ---- 下面三个只许在 Qt 线程上跑，由公开动词经 invokeSync 调进来 ----
     bool openRecipeOnThread(const QString& strPath, QString* pErr);
     bool startAllOnThread(QString* pErr);
+    bool triggerOnThread(const QString& strStation, QString* pErr);
 };
 
 void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
@@ -186,6 +196,8 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
             std::lock_guard<std::mutex> lock(mtxCtx);
             pCtx = nullptr;
         }
+        // 20260913 ZJH 队列里每条都钉着一块帧池块，必须在相机与池之前放掉
+        queue.clear();
         pSolution.reset();   // 20260913 ZJH 必须先于装配器：它存着裸捕获装配器 this 的回调
         pAssembler.reset();
         pCamHost.reset();
@@ -303,6 +315,18 @@ bool HostCore::Impl::openRecipeOnThread(const QString& strPath, QString* pErr) {
     }
 
     pAssembler->bindSolution(*pNew);
+    // 20260913 ZJH 换型后旧结果一律作废：它们量的是上一个型号的零件，
+    // 还留在队列里等着被 poll 出去是错的。顺带把旧帧池块放掉
+    queue.clear();
+    // 20260913 ZJH 发布回调**在工位线程上执行**。这里只做入队——绝不烧图、绝不拷像素，
+    // 那些会拖慢工位线程，而产线节拍就是被它决定的。烧图留到上位机真的来要图的时候（Task 5）
+    pAssembler->setPublisher([this](const vision::RunRecord& rec) {
+        queue.push(rec);
+        {
+            std::lock_guard<std::mutex> lock(mtxResult);
+        }
+        cvResult.notify_all();
+    });
     // 20260913 ZJH 旧 Solution 在这一行被析构，而装配器还活着——次序正是 bindSolution 要求的
     pSolution     = std::move(pNew);
     strRecipePath = strPath;
@@ -372,4 +396,63 @@ bool HostCore::isStarted() {
     return bStarted;
 }
 
+
+bool HostCore::Impl::triggerOnThread(const QString& strStation, QString* pErr) {
+    if (!pAssembler) {
+        *pErr = QStringLiteral("宿主未就绪");
+        return false;
+    }
+    if (!pAssembler->started()) {
+        *pErr = QStringLiteral("尚未启动：请先调 qz_start");
+        return false;
+    }
+    StationRunner* pRunner = pAssembler->runner(strStation);
+    if (!pRunner) {
+        // 20260913 ZJH 把可用工位一并列出来。只说「找不到」的话，现场分不清是名字打错了
+        // 还是这个工位根本没装配上（比如它是 slave: 执行器）
+        *pErr = QStringLiteral("没有工位「%1」；可用工位：%2")
+                    .arg(strStation, pAssembler->stationNames().join(QStringLiteral("、")));
+        return false;
+    }
+    if (!pRunner->softTrigger()) {
+        *pErr = QStringLiteral("工位「%1」软触发被拒：触发模式不是 Software，或该工位已停")
+                    .arg(strStation);
+        return false;
+    }
+    return true;
+}
+
+bool HostCore::trigger(const QString& strStation, QString* pErr) {
+    QString strErr;
+    bool    bOk = false;
+    if (!invokeSync([&] { bOk = m_pImpl->triggerOnThread(strStation, &strErr); })) {
+        if (pErr) *pErr = QStringLiteral("宿主未启动");
+        return false;
+    }
+    if (!bOk && pErr) *pErr = strErr;
+    return bOk;
+}
+
+HostResultQueue& HostCore::queue() { return m_pImpl->queue; }
+
+bool HostCore::pollResult(HostResultQueue::Entry* pOut, int nTimeoutMs) {
+    // 20260913 ZJH 先看一眼再睡：队里已经有货时不该白等一次唤醒
+    if (m_pImpl->queue.popFront(pOut)) return true;
+    if (nTimeoutMs <= 0) return false;
+
+    // 20260913 ZJH 按**绝对期限**循环等，不是 wait_for 等一次就算数——
+    // 条件变量可以虚假唤醒，等一次就返回会让 poll 提前交白卷，
+    // 上位机看到的是「明明触发了却没结果」
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(nTimeoutMs);
+    while (true) {
+        {
+            std::unique_lock<std::mutex> lock(m_pImpl->mtxResult);
+            if (m_pImpl->cvResult.wait_until(lock, deadline) == std::cv_status::timeout) {
+                lock.unlock();
+                return m_pImpl->queue.popFront(pOut);   // 超时前最后再看一眼
+            }
+        }
+        if (m_pImpl->queue.popFront(pOut)) return true;
+    }
+}
 }   // namespace quartz::host

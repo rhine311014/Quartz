@@ -4,7 +4,9 @@
 //
 // 【为什么要自己的线程】内核建在 WorkerHost / QTimer / 信号槽上，全都要事件循环。
 // 上位机（C# WinForms）自己的消息循环不是 Qt 的，指望不上，只能自己起一条。
+#include "HostResultQueue.h"
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <memory>
 
@@ -46,6 +48,16 @@ public:
     void        stopAll();
     // 20260913 ZJH 方案有没有在跑。qz_running 报的是这个，不是 isRunning()
     bool        isStarted();
+
+    // 20260913 ZJH 软触发一个工位。**只对 trigger.mode = Software 的工位有效**，
+    // 其余模式（连续、硬触发、通信）由它们自己的源驱动，这里明确报错而不是假装成功
+    bool        trigger(const QString& strStation, QString* pErr);
+
+    // 20260913 ZJH 结果队列。poll / item / release **有意不经 invokeSync**——
+    // 队列自己是线程安全的，而 poll 要按调用方给的超时阻塞，
+    // 拿 BlockingQueuedConnection 去阻塞 Qt 线程会把整个内核卡住那么久
+    bool             pollResult(HostResultQueue::Entry* pOut, int nTimeoutMs);
+    HostResultQueue& queue();
 
     // 20260913 ZJH 本 DLL 所在目录。root 缺省与 Qt 插件搜索路径都靠它
     static QString dllDirectory();
