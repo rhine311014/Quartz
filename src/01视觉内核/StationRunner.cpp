@@ -136,6 +136,9 @@ bool StationRunner::isRunning() const { return m_bRunning.load(); }
 // 会挨个工位调过来——一个中毒工位就能把整条装配层的换回调挂死。中毒后静默返回：反正这个工位再也不会跑了
 void StationRunner::setPublisher(RecordPublisher fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_publisher = std::move(fn); }
 void StationRunner::setTriggerFn(TriggerFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
+// 20260913 ZJH M4-P4：通信访问注入。与上面两个 setter 同款——中毒后直接返回（那个工位再也不会跑，
+// 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
+void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
 
 bool StationRunner::softTrigger() {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
@@ -162,9 +165,6 @@ bool StationRunner::setParam(const QString& strNode, const QString& strKey, cons
     if (!bKnownKey) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
     // 20260903 ZJH 终审 I3：读镜像—改一个键—校验—写回镜像并入队，整段必须在同一把锁里。分成两段（锁外改与校验）时，
     // 两个线程各改同一节点的一个键，都读到同一份旧镜像、各自写回**整套**值集，后写者会把先写者的键覆盖回旧值——
-// 20260913 ZJH M4-P4：通信访问注入。与上面两个 setter 同款——中毒后直接返回（那个工位再也不会跑，
-// 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
-void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
     // 丢的是配置，现场表现为「我明明改了，跑起来还是老值」，比崩溃难查。ParamSet::validate 是纯计算：不回调、不阻塞、
     // 不取别的锁，放锁内跑没有死锁风险，代价只是几微秒。校验失败时 validate 保证 params 不动，镜像也没写，事务语义完整
     QMutexLocker locker(&m_mutex);
