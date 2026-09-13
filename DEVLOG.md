@@ -2,6 +2,14 @@
 
 ## [2026-09-13]
 
+### 02:45 - M6d 收口：四道闸门复跑 + README 与 HANDOFF 回填
+- **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: **四道闸门在干净 HEAD 上实跑**：`--clean-first` 全量重建 **0 warning / 0 error**；全量 **517 passed / 0 failed**（15227 断言，开工基线 493）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、`[ERROR]` **0** 条、**27** 个算子插件全加载。日志里的 45 条 `[WARN]` 全是 `SimCamera` 跳过尺寸不符的 HALCON 样图（1280×1024 vs 配置的 640×512）——`SimCamera` 与 `recipes/` 本分支一个字没碰（`git diff --name-only main...HEAD` 核过），是既有现象。两份 recipes 一个字节未改。
+  **README 新增 M6d 章**。这一章先写**两条贯穿三个算子的共同口径**，再分述：① 质量分级一律开关档缺省关，且**关掉时必须显式写 `persistence=0`**（只在开启时写会让它永久留在 1，现场表现是「分级关了节拍却下不来」）；② 码文正则三条——非法正则在参数层当场拒、整串匹配要用 `anchoredPattern` 不能靠长度判（PCRE 是 leftmost-first）、正则在 `fromSet` 里编译一次存起来。末尾按体例列了三项明确没做的与理由（AIM DPM 要先有反射率标定、OCR 自训练要一条示教链路、倾斜校正要先定「倾角往哪儿用」）。
+  章末专门写了**「空对象」那一族坑**的对照表：默认构造的句柄是未初始化（抛异常，响亮地错）、`gen_empty_region` 是「一个面积为零的区域」（`CountObj()`=1）、`gen_empty_obj` 才是「零个对象」（=0）。第三条最难查——合法对象、只差一个数、判定结果反了却不报错。本轮三次都踩了一遍
+- **关联功能**: M6d 读码与 OCR 补齐 / 算法线
+
 ### 02:20 - M6d P3：OCR 增强（A-29）——find_text 自动分割 + 逐行文本 + 字符正则，M6d 结项
 - **修改文件**: `src/06检测工具/16OCR/{OcrParams.h,.cpp,OcrTool.cpp}`, `src/tests/TestOcr.cpp`
 - **修改类型**: 新增
