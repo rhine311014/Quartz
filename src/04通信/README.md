@@ -1,15 +1,61 @@
-# 04通信（quartz_vision）
+# 04通信
 
-两根正交的轴：传输管字节怎么送，协议管字节长什么样。
+两根正交的轴：**传输**管字节怎么送，**协议**管字节长什么样。一个通道 = 一个传输 × 一个协议。
 
-| 文件 | 放什么 |
-|---|---|
-| `ITransport.h` | 传输接口 |
-| `TcpClientTransport.h/.cpp` | 主动连 PLC |
-| `TcpServerTransport.h/.cpp` | 监听等 PLC 连，只保留一个活动连接 |
-| `IProtocol.h` | 协议接口，`frameLength` 是分帧支点 |
-| `CommChannel.h/.cpp` | 一个传输加一个协议，独占线程，同步读写字 |
-| `CommPool.h/.cpp` | 方案级通道集合 |
-| `CommTrigger.h/.cpp` | 边沿轮询触发，漏触发计数 |
-| `协议/MitsubishiMc3e.h/.cpp` | 三菱 MC 3E 二进制，长度前缀分帧 |
-| `协议/KeyencePcLink.h/.cpp` | 基恩士 KV 上位链路 ASCII，行尾分帧 |
+M4（2026-09-13）落地。验收记录 `docs/验收记录-M4.md`，设计
+`docs/superpowers/specs/2026-09-13-quartz-m4-comm-tcp-modbus-plc-design.md`。
+
+## 文件
+
+| 文件 | 放什么 | 状态 |
+|---|---|---|
+| `ITransport.h` `.cpp` | 传输接口与链路状态。`readAvailable` 是**追加**语义不清空——分帧靠累积 | ✅ M4 |
+| `TcpClientTransport.h/.cpp` | 主动连 PLC。不自己重连（退避归通道管），只回答「现在通不通」 | ✅ M4 |
+| `TcpServerTransport.h/.cpp` | 监听。**单活动连接、新踢旧并记 Warn** | ✅ M4 |
+| `IProtocol.h` | 协议接口。`frameLength` 是分帧支点；`wrapPayload` 给单向发字节套外壳 | ✅ M4 |
+| `协议/ModbusTcp.h/.cpp` | FC03 / FC06 / FC16 + 异常应答。`buildMbap`/`parseMbap` 供从站与夹具共用 | ✅ M4 |
+| `协议/MitsubishiMc3e.h/.cpp` | 3E 二进制，长度前缀分帧。副头之后一律**小端** | ✅ M4 |
+| `协议/KeyencePcLink.h/.cpp` | KV 上位链路 ASCII，行尾分帧。数值是**十进制定宽五位** | ✅ M4 |
+| `协议/AsciiTemplate.h/.cpp` | 自定义 ASCII：起止符、分隔符、BCC / CRC16。**不支持字读写**（有意） | ✅ M4 |
+| `ICommChannel.h` | 通道共同面。主站与从站共用，算子只认通道名不认形态 | ✅ M4 |
+| `MasterChannel.h/.cpp` | 传输 × 协议，独占线程，请求应答。退避 1/2/4/8/10 s | ✅ M4 |
+| `RegisterImage.h/.cpp` | 从站保持寄存器映像。读写锁；一次写的 N 个字对读方**原子** | ✅ M4 |
+| `SlaveChannel.h/.cpp` | Modbus 从站：监听 + 事件驱动应答。算子侧读写**不进网络** | ✅ M4 |
+| `CommMonitor.h/.cpp` | 收发流水环形缓冲，带每次往返耗时。环满丢最旧 | ✅ M4（界面消费者未做） |
+| `CommConfig.h/.cpp` | 方案 `comm` 段解析成强类型。**空段合法** | ✅ M4 |
+| `CommPool.h/.cpp` | 通道池，挂在方案上不是全局单例；实现 `abi::ICommAccess` | ✅ M4 |
+| `SerialTransport.h/.cpp` | 串口传输 | ❌ 下一切片 |
+| `CommTrigger.h/.cpp` | 报文转软触发、件号提取 | ❌ M4-T4 |
+
+## 两种通道形态，延迟差两个数量级
+
+| 形态 | 算子调 `readWords`/`writeWords` 时发生什么 | 实测 P50 |
+|---|---|---|
+| **主站** | 请求经 `WorkerHost::invoke` 投到通道线程，走一次网络往返 | 95 µs |
+| **从站** | 在**调用者线程**直接加锁读写寄存器映像，不进网络、不换线程 | 0.7 µs |
+
+高速产线上「视觉算完立刻要给运动轴」的场合应当用**从站**形态：PLC 在自己的扫描周期里来取，
+视觉线程一次都不阻塞。数据与方法见验收记录 §5。
+
+## 几条不许改的约束
+
+- **超时的唯一处置是断连加退避重连，绝不重发。** 重发会让 PLC 侧的写操作重复执行——
+  同一条「进给 5 mm」发两次就是走了 10 mm。用例用「服务端只收到一次请求」钉住。
+- **`requestTimeoutMs` 上限 2000 ms**，必须小于 `WorkerHost::stop` 的 3000 ms 缺省，
+  否则一次卡住的请求能把停机拖成强制终止（会记 Fatal）。构造时与配置解析时各钳一次。
+- **通道线程里不得跑死循环。** `WorkerHost::stop()` 靠向 worker 队列投递收尾任务。
+- **每次请求前清累积缓冲。** 串行一问一答里，残留只可能是上次超时后迟到的陈旧应答，
+  拿它凑帧会让两次请求的结果**错位**——读数看着像对的，只是晚了一拍。
+- **启停顺序**：`startAll` 里通道先于工位起；`stopAll` 里通道最后停。与既有的
+  「先停相机源、后停工位」是同一条依赖的两端：帧源在消费者之前停，结果出口在消费者之后停。
+- **算子看不见本库。** 三个通信算子（`07PLC读` / `08PLC写` / `20发送结果`）只经
+  `abi::ICommAccess` 访问通信，不链 `quartz_comm` 也不链 `Qt6::Network`。
+
+## 无硬件怎么验
+
+`src/tests/FakePlc.h/.cpp` 是本机 TCP 假 PLC，能按 Modbus TCP / MC 3E / PC-Link 三种方言应答，
+并能主动注入**断线、半包、粘包、静默、异常码**五种故障。它自己维护一片寄存器，
+所以「写进去再读回来」是真往返而不是回声。
+
+从站那一侧用**自家的主站通道**当客户端去连：两边都是自家实现，能互通才说明主从对同一份
+报文规格理解一致；若从站另写一套解析器，两边一起错也照样「通过」。

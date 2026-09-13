@@ -2,6 +2,19 @@
 
 ## [2026-09-13]
 
+### 16:35 - M4 通信层 P3 从站 + P4 通道池注入 + P5 三算子 + P6 基准与收尾（切片结项）
+- **修改文件**: `src/04通信/{RegisterImage,SlaveChannel,CommConfig,CommPool}.h/.cpp`、`src/04通信/{IProtocol.h,MasterChannel.cpp,协议/AsciiTemplate.h,CMakeLists.txt,README.md}`、`src/01视觉内核/abi/ICommAccess.h`、`src/01视觉内核/StationRunner.h/.cpp`、`src/10应用/{SolutionAssembler.h,.cpp,CMakeLists.txt}`、`src/06检测工具/{07PLC读,08PLC写,20发送结果}/`（三个新目录各 6 个文件）、`src/06检测工具/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.h/.cpp`、`src/tests/{TestSlaveChannel,TestCommPool,TestCommInjection,TestCommTools,TestToolCatalog}.cpp`、`src/tests/{CMakeLists.txt,plugins/CMakeLists.txt}`、`docs/验收记录-M4.md`
+- **修改类型**: 新增
+- **修改内容**: 接 P1/P2（见 16:10 条），把通信层接到产线主干上，M4 切片结项。
+  **① P3 从站形态（低延迟路径）**：`RegisterImage` 用读写锁，一次 `write` 的 N 个字在**一把写锁内**完成——对「X 坐标 + Y 坐标」这类成对的量，撕裂意味着机械手走到一个从未存在过的点；并发用例跑 500 ms、读上千轮，断言零撕裂。越界一律拒绝、**一个字都不落**（「能写多少写多少」会让 PLC 读到半新半旧的数，那比直接报错危险得多，它看着像一次成功的写入）。`SlaveChannel` 两条互不干扰的路径：算子侧在**调用者线程**直接读写映像，网络侧由通道线程的事件循环驱动。三处产品判断：单元号不符回异常码而非静默丢弃（静默会让对方等到超时，而超时的原因是「你问错了单元」）；监听失败**要报出去**（与主站的「首连失败不算失败」相反——端口占用是我方配置问题）；`sendBytes` 明确拒绝并说清理由。从站用例一律用**自家主站通道**当客户端去连，两边都是自家实现、能互通才说明对同一份报文规格理解一致。
+  **② P4 方案段与注入**：`CommConfig` 的第一条约束是**空段合法**（`default.json` 与 `grid_demo.json` 都没有 comm 段，行为一个字节不能变）；坏配置在**装配期**失败并给出带通道名与出错键的具体原因，逐条拦八种。`CommPool` 挂在方案上不是全局单例；未知通道名的文案**列出有哪些通道**，现场看一眼就知道是拼错了。`ICommAccess` 尾部追加 `sendBytes`、`kAbiVersion` 保持 2（算子是调用方不是实现方，尾追不改既有方法的 vtable 偏移；全量用例与主程序构建零回归佐证）。注入链：`StationRunner::setCommAccess` 与既有两个 setter 同款；`SolutionAssembler` 按值持有 `CommPool` 并**声明在工位容器之前**（成员逆序析构，工位先死、池后死）；`startAll` 通道**先**起、`stopAll` 通道**最后**停——与既有「先停相机源、后停工位」是同一条依赖的两端：帧源在消费者之前停，结果出口在消费者之后停。回滚用新加的 `clear()` 而非 `stopAll()`（用例抓到的真缺陷：只停不清会让 `channelNames()` 仍报出无人管理的通道）。`Comm` 触发的拒绝文案由「要 S3 的通信层」改成「要通信触发器（M4-T4）」——通信层已就绪，原文案会误导。
+  **③ P5 三个算子**：都只经 `abi::ICommAccess` 访问通信，**不链 `quartz_comm` 也不链 `Qt6::Network`**；用例也照这条走（经插件宿主真加载 DLL 再从注册表建实例，直接链源文件会绕过这条分层约束）。PLC 读五种格式两档字序，字序是**显式参数不猜**（弄反在真机上是天文数字级错值，用例跑两档并断言结果**不同**——只跑一档照不出这类错）；f32 是**位模式重解释**（memcpy，不用指针强转以免严格别名违例）。PLC 写的 `rows` 就是基恩士 K10 输出分配表，**先整批打包、全部成功才发一次 `writeWords`**，绝不逐行边算边写（中途失败时前面几行已落进 PLC，PLC 拿到新旧混合的一组数，比整条失败危险得多，用例专照这条）；缺失字段缺省整条失败而非补零（补零会让 PLC 收到一个**看着正常的 0**，产线据此判良品）；与读算子共用同一份编解码，用例用「写进去再读回来」钉住这个共用。发送结果的字符串类字段（读码、OCR）原样出、数值才套格式——两者混在一条报文里是产线常态。界面 `ToolCategory` 补 `Comm` 一档（既有的「每个已登记类型都要归类」会因三个新算子落到「其它」而红），配色映射到已有的 `colorNodeOther`、**不动 `ThemeTokens`**。
+  **④ 用例写到一半暴露的一处真缺口**：设计说「起止符与校验由通道加」，但主站通道发字节时并没有调协议去套壳，那层外壳根本没加上。给 `IProtocol` 补默认恒等的 `wrapPayload`，ASCII 模板覆盖它，通道在 SendBytes 路径调用；用例从**服务端那一侧**断言收到的字节，把「谁负责加什么」这条分工一并钉住。
+  **⑤ P6 延迟基准（一次性，跑完已删 `.tmp_test/`）**：预热十次丢弃（winsock 冷启动首次约 7 ms，不预热 P99 永远是那一次）。**主站往返 P50 95.0 µs / P99 294.8 µs；从站算子侧写入 P50 0.7 µs / P99 0.8 µs——快约 135 倍（P50）、370 倍（P99）**。十万条长回环分十段：2296/2125/2169/2067/2052/2169/2147/2076/2147/2096 ms，**无漂移**（句柄泄漏、缓冲累积、每轮重连都会让后段明显变慢）。数字是 Debug 构建、本机回环加假 PLC 的下界。
+  **⑥ 两次差点造成的提交事故**（已在 memory 留档）：`git add` 两次把对端未提交的改动一起暂存——标定线在 `StationRunner` 里的 `m_pCalib`、标定线与算法线在 `06检测工具/CMakeLists.txt` 里的五个新目录行。两次都撤回重做。有效办法是**把自己的代码挪开一处**，让它前后都是未改动的行，零上下文下才切得成独立 hunk。「能把改动挪出共享行，就不要去切共享行。」
+  闸门：全量 **485 passed / 0 failed**（14436 断言，本线开工基线 358），零警告，无头 `pass=20 result=ok` 且插件 `loaded=24`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。`recipes/default.json` 与 `grid_demo.json` 一个字节未改。验收记录 `docs/验收记录-M4.md`（§5 延迟基准、§6 八条人工验收清单、§7 遗留与跨线协调项）。
+- **关联功能**: M4 通信与输出（P3 从站、P4 通道池与注入、P5 三算子、P6 基准与收尾）——切片结项
+
 ### 16:10 - M4 通信层 P1 传输与通道 + P2 四协议与假 PLC
 - **修改文件**: `CMakeLists.txt`, `src/04通信/`（新目录 15 个文件：`CMakeLists.txt`、`ITransport.h/.cpp`、`TcpClientTransport.h/.cpp`、`TcpServerTransport.h/.cpp`、`IProtocol.h`、`ICommChannel.h`、`MasterChannel.h/.cpp`、`CommMonitor.h/.cpp`、`协议/{ModbusTcp,MitsubishiMc3e,KeyencePcLink,AsciiTemplate}.h/.cpp`）, `src/tests/{TestTransport.cpp,TestCommMonitor.cpp,TestMasterChannel.cpp,TestModbusTcp.cpp,TestMitsubishiMc3e.cpp,TestKeyencePcLink.cpp,TestAsciiTemplate.cpp,FakePlc.h,FakePlc.cpp,TestFakePlcLoop.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
