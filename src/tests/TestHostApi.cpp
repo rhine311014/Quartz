@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QImage>
 #include <QRegularExpression>
 #include <QString>
 #include <QUuid>
@@ -107,6 +108,77 @@ QString writeMinimalRecipe(const QString& strDir) {
     sol.insert(QStringLiteral("assets"), QJsonObject{});
 
     const QString strPath = strDir + QStringLiteral("/probe.json");
+    QFile         f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(sol).toJson());
+    return strPath;
+}
+
+// 20260913 ZJH 生成一张**内容已知**的灰度图并写成 png，再造一个走文件夹回放的方案。
+// 为什么要已知内容：取图的两种典型缺陷——「行间距按宽度算」与「彩色图只拷第一个平面」——
+// 字节数都是对的，只有内容不对。用纯色图照不出行间距错（每行都一样），
+// 所以这里刻意用**双向梯度**：错一行就会让校验和变掉
+constexpr int kImgW = 64;
+constexpr int kImgH = 48;
+
+int gradientPixel(int nRow, int nCol) { return (nRow * 7 + nCol * 3) % 256; }
+
+long long expectedGradientSum() {
+    long long nSum = 0;
+    for (int r = 0; r < kImgH; ++r)
+        for (int c = 0; c < kImgW; ++c) nSum += gradientPixel(r, c);
+    return nSum;
+}
+
+QString writeFolderRecipe(const QString& strDir) {
+    const QString strImages = strDir + QStringLiteral("/images");
+    REQUIRE(QDir().mkpath(strImages));
+
+    QImage img(kImgW, kImgH, QImage::Format_Grayscale8);
+    for (int r = 0; r < kImgH; ++r) {
+        uchar* pLine = img.scanLine(r);
+        for (int c = 0; c < kImgW; ++c) pLine[c] = static_cast<uchar>(gradientPixel(r, c));
+    }
+    REQUIRE(img.save(strImages + QStringLiteral("/grad.png")));
+
+    QJsonObject cam;
+    cam.insert(QStringLiteral("folder"), strImages);   // 20260913 ZJH 非空即回放模式，图幅由第一张图决定
+    cam.insert(QStringLiteral("fps"), 20);
+    cam.insert(QStringLiteral("loop"), true);
+    QJsonObject cameras;
+    cameras.insert(QStringLiteral("Sim1"), cam);
+
+    QJsonObject nodeSrc;
+    nodeSrc.insert(QStringLiteral("name"), QString::fromUtf8("图像源"));
+    nodeSrc.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    QJsonObject srcParams;
+    srcParams.insert(QStringLiteral("toGray"), true);
+    nodeSrc.insert(QStringLiteral("params"), srcParams);
+
+    QJsonObject flow;
+    flow.insert(QStringLiteral("nodes"), QJsonArray{nodeSrc});
+    flow.insert(QStringLiteral("edges"), QJsonArray{});
+
+    QJsonObject trigger;
+    trigger.insert(QStringLiteral("mode"), QStringLiteral("Software"));
+    trigger.insert(QStringLiteral("timeoutMs"), 500);
+
+    QJsonObject station;
+    station.insert(QStringLiteral("name"), QString::fromUtf8("工位1"));
+    station.insert(QStringLiteral("executor"), QStringLiteral("local"));
+    station.insert(QStringLiteral("cameras"), QJsonArray{QStringLiteral("Sim1")});
+    station.insert(QStringLiteral("trigger"), trigger);
+    station.insert(QStringLiteral("flow"), flow);
+
+    QJsonObject sol;
+    sol.insert(QStringLiteral("version"), 1);
+    sol.insert(QStringLiteral("name"), QStringLiteral("probeFolder"));
+    sol.insert(QStringLiteral("cameras"), cameras);
+    sol.insert(QStringLiteral("stations"), QJsonArray{station});
+    sol.insert(QStringLiteral("comm"), QJsonObject{});
+    sol.insert(QStringLiteral("assets"), QJsonObject{});
+
+    const QString strPath = strDir + QStringLiteral("/folder.json");
     QFile         f(strPath);
     REQUIRE(f.open(QIODevice::WriteOnly));
     f.write(QJsonDocument(sol).toJson());
@@ -230,4 +302,35 @@ TEST_CASE("宿主接口：队列满时丢最旧，且此后仍能继续出结果
     // 20260913 ZJH 灌满之后还能出结果——这条才是丢最旧策略存在的理由：
     // 上位机拉得慢只该丢结果，绝不该把采集侧饿死
     CHECK(r.strOut.contains(QStringLiteral("FLOOD_AFTER=ok")));
+}
+TEST_CASE("宿主接口：取原图，尺寸、字节数与内容都对得上") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeFolderRecipe(dir.str);
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--trigger"), QStringLiteral("1"),
+                            QStringLiteral("--image"), QStringLiteral("raw")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    // 20260913 ZJH 图幅由回放的第一张图决定，所以是 64×48 单通道
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_RAW=64x48x1 stride=64 bytes=3072")));
+    // 20260913 ZJH 字节数**与内容**都判。只判字节数的话，行间距按宽度算的错照样通过——
+    // 那种错在小图上看不出来、在大图上整幅斜着花掉
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_RAW_COPIED=3072 sum=")
+                            + QString::number(expectedGradientSum())));
+}
+
+TEST_CASE("宿主接口：release 之后再取图与取检查项都报找不到，而不是崩") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeFolderRecipe(dir.str);
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--trigger"), QStringLiteral("1"),
+                            QStringLiteral("--use-after-release")});
+    INFO(r.strOut.toStdString());
+    // 20260913 ZJH 退出码为 0 本身就是判据的一半：崩了的话这里不会是 0。
+    // 上位机把 run_id 存进变量过一会儿再用，是最自然不过的写法，绝不能因此崩
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains(QStringLiteral("AFTER_RELEASE=-4")));        // QZ_ERR_NOT_FOUND
+    CHECK(r.strOut.contains(QStringLiteral("AFTER_RELEASE_ITEM=-4")));
 }

@@ -1,5 +1,5 @@
 // 20260913 ZJH quartz_host_probe：宿主接口的 C++ 示例，同时是自动化用例的载体。
-// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N]
+// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw] [--use-after-release]
 // 每个动作打一行 KEY=VALUE 到 stdout，供 TestHostApi.cpp 断言。
 //
 // **本程序有意不创建任何 Qt 对象、不 include 任何 Qt 头**——它模拟的是真实上位机：
@@ -47,9 +47,34 @@ std::string firstStation(QzInstance* h) {
     return n == std::string::npos ? s : s.substr(0, n);
 }
 
+// 20260913 ZJH 取一张图并打印它的形状与内容校验和。
+// **图像一律拷进调用方自己的缓冲**——接口绝不交出内部指针，理由见 quartz_host.h 的约定 ③
+void dumpImage(QzInstance* h, long long nRunId, int nKind, const char* szTag) {
+    QzImage info;
+    const int nRc = qz_image_info(h, nRunId, nKind, &info);
+    if (nRc != QZ_OK) {
+        std::printf("IMAGE_%s=fail rc=%d\n", szTag, nRc);
+        return;
+    }
+    std::printf("IMAGE_%s=%dx%dx%d stride=%d bytes=%d\n", szTag, info.width, info.height,
+                info.channels, info.stride, info.bytes);
+
+    std::vector<unsigned char> buf(static_cast<size_t>(info.bytes));
+    const int nCopied = qz_image_copy(h, nRunId, nKind, buf.data(), static_cast<int>(buf.size()));
+    if (nCopied != info.bytes) {
+        std::printf("IMAGE_%s_COPIED=fail rc=%d\n", szTag, nCopied);
+        return;
+    }
+    // 20260913 ZJH 校验和不是装饰：字节数对而内容错（行间距按宽度算、彩色图只拷了第一个平面）
+    // 是最典型的两种缺陷，只判 bytes 一个数照不出来，只有内容的和照得出
+    long long nSum = 0;
+    for (unsigned char b : buf) nSum += b;
+    std::printf("IMAGE_%s_COPIED=%d sum=%lld\n", szTag, nCopied, nSum);
+}
+
 // 20260913 ZJH 打印一条结果连同它的全部检查项，然后**放掉**。
 // release 是必须的：每条结果都钉着一块帧池块，不放的话上位机会白白丢掉后来的结果
-void printResultAndRelease(QzInstance* h, const QzResult& r) {
+void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool bAfterRelease) {
     std::printf("RESULT=%lld station=%s ok=%d items=%d part=%lld frame=%lld\n",
                 r.run_id, r.station, r.ok, r.item_count, r.part_no, r.frame_id);
     for (int i = 0; i < r.item_count; ++i) {
@@ -61,23 +86,39 @@ void printResultAndRelease(QzInstance* h, const QzResult& r) {
         std::printf("ITEM=%d node=%s name=%s value=%.4f min=%.4f max=%.4f unit=%s ok=%d\n",
                     i, it.node, it.name, it.value, it.min, it.max, it.unit, it.ok);
     }
+    if (bImage) dumpImage(h, r.run_id, QZ_IMAGE_RAW, "RAW");
+
     qz_release_result(h, r.run_id);
+
+    if (bAfterRelease) {
+        // 20260913 ZJH 放掉之后再来要图：必须**明确报找不到**，绝不能崩，也不能交出已经还给池的内存。
+        // 上位机把 run_id 存进变量里过一会儿再用，是最自然不过的写法
+        QzImage   info;
+        const int nRc = qz_image_info(h, r.run_id, QZ_IMAGE_RAW, &info);
+        std::printf("AFTER_RELEASE=%d\n", nRc);
+        QzItem it;
+        std::printf("AFTER_RELEASE_ITEM=%d\n", qz_item(h, r.run_id, 0, &it));
+    }
 }
 
 }   // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N]\n");
+        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw] [--use-after-release]\n");
         return 2;
     }
 
     // 20260913 ZJH 命令行只认两个可选动作，先扫一遍
-    int nTrigger = 0;
-    int nFlood   = 0;
+    int  nTrigger        = 0;
+    int  nFlood          = 0;
+    bool bImageRaw       = false;
+    bool bUseAfterRelease = false;
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--trigger") == 0 && i + 1 < argc) nTrigger = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--flood") == 0 && i + 1 < argc) nFlood = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) bImageRaw = (std::strcmp(argv[++i], "raw") == 0);
+        else if (std::strcmp(argv[i], "--use-after-release") == 0) bUseAfterRelease = true;
     }
 
     // 20260913 ZJH 错误缓冲给 1 KB。接口保证「宁可截断也写进去」，且不会从汉字中间劈开
@@ -135,7 +176,7 @@ int main(int argc, char** argv) {
             qz_destroy(h);
             return 7;
         }
-        printResultAndRelease(h, r);
+        printResultAndRelease(h, r, bImageRaw, bUseAfterRelease);
     }
 
     // 20260913 ZJH ⑤ 灌满队列，验「满了丢最旧」。这一段是用例专用，不是给客户看的用法。

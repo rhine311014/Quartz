@@ -7,6 +7,7 @@
 #include "quartz_host.h"
 
 #include "HostCore.h"
+#include "HostImage.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -220,6 +221,56 @@ QZ_API int qz_item(QzInstance* h, long long run_id, int index, QzItem* out) {
             out->max   = it.dMax;
             out->ok    = it.bOk ? 1 : 0;
             nRc        = QZ_OK;
+        });
+        return nRc;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out) {
+    try {
+        if (!h || !out) return QZ_ERR_ARG;
+        // 20260913 ZJH 显示图留到 Task 5；现在明确报「不支持」而不是悄悄给原图——
+        // 悄悄给的后果是上位机以为叠加没画出来，回头查算法，而其实是这里偷了懒
+        if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
+
+        int nRc = QZ_ERR_NOT_FOUND;
+        h->core.queue().withEntry(run_id, [&](quartz::host::HostResultQueue::Entry& e) {
+            if (!e.record.pFrame) { nRc = QZ_ERR_NOT_FOUND; return; }
+            quartz::host::RawImageView view;
+            QString                    strErr;
+            if (!quartz::host::describeImage(e.record.pFrame->hoImage, &view, &strErr)) {
+                nRc = QZ_ERR_FAILED;
+                return;
+            }
+            out->width    = view.nWidth;
+            out->height   = view.nHeight;
+            out->channels = view.nChannels;
+            out->stride   = view.nStride;
+            out->bytes    = view.bytes();
+            nRc           = QZ_OK;
+        });
+        return nRc;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned char* buf, int cap) {
+    try {
+        if (!h || !buf || cap < 0) return QZ_ERR_ARG;
+        if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
+
+        int nRc = QZ_ERR_NOT_FOUND;
+        h->core.queue().withEntry(run_id, [&](quartz::host::HostResultQueue::Entry& e) {
+            if (!e.record.pFrame) { nRc = QZ_ERR_NOT_FOUND; return; }
+            quartz::host::RawImageView view;
+            QString                    strErr;
+            if (!quartz::host::describeImage(e.record.pFrame->hoImage, &view, &strErr)) {
+                nRc = QZ_ERR_FAILED;
+                return;
+            }
+            // 20260913 ZJH 与字符串出参同一套约定：缓冲不够时**一个字节都不写**，
+            // 但返回的是所需字节数（正数），调用方按它重开缓冲再来一次
+            if (cap < view.bytes()) { nRc = view.bytes(); return; }
+            nRc = quartz::host::copyImage(view, buf, cap, &strErr) ? view.bytes() : QZ_ERR_FAILED;
         });
         return nRc;
     } catch (...) { return QZ_ERR_INTERNAL; }

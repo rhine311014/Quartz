@@ -712,7 +712,7 @@ bool copyImage(const RawImageView& view, unsigned char* pBuf, int nCap, QString*
 }
 ```
 
-- [ ] **Step 1：写失败用例**
+- [x] **Step 1：写失败用例**
 
 ```cpp
 TEST_CASE("宿主接口：取原图，尺寸与像素对得上") {
@@ -748,9 +748,9 @@ TEST_CASE("宿主接口：release 之后再取图返回 NOT_FOUND 而不是崩")
 
 `writeFolderRecipe(dir, w, h)`：在 `dir/images/` 里用 HALCON 生成一张 `w×h` 的灰度图存成 png，再写一个 `ImageSource` 节点、`source=folder` 指向它的方案。**实现这个辅助函数时先 Read `src/06检测工具/01图像源/ImageSourceParams.h`** 确认键名，不要凭记忆写。
 
-- [ ] **Step 2：跑用例确认失败** → **Step 3：实现 `HostImage`** → **Step 4：`HostApi` 实现两个函数（kind 只支持 RAW）** → **Step 5：探针加 `--image raw` 与 `--use-after-release`** → **Step 6：确认通过**
+- [x] **Step 2：跑用例确认失败** → **Step 3：实现 `HostImage`** → **Step 4：`HostApi` 实现两个函数（kind 只支持 RAW）** → **Step 5：探针加 `--image raw` 与 `--use-after-release`** → **Step 6：确认通过**
 
-- [ ] **Step 7：提交**
+- [x] **Step 7：提交**
 
 ```bash
 git add src/11宿主 src/tests/TestHostApi.cpp
