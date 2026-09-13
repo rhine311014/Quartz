@@ -18,6 +18,10 @@ add_library(quartz_vision STATIC
     StationFrameSource.cpp
     FrameClock.h
     FrameClock.cpp
+    # 20260913 ZJH HC3-T2：异步存图。AsyncSink<ImageWriteJob> 的具体化——M3-T1 的 ImageSave 节点
+    # 只管往里扔活，工位线程一行磁盘代码都不碰。与显示出口相反：必须**持住**源帧直到写完
+    ImageWriter.h
+    ImageWriter.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
