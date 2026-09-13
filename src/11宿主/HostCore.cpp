@@ -9,6 +9,9 @@
 #include "Logger.h"
 #include "Paths.h"
 #include "PluginHost.h"
+#include "FrameQueue.h"
+#include "SimCamera.h"
+#include "Solution.h"
 #include "SolutionAssembler.h"
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
@@ -73,10 +76,18 @@ struct HostCore::Impl {
     std::unique_ptr<PluginHost>          pPluginHost;
     std::unique_ptr<CameraPluginHost>    pCamHost;
     std::unique_ptr<app::SolutionAssembler> pAssembler;
+    // 20260913 ZJH **必须声明在 pAssembler 之后**：bindSolution 往 Solution 里装了一个裸捕获
+    // 装配器 this 的回调，所以装配器要比方案活得久。成员逆序析构，方案先死，正好
+    std::unique_ptr<Solution>               pSolution;
+    QString                                 strRecipePath;
 
     // 20260913 ZJH 线程函数。就绪或失败都通过 prom 交回给 start()；
     // 成功交空串，失败交人读的原因
     void threadMain(QString strRoot, std::promise<QString> prom);
+
+    // ---- 下面三个只许在 Qt 线程上跑，由公开动词经 invokeSync 调进来 ----
+    bool openRecipeOnThread(const QString& strPath, QString* pErr);
+    bool startAllOnThread(QString* pErr);
 };
 
 void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
@@ -175,6 +186,7 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
             std::lock_guard<std::mutex> lock(mtxCtx);
             pCtx = nullptr;
         }
+        pSolution.reset();   // 20260913 ZJH 必须先于装配器：它存着裸捕获装配器 this 的回调
         pAssembler.reset();
         pCamHost.reset();
         pPluginHost.reset();
@@ -254,6 +266,110 @@ bool HostCore::invokeSync(const std::function<void()>& fn) {
         return true;
     }
     return QMetaObject::invokeMethod(m_pImpl->pCtx, fn, Qt::BlockingQueuedConnection);
+}
+
+
+// ---- 线程内动词。只许在 Qt 线程上跑 ----
+
+bool HostCore::Impl::openRecipeOnThread(const QString& strPath, QString* pErr) {
+    if (!pAssembler) {
+        *pErr = QStringLiteral("宿主未就绪");
+        return false;
+    }
+
+    // 20260913 ZJH 换型：先停下来。build() 开局就会清空全部容器，工位线程还在跑的时候被抽掉
+    // 底下的对象图必崩，所以停在前面，不能指望 build() 自己处理
+    if (pAssembler->started()) pAssembler->stopAll();
+
+    auto pNew = std::make_unique<Solution>();
+    if (!pNew->load(strPath, pErr)) {
+        // 20260913 ZJH **装载失败：旧方案原封不动**。这一步只碰文件，没动过装配器，
+        // 所以「换型时新文件是坏的」不该把正在跑的产线搞没
+        return false;
+    }
+
+    SimCameraConfig camTemplate;
+    // 20260913 ZJH 池块数与无头一致：一台相机可能喂多条队列
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+
+    if (!pAssembler->build(*pNew, camTemplate, pErr)) {
+        // 20260913 ZJH **装配失败：旧方案已经没了**。build() 开局就清空了容器，旧工位与旧相机
+        // 此刻已被拆掉，装配器是空的。这时候如果还报告「旧方案仍在」，上位机会以为
+        // start() 能把产线拉起来，而实际上一个工位都没有——那种谎比失败本身更难查。
+        // 老老实实清干净，此后 recipePath() 交空串
+        pSolution.reset();
+        strRecipePath.clear();
+        return false;
+    }
+
+    pAssembler->bindSolution(*pNew);
+    // 20260913 ZJH 旧 Solution 在这一行被析构，而装配器还活着——次序正是 bindSolution 要求的
+    pSolution     = std::move(pNew);
+    strRecipePath = strPath;
+    return true;
+}
+
+bool HostCore::Impl::startAllOnThread(QString* pErr) {
+    if (!pAssembler) {
+        *pErr = QStringLiteral("宿主未就绪");
+        return false;
+    }
+    if (!pSolution) {
+        *pErr = QStringLiteral("尚未打开方案：请先调 qz_open_recipe");
+        return false;
+    }
+    if (pAssembler->started()) return true;   // 20260913 ZJH 幂等：重复 start 不算错
+    return pAssembler->startAll(pErr);
+}
+
+// ---- 公开动词。每个都自己编组 ----
+
+bool HostCore::openRecipe(const QString& strPath, QString* pErr) {
+    QString strErr;
+    bool    bOk = false;
+    if (!invokeSync([&] { bOk = m_pImpl->openRecipeOnThread(strPath, &strErr); })) {
+        if (pErr) *pErr = QStringLiteral("宿主未启动");
+        return false;
+    }
+    if (!bOk && pErr) *pErr = strErr;
+    return bOk;
+}
+
+QString HostCore::recipePath() {
+    QString str;
+    invokeSync([&] { str = m_pImpl->strRecipePath; });
+    return str;
+}
+
+QStringList HostCore::stationNames() {
+    QStringList list;
+    invokeSync([&] {
+        if (m_pImpl->pAssembler) list = m_pImpl->pAssembler->stationNames();
+    });
+    return list;
+}
+
+bool HostCore::startAll(QString* pErr) {
+    QString strErr;
+    bool    bOk = false;
+    if (!invokeSync([&] { bOk = m_pImpl->startAllOnThread(&strErr); })) {
+        if (pErr) *pErr = QStringLiteral("宿主未启动");
+        return false;
+    }
+    if (!bOk && pErr) *pErr = strErr;
+    return bOk;
+}
+
+void HostCore::stopAll() {
+    invokeSync([&] {
+        if (m_pImpl->pAssembler && m_pImpl->pAssembler->started()) m_pImpl->pAssembler->stopAll();
+    });
+}
+
+bool HostCore::isStarted() {
+    bool bStarted = false;
+    invokeSync([&] { bStarted = m_pImpl->pAssembler && m_pImpl->pAssembler->started(); });
+    return bStarted;
 }
 
 }   // namespace quartz::host

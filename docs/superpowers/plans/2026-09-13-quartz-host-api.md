@@ -430,7 +430,7 @@ git commit -m "feat(host): 宿主接口骨架——C 头、Qt 线程与生命周
 - Consumes: Task 1 的 `HostCore::invokeSync`、`quartz_host.h`
 - Produces: `qz_open_recipe` / `qz_recipe_path` / `qz_station_names` / `qz_start` / `qz_stop` / `qz_running` 的实现；`quartz_host_probe.exe`，命令行 `probe <root> <recipe.json> <动作…>`，每个动作打一行 `KEY=VALUE`
 
-- [ ] **Step 1：写探针程序 `src/11宿主/probe/main.cpp`**
+- [x] **Step 1：写探针程序 `src/11宿主/probe/main.cpp`**
 
 它**同时是交付给客户的 C++ 示例**，所以要写得像示例：显式检查每个返回值、注释说明为什么这么调。
 
@@ -494,7 +494,7 @@ int main(int argc, char** argv) {
 
 `qz_version` 的签名是 `(char*, int)` 而不是 `(QzInstance*, char*, int)`，与 `getStr` 的函数指针类型不符。**实现时把 `getStr` 拆成两个重载**（一个收 `QzInstance*`、一个不收），不要为了凑模板去改 `qz_version` 的签名——版本号在 create 之前就该问得到。
 
-- [ ] **Step 2：写失败用例（追加到 `TestHostApi.cpp`）**
+- [x] **Step 2：写失败用例（追加到 `TestHostApi.cpp`）**
 
 ```cpp
 #include <QDir>
@@ -577,17 +577,17 @@ TEST_CASE("宿主接口：坏方案路径要失败并给出原因") {
 }
 ```
 
-- [ ] **Step 3：跑用例确认失败**（探针还不存在）
+- [x] **Step 3：跑用例确认失败**（探针还不存在）
 
-- [ ] **Step 4：在 `HostCore` 上加四个动词**
+- [x] **Step 4：在 `HostCore` 上加四个动词**
 
 `openRecipe(path, pErr)` / `recipePath()` / `stationNames()` / `startAll(pErr)` / `stopAll()` / `isRunning()`。
 `openRecipe` 的内部顺序照 `HeadlessRunner::run` 的既有序列：`Solution::load` → `SolutionAssembler::build` → `bindSolution` → `setPublisher`。
 **`build` 之前若已 `startAll`，先 `stopAll`**——换型就是这条路径。
 
-- [ ] **Step 5：在 `HostApi.cpp` 实现六个导出函数**，每个都 `catch (...)` 兜底、经 `invokeSync` 编组。
+- [x] **Step 5：在 `HostApi.cpp` 实现六个导出函数**，每个都 `catch (...)` 兜底、经 `invokeSync` 编组。
 
-- [ ] **Step 6：`CMakeLists.txt` 加探针目标**
+- [x] **Step 6：`CMakeLists.txt` 加探针目标**
 
 ```cmake
 add_executable(quartz_host_probe probe/main.cpp)
@@ -597,9 +597,9 @@ set_target_properties(quartz_host_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${C
 
 `src/tests/CMakeLists.txt` 加 `add_dependencies(quartz_tests quartz_host_probe)`。
 
-- [ ] **Step 7：跑用例确认通过**，期望 4 条。
+- [x] **Step 7：跑用例确认通过**，期望 4 条。
 
-- [ ] **Step 8：提交**
+- [x] **Step 8：提交**
 
 ```bash
 git add src/11宿主 src/tests/TestHostApi.cpp src/tests/CMakeLists.txt

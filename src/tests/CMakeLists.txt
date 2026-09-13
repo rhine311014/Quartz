@@ -296,6 +296,9 @@ add_dependencies(quartz_tests quartz)
 # 20260913 ZJH 宿主切片：quartz_host.dll 要先于测试构建完成——链接关系本已隐含这一条，
 # 显式写上是为了将来加进来的探针可执行目标（Task 2）能挂在同一行上
 add_dependencies(quartz_tests quartz_host)
+# 20260913 ZJH 探针是子进程用例的被测对象。不加这条，单独编 quartz_tests 时探针还没生成，
+# TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
+add_dependencies(quartz_tests quartz_host_probe)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

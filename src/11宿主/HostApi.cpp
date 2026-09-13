@@ -83,6 +83,79 @@ QZ_API QzInstance* qz_create(const char* root_utf8, char* err, int errcap) {
     }
 }
 
+// 20260913 ZJH 下面每个导出函数的骨架都一样：判空 → 调 HostCore 的动词（它自己编组）→ catch(...) 兜底。
+// 骨架重复是**有意**的：C ABI 的每个出口都必须自己保证不抛，抽成宏或模板会让「这里到底捕没捕」
+// 变成要跳转两次才看得清的事
+
+QZ_API int qz_open_recipe(QzInstance* h, const char* path_utf8, char* err, int errcap) {
+    try {
+        if (!h || !path_utf8) {
+            writeErr(err, errcap, QStringLiteral("参数为空"));
+            return QZ_ERR_ARG;
+        }
+        QString strErr;
+        if (!h->core.openRecipe(QString::fromUtf8(path_utf8), &strErr)) {
+            writeErr(err, errcap, strErr);
+            return QZ_ERR_FAILED;
+        }
+        return QZ_OK;
+    } catch (...) {
+        writeErr(err, errcap, QStringLiteral("内部异常"));
+        return QZ_ERR_INTERNAL;
+    }
+}
+
+QZ_API int qz_recipe_path(QzInstance* h, char* buf, int cap) {
+    try {
+        if (!h) return QZ_ERR_ARG;
+        return writeUtf8(h->core.recipePath().toUtf8(), buf, cap);
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_station_names(QzInstance* h, char* buf, int cap) {
+    try {
+        if (!h) return QZ_ERR_ARG;
+        // 20260913 ZJH 换行分隔。工位名里不可能有换行（方案 schema 不允许），所以这个分隔符不会有歧义；
+        // 用逗号反而会与将来可能出现的带逗号的名字打架
+        return writeUtf8(h->core.stationNames().join(QLatin1Char('\n')).toUtf8(), buf, cap);
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_start(QzInstance* h, char* err, int errcap) {
+    try {
+        if (!h) {
+            writeErr(err, errcap, QStringLiteral("参数为空"));
+            return QZ_ERR_ARG;
+        }
+        QString strErr;
+        if (!h->core.startAll(&strErr)) {
+            writeErr(err, errcap, strErr);
+            return QZ_ERR_FAILED;
+        }
+        return QZ_OK;
+    } catch (...) {
+        writeErr(err, errcap, QStringLiteral("内部异常"));
+        return QZ_ERR_INTERNAL;
+    }
+}
+
+QZ_API int qz_stop(QzInstance* h) {
+    try {
+        if (!h) return QZ_ERR_ARG;
+        h->core.stopAll();
+        return QZ_OK;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_running(QzInstance* h) {
+    try {
+        if (!h) return QZ_ERR_ARG;
+        // 20260913 ZJH 报的是「方案有没有在跑」，不是「Qt 线程活没活」——
+        // 上位机按钮上要写「启动」还是「停止」，看的是前者
+        return h->core.isStarted() ? 1 : 0;
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
 QZ_API void qz_destroy(QzInstance* h) {
     try {
         if (!h) return;

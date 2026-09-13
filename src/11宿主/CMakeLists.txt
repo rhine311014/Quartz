@@ -31,3 +31,28 @@ add_custom_command(TARGET quartz_host POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Gui>
         $<TARGET_FILE_DIR:quartz_host>)
+
+# 20260913 ZJH 探针程序：既是自动化用例的载体，**也是要交付给客户的 C++ 示例**。
+# 一份代码两用——示例与用例各写一套的话，迟早有一套过时而没人发现。
+# 它只链 quartz_host，一个 Qt 头都不 include：模拟的就是「不知道 Qt 存在的上位机」
+add_executable(quartz_host_probe probe/main.cpp)
+target_link_libraries(quartz_host_probe PRIVATE quartz_host)
+set_target_properties(quartz_host_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
+
+# 20260913 ZJH **本切片最容易致命的一处部署**：qoffscreen 平台插件。
+# HostCore 建 QGuiApplication 前把 QT_QPA_PLATFORM 设成 offscreen；这个插件不在旁边时，
+# 进程会在 QGuiApplication 构造处**静默挂死**——无错误、无日志、无 stderr（CLAUDE.md 陷阱 #8）。
+# 所以这里宁可**配置期就报死**，也不留一个「跑起来才吊住」的坑给现场。
+# 09界面 拷的是 QWindowsIntegrationPlugin（有窗口那条路），本 DLL 没有窗口，走的是另一个
+if(TARGET Qt6::QOffscreenIntegrationPlugin)
+    add_custom_command(TARGET quartz_host POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz_host>/platforms
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>
+            $<TARGET_FILE_DIR:quartz_host>/platforms)
+else()
+    message(FATAL_ERROR
+        "找不到导入目标 Qt6::QOffscreenIntegrationPlugin。quartz_host 必须带上 offscreen 平台插件，"
+        "否则加载它的进程会在 QGuiApplication 构造处静默挂死。"
+        "请确认 Qt 安装里有 plugins/platforms/qoffscreen.dll，并且本目录 find_package(Qt6 COMPONENTS Gui) 成功。")
+endif()

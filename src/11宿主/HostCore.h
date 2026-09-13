@@ -29,8 +29,23 @@ public:
     // 返回 false 表示线程没在跑（fn 未被执行）
     bool invokeSync(const std::function<void()>& fn);
 
-    // 20260913 ZJH 线程是否在跑。qz_* 的状态校验用它
+    // 20260913 ZJH Qt 线程是否在跑。与「方案有没有启动」是两件事，别混
     bool isRunning() const;
+
+    // ---- 动词。下面每一个都**自己**编组到 Qt 线程，调用方不必再包 invokeSync ----
+    // 20260913 ZJH 把编组放在这一层而不是 HostApi，是因为它保护的状态就长在这个类里：
+    // 谁将来加第七个动词，照抄前六个就自动是线程安全的，不会漏包一层
+
+    // 20260913 ZJH 开方案 / 换型。**换型的失败语义分两段，见 .cpp 里的注释**：
+    // 装载失败旧方案原封不动；装配失败旧方案已被拆掉，此后视为「没有方案」
+    bool        openRecipe(const QString& strPath, QString* pErr);
+    QString     recipePath();
+    QStringList stationNames();
+
+    bool        startAll(QString* pErr);
+    void        stopAll();
+    // 20260913 ZJH 方案有没有在跑。qz_running 报的是这个，不是 isRunning()
+    bool        isStarted();
 
     // 20260913 ZJH 本 DLL 所在目录。root 缺省与 Qt 插件搜索路径都靠它
     static QString dllDirectory();
