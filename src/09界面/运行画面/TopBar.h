@@ -5,6 +5,7 @@
 class QLabel;
 class QPushButton;
 class QButtonGroup;
+class QTimer;
 
 namespace quartz::ui {
 
@@ -72,6 +73,10 @@ private:
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
     QLabel*      m_pCameraChip   = nullptr;  // 相机链路
     QLabel*      m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
+    // 20260913 ZJH H2：判异提示的自动消失定时器。用成员定时器而不是 QTimer::singleShot：
+    // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
+    // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
+    QTimer*      m_pTimerSpcHint = nullptr;
     QPushButton* m_pBtnRun       = nullptr;
     QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
     QPushButton* m_pBtnStep      = nullptr;   // 「单帧」

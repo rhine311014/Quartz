@@ -57,6 +57,16 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pLblSpc->setVisible(false);
     pLayout->addWidget(m_pLblSpc, 0, Qt::AlignVCenter);
 
+    // 20260913 ZJH H2 复审修复：改用成员定时器而不是每次 showSpcHint() 都新开一个 QTimer::singleShot——
+    // 8 秒内连来两条判异时，先到的那个 singleShot 会把后一条的文字提前清掉。setSingleShot(true) +
+    // 每次 start() 都重置倒计时，保证最后到的那一条总能完整停留满 8 秒
+    m_pTimerSpcHint = new QTimer(this);
+    m_pTimerSpcHint->setSingleShot(true);
+    connect(m_pTimerSpcHint, &QTimer::timeout, this, [this] {
+        m_pLblSpc->clear();
+        m_pLblSpc->setVisible(false);
+    });
+
     // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 S1-b 那版运行画面窗口类
     // updateRunButton 的既有设计——该方法已随 U1-a Task 4 的五区重组删除，职责整个搬进本类自己算，见下方
     // refreshRunChip），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
@@ -204,10 +214,10 @@ void TopBar::setNodeSetupEnabled(bool bEnabled) {
 void TopBar::showSpcHint(const QString& strText) {
     m_pLblSpc->setText(strText);               // 20260913 ZJH 文案由外层（RunWindow）拼好传进来，本类不关心是哪条规则/哪个检查项
     m_pLblSpc->setVisible(!strText.isEmpty());  // 20260913 ZJH 空串视为"没什么要说"，跟着隐藏，不留一个空 chip 占位
-    // 20260913 ZJH 8 秒后自动清掉：判异是"提个醒"，不是需要人去确认的报警（报警中心是 M3-T5）。
-    // 每次调用都新开一个 singleShot，不去复用/取消上一个定时器——连续两条判异之间哪怕只差 1 秒，
-    // 后一条也要能把显示时长重新续满 8 秒，而不是被先到的定时器提前收掉
-    QTimer::singleShot(8000, this, [this] { m_pLblSpc->clear(); m_pLblSpc->setVisible(false); });
+    // 20260913 ZJH 每次都重启倒计时（而不是各自新开一个 QTimer::singleShot）：判异是"提个醒"，不是需要人去
+    // 确认的报警（报警中心是 M3-T5）。8 秒内连来两条判异时，start() 会把上一条未到期的倒计时直接重置，
+    // 最后到的那一条总能完整停留 8 秒，不会被先到的那个定时器提前清掉
+    m_pTimerSpcHint->start(8000);
 }
 
 void TopBar::refreshTitleColor() {
