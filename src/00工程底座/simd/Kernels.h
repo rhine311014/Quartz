@@ -35,9 +35,22 @@ struct SumSq {
     std::uint64_t nSumSq = 0;   // Σ v²
 };
 
-// 20260913 ZJH 分发表。新增内核就在这里加一个函数指针，并在三份 Kernels_*.cpp 里各自填好
+// 20260913 ZJH 帧平均用的两个内核（M6a 预处理的「帧平均」段）。为什么这一段该由我们自己写，
+// 而不是像其余各段那样交给 HALCON：
+//   · 它**有跨帧状态**——一个 uint32 累加器，活在算子成员里。HALCON 没有「攒 N 帧再出一张」的算子，
+//     照着 add_image 拼要反复建临时图，每帧多几次全图分配与拷贝；
+//   · 缓冲是连续的、由我们掌控，正是 SIMD 吃得最干净的形状；
+//   · 全整数，三档结果必须逐位相同，判据强。
+// 反过来说：滤波、形态学、直方图这些 HALCON 自己已经向量化且多线程的部分，**不要**用自研内核去重写，
+// 那只会更慢还更容易错——A4 立这套分发是为了做 HALCON 没做的事，不是为了跟它比同一件事。
+//
+// 累加上界：u8 累加到 uint32，最多 2^32/255 ≈ 1684 万帧才溢出；帧平均实际用 2–64 帧，远远够。
 struct KernelTable {
     SumSq (*pfnSumSqU8)(const std::uint8_t* pData, std::size_t nCount) = nullptr;
+    // pAcc[i] += pSrc[i]，逐元素累加一帧
+    void (*pfnAccumulateU8)(std::uint32_t* pAcc, const std::uint8_t* pSrc, std::size_t nCount) = nullptr;
+    // pDst[i] = (pAcc[i] + nFrames/2) / nFrames，四舍五入取回 u8；nFrames 为 0 时整幅置 0
+    void (*pfnAverageToU8)(std::uint8_t* pDst, const std::uint32_t* pAcc, std::size_t nCount, std::uint32_t nFrames) = nullptr;
     const char* szTier = "";   // 这张表是哪一档编出来的，诊断与用例用
 };
 
@@ -51,5 +64,7 @@ QUARTZ_FOUNDATION_API const KernelTable& kernels();
 
 // 20260913 ZJH 便捷入口：生产代码调这个，不必知道表的存在
 inline SumSq sumSqU8(const std::uint8_t* pData, std::size_t nCount) { return kernels().pfnSumSqU8(pData, nCount); }
+inline void accumulateU8(std::uint32_t* pAcc, const std::uint8_t* pSrc, std::size_t nCount) { kernels().pfnAccumulateU8(pAcc, pSrc, nCount); }
+inline void averageToU8(std::uint8_t* pDst, const std::uint32_t* pAcc, std::size_t nCount, std::uint32_t nFrames) { kernels().pfnAverageToU8(pDst, pAcc, nCount, nFrames); }
 
 }   // namespace quartz::foundation::simd

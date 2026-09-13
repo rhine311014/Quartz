@@ -71,6 +71,8 @@ TEST_CASE("SIMD 分发 A4: 档位探测自洽、环境变量只能向下、三�
     // 取表本身不执行任何宽指令（表是普通数据），所以本机不支持的档位也照样要能取
     for (const KernelTable* p : {&tableSse2(), &tableAvx2(), &tableAvx512()}) {
         REQUIRE(p->pfnSumSqU8 != nullptr);
+        REQUIRE(p->pfnAccumulateU8 != nullptr);   // 20260913 ZJH M6a 帧平均：表里少填一个就是空指针调用
+        REQUIRE(p->pfnAverageToU8 != nullptr);
         CHECK(QString::fromLatin1(p->szTier).isEmpty() == false);
     }
     CHECK(QString::fromLatin1(tableSse2().szTier) == QStringLiteral("sse2"));
@@ -135,5 +137,75 @@ TEST_CASE("SIMD 分发 A4: 三档内核结果逐位一致，并与独立参考�
         const SumSq viaHelper = sumSqU8(vec.data(), vec.size());
         CHECK(viaHelper.nSum == viaTable.nSum);
         CHECK(viaHelper.nSumSq == viaTable.nSumSq);
+    }
+}
+
+// 20260913 ZJH M6a 帧平均的两个内核。判据与 sumSqU8 同一套（三档逐位相等 + 与独立参考实现相等），
+// 另外多守两条它们特有的约定：
+//   · 取回时**四舍五入**而不是截断——截断会让平均值系统性偏小最多 1 个灰度，对亚像素边缘定位
+//     那就是实打实的偏置（A2-T4 追的那类系统偏差正是这个量级）；
+//   · nFrames=0 与空指针都要是良性的空操作，不能是未定义行为（现场「还没攒够帧就取图」会走到）。
+TEST_CASE("SIMD 分发 A4/M6a: 帧平均两个内核三档逐位一致、四舍五入、边界良性") {
+    const SimdTier kMaxTier = detectedTier();
+    std::vector<const KernelTable*> vecTables{&tableSse2()};
+    if (kMaxTier >= SimdTier::Avx2) vecTables.push_back(&tableAvx2());
+    if (kMaxTier >= SimdTier::Avx512) vecTables.push_back(&tableAvx512());
+
+    static const std::size_t kLens[] = {0, 1, 3, 7, 16, 17, 63, 64, 65, 1000, 100003};
+    for (std::size_t n : kLens) {
+        for (std::uint32_t nFrames : {1u, 2u, 3u, 8u, 17u}) {
+            // 参考实现：与内核完全独立的朴素循环
+            std::vector<std::uint32_t> vecRefAcc(n, 0u);
+            std::vector<std::uint8_t> vecRefDst(n, 0u);
+            std::vector<std::vector<std::uint8_t>> vecFrames;
+            for (std::uint32_t k = 0; k < nFrames; ++k) vecFrames.push_back(makeData(n, static_cast<unsigned>(n * 31 + k)));
+            for (const auto& fr : vecFrames)
+                for (std::size_t i = 0; i < n; ++i) vecRefAcc[i] += fr[i];
+            for (std::size_t i = 0; i < n; ++i)
+                vecRefDst[i] = static_cast<std::uint8_t>((vecRefAcc[i] + nFrames / 2) / nFrames);
+
+            for (const KernelTable* pT : vecTables) {
+                std::vector<std::uint32_t> vecAcc(n, 0u);
+                for (const auto& fr : vecFrames)
+                    pT->pfnAccumulateU8(vecAcc.empty() ? nullptr : vecAcc.data(), fr.empty() ? nullptr : fr.data(), n);
+                std::vector<std::uint8_t> vecDst(n, 0u);
+                pT->pfnAverageToU8(vecDst.empty() ? nullptr : vecDst.data(), vecAcc.empty() ? nullptr : vecAcc.data(), n, nFrames);
+                INFO("n=" << n << " frames=" << nFrames << " 档位=" << std::string(pT->szTier));
+                CHECK(vecAcc == vecRefAcc);
+                CHECK(vecDst == vecRefDst);
+            }
+        }
+    }
+
+    // 四舍五入而不是截断：累加值 5、3 帧 ⇒ (5+1)/3 = 2（截断会给 1）
+    for (const KernelTable* pT : vecTables) {
+        const std::vector<std::uint32_t> vecAcc{5u, 4u, 3u, 0u};
+        std::vector<std::uint8_t> vecDst(4, 0u);
+        pT->pfnAverageToU8(vecDst.data(), vecAcc.data(), 4, 3u);
+        CHECK(vecDst[0] == 2);   // 5/3 = 1.67 → 2
+        CHECK(vecDst[1] == 1);   // 4/3 = 1.33 → 1
+        CHECK(vecDst[2] == 1);   // 3/3 = 1.00 → 1
+        CHECK(vecDst[3] == 0);
+    }
+
+    // 边界：空指针、零长度、零帧数都必须是良性空操作
+    for (const KernelTable* pT : vecTables) {
+        pT->pfnAccumulateU8(nullptr, nullptr, 0);
+        pT->pfnAccumulateU8(nullptr, nullptr, 123);
+        pT->pfnAverageToU8(nullptr, nullptr, 0, 1);
+        std::vector<std::uint32_t> vecAcc{9u, 9u};
+        std::vector<std::uint8_t> vecDst{7u, 7u};
+        pT->pfnAverageToU8(vecDst.data(), vecAcc.data(), 2, 0u);   // 零帧 ⇒ 整幅置 0
+        CHECK(vecDst[0] == 0);
+        CHECK(vecDst[1] == 0);
+    }
+
+    // 便捷入口与生效那张表一致（生产代码走的是这条）
+    {
+        const std::vector<std::uint8_t> vec = makeData(777, 5);
+        std::vector<std::uint32_t> a1(777, 0u), a2(777, 0u);
+        kernels().pfnAccumulateU8(a1.data(), vec.data(), 777);
+        accumulateU8(a2.data(), vec.data(), 777);
+        CHECK(a1 == a2);
     }
 }

@@ -1,0 +1,180 @@
+#include "PreprocessTool.h"
+#include "CheckItem.h"
+#include "Kernels.h"       // 20260913 ZJH 帧平均与图像统计走自研 SIMD 内核（三档运行时分发）
+#include "Overlay.h"
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
+#include <QMetaType>
+#include <cmath>
+#include <limits>
+#include <string>
+
+namespace quartz::tools {
+namespace {
+
+// 20260913 ZJH 帧平均只对 byte 图成立：累加器是 uint32、取回是 u8，换成 uint2/real 语义就不对了。
+// 与其悄悄跳过这一段（用户会以为开了其实没开），不如明确报出来
+constexpr const char* kByteType = "byte";
+
+}   // namespace
+
+QVector<abi::FieldDesc> PreprocessTool::outputFields() const {
+    // 20260913 ZJH image 是本节点的主产物：下游把 imageFrom 指到「<本节点名>.image」就用上了，
+    // 原图仍原样留在上游，随时可以对照。
+    // mean/deviation 不是摆设——照明漂移、镜头脏污、增益被改，都会先在这两个数上现形；
+    // 它们由自研 SIMD 内核在**输出图**的连续缓冲上一遍扫出来，不必为此建 HALCON 区域对象
+    return {field("image", "图像", QMetaType::UnknownType),
+            field("mean", "灰度均值", QMetaType::Double), field("deviation", "灰度标准差", QMetaType::Double),
+            field("frameCount", "已攒帧数", QMetaType::Int),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
+            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+
+void PreprocessTool::resetAccumulator() {
+    m_vecAcc.clear();
+    m_vecAvg.clear();
+    m_nAccW = 0; m_nAccH = 0;
+    m_nAccCount = 0;
+    m_bHasAvg = false;
+}
+
+abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("mean"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("deviation"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("frameCount"), {0});
+    if (!table.hasImage(m_params.imageFrom())) {
+        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        return abi::ToolStatus::BadInput;
+    }
+    try {
+        HalconCpp::HImage img = table.image(m_params.imageFrom());
+
+        // ================= ① 帧平均 =================
+        // 20260913 ZJH 放在最前是物理决定的：它作用在**原始帧**上。放到滤波之后等于把已经抹平过的
+        // 数据再平均一遍——噪声早就被滤波动过了，平均买不回该有的 √N，白多一次模糊
+        if (m_params.frameAvg() >= 2) {
+            HalconCpp::HString hsType;
+            Hlong nW = 0, nH = 0;
+            void* pPix = img.GetImagePointer1(&hsType, &nW, &nH);
+            const QString strType = QString::fromUtf8(hsType.Text());
+            if (strType != QLatin1String(kByteType)) {
+                // 悄悄跳过会让用户以为开了帧平均其实没开——宁可明确拒绝
+                ctx.strError = QStringLiteral("帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉").arg(strType);
+                return abi::ToolStatus::ConfigError;
+            }
+            const std::size_t nPixels = static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH);
+            // 图幅一变，攒到一半的那组就没有意义了（不同尺寸的帧根本没法逐像素相加）
+            if (nW != m_nAccW || nH != m_nAccH || m_vecAcc.size() != nPixels) {
+                resetAccumulator();
+                m_vecAcc.assign(nPixels, 0u);
+                m_vecAvg.assign(nPixels, 0u);
+                m_nAccW = nW; m_nAccH = nH;
+            }
+            foundation::simd::accumulateU8(m_vecAcc.data(), static_cast<const std::uint8_t*>(pPix), nPixels);
+            ++m_nAccCount;
+            if (m_nAccCount >= m_params.frameAvg()) {
+                // 这一组攒满：算出平均图并留着，累加器清零开下一组
+                foundation::simd::averageToU8(m_vecAvg.data(), m_vecAcc.data(), nPixels,
+                                              static_cast<std::uint32_t>(m_nAccCount));
+                m_bHasAvg = true;
+                std::fill(m_vecAcc.begin(), m_vecAcc.end(), 0u);
+                m_nAccCount = 0;
+            }
+            // 「保持」语义：已经有算好的平均图就一直出它，直到下一组攒满；第一组还没满时原样出当前帧
+            //（不能等——下游每帧都要图）。理由见 PreprocessTool.h 的成员注释
+            if (m_bHasAvg) {
+                img = HalconCpp::HImage(kByteType, nW, nH, m_vecAvg.data());
+            }
+        }
+
+        // ================= ② 阴影校正 =================
+        // 低频：把照明不均压平。放在去噪之前——两者作用的频段不同、互不干扰；反过来则会把
+        // 校正引入的边界效应一起糊开
+        if (m_params.shading() == QStringLiteral("illuminate")) {
+            const Hlong nMask = static_cast<Hlong>(m_params.shadingMask());
+            img = img.Illuminate(nMask, nMask, m_params.shadingFactor());
+        }
+
+        // ================= ③ 去噪 =================
+        if (m_params.denoise() == QStringLiteral("mean")) {
+            const Hlong nMask = static_cast<Hlong>(m_params.denoiseMask());
+            img = img.MeanImage(nMask, nMask);
+        } else if (m_params.denoise() == QStringLiteral("median")) {
+            // 20260913 ZJH HALCON 偏差（HImage.h 确认）：MedianImage(MaskType, Radius, Margin) 取的是
+            // **半径**而不是边长，且 Margin 是 HTuple（边界处理方式）。界面上给的是「掩码边长」这一套
+            // 与均值一致的口径，这里换算成半径：边长 = 2×半径+1 ⇒ 半径 = (边长−1)/2。
+            // 参数层已保证边长是奇数，所以这个除法是精确的
+            const Hlong nRadius = static_cast<Hlong>((m_params.denoiseMask() - 1) / 2);
+            img = img.MedianImage(HalconCpp::HString("circle"), nRadius, HalconCpp::HTuple("mirrored"));
+        } else if (m_params.denoise() == QStringLiteral("gauss")) {
+            // gauss_filter 的 Size 只认 3/5/7/9/11，参数做成了枚举，界面上选不出别的来
+            img = img.GaussFilter(static_cast<Hlong>(m_params.gaussSize()));
+        }
+
+        // ================= ④ 增强 =================
+        // 必须在去噪之后：否则等于把噪声一起放大
+        if (m_params.enhance() == QStringLiteral("emphasize")) {
+            const Hlong nMask = static_cast<Hlong>(m_params.enhanceMask());
+            img = img.Emphasize(nMask, nMask, m_params.enhanceFactor());
+        } else if (m_params.enhance() == QStringLiteral("equHisto")) {
+            img = img.EquHistoImage();
+        } else if (m_params.enhance() == QStringLiteral("scaleMax")) {
+            img = img.ScaleImageMax();
+        }
+
+        // ================= ⑤ 灰度形态学 =================
+        // 20260913 ZJH HALCON 偏差（HImage.h 确认）：这四个的参数序是 (MaskHeight, MaskWidth)，
+        // **高在前**，与 mean_image 的 (MaskWidth, MaskHeight) 相反。这里用的是正方形结构元，
+        // 两个实参相同所以写反也看不出来——正因为看不出来，更要在注释里点明，免得日后改成矩形时踩
+        if (m_params.morph() != QStringLiteral("off")) {
+            const Hlong nMask = static_cast<Hlong>(m_params.morphMask());
+            const QString strMorph = m_params.morph();
+            if      (strMorph == QStringLiteral("open"))   img = img.GrayOpeningRect(nMask, nMask);
+            else if (strMorph == QStringLiteral("close"))  img = img.GrayClosingRect(nMask, nMask);
+            else if (strMorph == QStringLiteral("dilate")) img = img.GrayDilationRect(nMask, nMask);
+            else if (strMorph == QStringLiteral("erode"))  img = img.GrayErosionRect(nMask, nMask);
+        }
+
+        // ================= 输出与诊断 =================
+        table.setImage(ctx.strNode, QStringLiteral("image"), img);
+        table.setScalar(ctx.strNode, QStringLiteral("frameCount"), {m_nAccCount});
+
+        // 20260913 ZJH 灰度统计走自研内核：输出图的像素本来就是一块连续缓冲，直接一遍扫出和与平方和，
+        // 不必为此建一个 HALCON 区域对象再调 intensity。统计的是**处理之后**的图——现场看这两个数
+        // 判断「照明/增益有没有漂」，看的就该是最终喂给测量算子的那一张。
+        // 只对 byte 图统计；其它像素类型留 NaN 而不是硬算（内核的契约是 u8）
+        {
+            HalconCpp::HString hsType;
+            Hlong nW = 0, nH = 0;
+            void* pPix = img.GetImagePointer1(&hsType, &nW, &nH);
+            if (QString::fromUtf8(hsType.Text()) == QLatin1String(kByteType) && nW > 0 && nH > 0) {
+                const std::size_t nPixels = static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH);
+                const foundation::simd::SumSq st =
+                    foundation::simd::sumSqU8(static_cast<const std::uint8_t*>(pPix), nPixels);
+                const double dN = static_cast<double>(nPixels);
+                const double dMean = static_cast<double>(st.nSum) / dN;
+                // 总体方差 = E[x²] − (E[x])²。像素数以百万计，总体/样本之差可忽略，取总体式少一次除法；
+                // 浮点误差在这个量级下也远小于灰度量化本身（1 个灰度）
+                const double dVar = static_cast<double>(st.nSumSq) / dN - dMean * dMean;
+                table.setScalar(ctx.strNode, QStringLiteral("mean"), {dMean});
+                table.setScalar(ctx.strNode, QStringLiteral("deviation"), {dVar > 0.0 ? std::sqrt(dVar) : 0.0});
+            }
+        }
+        // 20260913 ZJH 本节点没有判定项：它不产出测量读数，只产出一张图。ok 恒真表示「这一段跑通了」，
+        // 判定留给下游真正量东西的算子——与图像源同一套语义
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {true});
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        // 20260913 ZJH 帧平均的累加器状态不明就作废（异常可能发生在累加与取回之间），下一轮重新攒
+        resetAccumulator();
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+
+}   // namespace quartz::tools

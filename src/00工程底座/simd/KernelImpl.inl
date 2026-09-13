@@ -47,4 +47,29 @@ quartz::foundation::simd::SumSq sumSqU8Impl(const std::uint8_t* pData, std::size
     return out;
 }
 
+
+// 20260913 ZJH 帧平均的累加半段：pAcc[i] += pSrc[i]。形状与 sumSqU8 同族（连续内存、单遍），
+// 但这里是逐元素写回而不是归约，编译器更容易向量化——u8 零扩展到 u32 再加，正好一条 vpmovzxbd + vpaddd。
+// 不做 4 路展开：没有跨迭代的依赖链可打断（每个元素各写各的），展开只会让代码更长
+void accumulateU8Impl(std::uint32_t* pAcc, const std::uint8_t* pSrc, std::size_t nCount) {
+    if (pAcc == nullptr || pSrc == nullptr || nCount == 0) return;   // 空输入是空操作，不是未定义行为
+    for (std::size_t i = 0; i < nCount; ++i) pAcc[i] += pSrc[i];
+}
+
+// 20260913 ZJH 帧平均的取回半段：pDst[i] = (pAcc[i] + nFrames/2) / nFrames，**四舍五入**而不是截断。
+// 截断会让平均值系统性偏小最多 1 个灰度——对亚像素边缘定位那是实打实的偏置（A2-T4 追的那类系统偏差
+// 就是这个量级），不能省。
+// 整数运算，三档必然逐位相同；nFrames 为 0 时整幅置 0（调用方不该这么调，但不留未定义行为）。
+// 不做钳位：u8 累加 nFrames 帧再除以 nFrames，结果必然 ≤ 255，溢出不了
+void averageToU8Impl(std::uint8_t* pDst, const std::uint32_t* pAcc, std::size_t nCount, std::uint32_t nFrames) {
+    if (pDst == nullptr || pAcc == nullptr || nCount == 0) return;
+    if (nFrames == 0) {
+        for (std::size_t i = 0; i < nCount; ++i) pDst[i] = 0;
+        return;
+    }
+    const std::uint32_t nHalf = nFrames / 2;
+    for (std::size_t i = 0; i < nCount; ++i)
+        pDst[i] = static_cast<std::uint8_t>((pAcc[i] + nHalf) / nFrames);
+}
+
 }   // namespace

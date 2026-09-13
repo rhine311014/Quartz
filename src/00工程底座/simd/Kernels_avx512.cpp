@@ -13,6 +13,8 @@ const KernelTable& tableAvx512() {
     static const KernelTable s_table = [] {
         KernelTable t;
         t.pfnSumSqU8 = &sumSqU8Impl;
+        t.pfnAccumulateU8 = &accumulateU8Impl;
+        t.pfnAverageToU8 = &averageToU8Impl;
         t.szTier = "avx512";
         return t;
     }();

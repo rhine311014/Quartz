@@ -14,3 +14,5 @@ add_subdirectory(15二维码)
 add_subdirectory(16OCR)
 # 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
 add_subdirectory(17位置修正)
+# 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
+add_subdirectory(21预处理)

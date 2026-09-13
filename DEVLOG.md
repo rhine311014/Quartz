@@ -2,6 +2,20 @@
 
 ## [2026-09-13]
 
+### 11:40 - M6a 预处理节点 Preprocess（含帧平均 SIMD 内核）
+- **修改文件**: `src/06检测工具/21预处理/{PreprocessParams.h,.cpp,PreprocessTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/00工程底座/simd/{Kernels.h,KernelImpl.inl,Kernels_sse2.cpp,Kernels_avx2.cpp,Kernels_avx512.cpp}`, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/{TestPreprocess.cpp（新增）,TestSimdDispatch.cpp,CMakeLists.txt}`
+- **修改类型**: 新增/修改
+- **修改内容**: 缺口存档 A-01。五段定序流水（① 帧平均 ② 阴影校正 ③ 去噪 ④ 增强 ⑤ 灰度形态学），产出 `image` 供下游 `imageFrom` 引用。
+  **定序而不是计划里写的「步骤列表」**，两条理由：① 顺序物理上有对错（帧平均作用在原始帧上必须最前；阴影校正低频、去噪高频，频段不同互不干扰；增强在去噪之后否则放大噪声；形态学最后），固定下来消掉一整类「参数都对但顺序摆错」的现场故障；② 定序后每个参数都是一等 `ParamSpec`，属性面板今天就能渲染带提示带范围带依赖显隐，JSON 文本列表这些全没有、报错也报不到具体哪一步。真要非常规顺序就串两个节点。
+  **SIMD 内核的第一个生产消费者**：帧平均新增两个内核 `accumulateU8` / `averageToU8`（三档齐全，整数逐位一致）。为什么这一段该自研而其余各段不该——它有**跨帧状态**（uint32 累加器），HALCON 没有对应算子；而滤波、形态学这些 HALCON 自己已经向量化且多线程，自研只会更慢还更容易错。这条判断写进了 `Kernels.h`。取回时**四舍五入**而不是截断：截断会让平均值系统性偏小最多 1 个灰度，正是 A2-T4 追的那类系统偏差量级。
+  帧平均语义取「**保持**」：攒够 N 帧算一张，之后一直输出这一张直到下一组攒满；第一组没满时原样出当前帧。另两种方案各自被否：「攒满就重置、组内出部分平均」会让画质每 N 帧从好跌回一帧水平（周期性脉动）；「滑动窗口」要 N 帧环形缓冲，1.5 亿像素 × 16 帧就是 2.4 GB。保持法内存 O(1)、每帧有图、画质恒定，代价是滞后最多 N 帧且场景必须静止。
+  `mean`/`deviation` 由 `sumSqU8` 在**输出图**的连续缓冲上一遍扫出，不必建 HALCON 区域对象。
+  **实测降噪**（`TestPreprocess.cpp` ①，注入噪声 σ=12）：单帧残差 RMS **12.01**、4 帧 **5.98**（理论 1/√N = 6.01）、16 帧 **3.01**（理论 3.00）——整数累加加四舍五入基本没有损失。
+  **两处 HALCON 偏差**：`median_image` 取的是**半径**不是边长（界面统一给边长，算子内换算 `半径=(边长−1)/2`）；四个灰度形态学的参数序是 `(MaskHeight, MaskWidth)`，**高在前**，与 `mean_image` 相反——正方形掩码下写反看不出来，所以用例特意拿非对称图做逐字节比较。
+  用例五组 138 断言：① 帧平均按约 √N 压低噪声（判的是物理事实不是「调用过内核」）；② 保持语义（攒满前出原帧、攒满后一直同一张、改参数作废半组）；③ 四段与直接调 HALCON **逐字节相同**，含四段串联的顺序回归与「全关时原样透传」；④ 统计与独立参考一致且统计的是处理**之后**的图；⑤ 四处奇数掩码校验（只在那段开着时才校）、非 byte 图开帧平均明确拒绝、无输入图 BadInput、往返。
+  闸门：全量 **302 passed / 0 failed**（5593 断言，基线 296），零警告，无头 `pass=20 result=ok`
+- **关联功能**: M6a 算法补齐一 / 算法线
+
 ### 08:25 - M2-T1 位置修正节点 Fixture
 - **修改文件**: `src/06检测工具/17位置修正/{FixtureParams.h,FixtureParams.cpp,FixtureTool.h,FixtureTool.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestFixture.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
