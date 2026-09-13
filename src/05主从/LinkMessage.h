@@ -16,6 +16,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QtGlobal>
 
 namespace quartz::link {
@@ -58,6 +59,19 @@ bool passwordAccepted(const QString& strLocal, const QString& strRemote, QString
 // 不比对的话，方案推过去、从机跑到那个节点才报错——那时产线已经在跑了。
 // 结果**去重且保持首次出现的顺序**：同一个算子在流程里用了三次，报文不该说三遍
 QStringList missingTools(const QStringList& lstRequired, const QStringList& lstAvailable);
+
+// 20260913 ZJH HC6-T5：参数值与 `SetParamMsg::strValueJson` 之间的换算，主从两端共用一份。
+//
+// `strValueJson` 装的是**一个裸 JSON 值**：`12.5`、`3`、`true`、`"文字"`。不自造类型标记，
+// 也不外面再套一层对象——套一层的话线上会变成 `{"v":12.5}`，抓包时多一层壳，而选 JSON
+// 本来就是为了抓包能看懂。
+//
+// 实现上借 Qt 的编解码器（临时包成单元素数组再剥掉方括号），不手写字符串转义：
+// 转义表自己写一份是经典的出错点，而带引号、反斜杠、中文的参数值现场都会出现。
+QString encodeParamValue(const QVariant& value);
+// 20260913 ZJH 解不出来一律 false + 给原因，绝不退化成「缺省值」——一个类型写错的
+// 改参报文变成「合法但为 0 的参数」，从机会照着那个 0 去跑
+bool    decodeParamValue(const QString& strValueJson, QVariant* pOut, QString* pErr);
 
 // ========================= 主 → 从 的命令 =========================
 
@@ -113,6 +127,13 @@ struct RunRecordMsg {
     bool    bOk = false;
     qint64  nTotalUs = 0;
     qint64  nDoneTsUs = 0;
+    // 20260913 ZJH HC6-T5：这一轮**本来有没有帧**。不带它的话，从机的软触发超时记录
+    // （压根没拍到图）与一条真的判了不合格的记录在主机那头长得一模一样，而架构文档 §16-4
+    // 明说「报文要让人一眼分得清『没检』与『检出不合格』」。
+    // 语义沿用 07适配层/README 已立的契约：**为真也可能没有像素**——那一轮有帧，只是像素不上线。
+    // 缺省为真、缺字段时保持真：老版本发来的报文里没有这个键，而它们绝大多数是正常记录；
+    // 判不判合格本来就由 bOk 说了算，这个键只影响主机怎么**解释**一条 NG
+    bool    bHasFrame = true;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr);
 };

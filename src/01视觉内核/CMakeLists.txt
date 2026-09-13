@@ -46,6 +46,14 @@ add_library(quartz_vision STATIC
     # 真 socket 上最难造的「连不上」「写一半断了」，不占端口、不靠时序
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.h
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.cpp
+    # 20260913 ZJH HC6-T5：工位执行器。「单机是主从的特例」那句话在代码里的落点——
+    # 主机侧调度只认 IStationExecutor，本机走 LocalExecutor（一行网络代码都没有），
+    # 远程走 RemoteExecutor；StationDef::strExecutor 的 "local" / "slave:<名字>" 就是选哪一个
+    ${CMAKE_SOURCE_DIR}/src/05主从/IStationExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LocalExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LocalExecutor.cpp
+    ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

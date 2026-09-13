@@ -200,6 +200,35 @@ QStringList missingTools(const QStringList& lstRequired, const QStringList& lstA
     return lstOut;
 }
 
+// 20260913 ZJH 借 Qt 的 JSON 编解码器：包成单元素数组 → 转成字节 → 剥掉两端方括号。
+// 手写转义表是经典出错点，而带引号、反斜杠、中文的参数值现场都会出现
+QString encodeParamValue(const QVariant& value) {
+    QJsonArray arr;
+    arr.append(QJsonValue::fromVariant(value));
+    const QByteArray bytes = QJsonDocument(arr).toJson(QJsonDocument::Compact).trimmed();
+    if (bytes.size() < 2 || bytes.front() != '[' || bytes.back() != ']') return QString();
+    return QString::fromUtf8(bytes.mid(1, bytes.size() - 2));
+}
+
+bool decodeParamValue(const QString& strValueJson, QVariant* pOut, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    if (!pOut) return fail(QStringLiteral("输出指针为空"));
+    if (strValueJson.isEmpty()) return fail(QStringLiteral("参数值为空"));
+    // 20260913 ZJH 反向也借 Qt：包回数组再解。顺带把「顶层裸标量各家解析器支持不一」这件事绕开了
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson("[" + strValueJson.toUtf8() + "]", &err);
+    if (err.error != QJsonParseError::NoError)
+        return fail(QStringLiteral("参数值不是合法 JSON（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+    const QJsonArray arr = doc.array();
+    if (arr.size() != 1) return fail(QStringLiteral("参数值应当只有一个"));
+    const QJsonValue v = arr.at(0);
+    // 20260913 ZJH null 不是「没配」而是**配错了**：参数没有「空」这种取值，
+    // 放过去的话算子会拿到一个默认构造的 QVariant，行为等同于那个类型的零值
+    if (v.isNull() || v.isUndefined()) return fail(QStringLiteral("参数值为 null"));
+    *pOut = v.toVariant();
+    return true;
+}
+
 // ========================= 主 → 从 =========================
 
 QByteArray PushFlowMsg::toPayload() const {
@@ -324,6 +353,7 @@ QByteArray RunRecordMsg::toPayload() const {
     o.insert(QStringLiteral("ok"), bOk);
     o.insert(QStringLiteral("totalUs"), static_cast<double>(nTotalUs));
     o.insert(QStringLiteral("doneTsUs"), static_cast<double>(nDoneTsUs));
+    o.insert(QStringLiteral("hasFrame"), bHasFrame);
     return dump(o);
 }
 
@@ -346,6 +376,9 @@ bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QS
     d = 0;
     if (!takeNumber(o, "doneTsUs", &d, pErr, false)) return false;
     m.nDoneTsUs = static_cast<qint64>(d);
+    // 20260913 ZJH 缺这个键时 m.bHasFrame 保持结构体缺省的 true（takeBool 缺字段不改写）——
+    // 老版本发来的报文没有它，而那些绝大多数是正常记录，见 LinkMessage.h 的字段注释
+    if (!takeBool(o, "hasFrame", &m.bHasFrame, pErr)) return false;
     *pOut = m;
     return true;
 }

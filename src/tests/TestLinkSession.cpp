@@ -13,83 +13,14 @@
 //   ⑥ 失联后按 100ms→200→400… 退避重连，封顶 5s；
 //   ⑦ 重连成功后重新握手，退避**归位**；
 //   ⑧ 收到的帧派发给回调，序号自增且不重复。
-#include "LinkSession.h"
+#include "FakeLinkTransport.h"
 #include <doctest/doctest.h>
 #include <QByteArray>
 #include <QSet>
 #include <QVector>
 
 using namespace quartz::link;
-
-namespace {
-
-// 20260913 ZJH 传输替身：两端各持一条「线」，A 写进去的字节 B 读得到。
-// 断线、连不上都能注入——那是真 socket 上最难在用例里造出来的两种情形
-struct FakeWire {
-    QByteArray toA, toB;
-    bool bBreakOnWrite = false;   // 注入「写一半断了」
-};
-
-class FakeTransport : public ILinkTransport {
-public:
-    // 20260913 ZJH nOpenFailures 记在**传输**上而不是线上：线是两端共用的，
-    // 记在线上的话「主机前三次连不上」会把从机那一次 open 也吃掉一格
-    FakeTransport(FakeWire* pWire, bool bSideA, int nOpenFailures = 0)
-        : m_pWire(pWire), m_bSideA(bSideA), m_nOpenFailures(nOpenFailures) {}
-    bool open(QString* pErr) override {
-        if (m_nOpenFailures > 0) {
-            --m_nOpenFailures;
-            if (pErr) *pErr = QStringLiteral("模拟连不上");
-            return false;
-        }
-        m_bOpen = true;
-        return true;
-    }
-    void close() override { m_bOpen = false; }
-    bool isOpen() const override { return m_bOpen; }
-    bool writeAll(const QByteArray& data, QString* pErr) override {
-        if (!m_bOpen) { if (pErr) *pErr = QStringLiteral("未连接"); return false; }
-        if (m_pWire->bBreakOnWrite) { m_bOpen = false; if (pErr) *pErr = QStringLiteral("模拟断线"); return false; }
-        (m_bSideA ? m_pWire->toB : m_pWire->toA).append(data);
-        return true;
-    }
-    bool readAvailable(QByteArray* pBuf, QString* pErr) override {
-        if (!m_bOpen) { if (pErr) *pErr = QStringLiteral("未连接"); return false; }
-        QByteArray& src = m_bSideA ? m_pWire->toA : m_pWire->toB;
-        pBuf->append(src);
-        src.clear();
-        return true;
-    }
-private:
-    FakeWire* m_pWire;
-    bool m_bSideA;
-    int  m_nOpenFailures = 0;
-    bool m_bOpen = false;
-};
-
-LinkSession::Config masterCfg(const QString& strPw = QString()) {
-    LinkSession::Config c;
-    c.bIsMaster = true;
-    c.hello.nProtocolVersion = 1;
-    c.hello.strSoftwareVersion = QStringLiteral("0.9.3");
-    c.hello.strHalconVersion = QStringLiteral("26.5");
-    c.hello.strPassword = strPw;
-    return c;
-}
-
-LinkSession::Config slaveCfg(const QString& strPw = QString(), const QStringList& lstTools = {}) {
-    LinkSession::Config c = masterCfg(strPw);
-    c.bIsMaster = false;
-    c.lstLocalTools = lstTools;
-    return c;
-}
-
-// 20260913 ZJH 把两端各推一次，直到不再有字节在飞（握手是几个来回，一次 poll 推不完）
-void pump(LinkSession* pA, LinkSession* pB, qint64 nNowUs, int nRounds = 6) {
-    for (int i = 0; i < nRounds; ++i) { pA->poll(nNowUs); pB->poll(nNowUs); }
-}
-
-}
+using namespace quartz::link::test;   // 传输替身与 masterCfg/slaveCfg/pump，见 FakeLinkTransport.h
 
 TEST_CASE("会话 ①: 握手走通，两端 Online，插件清单到了主机手里") {
     FakeWire wire;
