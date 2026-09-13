@@ -7,6 +7,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
+#include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失要用 QTimer::singleShot
 
 namespace quartz::ui {
 
@@ -47,6 +48,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pCameraChip->setObjectName(QStringLiteral("chip"));
     m_pCameraChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：相机名/告警文案来自设备与相机插件返回的原始字符串
     pLayout->addWidget(m_pCameraChip, 0, Qt::AlignVCenter);
+
+    // 20260913 ZJH H2 P2：SPC 判异提示，摆在相机 chip 之后——不打断、不弹框，缺省不可见，
+    // 只有 showSpcHint() 真收到判异文案才显示，8 秒后自己清空隐藏（见该方法实现处注释）
+    m_pLblSpc = new QLabel(this);
+    m_pLblSpc->setObjectName(QStringLiteral("chip"));
+    m_pLblSpc->setTextFormat(Qt::PlainText);   // 20260913 ZJH 同相机 chip：文案里含检查项/工位名，来自配方 JSON，不是完全可控，强制纯文本防 HTML 误渲染
+    m_pLblSpc->setVisible(false);
+    pLayout->addWidget(m_pLblSpc, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 S1-b 那版运行画面窗口类
     // updateRunButton 的既有设计——该方法已随 U1-a Task 4 的五区重组删除，职责整个搬进本类自己算，见下方
@@ -190,6 +199,15 @@ void TopBar::setNodeSetupEnabled(bool bEnabled) {
     // 20260909 ZJH U1-d Task 6：只翻可用性，不动可见性——理由见头文件声明处（"没选中节点"是暂时不能点，
     // 不是这个动作不存在）。产线运行中同样可点：设置窗口用的是自己的静态工作图，与产线跑不跑无关（设计 §5.3）
     m_pBtnNodeSetup->setEnabled(bEnabled);
+}
+
+void TopBar::showSpcHint(const QString& strText) {
+    m_pLblSpc->setText(strText);               // 20260913 ZJH 文案由外层（RunWindow）拼好传进来，本类不关心是哪条规则/哪个检查项
+    m_pLblSpc->setVisible(!strText.isEmpty());  // 20260913 ZJH 空串视为"没什么要说"，跟着隐藏，不留一个空 chip 占位
+    // 20260913 ZJH 8 秒后自动清掉：判异是"提个醒"，不是需要人去确认的报警（报警中心是 M3-T5）。
+    // 每次调用都新开一个 singleShot，不去复用/取消上一个定时器——连续两条判异之间哪怕只差 1 秒，
+    // 后一条也要能把显示时长重新续满 8 秒，而不是被先到的定时器提前收掉
+    QTimer::singleShot(8000, this, [this] { m_pLblSpc->clear(); m_pLblSpc->setVisible(false); });
 }
 
 void TopBar::refreshTitleColor() {

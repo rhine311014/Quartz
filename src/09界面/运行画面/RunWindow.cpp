@@ -98,6 +98,16 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         pBig->resize(900, 600);
         pBig->show();
     });
+    // 20260913 ZJH H2 P3：判异提示接进顶栏。不弹框、不打断、不影响判定、不停线（用户 09-13 明确）——
+    // 顶栏一条文字停留 8 秒自消失，详见 TopBar::showSpcHint。文案里工位/检查项/规则名拼一句人话，
+    // 件号用 %4 兜底方便操作员对照，不单独起一套格式化
+    connect(m_pSpcStore, &SpcStore::violation, this,
+            [this](const SpcKey& key, int nRule, quint64 nPartNo) {
+                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 · %2 %3（件号 %4）")
+                                           .arg(key.strNode, key.strItem,
+                                                spcRuleName(static_cast<SpcRule>(nRule)))
+                                           .arg(nPartNo));
+            });
     pRightLayout->addWidget(pTabs, 1);
 
     auto* pSplit = new QSplitter(Qt::Horizontal, this);
