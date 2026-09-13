@@ -53,12 +53,12 @@ enable_testing()
 add_subdirectory(src/00工程底座)
 add_subdirectory(src/01视觉内核/abi)
 add_subdirectory(src/01视觉内核)
+# 20260913 ZJH M4：通信层。排在视觉内核之后、检测工具之前——装配层要用它，算子用不到它
+add_subdirectory(src/04通信)
 add_subdirectory(src/06检测工具)
 add_subdirectory(src/03相机/插件/假相机)
 add_subdirectory(src/03相机/插件/海康)
 add_subdirectory(src/09界面)
-# 20260913 ZJH M4：通信层。排在视觉内核之后、检测工具之前——装配层要用它，算子用不到它
-add_subdirectory(src/04通信)
 # 20260913 ZJH 宿主接口：C ABI 的 DLL，供上位机加载。排在应用之前——它编入 SolutionAssembler.cpp
 add_subdirectory(src/11宿主)
 add_subdirectory(src/10应用)
