@@ -28,4 +28,25 @@ struct SpcLimits {
 // 20260913 ZJH 从一段单值序列算 I-MR 限线。少于 2 点返回 bValid=false（一个移动极差都算不出来）
 SpcLimits computeLimits(const QVector<double>& vecValues);
 
+// 20260913 ZJH 规格限的「不限」哨兵，与 abi::CheckItem 同一口径（±1e9）。
+// 不复用 CheckItem::unlimited 是为了让本文件保持零依赖（它在 abi 里，拖进来会把 abi 的头文件链带进纯算术层）
+bool specUnlimited(double d);
+
+// 20260913 ZJH 工序能力（设计 D-7）：Cp/Cpk 用**组内** σ̂（MR̄/d₂，回答"过程稳定时能力如何"），
+// Pp/Ppk 用**整体**样本标准差 s（回答"这批实际做出来如何"）。两者差得远本身就是过程不稳的信号，
+// 所以要摆在一起给，而不是二选一。
+// 每个指标各带一个 bHasXxx：σ=0、规格单边或两侧都不限时**不显示**，而不是给 0 或无穷大
+struct SpcCapability {
+    bool   bHasCp = false;   double dCp = 0.0;
+    bool   bHasCpk = false;  double dCpk = 0.0;
+    bool   bHasPp = false;   double dPp = 0.0;
+    bool   bHasPpk = false;  double dPpk = 0.0;
+    bool   bOneSided = false;          // 只有一侧规格限，Cpk/Ppk 是单边值
+    double dMean = 0.0;
+    double dSigmaOverall = 0.0;        // 样本标准差，n−1 分母
+};
+
+SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimits& limits,
+                                double dLsl, double dUsl);
+
 }

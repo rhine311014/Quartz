@@ -47,3 +47,63 @@ TEST_CASE("SpcMath: 点数不足与全同值") {
     CHECK(lim.dUclI == doctest::Approx(7.0));
     CHECK(lim.dLclI == doctest::Approx(7.0));
 }
+
+TEST_CASE("SpcMath: 能力指标 Cp/Cpk 用组内 σ、Pp/Ppk 用整体 s") {
+    const QVector<double> vec = baseSeries();
+    const SpcLimits lim = computeLimits(vec);
+    REQUIRE(lim.bValid);
+    // 20260913 ZJH 规格 9.0 ~ 11.0，正好以 X̄=10.0 居中
+    const SpcCapability cap = computeCapability(vec, lim, 9.0, 11.0);
+
+    CHECK(cap.dMean == doctest::Approx(10.0));
+    // 20260913 ZJH 整体样本标准差（n−1 分母）：偏差平方和 = 0.28，/7 = 0.04，开方 = 0.2 **恰好**
+    CHECK(cap.dSigmaOverall == doctest::Approx(0.2));
+
+    const double dSigmaW = (2.4 / 7.0) / 1.128;
+    REQUIRE(cap.bHasCp);
+    CHECK(cap.dCp == doctest::Approx(2.0 / (6.0 * dSigmaW)));
+    REQUIRE(cap.bHasCpk);
+    CHECK(cap.dCpk == doctest::Approx(1.0 / (3.0 * dSigmaW)));   // 居中时 Cpu = Cpl = Cpk
+    // 20260913 ZJH **这两行是 D-7 的判据**：Pp/Ppk 必须用整体 s（0.2）而不是组内 σ̂（≈0.304）。
+    // 两者混用时下面两条会算出与 Cp/Cpk 相同的值而失败
+    REQUIRE(cap.bHasPp);
+    CHECK(cap.dPp == doctest::Approx(2.0 / (6.0 * 0.2)));        // = 1.6667
+    REQUIRE(cap.bHasPpk);
+    CHECK(cap.dPpk == doctest::Approx(1.0 / (3.0 * 0.2)));       // = 1.6667
+    CHECK_FALSE(cap.bOneSided);
+}
+
+TEST_CASE("SpcMath: 单边规格、无规格、σ=0 三种边界") {
+    const QVector<double> vec = baseSeries();
+    const SpcLimits lim = computeLimits(vec);
+    const double dSigmaW = (2.4 / 7.0) / 1.128;
+
+    // 20260913 ZJH 只有上限（下限是哨兵 -1e9 = 不限）：Cp 无定义，Cpk 取单边 Cpu
+    const SpcCapability capUpper = computeCapability(vec, lim, -1e9, 11.0);
+    CHECK_FALSE(capUpper.bHasCp);
+    REQUIRE(capUpper.bHasCpk);
+    CHECK(capUpper.bOneSided);
+    CHECK(capUpper.dCpk == doctest::Approx(1.0 / (3.0 * dSigmaW)));
+
+    // 20260913 ZJH 只有下限：对称地取 Cpl
+    const SpcCapability capLower = computeCapability(vec, lim, 9.0, 1e9);
+    CHECK_FALSE(capLower.bHasCp);
+    REQUIRE(capLower.bHasCpk);
+    CHECK(capLower.bOneSided);
+    CHECK(capLower.dCpk == doctest::Approx(1.0 / (3.0 * dSigmaW)));
+
+    // 20260913 ZJH 两侧都不限：一个能力指标都出不来（而不是给 0 或无穷大）
+    const SpcCapability capNone = computeCapability(vec, lim, -1e9, 1e9);
+    CHECK_FALSE(capNone.bHasCp);
+    CHECK_FALSE(capNone.bHasCpk);
+    CHECK_FALSE(capNone.bHasPp);
+    CHECK_FALSE(capNone.bHasPpk);
+
+    // 20260913 ZJH σ=0（全同值）：**不显示**而不是给无穷大（设计 §9）
+    const QVector<double> vecFlat{7.0, 7.0, 7.0, 7.0};
+    const SpcCapability capFlat = computeCapability(vecFlat, computeLimits(vecFlat), 6.0, 8.0);
+    CHECK_FALSE(capFlat.bHasCp);
+    CHECK_FALSE(capFlat.bHasCpk);
+    CHECK_FALSE(capFlat.bHasPp);
+    CHECK_FALSE(capFlat.bHasPpk);
+}
