@@ -38,6 +38,10 @@ add_library(quartz_vision STATIC
     # 与求解器给的重投影残差（「拟合得多好」）不是一回事
     CalibQuality.h
     CalibQuality.cpp
+    # 20260913 ZJH M5-T2 Q3：采点会话。存在的理由只有一条——**指得出是哪一个点采错了**
+    #（留一法：逐个拿掉重解，看总残差改善多少）。界面归 UI 会话，本类只出模型与诊断
+    CalibPointSession.h
+    CalibPointSession.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h
