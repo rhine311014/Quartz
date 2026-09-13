@@ -1,4 +1,5 @@
 #pragma once
+#include "CalibCodedBoard.h"
 #include "CalibQuality.h"
 #include "ICalibView.h"
 #include "CalibTable.h"
@@ -61,6 +62,9 @@ struct CalibSolveReport {
     // 20260913 ZJH M5-T2 Q1：质量评估（内参不确定度 + 覆盖度 + 姿态多样性 + 建议）。
     // 只有解算成功时才有内容；它回答的是「这套标定能保证多少」，与上面那个「拟合得多好」的残差不是一回事
     CalibQualityReport quality;
+    // 20260913 ZJH 编码棋盘格模式下逐图的检测结果（圆点板模式恒为空）。
+    // 现场排障最先看的就是它：哪张图几个码、几个角点、格距对不对
+    QVector<CalibBoardDetection> vecBoardDetections;
 };
 
 // ============================================================================
@@ -73,6 +77,20 @@ struct CalibSolveReport {
 
 // 20260913 ZJH 留出法校验的结果。dFitRmsPx 与 dHoldoutRmsPx 摆在一起才有意义：
 // 前者是「考卷自己出的」成绩，后者才是精度。两者差得越远，过拟合越重
+// 20260913 ZJH M5-T2 Q5：DataMatrix 编码棋盘格的标定输入。与 CalibPlateInput 并列——
+// 区别只在「板上的点是怎么找出来的」：HALCON 圆点板走 find_calib_object，编码板走
+// CalibCodedBoardDetector（码给身份、鞍点给精度）。找出来之后喂进 HALCON 的路径是同一条：
+// set_calib_data_calib_object 吃一个 3D 点列表、set_calib_data_observ_points 吃观测，
+// 再往后 CalibTable / 质量评估 / 留出法校验全部原样复用
+struct CalibCodedBoardInput {
+    QVector<HalconCpp::HImage> vecImages;     // 多姿态图，**至少 3 张**
+    CalibCodedBoardSpec        board;
+    CalibCameraSetup           setup;
+    int    nRefPoseIndex = 0;
+    double dOriginDxMm = 0.0;
+    double dOriginDyMm = 0.0;
+};
+
 struct CalibHoldoutResult {
     bool    bOk = false;
     QString strError;
@@ -105,6 +123,11 @@ public:
     // 20260913 ZJH N 点标定。薄封装，残差由 CalibTable::setNPoint 自己算
     static bool solveNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective,
                             CalibTable* pOut, QString* pErr);
+
+    // 20260913 ZJH 编码棋盘格标定。板上的点由 CalibCodedBoardDetector 找，之后走 HALCON 的
+    // **自定义标定物**（3D 点列表 + 逐图观测），而不是 find_calib_object——后者只认 HALCON 自家的圆点板。
+    // 每张图的初始位姿由 vector_to_pose 在起始内参下解出来（HALCON 要求给初值）
+    static CalibSolveReport solveCodedBoard(const CalibCodedBoardInput& input, CalibTable* pOut);
 
     // 20260913 ZJH 标定板标定。**唯一能纠正非线性畸变与像面倾斜的一条路**
     static CalibSolveReport solvePlate(const CalibPlateInput& input, CalibTable* pOut);

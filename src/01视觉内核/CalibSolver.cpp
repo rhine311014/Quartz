@@ -1,5 +1,6 @@
 #include "CalibSolver.h"
 #include "PathExpand.h"
+#include <QHash>
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
@@ -421,6 +422,194 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
     } catch (HException& e) {
         out.strError = QStringLiteral("留出法校验失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return out;
+    }
+}
+
+
+// ============================================================================
+// 20260913 ZJH M5-T2 Q5 编码棋盘格标定
+// ============================================================================
+
+CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input, CalibTable* pOut) {
+    CalibSolveReport report;
+    if (!pOut) { report.strError = QStringLiteral("内部错误：输出为空"); return report; }
+    if (!calibCameraTypeValid(input.setup.strCameraType)) {
+        report.strError = QStringLiteral("未知镜头型号：%1").arg(input.setup.strCameraType);
+        return report;
+    }
+    if (input.vecImages.size() < kMinPoses) {
+        report.strError = QStringLiteral("编码棋盘格标定至少要 %1 张**不同姿态**的图，收到 %2 张。"
+                                         "一张图解不出内参——焦距与工作距离在数学上分不开")
+                              .arg(kMinPoses).arg(input.vecImages.size());
+        return report;
+    }
+    if (input.nRefPoseIndex < 0 || input.nRefPoseIndex >= input.vecImages.size()) {
+        report.strError = QStringLiteral("参考姿态序号 %1 超出范围（共 %2 张）")
+                              .arg(input.nRefPoseIndex).arg(input.vecImages.size());
+        return report;
+    }
+
+    try {
+        int nWidth = 0, nHeight = 0;
+        {
+            Hlong nW = 0, nH = 0;
+            input.vecImages.front().GetImageSize(&nW, &nH);
+            nWidth = static_cast<int>(nW);
+            nHeight = static_cast<int>(nH);
+        }
+        if (nWidth <= 0 || nHeight <= 0) {
+            report.strError = QStringLiteral("第一张图尺寸非法");
+            return report;
+        }
+
+        // ---- 1) 逐图检测 ----
+        report.vecBoardDetections.reserve(input.vecImages.size());
+        for (int i = 0; i < input.vecImages.size(); ++i) {
+            CalibBoardDetection det = CalibCodedBoardDetector::detect(input.vecImages[i], input.board);
+            if (!det.bOk || det.vecCorners.size() < 4) report.vecFailedImages.push_back(i);
+            report.vecBoardDetections.push_back(det);
+        }
+        QVector<int> vecUsed;
+        for (int i = 0; i < input.vecImages.size(); ++i) {
+            if (!report.vecFailedImages.contains(i)) vecUsed.push_back(i);
+        }
+        report.nUsedPoses = vecUsed.size();
+        if (report.nUsedPoses < kMinPoses) {
+            QString strWhy;
+            for (int i : report.vecFailedImages) {
+                if (!strWhy.isEmpty()) strWhy += QStringLiteral("；");
+                strWhy += QStringLiteral("第 %1 张：%2").arg(i + 1)
+                              .arg(report.vecBoardDetections[i].strError.isEmpty()
+                                       ? QStringLiteral("角点太少") : report.vecBoardDetections[i].strError);
+            }
+            report.strError = QStringLiteral("只有 %1 张图检出可用（至少要 %2 张）。%3")
+                                  .arg(report.nUsedPoses).arg(kMinPoses).arg(strWhy);
+            return report;
+        }
+        if (report.vecFailedImages.contains(input.nRefPoseIndex)) {
+            report.strError = QStringLiteral("参考姿态那张图（第 %1 张）没检出板，换一张作参考")
+                                  .arg(input.nRefPoseIndex + 1);
+            return report;
+        }
+
+        // ---- 2) 汇总标定物的 3D 点表 ----
+        // 20260913 ZJH HALCON 的自定义标定物是**一份全局点表**，每张图的观测靠下标引到它上面。
+        // 各张图看到的格子不一样（板拍不全很正常），所以这里取全部图所见格子的**并集**，
+        // 每个格子在表里只出现一次。原点平移在这里一次性扣掉，之后所有图共享同一个世界原点
+        QHash<qint64, int> mapCellToIdx;
+        QVector<double> vecObjX, vecObjY;
+        auto cellKey = [](int x, int y) {
+            return (static_cast<qint64>(x) << 32) ^ static_cast<quint32>(y);
+        };
+        for (int i : vecUsed) {
+            for (const CalibBoardCorner& c : report.vecBoardDetections[i].vecCorners) {
+                const qint64 nKey = cellKey(c.nCellX, c.nCellY);
+                if (mapCellToIdx.contains(nKey)) continue;
+                mapCellToIdx.insert(nKey, vecObjX.size());
+                vecObjX.push_back((c.dXMm - input.dOriginDxMm) * kMeterPerMm);
+                vecObjY.push_back((c.dYMm - input.dOriginDyMm) * kMeterPerMm);
+            }
+        }
+        if (vecObjX.size() < 4) {
+            report.strError = QStringLiteral("全部图加起来只看到 %1 个格点，太少").arg(vecObjX.size());
+            return report;
+        }
+        HTuple htObj;
+        for (double d : vecObjX) htObj.Append(HTuple(d));
+        for (double d : vecObjY) htObj.Append(HTuple(d));
+        for (int k = 0; k < vecObjX.size(); ++k) htObj.Append(HTuple(0.0));   // Z 恒 0：板是平面
+
+        // ---- 3) 装模型：起始内参 + 自定义标定物 + 逐图观测 ----
+        const QVector<double> vecStart = CalibSolver::startCamPar(input.setup, nWidth, nHeight);
+        const HCamPar hoStartCam(calibMakeCamParTuple(input.setup.strCameraType, vecStart));
+        HCalibData calibData;
+        calibData.CreateCalibData("calibration_object", 1, 1);
+        calibData.SetCalibDataCamParam(HTuple(0), HTuple(), hoStartCam);
+        calibData.SetCalibDataCalibObject(0, htObj);
+
+        for (int i : vecUsed) {
+            const QVector<CalibBoardCorner>& vecC = report.vecBoardDetections[i].vecCorners;
+            HTuple htRow, htCol, htIdx, htX, htY, htZ;
+            for (const CalibBoardCorner& c : vecC) {
+                const int nIdx = mapCellToIdx.value(cellKey(c.nCellX, c.nCellY), -1);
+                if (nIdx < 0) continue;
+                htRow.Append(HTuple(c.dRow));
+                htCol.Append(HTuple(c.dCol));
+                htIdx.Append(HTuple(static_cast<Hlong>(nIdx)));
+                htX.Append(HTuple((c.dXMm - input.dOriginDxMm) * kMeterPerMm));
+                htY.Append(HTuple((c.dYMm - input.dOriginDyMm) * kMeterPerMm));
+                htZ.Append(HTuple(0.0));
+            }
+            if (htRow.Length() < 4) { continue; }
+            // 20260913 ZJH HALCON 要求每张观测**自带一个初始位姿**（它只做优化，不做全局搜索）。
+            // 用起始内参 + 这张图的点对现解一个：planar_analytic 是「点共面」该用的那一档。
+            // 起始内参不准没关系——位姿初值只要落在收敛域里就行，calibrate_cameras 会把两者一起精化
+            double dQuality = 0.0;
+            const HPose hoPose = hoStartCam.VectorToPose(htX, htY, htZ, htRow, htCol,
+                                                         HString("planar_analytic"), HString("error"), &dQuality);
+            calibData.SetCalibDataObservPoints(0, 0, i, htRow, htCol, htIdx, hoPose.ConvertToTuple());
+        }
+
+        // ---- 4) 标定 ----
+        report.dHalconErrorPx = calibData.CalibrateCameras();
+
+        const HTuple htCamPar = calibData.GetCalibData(HString("camera"), HTuple(0), HTuple("params"));
+        QString strTypeBack;
+        QVector<double> vecCamPar;
+        if (!calibSplitCamParTuple(htCamPar, &strTypeBack, &vecCamPar)) {
+            report.strError = QStringLiteral("标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
+            return report;
+        }
+        HTuple htPoseIdx(static_cast<Hlong>(0));
+        htPoseIdx = htPoseIdx.TupleConcat(HTuple(static_cast<Hlong>(input.nRefPoseIndex)));
+        const HTuple htPose = calibData.GetCalibData(HString("calib_obj_pose"), htPoseIdx, HTuple("pose"));
+
+        CalibPlateData plate;
+        plate.strCameraType = strTypeBack;
+        plate.vecCamPar     = vecCamPar;
+        plate.vecPose       = calibTupleToVec(htPose);
+        plate.strPlateDescr = QStringLiteral("DataMatrix 编码棋盘格，格距 %1 mm").arg(input.board.dCellPitchMm);
+        plate.nImageWidth   = nWidth;
+        plate.nImageHeight  = nHeight;
+        plate.nPoseCount    = report.nUsedPoses;
+        QString strErr;
+        if (!pOut->setPlate(plate, &strErr)) { report.strError = strErr; return report; }
+
+        // ---- 5) 残差与质量评估，与圆点板那条路**同一套** ----
+        CalibResidual res;
+        double dSumSqMm = 0.0, dSumSqPx = 0.0;
+        for (const CalibBoardCorner& c : report.vecBoardDetections[input.nRefPoseIndex].vecCorners) {
+            const double dTrueXMm = c.dXMm - input.dOriginDxMm;
+            const double dTrueYMm = c.dYMm - input.dOriginDyMm;
+            double dX = 0.0, dY = 0.0, dRow = 0.0, dCol = 0.0;
+            if (!pOut->pixelToWorldMm(c.dRow, c.dCol, &dX, &dY)) continue;
+            if (!pOut->worldMmToPixel(dTrueXMm, dTrueYMm, &dRow, &dCol)) continue;
+            const double dErrMm = std::hypot(dX - dTrueXMm, dY - dTrueYMm);
+            const double dErrPx = std::hypot(dRow - c.dRow, dCol - c.dCol);
+            dSumSqMm += dErrMm * dErrMm;
+            dSumSqPx += dErrPx * dErrPx;
+            res.dMaxMm = std::max(res.dMaxMm, dErrMm);
+            res.dMaxPx = std::max(res.dMaxPx, dErrPx);
+            ++res.nCount;
+        }
+        if (res.nCount > 0) {
+            res.dRmsMm = std::sqrt(dSumSqMm / res.nCount);
+            res.dRmsPx = std::sqrt(dSumSqPx / res.nCount);
+        }
+        pOut->setResidual(res);
+        report.residual = res;
+        report.quality = calibAssessQuality(calibData, strTypeBack, nWidth, nHeight, vecUsed,
+                                            report.dHalconErrorPx);
+        pOut->setNote(QStringLiteral("编码棋盘格标定：%1，%2 张姿态，格距 %3 mm，"
+                                     "HALCON 重投影 %4 px，参考姿态回算 RMS %5 px / %6 mm")
+                          .arg(strTypeBack).arg(report.nUsedPoses).arg(input.board.dCellPitchMm)
+                          .arg(report.dHalconErrorPx, 0, 'g', 4)
+                          .arg(res.dRmsPx, 0, 'g', 4).arg(res.dRmsMm, 0, 'g', 4));
+        report.bOk = true;
+        return report;
+    } catch (HException& e) {
+        report.strError = QStringLiteral("编码棋盘格标定失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return report;
     }
 }
 

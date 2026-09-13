@@ -42,6 +42,10 @@ add_library(quartz_vision STATIC
     #（留一法：逐个拿掉重解，看总残差改善多少）。界面归 UI 会话，本类只出模型与诊断
     CalibPointSession.h
     CalibPointSession.cpp
+    # 20260913 ZJH M5-T2 Q4：DataMatrix 编码棋盘格检测。码给绝对身份（板拍不全/转 90° 也不含糊），
+    # 鞍点给亚像素精度，两者合成「像素 ↔ 板坐标」点对喂 HALCON 的自定义标定物
+    CalibCodedBoard.h
+    CalibCodedBoard.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h
