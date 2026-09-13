@@ -21,6 +21,10 @@ add_library(quartz_comm STATIC
     MasterChannel.cpp
     协议/ModbusTcp.h
     协议/ModbusTcp.cpp
+    协议/MitsubishiMc3e.h
+    协议/MitsubishiMc3e.cpp
+    协议/KeyencePcLink.h
+    协议/KeyencePcLink.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network)
