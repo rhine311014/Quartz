@@ -26,6 +26,12 @@ add_library(quartz_vision STATIC
     # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
     FramePoolPlan.h
     FramePoolPlan.cpp
+    # 20260913 ZJH HC6-T1：件号汇总。文件在 src/05主从/ 但编进 quartz_vision、命名空间 quartz::link
+    # （05主从/README.md 与架构文档 §12 的既定归属）。它**不含一行网络代码**——
+    # 输入 RunRecord、输出全线判定，单机多工位现在就用得上；将来主从，主机把从机上报的
+    # RunRecord 喂进同一个对象即可，这正是「单机是主从的特例」那句话的落法
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
@@ -61,5 +67,7 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/CameraSupervisor.h
     ${QZ_CAMERA_DIR}/CameraSupervisor.cpp
 )
-target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR})
+# 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
+# 用例与将来的主机主循环都要 include 它）
+target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
