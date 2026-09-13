@@ -8,6 +8,11 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
+    # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），
+    # 因此能放到任意工作线程上跑——把「把大图缩成能上屏的尺寸」这件事挪出界面线程，
+    # 是 HC2 的全部意义（150 MP 下那件事在界面线程上要占 61%，见 HC2 设计 §2 实测）
+    ${QZ_ADAPTER_DIR}/ImageReducer.h
+    ${QZ_ADAPTER_DIR}/ImageReducer.cpp
     # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
