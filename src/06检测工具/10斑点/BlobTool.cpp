@@ -4,8 +4,10 @@
 #include "BaseTransform.h"
 #include <QMetaType>
 #include <QPointF>
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
@@ -18,6 +20,82 @@ inline PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBas
 // 出参是二值区域。pdUsedThreshold 只有自动阈值那一支会写——另外三支的「实际阈值」本来就不存在
 // （固定阈值是用户自己填的区间，动态/方差阈值是逐像素各不相同的阈值面），写任何数都是假读数。
 // polarity（HALCON 的 LightDark）三支自适应阈值共用；固定阈值那支由 [grayMin,grayMax] 表达亮暗，不看 polarity
+// 20260913 ZJH M6c / A-21：分段均值差。把 ROI 的外接框切成 blockRows×blockCols 个格子，
+// 每格算均值，与**它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。
+//
+// 两个选择都要写清楚，改的人容易想当然：
+//   ① **与邻域比，不与全体比**。这是本档抗照明渐变的全部关键：线性渐变在格子尺度上局部对称，
+//      邻域中位数≈本格值、差值≈0。若与全体格子的中位数比，一条 0→199 的斜坡两端与全局中位数
+//      差近 100，会被整片报成缺陷——正好毁掉这一档存在的理由。用例里有一条「纯斜坡必须检出 0 个」
+//      专照它（TestBlob.cpp「分段均值差」那条）。
+//   ② **取中位数，不取均值**。一两个脏格子会把均值拉走，中位数不会。
+//
+// ROI 是圆或旋转矩形时，外接框四角的格子与 ROI 没有交集——那些格子记 NaN、既不参与判定也不当邻居，
+// 不补零也不镜像（补出来的是假数据，会在 ROI 边缘造出一圈假缺陷）。
+// 入参 roiImg 已经 ReduceDomain 过，它的**域**就是 ROI 区域，用 GetDomain() 取即可，不必另传一个参数
+HalconCpp::HRegion blockMeanSegment(const HalconCpp::HImage& roiImg, const BlobParams& params) {
+    const HalconCpp::HRegion hoDomain = roiImg.GetDomain();
+    HalconCpp::HTuple htR1, htC1, htR2, htC2;
+    hoDomain.SmallestRectangle1(&htR1, &htC1, &htR2, &htC2);
+    // 20260913 ZJH 返回空区域必须用 gen_empty_region()。默认构造的 HRegion 是一个**未初始化**的
+    // 句柄，不是"空区域"——后面 connection / select_shape 拿到它会抛异常（本任务实测踩到）
+    HalconCpp::HRegion hoEmpty;
+    hoEmpty.GenEmptyRegion();
+    if (htR1.Length() == 0) return hoEmpty;                            // 空 ROI：没有格子可切
+    const double dTop = htR1[0].D(), dLeft = htC1[0].D();
+    const double dH = htR2[0].D() - dTop + 1.0, dW = htC2[0].D() - dLeft + 1.0;
+    const int nR = params.blockRows(), nC = params.blockCols();        // fromSet 已保证 ≥2
+    const std::size_t nCells = static_cast<std::size_t>(nR) * static_cast<std::size_t>(nC);
+    std::vector<double> vecMean(nCells, std::numeric_limits<double>::quiet_NaN());
+    std::vector<HalconCpp::HRegion> vecCell(nCells);
+    for (int i = 0; i < nR; ++i) {
+        for (int j = 0; j < nC; ++j) {
+            HalconCpp::HRegion hoCell;
+            hoCell.GenRectangle1(dTop + dH * i / nR, dLeft + dW * j / nC,
+                                 dTop + dH * (i + 1) / nR - 1.0, dLeft + dW * (j + 1) / nC - 1.0);
+            const HalconCpp::HRegion hoInter = hoCell.Intersection(hoDomain);
+            HalconCpp::HTuple htRow, htCol;
+            const HalconCpp::HTuple htArea = hoInter.AreaCenter(&htRow, &htCol);
+            if (htArea.Length() == 0 || htArea[0].D() <= 0.0) continue;   // 与 ROI 无交集：留 NaN
+            const std::size_t k = static_cast<std::size_t>(i) * static_cast<std::size_t>(nC) + j;
+            HalconCpp::HTuple htDev;
+            vecCell[k] = hoInter;
+            vecMean[k] = hoInter.Intensity(roiImg, &htDev).D();
+        }
+    }
+    const double dOff = params.blockOffset();
+    const QString strPolarity = params.polarity();
+    HalconCpp::HRegion hoOut;
+    bool bAny = false;
+    std::vector<double> vecNb;
+    vecNb.reserve(8);
+    for (int i = 0; i < nR; ++i) {
+        for (int j = 0; j < nC; ++j) {
+            const std::size_t k = static_cast<std::size_t>(i) * static_cast<std::size_t>(nC) + j;
+            if (std::isnan(vecMean[k])) continue;
+            vecNb.clear();
+            for (int di = -1; di <= 1; ++di) {
+                for (int dj = -1; dj <= 1; ++dj) {
+                    if (di == 0 && dj == 0) continue;
+                    const int ni = i + di, nj = j + dj;
+                    if (ni < 0 || ni >= nR || nj < 0 || nj >= nC) continue;   // 图边：按实有的邻居算
+                    const double d = vecMean[static_cast<std::size_t>(ni) * static_cast<std::size_t>(nC) + nj];
+                    if (!std::isnan(d)) vecNb.push_back(d);
+                }
+            }
+            if (vecNb.empty()) continue;   // 孤立格子没有参照，不判（宁可漏报也不凭空造一个基准）
+            std::nth_element(vecNb.begin(), vecNb.begin() + vecNb.size() / 2, vecNb.end());
+            const double dMedian = vecNb[vecNb.size() / 2];
+            const double dDiff = vecMean[k] - dMedian;
+            // 极性沿用斑点既有的 light / dark 两档（HALCON LightDark），不另起一套
+            const bool bHit = (strPolarity == QLatin1String("dark")) ? (dDiff < -dOff) : (dDiff > dOff);
+            if (!bHit) continue;
+            hoOut = bAny ? hoOut.Union2(vecCell[k]) : vecCell[k];
+            bAny = true;
+        }
+    }
+    return bAny ? hoOut : hoEmpty;
+}
 HalconCpp::HRegion segmentRoi(const HalconCpp::HImage& roiImg, const BlobParams& params, double* pdUsedThreshold) {
     const QString strMode = params.segMode();
     // 20260910 ZJH HString 从 QString 转：先 toUtf8() 拿 QByteArray 临时量，HString 构造时复制一份，
@@ -46,7 +124,10 @@ HalconCpp::HRegion segmentRoi(const HalconCpp::HImage& roiImg, const BlobParams&
         // 阈值 = 当地均值 + StdDevScale×当地标准差，再要求与均值的差至少 AbsThreshold——后者是平坦区域的防噪底线
         return roiImg.VarThreshold(nMask, nMask, params.varStdDev(), params.varAbsThreshold(), hoPolarity);
     }
-    // 20260910 ZJH 兜底就是老行为（fixed）：枚举表只有四个取值，走到这里必然是 fixed
+    // 20260913 ZJH M6c / A-21：分段均值差。它不产生 usedThreshold（每格各有各的邻域中位数，
+    // 没有单一阈值可报），与动态/方差两档同理
+    if (strMode == QLatin1String("block")) return blockMeanSegment(roiImg, params);
+    // 20260910 ZJH 兜底就是老行为（fixed）：枚举表只有五个取值，走到这里必然是 fixed
     return roiImg.Threshold(params.grayMin(), params.grayMax());
 }
 // 20260910 ZJH T2 P1（设计 §5.3）三条形状筛选合成**一次** select_shape(Features, "and", Min, Max)：

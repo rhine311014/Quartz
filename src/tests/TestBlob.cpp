@@ -265,7 +265,8 @@ TEST_CASE("斑点 P1: 固定/自动/动态/方差分割、开闭运算、圆度/
     // 调它没有任何反应」，比参数藏起来更容易让人怀疑软件坏了
     CHECK(showWhenOf(*pTool, "grayMin") == "segMode=fixed");
     CHECK(showWhenOf(*pTool, "grayMax") == "segMode=fixed");
-    CHECK(showWhenOf(*pTool, "polarity") == "segMode=auto,dyn,var");
+    // 20260913 ZJH M6c：分段均值差同样要分亮暗（一块比邻块亮还是暗），所以 block 也进了显示条件
+    CHECK(showWhenOf(*pTool, "polarity") == "segMode=auto,dyn,var,block");
     CHECK(showWhenOf(*pTool, "maskSize") == "segMode=dyn,var");
     CHECK(showWhenOf(*pTool, "dynOffset") == "segMode=dyn");
     CHECK(showWhenOf(*pTool, "varStdDev") == "segMode=var");
@@ -429,4 +430,133 @@ TEST_CASE("斑点 P1: 固定/自动/动态/方差分割、开闭运算、圆度/
     CHECK(oBack.value(QStringLiteral("circularityMin")).toDouble() == doctest::Approx(0.0));
     CHECK(oBack.value(QStringLiteral("anisometryMax")).toDouble() == doctest::Approx(0.0));
     CHECK(oBack.value(QStringLiteral("rectangularityMin")).toDouble() == doctest::Approx(0.0));
+}
+
+// 20260913 ZJH M6c Task 1：分段均值差（A-21 并入斑点的第一样）。
+// 用既有的 rampScene()：列向斜坡底（灰度=列号 0→199）上放三块「当地底色 +40」的 20×20 亮方。
+// 三块的绝对灰度分别落在 70–89 / 140–159 / 200–219，任何固定灰度区间都不可能只框住这三块。
+//
+// 本档的判别力自证有两条，缺一不可：
+//   · 三块全取到（说明它能检出「比邻域亮 40」的东西）；
+//   · **纯斜坡上一个都不报**（说明它确实是与邻域比、不是与全局比）。
+//     只有第一条的话，一个「与全局中位数比」的错误实现也能通过——那种实现会把斜坡两端
+//     整片报成缺陷，而那正是这一档存在的理由所反对的
+TEST_CASE("斑点: 分段均值差——三块全取到，且纯斜坡上不误报") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ResultTable table;
+    table.setImage("图像源", "image", rampScene());
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "斑点";
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+    ps.set("segMode", QStringLiteral("block"));
+    ps.set("blockRows", 20);          // 200/20 ⇒ 每格 10 px，20×20 的亮方正好覆盖 2×2 格
+    ps.set("blockCols", 20);
+    ps.set("blockOffset", 20.0);      // 亮方比邻域高 40，斜坡相邻格只差 10 ⇒ 20 分得开
+    ps.set("polarity", QStringLiteral("light"));
+    ps.set("openRadius", 0.0);
+    ps.set("areaMin", 50.0);
+    ps.set("areaMax", 1e9);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const ToolStatus stFirst = pTool->run(ctx);
+    REQUIRE_MESSAGE(stFirst == ToolStatus::Ok, ctx.strError.toStdString());
+
+    INFO("分段均值差检出 " << scalarAt0(table, "斑点.count") << " 个（三块亮方，斜坡本身不该算）");
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(3.0));
+
+    // **与邻域比、不与全局比**的判据：把亮方全部拿掉，只剩纯斜坡，必须一个都检不出。
+    // 「与全局中位数比」的实现会在这里把斜坡两端整片报出来
+    HImage pureRamp;
+    pureRamp.GenImageSurfaceFirstOrder("byte", 0.0, 1.0, 0.0, 0.0, 0.0, 200, 200);
+    table.setImage("图像源", "image", pureRamp);
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("纯斜坡检出 " << scalarAt0(table, "斑点.count") << " 个（必须为 0——这一条照的是「与邻域比」）");
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(0.0));
+
+    // 极性：换成 dark，同一张带亮方的图应当一个都检不出
+    table.setImage("图像源", "image", rampScene());
+    ps.set("polarity", QStringLiteral("dark"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(0.0));
+
+    // 20260913 ZJH 格子数越界不是「拒绝」而是**静默钳到 varMin**——ParamSet::validate 对超出
+    // [varMin, varMax] 的值一律钳到边界，不返回失败。所以 blockRows=1 会变成 2 而不是报错。
+    // 这一条断言的是**真实行为**：写这条用例时先按"应当拒绝"写，红了才发现 validate 在前面就钳掉了，
+    // 算子里那条 `< 2 就拒绝` 的判断是永远进不去的死代码，已删（BlobParams.cpp 里记了原委）
+    ps.set("polarity", QStringLiteral("light"));
+    ps.set("blockRows", 1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    {
+        QJsonObject oClamped; pTool->save(oClamped);
+        CHECK(oClamped.value("blockRows").toInt() == 2);   // 1 被钳到 varMin=2
+    }
+
+    // JSON 往返：三个新键都落盘
+    ps.set("blockRows", 20);
+    ps.set("blockOffset", 22.5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("segMode").toString() == QStringLiteral("block"));
+    CHECK(o.value("blockRows").toInt() == 20);
+    CHECK(o.value("blockCols").toInt() == 20);
+    CHECK(o.value("blockOffset").toDouble() == doctest::Approx(22.5));
+}
+
+// 20260913 ZJH M6c Task 1 补判据：**掩码尺寸决定多大的东西才算缺陷**。
+// 这条性质与直觉相反（大的反而检不出），是现场最容易踩的坑，既有用例只覆盖了 maskSize 的
+// 奇数校验与显示条件，没覆盖这个行为，补上。
+//
+// 定量推导（写在这里是因为判据里的那些数字全从它来）：背景 B、缺陷灰度 B+Δ、边长 s、掩码 m（m<s）。
+// 距缺陷边缘 d 处，掩码窗口落在缺陷外的比例约 (m/2−d)/m，参考值 ≈ B+Δ − Δ·(m/2−d)/m，
+// 于是 img−ref ≈ Δ·(m/2−d)/m。它超过 offset 的条件是 d < (m/2)·(1 − offset/Δ)。
+// 本用例 Δ=120、offset=30 ⇒ 这一圈宽约 m/4。
+//   · 掩码 121 > 边长 60：整块都满足 ⇒ 面积 ≈ 3600；
+//   · 掩码 21：只剩宽约 5 px 的一圈 ⇒ 面积 ≈ 60²−50² = 1100，不足整块的一半。
+// 注意**不是**「检不出」——高对比度下沿边那一圈仍在，count 仍是 1。判面积才照得准
+TEST_CASE("斑点: 掩码比缺陷小就只框到一圈边——大的反而检不出") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 平底 100，中间一块 60×60（行列 70–129）的亮方 220（Δ=120，面积 3600）
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 100.0);
+    HRegion sq; sq.GenRectangle1(70.0, 70.0, 129.0, 129.0);
+    img = img.PaintRegion(sq, 220.0, "fill");
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "斑点";
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+    ps.set("segMode", QStringLiteral("dyn"));
+    ps.set("polarity", QStringLiteral("light"));
+    ps.set("dynOffset", 30.0);
+    ps.set("openRadius", 0.0); ps.set("closeRadius", 0.0);
+    ps.set("areaMin", 50.0); ps.set("areaMax", 1e9);
+
+    // 掩码 121（约为缺陷的 2 倍）：整块检出
+    ps.set("maskSize", 121);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+    const double dBig = scalarAt0(table, "斑点.areaSum");
+    INFO("掩码 121：面积 " << dBig << "（整块 3600）");
+    CHECK(dBig == doctest::Approx(3600.0).epsilon(0.12));
+
+    // 掩码 21（比缺陷小得多）：只剩沿边一圈，面积掉到不足一半
+    ps.set("maskSize", 21);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+    const double dSmall = scalarAt0(table, "斑点.areaSum");
+    INFO("掩码 21：面积 " << dSmall << "（只剩一圈，应不足 " << dBig << " 的一半）");
+    CHECK(dSmall < dBig * 0.5);
+    // 仍然"检得出"一个连通域——这正是"彻底消失"这个说法不准的地方
+    CHECK(scalarAt0(table, "斑点.count") >= 1.0);
 }

@@ -57,6 +57,11 @@ public:
     double   circularityMin() const { return m_dCircularityMin; }    // select_shape circularity 下限，0=关
     double   anisometryMax() const { return m_dAnisometryMax; }      // select_shape anisometry 上限，0=关
     double   rectangularityMin() const { return m_dRectangularityMin; }   // select_shape rectangularity 下限，0=关
+    // 20260913 ZJH M6c / A-21：分段均值差（segMode=block）。把 ROI 外接框切成格子，
+    // 每格均值与**它 8 邻域格子的中位数**比，超差的格子整块标成缺陷
+    int      blockRows() const { return m_nBlockRows; }
+    int      blockCols() const { return m_nBlockCols; }
+    double   blockOffset() const { return m_dBlockOffset; }
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     ShapeRoi m_roi;
@@ -74,5 +79,8 @@ private:
     double   m_dVarStdDev = 2.0, m_dVarAbsThreshold = 15.0;
     double   m_dOpenRadius = 0.0, m_dCloseRadius = 0.0;                        // 0 = 不做形态学，老行为
     double   m_dCircularityMin = 0.0, m_dAnisometryMax = 0.0, m_dRectangularityMin = 0.0;   // 0 = 该条筛选关闭
+    // 20260913 ZJH M6c / A-21：分段均值差的三个键。缺省 16×16 格、灰度差 15
+    int      m_nBlockRows = 16, m_nBlockCols = 16;
+    double   m_dBlockOffset = 15.0;
 };
 }

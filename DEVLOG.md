@@ -2,6 +2,18 @@
 
 ## [2026-09-13]
 
+### 21:35 - M6c P1-①：斑点加「分段均值差」分割档（A-21 并入）
+- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/tests/TestBlob.cpp`, `docs/superpowers/specs/2026-09-13-quartz-m6c-defect-stain-compare-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 缺口存档 A-21 的污点检测**并进斑点**而不是另起节点（判断与理由见设计文档 §0）：斑点已有动态阈值与方差阈值两档局部方法，只缺分段均值差这一档。本次补上，`segMode` 从四档变五档。
+  **做法**：把 ROI 外接框切成 `blockRows × blockCols` 个格子，每格均值与**它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。两个选择写进了代码注释：① **与邻域比不与全体比**——线性渐变在格子尺度上局部对称、邻域中位数≈本格值，若与全体中位数比，一条 0→199 的斜坡两端会被整片报成缺陷，正好毁掉这一档存在的理由；② **取中位数不取均值**——一两个脏格子会把均值拉走。ROI 是圆或旋转矩形时外接框四角的格子与 ROI 无交集，记 NaN、既不参与判定也不当邻居，不补零不镜像（补出来的是假数据，会在 ROI 边缘造一圈假缺陷）。
+  **踩到并修正的三件事**：
+  ① **默认构造的 `HRegion` 不是合法空区域**，是未初始化句柄，后续 `connection` 拿到它当场抛异常。要 `GenEmptyRegion()`。
+  ② **`< varMin 就拒绝` 是死代码**。原本给格子数写了一条「至少 2×2 否则拒绝」的跨键校验并立了用例，用例红了才发现：`ParamSet::validate` 对越界值是**静默钳到边界**不是拒绝，`varMin=2` 已经保证了，那条判断永远进不去；JSON 路径也绕不过去（fromJson → fromSet → 同一句 validate）。删掉死代码，用例改成断言**真实行为**（blockRows=1 被钳成 2）。
+  ③ **规格里「缺陷彻底消失」说过头了**（已改，修订三）。写 maskSize 的判据、把数算出来才发现：掩码比缺陷小时，沿边宽约 `掩码/4` 的一圈仍会被检出，只有中心丢掉；「彻底消失」只在缺陷远大于掩码或对比度接近阈值时才成立。规格里的话要经得起照着做，绝对化的说法会让现场排查走偏。相应地把 `maskSize` 的提示改准，并补了一条判据：60×60 的缺陷，掩码 121 整块检出（面积 3600）、掩码 21 只剩一圈（面积不足一半），**但 count 仍是 1**。
+  用例三组新增、一组既有断言更新（`polarity` 的显示条件多了 `block`）。斑点用例 **4 passed / 0 failed（160 断言）**
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 18:40 - H1 P2 叠加层 / 十字线 / 读数 / 测距 / 视图工具条（界面线）
 - **修改文件**: `src/09界面/图像视图/{GlImageView.h,.cpp,ImagePyramid.h,.cpp,ViewToolBar.h,.cpp}`（后两个新增）, `src/09界面/运行画面/{ViewGeometry.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p2-overlay-{fit,zoom,measure}.png`（新增）
 - **修改类型**: 新增/修改

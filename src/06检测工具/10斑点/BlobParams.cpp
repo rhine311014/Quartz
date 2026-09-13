@@ -35,23 +35,34 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         // 20260910 ZJH T2 P1（设计 §5.3）新键一律追加在现有条目之后：JSON 按键名读写，顺序只影响属性表的
         // 排布，不影响老配方兼容。以下 11 个键的缺省合起来就是本任务之前的老行为——固定阈值、不做形态学、三条筛选全关
         abi::ParamSpec sm = spec("segMode", "分割方式", T::Field, "分割", P::Enum, QStringLiteral("fixed"));
-        sm.lstEnumText = {QStringLiteral("固定阈值"), QStringLiteral("自动阈值"), QStringLiteral("动态阈值"), QStringLiteral("方差阈值")};
-        sm.lstEnumValue = {QStringLiteral("fixed"), QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var")};
+        // 20260913 ZJH M6c / A-21：第五档「分段均值差」。缺口存档把它列在 A-21「新节点」下，
+        // 但斑点已经有动态阈值与方差阈值两档局部方法（09-10 的 T2 P1 加的，晚于 09-09 写的存档），
+        // 另起一个节点会有约九成重复，所以并进来当一档——设计文档 §0 记了这个判断的来龙去脉
+        sm.lstEnumText = {QStringLiteral("固定阈值"), QStringLiteral("自动阈值"), QStringLiteral("动态阈值"),
+                          QStringLiteral("方差阈值"), QStringLiteral("分段均值差")};
+        sm.lstEnumValue = {QStringLiteral("fixed"), QStringLiteral("auto"), QStringLiteral("dyn"),
+                           QStringLiteral("var"), QStringLiteral("block")};
         // 20260910 ZJH 提示里点名各档对应的 HALCON 算子，现场照着算子名就能去查文档；「照明不均」是选后两档的判据
         sm.strTip = QStringLiteral("fixed=threshold 固定灰度区间；auto=binary_threshold(max_separability) 大津法自适应；"
-                                   "dyn=mean_image+dyn_threshold 与当地均值比；var=var_threshold 与当地均值+标准差比。照明不均时用后两档");
+                                   "dyn=mean_image+dyn_threshold 与当地均值比；var=var_threshold 与当地均值+标准差比；"
+                                   "block=把 ROI 切成格子、每格与邻域格子的中位数比。照明不均时用后三档，"
+                                   "尺度一档比一档粗：dyn 看像素与邻域、var 看像素与邻域的噪声水平、block 看整块与邻块");
         v.push_back(sm);
         abi::ParamSpec pol = spec("polarity", "斑点极性", T::Field, "分割", P::Enum, QStringLiteral("light"));
         pol.lstEnumText = {QStringLiteral("亮斑"), QStringLiteral("暗斑")};
         pol.lstEnumValue = {QStringLiteral("light"), QStringLiteral("dark")};
         pol.strTip = QStringLiteral("三种自适应阈值共用的 HALCON LightDark：light 取比阈值亮的、dark 取比阈值暗的（固定阈值模式由灰度区间表达，不用它）");
         pol.strDependKey = QStringLiteral("segMode");
-        pol.lstShowWhen = {QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var")}; v.push_back(pol);
+        // 20260913 ZJH M6c：分段均值差同样要分亮暗（一块比邻块亮还是暗），显示条件加上 block
+        pol.lstShowWhen = {QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var"), QStringLiteral("block")}; v.push_back(pol);
         abi::ParamSpec ms = spec("maskSize", "掩码尺寸", T::Field, "分割", P::Int, 15); ms.varMin = 3; ms.varMax = 201; ms.strSuffix = QStringLiteral("px");
         // 20260910 ZJH 掩码要比目标斑大——HALCON 文档给 dyn_threshold 的经验值是目标尺寸的约 2 倍：
         // 掩码比斑小的话，斑的中心会被自己抬高的均值盖住，现场表现是「大斑只框到一圈边、中间空的」。
         // 这里不设 bOddOnly（那是「偶数自动加一」的静默修正），偶数由 fromSet 直接拒绝——见下面的校验注释
-        ms.strTip = QStringLiteral("mean_image / var_threshold 的掩码边长（须为奇数）：取目标斑尺寸的约 2 倍，小于斑会把大斑掏空");
+        ms.strTip = QStringLiteral("mean_image / var_threshold 的掩码边长（须为奇数）：**它决定多大的东西才算缺陷**。"
+                                   "参考图是被检图自身的模糊版，掩码比斑小的话，斑的中心会被自己抬高的均值盖住——"
+                                   "检出来的只剩沿边一圈（宽约 掩码/4）、中间是空的，斑再大或对比度再低就整个消失。"
+                                   "现场表现是「大的反而检不出」，与直觉相反。取目标斑尺寸的约 2 倍");
         // 20260910 ZJH 修复轮 1（评审 Critical）：掩码尺寸只被动态阈值的 mean_image 与方差阈值的 var_threshold 用到，
         // 固定/自动阈值那两档根本不看它。原来漏了这两行，现场切到固定阈值后面板上还挂着一个不起作用的「掩码尺寸」，
         // 调它没有任何反应——比参数藏起来更容易让人怀疑软件坏了。与 dynOffset/varStdDev 同款写法
@@ -82,6 +93,25 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         ani.strTip = QStringLiteral("select_shape 的 anisometry 上限，0=关：等效椭圆长轴/短轴，圆与正方形为 1、越细长越大；开启时须填 ≥1（填 0~1 会被拒绝）"); v.push_back(ani);
         abi::ParamSpec rec = spec("rectangularityMin", "矩形度下限", T::Field, "筛选", P::Double, 0.0); rec.varMin = 0.0; rec.varMax = 1.0;   // nDecimals 默认 2
         rec.strTip = QStringLiteral("select_shape 的 rectangularity 下限，0=关：与最小外接矩形的面积比，正矩形为 1、圆≈0.79"); v.push_back(rec);
+        // 20260913 ZJH M6c / A-21：分段均值差的三个键。把 ROI 外接框切成格子，每格均值与
+        // **它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。
+        // 与邻域比（不与全体比）是这一档抗照明渐变的关键：线性渐变在格子尺度上局部对称，
+        // 邻域中位数≈本格值、差值≈0；若与全体中位数比，一条 0→199 的斜坡两端会被整片报成缺陷，
+        // 正好毁掉这一档存在的理由。取中位数不取均值：一两个脏格子会把均值拉走，中位数不会
+        abi::ParamSpec br = spec("blockRows", "格子行数", T::Field, "分割", P::Int, 16);
+        br.varMin = 2; br.varMax = 256;
+        br.strTip = QStringLiteral("格子越细定位越准、也越容易被噪声带偏；格子必须比待检缺陷大，"
+                                   "否则缺陷会占满整个邻域、与邻域的差就没了");
+        br.strDependKey = QStringLiteral("segMode"); br.lstShowWhen = {QStringLiteral("block")}; v.push_back(br);
+        abi::ParamSpec bc = spec("blockCols", "格子列数", T::Field, "分割", P::Int, 16);
+        bc.varMin = 2; bc.varMax = 256;
+        bc.strDependKey = QStringLiteral("segMode"); bc.lstShowWhen = {QStringLiteral("block")}; v.push_back(bc);
+        abi::ParamSpec bo = spec("blockOffset", "格子灰度差", T::Field, "分割", P::Double, 15.0);
+        bo.varMin = 1.0; bo.varMax = 255.0; bo.nDecimals = 1;
+        bo.strTip = QStringLiteral("本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——"
+                                   "相邻格子之间本来就有的灰度差，要比它小");
+        bo.strDependKey = QStringLiteral("segMode"); bo.lstShowWhen = {QStringLiteral("block")}; v.push_back(bo);
+
         return v;
     }();
     return s_vecSpecs;
@@ -111,6 +141,12 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         if (pErr) *pErr = QStringLiteral("各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 1);   // 20260910 ZJH 修复轮 1（评审 Minor 2）：小数位与 ParamSpec 的 nDecimals=1 对齐，报文与面板显示一致
         return false;
     }
+    // 20260913 ZJH M6c / A-21：格子数至少 2×2（1×1 没有邻域可比，这一档会退化成「与自己比」、
+    // 恒不报缺陷）。这一条**不需要**在这里再拦：ParamSpec 的 varMin=2 已经由 validate() 保证，
+    // 而 validate() 对越界值是**静默钳到边界**、不是拒绝——本函数开头那句 validate 跑完之后，
+    // c 里的 blockRows 不可能小于 2，写一条 `< 2 就拒绝` 的判断是永远进不去的死代码。
+    // JSON 路径也绕不过去：fromJson → fromSet → 同一句 validate。
+    // （曾经写过那条判断并为它立了用例，用例红了才发现这一层——记在这里免得下次再写一遍）
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_roi.strShape = c.value(QStringLiteral("shape")).toString();
     const QVariantMap r1 = c.value(QStringLiteral("roiRect1")).toMap();
@@ -143,6 +179,9 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dCircularityMin = c.value(QStringLiteral("circularityMin")).toDouble();
     m_dAnisometryMax = dAnisometryMax;   // 20260910 ZJH 用上面校验过的局部量，不再从 c 里读第二遍
     m_dRectangularityMin = c.value(QStringLiteral("rectangularityMin")).toDouble();
+    m_nBlockRows = c.value(QStringLiteral("blockRows")).toInt();
+    m_nBlockCols = c.value(QStringLiteral("blockCols")).toInt();
+    m_dBlockOffset = c.value(QStringLiteral("blockOffset")).toDouble();
     return true;
 }
 void BlobParams::toJson(QJsonObject& o) const {
@@ -159,6 +198,9 @@ void BlobParams::toJson(QJsonObject& o) const {
     // 20260910 ZJH T2 P1 11 个新键照常落盘；反向的 fromJson 走 ParamSet::validate，
     // 老配方缺这些键时逐个填 specs() 的缺省（fixed / light / 15 / 15 / 2.0 / 15 / 0 / 0 / 0 / 0 / 0），行为与本任务之前一致
     o.insert(QStringLiteral("segMode"), m_strSegMode); o.insert(QStringLiteral("polarity"), m_strPolarity);
+    // 20260913 ZJH M6c / A-21：分段均值差三键照常落盘；老配方缺键时 validate 填 specs() 缺省
+    o.insert(QStringLiteral("blockRows"), m_nBlockRows); o.insert(QStringLiteral("blockCols"), m_nBlockCols);
+    o.insert(QStringLiteral("blockOffset"), m_dBlockOffset);
     o.insert(QStringLiteral("maskSize"), m_nMaskSize); o.insert(QStringLiteral("dynOffset"), m_dDynOffset);
     o.insert(QStringLiteral("varStdDev"), m_dVarStdDev); o.insert(QStringLiteral("varAbsThreshold"), m_dVarAbsThreshold);
     o.insert(QStringLiteral("openRadius"), m_dOpenRadius); o.insert(QStringLiteral("closeRadius"), m_dCloseRadius);
