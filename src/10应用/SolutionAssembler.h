@@ -87,6 +87,15 @@ public:
     quint64        memoryBudgetBytes() const { return m_nMemoryBudgetBytes; }
     static quint64 defaultMemoryBudgetBytes();
 
+    // 20260913 ZJH HC4-T1：帧持有者账的三个开关（HC4 设计 §2）。装配层自己不知道界面在不在跑、
+    // 出口有没有接，得由组合根告诉它。缺省值刻意是「界面在跑、两条出口都没启用」——
+    // 那正是 HC1 既有的记账口径，出货方案的池块数与判定一个都不变。
+    // 接出口的人（M3-T1 存图、界面线接显示出口）负责在 build() 之前把对应的开关打开，
+    // 否则账里少一大块，池会被出口悄悄吃干净
+    void setGuiHolders(bool bOn) { m_bGuiHolders = bOn; }
+    void setDisplayOutlet(bool bOn) { m_bDisplayOutlet = bOn; }
+    void setPersistCapacity(int nCapacity) { m_nPersistCapacity = nCapacity; }
+
     // 20260905 ZJH S2-b：相机级启停，startAll/stopAll 与监视器的重连共用；四个函数都在 m_cameraCtrlMutex 内执行整段，
     // 保证 ICamera 契约要求的「控制调用串行」在主线程与监视线程之间也成立
     bool startCamera(const QString& strCamera, QString* pErr);    // 触发序列下发 + startGrab（扇出 lambda 同 startAll）
@@ -171,6 +180,10 @@ private:
     bool                                                         m_bStarted = false;
     // 20260913 ZJH HC1-T4：装配期内存闸门的当前上限，见 setMemoryBudgetBytes/defaultMemoryBudgetBytes
     quint64                                                      m_nMemoryBudgetBytes = defaultMemoryBudgetBytes();
+    // 20260913 ZJH HC4-T1：帧持有者账的开关，见上面三个 setter。缺省 = HC1 既有的记账口径
+    bool                                                         m_bGuiHolders = true;
+    bool                                                         m_bDisplayOutlet = false;
+    int                                                          m_nPersistCapacity = 0;
     // 20260905 ZJH S2-b Task 2：相机掉线监视器。每次 startAll() 成功都在 attachSupervisor() 里新建一个
     // （WorkerHost 宿主一次性，见 CameraSupervisor 内部对 WorkerHost 的既有约定），stopAll() 先停它、再重置指针，
     // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读

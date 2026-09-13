@@ -22,6 +22,10 @@ add_library(quartz_vision STATIC
     # 只管往里扔活，工位线程一行磁盘代码都不碰。与显示出口相反：必须**持住**源帧直到写完
     ImageWriter.h
     ImageWriter.cpp
+    # 20260913 ZJH HC4-T1：帧持有者账。把池块预算从一个越改越长的表达式改成逐项列名的清单——
+    # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
+    FramePoolPlan.h
+    FramePoolPlan.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
