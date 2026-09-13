@@ -245,7 +245,7 @@ add_custom_command(TARGET quartz_tests POST_BUILD
         $<TARGET_FILE:Qt6::Test>
         $<TARGET_FILE_DIR:quartz_tests>)
 # 20260913 ZJH M4-P1：quartz_comm 链了 Qt6::Network，它的 DLL 同理要拷。
-# 漏拷的表现是测试进程启动即"找不到 Qt6Network.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
+# 漏拷的表现是测试进程启动即「找不到 Qt6Network.dll」——与 CLAUDE.md #9 记的 HttpServer 同一类坑
 add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Network>
