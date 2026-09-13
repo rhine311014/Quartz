@@ -1,5 +1,8 @@
 #include "RunWindow.h"
-#include "HalconView.h"   // 20260907 ZJH U1-c Task 3：RunWindow.h 已不再 include 它（图像区换成 StationGrid，网格只前置声明），但本文件要经 StationGrid::view() 拿到格内视图调 setNodeFilter，需要完整类型
+// 20260913 ZJH H1 P3：本文件经 StationGrid::view() 拿到的不再是 HalconView 而是窄接口 ImageViewPort
+// （背后可能是 HalconView 也可能是 GlImageView，由 AppSettings 的 view/engine 决定）。
+// 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
+#include "ImageViewPort.h"
 #include "Logger.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
@@ -373,7 +376,7 @@ abi::FramePtr RunWindow::currentFrame(const QString& strStation) const {
     // 眼睛看到的是**格子里**那一张，设置窗口该拿的就是它（所见即所得，同 EditorWindow::previewFrame 的口径）。
     // 工位不在网格里（超过 9 个被截掉、名字对不上）时 view() 返回空指针，这里给一个空 FramePtr——设置窗口
     // 收到空帧会显示「无工作图：换图…或抓当前帧」，比崩掉或凭空造一帧诚实
-    HalconView* pView = m_pGrid->view(strStation);
+    ImageViewPort* pView = m_pGrid->view(strStation);
     return pView ? pView->currentFrame() : abi::FramePtr();
 }
 
@@ -827,7 +830,7 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bT
 void RunWindow::setTileNodeFilter(const QString& strStation, const QString& strNode) {
     // 20260907 ZJH U1-c Task 3：工位不在网格里（超过 9 个被截掉的那些）时 view() 返回 nullptr，静默跳过——
     // 这个工位仍然在左栏里、右栏照常能看它的检查项表与参数，只是没有格子可画，不该因此崩掉或报错
-    if (HalconView* pView = m_pGrid->view(strStation)) pView->setNodeFilter(strNode);
+    if (ImageViewPort* pView = m_pGrid->view(strStation)) pView->setNodeFilter(strNode);
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

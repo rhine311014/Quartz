@@ -141,6 +141,11 @@ add_library(quartz_ui STATIC
     # 接线，于是它能被放在容器里换绑不同的视图（P3 九宫格每格一个视图、工具条只有一条）
     图像视图/ViewToolBar.h
     图像视图/ViewToolBar.cpp
+    # 20260913 ZJH H1 P3：工位格图像视图的窄接口 + 两个引擎的适配器 + 按设置选引擎的工厂。
+    # 接口只有运行画面真正用到的七件事；HalconView 一行未动（适配器转发，不让它去继承新接口）
+    图像视图/ImageViewPort.h
+    图像视图/ImageViewPorts.h
+    图像视图/ImageViewPorts.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /

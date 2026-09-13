@@ -7,6 +7,7 @@ QString AppSettings::s_strOrg = QStringLiteral("Quartz");
 QString AppSettings::s_strApp = QStringLiteral("Quartz");
 namespace {
 constexpr const char* kKeyAutoStart = "run/autoStart";
+constexpr const char* kKeyViewEngine = "view/engine";   // 20260913 ZJH H1 P3
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -19,6 +20,15 @@ bool AppSettings::autoStart() {
 }
 void AppSettings::setAutoStart(bool bEnabled) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyAutoStart), bEnabled);   // 同 autoStart() 的格式口径
+}
+QString AppSettings::viewEngine() {
+    // 20260913 ZJH 格式口径同 autoStart()（四参构造 + defaultFormat），理由见那里的注释。
+    // 缺键 → "halcon"：老安装与新安装都从久经验证的那条路径开始
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyViewEngine), QStringLiteral("halcon")).toString();
+}
+void AppSettings::setViewEngine(const QString& strEngine) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyViewEngine), strEngine);
 }
 void AppSettings::setSettingsScope(const QString& strOrg, const QString& strApp) {
     s_strOrg = strOrg;

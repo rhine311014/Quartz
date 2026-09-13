@@ -9,6 +9,11 @@ class AppSettings {
 public:
     static bool autoStart();                 // run/autoStart，缺省 true；值非法（非 bool 可解析）按 true
     static void setAutoStart(bool bEnabled);
+    // 20260913 ZJH H1 P3：工位格用哪个图像引擎。view/engine，取值 "halcon"（缺省）/ "gl"。
+    // **缺省仍是 halcon**：GL 视图是新路径，要让现场能一键退回久经验证的那条；认不出的值一律回落 halcon。
+    // 存字符串而不是枚举序号——序号会在将来插入新引擎时让用户已有的配置整体错位
+    static QString viewEngine();
+    static void setViewEngine(const QString& strEngine);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

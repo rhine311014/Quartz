@@ -2,6 +2,20 @@
 
 ## [2026-09-13]
 
+### 20:05 - H1 P3 GL 视图接进工位格，引擎可切换（界面线）
+- **修改文件**: `src/09界面/图像视图/{ImageViewPort.h,ImageViewPorts.h,ImageViewPorts.cpp}`（新增）, `src/09界面/图像视图/{GlImageView.h,.cpp}`, `src/09界面/运行画面/{StationTile.h,.cpp,StationGrid.h,.cpp,RunWindow.cpp}`, `src/07适配层/{AppSettings.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p3-gl-runscreen.png`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: H1 P3：GL 瓦片视图可作为**工位格**的图像引擎，由 `AppSettings` 的 `view/engine` 选（`halcon` / `gl`），**缺省仍是 halcon**，现场随时能退回久经验证的那条路径。
+  **用窄接口 + 适配器，不让 HalconView 继承新接口**：运行画面对格内视图只用到七件事（grep 数出来的：showRecord/clear/setNodeFilter/setFrozen/frozen/fitToWindow/currentFrame），`ImageViewPort` 就只有这七件。HalconView 是多轮终审过的既有类，让它继承新接口要改类头与全部实现，收益全无风险全在；改用适配器逐条转发，**HalconView 一行未动**。ROI 在图编辑/区域会话/模板检视这些只有它才有的能力一概不进接口——节点设置窗口照旧直接用它，P3 不碰。
+  **引擎构造时读一次，不做运行中热切换**：两个引擎一个是原生 HWND、一个是 GL 表面，换引擎必须重建部件，运行中切等于把整个网格拆了重搭。改设置后重启生效。存字符串不存枚举序号（序号会在将来插入新引擎时让用户已有配置整体错位）；**认不出的取值一律回落 halcon**，有用例钉住（空串/拼错/别的引擎名/带空格各一条）。
+  **showRecord 逐条对齐 HalconView 的既有裁定**：冻结/静态图期间底图与叠加**一起**冻住并整条早退；`pFrame` 为空时保留原帧（桥的在途上限会送只带计数不带像素的记录，清掉会以 10 Hz 闪黑）；**只有图幅变了才重新适配**，否则保持当前视野——实况下帧帧重置缩放等于用户没法放大看一个地方。
+  **修掉一个只在实况路径才暴露的缺陷**：`dropAllTextures` 原本只在「GL 上下文恰好当前」时才真删纹理，否则只清账本。P1/P2 走 bench 与静态图（换图少、且多从析构/paintGL 进来，上下文正好当前）所以没暴露；接进工位格后 `setFrame` 每帧被节流器调一次，那条路径上上下文**不是**当前的——每帧泄漏一批纹理而账本显示为零，表现是跑十几分钟显存吃光。修法：上下文在但不当前时自己借一次（makeCurrent/doneCurrent 成对），已经当前就不动它（析构与 aboutToBeDestroyed 是外层先 makeCurrent 的，嵌一层 doneCurrent 会提前释放外层的当前状态）。
+  **新增进程级日志** `[ImageView] 工位格图像引擎：X`：现场排查「图不对/卡」第一个要确认的就是当前哪个引擎，而界面上看不出来；远程看日志就能判断该不该让对方改回 halcon 再试。
+  **实测**：两个引擎各跑一次 12 s GUI 冒烟（`recipes/default.json` 文件夹回放），日志分别确认 `halcon` 与 `gl`，均 12 s 存活、**0 条 [ERROR]**；gl 那次 94 帧，截图 `docs/images/h1-p3-gl-runscreen.png` 显示形状匹配绿轮廓、找圆蓝圈、卡尺框、圆心十字全部正确叠加，右栏判定与六条检查项、节点耗时、底栏件号/良率/节拍齐全，与 halcon 下一致。
+  **已知限制**（写进设计 §12）：节点设置窗口不接（核心是 ROI 与模板编辑）；实况下每帧重建金字塔，640×512 回放可忽略（节拍 5 ms，与 halcon 同量级）但大图实况代价未实测，真要上需按图幅只建必要层、或接 HC2 的 ImageReducer；两引擎不能在同一顶层窗口混用（当前设计下全部工位格同取一个设置，不会混）。
+  **闸门**：零警告；全量 **494 passed / 0 failed**（14512 断言）；无头 `pass=20 result=ok`；两个引擎各一次 12 s 冒烟 0 条 [ERROR]。
+- **关联功能**: H1 渲染引擎 / 界面线
+
 ### 18:40 - H1 P2 叠加层 / 十字线 / 读数 / 测距 / 视图工具条（界面线）
 - **修改文件**: `src/09界面/图像视图/{GlImageView.h,.cpp,ImagePyramid.h,.cpp,ViewToolBar.h,.cpp}`（后两个新增）, `src/09界面/运行画面/{ViewGeometry.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p2-overlay-{fit,zoom,measure}.png`（新增）
 - **修改类型**: 新增/修改
