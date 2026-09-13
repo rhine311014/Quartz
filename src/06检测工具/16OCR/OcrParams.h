@@ -2,6 +2,7 @@
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QString>
 #include <QVector>
 namespace quartz::tools {
@@ -40,6 +41,13 @@ public:
     int     closeHeight() const { return m_nCloseHeight; }
     bool    ignoreReject() const { return m_bIgnoreReject; }
     QString expectText() const { return m_strExpectText; }
+    // 20260913 ZJH M6d / A-29
+    QString segMode() const { return m_strSegMode; }
+    int     autoMinCharHeight() const { return m_nAutoMinCharHeight; }
+    int     autoMinContrast() const { return m_nAutoMinContrast; }
+    bool    autoEliminateBorderBlobs() const { return m_bAutoEliminateBorderBlobs; }
+    QString pattern() const { return m_strPattern; }
+    const QRegularExpression& patternRe() const { return m_rePattern; }
     double  charCountMin() const { return m_dCharCountMin; }
     double  charCountMax() const { return m_dCharCountMax; }
     double  confidenceMin() const { return m_dConfidenceMin; }
@@ -54,6 +62,14 @@ private:
     int     m_nCloseWidth = 1, m_nCloseHeight = 1;
     bool    m_bIgnoreReject = true;
     QString m_strExpectText;
+    // 20260913 ZJH M6d / A-29：分割方式。**缺省仍是 manual**——老配方调好的阈值/宽高/闭运算
+    // 一个字都不能被悄悄换掉。auto 走 find_text，由 HALCON 自己找文本行
+    QString m_strSegMode = QStringLiteral("manual");
+    int     m_nAutoMinCharHeight = 16;
+    int     m_nAutoMinContrast = 0;          // 0 = 不下发，交给 find_text 的隐式默认
+    bool    m_bAutoEliminateBorderBlobs = false;
+    QString m_strPattern;
+    QRegularExpression m_rePattern;
     // 20260906 ZJH Important 2（Ruling 37）：charCountMin 成员默认同步 specs() 的新默认值 1（没识别到任何
     // 字符判 NG，与一维码/二维码一致）；Minor 6：confidenceMin 成员默认同步 0.3（HALCON 自带点阵图两种
     // 字体实测最低置信度 0.437748/0.316585，默认 0.5 现场首次配置点阵字体必撞 NG）

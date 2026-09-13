@@ -1,4 +1,6 @@
 #include "OcrTool.h"
+#include <QRegularExpression>
+#include <algorithm>
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "BaseTransform.h"
@@ -27,6 +29,10 @@ QVector<abi::FieldDesc> OcrTool::outputFields() const {
     // 现场靠它排查"识别文本比预期短"是不是拒识吃掉了字符，但它本身不该是一条 CheckItem（YAGNI）
     return {field("text", "识别文本", QMetaType::QString), field("confidence", "置信度", QMetaType::Double), field("charCount", "字符数", QMetaType::Double),
             field("rejectCount", "拒识段数", QMetaType::Double),
+            // 20260913 ZJH M6d / A-29：自动分割才有的「行」概念。manual 档下 lineCount 恒为 1
+            //（原来那条分割路径本来就是把整幅字符排成一串），lines 只有一个元素——
+            // 两档的字段形状保持一致，下游不用分情况写
+            field("lineCount", "行数", QMetaType::Double), field("lines", "逐行文本", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
@@ -44,6 +50,8 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
     // 20260905 ZJH 修复轮 1（Ruling 32）：rejectCount 与 charCount/confidence 同一套两态语义——
     // 出图（没扫）留 NaN，扫了就是真实值（含 0：没有任何段被判成拒识）
     table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("lineCount"), {dNaN});   // 20260913 ZJH M6d / A-29
+    table.setScalar(ctx.strNode, QStringLiteral("lines"), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -58,6 +66,11 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         bool bCountOk = false;   // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bConfOk = false;
         bool bTextOk = true;     // expectText 为空时不参与判定，视为通过
+        // 20260913 ZJH M6d / A-29
+        bool bPatternOk = true;  // pattern 为空时不参与判定
+        double dLineCount = dNaN;
+        QVariantList lstLines;
+        QVector<Hlong> vecLineLens;   // 自动分割时每行的字符数，用来把分类出来的整串切回逐行
         if (!bOutside) {
             // 20260905 ZJH .omc 是 MLP 分类器、.occ 是 CNN 分类器，两套算子不通用，按扩展名分派——不做成独立 engine
             // 参数：用户选字体已隐含分类器，再给一个开关只会让两者不一致时行为不可预测（brief Step 5 同一取舍）
@@ -93,6 +106,51 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             const bool bDark = (m_params.polarity() == QStringLiteral("dark"));
             const double dLo = bDark ? 0.0 : m_params.threshold();
             const double dHi = bDark ? m_params.threshold() : 255.0;
+            HalconCpp::HRegion regionChars;
+            if (m_params.segMode() == QLatin1String("auto")) {
+                // ---- 20260913 ZJH M6d / A-29：find_text 自动分割 ----
+                // 文本模型**每轮现建**，不像字体那样缓存：它的参数（最小字符高、对比度、极性）会随属性表热改，
+                // 而 create_text_model_reader 本身很便宜（分类器由下面的 OCRClassifier 入参共享，不重复读盘）。
+                // 缓存它要再维护一套「参数变没变」的标记，为这点开销不值
+                HalconCpp::HTextModel textModel;
+                textModel.CreateTextModelReader(HalconCpp::HString("auto"),
+                                                HalconCpp::HTuple(m_params.font().toStdString().c_str()));
+                textModel.SetTextModelParam(HalconCpp::HTuple("min_char_height"),
+                                            HalconCpp::HTuple(static_cast<Hlong>(m_params.autoMinCharHeight())));
+                // 极性两档复用同一个「字符极性」参数，映射到 find_text 的说法。
+                // 不另设一个「文本极性」键——同一件事两个键迟早对不上
+                textModel.SetTextModelParam(HalconCpp::HTuple("polarity"),
+                                            HalconCpp::HTuple(bDark ? "dark_on_light" : "light_on_dark"));
+                if (m_params.autoMinContrast() > 0)
+                    textModel.SetTextModelParam(HalconCpp::HTuple("min_contrast"),
+                                                HalconCpp::HTuple(static_cast<Hlong>(m_params.autoMinContrast())));
+                textModel.SetTextModelParam(HalconCpp::HTuple("eliminate_border_blobs"),
+                                            HalconCpp::HTuple(m_params.autoEliminateBorderBlobs() ? "true" : "false"));
+                const HalconCpp::HTextResult textResult = textModel.FindText(roiImg);
+                const HalconCpp::HTuple htNumLines = textResult.GetTextResult(HalconCpp::HTuple("num_lines"));
+                const Hlong nLines = htNumLines.Length() > 0 ? htNumLines[0].L() : 0;
+                dLineCount = static_cast<double>(nLines);
+                // 逐行取字符区域再**按行拼起来**，不直接用 'all_lines'：拼的顺序与 vecLineLens 一一对应，
+                // 后面才能把分类出来的整串按行切回去。'all_lines' 的顺序虽然也是行序，但行边界拿不到
+                // 20260913 ZJH **gen_empty_region 与 gen_empty_obj 不是一回事**，这里必须用后者：
+                // gen_empty_region 给的是「**一个**面积为零的区域」，CountObj() 返回 **1**；
+                // gen_empty_obj 给的才是「**零个**对象」，CountObj() 返回 0。
+                // 用错的后果：一行都没找到时 nChars=1，那个空区域被送去分类、charCount 变成 1，
+                // 「分不出字就该判 NG」的配方于是判成了 OK。用例里「最小字符高抬到 400」那条就是照它的
+                regionChars.GenEmptyObj();
+                bool bFirst = true;
+                for (Hlong i = 0; i < nLines; ++i) {
+                    HalconCpp::HTuple htSel; htSel.Append("line"); htSel.Append(i);
+                    const HalconCpp::HRegion regLine = HalconCpp::HRegion(textResult.GetTextObject(htSel));
+                    const Hlong nLineChars = regLine.CountObj();
+                    vecLineLens.push_back(nLineChars);
+                    if (nLineChars == 0) continue;
+                    // ConcatObj 把两个对象元组接成一个：空区域元组直接 concat 会多出一个空对象，所以首行直接赋值
+                    regionChars = bFirst ? regLine : HalconCpp::HRegion(regionChars.ConcatObj(regLine));
+                    bFirst = false;
+                }
+                if (bFirst) regionChars.GenEmptyObj();   // 一行都没找到：留**零个对象**（见上面对两个算子差别的注释）
+            } else {
             const HalconCpp::HRegion regionBin = roiImg.Threshold(dLo, dHi);
             HalconCpp::HTuple htFeatures; htFeatures.Append("width"); htFeatures.Append("height");
             HalconCpp::HTuple htMin; htMin.Append(m_params.charWidthMin()); htMin.Append(m_params.charHeightMin());
@@ -101,9 +159,13 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             // dot_print_01.png 的 DotPrint 字体路径 charCount=136——点阵喷码的字符由离散的点组成，Connection
             // 把每个点各自切成一个区域。ClosingRectangle1 把 closeWidth×closeHeight 的核做闭运算，
             // 先把同一字符内的点粘合成一体再 Connection，核大小暴露成参数供现场按点距调整
-            HalconCpp::HRegion regionChars = regionBin.ClosingRectangle1(static_cast<Hlong>(m_params.closeWidth()), static_cast<Hlong>(m_params.closeHeight()))
+            regionChars = regionBin.ClosingRectangle1(static_cast<Hlong>(m_params.closeWidth()), static_cast<Hlong>(m_params.closeHeight()))
                                                   .Connection().SelectShape(htFeatures, "and", htMin, htMax);
             regionChars = regionChars.SortRegion("character", "true", "row");
+            // 20260913 ZJH M6d / A-29：手动档没有「行」的概念，整幅字符就是一串——记 1 行，
+            // 让两档的字段形状一致，下游不用分情况写
+            dLineCount = 1.0;
+            }
             const Hlong nChars = regionChars.CountObj();
             // 20260905 ZJH 修复轮 1（Ruling 32）：拒识段判据——HALCON 文档 create_ocr_class_mlp.html 原文
             // "The rejection class is by convention an additional symbol chr(26)"，逐字符比较类别字符串本身是否
@@ -137,6 +199,18 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                     }
                 }
             }
+            // 20260913 ZJH M6d / A-29：把分类出来的整串按行切回去。切的是 strRaw（含拒识占位符）——
+            // 它与 regionChars 的下标严格一一对应；strKept 已经删过元素，下标对不上了
+            if (m_params.segMode() == QLatin1String("auto")) {
+                int nPos = 0;
+                for (const Hlong nLen : vecLineLens) {
+                    const int nTake = static_cast<int>(std::min<Hlong>(nLen, strRaw.length() - nPos));
+                    lstLines.push_back(nTake > 0 ? strRaw.mid(nPos, nTake) : QString());
+                    nPos += nTake > 0 ? nTake : 0;
+                }
+            } else {
+                lstLines.push_back(strRaw);
+            }
             dRejectCount = static_cast<double>(nReject);   // 两态：扫了是真实值（含 0），出图分支在外层保持 NaN
             if (m_params.ignoreReject()) {
                 dCharCount = static_cast<double>(nChars - nReject);
@@ -157,9 +231,13 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             // confidence 字段本身仍输出 NaN（不伪造成 0/1），只是不参与这条判定
             bConfOk = (dCharCount == 0.0) ? true : abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
             if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
+            // 20260913 ZJH M6d / A-29：正则已在 fromSet 里包成锚定式并编译好。
+            // 一个字都没认出来时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCharCount
+            if (!m_params.pattern().isEmpty())
+                bPatternOk = (dCharCount > 0.0) && m_params.patternRe().match(strText).hasMatch();
             // 20260905 ZJH 叠加每个字符外接框：颜色跟着「本轮整体判定」走，不按字符单独分色——
             // 通过/不通过是字符数/置信度/文本比对判定项的事，不是单个字符自己的事（与一维码/二维码同一取舍）
-            const bool bSymbolOk = bCountOk && bConfOk && bTextOk;
+            const bool bSymbolOk = bCountOk && bConfOk && bTextOk && bPatternOk;
             if (nChars > 0) {
                 HalconCpp::HTuple htR1, htC1, htR2, htC2;
                 // 20260905 ZJH HALCON 偏差（HRegion.h 确认）：SmallestRectangle1 对多对象区域一次调用即返回 N 个对象
@@ -170,11 +248,13 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 }
             }
         }
-        const bool bOk = bCountOk && bConfOk && bTextOk;
+        const bool bOk = bCountOk && bConfOk && bTextOk && bPatternOk;   // 20260913 ZJH M6d / A-29
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("confidence"), {dConfidence});
         table.setScalar(ctx.strNode, QStringLiteral("charCount"), {dCharCount});
         table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dRejectCount});
+        table.setScalar(ctx.strNode, QStringLiteral("lineCount"), {dLineCount});
+        table.setScalar(ctx.strNode, QStringLiteral("lines"), lstLines);
         QVector<abi::CheckItem> items;
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("字符数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("charCount"));
@@ -200,6 +280,14 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             // dMax=1e9 让 CheckItem::unlimited(1e9) 为真，面板对上限显示「—」
             itText.dValue = bTextOk ? 1.0 : 0.0; itText.dMin = 1.0; itText.dMax = 1e9; itText.bOk = bTextOk;
             items.push_back(itText);
+        }
+        // 20260913 ZJH M6d / A-29：只在正则非空时出这一条（与「比对文本留空就不出项」同一条口径），
+        // 追加在既有三条之后——检查项的行序在配方之间要稳定
+        if (!m_params.pattern().isEmpty()) {
+            abi::CheckItem itPat;
+            itPat.strName = QStringLiteral("字符正则"); itPat.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("text"));
+            itPat.dValue = bPatternOk ? 1.0 : 0.0; itPat.dMin = 1.0; itPat.dMax = 1e9; itPat.bOk = bPatternOk;
+            items.push_back(itPat);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

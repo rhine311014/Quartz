@@ -18,6 +18,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <algorithm>
@@ -433,4 +434,179 @@ TEST_CASE("OCR A1: 字符宽高上下限倒置要在参数层拒绝、字体族�
         REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
         CHECK(table.scalar("识别.charCount")[0].toDouble() == doctest::Approx(dBaseCount));
     }
+}
+
+// 20260913 ZJH M6d / A-29 两组用例。
+//
+// 自动分割那一组的关键判据不是「读出了字」，而是两条结构不变量：
+//   ① lines 拼起来必须**逐字等于** text（ignoreReject=false 时 text 就是全量拼接）——
+//      这一条钉住「按行切」与「分类出来的整串」下标一致。切偏一位、少切一行都会当场露。
+//   ② 手动档 lineCount 恒为 1、lines 恰好一个元素——两档的字段形状必须一致，
+//      否则下游得分情况写，换个分割方式就得改流程。
+// 再加一条参数真下发的证明：把最小字符高抬到字高之上，必须一个字都分不出来。
+TEST_CASE("OCR: M6d 自动分割——多行切分与整串一致、手动档形状不变、最小字符高真下发") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/article_label_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));
+    ps.set("polarity", QStringLiteral("dark"));
+    // 20260913 ZJH 用 ignoreReject=false：text 就是全量拼接（strRaw），与 lines 的拼接口径一致，
+    // 「lines 拼起来等于 text」这条不变量才立得住。开着 ignoreReject 时 text 已经删过字符，两者本就不该相等
+    ps.set("ignoreReject", false);
+    ps.set("charCountMin", 1.0);
+    ps.set("confidenceMin", 0.0);
+
+    // ---- 自动分割 ----
+    ps.set("segMode", QStringLiteral("auto"));
+    ps.set("autoMinCharHeight", 12);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tA;
+    tA.setImage("图像源", "image", img);
+    {
+        RunContext rc; rc.pTable = &tA;
+        ToolContext ctx(rc); ctx.strNode = "字符";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    }
+    const double dLines = tA.scalar("字符.lineCount")[0].toDouble();
+    const QVariantList lstLines = tA.scalar("字符.lines");
+    const QString strTextAuto = tA.scalar("字符.text")[0].toString();
+    INFO("自动分割：行数 " << dLines << "，字符数 " << tA.scalar("字符.charCount")[0].toDouble()
+                          << "，文本 " << strTextAuto.toStdString());
+    REQUIRE(dLines >= 2.0);                                   // 标签图至少两行
+    REQUIRE(lstLines.size() == static_cast<int>(dLines));     // lines 与 lineCount 必须对得上
+    // **结构不变量**：逐行拼起来必须逐字等于整串
+    QString strJoined;
+    for (const QVariant& v : lstLines) strJoined += v.toString();
+    CHECK(strJoined == strTextAuto);
+    CHECK(tA.scalar("字符.charCount")[0].toDouble() > 0.0);
+
+    // ---- 最小字符高抬到字高之上：必须一个字都分不出来（证明这个参数真的下发了） ----
+    ps.set("autoMinCharHeight", 400);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tH;
+    tH.setImage("图像源", "image", img);
+    {
+        RunContext rc; rc.pTable = &tH;
+        ToolContext ctx(rc); ctx.strNode = "字符";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    }
+    INFO("最小字符高 400 时：行数 " << tH.scalar("字符.lineCount")[0].toDouble()
+                                   << "，字符数 " << tH.scalar("字符.charCount")[0].toDouble());
+    CHECK(tH.scalar("字符.charCount")[0].toDouble() == doctest::Approx(0.0));
+    CHECK_FALSE(tH.scalar("字符.ok")[0].toBool());   // charCountMin=1，分不出字就该判 NG
+
+    // ---- 手动档：字段形状不变（lineCount 恒 1、lines 恰好一个元素） ----
+    ps.set("segMode", QStringLiteral("manual"));
+    ps.set("autoMinCharHeight", 12);
+    ps.set("threshold", 128.0);
+    ps.set("charCountMin", 0.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tM;
+    tM.setImage("图像源", "image", img);
+    {
+        RunContext rc; rc.pTable = &tM;
+        ToolContext ctx(rc); ctx.strNode = "字符";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    }
+    CHECK(tM.scalar("字符.lineCount")[0].toDouble() == doctest::Approx(1.0));
+    REQUIRE(tM.scalar("字符.lines").size() == 1);
+    CHECK(tM.scalar("字符.lines")[0].toString() == tM.scalar("字符.text")[0].toString());
+
+    // ---- 出图时行数与逐行文本都停在「没量到」 ----
+    ps.set("roi", QVariantMap{{"r1", 9000.0}, {"c1", 9000.0}, {"r2", 9100.0}, {"c2", 9100.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tO;
+    tO.setImage("图像源", "image", img);
+    {
+        RunContext rc; rc.pTable = &tO;
+        ToolContext ctx(rc); ctx.strNode = "字符";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    }
+    CHECK(std::isnan(tO.scalar("字符.lineCount")[0].toDouble()));
+    CHECK(tO.scalar("字符.lines").isEmpty());
+}
+
+TEST_CASE("OCR: M6d 字符正则——整串匹配、非法正则参数层就拒、留空不出检查项、JSON 往返") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/dot_print_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("font", QStringLiteral("DotPrint_0-9A-Z_Rej.omc"));
+    ps.set("closeWidth", 5); ps.set("closeHeight", 5);
+    ps.set("charCountMin", 1.0);
+    ps.set("confidenceMin", 0.0);
+    auto runWith = [&](ResultTable& tab) {
+        tab.setImage("图像源", "image", img);
+        RunContext rc; rc.pTable = &tab;
+        ToolContext ctx(rc); ctx.strNode = "字符";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    };
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable t0; runWith(t0);
+    const QString strText = t0.scalar("字符.text")[0].toString();
+    REQUIRE_FALSE(strText.isEmpty());
+    INFO("识别文本 " << strText.toStdString());
+    // 留空：不出检查项
+    for (const CheckItem& it : checkItemsFromList(t0.scalar("字符.items"))) CHECK(it.strName != QStringLiteral("字符正则"));
+
+    // 全串转义必然匹配
+    ps.set("pattern", QRegularExpression::escape(strText));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tOk; runWith(tOk);
+    CHECK(tOk.scalar("字符.ok")[0].toBool());
+    bool bHasPat = false;
+    for (const CheckItem& it : checkItemsFromList(tOk.scalar("字符.items"))) if (it.strName == QStringLiteral("字符正则")) bHasPat = true;
+    CHECK(bHasPat);
+
+    // 只写首字符：找子串会过，整串匹配必须不过
+    ps.set("pattern", QRegularExpression::escape(strText.left(1)));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tSub; runWith(tSub);
+    CHECK_FALSE(tSub.scalar("字符.ok")[0].toBool());
+
+    // 「格式对但内容不同」也要判过——这正是正则与「比对文本」的分野：
+    // 用与识别结果同长度的「任意可打印字符」模式，换型换料号也不用改这条
+    ps.set("pattern", QStringLiteral("[ -~]{%1}").arg(strText.length()));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tCls; runWith(tCls);
+    CHECK(tCls.scalar("字符.ok")[0].toBool());
+    // 长度差一位就该判不过（证明整串锚定真的生效）
+    ps.set("pattern", QStringLiteral("[ -~]{%1}").arg(strText.length() + 1));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tLen; runWith(tLen);
+    CHECK_FALSE(tLen.scalar("字符.ok")[0].toBool());
+
+    // 非法正则在参数层就拒
+    ps.set("pattern", QStringLiteral("[0-9"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("正则")));
+
+    // JSON 往返带上五个新键
+    ps.set("pattern", QStringLiteral("[A-Z0-9]+"));
+    ps.set("segMode", QStringLiteral("auto"));
+    ps.set("autoMinCharHeight", 20);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("pattern").toString() == QStringLiteral("[A-Z0-9]+"));
+    CHECK(o.value("segMode").toString() == QStringLiteral("auto"));
+    CHECK(o.value("autoMinCharHeight").toInt() == 20);
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("Ocr"));
+    REQUIRE(pOther);
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
 }

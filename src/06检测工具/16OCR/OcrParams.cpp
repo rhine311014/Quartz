@@ -1,4 +1,5 @@
 #include "OcrParams.h"
+#include <QRegularExpression>
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
@@ -31,6 +32,36 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
                              QStringLiteral("SEMI（半导体字体）"), QStringLiteral("手写数字")};
         v.push_back(font);
         // 20260905 ZJH 极性：分割阈值按哪一侧取字符。暗字亮底（如喷码常见）用 dark，亮字暗底用 bright
+        // ---- 20260913 ZJH M6d / A-29：分割方式。manual = 原来那套阈值 + 宽高筛选 + 闭运算；
+        // auto = find_text 自己找文本行。**缺省仍是 manual**，老配方调好的那几个数一个字都不能被悄悄换掉。
+        // auto 只负责**分割**，分完仍走同一条 do_ocr_multi_class_* 分类路径——两档必须产出可比的
+        // text / confidence / rejectCount，否则换个分割方式会把判定语义也悄悄换掉
+        abi::ParamSpec segMode = spec("segMode", "分割方式", T::Field, "分割", P::Enum, QStringLiteral("manual"));
+        segMode.lstEnumValue = {QStringLiteral("manual"), QStringLiteral("auto")};
+        segMode.lstEnumText = {QStringLiteral("手动（阈值 + 宽高）"), QStringLiteral("自动（找文本行）")};
+        segMode.strTip = QStringLiteral("手动：自己定阈值、字符宽高、闭运算核，**可控但要调**。"
+                                         "自动：`find_text` 按局部对比度找文本行，**多行、倾斜、背景不匀时省事得多**，"
+                                         "代价是能拧的旋钮少。字符粘连或点阵喷码这类要靠闭运算救的场景仍该用手动");
+        v.push_back(segMode);
+        abi::ParamSpec amh = spec("autoMinCharHeight", "最小字符高", T::Field, "分割", P::Int, 16);
+        amh.varMin = 1; amh.varMax = 500; amh.strSuffix = QStringLiteral("px");
+        amh.strDependKey = QStringLiteral("segMode"); amh.lstShowWhen = {QStringLiteral("auto")};
+        amh.strTip = QStringLiteral("自动分割里**最要紧的一个数**：比它矮的东西一律不当字符。"
+                                     "调大能一次滤掉大部分噪点与纹理；调小则会把污点也当字读");
+        v.push_back(amh);
+        abi::ParamSpec amc = spec("autoMinContrast", "最小对比度", T::Expert, "分割", P::Int, 0);
+        amc.varMin = 0; amc.varMax = 255;
+        amc.strDependKey = QStringLiteral("segMode"); amc.lstShowWhen = {QStringLiteral("auto")};
+        amc.strTip = QStringLiteral("字与底的最小灰度差，**0 = 不下发**，交给 find_text 自己定。"
+                                     "背景有渐变或反光时调大，能把「亮一点的底」挡在字符之外");
+        v.push_back(amc);
+        abi::ParamSpec aeb = spec("autoEliminateBorderBlobs", "剔除贴边区域", T::Expert, "分割", P::Bool, false);
+        aeb.strDependKey = QStringLiteral("segMode"); aeb.lstShowWhen = {QStringLiteral("auto")};
+        aeb.strTip = QStringLiteral("丢掉碰到 ROI 边界的区域。ROI 切在字上时它会把**半个真字符**一起丢掉，"
+                                     "所以缺省关——要开就先把 ROI 放宽一点");
+        v.push_back(aeb);
+        // 20260913 ZJH 极性两档复用：manual 走阈值方向，auto 映射成 find_text 的 dark_on_light / light_on_dark。
+        // 不另加一个「文本极性」参数——同一件事两个键，迟早对不上
         abi::ParamSpec polarity = spec("polarity", "字符极性", T::Field, "分割", P::Enum, QStringLiteral("dark"));
         polarity.lstEnumValue = {QStringLiteral("dark"), QStringLiteral("bright")};
         polarity.lstEnumText = {QStringLiteral("暗字"), QStringLiteral("亮字")};
@@ -58,6 +89,12 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         // 人类可读的期望值）永远失败，默认剔除。rejectCount 单独出到输出字段，诊断用，不加判定参数（YAGNI）
         v.push_back(spec("ignoreReject", "忽略拒识段", T::Field, "识别", P::Bool, true));
         // 20260905 ZJH Text 类型不需要 varMin/varMax：比对文本没有范围概念，非空即启用比对
+        // ---- 20260913 ZJH M6d / A-29：字符正则（与两个读码算子同一套口径） ----
+        abi::ParamSpec pattern = spec("pattern", "字符正则", T::Judge, "判定", P::Text, QString());
+        pattern.strTip = QStringLiteral("留空 = 不校验。与「比对文本」是两件事：比对文本判「是不是这一个」，"
+                                         "正则判「是不是这一类」。OCR 上它比读码更有用——**认错一个字往往仍然像个合法料号**，"
+                                         "格式约束能把「O 认成 0」这类错挡下来。**整串匹配**，不是找子串");
+        v.push_back(pattern);
         abi::ParamSpec expectText = spec("expectText", "比对文本", T::Judge, "判定", P::Text, QString());
         expectText.strTip = QStringLiteral("与剔除拒识段后的识别文本全等比对；关闭『忽略拒识段』后比对原始文本（含占位符）");
         v.push_back(expectText);
@@ -86,6 +123,18 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
 bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // 20260913 ZJH M6d / A-29：非法正则在参数层当场拒绝，并包成锚定式（理由与 BarCodeParams.cpp 同一处注释）
+    const QString strPattern = c.value(QStringLiteral("pattern")).toString();
+    QRegularExpression rePattern;
+    if (!strPattern.isEmpty()) {
+        const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
+        if (!re.isValid()) {
+            if (pErr) *pErr = QStringLiteral("字符正则不合法：%1（位置 %2）")
+                                  .arg(re.errorString()).arg(re.patternErrorOffset());
+            return false;
+        }
+        rePattern = re;
+    }
     // 20260912 ZJH A1-T3 跨键校验：字符宽/高的上下限倒置（min > max）必须在写任何成员**之前**拒绝
     //（「拒绝 = 一个字都没改」，与 CaliperParams/BlobParams/BarCodeParams 三处同一条纪律，源头是
     // ParamSet::validate 终审 I4）。为什么必须拦：这两对值直接喂给 OcrTool 里的
@@ -123,6 +172,12 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nCloseHeight = c.value(QStringLiteral("closeHeight")).toInt();
     m_bIgnoreReject = c.value(QStringLiteral("ignoreReject")).toBool();
     m_strExpectText = c.value(QStringLiteral("expectText")).toString();
+    m_strSegMode = c.value(QStringLiteral("segMode")).toString();
+    m_nAutoMinCharHeight = c.value(QStringLiteral("autoMinCharHeight")).toInt();
+    m_nAutoMinContrast = c.value(QStringLiteral("autoMinContrast")).toInt();
+    m_bAutoEliminateBorderBlobs = c.value(QStringLiteral("autoEliminateBorderBlobs")).toBool();
+    m_strPattern = strPattern;
+    m_rePattern = rePattern;
     m_dCharCountMin = c.value(QStringLiteral("charCountMin")).toDouble();
     m_dCharCountMax = c.value(QStringLiteral("charCountMax")).toDouble();
     m_dConfidenceMin = c.value(QStringLiteral("confidenceMin")).toDouble();
@@ -142,6 +197,12 @@ void OcrParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("closeHeight"), m_nCloseHeight);
     o.insert(QStringLiteral("ignoreReject"), m_bIgnoreReject);
     o.insert(QStringLiteral("expectText"), m_strExpectText);
+    // 20260913 ZJH M6d / A-29 五个新键
+    o.insert(QStringLiteral("segMode"), m_strSegMode);
+    o.insert(QStringLiteral("autoMinCharHeight"), m_nAutoMinCharHeight);
+    o.insert(QStringLiteral("autoMinContrast"), m_nAutoMinContrast);
+    o.insert(QStringLiteral("autoEliminateBorderBlobs"), m_bAutoEliminateBorderBlobs);
+    o.insert(QStringLiteral("pattern"), m_strPattern);
     o.insert(QStringLiteral("charCountMin"), m_dCharCountMin);
     o.insert(QStringLiteral("charCountMax"), m_dCharCountMax);
     o.insert(QStringLiteral("confidenceMin"), m_dConfidenceMin);
