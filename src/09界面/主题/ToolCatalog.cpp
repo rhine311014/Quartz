@@ -19,7 +19,13 @@ const QVector<ToolInfo>& catalogTable() {
         // 20260913 ZJH M2-T1：位置修正。归「定位」类——与形状匹配/拟合直线同样是「产出位置信息供别人用」
         { QStringLiteral("Fixture"),     QStringLiteral("位置修正"), ToolCategory::Locate,   false },
         { QStringLiteral("Caliper"),     QStringLiteral("卡尺"),     ToolCategory::Measure,  false },
+        // 20260913 ZJH M6b：卡尺阵列。紧挨单卡尺排——两者是「这一处是多少」与「这一条上均匀不均匀」的分工
+        { QStringLiteral("CaliperArray"),QStringLiteral("卡尺阵列"), ToolCategory::Measure,  false },
         { QStringLiteral("FindCircle"),  QStringLiteral("找圆"),     ToolCategory::Measure,  false },
+        // 20260913 ZJH M6b：找椭圆/找矩形/找顶点（A-11），紧挨找圆排——四个都是「按期望几何去量一个形状」
+        { QStringLiteral("FindEllipse"), QStringLiteral("找椭圆"),   ToolCategory::Measure,  false },
+        { QStringLiteral("FindRect"),    QStringLiteral("找矩形"),   ToolCategory::Measure,  false },
+        { QStringLiteral("FindCorner"),  QStringLiteral("找顶点"),   ToolCategory::Measure,  false },
         { QStringLiteral("Blob"),        QStringLiteral("斑点"),     ToolCategory::Measure,  false },
         { QStringLiteral("Gray"),        QStringLiteral("浓淡检测"), ToolCategory::Measure,  false },
         { QStringLiteral("GeoCalc"),     QStringLiteral("几何运算"), ToolCategory::Measure,  false },

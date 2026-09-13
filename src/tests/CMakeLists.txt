@@ -90,6 +90,13 @@ add_executable(quartz_tests
     TestSubpixelAccuracy.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
+    # 20260913 ZJH M6b：找椭圆/找矩形/找顶点（A-11）。三条核心判据各自照住一个设计选择——
+    # 椭圆的圆度比（平均直径分不开的两个零件，只有它判得出 5% 椭圆度）、
+    # 矩形的整体拟合（缺一个角边长几乎不动）、顶点的有向夹角（120° 与 60° 必须分得开，
+    # 按无向直线夹角算会把它们折成同一个数）
+    TestFindEllipse.cpp
+    TestFindRect.cpp
+    TestFindCorner.cpp
     TestBlob.cpp
     TestGray.cpp
     TestFitLine.cpp
@@ -103,6 +110,10 @@ add_executable(quartz_tests
     # 20260913 ZJH M6a：几何校正。核心判据是计划写明的「圆环展开后卡尺量宽」——展开图上量到的壁厚
     # 必须等于「真实壁厚 × 径向放大倍数」，并用改放大倍数的对照证明这条不是巧合
     TestRectify.cpp
+    # 20260913 ZJH M6b：卡尺阵列。核心判据是「同心环与偏心环的均值几乎分不开（20.00 vs 20.10）、
+    # 只有极差分得开（≈0 vs ≈10）」——那正是本节点相对单卡尺的全部价值；另有一条专照单边找位的
+    # 符号（量测方向 (−sinφ,cosφ) 的行分量取负，φ=0 时看不出来，必须用带角度的卡尺照）
+    TestCaliperArray.cpp
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp

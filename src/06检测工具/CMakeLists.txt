@@ -14,14 +14,21 @@ add_subdirectory(13几何运算)
 add_subdirectory(14一维码)
 add_subdirectory(15二维码)
 add_subdirectory(16OCR)
-# 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
-add_subdirectory(17位置修正)
 # 20260913 ZJH M4-P5：三个通信节点（O-02 通信层的算子出口）。它们只经 abi::ICommAccess 访问通信，
 # 不链 quartz_comm、也不链 Qt6::Network——算子看不见 socket，这是分层约束不是巧合
 add_subdirectory(07PLC读)
 add_subdirectory(08PLC写)
 add_subdirectory(20发送结果)
+# 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
+add_subdirectory(17位置修正)
 # 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
 add_subdirectory(21预处理)
 # 20260913 ZJH M6a：几何校正（A-02，摆正 / 圆环展开 / 裁剪缩放，均可跟随基准）
 add_subdirectory(22几何校正)
+# 20260913 ZJH M6b：找椭圆 / 找矩形 / 找顶点（A-11）。前两个与找圆同款 metrology 骨架，
+# 第三个是两边求交（有意不用灰度角点检测器，理由在 25找顶点/FindCornerParams.h 的头注）
+add_subdirectory(23找椭圆)
+add_subdirectory(24找矩形)
+add_subdirectory(25找顶点)
+# 20260913 ZJH M6b：卡尺阵列（A-15，沿线/弧均匀布 N 个卡尺，量的是「这一条上均匀不均匀」）
+add_subdirectory(26卡尺阵列)
