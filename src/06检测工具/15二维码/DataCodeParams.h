@@ -2,7 +2,9 @@
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 namespace quartz::tools {
 // 20260905 ZJH 二维码的 ROI 只有 rect1 一种形状（读码区域轴对齐；符号本身可以是斜的，find_data_code_2d 自己会找方向），
@@ -45,6 +47,14 @@ public:
     int         contrastMin() const { return m_nContrastMin; }
     QString     contrastTolerance() const { return m_strContrastTolerance; }
     QString     deformationTolerance() const { return m_strDeformationTolerance; }
+    // 20260913 ZJH M6d / A-28
+    QString     codeTypes() const { return m_strCodeTypes; }
+    const QStringList& codeTypeList() const { return m_lstCodeTypeList; }
+    QString     mirrored() const { return m_strMirrored; }
+    bool        gradeIso15415() const { return m_bGradeIso15415; }
+    double      gradeMin() const { return m_dGradeMin; }
+    QString     pattern() const { return m_strPattern; }
+    const QRegularExpression& patternRe() const { return m_rePattern; }
 private:
     QString     m_strImageFrom = QStringLiteral("图像源.image");
     DataCodeRoi m_roi;
@@ -62,5 +72,15 @@ private:
     int         m_nContrastMin = 0;                      // 最小前景/背景灰度差，0=按预设
     QString     m_strContrastTolerance = QLatin1String(kDataCodePreset);      // 局部对比度容差，preset=不下发
     QString     m_strDeformationTolerance = QLatin1String(kDataCodePreset);   // 曲面形变容差，preset=不下发
+    // 20260913 ZJH M6d / A-28。**没有 HALCON 意义上的 auto**：create_data_code_2d_model 的 SymbolType
+    // 是 const HString&（头文件确认，单值），类型在建模时定死。所谓「自动」只能是「建 N 个模型依次试」，
+    // 所以这里存的是一张清单，run() 里按清单顺序试、**第一个读到就收手**
+    QString     m_strCodeTypes;
+    QStringList m_lstCodeTypeList;
+    QString     m_strMirrored = QStringLiteral("any");
+    bool        m_bGradeIso15415 = false;
+    double      m_dGradeMin = -1e9;
+    QString     m_strPattern;
+    QRegularExpression m_rePattern;
 };
 }

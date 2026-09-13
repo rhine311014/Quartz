@@ -2,6 +2,8 @@
 #include "DataCodeParams.h"
 #include "ITool.h"
 #include <HalconCpp.h>
+#include <QStringList>
+#include <QVector>
 namespace quartz::tools {
 // 20260905 ZJH 二维码（T1 设计 §5.6，第二个追溯类算子）：HDataCode2D 句柄建一次缓存在成员里（建模型比
 // SetDataCode2dParam 贵得多，与一维码 HBarCode 同一手法）；但 create_data_code_2d_model 的符号类型是建模时定死的
@@ -27,9 +29,12 @@ public:
     void load(const QJsonObject& o) override { m_params.fromJson(o); m_bParamsSent = false; }
 private:
     DataCodeParams          m_params;
-    HalconCpp::HDataCode2D  m_model;
+    // 20260913 ZJH M6d / A-28：从「一个模型」变成「一串模型」。HALCON 的 create_data_code_2d_model
+    // 只吃**单个**符号类型（HDataCode2D.h 确认签名是 const HString&），运行时也换不了，
+    // 所以「自动判别」只能是「建 N 个模型按清单顺序试」。单选类型时 N=1，与改造前逐字等价
+    QVector<HalconCpp::HDataCode2D> m_vecModels;
+    QStringList             m_lstModelTypes;     // 与 m_vecModels 一一对应；与当前参数的清单不一致就整体重建
     bool                    m_bModelReady = false;
-    QString                 m_strModelType;      // 20260905 ZJH 建模时的类型：与当前参数不一致就得重建句柄
     // 20260912 ZJH A3-T2：整套解码参数是否已经下发到当前这个模型句柄上。原实现**每帧**调一次
     // configureModel，而它的第一步是 `default_parameters`——把模型全部参数复位到档位默认，
     // 是这一族里最贵的一个调用；后面还要跟 3 到 10 次 SetDataCode2dParam，每个都各带一层 try/catch。

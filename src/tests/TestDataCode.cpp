@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <algorithm>
@@ -403,4 +404,196 @@ TEST_CASE("二维码 P1: 提前停止/模块尺寸/符号尺寸/对比度容差/
     CHECK(o3.value(QStringLiteral("contrastMin")).toInt() == 0);
     CHECK(o3.value(QStringLiteral("contrastTolerance")).toString() == "preset");
     CHECK(o3.value(QStringLiteral("deformationTolerance")).toString() == "preset");
+}
+
+// 20260913 ZJH M6d / A-28 三组用例。
+//
+// 多类型判别那一组的判别力自证：不能只验「清单里有 QR 就读得出 QR 图」——把想验的那个排在
+// 清单**第二位**、前面放一个读不出来的类型，才真的证明「第一个没读到会继续往下试」。
+// 而且要验 codeType 输出回填的是**实际命中的那一个**，不是清单第一个。
+TEST_CASE("二维码: M6d 类型补齐——DotCode 与 GS1 DataMatrix 用示例图真的读得出来") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    struct Case { const char* szDir; const char* szFile; const char* szType; };
+    const Case cases[] = {
+        {"dotcode", "dotcode_mvtec_01.png", "DotCode"},
+        {"gs1datamatrix", "gs1datamatrix_generated_01.png", "GS1 DataMatrix"},
+    };
+    for (const Case& c : cases) {
+        const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/%1/%2")
+                                             .arg(QLatin1String(c.szDir), QLatin1String(c.szFile)));
+        REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+        HImage img; img.ReadImage(strImg.toStdString().c_str());
+        ResultTable table;
+        table.setImage("图像源", "image", img);
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        ParamSet ps;
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                                  {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+        ps.set("codeType", QString::fromLatin1(c.szType));
+        ps.set("preset", QStringLiteral("maximum_recognition"));
+        ps.set("timeoutMs", 5000);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        INFO(c.szType << " 读到 " << table.scalar("读码.count")[0].toDouble() << " 个，码文 "
+                      << table.scalar("读码.text")[0].toString().toStdString());
+        CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+        CHECK_FALSE(table.scalar("读码.text")[0].toString().isEmpty());
+        CHECK(table.scalar("读码.codeType")[0].toString() == QString::fromLatin1(c.szType));
+    }
+}
+
+TEST_CASE("二维码: M6d 多类型顺序判别——第一个读不到会往下试，codeType 回填实际命中的那个") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/qrcode/qr_generated.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("timeoutMs", 5000);
+    auto runWith = [&](ResultTable& tab) {
+        tab.setImage("图像源", "image", img);
+        RunContext rc; rc.pTable = &tab;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    };
+    // ---- 把 QR 排在**第二位**：第一位 PDF417 在这张图上读不到，必须继续往下试 ----
+    // 只把 QR 放清单里是验不出「会往下试」的——那种写法下即使实现只试第一个也能过
+    ps.set("codeTypes", QStringLiteral("PDF417, QR Code"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable t2; runWith(t2);
+    INFO("清单 PDF417,QR Code → 读到 " << t2.scalar("读码.count")[0].toDouble()
+                                        << " 个，命中类型 " << t2.scalar("读码.codeType")[0].toString().toStdString());
+    CHECK(t2.scalar("读码.count")[0].toDouble() >= 1.0);
+    // codeType 必须是**实际命中的** QR Code，不是清单第一个的 PDF417
+    CHECK(t2.scalar("读码.codeType")[0].toString() == QStringLiteral("QR Code"));
+
+    // ---- 清单里一个都读不到：count=0、判 NG、状态仍是 Ok（读不到码是产线常态不是设备故障） ----
+    ps.set("codeTypes", QStringLiteral("PDF417, Aztec Code"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t3; runWith(t3);
+    CHECK(t3.scalar("读码.count")[0].toDouble() == doctest::Approx(0.0));
+    CHECK_FALSE(t3.scalar("读码.ok")[0].toBool());
+
+    // ---- 清单里写错一个字，参数层就拒 ----
+    ps.set("codeTypes", QStringLiteral("QR Code, 不存在的类型"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("未知二维码类型")));
+
+    // ---- 清单清空后退回单选，行为与改造前一致 ----
+    ps.set("codeTypes", QString());
+    ps.set("codeType", QStringLiteral("QR Code"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t4; runWith(t4);
+    CHECK(t4.scalar("读码.count")[0].toDouble() >= 1.0);
+    CHECK(t4.scalar("读码.codeType")[0].toString() == QStringLiteral("QR Code"));
+}
+
+// 20260913 ZJH 选 ecc200_print_quality_01 而不是 ecc200_contrast_variations_01：后者本身就是
+// HALCON 给的**劣质对比度**样张，评出来总评已经是 0（等级下限），再压对比度也掉不动了——
+// 「压对比度后等级必须更低」这条判据在地板上无法成立。判别力用例要挑一张有余量的样张
+TEST_CASE("二维码: M6d ISO 15415 分级与码文正则——缺省关、等级跟着印刷质量走、镜像可定死") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_print_quality_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("preset", QStringLiteral("maximum_recognition"));
+    ps.set("timeoutMs", 5000);
+    auto runOn = [&](const HImage& im, ResultTable& tab) {
+        tab.setImage("图像源", "image", im);
+        RunContext rc; rc.pTable = &tab;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    };
+
+    // ---- 缺省关：等级 NaN、分项空、检查项里没有「质量等级」 ----
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tOff; runOn(img, tOff);
+    REQUIRE(tOff.scalar("读码.count")[0].toDouble() >= 1.0);
+    CHECK(std::isnan(tOff.scalar("读码.grade")[0].toDouble()));
+    CHECK(tOff.scalar("读码.gradeDetail").isEmpty());
+    for (const CheckItem& it : checkItemsFromList(tOff.scalar("读码.items"))) CHECK(it.strName != QStringLiteral("质量等级"));
+
+    // ---- 打开：等级落在 0–4，分项名与得分等长 ----
+    ps.set("gradeIso15415", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tOn; runOn(img, tOn);
+    const double dGradeGood = tOn.scalar("读码.grade")[0].toDouble();
+    INFO("原图等级 " << dGradeGood);
+    REQUIRE_FALSE(std::isnan(dGradeGood));
+    CHECK(dGradeGood >= 0.0);
+    CHECK(dGradeGood <= 4.0);
+    const QVariantList lstLabels = tOn.scalar("读码.gradeLabels");
+    REQUIRE(lstLabels.size() >= 2);
+    CHECK(tOn.scalar("读码.gradeDetail").size() == lstLabels.size());
+    CHECK(tOn.scalar("读码.gradeDetail")[0].toDouble() == doctest::Approx(dGradeGood));
+
+    // ---- 判别力自证：压对比度，符号对比度这一项必然掉档，总评跟着掉 ----
+    const HImage imgLow = img.ScaleImage(0.35, 90.0);
+    ResultTable tLow; runOn(imgLow, tLow);
+    INFO("原图等级 " << dGradeGood << "，压对比度后 " << tLow.scalar("读码.grade")[0].toDouble()
+                     << "（读到 " << tLow.scalar("读码.count")[0].toDouble() << " 个）");
+    REQUIRE(tLow.scalar("读码.count")[0].toDouble() >= 1.0);
+    REQUIRE_FALSE(std::isnan(tLow.scalar("读码.grade")[0].toDouble()));
+    CHECK(tLow.scalar("读码.grade")[0].toDouble() < dGradeGood);
+
+    // ---- 等级下限：挂 4.5 必判 NG ----
+    ps.set("gradeMin", 4.5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tNg; runOn(img, tNg);
+    CHECK_FALSE(tNg.scalar("读码.ok")[0].toBool());
+
+    // ---- 关回去：persistence 显式写 0，等级回到 NaN ----
+    ps.set("gradeIso15415", false); ps.set("gradeMin", -1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tBack; runOn(img, tBack);
+    CHECK(std::isnan(tBack.scalar("读码.grade")[0].toDouble()));
+
+    // ---- 码文正则 ----
+    ResultTable t0; runOn(img, t0);
+    const QString strText = t0.scalar("读码.text")[0].toString();
+    REQUIRE_FALSE(strText.isEmpty());
+    ps.set("pattern", QRegularExpression::escape(strText));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tPat; runOn(img, tPat);
+    CHECK(tPat.scalar("读码.ok")[0].toBool());
+    // 只写首字符：找子串会过，整串匹配必须不过
+    ps.set("pattern", QRegularExpression::escape(strText.left(1)));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tSub; runOn(img, tSub);
+    CHECK_FALSE(tSub.scalar("读码.ok")[0].toBool());
+    // 非法正则在参数层就拒
+    ps.set("pattern", QStringLiteral("(unclosed"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("正则")));
+
+    // ---- 镜像定死成「不镜像」，正常图仍读得出来（证明这个键真的下发了且没把好图读挂） ----
+    ps.set("pattern", QString());
+    ps.set("mirrored", QStringLiteral("no"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tMir; runOn(img, tMir);
+    CHECK(tMir.scalar("读码.count")[0].toDouble() >= 1.0);
+
+    // ---- JSON 往返带上五个新键 ----
+    ps.set("gradeIso15415", true);
+    ps.set("codeTypes", QStringLiteral("Data Matrix ECC 200"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("gradeIso15415").toBool());
+    CHECK(o.value("mirrored").toString() == QStringLiteral("no"));
+    CHECK(o.value("codeTypes").toString() == QStringLiteral("Data Matrix ECC 200"));
 }

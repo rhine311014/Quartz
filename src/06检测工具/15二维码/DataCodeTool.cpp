@@ -38,8 +38,10 @@ bool sendParam(const HalconCpp::HDataCode2D& model, const char* szParam, const H
 // 之后才是 polarity/timeout 与七个可选参数。可选参数一律「0 / preset 就不下发」：交给档位的隐式默认，
 // 这样老配方（八个键全缺 → 全落缺省）的解码行为与 Task 6 逐字节一致。
 // applyParams 与 run() 共用这一个函数，保证「试下发时验过的那套」与「真正跑的时候下发的那套」不会走岔
-bool configureModel(const HalconCpp::HDataCode2D& model, const DataCodeParams& params, QString* pErr) {
-    const QString strCodeType = params.codeType();   // 报错时点名码制，用户才知道该改参数还是改码制
+bool configureModel(const HalconCpp::HDataCode2D& model, const DataCodeParams& params,
+                    const QString& strCodeType, QString* pErr) {
+    // 20260913 ZJH M6d / A-28：类型改由调用方显式传。多类型清单下每个模型的类型各不相同，
+    // 再从 params.codeType() 取就会在报错里点错码制名——那种错误信息比没有还糟
     if (!sendParam(model, "default_parameters", HalconCpp::HTuple(params.preset().toStdString().c_str()), strCodeType, pErr)) return false;
     // 20260905 ZJH polarity 无条件下发（不是「非 any 才下发」）：default_parameters 复位后 polarity 的隐式默认
     // 按档位而不同——standard 档是 'dark_on_light'、enhanced/maximum 档才是 'any'，跳过下发会让界面上选的 "any"
@@ -60,7 +62,20 @@ bool configureModel(const HalconCpp::HDataCode2D& model, const DataCodeParams& p
         && !sendParam(model, "contrast_tolerance", HalconCpp::HTuple(params.contrastTolerance().toStdString().c_str()), strCodeType, pErr)) return false;
     if (params.deformationTolerance() != QLatin1String(kDataCodePreset)
         && !sendParam(model, "deformation_tolerance", HalconCpp::HTuple(params.deformationTolerance().toStdString().c_str()), strCodeType, pErr)) return false;
+    // 20260913 ZJH M6d / A-28：镜像只在**非缺省**时下发（HALCON 自己的缺省就是 'any'）。
+    // 与上面七个可选参数同一条纪律：不下发 = 交给档位隐式默认，老配方的解码行为逐字节不变
+    if (params.mirrored() != QLatin1String("any")
+        && !sendParam(model, "mirrored", HalconCpp::HTuple(params.mirrored().toStdString().c_str()), strCodeType, pErr)) return false;
+    // 20260913 ZJH M6d / A-28：分级的前置条件。**关掉时也要显式写 0**——理由与一维码那条一模一样：
+    // 模型句柄缓存在成员里，只在开启时写的话 persistence 会永久留在 1，现场表现是「分级关了节拍却下不来」。
+    // 必须排在 default_parameters 之后（它会把一切复位），所以放在整个下发序列的末尾最稳
+    if (!sendParam(model, "persistence", HalconCpp::HTuple(static_cast<Hlong>(params.gradeIso15415() ? 1 : 0)), strCodeType, pErr)) return false;
     return true;
+}
+// 20260913 ZJH M6d / A-28：本轮真正要建哪几个模型。多类型清单非空就按清单，否则退化成单选那一个——
+// 单选时清单长度为 1，与改造前的单模型路径逐字等价，老配方一个字不用改
+QStringList activeTypes(const DataCodeParams& params) {
+    return params.codeTypeList().isEmpty() ? QStringList{params.codeType()} : params.codeTypeList();
 }
 // 20260913 ZJH A4-T1：几何与口径搬进 00公共/ToolHelpers.h（仅轴对齐矩形一种来源）。
 // 这里只留一个别名与一层薄包装：调用点（run() 里的 placeRoi(...)）一个字不用改，
@@ -71,6 +86,10 @@ inline PlacedRoi placeRoi(const DataCodeRoi& roi, const HalconCpp::HHomMat2D& ho
 QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
     return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),
             field("codeType", "类型", QMetaType::QString), field("count", "个数", QMetaType::Double),
+            // 20260913 ZJH M6d / A-28：ISO 15415 分级。grade 是最差符号的总评；分项名 / 分项得分
+            // 让现场看得出到底是对比度、轴向不均匀还是网格不对——总分只说「不行」
+            field("grade", "质量等级", QMetaType::Double), field("grades", "全部等级", QMetaType::QVariantList, "", true),
+            field("gradeLabels", "分项名", QMetaType::QVariantList, "", true), field("gradeDetail", "分项得分", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 // 20260910 ZJH T2 P1 Task 7：解析 → 在**临时模型**上试下发 → 全通过才提交到成员。
@@ -83,21 +102,28 @@ QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
 bool DataCodeTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     DataCodeParams paramsNew;                       // 局部副本：验完才覆盖 m_params
     if (!paramsNew.fromSet(params, pErr)) return false;
-    HalconCpp::HDataCode2D modelNew;                // 局部句柄：验完才覆盖 m_model
-    try {
-        // 20260905 ZJH create_data_code_2d_model 建模时就定死符号类型，运行时 SetDataCode2dParam 换不了，
-        // 所以码制变了必须重建句柄——这里每次 applyParams 都重建一个，代价是一次点击一次，换来的是
-        // 「这套参数到底能不能用」在按下确定的当场就有答案
-        modelNew.CreateDataCode2dModel(paramsNew.codeType().toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
-    } catch (HalconCpp::HException& e) {
-        // 20260910 ZJH 建模本身失败（码制名非法等）也要转成 applyParams 失败，不能让异常冒到调用方
-        if (pErr) *pErr = QStringLiteral("建立 %1 模型失败：%2").arg(paramsNew.codeType(), QString::fromUtf8(e.ErrorMessage().Text()));
-        return false;
+    // 20260913 ZJH M6d / A-28：清单里每个类型各建一个模型、各试一遍下发。**全部通过才提交**——
+    // 「拒绝 = 成员一个字都没改」这条裁定在多模型下同样成立（局部 vector 建完才整体换过去）。
+    // 代价是点一次确定要建 N 个模型；换来的是「这套参数在这 N 个类型上到底能不能用」当场就有答案，
+    // 而不是等到产线上某一帧走到第 3 个类型才炸
+    const QStringList lstTypes = activeTypes(paramsNew);
+    QVector<HalconCpp::HDataCode2D> vecNew;
+    vecNew.reserve(lstTypes.size());
+    for (const QString& strType : lstTypes) {
+        HalconCpp::HDataCode2D modelNew;
+        try {
+            // 20260905 ZJH create_data_code_2d_model 建模时就定死符号类型，运行时 SetDataCode2dParam 换不了
+            modelNew.CreateDataCode2dModel(strType.toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
+        } catch (HalconCpp::HException& e) {
+            if (pErr) *pErr = QStringLiteral("建立 %1 模型失败：%2").arg(strType, QString::fromUtf8(e.ErrorMessage().Text()));
+            return false;
+        }
+        if (!configureModel(modelNew, paramsNew, strType, pErr)) return false;   // pErr 已点名参数与码制
+        vecNew.push_back(modelNew);
     }
-    if (!configureModel(modelNew, paramsNew, pErr)) return false;   // pErr 已由 sendParam 写成点名参数与码制的中文报错
     m_params = paramsNew;
-    m_model = modelNew;
-    m_strModelType = paramsNew.codeType();
+    m_vecModels = vecNew;
+    m_lstModelTypes = lstTypes;
     m_bModelReady = true;
     // 20260912 ZJH A3-T2：置**真**而不是假。上面那行 configureModel(modelNew, paramsNew, …) 已经把整套参数
     // 下发到了 modelNew 上，而 m_model 现在指的就是它、m_params 也正是 paramsNew —— 「当前句柄上已经是这套
@@ -118,6 +144,10 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
     // 20260905 ZJH count 的语义不是「有没有数据」而是「个数」：读不到码时真实值是 0，不是 NaN；
     // 只有 ROI 出图（根本没扫）时才是 NaN。此处先置 NaN 是「还没跑」的初值，跑完后按分支落成 0 或 NaN
     table.setScalar(ctx.strNode, QStringLiteral("count"), {dNaN});
+    // 20260913 ZJH M6d / A-28：分级四个字段一并预写。grade 用 NaN 不用 0——0 在 ISO 15415 里是
+    // 「最差等级」这个有意义的读数，拿它表示「没评级」会被读成「评了级，很烂」
+    table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
+    for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -133,17 +163,35 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         // （brief 顶部核实块已对着 get_data_code_2d_results.html 核实：结果名里没有 symbol_type）。
         // 所以此处不像一维码那样区分「扫了/没扫」两条回填路径——不管扫没扫、读没读到，codeType 输出都是参数值本身，
         // 这是正确语义而非退化：出图分支也直接回填，保持字段「本轮用的是哪个符号类型」这个含义不变
-        const QString strCodeType = m_params.codeType();
+        // 20260913 ZJH M6d / A-28：不再是常量——多类型清单下要回填**实际命中的那一个**。
+        // 出图（根本没扫）时保留这个初值，与一维码「没扫也回填参数值」的口径一致
+        QString strCodeType = m_params.codeType();
         QVariantList lstTexts;
+        // 20260913 ZJH M6d / A-28
+        double dGrade = dNaN;
+        QVariantList lstGrades, lstGradeLabels, lstGradeDetail;
+        bool bPatternOk = true;               // pattern 为空时不参与判定
+        bool bGradeOk = true;                 // 分级没打开时不参与判定
         bool bCountOk = false;                // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bTextOk = true;                  // expectText 为空时不参与判定，视为通过
         if (!bOutside) {
             // 20260905 ZJH 类型变了必须重建：create_data_code_2d_model 建模时定死类型，运行时 SetDataCode2dParam
             // 换不了（与一维码 HBarCode 的关键差异——HBarCode 的码制在 FindBarCode 调用时临时传，运行时可切）。
             // 不重建的表现是「参数改回去了但就是读不出来」：第二次调用会拿着上一次的模型类型去读现在的图
-            if (!m_bModelReady || m_strModelType != m_params.codeType()) {
-                m_model.CreateDataCode2dModel(m_params.codeType().toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
-                m_strModelType = m_params.codeType();
+            // 20260913 ZJH M6d / A-28：判据从「单个类型变了」升级成「整张清单变了」。
+            // 清单一样就复用现有这一串模型；差一个字就整体重建——按下标逐个比对再增量重建，
+            // 省下的那点时间换来的是一套「哪几个模型现在是新的」的状态，不值
+            const QStringList lstWant = activeTypes(m_params);
+            if (!m_bModelReady || m_lstModelTypes != lstWant) {
+                QVector<HalconCpp::HDataCode2D> vecNew;
+                vecNew.reserve(lstWant.size());
+                for (const QString& strType : lstWant) {
+                    HalconCpp::HDataCode2D modelNew;
+                    modelNew.CreateDataCode2dModel(strType.toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
+                    vecNew.push_back(modelNew);
+                }
+                m_vecModels = vecNew;
+                m_lstModelTypes = lstWant;
                 m_bModelReady = true;
                 m_bParamsSent = false;   // 20260912 ZJH A3-T2：新句柄上什么都没设过，这一轮必须把整套参数发一遍
             }
@@ -164,10 +212,12 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             // 省下来的是每帧一次 default_parameters（这一族里最贵的调用）加 3–10 次 SetDataCode2dParam
             QString strConfigErr;
             if (!m_bParamsSent) {
-                if (!configureModel(m_model, m_params, &strConfigErr)) {
-                    m_bModelReady = false;            // 20260910 ZJH 下发到一半失败，模型状态不明，下一轮重建
-                    ctx.strError = strConfigErr;
-                    return abi::ToolStatus::Failed;
+                for (int i = 0; i < m_vecModels.size(); ++i) {
+                    if (!configureModel(m_vecModels[i], m_params, m_lstModelTypes.value(i), &strConfigErr)) {
+                        m_bModelReady = false;        // 20260910 ZJH 下发到一半失败，模型状态不明，下一轮重建
+                        ctx.strError = strConfigErr;
+                        return abi::ToolStatus::Failed;
+                    }
                 }
                 m_bParamsSent = true;   // 20260912 ZJH A3-T2：整套发完才置位；上面失败时留假，下一轮连同句柄一起重来
             }
@@ -190,15 +240,68 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             const HalconCpp::HTuple htFindParamValue(m_params.stopAfterResultNum() > 0
                                                      ? static_cast<Hlong>(m_params.stopAfterResultNum())
                                                      : kMaxSearchSymbols);
-            const HalconCpp::HXLDCont symbols = m_model.FindDataCode2d(roiImg, htFindParamName, htFindParamValue, &htHandles, &htDecoded);
+            // 20260913 ZJH M6d / A-28：按清单顺序试，**第一个读到就收手**，不把各类型的结果并起来。
+            // 并起来会重复计数：GS1 DataMatrix 与 Data Matrix ECC 200 读的是同一个物理符号
+            // （码文还不一样——GS1 那档会按应用标识符拆开），并集里它会变成两个码，count 判定当场失真。
+            // 「第一个读到就收手」也让节拍有上界可算：命中越靠前越快，最坏是清单长度遍
+            // 20260913 ZJH **默认构造的 HXLDCont 不是「空对象」而是未初始化句柄**，后面 CountObj() 会当场抛异常。
+            // 与 M6c 斑点那次 HRegion 的坑同源（那边的解法是 GenEmptyRegion），这里用 GenEmptyObj。
+            // 一个码都没读到是产线常态，绝不能变成一次 Failed（故障色）
+            HalconCpp::HXLDCont symbols;
+            symbols.GenEmptyObj();
+            int nHitModel = -1;
+            for (int i = 0; i < m_vecModels.size(); ++i) {
+                HalconCpp::HTuple htH, htD;
+                const HalconCpp::HXLDCont sym = m_vecModels[i].FindDataCode2d(roiImg, htFindParamName, htFindParamValue, &htH, &htD);
+                if (htD.Length() > 0) { symbols = sym; htHandles = htH; htDecoded = htD; nHitModel = i; break; }
+            }
+            // 一个都没读到时，符号轮廓与句柄留空，类型回填**清单里的第一个**（现场至少知道它试的是什么）
+            if (nHitModel < 0) nHitModel = 0;
+            strCodeType = m_lstModelTypes.value(nHitModel, m_params.codeType());
             dCount = static_cast<double>(htDecoded.Length());
             for (Hlong i = 0; i < htDecoded.Length(); ++i) lstTexts.push_back(QString::fromUtf8(htDecoded[i].S().Text()));
             strText = lstTexts.isEmpty() ? QString() : lstTexts.front().toString();
             bCountOk = abi::CheckItem::inRange(dCount, m_params.countMin(), m_params.countMax());
             if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
+            // 20260913 ZJH M6d / A-28：码文正则（已在 fromSet 里包成锚定式并编译好）。
+            // 一个码都没读到时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCount
+            if (!m_params.pattern().isEmpty())
+                bPatternOk = (dCount >= 1.0) && m_params.patternRe().match(strText).hasMatch();
+            // 20260913 ZJH M6d / A-28：ISO 15415 分级。CandidateHandle 用的是 FindDataCode2d 出参给的
+            // **结果句柄**（htHandles），不是下标——与一维码 get_bar_code_result 吃候选号那套不同
+            if (m_params.gradeIso15415() && dCount >= 1.0) {
+                Hlong nWorst = -1;
+                for (Hlong i = 0; i < htHandles.Length(); ++i) {
+                    double dOne = dNaN;
+                    try {
+                        const HalconCpp::HTuple htQ = m_vecModels[nHitModel].GetDataCode2dResults(
+                            HalconCpp::HTuple(htHandles[i]), HalconCpp::HTuple("quality_isoiec15415"));
+                        if (htQ.Length() > 0) dOne = htQ[0].D();   // 第一元恒为总评
+                    } catch (HalconCpp::HException&) {
+                        // 评不了级（类型不支持、或这一个符号没进 persistence 缓存）**不让整个节点失败**：
+                        // 读码本身成功了，失败的只是一项辅助评估。等级留 NaN，挂了下限自然判 NG
+                        dOne = dNaN;
+                    }
+                    lstGrades.push_back(dOne);
+                    if (!std::isnan(dOne) && (std::isnan(dGrade) || dOne < dGrade)) { dGrade = dOne; nWorst = i; }
+                }
+                if (nWorst >= 0) {
+                    try {
+                        const HalconCpp::HTuple htLabels = m_vecModels[nHitModel].GetDataCode2dResults(
+                            HalconCpp::HTuple(htHandles[nWorst]), HalconCpp::HTuple("quality_isoiec15415_labels"));
+                        const HalconCpp::HTuple htVals = m_vecModels[nHitModel].GetDataCode2dResults(
+                            HalconCpp::HTuple(htHandles[nWorst]), HalconCpp::HTuple("quality_isoiec15415"));
+                        for (Hlong i = 0; i < htLabels.Length(); ++i) lstGradeLabels.push_back(QString::fromUtf8(htLabels[i].S().Text()));
+                        for (Hlong i = 0; i < htVals.Length(); ++i) lstGradeDetail.push_back(htVals[i].D());
+                    } catch (HalconCpp::HException&) { }
+                }
+                bGradeOk = abi::CheckItem::inRange(dGrade, m_params.gradeMin(), 1e9);
+            } else if (m_params.gradeIso15415()) {
+                bGradeOk = false;   // 开了分级却一个码都没读到：等级是 NaN，这一条不该判过
+            }
             // 20260905 ZJH 叠加每个解码符号的轮廓：颜色跟着「本轮整体判定」走，不按符号单独分色——
             // 通过/不通过是 count/码文比对判定项的事，不是单个符号自己的事（与一维码同一取舍）
-            const bool bSymbolOk = bCountOk && bTextOk;
+            const bool bSymbolOk = bCountOk && bTextOk && bPatternOk && bGradeOk;
             const Hlong nSymbols = symbols.CountObj();
             for (Hlong i = 0; i < nSymbols; ++i) {
                 // 20260905 ZJH HALCON 偏差（HXLDCont.h 确认，与 BlobTool/BarCodeTool 同款）：SelectObj 的单对象重载是
@@ -220,7 +323,11 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 if (contour.pts.size() >= 2) ov.push_back(contour);
             }
         }
-        const bool bOk = bCountOk && bTextOk;
+        const bool bOk = bCountOk && bTextOk && bPatternOk && bGradeOk;
+        table.setScalar(ctx.strNode, QStringLiteral("grade"), {dGrade});
+        table.setScalar(ctx.strNode, QStringLiteral("grades"), lstGrades);
+        table.setScalar(ctx.strNode, QStringLiteral("gradeLabels"), lstGradeLabels);
+        table.setScalar(ctx.strNode, QStringLiteral("gradeDetail"), lstGradeDetail);
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("texts"), lstTexts);
         table.setScalar(ctx.strNode, QStringLiteral("codeType"), {strCodeType});
@@ -239,6 +346,20 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             // 不可读。dMax=1e9 让 CheckItem::unlimited(1e9) 为真，面板对上限显示「—」，整行读作「码文比对 1.000 ≥1 ✓」
             itText.dValue = bTextOk ? 1.0 : 0.0; itText.dMin = 1.0; itText.dMax = 1e9; itText.bOk = bTextOk;
             items.push_back(itText);
+        }
+        // 20260913 ZJH M6d / A-28：两条都只在开启时出现（与「比对文本留空就不出项」同一条口径），
+        // 且追加在既有两条之后——检查项的行序在配方之间要稳定
+        if (!m_params.pattern().isEmpty()) {
+            abi::CheckItem itPat;
+            itPat.strName = QStringLiteral("码文正则"); itPat.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("text"));
+            itPat.dValue = bPatternOk ? 1.0 : 0.0; itPat.dMin = 1.0; itPat.dMax = 1e9; itPat.bOk = bPatternOk;
+            items.push_back(itPat);
+        }
+        if (m_params.gradeIso15415()) {
+            abi::CheckItem itGrade;
+            itGrade.strName = QStringLiteral("质量等级"); itGrade.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("grade"));
+            itGrade.dValue = dGrade; itGrade.dMin = m_params.gradeMin(); itGrade.dMax = 1e9; itGrade.bOk = bGradeOk;
+            items.push_back(itGrade);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

@@ -13,12 +13,19 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
         // 20260905 ZJH 符号类型枚举：create_data_code_2d_model.html 核实的合法 SymbolType 取值（brief 给定的 5 种），
         // 没有 "auto"——类型在建模时就定死，运行时不能像一维码那样临时切换判别
         abi::ParamSpec codeType = spec("codeType", "类型", T::Field, "解码", P::Enum, QStringLiteral("Data Matrix ECC 200"));
+        // 20260913 ZJH M6d / A-28：类型补齐到 HALCON 26.05 全量 10 种（create_data_code_2d_model.html
+        // 的 List of values 逐字抄）。补上 DotCode 与四种 GS1 变体——DotCode 是烟包 / 饮料行业的主力，
+        // GS1 变体在解码时会按 GS1 规则拆应用标识符，与裸 DataMatrix 读出来的**码文不一样**
         codeType.lstEnumValue = {QStringLiteral("Data Matrix ECC 200"), QStringLiteral("QR Code"), QStringLiteral("Micro QR Code"),
-                                  QStringLiteral("PDF417"), QStringLiteral("Aztec Code")};
+                                  QStringLiteral("PDF417"), QStringLiteral("Aztec Code"), QStringLiteral("DotCode"),
+                                  QStringLiteral("GS1 DataMatrix"), QStringLiteral("GS1 QR Code"),
+                                  QStringLiteral("GS1 Aztec Code"), QStringLiteral("GS1 DotCode")};
         // 20260905 ZJH lstEnumText 是 QStringList、lstEnumValue 是 QVariantList，类型不同不能直接赋值；
         // 行业惯用英文名，不强行翻译（与一维码码制同一取舍），文本与取值逐一同名
         codeType.lstEnumText = {QStringLiteral("Data Matrix ECC 200"), QStringLiteral("QR Code"), QStringLiteral("Micro QR Code"),
-                                 QStringLiteral("PDF417"), QStringLiteral("Aztec Code")};
+                                 QStringLiteral("PDF417"), QStringLiteral("Aztec Code"), QStringLiteral("DotCode"),
+                                 QStringLiteral("GS1 DataMatrix"), QStringLiteral("GS1 QR Code"),
+                                 QStringLiteral("GS1 Aztec Code"), QStringLiteral("GS1 DotCode")};
         v.push_back(codeType);
         // 20260905 ZJH 识别档位：set_data_code_2d_param.html 'default_parameters' 核实的三档取值，速度换识别率，
         // 默认给最快的 standard——现场读不出来再往上调，反过来（默认 maximum）会让节拍在没人察觉的情况下变慢
@@ -37,11 +44,43 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
         abi::ParamSpec timeout = spec("timeoutMs", "解码超时", T::Field, "解码", P::Int, 200); timeout.varMin = 1; timeout.varMax = 5000; timeout.strSuffix = QStringLiteral("ms"); v.push_back(timeout);
         // 20260905 ZJH Text 类型不需要 varMin/varMax：比对文本没有范围概念，非空即启用比对
         v.push_back(spec("expectText", "比对文本", T::Judge, "判定", P::Text, QString()));
+        // ---- 20260913 ZJH M6d / A-28：多类型顺序判别 ----
+        abi::ParamSpec codeTypes = spec("codeTypes", "多类型清单", T::Field, "解码", P::Text, QString());
+        codeTypes.strTip = QStringLiteral("逗号分隔，取值须在「类型」枚举内；非空时覆盖单选的「类型」。"
+                                           "**HALCON 没有二维码的自动判别**——建模时类型就定死了，所以这里是"
+                                           "「建 N 个模型按清单顺序试，第一个读到就收手」，N 种类型最坏要解 N 遍，节拍按最坏算。"
+                                           "**顺序有讲究**：GS1 DataMatrix 与 Data Matrix ECC 200 会读出同一个物理符号"
+                                           "（码文不同——GS1 那档会拆应用标识符），把想要的那一档排前面");
+        v.push_back(codeTypes);
+        // ---- 镜像 ----
+        abi::ParamSpec mirrored = spec("mirrored", "镜像", T::Field, "解码", P::Enum, QStringLiteral("any"));
+        mirrored.lstEnumValue = {QStringLiteral("any"), QStringLiteral("no"), QStringLiteral("yes")};
+        mirrored.lstEnumText = {QStringLiteral("不限"), QStringLiteral("不镜像"), QStringLiteral("镜像")};
+        mirrored.strTip = QStringLiteral("符号是否可能左右翻转（透明件背面拍、反射镜成像时会遇到）。"
+                                          "HALCON 缺省就是「不限」，**定死成「不镜像」能少试一半姿态、快一点**，"
+                                          "也少一分把噪声误读成镜像符号的机会");
+        v.push_back(mirrored);
+        // ---- 20260913 ZJH M6d / A-28：ISO 15415 质量分级，缺省关（与一维码同一条口径） ----
+        abi::ParamSpec grade = spec("gradeIso15415", "ISO 15415 分级", T::Field, "质量分级", P::Bool, false);
+        grade.strTip = QStringLiteral("按 ISO/IEC 15415 评印刷质量，出 0–4 分（4 最好）。"
+                                       "**缺省关**：与一维码一样要先开 HALCON 的 persistence 模式存解码中间结果，有实打实的开销。"
+                                       "Data Matrix 还会额外出 SEMI T10 分项（半导体行业的直接标刻规范），"
+                                       "评不了级时等级读数是 NaN，挂了下限就判 NG");
+        v.push_back(grade);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         // 20260905 ZJH countMax 默认 1e9，varMax 必须同为 1e9（Task 3 踩过的哨兵钳制坑：默认值必须落在 [varMin,varMax] 内，
         // 否则 FlowEngine 两级 validate() 会把哨兵钳掉，与一维码同一纪律）
         abi::ParamSpec cmin = spec("countMin", "个数下限", T::Judge, "判定", P::Double, 1.0); cmin.varMin = -1e9; cmin.varMax = 1e9; v.push_back(cmin);
         abi::ParamSpec cmax = spec("countMax", "个数上限", T::Judge, "判定", P::Double, 1e9); cmax.varMin = -1e9; cmax.varMax = 1e9; v.push_back(cmax);
+        // ---- 20260913 ZJH M6d / A-28：码文正则与等级下限（与一维码 A-27 同一套口径） ----
+        abi::ParamSpec pattern = spec("pattern", "码文正则", T::Judge, "判定", P::Text, QString());
+        pattern.strTip = QStringLiteral("留空 = 不校验。与「比对文本」是两件事：比对文本判「是不是这一个」，"
+                                         "正则判「是不是这一类」——换型时料号会变而格式不变。**整串匹配**，不是找子串");
+        v.push_back(pattern);
+        abi::ParamSpec gmin = spec("gradeMin", "质量等级下限", T::Judge, "判定", P::Double, -1e9);
+        gmin.varMin = -1e9; gmin.varMax = 1e9; gmin.nDecimals = 1;
+        gmin.strTip = QStringLiteral("ISO 15415 总评的下限（0–4）。多个码时取**最差**的那个。分级没打开时这一条不出现");
+        v.push_back(gmin);
         // 20260910 ZJH T2 P1 Task 7 八个新键一律追加在现有条目之后（JSON 按键名读写，顺序只影响属性表的排布，
         // 不影响老配方兼容）。适用码制全部按本机 26.05 文档 set_data_code_2d_param.html 的分组标题抄写，
         // 并已用探针逐一实测确认（不支持的组合 HALCON 抛 #8831 Unknown parameter name / #8834 Invalid symbol size）
@@ -95,6 +134,38 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
 bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    // ---- 20260913 ZJH M6d / A-28：两条跨键 / 文本合法性校验，一律在写成员**之前**（拒绝 = 一个字都没改） ----
+    // 多类型清单逐项核对：Text 类型 validate 完全不管内容，清单里写错一个字只会在 run() 里变成
+    // 一次莫名的建模失败。与一维码的 codeTypes 校验同一手法（那边是同一条裁定的第一次落地）
+    const QString strCodeTypesRaw = c.value(QStringLiteral("codeTypes")).toString();
+    QStringList lstCodeTypeList;
+    if (!strCodeTypesRaw.trimmed().isEmpty()) {
+        QVariantList lstEnumValues;
+        for (const abi::ParamSpec& sp : specs()) { if (sp.strKey == QStringLiteral("codeType")) { lstEnumValues = sp.lstEnumValue; break; } }
+        const QStringList lstRaw = strCodeTypesRaw.split(QLatin1Char(','));
+        for (const QString& strItem : lstRaw) {
+            const QString strTrim = strItem.trimmed();
+            if (strTrim.isEmpty()) continue;
+            if (!lstEnumValues.contains(strTrim)) {
+                if (pErr) *pErr = QStringLiteral("未知二维码类型：%1").arg(strTrim);
+                return false;
+            }
+            lstCodeTypeList.push_back(strTrim);
+        }
+    }
+    // 非法正则当场拒绝；用 anchoredPattern 包成整串匹配（理由与 BarCodeParams.cpp 同一处注释一致：
+    // PCRE 是 leftmost-first，靠「长度等于串长」判整串会在 `A|AB` 这类模式上错判）
+    const QString strPattern = c.value(QStringLiteral("pattern")).toString();
+    QRegularExpression rePattern;
+    if (!strPattern.isEmpty()) {
+        const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
+        if (!re.isValid()) {
+            if (pErr) *pErr = QStringLiteral("码文正则不合法：%1（位置 %2）")
+                                  .arg(re.errorString()).arg(re.patternErrorOffset());
+            return false;
+        }
+        rePattern = re;
+    }
     // 20260910 ZJH T2 P1 Task 7：跨键校验必须在写成员**之前**做（与 BarCodeParams::fromSet 的
     // element_size_max<min、CaliperParams::fromSet 的 sigma≤0.5×len1 同一条纪律）：「拒绝」要等于「一个字都没改」，
     // 否则参数停在「一半新值一半旧值」的半成品状态，比整体保留旧值更糟——旧值至少自洽，还能继续正常跑。
@@ -132,6 +203,13 @@ bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nContrastMin = c.value(QStringLiteral("contrastMin")).toInt();
     m_strContrastTolerance = c.value(QStringLiteral("contrastTolerance")).toString();
     m_strDeformationTolerance = c.value(QStringLiteral("deformationTolerance")).toString();
+    m_strCodeTypes = strCodeTypesRaw;
+    m_lstCodeTypeList = lstCodeTypeList;
+    m_strMirrored = c.value(QStringLiteral("mirrored")).toString();
+    m_bGradeIso15415 = c.value(QStringLiteral("gradeIso15415")).toBool();
+    m_dGradeMin = c.value(QStringLiteral("gradeMin")).toDouble();
+    m_strPattern = strPattern;
+    m_rePattern = rePattern;
     return true;
 }
 void DataCodeParams::toJson(QJsonObject& o) const {
@@ -154,6 +232,12 @@ void DataCodeParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("contrastMin"), m_nContrastMin);
     o.insert(QStringLiteral("contrastTolerance"), m_strContrastTolerance);
     o.insert(QStringLiteral("deformationTolerance"), m_strDeformationTolerance);
+    // 20260913 ZJH M6d / A-28 五个新键
+    o.insert(QStringLiteral("codeTypes"), m_strCodeTypes);
+    o.insert(QStringLiteral("mirrored"), m_strMirrored);
+    o.insert(QStringLiteral("gradeIso15415"), m_bGradeIso15415);
+    o.insert(QStringLiteral("gradeMin"), m_dGradeMin);
+    o.insert(QStringLiteral("pattern"), m_strPattern);
 }
 void DataCodeParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

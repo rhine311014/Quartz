@@ -2,6 +2,21 @@
 
 ## [2026-09-13]
 
+### 01:40 - M6d P2：二维码补齐（A-28）——类型全量 + 多类型顺序判别 + ISO 15415 分级 + 镜像 + 正则
+- **修改文件**: `src/06检测工具/15二维码/{DataCodeParams.h,.cpp,DataCodeTool.h,.cpp}`, `src/tests/TestDataCode.cpp`
+- **修改类型**: 新增/重构
+- **修改内容**: 缺口存档 A-28。
+  **① 类型补齐** 5 → **10 种**（补 DotCode 与四种 GS1 变体）。GS1 变体不是换个名字：解码时按 GS1 规则拆应用标识符，**读出来的码文与裸 DataMatrix 不一样**。
+  **② 多类型顺序判别**。`create_data_code_2d_model` 的 `SymbolType` 是 `const HString&`（头文件确认，**单值**），类型在建模时定死、运行时换不了——所以 HALCON 层面根本没有二维码的 auto。本节点的「自动」只能是**建 N 个模型按清单顺序试**，于是把 `m_model` / `m_strModelType` 换成 `m_vecModels` / `m_lstModelTypes`。单选时 N=1，与改造前逐字等价。
+  **第一个读到就收手，不并结果**：并起来会重复计数——GS1 DataMatrix 与 Data Matrix ECC 200 读的是**同一个物理符号**，并集里它会变成两个码，`count` 判定当场失真。这也让节拍有上界可算（最坏是清单长度遍）。`codeType` 输出回填**实际命中的那一个**。
+  用例的判别力自证：把 QR 排在清单**第二位**、前面放一个在这张图上读不到的 PDF417——只把 QR 放清单里是验不出「会往下试」的，那种写法下即使实现只试第一个也能过。
+  **③ ISO 15415 分级**（缺省关，与一维码同一套 persistence 口径与「关掉时必须显式写 0」的理由）。`get_data_code_2d_results` 的 CandidateHandle 吃的是 `FindDataCode2d` 出参给的**结果句柄**，不是下标——与一维码 `get_bar_code_result` 吃候选号那套不同。
+  **④ 镜像** `mirrored`（HALCON 缺省就是 any；定死成 no 能少试一半姿态）与 **⑤ 码文正则**（与 A-27 同一实现）。
+  **踩到并修正的一件事**：一个码都没读到时 `run()` 返回 Failed。根因是 `HalconCpp::HXLDCont symbols;` **默认构造的不是「空对象」而是未初始化句柄**，后面 `CountObj()` 当场抛异常——与 M6c 斑点那次 `HRegion` 的坑同源（那边解法是 `GenEmptyRegion`，这里是 `GenEmptyObj`）。改造前这个变量总是由 `FindDataCode2d` 赋值，所以从没暴露过；改成「循环里命中才赋值」之后，没命中的那条路径就露出来了。读不到码是产线常态，绝不能变成故障色。
+  **用例选图上的一个教训**：判别力用例最初选了 `ecc200_contrast_variations_01.png`，它本身就是 HALCON 给的**劣质对比度**样张，评出来总评已经是 0（等级下限），再压对比度也掉不动——判据在地板上无法成立。改用 `ecc200_print_quality_01.png`。
+  本文件 5 例 217 断言，零警告
+- **关联功能**: M6d 读码与 OCR 补齐 / 算法线
+
 ### 00:55 - M6d P1：一维码补齐（A-27）——码制全量 + ISO 15416 分级 + 码文正则
 - **修改文件**: `src/06检测工具/14一维码/{BarCodeParams.h,.cpp,BarCodeTool.cpp}`, `src/tests/TestBarCode.cpp`
 - **修改类型**: 新增
