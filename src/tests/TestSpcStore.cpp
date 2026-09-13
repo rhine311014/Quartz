@@ -131,6 +131,37 @@ TEST_CASE("SpcStore: NaN 不进缓冲但计无效点；规格一变即重置；�
     CHECK(pFull->vecPoints.last().nPartNo == 299);
 }
 
+TEST_CASE("SpcStore: nTotalAppended 单调递增不受环形裁剪影响，规格一变即归零") {
+    // 20260913 ZJH H2 Critical 修复的回归用例：SpcPanel 的标红增量扫描改用这个全局序号做稳定键，
+    // 根因是 nPartNo 真相机恒为 0（见 src/03相机/ICamera.h:19、PluginCamera.cpp:503），
+    // 下标又会随环形淘汰漂移——这条用例钉住 nTotalAppended 的两条关键性质
+    SpcStore store(50, 100);   // 20260913 ZJH 容量 100，便于验证环形淘汰不影响这个计数
+    for (int i = 0; i < 150; ++i) {
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.0, 11.0,
+                                  static_cast<quint64>(i + 1)));
+    }
+    const SpcSeries* pSeries = store.series(kKey);
+    REQUIRE(pSeries != nullptr);
+    // 20260913 ZJH 缓冲被环形裁剪封顶在 100，但历来追加过 150 个点——两者必须分得开，
+    // 否则下标 i 无法换算出"这个点在真实历史里排第几"
+    CHECK(pSeries->vecPoints.size() == 100);
+    CHECK(pSeries->nTotalAppended == 150);
+
+    // 20260913 ZJH NaN 不进缓冲，也不该计入 nTotalAppended——它统计的是"成功追加的点"，
+    // 不是"收到的记录数"
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem,
+                              std::numeric_limits<double>::quiet_NaN(), 9.0, 11.0, 151));
+    CHECK(pSeries->nTotalAppended == 150);
+
+    // 20260913 ZJH 规格限一变，序列被清空重置（设计 D-6），nTotalAppended 要跟 vecPoints 一起归零——
+    // 不归零的话，SpcPanel 会把旧序列的全局序号当成新序列的用，下标换算越界或标错点
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.5, 10.5, 152));
+    const SpcSeries* pReset = store.series(kKey);
+    REQUIRE(pReset != nullptr);
+    CHECK(pReset->vecPoints.size() == 1);
+    CHECK(pReset->nTotalAppended == 1);
+}
+
 TEST_CASE("SpcStore: 同名检查项分节点各走各的，pDisplay 为空整条跳过") {
     SpcStore store(50, 2000);
     // 20260913 ZJH 「直径」在找圆与找椭圆上各有一个，绝不能混进同一张图（设计 D-8）

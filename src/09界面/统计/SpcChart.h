@@ -19,7 +19,9 @@ public:
     // 不要求调用方准备两套数据——两张图本来就来自同一条序列，分两套容易对不齐
     void setData(const QVector<SpcPoint>& vecPoints, const SpcLimits& limits, bool bMovingRange);
     void setSpec(double dLsl, double dUsl);                    // 规格限，画成虚线；哨兵 ±1e9 不画
-    void setViolationPoints(const QSet<quint64>& setPartNos);  // 这些件号的点标红
+    // 20260913 ZJH 要标红的点，按**在 setData 所给序列里的下标**指定，不用件号——
+    // 件号只有文件夹回放才有递增值，真相机恒为 0（ICamera.h:19），拿它当键会让所有点撞成同一个
+    void setViolationPoints(const QSet<int>& setIndices);
     QSize sizeHint() const override { return QSize(320, 140); }
 
 protected:
@@ -31,7 +33,7 @@ private:
     bool      m_bMovingRange = false;
     double    m_dLsl = -1e9;
     double    m_dUsl = 1e9;
-    QSet<quint64> m_setViolations;
+    QSet<int> m_setViolations;
 };
 
 }

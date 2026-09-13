@@ -41,6 +41,12 @@ struct SpcSeries {
     SpcLimits limits;                     // 基线冻结后的限线
     bool      bFrozen = false;
     int       nInvalid = 0;               // NaN 点计数（不进缓冲，但要让人知道有多少件没量到）
+
+    // 20260913 ZJH 本序列**历来**追加过的点总数（不是当前缓冲里的个数）。环形缓冲会丢最旧的点，
+    // 下标随之漂移，而件号 nPartNo 只有文件夹回放才有递增值（真相机恒为 0，见 ICamera.h:19），
+    // 两者都不能当稳定标识。用这个单调计数：缓冲里下标 i 的点，其全局序号 = nTotalAppended - vecPoints.size() + i，
+    // 永远唯一、永远单调、与取图来源无关。序列被重置（规格限变化）时归零
+    quint64 nTotalAppended = 0;
 };
 
 class SpcStore : public QObject {

@@ -96,49 +96,68 @@ void SpcPanel::refresh() {
     vecVals.reserve(pS->vecPoints.size());
     for (const SpcPoint& p : pS->vecPoints) vecVals.push_back(p.dValue);
 
-    // 20260913 ZJH 修复项 3-2：标红集合增量维护（见头文件成员注释的三条清缓存判据）。
-    // 先判"这一 tick 要不要整段重扫"，再用同一个布尔结果决定扫描起点与是否要更新三个快照
+    // 20260913 ZJH Critical 修复：标红集合增量维护改用「全局序号」判断扫描范围，不再用 nPartNo——
+    // 见头文件成员注释：nPartNo 真相机恒为 0，按件号回溯的旧写法在真机上会让标红永久停摆。
+    // nTotalAppended 是"本序列历来追加过多少个点"的单调计数，缓冲里下标 i 的点对应的全局序号
+    // 是 nBase + i（nBase = 下标 0 那个点的全局序号），与取图来源无关、永远唯一
+    const quint64 nTotal = pS->nTotalAppended;
+    const int nSize = static_cast<int>(pS->vecPoints.size());
+    const quint64 nBase = nTotal - static_cast<quint64>(nSize);   // 下标 0 的点的全局序号
+
+    // 20260913 ZJH 什么时候必须整段重扫：① 换了检查项；② 序列被重置（nTotalAppended 倒退，
+    // 对应规格限变化把序列清空重来，见 SpcStore::appendPoint 的重置分支）；③ 限线变了
+    // （基线刚冻结，或点了「重算基线」）——哪些点算违规是相对限线判的，限线一变必须重判。
+    // 其余情况只扫"上次扫到之后"新追加的点，增量代价与新点数成正比，与缓冲深度无关
     const bool bKeyChanged = !(key == m_keyViolationScan);
-    const bool bShrunk = pS->vecPoints.size() < m_nLastScannedCount;
     const bool bLimitsChanged =
         pS->limits.bValid != m_limitsViolationScan.bValid ||
         pS->limits.dCenter != m_limitsViolationScan.dCenter ||
         pS->limits.dSigmaWithin != m_limitsViolationScan.dSigmaWithin ||
         pS->limits.dUclI != m_limitsViolationScan.dUclI ||
         pS->limits.dLclI != m_limitsViolationScan.dLclI;
-    const bool bMustRescan = bKeyChanged || bShrunk || bLimitsChanged;
-    if (bMustRescan) {
-        m_setViolationCache.clear();
-        m_nLastScannedPartNo = 0;
-        m_keyViolationScan = key;
+    if (!m_bScanValid || bKeyChanged || nTotal < m_nScannedSeq || bLimitsChanged) {
+        m_setViolationSeq.clear();
+        m_nScannedSeq = nBase;
+        m_bScanValid = true;
     }
+    // 20260913 ZJH 没整段重扫时，若缓冲把"上次扫到的序号"对应的点环形淘汰掉了，
+    // m_nScannedSeq 会落在 nBase 之前——从缓冲现存最旧的点（nBase）接着扫，不必往前补（补不到了）
+    if (m_nScannedSeq < nBase) m_nScannedSeq = nBase;
+    m_keyViolationScan = key;
     m_limitsViolationScan = pS->limits;
-    m_nLastScannedCount = pS->vecPoints.size();
 
     // 20260913 ZJH 标红的点：对每个点回看它结尾的 15 点窗口是否命中规则。
     // 与 store 里判"要不要发信号"是两件事——那边只在跳变时发一次，这里**每个越界点都标**（设计 D-10）。
-    // 非重扫时只需要从"上次扫到的件号"之后继续：从尾部向前找分界点（新点必追加在尾部，
-    // 通常只差一两个点，比从头扫快）；找不到分界点（m_nLastScannedPartNo 为 0，或它对应的点
-    // 已被环形缓冲淘汰）则退回 nStart=0 整段重扫，安全优先
+    // bFrozen 为假时 limits.bValid 也为假，evaluateRules 本身会返回空，这里额外判 bFrozen
+    // 只是省掉基线期每 tick 的空转——同时刻意不把基线期已追加的点纳入 m_nScannedSeq 之外的扫描，
+    // 冻结瞬间的限线变化已经走上面的 bLimitsChanged 整段重扫分支处理
     if (pS->bFrozen) {
-        int nStart = 0;
-        if (!bMustRescan) {
-            for (int i = pS->vecPoints.size() - 1; i >= 0; --i) {
-                if (pS->vecPoints[i].nPartNo <= m_nLastScannedPartNo) { nStart = i + 1; break; }
-            }
-        }
-        for (int i = nStart; i < pS->vecPoints.size(); ++i) {
+        for (quint64 nSeq = m_nScannedSeq; nSeq < nTotal; ++nSeq) {
+            const int i = static_cast<int>(nSeq - nBase);
             const int nFrom = std::max(0, i - 14);
             QVector<double> vecWin;
             for (int k = nFrom; k <= i; ++k) vecWin.push_back(pS->vecPoints[k].dValue);
             if (!evaluateRules(vecWin, pS->limits, m_pStore->ruleMask()).isEmpty()) {
-                m_setViolationCache.insert(pS->vecPoints[i].nPartNo);
+                m_setViolationSeq.insert(nSeq);
             }
         }
-        if (!pS->vecPoints.isEmpty()) m_nLastScannedPartNo = pS->vecPoints.last().nPartNo;
     }
+    m_nScannedSeq = nTotal;
+
+    // 20260913 ZJH 附带问题 2 的修复：裁掉已经被环形淘汰出缓冲的序号，否则这个集合只增不减，
+    // 7×24 下无界增长，正是这套增量扫描原本想省掉的那种常驻开销
+    for (auto it = m_setViolationSeq.begin(); it != m_setViolationSeq.end(); ) {
+        if (*it < nBase) it = m_setViolationSeq.erase(it);
+        else ++it;
+    }
+
+    // 20260913 ZJH 交给图表的是**当前缓冲里的下标**——SpcChart::setViolationPoints 现在按下标判断，
+    // 不用件号（真相机恒为 0，见头文件成员注释）
+    QSet<int> setBadIdx;
+    for (quint64 nSeq : m_setViolationSeq) setBadIdx.insert(static_cast<int>(nSeq - nBase));
+
     m_pChartI->setSpec(pS->dLsl, pS->dUsl);
-    m_pChartI->setViolationPoints(m_setViolationCache);
+    m_pChartI->setViolationPoints(setBadIdx);
     m_pChartI->setData(pS->vecPoints, pS->limits, false);
     m_pChartMr->setViolationPoints({});
     m_pChartMr->setData(pS->vecPoints, pS->limits, true);

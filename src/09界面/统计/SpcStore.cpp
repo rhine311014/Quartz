@@ -70,6 +70,9 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
         s.dLsl = item.dMin;
         s.dUsl = item.dMax;
         m_mapActiveRules[key] = 0;
+        // 20260913 ZJH 规格限变了=换了一把尺，旧序列的全局序号对新序列没有意义，
+        // 与 vecPoints.clear() 同一处归零，否则下游（SpcPanel 的增量扫描）会把旧序号当成新序列的序号用
+        s.nTotalAppended = 0;
     }
     s.strUnit = item.strUnit;
 
@@ -87,6 +90,9 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
     pt.nPartNo = nPartNo;
     pt.bOk = item.bOk;
     s.vecPoints.push_back(pt);
+    // 20260913 ZJH 历来追加过的点总数：在环形裁剪之前计数，保证被裁掉的点也算在内——
+    // 这统计的是"历来追加过多少"，不是"现在缓冲里还剩多少"（后者是 vecPoints.size()）
+    ++s.nTotalAppended;
     // 20260913 ZJH 环形：满了丢最旧。removeFirst 是 O(n) 的 memmove（2000×32 字节 = 64 KB），
     // 30 件/秒下约 2 MB/s，可忽略；换来的是"图表拿到的永远是一段连续有序的数组"，不必解环
     while (s.vecPoints.size() > m_nCapacity) s.vecPoints.removeFirst();

@@ -22,7 +22,7 @@ void SpcChart::setData(const QVector<SpcPoint>& vecPoints, const SpcLimits& limi
 }
 
 void SpcChart::setSpec(double dLsl, double dUsl) { m_dLsl = dLsl; m_dUsl = dUsl; update(); }
-void SpcChart::setViolationPoints(const QSet<quint64>& setPartNos) { m_setViolations = setPartNos; update(); }
+void SpcChart::setViolationPoints(const QSet<int>& setIndices) { m_setViolations = setIndices; update(); }
 
 void SpcChart::paintEvent(QPaintEvent*) {
     const ThemeTokens& t = Theme::instance().tokens();
@@ -32,14 +32,12 @@ void SpcChart::paintEvent(QPaintEvent*) {
 
     // 20260913 ZJH MR 图的数据由单值序列现算：相邻两点差的绝对值，第一个点没有前驱故从第 2 点起
     QVector<double> vecY;
-    QVector<quint64> vecPart;
     if (m_bMovingRange) {
         for (int i = 1; i < m_vecPoints.size(); ++i) {
             vecY.push_back(std::fabs(m_vecPoints[i].dValue - m_vecPoints[i - 1].dValue));
-            vecPart.push_back(m_vecPoints[i].nPartNo);
         }
     } else {
-        for (const SpcPoint& p : m_vecPoints) { vecY.push_back(p.dValue); vecPart.push_back(p.nPartNo); }
+        for (const SpcPoint& p : m_vecPoints) vecY.push_back(p.dValue);
     }
     if (vecY.isEmpty()) {
         painter.setPen(t.colorTextDim);
@@ -93,13 +91,15 @@ void SpcChart::paintEvent(QPaintEvent*) {
         }
     }
 
-    // 20260913 ZJH 折线 + 点。命中判异的件号标红并画大一点——那是操作员唯一需要注意的东西
+    // 20260913 ZJH 折线 + 点。命中判异的点（按下标标记）标红并画大一点——那是操作员唯一需要注意的东西
     QPolygonF poly;
     for (int i = 0; i < vecY.size(); ++i) poly.push_back(QPointF(toX(i), toY(vecY[i])));
     painter.setPen(QPen(t.colorPrimary, 1.2));
     painter.drawPolyline(poly);
     for (int i = 0; i < vecY.size(); ++i) {
-        const bool bBad = m_setViolations.contains(vecPart[i]);
+        // 20260913 ZJH 按下标判断是否标红：I 图这一路 i 就是 setData 所给序列（m_vecPoints）的下标，
+        // 与调用方（SpcPanel）传来的下标口径一致；MR 图本来就传空集合，这里的 i 是否偏移一位无影响
+        const bool bBad = m_setViolations.contains(i);
         painter.setPen(Qt::NoPen);
         painter.setBrush(bBad ? t.colorNg : t.colorPrimary);
         painter.drawEllipse(poly[i], bBad ? 3.5 : 1.8, bBad ? 3.5 : 1.8);
