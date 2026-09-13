@@ -62,6 +62,20 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
         ip.strTip = QStringLiteral("HALCON measure_interpolation：量测扇区的取样点几乎都落在像素之间，最近邻会抹平亚像素信息；缺省双线性");
         v.push_back(ip);
+        // 20260913 ZJH M6b / A-18 形位公差：直线度。定义按 GB/T 1958 的**最小包容区域宽度**——
+        // 把所有实测边点投影到拟合线的法向，取 max(d) − min(d)，也就是「能把全部点夹进去的两条平行线
+        // 相距多远」。不用 RMS：RMS 会把一处深 3 px 的崩边平均成零点几，而直线度要管的正是那一处。
+        // 取值口径两条要写清楚：
+        //   ① 统计的是 get_metrology_object_measures 返回的**全部**实测边点，含 RANSAC 判为外点的那些。
+        //      这是有意的——毛刺、崩边、压痕本身就是外点，把它们剔掉等于把要找的缺陷扔了。
+        //      代价是噪声也会顶高读数；噪声大就提 sigma 或 threshold，不要靠剔外点来"修"直线度。
+        //   ② 与角度判定各管各的：一条线可以角度完全正确而边是波浪形（直线度大），
+        //      也可以笔直但整条歪了（角差大）。两条都挂上才是完整的口径
+        abi::ParamSpec st = spec("straightnessMax", "直线度上限", T::Judge, "判定", P::Double, 1e9);
+        st.varMin = -1e9; st.varMax = 1e9; st.nDecimals = 3; st.strSuffix = QStringLiteral("px");
+        st.strTip = QStringLiteral("全部实测边点到拟合线的最小包容带宽度（max−min），1e9 = 不判。"
+                                   "含 RANSAC 外点——毛刺与崩边本身就是外点，剔掉就等于把要找的缺陷扔了");
+        v.push_back(st);
         return v;
     }();
     return s_vecSpecs;
@@ -96,6 +110,7 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dDistanceThreshold = c.value(QStringLiteral("distanceThreshold")).toDouble();
     m_nRandSeed = c.value(QStringLiteral("randSeed")).toInt();
     m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();   // 20260912 ZJH A2-T3
+    m_dStraightnessMax = c.value(QStringLiteral("straightnessMax")).toDouble();   // 20260913 ZJH A-18
     return true;
 }
 void FitLineParams::toJson(QJsonObject& o) const {
@@ -108,6 +123,7 @@ void FitLineParams::toJson(QJsonObject& o) const {
     // 20260910 ZJH 三个新键照常落盘；fromJson 走 ParamSet::validate，老配方缺这三个键时自动回落 specs() 缺省
     o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
     o.insert(QStringLiteral("interpolation"), m_strInterpolation);   // 20260912 ZJH A2-T3 照常落盘；老配方缺键时 validate 填 specs() 缺省
+    o.insert(QStringLiteral("straightnessMax"), m_dStraightnessMax);   // 20260913 ZJH A-18
 }
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

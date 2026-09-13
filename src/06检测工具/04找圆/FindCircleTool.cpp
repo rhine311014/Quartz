@@ -9,6 +9,8 @@
 namespace quartz::tools {
 QVector<abi::FieldDesc> FindCircleTool::outputFields() const {
     return {field("row", "圆心行", QMetaType::Double, "px"), field("col", "圆心列", QMetaType::Double, "px"), field("radius", "半径", QMetaType::Double, "px"), field("diameter", "直径", QMetaType::Double, "px"),
+            // 20260913 ZJH M6b / A-18 形位公差：圆度（最小包容环带宽度，定义见 FindCircleParams.cpp 的 rd 注释）
+            field("roundness", "圆度", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
@@ -18,6 +20,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -78,6 +81,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex, "all", "result_type", "all_param");
         QVector<abi::OverlayItem> ov;
         double dFitRow = dNaN, dFitCol = dNaN, dRadius = dNaN;
+        double dRoundness = dNaN;   // 20260913 ZJH A-18：最小包容环带宽度
         if (htResult.Length() >= 3) {
             dFitRow = htResult[0].D(); dFitCol = htResult[1].D(); dRadius = htResult[2].D();
             // 20260912 ZJH A2-T4 弧-弦修正：量测框沿切向有半宽 L（= measureLength2），它在圆周上平均到的是
@@ -93,15 +97,42 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
                 if (dDelta < dRadius) dRadius += dDelta;
             }
         } else ctx.strError = QStringLiteral("圆拟合失败（minScore=%1）").arg(m_params.minScore());
+        // 20260913 ZJH M6b / A-18：实测边点在这里**一次取出**，后面判定与叠加共用。
+        // 顺序是有讲究的——圆度要进判定，而叠加的颜色又要用判定结果，所以取点必须排在两者之前；
+        // 原先这段在叠加块里，圆度会永远拿到 NaN（本任务自查出来的，没有落到用例上就先改对了）
+        HalconCpp::HTuple htMRow, htMCol;
+        double dMinR = 0.0, dMaxR = 0.0;
+        Hlong nPts = 0;
+        if (!std::isnan(dRadius)) {
+            m_model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
+            nPts = htMRow.Length();
+            // 圆度 = 各点到**拟合圆心**的半径的 max − min（最小包容环带宽度，GB/T 1958）。
+            // 与弧弦修正无关：那条修正给 dRadius 加一个常数，这里根本没用到 dRadius，
+            // 用的是逐点到圆心的距离；常数在 max−min 里本来也会抵消。三个点以下不构成"环带"，留 NaN
+            bool bFirstPt = true;
+            for (Hlong i = 0; i < nPts; ++i) {
+                const double dRad = std::hypot(htMRow[i].D() - dFitRow, htMCol[i].D() - dFitCol);
+                if (bFirstPt) { dMinR = dMaxR = dRad; bFirstPt = false; }
+                else if (dRad < dMinR) dMinR = dRad;
+                else if (dRad > dMaxR) dMaxR = dRad;
+            }
+            if (nPts >= 3 && !bFirstPt) dRoundness = dMaxR - dMinR;
+        }
         const double dDiameter = std::isnan(dRadius) ? dNaN : dRadius * 2.0;
-        const bool bOk = abi::CheckItem::inRange(dDiameter, m_params.diameterMin(), m_params.diameterMax());
+        const bool bDiaOk = abi::CheckItem::inRange(dDiameter, m_params.diameterMin(), m_params.diameterMax());
+        // 20260913 ZJH A-18：圆度独立成一条判定，与直径**各管各的**——一个零件可以直径合格而轮廓
+        // 是椭圆或带缺口（圆度大），也可以很圆但整体偏大（直径超差）。不判时（哨兵 1e9）直接放行，
+        // 一旦挂了上限，NaN 就判不合格（量不出来不能算合格）
+        const bool bRoundOk = m_params.roundnessMax() >= 1e9
+                                  ? true
+                                  : (!std::isnan(dRoundness) && dRoundness <= m_params.roundnessMax());
+        const bool bOk = bDiaOk && bRoundOk;
         if (!std::isnan(dRadius)) {
             abi::OverlayItem circle; circle.kind = abi::OverlayKind::Circle; circle.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             circle.dRow = dFitRow; circle.dCol = dFitCol; circle.dRadius = dRadius;
             ov.push_back(circle);
-            // 20260903 ZJH 量测到的边缘点连成折线（青）：现场看得出哪一段没量到
-            HalconCpp::HTuple htMRow, htMCol;
-            m_model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
+            // 20260903 ZJH 量测到的边缘点连成折线（青）：现场看得出哪一段没量到。
+            // 20260913 ZJH 点已经在上面算圆度时取过了，这里直接用，不再调一次 HALCON
             abi::OverlayItem pts; pts.kind = abi::OverlayKind::Polyline; pts.color = abi::OverlayColor::Info;
             // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
             // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
@@ -110,7 +141,6 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
             // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档标 real 的出参也可能把恰好整数的值存成 int）。
             // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
             // reserve 这一半没有这个前提，是纯收益，予以保留
-            const Hlong nPts = htMRow.Length();
             pts.pts.reserve(static_cast<int>(nPts));
             for (Hlong i = 0; i < nPts; ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
             if (pts.pts.size() >= 2) ov.push_back(pts);
@@ -119,10 +149,18 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("col"), {dFitCol});
         table.setScalar(ctx.strNode, QStringLiteral("radius"), {dRadius});
         table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dDiameter});
+        table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dRoundness});
         abi::CheckItem item;
         item.strName = QStringLiteral("直径"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("diameter"));
-        item.dValue = dDiameter; item.dMin = m_params.diameterMin(); item.dMax = m_params.diameterMax(); item.strUnit = QStringLiteral("px"); item.bOk = bOk;
-        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
+        item.dValue = dDiameter; item.dMin = m_params.diameterMin(); item.dMax = m_params.diameterMax(); item.strUnit = QStringLiteral("px"); item.bOk = bDiaOk;
+        // 20260913 ZJH A-18：圆度这一行恒定挂出来（不判时上限显示"不限"），不做成"设了才有"——
+        // 检查项的行数在配方之间保持稳定，操作员与看板才不会因为换了个配方就少一行
+        abi::CheckItem itemRound;
+        itemRound.strName = QStringLiteral("圆度");
+        itemRound.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("roundness"));
+        itemRound.dValue = dRoundness; itemRound.dMin = -1e9; itemRound.dMax = m_params.roundnessMax();
+        itemRound.strUnit = QStringLiteral("px"); itemRound.bOk = bRoundOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item, itemRound}));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;

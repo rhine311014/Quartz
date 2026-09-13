@@ -29,18 +29,16 @@ PlacedLine placeLine(const Rect2Roi& roi, const HalconCpp::HHomMat2D& hoBase) {
     p.dLen1 = roi.dLen1 * scBase.dAlongLen1; p.dLen2 = roi.dLen2 * scBase.dAlongLen2;
     return p;
 }
-// 20260905 ZJH 无向直线的角差：先取模 180 落进 [0,180)，再折到 [0,90]——
-// 一条线与它反向是同一条线，所以 179° 与 1° 的差是 2° 而不是 178°。
-// NaN 原样传播：拟合失败时 dPhiDeg 是 NaN，角差也是 NaN，比较为 false，自然判不合格
-double angularDiffDeg(double dA, double dB) {
-    double d = std::fmod(std::abs(dA - dB), 180.0);
-    return d > 90.0 ? 180.0 - d : d;
-}
+// 20260913 ZJH M6b：angularDiffDeg 原本在这里，已抽到 ToolHelpers.h 作为唯一出处
+// （找矩形与找顶点也要判角度，三处逐字相同）。判角度不许用 CheckItem::inRange 的裁定
+// 也一并搬到了那里的注释里——那是本函数存在的全部理由，不该只留在本文件
 }
 QVector<abi::FieldDesc> FitLineTool::outputFields() const {
     return {field("row1", "起点行", QMetaType::Double, "px"), field("col1", "起点列", QMetaType::Double, "px"),
             field("row2", "终点行", QMetaType::Double, "px"), field("col2", "终点列", QMetaType::Double, "px"),
             field("phi", "角度", QMetaType::Double, "deg"), field("length", "长度", QMetaType::Double, "px"),
+            // 20260913 ZJH M6b / A-18 形位公差：直线度（最小包容带宽度，定义见 FitLineParams.cpp 的 st 注释）
+            field("straightness", "直线度", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
@@ -49,6 +47,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("straightness"), {std::numeric_limits<double>::quiet_NaN()});
     table.setScalar(ctx.strNode, QStringLiteral("row1"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("col1"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("row2"), {dNaN});
@@ -78,6 +77,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         const bool bOutside = centerOutsideImage(p.dRow, p.dCol, dWidth, dHeight);
         QVector<abi::OverlayItem> ov{rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2)};
         double dR1 = dNaN, dC1 = dNaN, dR2 = dNaN, dC2 = dNaN, dPhiDeg = dNaN, dLength = dNaN;
+        double dStraightness = dNaN;   // 20260913 ZJH A-18：最小包容带宽度
         if (!bOutside) {
             // 20260905 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
             // 逐个 Append 拼，与找圆同手法
@@ -141,7 +141,27 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 // reserve 这一半没有这个前提，是纯收益，予以保留
                 const Hlong nPts = htMRow.Length();
                 pts.pts.reserve(static_cast<int>(nPts));
-                for (Hlong i = 0; i < nPts; ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
+                // 20260913 ZJH M6b / A-18：顺手把直线度算出来。用的就是这一批实测边点——
+                // 它们已经在手上，不必再调一次 HALCON；把统计塞进同一个循环也省掉一遍遍历。
+                // 直线度 = 各点到拟合线的**带符号**法向距离的 max − min（最小包容带宽度，GB/T 1958）。
+                // 用带符号而不是 |d| 的 max：|d| 的最大值是"最远那一点离中线多远"，
+                // 而包容带宽度是"最外的两点相距多远"——一条整体向一侧鼓起的边，前者会低报一半。
+                // 分母 dLength 是拟合线段长度，退化成一点时留 NaN（不除零）
+                const double dNr = -(dC2 - dC1), dNc = (dR2 - dR1);   // 法向（未归一）
+                const double dNorm = std::hypot(dNr, dNc);
+                double dMinD = 0.0, dMaxD = 0.0;
+                bool bFirst = true;
+                for (Hlong i = 0; i < nPts; ++i) {
+                    const double dRr = htMRow[i].D(), dCc = htMCol[i].D();
+                    pts.pts.push_back(QPointF(dCc, dRr));
+                    if (!(dNorm > 1e-12)) continue;
+                    const double d = ((dRr - dR1) * dNr + (dCc - dC1) * dNc) / dNorm;
+                    if (bFirst) { dMinD = dMaxD = d; bFirst = false; }
+                    else if (d < dMinD) dMinD = d;
+                    else if (d > dMaxD) dMaxD = d;
+                }
+                // 一个点连"带"都构不成（宽度恒 0，报出去会被误读成"完美笔直"），至少两个点才给数
+                if (nPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
                 if (pts.pts.size() >= 2) ov.push_back(pts);
             } else {
                 ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());
@@ -153,7 +173,14 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         // 物理上几乎垂直的边挡在外面。换成「参考角+容差」原语：先算与参考角的模 180° 角差（angularDiffDeg，
         // 定义见上），再跟容差比，环绕点天然连续，不存在盲区
         const double dDiff = angularDiffDeg(dPhiDeg, m_params.angleRef());
-        const bool bOk = !std::isnan(dDiff) && (m_params.angleTol() >= 1e9 || dDiff <= m_params.angleTol());
+        const bool bAngleOk = !std::isnan(dDiff) && (m_params.angleTol() >= 1e9 || dDiff <= m_params.angleTol());
+        // 20260913 ZJH A-18：直线度独立成一条判定。注意它与角度**各管各的**——一条线可以角度完全
+        // 正确而边是波浪形，也可以笔直但整条歪了。不判时（哨兵 1e9）拟合失败的 NaN 也不该拖累整体，
+        // 所以哨兵这一档直接放行；一旦挂了上限，NaN 就判不合格（量不出来不能算合格）
+        const bool bStraightOk = m_params.straightnessMax() >= 1e9
+                                     ? true
+                                     : (!std::isnan(dStraightness) && dStraightness <= m_params.straightnessMax());
+        const bool bOk = bAngleOk && bStraightOk;
         // 20260905 ZJH 拟合线段的颜色要等判定出来才知道：上面先 push 了 Info 色，这里回填
         for (abi::OverlayItem& it : ov) if (it.kind == abi::OverlayKind::Polyline && it.pts.size() == 2) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         table.setScalar(ctx.strNode, QStringLiteral("row1"), {dR1});
@@ -162,12 +189,20 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("col2"), {dC2});
         table.setScalar(ctx.strNode, QStringLiteral("phi"), {dPhiDeg});
         table.setScalar(ctx.strNode, QStringLiteral("length"), {dLength});
+        table.setScalar(ctx.strNode, QStringLiteral("straightness"), {dStraightness});
         abi::CheckItem item;
         item.strName = QStringLiteral("角度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("phi"));
         // 20260905 ZJH item.dValue 填角差（偏离参考角多少度），不是绝对角度 dPhiDeg 本身——
         // 现场看到「偏离参考角 X 度」比看绝对角度更直接，dMin=0（角差非负）、dMax=容差
-        item.dValue = dDiff; item.dMin = 0.0; item.dMax = m_params.angleTol(); item.strUnit = QStringLiteral("deg"); item.bOk = bOk;
-        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
+        item.dValue = dDiff; item.dMin = 0.0; item.dMax = m_params.angleTol(); item.strUnit = QStringLiteral("deg"); item.bOk = bAngleOk;
+        // 20260913 ZJH A-18：直线度这一行恒定挂出来（不判时上限显示"不限"），不做成"设了才有"——
+        // 检查项的行数在配方之间保持稳定，操作员与看板才不会因为换了个配方就少一行
+        abi::CheckItem itemStraight;
+        itemStraight.strName = QStringLiteral("直线度");
+        itemStraight.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("straightness"));
+        itemStraight.dValue = dStraightness; itemStraight.dMin = -1e9; itemStraight.dMax = m_params.straightnessMax();
+        itemStraight.strUnit = QStringLiteral("px"); itemStraight.bOk = bStraightOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item, itemStraight}));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;

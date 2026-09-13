@@ -326,3 +326,208 @@ TEST_CASE("几何运算: 补充覆盖——signed 正负号、intersect 的 valu
     CHECK(std::isnan(table.scalar("几何2.row")[0].toDouble()));
     CHECK(std::isnan(table.scalar("几何2.col")[0].toDouble()));
 }
+
+// ============================================================================
+// 20260913 ZJH M6b：A-18 形位公差（平行度 / 垂直度）与 A-14 五项几何构造。
+// 判据全部是手算的精确数字——本算子不吃图、不碰 HALCON，没有任何理由留容差。
+// ============================================================================
+
+// 20260913 ZJH 平行度/垂直度出的是**长度**（px）不是角度。这一条专门钉住那个选择：
+// 同一个倾角，量在越长的一段上读数越大。图纸上的形位公差本来就是这个口径
+//（「被测要素必须位于距离为 t 的两平行平面之间」），报角度说不清合不合格。
+TEST_CASE("几何运算 A-18: 平行度与垂直度出长度，且随被测长度线性放大") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadGeoCalc(registry);
+    REQUIRE(pTool);
+    ResultTable table;
+    // 基准 B：行 100 的水平线。被测 A：从 (100,0) 起、右端抬高 6 行的一条微斜线，跨 200 列。
+    // 平行度真值 = 两端到 B 的垂距之差 = |0 − (−6)| = 6（行差就是垂距，因为 B 是水平的）
+    putLine(table, "基准", 100.0, 0.0, 100.0, 400.0);
+    putLine(table, "被测", 100.0, 0.0, 94.0, 200.0);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("几何");
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("被测")); ps.set("kindA", QStringLiteral("line"));
+    ps.set("nodeB", QStringLiteral("基准")); ps.set("kindB", QStringLiteral("line"));
+    ps.set("measure", QStringLiteral("parallel"));
+    ps.set("valueMax", 5.0);   // 6 > 5 ⇒ 判 NG
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(6.0).epsilon(1e-9));
+    CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+    // 叠加画的是「量在哪一段上」：A 的两个端点各向 B 引一条垂线，加上 A、B 本体各一笔
+    CHECK(overlaysFromList(table.scalar("几何.overlay")).size() == 4);
+
+    // **随长度线性放大**：同样的倾角（3%），被测段缩短一半，平行度就减半。
+    // 这一条证明它确实是长度口径——若报的是角度，两次读数会完全相同
+    putLine(table, "被测", 100.0, 0.0, 97.0, 100.0);
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("半长时平行度 " << table.scalar("几何.value")[0].toDouble() << "（全长时 6）");
+    CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(3.0).epsilon(1e-9));
+
+    // 垂直度：被测竖直线从 (0,50) 到 (200,58)，在 B（水平）的方向上偏了 8 列 ⇒ 垂直度 = 8
+    putLine(table, "被测", 0.0, 50.0, 200.0, 58.0);
+    ps.set("measure", QStringLiteral("perpendicular"));
+    ps.set("valueMax", 1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(8.0).epsilon(1e-9));
+    // 完全垂直的那一条读 0
+    putLine(table, "被测", 0.0, 50.0, 200.0, 50.0);
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+
+    // 类型要求：两者都必须是线，接错判 BadInput（接线错误，不是业务 NG）
+    putCircle(table, "孔", 10.0, 10.0, 5.0);
+    ps.set("nodeA", QStringLiteral("孔")); ps.set("kindA", QStringLiteral("point"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+}
+
+// 20260913 ZJH 五项构造的判据都是手算坐标。另外钉住两条共同约定：
+//   · 构造成功时 value=1.0（不是 NaN 也不是 0.0）——界面有「NaN 永远不能显示绿」的交叉验证不变量，
+//     恒 NaN 会让构造成功的行被强制标红、与 ok=true 自相矛盾（Ruling 26 的同一条理由）；
+//   · 构造出的线用 row1/col1/row2/col2 落键，**正是 readElem 读 kind=line 时期望的键名**，
+//     于是下游另一个几何运算可以直接引用它。最后一个 SUBCASE 把两个几何运算串起来跑通这条链。
+TEST_CASE("几何运算 A-14: 中点/两点构线/垂线/平行线/角平分线，且构造结果可被下游直接引用") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadGeoCalc(registry);
+    REQUIRE(pTool);
+    ResultTable table;
+    putCircle(table, "孔1", 100.0, 100.0, 10.0);
+    putCircle(table, "孔2", 100.0, 300.0, 10.0);
+    putLine(table, "横线", 200.0, 0.0, 200.0, 400.0);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("几何");
+    QString strErr;
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("孔1")); ps.set("kindA", QStringLiteral("circle"));
+    ps.set("nodeB", QStringLiteral("孔2")); ps.set("kindB", QStringLiteral("circle"));
+
+    SUBCASE("中点：两个孔心的中点") {
+        ps.set("measure", QStringLiteral("midpoint"));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("几何.row")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col")[0].toDouble() == doctest::Approx(200.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(1.0));   // 构造成功
+        CHECK(table.scalar("几何.ok")[0].toBool());
+        const QVector<CheckItem> items = checkItemsFromList(table.scalar("几何.items"));
+        REQUIRE(items.size() == 1);
+        CHECK(items[0].strName == "构造成功");
+        // 上下限用哨兵：构造不看 valueMin/valueMax，界面按 unlimited() 显示「不限」
+        CHECK(CheckItem::unlimited(items[0].dMin));
+        CHECK(CheckItem::unlimited(items[0].dMax));
+    }
+
+    SUBCASE("两点构线：两个孔心的连线；两点重合则构造失败") {
+        ps.set("measure", QStringLiteral("lineThrough"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("几何.row1")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col1")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.row2")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col2")[0].toDouble() == doctest::Approx(300.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.ok")[0].toBool());
+        // 重合：没有方向，构造失败判 NG（状态仍 Ok——这是业务结果不是设备故障）
+        putCircle(table, "孔2", 100.0, 100.0, 10.0);
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+        CHECK(std::isnan(table.scalar("几何.row1")[0].toDouble()));
+        CHECK_FALSE(ctx.strError.isEmpty());
+    }
+
+    SUBCASE("垂线与平行线：过孔心作横线的垂线/平行线，长度取横线的长度、以孔心为中心") {
+        ps.set("nodeB", QStringLiteral("横线")); ps.set("kindB", QStringLiteral("line"));
+        // 横线长 400，所以构造出的线段半长 200，中心在孔心 (100,100)
+        ps.set("measure", QStringLiteral("paraLine"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("几何.row1")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col1")[0].toDouble() == doctest::Approx(-100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.row2")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col2")[0].toDouble() == doctest::Approx(300.0).epsilon(1e-9));
+
+        ps.set("measure", QStringLiteral("perpLine"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        // 横线方向是 (0,1)，法向取 (−Uc, Ur) = (−1,0) ⇒ 竖直线段，列恒 100，两端行分别是 300 与 −100。
+        // 20260913 ZJH 端点的**先后顺序**对一条线没有语义（线是无向的），这里按实现的实际顺序断言：
+        // 起点 = 中心 − 半长×方向 = 100 −(−200) = 300，终点 = 100 + (−200) = −100。
+        // 写这条时先按「小的在前」写反过，跑出来才发现——记在这里免得下一个人也想当然
+        CHECK(table.scalar("几何.row1")[0].toDouble() == doctest::Approx(300.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col1")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.row2")[0].toDouble() == doctest::Approx(-100.0).epsilon(1e-9));
+        CHECK(table.scalar("几何.col2")[0].toDouble() == doctest::Approx(100.0).epsilon(1e-9));
+        // 不论端点顺序如何，这条线必须是竖直的（方向才是几何结论）
+        CHECK(table.scalar("几何.col1")[0].toDouble() == doctest::Approx(table.scalar("几何.col2")[0].toDouble()));
+        CHECK(table.scalar("几何.ok")[0].toBool());
+    }
+
+    SUBCASE("角平分线：取**锐角**那一条，且不随上游端点顺序翻转而跳到另一条") {
+        // 两条线交于 (0,0)：A 沿 +列（角度 0°），B 沿行列同增（图上朝右下，角度 −45°）
+        putLine(table, "线A", 0.0, 0.0, 0.0, 200.0);
+        putLine(table, "线B", 0.0, 0.0, 200.0, 200.0);
+        ps.set("nodeA", QStringLiteral("线A")); ps.set("kindA", QStringLiteral("line"));
+        ps.set("nodeB", QStringLiteral("线B")); ps.set("kindB", QStringLiteral("line"));
+        ps.set("measure", QStringLiteral("bisector"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("几何.ok")[0].toBool());
+        // 顶点顺带发出来
+        CHECK(table.scalar("几何.row")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+        CHECK(table.scalar("几何.col")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+        // 平分线方向应当是 −22.5°（0° 与 −45° 的锐角平分）。用两端点算方向角来判，
+        // 与「线段有多长」无关——长度只是画出来好看，方向才是几何结论
+        auto bisectorDeg = [&] {
+            const double dR1 = table.scalar("几何.row1")[0].toDouble(), dC1 = table.scalar("几何.col1")[0].toDouble();
+            const double dR2 = table.scalar("几何.row2")[0].toDouble(), dC2 = table.scalar("几何.col2")[0].toDouble();
+            double d = std::atan2(-(dR2 - dR1), dC2 - dC1) * 57.295779513082320876798154814105;
+            if (d > 90.0) d -= 180.0;
+            if (d < -90.0) d += 180.0;
+            return d;
+        };
+        INFO("平分线方向 " << bisectorDeg() << "°（应为 −22.5）");
+        CHECK(bisectorDeg() == doctest::Approx(-22.5).epsilon(1e-6));
+
+        // **稳定性**：把 B 的两个端点对调（同一条线、方向反过来）。无向直线有两个方向，
+        // 若不做「先把 B 翻到与 A 同侧」那一步，平分线会跳到另一条（相差 90°）上。
+        // 这一条就是那步归一化的判据
+        putLine(table, "线B", 200.0, 200.0, 0.0, 0.0);
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        INFO("端点对调后平分线方向 " << bisectorDeg() << "°（必须仍是 −22.5，不能跳到 67.5）");
+        CHECK(bisectorDeg() == doctest::Approx(-22.5).epsilon(1e-6));
+
+        // 平行的两条线没有顶点可平分 ⇒ 构造失败判 NG
+        putLine(table, "线B", 50.0, 0.0, 50.0, 200.0);
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK_FALSE(table.scalar("几何.ok")[0].toBool());
+        CHECK(std::isnan(table.scalar("几何.row1")[0].toDouble()));
+    }
+
+    SUBCASE("串起来：两个孔心构一条线，下游几何运算把它当 kind=line 直接引用") {
+        // 第一段：孔1、孔2 构线 → 结果落在 row1/col1/row2/col2
+        ps.set("measure", QStringLiteral("lineThrough"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ToolContext ctx1(rc); ctx1.strNode = QStringLiteral("构线");
+        REQUIRE(pTool->run(ctx1) == ToolStatus::Ok);
+        CHECK(table.scalar("构线.ok")[0].toBool());
+
+        // 第二段：另一个几何运算实例，A=第三个孔、B=**上一段构出来的线**，求距离。
+        // 孔3 在 (160, 200)、半径 5，构出的线是行 100 的水平线 ⇒ 圆到线的距离 = 60 − 5 = 55。
+        // 这一条跑通就证明了「构造出的键名与 readElem 期望的一致」——键名写歪一个字这里就 BadInput
+        putCircle(table, "孔3", 160.0, 200.0, 5.0);
+        std::unique_ptr<ITool> pDown = registry.create(QStringLiteral("GeoCalc"));
+        REQUIRE(pDown);
+        ParamSet ps2;
+        ps2.set("nodeA", QStringLiteral("孔3")); ps2.set("kindA", QStringLiteral("circle"));
+        ps2.set("nodeB", QStringLiteral("构线")); ps2.set("kindB", QStringLiteral("line"));
+        ps2.set("measure", QStringLiteral("distance"));
+        REQUIRE_MESSAGE(pDown->applyParams(ps2, &strErr), strErr.toStdString());
+        ToolContext ctx2(rc); ctx2.strNode = QStringLiteral("垂距");
+        REQUIRE(pDown->run(ctx2) == ToolStatus::Ok);
+        INFO("孔3 到「两孔连线」的距离 " << table.scalar("垂距.value")[0].toDouble() << "（应为 55 = 60 − 半径 5）");
+        CHECK(table.scalar("垂距.value")[0].toDouble() == doctest::Approx(55.0).epsilon(1e-9));
+    }
+}

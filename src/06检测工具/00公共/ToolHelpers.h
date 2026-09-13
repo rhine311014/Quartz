@@ -170,4 +170,19 @@ inline PlacedRect placeRect1Roi(const RoiT& roi, const HalconCpp::HHomMat2D& hoB
     return p;
 }
 
+
+// 20260913 ZJH 无向直线/矩形的角差（度）：先取模 180 落进 [0,180)，再折到 [0,90]——
+// 一条线与它反向是同一条线，所以 179° 与 1° 的差是 2° 而不是 178°；矩形同理（φ 与 φ+180 是同一个矩形）。
+// NaN 原样传播：拟合失败时角度是 NaN，角差也是 NaN，与容差比较恒为 false，自然判不合格。
+//
+// **为什么角度不能用 CheckItem::inRange 判**（T1 评审修复轮 1 的裁定，原文在 FitLineTool.cpp）：
+// inRange 是纯线性区间比较（在 abi 里，不可改），而角度是循环量。归一到 [−90,90] 之后，
+// 线性窗口在环绕点（±90°）必然留盲区——90.3° 折成 −89.7°，`[85,95]` 这种窗口会把物理上几乎
+// 垂直的边挡在外面。所以凡是判角度，一律用「参考角 + 容差」这一对参数配本函数，不给上下限。
+// 三个算子（拟合直线 / 找矩形 / 找顶点）逐字相同，抽到这里作为唯一出处
+inline double angularDiffDeg(double dA, double dB) {
+    double d = std::fmod(std::abs(dA - dB), 180.0);
+    return d > 90.0 ? 180.0 - d : d;
+}
+
 }   // namespace quartz::tools

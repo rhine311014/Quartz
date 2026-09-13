@@ -50,6 +50,15 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         ip.lstEnumText = {QStringLiteral("最近邻"), QStringLiteral("双线性"), QStringLiteral("双三次")};
         ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
         ip.strTip = QStringLiteral("gen_measure_rectangle2 的 Interpolation：框带角度时最近邻会把亚像素信息抹平（实测偏差约为双线性的 23 倍），缺省双线性；最近邻只在明确不需要亚像素精度且要极致节拍时选"); v.push_back(ip);
+        // 20260913 ZJH M6b / U-06 调参辅助：灰度剖面与边候选列表。缺省**关**——
+        // 剖面每帧几百个数、候选列表每帧几十条，产线运行时没人看，开着白占结果表与显示包的带宽。
+        // 设置窗口那个可拖阈值线的曲线控件（ProfileChart，属界面线）在进入调参时把它打开就行。
+        // 候选列表刻意按**极低阈值**取（不是按用户设的 threshold）：界面拖阈值线时靠这张全量表
+        // 即时重画哪些候选在线上、哪些在线下，不必每拖一格就重跑一遍算子
+        abi::ParamSpec op = spec("outputProfile", "输出幅值曲线", T::Expert, "输出", P::Bool, false);
+        op.strTip = QStringLiteral("输出沿量测方向的灰度剖面（profile）与全部边候选（edgePos/edgeAmp），"
+                                   "供设置窗口画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看");
+        v.push_back(op);
         return v;
     }();
     return s_vecSpecs;
@@ -86,6 +95,7 @@ bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strMode = strMode;
     m_strEdgeSelect = c.value(QStringLiteral("edgeSelect")).toString();
     m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();
+    m_bOutputProfile = c.value(QStringLiteral("outputProfile")).toBool();   // 20260913 ZJH U-06
     m_dMin = c.value(QStringLiteral("min")).toDouble();
     m_dMax = c.value(QStringLiteral("max")).toDouble();
     return true;
@@ -97,6 +107,7 @@ void CaliperParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("transition"), m_strTransition); o.insert(QStringLiteral("pairSelect"), m_strPairSelect);
     // 20260910 ZJH 三个新键照常落盘；反向的 fromJson 走 ParamSet::validate，老配方缺这三个键时自动填 specs() 的缺省
     o.insert(QStringLiteral("mode"), m_strMode); o.insert(QStringLiteral("edgeSelect"), m_strEdgeSelect); o.insert(QStringLiteral("interpolation"), m_strInterpolation);
+    o.insert(QStringLiteral("outputProfile"), m_bOutputProfile);   // 20260913 ZJH U-06
     o.insert(QStringLiteral("min"), m_dMin); o.insert(QStringLiteral("max"), m_dMax);
 }
 void CaliperParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }

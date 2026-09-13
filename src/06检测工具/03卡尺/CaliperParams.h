@@ -25,6 +25,8 @@ public:
     QString edgeSelect() const { return m_strEdgeSelect; }
     // 20260910 ZJH gen_measure_rectangle2 的 Interpolation：nearest_neighbor / bilinear / bicubic
     QString interpolation() const { return m_strInterpolation; }
+    // 20260913 ZJH M6b / U-06 调参辅助：是否输出灰度剖面与边候选列表（缺省关）。口径见 .cpp 的 op 注释
+    bool    outputProfile() const { return m_bOutputProfile; }
     double  min() const { return m_dMin; }
     double  max() const { return m_dMax; }
 private:
@@ -36,6 +38,7 @@ private:
     QString m_strMode = QStringLiteral("pairs"), m_strEdgeSelect = QStringLiteral("first");
     // 20260912 ZJH A2-T3：成员缺省与 specs() 的 varDefault 同步改成 bilinear（理由见 CaliperParams.cpp 的 ip 注释）
     QString m_strInterpolation = QStringLiteral("bilinear");
+    bool    m_bOutputProfile = false;   // 20260913 ZJH U-06：缺省关，产线上没人看、白占结果表
     double  m_dMin = -1e9, m_dMax = 1e9;
 };
 }

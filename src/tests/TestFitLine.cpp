@@ -60,8 +60,16 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     CHECK(table.scalar("拟合线.length")[0].toDouble() > 100.0);
     CHECK(table.scalar("拟合线.ok")[0].toBool());
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("拟合线.items"));
-    REQUIRE(items.size() == 1);
+    // 20260913 ZJH M6b / A-18：多了「直线度」一行。它**恒定挂出来**（不判时上限显示"不限"），
+    // 不做成"设了才有"——检查项的行数在配方之间保持稳定，操作员与看板才不会因为换配方就少一行
+    REQUIRE(items.size() == 2);
     CHECK(items[0].strName == "角度");
+    CHECK(items[1].strName == "直线度");
+    CHECK(items[1].bOk);                                       // 缺省不判 ⇒ 恒放行
+    CHECK(CheckItem::unlimited(items[1].dMax));
+    // 合成的是一条笔直的边，直线度应当只剩亚像素级的抖动
+    INFO("直线度 " << table.scalar("拟合线.straightness")[0].toDouble() << " px");
+    CHECK(table.scalar("拟合线.straightness")[0].toDouble() < 1.0);
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
     REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线
     // 20260905 ZJH 参考角挪到 45°、容差 10°：水平边的 0° 与 45° 相差 45°，远超容差，判不合格
@@ -194,7 +202,7 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Ok);
     const QVector<CheckItem> itemsSentinel = checkItemsFromList(table.scalar("拟合线.items"));
-    REQUIRE(itemsSentinel.size() == 1);
+    REQUIRE(itemsSentinel.size() == 2);   // 20260913 ZJH A-18：角度 + 直线度
     CHECK(CheckItem::unlimited(itemsSentinel[0].dMax));
     QJsonObject o; pTool->save(o);
     std::unique_ptr<ITool> pOther = registry.create("FitLine");

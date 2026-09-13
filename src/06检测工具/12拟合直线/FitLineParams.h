@@ -34,6 +34,8 @@ public:
     int      randSeed() const { return m_nRandSeed; }
     // 20260912 ZJH A2-T3：GenParam "measure_interpolation"，缺省 bilinear（精度依据见 .cpp 的 ip 注释）
     QString  interpolation() const { return m_strInterpolation; }
+    // 20260913 ZJH M6b / A-18 形位公差：直线度上限（1e9 = 不判）。定义与取值口径见 .cpp 的 st 注释
+    double   straightnessMax() const { return m_dStraightnessMax; }
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     Rect2Roi m_roi;
@@ -48,5 +50,7 @@ private:
     double   m_dSigma = 1.0, m_dDistanceThreshold = 3.5;
     int      m_nRandSeed = 42;
     QString  m_strInterpolation = QStringLiteral("bilinear");   // 20260912 ZJH A2-T3
+    // 20260913 ZJH A-18：哨兵，varMin/varMax 必须原样等于它，否则两级 validate 会静默钳掉
+    double   m_dStraightnessMax = 1e9;
 };
 }

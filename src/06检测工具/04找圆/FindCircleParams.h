@@ -34,6 +34,8 @@ public:
     // 20260912 ZJH A2-T4：弧-弦修正开关（缺省开）。量测框切向半宽 L 在圆周上平均的是弦而非弧，
     // 半径被系统性拉小 L²/(6R)；理由与实测标度律见 .cpp 的 ac 注释
     bool     arcCorrection() const { return m_bArcCorrection; }
+    // 20260913 ZJH M6b / A-18 形位公差：圆度上限（1e9 = 不判）。定义与取值口径见 .cpp 的 rd 注释
+    double   roundnessMax() const { return m_dRoundnessMax; }
 private:
     QString   m_strImageFrom = QStringLiteral("图像源.image");
     CircleRoi m_roi;
@@ -49,5 +51,7 @@ private:
     int       m_nRandSeed = 42;
     QString  m_strInterpolation = QStringLiteral("bilinear");   // 20260912 ZJH A2-T3
     bool     m_bArcCorrection = true;                           // 20260912 ZJH A2-T4
+    // 20260913 ZJH A-18：哨兵，varMin/varMax 必须原样等于它，否则两级 validate 会静默钳掉
+    double   m_dRoundnessMax = 1e9;
 };
 }

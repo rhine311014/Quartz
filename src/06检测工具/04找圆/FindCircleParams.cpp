@@ -56,6 +56,20 @@ const QVector<abi::ParamSpec>& FindCircleParams::specs() {
         abi::ParamSpec ac = spec("arcCorrection", "弧弦修正", T::Expert, "量测", P::Bool, true);
         ac.strTip = QStringLiteral("量测框沿切向平均的是弦而非弧，半径被系统性拉小 L²/(6R)（L=量测半宽、R=半径）；开启后按该解析式补偿。半宽越大、圆越小，影响越大：L=5、R=20 时半径偏小约 0.21 px");
         v.push_back(ac);
+        // 20260913 ZJH M6b / A-18 形位公差：圆度。定义按 GB/T 1958 的**最小包容区域宽度**——
+        // 各实测边点到拟合圆心的半径的 max − min，也就是「能把整条轮廓夹进去的两个同心圆相距多远」。
+        // 口径三条：
+        //   ① 统计全部实测边点（含 RANSAC 外点）。毛刺、崩边、压伤本身就是外点，剔掉等于把缺陷扔了；
+        //      代价是噪声也顶高读数，噪声大就提 sigma 或 threshold，不要靠剔外点来"修"圆度。
+        //   ② **与弧弦修正无关**：那条修正给半径加一个常数（+L²/(6R)），在 max−min 里整项抵消，
+        //      所以开不开弧弦修正，圆度读数逐位相同。直径读数才受它影响。
+        //   ③ 与直径判定各管各的：一个零件可以直径完全合格而轮廓是椭圆或带一个缺口（圆度大），
+        //      也可以很圆但整体偏大（直径超差）。两条都挂上才是完整的口径
+        abi::ParamSpec rd = spec("roundnessMax", "圆度上限", T::Judge, "判定", P::Double, 1e9);
+        rd.varMin = -1e9; rd.varMax = 1e9; rd.nDecimals = 3; rd.strSuffix = QStringLiteral("px");
+        rd.strTip = QStringLiteral("全部实测边点到拟合圆心的半径的 max−min（最小包容环带宽度），1e9 = 不判。"
+                                   "与弧弦修正无关——那是给半径加常数，在 max−min 里抵消");
+        v.push_back(rd);
         return v;
     }();
     return s_vecSpecs;
@@ -88,6 +102,7 @@ bool FindCircleParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nRandSeed = c.value(QStringLiteral("randSeed")).toInt();
     m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();   // 20260912 ZJH A2-T3
     m_bArcCorrection = c.value(QStringLiteral("arcCorrection")).toBool();       // 20260912 ZJH A2-T4
+    m_dRoundnessMax = c.value(QStringLiteral("roundnessMax")).toDouble();   // 20260913 ZJH A-18
     return true;
 }
 void FindCircleParams::toJson(QJsonObject& o) const {
@@ -101,6 +116,7 @@ void FindCircleParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
     o.insert(QStringLiteral("interpolation"), m_strInterpolation);
     o.insert(QStringLiteral("arcCorrection"), m_bArcCorrection);   // 20260912 ZJH A2-T4   // 20260912 ZJH A2-T3 照常落盘；老配方缺键时 validate 填 specs() 缺省
+    o.insert(QStringLiteral("roundnessMax"), m_dRoundnessMax);   // 20260913 ZJH A-18
 }
 void FindCircleParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

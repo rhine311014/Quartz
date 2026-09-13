@@ -137,11 +137,36 @@ bool finite(const GeoElem& e) {
     return std::isfinite(e.dRow) && std::isfinite(e.dCol);   // point
 }
 bool finitePt(double dRow, double dCol) { return std::isfinite(dRow) && std::isfinite(dCol); }
+
+// 20260913 ZJH M6b / A-14：元素的**代表点**。点用自身、圆用圆心、线用两端点的中点。
+// 中点与两点构线要拿它当输入，「圆心的中点」「两个圆心的连线」都是现场常用的构造
+// （两个定位孔连线定方向，是最常见的一种人工基准）
+QPointF repPoint(const GeoElem& e) {
+    if (e.strKind == QStringLiteral("line")) return QPointF((e.dC1 + e.dC2) * 0.5, (e.dR1 + e.dR2) * 0.5);
+    return QPointF(e.dCol, e.dRow);
+}
+// 20260913 ZJH 线的单位方向向量（row, col 两个分量）。线退化成一点时返回 false，调用方按"构造失败"处理
+bool unitDir(const GeoElem& line, double* pUr, double* pUc, double* pLen) {
+    const double dR = line.dR2 - line.dR1, dC = line.dC2 - line.dC1;
+    const double dLen = std::hypot(dR, dC);
+    if (!(dLen > 1e-12)) return false;
+    *pUr = dR / dLen; *pUc = dC / dLen; *pLen = dLen;
+    return true;
+}
 }
 QVector<abi::FieldDesc> GeoCalcTool::outputFields() const {
+    // 20260913 ZJH M6b / A-14：键名刻意与 readElem 期望的一致——点用 row/col、线用 row1/col1/row2/col2，
+    // 于是构造出来的元素可以被**下游另一个几何运算**当 kindA/kindB 直接引用，几何运算就串得起来了
+    //（例：两个孔心构一条线 → 再用这条线对第三个孔求垂距）。
+    // 「交点行/列」这个显示名在 T1 就定了，现在它也承载中点/构造点，改叫「结果点行/列」更准确，
+    // 但改显示名会让现场既有的看板列标题对不上，不值得——用途写在提示里
     return {field("value", "度量值", QMetaType::Double),
-            field("row", "交点行", QMetaType::Double, "px"),
-            field("col", "交点列", QMetaType::Double, "px"),
+            field("row", "结果点行", QMetaType::Double, "px"),
+            field("col", "结果点列", QMetaType::Double, "px"),
+            field("row1", "构造线起点行", QMetaType::Double, "px"),
+            field("col1", "构造线起点列", QMetaType::Double, "px"),
+            field("row2", "构造线终点行", QMetaType::Double, "px"),
+            field("col2", "构造线终点列", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
             field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
@@ -157,6 +182,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("value"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("row"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("col"), {dNaN});
+    for (const char* szKey : {"row1", "col1", "row2", "col2"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     GeoElem a, b;
     // 20260905 ZJH 上游键不存在（节点名写错、上游没跑）→ BadInput：这是接线错误，不是业务 NG，
     // 与"键在但值是 NaN"（下面算术里自然传播）严格分档，见任务说明的错误路径表
@@ -174,6 +200,11 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     // 20260905 ZJH intersect 专用：是否求到交点，独立于 dValue/inRange——见下面 Important 2 的处理。
     // 只有 measure=intersect 时才有意义，其余度量恒为 false，不参与它们的判定
     bool bFoundIntersect = false;
+    // 20260913 ZJH M6b / A-14：构造出来的线（四个坐标）与「构造是否成功」。
+    // 与 bFoundIntersect 分开而不是复用它：交点是 T1 就有的度量、它的判定语义与用例都已经钉死，
+    // 不去动它一个字；构造是新增的一族，自己带自己的成功谓词
+    double dL1r = dNaN, dL1c = dNaN, dL2r = dNaN, dL2c = dNaN;
+    bool bConstructed = false;
     // 20260905 ZJH 只在两者都是线时才有意义；a/b 不是线时四个端点分量恒为 0（readElem 的默认值），
     // 提前算好给 angle/intersect 的判定分支与叠加的弧线锚点共用，不重复算
     const double dRA = a.dR2 - a.dR1, dCA = a.dC2 - a.dC1;
@@ -220,6 +251,90 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     } else if (strM == QStringLiteral("concentric")) {
         if (a.strKind == QStringLiteral("line") || b.strKind == QStringLiteral("line")) return typeErr("point/circle", "point/circle");
         dValue = std::hypot(b.dRow - a.dRow, b.dCol - a.dCol);
+    } else if (strM == QStringLiteral("parallel") || strM == QStringLiteral("perpendicular")) {
+        // 20260913 ZJH M6b / A-18 形位公差。两条都出**长度**（px）而不是角度，理由值得写清楚：
+        // 图纸上的平行度/垂直度本来就是长度公差——「被测要素必须位于距离为 t 的两平行平面之间」。
+        // 报角度的话，同一个 0.1° 的偏差，在 20 px 的短边上只差 0.03 px（完全无所谓），
+        // 在 500 px 的长边上差 0.87 px（可能就超差了），一个角度数字说不清到底合不合格。
+        // 出长度就天然包含了「在多长的范围上偏这么多」，与图纸同一口径，也便于 A-19 落地后直接换成 mm。
+        //   · 平行度 = A 的两端点到 B 的**带符号**垂距之差的绝对值 = 这段长度上间隙变化了多少；
+        //   · 垂直度 = A 的方向向量在 B 的方向上的投影长度 = A 偏离「B 的垂线」在这段长度上差了多少。
+        // 两者都在理想时为 0，都随 A 的长度线性放大——所以示教时 A 要取图纸指定的那一段长度。
+        if (a.strKind != QStringLiteral("line") || b.strKind != QStringLiteral("line")) return typeErr("line", "line");
+        double dUr = 0, dUc = 0, dLenB = 0;
+        if (!unitDir(b, &dUr, &dUc, &dLenB)) {
+            ctx.strError = QStringLiteral("元素 B 退化成一点，没有方向");   // dValue 保持 NaN ⇒ 判不合格
+        } else if (strM == QStringLiteral("parallel")) {
+            dValue = std::abs(signedDistToLine(a.dR1, a.dC1, b) - signedDistToLine(a.dR2, a.dC2, b));
+        } else {
+            dValue = std::abs((a.dR2 - a.dR1) * dUr + (a.dC2 - a.dC1) * dUc);
+        }
+    } else if (strM == QStringLiteral("midpoint") || strM == QStringLiteral("lineThrough")
+               || strM == QStringLiteral("perpLine") || strM == QStringLiteral("paraLine")
+               || strM == QStringLiteral("bisector")) {
+        // 20260913 ZJH M6b / A-14 几何构造。共同约定（与 intersect 的 Ruling 26 一脉相承）：
+        // 构造没有标量可判，所以 dValue 在**构造成功时取 1.0**、失败时留 NaN。
+        // 1.0 而不是 0.0 也不是 NaN 的理由照抄那条裁定：界面有一条交叉验证不变量「NaN 永远不能显示绿」
+        //（CheckItemRows.cpp），dValue 恒 NaN 会让构造成功的行被强制标红、与 ok=true 自相矛盾；
+        // 取 0.0 又会被误读成「量出来的真实值是零」
+        const QPointF ptA = repPoint(a), ptB = repPoint(b);
+        if (strM == QStringLiteral("midpoint")) {
+            // 中点对三种元素都有定义（线取自身中点），所以不限类型——两个孔心的中点、
+            // 一条边与一个孔心的中点，现场都用得上
+            dRow = (ptA.y() + ptB.y()) * 0.5;
+            dCol = (ptA.x() + ptB.x()) * 0.5;
+            bConstructed = finitePt(dRow, dCol);
+        } else if (strM == QStringLiteral("lineThrough")) {
+            if (a.strKind == QStringLiteral("line") || b.strKind == QStringLiteral("line")) return typeErr("point/circle", "point/circle");
+            // 两点重合 ⇒ 方向没有定义，构造失败（不是判 NG 的"业务"失败，但也不该硬造一条线出来）
+            if (std::hypot(ptB.y() - ptA.y(), ptB.x() - ptA.x()) > 1e-9) {
+                dL1r = ptA.y(); dL1c = ptA.x(); dL2r = ptB.y(); dL2c = ptB.x();
+                bConstructed = finitePt(dL1r, dL1c) && finitePt(dL2r, dL2c);
+            } else ctx.strError = QStringLiteral("两个点重合，构不出直线");
+        } else if (strM == QStringLiteral("perpLine") || strM == QStringLiteral("paraLine")) {
+            if (a.strKind == QStringLiteral("line") || b.strKind != QStringLiteral("line")) return typeErr("point/circle", "line");
+            double dUr = 0, dUc = 0, dLenB = 0;
+            if (!unitDir(b, &dUr, &dUc, &dLenB)) {
+                ctx.strError = QStringLiteral("元素 B 退化成一点，没有方向");
+            } else {
+                // 构造出的线段**以 A 为中心、长度取 B 的长度**：以 A 为中心是因为"过点作线"里那个点
+                // 是主角（垂足在哪由 B 决定，不该让线段一头长一头短）；长度取 B 是为了在画面上与 B 可比，
+                // 也让下游拿它当元素时两条线的量程一致。方向：平行线取 B 的方向，垂线取 B 的法向 (−Uc, Ur)
+                const double dHalf = dLenB * 0.5;
+                const double dDr = (strM == QStringLiteral("paraLine")) ? dUr : -dUc;
+                const double dDc = (strM == QStringLiteral("paraLine")) ? dUc : dUr;
+                dL1r = ptA.y() - dHalf * dDr; dL1c = ptA.x() - dHalf * dDc;
+                dL2r = ptA.y() + dHalf * dDr; dL2c = ptA.x() + dHalf * dDc;
+                bConstructed = finitePt(dL1r, dL1c) && finitePt(dL2r, dL2c);
+            }
+        } else {   // bisector：角平分线
+            if (a.strKind != QStringLiteral("line") || b.strKind != QStringLiteral("line")) return typeErr("line", "line");
+            double dAr = 0, dAc = 0, dLenA = 0, dBr = 0, dBc = 0, dLenB = 0;
+            double dIR = dNaN, dIC = dNaN;
+            if (!unitDir(a, &dAr, &dAc, &dLenA) || !unitDir(b, &dBr, &dBc, &dLenB)) {
+                ctx.strError = QStringLiteral("有一条线退化成一点，没有方向");
+            } else if (!lineIntersection(a, b, &dIR, &dIC) || !finitePt(dIR, dIC)) {
+                // 平行（含上游 NaN，lineIntersection 是 fail-closed 的）⇒ 没有顶点可平分
+                ctx.strError = QStringLiteral("两条线平行或上游无效，没有交点可平分");
+            } else {
+                // 20260913 ZJH 一条**无向**直线有两个方向，于是两条线之间有两条互相垂直的平分线。
+                // 取哪一条必须说死，否则同一组输入在方向偶然翻转时会跳到另一条上——
+                // 约定取**锐角平分线**：先把 B 的方向翻到与 A 同侧（点积 ≥ 0），再取两单位向量之和。
+                // 这个选择是稳定的（不依赖上游端点谁先谁后），也是现场说「角平分线」时默认的那一条
+                const double dSign = (dAr * dBr + dAc * dBc >= 0.0) ? 1.0 : -1.0;
+                double dDr = dAr + dSign * dBr, dDc = dAc + dSign * dBc;
+                const double dNorm = std::hypot(dDr, dDc);
+                if (dNorm > 1e-12) {
+                    dDr /= dNorm; dDc /= dNorm;
+                    const double dHalf = (dLenA + dLenB) * 0.25;   // 两线长度的平均的一半
+                    dL1r = dIR - dHalf * dDr; dL1c = dIC - dHalf * dDc;
+                    dL2r = dIR + dHalf * dDr; dL2c = dIC + dHalf * dDc;
+                    dRow = dIR; dCol = dIC;   // 顺带把顶点也发出去，下游常要用它
+                    bConstructed = true;
+                } else ctx.strError = QStringLiteral("两条线反向重合，平分线没有定义");
+            }
+        }
+        if (bConstructed) dValue = 1.0;
     } else {   // distance：按 A/B 的类型组合分派，点/圆×点/圆、线×线、点/圆×线（含圆-线）三条公式覆盖全部组合，无类型限制
         const bool bALine = a.strKind == QStringLiteral("line");
         const bool bBLine = b.strKind == QStringLiteral("line");
@@ -255,7 +370,14 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     // （有没有求到交点），不是对 NaN 的特判分支，直接取 bFoundIntersect 就是这条评审明确允许的写法。
     // 其余度量维持原样：dValue 与 valueMin/valueMax 一起过 inRange（NaN 恒不在范围内）
     const bool bIsIntersect = strM == QStringLiteral("intersect");
-    const bool bOk = bIsIntersect ? bFoundIntersect : abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());
+    // 20260913 ZJH M6b / A-14：五项构造与 intersect 同一条路子——它们的合格谓词是「构造出来没有」，
+    // 不经过 inRange，valueMin/valueMax 不参与（提示里已经写明）
+    const bool bIsConstruct = strM == QStringLiteral("midpoint") || strM == QStringLiteral("lineThrough")
+                           || strM == QStringLiteral("perpLine") || strM == QStringLiteral("paraLine")
+                           || strM == QStringLiteral("bisector");
+    const bool bOk = bIsIntersect ? bFoundIntersect
+                   : bIsConstruct ? bConstructed
+                                  : abi::CheckItem::inRange(dValue, m_params.valueMin(), m_params.valueMax());
     const abi::OverlayColor colMeasure = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
     QVector<abi::OverlayItem> ov;
     // 20260906 ZJH Important 1（Ruling 38）：NaN 元素不推叠加，理由见上面 finite() 的注释
@@ -287,10 +409,34 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         }   // 平行：没有交点可锚，弧线跳过不画，不影响判定
     } else if (bIsIntersect && bFoundIntersect && finitePt(dRow, dCol)) {
         ov += crossOverlay(dRow, dCol, colMeasure);
+    } else if (strM == QStringLiteral("parallel") || strM == QStringLiteral("perpendicular")) {
+        // 20260913 ZJH 形位公差画的是「量在哪一段上」：A 的两个端点各自向 B 引垂线。
+        // 两条垂足连线之间的那段 B，就是这条公差覆盖的长度——现场据此判断示教的段取对没有
+        for (int i = 0; i < 2; ++i) {
+            const double dPr = (i == 0) ? a.dR1 : a.dR2, dPc = (i == 0) ? a.dC1 : a.dC2;
+            const QPointF ptFoot = footOnLine(dPr, dPc, b);
+            if (!finitePt(dPr, dPc) || !finitePt(ptFoot.y(), ptFoot.x())) continue;
+            abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = colMeasure;
+            seg.pts = {QPointF(dPc, dPr), ptFoot};
+            ov.push_back(seg);
+        }
+    } else if (bIsConstruct && bConstructed) {
+        // 构造出来的线画成一段（判定色），构造出来的点画成十字。两者不会同时有：
+        // 中点只出点，另外四项出线（角平分线**两个都出**——它顺带把顶点也发了，画出来正好标明"平分的是哪个角"）
+        if (finitePt(dL1r, dL1c) && finitePt(dL2r, dL2c)) {
+            abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = colMeasure;
+            seg.pts = {QPointF(dL1c, dL1r), QPointF(dL2c, dL2r)};
+            ov.push_back(seg);
+        }
+        if (finitePt(dRow, dCol)) ov += crossOverlay(dRow, dCol, colMeasure);
     }
     table.setScalar(ctx.strNode, QStringLiteral("value"), {dValue});
     table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
     table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});
+    table.setScalar(ctx.strNode, QStringLiteral("row1"), {dL1r});
+    table.setScalar(ctx.strNode, QStringLiteral("col1"), {dL1c});
+    table.setScalar(ctx.strNode, QStringLiteral("row2"), {dL2r});
+    table.setScalar(ctx.strNode, QStringLiteral("col2"), {dL2c});
     abi::CheckItem item;
     // 20260905 ZJH 评审 Important 2（Ruling 23）+ Ruling 26：intersect 的 CheckItem 单独处理——名字改
     // 「交点个数」（不再是笼统的「度量」，也不是 Ruling 23 最初定的「交点」；dValue 现在真的是个数
@@ -299,11 +445,15 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     // dMin/dMax 固定用哨兵 ∓1e9（无论用户在 valueMin/valueMax 里填了什么，intersect 不看这两个参数，
     // 界面按 unlimited() 识别哨兵会显示"不限"，不会把用户填的无关数字晃给操作员看，见 CheckItemRows.cpp 的
     // formatRange() 里的 unlimited() 用法）
-    item.strName = bIsIntersect ? QStringLiteral("交点个数") : QStringLiteral("度量");
+    // 20260913 ZJH 构造那一族的检查项名叫「构造成功」，dValue 是 1.0/NaN（理由同交点，见上面的 Ruling 26 注释）；
+    // 上下限固定用哨兵 ∓1e9，界面按 unlimited() 显示"不限"，不把用户填的无关数字晃给操作员看
+    item.strName = bIsIntersect ? QStringLiteral("交点个数")
+                 : bIsConstruct ? QStringLiteral("构造成功")
+                                : QStringLiteral("度量");
     item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
     item.dValue = dValue;
-    item.dMin = bIsIntersect ? -1e9 : m_params.valueMin();
-    item.dMax = bIsIntersect ? 1e9 : m_params.valueMax();
+    item.dMin = (bIsIntersect || bIsConstruct) ? -1e9 : m_params.valueMin();
+    item.dMax = (bIsIntersect || bIsConstruct) ? 1e9 : m_params.valueMax();
     item.bOk = bOk;
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

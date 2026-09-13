@@ -45,8 +45,14 @@ TEST_CASE("找圆: 直径 80、限值判定、随基准系平移、空图不通�
     CHECK(table.scalar("找圆.col")[0].toDouble() == doctest::Approx(100.0).epsilon(0.01));
     CHECK(table.scalar("找圆.ok")[0].toBool());
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("找圆.items"));
-    REQUIRE(items.size() == 1);
+    // 20260913 ZJH M6b / A-18：多了「圆度」一行，恒定挂出来（不判时上限显示"不限"）
+    REQUIRE(items.size() == 2);
     CHECK(items[0].strName == "直径"); CHECK(items[0].bOk);
+    CHECK(items[1].strName == "圆度");
+    CHECK(items[1].bOk);                                       // 缺省不判 ⇒ 恒放行
+    CHECK(CheckItem::unlimited(items[1].dMax));
+    INFO("圆度 " << table.scalar("找圆.roundness")[0].toDouble() << " px");
+    CHECK(table.scalar("找圆.roundness")[0].toDouble() < 1.5);   // 合成的正圆，只剩栅格化与亚像素抖动
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("找圆.overlay"));
     REQUIRE(ov.size() >= 2);                                               // 拟合圆 + 量测点折线
     CHECK(ov[0].kind == OverlayKind::Circle);

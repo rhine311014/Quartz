@@ -299,3 +299,122 @@ TEST_CASE("卡尺 A1: 基准系带尺度时量测框半长跟着缩放") {
     CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
     ctx.hoBase.HomMat2dIdentity();
 }
+
+// ============================================================================
+// 20260913 ZJH M6b 自查出来的缺陷 + U-06 调参辅助的算法侧
+// ============================================================================
+
+// 20260913 ZJH **单边找位的符号，在带角度的量测框上是反的**。
+// 发现经过：写卡尺阵列（M6b / A-15）时推导量测方向，发现单卡尺这里把行分量写成了 `+sin`。
+// HALCON rect2 的主轴方向是 (−sinφ, cosφ)（gen_rectangle2 的角点就是这么算的，扫描也从
+// t=−Length1 走到 +Length1），所以「框中心→边」在量测方向上的投影应当是
+//   (Δcol)·cosφ **−** (Δrow)·sinφ
+// 写成 `+sin` 会让**行分量整体反号**。为什么一直没被发现：既有的有符号用例只有一条，
+// 用的是 φ=0 的水平框——那时 sinφ=0，行分量根本不参与，两种写法给出完全相同的数。
+// 本用例用 φ=90° 的竖直框（行分量是全部），真值 −11.5：
+//   横条占行 88…111 ⇒ 亚像素边在 87.5 与 111.5；框心在行 100、量测方向朝**小行号**；
+//   扫描先遇到行 111.5 那条边，它在框心**之前** ⇒ t = −(111.5 − 100) = −11.5。
+// 错误写法会给 +11.5——符号恰好反过来，绝对值相同，所以只判绝对值的用例也照不出来。
+TEST_CASE("卡尺: 单边找位在带角度的框上符号正确（φ=90° 的竖直框，行分量是全部）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    // 横条：行 88…111（厚 24），列满幅
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion band; band.GenRectangle1(88.0, 0.0, 111.0, 199.0);
+    img = img.PaintRegion(band, 220.0, "fill");
+
+    ResultTable table; table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "卡尺";
+    QString strErr;
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100.0, 100.0, 1.5707963267948966, 40.0, 10.0));   // φ=90°
+    ps.set("mode", "pos"); ps.set("edgeSelect", "first");
+    ps.set("min", -1e9); ps.set("max", 1e9);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("首边有符号位置 " << table.scalar("卡尺.value")[0].toDouble() << "（真值 −11.5；写成 +sin 会给 +11.5）");
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(-11.5).epsilon(0.02));
+    CHECK(table.scalar("卡尺.edge1Row")[0].toDouble() == doctest::Approx(111.5).epsilon(0.02));
+
+    // 末边在行 87.5，在框心**之后** ⇒ +12.5。首末严格反号还不够（错误写法下也成立），
+    // 必须连绝对值一起判，上面那条才是真判据
+    ps.set("edgeSelect", "last");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(12.5).epsilon(0.02));
+    CHECK(table.scalar("卡尺.edge1Row")[0].toDouble() == doctest::Approx(87.5).epsilon(0.02));
+
+    // 20260913 ZJH φ=0 的水平框仍然按老口径给数（回归保护）：竖条的首边在列 79.5 ⇒ −20.5。
+    // 这条与既有用例重复是**有意**的——修符号时最容易顺手把 φ=0 那一支也弄反
+    table.setImage("图像源", "image", barImage());
+    ps.set("measureRoi", rect2(100.0, 100.0, 0.0, 60.0, 10.0));
+    ps.set("edgeSelect", "first");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(-20.5).epsilon(0.02));
+}
+
+// 20260913 ZJH U-06 调参辅助的**算法侧**：卡尺输出灰度剖面与边候选列表。
+// 设置窗口那个可拖阈值线的曲线控件（ProfileChart）属界面线，这里只保证数据齐备且口径说得清。
+TEST_CASE("卡尺: 幅值曲线与边候选列表（U-06 调参辅助的算法侧）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ResultTable table; table.setImage("图像源", "image", barImage());
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "卡尺";
+    QString strErr;
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100.0, 100.0, 0.0, 60.0, 10.0));
+    ps.set("mode", "pairs"); ps.set("min", 35.0); ps.set("max", 45.0);
+
+    // 缺省**不出**剖面：它每帧几百个数，产线上没人看，白占显示包与结果表
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.profile").isEmpty());
+    CHECK(table.scalar("卡尺.edgePos").isEmpty());
+
+    // 打开之后：剖面长度约等于 2×len1（沿量测方向每单位长度一个采样），且首尾在暗底、中段在亮条上
+    ps.set("outputProfile", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const QVariantList lstProfile = table.scalar("卡尺.profile");
+    INFO("剖面长度 " << lstProfile.size() << "（量测半长 60 ⇒ 约 120）");
+    // 20260913 ZJH 长度判据必须用 REQUIRE 不能用 CHECK：下面几行要按下标取值，
+    // 而 Debug 版 Qt 的 QList::first()/last()/operator[] 在空表上是 Q_ASSERT。
+    // CHECK 不中断，于是空表会一路走到 first() 触发断言——**在 Windows Debug 版上那是一个模态对话框**，
+    // 整个测试进程就吊在那儿不动了（本任务实测：进程挂了十几分钟、没有任何输出，
+    // 看上去像死循环，其实是在等一个没人点的弹窗）。凡是"先判长度再按下标取"的地方一律用 REQUIRE
+    REQUIRE(lstProfile.size() >= 100);
+    REQUIRE(lstProfile.size() <= 140);
+    CHECK(lstProfile.first().toDouble() == doctest::Approx(30.0).epsilon(0.2));    // 左端暗底
+    CHECK(lstProfile.last().toDouble() == doctest::Approx(30.0).epsilon(0.2));     // 右端暗底
+    CHECK(lstProfile[lstProfile.size() / 2].toDouble() == doctest::Approx(220.0).epsilon(0.2));   // 中段亮条
+
+    // 边候选：竖条两条边 ⇒ 两个候选，位置按**剖面下标**给（x 轴与 profile 同一套坐标，
+    // 界面才能把阈值线与候选点画在同一张图上），幅值一正一负
+    const QVariantList lstPos = table.scalar("卡尺.edgePos");
+    const QVariantList lstAmp = table.scalar("卡尺.edgeAmp");
+    REQUIRE(lstPos.size() == 2);
+    REQUIRE(lstAmp.size() == 2);
+    INFO("候选下标 " << lstPos[0].toDouble() << " / " << lstPos[1].toDouble()
+         << "，幅值 " << lstAmp[0].toDouble() << " / " << lstAmp[1].toDouble());
+    // 边在列 79.5 与 119.5，框心列 100、半长 60 ⇒ 剖面下标约 (79.5−40)=39.5 与 (119.5−40)=79.5
+    CHECK(lstPos[0].toDouble() == doctest::Approx(39.5).epsilon(0.05));
+    CHECK(lstPos[1].toDouble() == doctest::Approx(79.5).epsilon(0.05));
+    CHECK(lstAmp[0].toDouble() > 100.0);    // 暗→亮，正
+    CHECK(lstAmp[1].toDouble() < -100.0);   // 亮→暗，负
+    // 候选列表是**按阈值前的全部边**给的，与 threshold 无关——界面拖阈值线时靠它即时重画，
+    // 不必每拖一次就重跑一遍算子。这一条用「把阈值提到 200、候选仍是 2 个」来钉死
+    ps.set("threshold", 200.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("卡尺.edgePos").size() == 2);
+    CHECK(table.scalar("卡尺.profile").size() == lstProfile.size());
+
+    // 往返：新键落盘
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("outputProfile").toBool());
+}

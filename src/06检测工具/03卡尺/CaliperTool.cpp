@@ -34,6 +34,12 @@ QVector<abi::FieldDesc> CaliperTool::outputFields() const {
     return {field("value", "量测值", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
             field("edge2Row", "边2行", QMetaType::Double, "px"), field("edge2Col", "边2列", QMetaType::Double, "px"),
             field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), field("distances", "全部边对宽度", QMetaType::QVariantList, "px", true),
+            // 20260913 ZJH M6b / U-06 调参辅助：三个列表只在「输出幅值曲线」打开时才写，缺省是空表。
+            // x 轴口径统一成**剖面下标**——候选位置与剖面用同一套坐标，界面才能把阈值线、剖面曲线、
+            // 候选点画在同一张图上；若候选给的是图像坐标，界面还得自己换算一遍，换算口径一分岔就对不齐
+            field("profile", "灰度剖面", QMetaType::QVariantList, "", true),
+            field("edgePos", "边候选位置", QMetaType::QVariantList, "", true),
+            field("edgeAmp", "边候选幅值", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
@@ -47,6 +53,9 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     // 不先写的话，上一帧或上一次换模式留下的旧值会一直挂在结果表里被下游当成本帧的数——这类串帧最难查
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("distances"), {});
+    // 20260913 ZJH U-06 三个列表同样预写成空表：关掉这个开关时下游读到的就是"没有"，
+    // 而不是上一帧调参时留下的那一条曲线
+    for (const char* szKey : {"profile", "edgePos", "edgeAmp"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     table.setScalar(ctx.strNode, QStringLiteral("amplitude"), {dNaN});
     // 20260910 ZJH 修复轮 1 在场性对称：四个边坐标也一起预写 NaN。原来它们只在量到边时才写，于是
     // 「边对模式量到 → 切单边模式（不写 edge2*）」或「上一帧量到、这一帧量不到」时，旧坐标会一直留在
@@ -128,8 +137,14 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
                     // 20260910 ZJH 严格大于：并列时保留先出现的那条（HALCON 沿量测方向出边，先出现＝更靠近框起点）
                     if (bStrongest) { for (Hlong i = 1; i < a1.Length(); ++i) if (std::abs(a1[i].D()) > std::abs(a1[nPick].D())) nPick = i; }
                     // 20260910 ZJH 有符号位置：把「框中心→边」这个向量投影到量测方向（dPhi 已含基准系旋转）。
-                    // 正号＝沿量测方向在框中心之后，负号＝之前；只取投影而不取欧氏距离，才分得出前后、才好设上下限
-                    dValue = (c1[nPick].D() - dCol) * std::cos(dPhi) + (r1[nPick].D() - dRow) * std::sin(dPhi);
+                    // 正号＝沿量测方向在框中心之后，负号＝之前；只取投影而不取欧氏距离，才分得出前后、才好设上下限。
+                    // 20260913 ZJH M6b 修复：行分量的符号原来写成 `+sin`，**反了**。
+                    // rect2 的主轴方向是 (−sinφ, cosφ)——gen_rectangle2 的角点就是这么算的，扫描也从
+                    // t=−Length1 走到 +Length1——所以投影是 Δcol·cosφ **−** Δrow·sinφ。
+                    // 为什么一直没被照出来：既有的有符号用例只有一条，用的是 φ=0 的水平框，那时 sinφ=0、
+                    // 行分量根本不参与，两种写法给出完全相同的数。写卡尺阵列（A-15）推导量测方向时才发现。
+                    // 回归保护见 TestCaliper.cpp「单边找位在带角度的框上符号正确」那条用例（φ=90°，行分量是全部）
+                    dValue = (c1[nPick].D() - dCol) * std::cos(dPhi) - (r1[nPick].D() - dRow) * std::sin(dPhi);
                 }
             } else {
                 const char* szSelect = m_params.pairSelect() == QStringLiteral("first") ? "first" : m_params.pairSelect() == QStringLiteral("last") ? "last" : "all";
@@ -145,6 +160,36 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
                     if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
                     dValue = intra[nPick].D();
                 }
+            }
+            // 20260913 ZJH M6b / U-06 调参辅助：灰度剖面 + 全部边候选。只在开关打开时算——
+            // measure_projection 要把整个量测框重采样一遍（与一次量测同量级的开销），
+            // 候选列表还要再跑一次 measure_pos，产线上白花这份钱没有意义
+            if (m_params.outputProfile()) {
+                const HalconCpp::HTuple htProfile = measure.MeasureProjection(img);
+                const Hlong nProf = htProfile.Length();
+                QVariantList lstProfile;
+                lstProfile.reserve(static_cast<int>(nProf));
+                for (Hlong i = 0; i < nProf; ++i) lstProfile.push_back(htProfile[i].D());
+                table.setScalar(ctx.strNode, QStringLiteral("profile"), lstProfile);
+                // 候选按**极低阈值**取（1.0，不是用户设的 threshold）：界面拖阈值线时靠这张全量表
+                // 即时重画，不必每拖一格重跑算子。极性也固定用 all——阈值线两侧都要看得见
+                HalconCpp::HTuple pr, pc, pa, pd;
+                measure.MeasurePos(img, m_params.sigma(), 1.0, "all", "all", &pr, &pc, &pa, &pd);
+                QVariantList lstPos, lstAmp;
+                lstPos.reserve(static_cast<int>(pa.Length()));
+                lstAmp.reserve(static_cast<int>(pa.Length()));
+                // 位置换算成**剖面下标**，与曲线共用一套 x 轴。做法与量测方向的投影同一条公式：
+                // t = Δcol·cosφ − Δrow·sinφ ∈ [−Length1, +Length1]，再线性映到 [0, N−1]。
+                // 用 N−1 而不是 N 做分母，是因为剖面的首末两个采样正好落在框的两端，
+                // 不必去猜 HALCON 究竟取了 2·Length1 个还是 2·Length1+1 个采样
+                const double dSpan = (nProf > 1) ? (2.0 * dLen1) : 0.0;
+                for (Hlong i = 0; i < pa.Length(); ++i) {
+                    const double t = (pc[i].D() - dCol) * std::cos(dPhi) - (pr[i].D() - dRow) * std::sin(dPhi);
+                    lstPos.push_back(dSpan > 0.0 ? (t + dLen1) / dSpan * static_cast<double>(nProf - 1) : 0.0);
+                    lstAmp.push_back(pa[i].D());
+                }
+                table.setScalar(ctx.strNode, QStringLiteral("edgePos"), lstPos);
+                table.setScalar(ctx.strNode, QStringLiteral("edgeAmp"), lstAmp);
             }
         }
         const bool bOk = abi::CheckItem::inRange(dValue, m_params.min(), m_params.max());
