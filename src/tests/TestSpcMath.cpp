@@ -91,6 +91,50 @@ TEST_CASE("SpcMath: 能力指标 Cp/Cpk 用组内 σ、Pp/Ppk 用整体 s") {
     CHECK_FALSE(cap.bOneSided);
 }
 
+TEST_CASE("SpcMath: 过程偏心时 Ppk 必须用整体均值、小于 Pp，Cpk 仍用基线中心") {
+    // 20260913 ZJH 修复项 1 的回归用例。8 点全在 10.5 附近——序列自己的均值恰好是 10.5，
+    // 而 limits 的中心故意钉在 10.0（与规格 9.0~11.0 的正中心重合）。
+    // 这组数字专门用来"反向钓鱼"：若将来有人把 Pp/Ppk 改回用 limits.dCenter(=10.0) 算，
+    // 10.0 正好居中于规格两侧，算出来的 Ppk 会与 Cpk 走到同一个"完美居中"的假象、
+    // 且与 Pp 相等——那正是本次要修的 bug 的症状（Pp==Ppk，偏心被基线中心悄悄接住看不见）。
+    // 只有正确地用序列自己的均值 10.5（明显偏向 USL 一侧）算，Ppk 才会小于 Pp。
+    const QVector<double> vecEccentric{10.4, 10.6, 10.5, 10.5, 10.4, 10.6, 10.5, 10.5};
+
+    // 20260913 ZJH 基线限线直接手搭一个（不从 vecEccentric 反推）：中心 10.0、σ̂ 任取非零值
+    // 供 Cp/Cpk 计算，本用例不关心 Cp/Cpk 的具体数字，只关心它们用的是基线中心而不是整体均值
+    SpcLimits lim;
+    lim.bValid = true;
+    lim.dCenter = 10.0;
+    lim.dSigmaWithin = 0.1;
+    lim.dMrBar = 0.1 * kSpcD2;
+    lim.nPoints = 50;
+
+    const SpcCapability cap = computeCapability(vecEccentric, lim, 9.0, 11.0);
+
+    // 20260913 ZJH dMeanOverall 必须是序列自己的均值（10.5），dMean 仍是基线中心（10.0）
+    CHECK(cap.dMeanOverall == doctest::Approx(10.5));
+    CHECK(cap.dMean == doctest::Approx(10.0));
+
+    // 20260913 ZJH Cpk 用基线中心 10.0 算：规格 9~11 正好以它居中，Cpu=Cpl，故 Cpk==Cp
+    // （这是"相对基线、完美居中"，不代表这批数据自己也居中——下面的 Ppk 会戳破这个假象）
+    REQUIRE(cap.bHasCp);
+    REQUIRE(cap.bHasCpk);
+    CHECK(cap.dCpk == doctest::Approx(cap.dCp));
+
+    // 20260913 ZJH 核心判据：Ppk 必须严格小于 Pp。数据自己的均值 10.5 偏向 USL 一侧
+    // （离 USL 只有 0.5，离 LSL 有 1.5），Pp/Ppk 若正确地用 dMeanOverall 算，两者必然不等
+    REQUIRE(cap.bHasPp);
+    REQUIRE(cap.bHasPpk);
+    CHECK(cap.dPpk < cap.dPp);
+
+    // 20260913 ZJH 精确值复核：8 点对 10.5 的偏差为 ∓0.1 × 4 次，偏差平方和 = 0.04，
+    // /(8−1) 再开方就是整体 s；Ppk = min(USL−均值, 均值−LSL)/(3s) = min(0.5,1.5)/(3s)
+    const double dSigmaOverall = std::sqrt(0.04 / 7.0);
+    CHECK(cap.dSigmaOverall == doctest::Approx(dSigmaOverall));
+    CHECK(cap.dPp == doctest::Approx(2.0 / (6.0 * dSigmaOverall)));
+    CHECK(cap.dPpk == doctest::Approx(0.5 / (3.0 * dSigmaOverall)));
+}
+
 TEST_CASE("SpcMath: 单边规格、无规格、σ=0 三种边界") {
     const QVector<double> vec = baseSeries();
     const SpcLimits lim = computeLimits(vec);

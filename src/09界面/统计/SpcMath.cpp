@@ -38,11 +38,21 @@ SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimit
     const int nCount = static_cast<int>(vecValues.size());
     if (nCount < 2 || !limits.bValid) return out;
 
+    // 20260913 ZJH 复审修复轮 2（修复项 1）：dMean 是**基线中心线**，只给 Cp/Cpk 用；
+    // dMeanOverall 是这批数据自己的均值，只给 Pp/Ppk 用。此前两组都用 dMean，过程偏心时
+    // Pp 与 Ppk 会算出同一个值（骗人的"完美居中"），看不出 Ppk 相对 Cpk 存在的意义
     out.dMean = limits.dCenter;
-    // 20260913 ZJH 整体样本标准差，n−1 分母（样本而非总体：我们看到的是过程的一个样本）
+    double dSumOverall = 0.0;
+    for (double dV : vecValues) dSumOverall += dV;
+    out.dMeanOverall = dSumOverall / nCount;
+
+    // 20260913 ZJH 整体样本标准差，n−1 分母（样本而非总体：我们看到的是过程的一个样本）。
+    // 离差相对 dMeanOverall——这批数据自己的均值——而不是基线中心：σ 要回答"这批数据自己
+    // 离散成什么样"，参照点就必须是"这批数据自己的"中心，否则偏心时离差会对着一个偏的点量，
+    // 把 σ 算大，再把 Ppk 的偏心信号冲淡掉
     double dSumSq = 0.0;
     for (double dV : vecValues) {
-        const double dDelta = dV - out.dMean;
+        const double dDelta = dV - out.dMeanOverall;
         dSumSq += dDelta * dDelta;
     }
     out.dSigmaOverall = std::sqrt(dSumSq / (nCount - 1));
@@ -57,22 +67,24 @@ SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimit
     const double dSw = limits.dSigmaWithin;
     const double dSo = out.dSigmaOverall;
 
-    auto fill = [&](double dSigma, bool& bHasC, double& dC, bool& bHasK, double& dK) {
+    // 20260913 ZJH fill 现在显式接收"用哪个均值"：Cp/Cpk 传基线中心（dMean），
+    // Pp/Ppk 传整体均值（dMeanOverall）——这正是修复项 1 的核心，两组不再共用同一个均值
+    auto fill = [&](double dSigma, double dMean, bool& bHasC, double& dC, bool& bHasK, double& dK) {
         if (dSigma <= 0.0) return;
         if (bHasLsl && bHasUsl) { bHasC = true; dC = (dUsl - dLsl) / (6.0 * dSigma); }
         // 20260913 ZJH 单边时 Cpk 就是存在的那一侧；两侧都有时取较小者（离哪边近就受哪边限制）
         double dK1 = 0.0;
         bool bAny = false;
-        if (bHasUsl) { dK1 = (dUsl - out.dMean) / (3.0 * dSigma); bAny = true; }
+        if (bHasUsl) { dK1 = (dUsl - dMean) / (3.0 * dSigma); bAny = true; }
         if (bHasLsl) {
-            const double dLow = (out.dMean - dLsl) / (3.0 * dSigma);
+            const double dLow = (dMean - dLsl) / (3.0 * dSigma);
             dK1 = bAny ? std::min(dK1, dLow) : dLow;
             bAny = true;
         }
         if (bAny) { bHasK = true; dK = dK1; }
     };
-    fill(dSw, out.bHasCp, out.dCp, out.bHasCpk, out.dCpk);
-    fill(dSo, out.bHasPp, out.dPp, out.bHasPpk, out.dPpk);
+    fill(dSw, out.dMean, out.bHasCp, out.dCp, out.bHasCpk, out.dCpk);
+    fill(dSo, out.dMeanOverall, out.bHasPp, out.dPp, out.bHasPpk, out.dPpk);
     return out;
 }
 

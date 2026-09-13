@@ -36,6 +36,11 @@ bool specUnlimited(double d);
 // 20260913 ZJH 工序能力（设计 D-7）：Cp/Cpk 用**组内** σ̂（MR̄/d₂，回答"过程稳定时能力如何"），
 // Pp/Ppk 用**整体**样本标准差 s（回答"这批实际做出来如何"）。两者差得远本身就是过程不稳的信号，
 // 所以要摆在一起给，而不是二选一。
+// 20260913 ZJH 复审修复轮 2：**均值也要分两套**，不能只分 σ 不分均值——Cp/Cpk 配**基线中心**
+// （limits.dCenter，冻结时的 X̄），Pp/Ppk 配**整体均值**（本缓冲全部点自己的样本均值）。
+// 此前的实现两组指标都悄悄用了基线中心，过程发生偏心（均值漂离基线）时 Ppk 会被基线中心"接住"，
+// 算出来与 Cpk 同一个居中假设，白白看不出偏心——而"捕捉基线冻结之后发生的偏移"正是 Ppk 相对
+// Cpk 存在的全部价值，用错均值等于把这条指标废掉。
 // 每个指标各带一个 bHasXxx：σ=0、规格单边或两侧都不限时**不显示**，而不是给 0 或无穷大
 struct SpcCapability {
     bool   bHasCp = false;   double dCp = 0.0;
@@ -43,8 +48,12 @@ struct SpcCapability {
     bool   bHasPp = false;   double dPp = 0.0;
     bool   bHasPpk = false;  double dPpk = 0.0;
     bool   bOneSided = false;          // 只有一侧规格限，Cpk/Ppk 是单边值
-    double dMean = 0.0;
-    double dSigmaOverall = 0.0;        // 样本标准差，n−1 分母
+    double dMean = 0.0;                // **基线中心线**（= limits.dCenter），供 Cp/Cpk 使用
+    // 20260913 ZJH **本缓冲全部点的样本均值**（不是基线中心），供 Pp/Ppk 使用。
+    // 界面上「均值」一词后面必须接这个字段，不是 dMean——过程漂移时 dMean 仍停在冻结值，
+    // 照旧显示会被操作员读成"现在的平均值"，是误导
+    double dMeanOverall = 0.0;
+    double dSigmaOverall = 0.0;        // 样本标准差，n−1 分母，离差相对 dMeanOverall 而非 dMean
 };
 
 SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimits& limits,
