@@ -46,6 +46,9 @@ add_custom_command(TARGET quartz POST_BUILD
 # 20260913 ZJH M4-P4：Qt6Network.dll 拷到 exe 旁。单开一条 add_custom_command 而不去改上面那条
 # 已有的多 DLL 行——那一行正被界面线改着（H1 刚加了 OpenGL 两个），挤进同一行会让按 hunk 提交失效。
 # 漏拷的表现是 exe 双击即「找不到 Qt6Network.dll」，与 CLAUDE.md #9 记的 HttpServer 同一类坑
-find_package(Qt6 REQUIRED COMPONENTS Network)
+find_package(Qt6 REQUIRED COMPONENTS Network SerialPort)
 add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Network> $<TARGET_FILE_DIR:quartz>)
+# 20260913 ZJH M4 串口切片：Qt6SerialPort.dll 同理，理由见上一条
+add_custom_command(TARGET quartz POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::SerialPort> $<TARGET_FILE_DIR:quartz>)

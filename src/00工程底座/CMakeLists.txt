@@ -10,6 +10,10 @@ add_library(quartz_foundation STATIC
     SpscRingQueue.h
     BoundedQueue.h
     LatencyHistogram.h
+    # 20260913 ZJH HC3-T1：落盘出口的通用件（有界队列 + 工作线程 + 写函数）。
+    # 与显示出口语义相反：队列满**拒绝最新**而不是丢最旧，停机**排空**而不是丢掉——
+    # 落盘的每一条都是证据。两条出口共同的铁律是「绝不阻塞提交方」
+    AsyncSink.h
     ObjectPool.h
     ByteBlockPool.h
     ByteBlockPool.cpp

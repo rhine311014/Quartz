@@ -1,5 +1,6 @@
 #include "StationTile.h"
-#include "HalconView.h"
+#include "AppSettings.h"      // 20260913 ZJH H1 P3：读 view/engine 决定格内装哪个引擎
+#include "ImageViewPorts.h"   // 20260913 ZJH H1 P3：两个引擎的适配器与工厂
 #include "Theme.h"
 #include <QEvent>
 #include <QHBoxLayout>
@@ -50,8 +51,12 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
 
     pOuter->addWidget(m_pHeader);
 
-    // ---- HalconView：吃掉剩余全部空间 ----
-    m_pView = new HalconView(this);
+    // ---- 图像视图：吃掉剩余全部空间 ----
+    // 20260913 ZJH H1 P3：装哪个引擎由 AppSettings 的 view/engine 决定（缺省 halcon，认不出的值也回落 halcon）。
+    // **在构造时读一次、之后不再变**：换引擎要重建部件（一个是原生 HWND，一个是 GL 表面），
+    // 运行中热切换等于把整个网格拆了重搭，不值当；改设置后重启程序生效，与主题以外的其它设置项同口径
+    m_pPort = makeImageViewPort(viewEngineFromName(AppSettings::viewEngine()), this);
+    m_pView = m_pPort->widget();
     // 20260907 ZJH 评审修复轮 1 I4：HalconView 缺省继承整屏视图的最小尺寸（约 320×240），3×3 九格时
     // QGridLayout 的 minimumSizeHint 会顶到约 810px 高，顶穿常见 900px 高的窗口（拖不动、挤出滚动条甚至
     // 布局崩溃）。格子终究只是缩略预览，不需要整屏视图那个下限，收紧到一个"看得出内容大致形状"的最小值

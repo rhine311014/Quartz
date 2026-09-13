@@ -7,6 +7,7 @@
 // GL 那一半（纹理上传、绘制、LRU）不在这里：单元用例进程没有 GL 上下文，那部分由一次性 bench 程序 + GUI 冒烟覆盖。
 #include <doctest/doctest.h>
 #include "ImagePyramid.h"
+#include "ImageViewPorts.h"   // 20260913 ZJH H1 P3：引擎名解析（纯函数，不需要 GL 上下文）
 #include "TileGrid.h"
 #include <QByteArray>
 #include <QPoint>
@@ -287,4 +288,21 @@ TEST_CASE("ImagePyramid: 三通道按 R/G/B 交织，每个通道各自对得上
     CHECK(static_cast<quint8>(arrTile.at(nAt + 0)) == 11);
     CHECK(static_cast<quint8>(arrTile.at(nAt + 1)) == 7);
     CHECK(static_cast<quint8>(arrTile.at(nAt + 2)) == 0x55);
+}
+
+// 20260913 ZJH H1 P3：引擎选择的纯逻辑。GL 视图本身要 GL 上下文、进不了单元用例，
+// 但「按什么规则选引擎」是纯函数，而且它承载着一条产品保证——**认不出的取值一律回落 halcon**，
+// 让现场任何时候都能退回那条久经验证的路径。这条保证只有用例守得住
+TEST_CASE("H1 P3: 引擎名解析——只有 gl 走新引擎，其余一律回落 halcon") {
+    CHECK(viewEngineFromName(QStringLiteral("gl")) == ViewEngine::Gl);
+    CHECK(viewEngineFromName(QStringLiteral("GL")) == ViewEngine::Gl);        // 大小写不敏感：现场手改配置不该因为大写失效
+    CHECK(viewEngineFromName(QStringLiteral("halcon")) == ViewEngine::Halcon);
+    // 20260913 ZJH 下面四条是回落保证：空串（缺键）、拼错、别的引擎名、带空格的值，全部回落 halcon
+    CHECK(viewEngineFromName(QString()) == ViewEngine::Halcon);
+    CHECK(viewEngineFromName(QStringLiteral("opengl")) == ViewEngine::Halcon);
+    CHECK(viewEngineFromName(QStringLiteral("d3d")) == ViewEngine::Halcon);
+    CHECK(viewEngineFromName(QStringLiteral(" gl ")) == ViewEngine::Halcon);
+    // 20260913 ZJH 名字与枚举往返：写进配置的字符串必须能原样读回来，否则就是"改了设置不生效"
+    CHECK(viewEngineFromName(QString::fromLatin1(viewEngineName(ViewEngine::Gl))) == ViewEngine::Gl);
+    CHECK(viewEngineFromName(QString::fromLatin1(viewEngineName(ViewEngine::Halcon))) == ViewEngine::Halcon);
 }

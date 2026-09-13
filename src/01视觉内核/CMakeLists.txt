@@ -18,6 +18,29 @@ add_library(quartz_vision STATIC
     StationFrameSource.cpp
     FrameClock.h
     FrameClock.cpp
+    # 20260913 ZJH HC3-T2：异步存图。AsyncSink<ImageWriteJob> 的具体化——M3-T1 的 ImageSave 节点
+    # 只管往里扔活，工位线程一行磁盘代码都不碰。与显示出口相反：必须**持住**源帧直到写完
+    ImageWriter.h
+    ImageWriter.cpp
+    # 20260913 ZJH HC4-T1：帧持有者账。把池块预算从一个越改越长的表达式改成逐项列名的清单——
+    # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
+    FramePoolPlan.h
+    FramePoolPlan.cpp
+    # 20260913 ZJH HC6-T1：件号汇总。文件在 src/05主从/ 但编进 quartz_vision、命名空间 quartz::link
+    # （05主从/README.md 与架构文档 §12 的既定归属）。它**不含一行网络代码**——
+    # 输入 RunRecord、输出全线判定，单机多工位现在就用得上；将来主从，主机把从机上报的
+    # RunRecord 喂进同一个对象即可，这正是「单机是主从的特例」那句话的落法
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.cpp
+    # 20260913 ZJH HC6-T2：链路帧格式（架构文档 §8.4）。纯编解码，不碰 socket——
+    # 健壮性是重点：损坏后扫 magic 重对齐、长度不可信时分配前就拒、版本不认识时精确跳过
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.cpp
+    # 20260913 ZJH HC6-T3：消息集。控制消息用 UTF-8 JSON（抓包就能看懂），只有 ImageChunk
+    # 走二进制（像素 base64 要膨胀三分之一）。解码一律「返回 false + 给原因」，
+    # 不靠 Qt 的静默退化——那会让类型写错的报文变成合法但全零的命令
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
@@ -53,5 +76,7 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/CameraSupervisor.h
     ${QZ_CAMERA_DIR}/CameraSupervisor.cpp
 )
-target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR})
+# 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
+# 用例与将来的主机主循环都要 include 它）
+target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)

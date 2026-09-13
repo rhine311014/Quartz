@@ -13,6 +13,11 @@ add_library(quartz_ui STATIC
     # 是 HC2 的全部意义（150 MP 下那件事在界面线程上要占 61%，见 HC2 设计 §2 实测）
     ${QZ_ADAPTER_DIR}/ImageReducer.h
     ${QZ_ADAPTER_DIR}/ImageReducer.cpp
+    # 20260913 ZJH HC2-T2：显示出口的工作线程。把降采样挪出界面线程，产出小图后立刻放掉源帧
+    # （池块当场归还）。与 DisplayThrottle 的分工：那个管多久刷一次，这个管每次刷多大
+    ${QZ_ADAPTER_DIR}/DisplayImage.h
+    ${QZ_ADAPTER_DIR}/DisplayWorker.h
+    ${QZ_ADAPTER_DIR}/DisplayWorker.cpp
     # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
@@ -136,6 +141,11 @@ add_library(quartz_ui STATIC
     # 接线，于是它能被放在容器里换绑不同的视图（P3 九宫格每格一个视图、工具条只有一条）
     图像视图/ViewToolBar.h
     图像视图/ViewToolBar.cpp
+    # 20260913 ZJH H1 P3：工位格图像视图的窄接口 + 两个引擎的适配器 + 按设置选引擎的工厂。
+    # 接口只有运行画面真正用到的七件事；HalconView 一行未动（适配器转发，不让它去继承新接口）
+    图像视图/ImageViewPort.h
+    图像视图/ImageViewPorts.h
+    图像视图/ImageViewPorts.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /

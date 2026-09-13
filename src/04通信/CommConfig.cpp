@@ -98,47 +98,104 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         const QJsonObject tr = c.value(QStringLiteral("transport")).toObject();
         cc.strTransport = tr.value(QStringLiteral("type"))
                               .toString(cc.bSlave ? QStringLiteral("tcpServer") : QStringLiteral("tcpClient"));
-        if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")) {
+        if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")
+            && cc.strTransport != QLatin1String("serial")) {
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：transport.type 不认识「%2」，本切片只支持 tcpClient / tcpServer"
-                                       "（串口在下一切片）").arg(cc.strName, cc.strTransport);
+                *pErr = QStringLiteral("通道 %1：transport.type 不认识「%2」，只接受 "
+                                       "tcpClient / tcpServer / serial").arg(cc.strName, cc.strTransport);
             }
             return false;
         }
         if (cc.bSlave && cc.strTransport != QLatin1String("tcpServer")) {
-            // 20260913 ZJH 从站是被动应答，必须监听。配成 tcpClient 是概念错，不是可容忍的偏好
+            // 20260913 ZJH 从站是被动应答，必须监听。配成 tcpClient 或 serial 是概念错，不是可容忍的偏好
             if (pErr) {
                 *pErr = QStringLiteral("通道 %1：从站必须用 tcpServer 传输，收到「%2」")
                             .arg(cc.strName, cc.strTransport);
             }
             return false;
         }
-        cc.strHost = tr.value(QStringLiteral("host")).toString().trimmed();
-        if (cc.strTransport == QLatin1String("tcpClient") && cc.strHost.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
-            return false;
-        }
-        const int nPort = tr.value(QStringLiteral("port")).toInt(-1);
-        // 20260913 ZJH 从站允许 0（让 OS 挑端口，用例要用）；主站必须给出真实端口
-        const int nPortMin = cc.bSlave ? 0 : 1;
-        if (nPort < nPortMin || nPort > 65535) {
-            if (pErr) {
-                *pErr = QStringLiteral("通道 %1：transport.port 为 %2，应在 %3–65535")
-                            .arg(cc.strName).arg(nPort).arg(nPortMin);
+
+        // 20260913 ZJH 串口分支：参数与 TCP 完全不同（没有 host/port，换成端口名与八个通信参数），
+        // 所以整段单独走，不与 TCP 混在一处判
+        if (cc.strTransport == QLatin1String("serial")) {
+            cc.serial.strPort = tr.value(QStringLiteral("port")).toString().trimmed();
+            if (cc.serial.strPort.isEmpty()) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：serial 传输的 transport.port 要填串口名（如 COM3），不是数字端口")
+                                .arg(cc.strName);
+                }
+                return false;
             }
-            return false;
+            cc.serial.nBaudRate = tr.value(QStringLiteral("baudRate")).toInt(9600);
+            if (cc.serial.nBaudRate <= 0) {
+                if (pErr) *pErr = QStringLiteral("通道 %1：波特率 %2 非法").arg(cc.strName).arg(cc.serial.nBaudRate);
+                return false;
+            }
+            cc.serial.nDataBits = tr.value(QStringLiteral("dataBits")).toInt(8);
+            if (cc.serial.nDataBits < 5 || cc.serial.nDataBits > 8) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：数据位 %2 越界，只接受 5–8").arg(cc.strName).arg(cc.serial.nDataBits);
+                }
+                return false;
+            }
+            cc.serial.strParity      = tr.value(QStringLiteral("parity")).toString(QStringLiteral("none"));
+            cc.serial.strStopBits    = tr.value(QStringLiteral("stopBits")).toString(QStringLiteral("1"));
+            cc.serial.strFlowControl = tr.value(QStringLiteral("flowControl")).toString(QStringLiteral("none"));
+            // 20260913 ZJH 三个字符串枚举在**装配期**就校验，不留到 open() 才发现。
+            // 串口参数配错的现场表现是收到一堆乱码，比一句明确的配置错难查得多
+            QSerialPort::Parity      parity{};
+            QSerialPort::StopBits    stopBits{};
+            QSerialPort::FlowControl flow{};
+            if (!SerialTransport::parityFromText(cc.serial.strParity, &parity)) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：校验位「%2」不认识，只接受 none / even / odd")
+                                .arg(cc.strName, cc.serial.strParity);
+                }
+                return false;
+            }
+            if (!SerialTransport::stopBitsFromText(cc.serial.strStopBits, &stopBits)) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：停止位「%2」不认识，只接受 1 / 1.5 / 2")
+                                .arg(cc.strName, cc.serial.strStopBits);
+                }
+                return false;
+            }
+            if (!SerialTransport::flowControlFromText(cc.serial.strFlowControl, &flow)) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：流控「%2」不认识，只接受 none / hardware / software")
+                                .arg(cc.strName, cc.serial.strFlowControl);
+                }
+                return false;
+            }
+        } else {
+            cc.strHost = tr.value(QStringLiteral("host")).toString().trimmed();
+            if (cc.strTransport == QLatin1String("tcpClient") && cc.strHost.isEmpty()) {
+                if (pErr) *pErr = QStringLiteral("通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
+                return false;
+            }
+            const int nPort = tr.value(QStringLiteral("port")).toInt(-1);
+            // 20260913 ZJH 从站允许 0（让 OS 挑端口，用例要用）；主站必须给出真实端口
+            const int nPortMin = cc.bSlave ? 0 : 1;
+            if (nPort < nPortMin || nPort > 65535) {
+                if (pErr) {
+                    *pErr = QStringLiteral("通道 %1：transport.port 为 %2，应在 %3–65535")
+                                .arg(cc.strName).arg(nPort).arg(nPortMin);
+                }
+                return false;
+            }
+            cc.nPort = static_cast<quint16>(nPort);
         }
-        cc.nPort = static_cast<quint16>(nPort);
         cc.nConnectTimeoutMs = std::clamp(tr.value(QStringLiteral("connectTimeoutMs")).toInt(1000), 50, 10000);
 
         // ---- protocol ----
         const QJsonObject pr = c.value(QStringLiteral("protocol")).toObject();
         cc.strProtocol = pr.value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));
-        if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("mc3e")
+        if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("modbusRtu")
+            && cc.strProtocol != QLatin1String("mc3e")
             && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("ascii")) {
             if (pErr) {
                 *pErr = QStringLiteral("通道 %1：protocol.type 不认识「%2」，只接受 "
-                                       "modbusTcp / mc3e / pcLink / ascii").arg(cc.strName, cc.strProtocol);
+                                       "modbusTcp / modbusRtu / mc3e / pcLink / ascii").arg(cc.strName, cc.strProtocol);
             }
             return false;
         }
@@ -189,9 +246,20 @@ QJsonObject CommConfig::toJson() const {
 
         QJsonObject tr;
         tr.insert(QStringLiteral("type"), c.strTransport);
-        if (!c.strHost.isEmpty()) tr.insert(QStringLiteral("host"), c.strHost);
-        tr.insert(QStringLiteral("port"), static_cast<int>(c.nPort));
-        tr.insert(QStringLiteral("connectTimeoutMs"), c.nConnectTimeoutMs);
+        if (c.strTransport == QLatin1String("serial")) {
+            // 20260913 ZJH 串口的 port 是**串口名**（COM3），不是数字端口——与 TCP 复用同一个键名，
+            // 类型不同。这是有意的：现场看配置时「port 填哪个口」是同一个心智概念
+            tr.insert(QStringLiteral("port"), c.serial.strPort);
+            tr.insert(QStringLiteral("baudRate"), c.serial.nBaudRate);
+            tr.insert(QStringLiteral("dataBits"), c.serial.nDataBits);
+            tr.insert(QStringLiteral("parity"), c.serial.strParity);
+            tr.insert(QStringLiteral("stopBits"), c.serial.strStopBits);
+            tr.insert(QStringLiteral("flowControl"), c.serial.strFlowControl);
+        } else {
+            if (!c.strHost.isEmpty()) tr.insert(QStringLiteral("host"), c.strHost);
+            tr.insert(QStringLiteral("port"), static_cast<int>(c.nPort));
+            tr.insert(QStringLiteral("connectTimeoutMs"), c.nConnectTimeoutMs);
+        }
 
         QJsonObject pr;
         pr.insert(QStringLiteral("type"), c.strProtocol);

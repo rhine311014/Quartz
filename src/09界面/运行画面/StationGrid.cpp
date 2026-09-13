@@ -1,6 +1,6 @@
 #include "StationGrid.h"
 #include "GridShape.h"
-#include "HalconView.h"
+#include "ImageViewPort.h"   // 20260913 ZJH H1 P3：格内视图的窄接口（不再需要 HalconView 的完整类型）
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
 #include "StationTile.h"
 #include <QGridLayout>
@@ -121,7 +121,7 @@ void StationGrid::setZoomed(bool bZoomed) {
     applyZoomVisibility();
 }
 
-HalconView* StationGrid::view(const QString& strStation) {
+ImageViewPort* StationGrid::view(const QString& strStation) {
     StationTile* pTile = m_mapTiles.value(strStation, nullptr);
     return pTile ? pTile->view() : nullptr;
 }

@@ -11,7 +11,9 @@ class QGridLayout;
 namespace quartz::ui {
 
 class StationTile;
-class HalconView;
+// 20260913 ZJH H1 P3：格内视图改由窄接口 ImageViewPort 暴露（背后可能是 HalconView 也可能是 GlImageView，
+// 由 AppSettings 的 view/engine 决定）。本头文件只需要前置声明
+class ImageViewPort;
 
 // 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.1/§6.1）：多工位网格——按 gridShape（Task 1）把工位铺成
 // N 格，每格一个 StationTile。本类只管"格子怎么摆、哪格对应哪个工位名"，不认识 Solution/引擎/桥——喂给每格
@@ -41,7 +43,7 @@ public:
     void clearStation(const QString& strStation);          // HalconView::clear + 判定块 None + 件号「—」
     void setZoomed(bool bZoomed);                          // 放大态：只显示选中格（其余格 setVisible(false)，不 delete）
     bool zoomed() const { return m_bZoomed; }
-    HalconView* view(const QString& strStation);            // 无该工位返回 nullptr
+    ImageViewPort* view(const QString& strStation);          // 无该工位返回 nullptr
 
 signals:
     void tileClicked(const QString& strStation);

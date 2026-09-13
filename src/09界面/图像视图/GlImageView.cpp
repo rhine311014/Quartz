@@ -1,6 +1,7 @@
 // 20260913 ZJH H1 P1：GPU 瓦片图像视图的实现。见 GlImageView.h 头注的职责与与 HalconView 的分野。
 #include "GlImageView.h"
 #include "Theme.h"
+#include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
 #include <QElapsedTimer>
 #include <QFont>
 #include <QFontMetricsF>
@@ -117,7 +118,7 @@ QSize GlImageView::deviceExtent() const {
 }
 
 bool GlImageView::setFrame(const abi::FramePtr& pFrame, QString* pErr) {
-    if (!pFrame) {                                  // 空帧 = 清空（节流器在途上限时会给空帧）
+    if (!pFrame) {                                  // 空帧 = 清空（调用方显式要求清空时才走到这里）
         clear();
         return true;
     }
@@ -127,10 +128,40 @@ bool GlImageView::setFrame(const abi::FramePtr& pFrame, QString* pErr) {
         clear();
         return false;
     }
-    dropAllTextures();                              // 换图了，旧瓦片全部作废
-    resetViewToFit();
+    dropAllTextures();                              // 换图了，旧瓦片全部作废（金字塔已经是新的，旧纹理对不上）
+    // 20260913 ZJH H1 P3：**只有图幅变了才重新适配**（与 HalconView::showRecord 同一条裁定）。
+    // 实况每 100 ms 一帧，帧帧重置视野等于用户根本没法放大看一个地方——手一松就跳回整幅图
+    const QSize szNew(m_pyramid.width(), m_pyramid.height());
+    if (szNew != m_szImage || !m_bPartValid) {
+        m_szImage = szNew;
+        resetViewToFit();
+    }
     update();
     return true;
+}
+
+void GlImageView::showRecord(const RecordView& view) {
+    // 20260913 ZJH ① 冻结与静态图会话：底图与叠加一起冻住，整条早退（理由见头文件那段契约注释）
+    if (m_bFrozen || m_bStatic) return;
+    // 20260913 ZJH 叠加图元跟着这一条记录换。pDisplay 可能为空（极早期/异常路径），那就画空
+    m_vecOverlays = view.pDisplay ? view.pDisplay->overlays : QVector<abi::OverlayItem>();
+    // 20260913 ZJH ② pFrame 为空时**保留原帧**：桥的在途上限会送来只带计数不带像素的记录，
+    // 那不是"没有图"，清掉会以 10 Hz 闪黑
+    if (view.pFrame) {
+        QString strErr;
+        if (!setFrame(view.pFrame, &strErr)) {
+            // 20260913 ZJH 建金字塔失败（非 8 位图、未初始化图等）：记一条就走，绝不让它掀翻这一帧的界面刷新。
+            // setFrame 内部已经 clear() 过，屏幕是底色而不是一张过期的图
+            QZ_LOGW("GlImageView", QStringLiteral("底图无法显示：%1").arg(strErr));
+            return;
+        }
+        return;                                     // setFrame 里已经 update() 过
+    }
+    update();                                       // 只换了叠加
+}
+
+void GlImageView::setFrozen(bool bFrozen) {
+    m_bFrozen = bFrozen;                            // 20260913 ZJH 纯开关：不主动重绘，冻结时屏幕本来就该保持原样
 }
 
 bool GlImageView::setStaticImage(const HalconCpp::HImage& hoImage, QString* pErr) {
@@ -140,7 +171,8 @@ bool GlImageView::setStaticImage(const HalconCpp::HImage& hoImage, QString* pErr
         return false;
     }
     dropAllTextures();
-    resetViewToFit();
+    m_szImage = QSize(m_pyramid.width(), m_pyramid.height());
+    resetViewToFit();                               // 静态图是"换了一张要看的图"，总是重新适配
     update();
     return true;
 }
@@ -149,21 +181,32 @@ void GlImageView::clear() {
     m_pyramid.clear();
     m_pFrame.reset();
     m_bPartValid = false;
+    m_szImage = QSize();          // 20260913 ZJH 清空后下一张图必定重新适配（图幅比对从"没有图幅"开始）
+    m_vecOverlays.clear();
     dropAllTextures();
     update();
 }
 
 void GlImageView::dropAllTextures() {
     if (m_mapTex.isEmpty()) { m_lstLru.clear(); return; }
-    // 20260913 ZJH 只有上下文当前时才能 glDeleteTextures。够不到上下文就只清账本——
-    // 那种情形只发生在上下文已经被销毁时（那时纹理已随上下文一起没了），不是泄漏
-    const bool bCanDelete = m_bGlReady && context() != nullptr && QOpenGLContext::currentContext() == context();
+    // 20260913 ZJH H1 P3 修一处只在实况路径才暴露的缺陷：本函数原本只在「上下文恰好当前」时才真删纹理，
+    // 否则**只清账本**。P1/P2 走的都是 bench 与静态图（换图很少，且多半从析构/paintGL 进来，上下文正好当前），
+    // 所以没事；接进工位格后 setFrame 每帧都被节流器调一次，而那条路径上上下文**不是**当前的——
+    // 于是每帧泄漏一批纹理，账本却显示为零。表现是跑十几分钟后显存被吃光。
+    // 修法：上下文还在但不当前时，自己借一次（makeCurrent/doneCurrent 成对）；已经当前就不动它
+    // （析构与 aboutToBeDestroyed 那两条路径是外层先 makeCurrent 的，这里再嵌一层 doneCurrent 会把
+    // 外层的当前状态提前释放掉）。上下文已经销毁就只清账本——那时纹理已随上下文一起没了，不是泄漏
+    const bool bHaveCtx = m_bGlReady && context() != nullptr;
+    const bool bAlreadyCurrent = bHaveCtx && QOpenGLContext::currentContext() == context();
+    if (bHaveCtx && !bAlreadyCurrent) makeCurrent();
+    const bool bCanDelete = bHaveCtx && QOpenGLContext::currentContext() == context();
     for (auto it = m_mapTex.begin(); it != m_mapTex.end(); ++it) {
         if (bCanDelete && it->nId != 0) {
             const GLuint nId = it->nId;
             glDeleteTextures(1, &nId);
         }
     }
+    if (bHaveCtx && !bAlreadyCurrent) doneCurrent();
     m_mapTex.clear();
     m_lstLru.clear();
     m_stats.nTexBytes = 0;

@@ -2,7 +2,7 @@
 # Qt6 的 find_package 允许对同一个包分次要不同组件，多次调用会合并——src/tests/CMakeLists.txt 对
 # Qt6::Test 用的就是同一手法。CLAUDE.md #9 的 vcpkg 子集陷阱在这里不适用：CMAKE_PREFIX_PATH 指向
 # 系统 Qt 安装（E:/DevelopmentTools/QT/6.10.1/msvc2022_64），Qt6Network 的 cmake 配置与 DLL 都在那里
-find_package(Qt6 REQUIRED COMPONENTS Network)
+find_package(Qt6 REQUIRED COMPONENTS Network SerialPort)
 
 # 20260913 ZJH M4 通信层（架构设计 §7.2）。静态库，链 Qt6::Network。
 # 算子**看不见**本库——它们只经 abi::ICommAccess 访问通信，所以本库绝不进算子 DLL 的链接表
@@ -35,6 +35,10 @@ add_library(quartz_comm STATIC
     CommConfig.cpp
     CommPool.h
     CommPool.cpp
+    SerialTransport.h
+    SerialTransport.cpp
+    协议/ModbusRtu.h
+    协议/ModbusRtu.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network)
+target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network Qt6::SerialPort)

@@ -1,0 +1,79 @@
+#include "FramePoolPlan.h"
+#include <QStringList>
+
+namespace quartz::vision {
+
+namespace {
+
+// 20260913 ZJH 桥已投递未消费的上限。这里刻意**写死 4 并注明出处**，而不是去 include
+// `07适配层/SignalBridge.h`——本文件属 vision 层，不该反向依赖适配层（分层约束）。
+// SignalBridge::kMaxInFlight 若改了，这里跟着改，两处都有注释互指
+constexpr int kBridgeInFlight = 4;   // = quartz::ui::SignalBridge::kMaxInFlight
+
+void addHolder(FramePoolPlan* pPlan, const QString& strName, int nBlocks, bool bHard) {
+    if (nBlocks <= 0) return;   // 0 块的项不进清单：报告里出现「XXX 0 块」只会干扰阅读
+    pPlan->vecHolders.push_back(FrameHolder{strName, nBlocks, bHard});
+    pPlan->nRequired += nBlocks;
+    if (bHard) pPlan->nRequiredHard += nBlocks;
+}
+
+}
+
+FramePoolPlan planFramePool(const FramePoolInputs& in, int nProvisioned) {
+    FramePoolPlan plan;
+    plan.nProvisioned = nProvisioned;
+    const int nCap = in.nQueueCapacity > 0 ? in.nQueueCapacity : 1;
+    const int nN = in.nConsumers > 0 ? in.nConsumers : 0;
+
+    // ---- 每个消费工位各占一份 ----
+    addHolder(&plan, QStringLiteral("工位帧队列"), nN * nCap, true);
+    addHolder(&plan, QStringLiteral("工位正在跑的那一轮"), nN * 1, true);
+
+    if (in.bGuiHolders) {
+        // 20260913 ZJH 界面侧的四个持帧方（07适配层/README.md 的持帧账列全了来历）。
+        // 按「三方都开着」的最坏情形算——不然一开设置窗口就可能开始丢帧
+        addHolder(&plan, QStringLiteral("显示节流器每工位最新一条"), nN * 1, false);
+        addHolder(&plan, QStringLiteral("运行画面每工位缓存一条"), nN * 1, false);
+        addHolder(&plan, QStringLiteral("网格每工位一格"), nN * 1, false);
+        addHolder(&plan, QStringLiteral("桥已投递未消费"), kBridgeInFlight, false);
+        addHolder(&plan, QStringLiteral("编辑器预览条"), 1, false);
+        addHolder(&plan, QStringLiteral("节点设置窗口最近一帧"), 1, false);
+    }
+
+    if (in.bDisplayOutlet) {
+        // 20260913 ZJH HC2 显示出口：每工位一个待办槽，外加正在降采样的那一条。
+        // 降采样**产出小图之后就放掉帧**，所以只有这两处会持住，不会更多
+        addHolder(&plan, QStringLiteral("显示出口每工位待办槽"), nN * 1, true);
+        addHolder(&plan, QStringLiteral("显示出口正在降采样的那一条"), 1, true);
+    }
+
+    if (in.nPersistCapacity > 0) {
+        // 20260913 ZJH HC3 落盘出口：队列里**每一条都持着 FramePtr**（写盘在另一条线程、
+        // 另一个时刻，池块不能在这期间被回收），所以容量有多大就占多少块——
+        // 这是本切片要堵的那个洞，29 MP + 容量 16 时是 440 MiB
+        addHolder(&plan, QStringLiteral("落盘出口队列"), in.nPersistCapacity, true);
+        addHolder(&plan, QStringLiteral("落盘出口正在写的那一条"), 1, true);
+    }
+
+    return plan;
+}
+
+QString FramePoolPlan::report() const {
+    QStringList lst;
+    for (const FrameHolder& h : vecHolders) lst << QStringLiteral("%1 %2").arg(h.strName).arg(h.nBlocks);
+    QString strTail;
+    if (!ok()) {
+        strTail = QStringLiteral("，**硬需求就差 %1 块**").arg(nRequiredHard - nProvisioned);
+    } else if (!okWithGuiReserve()) {
+        // 20260913 ZJH 硬需求够、软预留不够：能跑，但界面一开可能开始丢帧。说清楚是哪一种
+        strTail = QStringLiteral("，界面预留差 %1 块（能跑，但开界面可能丢帧）").arg(nRequired - nProvisioned);
+    }
+    return QStringLiteral("%1 = 需求 %2 块（其中硬需求 %3）/ 实配 %4 块%5")
+        .arg(lst.join(QStringLiteral(" + ")))
+        .arg(nRequired)
+        .arg(nRequiredHard)
+        .arg(nProvisioned)
+        .arg(strTail);
+}
+
+}

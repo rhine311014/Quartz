@@ -10,6 +10,9 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 # target_link_libraries 的 PUBLIC 传递。少了这一行，配置期就报「Error evaluating
 # generator expression: $<TARGET_FILE:Qt6::Network>」——踩过一次
 find_package(Qt6 REQUIRED COMPONENTS Network)
+# 20260913 ZJH M4 串口切片：Qt6::SerialPort 同理要在**本目录**再找一次——
+# 导入目标是目录作用域的，不随 PUBLIC 链接传递，下面拷 DLL 的裸生成表达式需要它可见
+find_package(Qt6 REQUIRED COMPONENTS SerialPort)
 
 add_executable(quartz_tests
     TestMain.cpp
@@ -20,10 +23,46 @@ add_executable(quartz_tests
     # 20260913 ZJH HC1-T1：延迟分桶直方图。四种分布（均匀/对数正态/双峰/长尾）与离线排序逐一比对——
     # 产线延迟是双峰加长尾，这正是不用 P² 估计而用分桶的理由（HC1 设计 §3.1）
     TestLatencyHistogram.cpp
+    # 20260913 ZJH HC3-T1：落盘出口的通用件。五条判据各照住一条**与显示出口相反**的语义——
+    # 不阻塞提交方、队列满**拒绝最新**（不是丢最旧：落盘每条都是证据）、写失败计数可见、
+    # 停机**排空**（不是丢掉）、以及两种溢出策略的对照（丢最晚 vs 丢最早）
+    TestAsyncSink.cpp
+    # 20260913 ZJH HC3-T2：异步存图。四条判据——写盘不在提交线程上、**持住源帧直到写完**
+    # （与显示出口相反）、配额滚动删除按时间从旧到新且留 10% 余量、坏路径与坏格式计数可见
+    TestImageWriter.cpp
+    # 20260913 ZJH HC4-T1：帧持有者账。五条判据——与 HC1 的账逐字一致、清单完备性
+    # （漏登记一项会被抓到）、无头时界面那几项消失、落盘出口的份额恰好是 容量+1
+    # （那正是 HC3 开的洞）、配不够时报告说得出差多少
+    TestFramePoolPlan.cpp
+    # 20260913 ZJH HC4-T2：HALCON 临时内存缓存策略。判据刻意**不测性能**——三档吞吐区间
+    # 完全重叠，写成断言只会得到随机红灯；钉的是「真的设进了 HALCON」（从 HALCON 读回来，
+    # 不是读自己的副本）、缺省 Idle 且环境变量可覆盖、以及策略名进得了日志
+    TestHalconMemCache.cpp
+    # 20260913 ZJH HC6-T1：件号汇总。七条判据，其中最要紧的是「缺席工位缺省判不合格」
+    # （架构文档 §16-4 挂了很久的待裁定项）与「并发喂同一件，判定恰好出一次」——
+    # 多出一次 = PLC 收到两个互相矛盾的信号，少出一次 = 那一件永远没有结论。
+    # 超时全部靠 tick() 喂时间，用例是确定性的，不睡一秒
+    TestPartAggregator.cpp
+    # 20260913 ZJH HC6-T2：链路帧格式。格式文档已定死，这八条照的是**健壮性**——
+    # CRC-32 与公开向量对得上（互通性全押在这一条）、逐字节喂能拼回、垃圾后能重对齐、
+    # 坏 CRC 不毁链路、长度被污染时分配前就拒、版本不认识时精确跳过而流仍对齐
+    TestLinkFrame.cpp
+    # 20260913 ZJH HC6-T3：消息集。有决策含量的是**握手**——三个版本任一不同即拒、
+    # 口令不对即拒**且报文里绝不出现口令本身**、推方案前比对插件清单缺算子就拒推；
+    # 外加「多出来的字段要被忽略」（滚动升级的前提）与「坏 JSON 给原因不崩」
+    TestLinkMessage.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。三条核心判据——选级口径（选过头=欠采样，
     # 量测界面上等于抹掉一行缺陷）、逐级减半（设计 §2 实测：一次大倍率 weighted 反而更贵）、
     # **产出不引用源图内存**（源帧即相机池块，产出后必须能立刻归还，共享就是悬垂读）
     TestImageReducer.cpp
+    # 20260913 ZJH HC2-T2：显示出口的工作线程。四条核心判据——每工位一槽覆盖即丢（给显示排队
+    # 排出来的都是过时画面，且每条钉一块池块）、**产出后源帧被放掉**（不放掉就只是把活挪了个线程）、
+    # 降采样确实不在调用线程上、以及关着/没帧/失败三条路都原样放行绝不吞帧
+    TestDisplayWorker.cpp
+    # 20260913 ZJH HC2-T3：显示出口的**收益证明**。判据不是「更快」（总 CPU 差不多，活没变少
+    # 只是换了条线程），而是「**界面线程占用降一个数量级**」——那才是界面卡不卡的决定因素；
+    # 外加「源帧被放掉」。实测 6 帧 12 MP：27584 us → 325 us
+    TestDisplayOutletGain.cpp
     # 20260913 ZJH HC1-T2：进程内存与系统物理内存查询。判据是「分配 200 MB 后私有提交真的涨了」，
     # 而不是「函数返回了非零」——后者连把 KB 当字节这种单位错都抓不住
     TestProcMemory.cpp
@@ -231,6 +270,21 @@ add_executable(quartz_tests
     # （只跑一档照不出字序错，而弄反在真机上是天文数字级的错值）、f32 是位模式重解释而非整数转浮点、
     # PLC 写失败时**一个字都不许落**（写了一半会让 PLC 拿到新旧混合的一组数）
     TestCommTools.cpp
+    # 20260913 ZJH M4 串口切片：Modbus RTU。三处与 TCP 的实质差异各有判据——没有 MBAP 头、
+    # CRC **低字节在前**（有一条专门的对照用例证明写反会得到不同报文）、
+    # 分帧从请求推长度且**异常应答比正常应答短**（不先认它会一直等到超时）
+    TestModbusRtu.cpp
+    # 20260913 ZJH M4 串口切片：串口传输。参数校验与错误路径不需要硬件；
+    # 真实收发要虚拟串口对，靠环境变量 QUARTZ_TEST_SERIAL_PAIR 开启
+    TestSerialTransport.cpp
+    # 20260913 ZJH 宿主接口：同进程只测得了「已有 Qt 应用实例时明确拒绝」与字符串出参约定，
+    # 因为本测试进程的 main() 自己就建了 QCoreApplication。正常路径走 quartz_host_probe.exe 子进程
+    TestHostApi.cpp
+    # 20260913 ZJH 宿主接口：烧叠加图的纯逻辑。OverlayPainter.cpp 不依赖 HALCON、不依赖 DLL，
+    # 直接把源文件编进来测形状（照 SolutionAssembler.cpp 的既有做法）。
+    # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
+    TestOverlayPainter.cpp
+    ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -240,7 +294,9 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
 # 20260913 ZJH M4-P1：加链 quartz_comm（通信层静态库）。它 PUBLIC 链了 Qt6::Network，
 # 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
-target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm doctest::doctest Qt6::Core Qt6::Test)
+# 20260913 ZJH 宿主切片：加链 quartz_host。它把 quartz_host.h 装在 PUBLIC 接口上，
+# 所以 TestHostApi.cpp 的 #include "quartz_host.h" 不必另写路径
+target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test)
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
@@ -254,15 +310,26 @@ add_custom_command(TARGET quartz_tests POST_BUILD
         $<TARGET_FILE:Qt6::Test>
         $<TARGET_FILE_DIR:quartz_tests>)
 # 20260913 ZJH M4-P1：quartz_comm 链了 Qt6::Network，它的 DLL 同理要拷。
-# 漏拷的表现是测试进程启动即"找不到 Qt6Network.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
+# 漏拷的表现是测试进程启动即「找不到 Qt6Network.dll」——与 CLAUDE.md #9 记的 HttpServer 同一类坑
 add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Network>
+        $<TARGET_FILE_DIR:quartz_tests>)
+# 20260913 ZJH M4 串口切片：Qt6SerialPort.dll 同理要拷，理由见上面 Network 那条
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::SerialPort>
         $<TARGET_FILE_DIR:quartz_tests>)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
 # 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
 add_dependencies(quartz_tests quartz)
+# 20260913 ZJH 宿主切片：quartz_host.dll 要先于测试构建完成——链接关系本已隐含这一条，
+# 显式写上是为了将来加进来的探针可执行目标（Task 2）能挂在同一行上
+add_dependencies(quartz_tests quartz_host)
+# 20260913 ZJH 探针是子进程用例的被测对象。不加这条，单独编 quartz_tests 时探针还没生成，
+# TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
+add_dependencies(quartz_tests quartz_host_probe)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)
