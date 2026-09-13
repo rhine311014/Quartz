@@ -70,6 +70,51 @@
   闸门：全量 **580 passed / 0 failed**（15330 断言，本轮前 569），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 23:11 - H2 SPC 工作包验收——合成漂移序列截图核对（界面线）
+- **修改文件**: `docs/images/h2-spc-drift.png`（新增）, `docs/superpowers/specs/2026-09-13-quartz-h2-spc-charts-design.md`, `src/09界面/运行画面/TopBar.cpp`, `DEVLOG.md`
+- **修改类型**: 新增/修改
+- **修改内容**: H2 SPC 控制图与工序能力工作包（P1 数据层→P4 顶栏提示，共 9 个任务）结项验收，H2 切片结束。
+  **一次性驱动程序**（本会话 scratchpad，未纳入版本库）：建 `SpcStore(50, 2000)` + `SpcPanel`，用
+  `TestSpcStore.cpp` 同款 `makeRecord` 造法喂「工位1/找圆/直径」100 件合成记录——前 60 件 `10.0±0.1`
+  交替（平稳，第 50 件冻结基线），后 40 件 `10.0+(i-60)*0.03`（线性漂移，到第 99 件约 11.17，穿出
+  规格上限 11.0）——截图存 `docs/images/h2-spc-drift.png`，人眼核对三条设计裁定：
+  ① **限线冻结在前 50 件上**：I 图 UCL/LCL/中心线全程水平，漂移段的点爬穿 USL 限线也纹丝不动，
+  没有被漂移拖着走（设计 D-2 的头号裁定）；② **漂移段的点被标红**：约第 61 件起（早于真正穿出
+  UCL 的位置——判异回看最近 15 点的窗口能提前抓到持续单向变化）持续标红到穿越 UCL/USL；
+  ③ **能力数字随漂移变差**：截图读出 `Cp 1.88 Cpk 1.88 Pp 0.76 Ppk 0.76`——Cp/Cpk 用**冻结在基线的
+  组内 σ**，不受后续漂移影响，Pp/Ppk 用**吃全部 100 件的整体 s**，随漂移显著塌陷，两者的差距正是
+  "Cpk 用组内 σ、Ppk 用整体 s"这条设计裁定要呈现的效果。
+  **本工作包的关键设计裁定**（结项一并记录）：数据层接 `SignalBridge::recordReady` 而**不接**
+  `DisplayThrottle::flushed`——节流器每工位只留最新一条、100 ms 刷一次，线速高于 10 件/秒会静默
+  丢件，SPC 图漏件比没有图更糟（D-1，`TestSpcStore.cpp` 喂 500 条钉住"每件都进"）；控制限**基线
+  冻结**、规格限一变即整条序列清空重来（D-2/D-6）；八条 Nelson 判异规则全部实现但**缺省只开
+  ①②③⑤ 四条**——八条全开时误报率叠加到约每 90 点一次，几次假警后操作员就不再看这张图（D-4）；
+  判异信号只在「未命中→命中」跳变时发一次而不是每点都发，避免同一条违规刷屏顶栏（D-10）；
+  工序能力 **Cpk 用组内 σ̂（MR̄/d₂）、Ppk 用整体样本标准差 s**，两组都出而不二选一——差得远本身就是
+  过程不稳的信号（D-7）。
+  **评审过程中修掉的缺陷**（经 git 历史核实，逐条记录，未凑数）：
+  ① 顶栏判异提示原每次 `showSpcHint()` 都新开一个 `QTimer::singleShot`，8 秒内连来两条判异时先到的
+  那个 singleShot 会把后一条的文字提前清掉；改用成员定时器 `m_pTimerSpcHint`（`setSingleShot(true)` +
+  每次 `start()` 重置倒计时），保证最后到的那条总能完整停留满 8 秒（提交 214cd33）。
+  ② SPC 弹出窗口（`SpcPanel::popoutRequested` 的响应）原父对象传 `nullptr`，与 `RunWindow`/
+  `m_pSpcStore` 之间没有任何结构性约束，不崩全靠 `quitOnLastWindowClosed` 这个隐性默认行为兜底；
+  改为父对象取 `this`（进入 `RunWindow` 的 QObject 父子树，窗口销毁时弹出窗必定先被销毁，其 100 ms
+  定时器不可能在 store 释放之后还在跑）并加 `Qt::Window` 标志（保证视觉上仍是独立顶层窗口），
+  堵住悬垂指针隐患（提交 9a70209）。
+  **顺手修一处遗留 minor**：`TopBar.cpp` 第 10 行 `#include <QTimer>` 的行尾注释仍写着"要用
+  `QTimer::singleShot`"，与上面缺陷①改成员定时器后的实现自相矛盾，改成指向成员定时器的措辞。
+  **文档回填**：设计文档追加「§14 实测结果」（闸门数字、驱动造法、三条结论、已知限制）；
+  §9 表格「规格限变化」一行的界面文案由文档设想的「规格已变，基线重算中」订正为实际实现的
+  「基线中 N/M」，并注明理由——序列被重置后本来就处于基线期，`bFrozen=false` 时的既有状态文案
+  已经说清状态，为一个只在切换那几秒可见的专用提示在 store 里多存一个"刚重置过"标志不划算。
+  **闸门**：`cmake --build --preset debug` 零警告零错误；`.\scripts\run_tests.ps1` →
+  `RESULT total=512 passed=512 failed=0`（14679 断言）；无头 `--frames 20 --fps 20` →
+  `pass=20 result=ok`；12 秒 GUI 冒烟新增日志 45 行、0 条 `[ERROR]`。
+  **验收驱动未提交**：`h2drive/`（CMakeLists.txt + main.cpp）放在本会话 scratchpad，跑完后
+  根 `CMakeLists.txt` 的临时 `add_subdirectory` 两行已用编辑器精确删除并 `cmake --preset vs2026`
+  复核（`git diff CMakeLists.txt` 确认无残留），驱动程序本身不纳入版本库。
+- **关联功能**: H2 SPC 控制图 / 界面线（工作包结项）
+
 ### 23:05 - HC6-T4 主从会话 LinkSession：握手、心跳、退避重连（架构线）
 - **修改文件**: `src/05主从/{LinkSession.h,.cpp}`（新增）, `src/05主从/README.md`, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestLinkSession.cpp,CMakeLists.txt}`
 - **修改类型**: 新增

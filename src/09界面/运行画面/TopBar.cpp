@@ -7,7 +7,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
-#include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失要用 QTimer::singleShot
+#include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
 
 namespace quartz::ui {
 
