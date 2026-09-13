@@ -152,7 +152,16 @@ StationStats StationRunner::stats() const {
     // 而 stats() 的调用方是界面刷新与无头统计行，挂住主线程比读到一行零值糟糕得多
     if (m_bPoisoned.load()) return StationStats{};
     QMutexLocker locker(&m_mutex);
-    return m_stats;
+    StationStats out = m_stats;
+    // 20260913 ZJH HC1-T3：分位数在这里现算，不在 runOne 里每帧算。record() 是 O(1)，quantile() 要扫
+    // 1728 个桶；stats() 的调用节奏是界面刷新与 soak 采样（约 1 Hz），扫一遍无所谓，而每帧算三遍要在
+    // 工位线程的临界区里多花约 5 µs，还会拉长 setParam 也要争的这把锁——那是拿产线节拍换一个没人每帧看的数。
+    // 仍在同一段临界区里读，所以四个分位数与上面拷走的计数量是同一瞬间的快照
+    out.nP50Us = m_latency.quantile(0.50);
+    out.nP95Us = m_latency.quantile(0.95);
+    out.nP99Us = m_latency.quantile(0.99);
+    out.nMaxUs = m_latency.max();
+    return out;
 }
 
 void StationRunner::applyPendingParams() {
@@ -228,6 +237,9 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         if (rec.bOk) ++m_stats.nPass;
         m_stats.nLastUs = rec.report.nTotalUs;
         m_stats.nAvgUs = m_stats.nAvgUs + (rec.report.nTotalUs - m_stats.nAvgUs) / static_cast<qint64>(m_stats.nRuns);   // 增量均值
+        // 20260913 ZJH HC1-T3：与 nAvgUs 同一口径、同一段临界区。这里**只记不算**——record() 是一次数组
+        // 自增（纳秒级），而 quantile() 要扫 1728 个桶；分位数留到 stats() 里现算，见那边的注释
+        m_latency.record(rec.report.nTotalUs);
     }
     // 20260905 ZJH S2-b Task 3：这一轮真出帧了——如果之前有过软触发超时（m_timeoutThrottle 记着"坏"），在这里
     // 报一次「恢复」，日志里就看得出超时不是一直卡着、什么时候好的。noteOk 的语义是"之前没坏过就什么也不做、

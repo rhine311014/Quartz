@@ -20,11 +20,10 @@
 #include <atomic>
 #include <limits>               // 20260905 ZJH S2-b Task 5：soak 分支不按帧数封顶 Tally，用 numeric_limits::max()
 #include <map>
-// 20260905 ZJH S2-b Task 5：RSS 采样用 GetProcessMemoryInfo；windows.h 必须排在 psapi.h 前面（后者依赖前者的基础
-// 类型），CMakeLists.txt 已全局加 NOMINMAX/WIN32_LEAN_AND_MEAN（见顶层 CMakeLists.txt 注释），与 Qt 头文件共存
-// 不会有 min/max 宏冲突，同 CrashGuard.cpp 里 <windows.h> 的既有用法一致
-#include <windows.h>
-#include <psapi.h>
+// 20260913 ZJH HC1-T3：内存采样改走底座的 ProcMemory（同一件事不留两份实现）。原来这里直接 #include
+// <windows.h>/<psapi.h> 调 GetProcessMemoryInfo，S2-b Task 5 留下的；现在那段搬进
+// src/00工程底座/ProcMemory.cpp，本文件连同两个系统头一起去掉，也不再需要 psapi 的链接
+#include "ProcMemory.h"
 
 namespace quartz::app {
 
@@ -173,7 +172,14 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             // 主线程判定 records 达标到真正调 stopAll() 让工位停下来之间工位还在跑，runs=/pushed=/popped= 等可能比 target 大，是预期行为
             // 20260903 ZJH pass= 是判定口径（rec.bOk），ok= 是引擎口径
             out << "station " << strStation << " runs=" << st.nRuns << " ok=" << st.nOk << " pass=" << st.nPass << " notOk=" << st.nNotOk << " aborted=" << st.nAborted
-                << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
+                << " timeouts=" << st.nTimeouts << " avgUs=" << st.nAvgUs
+                // 20260913 ZJH HC1-T3：均值之外把长尾也打出来。7×24 的「不降速」判据看的是 p99 与 max，
+                // 不是 avg——均值对「偶尔一帧 300 ms」几乎无感，而产线节拍是被最慢那一帧决定的
+                << " p50Ms=" << QString::number(st.nP50Us / 1000.0, 'f', 1)
+                << " p95Ms=" << QString::number(st.nP95Us / 1000.0, 'f', 1)
+                << " p99Ms=" << QString::number(st.nP99Us / 1000.0, 'f', 1)
+                << " maxMs=" << QString::number(st.nMaxUs / 1000.0, 'f', 1)
+                << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
                 << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
             QMutexLocker locker(&tally.mutex);
             for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
@@ -192,6 +198,9 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         const qint64 nEndUs = nStartUs + static_cast<qint64>(opt.nSoakMinutes) * 60 * 1'000'000LL;
         qint64 nNextSampleUs = nStartUs + 10 * 1'000'000LL;   // 20260905 ZJH 第一条样本落在 t=10s
         qint64 nWindowMaxAgeUs = 0;                            // 本 10 s 窗口内看到的 nLastAgeUs 滚动最大值
+        // 20260913 ZJH HC1-T3：私有提交只进打印行、不进 SoakSample——soakVerdict 的六条判据一个字没改，
+        // 本切片只是把「判泄漏该看哪个数」摆到长跑日志里；run_bench.ps1 的收敛判据读的就是这一列
+        quint64 nPrivateBytes = 0;
         quint64 nFramesAtWindowStart = 0;                      // 算本窗口 fps 用：本窗口末帧数 - 上一条样本时的帧数
         bool bFirstWindow = true;                              // 第一条样本没有"上一条"可减，fps 打 0 而不是瞎猜
         while (true) {
@@ -244,8 +253,12 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 s.nQueuePeak       = nQueuePeak;
                 s.nMaxAgeUs        = nWindowMaxAgeUs;
                 s.nWatchdogAlarms  = nAlarms.load();
-                PROCESS_MEMORY_COUNTERS pmc{};   // 20260905 ZJH 值初始化清零；GetProcessMemoryInfo 失败时 s.nRssBytes 保留默认 0，不留垃圾值
-                if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) s.nRssBytes = static_cast<quint64>(pmc.WorkingSetSize);
+                // 20260913 ZJH HC1-T3：改走底座的 ProcMemory。判泄漏看**私有提交**而不是工作集——工作集
+                // 会被系统在内存紧张时回收，长跑时看着像「内存自己回落了」，其实一分一毫都没释放。
+                // nRssBytes 仍填工作集（soakVerdict 的六条判据口径不变，不动判据），私有提交只多打一列
+                const foundation::ProcMemoryInfo mem = foundation::procMemory();
+                s.nRssBytes = mem.nWorkingSetBytes;   // 采不到时 bValid 为假、字段为 0，与原行为一致
+                nPrivateBytes = mem.nPrivateBytes;
                 const QDir crashDir(Paths::logs() + QStringLiteral("/crash"));
                 // 20260905 ZJH entryList().size() 在 Qt6 下是 qsizetype（64 位），nCrashDirs 是 int：显式收窄，
                 // 否则 /W4 报 C4267——目录数不可能接近 2^31，收窄没有实际风险（同 SoakVerdict.cpp 里 n 的处理手法）
@@ -258,7 +271,9 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 out << "soak t=" << (s.nTsMs / 1000) << " frames=" << s.nFrames << " fps=" << QString::number(dFpsWindow, 'f', 1)
                     << " lost=" << s.nLostPacket << " pool=" << nPoolUsedTotal << "/" << s.nPoolPeak << "/" << s.nPoolFailed
                     << " q=" << nQueueDepthTotal << "/" << s.nQueuePeak << "/" << s.nQueueDropped << " expired=" << s.nQueueExpired
-                    << " maxAgeMs=" << (s.nMaxAgeUs / 1000) << " rssMB=" << (s.nRssBytes / 1000000) << " wdAlarms=" << s.nWatchdogAlarms << "\n";
+                    << " maxAgeMs=" << (s.nMaxAgeUs / 1000) << " rssMB=" << (s.nRssBytes / 1000000)
+                    << " privMB=" << (nPrivateBytes / 1000000)   // 20260913 ZJH HC1-T3：判泄漏看这一列
+                    << " wdAlarms=" << s.nWatchdogAlarms << "\n";
                 out.flush();   // 20260905 ZJH 每条采样都 flush：长跑要能实时看，不能攒到进程退出才一次性冲出来
 
                 vecSamples.push_back(s);

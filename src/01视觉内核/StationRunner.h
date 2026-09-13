@@ -1,6 +1,7 @@
 #pragma once
 #include "FlowEngine.h"
 #include "FrameQueue.h"
+#include "LatencyHistogram.h"   // 20260913 ZJH HC1-T3：m_latency 的完整类型（按值做成员，必须完整）
 #include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
                            // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
@@ -37,6 +38,17 @@ struct StationStats {
     quint64 nTimeouts = 0;
     qint64  nLastUs = 0;
     qint64  nAvgUs = 0;
+    // 20260913 ZJH HC1-T3（HC1 设计 §3.1）：均值掩盖长尾——7×24「不降速」的判据是 P99 与最大值，不是平均。
+    // 现场典型形态是绝大多数帧 5 ms、偶尔一帧 300 ms，这种分布下均值几乎不动而 P99 早已翻倍。
+    // 四个数由 stats() 在 m_mutex 内从 m_latency 现算，与上面的计数量是**同一瞬间**的快照，
+    // 界面不会看到「P99 有值而 nRuns 为 0」这种半截状态。
+    // 口径与 nRuns/nAvgUs 一致：只统计真正跑过流程的轮次——软触发超时那一轮没跑流程、没有耗时可言，
+    // 不进直方图（超时另有 nTimeouts 记，见 publishTimeout 的口径注释）。
+    // **尾部追加**，既有字段顺序一个不动：界面线正在同一片区域改 StatsPanel
+    qint64  nP50Us = 0;
+    qint64  nP95Us = 0;
+    qint64  nP99Us = 0;
+    qint64  nMaxUs = 0;
 };
 
 // 20260903 ZJH 工位线程（spec §5.5）：组合一个 WorkerHost（不继承：宿主一次性，每次 start 新建）加一条有界帧队列；
@@ -105,6 +117,10 @@ private:
     // （见上面私有成员声明处的类内注释「工作线程：软触发超时」），不会有并发写，因此不放进 m_mutex 保护的那组
     // 字段，也不用做成原子量，写法与 CameraSupervisor::m_logThrottle 是同一个道理（见其成员注释）
     LogThrottle                                m_timeoutThrottle{1000 * 1000};
+    // 20260913 ZJH HC1-T3：延迟直方图，受 m_mutex 保护（runOne 写、stats() 读，都在那把锁里）。
+    // 它自己不带锁（见 LatencyHistogram 类注释），正是为了塞进这段已有的临界区而不多付一次原子操作。
+    // 6.9 KB 常驻，运行期零分配——工位线程上不能有任何一次堆分配
+    foundation::LatencyHistogram               m_latency;
 };
 
 }

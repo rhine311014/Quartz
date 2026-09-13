@@ -636,6 +636,9 @@ RuntimeStats SolutionAssembler::collectStats() {
     RuntimeStats out;
     const qint64 nNowUs = foundation::nowUs();
     out.nCollectedUs = nNowUs;
+    // 20260913 ZJH HC1-T3：每次统计顺手采一次进程内存。一次系统调用、微秒级，与下面遍历相机/队列
+    // 同一节奏；采不到时 bValid 为假，消费者按「这一拍没有内存数」处理，不要拿 0 当真值画图
+    out.memory = foundation::procMemory();
 
     for (auto& kv : m_mapCameras) {
         const QString& strCam = kv.first;

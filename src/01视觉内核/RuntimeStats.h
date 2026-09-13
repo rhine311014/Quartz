@@ -1,6 +1,7 @@
 #pragma once
 #include "ByteBlockPool.h"
 #include "BoundedQueue.h"
+#include "ProcMemory.h"   // 20260913 ZJH HC1-T3：memory 字段的完整类型
 #include "StationRunner.h"
 #include "Watchdog.h"
 #include <QMap>
@@ -34,6 +35,10 @@ struct RuntimeStats {
     // 里查无此人，"这个工位到底在不在动"在统计页/日志里就再没有第二个地方能回答——只看 stations 里的 nRuns 分不清
     // 「节拍器没出帧」与「出了帧但流程每轮都被中止」，前者要查 fps/来源配置，后者要查算子，是两个方向
     QVector<QPair<QString, quint64>>                       clocks;
+    // 20260913 ZJH HC1-T3（HC1 设计 §3.2）：进程内存进统计。此前只有无头 soak 分支临时采一次，
+    // 界面看不到、也没有峰值——「多相机高分辨率内存不溢出」这条要求必须有一个**所有消费者都看得到**的落点，
+    // 否则现场只能等到进程被系统杀掉才知道内存出了问题。判泄漏看 nPrivateBytes，不看工作集
+    foundation::ProcMemoryInfo                             memory;
     qint64                                                 nCollectedUs = 0;
 };
 

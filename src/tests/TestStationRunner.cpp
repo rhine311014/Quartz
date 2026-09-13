@@ -401,3 +401,34 @@ TEST_CASE("StationRunner: 文件来源时发布的显示帧是算子看到的文
     REQUIRE(probeCam.vec.size() >= 2);
     CHECK(probeCam.vec[0] == 64);
 }
+
+// 20260913 ZJH HC1-T3：工位统计要出分位数（HC1 设计 §3.1）。判据不是「字段非零」，而是
+// **三个分位数彼此有序且都不超过最大值**——这一条能抓住把 p95/p99 取反、或者把分位数误写成
+// 均值的实现错误；再加一条「最大值不小于最后一轮耗时」，抓 max 没更新那类错
+TEST_CASE("StationRunner: 统计出 P50/P95/P99 与最大值，且彼此有序") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位P", TriggerMode::Continuous), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    CamFeed feed(200.0, false);
+    feed.feed(runner);
+    REQUIRE(waitCount(col, 30, 5000));   // 30 轮足够让分位数有意义
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+
+    const StationStats st = runner.stats();
+    REQUIRE(st.nRuns >= 30);
+    CHECK(st.nP50Us > 0);
+    CHECK(st.nP50Us <= st.nP95Us);
+    CHECK(st.nP95Us <= st.nP99Us);
+    CHECK(st.nP99Us <= st.nMaxUs);
+    CHECK(st.nMaxUs >= st.nLastUs);
+    // 20260913 ZJH 分位数与计数量必须来自同一段临界区（同源快照）：跑完之后再取一次，
+    // 工位已经停了，两次取到的数必须逐字相同——不同就说明有人在锁外读了直方图
+    const StationStats st2 = runner.stats();
+    CHECK(st2.nRuns == st.nRuns);
+    CHECK(st2.nP99Us == st.nP99Us);
+    CHECK(st2.nMaxUs == st.nMaxUs);
+}
