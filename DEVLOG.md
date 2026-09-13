@@ -2,7 +2,7 @@
 
 ## [2026-09-13]
 
-### 00:25 - A-25 成像质量闸门 ImageQuality（起因：用户送来的「糊图」诊断出来是过曝削顶）
+### 00:25 - A-46 成像质量闸门 ImageQuality（起因：用户送来的「糊图」诊断出来是过曝削顶）
 - **修改文件**: `src/06检测工具/30成像质量/{ImageQualityParams.h,.cpp,ImageQualityTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestImageQuality.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增
 - **修改内容**: **起因是一次诊断，结论和前提相反**。用户送来一张红外同轴光 AA 区的图说「有点糊」，量下来它在同目录 99 张里属于**最清楚的一档**（Tenengrad 43707，中位 25218）。点阵周期 6.46 px、二次谐波还在，用点阵做相位锁定平均求出的 PSF 是 10–90 上升宽 **2.13 px、σ≈0.83 px**——接近理想采样，对焦是好的。
