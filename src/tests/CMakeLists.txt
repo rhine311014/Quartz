@@ -10,6 +10,9 @@ add_executable(quartz_tests
     TestClockPaths.cpp
     TestSpscRingQueue.cpp
     TestBoundedQueue.cpp
+    # 20260913 ZJH HC1-T1：延迟分桶直方图。四种分布（均匀/对数正态/双峰/长尾）与离线排序逐一比对——
+    # 产线延迟是双峰加长尾，这正是不用 P² 估计而用分桶的理由（HC1 设计 §3.1）
+    TestLatencyHistogram.cpp
     TestObjectPool.cpp
     TestByteBlockPool.cpp
     TestLogger.cpp

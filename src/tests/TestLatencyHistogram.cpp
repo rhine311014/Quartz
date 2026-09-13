@@ -1,0 +1,136 @@
+#include "LatencyHistogram.h"
+#include <doctest/doctest.h>
+#include <QVector>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <random>
+
+using quartz::foundation::LatencyHistogram;
+
+// 20260913 ZJH 离线精确分位数：拷贝后排序，按 ceil(p*N) 取第几个（1 基）。与直方图内部用同一个秩定义，
+// 两边秩定义不同的话，误差里会混进「差一个样本」的噪声，就没法判断误差到底是分桶引起的还是口径引起的
+static qint64 exactQuantile(QVector<qint64> vec, double dP) {
+    std::sort(vec.begin(), vec.end());
+    const int nRank = std::max(1, static_cast<int>(std::ceil(dP * vec.size())));   // 秩至少是 1
+    return vec[std::min<int>(nRank, static_cast<int>(vec.size())) - 1];            // 夹到 N 以内再转 0 基
+}
+
+TEST_CASE("直方图：低段每微秒一桶，完全精确") {
+    LatencyHistogram hist;
+    for (qint64 v = 0; v < 128; ++v) hist.record(v);   // 低段 [0,128) 每个值各一条
+    CHECK(hist.count() == 128);
+    // 低段桶宽为 1，中点就是值本身，任何分位数都应当逐值精确
+    for (qint64 v = 0; v < 128; ++v) {
+        const double dP = static_cast<double>(v + 1) / 128.0;   // 第 v+1 条的分位点
+        CHECK(hist.quantile(dP) == v);
+    }
+    CHECK(hist.min() == 0);
+    CHECK(hist.max() == 127);
+}
+
+TEST_CASE("直方图：分段边界的桶归属连续、不重不漏") {
+    // 127/128 分属低段末桶与高段首桶；255/256 跨一个 2 的幂。三处都必须落进各自那一个桶里
+    LatencyHistogram a, b, c, d;
+    a.record(127);
+    b.record(128);
+    c.record(255);
+    d.record(256);
+    CHECK(a.quantile(0.5) == 127);    // 低段，精确
+    CHECK(b.quantile(0.5) >= 128);    // 桶 [128,129] 的中点
+    CHECK(b.quantile(0.5) <= 129);
+    CHECK(c.quantile(0.5) >= 254);    // 桶 [254,255]
+    CHECK(c.quantile(0.5) <= 255);
+    CHECK(d.quantile(0.5) >= 256);    // 桶 [256,259]
+    CHECK(d.quantile(0.5) <= 259);
+
+    // 20260913 ZJH 布局本身也要钉住：相邻桶必须首尾相接，不留缝也不重叠。
+    // 缝会让某些值无处可去，重叠会让同一个值有两个下标，两种错都不会被上面的分位数用例抓到
+    for (int i = 1; i < LatencyHistogram::kBucketCount; ++i) {
+        CHECK(LatencyHistogram::bucketLow(i) == LatencyHistogram::bucketHigh(i - 1) + 1);
+    }
+    // 每个桶的下界与上界都要映射回它自己，否则 record 与 quantile 会用不同的桶
+    for (int i = 0; i < LatencyHistogram::kBucketCount; ++i) {
+        CHECK(LatencyHistogram::bucketOf(LatencyHistogram::bucketLow(i)) == i);
+        CHECK(LatencyHistogram::bucketOf(LatencyHistogram::bucketHigh(i)) == i);
+    }
+}
+
+TEST_CASE("直方图：四种分布下与离线排序的相对误差不超过 1%") {
+    // 20260913 ZJH 产线延迟是双峰加长尾，不是单峰平滑分布——这正是不用 P² 五标记估计而用分桶的理由
+    // （设计 §3.1）。四种分布各跑一遍，P50/P95/P99 三个分位数逐一与离线排序比对
+    std::mt19937 gen(20260913);   // 固定种子：跑间可复现
+    QVector<qint64> vec;
+    LatencyHistogram hist;
+
+    auto runOne = [&](const char* strName, const std::function<qint64()>& draw) {
+        hist.reset();
+        vec.clear();
+        vec.reserve(200000);
+        for (int i = 0; i < 200000; ++i) {
+            const qint64 v = draw();
+            vec.push_back(v);
+            hist.record(v);
+        }
+        for (double dP : {0.50, 0.95, 0.99}) {
+            const qint64 nExact = exactQuantile(vec, dP);
+            const qint64 nEst = hist.quantile(dP);
+            const double dRel = nExact > 0 ? std::abs(static_cast<double>(nEst - nExact)) / static_cast<double>(nExact) : 0.0;
+            INFO(strName << " p=" << dP << " exact=" << nExact << " est=" << nEst << " rel=" << dRel);
+            CHECK(dRel <= 0.01);
+        }
+    };
+
+    {   // 均匀：1 ms 到 20 ms
+        std::uniform_int_distribution<int> dist(1000, 20000);
+        runOne("uniform", [&] { return static_cast<qint64>(dist(gen)); });
+    }
+    {   // 对数正态：中位数约 5 ms，右偏
+        std::lognormal_distribution<double> dist(std::log(5000.0), 0.4);
+        runOne("lognormal", [&] { return static_cast<qint64>(dist(gen)); });
+    }
+    {   // 双峰：95% 落在 5 ms，5% 落在 80 ms（换型、重载那一类）
+        std::uniform_int_distribution<int> pick(0, 99);
+        std::uniform_int_distribution<int> lo(4500, 5500), hi(75000, 85000);
+        runOne("bimodal", [&] { return static_cast<qint64>(pick(gen) < 95 ? lo(gen) : hi(gen)); });
+    }
+    {   // 长尾：99% 落在 5 ms，1% 落在 300 ms（缺页、内部重分配）
+        std::uniform_int_distribution<int> pick(0, 999);
+        std::uniform_int_distribution<int> lo(4800, 5200), tail(280000, 320000);
+        runOne("longtail", [&] { return static_cast<qint64>(pick(gen) < 990 ? lo(gen) : tail(gen)); });
+    }
+}
+
+TEST_CASE("直方图：空、负值、溢出与 reset") {
+    LatencyHistogram hist;
+    // 空直方图：分位数与极值都是 0，不能读越界
+    CHECK(hist.count() == 0);
+    CHECK(hist.quantile(0.99) == 0);
+    CHECK(hist.max() == 0);
+    CHECK(hist.min() == 0);
+
+    hist.record(-5);   // 负值当 0，不能被当成巨大的无符号下标
+    CHECK(hist.count() == 1);
+    CHECK(hist.quantile(0.5) == 0);
+    CHECK(hist.min() == 0);
+
+    const qint64 nHuge = LatencyHistogram::kMaxTrackedUs / 2 * 5;   // 稳稳超过上界
+    hist.record(nHuge);
+    CHECK(hist.overflow() == 1);
+    CHECK(hist.max() == nHuge);   // max 记精确值：封顶的是分桶，不是事实
+
+    hist.reset();
+    CHECK(hist.count() == 0);
+    CHECK(hist.overflow() == 0);
+    CHECK(hist.max() == 0);
+    CHECK(hist.min() == 0);
+}
+
+TEST_CASE("直方图：分位数入参越界被夹紧") {
+    LatencyHistogram hist;
+    for (qint64 v = 1; v <= 100; ++v) hist.record(v);
+    CHECK(hist.quantile(0.0) == 1);      // 夹到最小的那一条
+    CHECK(hist.quantile(1.0) == 100);
+    CHECK(hist.quantile(-1.0) == 1);     // 负数夹到 0
+    CHECK(hist.quantile(7.0) == 100);    // 大于 1 夹到 1
+}

@@ -9,6 +9,7 @@ add_library(quartz_foundation STATIC
     Paths.h
     SpscRingQueue.h
     BoundedQueue.h
+    LatencyHistogram.h
     ObjectPool.h
     ByteBlockPool.h
     ByteBlockPool.cpp
