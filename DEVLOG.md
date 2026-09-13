@@ -70,6 +70,40 @@
   闸门：全量 **580 passed / 0 failed**（15330 断言，本轮前 569），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 23:44 - H2 SPC 终审修复波：六项缺陷一次修复（界面线）
+- **修改文件**: `src/09界面/统计/{SpcMath.h,SpcMath.cpp,SpcStore.cpp,SpcPanel.h,SpcPanel.cpp}`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/{TestSpcMath.cpp,TestSpcStore.cpp}`, `docs/superpowers/specs/2026-09-13-quartz-h2-spc-charts-design.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 整分支终审对 H2 SPC 工作包发现六条问题，一次改完：
+  **① Pp/Ppk 用错了均值**：`computeCapability` 此前 Cp/Cpk 与 Pp/Ppk 都悄悄用了 `limits.dCenter`
+  （冻结的基线中心），Pp/Ppk 的定义本该是"这批数据自己的均值与标准差"——用基线中心算，过程
+  偏心这件事就被基线中心接住看不见了，而"捕捉偏心"正是 Ppk 相对 Cpk 存在的全部价值。
+  `SpcCapability` 新增 `dMeanOverall`（缓冲内全部点的样本均值），`dSigmaOverall` 改为相对它算
+  离差；Cp/Cpk 仍用 `limits.dCenter` + 组内 σ̂，Pp/Ppk 改用 `dMeanOverall` + 整体 s。
+  `SpcPanel` 能力数字条「均值」改显示 `cap.dMeanOverall`（当前整体均值），另加「中心」显示
+  `cap.dMean`（基线中心）——过程漂移时界面若仍显示冻结的基线均值会被操作员读成"现在的平均值"，
+  是误导。`TestSpcMath.cpp` 补一条偏心序列用例（8 点在 10.5 附近、规格 9~11、基线中心钉在 10.0）
+  钉住 `dPpk < dPp` 且 `dCpk == dCp`，谁把 Ppk 改回用基线中心都会被这条用例抓到。
+  **② 面板持有 SpcStore 裸指针，析构期可能悬垂**：`SpcPanel::m_pStore` 改 `QPointer<SpcStore>`。
+  `RunWindow.cpp` 弹出窗那段注释里"进父子树、窗口销毁时必定先被销毁"的论证是错的——
+  `QObjectPrivate::deleteChildren()` 按**创建顺序正序**删，`m_pSpcStore` 先建就先死；已订正该注释，
+  保留 `this` 作父 + `Qt::Window` 的写法（这部分本身是对的），理由改成"真正的兜底是 SpcPanel 里
+  的 QPointer，不赌销毁顺序"。
+  **③ 面板定时器常驻、每 tick 全量重扫**：`refresh()` 开头加 `if (!isVisible()) return;`；标红集合
+  改用 `QSet<quint64> m_setViolationCache` + 按件号（不是下标——环形缓冲满了之后下标会跟着内容
+  漂移）增量维护，新增 `SpcKey m_keyViolationScan`/`SpcLimits m_limitsViolationScan` 做"要不要整段
+  重扫"的判据（切检查项 / 序列变短 / 限线变化三者之一即重扫，否则只扫上次扫到的件号之后的新点）。
+  **④ inf 会让序列永久失效**：`SpcStore::appendPoint` 的 `std::isnan(...)` 改 `!std::isfinite(...)`，
+  一个词同时拦 NaN 与 ±inf。`TestSpcStore.cpp` 既有的 NaN 用例追加 +inf/−inf 两组断言。
+  **⑤ 订正可证伪的错数字**：设计文档 §14 称验收截图 900×600，实际是本机 150% DPI 下
+  `QWidget::grab()` 按物理像素出图得到的 1350×900，已订正并加括注说明原因。
+  **⑥ 按裁定改规格**：§8 原写"异常点标红并带规则号角标"，代码从未实现过角标；裁定改规格不改
+  代码——漂移段动辄几十个红点，角标会把图糊成一片，命中规则已经在顶栏提示里给出。
+  **闸门**：`cmake --build --preset debug` 零警告零错误；`.\scripts\run_tests.ps1` →
+  `RESULT total=513 passed=513 failed=0`（14696 断言，基线 512，本次新增 1 条）；无头
+  `--frames 20 --fps 20` → `pass=20 result=ok`；12 秒 GUI 冒烟正常退出（`ExitCode=0`），
+  `logs/quartz.log` 新增 47 行、**0 条 `[ERROR]`**。
+- **关联功能**: H2 SPC 控制图与工序能力工作包 / 终审修复波 / 界面线
+
 ### 23:11 - H2 SPC 工作包验收——合成漂移序列截图核对（界面线）
 - **修改文件**: `docs/images/h2-spc-drift.png`（新增）, `docs/superpowers/specs/2026-09-13-quartz-h2-spc-charts-design.md`, `src/09界面/运行画面/TopBar.cpp`, `DEVLOG.md`
 - **修改类型**: 新增/修改
