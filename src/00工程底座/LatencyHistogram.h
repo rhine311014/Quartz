@@ -60,7 +60,14 @@ public:
             if (nSeen >= nRank) {
                 const qint64 nLo = bucketLow(i);
                 const qint64 nHi = bucketHigh(i);
-                return nLo + (nHi - nLo) / 2;   // 桶中点
+                const qint64 nMid = nLo + (nHi - nLo) / 2;   // 桶中点：误差居中，不一边倒
+                // 20260913 ZJH 夹回**实测**区间。桶中点是对「落在这个桶里的那些值」的估计，
+                // 实测值却可能贴着桶的某一端：单条样本 320 落进桶 [320,323]，中点 321 就比实测最大值还大，
+                // 于是 StationStats 的 nP99Us <= nMaxUs 被打破，界面上会出现「P99 9.1 ms / max 9.0 ms」
+                // 这种自相矛盾的显示。夹紧只会让估计更靠近某个**真实出现过**的值，误差上界不因此变差。
+                // （这个缺陷是 HC1-T3 的全量回归真炸出来的，不是事后设想的；TestLatencyHistogram 里
+                //  「分位数绝不超出实测的 [min,max] 区间」那条用例把两个方向都钉住了）
+                return nMid < m_nMin ? m_nMin : (nMid > m_nMax ? m_nMax : nMid);
             }
         }
         return m_nMax;   // 不可达（秩已夹进总数之内），留作纵深防御

@@ -126,6 +126,40 @@ TEST_CASE("直方图：空、负值、溢出与 reset") {
     CHECK(hist.min() == 0);
 }
 
+TEST_CASE("直方图：分位数绝不超出实测的 [min, max] 区间") {
+    // 20260913 ZJH 这条是 HC1-T3 全量回归里真炸出来的缺陷（P99=321 > max=320）。
+    // 根因：quantile() 返回**桶中点**，而实测值可能落在桶的低端——320 落进桶 [320,323]，
+    // 中点 321 就比实测最大值还大。界面上显示「P99 9.1 ms / max 9.0 ms」是自相矛盾的，
+    // 而且 StationStats 的 nP99Us <= nMaxUs 这条不变量会被打破。
+    // 桶中点本身没错（它让误差居中而不是一边倒），错在**没有夹回实测区间**。
+    {
+        LatencyHistogram hist;
+        hist.record(320);                       // 桶 [320,323] 的下界，中点 321
+        CHECK(hist.max() == 320);
+        CHECK(hist.quantile(0.99) <= hist.max());
+        CHECK(hist.quantile(0.99) >= hist.min());
+        CHECK(hist.quantile(0.50) == 320);      // 只有一条样本，分位数只能是它本身
+    }
+    {
+        LatencyHistogram hist;
+        hist.record(323);                       // 同一个桶的**上界**，中点 321 反过来比实测最小值还小
+        CHECK(hist.min() == 323);
+        CHECK(hist.quantile(0.01) >= hist.min());
+        CHECK(hist.quantile(0.50) == 323);
+    }
+    {
+        // 一批落在同一个宽桶里的值：任何分位数都必须落在实测区间内
+        LatencyHistogram hist;
+        for (qint64 v : {100000LL, 100001LL, 131071LL}) hist.record(v);
+        for (double dP : {0.0, 0.25, 0.5, 0.75, 0.95, 0.99, 1.0}) {
+            const qint64 nQ = hist.quantile(dP);
+            INFO("p=" << dP << " q=" << nQ << " min=" << hist.min() << " max=" << hist.max());
+            CHECK(nQ >= hist.min());
+            CHECK(nQ <= hist.max());
+        }
+    }
+}
+
 TEST_CASE("直方图：分位数入参越界被夹紧") {
     LatencyHistogram hist;
     for (qint64 v = 1; v <= 100; ++v) hist.record(v);
