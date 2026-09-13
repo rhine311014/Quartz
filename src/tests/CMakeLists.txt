@@ -291,6 +291,14 @@ add_executable(quartz_tests
     # 20260913 ZJH M4 串口切片：串口传输。参数校验与错误路径不需要硬件；
     # 真实收发要虚拟串口对，靠环境变量 QUARTZ_TEST_SERIAL_PAIR 开启
     TestSerialTransport.cpp
+    # 20260913 ZJH 宿主接口：同进程只测得了「已有 Qt 应用实例时明确拒绝」与字符串出参约定，
+    # 因为本测试进程的 main() 自己就建了 QCoreApplication。正常路径走 quartz_host_probe.exe 子进程
+    TestHostApi.cpp
+    # 20260913 ZJH 宿主接口：烧叠加图的纯逻辑。OverlayPainter.cpp 不依赖 HALCON、不依赖 DLL，
+    # 直接把源文件编进来测形状（照 SolutionAssembler.cpp 的既有做法）。
+    # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
+    TestOverlayPainter.cpp
+    ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -300,7 +308,9 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
 # 20260913 ZJH M4-P1：加链 quartz_comm（通信层静态库）。它 PUBLIC 链了 Qt6::Network，
 # 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
-target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm doctest::doctest Qt6::Core Qt6::Test)
+# 20260913 ZJH 宿主切片：加链 quartz_host。它把 quartz_host.h 装在 PUBLIC 接口上，
+# 所以 TestHostApi.cpp 的 #include "quartz_host.h" 不必另写路径
+target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test)
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
@@ -328,6 +338,12 @@ add_custom_command(TARGET quartz_tests POST_BUILD
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
 # 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
 add_dependencies(quartz_tests quartz)
+# 20260913 ZJH 宿主切片：quartz_host.dll 要先于测试构建完成——链接关系本已隐含这一条，
+# 显式写上是为了将来加进来的探针可执行目标（Task 2）能挂在同一行上
+add_dependencies(quartz_tests quartz_host)
+# 20260913 ZJH 探针是子进程用例的被测对象。不加这条，单独编 quartz_tests 时探针还没生成，
+# TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
+add_dependencies(quartz_tests quartz_host_probe)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

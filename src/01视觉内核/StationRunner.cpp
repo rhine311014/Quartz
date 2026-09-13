@@ -236,7 +236,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // 20260913 ZJH M4-P4：把通道池交给算子（PLC 读/写、发送结果按通道名寻址）。
     // 锁内取一次：setCommAccess 可能在任意线程调（装配层重建通道池时）。
     // 没有 comm 段时是 nullptr，通信算子那边报 Failed 并说明「本方案未配置通信」——
-    // **不给一个假的空实现**，那会让「明明配了却没发出去」变得无从察觉
+    // 与标定同一条原则：**不给一个假的空实现**，那会让「明明配了却没发出去」变得无从察觉
     { QMutexLocker commLock(&m_mutex); rc.pComm = m_pComm; }
     // 20260903 ZJH S1：节拍预算进截止时间（S0-b3 终审 M2 的生产写入方）。0 = 不限，引擎与算子都按 nDeadlineUs > 0 判断
     rc.nDeadlineUs = m_def.nBudgetMs > 0 ? foundation::nowUs() + static_cast<qint64>(m_def.nBudgetMs) * 1000 : 0;
