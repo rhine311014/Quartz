@@ -1,0 +1,505 @@
+#include "LinkMessage.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSet>
+
+namespace quartz::link {
+
+namespace {
+
+// 20260913 ZJH 解 JSON 顶层对象。坏 JSON / 顶层不是对象 / 空载荷都给原因，绝不静默当成空对象——
+// 静默的话，一条被截断的报文会变成「所有字段都取缺省」的合法命令
+bool parseObject(const QByteArray& payload, QJsonObject* pOut, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    if (payload.isEmpty()) return fail(QStringLiteral("载荷为空"));
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
+    if (err.error != QJsonParseError::NoError)
+        return fail(QStringLiteral("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+    if (!doc.isObject()) return fail(QStringLiteral("JSON 顶层不是对象"));
+    *pOut = doc.object();
+    return true;
+}
+
+QByteArray dump(const QJsonObject& o) {
+    return QJsonDocument(o).toJson(QJsonDocument::Compact);
+}
+
+// 20260913 ZJH 取字段一律**显式验类型**，不靠 Qt 的静默退化（toInt 对字符串返回 0、
+// toString 对数字返回空）。bRequired 为真时缺字段也算错
+bool takeString(const QJsonObject& o, const char* szKey, QString* pOut, QString* pErr, bool bRequired) {
+    const QJsonValue v = o.value(QLatin1String(szKey));
+    if (v.isUndefined() || v.isNull()) {
+        if (!bRequired) return true;
+        if (pErr) *pErr = QStringLiteral("缺少字段 %1").arg(QLatin1String(szKey));
+        return false;
+    }
+    if (!v.isString()) {
+        if (pErr) *pErr = QStringLiteral("字段 %1 应为字符串").arg(QLatin1String(szKey));
+        return false;
+    }
+    *pOut = v.toString();
+    return true;
+}
+
+bool takeNumber(const QJsonObject& o, const char* szKey, double* pOut, QString* pErr, bool bRequired) {
+    const QJsonValue v = o.value(QLatin1String(szKey));
+    if (v.isUndefined() || v.isNull()) {
+        if (!bRequired) return true;
+        if (pErr) *pErr = QStringLiteral("缺少字段 %1").arg(QLatin1String(szKey));
+        return false;
+    }
+    if (!v.isDouble()) {
+        if (pErr) *pErr = QStringLiteral("字段 %1 应为数字").arg(QLatin1String(szKey));
+        return false;
+    }
+    *pOut = v.toDouble();
+    return true;
+}
+
+bool takeBool(const QJsonObject& o, const char* szKey, bool* pOut, QString* pErr) {
+    const QJsonValue v = o.value(QLatin1String(szKey));
+    if (v.isUndefined() || v.isNull()) return true;   // 布尔缺省即 false，不算错
+    if (!v.isBool()) {
+        if (pErr) *pErr = QStringLiteral("字段 %1 应为布尔").arg(QLatin1String(szKey));
+        return false;
+    }
+    *pOut = v.toBool();
+    return true;
+}
+
+// 20260913 ZJH JSON 的数字是 double，53 位以内的整数精确。件号/帧号用 quint64 声明是为了
+// 与内核类型一致；真要超过 2^53 才会失真，那等于连续跑十几年不重启且每微秒一件，不现实
+quint64 toU64(double d) { return d < 0.0 ? 0u : static_cast<quint64>(d); }
+
+// ImageChunk 的定长头：站名长度(2) + 帧号(8) + 片序(4) + 片数(4) + **像素字节数(4)**，大端，
+// 随后是站名字节与裸像素。
+// 20260913 ZJH 像素字节数**是必需的**，虽然帧层已经有长度与 CRC：没有它的话，
+// 「被截断的分片」与「本来就短的分片」在本层完全分不开——写用例时就是被这一条照出来的。
+// 多 4 个字节换来消息**自校验**，而且分片一旦被存盘或转发到帧之外（将来的补发缓冲就是这种），
+// 帧层那道保护就不在了
+constexpr int kChunkFixedHeader = 2 + 8 + 4 + 4 + 4;
+
+void putU16(QByteArray* p, quint16 v) { p->append(char((v >> 8) & 0xFF)); p->append(char(v & 0xFF)); }
+void putU32(QByteArray* p, quint32 v) {
+    for (int i = 3; i >= 0; --i) p->append(char((v >> (i * 8)) & 0xFF));
+}
+void putU64(QByteArray* p, quint64 v) {
+    for (int i = 7; i >= 0; --i) p->append(char((v >> (i * 8)) & 0xFF));
+}
+quint16 getU16(const char* p) { return quint16((quint8(p[0]) << 8) | quint8(p[1])); }
+quint32 getU32(const char* p) {
+    quint32 v = 0;
+    for (int i = 0; i < 4; ++i) v = (v << 8) | quint8(p[i]);
+    return v;
+}
+quint64 getU64(const char* p) {
+    quint64 v = 0;
+    for (int i = 0; i < 8; ++i) v = (v << 8) | quint8(p[i]);
+    return v;
+}
+
+}
+
+// ========================= 握手 =========================
+
+QByteArray HelloMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("protocol"), static_cast<int>(nProtocolVersion));
+    o.insert(QStringLiteral("software"), strSoftwareVersion);
+    o.insert(QStringLiteral("halcon"), strHalconVersion);
+    o.insert(QStringLiteral("password"), strPassword);
+    return dump(o);
+}
+
+bool HelloMsg::fromPayload(const QByteArray& payload, HelloMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    HelloMsg m;
+    double d = 0;
+    if (!takeNumber(o, "protocol", &d, pErr, true)) return false;
+    m.nProtocolVersion = static_cast<quint16>(d);
+    if (!takeString(o, "software", &m.strSoftwareVersion, pErr, true)) return false;
+    if (!takeString(o, "halcon", &m.strHalconVersion, pErr, true)) return false;
+    if (!takeString(o, "password", &m.strPassword, pErr, false)) return false;
+    *pOut = m;
+    return true;
+}
+
+QByteArray HelloAckMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("protocol"), static_cast<int>(nProtocolVersion));
+    o.insert(QStringLiteral("software"), strSoftwareVersion);
+    o.insert(QStringLiteral("halcon"), strHalconVersion);
+    QJsonArray arr;
+    for (const QString& s : lstTools) arr.append(s);
+    o.insert(QStringLiteral("tools"), arr);
+    return dump(o);
+}
+
+bool HelloAckMsg::fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    HelloAckMsg m;
+    double d = 0;
+    if (!takeNumber(o, "protocol", &d, pErr, true)) return false;
+    m.nProtocolVersion = static_cast<quint16>(d);
+    if (!takeString(o, "software", &m.strSoftwareVersion, pErr, true)) return false;
+    if (!takeString(o, "halcon", &m.strHalconVersion, pErr, true)) return false;
+    const QJsonValue vTools = o.value(QStringLiteral("tools"));
+    if (!vTools.isUndefined() && !vTools.isNull()) {
+        if (!vTools.isArray()) { if (pErr) *pErr = QStringLiteral("字段 tools 应为数组"); return false; }
+        for (const QJsonValue& v : vTools.toArray()) if (v.isString()) m.lstTools << v.toString();
+    }
+    *pOut = m;
+    return true;
+}
+
+bool handshakeCompatible(const HelloMsg& local, const HelloAckMsg& remote, QString* pWhy) {
+    const auto no = [pWhy](const QString& s) { if (pWhy) *pWhy = s; return false; };
+    if (pWhy) pWhy->clear();
+    if (local.nProtocolVersion != remote.nProtocolVersion)
+        return no(QStringLiteral("协议版本不一致：本机 %1，对端 %2")
+                      .arg(local.nProtocolVersion).arg(remote.nProtocolVersion));
+    if (local.strSoftwareVersion != remote.strSoftwareVersion)
+        return no(QStringLiteral("软件版本不一致：本机 %1，对端 %2")
+                      .arg(local.strSoftwareVersion, remote.strSoftwareVersion));
+    if (local.strHalconVersion != remote.strHalconVersion)
+        return no(QStringLiteral("HALCON 版本不一致：本机 %1，对端 %2（同一张图可能算出不同的数）")
+                      .arg(local.strHalconVersion, remote.strHalconVersion));
+    return true;
+}
+
+bool passwordAccepted(const QString& strLocal, const QString& strRemote, QString* pWhy) {
+    if (pWhy) pWhy->clear();
+    if (strLocal.isEmpty() && strRemote.isEmpty()) return true;   // 两端都没配：放行
+    if (strLocal == strRemote) return true;
+    // 20260913 ZJH **绝不把口令写进报文**——日志会被拷来拷去、截图发到群里。
+    // 只说「对不上」以及两端各自「配没配」，那已经足够定位漏配这种最常见的原因
+    if (pWhy) {
+        *pWhy = QStringLiteral("握手口令不匹配（本机%1，对端%2）")
+                    .arg(strLocal.isEmpty() ? QStringLiteral("未配置") : QStringLiteral("已配置"),
+                         strRemote.isEmpty() ? QStringLiteral("未配置") : QStringLiteral("已配置"));
+    }
+    return false;
+}
+
+QStringList missingTools(const QStringList& lstRequired, const QStringList& lstAvailable) {
+    const QSet<QString> setHave(lstAvailable.begin(), lstAvailable.end());
+    QSet<QString> setSeen;
+    QStringList lstOut;
+    for (const QString& s : lstRequired) {
+        if (setHave.contains(s) || setSeen.contains(s)) continue;
+        setSeen.insert(s);
+        lstOut << s;   // 去重且保持首次出现的顺序
+    }
+    return lstOut;
+}
+
+// ========================= 主 → 从 =========================
+
+QByteArray PushFlowMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("flow"), QString::fromUtf8(flowJson));
+    o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
+    return dump(o);
+}
+
+bool PushFlowMsg::fromPayload(const QByteArray& payload, PushFlowMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    PushFlowMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    QString strFlow;
+    if (!takeString(o, "flow", &strFlow, pErr, true)) return false;
+    m.flowJson = strFlow.toUtf8();
+    double d = 0;
+    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;
+    m.nFlowVersion = static_cast<quint32>(d);
+    *pOut = m;
+    return true;
+}
+
+QByteArray SetParamMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("node"), strNode);
+    o.insert(QStringLiteral("key"), strKey);
+    o.insert(QStringLiteral("value"), strValueJson);
+    return dump(o);
+}
+
+bool SetParamMsg::fromPayload(const QByteArray& payload, SetParamMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    SetParamMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    if (!takeString(o, "node", &m.strNode, pErr, true)) return false;
+    if (!takeString(o, "key", &m.strKey, pErr, true)) return false;
+    if (!takeString(o, "value", &m.strValueJson, pErr, true)) return false;
+    *pOut = m;
+    return true;
+}
+
+QByteArray TriggerMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("partNo"), static_cast<double>(nPartNo));
+    o.insert(QStringLiteral("masterTsUs"), static_cast<double>(nMasterTsUs));
+    return dump(o);
+}
+
+bool TriggerMsg::fromPayload(const QByteArray& payload, TriggerMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    TriggerMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    double d = 0;
+    if (!takeNumber(o, "partNo", &d, pErr, false)) return false;
+    m.nPartNo = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "masterTsUs", &d, pErr, false)) return false;
+    m.nMasterTsUs = static_cast<qint64>(d);
+    *pOut = m;
+    return true;
+}
+
+QByteArray ControlMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("action"), strAction);
+    o.insert(QStringLiteral("arg"), strArg);
+    return dump(o);
+}
+
+bool ControlMsg::fromPayload(const QByteArray& payload, ControlMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    ControlMsg m;
+    if (!takeString(o, "action", &m.strAction, pErr, true)) return false;
+    if (!takeString(o, "arg", &m.strArg, pErr, false)) return false;
+    *pOut = m;
+    return true;
+}
+
+QByteArray RequestImageMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("frameId"), static_cast<double>(nFrameId));
+    o.insert(QStringLiteral("quality"), nQuality);
+    return dump(o);
+}
+
+bool RequestImageMsg::fromPayload(const QByteArray& payload, RequestImageMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    RequestImageMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    double d = 0;
+    if (!takeNumber(o, "frameId", &d, pErr, false)) return false;
+    m.nFrameId = toU64(d);
+    d = 80;
+    if (!takeNumber(o, "quality", &d, pErr, false)) return false;
+    m.nQuality = static_cast<int>(d);
+    *pOut = m;
+    return true;
+}
+
+// ========================= 从 → 主 =========================
+
+QByteArray RunRecordMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("partNo"), static_cast<double>(nPartNo));
+    o.insert(QStringLiteral("runSeq"), static_cast<double>(nRunSeq));
+    o.insert(QStringLiteral("ok"), bOk);
+    o.insert(QStringLiteral("totalUs"), static_cast<double>(nTotalUs));
+    o.insert(QStringLiteral("doneTsUs"), static_cast<double>(nDoneTsUs));
+    return dump(o);
+}
+
+bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    RunRecordMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    double d = 0;
+    if (!takeNumber(o, "partNo", &d, pErr, false)) return false;
+    m.nPartNo = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "runSeq", &d, pErr, false)) return false;
+    m.nRunSeq = toU64(d);
+    if (!takeBool(o, "ok", &m.bOk, pErr)) return false;
+    d = 0;
+    if (!takeNumber(o, "totalUs", &d, pErr, false)) return false;
+    m.nTotalUs = static_cast<qint64>(d);
+    d = 0;
+    if (!takeNumber(o, "doneTsUs", &d, pErr, false)) return false;
+    m.nDoneTsUs = static_cast<qint64>(d);
+    *pOut = m;
+    return true;
+}
+
+QByteArray HeartbeatMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("frames"), static_cast<double>(nFrames));
+    o.insert(QStringLiteral("queueDropped"), static_cast<double>(nQueueDropped));
+    o.insert(QStringLiteral("fps"), dFps);
+    o.insert(QStringLiteral("cameraOnline"), bCameraOnline);
+    o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
+    o.insert(QStringLiteral("triggerCount"), static_cast<double>(nTriggerCount));
+    return dump(o);
+}
+
+bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    HeartbeatMsg m;
+    double d = 0;
+    if (!takeNumber(o, "frames", &d, pErr, false)) return false;  m.nFrames = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "queueDropped", &d, pErr, false)) return false;  m.nQueueDropped = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "fps", &d, pErr, false)) return false;  m.dFps = d;
+    if (!takeBool(o, "cameraOnline", &m.bCameraOnline, pErr)) return false;
+    d = 0;
+    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;  m.nFlowVersion = static_cast<quint32>(d);
+    d = 0;
+    if (!takeNumber(o, "triggerCount", &d, pErr, false)) return false;  m.nTriggerCount = toU64(d);
+    *pOut = m;
+    return true;
+}
+
+QByteArray AlarmMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("level"), strLevel);
+    o.insert(QStringLiteral("module"), strModule);
+    o.insert(QStringLiteral("text"), strText);
+    return dump(o);
+}
+
+bool AlarmMsg::fromPayload(const QByteArray& payload, AlarmMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    AlarmMsg m;
+    if (!takeString(o, "level", &m.strLevel, pErr, true)) return false;
+    if (!takeString(o, "module", &m.strModule, pErr, false)) return false;
+    if (!takeString(o, "text", &m.strText, pErr, false)) return false;
+    *pOut = m;
+    return true;
+}
+
+QByteArray ImageChunkMsg::toPayload() const {
+    const QByteArray baStation = strStation.toUtf8();
+    QByteArray out;
+    out.reserve(kChunkFixedHeader + baStation.size() + bytes.size());
+    putU16(&out, static_cast<quint16>(baStation.size()));
+    putU64(&out, nFrameId);
+    putU32(&out, nChunkIndex);
+    putU32(&out, nChunkCount);
+    putU32(&out, static_cast<quint32>(bytes.size()));
+    out.append(baStation);
+    out.append(bytes);   // 20260913 ZJH 裸字节，不 base64——那要膨胀三分之一
+    return out;
+}
+
+bool ImageChunkMsg::fromPayload(const QByteArray& payload, ImageChunkMsg* pOut, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    if (!pOut) return fail(QStringLiteral("输出指针为空"));
+    if (payload.size() < kChunkFixedHeader) return fail(QStringLiteral("载荷不足以容纳定长头"));
+    const char* p = payload.constData();
+    const quint16 nNameLen = getU16(p);
+    const quint32 nBytes = getU32(p + 18);
+    // 20260913 ZJH 两个长度都来自线上，**先验再切**：不验的话一个坏字节就能让 mid() 读出一段垃圾。
+    // 这里要求**逐字节相等**而不是「够长就行」——多出来的尾巴同样是坏消息的信号，
+    // 静默忽略它等于把一个明确的错误变成一次可能的误判
+    const qsizetype nWant = kChunkFixedHeader + static_cast<qsizetype>(nNameLen) + static_cast<qsizetype>(nBytes);
+    if (payload.size() != nWant)
+        return fail(QStringLiteral("分片长度对不上：头里写的是 %1 字节（站名 %2 + 像素 %3），实收 %4")
+                        .arg(nWant).arg(nNameLen).arg(nBytes).arg(payload.size()));
+    ImageChunkMsg m;
+    m.nFrameId = getU64(p + 2);
+    m.nChunkIndex = getU32(p + 10);
+    m.nChunkCount = getU32(p + 14);
+    m.strStation = QString::fromUtf8(payload.mid(kChunkFixedHeader, nNameLen));
+    m.bytes = payload.mid(kChunkFixedHeader + nNameLen, static_cast<qsizetype>(nBytes));
+    *pOut = m;
+    return true;
+}
+
+// ========================= 时间同步与应答 =========================
+
+QByteArray TimeSyncMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("t1Us"), static_cast<double>(nT1Us));
+    return dump(o);
+}
+
+bool TimeSyncMsg::fromPayload(const QByteArray& payload, TimeSyncMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    double d = 0;
+    if (!takeNumber(o, "t1Us", &d, pErr, true)) return false;
+    pOut->nT1Us = static_cast<qint64>(d);
+    return true;
+}
+
+QByteArray TimeSyncAckMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("t1Us"), static_cast<double>(nT1Us));
+    o.insert(QStringLiteral("t2Us"), static_cast<double>(nT2Us));
+    o.insert(QStringLiteral("t3Us"), static_cast<double>(nT3Us));
+    return dump(o);
+}
+
+bool TimeSyncAckMsg::fromPayload(const QByteArray& payload, TimeSyncAckMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    TimeSyncAckMsg m;
+    double d = 0;
+    if (!takeNumber(o, "t1Us", &d, pErr, true)) return false;  m.nT1Us = static_cast<qint64>(d);
+    d = 0;
+    if (!takeNumber(o, "t2Us", &d, pErr, true)) return false;  m.nT2Us = static_cast<qint64>(d);
+    d = 0;
+    if (!takeNumber(o, "t3Us", &d, pErr, true)) return false;  m.nT3Us = static_cast<qint64>(d);
+    *pOut = m;
+    return true;
+}
+
+QByteArray AckMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("ackSeq"), static_cast<double>(nAckSeq));
+    o.insert(QStringLiteral("ok"), bOk);
+    o.insert(QStringLiteral("error"), strError);
+    return dump(o);
+}
+
+bool AckMsg::fromPayload(const QByteArray& payload, AckMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    AckMsg m;
+    double d = 0;
+    if (!takeNumber(o, "ackSeq", &d, pErr, true)) return false;
+    m.nAckSeq = static_cast<quint32>(d);
+    if (!takeBool(o, "ok", &m.bOk, pErr)) return false;
+    if (!takeString(o, "error", &m.strError, pErr, false)) return false;
+    *pOut = m;
+    return true;
+}
+
+}

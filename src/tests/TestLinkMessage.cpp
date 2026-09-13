@@ -1,0 +1,248 @@
+// 20260913 ZJH HC6-T3：主从消息集（架构文档 §8.5）。
+//
+// 真正有决策含量的是**握手**：版本怎么比、插件清单怎么比、口令算不算安全。
+// 这几条定错了要到联机那天才暴露，所以这里逐条钉住：
+//   ① 各消息 JSON 往返一致；
+//   ② 握手三个版本**任一不同即拒**（架构文档 §8.4 的明文），且报文说清楚是哪一个不同；
+//   ③ 口令不对即拒，且**报文与日志里绝不出现口令本身**；
+//   ④ 推方案前比对插件清单，**缺算子就拒推**并点名缺哪个；
+//   ⑤ 同协议版本下**多出来的 JSON 字段要被忽略而不是报错**（滚动升级的前提）；
+//   ⑥ 坏 JSON / 缺字段 / 类型不对一律返回失败并给原因，绝不崩；
+//   ⑦ ImageChunk 走**二进制**而不是 JSON——像素塞进 JSON 会膨胀三分之一还慢。
+#include "LinkMessage.h"
+#include <doctest/doctest.h>
+#include <QByteArray>
+#include <QStringList>
+
+using namespace quartz::link;
+
+TEST_CASE("消息集 ①: 各消息 JSON 往返一致") {
+    {
+        HelloMsg m;
+        m.nProtocolVersion = 1;
+        m.strSoftwareVersion = QStringLiteral("0.9.3");
+        m.strHalconVersion = QStringLiteral("26.5");
+        m.strPassword = QStringLiteral("line-A-secret");
+        HelloMsg got;
+        QString strErr;
+        REQUIRE_MESSAGE(HelloMsg::fromPayload(m.toPayload(), &got, &strErr), strErr.toStdString());
+        CHECK(got.nProtocolVersion == 1);
+        CHECK(got.strSoftwareVersion == QStringLiteral("0.9.3"));
+        CHECK(got.strHalconVersion == QStringLiteral("26.5"));
+        CHECK(got.strPassword == QStringLiteral("line-A-secret"));
+    }
+    {
+        HelloAckMsg m;
+        m.nProtocolVersion = 1;
+        m.strSoftwareVersion = QStringLiteral("0.9.3");
+        m.strHalconVersion = QStringLiteral("26.5");
+        m.lstTools = {QStringLiteral("ImageSource"), QStringLiteral("Caliper"), QStringLiteral("Judge")};
+        HelloAckMsg got;
+        QString strErr;
+        REQUIRE(HelloAckMsg::fromPayload(m.toPayload(), &got, &strErr));
+        CHECK(got.lstTools.size() == 3);
+        CHECK(got.lstTools.contains(QStringLiteral("Caliper")));
+    }
+    {
+        TriggerMsg m;
+        m.strStation = QStringLiteral("工位1");
+        m.nPartNo = 1001;
+        m.nMasterTsUs = 123456789;
+        TriggerMsg got;
+        QString strErr;
+        REQUIRE(TriggerMsg::fromPayload(m.toPayload(), &got, &strErr));
+        CHECK(got.strStation == QStringLiteral("工位1"));
+        CHECK(got.nPartNo == 1001);
+        CHECK(got.nMasterTsUs == 123456789);
+    }
+    {
+        RunRecordMsg m;
+        m.strStation = QStringLiteral("工位2");
+        m.nPartNo = 1001;
+        m.nRunSeq = 7;
+        m.bOk = false;
+        m.nTotalUs = 5432;
+        m.nDoneTsUs = 999;
+        RunRecordMsg got;
+        QString strErr;
+        REQUIRE(RunRecordMsg::fromPayload(m.toPayload(), &got, &strErr));
+        CHECK(got.strStation == QStringLiteral("工位2"));
+        CHECK(got.nPartNo == 1001);
+        CHECK_FALSE(got.bOk);
+        CHECK(got.nTotalUs == 5432);
+    }
+    {
+        // 20260913 ZJH 四时间戳往返法（架构文档 §8.4）：t1 主发、t2 从收、t3 从回、t4 主收
+        TimeSyncAckMsg m;
+        m.nT1Us = 1000;
+        m.nT2Us = 1500;
+        m.nT3Us = 1600;
+        TimeSyncAckMsg got;
+        QString strErr;
+        REQUIRE(TimeSyncAckMsg::fromPayload(m.toPayload(), &got, &strErr));
+        CHECK(got.nT1Us == 1000);
+        CHECK(got.nT2Us == 1500);
+        CHECK(got.nT3Us == 1600);
+    }
+    {
+        AckMsg m;
+        m.nAckSeq = 33;
+        m.bOk = false;
+        m.strError = QStringLiteral("工位不存在：工位9");
+        AckMsg got;
+        QString strErr;
+        REQUIRE(AckMsg::fromPayload(m.toPayload(), &got, &strErr));
+        CHECK(got.nAckSeq == 33);
+        CHECK_FALSE(got.bOk);
+        CHECK(got.strError.contains(QStringLiteral("工位9")));
+    }
+}
+
+TEST_CASE("消息集 ②: 握手三个版本任一不同即拒，且说清楚是哪一个") {
+    // 20260913 ZJH 架构文档 §8.4 的明文：「握手交换协议版本、软件版本、HALCON 版本，
+    // 任一不同拒绝并记日志」。严到这个程度是有道理的——主从两端跑同一份方案，
+    // HALCON 版本不同意味着同一张图可能算出不同的数，那种「结果对不上」最难查
+    HelloMsg local;
+    local.nProtocolVersion = 1;
+    local.strSoftwareVersion = QStringLiteral("0.9.3");
+    local.strHalconVersion = QStringLiteral("26.5");
+    local.strPassword = QStringLiteral("pw");
+
+    HelloAckMsg remote;
+    remote.nProtocolVersion = 1;
+    remote.strSoftwareVersion = QStringLiteral("0.9.3");
+    remote.strHalconVersion = QStringLiteral("26.5");
+
+    QString strWhy;
+    CHECK(handshakeCompatible(local, remote, &strWhy));
+    CHECK(strWhy.isEmpty());
+
+    // 协议版本不同
+    remote.nProtocolVersion = 2;
+    CHECK_FALSE(handshakeCompatible(local, remote, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("协议")));
+    CHECK(strWhy.contains(QStringLiteral("2")));
+    remote.nProtocolVersion = 1;
+
+    // 软件版本不同
+    remote.strSoftwareVersion = QStringLiteral("0.9.4");
+    CHECK_FALSE(handshakeCompatible(local, remote, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("软件")));
+    CHECK(strWhy.contains(QStringLiteral("0.9.4")));
+    remote.strSoftwareVersion = QStringLiteral("0.9.3");
+
+    // HALCON 版本不同
+    remote.strHalconVersion = QStringLiteral("25.11");
+    CHECK_FALSE(handshakeCompatible(local, remote, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("HALCON")));
+    CHECK(strWhy.contains(QStringLiteral("25.11")));
+}
+
+TEST_CASE("消息集 ③: 口令不对即拒，且报文里绝不出现口令本身") {
+    // 20260913 ZJH 口令**不是安全机制**（v1 明确不加密，明文过局域网），它是**配错机器的护栏**：
+    // 防止把这台从机接到隔壁那条线的主机上。但即便如此，报文与日志里也绝不该带上它——
+    // 日志会被拷来拷去、截图发群里，口令跟着走就成了真问题
+    QString strWhy;
+    CHECK(passwordAccepted(QStringLiteral("secret-A"), QStringLiteral("secret-A"), &strWhy));
+    CHECK(strWhy.isEmpty());
+
+    CHECK_FALSE(passwordAccepted(QStringLiteral("secret-A"), QStringLiteral("secret-B"), &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    // **报文里不许出现任何一方的口令**
+    CHECK_FALSE(strWhy.contains(QStringLiteral("secret-A")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("secret-B")));
+
+    // 两端都没配口令 ⇒ 放行（单机/实验室场景不该被护栏挡住）
+    CHECK(passwordAccepted(QString(), QString(), &strWhy));
+    // 一端配了一端没配 ⇒ 拒（多半是漏配，正是护栏要挡的）
+    CHECK_FALSE(passwordAccepted(QStringLiteral("secret-A"), QString(), &strWhy));
+}
+
+TEST_CASE("消息集 ④: 推方案前比对插件清单，缺算子就拒推并点名") {
+    // 20260913 ZJH 架构文档 §8.4：「主机推方案前逐节点比对，缺算子即拒绝推送」。
+    // 不比对的话，方案推过去、从机跑到那个节点才报错——那时产线已经在跑了
+    const QStringList lstRemote = {QStringLiteral("ImageSource"), QStringLiteral("Caliper"), QStringLiteral("Judge")};
+
+    QStringList lstMissing = missingTools({QStringLiteral("ImageSource"), QStringLiteral("Judge")}, lstRemote);
+    CHECK(lstMissing.isEmpty());
+
+    lstMissing = missingTools({QStringLiteral("ImageSource"), QStringLiteral("ShapeMatch"), QStringLiteral("Ocr")}, lstRemote);
+    REQUIRE(lstMissing.size() == 2);
+    CHECK(lstMissing.contains(QStringLiteral("ShapeMatch")));
+    CHECK(lstMissing.contains(QStringLiteral("Ocr")));
+    // 20260913 ZJH 结果**去重且有序**：同一个算子在流程里用了三次，报文不该说三遍
+    lstMissing = missingTools({QStringLiteral("Ocr"), QStringLiteral("Ocr"), QStringLiteral("Ocr")}, lstRemote);
+    CHECK(lstMissing.size() == 1);
+}
+
+TEST_CASE("消息集 ⑤: 同协议版本下多出来的字段被忽略而不是报错") {
+    // 20260913 ZJH 滚动升级的前提：新版本给某条消息加了字段，老版本收到时必须照常工作。
+    // 协议大版本不变时，**未知字段一律忽略**——报错的话，任何一次加字段都变成一次停线升级
+    const QByteArray payload = QByteArrayLiteral(
+        "{\"station\":\"工位1\",\"partNo\":77,\"masterTsUs\":5,\"futureField\":{\"a\":[1,2,3]},\"另一个\":\"值\"}");
+    TriggerMsg got;
+    QString strErr;
+    REQUIRE_MESSAGE(TriggerMsg::fromPayload(payload, &got, &strErr), strErr.toStdString());
+    CHECK(got.strStation == QStringLiteral("工位1"));
+    CHECK(got.nPartNo == 77);
+    CHECK(got.nMasterTsUs == 5);
+}
+
+TEST_CASE("消息集 ⑥: 坏 JSON / 缺字段 / 类型不对都给原因，绝不崩") {
+    TriggerMsg got;
+    QString strErr;
+
+    CHECK_FALSE(TriggerMsg::fromPayload(QByteArrayLiteral("{不是合法 JSON"), &got, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+
+    CHECK_FALSE(TriggerMsg::fromPayload(QByteArrayLiteral("[1,2,3]"), &got, &strErr));   // 顶层不是对象
+    CHECK_FALSE(strErr.isEmpty());
+
+    CHECK_FALSE(TriggerMsg::fromPayload(QByteArray(), &got, &strErr));                   // 空载荷
+    CHECK_FALSE(strErr.isEmpty());
+
+    // 20260913 ZJH 缺**必填**字段要拒：工位名为空的触发消息没有意义，
+    // 静默当成空字符串会让从机去触发一个不存在的工位
+    CHECK_FALSE(TriggerMsg::fromPayload(QByteArrayLiteral("{\"partNo\":1}"), &got, &strErr));
+    CHECK(strErr.contains(QStringLiteral("station")));
+
+    // 类型不对也要拒，不要靠 Qt 的静默退化（toInt 对字符串返回 0）
+    CHECK_FALSE(TriggerMsg::fromPayload(
+        QByteArrayLiteral("{\"station\":\"A\",\"partNo\":\"不是数字\"}"), &got, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+
+    // pOut 为空也不能崩
+    CHECK_FALSE(TriggerMsg::fromPayload(QByteArrayLiteral("{\"station\":\"A\"}"), nullptr, &strErr));
+}
+
+TEST_CASE("消息集 ⑦: ImageChunk 走二进制而不是 JSON") {
+    // 20260913 ZJH 像素塞进 JSON 要先 base64——体积涨三分之一，编解码还慢。
+    // 所以这一条消息的载荷是「定长头 + 裸字节」，与其余控制消息的 JSON 分开
+    ImageChunkMsg m;
+    m.strStation = QStringLiteral("工位1");
+    m.nFrameId = 42;
+    m.nChunkIndex = 2;
+    m.nChunkCount = 5;
+    QByteArray raw(1024, '\0');
+    for (int i = 0; i < raw.size(); ++i) raw[i] = static_cast<char>(i & 0xFF);
+    m.bytes = raw;
+
+    const QByteArray payload = m.toPayload();
+    // 20260913 ZJH 载荷里应当能**直接看到**原始字节（没有 base64 膨胀）
+    CHECK(payload.size() < raw.size() + 128);
+    CHECK(payload.contains(raw));
+
+    ImageChunkMsg got;
+    QString strErr;
+    REQUIRE_MESSAGE(ImageChunkMsg::fromPayload(payload, &got, &strErr), strErr.toStdString());
+    CHECK(got.strStation == QStringLiteral("工位1"));
+    CHECK(got.nFrameId == 42);
+    CHECK(got.nChunkIndex == 2);
+    CHECK(got.nChunkCount == 5);
+    CHECK(got.bytes == raw);
+
+    // 截断的载荷要拒而不是读越界
+    CHECK_FALSE(ImageChunkMsg::fromPayload(payload.left(payload.size() / 2), &got, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(ImageChunkMsg::fromPayload(QByteArray(), &got, &strErr));
+}

@@ -1,0 +1,173 @@
+#pragma once
+// 20260913 ZJH HC6-T3：主从消息集（架构文档 §8.5）。每条消息负责把自己变成 `LinkFrame::payload`，
+// 以及从 payload 还原回来。帧怎么走线在 LinkFrame.h，本文件只管**里面装什么**。
+//
+// 三条贯穿全文件的约定：
+//
+// **① 控制消息用 UTF-8 JSON，只有 ImageChunk 用二进制。** 像素塞进 JSON 要先 base64——
+// 体积涨三分之一，编解码还慢。控制消息量小、可读性值钱（抓包就能看懂），所以用 JSON。
+//
+// **② 解码一律「返回 false + 给原因」，绝不抛、绝不静默退化。** Qt 的 `toInt()` 对字符串
+// 返回 0、`toString()` 对数字返回空，靠这种静默退化会让「类型写错的报文」变成「合法但全零的
+// 命令」——从机会去触发一个不存在的工位。所以每个必填字段都显式验类型。
+//
+// **③ 同协议大版本下，多出来的字段一律忽略而不是报错。** 这是滚动升级的前提：
+// 新版本给某条消息加了字段，老版本收到必须照常工作；报错的话，任何一次加字段都变成一次停线升级。
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+#include <QtGlobal>
+
+namespace quartz::link {
+
+// ========================= 握手 =========================
+
+struct HelloMsg {          // 主 → 从
+    quint16 nProtocolVersion = 1;
+    QString strSoftwareVersion;
+    QString strHalconVersion;
+    QString strPassword;    // 见下面 passwordAccepted 的注释：这是配错机器的护栏，不是安全机制
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, HelloMsg* pOut, QString* pErr);
+};
+
+struct HelloAckMsg {       // 从 → 主
+    quint16     nProtocolVersion = 1;
+    QString     strSoftwareVersion;
+    QString     strHalconVersion;
+    QStringList lstTools;   // 本机已加载的算子类型名，供主机推方案前比对
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QString* pErr);
+};
+
+// 20260913 ZJH 架构文档 §8.4 的明文：「协议版本、软件版本、HALCON 版本，任一不同拒绝并记日志」。
+// 严到这个程度是有道理的——主从两端跑同一份方案，**HALCON 版本不同意味着同一张图可能算出
+// 不同的数**，那种「两台机结果对不上」最难查；软件版本不同则意味着算子实现可能已经变了。
+// 代价是滚动升级必须两端同时做，这是本设计接受的取舍。
+// 不兼容时 pWhy 写明是**哪一个**不同以及对端报的是什么，好让现场直接看出该升哪一台
+bool handshakeCompatible(const HelloMsg& local, const HelloAckMsg& remote, QString* pWhy);
+
+// 20260913 ZJH 口令校验。**这不是安全机制**——v1 明确不加密，口令明文过局域网，
+// 能抓包的人就能拿到。它是**配错机器的护栏**：防止把这台从机接到隔壁那条线的主机上。
+// 即便如此，pWhy 里也绝不写出任何一方的口令：日志会被拷来拷去、截图发到群里，
+// 口令跟着走就从「护栏」变成真问题了。
+// 两端都为空 ⇒ 放行（单机与实验室场景不该被护栏挡住）；一端有一端无 ⇒ 拒（多半是漏配）
+bool passwordAccepted(const QString& strLocal, const QString& strRemote, QString* pWhy);
+
+// 20260913 ZJH 推方案前逐节点比对（架构文档 §8.4）：流程里用到而对端没有的算子。
+// 不比对的话，方案推过去、从机跑到那个节点才报错——那时产线已经在跑了。
+// 结果**去重且保持首次出现的顺序**：同一个算子在流程里用了三次，报文不该说三遍
+QStringList missingTools(const QStringList& lstRequired, const QStringList& lstAvailable);
+
+// ========================= 主 → 从 的命令 =========================
+
+struct PushFlowMsg {
+    QString    strStation;
+    QByteArray flowJson;      // 整段 Flow 的 JSON，原样转发不解释
+    quint32    nFlowVersion = 0;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, PushFlowMsg* pOut, QString* pErr);
+};
+
+struct SetParamMsg {
+    QString strStation, strNode, strKey;
+    QString strValueJson;     // 值按 JSON 编码（数字/字符串/布尔都能装），避免自造类型标记
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, SetParamMsg* pOut, QString* pErr);
+};
+
+struct TriggerMsg {
+    QString strStation;
+    quint64 nPartNo = 0;
+    qint64  nMasterTsUs = 0;   // 主机时间戳，供从机按时钟偏移折算
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, TriggerMsg* pOut, QString* pErr);
+};
+
+struct ControlMsg {
+    // 20260913 ZJH 用字符串而不是枚举值上线：加一种控制动作时老版本收到能原样拒绝并说清楚
+    // 「不认识的控制动作 XXX」，而不是把一个陌生的整数当成某个已知动作执行
+    QString strAction;         // "Start" / "Stop" / "SwitchProduct"
+    QString strArg;            // SwitchProduct 时是方案编号
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, ControlMsg* pOut, QString* pErr);
+};
+
+struct RequestImageMsg {
+    QString strStation;
+    quint64 nFrameId = 0;
+    int     nQuality = 80;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, RequestImageMsg* pOut, QString* pErr);
+};
+
+// ========================= 从 → 主 的上报 =========================
+
+// 20260913 ZJH 上线的运行记录**只带主机需要的那些字段**——汇总要件号与判定，追溯要时间戳与耗时。
+// 显示包、叠加图元、尤其是**像素一概不上线**：主机要看图时另发 RequestImage，按 ImageChunk 取。
+// 把图挂在每条记录上会让一条 10 fps 的线占满百兆网，而绝大多数记录根本没人看
+struct RunRecordMsg {
+    QString strStation;
+    quint64 nPartNo = 0;
+    quint64 nRunSeq = 0;
+    bool    bOk = false;
+    qint64  nTotalUs = 0;
+    qint64  nDoneTsUs = 0;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr);
+};
+
+struct HeartbeatMsg {
+    quint64 nFrames = 0;
+    quint64 nQueueDropped = 0;
+    double  dFps = 0.0;
+    bool    bCameraOnline = false;
+    quint32 nFlowVersion = 0;
+    quint64 nTriggerCount = 0;   // 硬触发下与主机对齐件号用（§8.6：偏差超 1 立即报警）
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
+};
+
+struct AlarmMsg {
+    QString strLevel, strModule, strText;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, AlarmMsg* pOut, QString* pErr);
+};
+
+// 20260913 ZJH 图像分片：**唯一走二进制的一条**。载荷 = 定长头 + 裸字节，理由见文件头注释
+struct ImageChunkMsg {
+    QString    strStation;
+    quint64    nFrameId = 0;
+    quint32    nChunkIndex = 0;
+    quint32    nChunkCount = 0;
+    QByteArray bytes;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, ImageChunkMsg* pOut, QString* pErr);
+};
+
+// ========================= 时间同步与应答 =========================
+
+struct TimeSyncMsg {           // 主 → 从
+    qint64 nT1Us = 0;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, TimeSyncMsg* pOut, QString* pErr);
+};
+
+// 20260913 ZJH 四时间戳往返法（架构文档 §8.4）：t1 主发、t2 从收、t3 从回、t4 主收。
+// 偏移 = ((t2−t1) + (t3−t4)) / 2，往返 = (t4−t1) − (t3−t2)。主机自己有 t1 与 t4，
+// 所以回包里带上 t1 是为了让主机能把乱序/重复的应答**对上号**，不是冗余
+struct TimeSyncAckMsg {        // 从 → 主
+    qint64 nT1Us = 0, nT2Us = 0, nT3Us = 0;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, TimeSyncAckMsg* pOut, QString* pErr);
+};
+
+struct AckMsg {
+    quint32 nAckSeq = 0;       // 被应答的那一帧的 seq
+    bool    bOk = false;
+    QString strError;
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, AckMsg* pOut, QString* pErr);
+};
+
+}
