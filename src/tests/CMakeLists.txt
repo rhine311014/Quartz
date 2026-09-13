@@ -69,6 +69,10 @@ add_executable(quartz_tests
     # 这个方法测不出来，去程 10 ms 回程 0 ms 会让估计偏 5 ms。写成用例是为了不让后来者
     # 把它当 bug 去「修」
     TestTimeSync.cpp
+    # 20260913 ZJH HC6-T8：生产传输绑定。整条主从链路上**唯一必须用真 socket 测**的一块——
+    # 它存在的意义就是「接真 socket」，用替身测等于什么都没测。压舱的判据是
+    # 「这一拍没数据要返回 true 而不是 false」：照搬底层的 false，会话每拍都以为断线
+    TestCommLinkTransport.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。三条核心判据——选级口径（选过头=欠采样，
     # 量测界面上等于抹掉一行缺陷）、逐级减半（设计 §2 实测：一次大倍率 weighted 反而更贵）、
     # **产出不引用源图内存**（源帧即相机池块，产出后必须能立刻归还，共享就是悬垂读）
@@ -227,6 +231,7 @@ add_executable(quartz_tests
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
