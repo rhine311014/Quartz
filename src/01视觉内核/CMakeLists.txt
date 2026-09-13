@@ -32,6 +32,10 @@ add_library(quartz_vision STATIC
     # RunRecord 喂进同一个对象即可，这正是「单机是主从的特例」那句话的落法
     ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.h
     ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.cpp
+    # 20260913 ZJH HC6-T2：链路帧格式（架构文档 §8.4）。纯编解码，不碰 socket——
+    # 健壮性是重点：损坏后扫 magic 重对齐、长度不可信时分配前就拒、版本不认识时精确跳过
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
