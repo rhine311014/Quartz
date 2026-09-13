@@ -87,10 +87,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
-        // 前者让它进 RunWindow 的 QObject 父子树（窗口销毁时它必定先被销毁，其 100 ms 定时器
-        // 不可能在 m_pSpcStore 释放之后还在跑），后者保证它在视觉上仍是一个独立的顶层窗口而不是嵌进主窗口。
-        // 只写 nullptr 的话，弹出窗与 store 之间没有任何结构性约束，不崩全靠 quitOnLastWindowClosed
-        // 这个隐性默认行为——别人加一行 qApp->quit() 就会变成悬垂指针访问
+        // 前者让它进 RunWindow 的 QObject 父子树（进了父子树就不会比 RunWindow 活得更久——
+        // 没有父子关系时全靠 quitOnLastWindowClosed 这个隐性默认行为兜底，别人加一行 qApp->quit()
+        // 就会变成悬垂指针访问），后者保证它在视觉上仍是一个独立的顶层窗口而不是嵌进主窗口。
+        // 20260913 ZJH 复审修复轮 2 订正：这里**不能**指望"窗口销毁时它必定先于 m_pSpcStore 被销毁"
+        // ——m_pSpcStore 与本实例都是 this 的子对象，`QObjectPrivate::deleteChildren()` 实际按
+        // **创建顺序正序**删，m_pSpcStore 在本类构造函数里建得更早，反而会先于这个弹出面板被销毁，
+        // 于是本实例在 RunWindow 析构期会带着一个指向已释放 SpcStore 的指针多活一瞬。
+        // 真正的兜底不在这里、也不该赌销毁顺序，而是 SpcPanel::m_pStore 本身已经是 QPointer——
+        // 被指对象销毁时自动置空，`refresh()`/按钮回调里的 `if (!m_pStore) return;` 才真正管用
         SpcPanel* pBig = new SpcPanel(m_pSpcStore, this);
         pBig->setWindowFlag(Qt::Window);
         pBig->setAttribute(Qt::WA_DeleteOnClose);
