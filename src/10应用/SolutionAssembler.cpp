@@ -1,4 +1,5 @@
 #include "SolutionAssembler.h"
+#include "CommConfig.h"   // 20260913 ZJH M4-P4：解析 Solution::comm 段
 #include "CameraSpec.h"     // 20260904 ZJH Task 6：build() 用它把相机段解析成强类型规格再按品牌分发
 #include "Clock.h"          // 20260905 ZJH S2-b：collectStats() 的 nCollectedUs/fps 滑窗都用 foundation::nowUs()
 #include "FrameBuilder.h"
@@ -113,6 +114,11 @@ void SolutionAssembler::resetContainers() {
     // 节拍线程下一次推帧就是往已析构的队列里写。正常路径上 stopAll() 早已停过它们（stop() 幂等，这里再停一次
     // 只是几次原子读），这一句是给"build() 失败回滚"这类没走 stopAll 的路径兜底的
     for (auto& kv : m_mapClocks) kv.second->stop();
+    // 20260913 ZJH M4-P4：通道停掉**并清空**。与节拍器同一个理由——build() 失败回滚这类没走 stopAll
+    // 的路径，不停的话会留下一条监听着端口、连着 PLC 的通道，下一次 build 重建同名从站时撞端口占用。
+    // 用 clear() 不是 stopAll()：本函数的语义是「回到从未 build 过」，只停不清会让 channelNames()
+    // 仍报出几条无人管理的通道
+    m_commPool.clear();
     m_mapCameras.clear();
     m_vecRunners.clear();
     m_mapFanout.clear();
@@ -125,6 +131,23 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
     // 20260903 ZJH Ruling 13：从这里开始任何一条失败 return 都要让三个容器回到空状态，见上面 ScopeGuard 的注释；
     // 只有函数末尾成功路径会 dismiss()
     auto guard = makeScopeGuard([this] { resetContainers(); });
+    // 20260913 ZJH M4-P4：通道池要在建工位**之前**建好——下面每建一个本地工位就把池指针注入进去。
+    // 坏配置在这里就失败并给出具体原因（通道名 + 出错的键），不留到运行时：一条配错的通道
+    // 会让「结果发不出去」这件事拖到产线跑起来才暴露。
+    // 空 comm 段是合法的，CommConfig::fromJson 会给出零通道——default.json 与 grid_demo.json
+    // 都属这类，它们的行为一个字节都不受影响
+    {
+        comm::CommConfig commCfg;
+        QString strCommErr;
+        if (!comm::CommConfig::fromJson(solution.comm, &commCfg, &strCommErr)) {
+            if (pErr) *pErr = QStringLiteral("方案 comm 段有误：%1").arg(strCommErr);
+            return false;
+        }
+        if (!m_commPool.build(commCfg, &strCommErr)) {
+            if (pErr) *pErr = QStringLiteral("通信通道建立失败：%1").arg(strCommErr);
+            return false;
+        }
+    }
     // 20260913 ZJH HC1-T4：全部相机像素池的累计字节数，每开完一台就加上去并比对闸门，见下面那段检查
     quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
@@ -136,7 +159,13 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             continue;
         }
         if (def.trigger == TriggerMode::Comm) {
-            if (pErr) *pErr = QStringLiteral("工位 %1：Comm 触发要 S3 的通信层").arg(def.strName);
+            // 20260913 ZJH M4-P4：通信层本身已经就绪（通道池就在上面几行建好了），但「报文转软触发」
+            // 那一跳（CommTrigger）属于 M4-T4，尚未落地。仍然拒绝，只是把原因说准——
+            // 原文案「要 S3 的通信层」现在会误导人以为通信没做
+            if (pErr) {
+                *pErr = QStringLiteral("工位 %1：Comm 触发要通信触发器（M4-T4），本切片只做到通道与读写算子")
+                            .arg(def.strName);
+            }
             return false;
         }
         auto pRunner = std::make_unique<StationRunner>(def, m_registry, nThreads);
@@ -170,6 +199,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 pRunner->setTriggerFn([pClockRaw] { return pClockRaw->tick(); });
             }
             m_mapClocks[def.strName] = std::move(pClock);
+            pRunner->setCommAccess(&m_commPool);   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入
             m_vecRunners.push_back(std::move(pRunner));
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）
         }
@@ -348,6 +378,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 }
             }
         }
+        pRunner->setCommAccess(&m_commPool);   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入
         m_vecRunners.push_back(std::move(pRunner));
     }
     // 20260903 ZJH 终审 I6：同一台相机被多个工位共用时，触发模式必须一致。TriggerMode 是相机自己仅有一份的属性，
@@ -452,6 +483,9 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
 
 bool SolutionAssembler::startAll(QString* pErr) {
     if (m_bStarted) return true;
+    // 20260913 ZJH M4-P4：通道**先于**工位起。工位一开跑第一帧就可能调 PLC 读/写，
+    // 那时通道必须已经在了。反过来的话头几帧会白白报「通道未运行」
+    if (!m_commPool.startAll(pErr)) return false;
     for (auto& pRunner : m_vecRunners) {
         if (!pRunner->start(pErr)) { stopAll(); return false; }   // 20260905 ZJH 此刻还没碰 m_cameraCtrlMutex，下面 stopAll() 正常加锁不会撞
     }
@@ -639,6 +673,11 @@ void SolutionAssembler::stopAll() {
         m_cameraCtrlMutex.unlock();
     }
     for (auto& pRunner : m_vecRunners) pRunner->stop();   // 20260903 ZJH 相机已停，工位停不属于"相机控制段"，不占 m_cameraCtrlMutex
+    // 20260913 ZJH M4-P4：通道**最后**停，与 startAll 里「通道先起」正好相反。
+    // 反过来的话，一个还在跑最后一帧的工位会拿到已经停掉的通道，那一帧的结果发不出去却看不出原因。
+    // 这与既有的「先停相机源、后停工位」是同一条依赖顺序的两端：帧源在消费者之前停，
+    // 结果出口在消费者之后停
+    m_commPool.stopAll();
     m_bStarted = false;
 }
 

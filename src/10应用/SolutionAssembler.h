@@ -1,6 +1,7 @@
 #pragma once
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：build() 按品牌问宿主要函数表；构造期传入，指针不拥有
 #include "CameraSpec.h"         // 20260905 ZJH S2-b：CameraRuntime 按值存一份 spec，供 collectStats/restartCamera 读，需要完整类型
+#include "CommPool.h"            // 20260913 ZJH M4-P4：m_commPool 按值持有，需要完整类型
 #include "CameraSupervisor.h"   // 20260905 ZJH S2-b Task 2：m_pSupervisor 的完整类型；StateFn 出现在 setCameraLinkCallback 的公开签名里，也需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
@@ -49,6 +50,11 @@ public:
     // 读写：startAll/stopAll 本来就要求串行调用（见 ICamera.h 的线程契约），这里不额外加同步
     bool started() const { return m_bStarted; }
     void setPublisher(vision::RecordPublisher fn);
+    // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
+    // 段建好，每个本地工位在 build() 里拿到它的指针；startAll/stopAll 按「通道先起、后停」的顺序管它。
+    // 界面（设备页）也从这里取通道名与链路状态
+    comm::CommPool&       commPool() { return m_commPool; }
+    const comm::CommPool& commPool() const { return m_commPool; }
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
@@ -140,6 +146,10 @@ private:
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
     };
     vision::ToolRegistry&                                        m_registry;
+    // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。
+    // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks
+    // 那条「节拍器裸捕获工位队列」是同一类生命周期约束）
+    comm::CommPool                                               m_commPool;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
     std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
     // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 该工位的内部节拍器。只有**文件/文件夹来源**的工位有一份

@@ -1,0 +1,163 @@
+// 20260913 ZJH M4-P4 Task13：通道池实现
+#include "CommPool.h"
+#include "Logger.h"
+#include "MasterChannel.h"
+#include "SlaveChannel.h"
+#include "TcpClientTransport.h"
+#include "TcpServerTransport.h"
+#include "协议/AsciiTemplate.h"
+#include "协议/KeyencePcLink.h"
+#include "协议/MitsubishiMc3e.h"
+#include "协议/ModbusTcp.h"
+
+namespace quartz::comm {
+
+namespace {
+
+std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
+    if (c.strProtocol == QLatin1String("modbusTcp")) return std::make_unique<ModbusTcp>(c.nUnitId, c.bForceFc16);
+    if (c.strProtocol == QLatin1String("mc3e"))      return std::make_unique<MitsubishiMc3e>();
+    if (c.strProtocol == QLatin1String("pcLink"))    return std::make_unique<KeyencePcLink>();
+    if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);
+    return nullptr;   // 20260913 ZJH CommConfig 已经校验过协议名，走到这里说明两处表没对齐
+}
+
+std::unique_ptr<ITransport> makeTransport(const ChannelConfig& c) {
+    if (c.strTransport == QLatin1String("tcpServer")) {
+        return std::make_unique<TcpServerTransport>(c.nPort, c.strName);
+    }
+    return std::make_unique<TcpClientTransport>(c.strHost, c.nPort, c.nConnectTimeoutMs);
+}
+
+}   // namespace
+
+CommPool::CommPool() = default;
+
+CommPool::~CommPool() {
+    // 20260913 ZJH 析构自己收尾：异常路径下没人调 stopAll，漏了会留下 socket 与线程
+    stopAll();
+}
+
+bool CommPool::build(const CommConfig& cfg, QString* pErr) {
+    stopAll();
+    m_channels.clear();
+    m_index.clear();
+
+    for (const ChannelConfig& c : cfg.channels) {
+        if (c.bSlave) {
+            SlaveChannelOptions o;
+            o.nPort = c.nPort;
+            o.nUnitId = c.nUnitId;
+            o.nRegisterSize = c.nRegisterSize;
+            auto pCh = std::make_unique<SlaveChannel>(c.strName, o);
+            m_index.insert(c.strName, pCh.get());
+            m_channels.push_back(std::move(pCh));
+            continue;
+        }
+        auto pProto = makeProtocol(c);
+        if (!pProto) {
+            if (pErr) *pErr = QStringLiteral("通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
+            m_channels.clear();
+            m_index.clear();
+            return false;
+        }
+        MasterChannelOptions o;
+        o.nRequestTimeoutMs = c.nRequestTimeoutMs;
+        o.nConnectTimeoutMs = c.nConnectTimeoutMs;
+        o.strAddrPrefix = c.strAddrPrefix;
+        auto pCh = std::make_unique<MasterChannel>(c.strName, makeTransport(c), std::move(pProto), o);
+        m_index.insert(c.strName, pCh.get());
+        m_channels.push_back(std::move(pCh));
+    }
+    return true;
+}
+
+bool CommPool::startAll(QString* pErr) {
+    if (m_bStarted) return true;   // 幂等
+    for (std::unique_ptr<ICommChannel>& p : m_channels) {
+        QString strErr;
+        bool bOk = false;
+        // 20260913 ZJH 两种形态的启动语义不同，各自的 start 已经把差别封好了：
+        // 主站首连失败仍返回 true（PLC 后上电是常态），从站监听失败返回 false（我方配置问题）
+        if (auto* pMaster = dynamic_cast<MasterChannel*>(p.get())) {
+            bOk = pMaster->start(&strErr);
+        } else if (auto* pSlave = dynamic_cast<SlaveChannel*>(p.get())) {
+            bOk = pSlave->start(&strErr);
+        } else {
+            strErr = QStringLiteral("未知通道类型");
+        }
+        if (!bOk) {
+            if (pErr) *pErr = strErr;
+            // 20260913 ZJH 一条起不来就整体回滚：留半套通道跑着会让「哪些能用」变成运气
+            stopAll();
+            return false;
+        }
+    }
+    m_bStarted = true;
+    if (!m_channels.empty()) {
+        QZ_LOGI("Comm", QStringLiteral("通道池启动完成，共 %1 条：%2")
+                            .arg(m_channels.size()).arg(channelNames().join(QStringLiteral("、"))));
+    }
+    return true;
+}
+
+void CommPool::stopAll() {
+    for (std::unique_ptr<ICommChannel>& p : m_channels) {
+        if (auto* pMaster = dynamic_cast<MasterChannel*>(p.get())) pMaster->stop();
+        else if (auto* pSlave = dynamic_cast<SlaveChannel*>(p.get())) pSlave->stop();
+    }
+    m_bStarted = false;
+}
+
+void CommPool::clear() {
+    stopAll();
+    m_channels.clear();
+    m_index.clear();
+}
+
+ICommChannel* CommPool::channel(const QString& strName) {
+    return m_index.value(strName, nullptr);
+}
+
+const ICommChannel* CommPool::channel(const QString& strName) const {
+    return m_index.value(strName, nullptr);
+}
+
+QStringList CommPool::channelNames() const {
+    QStringList out;
+    out.reserve(static_cast<int>(m_channels.size()));
+    for (const std::unique_ptr<ICommChannel>& p : m_channels) out << p->name();
+    return out;   // 20260913 ZJH 按**建的顺序**返回，不按哈希顺序——界面列表要稳定
+}
+
+ICommChannel* CommPool::lookup(const QString& strName, QString* pErr) {
+    ICommChannel* p = m_index.value(strName, nullptr);
+    if (p) return p;
+    if (pErr) {
+        // 20260913 ZJH 文案要**列出有哪些**：通道名写错时，光说「找不到」还得让人去翻方案文件
+        if (m_channels.empty()) {
+            *pErr = QStringLiteral("通道 %1 不存在：本方案的 comm 段没有定义任何通道").arg(strName);
+        } else {
+            *pErr = QStringLiteral("通道 %1 不存在，本方案有：%2")
+                        .arg(strName, channelNames().join(QStringLiteral("、")));
+        }
+    }
+    return nullptr;
+}
+
+bool CommPool::readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) {
+    ICommChannel* p = lookup(strChannel, pErr);
+    return p && p->readWords(nAddress, nCount, pOut, pErr);
+}
+
+bool CommPool::writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) {
+    ICommChannel* p = lookup(strChannel, pErr);
+    return p && p->writeWords(nAddress, words, pErr);
+}
+
+bool CommPool::sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) {
+    ICommChannel* p = lookup(strChannel, pErr);
+    return p && p->sendBytes(data, pErr);
+}
+
+}   // namespace quartz::comm

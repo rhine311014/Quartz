@@ -208,6 +208,12 @@ add_subdirectory(plugins)
     # 对读方是**原子的**（成对的量撕裂会让机械手走到从未存在过的点）、算子侧写映像**不进网络**
     #（那是从站形态相对主站形态的全部价值）。从站用自家主站通道当客户端连，两边理解一致才算通
     TestSlaveChannel.cpp
+    # 20260913 ZJH M4-P4：方案 comm 段解析与通道池。最要紧的一条是**空段合法**——
+    # default.json 与 grid_demo.json 都没有 comm 段，它们的无头闸门一个字节都不能因此受影响
+    TestCommPool.cpp
+    # 20260913 ZJH M4-P4：装配层注入。最要紧的一条是「**没有 comm 段的方案照旧装配成功**」——
+    # default.json 与 grid_demo.json 都属这类，它们的无头闸门不能因为通信层的到来而变
+    TestCommInjection.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

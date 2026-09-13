@@ -1,0 +1,224 @@
+// 20260913 ZJH M4-P4 Task12：方案 comm 段解析实现
+#include "CommConfig.h"
+#include <QJsonArray>
+#include <QSet>
+#include <algorithm>
+
+namespace quartz::comm {
+
+namespace {
+
+// 20260913 ZJH 这些键在 fromJson 里被显式消费；toJson 会重新写出它们，
+// 所以存进 extra 的只该是**它们之外**的键，否则往返一次会出现重复
+const char* const kConsumedTop[] = {"name", "kind", "transport", "protocol",
+                                    "requestTimeoutMs", "addrPrefix", "registerSize"};
+
+QByteArray byteArrayFromJson(const QJsonValue& v, const QByteArray& fallback) {
+    if (!v.isString()) return fallback;
+    // 20260913 ZJH JSON 里写 "\r" 这类控制符要靠 JSON 自己的转义，这里按 Latin-1 取字节即可。
+    // 起止符与结束符都是单字节控制码，不涉及多字节编码
+    return v.toString().toLatin1();
+}
+
+QString byteArrayToJson(const QByteArray& b) { return QString::fromLatin1(b); }
+
+bool parseAscii(const QJsonObject& proto, AsciiTemplateOptions* pOut, QString* pErr, const QString& strName) {
+    pOut->strStart = byteArrayFromJson(proto.value(QStringLiteral("start")), QByteArray());
+    pOut->strEnd   = byteArrayFromJson(proto.value(QStringLiteral("end")), QByteArrayLiteral("\r"));
+    pOut->strSep   = byteArrayFromJson(proto.value(QStringLiteral("sep")), QByteArrayLiteral(","));
+    const QString strSum = proto.value(QStringLiteral("checksum")).toString(QStringLiteral("none")).toLower();
+    if (strSum == QLatin1String("none")) {
+        pOut->checksum = AsciiTemplateOptions::Checksum::None;
+    } else if (strSum == QLatin1String("bcc")) {
+        pOut->checksum = AsciiTemplateOptions::Checksum::Bcc;
+    } else if (strSum == QLatin1String("crc16")) {
+        pOut->checksum = AsciiTemplateOptions::Checksum::Crc16;
+    } else {
+        if (pErr) {
+            *pErr = QStringLiteral("通道 %1：protocol.checksum 不认识「%2」，只接受 none / bcc / crc16")
+                        .arg(strName, strSum);
+        }
+        return false;
+    }
+    return true;
+}
+
+}   // namespace
+
+bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr) {
+    if (!pOut) return false;
+    pOut->channels.clear();
+
+    // 20260913 ZJH 空段合法且通道表为空。这一条最要紧：绝大多数方案没有 comm 段，
+    // 它们不能因此装配失败
+    if (o.isEmpty()) return true;
+
+    const QJsonValue vChannels = o.value(QStringLiteral("channels"));
+    if (vChannels.isUndefined() || vChannels.isNull()) return true;
+    if (!vChannels.isArray()) {
+        if (pErr) *pErr = QStringLiteral("comm.channels 必须是数组");
+        return false;
+    }
+
+    QSet<QString> seen;
+    const QJsonArray arr = vChannels.toArray();
+    for (int i = 0; i < arr.size(); ++i) {
+        if (!arr[i].isObject()) {
+            if (pErr) *pErr = QStringLiteral("comm.channels[%1] 必须是对象").arg(i);
+            return false;
+        }
+        const QJsonObject c = arr[i].toObject();
+        ChannelConfig cc;
+
+        cc.strName = c.value(QStringLiteral("name")).toString().trimmed();
+        if (cc.strName.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("comm.channels[%1] 缺少 name").arg(i);
+            return false;
+        }
+        if (seen.contains(cc.strName)) {
+            // 20260913 ZJH 重名必须拦：算子按名字寻址，两条同名通道会让「写到哪一台」变成运气
+            if (pErr) *pErr = QStringLiteral("通道 %1：名字重复").arg(cc.strName);
+            return false;
+        }
+        seen.insert(cc.strName);
+
+        const QString strKind = c.value(QStringLiteral("kind")).toString(QStringLiteral("master")).toLower();
+        if (strKind == QLatin1String("master")) {
+            cc.bSlave = false;
+        } else if (strKind == QLatin1String("slave")) {
+            cc.bSlave = true;
+        } else {
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：kind 不认识「%2」，只接受 master / slave").arg(cc.strName, strKind);
+            }
+            return false;
+        }
+
+        // ---- transport ----
+        const QJsonObject tr = c.value(QStringLiteral("transport")).toObject();
+        cc.strTransport = tr.value(QStringLiteral("type"))
+                              .toString(cc.bSlave ? QStringLiteral("tcpServer") : QStringLiteral("tcpClient"));
+        if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")) {
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：transport.type 不认识「%2」，本切片只支持 tcpClient / tcpServer"
+                                       "（串口在下一切片）").arg(cc.strName, cc.strTransport);
+            }
+            return false;
+        }
+        if (cc.bSlave && cc.strTransport != QLatin1String("tcpServer")) {
+            // 20260913 ZJH 从站是被动应答，必须监听。配成 tcpClient 是概念错，不是可容忍的偏好
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：从站必须用 tcpServer 传输，收到「%2」")
+                            .arg(cc.strName, cc.strTransport);
+            }
+            return false;
+        }
+        cc.strHost = tr.value(QStringLiteral("host")).toString().trimmed();
+        if (cc.strTransport == QLatin1String("tcpClient") && cc.strHost.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
+            return false;
+        }
+        const int nPort = tr.value(QStringLiteral("port")).toInt(-1);
+        // 20260913 ZJH 从站允许 0（让 OS 挑端口，用例要用）；主站必须给出真实端口
+        const int nPortMin = cc.bSlave ? 0 : 1;
+        if (nPort < nPortMin || nPort > 65535) {
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：transport.port 为 %2，应在 %3–65535")
+                            .arg(cc.strName).arg(nPort).arg(nPortMin);
+            }
+            return false;
+        }
+        cc.nPort = static_cast<quint16>(nPort);
+        cc.nConnectTimeoutMs = std::clamp(tr.value(QStringLiteral("connectTimeoutMs")).toInt(1000), 50, 10000);
+
+        // ---- protocol ----
+        const QJsonObject pr = c.value(QStringLiteral("protocol")).toObject();
+        cc.strProtocol = pr.value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));
+        if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("mc3e")
+            && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("ascii")) {
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：protocol.type 不认识「%2」，只接受 "
+                                       "modbusTcp / mc3e / pcLink / ascii").arg(cc.strName, cc.strProtocol);
+            }
+            return false;
+        }
+        if (cc.bSlave && cc.strProtocol != QLatin1String("modbusTcp")) {
+            // 20260913 ZJH 从站形态本切片只实现了 Modbus。明说比让它跑起来后不应答强
+            if (pErr) {
+                *pErr = QStringLiteral("通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」")
+                            .arg(cc.strName, cc.strProtocol);
+            }
+            return false;
+        }
+        const int nUnit = pr.value(QStringLiteral("unitId")).toInt(1);
+        if (nUnit < 0 || nUnit > 255) {
+            if (pErr) *pErr = QStringLiteral("通道 %1：protocol.unitId 为 %2，应在 0–255").arg(cc.strName).arg(nUnit);
+            return false;
+        }
+        cc.nUnitId = static_cast<quint8>(nUnit);
+        cc.bForceFc16 = pr.value(QStringLiteral("forceFc16")).toBool(false);
+        if (cc.strProtocol == QLatin1String("ascii") && !parseAscii(pr, &cc.ascii, pErr, cc.strName)) {
+            return false;
+        }
+
+        // ---- 通道级 ----
+        // 20260913 ZJH 上限 2000：必须小于 WorkerHost::stop 的 3000 缺省，
+        // 否则一次卡住的请求能把停机拖成强制终止（MasterChannel 里也钳一次，两处都钳是有意的冗余）
+        cc.nRequestTimeoutMs = std::clamp(c.value(QStringLiteral("requestTimeoutMs")).toInt(1000), 50, 2000);
+        cc.strAddrPrefix = c.value(QStringLiteral("addrPrefix")).toString();
+        cc.nRegisterSize = std::clamp(c.value(QStringLiteral("registerSize")).toInt(512), 1, 65536);
+
+        // ---- 未知键留档 ----
+        for (auto it = c.begin(); it != c.end(); ++it) {
+            bool bConsumed = false;
+            for (const char* szKey : kConsumedTop) {
+                if (it.key() == QLatin1String(szKey)) { bConsumed = true; break; }
+            }
+            if (!bConsumed) cc.extra.insert(it.key(), it.value());
+        }
+
+        pOut->channels.append(cc);
+    }
+    return true;
+}
+
+QJsonObject CommConfig::toJson() const {
+    QJsonArray arr;
+    for (const ChannelConfig& c : channels) {
+        QJsonObject o = c.extra;   // 20260913 ZJH 先铺未知键，再用已知键覆盖，保证已知键以本结构为准
+
+        QJsonObject tr;
+        tr.insert(QStringLiteral("type"), c.strTransport);
+        if (!c.strHost.isEmpty()) tr.insert(QStringLiteral("host"), c.strHost);
+        tr.insert(QStringLiteral("port"), static_cast<int>(c.nPort));
+        tr.insert(QStringLiteral("connectTimeoutMs"), c.nConnectTimeoutMs);
+
+        QJsonObject pr;
+        pr.insert(QStringLiteral("type"), c.strProtocol);
+        pr.insert(QStringLiteral("unitId"), static_cast<int>(c.nUnitId));
+        if (c.bForceFc16) pr.insert(QStringLiteral("forceFc16"), true);
+        if (c.strProtocol == QLatin1String("ascii")) {
+            pr.insert(QStringLiteral("start"), byteArrayToJson(c.ascii.strStart));
+            pr.insert(QStringLiteral("end"),   byteArrayToJson(c.ascii.strEnd));
+            pr.insert(QStringLiteral("sep"),   byteArrayToJson(c.ascii.strSep));
+            const char* szSum = c.ascii.checksum == AsciiTemplateOptions::Checksum::Bcc   ? "bcc"
+                              : c.ascii.checksum == AsciiTemplateOptions::Checksum::Crc16 ? "crc16"
+                                                                                          : "none";
+            pr.insert(QStringLiteral("checksum"), QLatin1String(szSum));
+        }
+
+        o.insert(QStringLiteral("name"), c.strName);
+        o.insert(QStringLiteral("kind"), c.bSlave ? QStringLiteral("slave") : QStringLiteral("master"));
+        o.insert(QStringLiteral("transport"), tr);
+        o.insert(QStringLiteral("protocol"), pr);
+        o.insert(QStringLiteral("requestTimeoutMs"), c.nRequestTimeoutMs);
+        if (!c.strAddrPrefix.isEmpty()) o.insert(QStringLiteral("addrPrefix"), c.strAddrPrefix);
+        if (c.bSlave) o.insert(QStringLiteral("registerSize"), c.nRegisterSize);
+        arr.append(o);
+    }
+    QJsonObject out;
+    out.insert(QStringLiteral("channels"), arr);
+    return out;
+}
+
+}   // namespace quartz::comm

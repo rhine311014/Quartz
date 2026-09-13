@@ -30,7 +30,9 @@ add_executable(quartz
 target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/评测)
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
-target_link_libraries(quartz PRIVATE quartz_ui quartz_vision Qt6::Core Qt6::Widgets psapi)
+# 20260913 ZJH M4-P4：加链 quartz_comm。SolutionAssembler 按值持有 CommPool（RunContext::pComm 的来源）。
+# 它 PUBLIC 链了 Qt6::Network，所以 Qt6Network.dll 也要跟着拷到 exe 旁，见下面 POST_BUILD 那段
+target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets psapi)
 # 20260903 ZJH Qt 的三个 DLL 与平台插件拷到 exe 旁：双击、测试、脚本都不依赖 PATH；插件目标名带配置后缀由 Qt 自己处理
 add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE:Qt6::Gui> $<TARGET_FILE:Qt6::Widgets> $<TARGET_FILE_DIR:quartz>
@@ -38,3 +40,10 @@ add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> $<TARGET_FILE_DIR:quartz>/platforms
     # 20260903 ZJH S1：仓库里的 recipes/ 拷到 exe 旁（Paths::recipes() 的缺省根），缺省方案随构建走
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/recipes $<TARGET_FILE_DIR:quartz>/recipes)
+
+# 20260913 ZJH M4-P4：Qt6Network.dll 拷到 exe 旁。单开一条 add_custom_command 而不去改上面那条
+# 已有的多 DLL 行——那一行正被界面线改着（H1 刚加了 OpenGL 两个），挤进同一行会让按 hunk 提交失效。
+# 漏拷的表现是 exe 双击即「找不到 Qt6Network.dll」，与 CLAUDE.md #9 记的 HttpServer 同一类坑
+find_package(Qt6 REQUIRED COMPONENTS Network)
+add_custom_command(TARGET quartz POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Network> $<TARGET_FILE_DIR:quartz>)

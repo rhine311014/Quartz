@@ -136,6 +136,9 @@ bool StationRunner::setParam(const QString& strNode, const QString& strKey, cons
     if (!bKnownKey) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
     // 20260903 ZJH 终审 I3：读镜像—改一个键—校验—写回镜像并入队，整段必须在同一把锁里。分成两段（锁外改与校验）时，
     // 两个线程各改同一节点的一个键，都读到同一份旧镜像、各自写回**整套**值集，后写者会把先写者的键覆盖回旧值——
+// 20260913 ZJH M4-P4：通信访问注入。与上面两个 setter 同款——中毒后直接返回（那个工位再也不会跑，
+// 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
+void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
     // 丢的是配置，现场表现为「我明明改了，跑起来还是老值」，比崩溃难查。ParamSet::validate 是纯计算：不回调、不阻塞、
     // 不取别的锁，放锁内跑没有死锁风险，代价只是几微秒。校验失败时 validate 保证 params 不动，镜像也没写，事务语义完整
     QMutexLocker locker(&m_mutex);
@@ -227,6 +230,11 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         rec.pDisplay = std::move(pPack);
     }
     rec.nDoneTsUs = foundation::nowUs();
+    // 20260913 ZJH M4-P4：把通道池交给算子（PLC 读/写、发送结果按通道名寻址）。
+    // 锁内取一次：setCommAccess 可能在任意线程调（装配层重建通道池时）。
+    // 没有 comm 段时是 nullptr，通信算子那边报 Failed 并说明「本方案未配置通信」——
+    // 与标定同一条原则：**不给一个假的空实现**，那会让「明明配了却没发出去」变得无从察觉
+    { QMutexLocker commLock(&m_mutex); rc.pComm = m_pComm; }
     rec.queueStats = m_pQueue->stats();
     {
         QMutexLocker locker(&m_mutex);

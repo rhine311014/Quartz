@@ -81,6 +81,12 @@ public:
     void setTriggerFn(TriggerFn fn);
     bool softTrigger();                               // 20260903 ZJH 非 Software 模式或未运行返回 false
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
+    // 20260913 ZJH M4-P4：本工位的通信访问（`RunContext::pComm` 的生产来源）。传 nullptr 表示本方案
+    // 没有 comm 段，通信类算子会各自报 Failed 并说明原因。与 setPublisher / setTriggerFn 同款语义：
+    // 任意时刻可换、锁内拷贝；中毒后直接返回。
+    // 指向的对象（装配层的 CommPool）必须活得比本工位久——SolutionAssembler 里 CommPool 声明在
+    // 工位表之前，析构逆序，所以工位先死、池后死，顺序是对的
+    void setCommAccess(abi::ICommAccess* pComm);
     StationStats stats() const;                       // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
 
@@ -115,6 +121,8 @@ private:
     // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
     // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用
     // （见上面私有成员声明处的类内注释「工作线程：软触发超时」），不会有并发写，因此不放进 m_mutex 保护的那组
+    // 20260913 ZJH M4-P4：通信访问，由装配层注入。裸指针不持有所有权，见 setCommAccess 的注释
+    abi::ICommAccess*                          m_pComm = nullptr;
     // 字段，也不用做成原子量，写法与 CameraSupervisor::m_logThrottle 是同一个道理（见其成员注释）
     LogThrottle                                m_timeoutThrottle{1000 * 1000};
     // 20260913 ZJH HC1-T3：延迟直方图，受 m_mutex 保护（runOne 写、stats() 读，都在那把锁里）。

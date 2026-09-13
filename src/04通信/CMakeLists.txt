@@ -31,6 +31,10 @@ add_library(quartz_comm STATIC
     RegisterImage.cpp
     SlaveChannel.h
     SlaveChannel.cpp
+    CommConfig.h
+    CommConfig.cpp
+    CommPool.h
+    CommPool.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network)
