@@ -1,6 +1,7 @@
 #pragma once
 #include "Overlay.h"
 #include "ParamSpec.h"
+#include <QColor>   // 20260913 ZJH H1 P2：overlayQColor 的返回类型
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -37,12 +38,18 @@ ViewRect panRect(const ViewRect& part, double dDeltaRow, double dDeltaCol, int n
 
 // 20260904 ZJH 控件像素坐标 → 图像坐标：按可视矩形在两个方向各自线性映射（视图被拉伸时两向比例不同）
 void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY, double* pRow, double* pCol);
+// 20260913 ZJH H1 P2：上一行的精确逆变换（图像坐标 → 控件像素）。叠加层画图元走这条；两个方向成对写、
+// 成对测（TestTileGrid.cpp 有往返用例），免得各推一遍公式推出半像素偏差。出参 double，取整留给画的那一刻
+void imageToWidget(const ViewRect& part, int nViewW, int nViewH, double dRow, double dCol, double* pX, double* pY);
 
 // 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）。
 // 20260907 ZJH U1-a Task 4：实现改按 Theme::instance().tokens() 取色（colorOk/colorNg/colorAccent），签名
 // 原样保留——返回指针指向函数内部 static 缓冲区，调用方须拿到即用（HalconView::drawOverlays 单条语句内用完），
 // 不可缓存到下一次调用之后，实现细节见 ViewGeometry.cpp
 const char* overlayColorName(abi::OverlayColor color);
+// 20260913 ZJH H1 P2：同一套语义色的 QColor 版，给 QPainter 画叠加用（上面那条只能给 HALCON 的 SetColor）。
+// 两者同取 Theme 令牌，不会分叉
+QColor overlayQColor(abi::OverlayColor color);
 
 // 20260904 ZJH ROI 形状写在 ParamSpec::lstEnumText[0]（设计 §2.4）；没写按 rect1 兜底
 QString roiShapeOf(const abi::ParamSpec& spec);

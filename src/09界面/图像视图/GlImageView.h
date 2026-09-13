@@ -1,0 +1,202 @@
+#pragma once
+// 20260913 ZJH H1 P1：GPU 瓦片图像视图（设计 §2 D-1/D-6/D-7/D-8/D-9/D-10）。
+// 与 HalconView 的分野：HalconView 每次重绘让 HALCON 把**整幅图**按可视矩形重采样一遍（代价随原图面积增长），
+// 本类每次重绘只把**可见的那几块瓦片**贴到屏幕上（代价随屏幕面积增长）。16384² 的图放大到 100:1 时，
+// 前者每帧触 256 MB，后者触几块 512² 瓦片、命中缓存后零上传。
+//
+// 交互语义**完全复用** ViewGeometry（设计 D-9）：fitRect / zoomRect / panRect / resizeRect / widgetToImage
+// 与 HalconView 是同一套函数同一批用例，"鼠标指着的像素不动""一甩不丢图""resize 保住缩放级别与中心"
+// 两条路径逐字一致。本类不自己发明任何一条交互规则。
+//
+// 本头文件因 ImagePyramid.h 间接含 <HalconCpp.h>（→ windows.h → far/near 空宏），与 HalconView.h 同例；
+// 包含本头文件的翻译单元里不要出现叫 far / near 的变量名。
+#include "Frame.h"          // abi::FramePtr（实况帧要持住它才不悬垂，见下 setFrame）
+#include "ImagePyramid.h"
+#include "TileGrid.h"
+#include <QHash>
+#include <QList>
+#include <QOpenGLFunctions_3_3_Core>
+#include <QOpenGLWidget>
+#include <QPoint>
+#include <QPointF>
+#include <QSize>
+#include <QString>
+#include <QVector>
+
+class QOpenGLShaderProgram;       // 20260913 ZJH 前置声明即可：成员是指针，实现文件才需要完整类型
+class QOpenGLVertexArrayObject;
+class QOpenGLBuffer;
+class QPainter;                   // 20260913 ZJH H1 P2：paintOverlays 的入参，只用引用，前置声明够
+
+namespace quartz::ui {
+
+// 20260913 ZJH 每帧最多上传的瓦片块数。这是"不卡顿"的硬机制（不是调优）：第一次平移进没看过的区域时，
+// 可见瓦片可能全部未命中，不设上限就会在一帧里搬几十兆，那一帧必然超时。超出上限的块本帧不画，
+// 改由底层总览层兜住（见 paintGL 的两层绘制），并立刻再请求一次重绘接着传——表现为"先糊后清"，
+// 而不是"卡一下再出来"
+constexpr int kMaxUploadsPerPaint = 12;
+
+// 20260913 ZJH 纹理缓存缺省预算（字节）。256 MB 对现代显卡/集显都不算多，够装满一屏 1:1 的瓦片加好几层总览
+constexpr quint64 kDefaultTextureBudget = 256ull << 20;
+
+class GlImageView : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
+    Q_OBJECT
+public:
+    // 20260913 ZJH 运行统计：bench 靠它给出上传字节数、缓存命中率、逐帧绘制耗时；
+    // 将来接进产品界面后也可以挂到统计面板上
+    struct Stats {
+        quint64 nUploads = 0;        // 累计上传瓦片块数
+        quint64 nUploadBytes = 0;    // 累计上传字节数
+        quint64 nCacheHits = 0;      // 缓存命中次数
+        quint64 nCacheMisses = 0;    // 未命中次数（= 需要上传的次数）
+        quint64 nDeferred = 0;       // 因每帧上传上限被推到下一帧的块数
+        quint64 nEvicted = 0;        // 被预算淘汰掉的块数
+        quint64 nTexBytes = 0;       // 当前缓存占用字节数
+        int     nTexCount = 0;       // 当前缓存块数
+        int     nPaints = 0;         // paintGL 被调用次数
+        int     nLastLevel = -1;     // 最近一帧用的金字塔层
+        int     nLastTiles = 0;      // 最近一帧的可见瓦片数
+        double  dLastPaintMs = 0.0;  // 最近一帧绘制耗时（毫秒）
+        double  dMaxPaintMs = 0.0;   // 历次最大绘制耗时
+    };
+
+    explicit GlImageView(QWidget* pParent = nullptr);
+    ~GlImageView() override;
+
+    // 20260913 ZJH 实况帧入口（设计 D-10）：**本类持住 FramePtr**，因为 Frame::hoImage 可能引用相机帧池内存，
+    // 池块的存活靠 Frame 的 pKeepAlive；只存 HImage 会在池块回收后变成悬垂读（Frame.h 明文警告过这件事）。
+    // 深拷贝 256 MB/帧不可接受，所以持帧而不是拷像素
+    bool setFrame(const abi::FramePtr& pFrame, QString* pErr = nullptr);
+    // 20260913 ZJH 静态图入口：像素由 HALCON 自己管（读盘得到的图、训练参考图等），调用方保证其存活到下次换图
+    bool setStaticImage(const HalconCpp::HImage& hoImage, QString* pErr = nullptr);
+    void clear();                                   // 丢图、丢纹理、涂背景色
+
+    bool hasImage() const { return m_pyramid.valid(); }
+    int imageWidth() const { return m_pyramid.width(); }
+    int imageHeight() const { return m_pyramid.height(); }
+    int pyramidLevelCount() const { return m_pyramid.levels(); }
+    quint64 pyramidBytes() const { return m_pyramid.builtBytes(); }
+
+    void fitToWindow();                             // 整幅图落进视图并居中（ViewGeometry::fitRect）
+    void setZoom1to1();                             // 一个图像像素 = 一个**物理**像素，中心不动
+    // 20260913 ZJH 以图像点为锚缩放，dFactor < 1 放大。bench 用它编程复现"连续滚轮"手势；
+    // 滚轮事件内部也走这一条，保证手动与编程两条路完全同构
+    void zoomBy(double dFactor, double dAnchorRow, double dAnchorCol);
+    void panByImage(double dDeltaRow, double dDeltaCol);   // 按图像像素平移（ViewGeometry::panRect）
+    ViewRect part() const { return m_part; }        // 当前可视矩形（图像坐标）
+    double imagePixelsPerScreenPixel() const;       // 当前缩放比（> 1 缩小，< 1 放大）
+
+    void setTextureBudgetBytes(quint64 nBytes);     // 改纹理预算（立刻按新预算淘汰）
+    quint64 textureBudgetBytes() const { return m_nBudgetBytes; }
+
+    // ---- 20260913 ZJH H1 P2：叠加层与看图工具 ----
+    // 20260913 ZJH 叠加图元（算子给的图像坐标，与 HalconView 吃的是同一份 DisplayPack::overlays）。
+    // 画法用 QPainter 而不是自己写 GL 线段/圆/文字着色器：文字要字形栅格化与排版，自己写等于重造半个字体引擎；
+    // QPainter 在 QOpenGLWidget 上走的是 GL 后端（硬件加速），抗锯齿线与文字都现成。代价是每帧多一次
+    // QPainter 状态机开销，实测见设计 §10 的叠加层耗时一行
+    void setOverlays(const QVector<abi::OverlayItem>& vecOverlays);
+    void clearOverlays();
+    void setNodeFilter(const QString& strNode);     // 空串 = 画全部节点的图元（与 HalconView 同语义）
+
+    void setCrosshairVisible(bool bVisible);        // 十字线跟随鼠标
+    bool crosshairVisible() const { return m_bCrosshair; }
+    // 20260913 ZJH 两点测距（U-02）：开着时左键点两下量距离，右键清除。结果是**图像像素**；
+    // M5 标定落地后这里会多一个 mm 读数，那时再改（现在给 mm 等于凭空捏一个比例）
+    void setMeasureMode(bool bOn);
+    bool measureMode() const { return m_bMeasure; }
+    void clearMeasure();
+    double measureDistance() const;                 // 未点满两点时返回 -1
+
+    // 20260913 ZJH 截图：存的是 GL 帧缓冲（含叠加层），不是屏幕抓图，所以窗口被别的窗口挡住也照样正确。
+    // **不可在 paintGL 里调**（grabFramebuffer 自己要触发一次绘制）
+    bool saveScreenshot(const QString& strPath);
+
+    // 20260913 ZJH bench 专用：绘制末尾插一次 glFinish 再停表，让耗时包含 GPU 真正画完的时间。
+    // 产线上**不要**开：glFinish 会把 CPU 与 GPU 串起来，白丢并行度
+    void setSyncPaint(bool bSync) { m_bSyncPaint = bSync; }
+
+    Stats stats() const { return m_stats; }
+    void resetStats();
+    QString glInfo() const { return m_strGlInfo; }   // 实际拿到的 GL 版本与渲染器字符串（设计 §7 风险二）
+    bool glReady() const { return m_bGlReady; }
+
+signals:
+    // 20260913 ZJH H1 P2：鼠标所在的图像坐标 + **层 0 原始灰度**（不是当前显示层的降采样值，理由见
+    // ImagePyramid::pixelAt 的注释）。nGray = -1 表示鼠标在图外或读不到；三通道图时 nGray 是 R 分量，
+    // 完整三分量在 strPixel 里（形如 "R 12 G 34 B 56"），单通道时 strPixel 就是灰度数字
+    void mousePositionChanged(double dRow, double dCol, int nGray, const QString& strPixel);
+    void zoomChanged(double dImagePixelsPerScreenPixel);           // 缩放比变化
+    void measureChanged(double dPixels);                           // 两点测距结果（图像像素），清除时发 -1
+    void glUnavailable(const QString& strReason);                  // 拿不到 3.3 Core：调用方应回落 HalconView
+
+protected:
+    void initializeGL() override;
+    void paintGL() override;
+    void resizeGL(int nW, int nH) override;
+    void wheelEvent(QWheelEvent* pEvent) override;
+    void mousePressEvent(QMouseEvent* pEvent) override;
+    void mouseMoveEvent(QMouseEvent* pEvent) override;
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+
+private:
+    // 20260913 ZJH 一块已上传的瓦片纹理
+    struct Tex {
+        quint32 nId = 0;        // GLuint（头文件里不引 GL 类型名，用等宽的 quint32）
+        int nW = 0, nH = 0;     // 纹理尺寸 = 瓦片真实尺寸（边缘块不足一整块）
+        quint64 nBytes = 0;     // 占用字节数，用于预算记账
+    };
+
+    QSize deviceExtent() const;                       // 控件的**物理**像素尺寸（高 DPI 下与 size() 不同）
+    bool ensureProgram();                             // 编译链接着色器 + 建单位方块 VAO/VBO
+    // 20260913 ZJH 取（必要时上传）一块瓦片的纹理。返回 0 = 这块拿不到（取像素失败/显存耗尽），调用方跳过不画。
+    // pOutUploaded 回填"这次是否真的上传了"，供每帧上传上限记账
+    quint32 textureFor(const TileKey& key, bool* pOutUploaded);
+    // 20260913 ZJH 画一块瓦片。纹理坐标恒为 0..1（一块瓦片一张纹理、不做图集），所以不需要知道纹理尺寸
+    void drawTile(const TileKey& key, quint32 nTexId, bool bNearest);
+    void touchLru(const TileKey& key);                // 标记最近使用（移到表头）
+    void evictIfNeeded(const QList<TileKey>& lstKeep);// 按预算淘汰，但不淘汰本帧要用的
+    void dropAllTextures();                           // 删掉全部纹理（必须在当前上下文里调）
+    void resetViewToFit();                            // 换图后重置可视矩形
+    // 20260913 ZJH H1 P2：叠加层/十字线/测距的绘制。收**逻辑**尺寸而不是物理尺寸——QPainter 在
+    // QOpenGLWidget 上以设备无关坐标作画（Qt 自己乘 DPR），而 GL 那一半用的是物理像素，两套单位别混
+    void paintOverlays(QPainter& painter, const QSize& szLogical);
+    void emitCursorReadout(const QPointF& ptPosLogical);   // 算图像坐标 + 取层 0 像素值并发信号
+
+    ImagePyramid   m_pyramid;                         // 金字塔（值成员，故本头文件要含 ImagePyramid.h）
+    abi::FramePtr  m_pFrame;                          // 实况帧：持住它 = 持住池块（设计 D-10）
+    ViewRect       m_part;                            // 当前可视矩形（图像坐标，与 HalconView 同口径）
+    bool           m_bPartValid = false;              // 可视矩形是否已算过（首次 show 之前控件无尺寸）
+    // 20260913 ZJH 上一次的物理尺寸，resizeGL 靠它按新宽高比重算可视矩形。必须是**成员**不能是函数静态量：
+    // P3 接入多工位网格时同窗有 9 个本类实例，函数静态量会让它们互相串尺寸
+    QSize          m_szLastDevice;
+
+    QHash<TileKey, Tex> m_mapTex;                     // 瓦片纹理缓存
+    QList<TileKey>      m_lstLru;                     // LRU：表头 = 最近用过
+    quint64             m_nBudgetBytes = kDefaultTextureBudget;
+
+    QOpenGLShaderProgram*     m_pProgram = nullptr;   // 着色器
+    QOpenGLVertexArrayObject* m_pVao = nullptr;       // 单位方块
+    QOpenGLBuffer*            m_pVbo = nullptr;
+    int m_nLocRect = -1;                              // uniform uRect 的位置
+    int m_nLocMono = -1;                              // uniform uMono 的位置
+
+    bool    m_bGlReady = false;                       // initializeGL 成功拿到 3.3 Core
+    bool    m_bSyncPaint = false;                     // 绘制末尾 glFinish（bench 用）
+    QString m_strGlInfo;                              // GL 版本/渲染器字符串
+    QPoint  m_ptDragLast;                             // 上一次拖动位置（逻辑像素）
+    bool    m_bDragging = false;                      // 正在拖动平移
+    Stats   m_stats;                                  // 运行统计
+
+    // ---- 20260913 ZJH H1 P2 ----
+    QVector<abi::OverlayItem> m_vecOverlays;          // 叠加图元（图像坐标）
+    QString m_strNodeFilter;                          // 只画这个节点的图元；空串 = 全部
+    bool    m_bCrosshair = false;                     // 十字线开关
+    bool    m_bMeasure = false;                       // 两点测距模式
+    // 20260913 ZJH 光标处的图像坐标（行, 列）。用 QPointF 存 (row, col) 而不是 (x, y)：本项目整体行在前，
+    // 存成 x/y 早晚会有人按 (x=row) 用错。列 < 0 表示光标不在图上
+    QPointF m_ptCursorImage{-1.0, -1.0};
+    QVector<QPointF> m_vecMeasurePts;                 // 测距的两个端点（图像坐标，行在前），最多 2 个
+};
+
+}

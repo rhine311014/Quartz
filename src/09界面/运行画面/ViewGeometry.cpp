@@ -88,6 +88,27 @@ void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY,
     if (pCol) *pCol = nViewW > 0 ? part.dCol1 + part.width() * (static_cast<double>(nX) / static_cast<double>(nViewW)) : part.dCol1;
 }
 
+// 20260913 ZJH H1 P2：widgetToImage 的**精确逆变换**。叠加层要把算子给的图像坐标画到屏幕上，走的就是这条。
+// 为什么非要成对写在一起：两个方向各自推一遍公式，是"画出来的框比实际位置偏半个像素"这类问题的经典来源
+// （一边用 dCol1 + w·x/W、另一边写成 (x−dCol1)·W/(w−1) 之类），放在一起并有往返用例钉住，谁也改不歪。
+// 出参是 double 而不是 int：叠加图元本来就是亚像素坐标，取整要留给最后画的那一刻（QPainter 收 double）
+void imageToWidget(const ViewRect& part, int nViewW, int nViewH, double dRow, double dCol, double* pX, double* pY) {
+    if (pX) *pX = part.width() > 0.0 ? (dCol - part.dCol1) / part.width() * static_cast<double>(nViewW) : 0.0;
+    if (pY) *pY = part.height() > 0.0 ? (dRow - part.dRow1) / part.height() * static_cast<double>(nViewH) : 0.0;
+}
+
+// 20260913 ZJH H1 P2：语义色 → QColor。与上面 overlayColorName 同一份令牌、同一套语义，只是给 QPainter 用
+// （那条给 HALCON 的 SetColor 用，只能收字符串）。两者都从 Theme::instance().tokens() 取，不会分叉
+QColor overlayQColor(abi::OverlayColor color) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    switch (color) {
+    case abi::OverlayColor::Ok: return t.colorOk;        // 合格：绿系
+    case abi::OverlayColor::Ng: return t.colorNg;        // 不合格：红系
+    case abi::OverlayColor::Info: break;                 // 参考信息：强调色
+    }
+    return t.colorAccent;
+}
+
 const char* overlayColorName(abi::OverlayColor color) {
     // 20260907 ZJH U1-a Task 4 主题接线：语义色不再写死 HALCON 颜色名（green/red/cyan），改按当前令牌算——
     // 令牌是 QColor，HALCON SetColor 认的是字符串；签名必须保持 const char*（调用点 HalconView::drawOverlays

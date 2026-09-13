@@ -120,6 +120,25 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
     系统页/SettingsDialog.cpp
+    # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。
+    # 三层分得很开，为的是让"会算错却看不出来"的那部分能进单元用例：
+    #   TileGrid      纯算术（层选择/可见瓦片集），无 GL 无 HALCON，单元用例直接跑
+    #   ImagePyramid  HALCON 侧（懒建各层 + 按瓦片取像素），无 QWidget，单元用例也能直接跑
+    #   GlImageView   QOpenGLWidget（纹理上传/LRU/交互），这一层只能靠 bench 与 GUI 冒烟验
+    # GlImageView.h 含 Q_OBJECT（QOpenGLWidget 派生，有信号与事件重载），靠顶层 CMAKE_AUTOMOC 处理
+    图像视图/TileGrid.h
+    图像视图/TileGrid.cpp
+    图像视图/ImagePyramid.h
+    图像视图/ImagePyramid.cpp
+    图像视图/GlImageView.h
+    图像视图/GlImageView.cpp
+    # 20260913 ZJH H1 P2：图像视图工具条（U-02）。刻意不认识 GlImageView 的构造——按钮与读数靠 attach()
+    # 接线，于是它能被放在容器里换绑不同的视图（P3 九宫格每格一个视图、工具条只有一条）
+    图像视图/ViewToolBar.h
+    图像视图/ViewToolBar.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页)
-target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图)
+# 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
+# QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
+# #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
+target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)

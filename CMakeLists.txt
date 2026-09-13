@@ -21,7 +21,11 @@ if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+# 20260913 ZJH H1 P1：OpenGLWidgets（QOpenGLWidget）与 OpenGL（QOpenGLFunctions_3_3_Core / 着色器类）
+# 供 src/09界面/图像视图/GlImageView 用——大图瓦片渲染器。CLAUDE.md #9 那条 vcpkg 子集陷阱在这里不适用：
+# 本项目的 CMAKE_PREFIX_PATH 指向系统 Qt 安装（E:/DevelopmentTools/QT/6.10.1/msvc2022_64），
+# 两个模块的 cmake 配置都在那里；DLL 随 src/10应用/CMakeLists.txt 的 POST_BUILD 一起拷到 exe 旁
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets)
 
 # 20260902 ZJH HALCON 不走 vcpkg：根目录来自预设或环境变量，写错在配置期就报错（设计文档 §17）
 if(NOT HALCON_ROOT)

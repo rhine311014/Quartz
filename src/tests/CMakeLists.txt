@@ -98,6 +98,10 @@ add_executable(quartz_tests
     TestSignalBridge.cpp
     TestDisplayThrottle.cpp
     TestViewGeometry.cpp
+    # 20260913 ZJH H1 P1：瓦片金字塔。照的是"会算错却看不出来"的四处——层尺寸的 ceil、选层取两轴较小者
+    # （取较大者=欠采样，量测界面上等于抹掉一行缺陷）、可视矩形正好压在瓦片边界时不多取一排、
+    # 以及按 HALCON 真实行间距取像素（像素级比对是唯一照得出偏移错的判据）。GL 那一半靠 bench 与 GUI 冒烟
+    TestTileGrid.cpp
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp

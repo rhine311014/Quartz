@@ -2,6 +2,21 @@
 
 ## [2026-09-13]
 
+### 18:40 - H1 P2 叠加层 / 十字线 / 读数 / 测距 / 视图工具条（界面线）
+- **修改文件**: `src/09界面/图像视图/{GlImageView.h,.cpp,ImagePyramid.h,.cpp,ViewToolBar.h,.cpp}`（后两个新增）, `src/09界面/运行画面/{ViewGeometry.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p2-overlay-{fit,zoom,measure}.png`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: H1 P2：让 GL 视图在**显示能力**上与 HalconView 对等，仍不接入任何现有窗口。缺口存档 U-02 的十字线 / 坐标灰度读数 / 1:1 / 截图 / 测距一并覆盖。
+  **叠加层用 QPainter 而不是自写 GL 图元**：文字要字形栅格化与排版，自己写等于重造半个字体引擎；QPainter 在 QOpenGLWidget 上走 GL 后端，抗锯齿线/椭圆/文字都现成。一帧分两段——`beginNativePainting()` 里贴瓦片，`endNativePainting()` 之后画叠加。不加这对隔离带的话 Qt 的绘制引擎会拿着我们留下的 VAO/program 继续画。
+  **读数取层 0 原始像素**（`ImagePyramid::pixelAt`）而不是当前显示层：缩小时显示的是降采样结果，把那个值报给量测人员等于报了个被平均过的数。
+  **`imageToWidget` 与既有 `widgetToImage` 成对补齐**（放 ViewGeometry，两个方向写在一起 + 往返用例）：各推一遍公式是"画出来的框偏半个像素"的经典来源。
+  **实测发现并修掉两个"远看没问题、放大到像素才暴露"的缺陷**：① **`GL_UNPACK_ALIGNMENT` 泄漏到 Qt 字形缓存**——初版在 `initializeGL` 里一次性设了 `glPixelStorei(GL_UNPACK_ALIGNMENT,1)`（瓦片行宽任意，必须设），但它是全局状态，留给了 QPainter 上传字形位图那条路；Qt 按默认值 4 上传，被改成 1 后每行少读填充字节，每个字逐行渐进错位、拖出斜影。缩略图上只觉得"字有点糊"，把标签区放大 6 倍才看清。改成只在自己 glTexImage2D 前后临时设 1、用完恢复 4。② **文字的"描边"其实是错位阴影**——`QPainter::drawText` 用笔色填充字形，笔宽不产生描边，所谓描边只是个 1 px 影子，小字糊成双影。改成工业 HMI 通用的半透明圆角底衬（label chip）。
+  **测距的自洽判据**：驱动程序合成两次左键单击读数 1496.887 px，再用视图自己的可视矩形把两个点击位置独立换算一遍求距离，得 1496.887 px，**差 0.000000 px**。这条照的是"点击→图像坐标"整条路含 DPI 换算——漏乘一次 devicePixelRatio 会差 1.5 倍，光看读数"像不像"永远发现不了。
+  **叠加层代价**（16384² 图，同一串 60 步手势，含 glFinish）：不画 P50 0.41 ms；**典型 12 件 0.79 ms**（占 60 fps 预算 2.4%）；120 件上界 3.96 ms（24%）；十字线本身无可测代价。九宫格按典型负载 9×0.79=7.1 ms 仍在预算内。
+  **交互分工**：左键拖=平移；测距模式下左键=落点、右键=清除、**中键拖=平移**（那时左键被占用，中键是唯一平移入口）。工具条刻意**不认识** GlImageView 的构造，按钮与读数靠 `attach()` 接线，于是 P3 九宫格可以"每格一个视图、工具条只有一条"换绑。
+  **闸门**：零警告；全量 **492 passed / 0 failed**（14497 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟存活、新增日志 0 条 `[ERROR]`。新增用例 2 条（`imageToWidget` 往返、`pixelAt` 含越界）。
+  **一次性驱动程序放在会话 scratchpad 而不是 `.tmp_test/`**：后者是全项目共享的，并行会话按「任务结束删整个 .tmp_test/」收尾时会把别人正在用的驱动一起删掉——本切片被删过一次，截图与源码一起丢失。
+- **关联功能**: H1 渲染引擎 / 界面线
+
 ### 16:35 - M4 通信层 P3 从站 + P4 通道池注入 + P5 三算子 + P6 基准与收尾（切片结项）
 - **修改文件**: `src/04通信/{RegisterImage,SlaveChannel,CommConfig,CommPool}.h/.cpp`、`src/04通信/{IProtocol.h,MasterChannel.cpp,协议/AsciiTemplate.h,CMakeLists.txt,README.md}`、`src/01视觉内核/abi/ICommAccess.h`、`src/01视觉内核/StationRunner.h/.cpp`、`src/10应用/{SolutionAssembler.h,.cpp,CMakeLists.txt}`、`src/06检测工具/{07PLC读,08PLC写,20发送结果}/`（三个新目录各 6 个文件）、`src/06检测工具/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.h/.cpp`、`src/tests/{TestSlaveChannel,TestCommPool,TestCommInjection,TestCommTools,TestToolCatalog}.cpp`、`src/tests/{CMakeLists.txt,plugins/CMakeLists.txt}`、`docs/验收记录-M4.md`
 - **修改类型**: 新增

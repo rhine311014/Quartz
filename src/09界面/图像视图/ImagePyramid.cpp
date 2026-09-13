@@ -1,0 +1,234 @@
+// 20260913 ZJH H1 P1：金字塔 HALCON 侧的实现。见 ImagePyramid.h 头注的职责与生命周期约定。
+#include "ImagePyramid.h"
+#include <algorithm>
+#include <cstring>   // std::memcpy
+
+using namespace HalconCpp;
+
+namespace quartz::ui {
+namespace {
+
+// 20260913 ZJH 单通道图的像素起点与行间距。把 GetImagePointer1Rect 的五个出参收到一个结构里，
+// 免得每个调用点摆五个局部变量。**为什么用 Rect 版而不是 GetImagePointer1**（设计 D-5）：
+// 只有 Rect 版显式给出 VerticalPitch（行间字节距）与 BitsPerPixel，不必假设"行紧密相连、每像素 1 字节"
+struct ChannelPtr {
+    // 20260913 ZJH hoChannel 必须跟着指针一起留在作用域里：access_channel 返回的是与母图**共享像素**的
+    // 单通道图，虽然母图在我们手里（m_vecLevels 持着）理论上足够保命，但"指针的来源对象已经析构"这种
+    // 写法在 HALCON 的引用计数下是纸面上的运气。把它一起存下来，指针的生命期就不再依赖这份运气
+    HalconCpp::HImage hoChannel;
+    const quint8* pData = nullptr;   // 第一个像素
+    Hlong nWidth = 0, nHeight = 0;   // Rect 版给出的尺寸（= 定义域的最小外接矩形）
+    Hlong nVerticalPitch = 0;        // 相邻两行之间的字节距
+    Hlong nBitsPerPixel = 0;         // 每像素位数，本类只认 8
+};
+
+// 20260913 ZJH 取第 nChannel（1 基，与 HALCON 一致）个通道的像素指针。失败时写 pErr 返回 false
+bool channelPointer(const HImage& hoImage, Hlong nChannel, ChannelPtr* pOut, QString* pErr) {
+    // 20260913 ZJH 先抽单通道：多通道图直接调 GetImagePointer1Rect 语义不明确，抽出来没有额外拷贝
+    // （access_channel 返回的是共享同一块像素的单通道图）
+    pOut->hoChannel = hoImage.AccessChannel(nChannel);
+    Hlong nHorizontalBitPitch = 0;
+    void* pRaw = pOut->hoChannel.GetImagePointer1Rect(&pOut->nWidth, &pOut->nHeight,
+                                                      &pOut->nVerticalPitch, &nHorizontalBitPitch,
+                                                      &pOut->nBitsPerPixel);
+    if (pRaw == nullptr) {                                  // 理论上不该发生，发生了也别往下走
+        if (pErr) *pErr = QStringLiteral("取图像数据指针失败（通道 %1）").arg(static_cast<int>(nChannel));
+        return false;
+    }
+    // 20260913 ZJH 只认 8 位、且水平方向也是一像素 8 位（hbit=8）。位图/16 位图在这里拦住，
+    // 不进到下面的 memcpy——否则会按 1 字节步长读 2 字节数据，画出"半张噪声"
+    if (pOut->nBitsPerPixel != 8 || nHorizontalBitPitch != 8) {
+        if (pErr) {
+            *pErr = QStringLiteral("只支持 8 位像素，本图每像素 %1 位（水平位距 %2）")
+                        .arg(static_cast<int>(pOut->nBitsPerPixel)).arg(static_cast<int>(nHorizontalBitPitch));
+        }
+        return false;
+    }
+    pOut->pData = static_cast<const quint8*>(pRaw);
+    return true;
+}
+
+}   // namespace
+
+ImagePyramid::ImagePyramid() = default;
+ImagePyramid::~ImagePyramid() = default;
+
+void ImagePyramid::clear() {
+    m_vecLevels.clear();     // HImage 是 HALCON 引用计数的，clear 即释放这一份引用
+    m_vecBuilt.clear();
+    m_nWidth = m_nHeight = m_nChannels = m_nLevels = 0;
+    m_nBuiltBytes = 0;
+}
+
+int ImagePyramid::builtLevelCount() const {
+    int nCount = 0;
+    for (bool bBuilt : m_vecBuilt) {      // 逐层数已建的
+        if (bBuilt) ++nCount;
+    }
+    return nCount;
+}
+
+bool ImagePyramid::setImage(const HImage& hoImage, QString* pErr) {
+    clear();                              // 先回到干净状态：中途失败时对象必须是"无图"而不是半套旧图
+    try {
+        if (!hoImage.IsInitialized()) {    // 未初始化的 HImage（上游读图失败时会出现）
+            if (pErr) *pErr = QStringLiteral("底图未初始化");
+            return false;
+        }
+        const Hlong nChannels = hoImage.CountChannels()[0].L();
+        if (nChannels != 1 && nChannels != 3) {     // 2 通道、4 通道（含 alpha）本阶段不做
+            if (pErr) *pErr = QStringLiteral("只支持 1 或 3 通道，本图 %1 通道").arg(static_cast<int>(nChannels));
+            return false;
+        }
+        Hlong nW = 0, nH = 0;
+        hoImage.GetImageSize(&nW, &nH);             // 原图尺寸（层 0）
+        if (nW <= 0 || nH <= 0) {
+            if (pErr) *pErr = QStringLiteral("图幅非法：%1×%2").arg(static_cast<int>(nW)).arg(static_cast<int>(nH));
+            return false;
+        }
+
+        // 20260913 ZJH 层 0 存 FullDomain()（设计 D-5）：定义域被裁过的图，GetImagePointer1Rect 给的是
+        // **域的最小外接矩形**，尺寸与坐标原点都会与 GetImageSize 不一致，整幅图的坐标系就此偏移一个未知量。
+        // full_domain 只改域不拷像素，代价可忽略，却把这类歧义一次消掉
+        const HImage hoFull = hoImage.FullDomain();
+
+        // 20260913 ZJH 在真正接受这张图之前先验一次像素格式：拿通道 1 探一下位深。
+        // 放在这里而不是等第一次取瓦片：setImage 返回 true 之后调用方就会去画，
+        // 到那时才报"不支持 16 位"已经晚了（画面已经黑了一帧，而且错误从 paint 里冒出来很难归因）
+        ChannelPtr probe;
+        if (!channelPointer(hoFull, 1, &probe, pErr)) return false;
+        if (probe.nWidth != nW || probe.nHeight != nH) {
+            // 20260913 ZJH FullDomain 之后理论上不会再有差异；真出现就说明这张图有本类没预料到的结构，
+            // 宁可拒绝也不要按错的尺寸去切瓦片
+            if (pErr) {
+                *pErr = QStringLiteral("定义域矩形 %1×%2 与图幅 %3×%4 不一致")
+                            .arg(static_cast<int>(probe.nWidth)).arg(static_cast<int>(probe.nHeight))
+                            .arg(static_cast<int>(nW)).arg(static_cast<int>(nH));
+            }
+            return false;
+        }
+
+        m_nWidth = static_cast<int>(nW);
+        m_nHeight = static_cast<int>(nH);
+        m_nChannels = static_cast<int>(nChannels);
+        m_nLevels = pyramidLevels(m_nWidth, m_nHeight);     // 层数由纯逻辑层定义，两边同一个出处
+        m_vecLevels.resize(m_nLevels);
+        m_vecBuilt = QVector<bool>(m_nLevels, false);   // 20260913 ZJH 用 (size, value) 构造，不用 assign（Qt 版本差异）
+        m_vecLevels[0] = hoFull;                            // 层 0 = 原图（全域）
+        m_vecBuilt[0] = true;
+        m_nBuiltBytes = static_cast<quint64>(m_nWidth) * m_nHeight * m_nChannels;   // 层 0 本来就在，照实记
+        return true;
+    } catch (HException& ex) {
+        // 20260913 ZJH 项目约定：所有 HALCON 调用都转成返回值/错误串，不让异常穿出界面层
+        clear();
+        if (pErr) *pErr = QStringLiteral("HALCON 异常：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));
+        return false;
+    }
+}
+
+bool ImagePyramid::ensureLevel(int nLevel, QString* pErr) {
+    if (nLevel < 0 || nLevel >= m_nLevels) {                 // 层号越界
+        if (pErr) *pErr = QStringLiteral("层号越界：%1（共 %2 层）").arg(nLevel).arg(m_nLevels);
+        return false;
+    }
+    if (m_vecBuilt[nLevel]) return true;                     // 已建，直接用（这是最常走的一支）
+
+    // 20260913 ZJH 逐级减半而不是一步从层 0 直接缩到目标层：一是每级只缩 2 倍时 "weighted" 的平均
+    // 质量最好（一步缩 32 倍要在巨大的核上平均，HALCON 的实现不保证等价），二是中间层多半马上也要用到
+    // （缩放是连续手势，用户会一路经过这些层），建出来就留着
+    if (!ensureLevel(nLevel - 1, pErr)) return false;
+
+    const QSize szTarget = levelSize(m_nWidth, m_nHeight, nLevel);   // 目标尺寸的唯一出处（设计 D-3）
+    try {
+        const HImage& hoPrev = m_vecLevels[nLevel - 1];
+        HImage hoNext;
+        try {
+            // 20260913 ZJH 首选 "weighted"：缩小时的面积平均（抗锯齿）。总览图上晶粒细纹用最近邻会抖成
+            // 摩尔纹甚至整行抽掉划片道——那等于在总览里撒谎（设计 D-4）
+            hoNext = hoPrev.ZoomImageSize(szTarget.width(), szTarget.height(), "weighted");
+        } catch (HException&) {
+            // 20260913 ZJH 回落最近邻：插值名在不同 HALCON 版本间有增删，宁可画得糙一点也不能让视图黑屏
+            hoNext = hoPrev.ZoomImageSize(szTarget.width(), szTarget.height(), "constant");
+        }
+        m_vecLevels[nLevel] = hoNext;
+        m_vecBuilt[nLevel] = true;
+        m_nBuiltBytes += static_cast<quint64>(szTarget.width()) * szTarget.height() * m_nChannels;
+        return true;
+    } catch (HException& ex) {
+        if (pErr) {
+            *pErr = QStringLiteral("建第 %1 层（%2×%3）失败：%4")
+                        .arg(nLevel).arg(szTarget.width()).arg(szTarget.height())
+                        .arg(QString::fromUtf8(ex.ErrorMessage().Text()));
+        }
+        return false;
+    }
+}
+
+bool ImagePyramid::pixelAt(int nRow, int nCol, quint8 arrOut[3], int* pOutChannels) const {
+    if (arrOut == nullptr) return false;
+    // 20260913 ZJH 越界静默返回 false（不写 pErr）：鼠标划出图外是每秒都在发生的正常事件，不是错误
+    if (!valid() || nRow < 0 || nCol < 0 || nRow >= m_nHeight || nCol >= m_nWidth) return false;
+    if (m_vecBuilt.isEmpty() || !m_vecBuilt[0]) return false;
+    try {
+        for (int nCIdx = 0; nCIdx < m_nChannels; ++nCIdx) {
+            ChannelPtr src;
+            if (!channelPointer(m_vecLevels[0], nCIdx + 1, &src, nullptr)) return false;
+            arrOut[nCIdx] = src.pData[static_cast<qsizetype>(nRow) * src.nVerticalPitch + nCol];
+        }
+    } catch (HException&) {
+        return false;      // 20260913 ZJH 读数失败就不显示读数，绝不让它把整帧绘制掀翻
+    }
+    if (pOutChannels) *pOutChannels = m_nChannels;
+    return true;
+}
+
+bool ImagePyramid::tilePixels(const TileKey& key, QByteArray* pOut, QSize* pOutSize, QString* pErr) {
+    if (pOut == nullptr || pOutSize == nullptr) return false;    // 调用方必须给两个出参
+    if (!valid()) {
+        if (pErr) *pErr = QStringLiteral("没有底图");
+        return false;
+    }
+    const TileRect rect = tileBounds(key, m_nWidth, m_nHeight);  // 这块瓦片在它那一层的像素范围
+    if (rect.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("瓦片越界：层 %1 行 %2 列 %3").arg(key.nLevel).arg(key.nRow).arg(key.nCol);
+        return false;
+    }
+    if (!ensureLevel(key.nLevel, pErr)) return false;            // 该层还没建就现建
+
+    const int nTileW = rect.width();                             // 本块真实列数（边缘块会不足 512）
+    const int nTileH = rect.height();                            // 本块真实行数
+    const int nCh = m_nChannels;
+    pOut->resize(static_cast<qsizetype>(nTileW) * nTileH * nCh); // 交织后的总字节数
+    quint8* pDst = reinterpret_cast<quint8*>(pOut->data());
+
+    try {
+        const HImage& hoLevel = m_vecLevels[key.nLevel];
+        for (int nCIdx = 0; nCIdx < nCh; ++nCIdx) {              // 逐通道取指针再交织写出
+            ChannelPtr src;
+            if (!channelPointer(hoLevel, nCIdx + 1, &src, pErr)) return false;   // HALCON 通道是 1 基
+            for (int nY = 0; nY < nTileH; ++nY) {                // 逐行搬
+                // 20260913 ZJH 源行起点：用 HALCON 给的真实行间距（VerticalPitch），不用"宽度×字节数"猜
+                const quint8* pSrcRow = src.pData + static_cast<qsizetype>(rect.nRow0 + nY) * src.nVerticalPitch
+                                        + rect.nCol0;
+                if (nCh == 1) {
+                    // 20260913 ZJH 单通道：整行一次 memcpy，这是最热的一条路径（mono8 工业相机的常态）
+                    std::memcpy(pDst + static_cast<qsizetype>(nY) * nTileW, pSrcRow, static_cast<size_t>(nTileW));
+                } else {
+                    // 20260913 ZJH 三通道：HALCON 是分离平面存储，GL 要交织，只能逐像素散写
+                    quint8* pDstRow = pDst + static_cast<qsizetype>(nY) * nTileW * nCh + nCIdx;
+                    for (int nX = 0; nX < nTileW; ++nX) {
+                        pDstRow[static_cast<qsizetype>(nX) * nCh] = pSrcRow[nX];
+                    }
+                }
+            }
+        }
+    } catch (HException& ex) {
+        if (pErr) *pErr = QStringLiteral("取瓦片像素失败：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));
+        return false;
+    }
+
+    *pOutSize = QSize(nTileW, nTileH);
+    return true;
+}
+
+}
