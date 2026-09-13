@@ -1,4 +1,5 @@
 #pragma once
+#include "CalibQuality.h"
 #include "CalibTable.h"
 #include <QString>
 #include <QStringList>
@@ -56,6 +57,9 @@ struct CalibSolveReport {
     // 与 0.1 px 相差很远就说明标定没做好（图质量差、姿态不够、板本身不准）
     double        dHalconErrorPx = 0.0;
     CalibResidual residual;             // 用**最终落盘的那套模型**回算的残差，见 CalibSolver.cpp 的说明
+    // 20260913 ZJH M5-T2 Q1：质量评估（内参不确定度 + 覆盖度 + 姿态多样性 + 建议）。
+    // 只有解算成功时才有内容；它回答的是「这套标定能保证多少」，与上面那个「拟合得多好」的残差不是一回事
+    CalibQualityReport quality;
 };
 
 class CalibSolver {

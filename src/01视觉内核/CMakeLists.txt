@@ -34,6 +34,10 @@ add_library(quartz_vision STATIC
     # 却要拖进标定板检测与多姿态非线性优化，不该出现在每个工位都要 new 一份的生产路径上
     CalibSolver.h
     CalibSolver.cpp
+    # 20260913 ZJH M5-T2 Q1：标定质量评估。回答「这套标定能保证多少微米」，
+    # 与求解器给的重投影残差（「拟合得多好」）不是一回事
+    CalibQuality.h
+    CalibQuality.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

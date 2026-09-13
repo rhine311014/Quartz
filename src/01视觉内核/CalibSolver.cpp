@@ -251,6 +251,16 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
                           .arg(report.dHalconErrorPx, 0, 'g', 4)
                           .arg(res.dRmsPx, 0, 'g', 4)
                           .arg(res.dRmsMm, 0, 'g', 4));
+        // 20260913 ZJH M5-T2 Q1：顺手取质量评估。**只能在这里取**——内参的标准差与逐姿态观测
+        // 只存在于这个标定句柄里，落进 calib.json 的只有最终参数，出了这个作用域就再也算不出来了
+        QVector<int> vecUsed;
+        vecUsed.reserve(input.vecImages.size());
+        for (int i = 0; i < input.vecImages.size(); ++i) {
+            if (!report.vecFailedImages.contains(i)) vecUsed.push_back(i);
+        }
+        report.quality = calibAssessQuality(calibData, strTypeBack, nWidth, nHeight, vecUsed,
+                                            report.dHalconErrorPx);
+
         report.bOk = true;
         return report;
     } catch (HException& e) {

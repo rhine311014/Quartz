@@ -2,6 +2,19 @@
 
 ## [2026-09-13]
 
+### 19:52 - M5-T2 Q1 标定质量评估 + 修好提交版 main 的三处编译损坏
+- **修改文件**: `src/01视觉内核/{CalibQuality.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibQuality.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`（新增）；另修 `src/tests/CMakeLists.txt`、`src/01视觉内核/StationRunner.cpp`、`src/09界面/主题/ToolCatalog.cpp` 三处**非本线引入**的损坏
+- **修改类型**: 新增/修复
+- **修改内容**: 用户 09-13「单开一个工作树开始下一阶段」→ 工作树 `.claude/worktrees/m5-t2-calib-wizard`（分支同名，对齐到 M5 提交 `ece46c0`）。
+  **① 从零 configure 暴露出「提交版 main 编不过」，三处，都自 `b17ac56` 起就在**：`src/tests/CMakeLists.txt` 的 `add_executable` 收尾块被重复一份、第一份误插进源文件清单中间把清单截断（CMake `Parse error … "TestTransport.cpp"`）；`StationRunner.cpp` 的 `setCommAccess` 定义被插进 `setParam` 的函数体内部（MSVC `C2601`）；`ToolCatalog.cpp` 三条通信表项掉进 `info()` 函数体、两个 switch 的 `Comm` 分支还互相串位（返回 `QString` 的那条落到返回 `QColor` 的函数里）。**没人发现的原因**：大家共用同一个已配置好的 build 目录做增量构建，编译器读的是各自**工作树**里那份（已修好、未提交），只有全新 worktree 从零 configure 才读提交版。结论：共享工作树里「我这儿能构建」证明不了 main 是好的。
+  **② `CalibQuality`（Q1）**：回答「这套标定能保证多少微米、我凭什么信它」，与重投影残差（「拟合得多好」）不是一回事。三样东西——每个内参的标准差（按 M5-T1 的槽位表配中文名，报**相对**不确定度）、观测的**覆盖度**（凸包面积/图面积 + 四角命中数，用凸包而非外接矩形：后者会把「只沿对角线摆几张」判成满覆盖）与**姿态多样性**（板法向与光轴夹角的跨度）、一句带数字的结论 + 按「最该先做的排前面」给的可执行建议。
+  **③ 实测出一条与直觉相反、且就是本切片存在理由的结果**：同一批 12 张图，除式重投影 0.307 px / 焦距相对不确定度 **11.3%**；多项式重投影 **0.0398 px** / 焦距相对不确定度 **312%**。多项式在残差上赢一个数量级、在参数可信度上输 28 倍——它多出 K1/K2/K3/P1/P2 五个自由度且与焦距强相关，12 个姿态撑不住，优化器「挪焦距、用畸变系数补回来」两种解在图上一样好。**低残差 + 高参数不确定度 = 过拟合的教科书特征**。这改写了 M5-T1 后记里「多项式明显更好」那句：在残差上更好、在参数可信度上更差，两句都要说。判据按实测事实写进用例（残差多项式赢、不确定度除式赢），不按「模型越强越好」的想当然写。
+  **④ 另一条文档没写的**：`params_deviations` 比 `params` **短 2 项**（不给 `ImageWidth`/`ImageHeight` 的 σ）。两种长度都接受、其余一律报错，绝不按短的截断——截断会让每个 σ 都配错参数名，报告看着完整、每一行都是错的。
+  **⑤ 槽位表被第三方验证**：MVTec 例程 `calibrate_cameras_precision.hdev` 硬编码的 `DeviationsDiv[2]`=Sx、`DeviationsPoly[6]`=Sx、`[9]`=Cy 与 M5-T1 的槽位表逐位吻合，已固化成用例。
+  闸门：全量 **486 passed / 0 failed**（14044 断言，本轮新增 6 用例 / 170 断言），零警告，全目标构建退出码 0。
+- **关联功能**: M5-T2 标定质量评估（O-10 模型侧）
+
+
 ### 18:40 - H1 P2 叠加层 / 十字线 / 读数 / 测距 / 视图工具条（界面线）
 - **修改文件**: `src/09界面/图像视图/{GlImageView.h,.cpp,ImagePyramid.h,.cpp,ViewToolBar.h,.cpp}`（后两个新增）, `src/09界面/运行画面/{ViewGeometry.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p2-overlay-{fit,zoom,measure}.png`（新增）
 - **修改类型**: 新增/修改
