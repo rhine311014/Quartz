@@ -3,6 +3,13 @@ find_package(doctest CONFIG REQUIRED)
 # Core/Gui/Widgets（quartz.exe 本身用不到 Test 模块），Test 组件只有测试目标需要，单独在这里找，
 # 不逼主程序也背上这个依赖。Qt6 的 find_package 允许对同一个包分次要不同组件，两次调用会合并
 find_package(Qt6 REQUIRED COMPONENTS Test)
+# 20260913 ZJH M4-P1：Qt6::Network 也要在**本目录**再找一次。
+# quartz_comm 已经 PUBLIC 链了它，所以编译与链接本来就通；但下面拷 DLL 用的
+# $<TARGET_FILE:Qt6::Network> 是裸生成表达式，它要求这个**导入目标在本目录作用域可见**，
+# 而 find_package 建的导入目标默认只在调用它的那个目录及其子目录里可见，不随
+# target_link_libraries 的 PUBLIC 传递。少了这一行，配置期就报「Error evaluating
+# generator expression: $<TARGET_FILE:Qt6::Network>」——踩过一次
+find_package(Qt6 REQUIRED COMPONENTS Network)
 
 add_executable(quartz_tests
     TestMain.cpp
@@ -170,6 +177,13 @@ add_dependencies(quartz_tests quartz)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)
+    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
+    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
+    # 服务端模式「新连接踢旧」这条架构文档的明文要求
+    TestTransport.cpp
+    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
+    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
+    TestCommMonitor.cpp
     # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
     # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
     # 服务端模式「新连接踢旧」这条架构文档的明文要求
