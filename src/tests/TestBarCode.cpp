@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <algorithm>
@@ -362,4 +363,194 @@ TEST_CASE("一维码 A1: stopAfterResultNum 改回不限要生效、element_size
     REQUIRE(pTool->applyParams(ps, &strErr));
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
     CHECK(table.scalar("读码.count")[0].toDouble() == doctest::Approx(2.0));
+}
+
+// 20260913 ZJH M6d / A-27 三组用例。
+//
+// 分级那一组的判别力自证：只断言「评出来 3.2 分」说明不了什么——任何返回常数的实现都能过。
+// 必须证明**它跟着印刷质量走**：同一张码图把对比度压掉（ScaleImage 把动态范围压到三成），
+// 符号对比度这一项必然掉档，总评必须跟着掉。这正是 ISO 15416 里 Symbol Contrast 量的东西。
+TEST_CASE("一维码: M6d 码制补齐——GS1-128 与 MSI 用示例图真的读得出来") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBarCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 20260913 ZJH 两个码制都是本轮新加的（原来的 8 项枚举里没有），各自用 HALCON 自带示例图验一次。
+    // 挑这两个是因为它们代表两类：GS1-128 是 Code 128 的 GS1 应用标识子集（名字里带横杠与数字，
+    // 最容易抄错），MSI 是独立码制。**码制名必须与 HALCON 逐字一致**，错一个空格就是「未知码制」
+    struct Case { const char* szDir; const char* szFile; const char* szType; };
+    const Case cases[] = {
+        {"gs1_128", "gs1_128_generated_01.png", "GS1-128"},
+        {"msi", "msi_01.png", "MSI"},
+    };
+    for (const Case& c : cases) {
+        const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/barcode/%1/%2")
+                                             .arg(QLatin1String(c.szDir), QLatin1String(c.szFile)));
+        REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+        HImage img; img.ReadImage(strImg.toStdString().c_str());
+        ResultTable table;
+        table.setImage("图像源", "image", img);
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        ParamSet ps;
+        ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                                  {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+        ps.set("codeType", QString::fromLatin1(c.szType));
+        ps.set("timeoutMs", 2000);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        INFO(c.szType << " 读到 " << table.scalar("读码.count")[0].toDouble() << " 个，码文 "
+                      << table.scalar("读码.text")[0].toString().toStdString());
+        CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+        CHECK_FALSE(table.scalar("读码.text")[0].toString().isEmpty());
+        CHECK(table.scalar("读码.codeType")[0].toString() == QString::fromLatin1(c.szType));
+    }
+    // 未知码制仍然要被参数层挡住（补齐枚举不等于放开自由文本）
+    ParamSet psBad;
+    psBad.set("codeTypes", QStringLiteral("Code 128, 不存在的码制"));
+    CHECK_FALSE(pTool->applyParams(psBad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("未知码制")));
+}
+
+TEST_CASE("一维码: M6d ISO 15416 分级——缺省关；打开后等级跟着印刷质量走") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/barcode/code128/code12801.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBarCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Code 128"));
+    ps.set("timeoutMs", 2000);
+
+    auto runWith = [&](const HImage& im, ResultTable& tab) {
+        tab.setImage("图像源", "image", im);
+        RunContext rc; rc.pTable = &tab;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    };
+
+    // ---- 缺省关：等级是 NaN，分项表为空，检查项里没有「质量等级」这一条 ----
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tOff; runWith(img, tOff);
+    REQUIRE(tOff.scalar("读码.count")[0].toDouble() >= 1.0);
+    CHECK(std::isnan(tOff.scalar("读码.grade")[0].toDouble()));
+    CHECK(tOff.scalar("读码.gradeDetail").isEmpty());
+    const QVector<CheckItem> itemsOff = checkItemsFromList(tOff.scalar("读码.items"));
+    for (const CheckItem& it : itemsOff) CHECK(it.strName != QStringLiteral("质量等级"));
+
+    // ---- 打开：等级落在 0–4，分项名与分项得分等长且非空 ----
+    ps.set("gradeIso15416", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tOn; runWith(img, tOn);
+    const double dGradeGood = tOn.scalar("读码.grade")[0].toDouble();
+    INFO("原图等级 " << dGradeGood);
+    REQUIRE_FALSE(std::isnan(dGradeGood));
+    CHECK(dGradeGood >= 0.0);
+    CHECK(dGradeGood <= 4.0);
+    const QVariantList lstLabels = tOn.scalar("读码.gradeLabels");
+    const QVariantList lstDetail = tOn.scalar("读码.gradeDetail");
+    REQUIRE(lstLabels.size() >= 2);
+    CHECK(lstDetail.size() == lstLabels.size());
+    // 分项第一元恒为总评（HALCON 文档明说），与 grade 必须一致——这一条钉住「取的是同一个符号」
+    CHECK(lstDetail[0].toDouble() == doctest::Approx(dGradeGood));
+    const QVector<CheckItem> itemsOn = checkItemsFromList(tOn.scalar("读码.items"));
+    bool bHasGrade = false;
+    for (const CheckItem& it : itemsOn) if (it.strName == QStringLiteral("质量等级")) bHasGrade = true;
+    CHECK(bHasGrade);
+
+    // ---- 判别力自证：把对比度压到三成，符号对比度必然掉档，总评必须跟着掉 ----
+    // 只断言「评出来一个数」说不明问题：返回常数的实现也能过上面那几条
+    const HImage imgLowContrast = img.ScaleImage(0.3, 90.0);
+    ResultTable tLow; runWith(imgLowContrast, tLow);
+    const double dGradeLow = tLow.scalar("读码.grade")[0].toDouble();
+    INFO("原图等级 " << dGradeGood << "，压对比度后 " << dGradeLow
+                     << "（读到 " << tLow.scalar("读码.count")[0].toDouble() << " 个）");
+    REQUIRE(tLow.scalar("读码.count")[0].toDouble() >= 1.0);   // 还得读得出来，否则比的不是同一件事
+    REQUIRE_FALSE(std::isnan(dGradeLow));
+    CHECK(dGradeLow < dGradeGood);
+
+    // ---- 等级下限判定：挂 4.5（不可能达到）必判 NG ----
+    ps.set("gradeMin", 4.5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tNg; runWith(img, tNg);
+    CHECK_FALSE(tNg.scalar("读码.ok")[0].toBool());
+
+    // ---- 关回去：persistence 必须被显式写 0，等级回到 NaN ----
+    ps.set("gradeIso15416", false); ps.set("gradeMin", -1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tBack; runWith(img, tBack);
+    CHECK(std::isnan(tBack.scalar("读码.grade")[0].toDouble()));
+    CHECK(tBack.scalar("读码.ok")[0].toBool());
+}
+
+TEST_CASE("一维码: M6d 码文正则——整串匹配、非法正则在参数层就拒、留空不出检查项") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/barcode/code128/code12801.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBarCode(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0},
+                              {"r2", static_cast<double>(img.Height() - 1)}, {"c2", static_cast<double>(img.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Code 128"));
+    ps.set("timeoutMs", 2000);
+    auto runWith = [&](ResultTable& tab) {
+        tab.setImage("图像源", "image", img);
+        RunContext rc; rc.pTable = &tab;
+        ToolContext ctx(rc); ctx.strNode = "读码";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    };
+    // 先把真实码文拿到手，再据它构造「一定匹配」与「一定不匹配」两条正则——
+    // 写死期望码文会让用例绑死在某一版示例图上
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t0; runWith(t0);
+    const QString strText = t0.scalar("读码.text")[0].toString();
+    REQUIRE_FALSE(strText.isEmpty());
+    INFO("示例图码文 " << strText.toStdString());
+    // 留空时不出检查项
+    for (const CheckItem& it : checkItemsFromList(t0.scalar("读码.items"))) CHECK(it.strName != QStringLiteral("码文正则"));
+
+    // 匹配：整串都是可打印字符
+    ps.set("pattern", QStringLiteral("[ -~]+"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tOk; runWith(tOk);
+    CHECK(tOk.scalar("读码.ok")[0].toBool());
+    bool bHasPat = false;
+    for (const CheckItem& it : checkItemsFromList(tOk.scalar("读码.items"))) if (it.strName == QStringLiteral("码文正则")) bHasPat = true;
+    CHECK(bHasPat);
+
+    // **整串匹配不是找子串**：只写码文的第一个字符，找子串会通过，整串匹配必须不通过。
+    // 这一条就是 AnchoredMatchOption + capturedLength 那两行的判据
+    ps.set("pattern", QRegularExpression::escape(strText.left(1)));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tSub; runWith(tSub);
+    INFO("只写首字符做正则，整串匹配必须判不过");
+    CHECK_FALSE(tSub.scalar("读码.ok")[0].toBool());
+
+    // 全串转义后必然匹配
+    ps.set("pattern", QRegularExpression::escape(strText));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tFull; runWith(tFull);
+    CHECK(tFull.scalar("读码.ok")[0].toBool());
+
+    // 非法正则在**参数层**就被拒（不是留到 run() 里静默永不匹配）
+    ps.set("pattern", QStringLiteral("[A-Z"));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("正则")));
+
+    // JSON 往返带上四个新键
+    ps.set("pattern", QStringLiteral("[ -~]+"));
+    ps.set("gradeIso15416", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("pattern").toString() == QStringLiteral("[ -~]+"));
+    CHECK(o.value("gradeIso15416").toBool());
+    CHECK(o.value("reflectanceRef").toInt() == 255);
 }

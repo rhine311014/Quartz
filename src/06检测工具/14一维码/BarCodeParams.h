@@ -3,6 +3,7 @@
 #include "ParamSpec.h"
 #include <QJsonObject>
 #include <QString>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QVector>
 namespace quartz::tools {
@@ -35,6 +36,14 @@ public:
     int        stopAfterResultNum() const { return m_nStopAfterResultNum; }
     // 20260910 ZJH codeTypes 原始文本（逗号分隔），按原样落盘往返；解析结果见 codeTypeList()
     QString    codeTypes() const { return m_strCodeTypes; }
+    // 20260913 ZJH M6d / A-27：码文正则校验与 ISO 15416 印刷质量分级
+    QString    pattern() const { return m_strPattern; }
+    // 20260913 ZJH 正则**在 fromSet 里编译一次**存起来，不要每帧现构造：QRegularExpression 把编译结果
+    // 缓存在对象内部，每帧新建一个对象等于每帧重新编译一遍 PCRE
+    const QRegularExpression& patternRe() const { return m_rePattern; }
+    bool       gradeIso15416() const { return m_bGradeIso15416; }
+    int        reflectanceRef() const { return m_nReflectanceRef; }
+    double     gradeMin() const { return m_dGradeMin; }
     // 20260910 ZJH 多码制清单（已校验、已 trim、已去空项）：空表示未启用多码制，调用方应改用 codeType() 单选值
     QStringList codeTypeList() const { return m_lstCodeTypeList; }
 private:
@@ -51,6 +60,13 @@ private:
     double     m_dMeasThresh = 0.05;
     int        m_nStopAfterResultNum = 0;
     QString    m_strCodeTypes;
+    // 20260913 ZJH M6d / A-27。分级**缺省关**：HALCON 要求先开 persistence 模式（存解码中间结果）
+    // 才能评级，那是实打实的内存与时间开销，产线跑起来并不需要逐帧评级
+    QString    m_strPattern;
+    QRegularExpression m_rePattern;
+    bool       m_bGradeIso15416 = false;
+    int        m_nReflectanceRef = 255;
+    double     m_dGradeMin = -1e9;
     QStringList m_lstCodeTypeList;
 };
 }

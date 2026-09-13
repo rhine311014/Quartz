@@ -1,4 +1,5 @@
 #include "BarCodeTool.h"
+#include <QRegularExpression>
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "BaseTransform.h"
@@ -33,6 +34,11 @@ QVector<abi::FieldDesc> BarCodeTool::outputFields() const {
     // 解码码制可能不同（EAN-13、Code 128 混合出现），单一的 codeType 标量字段不够用，加一个多行列表
     return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),
             field("codeType", "码制", QMetaType::QString), field("types", "全部码制", QMetaType::QVariantList, "", true), field("count", "个数", QMetaType::Double),
+            // 20260913 ZJH M6d / A-27：ISO 15416 分级。grade 是**最差那个符号**的总评（0–4）；
+            // gradeLabels/gradeDetail 是那个符号的分项名与分项得分——一个总分只告诉你「不行」，
+            // 分项才告诉你该去修打印头、换标签料还是调光
+            field("grade", "质量等级", QMetaType::Double), field("grades", "全部等级", QMetaType::QVariantList, "", true),
+            field("gradeLabels", "分项名", QMetaType::QVariantList, "", true), field("gradeDetail", "分项得分", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
@@ -49,6 +55,10 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
     // 20260905 ZJH count 的语义不是「有没有数据」而是「个数」：读不到码时真实值是 0，不是 NaN；
     // 只有 ROI 出图（根本没扫）时才是 NaN。此处先置 NaN 是「还没跑」的初值，跑完后按分支落成 0 或 NaN
     table.setScalar(ctx.strNode, QStringLiteral("count"), {dNaN});
+    // 20260913 ZJH M6d / A-27：分级四个字段一并纳入在场性预写。grade 用 NaN 而不是 0——
+    // 0 在 ISO 15416 里是「最差等级」这个**有意义的读数**，拿它表示「没评级」会被误读成「评了级，很烂」
+    table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
+    for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -70,6 +80,11 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         QVariantList lstTypes;                // 20260910 ZJH T2 P1：全部候选的实际解码码制，与 lstTexts 按下标一一对应
         bool bCountOk = false;                // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bTextOk = true;                  // expectText 为空时不参与判定，视为通过
+        // 20260913 ZJH M6d / A-27
+        double dGrade = dNaN;                 // 最差符号的 ISO 15416 总评
+        QVariantList lstGrades, lstGradeLabels, lstGradeDetail;
+        bool bPatternOk = true;               // pattern 为空时不参与判定
+        bool bGradeOk = true;                 // 分级没打开时不参与判定
         if (!bOutside) {
             // 20260905 ZJH 句柄只建一次：CreateBarCodeModel 的开销远大于 SetBarCodeParam，参数每轮可能被属性表热改，
             // 所以模型缓存在成员里、参数每轮下发（与 04找圆 的 HMetrologyModel 缓存同一手法）
@@ -115,6 +130,15 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
                 // 从 N 改回「不限」后，模型永久停在 N，现场表现是「明明关掉了提前停止，能读到的码数一直少一个，
                 // 重启软件才恢复」。RED 实测改回 0 后 count 仍是 1，见 TestBarCode.cpp 的 A1 用例
                 m_model.SetBarCodeParam("stop_after_result_num", static_cast<double>(m_params.stopAfterResultNum()));
+                // 20260913 ZJH M6d / A-27：评级的前置条件。set_bar_code_param.html 原文——persistence 置 1 才会
+                // 「store some intermediate results during bar code decoding. These results are required if the
+                // bar code print quality has to be assessed」。**关掉时必须显式写 0**，不能只在开启时写：
+                // 句柄缓存在成员里不重建，上一轮开过评级、这一轮关掉却不下发的话，persistence 会永久留在 1，
+                // 现场表现是「分级开关关了，节拍却一直下不来」——与 stop_after_result_num 那条是同一个坑
+                m_model.SetBarCodeParam("persistence", m_params.gradeIso15416() ? 1.0 : 0.0);
+                if (m_params.gradeIso15416())
+                    m_model.SetBarCodeParam("quality_isoiec15416_reflectance_reference",
+                                            static_cast<double>(m_params.reflectanceRef()));
                 m_bParamsSent = true;   // 20260912 ZJH A3-T2：全部发完才置位；中途抛异常时标记留假，下一轮重发
             }
             const HalconCpp::HRegion reg = roiRegion(p);
@@ -143,14 +167,58 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
                 // （HALCON get_bar_code_result.html 确认），下标天然与 texts 对应，不用额外拼下标
                 const HalconCpp::HTuple htTypesAll = m_model.GetBarCodeResult("all", "decoded_types");
                 for (Hlong i = 0; i < htTypesAll.Length(); ++i) lstTypes.push_back(QString::fromUtf8(htTypesAll[i].S().Text()));
+                if (m_params.gradeIso15416()) {
+                    // 20260913 ZJH M6d / A-27：逐个候选取总评，取**最差**的那个作为 grade——
+                    // 「这个件上每一个码都得能读」才是现场要的保证，取平均或取第一个都会把一个坏码藏起来。
+                    // 用 float_grades 不用整数档：get_bar_code_result.html 原文，它「returns the grades in
+                    // accordance with the standard with one decimal place」，判定阈值要的是 3.5 这种分辨率，
+                    // 整数档会把 3.4 和 3.0 都报成 3
+                    Hlong nWorst = -1;
+                    for (Hlong i = 0; i < htDecoded.Length(); ++i) {
+                        double dOne = dNaN;
+                        try {
+                            const HalconCpp::HTuple htQ = m_model.GetBarCodeResult(
+                                HalconCpp::HTuple(i), "quality_isoiec15416_float_grades");
+                            // 元组第一元恒为总评（get_bar_code_result.html：「The first tuple element always
+                            // contains the overall print quality of the symbol」），其余是分项
+                            if (htQ.Length() > 0) dOne = htQ[0].D();
+                        } catch (HalconCpp::HException&) {
+                            // 20260913 ZJH 评不了级（码制不支持、或这一个符号没进 persistence 缓存）**不让整个节点失败**：
+                            // 读码本身是成功的，失败的只是一项辅助评估。等级留 NaN，挂了下限自然判 NG——
+                            // 「你要的保证给不出来就不该说 OK」，但也不该把产线停在一个故障色上
+                            dOne = dNaN;
+                        }
+                        lstGrades.push_back(dOne);
+                        if (!std::isnan(dOne) && (std::isnan(dGrade) || dOne < dGrade)) { dGrade = dOne; nWorst = i; }
+                    }
+                    // 20260913 ZJH 只有**存在可评的符号**时才取分项：nWorst 留 -1 说明一个都没评出来，
+                    // 此时拿任意候选去问分项名只会再抛一次异常
+                    if (nWorst >= 0) {
+                        try {
+                            const HalconCpp::HTuple htLabels = m_model.GetBarCodeResult(
+                                HalconCpp::HTuple(nWorst), "quality_isoiec15416_labels");
+                            const HalconCpp::HTuple htVals = m_model.GetBarCodeResult(
+                                HalconCpp::HTuple(nWorst), "quality_isoiec15416_float_grades");
+                            for (Hlong i = 0; i < htLabels.Length(); ++i) lstGradeLabels.push_back(QString::fromUtf8(htLabels[i].S().Text()));
+                            for (Hlong i = 0; i < htVals.Length(); ++i) lstGradeDetail.push_back(htVals[i].D());
+                        } catch (HalconCpp::HException&) { }
+                    }
+                }
             } else {
                 strCodeType = m_params.codeType();   // 没读到码时无「实际码制」可言，回填参数值
             }
             bCountOk = abi::CheckItem::inRange(dCount, m_params.countMin(), m_params.countMax());
             if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
+            // 20260913 ZJH M6d / A-27：正则是**整串匹配**不是找子串——「整个码文就是这个格式」。
+            // 一个码都没读到时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCount
+            if (!m_params.pattern().isEmpty()) {
+                // 正则已在 fromSet 里包成锚定式并编译好（见 BarCodeParams.cpp 的注释），这里直接匹配
+                bPatternOk = (dCount >= 1.0) && m_params.patternRe().match(strText).hasMatch();
+            }
+            if (m_params.gradeIso15416()) bGradeOk = abi::CheckItem::inRange(dGrade, m_params.gradeMin(), 1e9);
             // 20260905 ZJH 叠加每个解码符号的轮廓：颜色跟着「本轮整体判定」走，不按符号单独分色——
             // 通过/不通过是 count/码文比对判定项的事，不是单个符号自己的事
-            const bool bSymbolOk = bCountOk && bTextOk;
+            const bool bSymbolOk = bCountOk && bTextOk && bPatternOk && bGradeOk;
             const Hlong nSymbols = symbols.CountObj();
             for (Hlong i = 0; i < nSymbols; ++i) {
                 // 20260905 ZJH HALCON 偏差（HRegion.h 确认，与 BlobTool 同款）：SelectObj 的单对象重载是 Hlong 下标，
@@ -172,7 +240,11 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
                 if (contour.pts.size() >= 2) ov.push_back(contour);
             }
         }
-        const bool bOk = bCountOk && bTextOk;
+        const bool bOk = bCountOk && bTextOk && bPatternOk && bGradeOk;
+        table.setScalar(ctx.strNode, QStringLiteral("grade"), {dGrade});
+        table.setScalar(ctx.strNode, QStringLiteral("grades"), lstGrades);
+        table.setScalar(ctx.strNode, QStringLiteral("gradeLabels"), lstGradeLabels);
+        table.setScalar(ctx.strNode, QStringLiteral("gradeDetail"), lstGradeDetail);
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("texts"), lstTexts);
         table.setScalar(ctx.strNode, QStringLiteral("codeType"), {strCodeType});
@@ -192,6 +264,21 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
             // 改成 dMax=1e9（CheckItem::unlimited(1e9) 为真，面板对上限显示「—」），整行读作「码文比对 1.000 ≥1 ✓」
             itText.dValue = bTextOk ? 1.0 : 0.0; itText.dMin = 1.0; itText.dMax = 1e9; itText.bOk = bTextOk;
             items.push_back(itText);
+        }
+        // 20260913 ZJH M6d / A-27：正则与等级两条**都只在开启时出现**（与上面「比对文本留空就不出项」同一条口径）。
+        // 追加在既有两条之后，既有行的位置与名字一个不动——检查项的行序在配方之间要稳定，
+        // 插在中间会让现场看板与外发报文错行
+        if (!m_params.pattern().isEmpty()) {
+            abi::CheckItem itPat;
+            itPat.strName = QStringLiteral("码文正则"); itPat.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("text"));
+            itPat.dValue = bPatternOk ? 1.0 : 0.0; itPat.dMin = 1.0; itPat.dMax = 1e9; itPat.bOk = bPatternOk;
+            items.push_back(itPat);
+        }
+        if (m_params.gradeIso15416()) {
+            abi::CheckItem itGrade;
+            itGrade.strName = QStringLiteral("质量等级"); itGrade.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("grade"));
+            itGrade.dValue = dGrade; itGrade.dMin = m_params.gradeMin(); itGrade.dMax = 1e9; itGrade.bOk = bGradeOk;
+            items.push_back(itGrade);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

@@ -2,6 +2,20 @@
 
 ## [2026-09-13]
 
+### 00:55 - M6d P1：一维码补齐（A-27）——码制全量 + ISO 15416 分级 + 码文正则
+- **修改文件**: `src/06检测工具/14一维码/{BarCodeParams.h,.cpp,BarCodeTool.cpp}`, `src/tests/TestBarCode.cpp`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-27 三件事。
+  **① 码制补齐**：8 项 → **30 项**，照 `find_bar_code.html` 的「List of values」逐字抄（HALCON 对码制名精确匹配，写成 `Code128` 就是未知码制）。补上的是 Code 93 / Code 32 / MSI / PharmaCode / GS1-128 / GS1 DataBar 七种 / EAN·UPC 的 Add-On 各档——包装与医药行业的常见码原先一个都读不了。用例拿 HALCON 自带示例图把 **GS1-128 与 MSI** 真读了一遍（不是只验枚举里有这个字符串）。
+  **② ISO 15416 印刷质量分级**，缺省关。**关键约束**：HALCON 要求先把模型设成 `persistence` 模式（保留解码中间结果）才能评级——`set_bar_code_param.html` 原文「These results are required if the bar code print quality has to be assessed」。于是它必然是开关档不是常开。**关掉时必须显式写 `persistence=0`**：句柄缓存在成员里不重建，上一轮开过、这一轮只是「不写」的话会永久留在 1，现场表现是「分级关了节拍却下不来」——与既有的 `stop_after_result_num` 是同一个坑。
+  取 `quality_isoiec15416_float_grades` 不取整数档（文档：float 档给到一位小数；整数档会把 3.4 和 3.0 都报成 3，而阈值要的就是 3.5 这种分辨率）。多个码时 **grade 取最差的那个**——「这个件上每一个码都得能读」才是现场要的保证，取平均或取第一个都会把一个坏码藏起来。同时出**分项名与分项得分**：一个总分只说「不行」，分项才说该修打印头、换标签料还是调光。
+  评不了级（码制不支持、如 PharmaCode）**不让整个节点失败**：嵌套 try/catch，等级留 NaN，挂了下限自然判 NG——「你要的保证给不出来就不该说 OK」，但也不该把产线停在故障色上。
+  **③ 码文正则**：与「比对文本」是两件事——比对文本判「是不是这一个」，正则判「是不是这一类」；换型时料号会变而格式不变，正则才是能长期挂着的那条。
+  **两处踩到并修正的**：① 非法正则必须在**参数层**当场拒绝。`ParamSet::validate` 的 Text 分支不做任何校验，放过去的话 `QRegularExpression` 会静默「永不匹配」，现场看到的是「每一件码文都不合格」，而真因是那串正则少了个右括号。② 整串匹配**不能**靠「起点 0 且长度等于串长」来判：PCRE 是 leftmost-**first** 不是 leftmost-longest，模式 `A|AB` 匹配 "AB" 时先命中长度 1 的 "A" 就收手，长度判据于是错判。改用 `QRegularExpression::anchoredPattern` 包成 `\A(?:...)\z` 再编译，PCRE 会自己回溯。顺带把正则**在 fromSet 里编译一次存进成员**，不每帧现构造（Qt 的编译缓存在对象内部，新建对象 = 重新编译 PCRE）。原先用的 `AnchoredMatchOption` 在 Qt 6 已弃用，会破零警告闸门。
+  **分级用例的判别力自证**：只断言「评出来 3.2 分」说明不了什么（返回常数的实现也能过）。必须证明它**跟着印刷质量走**——同一张码图把对比度压到三成（`ScaleImage(0.3, 90)`），符号对比度这一项必然掉档，总评必须跟着掉。这正是 ISO 15416 里 Symbol Contrast 量的东西。
+  三组用例，本文件 6 例 173 断言。零警告
+- **关联功能**: M6d 读码与 OCR 补齐 / 算法线
+
 ### 00:25 - A-46 成像质量闸门 ImageQuality（起因：用户送来的「糊图」诊断出来是过曝削顶）
 - **修改文件**: `src/06检测工具/30成像质量/{ImageQualityParams.h,.cpp,ImageQualityTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestImageQuality.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增
