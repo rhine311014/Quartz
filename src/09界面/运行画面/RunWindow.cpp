@@ -4,6 +4,8 @@
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
 #include "ImageViewPort.h"
 #include "Logger.h"
+#include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
+#include "SpcStore.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
@@ -78,6 +80,19 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pTabs->addTab(m_pChecks, QStringLiteral("判定"));
     pTabs->addTab(m_pStats, QStringLiteral("统计"));
     pTabs->addTab(m_pProps, QStringLiteral("参数"));
+    // 20260913 ZJH H2 P2：第四个页签。store 由本窗口持有（与窗口同生命周期），接线在 main.cpp
+    m_pSpcStore = new SpcStore(50, 2000, this);
+    m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
+    pTabs->addTab(m_pSpcPanel, QStringLiteral("SPC"));
+    connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
+        // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
+        // 用 WA_DeleteOnClose + 独立顶层窗口：关掉就没了，不必在本类里记一个指针
+        SpcPanel* pBig = new SpcPanel(m_pSpcStore, nullptr);
+        pBig->setAttribute(Qt::WA_DeleteOnClose);
+        pBig->setWindowTitle(QStringLiteral("SPC 控制图"));
+        pBig->resize(900, 600);
+        pBig->show();
+    });
     pRightLayout->addWidget(pTabs, 1);
 
     auto* pSplit = new QSplitter(Qt::Horizontal, this);
