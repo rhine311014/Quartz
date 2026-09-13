@@ -1,0 +1,164 @@
+// 20260913 ZJH M4-P1 Task2：监听式传输实现
+#include "TcpServerTransport.h"
+#include "Logger.h"
+#include <QHostAddress>
+#include <QTcpSocket>
+
+namespace quartz::comm {
+
+namespace {
+// 20260913 ZJH 日志里标识一条连接用的短名。socket 已断开时 peerAddress 会是空的，给个占位免得日志出现空串
+QString peerOf(QTcpSocket* pSock) {
+    if (!pSock) return QStringLiteral("<无>");
+    const QString strAddr = pSock->peerAddress().toString();
+    if (strAddr.isEmpty()) return QStringLiteral("<已断开>");
+    return QStringLiteral("%1:%2").arg(strAddr).arg(pSock->peerPort());
+}
+}   // namespace
+
+TcpServerTransport::TcpServerTransport(quint16 nPort, QString strName)
+    : m_nPort(nPort)                       // 0 = 让 OS 挑
+    , m_strName(std::move(strName)) {
+}
+
+TcpServerTransport::~TcpServerTransport() {
+    close();   // 20260913 ZJH 析构收监听与连接，否则端口会一直占着到进程退出
+}
+
+bool TcpServerTransport::open(QString* pErr) {
+    if (m_server.isListening()) return true;   // 幂等
+    // 20260913 ZJH 监听 Any 而不是 LocalHost：生产上 PLC 从别的网段连进来。
+    // 用例连 127.0.0.1 同样能命中，所以这个选择不牺牲可测性
+    if (!m_server.listen(QHostAddress::Any, m_nPort)) {
+        if (pErr) {
+            *pErr = QStringLiteral("监听端口 %1 失败：%2").arg(m_nPort).arg(m_server.errorString());
+        }
+        return false;
+    }
+    QZ_LOGI("Comm", QStringLiteral("%1 开始监听端口 %2")
+                        .arg(m_strName.isEmpty() ? QStringLiteral("服务端传输") : m_strName)
+                        .arg(m_server.serverPort()));
+    return true;
+}
+
+void TcpServerTransport::acceptPending() {
+    // 20260913 ZJH 先**非阻塞轮询**一次监听套接字，再问 hasPendingConnections()。
+    // 少了这一步是真缺陷，不只是用例写法问题：QTcpServer 要靠自己的 socket 通知器被事件循环派发，
+    // 才会把内核 backlog 里的连接搬进 pending 队列。而本类被设计成可在**没有常驻事件循环**的
+    // 同步 waitForXxx 风格下使用（MasterChannel 的 worker 有事件循环，用例与将来的同步调用方没有），
+    // 那种场景下 hasPendingConnections() 会一直是假 → 新连接永远顶不掉旧连接 → 上层还在读那条
+    // 已经没数据的旧连接，最后超时。waitForNewConnection(0) 就是那一次同步轮询
+    if (m_server.isListening()) m_server.waitForNewConnection(0);
+
+    while (m_server.hasPendingConnections()) {
+        QTcpSocket* pNew = m_server.nextPendingConnection();
+        if (!pNew) break;
+        if (m_pActive) {
+            // 20260913 ZJH 新连接顶掉旧连接，并记 Warn。现场「我的连接老是被断」全靠这条日志定位——
+            // 十有八九是上一条 TCP 半开没被对端清掉（拔网线的典型后果）
+            QZ_LOGW("Comm", QStringLiteral("%1：新连接 %2 顶掉旧连接 %3")
+                                .arg(m_strName.isEmpty() ? QStringLiteral("服务端传输") : m_strName,
+                                     peerOf(pNew), peerOf(m_pActive)));
+            m_pActive->abort();
+            m_pActive->deleteLater();
+        }
+        m_pActive = pNew;
+    }
+    // 20260913 ZJH 顺手清掉已经断开的活动连接：留着它会让 isOpen() 一直假真，
+    // 上层就永远等不到「该重新等一个新客户端」这件事
+    if (m_pActive && m_pActive->state() != QAbstractSocket::ConnectedState
+        && m_pActive->bytesAvailable() == 0) {
+        // 20260913 ZJH bytesAvailable 的判断有意为之：对端发完就关的情况下，socket 已是 Unconnected
+        // 但缓冲里还躺着有效数据，这时候丢掉它就丢了一整帧
+        m_pActive->deleteLater();
+        m_pActive = nullptr;
+    }
+}
+
+void TcpServerTransport::close() {
+    if (m_pActive) {
+        m_pActive->abort();
+        m_pActive->deleteLater();
+        m_pActive = nullptr;
+    }
+    if (m_server.isListening()) m_server.close();
+}
+
+bool TcpServerTransport::isOpen() const {
+    // 20260913 ZJH 判据是「有活动连接」而非「在监听」：上层问 isOpen 是想知道「现在能不能收发」
+    return m_pActive && m_pActive->state() == QAbstractSocket::ConnectedState;
+}
+
+LinkState TcpServerTransport::state() const {
+    return isOpen() ? LinkState::Connected : LinkState::Offline;
+}
+
+bool TcpServerTransport::writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) {
+    acceptPending();
+    if (!isOpen()) {
+        if (pErr) *pErr = QStringLiteral("无客户端连接（监听端口 %1）").arg(m_server.serverPort());
+        return false;
+    }
+    if (data.isEmpty()) return true;
+
+    qint64 nSent = 0;
+    while (nSent < data.size()) {
+        const qint64 n = m_pActive->write(data.constData() + nSent, data.size() - nSent);
+        if (n < 0) {
+            if (pErr) *pErr = QStringLiteral("写出失败：%1").arg(m_pActive->errorString());
+            return false;
+        }
+        nSent += n;
+        if (!m_pActive->waitForBytesWritten(nTimeoutMs)) {
+            if (pErr) {
+                *pErr = QStringLiteral("写出超时（已写 %1/%2 字节）：%3")
+                            .arg(nSent).arg(data.size()).arg(m_pActive->errorString());
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TcpServerTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) {
+    if (!pBuf) return false;
+    acceptPending();
+
+    // 20260913 ZJH 还没有客户端：等一个新连接进来，等到了再收一次。
+    // waitForNewConnection 会跑本地事件循环，所以这里也顺带把已排队的连接推进了
+    if (!isOpen()) {
+        if (!m_server.isListening()) {
+            if (pErr) *pErr = QStringLiteral("未在监听");
+            return false;
+        }
+        m_server.waitForNewConnection(nTimeoutMs);
+        acceptPending();
+        if (!isOpen()) {
+            if (pErr) *pErr = QStringLiteral("无客户端连接（监听端口 %1）").arg(m_server.serverPort());
+            return false;
+        }
+    }
+
+    // 20260913 ZJH 缓冲里已有数据就先取走，理由同 TcpClientTransport：
+    // 粘包时一次到达两帧，不先取会白等满一个超时
+    if (m_pActive->bytesAvailable() > 0) {
+        pBuf->append(m_pActive->readAll());
+        return true;
+    }
+
+    if (!m_pActive->waitForReadyRead(nTimeoutMs)) {
+        if (m_pActive->state() != QAbstractSocket::ConnectedState) {
+            if (pErr) *pErr = QStringLiteral("客户端已断开");
+            // 20260913 ZJH 顺手清掉，下一次调用会重新等新客户端
+            acceptPending();
+        } else {
+            if (pErr) *pErr = QStringLiteral("读超时（%1 ms）").arg(nTimeoutMs);
+        }
+        return false;
+    }
+
+    pBuf->append(m_pActive->readAll());
+    return true;
+}
+
+}   // namespace quartz::comm

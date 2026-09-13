@@ -53,5 +53,7 @@ add_subdirectory(src/06检测工具)
 add_subdirectory(src/03相机/插件/假相机)
 add_subdirectory(src/03相机/插件/海康)
 add_subdirectory(src/09界面)
+# 20260913 ZJH M4：通信层。排在视觉内核之后、检测工具之前——装配层要用它，算子用不到它
+add_subdirectory(src/04通信)
 add_subdirectory(src/10应用)
 add_subdirectory(src/tests)

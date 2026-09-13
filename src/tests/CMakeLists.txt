@@ -148,7 +148,9 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
-target_link_libraries(quartz_tests PRIVATE quartz_ui doctest::doctest Qt6::Core Qt6::Test)
+# 20260913 ZJH M4-P1：加链 quartz_comm（通信层静态库）。它 PUBLIC 链了 Qt6::Network，
+# 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
+target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm doctest::doctest Qt6::Core Qt6::Test)
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
@@ -168,3 +170,13 @@ add_dependencies(quartz_tests quartz)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)
+    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
+    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
+    # 服务端模式「新连接踢旧」这条架构文档的明文要求
+    TestTransport.cpp
+# 20260913 ZJH M4-P1：quartz_comm 链了 Qt6::Network，它的 DLL 同理要拷。
+# 漏拷的表现是测试进程启动即"找不到 Qt6Network.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Network>
+        $<TARGET_FILE_DIR:quartz_tests>)
