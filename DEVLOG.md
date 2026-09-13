@@ -2,6 +2,21 @@
 
 ## [2026-09-13]
 
+### 16:10 - M4 通信层 P1 传输与通道 + P2 四协议与假 PLC
+- **修改文件**: `CMakeLists.txt`, `src/04通信/`（新目录 15 个文件：`CMakeLists.txt`、`ITransport.h/.cpp`、`TcpClientTransport.h/.cpp`、`TcpServerTransport.h/.cpp`、`IProtocol.h`、`ICommChannel.h`、`MasterChannel.h/.cpp`、`CommMonitor.h/.cpp`、`协议/{ModbusTcp,MitsubishiMc3e,KeyencePcLink,AsciiTemplate}.h/.cpp`）, `src/tests/{TestTransport.cpp,TestCommMonitor.cpp,TestMasterChannel.cpp,TestModbusTcp.cpp,TestMitsubishiMc3e.cpp,TestKeyencePcLink.cpp,TestAsciiTemplate.cpp,FakePlc.h,FakePlc.cpp,TestFakePlcLoop.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-11 定本会话为**底层控制与超低延迟通讯工程师**，09-13「先完成通信开发 TCP、MODBUS、PLC」。通信层此前**能力为零**：`src/04通信/` 只有一份 README、`协议/` 空目录，`abi::ICommAccess` 两个纯虚零实现，`RunContext::pComm` 全仓无赋值点，`SolutionAssembler.cpp:108` 对 `TriggerMode::Comm` 直接拒绝装配，`Solution::comm` 段「原样存不解释」。设计 `docs/superpowers/specs/2026-09-13-quartz-m4-comm-tcp-modbus-plc-design.md`，计划 `docs/superpowers/plans/2026-09-13-quartz-m4-comm-tcp-modbus-plc.md`（20 任务 / 91 步 / 六期）。用户四项决策全取推荐档：交付到「传输+协议+算子内核」、四种协议全做、本切片只做 TCP、Modbus 主站与从站都做。
+  **① 两根正交的轴**（架构设计 §7.2 原样）：`ITransport` 管字节怎么送，`IProtocol` 管字节长什么样，通道 = 传输 × 协议。`readAvailable` 定成**追加**语义而非清空——分帧靠累积，清空就永远拼不出半包。`frameLength` 契约里写死「绝不返回 0」，否则调用方读循环空转成死循环。
+  **② `MasterChannel` 线程模型**：独占一条 `WorkerHost` 线程，socket 只活在那条线程；请求经 `WorkerHost::invoke` 投过去再在信号量上等——用 invoke 不用定时器轮询，是为了**没有轮询延迟**。四条硬约束写进头注：`requestTimeoutMs` 钳到 2000（必须小于 `WorkerHost::stop` 的 3000 缺省，否则一次卡住的请求把停机拖成强制终止并记 Fatal）；链路断时**快速失败**不在 `service()` 里同步重连（每请求试一次等于把退避作废，且 service 阻塞事件循环期间定时器跑不了，同步重连反把重连推更晚）；每次请求前清累积缓冲（串行一问一答里残留只可能是上次超时后迟到的陈旧应答，拿它凑帧会让两次请求的结果**错位**——读数看着像对的只是晚一拍，最难查）；每轮读给**剩余**超时不是满超时（否则半包分十次到达会等成十倍超时）。退避 1/2/4/8/10 s 封顶，与 `CameraSupervisor` 一致不另发明。
+  **③ 用例暴露并修掉的三处**（都是先跑出红再改）：`TcpServerTransport::acceptPending` 原本直接问 `hasPendingConnections()`，而 `QTcpServer` 要靠事件循环派发 socket 通知器才会把 backlog 里的连接搬进 pending 队列——本类被设计成可在**没有常驻事件循环**的同步 `waitForXxx` 风格下用，那种场景下新连接永远顶不掉旧连接、上层还在读已无数据的旧连接直到超时；修法是先 `waitForNewConnection(0)` 同步轮询一次。`start()` 原本不等首次连接尝试，调用方紧接着问 `state()` 读到 Offline；改成 `onStarted` 两条出口都释放信号量、`start()` 等它，语义是「第一次尝试做完了」而非「连上了」，所以 PLC 未上电时 `start` 仍返回 true（产线常态，不该让整个方案起不来）。调用方等待时限原与通道线程的请求时限一样长，导致调用方总是先超时走人、用户永远看到笼统的「请求超时」而非具体原因、`state()` 还停在 Connected；给调用方多 250 ms 让通道线程的超时先到。
+  **④ 四种协议，报文逐字节对照手册**。Modbus TCP：MBAP 长度字段计「单元号+PDU」，总长 **6+len 不是 7+len**（这处差一在写用例时先错了一次，已留注释钉住）；异常文案带原始功能码与异常码；读应答字节数与请求字数不符一律拒（不校验的话上层拿短一截的数组继续算，错得毫无痕迹）。MC 3E：副头之后**一律小端**（刚写完全大端的 Modbus 接着写它最容易顺手写错，按大端解会把 0x1234 读成 0x3412）；请求数据长算「它之后」的字节数；ZR 是两个字母，只看首字符的实现会认成 Z；结束代码文案还原成人读顺序（线上 59 C0 → 0xC059）。PC-Link：应答数值是**十进制定宽五位**，当十六进制解会把 00123 读成 291；另有一条专照 `toUInt` 的基数——写成 `toUInt(&bOk, 0)` 会让 "0017" 按八进制解成 15，而定宽前补零是常态，这类错会静默发生在每个小于 10000 的读数上（用例取了八进制里根本不存在的 00008）。ASCII 模板：**有意不支持字读写**（模板描述的是报文形状不是寄存器语义），校验只算载荷不含起止符，CRC16 固定四位补零（不补零在 CRC<0x1000 时短一位、对方按定长切字段就整条错位）。
+  **⑤ 校验算法的期望值由一份独立 Python 参考实现算出**，不从本实现反推——反推等于让被测代码给自己出题，有系统性偏差也照不出来。写用例时把两个零字节的 CRC 记成 0x0140，独立核算出 0xB001，是用例错实现对。
+  **⑥ `FakePlc` 夹具**自己维护一片寄存器，判据是「写进去再读回来、并从 PLC **那一侧** peek 核对」，不是回声——回声式假设备会让编码与解码一起错却照样对上。四种故障注入各一条用例：半包、粘包（第二次故意问不同字数，照住余量不污染）、静默（除超时还断言 `requestCount==1`，钉住绝不重发）、异常码（断言链路**仍是 Connected**，异常应答是正常收到的一帧不是链路故障）。夹具与生产侧共用 `ModbusTcp::buildMbap/parseMbap`——各写一份的话一起写错也照样互通。
+  **⑦ 两处对计划的偏离**：回环轮数取一万而非十万（单条往返约 0.1 ms，十万条在 Debug 版约 100 s，放进每次全量跑代价过高；判据不打折，仍逐条比对写入值与读回值；十万条移到 P6 的一次性延迟基准）；`Qt6::Network` 的 `find_package` 放在 `src/04通信/CMakeLists.txt` 而非根脚本（根脚本那一行正被界面线改着，挤进同一个 hunk 就无法按 hunk 提交；手法同 `src/tests` 对 `Qt6::Test`）。
+  **⑧ 两个踩到的坑**：`find_package` 建的**导入目标是目录作用域**的，不随 `target_link_libraries` 的 PUBLIC 传递——`src/tests` 里拷 DLL 用的裸生成表达式 `$<TARGET_FILE:Qt6::Network>` 因此求值失败，要在本目录再 `find_package` 一次。自愈用例原按 8 s 卡而**跑间不稳**（同样代码红一次绿一次），退避累进到第四次是 15 s，预算放宽到 25 s——不稳的用例比没有用例更糟，它会训练人把红灯当噪声。
+  闸门：全量 **434 passed / 0 failed**（12864 断言，本线开工基线 358），零警告，无头 `--solution recipes/default.json --frames 20 --fps 20` → `pass=20 result=ok`。
+- **关联功能**: M4 通信与输出（P1 传输与通道骨架、P2 协议层与假 PLC）
+
 ### 14:47 - HC1 修复波 + T5 压测基线结项
 - **修改文件**: `src/00工程底座/LatencyHistogram.h`, `src/tests/TestLatencyHistogram.cpp`, `recipes/bench_*.json`（四个）, `scripts/run_bench.ps1`, `docs/架构基线-HC1.md`, `docs/验收记录-HC1.md`
 - **修改类型**: 修复/新增
