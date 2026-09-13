@@ -34,3 +34,5 @@ add_subdirectory(25找顶点)
 add_subdirectory(26卡尺阵列)
 # 20260913 ZJH M6c：轮廓缺陷（A-17，实测轮廓与稳健拟合出的理想几何之差 → 缺口/毛刺段）
 add_subdirectory(27轮廓缺陷)
+# 20260913 ZJH M6c：差分比对（A-22，多张 OK 图训方差模型；判据来源是**样本**，要示教）
+add_subdirectory(29差分比对)

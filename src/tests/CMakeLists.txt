@@ -93,6 +93,10 @@ add_executable(quartz_tests
     # 同一个已知深度的缺口，稳健拟合量到真值、非稳健拟合被缺口拽偏而低报。只测"量到了 6.0"
     # 说明不了拟合是稳健的（非稳健在小缺口上也接近对），必须两者摆在一起比
     TestContourDefect.cpp
+    # 20260913 ZJH M6c：差分比对（A-22）。核心判据是**两条缺一不可**——训练后既要容忍正常波动
+    # （同分布的新 OK 图零差异）又要检出已知缺陷。只测后者的话，一个把所有波动都报出来的实现
+    # 也能通过。另有两条 ConfigError（没训练过、图幅不符）与对位的分辨力自证
+    TestVariationCompare.cpp
     TestGray.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp

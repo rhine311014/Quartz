@@ -1,0 +1,432 @@
+#include "VariationCompareTool.h"
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PathExpand.h"
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStringList>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <QMetaType>
+#include <QPointF>
+#include <cmath>
+#include <limits>
+
+namespace quartz::tools {
+
+QVector<abi::FieldDesc> VariationCompareTool::outputFields() const {
+    return {field("count", "差异个数", QMetaType::Int),
+            field("areaSum", "差异总面积", QMetaType::Double, "px2"),
+            field("areaMax", "最大差异面积", QMetaType::Double, "px2"),
+            field("row", "最大差异行", QMetaType::Double, "px"), field("col", "最大差异列", QMetaType::Double, "px"),
+            field("areaRatio", "差异占比", QMetaType::Double),
+            // 20260913 ZJH 模型是用几张图训的——现场判断「这个模型靠不靠谱」的第一手依据。
+            // 训练张数太少，方差估不准，要么满屏误报要么什么都检不出
+            field("trainCount", "训练张数", QMetaType::Int),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
+            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+
+void VariationCompareTool::resetModel() {
+    // 20260913 ZJH HVariationModel 是引用计数句柄，直接赋一个新的空句柄即可；
+    // 不调 ClearVariationModel——那是清内容不是释放，且对未 create 的句柄会抛异常
+    m_model = HalconCpp::HVariationModel();
+    m_bTraining = false;
+    m_bReady = false;
+    m_nTrainCount = 0;
+    m_nModelW = 0;
+    m_nModelH = 0;
+}
+
+bool VariationCompareTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    VariationCompareParams next;
+    if (!next.fromSet(params, pErr)) return false;
+    if (m_bParamsEverSet) {
+        // 20260913 ZJH 只**记下**有人点了按钮，模型操作一律留给 run()（理由见 .h 的类注释）。
+        // 用 ||= 而不是 =：两次 applyParams 之间没跑过 run 时，先前的请求不能被后一次冲掉
+        m_bPendingTrain  = m_bPendingTrain  || next.trainRequest() != m_nLastTrain;
+        m_bPendingFinish = m_bPendingFinish || next.finishRequest() != m_nLastFinish;
+        m_bPendingClear  = m_bPendingClear  || next.clearRequest() != m_nLastClear;
+        m_bPendingFolder = m_bPendingFolder || next.folderTrainRequest() != m_nLastFolder;
+    }
+    m_nLastTrain = next.trainRequest();
+    m_nLastFinish = next.finishRequest();
+    m_nLastClear = next.clearRequest();
+    m_nLastFolder = next.folderTrainRequest();
+    m_params = next;
+    m_bParamsEverSet = true;
+    return true;
+}
+
+namespace {
+// 20260913 ZJH 按 assetStem 的互斥，照形状匹配 U1-d 终审 C1 那一套：
+// 节点设置窗口点「训练」走**工位线程**，而本地执行器的工作线程此刻可能正好 instantiate + 装载
+// 同一个节点——两条线程、两个实例、同一组文件。不加锁会撞出「写了一半的 .vam 被读走」。
+// **按基名而不是全局一把锁**：不同节点/不同产品的模型文件互不相干，全局锁会让 A 工位的训练
+// 平白等 B 工位训完
+std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
+    static std::mutex s_mtxRegistry;
+    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
+    std::lock_guard<std::mutex> guard(s_mtxRegistry);
+    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
+    if (!p) p = std::make_shared<std::mutex>();
+    return p;
+}
+}   // namespace
+
+QString VariationCompareTool::assetStem() const {
+    const QString strBase = abi::resolveRecipePath(m_params.modelFile());
+    if (strBase.isEmpty()) return QString();
+    // 20260913 ZJH 分隔符 '/' 与反斜杠都要认：只找 '/' 会在反斜杠路径下把 nSlash 算小，
+    // 反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点（形状匹配在这里修过一次）
+    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    return nDot > nSlash ? strBase.left(nDot) : strBase;
+}
+
+bool VariationCompareTool::saveAssets(QString* pErr) const {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return true;   // 没给路径 = 只在内存里训练，不是错误
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strVam = strStem + QStringLiteral(".vam");
+    const QString strJson = strStem + QStringLiteral(".model.json");
+    const QString strTmpVam = strStem + QStringLiteral(".tmp.vam");
+    const QString strTmpJson = strStem + QStringLiteral(".tmp.model.json");
+    QDir().mkpath(QFileInfo(strVam).absolutePath());
+    // 20260913 ZJH 先写两份 .tmp 再整体改名提交：中途失败只会留下 .tmp，绝不会在盘上留下
+    // 「新模型 + 旧元数据」这种错配组合——那种组合读回来是一个**看着能用但训练张数是假的**模型
+    auto cleanupTmp = [&] { QFile::remove(strTmpVam); QFile::remove(strTmpJson); };
+    try {
+        m_model.WriteVariationModel(strTmpVam.toStdString().c_str());
+    } catch (HalconCpp::HException& e) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    QJsonObject meta;
+    meta.insert(QStringLiteral("trainCount"), m_nTrainCount);
+    meta.insert(QStringLiteral("width"), static_cast<double>(m_nModelW));
+    meta.insert(QStringLiteral("height"), static_cast<double>(m_nModelH));
+    meta.insert(QStringLiteral("absThreshold"), m_params.absThreshold());
+    meta.insert(QStringLiteral("varThreshold"), m_params.varThreshold());
+    meta.insert(QStringLiteral("alignByBase"), m_params.alignByBase());
+    meta.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
+    QFile fJson(strTmpJson);
+    if (!fJson.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        || fJson.write(QJsonDocument(meta).toJson(QJsonDocument::Indented)) < 0) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写元数据失败：%1").arg(strTmpJson);
+        return false;
+    }
+    fJson.close();
+    QFile::remove(strVam); QFile::remove(strJson);
+    if (!QFile::rename(strTmpVam, strVam) || !QFile::rename(strTmpJson, strJson)) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strVam);
+        return false;
+    }
+    return true;
+}
+
+bool VariationCompareTool::loadAssets(QString* pErr) {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return false;
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strVam = strStem + QStringLiteral(".vam");
+    const QString strJson = strStem + QStringLiteral(".model.json");
+    if (!QFile::exists(strVam)) {
+        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1（请先示教）").arg(strVam);
+        return false;
+    }
+    QFile fJson(strJson);
+    if (!fJson.open(QIODevice::ReadOnly)) {
+        if (pErr) *pErr = QStringLiteral("元数据不存在：%1（模型与它是一对，缺一不可）").arg(strJson);
+        return false;
+    }
+    const QJsonObject meta = QJsonDocument::fromJson(fJson.readAll()).object();
+    fJson.close();
+    const bool bSavedAlign = meta.value(QStringLiteral("alignByBase")).toBool();
+    // 20260913 ZJH 训练与比对必须在**同一个坐标系**里。落盘时开着摆正、现在关着（或反过来），
+    // 模型与被检图就对不上——而表现出来是「零件到处都不一样」，现场根本想不到是这个开关。
+    // 所以宁可拒绝装载，也不让它带着一个说不清的坐标系跑下去
+    if (bSavedAlign != m_params.alignByBase()) {
+        if (pErr) *pErr = QStringLiteral("模型是在「按基准摆正 = %1」下训练的，当前设置是 %2："
+                                         "训练与比对必须在同一个坐标系里，请改回来或重新示教")
+                              .arg(bSavedAlign ? QStringLiteral("开") : QStringLiteral("关"),
+                                   m_params.alignByBase() ? QStringLiteral("开") : QStringLiteral("关"));
+        return false;
+    }
+    try {
+        m_model.ReadVariationModel(strVam.toStdString().c_str());
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    m_nTrainCount = meta.value(QStringLiteral("trainCount")).toInt();
+    m_nModelW = static_cast<Hlong>(meta.value(QStringLiteral("width")).toDouble());
+    m_nModelH = static_cast<Hlong>(meta.value(QStringLiteral("height")).toDouble());
+    m_bModelAlignByBase = bSavedAlign;
+    m_bTraining = false;
+    m_bReady = true;
+    return true;
+}
+
+bool VariationCompareTool::trainFromFolder(QString* pErr) {
+    // 20260913 ZJH **先清空**当前累加的训练态。不允许两种来源混进同一个模型——
+    // 攒了一半又混一批，模型里到底有什么就说不清了，而这种模型出的误判在现场根本查不出原因。
+    // 这一条写在参数提示里，用例 ④ 专门照它
+    resetModel();
+    QDir dir(abi::resolveRecipePath(m_params.trainFolder()));
+    const QStringList lstFiles = dir.entryList(
+        QStringList{QStringLiteral("*.png"), QStringLiteral("*.bmp"), QStringLiteral("*.jpg"),
+                    QStringLiteral("*.jpeg"), QStringLiteral("*.tif"), QStringLiteral("*.tiff")},
+        QDir::Files, QDir::Name);
+    if (lstFiles.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("训练文件夹里没有图片：%1").arg(dir.absolutePath());
+        return false;
+    }
+    for (const QString& strName : lstFiles) {
+        const std::string strPath = dir.absoluteFilePath(strName).toStdString();
+        HalconCpp::HImage img;
+        img.ReadImage(strPath.c_str());
+        const Hlong nW = img.Width(), nH = img.Height();
+        if (!m_bTraining) {
+            m_model.CreateVariationModel(nW, nH, "byte", "standard");
+            m_nModelW = nW; m_nModelH = nH;
+            m_bTraining = true;
+        } else if (nW != m_nModelW || nH != m_nModelH) {
+            // 一张对不上就整体失败并说清是哪一张：训到一半的模型比没有模型更难查
+            const Hlong nExpW = m_nModelW, nExpH = m_nModelH;
+            resetModel();
+            if (pErr) *pErr = QStringLiteral("文件夹里的图尺寸不一致：%1 是 %2×%3，前面的是 %4×%5")
+                                  .arg(strName).arg(nW).arg(nH).arg(nExpW).arg(nExpH);
+            return false;
+        }
+        m_model.TrainVariationModel(img);
+        ++m_nTrainCount;
+    }
+    m_model.PrepareVariationModel(m_params.absThreshold(), m_params.varThreshold());
+    m_bModelAlignByBase = m_params.alignByBase();
+    m_bReady = true;
+    return true;
+}
+
+abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    // 在场性：每轮开头把全部输出写成「没量到」的样子，再让分支覆盖
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
+    for (const char* szKey : {"areaSum", "areaMax", "row", "col", "areaRatio"})
+        table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
+    if (!table.hasImage(m_params.imageFrom())) {
+        // 20260913 ZJH 缺图**先于**缺模型：没有图连「要不要比」都谈不上，而且这是接线错误不是配置错误
+        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        return abi::ToolStatus::BadInput;
+    }
+    try {
+        const HalconCpp::HImage imgRaw = table.image(m_params.imageFrom());
+        // 20260913 ZJH 对位：差分比对是**逐像素**比，来料偏一点就满屏差异。缺省按基准把图摆正到
+        // 参考系再比（与几何校正 align 模式同一套矩阵与像素口径——affine_trans_image 与
+        // transformBasePoint 同属像素口径，直接用矩阵的逆，不需要 ±0.5 换算）。
+        // **上游已经串了几何校正摆正时必须关掉它**，否则会校正两次——那是本节点最容易配错的地方，
+        // 而且配错的表现（整幅偏移导致的假差异）看上去很像「零件真的不一样」。
+        // 训练与比对必须用同一个设置，否则模型与被检图不在同一个坐标系里
+        HalconCpp::HImage img = imgRaw;
+        if (m_params.alignByBase()) {
+            const HalconCpp::HHomMat2D hoInv = ctx.hoBase.HomMat2dInvert();
+            img = imgRaw.AffineTransImage(hoInv, HalconCpp::HString("bilinear"), HalconCpp::HString("false"));
+            // 20260913 ZJH **摆正必然在图边空出一条带**（转过去/挪过去之后原来没有像素的地方），
+            // affine_trans_image 把它填成 0，而模型在那里是正常的背景灰度——不处理的话
+            // 每一帧都会沿图边报出一圈假差异，而且**来料偏得越多带越宽**，现场只会看到
+            // 「一动就满屏 NG」。写这条用例时才想到这一层。
+            // 做法：把原图矩形过同一个矩阵得到**有效区**，与图幅求交后 reduce_domain——
+            // 空出来的那条带就不参与比对了。affine_trans_region 与 affine_trans_image
+            // 同属像素口径，两者的边界能对上，不需要 ±0.5 换算
+            HalconCpp::HRegion hoFull;
+            hoFull.GenRectangle1(0.0, 0.0, static_cast<double>(imgRaw.Height() - 1),
+                                 static_cast<double>(imgRaw.Width() - 1));
+            const HalconCpp::HRegion hoValid = hoFull.AffineTransRegion(hoInv, HalconCpp::HString("nearest_neighbor"));
+            img = img.ReduceDomain(hoValid.Intersection(hoFull));
+        }
+        // 20260913 ZJH 用 **imgRaw** 的图幅比对模型尺寸，不用 img 的：reduce_domain 之后
+        // Width()/Height() 仍是整幅（域变了、图幅没变），但写清楚更不容易被后来的人改错
+        const Hlong nImgW = imgRaw.Width(), nImgH = imgRaw.Height();
+
+        // ---- 训练态迁移。顺序有意义：清空 → 文件夹训练 → 逐帧累加 → 完成 ----
+        if (m_bPendingClear) { m_bPendingClear = false; resetModel(); }
+        if (m_bPendingFolder) {
+            m_bPendingFolder = false;
+            if (!trainFromFolder(&ctx.strError) || !saveAssets(&ctx.strError)) {
+                table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
+                return abi::ToolStatus::ConfigError;
+            }
+        }
+        if (m_bPendingTrain) {
+            m_bPendingTrain = false;
+            if (!m_bTraining) {
+                // 20260913 ZJH 模型与图幅**死绑**：用第一帧的尺寸 create。
+                // create_variation_model(Width, Height, Type, Mode) —— 宽在前
+                m_model.CreateVariationModel(nImgW, nImgH, "byte", "standard");
+                m_nModelW = nImgW; m_nModelH = nImgH;
+                m_bTraining = true; m_bReady = false; m_nTrainCount = 0;
+            }
+            if (nImgW != m_nModelW || nImgH != m_nModelH) {
+                ctx.strError = QStringLiteral("训练中途图幅变了（模型 %1×%2，本帧 %3×%4）：请先清空再重训")
+                                   .arg(m_nModelW).arg(m_nModelH).arg(nImgW).arg(nImgH);
+                return abi::ToolStatus::ConfigError;
+            }
+            m_model.TrainVariationModel(img);
+            ++m_nTrainCount;
+            table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
+        }
+        if (m_bPendingFinish) {
+            m_bPendingFinish = false;
+            if (m_nTrainCount == 0) {
+                ctx.strError = QStringLiteral("还没有训练过任何一帧，无法完成训练：请先送 OK 件点「训练」");
+                return abi::ToolStatus::ConfigError;
+            }
+            m_model.PrepareVariationModel(m_params.absThreshold(), m_params.varThreshold());
+            m_bModelAlignByBase = m_params.alignByBase();
+            m_bReady = true;
+            if (!saveAssets(&ctx.strError)) {
+                table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
+                return abi::ToolStatus::ConfigError;
+            }
+        }
+        // 20260913 ZJH 没有内存里的模型、又给了模型文件 ⇒ 试着装载。**只试一次**：
+        // 失败了每帧重试既慢又刷屏，基名变了才重试（配方换型时正好会变）
+        if (!m_bReady && !m_bTraining && !m_params.modelFile().isEmpty() && m_strLoadedFrom != assetStem()) {
+            m_strLoadedFrom = assetStem();
+            m_strLoadError.clear();
+            if (!loadAssets(&m_strLoadError)) m_bReady = false;
+        }
+        table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
+
+        // ---- 两条「宁可报错不要装作能算」（口径沿用像素转物理：没有标定就报错，绝不退化）----
+        if (!m_bReady) {
+            ctx.strError = m_bTraining
+                               ? QStringLiteral("正在示教（已训 %1 帧）：请点「完成训练」").arg(m_nTrainCount)
+                           : !m_strLoadError.isEmpty()
+                               ? m_strLoadError
+                               : QStringLiteral("尚未示教：请先送 OK 件点「训练」，或填训练文件夹");
+            return abi::ToolStatus::ConfigError;
+        }
+        if (nImgW != m_nModelW || nImgH != m_nModelH) {
+            ctx.strError = QStringLiteral("图幅与模型不符（模型 %1×%2，本帧 %3×%4）：差分模型与图幅死绑，"
+                                          "换相机或加裁剪后必须重训——**不做自动缩放**，"
+                                          "缩放后的比对结果量纲对、数值全错，比直接报错危险得多")
+                               .arg(m_nModelW).arg(m_nModelH).arg(nImgW).arg(nImgH);
+            return abi::ToolStatus::ConfigError;
+        }
+
+        const HalconCpp::HRegion hoRaw = m_model.CompareVariationModel(img);
+        // ---- 收口：清噪 → 连通域 → 面积筛 → 统计。顺序有意义——开运算必须在 connection 之前，
+        // 先删碎点再数个数，才不会把噪点数进来（与斑点同一条约定）。
+        // **不与斑点共用一份收口代码**：斑点的检查项名与顺序和这里不同，共用会互相拖累 ----
+        HalconCpp::HRegion hoDefects = hoRaw;
+        if (m_params.openRadius() > 0.0) hoDefects = hoDefects.OpeningCircle(m_params.openRadius());
+        hoDefects = hoDefects.Connection().SelectShape("area", "and", m_params.areaMin(), m_params.areaMax());
+        HalconCpp::HTuple htRow, htCol;
+        const HalconCpp::HTuple htArea = hoDefects.AreaCenter(&htRow, &htCol);
+        const Hlong nN = htArea.Length();
+        const int nCount = static_cast<int>(nN);
+        double dAreaSum = 0.0, dAreaMax = dNaN, dRowMax = dNaN, dColMax = dNaN;
+        if (nN > 0) {
+            Hlong nMax = 0;
+            for (Hlong i = 0; i < nN; ++i) {
+                dAreaSum += htArea[i].D();
+                if (htArea[i].D() > htArea[nMax].D()) nMax = i;
+            }
+            dAreaMax = htArea[nMax].D();
+            dRowMax = htRow[nMax].D();
+            dColMax = htCol[nMax].D();
+        }
+        // 比的是整幅图（本节点不带 ROI），占比的分母就是图幅面积
+        const double dAreaRatio = dAreaSum / (static_cast<double>(nImgW) * static_cast<double>(nImgH));
+
+        // 20260913 ZJH **NaN 语义与量测类算子相反**：dAreaMax 是 NaN 表示「一个差异都没有」
+        //（最好的结果），不是「量不出来」——挂了上限也判**合格**。别顺手统一成「NaN 判 NG」
+        auto le = [](double dValue, double dLimit) {
+            return std::isnan(dValue) || dLimit >= 1e9 || dValue <= dLimit;
+        };
+        const bool bCountOk = le(static_cast<double>(nCount), m_params.countMax());
+        const bool bAreaMaxOk = le(dAreaMax, m_params.areaMaxLimit());
+        const bool bAreaSumOk = le(dAreaSum, m_params.areaSumMax());
+        const bool bRatioOk = le(dAreaRatio, m_params.areaRatioMax());
+        const bool bOk = bCountOk && bAreaMaxOk && bAreaSumOk && bRatioOk;
+
+        QVector<abi::OverlayItem> ov;
+        {
+            const HalconCpp::HRegion hoEach = hoDefects.Connection();
+            const Hlong nAll = hoEach.CountObj();
+            const Hlong nDraw = (m_params.maxOverlay() > 0 && nAll > m_params.maxOverlay())
+                                    ? m_params.maxOverlay() : nAll;
+            for (Hlong i = 1; i <= nDraw; ++i) {
+                HalconCpp::HTuple htCRow, htCCol;
+                // 20260913 ZJH get_region_contour 返回的是**整数**元组（与 get_contour_xld 的 real 不同，
+                // A3-T3 踩过一次）。逐元素 .D() 对整数元素同样安全，不要图快改用 DArr()
+                hoEach.SelectObj(i).GetRegionContour(&htCRow, &htCCol);
+                if (htCRow.Length() < 2) continue;
+                abi::OverlayItem it;
+                it.kind = abi::OverlayKind::Polyline;
+                it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+                it.pts.reserve(static_cast<int>(htCRow.Length()));
+                for (Hlong k = 0; k < htCRow.Length(); ++k)
+                    it.pts.push_back(QPointF(htCCol[k].D(), htCRow[k].D()));
+                ov.push_back(it);
+            }
+        }
+
+        table.setScalar(ctx.strNode, QStringLiteral("count"), {nCount});
+        table.setScalar(ctx.strNode, QStringLiteral("areaSum"), {dAreaSum});
+        table.setScalar(ctx.strNode, QStringLiteral("areaMax"), {dAreaMax});
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {dRowMax});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {dColMax});
+        table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dAreaRatio});
+
+        QVector<abi::CheckItem> items;
+        auto addItem = [&](const QString& strName, const char* szField, double dValue,
+                           double dMax, const char* szUnit, bool bItemOk) {
+            abi::CheckItem it;
+            it.strName = strName;
+            it.strSource = abi::ResultTable::keyOf(ctx.strNode, QLatin1String(szField));
+            it.dValue = dValue; it.dMin = -1e9; it.dMax = dMax;
+            it.strUnit = QLatin1String(szUnit); it.bOk = bItemOk;
+            items.push_back(it);
+        };
+        addItem(QStringLiteral("缺陷个数"), "count", static_cast<double>(nCount), m_params.countMax(), "个", bCountOk);
+        addItem(QStringLiteral("最大面积"), "areaMax", dAreaMax, m_params.areaMaxLimit(), "px2", bAreaMaxOk);
+        addItem(QStringLiteral("总面积"), "areaSum", dAreaSum, m_params.areaSumMax(), "px2", bAreaSumOk);
+        addItem(QStringLiteral("面积占比"), "areaRatio", dAreaRatio, m_params.areaRatioMax(), "", bRatioOk);
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+        if (!bOk) {
+            ctx.strError = QStringLiteral("与标准件有差异：%1 处，总面积 %2、最大 %3")
+                               .arg(nCount).arg(dAreaSum, 0, 'f', 0).arg(dAreaMax, 0, 'f', 0);
+        }
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        // 模型状态不明就作废，下一轮从头示教——半个模型比没有模型危险
+        resetModel();
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+
+}   // namespace quartz::tools
