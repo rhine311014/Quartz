@@ -65,7 +65,18 @@ GUI 日志里有 45 条 `[WARN]`，全部是 `SimCamera` 跳过尺寸不符的 H
 
 ## 3. 未完成的工作（重要！）
 
-- [ ] **未推送**。本轮已按用户指令合并回本地 `main`，但**没有 push 到 origin**。
+- [ ] **`main` 的快进还差最后一步，需要在主检出里做**。本分支已把 `main` 并进来
+      （合并提交 `aff1654`），合并后的树四道闸门全绿：全量重建 0 warning、
+      **601 passed / 0 failed**（15950 断言）、无头 `pass=20 result=ok`、GUI `ExitCode=0` / `[ERROR]` 0 条。
+      `main` 现在是本分支的**严格祖先**（领先 20 个提交），快进本身零风险。
+      但 `git push . HEAD:main`（配 `receive.denyCurrentBranch=updateInstead`）被 git **安全拒绝**了：
+      主检出里有**别的会话未提交的改动**。这是 `updateInstead` 该有的行为——
+      要么整体成功要么什么都不做，没有造成任何损坏。
+      **在主检出里跑这一条即可**（先把那边的在制品处理掉）：
+      `git merge --ff-only worktree-m6c-defect-stain-compare`
+      **不要**用 `git update-ref` 硬改 ref：那会让主检出的 HEAD 与工作树对不上，
+      别的会话一旦 `git add -A` 就会把本轮的工作提交成「删除」。
+- [ ] **未推送到 origin**。
 - [ ] **现场需要做的第一件事与算法无关**：**把曝光降下来**（让 P99 落到 200–230，别碰 252）。
       那 99 张图的问题在曝光那一刻就产生了，任何后处理都救不回削掉的信息。相机参数不归算法线，
       建议交给驱动与通讯线 / 现场。
