@@ -53,6 +53,16 @@ public:
     // 其余模式（连续、硬触发、通信）由它们自己的源驱动，这里明确报错而不是假装成功
     bool        trigger(const QString& strStation, QString* pErr);
 
+    // 20260913 ZJH 在线改参。返回值区分三种情况，因为上位机对它们的处置完全不同：
+    //   kOk        改成了（可能带钳制修正，见 pCorrections）
+    //   kNotFound  工位/节点/参数键**不存在**——是上位机写错了名字，重试没用
+    //   kFailed    存在但值不合法（枚举值不在表内之类），原因在 pErr 里
+    enum class ParamRc { Ok, NotFound, Failed };
+    ParamRc paramGet(const QString& strStation, const QString& strNode, const QString& strKey,
+                     QString* pOut, QString* pErr);
+    ParamRc paramSet(const QString& strStation, const QString& strNode, const QString& strKey,
+                     const QString& strValue, QString* pErr);
+
     // 20260913 ZJH 结果队列。poll / item / release **有意不经 invokeSync**——
     // 队列自己是线程安全的，而 poll 要按调用方给的超时阻塞，
     // 拿 BlockingQueuedConnection 去阻塞 Qt 线程会把整个内核卡住那么久

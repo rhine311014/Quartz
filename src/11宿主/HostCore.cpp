@@ -9,6 +9,7 @@
 #include "Logger.h"
 #include "Paths.h"
 #include "PluginHost.h"
+#include "Flow.h"
 #include "FrameQueue.h"
 #include "SimCamera.h"
 #include "Solution.h"
@@ -98,6 +99,8 @@ struct HostCore::Impl {
     bool openRecipeOnThread(const QString& strPath, QString* pErr);
     bool startAllOnThread(QString* pErr);
     bool triggerOnThread(const QString& strStation, QString* pErr);
+    // 20260913 ZJH 定位一个节点。找不到时 pErr 说清是工位不存在还是节点不存在，并列出可选项
+    FlowNode* findNodeOnThread(const QString& strStation, const QString& strNode, QString* pErr);
 };
 
 void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
@@ -454,5 +457,115 @@ bool HostCore::pollResult(HostResultQueue::Entry* pOut, int nTimeoutMs) {
         }
         if (m_pImpl->queue.popFront(pOut)) return true;
     }
+}
+
+FlowNode* HostCore::Impl::findNodeOnThread(const QString& strStation, const QString& strNode,
+                                           QString* pErr) {
+    if (!pSolution) {
+        *pErr = QStringLiteral("尚未打开方案");
+        return nullptr;
+    }
+    StationDef* pStation = pSolution->station(strStation);
+    if (!pStation) {
+        QStringList names;
+        for (const StationDef& def : pSolution->stations) names << def.strName;
+        *pErr = QStringLiteral("没有工位「%1」；可用工位：%2")
+                    .arg(strStation, names.join(QStringLiteral("、")));
+        return nullptr;
+    }
+    for (FlowNode& node : pStation->flow.nodes) {
+        if (node.strName == strNode) return &node;
+    }
+    QStringList names;
+    for (const FlowNode& node : pStation->flow.nodes) names << node.strName;
+    // 20260913 ZJH 把可选项列出来。只说「没有这个节点」的话，现场分不清是名字打错了
+    // 还是这一版方案里本来就没有它
+    *pErr = QStringLiteral("工位「%1」里没有节点「%2」；可用节点：%3")
+                .arg(strStation, strNode, names.join(QStringLiteral("、")));
+    return nullptr;
+}
+
+HostCore::ParamRc HostCore::paramGet(const QString& strStation, const QString& strNode,
+                                     const QString& strKey, QString* pOut, QString* pErr) {
+    ParamRc rc = ParamRc::Failed;
+    QString strErr;
+    QString strVal;
+    if (!invokeSync([&] {
+            FlowNode* pNode = m_pImpl->findNodeOnThread(strStation, strNode, &strErr);
+            if (!pNode) { rc = ParamRc::NotFound; return; }
+            if (!pNode->params.contains(strKey)) {
+                // 20260913 ZJH 键不在参数集里时再问一次规格表：方案 JSON 常常只写了改过的那几个键，
+                // 没写的那些用的是规格缺省值，此时「取得到」才是对的行为
+                const auto specs = m_pImpl->pRegistry
+                                       ? m_pImpl->pRegistry->paramSpecs(pNode->strType)
+                                       : QVector<abi::ParamSpec>{};
+                for (const abi::ParamSpec& sp : specs) {
+                    if (sp.strKey == strKey) {
+                        strVal = sp.varDefault.toString();
+                        rc     = ParamRc::Ok;
+                        return;
+                    }
+                }
+                QStringList keys;
+                for (const abi::ParamSpec& sp : specs) keys << sp.strKey;
+                strErr = QStringLiteral("节点「%1」（类型 %2）没有参数「%3」；可用参数：%4")
+                             .arg(strNode, pNode->strType, strKey, keys.join(QStringLiteral("、")));
+                rc     = ParamRc::NotFound;
+                return;
+            }
+            strVal = pNode->params.value(strKey).toString();
+            rc     = ParamRc::Ok;
+        })) {
+        if (pErr) *pErr = QStringLiteral("宿主未启动");
+        return ParamRc::Failed;
+    }
+    if (rc == ParamRc::Ok && pOut) *pOut = strVal;
+    if (rc != ParamRc::Ok && pErr) *pErr = strErr;
+    return rc;
+}
+
+HostCore::ParamRc HostCore::paramSet(const QString& strStation, const QString& strNode,
+                                     const QString& strKey, const QString& strValue,
+                                     QString* pErr) {
+    ParamRc rc = ParamRc::Failed;
+    QString strErr;
+    if (!invokeSync([&] {
+            FlowNode* pNode = m_pImpl->findNodeOnThread(strStation, strNode, &strErr);
+            if (!pNode) { rc = ParamRc::NotFound; return; }
+            // 20260913 ZJH 键必须在**规格表**里。不查这一步的话，写错的键会被当成新参数存进去，
+            // 算子根本不读它，而上位机看到的是「设置成功了但没生效」——最难查的那种
+            const auto specs = m_pImpl->pRegistry ? m_pImpl->pRegistry->paramSpecs(pNode->strType)
+                                                  : QVector<abi::ParamSpec>{};
+            bool bKnown = false;
+            for (const abi::ParamSpec& sp : specs) {
+                if (sp.strKey == strKey) { bKnown = true; break; }
+            }
+            if (!bKnown) {
+                QStringList keys;
+                for (const abi::ParamSpec& sp : specs) keys << sp.strKey;
+                strErr = QStringLiteral("节点「%1」（类型 %2）没有参数「%3」；可用参数：%4")
+                             .arg(strNode, pNode->strType, strKey, keys.join(QStringLiteral("、")));
+                rc     = ParamRc::NotFound;
+                return;
+            }
+            // 20260913 ZJH 值一律以**字符串**交给内核，由 ParamSet::validate 按 ParamSpec 的类型
+            // 转换与钳制。**绝不在这里自己按类型分支去转**——那等于把内核的校验逻辑抄一遍，
+            // 两份迟早不一致，而不一致的表现是「界面改得动、接口改不动」这类灵异现象
+            QStringList corrections;
+            if (!m_pImpl->pSolution->setParam(strStation, strNode, strKey, QVariant(strValue),
+                                              *m_pImpl->pRegistry, &strErr, &corrections)) {
+                rc = ParamRc::Failed;
+                return;
+            }
+            if (!corrections.isEmpty()) {
+                QZ_LOGI("Host", QStringLiteral("改参被修正：%1").arg(corrections.join(QStringLiteral("; "))));
+            }
+            rc = ParamRc::Ok;
+        })) {
+        if (pErr) *pErr = QStringLiteral("宿主未启动");
+        return ParamRc::Failed;
+    }
+    if (rc != ParamRc::Ok && pErr) *pErr = strErr;
+    return rc;
 }
 }   // namespace quartz::host

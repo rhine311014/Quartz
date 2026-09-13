@@ -1,5 +1,5 @@
 // 20260913 ZJH quartz_host_probe：宿主接口的 C++ 示例，同时是自动化用例的载体。
-// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release]
+// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad]
 // 每个动作打一行 KEY=VALUE 到 stdout，供 TestHostApi.cpp 断言。
 //
 // **本程序有意不创建任何 Qt 对象、不 include 任何 Qt 头**——它模拟的是真实上位机：
@@ -109,7 +109,7 @@ void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool b
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release]\n");
+        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad]\n");
         return 2;
     }
 
@@ -119,6 +119,8 @@ int main(int argc, char** argv) {
     bool bImageRaw       = false;
     bool bImageDisplay   = false;
     bool bUseAfterRelease = false;
+    bool bParamFlip      = false;
+    bool bParamBad       = false;
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--trigger") == 0 && i + 1 < argc) nTrigger = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--flood") == 0 && i + 1 < argc) nFlood = std::atoi(argv[++i]);
@@ -132,6 +134,8 @@ int main(int argc, char** argv) {
             bImageDisplay    = bBoth || (std::strcmp(argv[i], "display") == 0);
         }
         else if (std::strcmp(argv[i], "--use-after-release") == 0) bUseAfterRelease = true;
+        else if (std::strcmp(argv[i], "--param-flip") == 0) bParamFlip = true;
+        else if (std::strcmp(argv[i], "--param-bad") == 0) bParamBad = true;
     }
 
     // 20260913 ZJH 错误缓冲给 1 KB。接口保证「宁可截断也写进去」，且不会从汉字中间劈开
@@ -192,7 +196,55 @@ int main(int argc, char** argv) {
         printResultAndRelease(h, r, bImageRaw, bImageDisplay, bUseAfterRelease);
     }
 
-    // 20260913 ZJH ⑤ 灌满队列，验「满了丢最旧」。这一段是用例专用，不是给客户看的用法。
+    // 20260913 ZJH ⑤ 在线改参：不停机改一个判定上限，下一轮就生效。
+    // 这是换型之外最常用的动作——产线上调公差不该要求停线
+    if (bParamFlip) {
+        QzResult r;
+        // 先跑一轮，看当前判定
+        if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) == QZ_OK
+            && qz_poll_result(h, &r, 5000) == 1) {
+            std::printf("OK_BEFORE=%d\n", r.ok);
+            qz_release_result(h, r.run_id);
+        }
+
+        // 20260913 ZJH 先读回来看看当前值，再改。读回来这一步是示例的一部分——
+        // 上位机的参数界面开机时要用它填初值
+        std::printf("PARAM_BEFORE=%s\n", [&] {
+            char buf[128] = {0};
+            const int n = qz_param_get(h, strStation.c_str(), "浓淡", "valueMax", buf,
+                                       static_cast<int>(sizeof(buf)));
+            return n > 0 ? std::string(buf) : std::string("<fail>");
+        }().c_str());
+
+        // 20260913 ZJH 把上限压到量到的均值以下，这一件本来合格的就该变成不合格
+        const int nSet = qz_param_set(h, strStation.c_str(), "浓淡", "valueMax", "10", err,
+                                      sizeof(err));
+        std::printf("PARAM_SET=%d\n", nSet);
+
+        if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) == QZ_OK
+            && qz_poll_result(h, &r, 5000) == 1) {
+            std::printf("OK_AFTER=%d\n", r.ok);
+            qz_release_result(h, r.run_id);
+        }
+    }
+
+    // 20260913 ZJH ⑥ 名字写错时必须报「找不到」，而不是悄悄存下一个算子不读的键——
+    // 那种「设置成功了但没生效」是最难查的一类
+    if (bParamBad) {
+        char buf[64] = {0};
+        std::printf("PARAM_BAD_NODE=%d\n",
+                    qz_param_set(h, strStation.c_str(), "不存在的节点", "valueMax", "10", err,
+                                 sizeof(err)));
+        std::printf("PARAM_BAD_KEY=%d\n",
+                    qz_param_set(h, strStation.c_str(), "浓淡", "不存在的键", "10", err, sizeof(err)));
+        std::printf("PARAM_BAD_STATION=%d\n",
+                    qz_param_set(h, "不存在的工位", "浓淡", "valueMax", "10", err, sizeof(err)));
+        std::printf("PARAM_GET_BAD_KEY=%d\n",
+                    qz_param_get(h, strStation.c_str(), "浓淡", "不存在的键", buf,
+                                 static_cast<int>(sizeof(buf))));
+    }
+
+    // 20260913 ZJH ⑦ 灌满队列，验「满了丢最旧」。这一段是用例专用，不是给客户看的用法。
     // 触发之间要隔一下：不隔的话上游的工位帧队列（同样是定长丢最旧）会先丢帧，
     // 那样丢掉的就不是「结果队列挤掉的」，用例照的东西就变了
     if (nFlood > 0) {
@@ -235,11 +287,11 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 20260913 ZJH ⑥ 停。stop 之后还能再 start，不必重建实例
+    // 20260913 ZJH ⑧ 停。stop 之后还能再 start，不必重建实例
     qz_stop(h);
     std::printf("STOP=ok RUNNING=%d\n", qz_running(h));
 
-    // 20260913 ZJH ⑦ 销毁。这一步**同步等** Qt 线程退出才返回；
+    // 20260913 ZJH ⑨ 销毁。这一步**同步等** Qt 线程退出才返回；
     // 上位机若在此之前就卸载 DLL，线程还在跑，必崩
     qz_destroy(h);
     std::printf("DESTROY=ok\n");

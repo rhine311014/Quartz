@@ -861,7 +861,7 @@ git commit -m "feat(host): 烧好叠加的显示图，按需生成并缓存"
 **Interfaces:**
 - Consumes: `quartz::vision::Solution::setParam(station, node, key, QVariant, registry, pErr, pCorrections)`
 
-- [ ] **Step 1：写失败用例**
+- [x] **Step 1：写失败用例**
 
 ```cpp
 TEST_CASE("宿主接口：改判定上下限后，下一轮结果的 ok 随之变化") {
@@ -893,7 +893,7 @@ TEST_CASE("宿主接口：改不存在的节点或参数键返回 NOT_FOUND") {
 
 `writeJudgeRecipe` 造一个模板节点加一个判定节点的方案，判定的某条规则限值使得初始为 ok。**写它之前先 Read `src/06检测工具/06判定/JudgeParams.h`** 确认四槽规则的键名（`rule1Left` / `rule1Min` 之类），不要凭记忆写。
 
-- [ ] **Step 2：确认失败** → **Step 3：实现两个函数** → **Step 4：探针加两个动作** → **Step 5：确认通过** → **Step 6：提交**
+- [x] **Step 2：确认失败** → **Step 3：实现两个函数** → **Step 4：探针加两个动作** → **Step 5：确认通过** → **Step 6：提交**
 
 值从字符串转 `QVariant`：直接 `QVariant(QString)` 交给 `setParam`，内核的 `ParamSet::validate` 会按 `ParamSpec` 的类型转换与钳制。**不要自己按类型分支去转**——那等于把内核的校验逻辑抄一遍，两份迟早不一致。
 

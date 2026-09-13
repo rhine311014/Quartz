@@ -377,6 +377,41 @@ QZ_API void qz_release_result(QzInstance* h, long long run_id) {
     } catch (...) { /* 释放路径不抛 */ }
 }
 
+QZ_API int qz_param_get(QzInstance* h, const char* station, const char* node, const char* key,
+                        char* buf, int cap) {
+    try {
+        if (!h || !station || !node || !key) return QZ_ERR_ARG;
+        QString strVal, strErr;
+        const auto rc = h->core.paramGet(QString::fromUtf8(station), QString::fromUtf8(node),
+                                         QString::fromUtf8(key), &strVal, &strErr);
+        if (rc == quartz::host::HostCore::ParamRc::NotFound) return QZ_ERR_NOT_FOUND;
+        if (rc != quartz::host::HostCore::ParamRc::Ok) return QZ_ERR_FAILED;
+        return writeUtf8(strVal.toUtf8(), buf, cap);
+    } catch (...) { return QZ_ERR_INTERNAL; }
+}
+
+QZ_API int qz_param_set(QzInstance* h, const char* station, const char* node, const char* key,
+                        const char* value_utf8, char* err, int errcap) {
+    try {
+        if (!h || !station || !node || !key || !value_utf8) {
+            writeErr(err, errcap, QStringLiteral("参数为空"));
+            return QZ_ERR_ARG;
+        }
+        QString    strErr;
+        const auto rc = h->core.paramSet(QString::fromUtf8(station), QString::fromUtf8(node),
+                                         QString::fromUtf8(key), QString::fromUtf8(value_utf8),
+                                         &strErr);
+        if (rc == quartz::host::HostCore::ParamRc::Ok) return QZ_OK;
+        writeErr(err, errcap, strErr);
+        // 20260913 ZJH 「名字不存在」与「值不合法」必须分开报：前者重试没用（是上位机写错了），
+        // 后者换个值就能过。混成一个码会让现场把两件事一起试一遍
+        return rc == quartz::host::HostCore::ParamRc::NotFound ? QZ_ERR_NOT_FOUND : QZ_ERR_FAILED;
+    } catch (...) {
+        writeErr(err, errcap, QStringLiteral("内部异常"));
+        return QZ_ERR_INTERNAL;
+    }
+}
+
 QZ_API void qz_destroy(QzInstance* h) {
     try {
         if (!h) return;

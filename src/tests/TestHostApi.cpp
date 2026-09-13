@@ -382,3 +382,39 @@ TEST_CASE("宿主接口：同一条结果，原图与显示图的字节数按通
     CHECK(r.strOut.contains(QStringLiteral("IMAGE_DISPLAY_COPIED=9216 sum=")
                             + QString::number(expectedGradientSum() * 3)));
 }
+TEST_CASE("宿主接口：在线改判定上限后，下一轮结果的判定随之翻转") {
+    // 20260913 ZJH 走的是完整的 setParam 热更新链（校验 → 回显修正 → 转给工位实例 → 下一轮生效），
+    // 不是只把值存起来。断言**判定真的翻了**，而不是「set 返回了 0」——
+    // 后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--param-flip")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    // 20260913 ZJH 浓淡节点上限缺省是 1e9（不限），所以先是合格
+    CHECK(r.strOut.contains(QStringLiteral("OK_BEFORE=1")));
+    CHECK(r.strOut.contains(QStringLiteral("PARAM_SET=0")));   // QZ_OK
+    // 20260913 ZJH 上限压到 10（灰度均值约 49），同一台相机同样的图，判定必须变成不合格
+    CHECK(r.strOut.contains(QStringLiteral("OK_AFTER=0")));
+    // 20260913 ZJH 改之前读得回当前值——上位机的参数界面开机时要用它填初值
+    CHECK_FALSE(r.strOut.contains(QStringLiteral("PARAM_BEFORE=<fail>")));
+}
+
+TEST_CASE("宿主接口：改不存在的工位、节点或参数键一律报找不到") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--param-bad")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    // 20260913 ZJH 三种写错名字的方式都必须是 QZ_ERR_NOT_FOUND（-4），不能是「成功」。
+    // 键名写错却返回成功，会把一个算子根本不读的键存进方案——
+    // 上位机看到的是「设置成功了但没生效」，是最难查的一类
+    CHECK(r.strOut.contains(QStringLiteral("PARAM_BAD_NODE=-4")));
+    CHECK(r.strOut.contains(QStringLiteral("PARAM_BAD_KEY=-4")));
+    CHECK(r.strOut.contains(QStringLiteral("PARAM_BAD_STATION=-4")));
+    CHECK(r.strOut.contains(QStringLiteral("PARAM_GET_BAD_KEY=-4")));
+}
