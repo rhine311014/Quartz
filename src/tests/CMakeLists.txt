@@ -81,6 +81,13 @@ add_executable(quartz_tests
     TestSubpixelAccuracy.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
+    # 20260913 ZJH M6b：找椭圆/找矩形/找顶点（A-11）。三条核心判据各自照住一个设计选择——
+    # 椭圆的圆度比（平均直径分不开的两个零件，只有它判得出 5% 椭圆度）、
+    # 矩形的整体拟合（缺一个角边长几乎不动）、顶点的有向夹角（120° 与 60° 必须分得开，
+    # 按无向直线夹角算会把它们折成同一个数）
+    TestFindEllipse.cpp
+    TestFindRect.cpp
+    TestFindCorner.cpp
     TestBlob.cpp
     TestGray.cpp
     TestFitLine.cpp
@@ -94,6 +101,10 @@ add_executable(quartz_tests
     # 20260913 ZJH M6a：几何校正。核心判据是计划写明的「圆环展开后卡尺量宽」——展开图上量到的壁厚
     # 必须等于「真实壁厚 × 径向放大倍数」，并用改放大倍数的对照证明这条不是巧合
     TestRectify.cpp
+    # 20260913 ZJH M6b：卡尺阵列。核心判据是「同心环与偏心环的均值几乎分不开（20.00 vs 20.10）、
+    # 只有极差分得开（≈0 vs ≈10）」——那正是本节点相对单卡尺的全部价值；另有一条专照单边找位的
+    # 符号（量测方向 (−sinφ,cosφ) 的行分量取负，φ=0 时看不出来，必须用带角度的卡尺照）
+    TestCaliperArray.cpp
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp
@@ -170,35 +181,6 @@ add_executable(quartz_tests
     # 20260908 ZJH SM Task 11：EvalEngine（经典内联 HALCON 分类算子 + 通用真插件包装）与 EvalRunner（主循环）同理直接编源文件
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalRunner.cpp
-)
-# 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
-# 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
-target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测)
-# 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
-# quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
-# 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
-# 20260913 ZJH M4-P1：加链 quartz_comm（通信层静态库）。它 PUBLIC 链了 Qt6::Network，
-# 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
-target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm doctest::doctest Qt6::Core Qt6::Test)
-add_test(NAME quartz_tests COMMAND quartz_tests)
-
-# 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
-add_custom_command(TARGET quartz_tests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:Qt6::Core>
-        $<TARGET_FILE_DIR:quartz_tests>)
-# 20260905 ZJH S2-b Task 3：QSignalSpy 所在的 Qt6::Test 也是共享库，同一个理由再拷一份
-add_custom_command(TARGET quartz_tests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:Qt6::Test>
-        $<TARGET_FILE_DIR:quartz_tests>)
-
-# 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
-# 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
-add_dependencies(quartz_tests quartz)
-
-# 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
-add_subdirectory(plugins)
     # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
     # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
     # 服务端模式「新连接踢旧」这条架构文档的明文要求
@@ -268,3 +250,10 @@ add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Network>
         $<TARGET_FILE_DIR:quartz_tests>)
+
+# 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
+# 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
+add_dependencies(quartz_tests quartz)
+
+# 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
+add_subdirectory(plugins)
