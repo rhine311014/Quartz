@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "name": "压测 1x150MP",
+  "cameras": {
+    "BenchBig": {
+      "width": 14192,
+      "height": 10640,
+      "fps": 2
+    }
+  },
+  "stations": [
+    {
+      "name": "大图工位",
+      "executor": "local",
+      "cameras": [
+        "BenchBig"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 2000
+      },
+      "heartbeatMs": 4000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 2,
+        "policy": "DropOldest",
+        "maxAgeMs": 2000
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "判定"
+          }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}

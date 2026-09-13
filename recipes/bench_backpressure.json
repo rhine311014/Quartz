@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "name": "压测 背压",
+  "cameras": {
+    "BenchBp": {
+      "width": 6576,
+      "height": 4384,
+      "fps": 20
+    }
+  },
+  "stations": [
+    {
+      "name": "背压工位",
+      "executor": "local",
+      "cameras": [
+        "BenchBp"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 500
+      },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 2,
+        "policy": "DropOldest",
+        "maxAgeMs": 500
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "慢算子",
+            "type": "Template",
+            "params": {
+              "delayMs": 150
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "慢算子"
+          },
+          {
+            "from": "慢算子",
+            "to": "判定"
+          }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}

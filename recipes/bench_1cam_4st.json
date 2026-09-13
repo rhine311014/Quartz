@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "name": "压测 1相机4工位",
+  "cameras": {
+    "BenchFan": {
+      "width": 6576,
+      "height": 4384,
+      "fps": 10
+    }
+  },
+  "stations": [
+    {
+      "name": "扇出工位1",
+      "executor": "local",
+      "cameras": [
+        "BenchFan"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 500
+      },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 4,
+        "policy": "DropOldest",
+        "maxAgeMs": 500
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "判定"
+          }
+        ]
+      }
+    },
+    {
+      "name": "扇出工位2",
+      "executor": "local",
+      "cameras": [
+        "BenchFan"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 500
+      },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 4,
+        "policy": "DropOldest",
+        "maxAgeMs": 500
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "判定"
+          }
+        ]
+      }
+    },
+    {
+      "name": "扇出工位3",
+      "executor": "local",
+      "cameras": [
+        "BenchFan"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 500
+      },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 4,
+        "policy": "DropOldest",
+        "maxAgeMs": 500
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "判定"
+          }
+        ]
+      }
+    },
+    {
+      "name": "扇出工位4",
+      "executor": "local",
+      "cameras": [
+        "BenchFan"
+      ],
+      "trigger": {
+        "mode": "Continuous",
+        "timeoutMs": 500
+      },
+      "heartbeatMs": 2000,
+      "budgetMs": 0,
+      "queue": {
+        "capacity": 4,
+        "policy": "DropOldest",
+        "maxAgeMs": 500
+      },
+      "calibration": "",
+      "flow": {
+        "nodes": [
+          {
+            "name": "图像源",
+            "type": "ImageSource",
+            "params": {
+              "toGray": true
+            }
+          },
+          {
+            "name": "判定",
+            "type": "Judge",
+            "params": {
+              "useNodes": ""
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "图像源",
+            "to": "判定"
+          }
+        ]
+      }
+    }
+  ],
+  "comm": {},
+  "assets": {}
+}
