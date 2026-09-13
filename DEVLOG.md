@@ -132,9 +132,14 @@
   每次 `start()` 重置倒计时），保证最后到的那条总能完整停留满 8 秒（提交 214cd33）。
   ② SPC 弹出窗口（`SpcPanel::popoutRequested` 的响应）原父对象传 `nullptr`，与 `RunWindow`/
   `m_pSpcStore` 之间没有任何结构性约束，不崩全靠 `quitOnLastWindowClosed` 这个隐性默认行为兜底；
-  改为父对象取 `this`（进入 `RunWindow` 的 QObject 父子树，窗口销毁时弹出窗必定先被销毁，其 100 ms
-  定时器不可能在 store 释放之后还在跑）并加 `Qt::Window` 标志（保证视觉上仍是独立顶层窗口），
-  堵住悬垂指针隐患（提交 9a70209）。
+  改为父对象取 `this`（进入 `RunWindow` 的 QObject 父子树）并加 `Qt::Window` 标志（保证视觉上仍是
+  独立顶层窗口）（提交 9a70209）。
+  **本条当时附的理由是错的，终审订正**：原文写「窗口销毁时弹出窗必定先被销毁」，依据是「Qt 逆序销毁子对象」——
+  实际 `QObjectPrivate::deleteChildren()` 是**正序**遍历、**先建的先死**（本文件 2026-09-09 的 U1-d 修复轮条目
+  里早已记过同一条，见该条 M1），而 `m_pSpcStore` 比两个面板都先建，所以它**先**死、面板带着悬垂指针多活一瞬。
+  进父子树只保证"不会比窗口活得久"，不保证与 store 的先后。真正的兜底是终审修复波把
+  `SpcPanel::m_pStore` 换成了 `QPointer<SpcStore>`——它在两种销毁顺序下都正确，
+  不必去赌底层行为（提交 f66e2c6）。
   **顺手修一处遗留 minor**：`TopBar.cpp` 第 10 行 `#include <QTimer>` 的行尾注释仍写着"要用
   `QTimer::singleShot`"，与上面缺陷①改成员定时器后的实现自相矛盾，改成指向成员定时器的措辞。
   **文档回填**：设计文档追加「§14 实测结果」（闸门数字、驱动造法、三条结论、已知限制）；
