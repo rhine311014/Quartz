@@ -89,6 +89,10 @@ add_executable(quartz_tests
     TestFindRect.cpp
     TestFindCorner.cpp
     TestBlob.cpp
+    # 20260913 ZJH M6c：轮廓缺陷（A-17）。核心判据是「稳健拟合 vs 非稳健拟合」的对照——
+    # 同一个已知深度的缺口，稳健拟合量到真值、非稳健拟合被缺口拽偏而低报。只测"量到了 6.0"
+    # 说明不了拟合是稳健的（非稳健在小缺口上也接近对），必须两者摆在一起比
+    TestContourDefect.cpp
     TestGray.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp

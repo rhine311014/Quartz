@@ -28,6 +28,8 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("FindCorner"),  QStringLiteral("找顶点"),   ToolCategory::Measure,  false },
         { QStringLiteral("Blob"),        QStringLiteral("斑点"),     ToolCategory::Measure,  false },
         { QStringLiteral("Gray"),        QStringLiteral("浓淡检测"), ToolCategory::Measure,  false },
+        // 20260913 ZJH M6c：轮廓缺陷（A-17）。紧挨斑点/浓淡排——三者都是「这一片对不对」而不是「这是多少」
+        { QStringLiteral("ContourDefect"),QStringLiteral("轮廓缺陷"), ToolCategory::Measure,  false },
         { QStringLiteral("GeoCalc"),     QStringLiteral("几何运算"), ToolCategory::Measure,  false },
         // 20260913 ZJH M5-T3：像素转物理（A-19）。归「测量」类——它产出的是一个带单位的读数并按物理单位判上下限，
         // 与卡尺/找圆同类；归「输出」不合适，输出类是把结果送出去（PLC、存图）
