@@ -204,81 +204,32 @@ add_subdirectory(plugins)
     FakePlc.h
     FakePlc.cpp
     TestFakePlcLoop.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
-    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
-    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
-    TestCommMonitor.cpp
-    # 20260913 ZJH M4-P1：主站通道。照通道自己的四件事（与协议无关，用替身协议）——跨线程编组、
-    # 半包拼齐、**超时只断连不重发**（用「服务端只收到一次请求」钉住）、断线后退避自愈
-    TestMasterChannel.cpp
-    # 20260913 ZJH M4-P2：Modbus TCP。报文**逐字节**钉住手册——往返自洽的用例照不出
-    # 「我和别人算得不一样」，而协议长得不一样就完全不通。另照长度字段的差一坑（总长 6+len 不是 7+len）
-    TestModbusTcp.cpp
-    # 20260913 ZJH M4-P2：三菱 MC 3E。照两处最容易错的——副头之后一律小端（刚写完全大端的
-    # Modbus 接着写它最容易顺手写错）、请求数据长算的是「它之后」的字节数。两处都不是往返自洽能照出的
-    TestMitsubishiMc3e.cpp
-    # 20260913 ZJH M4-P2：基恩士 PC-Link。核心判据是应答数值为**十进制定宽五位**——
-    # 当十六进制解会把 00123 读成 291；另有一条专照 toUInt 的基数（前导零不许被当八进制）
-    TestKeyencePcLink.cpp
-    # 20260913 ZJH M4-P2：自定义 ASCII 模板。两个校验算法用**公认测试向量**钉住而非自洽往返——
-    # 自己算自己验照不出「我和对方算得不一样」，而校验算不同就完全不通，且报文肉眼看着全对
-    TestAsciiTemplate.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
-    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
-    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
-    TestCommMonitor.cpp
-    # 20260913 ZJH M4-P1：主站通道。照通道自己的四件事（与协议无关，用替身协议）——跨线程编组、
-    # 半包拼齐、**超时只断连不重发**（用「服务端只收到一次请求」钉住）、断线后退避自愈
-    TestMasterChannel.cpp
-    # 20260913 ZJH M4-P2：Modbus TCP。报文**逐字节**钉住手册——往返自洽的用例照不出
-    # 「我和别人算得不一样」，而协议长得不一样就完全不通。另照长度字段的差一坑（总长 6+len 不是 7+len）
-    TestModbusTcp.cpp
-    # 20260913 ZJH M4-P2：三菱 MC 3E。照两处最容易错的——副头之后一律小端（刚写完全大端的
-    # Modbus 接着写它最容易顺手写错）、请求数据长算的是「它之后」的字节数。两处都不是往返自洽能照出的
-    TestMitsubishiMc3e.cpp
-    # 20260913 ZJH M4-P2：基恩士 PC-Link。核心判据是应答数值为**十进制定宽五位**——
-    # 当十六进制解会把 00123 读成 291；另有一条专照 toUInt 的基数（前导零不许被当八进制）
-    TestKeyencePcLink.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
-    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
-    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
-    TestCommMonitor.cpp
-    # 20260913 ZJH M4-P1：主站通道。照通道自己的四件事（与协议无关，用替身协议）——跨线程编组、
-    # 半包拼齐、**超时只断连不重发**（用「服务端只收到一次请求」钉住）、断线后退避自愈
-    TestMasterChannel.cpp
-    # 20260913 ZJH M4-P2：Modbus TCP。报文**逐字节**钉住手册——往返自洽的用例照不出
-    # 「我和别人算得不一样」，而协议长得不一样就完全不通。另照长度字段的差一坑（总长 6+len 不是 7+len）
-    TestModbusTcp.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
-    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
-    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
-    TestCommMonitor.cpp
-    # 20260913 ZJH M4-P1：主站通道。照通道自己的四件事（与协议无关，用替身协议）——跨线程编组、
-    # 半包拼齐、**超时只断连不重发**（用「服务端只收到一次请求」钉住）、断线后退避自愈
-    TestMasterChannel.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
-    # 20260913 ZJH M4-P1：收发流水。三条判据各照一个设计选择——环满丢最旧（排障看的是最近发生了什么）、
-    # 计数器统计全部而不受环容量影响、clear() 只清流水不清计数器
-    TestCommMonitor.cpp
-    # 20260913 ZJH M4-P1：TCP 传输层。自带最小回声服务端，不依赖假 PLC 夹具（那个在 P2 才有）——
-    # 传输层的判据只有三条：连得上/连不上都给得出带地址的原因、写全再读回（追加语义）、
-    # 服务端模式「新连接踢旧」这条架构文档的明文要求
-    TestTransport.cpp
+    # 20260913 ZJH M4-P3：寄存器映像与 Modbus 从站。两条核心判据——一次 write 的 N 个字
+    # 对读方是**原子的**（成对的量撕裂会让机械手走到从未存在过的点）、算子侧写映像**不进网络**
+    #（那是从站形态相对主站形态的全部价值）。从站用自家主站通道当客户端连，两边理解一致才算通
+    TestSlaveChannel.cpp
+)
+# 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
+# 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
+target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测)
+# 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
+# quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
+# 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
+# 20260913 ZJH M4-P1：加链 quartz_comm（通信层静态库）。它 PUBLIC 链了 Qt6::Network，
+# 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
+target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm doctest::doctest Qt6::Core Qt6::Test)
+add_test(NAME quartz_tests COMMAND quartz_tests)
+
+# 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Core>
+        $<TARGET_FILE_DIR:quartz_tests>)
+# 20260905 ZJH S2-b Task 3：QSignalSpy 所在的 Qt6::Test 也是共享库，同一个理由再拷一份
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Test>
+        $<TARGET_FILE_DIR:quartz_tests>)
 # 20260913 ZJH M4-P1：quartz_comm 链了 Qt6::Network，它的 DLL 同理要拷。
 # 漏拷的表现是测试进程启动即"找不到 Qt6Network.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
 add_custom_command(TARGET quartz_tests POST_BUILD

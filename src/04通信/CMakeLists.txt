@@ -27,6 +27,10 @@ add_library(quartz_comm STATIC
     协议/KeyencePcLink.cpp
     协议/AsciiTemplate.h
     协议/AsciiTemplate.cpp
+    RegisterImage.h
+    RegisterImage.cpp
+    SlaveChannel.h
+    SlaveChannel.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network)
