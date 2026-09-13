@@ -36,6 +36,11 @@ add_library(quartz_vision STATIC
     # 健壮性是重点：损坏后扫 magic 重对齐、长度不可信时分配前就拒、版本不认识时精确跳过
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.h
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.cpp
+    # 20260913 ZJH HC6-T3：消息集。控制消息用 UTF-8 JSON（抓包就能看懂），只有 ImageChunk
+    # 走二进制（像素 base64 要膨胀三分之一）。解码一律「返回 false + 给原因」，
+    # 不靠 Qt 的静默退化——那会让类型写错的报文变成合法但全零的命令
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
