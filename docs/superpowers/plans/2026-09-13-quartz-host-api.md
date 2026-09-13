@@ -903,20 +903,22 @@ TEST_CASE("宿主接口：改不存在的节点或参数键返回 NOT_FOUND") {
 
 **Files:** Create `src/11宿主/csharp/QuartzHost.cs`、`src/11宿主/csharp/Sample/Program.cs`、`src/11宿主/csharp/Sample/Sample.csproj`
 
-- [ ] **Step 1：写 `QuartzHost.cs`**
+- [x] **Step 1：写 `QuartzHost.cs`**
 
 要点：
 
 1. `[DllImport("quartz_host.dll", CallingConvention = CallingConvention.Cdecl)]`，字符串参数用 `byte[]`（自己 `Encoding.UTF8.GetBytes` 并补 0），**不要用 `string` + `CharSet.Ansi`**——那会按 ANSI 代码页转，中文工位名直接乱码。
 2. 三个 POD 用 `[StructLayout(LayoutKind.Sequential)]`，定长字符数组用 `[MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)] public byte[] station;`，再自己 `Encoding.UTF8.GetString` 到第一个 0 为止。
 3. 类 `QuartzHost : IDisposable`，`Dispose` 里调 `qz_destroy`。
-4. `GetDisplayBitmap(long runId)`：调 `qz_image_info` 拿尺寸 → 分配 `byte[]` → `qz_image_copy` → 构 `Bitmap(w, h, stride, PixelFormat.Format24bppRgb, ptr)`。**注意 GDI+ 的 `Format24bppRgb` 是 BGR 序**，而我们给的是 RGB888，要么在 C# 侧交换 R 与 B，要么让 `bakeOverlay` 直接产 BGR。**选后者**：在 C++ 侧一次搞定比让每个客户各写一遍交换靠谱。这一条要回头改 `OverlayPainter` 的输出格式为 `QImage::Format_BGR888`，并同步改 Task 5 的用例期望与 `quartz_host.h` 的注释。
+4. `GetDisplayImage(long runId, ...)`：调 `qz_image_info` 拿尺寸 → 分配 `byte[]` → `qz_image_copy`。
 
-- [ ] **Step 2：写最小示例 `Sample/Program.cs`**：控制台程序，打开方案 → 启动 → 触发 3 次 → 打印每次的 ok 与检查项 → 把显示图存成 png → 停止。
+> **执行更正（2026-09-13）**：本条原写「Task 5 先出 RGB888，到这里发现 GDI+ 的 `Format24bppRgb` 其实是 BGR 序，再回头改 `OverlayPainter` 的输出格式并同步改 Task 5 的用例与头注释」。既然在 Task 5 就已经知道这件事，那次返工**已经提前做掉**，做法与原设想不同：绘制层仍产自然的 `Format_RGB888`（好读好测），色序转换收在 `qz_image_copy` 的显示图分支里一次做完。`quartz_host.h` 已写明两档色序——`QZ_IMAGE_RAW` 保持相机原序（保真），`QZ_IMAGE_DISPLAY` 恒 BGR（能直接贴）。所以本任务**不需要**再动 C++ 侧任何一行，C# 侧也不需要交换 R 与 B。
 
-- [ ] **Step 3：人工验收**：在装了 .NET SDK 的机器上 `dotnet run`，确认能跑通。**C# 工程不进 CMake 构建**（CI 里没有 .NET），只作为交付物随源码走。
+- [x] **Step 2：写最小示例 `Sample/Program.cs`**：控制台程序，打开方案 → 启动 → 触发 3 次 → 打印每次的 ok 与检查项 → 把显示图存成 png → 停止。
 
-- [ ] **Step 4：提交**
+- [x] **Step 3：人工验收**：在装了 .NET SDK 的机器上 `dotnet run`，确认能跑通。**C# 工程不进 CMake 构建**（CI 里没有 .NET），只作为交付物随源码走。
+
+- [x] **Step 4：提交**
 
 ---
 

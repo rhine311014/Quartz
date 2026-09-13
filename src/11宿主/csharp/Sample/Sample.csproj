@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 20260913 ZJH Quartz 宿主接口的 C# 示例。
+       **必须是 x64**：quartz_host.dll 与它依赖的 HALCON 都是 64 位，
+       AnyCPU 在 32 位宿主里加载会报 BadImageFormatException，那个错的文案完全看不出病因。
+       一个 NuGet 包都不引，离线也能 build。
+       本工程**不进 CMake 构建**（CI 里不装 .NET），只作为交付物随源码走。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>QuartzHostSample</AssemblyName>
+    <RootNamespace>Quartz.Sample</RootNamespace>
+    <!-- 20260913 ZJH 把警告当错误：包装层里一个 P/Invoke 签名写歪都可能是运行期的内存错乱，
+         编译期能拦住的一律拦住 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 20260913 ZJH 包装层与示例分两个文件、同一个工程：客户拿走 QuartzHost.cs 一个文件即可，
+         不必依赖我们发的程序集 -->
+    <Compile Include="../QuartzHost.cs" />
+  </ItemGroup>
+
+</Project>
