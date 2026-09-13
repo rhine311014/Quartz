@@ -5,10 +5,13 @@
 #include "Logger.h"
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
+#include "ProcMemory.h"     // 20260913 ZJH HC1-T3/T4：collectStats 采进程内存；defaultMemoryBudgetBytes 问物理内存
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：build() 按"流程里的图像源节点"决定这一站开不开相机
+#include <QByteArray>   // 20260913 ZJH HC1-T4：qgetenv 读 QUARTZ_MEM_BUDGET_MB
 #include <QDir>
 #include <QJsonObject>
 #include <QThread>
+#include <limits>       // 20260913 ZJH HC1-T4：问不出物理内存时用 numeric_limits::max() 表示「不设闸门」
 #include <algorithm>        // 20260905 ZJH 终审修复波（I4）：原来的 std::max（插件路径池块数取较大者）已删，
                             // 现存唯一用途是 startAll() 里 std::min<qsizetype>（Sim 相机只发触发序列第一条）
 
@@ -47,6 +50,31 @@ constexpr qint64 kFpsWindowUs = 10'000'000;
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginHost* pCamHost)
     : m_registry(registry), m_pCamHost(pCamHost) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
+
+int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers) {
+    // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
+    // 队列加余量算的），所以只为**第二个起**的每个消费工位各补一份「自己那条满队列 + 正在跑 1 +
+    // 节流器 1 + 运行画面 1 + 网格一格 1」。常数 +4 与旧式的 2×1+2 逐字相等，保住 N=1 的既有取值。
+    // 详细推导与三档对照见头文件里本函数的声明处
+    const int nExtraStations = nConsumers > 1 ? nConsumers - 1 : 0;
+    return nBase + nExtraStations * (nQueueCap + 4) + 4;
+}
+
+quint64 SolutionAssembler::defaultMemoryBudgetBytes() {
+    // 20260913 ZJH 环境变量优先：压测与 CI 要能把闸门压到很小（验证闸门本身）或放得很大。
+    // 解析失败或非正数一律当没写，不去猜用户的意思
+    const QByteArray baEnv = qgetenv("QUARTZ_MEM_BUDGET_MB");
+    if (!baEnv.isEmpty()) {
+        bool bOk = false;
+        const qulonglong nMb = baEnv.toULongLong(&bOk);
+        if (bOk && nMb > 0) return static_cast<quint64>(nMb) * 1024ull * 1024ull;
+    }
+    const quint64 nPhys = foundation::systemPhysicalBytes();
+    // 20260913 ZJH 问不出物理内存时返回一个很大的数 = 实际上不设闸门。拿 0 当上限会把所有方案都拒掉，
+    // 那是把「探测失败」升级成「全线停产」，比不设闸门糟得多
+    if (nPhys == 0) return std::numeric_limits<quint64>::max();
+    return nPhys / 10 * 6;   // 60%；先除后乘，避免 nPhys×6 溢出
+}
 
 int SolutionAssembler::halconThreadsPerStation(int nStations) {
     const int nCores = QThread::idealThreadCount() > 0 ? QThread::idealThreadCount() : 1;
@@ -97,6 +125,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
     // 20260903 ZJH Ruling 13：从这里开始任何一条失败 return 都要让三个容器回到空状态，见上面 ScopeGuard 的注释；
     // 只有函数末尾成功路径会 dismiss()
     auto guard = makeScopeGuard([this] { resetContainers(); });
+    // 20260913 ZJH HC1-T4：全部相机像素池的累计字节数，每开完一台就加上去并比对闸门，见下面那段检查
+    quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
     for (const StationDef& def : solution.stations) if (def.strExecutor == QStringLiteral("local")) ++nLocal;
     const int nThreads = halconThreadsPerStation(nLocal);
@@ -213,7 +243,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 条固定占 1 帧——三项来源合起来是 2×N（格+节流器，每工位各一帧）+1（编辑器预览，与工位数无关）
                     // 20260909 ZJH U1-d Task 6：常数项 +1 → +2，第四项是节点设置窗口可见时钉住的那一帧
                     // （NodeSetupWindow::m_pLastLive，供「抓当前帧」用），同样与工位数无关。理由见上方计数处
-                    cfg.nPoolBlocks = (bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4) + 2 * nConsumers + 2;
+                    // 20260913 ZJH HC1-T4：改调 poolBlocksFor（U1-c 延后项 M-8）。N=1 时取值与旧式逐字相同，
+                    // N>1 时每多一个消费工位补齐它自己那条满队列与三份显示驻留，推导见头文件声明处
+                    cfg.nPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4, nQueueCap, nConsumers);
                     auto pCam = std::make_unique<SimCamera>(cfg);
                     QString strErr;
                     if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
@@ -245,7 +277,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 20260909 ZJH U1-d Task 6：常数项 +1 → +2（第四项：节点设置窗口的最近一帧），同 Sim 分支
                     const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));
                     const int nDerivedPoolBlocks = nQueueCap * 2 + 4;
-                    const int nFinalPoolBlocks = (bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks) + 2 * nConsumers + 2;
+                    // 20260913 ZJH HC1-T4：与 Sim 分支同一条规则、同一个纯函数（U1-c 延后项 M-8）
+                    const int nFinalPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks, nQueueCap, nConsumers);
                     if (bExplicitPoolBlocks && nFinalPoolBlocks != spec.nPoolBlocks) {
                         // 20260905 ZJH 终审修复波（㉑）：最终值与用户显式值不同时打一行 Info——差值只可能来自
                         // 消费工位加数，现场看统计面板里的池总数对不上方案文件写的数字时，日志能直接说明差值
@@ -253,7 +286,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                         // 20260907 ZJH U1-c Task 4：差值来源由 +nConsumers 改为 +2×nConsumers+1，文案同步改，
                         // .arg 数量不变（仍是 strCam / 旧值 / 新值 / nConsumers 四个）
                         // 20260909 ZJH U1-d Task 6：常数项改成 +2，文案同步（现场核对池总数时能照着这句反推公式）
-                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 poolBlocks %2 → %3（+2×%4 个消费工位+2）")
+                        // 20260913 ZJH HC1-T4：差值来源改成「消费工位各自的队列与显示份额」，文案同步（.arg 个数不变）
+                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 poolBlocks %2 → %3（%4 个消费工位各自的队列与显示份额）")
                                                   .arg(strCam).arg(spec.nPoolBlocks).arg(nFinalPoolBlocks).arg(nConsumers));
                     }
                     spec.nPoolBlocks = nFinalPoolBlocks;
@@ -267,6 +301,27 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // fromJson 的解析结果）。只在"这是第一次遇到这台相机"的外层 if 里写一次，与 m_mapCameras
                 // 的写入时机严格对齐——startCameraLocked/collectStats/restartCamera 都假定按相机名总能在
                 // m_mapRuntime 里查到对应记录，见 collectStats() 实现注释
+                // 20260913 ZJH HC1-T4（HC1 设计 §3.3）：开一台查一次内存闸门。相机已经 open() 成功、池也已
+                // 建好，这时才问得出真正的块大小（插件相机的块大小由相机的 PayloadSize 决定，事前算不准）。
+                // 超限当场失败，上面的作用域守卫会把已经建好的相机连池一起回滚——逐台检查把超额控制在
+                // 一台相机之内，不会为了做检查反而先把内存吃光
+                {
+                    const foundation::BlockPoolStats stPool = m_mapCameras[strCam]->pool()->stats();
+                    const quint64 nCamBytes = static_cast<quint64>(stPool.nBlockBytes) * static_cast<quint64>(stPool.nTotal);
+                    nPoolBytesTotal += nCamBytes;
+                    if (nPoolBytesTotal > m_nMemoryBudgetBytes) {
+                        if (pErr) *pErr = QStringLiteral(
+                                              "相机 %1 的像素池越过内存闸门：本台 %2 MB（%3 块 × %4 字节），累计 %5 MB，闸门 %6 MB。"
+                                              "调小该相机的 poolBlocks 或工位的队列容量，或提高闸门（环境变量 QUARTZ_MEM_BUDGET_MB）")
+                                              .arg(strCam)
+                                              .arg(nCamBytes / 1048576)
+                                              .arg(stPool.nTotal)
+                                              .arg(static_cast<qulonglong>(stPool.nBlockBytes))
+                                              .arg(nPoolBytesTotal / 1048576)
+                                              .arg(m_nMemoryBudgetBytes / 1048576);
+                        return false;
+                    }
+                }
                 m_mapRuntime[strCam] = CameraRuntime{spec, spec.isSim()};
                 // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：open() 已经成功，问一次型号填进运行期状态。
                 // Sim 分支：SimCamera::getFeature 不认识 "Model"，返回 false，strModel 留空——无所谓，
@@ -313,6 +368,12 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             return false;
         }
     }
+    // 20260913 ZJH HC1-T4：无论过不过闸门都记一行——现场看统计面板里的池总数与内存对不上时，
+    // 这一行能直接回答「像素池到底占了多少、离闸门还有多远」，不用去翻公式或自己乘
+    QZ_LOGI("Assembler", QStringLiteral("像素池合计 %1 MB / 闸门 %2 MB（%3%）")
+                              .arg(nPoolBytesTotal / 1048576)
+                              .arg(m_nMemoryBudgetBytes / 1048576)
+                              .arg(m_nMemoryBudgetBytes > 0 ? nPoolBytesTotal * 100 / m_nMemoryBudgetBytes : quint64{0}));
     guard.dismiss();   // 20260903 ZJH 走到这里说明全部工位都装配成功，容器保留，不回滚
     return true;
 }

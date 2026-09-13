@@ -57,6 +57,30 @@ public:
     // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
     static QVector<QPair<QString, QString>> triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine);
 
+    // 20260913 ZJH HC1-T4（HC1 设计 §3.3）：池块数公式，抽成纯函数以便脱开真相机单测。
+    // nBase = 方案显式写的 poolBlocks，或派生值 nQueueCap×2+4；nConsumers = 真正消费这台相机的工位数
+    // （文件/文件夹来源的工位不算，见 build() 里 frameSourceOf 那一段）。
+    //
+    // 修的是 U1-c 终审记下的延后项 M-8：一台相机喂 N 个工位时，**每个工位有自己一条满队列**，
+    // 而旧公式 nBase + 2×N + 2 只按一条队列算。最坏持有逐项——
+    //   每个消费工位：队列容量 + 正在跑的 1 + 显示节流器最新一条 1 + 运行画面缓存 1 + 网格那一格 1
+    //   与工位数无关：桥已投递未消费 4（SignalBridge::kMaxInFlight）+ 编辑器预览 1 + 节点设置窗口 1
+    // 即需求 = N × (队列容量 + 4) + 6。N=4、容量 4 时需求 38 块，旧公式只给 22 块，差的不是余量，
+    // 是采集侧真的借不到块、真的丢帧。
+    //
+    // 写成 nBase + (N-1)×(cap+4) + 4 而不是直接 N×(cap+4)+6，是为了让 N=1 **逐字**退化成旧式
+    // nBase+2×1+2：三个出货示例方案都是一相机一工位，它们的池块数一个数都不许因为这次修缺陷而变
+    static int poolBlocksFor(int nBase, int nQueueCap, int nConsumers);
+
+    // 20260913 ZJH HC1-T4：装配期内存闸门。缺省 = 物理内存的 60%，可用环境变量 QUARTZ_MEM_BUDGET_MB
+    // 覆盖（压测与 CI 用）。build() 每开完一台相机就累加它的池字节数立即比对——插件相机的块大小要
+    // open() 之后才问得出来，逐台检查把超额控制在**一台相机**之内，不会为了做检查反而先把内存吃光。
+    // 超限当场失败、作用域守卫回滚，报文点名相机并说清楚该调哪个旋钮：
+    // 在装配期说「装不下」，远好过在凌晨三点被系统杀掉进程
+    void           setMemoryBudgetBytes(quint64 nBytes) { m_nMemoryBudgetBytes = nBytes; }
+    quint64        memoryBudgetBytes() const { return m_nMemoryBudgetBytes; }
+    static quint64 defaultMemoryBudgetBytes();
+
     // 20260905 ZJH S2-b：相机级启停，startAll/stopAll 与监视器的重连共用；四个函数都在 m_cameraCtrlMutex 内执行整段，
     // 保证 ICamera 契约要求的「控制调用串行」在主线程与监视线程之间也成立
     bool startCamera(const QString& strCamera, QString* pErr);    // 触发序列下发 + startGrab（扇出 lambda 同 startAll）
@@ -135,6 +159,8 @@ private:
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住
     bool                                                         m_bStarted = false;
+    // 20260913 ZJH HC1-T4：装配期内存闸门的当前上限，见 setMemoryBudgetBytes/defaultMemoryBudgetBytes
+    quint64                                                      m_nMemoryBudgetBytes = defaultMemoryBudgetBytes();
     // 20260905 ZJH S2-b Task 2：相机掉线监视器。每次 startAll() 成功都在 attachSupervisor() 里新建一个
     // （WorkerHost 宿主一次性，见 CameraSupervisor 内部对 WorkerHost 的既有约定），stopAll() 先停它、再重置指针，
     // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读

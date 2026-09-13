@@ -16,6 +16,9 @@ add_executable(quartz_tests
     # 20260913 ZJH HC1-T2：进程内存与系统物理内存查询。判据是「分配 200 MB 后私有提交真的涨了」，
     # 而不是「函数返回了非零」——后者连把 KB 当字节这种单位错都抓不住
     TestProcMemory.cpp
+    # 20260913 ZJH HC1-T4：池块公式与装配期内存闸门。三条公式判据里有一条**故意钉住旧公式不够用**——
+    # 它是回归护栏，将来谁把公式改回 base+2N+2，那条会立刻炸（U1-c 延后项 M-8）
+    TestPoolBudget.cpp
     TestObjectPool.cpp
     TestByteBlockPool.cpp
     TestLogger.cpp
