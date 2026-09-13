@@ -175,3 +175,50 @@ TEST_CASE("SpcMath: 缺省只开四条，其余四条实现但默认关") {
     SpcLimits invalid;
     CHECK(evaluateRules({10.0, -10.0}, invalid, 0xFFFFFFFFu).isEmpty());
 }
+
+TEST_CASE("SpcMath: 判异规则 ④⑥⑧ 各有恰好命中与差一个点不命中") {
+    const SpcLimits lim = rulerLimits();
+    const quint32 nAll = 0xFFFFFFFFu;
+
+    // ④ 连续 14 点上下交替：13 点不报，14 点报；相等打断交替
+    // 20260913 ZJH 交替序列 13 个：1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1
+    QVector<double> vecAlt13;
+    for (int i = 0; i < 13; ++i) vecAlt13.push_back(i % 2 == 0 ? 1.0 : -1.0);
+    CHECK_FALSE(hasRule(evaluateRules(vecAlt13, lim, nAll), SpcRule::R4FourteenAlternating));
+
+    // 20260913 ZJH 交替序列 14 个：多加一个 -1，形成完整 14 点交替
+    QVector<double> vecAlt14 = vecAlt13;
+    vecAlt14.push_back(-1.0);
+    CHECK(hasRule(evaluateRules(vecAlt14, lim, nAll), SpcRule::R4FourteenAlternating));
+
+    // 20260913 ZJH 相等打断：14 个点但中间有两个相等则不算交替
+    QVector<double> vecAltBroken = vecAlt14;
+    vecAltBroken[7] = vecAltBroken[6];   // 20260913 ZJH 位置 6 和 7 相等，打断交替
+    CHECK_FALSE(hasRule(evaluateRules(vecAltBroken, lim, nAll), SpcRule::R4FourteenAlternating));
+
+    // ⑥ 连续 5 点中 4 点超同侧 1σ，末点必须是越界点
+    // 20260913 ZJH 最后 5 个点中，只有 3 个超 1σ（末点 1.5 也超）：{0.2, 1.2, 0.3, 1.3, 1.5}
+    CHECK_FALSE(hasRule(evaluateRules({0.2, 1.2, 0.3, 1.3, 1.5}, lim, nAll), SpcRule::R6FourOfFive));
+
+    // 20260913 ZJH 最后 5 个点中，4 个超 1σ 上侧，末点 1.4 也超：{0.2, 1.2, 1.3, 1.4, 1.5}
+    CHECK(hasRule(evaluateRules({0.2, 1.2, 1.3, 1.4, 1.5}, lim, nAll), SpcRule::R6FourOfFive));
+
+    // 20260913 ZJH 末点不超 1σ 的反例：4 个点超但末点无关（0.5 在 1σ 内）：{1.2, 1.3, 1.4, 1.5, 0.5}
+    CHECK_FALSE(hasRule(evaluateRules({1.2, 1.3, 1.4, 1.5, 0.5}, lim, nAll), SpcRule::R6FourOfFive));
+
+    // ⑧ 连续 8 点全在 ±1σ 外：7 点不报，8 点报；中间插入 1σ 内的点则打断
+    // 20260913 ZJH 最后 7 个点都超 1σ（交替上下，但都在外）：1.5, -1.5, 1.5, -1.5, 1.5, -1.5, 1.5
+    QVector<double> vecOut7;
+    for (int i = 0; i < 7; ++i) vecOut7.push_back(i % 2 == 0 ? 1.5 : -1.5);
+    CHECK_FALSE(hasRule(evaluateRules(vecOut7, lim, nAll), SpcRule::R8EightOutC));
+
+    // 20260913 ZJH 8 个点都超 1σ：多加一个 -1.5
+    QVector<double> vecOut8 = vecOut7;
+    vecOut8.push_back(-1.5);
+    CHECK(hasRule(evaluateRules(vecOut8, lim, nAll), SpcRule::R8EightOutC));
+
+    // 20260913 ZJH 打断的反例：8 个点但最后一个在 1σ 内（0.5）
+    QVector<double> vecOutBroken = vecOut7;
+    vecOutBroken.push_back(0.5);   // 20260913 ZJH 0.5 在 ±1σ 内，打断规则
+    CHECK_FALSE(hasRule(evaluateRules(vecOutBroken, lim, nAll), SpcRule::R8EightOutC));
+}
