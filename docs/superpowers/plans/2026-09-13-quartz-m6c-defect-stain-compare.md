@@ -76,7 +76,7 @@ cmake --build build --config Debug                          # 构建
 - Consumes: `BlobTool.cpp` 里已有的 `segment()`（本文件 static，按 `segMode` 分派的那个函数）与 `roiImg`
 - Produces: `segMode` 枚举多一档 `block`；参数 `blockRows` / `blockCols` / `blockOffset`
 
-- [ ] **Step 1：写失败的用例**
+- [x] **Step 1：写失败的用例**
 
 在 `src/tests/TestBlob.cpp` 末尾追加。**先读该文件顶部的辅助函数**——
 `loadBlob(registry)`、`scalarAt0(table, "斑点.count")`、`rampScene()` 都已存在，逐字沿用，不要另起一套。
@@ -151,12 +151,12 @@ TEST_CASE("斑点: 分段均值差——三块全取到，且斜坡两端不误�
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Run: `cmake --build build --config Debug --target quartz_tests` 然后 `./build/Debug/quartz_tests.exe -sf="*TestBlob.cpp"`
 Expected: FAIL——`applyParams` 拒绝 `segMode=block`（枚举里没有这一档）
 
-- [ ] **Step 3：参数层加三个键**
+- [x] **Step 3：参数层加三个键**
 
 `BlobParams.cpp` 里 `segMode` 那条的枚举加第五档：
 
@@ -212,7 +212,7 @@ Expected: FAIL——`applyParams` 拒绝 `segMode=block`（枚举里没有这一
 `BlobParams.h` 加三个成员与三个 getter（`int blockRows() const` / `int blockCols() const` /
 `double blockOffset() const`），`toJson` / `fromSet` 里各补一行。
 
-- [ ] **Step 4：算子加一条分割分支**
+- [x] **Step 4：算子加一条分割分支**
 
 `BlobTool.cpp` 里那个按 `segMode` 分派的 `segment()` 函数（当前在文件顶部的匿名命名空间里，
 `strMode == "auto"` / `"dyn"` / `"var"` 三个分支加一个 `fixed` 兜底），加第五个分支：
@@ -294,7 +294,7 @@ static HalconCpp::HRegion blockMeanSegment(const HalconCpp::HImage& roiImg,
 > `polarity` 的取值在斑点里已是 `light` / `dark` / `not_equal`（`dyn_threshold` 用的那三个），
 > 这里直接沿用，不另起一套。
 
-- [ ] **Step 5：把 `maskSize` 那条反直觉的提示补上（规格 §4.2）**
+- [x] **Step 5：把 `maskSize` 那条反直觉的提示补上（规格 §4.2）**
 
 这是既有参数的**提示补完**，不改行为。`maskSize` 当前被动态阈值与方差阈值共用，
 现在再加上分段均值差之外的两档，它决定「多大的东西才算缺陷」这件事必须写在提示里：
@@ -311,14 +311,14 @@ static HalconCpp::HRegion blockMeanSegment(const HalconCpp::HImage& roiImg,
 `TestBlob.cpp` 追加块之后——**若既有用例已经覆盖了动态阈值的掩模行为就不必重复**，
 先 `grep -n "maskSize" src/tests/TestBlob.cpp` 确认；没覆盖就补一条。
 
-- [ ] **Step 6：跑用例确认通过**
+- [x] **Step 6：跑用例确认通过**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestBlob.cpp"`
 Expected: 全部通过。
 若「纯斜坡检出 0 个」这条不过，说明邻域那一步写成了全局——**不要**靠调大 `blockOffset` 蒙混过去，
 那条判据正是这一档的价值所在。
 
-- [ ] **Step 7：提交 + DEVLOG**
+- [x] **Step 7：提交 + DEVLOG**
 
 ```bash
 git commit -- src/06检测工具/10斑点 src/tests/TestBlob.cpp DEVLOG.md
@@ -340,7 +340,7 @@ git commit -- src/06检测工具/10斑点 src/tests/TestBlob.cpp DEVLOG.md
 - Produces: 输出字段 `areaRatio`；参数 `areaRatioMin` / `areaRatioMax` / `areaMaxLimit`；
   检查项从两条变四条（个数 / 总面积 / 最大斑面积 / 面积占比）
 
-- [ ] **Step 1：写失败的用例 + 改既有断言**
+- [x] **Step 1：写失败的用例 + 改既有断言**
 
 既有用例 `TestBlob.cpp:119` 的 `REQUIRE(items.size() == 2)` 改成 4，并补两行名字断言
 （改的时候在行尾注释写明为什么多两行）：
@@ -436,11 +436,11 @@ TEST_CASE("斑点: 面积占比与最大斑面积——两条新判定各管一�
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Expected: FAIL——既有用例的 `items.size() == 4` 先红（当前是 2），新用例的 `areaRatio` 读不到
 
-- [ ] **Step 3：参数与输出字段**
+- [x] **Step 3：参数与输出字段**
 
 `BlobParams` 加三个 Judge 参数（哨兵纪律：`varMin`/`varMax` 原样 ∓1e9）：
 
@@ -470,7 +470,7 @@ Expected: FAIL——既有用例的 `items.size() == 4` 先红（当前是 2）�
 （`areaMax` 输出已经存在，名字是 `areaMax`——**先读一遍 `outputFields()` 确认**，
 若既有名字是别的，用例里的键名要跟着改，不要新增一个同义字段。）
 
-- [ ] **Step 4：算子**
+- [x] **Step 4：算子**
 
 在场性：`run()` 开头把 `areaRatio` 也预写成 NaN。
 
@@ -498,12 +498,12 @@ Expected: FAIL——既有用例的 `items.size() == 4` 先红（当前是 2）�
 
 整体 `ok` = 既有两条 && 这两条。
 
-- [ ] **Step 5：跑用例 + 全量**
+- [x] **Step 5：跑用例 + 全量**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestBlob.cpp"` 再 `./build/Debug/quartz_tests.exe`
 Expected: 全部通过。全量要跑——检查项条数变了，别的用例（无头流程、判定节点）可能也断言过。
 
-- [ ] **Step 6：提交 + DEVLOG**
+- [x] **Step 6：提交 + DEVLOG**
 
 ---
 
@@ -522,7 +522,7 @@ Expected: 全部通过。全量要跑——检查项条数变了，别的用例�
 - Consumes: `ToolHelpers.h`（`spec`/`field`/`placeShapeRoi`/`roiRegion`/`centerOutsideImage`）
 - Produces: 类型名 `ContourDefect`，输出 `count` / `maxOutward` / `maxInward` / `maxLength` / `totalLength` / `row` / `col` / `fitResidual` + `ok` / `items` / `overlay`
 
-- [ ] **Step 1：写失败的用例**
+- [x] **Step 1：写失败的用例**
 
 创建 `src/tests/TestContourDefect.cpp`：
 
@@ -772,13 +772,13 @@ TEST_CASE("轮廓缺陷 ③: 圆模式 / 跟随基准 / 参数校验 / JSON 往�
 }
 ```
 
-- [ ] **Step 2：接进构建跑一次确认失败**
+- [x] **Step 2：接进构建跑一次确认失败**
 
 `src/tests/CMakeLists.txt` 加 `TestContourDefect.cpp`。
 Run: 同 Task 2 Step 2 的形式
 Expected: FAIL，`REQUIRE(pTool)` 为空
 
-- [ ] **Step 3：写参数层**
+- [x] **Step 3：写参数层**
 
 | 键 | 类型 | 档 | 缺省 | 约束 |
 |---|---|---|---|---|
@@ -826,7 +826,7 @@ Expected: FAIL，`REQUIRE(pTool)` 为空
     }
 ```
 
-- [ ] **Step 4：写算子——提边与选点**
+- [x] **Step 4：写算子——提边与选点**
 
 ```cpp
         const HalconCpp::HRegion hoRoi = roiRegion(p);
@@ -852,7 +852,7 @@ Expected: FAIL，`REQUIRE(pTool)` 为空
 > `GetContourXld` 对多条轮廓会把点**依次拼接**。并段时要注意跨轮廓的接缝——
 > 用 `SelectObj` 逐条取、逐条并段，段不跨轮廓。实现时按轮廓条数循环，见下一步。
 
-- [ ] **Step 5：写算子——拟合与有符号残差**
+- [x] **Step 5：写算子——拟合与有符号残差**
 
 ```cpp
 // 20260913 ZJH 一条轮廓上的一段缺陷
@@ -901,7 +901,7 @@ static double signedResidualCircle(double dR, double dC, double dCr, double dCc,
 > 核对 `double*` 那一组重载的**参数个数与顺序**再写——`FitCircleContourXld` 的
 > `double*` 重载最后一个出参是 `HString* PointOrder`（不是 `HTuple*`），写错编不过。
 
-- [ ] **Step 6：写算子——并段**
+- [x] **Step 6：写算子——并段**
 
 ```cpp
 // 20260913 ZJH 把连续超差的点并成段。**不逐点计数**：一个 40 px 宽的缺口是一个缺陷不是四十个。
@@ -943,7 +943,7 @@ static QVector<DefectSeg> groupSegments(const HalconCpp::HTuple& htRows, const H
 }
 ```
 
-- [ ] **Step 7：写算子——输出、判定、叠加**
+- [x] **Step 7：写算子——输出、判定、叠加**
 
 ```cpp
         double dMaxOut = 0.0, dMaxIn = 0.0, dMaxLen = 0.0, dTotalLen = 0.0;
@@ -967,20 +967,20 @@ static QVector<DefectSeg> groupSegments(const HalconCpp::HTuple& htRows, const H
 实测轮廓（Info 折线，点数超过 2000 时按步长抽稀，免得把显示包撑大）、
 每段缺陷（Ng 折线）、峰值点（十字）。
 
-- [ ] **Step 8：`Plugin.cpp`、`CMakeLists.txt`、登记**
+- [x] **Step 8：`Plugin.cpp`、`CMakeLists.txt`、登记**
 
 同 Task 2 Step 5–6 的形式，类型名 `ContourDefect`、中文名「轮廓缺陷」、目录 `27轮廓缺陷`、
 目标名 `quartz_tool_contourdefect`，`ToolCatalog` 里排在 `Gray`（浓淡检测）之后——
 三者都是「这一片对不对」而不是「这是多少」，挨着排现场好找。
 
-- [ ] **Step 9：跑用例确认通过**
+- [x] **Step 9：跑用例确认通过**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestContourDefect.cpp"`
 Expected: 3 test cases、0 failed。
 用例 ① 是本任务的命门：若 `dPlain < dRobust - 0.3` 不成立，说明稳健拟合没生效——
 先确认 `fitAlgorithm` 真的传进了 HALCON（打印实参），**不要**放宽这条判据。
 
-- [ ] **Step 10：提交 + DEVLOG**
+- [x] **Step 10：提交 + DEVLOG**
 
 ---
 
@@ -996,7 +996,7 @@ Expected: 3 test cases、0 failed。
 - Consumes: Task 3 的 `DefectSeg` / `groupSegments()` / 参数骨架
 - Produces: `shape` 枚举多一档 `ellipse`；`fitAlgorithm` 多一张椭圆算法表
 
-- [ ] **Step 1：追加失败的用例**
+- [x] **Step 1：追加失败的用例**
 
 在 `TestContourDefect.cpp` 末尾追加：
 
@@ -1040,12 +1040,12 @@ TEST_CASE("轮廓缺陷 ④: 椭圆模式，缺口深度可算且符号正确") 
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestContourDefect.cpp"`
 Expected: FAIL——`shape=ellipse` 不在枚举里，`applyParams` 返回 false
 
-- [ ] **Step 3：参数层加椭圆档**
+- [x] **Step 3：参数层加椭圆档**
 
 `shape` 枚举加 `ellipse`（中文「椭圆」）；`fitAlgorithm` 的分表加第三张：
 
@@ -1055,7 +1055,7 @@ Expected: FAIL——`shape=ellipse` 不在枚举里，`applyParams` 返回 false
 
 校验里按 `strShape` 三选一取表；错误文案把该形状的可选值列出来（用例判据靠它）。
 
-- [ ] **Step 4：算子加椭圆残差路径**
+- [x] **Step 4：算子加椭圆残差路径**
 
 ```cpp
         } else {   // ellipse
@@ -1088,12 +1088,12 @@ Expected: FAIL——`shape=ellipse` 不在枚举里，`applyParams` 返回 false
 > 写之前先 `grep -n "FitEllipseContourXld" HXLDCont.h` 核对 `double*` 重载的参数个数——
 > 它比圆多两个出参（Phi、Radius2）且多一个入参 `MaxNumPoints` 之外的 `Rho`，顺序必须对上。
 
-- [ ] **Step 5：跑用例确认通过**
+- [x] **Step 5：跑用例确认通过**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestContourDefect.cpp"`
 Expected: 4 test cases、0 failed
 
-- [ ] **Step 6：提交 + DEVLOG**
+- [x] **Step 6：提交 + DEVLOG**
 
 ---
 
@@ -1113,7 +1113,7 @@ Expected: 4 test cases、0 failed
 - Produces: 类型名 `VariationCompare`，输出 `count` / `areaSum` / `areaMax` / `row` / `col` / `areaRatio` / `trainCount` + `ok` / `items` / `overlay`；
   私有成员函数 `void resetModel()`（清空 `m_model` / `m_bTraining` / `m_bReady` / `m_nTrainCount` / `m_nModelW` / `m_nModelH`，Task 6 也要调）
 
-- [ ] **Step 1：写失败的用例**
+- [x] **Step 1：写失败的用例**
 
 创建 `src/tests/TestVariationCompare.cpp`：
 
@@ -1304,12 +1304,12 @@ TEST_CASE("差分比对 ③: 参数校验与 JSON 往返") {
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestVariationCompare.cpp"`
 Expected: FAIL，`REQUIRE(pTool)` 为空
 
-- [ ] **Step 3：参数层**
+- [x] **Step 3：参数层**
 
 | 键 | 类型 | 档 | 缺省 | 说明 |
 |---|---|---|---|---|
@@ -1328,7 +1328,7 @@ Expected: FAIL，`REQUIRE(pTool)` 为空
 | `maxOverlay` | Int | Expert | 100 | 画几块差异区域 |
 | `countMax` / `areaMaxLimit` / `areaSumMax` / `areaRatioMax` | Double | Judge | 全 1e9 | 哨兵纪律 |
 
-- [ ] **Step 4：算子——状态与训练态机**
+- [x] **Step 4：算子——状态与训练态机**
 
 ```cpp
 class VariationCompareTool : public abi::ITool {
@@ -1462,14 +1462,14 @@ bool VariationCompareTool::applyParams(const abi::ParamSet& params, QString* pEr
 > `get_region_contour` 返回的是**整数**元组（与 `get_contour_xld` 的 real 不同，A3-T3 踩过一次）。
 > 逐元素 `.D()` 对整数元素同样安全，不要图快改用 `DArr()`。
 
-- [ ] **Step 5：Plugin / CMake / 登记 / 跑用例**
+- [x] **Step 5：Plugin / CMake / 登记 / 跑用例**
 
 目标名 `quartz_tool_variationcompare`，目录 `29差分比对`，`ToolCatalog` 里排在 `ContourDefect` 之后。
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestVariationCompare.cpp"`
 Expected: 3 test cases、0 failed
 
-- [ ] **Step 6：提交 + DEVLOG**
+- [x] **Step 6：提交 + DEVLOG**
 
 ---
 
@@ -1485,7 +1485,7 @@ Expected: 3 test cases、0 failed
 - Consumes: Task 5 的 `m_model` / `m_bReady` / `m_nTrainCount` / `m_nModelW` / `m_nModelH`
 - Produces: `bool saveAssets(QString* pErr)`、`bool loadAssets(QString* pErr)`、`bool trainFromFolder(QString* pErr)`
 
-- [ ] **Step 1：追加失败的用例**
+- [x] **Step 1：追加失败的用例**
 
 ```cpp
 // 20260913 ZJH M6c Task 6：资产与文件夹训练。三条判据：
@@ -1559,11 +1559,11 @@ TEST_CASE("差分比对 ④: 资产落盘/装载，文件夹训练先清空累�
 
 > 用例顶部补 `#include <QDir>` 与 `#include <QFile>`。
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Expected: FAIL 在「文件夹训练尚未实现」这条桩的错误上（Task 5 Step 4 留的）
 
-- [ ] **Step 3：实现三个函数**
+- [x] **Step 3：实现三个函数**
 
 ```cpp
 // 20260913 ZJH 资产基名：与形状匹配 assetStem() 逐字同款。参数给的模型文件路径经
@@ -1609,12 +1609,12 @@ QString VariationCompareTool::assetStem() const {
 `saveAssets` / `loadAssets` 全程持该锁。**按 assetStem 而不是全局一把锁**——
 不同节点/不同产品的模型文件互不相干，全局锁会让 A 工位的训练平白等 B 工位训完。
 
-- [ ] **Step 4：跑用例确认通过**
+- [x] **Step 4：跑用例确认通过**
 
 Run: `./build/Debug/quartz_tests.exe -sf="*TestVariationCompare.cpp"`
 Expected: 4 test cases、0 failed
 
-- [ ] **Step 5：提交 + DEVLOG**
+- [x] **Step 5：提交 + DEVLOG**
 
 ---
 
@@ -1630,7 +1630,7 @@ Expected: 4 test cases、0 failed
 - Consumes: Task 5 的 `run()` 骨架与 `imgUse` 这个中间变量
 - Produces: 无新公开接口，行为由 `alignByBase` 参数控制
 
-- [ ] **Step 1：追加失败的用例**
+- [x] **Step 1：追加失败的用例**
 
 ```cpp
 // 20260913 ZJH M6c Task 7：对位。差分比对是**逐像素**比，来料偏一点就满屏差异。
@@ -1670,11 +1670,11 @@ TEST_CASE("差分比对 ⑤: 对位——平移 5 px 后接基准零差异、不
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Expected: FAIL——`alignByBase` 还没生效，两次读数相同
 
-- [ ] **Step 3：实现**
+- [x] **Step 3：实现**
 
 在 `run()` 取到 `img` 之后、任何训练/比对之前插入：
 
@@ -1694,7 +1694,7 @@ Expected: FAIL——`alignByBase` 还没生效，两次读数相同
 
 后续全部用 `imgUse`（训练、比对都要），**不要**混用 `img`。
 
-- [ ] **Step 4：跑用例确认通过 + 提交 + DEVLOG**
+- [x] **Step 4：跑用例确认通过 + 提交 + DEVLOG**
 
 ---
 
@@ -1712,7 +1712,7 @@ Expected: FAIL——`alignByBase` 还没生效，两次读数相同
 - Consumes: `GrayTool::run()` 里已有的 `reg`（`roiRegion(p)`）与 `img`
 - Produces: 输出字段 `histogram`（QVariantList）、`entropy`（Double）；参数 `outputHistogram`（Bool）
 
-- [ ] **Step 1：追加失败的判据**
+- [x] **Step 1：追加失败的判据**
 
 ```cpp
 // 20260913 ZJH M6c Task 8：直方图与熵（A-24）。
@@ -1772,12 +1772,12 @@ TEST_CASE("浓淡: 直方图与熵——开关缺省关，打开后桶高精确�
 }
 ```
 
-- [ ] **Step 2：跑一次确认失败**
+- [x] **Step 2：跑一次确认失败**
 
 Run: `cmake --build build --config Debug --target quartz_tests` 然后 `./build/Debug/quartz_tests.exe -sf="*TestGray.cpp"`
 Expected: FAIL——`applyParams` 拒绝未知键 `outputHistogram`
 
-- [ ] **Step 3：实现**
+- [x] **Step 3：实现**
 
 `GrayParams` 加 `outputHistogram`（Bool，Expert，缺省 `false`），提示逐字照抄卡尺
 `outputProfile` 那条的口径（每帧 256 个数、产线上没人看、调参时打开）。
@@ -1810,7 +1810,7 @@ Expected: FAIL——`applyParams` 拒绝未知键 `outputHistogram`
 判定**不加新条目**——熵与直方图是调参辅助，不是判据（A-24 在缺口存档里标的是 P2，
 判定页的直方图控件属界面线）。
 
-- [ ] **Step 4：跑用例 + 全量 + 提交 + DEVLOG**
+- [x] **Step 4：跑用例 + 全量 + 提交 + DEVLOG**
 
 ---
 
@@ -1820,7 +1820,7 @@ Expected: FAIL——`applyParams` 拒绝未知键 `outputHistogram`
 
 ## Task 9：闸门、README、HANDOFF
 
-- [ ] **Step 1：干净检出上跑全部闸门**
+- [x] **Step 1：干净检出上跑全部闸门**
 
 ```bash
 cmake --build build --config Debug 2>&1 | grep -iE "error|warning"     # 必须为空
@@ -1834,7 +1834,7 @@ GUI 冒烟：起 `quartz.exe`、12 秒后 `CloseMainWindow()`，检查 `ExitCode
 > **本片开工时踩过的坑**：不要在主检出的工作树上验证——那里带着其他会话未提交的改动，
 > 会掩盖 HEAD 本身的问题（见 `b3ba20c`）。就在本工作树的干净检出上跑。
 
-- [ ] **Step 2：回填 `src/06检测工具/README.md`**
+- [x] **Step 2：回填 `src/06检测工具/README.md`**
 
 算子表加两行（`27轮廓缺陷` / `29差分比对`），并追加一节写清：
 三档判据来源（几何 / 局部 / 样本）与选用顺序、**A-21 为什么并进斑点而不是另起节点**、
@@ -1842,11 +1842,11 @@ GUI 冒烟：起 `quartz.exe`、12 秒后 `CloseMainWindow()`，检查 `ExitCode
 差分比对两种示教的边界与两条 ConfigError、对位开关与几何校正的分工，以及明确不做的部分与理由。
 斑点与浓淡两节也要补上本片新增的参数与输出。
 
-- [ ] **Step 3：更新 `HANDOFF.md`**
+- [x] **Step 3：更新 `HANDOFF.md`**
 
 **按线署名追加**，不要覆盖其他会话那几节（当天同一仓库五条会话并行）。
 
-- [ ] **Step 4：提交**
+- [x] **Step 4：提交**
 
 ```bash
 git commit -- src/06检测工具/README.md HANDOFF.md DEVLOG.md
