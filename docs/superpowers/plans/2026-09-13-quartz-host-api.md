@@ -79,7 +79,7 @@
 **Interfaces:**
 - Produces: `quartz_host.h` 的全部声明（本任务只实现 `qz_version` / `qz_create` / `qz_destroy`，其余留到后续任务）；`quartz::host::HostCore` 类
 
-- [ ] **Step 1：写 `src/11宿主/quartz_host.h`（完整声明，一次写全）**
+- [x] **Step 1：写 `src/11宿主/quartz_host.h`（完整声明，一次写全）**
 
 ```c
 #ifndef QUARTZ_HOST_H
@@ -192,7 +192,7 @@ QZ_API int qz_param_set(QzInstance* h, const char* station, const char* node, co
 #endif /* QUARTZ_HOST_H */
 ```
 
-- [ ] **Step 2：写失败用例 `src/tests/TestHostApi.cpp`（本任务只写拒绝那一条）**
+- [x] **Step 2：写失败用例 `src/tests/TestHostApi.cpp`（本任务只写拒绝那一条）**
 
 ```cpp
 // 20260913 ZJH 宿主接口。测试策略见计划文档「测试策略」一节：
@@ -231,7 +231,7 @@ TEST_CASE("宿主接口：本进程已有 Qt 应用实例时，qz_create 明确�
 }
 ```
 
-- [ ] **Step 3：跑用例确认失败**
+- [x] **Step 3：跑用例确认失败**
 
 ```powershell
 .\scripts\run_tests.ps1 -SourceFilter "*TestHostApi.cpp"
@@ -239,7 +239,7 @@ TEST_CASE("宿主接口：本进程已有 Qt 应用实例时，qz_create 明确�
 
 期望：编译失败，找不到 `quartz_host.h`。
 
-- [ ] **Step 4：写 `HostCore.h`**
+- [x] **Step 4：写 `HostCore.h`**
 
 ```cpp
 #pragma once
@@ -283,7 +283,7 @@ private:
 }   // namespace quartz::host
 ```
 
-- [ ] **Step 5：写 `HostCore.cpp`**
+- [x] **Step 5：写 `HostCore.cpp`**
 
 要点，逐条照做：
 
@@ -297,7 +297,7 @@ private:
 6. `invokeSync`：`QMetaObject::invokeMethod(pContextObject, fn, Qt::BlockingQueuedConnection)`。`pContextObject` 是线程里建的一个普通 `QObject`。**调用方绝不能是 Qt 线程自己**（会死锁），本设计里调用方永远是上位机线程，安全。
 7. `stop()`：`invokeSync` 一件「停装配器」的事 → `QCoreApplication::quit()` → `join()` → `shutdownFoundation()`。幂等。
 
-- [ ] **Step 6：写 `HostApi.cpp`（本任务只实现三个函数）**
+- [x] **Step 6：写 `HostApi.cpp`（本任务只实现三个函数）**
 
 ```cpp
 // 20260913 ZJH 导出层：校验参数 → 编组到 Qt 线程 → catch(...) 兜底。
@@ -365,7 +365,7 @@ QZ_API void qz_destroy(QzInstance* h) {
 }   // extern "C"
 ```
 
-- [ ] **Step 7：写 `src/11宿主/CMakeLists.txt`**
+- [x] **Step 7：写 `src/11宿主/CMakeLists.txt`**
 
 ```cmake
 # 20260913 ZJH 宿主接口（设计 §2）。产出 quartz_host.dll（C ABI）与 quartz_host_probe.exe。
@@ -387,7 +387,7 @@ set_target_properties(quartz_host PROPERTIES PREFIX "")
 
 `SolutionAssembler.cpp` 属 `quartz` 可执行目标、没有独立库可链，与 `src/tests` 的既有做法一致：把那一个源文件也编进本库。在 `add_library` 的源文件表里加一行 `${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp`。
 
-- [ ] **Step 8：接进根 `CMakeLists.txt`**
+- [x] **Step 8：接进根 `CMakeLists.txt`**
 
 在 `add_subdirectory(src/09界面)` 与 `add_subdirectory(src/10应用)` 之间加：
 
@@ -398,11 +398,11 @@ add_subdirectory(src/11宿主)
 
 **两条相邻行都是已提交的**，所以这一处新增在零上下文下自成一个 hunk，与别的会话切得开。
 
-- [ ] **Step 9：接进 `src/tests/CMakeLists.txt`**
+- [x] **Step 9：接进 `src/tests/CMakeLists.txt`**
 
 源文件表加 `TestHostApi.cpp`；`target_link_libraries` 加 `quartz_host`；末尾加 `add_dependencies(quartz_tests quartz_host)`。
 
-- [ ] **Step 10：重新 configure 并跑用例**
+- [x] **Step 10：重新 configure 并跑用例**
 
 ```powershell
 cmake --preset vs2026
@@ -411,7 +411,7 @@ cmake --preset vs2026
 
 期望：`RESULT total=2 passed=2 failed=0`。
 
-- [ ] **Step 11：提交**
+- [x] **Step 11：提交**
 
 ```bash
 git add src/11宿主 src/tests/TestHostApi.cpp CMakeLists.txt src/tests/CMakeLists.txt
