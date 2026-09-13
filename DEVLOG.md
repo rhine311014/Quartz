@@ -2,6 +2,16 @@
 
 ## [2026-09-13]
 
+### 20:10 - HC2 显示出口：降采样离开界面线程（架构线）
+- **修改文件**: `src/07适配层/{ImageReducer.h,.cpp,DisplayImage.h,DisplayWorker.h,.cpp,RecordView.h}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestImageReducer.cpp,TestDisplayWorker.cpp,TestDisplayOutletGain.cpp,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-hc2-display-outlet-design.md`
+- **修改类型**: 新增
+- **修改内容**: HC1 基线报告 §6 把「测量 → 显示」定为 HC2 第一顺位时那还是推断，本切片先把数量出来：用一个不链 Qt、不链本仓任何库的独立探针实测——把大图缩到能上屏的尺寸，**逐级减半两次 29 MP 要 11.6 ms、150 MP 要 60.5 ms**，而这件事现在发生在**界面线程**上（`GlImageView` 每换一张底图建一次金字塔）。按 10 Hz 刷新算，150 MP 就占掉界面线程 **61%**，还没算绘制与事件处理。另两条读数改变了方向：贵的是**插值档位**而不是管道形状（同样缩到 1920 宽，weighted 要 14.7/52.6 ms 而 nearest 只要 0.6/1.1 ms，差 25–50 倍）；而**逐级减半反而比一次大倍率直缩便宜**（29 MP：11.6 vs 14.7）。结论：保留逐级减半保画质，把它挪到工作线程。这个数正是界面线在自己设计文档里列为「不在本阶段、留到 P3 实测」的那一个，两条线不重叠——**渲染怎么画归界面线，什么东西以多大尺寸跨过线程边界归架构线**。
+  **T1 `ImageReducer`**：纯内核，只有 QtCore + HALCON（无部件、无 GL），因此能放任意工作线程、也能离屏单测。写用例时它纠正了我一处**契约错误**：选级判据原写「目标框两轴都要 ≥」，在长宽比不匹配时错得离谱——8192×128 的线扫图放进 1920×1080，高度 128 一开始就小于 1080，会得出「一级都不能降」，白扛 8192 宽的图上界面线程。改为按**适口后真正上屏的尺寸**判（适口比取宽高两比中的小者）。
+  **T2 `DisplayWorker`**：形状与本仓其它有界段刻意一致——一条工作线程 + 每工位一槽 + 覆盖即丢 + 统计可查。与 `DisplayThrottle` 的分工是「那个管多久刷一次（时间维），这个管每次刷多大（体积维）」，接线顺序 `SignalBridge → DisplayThrottle → DisplayWorker → 界面`（反过来会对着即将被丢弃的记录白做重采样）。**核心是产出小图之后立刻放掉源帧**：缩小图的像素是 HALCON 自有内存，源帧此刻就能还给相机池；不放掉的话前面那些降采样只是把工作挪了个线程，池块照旧被显示方长期扣着。`setKeepSourceFrame` 给要放大到 1:1 的消费者留了口子。契约上 `RecordView` 尾部追加 `pReduced`（与 `pFrame` **并存**不取代），`DisplayImage` 拆成独立头避免 DTO 反向依赖内核。**缺省关**——界面线还没接之前开着就是白花 CPU，关着时原样放行，链路仍然是通的。
+  **T3 收益证明**：判据刻意**不是**「更快」（总 CPU 差不多，活没变少只是换了条线程做），而是「**界面线程占用降一个数量级**」——那才是界面卡不卡的决定因素。实测 6 帧 12 MP 缩到 1280×960：界面线程占用 **27584 µs → 325 µs，约 85 倍**；另一条判据是出口走完后保活标记引用计数回到起点，证明没有任何一帧还被显示方扣着。图幅取 12 MP 而不是真机的 29/150 MP 是为了让用例能天天跑。
+  **两个踩过的坑已写进注释**：① `onImplDone` 必须是**槽**——工作线程用 `invokeMethod` 按名字投递，普通成员函数在元对象里查不到，投递**静默失败**且不报编译错，四条用例全在等一个永远不来的信号；② 一次性探针若含中文注释，MSVC 单独编译必须加 `/utf-8`，否则按 ANSI 解码时某些汉字的次字节会把下一行吞进注释（与 PowerShell 那条 BOM 坑同源）。
+  闸门：全量 **499 passed / 0 failed**（14561 断言），零警告，无头 `pass=20 result=ok`。
+- **关联功能**: 高并发架构线 HC2 显示出口
 ### 20:05 - H1 P3 GL 视图接进工位格，引擎可切换（界面线）
 - **修改文件**: `src/09界面/图像视图/{ImageViewPort.h,ImageViewPorts.h,ImageViewPorts.cpp}`（新增）, `src/09界面/图像视图/{GlImageView.h,.cpp}`, `src/09界面/运行画面/{StationTile.h,.cpp,StationGrid.h,.cpp,RunWindow.cpp}`, `src/07适配层/{AppSettings.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p3-gl-runscreen.png`（新增）
 - **修改类型**: 新增/修改
