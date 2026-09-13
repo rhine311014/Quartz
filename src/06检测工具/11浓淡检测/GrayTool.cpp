@@ -4,6 +4,7 @@
 #include "BaseTransform.h"
 #include <QMetaType>
 #include <QPointF>
+#include <QVariantList>
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
@@ -18,6 +19,8 @@ inline PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBas
 QVector<abi::FieldDesc> GrayTool::outputFields() const {
     return {field("value", "统计值", QMetaType::Double), field("mean", "均值", QMetaType::Double), field("deviation", "标准差", QMetaType::Double),
             field("min", "最小", QMetaType::Double), field("max", "最大", QMetaType::Double), field("range", "极差", QMetaType::Double),
+            // 20260913 ZJH M6c A-24：熵是一个数恒出；直方图是 256 桶的多行字段，由 outputHistogram 开关控制出不出
+            field("entropy", "熵", QMetaType::Double, "bit"), field("histogram", "直方图", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
@@ -32,6 +35,10 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("min"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("max"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("range"), {dNaN});
+    // 20260913 ZJH M6c A-24：熵与直方图一并纳入「在场性」预写——没量到就是 NaN 与空表，
+    // 绝不让上一帧的读数留在结果表里冒充本帧
+    table.setScalar(ctx.strNode, QStringLiteral("entropy"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("histogram"), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -42,7 +49,8 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov;
         if (p.bCircle) { abi::OverlayItem c; c.kind = abi::OverlayKind::Circle; c.color = abi::OverlayColor::Info; c.dRow = p.dRow; c.dCol = p.dCol; c.dRadius = p.dRadius; ov.push_back(c); }
         else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
-        double dMean = dNaN, dDev = dNaN, dMin = dNaN, dMax = dNaN, dRange = dNaN;
+        double dMean = dNaN, dDev = dNaN, dMin = dNaN, dMax = dNaN, dRange = dNaN, dEntropy = dNaN;
+        QVariantList lstHisto;
         if (!bOutside) {
             const HalconCpp::HRegion reg = roiRegion(p);
             // 20260905 ZJH HALCON 偏差（HRegion.h 确认）：Intensity 与 brief 假设一致——
@@ -58,6 +66,22 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
             // 20260905 ZJH 空区域时这些 HTuple 长度是 0，直接下标会越界；ROI 与图相交为空（预检没拦住的边界情形）会走到这
             if (htMean.Length() > 0) { dMean = htMean[0].D(); dDev = htDev[0].D(); }
             if (htMin.Length() > 0)  { dMin = htMin[0].D(); dMax = htMax[0].D(); dRange = htRange[0].D(); }
+            // 20260913 ZJH M6c A-24 熵（entropy_gray）：HRegion.h 第 1566 行确认是 HRegion 的成员、图作入参，
+            // `HTuple EntropyGray(const HImage& Image, HTuple* Anisotropy) const;` 返回值给熵、出参给各向异性。
+            // 各向异性这里不出：它描述的是灰度分布相对中位数的偏斜，对「表面是否均匀」这件事没有独立判据，
+            // 多一个键就多一处要在界面、结果表、报表三处解释的东西，用得上时再加
+            HalconCpp::HTuple htAniso;
+            const HalconCpp::HTuple htEntropy = reg.EntropyGray(img, &htAniso);
+            if (htEntropy.Length() > 0) dEntropy = htEntropy[0].D();
+            // 20260913 ZJH M6c A-24 直方图（gray_histo）：返回值是**绝对**直方图（每桶的像素个数），
+            // 出参才是相对（归一化）直方图。这里出绝对值——像素个数能直接和面积、和 areaMin 这类
+            // 参数对上号，相对值还得乘回总数；界面要画归一化的除一下即可，反过来就除不回去了
+            if (m_params.outputHistogram()) {
+                HalconCpp::HTuple htRel;
+                const HalconCpp::HTuple htAbs = reg.GrayHisto(img, &htRel);
+                lstHisto.reserve(static_cast<int>(htAbs.Length()));
+                for (Hlong i = 0; i < htAbs.Length(); ++i) lstHisto.push_back(htAbs[i].D());
+            }
         }
         // 20260905 ZJH 选中的统计量同时写进 value：判定只认一个键，下游也只认一个键，
         // 不必知道用户选了哪个统计量
@@ -75,6 +99,11 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("min"), {dMin});
         table.setScalar(ctx.strNode, QStringLiteral("max"), {dMax});
         table.setScalar(ctx.strNode, QStringLiteral("range"), {dRange});
+        table.setScalar(ctx.strNode, QStringLiteral("entropy"), {dEntropy});
+        table.setScalar(ctx.strNode, QStringLiteral("histogram"), lstHisto);
+        // 20260913 ZJH M6c A-24：熵与直方图**不产生检查项**。它们是调参辅助——
+        // 「熵大于多少算不均匀」没有跨产品的普适口径，硬塞进判定只会让现场对着一个说不清的数字调；
+        // 真要判均匀性，用已有的标准差/极差，那两个有明确的量纲和物理含义
         abi::CheckItem itValue;
         itValue.strName = QStringLiteral("统计值"); itValue.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
         itValue.dValue = dValue; itValue.dMin = m_params.valueMin(); itValue.dMax = m_params.valueMax(); itValue.bOk = bOk;

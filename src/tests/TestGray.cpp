@@ -170,3 +170,69 @@ TEST_CASE("浓淡检测: 均值/标准差/极差、统计量切换、随基准�
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+
+// 20260913 ZJH M6c Task 8：直方图与熵（A-24）。
+// 直方图用**二值合成图**判：只有两个非零桶，桶高精确等于各自的像素数——
+// 这种判据不给浮点容差留余地，接错了图或算错了区域立刻就露。
+// 开关缺省**关**，与卡尺的幅值曲线同一条理由：每帧 256 个数，产线运行时没人看，
+// 开着白占结果表与显示包的带宽；调参时打开。熵**恒算**（一个数，代价可忽略）。
+TEST_CASE("浓淡: 直方图与熵——开关缺省关，打开后桶高精确可算") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadGray(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // ROI 取 (50,50)-(149,149) = 100x100 = 10000 px。
+    // 里面放一块 (50,50)-(99,99) 的 50x50 = 2500 px 亮方（灰 200），其余 7500 px 是底色 50。
+    // 两个灰度、占比 0.25 / 0.75
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 50.0);
+    HRegion sq; sq.GenRectangle1(50.0, 50.0, 99.0, 99.0);
+    img = img.PaintRegion(sq, 200.0, "fill");
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "浓淡";
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 50.0}, {"c1", 50.0}, {"r2", 149.0}, {"c2", 149.0}});
+    ps.set("statistic", QStringLiteral("mean"));
+    ps.set("valueMin", -1e9); ps.set("valueMax", 1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+
+    // 缺省：直方图为空表（开关没开）
+    CHECK(table.scalar("浓淡.histogram").isEmpty());
+    // 熵恒算。两个灰度、占比 0.75 / 0.25 => H = -0.75*log2(0.75) - 0.25*log2(0.25) = 0.8113
+    // 20260913 ZJH 先判长度再按下标取，**必须用 REQUIRE**：Debug 版 Qt 容器越界是 Q_ASSERT，
+    // 在 Windows 上是模态对话框，CHECK 不中断会让整个测试进程静默挂死十几分钟
+    REQUIRE(table.scalar("浓淡.entropy").size() == 1);
+    CHECK(table.scalar("浓淡.entropy")[0].toDouble() == doctest::Approx(0.8113).epsilon(0.01));
+    // 均值也顺手对一下，确认 ROI 框对了：0.75*50 + 0.25*200 = 87.5
+    CHECK(table.scalar("浓淡.mean")[0].toDouble() == doctest::Approx(87.5).epsilon(0.001));
+
+    // 打开开关：长度 256，第 50 桶 = 7500、第 200 桶 = 2500，其余全 0
+    ps.set("outputHistogram", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const QVariantList lstHisto = table.scalar("浓淡.histogram");
+    REQUIRE(lstHisto.size() == 256);
+    CHECK(lstHisto[50].toDouble() == doctest::Approx(7500.0));
+    CHECK(lstHisto[200].toDouble() == doctest::Approx(2500.0));
+    CHECK(lstHisto[100].toDouble() == doctest::Approx(0.0));
+    CHECK(lstHisto[0].toDouble() == doctest::Approx(0.0));
+
+    // 判定**不受影响**：熵与直方图是调参辅助不是判据，检查项条数不变
+    CHECK(checkItemsFromList(table.scalar("浓淡.items")).size() == 1);
+
+    // ROI 出图时：直方图与熵都停在「没量到」的样子，不留上一帧的值
+    ps.set("roiRect1", QVariantMap{{"r1", 500.0}, {"c1", 500.0}, {"r2", 600.0}, {"c2", 600.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("浓淡.histogram").isEmpty());
+    REQUIRE(table.scalar("浓淡.entropy").size() == 1);
+    CHECK(std::isnan(table.scalar("浓淡.entropy")[0].toDouble()));
+
+    // JSON 往返
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("outputHistogram").toBool());
+}

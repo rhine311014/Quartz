@@ -30,6 +30,7 @@ public:
     ShapeRoi roi() const { return m_roi; }
     QString  statistic() const { return m_strStatistic; }
     double   percent() const { return m_dPercent; }
+    bool     outputHistogram() const { return m_bOutputHistogram; }   // 20260913 ZJH M6c A-24
     double   valueMin() const { return m_dValueMin; }
     double   valueMax() const { return m_dValueMax; }
 private:
@@ -37,6 +38,9 @@ private:
     ShapeRoi m_roi;
     QString  m_strStatistic = QStringLiteral("mean");
     double   m_dPercent = 0.0;
+    // 20260913 ZJH M6c A-24：直方图开关。缺省关——256 个数逐帧进结果表，产线跑起来没人看，
+    // 白占带宽；调参时打开看分布。熵只有一个数，恒算，不设开关
+    bool     m_bOutputHistogram = false;
     double   m_dValueMin = -1e9, m_dValueMax = 1e9;
 };
 }

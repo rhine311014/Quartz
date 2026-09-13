@@ -111,7 +111,7 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         bo.strTip = QStringLiteral("本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——"
                                    "相邻格子之间本来就有的灰度差，要比它小");
         bo.strDependKey = QStringLiteral("segMode"); bo.lstShowWhen = {QStringLiteral("block")}; v.push_back(bo);
-        // 20260913 ZJH M6c / A-23：面积占比。「有无判定」最直接的形态——占比低于下限即"没装上"。
+        // 20260913 ZJH M6c / A-23：面积占比。「有无判定」最直接的形态——占比低于下限即「没装上」。
         // 分母取 **ROI 区域的真实面积**（run() 里用 area_center 算），不是参数里的标称尺寸：
         // ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大
         abi::ParamSpec rrmin = spec("areaRatioMin", "面积占比下限", T::Judge, "判定", P::Double, -1e9);
@@ -121,7 +121,7 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         abi::ParamSpec rrmax = spec("areaRatioMax", "面积占比上限", T::Judge, "判定", P::Double, 1e9);
         rrmax.varMin = -1e9; rrmax.varMax = 1e9; rrmax.nDecimals = 4; v.push_back(rrmax);
         // 20260913 ZJH M6c / A-21：最大斑面积**判定**。与「筛选」组的 areaMax 不是一回事——
-        // 那个是筛掉不要的斑（进不了统计），这个是判"有没有哪一个特别大"。
+        // 那个是筛掉不要的斑（进不了统计），这个是判「有没有哪一个特别大」。
         // 总面积那条替代不了它：一百个小点与一个大坑的总面积可以相同，严重程度天差地别
         abi::ParamSpec aml = spec("areaMaxLimit", "最大斑面积上限", T::Judge, "判定", P::Double, 1e9);
         aml.varMin = -1e9; aml.varMax = 1e9; aml.strSuffix = QStringLiteral("px2"); aml.nDecimals = 1;

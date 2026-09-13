@@ -2,6 +2,18 @@
 
 ## [2026-09-13]
 
+### 23:35 - M6c P4：浓淡加直方图与熵（A-24），四段开发全部走完
+- **修改文件**: `src/06检测工具/11浓淡检测/{GrayParams.h,GrayParams.cpp,GrayTool.cpp}`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestGray.cpp`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-24 的**算法侧**。`entropy_gray` 出熵（恒算，一个数），`gray_histo` 出 256 桶直方图（`outputHistogram` 开关控制，**缺省关**）。开关的理由与卡尺的「输出幅值曲线」逐字相同：逐帧 256 个数，产线跑起来没人看，开着只是白占结果表与显示包的带宽；调参时打开。
+  **直方图出绝对值不出相对值**（`gray_histo` 返回值是绝对、出参才是相对）：像素个数能直接和面积、和 `areaMin` 这类参数对上号；界面要画归一化的除一下即可，反过来就除不回去。
+  **熵与直方图不产生任何检查项**，检查项仍是 1 条。「熵大于多少算不均匀」没有跨产品的普适口径，硬塞进判定只会让现场对着一个说不清的数字调；真要判均匀性，已有的标准差/极差有明确量纲。各向异性（`entropy_gray` 的第二个出参）同理不出。
+  两者都纳入**在场性**预写：出图时熵是 NaN、直方图是空表，绝不留上一帧的读数。
+  用例用**二值合成图**判，不给浮点容差留余地：ROI 100×100 = 10000 px 里放 50×50 = 2500 px 的亮方，直方图必须只有两个非零桶且桶高精确是 7500 与 2500，熵必须是 `−0.75·log₂0.75 − 0.25·log₂0.25 = 0.8113`。
+  **RED 阶段的一条印证**：`outputHistogram` 还不是合法键时 `applyParams` 并**不失败**——`ParamSet::validate` 对未知键是忽略，对越界是钳位，两种情况都不拒绝。红灯是靠「先 REQUIRE 长度再取下标」报出来的；若按 CHECK 写，空表下标就是 Debug 版 Qt 的模态断言框，进程静默挂死。
+  用例 16 断言。闸门：全量 **506 passed / 0 failed**（14924 断言），零警告。**M6c 四段开发全部走完**，剩收口
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 23:05 - M6c P3：差分比对节点 VariationCompare（模型/训练态 + 资产/文件夹训练 + 对位），P3 结项
 - **修改文件**: `src/06检测工具/29差分比对/{VariationCompareParams.h,.cpp,VariationCompareTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestVariationCompare.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
