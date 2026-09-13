@@ -321,3 +321,37 @@ TEST_CASE("主站通道：PLC 未上电时启动仍成功，通上后自己接�
     CHECK(strErr.contains(QStringLiteral("重连中")));
     pCh->stop();
 }
+
+TEST_CASE("主站通道：链路在两次请求之间静默断掉也能自愈" * doctest::timeout(90)) {
+    // 20260913 ZJH 这条专照一个**曾经永久卡死**的路径：onLinkBroken 只在「请求过程中失败」时
+    // 被调用，而链路完全可能在两次请求**之间**断掉（对端进程退出、网线拔掉）。若此时上一次重连
+    // 刚成功过（计数归零、单次定时器已打完），就没有任何人再去安排重连——通道从此永远连不回来，
+    // 而错误文案还一直写「重连中」。修法是 ensureLink 发现没有重连在排队时自己武装一次定时器。
+    //
+    // 与上一条「断线后靠退避自愈」的区别：那条在断线后**立刻发请求**，由请求失败触发 onLinkBroken；
+    // 这条断线后**先静置**，让状态回到「没人排队重连」，再发请求
+    LineServerThread srv;
+    REQUIRE(srv.startAndWait());
+    auto pCh = makeChannel(srv.port(), 300);
+    QString strErr;
+    REQUIRE(pCh->start(&strErr));
+    QVector<quint16> out;
+    REQUIRE(pCh->readWords(100, 1, &out, &strErr));
+    CHECK(pCh->retryCount() == 0);        // 首连成功，计数为零、定时器没在跑
+
+    srv.dropNow();
+    QThread::msleep(300);                 // 静置：断线期间**不发任何请求**
+
+    bool bRecovered = false;
+    QString strLast;
+    for (int i = 0; i < 125 && !bRecovered; ++i) {
+        QThread::msleep(200);
+        out.clear();
+        strErr.clear();
+        bRecovered = pCh->readWords(100, 1, &out, &strErr);
+        if (!bRecovered) strLast = strErr;
+    }
+    CHECK_MESSAGE(bRecovered, strLast.toStdString());
+    CHECK(out.size() == 1);
+    pCh->stop();
+}
