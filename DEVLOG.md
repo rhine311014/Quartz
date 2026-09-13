@@ -2,6 +2,15 @@
 
 ## [2026-09-13]
 
+### 22:35 - M6c P2-②：轮廓缺陷加椭圆模式，P2 结项
+- **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.cpp,ContourDefectTool.cpp}`, `src/tests/TestContourDefect.cpp`
+- **修改类型**: 新增
+- **修改内容**: 椭圆**没有闭式最近点**（点到椭圆要解四次方程），所以走另一条路：`gen_ellipse_contour_xld` 按 1.0 px 分辨率生成理想轮廓，再用 `distance_pc` 批量求距离。采样误差有界——分辨率 `dRes` 时相邻两点的弦高误差约 `dRes²/(8·R_min)`，取 1.0、R_min=80 时是 0.0016 px，远小于判据量级。
+  **`distance_pc` 给的是无符号距离**，符号靠椭圆的归一化式 `(u/r1)²+(v/r2)²` 另判（>1 在外为正 = 毛刺，<1 在内为负 = 缺口）。这一步写反时**绝对值仍然是对的**，只判深度的用例照不出来，所以用例里专门立了一条「内凹必须进 maxInward 而不是 maxOutward」。
+  **HALCON 偏差两条**：① `fit_ellipse_contour_xld` 比圆**多一个 `VossTabSize` 入参**（Voss 查表法表长，官方例程用 200），实施计划里的片段漏了它，写之前核对头文件才发现。② 稳健算法名三种形状各不相同（线 `tukey`、圆 `atukey`、椭圆 `ftukey`），而 `geotukey` / `geometric` 两个名字**圆与椭圆共用**——枚举合表里它们各只列一次，跨键校验按形状各自的白名单判。
+  用例四组 82 断言。闸门：全量 **500 passed / 0 failed**（14700 断言），零警告。**M6c P2 结项**（A-17 线/圆/椭圆三档齐）
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 22:10 - M6c P2-①：轮廓缺陷节点 ContourDefect（直线 + 圆）
 - **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.h,.cpp,ContourDefectTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestContourDefect.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

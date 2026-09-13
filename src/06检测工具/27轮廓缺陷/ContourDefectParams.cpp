@@ -9,7 +9,11 @@ const QStringList& ContourDefectParams::algorithmsFor(const QString& strShape) {
     static const QStringList s_lstLine{QStringLiteral("tukey"), QStringLiteral("huber"), QStringLiteral("regression")};
     static const QStringList s_lstCircle{QStringLiteral("atukey"), QStringLiteral("geotukey"),
                                          QStringLiteral("algebraic"), QStringLiteral("geometric")};
-    return strShape == QStringLiteral("circle") ? s_lstCircle : s_lstLine;
+    static const QStringList s_lstEllipse{QStringLiteral("ftukey"), QStringLiteral("geotukey"),
+                                          QStringLiteral("fitzgibbon"), QStringLiteral("geometric")};
+    if (strShape == QStringLiteral("circle")) return s_lstCircle;
+    if (strShape == QStringLiteral("ellipse")) return s_lstEllipse;
+    return s_lstLine;
 }
 
 const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
@@ -17,9 +21,9 @@ const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
         using T = abi::ParamTier; using P = abi::ParamType;
         QVector<abi::ParamSpec> v;
         abi::ParamSpec sh = spec("shape", "理想几何", T::Field, "量测", P::Enum, QStringLiteral("line"));
-        sh.lstEnumText = {QStringLiteral("直线"), QStringLiteral("圆")};
-        sh.lstEnumValue = {QStringLiteral("line"), QStringLiteral("circle")};
-        sh.strTip = QStringLiteral("拿什么当「本该是什么样」的参照。轮廓与它的偏差就是缺陷");
+        sh.lstEnumText = {QStringLiteral("直线"), QStringLiteral("圆"), QStringLiteral("椭圆")};
+        sh.lstEnumValue = {QStringLiteral("line"), QStringLiteral("circle"), QStringLiteral("ellipse")};
+        sh.strTip = QStringLiteral("拿什么当「本该是什么样」的参照。轮廓与它的偏差就是缺陷。椭圆那一档比线/圆慢一些——椭圆没有闭式最近点，算残差要先生成一条稠密的理想轮廓再逐点求距离");
         v.push_back(sh);
         abi::ParamSpec roi = spec("roi", "检测区域", T::Field, "量测", P::Roi,
                                   QVariantMap{{"row", 200.0}, {"col", 200.0}, {"phi", 0.0}, {"len1", 100.0}, {"len2", 20.0}});
@@ -50,16 +54,20 @@ const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
         // 为什么不做成随形状切换的两张表：ParamSpec 的 lstEnumValue 是静态的，
         // 界面按它渲染下拉框、没有「随另一个键换表」的机制（strDependKey 只管显示与否）。
         // 合表 + 跨键校验是现有机制下唯一能做对的形态，错误文案会把该形状的可选值列出来
+        // 20260913 ZJH 注意 geotukey / geometric 两个名字**圆与椭圆共用**（HALCON 就是这么定的），
+        // 所以这张合表里它们各只出现一次，跨键校验按形状各自的白名单判
         fa.lstEnumText = {QStringLiteral("直线·tukey 稳健"), QStringLiteral("直线·huber 稳健"), QStringLiteral("直线·regression 非稳健"),
-                          QStringLiteral("圆·atukey 稳健"), QStringLiteral("圆·geotukey 稳健"),
-                          QStringLiteral("圆·algebraic 非稳健"), QStringLiteral("圆·geometric 非稳健")};
+                          QStringLiteral("圆·atukey 稳健"), QStringLiteral("圆·algebraic 非稳健"),
+                          QStringLiteral("椭圆·ftukey 稳健"), QStringLiteral("椭圆·fitzgibbon 非稳健"),
+                          QStringLiteral("圆/椭圆·geotukey 稳健"), QStringLiteral("圆/椭圆·geometric 非稳健")};
         fa.lstEnumValue = {QStringLiteral("tukey"), QStringLiteral("huber"), QStringLiteral("regression"),
-                           QStringLiteral("atukey"), QStringLiteral("geotukey"),
-                           QStringLiteral("algebraic"), QStringLiteral("geometric")};
+                           QStringLiteral("atukey"), QStringLiteral("algebraic"),
+                           QStringLiteral("ftukey"), QStringLiteral("fitzgibbon"),
+                           QStringLiteral("geotukey"), QStringLiteral("geometric")};
         fa.strTip = QStringLiteral("**必须用稳健算法**（tukey / huber 族），这是本节点成败的关键："
                                    "普通最小二乘会被大缺口整体拽偏，于是缺口把自己藏掉一半，而且**缺口越大藏得越多**——"
                                    "恰好在最该报警的时候最不准。非稳健档只留给诊断用。"
-                                   "注意算法名两种形状各不相同：直线 tukey/huber、圆 atukey/geotukey");
+                                   "注意算法名三种形状各不相同：直线 tukey/huber、圆 atukey、椭圆 ftukey（geotukey 圆与椭圆共用）");
         v.push_back(fa);
 
         abi::ParamSpec tol = spec("tolerance", "缺陷容差", T::Field, "判据", P::Double, 1.0);
@@ -105,7 +113,7 @@ bool ContourDefectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QStringList& lstOk = algorithmsFor(strShape);
     if (!lstOk.contains(strAlgo)) {
         if (pErr) *pErr = QStringLiteral("形状「%1」不支持拟合算法「%2」，可选：%3。"
-                                         "HALCON 的稳健算法名三种形状各不相同，直线是 tukey/huber、圆是 atukey/geotukey")
+                                         "HALCON 的稳健算法名三种形状各不相同：直线 tukey/huber、圆 atukey/geotukey、椭圆 ftukey/geotukey")
                               .arg(strShape, strAlgo, lstOk.join(QStringLiteral(" / ")));
         return false;
     }

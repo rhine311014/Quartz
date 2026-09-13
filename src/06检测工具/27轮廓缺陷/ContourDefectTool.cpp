@@ -160,6 +160,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         }
 
         const bool bLine = m_params.shape() == QStringLiteral("line");
+        const bool bEllipse = m_params.shape() == QStringLiteral("ellipse");
         const std::string strAlgo = m_params.fitAlgorithm().toStdString();
         std::vector<double> vecResidual(static_cast<std::size_t>(nPts), 0.0);
         double dFitResidual = dNaN;
@@ -193,6 +194,54 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             dFitResidual = std::sqrt(dSumSq / static_cast<double>(nPts));
             itIdeal.kind = abi::OverlayKind::Polyline;
             itIdeal.pts = {QPointF(dC1, dR1), QPointF(dC2, dR2)};
+        } else if (bEllipse) {
+            double dEr = 0, dEc = 0, dEPhi = 0, dR1 = 0, dR2 = 0, dStart = 0, dEnd = 0;
+            HalconCpp::HString hsOrder;
+            // FitEllipseContourXld(Algorithm, MaxNumPoints, MaxClosureDist, ClippingEndPoints,
+            //                      **VossTabSize**, Iterations, ClippingFactor, 8 个出参)
+            // ——已核实 HXLDCont.h:325。比圆多一个 VossTabSize（Voss 查表法的表长，官方例程用 200），
+            // 漏掉它会挑到别的重载或直接编不过
+            hoOne.FitEllipseContourXld(strAlgo.c_str(), -1, 0.0, 0, 200, 3, 2.0,
+                                       &dEr, &dEc, &dEPhi, &dR1, &dR2, &dStart, &dEnd, &hsOrder);
+            if (!(dR1 > 0.0) || !(dR2 > 0.0)) {
+                ctx.strError = QStringLiteral("椭圆拟合失败（半轴 %1 / %2）：轮廓点不足或不成椭圆")
+                                   .arg(dR1, 0, 'f', 2).arg(dR2, 0, 'f', 2);
+                table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+                return abi::ToolStatus::Ok;
+            }
+            // 20260913 ZJH 椭圆**没有闭式最近点**（点到椭圆要解四次方程）。做法：按细分辨率生成
+            // 理想椭圆轮廓，再用 distance_pc 批量求距离。采样误差有界——分辨率 dRes 时相邻两点的
+            // 弦高误差约 dRes²/(8·R_min)，取 1.0 px、R_min=80 时是 0.0016 px，远小于缺陷判据的量级
+            HalconCpp::HXLDCont hoIdeal;
+            hoIdeal.GenEllipseContourXld(dEr, dEc, dEPhi, dR1, dR2, 0.0, 6.28318530717958647692,
+                                         "positive", 1.0);
+            HalconCpp::HTuple htDistMin, htDistMax;
+            hoIdeal.DistancePc(htRows, htCols, &htDistMin, &htDistMax);
+            // **distance_pc 给的是无符号距离**，符号必须另判：把点转进椭圆自身坐标系，
+            // 代进归一化式 (u/r1)²+(v/r2)²，大于 1 在外（正 = 毛刺）、小于 1 在内（负 = 缺口）。
+            // 这一步写反的话缺口会跑进 maxOutward，而绝对值仍然是对的——只判深度的用例照不出来，
+            // 所以用例里专门立了一条「内凹必须进 maxInward」（TestContourDefect ④）
+            const double dCos = std::cos(dEPhi), dSin = std::sin(dEPhi);
+            double dSumSq = 0.0;
+            for (Hlong i = 0; i < nPts; ++i) {
+                const double dDr = htRows[i].D() - dEr, dDc = htCols[i].D() - dEc;
+                const double u = -dDr * dSin + dDc * dCos;   // 沿长轴（与 FindEllipse 的叠加同一套基）
+                const double v = dDr * dCos + dDc * dSin;    // 沿短轴
+                const double dNorm = (u / dR1) * (u / dR1) + (v / dR2) * (v / dR2);
+                const double d = (dNorm >= 1.0 ? 1.0 : -1.0) * htDistMin[i].D();
+                vecResidual[static_cast<std::size_t>(i)] = d;
+                dSumSq += d * d;
+            }
+            dFitResidual = std::sqrt(dSumSq / static_cast<double>(nPts));
+            // OverlayKind 没有 Ellipse 这一档，折线近似（与找椭圆 FindEllipseTool 同一套画法）
+            itIdeal.kind = abi::OverlayKind::Polyline;
+            constexpr int kSeg = 96;
+            itIdeal.pts.reserve(kSeg + 1);
+            for (int k = 0; k <= kSeg; ++k) {
+                const double t = 2.0 * 3.14159265358979323846 * (static_cast<double>(k) / kSeg);
+                const double uu = dR1 * std::cos(t), ww = dR2 * std::sin(t);
+                itIdeal.pts.push_back(QPointF(dEc + uu * dCos + ww * dSin, dEr - uu * dSin + ww * dCos));
+            }
         } else {
             double dCr = 0, dCc = 0, dRad = 0, dStart = 0, dEnd = 0;
             HalconCpp::HString hsOrder;

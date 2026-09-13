@@ -271,3 +271,57 @@ TEST_CASE("轮廓缺陷 ③: 圆模式 / 跟随基准 / 参数校验 / JSON 往�
         CHECK(o.value(QStringLiteral("gapMax")).toInt() == 4);
     }
 }
+
+// ============================================================================
+// ④ 椭圆模式
+// ============================================================================
+// 20260913 ZJH M6c Task 4：椭圆。椭圆没有闭式最近点（点到椭圆要解四次方程），
+// 改用 gen_ellipse_contour_xld 生成稠密理想轮廓 + distance_pc 求距离。
+// 两条判据，第二条才是这一支的要害：
+//   · 已知深度的缺口必须量到真值（与直线/圆同一条）；
+//   · **符号确实另判对了**——distance_pc 给的是**无符号**距离，符号靠椭圆的归一化式
+//     (u/r1)²+(v/r2)² 另判。这一步写反的话，内凹的缺口会跑进 maxOutward，
+//     而绝对值仍然是对的，只判深度的用例照不出来。
+TEST_CASE("轮廓缺陷 ④: 椭圆模式，缺口深度可算且符号判对") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ResultTable tab;
+
+    // 长短半轴 120/80 的亮椭圆，在长轴右端（200,320）啃掉一个半径 6 的圆 ⇒
+    // 最深处离理想椭圆 6 px，缺口深度真值 6.0
+    HImage img; img.GenImageConst("byte", 400, 400); img = img.ScaleImage(0.0, 40.0);
+    HRegion ell; ell.GenEllipse(200.0, 200.0, 0.0, 120.0, 80.0);
+    HRegion bite; bite.GenCircle(200.0, 320.0, 6.0);
+    img = img.PaintRegion(ell.Difference(bite), 220.0, "fill");
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("ellipse"));
+    ps.set("roi", QVariantMap{{"row", 200.0}, {"col", 200.0}, {"phi", 0.0}, {"len1", 140.0}, {"len2", 100.0}});
+    ps.set("edgeAlpha", 1.0); ps.set("edgeLow", 20.0); ps.set("edgeHigh", 40.0);
+    ps.set("minContourLength", 20.0);
+    ps.set("fitAlgorithm", QStringLiteral("ftukey"));
+    ps.set("tolerance", 1.5); ps.set("gapMax", 2); ps.set("minDefectLength", 3.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(runTool(pTool.get(), tab, img) == ToolStatus::Ok);
+    INFO("椭圆缺口深度 " << res(tab, "maxInward") << "（真值 6），毛刺 " << res(tab, "maxOutward")
+         << "，个数 " << res(tab, "count") << "，拟合残差 " << res(tab, "fitResidual"));
+    CHECK(res(tab, "count") >= 1.0);
+    CHECK(res(tab, "maxInward") == doctest::Approx(6.0).epsilon(0.1));
+    // **符号判对了**：内凹的缺口必须进 maxInward。这一步写反的话它会跑进 maxOutward
+    CHECK(res(tab, "maxOutward") < 2.0);
+    // 完好的椭圆上零缺陷——没有这一条，上面的读数可能只是把采样误差当成了缺陷
+    HImage imgOk; imgOk.GenImageConst("byte", 400, 400); imgOk = imgOk.ScaleImage(0.0, 40.0);
+    imgOk = imgOk.PaintRegion(ell, 220.0, "fill");
+    REQUIRE(runTool(pTool.get(), tab, imgOk) == ToolStatus::Ok);
+    INFO("完好椭圆检出 " << res(tab, "count") << " 个（必须为 0），拟合残差 " << res(tab, "fitResidual"));
+    CHECK(res(tab, "count") == doctest::Approx(0.0));
+    CHECK(res(tab, "fitResidual") < 0.8);
+
+    // 拟合算法按形状分表：给椭圆填圆的 atukey 会被拒，错误文案要列出椭圆的可选值
+    ps.set("fitAlgorithm", QStringLiteral("atukey"));
+    QString strBad;
+    CHECK_FALSE(pTool->applyParams(ps, &strBad));
+    CHECK(strBad.contains(QStringLiteral("ftukey")));
+}
