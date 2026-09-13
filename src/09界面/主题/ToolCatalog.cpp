@@ -4,7 +4,7 @@ namespace quartz::ui {
 
 namespace {
 
-// 20260906 ZJH 静态目录表（U1 设计 §8）：13 条，类型名以各插件 staticTypeName() 为准、逐条核对过
+// 20260906 ZJH 静态目录表（U1 设计 §8）：14 条（20260913 M2-T1 加入位置修正），类型名以各插件 staticTypeName() 为准、逐条核对过
 // （src/06检测工具 下 13 个子目录各暴露一个 staticTypeName，另外 4 个子目录——像素转物理/PLC读/PLC写/存图——
 // 不实现 ITool、不进 ToolRegistry，不在此表里）。声明顺序即「工具箱顺序」：采集 → 定位 → 测量 → 读码识别 → 判定 → 模板，
 // all() 直接原样返回，不再另排序。函数内 static 只构造一次，QVector<ToolInfo> 用聚合初始化（ToolInfo 是聚合类型）
@@ -13,6 +13,8 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("ImageSource"), QStringLiteral("图像源"),   ToolCategory::Acquire,  false },
         { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false },
         { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false },
+        // 20260913 ZJH M2-T1：位置修正。归「定位」类——与形状匹配/拟合直线同样是「产出位置信息供别人用」
+        { QStringLiteral("Fixture"),     QStringLiteral("位置修正"), ToolCategory::Locate,   false },
         { QStringLiteral("Caliper"),     QStringLiteral("卡尺"),     ToolCategory::Measure,  false },
         { QStringLiteral("FindCircle"),  QStringLiteral("找圆"),     ToolCategory::Measure,  false },
         { QStringLiteral("Blob"),        QStringLiteral("斑点"),     ToolCategory::Measure,  false },

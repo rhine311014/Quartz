@@ -51,6 +51,9 @@ add_executable(quartz_tests
     TestGray.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp
+    # 20260913 ZJH M2-T1：位置修正。四组判据——像素口径（基准把参考点精确映到当前点，含 180° 姿态）、
+    # 三种来源与判定、端到端（图旋转后下游卡尺 ROI 跟随，含不接基准的分辨力自证）、参数校验与错误路径
+    TestFixture.cpp
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp

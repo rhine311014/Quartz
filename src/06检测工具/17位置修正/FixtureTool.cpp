@@ -1,0 +1,281 @@
+#include "FixtureTool.h"
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
+#include <QMetaType>
+#include <QPointF>
+#include <cmath>
+#include <limits>
+
+namespace quartz::tools {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;   // MSVC 默认不给 M_PI
+constexpr double kRadToDeg = 180.0 / kPi;
+constexpr double kDegToRad = kPi / 180.0;
+
+// ============================================================================
+// 20260913 ZJH 坐标口径——**本文件最要紧的一件事**，写在最前面。
+//
+// HALCON 对同一个 hom_mat_2d 有两套坐标口径（abi/BaseTransform.h 有完整说明）：
+//   · point_2d 口径：直接把矩阵套到坐标上，原点在左上像素的**中心**；
+//     `vector_angle_to_rigid` / `vector_to_similarity` 这类**从坐标构造矩阵**的算子用的就是它
+//     ——它们解的方程是「A·P + t = Q」，P/Q 就是喂进去的那两个数。
+//   · 像素口径：先把坐标从「原点在左上像素中心」挪到「原点在左上像素左上角」（各 +0.5），
+//     套完矩阵再挪回来。变换图元的算子（affine_trans_contour_xld / _region / _image）走这一套，
+//     **下游算子消费 base 时用的 abi::transformBasePoint 也走这一套**。
+//
+// 两者只在矩阵的线性部分不是单位阵时才分家：设线性部分为 A、平移为 t，
+//   point_2d：Q = A·P + t
+//   像素：    Q = A·(P + h) + t − h，其中 h = (0.5, 0.5)
+// 两者相差 (A − I)·h。纯平移时 A = I，差为零，所以「只平移」的基准怎么建都对；一旦带旋转就分家，
+// 180° 时整整差 1 px（T2 P1 修的就是这个，判据见 src/tests/TestBaseTransform.cpp）。
+//
+// 所以本节点**必须把喂给构造算子的坐标先 +0.5**：让原语解出的矩阵满足 A·(P+h) + t = Q+h，
+// 于是下游按像素口径应用时得到 A·(P+h) + t − h = Q，正好落在量到的那个点上。
+// 角度不受影响（±0.5 的平移只动平移分量，不动线性部分），所以只挪坐标、不动角度。
+// 这条由 TestFixture.cpp 的第一条判据直接钉住：transformBasePoint(base, 参考点) 必须精确等于当前点。
+constexpr double kPixelShift = 0.5;
+
+// 20260913 ZJH 位姿：一个点 + 一个方向角（度）+ 一个尺度。参考位姿来自参数（示教结果），
+// 当前位姿每帧从上游算。两者配成一对就唯一确定了基准
+struct Pose {
+    double dRow = 0.0, dCol = 0.0, dAngleDeg = 0.0, dScale = 1.0;
+};
+
+// 20260913 ZJH 读上游一个数值字段。三档分得很清，因为它们对应三种完全不同的现场处置：
+//   · 键不存在      → 接线错误（节点名写错、上游没跑），返回 false，调用方报 BadInput；
+//   · 值是字符串    → 同样按接线错误处理。QString("abc").canConvert<double>() 是 true，
+//                     toDouble() 却静默得 0——那会把一次接线错误伪装成「量出来就是 0」，最难查
+//                     （与 GeoCalcTool 的 readOne 同一条裁定，Minor 4）；
+//   · 值是 NaN      → 返回 true 并把 NaN 带出去。这是**业务结果**（上游这一帧没量到），
+//                     不是接线错误，要让它顺着传下去变成业务 NG，而不是设备故障
+bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField,
+                double* pOut, QString* pErr) {
+    const QString strKey = abi::ResultTable::keyOf(strNode, strField);
+    if (!table.hasScalar(strKey)) {
+        if (pErr) *pErr = QStringLiteral("上游缺字段：%1").arg(strKey);
+        return false;
+    }
+    const QVariantList lst = table.scalar(strKey);
+    if (lst.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("上游字段为空：%1").arg(strKey);
+        return false;
+    }
+    const QVariant& v = lst[0];
+    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) {
+        if (pErr) *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey);
+        return false;
+    }
+    *pOut = v.toDouble();
+    return true;
+}
+
+// 20260913 ZJH 由两点定方向角（度），与拟合直线 FitLineTool 的公式**逐字同源**：
+// 行向下为正，所以行差取负号再 atan2。两处必须一致——现场常见的拼法是「拟合直线给角度」与
+// 「两点连线给角度」混用（比如一条边用拟合、另一处用两个孔），两套约定不同的话示教值就不能互换
+double angleOfTwoPointsDeg(double dR1, double dC1, double dR2, double dC2) {
+    return std::atan2(-(dR2 - dR1), dC2 - dC1) * kRadToDeg;
+}
+
+// 20260913 ZJH 把角度差折到 (−180, 180]。基准的旋转量是循环量，直接相减会在 ±180 附近跳变：
+// 参考 179°、当前 −179° 的真实旋转量是 2°，不是 358°。判定用的是它的绝对值，折错了会把
+// 一件完全正常的来料判成「转了 358 度」
+double normalizeDeltaDeg(double dDeg) {
+    double d = std::fmod(dDeg + 180.0, 360.0);
+    if (d < 0.0) d += 360.0;
+    return d - 180.0;
+}
+
+// 20260913 ZJH 位姿处的十字 + 方向短线。方向线只在真的校正旋转时画（单点来源画了会误导——
+// 那条线指的方向并不参与任何计算）
+QVector<abi::OverlayItem> poseOverlay(const Pose& pose, bool bWithAngle, abi::OverlayColor color) {
+    constexpr double dHalf = 10.0;
+    constexpr double dArm = 26.0;
+    QVector<abi::OverlayItem> vec;
+    abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color;
+    h.pts = {QPointF(pose.dCol - dHalf, pose.dRow), QPointF(pose.dCol + dHalf, pose.dRow)};
+    abi::OverlayItem v; v.kind = abi::OverlayKind::Polyline; v.color = color;
+    v.pts = {QPointF(pose.dCol, pose.dRow - dHalf), QPointF(pose.dCol, pose.dRow + dHalf)};
+    vec.push_back(h);
+    vec.push_back(v);
+    if (bWithAngle) {
+        // 与 angleOfTwoPointsDeg 同一套约定：列方向 +cos、行方向 −sin
+        const double dRad = pose.dAngleDeg * kDegToRad;
+        abi::OverlayItem a; a.kind = abi::OverlayKind::Polyline; a.color = color;
+        a.pts = {QPointF(pose.dCol, pose.dRow),
+                 QPointF(pose.dCol + dArm * std::cos(dRad), pose.dRow - dArm * std::sin(dRad))};
+        vec.push_back(a);
+    }
+    return vec;
+}
+
+bool finitePose(const Pose& p) {
+    return std::isfinite(p.dRow) && std::isfinite(p.dCol) && std::isfinite(p.dAngleDeg) && std::isfinite(p.dScale);
+}
+
+}   // namespace
+
+QVector<abi::FieldDesc> FixtureTool::outputFields() const {
+    // 20260913 ZJH base 与形状匹配同名同义：下游八个带 ROI 的算子都按 kFieldBase 这个键去结果表里找。
+    // cur* 三项既是诊断读数，也是**示教的来源**——用户把它们抄进 refRow/refCol/refAngle 就完成示教
+    return {field(abi::kFieldBase, "基准坐标系", QMetaType::UnknownType),
+            field("curRow", "当前行", QMetaType::Double, "px"), field("curCol", "当前列", QMetaType::Double, "px"),
+            field("curAngle", "当前角", QMetaType::Double, "°"), field("curScale", "当前尺度", QMetaType::Double),
+            field("shift", "偏移量", QMetaType::Double, "px"), field("rotation", "旋转量", QMetaType::Double, "°"),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
+            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+
+abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    // 20260913 ZJH 在场性：每轮开头先把全部输出写成「没算出来」的样子，再让分支去覆盖。
+    // 不先写的话，上一帧的位姿会一直挂在结果表里被下游当成本帧的——基准这种全局量串帧尤其致命，
+    // 因为下游每一个 ROI 都会跟着错，而各自的读数看上去都「像那么回事」
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    for (const char* szKey : {"curRow", "curCol", "curAngle", "curScale", "shift", "rotation"})
+        table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
+    // 20260913 ZJH **不发 base** 是失败路径的正确做法，不是疏漏：ResultTable::frameMat 对缺键返回单位阵，
+    // 于是下游 ROI 原样停在参考位置。反过来若发一个含 NaN 的矩阵，下游每个 ROI 的中心都会变成 NaN，
+    // HALCON 那边报出来的是一串与真实原因（上游没量到）毫无关系的错误码。
+    // 停在参考位置本身不会被误判成合格——那一帧本节点 ok=false，判定节点会收走
+
+    const QString strKind = m_params.sourceKind();
+    const bool bWithAngle = (strKind != QStringLiteral("point"));
+    const bool bTwoPoints = (strKind == QStringLiteral("twoPoints"));
+
+    // ---- 1. 读上游，拼出当前位姿 ----
+    Pose cur;
+    if (!readNumber(table, m_params.nodeA(), QStringLiteral("row"), &cur.dRow, &ctx.strError)) return abi::ToolStatus::BadInput;
+    if (!readNumber(table, m_params.nodeA(), QStringLiteral("col"), &cur.dCol, &ctx.strError)) return abi::ToolStatus::BadInput;
+    double dCurRow2 = dNaN, dCurCol2 = dNaN;   // 两点来源的第二个当前点，叠加与尺度都要用
+    if (strKind == QStringLiteral("pointAngle")) {
+        if (!readNumber(table, m_params.nodeB(), m_params.angleField(), &cur.dAngleDeg, &ctx.strError)) return abi::ToolStatus::BadInput;
+    } else if (bTwoPoints) {
+        if (!readNumber(table, m_params.nodeB(), QStringLiteral("row"), &dCurRow2, &ctx.strError)) return abi::ToolStatus::BadInput;
+        if (!readNumber(table, m_params.nodeB(), QStringLiteral("col"), &dCurCol2, &ctx.strError)) return abi::ToolStatus::BadInput;
+        cur.dAngleDeg = angleOfTwoPointsDeg(cur.dRow, cur.dCol, dCurRow2, dCurCol2);
+    }
+
+    // ---- 2. 参考位姿（示教结果）与尺度 ----
+    Pose ref;
+    ref.dRow = m_params.refRow();
+    ref.dCol = m_params.refCol();
+    ref.dAngleDeg = bTwoPoints ? angleOfTwoPointsDeg(ref.dRow, ref.dCol, m_params.refRow2(), m_params.refCol2())
+                               : m_params.refAngleDeg();
+    if (bTwoPoints && m_params.useScale()) {
+        // 20260913 ZJH 尺度 = 当前两点距离 / 参考两点距离。参考距离为零已在参数层拒绝（fromSet 校验 3），
+        // 所以这里除法安全；当前两点重合（上游两个孔量到同一处）则是**业务异常**，
+        // 交给下面的有限性检查按业务 NG 处理，不在这里抛
+        const double dRefDist = std::hypot(m_params.refRow2() - ref.dRow, m_params.refCol2() - ref.dCol);
+        const double dCurDist = std::hypot(dCurRow2 - cur.dRow, dCurCol2 - cur.dCol);
+        cur.dScale = dCurDist / dRefDist;
+        if (!(cur.dScale > 1e-9)) cur.dScale = dNaN;   // 当前两点重合/负零：不是一个可用的尺度
+    }
+
+    // ---- 3. 偏移加在**当前位姿**上（当前图坐标，所见即所得）----
+    cur.dRow += m_params.offsetRow();
+    cur.dCol += m_params.offsetCol();
+    cur.dAngleDeg += m_params.offsetAngleDeg();
+
+    // ---- 4. 上游没量到（NaN 顺传到这里）：业务 NG，状态仍 Ok ----
+    if (!finitePose(cur)) {
+        ctx.strError = QStringLiteral("上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置")
+                           .arg(m_params.nodeA(), bWithAngle ? QStringLiteral("、%1 的角度/第二点").arg(m_params.nodeB()) : QString());
+        // 参考位姿是已知的，照样画出来——现场一眼看得出「基准该在哪，而这一帧什么都没量到」
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay),
+                        abi::overlaysToList(poseOverlay(ref, bWithAngle, abi::OverlayColor::Info)));
+        return abi::ToolStatus::Ok;
+    }
+
+    try {
+        // ---- 5. 建基准矩阵。坐标一律 +kPixelShift（口径说明见本文件顶部）----
+        HalconCpp::HHomMat2D hoBase;
+        if (bTwoPoints && m_params.useScale()) {
+            // 20260913 ZJH 带尺度：用 vector_to_similarity 从**两对点**解相似变换（旋转 + 等比缩放 + 平移，
+            // 4 个自由度，两对点正好定死）。HALCON 偏差（HHomMat2D.h:205 确认）：只有 HTuple 重载，
+            // 没有逐个 double 的版本，所以四个坐标要各自拼成 2 元素 HTuple。
+            // Px/Py 的 x/y 就是 row/col（HALCON《2D Transformations》：row 对内部坐标的第一分量），
+            // 与 TestBaseTransform.cpp 里「hom_mat_2d 用 (Px,Py)=(Row,Col) 喂图像坐标」是同一条约定
+            HalconCpp::HTuple htPx, htPy, htQx, htQy;
+            htPx.Append(ref.dRow + kPixelShift);                    htPx.Append(m_params.refRow2() + kPixelShift);
+            htPy.Append(ref.dCol + kPixelShift);                    htPy.Append(m_params.refCol2() + kPixelShift);
+            htQx.Append(cur.dRow + kPixelShift);                    htQx.Append(dCurRow2 + m_params.offsetRow() + kPixelShift);
+            htQy.Append(cur.dCol + kPixelShift);                    htQy.Append(dCurCol2 + m_params.offsetCol() + kPixelShift);
+            hoBase.VectorToSimilarity(htPx, htPy, htQx, htQy);
+        } else {
+            // 20260913 ZJH 刚体：vector_angle_to_rigid 正是「一对点 + 一对角度 → 刚体变换」，
+            // 与本节点要做的事一一对应，不必自己按 平移→旋转→平移 拼矩阵（那样还要赌 HALCON 的
+            // 矩阵乘法是左乘还是右乘，赌错了方向就整个反过来）。
+            // HHomMat2D.h:188 确认有逐个 double 的重载，且是 **void、原地改写自身**，不是返回新对象
+            hoBase.VectorAngleToRigid(ref.dRow + kPixelShift, ref.dCol + kPixelShift, ref.dAngleDeg * kDegToRad,
+                                      cur.dRow + kPixelShift, cur.dCol + kPixelShift, cur.dAngleDeg * kDegToRad);
+        }
+
+        // ---- 6. 判定：偏移量与旋转量 ----
+        const double dShift = std::hypot(cur.dRow - ref.dRow, cur.dCol - ref.dCol);
+        const double dRotation = normalizeDeltaDeg(cur.dAngleDeg - ref.dAngleDeg);
+        const bool bShiftOk = abi::CheckItem::inRange(dShift, -1e9, m_params.shiftMax());
+        // 20260913 ZJH 旋转量判的是**绝对值**：转 +5° 与 −5° 对「来料偏转」是同一回事
+        const bool bRotOk = !bWithAngle || abi::CheckItem::inRange(std::abs(dRotation), -1e9, m_params.rotTolDeg());
+        const bool bOk = bShiftOk && bRotOk;
+
+        // ---- 7. 发布 ----
+        table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), hoBase);
+        table.setScalar(ctx.strNode, QStringLiteral("curRow"), {cur.dRow});
+        table.setScalar(ctx.strNode, QStringLiteral("curCol"), {cur.dCol});
+        table.setScalar(ctx.strNode, QStringLiteral("curAngle"), {cur.dAngleDeg});
+        table.setScalar(ctx.strNode, QStringLiteral("curScale"), {cur.dScale});
+        table.setScalar(ctx.strNode, QStringLiteral("shift"), {dShift});
+        table.setScalar(ctx.strNode, QStringLiteral("rotation"), {dRotation});
+
+        QVector<abi::CheckItem> items;
+        abi::CheckItem itShift;
+        itShift.strName = QStringLiteral("偏移量");
+        itShift.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("shift"));
+        itShift.dValue = dShift; itShift.dMin = -1e9; itShift.dMax = m_params.shiftMax();
+        itShift.strUnit = QStringLiteral("px"); itShift.bOk = bShiftOk;
+        items.push_back(itShift);
+        if (bWithAngle) {
+            // 20260913 ZJH 单点来源不校正旋转，旋转量恒为 0——那样一条恒真的判定项只会占地方，
+            // 与一维码「expectText 为空就不加比对项」同一条取舍
+            abi::CheckItem itRot;
+            itRot.strName = QStringLiteral("旋转量");
+            itRot.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("rotation"));
+            itRot.dValue = std::abs(dRotation); itRot.dMin = -1e9; itRot.dMax = m_params.rotTolDeg();
+            itRot.strUnit = QStringLiteral("°"); itRot.bOk = bRotOk;
+            items.push_back(itRot);
+        }
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
+
+        // 叠加：参考位姿（青）+ 当前位姿（判定色）+ 两者连线（判定色，直观看出偏了多少）
+        QVector<abi::OverlayItem> ov = poseOverlay(ref, bWithAngle, abi::OverlayColor::Info);
+        const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        ov += poseOverlay(cur, bWithAngle, color);
+        if (dShift > 1e-6) {
+            abi::OverlayItem link; link.kind = abi::OverlayKind::Polyline; link.color = color;
+            link.pts = {QPointF(ref.dCol, ref.dRow), QPointF(cur.dCol, cur.dRow)};
+            ov.push_back(link);
+        }
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+        if (!bOk) {
+            ctx.strError = QStringLiteral("来料偏位：偏移 %1 px（上限 %2）、旋转 %3°（上限 %4）")
+                               .arg(dShift, 0, 'f', 2)
+                               .arg(abi::CheckItem::unlimited(m_params.shiftMax()) ? QStringLiteral("不限") : QString::number(m_params.shiftMax(), 'f', 2))
+                               .arg(dRotation, 0, 'f', 2)
+                               .arg(abi::CheckItem::unlimited(m_params.rotTolDeg()) ? QStringLiteral("不限") : QString::number(m_params.rotTolDeg(), 'f', 2));
+        }
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+
+}   // namespace quartz::tools

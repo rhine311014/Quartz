@@ -31,8 +31,31 @@
 | `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1） |
 | `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1） |
 | `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1） |
+| `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
 
 分类（按 `category()` 现状，共 7 类）：采集、定位、测量、检测、判定、追溯、输出。（`05`/`07`/`08`/`09` 目录尚无代码，暂无「通信」分类。）
+
+### `17位置修正`（Fixture，M2-T1）
+
+基恩士 K8「位置修正是所有工具的第一步」对应的节点（缺口存档 A-06）。把「参考图上的某个位姿」与
+「当前图上量到的同一个位姿」配成一对，算出基准坐标系 `base` 发进结果表，下游八个带 ROI 的算子经
+`abi::BaseTransform` 消费它，ROI 就跟着来料走。形状匹配也会发 `base`，区别在于它要有可训练的模板，
+而本节点只用几何量（一个孔的圆心、一条边的角度、两个孔的连线），不需要模板。
+
+三种来源：`point`（只跟平移）、`pointAngle`（位置取 A、角度取 B 的角度字段）、`twoPoints`
+（位置取 A、角度由 A→B 连线定，可选按两点距离比一并校正尺度）。找圆的圆心、几何运算的交点都直接当
+「点」用——它们输出的就是 `row`/`col`。
+
+**坐标口径是这个节点的命门**：`vector_angle_to_rigid` / `vector_to_similarity` 按 point_2d 口径解矩阵
+（直接套矩阵），而下游消费 `base` 走的是像素口径（先 +0.5 再套再 −0.5），两者在带旋转时差整 1 px。
+算子给喂进原语的坐标统一 +0.5 来对齐，判据是 `TestFixture.cpp` 第 ① 组（含 180° 姿态与「按错误口径
+建矩阵会差 √2 px」的分辨力自证）。
+
+示教没有回写通道（`applyParams` 是单向的）：把本节点某一帧输出的 `curRow`/`curCol`/`curAngle` 填进
+`refRow`/`refCol`/`refAngle` 即完成示教，界面层按 M1-T5「以当前值生成」那套 `setParam` 做成按钮。
+
+上游这一帧没量到（NaN）时**不发 base**：`ResultTable::frameMat` 对缺键返回单位阵，下游 ROI 原样停在
+参考位置；反过来发一个含 NaN 的矩阵会让下游每个 ROI 的中心都变成 NaN，报出来的错误码与真实原因无关。
 
 算子里所有 HALCON 调用必须 `try/catch (HException&)` 转成 `ToolStatus::Failed`。判定只由 `Judge` 发布，其它任何地方不再判一次。
 
