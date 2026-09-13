@@ -334,3 +334,51 @@ TEST_CASE("宿主接口：release 之后再取图与取检查项都报找不到�
     CHECK(r.strOut.contains(QStringLiteral("AFTER_RELEASE=-4")));        // QZ_ERR_NOT_FOUND
     CHECK(r.strOut.contains(QStringLiteral("AFTER_RELEASE_ITEM=-4")));
 }
+TEST_CASE("宿主接口：显示图恒三通道，且与原图内容不同（叠加真的烧上去了）") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);   // 带浓淡节点，会产生 ROI 叠加
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--trigger"), QStringLiteral("1"),
+                            QStringLiteral("--image"), QStringLiteral("both")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    // 20260913 ZJH 仿真相机合成图是 640×480；原图单通道，显示图恒三通道，都紧凑排列
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_RAW=640x480x1 stride=640 bytes=307200")));
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_DISPLAY=640x480x3 stride=1920 bytes=921600")));
+
+    // 20260913 ZJH 关键的一条：**显示图的和不等于原图和的三倍**。
+    // 灰度铺成三通道恰好是三倍，所以差出来的部分只可能是烧上去的叠加。
+    // 浓淡节点会画一个 ROI 框，这一条就是「叠加真的烧进去了」的存在证明；
+    // 少了它，实现里把原图原样交出去也照样通过
+    const QRegularExpression reRaw(QStringLiteral(R"(IMAGE_RAW_COPIED=\d+ sum=(\d+))"));
+    const QRegularExpression reDsp(QStringLiteral(R"(IMAGE_DISPLAY_COPIED=\d+ sum=(\d+))"));
+    const QRegularExpressionMatch mRaw = reRaw.match(r.strOut);
+    const QRegularExpressionMatch mDsp = reDsp.match(r.strOut);
+    REQUIRE(mRaw.hasMatch());
+    REQUIRE(mDsp.hasMatch());
+    const qint64 nRawSum = mRaw.captured(1).toLongLong();
+    const qint64 nDspSum = mDsp.captured(1).toLongLong();
+    CHECK(nRawSum > 0);
+    CHECK(nDspSum != nRawSum * 3);
+}
+
+TEST_CASE("宿主接口：同一条结果，原图与显示图的字节数按通道数成整数倍") {
+    // 20260913 ZJH 灰度原图与三通道显示图并排要一次，照的是「显示图不是把原图原样交出去」。
+    // 只判显示图自己的话，实现里偷懒直接返回原图缓冲也能过——那时叠加一笔都没画上
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeFolderRecipe(dir.str);   // 64×48 单通道梯度图
+
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--trigger"), QStringLiteral("1"),
+                            QStringLiteral("--image"), QStringLiteral("display")});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_DISPLAY=64x48x3 stride=192 bytes=9216")));
+
+    // 20260913 ZJH 这张方案里没有会画叠加的节点（只有图像源），所以显示图就是灰度铺成三通道：
+    // 每个像素三个分量同值，和恰好是原图的三倍。这一条同时钉住了「灰度铺开」这段没写错——
+    // 只拷一个分量的话和只有三分之一
+    CHECK(r.strOut.contains(QStringLiteral("IMAGE_DISPLAY_COPIED=9216 sum=")
+                            + QString::number(expectedGradientSum() * 3)));
+}

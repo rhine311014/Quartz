@@ -13,6 +13,8 @@ add_library(quartz_host SHARED
     HostResultQueue.cpp
     HostImage.h
     HostImage.cpp
+    OverlayPainter.h
+    OverlayPainter.cpp
     # 20260913 ZJH SolutionAssembler.cpp 属 quartz 这个可执行目标、没有独立库可链，
     # 只能把这一个源文件也编进来——与 src/tests 的既有做法一致（那边的注释写了同一个理由）
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp

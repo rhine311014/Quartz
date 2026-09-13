@@ -37,8 +37,14 @@ extern "C" {
 #define QZ_ERR_INTERNAL   -6   /* 内部异常（不该发生；发生了就是缺陷） */
 
 /* ---- 图像种类 ---- */
-#define QZ_IMAGE_RAW      0    /* 原图裸像素，通道数与相机一致 */
-#define QZ_IMAGE_DISPLAY  1    /* 烧好叠加的显示图，恒三通道 */
+/* 20260913 ZJH **两档的色序不同，这是有意的，用错了整幅图会红蓝颠倒**：
+ *   · RAW 要的是**保真**——通道数与相机一致，彩色时是相机/HALCON 的原序 R、G、B；
+ *   · DISPLAY 要的是**能直接贴**——恒三通道，且是 **BGR**，
+ *     正好对上 GDI+ 的 Format24bppRgb 与 OpenCV 的 CV_8UC3（这两个在内存里都是 BGR）。
+ * 换句话说：要拿去算的取 RAW，要拿去显示的取 DISPLAY，别拿 RAW 去贴。
+ * 工业相机多数是单色的，那种情况下 RAW 是单通道，不涉及色序。 */
+#define QZ_IMAGE_RAW      0    /* 原图裸像素；1 通道灰度，或 3 通道 RGB（相机原序） */
+#define QZ_IMAGE_DISPLAY  1    /* 烧好叠加的显示图；恒 3 通道 BGR，可直接喂 GDI+ / OpenCV */
 
 typedef struct QzInstance_ QzInstance;
 
@@ -67,7 +73,7 @@ typedef struct {
 typedef struct {
     int width;
     int height;
-    int channels;             /* 1 = 灰度；3 = 彩色 */
+    int channels;             /* 1 = 灰度；3 = 彩色（色序见上面两个 QZ_IMAGE_* 的说明） */
     int stride;               /* 每行字节数 */
     int bytes;                /* 总字节数 = stride * height */
 } QzImage;

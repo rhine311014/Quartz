@@ -776,7 +776,7 @@ QImage bakeOverlay(const RawImageView& base, const QVector<abi::OverlayItem>& ov
 }
 ```
 
-- [ ] **Step 1：写失败用例 `src/tests/TestOverlayPainter.cpp`**
+- [x] **Step 1：写失败用例 `src/tests/TestOverlayPainter.cpp`**
 
 ```cpp
 // 20260913 ZJH 烧叠加图的纯逻辑。源文件直接编进测试目标（照 SolutionAssembler.cpp 的既有做法），
@@ -839,13 +839,13 @@ TEST_CASE("烧叠加图：三种语义色互不相同") {
 }
 ```
 
-- [ ] **Step 2：跑用例确认失败** → **Step 3：实现 `OverlayPainter`** → **Step 4：`HostApi` 的 `kind = QZ_IMAGE_DISPLAY` 分支**
+- [x] **Step 2：跑用例确认失败** → **Step 3：实现 `OverlayPainter`** → **Step 4：`HostApi` 的 `kind = QZ_IMAGE_DISPLAY` 分支**
 
 烧图**推迟到 `qz_image_info` 首次被问 display 档时**才做，做完缓存在该 `run_id` 的 `Entry::pDisplay` 上。理由：上位机很可能只在界面可见时取图，每帧都烧是白烧 CPU。
 
-- [ ] **Step 5：探针加 `--image display`；用例断言显示图是 `64x48x3`**
+- [x] **Step 5：探针加 `--image display`；用例断言显示图是 `64x48x3`**
 
-- [ ] **Step 6：确认通过** → **Step 7：提交**
+- [x] **Step 6：确认通过** → **Step 7：提交**
 
 ```bash
 git add src/11宿主 src/tests/TestOverlayPainter.cpp src/tests/TestHostApi.cpp src/tests/CMakeLists.txt

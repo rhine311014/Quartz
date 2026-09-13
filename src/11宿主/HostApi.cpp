@@ -8,6 +8,9 @@
 
 #include "HostCore.h"
 #include "HostImage.h"
+#include "OverlayPainter.h"
+#include <QImage>
+#include <vector>
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -226,11 +229,75 @@ QZ_API int qz_item(QzInstance* h, long long run_id, int index, QzItem* out) {
     } catch (...) { return QZ_ERR_INTERNAL; }
 }
 
+namespace {
+
+// 20260913 ZJH 取（必要时先烧）这一条的显示图。
+//
+// **烧图必须在队列锁之外做**：入队是工位线程干的，而队列的锁是同一把。
+// 在锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒——产线节拍就是被它决定的。
+// 所以分三步：持锁取出 shared_ptr（廉价）→ 放锁、烧 → 回写缓存。
+// 取出来的 FramePtr 与 DisplayPack 都是 shared_ptr，放锁之后它们照样活着。
+//
+// 烧图**推迟到真的有人要显示图时**才做，做完缓存在这一条上。
+// 上位机多半只在界面可见时取图，每帧都烧是白烧 CPU
+int ensureDisplay(QzInstance* h, long long nRunId, std::shared_ptr<const QImage>* pOut) {
+    quartz::abi::FramePtr                              pFrame;
+    std::shared_ptr<const quartz::vision::DisplayPack> pPack;
+    std::shared_ptr<const QImage>                      pCached;
+
+    const bool bFound = h->core.queue().withEntry(
+        nRunId, [&](quartz::host::HostResultQueue::Entry& e) {
+            pCached = e.pDisplay;
+            pFrame  = e.record.pFrame;
+            pPack   = e.record.pDisplay;
+        });
+    if (!bFound) return QZ_ERR_NOT_FOUND;
+    if (pCached) { *pOut = pCached; return QZ_OK; }
+    if (!pFrame) return QZ_ERR_NOT_FOUND;   // 超时记录没有帧，烧不出图
+
+    quartz::host::RawImageView view;
+    QString                    strErr;
+    if (!quartz::host::describeImage(pFrame->hoImage, &view, &strErr)) return QZ_ERR_FAILED;
+
+    // 20260913 ZJH 先把原图弄成紧凑排列（处理行间距与平面交错），再在上面画
+    std::vector<unsigned char> scratch(static_cast<size_t>(view.bytes()));
+    if (!quartz::host::copyImage(view, scratch.data(), view.bytes(), &strErr)) return QZ_ERR_FAILED;
+
+    quartz::host::BaseImage base;
+    base.pData     = scratch.data();
+    base.nWidth    = view.nWidth;
+    base.nHeight   = view.nHeight;
+    base.nChannels = view.nChannels;
+    base.nStride   = view.nStride;
+
+    QImage img = quartz::host::bakeOverlay(
+        base, pPack ? pPack->overlays : QVector<quartz::abi::OverlayItem>{});
+    if (img.isNull()) return QZ_ERR_FAILED;
+
+    auto pImg = std::make_shared<const QImage>(std::move(img));
+    // 20260913 ZJH 回写缓存。这中间这一条可能已经被 release 掉了，setDisplay 会返回 false——
+    // 那不是错，本次照样把烧好的图交出去
+    h->core.queue().setDisplay(nRunId, pImg);
+    *pOut = pImg;
+    return QZ_OK;
+}
+
+}   // namespace
+
 QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out) {
     try {
         if (!h || !out) return QZ_ERR_ARG;
-        // 20260913 ZJH 显示图留到 Task 5；现在明确报「不支持」而不是悄悄给原图——
-        // 悄悄给的后果是上位机以为叠加没画出来，回头查算法，而其实是这里偷了懒
+        if (kind == QZ_IMAGE_DISPLAY) {
+            std::shared_ptr<const QImage> pImg;
+            const int                     nRc = ensureDisplay(h, run_id, &pImg);
+            if (nRc != QZ_OK) return nRc;
+            out->width    = pImg->width();
+            out->height   = pImg->height();
+            out->channels = 3;                        // 显示图恒三通道
+            out->stride   = pImg->width() * 3;        // 紧凑排列，不是 QImage 自己的 bytesPerLine
+            out->bytes    = out->stride * out->height;
+            return QZ_OK;
+        }
         if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
 
         int nRc = QZ_ERR_NOT_FOUND;
@@ -256,6 +323,31 @@ QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out
 QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned char* buf, int cap) {
     try {
         if (!h || !buf || cap < 0) return QZ_ERR_ARG;
+        if (kind == QZ_IMAGE_DISPLAY) {
+            std::shared_ptr<const QImage> pImg;
+            const int                     nRc = ensureDisplay(h, run_id, &pImg);
+            if (nRc != QZ_OK) return nRc;
+            const int nStride = pImg->width() * 3;
+            const int nNeed   = nStride * pImg->height();
+            if (cap < nNeed) return nNeed;   // 不够就一个字节都不写，返回所需
+
+            // 20260913 ZJH **这里是唯一做色序转换的地方**：烧图那一层用自然的 RGB（好读好测），
+            // 交出去时换成 **BGR**。因为显示图的唯一用途就是被贴出来，而两个最可能的消费者——
+            // GDI+ 的 Format24bppRgb 与 OpenCV 的 CV_8UC3——在内存里都是 BGR。
+            // 在 C++ 侧换一次，好过让每个客户各写一遍通道交换、其中一个写错。
+            // 注意与 QZ_IMAGE_RAW 的分工：原图保持**相机原序**（HALCON 是 R、G、B），
+            // 它要的是保真；显示图要的是能直接贴。两条都写进了 quartz_host.h
+            for (int r = 0; r < pImg->height(); ++r) {
+                const uchar* pSrc = pImg->constScanLine(r);   // RGB888，行内可能有对齐填充
+                unsigned char* pDst = buf + static_cast<size_t>(r) * nStride;
+                for (int c = 0; c < pImg->width(); ++c) {
+                    pDst[c * 3 + 0] = pSrc[c * 3 + 2];   // B
+                    pDst[c * 3 + 1] = pSrc[c * 3 + 1];   // G
+                    pDst[c * 3 + 2] = pSrc[c * 3 + 0];   // R
+                }
+            }
+            return nNeed;
+        }
         if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
 
         int nRc = QZ_ERR_NOT_FOUND;

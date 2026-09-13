@@ -1,5 +1,5 @@
 // 20260913 ZJH quartz_host_probe：宿主接口的 C++ 示例，同时是自动化用例的载体。
-// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw] [--use-after-release]
+// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release]
 // 每个动作打一行 KEY=VALUE 到 stdout，供 TestHostApi.cpp 断言。
 //
 // **本程序有意不创建任何 Qt 对象、不 include 任何 Qt 头**——它模拟的是真实上位机：
@@ -74,7 +74,8 @@ void dumpImage(QzInstance* h, long long nRunId, int nKind, const char* szTag) {
 
 // 20260913 ZJH 打印一条结果连同它的全部检查项，然后**放掉**。
 // release 是必须的：每条结果都钉着一块帧池块，不放的话上位机会白白丢掉后来的结果
-void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool bAfterRelease) {
+void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool bDisplay,
+                           bool bAfterRelease) {
     std::printf("RESULT=%lld station=%s ok=%d items=%d part=%lld frame=%lld\n",
                 r.run_id, r.station, r.ok, r.item_count, r.part_no, r.frame_id);
     for (int i = 0; i < r.item_count; ++i) {
@@ -87,6 +88,9 @@ void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool b
                     i, it.node, it.name, it.value, it.min, it.max, it.unit, it.ok);
     }
     if (bImage) dumpImage(h, r.run_id, QZ_IMAGE_RAW, "RAW");
+    // 20260913 ZJH 显示图是**烧好叠加**的那一张，恒三通道 BGR，可直接贴到 PictureBox 上。
+    // 第一次问它时才现烧，之后同一条 run_id 复用缓存
+    if (bDisplay) dumpImage(h, r.run_id, QZ_IMAGE_DISPLAY, "DISPLAY");
 
     qz_release_result(h, r.run_id);
 
@@ -105,7 +109,7 @@ void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool b
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw] [--use-after-release]\n");
+        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release]\n");
         return 2;
     }
 
@@ -113,11 +117,20 @@ int main(int argc, char** argv) {
     int  nTrigger        = 0;
     int  nFlood          = 0;
     bool bImageRaw       = false;
+    bool bImageDisplay   = false;
     bool bUseAfterRelease = false;
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--trigger") == 0 && i + 1 < argc) nTrigger = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--flood") == 0 && i + 1 < argc) nFlood = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) bImageRaw = (std::strcmp(argv[++i], "raw") == 0);
+        else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
+            ++i;
+            // 20260913 ZJH both 是给用例用的：一次跑里同时拿到两档，
+            // 才判得了「显示图确实与原图不同」——只看显示图自己的话，
+            // 实现里偷懒把原图原样交出去也照样通过
+            const bool bBoth = (std::strcmp(argv[i], "both") == 0);
+            bImageRaw        = bBoth || (std::strcmp(argv[i], "raw") == 0);
+            bImageDisplay    = bBoth || (std::strcmp(argv[i], "display") == 0);
+        }
         else if (std::strcmp(argv[i], "--use-after-release") == 0) bUseAfterRelease = true;
     }
 
@@ -176,7 +189,7 @@ int main(int argc, char** argv) {
             qz_destroy(h);
             return 7;
         }
-        printResultAndRelease(h, r, bImageRaw, bUseAfterRelease);
+        printResultAndRelease(h, r, bImageRaw, bImageDisplay, bUseAfterRelease);
     }
 
     // 20260913 ZJH ⑤ 灌满队列，验「满了丢最旧」。这一段是用例专用，不是给客户看的用法。

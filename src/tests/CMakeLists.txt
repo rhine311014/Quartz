@@ -254,6 +254,11 @@ add_executable(quartz_tests
     # 20260913 ZJH 宿主接口：同进程只测得了「已有 Qt 应用实例时明确拒绝」与字符串出参约定，
     # 因为本测试进程的 main() 自己就建了 QCoreApplication。正常路径走 quartz_host_probe.exe 子进程
     TestHostApi.cpp
+    # 20260913 ZJH 宿主接口：烧叠加图的纯逻辑。OverlayPainter.cpp 不依赖 HALCON、不依赖 DLL，
+    # 直接把源文件编进来测形状（照 SolutionAssembler.cpp 的既有做法）。
+    # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
+    TestOverlayPainter.cpp
+    ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
