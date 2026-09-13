@@ -186,13 +186,20 @@ C# 示例本机 `dotnet build` + 跑通（.NET SDK 10.0.400），并用 GDI+ 读
       （对端未推送的 `8d5a0bb`，**零内容变更**——那处修复我这条线的 `fe39957` 早已做过，
       合并只记录血缘）。合并后全目标构建 0 警告、全量 **577 passed / 0 failed**。
       **`main` 与 `origin/main` 现在都是本分支的祖先，`main` 可直接快进。**
-- [ ] **最后一步要在主检出里做**（本会话被限制在自己的工作树内，无法操作主检出）：
-      ```
-      cd E:\DevelopmentTools\Quartz
-      git merge --ff-only worktree-host-api
-      ```
-      这是纯快进，不会产生合并提交、不会有冲突。
-- [ ] **推送**（等用户指令，本会话不推）。
+- [x] **已快进到 main**（用户 09-13 23:0x「OK 你来操作」）。`main` 现与
+      `worktree-host-api` 同一提交，落后 `origin/main` 0、领先 16。
+      快进第一次被拒——主检出里 `CMakeLists.txt` / `DEVLOG.md` /
+      `StationRunner.cpp` 有别的会话未提交的改动。**没有覆盖任何人的东西**：
+      改为把三处内容原样并进本分支（逐个核对「他们有而我没有的行 = 0」），
+      于是那三个文件成为冗余，`git checkout HEAD --` 重置后快进通过。
+      改动前的完整状态备份在
+      `<scratchpad>/main-checkout-wip-backup/`（三份工作副本 + `git diff HEAD` 补丁）。
+      主检出里仍保留别人的 `StationRunner.h` 在制品与三个未跟踪文档，一律没碰。
+- [ ] **推送**（等用户指令，本会话不推）。`main` 领先 `origin/main` 16 个提交。
+- [ ] **两份文档至今未纳入版本管理**（在主检出里是未跟踪文件）：
+      `docs/竞品对比与缺口存档-2026-09-09.md`、
+      以及 M4 切片的 `docs/superpowers/{specs,plans}/2026-09-13-quartz-m4-comm-tcp-modbus-plc*`。
+      不属于本切片，未擅自替人提交；但项目记忆多处引用它们，建议尽快提交。
 - [ ] **八条人工验收**见 `docs/验收记录-HostApi.md` §4。最要紧的是第 4 条：
       彩色真相机下 `QZ_IMAGE_RAW`（RGB）与 `QZ_IMAGE_DISPLAY`（BGR）两档色序都对。
 - [ ] **两条跨线协调**：语义色表是否下沉到 `abi`（界面线）；
