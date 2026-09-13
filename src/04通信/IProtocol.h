@@ -1,0 +1,49 @@
+#pragma once
+// 20260913 ZJH M4 通信层的协议接口（架构设计 §7.2）。两根正交的轴之二：本文件管「字节长什么样」，
+// ITransport 管「字节怎么送」。
+//
+// frameLength 是整个设计的支点。三菱 MC 3E 靠长度前缀分帧、基恩士 PC-Link 靠行尾分帧、
+// Modbus TCP 靠 MBAP 的长度字段——分帧规则由**协议**回答，绝不写死在 socket 层。
+// 少了这层分工，每加一个协议就要动一次传输代码。
+//
+// 地址是**字符串**："D100" / "DM100" / "400001" 各协议自己解析，通道层不认识软元件。
+// ICommAccess 那一层的地址是 int，由通道按 addrPrefix 补全前缀后交给协议
+#include <QByteArray>
+#include <QString>
+#include <QVector>
+
+namespace quartz::comm {
+
+class IProtocol {
+public:
+    // 20260913 ZJH 当前正在等哪种应答。有些协议的读写应答长度规则不同，分帧要靠它区分
+    struct Pending {
+        enum class Kind { Read, Write } kind = Kind::Read;
+        int nWordCount = 0;   // 读方向：问了几个字。应答长度往往由它推出
+    };
+
+    virtual ~IProtocol() = default;
+
+    virtual QString name() const = 0;
+
+    // 20260913 ZJH 缓冲里够不够一整帧。返回 -1 = 还不够，继续读；返回 >0 = 本帧总字节数。
+    // **绝不返回 0**：那会让调用方的读循环空转成死循环
+    virtual int frameLength(const QByteArray& buf, const Pending& req) const = 0;
+
+    // 20260913 ZJH 编码失败（地址解析不了、字数越界）返回**空报文**，调用方据此报错。
+    // 不抛异常：协议对象会被通道线程反复调用，异常穿过线程边界是灾难
+    virtual QByteArray encodeReadWords(const QString& strAddr, int nCount) const = 0;
+
+    // 20260913 ZJH 解码失败必须写 pErr，且文案要带**协议给出的原始错误码**。
+    // 只写「解码失败」的话，现场拿着日志也没法查手册
+    virtual bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const = 0;
+
+    virtual QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const = 0;
+    virtual bool       decodeWriteAck(const QByteArray& frame, QString* pErr) const = 0;
+
+    // 20260913 ZJH 一次请求最多几个字。读写上限不同的协议（Modbus 读 125 写 123）一律返回**较小**的：
+    // 这个值是给调用方拆分长请求用的，取小才对两个方向都安全
+    virtual int maxWordsPerRequest() const = 0;
+};
+
+}   // namespace quartz::comm

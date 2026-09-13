@@ -1,0 +1,94 @@
+#pragma once
+// 20260913 ZJH M4-P1 Task4：主站通道。Quartz 主动连 PLC，一次读写走一次请求应答往返。
+//
+// 【线程模型】独占一条 WorkerHost 线程，传输的 socket 只活在那条线程上。
+// 工位线程调 readWords 时，把请求经 WorkerHost::invoke 投过去，再在信号量上等结果。
+// 用 invoke 而不是定时器轮询，是为了**没有轮询延迟**——请求一到事件循环立刻醒。
+//
+// 【绝不能做的事】不得在通道线程里跑死循环。WorkerHost::stop() 靠向 worker 队列投递
+// onStopping 与 quit 来收尾，占住事件循环会让 stop() 超时走 terminate 并记 Fatal。
+// 由此推出一条硬约束：nRequestTimeoutMs 必须小于 WorkerHost::stop 的 3000 ms 缺省，
+// 否则一次卡住的请求就能把停机拖成强制终止。构造时钳到 2000。
+//
+// 【超时的唯一处置】关连接、进退避重连、报错。**绝不重发**——重发会让 PLC 侧的写操作
+// 重复执行（架构设计 §7.2 明文）。
+#include "CommMonitor.h"
+#include "ICommChannel.h"
+#include "IProtocol.h"
+#include "ITransport.h"
+#include "WorkerHost.h"
+#include <QString>
+#include <QSemaphore>
+#include <atomic>
+#include <memory>
+
+namespace quartz::comm {
+
+struct MasterChannelOptions {
+    // 20260913 ZJH 单次请求（发出到收全应答）的上限。构造时钳到 [50, 2000]，理由见文件头
+    int     nRequestTimeoutMs = 1000;
+    int     nConnectTimeoutMs = 1000;
+    // 20260913 ZJH ICommAccess 给的地址是数字，协议要的是 "D100" 这样的软元件名。
+    // 这里配前缀：MC 3E 常配 "D"，PC-Link 常配 "DM"，Modbus 留空（它本来就是数字地址）
+    QString strAddrPrefix;
+    int     nMonitorCapacity = 200;
+};
+
+class MasterChannel final : public ICommChannel {
+public:
+    MasterChannel(QString strName,
+                  std::unique_ptr<ITransport> pTransport,
+                  std::unique_ptr<IProtocol>  pProtocol,
+                  MasterChannelOptions        opts);
+    ~MasterChannel() override;
+
+    MasterChannel(const MasterChannel&) = delete;
+    MasterChannel& operator=(const MasterChannel&) = delete;
+
+    // 20260913 ZJH 起通道线程，并**等第一次连接尝试做完**再返回。
+    // 「等」是有意的：不等的话调用方 start 之后立刻问 state() 会读到 Offline（开链路发生在
+    // 工作线程的 onStarted 里），装配层也没法在 startAll 之后报告「哪几条通道通了」。
+    // **首次连不上不算失败**——PLC 后上电是产线常态，不该让整个方案起不来；那种情况下
+    // 只记 Warn 并进退避重连，start 仍返回 true。只有「压根没法起线程」才返回 false
+    bool start(QString* pErr);
+    void stop();
+    bool isRunning() const;
+
+    QString   name() const override { return m_strName; }
+    LinkState state() const override { return m_state.load(std::memory_order_relaxed); }
+
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) override;
+    bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr) override;
+    bool sendBytes(const QByteArray& data, QString* pErr) override;
+
+    const CommMonitor& monitor() const { return m_monitor; }
+    // 20260913 ZJH 已经重连了多少次，供界面与错误文案用（「重连中，已重试 N 次」）
+    int retryCount() const { return m_nRetry.load(std::memory_order_relaxed); }
+
+private:
+    class Worker;
+    struct Exchange;
+
+    bool submit(const std::shared_ptr<Exchange>& pEx, QString* pErr);
+
+    const QString                           m_strName;
+    MasterChannelOptions                    m_opts;
+    // 20260913 ZJH 传输与协议在 start() 时交给 Worker；start 之前先由本类保管
+    std::unique_ptr<ITransport>             m_pPendingTransport;
+    std::unique_ptr<IProtocol>              m_pPendingProtocol;
+    std::unique_ptr<foundation::WorkerHost> m_pHost;
+    // 20260913 ZJH 归 WorkerHost 所有（线程收尾时 deleteLater），本类只借用。
+    // 借用是安全的：投递到 worker 队列的仿函数一定在 deleteLater 之前被处理
+    Worker*                                 m_pWorker = nullptr;
+
+    // 20260913 ZJH 这两个成员由 Worker 持指针写、由任意线程读，所以放在**本类**而不是 Worker 里：
+    // 本类的析构会先 stop()（等线程退出），保证 Worker 绝不会比它们活得久
+    std::atomic<LinkState> m_state{LinkState::Offline};
+    std::atomic<int>       m_nRetry{0};
+    mutable CommMonitor    m_monitor;
+    // 20260913 ZJH onStarted 跑完（无论连上没连上）由 Worker 释放一次，start() 在此等。
+    // 与上面两个成员同理放在本类：本类析构会先 stop()，保证 Worker 不会比它活得久
+    QSemaphore             m_readySem{0};
+};
+
+}   // namespace quartz::comm
