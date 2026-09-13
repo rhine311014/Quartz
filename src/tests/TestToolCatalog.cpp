@@ -44,3 +44,19 @@ TEST_CASE("triggerModeText: 四种模式中文且未知回退") {
     CHECK(quartz::ui::triggerModeText(TriggerMode::Comm) == QStringLiteral("通信"));
     CHECK_FALSE(quartz::ui::triggerModeText(static_cast<TriggerMode>(99)).isEmpty());
 }
+
+TEST_CASE("工具目录：通信档与三个通信节点") {
+    // 20260913 ZJH M4-P5：ToolCategory 原本只有七档、没有通信，而既有的「每个已登记类型都要归类」
+    // 那条会因此红——三个新算子会落到「其它」。这里补的是通信档自身的名称与配色
+    CHECK(ToolCatalog::categoryName(ToolCategory::Comm) == QStringLiteral("通信"));
+    // 20260913 ZJH ThemeTokens 只有 6 个节点色，没有通信专属色，与模板类别一样映射到「其它」色。
+    // **有意不动 ThemeTokens**：那是界面线的地盘，为一个新类别加令牌不值得
+    CHECK(ToolCatalog::categoryColor(ToolCategory::Comm, darkTokens()) == darkTokens().colorNodeOther);
+    for (const QString& strType : {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
+                                   QStringLiteral("SendResult")}) {
+        const ToolInfo ti = ToolCatalog::info(strType);
+        CHECK_MESSAGE(ti.category == ToolCategory::Comm, strType.toStdString());
+        CHECK_FALSE(ti.bHiddenByDefault);
+        CHECK(ti.strDisplay != strType);   // 有中文名，不是回退值
+    }
+}

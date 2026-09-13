@@ -44,6 +44,12 @@ public:
     // 20260913 ZJH 一次请求最多几个字。读写上限不同的协议（Modbus 读 125 写 123）一律返回**较小**的：
     // 这个值是给调用方拆分长请求用的，取小才对两个方向都安全
     virtual int maxWordsPerRequest() const = 0;
+
+    // 20260913 ZJH 单向发字节时给载荷套上本协议的外壳（起止符、校验）。缺省**恒等**——
+    // 字读写类协议没有「裸发一段载荷」的语义，套壳只会把报文弄坏。只有 ASCII 模板会覆盖它。
+    // 放在协议层而不是发送结果算子里：这样换一种报文外壳不必改算子，
+    // 也不必在每个算子里各实现一遍 BCC/CRC16
+    virtual QByteArray wrapPayload(const QByteArray& payload) const { return payload; }
 };
 
 }   // namespace quartz::comm

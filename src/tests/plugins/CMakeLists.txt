@@ -27,3 +27,7 @@ add_dependencies(quartz_tests quartz_tool_barcode)
 add_dependencies(quartz_tests quartz_tool_datacode)
 # 20260905 ZJH OCR 落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_ocr)
+# 20260913 ZJH M5-T3 像素转物理落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_pixeltophysical)
+# 20260913 ZJH M4-P5 三个通信节点落主程序真目录 plugins/tools（非 testroot），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_plcread quartz_tool_plcwrite quartz_tool_sendresult)

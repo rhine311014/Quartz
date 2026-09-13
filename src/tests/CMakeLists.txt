@@ -214,6 +214,10 @@ add_subdirectory(plugins)
     # 20260913 ZJH M4-P4：装配层注入。最要紧的一条是「**没有 comm 段的方案照旧装配成功**」——
     # default.json 与 grid_demo.json 都属这类，它们的无头闸门不能因为通信层的到来而变
     TestCommInjection.cpp
+    # 20260913 ZJH M4-P5：三个通信算子。三条核心判据——32 位字序两档结果必须**不同**
+    # （只跑一档照不出字序错，而弄反在真机上是天文数字级的错值）、f32 是位模式重解释而非整数转浮点、
+    # PLC 写失败时**一个字都不许落**（写了一半会让 PLC 拿到新旧混合的一组数）
+    TestCommTools.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

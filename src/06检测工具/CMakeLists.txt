@@ -14,6 +14,11 @@ add_subdirectory(15二维码)
 add_subdirectory(16OCR)
 # 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
 add_subdirectory(17位置修正)
+# 20260913 ZJH M4-P5：三个通信节点（O-02 通信层的算子出口）。它们只经 abi::ICommAccess 访问通信，
+# 不链 quartz_comm、也不链 Qt6::Network——算子看不见 socket，这是分层约束不是巧合
+add_subdirectory(07PLC读)
+add_subdirectory(08PLC写)
+add_subdirectory(20发送结果)
 # 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
 add_subdirectory(21预处理)
 # 20260913 ZJH M6a：几何校正（A-02，摆正 / 圆环展开 / 裁剪缩放，均可跟随基准）

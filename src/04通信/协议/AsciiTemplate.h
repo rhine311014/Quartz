@@ -34,6 +34,8 @@ public:
     // 校验与起止符归**通道**加（它持有协议对象），不归发送结果算子加——
     // 算子只产载荷，这样换一种报文外壳不必改算子
     QByteArray wrap(const QByteArray& payload) const;
+    // 20260913 ZJH 通道单向发字节时会调它。转给 wrap——本协议的外壳就是起止符加校验
+    QByteArray wrapPayload(const QByteArray& payload) const override { return wrap(payload); }
 
     const AsciiTemplateOptions& options() const { return m_opts; }
 

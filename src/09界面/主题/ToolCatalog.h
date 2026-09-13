@@ -7,7 +7,9 @@
 
 namespace quartz::ui {
 
-enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Template, Other };
+// 20260913 ZJH M4-P5：加 Comm 一档（PLC读/PLC写/发送结果）。排在 Judge 之后、Template 之前——
+// 工具箱里通信节点该跟在判定后面：它们是「把判定结果送出去」的一环
+enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other };
 
 struct ToolInfo {
     QString      strType;         // 注册名，如 "ShapeMatch"

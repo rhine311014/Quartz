@@ -220,14 +220,17 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
         pEx->strErr = strErr;
     } else if (pEx->kind == Exchange::Kind::SendBytes) {
         // 20260913 ZJH 只发不等应答：发送结果节点是单向上报，没有应答语义
-        if (m_pTransport->writeAll(pEx->bytes, m_opts.nRequestTimeoutMs, &strErr)) {
+        // 20260913 ZJH 载荷先经协议套壳（ASCII 模板加起止符与校验，其余协议恒等返回）——
+        // 算子只产载荷，报文外壳归协议，换一种外壳不必改算子
+        const QByteArray framed = m_pProtocol->wrapPayload(pEx->bytes);
+        if (m_pTransport->writeAll(framed, m_opts.nRequestTimeoutMs, &strErr)) {
             pEx->bOk = true;
         } else {
             pEx->bOk = false;
             pEx->strErr = strErr;
             onLinkBroken(strErr);
         }
-        m_pMonitor->record(CommExchangeLog{0, m_strName, true, pEx->bytes,
+        m_pMonitor->record(CommExchangeLog{0, m_strName, true, framed,
                                            t.nsecsElapsed() / 1000, pEx->bOk, pEx->strErr});
     } else if (pEx->kind == Exchange::Kind::ReadWords) {
         const QByteArray req = m_pProtocol->encodeReadWords(addrOf(pEx->nAddr), pEx->nCount);
