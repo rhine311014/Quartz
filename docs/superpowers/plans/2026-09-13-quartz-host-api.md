@@ -926,7 +926,7 @@ TEST_CASE("宿主接口：改不存在的节点或参数键返回 NOT_FOUND") {
 
 **Files:** Modify `src/11宿主/CMakeLists.txt`；Create `docs/SDK.md`、`docs/验收记录-HostApi.md`；Modify `DEVLOG.md`
 
-- [ ] **Step 1：部署 `qoffscreen.dll` 与 Qt DLL**
+- [x] **Step 1：部署 `qoffscreen.dll` 与 Qt DLL**
 
 ```cmake
 # 20260913 ZJH 平台插件必须随 DLL 部署。**缺它时进程会在构造 QGuiApplication 处静默挂死**——
@@ -942,11 +942,11 @@ add_custom_command(TARGET quartz_host POST_BUILD
 
 若 `Qt6::QOffscreenIntegrationPlugin` 这个导入目标不存在（Qt 版本差异），改为从 `${Qt6_DIR}/../../../plugins/platforms/qoffscreen*.dll` 直接拷，并在注释里写明为什么。
 
-- [ ] **Step 2：写 `docs/SDK.md`**
+- [x] **Step 2：写 `docs/SDK.md`**
 
 必须包含：第一页写清**三条硬约束**（x64、HALCON 运行时、DLL 与 Quartz 界面是两个独立实例且不能共用相机）；依赖清单与部署清单；三条通用约定（返回值、字符串出参、图像拷贝）；一张动词表；**「上位机应当尽快 `qz_release_result`」**及其理由（每条结果钉住一块帧池块，队列满了丢最旧）；C++ 与 C# 各一段最小示例。
 
-- [ ] **Step 3：跑四道闸门**
+- [x] **Step 3：跑四道闸门**
 
 ```powershell
 cmake --build --preset debug 2>&1 | Select-String -Pattern "warning|error"
@@ -956,11 +956,11 @@ cmake --build --preset debug 2>&1 | Select-String -Pattern "warning|error"
 
 零警告；全量只增不减；`pass=20 result=ok`；GUI 冒烟 12 s `ExitCode=0` 且 0 条 `[ERROR]`。
 
-- [ ] **Step 4：在干净工作树里从 HEAD 复验**
+- [x] **Step 4：在干净工作树里从 HEAD 复验**
 
 这一步**不能省**。上一个切片就是因为只在有别人未提交改动的工作区里验过，推了四处贴错位置的损坏上 main。
 
-- [ ] **Step 5：写 `docs/验收记录-HostApi.md`**（结果一览、裁定、缺陷、人工验收清单、遗留）与 `DEVLOG.md`，各自单独提交。
+- [x] **Step 5：写 `docs/验收记录-HostApi.md`**（结果一览、裁定、缺陷、人工验收清单、遗留）与 `DEVLOG.md`，各自单独提交。
 
 ---
 

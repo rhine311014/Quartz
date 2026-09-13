@@ -243,6 +243,10 @@ bool HostCore::start(const QString& strRoot, QString* pErr) {
     if (!strMsg.isEmpty()) {
         // 20260913 ZJH 启动失败：线程自己会走完 threadMain 返回，这里 join 干净
         if (m_pImpl->thread.joinable()) m_pImpl->thread.join();
+        // 20260913 ZJH 失败路径也要停底座。启动序列在 HALCON 那一步失败时，日志已经起来了；
+        // 不停的话那条日志线程会一直挂着，而上位机很可能会重试 qz_create（等加密狗、等许可服务）。
+        // shutdownFoundation 对没启动过的单例是安全的，所以这里无条件调
+        shutdownFoundation();
         if (pErr) *pErr = strMsg;
         return false;
     }
@@ -271,6 +275,11 @@ void HostCore::stop() {
 bool HostCore::isRunning() const { return m_pImpl->bRunning.load(); }
 
 bool HostCore::invokeSync(const std::function<void()>& fn) {
+    // 20260913 ZJH **锁要一直持到阻塞调用结束，别"优化"成先取指针再放锁**。
+    // pCtx 指的是 Qt 线程栈上那个 QObject，它随 exec() 返回而消失；
+    // 放了锁再去 invokeMethod 的话，正好赶上 stop() 的那一次就是对已析构对象发信号。
+    // 代价是所有动词彼此串行——这是有意接受的：接口本来就要求同一个实例不要并发调用，
+    // 而每次调用只是一次跨线程往返，量级是微秒
     std::lock_guard<std::mutex> lock(m_pImpl->mtxCtx);
     if (!m_pImpl->pCtx) return false;   // 线程没在跑
 

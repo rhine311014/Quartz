@@ -106,6 +106,12 @@ QZ_API void qz_release_result(QzInstance* h, long long run_id);
 
 /* ---- 图像 ---- */
 QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out);
+/* 20260913 ZJH 与字符串出参**同一套约定**：恒返回所需字节数，缓冲不够时一个字节都不写。
+ * 所以判断成败要拿返回值**跟你自己传的 cap 比**：
+ *   rc <  0     出错（见错误码）
+ *   rc >  cap   缓冲不足，一个字节都没写，rc 就是所需字节数
+ *   rc <= cap   拷好了，rc 是写入的字节数（等于 QzImage.bytes）
+ * 常规用法是先 qz_image_info 拿 bytes 再按它开缓冲，那时 rc 恒等于 bytes。 */
 QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned char* buf, int cap);
 
 /* ---- 在线改参 ---- */

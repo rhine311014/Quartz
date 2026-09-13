@@ -1,6 +1,24 @@
 # 开发记录
 
 ## [2026-09-13]
+### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
+- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
+  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
+  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
+  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
+  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
+  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
+  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
+  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
+  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
+  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
+  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
+  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
+  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
+- **关联功能**: 宿主接口 / 驱动与通讯线
+
 
 ### 20:10 - HC2 显示出口：降采样离开界面线程（架构线）
 - **修改文件**: `src/07适配层/{ImageReducer.h,.cpp,DisplayImage.h,DisplayWorker.h,.cpp,RecordView.h}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestImageReducer.cpp,TestDisplayWorker.cpp,TestDisplayOutletGain.cpp,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-hc2-display-outlet-design.md`
