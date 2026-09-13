@@ -13,6 +13,11 @@ add_library(quartz_foundation STATIC
     ObjectPool.h
     ByteBlockPool.h
     ByteBlockPool.cpp
+    # 20260913 ZJH HC1-T2：ProcMemory.cpp 留在静态库里（不像 Logger/Watchdog 那样挪进 quartz_abi.dll）——
+    # 它是**无状态的纯查询**，被 exe 与各插件各链一份也只是多一份同样的代码，
+    # 不存在「两份单例状态对不上」那个问题，所以不必付跨 DLL 的代价
+    ProcMemory.h
+    ProcMemory.cpp
     Logger.h
     Watchdog.h
     WorkerHost.h
@@ -21,7 +26,10 @@ add_library(quartz_foundation STATIC
 # 20260913 ZJH A4-T2：simd/ 的头文件（CpuFeatures.h、Kernels.h）跟着底座走，源码编进 quartz_abi.dll
 # （理由同 Logger 等进程唯一件，见 ../01视觉内核/abi/CMakeLists.txt 的注释）。这里只加搜索路径
 target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/simd)
-target_link_libraries(quartz_foundation PUBLIC Qt6::Core)
+# 20260913 ZJH HC1-T2：psapi 给 ProcMemory.cpp 用（GetProcessMemoryInfo）。静态库的系统依赖必须传递给
+# 所有消费者（quartz.exe、quartz_tests、算子插件 DLL），所以是 PUBLIC 不是 PRIVATE；
+# 系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib（同 ../10应用/CMakeLists.txt 既有写法）
+target_link_libraries(quartz_foundation PUBLIC Qt6::Core psapi)
 # 20260902 ZJH WorkerHost.h 的 Q_OBJECT 类 WorkerBase，真正的实现（WorkerHost.cpp）已迁去 ../01视觉内核/abi 编进 quartz_abi.dll；
 # 本目标不定义 QUARTZ_ABI_BUILD，WorkerBase 在这里是 dllimport。若仍对本头跑 AUTOMOC，moc 生成的
 # staticMetaObject 等静态成员定义会撞 C2491（不允许给 dllimport 静态数据成员下定义）——真正的 moc 由 abi 目标里

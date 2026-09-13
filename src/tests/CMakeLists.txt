@@ -13,6 +13,9 @@ add_executable(quartz_tests
     # 20260913 ZJH HC1-T1：延迟分桶直方图。四种分布（均匀/对数正态/双峰/长尾）与离线排序逐一比对——
     # 产线延迟是双峰加长尾，这正是不用 P² 估计而用分桶的理由（HC1 设计 §3.1）
     TestLatencyHistogram.cpp
+    # 20260913 ZJH HC1-T2：进程内存与系统物理内存查询。判据是「分配 200 MB 后私有提交真的涨了」，
+    # 而不是「函数返回了非零」——后者连把 KB 当字节这种单位错都抓不住
+    TestProcMemory.cpp
     TestObjectPool.cpp
     TestByteBlockPool.cpp
     TestLogger.cpp
