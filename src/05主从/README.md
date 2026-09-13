@@ -2,14 +2,51 @@
 
 单机是主从的特例：单机路径里没有一行网络代码。
 
-| 文件 | 放什么 |
-|---|---|
-| `LinkFrame.h/.cpp` | 定长头加长度前缀帧：magic、版本、类型、序号、长度、CRC |
-| `LinkMessage.h/.cpp` | 消息集编解码：Hello、PushFlow、SetParam、Trigger、Control、RequestImage、TimeSync、Heartbeat、RunRecord、Alarm、ImageChunk、Ack |
-| `LinkSession.h/.cpp` | 一条连接：握手、心跳、退避重连 |
-| `IStationExecutor.h` | 执行器接口：推方案、改参数、触发、收结果 |
-| `LocalExecutor.h/.cpp` | 直接驱动本机 StationRunner |
-| `RemoteExecutor.h/.cpp` | 把四个动作编成消息发给从机 |
-| `SlaveAgent.h/.cpp` | 从机端：收方案缓存、跑本机工位、上送结果、失联缓冲补发 |
-| `PartAggregator.h/.cpp` | 主机端按件号汇总各工位，超时出全线判定 |
-| `TimeSync.h/.cpp` | 四时间戳往返法估偏移 |
+| 文件 | 放什么 | 状态 |
+|---|---|---|
+| `LinkFrame.h/.cpp` | 定长头加长度前缀帧：magic、版本、类型、序号、长度、CRC | 已落地（HC6-T2） |
+| `LinkMessage.h/.cpp` | 消息集编解码：Hello、PushFlow、SetParam、Trigger、Control、RequestImage、TimeSync、Heartbeat、RunRecord、Alarm、ImageChunk、Ack | 已落地（HC6-T3） |
+| `LinkSession.h/.cpp` | 一条连接：握手、心跳、退避重连 | 已落地（HC6-T4） |
+| `PartAggregator.h/.cpp` | 主机端按件号汇总各工位，超时出全线判定 | 已落地（HC6-T1） |
+| `IStationExecutor.h` | 执行器接口：推方案、改参数、触发、收结果 | 未开工 |
+| `LocalExecutor.h/.cpp` | 直接驱动本机 StationRunner | 未开工 |
+| `RemoteExecutor.h/.cpp` | 把四个动作编成消息发给从机 | 未开工 |
+| `SlaveAgent.h/.cpp` | 从机端：收方案缓存、跑本机工位、上送结果、失联缓冲补发 | 未开工 |
+| `TimeSync.h/.cpp` | 四时间戳往返法估偏移 | 未开工 |
+
+## 不许改的约束
+
+下面六条都是有代价换来的，改之前先看理由，别当成风格问题顺手抹平。
+
+**① 本目录不依赖 `04通信`。** 会话的传输是**注入**的（`ILinkTransport`，五个方法）。
+理由不是分层洁癖：真 socket 上最难在用例里造出来的恰恰是「连不上」和「写一半断了」，
+而这两种是产线上最常发生的。注入之后两行就能造，用例不占端口、不靠时序、不会偶发红灯。
+生产上的 TCP 绑定在组合根把 `comm::TcpClientTransport` 包一层接进来。
+
+**② 本目录一律不自己起线程。** `PartAggregator::tick(nNowUs)` 与 `LinkSession::poll(nNowUs)`
+都把时间当入参收。于是超时、心跳周期、失联判定、退避节奏这些跟时间有关的行为全部是确定性的，
+七十多条用例一秒都不睡。拥有者在自己的线程上按节拍调它们。
+
+**③ 握手没过就不许发业务消息**（`LinkSession::send` 在 `Online` 之前一律拒）。
+接错机器时把别条线的方案推过去，那台机会照着跑。
+
+**④ 拒绝握手要先告诉对端再断，而不是挂在半握手状态。** 挂着的话对端一直等，
+现场看到的是「连上了但什么都不动」，比干脆断开难查得多。原因走一条 `Ack{bOk=false}`，
+对端把它记进 `lastError()`——那是排障时唯一的线索。
+
+**⑤ 口令绝不出现在任何报文、日志或错误文本里。** 只说「对不上」以及两端各自配没配。
+v1 不加密，口令本来就是「配错机器的护栏」而不是安全机制；但日志会被拷来拷去、
+截图会发到群里，口令跟着走就从护栏变成真问题了。
+
+**⑥ 重连成功后退避必须归位。** 不归位的话，一次长时间断网之后即使网络已经恢复，
+下一次抖动也要等满封顶的 5 秒才重连——现场看到的是「明明网好了还不通」。
+
+## 几个已经定下的数
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 心跳周期 / 失联门限 | 500 ms / 连续漏 3 次 | 架构文档 §8.4 |
+| 退避 | 100 ms 起，翻倍，封顶 5 s | 同上 |
+| 件号汇总窗口 / 待定上限 | 2 s / 256 件 | HC6-T1，**缺省值待用户裁定** |
+| 缺席工位的判定 | 判**不合格** | 架构文档 §16-4，用户 2026-09-13 裁定 |
+| 单帧载荷上限 | 64 MiB（图像走 `ImageChunk` 分片） | HC6-T2 |

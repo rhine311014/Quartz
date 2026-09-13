@@ -41,6 +41,11 @@ add_library(quartz_vision STATIC
     # 不靠 Qt 的静默退化——那会让类型写错的报文变成合法但全零的命令
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.h
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.cpp
+    # 20260913 ZJH HC6-T4：主从会话（握手、心跳、退避重连）。传输是注入的接口，
+    # 本文件不依赖 04通信——会话不该关心字节从 TCP 还是串口来，而且用例用替身就能造出
+    # 真 socket 上最难造的「连不上」「写一半断了」，不占端口、不靠时序
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

@@ -1,0 +1,127 @@
+#pragma once
+// 20260913 ZJH HC6-T4：主从会话（架构文档 §8.4）——握手、心跳、退避重连。
+//
+// **传输是注入的**（`ILinkTransport`），不是在这里 new 一个 QTcpSocket。两个理由：
+//   ① 会话不该关心字节从 TCP、串口还是别的什么来；
+//   ② 用例可以用替身，**不占端口、不靠时序、不会偶发红灯**——真 socket 上最难造的
+//      「连不上」「写一半断了」两种情形，用替身两行就能注入。
+// 生产上的 TCP 绑定由组合根把 `04通信` 的 `TcpClientTransport` 包一层接进来；
+// 那个方向是对的（05主从 在 04通信 之后），但本文件不因此依赖它。
+//
+// **不自己起线程**：靠调用方 `poll(nNowUs)` 推进，与 `PartAggregator` 同一路数。
+// 于是心跳周期、失联判定、退避节奏这些「跟时间有关」的行为全部是确定性的，
+// 用例一条都不睡秒。拥有者（将来的 SlaveAgent / 主机主循环）在自己的线程上按节拍调它。
+#include "LinkFrame.h"
+#include "LinkMessage.h"
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+#include <functional>
+#include <memory>
+
+namespace quartz::link {
+
+// 20260913 ZJH 传输的最小面。刻意比 `comm::ITransport` 还窄——会话只需要这五件事，
+// 超时由调用方的 poll 节拍决定，不在这一层暴露
+class ILinkTransport {
+public:
+    virtual ~ILinkTransport() = default;
+    virtual bool open(QString* pErr) = 0;
+    virtual void close() = 0;
+    virtual bool isOpen() const = 0;
+    virtual bool writeAll(const QByteArray& data, QString* pErr) = 0;
+    // 20260913 ZJH **追加**到 pBuf 尾部、不清空（分帧靠累积缓冲）；没数据时返回 true 且不追加。
+    // 返回 false = 连接出问题，会话据此转入重连
+    virtual bool readAvailable(QByteArray* pBuf, QString* pErr) = 0;
+};
+
+enum class SessionState {
+    Offline,       // 没连、也没在重连（还没 start 或已 stop）
+    Connecting,    // 连不上，正在按退避重试
+    Handshaking,   // 连上了，握手还没完成——**这个阶段不许发业务消息**
+    Online,        // 握手通过，可以收发
+};
+
+class LinkSession {
+public:
+    struct Config {
+        bool        bIsMaster = true;      // 主机先发 Hello；从机等 Hello 再回 HelloAck
+        HelloMsg    hello;                 // 本端的版本与口令
+        QStringList lstLocalTools;         // 从机侧回 HelloAck 时上报的算子清单
+        int         nHeartbeatMs    = 500;    // 架构文档 §8.4
+        int         nMissesToLose   = 3;      // 连续漏这么多次判失联
+        int         nBackoffStartMs = 100;    // 退避起点
+        int         nBackoffMaxMs   = 5000;   // 退避封顶
+    };
+
+    struct Stats {
+        quint64 nSent = 0, nGot = 0;
+        quint64 nHeartbeatsSent = 0, nHeartbeatsGot = 0;
+        quint64 nHandshakeRejects = 0;      // 版本或口令不符而拒的次数
+        quint64 nLost = 0;                  // 失联次数
+        quint64 nReconnectAttempts = 0;
+    };
+
+    using FrameFn = std::function<void(const LinkFrame&)>;
+
+    LinkSession(const Config& cfg, std::unique_ptr<ILinkTransport> pTransport);
+    ~LinkSession();
+    LinkSession(const LinkSession&) = delete;
+    LinkSession& operator=(const LinkSession&) = delete;
+
+    // 20260913 ZJH 起会话：连一次。连上了就进 Handshaking（主机顺手把 Hello 发出去），
+    // 连不上就进 Connecting 并排好第一次重试的时刻。返回值 = 这一次连上没有。
+    // **时间同样是入参**：退避的第一次重试时刻要拿它来排。不收的话只能拿 0 当起点，
+    // 而调用方的时钟是个很大的单调微秒数，第一次 poll 就会立刻重试一次——不致命，但
+    // nextAttemptUs() 在那之前是个假数，排障时会骗人
+    bool start(qint64 nNowUs, QString* pErr);
+    void stop();
+
+    // 20260913 ZJH 推进：读字节、拆帧、处理握手与心跳、到点则重连。
+    // 时间作为入参 ⇒ 全部与时间有关的行为都可测
+    void poll(qint64 nNowUs);
+
+    // 20260913 ZJH 发一条业务消息。**Online 之前一律拒**——还没确认对端是谁就把方案推过去，
+    // 万一接错了机器，推过去的是别条线的方案
+    bool send(LinkMsgType type, const QByteArray& payload, QString* pErr);
+
+    void setFrameSink(FrameFn fn) { m_sink = std::move(fn); }
+
+    SessionState state() const { return m_state; }
+    QString      lastError() const { return m_strLastError; }
+    QStringList  remoteTools() const { return m_lstRemoteTools; }   // 主机侧：推方案前比对用
+    Stats        stats() const { return m_stats; }
+    // 20260913 ZJH 退避相关的两个观察点，用例直接看它们比数尝试次数稳
+    qint64       nextAttemptUs() const { return m_nNextAttemptUs; }
+    int          backoffMs() const { return m_nBackoffMs; }
+
+private:
+    void enterConnecting(qint64 nNowUs, const QString& strWhy);
+    void tryConnect(qint64 nNowUs);
+    bool sendFrame(LinkMsgType type, const QByteArray& payload, QString* pErr);
+    void onFrame(const LinkFrame& frame, qint64 nNowUs);
+    void handleHello(const LinkFrame& frame, qint64 nNowUs);
+    void handleHelloAck(const LinkFrame& frame, qint64 nNowUs);
+    void goOnline(qint64 nNowUs);
+    // 20260913 ZJH 拒绝握手。bNotifyPeer=true 时**先把原因告诉对端再断**——
+    // 只断不说的话，对端只知道「连上了又断了」，查不出是版本还是口令；
+    // 收到对端送来的拒绝原因而断开时传 false，免得两边互相回执停不下来
+    void rejectHandshake(qint64 nNowUs, const QString& strWhy, bool bNotifyPeer);
+
+    Config                            m_cfg;
+    std::unique_ptr<ILinkTransport>   m_pTransport;
+    FrameParser                       m_parser;
+    FrameFn                           m_sink;
+    SessionState                      m_state = SessionState::Offline;
+    QString                           m_strLastError;
+    QStringList                       m_lstRemoteTools;
+    Stats                             m_stats;
+    quint32                           m_nNextSeq = 1;
+    qint64                            m_nLastHeartbeatSentUs = 0;
+    qint64                            m_nLastHeartbeatGotUs = 0;
+    qint64                            m_nNextAttemptUs = 0;
+    int                               m_nBackoffMs = 0;
+    bool                              m_bStarted = false;
+};
+
+}
