@@ -391,6 +391,7 @@ QByteArray HeartbeatMsg::toPayload() const {
     o.insert(QStringLiteral("cameraOnline"), bCameraOnline);
     o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
     o.insert(QStringLiteral("triggerCount"), static_cast<double>(nTriggerCount));
+    o.insert(QStringLiteral("uplinkDropped"), static_cast<double>(nUplinkDropped));
     return dump(o);
 }
 
@@ -410,6 +411,8 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;  m.nFlowVersion = static_cast<quint32>(d);
     d = 0;
     if (!takeNumber(o, "triggerCount", &d, pErr, false)) return false;  m.nTriggerCount = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "uplinkDropped", &d, pErr, false)) return false;  m.nUplinkDropped = toU64(d);
     *pOut = m;
     return true;
 }

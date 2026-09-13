@@ -87,6 +87,12 @@ public:
 
     void setFrameSink(FrameFn fn) { m_sink = std::move(fn); }
 
+    // 20260913 ZJH HC6-T6：心跳的**内容**由拥有者填。会话只知道「该发心跳了」，
+    // 而帧数、丢弃数、帧率、相机在没在线、方案版本这些只有从机代理知道。
+    // 不接的话发的是一条空心跳——链路照样活着，只是主机看不到从机的运行状况
+    using PayloadFn = std::function<QByteArray()>;
+    void setHeartbeatPayload(PayloadFn fn) { m_heartbeatPayload = std::move(fn); }
+
     SessionState state() const { return m_state; }
     QString      lastError() const { return m_strLastError; }
     QStringList  remoteTools() const { return m_lstRemoteTools; }   // 主机侧：推方案前比对用
@@ -112,6 +118,7 @@ private:
     std::unique_ptr<ILinkTransport>   m_pTransport;
     FrameParser                       m_parser;
     FrameFn                           m_sink;
+    PayloadFn                         m_heartbeatPayload;
     SessionState                      m_state = SessionState::Offline;
     QString                           m_strLastError;
     QStringList                       m_lstRemoteTools;

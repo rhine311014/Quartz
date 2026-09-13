@@ -1,0 +1,213 @@
+#include "SlaveAgent.h"
+#include "Logger.h"
+#include "Clock.h"
+
+namespace quartz::link {
+
+SlaveAgent::SlaveAgent(const Config& cfg, LinkSession& session) : m_cfg(cfg), m_pSession(&session) {
+    if (m_cfg.nMaxBufferedRecords < 1) m_cfg.nMaxBufferedRecords = 1;
+    if (m_cfg.nResendPerPoll < 1) m_cfg.nResendPerPoll = 1;
+    if (m_cfg.nImageChunkBytes < 1024) m_cfg.nImageChunkBytes = 1024;
+    // 20260913 ZJH 心跳缺省也要带上行丢弃数：组合根忘了接 StatusFn 时，主机至少还知道有没有洞
+    m_pSession->setHeartbeatPayload([this] {
+        HeartbeatMsg hb;
+        if (m_status) hb = m_status();
+        QMutexLocker locker(&m_mutex);
+        hb.nUplinkDropped = m_stats.nRecordsDropped;
+        return hb.toPayload();
+    });
+}
+
+void SlaveAgent::addStation(const QString& strStation, IStationExecutor* pExecutor) {
+    if (pExecutor) m_mapStations.insert(strStation, pExecutor);
+}
+
+void SlaveAgent::setStatusProvider(StatusFn fn) { m_status = std::move(fn); }
+
+IStationExecutor* SlaveAgent::executorOf(const QString& strStation) const {
+    const auto it = m_mapStations.constFind(strStation);
+    return it == m_mapStations.constEnd() ? nullptr : it.value();
+}
+
+void SlaveAgent::ack(quint32 nCmdSeq, bool bOk, const QString& strError) {
+    AckMsg a;
+    a.nAckSeq = nCmdSeq;
+    a.bOk = bOk;
+    a.strError = strError;
+    QString strIgnored;
+    m_pSession->send(LinkMsgType::Ack, a.toPayload(), &strIgnored);   // 尽力而为：链路断了就断了
+    QMutexLocker locker(&m_mutex);
+    if (bOk) ++m_stats.nCmdOk; else ++m_stats.nCmdRejected;
+    if (!bOk) QZ_LOGW("SlaveAgent", QStringLiteral("拒绝命令（seq %1）：%2").arg(nCmdSeq).arg(strError));
+}
+
+QByteArray SlaveAgent::encodeRecord(const vision::RunRecord& rec) {
+    RunRecordMsg m;
+    m.strStation = rec.strStation;
+    m.nPartNo = rec.nPartNo;
+    m.nRunSeq = rec.nRunSeq;
+    m.bOk = rec.bOk;
+    m.nTotalUs = rec.report.nTotalUs;
+    m.nDoneTsUs = rec.nDoneTsUs;
+    m.bHasFrame = rec.bHasFrame;
+    return m.toPayload();
+}
+
+void SlaveAgent::bufferLocked(const QByteArray& payload) {
+    m_lstBuffer.append(payload);
+    // 20260913 ZJH 环满丢**最旧**：断网期间产线仍在跑，重连后主机最想知道的是现在什么情况。
+    // 丢掉的条数累计上报（心跳的 nUplinkDropped）——主机必须知道那一段有个洞
+    while (m_lstBuffer.size() > m_cfg.nMaxBufferedRecords) {
+        m_lstBuffer.removeFirst();
+        ++m_stats.nRecordsDropped;
+    }
+    m_stats.nRecordsBuffered = static_cast<quint64>(m_lstBuffer.size());
+}
+
+void SlaveAgent::onRecord(const vision::RunRecord& rec) {
+    const QByteArray payload = encodeRecord(rec);
+    // 20260913 ZJH 在线就直接发。发失败（刚好断在这一下）也进缓冲——那条记录还没到主机手里，
+    // 当成「发过了」会造成一个悄无声息的缺口
+    if (m_pSession->state() == SessionState::Online) {
+        QString strErr;
+        if (m_pSession->send(LinkMsgType::RunRecord, payload, &strErr)) {
+            QMutexLocker locker(&m_mutex);
+            ++m_stats.nRecordsSent;
+            return;
+        }
+    }
+    QMutexLocker locker(&m_mutex);
+    bufferLocked(payload);
+}
+
+void SlaveAgent::handlePushFlow(const LinkFrame& f) {
+    PushFlowMsg m;
+    QString strErr;
+    if (!PushFlowMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    IStationExecutor* pEx = executorOf(m.strStation);
+    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    const bool bOk = pEx->pushFlow(m.flowJson, m.nFlowVersion, &strErr);
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
+}
+
+void SlaveAgent::handleSetParam(const LinkFrame& f) {
+    SetParamMsg m;
+    QString strErr;
+    if (!SetParamMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    IStationExecutor* pEx = executorOf(m.strStation);
+    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    QVariant value;
+    // 20260913 ZJH 解不出来就拒。放过去的话算子会拿到一个默认构造的 QVariant，
+    // 行为等同于那个类型的零值——「阈值被悄悄设成 0」是查不出来的那种故障
+    if (!decodeParamValue(m.strValueJson, &value, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    const bool bOk = pEx->setParam(m.strNode, m.strKey, value, &strErr);
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
+}
+
+void SlaveAgent::handleTrigger(const LinkFrame& f) {
+    TriggerMsg m;
+    QString strErr;
+    if (!TriggerMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    IStationExecutor* pEx = executorOf(m.strStation);
+    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    const bool bOk = pEx->trigger(m.nPartNo, m.nMasterTsUs, &strErr);
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
+}
+
+void SlaveAgent::handleControl(const LinkFrame& f) {
+    ControlMsg m;
+    QString strErr;
+    if (!ControlMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    // 20260913 ZJH 动作是字符串而不是枚举值（ControlMsg 的设计注释）：不认识的动作要能
+    // **原样说出它的名字**被拒，而不是把一个陌生的整数当成某个已知动作执行
+    if (m.strAction != QStringLiteral("Start") && m.strAction != QStringLiteral("Stop")
+        && m.strAction != QStringLiteral("SwitchProduct")) {
+        ack(f.nSeq, false, QStringLiteral("不认识的控制动作 %1").arg(m.strAction));
+        return;
+    }
+    if (!m_control) { ack(f.nSeq, false, QStringLiteral("本机没有接控制回调，无法执行 %1").arg(m.strAction)); return; }
+    const bool bOk = m_control(m.strAction, m.strArg, &strErr);
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
+}
+
+void SlaveAgent::handleRequestImage(const LinkFrame& f) {
+    RequestImageMsg m;
+    QString strErr;
+    if (!RequestImageMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    if (!m_image) { ack(f.nSeq, false, QStringLiteral("本机没有接取图回调")); return; }
+    QByteArray bytes;
+    if (!m_image(m.strStation, m.nFrameId, m.nQuality, &bytes, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    if (bytes.isEmpty()) { ack(f.nSeq, false, QStringLiteral("取到的图像为空")); return; }
+
+    const int nChunk = m_cfg.nImageChunkBytes;
+    const int nCount = (bytes.size() + nChunk - 1) / nChunk;
+    for (int i = 0; i < nCount; ++i) {
+        ImageChunkMsg c;
+        c.strStation = m.strStation;
+        c.nFrameId = m.nFrameId;
+        c.nChunkIndex = static_cast<quint32>(i);
+        c.nChunkCount = static_cast<quint32>(nCount);
+        c.bytes = bytes.mid(i * nChunk, nChunk);
+        QString strSendErr;
+        if (!m_pSession->send(LinkMsgType::ImageChunk, c.toPayload(), &strSendErr)) {
+            // 20260913 ZJH 中途断了就别接着发剩下的：主机拿到半张图也拼不出来，
+            // 而 Ack 里说清楚发到第几片，好让它决定重取还是算了
+            ack(f.nSeq, false, QStringLiteral("第 %1/%2 片发送失败：%3").arg(i + 1).arg(nCount).arg(strSendErr));
+            return;
+        }
+        QMutexLocker locker(&m_mutex);
+        ++m_stats.nImageChunksSent;
+    }
+    ack(f.nSeq, true, QString());
+}
+
+void SlaveAgent::handleTimeSync(const LinkFrame& f, qint64 nNowUs) {
+    TimeSyncMsg m;
+    QString strErr;
+    if (!TimeSyncMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    TimeSyncAckMsg a;
+    a.nT1Us = m.nT1Us;   // 原样回带：主机靠它把乱序/重复的应答对上号
+    a.nT2Us = nNowUs;    // 从机收到的时刻
+    // 20260913 ZJH t3 单独取一次「现在」而不是复用 t2：两者之间隔着一次编码，
+    // 把这段时间算进单向时延会让偏移估计整体偏一点。四时间戳法的意义正在于把它减掉
+    a.nT3Us = foundation::nowUs();
+    QString strIgnored;
+    m_pSession->send(LinkMsgType::TimeSyncAck, a.toPayload(), &strIgnored);
+}
+
+bool SlaveAgent::dispatch(const LinkFrame& frame) {
+    switch (frame.type) {
+        case LinkMsgType::PushFlow:     handlePushFlow(frame); return true;
+        case LinkMsgType::SetParam:     handleSetParam(frame); return true;
+        case LinkMsgType::Trigger:      handleTrigger(frame); return true;
+        case LinkMsgType::Control:      handleControl(frame); return true;
+        case LinkMsgType::RequestImage: handleRequestImage(frame); return true;
+        case LinkMsgType::TimeSync:     handleTimeSync(frame, foundation::nowUs()); return true;
+        default: return false;   // 不是给从机的命令，让给别的消费者
+    }
+}
+
+void SlaveAgent::poll(qint64 /*nNowUs*/) {
+    if (m_pSession->state() != SessionState::Online) return;
+    for (int i = 0; i < m_cfg.nResendPerPoll; ++i) {
+        QByteArray payload;
+        {
+            QMutexLocker locker(&m_mutex);
+            if (m_lstBuffer.isEmpty()) return;
+            payload = m_lstBuffer.first();   // 20260913 ZJH 先看不摘：发失败要原样留着
+        }
+        QString strErr;
+        if (!m_pSession->send(LinkMsgType::RunRecord, payload, &strErr)) return;   // 又断了，下一拍再说
+        QMutexLocker locker(&m_mutex);
+        if (!m_lstBuffer.isEmpty()) m_lstBuffer.removeFirst();
+        ++m_stats.nRecordsSent;
+        m_stats.nRecordsBuffered = static_cast<quint64>(m_lstBuffer.size());
+    }
+}
+
+SlaveAgent::Stats SlaveAgent::stats() const {
+    QMutexLocker locker(&m_mutex);
+    return m_stats;
+}
+
+}

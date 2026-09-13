@@ -54,6 +54,10 @@ add_library(quartz_vision STATIC
     ${CMAKE_SOURCE_DIR}/src/05主从/LocalExecutor.cpp
     ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.h
     ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.cpp
+    # 20260913 ZJH HC6-T6：从机代理。收命令、派给本机工位、送回结果，断网时缓着重连后补发。
+    # 缓冲是有界环 + 丢最旧 + **丢了多少随心跳上报**——主机知不知道有洞是两件完全不同的事
+    ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

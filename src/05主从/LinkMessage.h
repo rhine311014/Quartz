@@ -145,6 +145,11 @@ struct HeartbeatMsg {
     bool    bCameraOnline = false;
     quint32 nFlowVersion = 0;
     quint64 nTriggerCount = 0;   // 硬触发下与主机对齐件号用（§8.6：偏差超 1 立即报警）
+    // 20260913 ZJH HC6-T6：失联期间**被丢掉的上报条数**（累计）。断网时从机把结果缓进有界环，
+    // 环满丢最旧；这个数是主机唯一能知道「那一段有个洞」的途径。
+    // 「主机知道自己缺了 37 条」与「主机以为自己拿到了全部」是完全不同的两件事——
+    // 追溯时前者是可接受的结论，后者是事故
+    quint64 nUplinkDropped = 0;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
 };

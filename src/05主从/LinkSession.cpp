@@ -216,8 +216,8 @@ void LinkSession::poll(qint64 nNowUs) {
     // 20260913 ZJH 心跳：从机发、主机盯（架构文档 §8.5 把 Heartbeat 列为从 → 主）
     if (!m_cfg.bIsMaster) {
         if (nNowUs - m_nLastHeartbeatSentUs >= static_cast<qint64>(m_cfg.nHeartbeatMs) * 1000) {
-            HeartbeatMsg hb;
-            if (sendFrame(LinkMsgType::Heartbeat, hb.toPayload(), &strErr)) {
+            const QByteArray payload = m_heartbeatPayload ? m_heartbeatPayload() : HeartbeatMsg{}.toPayload();
+            if (sendFrame(LinkMsgType::Heartbeat, payload, &strErr)) {
                 ++m_stats.nHeartbeatsSent;
                 m_nLastHeartbeatSentUs = nNowUs;
             } else {
