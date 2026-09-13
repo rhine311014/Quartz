@@ -111,6 +111,24 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         bo.strTip = QStringLiteral("本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——"
                                    "相邻格子之间本来就有的灰度差，要比它小");
         bo.strDependKey = QStringLiteral("segMode"); bo.lstShowWhen = {QStringLiteral("block")}; v.push_back(bo);
+        // 20260913 ZJH M6c / A-23：面积占比。「有无判定」最直接的形态——占比低于下限即"没装上"。
+        // 分母取 **ROI 区域的真实面积**（run() 里用 area_center 算），不是参数里的标称尺寸：
+        // ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大
+        abi::ParamSpec rrmin = spec("areaRatioMin", "面积占比下限", T::Judge, "判定", P::Double, -1e9);
+        rrmin.varMin = -1e9; rrmin.varMax = 1e9; rrmin.nDecimals = 4;
+        rrmin.strTip = QStringLiteral("斑点总面积 ÷ ROI 面积。做「有无」判定时填它最直接：占比低于下限即没装上");
+        v.push_back(rrmin);
+        abi::ParamSpec rrmax = spec("areaRatioMax", "面积占比上限", T::Judge, "判定", P::Double, 1e9);
+        rrmax.varMin = -1e9; rrmax.varMax = 1e9; rrmax.nDecimals = 4; v.push_back(rrmax);
+        // 20260913 ZJH M6c / A-21：最大斑面积**判定**。与「筛选」组的 areaMax 不是一回事——
+        // 那个是筛掉不要的斑（进不了统计），这个是判"有没有哪一个特别大"。
+        // 总面积那条替代不了它：一百个小点与一个大坑的总面积可以相同，严重程度天差地别
+        abi::ParamSpec aml = spec("areaMaxLimit", "最大斑面积上限", T::Judge, "判定", P::Double, 1e9);
+        aml.varMin = -1e9; aml.varMax = 1e9; aml.strSuffix = QStringLiteral("px2"); aml.nDecimals = 1;
+        aml.strTip = QStringLiteral("与「筛选」组的面积上限不同：那个筛掉不要的斑，这个判「有没有哪一个特别大」。"
+                                    "一百个小点和一个大坑的总面积可以相同，严重程度却天差地别");
+        v.push_back(aml);
+
 
         return v;
     }();
@@ -182,6 +200,9 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nBlockRows = c.value(QStringLiteral("blockRows")).toInt();
     m_nBlockCols = c.value(QStringLiteral("blockCols")).toInt();
     m_dBlockOffset = c.value(QStringLiteral("blockOffset")).toDouble();
+    m_dAreaRatioMin = c.value(QStringLiteral("areaRatioMin")).toDouble();
+    m_dAreaRatioMax = c.value(QStringLiteral("areaRatioMax")).toDouble();
+    m_dAreaMaxLimit = c.value(QStringLiteral("areaMaxLimit")).toDouble();
     return true;
 }
 void BlobParams::toJson(QJsonObject& o) const {
@@ -201,6 +222,9 @@ void BlobParams::toJson(QJsonObject& o) const {
     // 20260913 ZJH M6c / A-21：分段均值差三键照常落盘；老配方缺键时 validate 填 specs() 缺省
     o.insert(QStringLiteral("blockRows"), m_nBlockRows); o.insert(QStringLiteral("blockCols"), m_nBlockCols);
     o.insert(QStringLiteral("blockOffset"), m_dBlockOffset);
+    // 20260913 ZJH M6c / A-23：两条占比与一条最大斑面积判定照常落盘
+    o.insert(QStringLiteral("areaRatioMin"), m_dAreaRatioMin); o.insert(QStringLiteral("areaRatioMax"), m_dAreaRatioMax);
+    o.insert(QStringLiteral("areaMaxLimit"), m_dAreaMaxLimit);
     o.insert(QStringLiteral("maskSize"), m_nMaskSize); o.insert(QStringLiteral("dynOffset"), m_dDynOffset);
     o.insert(QStringLiteral("varStdDev"), m_dVarStdDev); o.insert(QStringLiteral("varAbsThreshold"), m_dVarAbsThreshold);
     o.insert(QStringLiteral("openRadius"), m_dOpenRadius); o.insert(QStringLiteral("closeRadius"), m_dCloseRadius);

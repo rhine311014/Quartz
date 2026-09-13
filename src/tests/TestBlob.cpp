@@ -116,9 +116,14 @@ TEST_CASE("斑点: 计数与总面积、面积筛选、随基准系平移、出�
     CHECK(table.scalar("斑点.areaSum")[0].toDouble() == doctest::Approx(628.0).epsilon(0.05));
     CHECK(table.scalar("斑点.ok")[0].toBool());
     const QVector<CheckItem> items = checkItemsFromList(table.scalar("斑点.items"));
-    REQUIRE(items.size() == 2);
+    // 20260913 ZJH M6c Task 2：检查项从两条变四条——追加了「最大斑面积」与「面积占比」。
+    // 新的两条**加在既有两条之后**，既有行的位置与名字一个不动：检查项的行数与顺序在配方之间
+    // 要稳定，插在中间会让现场看板与外发报文的行错位
+    REQUIRE(items.size() == 4);
     CHECK(items[0].strName == "个数");
     CHECK(items[1].strName == "总面积");
+    CHECK(items[2].strName == "最大斑面积");
+    CHECK(items[3].strName == "面积占比");
     // 20260904 ZJH 修复轮 2（评审 Important 2）：circle 与 rect2 的检测路径此前从未被 run() 断言覆盖过，
     // 只在修复轮 1 的持久化回归里出现过 shape 名字，从没验证过实际检测。circle ROI：圆心 (100,100)、
     // 半径 50，覆盖两个大斑（(80,80)/(120,120)，各半径 10，距圆心 28.28+10=38.28<50，留有余量）；
@@ -559,4 +564,107 @@ TEST_CASE("斑点: 掩码比缺陷小就只框到一圈边——大的反而检�
     CHECK(dSmall < dBig * 0.5);
     // 仍然"检得出"一个连通域——这正是"彻底消失"这个说法不准的地方
     CHECK(scalarAt0(table, "斑点.count") >= 1.0);
+}
+
+// 20260913 ZJH M6c Task 2：面积占比与最大斑面积判定（A-23，与 A-21 一起并进斑点）。
+// 两条新判定各管一件事，用例分别照住：
+//   · **面积占比** → 「有无判定」最直接的形态：占比低于下限即"没装上"。
+//     判据取精确可算的组合：ROI 100×100 = 10000 px，一块 40×40 = 1600 px 的亮方 ⇒ 占比 0.16。
+//   · **最大斑面积** → 「有没有哪一个特别大」。它**不是总面积的马甲**：
+//     一块 1600 与四块各 400 的总面积同为 1600、占比同为 0.16，但最大斑从 1600 掉到 400。
+//     「最大斑面积上限 1000」在前者判 NG、在后者判 OK——这一条就是两者不同的证明。
+TEST_CASE("斑点: 面积占比与最大斑面积——两条新判定各管一件事") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 暗底 30；ROI 取 (50,50)-(149,149) = 100×100 = 10000 px
+    HImage imgOne; imgOne.GenImageConst("byte", 200, 200); imgOne = imgOne.ScaleImage(0.0, 30.0);
+    HRegion sq; sq.GenRectangle1(80.0, 80.0, 119.0, 119.0);      // 40×40 = 1600 px
+    imgOne = imgOne.PaintRegion(sq, 220.0, "fill");
+    ResultTable table;
+    table.setImage("图像源", "image", imgOne);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "斑点";
+
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 50.0}, {"c1", 50.0}, {"r2", 149.0}, {"c2", 149.0}});
+    ps.set("segMode", QStringLiteral("fixed"));
+    ps.set("grayMin", 128.0); ps.set("grayMax", 255.0);
+    ps.set("openRadius", 0.0); ps.set("closeRadius", 0.0);
+    ps.set("areaMin", 100.0); ps.set("areaMax", 1e9);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+
+    INFO("占比 " << scalarAt0(table, "斑点.areaRatio") << "（真值 1600/10000 = 0.16）");
+    CHECK(scalarAt0(table, "斑点.areaRatio") == doctest::Approx(0.16).epsilon(0.01));
+    CHECK(scalarAt0(table, "斑点.areaMax") == doctest::Approx(1600.0).epsilon(0.01));
+
+    // 检查项从两条变四条，顺序固定（新的两条**追加在既有两条之后**，不插在中间——
+    // 检查项的行数与顺序在配方之间要稳定，插在中间会让现场看板的行错位）
+    const QVector<CheckItem> items = checkItemsFromList(table.scalar("斑点.items"));
+    REQUIRE(items.size() == 4);
+    CHECK(items[0].strName == "个数");
+    CHECK(items[1].strName == "总面积");
+    CHECK(items[2].strName == "最大斑面积");
+    CHECK(items[3].strName == "面积占比");
+    CHECK(items[2].dValue == doctest::Approx(1600.0).epsilon(0.01));
+    CHECK(items[3].dValue == doctest::Approx(0.16).epsilon(0.01));
+    CHECK(CheckItem::unlimited(items[2].dMax));   // 缺省不判，界面显示「不限」
+    CHECK(CheckItem::unlimited(items[3].dMax));
+
+    // 「有无判定」：占比下限 0.2 ⇒ 判 NG（"没装上"）；下限 0.1 ⇒ 判 OK
+    ps.set("areaRatioMin", 0.2);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(table.scalar("斑点.ok")[0].toBool());
+    CHECK_FALSE(checkItemsFromList(table.scalar("斑点.items"))[3].bOk);
+    ps.set("areaRatioMin", 0.1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.ok")[0].toBool());
+
+    // **最大斑面积不是总面积的马甲**：一块 1600 vs 四块各 400，
+    // 总面积与占比完全相同，只有最大斑面积分得开
+    ps.set("areaRatioMin", -1e9);
+    ps.set("areaMaxLimit", 1000.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("一块 1600：最大斑 " << scalarAt0(table, "斑点.areaMax") << "，上限 1000 ⇒ 应判 NG");
+    CHECK_FALSE(table.scalar("斑点.ok")[0].toBool());
+    CHECK_FALSE(checkItemsFromList(table.scalar("斑点.items"))[2].bOk);
+
+    HImage imgFour; imgFour.GenImageConst("byte", 200, 200); imgFour = imgFour.ScaleImage(0.0, 30.0);
+    HRegion q1; q1.GenRectangle1(60.0, 60.0, 79.0, 79.0);        // 20×20 = 400，四块共 1600
+    HRegion q2; q2.GenRectangle1(60.0, 110.0, 79.0, 129.0);
+    HRegion q3; q3.GenRectangle1(110.0, 60.0, 129.0, 79.0);
+    HRegion q4; q4.GenRectangle1(110.0, 110.0, 129.0, 129.0);
+    imgFour = imgFour.PaintRegion(q1.Union2(q2).Union2(q3).Union2(q4), 220.0, "fill");
+    table.setImage("图像源", "image", imgFour);
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("四块各 400：总面积 " << scalarAt0(table, "斑点.areaSum")
+         << "，占比 " << scalarAt0(table, "斑点.areaRatio")
+         << "，最大斑 " << scalarAt0(table, "斑点.areaMax") << " ⇒ 同样的上限应判 OK");
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(1600.0).epsilon(0.01));
+    CHECK(scalarAt0(table, "斑点.areaRatio") == doctest::Approx(0.16).epsilon(0.01));
+    CHECK(scalarAt0(table, "斑点.areaMax") == doctest::Approx(400.0).epsilon(0.01));
+    CHECK(table.scalar("斑点.ok")[0].toBool());
+
+    // 一个斑都没有时：areaSum 与 areaRatio 是 0（有意义的读数），areaMax 是 NaN（没有"最大的那一个"）。
+    // 挂了最大斑上限也必须判**合格**——「没有缺陷」是最好的结果，不能因为 NaN 就判 NG
+    HImage blank; blank.GenImageConst("byte", 200, 200); blank = blank.ScaleImage(0.0, 30.0);
+    table.setImage("图像源", "image", blank);
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(scalarAt0(table, "斑点.areaSum") == doctest::Approx(0.0));
+    CHECK(scalarAt0(table, "斑点.areaRatio") == doctest::Approx(0.0));
+    CHECK(std::isnan(scalarAt0(table, "斑点.areaMax")));
+    CHECK(checkItemsFromList(table.scalar("斑点.items"))[2].bOk);
+
+    // JSON 往返
+    ps.set("areaRatioMax", 0.75);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("areaMaxLimit").toDouble() == doctest::Approx(1000.0));
+    CHECK(o.value("areaRatioMax").toDouble() == doctest::Approx(0.75));
 }

@@ -156,6 +156,9 @@ QVector<abi::FieldDesc> BlobTool::outputFields() const {
     return {field("count", "个数", QMetaType::Double), field("areaSum", "总面积", QMetaType::Double, "px2"),
             field("areaMax", "最大斑面积", QMetaType::Double, "px2"), field("row", "最大斑行", QMetaType::Double, "px"), field("col", "最大斑列", QMetaType::Double, "px"),
             field("usedThreshold", "自动阈值", QMetaType::Double),
+            // 20260913 ZJH M6c / A-23：面积占比 = 斑点总面积 ÷ ROI 区域的真实面积。
+            // 「有无判定」最直接的形态——占比低于下限即"没装上"
+            field("areaRatio", "面积占比", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
@@ -173,6 +176,8 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
     // 其余三种模式、出图分支、BadInput、HALCON 异常路径全都停在 NaN 上——否则用户从 auto 切回 fixed 后，
     // 面板上还挂着上一帧的阈值读数，看起来像是固定阈值模式也在自适应
     table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dNaN});
+    // 20260913 ZJH M6c：占比同样每轮开头预写 NaN（出图分支与异常路径都停在这里）
+    table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -186,9 +191,10 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         else            ov.push_back(rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2));
         double dCount = dNaN, dAreaSum = dNaN, dAreaMax = dNaN, dMaxRow = dNaN, dMaxCol = dNaN;
         double dUsedThreshold = dNaN;   // 20260910 ZJH 只有自动阈值模式会被 segmentRoi 覆盖，见下
+        double dAreaRatio = dNaN;       // 20260913 ZJH M6c / A-23
         // 20260906 ZJH Minor 2：提到这里声明——出图分支（bOutside）保持 false，NaN 判 inRange 天然不合格，
         // 不需要另写；扫了的分支在下面算出真实值后立即赋值，供轮廓叠加取色与最终 bOk 共用，不重复调用
-        bool bCountOk = false, bAreaOk = false;
+        bool bCountOk = false, bAreaOk = false, bAreaMaxOk = false, bRatioOk = false;
         if (!bOutside) {
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
@@ -225,6 +231,20 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
             // bCountOk/bAreaOk（下面 bOk 计算时复用，避免重复调用 CheckItem::inRange）
             bCountOk = abi::CheckItem::inRange(dCount, m_params.countMin(), m_params.countMax());
             bAreaOk  = abi::CheckItem::inRange(dAreaSum, m_params.areaSumMin(), m_params.areaSumMax());
+            // 20260913 ZJH M6c / A-23：占比的分母取 **ROI 区域的真实面积**（reg 已经过基准系），
+            // 不是参数里的标称尺寸——ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大。
+            // 一个斑都没有时占比是 0（「缺陷面积为零」是有意义的读数），不是 NaN
+            HalconCpp::HTuple htRoiRow, htRoiCol;
+            const HalconCpp::HTuple htRoiArea = reg.AreaCenter(&htRoiRow, &htRoiCol);
+            const double dRoiArea = htRoiArea.Length() > 0 ? htRoiArea[0].D() : 0.0;
+            dAreaRatio = dRoiArea > 0.0 ? dAreaSum / dRoiArea : dNaN;
+            bRatioOk = abi::CheckItem::inRange(dAreaRatio, m_params.areaRatioMin(), m_params.areaRatioMax());
+            // 20260913 ZJH 最大斑面积的 NaN 含义是「一个斑都没有」而不是「量不出来」——
+            // 「没有缺陷」是最好的结果，挂了上限也必须判**合格**。这与量测类算子「量不到判 NG」
+            // 的方向正好相反，别顺手统一（inRange(NaN, ...) 恒 false，所以这里要显式特判）
+            bAreaMaxOk = std::isnan(dAreaMax)
+                             ? true
+                             : abi::CheckItem::inRange(dAreaMax, -1e9, m_params.areaMaxLimit());
             // 20260904 ZJH 叠加轮廓上限：噪声图上斑点能上万，全画会把显示包撑爆、拖垮界面线程。
             // 超限就只留 ROI 框，现场看到「框在但没画斑」就知道该收紧面积下限
             if (htArea.Length() <= static_cast<Hlong>(m_params.maxOverlay())) {
@@ -240,7 +260,9 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
                     // 通过/不通过是 count/areaSum 判定项的事，不是单个斑自己的事，不必按斑再分色，但整体 NG 时
                     // 轮廓也该显示 NG 色，跟一维码/二维码/OCR 三个追溯算子的符号框取色同一套约定
                     abi::OverlayItem contour; contour.kind = abi::OverlayKind::Polyline;
-                    contour.color = (bCountOk && bAreaOk) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+                    // 20260913 ZJH M6c：判定从两条变四条，轮廓色跟着**整体**判定走，四条都要算进来——
+                    // 只看前两条的话，占比或最大斑面积超限时轮廓还是绿的，与整体 NG 自相矛盾
+                    contour.color = (bCountOk && bAreaOk && bAreaMaxOk && bRatioOk) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
                     // 20260912 ZJH A3-T3 热路径收敛：先 reserve 好点数，省掉 QVector 的一路扩容与逐点搬移。
                     // **只做 reserve，不碰取值方式**——这是本任务踩过一次坑之后的定稿。曾经想用 HTuple::DArr()/LArr()
                     // 直接拿底层数组取代 operator[]（后者每次访问要构造一个临时 HTupleElement），实测 HALCON 26.05
@@ -257,13 +279,14 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         }
         // 20260906 ZJH Minor 2：bCountOk/bAreaOk 已经在 !bOutside 分支里算过（供轮廓取色用），这里不重复调用
         // CheckItem::inRange——出图分支两者仍是声明时的 false，NaN 判 inRange 本就恒不合格，结果一致
-        const bool bOk = bCountOk && bAreaOk;
+        const bool bOk = bCountOk && bAreaOk && bAreaMaxOk && bRatioOk;
         table.setScalar(ctx.strNode, QStringLiteral("count"), {dCount});
         table.setScalar(ctx.strNode, QStringLiteral("areaSum"), {dAreaSum});
         table.setScalar(ctx.strNode, QStringLiteral("areaMax"), {dAreaMax});
         table.setScalar(ctx.strNode, QStringLiteral("row"), {dMaxRow});
         table.setScalar(ctx.strNode, QStringLiteral("col"), {dMaxCol});
         table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dUsedThreshold});
+        table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dAreaRatio});
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = dCount; itCount.dMin = m_params.countMin(); itCount.dMax = m_params.countMax(); itCount.bOk = bCountOk;
@@ -271,7 +294,19 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         itArea.strName = QStringLiteral("总面积"); itArea.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("areaSum"));
         itArea.dValue = dAreaSum; itArea.dMin = m_params.areaSumMin(); itArea.dMax = m_params.areaSumMax();
         itArea.strUnit = QStringLiteral("px2"); itArea.bOk = bAreaOk;
-        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itCount, itArea}));
+        // 20260913 ZJH M6c：两条新检查项**追加在既有两条之后**，既有行的位置与名字一个不动——
+        // 检查项的行数与顺序在配方之间要稳定，插在中间会让现场看板与外发报文的行错位
+        abi::CheckItem itAreaMax;
+        itAreaMax.strName = QStringLiteral("最大斑面积");
+        itAreaMax.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("areaMax"));
+        itAreaMax.dValue = dAreaMax; itAreaMax.dMin = -1e9; itAreaMax.dMax = m_params.areaMaxLimit();
+        itAreaMax.strUnit = QStringLiteral("px2"); itAreaMax.bOk = bAreaMaxOk;
+        abi::CheckItem itRatio;
+        itRatio.strName = QStringLiteral("面积占比");
+        itRatio.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("areaRatio"));
+        itRatio.dValue = dAreaRatio; itRatio.dMin = m_params.areaRatioMin(); itRatio.dMax = m_params.areaRatioMax();
+        itRatio.bOk = bRatioOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itCount, itArea, itAreaMax, itRatio}));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;

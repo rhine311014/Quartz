@@ -62,6 +62,11 @@ public:
     int      blockRows() const { return m_nBlockRows; }
     int      blockCols() const { return m_nBlockCols; }
     double   blockOffset() const { return m_dBlockOffset; }
+    // 20260913 ZJH M6c / A-23：面积占比（斑点总面积 ÷ ROI 区域的真实面积）与最大斑面积判定。
+    // areaMaxLimit 与「筛选」组的 areaMax **不是一回事**：那个筛掉不要的斑，这个判"有没有哪一个特别大"
+    double   areaRatioMin() const { return m_dAreaRatioMin; }
+    double   areaRatioMax() const { return m_dAreaRatioMax; }
+    double   areaMaxLimit() const { return m_dAreaMaxLimit; }
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     ShapeRoi m_roi;
@@ -82,5 +87,8 @@ private:
     // 20260913 ZJH M6c / A-21：分段均值差的三个键。缺省 16×16 格、灰度差 15
     int      m_nBlockRows = 16, m_nBlockCols = 16;
     double   m_dBlockOffset = 15.0;
+    // 20260913 ZJH M6c / A-23：哨兵纪律——varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于它
+    double   m_dAreaRatioMin = -1e9, m_dAreaRatioMax = 1e9;
+    double   m_dAreaMaxLimit = 1e9;
 };
 }
