@@ -65,7 +65,10 @@ public:
     const link::LinkConfig& config() const { return m_cfg; }
     bool                    isActive() const { return m_cfg.role != link::LinkRole::Standalone; }
 
-    // 20260914 ZJH 主机侧：全线判定出来时回调。不接的话判定只进日志
+    // 20260914 ZJH 主机侧：全线判定出来时回调。**在汇总线程上被调**（谁 tick 谁的线程），
+    // 界面那边必须像 SignalBridge 那样转投主线程，不能直接动部件。
+    // 不接也没关系：本类内部**总会**把判定记一条日志（见 .cpp 的 logVerdict）——
+    // 一件的全线结论是这一整套的最终产物，算出来却谁也看不见是不可接受的
     void setVerdictSink(link::PartAggregator::VerdictFn fn);
 
     link::IStationExecutor* executor(const QString& strStation);
@@ -126,6 +129,9 @@ private:
     // 20260914 ZJH HC8：一个件号到了，驱动谁。**只驱动 Software / Comm 触发的工位**——
     // Continuous 与 Hardware 是相机自己出帧，主机再软触发一次就是平白多跑一轮
     void onPart(quint64 nPartNo, qint64 nAtUs);
+    // 20260914 ZJH 全线判定落日志。OK 走 Info、NG 走 Warn，并**点名**哪些工位没到、
+    // 哪些判了不合格——「没检」与「检出不合格」绝不能显示成同一个红（架构文档 §16-4 的原话）
+    static void logVerdict(const link::PartVerdict& v);
     class PartWorker;   // 件号源自己那条线程，定义在 .cpp 里
 
     link::LinkConfig                                    m_cfg;

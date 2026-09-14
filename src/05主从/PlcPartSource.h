@@ -18,6 +18,7 @@
 // PLC 一拔网线整个界面就冻住。`LinkAssembler` 为此单开一条线程。
 #include "ICommAccess.h"
 #include "LogThrottle.h"
+#include <QMutex>
 #include <QString>
 #include <QtGlobal>
 #include <functional>
@@ -65,12 +66,16 @@ public:
     // 20260914 ZJH 推进一拍。没到轮询周期就直接返回，所以拥有者可以比 nPollMs 调得更勤
     void tick(qint64 nNowUs);
 
-    Stats stats() const { return m_stats; }
+    // 20260914 ZJH HC10：**带锁**。tick() 在件号源自己那条线程上写这些数，而界面线程要读它们
+    // 上屏（架构文档 §7：「漏触发计数必须在屏上可见」）——不加锁就是一次跨线程读撕裂的结构体，
+    // Release 版上表现为屏幕上偶尔闪一个不可能的数字，而那种缺陷没人会去怀疑是统计本身
+    Stats stats() const { QMutexLocker locker(&m_statsMutex); return m_stats; }
     const Config& config() const { return m_cfg; }
 
 private:
     bool readPartNo(quint64* pOut, QString* pErr);
 
+    mutable QMutex         m_statsMutex;   // 只护 m_stats：tick 线程写、界面线程读
     Config                 m_cfg;
     abi::ICommAccess*      m_pComm;
     PartFn                 m_sink;

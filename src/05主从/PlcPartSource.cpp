@@ -30,12 +30,12 @@ bool PlcPartSource::readPartNo(quint64* pOut, QString* pErr) {
 void PlcPartSource::tick(qint64 nNowUs) {
     if (nNowUs < m_nNextPollUs) return;
     m_nNextPollUs = nNowUs + static_cast<qint64>(m_cfg.nPollMs) * 1000;
-    ++m_stats.nPolls;
+    { QMutexLocker locker(&m_statsMutex); ++m_stats.nPolls; }
 
     quint64 nNow = 0;
     QString strErr;
     if (!readPartNo(&nNow, &strErr)) {
-        ++m_stats.nReadFailures;
+        { QMutexLocker locker(&m_statsMutex); ++m_stats.nReadFailures; }
         // 20260914 ZJH 读失败**不改变状态**：下一拍照常再读。把它当成「没有件」而清掉 last，
         // 会让 PLC 恢复之后第一件被当成重复而漏掉
         int nSuppressed = 0;
@@ -47,20 +47,20 @@ void PlcPartSource::tick(qint64 nNowUs) {
     }
 
     if (nNow == m_cfg.nIdleValue) return;          // 两件之间，没有件
-    if (m_bHasLast && nNow == m_nLast) { ++m_stats.nDuplicates; return; }   // 边沿检测：值没变就不是新件
+    if (m_bHasLast && nNow == m_nLast) { QMutexLocker locker(&m_statsMutex); ++m_stats.nDuplicates; return; }   // 边沿检测：值没变就不是新件
 
     if (m_bHasLast) {
         if (nNow < m_nLast) {
             // 20260914 ZJH 复位 / 换班清零 / 16 位回绕。**照常当新件**——把它当错误丢掉，
             // 复位之后整条线就再也不出件了，而现场看到的是「按了复位反而全停」
-            ++m_stats.nRewinds;
+            { QMutexLocker locker(&m_statsMutex); ++m_stats.nRewinds; }
             QZ_LOGW("PartSource", QStringLiteral("件号从 %1 退到 %2（PLC 复位或回绕），按新件继续")
                                       .arg(m_nLast).arg(nNow));
         } else if (nNow > m_nLast + 1) {
             // 20260914 ZJH 中间那些件本线一次都没检。必须计数并记 Warn——
             // 漏了而没人知道，等于给一批没检过的件盖了合格章
             const quint64 nGap = nNow - m_nLast - 1;
-            m_stats.nMissed += nGap;
+            { QMutexLocker locker(&m_statsMutex); m_stats.nMissed += nGap; }
             QZ_LOGW("PartSource", QStringLiteral("件号从 %1 跳到 %2，漏了 %3 件（本线一次都没检）")
                                       .arg(m_nLast).arg(nNow).arg(nGap));
         }
@@ -68,9 +68,16 @@ void PlcPartSource::tick(qint64 nNowUs) {
 
     m_bHasLast = true;
     m_nLast = nNow;
-    ++m_stats.nParts;
-    m_stats.nLastPartNo = nNow;
-    m_stats.nLastPartUs = nNowUs;
+    {
+        // 20260914 ZJH 三个数一把锁里一起更新：界面读到的必须是**同一瞬间**的快照，
+        // 不能出现「件号已经是 43 而时刻还是第 42 件那一下」的半截状态
+        QMutexLocker locker(&m_statsMutex);
+        ++m_stats.nParts;
+        m_stats.nLastPartNo = nNow;
+        m_stats.nLastPartUs = nNowUs;
+    }
+    // 20260914 ZJH 回调在**锁外**发：它会一路调到各工位的 trigger()，持锁发的话
+    // 界面线程读一次统计就要等一趟网络往返
     if (m_sink) m_sink(nNow, nNowUs);
 }
 

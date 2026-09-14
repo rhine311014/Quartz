@@ -237,6 +237,9 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         pSlot->pWorker->addTick([pRaw](qint64 nNowUs) { pRaw->pTimeSync->tick(nNowUs); });
     }
 
+    // 20260914 ZJH 先接一次「只记日志」的。组合根随后调 setVerdictSink 会把外部消费方并进来，
+    // 而日志那一半不会因此丢掉（见 setVerdictSink 的实现）
+    setVerdictSink({});
     QZ_LOGI("LinkAssembler", QStringLiteral("主机装配完成：%1 台从机，%2 个工位执行器")
                                  .arg(m_vecLinks.size()).arg(m_mapExecutors.size()));
     return true;
@@ -489,8 +492,31 @@ void LinkAssembler::onRecord(const vision::RunRecord& rec) {
     if (m_pAgent) m_pAgent->onRecord(rec);
 }
 
+void LinkAssembler::logVerdict(const link::PartVerdict& v) {
+    // 20260914 ZJH 「没检」与「检出不合格」分开写。§16-4 的原话：「报文要让人一眼分得清
+    // 『没检』与『检出不合格』，这两件事绝不能混成同一个红灯」
+    QString strWhy;
+    if (!v.lstMissing.isEmpty()) strWhy += QStringLiteral("；未到工位：%1").arg(v.lstMissing.join(QStringLiteral("、")));
+    if (!v.lstNotOk.isEmpty())   strWhy += QStringLiteral("；判不合格：%1").arg(v.lstNotOk.join(QStringLiteral("、")));
+    const QString strText = QStringLiteral("第 %1 件 %2（%3，到 %4/%5，跨度 %6 ms）%7")
+                                .arg(v.nPartKey)
+                                .arg(v.bOk ? QStringLiteral("合格") : QStringLiteral("**不合格**"))
+                                .arg(v.bTimedOut ? QStringLiteral("超时出判定") : QStringLiteral("凑齐出判定"))
+                                .arg(v.nReported).arg(v.nExpected)
+                                .arg(v.nSpanUs / 1000)
+                                .arg(strWhy);
+    if (v.bOk) QZ_LOGI("Verdict", strText);
+    else       QZ_LOGW("Verdict", strText);
+}
+
 void LinkAssembler::setVerdictSink(link::PartAggregator::VerdictFn fn) {
-    if (m_pAggregator) m_pAggregator->setVerdictSink(std::move(fn));
+    if (!m_pAggregator) return;
+    // 20260914 ZJH 日志**总是**记，外面接不接是另一回事——把两件事串成一个回调，
+    // 免得「组合根忘了接」与「判定根本没算出来」在现象上分不开
+    m_pAggregator->setVerdictSink([fn = std::move(fn)](const link::PartVerdict& v) {
+        logVerdict(v);
+        if (fn) fn(v);
+    });
 }
 
 link::IStationExecutor* LinkAssembler::executor(const QString& strStation) {
