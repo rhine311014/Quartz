@@ -1,5 +1,8 @@
 #include "NodeSetupWindow.h"
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
+#include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
+#include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
+#include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
 #include "HalconView.h"
 #include "LocalRunHint.h"       // 20260909 ZJH 本地试跑提示文案：与编辑器共用同一份（不是复制一份改措辞）
@@ -25,6 +28,8 @@
 #include <QMessageBox>
 #include <QSplitter>
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
+#include <QCheckBox>    // 20260914 ZJH M1-T4：设定页「显示专家参数」
+#include <QTimer>       // 20260914 ZJH M1-T4：改参去抖自动运行到此
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -66,7 +71,6 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pRightSplit = new QSplitter(Qt::Vertical, this);
     // 20260914 ZJH M1-T5（学基恩士 K5）：右栏上半改成「设定 | 判定」两页。上下限从此只在判定页改，
     // 设定页把 Judge 档藏起来——同一个数在两处都能改，用户改了一处看另一处没变，就会以为软件坏了
-    m_pProps->setHiddenTiers({abi::ParamTier::Judge});
     m_pJudge = new JudgePage(this);
     m_pJudge->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
         QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
@@ -76,11 +80,43 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 本地重跑一次让灯立刻按新上下限翻（M1-T4「改参自动运行到此」在判定页先落地）
     connect(m_pJudge, &JudgePage::limitChanged, this, [this](const QString&) {
         m_pProps->refresh();
-        runLocal(m_strNode, QStringLiteral("公差已写入；"));
+        // 20260914 ZJH M1-T4：与设定页改参走同一条去抖路——两条路径两种时序，将来会咬人
+        scheduleAutoRun();
+    });
+    m_pAutoRunTimer = new QTimer(this);
+    m_pAutoRunTimer->setSingleShot(true);
+    m_pAutoRunTimer->setInterval(300);   // 总体计划 M1-T4 给的数
+    connect(m_pAutoRunTimer, &QTimer::timeout, this, [this] {
+        if (m_strNode.isEmpty()) return;
+        runLocal(m_strNode, QStringLiteral("参数已改；"));   // 「运行到此」：只跑到本节点，后面的不跑
+    });
+    // 20260914 ZJH M1-T4：设定页「标准 / 详细」。缺省只看现场档（Field）；勾「显示专家参数」才露 Expert 与 Display。
+    // 用一个复选框而不是两个子页签：两页各放一份 PropertyPanel 就有两个提交入口盯着同一个节点，
+    // 一处改了另一处要跟着刷，多一条同步路径不如少一条。Judge 档在两种模式下都藏——它归判定页
+    auto* pSettingsPage = new QWidget(this);
+    auto* pSettingsLayout = new QVBoxLayout(pSettingsPage);
+    pSettingsLayout->setContentsMargins(0, 0, 0, 0);
+    auto* pChkExpert = new QCheckBox(QStringLiteral("显示专家参数"), pSettingsPage);
+    pChkExpert->setToolTip(QStringLiteral("不勾：只看现场常改的那几项；勾上：连专家档与显示档一起列出"));
+    pSettingsLayout->addWidget(pChkExpert);
+    pSettingsLayout->addWidget(m_pProps, 1);
+    m_pProps->setHiddenTiers({abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
+    connect(pChkExpert, &QCheckBox::toggled, this, [this](bool bOn) {
+        m_pProps->setHiddenTiers(bOn ? QSet<abi::ParamTier>{abi::ParamTier::Judge}
+                                     : QSet<abi::ParamTier>{abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
     });
     auto* pRightTabs = new QTabWidget(this);
-    pRightTabs->addTab(m_pProps, QStringLiteral("设定"));
+    pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
     pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
+    // 20260914 ZJH M1-T4（学基恩士 K11「勾选输出」）：第三页。勾选存进节点的 extra["outputs"]，
+    // 消费方是 M4 的输出分配表（本页的提示里明说"接通后生效"）
+    m_pOutput = new OutputPage(this);
+    m_pOutput->setSaveFn([this](const QStringList& lstSelected, QString* pErr) {
+        QJsonArray arr;
+        for (const QString& s : lstSelected) arr.append(s);
+        return m_solution.setNodeExtra(m_strStation, m_strNode, QStringLiteral("outputs"), arr, pErr);
+    });
+    pRightTabs->addTab(m_pOutput, QStringLiteral("输出"));
     m_pRightSplit->addWidget(pRightTabs);
     m_pRightSplit->addWidget(m_pTemplate);
     // 20260909 ZJH 初始 60/40（设计 §4.3）：参数表是主要操作对象、行数多，占大头；模板窗格给 40% 已经能把
@@ -212,6 +248,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
                                                    QStringLiteral("maskFile"), QStringLiteral("clutterFile")};
         if (s_lstTemplateKeys.contains(strKey)) refreshTemplatePane();
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        // 20260914 ZJH M1-T4（D3）：改参 → 去抖 → 自动运行到此。模板资产那四个键**不**自动跑：
+        // 它们改完要走训练（bumpTrainRequest 那条链），训练完那条链自己会跑一次
+        if (!s_lstTemplateKeys.contains(strKey)) scheduleAutoRun();
     });
 
     // 20260909 ZJH 预览条：确定/取消只负责把动作转成 endRoiEdit，真正的界面收尾统一由控制器在 roiEdited /
@@ -291,6 +330,15 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
     m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
     m_pJudge->setItems({});
+    // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
+    // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
+    {
+        QVector<abi::FieldDesc> vecFields;
+        if (auto pTool = m_registry.create(pDef->flow.node(strNode)->strType)) vecFields = pTool->outputFields();
+        QStringList lstSelected;
+        for (const QJsonValue& v : pDef->flow.node(strNode)->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
+        m_pOutput->setFields(vecFields, lstSelected);
+    }
 
     // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
     // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
@@ -845,6 +893,12 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // 「脏则存」统一处理（RunWindow/EditorWindow 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
     hide();
     pEvent->accept();   // 20260909 ZJH 接受 = 隐藏（WA_DeleteOnClose 为假，对象不销毁）
+}
+
+void NodeSetupWindow::scheduleAutoRun() {
+    // 20260914 ZJH M1-T4（D3）：设置页可关；关了就什么都不做，用户自己点「运行到此」
+    if (!AppSettings::autoRunOnChange()) return;
+    m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重置倒计时，连改几次只在最后一次停手后跑一遍
 }
 
 }

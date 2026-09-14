@@ -285,6 +285,8 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T5：±公差算错一位小数用户会以为改没生效；上下限参数键猜错会把公差写进不存在的参数，
     # 尤其不能把 Field/Expert 里那些 xxxMin（搜索范围）当成判定限改了——见文件头注
     TestJudgeMath.cpp
+    # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
+    TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的
     # 一一对应关系——答错一个数产线就拿错配方测错件。重号与"新增方案不许挤走别人的号"这两条尤其要紧，
     # 靠跑一遍看看验不出来（要恰好构造出撞号的目录）

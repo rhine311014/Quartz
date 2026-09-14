@@ -23,6 +23,11 @@ public:
     // 20260914 ZJH 用户 09-14 要求的「界面编辑」：生产态那一屏的布局（ui/screenLayout，存 JSON 字符串）。
     // 存全局设置而不是跟方案走：现场那块屏怎么摆是**这台机器**的事（谁在看、屏多大、操作员习惯什么），
     // 换个方案不该把屏幕重排一遍。缺省空串 = 还没自定义过，调用方用出厂布局
+    // 20260914 ZJH M1-T4（D3）：节点设置窗口里改一个参数之后要不要自动「运行到此」（setup/autoRunOnChange，缺省 true）。
+    // 缺省开是总体计划的裁定：改阈值后 <0.5 s 图上就刷新，这是"调参不必来回点试跑"的全部意义；
+    // 给关的理由是大图 + 慢算子时每敲一个数字就跑一遍会卡手，那种现场自己关
+    static bool autoRunOnChange();
+    static void setAutoRunOnChange(bool bEnabled);
     static QString screenLayoutJson();
     static void setScreenLayoutJson(const QString& strJson);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope

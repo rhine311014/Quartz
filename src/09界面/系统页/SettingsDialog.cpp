@@ -14,6 +14,11 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     m_pChkAutoStart->setChecked(AppSettings::autoStart());   // 20260909 ZJH 打开时回显当前值，不改就是不改
     m_pChkAutoStart->setToolTip(QStringLiteral("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）"));
     pLayout->addWidget(m_pChkAutoStart);
+    // 20260914 ZJH M1-T4（D3）：缺省开。关它的场景是大图 + 慢算子，每敲一个数字就跑一遍会卡手
+    m_pChkAutoRun = new QCheckBox(QStringLiteral("节点设置里改参后自动运行到此"), this);
+    m_pChkAutoRun->setChecked(AppSettings::autoRunOnChange());
+    m_pChkAutoRun->setToolTip(QStringLiteral("勾选：改一个参数停手 0.3 秒后自动跑到该节点，图上立刻看到效果；\n不勾选：改完手动点「运行到此」（大图或慢算子时用）"));
+    pLayout->addWidget(m_pChkAutoRun);
     auto* pNote = new QLabel(QStringLiteral("改动下次启动生效；本次运行的产线状态不变。"), this);
     pNote->setTextFormat(Qt::PlainText);   // 20260909 ZJH 同项目其它标签：固定纯文本，不让 AutoText 启发式误判
     pLayout->addWidget(pNote);
@@ -26,6 +31,7 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
 }
 void SettingsDialog::accept() {
     AppSettings::setAutoStart(m_pChkAutoStart->isChecked());   // 20260909 ZJH 只在「确定」时落盘，取消不写
+    AppSettings::setAutoRunOnChange(m_pChkAutoRun->isChecked());
     QDialog::accept();
 }
 }

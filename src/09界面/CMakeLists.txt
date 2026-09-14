@@ -219,6 +219,10 @@ add_library(quartz_ui STATIC
     节点设置/JudgeMath.cpp
     节点设置/JudgePage.h
     节点设置/JudgePage.cpp
+    # 20260914 ZJH M1-T4（学基恩士 K11）：「输出」页——勾选送给上位机的字段，存节点 extra["outputs"]，
+    # 消费方是 M4 的输出分配表（页面提示明说"接通后生效"）
+    节点设置/OutputPage.h
+    节点设置/OutputPage.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /

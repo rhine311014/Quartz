@@ -44,6 +44,7 @@ class PreviewStripSetupView;
 class PropertyPanel;
 class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
+class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -131,6 +132,11 @@ private:
     // 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻）。非 ShapeMatch 节点整块隐藏，见 refreshTemplatePane
     TemplatePane*  m_pTemplate  = nullptr;
     JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
+    OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
+    // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
+    // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"
+    QTimer*        m_pAutoRunTimer = nullptr;
+    void           scheduleAutoRun();
     QSplitter*     m_pSplit     = nullptr;   // 水平：{ 画面 | 右栏 }
     QSplitter*     m_pRightSplit = nullptr;  // 20260909 ZJH 垂直：{ 属性面板 | 模板浏览窗 }，整块作为上面那个分割器的第二栏
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）

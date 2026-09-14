@@ -2,6 +2,7 @@
 #include "Station.h"
 #include "ToolRegistry.h"
 #include <QJsonObject>
+#include <QJsonValue>   // 20260914 ZJH setNodeExtra 的参数类型
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -49,6 +50,10 @@ public:
     using FlowChangedFn = std::function<void(const QString& strStation)>;
     bool replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr);
     void setFlowChanged(FlowChangedFn fn) { m_flowChanged = std::move(fn); }
+    // 20260914 ZJH M1-T4（界面线，输出页）：往某节点的 extra 里写一个键（输出页存 extra["outputs"]）。
+    // 与 setParam 同口径：工位/节点不存在就拒绝不新建；成功置脏。**不发 paramChanged 回调**——
+    // extra 不是算子参数，工位线程的 applyParams 不需要也不该为它重装；消费方（M4 输出分配表）自己按方案读
+    bool setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr);
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
 

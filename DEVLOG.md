@@ -2,6 +2,16 @@
 
 ## [2026-09-14]
 
+### 21:45 - M1-T4 节点设置：改参去抖自动运行到此（D3）、设定页标准/详细、输出页（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{OutputPage.h,OutputPage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`, `src/07适配层/AppSettings.{h,cpp}`, `src/01视觉内核/Solution.{h,cpp}`（加 `setNodeExtra`）, `src/09界面/CMakeLists.txt`, `src/tests/{TestSolutionNodeExtra.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: ① **改参 → 300 ms 去抖 → 自动「运行到此」**（D3 缺省开，系统设置可关）。去抖而不是立刻跑：拖一个 spinbox 会连发几十次 `paramCommitted`，每次都跑等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"。模板资产那四个键不自动跑（它们要走训练链，训练完那条链自己会跑）；判定页写回公差也走同一条去抖路——两条路径两种时序将来会咬人。关它的场景是大图 + 慢算子。② **设定页「显示专家参数」**：缺省只看现场档，勾上才露专家与显示档；用一个复选框而不是两个子页签——两页各放一份 PropertyPanel 就有两个提交入口盯着同一节点，多一条同步路径不如少一条。Judge 档两种模式下都藏（归判定页）。③ **输出页**（学基恩士 K11）：列出节点 `outputFields()`（造一个临时实例问，与 `paramSpecs` 首次查询同款），勾选存进节点 `extra["outputs"]`——存 extra 不存 params：它不是算子参数（算子对"谁要看我的结果"一无所知），是输出分配。**消费方是 M4 的输出分配表，还没接上**；今天 SendResult 是把所有 `*.ok` 一律发出去，页面提示里明说"接通后生效"，免得现场勾完去看 PLC 发现没变就报"输出页坏了"。为此给 `Solution` 加了极小的 `setNodeExtra`（工位/节点不存在拒绝不新建、置脏、不发 paramChanged——extra 不是算子参数，工位线程不需要为它重装），用例钉住往返不丢与置脏。
+  **RegionPage（ROI 形状下拉 + 跟随位置修正）有意留到 M1-T6**：形状下拉要的 ellipse/polygon/annulus 就是 T6 的内容，先做一个只有 rect1/rect2/circle 的下拉等于做两遍。
+  **一次编译失败记在案**：`scheduleAutoRun` 被脚本追加到文件末尾命名空间之外——`rstrip()` 后接在最后一个 `}` 后面，而那个 `}` 是命名空间的。往文件尾追加成员函数定义时锚点必须是"命名空间的闭括号之前"，不能是"文件末尾"。
+  **闸门**：0 错误 0 警告；全量 **783 passed / 0 failed**（18913 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T4 / D3
+
+
 ### 21:20 - M1-T5 判定页：±公差生成上下限，判定限只在一处改（界面/HMI 线）
 - **修改文件**: `src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp,JudgePage.h,JudgePage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/运行画面/{PropertyPanel.h,PropertyPanel.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestJudgeMath.cpp,CMakeLists.txt}`
 - **修改类型**: 新增

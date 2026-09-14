@@ -121,6 +121,20 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     return true;
 }
 
+bool Solution::setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    // 20260914 ZJH 按名字在 nodes 里找，不新建：拼错名字不该凭空多出一个节点
+    for (FlowNode& node : pDef->flow.nodes) {
+        if (node.strName != strNode) continue;
+        node.extra.insert(strKey, value);
+        m_bDirty = true;   // 不置脏的话关窗自动存会跳过，用户勾了半天下次开机全没了
+        return true;
+    }
+    if (pErr) *pErr = QStringLiteral("节点不存在：%1").arg(strNode);
+    return false;
+}
+
 bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr) {
     StationDef* pDef = station(strStation);   // 20260907 ZJH 未知工位：不是编辑器正常能走到的路径，拒绝并说明
     if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }

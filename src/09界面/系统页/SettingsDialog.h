@@ -13,5 +13,6 @@ protected:
     void accept() override;   // 确定：写 AppSettings 后关闭
 private:
     QCheckBox* m_pChkAutoStart = nullptr;
+    QCheckBox* m_pChkAutoRun   = nullptr;   // 20260914 ZJH M1-T4（D3）：改参后自动运行到此
 };
 }
