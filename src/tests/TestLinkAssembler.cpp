@@ -608,3 +608,60 @@ TEST_CASE("接线 ⑪: 从机跑在主机前面要报错位，且**不自动重�
     CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
     rig.stop();
 }
+
+TEST_CASE("接线 ⑫: 推送出口——链路状态每一档都推，件号错位也推") {
+    // 20260914 ZJH 界面线（quartz-17）要的：**别只给 getter**。
+    // 链路四档里「握手中」可能只存在几百毫秒，而那恰恰是排查「为什么上不了线」最有用的一档——
+    // 界面轮询要么太密（白烧）要么太疏（漏掉它）。状态**转变**只有这一层知道得准，所以由它推。
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+
+    QMutex mutexPush;
+    std::vector<quartz::link::SessionState> vecStates;
+    std::vector<QString> vecDrift;
+    QString strDriftWhy;
+
+    rig.linkMaster.setLinkStateFn([&](const QString&, quartz::link::SessionState st) {
+        QMutexLocker l(&mutexPush);
+        vecStates.push_back(st);
+    });
+    rig.linkMaster.setPartAlignFn([&](const QString& strStation, bool bAligned, const QString& strWhy) {
+        QMutexLocker l(&mutexPush);
+        CHECK_FALSE(bAligned);            // 出事时推的是「不可信」
+        vecDrift.push_back(strStation);
+        strDriftWhy = strWhy;
+    });
+
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+
+    {
+        QMutexLocker l(&mutexPush);
+        REQUIRE_FALSE(vecStates.empty());
+        // 最后一档必是「已上线」
+        CHECK(vecStates.back() == quartz::link::SessionState::Online);
+        // 20260914 ZJH 而且**不只推上线那一档**：上线之前一定经过别的档（Connecting / Handshaking）。
+        // 只推 Online 的话，界面就永远看不到「正在握手」——那正是界面线点名要的那一档
+        bool bSawIntermediate = false;
+        for (quartz::link::SessionState st : vecStates)
+            if (st != quartz::link::SessionState::Online) bSawIntermediate = true;
+        CHECK(bSawIntermediate);
+    }
+
+    // 主机停在第 1 件而从机的相机一直出帧 ⇒ 件号冲到主机前面 ⇒ 错位
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); QMutexLocker l(&mutexPush); return !vecDrift.empty(); }, 15000),
+                    "件号错位了，却没推给界面");
+
+    QMutexLocker l(&mutexPush);
+    CHECK(vecDrift[0] == QStringLiteral("工位甲"));
+    // 20260914 ZJH 推过去的原因要**带上两个数**：界面要显示「从机报第几件、主机在第几件」，
+    // 只给一句「错位了」的话操作员没法判断是差一点还是差得离谱
+    CHECK(strDriftWhy.contains(QStringLiteral("从机报第")));
+    CHECK(strDriftWhy.contains(QStringLiteral("主机在第")));
+    l.unlock();
+    rig.stop();
+}

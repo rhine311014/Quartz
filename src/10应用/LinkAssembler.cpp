@@ -228,6 +228,11 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         LinkSlot* pRaw = pSlot.get();
         const QString strLink = pSlot->strName;
         pSlot->pWorker->setHeartbeatSink([this, strLink](const link::HeartbeatMsg& hb) { onSlaveHeartbeat(strLink, hb); });
+        // 20260914 ZJH 状态推送接在**链路线程那一端**，不在 tick 里采样。
+        // 采样会漏掉只存在几百毫秒的「握手中」——用例 ⑫ 当场照出来过一次
+        pSlot->pWorker->setStateFn([this, strLink](link::SessionState st) {
+            if (m_linkStateFn) m_linkStateFn(strLink, st);
+        });
         pSlot->pWorker->setFrameSink([pRaw](const link::LinkFrame& f) {
             // 20260914 ZJH 逐个问过去：一条链路上挂着这台从机的全部工位。
             // 对时放最后——它只认 TimeSyncAck，被前面的执行器问过也不会误收
@@ -373,6 +378,12 @@ void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::Heartbe
     const quint64 nMaster = m_nCurrentPartNo.load();
     if (nMaster == 0) return;
 
+    // 20260914 ZJH 要推给界面的都先攒在这里，**出了锁再发**：回调会一路跑到界面那条桥上，
+    // 持锁发的话任何一个读统计的地方都要跟着等；更糟的是界面那边万一回头来问一次
+    // alignStats()，就是自锁
+    struct Pending { QString strStation; QString strWhy; };
+    QList<Pending> lstPush;
+
     for (auto it = hb.mapLastPartNo.constBegin(); it != hb.mapLastPartNo.constEnd(); ++it) {
         const QString& strStation = it.key();
         const quint64 nSlave = it.value();
@@ -386,26 +397,32 @@ void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::Heartbe
         //   * 从机**落在后面** ⇒ 既可能是相机漏打，也可能只是处理与心跳的正常滞后。
         //     架构文档 §8.6 写的是「偏差超过 1」，那个数只在「心跳周期远短于节拍」时成立；
         //     10 fps 的线上 500 ms 心跳天然就落后好几件，拿 1 去卡会一直假报警。
-        //     所以落后方向给一个容差（nMissesToLose 个心跳周期能跑多少件的量级），
-        //     并在文档里写明这与 §8.6 字面值的出入
+        //     所以落后方向给一个容差，并在文档里写明这与 §8.6 字面值的出入
         const bool bAhead  = nSlave > nMaster;
         const bool bBehind = nMaster > nSlave && (nMaster - nSlave) > kBehindTolerance;
         if (!bAhead && !bBehind) continue;
 
-        QMutexLocker locker(&m_alignMutex);
-        if (!m_mapPartAligned.value(strStation, false)) continue;   // 已经报过一次，不刷屏
-        m_mapPartAligned.insert(strStation, false);
-        ++m_alignStats.nDriftAlarms;
-        ++m_alignStats.nMisaligned;
-
+        const QString strWhy = QStringLiteral("从机报第 %1 件，主机在第 %2 件%3")
+                                   .arg(nSlave).arg(nMaster)
+                                   .arg(bAhead ? QStringLiteral("（从机跑在前面，相机多打了一下）")
+                                               : QStringLiteral("（从机落后太多，相机漏打或卡住）"));
+        {
+            QMutexLocker locker(&m_alignMutex);
+            if (!m_mapPartAligned.value(strStation, false)) continue;   // 已经报过一次，不刷屏
+            m_mapPartAligned.insert(strStation, false);
+            ++m_alignStats.nDriftAlarms;
+            ++m_alignStats.nMisaligned;
+        }
         // 20260914 ZJH 用 Error 而不是 Warn：件号错位之后每条记录看着都正常、汇总照样
         // 「凑齐」，只是凑的是别的件的数据。这是最安静也最贵的一种错，必须刺眼
-        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）件号错位：从机报第 %3 件，主机在第 %4 件%5。"
+        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）件号错位：%3。"
                                                 "**该工位的结果从此不可信，需复位对齐**")
-                                     .arg(strStation, strLink).arg(nSlave).arg(nMaster)
-                                     .arg(bAhead ? QStringLiteral("（从机跑在前面，相机多打了一下）")
-                                                 : QStringLiteral("（从机落后太多，相机漏打或卡住）")));
+                                     .arg(strStation, strLink, strWhy));
+        lstPush.push_back(Pending{strStation, strWhy});
     }
+
+    if (m_partAlignFn)
+        for (const Pending& p : lstPush) m_partAlignFn(p.strStation, /*bAligned*/false, p.strWhy);
 }
 
 LinkAssembler::PartAlignStats LinkAssembler::alignStats() const {
@@ -473,6 +490,10 @@ void LinkAssembler::tick(qint64 nNowUs) {
         const link::SessionState now = pSlot->pWorker->state();
         const link::SessionState was = pSlot->lastState;
         pSlot->lastState = now;
+        // 20260914 ZJH 这里**只管自动对齐**，不管推送。推送接在链路线程那一端
+        // （`LinkWorker::setStateFn`）——在这儿推等于按 tick 的节拍采样，
+        // 只存在几百毫秒的「握手中」照样会漏，用例 ⑫ 照出来过。
+        // 对齐用采样没问题：它只需要知道「已经上线了」，不需要抓瞬态
         if (now != link::SessionState::Online || was == link::SessionState::Online) continue;
         const quint64 nNext = m_nCurrentPartNo.load() + 1;
         for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {

@@ -65,6 +65,25 @@ public:
     const link::LinkConfig& config() const { return m_cfg; }
     bool                    isActive() const { return m_cfg.role != link::LinkRole::Standalone; }
 
+    // ======================= 推送出口（2026-09-14 界面线要的）=======================
+    // 20260914 ZJH 为什么不能只给 getter：链路四档里 **`Handshaking` 可能只存在几百毫秒**，
+    // 而那恰恰是排查「为什么上不了线」最有用的一档——界面轮询要么太密（白烧）要么太疏（漏掉它）。
+    // 状态**转变**这件事只有我这边知道得准，所以由我推。
+    //
+    // 三条约定（与本仓既有的 `RecordPublisher` / `CameraSupervisor::StateFn` 同款）：
+    //   ① **在任意线程上被调**——链路状态来自各链路线程，件号错位来自收心跳的那条线程；
+    //   ② 参数一律**值语义**，不传引用到我内部的容器；
+    //   ③ 回调里**别做耗时的事**——它跑在链路线程上，堵住了心跳就跟着晚。
+    //      界面那边照 `SignalBridge` / `AlarmBridge` 的老路子转投主线程即可（那一半归界面线）。
+    using LinkStateFn = std::function<void(const QString& strLink, link::SessionState state)>;
+    void setLinkStateFn(LinkStateFn fn) { m_linkStateFn = std::move(fn); }
+
+    // 20260914 ZJH 件号错位。**这是本模块最要紧的一条推送**：件号一旦错位，每条记录看着
+    // 都正常、汇总照样凑齐，只是凑的是别的件的数据——它能安安静静流一整班。
+    // bAligned=false 是出事，true 是复位对齐之后恢复
+    using PartAlignFn = std::function<void(const QString& strStation, bool bAligned, const QString& strWhy)>;
+    void setPartAlignFn(PartAlignFn fn) { m_partAlignFn = std::move(fn); }
+
     // 20260914 ZJH 主机侧：全线判定出来时回调。**在汇总线程上被调**（谁 tick 谁的线程），
     // 界面那边必须像 SignalBridge 那样转投主线程，不能直接动部件。
     // 不接也没关系：本类内部**总会**把判定记一条日志（见 .cpp 的 logVerdict）——
@@ -155,6 +174,8 @@ private:
     mutable QMutex                                      m_alignMutex;
     PartAlignStats                                      m_alignStats;
     std::atomic<quint64>                                m_nCurrentPartNo{0};
+    LinkStateFn                                         m_linkStateFn;
+    PartAlignFn                                         m_partAlignFn;
     std::unique_ptr<link::SlaveAgent>                   m_pAgent;        // 只有从机侧有
     std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;
     QHash<QString, link::IStationExecutor*>             m_mapExecutors;  // 工位名 → 执行器

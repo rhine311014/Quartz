@@ -58,6 +58,10 @@ private:
                                                : QStringLiteral("（%1）").arg(m_pSession->lastError())));
         }
         m_pOwner->m_state.store(now);
+        // 20260914 ZJH 推送与日志同一个判据（只在变化时），所以界面看到的档位序列与日志逐条对得上——
+        // 排查时那两样能互相印证，是有意的
+        if (now != m_stateLogged0 && m_pOwner->m_stateFn) m_pOwner->m_stateFn(now);
+        m_stateLogged0 = now;
     }
 
     void scheduleNext() {
@@ -115,6 +119,7 @@ private:
     std::unique_ptr<LinkSession> m_pSession;
     bool                         m_bStopping = false;
     SessionState                 m_stateLogged = SessionState::Offline;
+    SessionState                 m_stateLogged0 = SessionState::Offline;   // 推送用，与日志同判据
 };
 
 LinkWorker::LinkWorker(const Config& cfg, TransportFactory factory)

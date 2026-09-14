@@ -71,6 +71,12 @@ public:
     void setHeartbeatPayload(LinkSession::PayloadFn fn);
     // 20260914 ZJH HC9：收到心跳时回调（主机侧比对件号用）。与 setFrameSink 同款，start() 之前接好
     void setHeartbeatSink(LinkSession::HeartbeatFn fn);
+    // 20260914 ZJH 状态**一变就推**，在链路线程上发。
+    // 为什么不能让拥有者去采样：`Handshaking` 可能只存在几百毫秒，采样（哪怕每 100 ms 一次）
+    // 铁定漏掉它，而那恰恰是排查「为什么上不了线」最有用的一档。转变点只有这里知道得准——
+    // `publishState()` 本来就在这里比新旧状态（记日志用），推送顺着同一处发
+    using StateFn = std::function<void(SessionState)>;
+    void setStateFn(StateFn fn) { m_stateFn = std::move(fn); }
 
     bool start();
     foundation::StopResult stop(int nTimeoutMs = 3000);
@@ -97,6 +103,7 @@ private:
     FrameFn                          m_frameSink;
     LinkSession::PayloadFn           m_heartbeatPayload;
     LinkSession::HeartbeatFn         m_heartbeatSink;
+    StateFn                          m_stateFn;
     std::vector<TickFn>              m_vecTicks;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     Worker*                          m_pWorker = nullptr;   // 归 WorkerHost 所有
