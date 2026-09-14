@@ -449,6 +449,8 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
         if (!bAligned) m_pFooter->showHint(partMisalignedText(strStation, strWhy), 0);
         else if (!m_pLinkStrip->anyMisaligned()) m_pFooter->showHint(QStringLiteral("件号已复位对齐"), 5000);
     });
+    // 20260914 ZJH 全线判定（架构线文档 §3 Q2）：桥已在主线程发出，直连即可
+    connect(pBridge, &LinkBridge::verdictReady, m_pLinkStrip, &LinkStatusStrip::setLineVerdict);
     connect(m_pLinkStrip, &LinkStatusStrip::realignClicked, this, [this, fnRealign] {
         if (fnRealign) fnRealign();
         // 20260914 ZJH 按下去只是把"复位"这条消息塞进链路的待发队列（架构线文档：不阻塞）。真正的

@@ -9,6 +9,7 @@
 //
 // 本文件不含 QWidget，只依赖 QtCore + QColor + 05主从 的枚举。
 #include "LinkSession.h"
+#include "PartAggregator.h"   // 20260914 ZJH 全线判定（PartVerdict）的文案
 #include "ThemeTokens.h"
 
 #include <QColor>
@@ -42,5 +43,17 @@ QString partMisalignedText(const QString& strStation, const QString& strWhy);
 // 20260914 ZJH 漏件数那一句（架构文档 §7 的明文要求：漏触发计数必须在屏上可见）。
 // nMissed 为 0 时返回空串——调用方据此不占地方；非 0 时它是**累计值**，不会自己降回去
 QString missedPartsText(quint64 nMissed);
+
+// 20260914 ZJH 全线判定（架构线文档 §3 Q2）那一格的字。两句：chip 上一句短的，tooltip 里一句全的。
+// **「未到」与「不合格」绝不能显示成同一个红**——那是文档 Q2 的原话：lstMissing 是没到的（多半是
+// 从机掉线或慢了一拍），lstNotOk 是判了不合格的（真有坏件）。现场处置完全不同：前者去查网络，后者去查工艺。
+// 所以两张名单各自成句、各用各的词，而且超时凑出来的判定要明说「超时」——它不是"全部到齐后判 NG"，
+// 是"等不到就按缺席判"，两者对操作员的意义差得远
+struct LineVerdictText {
+    QString strChip;   // 「全线 OK · 件 4211」或「全线 NG · 件 4211（超时）」
+    QString strTip;    // 到了几个/该到几个、未到的是谁、不合格的是谁、跨度
+    bool    bOk = false;
+};
+LineVerdictText lineVerdictText(const link::PartVerdict& verdict);
 
 }

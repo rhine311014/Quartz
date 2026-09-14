@@ -32,6 +32,15 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
     m_pMissedChip->setVisible(false);   // 为 0 不占地方（LinkStatusText::missedPartsText 的约定）
     pLayout->addWidget(m_pMissedChip, 0, Qt::AlignVCenter);
 
+    // 20260914 ZJH 全线判定 chip（架构线文档 §3 Q2）。与单工位判定块**分开两块**——操作员要同时看到
+    // "这个工位 OK"与"全线 NG"，共用一块靠切换等于把两个不同的问题挤在一个位置上。
+    // 第一件判定到达前不显示：没有件号来源（开发机上没有 PLC）时它永远不会出现，也就不占地方
+    m_pVerdictChip = new QLabel(this);
+    m_pVerdictChip->setObjectName(QStringLiteral("chip"));
+    m_pVerdictChip->setTextFormat(Qt::PlainText);
+    m_pVerdictChip->setVisible(false);
+    pLayout->addWidget(m_pVerdictChip, 0, Qt::AlignVCenter);
+
     pLayout->addStretch(1);
 
     // 20260914 ZJH 件号错位横幅。**不挂 #chip**——它不是一个"稳定的仪表读数"，是一条要人来处理的告警，
@@ -115,6 +124,16 @@ void LinkStatusStrip::setMissed(quint64 nMissed) {
     m_pMissedChip->setVisible(!strText.isEmpty());   // 为 0 不占地方
 }
 
+void LinkStatusStrip::setLineVerdict(const link::PartVerdict& verdict) {
+    if (!isVisible()) setVisible(true);   // 有全线判定就一定配了主从，同 setLinkState 的判据
+    const LineVerdictText t = lineVerdictText(verdict);
+    m_pVerdictChip->setText(t.strChip);
+    m_pVerdictChip->setToolTip(t.strTip);
+    m_pVerdictChip->setVisible(true);
+    m_bVerdictOk = t.bOk;
+    applyTheme();
+}
+
 void LinkStatusStrip::refreshBanner() {
     if (m_setMisaligned.isEmpty()) {
         m_pBanner->setVisible(false);
@@ -144,6 +163,11 @@ void LinkStatusStrip::applyTheme() {
         // 用样式表而不是 QPalette：#chip 的底色/圆角由全局 QSS 给，这里只叠一层 color，不覆盖其它
         const QColor color = (style.bBlink && !m_bBlinkOn) ? t.colorTextDim : style.color;
         it.value()->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+    }
+    // 20260914 ZJH 全线判定 chip：OK 绿字 / NG 红字。只上字色不上底色——它和链路 chip 并排，
+    // 一个带底色的会把整条横栏的视觉重心拽过去，而真正该抢眼的是旁边那条件号错位横幅
+    if (m_pVerdictChip->isVisible()) {
+        m_pVerdictChip->setStyleSheet(QStringLiteral("color: %1;").arg((m_bVerdictOk ? t.colorOk : t.colorNg).name()));
     }
     // 20260914 ZJH 横幅：红底 + 彩底上的文字色（colorOnAccent 存在的理由正是"压在饱和色块上仍可读"）
     m_pBanner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 2px 8px; border-radius: %3px;")

@@ -98,3 +98,42 @@ TEST_CASE("LinkStatusText: 漏件为 0 不占地方，非 0 时说清是「一�
     // 这两种情况的现场处置完全不同——前者去查数据落盘，后者去查触发线路
     CHECK(strText.contains(QStringLiteral("一次都没检")));
 }
+
+TEST_CASE("LinkStatusText: 全线判定——「未到」与「不合格」各自成句，绝不混成同一个红") {
+    // 20260914 ZJH 架构线文档 §3 Q2 的原话。lstMissing 是没到的（多半是从机掉线或慢了一拍），
+    // lstNotOk 是判了不合格的（真有坏件）；现场处置完全不同——前者去查网络，后者去查工艺
+    PartVerdict v;
+    v.nPartKey = 4211; v.bOk = false; v.bTimedOut = true;
+    v.lstMissing = {QStringLiteral("工位3")};
+    v.lstNotOk = {QStringLiteral("工位1")};
+    v.nReported = 2; v.nExpected = 3; v.nSpanUs = 18500;
+    const LineVerdictText t = lineVerdictText(v);
+    CHECK_FALSE(t.bOk);
+    CHECK(t.strChip.contains(QStringLiteral("NG")));
+    CHECK(t.strChip.contains(QStringLiteral("4211")));
+    // 20260914 ZJH 「超时」必须上 chip：超时判 NG 与齐了判 NG 是两回事，前者八成是某一站慢了或掉了
+    CHECK(t.strChip.contains(QStringLiteral("超时")));
+    // 两个工位名都在，且各自跟着自己的词
+    CHECK(t.strTip.contains(QStringLiteral("未到：工位3")));
+    CHECK(t.strTip.contains(QStringLiteral("不合格：工位1")));
+    CHECK(t.strTip.contains(QStringLiteral("2 / 该到 3")));
+    CHECK(t.strTip.contains(QStringLiteral("18.5")));
+    // 20260914 ZJH 反向：工位3 绝不能出现在「不合格」那一句里，工位1 绝不能出现在「未到」那一句里
+    for (const QString& strLine : t.strTip.split(QLatin1Char('\n'))) {
+        if (strLine.startsWith(QStringLiteral("未到"))) CHECK_FALSE(strLine.contains(QStringLiteral("工位1")));
+        if (strLine.startsWith(QStringLiteral("不合格"))) CHECK_FALSE(strLine.contains(QStringLiteral("工位3")));
+    }
+}
+
+TEST_CASE("LinkStatusText: 全线 OK 时不出现「超时」「未到」「不合格」任何一个词") {
+    PartVerdict v;
+    v.nPartKey = 7; v.bOk = true; v.nReported = 3; v.nExpected = 3; v.nSpanUs = 4000;
+    const LineVerdictText t = lineVerdictText(v);
+    CHECK(t.bOk);
+    CHECK(t.strChip.contains(QStringLiteral("OK")));
+    for (const QString& strBad : {QStringLiteral("超时"), QStringLiteral("未到"), QStringLiteral("不合格")}) {
+        CAPTURE(strBad.toStdString());
+        CHECK_FALSE(t.strChip.contains(strBad));
+        CHECK_FALSE(t.strTip.contains(strBad));
+    }
+}

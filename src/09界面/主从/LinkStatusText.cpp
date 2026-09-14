@@ -72,4 +72,24 @@ QString missedPartsText(quint64 nMissed) {
     return QStringLiteral("漏件 %1（这些件本线一次都没检）").arg(nMissed);
 }
 
+
+LineVerdictText lineVerdictText(const link::PartVerdict& v) {
+    LineVerdictText out;
+    out.bOk = v.bOk;
+    // 20260914 ZJH chip 上只放三样：整体判定、件号、是不是超时凑出来的。「超时」必须上 chip 而不只进 tooltip：
+    // 超时判 NG 与齐了判 NG 是两回事——前者八成是某一站慢了或掉了，后者才是真有坏件
+    out.strChip = QStringLiteral("全线 %1 · 件 %2%3")
+                      .arg(v.bOk ? QStringLiteral("OK") : QStringLiteral("NG"))
+                      .arg(v.nPartKey)
+                      .arg(v.bTimedOut ? QStringLiteral("（超时）") : QString());
+    QStringList lstLines;
+    lstLines << QStringLiteral("到了 %1 / 该到 %2 个工位").arg(v.nReported).arg(v.nExpected);
+    // 20260914 ZJH 两张名单各自成句、各用各的词。「未到」与「不合格」绝不能混——文档 Q2 的原话
+    if (!v.lstMissing.isEmpty()) lstLines << QStringLiteral("未到：%1").arg(v.lstMissing.join(QStringLiteral("、")));
+    if (!v.lstNotOk.isEmpty())   lstLines << QStringLiteral("不合格：%1").arg(v.lstNotOk.join(QStringLiteral("、")));
+    if (v.bTimedOut) lstLines << QStringLiteral("这一件是等不到才按缺席判的，不是全部到齐后判 NG");
+    lstLines << QStringLiteral("从第一条到出判定 %1 ms").arg(v.nSpanUs / 1000.0, 0, 'f', 1);
+    out.strTip = lstLines.join(QStringLiteral("\n"));
+    return out;
+}
 }

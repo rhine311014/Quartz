@@ -10,6 +10,7 @@
 // 每条记录看着都正常、汇总照样"凑齐"，只是凑的是别的件的数据。架构线**故意不自动重连对齐**
 // （自动修会把故障悄悄抹平），所以这颗按钮不是可选项：不点它，失准状态永远清不掉。
 #include "LinkSession.h"
+#include "PartAggregator.h"   // 20260914 ZJH 全线判定（setLineVerdict 的参数类型）
 
 #include <QHash>
 #include <QSet>
@@ -38,6 +39,10 @@ public:
     // 20260914 ZJH 漏件累计。0 不占地方；非 0 是累计值不会自己降回去
     void setMissed(quint64 nMissed);
 
+    // 20260914 ZJH 全线判定（架构线文档 §3 Q2）。一个 chip 显示最近一件，tooltip 里是这一件的明细；
+    // 最近 N 件的列表本轮先不做（横栏放不下），明细先靠 tooltip 兜住
+    void setLineVerdict(const link::PartVerdict& verdict);
+
     bool anyMisaligned() const { return !m_setMisaligned.isEmpty(); }
 
 signals:
@@ -52,6 +57,8 @@ private:
     QHash<QString, QLabel*>                    m_mapLinkChips;   // 链路名 → chip
     QHash<QString, link::SessionState>         m_mapLinkStates;
     QLabel*                                    m_pMissedChip = nullptr;
+    QLabel*                                    m_pVerdictChip = nullptr;   // 全线判定：最近一件
+    bool                                       m_bVerdictOk = true;        // applyTheme 按它上色
     QLabel*                                    m_pBanner = nullptr;      // 件号错位横幅
     QPushButton*                               m_pBtnRealign = nullptr;
     QSet<QString>                              m_setMisaligned;          // 当前错位的工位
