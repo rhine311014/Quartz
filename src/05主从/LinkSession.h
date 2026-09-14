@@ -42,7 +42,25 @@ enum class SessionState {
     Online,        // 握手通过，可以收发
 };
 
-class LinkSession {
+// 20260914 ZJH HC7：**发送端的线程安全缝**。
+//
+// 为什么需要它：`LinkSession` 不是线程安全的，它底下那个 socket 更有**线程亲和**——
+// 只许在首次 open 的那条线程上碰。而想发东西的人来自四面八方：从机代理的 `onRecord`
+// 在工位线程上被调，主机的远程执行器在界面线程或主循环上被调。HC6 里这些地方直接拿着
+// `LinkSession&` 调 `send()`，在替身上跑得好好的，一接真 socket 就是跨线程访问。
+//
+// 于是把「能发」这件事抽出来：`LinkSession` 自己实现它（单线程场景、用例里直接用），
+// 生产上由 `LinkWorker` 实现——它认得出调用方在不在链路线程上，在就直发，不在就入队
+// 由链路线程代发。上层只认这个接口，两种情形一个字不用改。
+class ILinkSender {
+public:
+    virtual ~ILinkSender() = default;
+    // 20260914 ZJH **握手完成前一律拒**。实现方各自负责这条闸
+    virtual bool send(LinkMsgType type, const QByteArray& payload, QString* pErr) = 0;
+    virtual SessionState state() const = 0;
+};
+
+class LinkSession : public ILinkSender {
 public:
     struct Config {
         bool        bIsMaster = true;      // 主机先发 Hello；从机等 Hello 再回 HelloAck
@@ -83,7 +101,7 @@ public:
 
     // 20260913 ZJH 发一条业务消息。**Online 之前一律拒**——还没确认对端是谁就把方案推过去，
     // 万一接错了机器，推过去的是别条线的方案
-    bool send(LinkMsgType type, const QByteArray& payload, QString* pErr);
+    bool send(LinkMsgType type, const QByteArray& payload, QString* pErr) override;
 
     void setFrameSink(FrameFn fn) { m_sink = std::move(fn); }
 
@@ -93,7 +111,7 @@ public:
     using PayloadFn = std::function<QByteArray()>;
     void setHeartbeatPayload(PayloadFn fn) { m_heartbeatPayload = std::move(fn); }
 
-    SessionState state() const { return m_state; }
+    SessionState state() const override { return m_state; }
     QString      lastError() const { return m_strLastError; }
     QStringList  remoteTools() const { return m_lstRemoteTools; }   // 主机侧：推方案前比对用
     Stats        stats() const { return m_stats; }

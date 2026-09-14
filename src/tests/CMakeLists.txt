@@ -69,6 +69,15 @@ add_executable(quartz_tests
     # 这个方法测不出来，去程 10 ms 回程 0 ms 会让估计偏 5 ms。写成用例是为了不让后来者
     # 把它当 bug 去「修」
     TestTimeSync.cpp
+    # 20260914 ZJH HC7-T1：方案里的 link 段。压舱的两条是「没有 link 段就是单机」
+    # （既有方案行为不许变）与「role 写错要报错而不是静默回落」（整台机的身份错了，
+    # 而界面上看不出异常）
+    TestLinkConfig.cpp
+    # 20260914 ZJH HC7-T2：链路线程。**必须用真 socket**——这个类存在的全部理由就是
+    # 「托管一个有线程亲和的 socket」，拿替身测等于把要钉的那件事绕开了。
+    # 压舱的是 ①（传输在工作线程上造）与 ③（别的线程 send 要入队代发）——后者正是
+    # HC6 里「onRecord 直接写 socket」那个跨线程缺陷的正解
+    TestLinkWorker.cpp
     # 20260913 ZJH HC6-T8：生产传输绑定。整条主从链路上**唯一必须用真 socket 测**的一块——
     # 它存在的意义就是「接真 socket」，用替身测等于什么都没测。压舱的判据是
     # 「这一拍没数据要返回 true 而不是 false」：照搬底层的 false，会话每拍都以为断线

@@ -32,7 +32,7 @@ namespace quartz::link {
 class TimeSync {
 public:
     struct Config {
-        int    nIntervalMs    = 1000;      // 多久问一次
+        int    nIntervalMs    = 10'000;    // 多久问一次，**架构文档 §8.4 的缺省**（每 10 秒一次）
         int    nWindow        = 8;         // 保留最近几个样本，从中取往返最小的
         // 20260913 ZJH 往返超过它的样本直接丢：那一次明显排过队，偏移里混着的噪声
         // 比它能提供的信息多。500 ms 对一条局域网链路已经是离谱值

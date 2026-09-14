@@ -62,6 +62,14 @@ add_library(quartz_vision STATIC
     # 本进程所有耗时测量都建立在单调时钟上，拨一下就让那些数全部失真一次
     ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.h
     ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.cpp
+    # 20260914 ZJH HC7-T1：方案里的 link 段。纯解析不碰网络；**没有这个段就是单机**，
+    # 既有方案一个字不改、行为完全不变
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.cpp
+    # 20260914 ZJH HC7-T2：一条链路一条线程（架构文档 §9）。本目录**唯一起线程的东西**——
+    # socket 有线程亲和，只许在首次 open 的那条线程上碰；传输因此是在工作线程上现造的
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

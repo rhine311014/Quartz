@@ -1,5 +1,18 @@
 # 开发记录
 
+## [2026-09-14]
+
+### 09:05 - HC7-T1/T2 主从上线接线：方案 link 段 + 一条链路一条线程（架构线）
+- **修改文件**: `src/05主从/{LinkConfig.h,.cpp,LinkWorker.h,.cpp}`（新增）, `src/05主从/{LinkSession.h,RemoteExecutor.h,.cpp,SlaveAgent.h,.cpp,TimeSync.h,README.md}`, `src/01视觉内核/{Solution.h,.cpp,CMakeLists.txt}`, `src/tests/{TestLinkConfig.cpp,TestLinkWorker.cpp}`（新增）, `src/tests/{TestSlaveAgent.cpp,CMakeLists.txt}`
+- **修改类型**: 新增/修改
+- **修改内容**: HC6 把主从八块料全备齐了却**一行都没接进生产路径**。本轮开接。开工前先把三个配置口径拿去核架构文档——**两个半是文档早就定死的，不该由我现编**：端口 7300（§8.4）、对时每 10 s（§8.4）、失联缓冲 1000 条（§8.7）、每条链路一条线程（§9 线程表）。顺手把 HC6 落地时写歪的三个缺省值（512 / 1 s）改回文档值。只有「方案里 `link` 段长什么样」文档没写，那一个我定：`role` / `password` / `listenPort` / `slaves[{name,host,port}]`，从机名与 `executor:"slave:<名字>"` 对应。
+  **`link` 段的两条决定**：① **没有这个段就是单机**——所有既有方案一个字不改、行为完全不变，而且**存回去也不凭空多一个 `"link": {}`**（出货方案的 diff 里多一行没含义的噪声是要避免的）；② **`role` 写错要报错而不是静默回落**，这与界面那边「认不出的图像引擎名一律回落 halcon」是**有意不同**的两套规矩：引擎名写错最多换一种画法，而 role 写错意味着**整台机的身份错了**——一台本该当主机的机器悄悄以单机身份起来，整条线的从机全部没人管，界面上还看不出任何异常。从机重名同样拦死：`slave:X` 指到哪一台全看遍历顺序，那正是「同样的方案在两台机上表现不同」的来源。写用例时它照出一处真错：端口越界的报错里从机名走了 `QLatin1String`，中文名会变成一串乱码，现场照着那句话根本找不到是哪一台。
+  **T2 撞出 HC6 埋的一个真缺陷**：`SlaveAgent::onRecord` 标着「任意线程可调」，里面却直接调 `session.send()` 写 socket——在替身上一路全绿，**接上真 socket 那天就是在工位线程上碰链路线程的 socket**（Qt 的 socket 有线程亲和，Debug 版直接断言，Release 版是数据竞争）。`RemoteExecutor` 同病。正解是把发送端抽成 `ILinkSender`：`LinkSession` 自己实现它（单线程场景与用例直接用），生产上由 `LinkWorker` 实现——**它认得出调用方在不在链路线程上**，在就直发、不在就入有界队列由链路线程代发。于是 `onRecord` 改成**一律先进缓冲**，真正发出去由 `poll()` 在链路线程上做（最多晚一个 tick，缺省 5 ms）；顺带把「在线直发 / 离线缓着」两条路合成一条——HC6 那版「发失败也要进缓冲」是靠一句注释维持的，现在它是结构上唯一的可能。
+  **`LinkWorker` 是 `05主从` 里唯一起线程的东西**，与「时间当入参收」那条规矩不矛盾：那条说的是「不要每个类各自藏一条线程」，而链路确实需要一条自己的——socket 只许在首次 open 的那条线程上碰。因此**传输是在工作线程上现造的**（`TransportFactory`），不是构造好再搬过去。待发队列满时**明确返回 false**，不悄悄丢；发不出去的那一条**丢掉而不是放回队首**，否则一条发不出去的消息会把整个队列永远堵住。
+  **T2 那七条用例必须用真 socket**——这个类存在的全部理由就是托管一个有线程亲和的 socket，拿替身测等于把要钉的那件事绕开了。端口由从机在自己的工作线程里 bind 0 拿到再用原子发布出来，主机等到端口出来再起：既不写死端口，也不靠「先 bind 再 close 再赌没人抢」。连跑三遍不飘。
+  闸门：全量 **637 passed / 0 failed**（15842 断言，本轮前 622），全目标构建零警告，无头 `pass=20 result=ok`。
+- **关联功能**: 高并发架构线 HC7 主从上线接线
+
 ## [2026-09-13]
 ### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
 - **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`

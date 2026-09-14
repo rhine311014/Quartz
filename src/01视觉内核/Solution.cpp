@@ -9,7 +9,7 @@
 
 namespace quartz::vision {
 namespace {
-const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("assets")};
+const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets")};
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -28,6 +28,7 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     }
     cameras = o.value(QStringLiteral("cameras")).toObject();
     comm = o.value(QStringLiteral("comm")).toObject();
+    link = o.value(QStringLiteral("link")).toObject();
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (!kKnown.contains(it.key())) extra.insert(it.key(), it.value());
@@ -44,6 +45,10 @@ QJsonObject Solution::toJson() const {
     o.insert(QStringLiteral("stations"), arr);
     o.insert(QStringLiteral("cameras"), cameras);
     o.insert(QStringLiteral("comm"), comm);
+    // 20260914 ZJH HC7：link 段**只在非空时写出**，与上面几个无条件写的不一样。
+    // 无条件写的话，每一个既有方案文件下次保存都会凭空多出一个 "link": {}——
+    // 出货方案的 diff 里多一行没有任何含义的噪声，而单机方案本来就不该有这个段
+    if (!link.isEmpty()) o.insert(QStringLiteral("link"), link);
     o.insert(QStringLiteral("assets"), assets);
     return o;
 }

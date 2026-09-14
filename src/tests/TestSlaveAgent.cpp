@@ -75,6 +75,9 @@ struct Rig {
         pAgent  = std::make_unique<SlaveAgent>(cfg, *pSlave);
         pMaster->setFrameSink([this](const LinkFrame& f) { vecMasterGot.push_back(f); });
         pSlave->setFrameSink([this](const LinkFrame& f) { pAgent->dispatch(f); });
+        // 20260914 ZJH HC7：心跳载荷由**拥有者**接上去。代理现在只认 ILinkSender，
+        // 碰不到会话那些只属于链路线程的 setter——生产上这一句在组合根里
+        pSlave->setHeartbeatPayload([this] { return pAgent->heartbeatPayload(); });
     }
     void handshake() {
         REQUIRE(pSlave->start(0, nullptr));
@@ -265,11 +268,16 @@ TEST_CASE("从机 ④: 不认识的控制动作原样说出名字被拒") {
     CHECK(strGotArg == QStringLiteral("方案B"));
 }
 
-TEST_CASE("从机 ⑤: 在线时结果直接上送，bHasFrame 照实") {
+TEST_CASE("从机 ⑤: 结果经 poll 上送，bHasFrame 照实") {
+    // 20260914 ZJH HC7 起 onRecord **一律先进缓冲**，真正发出去由 poll() 在链路线程上做。
+    // 改这一条不是为了让用例好过：onRecord 跑在工位线程上，而链路的 socket 只许链路线程碰。
+    // HC6 那版「在线就直发」在替身上一路全绿，接上真 socket 那天才会炸
     Rig rig;
     rig.handshake();
     rig.pAgent->onRecord(makeRecord(QStringLiteral("工位S5"), 7, true));
     rig.pAgent->onRecord(makeRecord(QStringLiteral("工位S5"), 8, false, /*bHasFrame*/false));
+    CHECK(rig.pAgent->stats().nRecordsBuffered == 2);   // 还没 poll，两条都在缓冲里
+    rig.pAgent->poll(0);
     rig.flush();
 
     const auto vec = rig.records();
