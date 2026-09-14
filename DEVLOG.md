@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 01:50 - U-06 调参辅助界面侧：设定页下方的幅值曲线（剖面 + 边候选 + 可拖阈值线）（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{ProfileMath.h,ProfileMath.cpp,ProfileChart.h,ProfileChart.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestProfileMath.cpp（新增）}`、`docs/images/{u06-profile-chart.png,u06-profile-drag.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 6b 的 U-06（算法线 09-13 已让卡尺输出 `profile`/`edgePos`/`edgeAmp`，本轮接界面）。① `LocalRunResult` 加 `scalars`（这一轮结果表的全部标量，键 = 节点.字段）——RecordView 只带检查项，曲线这种数组进不了它，本地试跑是给人看的，整份拷过来代价可忽略。② `ProfileChart`（QPainter 自绘）：灰度剖面曲线、全部边候选画成从 0 到幅值的竖线（过阈值合格色 / 没过次要色）、±阈值两条虚线可拖；顶部一行"阈值 20 · 3 / 10 个候选过阈值"。几何在 `ProfileMath`（有用例）。③ 设置窗口：设定页下方挂曲线，只在本节点这一轮输出了 profile 时露出；试跑请求里把本节点的 `outputProfile`（Expert 档、缺省关）临时置真——只改请求拷贝，不动方案，产线不输出；拖阈值线松手 = `setParam("threshold")` + 刷新设定页 + `paramCommitted` + 去抖自动运行到此。
+  **真机**：卡尺「运行到此」后曲线在位（`u06-profile-chart.png`：阈值 20，3/10 候选过）；把上面那条红线从 20 拖到 98.57 → 松手立刻重跑，候选 2/10，量测值从 25.9 变 39.8 px，产线热更新同步生效（`u06-profile-drag.png`）。点验后**杀进程不走关窗存盘**，方案文件里的 threshold 仍是 20（已核对 recipes/default.json）。
+  **验证**：`TestProfileMath` 2 条。全量 **827 passed / 0 failed**（19400 断言）；0 警告；无头 `pass=20 result=ok`；GUI 0 条 `[ERROR]`。
+- **关联功能**: 6b 定位测量 U-06 调参辅助（界面侧）
+
+
 ### 01:45 - M3-T3 第四项：判定页「按图集」——图集统计 → 极值 ± 边距 生成上下限（界面/HMI 线）
 - **修改文件**: `src/07适配层/{ImageSetStats.h,ImageSetStats.cpp}`（新增）、`src/07适配层/BatchRunner.h`、`src/09界面/节点设置/{JudgePage.h,JudgePage.cpp,NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSetStats.cpp（新增）}`
 - **修改类型**: 新增 / 修改

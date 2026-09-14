@@ -2,6 +2,7 @@
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
+#include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
 #include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
 #include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
@@ -101,6 +102,23 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     pChkExpert->setToolTip(QStringLiteral("不勾：只看现场常改的那几项；勾上：连专家档与显示档一起列出"));
     pSettingsLayout->addWidget(pChkExpert);
     pSettingsLayout->addWidget(m_pProps, 1);
+    // 20260915 ZJH U-06 调参辅助（学基恩士「边缘波形」）：设定页下方的幅值曲线——卡尺这类输出 profile 的算子，
+    // 运行到此之后这里画灰度剖面、全部边候选与 ±阈值线；拖阈值线松手 = 写回 threshold 并自动运行到此，
+    // 不必重跑就能看到哪些候选会进出。没有 profile 的节点整块藏起来
+    m_pProfile = new ProfileChart(pSettingsPage);
+    m_pProfile->hide();
+    pSettingsLayout->addWidget(m_pProfile, 0);
+    connect(m_pProfile, &ProfileChart::thresholdChanged, this, [this](double dThreshold) {
+        QStringList lstFixes;
+        QString strErr;
+        if (!m_solution.setParam(m_strStation, m_strNode, QStringLiteral("threshold"), dThreshold, m_registry, &strErr, &lstFixes)) {
+            hint(QStringLiteral("阈值没写进去：%1").arg(strErr), true);
+            return;
+        }
+        m_pProps->refresh();   // 设定页的「边幅值阈值」那一行要跟上
+        emit paramCommitted(m_strStation, m_strNode, QStringLiteral("threshold"));
+        scheduleAutoRun();     // 曲线随新阈值重画（候选进出立刻可见）
+    });
     m_pProps->setHiddenTiers({abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
     connect(pChkExpert, &QCheckBox::toggled, this, [this](bool bOn) {
         m_pProps->setHiddenTiers(bOn ? QSet<abi::ParamTier>{abi::ParamTier::Judge}
@@ -632,6 +650,13 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 20260909 ZJH 跑**方案现行流程**（设计 §5.1），不是编辑器那份草稿——本窗口没有草稿的概念，它改的每个
     // 参数都已经热更新进方案了，方案里这一份就是"现在真正在跑的"那一份
     req.flow         = pDef->flow;
+    // 20260915 ZJH U-06：本窗口试跑时让本节点输出幅值曲线（outputProfile 是 Expert 档、缺省关，产线不输出）。
+    // 只改请求里的这份拷贝，不动方案——算子有这个键才改（按规格表查，老方案的参数里可能没这个键）
+    if (vision::FlowNode* pMine = req.flow.node(m_strNode)) {
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pMine->strType)) {
+            if (spec.strKey == QLatin1String("outputProfile")) { pMine->params.set(spec.strKey, true); break; }
+        }
+    }
     req.strStation   = m_strStation;
     req.strStopAfter = strStopAfter;
     req.nBudgetMs    = pDef->nBudgetMs;
@@ -749,6 +774,24 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
             if (ci.strNode == m_strNode) vecMineItems.push_back(ci);
         }
         m_pJudge->setItems(vecMineItems);
+        // 20260915 ZJH U-06：本节点这一轮输出了 profile 就画曲线；阈值从方案里读（拖过之后已经写回）
+        {
+            const QString strProfileKey = m_strNode + QStringLiteral(".profile");
+            const QVector<double> vecProfile = toDoubles(result.scalars.value(strProfileKey));
+            if (vecProfile.isEmpty()) {
+                m_pProfile->hide();
+            } else {
+                m_pProfile->setData(vecProfile,
+                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgePos"))),
+                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgeAmp"))));
+                if (const vision::StationDef* pDef = m_solution.station(m_strStation)) {
+                    if (const vision::FlowNode* pNode = pDef->flow.node(m_strNode)) {
+                        m_pProfile->setThreshold(pNode->params.value(QStringLiteral("threshold"), 20.0).toDouble());
+                    }
+                }
+                m_pProfile->show();
+            }
+        }
     }
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。

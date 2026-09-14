@@ -256,6 +256,11 @@ add_library(quartz_ui STATIC
     节点设置/RegionRows.cpp
     节点设置/RegionPage.h
     节点设置/RegionPage.cpp
+    # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）
+    节点设置/ProfileMath.h
+    节点设置/ProfileMath.cpp
+    节点设置/ProfileChart.h
+    节点设置/ProfileChart.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
     # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
     运行画面/LogFilter.h
