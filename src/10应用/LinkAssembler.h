@@ -24,12 +24,15 @@
 #include "LinkWorker.h"
 #include "LocalExecutor.h"
 #include "PartAggregator.h"
+#include "PlcPartSource.h"
 #include "RemoteExecutor.h"
 #include "SlaveAgent.h"
 #include "SolutionAssembler.h"
+#include "WorkerHost.h"
 #include "TimeSync.h"
 #include <QHash>
 #include <QString>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -67,6 +70,19 @@ public:
     // 20260914 ZJH 诊断用：每条链路当前在不在线。界面的「从机离线」红点靠它
     QHash<QString, link::SessionState> linkStates() const;
 
+    // 20260914 ZJH HC8：件号源的统计（漏件数、读失败数……）。没配件号源时全零。
+    // **漏件数必须能上屏**——漏了而没人知道，等于给一批没检过的件盖了合格章
+    link::PlcPartSource::Stats partStats() const;
+    // 20260914 ZJH 触发失败的累计次数：工位没跑起来、从机离线，都算。与漏件是两码事——
+    // 漏件是「这一件本线根本没收到」，触发失败是「收到了但那一站没接住」
+    quint64 triggerFailures() const;
+
+    // 20260914 ZJH 这个工位是不是由**件号源**在驱动。无头那条循环靠它避开重复触发——
+    // 它自己也会软触发本机的 Software 工位，两边同时驱动的话那一站每轮跑两次：
+    // 一次带着 PLC 件号，一次件号为 0（汇总对 0 的约定是「未知」，那一条会被整条扔掉），
+    // 现场看到的是「节拍莫名其妙翻倍，而且一半的结果没进统计」
+    bool drivesStation(const QString& strStation) const;
+
 private:
     void clearAll();
     bool buildMaster(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
@@ -84,8 +100,18 @@ private:
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
     };
 
+    // 20260914 ZJH HC8：一个件号到了，驱动谁。**只驱动 Software / Comm 触发的工位**——
+    // Continuous 与 Hardware 是相机自己出帧，主机再软触发一次就是平白多跑一轮
+    void onPart(quint64 nPartNo, qint64 nAtUs);
+    class PartWorker;   // 件号源自己那条线程，定义在 .cpp 里
+
     link::LinkConfig                                    m_cfg;
     std::unique_ptr<link::PartAggregator>               m_pAggregator;
+    std::unique_ptr<link::PlcPartSource>                m_pPartSource;
+    std::unique_ptr<foundation::WorkerHost>             m_pPartHost;
+    // 20260914 ZJH 主机驱动型工位（触发模式是 Software / Comm 的那些），本机与远程都在里面
+    std::vector<link::IStationExecutor*>                m_vecMasterDriven;
+    std::atomic<quint64>                                m_nTriggerFailures{0};
     std::unique_ptr<link::SlaveAgent>                   m_pAgent;        // 只有从机侧有
     std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;
     QHash<QString, link::IStationExecutor*>             m_mapExecutors;  // 工位名 → 执行器

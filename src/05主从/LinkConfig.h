@@ -40,8 +40,25 @@ struct SlaveEndpoint {
     quint16 nPort = 7300;     // 架构文档 §8.4 的缺省
 };
 
+// 20260914 ZJH HC8：件号从哪来（架构文档 §8.6）。用户 2026-09-14 裁定走 **PLC 件号寄存器**。
+// `Counter`（主机自己数）**有意不实现**：断电重启后与 PLC 对不上，硬触发时还会与从机的
+// 触发计数漂移——留一个认得出名字但明确拒绝的取值，好过悄悄回落成另一种行为
+enum class PartSourceKind { None, Plc };
+
+struct PartSourceConfig {
+    PartSourceKind kind = PartSourceKind::None;
+    QString strChannel;              // 通道名，与方案 comm 段里的一致
+    int     nAddress = 0;
+    int     nWords = 1;              // 1 = 16 位，2 = 32 位
+    bool    bHighWordFirst = true;
+    int     nPollMs = 20;            // 架构文档 §7：边沿轮询缺省 20 ms
+    quint64 nIdleValue = 0;          // 这个值表示「当前没有件」
+};
+
 struct LinkConfig {
     LinkRole               role = LinkRole::Standalone;
+    // 20260914 ZJH 只有主机侧有意义：全线的件号由主机定，从机跟着走（§8.2「PLC 全线唯一出口」）
+    PartSourceConfig       partSource;
     QString                strPassword;
     quint16                nListenPort = 7300;    // 从机侧
     QVector<SlaveEndpoint> vecSlaves;             // 主机侧

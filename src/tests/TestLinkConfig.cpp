@@ -162,3 +162,71 @@ TEST_CASE("链路配置 ⑧: 方案带 link 段时原样存取") {
     // 存回去不丢
     CHECK(sol.toJson().value(QStringLiteral("link")).toObject() == sol.link);
 }
+
+// 20260914 ZJH HC8-T2 追加：件号源配置段。
+
+TEST_CASE("链路配置 ⑨: 件号源缺省不启用；plc 段解析") {
+    // 20260914 ZJH 缺省不启用 = 现有的一切行为不变。件号源是主机侧新增的一条驱动路径，
+    // 没配它的方案不该凭空多出一条 20 ms 的 PLC 轮询
+    LinkConfig c;
+    QString strErr;
+    REQUIRE(LinkConfig::fromJson(obj(R"({"role":"master"})"), &c, &strErr));
+    CHECK(c.partSource.kind == PartSourceKind::None);
+
+    REQUIRE_MESSAGE(LinkConfig::fromJson(obj(R"({
+        "role":"master",
+        "partSource":{"type":"plc","channel":"PLC1","address":100,"words":2,
+                      "highWordFirst":false,"pollMs":50,"idleValue":65535}
+    })"), &c, &strErr), strErr.toStdString());
+    CHECK(c.partSource.kind == PartSourceKind::Plc);
+    CHECK(c.partSource.strChannel == QStringLiteral("PLC1"));
+    CHECK(c.partSource.nAddress == 100);
+    CHECK(c.partSource.nWords == 2);
+    CHECK_FALSE(c.partSource.bHighWordFirst);
+    CHECK(c.partSource.nPollMs == 50);
+    CHECK(c.partSource.nIdleValue == 65535u);
+
+    // 只写必填项时，其余用架构文档的缺省
+    REQUIRE(LinkConfig::fromJson(obj(R"({
+        "role":"master","partSource":{"type":"plc","channel":"PLC1","address":7}
+    })"), &c, &strErr));
+    CHECK(c.partSource.nWords == 1);
+    CHECK(c.partSource.bHighWordFirst);
+    CHECK(c.partSource.nPollMs == 20);      // 架构文档 §7
+    CHECK(c.partSource.nIdleValue == 0u);
+}
+
+TEST_CASE("链路配置 ⑩: 件号源写错要报错并点名，counter 明确说没实现") {
+    LinkConfig c;
+    QString strErr;
+    // 20260914 ZJH counter 认得出名字但明确拒绝：主机自己数的件号断电重启后与 PLC 对不上，
+    // 硬触发时还会与从机的触发计数漂移。报出来好过悄悄回落成另一种行为——
+    // 那会让方案写的与实际跑的不是一回事
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"counter"}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("counter")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"寄存器"}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("寄存器")));
+
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"plc","address":1}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("channel")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"plc","channel":"P"}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("address")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"plc","channel":"P","address":-1}})"), &c, &strErr));
+
+    // 20260914 ZJH words 只认 1 与 2。夹一夹的话，一个配错的方案会读出一个看着合理的数
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"plc","channel":"P","address":1,"words":4}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("words")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":{"type":"plc","channel":"P","address":1,"pollMs":0}})"), &c, &strErr));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"partSource":"不是对象"})"), &c, &strErr));
+
+    // 往返不丢
+    REQUIRE(LinkConfig::fromJson(obj(R"({
+        "role":"master","partSource":{"type":"plc","channel":"PLC1","address":100,"words":2}
+    })"), &c, &strErr));
+    LinkConfig back;
+    REQUIRE_MESSAGE(LinkConfig::fromJson(c.toJson(), &back, &strErr), strErr.toStdString());
+    CHECK(back.partSource.kind == PartSourceKind::Plc);
+    CHECK(back.partSource.strChannel == c.partSource.strChannel);
+    CHECK(back.partSource.nAddress == c.partSource.nAddress);
+    CHECK(back.partSource.nWords == c.partSource.nWords);
+}

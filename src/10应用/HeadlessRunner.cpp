@@ -219,7 +219,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             linkAsm.tick(nowUs());   // 20260914 ZJH HC7：件号汇总的超时靠这一拍推进（链路自己有线程）
             for (const QString& strStation : assembler.stationNames()) {
                 StationRunner* pRunner = assembler.runner(strStation);
-                if (pRunner && pRunner->def().trigger == TriggerMode::Software) pRunner->softTrigger();
+                // 20260914 ZJH HC8：件号源在驱动的工位这里就别再触发了——两边同时驱动的话
+                // 那一站每轮跑两次，其中一次件号为 0 而汇总对 0 的约定是「未知」，那一条整条被扔掉
+                if (pRunner && pRunner->def().trigger == TriggerMode::Software
+                    && !linkAsm.drivesStation(strStation)) pRunner->softTrigger();
             }
             const RuntimeStats rs = assembler.collectStats();
             for (const auto& kv : rs.queues) {
@@ -326,7 +329,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         linkAsm.tick(nowUs());   // 20260914 ZJH HC7：同上，两条无头路径都要喂这一拍
         for (const QString& strStation : assembler.stationNames()) {
             StationRunner* pRunner = assembler.runner(strStation);
-            if (pRunner && pRunner->def().trigger == TriggerMode::Software) pRunner->softTrigger();
+            // 20260914 ZJH HC8：件号源在驱动的工位这里就别再触发了——两边同时驱动的话
+            // 那一站每轮跑两次，其中一次件号为 0 而汇总对 0 的约定是「未知」，那一条整条被扔掉
+            if (pRunner && pRunner->def().trigger == TriggerMode::Software
+                && !linkAsm.drivesStation(strStation)) pRunner->softTrigger();
         }
         QThread::msleep(static_cast<unsigned long>(nPeriodMs));
     }

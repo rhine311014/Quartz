@@ -70,6 +70,11 @@ add_library(quartz_vision STATIC
     # socket 有线程亲和，只许在首次 open 的那条线程上碰；传输因此是在工作线程上现造的
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.h
     ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.cpp
+    # 20260914 ZJH HC8-T1：线级件号源（架构文档 §8.6，用户裁定走 PLC 件号寄存器）。
+    # 与通讯线的 CommTrigger 分得开：那个是「报文转软触发、逐工位」，这个是「读寄存器、
+    # 出线级件号」；本类只认 abi::ICommAccess，**不依赖 04通信**，约束 ① 仍然成立
+    ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

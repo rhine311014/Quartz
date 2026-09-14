@@ -8,6 +8,9 @@ namespace {
 
 // 20260914 ZJH 取一个正整数配置项。缺就用缺省、类型不对或非正就报错——
 // 「心跳周期 0」「缓冲 -1」这种值静默放过去的话，故障要到现场才显形
+// 20260914 ZJH szKey 直接进报文，所以调用方传的是**相对键名**；报文里统一写成 link.<键>。
+// 件号源那几个键也走这里，报出来是 link.pollMs 而不是 link.partSource.pollMs——
+// 略有出入但仍然唯一，不值得为它再开一个带前缀的重载
 bool takeIntPositive(const QJsonObject& o, const char* szKey, int* pOut, QString* pErr) {
     const QJsonValue v = o.value(QLatin1String(szKey));
     if (v.isUndefined() || v.isNull()) return true;
@@ -89,6 +92,54 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
         }
     }
 
+    const QJsonValue vPs = o.value(QStringLiteral("partSource"));
+    if (!vPs.isUndefined() && !vPs.isNull()) {
+        if (!vPs.isObject()) return fail(QStringLiteral("link.partSource 应为对象"));
+        const QJsonObject po = vPs.toObject();
+        const QString strKind = po.value(QStringLiteral("type")).toString(QStringLiteral("none"));
+        if (strKind == QStringLiteral("none")) {
+            c.partSource.kind = PartSourceKind::None;
+        } else if (strKind == QStringLiteral("plc")) {
+            c.partSource.kind = PartSourceKind::Plc;
+        } else if (strKind == QStringLiteral("counter")) {
+            // 20260914 ZJH 认得出名字但明确拒绝。主机自己数的件号断电重启后与 PLC 对不上，
+            // 硬触发时还会与从机的触发计数漂移；用户 2026-09-14 选的是寄存器那条路。
+            // 报出来好过悄悄回落成另一种行为——那会让方案写的与实际跑的不是一回事
+            return fail(QStringLiteral("link.partSource.type=counter 尚未实现（用户 2026-09-14 选定 PLC 件号寄存器）"));
+        } else {
+            return fail(QStringLiteral("link.partSource.type 只认 none / plc，当前是「%1」").arg(strKind));
+        }
+        if (c.partSource.kind == PartSourceKind::Plc) {
+            c.partSource.strChannel = po.value(QStringLiteral("channel")).toString();
+            if (c.partSource.strChannel.isEmpty()) return fail(QStringLiteral("link.partSource 缺 channel"));
+            const QJsonValue vAddr = po.value(QStringLiteral("address"));
+            if (!vAddr.isDouble()) return fail(QStringLiteral("link.partSource 缺 address（或不是数字）"));
+            c.partSource.nAddress = vAddr.toInt();
+            if (c.partSource.nAddress < 0) return fail(QStringLiteral("link.partSource.address 不能为负"));
+            const QJsonValue vWords = po.value(QStringLiteral("words"));
+            if (!vWords.isUndefined() && !vWords.isNull()) {
+                if (!vWords.isDouble()) return fail(QStringLiteral("link.partSource.words 应为数字"));
+                const int n = vWords.toInt();
+                // 20260914 ZJH 只认 1 与 2。别的值夹一夹会让配错的方案读出一个看着合理的数
+                if (n != 1 && n != 2) return fail(QStringLiteral("link.partSource.words 只认 1（16 位）或 2（32 位），当前 %1").arg(n));
+                c.partSource.nWords = n;
+            }
+            const QJsonValue vOrder = po.value(QStringLiteral("highWordFirst"));
+            if (!vOrder.isUndefined() && !vOrder.isNull()) {
+                if (!vOrder.isBool()) return fail(QStringLiteral("link.partSource.highWordFirst 应为布尔"));
+                c.partSource.bHighWordFirst = vOrder.toBool();
+            }
+            if (!takeIntPositive(po, "pollMs", &c.partSource.nPollMs, pErr)) return false;
+            const QJsonValue vIdle = po.value(QStringLiteral("idleValue"));
+            if (!vIdle.isUndefined() && !vIdle.isNull()) {
+                if (!vIdle.isDouble()) return fail(QStringLiteral("link.partSource.idleValue 应为数字"));
+                const double d = vIdle.toDouble();
+                if (d < 0) return fail(QStringLiteral("link.partSource.idleValue 不能为负"));
+                c.partSource.nIdleValue = static_cast<quint64>(d);
+            }
+        }
+    }
+
     if (!takeIntPositive(o, "heartbeatMs", &c.nHeartbeatMs, pErr)) return false;
     if (!takeIntPositive(o, "missesToLose", &c.nMissesToLose, pErr)) return false;
     if (!takeIntPositive(o, "backoffStartMs", &c.nBackoffStartMs, pErr)) return false;
@@ -137,6 +188,17 @@ QJsonObject LinkConfig::toJson() const {
     o.insert(QStringLiteral("aggregateWindowMs"), nAggregateWindowMs);
     o.insert(QStringLiteral("aggregateMaxPending"), nAggregateMaxPending);
     o.insert(QStringLiteral("missingIsNg"), missing == MissingPolicy::MissingIsNg);
+    if (partSource.kind == PartSourceKind::Plc) {
+        QJsonObject po;
+        po.insert(QStringLiteral("type"), QStringLiteral("plc"));
+        po.insert(QStringLiteral("channel"), partSource.strChannel);
+        po.insert(QStringLiteral("address"), partSource.nAddress);
+        po.insert(QStringLiteral("words"), partSource.nWords);
+        po.insert(QStringLiteral("highWordFirst"), partSource.bHighWordFirst);
+        po.insert(QStringLiteral("pollMs"), partSource.nPollMs);
+        po.insert(QStringLiteral("idleValue"), static_cast<double>(partSource.nIdleValue));
+        o.insert(QStringLiteral("partSource"), po);
+    }
     return o;
 }
 

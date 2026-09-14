@@ -241,3 +241,225 @@ TEST_CASE("接线 ⑤: 真 TCP 端到端——主机触发、从机跑流程、�
     asmbSlave.stopAll();
     linkSlave.stop();
 }
+
+// ======================= HC8：件号源接线 =======================
+//
+// 20260914 ZJH 这几条用 Modbus **从站**通道当 PLC：寄存器映像在进程内，读写不进网络、
+// 不换线程（实测 0.7 µs），于是「写进去 → 件号源读出来 → 驱动工位」全程确定性，
+// 不必起 socket 也不靠时序。Modbus 编解码本身是通讯线自己的用例覆盖的，这里不重复测。
+
+TEST_CASE("接线 ⑥: PLC 件号驱动本机工位，件号一路带到全线判定") {
+    // 20260914 ZJH 用户 2026-09-14 裁定件号走 PLC 寄存器。这一条把那条链走通：
+    //   PLC 寄存器 → PlcPartSource 边沿检测 → 各工位 trigger(件号) → 记录带着件号回来
+    //   → PartAggregator 出全线判定
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位甲","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master","aggregateWindowMs":3000,
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+
+    std::atomic<int> nVerdicts{0};
+    quartz::link::PartVerdict verdict;
+    QMutex mutexVerdict;
+    link.setVerdictSink([&](const quartz::link::PartVerdict& v) {
+        QMutexLocker l(&mutexVerdict);
+        verdict = v;
+        ++nVerdicts;
+    });
+    asmb.setPublisher([&link](const RunRecord& rec) { link.onRecord(rec); });
+    REQUIRE_MESSAGE(asmb.startAll(&strErr), strErr.toStdString());
+    REQUIRE(link.start(&strErr));
+
+    // PLC 把件号写成 4242。从站通道的写就是往寄存器映像上写，不进网络
+    REQUIRE_MESSAGE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {4242}, &strErr), strErr.toStdString());
+
+    REQUIRE(waitFor([&] { link.tick(foundation::nowUs()); return nVerdicts.load() >= 1; }));
+    QMutexLocker l(&mutexVerdict);
+    CHECK(verdict.nPartKey == 4242u);      // PLC 给的那个号，一路带到了全线判定
+    CHECK(verdict.bOk);
+    CHECK_FALSE(verdict.bTimedOut);
+    l.unlock();
+
+    CHECK(link.partStats().nParts >= 1);
+    CHECK(link.partStats().nMissed == 0);
+    CHECK(link.triggerFailures() == 0);
+
+    link.stop();
+    asmb.stopAll();
+}
+
+TEST_CASE("接线 ⑦: 只驱动 Software/Comm 工位，Continuous 的不碰") {
+    // 20260914 ZJH Continuous 与 Hardware 是相机自己出帧的。主机再软触发一次就是平白
+    // 多跑一轮，而那一轮拿到的还是同一件的图——结果会以同一个件号重复上报，
+    // 件号汇总那边就是「同一件收到两次同工位的结果」
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位连续","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Continuous"},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master",
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+    REQUIRE(link.start(&strErr));
+
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {7}, &strErr));
+    // 20260914 ZJH 等件号源确实读到了这一件，再断言「没去触发任何人」。
+    // 不等的话这一条会因为「还没轮询到」而假绿
+    REQUIRE(waitFor([&] { return link.partStats().nParts >= 1; }));
+    CHECK(link.triggerFailures() == 0);   // 一个都没去触发，自然也没有失败
+
+    link.stop();
+}
+
+TEST_CASE("接线 ⑧: 触发失败要计数，但不停整条线") {
+    // 20260914 ZJH 工位没启动（startAll 没调）时软触发一定失败。判据是「计数并继续」——
+    // 一站没接住就停整条线的话，别的站也跟着不检了
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位甲","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":200},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master",
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+    REQUIRE(link.start(&strErr));   // 注意：**没有** asmb.startAll()
+
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE(waitFor([&] { return link.triggerFailures() >= 1; }));
+
+    // 20260914 ZJH 失败之后件号源照常往下走：再来一件仍然会去触发（只是又失败一次）
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {2}, &strErr));
+    REQUIRE(waitFor([&] { return link.triggerFailures() >= 2; }));
+    CHECK(link.partStats().nParts >= 2);
+    CHECK(link.partStats().nMissed == 0);
+
+    link.stop();
+}
+
+TEST_CASE("接线 ⑨: PLC 件号驱动**远程**工位——HC8 的收口判据") {
+    // 20260914 ZJH 这一条把两个切片接起来跑一遍，是 HC8 真正新增的那一跳：
+    //   PLC 寄存器 → 件号源边沿检测 → RemoteExecutor.trigger(件号)
+    //     → **真 TCP** → 从机 SlaveAgent → LocalExecutor → StationRunner.softTrigger(件号)
+    //     → 从机跑真流程、记录带着件号 → 上送 → 主机件号汇总 → 全线判定
+    // ⑥ 证明了「PLC → 本机工位」，⑤ 证明了「主机触发 → 远程工位」，这一条证明**串起来**成立。
+    REQUIRE(HalconEngine::init(nullptr));
+    const quint16 nPort = freePort();
+
+    // ---- 从机侧 ----
+    Solution solSlave = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"从机",
+        "cameras":{"Sim1":{}},
+        "stations":[
+            {"name":"工位甲","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"slave","listenPort":%1}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbSlave(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmbSlave.build(solSlave, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler linkSlave;
+    REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
+    asmbSlave.setPublisher([&linkSlave](const RunRecord& rec) { linkSlave.onRecord(rec); });
+    REQUIRE_MESSAGE(asmbSlave.startAll(&strErr), strErr.toStdString());
+    REQUIRE(linkSlave.start(&strErr));
+
+    // ---- 主机侧：没有本机工位，一个远程工位 + 一个当 PLC 用的从站通道 ----
+    Solution solMaster = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"主机",
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位甲","executor":"slave:从机A","cameras":[],
+             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+        ],
+        "link":{"role":"master","aggregateWindowMs":3000,
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
+                "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbMaster(registry());
+    REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler linkMaster;
+    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+
+    std::atomic<int> nVerdicts{0};
+    quartz::link::PartVerdict verdict;
+    QMutex mutexVerdict;
+    linkMaster.setVerdictSink([&](const quartz::link::PartVerdict& v) {
+        QMutexLocker l(&mutexVerdict);
+        verdict = v;
+        ++nVerdicts;
+    });
+    REQUIRE(linkMaster.start(&strErr));
+
+    // 20260914 ZJH 先等链路上线再写件号。不等的话第一件会撞上「链路还没握手完」而白白失败一次——
+    // 那是产线开机时真实会发生的事（件号源与链路各自独立起来），但**这一条要测的不是那个**
+    quartz::link::IStationExecutor* pRemote = linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE_MESSAGE(waitFor([pRemote] { return pRemote->isReady(); }), "主从没能在真 TCP 上握手上线");
+
+    // PLC 把件号写成 4242
+    REQUIRE_MESSAGE(asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {4242}, &strErr), strErr.toStdString());
+
+    REQUIRE(waitFor([&] { linkMaster.tick(foundation::nowUs()); return nVerdicts.load() >= 1; }));
+    QMutexLocker l(&mutexVerdict);
+    CHECK(verdict.nPartKey == 4242u);      // PLC 给的号，跨了一次 TCP 之后原样回到判定里
+    CHECK(verdict.bOk);
+    CHECK_FALSE(verdict.bTimedOut);
+    CHECK(verdict.nReported == 1);
+    l.unlock();
+    CHECK(linkMaster.partStats().nMissed == 0);
+
+    linkMaster.stop();
+    asmbSlave.stopAll();
+    linkSlave.stop();
+}
