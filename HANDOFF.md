@@ -65,17 +65,19 @@ GUI 日志里有 45 条 `[WARN]`，全部是 `SimCamera` 跳过尺寸不符的 H
 
 ## 3. 未完成的工作（重要！）
 
-- [ ] **`main` 的快进还差最后一步，需要在主检出里做**。本分支已把 `main` 并进来
-      （合并提交 `aff1654`），合并后的树四道闸门全绿：全量重建 0 warning、
-      **601 passed / 0 failed**（15950 断言）、无头 `pass=20 result=ok`、GUI `ExitCode=0` / `[ERROR]` 0 条。
-      `main` 现在是本分支的**严格祖先**（领先 20 个提交），快进本身零风险。
-      但 `git push . HEAD:main`（配 `receive.denyCurrentBranch=updateInstead`）被 git **安全拒绝**了：
-      主检出里有**别的会话未提交的改动**。这是 `updateInstead` 该有的行为——
-      要么整体成功要么什么都不做，没有造成任何损坏。
-      **在主检出里跑这一条即可**（先把那边的在制品处理掉）：
-      `git merge --ff-only worktree-m6c-defect-stain-compare`
-      **不要**用 `git update-ref` 硬改 ref：那会让主检出的 HEAD 与工作树对不上，
-      别的会话一旦 `git add -A` 就会把本轮的工作提交成「删除」。
+- [ ] **`main` 的收尾已经**不再是快进**——本分支与 `origin/main` 已经分叉（2026-09-14 10:50 复核）。
+      分支已推到 origin：`worktree-m6c-defect-stain-compare`（`9275930`），合并后的树当时四道闸门全绿
+      （全量重建 0 warning、**601 passed / 0 failed**、无头 `pass=20 result=ok`、GUI `ExitCode=0`）。
+      **但那次合并并的是本地 `main`（`0db7c11`），而 `origin/main` 此后被别的线推到了 `ae23fea`。**
+      现状：本分支**领先 21 个、落后 52 个**提交，`git merge-base --is-ancestor origin/main HEAD` 为假。
+      所以先前写在这里的 `git merge --ff-only ...` **会失败**，别照抄。
+      正确的收尾是：在本工作树里 `git merge origin/main` → 重跑四道闸门 → 再推分支 → 然后才谈并回 main。
+      **这 52 个提交里有 HC6/HC7 的主从整套**（`RemoteExecutor.cpp`、`SlaveAgent.cpp` 等新文件），
+      与本轮改的算子文件不重叠，冲突面应当很小，但闸门必须重跑——尤其是插件加载数与全量用例数会变。
+      **教训**：在落后 52 个提交的工作树里跑全仓 grep，然后把结论当成「整个仓库的事实」报出去，
+      会得出真实存在的东西「不存在」。2026-09-14 跟架构线协调时就这么错了一次
+      （断言 `PushFlowMsg` 零覆盖，实际它在 `RemoteExecutor`/`SlaveAgent` 与两个用例里都有）。
+      **跨线回答事实性问题之前，先 `git fetch` 并确认自己这棵树有多旧。**
 - [ ] **未推送到 origin**。
 - [ ] **现场需要做的第一件事与算法无关**：**把曝光降下来**（让 P99 落到 200–230，别碰 252）。
       那 99 张图的问题在曝光那一刻就产生了，任何后处理都救不回削掉的信息。相机参数不归算法线，
