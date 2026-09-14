@@ -14,6 +14,12 @@ public:
     // 存字符串而不是枚举序号——序号会在将来插入新引擎时让用户已有的配置整体错位
     static QString viewEngine();
     static void setViewEngine(const QString& strEngine);
+    // 20260914 ZJH M1-T1：界面启动该摆成哪一态（app/mode，取值 "run" / "setup"，缺省空串）。
+    // 存字符串不存枚举序号——序号会在将来插入新态时让用户已有的配置整体错位（同 viewEngine 的口径）。
+    // **本对不做任何回落与压制**，只管存取原值；"autoStart 为真时强制 Run""认不出的值回落 Run"
+    // 那两条策略在 AppMode::loadStartupMode() 里，那里才是知道这些规则该怎么排的地方
+    static QString startupMode();
+    static void setStartupMode(const QString& strMode);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

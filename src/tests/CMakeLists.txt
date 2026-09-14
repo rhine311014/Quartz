@@ -220,6 +220,10 @@ add_executable(quartz_tests
     # static 纯函数（不碰图元状态、不需要 QGuiApplication），是 mousePressEvent/mouseReleaseEvent/paint 三处
     # 共用的唯一判据，改歪了三处会一起走样且不报编译错误。文件头注释写明了为何只测几何、不测事件
     TestNodeItemHitZone.cpp
+    # 20260914 ZJH M1-T1：应用态（Run/Setup 两态 + 正交的换型忙态）。M1 整个操作骨架的地基——主窗口
+    # 两态布局、Run 态"一个改参入口都没有"那条硬约束、换型灰化全从它读。不含部件，QCoreApplication 够用。
+    # 覆盖：持久化往返、autoStart 对启动态的压制（且不擦用户存的值）、变了才发信号、busy 与 mode 正交
+    TestAppMode.cpp
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp
