@@ -510,7 +510,18 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         // 20260904 ZJH 必须用按下时刻钉住的 m_ptPressPos，不能用逐帧更新的 m_ptDragFrom——鼠标是连续移动的，
         // 松手前最后一次 mouseMoveEvent 记录的位置天然紧挨着松手位置，拿它判点击会把每一次拖拽的收尾都误判
         // 成点击，松手后属性抽屉被 viewClicked() 意外收起（头文件里 m_ptPressPos 声明处有详细说明）
-        if ((ptNow - m_ptPressPos).manhattanLength() < 3) emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
+        if ((ptNow - m_ptPressPos).manhattanLength() < 3) {
+            emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
+            // 20260915 ZJH M5-T2：带图像坐标的那一条。换算与滚轮缩放的锚点同一套（物理像素基准，见 wheelEvent 的注释）
+            if (m_pWindow && m_nImgW > 0 && m_nImgH > 0) {
+                double dRow = 0.0, dCol = 0.0;
+                const qreal dDpr = devicePixelRatioF();
+                const QSize szDev = deviceExtent();
+                widgetToImage(m_part, szDev.width(), szDev.height(),
+                              static_cast<int>(ptNow.x() * dDpr), static_cast<int>(ptNow.y() * dDpr), &dRow, &dCol);
+                emit pixelClicked(dRow, dCol);
+            }
+        }
     }
     QWidget::mouseReleaseEvent(pEvent);
 }

@@ -264,6 +264,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 两处按 currentNode() 现算），这一支是给"别的代码路径改动了选中态、按钮却还亮着"留的兜底——真放空节点名
     // 出去，设置窗口会拿它去查方案、查不到再弹一句"该节点尚未应用到运行"，那句话对着一个根本没选节点的用户
     // 是答非所问
+    // 20260915 ZJH M5-T2：「标定」。与「模板设置」同一道闸；没选工位就提示（向导是按工位做的）
+    connect(m_pTopBar, &TopBar::calibClicked, this, [this] {
+        if (!guardSetupOnly(QStringLiteral("做标定"))) return;
+        const QString strStation = m_pRail->currentStation();
+        if (strStation.isEmpty()) { m_pFooter->showHint(QStringLiteral("先在左栏点一个工位，再点「标定」"), 3000); return; }
+        emit calibRequested(strStation);
+    });
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
         const QString strNode = m_pRail->currentNode();

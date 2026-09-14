@@ -64,6 +64,9 @@ signals:
     // 改成固定页签、不再是可收起的浮层，运行画面这一侧暂时没有槽订阅这个信号——继续 emit 不删，留给以后若有
     // 新用途（比如点空白处清空某种选中态）时复用，不需要因为一次不需要就先删掉再重新声明一遍
     void viewClicked();
+    // 20260915 ZJH M5-T2：点了图上某一点（非拖拽、非 ROI 编辑中），带图像坐标（行、列）。标定向导拿它采点；
+    // 与 viewClicked 同一时机发，只是多带坐标——两者并存，老订阅者不必改
+    void pixelClicked(double dRow, double dCol);
 
 protected:
     // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」

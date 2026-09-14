@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 02:20 - M5-T2 标定页向导：五步（选模式 / 输入 / 计算 / 校验 / 保存），三种模式各走一遍（界面/HMI 线）
+- **修改文件**: `src/09界面/标定页/{CalibWizardLogic.h,CalibWizardLogic.cpp,CalibWizard.h,CalibWizard.cpp}`（新增）、`src/01视觉内核/{Solution.h,Solution.cpp}`、`src/09界面/运行画面/{HalconView.h,HalconView.cpp,TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCalibWizardLogic.cpp（新增）}`、`docs/images/{m5-calib-wizard-mode.png,m5-calib-wizard-solve.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M5-T2（O-10），标定线 09-13 交付的 CalibTable / CalibSolver / 残差 / 质量报告在这里有了消费者。① `CalibWizardLogic`（纯函数）：三种模式一个输入结构、`solveWizard` 求解入口（标定板模式在这里读图、把错误说到"哪张图读不了 / 板描述文件不存在 / 至少几张"）、`calibSummaryLines` 摘要文案、`calibFileFor` 文件名约定（设计规格 §3.2：`<工位>.calib.json` 相对 recipes/）。② `CalibWizard`（五步对话框）：① 选模式——三张代码画的示意图各配一句话（基恩士式"标定是向导里的一步，不是要填内参的对话框"）；② 输入——比例：已知长度 + **在图上点两点**；九点：像素↔机械坐标表（像素可在图上点，缺省九行，投影模式勾选）；标定板：图集目录 + 板描述文件（缺省 caltab_100mm）+ 镜头型号/焦距/倍率/像元 + 参考姿态 + 原点偏移；③ 计算——报比例/残差/HALCON 重投影/质量结论与建议/没检出的图；④ 校验——留出法（标定板）与实物校验（在图上点一段已知长度看偏差）；⑤ 保存——写文件 → 组合根把路径写进方案（新增 `Solution::setStationCalibration`，置脏）并**重装工位**（StationRunner 构造时一次性加载标定，不是热更新对象）。③ 顶栏「标定」按钮（调机态）；`HalconView` 新增 `pixelClicked(row, col)`（与 viewClicked 同时机，换算与滚轮锚点同一套物理像素基准）。
+  **没做**："九点采点从图集读点 / 从通信读机械坐标"（前者要先定"图集里的点怎么找"，后者要 M4 通道，都另立）；线扫型号（标定线本阶段也没做）。
+  **验证**：`TestCalibWizardLogic` 4 条——比例（10 mm/100 px → 0.1）、合成九点仿射（0.02 mm/px 往返 < 1e-6）、HALCON 自带 4 张 calib_distorted 板图跑通（Plate、含畸变）、缺图/缺板/点数不够各报对应错误；这就是计划里"一次性驱动走通三种模式"。全量 **850 passed / 0 failed**（19801 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。**真机**走了比例模式全程：点两点 386.49 px → 计算 0.0258739 mm/px → 校验页 → 保存页文案在位（`m5-calib-wizard-*.png`），最后一步点了取消——不往用户的方案里写标定。
+- **关联功能**: M5 标定与物理单位 T2（标定页向导 O-10）
+
+
 ### 01:50 - U-06 调参辅助界面侧：设定页下方的幅值曲线（剖面 + 边候选 + 可拖阈值线）（界面/HMI 线）
 - **修改文件**: `src/09界面/节点设置/{ProfileMath.h,ProfileMath.cpp,ProfileChart.h,ProfileChart.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestProfileMath.cpp（新增）}`、`docs/images/{u06-profile-chart.png,u06-profile-drag.png}`（新增）
 - **修改类型**: 新增 / 修改

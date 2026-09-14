@@ -121,6 +121,14 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     return true;
 }
 
+bool Solution::setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    pDef->strCalibration = strCalibPath;
+    m_bDirty = true;   // 关窗自动存要带上它，否则下次开机标定又没了
+    return true;
+}
+
 bool Solution::setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr) {
     StationDef* pDef = station(strStation);
     if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }

@@ -7,6 +7,7 @@
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
+#include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -524,6 +525,24 @@ int main(int argc, char* argv[]) {
     QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&window] {
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
         dlg.exec();
+    });
+    // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
+    // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
+    QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {
+        const quartz::vision::StationDef* pDef = solution.station(strStation);
+        if (!pDef) return;
+        quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);
+        if (dlg.exec() != QDialog::Accepted) return;
+        QString strErr;
+        if (!solution.setStationCalibration(strStation, dlg.savedRelativePath(), &strErr)) {
+            QZ_LOGW("main", QStringLiteral("标定路径写不进方案：%1").arg(strErr));
+            return;
+        }
+        linkAsm.stop();
+        assembler.stopAll();
+        if (!assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)) {
+            QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
+        }
     });
 
     // 20260914 ZJH M1-T2（D4：方案编号制）：换型。RecipeManager 不认识 SolutionAssembler，停机/装配/启动

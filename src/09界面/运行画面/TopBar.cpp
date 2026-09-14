@@ -166,6 +166,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnUiEdit->setToolTip(QStringLiteral("界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局"));
     connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);
     pLayout->addWidget(m_pBtnUiEdit, 0, Qt::AlignVCenter);
+    // 20260915 ZJH M5-T2：「标定」——为当前工位开标定向导（比例 / 九点 / 标定板）。摆在「界面」与「模板设置」之间：
+    // 三者都是调机时"从看跳到改"的入口
+    m_pBtnCalib = new QPushButton(QStringLiteral("标定"), this);
+    m_pBtnCalib->setToolTip(QStringLiteral("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
+    connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);
+    pLayout->addWidget(m_pBtnCalib, 0, Qt::AlignVCenter);
 
     m_pBtnNodeSetup = new QPushButton(QStringLiteral("模板设置"), this);
     m_pBtnNodeSetup->setEnabled(false);
@@ -390,6 +396,7 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnEditFlow->setVisible(bVisible);
     m_pBtnNodeSetup->setVisible(bVisible);
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
+    m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
 }
 
 void TopBar::refreshAppModeStyle() {

@@ -54,6 +54,9 @@ public:
     // 与 setParam 同口径：工位/节点不存在就拒绝不新建；成功置脏。**不发 paramChanged 回调**——
     // extra 不是算子参数，工位线程的 applyParams 不需要也不该为它重装；消费方（M4 输出分配表）自己按方案读
     bool setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr);
+    // 20260915 ZJH M5-T2（标定向导）：写工位的标定文件路径（相对 recipes/ 的 <工位>.calib.json）并置脏。
+    // 标定不是热更新对象（StationRunner 构造时一次性加载），调用方保存后要重装工位才生效。工位不存在返回 false
+    bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
 

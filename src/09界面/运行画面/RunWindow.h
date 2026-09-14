@@ -146,6 +146,8 @@ signals:
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
     // 20260915 ZJH M3-T3：图集面板双击一行——拿这张图为这个工位开设置窗口（工具调整导航）。由组合根决定开哪个节点
     void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
+    // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
+    void calibRequested(const QString& strStation);
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数
