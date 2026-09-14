@@ -84,6 +84,11 @@ public:
     bool place(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr);
 
     void setVisible(const QString& strId, bool bVisible);
+    // 20260915 ZJH 真机实测修正：勾回一块隐藏面板时它原来的格子可能已被别人占了，原先的做法是拒绝并让用户"先拖到空处"——
+    // 可它还没上屏根本拖不了，于是这块面板永远勾不出来（SPC 图就这样丢了）。改成**找空位摆**：先试它自己原来的位置，
+    // 不行就按行优先扫整张网格找一块同尺寸的空地，还不行就逐级缩小尺寸（最小 1×1）。找到就置可见并挪过去，返回真；
+    // 整屏一格空地都没有才返回假（pWhyNot 说明）。pMoved 告诉调用方它有没有被挪离原位（好提示用户"去拖一下"）
+    bool showAnywhere(const QString& strId, QString* pWhyNot = nullptr, bool* pMoved = nullptr);
 
     // 20260914 ZJH 任意像素点 → 最近的格子。拖拽时每动一下都调它，于是"自由拖 + 吸附落点"这件事
     // 是纯算术，可以离开界面单测（编辑器那边只负责把鼠标位置递进来）

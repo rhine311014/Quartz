@@ -215,18 +215,21 @@ LayoutEditor::LayoutEditor(const ScreenLayout& current, QWidget* pParent) : QDia
         const bool bWant = (pItem->checkState() == Qt::Checked);
         if (bWant) {
             // 20260914 ZJH 勾回来之前先看它那块地方还空着没有——隐藏期间别人可能已经占过去了。
-            // 直接置可见会造出一份重叠的布局，而重叠正是本设计最要防的那件事
-            const PanelPlacement* p = layout.find(strId);
+            // 直接置可见会造出一份重叠的布局，而重叠正是本设计最要防的那件事。
+            // 20260915 ZJH 真机实测修正：原来的做法是拒绝并让用户"先拖到空处"——可它还没上屏根本拖不了，这块面板就
+            // 永远勾不出来。改成 showAnywhere：原位空着就原位，不然找空地（必要时缩小），整屏没空地才拒绝
             QString strWhy;
-            if (p && !layout.canPlace(strId, p->nCol, p->nRow, p->nColSpan, p->nRowSpan, &strWhy)) {
-                m_pHint->setText(QStringLiteral("「%1」原来的位置已被占用（%2），请先把它拖到空处")
-                                     .arg(panelTitle(strId), strWhy));
+            bool bMoved = false;
+            if (!layout.showAnywhere(strId, &strWhy, &bMoved)) {
+                m_pHint->setText(QStringLiteral("「%1」勾不出来：%2").arg(panelTitle(strId), strWhy));
                 const QSignalBlocker block(m_pList);
                 pItem->setCheckState(Qt::Unchecked);   // 勾不回来就把勾去掉，别让列表说谎
                 return;
             }
+            if (bMoved) m_pHint->setText(QStringLiteral("「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置").arg(panelTitle(strId)));
+        } else {
+            layout.setVisible(strId, false);
         }
-        layout.setVisible(strId, bWant);
         m_pCanvas->setLayout(layout);
     });
 

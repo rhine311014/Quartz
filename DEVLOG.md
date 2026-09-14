@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 00:35 - 真机点验报警面板暴露两处布局缺口：旧布局文件缺新面板、隐藏面板格子被占勾不回来（界面/HMI 线）
+- **修改文件**: `src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutEditor.cpp}`、`src/09界面/运行画面/AlarmPanel.cpp`、`src/tests/TestScreenLayout.cpp`、`docs/images/m3-alarm-panel.png`（新增）、`docs/images/m1-setup-nav-rail.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: ① **旧布局文件缺本版新增的面板**：布局是用户保存那一刻的面板清单，之后新增的报警/日志不在里面，编辑器的"显示哪些面板"清单按布局表列——新面板永远勾不到（真机第一次打开编辑器只有七项）。`ScreenLayout::fromJson` 补齐规则：出厂布局里有、文件里没有的面板按出厂位置补进来且**不上屏**，用户摆好的一个像素不动。② **隐藏面板的格子被占后勾不回来**：原做法拒绝并让用户"先拖到空处"，可它还没上屏根本拖不了——我自己就这样把用户的 SPC 图勾丢了一次。新增 `ScreenLayout::showAnywhere`：原位空着就原位，不然按行优先找同尺寸空地，再不然逐级缩小到 1×1，整屏没空地才拒绝；编辑器改用它并在挪了位时提示"已摆到空处——拖它调整"。③ 报警面板列宽：来源列按内容自适应把整张表撑出面板，确认键被挤出可视区——来源固定 150 px 省略号截断（悬停看全），内容列吃剩余。④ 测试里一处指向临时对象内部的悬空指针（`defaultLayout().find(...)`）改成先落具名变量，产品代码同款写法一并改掉。
+  **真机点验**：报警面板在生产态上屏、三条 SPC 违规入账、级别/来源/内容/确认键在位（`docs/images/m3-alarm-panel.png`）；报警新增时底栏一句提示；调机态左栏下半的工位/节点栏在位（`m1-setup-nav-rail.png`，补 M1-T1 那条修正的证据）。**确认键的点击未验成**（点下去那一刻恰好新插入一行，点到了行选中），台账的确认逻辑有用例钉着。用户的布局（SPC 上屏）已恢复原样。
+  全量 **815 passed / 0 failed**（19234 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。
+- **关联功能**: M1 界面编辑（布局）/ M3-T5 报警面板
+
+
 ### 00:45 - M3-T5 界面部分：报警中心 + 报警面板 + 日志面板（缺省不上屏的两块布局面板）（界面/HMI 线）
 - **修改文件**: `src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`（新增）、`src/09界面/运行画面/{LogFilter.h,LogFilter.cpp,LogPanel.h,LogPanel.cpp,AlarmPanel.h,AlarmPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAlarmCenter.cpp（新增）,TestLogFilter.cpp（新增）}`
 - **修改类型**: 新增 / 修改

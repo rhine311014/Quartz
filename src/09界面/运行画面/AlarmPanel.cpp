@@ -33,12 +33,19 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_pTable->setShowGrid(false);
+    // 20260915 ZJH 真机实测修正：来源列按内容自适应会把整张表撑出面板宽度——「SPC 工位1/形状匹配/分数」一类的来源
+    // 很长，右边的内容列被挤成"…"、确认键被挤出可视区。改成：来源固定 150 px 内省略号截断（悬停看全），内容列吃剩余，
+    // 确认键按内容。面板再窄也保证确认键在屏上
     m_pTable->horizontalHeader()->setSectionResizeMode(kColTime, QHeaderView::ResizeToContents);
     m_pTable->horizontalHeader()->setSectionResizeMode(kColLevel, QHeaderView::ResizeToContents);
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColSource, QHeaderView::ResizeToContents);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColSource, QHeaderView::Interactive);
+    m_pTable->horizontalHeader()->resizeSection(kColSource, 150);
     m_pTable->horizontalHeader()->setSectionResizeMode(kColText, QHeaderView::Stretch);
     m_pTable->horizontalHeader()->setSectionResizeMode(kColAck, QHeaderView::ResizeToContents);
+    m_pTable->horizontalHeader()->setStretchLastSection(false);
     m_pTable->horizontalHeader()->setHighlightSections(false);
+    m_pTable->setTextElideMode(Qt::ElideRight);
+    m_pTable->setWordWrap(false);
     pLayout->addWidget(m_pTable, 1);
 
     connect(m_pAckAll, &QPushButton::clicked, this, [this] { if (m_pCenter) m_pCenter->ackAll(); });
@@ -67,6 +74,7 @@ void AlarmPanel::rebuild() {
         auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(r.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")));
         auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? QStringLiteral("错误") : QStringLiteral("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);
+        pSource->setToolTip(r.strSource);   // 来源列固定宽，长名靠悬停看全
         auto* pText = new QTableWidgetItem(r.strText);
         pText->setToolTip(r.strText);
         for (QTableWidgetItem* p : {pTime, pLevel, pSource, pText}) p->setForeground(color);

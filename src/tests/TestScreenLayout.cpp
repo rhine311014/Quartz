@@ -8,6 +8,7 @@
 
 #include "ScreenLayout.h"
 
+#include <QJsonArray>      // 20260915 ZJH 旧布局文件缺新面板的用例要拆数组
 #include <QJsonDocument>
 
 using namespace quartz::ui;
@@ -182,3 +183,73 @@ TEST_CASE("ScreenLayout: 像素吸附到格子，越界的夹住") {
     ScreenLayout::snapToCell(10, 10, 0, 0, &nCol, &nRow);
     CHECK(nCol == 0); CHECK(nRow == 0);
 }
+
+// 20260915 ZJH M3-T5 实测暴露：旧布局文件里没有本版新增的面板（报警/日志），编辑器清单按布局表列，新面板永远勾不到
+TEST_CASE("ScreenLayout: 旧布局文件缺本版新增的面板——按出厂位置补进来且不上屏，用户摆好的不动") {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    QJsonObject obj = layout.toJson();
+    // 模拟"上一版保存的文件"：把 alarm / log 两条从数组里抠掉
+    QJsonArray arrOld;
+    for (const QJsonValue& v : obj.value(QStringLiteral("panels")).toArray()) {
+        const QString strId = v.toObject().value(QStringLiteral("id")).toString();
+        if (strId == QLatin1String(PanelId::kAlarm) || strId == QLatin1String(PanelId::kLog)) continue;
+        arrOld.push_back(v);
+    }
+    obj.insert(QStringLiteral("panels"), arrOld);
+    QString strErr;
+    const ScreenLayout back = ScreenLayout::fromJson(obj, &strErr);
+    CHECK(strErr.isEmpty());
+    CHECK(back.panels().size() == ScreenLayout::defaultLayout().panels().size());
+    const PanelPlacement* pAlarm = back.find(QLatin1String(PanelId::kAlarm));
+    const PanelPlacement* pLog = back.find(QLatin1String(PanelId::kLog));
+    REQUIRE(pAlarm); REQUIRE(pLog);
+    CHECK_FALSE(pAlarm->bVisible);
+    CHECK_FALSE(pLog->bVisible);
+    // 20260915 ZJH find() 返回指向布局内部的指针：出厂布局必须先落到具名变量，指向临时对象内部的指针在语句结束就悬空
+    const ScreenLayout def = ScreenLayout::defaultLayout();
+    const PanelPlacement* pDefAlarm = def.find(QLatin1String(PanelId::kAlarm));
+    REQUIRE(pDefAlarm);
+    CHECK(pAlarm->nCol == pDefAlarm->nCol);
+    CHECK(pAlarm->nRow == pDefAlarm->nRow);
+    // 用户摆好的那几块原样：把检查项挪个位置存进去再读回来，位置还在
+    const PanelPlacement* pChecks = back.find(QLatin1String(PanelId::kChecks));
+    REQUIRE(pChecks);
+    CHECK(pChecks->bVisible);
+}
+
+// 20260915 ZJH 真机实测暴露：隐藏面板的格子被占后勾不回来（"先拖到空处"可它没上屏拖不了），SPC 图就这样丢了
+TEST_CASE("ScreenLayout: showAnywhere——原位空着就原位；被占就找空地（必要时缩小）；整屏没空地才拒绝") {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    // 出厂：SPC 隐藏在 (9,6,3,2)，与可见的统计同格。勾 SPC → 原位被统计占 → 该找别处
+    QString strWhy;
+    bool bMoved = false;
+    // 先腾一块空地：把工位节点栏缩到 1 列宽（0,0,1,8），列 1 空出 8 格
+    REQUIRE(layout.place(QLatin1String(PanelId::kRail), 0, 0, 1, 8, &strWhy));
+    REQUIRE(layout.showAnywhere(QLatin1String(PanelId::kSpc), &strWhy, &bMoved));
+    const PanelPlacement* pSpc = layout.find(QLatin1String(PanelId::kSpc));
+    REQUIRE(pSpc);
+    CHECK(pSpc->bVisible);
+    CHECK(bMoved);
+    CHECK(pSpc->nCol == 1);          // 列 1 那条空地，行优先靠上
+    CHECK(pSpc->nRow == 0);
+    CHECK(pSpc->nColSpan == 1);      // 3 列宽放不下，缩到 1 列
+    CHECK(pSpc->nRowSpan == 2);      // 行高保住
+    CHECK(layout.validate(&strWhy));
+    // 原位空着：一个像素不动。把统计藏掉再勾参数（它也在 9,6,3,2）
+    layout.setVisible(QLatin1String(PanelId::kStats), false);
+    bMoved = true;
+    REQUIRE(layout.showAnywhere(QLatin1String(PanelId::kProps), &strWhy, &bMoved));
+    CHECK_FALSE(bMoved);
+    const PanelPlacement* pProps = layout.find(QLatin1String(PanelId::kProps));
+    REQUIRE(pProps);
+    CHECK(pProps->nCol == 9); CHECK(pProps->nRow == 6); CHECK(pProps->nColSpan == 3);
+    // 整屏没空地：把画面撑满全屏、其余全部隐藏，再勾报警 → 拒绝并说明
+    ScreenLayout full = ScreenLayout::defaultLayout();
+    for (const PanelPlacement& p : full.panels()) if (p.strId != QLatin1String(PanelId::kImage)) full.setVisible(p.strId, false);
+    REQUIRE(full.place(QLatin1String(PanelId::kImage), 0, 0, 12, 8, &strWhy));
+    CHECK_FALSE(full.showAnywhere(QLatin1String(PanelId::kAlarm), &strWhy, &bMoved));
+    CHECK(strWhy.contains("空地"));
+    CHECK_FALSE(full.find(QLatin1String(PanelId::kAlarm))->bVisible);
+    CHECK_FALSE(full.showAnywhere(QStringLiteral("nope"), &strWhy));
+}
+

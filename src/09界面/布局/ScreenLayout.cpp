@@ -190,6 +190,16 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
         if (p.strId.isEmpty()) continue;   // 没有 id 的条目无从对应任何部件，跳过
         layout.m_vecPanels.push_back(p);
     }
+    // 20260915 ZJH M3-T5 实测暴露：布局文件是用户保存那一刻的面板清单，本版之后新增的面板（报警/日志）不在里面，
+    // 编辑器的"显示哪些面板"清单按布局表列，于是新面板永远列不出来、勾不到。补齐规则：出厂布局里有、这份文件里没有的
+    // 面板，按出厂位置**补进来且不上屏**——用户摆好的那几块一个像素不动，新面板等他自己去勾
+    const ScreenLayout def = defaultLayout();   // 先落到具名变量，别对着临时对象的成员遍历
+    for (const PanelPlacement& d : def.m_vecPanels) {
+        if (layout.find(d.strId)) continue;
+        PanelPlacement added = d;
+        added.bVisible = false;
+        layout.m_vecPanels.push_back(added);
+    }
     QString strErr;
     if (!layout.validate(&strErr)) {
         // 20260914 ZJH **坏布局不许上屏**：整份拒绝、回落出厂布局，而不是"能读几条算几条"。
@@ -199,6 +209,38 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
         return defaultLayout();
     }
     return layout;
+}
+
+bool ScreenLayout::showAnywhere(const QString& strId, QString* pWhyNot, bool* pMoved) {
+    PanelPlacement* pPanel = find(strId);
+    if (!pPanel) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+        return false;
+    }
+    if (pMoved) *pMoved = false;
+    // ① 自己原来的位置还空着：最好的结果，一个像素不动
+    if (canPlace(strId, pPanel->nCol, pPanel->nRow, pPanel->nColSpan, pPanel->nRowSpan)) {
+        pPanel->bVisible = true;
+        return true;
+    }
+    // ② 同尺寸找空地；③ 逐级缩小（先缩长边）直到 1×1。行优先扫描：靠上靠左的空地先用，与人眼找空位的顺序一致
+    int nColSpan = pPanel->nColSpan, nRowSpan = pPanel->nRowSpan;
+    while (nColSpan >= 1 && nRowSpan >= 1) {
+        for (int nRow = 0; nRow + nRowSpan <= kLayoutRows; ++nRow) {
+            for (int nCol = 0; nCol + nColSpan <= kLayoutCols; ++nCol) {
+                if (!canPlace(strId, nCol, nRow, nColSpan, nRowSpan)) continue;
+                pPanel->nCol = nCol; pPanel->nRow = nRow; pPanel->nColSpan = nColSpan; pPanel->nRowSpan = nRowSpan;
+                pPanel->bVisible = true;
+                if (pMoved) *pMoved = true;
+                return true;
+            }
+        }
+        if (nColSpan >= nRowSpan && nColSpan > 1) --nColSpan;
+        else if (nRowSpan > 1) --nRowSpan;
+        else break;
+    }
+    if (pWhyNot) *pWhyNot = QStringLiteral("屏幕上一格空地都没有了，先把别的面板缩小或隐藏");
+    return false;
 }
 
 bool ScreenLayout::validate(QString* pErr) const {
