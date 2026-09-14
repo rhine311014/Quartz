@@ -65,19 +65,18 @@ GUI 日志里有 45 条 `[WARN]`，全部是 `SimCamera` 跳过尺寸不符的 H
 
 ## 3. 未完成的工作（重要！）
 
-- [ ] **`main` 的收尾已经**不再是快进**——本分支与 `origin/main` 已经分叉（2026-09-14 10:50 复核）。
-      分支已推到 origin：`worktree-m6c-defect-stain-compare`（`9275930`），合并后的树当时四道闸门全绿
-      （全量重建 0 warning、**601 passed / 0 failed**、无头 `pass=20 result=ok`、GUI `ExitCode=0`）。
-      **但那次合并并的是本地 `main`（`0db7c11`），而 `origin/main` 此后被别的线推到了 `ae23fea`。**
-      现状：本分支**领先 21 个、落后 52 个**提交，`git merge-base --is-ancestor origin/main HEAD` 为假。
-      所以先前写在这里的 `git merge --ff-only ...` **会失败**，别照抄。
-      正确的收尾是：在本工作树里 `git merge origin/main` → 重跑四道闸门 → 再推分支 → 然后才谈并回 main。
-      **这 52 个提交里有 HC6/HC7 的主从整套**（`RemoteExecutor.cpp`、`SlaveAgent.cpp` 等新文件），
-      与本轮改的算子文件不重叠，冲突面应当很小，但闸门必须重跑——尤其是插件加载数与全量用例数会变。
-      **教训**：在落后 52 个提交的工作树里跑全仓 grep，然后把结论当成「整个仓库的事实」报出去，
-      会得出真实存在的东西「不存在」。2026-09-14 跟架构线协调时就这么错了一次
-      （断言 `PushFlowMsg` 零覆盖，实际它在 `RemoteExecutor`/`SlaveAgent` 与两个用例里都有）。
-      **跨线回答事实性问题之前，先 `git fetch` 并确认自己这棵树有多旧。**
+- [x] **`origin/main` 已并进本分支并复验**（2026-09-14 13:2x，合并提交 `d9aba1d`，仅 `DEVLOG.md` 冲突，
+      按时间归并、逐条核对 323 + 338 → 350 条零丢失零重复）。合并后四道闸门：`--clean-first` 全量重建
+      0 warning、全量 **732 passed / 0 failed**、无头 `pass=20 result=ok`、GUI `ExitCode=0` / `[ERROR]` 0 / 27 插件。
+- [x] **参数钳位落日志已做**（`f9a9f9f`）：`ToolHelpers.h` 加 `validateParams` 统一入口，24 处 `fromSet`
+      各改一行，`TestParamCorrectionLog.cpp` 三组 539 断言（含遍历全部算子 specs 的哨兵纪律扫查）。
+      闸门：全量 **735 passed / 0 failed**（19619 断言），零警告，无头与 GUI 同上，且装载缺省方案时钳位 WARN 为 0 行。
+      架构线（quartz-2b）已获通知——它主从参数指纹那条设计依赖这一项。
+- [x] **分支已推到 origin**：`worktree-m6c-defect-stain-compare` @ `f9a9f9f`。
+- [ ] **并回 `main` 仍需在主检出里做**：现在本地 `main`（`0db7c11`）与 `origin/main`（`a914415`）都是本分支的
+      祖先，`git merge --ff-only worktree-m6c-defect-stain-compare` **又是纯快进了**——前提是 origin/main
+      没有再前进；动手前先 `git fetch` 核一眼。上次被 git 拒是因为主检出里有别的会话未提交的改动
+      （`updateInstead` 安全拒绝，没造成损坏），仍**不要**用 `update-ref` 硬改 ref。
 - [ ] **未推送到 origin**。
 - [ ] **现场需要做的第一件事与算法无关**：**把曝光降下来**（让 P99 落到 200–230，别碰 252）。
       那 99 张图的问题在曝光那一刻就产生了，任何后处理都救不回削掉的信息。相机参数不归算法线，
