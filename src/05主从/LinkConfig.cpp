@@ -1,5 +1,7 @@
 #include "LinkConfig.h"
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QSet>
 
 namespace quartz::link {
@@ -213,6 +215,34 @@ QString slaveNameOf(const QString& strExecutor) {
     // 20260914 ZJH 冒号后面什么都没有时返回空，由调用方按「非法执行器」处理。
     // 返回一个空名字去查从机表会查不到，报出来的话是「本机没有从机 ""」——看不懂
     return strExecutor.mid(s_strPrefix.size()).trimmed();
+}
+
+bool isMasterOnlyTool(const QString& strToolType) {
+    // 20260914 ZJH 三个通信类算子。写死一张表而不是按「名字里带 Plc」猜——
+    // 猜法会在将来某个叫 `PlcSimulator` 的算子上误伤，而误伤的表现是「方案推不动」，
+    // 没人会想到是名字匹配干的
+    static const QStringList s_lst = {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
+                                      QStringLiteral("SendResult")};
+    return s_lst.contains(strToolType);
+}
+
+bool flowAllowedOnSlave(const QString& strStation, const QByteArray& flowJson, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return fail(QStringLiteral("工位 %1 的流程 JSON 解不开：%2").arg(strStation, err.errorString()));
+    const QJsonArray arr = doc.object().value(QStringLiteral("nodes")).toArray();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject node = v.toObject();
+        const QString strType = node.value(QStringLiteral("type")).toString();
+        if (!isMasterOnlyTool(strType)) continue;
+        // 20260914 ZJH 报文里工位、节点、算子类型三样都要有：现场拿着这句话能直接去方案里找到那一行
+        return fail(QStringLiteral("工位 %1 的节点「%2」用了算子 %3，而它只许主机用"
+                                   "（架构文档 §8.2：PLC 是主机全线唯一出口，从机不碰 PLC）")
+                        .arg(strStation, node.value(QStringLiteral("name")).toString(), strType));
+    }
+    return true;
 }
 
 bool isLocalExecutor(const QString& strExecutor) {

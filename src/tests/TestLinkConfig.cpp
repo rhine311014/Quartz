@@ -230,3 +230,36 @@ TEST_CASE("链路配置 ⑩: 件号源写错要报错并点名，counter 明确�
     CHECK(back.partSource.nAddress == c.partSource.nAddress);
     CHECK(back.partSource.nWords == c.partSource.nWords);
 }
+
+// 20260914 ZJH HC10 追加：从机不许跑 PLC 类算子（架构文档 §8.2，用户 2026-09-14 裁定「拦」）。
+
+TEST_CASE("链路配置 ⑪: 只许主机用的算子，推方案时要拦并点名") {
+    // 20260914 ZJH §8.2 的理由不是洁癖：一条线上有两个地方能写 PLC，写进去的顺序就不再由
+    // 任何人控制，而 PLC 那边看到的是两个互相矛盾的信号。
+    // 「指望没人这么配」在产线上从来不成立，所以真的拦
+    CHECK(isMasterOnlyTool(QStringLiteral("PlcRead")));
+    CHECK(isMasterOnlyTool(QStringLiteral("PlcWrite")));
+    CHECK(isMasterOnlyTool(QStringLiteral("SendResult")));
+    CHECK_FALSE(isMasterOnlyTool(QStringLiteral("Caliper")));
+    // 20260914 ZJH 写死一张表而不是按「名字里带 Plc」猜：猜法会在将来某个叫
+    // PlcSimulator 的算子上误伤，而误伤的表现是「方案推不动」，没人会想到是名字匹配干的
+    CHECK_FALSE(isMasterOnlyTool(QStringLiteral("PlcSimulator")));
+
+    QString strErr;
+    const QByteArray ok = QByteArrayLiteral(
+        R"({"nodes":[{"name":"模板","type":"Template"},{"name":"卡尺","type":"Caliper"}],"edges":[]})");
+    CHECK(flowAllowedOnSlave(QStringLiteral("工位甲"), ok, &strErr));
+
+    const QByteArray bad = QByteArrayLiteral(
+        R"({"nodes":[{"name":"模板","type":"Template"},{"name":"写PLC","type":"PlcWrite"}],"edges":[]})");
+    CHECK_FALSE(flowAllowedOnSlave(QStringLiteral("工位甲"), bad, &strErr));
+    // 20260914 ZJH 报文里工位、节点、算子类型三样都要有——现场拿着这句话能直接去方案里
+    // 找到那一行。少一样就得再翻一次
+    CHECK(strErr.contains(QStringLiteral("工位甲")));
+    CHECK(strErr.contains(QStringLiteral("写PLC")));
+    CHECK(strErr.contains(QStringLiteral("PlcWrite")));
+
+    // 解不开的 JSON 也算不通过：与其放一段看不懂的东西过去，不如当场说清
+    CHECK_FALSE(flowAllowedOnSlave(QStringLiteral("工位甲"), QByteArrayLiteral("{不是 JSON"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位甲")));
+}

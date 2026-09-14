@@ -242,6 +242,14 @@ TEST_CASE("执行器 ⑥: 远程四个动作编成正确的消息，从机那头
     QString strErr;
 
     REQUIRE(ex.pushFlow(QByteArrayLiteral("{\"nodes\":[],\"edges\":[]}"), 9, &strErr));
+    // 20260914 ZJH HC10：从机不许跑 PLC 类算子（架构文档 §8.2，用户 2026-09-14 裁定「拦」）。
+    // **拦在推之前**——方案根本不离开主机。拦在从机侧的话方案已经过了网，
+    // 主机只收到一条「拒了」，要再翻一次日志才知道拒在哪
+    const int nBeforeBad = static_cast<int>(link.wire.toB.size());
+    CHECK_FALSE(ex.pushFlow(
+        QByteArrayLiteral("{\"nodes\":[{\"name\":\"写PLC\",\"type\":\"PlcWrite\"}],\"edges\":[]}"), 10, &strErr));
+    CHECK(strErr.contains(QStringLiteral("写PLC")));
+    CHECK(link.wire.toB.size() == nBeforeBad);   // 一个字节都没发出去
     REQUIRE_MESSAGE(ex.setParam(QStringLiteral("卡尺"), QStringLiteral("阈值"), 12.5, &strErr), strErr.toStdString());
     REQUIRE(ex.trigger(31, 777'000, &strErr));
     link.flush();

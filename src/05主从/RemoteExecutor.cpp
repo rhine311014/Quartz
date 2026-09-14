@@ -1,4 +1,5 @@
 #include "RemoteExecutor.h"
+#include "LinkConfig.h"   // 20260914 ZJH HC10：flowAllowedOnSlave（只许主机用的算子）
 #include "Logger.h"
 
 namespace quartz::link {
@@ -7,6 +8,12 @@ RemoteExecutor::RemoteExecutor(const QString& strStation, ILinkSender& sender)
     : m_strStation(strStation), m_pSender(&sender) {}
 
 bool RemoteExecutor::pushFlow(const QByteArray& flowJson, quint32 nFlowVersion, QString* pErr) {
+    // 20260914 ZJH HC10（用户 2026-09-14 裁定「拦，并报明是哪个工位哪个节点」）：
+    // 从机不许跑 PLC 类算子（架构文档 §8.2：PLC 是主机全线唯一出口）。
+    // **拦在这里**而不是拦在从机侧：拦在这里，方案根本不会离开主机，现场看到的是
+    // 「推方案失败 + 一句说清是哪一行」；拦在从机侧的话方案已经过了网，
+    // 而主机那边只会收到一条 Ack 说「拒了」——要再翻一次日志才知道拒在哪
+    if (!flowAllowedOnSlave(m_strStation, flowJson, pErr)) return false;
     PushFlowMsg m;
     m.strStation = m_strStation;
     m.flowJson = flowJson;        // 原样转发不解释
