@@ -129,7 +129,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pSetupHint->setWordWrap(true);
     m_pSetupHint->setTextFormat(Qt::PlainText);
     m_pSetupHint->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    pSetupLayout->addWidget(m_pSetupHint, 1);
+    pSetupLayout->addWidget(m_pSetupHint, 0);
+    // 20260915 ZJH M3-T3：第 ② 步「取图」的面板——图集 / 模拟运行 / 工具调整导航。其余步仍是占位文字（M2 之后再接）
+    m_pImageSet = new ImageSetPanel(m_pSetupPanels);
+    m_pImageSet->hide();
+    pSetupLayout->addWidget(m_pImageSet, 1);
+    connect(m_pImageSet, &ImageSetPanel::openRequested, this, &RunWindow::imageSetOpenRequested);
 
     // 20260914 ZJH M1-T1（D1）：左栏两态——Run 给工位节点链（只读），Setup 给五步导航
     m_pNav = new SetupNavigator(this);
@@ -578,8 +583,21 @@ void RunWindow::refreshSetupPanel() {
     // 20260914 ZJH 五步各自的面板内容是 M1-T3…T6 的事。本切片把线接通、摆一句诚实的占位文字：
     // 留一片空白会让人以为界面坏了
     const SetupStep step = m_pNav->currentStep();
-    m_pSetupHint->setText(QStringLiteral("%1\n\n%2\n\n（这一步的面板在后续切片中接入）")
-                              .arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
+    // 20260915 ZJH M3-T3：第 ② 步露出图集面板，占位那句话只留给还没接面板的步
+    const bool bImageStep = (step == SetupStep::Image);
+    m_pImageSet->setVisible(bImageStep);
+    m_pSetupHint->setText(bImageStep
+                              ? QStringLiteral("%1\n\n%2").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts()))
+                              : QStringLiteral("%1\n\n%2\n\n（这一步的面板在后续切片中接入）").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
+}
+
+void RunWindow::setImageSetSupport(BatchRunner* pRunner) {
+    m_pImageSet->setSupport(pRunner,
+                            [this] {
+                                const vision::StationDef* pDef = m_solution.station(currentStation());
+                                return pDef ? pDef->flow : vision::Flow();
+                            },
+                            [this] { return currentStation(); });
 }
 
 void RunWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning) {

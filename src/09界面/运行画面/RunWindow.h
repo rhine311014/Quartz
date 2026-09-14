@@ -23,6 +23,7 @@
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
+#include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
@@ -96,6 +97,9 @@ public:
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
+    // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
+    // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
+    void setImageSetSupport(BatchRunner* pRunner);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -140,6 +144,8 @@ signals:
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
+    // 20260915 ZJH M3-T3：图集面板双击一行——拿这张图为这个工位开设置窗口（工具调整导航）。由组合根决定开哪个节点
+    void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数
@@ -324,6 +330,7 @@ private:
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
+    ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
 };
 
 }

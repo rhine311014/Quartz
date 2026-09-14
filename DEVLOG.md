@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 01:30 - M3-T3 图集 / 模拟运行 / 工具调整导航（调机态第 ② 步的面板）（界面/HMI 线）
+- **修改文件**: `src/07适配层/{ImageSet.h,ImageSet.cpp,BatchRunner.h,BatchRunner.cpp}`（新增）、`src/09界面/图集/{ImageSetPanel.h,ImageSetPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSet.cpp（新增）,TestBatchRunner.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 学基恩士 K9。① `ImageSet`（纯函数）：图集 = 一个目录（本层 + 一层子目录）的 png/bmp/jpg/tif；原判定三来源按优先级 index.json > 子目录 OK/NG > 文件名前缀 OK_/NG_，都没有就"不知道"。计划把它放 01视觉内核，本线先落适配层（它只认目录与 JSON）；存图（M3-T1）落地后 index.json 的写方在那边。② `BatchRunner`：对图集逐张跑当前方案——读文件 → 包成 `abi::Frame`（HImage 自有内存，不钉池块）→ `LocalFlowRunner` 工作线程跑一轮 → 下一张，一次只在途一张；`start()` 异步（进度/单张/完成三信号）、`runSync()` 给测试；读不了的图记失败往下走（用 singleShot(0) 续跑，几百张坏图不递归几百层）；`batchSummaryOf` 算 OK/NG/失败/带原判定/**误判**数。③ `ImageSetPanel`：调机态第 ② 步「取图」露出的面板（其余步仍是占位）：选目录 → 「模拟运行」→ 对比表（文件/原判定/现判定/耗时/变化：一致 / 误判 OK→NG…）+ 一句汇总"改一个参数再跑一遍，看误判数变不变"；运行中按钮变「停止」。**双击一行 = 工具调整导航**：组合根拿那张图为当前节点开设置窗口（没选节点就取该工位第一个不是图像源的节点）。
+  **没做**：判定页「按图集」统计生成上下限（M3-T3 的第四项，等 JudgePage 接图集统计再做）；`ImageSource` 加来源 `imageSet`（算子，算法线）。
+  **验证**：`TestImageSet` 2 条 + `TestBatchRunner` 2 条（同步批跑两张好图 + 一张坏文件、汇总误判；异步三信号在事件循环里到齐、忙时拒绝）。全量 **823 passed / 0 failed**（19361 断言）；0 警告；无头 `pass=20 result=ok`。真机点验在下一条记录。
+- **关联功能**: M3 数据闭环 T3（图集 / 模拟运行 / 工具调整导航 O-05）
+
+
 ### 01:05 - M3-T4 历史与 NG 墙（内存版）：历史台账、缩略图、历史面板；表格列宽 O(n²) 卡死修复（界面/HMI 线）
 - **修改文件**: `src/07适配层/{Thumbnail.h,Thumbnail.cpp,HistoryStore.h,HistoryStore.cpp}`（新增）、`src/09界面/运行画面/{NodeErrors.h,HistoryPanel.h,HistoryPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,AlarmPanel.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestThumbnail.cpp（新增）,TestHistoryStore.cpp（新增）}`、`docs/images/m3-history-panel.png`（新增）、`docs/验收记录-M1.md`
 - **修改类型**: 新增 / 修改
