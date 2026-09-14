@@ -1,6 +1,8 @@
 #include "CalibCodedBoard.h"
 #include "CalibTable.h"
 #include <QHash>
+#include <QSet>
+#include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
 
@@ -18,21 +20,52 @@ constexpr Hlong kMaxCodes = 100;
 // 20260913 ZJH 棋盘格角点在板坐标里的落点周期。相邻两格的公共角点每 1 格出现一次，
 // 所以投回板坐标后应当落在整数格点上（差一个固定的半格偏置，由 ③ 自己量出来）
 constexpr double kGridPeriodCell = 1.0;
+// 20260913 ZJH 格距自检的两个门槛，**都是在四张真图上量出来的，不是拍的**：
+//   · 加密一倍的收成比 = 半格格点数 / 整格格点数。填对时实测 1.21 / 1.24 / 1.34，
+//     填大一倍时 2.62 / 3.50 / 3.70。取 2.0，两边各留 1.5 倍余量；
+//   · 放粗一倍的收成比 = 双格格点数 / 整格格点数。填对时实测 0.23 / 0.26 / 0.29，
+//     填小一倍时 0.74。取 0.5，同样两边有余量。
+// 正方点阵加密一倍格点数应当变 4 倍、放粗一倍应当变 1/4，实测离这两个理想值有距离，
+// 是因为视场边缘的点收不全、码内部的点又会混进来一些——所以门槛按实测取，不按理论取
+constexpr double kHalfPeriodGain   = 2.0;
+constexpr double kDoublePeriodKeep = 0.5;
 constexpr double kPi = 3.14159265358979323846;
 
 struct Vec2 { double x = 0.0, y = 0.0; };
 
-// 20260913 ZJH 解析 "80,10" → 格坐标。解析失败返回 false——**不猜**：
-// 码文本对不上约定时，多半是拿错了板，硬猜会得到一套看着能用的错标定
-bool parseCodeText(const QString& strText, const QString& strSep, int* pX, int* pY) {
-    const QStringList lst = strText.split(strSep);
-    if (lst.size() != 2) return false;
-    bool bOkX = false, bOkY = false;
-    const double dX = lst[0].trimmed().toDouble(&bOkX);
-    const double dY = lst[1].trimmed().toDouble(&bOkY);
-    if (!bOkX || !bOkY) return false;
-    *pX = static_cast<int>(std::lround(dX));
-    *pY = static_cast<int>(std::lround(dY));
+// 20260913 ZJH 解析码文本 → 板坐标。两种格式都要认（实测两块板各用一种）：
+//   简式 `"80,10"`                 —— 只有一对数，单位是**格**
+//   全式 `"75,95 V1 P2 MM"`        —— `X,Y` 之后跟 `V<版本>`、`P<符号跨几格>`、`<单位>`；
+//                                     有单位字段时那对数**本身就是物理量**，不再乘格距
+// 解析失败返回 false——**不猜**：码文本对不上约定时多半是拿错了板，
+// 硬猜会得到一套看着能用的错标定，那是最难查的一种错
+bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode* pOut) {
+    const QStringList lstComma = strText.trimmed().split(strSep);
+    if (lstComma.size() != 2) return false;
+    bool bOkX = false;
+    const double dX = lstComma[0].trimmed().toDouble(&bOkX);
+    if (!bOkX) return false;
+    // 逗号之后可能还跟着 " V1 P2 MM"，按空白切开，第一段是 Y，其余是附加字段
+    const QStringList lstTail = lstComma[1].trimmed().split(QRegularExpression(QStringLiteral(R"re(\s+)re")),
+                                                            Qt::SkipEmptyParts);
+    if (lstTail.isEmpty()) return false;
+    bool bOkY = false;
+    const double dY = lstTail[0].toDouble(&bOkY);
+    if (!bOkY) return false;
+    pOut->nCellX = static_cast<int>(std::lround(dX));
+    pOut->nCellY = static_cast<int>(std::lround(dY));
+    // 附加字段里找单位：不是 V…/P… 开头、且不是纯数字的那一段就是单位（实测是 "MM"）
+    for (int i = 1; i < lstTail.size(); ++i) {
+        const QString t = lstTail[i];
+        if (t.startsWith(QLatin1Char('V'), Qt::CaseInsensitive)
+            || t.startsWith(QLatin1Char('P'), Qt::CaseInsensitive)) continue;
+        bool bNum = false;
+        t.toDouble(&bNum);
+        if (bNum) continue;
+        pOut->strUnit = t.toUpper();
+        pOut->bUnitFromCode = true;
+        break;
+    }
     return true;
 }
 
@@ -111,6 +144,27 @@ bool fitFromTwoCodes(const QVector<Vec2>& vecCell, const QVector<Vec2>& vecPx, B
     }
 }
 
+// 20260913 ZJH 按给定周期把原始角点吸到格点上，返回**去重后**的格点数。
+// 只做计数，不产出角点——它是给「格距填错自检」用的对照量：同一批原始角点，
+// 网格加密一倍之后能多站住多少个格点。去重是必须的，points_sojka 成簇出点，
+// 不去重的话一个格点会被记好几次，两个周期下的数就没法比
+int snapCount(const BoardMap& mapInv, const HalconCpp::HTuple& htRow, const HalconCpp::HTuple& htCol,
+              double dPeriod, double dTolerance) {
+    QSet<qint64> setCell;
+    for (Hlong i = 0; i < htRow.Length(); ++i) {
+        double dBx = 0.0, dBy = 0.0;
+        if (!mapInv.toPixel(htRow[i].D(), htCol[i].D(), &dBx, &dBy)) continue;
+        const double dGx = dBx / dPeriod, dGy = dBy / dPeriod;
+        const double dNx = std::round(dGx), dNy = std::round(dGy);
+        if (std::hypot(dGx - dNx, dGy - dNy) * dPeriod > dTolerance) continue;
+        // 格点编号做键。加密一倍时编号也翻倍，两套编号互不冲突，正是想要的
+        const qint64 nKey = (static_cast<qint64>(std::llround(dNx)) << 32)
+                            ^ static_cast<quint32>(static_cast<qint32>(std::llround(dNy)));
+        setCell.insert(nKey);
+    }
+    return setCell.size();
+}
+
 }   // namespace
 
 CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const CalibCodedBoardSpec& spec) {
@@ -122,33 +176,51 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
 
     try {
         // ---------------- ① 码 → 身份 ----------------
-        HDataCode2D hoModel;
-        HTuple htCreateName, htCreateVal;
-        htCreateName.Append(HTuple("default_parameters"));
-        htCreateVal.Append(HTuple("maximum_recognition"));
-        hoModel.CreateDataCode2dModel(HString("Data Matrix ECC 200"), htCreateName, htCreateVal);
-        // 20260913 ZJH 见 kMaxCodes 的注释：不给这个参数只会回来一个码
-        HTuple htFindName, htFindVal;
-        htFindName.Append(HTuple("stop_after_result_num"));
-        htFindVal.Append(HTuple(kMaxCodes));
-        HTuple htHandles, htStrings;
-        const HXLDCont hoSymbols = hoModel.FindDataCode2d(hoImage, htFindName, htFindVal, &htHandles, &htStrings);
-
+        // 20260913 ZJH 按模块尺寸窗口逐档试，解出 ≥2 个码就停。**不能开一个大范围**：
+        // 实测 2–100 在 3648×5472 的真图上一个码都解不出（搜索空间炸了），15–60 立刻解出 13 个
         QVector<Vec2> vecCodeCell, vecCodePx;
-        for (Hlong i = 0; i < htStrings.Length(); ++i) {
-            CalibBoardCode code;
-            code.strText = QString::fromUtf8(htStrings[i].S().Text());
-            if (!parseCodeText(code.strText, spec.strCodeSeparator, &code.nCellX, &code.nCellY)) continue;
-            HTuple htR, htC;
-            hoSymbols.SelectObj(i + 1).GetContourXld(&htR, &htC);
-            if (htR.Length() < 1) continue;
-            double dR = 0.0, dC = 0.0;
-            for (Hlong k = 0; k < htR.Length(); ++k) { dR += htR[k].D(); dC += htC[k].D(); }
-            code.dRow = dR / htR.Length();
-            code.dCol = dC / htR.Length();
-            out.vecCodes.push_back(code);
-            vecCodeCell.push_back(Vec2{static_cast<double>(code.nCellX), static_cast<double>(code.nCellY)});
-            vecCodePx.push_back(Vec2{code.dRow, code.dCol});
+        for (int nWin = 0; nWin < spec.vecModuleWindows.size(); ++nWin) {
+            const QPair<int, int>& win = spec.vecModuleWindows[nWin];
+            out.vecCodes.clear();
+            vecCodeCell.clear();
+            vecCodePx.clear();
+            HDataCode2D hoModel;
+            HTuple htCreateName, htCreateVal;
+            htCreateName.Append(HTuple("default_parameters"));
+            htCreateVal.Append(HTuple("maximum_recognition"));
+            htCreateName.Append(HTuple("module_size_min"));
+            htCreateVal.Append(HTuple(static_cast<Hlong>(win.first)));
+            htCreateName.Append(HTuple("module_size_max"));
+            htCreateVal.Append(HTuple(static_cast<Hlong>(win.second)));
+            hoModel.CreateDataCode2dModel(HString("Data Matrix ECC 200"), htCreateName, htCreateVal);
+            // 20260913 ZJH 见 kMaxCodes 的注释：不给这个参数只会回来一个码
+            HTuple htFindName, htFindVal;
+            htFindName.Append(HTuple("stop_after_result_num"));
+            htFindVal.Append(HTuple(kMaxCodes));
+            HTuple htHandles, htStrings;
+            HXLDCont hoSymbols;
+            try {
+                hoSymbols = hoModel.FindDataCode2d(hoImage, htFindName, htFindVal, &htHandles, &htStrings);
+            } catch (HException&) { continue; }
+            for (Hlong i = 0; i < htStrings.Length(); ++i) {
+                CalibBoardCode code;
+                code.strText = QString::fromUtf8(htStrings[i].S().Text());
+                if (!parseCodeText(code.strText, spec.strCodeSeparator, &code)) continue;
+                HTuple htR, htC;
+                hoSymbols.SelectObj(i + 1).GetContourXld(&htR, &htC);
+                if (htR.Length() < 1) continue;
+                double dR = 0.0, dC = 0.0;
+                for (Hlong k = 0; k < htR.Length(); ++k) { dR += htR[k].D(); dC += htC[k].D(); }
+                code.dRow = dR / htR.Length();
+                code.dCol = dC / htR.Length();
+                out.vecCodes.push_back(code);
+                // 20260913 ZJH 码内容自带单位（如 MM）时那对数字是**毫米**，要先折成「格」才能与棋盘格对齐；
+                // 简式内容本来就是格。折在这一处，下游的吸附、去重、实测格距、物理坐标就只认一个坐标系
+                const double dToCell = code.bUnitFromCode ? 1.0 / spec.dCellPitchMm : 1.0;
+                vecCodeCell.push_back(Vec2{code.nCellX * dToCell, code.nCellY * dToCell});
+                vecCodePx.push_back(Vec2{code.dRow, code.dCol});
+            }
+            if (out.vecCodes.size() >= 2) { out.nModuleWindowUsed = nWin; break; }
         }
         if (out.vecCodes.size() < 2) {
             out.strError = QStringLiteral("只解出 %1 个码（至少要 2 个才定得出板的姿态）："
@@ -278,6 +350,64 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             }
         }
 
+        // --------------------------------------------------------------
+        // 20260913 ZJH 格距填错的自检：**半格网格是不是能多收一大批点**
+        // --------------------------------------------------------------
+        // 码内容自带单位（如 MM）时，码给的是板上的毫米，于是「一格几毫米」在图里是有答案的，
+        // 那就必须查。不查会怎样——实测过，不是「少收几个点」而已：拿这块 1 mm 的板填 2 mm，
+        // 吸附网格变成 2 mm 一格，真实格点有一半落在半格上；相位由圆均值定、落到哪边是随机的，
+        // 于是 81 mm 处的角点被判成 82 mm，**读数差整整 1 mm，而检测「成功」、点数看着也合理**。
+        // 这是现场最查不出的一类错。
+        //
+        // 怎么查：把网格加密一倍再吸一次。正方点阵加密一倍，格点数变 4 倍，多出来的 3/4
+        // 若被真角点填满，说明原来那个周期漏掉了一多半真格点 —— 也就是格距填大了。
+        // 若只是噪声，收成涨不上去。**用这个办法而不是去量最近邻间距**：量过，不行——
+        // points_sojka 在强对比处成簇出点，773 个原始角点里一多半挤在几个像素内，
+        // 最近邻中位数量出来是 0.0222 格（3.7 px），量到的是簇内间距不是格距。
+        //
+        // 反过来，简式内容（`"80,10"`）没有单位字段，数字本身就是格，
+        // 「一格几毫米」在图里**根本没有答案**——那是板的制造参数，查不了。
+        // 这不是偷懒，是信息量的边界；用例 ④ 钉的就是那一档的行为
+        if (!out.vecCodes.isEmpty() && out.vecCodes.first().bUnitFromCode) {
+            const int nAtFull   = snapCount(mapInv, htRow, htCol, kGridPeriodCell, spec.dSnapToleranceCell);
+            const int nAtHalf   = snapCount(mapInv, htRow, htCol, 0.5 * kGridPeriodCell,
+                                            0.5 * spec.dSnapToleranceCell);
+            const int nAtDouble = snapCount(mapInv, htRow, htCol, 2.0 * kGridPeriodCell,
+                                            2.0 * spec.dSnapToleranceCell);
+            out.nSnapAtFullPeriod   = nAtFull;
+            out.nSnapAtHalfPeriod   = nAtHalf;
+            out.nSnapAtDoublePeriod = nAtDouble;
+            if (nAtFull > 0 && nAtHalf >= kHalfPeriodGain * nAtFull) {
+                // 填大了：真格点有一多半落在半格上，读数会整体偏半格
+                out.dMeasuredPitchMm = 0.5 * spec.dCellPitchMm;
+                out.strError = QStringLiteral("把网格加密一倍能多收出 %1 个格点（%2 → %3）："
+                                              "说明填写的格距 %4 mm 比真实格距至少大了一倍。"
+                                              "码内容里带了单位，这个错会让每个读数都偏半格而毫无提示——"
+                                              "把格距改成 %5 mm 再试")
+                                   .arg(nAtHalf - nAtFull).arg(nAtFull).arg(nAtHalf)
+                                   .arg(spec.dCellPitchMm, 0, 'g', 3)
+                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3);
+                out.vecCorners.clear();   // 不留半套结果：这些角点的物理坐标是错的
+                return out;
+            }
+            if (nAtFull > 0 && nAtDouble >= kDoublePeriodKeep * nAtFull) {
+                // 填小了：网格比真格点密，多出来的格位会被噪声与码内部的点填上。
+                // 这一档读数本身不错（实测同一个角点在 1 mm 与 0.5 mm 下都读 81.000 mm），
+                // 但**会往标定里塞进一批凭空捏造的观测**（实测 133 个点里有 34 个是这么来的），
+                // 而标定看不出哪些是捏的。所以同样要拦
+                out.dMeasuredPitchMm = 2.0 * spec.dCellPitchMm;
+                out.strError = QStringLiteral("把网格放粗一倍仍能收到 %1 个格点（整格 %2 个）："
+                                              "说明填写的格距 %3 mm 比真实格距至少小了一倍。"
+                                              "这个错不会让读数偏，但会把噪声当成格点收进来——"
+                                              "把格距改成 %4 mm 再试")
+                                   .arg(nAtDouble).arg(nAtFull)
+                                   .arg(spec.dCellPitchMm, 0, 'g', 3)
+                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3);
+                out.vecCorners.clear();
+                return out;
+            }
+        }
+
         // 20260913 ZJH 同一个格点被两个角点抢到时只留一个：points_sojka 在强对比处偶尔出双点，
         // 留两个会让同一个板坐标对应两个像素坐标，标定那边看到的是自相矛盾的观测
         QHash<qint64, int> mapSeen;
@@ -292,10 +422,18 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
         out.vecCorners = vecUnique;
 
         out.bOk = true;
+        // 20260913 ZJH 吸附残差折成微米再报——现场看 µm 才有感觉，而这个数正是
+        // 「投影模型装不下的那一份」，也就是非线性标定要消掉的量
         out.strHint = QStringLiteral("解出 %1 个码、%2 个角点（原始 %3 个），实测格距 %4 px，"
-                                     "吸附残差 %5 格")
+                                     "模块窗口第 %5 档，吸附残差 RMS %6 µm")
                           .arg(out.vecCodes.size()).arg(out.vecCorners.size()).arg(out.nRawCorners)
-                          .arg(out.dCellPitchPx, 0, 'f', 2).arg(out.dSnapRmsCell, 0, 'g', 3);
+                          .arg(out.dCellPitchPx, 0, 'f', 2).arg(out.nModuleWindowUsed)
+                          .arg(out.dSnapRmsCell * spec.dCellPitchMm * 1000.0, 0, 'f', 1);
+        if (out.nSnapAtFullPeriod > 0) {
+            out.strHint += QStringLiteral("；格距自检 整格 %1 / 半格 %2 / 双格 %3")
+                               .arg(out.nSnapAtFullPeriod).arg(out.nSnapAtHalfPeriod)
+                               .arg(out.nSnapAtDoublePeriod);
+        }
         return out;
     } catch (HException& e) {
         out.strError = QStringLiteral("编码板检测失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));

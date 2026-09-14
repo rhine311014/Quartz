@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <cmath>
 
@@ -163,4 +164,197 @@ TEST_CASE("编码板 ④: 格距非法与分隔符不符时给得出原因") {
     CHECK(a.vecCorners[0].nCellX == b.vecCorners[0].nCellX);
     CHECK(a.vecCorners[0].dRow == doctest::Approx(b.vecCorners[0].dRow));
     CHECK(b.vecCorners[0].dXMm == doctest::Approx(a.vecCorners[0].dXMm * 2.0));
+}
+
+// ============================================================================
+// ⑤ 生产板 BH-CF240-R1.0：全式码内容 + 模块尺寸梯队
+// ============================================================================
+// 20260913 ZJH 这一组用的是**另一块板**（`tests_data/calib/coded_board_02.png`，
+// 从用户 09-13 提供的全分辨率实拍图 `111.bmp` 3648×5472 上裁出来的 2062×1259 一块，
+// 裁法：解出全部 13 个码，取离图心最近的 3 个，按它们的外接框四边各放 200 px）。
+//
+// **为什么非要再加一块板**：第一版检测器是照着 `1234.bmp` 那张样图写的，拿到真正的生产板
+// 上一个码都解不出来。两块板差在四处，每一处都能单独让检测归零：
+//
+//   |          | coded_board_01（样图） | coded_board_02（生产板 BH-CF240-R1.0） |
+//   |----------|------------------------|----------------------------------------|
+//   | 符号规格 | 10×10 模块             | **16×16 模块**                         |
+//   | 极性     | dark_on_light          | **light_on_dark**                      |
+//   | 码内容   | `"80,10"`              | **`"75,95 V1 P2 MM"`**                 |
+//   | 模块尺寸 | 9.5 px                 | **18.4 px**                            |
+//   | 格距     | 52.55 px               | **166.26 px**                          |
+//   | 码间距   | 10 格                  | **5 格，且呈棋盘式隔一个放一个**       |
+//
+// 极性与符号规格 HALCON 自己会试，不用管；真正要处理的是**内容格式**与**模块尺寸**。
+// 两块板都进回归，往后谁改检测器都得同时顾到两种，而不是把其中一种改挂了才发现。
+namespace {
+
+QString prodBoardPath() {
+    QDir dir(QCoreApplication::applicationDirPath());
+    for (int i = 0; i < 6; ++i) {
+        const QString strTry = dir.absoluteFilePath(QStringLiteral("tests_data/calib/coded_board_02.png"));
+        if (QFileInfo::exists(strTry)) return strTry;
+        if (!dir.cdUp()) break;
+    }
+    return QString();
+}
+
+HImage loadProdBoard() {
+    const QString strPath = prodBoardPath();
+    REQUIRE_MESSAGE(!strPath.isEmpty(), "找不到 tests_data/calib/coded_board_02.png");
+    HImage hoImage;
+    hoImage.ReadImage(strPath.toUtf8().constData());
+    return hoImage;
+}
+
+}   // namespace
+
+TEST_CASE("编码板 ⑤: 生产板的全式码内容解得出，单位字段认得出") {
+    const HImage hoImage = loadProdBoard();
+    const CalibBoardDetection det = CalibCodedBoardDetector::detect(hoImage, CalibCodedBoardSpec());
+    REQUIRE_MESSAGE(det.bOk, det.strError.toStdString());
+    INFO(det.strHint.toStdString());
+
+    // 这一块裁下来正好含 3 个码。全式内容 `X,Y V<版本> P<符号跨几格> <单位>`：
+    // 逗号后面跟着的不止一个字段，**第一版那个「按逗号切成两半、两半都当数字」的解析器
+    // 在这里会把 "105 V1 P2 MM" 整段丢给 toDouble 而失败**，一个码都认不出来
+    REQUIRE(det.vecCodes.size() == 3);
+    QHash<QString, QPair<int, int>> mapExpect;
+    mapExpect.insert(QStringLiteral("85,105 V1 P2 MM"), qMakePair(85, 105));
+    mapExpect.insert(QStringLiteral("75,105 V1 P2 MM"), qMakePair(75, 105));
+    mapExpect.insert(QStringLiteral("80,100 V1 P2 MM"), qMakePair(80, 100));
+    for (const CalibBoardCode& c : det.vecCodes) {
+        REQUIRE_MESSAGE(mapExpect.contains(c.strText), c.strText.toStdString());
+        CHECK(c.nCellX == mapExpect.value(c.strText).first);
+        CHECK(c.nCellY == mapExpect.value(c.strText).second);
+        // 单位字段必须被认出来：它决定那对数字是毫米还是格
+        CHECK(c.bUnitFromCode);
+        CHECK(c.strUnit == QStringLiteral("MM"));
+        mapExpect.remove(c.strText);
+    }
+    CHECK(mapExpect.isEmpty());
+
+    // 20260913 ZJH 实测格距 165.45 px（全幅原图上是 166.26 px；裁出来的这块偏小一点，
+    // 因为它不在画面正中，而投影映射的局部尺度随位置变）。这个数与 1 mm 的标称一起，
+    // 定出这套光学的放大倍率——165 px/mm，一个像素 6.0 µm
+    INFO("实测格距 ", det.dCellPitchPx, " px");
+    CHECK(det.dCellPitchPx == doctest::Approx(165.45).epsilon(0.01));
+
+    // 角点数：这一块是 12.5 × 7.6 格，理论上限 13×8 = 104，实测 99（边缘几个没检出）
+    INFO("角点 ", det.vecCorners.size(), " / 原始 ", det.nRawCorners);
+    CHECK(det.vecCorners.size() > 90);
+    CHECK(det.vecCorners.size() <= 13 * 8);
+    CHECK(det.vecCorners.size() < det.nRawCorners);
+
+    // 板坐标必须落在 3 个码所标的那一片（X 75–85、Y 100–105）周围
+    int nXMin = 1 << 30, nXMax = -(1 << 30), nYMin = 1 << 30, nYMax = -(1 << 30);
+    QSet<qint64> setSeen;
+    for (const CalibBoardCorner& c : det.vecCorners) {
+        nXMin = std::min(nXMin, c.nCellX); nXMax = std::max(nXMax, c.nCellX);
+        nYMin = std::min(nYMin, c.nCellY); nYMax = std::max(nYMax, c.nCellY);
+        const qint64 nKey = (static_cast<qint64>(c.nCellX) << 32) ^ static_cast<quint32>(c.nCellY);
+        CHECK_FALSE(setSeen.contains(nKey));       // 同一格点只能有一个像素坐标
+        setSeen.insert(nKey);
+        CHECK(c.dXMm == doctest::Approx(c.nCellX * 1.0));   // 格距 1 mm ⇒ 格号即毫米
+        CHECK(c.dYMm == doctest::Approx(c.nCellY * 1.0));
+    }
+    INFO("角点板坐标范围 X[", nXMin, ",", nXMax, "] Y[", nYMin, ",", nYMax, "]");
+    CHECK(nXMin >= 70);
+    CHECK(nXMax <= 90);
+    CHECK(nYMin >= 95);
+    CHECK(nYMax <= 110);
+}
+
+// ============================================================================
+// 20260913 ZJH 模块尺寸梯队：解不出就换下一档
+// ============================================================================
+// 这块板的模块是 18.4 px、样图是 9.5 px，差着一倍；换一套镜头还会再差一倍。
+// 所以不能写死一个窗口。但也**不能开一个大窗口**——实测 2–100 在 3648×5472 的全幅真图上
+// 一个码都解不出来（搜索空间炸了），15–60 立刻解出 13 个。折中就是按窗口逐档试。
+//
+// 缺省梯队的第 0 档（2–20）对手上这两块板都够用，所以**光靠真图证明不了梯队真的会往下走**。
+// 这里把第 0 档故意开成解不出来的 2–4，逼它落到第 1 档，机制才算被证明过。
+TEST_CASE("编码板 ⑤: 第一档解不出时自动落到下一档，结果一模一样") {
+    const HImage hoImage = loadProdBoard();
+
+    CalibCodedBoardSpec base;
+    const CalibBoardDetection ref = CalibCodedBoardDetector::detect(hoImage, base);
+    REQUIRE(ref.bOk);
+    CHECK(ref.nModuleWindowUsed == 0);             // 缺省梯队第一档就够
+
+    CalibCodedBoardSpec ladder;
+    ladder.vecModuleWindows = {{2, 4}, {12, 40}};  // 2–4 覆盖不到 18.4 px 的模块
+    const CalibBoardDetection det = CalibCodedBoardDetector::detect(hoImage, ladder);
+    REQUIRE_MESSAGE(det.bOk, det.strError.toStdString());
+    CHECK(det.nModuleWindowUsed == 1);             // 确实往下走了一档
+    // 落到哪一档不该影响结果：同样的码、同样的角点、同样的格距
+    CHECK(det.vecCodes.size() == ref.vecCodes.size());
+    CHECK(det.vecCorners.size() == ref.vecCorners.size());
+    CHECK(det.dCellPitchPx == doctest::Approx(ref.dCellPitchPx));
+
+    // 一档都解不出来时要明确报错，而不是拿 0 个码硬推
+    CalibCodedBoardSpec dead;
+    dead.vecModuleWindows = {{2, 4}};
+    const CalibBoardDetection bad = CalibCodedBoardDetector::detect(hoImage, dead);
+    CHECK_FALSE(bad.bOk);
+    CHECK(bad.nModuleWindowUsed == -1);
+    CHECK(bad.strError.contains(QStringLiteral("至少要 2 个")));
+}
+
+// ============================================================================
+// 20260913 ZJH 码内容自带单位时，格距填错必须**当场判失败**
+// ============================================================================
+// 这是与用例 ④ 刚好相反的一条，两条合起来才说清了两种内容格式的差别：
+//   · 简式 `"80,10"`：数字是**格**，一格几毫米在图里没有答案（那是板的制造参数），
+//     所以填错只能整体缩放，检测这一层拦不住 —— 用例 ④ 钉的就是这个行为；
+//   · 全式 `"80,100 ... MM"`：码给的是毫米，于是「一格几毫米」**能从图上量出来**，
+//     那就必须量、必须对，对不上就拒绝。
+//
+// **第一版我以为「MM 板上填错格距最多少收几个点，读数不会错」，动手一测发现是错的**：
+// 拿这块 1 mm 的板填 2 mm，吸附网格变成 2 mm 一格，真实格点有一半落在半格上，
+// 相位由圆均值定、落到哪边是随机的，于是 81 mm 处的角点被判成 82 mm ——
+// **读数差整整 1 mm，而检测「成功」、点数看着也合理**。这一条就是那次实测的产物
+TEST_CASE("编码板 ⑤: MM 板上格距填错当场判失败，并报出量到的真值") {
+    const HImage hoImage = loadProdBoard();
+
+    // 填对时：两个对照数都落在实测区间里，检测正常
+    const CalibBoardDetection ok = CalibCodedBoardDetector::detect(hoImage, CalibCodedBoardSpec());
+    REQUIRE_MESSAGE(ok.bOk, ok.strError.toStdString());
+    INFO("整格 ", ok.nSnapAtFullPeriod, " 个、半格 ", ok.nSnapAtHalfPeriod,
+         " 个、双格 ", ok.nSnapAtDoublePeriod, " 个");
+    CHECK(ok.dMeasuredPitchMm == 0.0);             // 没判错，就不该给「该填多少」
+    REQUIRE(ok.nSnapAtFullPeriod > 0);
+    // 实测：填对时加密一倍只多收三成（1.34 倍），远够不着 2.0 的门槛
+    CHECK(static_cast<double>(ok.nSnapAtHalfPeriod) / ok.nSnapAtFullPeriod < 2.0);
+    // 实测：填对时放粗一倍只剩四分之一（0.23 倍），远够不着 0.5 的门槛
+    CHECK(static_cast<double>(ok.nSnapAtDoublePeriod) / ok.nSnapAtFullPeriod < 0.5);
+
+    // 填成两倍：真格点有一半落在半格上，读数会整体偏半格 —— 必须当场拦住，
+    // 并把该填的 1 mm 说出来
+    CalibCodedBoardSpec p2;
+    p2.dCellPitchMm = 2.0;
+    const CalibBoardDetection bad2 = CalibCodedBoardDetector::detect(hoImage, p2);
+    CHECK_FALSE(bad2.bOk);
+    CHECK(bad2.strError.contains(QStringLiteral("大了一倍")));
+    CHECK(bad2.dMeasuredPitchMm == doctest::Approx(1.0));
+    CHECK(bad2.vecCorners.isEmpty());              // 不留半套结果：那些角点的物理坐标是错的
+
+    // 填成一半：读数本身不错，但会把噪声当格点收进来（实测 99 个真点外多出 34 个）。
+    // 两个方向都要拦，只拦一头等于没拦
+    CalibCodedBoardSpec p05;
+    p05.dCellPitchMm = 0.5;
+    const CalibBoardDetection bad05 = CalibCodedBoardDetector::detect(hoImage, p05);
+    CHECK_FALSE(bad05.bOk);
+    CHECK(bad05.strError.contains(QStringLiteral("小了一倍")));
+    CHECK(bad05.dMeasuredPitchMm == doctest::Approx(1.0));
+    CHECK(bad05.vecCorners.isEmpty());
+
+    // 简式板上量不出来，所以这个字段留空、也不会因为格距填错而失败（信息量的边界）
+    const HImage hoSample = loadBoard();
+    CalibCodedBoardSpec s2;
+    s2.dCellPitchMm = 2.0;
+    const CalibBoardDetection simple = CalibCodedBoardDetector::detect(hoSample, s2);
+    CHECK(simple.bOk);
+    CHECK(simple.dMeasuredPitchMm == 0.0);
+    CHECK(simple.nSnapAtFullPeriod == 0);          // 自检压根没跑
 }
