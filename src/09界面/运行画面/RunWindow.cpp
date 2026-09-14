@@ -4,6 +4,8 @@
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
 #include "ImageViewPort.h"
 #include "Logger.h"
+#include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
+#include "SpcStore.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
@@ -78,6 +80,39 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pTabs->addTab(m_pChecks, QStringLiteral("判定"));
     pTabs->addTab(m_pStats, QStringLiteral("统计"));
     pTabs->addTab(m_pProps, QStringLiteral("参数"));
+    // 20260913 ZJH H2 P2：第四个页签。store 由本窗口持有（与窗口同生命周期），接线在 main.cpp
+    m_pSpcStore = new SpcStore(50, 2000, this);
+    m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
+    pTabs->addTab(m_pSpcPanel, QStringLiteral("SPC"));
+    connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
+        // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
+        // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
+        // 前者让它进 RunWindow 的 QObject 父子树（进了父子树就不会比 RunWindow 活得更久——
+        // 没有父子关系时全靠 quitOnLastWindowClosed 这个隐性默认行为兜底，别人加一行 qApp->quit()
+        // 就会变成悬垂指针访问），后者保证它在视觉上仍是一个独立的顶层窗口而不是嵌进主窗口。
+        // 20260913 ZJH 复审修复轮 2 订正：这里**不能**指望"窗口销毁时它必定先于 m_pSpcStore 被销毁"
+        // ——m_pSpcStore 与本实例都是 this 的子对象，`QObjectPrivate::deleteChildren()` 实际按
+        // **创建顺序正序**删，m_pSpcStore 在本类构造函数里建得更早，反而会先于这个弹出面板被销毁，
+        // 于是本实例在 RunWindow 析构期会带着一个指向已释放 SpcStore 的指针多活一瞬。
+        // 真正的兜底不在这里、也不该赌销毁顺序，而是 SpcPanel::m_pStore 本身已经是 QPointer——
+        // 被指对象销毁时自动置空，`refresh()`/按钮回调里的 `if (!m_pStore) return;` 才真正管用
+        SpcPanel* pBig = new SpcPanel(m_pSpcStore, this);
+        pBig->setWindowFlag(Qt::Window);
+        pBig->setAttribute(Qt::WA_DeleteOnClose);
+        pBig->setWindowTitle(QStringLiteral("SPC 控制图"));
+        pBig->resize(900, 600);
+        pBig->show();
+    });
+    // 20260913 ZJH H2 P3：判异提示接进顶栏。不弹框、不打断、不影响判定、不停线（用户 09-13 明确）——
+    // 顶栏一条文字停留 8 秒自消失，详见 TopBar::showSpcHint。文案里工位/检查项/规则名拼一句人话，
+    // 件号用 %4 兜底方便操作员对照，不单独起一套格式化
+    connect(m_pSpcStore, &SpcStore::violation, this,
+            [this](const SpcKey& key, int nRule, quint64 nPartNo) {
+                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 · %2 %3（件号 %4）")
+                                           .arg(key.strNode, key.strItem,
+                                                spcRuleName(static_cast<SpcRule>(nRule)))
+                                           .arg(nPartNo));
+            });
     pRightLayout->addWidget(pTabs, 1);
 
     auto* pSplit = new QSplitter(Qt::Horizontal, this);

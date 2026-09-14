@@ -20,6 +20,7 @@
 #include "RunWindow.h"
 #include "SignalBridge.h"
 #include "Solution.h"
+#include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QTimer>
@@ -302,6 +303,10 @@ int main(int argc, char* argv[]) {
     // 所以本任务把 window/editor 的构造与全部连线整体挪到 assembleAndStart() 调用点之前，结论与原代码一致，
     // 只是"装配"与"启动"现在是同一次函数调用，没法再插在两者中间
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &throttle, &quartz::ui::DisplayThrottle::onRecord);
+    // 20260913 ZJH H2 P2：SPC 接**桥**而不是节流器——节流器每工位只留最新一条、100 ms 刷一次，
+    // 线速高于 10 件/秒会丢件，而 SPC 图漏件会少报违规（H2 设计 D-1）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady,
+                     window.spcStore(), &quartz::ui::SpcStore::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::EditorWindow::onFlushed);
     // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进

@@ -201,6 +201,12 @@ add_executable(quartz_tests
     # （取较大者=欠采样，量测界面上等于抹掉一行缺陷）、可视矩形正好压在瓦片边界时不多取一排、
     # 以及按 HALCON 真实行间距取像素（像素级比对是唯一照得出偏移错的判据）。GL 那一半靠 bench 与 GUI 冒烟
     TestTileGrid.cpp
+    # 20260913 ZJH H2 P1：SPC 纯函数。全部精确期望值——SPC 的常数（d₂/A₂/D₄）写错时
+    # "自洽往返"式的判据照不出来，只有手算值能照出
+    TestSpcMath.cpp
+    # 20260913 ZJH H2 P1：SPC 存储。三条最要紧的判据——每件都进（钉住接入点选择）、
+    # 基线冻结后限线逐位不变、规格一变即重置
+    TestSpcStore.cpp
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp

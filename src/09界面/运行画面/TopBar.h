@@ -5,6 +5,7 @@
 class QLabel;
 class QPushButton;
 class QButtonGroup;
+class QTimer;
 
 namespace quartz::ui {
 
@@ -40,6 +41,9 @@ public:
     // 而这里的动作一直存在，只是**此刻还没选中节点**、无从知道要设置哪一个。灰着的按钮正好告诉操作员
     // "点一个节点就能用"，藏起来反而让人找不到这个功能。缺省禁用（构造完还没有任何选中）
     void setNodeSetupEnabled(bool bEnabled);
+    // 20260913 ZJH H2 P2：SPC 判异提示。不弹框、不打断——操作员正在看零件，弹框会挡住画面；
+    // 一条顶栏文字停留 8 秒后自己消失。判异不影响判定、不停线（用户 09-13 明确）
+    void showSpcHint(const QString& strText);
 
 signals:
     void runToggleClicked();
@@ -68,6 +72,11 @@ private:
     QLabel*      m_pStationChip  = nullptr;  // 工位 · 触发模式
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
     QLabel*      m_pCameraChip   = nullptr;  // 相机链路
+    QLabel*      m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
+    // 20260913 ZJH H2：判异提示的自动消失定时器。用成员定时器而不是 QTimer::singleShot：
+    // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
+    // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
+    QTimer*      m_pTimerSpcHint = nullptr;
     QPushButton* m_pBtnRun       = nullptr;
     QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
     QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
