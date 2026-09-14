@@ -1,6 +1,22 @@
 # 开发记录
 
 ## [2026-09-14]
+
+### 09:37 - M1-T1 两态主窗口与五步导航（D1 落地，界面/HMI 线）
+- **修改文件**: `src/09界面/应用态/AppMode.{h,cpp}`（新增）, `src/09界面/设置导航/{SetupSteps.h,SetupSteps.cpp,SetupNavigator.h,SetupNavigator.cpp}`（新增）, `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,TopBar.h,TopBar.cpp}`, `src/07适配层/AppSettings.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestAppMode.cpp,TestSetupSteps.cpp,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md`
+- **修改类型**: 新增
+- **修改内容**: M1 是总体计划的核心阶段——把三个平级顶层窗口收敛成「一个窗口、两个态」，后面每个新算子都长在这套骨架上。D1–D4 用户始终未回复，按总体计划 §8 的建议裁定并写进设计 §1。
+  **一处有意与总体计划不同，记为 D1a**。计划原写「换型期间 `AppMode` 进 `Switching` 子态」，本设计改成 `Mode{Run,Setup}` 两值 + **正交的 busy 标志**。换型是正交的一件事——生产态换型号、调机态试另一个方案都成立，换完要回到原来那个态。做成第三个枚举值的话：① 每个 `switch(mode())` 的消费者都得多写一支；② "换型前是哪个态"这个状态并没有因此消失，只是被藏到别处去记。
+  **启动态的裁定**（设计 §3.2）：记住上次的态，**但 `autoStart` 为真时恒返回 Run**。autoStart 存在的全部理由是"无人值守产线断电重启能自恢复"，若昨晚有人停在调机态就下班了，今早断电恢复后机器带着一整排工程师面板起来、判定区还是小的，恰好砸在它要守的那个场景上。压制**不擦**存的值——用户手动关掉 autoStart 后仍回到他上次停的态。认不出的存值回落 Run 而不是 Setup：对一台不知道自己该是什么样的机器，少给能力比多给安全。
+  **中央 `StationGrid` 一个实例原地不动**（设计 §3.4），换态只换它两侧。格子里存着每个工位当前那张图与冻结态，重建一次全没了、切回来是一片黑——而用户切到调机的动机往往正是"我看到画面上有问题，去设置里看看"，把他要看的那张图切没了是最糟的反馈。
+  **五步导航的判据抽成纯函数层 `SetupSteps`**（9 条用例）。最要紧的一条：Blocked 按「依赖的事实不成立」判，**不按「前一步 chip 不是 Done」**。后者会把五步连成僵硬的链，用户明明已经有图、有三个工具、判定也设好了，只因为输出字段一条都没勾（而那本来就是可选的）就被挡在别处。同理 `setupUsable()` 判的是"没有一步 Blocked"而不是"全部 Done"：不设判定也能跑（只出测量值，现场做数据采集很常见），要求全 Done 会逼着用户为了开机胡乱填一对上下限——**那比不判更危险，屏幕上会出现假的 OK**。另有一条防死锁：判定/输出因"还没跑出值"而 Blocked 不算拦路虎，否则就成了"要跑才有值、要有值才让跑"。
+  **「生产态一个改参入口都没有」设了两道闸**。第一道 `setVisible(false)` 而不是 `setEnabled`——禁用的按钮还看得见、还能被程序化 `click()`；第二道在 `editFlowRequested`/`nodeSetupRequested` 两个入口函数里再判一次 `AppMode`。两道都要：按钮不是唯一的入口，还有快捷键、右键菜单，以及将来某人新加的第三条路。
+  **两处是截图复核之后改的，不是一开始就想到的**。① 初版模式按钮叫「运行/设置」，与右边那个开系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」；改成「生产/调机」（现场本来就在用的说法，也正好对上两句 tooltip 里的「生产态」「调机态」），并把那个对话框按钮正名为「系统设置」——它自己的 tooltip 第一句写的就是这个。② 初版把模式开关挨着「实时/单帧」放，四个同样大小的按钮连成一排，看不出这是两组毫不相干的二选一（一个决定整个界面摆成什么样，一个只决定画面刷不刷）；移到左侧与产品名/方案名/工位站在一起——应用态是这条栏上最全局的东西。
+  **两态都用截图实地复核过**（2560×1600 DPI 感知抓屏）：调机态五步状态准确，生产态顶栏只剩「停止|实时|单帧|系统设置|主题」、编辑入口确实不出现。复核用的两个设置键（`run/autoStart`、`app/mode`）原本都不存在，用完已删除还原，注册表回到只有 `ui/theme` 的原状。
+  **本切片不删 `EditorWindow`**：它今天还持有本地试跑、应用拓扑、脏标记一整套逻辑，一次搬完风险过大。这是有意的两步走（设计 §3.5），M1-T7 之后再摘。调机态右栏五步面板本切片只落容器，摆一句诚实的占位文字而不是留空白——空白会让人以为界面坏了。
+  **闸门**：0 错误 0 警告；全量 **655 passed / 0 failed**（15987 断言，M1 开工前 641）；无头 `plugins loaded=24`、`pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。
+- **关联功能**: M1 操作骨架 / D1 三窗口收敛
+
 ### 08:57 - M0 界面收口包：错误原因上屏、主题订阅补漏、叠加防护、命中区对齐（界面/HMI 线）
 - **修改文件**: `src/01视觉内核/DisplayPack.{h,cpp}`, `src/07适配层/LocalRunHint.{h,cpp}`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.cpp,PropertyPanel.h,PropertyPanel.cpp,ViewGeometry.h,ViewGeometry.cpp,HalconView.cpp}`, `src/09界面/图像视图/GlImageView.cpp`, `src/tests/{TestDisplayPack.cpp,TestCheckItemRows.cpp,TestLocalRunHint.cpp,TestViewGeometry.cpp,TestNodeItemHitZone.cpp}`
 - **修改类型**: 修改
