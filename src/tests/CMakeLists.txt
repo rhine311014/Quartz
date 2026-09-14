@@ -228,6 +228,13 @@ add_executable(quartz_tests
     # 摘成纯函数后就是一条条断言。最要紧的一条：Blocked 按「依赖的事实不成立」判，不按
     # 「前一步 chip 不是 Done」——后者会把五步连成僵硬的链，把用户卡在毫无道理的地方
     TestSetupSteps.cpp
+    # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的
+    # 一一对应关系——答错一个数产线就拿错配方测错件。重号与"新增方案不许挤走别人的号"这两条尤其要紧，
+    # 靠跑一遍看看验不出来（要恰好构造出撞号的目录）
+    TestRecipeCatalog.cpp
+    # 20260914 ZJH M1-T2：换型编排与**回滚**。回滚只在出错时才走，靠手工操作几乎撞不到，而它出错的
+    # 后果是最坏的一档——产线停着、方案半旧不新、界面上却只有一句"换型失败"
+    TestRecipeManager.cpp
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp

@@ -70,6 +70,15 @@ add_library(quartz_vision STATIC
     RuntimeStats.h
     Solution.h
     Solution.cpp
+    # 20260914 ZJH M1-T2（D4：方案编号制）：方案库的纯逻辑层——扫目录、读名片、定编号。
+    # recipeNo 是上位机换型号与方案的一一对应关系，答错一个数产线就拿错配方测错件；
+    # 判据摘出来才测得住重号与"新增方案不许挤走别人的号"这两条（见 TestRecipeCatalog.cpp）
+    RecipeCatalog.h
+    RecipeCatalog.cpp
+    # 20260914 ZJH M1-T2：换型编排与回滚。含 Q_OBJECT。停机/装配/启动三件事由组合根以回调注入
+    # （本类不认识 SolutionAssembler），于是回滚这条几乎撞不到的路径可以被完整单测
+    RecipeManager.h
+    RecipeManager.cpp
     # 20260913 ZJH M5：标定与物理单位（A-19）。CalibTable 是 abi::ICalibView 的唯一实现，
     # 也是 <工位>.calib.json 的唯一读写方，运行期每个工位注入一个；求解在 CalibSolver 里，只在向导与单测跑
     CalibTable.h
