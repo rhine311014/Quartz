@@ -35,6 +35,39 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
     pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
 
+    // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：「生产 / 调机」两段互斥开关。做法照抄下面
+    // 「实时 / 单帧」那一对——同一条顶栏上两个二选一用两种外观，会让人以为它们是不同性质的东西。
+    //
+    // **摆在左侧、与右边那组动作按钮隔着弹簧**，是截图复核之后改的：初版挨着「实时/单帧」放，四个同样
+    // 大小的按钮连成一排，看不出这是两组毫不相干的二选一（一个决定整个界面摆成什么样，一个只决定画面刷不刷）。
+    // 应用态是这条栏上最全局的东西，理应和产品名/方案名/工位站在一起——那是用户视线的起点。
+    //
+    // **文案用「生产 / 调机」而不是「运行 / 设置」**，同样是截图复核改的：初版叫「设置」，与右边那个开
+    // 系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」。生产/调机是现场本来就在用的说法，
+    // 没有歧义，也正好对上下面两句 tooltip 里的「生产态」「调机态」
+    m_pBtnRunMode = new QPushButton(QStringLiteral("生产"), this);
+    m_pBtnRunMode->setCheckable(true);
+    m_pBtnRunMode->setChecked(true);
+    m_pBtnRunMode->setToolTip(QStringLiteral("生产态：只看不改，所有改参入口都不出现"));
+    pLayout->addWidget(m_pBtnRunMode, 0, Qt::AlignVCenter);
+
+    m_pBtnSetupMode = new QPushButton(QStringLiteral("调机"), this);
+    m_pBtnSetupMode->setCheckable(true);
+    m_pBtnSetupMode->setToolTip(QStringLiteral("调机态：左侧五步导航，可改方案与参数"));
+    pLayout->addWidget(m_pBtnSetupMode, 0, Qt::AlignVCenter);
+
+    m_pAppModeGroup = new QButtonGroup(this);
+    m_pAppModeGroup->setExclusive(true);
+    m_pAppModeGroup->addButton(m_pBtnRunMode);
+    m_pAppModeGroup->addButton(m_pBtnSetupMode);
+    // 20260914 ZJH 订阅 buttonClicked 而不是 toggled，与「实时/单帧」同一条理由：buttonClicked 只由**用户
+    // 亲手点击**触发，程序化 setChecked 不会走到它。这与 setAppMode() 里的 QSignalBlocker 是两条独立防线
+    connect(m_pAppModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
+        const bool bSetup = (pButton == m_pBtnSetupMode);
+        refreshAppModeStyle();
+        emit appModeToggled(bSetup);
+    });
+
     // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
     pLayout->addStretch(1);
 
@@ -128,7 +161,10 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
     // 20260909 ZJH 用户 09-09「启动后自己运行了」→ 加系统设置入口；按钮只发信号，对话框由 main.cpp 打开（顶栏不认识设置存储）
-    m_pBtnSettings = new QPushButton(QStringLiteral("设置"), this);
+    // 20260914 ZJH M1-T1 截图复核：原文按钮上只写「设置」，而它开的是**系统设置**对话框（启动后是否自动
+    // 运行工位），与左边新加的应用态开关撞名。改叫「系统设置」——它本来就该叫这个，自己的 tooltip 第一句
+    // 写的就是「系统设置：」
+    m_pBtnSettings = new QPushButton(QStringLiteral("系统设置"), this);
     m_pBtnSettings->setToolTip(QStringLiteral("系统设置：启动后是否自动运行工位"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
     pLayout->addWidget(m_pBtnSettings, 0, Qt::AlignVCenter);
@@ -263,6 +299,38 @@ void TopBar::refreshThemeGlyph() {
     // 不管这次切换是不是本按钮自己点出来的（比如以后有另一个设置入口也能切主题）
     const ThemeTokens& t = Theme::instance().tokens();
     m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+}
+
+void TopBar::setAppMode(bool bSetup) {
+    // 20260914 ZJH 程序化同步两段的按下态。QSignalBlocker 挡住 toggled——虽然上面订阅的是 buttonClicked
+    // （程序化 setChecked 本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 toggled，这条防线还在，
+    // 不会静默变成"界面同步自己时也发一条用户点击"。同 setViewMode 的既有双保险
+    const QSignalBlocker blockRun(m_pBtnRunMode);
+    const QSignalBlocker blockSetup(m_pBtnSetupMode);
+    m_pBtnRunMode->setChecked(!bSetup);
+    m_pBtnSetupMode->setChecked(bSetup);
+    refreshAppModeStyle();
+}
+
+void TopBar::setEditEntriesVisible(bool bVisible) {
+    // 20260914 ZJH M1-T1：Run 态"一个改参入口都没有"那条硬约束的**第一道**闸（设计 §3.3）。
+    // 用 setVisible 而不是 setEnabled：禁用的按钮还看得见、还能被程序化 click()，而这条闸要挡的正是
+    // "产线上误触"。第二道闸在各入口函数自己那里（再判一次 AppMode），两道都要——按钮不是唯一的入口，
+    // 还有快捷键、右键菜单，以及将来某人新加的第三条路
+    m_pBtnEditFlow->setVisible(bVisible);
+    m_pBtnNodeSetup->setVisible(bVisible);
+}
+
+void TopBar::refreshAppModeStyle() {
+    // 20260914 ZJH 与 refreshViewModeStyle 同一套手法（[primary="true"] 是 U1-b Task 4 就有的 QSS 规则）：
+    // QPushButton:checked 会把底色变成 colorPrimary，但文字色不跟着变，浅色主题下 colorText 压在
+    // colorPrimary 这种饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent
+    for (QPushButton* pBtn : {m_pBtnRunMode, m_pBtnSetupMode}) {
+        pBtn->setProperty("primary", pBtn->isChecked());   // 未选中段显式 false，防上一次的属性残留
+        pBtn->style()->unpolish(pBtn);
+        pBtn->style()->polish(pBtn);
+        pBtn->update();
+    }
 }
 
 void TopBar::refreshViewModeStyle() {

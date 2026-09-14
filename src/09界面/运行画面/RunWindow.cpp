@@ -2,6 +2,7 @@
 // 20260913 ZJH H1 P3：本文件经 StationGrid::view() 拿到的不再是 HalconView 而是窄接口 ImageViewPort
 // （背后可能是 HalconView 也可能是 GlImageView，由 AppSettings 的 view/engine 决定）。
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
+#include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "ImageViewPort.h"
 #include "Logger.h"
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
@@ -14,7 +15,9 @@
 #include <QDateTime>   // 20260907 ZJH U1-c Task 3：StepGate::arm/timedOut 要的毫秒时间戳（currentMSecsSinceEpoch）
 #include <QMessageBox>
 #include <QShortcut>   // 20260907 ZJH U1-c Task 3：「下一帧」的 N / → 两个快捷键
+#include <QLabel>          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示
 #include <QSplitter>
+#include <QStackedWidget>   // 20260914 ZJH M1-T1：左右两栏按态换页
 #include <QTabWidget>
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
 #include <QVBoxLayout>
@@ -127,10 +130,34 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
                                                 spcRuleName(static_cast<SpcRule>(nRule)))
                                            .arg(nPartNo));
             });
-    pRightLayout->addWidget(pTabs, 1);
+    // 20260914 ZJH M1-T1（D1）：右栏下半部分按态换页——Run 给页签（判定/统计/参数/SPC），Setup 给五步
+    // 各自的面板。**判定块留在栈外**：两态都要看得见它。调机时判定块照样有用（改一个参数，立刻看它翻没翻），
+    // 把它塞进某一页就等于告诉用户"调机的时候不用管合格与否"，那正好是反的
+    m_pRightStack = new QStackedWidget(pRightCol);
+    m_pRightStack->addWidget(pTabs);            // 页 0 = Run
+    m_pSetupPanels = new QWidget(m_pRightStack);
+    // 20260914 ZJH 五步各自的面板内容是 M1-T3…T6 的事，本切片只落容器与导航。摆一句占位文字而不是
+    // 留一片空白：空白会让人以为界面坏了，一句"这一步的面板在后续切片里接上"至少是诚实的
+    auto* pSetupLayout = new QVBoxLayout(m_pSetupPanels);
+    m_pSetupHint = new QLabel(m_pSetupPanels);
+    m_pSetupHint->setWordWrap(true);
+    m_pSetupHint->setTextFormat(Qt::PlainText);
+    m_pSetupHint->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    pSetupLayout->addWidget(m_pSetupHint, 1);
+    m_pRightStack->addWidget(m_pSetupPanels);   // 页 1 = Setup
+    pRightLayout->addWidget(m_pRightStack, 1);
+
+    // 20260914 ZJH M1-T1（D1）：左栏按态换页——Run 给工位节点链（只读），Setup 给五步导航。
+    // **中央 StationGrid 一个实例原地不动**（设计 §3.4）：格子里存着每个工位当前那张图与冻结态，
+    // 换态时重建一次全没了、切回来是一片黑——而用户切到设置的动机往往正是"我看到画面上有问题，
+    // 去设置里看看"，把他要看的那张图切没了是最糟的反馈
+    m_pLeftStack = new QStackedWidget(this);
+    m_pLeftStack->addWidget(m_pRail);           // 页 0 = Run
+    m_pNav = new SetupNavigator(m_pLeftStack);
+    m_pLeftStack->addWidget(m_pNav);            // 页 1 = Setup
 
     auto* pSplit = new QSplitter(Qt::Horizontal, this);
-    pSplit->addWidget(m_pRail);
+    pSplit->addWidget(m_pLeftStack);
     pSplit->addWidget(m_pGrid);
     pSplit->addWidget(pRightCol);
     // 20260907 ZJH 评审修复轮 1 M1：原简报硬指标 {180,1200,360} 合计 1740，超过窗口初始宽度 1600（上面
@@ -212,9 +239,25 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 实时模式下这个定时器全程不跑，不构成常驻开销
     connect(&m_stepTimer, &QTimer::timeout, this, &RunWindow::onStepTimeout);
     // 20260907 ZJH 主题：TopBar 只喊"有人点了"，本类才是真正认识 Theme 单例的那一层（TopBar 分层要求见其类头注释）
+    // 20260914 ZJH M1-T1（D1）：顶栏两段 → AppMode 单例；界面怎么摆由下面订阅 AppMode::modeChanged 的那一处
+    // 统一处理，**不在这里直接改布局**。两条路（用户点顶栏 / 别处程序化 setMode）汇到同一个槽，界面才不会
+    // 出现"从某一条路进来时少刷了一半"的分岔
+    connect(m_pTopBar, &TopBar::appModeToggled, this, [](bool bSetup) {
+        AppMode::instance().setMode(bSetup ? AppMode::Mode::Setup : AppMode::Mode::Run);
+    });
+    connect(&AppMode::instance(), &AppMode::modeChanged, this, &RunWindow::applyAppMode);
+    // 20260914 ZJH 导航点某一步 → 换右栏那一页的内容。本切片右栏只有一句占位文字，先把线接通
+    connect(m_pNav, &SetupNavigator::stepChanged, this, [this](SetupStep) { refreshSetupPanel(); });
+
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
-    connect(m_pTopBar, &TopBar::editFlowClicked, this, &RunWindow::editFlowRequested);
+    // 20260914 ZJH M1-T1：原来是信号转信号（纯转发）。现在要过一道 Run 态闸，只能改成 lambda——
+    // 这正是"第一道闸不够"的实例：顶栏那个按钮在 Run 态已经被藏起来了，但它仍然可以被程序化 click()，
+    // 而且将来若有人给「编辑流程」加一个快捷键，那条路根本不经过按钮
+    connect(m_pTopBar, &TopBar::editFlowClicked, this, [this] {
+        if (!guardSetupOnly(QStringLiteral("编辑流程"))) return;
+        emit editFlowRequested();
+    });
     connect(m_pTopBar, &TopBar::settingsClicked, this, &RunWindow::settingsRequested);   // 20260909 ZJH 同上：纯转发
     // 20260909 ZJH U1-d Task 6：「模板设置」不能像上一条那样信号转信号——要把 RailBar 此刻选中的工位/节点
     // 补进去（顶栏不认识 RailBar）。空节点名时就地返回：按钮此刻本该是禁用的（onStationSelected/onNodeSelected
@@ -222,6 +265,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 出去，设置窗口会拿它去查方案、查不到再弹一句"该节点尚未应用到运行"，那句话对着一个根本没选节点的用户
     // 是答非所问
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
+        if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
         const QString strNode = m_pRail->currentNode();
         if (strNode.isEmpty()) {
             m_pFooter->showHint(QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
@@ -269,6 +313,74 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     }
     m_pTopBar->setSolutionName(m_solution.strName,
                                QStringLiteral("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded));
+
+    // 20260914 ZJH M1-T1（D1）：按持久化的启动态把界面摆好。**排在构造函数最末**——applyAppMode 会碰
+    // 左右两个栈、顶栏、导航，它们必须全部建好接好；也排在 setStations 之后，那样 Setup 态第一次算 facts
+    // 时读到的就是真实的工位/节点数，而不是一份还没铺的空表
+    AppMode::instance().setMode(AppMode::loadStartupMode());
+    applyAppMode(AppMode::instance().mode());   // setMode 若与当前值相同不会发信号，这里显式摆一次
+}
+
+void RunWindow::applyAppMode(AppMode::Mode mode) {
+    const bool bSetup = (mode == AppMode::Mode::Setup);
+    // 20260914 ZJH 左右两栏换页。中央 StationGrid **一个字都不动**（设计 §3.4）
+    m_pLeftStack->setCurrentIndex(bSetup ? 1 : 0);
+    m_pRightStack->setCurrentIndex(bSetup ? 1 : 0);
+    m_pTopBar->setAppMode(bSetup);
+    // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的第一道闸（设计 §3.3）。第二道在
+    // editFlowRequested/nodeSetupRequested 两个入口自己那里，见 guardSetupOnly()
+    m_pTopBar->setEditEntriesVisible(bSetup);
+    if (bSetup) {
+        refreshSetupFacts();
+        refreshSetupPanel();
+    }
+}
+
+bool RunWindow::guardSetupOnly(const QString& strWhat) {
+    // 20260914 ZJH Run 态改参入口的**第二道**闸。为什么第一道（藏按钮）不够：按钮不是唯一的入口——
+    // 还有快捷键、右键菜单、以及将来某人新加的第三条路。藏起来的按钮也仍然可以被程序化 click()。
+    // 这一道摆在"真的要开编辑器了"那一刻，无论用户是从哪条路走过来的都得先过它
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;
+    m_pFooter->showHint(QStringLiteral("运行态不能%1；先切到「设置」").arg(strWhat), 3000);
+    return false;
+}
+
+void RunWindow::refreshSetupFacts() {
+    // 20260914 ZJH 从方案里摘出五步导航要的那几个数。摘的过程本身没有分支，不值得单独测；
+    // 真正的判据（哪一步该是什么状态）在 SetupSteps 那个纯函数层，有自己的用例
+    SetupFacts facts;
+    facts.bHasRecipe = !m_solution.strName.isEmpty();
+    const QString strStation = m_pRail->currentStation();
+    for (const vision::StationDef& station : m_solution.stations) {
+        if (station.strName != strStation) continue;
+        for (const auto& node : station.flow.nodes) {
+            // 20260914 ZJH 图像源是第 ② 步的事，不该替第 ③ 步充数（SetupFacts::nNodes 的注释原话）
+            if (node.strType == QStringLiteral("ImageSource")) { facts.bHasImageSource = true; continue; }
+            ++facts.nNodes;
+        }
+        break;
+    }
+    // 20260914 ZJH 检查项数与已设公差数取自**最近一条记录**而不是方案：方案里写的是参数，
+    // 而"这一轮到底产出了几条检查项"只有真跑过才知道（SetupSteps 那层 nCheckItems 与 nNodes 分开的理由）
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it != m_mapLatest.constEnd() && it->pDisplay) {
+        facts.nCheckItems = static_cast<int>(it->pDisplay->items.size());
+        for (const abi::CheckItem& item : it->pDisplay->items) {
+            // 20260914 ZJH "设了上下限" = 至少有一边不是 ±1e9 那个"不限"哨兵（abi::CheckItem::unlimited）
+            if (!abi::CheckItem::unlimited(item.dMin) || !abi::CheckItem::unlimited(item.dMax)) ++facts.nJudgedItems;
+        }
+    }
+    // 20260914 ZJH 输出字段勾选是 M1-T4 输出页的事，本切片还没有那份数据，留 0——
+    // 于是第 ⑤ 步恒为 Todo，提示语说"可以不勾"，不会误导用户以为界面坏了
+    m_pNav->setFacts(facts);
+}
+
+void RunWindow::refreshSetupPanel() {
+    // 20260914 ZJH 五步各自的面板内容是 M1-T3…T6 的事。本切片把线接通、摆一句诚实的占位文字：
+    // 留一片空白会让人以为界面坏了
+    const SetupStep step = m_pNav->currentStep();
+    m_pSetupHint->setText(QStringLiteral("%1\n\n%2\n\n（这一步的面板在后续切片中接入）")
+                              .arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
 }
 
 void RunWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning) {

@@ -1,5 +1,7 @@
 #pragma once
+#include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
+#include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
 #include "PropertyPanel.h"
 #include "RailBar.h"
@@ -23,7 +25,9 @@
 #include <QVector>
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
-class QShortcut;   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
+class QShortcut;
+class QLabel;          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示，只在 .cpp 里 new
+class QStackedWidget;  // 20260914 ZJH M1-T1：左右两栏按态换页   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
 
 namespace quartz::ui {
 
@@ -140,6 +144,16 @@ private slots:
     void onStepTimeout();
 
 private:
+    // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）
+    // 都汇到这一个槽，界面才不会出现"从某一条路进来时少刷了一半"的分岔
+    void applyAppMode(AppMode::Mode mode);
+    // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
+    // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
+    // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
+    bool guardSetupOnly(const QString& strWhat);
+    void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
+    void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
+
     // 20260907 ZJH 终审 I-4：「回到实时模式」这一整套动作抽成一个方法。原先它散在 onStationSelected（切工位）
     // 与 onViewModeToggled 的 else 分支（用户手动点回「实时」）两处，各写各的六件事，已经出过两次不一致：
     // 前者漏了 setNextFrameEnabled(false)（顶栏「下一帧」按钮留在可点状态，点了却没反应），且解冻那句多带了
@@ -182,6 +196,14 @@ private:
     const vision::ToolRegistry&    m_registry;
     TopBar*                        m_pTopBar = nullptr;
     RailBar*                       m_pRail = nullptr;
+    // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）。左右两栏按态换页，**中央 StationGrid 原地不动**——
+    // 格子里存着每个工位当前那张图与冻结态，换态时重建一次全没了、切回来是一片黑，而用户切到设置的动机
+    // 往往正是"我看到画面上有问题，去设置里看看"（设计 §3.4）
+    QStackedWidget*                m_pLeftStack = nullptr;    // 页 0 = RailBar（Run）／页 1 = SetupNavigator（Setup）
+    QStackedWidget*                m_pRightStack = nullptr;   // 页 0 = 页签（Run）／页 1 = 五步面板（Setup）
+    SetupNavigator*                m_pNav = nullptr;
+    QWidget*                       m_pSetupPanels = nullptr;
+    QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;

@@ -35,6 +35,15 @@ public:
     // 非 bStep 时隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
     // 这个动作压根不该存在，不是暂时不能点）
     void setViewMode(bool bStep);
+
+    // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：程序化同步「运行 / 设置」两段的按下态。
+    // **不回发 appModeToggled**，同 setViewMode 的既有约定——回发会让"界面在同步自己"与"用户点了"
+    // 在槽里分不开，接线方只能加标志位去猜
+    void setAppMode(bool bSetup);
+    // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
+    // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
+    // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
+    void setEditEntriesVisible(bool bVisible);
     void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」按钮的可用性。**禁用而不是隐藏**——与
     // setRunControlAvailable/setViewMode 那两处"隐藏"的场景不同：那两处说的是"这个动作在这个场景压根不存在"，
@@ -48,6 +57,8 @@ public:
 signals:
     void runToggleClicked();
     void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
+    // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
+    void appModeToggled(bool bSetup);
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -66,6 +77,7 @@ private:
     // 变成 colorPrimary，但文字色不会跟着变，primary 属性额外把文字钉成 colorOnAccent，同 EditorToolBar::
     // setApplyPending 的既有 unpolish/polish 手法）；setViewMode() 与用户点击两条路径都要调，两个按钮都要过一遍
     void refreshViewModeStyle();
+    void refreshAppModeStyle();   // 20260914 ZJH 两段谁选中给谁 [primary="true"]，同 refreshViewModeStyle
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     QLabel*      m_pSolutionChip = nullptr;  // 方案名
@@ -82,6 +94,9 @@ private:
     QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
     QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
     QButtonGroup* m_pViewModeGroup = nullptr;   // 「实时」「单帧」互斥分组
+    QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「运行」态，与 m_pBtnSetupMode 互斥
+    QPushButton* m_pBtnSetupMode = nullptr;     // 「设置」态
+    QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
     QPushButton* m_pBtnTheme     = nullptr;
