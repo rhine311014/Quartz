@@ -351,6 +351,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
     m_pJudge->setItems({});
     refreshRegionPage();   // 20260914 ZJH M1-T6：「区域」页按新节点重喂（m_strStation/m_strNode 在上面已经设好）
+    feedJudgeStats();      // 20260915 ZJH M3-T3：判定页的「图集」列按新节点重喂
     // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
     // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
     {
@@ -842,6 +843,20 @@ void NodeSetupWindow::refreshBarEnabled() {
     const bool bBusy = m_pLocalRunner->busy();
     m_pBar->setGrabEnabled(!m_bSessionActive && !bBusy);
     m_pBar->setRunEnabled(!m_bSessionActive && !bBusy);
+}
+
+void NodeSetupWindow::setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats) {
+    m_strStatsStation = strStation;
+    m_vecStats = vecStats;
+    feedJudgeStats();
+}
+
+void NodeSetupWindow::feedJudgeStats() {
+    QVector<ItemStats> vecMine;
+    if (!m_strNode.isEmpty() && m_strStatsStation == m_strStation) {
+        for (const ItemStats& s : m_vecStats) if (s.strNode == m_strNode) vecMine.push_back(s);
+    }
+    m_pJudge->setImageSetStats(vecMine);
 }
 
 void NodeSetupWindow::refreshRegionPage() {

@@ -14,6 +14,7 @@ add_library(quartz_ui STATIC
     # 20260915 ZJH M3-T3：图集扫描（纯函数）与图集批跑（持 LocalFlowRunner，逐张读文件成帧），见 TestImageSet.cpp / TestBatchRunner.cpp
     ${QZ_ADAPTER_DIR}/ImageSet.cpp
     ${QZ_ADAPTER_DIR}/BatchRunner.cpp
+    ${QZ_ADAPTER_DIR}/ImageSetStats.cpp   # 20260915 ZJH M3-T3 第四项：按检查项统计 + 边距定限（TestImageSetStats.cpp）
     # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
     # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）

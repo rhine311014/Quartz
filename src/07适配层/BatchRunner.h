@@ -35,6 +35,7 @@ public:
     explicit BatchRunner(const vision::ToolRegistry& registry, QObject* pParent = nullptr);
 
     bool busy() const { return m_bBusy; }
+    QString station() const { return m_strStation; }   // 20260915 ZJH 最近一批是哪个工位的（finished 之后组合根算统计要用）
     // 20260915 ZJH 异步：忙则忽略并返回假。完成（含取消）发 finished
     bool start(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
     void cancel();   // 当前这张跑完就停，finished 的 bCancelled 为真

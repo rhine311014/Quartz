@@ -9,6 +9,8 @@
 // 与「设定」页的分工：设定页从此**不再显示 Judge 档参数**（PropertyPanel::setHiddenTiers），
 // 上下限只在这一页改——两处都能改同一个数，用户改了一处看另一处没变，就会以为软件坏了
 #include "CheckItem.h"
+#include "ImageSetStats.h"   // 20260915 ZJH M3-T3：「按图集」要的统计
+#include "JudgeMath.h"       // 20260915 ZJH writeLimits 的 LimitKeys
 #include "ParamSpec.h"
 
 #include <QString>
@@ -37,6 +39,9 @@ public:
     // 20260914 ZJH 这一轮的检查项（当前值/上下限/灯都从这里来）。**只收本节点的**——窗口按节点名过滤后再给。
     // 每次给的是全量快照，与 CheckItemTable::setContent 同一约定
     void setItems(const QVector<abi::CheckItem>& vecItems);
+    // 20260915 ZJH M3-T3 第四项：图集批跑的统计（只给本节点的，窗口按工位/节点过滤后喂）。有了它「图集」列显示
+    // "n=20 396~404"，「按图集」按钮按"极值 ± 边距%"生成上下限；没有就显示「—」、按钮灰
+    void setImageSetStats(const QVector<ItemStats>& vecStats);
 
 signals:
     // 20260914 ZJH 有一条限值写回成功了。窗口据此重跑一次本地（M1-T4 的"改参自动运行到此"）并刷新设定页
@@ -45,11 +50,16 @@ signals:
 private:
     void rebuild();
     void onTolerance(int nRow);   // 「±」被点：弹窗问公差 → JudgeMath 算 → 写回两个键
+    void onFromImageSet(int nRow);   // 20260915 ZJH 「按图集」被点：弹窗问边距% → ImageSetStats 算 → 写回两个键
+    // 20260915 ZJH 两条路共用的写回：先下限后上限，第一个失败就停（只写一半比不写更糟）；成功后提示并发 limitChanged
+    bool writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, double dMin, double dMax);
+    const ItemStats* statsFor(const abi::CheckItem& ci) const;
 
     QTableWidget*              m_pTable = nullptr;
     QLabel*                    m_pHint = nullptr;
     QVector<abi::ParamSpec>    m_vecSpecs;
     QVector<abi::CheckItem>    m_vecItems;
+    QVector<ItemStats>         m_vecStats;   // 20260915 ZJH 本节点的图集统计（可空）
     SetParamFn                 m_fnSetParam;
 };
 

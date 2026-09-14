@@ -2,6 +2,14 @@
 
 ## [2026-09-15]
 
+### 01:45 - M3-T3 第四项：判定页「按图集」——图集统计 → 极值 ± 边距 生成上下限（界面/HMI 线）
+- **修改文件**: `src/07适配层/{ImageSetStats.h,ImageSetStats.cpp}`（新增）、`src/07适配层/BatchRunner.h`、`src/09界面/节点设置/{JudgePage.h,JudgePage.cpp,NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSetStats.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `ImageSetStats`（纯函数）：批跑结果按 (节点, 来源) 聚合 n/min/max/均值/σ，没跑通的图与 NaN 跳过；`proposeLimits` 按**极差**放边距（下限 = min − 极差·m%，上限 = max + 极差·m%），取整方向保样本（下限向下、上限向上），极差为 0 按 |均值| 放宽、全 0 也不出死限。② 判定页加「图集」列（"n=20 396~404"，悬停看均值/σ）与「按图集」按钮：弹窗显示统计、边距缺省 10%，写回走与「±」同一条 `writeLimits`（先下限后上限，第一个失败就停）。③ 组合根在 `BatchRunner::finished` 时算统计交给设置窗口，窗口按工位/节点筛后喂判定页；没跑过图集时按钮灰并提示"先在调机态第 ② 步对图集「模拟运行」"。判定页表格列宽也改成填完量一次。
+  **验证**：`TestImageSetStats` 2 条。全量 **825 passed / 0 failed**（19382 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。按钮真机未点验（要先批跑再开设置窗口，流程与上一条相同）。**M3-T3 四项至此全部落地**（ImageSource 的 `imageSet` 来源是算子，归算法线）。
+- **关联功能**: M3 数据闭环 T3
+
+
 ### 01:25 - M3-T3 真机点验通过：记住图集目录、20 张批跑、双击导航到设置窗口（界面/HMI 线）
 - **修改文件**: `src/07适配层/{AppSettings.h,AppSettings.cpp}`、`src/09界面/图集/ImageSetPanel.cpp`、`docs/images/{m3-imageset-batch.png,m3-imageset-navigate.png}`（新增）
 - **修改类型**: 修改

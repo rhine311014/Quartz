@@ -6,6 +6,7 @@
 #include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
+#include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -396,6 +397,11 @@ int main(int argc, char* argv[]) {
                          }
                          if (strNode.isEmpty()) return;
                          setup.open(strStation, strNode, QString(), QString(), pFrame);
+                     });
+    // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给设置窗口的判定页（「按图集」按极值 ± 边距 定上下限）
+    QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &setup,
+                     [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点

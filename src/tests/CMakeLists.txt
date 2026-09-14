@@ -305,6 +305,8 @@ add_executable(quartz_tests
     # 20260915 ZJH M3-T3：图集扫描的三来源原判定与坏索引；批跑逐张成帧、坏文件记失败往下走、汇总误判、异步三信号
     TestImageSet.cpp
     TestBatchRunner.cpp
+    # 20260915 ZJH M3-T3 第四项：聚合跳过没跑通与 NaN；边距按极差、取整方向保样本、零极差不出死限
+    TestImageSetStats.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

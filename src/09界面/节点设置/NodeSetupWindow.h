@@ -23,6 +23,7 @@
 // 20260909 ZJH 生命周期与 EditorWindow 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
 // （WA_DeleteOnClose 显式关掉），下次 open() 换目标节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
+#include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
@@ -62,6 +63,9 @@ public:
     // 都读不出来（PropertyPanel 读的是 Solution），开出来只会是一张空表
     void open(const QString& strStation, const QString& strNode, const QString& strAction,
               const QString& strKey, const abi::FramePtr& pFrame);
+    // 20260915 ZJH M3-T3 第四项：图集批跑完的统计（组合根从 BatchRunner::finished 算好交进来）。记下来，open() 时按
+    // 本窗口的工位/节点过滤后喂给判定页；窗口正开着同一工位时立刻喂
+    void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
     // 与 EditorWindow::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
@@ -158,6 +162,9 @@ private:
 
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
+    QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
+    QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
+    void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页
 
     // 20260909 ZJH 当前工作图。未初始化 = 没有工作图（提示「无工作图：换图…或抓当前帧」）。
     // 它是本窗口的核心状态：训练的参考图、区域会话/检视的底图、本地试跑喂给流程的那一帧，全是它
