@@ -272,6 +272,48 @@ quint32 flowFingerprint(const QByteArray& flowJson) {
     return n == 0 ? 1u : n;
 }
 
+QSet<QString> toolTypesOf(const QByteArray& flowJson) {
+    QSet<QString> set;
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return set;
+    for (const QJsonValue& v : doc.object().value(QStringLiteral("nodes")).toArray()) {
+        const QString strType = v.toObject().value(QStringLiteral("type")).toString();
+        if (!strType.isEmpty()) set.insert(strType);
+    }
+    return set;
+}
+
+bool toolSpecsCompatible(const ToolSpecMap& local, const ToolSpecMap& remote, const QSet<QString>& setTools,
+                         QString* pWhy, QStringList* pUnverifiable) {
+    if (remote.isEmpty()) return true;   // 20260914 ZJH 老版本从机没报：未知不算错
+    QStringList lstTools = setTools.values();
+    lstTools.sort();                     // 报文顺序稳定，同一个错每次报出来一个字不差
+    QStringList lstProblems;
+    for (const QString& strTool : lstTools) {
+        const auto itL = local.constFind(strTool);
+        if (itL == local.constEnd()) { if (pUnverifiable) *pUnverifiable << strTool; continue; }
+        const auto itR = remote.constFind(strTool);
+        if (itR == remote.constEnd()) { lstProblems << QStringLiteral("算子 %1：从机没有装").arg(strTool); continue; }
+        const QMap<QString, QString>& l = itL.value();
+        const QMap<QString, QString>& r = itR.value();
+        QStringList lstKeys;
+        for (auto it = l.constBegin(); it != l.constEnd(); ++it) {
+            const auto jt = r.constFind(it.key());
+            if (jt == r.constEnd())
+                lstKeys << QStringLiteral("键 %1 只有主机有").arg(it.key());
+            else if (jt.value() != it.value())
+                lstKeys << QStringLiteral("键 %1 主机 %2、从机 %3").arg(it.key(), it.value(), jt.value());
+        }
+        for (auto it = r.constBegin(); it != r.constEnd(); ++it)
+            if (!l.contains(it.key())) lstKeys << QStringLiteral("键 %1 只有从机有").arg(it.key());
+        if (!lstKeys.isEmpty()) lstProblems << QStringLiteral("算子 %1：%2").arg(strTool, lstKeys.join(QStringLiteral("；")));
+    }
+    if (lstProblems.isEmpty()) return true;
+    if (pWhy) *pWhy = lstProblems.join(QStringLiteral("。"));
+    return false;
+}
+
 bool flowAllowedOnSlave(const QString& strStation, const QByteArray& flowJson, QString* pErr) {
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
     QJsonParseError err{};

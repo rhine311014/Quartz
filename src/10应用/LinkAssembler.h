@@ -134,12 +134,14 @@ public:
 
     // ======================= HC10：方案版本戳 =======================
     struct FlowMatchStats {
-        quint64 nMismatchAlarms = 0;   // 报过几次「方案不一致」
-        quint64 nMismatched     = 0;   // 当前有几个远程工位跑着别的方案
-        quint64 nStaleRecords   = 0;   // 因指纹对不上被丢掉的记录条数（累计）
+        quint64 nMismatchAlarms     = 0;   // 报过几次「方案文件不一致」（HC10）
+        quint64 nSpecMismatchAlarms = 0;   // 报过几次「算子参数规格不一致」（HC11）
+        quint64 nMismatched         = 0;   // 当前有几个远程工位不可信（方案或规格任一不一致）
+        quint64 nStaleRecords       = 0;   // 被丢掉的记录条数（两种原因合计）
     };
     FlowMatchStats flowStats() const;
-    // 20260914 ZJH 这个远程工位跑的是不是主机以为的那份方案。不是远程工位 ⇒ 恒真
+    // 20260914 ZJH 这个远程工位跑的是不是主机以为的那份方案、**而且**算子参数规格也一致。
+    // 两者任一不成立都为假——对界面来说是同一件事：这一站的结果现在不可信。不是远程工位 ⇒ 恒真
     bool flowMatched(const QString& strStation) const;
 
 private:
@@ -185,6 +187,21 @@ private:
     // 20260914 ZJH 从机报来（心跳或记录上）某工位的方案指纹，与主机自己那份比，
     // 只在**变化**时记日志与推送——一个工位只报一次，直到它变回来
     void noteFlowVersion(const QString& strStation, const QString& strLink, quint32 nGot);
+    // ---- HC11：参数指纹 ----
+    // 20260914 ZJH 链路刚上线时，拿对端报的算子签名表与主机自己的比，逐个远程工位判
+    void checkToolSpecs(LinkSlot* pSlot);
+    // 20260914 ZJH 两类「不可信」共用一条推送：方案文件不一致（HC10）与算子规格不一致（HC11）。
+    // 各自只在**变化**时报；推给界面的 bMatched 是**合起来**的结论（两者都一致才为真），
+    // 否则一边恢复了、另一边还坏着，界面会先看到一句「恢复」
+    enum class TrustKind { Flow, Spec };
+    void noteTrust(const QString& strStation, const QString& strLink, TrustKind kind, bool bMatched, const QString& strDetail);
+    bool stationTrustedLocked(const QString& strStation) const;
+    // 20260914 ZJH 主机侧：本机装着的每个算子的参数签名表（装配期从算子表算一次，之后只读）
+    link::ToolSpecMap                                   m_mapLocalToolSpecs;
+    // 20260914 ZJH 主机侧：远程工位 → 它的流程用到的算子类型（只比交集）
+    QHash<QString, QSet<QString>>                       m_mapStationTools;
+    // 20260914 ZJH 主机侧：远程工位 → 算子规格是不是一致。受 m_alignMutex 保护
+    QHash<QString, bool>                                m_mapSpecMatched;
     // 20260914 ZJH 主机侧：工位 → 主机方案里这一站的指纹。装配期写、之后只读，不用锁
     QHash<QString, quint32>                             m_mapFlowExpected;
     // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护

@@ -414,3 +414,35 @@ TEST_CASE("执行器 ⑩: 从机上报的记录带着别的方案指纹时丢弃
     CHECK_FALSE(ex.dispatch(f));
     CHECK(ex.staleRecords() == 1);
 }
+
+TEST_CASE("执行器 ⑪: 推方案前过规格闸，闸说不行就不推、原因原样往外传、一个字节都不发") {
+    // 20260914 ZJH HC11（用户裁定「参数规格不一致 ⇒ 拒绝推送，报明哪个算子哪些键」）。
+    // 闸怎么判由拥有者定（它手里才有两端的签名表），本类只保证**方案不离开主机**
+    LinkPair link;
+    link.handshake();
+    RemoteExecutor ex(QStringLiteral("工位RG"), *link.pMaster);
+    const QByteArray flow = QByteArrayLiteral(R"({"nodes":[{"name":"卡","type":"Caliper","params":{}}],"edges":[]})");
+    QString strErr;
+
+    // 没接闸 ⇒ 照推
+    REQUIRE(ex.pushFlow(flow, 1, &strErr));
+    const int nAfterFirst = link.wire.toB.size();
+
+    int nAsked = 0;
+    ex.setPushGate([&](const QByteArray& j, QString* pErr) {
+        ++nAsked;
+        CHECK(j == flow);
+        if (pErr) *pErr = QStringLiteral("算子 Caliper：键 threshold 主机 Double|0|50、从机 Double|0|100");
+        return false;
+    });
+    CHECK_FALSE(ex.pushFlow(flow, 2, &strErr));
+    CHECK(nAsked == 1);
+    CHECK(strErr.contains(QStringLiteral("算子 Caliper")));
+    CHECK(strErr.contains(QStringLiteral("键 threshold")));
+    CHECK(link.wire.toB.size() == nAfterFirst);   // 一个字节都没发
+
+    ex.setPushGate([&](const QByteArray&, QString*) { ++nAsked; return true; });
+    CHECK(ex.pushFlow(flow, 3, &strErr));
+    CHECK(nAsked == 2);
+    CHECK(link.wire.toB.size() > nAfterFirst);
+}

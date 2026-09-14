@@ -5,6 +5,7 @@
 #include "HalconEngine.h"
 #include "LogThrottle.h"
 #include "Logger.h"
+#include "ParamSignature.h"   // 20260914 ZJH HC11：abi 那一份签名实现，两端共用
 #include <QJsonDocument>
 #include <QThread>
 #include <QTimer>
@@ -31,12 +32,22 @@ link::HelloMsg makeHello(const link::LinkConfig& cfg) {
     return hello;
 }
 
+// 20260914 ZJH HC11：本机装着的每个算子的参数签名表。`paramSpecs()` 是常量表（算法线实测 27 个
+// 全是 function-local 的 static const），所以装配期算一次就够
+link::ToolSpecMap toolSpecsOf(const vision::ToolRegistry& reg) {
+    link::ToolSpecMap map;
+    for (const QString& strType : reg.typeNames()) map.insert(strType, abi::paramSignatures(reg.paramSpecs(strType)));
+    return map;
+}
+
 link::LinkSession::Config sessionCfgOf(const link::LinkConfig& cfg, bool bIsMaster,
-                                       const QStringList& lstLocalTools) {
+                                       const QStringList& lstLocalTools,
+                                       const link::ToolSpecMap& mapLocalToolSpecs = {}) {
     link::LinkSession::Config sc;
     sc.bIsMaster = bIsMaster;
     sc.hello = makeHello(cfg);
     sc.lstLocalTools = lstLocalTools;
+    sc.mapLocalToolSpecs = mapLocalToolSpecs;
     sc.nHeartbeatMs = cfg.nHeartbeatMs;
     sc.nMissesToLose = cfg.nMissesToLose;
     sc.nBackoffStartMs = cfg.nBackoffStartMs;
@@ -94,9 +105,12 @@ void LinkAssembler::clearAll() {
         m_mapPartAligned.clear();
         m_alignStats = PartAlignStats{};
         m_mapFlowMatched.clear();
+        m_mapSpecMatched.clear();
         m_flowStats = FlowMatchStats{};
     }
     m_mapFlowExpected.clear();
+    m_mapStationTools.clear();
+    m_mapLocalToolSpecs.clear();
     m_pAgent.reset();
     m_mapLocals.clear();
     m_mapExecutors.clear();
@@ -144,6 +158,7 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
     aggCfg.nMaxPending = m_cfg.nAggregateMaxPending;
     aggCfg.missing = m_cfg.missing;
     m_pAggregator = std::make_unique<link::PartAggregator>(aggCfg);
+    m_mapLocalToolSpecs = toolSpecsOf(assembler.registry());   // 20260914 ZJH HC11
 
     // 每台从机一条链路（架构文档 §9 线程表：主机侧「每从机 1」条）
     for (const link::SlaveEndpoint& ep : m_cfg.vecSlaves) {
@@ -199,6 +214,14 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
                 { QMutexLocker locker(&m_alignMutex); ++m_flowStats.nStaleRecords; }
                 noteFlowVersion(strStation, strLink, nGot);
             });
+            // 20260914 ZJH HC11：这一站的流程用到哪些算子（只比交集），以及推方案前的规格闸。
+            // 闸在**调用方线程**上判：主机的签名表装配后只读，对端的那份是 LinkWorker 的带锁快照
+            m_mapStationTools.insert(def.strName, link::toolTypesOf(QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact)));
+            m_mapSpecMatched.insert(def.strName, true);
+            pExec->setPushGate([this, pSlot](const QByteArray& flowJson, QString* pErr) {
+                return link::toolSpecsCompatible(m_mapLocalToolSpecs, pSlot->pWorker->remoteToolSpecs(),
+                                                 link::toolTypesOf(flowJson), pErr);
+            });
         }
         pSlot->vecRemotes.push_back(pExec.get());
         m_mapExecutors.insert(def.strName, pExec.get());
@@ -234,7 +257,16 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
     // PartAggregator 一个字都不知道它们的来源有什么不同，这正是执行器抽象要的效果
     link::PartAggregator* pAgg = m_pAggregator.get();
     for (auto& pExec : m_vecExecutors)
-        pExec->setRecordSink([pAgg](const vision::RunRecord& rec) { pAgg->submit(rec); });
+        pExec->setRecordSink([this, pAgg](const vision::RunRecord& rec) {
+            // 20260914 ZJH HC11：不可信的远程工位（算子规格与主机不一致）的记录**不进汇总**，
+            // 汇总按缺席判 NG。方案文件不一致那种在 RemoteExecutor 里按每条记录的指纹已经丢过了，
+            // 这里是工位级的门；本机工位恒可信，一个字不变
+            {
+                QMutexLocker locker(&m_alignMutex);
+                if (!stationTrustedLocked(rec.strStation)) { ++m_flowStats.nStaleRecords; return; }
+            }
+            pAgg->submit(rec);
+        });
 
     // 20260914 ZJH HC9：要盯件号的是**主机驱动不了的那些远程工位**——`Hardware` 被 Line0
     // 打出来、`Continuous` 帧到即跑，两者主机都发不了触发，件号只能靠对齐，也就都会错位。
@@ -253,7 +285,10 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         pSlot->pWorker->setHeartbeatSink([this, strLink](const link::HeartbeatMsg& hb) { onSlaveHeartbeat(strLink, hb); });
         // 20260914 ZJH 状态推送接在**链路线程那一端**，不在 tick 里采样。
         // 采样会漏掉只存在几百毫秒的「握手中」——用例 ⑫ 当场照出来过一次
-        pSlot->pWorker->setStateFn([this, strLink](link::SessionState st) {
+        pSlot->pWorker->setStateFn([this, strLink, pRaw](link::SessionState st) {
+            // 20260914 ZJH HC11：刚上线先比算子规格，再把状态推给界面——界面看到「已上线」时
+            // 这一站可不可信已经定了，不会先绿一下再红
+            if (st == link::SessionState::Online) checkToolSpecs(pRaw);
             if (m_linkStateFn) m_linkStateFn(strLink, st);
         });
         pSlot->pWorker->setFrameSink([pRaw](const link::LinkFrame& f) {
@@ -287,7 +322,8 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     wc.strName = pSlot->strName;
     // 20260914 ZJH 从机在 HelloAck 里回报本机算子清单，主机推方案前逐节点比对（架构文档 §8.4）。
     // 不报的话主机只能把方案推过去、等这一站跑到那个节点才报错——那时产线已经在跑了
-    wc.session = sessionCfgOf(m_cfg, /*bIsMaster*/false, assembler.registry().typeNames());
+    wc.session = sessionCfgOf(m_cfg, /*bIsMaster*/false, assembler.registry().typeNames(),
+                              toolSpecsOf(assembler.registry()));   // 20260914 ZJH HC11：连参数规格一起报
     const quint16 nPort = m_cfg.nListenPort;
     pSlot->pWorker = std::make_unique<link::LinkWorker>(wc, [nPort] {
         return makeTcpLinkAcceptor(nPort);
@@ -407,37 +443,82 @@ void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& st
     const quint32 nExpected = m_mapFlowExpected.value(strStation, 0);
     if (nExpected == 0 || nGot == 0) return;
     const bool bMatched = nGot == nExpected;
-    {
-        QMutexLocker locker(&m_alignMutex);
-        const auto it = m_mapFlowMatched.find(strStation);
-        if (it == m_mapFlowMatched.end()) return;      // 不是远程工位，不归这里管
-        if (it.value() == bMatched) return;            // 没变化：一个工位只报一次，不刷屏
-        it.value() = bMatched;
-        if (bMatched) {
-            if (m_flowStats.nMismatched > 0) --m_flowStats.nMismatched;
-        } else {
-            ++m_flowStats.nMismatchAlarms;
-            ++m_flowStats.nMismatched;
-        }
-    }
     // 20260914 ZJH 指纹按 8 位十六进制给：两边对照方案文件时要能报得出「我这份是 xxxxxxxx」
     const QString strGot = QStringLiteral("%1").arg(nGot, 8, 16, QLatin1Char('0'));
     const QString strExp = QStringLiteral("%1").arg(nExpected, 8, 16, QLatin1Char('0'));
-    QString strWhy;
+    noteTrust(strStation, strLink, TrustKind::Flow, bMatched,
+              bMatched ? QStringLiteral("从机的方案指纹 %1 与主机一致").arg(strGot)
+                       : QStringLiteral("从机跑的方案指纹是 %1，主机方案里这一站是 %2——两台机的方案不是同一份")
+                             .arg(strGot, strExp));
+}
+
+void LinkAssembler::checkToolSpecs(LinkSlot* pSlot) {
+    // 20260914 ZJH HC11：跑在那条链路的线程上，刚上线那一刻。对端没报（老版本从机）就说一声、不判
+    const link::ToolSpecMap remote = pSlot->pWorker->remoteToolSpecs();
+    if (remote.isEmpty()) {
+        if (!pSlot->vecRemotes.empty())
+            QZ_LOGW("LinkAssembler", QStringLiteral("从机「%1」没报算子参数规格（老版本），跳过比对——"
+                                                    "同名算子的参数规格是否一致无法校验").arg(pSlot->strName));
+        return;
+    }
+    for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
+        const QString strStation = pRemote->station();
+        QString strWhy;
+        QStringList lstUnverifiable;
+        const bool bOk = link::toolSpecsCompatible(m_mapLocalToolSpecs, remote, m_mapStationTools.value(strStation),
+                                                   &strWhy, &lstUnverifiable);
+        // 20260914 ZJH 前提三：主机自己没装那个插件，连指纹都算不出。文案写成「两端都没法校验」
+        // 而不是「缺键」——前者才会让人去装插件，后者会被当成小事忽略
+        if (!lstUnverifiable.isEmpty())
+            QZ_LOGW("LinkAssembler", QStringLiteral("工位 %1 的算子 %2 主机没装，这些节点两端都没法校验")
+                                         .arg(strStation, lstUnverifiable.join(QStringLiteral("、"))));
+        noteTrust(strStation, pSlot->strName, TrustKind::Spec, bOk,
+                  bOk ? QStringLiteral("算子参数规格与主机一致") : strWhy);
+    }
+}
+
+bool LinkAssembler::stationTrustedLocked(const QString& strStation) const {
+    return m_mapFlowMatched.value(strStation, true) && m_mapSpecMatched.value(strStation, true);
+}
+
+void LinkAssembler::noteTrust(const QString& strStation, const QString& strLink, TrustKind kind, bool bMatched,
+                              const QString& strDetail) {
+    bool bTrusted = true;
+    bool bOtherBad = false;
+    {
+        QMutexLocker locker(&m_alignMutex);
+        QHash<QString, bool>& map = kind == TrustKind::Flow ? m_mapFlowMatched : m_mapSpecMatched;
+        const auto it = map.find(strStation);
+        if (it == map.end()) return;                   // 不是远程工位，不归这里管
+        if (it.value() == bMatched) return;            // 没变化：一个工位只报一次，不刷屏
+        it.value() = bMatched;
+        if (!bMatched) ++(kind == TrustKind::Flow ? m_flowStats.nMismatchAlarms : m_flowStats.nSpecMismatchAlarms);
+        // 20260914 ZJH 当前不可信的工位数按合起来的结论重数，两张表任一为假就算一个
+        quint64 n = 0;
+        for (auto jt = m_mapFlowMatched.constBegin(); jt != m_mapFlowMatched.constEnd(); ++jt)
+            if (!stationTrustedLocked(jt.key())) ++n;
+        m_flowStats.nMismatched = n;
+        bTrusted = stationTrustedLocked(strStation);
+        bOtherBad = bMatched && !bTrusted;
+    }
+    const QString strKind = kind == TrustKind::Flow ? QStringLiteral("方案") : QStringLiteral("算子参数规格");
+    QString strWhy = strDetail;
     if (bMatched) {
-        strWhy = QStringLiteral("从机的方案指纹 %1 与主机一致，恢复").arg(strGot);
-        QZ_LOGI("LinkAssembler", QStringLiteral("工位 %1（链路 %2）方案已一致：%3").arg(strStation, strLink, strWhy));
+        strWhy += QStringLiteral("，恢复");
+        // 一边恢复了、另一边还坏着：界面不能只看到「恢复」两个字
+        if (bOtherBad)
+            strWhy += kind == TrustKind::Flow ? QStringLiteral("（但算子参数规格仍不一致）")
+                                              : QStringLiteral("（但方案文件仍不一致）");
+        QZ_LOGI("LinkAssembler", QStringLiteral("工位 %1（链路 %2）%3已一致：%4").arg(strStation, strLink, strKind, strWhy));
     } else {
-        strWhy = QStringLiteral("从机跑的方案指纹是 %1，主机方案里这一站是 %2——两台机的方案不是同一份")
-                     .arg(strGot, strExp);
         // 20260914 ZJH 用 Error：这一站的记录从此被丢弃、汇总按缺席判，整线会一路 NG——
         // 现场第一反应是怀疑产品，这条日志必须刺眼到让人先看它
-        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）方案不一致：%3。"
-                                                "**该工位的记录从此丢弃，直到从机换回同一份方案**")
-                                     .arg(strStation, strLink, strWhy));
+        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）%3不一致：%4。"
+                                                "**该工位的记录从此丢弃，直到两端一致**")
+                                     .arg(strStation, strLink, strKind, strWhy));
     }
     // 出了锁再推：回调会一路跑到界面那条桥上，持锁推的话界面回头问一次 flowStats() 就是自锁
-    if (m_flowMatchFn) m_flowMatchFn(strStation, bMatched, strWhy);
+    if (m_flowMatchFn) m_flowMatchFn(strStation, bTrusted, strWhy);
 }
 
 void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb) {
@@ -516,7 +597,7 @@ LinkAssembler::FlowMatchStats LinkAssembler::flowStats() const {
 
 bool LinkAssembler::flowMatched(const QString& strStation) const {
     QMutexLocker locker(&m_alignMutex);
-    return m_mapFlowMatched.value(strStation, true);   // 不是远程工位 ⇒ 恒真
+    return stationTrustedLocked(strStation);   // 不是远程工位 ⇒ 恒真
 }
 
 link::PlcPartSource::Stats LinkAssembler::partStats() const {

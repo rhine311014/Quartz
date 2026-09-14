@@ -137,6 +137,15 @@ QByteArray HelloAckMsg::toPayload() const {
     QJsonArray arr;
     for (const QString& s : lstTools) arr.append(s);
     o.insert(QStringLiteral("tools"), arr);
+    if (!mapToolSpecs.isEmpty()) {
+        QJsonObject specs;
+        for (auto it = mapToolSpecs.constBegin(); it != mapToolSpecs.constEnd(); ++it) {
+            QJsonObject one;
+            for (auto jt = it.value().constBegin(); jt != it.value().constEnd(); ++jt) one.insert(jt.key(), jt.value());
+            specs.insert(it.key(), one);
+        }
+        o.insert(QStringLiteral("toolSpecs"), specs);
+    }
     return dump(o);
 }
 
@@ -154,6 +163,23 @@ bool HelloAckMsg::fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QStr
     if (!vTools.isUndefined() && !vTools.isNull()) {
         if (!vTools.isArray()) { if (pErr) *pErr = QStringLiteral("字段 tools 应为数组"); return false; }
         for (const QJsonValue& v : vTools.toArray()) if (v.isString()) m.lstTools << v.toString();
+    }
+    // 20260914 ZJH HC11：可选。缺键 ⇒ 空表 ⇒ 主机不比（老版本从机）。
+    // 一个算子零个参数也要占一格空对象——「有这个算子但没参数」与「没这个算子」是两回事
+    const QJsonValue vSpecs = o.value(QStringLiteral("toolSpecs"));
+    if (!vSpecs.isUndefined() && !vSpecs.isNull()) {
+        if (!vSpecs.isObject()) { if (pErr) *pErr = QStringLiteral("字段 toolSpecs 应为对象"); return false; }
+        const QJsonObject specs = vSpecs.toObject();
+        for (auto it = specs.constBegin(); it != specs.constEnd(); ++it) {
+            if (!it.value().isObject()) { if (pErr) *pErr = QStringLiteral("toolSpecs.%1 应为对象").arg(it.key()); return false; }
+            QMap<QString, QString> one;
+            const QJsonObject oo = it.value().toObject();
+            for (auto jt = oo.constBegin(); jt != oo.constEnd(); ++jt) {
+                if (!jt.value().isString()) { if (pErr) *pErr = QStringLiteral("toolSpecs.%1.%2 应为字符串").arg(it.key(), jt.key()); return false; }
+                one.insert(jt.key(), jt.value().toString());
+            }
+            m.mapToolSpecs.insert(it.key(), one);
+        }
     }
     *pOut = m;
     return true;

@@ -15,6 +15,7 @@
 // 新版本给某条消息加了字段，老版本收到必须照常工作；报错的话，任何一次加字段都变成一次停线升级。
 #include <QByteArray>
 #include <QHash>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -33,11 +34,19 @@ struct HelloMsg {          // 主 → 从
     static bool fromPayload(const QByteArray& payload, HelloMsg* pOut, QString* pErr);
 };
 
+// 20260914 ZJH HC11：算子类型名 → （参数键 → 签名）。签名由 abi/ParamSignature.h 算，两端同一份实现
+using ToolSpecMap = QHash<QString, QMap<QString, QString>>;
+
 struct HelloAckMsg {       // 从 → 主
     quint16     nProtocolVersion = 1;
     QString     strSoftwareVersion;
     QString     strHalconVersion;
     QStringList lstTools;   // 本机已加载的算子类型名，供主机推方案前比对
+    // 20260914 ZJH HC11：每个算子的参数规格签名表。握手一次报一次（不进心跳——它是静态的，
+    // 27 个算子约几 KB，每 500 ms 带一遍是浪费）。**只比名字挡不住版本漂移**：
+    // 同名 `Caliper` 装着旧版插件时握手照过，主机推带新键的方案过去，旧算子把新键静默丢掉，
+    // 主机判 NG 的东西从机判 OK 而两边都不报错。缺这个键 = 老版本从机 ⇒ 主机不判（未知不算错）
+    ToolSpecMap mapToolSpecs;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QString* pErr);
 };

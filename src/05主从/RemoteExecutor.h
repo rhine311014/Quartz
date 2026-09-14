@@ -47,6 +47,12 @@ public:
     void    setStaleRecordSink(StaleRecordFn fn) { m_stale = std::move(fn); }
     quint64 staleRecords() const { return m_nStale.load(); }   // 丢掉的累计条数，任意线程可读
 
+    // 20260914 ZJH HC11：推方案前的闸（用户裁定「参数规格不一致 ⇒ 拒绝推送，报明哪个算子哪些键」）。
+    // 闸怎么判由拥有者定——它手里才有主机的算子表与对端报的签名表；本类只负责**方案不离开主机**。
+    // 返回 false 时 pErr 已写明原因，本类原样往外传
+    using PushGate = std::function<bool(const QByteArray& flowJson, QString* pErr)>;
+    void    setPushGate(PushGate fn) { m_pushGate = std::move(fn); }
+
 private:
     QString                  m_strStation;
     ILinkSender*             m_pSender;
@@ -54,6 +60,7 @@ private:
     quint32                  m_nExpectedFlow = 0;
     StaleRecordFn            m_stale;
     std::atomic<quint64>     m_nStale{0};
+    PushGate                 m_pushGate;
 };
 
 }

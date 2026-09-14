@@ -18,8 +18,11 @@
 // 工位靠 `StationDef::executor` 认领：`"local"` 在本机跑，`"slave:从机A"` 派给上面那台。
 // 名字对不上的**装配期就拒绝并点名**，不等到运行时那个工位静默不跑——
 // 「方案推上去了但那一站什么都没发生」是现场最难查的一类故障。
+#include "LinkMessage.h"   // 20260914 ZJH HC11：ToolSpecMap
 #include "PartAggregator.h"
 #include <QByteArray>
+#include <QSet>
+#include <QStringList>
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
@@ -122,6 +125,22 @@ bool isMasterOnlyTool(const QString& strToolType);
 // 算不出来（JSON 坏、不是对象）返回 **0**，含义是「未知」，比对方一律不判不一致——
 // 拿一个算错的指纹去报警，比不报警更糟
 quint32 flowFingerprint(const QByteArray& flowJson);
+
+// 20260914 ZJH HC11：**参数指纹**（用户 2026-09-14 裁定：规格不一致时**拒绝推送**，报明哪个算子哪些键对不上）。
+//
+// 流程指纹（HC10）比的是方案文件本身；这条比的是**算子插件的参数规格**——同一份方案推到装着
+// 旧版算子的从机上，流程指纹一致，旧算子把新键静默丢掉，主机判 NG 的从机判 OK 而两边都不报错。
+// 握手只比算子名字挡不住它（名字没变），三个版本号也挡不住（实践中都恒为 "0.1"）。
+//
+// 三条规矩：
+//   * **只比交集**——setTools 是本方案用到的算子；从机多装少装一个用不到的插件不该握不上手；
+//   * **主机自己没有的算子不判**（写进 pUnverifiable）——那时主机连指纹都算不出，
+//     文案要写成「这个节点两端都没法校验」而不是「缺键」，前者才会让人去装插件；
+//   * **从机没报（remote 为空）不判**——老版本从机，未知不算错。
+// 不一致时 pWhy **点名算子与键**，两边的签名都带上：现场拿着这句话能直接对照两台机的插件版本
+QSet<QString> toolTypesOf(const QByteArray& flowJson);
+bool toolSpecsCompatible(const ToolSpecMap& local, const ToolSpecMap& remote, const QSet<QString>& setTools,
+                         QString* pWhy, QStringList* pUnverifiable = nullptr);
 
 // 20260914 ZJH 检查一段 Flow JSON 里有没有只许主机用的算子。
 // 有就返回 false 并在 pErr 里点名（工位 + 节点 + 算子类型）；解不开 JSON 也返回 false。

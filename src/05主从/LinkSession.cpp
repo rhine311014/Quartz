@@ -27,6 +27,7 @@ bool LinkSession::start(qint64 nNowUs, QString* pErr) {
     m_state = SessionState::Handshaking;
     m_parser = FrameParser();     // 新连接 ⇒ 旧缓冲作废，否则半条旧帧会污染新流
     m_lstRemoteTools.clear();
+    m_mapRemoteToolSpecs.clear();
     // 20260913 ZJH 主机先开口（架构文档 §8.4：主机主动连从机）；从机等对方的 Hello 再回
     if (m_cfg.bIsMaster && !sendFrame(LinkMsgType::Hello, m_cfg.hello.toPayload(), &strErr)) {
         enterConnecting(nNowUs, strErr);
@@ -60,6 +61,7 @@ void LinkSession::tryConnect(qint64 nNowUs) {
         m_state = SessionState::Handshaking;
         m_parser = FrameParser();
         m_lstRemoteTools.clear();
+        m_mapRemoteToolSpecs.clear();
         if (m_cfg.bIsMaster && !sendFrame(LinkMsgType::Hello, m_cfg.hello.toPayload(), &strErr))
             enterConnecting(nNowUs, strErr);
         return;
@@ -143,6 +145,7 @@ void LinkSession::handleHello(const LinkFrame& frame, qint64 nNowUs) {
     ack.strSoftwareVersion = m_cfg.hello.strSoftwareVersion;
     ack.strHalconVersion = m_cfg.hello.strHalconVersion;
     ack.lstTools = m_cfg.lstLocalTools;
+    ack.mapToolSpecs = m_cfg.mapLocalToolSpecs;   // 20260914 ZJH HC11：参数规格签名，主机拿它比
     if (!sendFrame(LinkMsgType::HelloAck, ack.toPayload(), &strErr)) { enterConnecting(nNowUs, strErr); return; }
     goOnline(nNowUs);
 }
@@ -154,6 +157,7 @@ void LinkSession::handleHelloAck(const LinkFrame& frame, qint64 nNowUs) {
     if (!HelloAckMsg::fromPayload(frame.payload, &remote, &strErr)) { rejectHandshake(nNowUs, strErr, true); return; }
     if (!handshakeCompatible(m_cfg.hello, remote, &strErr)) { rejectHandshake(nNowUs, strErr, true); return; }
     m_lstRemoteTools = remote.lstTools;   // 推方案前比对就靠它
+    m_mapRemoteToolSpecs = remote.mapToolSpecs;   // 20260914 ZJH HC11
     goOnline(nNowUs);
 }
 

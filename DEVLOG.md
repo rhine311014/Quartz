@@ -2,6 +2,18 @@
 
 ## [2026-09-14]
 
+### 21:25 - HC11 参数指纹：同名算子的参数规格是不是同一套（切片结项）
+- **修改文件**: `src/01视觉内核/abi/{ParamSignature.h}`（新增）, `src/01视觉内核/abi/CMakeLists.txt`, `src/05主从/{LinkMessage.h,.cpp,LinkSession.h,.cpp,LinkWorker.h,.cpp,LinkConfig.h,.cpp,RemoteExecutor.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkMessage.cpp,TestLinkConfig.cpp,TestStationExecutor.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC11.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 用户「按顺序做」的第 ②，裁定是「参数规格不一致 ⇒ 拒绝推送，报明哪个算子哪些键对不上」。洞在握手：三个版本号实践中恒为 "0.1"，算子清单只比名字，于是装着旧版 Caliper 的从机握手照过，旧算子把新键静默丢掉、把更窄的上界悄悄钳位——主机判 NG 的从机判 OK，两边都不报错。HC10 的流程指纹管不了它（两边方案文件一致）。
+  **做法**：签名只此一份（`abi/ParamSignature.h`，header-only，`类型|下界|上界`、无界写 `~`、按 key 有序）；从机在 HelloAck 里报全部算子的签名表（握手一次报一次，不进心跳）；主机**上线那一刻就比**、只比本方案用到的算子，不一致 ⇒ 那一站记录丢弃、报 Error、推 `setFlowMatchFn`；推方案前再过同一道闸拒推并点名。推给界面的是「方案且规格都一致」这个合起来的结论——一边恢复、另一边还坏着时推的仍是不可信（接线 ⑮ 的 ⑤⑥ 专门钉这个）。
+  **与设计的一处有意出入**：定的是哈希四样，落地改成签名串——用户要「报明哪些键」，哈希报不出键；签名串比对即差集、报文自带两边的值。四个坑逐条照办，只是不再多一层 CRC。
+  **为什么上线即比、不等推送**：生产上至今没人调 `pushFlow`，只在推送时拦的话这道闸永远不会被触发。27 个算子插件一行未改。老版本从机没报 ⇒ 不判（未知不算错）；主机没装的算子 ⇒ Warn「两端都没法校验」（这样人才会去装插件）。
+  用例：裸从机夹具（只握手不跑工位，报什么规格由用例定——同一进程里两个 LinkAssembler 用同一份插件造不出「从机装着旧版」这个形状）。变异复核八个变异体（比对当相同 / 不比交集 / 不抄快照 / 不过闸 / 记录照进汇总 / 无界编成 0 / HelloAck 不带表 / 推本路结论不推合起来的）**全部恰好只红对应的用例，无附带伤害**。新增六条用例，两条跑在真 loopback TCP 上。
+  闸门：全目标构建零警告，全量 **719 passed / 0 failed**（本轮前 713）连跑三遍一致，无头 `runs=20 pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+  **没做的**：推方案前的 `load()`→`save()` 参数补全——它是那个不存在的调用方的一部分，不该先加一个没人用的补全；停线机制仍是待办 ③。
+- **关联功能**: 高并发架构线 HC11 参数指纹（结项）
+
 ### 13:58 - HC10 方案版本戳：两台机跑的是不是同一份（切片结项）
 - **修改文件**: `src/05主从/{LinkConfig.h,.cpp,LinkMessage.h,.cpp,SlaveAgent.h,.cpp,RemoteExecutor.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkConfig.cpp,TestStationExecutor.cpp,TestSlaveAgent.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC10.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
 - **修改类型**: 新增/修改

@@ -14,6 +14,9 @@ bool RemoteExecutor::pushFlow(const QByteArray& flowJson, quint32 nFlowVersion, 
     // 「推方案失败 + 一句说清是哪一行」；拦在从机侧的话方案已经过了网，
     // 而主机那边只会收到一条 Ack 说「拒了」——要再翻一次日志才知道拒在哪
     if (!flowAllowedOnSlave(m_strStation, flowJson, pErr)) return false;
+    // 20260914 ZJH HC11：参数规格闸。同样拦在主机这边——方案不离开主机，现场看到的是
+    // 「推方案失败 + 一句点名哪个算子哪些键」，而不是从机那头一条 Ack 说「拒了」
+    if (m_pushGate && !m_pushGate(flowJson, pErr)) return false;
     PushFlowMsg m;
     m.strStation = m_strStation;
     m.flowJson = flowJson;        // 原样转发不解释
