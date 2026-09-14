@@ -31,7 +31,9 @@
 // 20260907 ZJH 生命周期：main.cpp 持它为单例，关闭 = 隐藏（WA_DeleteOnClose 显式关掉），openStation() 再次
 // 显示时按传入的工位/节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直连着），届时只更新画布配色与
 // 预览，代价可忽略，好处是重新显示时画面已经是最新的、不用等下一条记录。
+#include "DisplayPack.h"     // 20260914 ZJH M1-T7c：m_vecLastBriefs（向导视图的结果列）
 #include "FlowCanvasModel.h"
+#include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
@@ -128,6 +130,8 @@ private:
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
     void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
     void refreshApplyPending();                           // 20260907 ZJH I5：按「草稿脏 || 运行待重建」两个事实一起算按钮高亮
+    // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
+    void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
     void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）
     void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
@@ -143,6 +147,8 @@ private:
 
     EditorToolBar* m_pToolBar  = nullptr;
     ToolBox*       m_pToolBox  = nullptr;
+    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）
+    QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     FlowCanvas*    m_pCanvas   = nullptr;
     PreviewStrip*  m_pPreview  = nullptr;
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方

@@ -20,6 +20,7 @@
 #include "PropertyPanel.h"
 #include "Theme.h"
 #include "ToolBox.h"
+#include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
 // 「%1模式下画面即实时，不需要试跑」那句提示。试跑改成本地执行、不再挑触发模式之后没有第二个使用点，一并删掉
 // 20260909 ZJH U1-d Task 4：Overlay.h / QJsonDocument / QJsonObject / QFile / <algorithm> 一并删除——它们的
@@ -62,6 +63,9 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
 
     m_pToolBox = new ToolBox(this);
     m_pToolBox->setMinimumWidth(160);   // 20260907 ZJH 简报硬指标：工具箱最小 160（再窄类别名 + 中文工具名就要截断）
+    // 20260914 ZJH M1-T7c：向导视图放工具箱底下——左栏上半"有哪些工具可加"、下半"流程里已经有哪些、跑得怎么样"，
+    // 两件事都是"看名单"，同一列上下相邻；中间那张画布一个像素都没让出去
+    m_pFlowList = new FlowListView(this);
 
     m_pCanvas  = new FlowCanvas(this);
     m_pPreview = new PreviewStrip(this);
@@ -86,7 +90,12 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     m_pMidSplit->setCollapsible(1, false);   // 20260908 ZJH 预览条同样不许折叠到 0 高：里面是原生 HALCON 窗口，0 高既没意义又给 SetWindowExtents 喂非法尺寸（用户实测 #5154），与 RunWindow 图像区 setCollapsible(1,false) 同款
 
     auto* pMainSplit = new QSplitter(Qt::Horizontal, this);
-    pMainSplit->addWidget(m_pToolBox);
+    auto* pLeftSplit = new QSplitter(Qt::Vertical, this);   // 20260914 ZJH M1-T7c：{ 工具箱 | 向导视图 }
+    pLeftSplit->addWidget(m_pToolBox);
+    pLeftSplit->addWidget(m_pFlowList);
+    pLeftSplit->setSizes({420, 320});
+    pLeftSplit->setOpaqueResize(false);
+    pMainSplit->addWidget(pLeftSplit);
     pMainSplit->addWidget(m_pMidSplit);
     pMainSplit->addWidget(m_pProps);
     // 20260907 ZJH 三份合计 200+940+360 = 1500，与上面 resize(1500,900) 的宽度严丝合缝——不留超出量让分割器
@@ -141,13 +150,23 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260907 ZJH 画布三条信号：任何写模型的动作之后重算「应用到运行」的高亮；被拒的动作（成环/重名/
     // 锁定期）原样摆进提示区；单选变化转给属性面板与预览
     // 20260907 ZJH 修复轮 1（I5）：高亮取「草稿脏 || 运行待重建」两个事实的或，不再只看 dirty()
-    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); });
+    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); refreshFlowList(); });   // 20260914 ZJH M1-T7c：列表跟着模型
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+
+    // 20260914 ZJH M1-T7c：向导视图 ⇄ 画布。选中双向同步（列表 setCurrentNode 不回发，不会互相触发）；
+    // 列表的五个动作全部转给画布——改模型的仍然只有画布这一处
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pFlowList, &FlowListView::setCurrentNode);
+    connect(m_pFlowList, &FlowListView::nodeSelected, this, [this](const QString& strNode) { if (!strNode.isEmpty()) m_pCanvas->selectNode(strNode); });
+    connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &EditorWindow::onRunToNode);
+    connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
+    connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
+    connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
+    connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, false); });
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -162,6 +181,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
         if (bUndo) pStack->undo(); else pStack->redo();
         m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
+        refreshFlowList();           // 20260914 ZJH M1-T7c
         refreshApplyPending();
         m_pToolBar->setHint((bUndo ? QStringLiteral("已撤销：%1") : QStringLiteral("已重做：%1")).arg(strText), false);
     };
@@ -386,6 +406,8 @@ void EditorWindow::loadStation(const QString& strStation) {
     }
     m_pCanvas->rebuildScene();
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
+    m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
+    refreshFlowList();
     m_pProps->showNode(strStation, QString());
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
     // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
@@ -496,6 +518,12 @@ void EditorWindow::onApplyClicked() {
         return;
     }
     applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
+}
+
+void EditorWindow::refreshFlowList(const QVector<vision::NodeBrief>* pBriefs) {
+    if (pBriefs) m_vecLastBriefs = *pBriefs;
+    m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
+    m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
 }
 
 void EditorWindow::refreshApplyPending() {
@@ -759,6 +787,7 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
+    refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
     // 20260909 ZJH 修复轮 1（C1，Critical）：预览三步整体上闸。三个编辑态（ROI 在图编辑 / 区域会话 / 检视）
     // 期间**一步都不能做**——① `setFrozen(false)` 之后 showRecord 会把底图换成这次运行的图，用户正在拖的
     // ROI 手柄底下就换了一张图，画完的框会落到另一张图上、提交进配方；② 就算不换图，`PreviewStrip::showRecord`
@@ -921,6 +950,7 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
     // 花括号（`{}` 不是有类型的表达式，不能当条件运算符的第三操作数）
     const QVector<vision::NodeBrief> vecNodes = latest.pDisplay ? latest.pDisplay->nodes : QVector<vision::NodeBrief>{};
     m_pCanvas->applyBriefs(vecNodes);
+    refreshFlowList(&vecNodes);   // 20260914 ZJH M1-T7c：产线记录流也刷列表的结果列
     // 20260907 ZJH 冻结判断在 HalconView::showRecord 内部（冻结时第一句就 return），本类不重复判断——
     // 重复判断就会出现两处"什么算冻结"的定义，迟早分叉。
     // 20260907 ZJH 修复轮 1（I2）：但 ROI 编辑期必须整条跳过，光靠冻结拦不住——PreviewStrip::showRecord

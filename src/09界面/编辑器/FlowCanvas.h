@@ -60,6 +60,10 @@ public:
     void    pasteFromClipboard(const QPointF* pAtScene = nullptr);    // Ctrl+V / 右键「粘贴节点」：pAtScene 给了就把整组的左上角放到那里，否则原位偏移 (40,40)
     bool    hasNodeClipboard() const;                                 // 系统剪贴板里有没有本程序的节点数据
     void    alignSelection(NodeAlignMode mode);                       // 右键「对齐/分布」：≥2 张对齐、≥3 张分布，一步撤销
+    // 20260914 ZJH M1-T7c：向导视图（FlowListView）的三个入口——列表只发信号，改模型的仍然只有画布这一处
+    void    deleteNode(const QString& strName);                       // 与右键「删除」同一条路（锁定检查 + removeNodeInternal + 播报）
+    void    renameNodeInteractive(const QString& strName);            // 与右键「重命名」同一条路（弹输入框）
+    bool    reorderInChain(const QString& strName, bool bUp);         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
     // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力

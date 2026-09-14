@@ -4,6 +4,7 @@
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"   // 20260914 ZJH M1-T7：每个写模型的动作都经命令进撤销栈
 #include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
+#include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -1097,6 +1098,49 @@ void FlowCanvas::alignSelection(NodeAlignMode mode) {
     viewport()->update();
     onSelectionChanged();
     emit modelChanged();
+}
+
+void FlowCanvas::deleteNode(const QString& strName) {
+    if (!m_pModel) return;
+    if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除")); return; }
+    {
+        const QSignalBlocker blocker(scene());   // 同 deleteSelection：中途的 selectionChanged 会报一个马上要没的节点
+        if (!removeNodeInternal(strName, nullptr)) return;   // 不在画布上：无事可做
+    }
+    viewport()->update();
+    onSelectionChanged();
+    emit modelChanged();
+}
+
+void FlowCanvas::renameNodeInteractive(const QString& strName) {
+    if (!m_pModel || !m_mapNodes.contains(strName)) return;
+    promptRename(strName);   // 锁定检查与重名拒绝都在它里面
+}
+
+bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
+    if (!m_pModel) return false;
+    if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法调整顺序")); return false; }
+    ReorderPlan plan;
+    QString strErr;
+    if (!planSwapInChain(m_pModel->flow(), strName, bUp, &plan, &strErr)) { emit rejected(strErr); return false; }
+    // 20260914 ZJH 一步宏：先断后连（中间态不会成环——换位后的链本身无环），再把两张卡片的坐标也互换，画布上看得出顺序变了
+    const vision::FlowNode* pA = m_pModel->flow().node(strName);
+    const vision::FlowNode* pB = m_pModel->flow().node(plan.strOther);
+    const QPointF ptA = pA ? QPointF(pA->dPosX, pA->dPosY) : QPointF();
+    const QPointF ptB = pB ? QPointF(pB->dPosX, pB->dPosY) : QPointF();
+    m_pModel->undoStack()->beginMacro((bUp ? QStringLiteral("上移「%1」") : QStringLiteral("下移「%1」")).arg(strName));
+    for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
+    for (const vision::FlowEdge& e : plan.vecAdd) m_pModel->pushCommand(new ConnectCommand(*m_pModel, e.strFrom, e.strTo));
+    if (pA && pB) {
+        m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, strName, ptA.x(), ptA.y(), ptB.x(), ptB.y()));
+        m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, plan.strOther, ptB.x(), ptB.y(), ptA.x(), ptA.y()));
+    }
+    m_pModel->undoStack()->endMacro();
+    rebuildScene();
+    selectNode(strName);
+    emit modelChanged();
+    emit hinted((bUp ? QStringLiteral("「%1」已移到「%2」之前") : QStringLiteral("「%1」已移到「%2」之后")).arg(strName, plan.strOther));
+    return true;
 }
 
 // ---------------------------------------------------------------- 背景

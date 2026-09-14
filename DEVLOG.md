@@ -2,6 +2,15 @@
 
 ## [2026-09-14]
 
+### 23:59 - M1-T7c 编辑器工程化：FlowListView 向导视图（拓扑序列表、双向选中、直线段上下移）（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowReorder.h,FlowReorder.cpp,FlowListRows.h,FlowListRows.cpp,FlowListView.h,FlowListView.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvas.h,FlowCanvas.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowReorder.cpp（新增）,TestFlowListRows.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **向导视图**放编辑器左栏工具箱底下（竖向分割器）：按拓扑序一行一个节点——序号 / 类别色点 + 名 / 结果 / 耗时；结果列 OK 绿 / NG 与错误红 / 没跑到「—」，错误原因在悬停提示；结果来自最近一次试跑或产线记录流（`NodeBrief` 按名字合并），模型变了重摆时结果列不清空。与画布**双向同步选中**（列表 `setCurrentNode` 不回发，不会互相触发）。右键：运行到此 / 上移 / 下移 / 重命名 / 删除；双击 = 运行到此。② **上移/下移不是改存放顺序**——Quartz 的执行顺序由边决定（`Flow::topoOrder` 同层按名字），所以在**直线段**里改边：X→A→B→Y 里 B 上移 = X→B→A→Y；分叉/汇合处没有唯一含义，拒绝并说明（`FlowReorder::planSwapInChain` 纯函数出"删哪些边/加哪些边"）。画布 `reorderInChain` 用断线/连线/移动命令合成一步宏，两张卡片坐标互换，可撤销。③ 列表的五个动作全部转给画布——改模型的仍然只有画布这一处（新增 `deleteNode` / `renameNodeInteractive` 两个公开入口，与右键菜单同一条路）。
+  **验证**：`TestFlowReorder` 2 条（换位改边、首尾/分叉/汇合拒绝）+ `TestFlowListRows` 2 条（拓扑序、结果合并、非 Ok 状态中文、成环退回存放顺序）。全量 **808 passed / 0 failed**（19145 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机未点验（用户在用机器）。
+  **M1-T7 至此三段全部落地**（撤销栈 / 复制粘贴与对齐 / 向导视图）。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+
 ### 23:55 - M1-T7b 编辑器工程化：节点整体复制粘贴（跨工位）、多选对齐/分布（界面/HMI 线）
 - **修改文件**: `src/09界面/编辑器/{FlowClipboard.h,FlowClipboard.cpp,NodeAlign.h,NodeAlign.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowClipboard.cpp（新增）,TestNodeAlign.cpp（新增）}`
 - **修改类型**: 新增 / 修改

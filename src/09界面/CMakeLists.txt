@@ -96,6 +96,14 @@ add_library(quartz_ui STATIC
     编辑器/FlowClipboard.cpp
     编辑器/NodeAlign.h
     编辑器/NodeAlign.cpp
+    # 20260914 ZJH M1-T7c：向导视图。FlowReorder（直线段里换位的边计划）与 FlowListRows（拓扑序行表 + 结果合并）
+    # 是纯函数（TestFlowReorder.cpp / TestFlowListRows.cpp）；FlowListView 含 Q_OBJECT，只摆与转发
+    编辑器/FlowReorder.h
+    编辑器/FlowReorder.cpp
+    编辑器/FlowListRows.h
+    编辑器/FlowListRows.cpp
+    编辑器/FlowListView.h
+    编辑器/FlowListView.cpp
     # 20260907 ZJH U1-b Task 3：画布场景层（N1 卡片节点 + 端口、贝塞尔连线、QGraphicsView 画布）。
     # NodeItem.h 含 Q_OBJECT（QGraphicsObject 派生，要发 moved/renameRequested），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/NodeItem.h
