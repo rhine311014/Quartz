@@ -5,6 +5,8 @@
 #include "PluginHost.h"
 #include "SimCamera.h"
 #include "StationRunner.h"
+#include "CheckItemRows.h"   // 20260914 ZJH M0-T2（U-07）：验收要断言失败原因真的到得了检查项表那一层
+#include "LocalRunHint.h"    // 20260914 ZJH M0-T2（U-07）：以及试跑提示行那一层
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -309,6 +311,33 @@ TEST_CASE("StationRunner: 记录持帧与显示包——节点状态、检查项
     CHECK(bad.pDisplay->nodes[0].status == ToolStatus::Failed);
     CHECK_FALSE(bad.pDisplay->nodes[0].bOk);                       // 20260904 ZJH 终审 I3：状态 Failed 的节点，bOk 必须也是假
     CHECK(runnerFail.stats().nPass == 0);
+
+    // 20260914 ZJH M0-T2（缺口存档 U-07）验收：算子写进 ctx.strError 的那句话，必须**穿过整条产线路径**
+    // 到达界面。这条断言摆在这里而不是 TestDisplayPack 里，是因为那边测的是 buildDisplayPack 这一个函数，
+    // 而这里跑的是真的 StationRunner——算子 → NodeReport::strErr → buildDisplayPack → NodeBrief::strError
+    // 整条链一节都没跳过。U-07 这个缺口的本体正是链子中间断了一节（打包时没抄），单测单个函数抓不住它
+    CHECK(bad.pDisplay->nodes[0].strError == QStringLiteral("模拟失败（simulateFail=true）"));
+
+    // 20260914 ZJH 再往下走一格，验三处消费里可被无界面测到的两处（第三处是节点卡 tooltip，需要
+    // QGuiApplication 才能构造 NodeItem，见 TestNodeItemHitZone.cpp 头注对同一处权衡的记录）。
+    // 用**真跑出来的**这份 nodes 当输入，而不是手搓一个 NodeBrief——手搓的话就绕开了上面那条链
+    SUBCASE("失败原因到得了检查项表与试跑提示行") {
+        // ① 检查项表：失败节点接在检查项之后成一行，节点名与原因合并进第 1 列
+        QVector<quartz::ui::NodeError> vecErrors;
+        for (const auto& nb : bad.pDisplay->nodes) {
+            if (!nb.strError.isEmpty()) vecErrors.push_back({nb.strNode, nb.strError});
+        }
+        REQUIRE(vecErrors.size() == 1);
+        const auto rows = quartz::ui::nodeErrorRows(vecErrors, QString(), 1);
+        REQUIRE(rows.size() == 1);
+        CHECK(rows[0].strName.contains(QStringLiteral("模拟失败")));
+        CHECK(rows[0].strVerdict == QStringLiteral("失败"));
+
+        // ② 试跑提示行：firstAbnormalText 报的「名字：原因」用的就是同一句话。这里 report 留空，
+        // 同时也再钉一次"提示行不再依赖 RunReport"（产线路径上本来就没有报告）
+        const QString strBad = quartz::ui::firstAbnormalText(bad.pDisplay->nodes);
+        CHECK(strBad == QStringLiteral("模板：模拟失败（simulateFail=true）"));
+    }
 }
 
 // 20260904 ZJH 终审 I1 回归：有判定节点时，工位结果原来只看判定的 ok，把 bAll（故障维度）整个丢掉。

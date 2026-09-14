@@ -53,7 +53,9 @@ TEST_CASE("模板插件: run 写出 elapsedUs 与 width 且状态 Ok；simulateF
     ps.set("simulateFail", true);
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Failed);
-    CHECK(ctx.strError == "simulateFail");
+    // 20260914 ZJH M0-T2（U-07）：文案改成中文了——U-07 之后这句话会直接出现在操作员眼前（三处消费），
+    // 不再只是给开发者看的日志。括号里仍带参数名，定位的能力没丢
+    CHECK(ctx.strError == QStringLiteral("模拟失败（simulateFail=true）"));
 }
 
 TEST_CASE("模板插件: load(save()) 恒等与参数校验回显") {
