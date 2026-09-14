@@ -1,6 +1,7 @@
 #pragma once
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
+#include "PreviewBridge.h"   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
@@ -68,6 +69,13 @@ public:
     // 传指针不传引用：没有方案库时（headless/测试）允许不注入，此时下拉不显示、换型入口整个不存在
     void setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir);
 
+    // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
+    // 本类不认识相机也不认识装配器——由组合根注入一个"进/出预览"的回调，以及帧从哪来的桥。
+    // **回调返回 bool**：预览是**会失败**的（相机不支持关触发、此刻没在跑、抢不到），失败时按钮必须
+    // 留在原来那一态，不能显示一个没发生的事
+    using PreviewFn = std::function<bool(const QString& strStation, bool bEnter, QString* pErr)>;
+    void setPreviewControl(PreviewFn fn, PreviewBridge* pBridge);
+
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
     using RunControlFn = std::function<bool(QString* pErr)>;
     // 20260904 ZJH 分层（设计 §6.2 / §7）：窗口**不持** SolutionAssembler*/StationRunner*，只收三个回调——
@@ -104,6 +112,8 @@ signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
     // 只负责把"有人点了编辑流程"这件事喊给组合根听，同 setRunControl 三个回调一样的分层要求
     void editFlowRequested();
+    // 20260914 ZJH 用户 09-14 要求的「界面」入口被点了（已过生产态那道闸），组合根据此打开布局编辑
+    void uiEditRequested();
     void settingsRequested();   // 20260909 ZJH 顶栏「设置」：转发给 main.cpp 打开 SettingsDialog（窗口不认识设置存储）
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
@@ -137,11 +147,12 @@ private slots:
     void onNodeSelected(const QString& strStation, const QString& strNode);
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
-    // 20260907 ZJH U1-c Task 3：接 TopBar::viewModeToggled（用户真的点了「实时」/「单帧」某一段）。本槽取代
-    // U1-a 期间的 onFreezeToggled——语义从"冻不冻这一帧"升级成"用哪种模式看这个工位"：进单帧要连带冻住选中格
-    // 并放出「下一帧」按钮，回实时要解冻并把右栏追上最近一条缓存（原 onFreezeToggled 解冻方向那段推导原样适用，
-    // 见实现处）。**不接** TopBar 的旧 freezeToggled——该信号与 setFrozen() 已随本任务一并删除
-    void onViewModeToggled(bool bStep);
+    // 20260914 ZJH 用户 09-14 反馈重做：顶栏由「实时/单帧」两段改成一个按钮轮换三态，本槽接
+    // TopBar::viewModeCycleClicked。顶栏只喊"用户要下一态了"，切成哪一态、能不能切在这里裁决——
+    // 预览要把相机从检测链上抢走，那是会失败的，失败时按钮必须掰回真实的那一态
+    void onViewModeCycle();
+    // 20260914 ZJH 预览帧到达（PreviewBridge::framePosted，队列连接，已在界面线程）
+    void onPreviewFrame();
     // 20260907 ZJH U1-c Task 3：「下一帧」——顶栏按钮与 N / → 两个快捷键共用这一个入口。arm 一次 StepGate
     // （放行下一条到达的记录）并启动超时轮询定时器；非单帧态直接返回（快捷键在实时态可能仍被按到）
     void onNextFrame();
@@ -160,6 +171,12 @@ private:
     bool guardSetupOnly(const QString& strWhat);
     // 20260914 ZJH M1-T2：按 m_solution 当前内容重铺工位表/网格/左栏，并清掉旧方案的缓存与计数。
     // 构造期与换型成功后共用同一份实现——抄两遍必然分叉，而分叉的那一半是换型路径，它跑得远比启动路径少
+    // 20260914 ZJH 真正把模式切过去。三态两两之间有六条路，所以写成"先退出旧态、再进新态"两段，
+    // 而不是一个大 switch——揉在一起必然漏掉某条组合（退出预览要还相机、拉产线，这一步无论下一态是什么都得做）
+    bool applyViewMode(StepGate::Mode target, QString* pErr);
+    bool enterPreview(const QString& strStation, QString* pErr);
+    bool leavePreview(QString* pErr);
+
     void rebuildForNewSolution();
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
@@ -221,6 +238,11 @@ private:
     // 20260914 ZJH 插件加载明细那句话（挂在方案 chip 的 tooltip 上）。存成成员是因为换型后要重新挂一次，
     // 而它的来源 records 是构造参数、那时已不在手边；插件是进程级的、换方案不会变，存一次够用
     QString                        m_strPluginSummary;
+    // 20260914 ZJH 预览态。m_strPreviewStation 记的是**进预览时**那个工位——退出时要还的是它的相机，
+    // 而用户在预览期间完全可能点了别的工位（左栏没被禁），拿 currentStation() 去还就会还错一台
+    PreviewFn                      m_fnPreview;
+    QPointer<PreviewBridge>        m_pPreviewBridge;
+    QString                        m_strPreviewStation;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）

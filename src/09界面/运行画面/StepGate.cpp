@@ -14,9 +14,22 @@ StepGate::Mode StepGate::mode() const {
     return m_mode;   // 20260907 ZJH 单纯回读，不做加工
 }
 
+StepGate::Mode StepGate::nextMode(Mode mode) {
+    // 20260914 ZJH Live → Step → Preview → Live。见头文件对这个顺序的说明（Preview 排最后，
+    // 生产中手滑一下不会直接把相机抢走）
+    switch (mode) {
+    case Mode::Live:    return Mode::Step;
+    case Mode::Step:    return Mode::Preview;
+    case Mode::Preview: return Mode::Live;
+    }
+    return Mode::Live;   // 20260914 ZJH 堵 /W4 C4715，不用 default——新增枚举值时编译器照样警告
+}
+
 void StepGate::arm(qint64 nNowMs) {
     // 20260907 ZJH Live 下 arm 无效：按钮本就隐藏，程序化误调（例如残留的信号连接在切回实时后仍被触发）
     // 不该改变状态——直接 return，既不置 armed 也不记时刻
+    // 20260914 ZJH Live 与 Preview 下 arm 都无效：两者都没有"等下一帧"这回事（Live 全放行，
+    // Preview 根本不走记录这条路）。按钮在这两态下本就隐藏，这里挡的是程序化误调
     if (m_mode != Mode::Step) return;
     m_bArmed = true;    // 20260907 ZJH 记下"已按下下一帧，正等待放行"
     m_nArmMs = nNowMs;  // 20260907 ZJH 记下按下的时刻，供 timedOut 计算已等待时长
@@ -29,6 +42,10 @@ bool StepGate::armed() const {
 bool StepGate::admit() {
     // 20260907 ZJH 实时模式：无条件放行，不消耗/改动任何状态——实时画面每一帧都该正常显示
     if (m_mode == Mode::Live) return true;
+    // 20260914 ZJH 预览模式：**一律拦下**。预览期间相机已被抢去自由出图、检测是停的，本不该有记录到达；
+    // 但切进预览的那一刻，管道里可能还压着切之前就已产出、正在路上的记录（节流器/桥都是异步的）。
+    // 放行它就会在预览画面上闪一下旧的检测结果——用户正盯着画面调焦，那一闪会被当成"相机动了"
+    if (m_mode == Mode::Preview) return false;
     // 20260907 ZJH 单帧模式且未 armed：默认拦截——这正是"暂停在当前帧、等用户点下一帧"的核心行为
     if (!m_bArmed) return false;
     // 20260907 ZJH 单帧模式且已 armed：放行这一条，同时立即清 armed——保证"按一次只放行一条"；

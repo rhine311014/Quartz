@@ -21,6 +21,8 @@
 #include "SignalBridge.h"
 #include "Solution.h"
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
+#include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
+#include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "SolutionAssembler.h"
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
@@ -418,6 +420,72 @@ int main(int argc, char* argv[]) {
         [&](QString* pErrBuild) { return assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, pErrBuild); },
         [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); });
     window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+
+    // 20260914 ZJH 用户 09-14 要求的「预览」态：相机脱离触发自由出图、期间**不做检测**。
+    // 实现放在组合根而不是界面层，理由与 setRunControl/setRecipeManager 一样——它要同时碰装配器与相机，
+    // 而运行画面两者都不认识。做法：把相机从检测链上摘下来（stopCamera）→ 关触发（TriggerMode=Off）→
+    // 用一个只往预览桥里丢帧的 handler 重新 startGrab。退出时原路还回去（assembler.startCamera 会按方案
+    // 的触发模式重新下发 triggerFeatureSequence 并接回检测的扇出 lambda，不必自己拼）。
+    //
+    // **这确实会停产**：预览期间那台相机的帧一条都不进工位。用户在选这一档时已经知道（顶栏 tooltip
+    // 与底栏都写着），而它换来的是触发工位在不触发时也能看到画面——对焦、对位时非它不可
+    quartz::ui::PreviewBridge previewBridge;
+    window.setPreviewControl(
+        [&](const QString& strStation, bool bEnter, QString* pErrPv) {
+            // 20260914 ZJH 工位的第一台相机就是它的取图来源（build() 里 setTriggerFn 也是认 first()，口径一致）
+            const quartz::vision::StationDef* pDef = solution.station(strStation);
+            if (!pDef || pDef->lstCameras.isEmpty()) {
+                if (pErrPv) *pErrPv = QStringLiteral("工位「%1」没有配相机").arg(strStation);
+                return false;
+            }
+            const QString strCam = pDef->lstCameras.first();
+            quartz::vision::ICamera* pCam = assembler.camera(strCam);
+            if (!pCam) {
+                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」尚未装配").arg(strCam);
+                return false;
+            }
+            if (bEnter) {
+                assembler.stopCamera(strCam);   // 先摘下来：不摘就会两个 handler 抢同一路流
+                QString strFeat;
+                // 20260914 ZJH 关触发 = 自由出图。这一句正是 CLAUDE.md 海康陷阱 #2 记过的那条：
+                // 上电默认 TriggerMode=On + Line0，不显式关掉就一帧都不出（在等一个永不来的硬触发）
+                if (!pCam->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strFeat)) {
+                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」关不掉触发：%2").arg(strCam, strFeat);
+                    assembler.startCamera(strCam, nullptr);   // 摘都摘了，原样还回去，别把产线丢在停着的状态
+                    return false;
+                }
+                QString strGrab;
+                // 20260914 ZJH 相机交出来的是 RawFrame（裸池块 + 尺寸），要先经 buildFrame 变成带 HImage 的
+                // abi::Frame——那一步会让帧持住池，块的归还由 FramePtr 的析构负责。**在相机线程上做**：
+                // 这正是检测链上 startAll 的扇出 lambda 也在做的事，代价一样，换到界面线程反而要多传一次裸块
+                if (!pCam->startGrab(
+                        [&previewBridge, pCam, strCam](const quartz::vision::RawFrame& raw) {
+                            QString strBuild;
+                            quartz::abi::FramePtr pFrame = quartz::vision::buildFrame(
+                                raw, pCam->pool(), strCam, quartz::abi::TriggerSource::Continuous, &strBuild);
+                            // 20260914 ZJH buildFrame 失败时它自己已经把块还了（见该函数注释），这里只需不往下传。
+                            // 不记日志：预览掉一帧无伤大雅，而这是在相机线程上、按帧率跑，记日志会把日志刷爆
+                            if (pFrame) previewBridge.postFrame(pFrame);
+                        },
+                        &strGrab)) {
+                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」取流失败：%2").arg(strCam, strGrab);
+                    assembler.startCamera(strCam, nullptr);
+                    return false;
+                }
+                return true;
+            }
+            // ---- 退出预览：原路还回去 ----
+            pCam->stopGrab();
+            QString strBack;
+            if (!assembler.startCamera(strCam, &strBack)) {
+                // 20260914 ZJH 还不回去是要紧的事：那台相机此刻既不预览也不检测，工位等于哑了。
+                // 如实报上去，运行画面会把模式**留在预览**而不是假装已经回到实时（见 applyViewMode）
+                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」恢复检测失败：%2").arg(strCam, strBack);
+                return false;
+            }
+            return true;
+        },
+        &previewBridge);
 
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()

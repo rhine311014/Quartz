@@ -6,6 +6,11 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
     ${QZ_ADAPTER_DIR}/AlarmBridge.h
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
+    # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
+    # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
+    # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
+    ${QZ_ADAPTER_DIR}/PreviewBridge.h
+    ${QZ_ADAPTER_DIR}/PreviewBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），

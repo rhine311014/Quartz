@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include "StepGate.h"   // 20260914 ZJH 三态轮换：setViewMode 的参数类型
 #include <QWidget>
 
 class QLabel;
@@ -35,7 +36,11 @@ public:
     // QSignalBlocker 挡住两个按钮的 toggled，不回发 viewModeToggled；bStep 时一并显示「下一帧」，
     // 非 bStep 时隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
     // 这个动作压根不该存在，不是暂时不能点）
-    void setViewMode(bool bStep);
+    // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段，改成**一个按钮轮换三态**。
+    // 本方法只摆外观、不发信号——"按了"与"切成了"必须分开（预览要抢相机，可能切不成）
+    void setViewMode(StepGate::Mode mode);
+    static QString viewModeLabel(StepGate::Mode mode);   // 按钮上的字：**当前是什么态**，不是"按下去变成什么"
+    static QString viewModeHint(StepGate::Mode mode);    // tooltip：当前态 + 按下去变成什么 + 代价
 
     // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：程序化同步「运行 / 设置」两段的按下态。
     // **不回发 appModeToggled**，同 setViewMode 的既有约定——回发会让"界面在同步自己"与"用户点了"
@@ -63,7 +68,10 @@ public:
 
 signals:
     void runToggleClicked();
-    void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
+    // 20260914 ZJH 用户点了那个轮换按钮。**不带目标态**：切成哪一态由 RunWindow 按 StepGate::nextMode 算，
+    // 而且它还要裁决"切得成切不成"（预览要抢相机）。顶栏若自己算好目标态发出来，就等于替它做了一半决定
+    void viewModeCycleClicked();
+    void uiEditClicked();   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局
     // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
     void appModeToggled(bool bSetup);
     // 20260914 ZJH 用户在换型下拉里**亲手选了**第 nIndex 项。程序化 setCurrentIndex 不发
@@ -102,15 +110,16 @@ private:
     // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
     QTimer*      m_pTimerSpcHint = nullptr;
     QPushButton* m_pBtnRun       = nullptr;
-    QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
-    QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
+    // 20260914 ZJH 三态轮换按钮（替掉原来的 m_pBtnLive/m_pBtnStep 两段 + m_pViewModeGroup）
+    QPushButton* m_pBtnViewMode  = nullptr;
+    StepGate::Mode m_viewMode = StepGate::Mode::Live;   // 按钮当前显示的是哪一态，refreshViewModeStyle 要用
     QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
-    QButtonGroup* m_pViewModeGroup = nullptr;   // 「实时」「单帧」互斥分组
-    QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「运行」态，与 m_pBtnSetupMode 互斥
-    QPushButton* m_pBtnSetupMode = nullptr;     // 「设置」态
+    QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「生产」态，与 m_pBtnSetupMode 互斥
+    QPushButton* m_pBtnSetupMode = nullptr;     // 「调机」态
     QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
+    QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
 

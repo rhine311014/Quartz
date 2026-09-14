@@ -203,7 +203,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 本类 onFreezeToggled（更早的 S1-b/S2-b 期间还是 TopBar → HalconView 单向直连），信号与槽都已随本任务
     // 删除；现在只有 viewModeToggled 这一条线，它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
     // "窗口驱动按钮、按钮驱动视图"这条 S1-b Ruling 14 的大方向不变，只是中间多了一层状态机
-    connect(m_pTopBar, &TopBar::viewModeToggled, this, &RunWindow::onViewModeToggled);
+    connect(m_pTopBar, &TopBar::viewModeCycleClicked, this, &RunWindow::onViewModeCycle);
+    // 20260914 ZJH 用户 09-14 要求的「界面」入口。与「编辑流程」同一道闸：按钮在生产态已经藏起来了，
+    // 但按钮不是唯一的入口，真要开编辑器的那一刻再判一次
+    connect(m_pTopBar, &TopBar::uiEditClicked, this, [this] {
+        if (!guardSetupOnly(QStringLiteral("改界面"))) return;
+        emit uiEditRequested();
+    });
     connect(m_pTopBar, &TopBar::nextFrameClicked, this, &RunWindow::onNextFrame);
     // 20260907 ZJH U1-c Task 3：网格三条信号。点格 = 换选中工位——StationGrid 自己不会因为被点了就改选中态
     // （StationGrid.h 类头注释："窗口驱动格子、格子驱动视图"），必须由本类先把左栏程序化同步过去
@@ -382,6 +388,16 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     });
 
     refreshRecipeCombo();
+}
+
+void RunWindow::setPreviewControl(PreviewFn fn, PreviewBridge* pBridge) {
+    m_fnPreview = std::move(fn);
+    m_pPreviewBridge = pBridge;
+    if (!m_pPreviewBridge) return;
+    // 20260914 ZJH 队列连接：postFrame 在相机线程调，本槽必须在界面线程跑（它要碰部件）。
+    // 显式写出 Qt::QueuedConnection 而不是靠 AutoConnection 猜——桥的父对象与线程归属将来若被人调整，
+    // AutoConnection 会静默变成直连，那是在相机线程上画部件，必崩
+    connect(m_pPreviewBridge, &PreviewBridge::framePosted, this, &RunWindow::onPreviewFrame, Qt::QueuedConnection);
 }
 
 void RunWindow::refreshRecipeCombo() {
@@ -862,7 +878,7 @@ void RunWindow::returnToLive(const QString& strStationToUnfreeze) {
     // 即使槽里判模式后什么都不做，右方向键也已经传不到左栏列表/检查项表里做行内导航了（见头文件成员注释）
     m_pScNextFrameN->setEnabled(false);
     m_pScNextFrameRight->setEnabled(false);
-    m_pTopBar->setViewMode(false);              // 20260907 ZJH 两段开关的外观掰回「实时」；内部 QSignalBlocker，不会回发 viewModeToggled 绕一圈
+    m_pTopBar->setViewMode(StepGate::Mode::Live);   // 20260914 ZJH 轮换按钮的字掰回「实时」；本方法只摆外观、不发信号
     m_pTopBar->setNextFrameEnabled(false);      // 20260907 ZJH 终审 F4：「下一帧」按钮一起收起来——实时态下它无事可做，留着就是一个按下去没反应的按钮
 }
 
@@ -979,42 +995,125 @@ void RunWindow::onToggleRun() {
     // 说清画面为什么不动了
 }
 
-void RunWindow::onViewModeToggled(bool bStep) {
-    // 20260907 ZJH U1-c Task 3：接 TopBar::viewModeToggled（只有用户亲手点了「实时」/「单帧」某一段才会来到
-    // 这里，程序化的 setViewMode() 被 QSignalBlocker 挡在源头，见 TopBar 构造函数注释）。本槽取代 U1-a 的
-    // onFreezeToggled，那一条的两个方向在这里都有对应，只是各自多带了模式相关的一步。
-    // 单帧模式只作用于**当前选中工位**那一格：其余格继续实时刷新——网格的意义正是"一眼看全部工位"，为了
-    // 盯住一格而把全场按停，等于把多工位网格降级成单工位画面
+void RunWindow::onViewModeCycle() {
+    // 20260914 ZJH 用户 09-14 反馈重做：顶栏由「实时/单帧」两段改成**一个按钮轮换三态**。顶栏只喊一声
+    // "用户要下一态了"，切成哪一态、能不能切由这里裁决——预览要把相机从检测链上抢走，那是**会失败**的
+    // （相机不支持关触发、或者此刻根本没在跑），失败时按钮必须留在原来那一态，不能显示一个没发生的事
+    const StepGate::Mode target = StepGate::nextMode(m_stepGate.mode());
+    QString strErr;
+    if (!applyViewMode(target, &strErr)) {
+        m_pFooter->showHint(strErr, 6000);
+        m_pTopBar->setViewMode(m_stepGate.mode());   // 掰回真实的那一态
+        return;
+    }
+    m_pTopBar->setViewMode(m_stepGate.mode());
+}
+
+bool RunWindow::applyViewMode(StepGate::Mode target, QString* pErr) {
+    const StepGate::Mode from = m_stepGate.mode();
+    if (from == target) return true;
     const QString strCur = m_pRail->currentStation();
-    // 20260907 ZJH 终审 I-4：原先这里有一句跨两个方向的 `m_stepGate.setMode(bStep ? Step : Live)`。回实时那半
-    // 已经并进 returnToLive()（它内部就有 setMode(Live)），留在这里会变成同一件事写两遍、将来只改一处就分叉；
-    // 进单帧这半没有对应的公共方法，就地设，紧挨着它同组的三件 UI 动作
-    if (bStep) {
+
+    // 20260914 ZJH 先退出旧态，再进新态。两件事分开写而不是揉成一个 switch：退出预览要把相机还回去、
+    // 把产线拉起来，这一步无论下一态是什么都得做，揉在一起会漏掉某条组合（三态两两之间有六条路）
+    if (from == StepGate::Mode::Preview) {
+        QString strLeave;
+        if (!leavePreview(&strLeave)) {
+            // 20260914 ZJH 退不出预览（相机还不回去 / 产线拉不起来）：**留在预览态**并如实说。
+            // 这时候机器是"相机在自由跑、检测是停的"，绝不能让按钮显示成「实时」——那会让操作员
+            // 以为产线已经恢复，而实际上一个件都没在检
+            if (pErr) *pErr = QStringLiteral("退出预览失败：%1").arg(strLeave);
+            return false;
+        }
+    }
+
+    if (target == StepGate::Mode::Preview) {
+        QString strEnter;
+        if (!enterPreview(strCur, &strEnter)) {
+            if (pErr) *pErr = QStringLiteral("进不了预览：%1").arg(strEnter);
+            return false;   // 20260914 ZJH 没进成：模式一个字都不改，留在原来那一态
+        }
+        m_stepGate.setMode(StepGate::Mode::Preview);
+        // 20260914 ZJH 预览期间格子**不冻**：它要连续显示相机来的新帧。真正挡住检测记录的是
+        // StepGate::admit 在 Preview 下恒假（切进来那一刻管道里还压着的旧记录会被它拦掉）
+        m_pGrid->setFrozen(strCur, false);
+        m_pTopBar->setNextFrameEnabled(false);
+        m_pScNextFrameN->setEnabled(false);
+        m_pScNextFrameRight->setEnabled(false);
+        m_stepTimer.stop();
+        return true;
+    }
+
+    if (target == StepGate::Mode::Step) {
         m_stepGate.setMode(StepGate::Mode::Step);
-        // 20260907 ZJH 进单帧（对应旧 onFreezeToggled 的 bFrozen==true 方向）：先把选中格冻住——StepGate 只
-        // 管右栏放不放行，格子那一半得靠 HalconView 自己的冻结标志位挡住 onFlushed 第 ② 步喂进来的新帧，
-        // 两处一起才是完整的"停在这一帧"。此刻**不**回放缓存：单帧的语义是"停在你按下按钮时看到的那一帧"，
-        // 重放一次最近缓存反而会在按下的瞬间把画面换成更新的一条
+        // 20260907 ZJH 进单帧：先把选中格冻住——StepGate 只管右栏放不放行，格子那一半得靠视图自己的
+        // 冻结标志位挡住 onFlushed 第 ② 步喂进来的新帧，两处一起才是完整的"停在这一帧"。此刻**不**回放
+        // 缓存：单帧的语义是"停在你按下按钮时看到的那一帧"，重放一次最近缓存反而会在按下的瞬间把画面
+        // 换成更新的一条
         m_pGrid->setFrozen(strCur, true);
         m_pTopBar->setNextFrameEnabled(true);
         m_pScNextFrameN->setEnabled(true);
         m_pScNextFrameRight->setEnabled(true);
-    } else {
-        // 20260907 ZJH 回实时（对应旧 onFreezeToggled 的 bFrozen==false 方向，那段推导原样适用）：解冻之后
-        // 必须立刻用缓存把画面与右栏一起追上。m_mapLatest 全程不受单帧影响（onFlushed 顶部无条件更新，早于
-        // StepGate 那道闸），用户盯着单帧画面研究的这段时间里工位可能已经又跑了好几条——只翻标志位不追赶的话，
-        // 画面要等下一条 onFlushed 到达（最长一个节流周期）才换，工位若已经停了则永远不换。
-        // 顺序：先停轮询（别让上一次 arm 的超时提示在回到实时之后才弹出来）→ 解冻（否则下面 replay 里
-        // feedTile 的穿透会把格子又冻回去）→ 回放
-        // 20260907 ZJH 终审 I-4：前四句（停表 / 关两个快捷键 / 解冻当前格）连同上面 setMode 那句，整体收进
-        // returnToLive()——它内部的顺序与这里逐字一致，另外还多做两件本分支原先漏掉的事：顶栏两段开关掰回
-        // 「实时」（用户是自己点回来的，外观本已正确，这一句幂等无害）与 setNextFrameEnabled(false)（F4：
-        // 本分支原先没关这个按钮，它会一直亮着，点下去 onNextFrame 判模式直接 return）。回放留在这里而不是
-        // 并进 returnToLive：另外两处调用方（切工位、流程替换）对"回实时之后要不要回放"各有各的判断，
-        // 切工位有自己的缓存命中/未命中两分支，流程替换更是刚把缓存丢掉、格子清空，回放只会把它又画回来
-        returnToLive(strCur);
-        replayStationFromCache(strCur);   // 20260907 ZJH 忽略返回值：这条路径下"没有缓存"就是什么都不做，格子已经解冻，等下一条 onFlushed 自然补上
+        return true;
     }
+
+    // ---- target == Live ----
+    // 20260907 ZJH 回实时：解冻之后必须立刻用缓存把画面与右栏一起追上。m_mapLatest 全程不受单帧影响
+    // （onFlushed 顶部无条件更新，早于 StepGate 那道闸），用户盯着单帧画面研究的这段时间里工位可能已经
+    // 又跑了好几条——只翻标志位不追赶的话，画面要等下一条 onFlushed 到达（最长一个节流周期）才换，
+    // 工位若已经停了则永远不换。
+    // 20260907 ZJH 终审 I-4：停表 / 关两个快捷键 / 解冻当前格 / setMode(Live) 整体收进 returnToLive()。
+    // 回放留在这里而不是并进去：另外两处调用方（切工位、流程替换）对"回实时之后要不要回放"各有各的判断
+    returnToLive(strCur);
+    replayStationFromCache(strCur);   // 忽略返回值：没有缓存就什么都不做，格子已解冻，等下一条 onFlushed 自然补上
+    return true;
+}
+
+bool RunWindow::enterPreview(const QString& strStation, QString* pErr) {
+    if (!m_fnPreview) {
+        // 20260914 ZJH 组合根没注入预览能力（headless / 测试 / 将来某个不带相机的宿主）：如实说，不假装。
+        // 这条不该在正常的桌面程序里出现——main.cpp 是注入了的
+        if (pErr) *pErr = QStringLiteral("本程序未接入相机预览能力");
+        return false;
+    }
+    if (strStation.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("先选一个工位");
+        return false;
+    }
+    if (!m_fnPreview(strStation, true, pErr)) return false;
+    // 20260914 ZJH 记下**进预览时**这个工位：退出时要还的是它的相机。用户在预览期间完全可能点了别的工位
+    // （左栏没被禁），退出时拿 currentStation() 去还就会还错一台——被还的那台没在预览，而真在预览的那台
+    // 永远留在自由出图状态，等于那个工位从此不检测了
+    m_strPreviewStation = strStation;
+    return true;
+}
+
+bool RunWindow::leavePreview(QString* pErr) {
+    if (!m_fnPreview) return true;   // 20260914 ZJH 没注入过就不可能进得去，退出自然是成功的
+    // 20260914 ZJH 先把桥里压着的那一帧丢掉再还相机：不清的话它会一直钉着一块帧池块，
+    // 而那块正是产线重新启动时要用的
+    if (m_pPreviewBridge) m_pPreviewBridge->clear();
+    if (m_strPreviewStation.isEmpty()) return true;   // 没进过预览
+    const QString strStation = m_strPreviewStation;
+    // 20260914 ZJH 先清记号再调：调用失败时也不留着它——留着的话下一次退出会再还一遍同一台相机，
+    // 而那时它可能已经被产线正常启动了，再"还"一次反而把正在跑的相机停掉
+    m_strPreviewStation.clear();
+    return m_fnPreview(strStation, false, pErr);
+}
+
+void RunWindow::onPreviewFrame() {
+    // 20260914 ZJH 预览帧到达（队列连接，已在界面线程）。桥只留最新一帧，这里取走就画。
+    // 取到空指针是正常的——信号可能比取走的动作多发几次（见 PreviewBridge::postFrame 的注释）
+    if (m_stepGate.mode() != StepGate::Mode::Preview) return;   // 已经退出预览了，路上这一帧丢掉
+    if (!m_pPreviewBridge) return;
+    const abi::FramePtr pFrame = m_pPreviewBridge->takeLatest();
+    if (!pFrame) return;
+    // 20260914 ZJH 拼一条**只有图、没有显示包**的记录喂给格子：没有 pDisplay 就没有叠加图元，
+    // 画出来是干干净净的相机原图——预览要看的正是"相机此刻看到什么"，把上一次检测的框画上去会误导人
+    RecordView view;
+    view.pFrame = pFrame;
+    view.bHasFrame = true;
+    feedTile(m_strPreviewStation, view, true);   // 穿透冻结：预览期间格子本就不该被冻着
 }
 
 void RunWindow::onNextFrame() {

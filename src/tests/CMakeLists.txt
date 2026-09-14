@@ -182,6 +182,9 @@ add_executable(quartz_tests
     TestHikCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
+    # 20260914 ZJH 预览帧桥。只有一条行为要守但很要紧：被覆盖的那一帧**当场释放**（用 use_count 断言，
+    # 不是断言"取到的是最后一帧"——后者在"队列但只取队尾"的实现下照样通过，而那种实现仍会把帧池块攒光）
+    TestPreviewBridge.cpp
     TestDisplayThrottle.cpp
     TestViewGeometry.cpp
     # 20260913 ZJH H1 P1：瓦片金字塔。照的是"会算错却看不出来"的四处——层尺寸的 ceil、选层取两轴较小者
