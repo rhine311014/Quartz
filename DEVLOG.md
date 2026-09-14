@@ -2,6 +2,16 @@
 
 ## [2026-09-14]
 
+### 21:55 - HC12 停线闸：把「停线 + 人工复位」落成代码（切片结项，「按顺序做」三项全部完成）
+- **修改文件**: `src/05主从/{LinkConfig.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkConfig.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC12.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 用户「按顺序做」的第 ③。裁定是「错数据 ⇒ 默认停线 + 人工复位」，但「停线」在代码里是什么没定义；HC9/HC10/HC11 做到的都是「发现 + 标记 + 报 Error + 推界面 + 记录不进汇总」，没有真的停。本切片定成三件事：① **件号源不再驱动工位**（新到的件一件都不触发，计进 `nPartsSkipped`，谁也别给它们盖章）；② **写一个字给 PLC**（可选 `link.holdOutput`，这才是传送带真正会停的原因）；③ **推给界面**（`setLineHoldFn`）。触发 = 件号错位 / 方案不一致 / 算子规格不一致任一，另有手工 `holdLine`。
+  **想清楚的地方**：停线不停工位线程不停链路（停线程会让复位变成重启，现场复位的常态是「查明原因、按一下」）；PLC 停线字写在**件号源那条线程**上（一次往返最长 2 s，不能挂链路或界面线程），于是配了 `holdOutput` 就必须配 `partSource`，装配期就拒；写失败下一拍重试并计 `nOutputFailures`，重试不盖掉新挂上的请求；**放行只走 `resetLine()` 且原因没清干净不许放行**——报警只在变化时报一次，放了行而原因还在就不会再报，等于把闸拆了；原因自清（从机换回同一份）不等于放行，仍要人按一下；`stopLineOnError` 缺省真可关（「默认」是用户原话），手工停线不受它管。
+  变异复核九个变异体（不返回 / 不看开关 / 原因没清也放行 / 不写 PLC / 错位不停 / 不一致不停 / 恢复不清 / 手工看开关 / 开关不解析）**全部恰好只红对应的用例，无附带伤害**。P1 第一次跑时还原失败（反向锚点在文件里出现两次），手工还原后重跑全部九个——变异脚本的反向锚点也要唯一。新增七条用例，五条跑在真 loopback TCP 上（含 PLC 停线字的读回）。
+  闸门：全目标构建零警告，全量 **726 passed / 0 failed**（本轮前 719）连跑三遍一致，无头 `runs=20 pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+  **至此用户 2026-09-14「按顺序做」的三项全部结项**：① 方案版本戳（HC10）、② 参数指纹（HC11）、③ 停线机制（HC12）。界面线那颗「复位」按钮应接 `resetLine()`（协调文档 §2 ④ 已改）。
+- **关联功能**: 高并发架构线 HC12 停线闸（结项）
+
 ### 21:25 - HC11 参数指纹：同名算子的参数规格是不是同一套（切片结项）
 - **修改文件**: `src/01视觉内核/abi/{ParamSignature.h}`（新增）, `src/01视觉内核/abi/CMakeLists.txt`, `src/05主从/{LinkMessage.h,.cpp,LinkSession.h,.cpp,LinkWorker.h,.cpp,LinkConfig.h,.cpp,RemoteExecutor.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkMessage.cpp,TestLinkConfig.cpp,TestStationExecutor.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC11.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
 - **修改类型**: 新增/修改

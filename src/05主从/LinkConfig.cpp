@@ -162,6 +162,40 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
         c.missing = vMissing.toBool() ? MissingPolicy::MissingIsNg : MissingPolicy::MissingIsIgnored;
     }
 
+    // 20260914 ZJH HC12：停线闸开关与 PLC 停线输出
+    const QJsonValue vStop = o.value(QStringLiteral("stopLineOnError"));
+    if (!vStop.isUndefined() && !vStop.isNull()) {
+        if (!vStop.isBool()) return fail(QStringLiteral("link.stopLineOnError 应为布尔"));
+        c.bStopLineOnError = vStop.toBool();
+    }
+    const QJsonValue vHold = o.value(QStringLiteral("holdOutput"));
+    if (!vHold.isUndefined() && !vHold.isNull()) {
+        if (!vHold.isObject()) return fail(QStringLiteral("link.holdOutput 应为对象"));
+        const QJsonObject ho = vHold.toObject();
+        c.holdOutput.strChannel = ho.value(QStringLiteral("channel")).toString();
+        if (c.holdOutput.strChannel.isEmpty()) return fail(QStringLiteral("link.holdOutput 缺 channel"));
+        const QJsonValue vAddr = ho.value(QStringLiteral("address"));
+        if (!vAddr.isDouble()) return fail(QStringLiteral("link.holdOutput 缺 address（或不是数字）"));
+        c.holdOutput.nAddress = vAddr.toInt();
+        if (c.holdOutput.nAddress < 0) return fail(QStringLiteral("link.holdOutput.address 不能为负"));
+        // 20260914 ZJH 两个值都是一个 16 位字，越界当场拒——写 65536 进 PLC 会静默截成 0，
+        // 那正好是「放行」，与本意相反
+        const auto takeWord = [&](const char* szKey, int* pOut) -> bool {
+            const QJsonValue v = ho.value(QLatin1String(szKey));
+            if (v.isUndefined() || v.isNull()) return true;
+            if (!v.isDouble()) return fail(QStringLiteral("link.holdOutput.%1 应为数字").arg(QLatin1String(szKey)));
+            const int n = v.toInt();
+            if (n < 0 || n > 65535)
+                return fail(QStringLiteral("link.holdOutput.%1 要在 0..65535 之间，当前 %2").arg(QLatin1String(szKey)).arg(n));
+            *pOut = n;
+            return true;
+        };
+        if (!takeWord("holdValue", &c.holdOutput.nHoldValue)) return false;
+        if (!takeWord("runValue", &c.holdOutput.nRunValue)) return false;
+        if (c.holdOutput.nHoldValue == c.holdOutput.nRunValue)
+            return fail(QStringLiteral("link.holdOutput 的 holdValue 与 runValue 相同（%1），PLC 分不出停与行").arg(c.holdOutput.nHoldValue));
+    }
+
     // 20260914 ZJH 多出来的键一律忽略（滚动升级的前提，与 LinkMessage 同一条规矩）
     *pOut = c;
     return true;
@@ -192,6 +226,15 @@ QJsonObject LinkConfig::toJson() const {
     o.insert(QStringLiteral("aggregateWindowMs"), nAggregateWindowMs);
     o.insert(QStringLiteral("aggregateMaxPending"), nAggregateMaxPending);
     o.insert(QStringLiteral("missingIsNg"), missing == MissingPolicy::MissingIsNg);
+    o.insert(QStringLiteral("stopLineOnError"), bStopLineOnError);
+    if (holdOutput.configured()) {
+        QJsonObject ho;
+        ho.insert(QStringLiteral("channel"), holdOutput.strChannel);
+        ho.insert(QStringLiteral("address"), holdOutput.nAddress);
+        ho.insert(QStringLiteral("holdValue"), holdOutput.nHoldValue);
+        ho.insert(QStringLiteral("runValue"), holdOutput.nRunValue);
+        o.insert(QStringLiteral("holdOutput"), ho);
+    }
     if (partSource.kind == PartSourceKind::Plc) {
         QJsonObject po;
         po.insert(QStringLiteral("type"), QStringLiteral("plc"));

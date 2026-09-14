@@ -428,3 +428,46 @@ TEST_CASE("链路配置 ⑭: 规格比对只比交集，不一致时点名算子
     CHECK(got == QSet<QString>{QStringLiteral("Caliper"), QStringLiteral("Blob")});
     CHECK(toolTypesOf(QByteArrayLiteral("{坏的")).isEmpty());
 }
+
+// ======================= HC12：停线闸 =======================
+
+TEST_CASE("链路配置 ⑮: 停线开关缺省开；PLC 停线输出的四种写错各自点名，往返不丢") {
+    LinkConfig c;
+    QString strErr;
+    // ① 缺省：停线开、没配 PLC 输出
+    REQUIRE(LinkConfig::fromJson(obj(R"({"role":"master"})"), &c, &strErr));
+    CHECK(c.bStopLineOnError);
+    CHECK_FALSE(c.holdOutput.configured());
+    // ② 显式关掉；配 PLC 输出，缺省值 1 / 0
+    REQUIRE(LinkConfig::fromJson(obj(R"({"role":"master","stopLineOnError":false,
+        "holdOutput":{"channel":"PLC1","address":200}})"), &c, &strErr));
+    CHECK_FALSE(c.bStopLineOnError);
+    CHECK(c.holdOutput.configured());
+    CHECK(c.holdOutput.strChannel == QStringLiteral("PLC1"));
+    CHECK(c.holdOutput.nAddress == 200);
+    CHECK(c.holdOutput.nHoldValue == 1);
+    CHECK(c.holdOutput.nRunValue == 0);
+    // ③ 往返
+    LinkConfig back;
+    REQUIRE(LinkConfig::fromJson(c.toJson(), &back, &strErr));
+    CHECK(back.bStopLineOnError == c.bStopLineOnError);
+    CHECK(back.holdOutput.strChannel == c.holdOutput.strChannel);
+    CHECK(back.holdOutput.nAddress == c.holdOutput.nAddress);
+    CHECK(back.holdOutput.nHoldValue == c.holdOutput.nHoldValue);
+    CHECK(back.holdOutput.nRunValue == c.holdOutput.nRunValue);
+    // ④ 写错各自点名
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","stopLineOnError":"yes"})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("stopLineOnError")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"address":1}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("channel")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1"}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("address")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":-1}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("不能为负")));
+    // 20260914 ZJH 越界当场拒：写 65536 进 PLC 会静默截成 0，那正好是「放行」
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":1,"holdValue":65536}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("holdValue")));
+    // 停与行写成同一个值，PLC 分不出
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":1,"holdValue":5,"runValue":5}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("相同")));
+}

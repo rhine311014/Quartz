@@ -495,6 +495,8 @@ struct AlignRig {
     // 20260914 ZJH HC10：两侧工位的触发模式。缺省 Continuous（相机自己出帧，HC9 那几条要的形状）；
     // ⑭ 改成 Software 且从不触发——工位一条记录都不出，主机只能靠心跳发现方案不一致
     QString strTriggerMode = QStringLiteral("Continuous");
+    // 20260914 ZJH HC12：塞进主机 link 段的额外键（带尾逗号），缺省没有
+    QString strLinkExtra;
     SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
     LinkAssembler linkSlave, linkMaster;
     std::atomic<int> nVerdicts{0};
@@ -531,10 +533,10 @@ struct AlignRig {
                 {"name":"工位甲","executor":"slave:从机A","cameras":[],
                  "trigger":{"mode":"%3"},"flow":%2}
             ],
-            "link":{"role":"master","aggregateWindowMs":3000,
+            "link":{"role":"master",%4"aggregateWindowMs":3000,
                     "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
                     "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
-        })").arg(nPort).arg(strMasterFlow).arg(strTriggerMode).toUtf8().constData());
+        })").arg(nPort).arg(strMasterFlow).arg(strTriggerMode).arg(strLinkExtra).toUtf8().constData());
         REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
         REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
         linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
@@ -938,4 +940,209 @@ TEST_CASE("接线 ⑯: 规格一致时什么都不报、照推、记录照进汇
                     "规格一致，记录却没进汇总");
     CHECK(rig.linkMaster.flowStats().nStaleRecords == 0);
     rig.stop();
+}
+
+// ======================= HC12：停线闸 =======================
+
+TEST_CASE("接线 ⑰: 件号错位 ⇒ 停线：件号源不再驱动、PLC 收到停线字、推给界面；人工复位才放行") {
+    // 20260914 ZJH 用户 2026-09-14 裁定「错数据 ⇒ 默认停线 + 人工复位」。这一条把「停线」三件事
+    // 与「复位」一起钉住：件到了不触发、PLC 那个字变了、界面收到推送；复位之后三样都回来
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strLinkExtra = QStringLiteral(R"("holdOutput":{"channel":"PLC1","address":20},)");
+    QMutex mutexHold;
+    std::vector<bool> vecHeld;
+    QString strHoldWhy;
+    rig.linkMaster.setLineHoldFn([&](bool bHeld, const QString& s) {
+        QMutexLocker l(&mutexHold);
+        vecHeld.push_back(bHeld);
+        strHoldWhy = s;
+    });
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+
+    // 主机停在第 1 件而从机的相机一直出帧 ⇒ 件号错位 ⇒ 停线
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.lineHeld(); }, 15000), "件号错位了却没停线");
+    CHECK(rig.linkMaster.holdStats().nHolds == 1);
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("工位甲")));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("件号错位")));
+    {
+        QMutexLocker l(&mutexHold);
+        REQUIRE(vecHeld.size() == 1);
+        CHECK(vecHeld[0]);
+        CHECK(strHoldWhy.contains(QStringLiteral("件号错位")));
+    }
+    // ② PLC 那个字：停线 ⇒ 1（在件号源线程上写，最多晚一拍）
+    QVector<quint16> vecWord;
+    REQUIRE(waitFor([&] {
+        vecWord.clear();
+        return rig.asmbMaster.commPool().readWords(QStringLiteral("PLC1"), 20, 1, &vecWord, &strErr) && vecWord.size() == 1 && vecWord[0] == 1;
+    }));
+    CHECK(rig.linkMaster.holdStats().nOutputFailures == 0);
+    // ① 停线中件到了不触发：PLC 再给两件，都计进「没检」
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {2}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.holdStats().nPartsSkipped >= 1; }));
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {3}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.holdStats().nPartsSkipped >= 2; }));
+
+    // 复位：重新对齐 + 放行；PLC 那个字回 0；界面收到 false
+    REQUIRE_MESSAGE(rig.linkMaster.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 1);
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 2);
+    CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
+    REQUIRE(waitFor([&] {
+        vecWord.clear();
+        return rig.asmbMaster.commPool().readWords(QStringLiteral("PLC1"), 20, 1, &vecWord, &strErr) && vecWord.size() == 1 && vecWord[0] == 0;
+    }));
+    {
+        QMutexLocker l(&mutexHold);
+        REQUIRE(vecHeld.size() == 2);
+        CHECK_FALSE(vecHeld[1]);
+    }
+    // 放行之后件号照常驱动（没再计「没检」）
+    const quint64 nSkipped = rig.linkMaster.holdStats().nPartsSkipped;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {4}, &strErr));
+    QThread::msleep(200);
+    rig.pump();
+    CHECK(rig.linkMaster.holdStats().nPartsSkipped == nSkipped);
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑱: 停线期间主机驱动的工位一件都不跑，放行后接着跑——手工停线也走同一道闸") {
+    // 20260914 ZJH 单机多工位（主机 + 空从机表）+ PLC 件号源 + 本机 Software 工位：
+    // 件号到了就触发、出全线判定。停线之后件号照到、判定不再出；放行之后又出。
+    // 手工停线不受 stopLineOnError 管：人按下去的一定要停
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位乙","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master","stopLineOnError":false,"aggregateWindowMs":3000,
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+    asmb.setPublisher([&link](const RunRecord& rec) { link.onRecord(rec); });
+    std::atomic<int> nVerdicts{0};
+    link.setVerdictSink([&](const quartz::link::PartVerdict&) { ++nVerdicts; });
+    REQUIRE_MESSAGE(asmb.startAll(&strErr), strErr.toStdString());
+    REQUIRE(link.start(&strErr));
+
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE(waitFor([&] { link.tick(foundation::nowUs()); return nVerdicts.load() >= 1; }));
+
+    link.holdLine(QStringLiteral("试一下"));          // stopLineOnError 是 false，手工照样停
+    CHECK(link.lineHeld());
+    CHECK(link.holdReason().contains(QStringLiteral("手工停线：试一下")));
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {2}, &strErr));
+    REQUIRE(waitFor([&] { link.tick(foundation::nowUs()); return link.holdStats().nPartsSkipped >= 1; }));
+    QThread::msleep(600);
+    link.tick(foundation::nowUs());
+    CHECK(nVerdicts.load() == 1);                      // 第 2 件没检，没有判定
+    CHECK(link.partStats().nParts >= 2);               // 但件号源照样看到了它
+
+    REQUIRE_MESSAGE(link.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(link.lineHeld());
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {3}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { link.tick(foundation::nowUs()); return nVerdicts.load() >= 2; }), "放行之后件号没再驱动工位");
+
+    link.stop();
+    asmb.stopAll();
+}
+
+TEST_CASE("接线 ⑲: 算子规格不一致 ⇒ 停线；原因没清就拒绝复位并说明") {
+    // 20260914 ZJH 放了行而原因还在，下一次不会再报（报警只在变化时报一次）——那等于把闸拆了
+    REQUIRE(HalconEngine::init(nullptr));
+    quartz::link::ToolSpecMap slaveSpecs = localSpecs();
+    slaveSpecs[QStringLiteral("Template")][QStringLiteral("delayMs")] = QStringLiteral("Int|0|1");
+    SpecRig rig;
+    rig.start(slaveSpecs);
+    REQUIRE(waitFor([&] { return rig.linkMaster.lineHeld(); }));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("算子参数规格不一致")));
+    QString strErr;
+    CHECK_FALSE(rig.linkMaster.resetLine(&strErr));
+    CHECK(strErr.contains(QStringLiteral("不能放行")));
+    CHECK(strErr.contains(QStringLiteral("Template")));
+    CHECK(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 0);
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑳: 方案不一致 ⇒ 停线；从机换回同一份后原因自清，但仍要人工复位才放行") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SpecRig rig;
+    rig.start(localSpecs());
+    const quint32 nRight = quartz::link::flowFingerprint(QByteArray(kSpecFlow));
+    rig.sendRecord(5, nRight + 1);                     // 带着别的指纹 ⇒ 方案不一致
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.lineHeld(); }));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("方案不一致")));
+    QString strErr;
+    CHECK_FALSE(rig.linkMaster.resetLine(&strErr));   // 原因还在
+    // 从机换回同一份（心跳报回正确指纹）⇒ 原因自清，但**不自动放行**
+    rig.slave.nHeartbeatFlow.store(nRight);
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.holdReason().isEmpty(); }));
+    CHECK(rig.linkMaster.lineHeld());                  // 用户裁定：要人工复位
+    REQUIRE_MESSAGE(rig.linkMaster.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 1);
+    rig.stop();
+}
+
+TEST_CASE("接线 ㉑: stopLineOnError=false 时照样报警、照样丢记录，只是不停线") {
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strLinkExtra = QStringLiteral(R"("stopLineOnError":false,)");
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nDriftAlarms >= 1; }, 15000));
+    QThread::msleep(300);
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nHolds == 0);
+    rig.stop();
+}
+
+TEST_CASE("接线 ㉒: 配了 holdOutput 却没有 partSource ⇒ 装配期就拒并说明") {
+    // 20260914 ZJH 停线信号在件号源那条线程上写，没有那条线程就没人写——留到运行期的表现是
+    // 「配了停线输出，停线时 PLC 却没收到」，那正是最不该静默的一种错
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[],
+        "link":{"role":"master","holdOutput":{"channel":"PLC1","address":20}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    CHECK_FALSE(link.build(sol, asmb, &strErr));
+    CHECK(strErr.contains(QStringLiteral("holdOutput")));
+    CHECK(strErr.contains(QStringLiteral("partSource")));
 }

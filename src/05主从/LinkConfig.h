@@ -59,6 +59,18 @@ struct PartSourceConfig {
     quint64 nIdleValue = 0;          // 这个值表示「当前没有件」
 };
 
+// 20260914 ZJH HC12：停线时写给 PLC 的那个字（可选）。这才是产线**真正会停**的原因——
+// 软件自己只能做到「不再触发工位」，传送带停不停要 PLC 看这个字。
+// 写在**件号源那条线程**上（一次 PLC 往返最长 2 s，不能挂链路线程或界面线程），
+// 所以**配了它就必须配 partSource**——装配期就拒，不留到运行期
+struct HoldOutputConfig {
+    QString strChannel;
+    int     nAddress   = -1;   // < 0 = 没配
+    int     nHoldValue = 1;    // 停线时写的值
+    int     nRunValue  = 0;    // 人工复位放行时写的值
+    bool    configured() const { return nAddress >= 0; }
+};
+
 struct LinkConfig {
     LinkRole               role = LinkRole::Standalone;
     // 20260914 ZJH 只有主机侧有意义：全线的件号由主机定，从机跟着走（§8.2「PLC 全线唯一出口」）
@@ -79,6 +91,11 @@ struct LinkConfig {
     int nAggregateWindowMs    = 2000;
     int nAggregateMaxPending  = 256;
     MissingPolicy missing     = MissingPolicy::MissingIsNg;   // 架构文档 §16-4，用户裁定
+    // 20260914 ZJH HC12：停线闸（用户 2026-09-14 裁定「错数据 ⇒ **默认**停线 + 人工复位」）。
+    // 「默认」是用户的原话，所以留一个开关；关掉之后件号错位 / 方案不一致 / 规格不一致
+    // 照样报警、照样丢那一站的记录，只是不停线——关它得是有意的，不是缺省
+    bool             bStopLineOnError = true;
+    HoldOutputConfig holdOutput;
 
     // 20260914 ZJH 解析失败**返回 false 并给原因**，不静默回落。
     // 这与界面那边「认不出的图像引擎名一律回落 halcon」是**有意不同**的两套规矩：
