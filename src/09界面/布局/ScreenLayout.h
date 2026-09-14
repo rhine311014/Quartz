@@ -51,6 +51,7 @@ constexpr const char* kProps   = "props";    // 参数（只读）
 constexpr const char* kRail    = "rail";     // 工位/节点栏
 constexpr const char* kAlarm   = "alarm";    // 20260915 ZJH M3-T5：报警面板（缺省不上屏）
 constexpr const char* kLog     = "log";      // 20260915 ZJH M3-T5：日志面板（缺省不上屏）
+constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 NG 墙（缺省不上屏）
 }
 
 // 20260914 ZJH 面板的中文名（编辑器里显示）。认不出的 id 返回它自己——布局文件可能来自更新版本，

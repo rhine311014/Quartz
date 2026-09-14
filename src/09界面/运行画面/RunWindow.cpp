@@ -6,6 +6,7 @@
 #include "ImageViewPort.h"
 #include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
 #include "Logger.h"
+#include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
@@ -38,19 +39,8 @@ VerdictBlock::Verdict tileVerdict(const RecordView& v) {
     return v.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng;
 }
 
-// 20260914 ZJH M0-T2（缺口存档 U-07）：显示包里的节点简报 → 检查项表要的「失败节点 + 原因」表。
-// 只挑 strError 非空的节点：一轮里绝大多数节点是正常跑完的，把它们也摆进去会把表撑满而毫无信息量。
-// 不在 nodeErrorRows() 里做这一步过滤是因为那是纯格式化层，它不该认识 vision::NodeBrief（内核的显示包
-// 类型），否则那一层会跟着内核头文件一起变动，也没法单独做单测。pDisplay 允许为空：超时记录没有显示包
-QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
-    QVector<NodeError> vecErrors;
-    if (!pDisplay) return vecErrors;
-    for (const vision::NodeBrief& nb : pDisplay->nodes) {
-        if (nb.strError.isEmpty()) continue;   // 正常跑完的节点不占行
-        vecErrors.push_back({nb.strNode, nb.strError});
-    }
-    return vecErrors;
-}
+// 20260915 ZJH M3-T4：nodeErrorsOf（M0-T2 加的「失败节点 + 原因」表）搬到 NodeErrors.h 成为唯一出处——历史面板回看也要它。
+// 本文件下面的调用点不变
 
 }   // namespace
 
@@ -98,6 +88,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 现场在「界面」编辑器里勾出来才摆进网格；这里只建对象，摆放在 applyPanels
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);
+    m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -400,6 +391,7 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kRail))    return m_pRail;
     if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
+    if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
     return nullptr;
 }
 
@@ -415,6 +407,10 @@ void RunWindow::setLogSnapshotFn(LogPanel::SnapshotFn fn) {
     m_pLogPanel->setSnapshotFn(std::move(fn));
 }
 
+void RunWindow::setHistoryStore(HistoryStore* pStore) {
+    m_pHistoryPanel->setStore(pStore);
+}
+
 void RunWindow::applyPanels() {
     // 20260914 ZJH 把部件按当前态 + 当前布局摆进那个 12 × 8 的网格。
     // 先把所有参与摆放的部件从布局里摘出来并藏起来，再按需要摆回去——**不 reparent**
@@ -422,7 +418,7 @@ void RunWindow::applyPanels() {
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
-                                      m_pAlarmPanel, m_pLogPanel};   // 20260915 ZJH M3-T5
+                                      m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel};   // 20260915 ZJH M3-T5 / M3-T4
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);

@@ -28,6 +28,7 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kRail))    return QStringLiteral("工位节点栏");
     if (strId == QLatin1String(PanelId::kAlarm))   return QStringLiteral("报警");
     if (strId == QLatin1String(PanelId::kLog))     return QStringLiteral("日志");
+    if (strId == QLatin1String(PanelId::kHistory)) return QStringLiteral("历史");
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
@@ -65,6 +66,8 @@ ScreenLayout ScreenLayout::defaultLayout() {
         // 编辑器里勾出来。出厂位置放右栏下，与统计同格（勾出来时自己拖开）
         {QLatin1String(PanelId::kAlarm),   9, 6, 3, 2, false},
         {QLatin1String(PanelId::kLog),     9, 6, 3, 2, false},
+        // 20260915 ZJH M3-T4：历史与 NG 墙，同样缺省不上屏；它要的地方大（列表 + 回看图 + 检查项），出厂位置给右栏下 4 行
+        {QLatin1String(PanelId::kHistory), 9, 4, 3, 4, false},
     };
     return layout;
 }

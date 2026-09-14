@@ -22,6 +22,7 @@
 #include "StatsPanel.h"
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
+#include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
@@ -94,6 +95,7 @@ public:
     // 报警面板订阅中心；每新增一条在底栏提示 5 秒（面板缺省不上屏，提示是现场第一时间看到它的地方）
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);
+    void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -321,6 +323,7 @@ private:
     SpcPanel* m_pSpcPanel = nullptr;
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
+    HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
 };
 
 }

@@ -36,12 +36,9 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     // 20260915 ZJH 真机实测修正：来源列按内容自适应会把整张表撑出面板宽度——「SPC 工位1/形状匹配/分数」一类的来源
     // 很长，右边的内容列被挤成"…"、确认键被挤出可视区。改成：来源固定 150 px 内省略号截断（悬停看全），内容列吃剩余，
     // 确认键按内容。面板再窄也保证确认键在屏上
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColTime, QHeaderView::ResizeToContents);
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColLevel, QHeaderView::ResizeToContents);
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColSource, QHeaderView::Interactive);
-    m_pTable->horizontalHeader()->resizeSection(kColSource, 150);
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColText, QHeaderView::Stretch);
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColAck, QHeaderView::ResizeToContents);
+    // 20260915 ZJH 同 HistoryPanel 的教训：列宽不用 ResizeToContents 自动模式（每次 setItem 都重量整列，O(n²)），
+    // 全部 Interactive，rebuild 填完后 resizeColumnsToContents() 量一次，再把来源钉回 150、内容列吃剩余
+    m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_pTable->horizontalHeader()->setStretchLastSection(false);
     m_pTable->horizontalHeader()->setHighlightSections(false);
     m_pTable->setTextElideMode(Qt::ElideRight);
@@ -67,6 +64,7 @@ void AlarmPanel::rebuild() {
     m_pCount->setText(nActive > 0 ? QStringLiteral("未确认 %1 条（共 %2 条）").arg(nActive).arg(vec.size())
                                   : (vec.isEmpty() ? QStringLiteral("没有报警") : QStringLiteral("全部已确认（共 %1 条）").arg(vec.size())));
     m_pAckAll->setEnabled(nActive > 0);
+    m_pTable->setUpdatesEnabled(false);
     m_pTable->setRowCount(static_cast<int>(vec.size()));
     for (int i = 0; i < vec.size(); ++i) {
         const AlarmRecord& r = vec[i];
@@ -93,6 +91,10 @@ void AlarmPanel::rebuild() {
             m_pTable->setCellWidget(i, kColAck, pBtn);
         }
     }
+    m_pTable->resizeColumnsToContents();
+    m_pTable->horizontalHeader()->resizeSection(kColSource, 150);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColText, QHeaderView::Stretch);
+    m_pTable->setUpdatesEnabled(true);
 }
 
 }

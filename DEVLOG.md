@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 01:05 - M3-T4 历史与 NG 墙（内存版）：历史台账、缩略图、历史面板；表格列宽 O(n²) 卡死修复（界面/HMI 线）
+- **修改文件**: `src/07适配层/{Thumbnail.h,Thumbnail.cpp,HistoryStore.h,HistoryStore.cpp}`（新增）、`src/09界面/运行画面/{NodeErrors.h,HistoryPanel.h,HistoryPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,AlarmPanel.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestThumbnail.cpp（新增）,TestHistoryStore.cpp（新增）}`、`docs/images/m3-history-panel.png`（新增）、`docs/验收记录-M1.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `Thumbnail`：HImage → 小 QImage 的唯一换算口子（abi/Frame.h 约定"HImage 到 QImage 只在适配层且显式拷贝一次"）：按长边缩、不放大、三通道 RGB888、非 byte 先转、坏输入不抛。② `HistoryStore`：最近 200 件台账（件号/时间/结果/时延/显示包指针 + 缩略图；NG 另留回看大图最多 50 张）。**绝不持帧**（RecordView::pFrame 钉着相机池块，留 200 帧等于把池吃光）——入账那一刻拷成自有 QImage；像素优先取显示出口的缩小图。缩略图代价在主线程：NG 一定做；OK 按工位每 500 ms 最多一张。接桥的全量记录流（列表漏件比 SPC 漏件更显眼）。③ `HistoryPanel`：布局面板 `history`（缺省不上屏）：「最近 N 件」列表（可只看 NG）+「NG 墙」缩略图墙 + 回看（图 + 检查项表，`nodeErrorsOf` 搬到 NodeErrors.h 成唯一出处）；台账每件都发 changed，用 300 ms 单发定时器合并且只在可见时重摆。④ **真机点验揪出一处主线程卡死**：QTableWidget 列宽用 ResizeToContents 自动模式时每次 setItem 都让表头重量整列（O(行数)），200 行 × 4 列填一遍 O(n²)——实测一次重摆 **15.6 s**，`Process.Responding` 30 s 里 30/30 次为假。改成 Interactive、填完 `resizeColumnsToContents()` 量一次、填表期间关重绘；报警面板同款改掉。修后 30 s 空转 + 点行 15 s，0 次未响应。留下了 >100 ms 的重摆耗时与 >50 ms 的入账耗时 WARN 日志作为长期诊断。
+  **没做**：RecordStore（SQLite）落地后本台账改成它的缓存（接口不变）；回看图只有显示出口的缩小图（≤640），1:1 查细节要等存图。
+  **验证**：`TestThumbnail` 2 条 + `TestHistoryStore` 2 条（环形/最新在前/NG 过滤/找回、缩略图策略、绝不持帧：入账后 use_count 不变）。全量 **819 passed / 0 failed**（19285 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。真机：历史面板生产态上屏、200 件列表、点行回看（`docs/images/m3-history-panel.png`）；用户布局已恢复原样。
+- **关联功能**: M3 数据闭环 T4（历史与 NG 墙 U-11，内存版）
+
+
 ### 00:35 - 真机点验报警面板暴露两处布局缺口：旧布局文件缺新面板、隐藏面板格子被占勾不回来（界面/HMI 线）
 - **修改文件**: `src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutEditor.cpp}`、`src/09界面/运行画面/AlarmPanel.cpp`、`src/tests/TestScreenLayout.cpp`、`docs/images/m3-alarm-panel.png`（新增）、`docs/images/m1-setup-nav-rail.png`（新增）
 - **修改类型**: 修改
