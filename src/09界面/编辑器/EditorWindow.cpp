@@ -1,4 +1,6 @@
 #include "EditorWindow.h"
+#include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
+#include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 
 #include "EditorToolBar.h"
 #include "FlowCanvas.h"
@@ -119,6 +121,16 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     connect(m_pToolBar, &EditorToolBar::stationChanged,  this, &EditorWindow::onStationChanged);
     connect(m_pToolBar, &EditorToolBar::applyClicked,    this, &EditorWindow::onApplyClicked);
     connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &EditorWindow::onTrialRunClicked);
+    // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」→ 按目的选 → 加到画布**可视区中心**。
+    // 放中心而不是 (0,0)：画布可能已被用户平移/缩放到别处，加在 (0,0) 会落到视野外，用户以为没加上。
+    // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
+    connect(m_pToolBar, &EditorToolBar::addToolClicked, this, [this] {
+        QString strType;
+        if (!ToolPicker::pick(this, &strType)) return;
+        const QPointF ptCenter = m_pCanvas->mapToScene(m_pCanvas->viewport()->rect().center());
+        const QString strName = m_model.addNode(strType, ToolCatalog::info(strType).strDisplay, ptCenter.x(), ptCenter.y());
+        m_pToolBar->setHint(QStringLiteral("已添加「%1」，把它连进流程再试跑").arg(strName), false);
+    });
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
     connect(m_pToolBar, &EditorToolBar::themeClicked, &Theme::instance(), &Theme::toggle);

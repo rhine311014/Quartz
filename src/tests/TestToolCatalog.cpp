@@ -60,3 +60,39 @@ TEST_CASE("工具目录：通信档与三个通信节点") {
         CHECK(ti.strDisplay != strType);   // 有中文名，不是回退值
     }
 }
+
+// 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）。总体计划给的验收口径：**每个可见算子至少一个目的**，
+// 以及新人测试「不看文档能找到量圆直径」——后者在这里用搜索函数钉住
+TEST_CASE("工具目录：每个可见算子至少归一个目的，且有一句人话提示") {
+    for (const ToolInfo& ti : ToolCatalog::all()) {
+        if (ti.bHiddenByDefault) continue;   // 隐藏的（模板）允许没有目的：它不是给人选的
+        CHECK_MESSAGE(!ti.lstPurposes.isEmpty(), ti.strType.toStdString());
+        CHECK_MESSAGE(!ti.strHint.isEmpty(), ti.strType.toStdString());
+    }
+    // 九个目的每个至少有一个工具，否则那一栏点进去是空的，新人会以为软件不会做这件事
+    for (ToolPurpose p : ToolCatalog::allPurposes()) {
+        CHECK_MESSAGE(!ToolCatalog::byPurpose(p).isEmpty(), ToolCatalog::purposeName(p).toStdString());
+    }
+}
+
+TEST_CASE("工具目录：新人问法能搜到——「直径」「圆心」找到找圆，「多大」这一栏里有找圆") {
+    auto has = [](const QVector<ToolInfo>& v, const char* szType) {
+        for (const ToolInfo& ti : v) if (ti.strType == QLatin1String(szType)) return true;
+        return false;
+    };
+    // 20260914 ZJH 这三条是"不看文档能找到量圆直径"的三条路：搜别名、搜整句、按目的翻
+    CHECK(has(ToolCatalog::search(QStringLiteral("直径")), "FindCircle"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("圆心")), "FindCircle"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("量圆直径")), "FindCircle"));   // 整句：别名"直径"反向包含
+    CHECK(has(ToolCatalog::byPurpose(ToolPurpose::Dimension), "FindCircle"));
+    // 现场叫法与算子名对不上的几个
+    CHECK(has(ToolCatalog::search(QStringLiteral("壁厚")), "CaliperArray"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("污点")), "Blob"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("PLC")), "PlcWrite"));
+    // 按目的名搜也行：「送出去」
+    CHECK(has(ToolCatalog::search(QStringLiteral("送出去")), "SendResult"));
+    // 20260914 ZJH 隐藏工具**搜得到**（与工具箱树有意不同：树是浏览，隐藏防误拖；打出「模板」的人就是要它）
+    CHECK(has(ToolCatalog::search(QStringLiteral("模板")), "Template"));
+    CHECK_FALSE(has(ToolCatalog::byPurpose(ToolPurpose::Presence), "Template"));   // 按目的翻仍不露隐藏的
+    CHECK(ToolCatalog::search(QString()).isEmpty());   // 空查询不返回全表——那会让"输入前"看起来像搜到了所有东西
+}

@@ -2,6 +2,16 @@
 
 ## [2026-09-14]
 
+### 14:20 - M1-T3 按目的选工具（学基恩士 K3）+ Q2 全线判定上屏（界面/HMI 线）
+- **修改文件**: `src/09界面/主题/ToolCatalog.{h,cpp}`, `src/09界面/工具目录/ToolPicker.{h,cpp}`（新增）, `src/09界面/编辑器/{EditorToolBar.h,EditorToolBar.cpp,EditorWindow.cpp}`, `src/09界面/主从/{LinkStatusText.*,LinkStatusStrip.*}`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestToolCatalog.cpp,TestLinkStatusText.cpp}`
+- **修改类型**: 新增
+- **修改内容**: **M1-T3**：`ToolInfo` 加三个字段——`lstPurposes`（这个算子能解决哪几类问题）、`strHint`（一句人话）、`lstAliases`（现场叫法：直径/圆心 → 找圆，壁厚 → 卡尺阵列，污点 → 斑点）。**目的与类别是两套正交的分法**：类别答"这个算子是什么"（工程师的词），目的答"我想解决什么"（新人的词），同一算子可属多个目的。九个目的：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字 / 亮度颜色 / 算一算判一判 / 送出去。`ToolCatalog::search` 匹配中文名/类型名/别名/目的名，整句「量圆直径」靠别名反向包含命中；**隐藏工具搜得到**——与工具箱树有意不同（树是浏览、隐藏防误拖；打出「模板」的人就是要它）。`ToolPicker` 对话框：搜索框缺省焦点、左栏九个目的两行、右栏卡片"中文名（类别）+ 一句人话"，双击即添加；搜不到要说话不留白。编辑器顶栏加「添加工具…」，选中后加到画布**可视区中心**（加在 (0,0) 会落到视野外）。验收：用例钉住每个可见算子至少一个目的、九个目的各至少一个工具、「直径」「圆心」「量圆直径」三条路都到找圆；实地截图确认对话框与「多大」栏下 10 张卡片。
+  **Q2 全线判定**：横栏上一个 chip 显示最近一件（OK 绿字 / NG 红字，「超时」上 chip），tooltip 里「未到：…」与「不合格：…」各自成句——文档 Q2 原话：没检与检出不合格绝不能显示成同一个红，前者查网络后者查工艺；用例反向断言两个工位名不串行。开发机上没有件号来源，这一格不出现也就不占地方，等通讯线夹具再验。
+  **一处未修、记在案**：编辑器窗口开着时关主窗口进程不退出（`CloseMainWindow` 后要 Kill）——这是三窗口时代 `WA_QuitOnClose` 的老问题，M1 设计 §5 已列为 EditorWindow 摘掉后根治，本轮不动。
+  **闸门**：0 错误 0 警告；全量 **775 passed / 0 failed**（18865 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T3 / 主从上屏 Q2
+
+
 ### 13:52 - 主从状态上屏第一刀：链路状态 chip、漏件计数、件号错位横幅 + 复位对齐（界面/HMI 线，跨线协调）
 - **修改文件**: `src/07适配层/LinkBridge.{h,cpp}`（新增）, `src/09界面/主从/{LinkStatusText.h,LinkStatusText.cpp,LinkStatusStrip.h,LinkStatusStrip.cpp}`（新增）, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestLinkStatusText.cpp,TestLinkBridge.cpp,CMakeLists.txt}`
 - **修改类型**: 新增

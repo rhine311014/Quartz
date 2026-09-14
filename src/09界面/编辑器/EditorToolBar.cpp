@@ -45,6 +45,13 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addStretch(1);   // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
 
     // ---- 右侧：四个动作按钮 + 提示区 ----
+    // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：摆在动作组的最左——它是"往流程里放东西"，
+    // 排在"跑一跑"（试跑）与"交出去"（应用）之前，顺序即用户做事的顺序
+    m_pBtnAddTool = new QPushButton(QStringLiteral("添加工具…"), this);
+    m_pBtnAddTool->setToolTip(QStringLiteral("按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名"));
+    connect(m_pBtnAddTool, &QPushButton::clicked, this, &EditorToolBar::addToolClicked);
+    pLayout->addWidget(m_pBtnAddTool, 0, Qt::AlignVCenter);
+
     m_pBtnTrial = new QPushButton(QStringLiteral("试跑一帧"), this);
     // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
     // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与

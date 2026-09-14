@@ -11,11 +11,36 @@ namespace quartz::ui {
 // 工具箱里通信节点该跟在判定后面：它们是「把判定结果送出去」的一环
 enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other };
 
+// 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：**目的**与上面的**类别**是两套正交的分法。
+// 类别答的是"这个算子是什么"（定位/测量/读码…），是工程师的词；目的答的是"我想解决什么"
+// （有没有 / 在哪 / 多大 / 有没有缺陷…），是新人与操作员的词。同一个算子可以属于多个目的
+// （找圆既能"量尺寸"也能"定位置"），所以 ToolInfo 上是一张表而不是一个值。
+// 新人测试的验收口径（总体计划 M1-T3）：**不看文档能找到「量圆直径」**
+enum class ToolPurpose {
+    Presence,    // 有没有：在不在、有几个
+    Position,    // 在哪里：位置、角度、偏移
+    Dimension,   // 多大：长宽高径、间距
+    Defect,      // 有没有缺陷：划痕、脏污、缺角
+    Code,        // 读码：一维码、二维码
+    Text,        // 读字：OCR
+    Color,       // 颜色/灰度：亮度、色差
+    Logic,       // 逻辑：判定、几何运算、位置修正
+    Output,      // 送出去：PLC、上位机
+    Count        // 哨兵
+};
+constexpr int kToolPurposeCount = static_cast<int>(ToolPurpose::Count);
+
 struct ToolInfo {
     QString      strType;         // 注册名，如 "ShapeMatch"
     QString      strDisplay;      // 中文名，如 "形状匹配"
     ToolCategory category = ToolCategory::Other;
     bool         bHiddenByDefault = false;   // Template 缺省隐藏
+    // 20260914 ZJH M1-T3：按目的选工具要的三样。
+    // lstPurposes：这个算子能解决哪几类问题；strHint：一句人话，告诉新人"它是干什么的"（卡片上显示）；
+    // lstAliases：搜索用的别名（"直径""圆心"→ 找圆），现场的叫法与算子名常常对不上
+    QVector<ToolPurpose> lstPurposes;
+    QString              strHint;
+    QStringList          lstAliases;
 };
 
 // 20260906 ZJH UI 侧静态目录（U1 设计 §8）：类型名以插件 staticTypeName() 为准，13 个已核对。未知类型回退为「其它 + 类型名」
@@ -25,6 +50,17 @@ public:
     static QVector<ToolInfo> all();                                   // 目录顺序 = 工具箱顺序
     static QString          categoryName(ToolCategory c);            // 采集 / 定位 / 测量 / 读码识别 / 判定 / 模板 / 其它
     static QColor           categoryColor(ToolCategory c, const ThemeTokens& t);
+
+    // 20260914 ZJH M1-T3：按目的选工具。
+    static QString           purposeName(ToolPurpose p);   // 「有没有」「在哪里」「多大」…新人的词
+    static QString           purposeHint(ToolPurpose p);   // 目的那一栏下面那行小字
+    static QVector<ToolPurpose> allPurposes();             // 显示顺序 = 枚举顺序
+    // 某个目的下有哪些工具（目录顺序）。bIncludeHidden 为假时不含缺省隐藏的
+    static QVector<ToolInfo> byPurpose(ToolPurpose p, bool bIncludeHidden = false);
+    // 搜索：匹配中文名 / 类型名 / 别名 / **目的名**。「量圆直径」这种问法，"直径"命中找圆的别名、
+    // "量"什么都不命中但不妨碍。**隐藏工具也搜得到**——这是选工具对话框与工具箱树的一处有意区别：
+    // 树是浏览，隐藏是为了不让人误拖；搜索要打字，打出「模板」两个字的人就是要它
+    static QVector<ToolInfo> search(const QString& strQuery);
 };
 
 }
