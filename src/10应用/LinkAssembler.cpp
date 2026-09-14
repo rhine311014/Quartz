@@ -12,6 +12,12 @@ namespace quartz::app {
 
 namespace {
 
+// 20260914 ZJH HC9：从机「落后」多少件才算故障。架构文档 §8.6 写的是 1，那个数只在
+// 「心跳周期远短于节拍」时成立；10 fps 的线上 500 ms 心跳天然就落后好几件。
+// 取 5 是「心跳周期 × 失联门限 × 常见节拍」的量级，宁可晚报一点也不要天天假报警——
+// 假报警多了之后，真报警也没人看
+constexpr quint64 kBehindTolerance = 5;
+
 // 20260914 ZJH 本端的自我介绍。三个版本号**都从唯一出处取**，不在这里写死字面量——
 // 握手的规则是「任一不同即拒」，而一个写死的版本号在升级那天必然与真实情况脱节，
 // 表现是「明明两台都升了，还是握不上手」
@@ -79,6 +85,10 @@ void LinkAssembler::clearAll() {
     m_pPartSource.reset();
     m_vecMasterDriven.clear();
     m_nTriggerFailures.store(0);
+    m_mapSequencers.clear();
+    m_mapStationCameras.clear();
+    m_nCurrentPartNo.store(0);
+    { QMutexLocker locker(&m_alignMutex); m_mapPartAligned.clear(); m_alignStats = PartAlignStats{}; }
     m_pAgent.reset();
     m_mapLocals.clear();
     m_mapExecutors.clear();
@@ -203,9 +213,21 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
     for (auto& pExec : m_vecExecutors)
         pExec->setRecordSink([pAgg](const vision::RunRecord& rec) { pAgg->submit(rec); });
 
+    // 20260914 ZJH HC9：要盯件号的是**主机驱动不了的那些远程工位**——`Hardware` 被 Line0
+    // 打出来、`Continuous` 帧到即跑，两者主机都发不了触发，件号只能靠对齐，也就都会错位。
+    // 反过来，`Software`/`Comm` 的远程工位件号是主机随触发一起给的（HC6-T5 那条路），
+    // 天然不会错位，盯它们只会白报警
+    for (const vision::StationDef& def : solution.stations) {
+        if (link::isLocalExecutor(def.strExecutor)) continue;
+        if (def.trigger == vision::TriggerMode::Software || def.trigger == vision::TriggerMode::Comm) continue;
+        m_mapPartAligned.insert(def.strName, false);
+    }
+
     // 每条链路的收帧与推进
     for (auto& pSlot : m_vecLinks) {
         LinkSlot* pRaw = pSlot.get();
+        const QString strLink = pSlot->strName;
+        pSlot->pWorker->setHeartbeatSink([this, strLink](const link::HeartbeatMsg& hb) { onSlaveHeartbeat(strLink, hb); });
         pSlot->pWorker->setFrameSink([pRaw](const link::LinkFrame& f) {
             // 20260914 ZJH 逐个问过去：一条链路上挂着这台从机的全部工位。
             // 对时放最后——它只认 TimeSyncAck，被前面的执行器问过也不会误收
@@ -246,7 +268,37 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     for (auto it = m_mapExecutors.constBegin(); it != m_mapExecutors.constEnd(); ++it)
         m_pAgent->addStation(it.key(), it.value());
 
+    // 20260914 ZJH HC9：每台本机相机一个发号器，并把「盖章」接到装配器的相机扇出上。
+    // 没对齐过时发号器返回 0（= 未知），与 HC9 之前完全一样——**主机没发过对齐的从机，
+    // 行为一个字不变**
+    for (const vision::StationDef& def : solution.stations) {
+        if (!link::isLocalExecutor(def.strExecutor)) continue;
+        m_mapStationCameras.insert(def.strName, def.lstCameras);
+        for (const QString& strCam : def.lstCameras)
+            if (!m_mapSequencers.contains(strCam))
+                m_mapSequencers.insert(strCam, std::make_shared<link::PartSequencer>());
+    }
+    {
+        // 20260914 ZJH 按值捕获一份表：这个函数在**相机回调线程**上被调，捕获 this 就是
+        // 在采集线程上读一个可能正在被重建的成员
+        const QHash<QString, std::shared_ptr<link::PartSequencer>> mapSeq = m_mapSequencers;
+        assembler.setPartStamp([mapSeq](const QString& strCamera) -> quint64 {
+            const auto it = mapSeq.constFind(strCamera);
+            return it == mapSeq.constEnd() ? 0 : it.value()->next();
+        });
+    }
+
     link::SlaveAgent* pAgent = m_pAgent.get();
+    m_pAgent->setPartBase([this](const QString& strStation, quint64 nNextPartNo, QString* pErr) {
+        const auto it = m_mapStationCameras.constFind(strStation);
+        if (it == m_mapStationCameras.constEnd() || it.value().isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("工位 %1 没有相机，件号无处可盖").arg(strStation);
+            return false;
+        }
+        for (const QString& strCam : it.value())
+            if (auto pSeq = m_mapSequencers.value(strCam)) pSeq->setBase(nNextPartNo);
+        return true;
+    });
     pSlot->pWorker->setFrameSink([pAgent](const link::LinkFrame& f) { pAgent->dispatch(f); });
     pSlot->pWorker->addTick([pAgent](qint64 nNowUs) { pAgent->poll(nNowUs); });
     pSlot->pWorker->setHeartbeatPayload([pAgent] { return pAgent->heartbeatPayload(); });
@@ -258,6 +310,7 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
 }
 
 void LinkAssembler::onPart(quint64 nPartNo, qint64 nAtUs) {
+    m_nCurrentPartNo.store(nPartNo);   // 20260914 ZJH HC9：心跳比对拿它当基准
     // 20260914 ZJH 跑在件号源那条线程上。两种执行器的 trigger 都是线程安全的：
     // 远程那个走 LinkWorker 的待发队列，本机那个走 StationRunner 自己的锁
     static thread_local vision::LogThrottle s_throttle{5'000'000};
@@ -273,6 +326,93 @@ void LinkAssembler::onPart(quint64 nPartNo, qint64 nAtUs) {
                                          .arg(nPartNo).arg(pEx->station(), strErr)
                                          .arg(nSuppressed > 0 ? QStringLiteral("（期间压住 %1 条）").arg(nSuppressed) : QString()));
     }
+}
+
+void LinkAssembler::sendPartBase(const QString& strStation, quint64 nNextPartNo) {
+    link::IStationExecutor* pEx = executor(strStation);
+    if (!pEx) return;
+    link::PartBaseMsg m;
+    m.strStation = strStation;
+    m.nNextPartNo = nNextPartNo;
+    // 20260914 ZJH 直接走链路发：PartBase 不是 IStationExecutor 的四个动作之一，
+    // 而且它只对远程工位有意义（本机工位的件号本来就是本机盖的）
+    for (auto& pSlot : m_vecLinks) {
+        for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
+            if (pRemote->station() != strStation) continue;
+            QString strErr;
+            if (!pSlot->pWorker->send(link::LinkMsgType::PartBase, m.toPayload(), &strErr)) {
+                QZ_LOGW("LinkAssembler", QStringLiteral("给工位 %1 发件号对齐失败：%2").arg(strStation, strErr));
+                return;
+            }
+            QMutexLocker locker(&m_alignMutex);
+            ++m_alignStats.nBasesSent;
+            m_mapPartAligned.insert(strStation, true);
+            QZ_LOGI("LinkAssembler", QStringLiteral("工位 %1 件号对齐：下一次触发是第 %2 件")
+                                         .arg(strStation).arg(nNextPartNo));
+            return;
+        }
+    }
+}
+
+void LinkAssembler::realignParts() {
+    // 20260914 ZJH 显式复位：把每个要盯的工位重新对齐到「下一件」。
+    // 只有这一处与「链路首次上线」会发对齐——偏差超限时**绝不**自动发，见头文件那段
+    const quint64 nNext = m_nCurrentPartNo.load() + 1;
+    QStringList lstStations;
+    { QMutexLocker locker(&m_alignMutex); lstStations = m_mapPartAligned.keys(); }
+    for (const QString& strStation : lstStations) sendPartBase(strStation, nNext);
+}
+
+void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb) {
+    // 20260914 ZJH 跑在那条链路的线程上。没有件号源时不比对——没有主机件号就没有基准，
+    // 拿 0 去比会把每一拍都判成偏差
+    if (!m_pPartSource) return;
+    const quint64 nMaster = m_nCurrentPartNo.load();
+    if (nMaster == 0) return;
+
+    for (auto it = hb.mapLastPartNo.constBegin(); it != hb.mapLastPartNo.constEnd(); ++it) {
+        const QString& strStation = it.key();
+        const quint64 nSlave = it.value();
+        bool bWatched = false;
+        { QMutexLocker locker(&m_alignMutex); bWatched = m_mapPartAligned.contains(strStation); }
+        if (!bWatched || nSlave == 0) continue;
+
+        // 20260914 ZJH 判据分两个方向，**不对称**，这是想清楚的：
+        //   * 从机**跑在主机前面**（nSlave > nMaster）⇒ 它盖出了主机还没见过的件号，
+        //     只可能是相机多打了一下。这是确定的故障，一超出就报。
+        //   * 从机**落在后面** ⇒ 既可能是相机漏打，也可能只是处理与心跳的正常滞后。
+        //     架构文档 §8.6 写的是「偏差超过 1」，那个数只在「心跳周期远短于节拍」时成立；
+        //     10 fps 的线上 500 ms 心跳天然就落后好几件，拿 1 去卡会一直假报警。
+        //     所以落后方向给一个容差（nMissesToLose 个心跳周期能跑多少件的量级），
+        //     并在文档里写明这与 §8.6 字面值的出入
+        const bool bAhead  = nSlave > nMaster;
+        const bool bBehind = nMaster > nSlave && (nMaster - nSlave) > kBehindTolerance;
+        if (!bAhead && !bBehind) continue;
+
+        QMutexLocker locker(&m_alignMutex);
+        if (!m_mapPartAligned.value(strStation, false)) continue;   // 已经报过一次，不刷屏
+        m_mapPartAligned.insert(strStation, false);
+        ++m_alignStats.nDriftAlarms;
+        ++m_alignStats.nMisaligned;
+
+        // 20260914 ZJH 用 Error 而不是 Warn：件号错位之后每条记录看着都正常、汇总照样
+        // 「凑齐」，只是凑的是别的件的数据。这是最安静也最贵的一种错，必须刺眼
+        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）件号错位：从机报第 %3 件，主机在第 %4 件%5。"
+                                                "**该工位的结果从此不可信，需复位对齐**")
+                                     .arg(strStation, strLink).arg(nSlave).arg(nMaster)
+                                     .arg(bAhead ? QStringLiteral("（从机跑在前面，相机多打了一下）")
+                                                 : QStringLiteral("（从机落后太多，相机漏打或卡住）")));
+    }
+}
+
+LinkAssembler::PartAlignStats LinkAssembler::alignStats() const {
+    QMutexLocker locker(&m_alignMutex);
+    return m_alignStats;
+}
+
+bool LinkAssembler::partAligned(const QString& strStation) const {
+    QMutexLocker locker(&m_alignMutex);
+    return m_mapPartAligned.value(strStation, true);   // 不在盯的名单里 ⇒ 无所谓准不准
 }
 
 link::PlcPartSource::Stats LinkAssembler::partStats() const {
@@ -322,6 +462,22 @@ void LinkAssembler::stop() {
 
 void LinkAssembler::tick(qint64 nNowUs) {
     if (m_pAggregator) m_pAggregator->tick(nNowUs);
+    // 20260914 ZJH HC9：认出「链路刚上线」这个瞬间并建立件号基准。这是**唯一**一处自动
+    // 发对齐的地方——偏差超限时绝不自动重发（见头文件 realignParts 那段）。
+    // 放在 tick 里而不是心跳回调里：刚上线的那一刻还没有心跳，而基准要在第一件之前立好
+    for (auto& pSlot : m_vecLinks) {
+        if (!pSlot->pWorker) continue;
+        const link::SessionState now = pSlot->pWorker->state();
+        const link::SessionState was = pSlot->lastState;
+        pSlot->lastState = now;
+        if (now != link::SessionState::Online || was == link::SessionState::Online) continue;
+        const quint64 nNext = m_nCurrentPartNo.load() + 1;
+        for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
+            bool bWatched = false;
+            { QMutexLocker locker(&m_alignMutex); bWatched = m_mapPartAligned.contains(pRemote->station()); }
+            if (bWatched) sendPartBase(pRemote->station(), nNext);
+        }
+    }
 }
 
 void LinkAssembler::onRecord(const vision::RunRecord& rec) {

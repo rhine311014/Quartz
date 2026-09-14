@@ -75,6 +75,9 @@ add_library(quartz_vision STATIC
     # 出线级件号」；本类只认 abi::ICommAccess，**不依赖 04通信**，约束 ① 仍然成立
     ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.h
     ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.cpp
+    # 20260914 ZJH HC9：硬触发从机的件号发号器（架构文档 §8.6）。纯头文件，带锁——
+    # next() 在相机回调线程上调、setBase() 在链路线程上调
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartSequencer.h
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h

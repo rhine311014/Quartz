@@ -111,6 +111,11 @@ public:
     using PayloadFn = std::function<QByteArray()>;
     void setHeartbeatPayload(PayloadFn fn) { m_heartbeatPayload = std::move(fn); }
 
+    // 20260914 ZJH HC9：**收到**心跳时交给拥有者。心跳不进 frameSink（它是链路的事不是业务的事），
+    // 但心跳里装着从机的运行状况与每站最后的件号，主机侧要拿它比对——所以单开这一个出口
+    using HeartbeatFn = std::function<void(const HeartbeatMsg&)>;
+    void setHeartbeatSink(HeartbeatFn fn) { m_heartbeatSink = std::move(fn); }
+
     SessionState state() const override { return m_state; }
     QString      lastError() const { return m_strLastError; }
     QStringList  remoteTools() const { return m_lstRemoteTools; }   // 主机侧：推方案前比对用
@@ -137,6 +142,7 @@ private:
     FrameParser                       m_parser;
     FrameFn                           m_sink;
     PayloadFn                         m_heartbeatPayload;
+    HeartbeatFn                       m_heartbeatSink;
     SessionState                      m_state = SessionState::Offline;
     QString                           m_strLastError;
     QStringList                       m_lstRemoteTools;

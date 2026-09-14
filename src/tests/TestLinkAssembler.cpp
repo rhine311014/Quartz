@@ -463,3 +463,148 @@ TEST_CASE("接线 ⑨: PLC 件号驱动**远程**工位——HC8 的收口判据
     asmbSlave.stopAll();
     linkSlave.stop();
 }
+
+// ======================= HC9：硬触发件号对齐 =======================
+
+namespace {
+
+// 20260914 ZJH 慢相机：件号错位那条用例要看「从机跑在主机前面」，相机太快的话
+// 还没断言就已经冲出去几百件，读出来的数字每次都不一样。5 fps 让两边的节奏看得清
+SimCameraConfig slowCamTemplate() {
+    SimCameraConfig c = camTemplate();
+    c.dFps = 5.0;
+    return c;
+}
+
+// 20260914 ZJH 起一对真 TCP 上的主从，从机那一站是 **Continuous**（相机自己出帧、
+// 主机发不了触发），主机配了 PLC 件号源。HC9 要钉的两件事都建立在这个形状上
+struct AlignRig {
+    quint16 nPort = 0;
+    SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
+    LinkAssembler linkSlave, linkMaster;
+    std::atomic<int> nVerdicts{0};
+    quartz::link::PartVerdict verdict;
+    QMutex mutexVerdict;
+
+    void start() {
+        nPort = freePort();
+        QString strErr;
+        Solution solSlave = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"从机",
+            "cameras":{"Sim1":{}},
+            "stations":[
+                {"name":"工位甲","executor":"local","cameras":["Sim1"],
+                 "trigger":{"mode":"Continuous"},
+                 "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+                 "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+            ],
+            "link":{"role":"slave","listenPort":%1}
+        })").arg(nPort).toUtf8().constData());
+        REQUIRE_MESSAGE(asmbSlave.build(solSlave, slowCamTemplate(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
+        asmbSlave.setPublisher([this](const RunRecord& rec) { linkSlave.onRecord(rec); });
+        REQUIRE_MESSAGE(asmbSlave.startAll(&strErr), strErr.toStdString());
+        REQUIRE(linkSlave.start(&strErr));
+
+        Solution solMaster = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"主机",
+            "comm":{"channels":[
+                {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+                 "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+            ]},
+            "stations":[
+                {"name":"工位甲","executor":"slave:从机A","cameras":[],
+                 "trigger":{"mode":"Continuous"},"flow":{"nodes":[],"edges":[]}}
+            ],
+            "link":{"role":"master","aggregateWindowMs":3000,
+                    "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
+                    "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+        })").arg(nPort).toUtf8().constData());
+        REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+        linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
+            QMutexLocker l(&mutexVerdict);
+            verdict = v;
+            ++nVerdicts;
+        });
+        REQUIRE(linkMaster.start(&strErr));
+    }
+
+    // 20260914 ZJH 替组合根喂节拍（生产上是无头主循环 / 界面定时器）。
+    // 首次件号对齐就是在 tick 里认出「链路刚上线」发出去的
+    void pump() { linkMaster.tick(foundation::nowUs()); }
+
+    void stop() {
+        linkMaster.stop();
+        asmbSlave.stopAll();
+        linkSlave.stop();
+    }
+};
+
+}
+
+TEST_CASE("接线 ⑩: 链路上线时自动对齐件号，从机的结果从此带着主机的号") {
+    // 20260914 ZJH 硬触发/连续触发的工位是相机自己出帧的，主机发不了触发，
+    // 于是那些帧上的件号本来恒为 0——而汇总对 0 的约定是「未知」，那些结果整条被扔掉。
+    // 对齐之后从机自己往下数，数的是与主机同一套号
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.start();
+
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE_MESSAGE(waitFor([pRemote] { return pRemote->isReady(); }), "主从没能握手上线");
+
+    // 20260914 ZJH 上线之后 tick 会认出那个瞬间并发一次对齐。基准 = 主机当前件号 + 1 = 1
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
+
+    // PLC 也走到第 1 件，于是汇总在等第 1 件；从机的第一帧盖的正是 1
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nVerdicts.load() >= 1; }),
+                    "对齐之后从机的结果没能凑成全线判定");
+
+    QMutexLocker l(&rig.mutexVerdict);
+    CHECK(rig.verdict.nPartKey == 1u);      // 主机发的基准，原样回到了判定里
+    CHECK(rig.verdict.nReported == 1);
+    l.unlock();
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑪: 从机跑在主机前面要报错位，且**不自动重新对齐**") {
+    // 20260914 ZJH 架构文档 §8.6：「偏差超过 1 立即报警并要求复位」。要求复位 =
+    // **不自动修**。自动重发对齐会把一次真故障（相机多打了一下）悄悄抹平，
+    // 而抹平之后每条记录看着都正常、汇总照样「凑齐」，只是凑的是别的件的数据——
+    // 那是这一整套里最安静也最贵的一种错
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+
+    // 主机停在第 1 件，而从机的相机一直在出帧（Continuous）——件号会一路冲到主机前面
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nDriftAlarms >= 1; }, 15000),
+                    "从机冲到主机前面了，却没报件号错位");
+
+    CHECK_FALSE(rig.linkMaster.partAligned(QStringLiteral("工位甲")));   // 标记为失准
+    CHECK(rig.linkMaster.alignStats().nMisaligned >= 1);
+    // 20260914 ZJH 压舱的一条：报警之后**没有**再发对齐。发了的话故障就被抹平了
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 1);
+
+    // 20260914 ZJH 而且不刷屏：一个工位只报一次，直到显式复位
+    const quint64 nAlarms = rig.linkMaster.alignStats().nDriftAlarms;
+    QThread::msleep(1500);
+    rig.pump();
+    CHECK(rig.linkMaster.alignStats().nDriftAlarms == nAlarms);
+
+    // 显式复位之后重新对齐、恢复可信
+    rig.linkMaster.realignParts();
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 2);
+    CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
+    rig.stop();
+}

@@ -17,6 +17,7 @@ QByteArray SlaveAgent::heartbeatPayload() const {
     // 20260913 ZJH 上行丢弃数**无论如何都要带**：组合根忘了接 StatusFn 时，
     // 主机至少还知道那一段有没有洞
     hb.nUplinkDropped = m_stats.nRecordsDropped;
+    hb.mapLastPartNo = m_mapLastPartNo;   // 20260914 ZJH HC9：主机靠它发现件号错位
     return hb.toPayload();
 }
 
@@ -73,6 +74,9 @@ void SlaveAgent::onRecord(const vision::RunRecord& rec) {
     // HC6 那版里「发失败也要进缓冲」是靠一句注释维持的，现在它是结构上唯一的可能
     const QByteArray payload = encodeRecord(rec);
     QMutexLocker locker(&m_mutex);
+    // 20260914 ZJH HC9：记下这一站最后出的那个件号。件号为 0（未知）时不记——
+    // 记了的话主机比对时会看到一个永远停在 0 的数，那比没有更误导
+    if (rec.nPartNo != 0) m_mapLastPartNo.insert(rec.strStation, rec.nPartNo);
     bufferLocked(payload);
 }
 
@@ -157,6 +161,18 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
     ack(f.nSeq, true, QString());
 }
 
+void SlaveAgent::handlePartBase(const LinkFrame& f) {
+    PartBaseMsg m;
+    QString strErr;
+    if (!PartBaseMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    if (!executorOf(m.strStation)) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    if (!m_partBase) { ack(f.nSeq, false, QStringLiteral("本机没有接件号发号器")); return; }
+    const bool bOk = m_partBase(m.strStation, m.nNextPartNo, &strErr);
+    if (bOk) QZ_LOGI("SlaveAgent", QStringLiteral("工位 %1 件号对齐：下一次触发是第 %2 件")
+                                       .arg(m.strStation).arg(m.nNextPartNo));
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
+}
+
 void SlaveAgent::handleTimeSync(const LinkFrame& f, qint64 nNowUs) {
     TimeSyncMsg m;
     QString strErr;
@@ -179,6 +195,7 @@ bool SlaveAgent::dispatch(const LinkFrame& frame) {
         case LinkMsgType::Control:      handleControl(frame); return true;
         case LinkMsgType::RequestImage: handleRequestImage(frame); return true;
         case LinkMsgType::TimeSync:     handleTimeSync(frame, foundation::nowUs()); return true;
+        case LinkMsgType::PartBase:     handlePartBase(frame); return true;
         default: return false;   // 不是给从机的命令，让给别的消费者
     }
 }

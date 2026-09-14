@@ -17,6 +17,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -58,6 +59,13 @@ public:
     // 20260914 ZJH HC7：从机握手时要在 HelloAck 里回报**本机已加载的算子类型名**，
     // 主机推方案前逐节点比对（架构文档 §8.4）。注册表是这份清单的唯一出处
     const vision::ToolRegistry& registry() const { return m_registry; }
+
+    // 20260914 ZJH HC9：给相机帧盖件号。一次相机触发 = 一件，所以戳在**帧**上——
+    // 一台相机喂多个工位时那几个工位本来就该拿同一个号。返回 0 表示「未知」（与不接这个
+    // 回调时完全一样）。在**相机回调线程**上被调，实现方必须线程安全。
+    // 装配层自己不知道件号从哪来（硬触发从机靠主机对齐，单机靠 PLC），所以做成注入
+    using PartStampFn = std::function<quint64(const QString& strCamera)>;
+    void setPartStamp(PartStampFn fn) { m_partStamp = std::move(fn); }
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
@@ -157,6 +165,7 @@ private:
         int                 nAttempt = 0, nReconnects = 0;
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
     };
+    PartStampFn                                                  m_partStamp;
     vision::ToolRegistry&                                        m_registry;
     // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。
     // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks

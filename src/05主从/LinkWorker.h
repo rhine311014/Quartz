@@ -69,6 +69,8 @@ public:
     // 20260914 ZJH 心跳载荷（从机侧接 SlaveAgent::heartbeatPayload）。会话在链路线程上，
     // 所以这里只是存下来，由 onStarted 在那条线程上装进会话
     void setHeartbeatPayload(LinkSession::PayloadFn fn);
+    // 20260914 ZJH HC9：收到心跳时回调（主机侧比对件号用）。与 setFrameSink 同款，start() 之前接好
+    void setHeartbeatSink(LinkSession::HeartbeatFn fn);
 
     bool start();
     foundation::StopResult stop(int nTimeoutMs = 3000);
@@ -94,6 +96,7 @@ private:
     TransportFactory                 m_factory;
     FrameFn                          m_frameSink;
     LinkSession::PayloadFn           m_heartbeatPayload;
+    LinkSession::HeartbeatFn         m_heartbeatSink;
     std::vector<TickFn>              m_vecTicks;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     Worker*                          m_pWorker = nullptr;   // 归 WorkerHost 所有

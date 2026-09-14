@@ -46,7 +46,8 @@ int BlockPoolRegistry::liveCount() {
 }
 
 abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::ByteBlockPool>& pPool,
-                         const QString& strCamera, abi::TriggerSource source, QString* pErr) {
+                         const QString& strCamera, abi::TriggerSource source, QString* pErr,
+                         quint64 nPartNo) {
     if (!raw.pBlock || raw.nWidth <= 0 || raw.nHeight <= 0 || !pPool) {
         if (pErr) *pErr = QStringLiteral("bad raw frame");
         if (raw.pBlock) BlockPoolRegistry::release(raw.pBlock->pData);
@@ -77,6 +78,9 @@ abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::
     pFrame->nTsUs      = raw.nTsUs;
     pFrame->strCamera  = strCamera;
     pFrame->source     = source;
+    // 20260914 ZJH HC9：0 表示「未知」（Frame.h 的约定），与不传这个参数时完全一样。
+    // 硬触发的从机由 PartSequencer 给出非 0 值，那是它与主机对齐件号的唯一落点
+    pFrame->nPartNo    = nPartNo;
     pFrame->pKeepAlive = pPool;   // 20260903 ZJH 帧活着池就不会死；相机先析构也没事
     return pFrame;
 }

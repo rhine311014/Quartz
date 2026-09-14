@@ -14,6 +14,7 @@
 // **③ 同协议大版本下，多出来的字段一律忽略而不是报错。** 这是滚动升级的前提：
 // 新版本给某条消息加了字段，老版本收到必须照常工作；报错的话，任何一次加字段都变成一次停线升级。
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -107,6 +108,17 @@ struct ControlMsg {
     static bool fromPayload(const QByteArray& payload, ControlMsg* pOut, QString* pErr);
 };
 
+// 20260914 ZJH HC9：件号对齐（架构文档 §8.6）。硬触发的工位主机发不了触发，
+// 所以改为告诉它「下一次触发是第几件」，从机自己往下数。
+// 发的时机：链路上线时、以及显式复位时。**偏差超限时不自动重发**——那会把一次真故障
+// （相机多打了一下 / 漏打了一下）悄悄抹平，而 §8.6 要的是「立即报警并要求复位」
+struct PartBaseMsg {
+    QString strStation;
+    quint64 nNextPartNo = 0;   // 0 = 撤销对齐
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QString* pErr);
+};
+
 struct RequestImageMsg {
     QString strStation;
     quint64 nFrameId = 0;
@@ -150,6 +162,11 @@ struct HeartbeatMsg {
     // 「主机知道自己缺了 37 条」与「主机以为自己拿到了全部」是完全不同的两件事——
     // 追溯时前者是可接受的结论，后者是事故
     quint64 nUplinkDropped = 0;
+    // 20260914 ZJH HC9：每个工位**最后一次出结果的件号**。主机拿它与自己的 PLC 件号比，
+    // 差得离谱就说明从机那边的编号已经与主机错开了（相机多打了一下或漏打了一下）——
+    // 而错开之后每条记录看着都正常，汇总照样「凑齐」，只是凑的是别的件的数据。
+    // 那是这一整套里最安静也最贵的一种错，只有比对才看得出来
+    QHash<QString, quint64> mapLastPartNo;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
 };

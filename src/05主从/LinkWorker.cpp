@@ -18,6 +18,7 @@ public:
         m_pSession = std::make_unique<LinkSession>(m_pOwner->m_cfg.session, m_pOwner->m_factory());
         m_pSession->setFrameSink([this](const LinkFrame& f) { if (m_pOwner->m_frameSink) m_pOwner->m_frameSink(f); });
         if (m_pOwner->m_heartbeatPayload) m_pSession->setHeartbeatPayload(m_pOwner->m_heartbeatPayload);
+        if (m_pOwner->m_heartbeatSink) m_pSession->setHeartbeatSink(m_pOwner->m_heartbeatSink);
         QString strErr;
         if (!m_pSession->start(foundation::nowUs(), &strErr)) {
             // 20260914 ZJH 起不来不是致命错：会话已经进了退避重连，下面的循环会一直试。
@@ -127,6 +128,7 @@ LinkWorker::~LinkWorker() { stop(); }
 void LinkWorker::setFrameSink(FrameFn fn) { m_frameSink = std::move(fn); }
 void LinkWorker::addTick(TickFn fn) { m_vecTicks.push_back(std::move(fn)); }
 void LinkWorker::setHeartbeatPayload(LinkSession::PayloadFn fn) { m_heartbeatPayload = std::move(fn); }
+void LinkWorker::setHeartbeatSink(LinkSession::HeartbeatFn fn) { m_heartbeatSink = std::move(fn); }
 
 bool LinkWorker::start() {
     if (m_pHost) return false;                      // 一个链路只起一次，与 WorkerHost 同款约定

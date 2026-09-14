@@ -319,6 +319,28 @@ bool ControlMsg::fromPayload(const QByteArray& payload, ControlMsg* pOut, QStrin
     return true;
 }
 
+QByteArray PartBaseMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("nextPartNo"), static_cast<double>(nNextPartNo));
+    return dump(o);
+}
+
+bool PartBaseMsg::fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    PartBaseMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    double d = 0;
+    // 20260914 ZJH nextPartNo 是**必填**：缺了它就成了「撤销对齐」，而那与「主机想对齐
+    // 但漏写了一个键」在线上长得一模一样。对齐这件事不该有默认值
+    if (!takeNumber(o, "nextPartNo", &d, pErr, true)) return false;
+    m.nNextPartNo = toU64(d);
+    *pOut = m;
+    return true;
+}
+
 QByteArray RequestImageMsg::toPayload() const {
     QJsonObject o;
     o.insert(QStringLiteral("station"), strStation);
@@ -392,6 +414,12 @@ QByteArray HeartbeatMsg::toPayload() const {
     o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
     o.insert(QStringLiteral("triggerCount"), static_cast<double>(nTriggerCount));
     o.insert(QStringLiteral("uplinkDropped"), static_cast<double>(nUplinkDropped));
+    if (!mapLastPartNo.isEmpty()) {
+        QJsonObject lp;
+        for (auto it = mapLastPartNo.constBegin(); it != mapLastPartNo.constEnd(); ++it)
+            lp.insert(it.key(), static_cast<double>(it.value()));
+        o.insert(QStringLiteral("lastPartNo"), lp);
+    }
     return dump(o);
 }
 
@@ -413,6 +441,15 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!takeNumber(o, "triggerCount", &d, pErr, false)) return false;  m.nTriggerCount = toU64(d);
     d = 0;
     if (!takeNumber(o, "uplinkDropped", &d, pErr, false)) return false;  m.nUplinkDropped = toU64(d);
+    const QJsonValue vLp = o.value(QStringLiteral("lastPartNo"));
+    if (!vLp.isUndefined() && !vLp.isNull()) {
+        if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }
+        const QJsonObject lp = vLp.toObject();
+        for (auto it = lp.constBegin(); it != lp.constEnd(); ++it) {
+            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }
+            m.mapLastPartNo.insert(it.key(), toU64(it.value().toDouble()));
+        }
+    }
     *pOut = m;
     return true;
 }

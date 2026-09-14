@@ -24,6 +24,7 @@
 #include "LinkWorker.h"
 #include "LocalExecutor.h"
 #include "PartAggregator.h"
+#include "PartSequencer.h"
 #include "PlcPartSource.h"
 #include "RemoteExecutor.h"
 #include "SlaveAgent.h"
@@ -31,6 +32,8 @@
 #include "WorkerHost.h"
 #include "TimeSync.h"
 #include <QHash>
+#include <QMutex>
+#include <QStringList>
 #include <QString>
 #include <atomic>
 #include <memory>
@@ -83,6 +86,23 @@ public:
     // 现场看到的是「节拍莫名其妙翻倍，而且一半的结果没进统计」
     bool drivesStation(const QString& strStation) const;
 
+    // ======================= HC9：硬触发件号对齐 =======================
+    // 20260914 ZJH 显式复位对齐（架构文档 §8.6「偏差超过 1 立即报警**并要求复位**」）。
+    // **偏差超限时本类绝不自动重发对齐**——那会把一次真故障（相机多打了一下或漏打了一下）
+    // 悄悄抹平，而抹平之后每条记录看着都正常、汇总照样「凑齐」，只是凑的是别的件的数据。
+    // 那是这一整套里最安静也最贵的一种错。自动做的只有一处：链路**首次上线**时建立基准
+    void realignParts();
+
+    struct PartAlignStats {
+        quint64 nBasesSent   = 0;   // 发出去过几次对齐
+        quint64 nDriftAlarms = 0;   // 偏差超限报过几次警
+        quint64 nMisaligned  = 0;   // 当前有几个工位处在失准状态
+    };
+    PartAlignStats alignStats() const;
+    // 20260914 ZJH 这个工位的件号现在可不可信。失准之后**照常收结果**（不擅自改判定语义），
+    // 但这个标志与告警日志会让人知道那一段的数据是可疑的
+    bool partAligned(const QString& strStation) const;
+
 private:
     void clearAll();
     bool buildMaster(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
@@ -95,6 +115,9 @@ private:
     // `dispatch`/`tick` 必须跑在那条链路自己的线程上
     struct LinkSlot {
         QString                                        strName;
+        // 20260914 ZJH HC9：上一拍看到的状态，用来认出「刚上线」这个瞬间——
+        // 那是唯一一处自动发件号对齐的地方
+        link::SessionState                             lastState = link::SessionState::Offline;
         std::unique_ptr<link::LinkWorker>              pWorker;
         std::unique_ptr<link::TimeSync>                pTimeSync;
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
@@ -112,6 +135,20 @@ private:
     // 20260914 ZJH 主机驱动型工位（触发模式是 Software / Comm 的那些），本机与远程都在里面
     std::vector<link::IStationExecutor*>                m_vecMasterDriven;
     std::atomic<quint64>                                m_nTriggerFailures{0};
+
+    // ---- HC9：硬触发件号对齐 ----
+    void onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb);
+    void sendPartBase(const QString& strStation, quint64 nNextPartNo);
+    // 20260914 ZJH 从机侧：相机名 → 发号器。按**相机**分而不是按工位——一次触发一件，
+    // 一台相机喂几个工位时那几个工位拿同一个号
+    QHash<QString, std::shared_ptr<link::PartSequencer>> m_mapSequencers;
+    // 20260914 ZJH 从机侧：工位 → 它用的那些相机（PartBase 按工位寻址，发号器按相机分）
+    QHash<QString, QStringList>                         m_mapStationCameras;
+    // 20260914 ZJH 主机侧：哪些工位要盯件号（硬触发的远程工位），以及它们现在准不准
+    QHash<QString, bool>                                m_mapPartAligned;
+    mutable QMutex                                      m_alignMutex;
+    PartAlignStats                                      m_alignStats;
+    std::atomic<quint64>                                m_nCurrentPartNo{0};
     std::unique_ptr<link::SlaveAgent>                   m_pAgent;        // 只有从机侧有
     std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;
     QHash<QString, link::IStationExecutor*>             m_mapExecutors;  // 工位名 → 执行器

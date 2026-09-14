@@ -40,6 +40,9 @@ public:
                                        QByteArray* pOut, QString* pErr)>;
     // 20260913 ZJH 心跳要填的运行状况，由组合根从各工位统计里汇总。本类只负责把它送上去
     using StatusFn = std::function<HeartbeatMsg()>;
+    // 20260914 ZJH HC9：件号对齐。主机说「工位 X 下一次触发是第 N 件」，怎么落到发号器上
+    // 由拥有者决定（发号器是按**相机**分的，而这条消息按工位寻址——那层映射归组合根）
+    using PartBaseFn = std::function<bool(const QString& strStation, quint64 nNextPartNo, QString* pErr)>;
 
     struct Config {
         // 20260914 ZJH 失联缓冲上限（条），**架构文档 §8.7 的缺省**（HC6 落地时我写的是 512，
@@ -71,6 +74,7 @@ public:
 
     void setControl(ControlFn fn) { m_control = std::move(fn); }
     void setImageProvider(ImageFn fn) { m_image = std::move(fn); }
+    void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }
     void setStatusProvider(StatusFn fn);
 
     // 20260914 ZJH 工位线程发布记录时调进来，**任意线程**。
@@ -103,6 +107,7 @@ private:
     void handleControl(const LinkFrame& f);
     void handleRequestImage(const LinkFrame& f);
     void handleTimeSync(const LinkFrame& f, qint64 nNowUs);
+    void handlePartBase(const LinkFrame& f);
     // 20260913 ZJH 把一条记录编成 RunRecordMsg。像素一概不上线（LinkMessage.h 的明文），
     // 但 bHasFrame 照实带——主机要分得清「没检到」与「检出不合格」
     static QByteArray encodeRecord(const vision::RunRecord& rec);
@@ -113,6 +118,10 @@ private:
     QHash<QString, IStationExecutor*>  m_mapStations;
     ControlFn                          m_control;
     ImageFn                            m_image;
+    PartBaseFn                         m_partBase;
+    // 20260914 ZJH 每个工位最后一次出结果的件号，随心跳上报供主机比对。
+    // 受 m_mutex 保护：onRecord 在工位线程上写，heartbeatPayload 在链路线程上读
+    QHash<QString, quint64>            m_mapLastPartNo;
     StatusFn                           m_status;
     mutable QMutex                     m_mutex;    // 护缓冲与统计（onRecord 任意线程）
     QList<QByteArray>                  m_lstBuffer;
