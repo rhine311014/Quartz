@@ -1329,6 +1329,7 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
         }
     }
     pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
+    emit closing();     // 20260915 ZJH 让组合根把没有父子关系的编辑器/设置窗口一起关掉，否则进程留在后台
 }
 
 }

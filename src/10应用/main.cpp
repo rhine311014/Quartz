@@ -528,6 +528,13 @@ int main(int argc, char* argv[]) {
     });
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
+    // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），
+    // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
+    // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
+    QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
+        editor.close();
+        setup.close();
+    });
     QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {
         const quartz::vision::StationDef* pDef = solution.station(strStation);
         if (!pDef) return;

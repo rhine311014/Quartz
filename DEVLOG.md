@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 02:35 - 关主窗口进程退出：编辑器/节点设置窗口一起关（WA_QuitOnClose 遗留项收口）（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`docs/验收记录-M1.md`
+- **修改类型**: 修改
+- **修改内容**: 三个窗口互不为父子（设计 §5.3），`quitOnLastWindowClosed` 要等编辑器/设置窗口全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写、相机还占着）。`RunWindow::closeEvent` 在 accept 之后发 `closing()`，组合根据此 `editor.close(); setup.close();`。各窗口的 closeEvent 照常跑：设置窗口收 ROI 会话、编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退。
+  **真机**：编辑器 + 节点设置窗口（ROI 编辑中）都开着，点运行画面标题栏的 ×，6 s 内进程退出，`ExitCode=0`、0 条 `[ERROR]`。第一次点验点错了按钮（顶栏多了「标定」，「编辑流程」左移了）开成了模态的界面编辑器，把 CloseMainWindow 挡住——那不是缺陷，重做后通过。
+  全量 **850 passed / 0 failed**；无头 `pass=20 result=ok`。
+- **关联功能**: 主窗口 / 编辑器 / 节点设置窗口的退出路径
+
+
 ### 02:20 - M5-T2 标定页向导：五步（选模式 / 输入 / 计算 / 校验 / 保存），三种模式各走一遍（界面/HMI 线）
 - **修改文件**: `src/09界面/标定页/{CalibWizardLogic.h,CalibWizardLogic.cpp,CalibWizard.h,CalibWizard.cpp}`（新增）、`src/01视觉内核/{Solution.h,Solution.cpp}`、`src/09界面/运行画面/{HalconView.h,HalconView.cpp,TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCalibWizardLogic.cpp（新增）}`、`docs/images/{m5-calib-wizard-mode.png,m5-calib-wizard-solve.png}`（新增）
 - **修改类型**: 新增 / 修改

@@ -148,6 +148,10 @@ signals:
     void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
+    // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
+    // （各自独立开关，见 EditorWindow.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
+    // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
+    void closing();
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数
