@@ -81,7 +81,13 @@ public:
     FrameQueue& queue() { return *m_pQueue; }
     void setPublisher(RecordPublisher fn);            // 任意时刻可换，锁内拷贝
     void setTriggerFn(TriggerFn fn);
-    bool softTrigger();                               // 20260903 ZJH 非 Software 模式或未运行返回 false
+    // 20260913 ZJH HC6-T5：软触发。nPartNo 非 0 时**给这一次触发挂一个件号**，由随后那一轮
+    // 的记录带出去（帧自己带了号则以帧为准，见 runOne）。
+    // 为什么需要它：主机说「触发第 42 件」之后，必须能在回来的结果上认出那个 42，
+    // 否则 PartAggregator 按件号汇总就落空了。而件号平时是 FrameClock/相机打在帧上的，
+    // 软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件。
+    // 缺省 0 = 不挂号，既有调用方一个字不用改
+    bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
     // 20260913 ZJH M4-P4：本工位的通信访问（`RunContext::pComm` 的生产来源）。传 nullptr 表示本方案
     // 没有 comm 段，通信类算子会各自报 Failed 并说明原因。与 setPublisher / setTriggerFn 同款语义：
@@ -127,6 +133,9 @@ private:
     std::atomic<bool>                          m_bWaitingFrame{false};
     std::atomic<qint64>                        m_nWaitDeadlineUs{0};
     std::atomic<quint64>                       m_nRunSeq{0};
+    // 20260913 ZJH HC6-T5：本次软触发挂的件号，被随后那一轮取走（exchange 成 0，只用一次）。
+    // 与 m_nWaitDeadlineUs 一样在抢等帧位**之前**写：工作线程只有看到 waiting=true 才会去读它
+    std::atomic<quint64>                       m_nPendingPartNo{0};
     // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
     // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用
     // （见上面私有成员声明处的类内注释「工作线程：软触发超时」），不会有并发写，因此不放进 m_mutex 保护的那组

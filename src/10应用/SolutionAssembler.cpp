@@ -500,9 +500,13 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
         }
     }
 
-    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source](const RawFrame& raw) {
+    // 20260914 ZJH HC9：件号盖章函数按值捕获一份。**不捕获 this**——相机回调跑在采集线程上，
+    // 而装配器可能正在被主线程 stopAll/build；捕获 this 就是在采集线程上读一个正在被改的成员
+    const PartStampFn partStamp = m_partStamp;
+    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp](const RawFrame& raw) {
             QString strBuildErr;
-            abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr);
+            const quint64 nPartNo = partStamp ? partStamp(strCamera) : 0;
+            abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr, nPartNo);
             if (!p) return;
             for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
         }, pErr)) {

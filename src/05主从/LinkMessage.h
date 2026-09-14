@@ -14,8 +14,10 @@
 // **③ 同协议大版本下，多出来的字段一律忽略而不是报错。** 这是滚动升级的前提：
 // 新版本给某条消息加了字段，老版本收到必须照常工作；报错的话，任何一次加字段都变成一次停线升级。
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QtGlobal>
 
 namespace quartz::link {
@@ -59,6 +61,19 @@ bool passwordAccepted(const QString& strLocal, const QString& strRemote, QString
 // 结果**去重且保持首次出现的顺序**：同一个算子在流程里用了三次，报文不该说三遍
 QStringList missingTools(const QStringList& lstRequired, const QStringList& lstAvailable);
 
+// 20260913 ZJH HC6-T5：参数值与 `SetParamMsg::strValueJson` 之间的换算，主从两端共用一份。
+//
+// `strValueJson` 装的是**一个裸 JSON 值**：`12.5`、`3`、`true`、`"文字"`。不自造类型标记，
+// 也不外面再套一层对象——套一层的话线上会变成 `{"v":12.5}`，抓包时多一层壳，而选 JSON
+// 本来就是为了抓包能看懂。
+//
+// 实现上借 Qt 的编解码器（临时包成单元素数组再剥掉方括号），不手写字符串转义：
+// 转义表自己写一份是经典的出错点，而带引号、反斜杠、中文的参数值现场都会出现。
+QString encodeParamValue(const QVariant& value);
+// 20260913 ZJH 解不出来一律 false + 给原因，绝不退化成「缺省值」——一个类型写错的
+// 改参报文变成「合法但为 0 的参数」，从机会照着那个 0 去跑
+bool    decodeParamValue(const QString& strValueJson, QVariant* pOut, QString* pErr);
+
 // ========================= 主 → 从 的命令 =========================
 
 struct PushFlowMsg {
@@ -93,6 +108,17 @@ struct ControlMsg {
     static bool fromPayload(const QByteArray& payload, ControlMsg* pOut, QString* pErr);
 };
 
+// 20260914 ZJH HC9：件号对齐（架构文档 §8.6）。硬触发的工位主机发不了触发，
+// 所以改为告诉它「下一次触发是第几件」，从机自己往下数。
+// 发的时机：链路上线时、以及显式复位时。**偏差超限时不自动重发**——那会把一次真故障
+// （相机多打了一下 / 漏打了一下）悄悄抹平，而 §8.6 要的是「立即报警并要求复位」
+struct PartBaseMsg {
+    QString strStation;
+    quint64 nNextPartNo = 0;   // 0 = 撤销对齐
+    QByteArray toPayload() const;
+    static bool fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QString* pErr);
+};
+
 struct RequestImageMsg {
     QString strStation;
     quint64 nFrameId = 0;
@@ -113,6 +139,13 @@ struct RunRecordMsg {
     bool    bOk = false;
     qint64  nTotalUs = 0;
     qint64  nDoneTsUs = 0;
+    // 20260913 ZJH HC6-T5：这一轮**本来有没有帧**。不带它的话，从机的软触发超时记录
+    // （压根没拍到图）与一条真的判了不合格的记录在主机那头长得一模一样，而架构文档 §16-4
+    // 明说「报文要让人一眼分得清『没检』与『检出不合格』」。
+    // 语义沿用 07适配层/README 已立的契约：**为真也可能没有像素**——那一轮有帧，只是像素不上线。
+    // 缺省为真、缺字段时保持真：老版本发来的报文里没有这个键，而它们绝大多数是正常记录；
+    // 判不判合格本来就由 bOk 说了算，这个键只影响主机怎么**解释**一条 NG
+    bool    bHasFrame = true;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr);
 };
@@ -124,6 +157,16 @@ struct HeartbeatMsg {
     bool    bCameraOnline = false;
     quint32 nFlowVersion = 0;
     quint64 nTriggerCount = 0;   // 硬触发下与主机对齐件号用（§8.6：偏差超 1 立即报警）
+    // 20260913 ZJH HC6-T6：失联期间**被丢掉的上报条数**（累计）。断网时从机把结果缓进有界环，
+    // 环满丢最旧；这个数是主机唯一能知道「那一段有个洞」的途径。
+    // 「主机知道自己缺了 37 条」与「主机以为自己拿到了全部」是完全不同的两件事——
+    // 追溯时前者是可接受的结论，后者是事故
+    quint64 nUplinkDropped = 0;
+    // 20260914 ZJH HC9：每个工位**最后一次出结果的件号**。主机拿它与自己的 PLC 件号比，
+    // 差得离谱就说明从机那边的编号已经与主机错开了（相机多打了一下或漏打了一下）——
+    // 而错开之后每条记录看着都正常，汇总照样「凑齐」，只是凑的是别的件的数据。
+    // 那是这一整套里最安静也最贵的一种错，只有比对才看得出来
+    QHash<QString, quint64> mapLastPartNo;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
 };

@@ -11,6 +11,7 @@
 //   ⑦ ImageChunk 走**二进制**而不是 JSON——像素塞进 JSON 会膨胀三分之一还慢。
 #include "LinkMessage.h"
 #include <doctest/doctest.h>
+#include <QVariant>
 #include <QByteArray>
 #include <QStringList>
 
@@ -245,4 +246,74 @@ TEST_CASE("消息集 ⑦: ImageChunk 走二进制而不是 JSON") {
     CHECK_FALSE(ImageChunkMsg::fromPayload(payload.left(payload.size() / 2), &got, &strErr));
     CHECK_FALSE(strErr.isEmpty());
     CHECK_FALSE(ImageChunkMsg::fromPayload(QByteArray(), &got, &strErr));
+}
+
+// 20260913 ZJH HC6-T5 追加两组：参数值的 JSON 往返，与运行记录的 hasFrame 位。
+
+TEST_CASE("消息 ⑩: 参数值 JSON 往返，类型不丢、转义不坏") {
+    // 20260913 ZJH 改参是主 → 从最常走的一条。值的类型丢了的话，从机会把「阈值 12.5」
+    // 当成字符串或截成 12——而那台机会照着跑，没有任何地方会报错
+    QString strErr;
+    const QVariant vecIn[] = {
+        QVariant(12.5), QVariant(3), QVariant(-7), QVariant(true), QVariant(false),
+        QVariant(QStringLiteral("普通字符串")),
+        // 20260913 ZJH 这三个是手写转义表的经典翻车点，现场的参数值里都出现得了
+        QVariant(QStringLiteral("带\"引号\"的")),
+        QVariant(QStringLiteral("带\\反斜杠\\的")),
+        QVariant(QStringLiteral("换行\n与制表\t")),
+    };
+    for (const QVariant& in : vecIn) {
+        const QString strJson = encodeParamValue(in);
+        CHECK_FALSE(strJson.isEmpty());
+        QVariant out;
+        REQUIRE_MESSAGE(decodeParamValue(strJson, &out, &strErr), strErr.toStdString());
+        if (in.typeId() == QMetaType::QString) {
+            CHECK(out.typeId() == QMetaType::QString);
+            CHECK(out.toString() == in.toString());
+        } else if (in.typeId() == QMetaType::Bool) {
+            CHECK(out.typeId() == QMetaType::Bool);
+            CHECK(out.toBool() == in.toBool());
+        } else {
+            CHECK(out.toDouble() == doctest::Approx(in.toDouble()));
+        }
+    }
+    // 数字要在线上真的是**数字**，不是被引号包起来的字符串
+    CHECK(encodeParamValue(QVariant(12.5)) == QStringLiteral("12.5"));
+    CHECK(encodeParamValue(QVariant(true)) == QStringLiteral("true"));
+    CHECK(encodeParamValue(QVariant(QStringLiteral("甲"))).startsWith(QLatin1Char('"')));
+
+    // 坏输入一律给原因，不退化成缺省值
+    QVariant out;
+    CHECK_FALSE(decodeParamValue(QString(), &out, &strErr));
+    CHECK_FALSE(decodeParamValue(QStringLiteral("{不是 JSON"), &out, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(decodeParamValue(QStringLiteral("1,2"), &out, &strErr));   // 两个值
+    // 20260913 ZJH null 不是「没配」而是配错了：放过去的话算子会拿到那个类型的零值
+    CHECK_FALSE(decodeParamValue(QStringLiteral("null"), &out, &strErr));
+}
+
+TEST_CASE("消息 ⑪: 运行记录带 hasFrame，缺字段时按「有帧」读") {
+    // 20260913 ZJH 架构文档 §16-4：报文要让人一眼分得清「没检」与「检出不合格」。
+    // 从机的软触发超时记录压根没拍到图，不带这一位的话它与一条真判了不合格的记录完全一样
+    QString strErr;
+    RunRecordMsg m;
+    m.strStation = QStringLiteral("工位1");
+    m.nPartNo = 42; m.nRunSeq = 7; m.bOk = false; m.nTotalUs = 900; m.nDoneTsUs = 123456;
+    m.bHasFrame = false;                       // 超时记录
+    RunRecordMsg got;
+    REQUIRE_MESSAGE(RunRecordMsg::fromPayload(m.toPayload(), &got, &strErr), strErr.toStdString());
+    CHECK_FALSE(got.bHasFrame);
+    CHECK(got.nPartNo == 42u);
+
+    m.bHasFrame = true;
+    REQUIRE(RunRecordMsg::fromPayload(m.toPayload(), &got, &strErr));
+    CHECK(got.bHasFrame);
+
+    // 老版本发来的报文没有这个键：按「有帧」读（绝大多数是正常记录；判不判合格由 ok 说了算）
+    got = RunRecordMsg{};
+    const QByteArray old = QByteArrayLiteral(
+        R"({"station":"工位1","partNo":42,"runSeq":7,"ok":true,"totalUs":900,"doneTsUs":123456})");
+    REQUIRE_MESSAGE(RunRecordMsg::fromPayload(old, &got, &strErr), strErr.toStdString());
+    CHECK(got.bHasFrame);
+    CHECK(got.bOk);
 }

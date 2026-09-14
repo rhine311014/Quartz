@@ -200,6 +200,35 @@ QStringList missingTools(const QStringList& lstRequired, const QStringList& lstA
     return lstOut;
 }
 
+// 20260913 ZJH 借 Qt 的 JSON 编解码器：包成单元素数组 → 转成字节 → 剥掉两端方括号。
+// 手写转义表是经典出错点，而带引号、反斜杠、中文的参数值现场都会出现
+QString encodeParamValue(const QVariant& value) {
+    QJsonArray arr;
+    arr.append(QJsonValue::fromVariant(value));
+    const QByteArray bytes = QJsonDocument(arr).toJson(QJsonDocument::Compact).trimmed();
+    if (bytes.size() < 2 || bytes.front() != '[' || bytes.back() != ']') return QString();
+    return QString::fromUtf8(bytes.mid(1, bytes.size() - 2));
+}
+
+bool decodeParamValue(const QString& strValueJson, QVariant* pOut, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    if (!pOut) return fail(QStringLiteral("输出指针为空"));
+    if (strValueJson.isEmpty()) return fail(QStringLiteral("参数值为空"));
+    // 20260913 ZJH 反向也借 Qt：包回数组再解。顺带把「顶层裸标量各家解析器支持不一」这件事绕开了
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson("[" + strValueJson.toUtf8() + "]", &err);
+    if (err.error != QJsonParseError::NoError)
+        return fail(QStringLiteral("参数值不是合法 JSON（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+    const QJsonArray arr = doc.array();
+    if (arr.size() != 1) return fail(QStringLiteral("参数值应当只有一个"));
+    const QJsonValue v = arr.at(0);
+    // 20260913 ZJH null 不是「没配」而是**配错了**：参数没有「空」这种取值，
+    // 放过去的话算子会拿到一个默认构造的 QVariant，行为等同于那个类型的零值
+    if (v.isNull() || v.isUndefined()) return fail(QStringLiteral("参数值为 null"));
+    *pOut = v.toVariant();
+    return true;
+}
+
 // ========================= 主 → 从 =========================
 
 QByteArray PushFlowMsg::toPayload() const {
@@ -290,6 +319,28 @@ bool ControlMsg::fromPayload(const QByteArray& payload, ControlMsg* pOut, QStrin
     return true;
 }
 
+QByteArray PartBaseMsg::toPayload() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("station"), strStation);
+    o.insert(QStringLiteral("nextPartNo"), static_cast<double>(nNextPartNo));
+    return dump(o);
+}
+
+bool PartBaseMsg::fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    QJsonObject o;
+    if (!parseObject(payload, &o, pErr)) return false;
+    PartBaseMsg m;
+    if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
+    double d = 0;
+    // 20260914 ZJH nextPartNo 是**必填**：缺了它就成了「撤销对齐」，而那与「主机想对齐
+    // 但漏写了一个键」在线上长得一模一样。对齐这件事不该有默认值
+    if (!takeNumber(o, "nextPartNo", &d, pErr, true)) return false;
+    m.nNextPartNo = toU64(d);
+    *pOut = m;
+    return true;
+}
+
 QByteArray RequestImageMsg::toPayload() const {
     QJsonObject o;
     o.insert(QStringLiteral("station"), strStation);
@@ -324,6 +375,7 @@ QByteArray RunRecordMsg::toPayload() const {
     o.insert(QStringLiteral("ok"), bOk);
     o.insert(QStringLiteral("totalUs"), static_cast<double>(nTotalUs));
     o.insert(QStringLiteral("doneTsUs"), static_cast<double>(nDoneTsUs));
+    o.insert(QStringLiteral("hasFrame"), bHasFrame);
     return dump(o);
 }
 
@@ -346,6 +398,9 @@ bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QS
     d = 0;
     if (!takeNumber(o, "doneTsUs", &d, pErr, false)) return false;
     m.nDoneTsUs = static_cast<qint64>(d);
+    // 20260913 ZJH 缺这个键时 m.bHasFrame 保持结构体缺省的 true（takeBool 缺字段不改写）——
+    // 老版本发来的报文没有它，而那些绝大多数是正常记录，见 LinkMessage.h 的字段注释
+    if (!takeBool(o, "hasFrame", &m.bHasFrame, pErr)) return false;
     *pOut = m;
     return true;
 }
@@ -358,6 +413,13 @@ QByteArray HeartbeatMsg::toPayload() const {
     o.insert(QStringLiteral("cameraOnline"), bCameraOnline);
     o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
     o.insert(QStringLiteral("triggerCount"), static_cast<double>(nTriggerCount));
+    o.insert(QStringLiteral("uplinkDropped"), static_cast<double>(nUplinkDropped));
+    if (!mapLastPartNo.isEmpty()) {
+        QJsonObject lp;
+        for (auto it = mapLastPartNo.constBegin(); it != mapLastPartNo.constEnd(); ++it)
+            lp.insert(it.key(), static_cast<double>(it.value()));
+        o.insert(QStringLiteral("lastPartNo"), lp);
+    }
     return dump(o);
 }
 
@@ -377,6 +439,17 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;  m.nFlowVersion = static_cast<quint32>(d);
     d = 0;
     if (!takeNumber(o, "triggerCount", &d, pErr, false)) return false;  m.nTriggerCount = toU64(d);
+    d = 0;
+    if (!takeNumber(o, "uplinkDropped", &d, pErr, false)) return false;  m.nUplinkDropped = toU64(d);
+    const QJsonValue vLp = o.value(QStringLiteral("lastPartNo"));
+    if (!vLp.isUndefined() && !vLp.isNull()) {
+        if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }
+        const QJsonObject lp = vLp.toObject();
+        for (auto it = lp.constBegin(); it != lp.constEnd(); ++it) {
+            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }
+            m.mapLastPartNo.insert(it.key(), toU64(it.value().toDouble()));
+        }
+    }
     *pOut = m;
     return true;
 }

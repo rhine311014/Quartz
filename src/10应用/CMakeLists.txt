@@ -9,6 +9,14 @@ add_executable(quartz
     SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
+    # 20260913 ZJH HC6-T8：主从链路的生产传输绑定。放组合根而不是 05主从——那个目录的
+    # 第 ① 条约束是「不依赖 04通信」，方向只能是 10应用 → 05主从
+    CommLinkTransport.h
+    CommLinkTransport.cpp
+    # 20260914 ZJH HC7-T3/T4：主从接线。另起一个类而不是塞进 SolutionAssembler——
+    # 那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式与启停顺序都不一样
+    LinkAssembler.h
+    LinkAssembler.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp

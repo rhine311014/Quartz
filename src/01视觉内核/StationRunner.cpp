@@ -140,7 +140,7 @@ void StationRunner::setTriggerFn(TriggerFn fn) { if (m_bPoisoned.load()) return;
 // 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
 void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
 
-bool StationRunner::softTrigger() {
+bool StationRunner::softTrigger(quint64 nPartNo) {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
     if (m_bPoisoned.load() || !m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
     TriggerFn fn;
@@ -148,6 +148,9 @@ bool StationRunner::softTrigger() {
     // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
     // 先写后抢就不会出现「抢到位但读到的还是上一轮的旧截止时间」而误发假超时；抢位失败的一方白写了几微秒的截止时间，无害
     m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);
+    // 20260913 ZJH HC6-T5：件号与截止时间同理，也必须先于抢位写入——工作线程只有看到 waiting=true
+    // 才会去读它。抢位失败的一方白写了一个件号，无害：赢家紧接着会用自己的值覆盖掉
+    m_nPendingPartNo.store(nPartNo);
     bool bExpected = false;
     if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) return false;   // 20260903 ZJH 原子抢占等帧位：并发调用只有一个赢家，不会双发触发
     if (fn && !fn()) { m_bWaitingFrame.store(false); return false; }
@@ -241,7 +244,11 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rec.strStation = m_def.strName;
     rec.nRunSeq = rc.nRunSeq;
     rec.nFrameId = pFrame->nFrameId;
-    rec.nPartNo = pFrame->nPartNo;
+    // 20260913 ZJH HC6-T5：**以帧为准**。帧上的件号是硬触发信号或 PLC 在那一刻打下来的，
+    // 比主机「我以为这是第几件」更接近真相（主机的计数会因为丢帧而错位）。
+    // 帧上没有号（软触发路径上没人打）才用本次触发挂的那个；取走即清，只用一次
+    const quint64 nPending = m_nPendingPartNo.exchange(0);
+    rec.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : nPending;
     rec.nFrameTsUs = pFrame->nTsUs;
     rec.source = pFrame->source;
     rec.bHasFrame = true;
@@ -294,6 +301,9 @@ void StationRunner::publishTimeout() {
     RunRecord rec;
     rec.strStation = m_def.strName;
     rec.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
+    // 20260913 ZJH HC6-T5：超时记录**也要带件号**。「第 42 件那一站没拍到图」正是主机最需要
+    // 知道的一条，不带号的话它变成一条没人认领的 NG，汇总时那一件反而显示为「工位缺席」
+    rec.nPartNo = m_nPendingPartNo.exchange(0);
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
     // 20260903 ZJH 终审 M1：超时记录的触发源要如实写这个工位是怎么被触发的（Ruling 15 刚立的规矩），不能留默认的
