@@ -1,0 +1,111 @@
+#pragma once
+// 20260914 ZJH HC7-T2：一条链路 = 一条线程（架构文档 §9 的线程表：主从链路，主机每从机 1 条、
+// 从机 1 条，只做「收发帧、心跳、重连」）。
+//
+// 本类是 `05主从` 里**唯一起线程的东西**，其余每个类都坚持「时间当入参收」。
+// 这不矛盾：那条规矩说的是「不要每个类各自藏一条线程」，而链路确实需要一条自己的线程——
+// socket 有**线程亲和**，只许在首次 open 的那条线程上碰。
+//
+// ======================= 三条决定 =======================
+// **① 传输是在工作线程上现造的**（`TransportFactory`），不是构造时造好再搬过去。
+// 在别的线程 open 出一个 socket 再搬给工作线程，Debug 版 Qt 会直接断言，
+// Release 版是数据竞争——这种错查起来像见鬼。
+//
+// **② 本类实现 `ILinkSender`，认得出调用方在不在自己的线程上。** 在就直发（省一次入队与
+// 一个 tick 的延迟），不在就入有界队列由工作线程代发。于是工位线程上的 `SlaveAgent::onRecord`、
+// 界面线程上的 `RemoteExecutor::trigger` 都能照常调，而 socket 始终只被一条线程碰。
+//
+// **③ 不自己决定要做什么，只决定什么时候做。** 收帧派给 `setFrameSink`，
+// 每拍要推进的东西由 `addTick` 登记（从机是 `SlaveAgent::poll`，主机是 `TimeSync::tick`）。
+// 本类不认识代理、执行器、对时——那样它才既能当主机侧用也能当从机侧用。
+// =======================================================
+#include "LinkSession.h"
+#include "WorkerHost.h"
+#include <QList>
+#include <QMutex>
+#include <QString>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace quartz::link {
+
+class LinkWorker : public ILinkSender {
+public:
+    using TransportFactory = std::function<std::unique_ptr<ILinkTransport>()>;
+    using TickFn  = std::function<void(qint64 nNowUs)>;
+    using FrameFn = std::function<void(const LinkFrame&)>;
+
+    struct Config {
+        QString             strName;          // 日志与错误文案里的「哪一条链路」，如「从机A」
+        LinkSession::Config session;
+        // 20260914 ZJH 推进周期。5 ms：心跳 500 ms 有 100 拍的分辨率，够；再快只是白烧 CPU。
+        // 读是不阻塞的（`CommLinkTransport` 的读超时为 0），所以这一拍的代价就是一次
+        // 空的 `readAvailable`——微秒级
+        int                 nTickMs = 5;
+        // 20260914 ZJH 待发队列上界。满了 `send()` 返回 false 让调用方知道，而不是悄悄丢。
+        // 正常情况下它几乎总是空的：每 5 ms 就被排空一次，能堆起来只有「链路断着而上层还在猛发」
+        int                 nOutboxMax = 4096;
+    };
+
+    struct Stats {
+        quint64 nTicks          = 0;
+        quint64 nSentDirect     = 0;   // 调用方就在链路线程上，直发
+        quint64 nSentQueued     = 0;   // 别的线程发起，入队后由链路线程代发
+        quint64 nOutboxRejected = 0;   // 队列满而被拒
+        int     nOutboxPeak     = 0;
+    };
+
+    LinkWorker(const Config& cfg, TransportFactory factory);
+    ~LinkWorker() override;
+    LinkWorker(const LinkWorker&) = delete;
+    LinkWorker& operator=(const LinkWorker&) = delete;
+
+    // 20260914 ZJH 这两个必须在 start() **之前**接好。工作线程一跑起来就会读它们，
+    // 之后再换就是在跨线程改一个正在被调用的 std::function
+    void setFrameSink(FrameFn fn);
+    void addTick(TickFn fn);
+    // 20260914 ZJH 心跳载荷（从机侧接 SlaveAgent::heartbeatPayload）。会话在链路线程上，
+    // 所以这里只是存下来，由 onStarted 在那条线程上装进会话
+    void setHeartbeatPayload(LinkSession::PayloadFn fn);
+
+    bool start();
+    foundation::StopResult stop(int nTimeoutMs = 3000);
+    bool isRunning() const;
+
+    // ILinkSender：**任意线程可调**
+    bool send(LinkMsgType type, const QByteArray& payload, QString* pErr) override;
+    // 20260914 ZJH 读的是原子快照而不是会话里那个成员：会话只属于链路线程
+    SessionState state() const override { return m_state.load(); }
+
+    Stats stats() const;
+    // 20260914 ZJH 用例与诊断用：链路线程当前那条会话的统计快照（未启动时全零）
+    LinkSession::Stats sessionStats() const;
+
+private:
+    class Worker;
+    Worker* worker() const;
+
+    // 20260914 ZJH 待发的一条。别的线程塞进来，链路线程取走代发
+    struct Pending { LinkMsgType type; QByteArray payload; };
+
+    Config                           m_cfg;
+    TransportFactory                 m_factory;
+    FrameFn                          m_frameSink;
+    LinkSession::PayloadFn           m_heartbeatPayload;
+    std::vector<TickFn>              m_vecTicks;
+    std::unique_ptr<foundation::WorkerHost> m_pHost;
+    Worker*                          m_pWorker = nullptr;   // 归 WorkerHost 所有
+    std::atomic<SessionState>        m_state{SessionState::Offline};
+    // 20260914 ZJH 一把锁同时护待发队列与统计。两者都是每拍碰一下的小结构，
+    // 分成两把锁只会多一处要想「谁先谁后」的地方
+    mutable QMutex                   m_statsMutex;
+    QList<Pending>                   m_lstOutbox;
+    Stats                            m_stats;
+    // 20260914 ZJH 会话统计的**快照**，每拍由链路线程更新。直接去读会话里那份是跨线程读，
+    // 而 LinkSession 的统计没有锁——它本来就只打算被一条线程碰
+    LinkSession::Stats               m_sessionStats;
+};
+
+}

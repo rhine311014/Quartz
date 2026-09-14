@@ -12,6 +12,7 @@
 // 包含本头文件的翻译单元里不要出现叫 far / near 的变量名。
 #include "Frame.h"          // abi::FramePtr（实况帧要持住它才不悬垂，见下 setFrame）
 #include "ImagePyramid.h"
+#include "RecordView.h"     // 20260913 ZJH H1 P3：showRecord 的入参（帧 + 显示包），与 HalconView 同一条契约
 #include "TileGrid.h"
 #include <QHash>
 #include <QList>
@@ -70,6 +71,18 @@ public:
     // 20260913 ZJH 静态图入口：像素由 HALCON 自己管（读盘得到的图、训练参考图等），调用方保证其存活到下次换图
     bool setStaticImage(const HalconCpp::HImage& hoImage, QString* pErr = nullptr);
     void clear();                                   // 丢图、丢纹理、涂背景色
+
+    // 20260913 ZJH H1 P3：节流器每 100 ms 喂一条记录。**逐条对齐 HalconView::showRecord 的契约**
+    // （那边每一条都是终审裁定过的，两条路径行为必须一致，否则换引擎就是换行为）：
+    //   ① 冻结或静态图会话期间**直接返回**——底图与叠加要一起冻住，否则会出现"图是第 3 帧、框是第 4 帧"
+    //      的画面，操作员最自然的结论是"这个算子在乱量"；
+    //   ② view.pFrame 可能为空（桥的在途上限只送计数不送像素），此时**保留原帧**而不是清空，
+    //      清了会以 10 Hz 闪黑；
+    //   ③ 只有图幅变了才重新适配，否则保持当前视野——实况下每帧重置缩放等于没法放大看
+    void showRecord(const RecordView& view);
+    void setFrozen(bool bFrozen);
+    bool frozen() const { return m_bFrozen; }
+    abi::FramePtr currentFrame() const { return m_pFrame; }
 
     bool hasImage() const { return m_pyramid.valid(); }
     int imageWidth() const { return m_pyramid.width(); }
@@ -193,6 +206,9 @@ private:
     QString m_strNodeFilter;                          // 只画这个节点的图元；空串 = 全部
     bool    m_bCrosshair = false;                     // 十字线开关
     bool    m_bMeasure = false;                       // 两点测距模式
+    bool    m_bFrozen = false;                        // 单帧步进：挡住新帧（与 HalconView 同语义）
+    bool    m_bStatic = false;                        // 静态图会话中：节流器喂来的实况帧一律忽略
+    QSize   m_szImage;                                // 当前底图图幅，用来判「图幅变了才重新适配」
     // 20260913 ZJH 光标处的图像坐标（行, 列）。用 QPointF 存 (row, col) 而不是 (x, y)：本项目整体行在前，
     // 存成 x/y 早晚会有人按 (x=row) 用错。列 < 0 表示光标不在图上
     QPointF m_ptCursorImage{-1.0, -1.0};

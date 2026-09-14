@@ -9,6 +9,14 @@ add_executable(quartz
     SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
+    # 20260913 ZJH HC6-T8：主从链路的生产传输绑定。放组合根而不是 05主从——那个目录的
+    # 第 ① 条约束是「不依赖 04通信」，方向只能是 10应用 → 05主从
+    CommLinkTransport.h
+    CommLinkTransport.cpp
+    # 20260914 ZJH HC7-T3/T4：主从接线。另起一个类而不是塞进 SolutionAssembler——
+    # 那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式与启停顺序都不一样
+    LinkAssembler.h
+    LinkAssembler.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp
@@ -46,6 +54,9 @@ add_custom_command(TARGET quartz POST_BUILD
 # 20260913 ZJH M4-P4：Qt6Network.dll 拷到 exe 旁。单开一条 add_custom_command 而不去改上面那条
 # 已有的多 DLL 行——那一行正被界面线改着（H1 刚加了 OpenGL 两个），挤进同一行会让按 hunk 提交失效。
 # 漏拷的表现是 exe 双击即「找不到 Qt6Network.dll」，与 CLAUDE.md #9 记的 HttpServer 同一类坑
-find_package(Qt6 REQUIRED COMPONENTS Network)
+find_package(Qt6 REQUIRED COMPONENTS Network SerialPort)
 add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Network> $<TARGET_FILE_DIR:quartz>)
+# 20260913 ZJH M4 串口切片：Qt6SerialPort.dll 同理，理由见上一条
+add_custom_command(TARGET quartz POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::SerialPort> $<TARGET_FILE_DIR:quartz>)

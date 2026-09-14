@@ -1,0 +1,4 @@
+# 20260913 ZJH .NET 的构建产物。根 .gitignore 只忽略了 /bin（仓库根那一个），
+# 这里的 bin/ 与 obj/ 是 dotnet build 生成的，绝不进版本库
+bin/
+obj/

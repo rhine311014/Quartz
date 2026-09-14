@@ -27,6 +27,9 @@ class QShortcut;   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」�
 
 namespace quartz::ui {
 
+class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
+class SpcPanel;
+
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
 // HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
 // 新数据流的分工写在 onFlushed 实现处：① 计数/左栏/缓存对**所有**工位照旧；② 每个工位各喂各的格（冻结的
@@ -84,6 +87,7 @@ public:
     // 转调，工位不在网格里（超过 9 个被截掉的那些、或名字对不上）时返回空。
     // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
     abi::FramePtr currentFrame(const QString& strStation) const;
+    SpcStore* spcStore() { return m_pSpcStore; }   // 20260913 ZJH main.cpp 用它把桥的 recordReady 接过来
 
 signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
@@ -217,6 +221,10 @@ private:
     // 右方向键也已经被吃掉、传不到左栏列表/检查项表里做行内导航了。只在单帧态启用，实时态两个键行为照旧
     QShortcut*                     m_pScNextFrameN = nullptr;
     QShortcut*                     m_pScNextFrameRight = nullptr;
+    // 20260913 ZJH H2 P2：SPC 存储与页签。store 接的是桥的 recordReady（每件都到），
+    // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）
+    SpcStore* m_pSpcStore = nullptr;
+    SpcPanel* m_pSpcPanel = nullptr;
 };
 
 }

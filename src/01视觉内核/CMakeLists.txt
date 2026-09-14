@@ -18,6 +18,58 @@ add_library(quartz_vision STATIC
     StationFrameSource.cpp
     FrameClock.h
     FrameClock.cpp
+    # 20260913 ZJH HC3-T2：异步存图。AsyncSink<ImageWriteJob> 的具体化——M3-T1 的 ImageSave 节点
+    # 只管往里扔活，工位线程一行磁盘代码都不碰。与显示出口相反：必须**持住**源帧直到写完
+    ImageWriter.h
+    ImageWriter.cpp
+    # 20260913 ZJH HC4-T1：帧持有者账。把池块预算从一个越改越长的表达式改成逐项列名的清单——
+    # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
+    FramePoolPlan.h
+    FramePoolPlan.cpp
+    # 20260913 ZJH HC6-T1：件号汇总。文件在 src/05主从/ 但编进 quartz_vision、命名空间 quartz::link
+    # （05主从/README.md 与架构文档 §12 的既定归属）。它**不含一行网络代码**——
+    # 输入 RunRecord、输出全线判定，单机多工位现在就用得上；将来主从，主机把从机上报的
+    # RunRecord 喂进同一个对象即可，这正是「单机是主从的特例」那句话的落法
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartAggregator.cpp
+    # 20260913 ZJH HC6-T2：链路帧格式（架构文档 §8.4）。纯编解码，不碰 socket——
+    # 健壮性是重点：损坏后扫 magic 重对齐、长度不可信时分配前就拒、版本不认识时精确跳过
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkFrame.cpp
+    # 20260913 ZJH HC6-T3：消息集。控制消息用 UTF-8 JSON（抓包就能看懂），只有 ImageChunk
+    # 走二进制（像素 base64 要膨胀三分之一）。解码一律「返回 false + 给原因」，
+    # 不靠 Qt 的静默退化——那会让类型写错的报文变成合法但全零的命令
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkMessage.cpp
+    # 20260913 ZJH HC6-T4：主从会话（握手、心跳、退避重连）。传输是注入的接口，
+    # 本文件不依赖 04通信——会话不该关心字节从 TCP 还是串口来，而且用例用替身就能造出
+    # 真 socket 上最难造的「连不上」「写一半断了」，不占端口、不靠时序
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkSession.cpp
+    # 20260913 ZJH HC6-T5：工位执行器。「单机是主从的特例」那句话在代码里的落点——
+    # 主机侧调度只认 IStationExecutor，本机走 LocalExecutor（一行网络代码都没有），
+    # 远程走 RemoteExecutor；StationDef::strExecutor 的 "local" / "slave:<名字>" 就是选哪一个
+    ${CMAKE_SOURCE_DIR}/src/05主从/IStationExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LocalExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LocalExecutor.cpp
+    ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/RemoteExecutor.cpp
+    # 20260913 ZJH HC6-T6：从机代理。收命令、派给本机工位、送回结果，断网时缓着重连后补发。
+    # 缓冲是有界环 + 丢最旧 + **丢了多少随心跳上报**——主机知不知道有洞是两件完全不同的事
+    ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/SlaveAgent.cpp
+    # 20260913 ZJH HC6-T7：时钟偏移估计（四时间戳往返法）。只报偏移**绝不动本机时钟**——
+    # 本进程所有耗时测量都建立在单调时钟上，拨一下就让那些数全部失真一次
+    ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.cpp
+    # 20260914 ZJH HC7-T1：方案里的 link 段。纯解析不碰网络；**没有这个段就是单机**，
+    # 既有方案一个字不改、行为完全不变
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.cpp
+    # 20260914 ZJH HC7-T2：一条链路一条线程（架构文档 §9）。本目录**唯一起线程的东西**——
+    # socket 有线程亲和，只许在首次 open 的那条线程上碰；传输因此是在工作线程上现造的
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.cpp
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
@@ -65,5 +117,7 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/CameraSupervisor.h
     ${QZ_CAMERA_DIR}/CameraSupervisor.cpp
 )
-target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR})
+# 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
+# 用例与将来的主机主循环都要 include 它）
+target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)

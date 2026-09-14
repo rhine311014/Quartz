@@ -4,10 +4,12 @@
 #include "MasterChannel.h"
 #include "SlaveChannel.h"
 #include "TcpClientTransport.h"
+#include "SerialTransport.h"
 #include "TcpServerTransport.h"
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLink.h"
 #include "协议/MitsubishiMc3e.h"
+#include "协议/ModbusRtu.h"
 #include "协议/ModbusTcp.h"
 
 namespace quartz::comm {
@@ -16,6 +18,8 @@ namespace {
 
 std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     if (c.strProtocol == QLatin1String("modbusTcp")) return std::make_unique<ModbusTcp>(c.nUnitId, c.bForceFc16);
+    // 20260913 ZJH RTU 复用 unitId 当**从站地址**：概念相同（总线上寻址哪一台），键名不另起
+    if (c.strProtocol == QLatin1String("modbusRtu")) return std::make_unique<ModbusRtu>(c.nUnitId, c.bForceFc16);
     if (c.strProtocol == QLatin1String("mc3e"))      return std::make_unique<MitsubishiMc3e>();
     if (c.strProtocol == QLatin1String("pcLink"))    return std::make_unique<KeyencePcLink>();
     if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);
@@ -23,6 +27,9 @@ std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
 }
 
 std::unique_ptr<ITransport> makeTransport(const ChannelConfig& c) {
+    if (c.strTransport == QLatin1String("serial")) {
+        return std::make_unique<SerialTransport>(c.serial);
+    }
     if (c.strTransport == QLatin1String("tcpServer")) {
         return std::make_unique<TcpServerTransport>(c.nPort, c.strName);
     }

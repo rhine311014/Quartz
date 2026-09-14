@@ -275,3 +275,57 @@ TEST_CASE("通道池：重复 build 会把上一套通道收干净") {
     CHECK(pool.channelNames() == QStringList{QStringLiteral("s1")});
     pool.stopAll();
 }
+
+TEST_CASE("comm 段：串口通道解析") {
+    CommConfig cfg;
+    QString strErr;
+    REQUIRE_MESSAGE(CommConfig::fromJson(obj(R"({"channels":[
+        {"name":"rtu1","kind":"master",
+         "transport":{"type":"serial","port":"COM7","baudRate":19200,"dataBits":8,
+                      "parity":"even","stopBits":"1","flowControl":"none"},
+         "protocol":{"type":"modbusRtu","unitId":3}}
+    ]})"), &cfg, &strErr), strErr.toStdString());
+    REQUIRE(cfg.channels.size() == 1);
+    const ChannelConfig& c = cfg.channels[0];
+    CHECK(c.strTransport == QStringLiteral("serial"));
+    CHECK(c.strProtocol == QStringLiteral("modbusRtu"));
+    // 20260913 ZJH 串口的 port 是**串口名**不是数字端口，与 TCP 复用同一个键名、类型不同
+    CHECK(c.serial.strPort == QStringLiteral("COM7"));
+    CHECK(c.serial.nBaudRate == 19200);
+    CHECK(c.serial.strParity == QStringLiteral("even"));
+    CHECK(c.nUnitId == 3);   // RTU 拿 unitId 当从站地址
+
+    // 20260913 ZJH 往返不丢
+    CommConfig back;
+    QString e2;
+    REQUIRE(CommConfig::fromJson(cfg.toJson(), &back, &e2));
+    REQUIRE(back.channels.size() == 1);
+    CHECK(back.channels[0].serial.strPort == QStringLiteral("COM7"));
+    CHECK(back.channels[0].serial.nBaudRate == 19200);
+    CHECK(back.channels[0].serial.strParity == QStringLiteral("even"));
+}
+
+TEST_CASE("comm 段：串口坏参数在装配期就拒绝") {
+    CommConfig cfg;
+    QString strErr;
+    auto bad = [&](const char* szJson, const char* szExpect) {
+        strErr.clear();
+        CHECK_FALSE(CommConfig::fromJson(obj(szJson), &cfg, &strErr));
+        CHECK_MESSAGE(strErr.contains(QString::fromUtf8(szExpect)), strErr.toStdString());
+    };
+    // 20260913 ZJH 串口参数配错的现场表现是收到一堆乱码，比一句明确的配置错难查得多，
+    // 所以三个字符串枚举都要在装配期拦住，不留到 open() 才发现
+    bad(R"({"channels":[{"name":"a","kind":"master","transport":{"type":"serial"},
+            "protocol":{"type":"modbusRtu"}}]})", "串口名");
+    bad(R"({"channels":[{"name":"a","kind":"master","transport":{"type":"serial","port":"COM7","parity":"mark"},
+            "protocol":{"type":"modbusRtu"}}]})", "校验位");
+    bad(R"({"channels":[{"name":"a","kind":"master","transport":{"type":"serial","port":"COM7","stopBits":"3"},
+            "protocol":{"type":"modbusRtu"}}]})", "停止位");
+    bad(R"({"channels":[{"name":"a","kind":"master","transport":{"type":"serial","port":"COM7","flowControl":"xon"},
+            "protocol":{"type":"modbusRtu"}}]})", "流控");
+    bad(R"({"channels":[{"name":"a","kind":"master","transport":{"type":"serial","port":"COM7","dataBits":9},
+            "protocol":{"type":"modbusRtu"}}]})", "数据位");
+    // 20260913 ZJH 从站是被动应答，配成串口是概念错
+    bad(R"({"channels":[{"name":"a","kind":"slave","transport":{"type":"serial","port":"COM7"},
+            "protocol":{"type":"modbusTcp"}}]})", "从站");
+}

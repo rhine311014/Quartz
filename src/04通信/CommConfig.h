@@ -21,6 +21,7 @@
 //       "registerSize": 512 }
 //   ]
 // }
+#include "SerialTransport.h"   // 20260913 ZJH SerialPortSettings 按值持有
 #include "协议/AsciiTemplate.h"
 #include <QJsonObject>
 #include <QString>
@@ -36,13 +37,15 @@ struct ChannelConfig {
     QString              strHost;
     quint16              nPort = 0;
     int                  nConnectTimeoutMs = 1000;
-    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | mc3e | pcLink | ascii
+    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | ascii
     int                  nRequestTimeoutMs = 1000;
     QString              strAddrPrefix;
     quint8               nUnitId = 1;
     bool                 bForceFc16 = false;
     int                  nRegisterSize = 512;
     AsciiTemplateOptions ascii;
+    // 20260913 ZJH 串口参数。transport.type 为 "serial" 时才有意义；TCP 通道这一份留缺省不用
+    SerialPortSettings   serial;
     // 20260913 ZJH 未知键原样保留，与方案其余部分的前向兼容规则一致：
     // 老版本软件打开新版本方案不该丢配置
     QJsonObject          extra;

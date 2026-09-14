@@ -3,6 +3,7 @@
 #include "CameraSpec.h"     // 20260904 ZJH Task 6：build() 用它把相机段解析成强类型规格再按品牌分发
 #include "Clock.h"          // 20260905 ZJH S2-b：collectStats() 的 nCollectedUs/fps 滑窗都用 foundation::nowUs()
 #include "FrameBuilder.h"
+#include "FramePoolPlan.h"   // 20260913 ZJH HC4-T1：帧持有者账
 #include "Logger.h"
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
@@ -350,6 +351,35 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                                               .arg(nPoolBytesTotal / 1048576)
                                               .arg(m_nMemoryBudgetBytes / 1048576);
                         return false;
+                    }
+                    // 20260913 ZJH HC4-T1：帧持有者账。内存闸门管的是「总字节数别超」，这一条管的是
+                    // 「块数够不够给所有会长期持帧的地方分」——两件事，一个都不能少。
+                    // 逐项报告无论过不过都打：现场看统计面板里池块数对不上时，直接看这一行就知道是谁占的，
+                    // 不必去翻公式反推（这正是把表达式改成清单的理由）
+                    FramePoolInputs poolIn;
+                    poolIn.nQueueCapacity = nQueueCap;
+                    poolIn.nConsumers = nConsumers;
+                    poolIn.bGuiHolders = m_bGuiHolders;
+                    poolIn.bDisplayOutlet = m_bDisplayOutlet;
+                    poolIn.nPersistCapacity = m_nPersistCapacity;
+                    const FramePoolPlan poolPlan = planFramePool(poolIn, stPool.nTotal);
+                    if (!poolPlan.ok()) {
+                        // 20260913 ZJH **硬需求**都分不出来（工位队列 + 正在跑的 + 已启用的出口队列）：
+                        // 采集侧一定会借不到块，当场失败、不自动补足——自动补足会让一个配错的方案悄悄
+                        // 吃掉几个 GB，而现场要到内存告急时才发现。在装配期说「差多少块」，
+                        // 远好过让相机在凌晨三点开始丢帧
+                        if (pErr) *pErr = QStringLiteral("相机 %1 的池块不够分给所有持帧方：%2。"
+                                                         "调大该相机的 poolBlocks，或调小工位队列容量 / 出口队列容量")
+                                              .arg(strCam, poolPlan.report());
+                        return false;
+                    }
+                    if (!poolPlan.okWithGuiReserve()) {
+                        // 20260913 ZJH 硬需求够、**界面预留**不够：能跑，但界面一开可能开始丢帧。
+                        // 这是用户显式把 poolBlocks 配小时的正常情形（现场刻意压内存是他有权做的决定），
+                        // 所以只警告不拒绝——HC1 定的「按三方都开着的最坏情形预留」是**预留**不是需求
+                        QZ_LOGW("Assembler", QStringLiteral("相机 %1 帧账：%2").arg(strCam, poolPlan.report()));
+                    } else {
+                        QZ_LOGI("Assembler", QStringLiteral("相机 %1 帧账：%2").arg(strCam, poolPlan.report()));
                     }
                 }
                 m_mapRuntime[strCam] = CameraRuntime{spec, spec.isSim()};
