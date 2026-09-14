@@ -1,6 +1,7 @@
 #pragma once
 #include "PropertyModel.h"
 #include <QMap>
+#include <QSet>   // 20260914 ZJH M1-T5：m_setHiddenTiers
 #include <QString>
 #include <QVariantMap>
 #include <QWidget>
@@ -28,6 +29,9 @@ public:
     // 20260907 ZJH 只读开关：true 时 rebuild() 只显示文字不建编辑器，且 commitFromEditor 直接短路——
     // 双保险：既不给用户递交互控件，也不给任何意外调用（比如外部误调 applyRoi）留下真能改方案的口子
     void setReadOnly(bool bReadOnly);
+    // 20260914 ZJH M1-T5：不显示某些档的参数。节点设置窗口用它把 Judge 档（上下限）藏起来——
+    // 上下限从此只在「判定」页改。两处都能改同一个数，用户改了一处看另一处没变，就会以为软件坏了
+    void setHiddenTiers(const QSet<abi::ParamTier>& setTiers);
     bool readOnly() const { return m_bReadOnly; }
     // 20260907 ZJH ROI 编辑确定后由外层调回来：把新 ROI 提交进方案（与手改数值同一条通路）；
     // 只读模式下会被 commitFromEditor 的只读短路吞掉（不生效、不发信号），调用方理论上不该在只读面板上调这个
@@ -59,7 +63,8 @@ private:
     vision::Solution&            m_solution;
     const vision::ToolRegistry&  m_registry;
     PropertyModel                m_model;
-    bool                         m_bReadOnly = false;   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
+    bool                         m_bReadOnly = false;
+    QSet<abi::ParamTier>         m_setHiddenTiers;   // 20260914 ZJH M1-T5：rebuild 时跳过这些档   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
     QTreeWidget*                 m_pTree = nullptr;
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
     QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因

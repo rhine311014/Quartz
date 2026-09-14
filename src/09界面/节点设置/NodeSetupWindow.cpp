@@ -1,4 +1,5 @@
 #include "NodeSetupWindow.h"
+#include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 
 #include "HalconView.h"
 #include "LocalRunHint.h"       // 20260909 ZJH 本地试跑提示文案：与编辑器共用同一份（不是复制一份改措辞）
@@ -23,6 +24,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QSplitter>
+#include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -62,7 +64,24 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pTemplate = new TemplatePane(this);
 
     m_pRightSplit = new QSplitter(Qt::Vertical, this);
-    m_pRightSplit->addWidget(m_pProps);
+    // 20260914 ZJH M1-T5（学基恩士 K5）：右栏上半改成「设定 | 判定」两页。上下限从此只在判定页改，
+    // 设定页把 Judge 档藏起来——同一个数在两处都能改，用户改了一处看另一处没变，就会以为软件坏了
+    m_pProps->setHiddenTiers({abi::ParamTier::Judge});
+    m_pJudge = new JudgePage(this);
+    m_pJudge->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
+        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+    });
+    // 20260914 ZJH 限值写回成功 → 设定页刷新（它虽然藏了 Judge 档，但参数表的"脏"状态要跟上）→
+    // 本地重跑一次让灯立刻按新上下限翻（M1-T4「改参自动运行到此」在判定页先落地）
+    connect(m_pJudge, &JudgePage::limitChanged, this, [this](const QString&) {
+        m_pProps->refresh();
+        runLocal(m_strNode, QStringLiteral("公差已写入；"));
+    });
+    auto* pRightTabs = new QTabWidget(this);
+    pRightTabs->addTab(m_pProps, QStringLiteral("设定"));
+    pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
+    m_pRightSplit->addWidget(pRightTabs);
     m_pRightSplit->addWidget(m_pTemplate);
     // 20260909 ZJH 初始 60/40（设计 §4.3）：参数表是主要操作对象、行数多，占大头；模板窗格给 40% 已经能把
     // 一张常见参考图看清楚。两份按窗口高度 860 折算，合计不留超出量（同上面水平分割器的既有做法）
@@ -268,6 +287,10 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 的既有路径：pDisplay 为空 → 摘要显示「—」（它自己的"没有检查项"占位符），标题换成新节点名；
     // 对视图那一句在静态模式下自己早退、非静态时本窗口的 HalconView 本来也没有帧，两种情形都不动画面
     m_pPreview->showRecord(RecordView{}, strNode);
+    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
+    // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
+    m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
+    m_pJudge->setItems({});
 
     // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
     // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
@@ -650,6 +673,12 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
         }
         m_pPreview->view()->setStaticOverlays(vecMine);
         m_pPreview->showRecord(result.view, m_strNode);
+        // 20260914 ZJH M1-T5：判定页只收**本节点**的检查项（当前值/上下限/灯都从这里来）
+        QVector<abi::CheckItem> vecMineItems;
+        for (const abi::CheckItem& ci : result.view.pDisplay->items) {
+            if (ci.strNode == m_strNode) vecMineItems.push_back(ci);
+        }
+        m_pJudge->setItems(vecMineItems);
     }
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。

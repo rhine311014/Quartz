@@ -43,6 +43,7 @@ class PreviewStrip;
 class PreviewStripSetupView;
 class PropertyPanel;
 class TemplatePane;
+class JudgePage;   // 20260914 ZJH M1-T5
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -129,6 +130,7 @@ private:
     PropertyPanel* m_pProps   = nullptr;   // 20260909 ZJH 可编辑模式（**不调** setReadOnly）：本窗口就是改配方的地方
     // 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻）。非 ShapeMatch 节点整块隐藏，见 refreshTemplatePane
     TemplatePane*  m_pTemplate  = nullptr;
+    JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
     QSplitter*     m_pSplit     = nullptr;   // 水平：{ 画面 | 右栏 }
     QSplitter*     m_pRightSplit = nullptr;  // 20260909 ZJH 垂直：{ 属性面板 | 模板浏览窗 }，整块作为上面那个分割器的第二栏
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）

@@ -193,6 +193,9 @@ void PropertyPanel::rebuild() {
 
     const QVector<PropertyRow> vecRows = m_model.rows();
     for (const TierInfo& tierInfo : kTierOrder) {
+        // 20260914 ZJH M1-T5：整档跳过——节点设置窗口把「判定」档藏起来（上下限只在判定页改）。
+        // 放在档这一层而不是行那一层：档节点是懒建的，档内一行都不进就不会出现一个空的「判定」分组标题
+        if (m_setHiddenTiers.contains(tierInfo.tier)) continue;
         QTreeWidgetItem* pTierItem = nullptr;          // 20260904 ZJH 懒建：这一层第一次遇到可见行才建，层下没有可见行就不建该层节点
         QMap<QString, QTreeWidgetItem*> mapGroups;     // 20260904 ZJH 本层内 分组名 → 分组节点，出了这层循环就不再用
         for (const PropertyRow& row : vecRows) {
@@ -423,6 +426,12 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
         if (row.strDependKey == strKey) { bHasDependents = true; break; }
     }
     if (bHasDependents) rebuild();
+}
+
+void PropertyPanel::setHiddenTiers(const QSet<abi::ParamTier>& setTiers) {
+    if (m_setHiddenTiers == setTiers) return;
+    m_setHiddenTiers = setTiers;
+    rebuild();
 }
 
 void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& strErr) {

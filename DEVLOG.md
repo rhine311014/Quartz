@@ -2,6 +2,17 @@
 
 ## [2026-09-14]
 
+### 21:20 - M1-T5 判定页：±公差生成上下限，判定限只在一处改（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp,JudgePage.h,JudgePage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/运行画面/{PropertyPanel.h,PropertyPanel.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestJudgeMath.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: 节点设置窗口右栏改成「设定 | 判定」两页。判定页一张表：检查项 / 当前值 / 下限 / 上限 / 灯，每行一颗「±」——按当前值 ± 公差（绝对或百分比，缺省百分比）生成上下限写回参数，操作员不必手填两个数，也不会把上下限填反（填反之后每一件都判 NG，现场会以为相机坏了）。
+  **两条纯函数，都有用例**。① `toleranceRange`：总体计划给的算例 80.3 ±2% → 78.7/81.9 钉住；按参数规格的小数位四舍五入（写回的数要与参数表显示的一致，否则用户以为改没生效）；负公差按绝对值；当前值为负时百分比幅度仍为正、min≤max 不翻转。② `limitKeysFor`：上下限的参数键**不能从 strSource 统一推导**——找圆是 `diameterMin/Max`，卡尺与浓淡是裸 `min/max`，圆度只有 `roundnessMax`（单边）。按算子的 ParamSpec 表解析、**只认 Judge 档**：Field/Expert 里也有叫 xxxMin 的（搜索范围 `scaleRowMin`），把公差写进去会把算子搞坏；精确名一个都没找到才回落裸 `min/max`（同时有 `diameterMin` 与 `min` 时后者管的必是别的项）。
+  **设定页从此不显示 Judge 档**（`PropertyPanel::setHiddenTiers`，整档跳过所以连分组标题一起藏）：同一个数两处都能改，用户改了一处看另一处没变就会以为软件坏了。写回两个键时第一个失败就停，不写第二个——只写进一半会造出 min>max。写回成功即本地重跑一次（M1-T4「改参自动运行到此」在判定页先落地），灯立刻按新上下限翻。
+  **一次编译失败记在案**：把"跳过隐藏档"的守卫塞进了 `findRow` 那个文件静态函数的循环（三处同形的 `for (row : vecRows)` 里的第一处），成员在那儿不可见；正确的位置是 `rebuild()` 的**档**循环开头——档节点是懒建的，档内一行都不进就不会出现空的「判定」标题。
+  **闸门**：0 错误 0 警告；全量 **781 passed / 0 failed**（18895 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T5（判定页）/ T4（改参自动运行到此，部分）
+
+
 ### 14:20 - M1-T3 按目的选工具（学基恩士 K3）+ Q2 全线判定上屏（界面/HMI 线）
 - **修改文件**: `src/09界面/主题/ToolCatalog.{h,cpp}`, `src/09界面/工具目录/ToolPicker.{h,cpp}`（新增）, `src/09界面/编辑器/{EditorToolBar.h,EditorToolBar.cpp,EditorWindow.cpp}`, `src/09界面/主从/{LinkStatusText.*,LinkStatusStrip.*}`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestToolCatalog.cpp,TestLinkStatusText.cpp}`
 - **修改类型**: 新增

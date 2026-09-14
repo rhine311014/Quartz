@@ -211,6 +211,14 @@ add_library(quartz_ui STATIC
     # 全在 ToolCatalog 那层（有用例），本类只摆卡片、报用户选了谁
     工具目录/ToolPicker.h
     工具目录/ToolPicker.cpp
+
+    # 20260914 ZJH M1-T5（学基恩士 K5「判定页」）：纯逻辑层（±公差 → 上下限；检查项 → 上下限参数键）
+    # 与页面本身。键名不能从 strSource 统一推导（找圆 diameterMin/Max、卡尺裸 min/max、圆度单边），
+    # 所以按算子的 ParamSpec 表解析、只认 Judge 档——见 TestJudgeMath.cpp
+    节点设置/JudgeMath.h
+    节点设置/JudgeMath.cpp
+    节点设置/JudgePage.h
+    节点设置/JudgePage.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
