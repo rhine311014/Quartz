@@ -376,6 +376,7 @@ QByteArray RunRecordMsg::toPayload() const {
     o.insert(QStringLiteral("totalUs"), static_cast<double>(nTotalUs));
     o.insert(QStringLiteral("doneTsUs"), static_cast<double>(nDoneTsUs));
     o.insert(QStringLiteral("hasFrame"), bHasFrame);
+    o.insert(QStringLiteral("flowVersion"), static_cast<double>(nFlowVersion));
     return dump(o);
 }
 
@@ -401,6 +402,10 @@ bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QS
     // 20260913 ZJH 缺这个键时 m.bHasFrame 保持结构体缺省的 true（takeBool 缺字段不改写）——
     // 老版本发来的报文没有它，而那些绝大多数是正常记录，见 LinkMessage.h 的字段注释
     if (!takeBool(o, "hasFrame", &m.bHasFrame, pErr)) return false;
+    // 20260914 ZJH HC10：可选。缺键时保持 0（= 未知），主机对 0 不判——老版本从机的记录照收
+    d = 0;
+    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;
+    m.nFlowVersion = static_cast<quint32>(d);
     *pOut = m;
     return true;
 }
@@ -419,6 +424,12 @@ QByteArray HeartbeatMsg::toPayload() const {
         for (auto it = mapLastPartNo.constBegin(); it != mapLastPartNo.constEnd(); ++it)
             lp.insert(it.key(), static_cast<double>(it.value()));
         o.insert(QStringLiteral("lastPartNo"), lp);
+    }
+    if (!mapFlowVersion.isEmpty()) {
+        QJsonObject fv;
+        for (auto it = mapFlowVersion.constBegin(); it != mapFlowVersion.constEnd(); ++it)
+            fv.insert(it.key(), static_cast<double>(it.value()));
+        o.insert(QStringLiteral("flowVersions"), fv);
     }
     return dump(o);
 }
@@ -448,6 +459,15 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
         for (auto it = lp.constBegin(); it != lp.constEnd(); ++it) {
             if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }
             m.mapLastPartNo.insert(it.key(), toU64(it.value().toDouble()));
+        }
+    }
+    const QJsonValue vFv = o.value(QStringLiteral("flowVersions"));
+    if (!vFv.isUndefined() && !vFv.isNull()) {
+        if (!vFv.isObject()) { if (pErr) *pErr = QStringLiteral("字段 flowVersions 应为对象"); return false; }
+        const QJsonObject fv = vFv.toObject();
+        for (auto it = fv.constBegin(); it != fv.constEnd(); ++it) {
+            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("flowVersions.%1 应为数字").arg(it.key()); return false; }
+            m.mapFlowVersion.insert(it.key(), static_cast<quint32>(it.value().toDouble()));
         }
     }
     *pOut = m;

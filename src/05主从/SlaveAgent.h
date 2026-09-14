@@ -76,6 +76,11 @@ public:
     void setImageProvider(ImageFn fn) { m_image = std::move(fn); }
     void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }
     void setStatusProvider(StatusFn fn);
+    // 20260914 ZJH HC10：登记这个工位**现在跑的那份方案**的指纹（`flowFingerprint`）。
+    // 之后这一站的每条记录都盖上它、每拍心跳都报它。拥有者在装配时从本机方案算一次；
+    // 主机推方案成功时本类自己从推来的那份重算——**报的永远是实际在跑的，不是被告知的**。
+    // 任意线程；0 表示未知（主机对 0 不判）
+    void setFlowVersion(const QString& strStation, quint32 nFlowVersion);
 
     // 20260914 ZJH 工位线程发布记录时调进来，**任意线程**。
     // **一律先进缓冲，绝不在这里发**——HC6 里这里是「在线就直发」，那在替身上没问题，
@@ -110,7 +115,7 @@ private:
     void handlePartBase(const LinkFrame& f);
     // 20260913 ZJH 把一条记录编成 RunRecordMsg。像素一概不上线（LinkMessage.h 的明文），
     // 但 bHasFrame 照实带——主机要分得清「没检到」与「检出不合格」
-    static QByteArray encodeRecord(const vision::RunRecord& rec);
+    static QByteArray encodeRecord(const vision::RunRecord& rec, quint32 nFlowVersion);
     void bufferLocked(const QByteArray& payload);
 
     Config                             m_cfg;
@@ -122,6 +127,9 @@ private:
     // 20260914 ZJH 每个工位最后一次出结果的件号，随心跳上报供主机比对。
     // 受 m_mutex 保护：onRecord 在工位线程上写，heartbeatPayload 在链路线程上读
     QHash<QString, quint64>            m_mapLastPartNo;
+    // 20260914 ZJH HC10：每个工位现在跑的方案指纹。受 m_mutex 保护：setFlowVersion 在
+    // 装配期或链路线程（推方案）上写，onRecord 在工位线程上读，heartbeatPayload 在链路线程上读
+    QHash<QString, quint32>            m_mapFlowVersion;
     StatusFn                           m_status;
     mutable QMutex                     m_mutex;    // 护缓冲与统计（onRecord 任意线程）
     QList<QByteArray>                  m_lstBuffer;

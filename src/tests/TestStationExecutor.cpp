@@ -363,3 +363,54 @@ TEST_CASE("执行器 ⑨: 同一段主机侧代码驱动本地与远程两者") 
     CHECK(rLocal.bParam);   CHECK(rRemote.bParam);
     CHECK(rLocal.bTrigger); CHECK(rRemote.bTrigger);
 }
+
+// ======================= HC10：方案版本戳 =======================
+
+TEST_CASE("执行器 ⑩: 从机上报的记录带着别的方案指纹时丢弃，未知不算错") {
+    // 20260914 ZJH 架构文档 §8.7。一条用旧方案算出来的记录进了汇总，就是给一个按旧规格检的件
+    // 盖了新规格的章。丢弃的判据要窄：**只有两边都有指纹且不一样**才丢——0 是「未知」，
+    // 老版本从机的记录照收
+    LinkPair link;
+    link.handshake();
+    RemoteExecutor ex(QStringLiteral("工位RA"), *link.pMaster);
+    std::vector<RunRecord> vec;
+    ex.setRecordSink([&vec](const RunRecord& r) { vec.push_back(r); });
+    std::vector<std::pair<quint32, quint32>> vecStale;
+    ex.setStaleRecordSink([&vecStale](quint32 nGot, quint32 nExp) { vecStale.emplace_back(nGot, nExp); });
+
+    RunRecordMsg m;
+    m.strStation = QStringLiteral("工位RA");
+    m.nPartNo = 1; m.bOk = true;
+    LinkFrame f;
+    f.type = LinkMsgType::RunRecord;
+
+    // ① 没设期望 ⇒ 什么都不比，带任何指纹都收
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 1);
+
+    // ② 设了期望：一样的收，不一样的丢；丢了要计数、要回调、**但仍返回 true**（它确实是这个工位的帧）
+    ex.setExpectedFlowVersion(0x1234);
+    m.nFlowVersion = 0x1234;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 2);
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));                  // 消化掉了（不该让给下一个执行器去猜）
+    CHECK(vec.size() == 2);                 // 但没进 sink
+    CHECK(ex.staleRecords() == 1);
+    REQUIRE(vecStale.size() == 1);
+    CHECK(vecStale[0].first == 0xABCDu);
+    CHECK(vecStale[0].second == 0x1234u);
+
+    // ③ 记录上是 0（老版本从机没这个键）⇒ 未知不算错，照收
+    m.nFlowVersion = 0;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 3);
+    CHECK(ex.staleRecords() == 1);
+
+    // ④ 不是我的工位 ⇒ 一个字都不动，也不算丢
+    m.strStation = QStringLiteral("工位RB");
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK_FALSE(ex.dispatch(f));
+    CHECK(ex.staleRecords() == 1);
+}

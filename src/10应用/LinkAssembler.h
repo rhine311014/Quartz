@@ -84,6 +84,13 @@ public:
     using PartAlignFn = std::function<void(const QString& strStation, bool bAligned, const QString& strWhy)>;
     void setPartAlignFn(PartAlignFn fn) { m_partAlignFn = std::move(fn); }
 
+    // 20260914 ZJH HC10：**两台机方案不一致**。bMatched=false 是出事（从机跑的不是主机以为的
+    // 那份方案，那一站的记录从此被丢弃、汇总按缺席判），true 是从机换回同一份之后恢复。
+    // 与件号错位不同，这条**不需要人工复位**：恢复的依据是从机报上来的指纹本身变了，
+    // 没有任何故障被抹平。任意线程（收心跳/收记录的那条链路线程）
+    using FlowMatchFn = std::function<void(const QString& strStation, bool bMatched, const QString& strWhy)>;
+    void setFlowMatchFn(FlowMatchFn fn) { m_flowMatchFn = std::move(fn); }
+
     // 20260914 ZJH 主机侧：全线判定出来时回调。**在汇总线程上被调**（谁 tick 谁的线程），
     // 界面那边必须像 SignalBridge 那样转投主线程，不能直接动部件。
     // 不接也没关系：本类内部**总会**把判定记一条日志（见 .cpp 的 logVerdict）——
@@ -125,6 +132,16 @@ public:
     // 但这个标志与告警日志会让人知道那一段的数据是可疑的
     bool partAligned(const QString& strStation) const;
 
+    // ======================= HC10：方案版本戳 =======================
+    struct FlowMatchStats {
+        quint64 nMismatchAlarms = 0;   // 报过几次「方案不一致」
+        quint64 nMismatched     = 0;   // 当前有几个远程工位跑着别的方案
+        quint64 nStaleRecords   = 0;   // 因指纹对不上被丢掉的记录条数（累计）
+    };
+    FlowMatchStats flowStats() const;
+    // 20260914 ZJH 这个远程工位跑的是不是主机以为的那份方案。不是远程工位 ⇒ 恒真
+    bool flowMatched(const QString& strStation) const;
+
 private:
     void clearAll();
     bool buildMaster(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
@@ -164,6 +181,16 @@ private:
     // ---- HC9：硬触发件号对齐 ----
     void onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb);
     void sendPartBase(const QString& strStation, quint64 nNextPartNo);
+    // ---- HC10：方案版本戳 ----
+    // 20260914 ZJH 从机报来（心跳或记录上）某工位的方案指纹，与主机自己那份比，
+    // 只在**变化**时记日志与推送——一个工位只报一次，直到它变回来
+    void noteFlowVersion(const QString& strStation, const QString& strLink, quint32 nGot);
+    // 20260914 ZJH 主机侧：工位 → 主机方案里这一站的指纹。装配期写、之后只读，不用锁
+    QHash<QString, quint32>                             m_mapFlowExpected;
+    // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护
+    QHash<QString, bool>                                m_mapFlowMatched;
+    FlowMatchStats                                      m_flowStats;
+    FlowMatchFn                                         m_flowMatchFn;
     // 20260914 ZJH 从机侧：相机名 → 发号器。按**相机**分而不是按工位——一次触发一件，
     // 一台相机喂几个工位时那几个工位拿同一个号
     QHash<QString, std::shared_ptr<link::PartSequencer>> m_mapSequencers;

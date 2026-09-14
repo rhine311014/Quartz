@@ -263,3 +263,74 @@ TEST_CASE("链路配置 ⑪: 只许主机用的算子，推方案时要拦并点
     CHECK_FALSE(flowAllowedOnSlave(QStringLiteral("工位甲"), QByteArrayLiteral("{不是 JSON"), &strErr));
     CHECK(strErr.contains(QStringLiteral("工位甲")));
 }
+
+// 20260914 ZJH HC11 追加：流程指纹（架构文档 §8.7「方案版本戳保证重连后不用旧方案」）。
+
+TEST_CASE("链路配置 ⑫: 流程指纹——同一个流程怎么排版都一样，改了行为就变") {
+    // 20260914 ZJH 指纹的用途是「两台机各自算、拿来比」，所以**假不一致**和**漏掉真改动**
+    // 一样有害：假不一致多了，现场就开始绕过这道闸
+    const QByteArray a = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+
+    // ① 空白与键序不算改动
+    const QByteArray sameDifferentLayout = QByteArrayLiteral(
+        R"({"edges":[{"to":"乙","from":"甲"}],"nodes":[{"params":{"delayMs":3},"type":"Template","name":"甲"},{"type":"Caliper","name":"乙","params":{"阈值":12.5}}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(sameDifferentLayout));
+
+    // ② 节点**书写顺序**不算改动——`Flow::topoOrder` 注释明写「顺序与节点在 JSON 里的
+    //    书写顺序无关，稳定可复现」，所以排序能消掉一类假不一致
+    const QByteArray sameNodesSwapped = QByteArrayLiteral(R"({
+        "nodes":[{"name":"乙","type":"Caliper","params":{"阈值":12.5}},
+                 {"name":"甲","type":"Template","params":{"delayMs":3}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(sameNodesSwapped));
+
+    // ③ **画布坐标不算改动**：挪一下节点位置是纯装饰，算进去的话两台机只要有人拖过一次
+    //    节点就报「方案不一致」
+    const QByteArray samePosMoved = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3},"pos":{"x":10,"y":20}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5},"pos":{"x":999,"y":888}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(samePosMoved));
+
+    // ④ 改参数值 ⇒ 变
+    const QByteArray diffParam = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":4}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(diffParam));
+
+    // ⑤ 改算子类型 / 改节点名 / 加减节点 ⇒ 变
+    const QByteArray diffType = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Blob","params":{"delayMs":3}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(diffType));
+    const QByteArray oneNodeLess = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3}}],"edges":[]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(oneNodeLess));
+
+    // ⑥ **改连线 ⇒ 变**，而且边的**顺序**也算——`Flow::predecessors` 返回的前驱是
+    //    「按 edges 里出现的顺序」，边序有语义，排序会把真的改动藏起来
+    const QByteArray threeNodes = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{}},
+                 {"name":"乙","type":"Template","params":{}},
+                 {"name":"丙","type":"Caliper","params":{}}],
+        "edges":[{"from":"甲","to":"丙"},{"from":"乙","to":"丙"}]})");
+    const QByteArray edgesSwapped = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{}},
+                 {"name":"乙","type":"Template","params":{}},
+                 {"name":"丙","type":"Caliper","params":{}}],
+        "edges":[{"from":"乙","to":"丙"},{"from":"甲","to":"丙"}]})");
+    CHECK(flowFingerprint(threeNodes) != flowFingerprint(edgesSwapped));
+
+    // ⑦ 算不出来返回 0（= 未知）。比对方看到 0 一律不判不一致——
+    //    拿一个算错的指纹去报警，比不报警更糟
+    CHECK(flowFingerprint(QByteArrayLiteral("{不是 JSON")) == 0u);
+    CHECK(flowFingerprint(QByteArray()) == 0u);
+    CHECK(flowFingerprint(QByteArrayLiteral("[1,2,3]")) == 0u);   // 顶层不是对象
+    // 空流程算得出来，而且不是 0——「空流程」与「算不出」必须分得开
+    CHECK(flowFingerprint(QByteArrayLiteral(R"({"nodes":[],"edges":[]})")) != 0u);
+}

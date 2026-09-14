@@ -146,6 +146,12 @@ struct RunRecordMsg {
     // 缺省为真、缺字段时保持真：老版本发来的报文里没有这个键，而它们绝大多数是正常记录；
     // 判不判合格本来就由 bOk 说了算，这个键只影响主机怎么**解释**一条 NG
     bool    bHasFrame = true;
+    // 20260914 ZJH HC10：这条记录是**用哪一份方案**算出来的（`flowFingerprint`）。主机拿它与
+    // 自己那份比，对不上的记录**丢弃并告警**——架构文档 §8.7「方案版本戳保证重连后不用旧方案」。
+    // 为什么记录上也要带、不只靠心跳：心跳最快 500 ms 一拍，10 fps 的线上那是五条记录；
+    // 换型之后头几条旧方案的结果要是进了汇总，就是给一批按旧规格检的件盖了新规格的章。
+    // 0 = 未知（老版本从机没这个键），主机对 0 一律不判
+    quint32 nFlowVersion = 0;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr);
 };
@@ -167,6 +173,11 @@ struct HeartbeatMsg {
     // 而错开之后每条记录看着都正常，汇总照样「凑齐」，只是凑的是别的件的数据。
     // 那是这一整套里最安静也最贵的一种错，只有比对才看得出来
     QHash<QString, quint64> mapLastPartNo;
+    // 20260914 ZJH HC10：每个工位**现在跑的那份方案**的指纹。与 nFlowVersion（整机一个、
+    // 纯透传）不同，这个按工位分——一台从机跑三个工位时三份方案各自有各自的指纹。
+    // 主机拿它与自己方案里同名工位的指纹比，于是**不需要任何人先推一次方案**就能发现
+    // 「两台机的方案文件本来就不一样」——那是现场最常见的形状：主机上改了，忘了同步到从机
+    QHash<QString, quint32> mapFlowVersion;
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
 };

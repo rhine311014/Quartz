@@ -5,6 +5,7 @@
 #include "HalconEngine.h"
 #include "LogThrottle.h"
 #include "Logger.h"
+#include <QJsonDocument>
 #include <QThread>
 #include <QTimer>
 
@@ -88,7 +89,14 @@ void LinkAssembler::clearAll() {
     m_mapSequencers.clear();
     m_mapStationCameras.clear();
     m_nCurrentPartNo.store(0);
-    { QMutexLocker locker(&m_alignMutex); m_mapPartAligned.clear(); m_alignStats = PartAlignStats{}; }
+    {
+        QMutexLocker locker(&m_alignMutex);
+        m_mapPartAligned.clear();
+        m_alignStats = PartAlignStats{};
+        m_mapFlowMatched.clear();
+        m_flowStats = FlowMatchStats{};
+    }
+    m_mapFlowExpected.clear();
     m_pAgent.reset();
     m_mapLocals.clear();
     m_mapExecutors.clear();
@@ -177,6 +185,21 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
             return false;
         }
         auto pExec = std::make_unique<link::RemoteExecutor>(def.strName, *pSlot->pWorker);
+        // 20260914 ZJH HC10：主机从**自己那份**方案算这一站的指纹。从机那头从它自己那份算，
+        // 心跳与记录上报上来，这里比——两边都不需要谁先推一次方案。
+        // 记录上对不上就地丢弃（RemoteExecutor 里），丢了一条就走 noteFlowVersion 报一次
+        {
+            const quint32 nFp = link::flowFingerprint(QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact));
+            m_mapFlowExpected.insert(def.strName, nFp);
+            m_mapFlowMatched.insert(def.strName, true);
+            pExec->setExpectedFlowVersion(nFp);
+            const QString strStation = def.strName;
+            const QString strLink = pSlot->strName;
+            pExec->setStaleRecordSink([this, strStation, strLink](quint32 nGot, quint32 /*nExpected*/) {
+                { QMutexLocker locker(&m_alignMutex); ++m_flowStats.nStaleRecords; }
+                noteFlowVersion(strStation, strLink, nGot);
+            });
+        }
         pSlot->vecRemotes.push_back(pExec.get());
         m_mapExecutors.insert(def.strName, pExec.get());
         m_vecExecutors.push_back(std::move(pExec));
@@ -275,6 +298,13 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     m_pAgent = std::make_unique<link::SlaveAgent>(agCfg, *pSlot->pWorker);
     for (auto it = m_mapExecutors.constBegin(); it != m_mapExecutors.constEnd(); ++it)
         m_pAgent->addStation(it.key(), it.value());
+    // 20260914 ZJH HC10：登记每个本机工位**现在跑的这份**方案的指纹。之后每条记录盖上它、
+    // 每拍心跳报它；主机推方案成功时代理自己会从推来的那份重算
+    for (const vision::StationDef& def : solution.stations) {
+        if (!link::isLocalExecutor(def.strExecutor)) continue;
+        m_pAgent->setFlowVersion(def.strName,
+                                 link::flowFingerprint(QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact)));
+    }
 
     // 20260914 ZJH HC9：每台本机相机一个发号器，并把「盖章」接到装配器的相机扇出上。
     // 没对齐过时发号器返回 0（= 未知），与 HC9 之前完全一样——**主机没发过对齐的从机，
@@ -371,7 +401,51 @@ void LinkAssembler::realignParts() {
     for (const QString& strStation : lstStations) sendPartBase(strStation, nNext);
 }
 
+void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& strLink, quint32 nGot) {
+    // 20260914 ZJH HC10：两边各自从自己那份流程算指纹，这里比。任一边是 0（算不出、
+    // 或老版本从机没报）一律不判——拿一个未知的指纹去报警，比不报警更糟
+    const quint32 nExpected = m_mapFlowExpected.value(strStation, 0);
+    if (nExpected == 0 || nGot == 0) return;
+    const bool bMatched = nGot == nExpected;
+    {
+        QMutexLocker locker(&m_alignMutex);
+        const auto it = m_mapFlowMatched.find(strStation);
+        if (it == m_mapFlowMatched.end()) return;      // 不是远程工位，不归这里管
+        if (it.value() == bMatched) return;            // 没变化：一个工位只报一次，不刷屏
+        it.value() = bMatched;
+        if (bMatched) {
+            if (m_flowStats.nMismatched > 0) --m_flowStats.nMismatched;
+        } else {
+            ++m_flowStats.nMismatchAlarms;
+            ++m_flowStats.nMismatched;
+        }
+    }
+    // 20260914 ZJH 指纹按 8 位十六进制给：两边对照方案文件时要能报得出「我这份是 xxxxxxxx」
+    const QString strGot = QStringLiteral("%1").arg(nGot, 8, 16, QLatin1Char('0'));
+    const QString strExp = QStringLiteral("%1").arg(nExpected, 8, 16, QLatin1Char('0'));
+    QString strWhy;
+    if (bMatched) {
+        strWhy = QStringLiteral("从机的方案指纹 %1 与主机一致，恢复").arg(strGot);
+        QZ_LOGI("LinkAssembler", QStringLiteral("工位 %1（链路 %2）方案已一致：%3").arg(strStation, strLink, strWhy));
+    } else {
+        strWhy = QStringLiteral("从机跑的方案指纹是 %1，主机方案里这一站是 %2——两台机的方案不是同一份")
+                     .arg(strGot, strExp);
+        // 20260914 ZJH 用 Error：这一站的记录从此被丢弃、汇总按缺席判，整线会一路 NG——
+        // 现场第一反应是怀疑产品，这条日志必须刺眼到让人先看它
+        QZ_LOGE("LinkAssembler", QStringLiteral("工位 %1（链路 %2）方案不一致：%3。"
+                                                "**该工位的记录从此丢弃，直到从机换回同一份方案**")
+                                     .arg(strStation, strLink, strWhy));
+    }
+    // 出了锁再推：回调会一路跑到界面那条桥上，持锁推的话界面回头问一次 flowStats() 就是自锁
+    if (m_flowMatchFn) m_flowMatchFn(strStation, bMatched, strWhy);
+}
+
 void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb) {
+    // 20260914 ZJH HC10：方案指纹比对**先于**件号比对，而且不依赖件号源——
+    // 两台机方案不一致这件事与有没有 PLC 无关
+    for (auto it = hb.mapFlowVersion.constBegin(); it != hb.mapFlowVersion.constEnd(); ++it)
+        noteFlowVersion(it.key(), strLink, it.value());
+
     // 20260914 ZJH 跑在那条链路的线程上。没有件号源时不比对——没有主机件号就没有基准，
     // 拿 0 去比会把每一拍都判成偏差
     if (!m_pPartSource) return;
@@ -433,6 +507,16 @@ LinkAssembler::PartAlignStats LinkAssembler::alignStats() const {
 bool LinkAssembler::partAligned(const QString& strStation) const {
     QMutexLocker locker(&m_alignMutex);
     return m_mapPartAligned.value(strStation, true);   // 不在盯的名单里 ⇒ 无所谓准不准
+}
+
+LinkAssembler::FlowMatchStats LinkAssembler::flowStats() const {
+    QMutexLocker locker(&m_alignMutex);
+    return m_flowStats;
+}
+
+bool LinkAssembler::flowMatched(const QString& strStation) const {
+    QMutexLocker locker(&m_alignMutex);
+    return m_mapFlowMatched.value(strStation, true);   // 不是远程工位 ⇒ 恒真
 }
 
 link::PlcPartSource::Stats LinkAssembler::partStats() const {

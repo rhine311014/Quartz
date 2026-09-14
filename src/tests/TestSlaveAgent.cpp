@@ -17,6 +17,7 @@
 //   ⑩ 时间同步把 t1 原样回带（主机靠它对上号），t2/t3 分开取。
 #include <doctest/doctest.h>
 #include "FakeLinkTransport.h"
+#include "LinkConfig.h"   // 20260914 ZJH HC10：flowFingerprint
 #include "SlaveAgent.h"
 #include <QVariant>
 #include <vector>
@@ -438,4 +439,67 @@ TEST_CASE("从机 ⑩: 时间同步把 t1 原样回带，t2/t3 分开取") {
         bFound = true;
     }
     CHECK(bFound);
+}
+
+// ======================= HC10：方案版本戳 =======================
+
+TEST_CASE("从机 ⑪: 记录盖上本站的方案指纹、心跳按工位上报，推方案成功后从推来的那份重算") {
+    // 20260914 ZJH 架构文档 §8.7。从机报的必须是**实际在跑的**那份的指纹：装配时从本机方案算，
+    // 主机推方案成功后从推来的那份重算——不拿主机在消息里写的版本号当真
+    Rig rig;
+    rig.handshake();
+    FakeExecutor exA(QStringLiteral("工位S11"));
+    rig.pAgent->addStation(exA.strName, &exA);
+
+    // ① 没登记过 ⇒ 记录上是 0（未知），心跳不带这一站
+    rig.pAgent->onRecord(makeRecord(exA.strName, 1, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    REQUIRE(rig.records().size() == 1);
+    CHECK(rig.records()[0].nFlowVersion == 0u);
+    {
+        HeartbeatMsg hb; QString e;
+        REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &e));
+        CHECK_FALSE(hb.mapFlowVersion.contains(exA.strName));
+    }
+
+    // ② 登记之后：每条记录盖上它，心跳按工位报它
+    rig.pAgent->setFlowVersion(exA.strName, 0x5EED);
+    rig.pAgent->onRecord(makeRecord(exA.strName, 2, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    REQUIRE(rig.records().size() == 2);
+    CHECK(rig.records()[1].nFlowVersion == 0x5EEDu);
+    {
+        HeartbeatMsg hb; QString e;
+        REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &e));
+        CHECK(hb.mapFlowVersion.value(exA.strName) == 0x5EEDu);
+    }
+
+    // ③ 主机推了一份新方案且工位收下了 ⇒ 指纹从**推来的那份**重算，而不是消息里写的版本号
+    PushFlowMsg pf;
+    pf.strStation = exA.strName;
+    pf.flowJson = QByteArrayLiteral(R"({"nodes":[{"name":"甲","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    pf.nFlowVersion = 99;   // 主机随便写的一个数，从机不该拿它当真
+    rig.masterSend(LinkMsgType::PushFlow, pf.toPayload());
+    REQUIRE(exA.nPush == 1);
+    const quint32 nExpect = flowFingerprint(pf.flowJson);
+    CHECK(nExpect != 99u);
+    CHECK(nExpect != 0u);
+    rig.pAgent->onRecord(makeRecord(exA.strName, 3, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    REQUIRE(rig.records().size() == 3);
+    CHECK(rig.records()[2].nFlowVersion == nExpect);
+
+    // ④ 工位**拒收**那份方案 ⇒ 指纹不变：报的永远是实际在跑的
+    exA.bFailNext = true;
+    pf.flowJson = QByteArrayLiteral(R"({"nodes":[],"edges":[]})");
+    rig.masterSend(LinkMsgType::PushFlow, pf.toPayload());
+    exA.bFailNext = false;
+    rig.pAgent->onRecord(makeRecord(exA.strName, 4, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    REQUIRE(rig.records().size() == 4);
+    CHECK(rig.records()[3].nFlowVersion == nExpect);
 }

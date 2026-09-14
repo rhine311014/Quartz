@@ -60,6 +60,15 @@ bool RemoteExecutor::dispatch(const LinkFrame& frame) {
     }
     if (m.strStation != m_strStation) return false;   // 不是我的，原样让给下一个
 
+    // 20260914 ZJH HC10：是我的，但是用**另一份方案**算出来的——丢弃。返回 true：这一帧
+    // 已经被消化（它确实是这个工位的），不该再让给下一个执行器去猜。
+    // 两边任一是 0 都不比：0 = 未知，拿未知去判错比不判更糟
+    if (m_nExpectedFlow != 0 && m.nFlowVersion != 0 && m.nFlowVersion != m_nExpectedFlow) {
+        m_nStale.fetch_add(1);
+        if (m_stale) m_stale(m.nFlowVersion, m_nExpectedFlow);
+        return true;
+    }
+
     vision::RunRecord rec;
     rec.strStation = m.strStation;
     rec.nRunSeq = m.nRunSeq;

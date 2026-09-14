@@ -1,4 +1,6 @@
 #include "LinkConfig.h"
+#include "LinkFrame.h"   // 20260914 ZJH HC10：crc32Of，流程指纹复用帧格式那一份实现
+#include <QMap>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -224,6 +226,50 @@ bool isMasterOnlyTool(const QString& strToolType) {
     static const QStringList s_lst = {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
                                       QStringLiteral("SendResult")};
     return s_lst.contains(strToolType);
+}
+
+quint32 flowFingerprint(const QByteArray& flowJson) {
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return 0;   // 0 = 算不出/未知
+    const QJsonObject o = doc.object();
+
+    // 20260914 ZJH 节点按名字排序（理由见头文件）。用 QMap 顺手排——名字在方案里唯一
+    // （`Solution::fromJson` 拦重名），所以不会吃掉节点
+    QMap<QString, QJsonObject> mapNodes;
+    for (const QJsonValue& v : o.value(QStringLiteral("nodes")).toArray()) {
+        const QJsonObject n = v.toObject();
+        QJsonObject keep;
+        keep.insert(QStringLiteral("name"), n.value(QStringLiteral("name")));
+        keep.insert(QStringLiteral("type"), n.value(QStringLiteral("type")));
+        // 20260914 ZJH 只留 name/type/params。**pos 不进**（画布坐标是纯装饰），
+        // extra 也不进（它装的是本版本不认识的键，两端版本不同时必然不一样，
+        // 而那件事该由参数指纹去管，不该让流程指纹也跟着响）
+        keep.insert(QStringLiteral("params"), n.value(QStringLiteral("params")));
+        mapNodes.insert(n.value(QStringLiteral("name")).toString(), keep);
+    }
+    QJsonArray arrNodes;
+    for (auto it = mapNodes.constBegin(); it != mapNodes.constEnd(); ++it) arrNodes.push_back(it.value());
+
+    // 20260914 ZJH 边**保持原序**：前驱顺序是有语义的，排序会把真的改动藏起来
+    QJsonArray arrEdges;
+    for (const QJsonValue& v : o.value(QStringLiteral("edges")).toArray()) {
+        const QJsonObject e = v.toObject();
+        QJsonObject keep;
+        keep.insert(QStringLiteral("from"), e.value(QStringLiteral("from")));
+        keep.insert(QStringLiteral("to"), e.value(QStringLiteral("to")));
+        arrEdges.push_back(keep);
+    }
+
+    QJsonObject canonical;
+    canonical.insert(QStringLiteral("nodes"), arrNodes);
+    canonical.insert(QStringLiteral("edges"), arrEdges);
+    // 20260914 ZJH QJsonObject 的键本身有序，Compact 又不含空白，所以同一个流程
+    // 无论原文怎么排版、键怎么排，到这里都是同一串字节。CRC-32 复用帧格式那一份实现
+    const quint32 n = crc32Of(QJsonDocument(canonical).toJson(QJsonDocument::Compact));
+    // 20260914 ZJH 0 留给「算不出」。CRC 恰好算成 0 的概率是 2^-32，把它挪到 1 上与
+    // 「恰好撞上 1」是同一个量级的事，但**保住了 0 = 未知这条不变量**——比对方靠它决定要不要判
+    return n == 0 ? 1u : n;
 }
 
 bool flowAllowedOnSlave(const QString& strStation, const QByteArray& flowJson, QString* pErr) {

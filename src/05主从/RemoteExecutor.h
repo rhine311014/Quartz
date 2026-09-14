@@ -9,6 +9,7 @@
 // `dispatch(frame)` 由拥有者逐个问过去，而不是各自去抢会话那个唯一的 frameSink。
 #include "IStationExecutor.h"
 #include "LinkSession.h"
+#include <atomic>
 
 namespace quartz::link {
 
@@ -35,10 +36,24 @@ public:
     bool    trigger(quint64 nPartNo, qint64 nMasterTsUs, QString* pErr) override;
     void    setRecordSink(vision::RecordPublisher fn) override { m_sink = std::move(fn); }
 
+    // 20260914 ZJH HC10：主机那份方案里这个工位的指纹（`flowFingerprint`）。设了之后，
+    // 上报的记录若带着**另一个**指纹就地丢弃、不进 sink——那条记录是用别的方案算出来的，
+    // 进了汇总就是给一批按旧规格检的件盖了新规格的章。
+    // 0 = 不比。记录上的指纹是 0（老版本从机）时也不比——「未知」不等于「错」
+    void    setExpectedFlowVersion(quint32 nFlowVersion) { m_nExpectedFlow = nFlowVersion; }
+    // 20260914 ZJH 丢了一条时回调（跑在链路线程上）。拥有者拿它去报警与推界面；
+    // 本类自己**不**记日志——每条记录都记会刷屏，「一个工位只报一次」那层判断归拥有者
+    using StaleRecordFn = std::function<void(quint32 nGot, quint32 nExpected)>;
+    void    setStaleRecordSink(StaleRecordFn fn) { m_stale = std::move(fn); }
+    quint64 staleRecords() const { return m_nStale.load(); }   // 丢掉的累计条数，任意线程可读
+
 private:
     QString                  m_strStation;
     ILinkSender*             m_pSender;
     vision::RecordPublisher  m_sink;
+    quint32                  m_nExpectedFlow = 0;
+    StaleRecordFn            m_stale;
+    std::atomic<quint64>     m_nStale{0};
 };
 
 }
