@@ -602,7 +602,14 @@ void FlowCanvas::restoreIdleDragMode() {
 void FlowCanvas::keyPressEvent(QKeyEvent* pEvent) {
     // 20260907 ZJH 修复轮 1（M6）：只在没有任何修饰键时认这几个裸键。Ctrl+F（将来的查找）、Shift+Delete、
     // Alt+Space（系统窗口菜单）都不该被画布当成适配/删除/平移吃掉——它们该原样交回基类往上冒泡
-    if (pEvent->modifiers() == Qt::NoModifier) {
+    // 20260914 ZJH M0-T5：先把 KeypadModifier 抠掉再比。它**不是**一个真正的修饰键——用户没按住任何东西，
+    // 它只是 Qt 用来标记"这一下敲的是小键盘上那颗"的位置标志。原文直接 `== Qt::NoModifier` 的后果是：
+    // 小键盘的 Del（NumLock 关闭时那颗）送上来的是 Key_Delete + KeypadModifier，等式不成立，整段被跳过，
+    // 删除节点这个键在小键盘上**完全不响应**。现场用带小键盘的工业键盘、甚至纯数字薄膜键盘的不在少数，
+    // 而"按了没反应"这种毛病用户一般不会报修，只会以为软件就这样。抠掉它之后 Ctrl+F/Shift+Delete 那条
+    // 原始约束一个字都没放松——真修饰键仍然会让等式不成立
+    const Qt::KeyboardModifiers mods = pEvent->modifiers() & ~Qt::KeypadModifier;
+    if (mods == Qt::NoModifier) {
         if (pEvent->key() == Qt::Key_Delete) {
             deleteSelection();
             pEvent->accept();

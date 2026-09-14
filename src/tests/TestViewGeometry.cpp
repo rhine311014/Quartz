@@ -6,6 +6,7 @@
 #include <QTemporaryDir>   // 20260907 ZJH 同上
 #include <QVariantMap>
 #include <cmath>
+#include <limits>   // 20260914 ZJH M0-T5：overlayDrawable 用例要 numeric_limits<double>::infinity()
 using namespace quartz::ui;
 using namespace quartz::abi;
 
@@ -161,4 +162,97 @@ TEST_CASE("ViewGeometry: resizeRect 保缩放与中心、按新宽高比重算�
     // 旧尺寸非法（首次 resize、oldSize 为 -1）：原样返回，交给调用方走 fit
     const ViewRect same = resizeRect(z, -1, -1, 200, 200);
     CHECK(same.dRow1 == z.dRow1); CHECK(same.dCol2 == z.dCol2);
+}
+
+// 20260914 ZJH M0-T5（叠加防护）：图元坐标里混进 NaN/Inf 时，两个视图都必须在画之前把它挡掉。
+//
+// 为什么值得单独设一道闸：算子把「量不出来」写成 NaN 是本项目既定约定（abi::CheckItem::dValue 的缺值就是
+// NaN，CheckItemRows 里专门有一支处理它）。同一个拟合失败的算子顺手把 NaN 写进叠加坐标是完全够得着的事。
+// 而 HalconView 那一侧的后果**不是「这个图元没画出来」**：DispCircle/DispPolygon 收到 NaN 会抛 HALCON 异常，
+// 异常从 drawOverlays 一路抛到 redraw() 的 try 里，紧跟在后面的 FlushBuffer() 被整段跳过——屏幕就冻在
+// **上一张好图**上。操作员盯着一张早已过期的画面以为还在实时刷新，比这一帧少画一个圆危险得多。
+// 这条推演不是凭空编的：DisplayPack.cpp:60-68 为同一个机理写过一模一样的分析（那次是未初始化的 HImage）。
+// 另外 static_cast<Hlong>(NaN) 与 std::llround(NaN) 在 C++ 里都是未定义行为，Text 那一支直接踩这个。
+TEST_CASE("overlayDrawable: 非有限坐标的图元一律不画，有限的照画不误") {
+    auto pt = [](double dX, double dY) { return QPointF(dX, dY); };
+    const double dNan = std::nan("");
+    const double dInf = std::numeric_limits<double>::infinity();
+
+    SUBCASE("Polyline / Rect：任何一个顶点不是有限数，整条就不画") {
+        OverlayItem good;
+        good.kind = OverlayKind::Polyline;
+        good.pts = {pt(10, 20), pt(30, 40)};
+        CHECK(overlayDrawable(good));
+
+        OverlayItem bad = good;
+        bad.pts[1].setY(dNan);            // 只坏了第二个点的行坐标
+        CHECK_FALSE(overlayDrawable(bad));
+
+        OverlayItem badInf = good;
+        badInf.pts[0].setX(dInf);
+        CHECK_FALSE(overlayDrawable(badInf));
+
+        // Rect 走同一条判据（它也是拿 pts 当顶点画闭合多边形的）
+        OverlayItem rect;
+        rect.kind = OverlayKind::Rect;
+        rect.pts = {pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)};
+        CHECK(overlayDrawable(rect));
+        rect.pts[2].setX(-dInf);
+        CHECK_FALSE(overlayDrawable(rect));
+    }
+
+    SUBCASE("Polyline / Rect：dRow/dCol/dRadius 是垃圾也不影响——它们根本不参与这两种图元") {
+        // 20260914 ZJH 这一条守的是「别把闸门开得比需要的宽」。OverlayItem 是几种图元共用的一个大结构，
+        // 未用到的字段留着默认值或残值很正常；若图省事一律「所有 double 字段都必须有限」，就会把画得出来的
+        // 好图元一起挡掉——那是把一个显示缺陷换成另一个显示缺陷
+        OverlayItem item;
+        item.kind = OverlayKind::Polyline;
+        item.pts = {pt(1, 2), pt(3, 4)};
+        item.dRow = dNan; item.dCol = dNan; item.dRadius = dNan;
+        CHECK(overlayDrawable(item));
+    }
+
+    SUBCASE("Circle：圆心与半径都要有限，半径还必须非负") {
+        OverlayItem c;
+        c.kind = OverlayKind::Circle;
+        c.dRow = 100; c.dCol = 200; c.dRadius = 50;
+        CHECK(overlayDrawable(c));
+
+        OverlayItem c1 = c; c1.dRow = dNan;    CHECK_FALSE(overlayDrawable(c1));
+        OverlayItem c2 = c; c2.dCol = dInf;    CHECK_FALSE(overlayDrawable(c2));
+        OverlayItem c3 = c; c3.dRadius = dNan; CHECK_FALSE(overlayDrawable(c3));
+        // 20260914 ZJH 负半径与 NaN 同源（拟合失败算出来的垃圾数），后果也同类：HALCON 的 DispCircle
+        // 对它没有良定义。零半径保留——那是「一个点」，是有意义的退化圆，算子确实会画
+        OverlayItem c4 = c; c4.dRadius = -1.0; CHECK_FALSE(overlayDrawable(c4));
+        OverlayItem c5 = c; c5.dRadius = 0.0;  CHECK(overlayDrawable(c5));
+    }
+
+    SUBCASE("Text：锚点两种来源（pts[0] 或 dRow/dCol）各自检查自己那一份") {
+        // 20260913 ZJH GlImageView 明文兼容两种写法：pts 非空取 pts[0]，pts 空则取 dRow/dCol。
+        // 判据必须跟着分岔，否则「用 dRow/dCol 写锚点」的算子会因为 pts 为空而被误判
+        OverlayItem tPts;
+        tPts.kind = OverlayKind::Text;
+        tPts.strText = QStringLiteral("直径 12.5");
+        tPts.pts = {pt(10, 20)};
+        tPts.dRow = dNan; tPts.dCol = dNan;        // 用不到的那一份是垃圾，不该影响判断
+        CHECK(overlayDrawable(tPts));
+        tPts.pts[0].setX(dNan);
+        CHECK_FALSE(overlayDrawable(tPts));
+
+        OverlayItem tField;
+        tField.kind = OverlayKind::Text;
+        tField.strText = QStringLiteral("直径 12.5");
+        tField.dRow = 10; tField.dCol = 20;        // pts 为空，锚点走字段
+        CHECK(overlayDrawable(tField));
+        tField.dRow = dInf;
+        CHECK_FALSE(overlayDrawable(tField));
+    }
+
+    SUBCASE("空点集不算「不可画」——那是另一条早退，由各视图自己按图元种类处理") {
+        // 20260914 ZJH 本函数只回答「这些数能不能安全地交给绘图 API」，不回答「这个图元有没有意义」。
+        // 点数够不够（折线要 2 个、矩形要 4 个）各视图早就各自判过了，重复判一遍只会让两处口径有机会分叉
+        OverlayItem empty;
+        empty.kind = OverlayKind::Polyline;
+        CHECK(overlayDrawable(empty));
+    }
 }

@@ -54,4 +54,26 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
     return rows;   // 20260906 ZJH 过滤后剩几条就是几条，序号已在循环里连续重排
 }
 
+QVector<CheckItemRow> nodeErrorRows(const QVector<NodeError>& vecErrors, const QString& strNodeFilter, int nFirstIndex) {
+    QVector<CheckItemRow> rows;
+    int nIndex = nFirstIndex;
+    for (const NodeError& err : vecErrors) {
+        // 20260914 ZJH 原因为空 = 这个节点这一轮没出事，不占行（正常跑完的节点摆一行会把表撑满）
+        if (err.strError.isEmpty()) continue;
+        // 20260914 ZJH 过滤口径与 checkItemRows 一致：空串 = 全部，否则只留这个节点
+        if (!strNodeFilter.isEmpty() && err.strNode != strNodeFilter) continue;
+        CheckItemRow row;
+        row.strIndex = QString::number(nIndex++);
+        // 20260914 ZJH 节点名与原因合并进第 1 列：那是表里唯一 Stretch 的一列，放不下会自己省略号收尾。
+        // 摆进 ResizeToContents 的列会把列宽撑到上千像素，把「判定」挤出可视区（横向滚动条是永久关的）
+        row.strName = err.strNode + QStringLiteral("：") + err.strError;
+        row.strValue = QStringLiteral("—");             // 没量出来，实测列无值可填
+        row.strRange = QStringLiteral("—");             // 失败没有"合格范围"可言，与缺值行同样的破折号
+        row.strVerdict = QStringLiteral("失败");         // 与 NG 分开：NG 是量出来超差，失败是根本没量出来
+        row.state = CheckRowState::Ng;                  // 底色走 NG 那一档，现场一眼看到是红的
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 }

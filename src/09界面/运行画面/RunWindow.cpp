@@ -35,6 +35,20 @@ VerdictBlock::Verdict tileVerdict(const RecordView& v) {
     return v.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng;
 }
 
+// 20260914 ZJH M0-T2（缺口存档 U-07）：显示包里的节点简报 → 检查项表要的「失败节点 + 原因」表。
+// 只挑 strError 非空的节点：一轮里绝大多数节点是正常跑完的，把它们也摆进去会把表撑满而毫无信息量。
+// 不在 nodeErrorRows() 里做这一步过滤是因为那是纯格式化层，它不该认识 vision::NodeBrief（内核的显示包
+// 类型），否则那一层会跟着内核头文件一起变动，也没法单独做单测。pDisplay 允许为空：超时记录没有显示包
+QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
+    QVector<NodeError> vecErrors;
+    if (!pDisplay) return vecErrors;
+    for (const vision::NodeBrief& nb : pDisplay->nodes) {
+        if (nb.strError.isEmpty()) continue;   // 正常跑完的节点不占行
+        vecErrors.push_back({nb.strNode, nb.strError});
+    }
+    return vecErrors;
+}
+
 }   // namespace
 
 RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
@@ -359,7 +373,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     if (strStation != m_pRail->currentStation()) return;   // 20260907 ZJH 非当前选中工位：窄栏与它自己那一格已经刷新，右栏四处此刻没人看，不用跟着动
     // 20260907 ZJH 评审自查：这里比简报多两行 setNodeFilter(QString())——HalconView/CheckItemTable 的按节点
     // 过滤是"记一个节点名、此后每次刷新都按它过滤"的持久状态（HalconView.cpp 的 m_strNodeFilter、
-    // CheckItemTable.cpp 的 m_strNodeFilter），不会被下面的 clear()/setItems(空) 顺带重置。若用户编辑前正好
+    // CheckItemTable.cpp 的 m_strNodeFilter），不会被下面的 clear()/setContent(空,空) 顺带重置。若用户编辑前正好
     // 选中了这个工位刚被删掉的那个节点，两个过滤器会一直卡在一个不存在的节点名上——重新开始出数据后过滤结果
     // 永远是空，界面看起来像"卡住了"，用户还得先点别的节点再点回来才能碰巧复位。onStationSelected 切工位时
     // 就是这么做的（同一文件、同一份两行代码），这里同理需要，不清掉的话是本任务会引入的一个新缺陷
@@ -385,7 +399,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 操作员马上就会看到的事实，也不会让人误以为旧拓扑还在正常出结果——本类原来只有 onToggleRun 停止成功那
     // 一处调用 setIdle()，这是第二处，语义仍然是"这个工位当前没有可信的运行画面"
     m_pVerdict->setIdle();
-    m_pChecks->setItems(QVector<abi::CheckItem>());
+    m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
     m_pFooter->showHint(QStringLiteral("工位 %1 流程已更新").arg(strStation), 4000);
 }
@@ -525,7 +539,8 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     m_pVerdict->setVerdict(latest.bHasFrame ? (latest.bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
                                              : VerdictBlock::Verdict::Ng,
                             nPartNo, latest.nLatencyUs);
-    m_pChecks->setItems(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>());
+    m_pChecks->setContent(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>(),
+                          nodeErrorsOf(latest.pDisplay.get()));
     // 20260907 ZJH U1-c Task 3：单帧模式下被放行的这一条，格子上还没有它——上面第 ② 步的 feedTile 撞在冻结
     // 上被跳过了（格子正是在进入单帧那一刻被 onViewModeToggled 冻住的）。这里补一次穿透冻结的
     // feedTile（解冻 → showRecord → 再冻回去，因为 HalconView::setFrozen 只翻标志位不重画），格子就停在
@@ -625,7 +640,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 下面三处仍要显式清：检查项表给一份空表，判定块回到 None（灰底「--」，不是 Idle——这个工位是否在跑，
         // 本类无从单独得知，"已停止"那句话只应由真正停机时的 onToggleRun 说出口，见该函数），底栏计数清零。
         // 窄栏节点链已由上面的 setNodeNames 播种成全灰，不用再动
-        m_pChecks->setItems(QVector<abi::CheckItem>());
+        m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
         m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);
         m_pFooter->setCounters(0, 0, 0, 0, 0);
     }
@@ -671,7 +686,8 @@ bool RunWindow::replayStationFromCache(const QString& strStation) {
     // 都不会发生，用户会以为"下一帧"这个按钮坏了）。顺带把格子的迷你判定块与件号一起摊到同一条记录上——
     // 它们与格里那张图必须同源，这正是 feedTile 把三件绑在一起的原因
     feedTile(strStation, it.value(), true);
-    m_pChecks->setItems(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>());
+    m_pChecks->setContent(it->pDisplay ? it->pDisplay->items : QVector<abi::CheckItem>(),
+                          nodeErrorsOf(it->pDisplay.get()));
     // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：onFlushed 写缓存前已经过了 nodesKnown 这道闸，
     // 这里按道理应该总是 true。仍然原样再核一次——闸摆在"用缓存的这一刻"而不是只信任"写缓存那一刻检查过"，
     // 往后 m_mapLatest 的写入路径若有变化（或者被别的方法摆了一条进去），这里依旧兜得住，不依赖调用方记得

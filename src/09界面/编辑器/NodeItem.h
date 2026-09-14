@@ -7,6 +7,7 @@
 #include <QFont>
 #include <QGraphicsEllipseItem>
 #include <QGraphicsObject>
+#include <QPainterPath>   // 20260914 ZJH M0-T5：shape() 的返回类型
 #include <QString>
 
 namespace quartz::ui {
@@ -65,6 +66,13 @@ public:
     // 而它只由两个编译期常量决定，与具体哪张卡片无关；驱动程序/测试也能不构造图元就算出这块区域
     static QRectF runButtonRect() { return QRectF(kNodeW - kHeadH, 0.0, kHeadH, kHeadH); }
 
+    // 20260914 ZJH M0-T5：卡片本体那块**圆角**矩形路径。做成 static 的理由与 runButtonRect() 同款——
+    // 绘制（paint 填卡片底、裁标题条）与命中判断（shape）必须是同一块几何，而它只由编译期常量决定，
+    // 与具体哪张卡片无关；顺带这样它就能在没有 QGuiApplication 的测试进程里被直接调用（构造一个真
+    // NodeItem 需要读主题令牌、造 QFont、算 QFontMetricsF，那要求整个测试二进制升级成 QApplication，
+    // 见 TestNodeItemHitZone.cpp 头注里对同一处权衡的记录），行为因而可被回归用例钉住
+    static QPainterPath cardShape();
+
     NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent = nullptr);
 
     int     type() const override { return Type; }
@@ -86,6 +94,12 @@ public:
     PortItem* outputPort() const { return m_pPortOut; }
 
     QRectF boundingRect() const override;
+    // 20260914 ZJH M0-T5：命中区域 = 卡片本体那个**圆角**矩形。不重写的话基类 QGraphicsItem::shape() 返回的是
+    // boundingRect()，而 boundingRect() 为了容下选中外框在四周各多留了 2px——于是卡片外那一圈 2px 的空白、
+    // 连同四个圆角切掉的角落，全都是可点中的。后果不只是"点歪了也能选中"：卡片在画布上密排时，相邻两张卡
+    // 的这圈余量会**互相重叠**，落在重叠区的那一下由 Z 序决定归谁，用户看着自己点的是 A 却选中了 B；橡皮筋
+    // 框选与连线的碰撞检测走的也是 shape()，一并受影响。返回圆角路径让"点得中的"与"看得见的"重新对齐
+    QPainterPath shape() const override;
     void   paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
 
 signals:
@@ -120,9 +134,15 @@ private:
     // 内容真的变了（构造 / 改名 / setBrief 内容变化 / 换主题）时算一次，paint 只管画现成的字符串
     void      rebuildTextCache();
 
+    void      updateToolTip();                  // 20260914 ZJH M0-T2：按节点名 + 失败原因重建 tooltip
+
     QString   m_strName;                        // 节点名（模型里的唯一键，也是标题条显示的文字）
     QString   m_strType;                        // 算子类型名，用来查 ToolCatalog 拿类别色
     QString   m_strLine1;                       // 体内第一行：未跑 / OK / NG / 超时
+    // 20260914 ZJH M0-T2（U-07）：本节点上一次的失败原因，只进 tooltip 不进卡面——
+    // 卡片就那么大，塞一句 HALCON 报文进去会把节点名挤没；鼠标停一下就能看到，是排障时才需要的信息。
+    // 参与 setBrief 的增量守卫比较：只有原因变了也得刷新 tooltip，否则会停在上一轮的报文上
+    QString   m_strError;
     QString   m_strLine2;                       // 体内第二行：耗时「12.3 ms」，未跑时为空
     NodeState m_state = NodeState::Unrun;       // 边框配色档位，随 setBrief/clearBrief 变
     bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）

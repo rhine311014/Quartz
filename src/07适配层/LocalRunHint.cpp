@@ -11,18 +11,16 @@ bool isNodeAbnormal(const vision::NodeBrief& brief) {
     return !(brief.status == abi::ToolStatus::Ok && brief.bOk);
 }
 
-// 20260909 ZJH U1-d Task 3：第一个异常节点的「名字：原因」。原因优先取引擎报告里的 strErr（那是算子自己写的
-// 人话），算子没写就退回状态名；status 是 Ok 只是自判 NG 的（判定节点），说"判定不通过"。找不到异常节点返回空串。
-// 为什么要两份数据对着找——bOk 只在 NodeBrief 里有，strErr 只在 RunReport 里有，两者按节点名对齐
-QString firstAbnormalText(const vision::RunReport& report, const QVector<vision::NodeBrief>& vecNodes) {
+// 20260909 ZJH U1-d Task 3：第一个异常节点的「名字：原因」。原因优先取算子自己写的那句人话，
+// 算子没写就退回状态名；status 是 Ok 只是自判 NG 的（判定节点），说"判定不通过"。找不到异常节点返回空串。
+// 20260914 ZJH M0-T2（U-07）：原文这里要再拿一份 RunReport、按节点名在它的 nodes 里线性找同一个节点取
+// strErr——因为当时 NodeBrief 只有 bOk 没有原因。U-07 之后 buildDisplayPack 已经把 nr.strErr 逐节点抄进
+// NodeBrief::strError，那次联表查询的结果与 brief.strError 恒等，删掉不改变任何一个字符的输出；
+// 换来的是这个函数不再要求调用方手里有 RunReport（产线路径上没有），以及"原因"只剩一个出处
+QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes) {
     for (const vision::NodeBrief& brief : vecNodes) {
         if (!isNodeAbnormal(brief)) continue;                 // 绿的跳过，只找第一张不绿的卡片
-        QString strWhy;
-        for (const vision::NodeReport& node : report.nodes) {   // 按名字在报告里找同一个节点，取它的错误文本
-            if (node.strName != brief.strNode) continue;
-            strWhy = node.strErr;
-            break;
-        }
+        QString strWhy = brief.strError;                      // 算子自己写的人话原因，打包时原样抄进来的
         if (strWhy.isEmpty()) {
             // 20260909 ZJH 算子没留错误文本：Ok 状态说明它跑通了、只是判定不合格；其余状态直接报英文状态名
             // （NotFound/BadInput/ConfigError/Failed/Timeout/Aborted），那几个词日志里到处都是，运维认得
@@ -49,7 +47,7 @@ QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& st
         if (isNodeAbnormal(brief)) ++nAbnormal;
     }
     const QString strMs = QStringLiteral("%1 ms").arg(result.nTotalUs / 1000.0, 0, 'f', 1);   // 与卡片体内第二行同格式
-    const QString strBad = firstAbnormalText(result.report, vecNodes);
+    const QString strBad = firstAbnormalText(vecNodes);
     // 20260909 ZJH 数字先转成字符串，下面一律走 QString::arg 的**多参数**重载：单参数连调（.arg(a).arg(b)）是
     // 逐次替换，若前一个参数的内容里恰好含有 "%2" 这样的串（节点名是用户起的，做得到），后一次 arg 就会替换
     // 进那段内容里去。多参数重载一次性替换全部占位符，没有这个洞

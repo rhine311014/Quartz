@@ -140,6 +140,35 @@ const char* overlayColorName(abi::OverlayColor color) {
     return s_bufInfo.constData();
 }
 
+bool overlayDrawable(const abi::OverlayItem& item) {
+    // 20260914 ZJH M0-T5（叠加防护）：判据只覆盖**本种图元真正会读到的字段**，理由见 ViewGeometry.h 的声明注释
+    // （OverlayItem 是几种图元共用的一个结构，未参与的字段留着垃圾值很正常，一律要求全字段有限会误伤好图元）
+    auto finite = [](double d) { return std::isfinite(d); };            // NaN 与 ±Inf 都返回假
+    auto ptFinite = [&](const QPointF& pt) { return finite(pt.x()) && finite(pt.y()); };
+    switch (item.kind) {
+    case abi::OverlayKind::Polyline:
+    case abi::OverlayKind::Rect:
+        // 20260914 ZJH 这两种都是拿 pts 当顶点画的：**任何一个**顶点坏掉整条就不画。不是只跳过坏点——
+        // 少一个顶点的折线/矩形形状是错的，画出来会让操作员对着一条不存在的轮廓判断，比不画更糟
+        for (const QPointF& pt : item.pts) {
+            if (!ptFinite(pt)) return false;
+        }
+        return true;
+    case abi::OverlayKind::Circle:
+        // 20260914 ZJH 负半径与 NaN 同源（都是拟合失败算出来的垃圾数）；零半径保留，那是有意义的退化圆
+        return finite(item.dRow) && finite(item.dCol) && finite(item.dRadius) && item.dRadius >= 0.0;
+    case abi::OverlayKind::Text:
+        // 20260914 ZJH 锚点两种来源：pts 非空取 pts[0]，否则取 dRow/dCol（两种写法算子侧都出现过，
+        // GlImageView::paintOverlays 明文兼容）。判据跟着分岔，否则用字段写锚点的算子会因 pts 为空被误判
+        return item.pts.isEmpty() ? (finite(item.dRow) && finite(item.dCol))
+                                  : ptFinite(item.pts.first());
+    }
+    // 20260914 ZJH 四个 case 已覆盖全部枚举值，这一支堵 /W4 C4715（不用 default，保留"新增枚举值忘了加 case
+    // 时编译器照样警告"这条安全网，同本文件 overlayColorName 的既定写法）。真走到这里说明是个本函数还不认识
+    // 的新图元：返回真而不是假——本函数的职责是拦下**已知会出事**的数，不是给未知图元当准入审批
+    return true;
+}
+
 QString roiShapeOf(const abi::ParamSpec& spec) {
     return spec.lstEnumText.isEmpty() ? QStringLiteral("rect1") : spec.lstEnumText.first();
 }

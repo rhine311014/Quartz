@@ -48,10 +48,13 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     connect(&Theme::instance(), &Theme::changed, this, [this] { rebuild(); });
 }
 
-void CheckItemTable::setItems(const QVector<abi::CheckItem>& vecItems) {
+void CheckItemTable::setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors) {
     // 20260907 ZJH 与旧版检查项表同一约定：调用方（节流器）每次给的是全量快照不是增量，整份存下来，
     // rebuild() 里按当前过滤器与 checkItemRows() 重新格式化一遍
+    // 20260914 ZJH M0-T2（U-07）：失败原因从前只到内核就断了（NodeReport::strErr），界面上只剩一个红点、
+    // 看不到"为什么"，现场只能去翻日志文件。两份快照一起换、只重建一次表
     m_vecItems = vecItems;
+    m_vecNodeErrors = vecErrors;
     rebuild();
 }
 
@@ -64,7 +67,10 @@ void CheckItemTable::setNodeFilter(const QString& strNode) {
 void CheckItemTable::rebuild() {
     // 20260907 ZJH 唯一的格式化入口：序号/范围/缺值破折号这些格式规则全在 checkItemRows()（Task 2），本类
     // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与旧版检查项表的关键差异）
-    const QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
+    QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
+    // 20260914 ZJH M0-T2（U-07）：失败节点行接在检查项之后，序号从检查项行数 +1 continue，两段不重号。
+    // 摆在后面而不是前面：检查项是操作员每一轮都要读的正常内容，失败是异常追加项，不该把正常内容顶下去
+    vecRows += nodeErrorRows(m_vecNodeErrors, m_strNodeFilter, static_cast<int>(vecRows.size()) + 1);
     const ThemeTokens& t = Theme::instance().tokens();
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
@@ -93,6 +99,10 @@ void CheckItemTable::rebuild() {
         pCell->setText(strText);
         pCell->setBackground(brushBg);
         pCell->setForeground(QBrush(t.colorText));
+        // 20260914 ZJH 同一份文字挂成 tooltip：第 1 列是 Stretch 列，放不下时 Qt 用省略号收尾，被截掉的
+        // 部分只有鼠标停上去才看得到。失败行的原因与长检查项名都靠这一条兜底（短文本 tooltip 与正文
+        // 一模一样，不产生额外噪音）。其余四列内容定长不会被截，不挂
+        if (nCol == 1) pCell->setToolTip(strText);
     };
 
     for (int i = 0; i < vecRows.size(); ++i) {

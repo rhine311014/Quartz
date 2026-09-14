@@ -633,6 +633,13 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
         // 20260907 ZJH SM P2 Task 6：bApplyNodeFilter 为假时（静态图/编辑场景）整段过滤直接跳过——那些场景
         // 没有"选中节点"这个概念，item.strNode 是不是等于 m_strNodeFilter 与画不画它无关
         if (bApplyNodeFilter && !m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
+        // 20260914 ZJH M0-T5（叠加防护）：坐标里混进 NaN/±Inf 的图元一律不画。这一支不是"少画一个圆"那么
+        // 轻——HALCON 的 DispCircle/DispPolygon 收到 NaN 会**抛异常**，异常从这里一路抛到 redraw() 的 catch，
+        // 紧跟在 drawOverlays() 后面的 FlushBuffer() 被整段跳过，屏幕就冻在**上一张好图**上。操作员盯着一张
+        // 早已过期的画面以为还在实时刷新，日志还被 Warn 刷屏。同一个机理 DisplayPack.cpp 里分析过一次
+        // （那次是未初始化的 HImage）。另外 Text 那一支的 static_cast<Hlong>(std::llround(NaN)) 本身就是
+        // 未定义行为。算子把"量不出来"写成 NaN 是本项目的既定约定，这道闸挡的是够得着的现实情形不是臆想
+        if (!overlayDrawable(item)) continue;
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {
             if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过——先判有效性再设色，色只花在真正会画的图元上

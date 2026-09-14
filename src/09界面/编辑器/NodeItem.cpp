@@ -126,7 +126,7 @@ void NodeItem::refreshTheme() {
 void NodeItem::setNodeName(const QString& strName) {
     if (m_strName == strName) return;   // 20260907 ZJH 改成同一个名字是无操作，不必白重排一次版
     m_strName = strName;
-    setToolTip(strName);
+    updateToolTip();      // 20260914 ZJH M0-T2：统一走这个出口，改名时保住已有的失败原因那一行
     rebuildTextCache();   // 标题文字变了要按新名字重算省略并重绘；moved 信号带的名字下次发时自然是新名字
 }
 
@@ -153,19 +153,36 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 节点过一遍，而相邻两帧之间绝大多数节点的状态与两行文字完全没变；没有这道守卫就是上百个 update()
     // 加上百次重排版，白烧 CPU。WireItem::setDownstreamNg 早就有同款守卫，当初节点侧漏了。
     // 耗时字符串参与比较——它变了本来就该重画，不能为了少刷几次把它排除在外（那会让画面停在旧数字上）
-    if (state == m_state && strLine1 == m_strLine1 && strLine2 == m_strLine2) return;
+    // 20260914 ZJH M0-T2（U-07）：失败原因也参与这道守卫——只有原因变了（状态与两行文字都没变）
+    // 同样要刷新 tooltip，否则会停在上一轮的报文上，排障时看到的是一条过期信息，比没有更糟
+    if (state == m_state && strLine1 == m_strLine1 && strLine2 == m_strLine2 && brief.strError == m_strError) return;
     m_state = state;
     m_strLine1 = strLine1;
     m_strLine2 = strLine2;
+    m_strError = brief.strError;
+    updateToolTip();
     rebuildTextCache();   // 内部已经 update()，这里不必再调一次
+}
+
+void NodeItem::updateToolTip() {
+    // 20260914 ZJH M0-T2（U-07）：失败原因放 tooltip 不放卡面——卡片就那么大，塞一句 HALCON 报文
+    // 会把节点名挤没；而"为什么失败"是排障时才需要的信息，鼠标停一下就能看到，正合适。
+    // 没有原因时 tooltip 退回只有节点名，与 setNodeName 的既有行为一致
+    setToolTip(m_strError.isEmpty() ? m_strName
+                                    : QStringLiteral("%1\n失败原因：%2").arg(m_strName, m_strError));
 }
 
 void NodeItem::clearBrief() {
     // 20260907 ZJH 修复轮 1（I2）同款守卫：换工位/应用拓扑后 clearBriefs 会把全部节点过一遍，而多数本就是灰的
-    if (m_state == NodeState::Unrun && m_strLine1 == QStringLiteral("未跑") && m_strLine2.isEmpty()) return;
+    if (m_state == NodeState::Unrun && m_strLine1 == QStringLiteral("未跑") && m_strLine2.isEmpty()
+        && m_strError.isEmpty()) return;
     m_state = NodeState::Unrun;
     m_strLine1 = QStringLiteral("未跑");
     m_strLine2.clear();   // 20260907 ZJH 连旧耗时一起抹掉：留着一个"上次跑出来的数字"配灰色未跑框自相矛盾（同 RailBar 的取舍）
+    // 20260914 ZJH M0-T2（U-07）：失败原因同理一起抹——回到"未跑"还挂着上一轮的报文，
+    // 鼠标停上去看到一条与当前状态矛盾的信息，比没有更容易误导
+    m_strError.clear();
+    updateToolTip();
     rebuildTextCache();
 }
 
@@ -181,13 +198,28 @@ QRectF NodeItem::boundingRect() const {
     return QRectF(-2.0, -2.0, kNodeW + 4.0, kHeadH + kBodyH + 4.0);
 }
 
+QPainterPath NodeItem::cardShape() {
+    // 20260914 ZJH M0-T5：卡片本体的圆角矩形路径。paint() 填卡片底、裁标题条圆角用它，shape() 也用它——
+    // 一处几何两处消费，不会哪天改了一边忘了另一边
+    const QRectF rcCard(0.0, 0.0, static_cast<double>(kNodeW), static_cast<double>(kHeadH + kBodyH));
+    QPainterPath path;
+    path.addRoundedRect(rcCard, kRadius, kRadius);
+    return path;
+}
+
+QPainterPath NodeItem::shape() const {
+    // 20260914 ZJH M0-T5：命中区与画出来的卡片是同一块几何。两个 PortItem 是独立的子图元、各有各的 shape，
+    // 且本类没有设 ItemClipsChildrenToShape，所以收窄父项的命中区不会动到端口那两个圆点的可点范围
+    // （它们横向本来就探出卡片边缘半个直径，正是靠自己的 shape 被点中的）
+    return cardShape();
+}
+
 void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidget*) {
     const ThemeTokens& t = Theme::instance().tokens();   // 每次现取，主题切换后无需失效任何缓存
     pPainter->setRenderHint(QPainter::Antialiasing, true);
 
     const QRectF rcCard(0.0, 0.0, static_cast<double>(kNodeW), static_cast<double>(kHeadH + kBodyH));
-    QPainterPath pathCard;
-    pathCard.addRoundedRect(rcCard, kRadius, kRadius);
+    const QPainterPath pathCard = cardShape();   // 20260914 ZJH M0-T5：与 shape() 共用同一块几何，不各画各的
     pPainter->fillPath(pathCard, t.colorPanel);   // 卡片底：与右侧属性面板同一个面板色，视觉上是"同一层材质"
 
     // 20260907 ZJH 标题条要"上圆角、下直角"：直接 fillRect 会把左右上角的圆角填成方角，所以先把整张卡片的

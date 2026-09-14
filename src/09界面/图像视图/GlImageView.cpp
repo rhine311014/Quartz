@@ -681,6 +681,11 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
     for (const abi::OverlayItem& item : m_vecOverlays) {
         // 20260913 ZJH 节点过滤：与 HalconView::setNodeFilter 同语义（选中某节点时只看它画的东西）
         if (!m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
+        // 20260914 ZJH M0-T5（叠加防护）：与 HalconView::drawOverlayItems 同一道闸、同一个判据函数。
+        // 本视图这一侧的后果比 HALCON 那侧轻（QPainter 吃到 NaN 不抛异常，只是画出无法预期的东西或什么都
+        // 不画），但"无法预期的东西"照样会在屏幕上变成一条假轮廓；何况两个视图是同一份叠加数据的两种画法，
+        // 判据必须同源，否则换个渲染引擎（AppSettings 的 view/engine）同一帧的表现就不一样了
+        if (!overlayDrawable(item)) continue;
         const QColor color = overlayQColor(item.color);
         painter.setPen(QPen(color, 2.0));
         painter.setBrush(Qt::NoBrush);

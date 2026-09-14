@@ -1,5 +1,22 @@
 # 开发记录
 
+## [2026-09-14]
+### 08:57 - M0 界面收口包：错误原因上屏、主题订阅补漏、叠加防护、命中区对齐（界面/HMI 线）
+- **修改文件**: `src/01视觉内核/DisplayPack.{h,cpp}`, `src/07适配层/LocalRunHint.{h,cpp}`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.cpp,PropertyPanel.h,PropertyPanel.cpp,ViewGeometry.h,ViewGeometry.cpp,HalconView.cpp}`, `src/09界面/图像视图/GlImageView.cpp`, `src/tests/{TestDisplayPack.cpp,TestCheckItemRows.cpp,TestLocalRunHint.cpp,TestViewGeometry.cpp,TestNodeItemHitZone.cpp}`
+- **修改类型**: 修改
+- **修改内容**: 缺口存档 U-07 / U-09 与 M0-T5 的一批收口。
+  **U-07 节点失败原因上屏（这一跳从前是断的）**。原因一路捕获到 `NodeReport::strErr` 就停在内核里，打包给界面时没抄过去——界面永远只看得到一个红点、看不到「为什么」，现场只能去翻日志文件。`NodeBrief` 尾追一个 `strError`（既有字段顺序不动），`buildDisplayPack` 逐节点原样抄一次，三处消费：① 编辑器节点卡的 tooltip；② **运行画面检查项表**新增失败行；③ 试跑提示行。
+  **列的分派是被表格布局逼出来的，不是随便定的**。检查项表五列里只有「检查项」是 `Stretch`，其余四列 `ResizeToContents` 且横向滚动条**永久关闭**。把长度不可控的原因摆进 ResizeToContents 的列，列宽会被撑到上千像素，把右边的「合格范围」「判定」整个挤出可视区——操作员看到一行红底却看不见判定，比看不到原因更糟。于是「节点名：原因」合并进第 1 列（Stretch 段的宽度由视口减去其余列算出，**结构上不会随内容增长**），完整原因挂成该行 tooltip。判定列写「**失败**」而不是「NG」：NG 是"量出来了但超差"，失败是"根本没量出来"，现场处理方式完全不同。
+  **顺带删掉一个重复出处**。`firstAbnormalText` 原来要再拿一份 `RunReport`、按节点名去它的 `nodes` 里线性找同一个节点取 `strErr`——那正是 `NodeBrief` 当时没有错误字段留下的绕路。U-07 之后那次联表查询与 `brief.strError` 恒等，删掉不改变一个字符的输出；换来的是这个函数不再要求调用方手里有 `RunReport`（**产线路径上根本没有**，界面收到的只有 `DisplayPack`），以及"原因"全程只剩一个出处、不会哪天分叉成两个说法。用例里 `res.report` 故意留空，钉的就是这一条。
+  **`setItems` 合并成 `setContent(items, errors)`**。不是为了省一次重建（虽然也省了），而是分两个 setter 就允许"只更新检查项、忘了更新错误"——上一轮的失败原因会挂在新一轮的表尾继续显示，操作员按着一条早已消失的原因去查一台正常的设备。合成一个方法从签名上杜绝它。
+  **M0-T5 叠加防护**。算子把"量不出来"写成 NaN 是本项目既定约定（`abi::CheckItem` 的缺值就是 NaN），而两个视图画叠加前**都没有**有限性检查。HALCON 那一侧的后果不是"少画一个圆"：`DispCircle`/`DispPolygon` 收到 NaN 会**抛异常**，异常从 `drawOverlays` 抛到 `redraw()` 的 try 里，紧跟其后的 `FlushBuffer()` 被整段跳过——屏幕冻在**上一张好图**上，操作员以为还在实时刷新（同一个机理 `DisplayPack.cpp` 里为未初始化的 `HImage` 分析过一次）；另外 Text 那一支的 `static_cast<Hlong>(std::llround(NaN))` 本身就是未定义行为。新增纯函数 `overlayDrawable()` 并在两个视图同点使用——**同一份叠加数据的两种画法，判据必须同源**，否则换个渲染引擎同一帧的表现就不一样。判据只覆盖**本种图元真正读到的字段**（Polyline/Rect 看 pts，Circle 看圆心半径，Text 按 pts 空否分岔）：`OverlayItem` 是几种图元共用的一个大结构，一律要求全字段有限会把画得出来的好图元一起挡掉。
+  **M0-T5 小键盘 Delete**。`FlowCanvas::keyPressEvent` 原来是 `modifiers() == Qt::NoModifier`，而小键盘的 Del 送上来的是 `Key_Delete` + **`KeypadModifier`**——那不是真修饰键，只是 Qt 标记"敲的是小键盘那颗"的位置标志。等式不成立，整段被跳过，删除节点在小键盘上**完全不响应**。现场用带小键盘的工业键盘、纯数字薄膜键盘的不在少数，而"按了没反应"用户一般不报修、只会以为软件就这样。比较前把它抠掉，`Ctrl+F`/`Shift+Delete` 那条原始约束一个字没放松。
+  **M0-T5 卡片命中区**。`NodeItem` 没重写 `shape()`，基类返回的是 `boundingRect()`，而它为了容下选中外框四周各多留了 2px——卡片外那一圈空白连同四个圆角切掉的角落全是可点中的。后果不只是"点歪了也能选中"：卡片密排时相邻两张卡的这圈余量**互相重叠**，落在重叠区的那一下由 Z 序决定归谁，用户看着点的是 A 却选中了 B；橡皮筋框选与连线碰撞检测走的同样是 shape()。抽成 static 纯函数 `cardShape()`（同 `runButtonRect()` 的既有做法）让它能在没有 `QGuiApplication` 的测试进程里被钉住，`paint()` 与 `shape()` 共用同一块几何。用例含一条反向保护：收窄之后「运行到此」▶ 热区必须仍整个在命中区内——它贴着标题条右上角，正是被圆角削掉的位置。
+  **U-09 三条**。① `PropertyPanel` 是手算颜色那一批里唯一**没订阅** `Theme::changed` 的：提示条的红/橙是行内样式表（`color: #rrggbb`，取自令牌但写进去就固化成十六进制），全局 QSS 重生成盖不过行内样式，切到浅色后深色那档偏亮的红仍挂在浅底上，而"参数被拒绝了"恰恰是必须看清的一句。改为只存"哪一档"不存颜色值（存颜色正是这条缺口的成因），订阅信号重新取色。② `Theme.cpp` 两处 `QSettings` 两参构造在 Qt 6 里**写死 NativeFormat**，测试的 `setDefaultFormat(IniFormat)+setPath` 对它不起作用，会把测试值写进使用者真实注册表；改四参，与 `AppSettings` 同一口径，生产行为不变。③ 节点设置窗口那个按钮叫「试跑」，编辑器顶栏**同样动作**的按钮叫「试跑一帧」——背后都是 `runAllClicked`。统一取长的那个：「一帧」正是要和"连续运行"划清界限的那部分信息。
+  **一条查证后判定为"不是缺陷、不改"**：`ToolBox` 的搜索到不了 `bHiddenByDefault` 的工具（目前只有「模板」）。按一般 UX 直觉该让搜索穿透隐藏项，但本项目把它隐藏的**记载理由**是"摆在正常工具箱里容易被误当成一个可以随手拖进流程的普通算子"——那是关于**被看见**的论证，对搜索结果同样成立（搜索常常只是更快的浏览，并不证明专家意图）。而且 `setHiddenTypesShown()` 已经是设计好的显式开关，让搜索绕过这个标志会把它架空。按既有裁定不动。
+  **闸门**：18 个受影响的 .cpp **强制重新编译**（先改时间戳，避免拿一次空转的增量构建冒充"零警告"）——0 错误 **0 警告**；全量 **641 passed / 0 failed**（15907 断言）；无头 `plugins: loaded=24 skipped=0`、`pass=20 result=ok`、退出码 0；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**、干净停机。
+- **关联功能**: M0 界面收口包 / 缺口存档 U-07、U-09、M0-T5
+
 ## [2026-09-13]
 ### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
 - **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`

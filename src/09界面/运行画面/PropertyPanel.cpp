@@ -134,6 +134,14 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
     m_pHint->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pHint);
+
+    // 20260914 ZJH M0（缺口存档 U-09）：订阅主题变更，切深浅时把提示条重新上一遍色。
+    // 为什么非订阅不可——提示条的红/橙是 showCorrections 手写的**行内样式表**（`color: #rrggbb`，取自
+    // 令牌但写进去就固化成了一串十六进制）。Theme::apply 切换时重新生成的是全局 QSS，行内样式优先级更高、
+    // 盖在它上面纹丝不动；于是切到浅色主题后，深色主题那档偏亮的红仍然挂在浅底上，对比度掉到几乎看不清，
+    // 而这条提示恰恰是"参数被拒绝了"这种必须看清的话。这是本类与 CheckItemTable/StationTile 等同款的
+    // 处理（它们也都因为手算颜色而订阅了同一个信号），本类是这一批里唯一漏掉的
+    connect(&Theme::instance(), &Theme::changed, this, [this] { applyHintColor(); });
 }
 
 void PropertyPanel::showNode(const QString& strStation, const QString& strNode) {
@@ -420,19 +428,41 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
 void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& strErr) {
     // 20260907 ZJH 红/橙字改从令牌取色（旧版抽屉写死 "red"/"darkorange"）：colorNg 语义就是"不合格/被拒绝"，
     // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省，且深浅主题都跟着换
-    const ThemeTokens& t = Theme::instance().tokens();
     if (!strErr.isEmpty()) {
         // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        m_hintKind = HintKind::Rejected;
         m_pHint->setText(QStringLiteral("拒绝：%1").arg(strErr));
     } else if (!lstFixes.isEmpty()) {
         // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorMissing.name()));
+        m_hintKind = HintKind::Fixed;
         m_pHint->setText(QStringLiteral("已修正：%1").arg(lstFixes.join(QStringLiteral("；"))));
     } else {
         // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
-        m_pHint->setStyleSheet(QString());
+        m_hintKind = HintKind::None;
         m_pHint->clear();
+    }
+    // 20260914 ZJH M0（U-09）：上色从这里抽走，改由 applyHintColor() 按 m_hintKind 统一决定——切主题时
+    // 那一条信号槽要重跑的正是"上色"这一半，而"写什么字"那一半不能重跑（原文本早已交出去、这里也拿不回来）
+    applyHintColor();
+}
+
+void PropertyPanel::applyHintColor() {
+    // 20260914 ZJH M0（缺口存档 U-09）：提示条按当前档位重新从令牌取色。每次都重新读 tokens()，
+    // 不缓存颜色值——颜色是令牌的函数，缓存下来就会与令牌脱钩（这条缺口原本就是这么来的）
+    const ThemeTokens& t = Theme::instance().tokens();
+    switch (m_hintKind) {
+    case HintKind::Rejected:
+        // colorNg 语义就是"不合格/被拒绝"
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        break;
+    case HintKind::Fixed:
+        // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorMissing.name()));
+        break;
+    case HintKind::None:
+        // 20260914 ZJH 清空那一档把样式表也清掉：留着一条 color 规则会让将来摆进去的普通文字继承上一次的红
+        m_pHint->setStyleSheet(QString());
+        break;
     }
 }
 

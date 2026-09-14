@@ -59,3 +59,60 @@ TEST_CASE("NodeItem 运行到此热区几何") {
         CHECK(dTitleW > 0.0);
     }
 }
+
+// 20260914 ZJH M0-T5：卡片命中区域的几何契约。
+//
+// 守的是什么：NodeItem 原来**没有**重写 shape()，基类 QGraphicsItem::shape() 返回的是 boundingRect()，
+// 而 boundingRect() 为了容下选中时那圈画在 -1 处、笔宽还向外占半像素的 2px 外框，四周各多留了 2px。
+// 于是卡片外那一圈空白连同四个被圆角切掉的角落全是可点中的。后果不只是"点歪了也能选中"——卡片在画布上
+// 密排时，相邻两张卡的这圈余量会**互相重叠**，落在重叠区的那一下由 Z 序决定归谁，用户看着自己点的是 A
+// 却选中了 B；橡皮筋框选与连线的碰撞检测走的同样是 shape()，一并受影响。
+//
+// 能在这个进程里测的原因与本文件上半部分同理：cardShape() 是 static、纯函数、只由编译期常量决定，
+// QPainterPath/QRectF 都是不需要 QGuiApplication 的几何类型（构造一个真 NodeItem 才需要，见文件头注）。
+TEST_CASE("NodeItem 卡片命中区域") {
+    const QPainterPath path = NodeItem::cardShape();
+    const QRectF rcCard(0.0, 0.0, static_cast<double>(NodeItem::kNodeW),
+                        static_cast<double>(NodeItem::kHeadH + NodeItem::kBodyH));
+
+    SUBCASE("卡片中心与四条边的中点都在命中区内") {
+        CHECK(path.contains(rcCard.center()));
+        CHECK(path.contains(QPointF(rcCard.center().x(), 1.0)));                  // 上边中点内侧
+        CHECK(path.contains(QPointF(rcCard.center().x(), rcCard.bottom() - 1.0)));   // 下边中点内侧
+        CHECK(path.contains(QPointF(1.0, rcCard.center().y())));                  // 左边中点内侧
+        CHECK(path.contains(QPointF(rcCard.right() - 1.0, rcCard.center().y())));
+    }
+
+    SUBCASE("四个圆角切掉的角落不在命中区内") {
+        // 20260914 ZJH 圆角半径 6（NodeItem.cpp 的 kRadius）。正四角那一点落在圆弧外侧，是"看得见是空白"
+        // 的地方——它必须点不中，否则两张斜对角相邻的卡片会在各自的角上互相抢点击
+        CHECK_FALSE(path.contains(QPointF(0.5, 0.5)));                                   // 左上
+        CHECK_FALSE(path.contains(QPointF(rcCard.right() - 0.5, 0.5)));                  // 右上
+        CHECK_FALSE(path.contains(QPointF(0.5, rcCard.bottom() - 0.5)));                 // 左下
+        CHECK_FALSE(path.contains(QPointF(rcCard.right() - 0.5, rcCard.bottom() - 0.5)));   // 右下
+    }
+
+    SUBCASE("卡片之外的那圈余量不在命中区内") {
+        // 20260914 ZJH 这是这次修复的核心：boundingRect() 在四周各留了 2px 给选中外框，那圈余量
+        // **不是**卡片。不重写 shape() 时下面四条全会失败（基类返回的正是 boundingRect）
+        CHECK_FALSE(path.contains(QPointF(rcCard.center().x(), -1.0)));               // 卡片上方
+        CHECK_FALSE(path.contains(QPointF(rcCard.center().x(), rcCard.bottom() + 1.0)));
+        CHECK_FALSE(path.contains(QPointF(-1.0, rcCard.center().y())));               // 卡片左侧
+        CHECK_FALSE(path.contains(QPointF(rcCard.right() + 1.0, rcCard.center().y())));
+    }
+
+    SUBCASE("命中区必须整个落在 boundingRect 之内（QGraphicsItem 的硬性契约）") {
+        // 20260914 ZJH Qt 要求 shape() ⊆ boundingRect()，否则场景的索引会漏掉超出的那部分，
+        // 表现为"某些角度点不中"或拖动后留残影。boundingRect 是卡片四周各放 2px
+        const QRectF rcBounding(-2.0, -2.0, NodeItem::kNodeW + 4.0, NodeItem::kHeadH + NodeItem::kBodyH + 4.0);
+        CHECK(rcBounding.contains(path.boundingRect()));
+    }
+
+    SUBCASE("「运行到此」热区仍整个落在命中区内") {
+        // 20260914 ZJH 收窄 shape() 不能把上半部分那块 ▶ 热区切掉一角：它贴着标题条右上角，而右上角
+        // 正是被圆角削掉的位置。热区中心与它的左下内侧必须仍然点得中，否则这次修复会顺手弄坏一个按钮
+        const QRectF rcRun = NodeItem::runButtonRect();
+        CHECK(path.contains(rcRun.center()));
+        CHECK(path.contains(QPointF(rcRun.left() + 1.0, rcRun.bottom() - 1.0)));
+    }
+}

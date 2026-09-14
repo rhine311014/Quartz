@@ -1,5 +1,6 @@
 #pragma once
 #include "CheckItem.h"
+#include "CheckItemRows.h"   // 20260914 ZJH M0-T2（U-07）：NodeError 与 CheckItemRow 的出处
 #include <QString>
 #include <QVector>
 #include <QWidget>
@@ -16,7 +17,12 @@ class CheckItemTable : public QWidget {
     Q_OBJECT
 public:
     explicit CheckItemTable(QWidget* pParent = nullptr);
-    void setItems(const QVector<abi::CheckItem>& vecItems);
+    // 20260914 ZJH M0-T2（缺口存档 U-07）：检查项与「本轮失败节点的原因」一次给齐（原 setItems 的位置）。
+    // 合成一个方法而不是并列两个 setter，有两个理由：① 两者同属一轮的快照，分两次给会让表格白重建一遍；
+    // ② 更要紧的是，分两个 setter 就允许"只更新检查项、忘了更新错误"——上一轮的失败原因会挂在新一轮的
+    // 表尾继续显示，操作员按着一条早已消失的原因去查一台正常的设备。合成一个方法从签名上就杜绝这件事。
+    // 与旧 setItems 同一约定：每次给的都是**全量快照**不是增量（没失败的那一轮第二个参数给空表）
+    void setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors);
     void setNodeFilter(const QString& strNode);
     // 20260907 ZJH 用 checkItemRows() 重新格式化并重刷整表；NG 行底色 tokens.colorNg 淡化、缺值行 colorMissing
     // 淡化，文字统一 colorText。构造时已连了 Theme::changed，外部通常不用手动调，仅在需要强制刷一次时用
@@ -25,6 +31,7 @@ public:
 private:
     QTableWidget*             m_pTable = nullptr;
     QVector<abi::CheckItem>   m_vecItems;
+    QVector<NodeError>        m_vecNodeErrors;   // 20260914 ZJH 本轮失败节点的原因，全量快照
     QString                   m_strNodeFilter;
 };
 
