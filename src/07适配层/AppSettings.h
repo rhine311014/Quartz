@@ -20,6 +20,11 @@ public:
     // 那两条策略在 AppMode::loadStartupMode() 里，那里才是知道这些规则该怎么排的地方
     static QString startupMode();
     static void setStartupMode(const QString& strMode);
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：生产态那一屏的布局（ui/screenLayout，存 JSON 字符串）。
+    // 存全局设置而不是跟方案走：现场那块屏怎么摆是**这台机器**的事（谁在看、屏多大、操作员习惯什么），
+    // 换个方案不该把屏幕重排一遍。缺省空串 = 还没自定义过，调用方用出厂布局
+    static QString screenLayoutJson();
+    static void setScreenLayoutJson(const QString& strJson);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

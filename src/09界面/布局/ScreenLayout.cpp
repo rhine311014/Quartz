@@ -1,0 +1,222 @@
+#include "ScreenLayout.h"
+
+#include <QJsonArray>
+#include <QJsonValue>
+
+namespace quartz::ui {
+
+bool PanelPlacement::operator==(const PanelPlacement& o) const {
+    return strId == o.strId && nCol == o.nCol && nRow == o.nRow
+        && nColSpan == o.nColSpan && nRowSpan == o.nRowSpan && bVisible == o.bVisible;
+}
+
+bool PanelPlacement::overlaps(const PanelPlacement& o) const {
+    // 20260914 ZJH 矩形相交。用 <= 会把"边挨着"也算成重叠（12 列的屏幕上，第 0..5 列与第 6..11 列
+    // 明明是严丝合缝的左右分栏，却会被判成冲突），必须是严格小于
+    const bool bColSep = (nCol + nColSpan <= o.nCol) || (o.nCol + o.nColSpan <= nCol);
+    const bool bRowSep = (nRow + nRowSpan <= o.nRow) || (o.nRow + o.nRowSpan <= nRow);
+    return !bColSep && !bRowSep;
+}
+
+QString panelTitle(const QString& strId) {
+    if (strId == QLatin1String(PanelId::kImage))   return QStringLiteral("工位画面");
+    if (strId == QLatin1String(PanelId::kVerdict)) return QStringLiteral("判定块");
+    if (strId == QLatin1String(PanelId::kChecks))  return QStringLiteral("检查项");
+    if (strId == QLatin1String(PanelId::kStats))   return QStringLiteral("统计");
+    if (strId == QLatin1String(PanelId::kSpc))     return QStringLiteral("SPC 图");
+    if (strId == QLatin1String(PanelId::kProps))   return QStringLiteral("参数");
+    if (strId == QLatin1String(PanelId::kRail))    return QStringLiteral("工位节点栏");
+    // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
+    // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
+    return strId;
+}
+
+QStringList allPanelIds() {
+    return {QLatin1String(PanelId::kImage), QLatin1String(PanelId::kVerdict),
+            QLatin1String(PanelId::kChecks), QLatin1String(PanelId::kStats),
+            QLatin1String(PanelId::kSpc),   QLatin1String(PanelId::kProps),
+            QLatin1String(PanelId::kRail)};
+}
+
+ScreenLayout ScreenLayout::defaultLayout() {
+    // 20260914 ZJH 出厂布局 = 今天 QSplitter 那一版的比例（左栏窄、中间画面吃满、右栏判定在上检查项在下）。
+    // 第一次打开编辑器的人看到的就是他熟悉的屏幕，改动从"现状"出发而不是从一片空白出发——
+    // 从空白开始的编辑器，现场十有八九是关掉走人
+    ScreenLayout layout;
+    layout.m_vecPanels = {
+        // 左栏：工位节点栏，2 列宽、通高
+        {QLatin1String(PanelId::kRail),    0, 0, 2, 8, true},
+        // 中间：画面，7 列宽、通高（今天分割器给的是 180 : 1060 : 360，约 2 : 7 : 3）
+        {QLatin1String(PanelId::kImage),   2, 0, 7, 8, true},
+        // 右栏上：判定块，3 列宽、2 行高
+        {QLatin1String(PanelId::kVerdict), 9, 0, 3, 2, true},
+        // 右栏中：检查项，3 列宽、4 行高
+        {QLatin1String(PanelId::kChecks),  9, 2, 3, 4, true},
+        // 右栏下：统计，3 列宽、2 行高
+        {QLatin1String(PanelId::kStats),   9, 6, 3, 2, true},
+        // 20260914 ZJH SPC 与参数缺省**不上屏**（bVisible=false）：它们今天是右栏的页签，
+        // 摊平到网格上会把判定块与检查项挤小。现场要就自己在编辑器里勾出来——
+        // 这也正是"隐藏而不是删除"这条设计的用处（见 PanelPlacement::bVisible 注释）
+        {QLatin1String(PanelId::kSpc),     9, 6, 3, 2, false},
+        {QLatin1String(PanelId::kProps),   9, 6, 3, 2, false},
+    };
+    return layout;
+}
+
+PanelPlacement* ScreenLayout::find(const QString& strId) {
+    for (PanelPlacement& p : m_vecPanels) {
+        if (p.strId == strId) return &p;
+    }
+    return nullptr;
+}
+
+const PanelPlacement* ScreenLayout::find(const QString& strId) const {
+    for (const PanelPlacement& p : m_vecPanels) {
+        if (p.strId == strId) return &p;
+    }
+    return nullptr;
+}
+
+bool ScreenLayout::canPlace(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot) const {
+    // ① 尺寸：至少一格。零/负尺寸的面板会**消失**，而用户不知道它去哪了
+    if (nColSpan < 1 || nRowSpan < 1) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("面板至少要占 1 × 1 格");
+        return false;
+    }
+    // ② 越界：拖出屏幕的那部分永远看不到
+    if (nCol < 0 || nRow < 0 || nCol + nColSpan > kLayoutCols || nRow + nRowSpan > kLayoutRows) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("超出屏幕范围（%1 × %2 格）").arg(kLayoutCols).arg(kLayoutRows);
+        return false;
+    }
+    // ③ 与别的**可见**面板重叠：被压住的那块只露一角，现场会报"软件显示不全"而不会想到是自己拖的
+    const PanelPlacement probe{strId, nCol, nRow, nColSpan, nRowSpan, true};
+    for (const PanelPlacement& p : m_vecPanels) {
+        if (p.strId == strId) continue;   // ④ 与自己不算（拖动中的那块要先从占用图里摘掉）
+        if (!p.bVisible) continue;        // 隐藏的不上屏，不占地方
+        if (probe.overlaps(p)) {
+            if (pWhyNot) *pWhyNot = QStringLiteral("与「%1」重叠了").arg(panelTitle(p.strId));
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ScreenLayout::place(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot) {
+    PanelPlacement* pPanel = find(strId);
+    if (!pPanel) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+        return false;
+    }
+    if (!canPlace(strId, nCol, nRow, nColSpan, nRowSpan, pWhyNot)) return false;
+    // 20260914 ZJH 校验通过才改。不合法时**一个字都不改**——拖拽被拒时面板弹回原位，
+    // 比"尽量摆一个差不多的位置"可预测得多（现场最怕"我拖了一下，结果别的地方也变了"）
+    pPanel->nCol = nCol;
+    pPanel->nRow = nRow;
+    pPanel->nColSpan = nColSpan;
+    pPanel->nRowSpan = nRowSpan;
+    return true;
+}
+
+void ScreenLayout::setVisible(const QString& strId, bool bVisible) {
+    if (PanelPlacement* pPanel = find(strId)) pPanel->bVisible = bVisible;
+}
+
+void ScreenLayout::snapToCell(int nPxX, int nPxY, int nPxW, int nPxH, int* pCol, int* pRow) {
+    // 20260914 ZJH 像素 → 最近的格子。拖拽时每动一下都调它，"自由拖 + 吸附落点"这件事因而是纯算术。
+    // 画布尺寸为零时（部件还没 show 过）不做除零，落到 0 格
+    const int nCellW = nPxW > 0 ? nPxW / kLayoutCols : 0;
+    const int nCellH = nPxH > 0 ? nPxH / kLayoutRows : 0;
+    int nCol = nCellW > 0 ? nPxX / nCellW : 0;
+    int nRow = nCellH > 0 ? nPxY / nCellH : 0;
+    // 20260914 ZJH 夹在合法范围内：鼠标拖出画布外时算出来的格号会越界，夹住比让调用方各夹各的稳
+    nCol = qBound(0, nCol, kLayoutCols - 1);
+    nRow = qBound(0, nRow, kLayoutRows - 1);
+    if (pCol) *pCol = nCol;
+    if (pRow) *pRow = nRow;
+}
+
+QJsonObject ScreenLayout::toJson() const {
+    QJsonArray arr;
+    for (const PanelPlacement& p : m_vecPanels) {
+        QJsonObject o;
+        o.insert(QStringLiteral("id"), p.strId);
+        o.insert(QStringLiteral("col"), p.nCol);
+        o.insert(QStringLiteral("row"), p.nRow);
+        o.insert(QStringLiteral("colSpan"), p.nColSpan);
+        o.insert(QStringLiteral("rowSpan"), p.nRowSpan);
+        o.insert(QStringLiteral("visible"), p.bVisible);
+        arr.append(o);
+    }
+    QJsonObject root;
+    // 20260914 ZJH 把网格尺寸一起写进去：将来若改了 12×8，读老文件时才知道那些格号是按什么标度写的。
+    // 现在还没有迁移逻辑（本版只认同一套尺寸），但不写的话将来连"能不能迁"都无从判断
+    root.insert(QStringLiteral("cols"), kLayoutCols);
+    root.insert(QStringLiteral("rows"), kLayoutRows);
+    root.insert(QStringLiteral("panels"), arr);
+    return root;
+}
+
+ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
+    ScreenLayout layout;
+    const QJsonArray arr = obj.value(QStringLiteral("panels")).toArray();
+    if (arr.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("布局里一块面板都没有");
+        return defaultLayout();
+    }
+    // 20260914 ZJH 网格尺寸对不上就整份拒绝。按 12 列写的格号拿到 24 列的屏上去用，位置全是错的，
+    // 而错得"看起来像个布局"——那比直接回落出厂布局难查得多
+    const int nCols = obj.value(QStringLiteral("cols")).toInt(kLayoutCols);
+    const int nRows = obj.value(QStringLiteral("rows")).toInt(kLayoutRows);
+    if (nCols != kLayoutCols || nRows != kLayoutRows) {
+        if (pErr) *pErr = QStringLiteral("布局网格是 %1×%2，本版用的是 %3×%4，已回落到出厂布局")
+                              .arg(nCols).arg(nRows).arg(kLayoutCols).arg(kLayoutRows);
+        return defaultLayout();
+    }
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        PanelPlacement p;
+        p.strId = o.value(QStringLiteral("id")).toString();
+        p.nCol = o.value(QStringLiteral("col")).toInt();
+        p.nRow = o.value(QStringLiteral("row")).toInt();
+        p.nColSpan = o.value(QStringLiteral("colSpan")).toInt(1);
+        p.nRowSpan = o.value(QStringLiteral("rowSpan")).toInt(1);
+        p.bVisible = o.value(QStringLiteral("visible")).toBool(true);
+        if (p.strId.isEmpty()) continue;   // 没有 id 的条目无从对应任何部件，跳过
+        layout.m_vecPanels.push_back(p);
+    }
+    QString strErr;
+    if (!layout.validate(&strErr)) {
+        // 20260914 ZJH **坏布局不许上屏**：整份拒绝、回落出厂布局，而不是"能读几条算几条"。
+        // 半份布局比出厂布局更难让人看懂发生了什么——屏幕上少了两块，用户既不知道少了什么，
+        // 也不知道该去哪把它找回来
+        if (pErr) *pErr = QStringLiteral("布局不合法（%1），已回落到出厂布局").arg(strErr);
+        return defaultLayout();
+    }
+    return layout;
+}
+
+bool ScreenLayout::validate(QString* pErr) const {
+    for (int i = 0; i < m_vecPanels.size(); ++i) {
+        const PanelPlacement& p = m_vecPanels[i];
+        if (p.nColSpan < 1 || p.nRowSpan < 1) {
+            if (pErr) *pErr = QStringLiteral("「%1」尺寸为零").arg(panelTitle(p.strId));
+            return false;
+        }
+        if (p.nCol < 0 || p.nRow < 0 || p.nCol + p.nColSpan > kLayoutCols || p.nRow + p.nRowSpan > kLayoutRows) {
+            if (pErr) *pErr = QStringLiteral("「%1」超出屏幕范围").arg(panelTitle(p.strId));
+            return false;
+        }
+        if (!p.bVisible) continue;   // 隐藏的不上屏，不参与重叠
+        for (int j = i + 1; j < m_vecPanels.size(); ++j) {
+            if (!m_vecPanels[j].bVisible) continue;
+            if (p.overlaps(m_vecPanels[j])) {
+                if (pErr) *pErr = QStringLiteral("「%1」与「%2」重叠")
+                                      .arg(panelTitle(p.strId), panelTitle(m_vecPanels[j].strId));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+}

@@ -22,6 +22,7 @@
 #include "Solution.h"
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
+#include "LayoutEditor.h"   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "SolutionAssembler.h"
@@ -486,6 +487,29 @@ int main(int argc, char* argv[]) {
             return true;
         },
         &previewBridge);
+
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：现场自己拖面板。布局存在全局设置里（不跟方案走——
+    // 现场那块屏怎么摆是**这台机器**的事，换个方案不该把屏幕重排一遍）。
+    // 启动时读一次；坏布局由 ScreenLayout::fromJson 整份拒绝并回落出厂，这里只把它说出来
+    {
+        const QString strSaved = quartz::ui::AppSettings::screenLayoutJson();
+        if (!strSaved.isEmpty()) {
+            QString strLayoutErr;
+            const auto layout = quartz::ui::ScreenLayout::fromJson(
+                QJsonDocument::fromJson(strSaved.toUtf8()).object(), &strLayoutErr);
+            if (!strLayoutErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strLayoutErr));
+            window.setScreenLayout(layout);
+        }
+    }
+    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&window] {
+        quartz::ui::LayoutEditor dlg(window.screenLayout(), &window);
+        if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
+        const auto layout = dlg.result();
+        window.setScreenLayout(layout);
+        // 20260914 ZJH 立刻落盘：现场拖完就该记住，别指望他还会去点一次"保存"
+        quartz::ui::AppSettings::setScreenLayoutJson(
+            QString::fromUtf8(QJsonDocument(layout.toJson()).toJson(QJsonDocument::Compact)));
+    });
 
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()

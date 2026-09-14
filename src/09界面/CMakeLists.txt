@@ -180,8 +180,18 @@ add_library(quartz_ui STATIC
     # 本类不判断任何业务，状态与提示全从 SetupSteps 那层现算
     设置导航/SetupNavigator.h
     设置导航/SetupNavigator.cpp
+
+    # 20260914 ZJH 用户 09-14 要求的「界面编辑」（自由拖拽布局）的纯逻辑层：有哪些面板、各占屏幕哪一块、
+    # 怎么落点、怎么存取。**拖拽自由、落点在网格**，且绝不允许重叠——布局是现场自己拖出来的，
+    # 判定块被压住时操作员看不到 OK/NG，他不会想到是自己拖的（见 TestScreenLayout.cpp）
+    布局/ScreenLayout.h
+    布局/ScreenLayout.cpp
+    # 20260914 ZJH 界面编辑对话框。含 Q_OBJECT。所有判据都在 ScreenLayout 那一层，本类只做三件事：
+    # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
+    布局/LayoutEditor.h
+    布局/LayoutEditor.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录

@@ -16,8 +16,7 @@
 #include <QMessageBox>
 #include <QShortcut>   // 20260907 ZJH U1-c Task 3：「下一帧」的 N / → 两个快捷键
 #include <QLabel>          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示
-#include <QSplitter>
-#include <QStackedWidget>   // 20260914 ZJH M1-T1：左右两栏按态换页
+#include <QGridLayout>   // 20260914 ZJH 用户 09-14「界面编辑」：中央区改成 12×8 网格
 #include <QTabWidget>
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
 #include <QVBoxLayout>
@@ -78,29 +77,22 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 工位表要等下面从 m_solution 摘出来才 setStations()，此刻先建一个空网格（0 工位 → GridShape 1×1 空布局）
     m_pGrid = new StationGrid(this);
 
-    // 20260907 ZJH 右栏：判定块（固定高 160）在上，页签在下吃满剩余高度。三个页签共用同一份 solution/registry 引用——
-    // 「参数」页签的 PropertyPanel 与旧抽屉逻辑相同，只是 setReadOnly(true) 之后不再产生任何 setParam 调用
-    auto* pRightCol = new QWidget(this);
-    auto* pRightLayout = new QVBoxLayout(pRightCol);
-    pRightLayout->setContentsMargins(0, 0, 0, 0);
-    pRightLayout->setSpacing(0);
-
-    m_pVerdict = new VerdictBlock(pRightCol);
-    m_pVerdict->setFixedHeight(160);   // 20260907 ZJH 简报硬指标：判定块固定高 160（VerdictBlock::sizeHint 只是建议值，真正定死靠这里）
-    pRightLayout->addWidget(m_pVerdict);
-
-    auto* pTabs = new QTabWidget(pRightCol);
-    m_pChecks = new CheckItemTable(pTabs);
-    m_pStats = new StatsPanel(pTabs);
-    m_pProps = new PropertyPanel(m_solution, m_registry, pTabs);
+    // 20260907 ZJH 右栏原来是：判定块（固定高 160）在上、四个页签在下。
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」把它拆了——**页签变成四块可以各自摆位置的面板**。
+    // 页签的本质是"这几块东西共用一块地方，一次只看得见一个"，而现场要的恰恰相反：他们想同时看到
+    // 判定与统计，或者把 SPC 拉到整屏。既然要能自由摆，就不能再有一个把它们焊在一起的页签容器。
+    // 代价：不再有"页签"这个省地方的机制，四块面板缺省只显示两块（检查项 + 统计），SPC 与参数
+    // 缺省不上屏，现场要就自己在界面编辑器里勾出来（ScreenLayout::defaultLayout 的既定安排）
+    m_pVerdict = new VerdictBlock(this);
+    // 20260914 ZJH 判定块不再钉死 160 高：它现在按格子分到多少就是多少（12×8 的格子里缺省占 3 列 2 行）。
+    // 原来那句 setFixedHeight(160) 是"右栏竖直堆叠"那个布局下的硬指标，在网格里会让它无视自己那几行的高度
+    m_pChecks = new CheckItemTable(this);
+    m_pStats = new StatsPanel(this);
+    m_pProps = new PropertyPanel(m_solution, m_registry, this);
     m_pProps->setReadOnly(true);   // 20260907 ZJH 运行画面只看不改：ROI 编辑与训练链已随本任务删除，改配方迁 U1-b 编辑器
-    pTabs->addTab(m_pChecks, QStringLiteral("判定"));
-    pTabs->addTab(m_pStats, QStringLiteral("统计"));
-    pTabs->addTab(m_pProps, QStringLiteral("参数"));
-    // 20260913 ZJH H2 P2：第四个页签。store 由本窗口持有（与窗口同生命周期），接线在 main.cpp
+    // 20260913 ZJH H2 P2：SPC 面板。store 由本窗口持有（与窗口同生命周期），接线在 main.cpp
     m_pSpcStore = new SpcStore(50, 2000, this);
     m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
-    pTabs->addTab(m_pSpcPanel, QStringLiteral("SPC"));
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -133,9 +125,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260914 ZJH M1-T1（D1）：右栏下半部分按态换页——Run 给页签（判定/统计/参数/SPC），Setup 给五步
     // 各自的面板。**判定块留在栈外**：两态都要看得见它。调机时判定块照样有用（改一个参数，立刻看它翻没翻），
     // 把它塞进某一页就等于告诉用户"调机的时候不用管合格与否"，那正好是反的
-    m_pRightStack = new QStackedWidget(pRightCol);
-    m_pRightStack->addWidget(pTabs);            // 页 0 = Run
-    m_pSetupPanels = new QWidget(m_pRightStack);
+    m_pSetupPanels = new QWidget(this);
     // 20260914 ZJH 五步各自的面板内容是 M1-T3…T6 的事，本切片只落容器与导航。摆一句占位文字而不是
     // 留一片空白：空白会让人以为界面坏了，一句"这一步的面板在后续切片里接上"至少是诚实的
     auto* pSetupLayout = new QVBoxLayout(m_pSetupPanels);
@@ -144,37 +134,35 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pSetupHint->setTextFormat(Qt::PlainText);
     m_pSetupHint->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     pSetupLayout->addWidget(m_pSetupHint, 1);
-    m_pRightStack->addWidget(m_pSetupPanels);   // 页 1 = Setup
-    pRightLayout->addWidget(m_pRightStack, 1);
 
-    // 20260914 ZJH M1-T1（D1）：左栏按态换页——Run 给工位节点链（只读），Setup 给五步导航。
-    // **中央 StationGrid 一个实例原地不动**（设计 §3.4）：格子里存着每个工位当前那张图与冻结态，
-    // 换态时重建一次全没了、切回来是一片黑——而用户切到设置的动机往往正是"我看到画面上有问题，
-    // 去设置里看看"，把他要看的那张图切没了是最糟的反馈
-    m_pLeftStack = new QStackedWidget(this);
-    m_pLeftStack->addWidget(m_pRail);           // 页 0 = Run
-    m_pNav = new SetupNavigator(m_pLeftStack);
-    m_pLeftStack->addWidget(m_pNav);            // 页 1 = Setup
+    // 20260914 ZJH M1-T1（D1）：左栏两态——Run 给工位节点链（只读），Setup 给五步导航
+    m_pNav = new SetupNavigator(this);
 
-    auto* pSplit = new QSplitter(Qt::Horizontal, this);
-    pSplit->addWidget(m_pLeftStack);
-    pSplit->addWidget(m_pGrid);
-    pSplit->addWidget(pRightCol);
-    // 20260907 ZJH 评审修复轮 1 M1：原简报硬指标 {180,1200,360} 合计 1740，超过窗口初始宽度 1600（上面
-    // resize(1600,900)），QSplitter 没有第四份"分割器手柄宽度"的余量可借，超出部分只能从后加入的部件身上扣，
-    // 实测右栏被压到 330（1600-180-1200 之后再减手柄），恰好比 CheckItemTable 五列展开所需宽度还窄，是 I2
-    // 表格显示不全的直接外因之一。改成 1060：180+1060+360=1600，与初始窗口宽度严丝合缝，不用分割器再帮忙压缩
-    // 任何一栏。三个 setStretchFactor 补窗口被拖宽/拖窄时的空间分配策略——RailBar/右栏是"内容驱动宽度"的
-    // 侧栏（工位名长度、检查项列宽），窗口变化不该按比例跟着变，伸缩因子给 0；图像区（U1-c Task 3 起是
-    // StationGrid，格子越多越吃地方）是唯一"越大越有用"
-    // 的区域，吃掉全部新增/减少的空间，伸缩因子给 1。setCollapsible(1,false) 锁住中间图像区不能被拖到 0 宽——
-    // 分割器默认允许把任意一块拖没，图像区一旦被拖没就没有拖手柄边界可再抓回来（两侧内容顶到一起），等于
-    // 图像区永久消失，必须显式关掉这个默认行为
-    pSplit->setSizes({180, 1060, 360});
-    pSplit->setStretchFactor(0, 0);
-    pSplit->setStretchFactor(1, 1);
-    pSplit->setStretchFactor(2, 0);
-    pSplit->setCollapsible(1, false);
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」落地：中央区从 QSplitter 换成 **12 × 8 的 QGridLayout**。
+    // 换掉分割器是这个功能的前提——分割器只能左右/上下切几刀，摆不出"判定块放左上、画面占右边一大块"
+    // 这种现场真的会要的排法。代价是没了拖分割条那个手感，换来的是一整套可存可换的布局（而且改大小
+    // 现在在界面编辑器里做，比拖分割条更精确、还能存下来跟着方案走）。
+    //
+    // **两态共用同一个 QGridLayout**，只是往里摆的东西不同（见 applyPanels）。这是为了守住设计 §3.4 那条：
+    // 中央 StationGrid 一个实例原地不动。若两态各建一套容器再用 QStackedWidget 换页，切态时 m_pGrid 要在
+    // 两个父部件之间来回 reparent——它里面是带 GL 上下文的视图，重新挂父极可能触发上下文重建，
+    // 那正是"切回来是一片黑"最直接的成因。摆进同一个布局里只是换格子位置，不动父子关系
+    m_pPanelHost = new QWidget(this);
+    m_pPanelGrid = new QGridLayout(m_pPanelHost);
+    m_pPanelGrid->setContentsMargins(0, 0, 0, 0);
+    m_pPanelGrid->setSpacing(4);
+    // 20260914 ZJH 每一列每一行都给相同的伸缩权重，格子才是等分的——不设的话 Qt 会按各部件的 sizeHint
+    // 分配，12 格里放着画面与工位栏，宽度会被内容拽歪，用户在编辑器里量出来的比例到了真屏幕上就不算数
+    for (int c = 0; c < kLayoutCols; ++c) m_pPanelGrid->setColumnStretch(c, 1);
+    for (int r = 0; r < kLayoutRows; ++r) m_pPanelGrid->setRowStretch(r, 1);
+    // 20260914 ZJH 这些部件从此由 m_pPanelGrid 摆放。先统统认作它的孩子，applyPanels 只改格子位置与显隐
+    for (QWidget* w : {static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pNav),
+                       static_cast<QWidget*>(m_pGrid), static_cast<QWidget*>(m_pVerdict),
+                       static_cast<QWidget*>(m_pChecks), static_cast<QWidget*>(m_pStats),
+                       static_cast<QWidget*>(m_pProps), static_cast<QWidget*>(m_pSpcPanel),
+                       static_cast<QWidget*>(m_pSetupPanels)}) {
+        w->setParent(m_pPanelHost);
+    }
 
     m_pFooter = new StatusFooter(this);
     m_pFooter->setFixedHeight(32);   // 20260907 ZJH 同 TopBar：固定高由本类钉死，StatusFooter 自己不管
@@ -184,7 +172,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->setContentsMargins(0, 0, 0, 0);
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pTopBar, 0);
-    pMainLayout->addWidget(pSplit, 1);   // 20260907 ZJH 唯一吃伸缩空间的区域：TopBar/StatusFooter 固定高之后，剩下的全归它
+    pMainLayout->addWidget(m_pPanelHost, 1);   // 20260907 ZJH 唯一吃伸缩空间的区域：TopBar/StatusFooter 固定高之后，剩下的全归它
     pMainLayout->addWidget(m_pFooter, 0);
     setCentralWidget(pCentral);
     // 20260907 ZJH 本类不调 statusBar()：QMainWindow::statusBar() 首次调用即懒建一条原生状态栏，五区布局已经有
@@ -390,6 +378,62 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     refreshRecipeCombo();
 }
 
+QWidget* RunWindow::panelWidget(const QString& strId) const {
+    // 20260914 ZJH 面板 id → 部件。这张表是 ScreenLayout 那层的 PanelId 与本窗口成员之间**唯一**的对应处；
+    // 认不出的 id 返回空（布局文件可能来自更新版本，里面有本版还没有的面板），调用方跳过它
+    if (strId == QLatin1String(PanelId::kImage))   return m_pGrid;
+    if (strId == QLatin1String(PanelId::kVerdict)) return m_pVerdict;
+    if (strId == QLatin1String(PanelId::kChecks))  return m_pChecks;
+    if (strId == QLatin1String(PanelId::kStats))   return m_pStats;
+    if (strId == QLatin1String(PanelId::kSpc))     return m_pSpcPanel;
+    if (strId == QLatin1String(PanelId::kProps))   return m_pProps;
+    if (strId == QLatin1String(PanelId::kRail))    return m_pRail;
+    return nullptr;
+}
+
+void RunWindow::applyPanels() {
+    // 20260914 ZJH 把部件按当前态 + 当前布局摆进那个 12 × 8 的网格。
+    // 先把所有参与摆放的部件从布局里摘出来并藏起来，再按需要摆回去——**不 reparent**
+    // （QGridLayout::removeWidget 只解除布局关系，父子关系不动），于是 m_pGrid 里那个带 GL 上下文的
+    // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
+    const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
+                                      m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels};
+    for (QWidget* w : vecAll) {
+        if (!w) continue;
+        m_pPanelGrid->removeWidget(w);
+        w->hide();
+    }
+
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) {
+        // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
+        // 「界面编辑」要定制的是**操作员那一屏**——工程师在调机态走的是五步固定流程，
+        // 把导航条也做成可拖的只会让"第 ① 步在哪"这件事因机而异，那正好砸掉 D1「永远知道在哪」的前提
+        m_pPanelGrid->addWidget(m_pNav,        0, 0, kLayoutRows, 2);
+        m_pPanelGrid->addWidget(m_pGrid,       0, 2, kLayoutRows, 7);
+        m_pPanelGrid->addWidget(m_pVerdict,    0, 9, 2, 3);
+        m_pPanelGrid->addWidget(m_pSetupPanels, 2, 9, kLayoutRows - 2, 3);
+        for (QWidget* w : {static_cast<QWidget*>(m_pNav), static_cast<QWidget*>(m_pGrid),
+                           static_cast<QWidget*>(m_pVerdict), m_pSetupPanels}) {
+            w->show();
+        }
+        return;
+    }
+
+    // ---- 生产态：按用户那份布局摆 ----
+    for (const PanelPlacement& p : m_screenLayout.panels()) {
+        if (!p.bVisible) continue;   // 没勾的不上屏（它仍在布局表里，随时勾得回来）
+        QWidget* w = panelWidget(p.strId);
+        if (!w) continue;            // 本版不认识的面板：跳过，不因为一条陌生记录就把整屏摆坏
+        m_pPanelGrid->addWidget(w, p.nRow, p.nCol, p.nRowSpan, p.nColSpan);
+        w->show();
+    }
+}
+
+void RunWindow::setScreenLayout(const ScreenLayout& layout) {
+    m_screenLayout = layout;
+    applyPanels();
+}
+
 void RunWindow::setPreviewControl(PreviewFn fn, PreviewBridge* pBridge) {
     m_fnPreview = std::move(fn);
     m_pPreviewBridge = pBridge;
@@ -429,8 +473,7 @@ void RunWindow::refreshRecipeCombo() {
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
     // 20260914 ZJH 左右两栏换页。中央 StationGrid **一个字都不动**（设计 §3.4）
-    m_pLeftStack->setCurrentIndex(bSetup ? 1 : 0);
-    m_pRightStack->setCurrentIndex(bSetup ? 1 : 0);
+    applyPanels();
     m_pTopBar->setAppMode(bSetup);
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的第一道闸（设计 §3.3）。第二道在
     // editFlowRequested/nodeSetupRequested 两个入口自己那里，见 guardSetupOnly()

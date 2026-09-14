@@ -1,7 +1,8 @@
 #pragma once
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
-#include "PreviewBridge.h"   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
+#include "PreviewBridge.h"
+#include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
@@ -30,7 +31,7 @@
 
 class QShortcut;
 class QLabel;          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示，只在 .cpp 里 new
-class QStackedWidget;  // 20260914 ZJH M1-T1：左右两栏按态换页   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
+class QGridLayout;     // 20260914 ZJH 用户 09-14「界面编辑」：中央区的 12×8 网格   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
 
 namespace quartz::ui {
 
@@ -75,6 +76,11 @@ public:
     // 留在原来那一态，不能显示一个没发生的事
     using PreviewFn = std::function<bool(const QString& strStation, bool bEnter, QString* pErr)>;
     void setPreviewControl(PreviewFn fn, PreviewBridge* pBridge);
+
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：换一份布局并立刻生效。
+    // **只作用于生产态那一屏**——调机态用固定排法（理由见 applyPanels）。本类不存盘，存哪儿是调用方的事
+    void setScreenLayout(const ScreenLayout& layout);
+    const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
     using RunControlFn = std::function<bool(QString* pErr)>;
@@ -165,6 +171,9 @@ private:
     // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）
     // 都汇到这一个槽，界面才不会出现"从某一条路进来时少刷了一半"的分岔
     void applyAppMode(AppMode::Mode mode);
+    // 20260914 ZJH 把部件按当前态 + 当前布局摆进网格。生产态吃用户那份布局，调机态用固定排法
+    void applyPanels();
+    QWidget* panelWidget(const QString& strId) const;   // 面板 id → 部件，唯一的对应处
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
     // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
@@ -227,8 +236,13 @@ private:
     // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）。左右两栏按态换页，**中央 StationGrid 原地不动**——
     // 格子里存着每个工位当前那张图与冻结态，换态时重建一次全没了、切回来是一片黑，而用户切到设置的动机
     // 往往正是"我看到画面上有问题，去设置里看看"（设计 §3.4）
-    QStackedWidget*                m_pLeftStack = nullptr;    // 页 0 = RailBar（Run）／页 1 = SetupNavigator（Setup）
-    QStackedWidget*                m_pRightStack = nullptr;   // 页 0 = 页签（Run）／页 1 = 五步面板（Setup）
+    // 20260914 ZJH 用户 09-14「界面编辑」：中央区从 QSplitter 换成 12 × 8 的 QGridLayout。
+    // **两态共用同一个布局对象**，只是往里摆的东西不同（applyPanels）——这样切态时 m_pGrid 只是换格子位置，
+    // 父子关系不动，它里面那个带 GL 上下文的视图不会被重新挂父（reparent 极可能触发上下文重建，
+    // 那正是"切回来是一片黑"最直接的成因，设计 §3.4 要守的就是这条）
+    QWidget*                       m_pPanelHost = nullptr;
+    QGridLayout*                   m_pPanelGrid = nullptr;
+    ScreenLayout                   m_screenLayout = ScreenLayout::defaultLayout();
     SetupNavigator*                m_pNav = nullptr;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
