@@ -1,5 +1,9 @@
 #include "LinkConfig.h"
+#include "LinkFrame.h"   // 20260914 ZJH HC10：crc32Of，流程指纹复用帧格式那一份实现
+#include <QMap>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QSet>
 
 namespace quartz::link {
@@ -158,6 +162,40 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
         c.missing = vMissing.toBool() ? MissingPolicy::MissingIsNg : MissingPolicy::MissingIsIgnored;
     }
 
+    // 20260914 ZJH HC12：停线闸开关与 PLC 停线输出
+    const QJsonValue vStop = o.value(QStringLiteral("stopLineOnError"));
+    if (!vStop.isUndefined() && !vStop.isNull()) {
+        if (!vStop.isBool()) return fail(QStringLiteral("link.stopLineOnError 应为布尔"));
+        c.bStopLineOnError = vStop.toBool();
+    }
+    const QJsonValue vHold = o.value(QStringLiteral("holdOutput"));
+    if (!vHold.isUndefined() && !vHold.isNull()) {
+        if (!vHold.isObject()) return fail(QStringLiteral("link.holdOutput 应为对象"));
+        const QJsonObject ho = vHold.toObject();
+        c.holdOutput.strChannel = ho.value(QStringLiteral("channel")).toString();
+        if (c.holdOutput.strChannel.isEmpty()) return fail(QStringLiteral("link.holdOutput 缺 channel"));
+        const QJsonValue vAddr = ho.value(QStringLiteral("address"));
+        if (!vAddr.isDouble()) return fail(QStringLiteral("link.holdOutput 缺 address（或不是数字）"));
+        c.holdOutput.nAddress = vAddr.toInt();
+        if (c.holdOutput.nAddress < 0) return fail(QStringLiteral("link.holdOutput.address 不能为负"));
+        // 20260914 ZJH 两个值都是一个 16 位字，越界当场拒——写 65536 进 PLC 会静默截成 0，
+        // 那正好是「放行」，与本意相反
+        const auto takeWord = [&](const char* szKey, int* pOut) -> bool {
+            const QJsonValue v = ho.value(QLatin1String(szKey));
+            if (v.isUndefined() || v.isNull()) return true;
+            if (!v.isDouble()) return fail(QStringLiteral("link.holdOutput.%1 应为数字").arg(QLatin1String(szKey)));
+            const int n = v.toInt();
+            if (n < 0 || n > 65535)
+                return fail(QStringLiteral("link.holdOutput.%1 要在 0..65535 之间，当前 %2").arg(QLatin1String(szKey)).arg(n));
+            *pOut = n;
+            return true;
+        };
+        if (!takeWord("holdValue", &c.holdOutput.nHoldValue)) return false;
+        if (!takeWord("runValue", &c.holdOutput.nRunValue)) return false;
+        if (c.holdOutput.nHoldValue == c.holdOutput.nRunValue)
+            return fail(QStringLiteral("link.holdOutput 的 holdValue 与 runValue 相同（%1），PLC 分不出停与行").arg(c.holdOutput.nHoldValue));
+    }
+
     // 20260914 ZJH 多出来的键一律忽略（滚动升级的前提，与 LinkMessage 同一条规矩）
     *pOut = c;
     return true;
@@ -188,6 +226,15 @@ QJsonObject LinkConfig::toJson() const {
     o.insert(QStringLiteral("aggregateWindowMs"), nAggregateWindowMs);
     o.insert(QStringLiteral("aggregateMaxPending"), nAggregateMaxPending);
     o.insert(QStringLiteral("missingIsNg"), missing == MissingPolicy::MissingIsNg);
+    o.insert(QStringLiteral("stopLineOnError"), bStopLineOnError);
+    if (holdOutput.configured()) {
+        QJsonObject ho;
+        ho.insert(QStringLiteral("channel"), holdOutput.strChannel);
+        ho.insert(QStringLiteral("address"), holdOutput.nAddress);
+        ho.insert(QStringLiteral("holdValue"), holdOutput.nHoldValue);
+        ho.insert(QStringLiteral("runValue"), holdOutput.nRunValue);
+        o.insert(QStringLiteral("holdOutput"), ho);
+    }
     if (partSource.kind == PartSourceKind::Plc) {
         QJsonObject po;
         po.insert(QStringLiteral("type"), QStringLiteral("plc"));
@@ -213,6 +260,120 @@ QString slaveNameOf(const QString& strExecutor) {
     // 20260914 ZJH 冒号后面什么都没有时返回空，由调用方按「非法执行器」处理。
     // 返回一个空名字去查从机表会查不到，报出来的话是「本机没有从机 ""」——看不懂
     return strExecutor.mid(s_strPrefix.size()).trimmed();
+}
+
+bool isMasterOnlyTool(const QString& strToolType) {
+    // 20260914 ZJH 三个通信类算子。写死一张表而不是按「名字里带 Plc」猜——
+    // 猜法会在将来某个叫 `PlcSimulator` 的算子上误伤，而误伤的表现是「方案推不动」，
+    // 没人会想到是名字匹配干的
+    static const QStringList s_lst = {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
+                                      QStringLiteral("SendResult")};
+    return s_lst.contains(strToolType);
+}
+
+quint32 flowFingerprint(const QByteArray& flowJson) {
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return 0;   // 0 = 算不出/未知
+    const QJsonObject o = doc.object();
+
+    // 20260914 ZJH 节点按名字排序（理由见头文件）。用 QMap 顺手排——名字在方案里唯一
+    // （`Solution::fromJson` 拦重名），所以不会吃掉节点
+    QMap<QString, QJsonObject> mapNodes;
+    for (const QJsonValue& v : o.value(QStringLiteral("nodes")).toArray()) {
+        const QJsonObject n = v.toObject();
+        QJsonObject keep;
+        keep.insert(QStringLiteral("name"), n.value(QStringLiteral("name")));
+        keep.insert(QStringLiteral("type"), n.value(QStringLiteral("type")));
+        // 20260914 ZJH 只留 name/type/params。**pos 不进**（画布坐标是纯装饰），
+        // extra 也不进（它装的是本版本不认识的键，两端版本不同时必然不一样，
+        // 而那件事该由参数指纹去管，不该让流程指纹也跟着响）
+        keep.insert(QStringLiteral("params"), n.value(QStringLiteral("params")));
+        mapNodes.insert(n.value(QStringLiteral("name")).toString(), keep);
+    }
+    QJsonArray arrNodes;
+    for (auto it = mapNodes.constBegin(); it != mapNodes.constEnd(); ++it) arrNodes.push_back(it.value());
+
+    // 20260914 ZJH 边**保持原序**：前驱顺序是有语义的，排序会把真的改动藏起来
+    QJsonArray arrEdges;
+    for (const QJsonValue& v : o.value(QStringLiteral("edges")).toArray()) {
+        const QJsonObject e = v.toObject();
+        QJsonObject keep;
+        keep.insert(QStringLiteral("from"), e.value(QStringLiteral("from")));
+        keep.insert(QStringLiteral("to"), e.value(QStringLiteral("to")));
+        arrEdges.push_back(keep);
+    }
+
+    QJsonObject canonical;
+    canonical.insert(QStringLiteral("nodes"), arrNodes);
+    canonical.insert(QStringLiteral("edges"), arrEdges);
+    // 20260914 ZJH QJsonObject 的键本身有序，Compact 又不含空白，所以同一个流程
+    // 无论原文怎么排版、键怎么排，到这里都是同一串字节。CRC-32 复用帧格式那一份实现
+    const quint32 n = crc32Of(QJsonDocument(canonical).toJson(QJsonDocument::Compact));
+    // 20260914 ZJH 0 留给「算不出」。CRC 恰好算成 0 的概率是 2^-32，把它挪到 1 上与
+    // 「恰好撞上 1」是同一个量级的事，但**保住了 0 = 未知这条不变量**——比对方靠它决定要不要判
+    return n == 0 ? 1u : n;
+}
+
+QSet<QString> toolTypesOf(const QByteArray& flowJson) {
+    QSet<QString> set;
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return set;
+    for (const QJsonValue& v : doc.object().value(QStringLiteral("nodes")).toArray()) {
+        const QString strType = v.toObject().value(QStringLiteral("type")).toString();
+        if (!strType.isEmpty()) set.insert(strType);
+    }
+    return set;
+}
+
+bool toolSpecsCompatible(const ToolSpecMap& local, const ToolSpecMap& remote, const QSet<QString>& setTools,
+                         QString* pWhy, QStringList* pUnverifiable) {
+    if (remote.isEmpty()) return true;   // 20260914 ZJH 老版本从机没报：未知不算错
+    QStringList lstTools = setTools.values();
+    lstTools.sort();                     // 报文顺序稳定，同一个错每次报出来一个字不差
+    QStringList lstProblems;
+    for (const QString& strTool : lstTools) {
+        const auto itL = local.constFind(strTool);
+        if (itL == local.constEnd()) { if (pUnverifiable) *pUnverifiable << strTool; continue; }
+        const auto itR = remote.constFind(strTool);
+        if (itR == remote.constEnd()) { lstProblems << QStringLiteral("算子 %1：从机没有装").arg(strTool); continue; }
+        const QMap<QString, QString>& l = itL.value();
+        const QMap<QString, QString>& r = itR.value();
+        QStringList lstKeys;
+        for (auto it = l.constBegin(); it != l.constEnd(); ++it) {
+            const auto jt = r.constFind(it.key());
+            if (jt == r.constEnd())
+                lstKeys << QStringLiteral("键 %1 只有主机有").arg(it.key());
+            else if (jt.value() != it.value())
+                lstKeys << QStringLiteral("键 %1 主机 %2、从机 %3").arg(it.key(), it.value(), jt.value());
+        }
+        for (auto it = r.constBegin(); it != r.constEnd(); ++it)
+            if (!l.contains(it.key())) lstKeys << QStringLiteral("键 %1 只有从机有").arg(it.key());
+        if (!lstKeys.isEmpty()) lstProblems << QStringLiteral("算子 %1：%2").arg(strTool, lstKeys.join(QStringLiteral("；")));
+    }
+    if (lstProblems.isEmpty()) return true;
+    if (pWhy) *pWhy = lstProblems.join(QStringLiteral("。"));
+    return false;
+}
+
+bool flowAllowedOnSlave(const QString& strStation, const QByteArray& flowJson, QString* pErr) {
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return fail(QStringLiteral("工位 %1 的流程 JSON 解不开：%2").arg(strStation, err.errorString()));
+    const QJsonArray arr = doc.object().value(QStringLiteral("nodes")).toArray();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject node = v.toObject();
+        const QString strType = node.value(QStringLiteral("type")).toString();
+        if (!isMasterOnlyTool(strType)) continue;
+        // 20260914 ZJH 报文里工位、节点、算子类型三样都要有：现场拿着这句话能直接去方案里找到那一行
+        return fail(QStringLiteral("工位 %1 的节点「%2」用了算子 %3，而它只许主机用"
+                                   "（架构文档 §8.2：PLC 是主机全线唯一出口，从机不碰 PLC）")
+                        .arg(strStation, node.value(QStringLiteral("name")).toString(), strType));
+    }
+    return true;
 }
 
 bool isLocalExecutor(const QString& strExecutor) {

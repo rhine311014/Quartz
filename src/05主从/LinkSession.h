@@ -66,6 +66,7 @@ public:
         bool        bIsMaster = true;      // 主机先发 Hello；从机等 Hello 再回 HelloAck
         HelloMsg    hello;                 // 本端的版本与口令
         QStringList lstLocalTools;         // 从机侧回 HelloAck 时上报的算子清单
+        ToolSpecMap mapLocalToolSpecs;     // 20260914 ZJH HC11：从机侧回 HelloAck 时上报的算子参数签名表
         int         nHeartbeatMs    = 500;    // 架构文档 §8.4
         int         nMissesToLose   = 3;      // 连续漏这么多次判失联
         int         nBackoffStartMs = 100;    // 退避起点
@@ -119,6 +120,8 @@ public:
     SessionState state() const override { return m_state; }
     QString      lastError() const { return m_strLastError; }
     QStringList  remoteTools() const { return m_lstRemoteTools; }   // 主机侧：推方案前比对用
+    // 20260914 ZJH HC11：主机侧，对端报的算子参数签名表。空 = 对端没报（老版本），比对方一律不判
+    ToolSpecMap  remoteToolSpecs() const { return m_mapRemoteToolSpecs; }
     Stats        stats() const { return m_stats; }
     // 20260913 ZJH 退避相关的两个观察点，用例直接看它们比数尝试次数稳
     qint64       nextAttemptUs() const { return m_nNextAttemptUs; }
@@ -146,6 +149,7 @@ private:
     SessionState                      m_state = SessionState::Offline;
     QString                           m_strLastError;
     QStringList                       m_lstRemoteTools;
+    ToolSpecMap                       m_mapRemoteToolSpecs;
     Stats                             m_stats;
     quint32                           m_nNextSeq = 1;
     qint64                            m_nLastHeartbeatSentUs = 0;

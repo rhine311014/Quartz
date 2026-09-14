@@ -58,6 +58,12 @@ private:
                                                : QStringLiteral("（%1）").arg(m_pSession->lastError())));
         }
         m_pOwner->m_state.store(now);
+        // 20260914 ZJH HC11：**刚上线**那一刻把对端报的算子签名表抄出来，放在状态回调之前——
+        // 回调里主机装配层就要拿它比对。会话只属于本线程，别的线程只能读这份快照
+        if (now == SessionState::Online && now != m_stateLogged0 && m_pSession) {
+            QMutexLocker locker(&m_pOwner->m_statsMutex);
+            m_pOwner->m_mapRemoteToolSpecs = m_pSession->remoteToolSpecs();
+        }
         // 20260914 ZJH 推送与日志同一个判据（只在变化时），所以界面看到的档位序列与日志逐条对得上——
         // 排查时那两样能互相印证，是有意的
         if (now != m_stateLogged0 && m_pOwner->m_stateFn) m_pOwner->m_stateFn(now);
@@ -187,6 +193,11 @@ bool LinkWorker::send(LinkMsgType type, const QByteArray& payload, QString* pErr
 LinkWorker::Stats LinkWorker::stats() const {
     QMutexLocker locker(&m_statsMutex);
     return m_stats;
+}
+
+ToolSpecMap LinkWorker::remoteToolSpecs() const {
+    QMutexLocker locker(&m_statsMutex);
+    return m_mapRemoteToolSpecs;
 }
 
 LinkSession::Stats LinkWorker::sessionStats() const {

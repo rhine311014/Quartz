@@ -242,6 +242,14 @@ TEST_CASE("执行器 ⑥: 远程四个动作编成正确的消息，从机那头
     QString strErr;
 
     REQUIRE(ex.pushFlow(QByteArrayLiteral("{\"nodes\":[],\"edges\":[]}"), 9, &strErr));
+    // 20260914 ZJH HC10：从机不许跑 PLC 类算子（架构文档 §8.2，用户 2026-09-14 裁定「拦」）。
+    // **拦在推之前**——方案根本不离开主机。拦在从机侧的话方案已经过了网，
+    // 主机只收到一条「拒了」，要再翻一次日志才知道拒在哪
+    const int nBeforeBad = static_cast<int>(link.wire.toB.size());
+    CHECK_FALSE(ex.pushFlow(
+        QByteArrayLiteral("{\"nodes\":[{\"name\":\"写PLC\",\"type\":\"PlcWrite\"}],\"edges\":[]}"), 10, &strErr));
+    CHECK(strErr.contains(QStringLiteral("写PLC")));
+    CHECK(link.wire.toB.size() == nBeforeBad);   // 一个字节都没发出去
     REQUIRE_MESSAGE(ex.setParam(QStringLiteral("卡尺"), QStringLiteral("阈值"), 12.5, &strErr), strErr.toStdString());
     REQUIRE(ex.trigger(31, 777'000, &strErr));
     link.flush();
@@ -354,4 +362,87 @@ TEST_CASE("执行器 ⑨: 同一段主机侧代码驱动本地与远程两者") 
     CHECK(rLocal.bReady);   CHECK(rRemote.bReady);
     CHECK(rLocal.bParam);   CHECK(rRemote.bParam);
     CHECK(rLocal.bTrigger); CHECK(rRemote.bTrigger);
+}
+
+// ======================= HC10：方案版本戳 =======================
+
+TEST_CASE("执行器 ⑩: 从机上报的记录带着别的方案指纹时丢弃，未知不算错") {
+    // 20260914 ZJH 架构文档 §8.7。一条用旧方案算出来的记录进了汇总，就是给一个按旧规格检的件
+    // 盖了新规格的章。丢弃的判据要窄：**只有两边都有指纹且不一样**才丢——0 是「未知」，
+    // 老版本从机的记录照收
+    LinkPair link;
+    link.handshake();
+    RemoteExecutor ex(QStringLiteral("工位RA"), *link.pMaster);
+    std::vector<RunRecord> vec;
+    ex.setRecordSink([&vec](const RunRecord& r) { vec.push_back(r); });
+    std::vector<std::pair<quint32, quint32>> vecStale;
+    ex.setStaleRecordSink([&vecStale](quint32 nGot, quint32 nExp) { vecStale.emplace_back(nGot, nExp); });
+
+    RunRecordMsg m;
+    m.strStation = QStringLiteral("工位RA");
+    m.nPartNo = 1; m.bOk = true;
+    LinkFrame f;
+    f.type = LinkMsgType::RunRecord;
+
+    // ① 没设期望 ⇒ 什么都不比，带任何指纹都收
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 1);
+
+    // ② 设了期望：一样的收，不一样的丢；丢了要计数、要回调、**但仍返回 true**（它确实是这个工位的帧）
+    ex.setExpectedFlowVersion(0x1234);
+    m.nFlowVersion = 0x1234;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 2);
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));                  // 消化掉了（不该让给下一个执行器去猜）
+    CHECK(vec.size() == 2);                 // 但没进 sink
+    CHECK(ex.staleRecords() == 1);
+    REQUIRE(vecStale.size() == 1);
+    CHECK(vecStale[0].first == 0xABCDu);
+    CHECK(vecStale[0].second == 0x1234u);
+
+    // ③ 记录上是 0（老版本从机没这个键）⇒ 未知不算错，照收
+    m.nFlowVersion = 0;  f.payload = m.toPayload();
+    CHECK(ex.dispatch(f));
+    CHECK(vec.size() == 3);
+    CHECK(ex.staleRecords() == 1);
+
+    // ④ 不是我的工位 ⇒ 一个字都不动，也不算丢
+    m.strStation = QStringLiteral("工位RB");
+    m.nFlowVersion = 0xABCD;  f.payload = m.toPayload();
+    CHECK_FALSE(ex.dispatch(f));
+    CHECK(ex.staleRecords() == 1);
+}
+
+TEST_CASE("执行器 ⑪: 推方案前过规格闸，闸说不行就不推、原因原样往外传、一个字节都不发") {
+    // 20260914 ZJH HC11（用户裁定「参数规格不一致 ⇒ 拒绝推送，报明哪个算子哪些键」）。
+    // 闸怎么判由拥有者定（它手里才有两端的签名表），本类只保证**方案不离开主机**
+    LinkPair link;
+    link.handshake();
+    RemoteExecutor ex(QStringLiteral("工位RG"), *link.pMaster);
+    const QByteArray flow = QByteArrayLiteral(R"({"nodes":[{"name":"卡","type":"Caliper","params":{}}],"edges":[]})");
+    QString strErr;
+
+    // 没接闸 ⇒ 照推
+    REQUIRE(ex.pushFlow(flow, 1, &strErr));
+    const int nAfterFirst = link.wire.toB.size();
+
+    int nAsked = 0;
+    ex.setPushGate([&](const QByteArray& j, QString* pErr) {
+        ++nAsked;
+        CHECK(j == flow);
+        if (pErr) *pErr = QStringLiteral("算子 Caliper：键 threshold 主机 Double|0|50、从机 Double|0|100");
+        return false;
+    });
+    CHECK_FALSE(ex.pushFlow(flow, 2, &strErr));
+    CHECK(nAsked == 1);
+    CHECK(strErr.contains(QStringLiteral("算子 Caliper")));
+    CHECK(strErr.contains(QStringLiteral("键 threshold")));
+    CHECK(link.wire.toB.size() == nAfterFirst);   // 一个字节都没发
+
+    ex.setPushGate([&](const QByteArray&, QString*) { ++nAsked; return true; });
+    CHECK(ex.pushFlow(flow, 3, &strErr));
+    CHECK(nAsked == 2);
+    CHECK(link.wire.toB.size() > nAfterFirst);
 }

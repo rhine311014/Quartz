@@ -1,4 +1,5 @@
 #include "SlaveAgent.h"
+#include "LinkConfig.h"   // 20260914 ZJH HC10：flowFingerprint——推方案成功后从推来的那份重算指纹
 #include "Logger.h"
 #include "Clock.h"
 
@@ -18,7 +19,13 @@ QByteArray SlaveAgent::heartbeatPayload() const {
     // 主机至少还知道那一段有没有洞
     hb.nUplinkDropped = m_stats.nRecordsDropped;
     hb.mapLastPartNo = m_mapLastPartNo;   // 20260914 ZJH HC9：主机靠它发现件号错位
+    hb.mapFlowVersion = m_mapFlowVersion;  // 20260914 ZJH HC10：主机靠它发现两台机方案不一致
     return hb.toPayload();
+}
+
+void SlaveAgent::setFlowVersion(const QString& strStation, quint32 nFlowVersion) {
+    QMutexLocker locker(&m_mutex);
+    m_mapFlowVersion.insert(strStation, nFlowVersion);
 }
 
 void SlaveAgent::addStation(const QString& strStation, IStationExecutor* pExecutor) {
@@ -44,8 +51,9 @@ void SlaveAgent::ack(quint32 nCmdSeq, bool bOk, const QString& strError) {
     if (!bOk) QZ_LOGW("SlaveAgent", QStringLiteral("拒绝命令（seq %1）：%2").arg(nCmdSeq).arg(strError));
 }
 
-QByteArray SlaveAgent::encodeRecord(const vision::RunRecord& rec) {
+QByteArray SlaveAgent::encodeRecord(const vision::RunRecord& rec, quint32 nFlowVersion) {
     RunRecordMsg m;
+    m.nFlowVersion = nFlowVersion;   // 20260914 ZJH HC10：这条记录是用哪份方案算的
     m.strStation = rec.strStation;
     m.nPartNo = rec.nPartNo;
     m.nRunSeq = rec.nRunSeq;
@@ -72,8 +80,9 @@ void SlaveAgent::onRecord(const vision::RunRecord& rec) {
     // 而链路的 socket 只许在链路线程上碰。真正发出去由 poll() 做，最多晚一个 tick。
     // 顺带的好处：「在线直发 / 离线缓着」两条路合成一条，少一处会走歪的分支——
     // HC6 那版里「发失败也要进缓冲」是靠一句注释维持的，现在它是结构上唯一的可能
-    const QByteArray payload = encodeRecord(rec);
     QMutexLocker locker(&m_mutex);
+    // 20260914 ZJH HC10：盖上这一站现在跑的方案指纹。没登记过就是 0（未知），主机对 0 不判
+    const QByteArray payload = encodeRecord(rec, m_mapFlowVersion.value(rec.strStation, 0));
     // 20260914 ZJH HC9：记下这一站最后出的那个件号。件号为 0（未知）时不记——
     // 记了的话主机比对时会看到一个永远停在 0 的数，那比没有更误导
     if (rec.nPartNo != 0) m_mapLastPartNo.insert(rec.strStation, rec.nPartNo);
@@ -87,6 +96,9 @@ void SlaveAgent::handlePushFlow(const LinkFrame& f) {
     IStationExecutor* pEx = executorOf(m.strStation);
     if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
     const bool bOk = pEx->pushFlow(m.flowJson, m.nFlowVersion, &strErr);
+    // 20260914 ZJH HC10：推成功了，这一站从此跑的是推来的那份——指纹从**那份**重算，
+    // 不拿主机在消息里写的 nFlowVersion 当真。报的永远是实际在跑的，不是被告知的
+    if (bOk) setFlowVersion(m.strStation, flowFingerprint(m.flowJson));
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
 

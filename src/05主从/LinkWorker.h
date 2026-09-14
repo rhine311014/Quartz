@@ -90,6 +90,9 @@ public:
     Stats stats() const;
     // 20260914 ZJH 用例与诊断用：链路线程当前那条会话的统计快照（未启动时全零）
     LinkSession::Stats sessionStats() const;
+    // 20260914 ZJH HC11：对端上线时报的算子参数签名表的**快照**，任意线程可读（推方案前比对、
+    // 上线时比对都在别的线程上）。会话只属于链路线程，别人不能直接问它。未上线过为空
+    ToolSpecMap remoteToolSpecs() const;
 
 private:
     class Worker;
@@ -116,6 +119,7 @@ private:
     // 20260914 ZJH 会话统计的**快照**，每拍由链路线程更新。直接去读会话里那份是跨线程读，
     // 而 LinkSession 的统计没有锁——它本来就只打算被一条线程碰
     LinkSession::Stats               m_sessionStats;
+    ToolSpecMap                      m_mapRemoteToolSpecs;   // 受 m_statsMutex 保护
 };
 
 }

@@ -1,4 +1,5 @@
 #include "RemoteExecutor.h"
+#include "LinkConfig.h"   // 20260914 ZJH HC10：flowAllowedOnSlave（只许主机用的算子）
 #include "Logger.h"
 
 namespace quartz::link {
@@ -7,6 +8,15 @@ RemoteExecutor::RemoteExecutor(const QString& strStation, ILinkSender& sender)
     : m_strStation(strStation), m_pSender(&sender) {}
 
 bool RemoteExecutor::pushFlow(const QByteArray& flowJson, quint32 nFlowVersion, QString* pErr) {
+    // 20260914 ZJH HC10（用户 2026-09-14 裁定「拦，并报明是哪个工位哪个节点」）：
+    // 从机不许跑 PLC 类算子（架构文档 §8.2：PLC 是主机全线唯一出口）。
+    // **拦在这里**而不是拦在从机侧：拦在这里，方案根本不会离开主机，现场看到的是
+    // 「推方案失败 + 一句说清是哪一行」；拦在从机侧的话方案已经过了网，
+    // 而主机那边只会收到一条 Ack 说「拒了」——要再翻一次日志才知道拒在哪
+    if (!flowAllowedOnSlave(m_strStation, flowJson, pErr)) return false;
+    // 20260914 ZJH HC11：参数规格闸。同样拦在主机这边——方案不离开主机，现场看到的是
+    // 「推方案失败 + 一句点名哪个算子哪些键」，而不是从机那头一条 Ack 说「拒了」
+    if (m_pushGate && !m_pushGate(flowJson, pErr)) return false;
     PushFlowMsg m;
     m.strStation = m_strStation;
     m.flowJson = flowJson;        // 原样转发不解释
@@ -52,6 +62,15 @@ bool RemoteExecutor::dispatch(const LinkFrame& frame) {
         return false;
     }
     if (m.strStation != m_strStation) return false;   // 不是我的，原样让给下一个
+
+    // 20260914 ZJH HC10：是我的，但是用**另一份方案**算出来的——丢弃。返回 true：这一帧
+    // 已经被消化（它确实是这个工位的），不该再让给下一个执行器去猜。
+    // 两边任一是 0 都不比：0 = 未知，拿未知去判错比不判更糟
+    if (m_nExpectedFlow != 0 && m.nFlowVersion != 0 && m.nFlowVersion != m_nExpectedFlow) {
+        m_nStale.fetch_add(1);
+        if (m_stale) m_stale(m.nFlowVersion, m_nExpectedFlow);
+        return true;
+    }
 
     vision::RunRecord rec;
     rec.strStation = m.strStation;

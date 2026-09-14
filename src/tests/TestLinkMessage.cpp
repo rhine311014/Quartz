@@ -317,3 +317,39 @@ TEST_CASE("消息 ⑪: 运行记录带 hasFrame，缺字段时按「有帧」读
     CHECK(got.bHasFrame);
     CHECK(got.bOk);
 }
+
+// ======================= HC11：参数指纹 =======================
+
+TEST_CASE("报文 ⑧: HelloAck 带每个算子的参数签名表，往返不丢；缺键就是空表") {
+    // 20260914 ZJH 只比算子名字挡不住版本漂移（同名 Caliper 装着旧版插件握手照过），
+    // 所以 HelloAck 连参数规格签名一起报。零个参数的算子也要占一格——「有这个算子但没参数」
+    // 与「没这个算子」是两回事，主机据此分得出「从机没装」与「规格不同」
+    HelloAckMsg m;
+    m.nProtocolVersion = 1;
+    m.strSoftwareVersion = QStringLiteral("0.9.3");
+    m.strHalconVersion = QStringLiteral("26.5");
+    m.lstTools = {QStringLiteral("Caliper"), QStringLiteral("Judge")};
+    m.mapToolSpecs.insert(QStringLiteral("Caliper"), {{QStringLiteral("threshold"), QStringLiteral("Double|0|100")},
+                                                      {QStringLiteral("mode"), QStringLiteral("Enum|~|~")}});
+    m.mapToolSpecs.insert(QStringLiteral("Judge"), {});
+    HelloAckMsg got;
+    QString strErr;
+    REQUIRE_MESSAGE(HelloAckMsg::fromPayload(m.toPayload(), &got, &strErr), strErr.toStdString());
+    REQUIRE(got.mapToolSpecs.size() == 2);
+    CHECK(got.mapToolSpecs.value(QStringLiteral("Caliper")).value(QStringLiteral("threshold")) == QStringLiteral("Double|0|100"));
+    CHECK(got.mapToolSpecs.value(QStringLiteral("Caliper")).value(QStringLiteral("mode")) == QStringLiteral("Enum|~|~"));
+    CHECK(got.mapToolSpecs.contains(QStringLiteral("Judge")));
+    CHECK(got.mapToolSpecs.value(QStringLiteral("Judge")).isEmpty());
+
+    // 老版本从机的 HelloAck 没有这个键 ⇒ 空表（主机对空表不判）
+    HelloAckMsg old;
+    old.nProtocolVersion = 1;
+    old.strSoftwareVersion = QStringLiteral("0.9.3");
+    old.strHalconVersion = QStringLiteral("26.5");
+    REQUIRE(HelloAckMsg::fromPayload(old.toPayload(), &got, &strErr));
+    CHECK(got.mapToolSpecs.isEmpty());
+
+    // 形状错要报错，不静默当成空
+    CHECK_FALSE(HelloAckMsg::fromPayload(QByteArrayLiteral(R"({"protocol":1,"software":"0.9.3","halcon":"26.5","toolSpecs":[1]})"), &got, &strErr));
+    CHECK(strErr.contains(QStringLiteral("toolSpecs")));
+}
