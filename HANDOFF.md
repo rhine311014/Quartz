@@ -269,7 +269,7 @@ C# 示例本机 `dotnet build` + 跑通（.NET SDK 10.0.400），并用 GDI+ 读
 
 1. 先问用户**件号来源**（PLC 件号寄存器 / 主机计数器），那是远程触发的前提。
 2. 或按用户点题换方向。
-3. 跑测试：`.\scriptsun_tests.ps1`，应得 `total=656 passed=656 failed=0`。
+3. 跑测试：`.\scripts\run_tests.ps1`，应得 `total=656 passed=656 failed=0`。
    过滤用 `-SourceFilter "*TestXxx.cpp"`（`-tc` 拿中文用例名匹配，控制台代码页对不上，永远匹配不到）。
 
 ## 6. 需要用户确认的决策
