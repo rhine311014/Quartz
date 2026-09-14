@@ -2,6 +2,12 @@
 
 ## [2026-09-15]
 
+### 03:30 - 界面线收口：验收记录、并入本地 main 的 3 个提交、推送并快进 origin/main
+- **修改文件**: `docs/验收记录-界面线-0915.md`（新增）、`src/01视觉内核/StationRunner.h`（合并冲突消解）、`HANDOFF.md`
+- **修改类型**: 新增 / 合并
+- **修改内容**: ① 界面线验收记录（交付清单、闸门、八处设计取舍、十条人工验收、遗留与跨线）。② 把本地 `main` 上驱动线未推送的三个提交（补交三份文档、`StationRunner.h` 声明重排、HANDOFF）并进本分支。冲突一处：主干重排后的 `softTrigger()` 是旧签名，本分支已是 HC6-T5 的 `softTrigger(quint64 nPartNo = 0)`——按主干的新位置放本分支的签名与 HC6-T5 注释，删掉重复的旧声明。③ 合并后全量 **853 passed / 0 failed**（19867 断言）、0 警告、无头 `pass=20 result=ok`、GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。④ 按用户 09-14 常设授权推送分支并快进 `origin/main`。
+- **关联功能**: 界面线结项
+
 ### 03:00 - M8-T1 权限与审计：三角色能力表、本地用户表、权限门、登录框、用户管理、四条通路审计（界面/HMI 线）
 - **修改文件**: `src/00工程底座/{Audit.h,Audit.cpp}`（新增）、`src/08权限/{Role.h,Capability.h,Capability.cpp,UserStore.h,UserStore.cpp,PermGuard.h,PermGuard.cpp,README.md}`（新增/改）、`src/09界面/登录/{LoginDialog.h,LoginDialog.cpp,UserManagerDialog.h,UserManagerDialog.cpp}`（新增）、`src/01视觉内核/{Solution.cpp,RecipeManager.cpp}`、`src/01视觉内核/abi/CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestPermissions.cpp（新增）}`、`docs/images/{m8-login-elevate.png,m8-user-manager.png}`（新增）
 - **修改类型**: 新增 / 修改
