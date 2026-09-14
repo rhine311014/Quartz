@@ -44,11 +44,13 @@ HalconView::~HalconView() {
     if (m_pDrawing) {
         try {
             if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+            if (m_pWindow && m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("HalconView", QStringLiteral("析构 detach drawing object 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         } catch (...) {
         }
         m_pDrawing.reset();
+        m_pDrawing2.reset();
     }
     m_pWindow.reset();
 }
@@ -254,8 +256,18 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
             m_pDrawing->CreateDrawingObjectRectangle2(vecParams[0], vecParams[1], vecParams[2], vecParams[3], vecParams[4]);
         } else if (strShape == QStringLiteral("circle") && vecParams.size() >= 3) {
             m_pDrawing->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[2]);
+        } else if (strShape == QStringLiteral("ellipse") && vecParams.size() >= 5) {
+            // 20260914 ZJH M1-T6：签名先查 HDrawingObject.h——CreateDrawingObjectEllipse(Row, Column, Phi, Radius1, Radius2)，
+            // 与 ViewGeometry 表里 row,col,phi,ra,rb 的顺序一致
+            m_pDrawing->CreateDrawingObjectEllipse(vecParams[0], vecParams[1], vecParams[2], vecParams[3], vecParams[4]);
+        } else if (strShape == QStringLiteral("annulus") && vecParams.size() >= 4) {
+            // 20260914 ZJH M1-T6：环 = 外圆 + 内圆两个对象（HALCON 没有环的 drawing object）。
+            // 外圆是 m_pDrawing（圆心以它为准），内圆是 m_pDrawing2，各自可拖；取回时若内径 ≥ 外径按取消处理
+            m_pDrawing->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[3]);
+            m_pDrawing2 = std::make_unique<HalconCpp::HDrawingObject>();
+            m_pDrawing2->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[2]);
         } else {
-            // 20260904 ZJH roiToDrawingParams 只认 rect1/rect2/circle 三种且已按形状校验过键的个数，理论上
+            // 20260904 ZJH roiToDrawingParams 只认表里那几种形状（20260914 M1-T6 起含 ellipse/annulus）且已按形状校验过键的个数，理论上
             // 走不到这里；防御式兜底，不让半初始化的 m_pDrawing 挂到窗口上
             m_pDrawing.reset();
             QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：未知形状或参数不足 %1").arg(strShape));
@@ -264,10 +276,12 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
         }
         // 20260904 ZJH 挂到窗口上才会真正出现手柄、才能交互；非阻塞——挂完立刻返回，用户拖动由 HALCON 自己接管
         m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+        if (m_pDrawing2) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
         m_bRoiEditing = true;
         m_strRoiShape = strShape;
     } catch (HalconCpp::HException& e) {
         m_pDrawing.reset();
+        m_pDrawing2.reset();
         QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         emit roiEditCancelled();
     }
@@ -301,12 +315,28 @@ void HalconView::endRoiEdit(bool bAccept) {
                            .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
                 } else if (m_strRoiShape == QStringLiteral("circle")) {
                     htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+                } else if (m_strRoiShape == QStringLiteral("ellipse")) {
+                    // 20260914 ZJH M1-T6：椭圆 drawing object 的参数名 row/column/phi/radius1/radius2（get_drawing_object_params 文档）
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                           .Append(HalconCpp::HTuple("radius1")).Append(HalconCpp::HTuple("radius2"));
+                } else if (m_strRoiShape == QStringLiteral("annulus")) {
+                    // 20260914 ZJH M1-T6：先取外圆的 row/column/radius，内径在下面另取（两个对象各问各的）
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
                 }
                 if (htNames.Length() > 0) {
                     const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
                     QVector<double> vecParams;
                     // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
                     for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
+                    if (m_strRoiShape == QStringLiteral("annulus") && m_pDrawing2 && vecParams.size() == 3) {
+                        // 20260914 ZJH M1-T6：环 → row, col, rIn, rOut（ViewGeometry 表的键序）。圆心以外圆为准——
+                        // 两圆各自可拖，用户把内圆拖偏了也只取它的半径，环仍是同心的；内径 ≥ 外径由
+                        // drawingParamsToRoi 返回空表 → 下面按取消处理
+                        const double dOuter = vecParams[2];
+                        const double dInner = m_pDrawing2->GetDrawingObjectParams(HalconCpp::HTuple("radius"))[0].D();
+                        vecParams[2] = dInner;
+                        vecParams.push_back(dOuter);
+                    }
                     // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
                     // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
                     // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
@@ -338,10 +368,12 @@ void HalconView::endRoiEdit(bool bAccept) {
     }
     try {
         if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+        if (m_pWindow && m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
     } catch (HalconCpp::HException& e) {
         QZ_LOGW("HalconView", QStringLiteral("endRoiEdit detach 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
     m_pDrawing.reset();
+    m_pDrawing2.reset();
     m_bRoiEditing = false;
     redraw();   // 20260904 ZJH ROI 手柄本身也是窗口上的图形，撤下后要重画一次，不然残影会留在屏幕上
 }

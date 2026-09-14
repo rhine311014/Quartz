@@ -72,6 +72,8 @@ QString roiShapeOf(const abi::ParamSpec& spec);
 //   rect1  → row1, col1, row2, col2
 //   rect2  → row, col, phi, len1, len2
 //   circle → row, col, radius
+//   ellipse → row, col, phi, ra, rb          （20260914 ZJH M1-T6；长半轴 ra 沿 phi）
+//   annulus → row, col, rIn, rOut            （20260914 ZJH M1-T6；rIn ≥ rOut 时 drawingParamsToRoi 返回空表 = 取消）
 // 缺键返回 false 并把缺的键名写进 pErr（方案手写坏了要看得见，不能静默补 0）
 bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector<double>* pOut, QString* pErr);
 // 20260904 ZJH 反向：参数个数不对返回空表，调用方保留原值

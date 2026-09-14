@@ -104,6 +104,10 @@ private:
 
     std::unique_ptr<HalconCpp::HWindow>        m_pWindow;
     std::unique_ptr<HalconCpp::HDrawingObject> m_pDrawing;
+    // 20260914 ZJH M1-T6：环（annulus）用**两个同心圆** drawing object——HALCON 没有环的 drawing object。
+    // m_pDrawing 是外圆（它的圆心为准），m_pDrawing2 是内圆；其余形状 m_pDrawing2 恒空。
+    // 挂/摘/析构三处都要成对处理它，漏一处就是一个挂在窗口上的悬空对象
+    std::unique_ptr<HalconCpp::HDrawingObject> m_pDrawing2;
     abi::FramePtr                              m_pFrame;
     std::shared_ptr<const vision::DisplayPack> m_pDisplay;
     ViewRect                                   m_part;

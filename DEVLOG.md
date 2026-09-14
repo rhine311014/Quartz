@@ -2,6 +2,16 @@
 
 ## [2026-09-14]
 
+### 22:10 - M1-T6 ROI 新形状（视图侧）：椭圆与环的在图编辑、几何表、给算法线的协调说明（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,HalconView.h,HalconView.cpp}`, `src/tests/TestViewGeometry.cpp`, `docs/跨线协调-ROI形状.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 总体计划 M1-T6 的 ROI 新形状横跨两条线：**视图侧**（在图编辑的 drawing object、几何换算表、存取）归本线，本轮做完；**算子侧**（`ToolHelpers` 的 `PlacedShape/roiRegion` 加椭圆与环、八个算子把新形状列进 `lstEnumText`）在 `06检测工具` 的地盘上，按架构线对本线的做法写了一份"不用问我任何问题就能开工"的协调说明交给算法线。在算子侧接上之前，设置窗口的形状下拉只列算子声明过的形状，**不会出现半成品**。
+  **约定定死在几何表里并有用例钉住键序**：`ellipse → row,col,phi,ra,rb`（长半轴沿 phi，与 HALCON `CreateDrawingObjectEllipse`/`GenEllipse` 参数序一致，签名先查了头文件）；`annulus → row,col,rIn,rOut`（内径在前）。**环没有对应的 drawing object**，在图编辑用两个同心圆对象：外圆 `m_pDrawing`（圆心以它为准）、内圆 `m_pDrawing2`，挂/摘/析构三处成对处理，漏一处就是一个挂在窗口上的悬空对象。取回时 `rIn ≥ rOut` 由 `drawingParamsToRoi` 返回空表 → 沿 HalconView 对空表的既定口径"当取消处理，绝不把空表当成一次有效编辑发出去"——两圆各自可拖，用户完全可能把内圆拖得比外圆还大。
+  **视图工具条**（十字线/坐标+灰度/两点测距/1:1/适配/截图）H1 P3 时已经有了，本轮不重做；计划里的"三点角度"未做，如实记着。
+  **闸门**：0 错误 0 警告；全量 **785 passed / 0 failed**（18930 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T6（视图侧）/ 跨线协调 → 算法线
+
+
 ### 21:45 - M1-T4 节点设置：改参去抖自动运行到此（D3）、设定页标准/详细、输出页（界面/HMI 线）
 - **修改文件**: `src/09界面/节点设置/{OutputPage.h,OutputPage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`, `src/07适配层/AppSettings.{h,cpp}`, `src/01视觉内核/Solution.{h,cpp}`（加 `setNodeExtra`）, `src/09界面/CMakeLists.txt`, `src/tests/{TestSolutionNodeExtra.cpp,CMakeLists.txt}`
 - **修改类型**: 新增

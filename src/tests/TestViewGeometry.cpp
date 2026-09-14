@@ -256,3 +256,36 @@ TEST_CASE("overlayDrawable: 非有限坐标的图元一律不画，有限的照�
         CHECK(overlayDrawable(empty));
     }
 }
+
+// 20260914 ZJH M1-T6：ROI 形状表加 ellipse / annulus。键序必须与 HALCON 的 drawing object / GenEllipse 参数序
+// 一致——这张表只靠**顺序**与 HalconView 那边的参数名 tuple 对应，错一位就是把长轴写进 phi
+TEST_CASE("ViewGeometry: ellipse 与 annulus 的 ROI 键序与往返") {
+    QVector<double> params;
+    QString strErr;
+    REQUIRE(roiToDrawingParams("ellipse", QVariantMap{{"row", 100.0}, {"col", 200.0}, {"phi", 0.3}, {"ra", 40.0}, {"rb", 20.0}}, &params, &strErr));
+    REQUIRE(params.size() == 5);
+    CHECK(params[2] == doctest::Approx(0.3));    // phi 在第 3 位
+    CHECK(params[3] == doctest::Approx(40.0));   // ra 在第 4 位
+    const QVariantMap backE = drawingParamsToRoi("ellipse", params);
+    CHECK(backE.value("ra").toDouble() == doctest::Approx(40.0));
+    CHECK(backE.value("rb").toDouble() == doctest::Approx(20.0));
+    CHECK(backE.size() == 5);
+
+    REQUIRE(roiToDrawingParams("annulus", QVariantMap{{"row", 50.0}, {"col", 60.0}, {"rIn", 10.0}, {"rOut", 30.0}}, &params, &strErr));
+    REQUIRE(params.size() == 4);
+    CHECK(params[2] == doctest::Approx(10.0));   // rIn 在前
+    const QVariantMap backA = drawingParamsToRoi("annulus", params);
+    CHECK(backA.value("rIn").toDouble() == doctest::Approx(10.0));
+    CHECK(backA.value("rOut").toDouble() == doctest::Approx(30.0));
+    // 缺键要点名
+    CHECK_FALSE(roiToDrawingParams("annulus", QVariantMap{{"row", 50.0}}, &params, &strErr));
+    CHECK(strErr.contains("rIn"));
+}
+
+TEST_CASE("ViewGeometry: 环的内径不小于外径时换算返回空表——按取消处理，不写进方案") {
+    // 20260914 ZJH 两圆各自可拖，用户完全可能把内圆拖得比外圆还大。那不是一个环；HalconView 对空表的
+    // 既定口径是"当取消处理，绝不把空表当成一次有效编辑发出去"，这里沿用同一条路
+    CHECK(drawingParamsToRoi("annulus", QVector<double>{50.0, 60.0, 30.0, 10.0}).isEmpty());
+    CHECK(drawingParamsToRoi("annulus", QVector<double>{50.0, 60.0, 30.0, 30.0}).isEmpty());
+    CHECK_FALSE(drawingParamsToRoi("annulus", QVector<double>{50.0, 60.0, 10.0, 30.0}).isEmpty());
+}

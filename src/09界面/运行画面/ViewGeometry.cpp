@@ -178,6 +178,11 @@ bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector
         {QStringLiteral("rect1"),  {QStringLiteral("r1"), QStringLiteral("c1"), QStringLiteral("r2"), QStringLiteral("c2")}},
         {QStringLiteral("rect2"),  {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("len1"), QStringLiteral("len2")}},
         {QStringLiteral("circle"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("radius")}},
+        // 20260914 ZJH M1-T6：两种新形状。键序与 HALCON 的 drawing object / GenEllipse 参数序一致：
+        //   ellipse → row, col, phi, ra, rb（长半轴沿 phi）；annulus → row, col, rIn, rOut（内径在前）。
+        // 环没有对应的 drawing object，在图编辑用两个同心圆对象（HalconView），这张表只管键名与顺序
+        {QStringLiteral("ellipse"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("ra"), QStringLiteral("rb")}},
+        {QStringLiteral("annulus"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("rIn"), QStringLiteral("rOut")}},
     };
     for (const auto& [strName, lstKeys] : s_vecShapes) {
         if (strName != strShape) continue;
@@ -208,6 +213,15 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
         out.insert(QStringLiteral("phi"), params[2]); out.insert(QStringLiteral("len1"), params[3]); out.insert(QStringLiteral("len2"), params[4]);
     } else if (strShape == QStringLiteral("circle") && params.size() >= 3) {
         out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("radius"), params[2]);
+    } else if (strShape == QStringLiteral("ellipse") && params.size() >= 5) {
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("phi"), params[2]);
+        out.insert(QStringLiteral("ra"), params[3]); out.insert(QStringLiteral("rb"), params[4]);
+    } else if (strShape == QStringLiteral("annulus") && params.size() >= 4) {
+        // 20260914 ZJH 环：内径必须小于外径。两圆各自可拖，用户完全可能把内圆拖得比外圆还大——
+        // 那不是一个环，返回空表让调用方按"取消"处理（HalconView 对空表的既定口径），而不是写进方案
+        if (!(params[2] < params[3])) return out;
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]);
+        out.insert(QStringLiteral("rIn"), params[2]); out.insert(QStringLiteral("rOut"), params[3]);
     }
     return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
 }
