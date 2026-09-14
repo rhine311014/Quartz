@@ -320,3 +320,43 @@ C# 示例本机 `dotnet build` + 跑通（.NET SDK 10.0.400），并用 GDI+ 读
 1. **界面线接主从显示**（链路状态 / 漏件数 / 件号错位告警 / 复位按钮）——跨线协调。
 2. `docs/验收记录-HC7.md` §8、`HC8.md` §7、`HC9.md` §7 三份人工验收清单都还没复核。
 3. 卷材要不要现在开（要动 `Frame` 与 ABI 契约）。
+
+---
+
+# HANDOFF（界面/HMI 线）— M1 操作骨架结项
+
+> 保存时间: 2026-09-15 00:10
+> 触发原因: **M1 七个切片全部落地**（里程碑）。按线署名追加，不覆盖上面各线的段落（同一仓库多会话并行）。
+
+## 1. 当前任务主题
+
+本会话 = 半导体 HMI 专家（高性能渲染 + SPC），兼总体计划 `09界面` 全部界面项。用户 09-14 常设授权：
+「一直向后开发，全部开发完成后推送合并到 main，中间不用每次询问」。
+
+## 2. 已完成
+
+分支 `worktree-h1-p3-view-integration`（工作树 `.claude/worktrees/h1-p3-view-integration`），**全部本地未推送**。
+M0 收口 → M1-T1…T7 全部提交，最近八个提交：T3 → 主从上屏 → T5 → T4 → T6 视图侧 → T6 收口（区域页）→ T7a/T7b/T7c。
+验收记录 `docs/验收记录-M1.md`（§5 七条人工验收等用户；§6 遗留）。
+最后闸门：808 passed / 0 failed、0 警告、无头 pass=20、GUI 冒烟 ExitCode=0。
+
+## 3. 未完成 / 下一步
+
+- [ ] **人工验收** `docs/验收记录-M1.md` §5 七条；T7 全部与 T6「区域」页正文**没有真机点验**（用户当时在用机器，坐标点击停手）。
+- [ ] 下一个切片：M2 的三项都是算法线的算子（位置修正 / 计算节点 / 条件分支），界面线在 M2 只有「判定页表达式行」「连线条件标签」两个尾巴，要等算子先落。
+      界面线可独立开工的是 **M3-T5 的界面部分**（趋势监视页签 TrendPanel、日志面板 LogPanel、报警面板 AlarmPanel）与 **M3-T4 历史/NG 墙**（先做内存环形缓冲版，RecordStore 落地后再接）。
+- [ ] 全部做完后：rebase/merge 到 origin/main，全量闸门，**推送**（用户已授权）。
+- [ ] 跨线：ROI 椭圆/环算子侧（`docs/跨线协调-ROI形状.md` 第二版）→ 算法线；`Solution::setNodeExtra` 的加入 → 架构线知会（已记 DEVLOG）。
+
+## 4. 关键文件
+
+- `src/09界面/编辑器/FlowCommands.*`：撤销命令层（按原下标还原，先做后记）；`FlowClipboard.*`、`NodeAlign.*`、`FlowReorder.*`、`FlowListRows.*`、`FlowListView.*`。
+- `src/09界面/节点设置/RegionRows.* / RegionPage.*`：区域页（形状枚举按"被 Roi 行依赖"认，不写死键名）。
+- `src/09界面/运行画面/ViewGeometry.*`：ROI 形状表（含 ellipse/annulus）与 `roiSummaryText` 唯一出处。
+
+## 5. 纪律（本线踩过的）
+
+- 提交只列具体路径、`git commit -q -F- -- <paths>`；别 `git add -A`。
+- 用户在用机器时**不做坐标点击**（会落进别人的窗口）；截图前先看一眼前台是谁。
+- Bash 里带变量/`&&` 长链会被工作树守卫拒绝：拆成一条条简单命令；Python 脚本用 Write 写再跑。
+
