@@ -7,8 +7,10 @@
 #include "ParamSet.h"
 
 #include <QGraphicsView>
+#include <QHash>     // 20260914 ZJH M1-T7：一次拖动的起点表（节点名 → 按下前坐标）
 #include <QMap>
 #include <QPoint>
+#include <QPointF>
 #include <QSet>          // 20260907 ZJH removeNodeInternal 的 QSet<WireItem*>* 参数：模板类不便前置声明，直接包
 #include <QString>
 #include <QStringList>
@@ -47,6 +49,11 @@ public:
     // 只清选中，不静默选一个别的。锁定期按 setSelectionLocked 的既有约定拒绝并 emit rejected——程序化选中
     // 与用户点选在 ROI 编辑期是同一件不该发生的事，不给它开后门
     void    selectNode(const QString& strNode);
+    // 20260914 ZJH M1-T7：加一个节点到场景坐标 ptScene（拖放与工具栏「添加工具…」共用这一条：建模型节点 + 图元 +
+    // 选中 + modelChanged）。返回去重后的节点名；没有模型时返回空串
+    QString addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene);
+    void    selectAll();                                              // Ctrl+A：全选节点（锁定期无效）
+    bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
     // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力
     // （"此刻拒绝一切选中/删除/改名"），将来任何需要在画布上锁定的场景（多选拖拽、批量改名、只读查看）
@@ -123,6 +130,7 @@ private:
     bool                                 m_bMiddlePan = false;      // 中键拖拽平移中（自己算滚动条位移，不走 ScrollHandDrag）
     QPoint                               m_ptPanAnchor;             // 中键平移的上一个鼠标位置（视口坐标）
     bool                                 m_bNodeMovePending = false;  // 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
+    QHash<QString, QPointF>              m_mapMoveStart;            // 20260914 ZJH M1-T7：本次按下期间每个动过的节点的起点坐标；松手时按它记 MoveNodeCommand
     QStringList                          m_lstCycleShown;           // 当前正在闪红框的节点名，供定时器到点后精确复原
     QTimer*                              m_pCycleTimer = nullptr;   // 成环高亮的单次定时器，父对象是 this
     abi::ParamSet                        m_copiedParams;            // 「复制参数」的剪贴内容（画布内私有，不进系统剪贴板）

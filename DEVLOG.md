@@ -2,6 +2,15 @@
 
 ## [2026-09-14]
 
+### 23:40 - M1-T7a 编辑器工程化：撤销/重做命令层、Ctrl+Z/Y/S/A（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowCommands.h,FlowCommands.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowCommands.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `FlowCanvasModel` 内置 `QUndoStack`，按总体计划给出命令入口 `pushCommand(QUndoCommand*)`；`load()` 清栈（旧命令引用的节点名已不属于这份草稿）。给命令层加四个**原位还原**接口 `nodeIndex/edgeIndex/restoreNode/restoreEdge/restoreNodeParams`——撤销把节点和边放回**原来的下标**而不是再追加一份：`Flow::predecessors` 按 edges 出现顺序给前驱，几何运算之类的双输入算子靠它分 A/B，追加还原就把 A/B 换了位，看着一切都在、跑出来全是错的。② 七条命令：加 / 删（快照节点本体 + 每条边及其下标）/ 移 / 连 / 断（记下标）/ 改名 / 改参（整份旧参数快照，撤销连带清掉覆盖时带进来的新键）+ 自动布局。支持"先做后记"（画布已经自己调过模型、成功后再记，第一次 redo 跳过）——连线/改名/加节点这些"成不成要试了才知道"的动作被拒时要当场给用户一句话，不适合埋在 redo 里。③ 画布每个写模型的动作都经命令：删除多项合成一步宏，一次拖动（多节点一起拖也合成一步）= 一步撤销；拖放与工具栏「添加工具…」共用新的 `addNodeAt`（顺手修掉工具栏那条路只改模型不建图元的问题）。④ 快捷键：Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / Ctrl+A 挂在画布上（焦点在属性面板数值框或搜索框时归文本框，不越过它去撤销画布），Ctrl+S 窗口级。撤销/重做后场景整体按模型重建（自动布局早就是这么走的），提示区报「已撤销：删除「卡尺」」；ROI 编辑锁定期拒绝撤销/重做。
+  **验证**：`TestFlowCommands` 8 条（每条命令 do/undo 往返 JSON 逐字相等含下标；先做后记同样成立；50 步混合编辑全撤回起点、全重做回终点；load 清栈；原位接口重名拒绝/越界追加）。全量 **798 passed / 0 failed**（19033 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机快捷键未点验（用户在用机器）。
+  **未做（T7b/T7c 接着）**：节点整体复制粘贴、多选对齐/分布、`FlowListView` 向导视图。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+
 ### 23:15 - M1-T6 收口：节点设置「区域」页、ROI 摘要唯一出处、调机态左栏补回工位/节点栏（界面/HMI 线）
 - **修改文件**: `src/09界面/节点设置/{RegionRows.h,RegionRows.cpp,RegionPage.h,RegionPage.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,PropertyPanel.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestRegionRows.cpp（新增）,TestViewGeometry.cpp}`、`docs/跨线协调-ROI形状.md`
 - **修改类型**: 新增 / 修改

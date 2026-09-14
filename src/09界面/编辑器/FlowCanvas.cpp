@@ -2,6 +2,7 @@
 
 #include "Flow.h"
 #include "FlowCanvasModel.h"
+#include "FlowCommands.h"   // 20260914 ZJH M1-T7：每个写模型的动作都经命令进撤销栈
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -26,6 +27,7 @@
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QTransform>
+#include <QUndoStack>   // 20260914 ZJH M1-T7：多选删除 / 多节点拖动合成一步（beginMacro/endMacro）
 #include <QWheelEvent>
 #include <cmath>
 
@@ -355,7 +357,9 @@ void FlowCanvas::repaintTheme() {
 bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires) {
     NodeItem* pNode = m_mapNodes.value(strName, nullptr);
     if (!pNode || !m_pModel) return false;
-    m_pModel->removeNode(strName);   // 模型侧会连带删掉以它为端点的全部边，画布这边负责删对应图元
+    // 20260914 ZJH M1-T7：经命令删（快照在命令的 redo 里拍，撤销时节点与它的边按原下标放回）；模型侧连带删掉
+    // 以它为端点的全部边，画布这边负责删对应图元
+    m_pModel->pushCommand(new RemoveNodeCommand(*m_pModel, strName));
     // 20260907 ZJH 必须先删连线再删节点：WireItem 持有两端 PortItem*，而端口是节点的子图元，节点一析构
     // 端口就没了。倒序遍历是因为 remove(i) 之后后面的下标会整体前移，正序会漏掉紧跟其后的那一条
     for (qsizetype i = m_vecWires.size() - 1; i >= 0; --i) {
@@ -399,16 +403,20 @@ void FlowCanvas::deleteSelection() {
         // 剩余项——宿主会先收到一条指向"马上也要被删掉的那个节点"的 nodeSelected，属性面板闪一下幽灵节点。
         // 屏蔽掉全过程，末尾手工调一次 onSelectionChanged() 只播报最终结果（此时选中集合已经是空的）
         const QSignalBlocker blocker(scene());
+        // 20260914 ZJH M1-T7：多项删除合成一步撤销——用户框选五个节点按 Delete，Ctrl+Z 该一次全回来
+        const int nTotal = static_cast<int>(vecNodes.size() + setWires.size());
+        if (nTotal > 1) m_pModel->undoStack()->beginMacro(QStringLiteral("删除 %1 项").arg(nTotal));
         // 20260907 ZJH 先删节点：它会顺带删掉自己身上的连线，并把这些指针从 setWires 里剔除，
         // 这样下面第二轮就不会对同一个已经 delete 掉的 WireItem 再 delete 一次
         for (NodeItem* pNode : vecNodes) {
             removeNodeInternal(pNode->nodeName(), &setWires);
         }
         for (WireItem* pWire : setWires) {
-            m_pModel->disconnect(pWire->fromNode(), pWire->toNode());
+            m_pModel->pushCommand(new DisconnectCommand(*m_pModel, pWire->fromNode(), pWire->toNode()));   // 20260914 ZJH M1-T7
             m_vecWires.removeAll(pWire);
             delete pWire;
         }
+        if (nTotal > 1) m_pModel->undoStack()->endMacro();
     }
     viewport()->update();   // 屏蔽期间场景发出的增量脏区可能丢失，补一帧全画（同 restoreLockedSelection 的理由）
     onSelectionChanged();   // 手工播报最终选中态（一般是空），补上被屏蔽掉的那一次
@@ -428,7 +436,7 @@ void FlowCanvas::deleteWire(WireItem* pWire) {
         emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除"));
         return;
     }
-    m_pModel->disconnect(pWire->fromNode(), pWire->toNode());
+    m_pModel->pushCommand(new DisconnectCommand(*m_pModel, pWire->fromNode(), pWire->toNode()));   // 20260914 ZJH M1-T7：经命令断
     m_vecWires.removeAll(pWire);
     delete pWire;
     emit modelChanged();
@@ -453,6 +461,8 @@ void FlowCanvas::promptRename(const QString& strNode) {
         emit rejected(strErr);   // 重名等：模型已经保证草稿一字未改，画布这边也就什么都不用回滚
         return;
     }
+    // 20260914 ZJH M1-T7：先做后记——改名成不成要试了才知道（重名当场提示），成功了再把结果记进撤销栈
+    m_pModel->pushCommand(new RenameNodeCommand(*m_pModel, strNode, strNew, true));
     // 20260907 ZJH 模型改完之后，画布这边一切以节点名为键的东西都要跟着搬家，漏一处就会出现"看得见但找不到"的节点
     NodeItem* pItem = m_mapNodes.take(strNode);
     if (pItem) {
@@ -496,11 +506,16 @@ void FlowCanvas::pasteParams(const QString& strNode) {
     // 20260907 ZJH 修复轮 1（I3）：改走模型新加的 setNodeParams()，替掉原来 const_cast 掉 flow() 的 const
     // 直接写 m_flow 那条旁路——"每个写动作都经模型"这条分层约定不能为了省一个方法就破例。
     // 逐键覆盖的语义留在模型里实现（目标节点原有的其它键保留），画布这边只负责把剪贴内容递过去
-    if (!m_pModel->setNodeParams(strNode, m_copiedParams)) return;   // 节点已不在模型里：什么也没写，不发脏
+    m_pModel->pushCommand(new SetParamsCommand(*m_pModel, strNode, m_copiedParams));   // 20260914 ZJH M1-T7：经命令改（撤销整份赋回旧参数）
     emit modelChanged();
 }
 
 void FlowCanvas::onNodeMoved(const QString& strNode, const QPointF& ptPos) {
+    // 20260914 ZJH M1-T7：本次按下期间第一次动到这个节点时记下它**动之前**的模型坐标，松手时按它记一条
+    // MoveNodeCommand（一次拖动 = 一步撤销，与下面 modelChanged 的口径一致）
+    if (m_pModel && !m_mapMoveStart.contains(strNode)) {
+        if (const vision::FlowNode* pNode = m_pModel->flow().node(strNode)) m_mapMoveStart.insert(strNode, QPointF(pNode->dPosX, pNode->dPosY));
+    }
     if (m_pModel) m_pModel->moveNode(strNode, ptPos.x(), ptPos.y());
     // 20260907 ZJH 只重算与这个节点相连的边：拖一个节点时其余连线的两端都没动，重算它们纯属浪费
     for (WireItem* pWire : m_vecWires) {
@@ -546,8 +561,17 @@ void FlowCanvas::dropEvent(QDropEvent* pEvent) {
     const QPointF ptScene = mapToScene(pEvent->position().toPoint());   // 落点转场景坐标，直接当卡片左上角
     // 20260907 ZJH 显示名从目录取：未登记类型时 ToolCatalog::info 会退回 strDisplay==strType，
     // 于是节点名就是类型名本身——依然可用，不会因为目录漏登记就拖不进来
-    const QString strDisplay = ToolCatalog::info(strType).strDisplay;
-    const QString strName = m_pModel->addNode(strType, strDisplay, ptScene.x(), ptScene.y());
+    // 20260914 ZJH M1-T7：建节点的正文搬进 addNodeAt——工具栏「添加工具…」也走它，两条入口一套代码
+    addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptScene);
+    pEvent->acceptProposedAction();
+}
+
+QString FlowCanvas::addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene) {
+    if (!m_pModel) return QString();
+    // 20260914 ZJH M1-T7：经命令加（push 即执行）；名字从命令读——去重后的真实名字只有模型知道
+    auto* pCmd = new AddNodeCommand(*m_pModel, strType, strDisplay, ptScene.x(), ptScene.y());
+    m_pModel->pushCommand(pCmd);
+    const QString strName = pCmd->nodeName();
     NodeItem* pItem = createNodeItem(strName, strType, ptScene);
     // 20260907 ZJH 新节点自动选中：拖进来之后下一步几乎必然是去右边改参数，省用户一次点击。
     // 锁定期不动选中——那正是这把锁的语义，加节点可以，抢走当前选中不行
@@ -566,8 +590,8 @@ void FlowCanvas::dropEvent(QDropEvent* pEvent) {
         m_strSelectedEmitted = strName;
         emit nodeSelected(strName);
     }
-    pEvent->acceptProposedAction();
     emit modelChanged();
+    return strName;
 }
 
 // ---------------------------------------------------------------- 缩放 / 键盘
@@ -738,6 +762,23 @@ void FlowCanvas::mouseReleaseEvent(QMouseEvent* pEvent) {
     // 20260907 ZJH 一次拖动只在这里发一条 modelChanged（onNodeMoved 里刻意不发，理由见那里）
     if (m_bNodeMovePending && pEvent->button() == Qt::LeftButton) {
         m_bNodeMovePending = false;
+        // 20260914 ZJH M1-T7：把这次拖动记进撤销栈（先做后记：模型坐标已经在 onNodeMoved 里逐像素改过了）。
+        // 只记真正位移了的节点；多个节点一起拖合成一步
+        if (m_pModel) {
+            QVector<QString> vecMoved;
+            for (auto it = m_mapMoveStart.cbegin(); it != m_mapMoveStart.cend(); ++it) {
+                const vision::FlowNode* pNode = m_pModel->flow().node(it.key());
+                if (pNode && (pNode->dPosX != it.value().x() || pNode->dPosY != it.value().y())) vecMoved.push_back(it.key());
+            }
+            if (vecMoved.size() > 1) m_pModel->undoStack()->beginMacro(QStringLiteral("移动 %1 个节点").arg(vecMoved.size()));
+            for (const QString& strName : vecMoved) {
+                const vision::FlowNode* pNode = m_pModel->flow().node(strName);
+                const QPointF ptFrom = m_mapMoveStart.value(strName);
+                m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, strName, ptFrom.x(), ptFrom.y(), pNode->dPosX, pNode->dPosY, true));
+            }
+            if (vecMoved.size() > 1) m_pModel->undoStack()->endMacro();
+        }
+        m_mapMoveStart.clear();
         emit modelChanged();
     }
 }
@@ -785,6 +826,7 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
         return;
     }
     createWireItem(strFrom, strTo);
+    m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 20260914 ZJH M1-T7：先做后记（被拒时上面已经提示并返回）
     emit modelChanged();
 }
 
@@ -902,10 +944,22 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         }
         // 20260907 ZJH 自动布局只改坐标，节点与边一个不动，但坐标是逐个节点改的，与其挨个 setPos 同步，
         // 不如整体重建一次场景——重建路径本来就要维护（setModel 也走它），少一条平行代码就少一处会走样的地方
-        m_pModel->autoLayout();
+        m_pModel->pushCommand(new AutoLayoutCommand(*m_pModel));   // 20260914 ZJH M1-T7：经命令排（撤销逐个挪回）
         rebuildScene();
         emit modelChanged();
     }
+}
+
+void FlowCanvas::selectAll() {
+    // 20260914 ZJH M1-T7：Ctrl+A。锁定期不动选中（那正是这把锁的语义）。QSignalBlocker 同 deleteSelection 的理由：
+    // 逐个 setSelected 会让场景发 N 次 selectionChanged，末尾手工播报一次最终结果即可
+    if (m_bSelectionLocked || !scene()) return;
+    {
+        const QSignalBlocker blocker(scene());
+        for (NodeItem* pNode : m_mapNodes) pNode->setSelected(true);
+    }
+    viewport()->update();
+    onSelectionChanged();
 }
 
 // ---------------------------------------------------------------- 背景

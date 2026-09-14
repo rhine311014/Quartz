@@ -288,6 +288,8 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
     # 用户在「区域」页改的就是分割方式
     TestRegionRows.cpp
+    # 20260914 ZJH M1-T7：每条命令 do/undo 往返后模型 JSON 逐字相等（含节点/边下标）；50 步全撤销回起点、全重做回终点
+    TestFlowCommands.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

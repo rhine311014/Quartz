@@ -27,6 +27,8 @@
 
 #include <QCloseEvent>
 #include <QMessageBox>
+#include <QShortcut>    // 20260914 ZJH M1-T7：Ctrl+Z/Y/S/A
+#include <QUndoStack>   // 20260914 ZJH M1-T7：撤销/重做
 #include <QFileDialog>   // 20260908 ZJH 图像源「浏览…」：由用户在系统文件框里挑图片
 #include <QFileInfo>
 #include "PathExpand.h"  // 20260908 ZJH 文件框起始目录用当前 imageFile 展开 ${VAR} 后的所在目录
@@ -128,7 +130,8 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         QString strType;
         if (!ToolPicker::pick(this, &strType)) return;
         const QPointF ptCenter = m_pCanvas->mapToScene(m_pCanvas->viewport()->rect().center());
-        const QString strName = m_model.addNode(strType, ToolCatalog::info(strType).strDisplay, ptCenter.x(), ptCenter.y());
+        // 20260914 ZJH M1-T7：走画布的 addNodeAt（建模型节点 + 图元 + 选中 + 进撤销栈），与拖放同一条路
+        const QString strName = m_pCanvas->addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptCenter);
         m_pToolBar->setHint(QStringLiteral("已添加「%1」，把它连进流程再试跑").arg(strName), false);
     });
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
@@ -144,6 +147,44 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+
+    // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
+    // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
+    // 保存挂窗口级：哪里按都是存这份方案。锁定期（ROI 编辑中）拒绝撤销/重做：场景在浮层底下被换掉，框会画到错的位置上
+    auto undoRedo = [this](bool bUndo) {
+        if (m_pCanvas->selectionLocked()) { m_pToolBar->setHint(QStringLiteral("正在编辑 ROI，已锁定，无法撤销/重做"), true); return; }
+        QUndoStack* pStack = m_model.undoStack();
+        if (bUndo ? !pStack->canUndo() : !pStack->canRedo()) {
+            m_pToolBar->setHint(bUndo ? QStringLiteral("没有可撤销的操作") : QStringLiteral("没有可重做的操作"), false);
+            return;
+        }
+        const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
+        if (bUndo) pStack->undo(); else pStack->redo();
+        m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
+        refreshApplyPending();
+        m_pToolBar->setHint((bUndo ? QStringLiteral("已撤销：%1") : QStringLiteral("已重做：%1")).arg(strText), false);
+    };
+    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Undo)}) {
+        auto* pSc = new QShortcut(seq, m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(true); });
+    }
+    // 重做：Windows 上 QKeySequence::Redo 是 Ctrl+Y；Ctrl+Shift+Z 是另一半人的肌肉记忆，两个都认
+    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Redo), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}) {
+        auto* pSc = new QShortcut(seq, m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(false); });
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::SelectAll), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::selectAll);
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Save), this);
+        pSc->setContext(Qt::WindowShortcut);
+        connect(pSc, &QShortcut::activated, this, &EditorWindow::onSaveClicked);
+    }
 
     // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait
     // 等工作线程收尾）。finished 是队列连接投回主线程的，槽里可以放心碰部件

@@ -86,6 +86,10 @@ add_library(quartz_ui STATIC
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp
+    # 20260914 ZJH M1-T7：撤销/重做命令层。每条命令包一个模型写动作，undo 按**原下标**还原节点与边
+    # （Flow::predecessors 按 edges 顺序分双输入算子的 A/B，追加还原会把 A/B 换位）——见 TestFlowCommands.cpp
+    编辑器/FlowCommands.h
+    编辑器/FlowCommands.cpp
     # 20260907 ZJH U1-b Task 3：画布场景层（N1 卡片节点 + 端口、贝塞尔连线、QGraphicsView 画布）。
     # NodeItem.h 含 Q_OBJECT（QGraphicsObject 派生，要发 moved/renameRequested），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/NodeItem.h

@@ -68,6 +68,7 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     }
     if (bAllZero) autoLayout();   // 20260907 ZJH 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
     m_baseline = m_flow.toJson();   // 20260907 ZJH 布局落定之后才记基线：自动布局产生的坐标变化属于"载入整理"，不算用户已经改过草稿
+    m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
 }
 
 const vision::Flow& FlowCanvasModel::flow() const {
@@ -248,6 +249,43 @@ void FlowCanvasModel::autoLayout() {
             pNode->dPosY = 40.0 + nRow * 120.0;     // 同层内每多一行，纵向下移 120px
         }
     }
+}
+
+// ---------------------------------------------------------------- 20260914 ZJH M1-T7：原位还原接口（命令层用）
+
+int FlowCanvasModel::nodeIndex(const QString& strName) const {
+    for (int i = 0; i < m_flow.nodes.size(); ++i) if (m_flow.nodes[i].strName == strName) return i;
+    return -1;   // 不在
+}
+
+int FlowCanvasModel::edgeIndex(const QString& strFrom, const QString& strTo) const {
+    for (int i = 0; i < m_flow.edges.size(); ++i) {
+        if (m_flow.edges[i].strFrom == strFrom && m_flow.edges[i].strTo == strTo) return i;
+    }
+    return -1;   // 不在
+}
+
+bool FlowCanvasModel::restoreNode(const vision::FlowNode& node, int nIndex, const QVector<QPair<vision::FlowEdge, int>>& vecEdges) {
+    if (m_flow.node(node.strName) != nullptr) return false;   // 名字已被占：不产生两个同名节点，一字不改
+    // 20260914 ZJH 下标越界（草稿在删除之后又被别的命令缩短了——正常倒放不会，防御）就追加到末尾
+    if (nIndex < 0 || nIndex > m_flow.nodes.size()) m_flow.nodes.push_back(node);
+    else m_flow.nodes.insert(nIndex, node);
+    for (const auto& pr : vecEdges) restoreEdge(pr.first, pr.second);   // 升序逐条放回，前面的先落位后面的下标才对
+    return true;
+}
+
+bool FlowCanvasModel::restoreEdge(const vision::FlowEdge& edge, int nIndex) {
+    if (edgeIndex(edge.strFrom, edge.strTo) >= 0) return false;   // 已存在同方向同端点的边：不重复放
+    if (nIndex < 0 || nIndex > m_flow.edges.size()) m_flow.edges.push_back(edge);
+    else m_flow.edges.insert(nIndex, edge);
+    return true;
+}
+
+bool FlowCanvasModel::restoreNodeParams(const QString& strName, const abi::ParamSet& params) {
+    vision::FlowNode* pNode = m_flow.node(strName);
+    if (!pNode) return false;
+    pNode->params = params;   // 整份赋值：撤销"逐键覆盖"必须连带清掉覆盖时带进来的新键
+    return true;
 }
 
 bool FlowCanvasModel::validate(QString* pErr) const {
