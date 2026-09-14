@@ -5,6 +5,7 @@
 class QLabel;
 class QPushButton;
 class QButtonGroup;
+class QComboBox;   // 20260914 ZJH M1-T2：换型下拉，只在 .cpp 里 new
 class QTimer;
 
 namespace quartz::ui {
@@ -40,6 +41,12 @@ public:
     // **不回发 appModeToggled**，同 setViewMode 的既有约定——回发会让"界面在同步自己"与"用户点了"
     // 在槽里分不开，接线方只能加标志位去猜
     void setAppMode(bool bSetup);
+
+    // 20260914 ZJH M1-T2（D4）：换型下拉的内容。**只收一串显示文字与一个下标**，不收 vision::RecipeInfo——
+    // 顶栏的职责是"把这些字摆出来、报告用户点了第几个"，把方案库的数据结构拖进来会让它跟着内核一起变动。
+    // 编号与路径的对应由 RunWindow 那一侧按同一个下标查表，两边共用的只有"顺序"这一个约定
+    void setRecipes(const QStringList& lstLabels, int nCurrentIndex);
+    void setRecipeSwitchEnabled(bool bEnabled);   // 换型进行中禁掉，防连点撞进上一次的停机/装配中间
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
     // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
@@ -59,6 +66,10 @@ signals:
     void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
     // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
     void appModeToggled(bool bSetup);
+    // 20260914 ZJH 用户在换型下拉里**亲手选了**第 nIndex 项。程序化 setCurrentIndex 不发
+    // （本类订阅的是 QComboBox::activated，它只由用户选择触发）——换型会停产线，
+    // 绝不能被一次界面自我同步误触发
+    void recipeIndexSelected(int nIndex);
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -80,7 +91,8 @@ private:
     void refreshAppModeStyle();   // 20260914 ZJH 两段谁选中给谁 [primary="true"]，同 refreshViewModeStyle
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
-    QLabel*      m_pSolutionChip = nullptr;  // 方案名
+    QLabel*      m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
+    QComboBox*   m_pRecipeCombo  = nullptr;  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     QLabel*      m_pStationChip  = nullptr;  // 工位 · 触发模式
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
     QLabel*      m_pCameraChip   = nullptr;  // 相机链路

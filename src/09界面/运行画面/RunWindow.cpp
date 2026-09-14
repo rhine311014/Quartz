@@ -286,6 +286,35 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     });
     pRunStateTimer->start(1000);
 
+    // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
+    // 插件表在五区布局里都没有容身之处，聚合成一句「已加载 N 跳过 M」挂在方案 chip 的 tooltip 上
+    // 20260914 ZJH M1-T2：这句话存成成员。换型之后要重新挂一次（setSolutionName 会把 tooltip 一起换掉），
+    // 而 records 是构造参数、那时已经不在手边；插件是进程级的、换方案不会变，存一次够用
+    int nLoaded = 0;
+    for (const vision::PluginRecord& rec : records) {
+        if (rec.bLoaded) ++nLoaded;
+    }
+    m_strPluginSummary = QStringLiteral("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded);
+
+    rebuildForNewSolution();
+
+    // 20260914 ZJH M1-T1（D1）：按持久化的启动态把界面摆好。**排在构造函数最末**——applyAppMode 会碰
+    // 左右两个栈、顶栏、导航，它们必须全部建好接好；也排在铺工位之后，那样 Setup 态第一次算 facts
+    // 时读到的就是真实的工位/节点数，而不是一份还没铺的空表。
+    // 20260914 ZJH 这一段**留在构造函数里、不进 rebuildForNewSolution**：换型不该把用户从调机态踢回生产态
+    // ——他多半正是为了试另一份方案才切过去的（D1a 那条裁定的同一条理由：换型与"在哪个态"正交）
+    AppMode::instance().setMode(AppMode::loadStartupMode());
+    applyAppMode(AppMode::instance().mode());   // setMode 若与当前值相同不会发信号，这里显式摆一次
+}
+
+void RunWindow::rebuildForNewSolution() {
+    // 20260914 ZJH M1-T2：构造函数里"按方案铺工位"那一段抽成方法，换型成功后要原样再走一遍。
+    // 抄两遍必然分叉——而分叉的那一半是换型路径，它跑得远比启动路径少，出了错很久才会被发现。
+    // 20260914 ZJH 换型时旧方案的缓存与计数**必须清**：旧方案的工位名在新方案里多半根本不存在，
+    // 留着就是一堆点了没反应的行；更糟的是同名不同义的工位会拿旧记录去画新流程的画面
+    m_mapLatest.clear();
+    m_mapCounter.clear();
+
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
     QStringList lstStations;
@@ -305,20 +334,80 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pGrid->setStations(lstStations, lstTriggerText);
     m_pRail->setStations(lstStations);
 
-    // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
-    // 插件表在五区布局里都没有容身之处，聚合成一句「已加载 N 跳过 M」挂在方案 chip 的 tooltip 上
-    int nLoaded = 0;
-    for (const vision::PluginRecord& rec : records) {
-        if (rec.bLoaded) ++nLoaded;
+    m_pTopBar->setSolutionName(m_solution.strName, m_strPluginSummary);
+    // 20260914 ZJH 调机态下工位/节点数变了，五步导航的状态跟着变。构造期这一句也会跑到，那时 m_pNav
+    // 已经建好（它在分割器那一段就 new 出来了），不会空指针
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) {
+        refreshSetupFacts();
+        refreshSetupPanel();
     }
-    m_pTopBar->setSolutionName(m_solution.strName,
-                               QStringLiteral("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded));
+}
 
-    // 20260914 ZJH M1-T1（D1）：按持久化的启动态把界面摆好。**排在构造函数最末**——applyAppMode 会碰
-    // 左右两个栈、顶栏、导航，它们必须全部建好接好；也排在 setStations 之后，那样 Setup 态第一次算 facts
-    // 时读到的就是真实的工位/节点数，而不是一份还没铺的空表
-    AppMode::instance().setMode(AppMode::loadStartupMode());
-    applyAppMode(AppMode::instance().mode());   // setMode 若与当前值相同不会发信号，这里显式摆一次
+void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir) {
+    m_pRecipes = pManager;
+    m_strRecipeDir = strRecipeDir;
+    if (!m_pRecipes) return;   // 20260914 ZJH 没注入：下拉保持隐藏，换型入口整个不存在（headless/测试）
+
+    // 20260914 ZJH 用户在下拉里选了第 nIndex 项 → 换那一份。下标 → 编号的对应在这里查表：
+    // 顶栏只知道"用户点了第几个"，编号与路径是方案库的事（TopBar::setRecipes 的分层注释）
+    connect(m_pTopBar, &TopBar::recipeIndexSelected, this, [this](int nIndex) {
+        if (!m_pRecipes) return;
+        const auto& vec = m_pRecipes->recipes();
+        if (nIndex < 0 || nIndex >= vec.size()) return;
+        // 20260914 ZJH 选中的就是当前那份：什么都不做。换型会停产线，"点了一下自己"不该付这个代价
+        if (vec[nIndex].nRecipeNo == m_pRecipes->currentRecipeNo()) return;
+        QString strErr;
+        if (!m_pRecipes->switchTo(vec[nIndex].nRecipeNo, &strErr)) {
+            // 20260914 ZJH 换型失败：把原因原样摆出来（RecipeManager 已经把"是否连回滚也失败"写进去了），
+            // 并把下拉的选中项**拨回当前方案**——不拨回来的话，下拉显示的是乙方案而实际在跑甲方案，
+            // 那比失败本身更危险：操作员会以为已经换过去了
+            m_pFooter->showHint(strErr, 8000);
+            refreshRecipeCombo();
+        }
+    });
+
+    // 20260914 ZJH 换型忙态 → AppMode::busy（界面灰化的唯一出处）+ 禁掉下拉防连点。
+    // 这里也是 D1a 那条裁定的兑现处：换型全程 mode() 一个字都不变，换完还在原来那个态
+    connect(m_pRecipes, &vision::RecipeManager::switching, this, [this](bool bBusy, const QString& strWhat) {
+        AppMode::instance().setBusy(bBusy, bBusy ? QStringLiteral("换型中：%1").arg(strWhat) : QString());
+        m_pTopBar->setRecipeSwitchEnabled(!bBusy);
+        if (bBusy) m_pFooter->showHint(QStringLiteral("换型中：%1").arg(strWhat), 0);
+    });
+
+    // 20260914 ZJH 换成了：整块界面按新方案重铺。工位表、网格、左栏、缓存全要重来——
+    // 旧方案的工位名在新方案里多半根本不存在，留着就是一堆点了没反应的行
+    connect(m_pRecipes, &vision::RecipeManager::recipeChanged, this, [this](const vision::RecipeInfo& info) {
+        rebuildForNewSolution();
+        m_pFooter->showHint(QStringLiteral("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName), 5000);
+    });
+
+    refreshRecipeCombo();
+}
+
+void RunWindow::refreshRecipeCombo() {
+    if (!m_pRecipes) return;
+    m_pRecipes->rescan(m_strRecipeDir);
+    const auto& vec = m_pRecipes->recipes();
+    const int nCurNo = m_pRecipes->currentRecipeNo();
+    QStringList lstLabels;
+    int nCurIdx = -1;
+    for (int i = 0; i < vec.size(); ++i) {
+        // 20260914 ZJH 标签带编号：操作员与 PLC 那头的型号表对的就是这个数，不显示出来他没法核对
+        QString strLabel = QStringLiteral("%1 · %2").arg(vec[i].nRecipeNo).arg(vec[i].strName);
+        // 20260914 ZJH 撞过号的那份要在界面上看得见（RecipeCatalog 的 bNoConflict）：它的编号是系统补的，
+        // 与方案文件里写的**不一样**，而 PLC 那头照着文件写。不说出来用户永远不知道为什么换型号换错了
+        if (vec[i].bNoConflict) strLabel += QStringLiteral("（编号冲突，已自动改号）");
+        lstLabels << strLabel;
+        if (vec[i].nRecipeNo == nCurNo) nCurIdx = i;
+    }
+    m_pTopBar->setRecipes(lstLabels, nCurIdx);
+    // 20260914 ZJH 扫描出的错误（坏 JSON 等）摆进底栏：一份坏方案不该让列表打不开，但也不能静默消失，
+    // 否则用户会以为文件丢了去翻备份，而其实只是少了一个逗号
+    if (!m_pRecipes->scanErrors().isEmpty()) {
+        m_pFooter->showHint(QStringLiteral("方案库有 %1 份读不了：%2")
+                                .arg(m_pRecipes->scanErrors().size())
+                                .arg(m_pRecipes->scanErrors().first()), 8000);
+    }
 }
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {

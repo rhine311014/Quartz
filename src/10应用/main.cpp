@@ -21,6 +21,7 @@
 #include "SignalBridge.h"
 #include "Solution.h"
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
+#include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "SolutionAssembler.h"
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
@@ -404,6 +405,20 @@ int main(int argc, char* argv[]) {
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
         dlg.exec();
     });
+
+    // 20260914 ZJH M1-T2（D4：方案编号制）：换型。RecipeManager 不认识 SolutionAssembler，停机/装配/启动
+    // 三件事在这里以回调注入——组合根负责把两层粘起来，同 window.setRunControl 那三个 lambda 的分层要求。
+    // **声明在 window 之后**：两者都是 main() 的栈对象，逆序析构 ⇒ recipeMgr 先死，它与 window 之间的
+    // Qt 连接随之断开；window 那一侧另有 QPointer 兜底，两种顺序下都对（本项目已两次踩过"靠销毁顺序保命"）。
+    // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
+    // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
+    quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    recipeMgr.setAssembler(
+        [&assembler](QString*) { assembler.stopAll(); return true; },   // 同 setRunControl：停不会失败
+        [&](QString* pErrBuild) { return assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, pErrBuild); },
+        [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); });
+    window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写：StationRunner 只读自己那份

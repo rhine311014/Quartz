@@ -1,6 +1,7 @@
 #pragma once
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
+#include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
 #include "PropertyPanel.h"
@@ -21,6 +22,7 @@
 #include "VerdictBlock.h"
 #include <QMainWindow>
 #include <QMap>
+#include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
 #include <QTimer>   // 20260907 ZJH U1-c Task 3：单帧超时轮询定时器按值持有（见 m_stepTimer），不是前置声明得了的指针
 #include <QVector>
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
@@ -60,6 +62,11 @@ public:
     RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
               const QVector<vision::PluginRecord>& records, const QString& strSolutionPath = QString(),
               QWidget* pParent = nullptr);
+
+    // 20260914 ZJH M1-T2（D4）：由组合根注入换型能力。**不在构造函数里收**，同 setRunControl 的既有做法——
+    // RecipeManager 要先拿到装配器的三个回调才可用，而装配器在 main.cpp 里建得比窗口晚。
+    // 传指针不传引用：没有方案库时（headless/测试）允许不注入，此时下拉不显示、换型入口整个不存在
+    void setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir);
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
     using RunControlFn = std::function<bool(QString* pErr)>;
@@ -151,6 +158,10 @@ private:
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
     // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
     bool guardSetupOnly(const QString& strWhat);
+    // 20260914 ZJH M1-T2：按 m_solution 当前内容重铺工位表/网格/左栏，并清掉旧方案的缓存与计数。
+    // 构造期与换型成功后共用同一份实现——抄两遍必然分叉，而分叉的那一半是换型路径，它跑得远比启动路径少
+    void rebuildForNewSolution();
+    void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 
@@ -202,6 +213,14 @@ private:
     QStackedWidget*                m_pLeftStack = nullptr;    // 页 0 = RailBar（Run）／页 1 = SetupNavigator（Setup）
     QStackedWidget*                m_pRightStack = nullptr;   // 页 0 = 页签（Run）／页 1 = 五步面板（Setup）
     SetupNavigator*                m_pNav = nullptr;
+    // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
+    // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
+    // QPointer 在对方没了之后自己变空，两种顺序下都对
+    QPointer<vision::RecipeManager> m_pRecipes;
+    QString                        m_strRecipeDir;
+    // 20260914 ZJH 插件加载明细那句话（挂在方案 chip 的 tooltip 上）。存成成员是因为换型后要重新挂一次，
+    // 而它的来源 records 是构造参数、那时已不在手边；插件是进程级的、换方案不会变，存一次够用
+    QString                        m_strPluginSummary;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）

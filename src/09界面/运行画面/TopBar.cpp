@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QComboBox>   // 20260914 ZJH M1-T2：换型下拉
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 #include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
@@ -29,6 +30,24 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 同 PropertyPanel::m_pTitle 已经踩过并修过的同一类坑（PropertyPanel.cpp 构造函数那处的既有注释）
     m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+
+    // 20260914 ZJH M1-T2（D4）：换型下拉。**两态都在**——换型是生产时的动作（PLC 换型号、人工换批），
+    // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
+    // 它与旁边那个只读的方案名 chip 并存而不是取代它：chip 上挂着插件加载明细的 tooltip，
+    // 而且方案库为空时（recipes 目录还没建）下拉是空的，chip 仍要说得出当前跑的是什么
+    m_pRecipeCombo = new QComboBox(this);
+    m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去"));
+    // 20260914 ZJH 截图复核改的：缺省的 AdjustToContents 会让下拉宽到**最长的那一项**，方案库里有几个
+    // bench_* 长名字，结果一个下拉吃掉顶栏三分之一，把右边的按钮挤出去。改成按"最少显示几个字"定宽、
+    // 再加一道硬上限：下拉里选中项被截断没关系（展开时看得全，tooltip 也有），顶栏被挤乱才是真麻烦
+    m_pRecipeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_pRecipeCombo->setMinimumContentsLength(12);
+    m_pRecipeCombo->setMaximumWidth(240);
+    m_pRecipeCombo->setVisible(false);   // 20260914 ZJH 没有方案库时不占地方，setRecipes 给了才显示
+    // 20260914 ZJH 订阅 activated 而不是 currentIndexChanged：前者**只由用户的选择**触发，
+    // 程序化 setCurrentIndex 不会走到它。换型是个会停产线的动作，绝不能被一次界面自我同步误触发
+    connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
+    pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
 
     m_pStationChip = new QLabel(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
@@ -194,6 +213,15 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
     m_pSolutionChip->setText(strName);
     m_pSolutionChip->setToolTip(strTooltip);   // 20260907 ZJH U1-a Task 4：空串等价于清空 tooltip（QLabel 的既有行为），不需要额外判断
+    // 20260914 ZJH M1-T2：方案名变了（换型换过来的），下拉也要跟上。若表里恰好有同名的一项就选中它——
+    // 不用 setCurrentText（那会在找不到时把一个不在表里的字塞进去，看上去像是多了一份方案）
+    if (m_pRecipeCombo) {
+        const int nIdx = m_pRecipeCombo->findText(strName);
+        if (nIdx >= 0) {
+            const QSignalBlocker block(m_pRecipeCombo);   // 程序化同步不当成用户换型
+            m_pRecipeCombo->setCurrentIndex(nIdx);
+        }
+    }
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
@@ -299,6 +327,31 @@ void TopBar::refreshThemeGlyph() {
     // 不管这次切换是不是本按钮自己点出来的（比如以后有另一个设置入口也能切主题）
     const ThemeTokens& t = Theme::instance().tokens();
     m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+}
+
+void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
+    // 20260914 ZJH 整表重灌。QSignalBlocker 挡住的是 currentIndexChanged——本类订阅的是 activated
+    // （程序化改动本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 currentIndexChanged，
+    // 这条防线还在，不会静默变成"刷新一次方案列表就换一次型"。那可是会停产线的
+    const QSignalBlocker block(m_pRecipeCombo);
+    m_pRecipeCombo->clear();
+    m_pRecipeCombo->addItems(lstLabels);
+    if (nCurrentIndex >= 0 && nCurrentIndex < lstLabels.size()) m_pRecipeCombo->setCurrentIndex(nCurrentIndex);
+    // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
+    // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来
+    m_pRecipeCombo->setVisible(!lstLabels.isEmpty());
+    // 20260914 ZJH 截图复核改的：下拉显示的就是方案名，旁边那个只读 chip 再写一遍同一个名字是纯噪音。
+    // 有下拉时把 chip 收起来，没有下拉（方案库为空，比如 recipes 目录还没建）时它仍要说得出当前跑的是什么。
+    // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
+    m_pSolutionChip->setVisible(lstLabels.isEmpty());
+    if (!lstLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
+        m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去\n%1").arg(m_pSolutionChip->toolTip()));
+    }
+}
+
+void TopBar::setRecipeSwitchEnabled(bool bEnabled) {
+    // 20260914 ZJH 换型进行中禁掉它：连点两下会让第二次换型撞进第一次的停机/装配中间
+    m_pRecipeCombo->setEnabled(bEnabled);
 }
 
 void TopBar::setAppMode(bool bSetup) {
