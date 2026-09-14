@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 00:45 - M3-T5 界面部分：报警中心 + 报警面板 + 日志面板（缺省不上屏的两块布局面板）（界面/HMI 线）
+- **修改文件**: `src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`（新增）、`src/09界面/运行画面/{LogFilter.h,LogFilter.cpp,LogPanel.h,LogPanel.cpp,AlarmPanel.h,AlarmPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAlarmCenter.cpp（新增）,TestLogFilter.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M3-T5 里归界面线的三样：① **报警中心**（`AlarmCenter`，07适配层）：进程内报警台账（环形 500 条）+ 四路来源——相机链路断开、看门狗静默（`AlarmBridge`）、SPC 违规（`SpcStore::violation`，组合根把 `SpcKey` 拆成三段字符串，适配层不反向依赖 09界面/统计）、**连续 NG N 件与最近 M 件良率低于阈值**（按桥的记录流自己算，与 SPC 同一条理由：节流器会漏件）。**同源同文的未确认报警不重复入账**（相机断了每秒来一条"断开"，台账里只该有一条）；良率跌破报一次、回升后再跌破才再报。② **报警面板**：台账表（时间/级别/来源/内容/确认）+「全部确认」，未确认按级别着色、确认过的变次要色留在表里。③ **日志面板**：`Logger::ringSnapshot()` 的只读视图，级别筛选（缺省「警告及以上」）+ 关键字 + 刷新，只在可见时每 2 s 轮询，用户往上翻了不拽回底部；快照函数由组合根注入，界面层不认识 Logger 单例。两块都是 `ScreenLayout` 新面板 `alarm` / `log`，**缺省不上屏**（现场在「界面」编辑器里勾出来），报警新增时底栏提示 5 秒兜着。
+  **没做**：计划里的报警历史 SQLite 表（RecordStore 尚未落地，先内存台账）、「趋势监视」页签（H2 的 SPC 图已经覆盖"任一检查项最近 N 件折线 + 限线"，不重做）、统计节点 `Stats`（算子，算法线）。
+  **验证**：`TestAlarmCenter` 4 条（入账/确认/最新在前、去重与环形、两条规则"报一次"、三路来源）+ `TestLogFilter` 1 条。全量 **813 passed / 0 failed**（19202 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。面板真机未点验（缺省隐藏，要进布局编辑器勾）。
+- **关联功能**: M3 数据闭环 T5（界面部分）/ 报警 O-08 / 面板 U-12
+
+
 ### 00:15 - M1 结项：验收记录、五张截图入库、HANDOFF 追加界面线段落（界面/HMI 线）
 - **修改文件**: `docs/验收记录-M1.md`（新增）、`docs/images/m1-{run-mode,setup-nav,tool-picker,node-setup-tabs,judge-page}.png`（新增）、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

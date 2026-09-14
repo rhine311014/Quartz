@@ -26,6 +26,8 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kSpc))     return QStringLiteral("SPC 图");
     if (strId == QLatin1String(PanelId::kProps))   return QStringLiteral("参数");
     if (strId == QLatin1String(PanelId::kRail))    return QStringLiteral("工位节点栏");
+    if (strId == QLatin1String(PanelId::kAlarm))   return QStringLiteral("报警");
+    if (strId == QLatin1String(PanelId::kLog))     return QStringLiteral("日志");
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
@@ -59,6 +61,10 @@ ScreenLayout ScreenLayout::defaultLayout() {
         // 这也正是"隐藏而不是删除"这条设计的用处（见 PanelPlacement::bVisible 注释）
         {QLatin1String(PanelId::kSpc),     9, 6, 3, 2, false},
         {QLatin1String(PanelId::kProps),   9, 6, 3, 2, false},
+        // 20260915 ZJH M3-T5：报警与日志同样缺省不上屏——报警有底栏一句提示兜着，日志是排障用的；现场要看就在
+        // 编辑器里勾出来。出厂位置放右栏下，与统计同格（勾出来时自己拖开）
+        {QLatin1String(PanelId::kAlarm),   9, 6, 3, 2, false},
+        {QLatin1String(PanelId::kLog),     9, 6, 3, 2, false},
     };
     return layout;
 }

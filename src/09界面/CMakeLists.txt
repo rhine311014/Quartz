@@ -6,6 +6,8 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
     ${QZ_ADAPTER_DIR}/AlarmBridge.h
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
+    # 20260915 ZJH M3-T5：报警台账 + 两条按记录流算的规则（连续 NG / 良率），QObject，见 TestAlarmCenter.cpp
+    ${QZ_ADAPTER_DIR}/AlarmCenter.cpp
     # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
     # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
@@ -247,6 +249,14 @@ add_library(quartz_ui STATIC
     节点设置/RegionRows.cpp
     节点设置/RegionPage.h
     节点设置/RegionPage.cpp
+    # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
+    # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
+    运行画面/LogFilter.h
+    运行画面/LogFilter.cpp
+    运行画面/LogPanel.h
+    运行画面/LogPanel.cpp
+    运行画面/AlarmPanel.h
+    运行画面/AlarmPanel.cpp
 )
 target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /

@@ -2,6 +2,8 @@
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填运行画面窗口（S1-b 落地时的类名
 // 已在 U1-a Task 4 改成 RunWindow，见 src/09界面/运行画面/RunWindow.h 类头注释）
 #include "AlarmBridge.h"   // 20260905 ZJH S2-b Task 3：看门狗/相机链路告警投递主线程的桥
+#include "AlarmCenter.h"   // 20260915 ZJH M3-T5：报警台账（相机/看门狗/SPC/连续 NG/良率）
+#include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -265,6 +267,9 @@ int main(int argc, char* argv[]) {
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
     quartz::ui::AlarmBridge alarmBridge;    // 20260905 ZJH S2-b Task 3：告警桥，见上方追加注释
+    // 20260915 ZJH M3-T5：报警中心。声明在 window 之前（window 持它的指针，逆序析构时 window 先死）；
+    // 来源全是主线程信号（桥已投递），本身不加锁
+    quartz::ui::AlarmCenter alarmCenter;
     // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程
     // 随时可能触发。Alarm 状态额外记一条 QZ_LOGE：巡检线程自己只把 Warn/Alarm 两级写进日志（见
     // Watchdog::checkNow()），这里加的是"界面/运维更容易一眼看到"的第二条日志，与相机断线的日志各自独立
@@ -350,6 +355,17 @@ int main(int argc, char* argv[]) {
     window.setStatsProvider([&assembler] { return assembler.collectStats(); });
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::RunWindow::onCameraLinkChanged);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::RunWindow::onWatchdogAlarm);
+    // 20260915 ZJH M3-T5：报警中心的四路来源 + 交给窗口（面板订阅、底栏提示）。记录流接**桥**（与 SPC 同一条理由：
+    // 节流器会漏件，连续 NG 计数漏一件就错）；SPC 违规的 SpcKey 在这里拆成三段字符串，适配层不反向依赖 09界面/统计
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &alarmCenter, &quartz::ui::AlarmCenter::onRecord);
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &alarmCenter, &quartz::ui::AlarmCenter::onCameraLink);
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &alarmCenter, &quartz::ui::AlarmCenter::onWatchdog);
+    QObject::connect(window.spcStore(), &quartz::ui::SpcStore::violation, &alarmCenter,
+                     [&alarmCenter](const quartz::ui::SpcKey& key, int nRule, quint64 nPartNo) {
+                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo);
+                     });
+    window.setAlarmCenter(&alarmCenter);
+    window.setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
     QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &editor, [&] {

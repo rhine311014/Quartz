@@ -94,6 +94,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260913 ZJH H2 P2：SPC 面板。store 由本窗口持有（与窗口同生命周期），接线在 main.cpp
     m_pSpcStore = new SpcStore(50, 2000, this);
     m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
+    // 20260915 ZJH M3-T5：报警与日志两块布局面板。缺省不上屏（ScreenLayout::defaultLayout 里 bVisible=false），
+    // 现场在「界面」编辑器里勾出来才摆进网格；这里只建对象，摆放在 applyPanels
+    m_pAlarmPanel = new AlarmPanel(this);
+    m_pLogPanel = new LogPanel(this);
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -394,7 +398,21 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kSpc))     return m_pSpcPanel;
     if (strId == QLatin1String(PanelId::kProps))   return m_pProps;
     if (strId == QLatin1String(PanelId::kRail))    return m_pRail;
+    if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
+    if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     return nullptr;
+}
+
+void RunWindow::setAlarmCenter(AlarmCenter* pCenter) {
+    m_pAlarmPanel->setCenter(pCenter);
+    if (!pCenter) return;
+    connect(pCenter, &AlarmCenter::raised, this, [this](const AlarmRecord& rec) {
+        m_pFooter->showHint(QStringLiteral("报警：%1 — %2").arg(rec.strSource, rec.strText), 5000);
+    });
+}
+
+void RunWindow::setLogSnapshotFn(LogPanel::SnapshotFn fn) {
+    m_pLogPanel->setSnapshotFn(std::move(fn));
 }
 
 void RunWindow::applyPanels() {
@@ -403,7 +421,8 @@ void RunWindow::applyPanels() {
     // （QGridLayout::removeWidget 只解除布局关系，父子关系不动），于是 m_pGrid 里那个带 GL 上下文的
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
-                                      m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels};
+                                      m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
+                                      m_pAlarmPanel, m_pLogPanel};   // 20260915 ZJH M3-T5
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);

@@ -296,6 +296,9 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T7c：上移/下移只在直线段里改边（分叉/汇合处拒绝）；行表拓扑序 + 结果按名字合并
     TestFlowReorder.cpp
     TestFlowListRows.cpp
+    # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
+    TestAlarmCenter.cpp
+    TestLogFilter.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

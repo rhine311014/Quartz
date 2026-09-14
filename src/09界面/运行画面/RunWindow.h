@@ -20,6 +20,8 @@
 #include "StationGrid.h"
 #include "StepGate.h"       // 20260907 ZJH U1-c Task 1：逐帧步进状态机，按值持有一份（见 m_stepGate）
 #include "StatsPanel.h"
+#include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
+#include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
@@ -88,6 +90,10 @@ public:
     // （partStats().nMissed，可在界面线程调；它没有推送出口，随每次刷新顺手读一次）。
     // 传指针不传引用：主从没配时（单机/测试）允许不注入，此时状态条整条不出现
     void setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed);
+    // 20260915 ZJH M3-T5：报警中心与日志快照由组合根注入——窗口不认识 Logger 单例、也不认识报警从哪来。
+    // 报警面板订阅中心；每新增一条在底栏提示 5 秒（面板缺省不上屏，提示是现场第一时间看到它的地方）
+    void setAlarmCenter(AlarmCenter* pCenter);
+    void setLogSnapshotFn(LogPanel::SnapshotFn fn);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -313,6 +319,8 @@ private:
     // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）
     SpcStore* m_pSpcStore = nullptr;
     SpcPanel* m_pSpcPanel = nullptr;
+    AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
+    LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
 };
 
 }
