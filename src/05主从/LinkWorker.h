@@ -66,6 +66,9 @@ public:
     // 之后再换就是在跨线程改一个正在被调用的 std::function
     void setFrameSink(FrameFn fn);
     void addTick(TickFn fn);
+    // 20260914 ZJH 心跳载荷（从机侧接 SlaveAgent::heartbeatPayload）。会话在链路线程上，
+    // 所以这里只是存下来，由 onStarted 在那条线程上装进会话
+    void setHeartbeatPayload(LinkSession::PayloadFn fn);
 
     bool start();
     foundation::StopResult stop(int nTimeoutMs = 3000);
@@ -90,6 +93,7 @@ private:
     Config                           m_cfg;
     TransportFactory                 m_factory;
     FrameFn                          m_frameSink;
+    LinkSession::PayloadFn           m_heartbeatPayload;
     std::vector<TickFn>              m_vecTicks;
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     Worker*                          m_pWorker = nullptr;   // 归 WorkerHost 所有

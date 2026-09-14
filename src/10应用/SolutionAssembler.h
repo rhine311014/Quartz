@@ -55,6 +55,9 @@ public:
     // 界面（设备页）也从这里取通道名与链路状态
     comm::CommPool&       commPool() { return m_commPool; }
     const comm::CommPool& commPool() const { return m_commPool; }
+    // 20260914 ZJH HC7：从机握手时要在 HelloAck 里回报**本机已加载的算子类型名**，
+    // 主机推方案前逐节点比对（架构文档 §8.4）。注册表是这份清单的唯一出处
+    const vision::ToolRegistry& registry() const { return m_registry; }
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast

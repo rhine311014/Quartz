@@ -17,6 +17,7 @@ public:
         // 20260914 ZJH 传输在**这里**造：工厂是在链路线程上被调的，于是 socket 从出生就属于这条线程
         m_pSession = std::make_unique<LinkSession>(m_pOwner->m_cfg.session, m_pOwner->m_factory());
         m_pSession->setFrameSink([this](const LinkFrame& f) { if (m_pOwner->m_frameSink) m_pOwner->m_frameSink(f); });
+        if (m_pOwner->m_heartbeatPayload) m_pSession->setHeartbeatPayload(m_pOwner->m_heartbeatPayload);
         QString strErr;
         if (!m_pSession->start(foundation::nowUs(), &strErr)) {
             // 20260914 ZJH 起不来不是致命错：会话已经进了退避重连，下面的循环会一直试。
@@ -42,7 +43,21 @@ public:
     }
 
 private:
-    void publishState() { m_pOwner->m_state.store(m_pSession ? m_pSession->state() : SessionState::Offline); }
+    // 20260914 ZJH 状态一变就记一条。现场排查主从问题的第一件事永远是「链路通没通」，
+    // 而那件事此前在日志里完全看不出来——只有变化才记，不是每拍记：5 ms 一拍的日志谁也读不了
+    void publishState() {
+        const SessionState now = m_pSession ? m_pSession->state() : SessionState::Offline;
+        if (now != m_stateLogged) {
+            m_stateLogged = now;
+            static const char* s_szNames[] = {"离线", "连接中", "握手中", "已上线"};
+            QZ_LOGI("LinkWorker", QStringLiteral("链路 %1：%2%3")
+                                      .arg(name(), QString::fromUtf8(s_szNames[static_cast<int>(now)]),
+                                           now == SessionState::Online || m_pSession == nullptr || m_pSession->lastError().isEmpty()
+                                               ? QString()
+                                               : QStringLiteral("（%1）").arg(m_pSession->lastError())));
+        }
+        m_pOwner->m_state.store(now);
+    }
 
     void scheduleNext() {
         if (m_bStopping || stopRequested()) return;
@@ -98,6 +113,7 @@ private:
     LinkWorker*                  m_pOwner;
     std::unique_ptr<LinkSession> m_pSession;
     bool                         m_bStopping = false;
+    SessionState                 m_stateLogged = SessionState::Offline;
 };
 
 LinkWorker::LinkWorker(const Config& cfg, TransportFactory factory)
@@ -110,6 +126,7 @@ LinkWorker::~LinkWorker() { stop(); }
 
 void LinkWorker::setFrameSink(FrameFn fn) { m_frameSink = std::move(fn); }
 void LinkWorker::addTick(TickFn fn) { m_vecTicks.push_back(std::move(fn)); }
+void LinkWorker::setHeartbeatPayload(LinkSession::PayloadFn fn) { m_heartbeatPayload = std::move(fn); }
 
 bool LinkWorker::start() {
     if (m_pHost) return false;                      // 一个链路只起一次，与 WorkerHost 同款约定

@@ -9,6 +9,7 @@
 #include "PluginHost.h"
 #include "SoakVerdict.h"        // 20260905 ZJH S2-b Task 5：soak 分支的六条判据纯函数
 #include "Solution.h"
+#include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
 #include "SolutionAssembler.h"
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
@@ -157,7 +158,18 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // 20260903 ZJH 终审 I4：无头模式没有属性表，这一跳挂上去也不会有人触发；照样调，是为了让两条路径（界面与无头）
     // 的装配步骤逐字一致——以后谁改其中一条，另一条的差异一眼可见，不会出现「只在界面里才接得上的链」
     assembler.bindSolution(solution);
-    assembler.setPublisher([&tally](const RunRecord& rec) { tally.add(rec); });
+    // 20260914 ZJH HC7：主从接线，与界面那条路**逐字同款**（理由见上一句注释：两条路径的装配步骤
+    // 要一致，谁改其中一条另一条的差异才一眼可见）。方案没有 link 段时它什么都不建、直接成功
+    LinkAssembler linkAsm;
+    if (!linkAsm.build(solution, assembler, &strErr)) { out << "link failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
+    if (linkAsm.isActive()) {
+        assembler.setPublisher([&tally, &linkAsm](const RunRecord& rec) { tally.add(rec); linkAsm.onRecord(rec); });
+    } else {
+        assembler.setPublisher([&tally](const RunRecord& rec) { tally.add(rec); });
+    }
+    // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
+    // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
+    if (!linkAsm.start(&strErr)) { out << "link start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
 
     // 20260905 ZJH S2-b Task 5：station/node 两行的打印口径两条路径（按帧数收敛 / soak 连跑）完全一样，抽成
@@ -204,6 +216,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         quint64 nFramesAtWindowStart = 0;                      // 算本窗口 fps 用：本窗口末帧数 - 上一条样本时的帧数
         bool bFirstWindow = true;                              // 第一条样本没有"上一条"可减，fps 打 0 而不是瞎猜
         while (true) {
+            linkAsm.tick(nowUs());   // 20260914 ZJH HC7：件号汇总的超时靠这一拍推进（链路自己有线程）
             for (const QString& strStation : assembler.stationNames()) {
                 StationRunner* pRunner = assembler.runner(strStation);
                 if (pRunner && pRunner->def().trigger == TriggerMode::Software) pRunner->softTrigger();
@@ -285,6 +298,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             if (nNowUs2 > nEndUs) break;   // 20260905 ZJH 放在出样之后判断：分钟数到点的那一刻仍先把最后一条样本落好，不掐头去尾
             QThread::msleep(1000);
         }
+        linkAsm.stop();
         assembler.stopAll();
 
         printStationBlock();
@@ -309,12 +323,14 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     while (true) {
         { QMutexLocker locker(&tally.mutex); if (tally.nRecords >= tally.nTarget) break; }
         if (nowUs() > nDeadlineUs) { bTimeout = true; break; }
+        linkAsm.tick(nowUs());   // 20260914 ZJH HC7：同上，两条无头路径都要喂这一拍
         for (const QString& strStation : assembler.stationNames()) {
             StationRunner* pRunner = assembler.runner(strStation);
             if (pRunner && pRunner->def().trigger == TriggerMode::Software) pRunner->softTrigger();
         }
         QThread::msleep(static_cast<unsigned long>(nPeriodMs));
     }
+    linkAsm.stop();
     assembler.stopAll();
 
     quint64 nRecords = 0;

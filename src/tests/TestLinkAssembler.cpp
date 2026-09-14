@@ -1,0 +1,243 @@
+// 20260914 ZJH HC7-T3/T4/T5：主从接线，以及整条栈的收口判据。
+//
+// 前面每一块都能单独证明自己是对的，但「每块都对」与「接起来能跑」之间隔着一层没人验过的
+// 假设。⑤ 就是那一条：**同一个进程里起一主一从，走真 TCP**，主机触发 → 从机跑真流程 →
+// 结果回传 → 件号汇总出全线判定。它一绿，`src/05主从/` 才算真的在生产路径上活着。
+//
+//   ① 方案没有 link 段 ⇒ 什么都不建（「单机路径里没有一行网络代码」的最后一步）；
+//   ② `slave:X` 而 slaves 表里没有 X ⇒ **装配期就失败并点名**，不留到运行期；
+//   ③ 本机工位没有运行实例 ⇒ 同样当场失败并点名；
+//   ④ 执行器认领正确：本机工位与远程工位各归其主；
+//   ⑤ **真 TCP 端到端**：主机触发 → 从机跑流程 → 结果回传 → 全线判定。
+#include <doctest/doctest.h>
+#include "HalconEngine.h"
+#include "LinkAssembler.h"
+#include "PluginHost.h"
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QTcpServer>
+#include <QThread>
+#include <atomic>
+
+using namespace quartz;
+using namespace quartz::app;
+using namespace quartz::vision;
+
+namespace {
+
+ToolRegistry& registry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+Solution solutionFrom(const char* szJson) {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(szJson).object(), &strErr), strErr.toStdString());
+    return sol;
+}
+
+SimCameraConfig camTemplate() {
+    SimCameraConfig c;
+    c.nWidth = 64;
+    c.nHeight = 48;
+    c.dFps = 100.0;
+    c.nPoolBlocks = 8;
+    return c;
+}
+
+// 20260914 ZJH 要一个空闲端口。绑 0 问出实际端口再放掉——与 TestCommLinkTransport 同款做法。
+// 写死端口的用例会在开发机上与别的进程撞车，而那种红灯看着像代码坏了
+quint16 freePort() {
+    QTcpServer srv;
+    REQUIRE(srv.listen(QHostAddress::LocalHost, 0));
+    const quint16 n = srv.serverPort();
+    srv.close();
+    return n;
+}
+
+template <class Fn>
+bool waitFor(Fn fn, int nMaxMs = 5000) {
+    for (int i = 0; i < nMaxMs / 5; ++i) { if (fn()) return true; QThread::msleep(5); }
+    return fn();
+}
+
+}
+
+TEST_CASE("接线 ①: 方案没有 link 段就什么都不建") {
+    // 20260914 ZJH 「单机路径里没有一行网络代码」最后落到组合根的那一步
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({"version":1,"name":"单机","stations":[]})");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE(asmb.build(sol, camTemplate(), &strErr));
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+    CHECK_FALSE(link.isActive());
+    CHECK(link.role() == quartz::link::LinkRole::Standalone);
+    CHECK(link.executorNames().isEmpty());
+    CHECK(link.linkStates().isEmpty());
+}
+
+TEST_CASE("接线 ②: slave:X 而 slaves 表里没有 X，装配期就失败并点名") {
+    // 20260914 ZJH 留到运行期的话，表现是那一站永远没有结果，而件号汇总会把它按「缺席」
+    // 判 NG——整线大批判 NG，现场会先去怀疑产品而不是怀疑配置
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机", "stations":[
+            {"name":"工位远","executor":"slave:没配的从机","cameras":[],
+             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+        ],
+        "link":{"role":"master","slaves":[{"name":"从机A","host":"127.0.0.1","port":7399}]}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE(asmb.build(sol, camTemplate(), &strErr));
+    LinkAssembler link;
+    CHECK_FALSE(link.build(sol, asmb, &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位远")));
+    CHECK(strErr.contains(QStringLiteral("没配的从机")));
+    // 失败要回到「什么都没建」，不留半拉子
+    CHECK(link.executorNames().isEmpty());
+    CHECK(link.linkStates().isEmpty());
+}
+
+TEST_CASE("接线 ③: 执行器不认识时也当场失败并点名") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机", "stations":[
+            {"name":"工位怪","executor":"remote:甲","cameras":[],
+             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+        ],
+        "link":{"role":"master"}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE(asmb.build(sol, camTemplate(), &strErr));
+    LinkAssembler link;
+    CHECK_FALSE(link.build(sol, asmb, &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位怪")));
+    CHECK(strErr.contains(QStringLiteral("remote:甲")));
+}
+
+TEST_CASE("接线 ④: 本机工位与远程工位各归其主") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const quint16 nPort = freePort();
+    Solution sol = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "stations":[
+            {"name":"工位本机","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":200},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}},
+            {"name":"工位远","executor":"slave:从机A","cameras":[],
+             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+        ],
+        "link":{"role":"master","slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+
+    CHECK(link.isActive());
+    CHECK(link.executorNames().size() == 2);
+    REQUIRE(link.executor(QStringLiteral("工位本机")) != nullptr);
+    REQUIRE(link.executor(QStringLiteral("工位远")) != nullptr);
+    // 本机那个此刻还没 startAll，所以还没就绪；远程那个链路也没起
+    CHECK_FALSE(link.executor(QStringLiteral("工位远"))->isReady());
+    CHECK(link.linkStates().contains(QStringLiteral("从机A")));
+}
+
+TEST_CASE("接线 ⑤: 真 TCP 端到端——主机触发、从机跑流程、结果回传、出全线判定") {
+    // 20260914 ZJH 本切片的收口判据。同一个进程里起一主一从，走真 loopback TCP：
+    //   主机 RemoteExecutor::trigger(件号 42)
+    //     → TCP → 从机 SlaveAgent → LocalExecutor → StationRunner::softTrigger(42)
+    //     → 相机出帧、流程跑完、发布 RunRecord（件号 42）
+    //     → 从机代理上送 → TCP → 主机 RemoteExecutor::dispatch → PartAggregator
+    //     → 全线判定
+    // 每一环前面都单独证明过，这一条证明它们**接起来**能跑
+    REQUIRE(HalconEngine::init(nullptr));
+    const quint16 nPort = freePort();
+
+    // ---- 从机侧 ----
+    Solution solSlave = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"从机",
+        "cameras":{"Sim1":{}},
+        "stations":[
+            {"name":"工位甲","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"slave","listenPort":%1}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbSlave(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmbSlave.build(solSlave, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler linkSlave;
+    REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
+    // 20260914 ZJH 组合根的扇出：记录既给界面那条链，也给主从这条。本类**不抢**装配器的
+    // 发布回调，就是为了这一句能由组合根自己写
+    asmbSlave.setPublisher([&linkSlave](const RunRecord& rec) { linkSlave.onRecord(rec); });
+    REQUIRE_MESSAGE(asmbSlave.startAll(&strErr), strErr.toStdString());
+    REQUIRE(linkSlave.start(&strErr));
+
+    // ---- 主机侧：没有本机工位，只有一个远程工位 ----
+    Solution solMaster = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"主机",
+        "stations":[
+            {"name":"工位甲","executor":"slave:从机A","cameras":[],
+             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+        ],
+        "link":{"role":"master","aggregateWindowMs":3000,
+                "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbMaster(registry());
+    REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler linkMaster;
+    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+
+    std::atomic<int> nVerdicts{0};
+    quartz::link::PartVerdict verdict;
+    QMutex mutexVerdict;
+    linkMaster.setVerdictSink([&](const quartz::link::PartVerdict& v) {
+        QMutexLocker l(&mutexVerdict);
+        verdict = v;
+        ++nVerdicts;
+    });
+    REQUIRE(linkMaster.start(&strErr));
+
+    // 握手
+    quartz::link::IStationExecutor* pRemote = linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE_MESSAGE(waitFor([pRemote] { return pRemote->isReady(); }),
+                    "主从没能在真 TCP 上握手上线");
+
+    // 主机触发第 42 件
+    REQUIRE_MESSAGE(pRemote->trigger(42, 0, &strErr), strErr.toStdString());
+
+    // 20260914 ZJH 等判定。件号汇总只有一个工位，所以一凑齐就出判定，不必等超时。
+    // 期间要替组合根喂节拍（生产上是无头主循环 / 界面定时器）
+    REQUIRE(waitFor([&] { linkMaster.tick(foundation::nowUs()); return nVerdicts.load() >= 1; }));
+
+    QMutexLocker l(&mutexVerdict);
+    CHECK(verdict.nPartKey == 42u);          // 主机说的那个件号，原样回来了
+    CHECK(verdict.bOk);                      // 模板算子恒通过
+    CHECK_FALSE(verdict.bTimedOut);          // 是凑齐出的，不是超时出的
+    CHECK(verdict.nReported == 1);
+    CHECK(verdict.lstMissing.isEmpty());
+    l.unlock();
+
+    linkMaster.stop();
+    asmbSlave.stopAll();
+    linkSlave.stop();
+}

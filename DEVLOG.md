@@ -2,6 +2,18 @@
 
 ## [2026-09-14]
 
+### 09:15 - HC7-T3/T4/T5 主从接进组合根，两个真进程跑通（切片结项）
+- **修改文件**: `src/10应用/{LinkAssembler.h,.cpp}`（新增）, `src/10应用/{main.cpp,HeadlessRunner.cpp,SolutionAssembler.h,CMakeLists.txt}`, `src/05主从/{LinkWorker.h,.cpp,TimeSync.h,.cpp,README.md}`, `src/tests/{TestLinkAssembler.cpp}`（新增）, `src/tests/CMakeLists.txt`, `docs/验收记录-HC7.md`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: 把 HC6 备齐却一行都没接进生产路径的八块料真正接到程序里。`LinkAssembler` 另起一个类而不是塞进 `SolutionAssembler`：那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式、启停顺序、线程模型都不一样，混在一起之后没人敢动其中任何一半。
+  **四条决定**：① `role=standalone`（或方案里压根没有 `link` 段）时**什么都不建**——单机路径于是一行网络代码都不跑，这是「单机是主从的特例」最后落到组合根的那一步；② **不抢 `SolutionAssembler` 的发布回调**，本类暴露 `onRecord()` 由组合根在扇出链上调（抢过来运行画面就没图了）；③ 工位名对不上（`slave:X` 而从机表里没有 X、或本机工位没有运行实例）**装配期当场失败并点名**——实测配错时退出码 4、报文是「工位 工位甲 派给从机「不存在」，但 link.slaves 里没有这一台」；④ 本类不自己起线程，件号汇总的超时靠拥有者调 `tick()`（GUI 一个 100 ms 定时器、无头两条循环各一句），链路各自有自己的线程。
+  **组合根两条路逐字同款**：`main.cpp` 的 `assembleOnly`/`assembleAndStart` 与 `HeadlessRunner` 都按「build → 主从 build → 扇出发布 → 链路先起 → 工位后起」。链路先起是想清楚的：链路起来只是开始连（连不上就退避重试，不阻塞），而工位一起来就可能出结果——那时链路已经在了，第一条结果不会白白进失联缓冲。停的顺序反过来，链路先停。
+  **两个真进程实测**：`--headless` 各起一个，从机监听 7351、主机连它。日志里两条「已上线」，两边 `result=ok`（主机本机工位 20 条、从机 60 条）。状态变化记日志是本轮新加的——现场排查主从的第一件事永远是「链路通没通」，而那件事此前在日志里完全看不出来；只记变化不记每拍（5 ms 一拍的日志谁也读不了）。
+  **收口判据 `TestLinkAssembler ⑤`**：同一个进程里起一主一从走真 loopback TCP，主机触发第 42 件 → 从机跑真流程 → 结果回传 → 件号汇总出全线判定。变异复核（远程触发时件号不带过去）**恰好 ⑤ 红**，而且红在判定那一步——件号丢了之后汇总按「件号未知」把它排除了，证明这条用例真的依赖整条回路而不是碰巧全绿。
+  **两条已知局限写进了 README 与验收记录**：无头与界面都**只触发本机工位**（远程触发要带件号，而件号来源 PLC 寄存器还是主机计数器还没定——半做一个「件号恒为 0 的触发」比不做更糟，会让汇总把所有件当成同一件）；从机失联缓冲只在内存、缺省 1000 条，更长的断网那一段就是没有了（心跳的 `nUplinkDropped` 如实报丢了多少）。
+  闸门：全量 **642 passed / 0 failed**（15903 断言，本轮前 622），连跑三遍一致，全目标构建零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`；出货方案一字未改，单机路径的数一个没变。
+- **关联功能**: 高并发架构线 HC7 主从上线接线（结项）
+
 ### 09:05 - HC7-T1/T2 主从上线接线：方案 link 段 + 一条链路一条线程（架构线）
 - **修改文件**: `src/05主从/{LinkConfig.h,.cpp,LinkWorker.h,.cpp}`（新增）, `src/05主从/{LinkSession.h,RemoteExecutor.h,.cpp,SlaveAgent.h,.cpp,TimeSync.h,README.md}`, `src/01视觉内核/{Solution.h,.cpp,CMakeLists.txt}`, `src/tests/{TestLinkConfig.cpp,TestLinkWorker.cpp}`（新增）, `src/tests/{TestSlaveAgent.cpp,CMakeLists.txt}`
 - **修改类型**: 新增/修改

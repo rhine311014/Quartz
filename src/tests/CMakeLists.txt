@@ -78,6 +78,10 @@ add_executable(quartz_tests
     # 压舱的是 ①（传输在工作线程上造）与 ③（别的线程 send 要入队代发）——后者正是
     # HC6 里「onRecord 直接写 socket」那个跨线程缺陷的正解
     TestLinkWorker.cpp
+    # 20260914 ZJH HC7-T3/T4/T5：主从接线与**整条栈的收口判据**。⑤ 在同一个进程里起一主一从、
+    # 走真 loopback TCP：主机触发 → 从机跑真流程 → 结果回传 → 件号汇总出全线判定。
+    # 前面每一块都单独证明过自己，这一条证明它们接起来能跑
+    TestLinkAssembler.cpp
     # 20260913 ZJH HC6-T8：生产传输绑定。整条主从链路上**唯一必须用真 socket 测**的一块——
     # 它存在的意义就是「接真 socket」，用替身测等于什么都没测。压舱的判据是
     # 「这一拍没数据要返回 true 而不是 false」：照搬底层的 false，会话每拍都以为断线
@@ -241,6 +245,7 @@ add_executable(quartz_tests
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp

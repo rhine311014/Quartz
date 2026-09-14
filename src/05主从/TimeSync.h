@@ -53,7 +53,9 @@ public:
         quint64 nRejected  = 0;   // 往返超上限而丢掉的
     };
 
-    TimeSync(const Config& cfg, LinkSession& session);
+    // 20260914 ZJH HC7：吃 ILinkSender 而不是 LinkSession，理由同 RemoteExecutor/SlaveAgent——
+    // 对时的 tick 跑在链路线程上，但接口一致才能让用例直接传 LinkSession
+    TimeSync(const Config& cfg, ILinkSender& sender);
 
     // 20260913 ZJH 推进：到点就问一次。与本目录其它类一样不自己起线程
     void tick(qint64 nNowUs);
@@ -75,7 +77,7 @@ private:
     const Sample* best() const;
 
     Config          m_cfg;
-    LinkSession*    m_pSession;
+    ILinkSender*    m_pSender;
     QList<qint64>   m_lstOutstanding;   // 已发出、还没回来的 t1
     QList<Sample>   m_lstSamples;       // 最近 nWindow 个
     qint64          m_nNextSendUs = 0;

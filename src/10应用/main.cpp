@@ -20,6 +20,9 @@
 #include "RunWindow.h"
 #include "SignalBridge.h"
 #include "Solution.h"
+#include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
+#include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
+#include <QTimer>
 #include "SolutionAssembler.h"
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
@@ -64,7 +67,10 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 // 两种失败（build 失败 / startAll 失败）原样保留各自的报文前缀（「方案装配失败：」/「工位或相机启动失败：」）
 // 与日志 tag（"assemble:"/"start:"），调用方只需要把返回的 *pErr 原样弹框——原 main.cpp 里两处失败原本就共用
 // 同一个退出码 4，不需要靠这个前缀去分辨"是哪一步失败"，纯粹是为了不丢失原有的报文文案，报告里记了这一处等价性
-static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
+// 20260914 ZJH HC7：多收一个 LinkAssembler——主从的装配必须排在 SolutionAssembler::build() **之后**
+// （本机工位的运行实例要从它那里取），且排在 setPublisher 之前（那一句要把记录同时扇给主从这条链）
+static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
+                              quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
     QString strStepErr;
@@ -77,7 +83,25 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::visi
         return false;
     }
     assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
-    assembler.setPublisher(bridge.publisher());
+    // 20260914 ZJH HC7：主从接线。方案里没有 link 段（出货方案都没有）时它什么都不建、直接成功，
+    // 单机路径一行网络代码都不跑。失败当场报——「工位派给了一台没配的从机」这种错必须在
+    // 装配期炸出来，留到运行期的表现是那一站永远没有结果
+    if (!linkAsm.build(solution, assembler, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("link: %1").arg(strStepErr));
+        if (pErr) *pErr = QStringLiteral("主从装配失败：%1").arg(strStepErr);
+        return false;
+    }
+    // 20260914 ZJH 记录**扇给两条链**：界面那条照旧，主从这条是新加的。
+    // LinkAssembler 刻意不抢这个回调（见它的类注释 ②）——抢过来运行画面就没图了
+    if (linkAsm.isActive()) {
+        auto uiPublish = bridge.publisher();
+        assembler.setPublisher([uiPublish, &linkAsm](const quartz::vision::RunRecord& rec) {
+            uiPublish(rec);
+            linkAsm.onRecord(rec);
+        });
+    } else {
+        assembler.setPublisher(bridge.publisher());
+    }
     // 20260905 ZJH S2-b Task 3：相机链路变化（掉线进入重连/重连恢复）转发给告警桥。装配器只认回调，不认识
     // alarmBridge 是谁——分层要求同 main.cpp 里 window.setRunControl 那三个 lambda 一样的道理（设计 §6.2/§7）：
     // 组合根负责把两层粘起来，两层互相都不认识对方的类型。窗口订阅 alarmBridge 的信号槽接线在 main() 里，
@@ -89,12 +113,20 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::visi
     return true;
 }
 
-static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::vision::Solution& solution,
+static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
+                              quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
     // 20260909 ZJH 装配三步与启动拆成两段：AppSettings::autoStart 为假时启动只做装配、不 startAll（顶栏显示「启动」由用户手点）
-    if (!assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, pErr)) return false;
+    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr)) return false;
     QString strStepErr;
+    // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
+    // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
+    if (!linkAsm.start(&strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("link start: %1").arg(strStepErr));
+        if (pErr) *pErr = QStringLiteral("主从链路启动失败：%1").arg(strStepErr);
+        return false;
+    }
     if (!assembler.startAll(&strStepErr)) {
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
@@ -215,6 +247,9 @@ int main(int argc, char* argv[]) {
             alarmBridge.postWatchdog(strName, state, nSilentMs);   // 任意线程可调，桥内部转投主线程
         });
     quartz::app::SolutionAssembler assembler(registry, &camHost);
+    // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
+    // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
+    quartz::app::LinkAssembler linkAsm;
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
@@ -292,8 +327,9 @@ int main(int argc, char* argv[]) {
         // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已经摆过
         // 「正在应用…」提示（EditorWindow::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
         // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
+        linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
-        return assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, pErr);
+        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -362,8 +398,8 @@ int main(int argc, char* argv[]) {
     // 顶栏按钮显示「启动」、运行态 chip「已停止」，热更新/统计/编辑器本地试跑都照常可用，只是产线等用户手点
     const bool bAutoStart = quartz::ui::AppSettings::autoStart();
     QZ_LOGI("main", QStringLiteral("启动后自动运行工位：%1").arg(bAutoStart ? QStringLiteral("开") : QStringLiteral("关（等待顶栏「启动」）")));
-    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, &strErr)
-                                    : assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, &strErr);
+    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr)
+                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr);
     if (!bBootOk) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
@@ -380,7 +416,7 @@ int main(int argc, char* argv[]) {
     // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
     // 记录来才纠正过来
     window.setRunControl(
-        [&assembler](QString* pErrStart) {
+        [&assembler, &linkAsm](QString* pErrStart) {
             // 20260907 ZJH 终审 I3：「应用到运行」的 build() 失败会清空装配容器（resetContainers），而
             // startAll() 在空容器上恒返回真并置 m_bStarted——一个工位都没有，那个"挨个启动"的循环体一次
             // 都不进，按钮从此显示「运行中」却一帧不来，操作员会以为是相机坏了。先拦住，把真正的处置方式
@@ -389,11 +425,13 @@ int main(int argc, char* argv[]) {
                 if (pErrStart) *pErrStart = QStringLiteral("方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用");
                 return false;
             }
+            // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
+            if (!linkAsm.start(pErrStart)) return false;
             return assembler.startAll(pErrStart);
         },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
-        [&assembler](QString*) { assembler.stopAll(); return true; },
+        [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
     QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&window] {
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
@@ -408,11 +446,20 @@ int main(int argc, char* argv[]) {
     // 这段保存检查在当前切片形同防御性剩余逻辑，为将来（U1-b 编辑器接回写入路径、或方案支持外部热加载）
     // 预留，不删。stopAll() 仍然紧跟在 app.exec() 之后，先停工位与相机、再停底座这个顺序不变（架构 §9），
     // 关窗保存与停机顺序是两件独立的事，不能因为都在这一段就以为谁依赖谁
+    // 20260914 ZJH HC7：件号汇总的超时靠这一拍推进（链路自己有线程，只有汇总要拥有者喂节拍）。
+    // 100 ms 足够：汇总窗口缺省 2 s，判定最多晚这一拍。只在真是主从时起——单机方案下
+    // 连这一个定时器都不该存在
+    QTimer aggregateTimer;
+    if (linkAsm.isActive()) {
+        QObject::connect(&aggregateTimer, &QTimer::timeout, [&linkAsm] { linkAsm.tick(quartz::foundation::nowUs()); });
+        aggregateTimer.start(100);
+    }
     const int nExit = app.exec();
     // 20260904 ZJH 缺陷 2 复核：用户可能已经按过界面上的「停止」，这一句于是成了第二次 stopAll()——安全。
     // stopAll() 幂等：SimCamera::stopGrab 首句 `m_bGrabbing.exchange(false)` 为假直接返回，
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
+    linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     // 20260905 ZJH S2-b Task 3：清空看门狗回调，抢在 shutdownFoundation()（内部才真正调 Watchdog::instance().stop()
     // 去 join 巡检线程，见 Foundation.cpp「先停看门狗，再停日志」那句注释）之前显式做一次。stopAll() 与
