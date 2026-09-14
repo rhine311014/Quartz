@@ -289,3 +289,15 @@ TEST_CASE("ViewGeometry: 环的内径不小于外径时换算返回空表——�
     CHECK(drawingParamsToRoi("annulus", QVector<double>{50.0, 60.0, 30.0, 30.0}).isEmpty());
     CHECK_FALSE(drawingParamsToRoi("annulus", QVector<double>{50.0, 60.0, 10.0, 30.0}).isEmpty());
 }
+
+// 20260914 ZJH M1-T6：ROI 摘要文案的唯一出处搬到 ViewGeometry 后，设定页与「区域」页共用；新形状要有字
+TEST_CASE("ViewGeometry: roiSummaryText 五种形状各有一行字，多边形只报顶点数，未知形状空串") {
+    CHECK(roiSummaryText("rect1", QVariantMap{{"r1", 1.0}, {"c1", 2.0}, {"r2", 3.0}, {"c2", 4.0}}) == QStringLiteral("r1,c1,r2,c2 = 1,2,3,4"));
+    CHECK(roiSummaryText("circle", QVariantMap{{"row", 10.0}, {"col", 20.0}, {"radius", 5.0}}) == QStringLiteral("row,col,radius = 10,20,5"));
+    CHECK(roiSummaryText("ellipse", QVariantMap{{"row", 1.0}, {"col", 2.0}, {"phi", 0.5}, {"ra", 40.0}, {"rb", 20.0}}).contains("ra,rb"));
+    CHECK(roiSummaryText("annulus", QVariantMap{{"row", 1.0}, {"col", 2.0}, {"rIn", 10.0}, {"rOut", 30.0}}).endsWith("= 1,2,10,30"));
+    CHECK(roiSummaryText("polygon", regularPolygonRoi(5, 50.0, 50.0, 10.0)) == QStringLiteral("5 个顶点"));
+    CHECK(roiSummaryText("nope", QVariantMap{}).isEmpty());
+    // 缺键不崩，只是那一位空着
+    CHECK(roiSummaryText("circle", QVariantMap{{"row", 10.0}}) == QStringLiteral("row,col,radius = 10,,"));
+}

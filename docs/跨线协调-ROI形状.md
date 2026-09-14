@@ -47,11 +47,18 @@ case Annulus: { HRegion o, i; o.GenCircle(p.dRow, p.dCol, p.dRadius); i.GenCircl
 出图预检（`centerOutsideImage` / 外接框）椭圆按 `max(ra, rb)` 的外接正方形算、环按 `rOut`——够用且偏保守，
 与今天 circle 的做法一致。
 
-### 2.2 八个带 ROI 的算子：`lstEnumText` 列上新形状
+### 2.2 让用户能选形状：沿用斑点/浓淡已有的做法（`shape` 枚举 + 每种形状一个 Roi 参数）
 
-今天各算子声明的是**单一形状**（`lstEnumText = {"rect1"}` 8 处、`{"rect2"}` 7 处、`{"circle"}` 3 处）。
-M1-T6 的含义是让**用户可选**：把某个算子允许的形状**全部**列进 `lstEnumText`，第一个仍是缺省
-（`roiShapeOf()` 取 `first()` 的既有口径不变）。哪些算子该允许哪些形状由你们定，我的倾向：
+**本文第一版这里写的是"把允许的形状全部列进同一个 `lstEnumText`"——作废。** 仓库里已经有一条既定做法
+（`10斑点/BlobParams.cpp`、`11浓淡检测/GrayParams.cpp`）：一个 `shape` 枚举参数（`lstEnumText` 中文名 /
+`lstEnumValue` 形状名）+ **每种形状一个 Roi 参数**，Roi 参数用 `strDependKey = "shape"` + `lstShowWhen`
+只显示当前形状那一行。每个 Roi 参数的 `lstEnumText` 仍是**单一形状**（`roiShapeOf()` 取 `first()` 不变），
+算子按 `shape` 的值决定读哪个 Roi 键。界面的「区域」页就是照这条做法读的：找被 Roi 行依赖的那个枚举做
+形状下拉（不写死键名 `shape`），列出当前可见的 Roi 行——所以你们一接上，下拉里就出现新形状，界面不用改。
+
+于是加椭圆/环 = 给 `shape` 枚举加两档 + 加 `roiEllipse` / `roiAnnulus` 两个 Roi 参数（`lstShowWhen` 各指自己那档）
++ `placeShapeRoi` 认这两种。今天只有一种形状的算子（卡尺 rect2、找圆 circle 等）保持原样；
+若要让它允许多种形状，也按这条做法加一个形状枚举。哪些算子该允许哪些形状由你们定，我的倾向：
 
 | 算子 | 建议允许 | 理由 |
 |---|---|---|
@@ -71,7 +78,8 @@ M1-T6 的含义是让**用户可选**：把某个算子允许的形状**全部**
 * `ViewGeometry`：形状表 + `drawingParamsToRoi` 两支 + 用例（键序、往返、`rIn ≥ rOut` 返回空表）。
 * `HalconView::beginRoiEdit/endRoiEdit`：`ellipse` 用 `CreateDrawingObjectEllipse`；`annulus` 用两个同心圆
   drawing object（外圆 `m_pDrawing`、内圆 `m_pDrawing2`），挂/摘/析构三处成对处理。
-* 节点设置窗口的「区域」页：按算子 `lstEnumText` 列形状下拉——所以 2.2 一接上，下拉里就会出现新形状，
+* 节点设置窗口的「区域」页（`RegionRows` 纯逻辑 + `RegionPage`）：形状下拉 = 被 Roi 行依赖的那个枚举，
+  Roi 行 = 当前可见的那些；每行一颗「在图上编辑」走既有的 ROI 编辑链。2.2 一接上，下拉里就会出现新形状，
   界面不用再改。
 
 **验收建议**（给你们）：每种形状一条「区域面积与解析值一致」用例——总体计划 M1-T6 原文的口径：

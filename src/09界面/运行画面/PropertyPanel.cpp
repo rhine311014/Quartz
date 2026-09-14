@@ -1,4 +1,5 @@
 #include "PropertyPanel.h"
+#include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -27,26 +28,8 @@ const PropertyRow* findRow(const QVector<PropertyRow>& vecRows, const QString& s
     return nullptr;
 }
 
-// 20260904 ZJH Roi 摘要文字：按形状把 map 里的字段拼成一行人读的文本，字段名与顺序取自 abi/ParamSpec.h 顶部
-// 的形状约定表（rect1: r1/c1/r2/c2；rect2: row/col/phi/len1/len2；circle: row/col/radius）。
-// 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着
-QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
-    auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
-    if (strShape == QStringLiteral("rect1")) {
-        return QStringLiteral("r1,c1,r2,c2 = %1,%2,%3,%4")
-            .arg(field(QStringLiteral("r1")), field(QStringLiteral("c1")), field(QStringLiteral("r2")), field(QStringLiteral("c2")));
-    }
-    if (strShape == QStringLiteral("rect2")) {
-        return QStringLiteral("row,col,phi,len1,len2 = %1,%2,%3,%4,%5")
-            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
-            .arg(field(QStringLiteral("len1")), field(QStringLiteral("len2")));
-    }
-    if (strShape == QStringLiteral("circle")) {
-        return QStringLiteral("row,col,radius = %1,%2,%3")
-            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("radius")));
-    }
-    return QString();   // 20260904 ZJH 未知形状：strRoiShape 来自 Task 1 的 roiShapeOf，只产出这三种之一，理论不会走到这里
-}
+// 20260914 ZJH M1-T6：Roi 摘要文字（roiSummaryText）搬到 ViewGeometry 成为唯一出处——「区域」页也要同一份文案，
+// 并补上了 ellipse / annulus / polygon。本文件下面三处调用点不变，只是解析到 ViewGeometry.h 里的那个声明
 
 // 20260904 ZJH 把提交生效后的值写回编辑器控件；调用方须先确认 pEditor 是这一行当前挂着的编辑器。全程 QSignalBlocker：
 // 写显示值这个动作本身会触发编辑器的 valueChanged/toggled/currentIndexChanged 信号，不挡住的话这条回写会被当成

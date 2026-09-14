@@ -79,6 +79,11 @@ bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector
 // 20260904 ZJH 反向：参数个数不对返回空表，调用方保留原值
 QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& params);
 
+// 20260914 ZJH M1-T6：ROI 的一行人读摘要（"row,col,radius = 100,100,40"）。原是 PropertyPanel.cpp 里的文件级函数，
+// 「区域」页也要同一份文案，搬到这里成为唯一出处并补上 ellipse / annulus / polygon（多边形只报顶点数）。
+// 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着。未知形状返回空串
+QString roiSummaryText(const QString& strShape, const QVariantMap& roi);
+
 // 20260907 ZJH SM P2 Task 6：多边形 ROI（"polygon" 形状，roi = {"rows":[...],"cols":[...]}）与 HALCON
 // xld drawing object 顶点数组（HTuple）互换，供 HalconView::beginRoiEdit/endRoiEdit 与 Task 7/8 的编辑
 // 会话复用。roi 是 UI/桥两侧都要过的 JSON 结构，HTuple 是 CreateDrawingObjectXld/GetDrawingObjectParams

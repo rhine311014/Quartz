@@ -1,6 +1,7 @@
 #include "NodeSetupWindow.h"
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
+#include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
 #include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
 #include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
@@ -107,6 +108,21 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     });
     auto* pRightTabs = new QTabWidget(this);
     pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
+    // 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：第二页。形状下拉（算子给选时才出现）+ 当前可见的 ROI 行，
+    // 每行一颗「在图上编辑」——走的是 runAction("roi", key) 那条既有的编辑链（与设定页那颗按钮同一条路），
+    // 本页只是把"看哪里"从几十行参数里单独拎出来。改形状写回经 Solution::setParam（与判定页同一个注入）
+    m_pRegion = new RegionPage(this);
+    m_pRegion->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        QStringList lstFixes;
+        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+    });
+    connect(m_pRegion, &RegionPage::editRequested, this, [this](const QString& strKey) { runAction(QStringLiteral("roi"), strKey); });
+    connect(m_pRegion, &RegionPage::shapeChanged, this, [this](const QString&) {
+        m_pProps->refresh();    // 设定页的 shape 行与随之显隐的 Roi 行要跟上
+        refreshRegionPage();    // 本页的可见 Roi 行随形状变
+        scheduleAutoRun();      // M1-T4：改参去抖自动运行到此
+    });
+    pRightTabs->addTab(m_pRegion, QStringLiteral("区域"));
     pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
     // 20260914 ZJH M1-T4（学基恩士 K11「勾选输出」）：第三页。勾选存进节点的 extra["outputs"]，
     // 消费方是 M4 的输出分配表（本页的提示里明说"接通后生效"）
@@ -211,6 +227,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 知道（它们各自的参数面板还停在旧值上）。键名给空串 = "整体刷新"，理由见头文件 paramCommitted 处注释
     connect(m_pSetup, &NodeSetupController::paramsChanged, this, [this] {
         m_pProps->refresh();
+        refreshRegionPage();   // 20260914 ZJH M1-T6：区域会话完成等外部改参后，「区域」页的摘要也要跟上
         // 20260909 ZJH U1-e B（设计 §4.3）：模板浏览窗跟着一起刷新。发这个信号的三条路径**恰好**就是会改变
         // 模板的三件事——训练两连击（新模型/新轮廓/新摘要）、掩模会话写盘、负区域会话写盘，一条不多一条不少，
         // 所以直接挂在它上面，不必另立一个"模板变了"的信号。
@@ -238,6 +255,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pProps, &PropertyPanel::roiEditRequested, m_pSetup, &NodeSetupController::onRoiEditRequested);
     connect(m_pProps, &PropertyPanel::buttonPressed,    this, &NodeSetupWindow::onPropButton);
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
+        // 20260914 ZJH M1-T6：设定页提交（含 ROI 在图编辑「确定」——那一路经 applyRoi 也从这里出来）→ 「区域」页重喂：
+        // 形状可能就是在设定页改的，ROI 数值也可能刚被拖过
+        refreshRegionPage();
         // 20260909 ZJH 补的是面板此刻的 station()/node()，那正是刚被改的那个节点（提交是同步发生的，
         // 中间没有机会切换目标）
         // 20260909 ZJH 修复轮 1（M3）：用户在参数表里**直接改**这四个键（比如手填一个 maskFile、把
@@ -330,6 +350,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
     m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
     m_pJudge->setItems({});
+    refreshRegionPage();   // 20260914 ZJH M1-T6：「区域」页按新节点重喂（m_strStation/m_strNode 在上面已经设好）
     // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
     // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
     {
@@ -821,6 +842,14 @@ void NodeSetupWindow::refreshBarEnabled() {
     const bool bBusy = m_pLocalRunner->busy();
     m_pBar->setGrabEnabled(!m_bSessionActive && !bBusy);
     m_pBar->setRunEnabled(!m_bSessionActive && !bBusy);
+}
+
+void NodeSetupWindow::refreshRegionPage() {
+    if (m_strNode.isEmpty()) { m_pRegion->setView(RegionView{}); return; }   // 还没 open 过：空页
+    PropertyModel model;
+    model.setNode(m_solution, m_registry, m_strStation, m_strNode);
+    // 20260914 ZJH 可见性规则借模型自己的 isVisible（依赖键当前值 vs lstShowWhen），RegionRows 不复制这条规则
+    m_pRegion->setView(regionViewOf(model.rows(), [&model](const PropertyRow& row) { return model.isVisible(row); }));
 }
 
 void NodeSetupWindow::refreshTemplatePane() {

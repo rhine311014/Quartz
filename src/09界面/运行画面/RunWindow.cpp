@@ -414,11 +414,16 @@ void RunWindow::applyPanels() {
         // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
         // 「界面编辑」要定制的是**操作员那一屏**——工程师在调机态走的是五步固定流程，
         // 把导航条也做成可拖的只会让"第 ① 步在哪"这件事因机而异，那正好砸掉 D1「永远知道在哪」的前提
-        m_pPanelGrid->addWidget(m_pNav,        0, 0, kLayoutRows, 2);
+        // 20260914 ZJH M1-T6 实测修正：调机态左栏原来只摆导航条，工位/节点栏（m_pRail）被整个藏掉——
+        // 而顶栏「模板设置」要的正是 m_pRail 此刻选中的节点，没选就提示"先在左栏点一个节点"，可左栏根本没有
+        // 节点可点，那句话对着调机态的用户是自相矛盾。改成左栏上半导航、下半工位/节点栏：五步导航是固定流程
+        // （不吃用户布局的裁定不变），节点栏是它第 ③ 步的入口之一，两者本就该同屏
+        m_pPanelGrid->addWidget(m_pNav,        0, 0, kLayoutRows / 2, 2);
+        m_pPanelGrid->addWidget(m_pRail,       kLayoutRows / 2, 0, kLayoutRows - kLayoutRows / 2, 2);
         m_pPanelGrid->addWidget(m_pGrid,       0, 2, kLayoutRows, 7);
         m_pPanelGrid->addWidget(m_pVerdict,    0, 9, 2, 3);
         m_pPanelGrid->addWidget(m_pSetupPanels, 2, 9, kLayoutRows - 2, 3);
-        for (QWidget* w : {static_cast<QWidget*>(m_pNav), static_cast<QWidget*>(m_pGrid),
+        for (QWidget* w : {static_cast<QWidget*>(m_pNav), static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pGrid),
                            static_cast<QWidget*>(m_pVerdict), m_pSetupPanels}) {
             w->show();
         }

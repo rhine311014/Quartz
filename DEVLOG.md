@@ -2,6 +2,14 @@
 
 ## [2026-09-14]
 
+### 23:15 - M1-T6 收口：节点设置「区域」页、ROI 摘要唯一出处、调机态左栏补回工位/节点栏（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{RegionRows.h,RegionRows.cpp,RegionPage.h,RegionPage.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,PropertyPanel.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestRegionRows.cpp（新增）,TestViewGeometry.cpp}`、`docs/跨线协调-ROI形状.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **「区域」页**（学基恩士 K4）：右栏页签变成「设定 | 区域 | 判定 | 输出」。上面一行「形状」下拉，下面每个当前可见的 ROI 一行：标签 / 当前值摘要 / 「在图上编辑」（走窗口既有的 `runAction("roi", key)` 编辑链，与设定页那颗按钮同一条路）。**形状下拉不发明新约定**：仓库里斑点/浓淡已经有"一个 `shape` 枚举 + 每种形状一个 Roi 参数、`strDependKey`/`lstShowWhen` 只显示当前形状那一行"的做法，`RegionRows::regionViewOf` 就按它读——被 Roi 行依赖的那个 Enum 行是形状（**不写死键名**，segMode 之类与形状无关的枚举不会被误认，用例钉住），Roi 行按模型自己的 `isVisible` 过滤。改形状经 `Solution::setParam` 写回（与判定页同一个注入）→ 刷新设定页、重喂本页、去抖自动运行到此；当前形状值不在枚举表里时下拉留空、一行 Roi 都不列并说明原因（不默默选第一项）。② `roiSummaryText` 从 PropertyPanel.cpp 的文件级函数搬到 ViewGeometry 成为唯一出处，补 ellipse / annulus / polygon（多边形只报顶点数）。③ **实测暴露的 T1 缺口**：调机态左栏只摆导航条，工位/节点栏被整个藏掉，可顶栏「模板设置」要的正是节点栏此刻选中的节点——没选时那句"先在左栏点一个节点"对着调机态的用户自相矛盾。改成左栏上半导航、下半工位/节点栏（导航不吃用户布局的裁定不变）。④ 协调文档 §2.2 改口：第一版写的"把多个形状塞进同一个 lstEnumText"作废，改为沿用 `shape` 枚举 + 每形状一个 Roi 参数；算法线加椭圆/环 = 枚举加两档 + `roiEllipse`/`roiAnnulus` 两个 Roi 参数 + `placeShapeRoi` 认两种。
+  **验证**：全量 **790 passed / 0 failed**（18956 断言，新增 TestRegionRows 4 条 + roiSummaryText 1 条）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机走了一遍「调机 → 编辑流程 → 双击卡尺 → 在图上编辑」打开节点设置窗口，截图里页签「设定 | 区域 | 判定 | 输出」在位；**「区域」页正文与③的左栏排法没有截到图**——点第二下时用户正在用这台机器（Typora 在前台），坐标点击会落进别人的窗口，停手了。留到下次用户不在时补一张图。
+- **关联功能**: M1 操作骨架 T6（收口）/ T1 调机态布局修正 / 跨线协调 → 算法线
+
+
 ### 22:10 - M1-T6 ROI 新形状（视图侧）：椭圆与环的在图编辑、几何表、给算法线的协调说明（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,HalconView.h,HalconView.cpp}`, `src/tests/TestViewGeometry.cpp`, `docs/跨线协调-ROI形状.md`（新增）
 - **修改类型**: 新增

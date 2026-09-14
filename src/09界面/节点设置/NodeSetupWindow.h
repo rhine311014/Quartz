@@ -44,6 +44,7 @@ class PreviewStripSetupView;
 class PropertyPanel;
 class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
+class RegionPage;  // 20260914 ZJH M1-T6
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
 class NodeSetupWindow : public QMainWindow {
@@ -122,6 +123,10 @@ private:
     // 调用点只有两处：open() 设完目标之后、控制器 paramsChanged()（训练成功、掩模/负区域写盘都会发）；
     // **不**接 onLocalRunFinished——试跑不碰模板资产，跟着试跑重读一遍纯属白读一次盘
     void refreshTemplatePane();
+    // 20260914 ZJH M1-T6：「区域」页重喂一份。现建一份 PropertyModel（纯数据，读一遍方案里这个节点的参数，代价可忽略；
+    // 与 runAction("roi") 那一路同款），按它的可见性规则算出形状下拉与可见 Roi 行。调用点：open() 设完目标、
+    // 设定页提交了参数（形状可能就是在那里改的）、控制器 paramsChanged、本页自己改了形状
+    void refreshRegionPage();
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -133,6 +138,7 @@ private:
     TemplatePane*  m_pTemplate  = nullptr;
     JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
     OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
+    RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
     // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"
     QTimer*        m_pAutoRunTimer = nullptr;

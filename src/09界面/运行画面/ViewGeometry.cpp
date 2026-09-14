@@ -226,6 +226,37 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
     return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
 }
 
+QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
+    auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
+    if (strShape == QStringLiteral("rect1")) {
+        return QStringLiteral("r1,c1,r2,c2 = %1,%2,%3,%4")
+            .arg(field(QStringLiteral("r1")), field(QStringLiteral("c1")), field(QStringLiteral("r2")), field(QStringLiteral("c2")));
+    }
+    if (strShape == QStringLiteral("rect2")) {
+        return QStringLiteral("row,col,phi,len1,len2 = %1,%2,%3,%4,%5")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
+            .arg(field(QStringLiteral("len1")), field(QStringLiteral("len2")));
+    }
+    if (strShape == QStringLiteral("circle")) {
+        return QStringLiteral("row,col,radius = %1,%2,%3")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("radius")));
+    }
+    if (strShape == QStringLiteral("ellipse")) {
+        return QStringLiteral("row,col,phi,ra,rb = %1,%2,%3,%4,%5")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
+            .arg(field(QStringLiteral("ra")), field(QStringLiteral("rb")));
+    }
+    if (strShape == QStringLiteral("annulus")) {
+        return QStringLiteral("row,col,rIn,rOut = %1,%2,%3,%4")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("rIn")), field(QStringLiteral("rOut")));
+    }
+    if (strShape == QStringLiteral("polygon")) {
+        // 20260914 ZJH 多边形顶点可能几十个，摘要只报个数；具体坐标在图上看
+        return QStringLiteral("%1 个顶点").arg(roi.value(QStringLiteral("rows")).toList().size());
+    }
+    return QString();   // 未知形状：空串（调用方原样显示空，不猜）
+}
+
 bool polygonRoiToTuples(const QVariantMap& roi, HalconCpp::HTuple* pRows, HalconCpp::HTuple* pCols, QString* pErr) {
     const QVariantList rows = roi.value(QStringLiteral("rows")).toList(), cols = roi.value(QStringLiteral("cols")).toList();
     // 20260907 ZJH 至少 3 个顶点才围得成一个多边形——2 点是线段，1 点/0 点没有意义；数量写进错误消息，
