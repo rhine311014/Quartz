@@ -4,6 +4,7 @@
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "ImageViewPort.h"
+#include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
 #include "Logger.h"
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
@@ -173,6 +174,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pTopBar, 0);
     pMainLayout->addWidget(m_pPanelHost, 1);   // 20260907 ZJH 唯一吃伸缩空间的区域：TopBar/StatusFooter 固定高之后，剩下的全归它
+    // 20260914 ZJH 主从状态横栏，摆在面板区与底栏之间。**不进 12×8 网格**：它是整线的状态（链路通没通、
+    // 件号有没有错位），不属于任何一块可拖的面板，也不该被用户在界面编辑里关掉——关掉它等于把
+    // "件号错位"这条最安静的错数据告警也一起关掉。缺省隐藏，主从没配的机器上不占地方
+    m_pLinkStrip = new LinkStatusStrip(this);
+    pMainLayout->addWidget(m_pLinkStrip, 0);
     pMainLayout->addWidget(m_pFooter, 0);
     setCentralWidget(pCentral);
     // 20260907 ZJH 本类不调 statusBar()：QMainWindow::statusBar() 首次调用即懒建一条原生状态栏，五区布局已经有
@@ -427,6 +433,29 @@ void RunWindow::applyPanels() {
         m_pPanelGrid->addWidget(w, p.nRow, p.nCol, p.nRowSpan, p.nColSpan);
         w->show();
     }
+}
+
+void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed) {
+    m_fnMissed = std::move(fnMissed);
+    if (!pBridge) return;   // 没有桥（测试/headless 宿主）：横栏保持隐藏
+    // 20260914 ZJH 不在这里 setActive(true)：横栏由第一条链路状态到达时自动显示（LinkStatusStrip::setLinkState）。
+    // 主从有没有配在这一刻未必知道——autoStart 关着时装配还没发生，而用户之后手点「启动」才装配出主从
+    // 20260914 ZJH 三条信号都已在主线程（桥内部 QueuedConnection 投递过），这里直连即可
+    connect(pBridge, &LinkBridge::linkStateChanged, m_pLinkStrip, &LinkStatusStrip::setLinkState);
+    connect(pBridge, &LinkBridge::partAlignChanged, this, [this](const QString& strStation, bool bAligned, const QString& strWhy) {
+        m_pLinkStrip->setPartAligned(strStation, bAligned, strWhy);
+        // 20260914 ZJH 件号错位同时打到底栏提示：横栏在屏幕最下方，操作员的视线通常在判定块与画面上。
+        // 底栏 0 ms = 不自动消失，与横幅同一生命周期——错位不修，这句话就一直在
+        if (!bAligned) m_pFooter->showHint(partMisalignedText(strStation, strWhy), 0);
+        else if (!m_pLinkStrip->anyMisaligned()) m_pFooter->showHint(QStringLiteral("件号已复位对齐"), 5000);
+    });
+    connect(m_pLinkStrip, &LinkStatusStrip::realignClicked, this, [this, fnRealign] {
+        if (fnRealign) fnRealign();
+        // 20260914 ZJH 按下去只是把"复位"这条消息塞进链路的待发队列（架构线文档：不阻塞）。真正的
+        // "恢复"由 partAlignChanged(bAligned=true) 回来时才熄横幅——不在这里主动熄：那等于把"我打算做"
+        // 当成"已经发生"，从机若没收到，屏幕上就会显示一个没发生的恢复
+        m_pFooter->showHint(QStringLiteral("已发出复位对齐，等待从机确认…"), 5000);
+    });
 }
 
 void RunWindow::setScreenLayout(const ScreenLayout& layout) {
@@ -811,6 +840,9 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
         feedTile(strStation, latest, true);
     }
     m_pFooter->setCounters(nPartNo, counters.nPass, counters.nNotOk, latest.nTotalUs, counters.nDropped);
+    // 20260914 ZJH 漏件累计没有推送出口（它是个计数，不是事件），随每条记录到达顺手读一次。
+    // partStats() 架构线已核过可在界面线程调（带锁）。放在这里而不是定时器：没有记录就没有新漏件
+    if (m_fnMissed) m_pLinkStrip->setMissed(m_fnMissed());
     // 20260907 ZJH 评审修复轮 1 M7：顶栏运行态 chip 只在用户点「启动/停止」按钮时由 onToggleRun 主动刷新
     // （见该函数），装配器自己因故停止（比如某工位反复异常触发看门狗后自我停机）不会经过 onToggleRun 这条路径，
     // chip 会一直停留在「运行中」——这里趁每条记录到达时顺手用 m_fnIsRunning() 现问一次真实运行态，与显示

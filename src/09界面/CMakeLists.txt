@@ -11,6 +11,11 @@ add_library(quartz_ui STATIC
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
     ${QZ_ADAPTER_DIR}/PreviewBridge.h
     ${QZ_ADAPTER_DIR}/PreviewBridge.cpp
+    # 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口的桥。架构线给的是 std::function 回调，
+    # 在链路线程/汇总线程上被调，本桥照 AlarmBridge 的样板投递到主线程再发信号。
+    # **元类型必须注册**——不注册时 Qt 只在控制台吐一句话、信号永远不到，界面表现为"主从状态永远不更新"
+    ${QZ_ADAPTER_DIR}/LinkBridge.h
+    ${QZ_ADAPTER_DIR}/LinkBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），
@@ -190,8 +195,19 @@ add_library(quartz_ui STATIC
     # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
     布局/LayoutEditor.h
     布局/LayoutEditor.cpp
+
+    # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
+    # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，
+    # 正确处置是等，写成失败会让现场去重启机器）；② 件号错位那句话必须自带处置指引（架构线故意不自动
+    # 对齐，不点「复位对齐」失准状态永远清不掉）。见 TestLinkStatusText.cpp
+    主从/LinkStatusText.h
+    主从/LinkStatusText.cpp
+    # 20260914 ZJH 主从状态那一条横栏：一台从机一个 chip、漏件计数、件号错位横幅 + 「复位对齐」按钮。
+    # 含 Q_OBJECT。四档显示成什么字/色在 LinkStatusText 那层，本类只摆与刷
+    主从/LinkStatusStrip.h
+    主从/LinkStatusStrip.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录

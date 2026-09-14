@@ -1,6 +1,8 @@
 #pragma once
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
+#include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
+#include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
@@ -80,6 +82,12 @@ public:
     // 20260914 ZJH 用户 09-14 要求的「界面编辑」：换一份布局并立刻生效。
     // **只作用于生产态那一屏**——调机态用固定排法（理由见 applyPanels）。本类不存盘，存哪儿是调用方的事
     void setScreenLayout(const ScreenLayout& layout);
+
+    // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从状态上屏。组合根把桥递进来，本窗口只接信号、摆状态条。
+    // fnRealign 是「复位对齐」按下去要做的事（LinkAssembler::realignParts），fnMissed 是漏件累计的取数口
+    // （partStats().nMissed，可在界面线程调；它没有推送出口，随每次刷新顺手读一次）。
+    // 传指针不传引用：主从没配时（单机/测试）允许不注入，此时状态条整条不出现
+    void setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -257,6 +265,9 @@ private:
     PreviewFn                      m_fnPreview;
     QPointer<PreviewBridge>        m_pPreviewBridge;
     QString                        m_strPreviewStation;
+    // 20260914 ZJH 主从状态横栏 + 漏件取数口。横栏在生产/调机两态都在（它是整线状态，不属于任何一块面板）
+    LinkStatusStrip*               m_pLinkStrip = nullptr;
+    std::function<quint64()>       m_fnMissed;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）

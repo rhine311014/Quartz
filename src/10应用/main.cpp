@@ -22,7 +22,8 @@
 #include "Solution.h"
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
-#include "LayoutEditor.h"   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
+#include "LayoutEditor.h"
+#include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
@@ -77,7 +78,7 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
-                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+                              quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     QString strStepErr;
     if (!assembler.build(solution, camTemplate, &strStepErr)) {
         // 20260903 ZJH 终审 I1（原样保留）：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
@@ -95,6 +96,28 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
         QZ_LOGE("main", QStringLiteral("link: %1").arg(strStepErr));
         if (pErr) *pErr = QStringLiteral("主从装配失败：%1").arg(strStepErr);
         return false;
+    }
+    // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口**在 build 之后、start 之前**挂上桥。
+    // 为什么必须在这里而不是 main() 末尾——实测踩过：主机装配完成到「从机A：握手中 → 已上线」只隔几毫秒，
+    // 全部发生在 assembleAndStart 里；回调若挂在它之后，那两次转变发生时回调还是空的，屏幕上永远看不到
+    // 这条链路（日志里却记得清清楚楚，正是最难往回查的那种不一致）。
+    // 另外 setVerdictSink 要求聚合器已建（build 里建的），而换型/应用拓扑会**重建**聚合器——挂在这里，
+    // 每次重建都会重挂，不会在换型之后悄悄丢掉全线判定
+    if (pLinkBridge && linkAsm.isActive()) {
+        quartz::ui::LinkBridge* pB = pLinkBridge;
+        linkAsm.setLinkStateFn([pB](const QString& strLink, quartz::link::SessionState state) {
+            pB->postLinkState(strLink, state);   // 链路线程调，桥内部转投主线程
+        });
+        linkAsm.setPartAlignFn([pB](const QString& strStation, bool bAligned, const QString& strWhy) {
+            pB->postPartAlign(strStation, bAligned, strWhy);
+        });
+        linkAsm.setVerdictSink([pB](const quartz::link::PartVerdict& v) {
+            pB->postVerdict(v);   // 汇总线程调（架构线点名的唯一例外），同样转投主线程
+        });
+        // 20260914 ZJH 把此刻的快照也推一遍：重建之后链路可能已经在某一档上（应用拓扑时链路不断），
+        // 若只等下一次转变，屏幕会一直空到它再变一次为止
+        const auto mapStates = linkAsm.linkStates();
+        for (auto it = mapStates.cbegin(); it != mapStates.cend(); ++it) pB->postLinkState(it.key(), it.value());
     }
     // 20260914 ZJH 记录**扇给两条链**：界面那条照旧，主从这条是新加的。
     // LinkAssembler 刻意不抢这个回调（见它的类注释 ②）——抢过来运行画面就没图了
@@ -121,9 +144,9 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
 static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
-                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+                              quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     // 20260909 ZJH 装配三步与启动拆成两段：AppSettings::autoStart 为假时启动只做装配、不 startAll（顶栏显示「启动」由用户手点）
-    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr)) return false;
+    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pLinkBridge, pErr)) return false;
     QString strStepErr;
     // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
@@ -251,6 +274,9 @@ int main(int argc, char* argv[]) {
                 QZ_LOGE("main", QStringLiteral("看门狗 %1 报警（沉默 %2 ms）").arg(strName).arg(nSilentMs));
             alarmBridge.postWatchdog(strName, state, nSilentMs);   // 任意线程可调，桥内部转投主线程
         });
+    // 20260914 ZJH 主从推送桥。**声明在 assembler/linkAsm 之前**：linkAsm 里的三个回调裸持它的指针，
+    // 逆序析构要求它比 linkAsm 活得久（同 alarmBridge 与装配器的既有顺序契约）
+    quartz::ui::LinkBridge linkBridge;
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
@@ -338,7 +364,7 @@ int main(int argc, char* argv[]) {
         // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
         linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
-        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr);
+        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -407,8 +433,8 @@ int main(int argc, char* argv[]) {
     // 顶栏按钮显示「启动」、运行态 chip「已停止」，热更新/统计/编辑器本地试跑都照常可用，只是产线等用户手点
     const bool bAutoStart = quartz::ui::AppSettings::autoStart();
     QZ_LOGI("main", QStringLiteral("启动后自动运行工位：%1").arg(bAutoStart ? QStringLiteral("开") : QStringLiteral("关（等待顶栏「启动」）")));
-    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr)
-                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr);
+    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)
+                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr);
     if (!bBootOk) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
@@ -455,9 +481,21 @@ int main(int argc, char* argv[]) {
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
     recipeMgr.setAssembler(
-        [&assembler](QString*) { assembler.stopAll(); return true; },   // 同 setRunControl：停不会失败
-        [&](QString* pErrBuild) { return assembleOnly(assembler, solution, camTemplate, bridge, alarmBridge, pErrBuild); },
-        [&assembler](QString* pErrStart) { return assembler.startAll(pErrStart); });
+        // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
+        // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
+        // 两边对不上——而件号是共用的，那正是「错数据」最容易混进来的缝
+        [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
+        [&](QString* pErrBuild) { return assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild); },
+        // 20260914 ZJH 启停顺序**与 assembleAndStart 逐字一致：两边都是链路先**。
+        // 起时链路先：链路起来只是开始连（连不上就按退避重试，不阻塞），而工位一起来就可能出结果——
+        // 那时链路已经在了，第一条结果不会白白进失联缓冲。
+        // 停时链路先：不让从机按旧方案继续上报（理由见上面 stop 那一行）。
+        // **不对称是有意的，但两条路径必须同一种顺序**——同一件事在启动路径与换型路径上走两种顺序，
+        // 正是将来会咬人的那类东西（架构线 09-14 指出，本处照它改）
+        [&assembler, &linkAsm](QString* pErrStart) {
+            if (!linkAsm.start(pErrStart)) return false;
+            return assembler.startAll(pErrStart);
+        });
     window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态：相机脱离触发自由出图、期间**不做检测**。
@@ -548,6 +586,14 @@ int main(int argc, char* argv[]) {
         quartz::ui::AppSettings::setScreenLayoutJson(
             QString::fromUtf8(QJsonDocument(layout.toJson()).toJson(QJsonDocument::Compact)));
     });
+
+    // 20260914 ZJH 跨线协调：把桥接到运行画面。三条推送在 assembleOnly 里（build 之后、start 之前）挂上，
+    // 这里只负责让窗口订阅信号并拿到「复位对齐」与漏件计数两个口子。**不按 isActive 分支**：autoStart 为关
+    // 时此刻还没装配、isActive 恒假，若据此传空指针，之后用户手点「启动」装配出主从，状态条也不会出现。
+    // 状态条改成"第一条链路出现时自动显示"，单机上它照样一个像素都不占
+    window.setLinkBridge(&linkBridge,
+                         [&linkAsm] { linkAsm.realignParts(); },
+                         [&linkAsm] { return linkAsm.partStats().nMissed; });
 
     window.show();
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
