@@ -184,6 +184,13 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260914 ZJH M1-T1 截图复核：原文按钮上只写「设置」，而它开的是**系统设置**对话框（启动后是否自动
     // 运行工位），与左边新加的应用态开关撞名。改叫「系统设置」——它本来就该叫这个，自己的 tooltip 第一句
     // 写的就是「系统设置：」
+    // 20260915 ZJH M8-T1：当前用户 + 登录/注销。摆在系统设置左边：都是"与画面无关的全局态"
+    m_pUserChip = new QLabel(QStringLiteral("操作员"), this);
+    m_pUserChip->setToolTip(QStringLiteral("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
+    pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);
+    m_pBtnLogin = new QPushButton(QStringLiteral("登录"), this);
+    connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
+    pLayout->addWidget(m_pBtnLogin, 0, Qt::AlignVCenter);
     m_pBtnSettings = new QPushButton(QStringLiteral("系统设置"), this);
     m_pBtnSettings->setToolTip(QStringLiteral("系统设置：启动后是否自动运行工位"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
@@ -209,6 +216,11 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshCameraChip();
     refreshThemeGlyph();
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
+}
+
+void TopBar::setUser(const QString& strName, const QString& strRole, bool bLoggedIn) {
+    m_pUserChip->setText(bLoggedIn ? QStringLiteral("%1 · %2").arg(strRole, strName) : strRole);
+    m_pBtnLogin->setText(bLoggedIn ? QStringLiteral("注销") : QStringLiteral("登录"));
 }
 
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {

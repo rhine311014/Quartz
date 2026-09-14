@@ -97,6 +97,7 @@ public:
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
+    void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
     void setImageSetSupport(BatchRunner* pRunner);
@@ -152,6 +153,7 @@ signals:
     // （各自独立开关，见 EditorWindow.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
     void closing();
+    void loginRequested();   // 20260915 ZJH M8-T1：顶栏「登录 / 注销」，组合根开登录框（它认识用户表）
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数

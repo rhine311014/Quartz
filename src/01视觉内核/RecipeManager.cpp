@@ -1,4 +1,5 @@
 #include "RecipeManager.h"
+#include "Audit.h"   // 20260915 ZJH M8-T1：换型记审计
 
 #include <QFileInfo>
 
@@ -95,6 +96,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr) {
     m_solution = std::move(loaded);
     m_strCurrentPath = strPath;
     m_solution.clearDirty();   // 20260914 ZJH 刚从盘上读进来的，没有未存改动
+    foundation::Audit::record(QStringLiteral("切换方案"), strPrevPath, strPath);   // 20260915 ZJH M8-T1
 
     QString strBuildErr;
     if (!m_fnBuild(&strBuildErr)) {

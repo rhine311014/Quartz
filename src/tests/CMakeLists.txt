@@ -311,6 +311,8 @@ add_executable(quartz_tests
     TestProfileMath.cpp
     # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步
     TestCalibWizardLogic.cpp
+    # 20260915 ZJH M8-T1：能力表、用户表（PBKDF2/缺省账户/最后一个管理员/存读）、权限门（放行/提权/拒绝）
+    TestPermissions.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

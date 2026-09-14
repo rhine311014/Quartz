@@ -267,6 +267,19 @@ add_library(quartz_ui STATIC
     标定页/CalibWizardLogic.cpp
     标定页/CalibWizard.h
     标定页/CalibWizard.cpp
+    # 20260915 ZJH M8-T1（权限与审计 O-09）：08权限 按其 README 归 quartz_ui——能力表 / 用户表（JSON + PBKDF2）/ 权限门
+    # 都不含 QWidget（TestPermissions.cpp）；登录框与用户管理在 登录/
+    ${CMAKE_SOURCE_DIR}/src/08权限/Role.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/Capability.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/Capability.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.cpp
+    登录/LoginDialog.h
+    登录/LoginDialog.cpp
+    登录/UserManagerDialog.h
+    登录/UserManagerDialog.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
     # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
     运行画面/LogFilter.h
@@ -283,7 +296,7 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录

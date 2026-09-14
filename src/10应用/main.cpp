@@ -8,6 +8,11 @@
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
+#include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
+#include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
+#include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
+#include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
+#include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -235,6 +240,9 @@ int main(int argc, char* argv[]) {
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
     Logger::instance().start(logCfg, &strErr);
+    // 20260915 ZJH M8-T1：启动期方案加载/装配会经 Solution::setParam 归一化参数，那些审计条目的"谁"是系统而不是"未登录"；
+    // 窗口起来后 PermGuard::logout() 会把它换成「操作员」
+    quartz::foundation::Audit::setUser(QStringLiteral("系统"));
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));
@@ -278,6 +286,18 @@ int main(int argc, char* argv[]) {
     quartz::ui::HistoryStore historyStore(200, 50);
     // 20260915 ZJH M3-T3：图集批跑执行器。同上：声明在 window 之前；析构会等它的工作线程收尾
     quartz::ui::BatchRunner batchRunner(registry);
+    // 20260915 ZJH M8-T1：本地用户表 config/users.json。没有就建三个缺省账户（admin / engineer / operator，口令同名，
+    // 首次上线在「系统设置 → 用户管理」里改）。读坏了只记日志——产线不能因为用户表坏了起不来，那时只有操作员权限
+    quartz::ui::UserStore userStore;
+    const QString strUsersPath = quartz::foundation::Paths::config() + QStringLiteral("/users.json");
+    {
+        QString strUsersErr;
+        if (!userStore.load(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("用户表读取失败（只有操作员权限）：%1").arg(strUsersErr));
+        if (userStore.users().isEmpty()) {
+            userStore.ensureDefaults();
+            if (!userStore.save(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("缺省用户表写不了：%1").arg(strUsersErr));
+        }
+    }
     // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程
     // 随时可能触发。Alarm 状态额外记一条 QZ_LOGE：巡检线程自己只把 Warn/Alarm 两级写进日志（见
     // Watchdog::checkNow()），这里加的是"界面/运维更容易一眼看到"的第二条日志，与相机断线的日志各自独立
@@ -522,10 +542,35 @@ int main(int argc, char* argv[]) {
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
         [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
-    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&window] {
+    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
+        // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
+        dlg.setUserManagerFn([&] {
+            if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
+            quartz::ui::UserManagerDialog um(userStore, strUsersPath, &dlg);
+            um.exec();
+        });
         dlg.exec();
     });
+    // 20260915 ZJH M8-T1：权限门的三条接线。① 提权 = 弹登录框（工程师/管理员账号登上即放行）；② 用户变了 → 顶栏 chip、
+    // 审计上下文、记一条"登录/注销"；③ 顶栏「登录/注销」。初始按操作员——无人登录时产线就是操作员在看
+    quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
+        return quartz::ui::LoginDialog::login(&window, userStore,
+                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)));
+    });
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &window,
+                     [&window](const QString& strUser, quartz::ui::Role role) {
+                         const bool bLoggedIn = (role != quartz::ui::Role::Operator);
+                         window.setUserText(strUser, quartz::ui::roleName(role), bLoggedIn);
+                         quartz::foundation::Audit::setUser(strUser);
+                         quartz::foundation::Audit::record(bLoggedIn ? QStringLiteral("登录") : QStringLiteral("注销"), QString(),
+                                                           QStringLiteral("%1（%2）").arg(strUser, quartz::ui::roleName(role)));
+                     });
+    QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
+        if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }
+        quartz::ui::LoginDialog::login(&window, userStore, QString());
+    });
+    quartz::ui::PermGuard::instance().logout();
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
     // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），

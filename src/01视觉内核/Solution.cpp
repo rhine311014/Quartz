@@ -1,4 +1,5 @@
 #include "Solution.h"
+#include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
 #include "Paths.h"
 #include <QDir>
 #include <QFile>
@@ -112,11 +113,14 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     bool bKnown = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnown = true; break; }
     if (!bKnown) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
+    const QVariant varOld = pNode->params.value(strKey);   // 20260915 ZJH 审计要"从 A"，改之前先记下
     abi::ParamSet params = pNode->params;
     params.set(strKey, value);
     if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;   // 20260903 ZJH 拒绝时方案不变（validate 保证 io 不动）
     pNode->params = params;
     m_bDirty = true;
+    // 20260915 ZJH M8-T1：审计——谁在何时把哪个参数从 A 改成 B（用户名由 Audit 上下文补）。记的是修正后的值
+    foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), varOld.toString(), params.value(strKey).toString());
     if (m_paramChanged) m_paramChanged(strStation, strNode, strKey, params.value(strKey));   // 回调拿到的是修正后的值
     return true;
 }
@@ -148,8 +152,11 @@ bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const To
     if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
     // 20260907 ZJH 先校验后替换：validate 失败时 pDef->flow 一个字节都没动，调用方可以放心继续编辑草稿
     if (!Flow::validate(flow, &registry, pErr)) return false;
+    const QString strBefore = QStringLiteral("%1 节点 / %2 边").arg(pDef->flow.nodes.size()).arg(pDef->flow.edges.size());
     pDef->flow = flow;
     m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("流程 %1").arg(strStation), strBefore,
+                              QStringLiteral("%1 节点 / %2 边").arg(flow.nodes.size()).arg(flow.edges.size()));   // 20260915 ZJH M8-T1
     if (m_flowChanged) m_flowChanged(strStation);   // 20260907 ZJH 回调在调用线程同步执行（界面线程）
     return true;
 }

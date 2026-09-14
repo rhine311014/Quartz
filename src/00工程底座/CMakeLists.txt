@@ -23,6 +23,7 @@ add_library(quartz_foundation STATIC
     ProcMemory.h
     ProcMemory.cpp
     Logger.h
+    Audit.h          # 20260915 ZJH M8-T1：审计上下文（当前用户）。.cpp 同 Logger 编进 quartz_abi.dll——它是进程唯一状态
     Watchdog.h
     WorkerHost.h
     CrashGuard.h

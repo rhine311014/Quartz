@@ -7,6 +7,7 @@
 #include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
 #include "Logger.h"
 #include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
+#include "PermGuard.h"    // 20260915 ZJH M8-T1：受控入口只问能力
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
@@ -202,6 +203,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 但按钮不是唯一的入口，真要开编辑器的那一刻再判一次
     connect(m_pTopBar, &TopBar::uiEditClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("改界面"))) return;
+        if (!PermGuard::instance().require(Capability::EditLayout)) return;   // 20260915 ZJH M8-T1
         emit uiEditRequested();
     });
     connect(m_pTopBar, &TopBar::nextFrameClicked, this, &RunWindow::onNextFrame);
@@ -242,7 +244,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260914 ZJH M1-T1（D1）：顶栏两段 → AppMode 单例；界面怎么摆由下面订阅 AppMode::modeChanged 的那一处
     // 统一处理，**不在这里直接改布局**。两条路（用户点顶栏 / 别处程序化 setMode）汇到同一个槽，界面才不会
     // 出现"从某一条路进来时少刷了一半"的分岔
-    connect(m_pTopBar, &TopBar::appModeToggled, this, [](bool bSetup) {
+    connect(m_pTopBar, &TopBar::appModeToggled, this, [this](bool bSetup) {
+        // 20260915 ZJH M8-T1：进调机要「进入调机」能力（工程师/管理员）。操作员点了会弹登录框提权；取消就把顶栏的段退回「生产」
+        if (bSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
+            m_pTopBar->setAppMode(false);
+            m_pFooter->showHint(QStringLiteral("进调机需要工程师或管理员登录"), 3000);
+            return;
+        }
         AppMode::instance().setMode(bSetup ? AppMode::Mode::Setup : AppMode::Mode::Run);
     });
     connect(&AppMode::instance(), &AppMode::modeChanged, this, &RunWindow::applyAppMode);
@@ -256,9 +264,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 而且将来若有人给「编辑流程」加一个快捷键，那条路根本不经过按钮
     connect(m_pTopBar, &TopBar::editFlowClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("编辑流程"))) return;
+        if (!PermGuard::instance().require(Capability::EditFlow)) return;   // 20260915 ZJH M8-T1
         emit editFlowRequested();
     });
-    connect(m_pTopBar, &TopBar::settingsClicked, this, &RunWindow::settingsRequested);   // 20260909 ZJH 同上：纯转发
+    // 20260915 ZJH M8-T1：系统设置要「系统设置」能力；登录/注销纯转发给组合根
+    connect(m_pTopBar, &TopBar::settingsClicked, this, [this] {
+        if (!PermGuard::instance().require(Capability::SystemSettings)) return;
+        emit settingsRequested();
+    });
+    connect(m_pTopBar, &TopBar::loginClicked, this, &RunWindow::loginRequested);
     // 20260909 ZJH U1-d Task 6：「模板设置」不能像上一条那样信号转信号——要把 RailBar 此刻选中的工位/节点
     // 补进去（顶栏不认识 RailBar）。空节点名时就地返回：按钮此刻本该是禁用的（onStationSelected/onNodeSelected
     // 两处按 currentNode() 现算），这一支是给"别的代码路径改动了选中态、按钮却还亮着"留的兜底——真放空节点名
@@ -267,12 +281,14 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260915 ZJH M5-T2：「标定」。与「模板设置」同一道闸；没选工位就提示（向导是按工位做的）
     connect(m_pTopBar, &TopBar::calibClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("做标定"))) return;
+        if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1
         const QString strStation = m_pRail->currentStation();
         if (strStation.isEmpty()) { m_pFooter->showHint(QStringLiteral("先在左栏点一个工位，再点「标定」"), 3000); return; }
         emit calibRequested(strStation);
     });
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
+        if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1
         const QString strNode = m_pRail->currentNode();
         if (strNode.isEmpty()) {
             m_pFooter->showHint(QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
@@ -359,6 +375,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 顶栏只知道"用户点了第几个"，编号与路径是方案库的事（TopBar::setRecipes 的分层注释）
     connect(m_pTopBar, &TopBar::recipeIndexSelected, this, [this](int nIndex) {
         if (!m_pRecipes) return;
+        if (!PermGuard::instance().require(Capability::SwitchRecipe)) { refreshRecipeCombo(); return; }   // 20260915 ZJH M8-T1：操作员本来就有；留这道闸是为了将来收紧
         const auto& vec = m_pRecipes->recipes();
         if (nIndex < 0 || nIndex >= vec.size()) return;
         // 20260914 ZJH 选中的就是当前那份：什么都不做。换型会停产线，"点了一下自己"不该付这个代价
@@ -405,6 +422,10 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
     return nullptr;
+}
+
+void RunWindow::setUserText(const QString& strName, const QString& strRole, bool bLoggedIn) {
+    m_pTopBar->setUser(strName, strRole, bLoggedIn);
 }
 
 void RunWindow::setAlarmCenter(AlarmCenter* pCenter) {

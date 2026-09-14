@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 03:00 - M8-T1 权限与审计：三角色能力表、本地用户表、权限门、登录框、用户管理、四条通路审计（界面/HMI 线）
+- **修改文件**: `src/00工程底座/{Audit.h,Audit.cpp}`（新增）、`src/08权限/{Role.h,Capability.h,Capability.cpp,UserStore.h,UserStore.cpp,PermGuard.h,PermGuard.cpp,README.md}`（新增/改）、`src/09界面/登录/{LoginDialog.h,LoginDialog.cpp,UserManagerDialog.h,UserManagerDialog.cpp}`（新增）、`src/01视觉内核/{Solution.cpp,RecipeManager.cpp}`、`src/01视觉内核/abi/CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestPermissions.cpp（新增）}`、`docs/images/{m8-login-elevate.png,m8-user-manager.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T1（O-09，学基恩士 K12 用户组）。① **能力表**（`Capability`）：代码只问能力不问角色——操作员：切方案、确认报警；工程师：全部减用户管理；管理员：全部。② **用户表**（`UserStore`）：`config/users.json`，盐 + PBKDF2-HMAC-SHA256（QMessageAuthenticationCode 自己迭代，不引 Network），绝不存明文；不能删/降级最后一个管理员；缺省账户 admin / engineer / operator（口令同名，首次上线改）。计划写的 SQLite——本机 Qt 没配 Sql 模块，先落 JSON，接口不变。③ **权限门**（`PermGuard`）：`require(Cap)` 有能力放行、没有就调组合根注入的提权函数（弹登录框，登上工程师/管理员当场放行）；不含 QWidget，用例注入假登录框。受控入口：进调机、编辑流程、模板设置、界面、标定、系统设置、切方案（操作员本来就有）。④ **审计**：用户名放在工程底座 `Audit`（`setUser/record`，进程唯一状态与 Logger 同编进 quartz_abi.dll），内核四条通路各自 `record`——`Solution::setParam`（从 A 到 B）、`replaceFlow`（节点/边数）、`RecipeManager::switchTo`（旧路径→新路径）、系统设置（改了的项）；登录/注销、用户管理的每一步也记；落盘走既有 `Logger::audit` + `AuditFileSink`（logs/audit.log）。启动期归一化参数的条目记为「系统」，窗口起来后是「操作员」。⑤ 顶栏：用户 chip（"管理员 · admin"）+「登录 / 注销」；系统设置里「用户管理…」（管理员）。
+  **真机**：操作员点「调机」→ 弹登录框"需要「进入调机」权限，请用工程师或管理员账号登录"（`m8-login-elevate.png`）→ 贴入 admin 口令 → 进调机、chip 变「管理员 · admin」、按钮变「注销」；系统设置 → 用户管理列出三个缺省账户（`m8-user-manager.png`）；关窗后 `logs/audit.log` 里有登录与参数改动条目（文件 UTF-8）。
+  **验证**：`TestPermissions` 3 条（能力表、用户表 PBKDF2/缺省/规则/存读、权限门放行/提权/拒绝）。全量 **853 passed / 0 failed**（19866 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T1（权限与审计 O-09）
+
+
 ### 02:35 - 关主窗口进程退出：编辑器/节点设置窗口一起关（WA_QuitOnClose 遗留项收口）（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`docs/验收记录-M1.md`
 - **修改类型**: 修改

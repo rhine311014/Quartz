@@ -56,6 +56,8 @@ public:
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
     // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
     void setEditEntriesVisible(bool bVisible);
+    // 20260915 ZJH M8-T1：当前用户 chip（"工程师 · eng"）与登录/注销按钮的文字。缺省操作员时按钮写「登录」，否则「注销」
+    void setUser(const QString& strName, const QString& strRole, bool bLoggedIn);
     void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」按钮的可用性。**禁用而不是隐藏**——与
     // setRunControlAvailable/setViewMode 那两处"隐藏"的场景不同：那两处说的是"这个动作在这个场景压根不存在"，
@@ -87,6 +89,7 @@ signals:
     void nodeSetupClicked();
     void themeToggleClicked();
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
+    void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
 
 private:
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
@@ -124,6 +127,8 @@ private:
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
+    QLabel*      m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户
+    QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
     bool    m_bCameraOk  = true;    // 20260907 ZJH 缺省 ok：还没收到过相机链路事件时不该显红，"未知"比"假装正常"更接近事实，但显红更容易被误读成"已确认故障"，两权取其轻选缺省不报警

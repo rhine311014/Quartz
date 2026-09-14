@@ -32,6 +32,7 @@ add_library(quartz_abi SHARED
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）
     ${QZ_FOUNDATION_DIR}/Paths.cpp
     ${QZ_FOUNDATION_DIR}/Logger.cpp
+    ${QZ_FOUNDATION_DIR}/Audit.cpp   # 20260915 ZJH M8-T1：审计上下文，与 Logger 同一份进程唯一状态
     ${QZ_FOUNDATION_DIR}/Watchdog.cpp
     ${QZ_FOUNDATION_DIR}/CrashGuard.cpp
     ${QZ_FOUNDATION_DIR}/WorkerHost.cpp
