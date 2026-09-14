@@ -17,7 +17,12 @@ public:
 };
 
 // 20260903 ZJH RawFrame → Frame：GenImage1Extern 引用池块，不拷贝；帧持住 pPool 保活；失败时自己把块归还并返回空
+// 20260914 ZJH HC9：nPartNo 追加在末尾并带缺省，既有调用方一个字不用改。
+// **件号戳在帧上而不是逐工位算**：一次相机触发 = 一件，一台相机喂多个工位时那几个工位
+// 本来就该是同一件；逐工位各自数的话，某一站丢了一帧就会让它之后的件号全体错位一格——
+// 那种错比「少一条记录」难查得多，因为每条记录看着都正常
 abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::ByteBlockPool>& pPool,
-                         const QString& strCamera, abi::TriggerSource source, QString* pErr);
+                         const QString& strCamera, abi::TriggerSource source, QString* pErr,
+                         quint64 nPartNo = 0);
 
 }

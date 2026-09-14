@@ -3,15 +3,15 @@
 
 namespace quartz::link {
 
-RemoteExecutor::RemoteExecutor(const QString& strStation, LinkSession& session)
-    : m_strStation(strStation), m_pSession(&session) {}
+RemoteExecutor::RemoteExecutor(const QString& strStation, ILinkSender& sender)
+    : m_strStation(strStation), m_pSender(&sender) {}
 
 bool RemoteExecutor::pushFlow(const QByteArray& flowJson, quint32 nFlowVersion, QString* pErr) {
     PushFlowMsg m;
     m.strStation = m_strStation;
     m.flowJson = flowJson;        // 原样转发不解释
     m.nFlowVersion = nFlowVersion;
-    return m_pSession->send(LinkMsgType::PushFlow, m.toPayload(), pErr);
+    return m_pSender->send(LinkMsgType::PushFlow, m.toPayload(), pErr);
 }
 
 bool RemoteExecutor::setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr) {
@@ -30,7 +30,7 @@ bool RemoteExecutor::setParam(const QString& strNode, const QString& strKey, con
                               .arg(strNode, strKey, QString::fromLatin1(value.typeName()));
         return false;
     }
-    return m_pSession->send(LinkMsgType::SetParam, m.toPayload(), pErr);
+    return m_pSender->send(LinkMsgType::SetParam, m.toPayload(), pErr);
 }
 
 bool RemoteExecutor::trigger(quint64 nPartNo, qint64 nMasterTsUs, QString* pErr) {
@@ -38,7 +38,7 @@ bool RemoteExecutor::trigger(quint64 nPartNo, qint64 nMasterTsUs, QString* pErr)
     m.strStation = m_strStation;
     m.nPartNo = nPartNo;
     m.nMasterTsUs = nMasterTsUs;   // 从机按时钟偏移折算，见架构文档 §8.4 的四时间戳往返法
-    return m_pSession->send(LinkMsgType::Trigger, m.toPayload(), pErr);
+    return m_pSender->send(LinkMsgType::Trigger, m.toPayload(), pErr);
 }
 
 bool RemoteExecutor::dispatch(const LinkFrame& frame) {

@@ -62,6 +62,22 @@ add_library(quartz_vision STATIC
     # 本进程所有耗时测量都建立在单调时钟上，拨一下就让那些数全部失真一次
     ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.h
     ${CMAKE_SOURCE_DIR}/src/05主从/TimeSync.cpp
+    # 20260914 ZJH HC7-T1：方案里的 link 段。纯解析不碰网络；**没有这个段就是单机**，
+    # 既有方案一个字不改、行为完全不变
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkConfig.cpp
+    # 20260914 ZJH HC7-T2：一条链路一条线程（架构文档 §9）。本目录**唯一起线程的东西**——
+    # socket 有线程亲和，只许在首次 open 的那条线程上碰；传输因此是在工作线程上现造的
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/LinkWorker.cpp
+    # 20260914 ZJH HC8-T1：线级件号源（架构文档 §8.6，用户裁定走 PLC 件号寄存器）。
+    # 与通讯线的 CommTrigger 分得开：那个是「报文转软触发、逐工位」，这个是「读寄存器、
+    # 出线级件号」；本类只认 abi::ICommAccess，**不依赖 04通信**，约束 ① 仍然成立
+    ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.h
+    ${CMAKE_SOURCE_DIR}/src/05主从/PlcPartSource.cpp
+    # 20260914 ZJH HC9：硬触发从机的件号发号器（架构文档 §8.6）。纯头文件，带锁——
+    # next() 在相机回调线程上调、setBase() 在链路线程上调
+    ${CMAKE_SOURCE_DIR}/src/05主从/PartSequencer.h
     DisplayPack.h
     DisplayPack.cpp
     RunRecord.h
@@ -87,6 +103,18 @@ add_library(quartz_vision STATIC
     # 却要拖进标定板检测与多姿态非线性优化，不该出现在每个工位都要 new 一份的生产路径上
     CalibSolver.h
     CalibSolver.cpp
+    # 20260913 ZJH M5-T2 Q1：标定质量评估。回答「这套标定能保证多少微米」，
+    # 与求解器给的重投影残差（「拟合得多好」）不是一回事
+    CalibQuality.h
+    CalibQuality.cpp
+    # 20260913 ZJH M5-T2 Q3：采点会话。存在的理由只有一条——**指得出是哪一个点采错了**
+    #（留一法：逐个拿掉重解，看总残差改善多少）。界面归 UI 会话，本类只出模型与诊断
+    CalibPointSession.h
+    CalibPointSession.cpp
+    # 20260913 ZJH M5-T2 Q4：DataMatrix 编码棋盘格检测。码给绝对身份（板拍不全/转 90° 也不含糊），
+    # 鞍点给亚像素精度，两者合成「像素 ↔ 板坐标」点对喂 HALCON 的自定义标定物
+    CalibCodedBoard.h
+    CalibCodedBoard.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

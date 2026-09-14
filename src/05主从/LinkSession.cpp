@@ -166,10 +166,19 @@ void LinkSession::onFrame(const LinkFrame& frame, qint64 nNowUs) {
         case LinkMsgType::HelloAck:
             if (m_cfg.bIsMaster) handleHelloAck(frame, nNowUs);
             return;
-        case LinkMsgType::Heartbeat:
+        case LinkMsgType::Heartbeat: {
             ++m_stats.nHeartbeatsGot;
             m_nLastHeartbeatGotUs = nNowUs;
-            return;                                   // 心跳同样不派发——它是链路的事，不是业务的事
+            // 20260914 ZJH 心跳仍然**不进 frameSink**（它是链路的事不是业务的事），
+            // 但里面装着从机的运行状况与每站最后的件号，主机侧要拿它比对——走单独的出口
+            if (m_heartbeatSink) {
+                HeartbeatMsg hb;
+                QString strErr;
+                if (HeartbeatMsg::fromPayload(frame.payload, &hb, &strErr)) m_heartbeatSink(hb);
+                else QZ_LOGW("LinkSession", QStringLiteral("解不开心跳：%1").arg(strErr));
+            }
+            return;
+        }
         case LinkMsgType::Ack:
             // 20260913 ZJH 握手期间的否定应答 = 对端在告诉我们它为什么拒。照办断开，
             // 并把**对端给的原因**记下来：本地什么都没测出来，能查的线索只有这一句。

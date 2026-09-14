@@ -40,11 +40,15 @@ public:
                                        QByteArray* pOut, QString* pErr)>;
     // 20260913 ZJH 心跳要填的运行状况，由组合根从各工位统计里汇总。本类只负责把它送上去
     using StatusFn = std::function<HeartbeatMsg()>;
+    // 20260914 ZJH HC9：件号对齐。主机说「工位 X 下一次触发是第 N 件」，怎么落到发号器上
+    // 由拥有者决定（发号器是按**相机**分的，而这条消息按工位寻址——那层映射归组合根）
+    using PartBaseFn = std::function<bool(const QString& strStation, quint64 nNextPartNo, QString* pErr)>;
 
     struct Config {
-        // 失联缓冲上限（条）。512 条按一条 10 fps 的线算约 50 s；再长的断网本来就该靠
+        // 20260914 ZJH 失联缓冲上限（条），**架构文档 §8.7 的缺省**（HC6 落地时我写的是 512，
+        // HC7 接线时核文档改回 1000）。按一条 10 fps 的线算约 100 s；再长的断网本来就该靠
         // 本机落盘而不是靠内存缓冲
-        int nMaxBufferedRecords = 512;
+        int nMaxBufferedRecords = 1000;
         // 每拍 poll 最多补发多少条。见类注释：重连瞬间一次灌完会把那一拍变成长阻塞
         int nResendPerPoll      = 64;
         // 图像分片大小。256 KiB：单帧载荷上限是 64 MiB，但一片太大就会长时间占住链路，
@@ -61,7 +65,8 @@ public:
         quint64 nImageChunksSent = 0;
     };
 
-    SlaveAgent(const Config& cfg, LinkSession& session);
+    // 20260914 ZJH HC7：吃 ILinkSender 而不是 LinkSession，理由同 RemoteExecutor
+    SlaveAgent(const Config& cfg, ILinkSender& sender);
 
     // 20260913 ZJH 登记本机工位。名字要与主机方案里的工位名一致，对不上的命令会被明确拒绝
     // （而不是静默丢——主机会以为它照做了）。指针只是借用，所有权在组合根
@@ -69,10 +74,19 @@ public:
 
     void setControl(ControlFn fn) { m_control = std::move(fn); }
     void setImageProvider(ImageFn fn) { m_image = std::move(fn); }
+    void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }
     void setStatusProvider(StatusFn fn);
 
-    // 20260913 ZJH 工位线程发布记录时调进来，**任意线程**。在线就直接发，不在线就缓着
+    // 20260914 ZJH 工位线程发布记录时调进来，**任意线程**。
+    // **一律先进缓冲，绝不在这里发**——HC6 里这里是「在线就直发」，那在替身上没问题，
+    // 一接真 socket 就成了在工位线程上碰链路线程的 socket（Qt 的 socket 有线程亲和，
+    // Debug 版直接断言，Release 版是数据竞争）。真正发出去由 poll() 在链路线程上做，
+    // 最多晚一个 tick（缺省 5 ms）。顺带把「在线/离线两条路」合成了一条，少一处会走歪的分支
     void onRecord(const vision::RunRecord& rec);
+
+    // 20260914 ZJH 心跳的载荷。由拥有者接到会话的 setHeartbeatPayload 上——
+    // 本类不再自己去动会话（它现在只认 ILinkSender，碰不到会话那些单线程的 setter）
+    QByteArray heartbeatPayload() const;
 
     // 20260913 ZJH 会话的 frameSink 接到这里。返回值表示这一帧有没有被消化
     bool dispatch(const LinkFrame& frame);
@@ -93,16 +107,21 @@ private:
     void handleControl(const LinkFrame& f);
     void handleRequestImage(const LinkFrame& f);
     void handleTimeSync(const LinkFrame& f, qint64 nNowUs);
+    void handlePartBase(const LinkFrame& f);
     // 20260913 ZJH 把一条记录编成 RunRecordMsg。像素一概不上线（LinkMessage.h 的明文），
     // 但 bHasFrame 照实带——主机要分得清「没检到」与「检出不合格」
     static QByteArray encodeRecord(const vision::RunRecord& rec);
     void bufferLocked(const QByteArray& payload);
 
     Config                             m_cfg;
-    LinkSession*                       m_pSession;
+    ILinkSender*                       m_pSender;
     QHash<QString, IStationExecutor*>  m_mapStations;
     ControlFn                          m_control;
     ImageFn                            m_image;
+    PartBaseFn                         m_partBase;
+    // 20260914 ZJH 每个工位最后一次出结果的件号，随心跳上报供主机比对。
+    // 受 m_mutex 保护：onRecord 在工位线程上写，heartbeatPayload 在链路线程上读
+    QHash<QString, quint64>            m_mapLastPartNo;
     StatusFn                           m_status;
     mutable QMutex                     m_mutex;    // 护缓冲与统计（onRecord 任意线程）
     QList<QByteArray>                  m_lstBuffer;

@@ -4,18 +4,21 @@
 
 namespace quartz::link {
 
-SlaveAgent::SlaveAgent(const Config& cfg, LinkSession& session) : m_cfg(cfg), m_pSession(&session) {
+SlaveAgent::SlaveAgent(const Config& cfg, ILinkSender& sender) : m_cfg(cfg), m_pSender(&sender) {
     if (m_cfg.nMaxBufferedRecords < 1) m_cfg.nMaxBufferedRecords = 1;
     if (m_cfg.nResendPerPoll < 1) m_cfg.nResendPerPoll = 1;
     if (m_cfg.nImageChunkBytes < 1024) m_cfg.nImageChunkBytes = 1024;
-    // 20260913 ZJH 心跳缺省也要带上行丢弃数：组合根忘了接 StatusFn 时，主机至少还知道有没有洞
-    m_pSession->setHeartbeatPayload([this] {
-        HeartbeatMsg hb;
-        if (m_status) hb = m_status();
-        QMutexLocker locker(&m_mutex);
-        hb.nUplinkDropped = m_stats.nRecordsDropped;
-        return hb.toPayload();
-    });
+}
+
+QByteArray SlaveAgent::heartbeatPayload() const {
+    HeartbeatMsg hb;
+    if (m_status) hb = m_status();
+    QMutexLocker locker(&m_mutex);
+    // 20260913 ZJH 上行丢弃数**无论如何都要带**：组合根忘了接 StatusFn 时，
+    // 主机至少还知道那一段有没有洞
+    hb.nUplinkDropped = m_stats.nRecordsDropped;
+    hb.mapLastPartNo = m_mapLastPartNo;   // 20260914 ZJH HC9：主机靠它发现件号错位
+    return hb.toPayload();
 }
 
 void SlaveAgent::addStation(const QString& strStation, IStationExecutor* pExecutor) {
@@ -35,7 +38,7 @@ void SlaveAgent::ack(quint32 nCmdSeq, bool bOk, const QString& strError) {
     a.bOk = bOk;
     a.strError = strError;
     QString strIgnored;
-    m_pSession->send(LinkMsgType::Ack, a.toPayload(), &strIgnored);   // 尽力而为：链路断了就断了
+    m_pSender->send(LinkMsgType::Ack, a.toPayload(), &strIgnored);   // 尽力而为：链路断了就断了
     QMutexLocker locker(&m_mutex);
     if (bOk) ++m_stats.nCmdOk; else ++m_stats.nCmdRejected;
     if (!bOk) QZ_LOGW("SlaveAgent", QStringLiteral("拒绝命令（seq %1）：%2").arg(nCmdSeq).arg(strError));
@@ -65,18 +68,15 @@ void SlaveAgent::bufferLocked(const QByteArray& payload) {
 }
 
 void SlaveAgent::onRecord(const vision::RunRecord& rec) {
+    // 20260914 ZJH **一律先进缓冲，绝不在这里发**（理由见头文件）。本函数在工位线程上跑，
+    // 而链路的 socket 只许在链路线程上碰。真正发出去由 poll() 做，最多晚一个 tick。
+    // 顺带的好处：「在线直发 / 离线缓着」两条路合成一条，少一处会走歪的分支——
+    // HC6 那版里「发失败也要进缓冲」是靠一句注释维持的，现在它是结构上唯一的可能
     const QByteArray payload = encodeRecord(rec);
-    // 20260913 ZJH 在线就直接发。发失败（刚好断在这一下）也进缓冲——那条记录还没到主机手里，
-    // 当成「发过了」会造成一个悄无声息的缺口
-    if (m_pSession->state() == SessionState::Online) {
-        QString strErr;
-        if (m_pSession->send(LinkMsgType::RunRecord, payload, &strErr)) {
-            QMutexLocker locker(&m_mutex);
-            ++m_stats.nRecordsSent;
-            return;
-        }
-    }
     QMutexLocker locker(&m_mutex);
+    // 20260914 ZJH HC9：记下这一站最后出的那个件号。件号为 0（未知）时不记——
+    // 记了的话主机比对时会看到一个永远停在 0 的数，那比没有更误导
+    if (rec.nPartNo != 0) m_mapLastPartNo.insert(rec.strStation, rec.nPartNo);
     bufferLocked(payload);
 }
 
@@ -149,7 +149,7 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
         c.nChunkCount = static_cast<quint32>(nCount);
         c.bytes = bytes.mid(i * nChunk, nChunk);
         QString strSendErr;
-        if (!m_pSession->send(LinkMsgType::ImageChunk, c.toPayload(), &strSendErr)) {
+        if (!m_pSender->send(LinkMsgType::ImageChunk, c.toPayload(), &strSendErr)) {
             // 20260913 ZJH 中途断了就别接着发剩下的：主机拿到半张图也拼不出来，
             // 而 Ack 里说清楚发到第几片，好让它决定重取还是算了
             ack(f.nSeq, false, QStringLiteral("第 %1/%2 片发送失败：%3").arg(i + 1).arg(nCount).arg(strSendErr));
@@ -159,6 +159,18 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
         ++m_stats.nImageChunksSent;
     }
     ack(f.nSeq, true, QString());
+}
+
+void SlaveAgent::handlePartBase(const LinkFrame& f) {
+    PartBaseMsg m;
+    QString strErr;
+    if (!PartBaseMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    if (!executorOf(m.strStation)) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    if (!m_partBase) { ack(f.nSeq, false, QStringLiteral("本机没有接件号发号器")); return; }
+    const bool bOk = m_partBase(m.strStation, m.nNextPartNo, &strErr);
+    if (bOk) QZ_LOGI("SlaveAgent", QStringLiteral("工位 %1 件号对齐：下一次触发是第 %2 件")
+                                       .arg(m.strStation).arg(m.nNextPartNo));
+    ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
 
 void SlaveAgent::handleTimeSync(const LinkFrame& f, qint64 nNowUs) {
@@ -172,7 +184,7 @@ void SlaveAgent::handleTimeSync(const LinkFrame& f, qint64 nNowUs) {
     // 把这段时间算进单向时延会让偏移估计整体偏一点。四时间戳法的意义正在于把它减掉
     a.nT3Us = foundation::nowUs();
     QString strIgnored;
-    m_pSession->send(LinkMsgType::TimeSyncAck, a.toPayload(), &strIgnored);
+    m_pSender->send(LinkMsgType::TimeSyncAck, a.toPayload(), &strIgnored);
 }
 
 bool SlaveAgent::dispatch(const LinkFrame& frame) {
@@ -183,12 +195,13 @@ bool SlaveAgent::dispatch(const LinkFrame& frame) {
         case LinkMsgType::Control:      handleControl(frame); return true;
         case LinkMsgType::RequestImage: handleRequestImage(frame); return true;
         case LinkMsgType::TimeSync:     handleTimeSync(frame, foundation::nowUs()); return true;
+        case LinkMsgType::PartBase:     handlePartBase(frame); return true;
         default: return false;   // 不是给从机的命令，让给别的消费者
     }
 }
 
 void SlaveAgent::poll(qint64 /*nNowUs*/) {
-    if (m_pSession->state() != SessionState::Online) return;
+    if (m_pSender->state() != SessionState::Online) return;
     for (int i = 0; i < m_cfg.nResendPerPoll; ++i) {
         QByteArray payload;
         {
@@ -197,7 +210,7 @@ void SlaveAgent::poll(qint64 /*nNowUs*/) {
             payload = m_lstBuffer.first();   // 20260913 ZJH 先看不摘：发失败要原样留着
         }
         QString strErr;
-        if (!m_pSession->send(LinkMsgType::RunRecord, payload, &strErr)) return;   // 又断了，下一拍再说
+        if (!m_pSender->send(LinkMsgType::RunRecord, payload, &strErr)) return;   // 又断了，下一拍再说
         QMutexLocker locker(&m_mutex);
         if (!m_lstBuffer.isEmpty()) m_lstBuffer.removeFirst();
         ++m_stats.nRecordsSent;

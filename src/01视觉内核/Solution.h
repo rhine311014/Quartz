@@ -26,6 +26,9 @@ public:
     // 装配器按它配每台 SimCamera，缺的键用命令行/缺省模板补。S2 真相机时再加品牌与序列号
     QJsonObject         cameras;
     QJsonObject         comm;      // 20260903 ZJH S3 才解释，现在原样存
+    // 20260914 ZJH HC7：主从链路段（架构文档 §8）。与 comm 同款——本类只负责原样存取，
+    // 解释它是 `05主从/LinkConfig` 的事。**没有这个段就是单机**，一行网络代码都不跑
+    QJsonObject         link;
     QJsonObject         assets;    // 20260903 ZJH S1 才解释，现在原样存
     QJsonObject         extra;
 

@@ -3,7 +3,7 @@
 
 namespace quartz::link {
 
-TimeSync::TimeSync(const Config& cfg, LinkSession& session) : m_cfg(cfg), m_pSession(&session) {
+TimeSync::TimeSync(const Config& cfg, ILinkSender& sender) : m_cfg(cfg), m_pSender(&sender) {
     if (m_cfg.nIntervalMs < 1) m_cfg.nIntervalMs = 1;
     if (m_cfg.nWindow < 1) m_cfg.nWindow = 1;
     if (m_cfg.nMaxOutstanding < 1) m_cfg.nMaxOutstanding = 1;
@@ -11,13 +11,13 @@ TimeSync::TimeSync(const Config& cfg, LinkSession& session) : m_cfg(cfg), m_pSes
 }
 
 void TimeSync::tick(qint64 nNowUs) {
-    if (m_pSession->state() != SessionState::Online) return;
+    if (m_pSender->state() != SessionState::Online) return;
     if (m_bSentOnce && nNowUs < m_nNextSendUs) return;
 
     TimeSyncMsg m;
     m.nT1Us = nNowUs;
     QString strErr;
-    if (!m_pSession->send(LinkMsgType::TimeSync, m.toPayload(), &strErr)) return;
+    if (!m_pSender->send(LinkMsgType::TimeSync, m.toPayload(), &strErr)) return;
 
     m_lstOutstanding.append(nNowUs);
     // 20260913 ZJH 在途表有界：对端不回（升级中、丢包）时它会一直涨。淘汰最旧的——
