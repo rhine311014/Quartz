@@ -290,6 +290,9 @@ add_executable(quartz_tests
     TestRegionRows.cpp
     # 20260914 ZJH M1-T7：每条命令 do/undo 往返后模型 JSON 逐字相等（含节点/边下标）；50 步全撤销回起点、全重做回终点
     TestFlowCommands.cpp
+    # 20260914 ZJH M1-T7b：复制只带内部边、粘贴去重起名参数跟着走、一步撤销全回去；对齐按边缘、分布首尾不动
+    TestFlowClipboard.cpp
+    TestNodeAlign.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

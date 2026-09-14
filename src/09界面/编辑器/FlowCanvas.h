@@ -4,6 +4,7 @@
 // 转成一次模型调用，再按模型的返回值决定要不要真的改场景图形。模型说"不行"（成环/重名），画布就只发一条
 // rejected 让宿主去提示，场景图一个像素都不动，两边永远不会出现"画面上连上了、模型里没连上"的分叉状态
 #include "DisplayPack.h"
+#include "NodeAlign.h"   // 20260914 ZJH M1-T7b：alignSelection 的模式枚举
 #include "ParamSet.h"
 
 #include <QGraphicsView>
@@ -53,6 +54,12 @@ public:
     // 选中 + modelChanged）。返回去重后的节点名；没有模型时返回空串
     QString addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene);
     void    selectAll();                                              // Ctrl+A：全选节点（锁定期无效）
+    // 20260914 ZJH M1-T7b：节点整体复制/粘贴（含参数，走系统剪贴板 → 跨工位/跨窗口）与多选对齐/分布
+    QStringList selectedNodes() const;                                // 当前选中的全部节点名（多选也给全）
+    void    copySelection();                                          // Ctrl+C / 右键「复制节点」：选中集 → 系统剪贴板
+    void    pasteFromClipboard(const QPointF* pAtScene = nullptr);    // Ctrl+V / 右键「粘贴节点」：pAtScene 给了就把整组的左上角放到那里，否则原位偏移 (40,40)
+    bool    hasNodeClipboard() const;                                 // 系统剪贴板里有没有本程序的节点数据
+    void    alignSelection(NodeAlignMode mode);                       // 右键「对齐/分布」：≥2 张对齐、≥3 张分布，一步撤销
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
     // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力
@@ -68,6 +75,7 @@ signals:
     void modelChanged();                              // 任何写模型的动作之后（加/删/连/断/移/改名/粘贴参数/自动布局）
     void nodeSelected(const QString& strNode);        // 单选变化；空串 = 取消选中或变成了多选
     void rejected(const QString& strReason);          // 成环/重名/锁定期被拒的一句话，交给工具栏提示区显示
+    void hinted(const QString& strText);              // 20260914 ZJH M1-T7b：非错误的一句话（"已复制 3 个节点"），同样交给提示区
     // 20260909 ZJH U1-d Task 3：「运行到此」——用户点了某张卡片标题条右侧的 ▶，或在它上面右键选了同名菜单项。
     // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（EditorWindow::onRunToNode）。
     // 与 nodeSelected 的区别：这条信号**不**改变选中，用户可以一边看着 A 节点的属性一边点 B 节点的 ▶

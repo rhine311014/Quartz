@@ -143,6 +143,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260907 ZJH 修复轮 1（I5）：高亮取「草稿脏 || 运行待重建」两个事实的或，不再只看 dirty()
     connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); });
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
+    connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
@@ -184,6 +185,17 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         auto* pSc = new QShortcut(QKeySequence(QKeySequence::Save), this);
         pSc->setContext(Qt::WindowShortcut);
         connect(pSc, &QShortcut::activated, this, &EditorWindow::onSaveClicked);
+    }
+    // 20260914 ZJH M1-T7b：Ctrl+C / Ctrl+V 整节点复制粘贴，同样挂画布（文本框里的复制粘贴归文本框）
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Copy), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::copySelection);
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Paste), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, [this] { m_pCanvas->pasteFromClipboard(); });
     }
 
     // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait

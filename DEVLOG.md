@@ -2,6 +2,15 @@
 
 ## [2026-09-14]
 
+### 23:55 - M1-T7b 编辑器工程化：节点整体复制粘贴（跨工位）、多选对齐/分布（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowClipboard.h,FlowClipboard.cpp,NodeAlign.h,NodeAlign.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowClipboard.cpp（新增）,TestNodeAlign.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **整节点复制/粘贴**：选中集（名/类型/参数/坐标/extra）+ **两端都在选中集里**的边编码成 JSON 放进系统剪贴板（MIME `application/x-quartz-flownodes`）——跨工位、跨窗口自然成立。粘贴按 addNode 的去重规则起名（"卡尺" 已占 → "卡尺 2"），参数整份覆盖成剪贴板里的，内部边按新名字重连；整个粘贴是撤销栈上的**一步宏**。Ctrl+C/V 挂画布；右键菜单「复制节点 / 粘贴节点」（粘贴落到菜单弹出处，Ctrl+V 则原位偏移 (40,40)）。② **对齐/分布**：≥2 张选中时右键出「对齐 N 个节点」子菜单（左/水平居中/右/上/垂直居中/下，≥3 张再开水平/垂直等距分布）；几何在 `NodeAlign`（对齐以卡片边缘为准、分布首尾不动中间等间隙），一步宏撤销。③ 画布新增 `hinted` 信号（非错误的一句话，如"已复制 3 个节点"），编辑器接到提示区。
+  **验证**：`TestFlowClipboard` 3 条（只带内部边、去重起名、参数跟着走、一步撤销全回去、跨工位保留原名、坏数据栈不动）+ `TestNodeAlign` 3 条。全量 **804 passed / 0 failed**（19092 断言）；0 警告（顺手清掉两处 C4458 局部变量遮蔽）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机菜单未点验（用户在用机器）。
+  **未做（T7c）**：`FlowListView` 向导视图。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+
 ### 23:40 - M1-T7a 编辑器工程化：撤销/重做命令层、Ctrl+Z/Y/S/A（界面/HMI 线）
 - **修改文件**: `src/09界面/编辑器/{FlowCommands.h,FlowCommands.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowCommands.cpp（新增）}`
 - **修改类型**: 新增 / 修改

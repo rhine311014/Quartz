@@ -90,6 +90,12 @@ add_library(quartz_ui STATIC
     # （Flow::predecessors 按 edges 顺序分双输入算子的 A/B，追加还原会把 A/B 换位）——见 TestFlowCommands.cpp
     编辑器/FlowCommands.h
     编辑器/FlowCommands.cpp
+    # 20260914 ZJH M1-T7b：节点整体复制/粘贴（编码只带内部边、粘贴去重起名、一步宏撤销）与多选对齐/分布的几何——
+    # 两者都是纯逻辑，见 TestFlowClipboard.cpp / TestNodeAlign.cpp
+    编辑器/FlowClipboard.h
+    编辑器/FlowClipboard.cpp
+    编辑器/NodeAlign.h
+    编辑器/NodeAlign.cpp
     # 20260907 ZJH U1-b Task 3：画布场景层（N1 卡片节点 + 端口、贝塞尔连线、QGraphicsView 画布）。
     # NodeItem.h 含 Q_OBJECT（QGraphicsObject 派生，要发 moved/renameRequested），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/NodeItem.h

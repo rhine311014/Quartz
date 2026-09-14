@@ -3,12 +3,15 @@
 #include "Flow.h"
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"   // 20260914 ZJH M1-T7：每个写模型的动作都经命令进撤销栈
+#include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
 #include "WireItem.h"
 
 #include <QAction>
+#include <QApplication>   // 20260914 ZJH M1-T7b：QApplication::clipboard()
+#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -29,6 +32,7 @@
 #include <QTransform>
 #include <QUndoStack>   // 20260914 ZJH M1-T7：多选删除 / 多节点拖动合成一步（beginMacro/endMacro）
 #include <QWheelEvent>
+#include <algorithm>   // 20260914 ZJH M1-T7b：pasteFromClipboard 的 std::min
 #include <cmath>
 
 namespace quartz::ui {
@@ -887,6 +891,12 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     QAction* pActFit = nullptr;
     QAction* pActLayout = nullptr;
     QAction* pActRunTo = nullptr;   // 20260909 ZJH U1-d Task 3：节点分支的「运行到此」，与卡片上那个 ▶ 同一条出口
+    // 20260914 ZJH M1-T7b：节点整体复制/粘贴 + 多选对齐/分布
+    QAction* pActCopyNodes = nullptr;
+    QAction* pActPasteNodes = nullptr;
+    QMap<QAction*, NodeAlignMode> mapAlign;
+    const QStringList lstSelected = selectedNodes();
+    const QPointF ptMenuScene = mapToScene(pEvent->pos());   // 粘贴的落点：菜单弹出的地方
 
     if (pNode) {
         // 20260909 ZJH U1-d Task 3：「运行到此」排在最前面并单独隔开——它是这个菜单里唯一"跑一次"的动作，
@@ -904,16 +914,52 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         // 用户一眼就知道这两个节点不是一类。查类型走模型（画布这边的 NodeItem 也存着类型，但以模型为准更可靠）
         const vision::FlowNode* pModelNode = m_pModel->flow().node(pNode->nodeName());
         pActPaste->setEnabled(m_bHasCopied && pModelNode && pModelNode->strType == m_strCopiedType);
+        menu.addSeparator();
+        // 20260914 ZJH M1-T7b：整节点复制（选中集，未选中就是右键这一张）；粘贴落到菜单弹出处
+        pActCopyNodes = menu.addAction(lstSelected.size() > 1 ? QStringLiteral("复制 %1 个节点").arg(lstSelected.size()) : QStringLiteral("复制节点"));
+        pActPasteNodes = menu.addAction(QStringLiteral("粘贴节点"));
+        pActPasteNodes->setEnabled(hasNodeClipboard());
+        if (lstSelected.size() >= 2) {
+            QMenu* pAlign = menu.addMenu(QStringLiteral("对齐 %1 个节点").arg(lstSelected.size()));
+            for (NodeAlignMode mode : {NodeAlignMode::Left, NodeAlignMode::HCenter, NodeAlignMode::Right,
+                                       NodeAlignMode::Top, NodeAlignMode::VCenter, NodeAlignMode::Bottom}) {
+                mapAlign.insert(pAlign->addAction(nodeAlignName(mode)), mode);
+            }
+            pAlign->addSeparator();
+            for (NodeAlignMode mode : {NodeAlignMode::DistributeH, NodeAlignMode::DistributeV}) {
+                QAction* pAct = pAlign->addAction(nodeAlignName(mode));
+                pAct->setEnabled(lstSelected.size() >= 3);   // 两张之间没有"中间"可分
+                mapAlign.insert(pAct, mode);
+            }
+        }
     } else if (pWire) {
         pActDelete = menu.addAction(QStringLiteral("删除连线"));
     } else {
         pActFit = menu.addAction(QStringLiteral("适配全图"));
         pActLayout = menu.addAction(QStringLiteral("自动布局"));
+        menu.addSeparator();
+        pActPasteNodes = menu.addAction(QStringLiteral("粘贴节点"));   // 20260914 ZJH M1-T7b：空白处也能粘
+        pActPasteNodes->setEnabled(hasNodeClipboard());
     }
 
     QAction* pChosen = menu.exec(pEvent->globalPos());
     pEvent->accept();
     if (!pChosen) return;   // 用户按 Esc 或点到菜单外面：什么都不做
+
+    // 20260914 ZJH M1-T7b：整节点复制/粘贴与对齐——先于下面那串既有分支判断，各自处理完就返回
+    if (pActCopyNodes && pChosen == pActCopyNodes) {
+        if (lstSelected.isEmpty() && pNode) selectNode(pNode->nodeName());   // 右键的那张没被选中：复制它自己
+        copySelection();
+        return;
+    }
+    if (pActPasteNodes && pChosen == pActPasteNodes) {
+        pasteFromClipboard(&ptMenuScene);
+        return;
+    }
+    if (mapAlign.contains(pChosen)) {
+        alignSelection(mapAlign.value(pChosen));
+        return;
+    }
 
     if (pChosen == pActRunTo && pNode) {
         emit runToNodeRequested(pNode->nodeName());   // 20260909 ZJH U1-d Task 3：与卡片 ▶ 完全同一条出口，宿主那边不必区分来源
@@ -960,6 +1006,97 @@ void FlowCanvas::selectAll() {
     }
     viewport()->update();
     onSelectionChanged();
+}
+
+QStringList FlowCanvas::selectedNodes() const {
+    QStringList lst;
+    if (!scene()) return lst;
+    // 20260914 ZJH 按 m_mapNodes 的顺序（节点名字典序）给，而不是 selectedItems() 的顺序——后者随点选顺序变，
+    // 复制/粘贴出来的名字顺序要稳定
+    for (auto it = m_mapNodes.cbegin(); it != m_mapNodes.cend(); ++it) {
+        if (it.value()->isSelected()) lst << it.key();
+    }
+    return lst;
+}
+
+void FlowCanvas::copySelection() {
+    if (!m_pModel) return;
+    const QStringList lst = selectedNodes();
+    if (lst.isEmpty()) { emit hinted(QStringLiteral("先选中要复制的节点")); return; }
+    const QByteArray baData = encodeFlowNodes(m_pModel->flow(), lst);
+    if (baData.isEmpty()) return;
+    auto* pMime = new QMimeData;   // 所有权交给剪贴板
+    pMime->setData(QLatin1String(kMimeFlowNodes), baData);
+    QApplication::clipboard()->setMimeData(pMime);
+    emit hinted(QStringLiteral("已复制 %1 个节点（含参数），Ctrl+V 粘贴，跨工位也行").arg(lst.size()));
+}
+
+bool FlowCanvas::hasNodeClipboard() const {
+    const QMimeData* pMime = QApplication::clipboard()->mimeData();
+    return pMime && pMime->hasFormat(QLatin1String(kMimeFlowNodes));
+}
+
+void FlowCanvas::pasteFromClipboard(const QPointF* pAtScene) {
+    if (!m_pModel) return;
+    if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法粘贴")); return; }
+    const QMimeData* pMime = QApplication::clipboard()->mimeData();
+    if (!pMime || !pMime->hasFormat(QLatin1String(kMimeFlowNodes))) { emit hinted(QStringLiteral("剪贴板里没有节点")); return; }
+    const QByteArray baData = pMime->data(QLatin1String(kMimeFlowNodes));
+    // 20260914 ZJH 落点：给了场景点就把整组的左上角挪到那里；没给（Ctrl+V）就原位偏移 (40,40)——紧贴原件右下，
+    // 一眼看出"这是刚粘出来的那份"，又不完全盖住原件
+    double dOffX = 40, dOffY = 40;
+    if (pAtScene) {
+        QVector<vision::FlowNode> vecNodes;
+        QString strErr;
+        if (decodeFlowNodes(baData, &vecNodes, nullptr, &strErr) && !vecNodes.isEmpty()) {
+            double dMinX = vecNodes[0].dPosX, dMinY = vecNodes[0].dPosY;
+            for (const vision::FlowNode& n : vecNodes) { dMinX = std::min(dMinX, n.dPosX); dMinY = std::min(dMinY, n.dPosY); }
+            dOffX = pAtScene->x() - dMinX;
+            dOffY = pAtScene->y() - dMinY;
+        }
+    }
+    const QStringList lstNew = pasteFlowNodes(*m_pModel, baData, dOffX, dOffY);
+    if (lstNew.isEmpty()) { emit rejected(QStringLiteral("剪贴板里的节点数据坏了，没有粘贴")); return; }
+    rebuildScene();   // 粘出来的是一组节点加连线，整体按模型重建最省事（同撤销/自动布局）
+    {
+        const QSignalBlocker blocker(scene());
+        scene()->clearSelection();
+        for (const QString& strName : lstNew) if (NodeItem* pItem = m_mapNodes.value(strName, nullptr)) pItem->setSelected(true);
+    }
+    viewport()->update();
+    onSelectionChanged();
+    emit modelChanged();
+    emit hinted(QStringLiteral("已粘贴 %1 个节点：%2").arg(lstNew.size()).arg(lstNew.join(QStringLiteral("、"))));
+}
+
+void FlowCanvas::alignSelection(NodeAlignMode mode) {
+    if (!m_pModel) return;
+    if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法对齐")); return; }
+    const QStringList lst = selectedNodes();
+    QVector<QPointF> vecPos;
+    for (const QString& strName : lst) {
+        const vision::FlowNode* pNode = m_pModel->flow().node(strName);
+        vecPos.push_back(pNode ? QPointF(pNode->dPosX, pNode->dPosY) : QPointF());
+    }
+    const QVector<QPointF> vecNew = alignPositions(vecPos, NodeItem::kNodeW, NodeItem::kHeadH + NodeItem::kBodyH, mode);
+    int nChanged = 0;
+    for (int i = 0; i < vecPos.size(); ++i) if (vecNew[i] != vecPos[i]) ++nChanged;
+    if (nChanged == 0) { emit hinted(QStringLiteral("已经是%1了").arg(nodeAlignName(mode))); return; }
+    // 20260914 ZJH 一步宏：Ctrl+Z 一次全回去。命令走正常用法（redo 挪模型），挪完整体重建场景
+    m_pModel->undoStack()->beginMacro(nodeAlignName(mode));
+    for (int i = 0; i < vecPos.size(); ++i) {
+        if (vecNew[i] == vecPos[i]) continue;
+        m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, lst[i], vecPos[i].x(), vecPos[i].y(), vecNew[i].x(), vecNew[i].y()));
+    }
+    m_pModel->undoStack()->endMacro();
+    rebuildScene();
+    {
+        const QSignalBlocker blocker(scene());
+        for (const QString& strName : lst) if (NodeItem* pItem = m_mapNodes.value(strName, nullptr)) pItem->setSelected(true);
+    }
+    viewport()->update();
+    onSelectionChanged();
+    emit modelChanged();
 }
 
 // ---------------------------------------------------------------- 背景
