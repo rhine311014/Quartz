@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T3：图集面板（见 ImageSetPanel.h 头注）
 #include "ImageSetPanel.h"
+#include "AppSettings.h"   // 20260915 ZJH 记住上次的图集目录
 #include "Theme.h"
 
 #include <QFileDialog>
@@ -53,6 +54,9 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pSummary->setWordWrap(true);
     pLayout->addWidget(m_pSummary);
 
+    // 20260915 ZJH 上次用过的图集目录直接列出来（只扫目录名，不读像素，代价可忽略）；目录已不在就当没有
+    const QString strLast = AppSettings::imageSetDir();
+    if (!strLast.isEmpty()) loadDirectory(strLast);
     connect(m_pPick, &QPushButton::clicked, this, &ImageSetPanel::onPickDir);
     connect(m_pRun, &QPushButton::clicked, this, &ImageSetPanel::onRunClicked);
     connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
@@ -97,7 +101,7 @@ bool ImageSetPanel::loadDirectory(const QString& strDir) {
 void ImageSetPanel::onPickDir() {
     const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择图集目录"), m_set.strDir);
     if (strDir.isEmpty()) return;
-    loadDirectory(strDir);
+    if (loadDirectory(strDir)) AppSettings::setImageSetDir(strDir);   // 下次打开第 ② 步直接列出来
 }
 
 void ImageSetPanel::onRunClicked() {

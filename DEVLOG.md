@@ -2,6 +2,15 @@
 
 ## [2026-09-15]
 
+### 01:25 - M3-T3 真机点验通过：记住图集目录、20 张批跑、双击导航到设置窗口（界面/HMI 线）
+- **修改文件**: `src/07适配层/{AppSettings.h,AppSettings.cpp}`、`src/09界面/图集/ImageSetPanel.cpp`、`docs/images/{m3-imageset-batch.png,m3-imageset-navigate.png}`（新增）
+- **修改类型**: 修改
+- **修改内容**: ① `AppSettings::imageSetDir/setImageSetDir`（`imageSet/lastDir`，全局）：调机态第 ② 步打开时直接把上次的图集列出来（只扫目录名，不读像素），选目录后记住。② 真机：HALCON 例图 `brake_disk` 20 张 → 「模拟运行」20/20，OK 11（bike 图）/ NG 9（part 图），每张 3–5 ms，汇总一句在位（`m3-imageset-batch.png`）；双击 `brake_disk_part_01` → 节点设置窗口以那张图为工作图打开 形状匹配（`m3-imageset-navigate.png`）。**主线程全程响应**（表格列宽已按 M3-T4 的教训写法）。
+  **驱动程序的教训**：原生文件夹对话框里 SendKeys 敲路径会被中文输入法截断（只进了 "exampl"），剪贴板粘贴也没进去；改成预写注册表 `imageSet/lastDir` 让面板自己加载——这正好也是一个该有的功能。用完已把测试用的注册表键删掉。
+  全量 **823 passed / 0 failed**；GUI 0 条 `[ERROR]`（设置窗口开着时主窗口关了进程不退，是既有的 WA_QuitOnClose 遗留项）。
+- **关联功能**: M3 数据闭环 T3
+
+
 ### 01:30 - M3-T3 图集 / 模拟运行 / 工具调整导航（调机态第 ② 步的面板）（界面/HMI 线）
 - **修改文件**: `src/07适配层/{ImageSet.h,ImageSet.cpp,BatchRunner.h,BatchRunner.cpp}`（新增）、`src/09界面/图集/{ImageSetPanel.h,ImageSetPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSet.cpp（新增）,TestBatchRunner.cpp（新增）}`
 - **修改类型**: 新增 / 修改

@@ -11,6 +11,7 @@ constexpr const char* kKeyViewEngine = "view/engine";   // 20260913 ZJH H1 P3
 constexpr const char* kKeyStartupMode = "app/mode";    // 20260914 ZJH M1-T1
 constexpr const char* kKeyScreenLayout = "ui/screenLayout";   // 20260914 ZJH 用户 09-14「界面编辑」
 constexpr const char* kKeyAutoRunOnChange = "setup/autoRunOnChange";   // 20260914 ZJH M1-T4（D3）
+constexpr const char* kKeyImageSetDir = "imageSet/lastDir";   // 20260915 ZJH M3-T3
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -59,6 +60,16 @@ QString AppSettings::screenLayoutJson() {
 void AppSettings::setScreenLayoutJson(const QString& strJson) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
         .setValue(QLatin1String(kKeyScreenLayout), strJson);
+}
+
+QString AppSettings::imageSetDir() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyImageSetDir)).toString();
+}
+
+void AppSettings::setImageSetDir(const QString& strDir) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kKeyImageSetDir), strDir);
 }
 
 bool AppSettings::autoRunOnChange() {

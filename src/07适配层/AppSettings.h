@@ -30,6 +30,10 @@ public:
     static void setAutoRunOnChange(bool bEnabled);
     static QString screenLayoutJson();
     static void setScreenLayoutJson(const QString& strJson);
+    // 20260915 ZJH M3-T3：上一次用的图集目录（imageSet/lastDir，缺省空）。存全局：图集是这台机器上的一个目录，
+    // 与方案无关；调机态第 ② 步打开时直接把上次的图集列出来，不必每次重新找
+    static QString imageSetDir();
+    static void setImageSetDir(const QString& strDir);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;
