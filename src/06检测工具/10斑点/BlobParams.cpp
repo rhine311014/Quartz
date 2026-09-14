@@ -136,7 +136,7 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
 }
 bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Blob")) return false;
     // 20260910 ZJH T2 P1 maskSize 奇数校验必须在写任何成员**之前**（与 CaliperParams::fromSet 同一条纪律，
     // 源头是 ParamSet::validate 终审 I4）：「拒绝」要等于「一个字都没改」，否则界面回显的是一份既没被接受、
     // 也不等于用户输入的半成品参数。

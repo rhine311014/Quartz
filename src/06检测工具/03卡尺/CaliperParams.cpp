@@ -65,7 +65,7 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
 }
 bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Caliper")) return false;
     // 20260910 ZJH 跨键校验必须在写成员**之前**做（与 ParamSet::validate 终审 I4 同一条纪律）：
     // 「拒绝」要等于「一个字都没改」，否则界面回显的是一份既没被接受、也不等于用户输入的半成品参数
     const QVariantMap r = c.value(QStringLiteral("measureRoi")).toMap();

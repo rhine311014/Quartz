@@ -122,7 +122,7 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
 }
 bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Ocr")) return false;
     // 20260913 ZJH M6d / A-29：非法正则在参数层当场拒绝，并包成锚定式（理由与 BarCodeParams.cpp 同一处注释）
     const QString strPattern = c.value(QStringLiteral("pattern")).toString();
     QRegularExpression rePattern;

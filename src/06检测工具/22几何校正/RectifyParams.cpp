@@ -78,7 +78,7 @@ const QVector<abi::ParamSpec>& RectifyParams::specs() {
 
 bool RectifyParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Rectify")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（全仓库同一条纪律）：拒绝 = 一个字都没改
     const QString strMode = c.value(QStringLiteral("mode")).toString();
     if (strMode == QStringLiteral("polar")) {

@@ -123,7 +123,7 @@ const QVector<abi::ParamSpec>& BarCodeParams::specs() {
 }
 bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "BarCode")) return false;
     // 20260910 ZJH 修复轮 1（评审 Important I1）：element_size_max/element_size_min 跨键一致性——HALCON
     // set_bar_code_param.html 原文「the consistency of the parameters 'element_size_min' and
     // 'element_size_max' is verified. Both parameters should be set in the same call.」，两者不满足

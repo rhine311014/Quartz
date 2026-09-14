@@ -1,4 +1,5 @@
 #include "TemplateParams.h"
+#include "ToolHelpers.h"   // 20260914 ZJH validateParams 的唯一出处
 
 namespace quartz::tools {
 
@@ -29,7 +30,7 @@ const QVector<abi::ParamSpec>& TemplateParams::specs() {
 
 bool TemplateParams::fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections) {
     abi::ParamSet checked = params;   // 20260903 ZJH 校验会钳制与填缺省，在副本上做
-    if (!abi::ParamSet::validate(specs(), checked, pErr, pCorrections)) return false;
+    if (!validateParams(specs(), checked, pErr, "Template", pCorrections)) return false;
     m_nDelayMs = checked.value(QStringLiteral("delayMs")).toInt();
     m_bSimulateFail = checked.value(QStringLiteral("simulateFail")).toBool();
     return true;

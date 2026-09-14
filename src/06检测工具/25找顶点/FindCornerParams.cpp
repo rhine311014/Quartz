@@ -70,7 +70,7 @@ const QVector<abi::ParamSpec>& FindCornerParams::specs() {
 
 bool FindCornerParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "FindCorner")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（全仓库同一条纪律）：拒绝 = 一个字都没改
     const QVariantMap mapA = c.value(QStringLiteral("roiA")).toMap();
     const QVariantMap mapB = c.value(QStringLiteral("roiB")).toMap();

@@ -68,7 +68,7 @@ const QVector<abi::ParamSpec>& ImageQualityParams::specs() {
 
 bool ImageQualityParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "ImageQuality")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（拒绝 = 一个字都没改）。
     // 这里**只**写跨键约束：单键越界由 validate 静默钳位，写「越界就拒绝」永远不可达
     const int nHigh = c.value(QStringLiteral("highLevel")).toInt();

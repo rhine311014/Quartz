@@ -768,3 +768,38 @@ Data Matrix ECC 200 读的是**同一个物理符号**（码文还不一样）�
 - **文本倾斜校正**（`text_line_slant`）。`find_text` 的 auto 档本身已经能处理中等倾斜；单独把
   slant 暴露成参数，得先有一张「量出来的倾角往哪儿用」的设计——是回写给基准系，还是只做内部校正？
   前者要动基准发布的口径，那是另一次改动。
+
+---
+
+## 参数钳位落日志（`validateParams`，2026-09-14）
+
+`ParamSet::validate` 对越界值是**静默钳位**、对缺键是填缺省，修正记录走它的第四个出参 `pCorrections`。
+此前 27 个算子的 `fromSet` 里只有模板一处传了它，其余全是三参数调用——那份记录当场被丢掉，
+「值被悄悄改了」在 26 个算子上完全不可见：现场把 `elementSizeMax` 填成 30、被上界钳成 20，判据整体
+变了，一条信息都没有。这是与架构线对主从参数漂移的协调里认定的：四种漂移中唯一「已经检测到、结果被丢掉」的一种。
+
+现在 `00公共/ToolHelpers.h` 有一个**统一入口**：
+
+```cpp
+validateParams(specs(), c, pErr, "BarCode");   // 代替 abi::ParamSet::validate(specs(), c, pErr)
+```
+
+它接住修正记录，非空就落一条 `[WARN ] [BarCode] 参数越界已钳位：elementSizeMax: 30 -> 20`，再原样交还。
+**新算子一律用它，不要再直接调 `ParamSet::validate`。**
+
+三条边界，也是三条不会刷屏的理由：
+
+| 情形 | 落不落 | 为什么 |
+|---|---|---|
+| 用户填的值越界被钳 | **落** | 这正是要看见的 |
+| validate 拒绝（枚举不在表内等） | 不落 | 契约「io 与 pCorrections 一个字都没动过」，没东西可记；拒绝原因走 `applyParams` 出参 |
+| 老配方缺新键、填缺省 | 不落 | `ParamSet.cpp:21` 明写「缺省填入不算修正」 |
+
+**唯一会刷屏的情况**是规格自身的错：某个 `varDefault` 落在 `[varMin,varMax]` 之外。FlowEngine 装载时
+第一次 validate 填缺省、`applyParams` 第二次 validate 钳位（`FitLineParams.cpp` 记过这个两级钳制），
+那样每次装载都刷一条假 WARN，现场很快就把它当噪音过滤掉——那时它就什么都守不住了。
+所以 `TestParamCorrectionLog.cpp` 用一条用例遍历注册表里**全部算子**的 specs，Int/Double 缺省值必须在
+区间内（哨兵纪律：`varDefault` 为 ∓1e9 时 `varMin`/`varMax` 必须等于哨兵）。**加参数时若违反它，这条用例会红。**
+
+三个通讯算子（`PlcRead` / `PlcWrite` / `SendResult`）不自己校验——宿主按 abi v2 契约先钳好再给它们，
+所以不经此入口。

@@ -16,16 +16,41 @@
 //     「列差配 Len1、行差配 Len2」。这条以前在七个文件里各写一遍注释，现在只写这一遍。
 #include "BaseTransform.h"
 #include "FieldDesc.h"
+#include "Logger.h"     // 20260914 ZJH validateParams 落 WARN 用；Logger 编在 quartz_abi.dll 里，算子本就链得到
 #include "Overlay.h"
+#include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QLatin1String>
 #include <QPointF>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <cmath>
 #include <HalconCpp.h>
 
 namespace quartz::tools {
+
+// 20260914 ZJH 参数校验的**统一入口**：`ParamSet::validate` 对越界值是静默钳位、对缺键是填缺省，
+// 修正记录走它的第四个出参 `pCorrections`——而 27 个算子的 `fromSet` 里只有模板一处传了它，
+// 其余全是三参数调用，那份记录当场被丢掉。于是「值被悄悄改了」这件事在 26 个算子上完全不可见：
+// 现场把 `elementSizeMax` 填成 30、被上界钳成 20，判据整体变了，一条信息都没有。
+// 与架构线 2026-09-14 对主从参数漂移的协调结论一致：四种漂移里它是唯一「已经检测到、结果被丢掉」的一种。
+//
+// 这里只做一件事：把修正记录接住，非空就落一条 WARN（模块名 = 算子类型名），再原样交还调用方。
+//   · 只在 **通过** 时记：validate 拒绝时按契约「io 与 pCorrections 一个字都没动过」，没东西可记；
+//   · 频率无忧：fromSet 只在 applyParams / load 时跑，不在帧循环里；
+//   · 缺键填缺省 **不算修正**（ParamSet.cpp:21 明写），所以老配方缺新键不会刷屏——真会刷屏的只有
+//     「varDefault 落在 [varMin,varMax] 之外」这种规格自身的错，TestParamCorrectionLog.cpp 用一条
+//     遍历全部算子 specs 的用例把它钉死，让这条 WARN 永远只在**用户填的值**越界时出现。
+inline bool validateParams(const QVector<abi::ParamSpec>& specs, abi::ParamSet& io, QString* pErr,
+                           const char* szTool, QStringList* pCorrectionsOut = nullptr) {
+    QStringList lstFixes;
+    const bool bOk = abi::ParamSet::validate(specs, io, pErr, &lstFixes);
+    if (bOk && !lstFixes.isEmpty())
+        QZ_LOGW(szTool, QStringLiteral("参数越界已钳位：%1").arg(lstFixes.join(QStringLiteral("; "))));
+    if (pCorrectionsOut) *pCorrectionsOut = lstFixes;
+    return bOk;
+}
 
 // 20260913 ZJH 结果字段描述子的构造糖。11 个算子逐字相同（判定算子那份签名少一个单位参数、
 // 调用点按位置传 bMulti，形状不同，留在它自己文件里不动）

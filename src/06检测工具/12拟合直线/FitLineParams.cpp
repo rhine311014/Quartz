@@ -82,7 +82,7 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
 }
 bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "FitLine")) return false;
     // 20260910 ZJH 跨键校验必须在写成员之前做（拒绝=一个字都没改，与 CaliperParams::fromSet 同一条纪律）：
     // r/dLen2/dSigma 先从校验完的 c 里取出来，判完再决定要不要往下写成员
     const QVariantMap r = c.value(QStringLiteral("lineRoi")).toMap();

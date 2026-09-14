@@ -76,7 +76,7 @@ const QVector<abi::ParamSpec>& PixelToPhysicalParams::specs() {
 
 bool PixelToPhysicalParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;   // 20260913 ZJH 校验会钳制与填缺省，在副本上做
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "PixelToPhysical")) return false;
     m_strUnit       = c.value(QStringLiteral("unit")).toString();
     m_strKind       = c.value(QStringLiteral("kind")).toString();
     m_strNodeA      = c.value(QStringLiteral("nodeA")).toString();

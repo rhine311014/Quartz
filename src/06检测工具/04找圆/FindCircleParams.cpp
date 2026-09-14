@@ -76,7 +76,7 @@ const QVector<abi::ParamSpec>& FindCircleParams::specs() {
 }
 bool FindCircleParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "FindCircle")) return false;
     // 20260910 ZJH 跨键校验必须在写成员之前做（拒绝=一个字都没改，与 CaliperParams::fromSet 同一条纪律）：
     // measureLength1 与 sigma 都要先从校验完的 c 里取出来，判完再决定要不要往下写成员
     const double dLen1 = c.value(QStringLiteral("measureLength1")).toDouble();

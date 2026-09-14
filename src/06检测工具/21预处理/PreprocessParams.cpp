@@ -109,7 +109,7 @@ const QVector<abi::ParamSpec>& PreprocessParams::specs() {
 
 bool PreprocessParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Preprocess")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（全仓库同一条纪律）：拒绝 = 一个字都没改。
     // 四个掩码只在各自那一段真的开着时才校验——关着的段留个偶数值不该拦住用户保存
     const QString strShading = c.value(QStringLiteral("shading")).toString();

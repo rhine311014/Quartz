@@ -1,4 +1,5 @@
 #include "ImageSourceParams.h"
+#include "ToolHelpers.h"   // 20260914 ZJH validateParams 的唯一出处
 namespace quartz::tools {
 namespace {
 // 20260908 ZJH 枚举键 → Source：只认 file/folder，其余（含缺键、老方案）一律相机采集
@@ -86,7 +87,7 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
 }
 bool ImageSourceParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet checked = params;
-    if (!abi::ParamSet::validate(specs(), checked, pErr)) return false;   // 20260908 ZJH validate 已保证 source 在枚举表内、缺键填缺省
+    if (!validateParams(specs(), checked, pErr, "ImageSource")) return false;   // 20260908 ZJH validate 已保证 source 在枚举表内、缺键填缺省
     m_bToGray = checked.value(QStringLiteral("toGray")).toBool();
     m_source = sourceFromKey(checked.value(QStringLiteral("source")).toString());
     m_strImageFile = checked.value(QStringLiteral("imageFile")).toString();

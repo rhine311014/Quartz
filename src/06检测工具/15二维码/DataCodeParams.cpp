@@ -133,7 +133,7 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
 }
 bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "DataCode")) return false;
     // ---- 20260913 ZJH M6d / A-28：两条跨键 / 文本合法性校验，一律在写成员**之前**（拒绝 = 一个字都没改） ----
     // 多类型清单逐项核对：Text 类型 validate 完全不管内容，清单里写错一个字只会在 run() 里变成
     // 一次莫名的建模失败。与一维码的 codeTypes 校验同一手法（那边是同一条裁定的第一次落地）

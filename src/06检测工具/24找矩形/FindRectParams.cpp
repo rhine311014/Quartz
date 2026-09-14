@@ -75,7 +75,7 @@ const QVector<abi::ParamSpec>& FindRectParams::specs() {
 
 bool FindRectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "FindRect")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（全仓库同一条纪律）：拒绝 = 一个字都没改
     const double dLen1 = c.value(QStringLiteral("measureLength1")).toDouble();
     const double dSigma = c.value(QStringLiteral("sigma")).toDouble();

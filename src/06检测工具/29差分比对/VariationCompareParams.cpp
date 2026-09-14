@@ -77,7 +77,7 @@ const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
 
 bool VariationCompareParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "VariationCompare")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（拒绝 = 一个字都没改）。
     // **不要**在这里写「单键越出自己 varMin/varMax 就拒绝」——validate 对越界是静默钳位不是拒绝，
     // 那类检查永远不可达（本切片犯过两次，规律写在 ContourDefectParams.cpp 的同一处注释里）

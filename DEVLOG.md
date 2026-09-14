@@ -2,6 +2,17 @@
 
 ## [2026-09-14]
 
+### 13:55 - 参数钳位落日志：validateParams 统一入口，26 个算子的静默钳位从此可见
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, 24 个 `*Params.cpp`（Template / ImageSource / ShapeMatch / Caliper / FindCircle / PixelToPhysical / Judge / Blob / Gray / FitLine / GeoCalc / BarCode / DataCode / Ocr / Fixture / Preprocess / Rectify / FindEllipse / FindRect / FindCorner / CaliperArray / ContourDefect / VariationCompare / ImageQuality）, `src/tests/TestParamCorrectionLog.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改/新增
+- **修改内容**: 起因是与架构线对主从参数漂移的协调（见 11:40 那条）：四种漂移里，「键在两边、从机 varMin/varMax 更窄 → 静默钳位」是唯一**已经被检测到、结果却被丢掉**的一种——`ParamSet::validate` 把修正记进第四个出参 `pCorrections`，而 27 个算子的 `fromSet` 里只有模板一处传了它，其余全是三参数调用。「值被悄悄改了」这件事在 26 个算子上完全不可见。
+  **做法**：`ToolHelpers.h` 加一个统一入口 `validateParams(specs, io, pErr, szTool, pCorrectionsOut=nullptr)`——接住修正记录，非空就 `QZ_LOGW(算子类型名, "参数越界已钳位：k: a -> b; …")`，再原样交还。24 处调用各改一行（模板保留自己的 `pCorrections` 转发），三个文件顺带补了 `#include "ToolHelpers.h"`。三个通讯算子（PlcRead / PlcWrite / SendResult）不自己校验（宿主按 abi v2 契约先钳好），不在此列。
+  **三条边界**：① 只在**通过**时记——拒绝时按契约「io 与 pCorrections 一个字都没动过」，没东西可记，落了反而误导；② 频率无忧——`fromSet` 只在 applyParams / load 跑，不在帧循环里；③ 缺键填缺省**不算修正**（ParamSet.cpp:21 明写），老配方缺新键不会刷屏。
+  **真会刷屏的只有一种情况**：某个 spec 的 `varDefault` 落在 `[varMin,varMax]` 之外——FlowEngine::instantiate() 第一次 validate 填缺省、applyParams 第二次 validate 钳位（FitLineParams.cpp 记过这个两级钳制），那样每次装载都会刷一条假 WARN，现场很快就会把它当噪音过滤掉。所以用例 ③ 遍历注册表里**全部 27 个算子**的 specs，Int/Double 的缺省值必须在区间内——扫了 100 多个数值参数，无一越界。这条是 ① 能安心开着的前提。
+  用例三组 539 断言：越界值落一条 WARN 且点名键与前后值、两键同时越界并成一条、合法值不落；拒绝路径不落；哨兵纪律全扫。
+  **闸门**：全量 **735 passed / 0 failed**（19619 断言），零警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / `[ERROR]` 0 / 27 插件，且装载缺省方案时**钳位 WARN 为 0 行**（`SimCamera` 那 90 条是既有的样图尺寸不符，与本改动无关）
+- **关联功能**: 算子参数校验 / 算法线；跨线协调（架构线主从参数指纹）
+
 ### 11:40 - 跨线协调：主从状态上屏，顺带补两处自查出来的缺口（架构线）
 - **修改文件**: `docs/跨线协调-主从上屏.md`（新增）, `src/05主从/{PlcPartSource.h,.cpp}`, `src/10应用/{LinkAssembler.h,.cpp}`, `HANDOFF.md`
 - **修改类型**: 新增/修改

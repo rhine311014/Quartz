@@ -94,7 +94,7 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
 
 bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Fixture")) return false;
     // 20260913 ZJH 跨键校验一律在写成员**之前**（全仓库同一条纪律，源头是 ParamSet::validate 终审 I4）：
     // 「拒绝」要等于「一个字都没改」，否则界面回显的是一份既没被接受、也不等于用户输入的半成品参数
     const QString strKind = c.value(QStringLiteral("sourceKind")).toString();

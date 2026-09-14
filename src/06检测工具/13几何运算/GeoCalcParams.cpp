@@ -51,7 +51,7 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
 }
 bool GeoCalcParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "GeoCalc")) return false;
     m_strNodeA = c.value(QStringLiteral("nodeA")).toString();
     m_strKindA = c.value(QStringLiteral("kindA")).toString();
     m_strNodeB = c.value(QStringLiteral("nodeB")).toString();

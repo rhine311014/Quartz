@@ -40,7 +40,7 @@ const QVector<abi::ParamSpec>& GrayParams::specs() {
 }
 bool GrayParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "Gray")) return false;
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_roi.strShape = c.value(QStringLiteral("shape")).toString();
     const QVariantMap r1 = c.value(QStringLiteral("roiRect1")).toMap();

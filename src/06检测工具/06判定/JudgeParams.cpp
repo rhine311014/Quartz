@@ -1,4 +1,5 @@
 #include "JudgeParams.h"
+#include "ToolHelpers.h"   // 20260914 ZJH validateParams 的唯一出处
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& JudgeParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -29,7 +30,7 @@ const QVector<abi::ParamSpec>& JudgeParams::specs() {
 }
 bool JudgeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet checked = params;
-    if (!abi::ParamSet::validate(specs(), checked, pErr)) return false;
+    if (!validateParams(specs(), checked, pErr, "Judge")) return false;
     m_lstUseNodes.clear();
     for (const QString& s : checked.value(QStringLiteral("useNodes")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) m_lstUseNodes << s.trimmed();
     for (int i = 0; i < kRules; ++i) {

@@ -104,7 +104,7 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
 }
 bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
-    if (!abi::ParamSet::validate(specs(), c, pErr)) return false;
+    if (!validateParams(specs(), c, pErr, "ShapeMatch")) return false;
     // 20260907 ZJH 修复轮 1（终审 Important）：先解析进本地临时对象 p，全部区间校验通过才整体赋回 *this。
     // 起因：fromJson 没有返回值通道给调用方，如果像旧写法那样一边解析一边直接写 m_* 成员、校验又排在赋值
     // 之后才做，一旦某条区间检查失败就会中途 return false，*this 已经被前面的键改写、只差没改后面几个键——
