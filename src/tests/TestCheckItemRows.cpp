@@ -105,3 +105,15 @@ TEST_CASE("失败节点行：按节点过滤、空原因不出行") {
     const QVector<NodeError> vecWithEmpty{{QStringLiteral("找圆"), QString()}};
     CHECK(nodeErrorRows(vecWithEmpty, QString(), 1).isEmpty());
 }
+
+TEST_CASE("M8-T2：行记得自己对应输入里的第几项，过滤后仍指向原表下标；失败行是 -1") {
+    const auto rows = checkItemRows({item("找圆", "外径", 402.1, 385, 420, true), item("卡尺", "边距", 7.9, 8.0, 9.0, false),
+                                     item("找圆", "圆度", 0.98, 0.95, 1e9, true)}, QStringLiteral("找圆"));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].nItemIndex == 0);
+    CHECK(rows[1].nItemIndex == 2);   // 中间那条被过滤掉了，下标不是 1
+    CHECK(rows[1].strIndex == QStringLiteral("2"));   // 显示序号照旧连续
+    const auto errs = nodeErrorRows({NodeError{QStringLiteral("卡尺"), QStringLiteral("量不到边")}}, QString(), 3);
+    REQUIRE(errs.size() == 1);
+    CHECK(errs[0].nItemIndex == -1);
+}

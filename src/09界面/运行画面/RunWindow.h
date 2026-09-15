@@ -154,6 +154,9 @@ signals:
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
     void closing();
     void loginRequested();   // 20260915 ZJH M8-T1：顶栏「登录 / 注销」，组合根开登录框（它认识用户表）
+    // 20260915 ZJH M8-T2（U-17）：运行画面双击检查项改了上下限（已经走 Solution::setParam 写进方案、审计已记）。
+    // 组合根据此叫设置窗口与编辑器重读——它们若正开着同一个节点，判定页/属性面板显示的还是旧值
+    void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
 
 public slots:
     // 20260904 ZJH 接 DisplayThrottle::flushed（主线程，每工位 ≤ 10 次/秒）：更新窄栏、判定块、检查项表、图像、底栏计数
@@ -196,6 +199,9 @@ private slots:
     // 就停表收工；满 1 s 仍没等到新帧（工位停了/相机断了）则回退显示最近一帧并在底栏说明原因（有缓存/无缓存
     // 两句不同的话，见实现），不让用户对着不动的画面干等
     void onStepTimeout();
+    // 20260915 ZJH M8-T2（U-17）：检查项表双击了一行——过权限门、解析这一项的上下限键、弹小窗、写回、通知。
+    // 生产态也允许：这正是 U-17 的意义（工程师不必进调机改一个限值）；操作员会被 PermGuard 弹登录框
+    void onLimitEditRequested(const quartz::abi::CheckItem& item);
 
 private:
     // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）

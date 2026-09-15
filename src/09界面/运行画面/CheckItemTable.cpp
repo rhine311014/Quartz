@@ -46,6 +46,21 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 救不了这些手算的 QBrush——必须显式订阅 Theme::changed 主动 rebuild() 重上一遍色，否则切主题那一刻这张表
     // 会停在旧配色上，直到下一次 setItems/setNodeFilter 才会因为 rebuild 顺带刷新
     connect(&Theme::instance(), &Theme::changed, this, [this] { rebuild(); });
+    // 20260915 ZJH M8-T2（U-17）：双击一行 → 喊出那条检查项。NoSelection/NoFocus 不影响 cellDoubleClicked（它来自
+    // mouseDoubleClickEvent 的 index 命中，与选中态无关）。失败节点行 nItemIndex 是 -1，不发——没有检查项可改
+    connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
+        if (!m_bLimitEditable) return;
+        if (nRow < 0 || nRow >= m_vecRows.size()) return;
+        const int nItem = m_vecRows[nRow].nItemIndex;
+        if (nItem < 0 || nItem >= m_vecItems.size()) return;
+        emit limitEditRequested(m_vecItems[nItem]);
+    });
+}
+
+void CheckItemTable::setLimitEditable(bool bOn) {
+    if (m_bLimitEditable == bOn) return;
+    m_bLimitEditable = bOn;
+    rebuild();   // 「合格范围」列的 tooltip 随之出现/消失
 }
 
 void CheckItemTable::setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors) {
@@ -71,6 +86,7 @@ void CheckItemTable::rebuild() {
     // 20260914 ZJH M0-T2（U-07）：失败节点行接在检查项之后，序号从检查项行数 +1 continue，两段不重号。
     // 摆在后面而不是前面：检查项是操作员每一轮都要读的正常内容，失败是异常追加项，不该把正常内容顶下去
     vecRows += nodeErrorRows(m_vecNodeErrors, m_strNodeFilter, static_cast<int>(vecRows.size()) + 1);
+    m_vecRows = vecRows;   // 20260915 ZJH M8-T2：留一份，双击时按行号找回检查项
     const ThemeTokens& t = Theme::instance().tokens();
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
@@ -121,6 +137,8 @@ void CheckItemTable::rebuild() {
         setCell(i, 3, row.strRange, brushBg);
         setCell(i, 4, row.strVerdict, brushBg);
         m_pTable->item(i, 4)->setTextAlignment(Qt::AlignCenter);   // 20260907 ZJH 判定列居中：简报硬指标
+        // 20260915 ZJH M8-T2：可改时在「合格范围」格挂一句提示——这是运行画面里唯一一个双击有反应的格子，不提示没人知道
+        m_pTable->item(i, 3)->setToolTip((m_bLimitEditable && row.nItemIndex >= 0) ? QStringLiteral("双击改这一项的上下限（需工程师权限）") : QString());
     }
 }
 

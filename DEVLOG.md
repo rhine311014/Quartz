@@ -2,6 +2,14 @@
 
 ## [2026-09-15]
 
+### 20:15 - M8-T2 运行画面参数直改（U-17）：双击检查项改上下限，权限门 + 审计 + 热更新（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{LimitEditDialog.h,LimitEditDialog.cpp}`（新增）、`src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.h,RunWindow.cpp}`、`src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp}`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/{TestCheckItemRows.cpp,TestJudgeMath.cpp}`、`docs/images/{m8-t2-login-gate.png,m8-t2-limit-dialog.png,m8-t2-limit-applied.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T2。工程师在生产态看到某项老在边上跳 NG，不必进调机、开节点设置、翻判定页——在运行画面**双击那一行的「合格范围」格**就改。① `CheckItemRow` 加 `nItemIndex`（过滤后行号与原始下标会错开，行要记住自己来自第几项；失败节点行 -1）。② `CheckItemTable::setLimitEditable` + `limitEditRequested(CheckItem)` 信号：表只喊"想改这一项"，仍不认识 Solution；缺省关着，别的宿主复用本表不多出入口。③ `JudgeMath::limitEditError`：写反 / 不是数 / 没有键各一句话，相等允许（点公差），单边限只查那一边。④ `LimitEditDialog`：当前实测 + 现在的范围 + 下限/上限数字框（小数位跟参数规格，单边限只开一边，原来"不限"的一边按当前实测预填并明说），「写入」时不合法留在窗里改。⑤ `RunWindow::onLimitEditRequested`：`PermGuard::require(EditParams)`（操作员弹登录框）→ 节点名（`strNode`，没填从「节点.字段」取）→ 按算子 ParamSpec 只认 Judge 档解析两个键（与判定页同一条 `limitKeysFor`）→ 小窗 → **只写真改了的那一边**（第一轮真机没改数点写入记了两条 "385 -> 385"，没信息量）→ 底栏提示「下一件起生效」→ `refreshParams` + 新信号 `paramCommitted`，main.cpp 接到设置窗口与编辑器重读。审计不在窗口记：`Solution::setParam` 自己记「从 A 到 B」。⑥ `Audit::setUser("系统")` 挪到 main 第一行（无头/评估路径在 Logger 起来前就分岔）。
+  **真机踩坑**：第一版登录成功那一刻进程直接没了——槽收的是 `CheckItemTable::m_vecItems` 里那一项的**引用**，登录框 `exec()` 是嵌套事件循环，工位每 100 ms `setContent` 重赋向量，引用悬空。改为槽入口先拷贝一份，后面全用副本。另：审计文件里的「未登录 | 参数 工位1/浓淡.valueMax」条目来自 `quartz_tests.exe`（测试进程加载示例方案归一化参数、与产品共用 logs 目录），不是产品路径；无头单独跑无此条目。
+  **真机**：操作员双击 → 登录框"需要「修改参数」权限"（`m8-t2-login-gate.png`）→ admin 登入 → 小窗预填 385/420、小数位 3（`m8-t2-limit-dialog.png`）→ 上限 ▲ 到 421 写入 → 底栏「「直径」上下限已改为 385 ~ 421 px，下一件起生效」→ 6 s 后表里该行显示 `385 ~ 421 px`（`m8-t2-limit-applied.png`，热更新经装配器 → StationRunner 镜像队列到位）；`audit.log`：`admin | 参数 工位1/找圆.diameterMax | 420 -> 421`，改回时 `421 -> 420`，下限没改就没有下限那条。用例 +2（行下标、limitEditError）。全量 **855 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。检查用的改动已当场改回并杀进程不存盘，方案文件未动。
+- **关联功能**: M8 部署与可维护 T2（U-17 运行画面参数直改）
+
 ### 03:30 - 界面线收口：验收记录、并入本地 main 的 3 个提交、推送并快进 origin/main
 - **修改文件**: `docs/验收记录-界面线-0915.md`（新增）、`src/01视觉内核/StationRunner.h`（合并冲突消解）、`HANDOFF.md`
 - **修改类型**: 新增 / 合并

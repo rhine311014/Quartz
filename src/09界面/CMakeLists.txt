@@ -67,6 +67,8 @@ add_library(quartz_ui STATIC
     运行画面/VerdictBlock.cpp
     运行画面/CheckItemTable.h
     运行画面/CheckItemTable.cpp
+    运行画面/LimitEditDialog.h    # 20260915 ZJH M8-T2：运行画面双击检查项改上下限
+    运行画面/LimitEditDialog.cpp
     运行画面/TopBar.h
     运行画面/TopBar.cpp
     运行画面/StatusFooter.h

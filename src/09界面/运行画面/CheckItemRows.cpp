@@ -30,10 +30,12 @@ QString formatRange(double dMin, double dMax, const QString& strUnit) {
 QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, const QString& strNodeFilter) {
     QVector<CheckItemRow> rows;         // 20260906 ZJH 过滤+格式化后的结果行，序号在这里重新连续编号
     int nIndex = 1;                     // 20260906 ZJH 显示序号从 1 起，按「输出到 rows 里的顺序」编号，不是原始下标
-    for (const abi::CheckItem& ci : vecItems) {
+    for (int i = 0; i < vecItems.size(); ++i) {
+        const abi::CheckItem& ci = vecItems[i];   // 20260915 ZJH M8-T2：带下标遍历，行要记住自己来自第几项
         // 20260906 ZJH 节点过滤：strNodeFilter 空串 = 不过滤（全部保留）；非空则只保留 strNode 精确匹配的项
         if (!strNodeFilter.isEmpty() && ci.strNode != strNodeFilter) continue;
         CheckItemRow row;
+        row.nItemIndex = i;   // 20260915 ZJH M8-T2：原始下标，与显示序号无关
         row.strIndex = QString::number(nIndex++);   // 20260906 ZJH 先用当前值赋序号，再自增，保证从 "1" 开始连续
         row.strName = ci.strName;                    // 20260906 ZJH 名称原样透传，不做加工
         const bool bMissing = std::isnan(ci.dValue);  // 20260906 ZJH 量不到/拟合失败等场景算子把 dValue 写成 NaN 表示缺值

@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include "JudgeMath.h"
+#include <cmath>
 
 using namespace quartz;
 using namespace quartz::ui;
@@ -103,4 +104,18 @@ TEST_CASE("JudgeMath: 卡尺用裸 min/max——精确名没有时才回落") {
     const QVector<abi::ParamSpec> fieldMinMax = { spec("min", abi::ParamTier::Field), spec("max", abi::ParamTier::Field) };
     CHECK_FALSE(limitKeysFor(fieldMinMax, QStringLiteral("value")).found());
     CHECK_FALSE(limitKeysFor(caliper, QString()).found());   // 空字段名
+}
+
+TEST_CASE("JudgeMath: limitEditError——写反、不是数、没有键各自一句话；合法返回空") {
+    LimitKeys both;
+    both.strMinKey = QStringLiteral("diameterMin");
+    both.strMaxKey = QStringLiteral("diameterMax");
+    CHECK(limitEditError(both, 385.0, 420.0).isEmpty());
+    CHECK(limitEditError(both, 420.0, 420.0).isEmpty());   // 相等允许（点公差）
+    CHECK(limitEditError(both, 421.0, 420.0).contains(QStringLiteral("大于上限")));
+    CHECK(limitEditError(both, std::nan(""), 420.0).contains(QStringLiteral("下限不是一个数")));
+    LimitKeys onlyMax;
+    onlyMax.strMaxKey = QStringLiteral("roundnessMax");
+    CHECK(limitEditError(onlyMax, 999.0, 1.0).isEmpty());   // 单边限：下限那一栏不参与
+    CHECK_FALSE(limitEditError(LimitKeys{}, 0.0, 1.0).isEmpty());
 }

@@ -4,6 +4,8 @@
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "ImageViewPort.h"
+#include "JudgeMath.h"        // 20260915 ZJH M8-T2：limitKeysFor / fieldOfSource——上下限存在哪两个键
+#include "LimitEditDialog.h"  // 20260915 ZJH M8-T2：运行画面直改上下限的小窗
 #include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
 #include "Logger.h"
 #include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
@@ -79,6 +81,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260914 ZJH 判定块不再钉死 160 高：它现在按格子分到多少就是多少（12×8 的格子里缺省占 3 列 2 行）。
     // 原来那句 setFixedHeight(160) 是"右栏竖直堆叠"那个布局下的硬指标，在网格里会让它无视自己那几行的高度
     m_pChecks = new CheckItemTable(this);
+    // 20260915 ZJH M8-T2（U-17）：运行画面里双击检查项可改上下限。表只喊"想改这一项"，权限与写回在 onLimitEditRequested
+    m_pChecks->setLimitEditable(true);
+    connect(m_pChecks, &CheckItemTable::limitEditRequested, this, &RunWindow::onLimitEditRequested);
     m_pStats = new StatsPanel(this);
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
     m_pProps->setReadOnly(true);   // 20260907 ZJH 运行画面只看不改：ROI 编辑与训练链已随本任务删除，改配方迁 U1-b 编辑器
@@ -766,6 +771,68 @@ void RunWindow::refreshParams() {
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，
     // 重读一份其实没变的值代价可以忽略，比对"是不是同一个节点"反而多一处可能漏判的分支
     m_pProps->refresh();
+}
+
+void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
+    // 20260915 ZJH 先拷贝再做任何事：itemRef 指向 CheckItemTable::m_vecItems 里的一项，而下面的登录框与改限小窗都是
+    // exec() 的嵌套事件循环——工位在跑，onFlushed 每 100 ms 就会 setContent 重赋那个向量，引用当场悬空。
+    // 真机复现过：登录成功那一刻进程直接没了（读已释放的 QString）。拷贝一份，后面全用副本
+    const abi::CheckItem item = itemRef;
+    // 20260915 ZJH M8-T2：第一道是权限——操作员双击会弹登录框，登上工程师/管理员当场放行，取消就什么都不发生
+    if (!PermGuard::instance().require(Capability::EditParams)) return;
+    const QString strStation = currentStation();
+    // 20260915 ZJH 节点名优先用打包时填的 strNode；没填（老算子/回放）就从「节点.字段」里取点号前那段
+    QString strNode = item.strNode;
+    if (strNode.isEmpty()) strNode = item.strSource.section(QLatin1Char('.'), 0, -2);
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    const auto* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    if (!pNode) {
+        m_pFooter->showHint(QStringLiteral("找不到节点「%1」，这一项改不了").arg(strNode), 4000);
+        return;
+    }
+    // 20260915 ZJH 上下限存在哪两个键：按算子的 ParamSpec 只认 Judge 档（与判定页同一条解析，见 JudgeMath.h）
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
+    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(item.strSource));
+    if (!keys.found()) {
+        m_pFooter->showHint(QStringLiteral("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(item.strName), 5000);
+        return;
+    }
+    LimitEditDialog::Setup setup;
+    setup.strItem = item.strName;
+    setup.strUnit = item.strUnit;
+    setup.keys = keys;
+    setup.dMin = item.dMin;
+    setup.dMax = item.dMax;
+    setup.dValue = item.dValue;
+    for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
+        if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
+    }
+    LimitEditDialog dlg(setup, this);
+    if (dlg.exec() != QDialog::Accepted) return;   // 合法性已在对话框的 accept 里查过
+    // 20260915 ZJH 写回：先下限后上限，第一个失败就停（只写一半会造出 min>max 这种比不改更糟的状态，与判定页同款）。
+    // 审计不在这里记——Solution::setParam 自己记「从 A 到 B」，两处都记会出双条
+    // 20260915 ZJH 真机第一轮：没改数就点「写入」，审计记了两条 "385 -> 385" / "420 -> 420"——没有信息量还占行。
+    // 只写真改了的那一边；两边都没改就只提示不写（也不发 paramCommitted，别的窗口没东西要刷）
+    const bool bMinChanged = !keys.strMinKey.isEmpty() && dlg.minValue() != item.dMin;
+    const bool bMaxChanged = !keys.strMaxKey.isEmpty() && dlg.maxValue() != item.dMax;
+    if (!bMinChanged && !bMaxChanged) {
+        m_pFooter->showHint(QStringLiteral("「%1」的上下限没有改动").arg(item.strName), 3000);
+        return;
+    }
+    QString strErr;
+    QStringList lstFixes;
+    if (bMinChanged && !m_solution.setParam(strStation, strNode, keys.strMinKey, dlg.minValue(), m_registry, &strErr, &lstFixes)) {
+        m_pFooter->showHint(QStringLiteral("下限没写进去：%1").arg(strErr), 5000);
+        return;
+    }
+    if (bMaxChanged && !m_solution.setParam(strStation, strNode, keys.strMaxKey, dlg.maxValue(), m_registry, &strErr, &lstFixes)) {
+        m_pFooter->showHint(QStringLiteral("上限没写进去：%1").arg(strErr), 5000);
+        return;
+    }
+    m_pFooter->showHint(QStringLiteral("「%1」上下限已改为 %2，下一件起生效").arg(item.strName,
+                        formatRange(keys.strMinKey.isEmpty() ? -1e9 : dlg.minValue(), keys.strMaxKey.isEmpty() ? 1e9 : dlg.maxValue(), item.strUnit)), 4000);
+    refreshParams();   // 本窗口的只读参数页签
+    emit paramCommitted(strStation, strNode, bMaxChanged ? keys.strMaxKey : keys.strMinKey);
 }
 
 QString RunWindow::currentStation() const {

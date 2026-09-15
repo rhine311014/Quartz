@@ -11,6 +11,9 @@ enum class CheckRowState { Ok, Ng, Missing };
 struct CheckItemRow {
     QString strIndex, strName, strValue, strRange, strVerdict;
     CheckRowState state = CheckRowState::Ok;
+    // 20260915 ZJH M8-T2（U-17）：这一行对应 checkItemRows 输入表里的第几项（按过滤前的原始下标）。表格双击某行
+    // 要找回那条检查项去改上下限——按行号回查不行，节点过滤会让行号与原始下标错开。失败节点行是 -1：没有检查项可改
+    int nItemIndex = -1;
 };
 
 // nodeFilter 空 = 全部；序号从 1 起；值 NaN → strValue "—" 且 Missing；±1e9 视为不限：范围显示「≥min」「≤max」「—」

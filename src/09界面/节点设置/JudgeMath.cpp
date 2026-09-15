@@ -56,4 +56,17 @@ LimitKeys limitKeysFor(const QVector<abi::ParamSpec>& vecSpecs, const QString& s
     return keys;
 }
 
+QString limitEditError(const LimitKeys& keys, double dMin, double dMax) {
+    const bool bMin = !keys.strMinKey.isEmpty();   // 这一项有下限参数
+    const bool bMax = !keys.strMaxKey.isEmpty();   // 这一项有上限参数
+    if (!bMin && !bMax) return QStringLiteral("这一项没有可改的上下限参数");
+    if (bMin && !std::isfinite(dMin)) return QStringLiteral("下限不是一个数");
+    if (bMax && !std::isfinite(dMax)) return QStringLiteral("上限不是一个数");
+    // 20260915 ZJH 相等允许（点公差），只拦「下限大于上限」
+    if (bMin && bMax && dMin > dMax) {
+        return QStringLiteral("下限 %1 大于上限 %2——写反了每一件都会判 NG").arg(QString::number(dMin, 'g', 6), QString::number(dMax, 'g', 6));
+    }
+    return QString();   // 合法
+}
+
 }

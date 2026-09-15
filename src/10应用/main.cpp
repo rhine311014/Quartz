@@ -176,6 +176,10 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
 }
 
 int main(int argc, char* argv[]) {
+    // 20260915 ZJH M8-T1：启动期方案加载/装配会经 Solution::setParam 归一化参数，那些审计条目的"谁"是系统而不是"未登录"；
+    // 窗口起来后 PermGuard::logout() 会把它换成「操作员」。放在 main 第一行：无头/评估路径在 Logger 起来之前就分岔，
+    // 原先放在 Logger::start 之后，无头跑的归一化条目全记成了「未登录」（09-15 真机审计文件里查到）
+    quartz::foundation::Audit::setUser(QStringLiteral("系统"));
     // 20260903 ZJH 只为「造 QCoreApplication 还是 QApplication」这一个决定而扫 argv：这一步必须发生在
     // application 对象存在之前，所以还用不上 QCoreApplication::arguments()。真正的解析在下面用 arguments() 做（终审 M9），
     // 那份才认 Qt 的原生宽字符命令行，中文路径的 --root 不会被本机 ANSI 代码页毁掉
@@ -240,9 +244,6 @@ int main(int argc, char* argv[]) {
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
     Logger::instance().start(logCfg, &strErr);
-    // 20260915 ZJH M8-T1：启动期方案加载/装配会经 Solution::setParam 归一化参数，那些审计条目的"谁"是系统而不是"未登录"；
-    // 窗口起来后 PermGuard::logout() 会把它换成「操作员」
-    quartz::foundation::Audit::setUser(QStringLiteral("系统"));
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));
@@ -484,6 +485,12 @@ int main(int argc, char* argv[]) {
     // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
     QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &setup,
                      [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+    // 20260915 ZJH M8-T2（U-17）：运行画面双击检查项改了上下限（走 Solution::setParam，审计已在内核记「从 A 到 B」）→
+    // 设置窗口与编辑器若开着同一个节点，判定页/属性面板重读方案。与上面 ③④ 同款，方向相反；仍是两条各接各的
+    QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &setup,
+                     [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+    QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &editor,
+                     [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
     // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
     // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面

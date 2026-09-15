@@ -39,4 +39,9 @@ LimitKeys limitKeysFor(const QVector<abi::ParamSpec>& vecSpecs, const QString& s
 // 20260914 ZJH 「找圆.diameter」→ "diameter"。没有点号时原样返回（strSource 理论上总有点号，但界面不赌上游）
 QString fieldOfSource(const QString& strSource);
 
+// 20260915 ZJH M8-T2（U-17）：运行画面直改上下限前的合法性检查。返回空串 = 可以写；否则是给用户看的原因。
+// 只查两条：不是数（NaN / inf）不能写；两边都有限值时下限不能大于上限——写反之后每一件都判 NG，现场会以为
+// 相机坏了。单边限（keys 只有一边）只查那一边，另一栏填什么都不看；两边都没有键说明这一项根本没有可改的参数
+QString limitEditError(const LimitKeys& keys, double dMin, double dMax);
+
 }
