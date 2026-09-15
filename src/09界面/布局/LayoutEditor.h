@@ -8,6 +8,7 @@
 // 交互：拖块体 = 移动；拖右下角那个小三角 = 改大小。落点吸到格子（ScreenLayout::snapToCell）。
 // 被拒的拖拽**弹回原位**并在底部说明原因——比"尽量摆一个差不多的位置"可预测得多。
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面
+#include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：添加控件（PanelCatalog）
 #include "ScreenLayout.h"
 
 #include <QDialog>
@@ -17,6 +18,7 @@
 class QComboBox;   // 20260915 ZJH M8-T3：正在编辑哪一套画面
 class QLabel;
 class QListWidget;
+class QPushButton;
 
 namespace quartz::ui {
 
@@ -67,6 +69,8 @@ public:
     // 工程师打开编辑器多半是想改自己看的那屏）。顶部下拉可随时切到另一套，切换时当前画布先存回去
     LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pParent = nullptr);
     LayoutSet result() const;
+    // 20260915 ZJH M8-T3 第三刀：「添加控件」用的目录（工位、见过的结果键）。组合根在打开编辑器前喂；不喂也能用，下拉手填
+    void setCatalog(const PanelCatalog& catalog) { m_catalog = catalog; }
 
 private:
     void rebuildPanelList();
@@ -76,6 +80,8 @@ private:
     LayoutSet     m_set;
     Screen        m_screen = Screen::Operator;
     QComboBox*    m_pScreen = nullptr;
+    PanelCatalog  m_catalog;
+    QPushButton*  m_pBtnRemove = nullptr;   // 20260915 ZJH 只对控件实例可用
 
     LayoutCanvas* m_pCanvas = nullptr;
     QListWidget*  m_pList = nullptr;    // 显隐勾选

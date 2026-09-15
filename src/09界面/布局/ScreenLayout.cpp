@@ -7,7 +7,8 @@ namespace quartz::ui {
 
 bool PanelPlacement::operator==(const PanelPlacement& o) const {
     return strId == o.strId && nCol == o.nCol && nRow == o.nRow
-        && nColSpan == o.nColSpan && nRowSpan == o.nRowSpan && bVisible == o.bVisible;
+        && nColSpan == o.nColSpan && nRowSpan == o.nRowSpan && bVisible == o.bVisible
+        && strKind == o.strKind && config == o.config;   // 20260915 ZJH M8-T3 第三刀
 }
 
 bool PanelPlacement::overlaps(const PanelPlacement& o) const {
@@ -32,6 +33,45 @@ QString panelTitle(const QString& strId) {
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
+}
+
+QString kindOf(const QString& strId) {
+    const int nHash = static_cast<int>(strId.indexOf(QLatin1Char('#')));
+    return nHash < 0 ? strId : strId.left(nHash);
+}
+
+bool isInstanceId(const QString& strId) {
+    return strId.contains(QLatin1Char('#'));
+}
+
+QString kindTitle(const QString& strKind) {
+    if (strKind == QLatin1String(PanelId::kNumeric))   return QStringLiteral("数值");
+    if (strKind == QLatin1String(PanelId::kIndicator)) return QStringLiteral("指示灯");
+    if (strKind == QLatin1String(PanelId::kButton))    return QStringLiteral("按钮");
+    if (strKind == QLatin1String(PanelId::kView))      return QStringLiteral("单工位画面");
+    return panelTitle(strKind);
+}
+
+QString panelTitleOf(const PanelPlacement& p) {
+    if (!isInstanceId(p.strId)) return panelTitle(p.strId);
+    // 20260915 ZJH 实例：种类 · 绑定。有标题用标题；否则数值/指示灯给「工位/键」、按钮给动作键、画面给工位
+    const QString strKind = p.strKind.isEmpty() ? kindOf(p.strId) : p.strKind;
+    const QString strLabel = p.config.value(QStringLiteral("label")).toString();
+    QString strBind = strLabel;
+    if (strBind.isEmpty()) {
+        const QString strStation = p.config.value(QStringLiteral("station")).toString();
+        const QString strSource = p.config.value(QStringLiteral("source")).toString();
+        const QString strAction = p.config.value(QStringLiteral("action")).toString();
+        if (!strAction.isEmpty()) strBind = strAction;
+        else if (!strSource.isEmpty()) strBind = strStation + QLatin1Char('/') + strSource;
+        else strBind = strStation;
+    }
+    return strBind.isEmpty() ? kindTitle(strKind) : QStringLiteral("%1 · %2").arg(kindTitle(strKind), strBind);
+}
+
+QStringList instanceKinds() {
+    return {QLatin1String(PanelId::kNumeric), QLatin1String(PanelId::kIndicator),
+            QLatin1String(PanelId::kButton), QLatin1String(PanelId::kView)};
 }
 
 QStringList allPanelIds() {
@@ -103,7 +143,7 @@ bool ScreenLayout::canPlace(const QString& strId, int nCol, int nRow, int nColSp
         if (p.strId == strId) continue;   // ④ 与自己不算（拖动中的那块要先从占用图里摘掉）
         if (!p.bVisible) continue;        // 隐藏的不上屏，不占地方
         if (probe.overlaps(p)) {
-            if (pWhyNot) *pWhyNot = QStringLiteral("与「%1」重叠了").arg(panelTitle(p.strId));
+            if (pWhyNot) *pWhyNot = QStringLiteral("与「%1」重叠了").arg(panelTitleOf(p));
             return false;
         }
     }
@@ -154,6 +194,8 @@ QJsonObject ScreenLayout::toJson() const {
         o.insert(QStringLiteral("colSpan"), p.nColSpan);
         o.insert(QStringLiteral("rowSpan"), p.nRowSpan);
         o.insert(QStringLiteral("visible"), p.bVisible);
+        if (!p.strKind.isEmpty()) o.insert(QStringLiteral("kind"), p.strKind);   // 20260915 ZJH M8-T3 第三刀
+        if (!p.config.isEmpty()) o.insert(QStringLiteral("config"), QJsonObject::fromVariantMap(p.config));
         arr.append(o);
     }
     QJsonObject root;
@@ -191,6 +233,10 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
         p.nRowSpan = o.value(QStringLiteral("rowSpan")).toInt(1);
         p.bVisible = o.value(QStringLiteral("visible")).toBool(true);
         if (p.strId.isEmpty()) continue;   // 没有 id 的条目无从对应任何部件，跳过
+        // 20260915 ZJH M8-T3 第三刀：实例带种类与绑定；老文件没写 kind 的按 id 推
+        p.strKind = o.value(QStringLiteral("kind")).toString();
+        if (p.strKind.isEmpty() && isInstanceId(p.strId)) p.strKind = kindOf(p.strId);
+        p.config = o.value(QStringLiteral("config")).toObject().toVariantMap();
         layout.m_vecPanels.push_back(p);
     }
     // 20260915 ZJH M3-T5 实测暴露：布局文件是用户保存那一刻的面板清单，本版之后新增的面板（报警/日志）不在里面，
@@ -246,15 +292,64 @@ bool ScreenLayout::showAnywhere(const QString& strId, QString* pWhyNot, bool* pM
     return false;
 }
 
+QString ScreenLayout::addPanel(const QString& strKind, const QVariantMap& config, int nColSpan, int nRowSpan, QString* pWhyNot) {
+    if (!instanceKinds().contains(strKind)) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这种控件").arg(strKind);
+        return QString();
+    }
+    // 20260915 ZJH 序号取现有同种类实例的最大值 + 1，删掉中间一个也不复用它的号——布局文件里的 id 一旦出现过就不再指别的东西
+    int nMax = 0;
+    for (const PanelPlacement& p : m_vecPanels) {
+        if (kindOf(p.strId) != strKind || !isInstanceId(p.strId)) continue;
+        nMax = qMax(nMax, p.strId.mid(static_cast<int>(strKind.size()) + 1).toInt());
+    }
+    PanelPlacement p;
+    p.strId = QStringLiteral("%1#%2").arg(strKind).arg(nMax + 1);
+    p.strKind = strKind;
+    p.config = config;
+    p.nColSpan = qMax(1, nColSpan);
+    p.nRowSpan = qMax(1, nRowSpan);
+    p.bVisible = false;
+    m_vecPanels.push_back(p);
+    QString strWhy;
+    if (!showAnywhere(p.strId, &strWhy)) {
+        m_vecPanels.removeLast();   // 放不下就当没加过
+        if (pWhyNot) *pWhyNot = strWhy;
+        return QString();
+    }
+    return p.strId;
+}
+
+bool ScreenLayout::removePanel(const QString& strId, QString* pWhyNot) {
+    if (!isInstanceId(strId)) {
+        if (pWhyNot) *pWhyNot = QStringLiteral("「%1」是内建面板，只能隐藏不能删").arg(panelTitle(strId));
+        return false;
+    }
+    for (int i = 0; i < m_vecPanels.size(); ++i) {
+        if (m_vecPanels[i].strId != strId) continue;
+        m_vecPanels.removeAt(i);
+        return true;
+    }
+    if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+    return false;
+}
+
+bool ScreenLayout::setConfig(const QString& strId, const QVariantMap& config) {
+    PanelPlacement* pPanel = find(strId);
+    if (!pPanel || !isInstanceId(strId)) return false;
+    pPanel->config = config;
+    return true;
+}
+
 bool ScreenLayout::validate(QString* pErr) const {
     for (int i = 0; i < m_vecPanels.size(); ++i) {
         const PanelPlacement& p = m_vecPanels[i];
         if (p.nColSpan < 1 || p.nRowSpan < 1) {
-            if (pErr) *pErr = QStringLiteral("「%1」尺寸为零").arg(panelTitle(p.strId));
+            if (pErr) *pErr = QStringLiteral("「%1」尺寸为零").arg(panelTitleOf(p));
             return false;
         }
         if (p.nCol < 0 || p.nRow < 0 || p.nCol + p.nColSpan > kLayoutCols || p.nRow + p.nRowSpan > kLayoutRows) {
-            if (pErr) *pErr = QStringLiteral("「%1」超出屏幕范围").arg(panelTitle(p.strId));
+            if (pErr) *pErr = QStringLiteral("「%1」超出屏幕范围").arg(panelTitleOf(p));
             return false;
         }
         if (!p.bVisible) continue;   // 隐藏的不上屏，不参与重叠

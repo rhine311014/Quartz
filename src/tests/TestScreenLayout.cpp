@@ -253,3 +253,50 @@ TEST_CASE("ScreenLayout: showAnywhere——原位空着就原位；被占就找�
     CHECK_FALSE(full.showAnywhere(QStringLiteral("nope"), &strWhy));
 }
 
+TEST_CASE("ScreenLayout: 控件实例——加一个分配 种类#序号 并摆到空地；存取往返带种类与绑定；内建面板不能删；显示名带绑定") {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    QString strWhy;
+    REQUIRE(layout.place(QLatin1String(PanelId::kRail), 0, 0, 1, 8, &strWhy));   // 腾出列 1
+    QVariantMap cfg;
+    cfg.insert(QStringLiteral("station"), QStringLiteral("工位1"));
+    cfg.insert(QStringLiteral("source"), QStringLiteral("找圆.diameter"));
+    const QString strId1 = layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 3, 2, &strWhy);
+    REQUIRE(strId1 == QStringLiteral("numeric#1"));
+    const QString strId2 = layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 3, 2, &strWhy);
+    REQUIRE(strId2 == QStringLiteral("numeric#2"));
+    CHECK(layout.validate(&strWhy));
+    const PanelPlacement* p1 = layout.find(strId1);
+    REQUIRE(p1);
+    CHECK(p1->bVisible);
+    CHECK(p1->strKind == "numeric");
+    CHECK(panelTitleOf(*p1) == QStringLiteral("数值 · 工位1/找圆.diameter"));
+    CHECK(kindOf(strId1) == "numeric");
+    CHECK(isInstanceId(strId1));
+    CHECK_FALSE(isInstanceId(QLatin1String(PanelId::kImage)));
+    CHECK(layout.addPanel(QStringLiteral("gadget"), cfg, 1, 1, &strWhy).isEmpty());   // 没有这种控件
+    // 往返
+    QString strErr;
+    const ScreenLayout back = ScreenLayout::fromJson(layout.toJson(), &strErr);
+    CHECK(strErr.isEmpty());
+    const PanelPlacement* pBack = back.find(strId2);
+    REQUIRE(pBack);
+    CHECK(pBack->strKind == "numeric");
+    CHECK(pBack->config.value(QStringLiteral("source")).toString() == "找圆.diameter");
+    CHECK(*pBack == *layout.find(strId2));
+    // 删：内建拒绝、实例可以；删掉 #1 再加一个是 #3（号不复用）
+    CHECK_FALSE(layout.removePanel(QLatin1String(PanelId::kImage), &strWhy));
+    CHECK(strWhy.contains("内建"));
+    CHECK(layout.removePanel(strId1, &strWhy));
+    CHECK(layout.find(strId1) == nullptr);
+    CHECK(layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 1, 1, &strWhy) == QStringLiteral("numeric#3"));
+    // 按钮的显示名用动作键；改绑定
+    QVariantMap cfgBtn;
+    cfgBtn.insert(QStringLiteral("action"), QStringLiteral("toggleRun"));
+    const QString strBtn = layout.addPanel(QLatin1String(PanelId::kButton), cfgBtn, 1, 1, &strWhy);
+    REQUIRE(!strBtn.isEmpty());
+    CHECK(panelTitleOf(*layout.find(strBtn)) == QStringLiteral("按钮 · toggleRun"));
+    cfgBtn.insert(QStringLiteral("label"), QStringLiteral("开机"));
+    CHECK(layout.setConfig(strBtn, cfgBtn));
+    CHECK(panelTitleOf(*layout.find(strBtn)) == QStringLiteral("按钮 · 开机"));
+    CHECK_FALSE(layout.setConfig(QLatin1String(PanelId::kImage), cfgBtn));
+}

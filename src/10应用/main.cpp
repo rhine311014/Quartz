@@ -35,6 +35,7 @@
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
 #include "LayoutEditor.h"
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
+#include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：PanelCatalog
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
@@ -717,9 +718,17 @@ int main(int argc, char* argv[]) {
     loadLayoutSet();
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [loadLayoutSet] { loadLayoutSet(); });
-    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&window, &recipeMgr] {
+    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&] {   // 20260915 ZJH 第三刀起还要读 solution 的工位表
         // 20260915 ZJH 一打开先编辑当前登录角色看的那一套——工程师打开编辑器多半是想改自己这屏
         quartz::ui::LayoutEditor dlg(window.layoutSet(), quartz::ui::screenForRole(quartz::ui::PermGuard::instance().role()), &window);
+        // 20260915 ZJH M8-T3 第三刀：「添加控件」的目录——本机跑的工位 + 各工位见过的结果键（运行画面缓存里的）
+        quartz::ui::PanelCatalog catalog;
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            if (st.strExecutor != QStringLiteral("local")) continue;
+            catalog.stations << st.strName;
+            catalog.sources.insert(st.strName, window.knownSources(st.strName));
+        }
+        dlg.setCatalog(catalog);
         if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
         const quartz::ui::LayoutSet set = dlg.result();
         window.setLayoutSet(set);

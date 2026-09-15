@@ -2,6 +2,14 @@
 
 ## [2026-09-15]
 
+### 22:25 - M8-T3 第三刀（U-01 控件库）：数值 / 指示灯 / 按钮 / 单工位画面控件，可多实例、绑结果键、编辑器里加删（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{BoundLookup.h,BoundLookup.cpp,BoundWidgets.h,BoundWidgets.cpp}`（新增）、`src/09界面/布局/{PanelConfigDialog.h,PanelConfigDialog.cpp}`（新增）、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutEditor.h,LayoutEditor.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestBoundLookup.cpp（新增）,TestScreenLayout.cpp}`、`docs/images/{m8-t3-widgets-screen.png,m8-t3-widgets-editor.png,m8-t3-add-widget-dialog.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: M8-T3 收官。① `PanelPlacement` 加 `strKind` + `config`（QVariantMap）；内建面板种类为空，控件实例 id 形如 `numeric#3`；`ScreenLayout::addPanel`（分配 种类#序号、按尺寸找空地摆，号不复用）/ `removePanel`（只许删实例，内建只能隐藏）/ `setConfig`；JSON 多 `kind`/`config` 两键，老文件照读；`panelTitleOf` 给实例「数值 · 工位1/找圆.diameter」。② 四种控件：`NumericPanel`（一项当前值放大、超差变红、缺项破折号）、`IndicatorPanel`（整个工位或某项的 OK/NG 大灯，超时按 Ng）、`ButtonPanel`（动作：启停 / 下一帧 / 确认全部报警——都是顶栏本来就有的事，放大给戴手套的操作员）、单工位画面（就是一个 StationTile 绑死一个工位，双图画面的第二块）。纯逻辑 `BoundLookup`：按来源键找、显示名兜底、NaN 破折号、动作键往返。③ 编辑器：「添加控件…」小窗（种类 / 工位 / 结果键 / 动作 / 标题；工位与结果键来自组合根喂的目录 `PanelCatalog`——方案里的工位 + 运行画面缓存里见过的检查项来源，都可手填）+「删除控件」（只对实例可用）；画布与列表显示实例的绑定名。④ RunWindow：实例按需建（`boundWidget`）、`feedTile` 顶部按记录工位分发（`feedBound`，不看冻结，同弹窗）、换布局 / 换角色整批 `deleteLater`；按钮动作落到 `onToggleRun` / `onNextFrame` / `AlarmCenter::ackAll`；`knownSources` 给目录。
+  **真机**（按总体计划验收条「双图 + 三数值 + 一按钮」写了一份 default.layout.json）：主画面 = 工位画面 + 单工位画面 + 绿灯「工位1 总判定」+ 直径 / 宽度 / 匹配分数三个大数随件更新 + 「启停」按钮 + 判定块 + 检查项（`m8-t3-widgets-screen.png`）；点「启停」→ 顶栏变「已停止」；编辑器列表与画布出现「单工位画面 · 工位1」「数值 · 直径」…（`m8-t3-widgets-editor.png`）；「添加控件…」下拉里有工位1 与它见过的结果键 `形状匹配.score`（`m8-t3-add-widget-dialog.png`）。检查用的布局文件已删。数值控件一开始底色不画（QWidget 子类的 styleSheet 要 `WA_StyledBackground`），已补。
+  **验证**：`TestBoundLookup` 3 条、`TestScreenLayout` +1（加删实例 / 往返带绑定 / 内建不许删 / 显示名）。全量 **869 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。注：`TestBoundLookup` 第一版在全局作用域裸写 `abi::`，编译失败但旧的 quartz_tests.exe 还在，看到的 865 passed 是旧二进制——以后用例数没涨就要疑心。
+- **关联功能**: M8 部署与可维护 T3（U-01 HMI 定制）第三刀，M8-T3 三刀齐
+
 ### 21:55 - M8-T3 第二刀（U-15）：工位 >9 分页 + 工位独立弹窗；顺手修掉真机复现的报警洪水把主线程吃死（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{StationPager.h,StationPager.cpp,StationPopOut.h,StationPopOut.cpp}`（新增）、`src/09界面/运行画面/{StationGrid.h,StationGrid.cpp,StationTile.h,StationTile.cpp,RunWindow.h,RunWindow.cpp,AlarmPanel.h,AlarmPanel.cpp}`、`src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestStationPager.cpp（新增）,TestAlarmCenter.cpp}`、`scripts/stackdump.py`（新增）、`docs/images/{m8-t3-paging-page1.png,m8-t3-popout.png,m8-t3-paging-flipback.png}`（新增）
 - **修改类型**: 新增 / 修改

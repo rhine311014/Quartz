@@ -1,4 +1,5 @@
 #include "LayoutEditor.h"
+#include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀
 
 #include "Theme.h"
 
@@ -86,7 +87,7 @@ void LayoutCanvas::paintEvent(QPaintEvent*) {
         painter.drawRoundedRect(r, t.nRadiusPx, t.nRadiusPx);
 
         painter.setPen(bDragging ? t.colorOnAccent : t.colorText);
-        painter.drawText(r, Qt::AlignCenter, panelTitle(p.strId));
+        painter.drawText(r, Qt::AlignCenter, panelTitleOf(p));   // 20260915 ZJH M8-T3 第三刀：实例显示「种类 · 绑定」
 
         // 20260914 ZJH 右下角的改大小把手，画成一个小三角。不画的话用户无从知道这块能改大小——
         // "拖边缘能改大小"是个得先被告知才会去试的约定
@@ -211,6 +212,37 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
         rebuildPanelList();
         m_pHint->setText(QStringLiteral("已恢复出厂布局"));
     });
+    // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加 / 删除控件实例。删除只对实例开放——内建面板只能隐藏
+    auto* pBtnAdd = new QPushButton(QStringLiteral("添加控件…"), this);
+    m_pBtnRemove = new QPushButton(QStringLiteral("删除控件"), this);
+    m_pBtnRemove->setEnabled(false);
+    connect(pBtnAdd, &QPushButton::clicked, this, [this] {
+        PanelConfigDialog dlg(m_catalog, this);
+        if (dlg.exec() != QDialog::Accepted) return;
+        ScreenLayout layout = m_pCanvas->layout();
+        QString strWhy;
+        const QString strId = layout.addPanel(dlg.kind(), dlg.config(), 3, 2, &strWhy);
+        if (strId.isEmpty()) { m_pHint->setText(QStringLiteral("加不进去：%1").arg(strWhy)); return; }
+        m_pCanvas->setLayout(layout);
+        rebuildPanelList();
+        m_pHint->setText(QStringLiteral("已添加「%1」，拖它调整位置与大小").arg(panelTitleOf(*layout.find(strId))));
+    });
+    connect(m_pBtnRemove, &QPushButton::clicked, this, [this] {
+        QListWidgetItem* pItem = m_pList->currentItem();
+        if (!pItem) return;
+        ScreenLayout layout = m_pCanvas->layout();
+        QString strWhy;
+        const QString strId = pItem->data(Qt::UserRole).toString();
+        if (!layout.removePanel(strId, &strWhy)) { m_pHint->setText(strWhy); return; }
+        m_pCanvas->setLayout(layout);
+        rebuildPanelList();
+        m_pHint->setText(QStringLiteral("已删除控件"));
+    });
+    connect(m_pList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* pCur, QListWidgetItem*) {
+        m_pBtnRemove->setEnabled(pCur && isInstanceId(pCur->data(Qt::UserRole).toString()));
+    });
+    pSide->addWidget(pBtnAdd);
+    pSide->addWidget(m_pBtnRemove);
     pSide->addWidget(pBtnReset);
     pTop->addLayout(pSide);
     pRoot->addLayout(pTop, 1);
@@ -267,7 +299,7 @@ void LayoutEditor::rebuildPanelList() {
     const QSignalBlocker block(m_pList);
     m_pList->clear();
     for (const PanelPlacement& p : m_pCanvas->layout().panels()) {
-        auto* pItem = new QListWidgetItem(panelTitle(p.strId), m_pList);
+        auto* pItem = new QListWidgetItem(panelTitleOf(p), m_pList);   // 20260915 ZJH M8-T3 第三刀
         pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
         pItem->setCheckState(p.bVisible ? Qt::Checked : Qt::Unchecked);
         pItem->setData(Qt::UserRole, p.strId);

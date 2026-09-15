@@ -2,6 +2,7 @@
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
 #include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
+#include "BoundWidgets.h"   // 20260915 ZJH M8-T3 第三刀（U-01）：数值 / 指示灯 / 按钮控件
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
@@ -273,6 +274,15 @@ private:
     void onGridPageChanged(int nPage, int nPageCount);
     // 20260915 ZJH M8-T3 第二刀（U-15）：把一个工位弹成独立窗口（多显示器：拖到另一块屏上盯它）。已弹出的只是拉到前面
     void popOutStation(const QString& strStation);
+    // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：布局里的控件实例按需建（种类 + 绑定）、随记录喂、换布局时整批丢；
+    // 按钮的动作在这里落地（启停 / 下一帧 / 确认报警）。knownSources 给编辑器的「添加控件」下拉：这个工位见过的结果键
+    QWidget* boundWidget(const PanelPlacement& p);
+    void     feedBound(const QString& strStation, const RecordView& v);
+    void     dropBoundWidgets();
+    void     onBoundAction(const QString& strActionKey);
+public:
+    QStringList knownSources(const QString& strStation) const;
+private:
     // 20260907 ZJH U1-a Task 4：旧版 updateRunButton()/runStateText()/updateStatusBar()/showStickyHint()/
     // layoutOverlayWidgets() 五个私有方法整体删除——按钮字样、运行态展示、计数/提示分别下放给 TopBar::setRunning()
     // 与 StatusFooter::setCounters()/showHint() 自己维护，窗口不再拼一整条状态栏字符串，也没有浮层需要摆位
@@ -312,6 +322,9 @@ private:
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     QHash<QString, StationPopOut*> m_mapPopOuts;   // 20260915 ZJH M8-T3 第二刀：已弹出的工位窗口（关了自己从表里摘掉）
+    QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件）
+    QHash<QString, QString>        m_mapBoundStation;   // 20260915 ZJH 单工位画面控件绑的工位（StationTile 自己不带）
+    AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;

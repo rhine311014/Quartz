@@ -13,6 +13,7 @@
 // 设计文档：docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md
 #include <QJsonObject>
 #include <QString>
+#include <QVariantMap>   // 20260915 ZJH M8-T3 第三刀：控件绑定
 #include <QVector>
 
 namespace quartz::ui {
@@ -32,6 +33,10 @@ struct PanelPlacement {
     int  nColSpan = 1;    // 占几列
     int  nRowSpan = 1;    // 占几行
     bool bVisible = true; // 20260914 ZJH 隐藏而不是删除：现场关掉「统计」之后还要找得回来，删了就找不回来了
+    // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：种类与绑定。内建面板 strKind 为空（种类就是 id 本身）；可多实例的控件
+    // （数值 / 指示灯 / 按钮 / 单工位画面）id 形如 "numeric#3"、strKind="numeric"，config 是它绑到哪（工位 / 结果键 / 动作 / 标题）
+    QString     strKind;
+    QVariantMap config;
 
     bool operator==(const PanelPlacement& o) const;
     // 20260914 ZJH 两块面板占的格子有没有重叠。矩形相交的标准判法，单独成函数是因为 canPlace 与
@@ -52,7 +57,20 @@ constexpr const char* kRail    = "rail";     // 工位/节点栏
 constexpr const char* kAlarm   = "alarm";    // 20260915 ZJH M3-T5：报警面板（缺省不上屏）
 constexpr const char* kLog     = "log";      // 20260915 ZJH M3-T5：日志面板（缺省不上屏）
 constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 NG 墙（缺省不上屏）
+// 20260915 ZJH M8-T3 第三刀：可多实例的控件种类（id = 种类#序号）
+constexpr const char* kNumeric   = "numeric";    // 数值：一个检查项的当前值放大显示
+constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项的 OK-NG 大灯
+constexpr const char* kButton    = "button";     // 按钮：启停 / 下一帧 / 确认报警
+constexpr const char* kView      = "view";       // 单工位画面：只盯一个工位的格子（双图画面的第二块）
 }
+
+// 20260915 ZJH M8-T3 第三刀：id → 种类（"numeric#3" → "numeric"；内建 id 原样）；是不是控件实例（带 #）；种类中文名；
+// 一块面板的显示名（内建：面板名；实例：种类 · 绑定，如「数值 · 工位1/找圆.diameter」）；可添加的种类表
+QString     kindOf(const QString& strId);
+bool        isInstanceId(const QString& strId);
+QString     kindTitle(const QString& strKind);
+QString     panelTitleOf(const PanelPlacement& p);
+QStringList instanceKinds();
 
 // 20260914 ZJH 面板的中文名（编辑器里显示）。认不出的 id 返回它自己——布局文件可能来自更新版本，
 // 里面有本版还不认识的面板；显示原始 id 也比显示空白强，至少用户知道"这里有个我不认识的东西"
@@ -85,6 +103,11 @@ public:
     bool place(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr);
 
     void setVisible(const QString& strId, bool bVisible);
+    // 20260915 ZJH M8-T3 第三刀：加一个控件实例——分配 "种类#序号"，按给的尺寸找空地摆上（showAnywhere 同款：放不下就缩，
+    // 整屏没空地才失败）。返回新 id（失败空串，pWhyNot 说明）。removePanel 只许删实例，内建面板只能隐藏
+    QString addPanel(const QString& strKind, const QVariantMap& config, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr);
+    bool    removePanel(const QString& strId, QString* pWhyNot = nullptr);
+    bool    setConfig(const QString& strId, const QVariantMap& config);
     // 20260915 ZJH 真机实测修正：勾回一块隐藏面板时它原来的格子可能已被别人占了，原先的做法是拒绝并让用户"先拖到空处"——
     // 可它还没上屏根本拖不了，于是这块面板永远勾不出来（SPC 图就这样丢了）。改成**找空位摆**：先试它自己原来的位置，
     // 不行就按行优先扫整张网格找一块同尺寸的空地，还不行就逐级缩小尺寸（最小 1×1）。找到就置可见并挪过去，返回真；

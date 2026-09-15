@@ -92,6 +92,11 @@ add_library(quartz_ui STATIC
     运行画面/StationPager.cpp
     运行画面/StationPopOut.h
     运行画面/StationPopOut.cpp
+    # 20260915 ZJH M8-T3 第三刀：数值 / 指示灯 / 按钮控件（含 Q_OBJECT）与它们的纯逻辑（见 TestBoundLookup.cpp）
+    运行画面/BoundLookup.h
+    运行画面/BoundLookup.cpp
+    运行画面/BoundWidgets.h
+    运行画面/BoundWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
@@ -232,6 +237,9 @@ add_library(quartz_ui STATIC
     # 20260915 ZJH M8-T3（U-01）：两套画面（操作员/工程师）+ 随方案存（<方案>.layout.json）。纯逻辑，见 TestLayoutSet.cpp
     布局/LayoutSet.h
     布局/LayoutSet.cpp
+    # 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加控件小窗（含 Q_OBJECT）
+    布局/PanelConfigDialog.h
+    布局/PanelConfigDialog.cpp
 
     # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
     # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，

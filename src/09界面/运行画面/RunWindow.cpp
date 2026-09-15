@@ -4,6 +4,7 @@
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "ImageViewPort.h"
+#include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
 #include "JudgeMath.h"        // 20260915 ZJH M8-T2：limitKeysFor / fieldOfSource——上下限存在哪两个键
 #include "LimitEditDialog.h"  // 20260915 ZJH M8-T2：运行画面直改上下限的小窗
 #include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
@@ -438,6 +439,7 @@ void RunWindow::setUserText(const QString& strName, const QString& strRole, bool
 
 void RunWindow::setAlarmCenter(AlarmCenter* pCenter) {
     m_pAlarmPanel->setCenter(pCenter);
+    m_pAlarmCenter = pCenter;   // 20260915 ZJH M8-T3 第三刀：按钮控件「确认全部报警」
     if (!pCenter) return;
     connect(pCenter, &AlarmCenter::raised, this, [this](const AlarmRecord& rec) {
         m_pFooter->showHint(QStringLiteral("报警：%1 — %2").arg(rec.strSource, rec.strText), 5000);
@@ -465,6 +467,7 @@ void RunWindow::applyPanels() {
         m_pPanelGrid->removeWidget(w);
         w->hide();
     }
+    for (QWidget* w : m_mapBound) { m_pPanelGrid->removeWidget(w); w->hide(); }   // 20260915 ZJH M8-T3 第三刀：控件实例也先摘下
 
     if (AppMode::instance().mode() == AppMode::Mode::Setup) {
         // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
@@ -489,7 +492,7 @@ void RunWindow::applyPanels() {
     // ---- 生产态：按用户那份布局摆 ----
     for (const PanelPlacement& p : m_screenLayout.panels()) {
         if (!p.bVisible) continue;   // 没勾的不上屏（它仍在布局表里，随时勾得回来）
-        QWidget* w = panelWidget(p.strId);
+        QWidget* w = isInstanceId(p.strId) ? boundWidget(p) : panelWidget(p.strId);
         if (!w) continue;            // 本版不认识的面板：跳过，不因为一条陌生记录就把整屏摆坏
         m_pPanelGrid->addWidget(w, p.nRow, p.nCol, p.nRowSpan, p.nColSpan);
         w->show();
@@ -528,6 +531,7 @@ void RunWindow::setScreenLayout(const ScreenLayout& layout) {
 
 void RunWindow::setLayoutSet(const LayoutSet& set) {
     m_layoutSet = set;
+    dropBoundWidgets();   // 20260915 ZJH M8-T3 第三刀：布局换了，控件实例的绑定可能变了，整批重建
     applyRoleLayout();
 }
 
@@ -535,7 +539,86 @@ void RunWindow::applyRoleLayout() {
     // 20260915 ZJH M8-T3：操作员看操作员屏，工程师/管理员看工程师屏。登录/注销那一刻换屏——工程师登入是为了看更多
     // （统计 / SPC / 参数 / 日志），注销后回到操作员那张只有判定与画面的干净屏
     m_screenLayout = m_layoutSet.layoutFor(screenForRole(PermGuard::instance().role()));
+    dropBoundWidgets();   // 20260915 ZJH 两套画面各有各的控件实例
     applyPanels();
+}
+
+QWidget* RunWindow::boundWidget(const PanelPlacement& p) {
+    if (QWidget* w = m_mapBound.value(p.strId, nullptr)) return w;
+    const QString strKind = p.strKind.isEmpty() ? kindOf(p.strId) : p.strKind;
+    QWidget* w = nullptr;
+    if (strKind == QLatin1String(PanelId::kNumeric)) {
+        auto* pPanel = new NumericPanel(this);
+        pPanel->configure(p.config);
+        w = pPanel;
+    } else if (strKind == QLatin1String(PanelId::kIndicator)) {
+        auto* pPanel = new IndicatorPanel(this);
+        pPanel->configure(p.config);
+        w = pPanel;
+    } else if (strKind == QLatin1String(PanelId::kButton)) {
+        auto* pPanel = new ButtonPanel(this);
+        pPanel->configure(p.config);
+        connect(pPanel, &ButtonPanel::actionRequested, this, &RunWindow::onBoundAction);
+        w = pPanel;
+    } else if (strKind == QLatin1String(PanelId::kView)) {
+        // 20260915 ZJH 单工位画面 = 一个 StationTile（与网格里那一格同款），绑死一个工位；喂法同独立弹窗
+        const QString strStation = p.config.value(QStringLiteral("station")).toString();
+        auto* pTile = new StationTile(strStation, this);
+        QString strTrigger;
+        if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
+        pTile->setHeader(strTrigger);
+        m_mapBoundStation.insert(p.strId, strStation);
+        w = pTile;
+    }
+    if (!w) return nullptr;   // 本版不认识的种类：跳过
+    w->hide();
+    m_mapBound.insert(p.strId, w);
+    // 20260915 ZJH 建出来先把缓存里最近一条喂上，不等下一件
+    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
+    return w;
+}
+
+void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
+    for (auto it = m_mapBound.constBegin(); it != m_mapBound.constEnd(); ++it) {
+        if (auto* pNum = qobject_cast<NumericPanel*>(it.value())) { pNum->feed(v); continue; }
+        if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) { pInd->feed(v); continue; }
+        if (auto* pTile = qobject_cast<StationTile*>(it.value())) {
+            if (m_mapBoundStation.value(it.key()) != strStation) continue;
+            pTile->view()->showRecord(v);
+            pTile->setVerdict(tileVerdict(v));
+            pTile->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
+        }
+    }
+}
+
+void RunWindow::dropBoundWidgets() {
+    for (QWidget* w : m_mapBound) {
+        m_pPanelGrid->removeWidget(w);
+        w->hide();
+        w->deleteLater();   // 单工位画面里有 HALCON 窗口：藏起来后排到事件循环下一轮再销毁，不在布局回调里当场拆
+    }
+    m_mapBound.clear();
+    m_mapBoundStation.clear();
+}
+
+void RunWindow::onBoundAction(const QString& strActionKey) {
+    BoundAction action;
+    if (!actionFromKey(strActionKey, &action)) return;
+    switch (action) {
+    case BoundAction::ToggleRun: onToggleRun(); break;
+    case BoundAction::NextFrame: onNextFrame(); break;
+    case BoundAction::AckAlarms:
+        if (m_pAlarmCenter) m_pFooter->showHint(QStringLiteral("已确认 %1 条报警").arg(m_pAlarmCenter->ackAll()), 3000);
+        break;
+    }
+}
+
+QStringList RunWindow::knownSources(const QString& strStation) const {
+    QStringList lst;
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it == m_mapLatest.constEnd() || !it->pDisplay) return lst;
+    for (const abi::CheckItem& ci : it->pDisplay->items) if (!ci.strSource.isEmpty() && !lst.contains(ci.strSource)) lst << ci.strSource;
+    return lst;
 }
 
 void RunWindow::setPreviewControl(PreviewFn fn, PreviewBridge* pBridge) {
@@ -1389,6 +1472,7 @@ void RunWindow::onStepTimeout() {
 }
 
 void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze) {
+    feedBound(strStation, v);   // 20260915 ZJH M8-T3 第三刀：数值 / 指示灯 / 单工位画面控件（不看冻结，同弹窗）
     // 20260915 ZJH M8-T3 第二刀：独立弹窗先喂一份，且不看冻结——弹窗是给另一块屏盯实况用的，单帧态冻的是主画面那一格
     if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {
         pPop->tile()->view()->showRecord(v);
