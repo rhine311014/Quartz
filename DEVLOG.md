@@ -2,6 +2,14 @@
 
 ## [2026-09-16]
 
+### 01:20 - M8-T5 界面部分（O-15 / U-05 / U-10）：诊断包一键导出 + 日志查看器 + 工具向导搭骨架 + 首次运行三步引导（界面/HMI 线）
+- **修改文件**: `src/07适配层/{DiagBundle.h,DiagBundle.cpp,AppSettings.h,AppSettings.cpp}`、`src/09界面/工具目录/{ToolWizard.h,ToolWizard.cpp（新增）,ToolPicker.h,ToolPicker.cpp}`、`src/09界面/系统页/{FirstRunGuide.h,FirstRunGuide.cpp,LogViewerDialog.h,LogViewerDialog.cpp（新增）,SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/编辑器/EditorWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestDiagBundle.cpp（新增）,TestToolWizard.cpp（新增）,TestAppSettings.cpp}`、`docs/images/m8-t5-*.png`（新增 5 张）
+- **修改类型**: 新增 / 修改
+- **修改内容**: M8-T5 里归界面线的四项（许可 O-14 与 SDK 脚手架不在本线）。① **诊断包**（`DiagBundle` 纯逻辑）：挑最近 N 份 *.log + audit.log、崩溃目录全部文件、当前方案与旁边的 .layout.json / 同目录 *.calib.json、config/users.json（只有盐与哈希）；缺哪样不算错；落到 `diag/diag-<时间戳>/`（文件名前缀目录名，两份同名不互相盖；env.txt = 关于框六行 + 系统 / 内核 / CPU / 主机名；files.txt 原路径清单，拷不动的记进去不中断）；组合根再用 PowerShell Compress-Archive 打 zip，打不成交目录。系统设置里「导出诊断包…」就地显示路径 + 「打开文件夹」。② **日志查看器**：系统设置「查看日志…」→ 装着 LogPanel 的对话框（Logger 环形快照）。③ **工具向导**（`ToolWizard` 纯逻辑）：目的 → 骨架链静态表（有无 / 在哪里 / 多大 / 缺陷 / 读码 / 读字 / 颜色；逻辑与输出没有链），按注册表过滤没装的算子、剩不到两个不算骨架；`ToolPicker` 加「按这个目的生成骨架」（搜索中或该目的无表时灰）；`EditorWindow` 把链横向摆开、相邻两两 `ConnectCommand` 连线进撤销栈、`rebuildScene` 画线，提示写明链。④ **首次运行引导**（`FirstRunGuide`）：三页卡片（选图像来源 / 选目的加工具 / 试跑看结果），「下次启动不再显示」缺省勾上，记 `AppSettings::firstRunDone`；主窗口 show 之后 400 ms 弹。
+  **真机**：首次启动弹三步引导（`m8-t5-first-run-guide.png`），翻页到完成后不再弹；系统设置「导出诊断包…」→ 「已导出：…/diag/diag-20260916-0102.zip」（`m8-t5-diag-export.png`），zip 里有 crash.dmp + lastwords（正是 09-15 M8-T2 那次崩的）、users.json、env.txt、files.txt、audit.log、quartz.log、default.json；「查看日志…」开出带级别 / 关键字过滤的日志框（`m8-t5-log-viewer.png`）；编辑器「添加工具…」选「多大」→「按这个目的生成骨架」→ 画布多出「图像源 2 → 形状匹配 2 → 位置修正 → 卡尺 2 → 判定 2」五个节点四条线（`m8-t5-tool-wizard.png`），提示行写明链。检查用的 diag 目录已删，编辑器草稿未存。
+  **验证**：`TestDiagBundle` 3 条、`TestToolWizard` 3 条、`TestAppSettings` +1。用例踩坑：三份 .log 里 audit.log 若最新，N=1 取到的就是它——用例改成 quartz.log 最新；顺手把日志排序改成自己按修改时间排、不赌 QDir::Time 的方向。全量 **878 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T5 的界面部分（O-15 诊断 / U-05 向导 / U-10 引导）
+
 ### 00:35 - M8-T4 版本上屏（U-08）：顶栏版本 chip + 关于框（构建哈希 / 配置时间 / Qt / HALCON / 许可 / 根目录）（界面/HMI 线）
 - **修改文件**: `src/00工程底座/BuildInfo.h.in`（新增）、`CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/运行画面/{AboutInfo.h,AboutInfo.cpp}`（新增）、`src/09界面/系统页/{AboutDialog.h,AboutDialog.cpp}`（新增）、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAboutInfo.cpp（新增）}`、`docs/images/{m8-t4-version-chip.png,m8-t4-about-dialog.png}`（新增）
 - **修改类型**: 新增 / 修改

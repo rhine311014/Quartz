@@ -27,3 +27,13 @@ TEST_CASE("AppSettings: autoStart 缺省真、写入后可读回") {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("QuartzTest"), QStringLiteral("AppSettingsCase")).setValue(QStringLiteral("run/autoStart"), QStringLiteral("0"));
     CHECK_FALSE(AppSettings::autoStart());
 }
+
+TEST_CASE("AppSettings: firstRunDone 缺省假、写入后可读回") {
+    REQUIRE(s_tmpSettingsDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_tmpSettingsDir.path());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    AppSettings::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("AppSettingsFirstRun"));
+    CHECK_FALSE(AppSettings::firstRunDone());
+    AppSettings::setFirstRunDone(true);
+    CHECK(AppSettings::firstRunDone());
+}

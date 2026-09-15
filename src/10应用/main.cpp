@@ -35,6 +35,10 @@
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
 #include "LayoutEditor.h"
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
+#include "DiagBundle.h"   // 20260916 ZJH M8-T5：诊断包
+#include "LogViewerDialog.h"   // 20260916 ZJH M8-T5：日志查看器
+#include "FirstRunGuide.h"   // 20260916 ZJH M8-T5：首次运行引导
+#include "AboutInfo.h"   // 20260916 ZJH M8-T5：诊断包里的关于信息
 #include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：PanelCatalog
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
@@ -52,6 +56,9 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
+#include <QProcess>   // 20260916 ZJH M8-T5
+#include <QDateTime>   // 20260916 ZJH M8-T5
+#include <QDir>   // 20260916 ZJH M8-T5
 #include <QMessageBox>
 #include <QTextStream>
 #include <cstdio>
@@ -551,6 +558,9 @@ int main(int argc, char* argv[]) {
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
         [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
+    // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
+    // 它构造完再填；填之前导出用启动时的方案路径
+    quartz::vision::RecipeManager* pRecipeMgrForDiag = nullptr;
     QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
         // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
@@ -558,6 +568,29 @@ int main(int argc, char* argv[]) {
             if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
             quartz::ui::UserManagerDialog um(userStore, strUsersPath, &dlg);
             um.exec();
+        });
+        // 20260916 ZJH M8-T5（O-15）：日志查看器（Logger 的环形快照）与诊断包一键导出（logs 旁的 diag/ 目录，再用 PowerShell 打 zip；
+        // 打不成 zip 就交目录——目录本身已是完整的诊断包）
+        dlg.setLogViewerFn([&dlg] {
+            quartz::ui::LogViewerDialog lv(&dlg);
+            lv.setSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
+            lv.exec();
+        });
+        dlg.setDiagExportFn([&](QString* pErr) -> QString {
+            quartz::ui::DiagSources src;
+            src.strLogsDir = quartz::foundation::Paths::logs();
+            src.strCrashDir = quartz::foundation::CrashGuard::crashDir();
+            src.strRecipePath = pRecipeMgrForDiag ? pRecipeMgrForDiag->currentPath() : strSolutionPath;
+            src.strConfigDir = quartz::foundation::Paths::config();
+            const QString strOut = quartz::foundation::Paths::root() + QStringLiteral("/diag/") + quartz::ui::diagDirName(QDateTime::currentDateTime());
+            const QString strEnv = quartz::ui::diagEnvText(quartz::ui::aboutText(quartz::ui::collectAboutInfo()));
+            if (!quartz::ui::writeDiagBundle(strOut, quartz::ui::collectDiagFiles(src), strEnv, pErr)) return QString();
+            const QString strZip = strOut + QStringLiteral(".zip");
+            const int nRc = QProcess::execute(QStringLiteral("powershell"),
+                {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                 QStringLiteral("Compress-Archive -Path '%1\\*' -DestinationPath '%2' -Force")
+                     .arg(QDir::toNativeSeparators(strOut), QDir::toNativeSeparators(strZip))});
+            return (nRc == 0 && QFile::exists(strZip)) ? strZip : strOut;
         });
         dlg.exec();
     });
@@ -613,6 +646,7 @@ int main(int argc, char* argv[]) {
     // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
     recipeMgr.setAssembler(
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
@@ -754,6 +788,10 @@ int main(int argc, char* argv[]) {
                          [&linkAsm] { return linkAsm.partStats().nMissed; });
 
     window.show();
+    // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
+    if (quartz::ui::FirstRunGuide::shouldShow()) {
+        QTimer::singleShot(400, &window, [&window] { quartz::ui::FirstRunGuide guide(&window); guide.exec(); });
+    }
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写：StationRunner 只读自己那份
     // 热更新后的快照，不会跟主线程一起碰同一个 Solution 对象，所以在 stopAll() 之前存是安全的。

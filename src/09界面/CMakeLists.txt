@@ -8,6 +8,9 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     # 20260915 ZJH M3-T5：报警台账 + 两条按记录流算的规则（连续 NG / 良率），QObject，见 TestAlarmCenter.cpp
     ${QZ_ADAPTER_DIR}/AlarmCenter.cpp
+    # 20260916 ZJH M8-T5（O-15）：诊断包的纯逻辑（挑文件 / 环境文本 / 落盘），见 TestDiagBundle.cpp
+    ${QZ_ADAPTER_DIR}/DiagBundle.h
+    ${QZ_ADAPTER_DIR}/DiagBundle.cpp
     # 20260915 ZJH M3-T4：HImage → QImage 缩略图（适配层唯一的一次拷贝）与历史台账（绝不持帧），见 TestThumbnail.cpp / TestHistoryStore.cpp
     ${QZ_ADAPTER_DIR}/Thumbnail.cpp
     ${QZ_ADAPTER_DIR}/HistoryStore.cpp
@@ -177,6 +180,11 @@ add_library(quartz_ui STATIC
     # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
     系统页/AboutDialog.h
     系统页/AboutDialog.cpp
+    # 20260916 ZJH M8-T5：首次运行三步引导（U-10）与日志查看器（O-15），都含 Q_OBJECT
+    系统页/FirstRunGuide.h
+    系统页/FirstRunGuide.cpp
+    系统页/LogViewerDialog.h
+    系统页/LogViewerDialog.cpp
     运行画面/AboutInfo.h
     运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。
@@ -261,6 +269,9 @@ add_library(quartz_ui STATIC
     # 全在 ToolCatalog 那层（有用例），本类只摆卡片、报用户选了谁
     工具目录/ToolPicker.h
     工具目录/ToolPicker.cpp
+    # 20260916 ZJH M8-T5（U-05）：目的 → 骨架链的静态表与过滤（纯函数，见 TestToolWizard.cpp）
+    工具目录/ToolWizard.h
+    工具目录/ToolWizard.cpp
 
     # 20260914 ZJH M1-T5（学基恩士 K5「判定页」）：纯逻辑层（±公差 → 上下限；检查项 → 上下限参数键）
     # 与页面本身。键名不能从 strSource 统一推导（找圆 diameterMin/Max、卡尺裸 min/max、圆度单边），

@@ -1,6 +1,8 @@
 #include "EditorWindow.h"
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
+#include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
+#include "FlowCommands.h"  // 20260916 ZJH M8-T5：骨架的连线走 ConnectCommand 进撤销栈
 
 #include "EditorToolBar.h"
 #include "FlowCanvas.h"
@@ -137,11 +139,33 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
     connect(m_pToolBar, &EditorToolBar::addToolClicked, this, [this] {
         QString strType;
-        if (!ToolPicker::pick(this, &strType)) return;
+        ToolPurpose purpose = ToolPurpose::Presence;
+        const ToolPicker::PickResult res = ToolPicker::pickOrWizard(this, &strType, &purpose);
+        if (res == ToolPicker::PickResult::Cancel) return;
         const QPointF ptCenter = m_pCanvas->mapToScene(m_pCanvas->viewport()->rect().center());
-        // 20260914 ZJH M1-T7：走画布的 addNodeAt（建模型节点 + 图元 + 选中 + 进撤销栈），与拖放同一条路
-        const QString strName = m_pCanvas->addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptCenter);
-        m_pToolBar->setHint(QStringLiteral("已添加「%1」，把它连进流程再试跑").arg(strName), false);
+        if (res == ToolPicker::PickResult::Tool) {
+            // 20260914 ZJH M1-T7：走画布的 addNodeAt（建模型节点 + 图元 + 选中 + 进撤销栈），与拖放同一条路
+            const QString strName = m_pCanvas->addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptCenter);
+            m_pToolBar->setHint(QStringLiteral("已添加「%1」，把它连进流程再试跑").arg(strName), false);
+            return;
+        }
+        // 20260916 ZJH M8-T5（U-05 向导）：按目的一键搭骨架。节点从可视区中心横向排开（间距 = 卡片宽 150 + 60），
+        // 相邻两两连线——连线经 ConnectCommand 进撤销栈（与手拖连线同一条路），最后 rebuildScene 把线画出来。
+        // 整条链要按几次 Ctrl+Z 才撤干净是已知取舍：合成一个宏命令要动撤销栈的 begin/endMacro，这里先不做
+        const QStringList lstTypes = wizardChainAvailable(purpose, m_registry.typeNames());
+        if (lstTypes.isEmpty()) {
+            m_pToolBar->setHint(QStringLiteral("这台机器装的算子不够搭「%1」的骨架").arg(ToolCatalog::purposeName(purpose)), true);
+            return;
+        }
+        QStringList lstNames;
+        for (int i = 0; i < lstTypes.size(); ++i) {
+            const QPointF pt(ptCenter.x() + (i - lstTypes.size() / 2.0) * 210.0, ptCenter.y());
+            lstNames << m_pCanvas->addNodeAt(lstTypes[i], ToolCatalog::info(lstTypes[i]).strDisplay, pt);
+        }
+        for (int i = 1; i < lstNames.size(); ++i) m_model.pushCommand(new ConnectCommand(m_model, lstNames[i - 1], lstNames[i]));
+        m_pCanvas->rebuildScene();
+        m_pToolBar->setHint(QStringLiteral("已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」")
+                                .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
     });
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）

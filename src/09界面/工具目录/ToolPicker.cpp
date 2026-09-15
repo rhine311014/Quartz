@@ -1,6 +1,7 @@
 #include "ToolPicker.h"
 
 #include "ToolCatalog.h"
+#include "ToolWizard.h"   // 20260916 ZJH M8-T5：目的 → 骨架
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -51,6 +52,11 @@ ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
     pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("添加"));
     pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     pButtons->button(QDialogButtonBox::Ok)->setEnabled(false);   // 没选卡片不能按
+    // 20260916 ZJH M8-T5（U-05）：向导按钮——按左栏当前目的一键搭骨架。搜索中不给（搜索结果不属于哪个目的）；
+    // 逻辑 / 输出两个目的没有骨架表，按钮灰
+    m_pBtnWizard = pButtons->addButton(QStringLiteral("按这个目的生成骨架"), QDialogButtonBox::ActionRole);
+    m_pBtnWizard->setToolTip(QStringLiteral("一键搭出这个目的的节点链（图像源 → … → 判定），再逐个调参"));
+    connect(m_pBtnWizard, &QPushButton::clicked, this, [this] { m_bWizard = true; accept(); });
     connect(pButtons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     pRoot->addWidget(pButtons);
@@ -76,6 +82,7 @@ ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
 void ToolPicker::rebuildTools() {
     m_pTools->clear();
     const QString strQ = m_pSearch->text().trimmed();
+    if (m_pBtnWizard) m_pBtnWizard->setEnabled(strQ.isEmpty() && !wizardChain(currentPurpose()).isEmpty());   // 20260916 ZJH M8-T5
     QVector<ToolInfo> vec;
     if (!strQ.isEmpty()) {
         vec = ToolCatalog::search(strQ);   // 搜索优先：有内容就不看左栏（理由见构造函数）
@@ -97,6 +104,23 @@ void ToolPicker::rebuildTools() {
         auto* pItem = new QListWidgetItem(QStringLiteral("没有叫「%1」的工具。试试换个说法，或在左边按目的翻").arg(strQ), m_pTools);
         pItem->setFlags(Qt::NoItemFlags);   // 不可选：它不是一张卡片
     }
+}
+
+ToolPurpose ToolPicker::currentPurpose() const {
+    QListWidgetItem* pCur = m_pPurposes->currentItem();
+    return pCur ? static_cast<ToolPurpose>(pCur->data(kRolePurpose).toInt()) : ToolPurpose::Presence;
+}
+
+ToolPicker::PickResult ToolPicker::pickOrWizard(QWidget* pParent, QString* pType, ToolPurpose* pPurpose) {
+    ToolPicker dlg(pParent);
+    if (dlg.exec() != QDialog::Accepted) return PickResult::Cancel;
+    if (dlg.wizardChosen()) {
+        if (pPurpose) *pPurpose = dlg.currentPurpose();
+        return PickResult::Wizard;
+    }
+    if (dlg.selectedType().isEmpty()) return PickResult::Cancel;
+    if (pType) *pType = dlg.selectedType();
+    return PickResult::Tool;
 }
 
 bool ToolPicker::pick(QWidget* pParent, QString* pType) {

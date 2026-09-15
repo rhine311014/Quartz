@@ -10,12 +10,15 @@
 // 为什么不直接在工具箱树上做：树按**类别**分（定位/测量/读码），那是工程师的分法；新人拿着"我要量个直径"
 // 这个问题去翻"测量"还是"定位"，两个都像。按目的分是基恩士那类产品让新人不看手册能上手的关键一步，
 // 而它与按类别的树并存——工程师照旧拖树，新人点这个对话框
+#include "ToolCatalog.h"   // 20260916 ZJH M8-T5：ToolPurpose
+
 #include <QDialog>
 #include <QString>
 
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
+class QPushButton;
 
 namespace quartz::ui {
 
@@ -28,6 +31,12 @@ public:
     static bool pick(QWidget* pParent, QString* pType);
 
     QString selectedType() const { return m_strSelected; }
+    // 20260916 ZJH M8-T5（U-05 向导）：按钮「按这个目的生成骨架」。三种结局：取消 / 选了一个工具 / 要一条骨架（带目的）。
+    // 把骨架变成节点与连线是 EditorWindow 的事（它认识画布、模型与注册表）
+    enum class PickResult { Cancel, Tool, Wizard };
+    static PickResult pickOrWizard(QWidget* pParent, QString* pType, ToolPurpose* pPurpose);
+    ToolPurpose currentPurpose() const;
+    bool        wizardChosen() const { return m_bWizard; }
 
 private:
     void rebuildTools();   // 按当前目的（或当前搜索词）重灌右栏卡片
@@ -36,6 +45,8 @@ private:
     QListWidget* m_pPurposes = nullptr;   // 左栏：九个目的
     QListWidget* m_pTools = nullptr;      // 右栏：卡片
     QString      m_strSelected;
+    QPushButton* m_pBtnWizard = nullptr;   // 20260916 ZJH M8-T5：当前目的有骨架表且没在搜索时才可用
+    bool         m_bWizard = false;
 };
 
 }

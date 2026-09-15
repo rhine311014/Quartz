@@ -34,6 +34,9 @@ public:
     // 与方案无关；调机态第 ② 步打开时直接把上次的图集列出来，不必每次重新找
     static QString imageSetDir();
     static void setImageSetDir(const QString& strDir);
+    // 20260916 ZJH M8-T5（U-10）：首次运行的三步引导看过了没（app/firstRunDone，缺省假）。存全局：引导是给这台机器上第一个打开它的人看的
+    static bool firstRunDone();
+    static void setFirstRunDone(bool bDone);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

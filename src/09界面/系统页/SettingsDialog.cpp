@@ -2,7 +2,11 @@
 #include "AppSettings.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：改设置记审计
 #include <QCheckBox>
+#include <QDesktopServices>   // 20260916 ZJH M8-T5：打开诊断包所在文件夹
 #include <QDialogButtonBox>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QUrl>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -25,6 +29,43 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     m_pBtnUsers->hide();
     connect(m_pBtnUsers, &QPushButton::clicked, this, [this] { if (m_fnUsers) m_fnUsers(); });
     pLayout->addWidget(m_pBtnUsers);
+    // 20260916 ZJH M8-T5（O-15）：日志查看器 + 诊断包一键导出。导出结果就地显示路径，再给一颗「打开文件夹」——
+    // 现场把那个 zip 发给我们就够了，不用他翻目录
+    auto* pRowDiag = new QHBoxLayout;
+    m_pBtnLogs = new QPushButton(QStringLiteral("查看日志…"), this);
+    m_pBtnLogs->hide();
+    connect(m_pBtnLogs, &QPushButton::clicked, this, [this] { if (m_fnLogs) m_fnLogs(); });
+    m_pBtnDiag = new QPushButton(QStringLiteral("导出诊断包…"), this);
+    m_pBtnDiag->setToolTip(QStringLiteral("把最近的日志、审计、崩溃转储、当前方案与环境信息打成一包（logs 旁的 diag 目录），报障时发给我们"));
+    m_pBtnDiag->hide();
+    connect(m_pBtnDiag, &QPushButton::clicked, this, [this] {
+        if (!m_fnDiag) return;
+        QString strErr;
+        m_strDiagPath = m_fnDiag(&strErr);
+        if (m_strDiagPath.isEmpty()) {
+            m_pDiagResult->setText(QStringLiteral("导出失败：%1").arg(strErr));
+            m_pBtnOpenDiag->hide();
+            return;
+        }
+        m_pDiagResult->setText(QStringLiteral("已导出：%1").arg(m_strDiagPath));
+        m_pBtnOpenDiag->show();
+    });
+    m_pBtnOpenDiag = new QPushButton(QStringLiteral("打开文件夹"), this);
+    m_pBtnOpenDiag->hide();
+    connect(m_pBtnOpenDiag, &QPushButton::clicked, this, [this] {
+        if (m_strDiagPath.isEmpty()) return;
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_strDiagPath).absolutePath()));
+    });
+    pRowDiag->addWidget(m_pBtnLogs);
+    pRowDiag->addWidget(m_pBtnDiag);
+    pRowDiag->addWidget(m_pBtnOpenDiag);
+    pRowDiag->addStretch(1);
+    pLayout->addLayout(pRowDiag);
+    m_pDiagResult = new QLabel(this);
+    m_pDiagResult->setTextFormat(Qt::PlainText);
+    m_pDiagResult->setWordWrap(true);
+    m_pDiagResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pLayout->addWidget(m_pDiagResult);
     auto* pNote = new QLabel(QStringLiteral("改动下次启动生效；本次运行的产线状态不变。"), this);
     pNote->setTextFormat(Qt::PlainText);   // 20260909 ZJH 同项目其它标签：固定纯文本，不让 AutoText 启发式误判
     pLayout->addWidget(pNote);
@@ -38,6 +79,16 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
 void SettingsDialog::setUserManagerFn(std::function<void()> fn) {
     m_fnUsers = std::move(fn);
     m_pBtnUsers->setVisible(m_fnUsers != nullptr);
+}
+
+void SettingsDialog::setLogViewerFn(std::function<void()> fn) {
+    m_fnLogs = std::move(fn);
+    m_pBtnLogs->setVisible(m_fnLogs != nullptr);
+}
+
+void SettingsDialog::setDiagExportFn(std::function<QString(QString*)> fn) {
+    m_fnDiag = std::move(fn);
+    m_pBtnDiag->setVisible(m_fnDiag != nullptr);
 }
 
 void SettingsDialog::accept() {
