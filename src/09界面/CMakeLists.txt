@@ -224,6 +224,9 @@ add_library(quartz_ui STATIC
     # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
     布局/LayoutEditor.h
     布局/LayoutEditor.cpp
+    # 20260915 ZJH M8-T3（U-01）：两套画面（操作员/工程师）+ 随方案存（<方案>.layout.json）。纯逻辑，见 TestLayoutSet.cpp
+    布局/LayoutSet.h
+    布局/LayoutSet.cpp
 
     # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
     # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，

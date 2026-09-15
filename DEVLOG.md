@@ -2,6 +2,14 @@
 
 ## [2026-09-15]
 
+### 20:35 - M8-T3 第一刀（U-01）：操作员 / 工程师两套画面 + 布局随方案存（界面/HMI 线）
+- **修改文件**: `src/09界面/布局/{LayoutSet.h,LayoutSet.cpp}`（新增）、`src/09界面/布局/{LayoutEditor.h,LayoutEditor.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestLayoutSet.cpp（新增）}`、`docs/images/{m8-t3-layout-editor-screens.png,m8-t3-engineer-screen.png,m8-t3-operator-screen.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T3 拆三刀，这是第一刀。① `LayoutSet`（纯逻辑）：两份 `ScreenLayout`（操作员画面 / 工程师画面）+ `screenForRole`（操作员 → 操作员屏；工程师、管理员 → 工程师屏）；JSON `{version, operator, engineer}`；旧的单份布局（顶层有 `panels`）两套都取它（老用户拖好的屏不丢）；缺 `engineer` 键取操作员屏；某一套坏了只有它回落出厂。`pathForRecipe`：`recipes/x.json → recipes/x.layout.json`（与方案并排，不塞进方案 JSON——方案是"检测什么"，画面是"怎么看"，编辑者与频率都不同）；`load` 文件不存在返回假且无错误；`save` 走 QSaveFile 原子写。② `LayoutEditor` 收整套：顶部「正在编辑：操作员画面 / 工程师画面」下拉（切换时画布先存回）+「从另一套复制」；一打开先编辑当前登录角色看的那套。③ `RunWindow::setLayoutSet` + `applyRoleLayout`：按 `PermGuard` 当前角色挑一套上屏，连 `userChanged`——登录 / 注销那一刻换屏。④ main.cpp：启动按 `RecipeManager::currentPath()` 找方案旁的 `.layout.json`，没有就退回全局设置那份（09-14 的老位置）；`recipeChanged` 后重读（换型画面跟着换）；编辑器确定后存到方案旁边，没有方案文件才存全局。出厂两套一样——差别由现场自己拖，软件不替他们决定工程师"该"多看什么。
+  **真机**：admin 进调机 → 「界面」→ 编辑器停在「工程师画面」（`m8-t3-layout-editor-screens.png`）→ 勾掉 SPC 图 → 确定 → 日志「界面布局已存到 …/recipes/default.layout.json」（文件里 operator 的 spc visible=true、engineer 的 false）→ 切生产：工程师屏没有 SPC、检查项表撑满（`m8-t3-engineer-screen.png`）→ 注销：操作员屏 SPC 回来（`m8-t3-operator-screen.png`）。检查用的 layout 文件已删、进程杀掉不存盘。
+  **验证**：`TestLayoutSet` 6 条（角色映射、两套独立与往返、旧单份升级、缺键 / 坏一套、路径推导、文件存读）。用例里一开始想用"把缺省隐藏的日志勾出来"区分工程师屏——它与邻居重叠、整份被拒回落，正是设计要防的，改成藏掉参数。全量 **861 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T3（U-01 HMI 定制）第一刀；剩下：工位 >9 分页 + 独立弹窗（U-15）、数值 / 指示灯 / 按钮控件
+
 ### 20:15 - M8-T2 运行画面参数直改（U-17）：双击检查项改上下限，权限门 + 审计 + 热更新（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{LimitEditDialog.h,LimitEditDialog.cpp}`（新增）、`src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.h,RunWindow.cpp}`、`src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp}`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/{TestCheckItemRows.cpp,TestJudgeMath.cpp}`、`docs/images/{m8-t2-login-gate.png,m8-t2-limit-dialog.png,m8-t2-limit-applied.png}`（新增）
 - **修改类型**: 新增 / 修改

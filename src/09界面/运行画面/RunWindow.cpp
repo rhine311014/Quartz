@@ -84,6 +84,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260915 ZJH M8-T2（U-17）：运行画面里双击检查项可改上下限。表只喊"想改这一项"，权限与写回在 onLimitEditRequested
     m_pChecks->setLimitEditable(true);
     connect(m_pChecks, &CheckItemTable::limitEditRequested, this, &RunWindow::onLimitEditRequested);
+    // 20260915 ZJH M8-T3：登录/注销换屏。连在这里而不是组合根：换哪一套是本窗口自己的数据（m_layoutSet），
+    // 组合根只负责把整套喂进来
+    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) { applyRoleLayout(); });
     m_pStats = new StatsPanel(this);
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
     m_pProps->setReadOnly(true);   // 20260907 ZJH 运行画面只看不改：ROI 编辑与训练链已随本任务删除，改配方迁 U1-b 编辑器
@@ -520,6 +523,18 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
 
 void RunWindow::setScreenLayout(const ScreenLayout& layout) {
     m_screenLayout = layout;
+    applyPanels();
+}
+
+void RunWindow::setLayoutSet(const LayoutSet& set) {
+    m_layoutSet = set;
+    applyRoleLayout();
+}
+
+void RunWindow::applyRoleLayout() {
+    // 20260915 ZJH M8-T3：操作员看操作员屏，工程师/管理员看工程师屏。登录/注销那一刻换屏——工程师登入是为了看更多
+    // （统计 / SPC / 参数 / 日志），注销后回到操作员那张只有判定与画面的干净屏
+    m_screenLayout = m_layoutSet.layoutFor(screenForRole(PermGuard::instance().role()));
     applyPanels();
 }
 

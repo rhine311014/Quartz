@@ -34,6 +34,7 @@
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
 #include "LayoutEditor.h"
+#include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
@@ -695,27 +696,44 @@ int main(int argc, char* argv[]) {
         },
         &previewBridge);
 
-    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：现场自己拖面板。布局存在全局设置里（不跟方案走——
-    // 现场那块屏怎么摆是**这台机器**的事，换个方案不该把屏幕重排一遍）。
-    // 启动时读一次；坏布局由 ScreenLayout::fromJson 整份拒绝并回落出厂，这里只把它说出来
-    {
-        const QString strSaved = quartz::ui::AppSettings::screenLayoutJson();
-        if (!strSaved.isEmpty()) {
-            QString strLayoutErr;
-            const auto layout = quartz::ui::ScreenLayout::fromJson(
-                QJsonDocument::fromJson(strSaved.toUtf8()).object(), &strLayoutErr);
-            if (!strLayoutErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strLayoutErr));
-            window.setScreenLayout(layout);
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：现场自己拖面板。
+    // 20260915 ZJH M8-T3（U-01）：改成两套画面（操作员/工程师，按登录角色自动换）+ 随方案存（<方案>.layout.json，
+    // 与方案文件并排）。09-14 那版存在全局设置里、理由是"屏怎么摆是这台机器的事"——但格子是分辨率无关的，换屏不用重拖，
+    // 而不同方案的画面确实不同（尺寸方案要看 SPC，有无方案只要判定块），总体计划也定的是随方案存。
+    // 没有方案文件（内建缺省方案）或方案还没自己的画面时退回全局那份（老用户升级后拖好的屏不丢：单份旧格式两套都取它）。
+    // 坏布局由 LayoutSet/ScreenLayout 整份拒绝并回落出厂，这里只把它说出来
+    auto loadLayoutSet = [&window, &recipeMgr] {
+        quartz::ui::LayoutSet set;
+        QString strErr;
+        const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
+        const bool bLoaded = !strPath.isEmpty() && set.load(strPath, &strErr);
+        if (!bLoaded && strErr.isEmpty()) {
+            const QString strSaved = quartz::ui::AppSettings::screenLayoutJson();
+            if (!strSaved.isEmpty()) set = quartz::ui::LayoutSet::fromJson(QJsonDocument::fromJson(strSaved.toUtf8()).object(), &strErr);
         }
-    }
-    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&window] {
-        quartz::ui::LayoutEditor dlg(window.screenLayout(), &window);
+        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strErr));
+        window.setLayoutSet(set);
+    };
+    loadLayoutSet();
+    // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [loadLayoutSet] { loadLayoutSet(); });
+    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&window, &recipeMgr] {
+        // 20260915 ZJH 一打开先编辑当前登录角色看的那一套——工程师打开编辑器多半是想改自己这屏
+        quartz::ui::LayoutEditor dlg(window.layoutSet(), quartz::ui::screenForRole(quartz::ui::PermGuard::instance().role()), &window);
         if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
-        const auto layout = dlg.result();
-        window.setScreenLayout(layout);
+        const quartz::ui::LayoutSet set = dlg.result();
+        window.setLayoutSet(set);
         // 20260914 ZJH 立刻落盘：现场拖完就该记住，别指望他还会去点一次"保存"
+        // 20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置
+        const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
+        QString strErr;
+        if (!strPath.isEmpty() && set.save(strPath, &strErr)) {
+            QZ_LOGI("main", QStringLiteral("界面布局已存到 %1").arg(strPath));
+            return;
+        }
+        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局存不到方案旁边（%1），改存全局设置").arg(strErr));
         quartz::ui::AppSettings::setScreenLayoutJson(
-            QString::fromUtf8(QJsonDocument(layout.toJson()).toJson(QJsonDocument::Compact)));
+            QString::fromUtf8(QJsonDocument(set.toJson()).toJson(QJsonDocument::Compact)));
     });
 
     // 20260914 ZJH 跨线协调：把桥接到运行画面。三条推送在 assembleOnly 里（build 之后、start 之前）挂上，

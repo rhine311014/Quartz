@@ -7,12 +7,14 @@
 //
 // 交互：拖块体 = 移动；拖右下角那个小三角 = 改大小。落点吸到格子（ScreenLayout::snapToCell）。
 // 被拒的拖拽**弹回原位**并在底部说明原因——比"尽量摆一个差不多的位置"可预测得多。
+#include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面
 #include "ScreenLayout.h"
 
 #include <QDialog>
 #include <QPoint>
 #include <QString>
 
+class QComboBox;   // 20260915 ZJH M8-T3：正在编辑哪一套画面
 class QLabel;
 class QListWidget;
 
@@ -61,11 +63,19 @@ class LayoutEditor : public QDialog {
 public:
     // 20260914 ZJH 收当前布局、返回改过的。**不自己存盘**：存哪儿（全局设置 / 跟方案走）是调用方的事，
     // 本类不认识 AppSettings 也不认识 Solution
-    explicit LayoutEditor(const ScreenLayout& current, QWidget* pParent = nullptr);
-    ScreenLayout result() const;
+    // 20260915 ZJH M8-T3：收两套画面、返回改过的两套。initial 是一打开先编辑哪一套（组合根按当前登录的角色给：
+    // 工程师打开编辑器多半是想改自己看的那屏）。顶部下拉可随时切到另一套，切换时当前画布先存回去
+    LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pParent = nullptr);
+    LayoutSet result() const;
 
 private:
     void rebuildPanelList();
+    void storeCanvas();            // 20260915 ZJH 画布上的那份存回 m_set[m_screen]
+    void switchScreen(Screen s);   // 20260915 ZJH 存回当前 → 换画布 → 刷列表
+
+    LayoutSet     m_set;
+    Screen        m_screen = Screen::Operator;
+    QComboBox*    m_pScreen = nullptr;
 
     LayoutCanvas* m_pCanvas = nullptr;
     QListWidget*  m_pList = nullptr;    // 显隐勾选

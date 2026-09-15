@@ -276,6 +276,7 @@ add_executable(quartz_tests
     # 20260914 ZJH 「界面编辑」的布局判据。测到这个密度是因为布局由现场自己拖出来、我们无法预演；
     # 拖坏的后果不是"不好看"——判定块被压住，操作员就看不到 OK/NG，而他只会报"软件显示不全"
     TestScreenLayout.cpp
+    TestLayoutSet.cpp
     # 20260914 ZJH 主从状态上屏的文案判据。测它是因为代价真实：Connecting 写成「失败」会让现场去
     # 重启机器（而它正在自己恢复），件号错位那句话少了处置指引就等于那个故障永远清不掉
     TestLinkStatusText.cpp

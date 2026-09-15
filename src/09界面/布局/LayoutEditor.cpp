@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 
+#include <QComboBox>   // 20260915 ZJH M8-T3
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -159,16 +160,41 @@ void LayoutCanvas::mouseReleaseEvent(QMouseEvent*) {
 
 // ============================================================================ LayoutEditor
 
-LayoutEditor::LayoutEditor(const ScreenLayout& current, QWidget* pParent) : QDialog(pParent) {
+LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pParent)
+    : QDialog(pParent), m_set(current), m_screen(initial) {
     setWindowTitle(QStringLiteral("界面编辑"));
-    resize(980, 620);
+    resize(980, 660);
 
     auto* pRoot = new QVBoxLayout(this);
+    // 20260915 ZJH M8-T3：顶部一行——正在编辑哪一套画面 + 「从另一套复制」。两套画面各自独立，
+    // 复制是给"工程师屏想从操作员屏起步、只多勾几块"这种最常见的起手式省事
+    auto* pHead = new QHBoxLayout();
+    pHead->addWidget(new QLabel(QStringLiteral("正在编辑"), this));
+    m_pScreen = new QComboBox(this);
+    m_pScreen->addItem(screenTitle(Screen::Operator), static_cast<int>(Screen::Operator));
+    m_pScreen->addItem(screenTitle(Screen::Engineer), static_cast<int>(Screen::Engineer));
+    m_pScreen->setCurrentIndex(m_screen == Screen::Operator ? 0 : 1);
+    m_pScreen->setToolTip(QStringLiteral("操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套"));
+    pHead->addWidget(m_pScreen);
+    auto* pBtnCopy = new QPushButton(QStringLiteral("从另一套复制"), this);
+    pBtnCopy->setToolTip(QStringLiteral("把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）"));
+    pHead->addWidget(pBtnCopy);
+    pHead->addStretch(1);
+    pRoot->addLayout(pHead);
     auto* pTop = new QHBoxLayout();
 
     m_pCanvas = new LayoutCanvas(this);
-    m_pCanvas->setLayout(current);
+    m_pCanvas->setLayout(m_set.layoutFor(m_screen));
     pTop->addWidget(m_pCanvas, 1);
+    connect(m_pScreen, &QComboBox::currentIndexChanged, this, [this](int nIdx) {
+        switchScreen(nIdx == 0 ? Screen::Operator : Screen::Engineer);
+    });
+    connect(pBtnCopy, &QPushButton::clicked, this, [this] {
+        const Screen other = (m_screen == Screen::Operator) ? Screen::Engineer : Screen::Operator;
+        m_pCanvas->setLayout(m_set.layoutFor(other));
+        rebuildPanelList();
+        m_pHint->setText(QStringLiteral("已把「%1」的摆法复制到「%2」").arg(screenTitle(other), screenTitle(m_screen)));
+    });
 
     // 20260914 ZJH 右侧显隐勾选。与画布同一份数据两种操作方式：拖是摆位置，勾是决定上不上屏。
     // 分开是因为"把一块面板从屏上拿掉"不该靠"把它拖到看不见的地方"——那样它就真找不回来了
@@ -248,8 +274,24 @@ void LayoutEditor::rebuildPanelList() {
     }
 }
 
-ScreenLayout LayoutEditor::result() const {
-    return m_pCanvas->layout();
+void LayoutEditor::storeCanvas() {
+    m_set.setLayout(m_screen, m_pCanvas->layout());
+}
+
+void LayoutEditor::switchScreen(Screen s) {
+    if (s == m_screen) return;
+    storeCanvas();   // 20260915 ZJH 先把画布上改到一半的存回去，换套不丢改动
+    m_screen = s;
+    m_pCanvas->setLayout(m_set.layoutFor(m_screen));
+    rebuildPanelList();
+    m_pHint->setText(QStringLiteral("正在编辑「%1」").arg(screenTitle(m_screen)));
+}
+
+LayoutSet LayoutEditor::result() const {
+    // 20260915 ZJH const 方法里不能 storeCanvas：拿副本、把画布那份摆进去再交出去
+    LayoutSet set = m_set;
+    set.setLayout(m_screen, m_pCanvas->layout());
+    return set;
 }
 
 }

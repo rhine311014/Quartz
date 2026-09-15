@@ -4,6 +4,7 @@
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
+#include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
@@ -86,6 +87,10 @@ public:
     // 20260914 ZJH 用户 09-14 要求的「界面编辑」：换一份布局并立刻生效。
     // **只作用于生产态那一屏**——调机态用固定排法（理由见 applyPanels）。本类不存盘，存哪儿是调用方的事
     void setScreenLayout(const ScreenLayout& layout);
+    // 20260915 ZJH M8-T3（U-01）：两套画面。收整套，按 PermGuard 当前角色挑一套上屏；之后角色变了（登录/注销）自动换屏。
+    // setScreenLayout 保留给"只换当前这一屏"的场合（用例 / 预览），生产接线走这里
+    void setLayoutSet(const LayoutSet& set);
+    const LayoutSet& layoutSet() const { return m_layoutSet; }
 
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从状态上屏。组合根把桥递进来，本窗口只接信号、摆状态条。
     // fnRealign 是「复位对齐」按下去要做的事（LinkAssembler::realignParts），fnMissed 是漏件累计的取数口
@@ -204,6 +209,7 @@ private slots:
     void onLimitEditRequested(const quartz::abi::CheckItem& item);
 
 private:
+    void applyRoleLayout();   // 20260915 ZJH M8-T3：按 PermGuard 当前角色从 m_layoutSet 挑一套摆上屏
     // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）
     // 都汇到这一个槽，界面才不会出现"从某一条路进来时少刷了一半"的分岔
     void applyAppMode(AppMode::Mode mode);
@@ -279,6 +285,7 @@ private:
     QWidget*                       m_pPanelHost = nullptr;
     QGridLayout*                   m_pPanelGrid = nullptr;
     ScreenLayout                   m_screenLayout = ScreenLayout::defaultLayout();
+    LayoutSet                      m_layoutSet;   // 20260915 ZJH M8-T3：两套画面；m_screenLayout 是其中按角色选出的那一套
     SetupNavigator*                m_pNav = nullptr;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
