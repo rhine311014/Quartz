@@ -58,6 +58,7 @@ public:
     void setEditEntriesVisible(bool bVisible);
     // 20260915 ZJH M8-T1：当前用户 chip（"工程师 · eng"）与登录/注销按钮的文字。缺省操作员时按钮写「登录」，否则「注销」
     void setUser(const QString& strName, const QString& strRole, bool bLoggedIn);
+    void setVersionText(const QString& strText);   // 20260915 ZJH M8-T4：产品名旁的版本 chip「v0.1 · 哈希」，点它开关于框
     void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」按钮的可用性。**禁用而不是隐藏**——与
     // setRunControlAvailable/setViewMode 那两处"隐藏"的场景不同：那两处说的是"这个动作在这个场景压根不存在"，
@@ -90,6 +91,7 @@ signals:
     void themeToggleClicked();
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
+    void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
 
 private:
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
@@ -113,6 +115,7 @@ private:
     // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
     // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
     QTimer*      m_pTimerSpcHint = nullptr;
+    QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;
     // 20260914 ZJH 三态轮换按钮（替掉原来的 m_pBtnLive/m_pBtnStep 两段 + m_pViewModeGroup）
     QPushButton* m_pBtnViewMode  = nullptr;

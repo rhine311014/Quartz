@@ -21,6 +21,13 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pTitle = new QLabel(QStringLiteral("Quartz"), this);
     m_pTitle->setObjectName(QStringLiteral("title"));   // 20260907 ZJH QSS 的 QLabel#title 段给字号（nTitleFontPt）与加粗，颜色本类再叠一层 colorAccent（见 refreshTitleColor）
     pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+    // 20260915 ZJH M8-T4（U-08）：版本 chip 紧贴产品名。扁平按钮而不是标签——点它开关于框，报障时截一张图就说清版本
+    m_pBtnVersion = new QPushButton(this);
+    m_pBtnVersion->setFlat(true);
+    m_pBtnVersion->setCursor(Qt::PointingHandCursor);
+    m_pBtnVersion->setToolTip(QStringLiteral("关于 Quartz：版本、构建、Qt / HALCON、许可"));
+    connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);
+    pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);
 
     m_pSolutionChip = new QLabel(this);
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
@@ -216,6 +223,10 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshCameraChip();
     refreshThemeGlyph();
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
+}
+
+void TopBar::setVersionText(const QString& strText) {
+    m_pBtnVersion->setText(strText);
 }
 
 void TopBar::setUser(const QString& strName, const QString& strRole, bool bLoggedIn) {

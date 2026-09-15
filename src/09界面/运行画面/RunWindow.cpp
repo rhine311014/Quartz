@@ -2,6 +2,8 @@
 // 20260913 ZJH H1 P3：本文件经 StationGrid::view() 拿到的不再是 HalconView 而是窄接口 ImageViewPort
 // （背后可能是 HalconView 也可能是 GlImageView，由 AppSettings 的 view/engine 决定）。
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
+#include "AboutDialog.h"    // 20260915 ZJH M8-T4：关于框
+#include "AboutInfo.h"      // 20260915 ZJH M8-T4：版本 chip 文案
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
@@ -280,6 +282,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::settingsClicked, this, [this] {
         if (!PermGuard::instance().require(Capability::SystemSettings)) return;
         emit settingsRequested();
+    });
+    // 20260915 ZJH M8-T4（U-08）：版本 chip 与关于框。信息只读、不碰方案，不过权限门；本窗口自己开，不用绕组合根
+    m_pTopBar->setVersionText(versionChipText(collectAboutInfo()));
+    connect(m_pTopBar, &TopBar::aboutClicked, this, [this] {
+        AboutDialog dlg(collectAboutInfo(), this);
+        dlg.exec();
     });
     connect(m_pTopBar, &TopBar::loginClicked, this, &RunWindow::loginRequested);
     // 20260909 ZJH U1-d Task 6：「模板设置」不能像上一条那样信号转信号——要把 RailBar 此刻选中的工位/节点

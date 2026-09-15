@@ -174,6 +174,11 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
     系统页/SettingsDialog.cpp
+    # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
+    系统页/AboutDialog.h
+    系统页/AboutDialog.cpp
+    运行画面/AboutInfo.h
+    运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。
     # 三层分得很开，为的是让"会算错却看不出来"的那部分能进单元用例：
     #   TileGrid      纯算术（层选择/可见瓦片集），无 GL 无 HALCON，单元用例直接跑

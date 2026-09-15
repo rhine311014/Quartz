@@ -1,5 +1,15 @@
 # 开发记录
 
+## [2026-09-16]
+
+### 00:35 - M8-T4 版本上屏（U-08）：顶栏版本 chip + 关于框（构建哈希 / 配置时间 / Qt / HALCON / 许可 / 根目录）（界面/HMI 线）
+- **修改文件**: `src/00工程底座/BuildInfo.h.in`（新增）、`CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/运行画面/{AboutInfo.h,AboutInfo.cpp}`（新增）、`src/09界面/系统页/{AboutDialog.h,AboutDialog.cpp}`（新增）、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAboutInfo.cpp（新增）}`、`docs/images/{m8-t4-version-chip.png,m8-t4-about-dialog.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T4 的「版本上屏」半边（多语言 tr() 迁移那半边缓做：全界面串迁移量大、现场无需求）。① 根 CMakeLists 在 configure 时取 `git rev-parse --short HEAD` 与时间戳，`configure_file` 生成 `build/generated/BuildInfo.h`（随底座头文件目录传递）；没有 git 写 "nogit"；**cmake --build 不会重新 configure，发版前重新 configure 一次**。② `AboutInfo`：`collectAboutInfo`（版本来自 `Foundation::versionString`、哈希/时间来自 BuildInfo.h、Qt 来自 `qVersion()`、HALCON 来自 `HSystem::GetSystem("version")` 包 try、许可「未启用（开发版，许可模块见 M8-T5）」、根目录 `Paths::root()`）+ 两个纯格式化函数 `versionChipText`（「v0.1 · 13e8deb」）/ `aboutText`（六行）。③ 顶栏产品名旁一颗扁平按钮当版本 chip，点它开 `AboutDialog`：可选中的纯文本 + 「复制」（就地变「已复制」）+「关闭」；信息只读，不过权限门。
+  **真机**：顶栏「Quartz  v0.1 · 13e8deb」（`m8-t4-version-chip.png`）；关于框六行齐（`m8-t4-about-dialog.png`）；点「复制」后剪贴板 183 字含哈希与 HALCON 行（PowerShell 的 Get-Clipboard 读到的是旧值，用 WinForms Clipboard 才对——排查时别被它骗）。
+  **验证**：`TestAboutInfo` 2 条（文案；collectAboutInfo 取到版本/哈希/Qt，HALCON 取不到也不抛）。全量 **871 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 关窗 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T4（U-08 版本上屏）
+
 ## [2026-09-15]
 
 ### 22:25 - M8-T3 第三刀（U-01 控件库）：数值 / 指示灯 / 按钮 / 单工位画面控件，可多实例、绑结果键、编辑器里加删（界面/HMI 线）
