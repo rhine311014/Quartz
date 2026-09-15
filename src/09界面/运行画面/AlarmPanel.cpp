@@ -7,7 +7,9 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace quartz::ui {
@@ -46,18 +48,43 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pTable, 1);
 
     connect(m_pAckAll, &QPushButton::clicked, this, [this] { if (m_pCenter) m_pCenter->ackAll(); });
-    connect(&Theme::instance(), &Theme::changed, this, &AlarmPanel::rebuild);
+    connect(&Theme::instance(), &Theme::changed, this, &AlarmPanel::scheduleRebuild);
+    // 20260915 ZJH 「确认」不再是每行一颗 QPushButton（setCellWidget 是整张表里最贵的一项），改成最后一列的可点格：
+    // 点到未确认行的那一格就确认。行的 id 存在该格的 UserRole 里
+    connect(m_pTable, &QTableWidget::cellClicked, this, [this](int nRow, int nCol) {
+        if (nCol != kColAck || !m_pCenter) return;
+        QTableWidgetItem* pCell = m_pTable->item(nRow, kColAck);
+        if (!pCell) return;
+        const quint64 nId = pCell->data(Qt::UserRole).toULongLong();
+        if (nId != 0) m_pCenter->ack(nId);   // ack → changed → scheduleRebuild
+    });
+    m_pRebuildTimer = new QTimer(this);
+    m_pRebuildTimer->setSingleShot(true);
+    m_pRebuildTimer->setInterval(200);
+    connect(m_pRebuildTimer, &QTimer::timeout, this, &AlarmPanel::rebuild);
     rebuild();
+}
+
+void AlarmPanel::scheduleRebuild() {
+    m_bDirty = true;
+    if (!isVisible()) return;   // 没上屏：露面时（showEvent）再摆
+    if (!m_pRebuildTimer->isActive()) m_pRebuildTimer->start();
+}
+
+void AlarmPanel::showEvent(QShowEvent* pEvent) {
+    QWidget::showEvent(pEvent);
+    if (m_bDirty) rebuild();
 }
 
 void AlarmPanel::setCenter(AlarmCenter* pCenter) {
     if (m_pCenter) disconnect(m_pCenter, nullptr, this, nullptr);
     m_pCenter = pCenter;
-    if (m_pCenter) connect(m_pCenter, &AlarmCenter::changed, this, &AlarmPanel::rebuild);
+    if (m_pCenter) connect(m_pCenter, &AlarmCenter::changed, this, &AlarmPanel::scheduleRebuild);
     rebuild();
 }
 
 void AlarmPanel::rebuild() {
+    m_bDirty = false;
     const ThemeTokens& t = Theme::instance().tokens();
     const QVector<AlarmRecord> vec = m_pCenter ? m_pCenter->records() : QVector<AlarmRecord>{};
     const int nActive = m_pCenter ? m_pCenter->activeCount() : 0;
@@ -73,8 +100,13 @@ void AlarmPanel::rebuild() {
         auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? QStringLiteral("错误") : QStringLiteral("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);
         pSource->setToolTip(r.strSource);   // 来源列固定宽，长名靠悬停看全
-        auto* pText = new QTableWidgetItem(r.strText);
-        pText->setToolTip(r.strText);
+        // 20260915 ZJH 去重计次与最近件号摆在内容后面：「触发规则 5（×37，最近件号 1487）」
+        QString strText = r.strText;
+        if (r.nRepeat > 1 && r.nPartNo != 0) strText += QStringLiteral("（×%1，最近件号 %2）").arg(r.nRepeat).arg(r.nPartNo);
+        else if (r.nRepeat > 1) strText += QStringLiteral("（×%1）").arg(r.nRepeat);
+        else if (r.nPartNo != 0) strText += QStringLiteral("（件号 %1）").arg(r.nPartNo);
+        auto* pText = new QTableWidgetItem(strText);
+        pText->setToolTip(strText);
         for (QTableWidgetItem* p : {pTime, pLevel, pSource, pText}) p->setForeground(color);
         m_pTable->setItem(i, kColTime, pTime);
         m_pTable->setItem(i, kColLevel, pLevel);
@@ -85,10 +117,12 @@ void AlarmPanel::rebuild() {
             pAcked->setForeground(t.colorTextDim);
             m_pTable->setItem(i, kColAck, pAcked);
         } else {
-            auto* pBtn = new QPushButton(QStringLiteral("确认"), m_pTable);
-            const quint64 nId = r.nId;
-            connect(pBtn, &QPushButton::clicked, this, [this, nId] { if (m_pCenter) m_pCenter->ack(nId); });   // ack → changed → rebuild
-            m_pTable->setCellWidget(i, kColAck, pBtn);
+            auto* pAck = new QTableWidgetItem(QStringLiteral("确认"));
+            pAck->setForeground(t.colorAccent);
+            pAck->setTextAlignment(Qt::AlignCenter);
+            pAck->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(r.nId));   // cellClicked 按它找回是哪条
+            pAck->setToolTip(QStringLiteral("点一下确认这条报警"));
+            m_pTable->setItem(i, kColAck, pAck);
         }
     }
     m_pTable->resizeColumnsToContents();

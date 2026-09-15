@@ -8,7 +8,9 @@
 
 class QLabel;
 class QPushButton;
+class QShowEvent;
 class QTableWidget;
+class QTimer;
 
 namespace quartz::ui {
 
@@ -18,13 +20,21 @@ public:
     explicit AlarmPanel(QWidget* pParent = nullptr);
     void setCenter(AlarmCenter* pCenter);   // 不拥有；订阅它的 changed 整表重摆
 
+protected:
+    void showEvent(QShowEvent* pEvent) override;   // 20260915 ZJH 隐藏期间攒下的变化，露面时补摆一次
+
 private:
+    // 20260915 ZJH 真机 12 工位复现：每条 changed 都整表重摆会把主线程吃死。改成合并——200 ms 内多少条 changed 都只重摆一次；
+    // 面板没上屏（布局里缺省隐藏）时只记脏不摆
+    void scheduleRebuild();
     void rebuild();
 
     AlarmCenter*  m_pCenter = nullptr;
     QLabel*       m_pCount = nullptr;
     QPushButton*  m_pAckAll = nullptr;
     QTableWidget* m_pTable = nullptr;
+    QTimer*       m_pRebuildTimer = nullptr;   // 20260915 ZJH 合并重摆
+    bool          m_bDirty = false;
 };
 
 }

@@ -7,6 +7,8 @@
 #include <QWidget>
 
 class QGridLayout;
+class QLabel;        // 20260915 ZJH M8-T3 第二刀：翻页条
+class QPushButton;
 
 namespace quartz::ui {
 
@@ -33,6 +35,15 @@ public:
     // 清空（旧选中工位名可能已不在新表里），需要保留选中状态的调用方必须在 setStations 之后自己重新调
     // setSelected，本类不会替调用方"记住"上一轮选的是谁
     void setStations(const QStringList& lstStations, const QStringList& lstTriggerText);
+    // 20260915 ZJH M8-T3 第二刀（U-15）：分页。9 格一页（判据在 StationPager）。**翻页不销毁格子**：setStations 给每个工位
+    // 各建一格常驻，翻页只把这一页的格子摆进网格、其余隐藏——真机上翻页时销毁 9 个正在显示实况的 HALCON 窗口会把主线程
+    // 卡死（销毁原生窗口期间兄弟视图同步重画、在主线程上重入 HALCON），不销毁就没有这条路。于是 view(name) 对不在
+    // 当前页的工位照样返回视图（隐藏的视图收到 showRecord 只存不画），翻页后指针不失效。选中一个别页的工位会自动翻过去
+    void setPage(int nPage);
+    int  page() const { return m_nPage; }
+    int  pageCount() const;
+    int  pageOfStation(const QString& strStation) const;   // 不在表里返回 -1
+    QStringList currentPageStations() const;
     void showRecord(const QString& strStation, const RecordView& v);           // 喂对应格；未知工位静默忽略
     void setVerdict(const QString& strStation, VerdictBlock::Verdict verdict);
     void setPartNo(const QString& strStation, quint64 nPartNo);
@@ -48,7 +59,10 @@ public:
 signals:
     void tileClicked(const QString& strStation);
     void tileDoubleClicked(const QString& strStation);
-    void overflow(int nStations);   // 超过 9 个工位时，一次 setStations 调用只发一次
+    // 20260915 ZJH M8-T3 第二刀：这一页重建完了（setStations / setPage / 选中跨页都会发）。外层据此把缓存里的最近一条回放到新格子上。
+    // 原来的 overflow（超过 9 个只铺前 9 个）随分页一起删了
+    void pageChanged(int nPage, int nPageCount);
+    void tilePopOutRequested(const QString& strStation);   // 20260915 ZJH 某格右键「弹出到独立窗口」，原样转发
 
 private:
     // 20260907 ZJH 按 (m_bZoomed, m_strSelected) 重新计算每格可见性 + 行列 stretch，setSelected/setZoomed/
@@ -56,12 +70,21 @@ private:
     // 行/列 stretch 清零，选中格所在那一行/那一列 stretch 拉满，QGridLayout 会把全部可用空间倒给它，
     // 不需要另起 QStackedLayout 或把 widget 挪出网格重新排布
     void applyZoomVisibility();
+    void layoutPage();           // 20260915 ZJH M8-T3 第二刀：按 m_nPage 把这一页的格子摆进网格、其余摘出并隐藏（不销毁）
+    bool onCurrentPage(const QString& strStation) const;
     void applyEqualStretch();   // 非放大态（或放大但暂无合法选中）：按 gridShape 等分行列 stretch，setStations 与 applyZoomVisibility 共用
 
     QGridLayout*                 m_pGridLayout = nullptr;
     QMap<QString, StationTile*>  m_mapTiles;
     QString                      m_strSelected;   // 20260907 ZJH 空串 = 当前没有选中任何格（setStations 重建后会清空）
     bool                         m_bZoomed = false;
+    QStringList                  m_lstStations;   // 20260915 ZJH M8-T3 第二刀：全部工位（跨页）；m_mapTiles 也是全部（每工位一格常驻）
+    QStringList                  m_lstTrigger;
+    int                          m_nPage = 0;
+    QWidget*                     m_pPagerBar = nullptr;   // >1 页才显示
+    QLabel*                      m_pLblPage = nullptr;
+    QPushButton*                 m_pBtnPrev = nullptr;
+    QPushButton*                 m_pBtnNext = nullptr;
 };
 
 }

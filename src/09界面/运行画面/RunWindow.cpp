@@ -10,6 +10,7 @@
 #include "Logger.h"
 #include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
 #include "PermGuard.h"    // 20260915 ZJH M8-T1：受控入口只问能力
+#include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
@@ -229,11 +230,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pGrid, &StationGrid::tileDoubleClicked, this, [this](const QString&) {
         m_pGrid->setZoomed(!m_pGrid->zoomed());
     });
-    // 20260907 ZJH 超过 9 个工位：网格只铺前 9 个（StationGrid::setStations），剩下的既不分页也不滚动——
-    // 界面上没有任何地方能看出"还有工位没显示"，必须在底栏明说，否则操作员会以为方案里就这 9 个工位
-    connect(m_pGrid, &StationGrid::overflow, this, [this](int nStations) {
-        m_pFooter->showHint(QStringLiteral("仅显示前 9 个工位（共 %1 个）").arg(nStations), 5000);
-    });
+    // 20260915 ZJH M8-T3 第二刀（U-15）：超过 9 个工位改成分页（原来只铺前 9 个、底栏提示"还有 N 个没显示"）。
+    // 翻页后新一页的格子是新建的空格子，把缓存里各工位最近一条回放上去；右键某格可弹成独立窗口
+    connect(m_pGrid, &StationGrid::pageChanged, this, &RunWindow::onGridPageChanged);
+    connect(m_pGrid, &StationGrid::tilePopOutRequested, this, &RunWindow::popOutStation);
     // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键。N 是"next"的首字母，→ 照顾习惯用方向键逐帧翻看的
     // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 onViewModeToggled 打开——理由见
     // 头文件 m_pScNextFrameN 旁边那段注释（实时态不能把方向键从列表/表格手里抢走）
@@ -732,6 +732,11 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 重启完成、这个工位重新出记录之前不会有任何东西来盖掉它，留着就是让操作员对着一张按旧流程算出来的
     // 轮廓/卡尺框看半天——与 onStationSelected 缓存未命中时必须显式清空（终审 C2）是同一条理由
     m_pGrid->clearStation(strStation);
+    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {   // 20260915 ZJH 弹窗同样清成中性态
+        pPop->tile()->view()->clear();
+        pPop->tile()->setVerdict(VerdictBlock::Verdict::None);
+        pPop->tile()->setPartNo(0);
+    }
     // 20260907 ZJH 终审 I-4：流程被整段替换时，这个工位若正处在单帧态，必须一并把它拽回实时。不这么做的
     // 后果是一个死局：上面 clearStation 刚把格子清成黑屏，而 StepGate 还停在 Step 且未 armed，格子本身也还
     // 冻着——新拓扑的第一条记录到达时被 admit() 拦下（右栏不动），第 ② 步的 feedTile 又撞在冻结上（格子
@@ -1384,6 +1389,12 @@ void RunWindow::onStepTimeout() {
 }
 
 void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze) {
+    // 20260915 ZJH M8-T3 第二刀：独立弹窗先喂一份，且不看冻结——弹窗是给另一块屏盯实况用的，单帧态冻的是主画面那一格
+    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {
+        pPop->tile()->view()->showRecord(v);
+        pPop->tile()->setVerdict(tileVerdict(v));
+        pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
+    }
     // 20260907 ZJH U1-c Task 3：图像 + 迷你判定块 + 件号三件一起摊到这个工位那一格上。为什么绑在一起：
     // 格子顶部条的判定块与件号讲的就是"格里这张图判成什么、是第几件"，图冻住了它们还在跳，就是 HalconView
     // 终审 I3 与 onFlushed 的 D4 反复修过的同一类不同源缺陷，只是缩到一格之内。
@@ -1407,6 +1418,41 @@ void RunWindow::setTileNodeFilter(const QString& strStation, const QString& strN
     // 20260907 ZJH U1-c Task 3：工位不在网格里（超过 9 个被截掉的那些）时 view() 返回 nullptr，静默跳过——
     // 这个工位仍然在左栏里、右栏照常能看它的检查项表与参数，只是没有格子可画，不该因此崩掉或报错
     if (ImageViewPort* pView = m_pGrid->view(strStation)) pView->setNodeFilter(strNode);
+    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) pPop->tile()->view()->setNodeFilter(strNode);   // 20260915 ZJH 弹窗同步
+}
+
+void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
+    // 20260915 ZJH 翻到这一页的格子是常驻的（不销毁，见 StationGrid.h），隐藏期间收到的帧只存不画——把缓存里最近一条
+    // 再喂一遍让它立刻画出来。**不穿透冻结**：单帧态冻住的那一格翻回来时必须还停在冻住的那一帧。
+    // 不在这里重设选中——用户按「下一页」时选中的工位可能留在上一页，硬把它拉回来会让翻页按钮失效
+    // 20260915 ZJH 真机第二轮：翻页那一刻同步回放会把主线程卡死——格子刚 show、布局还没排、HALCON 窗口还是旧尺寸，
+    // 这时往里画会吊住。排到事件循环下一轮（布局与 resizeEvent 都跑完）再画，与 StationGrid::applyZoomVisibility 末尾
+    // 那个 singleShot(0) 是同一条理由
+    QTimer::singleShot(0, this, [this] {
+        for (const QString& strStation : m_pGrid->currentPageStations()) {
+            const auto it = m_mapLatest.constFind(strStation);
+            if (it != m_mapLatest.constEnd()) feedTile(strStation, it.value(), false);
+        }
+    });
+    if (nPageCount > 1) m_pFooter->showHint(QStringLiteral("工位画面第 %1 / %2 页").arg(nPage + 1).arg(nPageCount), 2000);
+}
+
+void RunWindow::popOutStation(const QString& strStation) {
+    if (StationPopOut* pExisting = m_mapPopOuts.value(strStation, nullptr)) {
+        pExisting->raise();
+        pExisting->activateWindow();
+        return;
+    }
+    // 20260915 ZJH 顶部条文案与网格那一格一致（工位 · 触发模式）
+    QString strTrigger;
+    if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
+    auto* pPop = new StationPopOut(strStation, strTrigger, this);
+    m_mapPopOuts.insert(strStation, pPop);
+    // 20260915 ZJH 关了就从表里摘掉；对象随 WA_DeleteOnClose 自毁，之后不会再碰它
+    connect(pPop, &StationPopOut::closed, this, [this](const QString& strName) { m_mapPopOuts.remove(strName); });
+    pPop->show();
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it != m_mapLatest.constEnd()) feedTile(strStation, it.value(), true);   // 先把最近一条摆上去，不等下一件
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

@@ -2,8 +2,10 @@
 #include "AppSettings.h"      // 20260913 ZJH H1 P3：读 view/engine 决定格内装哪个引擎
 #include "ImageViewPorts.h"   // 20260913 ZJH H1 P3：两个引擎的适配器与工厂
 #include "Theme.h"
+#include <QContextMenuEvent>   // 20260915 ZJH M8-T3 第二刀
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QMenu>               // 20260915 ZJH M8-T3 第二刀
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -50,6 +52,7 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     pHeaderLay->addWidget(m_pLblVerdict, 0, Qt::AlignVCenter);
 
     pOuter->addWidget(m_pHeader);
+    m_pHeader->setToolTip(QStringLiteral("右键：弹出到独立窗口"));   // 20260915 ZJH M8-T3 第二刀：入口只有右键，不提示没人知道
 
     // ---- 图像视图：吃掉剩余全部空间 ----
     // 20260913 ZJH H1 P3：装哪个引擎由 AppSettings 的 view/engine 决定（缺省 halcon，认不出的值也回落 halcon）。
@@ -127,6 +130,13 @@ void StationTile::mousePressEvent(QMouseEvent* pEvent) {
 void StationTile::mouseDoubleClickEvent(QMouseEvent* pEvent) {
     emit doubleClicked(m_strStation);
     QWidget::mouseDoubleClickEvent(pEvent);
+}
+
+void StationTile::contextMenuEvent(QContextMenuEvent* pEvent) {
+    // 20260915 ZJH M8-T3 第二刀（U-15）：只有一项也用菜单而不是右键直接弹——右键误触很常见，多一次确认不多余
+    QMenu menu(this);
+    QAction* pPop = menu.addAction(QStringLiteral("弹出到独立窗口"));
+    if (menu.exec(pEvent->globalPos()) == pPop) emit popOutRequested(m_strStation);
 }
 
 bool StationTile::eventFilter(QObject* pObj, QEvent* pEvent) {

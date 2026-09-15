@@ -25,6 +25,10 @@ struct AlarmRecord {
     QString    strText;         // 一句人话
     bool       bAcked = false;
     qint64     nAckTsMs = 0;
+    // 20260915 ZJH 真机 12 工位复现的报警洪水：SPC 每件都报、文案里带件号，谁都不与谁"同文"，台账每秒进几十条，
+    // 面板每条都整表重摆，主线程 25 s 后就再也回不来。去重命中的那条改成**计次 + 记最近件号**，文案里不再带件号
+    int        nRepeat = 1;     // 同源同文未确认期间又来了几次（含第一次）
+    quint64    nPartNo = 0;     // 最近一次的件号（0 = 无）
 };
 
 // 20260915 ZJH 两条按记录流算的规则。nNgStreak：连续 NG 达到这么多件报一次；nYieldWindow/dYieldMin：最近 M 件的
@@ -44,7 +48,8 @@ public:
     AlarmRules rules() const { return m_rules; }
 
     // 20260915 ZJH 入账。同源同文且尚未确认的已有一条时不新增，返回那条的 id（去重）；否则新增并发 raised
-    quint64 raise(AlarmLevel level, const QString& strSource, const QString& strText);
+    // 20260915 ZJH 去重命中时那条 nRepeat++、nPartNo 换成最新，并发 changed（面板合并重摆，不怕频）
+    quint64 raise(AlarmLevel level, const QString& strSource, const QString& strText, quint64 nPartNo = 0);
     bool    ack(quint64 nId);      // 确认一条；不存在或已确认返回 false
     int     ackAll();              // 返回本次确认了几条
     void    clear();               // 清空台账与规则的滑窗状态（换方案/停机）

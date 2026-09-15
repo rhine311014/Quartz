@@ -1,6 +1,7 @@
 #pragma once
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
+#include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
@@ -34,6 +35,7 @@
 #include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
 #include <QTimer>   // 20260907 ZJH U1-c Task 3：单帧超时轮询定时器按值持有（见 m_stepTimer），不是前置声明得了的指针
 #include <QVector>
+#include <QHash>   // 20260915 ZJH M8-T3 第二刀：m_mapPopOuts
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
 class QShortcut;
@@ -267,6 +269,10 @@ private:
     // 直接 m_pView->setNodeFilter() 即可；现在每格各有一个视图，"只显示选中节点的图元"这条过滤只对**当前
     // 选中工位**那一格有意义（其余格显示各自工位的全部图元）。工位不在网格里（超过 9 个被截掉的那些）时静默跳过
     void setTileNodeFilter(const QString& strStation, const QString& strNode);
+    // 20260915 ZJH M8-T3 第二刀（U-15）：翻页后新一页的格子是新建的空格子——把缓存里各工位最近一条回放上去
+    void onGridPageChanged(int nPage, int nPageCount);
+    // 20260915 ZJH M8-T3 第二刀（U-15）：把一个工位弹成独立窗口（多显示器：拖到另一块屏上盯它）。已弹出的只是拉到前面
+    void popOutStation(const QString& strStation);
     // 20260907 ZJH U1-a Task 4：旧版 updateRunButton()/runStateText()/updateStatusBar()/showStickyHint()/
     // layoutOverlayWidgets() 五个私有方法整体删除——按钮字样、运行态展示、计数/提示分别下放给 TopBar::setRunning()
     // 与 StatusFooter::setCounters()/showHint() 自己维护，窗口不再拼一整条状态栏字符串，也没有浮层需要摆位
@@ -305,6 +311,7 @@ private:
     std::function<quint64()>       m_fnMissed;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
+    QHash<QString, StationPopOut*> m_mapPopOuts;   // 20260915 ZJH M8-T3 第二刀：已弹出的工位窗口（关了自己从表里摘掉）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;

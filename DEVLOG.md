@@ -2,6 +2,14 @@
 
 ## [2026-09-15]
 
+### 21:55 - M8-T3 第二刀（U-15）：工位 >9 分页 + 工位独立弹窗；顺手修掉真机复现的报警洪水把主线程吃死（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{StationPager.h,StationPager.cpp,StationPopOut.h,StationPopOut.cpp}`（新增）、`src/09界面/运行画面/{StationGrid.h,StationGrid.cpp,StationTile.h,StationTile.cpp,RunWindow.h,RunWindow.cpp,AlarmPanel.h,AlarmPanel.cpp}`、`src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestStationPager.cpp（新增）,TestAlarmCenter.cpp}`、`scripts/stackdump.py`（新增）、`docs/images/{m8-t3-paging-page1.png,m8-t3-popout.png,m8-t3-paging-flipback.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **分页**：`StationPager`（纯逻辑：9 格一页、页数、页内切片、页标签），`StationGrid` 每个工位各建一格常驻，翻页只把这一页的格子摆进网格、其余摘出隐藏——**不销毁**；顶部翻页条（>1 页才显示）；左栏点别页的工位自动翻过去（含点当前已选中的工位：按「下一页」看完别的页再点它，也翻回来）；`pageChanged` 后 RunWindow 把缓存里最近一条回放到这一页（排到事件循环下一轮、不穿透冻结）；原来的 `overflow`（只铺前 9 个）删除。② **独立弹窗**：格子顶部条右键「弹出到独立窗口」→ `StationPopOut`（一个 StationTile 的顶层窗口，父对象主窗口、关了自毁），`feedTile` 顺手喂一份（不看冻结），`clearStation`/节点过滤同步；拖到第二块显示器盯某个工位。③ **报警洪水**（真机 12 工位复现、与本刀无关的既有缺陷）：SPC 每件都报、文案带件号谁都不与谁同文，台账每秒进上百条，`AlarmPanel::rebuild` 每条都整表重摆（每行还 `setCellWidget` 一颗按钮），主线程 25 s 后再也回不来——`AlarmCenter::raise` 去重命中改成计次 + 记最近件号（`nRepeat`/`nPartNo`，SPC 文案不再带件号），面板改成 200 ms 合并重摆、没上屏只记脏露面再摆、「确认」改成可点格不再造按钮。
+  **排查记**：翻页后主线程 100% CPU 且「未响应」，先后怀疑销毁 HALCON 窗口重入、隐藏视图画图、回放时机——都不是。本机没有 cdb，写了 `scripts/stackdump.py`（dbghelp + ctypes，抓指定进程主线程调用栈，PDB 在 build/Debug 就能解符号），一抓就看到栈顶在 `AlarmPanel::rebuild` ← `AlarmCenter::onSpcViolation` ← `SpcStore::violation`。教训写进 memory。
+  **真机**（12 工位、Sim 相机 10 fps）：跑 30 s 后仍响应；「下一页」→ 工位10–12 排 2×2、实况照画（`m8-t3-paging-page1.png` 是第一页）；右键工位10 顶部条 → 弹出独立窗口实况（`m8-t3-popout.png`）；左栏点工位1 → 翻回第一页，弹窗里工位10 仍在更新（`m8-t3-paging-flipback.png`）。用例：`TestStationPager` 4 条；`TestAlarmCenter` 补计次/最近件号/换规则才新增。全量 **865 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。检查用的 12 工位方案文件已删。
+- **关联功能**: M8 部署与可维护 T3（U-01/U-15）第二刀；报警中心 O-08 缺陷修复
+
 ### 20:35 - M8-T3 第一刀（U-01）：操作员 / 工程师两套画面 + 布局随方案存（界面/HMI 线）
 - **修改文件**: `src/09界面/布局/{LayoutSet.h,LayoutSet.cpp}`（新增）、`src/09界面/布局/{LayoutEditor.h,LayoutEditor.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestLayoutSet.cpp（新增）}`、`docs/images/{m8-t3-layout-editor-screens.png,m8-t3-engineer-screen.png,m8-t3-operator-screen.png}`（新增）
 - **修改类型**: 新增 / 修改

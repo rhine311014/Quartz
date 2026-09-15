@@ -98,4 +98,18 @@ TEST_CASE("AlarmCenter: 相机断开入账、重连不入账；看门狗静默�
     CHECK(c.records().size() == 3);
     CHECK(c.records()[0].strSource == "SPC 工位1/找圆/直径");
     CHECK(c.records()[0].level == AlarmLevel::Warn);
+    CHECK(c.records()[0].nPartNo == 77);
+    CHECK(c.records()[0].nRepeat == 1);
+    // 20260915 ZJH 真机 12 工位复现的报警洪水：同一项同一规则每件都来，不许每件一条——计次并记最近件号；换一条规则才是新条目
+    int nChanged = 0;
+    QObject::connect(&c, &AlarmCenter::changed, [&] { ++nChanged; });
+    c.onSpcViolation(QStringLiteral("工位1"), QStringLiteral("找圆"), QStringLiteral("直径"), 2, 78);
+    c.onSpcViolation(QStringLiteral("工位1"), QStringLiteral("找圆"), QStringLiteral("直径"), 2, 79);
+    CHECK(c.records().size() == 3);
+    CHECK(c.records()[0].nRepeat == 3);
+    CHECK(c.records()[0].nPartNo == 79);
+    CHECK(nChanged == 2);   // 计次也算变化（面板要显示 ×3），但不发 raised
+    c.onSpcViolation(QStringLiteral("工位1"), QStringLiteral("找圆"), QStringLiteral("直径"), 5, 80);
+    CHECK(c.records().size() == 4);
+    CHECK(c.records()[0].strText == "触发规则 5");
 }

@@ -257,6 +257,7 @@ add_executable(quartz_tests
     TestFlowCanvasModel.cpp
     # 20260907 ZJH U1-c Task 1：gridShape 工位数→行列映射 + StepGate 逐帧步进状态机，两段纯 QtCore 逻辑
     TestGridShape.cpp
+    TestStationPager.cpp
     TestStepGate.cpp
     # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
     # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例

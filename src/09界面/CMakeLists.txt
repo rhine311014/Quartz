@@ -87,6 +87,11 @@ add_library(quartz_ui STATIC
     运行画面/StationTile.cpp
     运行画面/StationGrid.h
     运行画面/StationGrid.cpp
+    # 20260915 ZJH M8-T3 第二刀（U-15）：>9 工位分页（纯逻辑 StationPager，见 TestStationPager.cpp）+ 工位独立弹窗
+    运行画面/StationPager.h
+    运行画面/StationPager.cpp
+    运行画面/StationPopOut.h
+    运行画面/StationPopOut.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

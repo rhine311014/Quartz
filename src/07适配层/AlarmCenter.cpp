@@ -10,10 +10,16 @@ AlarmCenter::AlarmCenter(int nCapacity, QObject* pParent)
     qRegisterMetaType<quartz::ui::AlarmRecord>("quartz::ui::AlarmRecord");   // 将来若有人队列连接 raised，元类型得已登记
 }
 
-quint64 AlarmCenter::raise(AlarmLevel level, const QString& strSource, const QString& strText) {
+quint64 AlarmCenter::raise(AlarmLevel level, const QString& strSource, const QString& strText, quint64 nPartNo) {
     // 20260915 ZJH 去重：同源同文且未确认的已有一条 → 不新增。相机断开会每秒来一条"断开"，台账里只该有一条
-    for (const AlarmRecord& r : m_vecRecords) {
-        if (!r.bAcked && r.strSource == strSource && r.strText == strText) return r.nId;
+    for (AlarmRecord& r : m_vecRecords) {
+        if (!r.bAcked && r.strSource == strSource && r.strText == strText) {
+            // 20260915 ZJH 去重命中：不新增，计次并记最近件号。changed 照发——"×37"是操作员要看的信息；面板那头合并重摆
+            ++r.nRepeat;
+            if (nPartNo != 0) r.nPartNo = nPartNo;
+            emit changed();
+            return r.nId;
+        }
     }
     AlarmRecord rec;
     rec.nId = m_nNextId++;
@@ -21,6 +27,7 @@ quint64 AlarmCenter::raise(AlarmLevel level, const QString& strSource, const QSt
     rec.level = level;
     rec.strSource = strSource;
     rec.strText = strText;
+    rec.nPartNo = nPartNo;
     m_vecRecords.push_back(rec);
     while (m_vecRecords.size() > m_nCapacity) m_vecRecords.removeFirst();   // 环形：最旧的先丢（哪怕它还没确认——台账不是无限的）
     emit raised(rec);
@@ -121,8 +128,9 @@ void AlarmCenter::onWatchdog(const QString& strWorker, int nState, qint64 nSilen
 }
 
 void AlarmCenter::onSpcViolation(const QString& strStation, const QString& strNode, const QString& strItem, int nRule, quint64 nPartNo) {
+    // 20260915 ZJH 件号不进文案（进 nPartNo）：进了文案每件都是新条目，12 工位 × 10 fps 就是每秒上百条——真机上主线程被面板重摆吃死
     raise(AlarmLevel::Warn, QStringLiteral("SPC %1/%2/%3").arg(strStation, strNode, strItem),
-          QStringLiteral("触发规则 %1（件号 %2）").arg(nRule).arg(nPartNo));
+          QStringLiteral("触发规则 %1").arg(nRule), nPartNo);
 }
 
 }
