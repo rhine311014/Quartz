@@ -42,3 +42,7 @@ add_subdirectory(30成像质量)
 add_subdirectory(31表面纹理)
 # 20260916 ZJH M6e P2：划痕（书 10.2.3 / 16.2：lines_gauss 亚像素脊线 → 长度筛 → 条数/最长/总长/最宽）
 add_subdirectory(32划痕)
+# 20260916 ZJH M6e P4：灰度相关匹配 NCC（书 11.1.2 / 11.4.2，缺口存档 A-07：失焦、轻微形变、纹理件用它）
+add_subdirectory(33灰度匹配)
+# 20260916 ZJH M6e P5：形变匹配（书 11.4.5–11.4.7：局部形变 / 透视形变 / 描述符，一个节点三种模式）
+add_subdirectory(34形变匹配)

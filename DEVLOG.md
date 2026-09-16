@@ -2,6 +2,32 @@
 
 ## [2026-09-16]
 
+### 23:57 - M6e P5：形变匹配节点 DeformableMatch（书 11.4.5–11.4.7：局部形变 / 透视形变 / 描述符）
+- **修改文件**: `src/06检测工具/34形变匹配/{DeformableMatchParams.h,.cpp,DeformableMatchTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestDeformableMatch.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`, `src/06检测工具/README.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户拍板「这些都做」，原定 P2 存档的三种形变匹配并成**一个节点三种模式**，按「件怎么变」选：local（件本身会弯/胀，`find_local_deformable_model`，结果带**变形后的模型轮廓**叠加；HALCON 不回角度，`angle` = NaN、base 纯平移）、planar（刚性平面斜看，`find_planar_uncalib_deformable_model`，结果是单应 `hom`）、descriptor（纹理件要快，Harris 角点 + 描述符，`find_uncalib_descriptor_model`，分数统一成内点比例 0..1）。
+  **base 的口径**：透视/描述符给投影变换，下游基准系只吃仿射，`base` = 单应在模型区域四角上的最小二乘仿射逼近（`vector_to_hom_mat2d`），角度从它取；完整单应另给 `hom`（9 个数）。位置 = 单应把模型原点 (0,0) 映到图上，原点 = 模板域重心 = 区域中心——用例用一个已知单应做透视图，透视模式位置到 1.5%、hom 映左上角误差 < 2 px、base 中心 < 1.5 px / 四角 < 3 px；描述符在同一张透视图上内点比例 0.82、位置 < 2.5 px；局部模式平移 (15,−10) 转 8° 位置到 1.5–2%。
+  **资产**：`.dfm` / `.dsm` + `.model.json` 带 mode——局部与透视共用后缀，拿透视模型跑局部查找 HALCON 会抛错，装载时先按元数据拦成一句人话（用例：同一个 .dfm 按 planar 装 → ConfigError 说明「模式」）。`mode` 是建模输入，改了照 NCC 的三条状态裁定走。透视与描述符的查找走过程式接口 `HalconCpp::FindPlanarUncalibDeformableModel(...)`，不用成员函数的 `HHomMat2DArray` 返回值，按 9 个一组切 HTuple。
+  **顺手修的一处状态缺陷**（NCC 同款）：只把参考图路径清空会走进「源改了」分支，把训好的内存模型标成没有——现在源改了但既装不了也没得训时，内存模型留着（它仍对应当前建模输入）。用例照的就是这一条。形变匹配 3 组 98 断言、NCC 3 组 102 断言全绿。README 加 M6e 章：六个条目的设计理由、被事实纠正的断言、明确没做的部分
+- **关联功能**: M6e 按书补齐 / 算法线
+
+### 23:56 - M6e P4：灰度相关匹配节点 NccMatch（书 11.1.2 / 11.4.2，缺口存档 A-07）
+- **修改文件**: `src/06检测工具/33灰度匹配/{NccMatchParams.h,.cpp,NccMatchTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestNccMatch.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 与形状匹配并列的第二种定位：`create_ncc_model` / `find_ncc_model`。书表 11.1 的分野——形状匹配靠边缘梯度，失焦、轻微形变、纹理复杂的件边缘一糊就没了；NCC 拿整块灰度做归一化互相关，对线性光照变化不敏感，代价是不抗缩放、不抗遮挡、不抗大旋转。模板是参考图上模型区域这一**块图**（`reduce_domain`，不是轮廓），提示里写明「框里的背景也算模板的一部分」。
+  **同一条 base 契约**：run() 发布 `base` = 参考图坐标 → 当前图坐标的刚体变换（`vector_angle_to_rigid`），参考点是**训练时**模型区域中心的快照，随模型同生同死，写进 `<stem>.model.json`；第二个实例只给 modelFile 也能重建同一个 base（用例用暗圆心 (75,150) 经 base 映射与真值比到 1%）。**资产链路照差分比对那套**（递增计数器 + `.ncm` + `.model.json`、先写 `.tmp` 再改名、按基名互斥），不照抄形状匹配带摘要与三份资产的重版本——NCC 只有一个文件、四个建模参数，摘要那层在这里是空转。
+  **三条状态裁定**（与形状匹配终审 C1 同源）：① 第一次 applyParams 不算点击——盘上有模型就直接装，参考图文件删了也能开机（用例删掉 ref.png 后带 trainRequest=9 开机照样找到）；② 此后递增 trainRequest 才是点击，参考图没了训练失败要报回来、模型状态不变；③ 建模输入（ROI / 层数 / 角度 / 极性）改了旧模型一律作废，有参考图当场重训，没有就 ConfigError，「旧模型 + 新原点」的静默平移一条不留。
+  **用例里一条被事实纠正的断言**：原打算钉「糊图上 NCC 分数 ≥ 形状匹配」，实测高斯 11 模糊后形状匹配 0.993、NCC 0.979——合成件是干净台阶边，高斯糊只降幅值不动方向，形状模型的 auto 对比度照样吃得下；书说的「糊图选 NCC」指的是真机上纹理件 + 失焦 + 噪声，合成台阶边证不了那句话。改成只记录不比大小，注释里写明原因。保留的判据：糊图上 NCC 分数 > 0.8、位置误差 < 1.5%；平移 (20,15) 旋转 10° 位姿到 1%；两份件 numMatches=2 数出两条、列表与标量口径一致。三组 102 断言全绿，零警告
+- **关联功能**: M6e 按书补齐 / 算法线
+
+### 23:55 - M6e P3：斑点分割加区域生长与分水岭、轮廓缺陷加共线连接（书 6.2 / 6.3 / 10.3.2）
+- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/06检测工具/27轮廓缺陷/{ContourDefectParams.h,ContourDefectParams.cpp,ContourDefectTool.cpp}`, `src/tests/TestBlob.cpp`, `src/tests/TestContourDefect.cpp`
+- **修改类型**: 修改
+- **修改内容**: 两处既有节点按书补分割/连接方式，都是新增枚举值，老配方一个字段不用改。
+  **斑点 `segMode` 加 `regionGrow` / `watershed`**（书 6.2 区域生长、6.3 分水岭）。区域生长（`regiongrowing`）按局部均匀性长，不靠一个全局阈值——渐变照明下从 60 亮到 110 的件，固定阈值只能切到一半，它整块拿下（用例①）。生长出来的是**全部**均匀区，背景自己就是最大的一片，所以加了一条极性 + 背景规则：按均值相对 ROI 均值 ± `segMargin` 选极性，再把面积占 ROI 一半以上的那片当背景剔掉（第一版没这条，极性选 light 而件是暗的时把亮背景当成了斑）。分水岭切的是「粘连」：**第一版在灰度上做**（书 6.3 木材例子是灰度低洼，那样对），两个相切的亮圆在灰度上是一片平的、没有岭，切不开；改成在前景的**距离变换**上做——每个圆各有一个峰、颈部是一道谷，反相后颈部就是岭。`watershedsThresh` 的单位随之从灰度改成 px（缺省 3）。第三版的坑：切口先与「腐蚀过的前景」求交，颈部两端贴着外圈的一两个像素切不到，两圆照样连着；诊断证实 `watersheds_threshold` 的盆地把整幅图铺满（两盆各 20000 px、前景减盆地并集 = 0），界线从颈部穿出去进背景、不沿斑的外圈走，于是直接拿盆地内边界与前景求交即可，不剥外圈。用例②：两个 r=21、圆心距 40 的相切圆，固定阈值数出 1、分水岭数出 2，总面积只掉 28 px。
+  **轮廓缺陷加 `joinMode`（adjacent / collinear）+ `joinGap`**（书 10.3.2）。端点相邻是原来的行为，只看端点距离；共线（`union_collinear_contours_xld`）还要求方向差 ≤ 0.1 rad、横向错位 ≤ 3 px，边被缺口/遮挡断开时不会把转角处的另一条边误接进来。用例的场景改了三版：第一版「同一条边中间缺一段」——canny 会把缺口两侧的转角连着描成一条 L 形，两种接法根本没事可做；第二版错开 6 px 的两截，但长的那截转角尾巴 6 px 进了最长轮廓，共线残差被尾巴抬到 0.98；第三版让**尾巴只有 1 px 的那截更长**，共线：残差 < 0.8、缺陷 0；端点相邻硬接成带台阶的一条：残差 ≥ 3 倍、缺陷 ≥ 1。斑点 7 组 223 断言、轮廓缺陷 5 组 93 断言全绿
+- **关联功能**: M6e 按书补齐 / 算法线
+
 ### 23:50 - M6e P2：划痕节点 ScratchLines（书 10.2.3 / 16.2，lines_gauss）
 - **修改文件**: `src/06检测工具/32划痕/{ScratchLinesParams.h,.cpp,ScratchLinesTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestScratchLines.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增

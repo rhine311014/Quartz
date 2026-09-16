@@ -37,4 +37,4 @@ add_dependencies(quartz_tests quartz_tool_findellipse quartz_tool_findrect quart
                               quartz_tool_caliper_array quartz_tool_contourdefect
                               quartz_tool_variationcompare quartz_tool_imagequality)
 # 20260916 ZJH M6e：本切片新算子，同样只编 quartz_tests 也要带上
-add_dependencies(quartz_tests quartz_tool_surfacetexture quartz_tool_scratchlines)
+add_dependencies(quartz_tests quartz_tool_surfacetexture quartz_tool_scratchlines quartz_tool_nccmatch quartz_tool_deformablematch)

@@ -1,0 +1,161 @@
+#include "DeformableMatchParams.h"
+#include <QVariantMap>
+#include "ToolHelpers.h"   // 20260916 ZJH spec()/validateParams 的唯一出处
+namespace quartz::tools {
+const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
+    static const QVector<abi::ParamSpec> s_vecSpecs = [] {
+        using T = abi::ParamTier; using P = abi::ParamType;
+        QVector<abi::ParamSpec> v;
+        abi::ParamSpec mode = spec("mode", "形变类型", T::Field, "模型", P::Enum, QStringLiteral("local"));
+        mode.lstEnumValue = {QStringLiteral("local"), QStringLiteral("planar"), QStringLiteral("descriptor")};
+        mode.lstEnumText = {QStringLiteral("局部形变"), QStringLiteral("透视形变"), QStringLiteral("描述符")};
+        mode.strTip = QStringLiteral("按「件怎么变」选（书 11.4.5–11.4.7）：件本身会弯/胀（薄膜、软包）选局部形变，结果带变形后的轮廓；"
+                                     "件是平面、相机斜看（标签、板卡）选透视形变，结果是单应矩阵；纹理丰富还要快选描述符，"
+                                     "靠角点而不是边缘，分数是内点比例。改这一项要重训");
+        v.push_back(mode);
+        abi::ParamSpec roi = spec("modelRoi", "模型区域", T::Field, "模型", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
+        roi.lstEnumText = {QStringLiteral("rect1")};
+        roi.strTip = QStringLiteral("参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——"
+                                    "描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）");
+        v.push_back(roi);
+        abi::ParamSpec ri = spec("refImage", "参考图", T::Field, "模型", P::Text, QString());
+        ri.strTip = QStringLiteral("训练用的参考图路径（相对路径按配方目录解）。给了它就能训；留空则只从「模型文件」装载");
+        v.push_back(ri);
+        abi::ParamSpec mf = spec("modelFile", "模型文件", T::Field, "模型", P::Text, QString());
+        mf.strTip = QStringLiteral("训练完落盘的路径（局部/透视是 .dfm，描述符是 .dsm，后缀按模式自动定）。**留空就只在内存里**——换配方或重启就没了");
+        v.push_back(mf);
+        abi::ParamSpec tr = spec("trainRequest", "训练计数", T::Expert, "模型", P::Int, 0);
+        tr.varMin = 0; tr.varMax = 1000000000;
+        tr.strTip = QStringLiteral("递增一次 = 用参考图重训一次。界面的「训练」按钮改的就是它（与形状匹配、NCC 同一套机制）");
+        v.push_back(tr);
+        abi::ParamSpec nl = spec("numLevels", "金字塔层数", T::Expert, "建模", P::Int, 0);
+        nl.varMin = 0; nl.varMax = 10; nl.strTip = QStringLiteral("0 = auto");
+        nl.strDependKey = QStringLiteral("mode"); nl.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(nl);
+        abi::ParamSpec as = spec("angleStart", "起始角", T::Field, "建模", P::Double, -30.0);
+        as.varMin = -180.0; as.varMax = 180.0; as.nDecimals = 1; as.strSuffix = QStringLiteral("°");
+        as.strDependKey = QStringLiteral("mode"); as.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        as.strTip = QStringLiteral("形变模型的角度范围越窄越快；描述符模式不用角度（透视本身就含旋转）");
+        v.push_back(as);
+        abi::ParamSpec ae = spec("angleExtent", "角度范围", T::Field, "建模", P::Double, 60.0);
+        ae.varMin = 0.0; ae.varMax = 360.0; ae.nDecimals = 1; ae.strSuffix = QStringLiteral("°");
+        ae.strDependKey = QStringLiteral("mode"); ae.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(ae);
+        abi::ParamSpec ast = spec("angleStep", "角度步长", T::Expert, "建模", P::Double, 0.0);
+        ast.varMin = 0.0; ast.varMax = 45.0; ast.nDecimals = 2; ast.strSuffix = QStringLiteral("°"); ast.strTip = QStringLiteral("0 = auto");
+        ast.strDependKey = QStringLiteral("mode"); ast.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(ast);
+        abi::ParamSpec smn = spec("scaleMin", "最小缩放", T::Field, "建模", P::Double, 0.9);
+        smn.varMin = 0.1; smn.varMax = 1.0; smn.nDecimals = 2;
+        smn.strDependKey = QStringLiteral("mode"); smn.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        smn.strTip = QStringLiteral("行列同一个缩放范围。范围给宽了会慢，也更容易在纹理里找到假的");
+        v.push_back(smn);
+        abi::ParamSpec smx = spec("scaleMax", "最大缩放", T::Field, "建模", P::Double, 1.1);
+        smx.varMin = 1.0; smx.varMax = 10.0; smx.nDecimals = 2;
+        smx.strDependKey = QStringLiteral("mode"); smx.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(smx);
+        abi::ParamSpec ct = spec("contrast", "对比度", T::Expert, "建模", P::Int, 0);
+        ct.varMin = 0; ct.varMax = 255; ct.strTip = QStringLiteral("0 = auto。模板里边缘的最低梯度幅值；调高会丢弱边");
+        ct.strDependKey = QStringLiteral("mode"); ct.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(ct);
+        abi::ParamSpec mc = spec("minContrast", "最低对比度", T::Expert, "建模", P::Int, 0);
+        mc.varMin = 0; mc.varMax = 255; mc.strTip = QStringLiteral("0 = auto。查找时图上边缘至少要有的梯度幅值，压噪声用");
+        mc.strDependKey = QStringLiteral("mode"); mc.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(mc);
+        abi::ParamSpec det = spec("detector", "角点检测", T::Expert, "建模", P::Enum, QStringLiteral("harris_binomial"));
+        det.lstEnumValue = {QStringLiteral("harris_binomial"), QStringLiteral("harris"), QStringLiteral("lepetit")};
+        det.lstEnumText = {QStringLiteral("Harris 二项式"), QStringLiteral("Harris"), QStringLiteral("Lepetit")};
+        det.strDependKey = QStringLiteral("mode"); det.lstShowWhen = {QStringLiteral("descriptor")};
+        det.strTip = QStringLiteral("harris_binomial 最稳，lepetit 最快但角点质量差些");
+        v.push_back(det);
+        abi::ParamSpec ms = spec("minScore", "最低分数", T::Field, "查找", P::Double, 0.5);
+        ms.varMin = 0.0; ms.varMax = 1.0; ms.nDecimals = 2;
+        ms.strTip = QStringLiteral("低于它的候选直接不报。局部/透视：模型边缘被找到的比例；描述符：内点比例。都是 0..1");
+        v.push_back(ms);
+        abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
+        nm.varMin = 0; nm.varMax = 100; nm.strTip = QStringLiteral("0 = 全部"); v.push_back(nm);
+        abi::ParamSpec mo = spec("maxOverlap", "最大重叠", T::Expert, "查找", P::Double, 0.5);
+        mo.varMin = 0.0; mo.varMax = 1.0; mo.nDecimals = 2;
+        mo.strDependKey = QStringLiteral("mode"); mo.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(mo);
+        abi::ParamSpec gr = spec("greediness", "贪婪度", T::Expert, "查找", P::Double, 0.9);
+        gr.varMin = 0.0; gr.varMax = 1.0; gr.nDecimals = 2;
+        gr.strDependKey = QStringLiteral("mode"); gr.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        gr.strTip = QStringLiteral("越高越快、越容易漏；0 = 保证不漏但最慢");
+        v.push_back(gr);
+        v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        abi::ParamSpec smin = spec("scoreMin", "分数下限", T::Judge, "判定", P::Double, 0.6);
+        smin.varMin = 0.0; smin.varMax = 1.0; smin.nDecimals = 2; v.push_back(smin);
+        abi::ParamSpec cmin = spec("countMin", "个数下限", T::Judge, "判定", P::Int, 1);
+        cmin.varMin = 0; cmin.varMax = 100; cmin.strTip = QStringLiteral("0 = 找不到也不判 NG"); v.push_back(cmin);
+        return v;
+    }();
+    return s_vecSpecs;
+}
+
+bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
+    abi::ParamSet c = params;
+    if (!validateParams(specs(), c, pErr, "DeformableMatch")) return false;
+    const QVariantMap roi = c.value(QStringLiteral("modelRoi")).toMap();
+    const double dR1 = roi.value(QStringLiteral("r1")).toDouble(), dC1 = roi.value(QStringLiteral("c1")).toDouble();
+    const double dR2 = roi.value(QStringLiteral("r2")).toDouble(), dC2 = roi.value(QStringLiteral("c2")).toDouble();
+    // 跨键：模板至少 16×16——形变模型要建金字塔、描述符要凑得出角点
+    if (dR2 - dR1 < 16.0 || dC2 - dC1 < 16.0) {
+        if (pErr) *pErr = QStringLiteral("模型区域太小（%1×%2）：至少 16×16").arg(dC2 - dC1, 0, 'f', 0).arg(dR2 - dR1, 0, 'f', 0);
+        return false;
+    }
+    const double dSMin = c.value(QStringLiteral("scaleMin")).toDouble(), dSMax = c.value(QStringLiteral("scaleMax")).toDouble();
+    if (dSMax < dSMin) {   // 跨键：单键范围已各自钳在 [0.1,1] / [1,10]，这里只剩相等或反向
+        if (pErr) *pErr = QStringLiteral("scaleMax（%1）不能小于 scaleMin（%2）").arg(dSMax).arg(dSMin);
+        return false;
+    }
+    m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
+    m_strMode = c.value(QStringLiteral("mode")).toString();
+    m_strRefImage = c.value(QStringLiteral("refImage")).toString();
+    m_strModelFile = c.value(QStringLiteral("modelFile")).toString();
+    m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();
+    m_roi.dR1 = dR1; m_roi.dC1 = dC1; m_roi.dR2 = dR2; m_roi.dC2 = dC2;
+    m_nNumLevels = c.value(QStringLiteral("numLevels")).toInt();
+    m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();
+    m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
+    m_dAngleStep = c.value(QStringLiteral("angleStep")).toDouble();
+    m_dScaleMin = dSMin; m_dScaleMax = dSMax;
+    m_nContrast = c.value(QStringLiteral("contrast")).toInt();
+    m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
+    m_strDetector = c.value(QStringLiteral("detector")).toString();
+    m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
+    m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
+    m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
+    m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
+    m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
+    m_nCountMin = c.value(QStringLiteral("countMin")).toInt();
+    return true;
+}
+
+void DeformableMatchParams::toJson(QJsonObject& o) const {
+    o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
+    o.insert(QStringLiteral("mode"), m_strMode);
+    o.insert(QStringLiteral("refImage"), m_strRefImage);
+    o.insert(QStringLiteral("modelFile"), m_strModelFile);
+    o.insert(QStringLiteral("trainRequest"), m_nTrainRequest);
+    o.insert(QStringLiteral("modelRoi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
+    o.insert(QStringLiteral("numLevels"), m_nNumLevels);
+    o.insert(QStringLiteral("angleStart"), m_dAngleStart);
+    o.insert(QStringLiteral("angleExtent"), m_dAngleExtent);
+    o.insert(QStringLiteral("angleStep"), m_dAngleStep);
+    o.insert(QStringLiteral("scaleMin"), m_dScaleMin);
+    o.insert(QStringLiteral("scaleMax"), m_dScaleMax);
+    o.insert(QStringLiteral("contrast"), m_nContrast);
+    o.insert(QStringLiteral("minContrast"), m_nMinContrast);
+    o.insert(QStringLiteral("detector"), m_strDetector);
+    o.insert(QStringLiteral("minScore"), m_dMinScore);
+    o.insert(QStringLiteral("numMatches"), m_nNumMatches);
+    o.insert(QStringLiteral("maxOverlap"), m_dMaxOverlap);
+    o.insert(QStringLiteral("greediness"), m_dGreediness);
+    o.insert(QStringLiteral("scoreMin"), m_dScoreMin);
+    o.insert(QStringLiteral("countMin"), m_nCountMin);
+}
+
+void DeformableMatchParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
+
+}   // namespace quartz::tools

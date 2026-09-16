@@ -205,6 +205,8 @@ add_executable(quartz_tests
     TestParamCorrectionLog.cpp
     TestSurfaceTexture.cpp
     TestScratchLines.cpp
+    TestNccMatch.cpp
+    TestDeformableMatch.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp
     # 20260913 ZJH M2-T1：位置修正。四组判据——像素口径（基准把参考点精确映到当前点，含 180° 姿态）、

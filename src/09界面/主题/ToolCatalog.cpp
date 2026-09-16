@@ -22,6 +22,12 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Defect, ToolPurpose::Color}, QStringLiteral("压掉周期纹理/渐变照明让缺陷凸出来，顺带量表面花不花"), {QStringLiteral("纹理"), QStringLiteral("傅里叶"), QStringLiteral("带通"), QStringLiteral("顶帽"), QStringLiteral("共生矩阵"), QStringLiteral("网纹")} },
         { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板找零件在哪、转了多少度，有没有"), {QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度")} },
+        // 20260916 ZJH M6e P4：NCC 灰度匹配。与形状匹配并列——书表 11.1：失焦、轻微形变、纹理件选它；会缩放、有遮挡选形状匹配
+        { QStringLiteral("NccMatch"),    QStringLiteral("灰度匹配"), ToolCategory::Locate,   false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按灰度模板找零件，图糊了、件有点变形也找得到"), {QStringLiteral("NCC"), QStringLiteral("相关"), QStringLiteral("灰度"), QStringLiteral("模板"), QStringLiteral("失焦")} },
+        // 20260916 ZJH M6e P5：形变匹配。件会弯/胀选局部形变（带变形轮廓），平面斜看选透视形变（单应），纹理件要快选描述符
+        { QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), ToolCategory::Locate, false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("件会变形或相机斜看时按边缘/角点找零件，给位置与单应矩阵"), {QStringLiteral("形变"), QStringLiteral("透视"), QStringLiteral("描述符"), QStringLiteral("单应"), QStringLiteral("弯曲")} },
         { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false,
           {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral("沿边缘拟合一条直线，得到角度与直线度"), {QStringLiteral("直线"), QStringLiteral("边"), QStringLiteral("角度"), QStringLiteral("直线度")} },
         // 20260913 ZJH M2-T1：位置修正。归「定位」类——与形状匹配/拟合直线同样是「产出位置信息供别人用」

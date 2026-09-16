@@ -1,0 +1,265 @@
+#include "NccMatchTool.h"
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PathExpand.h"    // abi::resolveRecipePath
+#include "ToolHelpers.h"
+#include <QDir>
+#include <algorithm>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaType>
+#include <QPointF>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+namespace quartz::tools {
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+// 与差分比对同一套：按资产基名互斥，不同节点/产品的模型互不相干
+std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
+    static std::mutex s_mtxRegistry;
+    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
+    std::lock_guard<std::mutex> guard(s_mtxRegistry);
+    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
+    if (!p) p = std::make_shared<std::mutex>();
+    return p;
+}
+}   // namespace
+
+QString NccMatchTool::assetStem() const {
+    const QString strBase = abi::resolveRecipePath(m_params.modelFile());
+    if (strBase.isEmpty()) return QString();
+    const int nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    return (nDot > nSlash) ? strBase.left(nDot) : strBase;
+}
+
+bool NccMatchTool::train(QString* pErr) {
+    const QString strRef = abi::resolveRecipePath(m_params.refImage());
+    if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    try {
+        HalconCpp::HImage ref;
+        ref.ReadImage(strRef.toUtf8().constData());
+        const NccRect1 r = m_params.modelRoi();
+        // 模板 = 参考图上模型区域这一块。NCC 用的是整块灰度（不是边缘），所以裁的是图不是轮廓
+        const HalconCpp::HRegion hoRoi = [&] { HalconCpp::HRegion h; h.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2); return h; }();
+        const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);
+        // create_ncc_model：NumLevels/AngleStep 用 'auto'（HTuple 字符串）或数值；角度是弧度
+        const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple("auto");
+        const HalconCpp::HTuple htStep = m_params.angleStepDeg() > 0.0 ? HalconCpp::HTuple(m_params.angleStepDeg() * kPi / 180.0) : HalconCpp::HTuple("auto");
+        HalconCpp::HNCCModel model;
+        model.CreateNccModel(tmpl, htLevels, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
+                             htStep, HalconCpp::HString(m_params.metric().toUtf8().constData()));
+        m_model = model;
+        // 参考点 = 模型区域中心（HALCON NCC 模型的缺省原点就在模板重心，对矩形域即中心）
+        m_dRefRow = (r.dR1 + r.dR2) * 0.5; m_dRefCol = (r.dC1 + r.dC2) * 0.5;
+        m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;
+        m_bHasModel = true;
+        m_strNoModelReason.clear();
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    return saveAssets(pErr);
+}
+
+bool NccMatchTool::saveAssets(QString* pErr) const {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return true;   // 没给路径 = 只在内存里，不是错误
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strNcm = strStem + QStringLiteral(".ncm"), strJson = strStem + QStringLiteral(".model.json");
+    const QString strTmpNcm = strStem + QStringLiteral(".tmp.ncm"), strTmpJson = strStem + QStringLiteral(".tmp.model.json");
+    QDir().mkpath(QFileInfo(strNcm).absolutePath());
+    auto cleanupTmp = [&] { QFile::remove(strTmpNcm); QFile::remove(strTmpJson); };
+    try {
+        m_model.WriteNccModel(strTmpNcm.toUtf8().constData());
+    } catch (HalconCpp::HException& e) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("refRow"), m_dRefRow); o.insert(QStringLiteral("refCol"), m_dRefCol);
+    o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
+    o.insert(QStringLiteral("refImage"), m_params.refImage());
+    QFile f(strTmpJson);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写模型元数据失败：%1").arg(strTmpJson);
+        return false;
+    }
+    f.close();
+    QFile::remove(strNcm); QFile::remove(strJson);
+    if (!QFile::rename(strTmpNcm, strNcm) || !QFile::rename(strTmpJson, strJson)) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strNcm);
+        return false;
+    }
+    return true;
+}
+
+bool NccMatchTool::loadAssets(QString* pErr) {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return false;
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strNcm = strStem + QStringLiteral(".ncm"), strJson = strStem + QStringLiteral(".model.json");
+    if (!QFile::exists(strNcm) || !QFile::exists(strJson)) {
+        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1").arg(strNcm);
+        return false;
+    }
+    QFile f(strJson);
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("读不了元数据：%1").arg(strJson); return false; }
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    try {
+        HalconCpp::HNCCModel model;
+        model.ReadNccModel(strNcm.toUtf8().constData());
+        m_model = model;
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
+    m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    m_bHasModel = true;
+    m_strNoModelReason.clear();
+    return true;
+}
+
+bool NccMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    NccMatchParams next;
+    if (!next.fromSet(params, pErr)) return false;
+    // 20260916 ZJH 与差分比对/形状匹配同一套：**第一次 applyParams 不算一次点击**——装载配方时 trainRequest 可能已经是 5，
+    // 那不该在开机时触发训练
+    const bool bFirst = !m_bParamsEverSet;
+    const bool bTrainRequested = !bFirst && next.trainRequest() != m_params.trainRequest();
+    const bool bInputsChanged = !bFirst && next.modelBuildInputsDiffer(m_params);
+    const bool bSourceChanged = bFirst || next.modelFile() != m_params.modelFile() || next.refImage() != m_params.refImage();
+    m_params = next;
+    m_bParamsEverSet = true;
+    QString strErr;
+    if (bTrainRequested) {
+        // 点了训练：必须有参考图。训失败是配置错，回给调用方；模型状态不变
+        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QStringLiteral("trainRequest 递增了但 refImage 为空，无法训练"); return false; }
+        if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+        return true;
+    }
+    if (bInputsChanged) {
+        // 20260916 ZJH 与形状匹配终审 C1 同一条裁定：建模输入改了，旧模型一律作废——有参考图当场重训，没有就报 ConfigError，
+        // 「旧模型 + 新原点」的静默平移一条也不许留
+        if (!m_params.refImage().isEmpty()) {
+            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+            return true;
+        }
+        m_bHasModel = false;
+        m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
+        return true;
+    }
+    if (!m_bHasModel || bSourceChanged) {
+        // 没有点击：盘上有模型就直接装（开机装配方、trainRequest 已经是 5 也不该重训）；装不上再看有没有参考图可训；
+        // 两样都没有不算 applyParams 失败（可能文件还没训出来），run() 报 ConfigError
+        if (!m_params.modelFile().isEmpty() && loadAssets(&strErr)) return true;
+        // 源（参考图/模型文件路径）改了但既装不了也没得训：内存里的模型仍对应当前建模输入，留着——
+        // 只是把参考图清空不该让一个训好的模型消失
+        if (m_bHasModel) return true;
+        if (!m_params.refImage().isEmpty()) {
+            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+            return true;
+        }
+        m_strNoModelReason = m_params.modelFile().isEmpty() ? QString() : strErr;
+    }
+    return true;
+}
+
+QVector<abi::FieldDesc> NccMatchTool::outputFields() const {
+    return {field("found", "找到", QMetaType::Bool), field("count", "个数", QMetaType::Int),
+            field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"),
+            field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
+            field("rows", "全部行", QMetaType::QVariantList, "px", true), field("cols", "全部列", QMetaType::QVariantList, "px", true),
+            field("angles", "全部角度", QMetaType::QVariantList, "°", true), field("scores", "全部分数", QMetaType::QVariantList, "", true),
+            field(abi::kFieldBase, "基准", QMetaType::UnknownType),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
+            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+
+abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("found"), {false});
+    table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
+    for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
+    for (const char* szKey : {"rows", "cols", "angles", "scores"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    if (!m_bHasModel) {
+        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        return abi::ToolStatus::ConfigError;
+    }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    try {
+        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        HalconCpp::HTuple htRow, htCol, htAngle, htScore;
+        const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple(static_cast<Hlong>(0));
+        // find_ncc_model 的 SubPixel 是 'true'/'false' 字符串；NumLevels=0 = 用模型建时的层数
+        m_model.FindNccModel(img, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
+                             m_params.minScore(), static_cast<Hlong>(m_params.numMatches()), m_params.maxOverlap(),
+                             HalconCpp::HString(m_params.subpixel().toUtf8().constData()), htLevels,
+                             &htRow, &htCol, &htAngle, &htScore);
+        const Hlong nCount = htScore.Length();
+        QVector<abi::OverlayItem> ov;
+        if (nCount <= 0) {
+            ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+            const bool bOkNone = m_params.countMin() <= 0;
+            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOkNone});
+            return abi::ToolStatus::Ok;   // 找不到是业务结果
+        }
+        QVariantList rows, cols, angles, scores;
+        for (Hlong i = 0; i < nCount; ++i) {
+            rows << htRow[i].D(); cols << htCol[i].D(); angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();
+            // 叠加：模型框按找到的位姿画
+            const double dR = htRow[i].D(), dC = htCol[i].D(), dA = htAngle[i].D();
+            abi::OverlayItem it = rectOverlay(dR, dC, dA, m_dRefLen1, m_dRefLen2);
+            it.color = abi::OverlayColor::Ok;
+            ov.push_back(it);
+        }
+        const double dRow = htRow[0].D(), dCol = htCol[0].D(), dAngle = htAngle[0].D(), dScore = htScore[0].D();
+        // base：参考图坐标 → 当前图坐标的刚体变换。参考点是训练时模型区域中心的快照
+        HalconCpp::HHomMat2D base;
+        base.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, dRow, dCol, dAngle);
+        table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});
+        table.setScalar(ctx.strNode, QStringLiteral("angle"), {dAngle * 180.0 / kPi});
+        table.setScalar(ctx.strNode, QStringLiteral("score"), {dScore});
+        table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
+        table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
+        table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
+        table.setScalar(ctx.strNode, QStringLiteral("angles"), angles); table.setScalar(ctx.strNode, QStringLiteral("scores"), scores);
+        const bool bScoreOk = abi::CheckItem::inRange(dScore, m_params.scoreMin(), 1e9);
+        const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
+        const bool bOk = bScoreOk && bCountOk;
+        for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数"); itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("score"));
+        itScore.dValue = dScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
+        abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
+        itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.dMax = 1e9; itCount.bOk = bCountOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itCount}));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+
+}   // namespace quartz::tools

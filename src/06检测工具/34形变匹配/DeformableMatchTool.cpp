@@ -1,0 +1,353 @@
+#include "DeformableMatchTool.h"
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PathExpand.h"    // abi::resolveRecipePath
+#include "ToolHelpers.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaType>
+#include <QPointF>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+namespace quartz::tools {
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+// 与差分比对/NCC 同一套：按资产基名互斥，不同节点/产品的模型互不相干
+std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
+    static std::mutex s_mtxRegistry;
+    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
+    std::lock_guard<std::mutex> guard(s_mtxRegistry);
+    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
+    if (!p) p = std::make_shared<std::mutex>();
+    return p;
+}
+// 单应把模型坐标系里的点（原点 = 参考点）映到当前图：返回 (row, col)
+QPointF modelToImage(const HalconCpp::HHomMat2D& hom, double dRelRow, double dRelCol) {
+    double dQy = 0.0, dQw = 1.0;
+    const double dQx = hom.ProjectiveTransPoint2d(dRelRow, dRelCol, 1.0, &dQy, &dQw);
+    if (std::abs(dQw) < 1e-12) return QPointF(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
+    return QPointF(dQx / dQw, dQy / dQw);   // x 存 row、y 存 col，只在本文件内部这么用
+}
+}   // namespace
+
+QString DeformableMatchTool::modelExt() const { return isDescriptor() ? QStringLiteral(".dsm") : QStringLiteral(".dfm"); }
+
+QString DeformableMatchTool::assetStem() const {
+    const QString strBase = abi::resolveRecipePath(m_params.modelFile());
+    if (strBase.isEmpty()) return QString();
+    const int nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    return (nDot > nSlash) ? strBase.left(nDot) : strBase;
+}
+
+bool DeformableMatchTool::train(QString* pErr) {
+    const QString strRef = abi::resolveRecipePath(m_params.refImage());
+    if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    try {
+        HalconCpp::HImage ref;
+        ref.ReadImage(strRef.toUtf8().constData());
+        const DefRect1 r = m_params.modelRoi();
+        HalconCpp::HRegion hoRoi; hoRoi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
+        const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);
+        if (isDescriptor()) {
+            // 描述符模型：角点检测器 + 缺省描述符参数；Seed 固定，训练结果可复现
+            HalconCpp::HDescriptorModel model;
+            model.CreateUncalibDescriptorModel(tmpl, HalconCpp::HString(m_params.detector().toUtf8().constData()),
+                                               HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(), 42);
+            m_descModel = model;
+        } else {
+            // 形变模型（局部/透视同一个建模入口，找的时候分家）：'auto' 走 HTuple 字符串，数值走 HTuple 数
+            const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple("auto");
+            const HalconCpp::HTuple htStep = m_params.angleStepDeg() > 0.0 ? HalconCpp::HTuple(m_params.angleStepDeg() * kPi / 180.0) : HalconCpp::HTuple("auto");
+            const HalconCpp::HTuple htContrast = m_params.contrast() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.contrast())) : HalconCpp::HTuple("auto");
+            const HalconCpp::HTuple htMinContrast = m_params.minContrast() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.minContrast())) : HalconCpp::HTuple("auto");
+            HalconCpp::HDeformableModel model;
+            if (m_params.mode() == QLatin1String("planar")) {
+                model.CreatePlanarUncalibDeformableModel(tmpl, htLevels, HalconCpp::HTuple(m_params.angleStartDeg() * kPi / 180.0),
+                    HalconCpp::HTuple(m_params.angleExtentDeg() * kPi / 180.0), htStep, m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()),
+                    HalconCpp::HTuple("auto"), m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()), HalconCpp::HTuple("auto"),
+                    HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"), htContrast, htMinContrast, HalconCpp::HTuple(), HalconCpp::HTuple());
+            } else {
+                model.CreateLocalDeformableModel(tmpl, htLevels, HalconCpp::HTuple(m_params.angleStartDeg() * kPi / 180.0),
+                    HalconCpp::HTuple(m_params.angleExtentDeg() * kPi / 180.0), htStep, m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()),
+                    HalconCpp::HTuple("auto"), m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()), HalconCpp::HTuple("auto"),
+                    HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"), htContrast, htMinContrast, HalconCpp::HTuple(), HalconCpp::HTuple());
+            }
+            m_defModel = model;
+        }
+        // 参考点 = 模型区域中心：三种模型的缺省原点都是模板域重心，矩形域即中心
+        m_dRefRow = (r.dR1 + r.dR2) * 0.5; m_dRefCol = (r.dC1 + r.dC2) * 0.5;
+        m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;
+        m_strModelMode = m_params.mode();
+        m_bHasModel = true;
+        m_strNoModelReason.clear();
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    return saveAssets(pErr);
+}
+
+bool DeformableMatchTool::saveAssets(QString* pErr) const {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return true;   // 没给路径 = 只在内存里，不是错误
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strModel = strStem + modelExt(), strJson = strStem + QStringLiteral(".model.json");
+    const QString strTmpModel = strStem + QStringLiteral(".tmp") + modelExt(), strTmpJson = strStem + QStringLiteral(".tmp.model.json");
+    QDir().mkpath(QFileInfo(strModel).absolutePath());
+    auto cleanupTmp = [&] { QFile::remove(strTmpModel); QFile::remove(strTmpJson); };
+    try {
+        if (isDescriptor()) m_descModel.WriteDescriptorModel(strTmpModel.toUtf8().constData());
+        else                m_defModel.WriteDeformableModel(strTmpModel.toUtf8().constData());
+    } catch (HalconCpp::HException& e) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("mode"), m_strModelMode);
+    o.insert(QStringLiteral("refRow"), m_dRefRow); o.insert(QStringLiteral("refCol"), m_dRefCol);
+    o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
+    o.insert(QStringLiteral("refImage"), m_params.refImage());
+    QFile f(strTmpJson);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("写模型元数据失败：%1").arg(strTmpJson);
+        return false;
+    }
+    f.close();
+    QFile::remove(strModel); QFile::remove(strJson);
+    if (!QFile::rename(strTmpModel, strModel) || !QFile::rename(strTmpJson, strJson)) {
+        cleanupTmp();
+        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strModel);
+        return false;
+    }
+    return true;
+}
+
+bool DeformableMatchTool::loadAssets(QString* pErr) {
+    const QString strStem = assetStem();
+    if (strStem.isEmpty()) return false;
+    const std::shared_ptr<std::mutex> pLock = assetLockFor(strStem);
+    std::lock_guard<std::mutex> guard(*pLock);
+    const QString strModel = strStem + modelExt(), strJson = strStem + QStringLiteral(".model.json");
+    if (!QFile::exists(strModel) || !QFile::exists(strJson)) {
+        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1").arg(strModel);
+        return false;
+    }
+    QFile f(strJson);
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("读不了元数据：%1").arg(strJson); return false; }
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    const QString strMode = o.value(QStringLiteral("mode")).toString();
+    if (strMode != m_params.mode()) {
+        // 局部与透视共用 .dfm 后缀，靠元数据区分：拿透视模型去跑局部查找 HALCON 会直接抛错，这里先拦成一句人话
+        if (pErr) *pErr = QStringLiteral("模型文件是按「%1」模式训的，当前模式是「%2」，请重训").arg(strMode, m_params.mode());
+        return false;
+    }
+    try {
+        if (isDescriptor()) { HalconCpp::HDescriptorModel m; m.ReadDescriptorModel(strModel.toUtf8().constData()); m_descModel = m; }
+        else                { HalconCpp::HDeformableModel m; m.ReadDeformableModel(strModel.toUtf8().constData()); m_defModel = m; }
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        return false;
+    }
+    m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
+    m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    m_strModelMode = strMode;
+    m_bHasModel = true;
+    m_strNoModelReason.clear();
+    return true;
+}
+
+bool DeformableMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    DeformableMatchParams next;
+    if (!next.fromSet(params, pErr)) return false;
+    // 20260916 ZJH 与 NCC 同一套：第一次 applyParams 不算点击；建模输入（含模式）改了旧模型作废
+    const bool bFirst = !m_bParamsEverSet;
+    const bool bTrainRequested = !bFirst && next.trainRequest() != m_params.trainRequest();
+    const bool bInputsChanged = !bFirst && next.modelBuildInputsDiffer(m_params);
+    const bool bSourceChanged = bFirst || next.modelFile() != m_params.modelFile() || next.refImage() != m_params.refImage();
+    m_params = next;
+    m_bParamsEverSet = true;
+    QString strErr;
+    if (bTrainRequested) {
+        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QStringLiteral("trainRequest 递增了但 refImage 为空，无法训练"); return false; }
+        if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+        return true;
+    }
+    if (bInputsChanged) {
+        if (!m_params.refImage().isEmpty()) {
+            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+            return true;
+        }
+        m_bHasModel = false;
+        m_strNoModelReason = QStringLiteral("未训练：模式/模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
+        return true;
+    }
+    if (!m_bHasModel || bSourceChanged) {
+        if (!m_params.modelFile().isEmpty() && loadAssets(&strErr)) return true;
+        // 源（参考图/模型文件路径）改了但既装不了也没得训：内存里的模型仍对应当前建模输入，留着——
+        // 只是把参考图清空不该让一个训好的模型消失（用例照的就是这一条）
+        if (m_bHasModel) return true;
+        if (!m_params.refImage().isEmpty()) {
+            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+            return true;
+        }
+        m_bHasModel = false;
+        m_strNoModelReason = m_params.modelFile().isEmpty() ? QString() : strErr;
+    }
+    return true;
+}
+
+QVector<abi::FieldDesc> DeformableMatchTool::outputFields() const {
+    return {field("found", "找到", QMetaType::Bool), field("count", "个数", QMetaType::Int),
+            field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"),
+            field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
+            field("rows", "全部行", QMetaType::QVariantList, "px", true), field("cols", "全部列", QMetaType::QVariantList, "px", true),
+            field("scores", "全部分数", QMetaType::QVariantList, "", true),
+            field("hom", "单应矩阵", QMetaType::QVariantList, "", true),
+            field(abi::kFieldBase, "基准", QMetaType::UnknownType),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
+            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+}
+
+abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
+    table.setScalar(ctx.strNode, QStringLiteral("found"), {false});
+    table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
+    for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
+    for (const char* szKey : {"rows", "cols", "scores", "hom"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    if (!m_bHasModel) {
+        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        return abi::ToolStatus::ConfigError;
+    }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    try {
+        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        const double dAStart = m_params.angleStartDeg() * kPi / 180.0, dAExt = m_params.angleExtentDeg() * kPi / 180.0;
+        const bool bLocal = m_params.mode() == QLatin1String("local");
+        HalconCpp::HTuple htScore, htRow, htCol, htHom;
+        HalconCpp::HXLDCont hoDeformed;
+        if (bLocal) {
+            HalconCpp::HImage hoVectorField;
+            m_defModel.FindLocalDeformableModel(img, &hoVectorField, &hoDeformed, dAStart, dAExt, m_params.scaleMin(), m_params.scaleMax(),
+                                                m_params.scaleMin(), m_params.scaleMax(), m_params.minScore(), static_cast<Hlong>(m_params.numMatches()),
+                                                m_params.maxOverlap(), 0, m_params.greediness(), HalconCpp::HTuple("deformed_contours"),
+                                                HalconCpp::HTuple(), HalconCpp::HTuple(), &htScore, &htRow, &htCol);
+        } else if (isDescriptor()) {
+            // 描述符查找：分数口径统一成内点比例 0..1；NumMatches 至少 1（这个算子不认 0 = 全部）
+            HalconCpp::FindUncalibDescriptorModel(img, HalconCpp::HTuple(m_descModel), HalconCpp::HTuple(), HalconCpp::HTuple(),
+                                                  HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(m_params.minScore()),
+                                                  HalconCpp::HTuple(static_cast<Hlong>(std::max(1, m_params.numMatches()))),
+                                                  HalconCpp::HTuple("inlier_ratio"), &htHom, &htScore);
+        } else {
+            HalconCpp::FindPlanarUncalibDeformableModel(img, HalconCpp::HTuple(m_defModel), HalconCpp::HTuple(dAStart), HalconCpp::HTuple(dAExt),
+                                                        HalconCpp::HTuple(m_params.scaleMin()), HalconCpp::HTuple(m_params.scaleMax()),
+                                                        HalconCpp::HTuple(m_params.scaleMin()), HalconCpp::HTuple(m_params.scaleMax()),
+                                                        HalconCpp::HTuple(m_params.minScore()), HalconCpp::HTuple(static_cast<Hlong>(m_params.numMatches())),
+                                                        HalconCpp::HTuple(m_params.maxOverlap()), HalconCpp::HTuple(static_cast<Hlong>(0)),
+                                                        HalconCpp::HTuple(m_params.greediness()), HalconCpp::HTuple(), HalconCpp::HTuple(), &htHom, &htScore);
+        }
+        const Hlong nCount = htScore.Length();
+        if (nCount <= 0) {
+            ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {m_params.countMin() <= 0});
+            return abi::ToolStatus::Ok;   // 找不到是业务结果
+        }
+        QVariantList rows, cols, scores, homList;
+        QVector<abi::OverlayItem> ov;
+        HalconCpp::HHomMat2D base;
+        double dRow0 = dNaN, dCol0 = dNaN, dAngle0 = dNaN;
+        if (bLocal) {
+            for (Hlong i = 0; i < nCount; ++i) { rows << htRow[i].D(); cols << htCol[i].D(); scores << htScore[i].D(); }
+            dRow0 = htRow[0].D(); dCol0 = htCol[0].D();
+            // 局部形变只回位置：base 是纯平移，角度 NaN（下游要角度请换透视/描述符，或串一个形状匹配）
+            HalconCpp::HHomMat2D t; t.HomMat2dIdentity();
+            base = t.HomMat2dTranslate(dRow0 - m_dRefRow, dCol0 - m_dRefCol);
+            // 叠加 = 变形后的模型轮廓（所有匹配的轮廓串在一起），长轮廓抽稀到 ~300 点
+            const Hlong nCont = hoDeformed.CountObj();
+            for (Hlong i = 1; i <= nCont; ++i) {
+                HalconCpp::HTuple htR, htC;
+                hoDeformed.SelectObj(i).GetContourXld(&htR, &htC);
+                const Hlong nPts = htR.Length();
+                if (nPts < 2) continue;
+                const Hlong nStride = std::max<Hlong>(1, nPts / 300);
+                abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline;
+                for (Hlong k = 0; k < nPts; k += nStride) it.pts.push_back(QPointF(htC[k].D(), htR[k].D()));
+                ov.push_back(it);
+            }
+        } else {
+            // 透视/描述符：每个匹配 9 个数。位置 = 单应把模型原点 (0,0) 映到图上；角度与 base 取自单应在模型区域四角上的最小二乘仿射逼近
+            const HalconCpp::HTuple htRelR = HalconCpp::HTuple(-m_dRefLen2).Append(-m_dRefLen2).Append(m_dRefLen2).Append(m_dRefLen2);
+            const HalconCpp::HTuple htRelC = HalconCpp::HTuple(-m_dRefLen1).Append(m_dRefLen1).Append(m_dRefLen1).Append(-m_dRefLen1);
+            for (Hlong i = 0; i < nCount; ++i) {
+                const HalconCpp::HHomMat2D hom(htHom.TupleSelectRange(9 * i, 9 * i + 8));
+                const QPointF ptOrigin = modelToImage(hom, 0.0, 0.0);
+                rows << ptOrigin.x(); cols << ptOrigin.y(); scores << htScore[i].D();
+                HalconCpp::HTuple htImgR, htImgC;
+                for (Hlong k = 0; k < 4; ++k) {
+                    const QPointF pt = modelToImage(hom, htRelR[k].D(), htRelC[k].D());
+                    htImgR.Append(pt.x()); htImgC.Append(pt.y());
+                }
+                abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline;
+                for (Hlong k = 0; k < 4; ++k) it.pts.push_back(QPointF(htImgC[k].D(), htImgR[k].D()));
+                it.pts.push_back(it.pts.front());   // 闭合
+                ov.push_back(it);
+                if (i == 0) {
+                    dRow0 = ptOrigin.x(); dCol0 = ptOrigin.y();
+                    for (Hlong k = 0; k < 9; ++k) homList << htHom[9 * i + k].D();
+                    HalconCpp::HHomMat2D aff;
+                    aff.VectorToHomMat2d(htRelR, htRelC, htImgR, htImgC);   // 相对坐标 → 当前图 的仿射逼近
+                    double dSy = 0, dPhi = 0, dTheta = 0, dTx = 0, dTy = 0;
+                    aff.HomMat2dToAffinePar(&dSy, &dPhi, &dTheta, &dTx, &dTy);
+                    dAngle0 = dPhi * 180.0 / kPi;
+                    HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity();
+                    toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
+                    base = aff.HomMat2dCompose(toModel);   // 参考图坐标 → 相对坐标 → 当前图
+                }
+            }
+        }
+        const double dScore0 = htScore[0].D();
+        table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow0});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol0});
+        table.setScalar(ctx.strNode, QStringLiteral("angle"), {dAngle0});
+        table.setScalar(ctx.strNode, QStringLiteral("score"), {dScore0});
+        table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
+        table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
+        table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
+        table.setScalar(ctx.strNode, QStringLiteral("scores"), scores); table.setScalar(ctx.strNode, QStringLiteral("hom"), homList);
+        const bool bScoreOk = abi::CheckItem::inRange(dScore0, m_params.scoreMin(), 1e9);
+        const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
+        const bool bOk = bScoreOk && bCountOk;
+        for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数"); itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("score"));
+        itScore.dValue = dScore0; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
+        abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
+        itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.dMax = 1e9; itCount.bOk = bCountOk;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itCount}));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+        return abi::ToolStatus::Ok;
+    } catch (HalconCpp::HException& e) {
+        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        return abi::ToolStatus::Failed;
+    }
+}
+
+}   // namespace quartz::tools

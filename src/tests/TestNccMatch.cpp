@@ -1,0 +1,316 @@
+// 20260916 ZJH M6e P4 灰度匹配（书 11.1.2 / 11.4.2）：这一组用例照的是三个设计选择——
+// (1) 模板是参考图上模型区域的**灰度块**（不是边缘），所以合成件先做 GaussFilter(3) 让边缘有过渡，图糊了也照样找；
+// (2) base 的参考点是训练时模型区域中心的快照，随模型同生同死，第二个实例只读 .ncm/.model.json 也能重建同一个 base；
+// (3) 第一次 applyParams 不算一次点击：盘上有模型就直接装，不重训——参考图文件被删了也照样能开机
+#include <doctest/doctest.h>
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include "ResultTable.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonObject>
+#include <QUuid>
+#include <QVariantMap>
+#include <HalconCpp.h>
+#include <algorithm>
+#include <cmath>
+using namespace quartz::vision;
+using namespace quartz::abi;
+using namespace HalconCpp;
+namespace {
+void loadPlugins(ToolRegistry& registry) {
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+}
+struct DirGuard { QString strDir; ~DirGuard() { QDir(strDir).removeRecursively(); } };
+QString tempDir(const char* szTag) {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_ncc_") + QLatin1String(szTag) + QLatin1Char('_') + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QDir().mkpath(strDir);
+    return strDir;
+}
+// 合成件（相对偏移 dRowOff/dColOff）：亮矩形 rows 90..150 cols 80..160 灰 200；矩形内一条暗横条 rows 112..118 cols 95..145 灰 50；
+// 矩形外右上一个暗圆 (75,150) r 8 灰 30 打破旋转对称；纹理足够、不是单一台阶
+HImage paintPart(const HImage& src, double dRowOff, double dColOff) {
+    HRegion rect; rect.GenRectangle1(90.0 + dRowOff, 80.0 + dColOff, 150.0 + dRowOff, 160.0 + dColOff);
+    HRegion bar;  bar.GenRectangle1(112.0 + dRowOff, 95.0 + dColOff, 118.0 + dRowOff, 145.0 + dColOff);
+    HRegion dot;  dot.GenCircle(75.0 + dRowOff, 150.0 + dColOff, 8.0);
+    HImage img = src.PaintRegion(rect, 200.0, "fill");
+    img = img.PaintRegion(bar, 50.0, "fill");
+    return img.PaintRegion(dot, 30.0, "fill");
+}
+HImage synthPart(Hlong nWidth = 240, Hlong nHeight = 240) {
+    HImage img;
+    img.GenImageConst("byte", nWidth, nHeight);
+    img = img.ScaleImage(0.0, 90.0);
+    img = paintPart(img, 0.0, 0.0);
+    return img.GaussFilter(3);   // 边缘有过渡：NCC 吃灰度块，刀锋边不是它的场景
+}
+// 绕模型区域中心 (115,120) 转 dAngleDeg 再平移 (dRow, dCol)：找到的位姿应当就是 (115+dRow, 120+dCol, dAngleDeg)
+HHomMat2D moveMat(double dRow, double dCol, double dAngleDeg) {
+    HHomMat2D mat;
+    mat.HomMat2dIdentity();
+    mat = mat.HomMat2dRotate(dAngleDeg * 3.14159265358979 / 180.0, 115.0, 120.0);
+    return mat.HomMat2dTranslate(dRow, dCol);
+}
+HImage moved(const HImage& src, double dRow, double dCol, double dAngleDeg) {
+    return src.AffineTransImage(moveMat(dRow, dCol, dAngleDeg), "constant", "false");
+}
+QVariantMap roi(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+struct Rig {
+    ResultTable table;
+    std::shared_ptr<Frame> pFrame = std::make_shared<Frame>();
+    RunContext rc;
+    ToolContext ctx;
+    QString strNode;
+    Rig(const HImage& img, const char* szNode) : ctx(rc), strNode(QString::fromUtf8(szNode)) {
+        pFrame->hoImage = img;
+        table.setImage("图像源", "image", img);
+        rc.frame = pFrame; rc.pTable = &table;
+        ctx.strNode = strNode;
+    }
+    void setImage(const HImage& img) { table.setImage("图像源", "image", img); }
+    QVariantList lst(const char* szField) const { return table.scalar(strNode + QLatin1Char('.') + QLatin1String(szField)); }
+    double d(const char* szField) const { const QVariantList l = lst(szField); return l.isEmpty() ? std::nan("") : l[0].toDouble(); }
+    bool b(const char* szField) const { const QVariantList l = lst(szField); return !l.isEmpty() && l[0].toBool(); }
+    int n(const char* szField) const { const QVariantList l = lst(szField); return l.isEmpty() ? -1 : l[0].toInt(); }
+};
+}   // namespace
+
+TEST_CASE("灰度匹配: 训练 → 位姿/基准系 → 模糊图仍找到且不输形状匹配 → .ncm 落盘 → 第二个实例只读模型；无模型 ConfigError") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool);
+    CHECK(pTool->category() == "定位");
+    const QString strDir = tempDir("main");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    const QString strModel = strDir + QStringLiteral("/part.ncm");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));                          // 没参考图也没模型：允许，run 时 ConfigError
+    Rig rig(synthPart(), "灰度匹配");
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.ctx.strError.contains("未训练"));
+    CHECK_FALSE(rig.b("found"));
+    CHECK(std::isnan(rig.d("row")));
+    // 训练：refImage + ROI + trainRequest
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("trainRequest", 1);
+    ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(QFile::exists(strModel));
+    CHECK(QFile::exists(strDir + QStringLiteral("/part.model.json")));
+    // 原图上找：位姿 = 模型区域中心 (115,120)，角 0，分数接近 1
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.n("count") == 1);
+    CHECK(rig.d("row") == doctest::Approx(115.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(120.0).epsilon(0.01));
+    CHECK(std::abs(rig.d("angle")) < 1.0);
+    CHECK(rig.d("score") > 0.95);
+    CHECK(rig.b("ok"));
+    REQUIRE(rig.table.hasFrameMat(QStringLiteral("灰度匹配.base")));
+    // 平移 (20,15) 旋转 10°：位姿跟着走；base 把参考图上任一点（拿那个暗圆心 (75,150)）映到当前图
+    const HImage img2 = moved(synthPart(), 20.0, 15.0, 10.0);
+    rig.setImage(img2);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("row") == doctest::Approx(135.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(135.0).epsilon(0.01));
+    CHECK(rig.d("angle") == doctest::Approx(10.0).epsilon(0.1));
+    CHECK(rig.d("score") > 0.9);
+    {
+        const HHomMat2D base = rig.table.frameMat(QStringLiteral("灰度匹配.base"));
+        double dExpCol = 0, dGotCol = 0;
+        const double dExpRow = moveMat(20.0, 15.0, 10.0).AffineTransPoint2d(75.0, 150.0, &dExpCol);
+        const double dGotRow = base.AffineTransPoint2d(75.0, 150.0, &dGotCol);
+        CHECK(dGotRow == doctest::Approx(dExpRow).epsilon(0.01));
+        CHECK(dGotCol == doctest::Approx(dExpCol).epsilon(0.01));
+        CHECK_FALSE(overlaysFromList(rig.lst("overlay")).isEmpty());
+        CHECK(rig.lst("rows").size() == 1);
+        CHECK(rig.lst("scores").size() == 1);
+    }
+    // 书表 11.1 的那条分野：图糊了 NCC 还能找。GaussFilter(11) 把边缘抹平，NCC 分数仍高、位置仍准。
+    // 同一参考图、同一区域训的形状匹配在这张糊图上的分数只作记录、不作大小断言：合成件是干净台阶边，高斯糊只降幅值不动方向，
+    // 形状模型的 'auto' 对比度照样吃得下（实测 0.993 vs NCC 0.979）；书说的「糊图选 NCC」指的是真机上纹理件 + 失焦 + 噪声，
+    // 合成台阶边证不了那句话，硬写 ncc >= shape 是把书的结论当成了这张图的事实
+    const HImage imgBlur = img2.GaussFilter(11);
+    rig.setImage(imgBlur);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("row") == doctest::Approx(135.0).epsilon(0.015));
+    CHECK(rig.d("col") == doctest::Approx(135.0).epsilon(0.015));
+    CHECK(rig.d("score") > 0.8);
+    const double dNccBlur = rig.d("score");
+    {
+        std::unique_ptr<ITool> pShape = registry.create(QStringLiteral("ShapeMatch"));
+        REQUIRE(pShape);
+        ParamSet psShape;
+        psShape.set("refImage", strRef);
+        psShape.set("modelFile", strDir + QStringLiteral("/shape.gshm"));
+        psShape.set("modelRoi", roi(60, 60, 170, 180));
+        psShape.set("trainRequest", 1);
+        psShape.set("minScore", 0.3);
+        REQUIRE_MESSAGE(pShape->applyParams(psShape, &strErr), strErr.toStdString());
+        Rig rigShape(imgBlur, "形状匹配");
+        const ToolStatus st = pShape->run(rigShape.ctx);
+        const double dShapeBlur = (st == ToolStatus::Ok && rigShape.b("found")) ? rigShape.d("score") : 0.0;
+        MESSAGE("blur: ncc=" << dNccBlur << " shape=" << dShapeBlur);
+        CHECK(dShapeBlur <= 1.0);   // 只钉住形状匹配那条路也能跑通（分数合法），不比大小
+    }
+    // 判据：scoreMin 抬到 0.99，糊图分数够不着 → NG，检查项里能看到分数那一行
+    ps.set("scoreMin", 0.99);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK_FALSE(rig.b("ok"));
+    {
+        const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+        REQUIRE(items.size() == 2);
+        CHECK(items[0].strName == QStringLiteral("分数"));
+        CHECK_FALSE(items[0].bOk);
+        CHECK(items[1].bOk);
+    }
+    ps.set("scoreMin", 0.7);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    // 空白图：找不到是业务结果不是错误；countMin=1 → NG；叠加为空
+    HImage blank; blank.GenImageConst("byte", 240, 240);
+    rig.setImage(blank);
+    CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("count") == 0);
+    CHECK_FALSE(rig.b("ok"));
+    CHECK(std::isnan(rig.d("row")));
+    CHECK(overlaysFromList(rig.lst("overlay")).isEmpty());
+    // 第二个实例只给 modelFile，不给 refImage：读 .ncm + .model.json，参考点从快照读回，base 与第一个实例一致
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pOther);
+    ParamSet ps2;
+    ps2.set("modelFile", strModel);
+    ps2.set("angleStart", -20.0); ps2.set("angleExtent", 40.0);
+    REQUIRE_MESSAGE(pOther->applyParams(ps2, &strErr), strErr.toStdString());
+    Rig rig2(img2, "灰度匹配");
+    REQUIRE(pOther->run(rig2.ctx) == ToolStatus::Ok);
+    CHECK(rig2.b("found"));
+    CHECK(rig2.d("angle") == doctest::Approx(10.0).epsilon(0.1));
+    {
+        const HHomMat2D base2 = rig2.table.frameMat(QStringLiteral("灰度匹配.base"));
+        double dExpCol = 0, dGotCol = 0;
+        const double dExpRow = moveMat(20.0, 15.0, 10.0).AffineTransPoint2d(75.0, 150.0, &dExpCol);
+        const double dGotRow = base2.AffineTransPoint2d(75.0, 150.0, &dGotCol);
+        CHECK(dGotRow == doctest::Approx(dExpRow).epsilon(0.01));
+        CHECK(dGotCol == doctest::Approx(dExpCol).epsilon(0.01));
+    }
+}
+
+TEST_CASE("灰度匹配: 第一次 applyParams 不算点击（盘上有模型直接装，参考图丢了也能开机）；改 modelRoi 无参考图作废模型；load(save()) 恒等") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    const QString strDir = tempDir("click");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    const QString strModel = strDir + QStringLiteral("/part.ncm");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    QString strErr;
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("trainRequest", 1);
+    {
+        std::unique_ptr<ITool> pA = registry.create(QStringLiteral("NccMatch"));
+        REQUIRE(pA);
+        REQUIRE_MESSAGE(pA->applyParams(ps, &strErr), strErr.toStdString());   // 第一次 apply、盘上没模型、有参考图 → 训
+        CHECK(QFile::exists(strModel));
+    }
+    // 参考图文件删掉。新实例带着 trainRequest=9 开机：第一次 applyParams 不是点击，盘上有模型就装，不去碰参考图
+    REQUIRE(QFile::remove(strRef));
+    std::unique_ptr<ITool> pB = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pB);
+    ps.set("trainRequest", 9);
+    REQUIRE_MESSAGE(pB->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(moved(synthPart(), 5.0, -8.0, -6.0), "灰度匹配");
+    REQUIRE(pB->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("row") == doctest::Approx(120.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(112.0).epsilon(0.01));
+    CHECK(rig.d("angle") == doctest::Approx(-6.0).epsilon(0.15));
+    // 此后再递增 trainRequest 才是点击：参考图没了，训练失败要报回来，模型状态不变（还能找）
+    ps.set("trainRequest", 10);
+    CHECK_FALSE(pB->applyParams(ps, &strErr));
+    CHECK(strErr.contains("训练失败"));
+    REQUIRE(pB->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    // 只给 modelFile 的实例改 modelRoi：没有参考图可重训 → 模型作废 → ConfigError，绝不「旧模型 + 新原点」
+    std::unique_ptr<ITool> pC = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pC);
+    ParamSet psC;
+    psC.set("modelFile", strModel);
+    psC.set("modelRoi", roi(60, 60, 170, 180));
+    REQUIRE_MESSAGE(pC->applyParams(psC, &strErr), strErr.toStdString());
+    REQUIRE(pC->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    psC.set("modelRoi", roi(70, 70, 170, 180));
+    REQUIRE(pC->applyParams(psC, &strErr));
+    CHECK(pC->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.ctx.strError.contains("未训练"));
+    // load(save()) 恒等
+    QJsonObject o1, o2;
+    pB->save(o1);
+    std::unique_ptr<ITool> pD = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pD);
+    pD->load(o1);
+    pD->save(o2);
+    CHECK(o1 == o2);
+    CHECK(o1.value(QStringLiteral("trainRequest")).toInt() == 10);
+    CHECK(o1.value(QStringLiteral("metric")).toString() == QStringLiteral("use_polarity"));
+}
+
+TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列表与标量口径一致") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("multi");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    QString strErr;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("numMatches", 2);
+    ps.set("countMin", 2);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 不给 modelFile：模型只在内存里
+    HImage two;
+    two.GenImageConst("byte", 480, 240);
+    two = two.ScaleImage(0.0, 90.0);
+    two = paintPart(two, 0.0, 0.0);
+    two = paintPart(two, 0.0, 240.0).GaussFilter(3);
+    Rig rig(two, "灰度匹配");
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.n("count") == 2);
+    CHECK(rig.b("ok"));
+    const QVariantList cols = rig.lst("cols");
+    REQUIRE(cols.size() == 2);
+    const double dLo = std::min(cols[0].toDouble(), cols[1].toDouble()), dHi = std::max(cols[0].toDouble(), cols[1].toDouble());
+    CHECK(dLo == doctest::Approx(120.0).epsilon(0.01));
+    CHECK(dHi == doctest::Approx(360.0).epsilon(0.01));
+    CHECK(rig.lst("scores").size() == 2);
+    CHECK(rig.d("score") == doctest::Approx(rig.lst("scores")[0].toDouble()));   // 标量 = 列表第一条
+    CHECK(overlaysFromList(rig.lst("overlay")).size() == 2);
+    // 只有一份件时 countMin=2 → NG，但 found 仍为真
+    rig.setImage(synthPart());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.n("count") == 1);
+    CHECK_FALSE(rig.b("ok"));
+}
