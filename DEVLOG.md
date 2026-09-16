@@ -2,6 +2,21 @@
 
 ## [2026-09-16]
 
+### 23:55 - 修复图像源文件夹回放（用户 09-16 报障）：给文件路径也认、大写扩展名也扫、文件夹来源「浏览…」改选目录
+- **修改文件**: `src/06检测工具/01图像源/ImageSourceTool.cpp`、`src/09界面/节点设置/NodeSetupWindow.cpp`、`src/09界面/编辑器/EditorWindow.cpp`、`src/tests/TestImageSource.cpp`
+- **修改类型**: 修复
+- **修改内容**: 用户报「采集节点加载图片文件夹时报错不支持 C:\Users\XL\Desktop\红外同轴光 AA区(1)(1)\21，加载成功也只能一张不循环」。复现出两条根因：① 两处「浏览…」（节点设置窗口 / 编辑器属性面板）在**文件夹来源**下弹的仍是选文件框（参数提示早写着"文件夹选目录"，没做），用户只能选到目录里的一张图，`imageFile` 于是是文件路径；算子的文件夹分支拿文件路径当目录扫、一张扫不到就报「文件夹没有图片」——现场看到的就是"不支持这个路径"。② 扩展名过滤 `QDir::entryList("*.bmp"…)` 区分大小写，相机软件存的 `.BMP` 一张都不算。**修法**：算子文件夹分支——路径是文件就取它所在目录（用户的本意就是"这个文件夹"）、扩展名按小写自己比、目录不存在单独报「文件夹不存在」；两处「浏览…」按节点的 `source` 分：文件夹来源弹 `getExistingDirectory`，单张图片照旧。"只出一张不循环"是上面那条的连带：来源一直在报错 / 退回单张图片模式；文件夹分支逐张前进并取模循环的逻辑本来就在（既有用例钉着），修好路径后自然循环。
+  **TDD**：先写用例（临时目录下建「红外同轴光 AA区(1)(1)/21」，放一张 `.BMP` 一张 `.png`，`imageFile` 给其中一张图的路径）→ RED（报「文件夹没有图片」）→ 修 → GREEN（第一张 .BMP、第二张 .png、第三轮回到第一张；直接给目录含尾部斜杠也认；目录不存在报「文件夹不存在」）。用例第一版把 png 改名成 .BMP 被 HALCON 拒（按扩展名选解码器：File is no BMP-File），改成 QImage 真写 BMP。既有 A1 用例里"文件→文件夹、路径仍是文件 ⇒ Failed"那条期望按新行为改成"出该目录第一张"。
+- **验证**: 全量 **879 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。提交 `e9a4046`（源码）；本条与验收记录在下一提交补记——首次写记录的脚本被 heredoc 折反斜杠打断，源码提交先走了。
+- **关联功能**: 图像源算子（采集节点）文件夹回放；节点设置 / 编辑器「浏览…」
+
+### 23:20 - 主窗口去掉系统标题栏、开机全屏、顶栏加「退出」（用户指令）
+- **修改文件**: `src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-16「不要上面那个白条，软件打开就是全屏，软件内增加退出按钮」。main.cpp：`setWindowFlag(Qt::FramelessWindowHint)` + `showFullScreen()`（盖住任务栏，产线 HMI 的标准姿态；编辑器 / 节点设置 / 独立弹窗仍是带标题栏的普通窗口）。顶栏最右加「退出」→ `TopBar::exitClicked` → RunWindow 先弹确认框（「退出 / 取消」中文按钮，缺省取消——产线画面误触一下就退出太贵）→ `close()`，关窗自动存与关联窗口一起关照旧走 `closeEvent`；Alt+F4 仍可用。
+- **验证**: 真机：无标题栏全屏，顶栏最右「退出」；全量 879 passed；无头 ok；GUI 12 s 冒烟 `ExitCode=0`。提交 `e9a4046`。
+- **关联功能**: 运行画面主窗口
+
 ### 23:05 - 删除预览条「冻结」按钮及其代码（用户指令）
 - **修改文件**: `src/09界面/编辑器/{PreviewStrip.h,PreviewStrip.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{ISetupView.h,PreviewStripSetupView.h,PreviewStripSetupView.cpp,NodeSetupController.h,NodeSetupController.cpp,NodeSetupWindow.cpp}`、`src/07适配层/{LocalRunHint.h,LocalRunHint.cpp}`、`src/tests/{TestLocalRunHint.cpp,TestNodeSetupController.cpp,CMakeLists.txt}`、`src/09界面/README.md`
 - **修改类型**: 删除 / 修改
