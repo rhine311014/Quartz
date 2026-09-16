@@ -32,14 +32,12 @@ public:
     // 顶部标题「预览 · <节点>」与底部检查项摘要同步跟着这次调用刷新
     void showRecord(const RecordView& v, const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
-    void setFrozen(bool bFrozen);               // 转发到 view + 按钮态（QSignalBlocker，不重复转发 freezeToggled）
+    void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
     bool frozen() const;
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：冻结键的可用性。为什么需要这个方法——本类的冻结键是
-    // **自驱动**的（按钮 toggled 直接调自己那个 HalconView::setFrozen，见构造函数），宿主不接 freezeToggled
     // 也拦不住它换帧；而 EditorWindow 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
     // 下一帧，画好的框落在另一张图上。原先 EditorWindow 靠 findChildren + isCheckable 从外面摸这个按钮，
     // 那是绕过公开接口的脆弱做法（本类内部一改结构就静默失效），改成正式方法
-    void setFreezeEnabled(bool bEnabled);
 
     // 20260907 ZJH SM Task 7：区域编辑条对外接口，Task 8/9 消费。setRegionBarMode 切三态并按模式收放控件与
     // 「取消/关闭」文案；setRegionInfo 只改右侧信息文本；regionShape/regionVertexCount 读当前形状选择与顶点数
@@ -51,7 +49,6 @@ public:
 signals:
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 EditorWindow 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
-    void freezeToggled(bool bFrozen);
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -67,7 +64,6 @@ private:
     QLabel*      m_pTitle     = nullptr;
     QPushButton* m_pBtnAccept = nullptr;
     QPushButton* m_pBtnCancel = nullptr;
-    QPushButton* m_pBtnFreeze = nullptr;
     HalconView*  m_pView      = nullptr;
     QLabel*      m_pSummary   = nullptr;   // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用

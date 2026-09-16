@@ -66,7 +66,6 @@ public:
     virtual void setRoiButtonsVisible(bool bVisible) = 0;   // 确定/取消
     virtual void setFrozen(bool bFrozen) = 0;
     virtual bool frozen() const = 0;
-    virtual void setFreezeEnabled(bool bEnabled) = 0;       // 编辑期禁用冻结键：不许在手柄底下换帧
 };
 
 }

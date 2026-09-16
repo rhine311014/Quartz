@@ -130,7 +130,6 @@ public:
         m_bFrozen = bFrozen;
     }
     bool frozen() const override { return m_bFrozen; }
-    void setFreezeEnabled(bool bEnabled) override { m_lstCalls << QStringLiteral("setFreezeEnabled(%1)").arg(bEnabled ? 1 : 0); }
 
     void setController(NodeSetupController* pCtl) { m_pCtl = pCtl; }   // 用例构造完控制器后接上这根回指
 };
@@ -200,7 +199,6 @@ TEST_CASE("NodeSetupController: 掩模会话新图形→取消的调用序列与
     CHECK(ctl.sessionActive());
     CHECK(view.m_lstCalls.contains(QStringLiteral("beginStaticImage")));
     CHECK(view.m_lstCalls.contains(QStringLiteral("setFrozen(1)")));       // enterRoiUi 自动冻结
-    CHECK(view.m_lstCalls.contains(QStringLiteral("setFreezeEnabled(0)"))); // 编辑期不许换帧
     CHECK(view.m_nLastBarMode == SetupRegionBar::Edit);                     // 区域编辑条切到 Edit
     CHECK(lstLock == QList<bool>{true});                                    // 锁画布/禁工位下拉：进来一次
 

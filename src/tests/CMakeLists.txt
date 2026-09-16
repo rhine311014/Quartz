@@ -333,7 +333,7 @@ add_executable(quartz_tests
     TestNodeSetupController.cpp
     # 20260909 ZJH U1-d Task 7（终审 m4）：LocalRunHint 三函数——编辑器与节点设置窗口共用的那句提示。
     # 守 Ruling 6 的措辞分野（整条试跑才写 OK/NG，「运行到此」一律只报事实）、异常节点只列第一个、
-    # bOfferUnfreeze 的尾句。纯 QtCore + vision，无部件依赖
+    # （冻结尾句已随按钮删除）。纯 QtCore + vision，无部件依赖
     TestLocalRunHint.cpp
     # 20260909 ZJH U1-e A：工位取图来源的唯一判据（纯函数）与文件来源工位的内部节拍器（std::thread，不依赖 Qt 事件循环）
     TestStationFrameSource.cpp

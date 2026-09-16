@@ -37,11 +37,8 @@ QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes) {
 // ② 「运行到此」截断了流程，判定节点很可能压根没跑到，此时 pDisplay->bOk 会退化成"合格"（三道闸门里
 //    「有判定节点就看它」那一条因为列表为空而恒真）。拿这个值去写 OK 是对用户撒谎——他会以为这条流程
 //    判合格了，其实只是判定还没轮到。所以截断的那一路一律只报事实：跑到哪、跑了几个、有没有异常节点
-// 20260909 ZJH 修复轮 1（C1 附带）：bOfferUnfreeze 决定要不要带上那句「点「冻结」取消可回到实时」。
-// ROI 编辑 / 区域会话 / 检视期间冻结键已经被 enterRoiUi 经 setFreezeEnabled(false) **禁用**了，还去教用户
-// "点冻结取消"是一句他照做不了的指令——那种情形下改由调用方补一句"编辑期预览不刷新，画布已上色"
 QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& strLocalNode,
-                     const QVector<vision::NodeBrief>& vecNodes, bool bOfferUnfreeze) {
+                     const QVector<vision::NodeBrief>& vecNodes) {
     int nAbnormal = 0;                                       // 非绿节点数，与画布配色同一个判据
     for (const vision::NodeBrief& brief : vecNodes) {
         if (isNodeAbnormal(brief)) ++nAbnormal;
@@ -52,9 +49,7 @@ QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& st
     // 逐次替换，若前一个参数的内容里恰好含有 "%2" 这样的串（节点名是用户起的，做得到），后一次 arg 就会替换
     // 进那段内容里去。多参数重载一次性替换全部占位符，没有这个洞
     const QString strCount = QString::number(vecNodes.size());
-    // 20260909 ZJH 「点『冻结』取消可回到实时」两条措辞共用：本地结果态下冻结键的语义就是这个，
-    // 不说的话用户会以为画面卡死了（连续模式下画面确实不再动）。冻结键此刻被禁用时（编辑态）不说这句
-    const QString strTail = bOfferUnfreeze ? QStringLiteral("；点「冻结」取消可回到实时") : QString();
+    const QString strTail;   // 20260916 ZJH 「冻结」按钮已删，原来那句「点「冻结」取消可回到实时」不再有对象
     if (!strLocalNode.isEmpty()) {
         QString strText = nAbnormal == 0
             ? QStringLiteral("已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)

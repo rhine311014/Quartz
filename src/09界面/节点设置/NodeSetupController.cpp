@@ -246,9 +246,7 @@ void NodeSetupController::enterRoiUi() {
     // 合成一个 fnLock(true) 钩子；原来那几行连同"记下拉高前的份额、收尾原样还回去"的判断一并原样搬进
     // EditorWindow 的钩子实现里。设置窗口（Task 5）没有画布与工位下拉，传空钩子即可
     if (m_fnLock) m_fnLock(true);
-    // 20260907 ZJH 冻结键禁用：它是 PreviewStrip 自驱动的（按钮的 toggled 直接调自己那个 HalconView 的
-    // setFrozen），不经过本类。编辑期让它可点，用户就能在 ROI 手柄底下把画面换成下一帧，框会落在另一张图上
-    m_view.setFreezeEnabled(false);
+    // 20260916 ZJH 「冻结」按钮已删（用户指令）：编辑期不再有可点的冻结键要禁用，画面由上面的自动冻结钉住
     // 20260909 ZJH 收尾：告诉宿主"图上交互开始了"（宿主据此禁启别的按钮）。排在最后——这一刻界面已经收拾成
     // 编辑态，宿主槽里再去读 frozen() 拿到的是最终值。
     // 20260909 ZJH 修复轮 1（C1）：实参写死 true，不再传 sessionActive()。本函数只在"确实进了某种图上交互"
@@ -271,12 +269,9 @@ void NodeSetupController::finishRoiUi() {
     unfreezeAfterRoi();
     m_view.setRoiButtonsVisible(false);
     // 20260907 ZJH 下面这步是"成对还原"——必须有过一次 enterRoiUi 才谈得上还原。beginRoiEdit 同步失败时
-    // onRoiEditCancelled 也会走到这里。（setFreezeEnabled 本身是幂等的，跟着这道闸走只是为了让"进入/收尾"
+    // onRoiEditCancelled 也会走到这里。（20260916 冻结键已删，这里只剩标志还原）
     // 两张清单逐行对得上）
-    if (m_bRoiUiActive) {
-        m_bRoiUiActive = false;
-        m_view.setFreezeEnabled(true);
-    }
+    m_bRoiUiActive = false;   // 20260916 ZJH 冻结键已删，这里只剩把"进入过 ROI 界面态"的标志还回去
     // 20260909 ZJH 收尾信号排在最后一句：此刻 unfreezeAfterRoi 已经把本流程加的冻结还掉了，宿主槽里读
     // frozen() 才是收尾后的真值——编辑器正是靠"未冻结"这个条件判断该不该退出本地结果态（Task 3 的 I3）。
     // 无条件发（含 m_bRoiUiActive 为假那条 beginRoiEdit 同步失败路径）：宿主收到一次多余的"没在交互了"
@@ -362,19 +357,7 @@ void NodeSetupController::onRoiEditCancelled() {
     finishRoiUi();
 }
 
-void NodeSetupController::onFreezeToggled(bool bFrozen) {
-    // 20260907 ZJH ROI 编辑期解冻的兜底：正常路径下冻结键此刻已被 enterRoiUi 经 PreviewStrip::setFreezeEnabled
-    // 禁用，走不到这里。修复轮 1（I3）把 findChild 换成正式接口之后这一支更不容易触发，但仍然保留——
-    // freezeToggled 是公开信号，将来别的代码路径（脚本、快捷键、别处的同步逻辑）也可能驱动它，真让它换了帧，
-    // 正在拖的 ROI 手柄底下的底图就换了，框会落在另一张图上。回弹是同步的（这一句与按钮内部的
-    // setFrozen(false) 之间没有事件循环轮次），画面不会真的闪出下一帧
-    // 20260907 ZJH SM Task 8：会话/检视期间画面本就是静态底图（beginStaticImage），冻结键这时理论上已被
-    // enterRoiUi 经 setFreezeEnabled 禁用，这里补上同款兜底——三个条件任一为真都说明"画面此刻不该被换"
-    if (!m_view.roiEditing() && !m_session.active() && !m_bInspecting) return;
-    if (bFrozen) return;   // 编辑期把画面冻得更死没有害处，只拦解冻方向
-    m_view.setFrozen(true);
-    hint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再解冻画面"), true);
-}
+// 20260916 ZJH onFreezeToggled（图上编辑期把解冻弹回去的兜底）随「冻结」按钮一起删除：没有按钮就没有解冻动作可拦
 
 // ============================================================================
 // 掩模/负区域编辑会话（原 EditorWindow 的同名方法，逐字搬）：区域编辑条驱动 RegionEditSession 这个纯状态机，

@@ -2,6 +2,13 @@
 
 ## [2026-09-16]
 
+### 23:05 - 删除预览条「冻结」按钮及其代码（用户指令）
+- **修改文件**: `src/09界面/编辑器/{PreviewStrip.h,PreviewStrip.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{ISetupView.h,PreviewStripSetupView.h,PreviewStripSetupView.cpp,NodeSetupController.h,NodeSetupController.cpp,NodeSetupWindow.cpp}`、`src/07适配层/{LocalRunHint.h,LocalRunHint.cpp}`、`src/tests/{TestLocalRunHint.cpp,TestNodeSetupController.cpp,CMakeLists.txt}`、`src/09界面/README.md`
+- **修改类型**: 删除 / 修改
+- **修改内容**: 用户 09-16 指令「删除冻结按钮和其代码」。删掉的：`PreviewStrip` 的「冻结」按钮、`freezeToggled` 信号、`setFreezeEnabled`；`ISetupView::setFreezeEnabled` 及适配器实现；`NodeSetupController::onFreezeToggled`（编辑期把解冻弹回去的兜底）与 enterRoiUi / finishRoiUi 里禁启冻结键的两句；`EditorWindow::onFreezeToggled`（本地结果态「解冻 = 回实时」出口）及其连接；`NodeSetupWindow` 里的 freezeToggled 连接；`localRunHint` 的 `bOfferUnfreeze` 参数与「点「冻结」取消可回到实时」尾句。**保留的**：视图级 `setFrozen/frozen`——ROI 在图编辑期自动冻结（`m_bRoiAutoFroze`/`unfreezeAfterRoi`）与本地试跑结果态（解冻 → 画 → 再冻上）都靠它，与按钮无关。本地结果态现在的出口只剩换工位与「应用到运行」/重建；再点一次试跑用新结果覆盖。
+- **验证**: 全量 **878 passed / 0 failed**（`TestLocalRunHint` 去掉尾句子用例，`TestNodeSetupController` 去掉 `setFreezeEnabled` 断言）；0 警告；无头 `pass=20 result=ok`；GUI 启动 → 关窗 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: 流程编辑器预览条 / 节点设置窗口
+
 ### 01:20 - M8-T5 界面部分（O-15 / U-05 / U-10）：诊断包一键导出 + 日志查看器 + 工具向导搭骨架 + 首次运行三步引导（界面/HMI 线）
 - **修改文件**: `src/07适配层/{DiagBundle.h,DiagBundle.cpp,AppSettings.h,AppSettings.cpp}`、`src/09界面/工具目录/{ToolWizard.h,ToolWizard.cpp（新增）,ToolPicker.h,ToolPicker.cpp}`、`src/09界面/系统页/{FirstRunGuide.h,FirstRunGuide.cpp,LogViewerDialog.h,LogViewerDialog.cpp（新增）,SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/编辑器/EditorWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestDiagBundle.cpp（新增）,TestToolWizard.cpp（新增）,TestAppSettings.cpp}`、`docs/images/m8-t5-*.png`（新增 5 张）
 - **修改类型**: 新增 / 修改

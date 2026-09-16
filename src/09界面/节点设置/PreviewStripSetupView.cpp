@@ -76,6 +76,5 @@ int     PreviewStripSetupView::regionVertexCount() const { return m_pStrip->regi
 void PreviewStripSetupView::setRoiButtonsVisible(bool bVisible) { m_pStrip->setRoiButtonsVisible(bVisible); }
 void PreviewStripSetupView::setFrozen(bool bFrozen) { m_pStrip->setFrozen(bFrozen); }
 bool PreviewStripSetupView::frozen() const { return m_pStrip->frozen(); }
-void PreviewStripSetupView::setFreezeEnabled(bool bEnabled) { m_pStrip->setFreezeEnabled(bEnabled); }
 
 }
