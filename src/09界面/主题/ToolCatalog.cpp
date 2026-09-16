@@ -17,6 +17,9 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Defect, ToolPurpose::Color}, QStringLiteral("先把图滤一滤：去噪、增强对比、帧平均"), {QStringLiteral("滤波"), QStringLiteral("去噪"), QStringLiteral("增强")} },
         { QStringLiteral("Rectify"),     QStringLiteral("几何校正"), ToolCategory::Acquire,  false,
           {ToolPurpose::Dimension, ToolPurpose::Position}, QStringLiteral("把镜头畸变或斜拍的图拉直，量尺寸前先做"), {QStringLiteral("畸变"), QStringLiteral("拉直"), QStringLiteral("校正")} },
+        // 20260916 ZJH M6e P1：表面纹理。与预处理同列——主产物是一张图；区别是它专治「背景把缺陷淹了」
+        { QStringLiteral("SurfaceTexture"), QStringLiteral("表面纹理"), ToolCategory::Acquire, false,
+          {ToolPurpose::Defect, ToolPurpose::Color}, QStringLiteral("压掉周期纹理/渐变照明让缺陷凸出来，顺带量表面花不花"), {QStringLiteral("纹理"), QStringLiteral("傅里叶"), QStringLiteral("带通"), QStringLiteral("顶帽"), QStringLiteral("共生矩阵"), QStringLiteral("网纹")} },
         { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板找零件在哪、转了多少度，有没有"), {QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度")} },
         { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false,
@@ -50,6 +53,9 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("VariationCompare"),QStringLiteral("差分比对"), ToolCategory::Measure,  false,
           {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("教几张好图建方差模型，逐像素比出印刷/图案上哪里不一样"), {QStringLiteral("差分"), QStringLiteral("比对"), QStringLiteral("印刷"), QStringLiteral("图案"), QStringLiteral("示教")} },
         // 20260914 ZJH A-46：成像质量闸门。放在检测类里但它判的是「这一帧能不能用」：削顶/压黑/清晰度/对比度
+        // 20260916 ZJH M6e P2：划痕。与轮廓缺陷/斑点并列——第三种缺陷形状：细长
+        { QStringLiteral("ScratchLines"),QStringLiteral("划痕"), ToolCategory::Measure,  false,
+          {ToolPurpose::Defect}, QStringLiteral("找细长的划痕/裂纹/拉丝：几条、多长、多宽"), {QStringLiteral("划痕"), QStringLiteral("裂纹"), QStringLiteral("拉丝"), QStringLiteral("线状"), QStringLiteral("跳线")} },
         { QStringLiteral("ImageQuality"),QStringLiteral("成像质量"), ToolCategory::Measure,  false,
           {ToolPurpose::Presence, ToolPurpose::Color}, QStringLiteral("这一帧拍得能不能用：过曝削顶、欠曝压黑、离焦、对比度"), {QStringLiteral("成像"), QStringLiteral("曝光"), QStringLiteral("过曝"), QStringLiteral("离焦"), QStringLiteral("清晰度"), QStringLiteral("对比度")} },
         { QStringLiteral("GeoCalc"),     QStringLiteral("几何运算"), ToolCategory::Measure,  false,

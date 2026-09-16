@@ -38,3 +38,7 @@ add_subdirectory(27轮廓缺陷)
 add_subdirectory(29差分比对)
 # 20260913 ZJH A-46：成像质量闸门（削顶/压黑/清晰度/对比度四条各自判，只判不改图）
 add_subdirectory(30成像质量)
+# 20260916 ZJH M6e P1：表面纹理（书 7.4/8.3/9.3/16.3–16.5：频域带通 / Laws / 顶帽底帽 + 共生矩阵四特征）
+add_subdirectory(31表面纹理)
+# 20260916 ZJH M6e P2：划痕（书 10.2.3 / 16.2：lines_gauss 亚像素脊线 → 长度筛 → 条数/最长/总长/最宽）
+add_subdirectory(32划痕)

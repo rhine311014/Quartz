@@ -2,6 +2,16 @@
 
 ## [2026-09-16]
 
+### 23:30 - M6e P1：表面纹理节点 SurfaceTexture（书 7.4 / 8.3 / 9.3 / 16.3–16.5）
+- **修改文件**: `src/06检测工具/31表面纹理/{SurfaceTextureParams.h,.cpp,SurfaceTextureTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestSurfaceTexture.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-16 给了《Halcon 机器视觉算法原理与编程实战》（杨青，北大出版社 2019），要求「按书优化既有节点、补书里有软件没有的算法」。书是 275 页纯扫描件，按页渲成图读；书里的算子逐个在 26.05 头文件里核过签名。第一段把书里**四处讲同一件事**的内容并成一个节点：把背景压掉让缺陷凸出来。
+  **六档增强**：频域高斯低通 / 高斯差分带通 / 正弦带通（书 16.2–16.5 布料划痕、破洞、周期纹理、污染四个案例的共同骨架 `rft_generic → convol_fft → rft_generic`）、Laws 纹理滤波（7.4 织物折痕）、灰度顶帽 / 底帽（8.3）。**共生矩阵四特征**（9.3）在增强后的图上、ROI 内算，各挂一条判定——书表 9.1 给的方向（花区能量低对比度高，平区反之）用例里钉住了。
+  **三处实现上的决定**：① `rft_generic` 是实数快速变换，**宽度为奇数时先裁掉最右一列**，滤完再把最后一列复制回去，图幅不变、下游 ROI 不用重摆（宁可少一列，不换成慢一倍的复数 `fft_generic`）；② real 图压回 byte 走 `min_max_gray` 拉满或以 128 为零点平移，**不用 `scale_image_max`**——它对 real 图拉的是 real 的满量程；③ 灰度顶帽/底帽的结构元是一张图（`gen_disc_se`），与二值 `top_hat` 不同。
+  **正弦带通的语义**一开始在提示里写反了（「对准纹理频率把它抠掉」）：带通**留下的**是通带那一档尺度，要对准的是**缺陷**的尺度，比它细的周期纹理才被压掉。已改，用例②照的就是这一条（周期 4 px 条纹里的 24 px 缺陷块，通带 0.2）。
+  **用例判据是「可分性」**：|缺陷区均值 − 背景区均值| ÷ 背景 std。增强的意义就是把这个比值抬上去——背景纹理/渐变压掉（分母降）、缺陷留下（分子留）。差分带通在「渐变 + 噪点 + 污染块」上要求翻两倍，正弦带通要求 1.5 倍；顶帽用「细线留、大块去」；Laws 用「条纹区响应 ≫ 平区」。五组 58 断言一次全绿，零警告
+- **关联功能**: M6e 按书补齐 / 算法线
+
 ### 01:20 - M8-T5 界面部分（O-15 / U-05 / U-10）：诊断包一键导出 + 日志查看器 + 工具向导搭骨架 + 首次运行三步引导（界面/HMI 线）
 - **修改文件**: `src/07适配层/{DiagBundle.h,DiagBundle.cpp,AppSettings.h,AppSettings.cpp}`、`src/09界面/工具目录/{ToolWizard.h,ToolWizard.cpp（新增）,ToolPicker.h,ToolPicker.cpp}`、`src/09界面/系统页/{FirstRunGuide.h,FirstRunGuide.cpp,LogViewerDialog.h,LogViewerDialog.cpp（新增）,SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/编辑器/EditorWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestDiagBundle.cpp（新增）,TestToolWizard.cpp（新增）,TestAppSettings.cpp}`、`docs/images/m8-t5-*.png`（新增 5 张）
 - **修改类型**: 新增 / 修改
