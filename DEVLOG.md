@@ -2,6 +2,14 @@
 
 ## [2026-09-16]
 
+### 23:50 - M6e P2：划痕节点 ScratchLines（书 10.2.3 / 16.2，lines_gauss）
+- **修改文件**: `src/06检测工具/32划痕/{ScratchLinesParams.h,.cpp,ScratchLinesTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestScratchLines.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 第三种缺陷形状。轮廓缺陷管「偏离理想几何」（挂在一条已知边上）、斑点管「一片面积」（靠灰度分割），划痕、裂纹、拉丝这类**细长**缺陷两者都是盲的——面积小得分割不出来，长度却一眼可见。`lines_gauss` 用二阶导找脊线，天然对细长结构敏感，且给亚像素中心线与线宽（`width_left`/`width_right` 逐点属性沿线平均）。
+  流水：ROI 缩域 → `lines_gauss` → `select_contours_xld(contour_length)` 按长度筛（纹理自身的短脊线全靠 `minLength` 滤掉，这是本节点最要紧的一个数）→ 条数 / 最长 / 总长 / 最宽四条判定。NaN 语义沿用斑点那套：缺陷类节点「一条都没有」是有意义的读数，`count`/`totalLength` 扫了就是 0；`maxLength`/`maxWidth` 没有对象时留 NaN 但判合格；**量线宽关着时 `maxWidth` 恒 NaN，挂了上限就判 NG**（提示里写明了：要判宽度就把开关打开，不猜）。
+  **用例三条判别力**：① 一条已知长宽的合成划痕（199.4 px、宽 3）加噪点与三个孤立小点——条数恰 1、长度误差 < 3%、线宽 ±1 px、噪点零误报；② **同图高斯 7 模糊后仍检出**（划痕常在失焦图上；二阶导对糊的线仍敏感，这是选 `lines_gauss` 而不是阈值分割的理由）；③ **极性选反了一条都找不到**——现场最常见的配置错，钉住它的表现是「零条、状态 Ok」而不是异常。两组 59 断言一次全绿，零警告
+- **关联功能**: M6e 按书补齐 / 算法线
+
 ### 23:30 - M6e P1：表面纹理节点 SurfaceTexture（书 7.4 / 8.3 / 9.3 / 16.3–16.5）
 - **修改文件**: `src/06检测工具/31表面纹理/{SurfaceTextureParams.h,.cpp,SurfaceTextureTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestSurfaceTexture.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增

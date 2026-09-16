@@ -1,0 +1,175 @@
+// 20260916 ZJH M6e P2 划痕（lines_gauss，书 10.2.3 / 16.2）。判据：
+//   ① 一条已知长度与宽度的合成划痕 + 随机噪点 + 几个孤立小点：条数恰 1、长度误差 < 3%、线宽误差 < 1 px，
+//      噪点与小点一条都不误报（靠 minLength）；
+//   ② 同图高斯模糊后**仍**检出（划痕在失焦图上更常见，lines_gauss 靠二阶导对糊的线仍敏感）；
+//   ③ 极性选反了一条都找不到——这是现场最常见的配置错，用例钉住它的表现是「零条」而不是异常；
+//   ④ 判定四条、量宽关着时 maxWidth 为 NaN 且挂上限判 NG、出图、跨键校验、JSON 往返。
+#include <doctest/doctest.h>
+#include "BaseTransform.h"
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PluginHost.h"
+#include "ResultTable.h"
+#include "ToolRegistry.h"
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <QVariantMap>
+#include <HalconCpp.h>
+#include <cmath>
+#include <random>
+using namespace quartz::vision;
+using namespace quartz::abi;
+using namespace HalconCpp;
+namespace {
+std::unique_ptr<ITool> loadSl(ToolRegistry& registry) {
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    return registry.create(QStringLiteral("ScratchLines"));
+}
+// 底 150 + 均匀噪声 ±8；一条从 (100,100) 到 (241,241) 的暗划痕（灰 60，宽 3 px，用点到线段的距离画）；
+// 三个孤立暗点（直径 5）当干扰
+HImage scratchImage(bool bWithScratch) {
+    const int W = 400, H = 400;
+    std::vector<unsigned char> px(static_cast<size_t>(W) * H);
+    std::mt19937 rng(11); std::uniform_int_distribution<int> noise(-8, 8);
+    const double x1 = 100, y1 = 100, x2 = 241, y2 = 241;
+    const double dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+    for (int r = 0; r < H; ++r) for (int c = 0; c < W; ++c) {
+        double v = 150.0 + noise(rng);
+        if (bWithScratch) {
+            const double t = std::clamp(((c - x1) * dx + (r - y1) * dy) / len2, 0.0, 1.0);
+            const double px_ = x1 + t * dx, py_ = y1 + t * dy;
+            const double d = std::hypot(c - px_, r - py_);
+            if (d <= 1.5) v = 60.0;
+        }
+        for (const auto& [cr, cc] : {std::pair{60, 320}, std::pair{330, 80}, std::pair{300, 330}})
+            if (std::hypot(r - cr, c - cc) <= 2.5) v = 60.0;
+        px[static_cast<size_t>(r) * W + c] = static_cast<unsigned char>(std::clamp(v, 0.0, 255.0));
+    }
+    return HImage("byte", W, H, px.data());
+}
+double res(ResultTable& t, const char* k) {
+    const QVariantList l = t.scalar(QStringLiteral("划痕.") + QLatin1String(k));
+    return l.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : l[0].toDouble();
+}
+void runOn(ITool* pTool, const HImage& img, ResultTable& tab) {
+    tab.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &tab;
+    ToolContext ctx(rc); ctx.strNode = "划痕";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+}
+ParamSet baseParams() {
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 10.0}, {"c1", 10.0}, {"r2", 389.0}, {"c2", 389.0}});
+    ps.set("lightDark", QStringLiteral("dark"));
+    ps.set("sigma", 1.8); ps.set("lowThresh", 2.0); ps.set("highThresh", 6.0);
+    ps.set("extractWidth", true); ps.set("minLength", 30.0);
+    return ps;
+}
+}   // namespace
+
+TEST_CASE("划痕: 一条已知划痕 + 噪点——条数恰 1、长度与线宽准、噪点零误报；糊了仍检出；极性反了零条") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadSl(registry); REQUIRE(pTool);
+    CHECK(pTool->category() == "检测");
+    QString strErr;
+    ParamSet ps = baseParams();
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const HImage img = scratchImage(true);
+    ResultTable t; runOn(pTool.get(), img, t);
+    const double dTrueLen = std::hypot(141.0, 141.0);   // 199.4
+    INFO("条数 " << res(t, "count") << "，最长 " << res(t, "maxLength") << "（真值 " << dTrueLen << "），最宽 " << res(t, "maxWidth") << "（真值 3）");
+    CHECK(res(t, "count") == doctest::Approx(1.0));
+    CHECK(res(t, "maxLength") == doctest::Approx(dTrueLen).epsilon(0.03));
+    CHECK(res(t, "totalLength") == doctest::Approx(res(t, "maxLength")));
+    CHECK(res(t, "maxWidth") == doctest::Approx(3.0).epsilon(0.34));   // ±1 px
+    REQUIRE(t.scalar("划痕.rows").size() == 1);
+    CHECK(t.scalar("划痕.rows")[0].toDouble() == doctest::Approx(170.5).epsilon(0.03));   // 中点 (170.5,170.5)
+    CHECK(t.scalar("划痕.cols")[0].toDouble() == doctest::Approx(170.5).epsilon(0.03));
+    // 叠加：ROI 框 + 1 条线
+    CHECK(t.scalar("划痕.overlay").size() == 2);
+
+    // 无划痕图：零条不是 NaN（缺陷类语义），判 OK
+    ResultTable t0; runOn(pTool.get(), scratchImage(false), t0);
+    CHECK(res(t0, "count") == doctest::Approx(0.0));
+    CHECK(res(t0, "totalLength") == doctest::Approx(0.0));
+    CHECK(std::isnan(res(t0, "maxLength")));
+    CHECK(t0.scalar("划痕.ok")[0].toBool());
+
+    // 糊了仍检出（划痕常在失焦图上；lines_gauss 用二阶导，对糊的线仍敏感）
+    ResultTable tB; runOn(pTool.get(), img.GaussFilter(7), tB);
+    INFO("高斯 7 模糊后：条数 " << res(tB, "count") << "，最长 " << res(tB, "maxLength"));
+    CHECK(res(tB, "count") == doctest::Approx(1.0));
+    CHECK(res(tB, "maxLength") == doctest::Approx(dTrueLen).epsilon(0.06));
+
+    // 极性反了：一条都找不到，状态仍 Ok（是配置问题，不是设备故障）
+    ps.set("lightDark", QStringLiteral("light"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tP; runOn(pTool.get(), img, tP);
+    CHECK(res(tP, "count") == doctest::Approx(0.0));
+}
+
+TEST_CASE("划痕: 判定四条、量宽关着的 NaN 语义、出图、跨键校验、JSON 往返") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadSl(registry); REQUIRE(pTool);
+    QString strErr;
+    const HImage img = scratchImage(true);
+    ParamSet ps = baseParams();
+    // countMax = 0：有一条就 NG
+    ps.set("countMax", 0.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tN; runOn(pTool.get(), img, tN);
+    const QVector<CheckItem> items = checkItemsFromList(tN.scalar("划痕.items"));
+    REQUIRE(items.size() == 4);
+    CHECK(items[0].strName == QStringLiteral("条数"));
+    CHECK(items[1].strName == QStringLiteral("最长划痕"));
+    CHECK(items[2].strName == QStringLiteral("总长度"));
+    CHECK(items[3].strName == QStringLiteral("最宽划痕"));
+    CHECK_FALSE(items[0].bOk);
+    CHECK_FALSE(tN.scalar("划痕.ok")[0].toBool());
+    // 长度上限 100：199 px 的划痕 NG；1000 则 OK
+    ps.set("countMax", 1e9); ps.set("lengthMax", 100.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tL; runOn(pTool.get(), img, tL);
+    CHECK_FALSE(tL.scalar("划痕.ok")[0].toBool());
+    ps.set("lengthMax", 1000.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tL2; runOn(pTool.get(), img, tL2);
+    CHECK(tL2.scalar("划痕.ok")[0].toBool());
+    // 量宽关着：maxWidth 是 NaN；不挂上限判 OK，挂了上限判 NG（提示里写明了）
+    ps.set("extractWidth", false);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tW; runOn(pTool.get(), img, tW);
+    CHECK(std::isnan(res(tW, "maxWidth")));
+    CHECK(tW.scalar("划痕.ok")[0].toBool());
+    ps.set("widthMax", 5.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tW2; runOn(pTool.get(), img, tW2);
+    CHECK_FALSE(tW2.scalar("划痕.ok")[0].toBool());
+    ps.set("widthMax", 1e9); ps.set("extractWidth", true);
+    // 出图：全 NaN、NG
+    ps.set("roiRect1", QVariantMap{{"r1", 900.0}, {"c1", 900.0}, {"r2", 950.0}, {"c2", 950.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tO; runOn(pTool.get(), img, tO);
+    CHECK(std::isnan(res(tO, "count")));
+    CHECK_FALSE(tO.scalar("划痕.ok")[0].toBool());
+    // 跨键：高阈值 < 低阈值拒；最短 > 最长拒
+    ps.set("roiRect1", QVariantMap{{"r1", 10.0}, {"c1", 10.0}, {"r2", 389.0}, {"c2", 389.0}});
+    ps.set("highThresh", 1.0); ps.set("lowThresh", 5.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("高阈值")));
+    ps.set("highThresh", 6.0); ps.set("lowThresh", 2.0); ps.set("minLength", 500.0); ps.set("maxLength", 100.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    ps.set("minLength", 30.0); ps.set("maxLength", 1e9);
+    // 无输入图
+    { ResultTable t3; RunContext rc; rc.pTable = &t3; ToolContext ctx(rc); ctx.strNode = "划痕"; CHECK(pTool->run(ctx) == ToolStatus::BadInput); }
+    // JSON 往返
+    ps.set("lineModel", QStringLiteral("gaussian"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("lineModel").toString() == QStringLiteral("gaussian"));
+    CHECK(o.value("sigma").toDouble() == doctest::Approx(1.8));
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("ScratchLines"));
+    REQUIRE(pOther); pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2 == o);
+}
