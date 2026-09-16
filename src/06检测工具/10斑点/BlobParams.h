@@ -62,6 +62,12 @@ public:
     int      blockRows() const { return m_nBlockRows; }
     int      blockCols() const { return m_nBlockCols; }
     double   blockOffset() const { return m_dBlockOffset; }
+    // 20260916 ZJH M6e P3（书 6.2 区域生长 / 6.3 分水岭）：第六、七档分割
+    int      growRaster() const { return m_nGrowRaster; }
+    double   growTolerance() const { return m_dGrowTolerance; }
+    int      growMinSize() const { return m_nGrowMinSize; }
+    double   segMargin() const { return m_dSegMargin; }
+    int      watershedThresh() const { return m_nWatershedThresh; }
     // 20260913 ZJH M6c / A-23：面积占比（斑点总面积 ÷ ROI 区域的真实面积）与最大斑面积判定。
     // areaMaxLimit 与「筛选」组的 areaMax **不是一回事**：那个筛掉不要的斑，这个判"有没有哪一个特别大"
     double   areaRatioMin() const { return m_dAreaRatioMin; }
@@ -87,6 +93,13 @@ private:
     // 20260913 ZJH M6c / A-21：分段均值差的三个键。缺省 16×16 格、灰度差 15
     int      m_nBlockRows = 16, m_nBlockCols = 16;
     double   m_dBlockOffset = 15.0;
+    // 20260916 ZJH M6e P3：区域生长（regiongrowing 的光栅 / 容差 / 最小像素数）、分水岭（合并阈值）、
+    // 两档共用的「与全区均值最小差」——生长与分水岭给出的都是「一片片均匀区」，哪些算斑靠它按极性挑
+    int      m_nGrowRaster = 1;
+    double   m_dGrowTolerance = 6.0;
+    int      m_nGrowMinSize = 100;
+    double   m_dSegMargin = 20.0;
+    int      m_nWatershedThresh = 30;
     // 20260913 ZJH M6c / A-23：哨兵纪律——varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于它
     double   m_dAreaRatioMin = -1e9, m_dAreaRatioMax = 1e9;
     double   m_dAreaMaxLimit = 1e9;

@@ -38,15 +38,21 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         // 20260913 ZJH M6c / A-21：第五档「分段均值差」。缺口存档把它列在 A-21「新节点」下，
         // 但斑点已经有动态阈值与方差阈值两档局部方法（09-10 的 T2 P1 加的，晚于 09-09 写的存档），
         // 另起一个节点会有约九成重复，所以并进来当一档——设计文档 §0 记了这个判断的来龙去脉
+        // 20260916 ZJH M6e P3（书 6.2 / 6.3）：第六档区域生长、第七档分水岭。两者与前五档的分野：
+        // 前五档都是「像素比阈值亮/暗」，生长与分水岭是「像素和它的邻居像不像」——
+        // 一个内部有渐变的目标（阴影、曲面反光），任何阈值都只能框住一半，生长能整块拿到；
+        // 两个粘在一起的亮斑，阈值给一个连通域，分水岭能从颈部切开
         sm.lstEnumText = {QStringLiteral("固定阈值"), QStringLiteral("自动阈值"), QStringLiteral("动态阈值"),
-                          QStringLiteral("方差阈值"), QStringLiteral("分段均值差")};
+                          QStringLiteral("方差阈值"), QStringLiteral("分段均值差"), QStringLiteral("区域生长"), QStringLiteral("分水岭")};
         sm.lstEnumValue = {QStringLiteral("fixed"), QStringLiteral("auto"), QStringLiteral("dyn"),
-                           QStringLiteral("var"), QStringLiteral("block")};
+                           QStringLiteral("var"), QStringLiteral("block"), QStringLiteral("regionGrow"), QStringLiteral("watershed")};
         // 20260910 ZJH 提示里点名各档对应的 HALCON 算子，现场照着算子名就能去查文档；「照明不均」是选后两档的判据
         sm.strTip = QStringLiteral("fixed=threshold 固定灰度区间；auto=binary_threshold(max_separability) 大津法自适应；"
                                    "dyn=mean_image+dyn_threshold 与当地均值比；var=var_threshold 与当地均值+标准差比；"
                                    "block=把 ROI 切成格子、每格与邻域格子的中位数比。照明不均时用后三档，"
-                                   "尺度一档比一档粗：dyn 看像素与邻域、var 看像素与邻域的噪声水平、block 看整块与邻块");
+                                   "尺度一档比一档粗：dyn 看像素与邻域、var 看像素与邻域的噪声水平、block 看整块与邻块；"
+                                   "regionGrow=regiongrowing 把灰度相近的邻居长成一片（目标内部有渐变时用）；"
+                                   "watershed=watersheds_threshold 从颈部切开粘连的斑（先按极性自动阈值取前景，再用分水岭线切）");
         v.push_back(sm);
         abi::ParamSpec pol = spec("polarity", "斑点极性", T::Field, "分割", P::Enum, QStringLiteral("light"));
         pol.lstEnumText = {QStringLiteral("亮斑"), QStringLiteral("暗斑")};
@@ -54,7 +60,8 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         pol.strTip = QStringLiteral("三种自适应阈值共用的 HALCON LightDark：light 取比阈值亮的、dark 取比阈值暗的（固定阈值模式由灰度区间表达，不用它）");
         pol.strDependKey = QStringLiteral("segMode");
         // 20260913 ZJH M6c：分段均值差同样要分亮暗（一块比邻块亮还是暗），显示条件加上 block
-        pol.lstShowWhen = {QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var"), QStringLiteral("block")}; v.push_back(pol);
+        pol.lstShowWhen = {QStringLiteral("auto"), QStringLiteral("dyn"), QStringLiteral("var"), QStringLiteral("block"),
+                           QStringLiteral("regionGrow"), QStringLiteral("watershed")}; v.push_back(pol);
         abi::ParamSpec ms = spec("maskSize", "掩码尺寸", T::Field, "分割", P::Int, 15); ms.varMin = 3; ms.varMax = 201; ms.strSuffix = QStringLiteral("px");
         // 20260910 ZJH 掩码要比目标斑大——HALCON 文档给 dyn_threshold 的经验值是目标尺寸的约 2 倍：
         // 掩码比斑小的话，斑的中心会被自己抬高的均值盖住，现场表现是「大斑只框到一圈边、中间空的」。
@@ -111,6 +118,32 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         bo.strTip = QStringLiteral("本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——"
                                    "相邻格子之间本来就有的灰度差，要比它小");
         bo.strDependKey = QStringLiteral("segMode"); bo.lstShowWhen = {QStringLiteral("block")}; v.push_back(bo);
+        // ---- 20260916 ZJH M6e P3：区域生长 / 分水岭的五个键 ----
+        abi::ParamSpec gr = spec("growRaster", "生长光栅", T::Expert, "分割", P::Int, 1);
+        gr.varMin = 1; gr.varMax = 15; gr.bOddOnly = true;
+        gr.strTip = QStringLiteral("regiongrowing 的比较窗口边长（奇数）。1 = 逐像素比；噪声大时取 3 或 5，"
+                                   "书 6.2.1 提醒：大于 1 要先对图平滑，平滑核至少这么大");
+        gr.strDependKey = QStringLiteral("segMode"); gr.lstShowWhen = {QStringLiteral("regionGrow")}; v.push_back(gr);
+        abi::ParamSpec gt = spec("growTolerance", "生长容差", T::Field, "分割", P::Double, 6.0);
+        gt.varMin = 0.5; gt.varMax = 255.0; gt.nDecimals = 1;
+        gt.strTip = QStringLiteral("相邻两块灰度差小于它就长成一片（书缺省 6）。**它管的是邻居之间的差，不是与背景的差**——"
+                                   "目标内部从 60 缓变到 110 也能整块长出来，只要相邻像素差不过它");
+        gt.strDependKey = QStringLiteral("segMode"); gt.lstShowWhen = {QStringLiteral("regionGrow")}; v.push_back(gt);
+        abi::ParamSpec gm = spec("growMinSize", "生长最小像素", T::Expert, "分割", P::Int, 100);
+        gm.varMin = 1; gm.varMax = 1000000;
+        gm.strTip = QStringLiteral("长出来不足这么多像素的区域直接丢（书缺省 100）。与「筛选」组的面积下限是两道门：这一道在生长时就把碎片扔了");
+        gm.strDependKey = QStringLiteral("segMode"); gm.lstShowWhen = {QStringLiteral("regionGrow")}; v.push_back(gm);
+        abi::ParamSpec smg = spec("segMargin", "与全区均值最小差", T::Field, "分割", P::Double, 20.0);
+        smg.varMin = 0.0; smg.varMax = 255.0; smg.nDecimals = 1;
+        smg.strTip = QStringLiteral("生长与分水岭给出的是一片片均匀区，**哪些算斑**靠它挑：区域均值比整个 ROI 的均值暗/亮至少这么多才算。"
+                                    "背景区因此被排除。0 = 只按极性方向挑、不设门槛");
+        smg.strDependKey = QStringLiteral("segMode"); smg.lstShowWhen = {QStringLiteral("regionGrow"), QStringLiteral("watershed")}; v.push_back(smg);
+        abi::ParamSpec wt = spec("watershedThresh", "分水岭合并阈值", T::Field, "分割", P::Int, 3);
+        wt.varMin = 0; wt.varMax = 255; wt.strSuffix = QStringLiteral("px");
+        wt.strTip = QStringLiteral("分水岭作用在前景的**距离变换**上（切粘连必须这样，灰度上两个相切的斑是一片平的），"
+                                   "所以单位是像素：两个斑之间颈部的「深度」不足这么多像素就合并成一个。"
+                                   "调大 = 合并更多、切得更少。书 6.3 的木材例子直接在灰度上做，那是找暗洼不是切粘连");
+        wt.strDependKey = QStringLiteral("segMode"); wt.lstShowWhen = {QStringLiteral("watershed")}; v.push_back(wt);
         // 20260913 ZJH M6c / A-23：面积占比。「有无判定」最直接的形态——占比低于下限即「没装上」。
         // 分母取 **ROI 区域的真实面积**（run() 里用 area_center 算），不是参数里的标称尺寸：
         // ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大
@@ -200,6 +233,11 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nBlockRows = c.value(QStringLiteral("blockRows")).toInt();
     m_nBlockCols = c.value(QStringLiteral("blockCols")).toInt();
     m_dBlockOffset = c.value(QStringLiteral("blockOffset")).toDouble();
+    m_nGrowRaster = c.value(QStringLiteral("growRaster")).toInt();
+    m_dGrowTolerance = c.value(QStringLiteral("growTolerance")).toDouble();
+    m_nGrowMinSize = c.value(QStringLiteral("growMinSize")).toInt();
+    m_dSegMargin = c.value(QStringLiteral("segMargin")).toDouble();
+    m_nWatershedThresh = c.value(QStringLiteral("watershedThresh")).toInt();
     m_dAreaRatioMin = c.value(QStringLiteral("areaRatioMin")).toDouble();
     m_dAreaRatioMax = c.value(QStringLiteral("areaRatioMax")).toDouble();
     m_dAreaMaxLimit = c.value(QStringLiteral("areaMaxLimit")).toDouble();
@@ -222,6 +260,9 @@ void BlobParams::toJson(QJsonObject& o) const {
     // 20260913 ZJH M6c / A-21：分段均值差三键照常落盘；老配方缺键时 validate 填 specs() 缺省
     o.insert(QStringLiteral("blockRows"), m_nBlockRows); o.insert(QStringLiteral("blockCols"), m_nBlockCols);
     o.insert(QStringLiteral("blockOffset"), m_dBlockOffset);
+    o.insert(QStringLiteral("growRaster"), m_nGrowRaster); o.insert(QStringLiteral("growTolerance"), m_dGrowTolerance);
+    o.insert(QStringLiteral("growMinSize"), m_nGrowMinSize); o.insert(QStringLiteral("segMargin"), m_dSegMargin);
+    o.insert(QStringLiteral("watershedThresh"), m_nWatershedThresh);
     // 20260913 ZJH M6c / A-23：两条占比与一条最大斑面积判定照常落盘
     o.insert(QStringLiteral("areaRatioMin"), m_dAreaRatioMin); o.insert(QStringLiteral("areaRatioMax"), m_dAreaRatioMax);
     o.insert(QStringLiteral("areaMaxLimit"), m_dAreaMaxLimit);

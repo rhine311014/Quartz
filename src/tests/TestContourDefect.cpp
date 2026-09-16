@@ -325,3 +325,44 @@ TEST_CASE("轮廓缺陷 ④: 椭圆模式，缺口深度可算且符号判对") 
     CHECK_FALSE(pTool->applyParams(ps, &strBad));
     CHECK(strBad.contains(QStringLiteral("ftukey")));
 }
+
+// 20260916 ZJH M6e P3（书 10.3.2 轮廓的连接）。场景是两截**平行但错开 6 px** 的边，中间隔 41 px 的缺口：
+//   端点相邻接法（间距放到 60）：只看端点距离，41 < 60 就把两截接成一条——接出来的「边」中间有个 6 px 的台阶，
+//                                拟合直线只能贴住一截，另一截整段 6 px 偏差，残差与缺陷段都出来了；
+//   共线接法（同样间距 60）：还要求横向错位 ≤ 3 px，6 px 的错开被拒——只拟合最长那一截，残差≈0、缺陷 0 个。
+// 第一版用「同一条边中间缺一段」造场景，canny 会把缺口两侧的转角连着描成一条 L 形轮廓，两种接法根本没事可做，
+// 残差都是转角尾巴贡献的 4 px——所以改成错开的两截，并把 ROI 压成 12 px 高、缺陷最短段设成 10，转角尾巴（≤6 px）
+// 既进不了拟合残差的大头，也凑不成一段缺陷。这一条钉住的是「同一个间距参数，两种接法的行为差在横向错位上」
+TEST_CASE("轮廓缺陷: 共线连接拒绝错开的两截，端点相邻连接会把它们硬接成带台阶的一条（书 10.3.2）") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadTool(registry); REQUIRE(pTool);
+    // 两条 10 行高的亮条：左条顶边在行 205.5（行 206..215，列 0..199），右条顶边在行 199.5（行 200..209，列 241..399）。
+    // 拟合只拿最长的一条轮廓：左条更长（框内 190 px）且它的转角尾巴只有 1 px（205.5 → 框底 206.5），是干净的一条；
+    // 右条短（150 px）、尾巴 7 px。第二版把长条放在上面，尾巴 6 px 进了最长轮廓，共线接法的残差被尾巴抬到 0.98
+    HImage img; img.GenImageConst("byte", 400, 400); img = img.ScaleImage(0.0, 40.0);
+    HRegion l; l.GenRectangle1(206.0, 0.0, 215.0, 199.0);
+    HRegion r; r.GenRectangle1(200.0, 241.0, 209.0, 399.0);
+    img = img.PaintRegion(l.Union2(r), 220.0, "fill");
+    QString strErr;
+    ParamSet ps = lineParams();
+    // ROI 只罩顶边附近 12 px（行 193.5–205.5+），两条底边（209.5 / 215.5）在框外；转角尾巴最多 6 px
+    ps.set("roi", QVariantMap{{"row", 200.5}, {"col", 200.0}, {"phi", 0.0}, {"len1", 190.0}, {"len2", 6.0}});
+    ps.set("tolerance", 1.0); ps.set("minDefectLength", 10.0);
+    ps.set("joinGap", 60.0);
+    ps.set("joinMode", QStringLiteral("adjacent"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tA; REQUIRE(runTool(pTool.get(), tA, img) == ToolStatus::Ok);
+    const double dResA = res(tA, "fitResidual"), dCntA = res(tA, "count");
+    ps.set("joinMode", QStringLiteral("collinear"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tC; REQUIRE(runTool(pTool.get(), tC, img) == ToolStatus::Ok);
+    const double dResC = res(tC, "fitResidual"), dCntC = res(tC, "count");
+    INFO("端点相邻：残差 " << dResA << "，缺陷 " << dCntA << " 个；共线：残差 " << dResC << "，缺陷 " << dCntC << " 个");
+    CHECK(dResC < 0.8);
+    CHECK(dCntC == doctest::Approx(0.0));
+    CHECK(dResA > dResC * 3.0);
+    CHECK(dCntA >= 1.0);
+    // JSON 往返
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("joinMode").toString() == QStringLiteral("collinear"));
+    CHECK(o.value("joinGap").toDouble() == doctest::Approx(60.0));
+}

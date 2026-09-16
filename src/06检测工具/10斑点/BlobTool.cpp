@@ -96,6 +96,25 @@ HalconCpp::HRegion blockMeanSegment(const HalconCpp::HImage& roiImg, const BlobP
     }
     return bAny ? hoOut : hoEmpty;
 }
+// 20260916 ZJH M6e P3：从一堆均匀区里按极性挑出「斑」——区域均值比 ROI 整体均值暗（dark）/亮（light）至少 segMargin。
+// 用 select_gray('mean') 一次筛完，不逐区域循环
+HalconCpp::HRegion selectByPolarity(const HalconCpp::HRegion& hoRegions, const HalconCpp::HImage& roiImg, const BlobParams& params) {
+    HalconCpp::HTuple htDev;
+    const HalconCpp::HTuple htMean = roiImg.GetDomain().Intensity(roiImg, &htDev);
+    const double dMean = htMean.Length() > 0 ? htMean[0].D() : 128.0;
+    const bool bDark = params.polarity() == QLatin1String("dark");
+    const double dMin = bDark ? -1.0 : dMean + params.segMargin();
+    const double dMax = bDark ? dMean - params.segMargin() : 256.0;
+    const HalconCpp::HRegion hoByGray = hoRegions.SelectGray(roiImg, HalconCpp::HString("mean"), HalconCpp::HString("and"), dMin, dMax);
+    // 20260916 ZJH 背景规则：占 ROI 一半以上的那片当背景，不算斑。生长/分水岭给的是**全部**均匀区，背景自己就是
+    // 最大的一片；极性选 light 而件是暗的时，亮背景比全区均值还亮、会被上一步选中——用例里就是这么露出来的。
+    // 「斑」的语义是「面积远小于视野的东西」，一半是个宽松但不会误伤的门槛
+    HalconCpp::HTuple htR, htC;
+    const HalconCpp::HTuple htRoiArea = roiImg.GetDomain().AreaCenter(&htR, &htC);
+    const double dRoiArea = htRoiArea.Length() > 0 ? htRoiArea[0].D() : 0.0;
+    if (dRoiArea <= 0.0) return hoByGray;
+    return hoByGray.SelectShape(HalconCpp::HString("area"), HalconCpp::HString("and"), 0.0, dRoiArea * 0.5);
+}
 HalconCpp::HRegion segmentRoi(const HalconCpp::HImage& roiImg, const BlobParams& params, double* pdUsedThreshold) {
     const QString strMode = params.segMode();
     // 20260910 ZJH HString 从 QString 转：先 toUtf8() 拿 QByteArray 临时量，HString 构造时复制一份，
@@ -127,6 +146,35 @@ HalconCpp::HRegion segmentRoi(const HalconCpp::HImage& roiImg, const BlobParams&
     // 20260913 ZJH M6c / A-21：分段均值差。它不产生 usedThreshold（每格各有各的邻域中位数，
     // 没有单一阈值可报），与动态/方差两档同理
     if (strMode == QLatin1String("block")) return blockMeanSegment(roiImg, params);
+    // 20260916 ZJH M6e P3（书 6.2 / 6.3）：区域生长与分水岭。两档给出的都是「一片片均匀区」（背景也在里面），
+    // 哪些算斑由 selectByPolarity 按极性 + 与 ROI 均值的最小差挑——不挑的话背景那一大片也会被数成斑
+    if (strMode == QLatin1String("regionGrow")) {
+        const Hlong nRaster = static_cast<Hlong>(params.growRaster());
+        const HalconCpp::HRegion hoGrown = roiImg.Regiongrowing(nRaster, nRaster, params.growTolerance(),
+                                                                static_cast<Hlong>(params.growMinSize()));
+        return selectByPolarity(hoGrown, roiImg, params);
+    }
+    if (strMode == QLatin1String("watershed")) {
+        // 分水岭切的是「粘连」：先按极性自动阈值拿到前景，再在前景的**距离变换**上求分水岭——
+        // 两个相切的圆在灰度上是一片平的（没有岭），但在距离变换上各有一个峰、颈部是一道谷，
+        // 反相后颈部就是岭，分水岭线正好落在颈部。书 6.3 的木材例子直接在灰度上做，那是因为它的目标
+        // 本来就是灰度低洼；「切粘连」这个用途必须走距离变换，第一版在灰度上做就切不开相切圆
+        HalconCpp::HTuple htUsed;
+        const HalconCpp::HRegion hoFg = roiImg.BinaryThreshold(HalconCpp::HString("max_separability"), hoPolarity, &htUsed);
+        if (pdUsedThreshold && htUsed.Length() > 0) *pdUsedThreshold = htUsed[0].D();
+        // distance_transform 给 int4，转 byte（距离超过 255 px 的斑不在讨论范围）再反相：峰变谷、颈变岭
+        const HalconCpp::HImage hoDist = hoFg.DistanceTransform(HalconCpp::HString("octagonal"), HalconCpp::HString("true"),
+                                                                roiImg.Width(), roiImg.Height());
+        const HalconCpp::HImage hoInv = hoDist.ConvertImageType(HalconCpp::HString("byte")).InvertImage();
+        const HalconCpp::HRegion hoBasins = hoInv.WatershedsThreshold(static_cast<Hlong>(params.watershedThresh()));
+        if (hoBasins.CountObj() <= 1) return hoFg;   // 只有一个盆地：没有可切的颈
+        // 20260916 ZJH 切口 = 盆地之间的界线。不依赖 watersheds_threshold 是否把分水岭线留在盆地之外：
+        // 取每个盆地的内边界（相邻两盆各贡献 1 px），再并上盆地并集之外的像素（若线被留在外面就是它），与前景求交。
+        // 盆地是把整幅图（含背景）铺满的，两盆的界线从颈部穿出去进背景，不会沿着斑的外圈走，所以前景外圈不会被剥；
+        // 也**不能**先把前景腐蚀再求交——颈部两端贴着外圈的那一两个像素切不到，两个斑照样连着（第二版就栽在这）
+        const HalconCpp::HRegion hoBorders = hoBasins.Boundary(HalconCpp::HString("inner")).Union1().Union2(hoFg.Difference(hoBasins.Union1()));
+        return hoFg.Difference(hoBorders.Intersection(hoFg));
+    }
     // 20260910 ZJH 兜底就是老行为（fixed）：枚举表只有五个取值，走到这里必然是 fixed
     return roiImg.Threshold(params.grayMin(), params.grayMax());
 }

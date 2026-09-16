@@ -74,6 +74,18 @@ const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
         tol.varMin = 0.01; tol.varMax = 1000.0; tol.nDecimals = 3; tol.strSuffix = QStringLiteral("px");
         tol.strTip = QStringLiteral("残差绝对值超过它才算缺陷。取值要盖过正常的边缘抖动（完好件上的 fitResidual 是参考）");
         v.push_back(tol);
+        // ---- 20260916 ZJH M6e P3（书 10.3.2）：提边碎片怎么接回一条 ----
+        abi::ParamSpec jm = spec("joinMode", "碎片连接方式", T::Field, "提边", P::Enum, QStringLiteral("adjacent"));
+        jm.lstEnumValue = {QStringLiteral("adjacent"), QStringLiteral("collinear")};
+        jm.lstEnumText = {QStringLiteral("端点相邻"), QStringLiteral("共线")};
+        jm.strTip = QStringLiteral("**端点相邻**（union_adjacent_contours_xld）：两截的端点离得近就接，不管方向——转角处会把相交的另一条边也接进来。"
+                                   "**共线**（union_collinear_contours_xld）：只接落在同一条直线上的两截，方向差、横向错位都有上限——"
+                                   "边被一个缺口/遮挡断成两截时用它，缺口对面的边不会被误接。书 10.3.2：共线用 collinear、同向邻近用 straight、端点邻近用 adjacent");
+        v.push_back(jm);
+        abi::ParamSpec jg = spec("joinGap", "连接最大间距", T::Field, "提边", P::Double, 10.0);
+        jg.varMin = 0.0; jg.varMax = 1000.0; jg.nDecimals = 1; jg.strSuffix = QStringLiteral("px");
+        jg.strTip = QStringLiteral("两截端点相距不超过它才接。共线模式下可以放大到缺口的尺寸——只接共线的，放大不会误接转角");
+        v.push_back(jg);
         abi::ParamSpec gm = spec("gapMax", "允许断开点数", T::Field, "判据", P::Int, 2);
         gm.varMin = 0; gm.varMax = 50;
         gm.strTip = QStringLiteral("并段时允许中间有几个点回到容差内。设成 0 的话，边缘噪声会把一个缺口切成好几个");
@@ -147,6 +159,8 @@ bool ContourDefectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strFitAlgorithm = strAlgo;
     m_dTolerance = dTol;
     m_nGapMax = c.value(QStringLiteral("gapMax")).toInt();
+    m_strJoinMode = c.value(QStringLiteral("joinMode")).toString();
+    m_dJoinGap = c.value(QStringLiteral("joinGap")).toDouble();
     m_dMinDefectLength = c.value(QStringLiteral("minDefectLength")).toDouble();
     m_nMaxOverlay = c.value(QStringLiteral("maxOverlay")).toInt();
     m_dOutwardMax = c.value(QStringLiteral("outwardMax")).toDouble();
@@ -173,6 +187,8 @@ void ContourDefectParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("fitAlgorithm"), m_strFitAlgorithm);
     o.insert(QStringLiteral("tolerance"), m_dTolerance);
     o.insert(QStringLiteral("gapMax"), m_nGapMax);
+    o.insert(QStringLiteral("joinMode"), m_strJoinMode);
+    o.insert(QStringLiteral("joinGap"), m_dJoinGap);
     o.insert(QStringLiteral("minDefectLength"), m_dMinDefectLength);
     o.insert(QStringLiteral("maxOverlay"), m_nMaxOverlay);
     o.insert(QStringLiteral("outwardMax"), m_dOutwardMax);

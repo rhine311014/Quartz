@@ -141,7 +141,12 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
             return abi::ToolStatus::Ok;
         }
-        const HalconCpp::HXLDCont hoUnion = hoSel.UnionAdjacentContoursXld(10.0, 3.0, "attr_keep");
+        // 20260916 ZJH M6e P3（书 10.3.2）：两种接法。端点相邻是原来的行为；共线只接同一条直线上的两截
+        // （方向差 ≤ 0.1 rad、横向错位 ≤ 3 px），边被缺口/遮挡断开时不会把转角处的另一条边误接进来。
+        // union_collinear_contours_xld 的 MaxDistRel 是「相对于两截长度」的间距上限，给 1.0 = 不由它限制，只由绝对间距管
+        const HalconCpp::HXLDCont hoUnion = (m_params.joinMode() == QLatin1String("collinear"))
+            ? hoSel.UnionCollinearContoursXld(m_params.joinGap(), 1.0, 3.0, 0.1, "attr_keep")
+            : hoSel.UnionAdjacentContoursXld(m_params.joinGap(), 3.0, "attr_keep");
         HalconCpp::HXLDCont hoOne = hoUnion;
         if (hoUnion.CountObj() > 1) {
             const HalconCpp::HTuple htLen = hoUnion.LengthXld();

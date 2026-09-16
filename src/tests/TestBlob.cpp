@@ -271,7 +271,8 @@ TEST_CASE("斑点 P1: 固定/自动/动态/方差分割、开闭运算、圆度/
     CHECK(showWhenOf(*pTool, "grayMin") == "segMode=fixed");
     CHECK(showWhenOf(*pTool, "grayMax") == "segMode=fixed");
     // 20260913 ZJH M6c：分段均值差同样要分亮暗（一块比邻块亮还是暗），所以 block 也进了显示条件
-    CHECK(showWhenOf(*pTool, "polarity") == "segMode=auto,dyn,var,block");
+    // 20260916 ZJH M6e P3：区域生长与分水岭同样按极性挑斑
+    CHECK(showWhenOf(*pTool, "polarity") == "segMode=auto,dyn,var,block,regionGrow,watershed");
     CHECK(showWhenOf(*pTool, "maskSize") == "segMode=dyn,var");
     CHECK(showWhenOf(*pTool, "dynOffset") == "segMode=dyn");
     CHECK(showWhenOf(*pTool, "varStdDev") == "segMode=var");
@@ -667,4 +668,77 @@ TEST_CASE("斑点: 面积占比与最大斑面积——两条新判定各管一�
     QJsonObject o; pTool->save(o);
     CHECK(o.value("areaMaxLimit").toDouble() == doctest::Approx(1000.0));
     CHECK(o.value("areaRatioMax").toDouble() == doctest::Approx(0.75));
+}
+
+// 20260916 ZJH M6e P3（书 6.2 / 6.3）。两档新分割各一条判别力用例，判据都是「固定阈值做不到、这一档做得到」：
+//   区域生长：目标内部从 60 缓变到 110（阴影/曲面反光的样子），固定阈值 [0,100] 只能框住 80%，
+//             生长按「邻居像不像」整块拿到 ≈100%；
+//   分水岭：两个相切的亮圆，固定阈值是 1 个连通域，分水岭从颈部切成 2 个。
+TEST_CASE("斑点: 区域生长整块拿到内部有渐变的目标，固定阈值只框住一半（书 6.2）") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadBlob(registry); REQUIRE(pTool);
+    // 底 200；目标 rows 40..139 × cols 40..139，灰度 = 60 + 0.5×(col−40)，即 60→109.5
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 200.0);
+    HImage ramp; ramp.GenImageSurfaceFirstOrder("byte", 0.0, 0.5, 0.0, 0.0, 0.0, 200, 200);   // 灰度 = 0.5×col
+    HRegion obj; obj.GenRectangle1(40.0, 40.0, 139.0, 139.0);
+    img = ramp.ScaleImage(1.0, 40.0).ReduceDomain(obj).PaintGray(img);                          // 目标内：0.5×col + 40 = 60..109.5
+    QString strErr;
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+    ps.set("areaMin", 100.0);
+    ResultTable table; table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table; ToolContext ctx(rc); ctx.strNode = "斑点";
+    // 固定阈值 [0,100]：只有灰度 ≤100 的那 80 列进来
+    ps.set("segMode", QStringLiteral("fixed")); ps.set("grayMin", 0.0); ps.set("grayMax", 100.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const double dFixed = table.scalar("斑点.areaSum")[0].toDouble();
+    // 区域生长：容差 6 ≫ 相邻像素差 0.5，整块长出来；极性 dark、与全区均值差 ≥ 20
+    ps.set("segMode", QStringLiteral("regionGrow")); ps.set("polarity", QStringLiteral("dark"));
+    ps.set("growRaster", 1); ps.set("growTolerance", 6.0); ps.set("growMinSize", 100); ps.set("segMargin", 20.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const double dGrow = table.scalar("斑点.areaSum")[0].toDouble();
+    INFO("目标真面积 10000：固定阈值 " << dFixed << "，区域生长 " << dGrow << "，个数 " << table.scalar("斑点.count")[0].toDouble());
+    CHECK(dFixed < 9000.0);
+    CHECK(dGrow == doctest::Approx(10000.0).epsilon(0.03));
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(1.0));
+    // 极性反了（light）：目标比全区暗，一个都不该选出来
+    ps.set("polarity", QStringLiteral("light"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(0.0));
+}
+
+TEST_CASE("斑点: 分水岭把两个相切的亮圆切成两个，固定阈值只数出一个（书 6.3）") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadBlob(registry); REQUIRE(pTool);
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion c1; c1.GenCircle(100.0, 80.0, 21.0);
+    HRegion c2; c2.GenCircle(100.0, 120.0, 21.0);   // 圆心距 40 < 2×21：相切并有 2 px 重叠的颈部
+    img = img.PaintRegion(c1.Union2(c2), 220.0, "fill");
+    QString strErr;
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+    ps.set("areaMin", 100.0);
+    ResultTable table; table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table; ToolContext ctx(rc); ctx.strNode = "斑点";
+    ps.set("segMode", QStringLiteral("fixed")); ps.set("grayMin", 128.0); ps.set("grayMax", 255.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(1.0));
+    const double dAreaFixed = table.scalar("斑点.areaSum")[0].toDouble();
+    ps.set("segMode", QStringLiteral("watershed")); ps.set("polarity", QStringLiteral("light"));
+    ps.set("watershedThresh", 3); ps.set("segMargin", 0.0);   // 距离变换上的颈深：两圆颈部半宽 6.4，切得开
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("分水岭：个数 " << table.scalar("斑点.count")[0].toDouble() << "，总面积 " << table.scalar("斑点.areaSum")[0].toDouble() << "（固定阈值 " << dAreaFixed << "）");
+    CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(2.0));
+    // 切掉的只是一条 1–2 px 的分水岭线（膨胀 1.5）：总面积掉不到 5%
+    CHECK(table.scalar("斑点.areaSum")[0].toDouble() > dAreaFixed * 0.95);
+    // JSON 往返带上五个新键
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("segMode").toString() == QStringLiteral("watershed"));
+    CHECK(o.value("watershedThresh").toInt() == 3);
+    CHECK(o.value("growTolerance").toDouble() == doctest::Approx(6.0));
 }

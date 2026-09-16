@@ -32,6 +32,9 @@ public:
     QString   fitAlgorithm() const { return m_strFitAlgorithm; }
     double    tolerance() const { return m_dTolerance; }
     int       gapMax() const { return m_nGapMax; }
+    // 20260916 ZJH M6e P3（书 10.3.2 轮廓的连接）：碎片怎么接回一条
+    QString   joinMode() const { return m_strJoinMode; }
+    double    joinGap() const { return m_dJoinGap; }
     double    minDefectLength() const { return m_dMinDefectLength; }
     int       maxOverlay() const { return m_nMaxOverlay; }
 
@@ -55,6 +58,8 @@ private:
     QString   m_strFitAlgorithm = QStringLiteral("tukey");
     double    m_dTolerance = 1.0;
     int       m_nGapMax = 2;
+    QString   m_strJoinMode = QStringLiteral("adjacent");
+    double    m_dJoinGap = 10.0;
     double    m_dMinDefectLength = 3.0;
     int       m_nMaxOverlay = 100;
     // 20260913 ZJH 哨兵纪律：varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于哨兵
