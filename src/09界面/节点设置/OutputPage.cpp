@@ -1,0 +1,73 @@
+#include "OutputPage.h"
+
+#include <QLabel>
+#include <QListWidget>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+namespace {
+constexpr int kRoleName = Qt::UserRole;   // 列表项上挂的字段名（strName，不是中文显示名）
+}
+
+OutputPage::OutputPage(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);
+    pLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_pList = new QListWidget(this);
+    m_pList->setSelectionMode(QAbstractItemView::NoSelection);   // 勾选框才是交互，选中高亮只会让人以为点了才算
+    pLayout->addWidget(m_pList, 1);
+
+    // 20260914 ZJH 明说"现在勾了还不影响发送"：这一页写的是输出分配，消费方是 M4 的输出分配表，还没接上。
+    // 不说的话现场勾完去看 PLC 发现没变，会报"输出页坏了"
+    m_pHint = new QLabel(QStringLiteral("勾选要送给上位机/PLC 的字段，随方案保存。"
+                                        "（当前版本发送算子仍发全部结果，勾选在输出分配接通后生效）"), this);
+    m_pHint->setWordWrap(true);
+    m_pHint->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pHint);
+
+    connect(m_pList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { onToggled(); });
+}
+
+void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStringList& lstSelected) {
+    m_bLoading = true;   // 灌表期间 setCheckState 会触发 itemChanged，不能拿灌了一半的表去写回
+    m_pList->clear();
+    for (const abi::FieldDesc& f : vecFields) {
+        // 20260914 ZJH 显示「中文名（字段名）」+ 单位：上位机那头对的是字段名，操作员看的是中文名，两个都要在
+        QString strText = f.strDisplay.isEmpty() ? f.strName : QStringLiteral("%1（%2）").arg(f.strDisplay, f.strName);
+        if (!f.strUnit.isEmpty()) strText += QStringLiteral(" · %1").arg(f.strUnit);
+        if (f.bMultiRow) strText += QStringLiteral("  [多行]");   // 一次产出多行，收的那头要另有约定
+        auto* pItem = new QListWidgetItem(strText, m_pList);
+        pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
+        pItem->setCheckState(lstSelected.contains(f.strName) ? Qt::Checked : Qt::Unchecked);
+        pItem->setData(kRoleName, f.strName);
+    }
+    m_bLoading = false;
+    if (vecFields.isEmpty()) {
+        auto* pItem = new QListWidgetItem(QStringLiteral("这个节点没有可输出的字段"), m_pList);
+        pItem->setFlags(Qt::NoItemFlags);
+    }
+}
+
+QStringList OutputPage::selectedFields() const {
+    QStringList lst;
+    for (int i = 0; i < m_pList->count(); ++i) {
+        const QListWidgetItem* pItem = m_pList->item(i);
+        if (pItem->checkState() == Qt::Checked) lst << pItem->data(kRoleName).toString();
+    }
+    return lst;
+}
+
+void OutputPage::onToggled() {
+    if (m_bLoading || !m_fnSave) return;
+    // 20260914 ZJH 勾一下就写回，不设"保存"按钮：这一页的每一次勾选都是一次明确的意图，
+    // 与判定页「±」写入即生效同一口径；失败原因摆在提示行
+    QString strErr;
+    if (!m_fnSave(selectedFields(), &strErr)) {
+        m_pHint->setText(QStringLiteral("没存进方案：%1").arg(strErr));
+        return;
+    }
+    m_pHint->setText(QStringLiteral("已保存 %1 个输出字段（输出分配接通后生效）").arg(selectedFields().size()));
+}
+
+}

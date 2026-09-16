@@ -1,0 +1,161 @@
+// 20260914 ZJH M1-T7c：向导视图（见 FlowListView.h 头注）。只摆与转发；行内容在 FlowListRows
+#include "FlowListView.h"
+#include "Theme.h"
+#include "ToolCatalog.h"
+
+#include <QContextMenuEvent>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMenu>
+#include <QPainter>
+#include <QPixmap>
+#include <QSignalBlocker>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+namespace {
+constexpr int kColIndex = 0, kColName = 1, kColResult = 2, kColTime = 3;
+
+// 20260914 ZJH 类别色点：10×10 圆，颜色按工具类别取主题令牌（与工具箱、卡片标题同一套色）
+QIcon categoryDot(const QString& strType) {
+    const QColor color = ToolCatalog::categoryColor(ToolCatalog::info(strType).category, Theme::instance().tokens());
+    QPixmap pm(12, 12);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(1, 1, 10, 10);
+    return QIcon(pm);
+}
+}   // namespace
+
+FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);
+    pLayout->setContentsMargins(0, 0, 0, 0);
+    pLayout->setSpacing(2);
+    auto* pTitle = new QLabel(QStringLiteral("流程"), this);
+    pTitle->setContentsMargins(6, 4, 6, 0);
+    pLayout->addWidget(pTitle);
+
+    m_pTable = new QTableWidget(0, 4, this);
+    m_pTable->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("节点"), QStringLiteral("结果"), QStringLiteral("耗时")});
+    m_pTable->verticalHeader()->setVisible(false);
+    m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_pTable->setShowGrid(false);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColIndex, QHeaderView::ResizeToContents);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColName, QHeaderView::Stretch);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColResult, QHeaderView::ResizeToContents);
+    m_pTable->horizontalHeader()->setSectionResizeMode(kColTime, QHeaderView::ResizeToContents);
+    m_pTable->horizontalHeader()->setHighlightSections(false);
+    m_pTable->setToolTip(QStringLiteral("按执行顺序列出流程里的节点；点一行 = 画布上选中它；右键：运行到此 / 上移 / 下移 / 重命名 / 删除"));
+    pLayout->addWidget(m_pTable, 1);
+
+    m_pHint = new QLabel(this);
+    m_pHint->setContentsMargins(6, 0, 6, 4);
+    m_pHint->setWordWrap(true);
+    pLayout->addWidget(m_pHint);
+
+    // 20260914 ZJH 选中变化 → 发节点名（setCurrentNode 期间不发：那是画布来的同步，回发就是互相触发）
+    connect(m_pTable, &QTableWidget::itemSelectionChanged, this, [this] {
+        if (m_bSettingCurrent) return;
+        emit nodeSelected(currentNode());
+    });
+    connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
+        const QString strNode = nodeAtRow(nRow);
+        if (!strNode.isEmpty()) emit runToNodeRequested(strNode);   // 双击 = 运行到此（与卡片 ▶ 同一条出口）
+    });
+    connect(&Theme::instance(), &Theme::changed, this, &FlowListView::repaintTheme);
+    setRows({});
+}
+
+void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
+    const QString strKeep = currentNode();   // 保住选中：按名字找回来
+    m_vecRows = vecRows;
+    const ThemeTokens& t = Theme::instance().tokens();
+    {
+        const QSignalBlocker blocker(m_pTable);
+        m_pTable->setRowCount(static_cast<int>(vecRows.size()));
+        for (int i = 0; i < vecRows.size(); ++i) {
+            const FlowListRow& r = vecRows[i];
+            auto* pIdx = new QTableWidgetItem(QString::number(r.nIndex));
+            pIdx->setTextAlignment(Qt::AlignCenter);
+            auto* pName = new QTableWidgetItem(categoryDot(r.strType), r.strName);
+            pName->setToolTip(QStringLiteral("%1 · %2").arg(ToolCatalog::info(r.strType).strDisplay, r.strType));
+            auto* pResult = new QTableWidgetItem(flowRowResultText(r));
+            pResult->setTextAlignment(Qt::AlignCenter);
+            // 20260914 ZJH 结果着色：OK 绿 / NG 与错误红 / 没结果次要色——与运行画面的判定表同一套语义色
+            if (!r.bHasResult) pResult->setForeground(t.colorTextDim);
+            else if (r.status == abi::ToolStatus::Ok && r.bOk) pResult->setForeground(t.colorOk);
+            else pResult->setForeground(t.colorNg);
+            if (!r.strError.isEmpty()) pResult->setToolTip(r.strError);
+            auto* pTime = new QTableWidgetItem(flowRowTimeText(r));
+            pTime->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            if (!r.bHasResult) pTime->setForeground(t.colorTextDim);
+            m_pTable->setItem(i, kColIndex, pIdx);
+            m_pTable->setItem(i, kColName, pName);
+            m_pTable->setItem(i, kColResult, pResult);
+            m_pTable->setItem(i, kColTime, pTime);
+        }
+    }
+    m_pHint->setText(vecRows.isEmpty() ? QStringLiteral("还没有节点：从上面的工具箱拖一个进画布") : QString());
+    setCurrentNode(strKeep);
+}
+
+void FlowListView::setCurrentNode(const QString& strNode) {
+    m_bSettingCurrent = true;
+    const QSignalBlocker blocker(m_pTable);
+    m_pTable->clearSelection();
+    for (int i = 0; i < m_vecRows.size(); ++i) {
+        if (m_vecRows[i].strName == strNode) { m_pTable->selectRow(i); break; }
+    }
+    m_bSettingCurrent = false;
+}
+
+QString FlowListView::currentNode() const {
+    const QList<QTableWidgetItem*> lstSel = m_pTable->selectedItems();
+    if (lstSel.isEmpty()) return QString();
+    return nodeAtRow(lstSel.first()->row());
+}
+
+QString FlowListView::nodeAtRow(int nRow) const {
+    if (nRow < 0 || nRow >= m_vecRows.size()) return QString();
+    return m_vecRows[nRow].strName;
+}
+
+void FlowListView::contextMenuEvent(QContextMenuEvent* pEvent) {
+    const QTableWidgetItem* pItem = m_pTable->itemAt(m_pTable->viewport()->mapFrom(this, pEvent->pos()));
+    if (!pItem) { pEvent->ignore(); return; }
+    const QString strNode = nodeAtRow(pItem->row());
+    if (strNode.isEmpty()) { pEvent->ignore(); return; }
+    setCurrentNode(strNode);
+    emit nodeSelected(strNode);   // 右键的那行也算选中：画布跟着高亮，用户看得到自己在对哪张卡片操作
+    QMenu menu(this);
+    QAction* pRun = menu.addAction(QStringLiteral("运行到此"));
+    menu.addSeparator();
+    QAction* pUp = menu.addAction(QStringLiteral("上移"));
+    QAction* pDown = menu.addAction(QStringLiteral("下移"));
+    pUp->setToolTip(QStringLiteral("与前一个节点换位（只在直线流程里有唯一含义）"));
+    pDown->setToolTip(QStringLiteral("与后一个节点换位（只在直线流程里有唯一含义）"));
+    menu.addSeparator();
+    QAction* pRename = menu.addAction(QStringLiteral("重命名"));
+    QAction* pDelete = menu.addAction(QStringLiteral("删除"));
+    QAction* pChosen = menu.exec(pEvent->globalPos());
+    pEvent->accept();
+    if (!pChosen) return;
+    if (pChosen == pRun) emit runToNodeRequested(strNode);
+    else if (pChosen == pUp) emit moveUpRequested(strNode);
+    else if (pChosen == pDown) emit moveDownRequested(strNode);
+    else if (pChosen == pRename) emit renameRequested(strNode);
+    else if (pChosen == pDelete) emit deleteRequested(strNode);
+}
+
+void FlowListView::repaintTheme() {
+    setRows(m_vecRows);   // 色点与结果色都取主题令牌，换主题整表重摆一遍最省事
+}
+
+}

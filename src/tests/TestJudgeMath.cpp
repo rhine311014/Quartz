@@ -1,0 +1,121 @@
+// 20260914 ZJH M1-T5（学基恩士 K5「判定页」）的纯逻辑层。
+//
+// 两条判据的代价都不是"不好看"：
+// ① ±公差算错一位小数，写回参数的数与界面显示的对不上，用户会以为改没生效再改一次；算反了（min>max）
+//    每一件都判 NG，现场会以为相机坏了。
+// ② 上下限的参数键猜错，公差会写进一个不存在的参数——setParam 会拒，但用户看到的只是"改不了"。
+//    尤其不能把 Field/Expert 里那些 xxxMin（搜索范围之类的算法参数）当成判定限去改。
+#include <doctest/doctest.h>
+
+#include "JudgeMath.h"
+#include <cmath>
+
+using namespace quartz;
+using namespace quartz::ui;
+
+namespace {
+abi::ParamSpec spec(const char* szKey, abi::ParamTier tier) {
+    abi::ParamSpec s;
+    s.strKey = QString::fromUtf8(szKey);
+    s.tier = tier;
+    s.type = abi::ParamType::Double;
+    return s;
+}
+}   // namespace
+
+TEST_CASE("JudgeMath: 总体计划给的验收——找圆直径 80.3，±2% → 78.7 / 81.9") {
+    // 20260914 ZJH 这是总体计划 M1-T5 原文的验收算例，一位小数
+    const ToleranceRange r = toleranceRange(80.3, 2.0, true, 1);
+    CHECK(r.dMin == doctest::Approx(78.7));
+    CHECK(r.dMax == doctest::Approx(81.9));
+}
+
+TEST_CASE("JudgeMath: 绝对公差、负公差按绝对值、负当前值不翻转") {
+    const ToleranceRange a = toleranceRange(100.0, 0.5, false, 2);
+    CHECK(a.dMin == doctest::Approx(99.5));
+    CHECK(a.dMax == doctest::Approx(100.5));
+    // 20260914 ZJH ±(-2) 没有意义，写它的人想表达的就是 ±2；min 必须 ≤ max
+    const ToleranceRange b = toleranceRange(100.0, -2.0, false, 2);
+    CHECK(b.dMin == doctest::Approx(98.0));
+    CHECK(b.dMax == doctest::Approx(102.0));
+    // 20260914 ZJH 当前值是负数（位置偏移可以为负）时百分比幅度仍是正的，否则 min/max 会翻过来
+    const ToleranceRange c = toleranceRange(-50.0, 10.0, true, 1);
+    CHECK(c.dMin == doctest::Approx(-55.0));
+    CHECK(c.dMax == doctest::Approx(-45.0));
+    CHECK(c.dMin <= c.dMax);
+}
+
+TEST_CASE("JudgeMath: 按规格小数位四舍五入——写回的数要与参数表显示的一致") {
+    const ToleranceRange r = toleranceRange(10.0, 1.0 / 3.0, false, 2);
+    CHECK(r.dMin == doctest::Approx(9.67));
+    CHECK(r.dMax == doctest::Approx(10.33));
+    const ToleranceRange z = toleranceRange(10.4, 0.3, false, 0);   // 0 位：取整
+    CHECK(z.dMin == doctest::Approx(10.0));
+    CHECK(z.dMax == doctest::Approx(11.0));
+}
+
+TEST_CASE("JudgeMath: fieldOfSource 取最后一个点号之后") {
+    CHECK(fieldOfSource(QStringLiteral("找圆.diameter")) == QStringLiteral("diameter"));
+    // 20260914 ZJH 节点名本身可能带点（用户起的名字），要取**最后一个**点号
+    CHECK(fieldOfSource(QStringLiteral("工位1.找圆.diameter")) == QStringLiteral("diameter"));
+    CHECK(fieldOfSource(QStringLiteral("diameter")) == QStringLiteral("diameter"));   // 没点号原样返回
+}
+
+TEST_CASE("JudgeMath: 找圆的直径 → diameterMin/diameterMax，只认 Judge 档") {
+    const QVector<abi::ParamSpec> specs = {
+        spec("circleRoi", abi::ParamTier::Field),
+        spec("scaleRowMin", abi::ParamTier::Expert),   // 算法参数，名字像限值但不是
+        spec("diameterMin", abi::ParamTier::Judge),
+        spec("diameterMax", abi::ParamTier::Judge),
+        spec("roundnessMax", abi::ParamTier::Judge),
+    };
+    const LimitKeys k = limitKeysFor(specs, QStringLiteral("diameter"));
+    REQUIRE(k.found());
+    CHECK(k.strMinKey == QStringLiteral("diameterMin"));
+    CHECK(k.strMaxKey == QStringLiteral("diameterMax"));
+    // 20260914 ZJH 圆度只有上限：单边限，下限键为空——判定页据此只让用户填上限
+    const LimitKeys r = limitKeysFor(specs, QStringLiteral("roundness"));
+    REQUIRE(r.found());
+    CHECK(r.strMinKey.isEmpty());
+    CHECK(r.strMaxKey == QStringLiteral("roundnessMax"));
+    // 20260914 ZJH Expert 档的 scaleRow 不能被当成判定限：把公差写进搜索范围会把算子搞坏
+    CHECK_FALSE(limitKeysFor(specs, QStringLiteral("scaleRow")).found());
+}
+
+TEST_CASE("JudgeMath: 卡尺用裸 min/max——精确名没有时才回落") {
+    const QVector<abi::ParamSpec> caliper = {
+        spec("measureRoi", abi::ParamTier::Field),
+        spec("min", abi::ParamTier::Judge),
+        spec("max", abi::ParamTier::Judge),
+    };
+    const LimitKeys k = limitKeysFor(caliper, QStringLiteral("value"));
+    REQUIRE(k.found());
+    CHECK(k.strMinKey == QStringLiteral("min"));
+    CHECK(k.strMaxKey == QStringLiteral("max"));
+    // 20260914 ZJH 同时有 diameterMin 与 min 时，min 管的必定是别的项，不能拿来改直径
+    const QVector<abi::ParamSpec> both = {
+        spec("diameterMin", abi::ParamTier::Judge), spec("diameterMax", abi::ParamTier::Judge),
+        spec("min", abi::ParamTier::Judge), spec("max", abi::ParamTier::Judge),
+    };
+    const LimitKeys d = limitKeysFor(both, QStringLiteral("diameter"));
+    CHECK(d.strMinKey == QStringLiteral("diameterMin"));
+    CHECK(d.strMaxKey == QStringLiteral("diameterMax"));
+    // 裸 min/max 若标的是 Field 档（不是判定），不回落
+    const QVector<abi::ParamSpec> fieldMinMax = { spec("min", abi::ParamTier::Field), spec("max", abi::ParamTier::Field) };
+    CHECK_FALSE(limitKeysFor(fieldMinMax, QStringLiteral("value")).found());
+    CHECK_FALSE(limitKeysFor(caliper, QString()).found());   // 空字段名
+}
+
+TEST_CASE("JudgeMath: limitEditError——写反、不是数、没有键各自一句话；合法返回空") {
+    LimitKeys both;
+    both.strMinKey = QStringLiteral("diameterMin");
+    both.strMaxKey = QStringLiteral("diameterMax");
+    CHECK(limitEditError(both, 385.0, 420.0).isEmpty());
+    CHECK(limitEditError(both, 420.0, 420.0).isEmpty());   // 相等允许（点公差）
+    CHECK(limitEditError(both, 421.0, 420.0).contains(QStringLiteral("大于上限")));
+    CHECK(limitEditError(both, std::nan(""), 420.0).contains(QStringLiteral("下限不是一个数")));
+    LimitKeys onlyMax;
+    onlyMax.strMaxKey = QStringLiteral("roundnessMax");
+    CHECK(limitEditError(onlyMax, 999.0, 1.0).isEmpty());   // 单边限：下限那一栏不参与
+    CHECK_FALSE(limitEditError(LimitKeys{}, 0.0, 1.0).isEmpty());
+}

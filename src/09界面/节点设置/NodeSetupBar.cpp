@@ -53,7 +53,12 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addStretch(1);
 
     // ---- 右侧：两个运行按钮 + 关闭 ----
-    m_pBtnRun = new QPushButton(QStringLiteral("试跑"), this);
+    // 20260914 ZJH M0（缺口存档 U-09 文案统一）：原文是「试跑」，编辑器顶栏那个**同样动作**的按钮叫
+    // 「试跑一帧」。同一个操作员在同一天里会先后用到这两个窗口，两个名字会让他怀疑是两件不同的事
+    // （"试跑"会不会是连续跑？），而它们背后都是 runAllClicked → 本地把整条流程按一帧跑一遍。
+    // 统一取更长的那个：「一帧」这三个字正是要和"连续运行"划清界限的那部分信息，删掉才是真的丢东西。
+    // 宽度也不吃亏——与紧挨着的「运行到此」同为四字
+    m_pBtnRun = new QPushButton(QStringLiteral("试跑一帧"), this);
     m_pBtnRun->setToolTip(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"));
     connect(m_pBtnRun, &QPushButton::clicked, this, &NodeSetupBar::runAllClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);

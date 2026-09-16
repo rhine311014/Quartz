@@ -140,6 +140,35 @@ const char* overlayColorName(abi::OverlayColor color) {
     return s_bufInfo.constData();
 }
 
+bool overlayDrawable(const abi::OverlayItem& item) {
+    // 20260914 ZJH M0-T5（叠加防护）：判据只覆盖**本种图元真正会读到的字段**，理由见 ViewGeometry.h 的声明注释
+    // （OverlayItem 是几种图元共用的一个结构，未参与的字段留着垃圾值很正常，一律要求全字段有限会误伤好图元）
+    auto finite = [](double d) { return std::isfinite(d); };            // NaN 与 ±Inf 都返回假
+    auto ptFinite = [&](const QPointF& pt) { return finite(pt.x()) && finite(pt.y()); };
+    switch (item.kind) {
+    case abi::OverlayKind::Polyline:
+    case abi::OverlayKind::Rect:
+        // 20260914 ZJH 这两种都是拿 pts 当顶点画的：**任何一个**顶点坏掉整条就不画。不是只跳过坏点——
+        // 少一个顶点的折线/矩形形状是错的，画出来会让操作员对着一条不存在的轮廓判断，比不画更糟
+        for (const QPointF& pt : item.pts) {
+            if (!ptFinite(pt)) return false;
+        }
+        return true;
+    case abi::OverlayKind::Circle:
+        // 20260914 ZJH 负半径与 NaN 同源（都是拟合失败算出来的垃圾数）；零半径保留，那是有意义的退化圆
+        return finite(item.dRow) && finite(item.dCol) && finite(item.dRadius) && item.dRadius >= 0.0;
+    case abi::OverlayKind::Text:
+        // 20260914 ZJH 锚点两种来源：pts 非空取 pts[0]，否则取 dRow/dCol（两种写法算子侧都出现过，
+        // GlImageView::paintOverlays 明文兼容）。判据跟着分岔，否则用字段写锚点的算子会因 pts 为空被误判
+        return item.pts.isEmpty() ? (finite(item.dRow) && finite(item.dCol))
+                                  : ptFinite(item.pts.first());
+    }
+    // 20260914 ZJH 四个 case 已覆盖全部枚举值，这一支堵 /W4 C4715（不用 default，保留"新增枚举值忘了加 case
+    // 时编译器照样警告"这条安全网，同本文件 overlayColorName 的既定写法）。真走到这里说明是个本函数还不认识
+    // 的新图元：返回真而不是假——本函数的职责是拦下**已知会出事**的数，不是给未知图元当准入审批
+    return true;
+}
+
 QString roiShapeOf(const abi::ParamSpec& spec) {
     return spec.lstEnumText.isEmpty() ? QStringLiteral("rect1") : spec.lstEnumText.first();
 }
@@ -149,6 +178,11 @@ bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector
         {QStringLiteral("rect1"),  {QStringLiteral("r1"), QStringLiteral("c1"), QStringLiteral("r2"), QStringLiteral("c2")}},
         {QStringLiteral("rect2"),  {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("len1"), QStringLiteral("len2")}},
         {QStringLiteral("circle"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("radius")}},
+        // 20260914 ZJH M1-T6：两种新形状。键序与 HALCON 的 drawing object / GenEllipse 参数序一致：
+        //   ellipse → row, col, phi, ra, rb（长半轴沿 phi）；annulus → row, col, rIn, rOut（内径在前）。
+        // 环没有对应的 drawing object，在图编辑用两个同心圆对象（HalconView），这张表只管键名与顺序
+        {QStringLiteral("ellipse"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("ra"), QStringLiteral("rb")}},
+        {QStringLiteral("annulus"), {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("rIn"), QStringLiteral("rOut")}},
     };
     for (const auto& [strName, lstKeys] : s_vecShapes) {
         if (strName != strShape) continue;
@@ -179,8 +213,48 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
         out.insert(QStringLiteral("phi"), params[2]); out.insert(QStringLiteral("len1"), params[3]); out.insert(QStringLiteral("len2"), params[4]);
     } else if (strShape == QStringLiteral("circle") && params.size() >= 3) {
         out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("radius"), params[2]);
+    } else if (strShape == QStringLiteral("ellipse") && params.size() >= 5) {
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]); out.insert(QStringLiteral("phi"), params[2]);
+        out.insert(QStringLiteral("ra"), params[3]); out.insert(QStringLiteral("rb"), params[4]);
+    } else if (strShape == QStringLiteral("annulus") && params.size() >= 4) {
+        // 20260914 ZJH 环：内径必须小于外径。两圆各自可拖，用户完全可能把内圆拖得比外圆还大——
+        // 那不是一个环，返回空表让调用方按"取消"处理（HalconView 对空表的既定口径），而不是写进方案
+        if (!(params[2] < params[3])) return out;
+        out.insert(QStringLiteral("row"), params[0]); out.insert(QStringLiteral("col"), params[1]);
+        out.insert(QStringLiteral("rIn"), params[2]); out.insert(QStringLiteral("rOut"), params[3]);
     }
     return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
+}
+
+QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
+    auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
+    if (strShape == QStringLiteral("rect1")) {
+        return QStringLiteral("r1,c1,r2,c2 = %1,%2,%3,%4")
+            .arg(field(QStringLiteral("r1")), field(QStringLiteral("c1")), field(QStringLiteral("r2")), field(QStringLiteral("c2")));
+    }
+    if (strShape == QStringLiteral("rect2")) {
+        return QStringLiteral("row,col,phi,len1,len2 = %1,%2,%3,%4,%5")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
+            .arg(field(QStringLiteral("len1")), field(QStringLiteral("len2")));
+    }
+    if (strShape == QStringLiteral("circle")) {
+        return QStringLiteral("row,col,radius = %1,%2,%3")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("radius")));
+    }
+    if (strShape == QStringLiteral("ellipse")) {
+        return QStringLiteral("row,col,phi,ra,rb = %1,%2,%3,%4,%5")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
+            .arg(field(QStringLiteral("ra")), field(QStringLiteral("rb")));
+    }
+    if (strShape == QStringLiteral("annulus")) {
+        return QStringLiteral("row,col,rIn,rOut = %1,%2,%3,%4")
+            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("rIn")), field(QStringLiteral("rOut")));
+    }
+    if (strShape == QStringLiteral("polygon")) {
+        // 20260914 ZJH 多边形顶点可能几十个，摘要只报个数；具体坐标在图上看
+        return QStringLiteral("%1 个顶点").arg(roi.value(QStringLiteral("rows")).toList().size());
+    }
+    return QString();   // 未知形状：空串（调用方原样显示空，不猜）
 }
 
 bool polygonRoiToTuples(const QVariantMap& roi, HalconCpp::HTuple* pRows, HalconCpp::HTuple* pCols, QString* pErr) {

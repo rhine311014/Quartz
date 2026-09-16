@@ -1,0 +1,66 @@
+#pragma once
+// 20260914 ZJH M1-T5（学基恩士 K5「判定页」）：节点设置窗口里专门管"合不合格怎么判"的那一页。
+// 一张表：检查项 / 当前值 / 下限 / 上限 / 灯，每行一颗「±」——按当前值生成上下限，操作员不必手填两个数。
+//
+// 分层与全项目一致：±公差怎么算、上下限存在哪两个参数键，都在 JudgeMath（纯函数，有用例）；
+// 本类不认识 Solution 也不认识 ToolRegistry——参数规格由窗口喂进来，写回参数经注入的回调。
+// 这样"改了公差之后 setParam 被拒"这类事在本类里就是一句提示，不牵扯任何内核类型。
+//
+// 与「设定」页的分工：设定页从此**不再显示 Judge 档参数**（PropertyPanel::setHiddenTiers），
+// 上下限只在这一页改——两处都能改同一个数，用户改了一处看另一处没变，就会以为软件坏了
+#include "CheckItem.h"
+#include "ImageSetStats.h"   // 20260915 ZJH M3-T3：「按图集」要的统计
+#include "JudgeMath.h"       // 20260915 ZJH writeLimits 的 LimitKeys
+#include "ParamSpec.h"
+
+#include <QString>
+#include <QVariant>
+#include <QVector>
+#include <QWidget>
+#include <functional>
+
+class QTableWidget;
+class QLabel;
+
+namespace quartz::ui {
+
+class JudgePage : public QWidget {
+    Q_OBJECT
+public:
+    // 20260914 ZJH 写回一个参数。返回成不成，失败原因写进 pErr（Solution::setParam 的口径）。
+    // 由窗口注入——它才知道当前工位/节点与 registry
+    using SetParamFn = std::function<bool(const QString& strKey, const QVariant& value, QString* pErr)>;
+
+    explicit JudgePage(QWidget* pParent = nullptr);
+
+    void setSetParamFn(SetParamFn fn) { m_fnSetParam = std::move(fn); }
+    // 20260914 ZJH 当前节点的参数规格（判定限的键名从这里解析）。换节点时窗口重新喂
+    void setSpecs(const QVector<abi::ParamSpec>& vecSpecs);
+    // 20260914 ZJH 这一轮的检查项（当前值/上下限/灯都从这里来）。**只收本节点的**——窗口按节点名过滤后再给。
+    // 每次给的是全量快照，与 CheckItemTable::setContent 同一约定
+    void setItems(const QVector<abi::CheckItem>& vecItems);
+    // 20260915 ZJH M3-T3 第四项：图集批跑的统计（只给本节点的，窗口按工位/节点过滤后喂）。有了它「图集」列显示
+    // "n=20 396~404"，「按图集」按钮按"极值 ± 边距%"生成上下限；没有就显示「—」、按钮灰
+    void setImageSetStats(const QVector<ItemStats>& vecStats);
+
+signals:
+    // 20260914 ZJH 有一条限值写回成功了。窗口据此重跑一次本地（M1-T4 的"改参自动运行到此"）并刷新设定页
+    void limitChanged(const QString& strKey);
+
+private:
+    void rebuild();
+    void onTolerance(int nRow);   // 「±」被点：弹窗问公差 → JudgeMath 算 → 写回两个键
+    void onFromImageSet(int nRow);   // 20260915 ZJH 「按图集」被点：弹窗问边距% → ImageSetStats 算 → 写回两个键
+    // 20260915 ZJH 两条路共用的写回：先下限后上限，第一个失败就停（只写一半比不写更糟）；成功后提示并发 limitChanged
+    bool writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, double dMin, double dMax);
+    const ItemStats* statsFor(const abi::CheckItem& ci) const;
+
+    QTableWidget*              m_pTable = nullptr;
+    QLabel*                    m_pHint = nullptr;
+    QVector<abi::ParamSpec>    m_vecSpecs;
+    QVector<abi::CheckItem>    m_vecItems;
+    QVector<ItemStats>         m_vecStats;   // 20260915 ZJH 本节点的图集统计（可空）
+    SetParamFn                 m_fnSetParam;
+};
+
+}

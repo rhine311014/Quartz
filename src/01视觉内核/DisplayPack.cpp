@@ -19,7 +19,9 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         bool bNodeOk = nr.status == abi::ToolStatus::Ok;   // 20260908 ZJH 没写 ok 键的节点：状态 Ok 即算通过
         if (table.hasScalar(strOkKey)) { const QVariantList lst = table.scalar(strOkKey); bNodeOk = bNodeOk && !lst.isEmpty() && lst.first().toBool(); }
         // 20260904 ZJH 终审 I3：bNodeOk 提到 push 之前算，随 NodeBrief 一起存给界面（RailBar 要靠它区分「NG」与「合格」）
-        pack.nodes.push_back({nr.strName, nr.status, nr.nUs, bNodeOk});
+        // 20260914 ZJH M0-T2（U-07）：把 nr.strErr 一起带上。这一跳从前是断的——错误原因一路捕获到
+        // NodeReport 就停在内核里，界面只看得到一个红点、看不到「为什么」，现场只能去翻日志文件
+        pack.nodes.push_back({nr.strName, nr.status, nr.nUs, bNodeOk, nr.strErr});
         for (abi::CheckItem it : abi::checkItemsFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldItems))))) { it.strNode = nr.strName; pack.items.push_back(it); }
         for (abi::OverlayItem ov : abi::overlaysFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOverlay))))) { ov.strNode = nr.strName; pack.overlays.push_back(ov); }
         // 20260908 ZJH 判定节点识别原来靠 m_pFlow->tools.find(...)->typeName()=="Judge"（需要工具实例）；

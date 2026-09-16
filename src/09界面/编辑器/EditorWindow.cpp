@@ -1,4 +1,8 @@
 #include "EditorWindow.h"
+#include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
+#include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
+#include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
+#include "FlowCommands.h"  // 20260916 ZJH M8-T5：骨架的连线走 ConnectCommand 进撤销栈
 
 #include "EditorToolBar.h"
 #include "FlowCanvas.h"
@@ -18,6 +22,7 @@
 #include "PropertyPanel.h"
 #include "Theme.h"
 #include "ToolBox.h"
+#include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
 // 「%1模式下画面即实时，不需要试跑」那句提示。试跑改成本地执行、不再挑触发模式之后没有第二个使用点，一并删掉
 // 20260909 ZJH U1-d Task 4：Overlay.h / QJsonDocument / QJsonObject / QFile / <algorithm> 一并删除——它们的
@@ -25,6 +30,8 @@
 
 #include <QCloseEvent>
 #include <QMessageBox>
+#include <QShortcut>    // 20260914 ZJH M1-T7：Ctrl+Z/Y/S/A
+#include <QUndoStack>   // 20260914 ZJH M1-T7：撤销/重做
 #include <QFileDialog>   // 20260908 ZJH 图像源「浏览…」：由用户在系统文件框里挑图片
 #include <QFileInfo>
 #include "PathExpand.h"  // 20260908 ZJH 文件框起始目录用当前 imageFile 展开 ${VAR} 后的所在目录
@@ -58,6 +65,9 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
 
     m_pToolBox = new ToolBox(this);
     m_pToolBox->setMinimumWidth(160);   // 20260907 ZJH 简报硬指标：工具箱最小 160（再窄类别名 + 中文工具名就要截断）
+    // 20260914 ZJH M1-T7c：向导视图放工具箱底下——左栏上半"有哪些工具可加"、下半"流程里已经有哪些、跑得怎么样"，
+    // 两件事都是"看名单"，同一列上下相邻；中间那张画布一个像素都没让出去
+    m_pFlowList = new FlowListView(this);
 
     m_pCanvas  = new FlowCanvas(this);
     m_pPreview = new PreviewStrip(this);
@@ -82,7 +92,12 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     m_pMidSplit->setCollapsible(1, false);   // 20260908 ZJH 预览条同样不许折叠到 0 高：里面是原生 HALCON 窗口，0 高既没意义又给 SetWindowExtents 喂非法尺寸（用户实测 #5154），与 RunWindow 图像区 setCollapsible(1,false) 同款
 
     auto* pMainSplit = new QSplitter(Qt::Horizontal, this);
-    pMainSplit->addWidget(m_pToolBox);
+    auto* pLeftSplit = new QSplitter(Qt::Vertical, this);   // 20260914 ZJH M1-T7c：{ 工具箱 | 向导视图 }
+    pLeftSplit->addWidget(m_pToolBox);
+    pLeftSplit->addWidget(m_pFlowList);
+    pLeftSplit->setSizes({420, 320});
+    pLeftSplit->setOpaqueResize(false);
+    pMainSplit->addWidget(pLeftSplit);
     pMainSplit->addWidget(m_pMidSplit);
     pMainSplit->addWidget(m_pProps);
     // 20260907 ZJH 三份合计 200+940+360 = 1500，与上面 resize(1500,900) 的宽度严丝合缝——不留超出量让分割器
@@ -119,6 +134,39 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     connect(m_pToolBar, &EditorToolBar::stationChanged,  this, &EditorWindow::onStationChanged);
     connect(m_pToolBar, &EditorToolBar::applyClicked,    this, &EditorWindow::onApplyClicked);
     connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &EditorWindow::onTrialRunClicked);
+    // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」→ 按目的选 → 加到画布**可视区中心**。
+    // 放中心而不是 (0,0)：画布可能已被用户平移/缩放到别处，加在 (0,0) 会落到视野外，用户以为没加上。
+    // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
+    connect(m_pToolBar, &EditorToolBar::addToolClicked, this, [this] {
+        QString strType;
+        ToolPurpose purpose = ToolPurpose::Presence;
+        const ToolPicker::PickResult res = ToolPicker::pickOrWizard(this, &strType, &purpose);
+        if (res == ToolPicker::PickResult::Cancel) return;
+        const QPointF ptCenter = m_pCanvas->mapToScene(m_pCanvas->viewport()->rect().center());
+        if (res == ToolPicker::PickResult::Tool) {
+            // 20260914 ZJH M1-T7：走画布的 addNodeAt（建模型节点 + 图元 + 选中 + 进撤销栈），与拖放同一条路
+            const QString strName = m_pCanvas->addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptCenter);
+            m_pToolBar->setHint(QStringLiteral("已添加「%1」，把它连进流程再试跑").arg(strName), false);
+            return;
+        }
+        // 20260916 ZJH M8-T5（U-05 向导）：按目的一键搭骨架。节点从可视区中心横向排开（间距 = 卡片宽 150 + 60），
+        // 相邻两两连线——连线经 ConnectCommand 进撤销栈（与手拖连线同一条路），最后 rebuildScene 把线画出来。
+        // 整条链要按几次 Ctrl+Z 才撤干净是已知取舍：合成一个宏命令要动撤销栈的 begin/endMacro，这里先不做
+        const QStringList lstTypes = wizardChainAvailable(purpose, m_registry.typeNames());
+        if (lstTypes.isEmpty()) {
+            m_pToolBar->setHint(QStringLiteral("这台机器装的算子不够搭「%1」的骨架").arg(ToolCatalog::purposeName(purpose)), true);
+            return;
+        }
+        QStringList lstNames;
+        for (int i = 0; i < lstTypes.size(); ++i) {
+            const QPointF pt(ptCenter.x() + (i - lstTypes.size() / 2.0) * 210.0, ptCenter.y());
+            lstNames << m_pCanvas->addNodeAt(lstTypes[i], ToolCatalog::info(lstTypes[i]).strDisplay, pt);
+        }
+        for (int i = 1; i < lstNames.size(); ++i) m_model.pushCommand(new ConnectCommand(m_model, lstNames[i - 1], lstNames[i]));
+        m_pCanvas->rebuildScene();
+        m_pToolBar->setHint(QStringLiteral("已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」")
+                                .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
+    });
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
     connect(m_pToolBar, &EditorToolBar::themeClicked, &Theme::instance(), &Theme::toggle);
@@ -126,12 +174,73 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260907 ZJH 画布三条信号：任何写模型的动作之后重算「应用到运行」的高亮；被拒的动作（成环/重名/
     // 锁定期）原样摆进提示区；单选变化转给属性面板与预览
     // 20260907 ZJH 修复轮 1（I5）：高亮取「草稿脏 || 运行待重建」两个事实的或，不再只看 dirty()
-    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); });
+    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); refreshFlowList(); });   // 20260914 ZJH M1-T7c：列表跟着模型
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
+    connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+
+    // 20260914 ZJH M1-T7c：向导视图 ⇄ 画布。选中双向同步（列表 setCurrentNode 不回发，不会互相触发）；
+    // 列表的五个动作全部转给画布——改模型的仍然只有画布这一处
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pFlowList, &FlowListView::setCurrentNode);
+    connect(m_pFlowList, &FlowListView::nodeSelected, this, [this](const QString& strNode) { if (!strNode.isEmpty()) m_pCanvas->selectNode(strNode); });
+    connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &EditorWindow::onRunToNode);
+    connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
+    connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
+    connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
+    connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, false); });
+
+    // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
+    // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
+    // 保存挂窗口级：哪里按都是存这份方案。锁定期（ROI 编辑中）拒绝撤销/重做：场景在浮层底下被换掉，框会画到错的位置上
+    auto undoRedo = [this](bool bUndo) {
+        if (m_pCanvas->selectionLocked()) { m_pToolBar->setHint(QStringLiteral("正在编辑 ROI，已锁定，无法撤销/重做"), true); return; }
+        QUndoStack* pStack = m_model.undoStack();
+        if (bUndo ? !pStack->canUndo() : !pStack->canRedo()) {
+            m_pToolBar->setHint(bUndo ? QStringLiteral("没有可撤销的操作") : QStringLiteral("没有可重做的操作"), false);
+            return;
+        }
+        const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
+        if (bUndo) pStack->undo(); else pStack->redo();
+        m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
+        refreshFlowList();           // 20260914 ZJH M1-T7c
+        refreshApplyPending();
+        m_pToolBar->setHint((bUndo ? QStringLiteral("已撤销：%1") : QStringLiteral("已重做：%1")).arg(strText), false);
+    };
+    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Undo)}) {
+        auto* pSc = new QShortcut(seq, m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(true); });
+    }
+    // 重做：Windows 上 QKeySequence::Redo 是 Ctrl+Y；Ctrl+Shift+Z 是另一半人的肌肉记忆，两个都认
+    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Redo), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}) {
+        auto* pSc = new QShortcut(seq, m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(false); });
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::SelectAll), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::selectAll);
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Save), this);
+        pSc->setContext(Qt::WindowShortcut);
+        connect(pSc, &QShortcut::activated, this, &EditorWindow::onSaveClicked);
+    }
+    // 20260914 ZJH M1-T7b：Ctrl+C / Ctrl+V 整节点复制粘贴，同样挂画布（文本框里的复制粘贴归文本框）
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Copy), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::copySelection);
+    }
+    {
+        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Paste), m_pCanvas);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, m_pCanvas, [this] { m_pCanvas->pasteFromClipboard(); });
+    }
 
     // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait
     // 等工作线程收尾）。finished 是队列连接投回主线程的，槽里可以放心碰部件
@@ -321,6 +430,8 @@ void EditorWindow::loadStation(const QString& strStation) {
     }
     m_pCanvas->rebuildScene();
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
+    m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
+    refreshFlowList();
     m_pProps->showNode(strStation, QString());
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
     // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
@@ -431,6 +542,12 @@ void EditorWindow::onApplyClicked() {
         return;
     }
     applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
+}
+
+void EditorWindow::refreshFlowList(const QVector<vision::NodeBrief>* pBriefs) {
+    if (pBriefs) m_vecLastBriefs = *pBriefs;
+    m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
+    m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
 }
 
 void EditorWindow::refreshApplyPending() {
@@ -694,6 +811,7 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
+    refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
     // 20260909 ZJH 修复轮 1（C1，Critical）：预览三步整体上闸。三个编辑态（ROI 在图编辑 / 区域会话 / 检视）
     // 期间**一步都不能做**——① `setFrozen(false)` 之后 showRecord 会把底图换成这次运行的图，用户正在拖的
     // ROI 手柄底下就换了一张图，画完的框会落到另一张图上、提交进配方；② 就算不换图，`PreviewStrip::showRecord`
@@ -856,6 +974,7 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
     // 花括号（`{}` 不是有类型的表达式，不能当条件运算符的第三操作数）
     const QVector<vision::NodeBrief> vecNodes = latest.pDisplay ? latest.pDisplay->nodes : QVector<vision::NodeBrief>{};
     m_pCanvas->applyBriefs(vecNodes);
+    refreshFlowList(&vecNodes);   // 20260914 ZJH M1-T7c：产线记录流也刷列表的结果列
     // 20260907 ZJH 冻结判断在 HalconView::showRecord 内部（冻结时第一句就 return），本类不重复判断——
     // 重复判断就会出现两处"什么算冻结"的定义，迟早分叉。
     // 20260907 ZJH 修复轮 1（I2）：但 ROI 编辑期必须整条跳过，光靠冻结拦不住——PreviewStrip::showRecord

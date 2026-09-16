@@ -1,0 +1,90 @@
+// 20260915 ZJH M3-T3：图集批跑——逐张读文件成帧跑当前流程、读不了的记失败往下走、汇总的误判按原判定算
+#include <doctest/doctest.h>
+#include "BatchRunner.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include <HalconCpp.h>
+#include <QCoreApplication>
+#include <QDir>
+#include <QTemporaryDir>
+#include <QThread>
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+ToolRegistry& reg() { static ToolRegistry s; static bool b = false; if (!b) { PluginHost h; h.loadAll(QCoreApplication::applicationDirPath() + "/plugins/tools", s); b = true; } return s; }
+Flow cameraFlow() {
+    Flow f;
+    FlowNode a; a.strName = "图像源"; a.strType = "ImageSource"; a.params.set("source", "camera");
+    FlowNode b; b.strName = "判定"; b.strType = "Judge";
+    f.nodes = {a, b};
+    FlowEdge e; e.strFrom = "图像源"; e.strTo = "判定"; f.edges = {e};
+    return f;
+}
+void writePng(const QString& strPath) {
+    HalconCpp::HImage ho;
+    ho.GenImageConst("byte", 64, 48);
+    ho.WriteImage("png", 0, strPath.toStdString().c_str());
+}
+}   // namespace
+
+TEST_CASE("BatchRunner: 同步批跑——两张好图跑通，坏文件记失败往下走，汇总按原判定算误判") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    writePng(d.filePath("OK_a.png"));
+    writePng(d.filePath("NG_b.png"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    ImageSetEntry bad; bad.strPath = d.filePath("missing.png"); bad.strName = "missing.png"; bad.nHint = -1;
+    QVector<ImageSetEntry> vec = set.vecEntries;
+    vec.push_back(bad);
+    BatchRunner runner(reg());
+    const QVector<BatchItemResult> res = runner.runSync(cameraFlow(), QStringLiteral("工位1"), vec);
+    REQUIRE(res.size() == 3);
+    CHECK(res[0].bRan); CHECK(res[0].bOk);        // 只有图像源 + 判定：跑通即 OK
+    CHECK(res[0].pDisplay);
+    CHECK(res[1].bRan); CHECK(res[1].bOk);
+    CHECK_FALSE(res[2].bRan);
+    CHECK(res[2].strError.contains("读图失败"));
+    const BatchSummary s = batchSummaryOf(res);
+    CHECK(s.nTotal == 3); CHECK(s.nRan == 2); CHECK(s.nOk == 2); CHECK(s.nNg == 0); CHECK(s.nFailed == 1);
+    CHECK(s.nHinted == 2);
+    CHECK(s.nMismatch == 1);   // NG_b 原判定 NG，现判定 OK → 误判
+    // 帧：文件图自有内存，件号从条目带
+    ImageSetEntry e = set.vecEntries[0]; e.nPartNo = 42;
+    const quartz::abi::FramePtr pFrame = BatchRunner::frameFromFile(e, &strErr);
+    REQUIRE(pFrame);
+    CHECK(pFrame->nPartNo == 42);
+    CHECK(pFrame->hoImage.Width() == 64);
+    CHECK_FALSE(BatchRunner::frameFromFile(bad, &strErr));
+}
+
+TEST_CASE("BatchRunner: 异步 start——进度、逐张、完成三条信号在事件循环里到齐；忙时拒绝") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    writePng(d.filePath("a.png"));
+    writePng(d.filePath("b.png"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    BatchRunner runner(reg());
+    int nItems = 0, nProgress = 0;
+    bool bFinished = false, bCancelled = true;
+    QVector<BatchItemResult> vecFinal;
+    QObject::connect(&runner, &BatchRunner::itemDone, [&](int, const BatchItemResult&) { ++nItems; });
+    QObject::connect(&runner, &BatchRunner::progress, [&](int, int) { ++nProgress; });
+    QObject::connect(&runner, &BatchRunner::finished, [&](const QVector<BatchItemResult>& v, bool bC) { bFinished = true; bCancelled = bC; vecFinal = v; });
+    REQUIRE(runner.start(cameraFlow(), QStringLiteral("工位1"), set.vecEntries));
+    CHECK(runner.busy());
+    CHECK_FALSE(runner.start(cameraFlow(), QStringLiteral("工位1"), set.vecEntries));   // 忙时拒绝
+    for (int i = 0; i < 400 && !bFinished; ++i) { QCoreApplication::processEvents(QEventLoop::AllEvents, 50); QThread::msleep(10); }
+    REQUIRE(bFinished);
+    CHECK_FALSE(bCancelled);
+    CHECK(nItems == 2);
+    CHECK(nProgress >= 3);   // 0/2、1/2、2/2
+    CHECK(vecFinal.size() == 2);
+    CHECK_FALSE(runner.busy());
+}

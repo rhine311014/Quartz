@@ -50,6 +50,22 @@ include(cmake/QuartzToolPlugin.cmake)
 include(cmake/QuartzCameraPlugin.cmake)
 
 enable_testing()
+# 20260915 ZJH M8-T4（U-08 版本上屏）：git 短哈希 + 配置时间生成 build/generated/BuildInfo.h。configure 时刷新——
+# cmake --build 不会重新配置，发版前重新 configure 一次；没有 git 的机器上哈希是 "nogit"
+find_package(Git QUIET)
+set(QUARTZ_GIT_HASH "nogit")
+if(GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+                    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                    OUTPUT_VARIABLE QUARTZ_GIT_HASH_OUT OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET RESULT_VARIABLE QUARTZ_GIT_RC)
+    if(QUARTZ_GIT_RC EQUAL 0 AND NOT QUARTZ_GIT_HASH_OUT STREQUAL "")
+        set(QUARTZ_GIT_HASH "${QUARTZ_GIT_HASH_OUT}")
+    endif()
+endif()
+string(TIMESTAMP QUARTZ_BUILD_DATE "%Y-%m-%d %H:%M")
+configure_file(src/00工程底座/BuildInfo.h.in ${CMAKE_BINARY_DIR}/generated/BuildInfo.h @ONLY)
+
 add_subdirectory(src/00工程底座)
 add_subdirectory(src/01视觉内核/abi)
 add_subdirectory(src/01视觉内核)

@@ -27,6 +27,12 @@ struct NodeBrief {
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
     bool            bOk = false;
+    // 20260914 ZJH M0-T2（缺口存档 U-07）：算子这一轮失败的原因，原样来自 NodeReport::strErr
+    // （更上游是算子写的 ctx.strError，FlowEngine.cpp 已经存好，只是从前没往界面送）。
+    // **尾部追加**，既有字段顺序一个不动。空串 = 没有错误可报（正常跑完，或算子没写原因）。
+    // 与 status/bOk 是**各自独立**的三件事：算子完全可以在 Ok 的同时留一句提示，
+    // 所以界面不要用"有没有错误串"去反推合格与否，那两个判据另有出处
+    QString         strError;
 };
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，

@@ -155,7 +155,13 @@ void Theme::apply(ThemeKind kind) {
 
     // 20260906 ZJH 设置持久化：不管有没有 QApplication 都要写——headless/测试进程一样需要"记住上次选择"，
     // 下次 applyFromSettings 才读得到
-    QSettings(s_strOrg, s_strApp).setValue(QLatin1String(kSettingsKeyTheme), QString::fromLatin1(themeKindName(kind)));
+    // 20260914 ZJH M0（缺口存档 U-09）：改四参构造并显式传 QSettings::defaultFormat()，与 AppSettings 同一口径。
+    // 两参构造在 Qt 6 里**写死 NativeFormat**（Windows 上是注册表），测试里的
+    // setDefaultFormat(IniFormat)+setPath 对它一概不起作用——于是一跑主题相关的用例就把测试值写进使用者
+    // 真实的注册表，还读不回来（读的那一侧若用了四参就落在 ini 上，两边各说各话）。生产环境 defaultFormat
+    // 缺省仍是 Native，行为一个字节都不变
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kSettingsKeyTheme), QString::fromLatin1(themeKindName(kind)));
 
     emit changed(m_tokens);
 }
@@ -163,7 +169,8 @@ void Theme::apply(ThemeKind kind) {
 void Theme::applyFromSettings() {
     // 20260906 ZJH 缺省 Dark：键不存在（第一次启动、从没 apply 过）或值非法（配置文件被手改成认不出的名字）
     // 都要落到这一支，不能让界面因为一个坏配置值而起不来
-    const QSettings settings(s_strOrg, s_strApp);
+    // 20260914 ZJH M0（U-09）：四参构造，理由同 apply() 里那一处——两参构造写死 NativeFormat，测试隔离不了
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
     const QString strValue = settings.value(QLatin1String(kSettingsKeyTheme)).toString();
     ThemeKind kind = ThemeKind::Dark;
     if (!themeKindFromName(strValue, &kind)) {
@@ -178,7 +185,7 @@ void Theme::toggle() {
 }
 
 void Theme::setSettingsScope(const QString& strOrg, const QString& strApp) {
-    // 20260906 ZJH 测试专用：把后续 QSettings(org, app) 换成调用方指定的作用域（通常是临时目录+专用组织名），
+    // 20260906 ZJH 测试专用：把后续 QSettings 的组织名/应用名换成调用方指定的作用域（通常是临时目录+专用组织名），
     // 不影响开发机上真实的 "Quartz"/"Quartz" 用户设置
     s_strOrg = strOrg;
     s_strApp = strApp;

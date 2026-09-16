@@ -44,11 +44,13 @@ HalconView::~HalconView() {
     if (m_pDrawing) {
         try {
             if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+            if (m_pWindow && m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
         } catch (HalconCpp::HException& e) {
             QZ_LOGW("HalconView", QStringLiteral("析构 detach drawing object 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         } catch (...) {
         }
         m_pDrawing.reset();
+        m_pDrawing2.reset();
     }
     m_pWindow.reset();
 }
@@ -254,8 +256,18 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
             m_pDrawing->CreateDrawingObjectRectangle2(vecParams[0], vecParams[1], vecParams[2], vecParams[3], vecParams[4]);
         } else if (strShape == QStringLiteral("circle") && vecParams.size() >= 3) {
             m_pDrawing->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[2]);
+        } else if (strShape == QStringLiteral("ellipse") && vecParams.size() >= 5) {
+            // 20260914 ZJH M1-T6：签名先查 HDrawingObject.h——CreateDrawingObjectEllipse(Row, Column, Phi, Radius1, Radius2)，
+            // 与 ViewGeometry 表里 row,col,phi,ra,rb 的顺序一致
+            m_pDrawing->CreateDrawingObjectEllipse(vecParams[0], vecParams[1], vecParams[2], vecParams[3], vecParams[4]);
+        } else if (strShape == QStringLiteral("annulus") && vecParams.size() >= 4) {
+            // 20260914 ZJH M1-T6：环 = 外圆 + 内圆两个对象（HALCON 没有环的 drawing object）。
+            // 外圆是 m_pDrawing（圆心以它为准），内圆是 m_pDrawing2，各自可拖；取回时若内径 ≥ 外径按取消处理
+            m_pDrawing->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[3]);
+            m_pDrawing2 = std::make_unique<HalconCpp::HDrawingObject>();
+            m_pDrawing2->CreateDrawingObjectCircle(vecParams[0], vecParams[1], vecParams[2]);
         } else {
-            // 20260904 ZJH roiToDrawingParams 只认 rect1/rect2/circle 三种且已按形状校验过键的个数，理论上
+            // 20260904 ZJH roiToDrawingParams 只认表里那几种形状（20260914 M1-T6 起含 ellipse/annulus）且已按形状校验过键的个数，理论上
             // 走不到这里；防御式兜底，不让半初始化的 m_pDrawing 挂到窗口上
             m_pDrawing.reset();
             QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：未知形状或参数不足 %1").arg(strShape));
@@ -264,10 +276,12 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
         }
         // 20260904 ZJH 挂到窗口上才会真正出现手柄、才能交互；非阻塞——挂完立刻返回，用户拖动由 HALCON 自己接管
         m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+        if (m_pDrawing2) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
         m_bRoiEditing = true;
         m_strRoiShape = strShape;
     } catch (HalconCpp::HException& e) {
         m_pDrawing.reset();
+        m_pDrawing2.reset();
         QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         emit roiEditCancelled();
     }
@@ -301,12 +315,28 @@ void HalconView::endRoiEdit(bool bAccept) {
                            .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
                 } else if (m_strRoiShape == QStringLiteral("circle")) {
                     htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+                } else if (m_strRoiShape == QStringLiteral("ellipse")) {
+                    // 20260914 ZJH M1-T6：椭圆 drawing object 的参数名 row/column/phi/radius1/radius2（get_drawing_object_params 文档）
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                           .Append(HalconCpp::HTuple("radius1")).Append(HalconCpp::HTuple("radius2"));
+                } else if (m_strRoiShape == QStringLiteral("annulus")) {
+                    // 20260914 ZJH M1-T6：先取外圆的 row/column/radius，内径在下面另取（两个对象各问各的）
+                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
                 }
                 if (htNames.Length() > 0) {
                     const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
                     QVector<double> vecParams;
                     // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
                     for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
+                    if (m_strRoiShape == QStringLiteral("annulus") && m_pDrawing2 && vecParams.size() == 3) {
+                        // 20260914 ZJH M1-T6：环 → row, col, rIn, rOut（ViewGeometry 表的键序）。圆心以外圆为准——
+                        // 两圆各自可拖，用户把内圆拖偏了也只取它的半径，环仍是同心的；内径 ≥ 外径由
+                        // drawingParamsToRoi 返回空表 → 下面按取消处理
+                        const double dOuter = vecParams[2];
+                        const double dInner = m_pDrawing2->GetDrawingObjectParams(HalconCpp::HTuple("radius"))[0].D();
+                        vecParams[2] = dInner;
+                        vecParams.push_back(dOuter);
+                    }
                     // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
                     // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
                     // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
@@ -338,10 +368,12 @@ void HalconView::endRoiEdit(bool bAccept) {
     }
     try {
         if (m_pWindow) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+        if (m_pWindow && m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);   // 20260914 ZJH M1-T6：环的内圆
     } catch (HalconCpp::HException& e) {
         QZ_LOGW("HalconView", QStringLiteral("endRoiEdit detach 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
     m_pDrawing.reset();
+    m_pDrawing2.reset();
     m_bRoiEditing = false;
     redraw();   // 20260904 ZJH ROI 手柄本身也是窗口上的图形，撤下后要重画一次，不然残影会留在屏幕上
 }
@@ -478,7 +510,18 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         // 20260904 ZJH 必须用按下时刻钉住的 m_ptPressPos，不能用逐帧更新的 m_ptDragFrom——鼠标是连续移动的，
         // 松手前最后一次 mouseMoveEvent 记录的位置天然紧挨着松手位置，拿它判点击会把每一次拖拽的收尾都误判
         // 成点击，松手后属性抽屉被 viewClicked() 意外收起（头文件里 m_ptPressPos 声明处有详细说明）
-        if ((ptNow - m_ptPressPos).manhattanLength() < 3) emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
+        if ((ptNow - m_ptPressPos).manhattanLength() < 3) {
+            emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
+            // 20260915 ZJH M5-T2：带图像坐标的那一条。换算与滚轮缩放的锚点同一套（物理像素基准，见 wheelEvent 的注释）
+            if (m_pWindow && m_nImgW > 0 && m_nImgH > 0) {
+                double dRow = 0.0, dCol = 0.0;
+                const qreal dDpr = devicePixelRatioF();
+                const QSize szDev = deviceExtent();
+                widgetToImage(m_part, szDev.width(), szDev.height(),
+                              static_cast<int>(ptNow.x() * dDpr), static_cast<int>(ptNow.y() * dDpr), &dRow, &dCol);
+                emit pixelClicked(dRow, dCol);
+            }
+        }
     }
     QWidget::mouseReleaseEvent(pEvent);
 }
@@ -633,6 +676,13 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
         // 20260907 ZJH SM P2 Task 6：bApplyNodeFilter 为假时（静态图/编辑场景）整段过滤直接跳过——那些场景
         // 没有"选中节点"这个概念，item.strNode 是不是等于 m_strNodeFilter 与画不画它无关
         if (bApplyNodeFilter && !m_strNodeFilter.isEmpty() && item.strNode != m_strNodeFilter) continue;
+        // 20260914 ZJH M0-T5（叠加防护）：坐标里混进 NaN/±Inf 的图元一律不画。这一支不是"少画一个圆"那么
+        // 轻——HALCON 的 DispCircle/DispPolygon 收到 NaN 会**抛异常**，异常从这里一路抛到 redraw() 的 catch，
+        // 紧跟在 drawOverlays() 后面的 FlushBuffer() 被整段跳过，屏幕就冻在**上一张好图**上。操作员盯着一张
+        // 早已过期的画面以为还在实时刷新，日志还被 Warn 刷屏。同一个机理 DisplayPack.cpp 里分析过一次
+        // （那次是未初始化的 HImage）。另外 Text 那一支的 static_cast<Hlong>(std::llround(NaN)) 本身就是
+        // 未定义行为。算子把"量不出来"写成 NaN 是本项目的既定约定，这道闸挡的是够得着的现实情形不是臆想
+        if (!overlayDrawable(item)) continue;
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {
             if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过——先判有效性再设色，色只花在真正会画的图元上

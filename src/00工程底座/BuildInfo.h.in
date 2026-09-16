@@ -1,0 +1,7 @@
+#pragma once
+// 20260915 ZJH M8-T4（缺口存档 U-08 版本上屏）：由根 CMakeLists 的 configure_file 生成到 build/generated/BuildInfo.h，
+// **不要手改**。git 短哈希与配置时间在 cmake configure 时刷新——cmake --build 不会重新配置，发版前重新 configure 一次；
+// 没有 git 的机器上哈希是 "nogit"
+#define QUARTZ_VERSION_STRING "@PROJECT_VERSION@"
+#define QUARTZ_GIT_HASH       "@QUARTZ_GIT_HASH@"
+#define QUARTZ_BUILD_DATE     "@QUARTZ_BUILD_DATE@"

@@ -1,0 +1,49 @@
+#pragma once
+// 20260914 ZJH M1-T7c（总体计划「FlowListView 向导视图」）：编辑器左栏下半的流程列表——按拓扑序一行一个节点：
+// 序号 / 色点 + 名 / 结果 / 耗时。与画布**双向同步选中**：点列表 → 画布选中那张卡片；画布选中 → 列表跟着高亮。
+// 右键：运行到此 / 上移 / 下移 / 重命名 / 删除——本类只发信号，动作全由宿主转给画布（画布是唯一改模型的地方，
+// 上移/下移在直线段里改边，见 FlowReorder）。行内容由 FlowListRows（纯函数）算好喂进来，本类只摆与转发
+#include "FlowListRows.h"
+
+#include <QString>
+#include <QVector>
+#include <QWidget>
+
+class QTableWidget;
+class QLabel;
+
+namespace quartz::ui {
+
+class FlowListView : public QWidget {
+    Q_OBJECT
+public:
+    explicit FlowListView(QWidget* pParent = nullptr);
+
+    // 20260914 ZJH 全量刷新。尽量保住当前选中（按名字找回来）
+    void setRows(const QVector<FlowListRow>& vecRows);
+    // 20260914 ZJH 画布选中变化 → 列表跟着高亮（不回发 nodeSelected，免得两边互相触发）。空串 = 清选中
+    void setCurrentNode(const QString& strNode);
+    QString currentNode() const;
+
+signals:
+    void nodeSelected(const QString& strNode);     // 用户在列表里点了一行（空串 = 取消选中）
+    void runToNodeRequested(const QString& strNode);
+    void moveUpRequested(const QString& strNode);
+    void moveDownRequested(const QString& strNode);
+    void renameRequested(const QString& strNode);
+    void deleteRequested(const QString& strNode);
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* pEvent) override;
+
+private:
+    QString nodeAtRow(int nRow) const;
+    void    repaintTheme();
+
+    QTableWidget*        m_pTable = nullptr;
+    QLabel*              m_pHint = nullptr;
+    QVector<FlowListRow> m_vecRows;
+    bool                 m_bSettingCurrent = false;   // setCurrentNode 期间挡住 itemSelectionChanged 的回发
+};
+
+}

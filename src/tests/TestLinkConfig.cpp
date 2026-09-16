@@ -8,11 +8,14 @@
 //      一台本该当主机的机器悄悄以单机身份起来，整条线的从机全部没人管，界面上还看不出异常。
 #include <doctest/doctest.h>
 #include "LinkConfig.h"
+#include "ParamSignature.h"   // 20260914 ZJH HC11
 #include "Solution.h"
 #include <QJsonDocument>
+#include <QSet>
 
 using namespace quartz::link;
 using namespace quartz::vision;
+namespace abi = quartz::abi;   // 20260914 ZJH HC11
 
 namespace {
 QJsonObject obj(const char* sz) { return QJsonDocument::fromJson(sz).object(); }
@@ -262,4 +265,209 @@ TEST_CASE("链路配置 ⑪: 只许主机用的算子，推方案时要拦并点
     // 解不开的 JSON 也算不通过：与其放一段看不懂的东西过去，不如当场说清
     CHECK_FALSE(flowAllowedOnSlave(QStringLiteral("工位甲"), QByteArrayLiteral("{不是 JSON"), &strErr));
     CHECK(strErr.contains(QStringLiteral("工位甲")));
+}
+
+// 20260914 ZJH HC11 追加：流程指纹（架构文档 §8.7「方案版本戳保证重连后不用旧方案」）。
+
+TEST_CASE("链路配置 ⑫: 流程指纹——同一个流程怎么排版都一样，改了行为就变") {
+    // 20260914 ZJH 指纹的用途是「两台机各自算、拿来比」，所以**假不一致**和**漏掉真改动**
+    // 一样有害：假不一致多了，现场就开始绕过这道闸
+    const QByteArray a = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+
+    // ① 空白与键序不算改动
+    const QByteArray sameDifferentLayout = QByteArrayLiteral(
+        R"({"edges":[{"to":"乙","from":"甲"}],"nodes":[{"params":{"delayMs":3},"type":"Template","name":"甲"},{"type":"Caliper","name":"乙","params":{"阈值":12.5}}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(sameDifferentLayout));
+
+    // ② 节点**书写顺序**不算改动——`Flow::topoOrder` 注释明写「顺序与节点在 JSON 里的
+    //    书写顺序无关，稳定可复现」，所以排序能消掉一类假不一致
+    const QByteArray sameNodesSwapped = QByteArrayLiteral(R"({
+        "nodes":[{"name":"乙","type":"Caliper","params":{"阈值":12.5}},
+                 {"name":"甲","type":"Template","params":{"delayMs":3}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(sameNodesSwapped));
+
+    // ③ **画布坐标不算改动**：挪一下节点位置是纯装饰，算进去的话两台机只要有人拖过一次
+    //    节点就报「方案不一致」
+    const QByteArray samePosMoved = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3},"pos":{"x":10,"y":20}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5},"pos":{"x":999,"y":888}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) == flowFingerprint(samePosMoved));
+
+    // ④ 改参数值 ⇒ 变
+    const QByteArray diffParam = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":4}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(diffParam));
+
+    // ⑤ 改算子类型 / 改节点名 / 加减节点 ⇒ 变
+    const QByteArray diffType = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Blob","params":{"delayMs":3}},
+                 {"name":"乙","type":"Caliper","params":{"阈值":12.5}}],
+        "edges":[{"from":"甲","to":"乙"}]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(diffType));
+    const QByteArray oneNodeLess = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{"delayMs":3}}],"edges":[]})");
+    CHECK(flowFingerprint(a) != flowFingerprint(oneNodeLess));
+
+    // ⑥ **改连线 ⇒ 变**，而且边的**顺序**也算——`Flow::predecessors` 返回的前驱是
+    //    「按 edges 里出现的顺序」，边序有语义，排序会把真的改动藏起来
+    const QByteArray threeNodes = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{}},
+                 {"name":"乙","type":"Template","params":{}},
+                 {"name":"丙","type":"Caliper","params":{}}],
+        "edges":[{"from":"甲","to":"丙"},{"from":"乙","to":"丙"}]})");
+    const QByteArray edgesSwapped = QByteArrayLiteral(R"({
+        "nodes":[{"name":"甲","type":"Template","params":{}},
+                 {"name":"乙","type":"Template","params":{}},
+                 {"name":"丙","type":"Caliper","params":{}}],
+        "edges":[{"from":"乙","to":"丙"},{"from":"甲","to":"丙"}]})");
+    CHECK(flowFingerprint(threeNodes) != flowFingerprint(edgesSwapped));
+
+    // ⑦ 算不出来返回 0（= 未知）。比对方看到 0 一律不判不一致——
+    //    拿一个算错的指纹去报警，比不报警更糟
+    CHECK(flowFingerprint(QByteArrayLiteral("{不是 JSON")) == 0u);
+    CHECK(flowFingerprint(QByteArray()) == 0u);
+    CHECK(flowFingerprint(QByteArrayLiteral("[1,2,3]")) == 0u);   // 顶层不是对象
+    // 空流程算得出来，而且不是 0——「空流程」与「算不出」必须分得开
+    CHECK(flowFingerprint(QByteArrayLiteral(R"({"nodes":[],"edges":[]})")) != 0u);
+}
+
+// ======================= HC11：参数指纹 =======================
+
+TEST_CASE("链路配置 ⑬: 参数签名只签会静默改判定的四样，按键有序，无界不等于 0") {
+    // 20260914 ZJH 与算法线定的四个坑逐条钉住：按 key 排序、无界≠0、显示类字段不进、实现只此一份
+    abi::ParamSpec a;
+    a.strKey = QStringLiteral("zeta");   a.type = abi::ParamType::Double; a.varMin = 0.0; a.varMax = 50.0;
+    a.strLabel = QStringLiteral("阈值"); a.strTip = QStringLiteral("提示"); a.strGroup = QStringLiteral("判定");
+    abi::ParamSpec b;
+    b.strKey = QStringLiteral("alpha");  b.type = abi::ParamType::Int;                       // 无界
+    abi::ParamSpec c;
+    c.strKey = QStringLiteral("mid");    c.type = abi::ParamType::Enum; c.lstEnumText = {QStringLiteral("x")};
+
+    const auto sig = abi::paramSignatures({a, b, c});
+    REQUIRE(sig.size() == 3);
+    CHECK(sig.keys() == QStringList{QStringLiteral("alpha"), QStringLiteral("mid"), QStringLiteral("zeta")});   // 按键有序
+    CHECK(sig.value(QStringLiteral("zeta")) == QStringLiteral("Double|0|50"));
+    CHECK(sig.value(QStringLiteral("alpha")) == QStringLiteral("Int|~|~"));
+    CHECK(sig.value(QStringLiteral("mid")) == QStringLiteral("Enum|~|~"));
+
+    // ① 显示类字段变了签名不变
+    abi::ParamSpec a2 = a;
+    a2.strLabel = QStringLiteral("改了标签"); a2.strTip = QStringLiteral("改了提示"); a2.strGroup = QStringLiteral("别的组");
+    a2.nDecimals = 5; a2.strSuffix = QStringLiteral("mm"); a2.tier = abi::ParamTier::Expert; a2.varDefault = 7.0;
+    CHECK(abi::paramSignature(a2) == abi::paramSignature(a));
+    // ② 声明顺序变了签名表不变
+    CHECK(abi::paramSignatures({c, b, a}) == sig);
+    // ③ 无界 ≠ 界为 0
+    abi::ParamSpec b0 = b; b0.varMin = 0;
+    CHECK(abi::paramSignature(b0) != abi::paramSignature(b));
+    // ④ 上界收窄 ⇒ 变（这是那个真正静默的漂移：旧方案里填 30 的从机会被悄悄钳成 20）
+    abi::ParamSpec a3 = a; a3.varMax = 20.0;
+    CHECK(abi::paramSignature(a3) != abi::paramSignature(a));
+    // ⑤ 类型变了 ⇒ 变
+    abi::ParamSpec a4 = a; a4.type = abi::ParamType::Int;
+    CHECK(abi::paramSignature(a4) != abi::paramSignature(a));
+}
+
+TEST_CASE("链路配置 ⑭: 规格比对只比交集，不一致时点名算子与键，未知不算错") {
+    ToolSpecMap local, remote;
+    local.insert(QStringLiteral("Caliper"), {{QStringLiteral("threshold"), QStringLiteral("Double|0|50")},
+                                            {QStringLiteral("gain"), QStringLiteral("Int|1|8")}});
+    local.insert(QStringLiteral("Blob"),    {{QStringLiteral("minArea"), QStringLiteral("Int|0|~")}});
+    local.insert(QStringLiteral("Unused"),  {{QStringLiteral("k"), QStringLiteral("Int|0|1")}});
+    remote = local;
+    const QSet<QString> setUsed{QStringLiteral("Caliper"), QStringLiteral("Blob")};
+
+    QString strWhy;
+    // ① 一样 ⇒ 兼容
+    CHECK(toolSpecsCompatible(local, remote, setUsed, &strWhy));
+    // ② 用不到的算子从机怎么装都不管（只比交集）
+    remote[QStringLiteral("Unused")][QStringLiteral("k")] = QStringLiteral("Int|0|999");
+    remote.remove(QStringLiteral("Blob"));   // 先拿掉，下面 ⑤ 再放回
+    remote.insert(QStringLiteral("Blob"), local.value(QStringLiteral("Blob")));
+    CHECK(toolSpecsCompatible(local, remote, setUsed, &strWhy));
+    // ③ 上界收窄 ⇒ 不兼容，点名算子、键、两边签名
+    remote[QStringLiteral("Caliper")][QStringLiteral("threshold")] = QStringLiteral("Double|0|100");
+    strWhy.clear();
+    CHECK_FALSE(toolSpecsCompatible(local, remote, setUsed, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("算子 Caliper")));
+    CHECK(strWhy.contains(QStringLiteral("键 threshold")));
+    CHECK(strWhy.contains(QStringLiteral("Double|0|50")));
+    CHECK(strWhy.contains(QStringLiteral("Double|0|100")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("Blob")));   // 没问题的算子不点名
+    // ④ 主机有的键从机没有（那个「没人读」的静默漂移）⇒ 点名「只有主机有」；从机多出来的键也点名
+    remote[QStringLiteral("Caliper")][QStringLiteral("threshold")] = QStringLiteral("Double|0|50");
+    remote[QStringLiteral("Caliper")].remove(QStringLiteral("gain"));
+    remote[QStringLiteral("Caliper")].insert(QStringLiteral("extra"), QStringLiteral("Bool|~|~"));
+    strWhy.clear();
+    CHECK_FALSE(toolSpecsCompatible(local, remote, setUsed, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("键 gain 只有主机有")));
+    CHECK(strWhy.contains(QStringLiteral("键 extra 只有从机有")));
+    // ⑤ 从机根本没装 ⇒ 点名「从机没有装」
+    remote = local;
+    remote.remove(QStringLiteral("Blob"));
+    strWhy.clear();
+    CHECK_FALSE(toolSpecsCompatible(local, remote, setUsed, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("算子 Blob：从机没有装")));
+    // ⑥ 主机自己没装（前提三）⇒ 不判，但列进「两端都没法校验」
+    remote = local;
+    QStringList lstUnverifiable;
+    CHECK(toolSpecsCompatible(local, remote, {QStringLiteral("Caliper"), QStringLiteral("OnlyOnSlave")}, &strWhy, &lstUnverifiable));
+    CHECK(lstUnverifiable == QStringList{QStringLiteral("OnlyOnSlave")});
+    // ⑦ 从机没报（老版本）⇒ 未知不算错
+    CHECK(toolSpecsCompatible(local, ToolSpecMap{}, setUsed, &strWhy));
+
+    // toolTypesOf：流程里用到的算子类型；解不开就是空集
+    const QSet<QString> got = toolTypesOf(QByteArrayLiteral(R"({"nodes":[{"name":"a","type":"Caliper"},{"name":"b","type":"Blob"},{"name":"c","type":"Caliper"}],"edges":[]})"));
+    CHECK(got == QSet<QString>{QStringLiteral("Caliper"), QStringLiteral("Blob")});
+    CHECK(toolTypesOf(QByteArrayLiteral("{坏的")).isEmpty());
+}
+
+// ======================= HC12：停线闸 =======================
+
+TEST_CASE("链路配置 ⑮: 停线开关缺省开；PLC 停线输出的四种写错各自点名，往返不丢") {
+    LinkConfig c;
+    QString strErr;
+    // ① 缺省：停线开、没配 PLC 输出
+    REQUIRE(LinkConfig::fromJson(obj(R"({"role":"master"})"), &c, &strErr));
+    CHECK(c.bStopLineOnError);
+    CHECK_FALSE(c.holdOutput.configured());
+    // ② 显式关掉；配 PLC 输出，缺省值 1 / 0
+    REQUIRE(LinkConfig::fromJson(obj(R"({"role":"master","stopLineOnError":false,
+        "holdOutput":{"channel":"PLC1","address":200}})"), &c, &strErr));
+    CHECK_FALSE(c.bStopLineOnError);
+    CHECK(c.holdOutput.configured());
+    CHECK(c.holdOutput.strChannel == QStringLiteral("PLC1"));
+    CHECK(c.holdOutput.nAddress == 200);
+    CHECK(c.holdOutput.nHoldValue == 1);
+    CHECK(c.holdOutput.nRunValue == 0);
+    // ③ 往返
+    LinkConfig back;
+    REQUIRE(LinkConfig::fromJson(c.toJson(), &back, &strErr));
+    CHECK(back.bStopLineOnError == c.bStopLineOnError);
+    CHECK(back.holdOutput.strChannel == c.holdOutput.strChannel);
+    CHECK(back.holdOutput.nAddress == c.holdOutput.nAddress);
+    CHECK(back.holdOutput.nHoldValue == c.holdOutput.nHoldValue);
+    CHECK(back.holdOutput.nRunValue == c.holdOutput.nRunValue);
+    // ④ 写错各自点名
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","stopLineOnError":"yes"})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("stopLineOnError")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"address":1}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("channel")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1"}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("address")));
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":-1}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("不能为负")));
+    // 20260914 ZJH 越界当场拒：写 65536 进 PLC 会静默截成 0，那正好是「放行」
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":1,"holdValue":65536}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("holdValue")));
+    // 停与行写成同一个值，PLC 分不出
+    CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":1,"holdValue":5,"runValue":5}})"), &c, &strErr));
+    CHECK(strErr.contains(QStringLiteral("相同")));
 }

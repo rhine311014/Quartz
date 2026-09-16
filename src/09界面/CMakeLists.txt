@@ -6,6 +6,28 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
     ${QZ_ADAPTER_DIR}/AlarmBridge.h
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
+    # 20260915 ZJH M3-T5：报警台账 + 两条按记录流算的规则（连续 NG / 良率），QObject，见 TestAlarmCenter.cpp
+    ${QZ_ADAPTER_DIR}/AlarmCenter.cpp
+    # 20260916 ZJH M8-T5（O-15）：诊断包的纯逻辑（挑文件 / 环境文本 / 落盘），见 TestDiagBundle.cpp
+    ${QZ_ADAPTER_DIR}/DiagBundle.h
+    ${QZ_ADAPTER_DIR}/DiagBundle.cpp
+    # 20260915 ZJH M3-T4：HImage → QImage 缩略图（适配层唯一的一次拷贝）与历史台账（绝不持帧），见 TestThumbnail.cpp / TestHistoryStore.cpp
+    ${QZ_ADAPTER_DIR}/Thumbnail.cpp
+    ${QZ_ADAPTER_DIR}/HistoryStore.cpp
+    # 20260915 ZJH M3-T3：图集扫描（纯函数）与图集批跑（持 LocalFlowRunner，逐张读文件成帧），见 TestImageSet.cpp / TestBatchRunner.cpp
+    ${QZ_ADAPTER_DIR}/ImageSet.cpp
+    ${QZ_ADAPTER_DIR}/BatchRunner.cpp
+    ${QZ_ADAPTER_DIR}/ImageSetStats.cpp   # 20260915 ZJH M3-T3 第四项：按检查项统计 + 边距定限（TestImageSetStats.cpp）
+    # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
+    # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
+    # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
+    ${QZ_ADAPTER_DIR}/PreviewBridge.h
+    ${QZ_ADAPTER_DIR}/PreviewBridge.cpp
+    # 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口的桥。架构线给的是 std::function 回调，
+    # 在链路线程/汇总线程上被调，本桥照 AlarmBridge 的样板投递到主线程再发信号。
+    # **元类型必须注册**——不注册时 Qt 只在控制台吐一句话、信号永远不到，界面表现为"主从状态永远不更新"
+    ${QZ_ADAPTER_DIR}/LinkBridge.h
+    ${QZ_ADAPTER_DIR}/LinkBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），
@@ -48,6 +70,8 @@ add_library(quartz_ui STATIC
     运行画面/VerdictBlock.cpp
     运行画面/CheckItemTable.h
     运行画面/CheckItemTable.cpp
+    运行画面/LimitEditDialog.h    # 20260915 ZJH M8-T2：运行画面双击检查项改上下限
+    运行画面/LimitEditDialog.cpp
     运行画面/TopBar.h
     运行画面/TopBar.cpp
     运行画面/StatusFooter.h
@@ -66,6 +90,16 @@ add_library(quartz_ui STATIC
     运行画面/StationTile.cpp
     运行画面/StationGrid.h
     运行画面/StationGrid.cpp
+    # 20260915 ZJH M8-T3 第二刀（U-15）：>9 工位分页（纯逻辑 StationPager，见 TestStationPager.cpp）+ 工位独立弹窗
+    运行画面/StationPager.h
+    运行画面/StationPager.cpp
+    运行画面/StationPopOut.h
+    运行画面/StationPopOut.cpp
+    # 20260915 ZJH M8-T3 第三刀：数值 / 指示灯 / 按钮控件（含 Q_OBJECT）与它们的纯逻辑（见 TestBoundLookup.cpp）
+    运行画面/BoundLookup.h
+    运行画面/BoundLookup.cpp
+    运行画面/BoundWidgets.h
+    运行画面/BoundWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
@@ -76,6 +110,24 @@ add_library(quartz_ui STATIC
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp
+    # 20260914 ZJH M1-T7：撤销/重做命令层。每条命令包一个模型写动作，undo 按**原下标**还原节点与边
+    # （Flow::predecessors 按 edges 顺序分双输入算子的 A/B，追加还原会把 A/B 换位）——见 TestFlowCommands.cpp
+    编辑器/FlowCommands.h
+    编辑器/FlowCommands.cpp
+    # 20260914 ZJH M1-T7b：节点整体复制/粘贴（编码只带内部边、粘贴去重起名、一步宏撤销）与多选对齐/分布的几何——
+    # 两者都是纯逻辑，见 TestFlowClipboard.cpp / TestNodeAlign.cpp
+    编辑器/FlowClipboard.h
+    编辑器/FlowClipboard.cpp
+    编辑器/NodeAlign.h
+    编辑器/NodeAlign.cpp
+    # 20260914 ZJH M1-T7c：向导视图。FlowReorder（直线段里换位的边计划）与 FlowListRows（拓扑序行表 + 结果合并）
+    # 是纯函数（TestFlowReorder.cpp / TestFlowListRows.cpp）；FlowListView 含 Q_OBJECT，只摆与转发
+    编辑器/FlowReorder.h
+    编辑器/FlowReorder.cpp
+    编辑器/FlowListRows.h
+    编辑器/FlowListRows.cpp
+    编辑器/FlowListView.h
+    编辑器/FlowListView.cpp
     # 20260907 ZJH U1-b Task 3：画布场景层（N1 卡片节点 + 端口、贝塞尔连线、QGraphicsView 画布）。
     # NodeItem.h 含 Q_OBJECT（QGraphicsObject 派生，要发 moved/renameRequested），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/NodeItem.h
@@ -125,6 +177,16 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
     系统页/SettingsDialog.cpp
+    # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
+    系统页/AboutDialog.h
+    系统页/AboutDialog.cpp
+    # 20260916 ZJH M8-T5：首次运行三步引导（U-10）与日志查看器（O-15），都含 Q_OBJECT
+    系统页/FirstRunGuide.h
+    系统页/FirstRunGuide.cpp
+    系统页/LogViewerDialog.h
+    系统页/LogViewerDialog.cpp
+    运行画面/AboutInfo.h
+    运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。
     # 三层分得很开，为的是让"会算错却看不出来"的那部分能进单元用例：
     #   TileGrid      纯算术（层选择/可见瓦片集），无 GL 无 HALCON，单元用例直接跑
@@ -161,8 +223,114 @@ add_library(quartz_ui STATIC
     # 20260913 ZJH H2 P2：右栏 SPC 页签，含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
     统计/SpcPanel.h
     统计/SpcPanel.cpp
+
+    # 20260914 ZJH M1-T1：应用态（Run/Setup + 换型忙态）。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理。
+    # 不含任何部件，所以测试进程只有 QCoreApplication 也能完整覆盖它（见 TestAppMode.cpp）
+    应用态/AppMode.h
+    应用态/AppMode.cpp
+
+    # 20260914 ZJH M1-T1：设置态五步导航的纯逻辑层（有哪五步、每步什么状态、还差什么）。
+    # 不碰 QWidget 也不认识 Solution，因而 chip 条画成什么样这件事可被单测（见 TestSetupSteps.cpp）
+    设置导航/SetupSteps.h
+    设置导航/SetupSteps.cpp
+    # 20260914 ZJH M1-T1：设置态左侧的五步 chip 条。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理。
+    # 本类不判断任何业务，状态与提示全从 SetupSteps 那层现算
+    设置导航/SetupNavigator.h
+    设置导航/SetupNavigator.cpp
+
+    # 20260914 ZJH 用户 09-14 要求的「界面编辑」（自由拖拽布局）的纯逻辑层：有哪些面板、各占屏幕哪一块、
+    # 怎么落点、怎么存取。**拖拽自由、落点在网格**，且绝不允许重叠——布局是现场自己拖出来的，
+    # 判定块被压住时操作员看不到 OK/NG，他不会想到是自己拖的（见 TestScreenLayout.cpp）
+    布局/ScreenLayout.h
+    布局/ScreenLayout.cpp
+    # 20260914 ZJH 界面编辑对话框。含 Q_OBJECT。所有判据都在 ScreenLayout 那一层，本类只做三件事：
+    # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
+    布局/LayoutEditor.h
+    布局/LayoutEditor.cpp
+    # 20260915 ZJH M8-T3（U-01）：两套画面（操作员/工程师）+ 随方案存（<方案>.layout.json）。纯逻辑，见 TestLayoutSet.cpp
+    布局/LayoutSet.h
+    布局/LayoutSet.cpp
+    # 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加控件小窗（含 Q_OBJECT）
+    布局/PanelConfigDialog.h
+    布局/PanelConfigDialog.cpp
+
+    # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
+    # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，
+    # 正确处置是等，写成失败会让现场去重启机器）；② 件号错位那句话必须自带处置指引（架构线故意不自动
+    # 对齐，不点「复位对齐」失准状态永远清不掉）。见 TestLinkStatusText.cpp
+    主从/LinkStatusText.h
+    主从/LinkStatusText.cpp
+    # 20260914 ZJH 主从状态那一条横栏：一台从机一个 chip、漏件计数、件号错位横幅 + 「复位对齐」按钮。
+    # 含 Q_OBJECT。四档显示成什么字/色在 LinkStatusText 那层，本类只摆与刷
+    主从/LinkStatusStrip.h
+    主从/LinkStatusStrip.cpp
+
+    # 20260914 ZJH M1-T3（学基恩士 K3）：按目的选工具的对话框。含 Q_OBJECT。判据（目的表、别名、搜索）
+    # 全在 ToolCatalog 那层（有用例），本类只摆卡片、报用户选了谁
+    工具目录/ToolPicker.h
+    工具目录/ToolPicker.cpp
+    # 20260916 ZJH M8-T5（U-05）：目的 → 骨架链的静态表与过滤（纯函数，见 TestToolWizard.cpp）
+    工具目录/ToolWizard.h
+    工具目录/ToolWizard.cpp
+
+    # 20260914 ZJH M1-T5（学基恩士 K5「判定页」）：纯逻辑层（±公差 → 上下限；检查项 → 上下限参数键）
+    # 与页面本身。键名不能从 strSource 统一推导（找圆 diameterMin/Max、卡尺裸 min/max、圆度单边），
+    # 所以按算子的 ParamSpec 表解析、只认 Judge 档——见 TestJudgeMath.cpp
+    节点设置/JudgeMath.h
+    节点设置/JudgeMath.cpp
+    节点设置/JudgePage.h
+    节点设置/JudgePage.cpp
+    # 20260914 ZJH M1-T4（学基恩士 K11）：「输出」页——勾选送给上位机的字段，存节点 extra["outputs"]，
+    # 消费方是 M4 的输出分配表（页面提示明说"接通后生效"）
+    节点设置/OutputPage.h
+    节点设置/OutputPage.cpp
+    # 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：纯逻辑层（哪个枚举是形状、哪些 Roi 行可见——见 TestRegionRows.cpp）
+    # 与页面本身。形状枚举不按键名猜，按"被 Roi 行依赖"认，沿用斑点/浓淡已有的 shape 枚举 + 每形状一个 Roi 参数的做法
+    节点设置/RegionRows.h
+    节点设置/RegionRows.cpp
+    节点设置/RegionPage.h
+    节点设置/RegionPage.cpp
+    # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）
+    节点设置/ProfileMath.h
+    节点设置/ProfileMath.cpp
+    节点设置/ProfileChart.h
+    节点设置/ProfileChart.cpp
+    # 20260915 ZJH M5-T2（标定页向导 O-10）：非界面部分（三模式输入/求解/摘要，TestCalibWizardLogic.cpp 把三种模式各走一遍）
+    # 与五步向导对话框（含 Q_OBJECT）
+    标定页/CalibWizardLogic.h
+    标定页/CalibWizardLogic.cpp
+    标定页/CalibWizard.h
+    标定页/CalibWizard.cpp
+    # 20260915 ZJH M8-T1（权限与审计 O-09）：08权限 按其 README 归 quartz_ui——能力表 / 用户表（JSON + PBKDF2）/ 权限门
+    # 都不含 QWidget（TestPermissions.cpp）；登录框与用户管理在 登录/
+    ${CMAKE_SOURCE_DIR}/src/08权限/Role.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/Capability.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/Capability.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.cpp
+    登录/LoginDialog.h
+    登录/LoginDialog.cpp
+    登录/UserManagerDialog.h
+    登录/UserManagerDialog.cpp
+    # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
+    # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
+    运行画面/LogFilter.h
+    运行画面/LogFilter.cpp
+    运行画面/LogPanel.h
+    运行画面/LogPanel.cpp
+    运行画面/AlarmPanel.h
+    运行画面/AlarmPanel.cpp
+    # 20260915 ZJH M3-T4（历史与 NG 墙 U-11）：最近 N 件列表 + NG 缩略图墙 + 回看（图 + 检查项）；缺省不上屏的布局面板
+    运行画面/NodeErrors.h
+    运行画面/HistoryPanel.h
+    运行画面/HistoryPanel.cpp
+    # 20260915 ZJH M3-T3（图集 / 模拟运行 / 工具调整导航 O-05，学基恩士 K9）：调机态第 ② 步的面板
+    图集/ImageSetPanel.h
+    图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录

@@ -8,6 +8,11 @@ QString AppSettings::s_strApp = QStringLiteral("Quartz");
 namespace {
 constexpr const char* kKeyAutoStart = "run/autoStart";
 constexpr const char* kKeyViewEngine = "view/engine";   // 20260913 ZJH H1 P3
+constexpr const char* kKeyFirstRunDone = "app/firstRunDone";   // 20260916 ZJH M8-T5（U-10）
+constexpr const char* kKeyStartupMode = "app/mode";    // 20260914 ZJH M1-T1
+constexpr const char* kKeyScreenLayout = "ui/screenLayout";   // 20260914 ZJH 用户 09-14「界面编辑」
+constexpr const char* kKeyAutoRunOnChange = "setup/autoRunOnChange";   // 20260914 ZJH M1-T4（D3）
+constexpr const char* kKeyImageSetDir = "imageSet/lastDir";   // 20260915 ZJH M3-T3
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -34,4 +39,56 @@ void AppSettings::setSettingsScope(const QString& strOrg, const QString& strApp)
     s_strOrg = strOrg;
     s_strApp = strApp;
 }
+
+QString AppSettings::startupMode() {
+    // 20260914 ZJH 四参构造，理由同本文件其余几处：两参构造在 Qt 6 里写死 NativeFormat，测试隔离不了
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    // 20260914 ZJH 缺省空串（不是 "run"）：空串与"手改成一个认不出的名字"在 AppMode 那边走同一支回落，
+    // 这里替它猜一个缺省反而会让"从没存过"和"存过 run"两种情形分不开
+    return settings.value(QLatin1String(kKeyStartupMode)).toString();
+}
+
+void AppSettings::setStartupMode(const QString& strMode) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kKeyStartupMode), strMode);
+}
+
+QString AppSettings::screenLayoutJson() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyScreenLayout)).toString();
+}
+
+void AppSettings::setScreenLayoutJson(const QString& strJson) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kKeyScreenLayout), strJson);
+}
+
+QString AppSettings::imageSetDir() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyImageSetDir)).toString();
+}
+
+void AppSettings::setImageSetDir(const QString& strDir) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kKeyImageSetDir), strDir);
+}
+
+bool AppSettings::autoRunOnChange() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyAutoRunOnChange), true).toBool();   // 缺省开（D3）
+}
+
+void AppSettings::setAutoRunOnChange(bool bEnabled) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
+        .setValue(QLatin1String(kKeyAutoRunOnChange), bEnabled);
+}
+bool AppSettings::firstRunDone() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyFirstRunDone), false).toBool();   // 缺省假：第一次打开要看引导
+}
+
+void AppSettings::setFirstRunDone(bool bDone) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyFirstRunDone), bDone);
+}
+
 }

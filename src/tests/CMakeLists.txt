@@ -234,6 +234,9 @@ add_executable(quartz_tests
     TestHikCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
+    # 20260914 ZJH 预览帧桥。只有一条行为要守但很要紧：被覆盖的那一帧**当场释放**（用 use_count 断言，
+    # 不是断言"取到的是最后一帧"——后者在"队列但只取队尾"的实现下照样通过，而那种实现仍会把帧池块攒光）
+    TestPreviewBridge.cpp
     TestDisplayThrottle.cpp
     TestViewGeometry.cpp
     # 20260913 ZJH H1 P1：瓦片金字塔。照的是"会算错却看不出来"的四处——层尺寸的 ceil、选层取两轴较小者
@@ -264,6 +267,7 @@ add_executable(quartz_tests
     TestFlowCanvasModel.cpp
     # 20260907 ZJH U1-c Task 1：gridShape 工位数→行列映射 + StepGate 逐帧步进状态机，两段纯 QtCore 逻辑
     TestGridShape.cpp
+    TestStationPager.cpp
     TestStepGate.cpp
     # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
     # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例
@@ -272,6 +276,68 @@ add_executable(quartz_tests
     # static 纯函数（不碰图元状态、不需要 QGuiApplication），是 mousePressEvent/mouseReleaseEvent/paint 三处
     # 共用的唯一判据，改歪了三处会一起走样且不报编译错误。文件头注释写明了为何只测几何、不测事件
     TestNodeItemHitZone.cpp
+    # 20260914 ZJH M1-T1：应用态（Run/Setup 两态 + 正交的换型忙态）。M1 整个操作骨架的地基——主窗口
+    # 两态布局、Run 态"一个改参入口都没有"那条硬约束、换型灰化全从它读。不含部件，QCoreApplication 够用。
+    # 覆盖：持久化往返、autoStart 对启动态的压制（且不擦用户存的值）、变了才发信号、busy 与 mode 正交
+    TestAppMode.cpp
+    # 20260914 ZJH M1-T1：五步导航的状态判据。五步 × 三态 × 若干前置组合，靠看截图验不住，
+    # 摘成纯函数后就是一条条断言。最要紧的一条：Blocked 按「依赖的事实不成立」判，不按
+    # 「前一步 chip 不是 Done」——后者会把五步连成僵硬的链，把用户卡在毫无道理的地方
+    TestSetupSteps.cpp
+    # 20260914 ZJH 「界面编辑」的布局判据。测到这个密度是因为布局由现场自己拖出来、我们无法预演；
+    # 拖坏的后果不是"不好看"——判定块被压住，操作员就看不到 OK/NG，而他只会报"软件显示不全"
+    TestScreenLayout.cpp
+    TestLayoutSet.cpp
+    TestBoundLookup.cpp
+    TestAboutInfo.cpp
+    TestDiagBundle.cpp
+    TestToolWizard.cpp
+    # 20260914 ZJH 主从状态上屏的文案判据。测它是因为代价真实：Connecting 写成「失败」会让现场去
+    # 重启机器（而它正在自己恢复），件号错位那句话少了处置指引就等于那个故障永远清不掉
+    TestLinkStatusText.cpp
+    # 20260914 ZJH 主从推送桥。专门有一条用例**真起一条线程发**：元类型没注册时跨线程投递会被 Qt
+    # 静默拒绝（同线程那条照样通过），漏掉它的话问题只会在真机上出现，而且极难往回查
+    TestLinkBridge.cpp
+    # 20260914 ZJH M1-T5：±公差算错一位小数用户会以为改没生效；上下限参数键猜错会把公差写进不存在的参数，
+    # 尤其不能把 Field/Expert 里那些 xxxMin（搜索范围）当成判定限改了——见文件头注
+    TestJudgeMath.cpp
+    # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
+    # 用户在「区域」页改的就是分割方式
+    TestRegionRows.cpp
+    # 20260914 ZJH M1-T7：每条命令 do/undo 往返后模型 JSON 逐字相等（含节点/边下标）；50 步全撤销回起点、全重做回终点
+    TestFlowCommands.cpp
+    # 20260914 ZJH M1-T7b：复制只带内部边、粘贴去重起名参数跟着走、一步撤销全回去；对齐按边缘、分布首尾不动
+    TestFlowClipboard.cpp
+    TestNodeAlign.cpp
+    # 20260914 ZJH M1-T7c：上移/下移只在直线段里改边（分叉/汇合处拒绝）；行表拓扑序 + 结果按名字合并
+    TestFlowReorder.cpp
+    TestFlowListRows.cpp
+    # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
+    TestAlarmCenter.cpp
+    TestLogFilter.cpp
+    # 20260915 ZJH M3-T4：缩略图按长边缩且不放大、三通道像素对得上；台账环形/NG 过滤/缩略图策略/绝不持帧
+    TestThumbnail.cpp
+    TestHistoryStore.cpp
+    # 20260915 ZJH M3-T3：图集扫描的三来源原判定与坏索引；批跑逐张成帧、坏文件记失败往下走、汇总误判、异步三信号
+    TestImageSet.cpp
+    TestBatchRunner.cpp
+    # 20260915 ZJH M3-T3 第四项：聚合跳过没跑通与 NaN；边距按极差、取整方向保样本、零极差不出死限
+    TestImageSetStats.cpp
+    # 20260915 ZJH U-06：纵轴范围覆盖曲线/候选/±阈值/0、值↔像素往返、过阈值计数
+    TestProfileMath.cpp
+    # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步
+    TestCalibWizardLogic.cpp
+    # 20260915 ZJH M8-T1：能力表、用户表（PBKDF2/缺省账户/最后一个管理员/存读）、权限门（放行/提权/拒绝）
+    TestPermissions.cpp
+    # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
+    TestSolutionNodeExtra.cpp
+    # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的
+    # 一一对应关系——答错一个数产线就拿错配方测错件。重号与"新增方案不许挤走别人的号"这两条尤其要紧，
+    # 靠跑一遍看看验不出来（要恰好构造出撞号的目录）
+    TestRecipeCatalog.cpp
+    # 20260914 ZJH M1-T2：换型编排与**回滚**。回滚只在出错时才走，靠手工操作几乎撞不到，而它出错的
+    # 后果是最坏的一档——产线停着、方案半旧不新、界面上却只有一句"换型失败"
+    TestRecipeManager.cpp
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp

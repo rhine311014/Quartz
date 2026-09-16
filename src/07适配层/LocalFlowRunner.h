@@ -1,4 +1,6 @@
 #pragma once
+#include <QHash>          // 20260915 ZJH U-06：LocalRunResult::scalars
+#include <QVariantList>
 // 20260908 ZJH U1-d Task 2：本地执行器——编辑器/节点设置窗口「试跑一帧」「运行到此」按钮背后的适配层（S1 设计 §4.2）。
 // 只依赖 QtCore + vision（不含 QWidget，见 07适配层 README 的分工）：把一条草稿 Flow（可能还没存进方案）交给工作线程
 // instantiate/run，再用 Task 1 的 buildDisplayPack 打包成界面能画的 RecordView。
@@ -45,6 +47,10 @@ struct LocalRunResult {
     RecordView        view;
     qint64            nTotalUs = 0;
     QString           strSourceFile;
+    // 20260915 ZJH U-06 调参辅助：这一轮结果表里的**全部标量**（键 = 节点.字段，值 = QVariantList），如卡尺的
+    // profile / edgePos / edgeAmp。RecordView 只带检查项（标量），曲线这种数组进不了它；本地试跑是给人看的，
+    // 把标量表整份拷过来代价可忽略（图像不拷——那些仍只在 view.pFrame 里）
+    QHash<QString, QVariantList> scalars;
 };
 
 // 20260908 ZJH 本地执行器：持一份按拓扑键缓存的 FlowInstance——同一条流程连续试跑（比如文件夹来源一张接一张、

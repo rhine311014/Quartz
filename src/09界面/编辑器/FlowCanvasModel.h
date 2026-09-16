@@ -9,8 +9,13 @@
 #include "Flow.h"
 #include "ToolRegistry.h"
 #include <QJsonObject>
+#include <QPair>        // 20260914 ZJH M1-T7：restoreNode 的「边 + 原下标」
 #include <QString>
 #include <QStringList>
+#include <QUndoStack>   // 20260914 ZJH M1-T7：撤销栈是模型的一部分（命令只碰模型，栈随模型 load 清空）
+#include <QVector>
+
+class QUndoCommand;
 
 namespace quartz::ui {
 
@@ -60,10 +65,27 @@ public:
     void autoLayout();
     bool validate(QString* pErr) const;   // 结构 + 类型：转调 Flow::validate(m_flow, m_pRegistry, pErr)，有注册表就顺带查类型是否已登记
 
+    // ---- 20260914 ZJH M1-T7：撤销/重做 ----
+    // 命令入口（总体计划 M1-T7 定的接口名）：QUndoStack::push 会立刻调 redo()。命令对象归栈所有。
+    // 栈随 load() 清空——换工位/重载草稿之后，旧命令引用的节点名已经不属于这份草稿
+    void        pushCommand(QUndoCommand* pCmd) { m_undo.push(pCmd); }
+    QUndoStack* undoStack() { return &m_undo; }
+    // 下面四个是给命令层的**原位还原**接口（FlowCommands.cpp 用；画布不直接调）。
+    // 为什么不是"再 addNode/connect 一次"：Flow::predecessors 按 edges 出现顺序给前驱，双输入算子靠它分 A/B，
+    // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前
+    int  nodeIndex(const QString& strName) const;                       // 不在返回 -1
+    int  edgeIndex(const QString& strFrom, const QString& strTo) const; // 不在返回 -1
+    // 把节点连同它的边放回原下标（下标越界则追加）；名字已存在返回 false 且一字不改。vecEdges 的 int 是边原来的
+    // 下标，须升序——按升序逐条 insert，前面的先落位，后面的下标才是对的
+    bool restoreNode(const vision::FlowNode& node, int nIndex, const QVector<QPair<vision::FlowEdge, int>>& vecEdges);
+    bool restoreEdge(const vision::FlowEdge& edge, int nIndex);        // 同方向同端点的边已存在返回 false
+    bool restoreNodeParams(const QString& strName, const abi::ParamSet& params);   // 整份赋值（与 setNodeParams 的逐键覆盖不同）
+
 private:
     vision::Flow                m_flow;               // 当前草稿（编辑器里正在被改的那一份，尚未提交给 Solution）
     QJsonObject                 m_baseline;            // dirty() 的比较基准：上一次 load()/markApplied() 时刻的 m_flow.toJson()
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
+    QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };
 
 }

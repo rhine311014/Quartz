@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QComboBox>   // 20260914 ZJH M1-T2：换型下拉
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 #include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
@@ -20,6 +21,13 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pTitle = new QLabel(QStringLiteral("Quartz"), this);
     m_pTitle->setObjectName(QStringLiteral("title"));   // 20260907 ZJH QSS 的 QLabel#title 段给字号（nTitleFontPt）与加粗，颜色本类再叠一层 colorAccent（见 refreshTitleColor）
     pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+    // 20260915 ZJH M8-T4（U-08）：版本 chip 紧贴产品名。扁平按钮而不是标签——点它开关于框，报障时截一张图就说清版本
+    m_pBtnVersion = new QPushButton(this);
+    m_pBtnVersion->setFlat(true);
+    m_pBtnVersion->setCursor(Qt::PointingHandCursor);
+    m_pBtnVersion->setToolTip(QStringLiteral("关于 Quartz：版本、构建、Qt / HALCON、许可"));
+    connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);
+    pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);
 
     m_pSolutionChip = new QLabel(this);
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
@@ -30,10 +38,61 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
 
+    // 20260914 ZJH M1-T2（D4）：换型下拉。**两态都在**——换型是生产时的动作（PLC 换型号、人工换批），
+    // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
+    // 它与旁边那个只读的方案名 chip 并存而不是取代它：chip 上挂着插件加载明细的 tooltip，
+    // 而且方案库为空时（recipes 目录还没建）下拉是空的，chip 仍要说得出当前跑的是什么
+    m_pRecipeCombo = new QComboBox(this);
+    m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去"));
+    // 20260914 ZJH 截图复核改的：缺省的 AdjustToContents 会让下拉宽到**最长的那一项**，方案库里有几个
+    // bench_* 长名字，结果一个下拉吃掉顶栏三分之一，把右边的按钮挤出去。改成按"最少显示几个字"定宽、
+    // 再加一道硬上限：下拉里选中项被截断没关系（展开时看得全，tooltip 也有），顶栏被挤乱才是真麻烦
+    m_pRecipeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_pRecipeCombo->setMinimumContentsLength(12);
+    m_pRecipeCombo->setMaximumWidth(240);
+    m_pRecipeCombo->setVisible(false);   // 20260914 ZJH 没有方案库时不占地方，setRecipes 给了才显示
+    // 20260914 ZJH 订阅 activated 而不是 currentIndexChanged：前者**只由用户的选择**触发，
+    // 程序化 setCurrentIndex 不会走到它。换型是个会停产线的动作，绝不能被一次界面自我同步误触发
+    connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
+    pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
+
     m_pStationChip = new QLabel(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
     m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
     pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
+
+    // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：「生产 / 调机」两段互斥开关。做法照抄下面
+    // 「实时 / 单帧」那一对——同一条顶栏上两个二选一用两种外观，会让人以为它们是不同性质的东西。
+    //
+    // **摆在左侧、与右边那组动作按钮隔着弹簧**，是截图复核之后改的：初版挨着「实时/单帧」放，四个同样
+    // 大小的按钮连成一排，看不出这是两组毫不相干的二选一（一个决定整个界面摆成什么样，一个只决定画面刷不刷）。
+    // 应用态是这条栏上最全局的东西，理应和产品名/方案名/工位站在一起——那是用户视线的起点。
+    //
+    // **文案用「生产 / 调机」而不是「运行 / 设置」**，同样是截图复核改的：初版叫「设置」，与右边那个开
+    // 系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」。生产/调机是现场本来就在用的说法，
+    // 没有歧义，也正好对上下面两句 tooltip 里的「生产态」「调机态」
+    m_pBtnRunMode = new QPushButton(QStringLiteral("生产"), this);
+    m_pBtnRunMode->setCheckable(true);
+    m_pBtnRunMode->setChecked(true);
+    m_pBtnRunMode->setToolTip(QStringLiteral("生产态：只看不改，所有改参入口都不出现"));
+    pLayout->addWidget(m_pBtnRunMode, 0, Qt::AlignVCenter);
+
+    m_pBtnSetupMode = new QPushButton(QStringLiteral("调机"), this);
+    m_pBtnSetupMode->setCheckable(true);
+    m_pBtnSetupMode->setToolTip(QStringLiteral("调机态：左侧五步导航，可改方案与参数"));
+    pLayout->addWidget(m_pBtnSetupMode, 0, Qt::AlignVCenter);
+
+    m_pAppModeGroup = new QButtonGroup(this);
+    m_pAppModeGroup->setExclusive(true);
+    m_pAppModeGroup->addButton(m_pBtnRunMode);
+    m_pAppModeGroup->addButton(m_pBtnSetupMode);
+    // 20260914 ZJH 订阅 buttonClicked 而不是 toggled，与「实时/单帧」同一条理由：buttonClicked 只由**用户
+    // 亲手点击**触发，程序化 setChecked 不会走到它。这与 setAppMode() 里的 QSignalBlocker 是两条独立防线
+    connect(m_pAppModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
+        const bool bSetup = (pButton == m_pBtnSetupMode);
+        refreshAppModeStyle();
+        emit appModeToggled(bSetup);
+    });
 
     // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
     pLayout->addStretch(1);
@@ -74,42 +133,29 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
-    // 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.4 决议）：原单个「冻结」checkable 按钮换成「实时/单帧」
-    // 互斥两段——运行画面起了逐帧步进这个新工作流，需要清楚区分"正常连续显示"与"手动逐帧核对"两种模式，
-    // 单按钮的按下/未按下视觉不够直觉（容易看不出这是个二选一），QButtonGroup 互斥两段更接近常见相机软件的
-    // 实时/单帧切换习惯。20260907 ZJH U1-c Task 3：Task 2 期间与 viewModeToggled 一起发的旧 freezeToggled
-    // 已按计划删除（见下方 buttonClicked 连接处注释）
-    m_pBtnLive = new QPushButton(QStringLiteral("实时"), this);
-    m_pBtnLive->setCheckable(true);
-    m_pBtnLive->setChecked(true);   // 20260907 ZJH 缺省实时：与 HalconView::m_bFrozen 缺省 false（未冻结）一致，"缺省最不惊讶"
-    pLayout->addWidget(m_pBtnLive, 0, Qt::AlignVCenter);
-
-    m_pBtnStep = new QPushButton(QStringLiteral("单帧"), this);
-    m_pBtnStep->setCheckable(true);
-    pLayout->addWidget(m_pBtnStep, 0, Qt::AlignVCenter);
-
-    m_pViewModeGroup = new QButtonGroup(this);
-    m_pViewModeGroup->setExclusive(true);
-    m_pViewModeGroup->addButton(m_pBtnLive);
-    m_pViewModeGroup->addButton(m_pBtnStep);
+    // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段（U1-c Task 2 那版），有两个毛病——
+    // ① 占两个按钮位，而顶栏是最挤的地方；② 语义不清：用户读不出"实时"到底是"相机实时"还是"结果实时"。
+    // 改成**一个按钮轮换三态**，按钮上写的是**当前是什么态**（不是"按下去会变成什么"）：
+    //   实时  每条被检测过的记录都刷新画面。生产常态
+    //   单帧  停在当前这一帧，按「下一帧」才前进一条。核对用
+    //   预览  相机脱离触发自由出图、连续刷新，且**不做检测**。对焦/对位用
+    // 三者的轮换顺序在 StepGate::nextMode（纯函数，有用例）：Live → Step → Preview → Live，
+    // Preview 排最后是故意的——生产中手一滑就把相机抢走停了产，那个代价太大，让它多按一下才到得了。
+    // **按钮上写当前态**而不是"下一个态"：现场随时有人接手操作，他第一眼要回答的是"现在是什么情况"，
+    // 而不是"我按下去会怎样"；后者写进 tooltip
+    m_pBtnViewMode = new QPushButton(this);
+    connect(m_pBtnViewMode, &QPushButton::clicked, this, [this] {
+        // 20260914 ZJH 本类**不自己推进状态**：只喊一声"用户要下一态了"，真正切成哪一态、能不能切
+        // （预览要抢相机，可能失败）由 RunWindow 裁决，再回头调 setViewMode 把按钮摆成结果的样子。
+        // 自己先改外观再发信号的话，一旦切换失败按钮就与事实对不上了
+        emit viewModeCycleClicked();
+    });
+    pLayout->addWidget(m_pBtnViewMode, 0, Qt::AlignVCenter);
 
     m_pBtnNextFrame = new QPushButton(QStringLiteral("下一帧"), this);
     m_pBtnNextFrame->setVisible(false);   // 20260907 ZJH 简报硬指标：缺省隐藏，只有单帧态才有意义
     connect(m_pBtnNextFrame, &QPushButton::clicked, this, &TopBar::nextFrameClicked);
     pLayout->addWidget(m_pBtnNextFrame, 0, Qt::AlignVCenter);
-
-    // 20260907 ZJH buttonClicked 只在用户真的点了按钮（或代码调 click()/animateClick()）时发，程序化 setChecked()
-    // 不会触发它——这与 setViewMode() 内部用 QSignalBlocker 挡 toggled 是两条独立防线，从信号源头就不去订阅
-    // 程序化改状态也会触发的那个信号，双保险确保"这是用户亲手点的"这条语义站得住，同 TopBar::setViewMode 头文件
-    // 声明处「窗口驱动按钮、按钮驱动视图」同一条 S1-b Ruling 14 原则
-    connect(m_pViewModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
-        const bool bStep = (pButton == m_pBtnStep);
-        m_pBtnNextFrame->setVisible(bStep);
-        refreshViewModeStyle();
-        // 20260907 ZJH U1-c Task 3：这里原本还并发一条旧 freezeToggled(bStep) 供 RunWindow::onFreezeToggled 收，
-        // 该槽与该信号本任务一并删除——运行画面现在只认 viewModeToggled 这一条线
-        emit viewModeToggled(bStep);
-    });
 
     m_pBtnEditFlow = new QPushButton(QStringLiteral("编辑流程"), this);
     connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
@@ -120,6 +166,20 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 顺序按"粒度从大到小"（改整条流程 → 改一个节点）。
     // 缺省禁用：窗口刚起来还没有选中节点，此时按下去无从知道该设置哪一个。RunWindow 在切工位/换节点时用
     // setNodeSetupEnabled(!node.isEmpty()) 现算，本类自己不判断（不认识 RailBar，同本类其余按钮的既有分层）
+    // 20260914 ZJH 用户 09-14 要求：加「界面」入口，让现场自己定制画面。摆在编辑类按钮这一组里，
+    // 因而与「编辑流程」「模板设置」一样只在调机态出现（setEditEntriesVisible 一并管）——
+    // 改界面是调机行为，生产态误触会把操作员正看着的画面拆掉
+    m_pBtnUiEdit = new QPushButton(QStringLiteral("界面"), this);
+    m_pBtnUiEdit->setToolTip(QStringLiteral("界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局"));
+    connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);
+    pLayout->addWidget(m_pBtnUiEdit, 0, Qt::AlignVCenter);
+    // 20260915 ZJH M5-T2：「标定」——为当前工位开标定向导（比例 / 九点 / 标定板）。摆在「界面」与「模板设置」之间：
+    // 三者都是调机时"从看跳到改"的入口
+    m_pBtnCalib = new QPushButton(QStringLiteral("标定"), this);
+    m_pBtnCalib->setToolTip(QStringLiteral("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
+    connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);
+    pLayout->addWidget(m_pBtnCalib, 0, Qt::AlignVCenter);
+
     m_pBtnNodeSetup = new QPushButton(QStringLiteral("模板设置"), this);
     m_pBtnNodeSetup->setEnabled(false);
     connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
@@ -128,7 +188,17 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
     // 20260909 ZJH 用户 09-09「启动后自己运行了」→ 加系统设置入口；按钮只发信号，对话框由 main.cpp 打开（顶栏不认识设置存储）
-    m_pBtnSettings = new QPushButton(QStringLiteral("设置"), this);
+    // 20260914 ZJH M1-T1 截图复核：原文按钮上只写「设置」，而它开的是**系统设置**对话框（启动后是否自动
+    // 运行工位），与左边新加的应用态开关撞名。改叫「系统设置」——它本来就该叫这个，自己的 tooltip 第一句
+    // 写的就是「系统设置：」
+    // 20260915 ZJH M8-T1：当前用户 + 登录/注销。摆在系统设置左边：都是"与画面无关的全局态"
+    m_pUserChip = new QLabel(QStringLiteral("操作员"), this);
+    m_pUserChip->setToolTip(QStringLiteral("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
+    pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);
+    m_pBtnLogin = new QPushButton(QStringLiteral("登录"), this);
+    connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
+    pLayout->addWidget(m_pBtnLogin, 0, Qt::AlignVCenter);
+    m_pBtnSettings = new QPushButton(QStringLiteral("系统设置"), this);
     m_pBtnSettings->setToolTip(QStringLiteral("系统设置：启动后是否自动运行工位"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
     pLayout->addWidget(m_pBtnSettings, 0, Qt::AlignVCenter);
@@ -155,9 +225,27 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
 }
 
+void TopBar::setVersionText(const QString& strText) {
+    m_pBtnVersion->setText(strText);
+}
+
+void TopBar::setUser(const QString& strName, const QString& strRole, bool bLoggedIn) {
+    m_pUserChip->setText(bLoggedIn ? QStringLiteral("%1 · %2").arg(strRole, strName) : strRole);
+    m_pBtnLogin->setText(bLoggedIn ? QStringLiteral("注销") : QStringLiteral("登录"));
+}
+
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
     m_pSolutionChip->setText(strName);
     m_pSolutionChip->setToolTip(strTooltip);   // 20260907 ZJH U1-a Task 4：空串等价于清空 tooltip（QLabel 的既有行为），不需要额外判断
+    // 20260914 ZJH M1-T2：方案名变了（换型换过来的），下拉也要跟上。若表里恰好有同名的一项就选中它——
+    // 不用 setCurrentText（那会在找不到时把一个不在表里的字塞进去，看上去像是多了一份方案）
+    if (m_pRecipeCombo) {
+        const int nIdx = m_pRecipeCombo->findText(strName);
+        if (nIdx >= 0) {
+            const QSignalBlocker block(m_pRecipeCombo);   // 程序化同步不当成用户换型
+            m_pRecipeCombo->setCurrentIndex(nIdx);
+        }
+    }
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
@@ -186,19 +274,41 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
     m_pRunChip->setVisible(bAvailable);
 }
 
-void TopBar::setViewMode(bool bStep) {
-    // 20260907 ZJH 两个按钮都要挡：QButtonGroup 的互斥是靠"选中一个、联动取消另一个"实现的，只挡住本次显式
-    // setChecked 的那一个，另一个被联动取消选中时仍会正常发 toggled——QSignalBlocker 必须两个按钮都包住，
-    // 才能保证这是一次纯粹的"窗口把外观掰过去"、不经过 viewModeToggled 转发一圈（同 U1-a 期间单个「冻结」
-    // 按钮版 setFrozen() 的同一条理由，只是现在有两个按钮要一起挡）
-    const QSignalBlocker blockerLive(m_pBtnLive);
-    const QSignalBlocker blockerStep(m_pBtnStep);
-    m_pBtnStep->setChecked(bStep);
-    m_pBtnLive->setChecked(!bStep);
-    // 20260907 ZJH 「下一帧」按钮：单帧态才有意义显示，实时态整个藏起来——不是禁用，同 setRunControlAvailable
-    // 隐藏启动按钮那处注释同一条道理，实时态点"下一帧"这个动作压根不该存在，不是暂时不能点
-    m_pBtnNextFrame->setVisible(bStep);
+void TopBar::setViewMode(StepGate::Mode mode) {
+    // 20260914 ZJH 用户 09-14 反馈重做：一个按钮轮换三态。按钮上写的是**当前是什么态**——现场随时有人
+    // 接手操作，他第一眼要回答的是"现在是什么情况"，而不是"我按下去会怎样"；后者写进 tooltip。
+    // 本方法**只摆外观**，不发信号：状态由 RunWindow 裁决之后回头调它（预览要抢相机、可能切不成，
+    // 所以"按了"与"切成了"必须分开）
+    m_pBtnViewMode->setText(viewModeLabel(mode));
+    m_pBtnViewMode->setToolTip(viewModeHint(mode));
+    // 20260907 ZJH 「下一帧」按钮：单帧态才有意义显示，其余态整个藏起来——不是禁用，同
+    // setRunControlAvailable 隐藏启动按钮那处注释同一条道理，实时/预览态"下一帧"这个动作压根不该存在
+    m_pBtnNextFrame->setVisible(mode == StepGate::Mode::Step);
+    m_viewMode = mode;
     refreshViewModeStyle();
+}
+
+QString TopBar::viewModeLabel(StepGate::Mode mode) {
+    switch (mode) {
+    case StepGate::Mode::Live:    return QStringLiteral("实时");
+    case StepGate::Mode::Step:    return QStringLiteral("单帧");
+    case StepGate::Mode::Preview: return QStringLiteral("预览");
+    }
+    return QStringLiteral("实时");   // 20260914 ZJH 堵 /W4 C4715，不用 default（新增枚举值仍要报警告）
+}
+
+QString TopBar::viewModeHint(StepGate::Mode mode) {
+    // 20260914 ZJH 每句话都写清**当前态是什么**加**按下去变成什么**。预览那一句必须把代价说出来：
+    // 相机被从检测链上抢走、产线不出结果——那是会停产的动作，不能只写"自由出图"就完了
+    switch (mode) {
+    case StepGate::Mode::Live:
+        return QStringLiteral("实时：每检测一次就刷新画面\n点一下 → 单帧（停在当前这一帧）");
+    case StepGate::Mode::Step:
+        return QStringLiteral("单帧：停在当前这一帧，按「下一帧」前进一条\n点一下 → 预览（相机自由出图，期间不检测）");
+    case StepGate::Mode::Preview:
+        return QStringLiteral("预览：相机脱离触发自由出图，期间不做检测、产线不出结果\n点一下 → 回到实时");
+    }
+    return QString();
 }
 
 void TopBar::setNextFrameEnabled(bool bEnabled) {
@@ -265,21 +375,76 @@ void TopBar::refreshThemeGlyph() {
     m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
 }
 
+void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
+    // 20260914 ZJH 整表重灌。QSignalBlocker 挡住的是 currentIndexChanged——本类订阅的是 activated
+    // （程序化改动本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 currentIndexChanged，
+    // 这条防线还在，不会静默变成"刷新一次方案列表就换一次型"。那可是会停产线的
+    const QSignalBlocker block(m_pRecipeCombo);
+    m_pRecipeCombo->clear();
+    m_pRecipeCombo->addItems(lstLabels);
+    if (nCurrentIndex >= 0 && nCurrentIndex < lstLabels.size()) m_pRecipeCombo->setCurrentIndex(nCurrentIndex);
+    // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
+    // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来
+    m_pRecipeCombo->setVisible(!lstLabels.isEmpty());
+    // 20260914 ZJH 截图复核改的：下拉显示的就是方案名，旁边那个只读 chip 再写一遍同一个名字是纯噪音。
+    // 有下拉时把 chip 收起来，没有下拉（方案库为空，比如 recipes 目录还没建）时它仍要说得出当前跑的是什么。
+    // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
+    m_pSolutionChip->setVisible(lstLabels.isEmpty());
+    if (!lstLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
+        m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去\n%1").arg(m_pSolutionChip->toolTip()));
+    }
+}
+
+void TopBar::setRecipeSwitchEnabled(bool bEnabled) {
+    // 20260914 ZJH 换型进行中禁掉它：连点两下会让第二次换型撞进第一次的停机/装配中间
+    m_pRecipeCombo->setEnabled(bEnabled);
+}
+
+void TopBar::setAppMode(bool bSetup) {
+    // 20260914 ZJH 程序化同步两段的按下态。QSignalBlocker 挡住 toggled——虽然上面订阅的是 buttonClicked
+    // （程序化 setChecked 本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 toggled，这条防线还在，
+    // 不会静默变成"界面同步自己时也发一条用户点击"。同 setViewMode 的既有双保险
+    const QSignalBlocker blockRun(m_pBtnRunMode);
+    const QSignalBlocker blockSetup(m_pBtnSetupMode);
+    m_pBtnRunMode->setChecked(!bSetup);
+    m_pBtnSetupMode->setChecked(bSetup);
+    refreshAppModeStyle();
+}
+
+void TopBar::setEditEntriesVisible(bool bVisible) {
+    // 20260914 ZJH M1-T1：Run 态"一个改参入口都没有"那条硬约束的**第一道**闸（设计 §3.3）。
+    // 用 setVisible 而不是 setEnabled：禁用的按钮还看得见、还能被程序化 click()，而这条闸要挡的正是
+    // "产线上误触"。第二道闸在各入口函数自己那里（再判一次 AppMode），两道都要——按钮不是唯一的入口，
+    // 还有快捷键、右键菜单，以及将来某人新加的第三条路
+    m_pBtnEditFlow->setVisible(bVisible);
+    m_pBtnNodeSetup->setVisible(bVisible);
+    m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
+    m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
+}
+
+void TopBar::refreshAppModeStyle() {
+    // 20260914 ZJH 与 refreshViewModeStyle 同一套手法（[primary="true"] 是 U1-b Task 4 就有的 QSS 规则）：
+    // QPushButton:checked 会把底色变成 colorPrimary，但文字色不跟着变，浅色主题下 colorText 压在
+    // colorPrimary 这种饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent
+    for (QPushButton* pBtn : {m_pBtnRunMode, m_pBtnSetupMode}) {
+        pBtn->setProperty("primary", pBtn->isChecked());   // 未选中段显式 false，防上一次的属性残留
+        pBtn->style()->unpolish(pBtn);
+        pBtn->style()->polish(pBtn);
+        pBtn->update();
+    }
+}
+
 void TopBar::refreshViewModeStyle() {
     // 20260907 ZJH 评审修复轮 1 M6 订正出处：[primary="true"] 是 U1-b Task 4 已有的 QSS 规则（Theme.cpp
-    // buildStyleSheet，EditorToolBar「应用到运行」高亮态引入），本任务只是复用，不是新增。两段谁选中就给
-    // 谁这个属性（同 EditorToolBar::setApplyPending 的既有 unpolish/polish 手法）：QPushButton:checked 已经会把底色变成
-    // colorPrimary，但文字色不会跟着变，浅色主题下 colorText（给中性面板底设计的）压在 colorPrimary 这种
-    // 饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent。未选中段显式 primary=false，防止
-    // 上一次选中时设的属性残留（QSS 属性选择器不会因为按钮变回未选中就自动清掉本类自己 setProperty 的值）
-    m_pBtnLive->setProperty("primary", m_pBtnLive->isChecked());
-    m_pBtnLive->style()->unpolish(m_pBtnLive);
-    m_pBtnLive->style()->polish(m_pBtnLive);
-    m_pBtnLive->update();
-    m_pBtnStep->setProperty("primary", m_pBtnStep->isChecked());
-    m_pBtnStep->style()->unpolish(m_pBtnStep);
-    m_pBtnStep->style()->polish(m_pBtnStep);
-    m_pBtnStep->update();
+    // buildStyleSheet，EditorToolBar「应用到运行」高亮态引入），本任务只是复用，不是新增。
+    // 20260914 ZJH 三态轮换之后这里的判据变了：不再是"哪一段选中给哪一段"，而是**非常态才高亮**。
+    // 实时是生产常态，天天如此，高亮它等于整条产线永远亮着一个色块，久了就没人看得见了；
+    // 单帧与预览都是"现在不是正常在跑"的状态，尤其预览还停着产——让它们跳出来才有意义
+    const bool bAbnormal = (m_viewMode != StepGate::Mode::Live);
+    m_pBtnViewMode->setProperty("primary", bAbnormal);   // 显式写 false，防上一次的属性残留
+    m_pBtnViewMode->style()->unpolish(m_pBtnViewMode);
+    m_pBtnViewMode->style()->polish(m_pBtnViewMode);
+    m_pBtnViewMode->update();
 }
 
 }

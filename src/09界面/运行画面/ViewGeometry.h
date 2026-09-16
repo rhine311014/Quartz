@@ -51,6 +51,20 @@ const char* overlayColorName(abi::OverlayColor color);
 // 两者同取 Theme 令牌，不会分叉
 QColor overlayQColor(abi::OverlayColor color);
 
+// 20260914 ZJH M0-T5（叠加防护）：这个图元的坐标能不能安全地交给绘图 API。
+// 只在**这一种图元真正会读到的字段**上判有限性（Polyline/Rect 看 pts，Circle 看 dRow/dCol/dRadius，
+// Text 看锚点——pts 非空取 pts[0]，否则取 dRow/dCol），未参与的字段是垃圾也放行：OverlayItem 是几种图元
+// 共用的一个结构，一律要求全字段有限会把画得出来的好图元一起挡掉。半径另加「非负」一条（负半径与 NaN 同源，
+// 都是拟合失败算出来的垃圾数；零半径保留，那是有意义的退化圆）。
+//
+// 为什么必须有这道闸：算子把「量不出来」写成 NaN 是本项目既定约定（abi::CheckItem 的缺值就是 NaN）。
+// HALCON 的 DispCircle/DispPolygon 收到 NaN 会**抛异常**，异常从 drawOverlays 抛到 redraw() 的 try 里，
+// 紧跟其后的 FlushBuffer() 被整段跳过——屏幕冻在上一张好图上，操作员以为还在实时刷新。同一个机理
+// DisplayPack.cpp 里分析过一次（那次是未初始化的 HImage）。另外 static_cast<Hlong>(NaN) 是未定义行为。
+//
+// 本函数**不**判「图元有没有意义」（点数够不够成折线/矩形）：那是各视图自己的早退，判两遍只会让口径分叉
+bool overlayDrawable(const abi::OverlayItem& item);
+
 // 20260904 ZJH ROI 形状写在 ParamSpec::lstEnumText[0]（设计 §2.4）；没写按 rect1 兜底
 QString roiShapeOf(const abi::ParamSpec& spec);
 
@@ -58,10 +72,17 @@ QString roiShapeOf(const abi::ParamSpec& spec);
 //   rect1  → row1, col1, row2, col2
 //   rect2  → row, col, phi, len1, len2
 //   circle → row, col, radius
+//   ellipse → row, col, phi, ra, rb          （20260914 ZJH M1-T6；长半轴 ra 沿 phi）
+//   annulus → row, col, rIn, rOut            （20260914 ZJH M1-T6；rIn ≥ rOut 时 drawingParamsToRoi 返回空表 = 取消）
 // 缺键返回 false 并把缺的键名写进 pErr（方案手写坏了要看得见，不能静默补 0）
 bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector<double>* pOut, QString* pErr);
 // 20260904 ZJH 反向：参数个数不对返回空表，调用方保留原值
 QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& params);
+
+// 20260914 ZJH M1-T6：ROI 的一行人读摘要（"row,col,radius = 100,100,40"）。原是 PropertyPanel.cpp 里的文件级函数，
+// 「区域」页也要同一份文案，搬到这里成为唯一出处并补上 ellipse / annulus / polygon（多边形只报顶点数）。
+// 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着。未知形状返回空串
+QString roiSummaryText(const QString& strShape, const QVariantMap& roi);
 
 // 20260907 ZJH SM P2 Task 6：多边形 ROI（"polygon" 形状，roi = {"rows":[...],"cols":[...]}）与 HALCON
 // xld drawing object 顶点数组（HTuple）互换，供 HalconView::beginRoiEdit/endRoiEdit 与 Task 7/8 的编辑

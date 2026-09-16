@@ -20,29 +20,27 @@ namespace {
 
 // 20260909 ZJH 造一条节点摘要：名字 + 状态 + 自判 bOk。nUs 不参与本文件任何一条判据（提示里的耗时取的是
 // LocalRunResult::nTotalUs，不是逐节点耗时），故不设
-vision::NodeBrief brief(const QString& strNode, abi::ToolStatus status, bool bOk) {
+// 20260914 ZJH M0-T2（缺口存档 U-07）：多一个 strError 参数。原来「原因」不在摘要里、要另造一份
+// vision::NodeReport 按名字联表去取；U-07 给 NodeBrief 补上 strError（buildDisplayPack 逐节点原样抄一次）
+// 之后，原因与节点摘要同处一地，用例也就不必再维护两张要按名字对齐的表
+vision::NodeBrief brief(const QString& strNode, abi::ToolStatus status, bool bOk, const QString& strError = QString()) {
     vision::NodeBrief b;                 // 值类型，逐字段填
-    b.strNode = strNode;                 // 节点名：提示里「第一个异常节点」报的就是它
-    b.status  = status;                  // 引擎状态：Ok / Failed / ConfigError…
-    b.bOk     = bOk;                     // 自判：status 为 Ok 时仍可能判 NG（判定节点）
+    b.strNode  = strNode;                // 节点名：提示里「第一个异常节点」报的就是它
+    b.status   = status;                 // 引擎状态：Ok / Failed / ConfigError…
+    b.bOk      = bOk;                    // 自判：status 为 Ok 时仍可能判 NG（判定节点）
+    b.strError = strError;               // 算子自己写的人话原因；留空则 firstAbnormalText 退回状态名
     return b;                            // 返回填好的摘要
 }
 
-// 20260909 ZJH 造一条引擎节点报告：名字 + 错误文本。firstAbnormalText 按名字在这张表里找 strErr
-vision::NodeReport report(const QString& strName, const QString& strErr) {
-    vision::NodeReport r;                // 值类型，逐字段填
-    r.strName = strName;                 // 与 NodeBrief::strNode 对齐的那个键
-    r.strErr  = strErr;                  // 算子自己写的人话原因；留空则 firstAbnormalText 退回状态名
-    return r;                            // 返回填好的报告
-}
-
-// 20260909 ZJH 造一次「本地运行成功」的结果：只填提示函数真正会读的三样东西——耗时、引擎报告、显示包的 bOk。
+// 20260909 ZJH 造一次「本地运行成功」的结果：只填提示函数真正会读的两样东西——耗时与显示包的 bOk。
 // 参数 bDisplayOk 决定整条试跑那一路写 OK 还是 NG（localRunHint 读的是 view.pDisplay->bOk）
-LocalRunResult result(qint64 nTotalUs, bool bDisplayOk, const QVector<vision::NodeReport>& vecReports) {
+// 20260914 ZJH M0-T2（U-07）：`report.nodes` 不再填。提示函数已经不读 RunReport 了，而**故意留它空着**
+// 正是本文件最要紧的一条回归——产线路径上界面手里根本没有 RunReport，只有 DisplayPack；报告空着还能报出
+// 原因，就证明这句话不再依赖那份只有本地试跑才有的数据
+LocalRunResult result(qint64 nTotalUs, bool bDisplayOk) {
     LocalRunResult res;                                    // 值类型，逐字段填
     res.bOk       = true;                                  // 执行本身成功（失败那一路走的是 strError，不到提示函数这里）
     res.nTotalUs  = nTotalUs;                              // 提示里那个「X ms」的唯一来源
-    res.report.nodes = vecReports;                         // 供 firstAbnormalText 按名字取 strErr
     auto pPack     = std::make_shared<vision::DisplayPack>();   // 显示包：整条试跑那一路只读它的 bOk
     pPack->bOk     = bDisplayOk;                           // 工位判定口径（三道闸门的结论）
     res.view.pDisplay = pPack;                             // 转成 shared_ptr<const DisplayPack> 存进记录视图
@@ -69,7 +67,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("形状匹配"), abi::ToolStatus::Ok, true),
             brief(QStringLiteral("判定"), abi::ToolStatus::Ok, true),
         };
-        const LocalRunResult res = result(10500, true, {});   // 10500 us → 「10.5 ms」
+        const LocalRunResult res = result(10500, true);   // 10500 us → 「10.5 ms」
         CHECK(localRunHint(res, QString(), vecNodes, false)
               == QStringLiteral("试跑完成：OK，3 个节点，10.5 ms"));
     }
@@ -80,7 +78,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("找圆"), abi::ToolStatus::Ok, false),      // 跑通但判 NG，算子没写 strErr
             brief(QStringLiteral("判定"), abi::ToolStatus::Ok, false),
         };
-        const LocalRunResult res = result(8000, false, {});   // pDisplay->bOk 为假 = 工位判定口径不合格
+        const LocalRunResult res = result(8000, false);   // pDisplay->bOk 为假 = 工位判定口径不合格
         // 算子没留错误文本且 status 为 Ok → 退回「判定不通过」这句人话（不是英文状态名 "Ok"）
         CHECK(localRunHint(res, QString(), vecNodes, false)
               == QStringLiteral("试跑完成：NG，3 个节点，8.0 ms（找圆：判定不通过）"));
@@ -89,9 +87,9 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
     SUBCASE("整条试跑：算子写了 strErr 时优先用它，不用状态名") {
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
-            brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false),
+            brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false, QStringLiteral("未训练：请填 refImage")),
         };
-        const LocalRunResult res = result(1234, false, {report(QStringLiteral("形状匹配"), QStringLiteral("未训练：请填 refImage"))});
+        const LocalRunResult res = result(1234, false);
         CHECK(localRunHint(res, QString(), vecNodes, false)
               == QStringLiteral("试跑完成：NG，2 个节点，1.2 ms（形状匹配：未训练：请填 refImage）"));
     }
@@ -100,7 +98,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, false),
         };
-        const LocalRunResult res = result(500, false, {});
+        const LocalRunResult res = result(500, false);
         CHECK(localRunHint(res, QString(), vecNodes, false)
               == QStringLiteral("试跑完成：NG，1 个节点，0.5 ms（卡尺：Failed）"));
     }
@@ -113,7 +111,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
             brief(QStringLiteral("形状匹配"), abi::ToolStatus::Ok, true),
         };
-        const LocalRunResult res = result(3300, true, {});
+        const LocalRunResult res = result(3300, true);
         const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes, false);
         CHECK(strHint == QStringLiteral("已跑到「形状匹配」：2 个节点，全部正常，3.3 ms"));
         CHECK_FALSE(strHint.contains(QStringLiteral("OK")));   // 不许出现工位判定口径的字样
@@ -123,9 +121,9 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
     SUBCASE("运行到此：有异常节点时报个数，并在括号里补第一个") {
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
-            brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false),
+            brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false, QStringLiteral("模型未训练")),
         };
-        const LocalRunResult res = result(2000, false, {report(QStringLiteral("形状匹配"), QStringLiteral("模型未训练"))});
+        const LocalRunResult res = result(2000, false);
         const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes, false);
         CHECK(strHint == QStringLiteral("已跑到「形状匹配」：2 个节点，有 1 个节点异常，2.0 ms（形状匹配：模型未训练）"));
         CHECK_FALSE(strHint.contains(QStringLiteral("NG")));   // 截断路径连 NG 也不写，只报事实
@@ -135,15 +133,11 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         // 三个异常节点，提示里只出现最靠前那个的名字与原因，另外两个的原因一个字都不出现
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
-            brief(QStringLiteral("形状匹配"), abi::ToolStatus::Failed, false),
-            brief(QStringLiteral("找圆"), abi::ToolStatus::Failed, false),
-            brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, false),
+            brief(QStringLiteral("形状匹配"), abi::ToolStatus::Failed, false, QStringLiteral("第一条原因")),
+            brief(QStringLiteral("找圆"), abi::ToolStatus::Failed, false, QStringLiteral("第二条原因")),
+            brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, false, QStringLiteral("第三条原因")),
         };
-        const LocalRunResult res = result(9000, false, {
-            report(QStringLiteral("形状匹配"), QStringLiteral("第一条原因")),
-            report(QStringLiteral("找圆"), QStringLiteral("第二条原因")),
-            report(QStringLiteral("卡尺"), QStringLiteral("第三条原因")),
-        });
+        const LocalRunResult res = result(9000, false);
         const QString strHint = localRunHint(res, QString(), vecNodes, false);
         CHECK(strHint == QStringLiteral("试跑完成：NG，4 个节点，9.0 ms（形状匹配：第一条原因）"));
         CHECK_FALSE(strHint.contains(QStringLiteral("第二条原因")));
@@ -157,9 +151,25 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
         };
-        const LocalRunResult res = result(1000, true, {});
-        CHECK(firstAbnormalText(res.report, vecNodes).isEmpty());
+        const LocalRunResult res = result(1000, true);
+        CHECK(firstAbnormalText(vecNodes).isEmpty());
         CHECK(localRunHint(res, QString(), vecNodes, false) == QStringLiteral("试跑完成：OK，1 个节点，1.0 ms"));
+    }
+
+    SUBCASE("原因只来自 NodeBrief::strError，手里没有 RunReport 也照样报得出（M0-T2 / U-07）") {
+        // 20260914 ZJH 这条守的是 U-07 那次重构的成果，不是文案。原实现要拿 RunReport 按节点名去捞 strErr，
+        // 那份数据**只有本地试跑才有**：产线路径上界面收到的是 RecordView，里面只有 DisplayPack，没有报告。
+        // 于是同一句"为什么失败"当时只能在试跑窗口说出口，运行画面永远说不出。改成读 brief.strError 之后，
+        // 两条路径共用一份数据。这里把 res.report 整个留空（result() 已不再填它），断言原因照样出现——
+        // 若哪天有人把联表查询加回去，这条会立刻红：空报告里找不到节点，原因会退化成英文状态名 "Failed"
+        const QVector<vision::NodeBrief> vecNodes = {
+            brief(QStringLiteral("找圆"), abi::ToolStatus::Failed, false, QStringLiteral("圆心落在图像外")),
+        };
+        const LocalRunResult res = result(1500, false);
+        CHECK(res.report.nodes.isEmpty());   // 前提：这次断言确实是在"没有报告"的条件下做的
+        CHECK(firstAbnormalText(vecNodes) == QStringLiteral("找圆：圆心落在图像外"));
+        CHECK(localRunHint(res, QString(), vecNodes, false)
+              == QStringLiteral("试跑完成：NG，1 个节点，1.5 ms（找圆：圆心落在图像外）"));
     }
 
     SUBCASE("bOfferUnfreeze：真才带「点「冻结」取消可回到实时」尾句，两种措辞都受它管") {
@@ -168,7 +178,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         const QVector<vision::NodeBrief> vecNodes = {
             brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
         };
-        const LocalRunResult res = result(4000, true, {});
+        const LocalRunResult res = result(4000, true);
         CHECK(localRunHint(res, QString(), vecNodes, true)
               == QStringLiteral("试跑完成：OK，1 个节点，4.0 ms") + strTail);
         CHECK(localRunHint(res, QStringLiteral("图像源"), vecNodes, true)

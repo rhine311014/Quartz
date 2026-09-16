@@ -23,13 +23,15 @@ add_library(quartz_foundation STATIC
     ProcMemory.h
     ProcMemory.cpp
     Logger.h
+    Audit.h          # 20260915 ZJH M8-T1：审计上下文（当前用户）。.cpp 同 Logger 编进 quartz_abi.dll——它是进程唯一状态
     Watchdog.h
     WorkerHost.h
     CrashGuard.h
 )
 # 20260913 ZJH A4-T2：simd/ 的头文件（CpuFeatures.h、Kernels.h）跟着底座走，源码编进 quartz_abi.dll
 # （理由同 Logger 等进程唯一件，见 ../01视觉内核/abi/CMakeLists.txt 的注释）。这里只加搜索路径
-target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/simd)
+# 20260915 ZJH M8-T4：BuildInfo.h 由根 CMakeLists configure 生成到 build/generated，随底座的头文件目录一起传递
+target_include_directories(quartz_foundation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/simd ${CMAKE_BINARY_DIR}/generated)
 # 20260913 ZJH HC1-T2：psapi 给 ProcMemory.cpp 用（GetProcessMemoryInfo）。静态库的系统依赖必须传递给
 # 所有消费者（quartz.exe、quartz_tests、算子插件 DLL），所以是 PUBLIC 不是 PRIVATE；
 # 系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib（同 ../10应用/CMakeLists.txt 既有写法）

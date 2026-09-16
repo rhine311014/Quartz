@@ -1,6 +1,7 @@
 #pragma once
 #include "PropertyModel.h"
 #include <QMap>
+#include <QSet>   // 20260914 ZJH M1-T5：m_setHiddenTiers
 #include <QString>
 #include <QVariantMap>
 #include <QWidget>
@@ -28,6 +29,9 @@ public:
     // 20260907 ZJH 只读开关：true 时 rebuild() 只显示文字不建编辑器，且 commitFromEditor 直接短路——
     // 双保险：既不给用户递交互控件，也不给任何意外调用（比如外部误调 applyRoi）留下真能改方案的口子
     void setReadOnly(bool bReadOnly);
+    // 20260914 ZJH M1-T5：不显示某些档的参数。节点设置窗口用它把 Judge 档（上下限）藏起来——
+    // 上下限从此只在「判定」页改。两处都能改同一个数，用户改了一处看另一处没变，就会以为软件坏了
+    void setHiddenTiers(const QSet<abi::ParamTier>& setTiers);
     bool readOnly() const { return m_bReadOnly; }
     // 20260907 ZJH ROI 编辑确定后由外层调回来：把新 ROI 提交进方案（与手改数值同一条通路）；
     // 只读模式下会被 commitFromEditor 的只读短路吞掉（不生效、不发信号），调用方理论上不该在只读面板上调这个
@@ -50,14 +54,24 @@ private:
     QWidget* makeReadOnlyLabel(const PropertyRow& row);
     void commitFromEditor(const QString& strKey, const QVariant& value);
     void showCorrections(const QStringList& lstFixes, const QString& strErr);
+    // 20260914 ZJH M0（缺口存档 U-09）：把提示条重新上一遍色。提示条的红/橙是**手算**的行内样式表
+    // （`color: #rrggbb`），令牌里的颜色值本身会随深浅主题变，而已经写进样式表的那串十六进制不会——
+    // Theme 重新生成全局 QSS 这一步救不了行内样式。故本类必须订阅 Theme::changed 主动调这一句，
+    // 否则切主题那一刻提示条会停在上一套配色上，直到下一次提交才被顺带刷新
+    void applyHintColor();
 
     vision::Solution&            m_solution;
     const vision::ToolRegistry&  m_registry;
     PropertyModel                m_model;
-    bool                         m_bReadOnly = false;   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
+    bool                         m_bReadOnly = false;
+    QSet<abi::ParamTier>         m_setHiddenTiers;   // 20260914 ZJH M1-T5：rebuild 时跳过这些档   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
     QTreeWidget*                 m_pTree = nullptr;
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
     QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
+    // 20260914 ZJH M0（U-09）：提示条当前是哪一档，切主题时据此重新取色。只存"哪一档"不存颜色值——
+    // 颜色是令牌的函数，存下来就会与令牌脱钩，正是这一条缺口原本的成因
+    enum class HintKind { None, Rejected, Fixed };
+    HintKind                     m_hintKind = HintKind::None;
     QMap<QString, QWidget*>      m_mapEditors;          // 键 → 编辑器，refresh 时按值回写；只读模式下始终为空（没有编辑器可回写）
 };
 

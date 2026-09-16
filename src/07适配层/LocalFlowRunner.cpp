@@ -230,6 +230,8 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     else if (req.pFrame) pFrameOut = req.pFrame;    // 没回填到（没有 ImageSource 节点，或它这轮没写出 image）但有外部帧：退回原始帧
     else pFrameOut = pFrameLocal;                   // 两者都没有：给个空白 Frame 占位，不让 view.pFrame 是空指针
 
+    for (const QString& strScalarKey : table.scalarKeys()) res.scalars.insert(strScalarKey, table.scalar(strScalarKey));   // 20260915 ZJH U-06
+
     res.view.strStation = req.strStation;
     res.view.nRunSeq    = rc.nRunSeq;
     res.view.bHasFrame  = true;

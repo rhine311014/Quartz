@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <memory>
 
+class QContextMenuEvent;   // 20260915 ZJH M8-T3 第二刀：右键菜单
 class QLabel;
 
 namespace quartz::ui {
@@ -32,11 +33,13 @@ public:
 signals:
     void clicked(const QString& strStation);
     void doubleClicked(const QString& strStation);
+    void popOutRequested(const QString& strStation);   // 20260915 ZJH M8-T3 第二刀（U-15）：右键菜单「弹出到独立窗口」
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;                 // 自绘整格底色 + 外框
     void mousePressEvent(QMouseEvent* pEvent) override;            // 顶部条/留边区域的点击（HalconView 区域走 eventFilter）
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    void contextMenuEvent(QContextMenuEvent* pEvent) override;   // 20260915 ZJH 顶部条/留边的右键（原生视图区域吃掉自己的右键，不经这里）
     bool eventFilter(QObject* pObj, QEvent* pEvent) override;      // 捕获 m_pView 的 MouseButtonPress/DblClick
 
 private:

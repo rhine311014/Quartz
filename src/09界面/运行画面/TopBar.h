@@ -1,10 +1,12 @@
 #pragma once
 #include <QString>
+#include "StepGate.h"   // 20260914 ZJH 三态轮换：setViewMode 的参数类型
 #include <QWidget>
 
 class QLabel;
 class QPushButton;
 class QButtonGroup;
+class QComboBox;   // 20260914 ZJH M1-T2：换型下拉，只在 .cpp 里 new
 class QTimer;
 
 namespace quartz::ui {
@@ -34,7 +36,29 @@ public:
     // QSignalBlocker 挡住两个按钮的 toggled，不回发 viewModeToggled；bStep 时一并显示「下一帧」，
     // 非 bStep 时隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
     // 这个动作压根不该存在，不是暂时不能点）
-    void setViewMode(bool bStep);
+    // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段，改成**一个按钮轮换三态**。
+    // 本方法只摆外观、不发信号——"按了"与"切成了"必须分开（预览要抢相机，可能切不成）
+    void setViewMode(StepGate::Mode mode);
+    static QString viewModeLabel(StepGate::Mode mode);   // 按钮上的字：**当前是什么态**，不是"按下去变成什么"
+    static QString viewModeHint(StepGate::Mode mode);    // tooltip：当前态 + 按下去变成什么 + 代价
+
+    // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：程序化同步「运行 / 设置」两段的按下态。
+    // **不回发 appModeToggled**，同 setViewMode 的既有约定——回发会让"界面在同步自己"与"用户点了"
+    // 在槽里分不开，接线方只能加标志位去猜
+    void setAppMode(bool bSetup);
+
+    // 20260914 ZJH M1-T2（D4）：换型下拉的内容。**只收一串显示文字与一个下标**，不收 vision::RecipeInfo——
+    // 顶栏的职责是"把这些字摆出来、报告用户点了第几个"，把方案库的数据结构拖进来会让它跟着内核一起变动。
+    // 编号与路径的对应由 RunWindow 那一侧按同一个下标查表，两边共用的只有"顺序"这一个约定
+    void setRecipes(const QStringList& lstLabels, int nCurrentIndex);
+    void setRecipeSwitchEnabled(bool bEnabled);   // 换型进行中禁掉，防连点撞进上一次的停机/装配中间
+    // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
+    // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
+    // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
+    void setEditEntriesVisible(bool bVisible);
+    // 20260915 ZJH M8-T1：当前用户 chip（"工程师 · eng"）与登录/注销按钮的文字。缺省操作员时按钮写「登录」，否则「注销」
+    void setUser(const QString& strName, const QString& strRole, bool bLoggedIn);
+    void setVersionText(const QString& strText);   // 20260915 ZJH M8-T4：产品名旁的版本 chip「v0.1 · 哈希」，点它开关于框
     void setNextFrameEnabled(bool bEnabled);   // 「下一帧」按钮可用性；可见性由 setViewMode 单独控制，两者是两件事
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」按钮的可用性。**禁用而不是隐藏**——与
     // setRunControlAvailable/setViewMode 那两处"隐藏"的场景不同：那两处说的是"这个动作在这个场景压根不存在"，
@@ -47,7 +71,17 @@ public:
 
 signals:
     void runToggleClicked();
-    void viewModeToggled(bool bStep);   // 用户真的点了「实时」/「单帧」某一段时发；setViewMode() 程序化调用不发
+    // 20260914 ZJH 用户点了那个轮换按钮。**不带目标态**：切成哪一态由 RunWindow 按 StepGate::nextMode 算，
+    // 而且它还要裁决"切得成切不成"（预览要抢相机）。顶栏若自己算好目标态发出来，就等于替它做了一半决定
+    void viewModeCycleClicked();
+    void uiEditClicked();   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局
+    void calibClicked();    // 20260915 ZJH M5-T2：「标定」入口，为当前工位开标定向导；只在调机态出现
+    // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
+    void appModeToggled(bool bSetup);
+    // 20260914 ZJH 用户在换型下拉里**亲手选了**第 nIndex 项。程序化 setCurrentIndex 不发
+    // （本类订阅的是 QComboBox::activated，它只由用户选择触发）——换型会停产线，
+    // 绝不能被一次界面自我同步误触发
+    void recipeIndexSelected(int nIndex);
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -56,6 +90,8 @@ signals:
     void nodeSetupClicked();
     void themeToggleClicked();
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
+    void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
+    void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
 
 private:
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
@@ -66,9 +102,11 @@ private:
     // 变成 colorPrimary，但文字色不会跟着变，primary 属性额外把文字钉成 colorOnAccent，同 EditorToolBar::
     // setApplyPending 的既有 unpolish/polish 手法）；setViewMode() 与用户点击两条路径都要调，两个按钮都要过一遍
     void refreshViewModeStyle();
+    void refreshAppModeStyle();   // 20260914 ZJH 两段谁选中给谁 [primary="true"]，同 refreshViewModeStyle
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
-    QLabel*      m_pSolutionChip = nullptr;  // 方案名
+    QLabel*      m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
+    QComboBox*   m_pRecipeCombo  = nullptr;  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     QLabel*      m_pStationChip  = nullptr;  // 工位 · 触发模式
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
     QLabel*      m_pCameraChip   = nullptr;  // 相机链路
@@ -77,15 +115,23 @@ private:
     // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
     // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
     QTimer*      m_pTimerSpcHint = nullptr;
+    QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;
-    QPushButton* m_pBtnLive      = nullptr;   // 「实时」，与 m_pBtnStep 互斥
-    QPushButton* m_pBtnStep      = nullptr;   // 「单帧」
+    // 20260914 ZJH 三态轮换按钮（替掉原来的 m_pBtnLive/m_pBtnStep 两段 + m_pViewModeGroup）
+    QPushButton* m_pBtnViewMode  = nullptr;
+    StepGate::Mode m_viewMode = StepGate::Mode::Live;   // 按钮当前显示的是哪一态，refreshViewModeStyle 要用
     QPushButton* m_pBtnNextFrame = nullptr;   // 「下一帧」，缺省隐藏，仅单帧态显示
-    QButtonGroup* m_pViewModeGroup = nullptr;   // 「实时」「单帧」互斥分组
+    QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「生产」态，与 m_pBtnSetupMode 互斥
+    QPushButton* m_pBtnSetupMode = nullptr;     // 「调机」态
+    QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
+    QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
+    QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
+    QLabel*      m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户
+    QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
     bool    m_bCameraOk  = true;    // 20260907 ZJH 缺省 ok：还没收到过相机链路事件时不该显红，"未知"比"假装正常"更接近事实，但显红更容易被误读成"已确认故障"，两权取其轻选缺省不报警

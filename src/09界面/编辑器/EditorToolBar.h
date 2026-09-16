@@ -66,6 +66,9 @@ public:
 
 signals:
     void stationChanged(const QString& strStation);
+    // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」——按目的选工具的对话框入口。工具箱树照旧可拖，
+    // 这颗按钮是给不知道该拖哪个的人用的
+    void addToolClicked();
     void trialRunClicked();
     void applyClicked();
     void saveClicked();
@@ -87,6 +90,7 @@ private:
     // 20260907 ZJH 外部（EditorWindow）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
     bool         m_bStationUserEnabled = true;
+    QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
     QPushButton* m_pBtnTrial     = nullptr;
     QPushButton* m_pBtnApply     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;

@@ -19,7 +19,12 @@ namespace quartz::ui {
 // 20260909 ZJH 一个节点算不算"异常"（判据见 .cpp 里逐字保留的原注释）
 bool isNodeAbnormal(const vision::NodeBrief& brief);
 // 20260909 ZJH 第一个异常节点的「名字：原因」；没有异常节点返回空串
-QString firstAbnormalText(const vision::RunReport& report, const QVector<vision::NodeBrief>& vecNodes);
+// 20260914 ZJH M0-T2（缺口存档 U-07）：原签名还要一份 vision::RunReport，按节点名去里面捞 strErr——那是
+// `NodeBrief` 当时**没有**错误字段留下的绕路。U-07 给 `NodeBrief` 补上 strError（buildDisplayPack 逐节点
+// 原样抄一次）之后，那次按名字的联表查询与 brief.strError 恒等，纯属冗余；更要紧的是它把这个函数绑死在
+// 「手里有 RunReport」的场景上——那只有本地试跑成立，产线路径上界面拿到的只有 DisplayPack。去掉之后
+// 同一句话在两条路径上都能用，且「原因」全程只有一个出处，不会哪天分叉成两个说法
+QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes);
 // 20260909 ZJH 提示区那句话。strLocalNode 空 = 整条试跑（才写 OK/NG），非空 = 「运行到此」（只报事实）；
 // bOfferUnfreeze 决定要不要带上「点「冻结」取消可回到实时」那半句（冻结键被禁用、或宿主根本没有实时画面
 // 可回——节点设置窗口就是这种——时传假）

@@ -1,4 +1,5 @@
 #include "PropertyPanel.h"
+#include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -27,26 +28,8 @@ const PropertyRow* findRow(const QVector<PropertyRow>& vecRows, const QString& s
     return nullptr;
 }
 
-// 20260904 ZJH Roi 摘要文字：按形状把 map 里的字段拼成一行人读的文本，字段名与顺序取自 abi/ParamSpec.h 顶部
-// 的形状约定表（rect1: r1/c1/r2/c2；rect2: row/col/phi/len1/len2；circle: row/col/radius）。
-// 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着
-QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
-    auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
-    if (strShape == QStringLiteral("rect1")) {
-        return QStringLiteral("r1,c1,r2,c2 = %1,%2,%3,%4")
-            .arg(field(QStringLiteral("r1")), field(QStringLiteral("c1")), field(QStringLiteral("r2")), field(QStringLiteral("c2")));
-    }
-    if (strShape == QStringLiteral("rect2")) {
-        return QStringLiteral("row,col,phi,len1,len2 = %1,%2,%3,%4,%5")
-            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("phi")))
-            .arg(field(QStringLiteral("len1")), field(QStringLiteral("len2")));
-    }
-    if (strShape == QStringLiteral("circle")) {
-        return QStringLiteral("row,col,radius = %1,%2,%3")
-            .arg(field(QStringLiteral("row")), field(QStringLiteral("col")), field(QStringLiteral("radius")));
-    }
-    return QString();   // 20260904 ZJH 未知形状：strRoiShape 来自 Task 1 的 roiShapeOf，只产出这三种之一，理论不会走到这里
-}
+// 20260914 ZJH M1-T6：Roi 摘要文字（roiSummaryText）搬到 ViewGeometry 成为唯一出处——「区域」页也要同一份文案，
+// 并补上了 ellipse / annulus / polygon。本文件下面三处调用点不变，只是解析到 ViewGeometry.h 里的那个声明
 
 // 20260904 ZJH 把提交生效后的值写回编辑器控件；调用方须先确认 pEditor 是这一行当前挂着的编辑器。全程 QSignalBlocker：
 // 写显示值这个动作本身会触发编辑器的 valueChanged/toggled/currentIndexChanged 信号，不挡住的话这条回写会被当成
@@ -134,6 +117,14 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
     m_pHint->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pHint);
+
+    // 20260914 ZJH M0（缺口存档 U-09）：订阅主题变更，切深浅时把提示条重新上一遍色。
+    // 为什么非订阅不可——提示条的红/橙是 showCorrections 手写的**行内样式表**（`color: #rrggbb`，取自
+    // 令牌但写进去就固化成了一串十六进制）。Theme::apply 切换时重新生成的是全局 QSS，行内样式优先级更高、
+    // 盖在它上面纹丝不动；于是切到浅色主题后，深色主题那档偏亮的红仍然挂在浅底上，对比度掉到几乎看不清，
+    // 而这条提示恰恰是"参数被拒绝了"这种必须看清的话。这是本类与 CheckItemTable/StationTile 等同款的
+    // 处理（它们也都因为手算颜色而订阅了同一个信号），本类是这一批里唯一漏掉的
+    connect(&Theme::instance(), &Theme::changed, this, [this] { applyHintColor(); });
 }
 
 void PropertyPanel::showNode(const QString& strStation, const QString& strNode) {
@@ -185,6 +176,9 @@ void PropertyPanel::rebuild() {
 
     const QVector<PropertyRow> vecRows = m_model.rows();
     for (const TierInfo& tierInfo : kTierOrder) {
+        // 20260914 ZJH M1-T5：整档跳过——节点设置窗口把「判定」档藏起来（上下限只在判定页改）。
+        // 放在档这一层而不是行那一层：档节点是懒建的，档内一行都不进就不会出现一个空的「判定」分组标题
+        if (m_setHiddenTiers.contains(tierInfo.tier)) continue;
         QTreeWidgetItem* pTierItem = nullptr;          // 20260904 ZJH 懒建：这一层第一次遇到可见行才建，层下没有可见行就不建该层节点
         QMap<QString, QTreeWidgetItem*> mapGroups;     // 20260904 ZJH 本层内 分组名 → 分组节点，出了这层循环就不再用
         for (const PropertyRow& row : vecRows) {
@@ -417,22 +411,50 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
     if (bHasDependents) rebuild();
 }
 
+void PropertyPanel::setHiddenTiers(const QSet<abi::ParamTier>& setTiers) {
+    if (m_setHiddenTiers == setTiers) return;
+    m_setHiddenTiers = setTiers;
+    rebuild();
+}
+
 void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& strErr) {
     // 20260907 ZJH 红/橙字改从令牌取色（旧版抽屉写死 "red"/"darkorange"）：colorNg 语义就是"不合格/被拒绝"，
     // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省，且深浅主题都跟着换
-    const ThemeTokens& t = Theme::instance().tokens();
     if (!strErr.isEmpty()) {
         // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        m_hintKind = HintKind::Rejected;
         m_pHint->setText(QStringLiteral("拒绝：%1").arg(strErr));
     } else if (!lstFixes.isEmpty()) {
         // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorMissing.name()));
+        m_hintKind = HintKind::Fixed;
         m_pHint->setText(QStringLiteral("已修正：%1").arg(lstFixes.join(QStringLiteral("；"))));
     } else {
         // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
-        m_pHint->setStyleSheet(QString());
+        m_hintKind = HintKind::None;
         m_pHint->clear();
+    }
+    // 20260914 ZJH M0（U-09）：上色从这里抽走，改由 applyHintColor() 按 m_hintKind 统一决定——切主题时
+    // 那一条信号槽要重跑的正是"上色"这一半，而"写什么字"那一半不能重跑（原文本早已交出去、这里也拿不回来）
+    applyHintColor();
+}
+
+void PropertyPanel::applyHintColor() {
+    // 20260914 ZJH M0（缺口存档 U-09）：提示条按当前档位重新从令牌取色。每次都重新读 tokens()，
+    // 不缓存颜色值——颜色是令牌的函数，缓存下来就会与令牌脱钩（这条缺口原本就是这么来的）
+    const ThemeTokens& t = Theme::instance().tokens();
+    switch (m_hintKind) {
+    case HintKind::Rejected:
+        // colorNg 语义就是"不合格/被拒绝"
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        break;
+    case HintKind::Fixed:
+        // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorMissing.name()));
+        break;
+    case HintKind::None:
+        // 20260914 ZJH 清空那一档把样式表也清掉：留着一条 color 规则会让将来摆进去的普通文字继承上一次的红
+        m_pHint->setStyleSheet(QString());
+        break;
     }
 }
 

@@ -1,0 +1,112 @@
+#include "RecipeCatalog.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+
+namespace quartz::vision {
+
+bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
+    if (!pOut) return false;
+    QFile file(strPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        // 20260914 ZJH 带上系统给的原因（权限不足 / 被占用 / 路径不存在）：只说"读不开"用户无从下手
+        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(QFileInfo(strPath).fileName(), file.errorString());
+        return false;
+    }
+    QJsonParseError parseErr{};
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
+    if (parseErr.error != QJsonParseError::NoError) {
+        // 20260914 ZJH 把**偏移量**一起报出来：方案 JSON 常常是手改坏的，"第 N 个字符附近"能让人直接跳过去
+        if (pErr) *pErr = QStringLiteral("%1 不是合法 JSON：%2（位置 %3）")
+                              .arg(QFileInfo(strPath).fileName(), parseErr.errorString())
+                              .arg(parseErr.offset);
+        return false;
+    }
+    if (!doc.isObject()) {
+        if (pErr) *pErr = QStringLiteral("%1 的顶层不是对象").arg(QFileInfo(strPath).fileName());
+        return false;
+    }
+    const QJsonObject obj = doc.object();
+    pOut->strPath = strPath;
+    pOut->strName = obj.value(QStringLiteral("name")).toString();
+    if (pOut->strName.isEmpty()) {
+        // 20260914 ZJH 没写 name：退回文件名（不带扩展名）。空着不行——下拉菜单里会出现一条没有字的项，
+        // 用户根本选不了它，也不知道那是什么
+        pOut->strName = QFileInfo(strPath).completeBaseName();
+    }
+    // 20260914 ZJH recipeNo 是 D4 新增的键，老方案没有。toInt 缺省 0 = "没写"，由 assignRecipeNumbers 补。
+    // 只认 >0 的整数：0 与负数都不是合法型号，当成没写处理（而不是原样留着让 PLC 去问一个负数）
+    const int nNo = obj.value(QStringLiteral("recipeNo")).toInt(0);
+    pOut->nRecipeNo = nNo > 0 ? nNo : 0;
+    pOut->bExplicitNo = nNo > 0;
+    pOut->bNoConflict = false;
+    return true;
+}
+
+void assignRecipeNumbers(QVector<RecipeInfo>& vecRecipes) {
+    // 20260914 ZJH 第一遍：显式号先占位，**先来的留住**。为什么不是"后来的覆盖"——用户在方案里手写
+    // recipeNo 就是为了钉住"这份方案永远是 5 号"，PLC 那头的型号表照着它写。让后来的抢走，等于新增一份
+    // 方案就悄悄改了产线的对应关系，而且改的是**别人**那一份，出事时根本想不到是这里
+    QSet<int> setTaken;
+    for (RecipeInfo& info : vecRecipes) {
+        if (!info.bExplicitNo) continue;
+        if (setTaken.contains(info.nRecipeNo)) {
+            // 20260914 ZJH 撞号：本条降级成"没写号"，走下面的自动补。**标记出来让界面显示**——
+            // 静默挑一个就是在赌：PLC 送来这个号时有两份方案都自称是它，赌错了就是拿错配方测错件
+            info.bNoConflict = true;
+            info.bExplicitNo = false;
+            info.nRecipeNo = 0;
+            continue;
+        }
+        setTaken.insert(info.nRecipeNo);
+    }
+    // 20260914 ZJH 第二遍：其余按本表顺序，从 1 起依次填还没被占用的最小号
+    int nNext = 1;
+    for (RecipeInfo& info : vecRecipes) {
+        if (info.bExplicitNo) continue;
+        while (setTaken.contains(nNext)) ++nNext;   // 跳过已被显式号占住的
+        info.nRecipeNo = nNext;
+        setTaken.insert(nNext);
+        ++nNext;
+    }
+}
+
+QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors) {
+    QVector<RecipeInfo> vec;
+    QDir dir(strDir);
+    if (!dir.exists()) {
+        // 20260914 ZJH 目录不存在不是错误（第一次启动、或者用户把 recipes 整个搬走了）：返回空表。
+        // 但要说一声——空表与"目录没了"在界面上长得一样，而后者用户该知道
+        if (pErrors) *pErrors << QStringLiteral("方案目录不存在：%1").arg(strDir);
+        return vec;
+    }
+    // 20260914 ZJH 按**文件名**排序（QDir::Name），不是修改时间。编号要稳定：按时间排会让"今天改过
+    // 哪份方案"影响到 PLC 的型号对应关系——改一下参数，型号号就变了，这是绝不能有的
+    const QFileInfoList lstFiles = dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+    for (const QFileInfo& fi : lstFiles) {
+        RecipeInfo info;
+        QString strErr;
+        if (!readRecipeInfo(fi.absoluteFilePath(), &info, &strErr)) {
+            // 20260914 ZJH 一份坏方案不该让整个列表打不开：跳过它，把原因交给调用方。
+            // 也**不能**静默跳过——用户会以为文件丢了去翻备份，而其实只是少了一个逗号
+            if (pErrors) *pErrors << strErr;
+            continue;
+        }
+        vec.push_back(info);
+    }
+    assignRecipeNumbers(vec);
+    return vec;
+}
+
+int indexOfRecipeNo(const QVector<RecipeInfo>& vecRecipes, int nRecipeNo) {
+    for (int i = 0; i < vecRecipes.size(); ++i) {
+        if (vecRecipes[i].nRecipeNo == nRecipeNo) return i;
+    }
+    return -1;   // 20260914 ZJH 找不到返回 -1，不是 0——0 是合法下标，返回它会让调用方拿到第一份方案
+}
+
+}

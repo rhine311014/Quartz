@@ -1,0 +1,65 @@
+// 20260914 ZJH M1-T7c：向导视图上移/下移的边计划——直线段里换位改边、分叉/汇合处拒绝、首尾拒绝
+#include <doctest/doctest.h>
+#include "FlowReorder.h"
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+Flow chain() {   // X → A → B → Y
+    Flow f;
+    for (const char* n : {"X", "A", "B", "Y"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("T"); f.nodes.push_back(node); }
+    f.edges = {{"X", "A"}, {"A", "B"}, {"B", "Y"}};
+    return f;
+}
+bool has(const QVector<FlowEdge>& v, const char* a, const char* b) {
+    for (const FlowEdge& e : v) if (e.strFrom == QString::fromUtf8(a) && e.strTo == QString::fromUtf8(b)) return true;
+    return false;
+}
+}   // namespace
+
+TEST_CASE("FlowReorder: 直线段里 B 上移 = X→B→A→Y") {
+    ReorderPlan plan;
+    QString strErr;
+    REQUIRE(planSwapInChain(chain(), QStringLiteral("B"), true, &plan, &strErr));
+    CHECK(plan.strOther == "A");
+    CHECK(plan.vecRemove.size() == 3);
+    CHECK(has(plan.vecRemove, "X", "A")); CHECK(has(plan.vecRemove, "A", "B")); CHECK(has(plan.vecRemove, "B", "Y"));
+    REQUIRE(plan.vecAdd.size() == 3);
+    CHECK(has(plan.vecAdd, "X", "B")); CHECK(has(plan.vecAdd, "B", "A")); CHECK(has(plan.vecAdd, "A", "Y"));
+    // A 下移与 B 上移是同一件事
+    ReorderPlan plan2;
+    REQUIRE(planSwapInChain(chain(), QStringLiteral("A"), false, &plan2, &strErr));
+    CHECK(plan2.strOther == "B");
+    CHECK(plan2.vecAdd.size() == 3);
+    CHECK(has(plan2.vecAdd, "B", "A"));
+}
+
+TEST_CASE("FlowReorder: 首尾与分叉/汇合处拒绝并说明") {
+    QString strErr;
+    CHECK_FALSE(planSwapInChain(chain(), QStringLiteral("X"), true, nullptr, &strErr));
+    CHECK(strErr.contains("第一个"));
+    CHECK_FALSE(planSwapInChain(chain(), QStringLiteral("Y"), false, nullptr, &strErr));
+    CHECK(strErr.contains("最后一个"));
+    CHECK_FALSE(planSwapInChain(chain(), QStringLiteral("没有"), true, nullptr, &strErr));
+    // 汇合：Z 也进 B → B 上移没有唯一含义
+    Flow f = chain();
+    FlowNode z; z.strName = QStringLiteral("Z"); z.strType = QStringLiteral("T"); f.nodes.push_back(z);
+    f.edges.push_back({"Z", "B"});
+    CHECK_FALSE(planSwapInChain(f, QStringLiteral("B"), true, nullptr, &strErr));
+    CHECK(strErr.contains("汇合"));
+    // 分叉：A 也出到 Z → B 上移要越过一个分叉的 A，拒绝
+    Flow g = chain();
+    g.nodes.push_back(z);
+    g.edges.push_back({"A", "Z"});
+    CHECK_FALSE(planSwapInChain(g, QStringLiteral("B"), true, nullptr, &strErr));
+    CHECK(strErr.contains("分叉"));
+    // 头尾两个节点的链：A 上移越过 X（X 只有一个后继）成立，结果 A→X
+    Flow h;
+    for (const char* n : {"X", "A"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("T"); h.nodes.push_back(node); }
+    h.edges = {{"X", "A"}};
+    ReorderPlan plan;
+    REQUIRE(planSwapInChain(h, QStringLiteral("A"), true, &plan, &strErr));
+    CHECK(plan.vecRemove.size() == 1);
+    REQUIRE(plan.vecAdd.size() == 1);
+    CHECK(has(plan.vecAdd, "A", "X"));
+}

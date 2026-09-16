@@ -1,6 +1,253 @@
 # 开发记录
 
+## [2026-09-16]
+
+### 01:20 - M8-T5 界面部分（O-15 / U-05 / U-10）：诊断包一键导出 + 日志查看器 + 工具向导搭骨架 + 首次运行三步引导（界面/HMI 线）
+- **修改文件**: `src/07适配层/{DiagBundle.h,DiagBundle.cpp,AppSettings.h,AppSettings.cpp}`、`src/09界面/工具目录/{ToolWizard.h,ToolWizard.cpp（新增）,ToolPicker.h,ToolPicker.cpp}`、`src/09界面/系统页/{FirstRunGuide.h,FirstRunGuide.cpp,LogViewerDialog.h,LogViewerDialog.cpp（新增）,SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/编辑器/EditorWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestDiagBundle.cpp（新增）,TestToolWizard.cpp（新增）,TestAppSettings.cpp}`、`docs/images/m8-t5-*.png`（新增 5 张）
+- **修改类型**: 新增 / 修改
+- **修改内容**: M8-T5 里归界面线的四项（许可 O-14 与 SDK 脚手架不在本线）。① **诊断包**（`DiagBundle` 纯逻辑）：挑最近 N 份 *.log + audit.log、崩溃目录全部文件、当前方案与旁边的 .layout.json / 同目录 *.calib.json、config/users.json（只有盐与哈希）；缺哪样不算错；落到 `diag/diag-<时间戳>/`（文件名前缀目录名，两份同名不互相盖；env.txt = 关于框六行 + 系统 / 内核 / CPU / 主机名；files.txt 原路径清单，拷不动的记进去不中断）；组合根再用 PowerShell Compress-Archive 打 zip，打不成交目录。系统设置里「导出诊断包…」就地显示路径 + 「打开文件夹」。② **日志查看器**：系统设置「查看日志…」→ 装着 LogPanel 的对话框（Logger 环形快照）。③ **工具向导**（`ToolWizard` 纯逻辑）：目的 → 骨架链静态表（有无 / 在哪里 / 多大 / 缺陷 / 读码 / 读字 / 颜色；逻辑与输出没有链），按注册表过滤没装的算子、剩不到两个不算骨架；`ToolPicker` 加「按这个目的生成骨架」（搜索中或该目的无表时灰）；`EditorWindow` 把链横向摆开、相邻两两 `ConnectCommand` 连线进撤销栈、`rebuildScene` 画线，提示写明链。④ **首次运行引导**（`FirstRunGuide`）：三页卡片（选图像来源 / 选目的加工具 / 试跑看结果），「下次启动不再显示」缺省勾上，记 `AppSettings::firstRunDone`；主窗口 show 之后 400 ms 弹。
+  **真机**：首次启动弹三步引导（`m8-t5-first-run-guide.png`），翻页到完成后不再弹；系统设置「导出诊断包…」→ 「已导出：…/diag/diag-20260916-0102.zip」（`m8-t5-diag-export.png`），zip 里有 crash.dmp + lastwords（正是 09-15 M8-T2 那次崩的）、users.json、env.txt、files.txt、audit.log、quartz.log、default.json；「查看日志…」开出带级别 / 关键字过滤的日志框（`m8-t5-log-viewer.png`）；编辑器「添加工具…」选「多大」→「按这个目的生成骨架」→ 画布多出「图像源 2 → 形状匹配 2 → 位置修正 → 卡尺 2 → 判定 2」五个节点四条线（`m8-t5-tool-wizard.png`），提示行写明链。检查用的 diag 目录已删，编辑器草稿未存。
+  **验证**：`TestDiagBundle` 3 条、`TestToolWizard` 3 条、`TestAppSettings` +1。用例踩坑：三份 .log 里 audit.log 若最新，N=1 取到的就是它——用例改成 quartz.log 最新；顺手把日志排序改成自己按修改时间排、不赌 QDir::Time 的方向。全量 **878 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T5 的界面部分（O-15 诊断 / U-05 向导 / U-10 引导）
+
+### 00:35 - M8-T4 版本上屏（U-08）：顶栏版本 chip + 关于框（构建哈希 / 配置时间 / Qt / HALCON / 许可 / 根目录）（界面/HMI 线）
+- **修改文件**: `src/00工程底座/BuildInfo.h.in`（新增）、`CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/运行画面/{AboutInfo.h,AboutInfo.cpp}`（新增）、`src/09界面/系统页/{AboutDialog.h,AboutDialog.cpp}`（新增）、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAboutInfo.cpp（新增）}`、`docs/images/{m8-t4-version-chip.png,m8-t4-about-dialog.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T4 的「版本上屏」半边（多语言 tr() 迁移那半边缓做：全界面串迁移量大、现场无需求）。① 根 CMakeLists 在 configure 时取 `git rev-parse --short HEAD` 与时间戳，`configure_file` 生成 `build/generated/BuildInfo.h`（随底座头文件目录传递）；没有 git 写 "nogit"；**cmake --build 不会重新 configure，发版前重新 configure 一次**。② `AboutInfo`：`collectAboutInfo`（版本来自 `Foundation::versionString`、哈希/时间来自 BuildInfo.h、Qt 来自 `qVersion()`、HALCON 来自 `HSystem::GetSystem("version")` 包 try、许可「未启用（开发版，许可模块见 M8-T5）」、根目录 `Paths::root()`）+ 两个纯格式化函数 `versionChipText`（「v0.1 · 13e8deb」）/ `aboutText`（六行）。③ 顶栏产品名旁一颗扁平按钮当版本 chip，点它开 `AboutDialog`：可选中的纯文本 + 「复制」（就地变「已复制」）+「关闭」；信息只读，不过权限门。
+  **真机**：顶栏「Quartz  v0.1 · 13e8deb」（`m8-t4-version-chip.png`）；关于框六行齐（`m8-t4-about-dialog.png`）；点「复制」后剪贴板 183 字含哈希与 HALCON 行（PowerShell 的 Get-Clipboard 读到的是旧值，用 WinForms Clipboard 才对——排查时别被它骗）。
+  **验证**：`TestAboutInfo` 2 条（文案；collectAboutInfo 取到版本/哈希/Qt，HALCON 取不到也不抛）。全量 **871 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 关窗 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T4（U-08 版本上屏）
+
+## [2026-09-15]
+
+### 22:25 - M8-T3 第三刀（U-01 控件库）：数值 / 指示灯 / 按钮 / 单工位画面控件，可多实例、绑结果键、编辑器里加删（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{BoundLookup.h,BoundLookup.cpp,BoundWidgets.h,BoundWidgets.cpp}`（新增）、`src/09界面/布局/{PanelConfigDialog.h,PanelConfigDialog.cpp}`（新增）、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutEditor.h,LayoutEditor.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestBoundLookup.cpp（新增）,TestScreenLayout.cpp}`、`docs/images/{m8-t3-widgets-screen.png,m8-t3-widgets-editor.png,m8-t3-add-widget-dialog.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: M8-T3 收官。① `PanelPlacement` 加 `strKind` + `config`（QVariantMap）；内建面板种类为空，控件实例 id 形如 `numeric#3`；`ScreenLayout::addPanel`（分配 种类#序号、按尺寸找空地摆，号不复用）/ `removePanel`（只许删实例，内建只能隐藏）/ `setConfig`；JSON 多 `kind`/`config` 两键，老文件照读；`panelTitleOf` 给实例「数值 · 工位1/找圆.diameter」。② 四种控件：`NumericPanel`（一项当前值放大、超差变红、缺项破折号）、`IndicatorPanel`（整个工位或某项的 OK/NG 大灯，超时按 Ng）、`ButtonPanel`（动作：启停 / 下一帧 / 确认全部报警——都是顶栏本来就有的事，放大给戴手套的操作员）、单工位画面（就是一个 StationTile 绑死一个工位，双图画面的第二块）。纯逻辑 `BoundLookup`：按来源键找、显示名兜底、NaN 破折号、动作键往返。③ 编辑器：「添加控件…」小窗（种类 / 工位 / 结果键 / 动作 / 标题；工位与结果键来自组合根喂的目录 `PanelCatalog`——方案里的工位 + 运行画面缓存里见过的检查项来源，都可手填）+「删除控件」（只对实例可用）；画布与列表显示实例的绑定名。④ RunWindow：实例按需建（`boundWidget`）、`feedTile` 顶部按记录工位分发（`feedBound`，不看冻结，同弹窗）、换布局 / 换角色整批 `deleteLater`；按钮动作落到 `onToggleRun` / `onNextFrame` / `AlarmCenter::ackAll`；`knownSources` 给目录。
+  **真机**（按总体计划验收条「双图 + 三数值 + 一按钮」写了一份 default.layout.json）：主画面 = 工位画面 + 单工位画面 + 绿灯「工位1 总判定」+ 直径 / 宽度 / 匹配分数三个大数随件更新 + 「启停」按钮 + 判定块 + 检查项（`m8-t3-widgets-screen.png`）；点「启停」→ 顶栏变「已停止」；编辑器列表与画布出现「单工位画面 · 工位1」「数值 · 直径」…（`m8-t3-widgets-editor.png`）；「添加控件…」下拉里有工位1 与它见过的结果键 `形状匹配.score`（`m8-t3-add-widget-dialog.png`）。检查用的布局文件已删。数值控件一开始底色不画（QWidget 子类的 styleSheet 要 `WA_StyledBackground`），已补。
+  **验证**：`TestBoundLookup` 3 条、`TestScreenLayout` +1（加删实例 / 往返带绑定 / 内建不许删 / 显示名）。全量 **869 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。注：`TestBoundLookup` 第一版在全局作用域裸写 `abi::`，编译失败但旧的 quartz_tests.exe 还在，看到的 865 passed 是旧二进制——以后用例数没涨就要疑心。
+- **关联功能**: M8 部署与可维护 T3（U-01 HMI 定制）第三刀，M8-T3 三刀齐
+
+### 21:55 - M8-T3 第二刀（U-15）：工位 >9 分页 + 工位独立弹窗；顺手修掉真机复现的报警洪水把主线程吃死（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{StationPager.h,StationPager.cpp,StationPopOut.h,StationPopOut.cpp}`（新增）、`src/09界面/运行画面/{StationGrid.h,StationGrid.cpp,StationTile.h,StationTile.cpp,RunWindow.h,RunWindow.cpp,AlarmPanel.h,AlarmPanel.cpp}`、`src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestStationPager.cpp（新增）,TestAlarmCenter.cpp}`、`scripts/stackdump.py`（新增）、`docs/images/{m8-t3-paging-page1.png,m8-t3-popout.png,m8-t3-paging-flipback.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **分页**：`StationPager`（纯逻辑：9 格一页、页数、页内切片、页标签），`StationGrid` 每个工位各建一格常驻，翻页只把这一页的格子摆进网格、其余摘出隐藏——**不销毁**；顶部翻页条（>1 页才显示）；左栏点别页的工位自动翻过去（含点当前已选中的工位：按「下一页」看完别的页再点它，也翻回来）；`pageChanged` 后 RunWindow 把缓存里最近一条回放到这一页（排到事件循环下一轮、不穿透冻结）；原来的 `overflow`（只铺前 9 个）删除。② **独立弹窗**：格子顶部条右键「弹出到独立窗口」→ `StationPopOut`（一个 StationTile 的顶层窗口，父对象主窗口、关了自毁），`feedTile` 顺手喂一份（不看冻结），`clearStation`/节点过滤同步；拖到第二块显示器盯某个工位。③ **报警洪水**（真机 12 工位复现、与本刀无关的既有缺陷）：SPC 每件都报、文案带件号谁都不与谁同文，台账每秒进上百条，`AlarmPanel::rebuild` 每条都整表重摆（每行还 `setCellWidget` 一颗按钮），主线程 25 s 后再也回不来——`AlarmCenter::raise` 去重命中改成计次 + 记最近件号（`nRepeat`/`nPartNo`，SPC 文案不再带件号），面板改成 200 ms 合并重摆、没上屏只记脏露面再摆、「确认」改成可点格不再造按钮。
+  **排查记**：翻页后主线程 100% CPU 且「未响应」，先后怀疑销毁 HALCON 窗口重入、隐藏视图画图、回放时机——都不是。本机没有 cdb，写了 `scripts/stackdump.py`（dbghelp + ctypes，抓指定进程主线程调用栈，PDB 在 build/Debug 就能解符号），一抓就看到栈顶在 `AlarmPanel::rebuild` ← `AlarmCenter::onSpcViolation` ← `SpcStore::violation`。教训写进 memory。
+  **真机**（12 工位、Sim 相机 10 fps）：跑 30 s 后仍响应；「下一页」→ 工位10–12 排 2×2、实况照画（`m8-t3-paging-page1.png` 是第一页）；右键工位10 顶部条 → 弹出独立窗口实况（`m8-t3-popout.png`）；左栏点工位1 → 翻回第一页，弹窗里工位10 仍在更新（`m8-t3-paging-flipback.png`）。用例：`TestStationPager` 4 条；`TestAlarmCenter` 补计次/最近件号/换规则才新增。全量 **865 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。检查用的 12 工位方案文件已删。
+- **关联功能**: M8 部署与可维护 T3（U-01/U-15）第二刀；报警中心 O-08 缺陷修复
+
+### 20:35 - M8-T3 第一刀（U-01）：操作员 / 工程师两套画面 + 布局随方案存（界面/HMI 线）
+- **修改文件**: `src/09界面/布局/{LayoutSet.h,LayoutSet.cpp}`（新增）、`src/09界面/布局/{LayoutEditor.h,LayoutEditor.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestLayoutSet.cpp（新增）}`、`docs/images/{m8-t3-layout-editor-screens.png,m8-t3-engineer-screen.png,m8-t3-operator-screen.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T3 拆三刀，这是第一刀。① `LayoutSet`（纯逻辑）：两份 `ScreenLayout`（操作员画面 / 工程师画面）+ `screenForRole`（操作员 → 操作员屏；工程师、管理员 → 工程师屏）；JSON `{version, operator, engineer}`；旧的单份布局（顶层有 `panels`）两套都取它（老用户拖好的屏不丢）；缺 `engineer` 键取操作员屏；某一套坏了只有它回落出厂。`pathForRecipe`：`recipes/x.json → recipes/x.layout.json`（与方案并排，不塞进方案 JSON——方案是"检测什么"，画面是"怎么看"，编辑者与频率都不同）；`load` 文件不存在返回假且无错误；`save` 走 QSaveFile 原子写。② `LayoutEditor` 收整套：顶部「正在编辑：操作员画面 / 工程师画面」下拉（切换时画布先存回）+「从另一套复制」；一打开先编辑当前登录角色看的那套。③ `RunWindow::setLayoutSet` + `applyRoleLayout`：按 `PermGuard` 当前角色挑一套上屏，连 `userChanged`——登录 / 注销那一刻换屏。④ main.cpp：启动按 `RecipeManager::currentPath()` 找方案旁的 `.layout.json`，没有就退回全局设置那份（09-14 的老位置）；`recipeChanged` 后重读（换型画面跟着换）；编辑器确定后存到方案旁边，没有方案文件才存全局。出厂两套一样——差别由现场自己拖，软件不替他们决定工程师"该"多看什么。
+  **真机**：admin 进调机 → 「界面」→ 编辑器停在「工程师画面」（`m8-t3-layout-editor-screens.png`）→ 勾掉 SPC 图 → 确定 → 日志「界面布局已存到 …/recipes/default.layout.json」（文件里 operator 的 spc visible=true、engineer 的 false）→ 切生产：工程师屏没有 SPC、检查项表撑满（`m8-t3-engineer-screen.png`）→ 注销：操作员屏 SPC 回来（`m8-t3-operator-screen.png`）。检查用的 layout 文件已删、进程杀掉不存盘。
+  **验证**：`TestLayoutSet` 6 条（角色映射、两套独立与往返、旧单份升级、缺键 / 坏一套、路径推导、文件存读）。用例里一开始想用"把缺省隐藏的日志勾出来"区分工程师屏——它与邻居重叠、整份被拒回落，正是设计要防的，改成藏掉参数。全量 **861 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T3（U-01 HMI 定制）第一刀；剩下：工位 >9 分页 + 独立弹窗（U-15）、数值 / 指示灯 / 按钮控件
+
+### 20:15 - M8-T2 运行画面参数直改（U-17）：双击检查项改上下限，权限门 + 审计 + 热更新（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{LimitEditDialog.h,LimitEditDialog.cpp}`（新增）、`src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.h,RunWindow.cpp}`、`src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp}`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/{TestCheckItemRows.cpp,TestJudgeMath.cpp}`、`docs/images/{m8-t2-login-gate.png,m8-t2-limit-dialog.png,m8-t2-limit-applied.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T2。工程师在生产态看到某项老在边上跳 NG，不必进调机、开节点设置、翻判定页——在运行画面**双击那一行的「合格范围」格**就改。① `CheckItemRow` 加 `nItemIndex`（过滤后行号与原始下标会错开，行要记住自己来自第几项；失败节点行 -1）。② `CheckItemTable::setLimitEditable` + `limitEditRequested(CheckItem)` 信号：表只喊"想改这一项"，仍不认识 Solution；缺省关着，别的宿主复用本表不多出入口。③ `JudgeMath::limitEditError`：写反 / 不是数 / 没有键各一句话，相等允许（点公差），单边限只查那一边。④ `LimitEditDialog`：当前实测 + 现在的范围 + 下限/上限数字框（小数位跟参数规格，单边限只开一边，原来"不限"的一边按当前实测预填并明说），「写入」时不合法留在窗里改。⑤ `RunWindow::onLimitEditRequested`：`PermGuard::require(EditParams)`（操作员弹登录框）→ 节点名（`strNode`，没填从「节点.字段」取）→ 按算子 ParamSpec 只认 Judge 档解析两个键（与判定页同一条 `limitKeysFor`）→ 小窗 → **只写真改了的那一边**（第一轮真机没改数点写入记了两条 "385 -> 385"，没信息量）→ 底栏提示「下一件起生效」→ `refreshParams` + 新信号 `paramCommitted`，main.cpp 接到设置窗口与编辑器重读。审计不在窗口记：`Solution::setParam` 自己记「从 A 到 B」。⑥ `Audit::setUser("系统")` 挪到 main 第一行（无头/评估路径在 Logger 起来前就分岔）。
+  **真机踩坑**：第一版登录成功那一刻进程直接没了——槽收的是 `CheckItemTable::m_vecItems` 里那一项的**引用**，登录框 `exec()` 是嵌套事件循环，工位每 100 ms `setContent` 重赋向量，引用悬空。改为槽入口先拷贝一份，后面全用副本。另：审计文件里的「未登录 | 参数 工位1/浓淡.valueMax」条目来自 `quartz_tests.exe`（测试进程加载示例方案归一化参数、与产品共用 logs 目录），不是产品路径；无头单独跑无此条目。
+  **真机**：操作员双击 → 登录框"需要「修改参数」权限"（`m8-t2-login-gate.png`）→ admin 登入 → 小窗预填 385/420、小数位 3（`m8-t2-limit-dialog.png`）→ 上限 ▲ 到 421 写入 → 底栏「「直径」上下限已改为 385 ~ 421 px，下一件起生效」→ 6 s 后表里该行显示 `385 ~ 421 px`（`m8-t2-limit-applied.png`，热更新经装配器 → StationRunner 镜像队列到位）；`audit.log`：`admin | 参数 工位1/找圆.diameterMax | 420 -> 421`，改回时 `421 -> 420`，下限没改就没有下限那条。用例 +2（行下标、limitEditError）。全量 **855 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。检查用的改动已当场改回并杀进程不存盘，方案文件未动。
+- **关联功能**: M8 部署与可维护 T2（U-17 运行画面参数直改）
+
+### 03:30 - 界面线收口：验收记录、并入本地 main 的 3 个提交、推送并快进 origin/main
+- **修改文件**: `docs/验收记录-界面线-0915.md`（新增）、`src/01视觉内核/StationRunner.h`（合并冲突消解）、`HANDOFF.md`
+- **修改类型**: 新增 / 合并
+- **修改内容**: ① 界面线验收记录（交付清单、闸门、八处设计取舍、十条人工验收、遗留与跨线）。② 把本地 `main` 上驱动线未推送的三个提交（补交三份文档、`StationRunner.h` 声明重排、HANDOFF）并进本分支。冲突一处：主干重排后的 `softTrigger()` 是旧签名，本分支已是 HC6-T5 的 `softTrigger(quint64 nPartNo = 0)`——按主干的新位置放本分支的签名与 HC6-T5 注释，删掉重复的旧声明。③ 合并后全量 **853 passed / 0 failed**（19867 断言）、0 警告、无头 `pass=20 result=ok`、GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。④ 按用户 09-14 常设授权推送分支并快进 `origin/main`。
+- **关联功能**: 界面线结项
+
+### 03:00 - M8-T1 权限与审计：三角色能力表、本地用户表、权限门、登录框、用户管理、四条通路审计（界面/HMI 线）
+- **修改文件**: `src/00工程底座/{Audit.h,Audit.cpp}`（新增）、`src/08权限/{Role.h,Capability.h,Capability.cpp,UserStore.h,UserStore.cpp,PermGuard.h,PermGuard.cpp,README.md}`（新增/改）、`src/09界面/登录/{LoginDialog.h,LoginDialog.cpp,UserManagerDialog.h,UserManagerDialog.cpp}`（新增）、`src/01视觉内核/{Solution.cpp,RecipeManager.cpp}`、`src/01视觉内核/abi/CMakeLists.txt`、`src/00工程底座/CMakeLists.txt`、`src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestPermissions.cpp（新增）}`、`docs/images/{m8-login-elevate.png,m8-user-manager.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M8-T1（O-09，学基恩士 K12 用户组）。① **能力表**（`Capability`）：代码只问能力不问角色——操作员：切方案、确认报警；工程师：全部减用户管理；管理员：全部。② **用户表**（`UserStore`）：`config/users.json`，盐 + PBKDF2-HMAC-SHA256（QMessageAuthenticationCode 自己迭代，不引 Network），绝不存明文；不能删/降级最后一个管理员；缺省账户 admin / engineer / operator（口令同名，首次上线改）。计划写的 SQLite——本机 Qt 没配 Sql 模块，先落 JSON，接口不变。③ **权限门**（`PermGuard`）：`require(Cap)` 有能力放行、没有就调组合根注入的提权函数（弹登录框，登上工程师/管理员当场放行）；不含 QWidget，用例注入假登录框。受控入口：进调机、编辑流程、模板设置、界面、标定、系统设置、切方案（操作员本来就有）。④ **审计**：用户名放在工程底座 `Audit`（`setUser/record`，进程唯一状态与 Logger 同编进 quartz_abi.dll），内核四条通路各自 `record`——`Solution::setParam`（从 A 到 B）、`replaceFlow`（节点/边数）、`RecipeManager::switchTo`（旧路径→新路径）、系统设置（改了的项）；登录/注销、用户管理的每一步也记；落盘走既有 `Logger::audit` + `AuditFileSink`（logs/audit.log）。启动期归一化参数的条目记为「系统」，窗口起来后是「操作员」。⑤ 顶栏：用户 chip（"管理员 · admin"）+「登录 / 注销」；系统设置里「用户管理…」（管理员）。
+  **真机**：操作员点「调机」→ 弹登录框"需要「进入调机」权限，请用工程师或管理员账号登录"（`m8-login-elevate.png`）→ 贴入 admin 口令 → 进调机、chip 变「管理员 · admin」、按钮变「注销」；系统设置 → 用户管理列出三个缺省账户（`m8-user-manager.png`）；关窗后 `logs/audit.log` 里有登录与参数改动条目（文件 UTF-8）。
+  **验证**：`TestPermissions` 3 条（能力表、用户表 PBKDF2/缺省/规则/存读、权限门放行/提权/拒绝）。全量 **853 passed / 0 failed**（19866 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。
+- **关联功能**: M8 部署与可维护 T1（权限与审计 O-09）
+
+
+### 02:35 - 关主窗口进程退出：编辑器/节点设置窗口一起关（WA_QuitOnClose 遗留项收口）（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`docs/验收记录-M1.md`
+- **修改类型**: 修改
+- **修改内容**: 三个窗口互不为父子（设计 §5.3），`quitOnLastWindowClosed` 要等编辑器/设置窗口全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写、相机还占着）。`RunWindow::closeEvent` 在 accept 之后发 `closing()`，组合根据此 `editor.close(); setup.close();`。各窗口的 closeEvent 照常跑：设置窗口收 ROI 会话、编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退。
+  **真机**：编辑器 + 节点设置窗口（ROI 编辑中）都开着，点运行画面标题栏的 ×，6 s 内进程退出，`ExitCode=0`、0 条 `[ERROR]`。第一次点验点错了按钮（顶栏多了「标定」，「编辑流程」左移了）开成了模态的界面编辑器，把 CloseMainWindow 挡住——那不是缺陷，重做后通过。
+  全量 **850 passed / 0 failed**；无头 `pass=20 result=ok`。
+- **关联功能**: 主窗口 / 编辑器 / 节点设置窗口的退出路径
+
+
+### 02:20 - M5-T2 标定页向导：五步（选模式 / 输入 / 计算 / 校验 / 保存），三种模式各走一遍（界面/HMI 线）
+- **修改文件**: `src/09界面/标定页/{CalibWizardLogic.h,CalibWizardLogic.cpp,CalibWizard.h,CalibWizard.cpp}`（新增）、`src/01视觉内核/{Solution.h,Solution.cpp}`、`src/09界面/运行画面/{HalconView.h,HalconView.cpp,TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCalibWizardLogic.cpp（新增）}`、`docs/images/{m5-calib-wizard-mode.png,m5-calib-wizard-solve.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M5-T2（O-10），标定线 09-13 交付的 CalibTable / CalibSolver / 残差 / 质量报告在这里有了消费者。① `CalibWizardLogic`（纯函数）：三种模式一个输入结构、`solveWizard` 求解入口（标定板模式在这里读图、把错误说到"哪张图读不了 / 板描述文件不存在 / 至少几张"）、`calibSummaryLines` 摘要文案、`calibFileFor` 文件名约定（设计规格 §3.2：`<工位>.calib.json` 相对 recipes/）。② `CalibWizard`（五步对话框）：① 选模式——三张代码画的示意图各配一句话（基恩士式"标定是向导里的一步，不是要填内参的对话框"）；② 输入——比例：已知长度 + **在图上点两点**；九点：像素↔机械坐标表（像素可在图上点，缺省九行，投影模式勾选）；标定板：图集目录 + 板描述文件（缺省 caltab_100mm）+ 镜头型号/焦距/倍率/像元 + 参考姿态 + 原点偏移；③ 计算——报比例/残差/HALCON 重投影/质量结论与建议/没检出的图；④ 校验——留出法（标定板）与实物校验（在图上点一段已知长度看偏差）；⑤ 保存——写文件 → 组合根把路径写进方案（新增 `Solution::setStationCalibration`，置脏）并**重装工位**（StationRunner 构造时一次性加载标定，不是热更新对象）。③ 顶栏「标定」按钮（调机态）；`HalconView` 新增 `pixelClicked(row, col)`（与 viewClicked 同时机，换算与滚轮锚点同一套物理像素基准）。
+  **没做**："九点采点从图集读点 / 从通信读机械坐标"（前者要先定"图集里的点怎么找"，后者要 M4 通道，都另立）；线扫型号（标定线本阶段也没做）。
+  **验证**：`TestCalibWizardLogic` 4 条——比例（10 mm/100 px → 0.1）、合成九点仿射（0.02 mm/px 往返 < 1e-6）、HALCON 自带 4 张 calib_distorted 板图跑通（Plate、含畸变）、缺图/缺板/点数不够各报对应错误；这就是计划里"一次性驱动走通三种模式"。全量 **850 passed / 0 failed**（19801 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。**真机**走了比例模式全程：点两点 386.49 px → 计算 0.0258739 mm/px → 校验页 → 保存页文案在位（`m5-calib-wizard-*.png`），最后一步点了取消——不往用户的方案里写标定。
+- **关联功能**: M5 标定与物理单位 T2（标定页向导 O-10）
+
+
+### 01:50 - U-06 调参辅助界面侧：设定页下方的幅值曲线（剖面 + 边候选 + 可拖阈值线）（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{ProfileMath.h,ProfileMath.cpp,ProfileChart.h,ProfileChart.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestProfileMath.cpp（新增）}`、`docs/images/{u06-profile-chart.png,u06-profile-drag.png}`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 6b 的 U-06（算法线 09-13 已让卡尺输出 `profile`/`edgePos`/`edgeAmp`，本轮接界面）。① `LocalRunResult` 加 `scalars`（这一轮结果表的全部标量，键 = 节点.字段）——RecordView 只带检查项，曲线这种数组进不了它，本地试跑是给人看的，整份拷过来代价可忽略。② `ProfileChart`（QPainter 自绘）：灰度剖面曲线、全部边候选画成从 0 到幅值的竖线（过阈值合格色 / 没过次要色）、±阈值两条虚线可拖；顶部一行"阈值 20 · 3 / 10 个候选过阈值"。几何在 `ProfileMath`（有用例）。③ 设置窗口：设定页下方挂曲线，只在本节点这一轮输出了 profile 时露出；试跑请求里把本节点的 `outputProfile`（Expert 档、缺省关）临时置真——只改请求拷贝，不动方案，产线不输出；拖阈值线松手 = `setParam("threshold")` + 刷新设定页 + `paramCommitted` + 去抖自动运行到此。
+  **真机**：卡尺「运行到此」后曲线在位（`u06-profile-chart.png`：阈值 20，3/10 候选过）；把上面那条红线从 20 拖到 98.57 → 松手立刻重跑，候选 2/10，量测值从 25.9 变 39.8 px，产线热更新同步生效（`u06-profile-drag.png`）。点验后**杀进程不走关窗存盘**，方案文件里的 threshold 仍是 20（已核对 recipes/default.json）。
+  **验证**：`TestProfileMath` 2 条。全量 **827 passed / 0 failed**（19400 断言）；0 警告；无头 `pass=20 result=ok`；GUI 0 条 `[ERROR]`。
+- **关联功能**: 6b 定位测量 U-06 调参辅助（界面侧）
+
+### 01:45 - M3-T3 第四项：判定页「按图集」——图集统计 → 极值 ± 边距 生成上下限（界面/HMI 线）
+- **修改文件**: `src/07适配层/{ImageSetStats.h,ImageSetStats.cpp}`（新增）、`src/07适配层/BatchRunner.h`、`src/09界面/节点设置/{JudgePage.h,JudgePage.cpp,NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSetStats.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `ImageSetStats`（纯函数）：批跑结果按 (节点, 来源) 聚合 n/min/max/均值/σ，没跑通的图与 NaN 跳过；`proposeLimits` 按**极差**放边距（下限 = min − 极差·m%，上限 = max + 极差·m%），取整方向保样本（下限向下、上限向上），极差为 0 按 |均值| 放宽、全 0 也不出死限。② 判定页加「图集」列（"n=20 396~404"，悬停看均值/σ）与「按图集」按钮：弹窗显示统计、边距缺省 10%，写回走与「±」同一条 `writeLimits`（先下限后上限，第一个失败就停）。③ 组合根在 `BatchRunner::finished` 时算统计交给设置窗口，窗口按工位/节点筛后喂判定页；没跑过图集时按钮灰并提示"先在调机态第 ② 步对图集「模拟运行」"。判定页表格列宽也改成填完量一次。
+  **验证**：`TestImageSetStats` 2 条。全量 **825 passed / 0 failed**（19382 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。按钮真机未点验（要先批跑再开设置窗口，流程与上一条相同）。**M3-T3 四项至此全部落地**（ImageSource 的 `imageSet` 来源是算子，归算法线）。
+- **关联功能**: M3 数据闭环 T3
+
+### 01:30 - M3-T3 图集 / 模拟运行 / 工具调整导航（调机态第 ② 步的面板）（界面/HMI 线）
+- **修改文件**: `src/07适配层/{ImageSet.h,ImageSet.cpp,BatchRunner.h,BatchRunner.cpp}`（新增）、`src/09界面/图集/{ImageSetPanel.h,ImageSetPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestImageSet.cpp（新增）,TestBatchRunner.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 学基恩士 K9。① `ImageSet`（纯函数）：图集 = 一个目录（本层 + 一层子目录）的 png/bmp/jpg/tif；原判定三来源按优先级 index.json > 子目录 OK/NG > 文件名前缀 OK_/NG_，都没有就"不知道"。计划把它放 01视觉内核，本线先落适配层（它只认目录与 JSON）；存图（M3-T1）落地后 index.json 的写方在那边。② `BatchRunner`：对图集逐张跑当前方案——读文件 → 包成 `abi::Frame`（HImage 自有内存，不钉池块）→ `LocalFlowRunner` 工作线程跑一轮 → 下一张，一次只在途一张；`start()` 异步（进度/单张/完成三信号）、`runSync()` 给测试；读不了的图记失败往下走（用 singleShot(0) 续跑，几百张坏图不递归几百层）；`batchSummaryOf` 算 OK/NG/失败/带原判定/**误判**数。③ `ImageSetPanel`：调机态第 ② 步「取图」露出的面板（其余步仍是占位）：选目录 → 「模拟运行」→ 对比表（文件/原判定/现判定/耗时/变化：一致 / 误判 OK→NG…）+ 一句汇总"改一个参数再跑一遍，看误判数变不变"；运行中按钮变「停止」。**双击一行 = 工具调整导航**：组合根拿那张图为当前节点开设置窗口（没选节点就取该工位第一个不是图像源的节点）。
+  **没做**：判定页「按图集」统计生成上下限（M3-T3 的第四项，等 JudgePage 接图集统计再做）；`ImageSource` 加来源 `imageSet`（算子，算法线）。
+  **验证**：`TestImageSet` 2 条 + `TestBatchRunner` 2 条（同步批跑两张好图 + 一张坏文件、汇总误判；异步三信号在事件循环里到齐、忙时拒绝）。全量 **823 passed / 0 failed**（19361 断言）；0 警告；无头 `pass=20 result=ok`。真机点验在下一条记录。
+- **关联功能**: M3 数据闭环 T3（图集 / 模拟运行 / 工具调整导航 O-05）
+
+### 01:25 - M3-T3 真机点验通过：记住图集目录、20 张批跑、双击导航到设置窗口（界面/HMI 线）
+- **修改文件**: `src/07适配层/{AppSettings.h,AppSettings.cpp}`、`src/09界面/图集/ImageSetPanel.cpp`、`docs/images/{m3-imageset-batch.png,m3-imageset-navigate.png}`（新增）
+- **修改类型**: 修改
+- **修改内容**: ① `AppSettings::imageSetDir/setImageSetDir`（`imageSet/lastDir`，全局）：调机态第 ② 步打开时直接把上次的图集列出来（只扫目录名，不读像素），选目录后记住。② 真机：HALCON 例图 `brake_disk` 20 张 → 「模拟运行」20/20，OK 11（bike 图）/ NG 9（part 图），每张 3–5 ms，汇总一句在位（`m3-imageset-batch.png`）；双击 `brake_disk_part_01` → 节点设置窗口以那张图为工作图打开 形状匹配（`m3-imageset-navigate.png`）。**主线程全程响应**（表格列宽已按 M3-T4 的教训写法）。
+  **驱动程序的教训**：原生文件夹对话框里 SendKeys 敲路径会被中文输入法截断（只进了 "exampl"），剪贴板粘贴也没进去；改成预写注册表 `imageSet/lastDir` 让面板自己加载——这正好也是一个该有的功能。用完已把测试用的注册表键删掉。
+  全量 **823 passed / 0 failed**；GUI 0 条 `[ERROR]`（设置窗口开着时主窗口关了进程不退，是既有的 WA_QuitOnClose 遗留项）。
+- **关联功能**: M3 数据闭环 T3
+
+### 01:05 - M3-T4 历史与 NG 墙（内存版）：历史台账、缩略图、历史面板；表格列宽 O(n²) 卡死修复（界面/HMI 线）
+- **修改文件**: `src/07适配层/{Thumbnail.h,Thumbnail.cpp,HistoryStore.h,HistoryStore.cpp}`（新增）、`src/09界面/运行画面/{NodeErrors.h,HistoryPanel.h,HistoryPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,AlarmPanel.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestThumbnail.cpp（新增）,TestHistoryStore.cpp（新增）}`、`docs/images/m3-history-panel.png`（新增）、`docs/验收记录-M1.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `Thumbnail`：HImage → 小 QImage 的唯一换算口子（abi/Frame.h 约定"HImage 到 QImage 只在适配层且显式拷贝一次"）：按长边缩、不放大、三通道 RGB888、非 byte 先转、坏输入不抛。② `HistoryStore`：最近 200 件台账（件号/时间/结果/时延/显示包指针 + 缩略图；NG 另留回看大图最多 50 张）。**绝不持帧**（RecordView::pFrame 钉着相机池块，留 200 帧等于把池吃光）——入账那一刻拷成自有 QImage；像素优先取显示出口的缩小图。缩略图代价在主线程：NG 一定做；OK 按工位每 500 ms 最多一张。接桥的全量记录流（列表漏件比 SPC 漏件更显眼）。③ `HistoryPanel`：布局面板 `history`（缺省不上屏）：「最近 N 件」列表（可只看 NG）+「NG 墙」缩略图墙 + 回看（图 + 检查项表，`nodeErrorsOf` 搬到 NodeErrors.h 成唯一出处）；台账每件都发 changed，用 300 ms 单发定时器合并且只在可见时重摆。④ **真机点验揪出一处主线程卡死**：QTableWidget 列宽用 ResizeToContents 自动模式时每次 setItem 都让表头重量整列（O(行数)），200 行 × 4 列填一遍 O(n²)——实测一次重摆 **15.6 s**，`Process.Responding` 30 s 里 30/30 次为假。改成 Interactive、填完 `resizeColumnsToContents()` 量一次、填表期间关重绘；报警面板同款改掉。修后 30 s 空转 + 点行 15 s，0 次未响应。留下了 >100 ms 的重摆耗时与 >50 ms 的入账耗时 WARN 日志作为长期诊断。
+  **没做**：RecordStore（SQLite）落地后本台账改成它的缓存（接口不变）；回看图只有显示出口的缩小图（≤640），1:1 查细节要等存图。
+  **验证**：`TestThumbnail` 2 条 + `TestHistoryStore` 2 条（环形/最新在前/NG 过滤/找回、缩略图策略、绝不持帧：入账后 use_count 不变）。全量 **819 passed / 0 failed**（19285 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。真机：历史面板生产态上屏、200 件列表、点行回看（`docs/images/m3-history-panel.png`）；用户布局已恢复原样。
+- **关联功能**: M3 数据闭环 T4（历史与 NG 墙 U-11，内存版）
+
+### 00:45 - M3-T5 界面部分：报警中心 + 报警面板 + 日志面板（缺省不上屏的两块布局面板）（界面/HMI 线）
+- **修改文件**: `src/07适配层/{AlarmCenter.h,AlarmCenter.cpp}`（新增）、`src/09界面/运行画面/{LogFilter.h,LogFilter.cpp,LogPanel.h,LogPanel.cpp,AlarmPanel.h,AlarmPanel.cpp}`（新增）、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestAlarmCenter.cpp（新增）,TestLogFilter.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 总体计划 M3-T5 里归界面线的三样：① **报警中心**（`AlarmCenter`，07适配层）：进程内报警台账（环形 500 条）+ 四路来源——相机链路断开、看门狗静默（`AlarmBridge`）、SPC 违规（`SpcStore::violation`，组合根把 `SpcKey` 拆成三段字符串，适配层不反向依赖 09界面/统计）、**连续 NG N 件与最近 M 件良率低于阈值**（按桥的记录流自己算，与 SPC 同一条理由：节流器会漏件）。**同源同文的未确认报警不重复入账**（相机断了每秒来一条"断开"，台账里只该有一条）；良率跌破报一次、回升后再跌破才再报。② **报警面板**：台账表（时间/级别/来源/内容/确认）+「全部确认」，未确认按级别着色、确认过的变次要色留在表里。③ **日志面板**：`Logger::ringSnapshot()` 的只读视图，级别筛选（缺省「警告及以上」）+ 关键字 + 刷新，只在可见时每 2 s 轮询，用户往上翻了不拽回底部；快照函数由组合根注入，界面层不认识 Logger 单例。两块都是 `ScreenLayout` 新面板 `alarm` / `log`，**缺省不上屏**（现场在「界面」编辑器里勾出来），报警新增时底栏提示 5 秒兜着。
+  **没做**：计划里的报警历史 SQLite 表（RecordStore 尚未落地，先内存台账）、「趋势监视」页签（H2 的 SPC 图已经覆盖"任一检查项最近 N 件折线 + 限线"，不重做）、统计节点 `Stats`（算子，算法线）。
+  **验证**：`TestAlarmCenter` 4 条（入账/确认/最新在前、去重与环形、两条规则"报一次"、三路来源）+ `TestLogFilter` 1 条。全量 **813 passed / 0 failed**（19202 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。面板真机未点验（缺省隐藏，要进布局编辑器勾）。
+- **关联功能**: M3 数据闭环 T5（界面部分）/ 报警 O-08 / 面板 U-12
+
+### 00:35 - 真机点验报警面板暴露两处布局缺口：旧布局文件缺新面板、隐藏面板格子被占勾不回来（界面/HMI 线）
+- **修改文件**: `src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutEditor.cpp}`、`src/09界面/运行画面/AlarmPanel.cpp`、`src/tests/TestScreenLayout.cpp`、`docs/images/m3-alarm-panel.png`（新增）、`docs/images/m1-setup-nav-rail.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: ① **旧布局文件缺本版新增的面板**：布局是用户保存那一刻的面板清单，之后新增的报警/日志不在里面，编辑器的"显示哪些面板"清单按布局表列——新面板永远勾不到（真机第一次打开编辑器只有七项）。`ScreenLayout::fromJson` 补齐规则：出厂布局里有、文件里没有的面板按出厂位置补进来且**不上屏**，用户摆好的一个像素不动。② **隐藏面板的格子被占后勾不回来**：原做法拒绝并让用户"先拖到空处"，可它还没上屏根本拖不了——我自己就这样把用户的 SPC 图勾丢了一次。新增 `ScreenLayout::showAnywhere`：原位空着就原位，不然按行优先找同尺寸空地，再不然逐级缩小到 1×1，整屏没空地才拒绝；编辑器改用它并在挪了位时提示"已摆到空处——拖它调整"。③ 报警面板列宽：来源列按内容自适应把整张表撑出面板，确认键被挤出可视区——来源固定 150 px 省略号截断（悬停看全），内容列吃剩余。④ 测试里一处指向临时对象内部的悬空指针（`defaultLayout().find(...)`）改成先落具名变量，产品代码同款写法一并改掉。
+  **真机点验**：报警面板在生产态上屏、三条 SPC 违规入账、级别/来源/内容/确认键在位（`docs/images/m3-alarm-panel.png`）；报警新增时底栏一句提示；调机态左栏下半的工位/节点栏在位（`m1-setup-nav-rail.png`，补 M1-T1 那条修正的证据）。**确认键的点击未验成**（点下去那一刻恰好新插入一行，点到了行选中），台账的确认逻辑有用例钉着。用户的布局（SPC 上屏）已恢复原样。
+  全量 **815 passed / 0 failed**（19234 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。
+- **关联功能**: M1 界面编辑（布局）/ M3-T5 报警面板
+
+### 00:15 - M1 结项：验收记录、五张截图入库、HANDOFF 追加界面线段落（界面/HMI 线）
+- **修改文件**: `docs/验收记录-M1.md`（新增）、`docs/images/m1-{run-mode,setup-nav,tool-picker,node-setup-tabs,judge-page}.png`（新增）、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 按总体计划 M1 闸门写验收记录：逐切片"交付 / 自动验证 / 真机点验"三栏如实填（T7 全部与 T6「区域」页正文未真机点验，原因写明）；计划要的五张截图从本会话截图里挑出入库；四条裁定 D1–D4 与用户两条裁定列表；七条人工验收清单等用户；遗留六项各注归属。计划里"一次性驱动程序走通全链"未做（画布合成事件在驱动程序里挂死的既有问题），如实记为部分达成。HANDOFF 按线署名追加，不覆盖别线段落。
+- **关联功能**: M1 操作骨架（结项）
+
 ## [2026-09-14]
+
+### 23:59 - M1-T7c 编辑器工程化：FlowListView 向导视图（拓扑序列表、双向选中、直线段上下移）（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowReorder.h,FlowReorder.cpp,FlowListRows.h,FlowListRows.cpp,FlowListView.h,FlowListView.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvas.h,FlowCanvas.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowReorder.cpp（新增）,TestFlowListRows.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **向导视图**放编辑器左栏工具箱底下（竖向分割器）：按拓扑序一行一个节点——序号 / 类别色点 + 名 / 结果 / 耗时；结果列 OK 绿 / NG 与错误红 / 没跑到「—」，错误原因在悬停提示；结果来自最近一次试跑或产线记录流（`NodeBrief` 按名字合并），模型变了重摆时结果列不清空。与画布**双向同步选中**（列表 `setCurrentNode` 不回发，不会互相触发）。右键：运行到此 / 上移 / 下移 / 重命名 / 删除；双击 = 运行到此。② **上移/下移不是改存放顺序**——Quartz 的执行顺序由边决定（`Flow::topoOrder` 同层按名字），所以在**直线段**里改边：X→A→B→Y 里 B 上移 = X→B→A→Y；分叉/汇合处没有唯一含义，拒绝并说明（`FlowReorder::planSwapInChain` 纯函数出"删哪些边/加哪些边"）。画布 `reorderInChain` 用断线/连线/移动命令合成一步宏，两张卡片坐标互换，可撤销。③ 列表的五个动作全部转给画布——改模型的仍然只有画布这一处（新增 `deleteNode` / `renameNodeInteractive` 两个公开入口，与右键菜单同一条路）。
+  **验证**：`TestFlowReorder` 2 条（换位改边、首尾/分叉/汇合拒绝）+ `TestFlowListRows` 2 条（拓扑序、结果合并、非 Ok 状态中文、成环退回存放顺序）。全量 **808 passed / 0 failed**（19145 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机未点验（用户在用机器）。
+  **M1-T7 至此三段全部落地**（撤销栈 / 复制粘贴与对齐 / 向导视图）。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+### 23:55 - M1-T7b 编辑器工程化：节点整体复制粘贴（跨工位）、多选对齐/分布（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowClipboard.h,FlowClipboard.cpp,NodeAlign.h,NodeAlign.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowClipboard.cpp（新增）,TestNodeAlign.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **整节点复制/粘贴**：选中集（名/类型/参数/坐标/extra）+ **两端都在选中集里**的边编码成 JSON 放进系统剪贴板（MIME `application/x-quartz-flownodes`）——跨工位、跨窗口自然成立。粘贴按 addNode 的去重规则起名（"卡尺" 已占 → "卡尺 2"），参数整份覆盖成剪贴板里的，内部边按新名字重连；整个粘贴是撤销栈上的**一步宏**。Ctrl+C/V 挂画布；右键菜单「复制节点 / 粘贴节点」（粘贴落到菜单弹出处，Ctrl+V 则原位偏移 (40,40)）。② **对齐/分布**：≥2 张选中时右键出「对齐 N 个节点」子菜单（左/水平居中/右/上/垂直居中/下，≥3 张再开水平/垂直等距分布）；几何在 `NodeAlign`（对齐以卡片边缘为准、分布首尾不动中间等间隙），一步宏撤销。③ 画布新增 `hinted` 信号（非错误的一句话，如"已复制 3 个节点"），编辑器接到提示区。
+  **验证**：`TestFlowClipboard` 3 条（只带内部边、去重起名、参数跟着走、一步撤销全回去、跨工位保留原名、坏数据栈不动）+ `TestNodeAlign` 3 条。全量 **804 passed / 0 failed**（19092 断言）；0 警告（顺手清掉两处 C4458 局部变量遮蔽）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机菜单未点验（用户在用机器）。
+  **未做（T7c）**：`FlowListView` 向导视图。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+### 23:40 - M1-T7a 编辑器工程化：撤销/重做命令层、Ctrl+Z/Y/S/A（界面/HMI 线）
+- **修改文件**: `src/09界面/编辑器/{FlowCommands.h,FlowCommands.cpp}`（新增）、`src/09界面/编辑器/{FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCanvas.h,FlowCanvas.cpp,EditorWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestFlowCommands.cpp（新增）}`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① `FlowCanvasModel` 内置 `QUndoStack`，按总体计划给出命令入口 `pushCommand(QUndoCommand*)`；`load()` 清栈（旧命令引用的节点名已不属于这份草稿）。给命令层加四个**原位还原**接口 `nodeIndex/edgeIndex/restoreNode/restoreEdge/restoreNodeParams`——撤销把节点和边放回**原来的下标**而不是再追加一份：`Flow::predecessors` 按 edges 出现顺序给前驱，几何运算之类的双输入算子靠它分 A/B，追加还原就把 A/B 换了位，看着一切都在、跑出来全是错的。② 七条命令：加 / 删（快照节点本体 + 每条边及其下标）/ 移 / 连 / 断（记下标）/ 改名 / 改参（整份旧参数快照，撤销连带清掉覆盖时带进来的新键）+ 自动布局。支持"先做后记"（画布已经自己调过模型、成功后再记，第一次 redo 跳过）——连线/改名/加节点这些"成不成要试了才知道"的动作被拒时要当场给用户一句话，不适合埋在 redo 里。③ 画布每个写模型的动作都经命令：删除多项合成一步宏，一次拖动（多节点一起拖也合成一步）= 一步撤销；拖放与工具栏「添加工具…」共用新的 `addNodeAt`（顺手修掉工具栏那条路只改模型不建图元的问题）。④ 快捷键：Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / Ctrl+A 挂在画布上（焦点在属性面板数值框或搜索框时归文本框，不越过它去撤销画布），Ctrl+S 窗口级。撤销/重做后场景整体按模型重建（自动布局早就是这么走的），提示区报「已撤销：删除「卡尺」」；ROI 编辑锁定期拒绝撤销/重做。
+  **验证**：`TestFlowCommands` 8 条（每条命令 do/undo 往返 JSON 逐字相等含下标；先做后记同样成立；50 步混合编辑全撤回起点、全重做回终点；load 清栈；原位接口重名拒绝/越界追加）。全量 **798 passed / 0 failed**（19033 断言）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机快捷键未点验（用户在用机器）。
+  **未做（T7b/T7c 接着）**：节点整体复制粘贴、多选对齐/分布、`FlowListView` 向导视图。
+- **关联功能**: M1 操作骨架 T7（编辑器工程化）
+
+### 23:15 - M1-T6 收口：节点设置「区域」页、ROI 摘要唯一出处、调机态左栏补回工位/节点栏（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{RegionRows.h,RegionRows.cpp,RegionPage.h,RegionPage.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,PropertyPanel.cpp,RunWindow.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestRegionRows.cpp（新增）,TestViewGeometry.cpp}`、`docs/跨线协调-ROI形状.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① **「区域」页**（学基恩士 K4）：右栏页签变成「设定 | 区域 | 判定 | 输出」。上面一行「形状」下拉，下面每个当前可见的 ROI 一行：标签 / 当前值摘要 / 「在图上编辑」（走窗口既有的 `runAction("roi", key)` 编辑链，与设定页那颗按钮同一条路）。**形状下拉不发明新约定**：仓库里斑点/浓淡已经有"一个 `shape` 枚举 + 每种形状一个 Roi 参数、`strDependKey`/`lstShowWhen` 只显示当前形状那一行"的做法，`RegionRows::regionViewOf` 就按它读——被 Roi 行依赖的那个 Enum 行是形状（**不写死键名**，segMode 之类与形状无关的枚举不会被误认，用例钉住），Roi 行按模型自己的 `isVisible` 过滤。改形状经 `Solution::setParam` 写回（与判定页同一个注入）→ 刷新设定页、重喂本页、去抖自动运行到此；当前形状值不在枚举表里时下拉留空、一行 Roi 都不列并说明原因（不默默选第一项）。② `roiSummaryText` 从 PropertyPanel.cpp 的文件级函数搬到 ViewGeometry 成为唯一出处，补 ellipse / annulus / polygon（多边形只报顶点数）。③ **实测暴露的 T1 缺口**：调机态左栏只摆导航条，工位/节点栏被整个藏掉，可顶栏「模板设置」要的正是节点栏此刻选中的节点——没选时那句"先在左栏点一个节点"对着调机态的用户自相矛盾。改成左栏上半导航、下半工位/节点栏（导航不吃用户布局的裁定不变）。④ 协调文档 §2.2 改口：第一版写的"把多个形状塞进同一个 lstEnumText"作废，改为沿用 `shape` 枚举 + 每形状一个 Roi 参数；算法线加椭圆/环 = 枚举加两档 + `roiEllipse`/`roiAnnulus` 两个 Roi 参数 + `placeShapeRoi` 认两种。
+  **验证**：全量 **790 passed / 0 failed**（18956 断言，新增 TestRegionRows 4 条 + roiSummaryText 1 条）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机走了一遍「调机 → 编辑流程 → 双击卡尺 → 在图上编辑」打开节点设置窗口，截图里页签「设定 | 区域 | 判定 | 输出」在位；**「区域」页正文与③的左栏排法没有截到图**——点第二下时用户正在用这台机器（Typora 在前台），坐标点击会落进别人的窗口，停手了。留到下次用户不在时补一张图。
+- **关联功能**: M1 操作骨架 T6（收口）/ T1 调机态布局修正 / 跨线协调 → 算法线
+
+### 22:10 - M1-T6 ROI 新形状（视图侧）：椭圆与环的在图编辑、几何表、给算法线的协调说明（界面/HMI 线）
+- **修改文件**: `src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,HalconView.h,HalconView.cpp}`, `src/tests/TestViewGeometry.cpp`, `docs/跨线协调-ROI形状.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 总体计划 M1-T6 的 ROI 新形状横跨两条线：**视图侧**（在图编辑的 drawing object、几何换算表、存取）归本线，本轮做完；**算子侧**（`ToolHelpers` 的 `PlacedShape/roiRegion` 加椭圆与环、八个算子把新形状列进 `lstEnumText`）在 `06检测工具` 的地盘上，按架构线对本线的做法写了一份"不用问我任何问题就能开工"的协调说明交给算法线。在算子侧接上之前，设置窗口的形状下拉只列算子声明过的形状，**不会出现半成品**。
+  **约定定死在几何表里并有用例钉住键序**：`ellipse → row,col,phi,ra,rb`（长半轴沿 phi，与 HALCON `CreateDrawingObjectEllipse`/`GenEllipse` 参数序一致，签名先查了头文件）；`annulus → row,col,rIn,rOut`（内径在前）。**环没有对应的 drawing object**，在图编辑用两个同心圆对象：外圆 `m_pDrawing`（圆心以它为准）、内圆 `m_pDrawing2`，挂/摘/析构三处成对处理，漏一处就是一个挂在窗口上的悬空对象。取回时 `rIn ≥ rOut` 由 `drawingParamsToRoi` 返回空表 → 沿 HalconView 对空表的既定口径"当取消处理，绝不把空表当成一次有效编辑发出去"——两圆各自可拖，用户完全可能把内圆拖得比外圆还大。
+  **视图工具条**（十字线/坐标+灰度/两点测距/1:1/适配/截图）H1 P3 时已经有了，本轮不重做；计划里的"三点角度"未做，如实记着。
+  **闸门**：0 错误 0 警告；全量 **785 passed / 0 failed**（18930 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T6（视图侧）/ 跨线协调 → 算法线
+
+### 21:55 - HC12 停线闸：把「停线 + 人工复位」落成代码（切片结项，「按顺序做」三项全部完成）
+- **修改文件**: `src/05主从/{LinkConfig.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkConfig.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC12.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 用户「按顺序做」的第 ③。裁定是「错数据 ⇒ 默认停线 + 人工复位」，但「停线」在代码里是什么没定义；HC9/HC10/HC11 做到的都是「发现 + 标记 + 报 Error + 推界面 + 记录不进汇总」，没有真的停。本切片定成三件事：① **件号源不再驱动工位**（新到的件一件都不触发，计进 `nPartsSkipped`，谁也别给它们盖章）；② **写一个字给 PLC**（可选 `link.holdOutput`，这才是传送带真正会停的原因）；③ **推给界面**（`setLineHoldFn`）。触发 = 件号错位 / 方案不一致 / 算子规格不一致任一，另有手工 `holdLine`。
+  **想清楚的地方**：停线不停工位线程不停链路（停线程会让复位变成重启，现场复位的常态是「查明原因、按一下」）；PLC 停线字写在**件号源那条线程**上（一次往返最长 2 s，不能挂链路或界面线程），于是配了 `holdOutput` 就必须配 `partSource`，装配期就拒；写失败下一拍重试并计 `nOutputFailures`，重试不盖掉新挂上的请求；**放行只走 `resetLine()` 且原因没清干净不许放行**——报警只在变化时报一次，放了行而原因还在就不会再报，等于把闸拆了；原因自清（从机换回同一份）不等于放行，仍要人按一下；`stopLineOnError` 缺省真可关（「默认」是用户原话），手工停线不受它管。
+  变异复核九个变异体（不返回 / 不看开关 / 原因没清也放行 / 不写 PLC / 错位不停 / 不一致不停 / 恢复不清 / 手工看开关 / 开关不解析）**全部恰好只红对应的用例，无附带伤害**。P1 第一次跑时还原失败（反向锚点在文件里出现两次），手工还原后重跑全部九个——变异脚本的反向锚点也要唯一。新增七条用例，五条跑在真 loopback TCP 上（含 PLC 停线字的读回）。
+  闸门：全目标构建零警告，全量 **726 passed / 0 failed**（本轮前 719）连跑三遍一致，无头 `runs=20 pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+  **至此用户 2026-09-14「按顺序做」的三项全部结项**：① 方案版本戳（HC10）、② 参数指纹（HC11）、③ 停线机制（HC12）。界面线那颗「复位」按钮应接 `resetLine()`（协调文档 §2 ④ 已改）。
+- **关联功能**: 高并发架构线 HC12 停线闸（结项）
+
+### 21:45 - M1-T4 节点设置：改参去抖自动运行到此（D3）、设定页标准/详细、输出页（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{OutputPage.h,OutputPage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/系统页/{SettingsDialog.h,SettingsDialog.cpp}`, `src/07适配层/AppSettings.{h,cpp}`, `src/01视觉内核/Solution.{h,cpp}`（加 `setNodeExtra`）, `src/09界面/CMakeLists.txt`, `src/tests/{TestSolutionNodeExtra.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: ① **改参 → 300 ms 去抖 → 自动「运行到此」**（D3 缺省开，系统设置可关）。去抖而不是立刻跑：拖一个 spinbox 会连发几十次 `paramCommitted`，每次都跑等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"。模板资产那四个键不自动跑（它们要走训练链，训练完那条链自己会跑）；判定页写回公差也走同一条去抖路——两条路径两种时序将来会咬人。关它的场景是大图 + 慢算子。② **设定页「显示专家参数」**：缺省只看现场档，勾上才露专家与显示档；用一个复选框而不是两个子页签——两页各放一份 PropertyPanel 就有两个提交入口盯着同一节点，多一条同步路径不如少一条。Judge 档两种模式下都藏（归判定页）。③ **输出页**（学基恩士 K11）：列出节点 `outputFields()`（造一个临时实例问，与 `paramSpecs` 首次查询同款），勾选存进节点 `extra["outputs"]`——存 extra 不存 params：它不是算子参数（算子对"谁要看我的结果"一无所知），是输出分配。**消费方是 M4 的输出分配表，还没接上**；今天 SendResult 是把所有 `*.ok` 一律发出去，页面提示里明说"接通后生效"，免得现场勾完去看 PLC 发现没变就报"输出页坏了"。为此给 `Solution` 加了极小的 `setNodeExtra`（工位/节点不存在拒绝不新建、置脏、不发 paramChanged——extra 不是算子参数，工位线程不需要为它重装），用例钉住往返不丢与置脏。
+  **RegionPage（ROI 形状下拉 + 跟随位置修正）有意留到 M1-T6**：形状下拉要的 ellipse/polygon/annulus 就是 T6 的内容，先做一个只有 rect1/rect2/circle 的下拉等于做两遍。
+  **一次编译失败记在案**：`scheduleAutoRun` 被脚本追加到文件末尾命名空间之外——`rstrip()` 后接在最后一个 `}` 后面，而那个 `}` 是命名空间的。往文件尾追加成员函数定义时锚点必须是"命名空间的闭括号之前"，不能是"文件末尾"。
+  **闸门**：0 错误 0 警告；全量 **783 passed / 0 failed**（18913 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T4 / D3
+
+### 21:25 - HC11 参数指纹：同名算子的参数规格是不是同一套（切片结项）
+- **修改文件**: `src/01视觉内核/abi/{ParamSignature.h}`（新增）, `src/01视觉内核/abi/CMakeLists.txt`, `src/05主从/{LinkMessage.h,.cpp,LinkSession.h,.cpp,LinkWorker.h,.cpp,LinkConfig.h,.cpp,RemoteExecutor.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkMessage.cpp,TestLinkConfig.cpp,TestStationExecutor.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC11.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 用户「按顺序做」的第 ②，裁定是「参数规格不一致 ⇒ 拒绝推送，报明哪个算子哪些键对不上」。洞在握手：三个版本号实践中恒为 "0.1"，算子清单只比名字，于是装着旧版 Caliper 的从机握手照过，旧算子把新键静默丢掉、把更窄的上界悄悄钳位——主机判 NG 的从机判 OK，两边都不报错。HC10 的流程指纹管不了它（两边方案文件一致）。
+  **做法**：签名只此一份（`abi/ParamSignature.h`，header-only，`类型|下界|上界`、无界写 `~`、按 key 有序）；从机在 HelloAck 里报全部算子的签名表（握手一次报一次，不进心跳）；主机**上线那一刻就比**、只比本方案用到的算子，不一致 ⇒ 那一站记录丢弃、报 Error、推 `setFlowMatchFn`；推方案前再过同一道闸拒推并点名。推给界面的是「方案且规格都一致」这个合起来的结论——一边恢复、另一边还坏着时推的仍是不可信（接线 ⑮ 的 ⑤⑥ 专门钉这个）。
+  **与设计的一处有意出入**：定的是哈希四样，落地改成签名串——用户要「报明哪些键」，哈希报不出键；签名串比对即差集、报文自带两边的值。四个坑逐条照办，只是不再多一层 CRC。
+  **为什么上线即比、不等推送**：生产上至今没人调 `pushFlow`，只在推送时拦的话这道闸永远不会被触发。27 个算子插件一行未改。老版本从机没报 ⇒ 不判（未知不算错）；主机没装的算子 ⇒ Warn「两端都没法校验」（这样人才会去装插件）。
+  用例：裸从机夹具（只握手不跑工位，报什么规格由用例定——同一进程里两个 LinkAssembler 用同一份插件造不出「从机装着旧版」这个形状）。变异复核八个变异体（比对当相同 / 不比交集 / 不抄快照 / 不过闸 / 记录照进汇总 / 无界编成 0 / HelloAck 不带表 / 推本路结论不推合起来的）**全部恰好只红对应的用例，无附带伤害**。新增六条用例，两条跑在真 loopback TCP 上。
+  闸门：全目标构建零警告，全量 **719 passed / 0 failed**（本轮前 713）连跑三遍一致，无头 `runs=20 pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+  **没做的**：推方案前的 `load()`→`save()` 参数补全——它是那个不存在的调用方的一部分，不该先加一个没人用的补全；停线机制仍是待办 ③。
+- **关联功能**: 高并发架构线 HC11 参数指纹（结项）
+
+### 21:20 - M1-T5 判定页：±公差生成上下限，判定限只在一处改（界面/HMI 线）
+- **修改文件**: `src/09界面/节点设置/{JudgeMath.h,JudgeMath.cpp,JudgePage.h,JudgePage.cpp}`（新增）, `src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`, `src/09界面/运行画面/{PropertyPanel.h,PropertyPanel.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestJudgeMath.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: 节点设置窗口右栏改成「设定 | 判定」两页。判定页一张表：检查项 / 当前值 / 下限 / 上限 / 灯，每行一颗「±」——按当前值 ± 公差（绝对或百分比，缺省百分比）生成上下限写回参数，操作员不必手填两个数，也不会把上下限填反（填反之后每一件都判 NG，现场会以为相机坏了）。
+  **两条纯函数，都有用例**。① `toleranceRange`：总体计划给的算例 80.3 ±2% → 78.7/81.9 钉住；按参数规格的小数位四舍五入（写回的数要与参数表显示的一致，否则用户以为改没生效）；负公差按绝对值；当前值为负时百分比幅度仍为正、min≤max 不翻转。② `limitKeysFor`：上下限的参数键**不能从 strSource 统一推导**——找圆是 `diameterMin/Max`，卡尺与浓淡是裸 `min/max`，圆度只有 `roundnessMax`（单边）。按算子的 ParamSpec 表解析、**只认 Judge 档**：Field/Expert 里也有叫 xxxMin 的（搜索范围 `scaleRowMin`），把公差写进去会把算子搞坏；精确名一个都没找到才回落裸 `min/max`（同时有 `diameterMin` 与 `min` 时后者管的必是别的项）。
+  **设定页从此不显示 Judge 档**（`PropertyPanel::setHiddenTiers`，整档跳过所以连分组标题一起藏）：同一个数两处都能改，用户改了一处看另一处没变就会以为软件坏了。写回两个键时第一个失败就停，不写第二个——只写进一半会造出 min>max。写回成功即本地重跑一次（M1-T4「改参自动运行到此」在判定页先落地），灯立刻按新上下限翻。
+  **一次编译失败记在案**：把"跳过隐藏档"的守卫塞进了 `findRow` 那个文件静态函数的循环（三处同形的 `for (row : vecRows)` 里的第一处），成员在那儿不可见；正确的位置是 `rebuild()` 的**档**循环开头——档节点是懒建的，档内一行都不进就不会出现空的「判定」标题。
+  **闸门**：0 错误 0 警告；全量 **781 passed / 0 failed**（18895 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T5（判定页）/ T4（改参自动运行到此，部分）
+
+### 14:20 - M1-T3 按目的选工具（学基恩士 K3）+ Q2 全线判定上屏（界面/HMI 线）
+- **修改文件**: `src/09界面/主题/ToolCatalog.{h,cpp}`, `src/09界面/工具目录/ToolPicker.{h,cpp}`（新增）, `src/09界面/编辑器/{EditorToolBar.h,EditorToolBar.cpp,EditorWindow.cpp}`, `src/09界面/主从/{LinkStatusText.*,LinkStatusStrip.*}`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestToolCatalog.cpp,TestLinkStatusText.cpp}`
+- **修改类型**: 新增
+- **修改内容**: **M1-T3**：`ToolInfo` 加三个字段——`lstPurposes`（这个算子能解决哪几类问题）、`strHint`（一句人话）、`lstAliases`（现场叫法：直径/圆心 → 找圆，壁厚 → 卡尺阵列，污点 → 斑点）。**目的与类别是两套正交的分法**：类别答"这个算子是什么"（工程师的词），目的答"我想解决什么"（新人的词），同一算子可属多个目的。九个目的：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字 / 亮度颜色 / 算一算判一判 / 送出去。`ToolCatalog::search` 匹配中文名/类型名/别名/目的名，整句「量圆直径」靠别名反向包含命中；**隐藏工具搜得到**——与工具箱树有意不同（树是浏览、隐藏防误拖；打出「模板」的人就是要它）。`ToolPicker` 对话框：搜索框缺省焦点、左栏九个目的两行、右栏卡片"中文名（类别）+ 一句人话"，双击即添加；搜不到要说话不留白。编辑器顶栏加「添加工具…」，选中后加到画布**可视区中心**（加在 (0,0) 会落到视野外）。验收：用例钉住每个可见算子至少一个目的、九个目的各至少一个工具、「直径」「圆心」「量圆直径」三条路都到找圆；实地截图确认对话框与「多大」栏下 10 张卡片。
+  **Q2 全线判定**：横栏上一个 chip 显示最近一件（OK 绿字 / NG 红字，「超时」上 chip），tooltip 里「未到：…」与「不合格：…」各自成句——文档 Q2 原话：没检与检出不合格绝不能显示成同一个红，前者查网络后者查工艺；用例反向断言两个工位名不串行。开发机上没有件号来源，这一格不出现也就不占地方，等通讯线夹具再验。
+  **一处未修、记在案**：编辑器窗口开着时关主窗口进程不退出（`CloseMainWindow` 后要 Kill）——这是三窗口时代 `WA_QuitOnClose` 的老问题，M1 设计 §5 已列为 EditorWindow 摘掉后根治，本轮不动。
+  **闸门**：0 错误 0 警告；全量 **775 passed / 0 failed**（18865 断言）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: M1 操作骨架 T3 / 主从上屏 Q2
+
+### 13:58 - HC10 方案版本戳：两台机跑的是不是同一份（切片结项）
+- **修改文件**: `src/05主从/{LinkConfig.h,.cpp,LinkMessage.h,.cpp,SlaveAgent.h,.cpp,RemoteExecutor.h,.cpp,README.md}`, `src/10应用/{LinkAssembler.h,.cpp}`, `src/tests/{TestLinkConfig.cpp,TestStationExecutor.cpp,TestSlaveAgent.cpp,TestLinkAssembler.cpp}`, `docs/验收记录-HC10.md`（新增）, `docs/跨线协调-主从上屏.md`, `HANDOFF.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 补的是架构文档 §8.7「方案版本戳保证重连后不用旧方案」——HC10 之前 `nFlowVersion` 是纯透传，哪儿都没比过。生产上至今没人调 `pushFlow`，两台机各读各的方案文件，「主机上改了、忘了同步到从机」这种最常见的形状下两边各跑各的，每条记录看着都正常，只是从机检的是旧规格。与件号错位同属「错数据」。
+  **做法是指纹不是递增版本号**：版本号只回答「你收到我第几次推送了没有」，指纹回答「你现在跑的到底是不是我以为的那一份」。两边各自从**自己那份**方案算（`flowFingerprint`：节点按名字排序、边保持原序、`pos`/`extra` 不进、算不出为 0 = 未知），从机在每条记录上盖、每拍心跳按工位报，主机比——**不需要任何人先推一次方案**。对不上的记录在 `RemoteExecutor` 就地丢弃（进不了汇总，按缺席判 NG），主机只在**变化**时记 Error 并推 `setFlowMatchFn`（新出口，原因里带两个十六进制指纹好对照文件）；从机换回同一份自动恢复，**不需要人工复位**——恢复的依据是从机自己报的指纹变了，没有故障被抹平。记录与心跳两条路都要：前者堵住换型后头几条旧记录进汇总，后者让产线没开、工位一条记录都没出时开机检查就能发现（`接线 ⑭` 专门钉这条）。推方案成功时从机从**推来的那份**重算指纹，不信主机在消息里写的版本号。
+  **顺带改正了四条既有用例**：主机方案里远程工位的 flow 以前写空流程是图省事，HC10 起会被判不一致——主机那份必须是真的，这是把本来就该成立的事变成可检查的。
+  变异复核七个变异体（不丢记录 / `pos` 进指纹 / 边排序 / 从机不盖戳 / 不推界面 / 拿主机版本号当真 / 不看心跳）**全部恰好只红对应的用例，无附带伤害**。新增五条用例，两条跑在真 loopback TCP 上。
+  闸门：全目标构建零警告，全量 **713 passed / 0 failed**（本轮前 708）连跑三遍一致，无头 `runs=20 pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
+  **它管不了什么**：同一份方案推到装着旧版算子的从机上指纹一致——那条路要靠 ② 参数指纹；「停线」在代码里是什么仍是待办 ③。
+- **关联功能**: 高并发架构线 HC10 方案版本戳（结项）
 
 ### 13:55 - 参数钳位落日志：validateParams 统一入口，26 个算子的静默钳位从此可见
 - **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, 24 个 `*Params.cpp`（Template / ImageSource / ShapeMatch / Caliper / FindCircle / PixelToPhysical / Judge / Blob / Gray / FitLine / GeoCalc / BarCode / DataCode / Ocr / Fixture / Preprocess / Rectify / FindEllipse / FindRect / FindCorner / CaliperArray / ContourDefect / VariationCompare / ImageQuality）, `src/tests/TestParamCorrectionLog.cpp`（新增）, `src/tests/CMakeLists.txt`
@@ -12,6 +259,18 @@
   用例三组 539 断言：越界值落一条 WARN 且点名键与前后值、两键同时越界并成一条、合法值不落；拒绝路径不落；哨兵纪律全扫。
   **闸门**：全量 **735 passed / 0 failed**（19619 断言），零警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / `[ERROR]` 0 / 27 插件，且装载缺省方案时**钳位 WARN 为 0 行**（`SimCamera` 那 90 条是既有的样图尺寸不符，与本改动无关）
 - **关联功能**: 算子参数校验 / 算法线；跨线协调（架构线主从参数指纹）
+### 13:52 - 主从状态上屏第一刀：链路状态 chip、漏件计数、件号错位横幅 + 复位对齐（界面/HMI 线，跨线协调）
+- **修改文件**: `src/07适配层/LinkBridge.{h,cpp}`（新增）, `src/09界面/主从/{LinkStatusText.h,LinkStatusText.cpp,LinkStatusStrip.h,LinkStatusStrip.cpp}`（新增）, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestLinkStatusText.cpp,TestLinkBridge.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: 架构线 09-14 发起协调（`docs/跨线协调-主从上屏.md`）：主从整套已在生产路径上跑，屏幕上一个字看不见。本轮按其建议**从链路状态那一格开始**——它不依赖件号，一主一从两个进程就能独立验收。
+  **三层**：`LinkStatusText` 纯文案层（四档 → 字/色/闪、件号错位句、漏件句，6 条用例）；`LinkBridge` 照 `AlarmBridge` 的样板把三个 `std::function` 回调转投主线程（4 条用例，其中一条**真起一条线程发**——元类型没注册时跨线程投递会被 Qt 静默拒绝、同线程那条照样通过，漏掉它问题只会在真机上出现）；`LinkStatusStrip` 横栏只摆与刷。
+  **两条文案判据的代价是真实的**：① `Connecting` 写成「重试中」而**绝不能出现「失败/断开/错误」**——它是正在按退避重试（100 ms 起翻倍到 5 s 封顶），写成失败会让现场去重启机器、拔网线，而正确处置是等；用例逐词断言这三个词不出现，防"顺手改得更醒目"。② 件号错位那句话**自带处置指引**（哪一站、为什么不可信含两个件号、请点复位对齐）——架构线故意不自动对齐，不点它失准状态永远清不掉。
+  **一处实测踩出来的顺序缺陷，已修并写进注释**：初版把三个回调挂在 `main()` 末尾（`window.show()` 前），实测主机装配完成到「从机A：握手中 → 已上线」只隔几毫秒、全在 `assembleAndStart` 里发生，回调挂在它之后那两次转变时还是空的——**日志记得清清楚楚，屏幕上永远看不到这条链路**，正是最难往回查的那种不一致。改为在 `assembleOnly` 里 build 之后、start 之前挂（`setVerdictSink` 也要求聚合器已建；换型/应用拓扑会重建聚合器，挂在这里每次重建都重挂），并把此刻 `linkStates()` 快照推一遍。横栏改为"第一条链路状态到达即显示"——`autoStart` 关着时装配还没发生、`isActive` 恒假，按它分支会让手点「启动」后装出的主从没有状态条。
+  **顺手改的换型缺口**：合并 origin/main（架构线 HC7–HC9）后，`RecipeManager` 的停/起回调原来只管 `assembler`，现在连 `linkAsm` 一起；起停顺序按架构线指正改成与 `assembleAndStart` 一致的**两边都链路先**（起时链路只是开始连、不阻塞，工位一起来就可能出结果；停时不让从机按旧方案继续上报）。
+  **实测**：造一主一从两份方案（会话临时目录，不进仓库），从机 `--headless` 监听 7351，主机 GUI；截图确认横栏「主从 | 从机A · 已上线」绿字、主机 OK 108 在跑；日志无 `Cannot queue`（元类型正确）。一桩虚惊：第一次跑主机没启动，追到是 `run/autoStart=false` 又回到了注册表（今天测试过程的残留），删掉恢复缺省即通。
+  **裁定回传**：用户在架构线那边定了「发现数据可能有错时默认停线 + 人工复位」；我与架构线一致认为「缺席工位判 NG」不是这条原则的实例（那是**没数据**的保守结论，不是**错数据**），原样保留。
+  **闸门**：0 错误 0 警告；全量 **771 passed / 0 failed**（18781 断言，合并后 761）；无头 `pass=20 result=ok`；单机 GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`；主从场景主机 `ExitCode=0`、0 条 `[ERROR]`。
+- **关联功能**: 主从上屏 / 跨线协调（架构线 → 界面线）
 
 ### 11:40 - 跨线协调：主从状态上屏，顺带补两处自查出来的缺口（架构线）
 - **修改文件**: `docs/跨线协调-主从上屏.md`（新增）, `src/05主从/{PlcPartSource.h,.cpp}`, `src/10应用/{LinkAssembler.h,.cpp}`, `HANDOFF.md`
@@ -46,6 +305,21 @@
   闸门：全量 **671 passed / 0 failed**（16167 断言，本轮前 656），连跑三遍一致，全目标构建零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`；没配 `partSource` 的方案行为与 HC7 完全一致。
 - **关联功能**: 高并发架构线 HC8 线级件号源（结项）
 
+### 09:37 - M1-T1 两态主窗口与五步导航（D1 落地，界面/HMI 线）
+- **修改文件**: `src/09界面/应用态/AppMode.{h,cpp}`（新增）, `src/09界面/设置导航/{SetupSteps.h,SetupSteps.cpp,SetupNavigator.h,SetupNavigator.cpp}`（新增）, `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,TopBar.h,TopBar.cpp}`, `src/07适配层/AppSettings.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/{TestAppMode.cpp,TestSetupSteps.cpp,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md`
+- **修改类型**: 新增
+- **修改内容**: M1 是总体计划的核心阶段——把三个平级顶层窗口收敛成「一个窗口、两个态」，后面每个新算子都长在这套骨架上。D1–D4 用户始终未回复，按总体计划 §8 的建议裁定并写进设计 §1。
+  **一处有意与总体计划不同，记为 D1a**。计划原写「换型期间 `AppMode` 进 `Switching` 子态」，本设计改成 `Mode{Run,Setup}` 两值 + **正交的 busy 标志**。换型是正交的一件事——生产态换型号、调机态试另一个方案都成立，换完要回到原来那个态。做成第三个枚举值的话：① 每个 `switch(mode())` 的消费者都得多写一支；② "换型前是哪个态"这个状态并没有因此消失，只是被藏到别处去记。
+  **启动态的裁定**（设计 §3.2）：记住上次的态，**但 `autoStart` 为真时恒返回 Run**。autoStart 存在的全部理由是"无人值守产线断电重启能自恢复"，若昨晚有人停在调机态就下班了，今早断电恢复后机器带着一整排工程师面板起来、判定区还是小的，恰好砸在它要守的那个场景上。压制**不擦**存的值——用户手动关掉 autoStart 后仍回到他上次停的态。认不出的存值回落 Run 而不是 Setup：对一台不知道自己该是什么样的机器，少给能力比多给安全。
+  **中央 `StationGrid` 一个实例原地不动**（设计 §3.4），换态只换它两侧。格子里存着每个工位当前那张图与冻结态，重建一次全没了、切回来是一片黑——而用户切到调机的动机往往正是"我看到画面上有问题，去设置里看看"，把他要看的那张图切没了是最糟的反馈。
+  **五步导航的判据抽成纯函数层 `SetupSteps`**（9 条用例）。最要紧的一条：Blocked 按「依赖的事实不成立」判，**不按「前一步 chip 不是 Done」**。后者会把五步连成僵硬的链，用户明明已经有图、有三个工具、判定也设好了，只因为输出字段一条都没勾（而那本来就是可选的）就被挡在别处。同理 `setupUsable()` 判的是"没有一步 Blocked"而不是"全部 Done"：不设判定也能跑（只出测量值，现场做数据采集很常见），要求全 Done 会逼着用户为了开机胡乱填一对上下限——**那比不判更危险，屏幕上会出现假的 OK**。另有一条防死锁：判定/输出因"还没跑出值"而 Blocked 不算拦路虎，否则就成了"要跑才有值、要有值才让跑"。
+  **「生产态一个改参入口都没有」设了两道闸**。第一道 `setVisible(false)` 而不是 `setEnabled`——禁用的按钮还看得见、还能被程序化 `click()`；第二道在 `editFlowRequested`/`nodeSetupRequested` 两个入口函数里再判一次 `AppMode`。两道都要：按钮不是唯一的入口，还有快捷键、右键菜单，以及将来某人新加的第三条路。
+  **两处是截图复核之后改的，不是一开始就想到的**。① 初版模式按钮叫「运行/设置」，与右边那个开系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」；改成「生产/调机」（现场本来就在用的说法，也正好对上两句 tooltip 里的「生产态」「调机态」），并把那个对话框按钮正名为「系统设置」——它自己的 tooltip 第一句写的就是这个。② 初版把模式开关挨着「实时/单帧」放，四个同样大小的按钮连成一排，看不出这是两组毫不相干的二选一（一个决定整个界面摆成什么样，一个只决定画面刷不刷）；移到左侧与产品名/方案名/工位站在一起——应用态是这条栏上最全局的东西。
+  **两态都用截图实地复核过**（2560×1600 DPI 感知抓屏）：调机态五步状态准确，生产态顶栏只剩「停止|实时|单帧|系统设置|主题」、编辑入口确实不出现。复核用的两个设置键（`run/autoStart`、`app/mode`）原本都不存在，用完已删除还原，注册表回到只有 `ui/theme` 的原状。
+  **本切片不删 `EditorWindow`**：它今天还持有本地试跑、应用拓扑、脏标记一整套逻辑，一次搬完风险过大。这是有意的两步走（设计 §3.5），M1-T7 之后再摘。调机态右栏五步面板本切片只落容器，摆一句诚实的占位文字而不是留空白——空白会让人以为界面坏了。
+  **闸门**：0 错误 0 警告；全量 **655 passed / 0 failed**（15987 断言，M1 开工前 641）；无头 `plugins loaded=24`、`pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。
+- **关联功能**: M1 操作骨架 / D1 三窗口收敛
+
 ### 09:15 - HC7-T3/T4/T5 主从接进组合根，两个真进程跑通（切片结项）
 - **修改文件**: `src/10应用/{LinkAssembler.h,.cpp}`（新增）, `src/10应用/{main.cpp,HeadlessRunner.cpp,SolutionAssembler.h,CMakeLists.txt}`, `src/05主从/{LinkWorker.h,.cpp,TimeSync.h,.cpp,README.md}`, `src/tests/{TestLinkAssembler.cpp}`（新增）, `src/tests/CMakeLists.txt`, `docs/验收记录-HC7.md`（新增）
 - **修改类型**: 新增/修改
@@ -69,6 +343,38 @@
   闸门：全量 **637 passed / 0 failed**（15842 断言，本轮前 622），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC7 主从上线接线
 
+### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
+- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
+  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
+  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
+  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
+  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
+  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
+  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
+  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
+  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
+  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
+  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
+  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
+  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
+- **关联功能**: 宿主接口 / 驱动与通讯线
+### 08:57 - M0 界面收口包：错误原因上屏、主题订阅补漏、叠加防护、命中区对齐（界面/HMI 线）
+- **修改文件**: `src/01视觉内核/DisplayPack.{h,cpp}`, `src/07适配层/LocalRunHint.{h,cpp}`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.cpp,PropertyPanel.h,PropertyPanel.cpp,ViewGeometry.h,ViewGeometry.cpp,HalconView.cpp}`, `src/09界面/图像视图/GlImageView.cpp`, `src/tests/{TestDisplayPack.cpp,TestCheckItemRows.cpp,TestLocalRunHint.cpp,TestViewGeometry.cpp,TestNodeItemHitZone.cpp}`
+- **修改类型**: 修改
+- **修改内容**: 缺口存档 U-07 / U-09 与 M0-T5 的一批收口。
+  **U-07 节点失败原因上屏（这一跳从前是断的）**。原因一路捕获到 `NodeReport::strErr` 就停在内核里，打包给界面时没抄过去——界面永远只看得到一个红点、看不到「为什么」，现场只能去翻日志文件。`NodeBrief` 尾追一个 `strError`（既有字段顺序不动），`buildDisplayPack` 逐节点原样抄一次，三处消费：① 编辑器节点卡的 tooltip；② **运行画面检查项表**新增失败行；③ 试跑提示行。
+  **列的分派是被表格布局逼出来的，不是随便定的**。检查项表五列里只有「检查项」是 `Stretch`，其余四列 `ResizeToContents` 且横向滚动条**永久关闭**。把长度不可控的原因摆进 ResizeToContents 的列，列宽会被撑到上千像素，把右边的「合格范围」「判定」整个挤出可视区——操作员看到一行红底却看不见判定，比看不到原因更糟。于是「节点名：原因」合并进第 1 列（Stretch 段的宽度由视口减去其余列算出，**结构上不会随内容增长**），完整原因挂成该行 tooltip。判定列写「**失败**」而不是「NG」：NG 是"量出来了但超差"，失败是"根本没量出来"，现场处理方式完全不同。
+  **顺带删掉一个重复出处**。`firstAbnormalText` 原来要再拿一份 `RunReport`、按节点名去它的 `nodes` 里线性找同一个节点取 `strErr`——那正是 `NodeBrief` 当时没有错误字段留下的绕路。U-07 之后那次联表查询与 `brief.strError` 恒等，删掉不改变一个字符的输出；换来的是这个函数不再要求调用方手里有 `RunReport`（**产线路径上根本没有**，界面收到的只有 `DisplayPack`），以及"原因"全程只剩一个出处、不会哪天分叉成两个说法。用例里 `res.report` 故意留空，钉的就是这一条。
+  **`setItems` 合并成 `setContent(items, errors)`**。不是为了省一次重建（虽然也省了），而是分两个 setter 就允许"只更新检查项、忘了更新错误"——上一轮的失败原因会挂在新一轮的表尾继续显示，操作员按着一条早已消失的原因去查一台正常的设备。合成一个方法从签名上杜绝它。
+  **M0-T5 叠加防护**。算子把"量不出来"写成 NaN 是本项目既定约定（`abi::CheckItem` 的缺值就是 NaN），而两个视图画叠加前**都没有**有限性检查。HALCON 那一侧的后果不是"少画一个圆"：`DispCircle`/`DispPolygon` 收到 NaN 会**抛异常**，异常从 `drawOverlays` 抛到 `redraw()` 的 try 里，紧跟其后的 `FlushBuffer()` 被整段跳过——屏幕冻在**上一张好图**上，操作员以为还在实时刷新（同一个机理 `DisplayPack.cpp` 里为未初始化的 `HImage` 分析过一次）；另外 Text 那一支的 `static_cast<Hlong>(std::llround(NaN))` 本身就是未定义行为。新增纯函数 `overlayDrawable()` 并在两个视图同点使用——**同一份叠加数据的两种画法，判据必须同源**，否则换个渲染引擎同一帧的表现就不一样。判据只覆盖**本种图元真正读到的字段**（Polyline/Rect 看 pts，Circle 看圆心半径，Text 按 pts 空否分岔）：`OverlayItem` 是几种图元共用的一个大结构，一律要求全字段有限会把画得出来的好图元一起挡掉。
+  **M0-T5 小键盘 Delete**。`FlowCanvas::keyPressEvent` 原来是 `modifiers() == Qt::NoModifier`，而小键盘的 Del 送上来的是 `Key_Delete` + **`KeypadModifier`**——那不是真修饰键，只是 Qt 标记"敲的是小键盘那颗"的位置标志。等式不成立，整段被跳过，删除节点在小键盘上**完全不响应**。现场用带小键盘的工业键盘、纯数字薄膜键盘的不在少数，而"按了没反应"用户一般不报修、只会以为软件就这样。比较前把它抠掉，`Ctrl+F`/`Shift+Delete` 那条原始约束一个字没放松。
+  **M0-T5 卡片命中区**。`NodeItem` 没重写 `shape()`，基类返回的是 `boundingRect()`，而它为了容下选中外框四周各多留了 2px——卡片外那一圈空白连同四个圆角切掉的角落全是可点中的。后果不只是"点歪了也能选中"：卡片密排时相邻两张卡的这圈余量**互相重叠**，落在重叠区的那一下由 Z 序决定归谁，用户看着点的是 A 却选中了 B；橡皮筋框选与连线碰撞检测走的同样是 shape()。抽成 static 纯函数 `cardShape()`（同 `runButtonRect()` 的既有做法）让它能在没有 `QGuiApplication` 的测试进程里被钉住，`paint()` 与 `shape()` 共用同一块几何。用例含一条反向保护：收窄之后「运行到此」▶ 热区必须仍整个在命中区内——它贴着标题条右上角，正是被圆角削掉的位置。
+  **U-09 三条**。① `PropertyPanel` 是手算颜色那一批里唯一**没订阅** `Theme::changed` 的：提示条的红/橙是行内样式表（`color: #rrggbb`，取自令牌但写进去就固化成十六进制），全局 QSS 重生成盖不过行内样式，切到浅色后深色那档偏亮的红仍挂在浅底上，而"参数被拒绝了"恰恰是必须看清的一句。改为只存"哪一档"不存颜色值（存颜色正是这条缺口的成因），订阅信号重新取色。② `Theme.cpp` 两处 `QSettings` 两参构造在 Qt 6 里**写死 NativeFormat**，测试的 `setDefaultFormat(IniFormat)+setPath` 对它不起作用，会把测试值写进使用者真实注册表；改四参，与 `AppSettings` 同一口径，生产行为不变。③ 节点设置窗口那个按钮叫「试跑」，编辑器顶栏**同样动作**的按钮叫「试跑一帧」——背后都是 `runAllClicked`。统一取长的那个：「一帧」正是要和"连续运行"划清界限的那部分信息。
+  **一条查证后判定为"不是缺陷、不改"**：`ToolBox` 的搜索到不了 `bHiddenByDefault` 的工具（目前只有「模板」）。按一般 UX 直觉该让搜索穿透隐藏项，但本项目把它隐藏的**记载理由**是"摆在正常工具箱里容易被误当成一个可以随手拖进流程的普通算子"——那是关于**被看见**的论证，对搜索结果同样成立（搜索常常只是更快的浏览，并不证明专家意图）。而且 `setHiddenTypesShown()` 已经是设计好的显式开关，让搜索绕过这个标志会把它架空。按既有裁定不动。
+  **闸门**：18 个受影响的 .cpp **强制重新编译**（先改时间戳，避免拿一次空转的增量构建冒充"零警告"）——0 错误 **0 警告**；全量 **641 passed / 0 failed**（15907 断言）；无头 `plugins: loaded=24 skipped=0`、`pass=20 result=ok`、退出码 0；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**、干净停机。
+- **关联功能**: M0 界面收口包 / 缺口存档 U-07、U-09、M0-T5
 ### 02:45 - M6d 收口：四道闸门复跑 + README 与 HANDOFF 回填
 - **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改
@@ -134,24 +440,8 @@
 - **关联功能**: 成像质量 / 算法线
 
 ## [2026-09-13]
-### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
-- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
-- **修改类型**: 新增
-- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
-  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
-  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
-  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
-  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
-  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
-  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
-  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
-  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
-  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
-  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
-  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
-  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
-- **关联功能**: 宿主接口 / 驱动与通讯线
 
+## [2026-09-13]
 
 ### 23:56 - HC6-T8 生产传输绑定 + HC6 切片结项（架构线）
 - **修改文件**: `src/10应用/{CommLinkTransport.h,.cpp}`（新增）, `src/10应用/CMakeLists.txt`, `src/05主从/README.md`, `src/tests/{TestCommLinkTransport.cpp}`（新增）, `src/tests/CMakeLists.txt`, `docs/验收记录-HC6.md`（新增）
@@ -174,33 +464,6 @@
   九条用例全部自己造四个时间戳，不依赖真时钟也不睡秒，钉的是那个公式本身而不是本机这一刻的调度运气。全绿后注入两处变异复核（取最后一个样本而不是往返最小的、拆掉负往返闸），**恰好 ④ 与 ⑤ 红且无旁落**。
   `05主从/README.md` 补了「已知局限」一节：非对称延迟、远程命令没有「等做完」的语义（`Ack` 异步回来但本层不做 seq → 命令的关联表）、生产上的 TCP 绑定还没接。
   闸门：全量 **599 passed / 0 failed**（15559 断言，本轮前 590），全目标构建零警告，无头 `pass=20 result=ok`。
-- **关联功能**: 高并发架构线 HC6 主从底座
-
-### 23:40 - HC6-T6 从机代理 SlaveAgent：收命令、上送结果、失联缓冲补发（架构线）
-- **修改文件**: `src/05主从/{SlaveAgent.h,.cpp}`（新增）, `src/05主从/{LinkSession.h,.cpp,LinkMessage.h,.cpp,README.md}`, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestSlaveAgent.cpp}`（新增）, `src/tests/CMakeLists.txt`
-- **修改类型**: 新增/修改
-- **修改内容**: 从机那一端的总机：收主机的六类命令（推方案、改参数、触发、控制、取图、对时）、派给本机工位、把结果送回去、断网时缓着重连后补发。**命令怎么执行不在本类**——它派给 T5 的 `IStationExecutor`（生产上就是 `LocalExecutor`），于是「从机跑一个工位」与「主机跑一个本机工位」走的是同一段代码。
-  **失联缓冲是本轮唯一有真取舍的地方，三条决定都写进了类注释与 README**：① **有界**——一次长断网就能把从机内存吃光，而那台机上还跑着产线；② 环满**丢最旧**——断网期间产线仍在跑，重连后主机最想知道的是「现在什么情况」，代价是断网初期的记录先没；③ **丢了多少必须上报**（心跳新增 `nUplinkDropped`，累计值）。第三条比前两条都重要：「主机知道自己缺了 37 条」与「主机以为拿到了全部」是完全不同的两件事——追溯时前者是可接受的结论，后者是事故。补发**按原顺序**（乱序会让主机的件号汇总把新件当成迟到的旧件），且**每拍有上限 64 条**——重连那一瞬间把几百条一次灌出去，等于刚恢复就先把节拍拖垮一次。
-  **每条命令都回 Ack 且 seq 对得上**：这补上了 T5 留的那个口子——主机 `send()` 的 true 只是「发出去了」，Ack 是它唯一能知道「做成了没有」的途径。工位自己拒绝时原因原样带回主机，不在中间被改写成一句笼统的失败。
-  **三处「宁可明确拒绝也不静默」**：本机没有那条命令点名的工位 → 拒绝并把工位名写进报文（静默丢的话主机会以为照做了，方案版本与件号从此全线错位）；不认识的控制动作 → **原样说出它的名字**被拒（`ControlMsg` 用字符串而不是枚举值就是为了这一条）；没接取图回调 → 拒绝而不是不理（不理的话主机界面上的「取图」按钮永远转圈）。
-  取图按 **256 KiB 一片**发：单帧载荷上限虽是 64 MiB，但一片太大会长时间占住链路，让心跳与命令排在它后面——取图是最不急的那件事，不该挡住别的。对时把 `t1` **原样回带**（主机靠它把乱序/重复的应答对上号），`t2`/`t3` 分开取，好把从机自己的处理时间从往返里减掉。
-  顺带给 `LinkSession` 加了 `setHeartbeatPayload`：会话只知道「该发心跳了」，而帧数、丢弃数、帧率、相机在没在线这些只有从机代理知道。
-  **RED 是真的**：失联缓冲那三条（⑥⑦⑧）首轮就红——原因是用例只断了从机那一侧，而主机是主动连的一方、不会察觉，重连后一直等一条永远不来的 Hello。那是替身与真链路的差异造成的假象，改成 `drop()` 两端一起断并丢掉线上在飞的字节（真 TCP 断开就是这样）。另有一处：心跳**不进**主机的 frameSink（会话有意不派发——心跳是链路的事不是业务的事），用例改成直接看线上的字节。全绿后再注入两处变异复核（丢最旧改成丢最新、工位不存在时静默返回），**恰好 ⑧ 与 ② 红且无旁落**。
-  闸门：全量 **590 passed / 0 failed**（15481 断言，本轮前 580），全目标构建零警告，无头 `pass=20 result=ok`。
-- **关联功能**: 高并发架构线 HC6 主从底座
-
-### 23:35 - HC6-T5 工位执行器：本地与远程同一个接口（架构线）
-- **修改文件**: `src/05主从/{IStationExecutor.h,LocalExecutor.h,.cpp,RemoteExecutor.h,.cpp}`（新增）, `src/05主从/{LinkMessage.h,.cpp,README.md}`, `src/01视觉内核/{StationRunner.h,.cpp,CMakeLists.txt}`, `src/tests/{FakeLinkTransport.h,TestStationExecutor.cpp}`（新增）, `src/tests/{TestLinkSession.cpp,TestLinkMessage.cpp,CMakeLists.txt}`
-- **修改类型**: 新增/修改
-- **修改内容**: 「单机是主从的特例」这句话此前只是文档里的一行；本轮让它在代码里成立——主机侧的调度只认 `IStationExecutor`，本机工位走 `LocalExecutor`（**一行网络代码都没有**），远程工位走 `RemoteExecutor`（把四个动作编成消息），`StationDef::strExecutor` 的 `"local"` / `"slave:<名字>"` 就是选哪一个。判据 ⑨ 是这条的可执行形式：一段只认接口的 `driveOne()` 驱动本地与远程两者，行为一致。
-  **写用例时挖出一个真窟窿并补上**：主机说「触发第 42 件」，可回来的结果上**没有 42**。件号平时是 `FrameClock`/相机打在帧上的，而软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件，`PartAggregator` 按件号汇总的一整套跟着落空。修法是给 `softTrigger` 加一个可选件号（缺省 0，既有调用方一字不动），挂在本次触发上、由随后那一轮取走；**帧上已有号时以帧为准**（硬触发/PLC 在那一刻打的号比主机「我以为这是第几件」更接近真相，主机的计数会因为丢帧而错位）。超时记录同样带号——「第 42 件那一站没拍到图」正是主机最需要知道的一条，不带号的话它变成一条没人认领的 NG。
-  **给 `RunRecordMsg` 补了 `hasFrame` 位**：不带它的话，从机的软触发超时记录（压根没拍到图）与一条真判了不合格的记录在主机那头长得一模一样，而架构文档 §16-4 明说「报文要让人一眼分得清『没检』与『检出不合格』」。语义沿用 `07适配层/README` 已立的契约——**为真也可能没有像素**；缺字段时按「有帧」读（滚动升级的前提）。
-  **参数值的 JSON 换算收进 `LinkMessage`**，主从两端共用一份：装的是**一个裸 JSON 值**（`12.5` / `true` / `"文字"`），不自造类型标记也不外面再套壳（套壳的话线上变成 `{"v":12.5}`，而选 JSON 本来就是为了抓包能看懂）。实现借 Qt 的编解码器（临时包成单元素数组再剥方括号），**不手写转义表**——带引号、反斜杠、中文的参数值现场都会出现，自写一份转义是经典翻车点。
-  **两处刻意的「不做」**：远程执行器**不在主机侧校验参数**（注册表在从机那一端，主机猜一遍会在两端规格不同的那天给出没有依据的判断）；远程**不缓存命令等上线再补发**（补发的命令到达时现场早已换了件甚至换了产品，比丢命令危险得多——补发只对上报方向有意义）。
-  **最容易被误用的一条写进了接口头与 README**：`true` 两边不是一个意思，本地是「做完了」，远程是「发出去了」。不做成「等应答再返回」是因为那会让主机的调度循环阻塞在网络往返上，一台从机没响应就能拖垮整条线的节拍。
-  结果入口做成 `LocalExecutor::onRecord` / `RemoteExecutor::dispatch` 由拥有者喂进来，**不去抢工位的发布回调**（一个工位只能有一个发布者，抢过来界面那条链就断了），`dispatch` 还负责认工位——一条会话上挂多个远程工位是常态，分不开的话 A 工位的结果会被算到 B 头上，那比丢结果更糟。
-  九条用例全绿后注入两处变异复核（拆掉件号兜底、拆掉工位分辨），**恰好 ① 与 ⑧ 红且无旁落**。链路传输替身抽成 `FakeLinkTransport.h` 与 `FakePlc` 同款共用。
-  闸门：全量 **580 passed / 0 failed**（15330 断言，本轮前 569），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
 ### 23:44 - H2 SPC 终审修复波：六项缺陷一次修复（界面线）
@@ -236,6 +499,58 @@
   `--frames 20 --fps 20` → `pass=20 result=ok`；12 秒 GUI 冒烟正常退出（`ExitCode=0`），
   `logs/quartz.log` 新增 47 行、**0 条 `[ERROR]`**。
 - **关联功能**: H2 SPC 控制图与工序能力工作包 / 终审修复波 / 界面线
+
+### 23:42 - M5-T2 Q4 补课：生产板 BH-CF240-R1.0 检测不出来，连带修出一个「读数偏半格」的隐患
+- **修改文件**: `src/01视觉内核/{CalibCodedBoard.h,.cpp}`, `src/tests/TestCalibCodedBoard.cpp`, `tests_data/calib/coded_board_02.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: 用户 09-13「先验证精度，然后看开发任务是否完成，没完成就继续开发」。翻用户图片目录时发现除了先前那张裁剪样图（`1234.bmp`，934×1216），还有两张**全分辨率实拍图**：`111.bmp`（3648×5472）与 `微信图片_20260228215716_2278_1.bmp`（5472×3648，板上印着 **BH-CF240-R1.0 B**）。拿检测器一跑，**两张都是 0 个码**——第一版是照着那张样图写的，到真正的生产板上完全不工作。
+  **① 两块板差在六处，每一处都能单独让检测归零**：符号 10×10 模块 → **16×16**；极性 dark_on_light → **light_on_dark**；码内容 `"80,10"` → **`"75,95 V1 P2 MM"`**；模块 9.5 px → **18.4 px**；格距 52.55 px → **166.26 px**；码间距 10 格 → **5 格且呈棋盘式隔一个放一个**。极性与符号规格 HALCON 自己会试，要处理的是**内容格式**与**模块尺寸**两项。
+  **② 内容格式**：全式是 `X,Y V<版本> P<符号跨几格> <单位>`。第一版解析器「按逗号切两半、两半都当数字」，到这里会把 `"105 V1 P2 MM"` 整段丢给 `toDouble` 而失败。改成：逗号后按空白再切，第一段是 Y，其余里第一个非数字、非 V/P 开头的当单位。单位字段的语义从实测反推——码中心 `[80,90]` 与 `[80,100]` 相距 1668.8 px，除以内容差 10 得 **166.9 px/单位**，与实测格距 166.26 px 吻合，所以 **1 内容单位 = 1 格 = 1 mm**（与板号 R1.0、用户说的 1 mm 格距三方自洽）。`P2` 也对得上：符号 294 px ÷ 166 = 1.77 ≈ 2 格。
+  **③ 模块尺寸做成搜索梯队**（`vecModuleWindows`，缺省 4 档，first-hit 即停）。**不能开一个大范围**：实测 2–100 在 3648×5472 上**一个码都解不出来**（搜索空间炸了），15–60 立刻解出 13 个。另记：`module_size_max` 的硬上限是 **100**，填 120 报的是「Invalid module size」这种看不出哪头越界的话。新增诊断 `nModuleWindowUsed`（用上了第几档）——现场据此能把梯队调窄。
+  **④ 加了一块永久测试资产** `tests_data/calib/coded_board_02.png`（2062×1259，从 `111.bmp` 上裁：解出全部 13 个码，取离图心最近的 3 个，外接框四边各放 200 px；**不缩放**，缩放会同时改模块尺寸与格距，那就不是这块板了）。两块板都进回归，往后改检测器得同时顾到两种内容格式。
+  **⑤ 顺带修掉一个自己刚写进去的隐患：MM 板上格距填错会让读数偏半格而毫无提示。** 原本以为「码自带单位时格距只影响吸附网格，最多少收几个点，读数不会错」，**写了用例一测，是错的**：拿这块 1 mm 的板填 2 mm，网格变 2 mm 一格，真实格点有一半落在半格上，相位由圆均值定、落到哪边是随机的，于是 81 mm 处的角点被判成 **82 mm**——检测「成功」、点数看着也合理、每个读数差整整 1 mm。对策是**两侧都查**：把网格加密一倍再吸一次，多收出一大批就说明格距填大了；放粗一倍仍收得动，就说明填小了（这一档读数不偏，但会把噪声当格点收进来，实测 99 个真点外多出 34 个捏造的观测，标定看不出哪些是捏的）。
+  两个门槛**都是在四张真图上量出来的**：加密比填对时 1.21/1.24/1.34、填大一倍时 2.62/3.50/3.70 ⇒ 取 **2.0**；放粗比填对时 0.23/0.26/0.29、填小一倍时 0.74 ⇒ 取 **0.5**。两边各留 1.5 倍以上余量。判据本身（整格/半格/双格三个格点数）留在 `CalibBoardDetection` 里，排障时能直接看见，不是只看到一句结论。**简式内容那一档查不了也不查**——数字本身就是格，「一格几毫米」是板的制造参数，图里没有答案；这是信息量的边界，用例 ④ 钉的就是那一档只能整体缩放的行为。
+  **⑥ 一个加了又删的诊断**：本想给「最坏的那个角点差多少格」做公差预算，加完一测，四张真图上一律是 0.248–0.250 ——它在构造上就 ≤ 吸附容差（0.25），**量的是门槛不是镜头**。删掉，并把这个结论写在字段原处，免得后人再加一遍。
+  **⑦ 实测（生产板全幅 `111.bmp`）**：13 个码全解、**728 个角点**（原始 4640），格坐标铺满 X[69,91] × Y[88,120]，与 3648×5472 ÷ 166 px ≈ 22×33 吻合；实测格距 166.26 px ⇒ **6.0 µm/px**；吸附残差 **93.5 µm RMS**。另一张 `微信图片_..._2278_1.bmp` 格距 166.39 px（与前者差 **0.08%**，基本可判同一套光学），拍的是板上另一片（X[-35,-4]），码内容带负数也解得对。
+  闸门：全量 **521 passed / 0 failed**（16595 断言，本轮新增 3 用例 / 353 断言），零警告。
+- **关联功能**: M5-T2 编码棋盘格标定（Q4 检测）
+
+### 23:42 - 精度验证的结论：能验的已验，微米级那一档卡在缺数据
+- **修改文件**: 无（结论记录）
+- **修改类型**: 说明
+- **修改内容**: 按用户要求先验精度。分三层如实说：
+  **① 算法本身的精度——已验，用的是真多姿态数据。** Q2 的留出法跑在 HALCON 自带的标定图集上（真实相机、多姿态），结论已进用例：**选镜头模型要看留出误差，不能看拟合残差，也不能看单个参数的不确定度**（多项式模型焦距不确定度 312% 却在留出上赢除式 25 倍——单参数不确定度 ≠ 预测不确定度）。
+  **② 用户这块板的检测精度——已验，用的是用户自己的两张全幅实拍图。** 728 / 434 个角点，格点无重号，由码推出的格距与独立量法互相印证，吸附残差 93.5 / 104.6 µm RMS。**这个残差不是检测器的误差，是镜头畸变**——吸附用的是投影映射，投影能精确描述「针孔相机看一个平面」，装不下畸变。换句话说它量的正是**非线性标定要消掉的那一份**：在这套光学上约 **94 µm**，相当于 15 个像素。这也就是「为什么不能只用四点像素当量」的定量回答。
+  **③ 用户这套光学的端到端微米精度——验不了，缺数据，不是缺代码。** 标定至少要 **3 个不同姿态**（`kMinPoses`，低于它焦距与工作距离在数学上分不开），手上只有 **2 张**全幅实拍图，且两张拍的是板上不重叠的两片、姿态都接近正对——即便放宽到 2 张也是近退化的。合成姿态代替不了：原图自带畸变，投影变换把畸变也一起扭了，五张合成图之间**不存在自洽的相机模型**（实测重投影 7.86 px，正常应在 0.1 px 量级）。
+  **所以要请现场补的就是一件事**：同一台相机、同一个镜头、同一个工作距离，**拍 3 张以上（推荐 10–15 张）板图，板分别前后左右倾 20–30°、并让板在视场里走遍中心与四角**。拿到之后直接跑 `CalibSolver::holdoutValidate`，就能报出能写进验收单的微米数；在那之前，编码板标定在这套光学上的准确度是**未知**，任何数字都是编的。
+- **关联功能**: M5-T2 精度验收
+
+### 23:40 - HC6-T6 从机代理 SlaveAgent：收命令、上送结果、失联缓冲补发（架构线）
+- **修改文件**: `src/05主从/{SlaveAgent.h,.cpp}`（新增）, `src/05主从/{LinkSession.h,.cpp,LinkMessage.h,.cpp,README.md}`, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestSlaveAgent.cpp}`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: 从机那一端的总机：收主机的六类命令（推方案、改参数、触发、控制、取图、对时）、派给本机工位、把结果送回去、断网时缓着重连后补发。**命令怎么执行不在本类**——它派给 T5 的 `IStationExecutor`（生产上就是 `LocalExecutor`），于是「从机跑一个工位」与「主机跑一个本机工位」走的是同一段代码。
+  **失联缓冲是本轮唯一有真取舍的地方，三条决定都写进了类注释与 README**：① **有界**——一次长断网就能把从机内存吃光，而那台机上还跑着产线；② 环满**丢最旧**——断网期间产线仍在跑，重连后主机最想知道的是「现在什么情况」，代价是断网初期的记录先没；③ **丢了多少必须上报**（心跳新增 `nUplinkDropped`，累计值）。第三条比前两条都重要：「主机知道自己缺了 37 条」与「主机以为拿到了全部」是完全不同的两件事——追溯时前者是可接受的结论，后者是事故。补发**按原顺序**（乱序会让主机的件号汇总把新件当成迟到的旧件），且**每拍有上限 64 条**——重连那一瞬间把几百条一次灌出去，等于刚恢复就先把节拍拖垮一次。
+  **每条命令都回 Ack 且 seq 对得上**：这补上了 T5 留的那个口子——主机 `send()` 的 true 只是「发出去了」，Ack 是它唯一能知道「做成了没有」的途径。工位自己拒绝时原因原样带回主机，不在中间被改写成一句笼统的失败。
+  **三处「宁可明确拒绝也不静默」**：本机没有那条命令点名的工位 → 拒绝并把工位名写进报文（静默丢的话主机会以为照做了，方案版本与件号从此全线错位）；不认识的控制动作 → **原样说出它的名字**被拒（`ControlMsg` 用字符串而不是枚举值就是为了这一条）；没接取图回调 → 拒绝而不是不理（不理的话主机界面上的「取图」按钮永远转圈）。
+  取图按 **256 KiB 一片**发：单帧载荷上限虽是 64 MiB，但一片太大会长时间占住链路，让心跳与命令排在它后面——取图是最不急的那件事，不该挡住别的。对时把 `t1` **原样回带**（主机靠它把乱序/重复的应答对上号），`t2`/`t3` 分开取，好把从机自己的处理时间从往返里减掉。
+  顺带给 `LinkSession` 加了 `setHeartbeatPayload`：会话只知道「该发心跳了」，而帧数、丢弃数、帧率、相机在没在线这些只有从机代理知道。
+  **RED 是真的**：失联缓冲那三条（⑥⑦⑧）首轮就红——原因是用例只断了从机那一侧，而主机是主动连的一方、不会察觉，重连后一直等一条永远不来的 Hello。那是替身与真链路的差异造成的假象，改成 `drop()` 两端一起断并丢掉线上在飞的字节（真 TCP 断开就是这样）。另有一处：心跳**不进**主机的 frameSink（会话有意不派发——心跳是链路的事不是业务的事），用例改成直接看线上的字节。全绿后再注入两处变异复核（丢最旧改成丢最新、工位不存在时静默返回），**恰好 ⑧ 与 ② 红且无旁落**。
+  闸门：全量 **590 passed / 0 failed**（15481 断言，本轮前 580），全目标构建零警告，无头 `pass=20 result=ok`。
+- **关联功能**: 高并发架构线 HC6 主从底座
+
+### 23:35 - HC6-T5 工位执行器：本地与远程同一个接口（架构线）
+- **修改文件**: `src/05主从/{IStationExecutor.h,LocalExecutor.h,.cpp,RemoteExecutor.h,.cpp}`（新增）, `src/05主从/{LinkMessage.h,.cpp,README.md}`, `src/01视觉内核/{StationRunner.h,.cpp,CMakeLists.txt}`, `src/tests/{FakeLinkTransport.h,TestStationExecutor.cpp}`（新增）, `src/tests/{TestLinkSession.cpp,TestLinkMessage.cpp,CMakeLists.txt}`
+- **修改类型**: 新增/修改
+- **修改内容**: 「单机是主从的特例」这句话此前只是文档里的一行；本轮让它在代码里成立——主机侧的调度只认 `IStationExecutor`，本机工位走 `LocalExecutor`（**一行网络代码都没有**），远程工位走 `RemoteExecutor`（把四个动作编成消息），`StationDef::strExecutor` 的 `"local"` / `"slave:<名字>"` 就是选哪一个。判据 ⑨ 是这条的可执行形式：一段只认接口的 `driveOne()` 驱动本地与远程两者，行为一致。
+  **写用例时挖出一个真窟窿并补上**：主机说「触发第 42 件」，可回来的结果上**没有 42**。件号平时是 `FrameClock`/相机打在帧上的，而软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件，`PartAggregator` 按件号汇总的一整套跟着落空。修法是给 `softTrigger` 加一个可选件号（缺省 0，既有调用方一字不动），挂在本次触发上、由随后那一轮取走；**帧上已有号时以帧为准**（硬触发/PLC 在那一刻打的号比主机「我以为这是第几件」更接近真相，主机的计数会因为丢帧而错位）。超时记录同样带号——「第 42 件那一站没拍到图」正是主机最需要知道的一条，不带号的话它变成一条没人认领的 NG。
+  **给 `RunRecordMsg` 补了 `hasFrame` 位**：不带它的话，从机的软触发超时记录（压根没拍到图）与一条真判了不合格的记录在主机那头长得一模一样，而架构文档 §16-4 明说「报文要让人一眼分得清『没检』与『检出不合格』」。语义沿用 `07适配层/README` 已立的契约——**为真也可能没有像素**；缺字段时按「有帧」读（滚动升级的前提）。
+  **参数值的 JSON 换算收进 `LinkMessage`**，主从两端共用一份：装的是**一个裸 JSON 值**（`12.5` / `true` / `"文字"`），不自造类型标记也不外面再套壳（套壳的话线上变成 `{"v":12.5}`，而选 JSON 本来就是为了抓包能看懂）。实现借 Qt 的编解码器（临时包成单元素数组再剥方括号），**不手写转义表**——带引号、反斜杠、中文的参数值现场都会出现，自写一份转义是经典翻车点。
+  **两处刻意的「不做」**：远程执行器**不在主机侧校验参数**（注册表在从机那一端，主机猜一遍会在两端规格不同的那天给出没有依据的判断）；远程**不缓存命令等上线再补发**（补发的命令到达时现场早已换了件甚至换了产品，比丢命令危险得多——补发只对上报方向有意义）。
+  **最容易被误用的一条写进了接口头与 README**：`true` 两边不是一个意思，本地是「做完了」，远程是「发出去了」。不做成「等应答再返回」是因为那会让主机的调度循环阻塞在网络往返上，一台从机没响应就能拖垮整条线的节拍。
+  结果入口做成 `LocalExecutor::onRecord` / `RemoteExecutor::dispatch` 由拥有者喂进来，**不去抢工位的发布回调**（一个工位只能有一个发布者，抢过来界面那条链就断了），`dispatch` 还负责认工位——一条会话上挂多个远程工位是常态，分不开的话 A 工位的结果会被算到 B 头上，那比丢结果更糟。
+  九条用例全绿后注入两处变异复核（拆掉件号兜底、拆掉工位分辨），**恰好 ① 与 ⑧ 红且无旁落**。链路传输替身抽成 `FakeLinkTransport.h` 与 `FakePlc` 同款共用。
+  闸门：全量 **580 passed / 0 failed**（15330 断言，本轮前 569），全目标构建零警告，无头 `pass=20 result=ok`。
+- **关联功能**: 高并发架构线 HC6 主从底座
 
 ### 23:11 - H2 SPC 工作包验收——合成漂移序列截图核对（界面线）
 - **修改文件**: `docs/images/h2-spc-drift.png`（新增）, `docs/superpowers/specs/2026-09-13-quartz-h2-spc-charts-design.md`, `src/09界面/运行画面/TopBar.cpp`, `DEVLOG.md`
@@ -299,6 +614,19 @@
   `05主从/README.md` 补上四个已落地文件的状态与**六条不许改的约束**（不依赖 04通信、不自起线程、握手前不发业务消息、拒绝要先告知再断、口令绝不进报文与日志、重连成功后退避归位），每条写清代价换来的是什么，免得后来者当风格问题抹平。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 22:50 - M5-T2 Q4/Q5 DataMatrix 编码棋盘格：检测器 + 标定链（精度待真图验证）
+- **修改文件**: `src/01视觉内核/{CalibCodedBoard.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibCodedBoard.cpp,TestCalibCodedSolve.cpp（均新增）,CMakeLists.txt}`, `tests_data/calib/coded_board_01.png`（新增，用户实拍图）, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-13 问「手动标定、棋盘格/二维码棋盘格、手动输入像素当量这三种做了吗」——前两项已有（`setScale`/`solveScale`；`setNPoint` + Q3 采点会话），**编码棋盘格是空白**（M5-T1 的 plate 模式用的是 HALCON 圆点板，那不是棋盘格）。用户指定 **DataMatrix 编码板、格距 1 mm** 并提供实拍图。
+  **① 板的约定是从实拍图量出来的，不是照标准猜的**：格边长 52.5 px（灰度自相关，主周期 105 px 是黑白一对）；DataMatrix ECC200、10×10 模块、dark_on_light、占 2×2 格；码间距 10 格；码内容 `"80,10"` 这类是**以格为单位的板坐标**（内容差 10 个单位对应 527 px，除下来 52.7 px/单位，与格边长 52.5 吻合）。格距 1 mm 时这对数字直接就是毫米。
+  **② 检测分三步**：码解身份并拟近似的板→像素映射；`points_sojka` 找亚像素角点（其定义正是「两条非共线灰度边的交点」）；把角点投回板坐标吸附到整格并迭代重拟，顺带滤掉码内部/噪声/板外的点。「整格偏置是 0 还是 0.5」不猜，用小数部分的圆均值从数据里量。**用编码板的理由**：普通棋盘格的角点没有身份，靠数格子推过去，板拍不全或转 90° 就整体错位——而错位后标定照样解得出、只是每个读数都错。
+  **③ 实测**：4 个码全解出；认出 **421 个角点**（原始候选 5384），与这张图应有的数量（934×1216÷52.5≈18×23）吻合；由码推出的格距 **52.55 px** 与独立自相关量的 52.5 px 吻合——两条不相干的路互相印证；同一格点无重号。吸附残差 0.116 格不是检测器误差而是**镜头畸变**（吸附映射是投影的，装不下畸变）。
+  **④ 三个坑**：`find_data_code_2d` 的 `stop_after_result_num` **默认 1**，找到一个就收工——一开始只解出 1 个且换参数回来的是**不同的**那一个，看着像检测不稳定（已写成用例第一条判据）；`points_sojka` 的 `SigmaW∈[2,3]`、`SigmaD∈[0.6,1]` 越界报「控制参数 3 取值错误」看不出是哪一个；**格距不能在板原点处量**（本线自己的 bug，投影映射下局部尺度随位置变，而板原点远在画面外，量出 49.77 而非 52.55）。另有一处：残差门槛我当初写 0.1 是**没测就拍的**，实测 0.116 才发现，已按实测改并写明理由。
+  **⑤ Q5 标定链打通，但精度没验证也验证不了**：`solveCodedBoard` 把点对喂 HALCON 的**自定义标定物**（全局 3D 点表 + 逐图观测下标 + 每图初始位姿，位姿由 `vector_to_pose` 的 planar_analytic 现解），之后 CalibTable/质量评估/留出法全部复用。只有一张实拍图，多姿态是投影变换合成的——原图本身带畸变，变换把畸变也扭了，五张图之间**不存在自洽的相机模型**，实测重投影 **7.86 px**（正常 0.1 px 量级）、量 10 格得 10.567 mm。**因此用例只验链路与结构**，量长度那条门槛放到 1 mm 并写明不是精度判据（下标错位会差数量级而非 5.7%），**重投影误差刻意不设门槛**——设一个宽松的只会让人以为这里在把关精度。单图会被明确拒绝并说明「焦距与工作距离在数学上分不开」。
+  **⑥ 挡着精度验收的待办**：需要现场给 **3 张以上真实不同姿态**的板图（前后左右各倾 20–30°），之后直接跑 Q2 的留出法即可报出能写进验收单的微米数。在那之前编码板标定的准确度是**未知**的。
+  闸门：全量 **518 passed / 0 failed**（16242 断言，本轮新增 5 用例 / 约 1350 断言），零警告，全目标构建退出码 0。
+- **关联功能**: M5-T2 编码棋盘格标定（Q4 检测 / Q5 链路）
+
 ### 22:48 - HC6-T3 主从消息集 LinkMessage（架构线）
 - **修改文件**: `src/05主从/{LinkMessage.h,.cpp}`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestLinkMessage.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
@@ -335,11 +663,32 @@
 - **修改内容**: HALCON 的临时内存缓存缺省是 exclusive（每线程各留一份），多工位多线程下实测**多占 2.58 GB**——在一台按「大图×多相机」算过预算的机器上，这是凭空多出来的一整个相机的池子。缺省改成 `idle`（用完即还），可用环境变量 `QUARTZ_HALCON_MEM_CACHE` 覆盖。用例钉的不是「省了多少」（两次测量的分布完全重叠，写成断言只会得到随机红灯），而是「**真的设进了 HALCON**」——从 HALCON 读回来而不是读自己那份副本、缺省确实是 idle、环境变量确实能覆盖、策略名进得了日志。
 - **关联功能**: 高并发架构线 HC4 内存治理
 
+### 21:30 - M5-T2 Q3 采点会话（九点走位）：指得出是哪一个点采错了
+- **修改文件**: `src/01视觉内核/{CalibPointSession.h,.cpp（新增）,CMakeLists.txt}`, `src/tests/{TestCalibPointSession.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
+- **修改类型**: 新增
+- **修改内容**: `CalibPointSession` —— N 点标定的采点模型与诊断。逐点增删改、**排除而非删除**（现场怀疑某点时先排除看看，万一更差还要能加回来）、每个点的实时残差、几何退化与覆盖度在采点**过程中**就报（等走完九个点再说「这些点排成一条线」，人已经白走了一圈）。界面归 UI 会话，机械坐标通道归驱动通讯会话，本类只在点上留一个「坐标是哪来的」标记（手输/上游节点/通信读回），排障时据此决定先核对什么。
+  **核心是留一法**：逐个把点拿掉重解，看总残差改善多少。实测——九个好点残差 1.32e-14 mm 且**不误报**；第 4 个点机械坐标输错一位（100.0 敲成 10.0）后总残差 6.85 mm，点名第 4 个、增益 6.9e12；像素采偏与远处杠杆点两种坏法同样指得准。
+  **一条被实测否掉的设计说法，已记进代码与规格**：原本论证是「坏点把拟合拖歪、最大残差会指错人、只有留一法指得准」，为验它专门造了高杠杆点用例——结果杠杆点自己的残差 1.1576 mm 仍是全场最大，九个铺开的好点把拟合按得很稳。**单个粗大错误时，「取残差最大的那个」与留一法结论一致。** 留一法真正多给的是「排除它能好 N 倍」这个**可执行的量**（最大残差只说谁最差，不回答值不值得重跑一趟）与「排除后确实回到噪声级」这道确认。两者分家的情形（多坏点互相掩护、好点稀疏）本仓库合成数据造不出来，**不硬造用例去撑没验证过的说法**——多坏点那条因此只守「不误报、一次只标一个」。
+  凸包面积用浮点单调链+鞋带公式自算，不用 HALCON `shape_trans`：后者要把坐标取整成像素区域，而采点坐标是亚像素的，点少且靠得近会被取整成 0 面积。
+  闸门：全量 **513 passed / 0 failed**（14915 断言，本轮新增 8 用例 / 92 断言），零警告，全目标构建退出码 0。
+- **关联功能**: M5-T2 采点会话（O-10 模型侧，Q1–Q3 全部完成）
+
 ### 21:10 - HC4-T1 帧持有者账 FramePoolPlan（架构线）
 - **修改文件**: `src/01视觉内核/{FramePoolPlan.h,.cpp}`（新增）, `src/10应用/{SolutionAssembler.h,.cpp}`, `src/tests/{TestFramePoolPlan.cpp,CMakeLists.txt}`
 - **修改类型**: 新增/修改
 - **修改内容**: 把池块预算从一个越改越长的表达式改成**逐项列名的清单**：每加一条出口就有人要记得改那个表达式，忘了改不会报错，只会在某天现场丢帧。持有者分**硬需求**（工位队列、在跑的帧、开着的出口）与**软预留**（界面侧的持有），装配期据此出闸门与可读的报告。落地时先把闸门写太严了——把界面持有也当硬需求，两条长期存在的、显式配了小 `poolBlocks` 的用例被拒；分开硬软之后既挡得住真缺块，又不冤枉刻意配小的场景。顺带补上 HC1 时 M-8 公式缺陷的后续洞：出口队列同样会**长期扣住** FramePtr，此前没进账。
 - **关联功能**: 高并发架构线 HC4 内存治理
+
+### 20:43 - M5-T2 Q2 留出法校验与实物校验（选型问题有答案了）
+- **修改文件**: `src/01视觉内核/{CalibSolver.h,.cpp}`, `src/tests/{TestCalibHoldout.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
+- **修改类型**: 新增
+- **修改内容**: `holdoutValidate`（前 K 张解标定、剩下的全部当没见过的观测去量；测试图的板位姿用 `vector_to_pose` 的 `planar_analytic` 在**内参固定**下现场解——生产时本来就只知道内参、不知道工件位姿）与 `verifyKnownLength`（一段已知物理长度量出来偏多少，偏差**带符号**，走精确档）。误差计算刻意走 `CalibTable` 的 `pixelToWorldMm`/`worldMmToPixel`，与生产**同一条代码路径**，不另写「测试专用」算法。
+  **① 留出误差恒大于拟合残差**：除式 0.3068→0.4129 px（+35 个百分点相对），多项式 0.0133→0.0165 px。必然成立，而这正是要点——拟合残差系统性低估真实误差，拿它当精度报给客户不诚实。
+  **② Q1 留下的悬念解开了，答案与 Q1 的表面读数相反。** Q1 量到多项式焦距相对不确定度 312 个百分点（除式 11.3），看着像过拟合；留出误差却说多项式在实际量测上好 **25 倍**（0.00762 mm vs 0.1914 mm）。不矛盾：焦距这个**单个参数**确实没被单独约束住，但它与畸变系数强相关，真正决定读数的「像素→世界」**组合**被约束得很好。**单参数不确定度大 ≠ 预测不准。** 由此得到一条能写进文档的规则：**选镜头模型看留出误差**，拟合残差偏乐观、单参数不确定度偏悲观，单独看都会带偏。这也修正了 Q1 后记里「低残差+高参数不确定度=过拟合」那句——现象描述没错，但推不出「这个模型不该用」。
+  **③ 训练张数越多、留出误差越小**：4 张 0.1899 mm → 14 张 0.1340 mm（也是「留出集没混进训练图」的结构性护栏）。
+  **④ 实物校验正反自洽**：世界平面上相距 10 mm 的两点反投影成像素再量回来，偏差 **7.8e-5 µm**；走的是畸变模型的正反两条路，任一条不自洽都会立刻显出来。
+  闸门：全量 **492 passed / 0 failed**（14193 断言，本轮新增 6 用例 / 149 断言），零警告，全目标构建退出码 0。
+- **关联功能**: M5-T2 标定校验（O-10 模型侧）
 
 ### 20:41 - HC3-T2 异步存图 ImageWriter（架构线）
 - **修改文件**: `src/01视觉内核/{ImageWriter.h,.cpp}`（新增）, `src/tests/{TestImageWriter.cpp,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-hc3-persist-outlet-design.md`
@@ -363,6 +712,7 @@
   **两个踩过的坑已写进注释**：① `onImplDone` 必须是**槽**——工作线程用 `invokeMethod` 按名字投递，普通成员函数在元对象里查不到，投递**静默失败**且不报编译错，四条用例全在等一个永远不来的信号；② 一次性探针若含中文注释，MSVC 单独编译必须加 `/utf-8`，否则按 ANSI 解码时某些汉字的次字节会把下一行吞进注释（与 PowerShell 那条 BOM 坑同源）。
   闸门：全量 **499 passed / 0 failed**（14561 断言），零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC2 显示出口
+
 ### 20:05 - H1 P3 GL 视图接进工位格，引擎可切换（界面线）
 - **修改文件**: `src/09界面/图像视图/{ImageViewPort.h,ImageViewPorts.h,ImageViewPorts.cpp}`（新增）, `src/09界面/图像视图/{GlImageView.h,.cpp}`, `src/09界面/运行画面/{StationTile.h,.cpp,StationGrid.h,.cpp,RunWindow.cpp}`, `src/07适配层/{AppSettings.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p3-gl-runscreen.png`（新增）
 - **修改类型**: 新增/修改
@@ -385,31 +735,6 @@
   **HANDOFF 按线署名替换算法线那一节**，驱动与通讯线那一节原样保留（同一 worktree 五条会话并行，覆盖会毁掉别人的交接状态）。新节把「`origin/main` 因 `StationRunner.cpp:167` 编译不过、我的修复只在自己分支」「卡尺 `mode=pos` 带角度框读数反号需现场复核」「D5/D6 仍卡在用户决策」三条挂在最显眼的位置。
   **M6c 切片结项**：分支 `worktree-m6c-defect-stain-compare` 上 8 个提交（`4725528` → 本次），**未合并回 main、未推送**，等用户放行
 - **关联功能**: M6c 算法补齐三 / 算法线
-
-### 23:42 - M5-T2 Q4 补课：生产板 BH-CF240-R1.0 检测不出来，连带修出一个「读数偏半格」的隐患
-- **修改文件**: `src/01视觉内核/{CalibCodedBoard.h,.cpp}`, `src/tests/TestCalibCodedBoard.cpp`, `tests_data/calib/coded_board_02.png`（新增）
-- **修改类型**: 修改
-- **修改内容**: 用户 09-13「先验证精度，然后看开发任务是否完成，没完成就继续开发」。翻用户图片目录时发现除了先前那张裁剪样图（`1234.bmp`，934×1216），还有两张**全分辨率实拍图**：`111.bmp`（3648×5472）与 `微信图片_20260228215716_2278_1.bmp`（5472×3648，板上印着 **BH-CF240-R1.0 B**）。拿检测器一跑，**两张都是 0 个码**——第一版是照着那张样图写的，到真正的生产板上完全不工作。
-  **① 两块板差在六处，每一处都能单独让检测归零**：符号 10×10 模块 → **16×16**；极性 dark_on_light → **light_on_dark**；码内容 `"80,10"` → **`"75,95 V1 P2 MM"`**；模块 9.5 px → **18.4 px**；格距 52.55 px → **166.26 px**；码间距 10 格 → **5 格且呈棋盘式隔一个放一个**。极性与符号规格 HALCON 自己会试，要处理的是**内容格式**与**模块尺寸**两项。
-  **② 内容格式**：全式是 `X,Y V<版本> P<符号跨几格> <单位>`。第一版解析器「按逗号切两半、两半都当数字」，到这里会把 `"105 V1 P2 MM"` 整段丢给 `toDouble` 而失败。改成：逗号后按空白再切，第一段是 Y，其余里第一个非数字、非 V/P 开头的当单位。单位字段的语义从实测反推——码中心 `[80,90]` 与 `[80,100]` 相距 1668.8 px，除以内容差 10 得 **166.9 px/单位**，与实测格距 166.26 px 吻合，所以 **1 内容单位 = 1 格 = 1 mm**（与板号 R1.0、用户说的 1 mm 格距三方自洽）。`P2` 也对得上：符号 294 px ÷ 166 = 1.77 ≈ 2 格。
-  **③ 模块尺寸做成搜索梯队**（`vecModuleWindows`，缺省 4 档，first-hit 即停）。**不能开一个大范围**：实测 2–100 在 3648×5472 上**一个码都解不出来**（搜索空间炸了），15–60 立刻解出 13 个。另记：`module_size_max` 的硬上限是 **100**，填 120 报的是「Invalid module size」这种看不出哪头越界的话。新增诊断 `nModuleWindowUsed`（用上了第几档）——现场据此能把梯队调窄。
-  **④ 加了一块永久测试资产** `tests_data/calib/coded_board_02.png`（2062×1259，从 `111.bmp` 上裁：解出全部 13 个码，取离图心最近的 3 个，外接框四边各放 200 px；**不缩放**，缩放会同时改模块尺寸与格距，那就不是这块板了）。两块板都进回归，往后改检测器得同时顾到两种内容格式。
-  **⑤ 顺带修掉一个自己刚写进去的隐患：MM 板上格距填错会让读数偏半格而毫无提示。** 原本以为「码自带单位时格距只影响吸附网格，最多少收几个点，读数不会错」，**写了用例一测，是错的**：拿这块 1 mm 的板填 2 mm，网格变 2 mm 一格，真实格点有一半落在半格上，相位由圆均值定、落到哪边是随机的，于是 81 mm 处的角点被判成 **82 mm**——检测「成功」、点数看着也合理、每个读数差整整 1 mm。对策是**两侧都查**：把网格加密一倍再吸一次，多收出一大批就说明格距填大了；放粗一倍仍收得动，就说明填小了（这一档读数不偏，但会把噪声当格点收进来，实测 99 个真点外多出 34 个捏造的观测，标定看不出哪些是捏的）。
-  两个门槛**都是在四张真图上量出来的**：加密比填对时 1.21/1.24/1.34、填大一倍时 2.62/3.50/3.70 ⇒ 取 **2.0**；放粗比填对时 0.23/0.26/0.29、填小一倍时 0.74 ⇒ 取 **0.5**。两边各留 1.5 倍以上余量。判据本身（整格/半格/双格三个格点数）留在 `CalibBoardDetection` 里，排障时能直接看见，不是只看到一句结论。**简式内容那一档查不了也不查**——数字本身就是格，「一格几毫米」是板的制造参数，图里没有答案；这是信息量的边界，用例 ④ 钉的就是那一档只能整体缩放的行为。
-  **⑥ 一个加了又删的诊断**：本想给「最坏的那个角点差多少格」做公差预算，加完一测，四张真图上一律是 0.248–0.250 ——它在构造上就 ≤ 吸附容差（0.25），**量的是门槛不是镜头**。删掉，并把这个结论写在字段原处，免得后人再加一遍。
-  **⑦ 实测（生产板全幅 `111.bmp`）**：13 个码全解、**728 个角点**（原始 4640），格坐标铺满 X[69,91] × Y[88,120]，与 3648×5472 ÷ 166 px ≈ 22×33 吻合；实测格距 166.26 px ⇒ **6.0 µm/px**；吸附残差 **93.5 µm RMS**。另一张 `微信图片_..._2278_1.bmp` 格距 166.39 px（与前者差 **0.08%**，基本可判同一套光学），拍的是板上另一片（X[-35,-4]），码内容带负数也解得对。
-  闸门：全量 **521 passed / 0 failed**（16595 断言，本轮新增 3 用例 / 353 断言），零警告。
-- **关联功能**: M5-T2 编码棋盘格标定（Q4 检测）
-
-### 23:42 - 精度验证的结论：能验的已验，微米级那一档卡在缺数据
-- **修改文件**: 无（结论记录）
-- **修改类型**: 说明
-- **修改内容**: 按用户要求先验精度。分三层如实说：
-  **① 算法本身的精度——已验，用的是真多姿态数据。** Q2 的留出法跑在 HALCON 自带的标定图集上（真实相机、多姿态），结论已进用例：**选镜头模型要看留出误差，不能看拟合残差，也不能看单个参数的不确定度**（多项式模型焦距不确定度 312% 却在留出上赢除式 25 倍——单参数不确定度 ≠ 预测不确定度）。
-  **② 用户这块板的检测精度——已验，用的是用户自己的两张全幅实拍图。** 728 / 434 个角点，格点无重号，由码推出的格距与独立量法互相印证，吸附残差 93.5 / 104.6 µm RMS。**这个残差不是检测器的误差，是镜头畸变**——吸附用的是投影映射，投影能精确描述「针孔相机看一个平面」，装不下畸变。换句话说它量的正是**非线性标定要消掉的那一份**：在这套光学上约 **94 µm**，相当于 15 个像素。这也就是「为什么不能只用四点像素当量」的定量回答。
-  **③ 用户这套光学的端到端微米精度——验不了，缺数据，不是缺代码。** 标定至少要 **3 个不同姿态**（`kMinPoses`，低于它焦距与工作距离在数学上分不开），手上只有 **2 张**全幅实拍图，且两张拍的是板上不重叠的两片、姿态都接近正对——即便放宽到 2 张也是近退化的。合成姿态代替不了：原图自带畸变，投影变换把畸变也一起扭了，五张合成图之间**不存在自洽的相机模型**（实测重投影 7.86 px，正常应在 0.1 px 量级）。
-  **所以要请现场补的就是一件事**：同一台相机、同一个镜头、同一个工作距离，**拍 3 张以上（推荐 10–15 张）板图，板分别前后左右倾 20–30°、并让板在视场里走遍中心与四角**。拿到之后直接跑 `CalibSolver::holdoutValidate`，就能报出能写进验收单的微米数；在那之前，编码板标定在这套光学上的准确度是**未知**，任何数字都是编的。
-- **关联功能**: M5-T2 精度验收
 
 ### 23:35 - M6c P4：浓淡加直方图与熵（A-24），四段开发全部走完
 - **修改文件**: `src/06检测工具/11浓淡检测/{GrayParams.h,GrayParams.cpp,GrayTool.cpp}`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestGray.cpp`
@@ -435,20 +760,6 @@
   **用例里钉住的一条既有行为**：**第一次 `applyParams` 不算一次点击**（与形状匹配同一套）——装载配方时 `trainRequest` 可能已经是 5，那不该在开机时触发训练。用例 ② 最初漏了这次初始化调用，`trainCount` 少 1 才发现。
   用例五组 166 断言。闸门：全量 **505 passed / 0 failed**（14903 断言），零警告。**M6c P3 结项**
 - **关联功能**: M6c 算法补齐三 / 算法线
-
-### 22:50 - M5-T2 Q4/Q5 DataMatrix 编码棋盘格：检测器 + 标定链（精度待真图验证）
-- **修改文件**: `src/01视觉内核/{CalibCodedBoard.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibCodedBoard.cpp,TestCalibCodedSolve.cpp（均新增）,CMakeLists.txt}`, `tests_data/calib/coded_board_01.png`（新增，用户实拍图）, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
-- **修改类型**: 新增
-- **修改内容**: 用户 09-13 问「手动标定、棋盘格/二维码棋盘格、手动输入像素当量这三种做了吗」——前两项已有（`setScale`/`solveScale`；`setNPoint` + Q3 采点会话），**编码棋盘格是空白**（M5-T1 的 plate 模式用的是 HALCON 圆点板，那不是棋盘格）。用户指定 **DataMatrix 编码板、格距 1 mm** 并提供实拍图。
-  **① 板的约定是从实拍图量出来的，不是照标准猜的**：格边长 52.5 px（灰度自相关，主周期 105 px 是黑白一对）；DataMatrix ECC200、10×10 模块、dark_on_light、占 2×2 格；码间距 10 格；码内容 `"80,10"` 这类是**以格为单位的板坐标**（内容差 10 个单位对应 527 px，除下来 52.7 px/单位，与格边长 52.5 吻合）。格距 1 mm 时这对数字直接就是毫米。
-  **② 检测分三步**：码解身份并拟近似的板→像素映射；`points_sojka` 找亚像素角点（其定义正是「两条非共线灰度边的交点」）；把角点投回板坐标吸附到整格并迭代重拟，顺带滤掉码内部/噪声/板外的点。「整格偏置是 0 还是 0.5」不猜，用小数部分的圆均值从数据里量。**用编码板的理由**：普通棋盘格的角点没有身份，靠数格子推过去，板拍不全或转 90° 就整体错位——而错位后标定照样解得出、只是每个读数都错。
-  **③ 实测**：4 个码全解出；认出 **421 个角点**（原始候选 5384），与这张图应有的数量（934×1216÷52.5≈18×23）吻合；由码推出的格距 **52.55 px** 与独立自相关量的 52.5 px 吻合——两条不相干的路互相印证；同一格点无重号。吸附残差 0.116 格不是检测器误差而是**镜头畸变**（吸附映射是投影的，装不下畸变）。
-  **④ 三个坑**：`find_data_code_2d` 的 `stop_after_result_num` **默认 1**，找到一个就收工——一开始只解出 1 个且换参数回来的是**不同的**那一个，看着像检测不稳定（已写成用例第一条判据）；`points_sojka` 的 `SigmaW∈[2,3]`、`SigmaD∈[0.6,1]` 越界报「控制参数 3 取值错误」看不出是哪一个；**格距不能在板原点处量**（本线自己的 bug，投影映射下局部尺度随位置变，而板原点远在画面外，量出 49.77 而非 52.55）。另有一处：残差门槛我当初写 0.1 是**没测就拍的**，实测 0.116 才发现，已按实测改并写明理由。
-  **⑤ Q5 标定链打通，但精度没验证也验证不了**：`solveCodedBoard` 把点对喂 HALCON 的**自定义标定物**（全局 3D 点表 + 逐图观测下标 + 每图初始位姿，位姿由 `vector_to_pose` 的 planar_analytic 现解），之后 CalibTable/质量评估/留出法全部复用。只有一张实拍图，多姿态是投影变换合成的——原图本身带畸变，变换把畸变也扭了，五张图之间**不存在自洽的相机模型**，实测重投影 **7.86 px**（正常 0.1 px 量级）、量 10 格得 10.567 mm。**因此用例只验链路与结构**，量长度那条门槛放到 1 mm 并写明不是精度判据（下标错位会差数量级而非 5.7%），**重投影误差刻意不设门槛**——设一个宽松的只会让人以为这里在把关精度。单图会被明确拒绝并说明「焦距与工作距离在数学上分不开」。
-  **⑥ 挡着精度验收的待办**：需要现场给 **3 张以上真实不同姿态**的板图（前后左右各倾 20–30°），之后直接跑 Q2 的留出法即可报出能写进验收单的微米数。在那之前编码板标定的准确度是**未知**的。
-  闸门：全量 **518 passed / 0 failed**（16242 断言，本轮新增 5 用例 / 约 1350 断言），零警告，全目标构建退出码 0。
-- **关联功能**: M5-T2 编码棋盘格标定（Q4 检测 / Q5 链路）
-
 
 ### 22:35 - M6c P2-②：轮廓缺陷加椭圆模式，P2 结项
 - **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.cpp,ContourDefectTool.cpp}`, `src/tests/TestContourDefect.cpp`
@@ -493,29 +804,6 @@
   ③ **规格里「缺陷彻底消失」说过头了**（已改，修订三）。写 maskSize 的判据、把数算出来才发现：掩码比缺陷小时，沿边宽约 `掩码/4` 的一圈仍会被检出，只有中心丢掉；「彻底消失」只在缺陷远大于掩码或对比度接近阈值时才成立。规格里的话要经得起照着做，绝对化的说法会让现场排查走偏。相应地把 `maskSize` 的提示改准，并补了一条判据：60×60 的缺陷，掩码 121 整块检出（面积 3600）、掩码 21 只剩一圈（面积不足一半），**但 count 仍是 1**。
   用例三组新增、一组既有断言更新（`polarity` 的显示条件多了 `block`）。斑点用例 **4 passed / 0 failed（160 断言）**
 - **关联功能**: M6c 算法补齐三 / 算法线
-### 21:30 - M5-T2 Q3 采点会话（九点走位）：指得出是哪一个点采错了
-- **修改文件**: `src/01视觉内核/{CalibPointSession.h,.cpp（新增）,CMakeLists.txt}`, `src/tests/{TestCalibPointSession.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
-- **修改类型**: 新增
-- **修改内容**: `CalibPointSession` —— N 点标定的采点模型与诊断。逐点增删改、**排除而非删除**（现场怀疑某点时先排除看看，万一更差还要能加回来）、每个点的实时残差、几何退化与覆盖度在采点**过程中**就报（等走完九个点再说「这些点排成一条线」，人已经白走了一圈）。界面归 UI 会话，机械坐标通道归驱动通讯会话，本类只在点上留一个「坐标是哪来的」标记（手输/上游节点/通信读回），排障时据此决定先核对什么。
-  **核心是留一法**：逐个把点拿掉重解，看总残差改善多少。实测——九个好点残差 1.32e-14 mm 且**不误报**；第 4 个点机械坐标输错一位（100.0 敲成 10.0）后总残差 6.85 mm，点名第 4 个、增益 6.9e12；像素采偏与远处杠杆点两种坏法同样指得准。
-  **一条被实测否掉的设计说法，已记进代码与规格**：原本论证是「坏点把拟合拖歪、最大残差会指错人、只有留一法指得准」，为验它专门造了高杠杆点用例——结果杠杆点自己的残差 1.1576 mm 仍是全场最大，九个铺开的好点把拟合按得很稳。**单个粗大错误时，「取残差最大的那个」与留一法结论一致。** 留一法真正多给的是「排除它能好 N 倍」这个**可执行的量**（最大残差只说谁最差，不回答值不值得重跑一趟）与「排除后确实回到噪声级」这道确认。两者分家的情形（多坏点互相掩护、好点稀疏）本仓库合成数据造不出来，**不硬造用例去撑没验证过的说法**——多坏点那条因此只守「不误报、一次只标一个」。
-  凸包面积用浮点单调链+鞋带公式自算，不用 HALCON `shape_trans`：后者要把坐标取整成像素区域，而采点坐标是亚像素的，点少且靠得近会被取整成 0 面积。
-  闸门：全量 **513 passed / 0 failed**（14915 断言，本轮新增 8 用例 / 92 断言），零警告，全目标构建退出码 0。
-- **关联功能**: M5-T2 采点会话（O-10 模型侧，Q1–Q3 全部完成）
-
-
-### 20:43 - M5-T2 Q2 留出法校验与实物校验（选型问题有答案了）
-- **修改文件**: `src/01视觉内核/{CalibSolver.h,.cpp}`, `src/tests/{TestCalibHoldout.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
-- **修改类型**: 新增
-- **修改内容**: `holdoutValidate`（前 K 张解标定、剩下的全部当没见过的观测去量；测试图的板位姿用 `vector_to_pose` 的 `planar_analytic` 在**内参固定**下现场解——生产时本来就只知道内参、不知道工件位姿）与 `verifyKnownLength`（一段已知物理长度量出来偏多少，偏差**带符号**，走精确档）。误差计算刻意走 `CalibTable` 的 `pixelToWorldMm`/`worldMmToPixel`，与生产**同一条代码路径**，不另写「测试专用」算法。
-  **① 留出误差恒大于拟合残差**：除式 0.3068→0.4129 px（+35 个百分点相对），多项式 0.0133→0.0165 px。必然成立，而这正是要点——拟合残差系统性低估真实误差，拿它当精度报给客户不诚实。
-  **② Q1 留下的悬念解开了，答案与 Q1 的表面读数相反。** Q1 量到多项式焦距相对不确定度 312 个百分点（除式 11.3），看着像过拟合；留出误差却说多项式在实际量测上好 **25 倍**（0.00762 mm vs 0.1914 mm）。不矛盾：焦距这个**单个参数**确实没被单独约束住，但它与畸变系数强相关，真正决定读数的「像素→世界」**组合**被约束得很好。**单参数不确定度大 ≠ 预测不准。** 由此得到一条能写进文档的规则：**选镜头模型看留出误差**，拟合残差偏乐观、单参数不确定度偏悲观，单独看都会带偏。这也修正了 Q1 后记里「低残差+高参数不确定度=过拟合」那句——现象描述没错，但推不出「这个模型不该用」。
-  **③ 训练张数越多、留出误差越小**：4 张 0.1899 mm → 14 张 0.1340 mm（也是「留出集没混进训练图」的结构性护栏）。
-  **④ 实物校验正反自洽**：世界平面上相距 10 mm 的两点反投影成像素再量回来，偏差 **7.8e-5 µm**；走的是畸变模型的正反两条路，任一条不自洽都会立刻显出来。
-  闸门：全量 **492 passed / 0 failed**（14193 断言，本轮新增 6 用例 / 149 断言），零警告，全目标构建退出码 0。
-- **关联功能**: M5-T2 标定校验（O-10 模型侧）
-
-
 ### 19:52 - M5-T2 Q1 标定质量评估 + 修好提交版 main 的三处编译损坏
 - **修改文件**: `src/01视觉内核/{CalibQuality.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibQuality.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`（新增）；另修 `src/tests/CMakeLists.txt`、`src/01视觉内核/StationRunner.cpp`、`src/09界面/主题/ToolCatalog.cpp` 三处**非本线引入**的损坏
 - **修改类型**: 新增/修复
@@ -527,7 +815,6 @@
   **⑤ 槽位表被第三方验证**：MVTec 例程 `calibrate_cameras_precision.hdev` 硬编码的 `DeviationsDiv[2]`=Sx、`DeviationsPoly[6]`=Sx、`[9]`=Cy 与 M5-T1 的槽位表逐位吻合，已固化成用例。
   闸门：全量 **486 passed / 0 failed**（14044 断言，本轮新增 6 用例 / 170 断言），零警告，全目标构建退出码 0。
 - **关联功能**: M5-T2 标定质量评估（O-10 模型侧）
-
 
 ### 18:40 - H1 P2 叠加层 / 十字线 / 读数 / 测距 / 视图工具条（界面线）
 - **修改文件**: `src/09界面/图像视图/{GlImageView.h,.cpp,ImagePyramid.h,.cpp,ViewToolBar.h,.cpp}`（后两个新增）, `src/09界面/运行画面/{ViewGeometry.h,.cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestTileGrid.cpp`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`, `docs/images/h1-p2-overlay-{fit,zoom,measure}.png`（新增）
@@ -604,6 +891,21 @@
   GUI 12 s 冒烟 ExitCode=0 / **0 条 `[ERROR]`** / `logs/crash/` 0 个 / 新插件 `quartz_tool_pixeltophysical` 正常加载。
 - **关联功能**: M5 标定与物理单位（A-19 / O-10 算子与内核侧）
 
+### 14:15 - H1 P1 GPU 瓦片金字塔图像视图（界面线）
+- **修改文件**: `src/09界面/图像视图/{TileGrid.h,.cpp,ImagePyramid.h,.cpp,GlImageView.h,.cpp}`（新增）, `src/tests/TestTileGrid.cpp`（新增）, `CMakeLists.txt`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（新增）, `docs/images/h1-p1-{fit,deep}-16384.png`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 09-11 把本会话定为「HMI 专家级交互界面工程师」，两项核心职责之一是「实时放大大幅晶圆图像不卡顿」。本切片（H1 P1）做渲染内核，**不接入任何现有窗口**，零回归面。
+  **三层分开，为的是能被单元用例照住**：`TileGrid` 纯算术（层数/层尺寸/选层/可见瓦片集，无 GL 无 HALCON）、`ImagePyramid` HALCON 侧（懒建各层 + 按瓦片取交织像素，无 QWidget）、`GlImageView` 是 QOpenGLWidget（3.3 Core、瓦片纹理 LRU、滚轮/拖动）。GL 那一层单元用例进程碰不到，靠 bench + 截图验。
+  **交互语义完全复用既有 `ViewGeometry`**（fitRect/zoomRect/panRect/resizeRect/widgetToImage）——与 HalconView 共用同一批函数同一批用例，"鼠标指着的像素不动""一甩不丢图"两条路径逐字一致，本类不自己发明任何交互规则。
+  **五个设计选择及理由**（详见设计文档 §2）：① 层尺寸用 `ceil` 且由 `levelSize()` 单一出处给，降采样用 `ZoomImageSize` 打到那个精确尺寸而不是 `ZoomImageFactor`（取整规则对不上就整体错位半块瓦片，总览图看不见、放大才暴露）；② 选层取两轴比值的**较小**者（取较大者=欠采样，量测界面上等于抹掉一行缺陷）；③ 降采样优先 `weighted`（缩小时的面积平均）失败回落 `constant`，最近邻会让晶粒细纹抖成摩尔纹；④ 取像素走 `GetImagePointer1Rect` 用它给的真实行间距，层 0 入口先 `FullDomain()`（域被裁过的图，Rect 版给的是域的最小外接矩形，直接用会让坐标整体偏移）；⑤ 放大超过 1:1 切 `GL_NEAREST`，量测人员要看硬像素边界与真实灰度台阶。
+  **"不卡顿"的两条硬机制**：每帧最多上传 12 块（第一次平移进没看过的区域时不会在一帧里搬几十兆），超出的推到下一帧；每帧先铺一层总览（金字塔顶层，几乎永远在缓存里）再盖细节层，于是任何一帧都有完整画面，表现为"先糊后清"而不是"缺一块黑的"。
+  **实测（16384² mono8 = 256 MB，1280×800 视图，Debug，RTX 3080 Ti Laptop，计时含 glFinish）**：适配视图 P50 **0.13 ms**、连续放大 P50 0.17 / P99 3.84、高倍平移 P50 0.12、连续缩小 P50 0.07；缓存命中率 **93.6%**，全程 0 次淘汰；金字塔内存 +33%（341 MB / 256 MB）。
+  **一处臆断被实测推翻并已订正**：设计初稿断言「HALCON 每帧把整幅图重采样一遍，代价与原图面积成正比，滚轮连续缩放必然卡」。把图幅从 4096² 加到 16384²（面积 16 倍）实测 HALCON 侧 2.09→2.39→2.90 ms，只涨 39%，明显亚线性——`SetPart` 之后它显然按可视区域带步长取像素。**单视图场景下 HALCON 那条路并不卡**。设计 §1 已整节重写，原话保留在引用块里作为"先测再断言"的记录。换路径的真实理由改为三条实测的：单帧差 16–22 倍（九宫格 2.90×9=26 ms 直接超 60 fps 预算，0.13×9=1.2 ms 毫无压力）、代价从 CPU 挪到 GPU（CPU 要留给算子与推理）、来回找位置的手势有 93.6% 命中率而 HALCON 每帧重采。
+  **画面核对**（耗时数字照不出全黑/错位/空洞）：两张帧缓冲截图入库，适配视图宽高比与划片道网格正确、深放大 6.8 倍下管脚细纹锐利且硬像素边界可见、两张都无瓦片接缝无空洞。
+  **用例 5 条 62 断言**：层尺寸的 ceil（奇数宽 1001 的判据）、选层取较小者（改成 max 必挂的那一行）、可视矩形压在瓦片边界不多取一排（去掉 1e-9 必挂）、瓦片像素四角与解析图案逐字节比对（照行间距与偏移）、三通道 R/G/B 交织、非 8 位与未初始化图明确拒绝。**自查**：`tileBounds` 那条期望最初写成 height()==88 跑出 RED，错的是期望不是实现（{行0,列1} 只有列方向截断），已把这次自查写进用例注释。
+  **闸门**：新增三文件强制重编**零警告**；全量 **353 passed / 0 failed**（12197 断言，14:12 实测，含其它会话新增用例）；无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`；GUI 12 s 冒烟存活、新日志 **0 条 [ERROR]**（末尾以 Stop-Process 强制结束，非自然退出）。一次性 bench 目录 `.tmp_test/` 已删、根 CMakeLists 临时行已撤。
+- **关联功能**: H1 渲染引擎 / 界面线
+
 ### 14:09 - HC1-T4 池块公式按消费工位数展开 + 装配期内存闸门
 - **修改文件**: `src/10应用/{SolutionAssembler.h,.cpp}`, `src/07适配层/README.md`, `src/tests/{TestPoolBudget.cpp,TestSolutionAssembler.cpp,CMakeLists.txt}`
 - **修改类型**: 修复/新增
@@ -637,21 +939,6 @@
   **不自带锁**是刻意的：它要被塞进 `StationRunner` 已有的 `m_mutex` 临界区，自带锁只会多一次无谓的原子操作，还会诱使调用方以为「分位数与计数量各自加锁」是安全的——那会读到半截快照。
   用例四种分布（均匀 / 对数正态 / 双峰 / 长尾）各 20 万样本与离线排序逐一比对 P50/P95/P99；另有一条**直接钉分桶布局本身**（相邻桶首尾相接、每个桶的上下界都映射回自己）——缝会让某些值无处可去、重叠会让同一个值有两个下标，这两种错分位数用例都抓不到。
 - **关联功能**: 高并发架构线 HC1 吞吐与内存基线
-
-### 14:15 - H1 P1 GPU 瓦片金字塔图像视图（界面线）
-- **修改文件**: `src/09界面/图像视图/{TileGrid.h,.cpp,ImagePyramid.h,.cpp,GlImageView.h,.cpp}`（新增）, `src/tests/TestTileGrid.cpp`（新增）, `CMakeLists.txt`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（新增）, `docs/images/h1-p1-{fit,deep}-16384.png`（新增）
-- **修改类型**: 新增
-- **修改内容**: 用户 09-11 把本会话定为「HMI 专家级交互界面工程师」，两项核心职责之一是「实时放大大幅晶圆图像不卡顿」。本切片（H1 P1）做渲染内核，**不接入任何现有窗口**，零回归面。
-  **三层分开，为的是能被单元用例照住**：`TileGrid` 纯算术（层数/层尺寸/选层/可见瓦片集，无 GL 无 HALCON）、`ImagePyramid` HALCON 侧（懒建各层 + 按瓦片取交织像素，无 QWidget）、`GlImageView` 是 QOpenGLWidget（3.3 Core、瓦片纹理 LRU、滚轮/拖动）。GL 那一层单元用例进程碰不到，靠 bench + 截图验。
-  **交互语义完全复用既有 `ViewGeometry`**（fitRect/zoomRect/panRect/resizeRect/widgetToImage）——与 HalconView 共用同一批函数同一批用例，"鼠标指着的像素不动""一甩不丢图"两条路径逐字一致，本类不自己发明任何交互规则。
-  **五个设计选择及理由**（详见设计文档 §2）：① 层尺寸用 `ceil` 且由 `levelSize()` 单一出处给，降采样用 `ZoomImageSize` 打到那个精确尺寸而不是 `ZoomImageFactor`（取整规则对不上就整体错位半块瓦片，总览图看不见、放大才暴露）；② 选层取两轴比值的**较小**者（取较大者=欠采样，量测界面上等于抹掉一行缺陷）；③ 降采样优先 `weighted`（缩小时的面积平均）失败回落 `constant`，最近邻会让晶粒细纹抖成摩尔纹；④ 取像素走 `GetImagePointer1Rect` 用它给的真实行间距，层 0 入口先 `FullDomain()`（域被裁过的图，Rect 版给的是域的最小外接矩形，直接用会让坐标整体偏移）；⑤ 放大超过 1:1 切 `GL_NEAREST`，量测人员要看硬像素边界与真实灰度台阶。
-  **"不卡顿"的两条硬机制**：每帧最多上传 12 块（第一次平移进没看过的区域时不会在一帧里搬几十兆），超出的推到下一帧；每帧先铺一层总览（金字塔顶层，几乎永远在缓存里）再盖细节层，于是任何一帧都有完整画面，表现为"先糊后清"而不是"缺一块黑的"。
-  **实测（16384² mono8 = 256 MB，1280×800 视图，Debug，RTX 3080 Ti Laptop，计时含 glFinish）**：适配视图 P50 **0.13 ms**、连续放大 P50 0.17 / P99 3.84、高倍平移 P50 0.12、连续缩小 P50 0.07；缓存命中率 **93.6%**，全程 0 次淘汰；金字塔内存 +33%（341 MB / 256 MB）。
-  **一处臆断被实测推翻并已订正**：设计初稿断言「HALCON 每帧把整幅图重采样一遍，代价与原图面积成正比，滚轮连续缩放必然卡」。把图幅从 4096² 加到 16384²（面积 16 倍）实测 HALCON 侧 2.09→2.39→2.90 ms，只涨 39%，明显亚线性——`SetPart` 之后它显然按可视区域带步长取像素。**单视图场景下 HALCON 那条路并不卡**。设计 §1 已整节重写，原话保留在引用块里作为"先测再断言"的记录。换路径的真实理由改为三条实测的：单帧差 16–22 倍（九宫格 2.90×9=26 ms 直接超 60 fps 预算，0.13×9=1.2 ms 毫无压力）、代价从 CPU 挪到 GPU（CPU 要留给算子与推理）、来回找位置的手势有 93.6% 命中率而 HALCON 每帧重采。
-  **画面核对**（耗时数字照不出全黑/错位/空洞）：两张帧缓冲截图入库，适配视图宽高比与划片道网格正确、深放大 6.8 倍下管脚细纹锐利且硬像素边界可见、两张都无瓦片接缝无空洞。
-  **用例 5 条 62 断言**：层尺寸的 ceil（奇数宽 1001 的判据）、选层取较小者（改成 max 必挂的那一行）、可视矩形压在瓦片边界不多取一排（去掉 1e-9 必挂）、瓦片像素四角与解析图案逐字节比对（照行间距与偏移）、三通道 R/G/B 交织、非 8 位与未初始化图明确拒绝。**自查**：`tileBounds` 那条期望最初写成 height()==88 跑出 RED，错的是期望不是实现（{行0,列1} 只有列方向截断），已把这次自查写进用例注释。
-  **闸门**：新增三文件强制重编**零警告**；全量 **353 passed / 0 failed**（12197 断言，14:12 实测，含其它会话新增用例）；无头 `default.json --frames 20 --fps 20` → `pass=20 result=ok`；GUI 12 s 冒烟存活、新日志 **0 条 [ERROR]**（末尾以 Stop-Process 强制结束，非自然退出）。一次性 bench 目录 `.tmp_test/` 已删、根 CMakeLists 临时行已撤。
-- **关联功能**: H1 渲染引擎 / 界面线
 
 ### 13:20 - 卡尺单边找位符号修复（既有缺陷）+ 幅值曲线输出（U-06）
 - **修改文件**: `src/06检测工具/03卡尺/{CaliperParams.h,.cpp,CaliperTool.cpp}`, `src/06检测工具/README.md`, `src/tests/TestCaliper.cpp`
@@ -944,6 +1231,7 @@
 - **修改类型**: 新增
 - **修改内容**: 用户 23:45「整理个详细开发计划，界面操作上学习基恩士，相机留到最后（无真实硬件）」。以缺口存档为规格写总体计划：§1 十一阶段总览（M0 前置收口 → M1 操作骨架学基恩士 → M2 位置修正与判定逻辑 → M3 数据闭环 → M4 通信与输出 → M5 标定 → M6/M6e 算法补齐 → M7 深度学习 → M8 权限/HMI/国际化 → **M9 相机与设备最后** → M10 长线），按既往 1 切片/天折算 45–52 天到 M9；§2 向基恩士学的十二条 K1–K12（设置/运行两态、设置导航条、按目的选工具、四页式工具设置、判定页看实测值定公差、标准/详细两档、自动阈值/自动示教、位置修正第一步、图集→模拟运行→工具调整导航、输出分配表、运行画面与画面定制、方案编号切换与用户组）各自在 Quartz 的落法与所属阶段；§3 每阶段任务表（文件、接口、验收、无硬件验证）；§4 无硬件验证矩阵；§5 固定流程与闸门；§6 风险；§7 与 S 切片映射；§8 十条决策点 D1–D10 待用户定。覆盖核对：A/O/U 共 80 条全部落到阶段。未改任何源码
 - **关联功能**: 产品规划 / 路线
+
 ### 23:44 - Task1 修复轮：配方与用例口径
 - **修改文件**: `recipes/grid_demo.json`, `recipes/t1_demo.json`, `src/06检测工具/03卡尺/CaliperTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/01视觉内核/abi/BaseTransform.h`, `src/tests/TestBaseTransform.cpp`, `src/tests/TestBlob.cpp`, `src/tests/TestGray.cpp`, `src/tests/TestFitLine.cpp`
 - **修改类型**: 修改
@@ -967,6 +1255,7 @@
 - **修改类型**: 新增
 - **修改内容**: 用户 22:19「对比下这套软件操作上、算法上和界面上还缺什么，用项目已有算子对比新增的算法存档激励后期添加」+ 22:2x 追加「灵闪工业视觉也加入比对」。三个只读探索代理分别盘点算子（13 个可用 + 4 空目录、逐参数）、界面/操作（3 真窗口 + 5 空目录、权限/通信/主从空壳）、运行时/相机/通信/标定/DL（仅海康 Mono8、通信零实现、标定零实现、`IInferenceEngine` 零实现、记录不落盘）；八家竞品（基恩士 CV-X、康耐视 VisionPro/In-Sight、海康 VM 4.x、凌云光 VisionWARE 6.x、大恒 PALLAS Vision、奥普特 SciSmart、创科 CKVisionBuilder、灵闪 IntelliBlink/利珀）按官网与公开资料核实。文档含：一页结论（现状数字、相对优势、十大结构性缺口）、竞品画像、算法七类能力矩阵 + **A-01…A-45 新增算法存档**（每条给对标、HALCON 落地算子、与现有算子关系、依赖、建议优先级；与 🔧 T2 P1 D1–D8 和 T2 §7 P2/P3 对应处已标注不重复立项）、操作矩阵 + O-01…O-18、界面矩阵 + U-01…U-17、P0–P3 路线建议、维护约定、资料来源。未改任何源码，不碰另一会话进行中的 T2 P1 文件
 - **关联功能**: 产品规划 / 算子路线
+
 ### 22:22 - T2 算子优化 P1 立项
 - **修改文件**: `docs/superpowers/specs/2026-09-09-quartz-t2-operator-optimization-p1-design.md`, `docs/superpowers/plans/2026-09-09-quartz-t2-operator-optimization-p1.md`
 - **修改类型**: 新增
@@ -1705,17 +1994,17 @@
 - **修改内容**: 新算子 `GeoCalc`（显示名「几何运算」，`category()`「测量」），全计划里唯一不吃图、不碰 HALCON 的算子——只从 `ResultTable` 读上游「找圆」（`row/col/radius`）与「拟合直线」（`row1/col1/row2/col2`）的既有输出做纯数学计算，`run()` 骨架按 brief 删掉了 `hasImage` 检查、也没有 `try/catch`（没有 HALCON 调用，没有异常来源）。参数：`nodeA/kindA/nodeB/kindB/measure` 五个 Text/Enum，`valueMin/valueMax` 一对哨兵 Double（`varMin=-1e9`/`varMax=1e9` 与哨兵值本身相等，未重蹈 Task 3 的两级 validate 钳制坑）。五种度量：`distance`（按 A/B 类型组合分派五种合法情形——点点/点线/点圆/线线/圆圆，统一用「中心距减两半径绝对值」覆盖点点/点圆/圆圆三种、点视为半径 0 的圆天然退化；圆-线组合度量表未定义，判 BadInput）、`angle`（线线，方向向量 `|cos|` 的 acos，值域天然 `[0°,90°]`）、`intersect`（线线，叉积解二元一次方程，`|cross|<1e-9` 判平行无解）、`signed`（点/圆到线的带符号垂距，不取绝对值）、`concentric`（点/圆到点/圆的两心距离，不减半径）。三档错误路径：键不存在→`BadInput`（`readOne` 返回 false 带 `strKey` 入错误信息）；键在值 NaN→算术自然传播成 `Ok`+NG（不为 NaN 单独写分支）；平行线无交点→`Ok`+`value/row/col` 全 NaN+NG。类型不匹配→`BadInput`，`strError` 写清「度量 X 要求 A 为 Y、B 为 Z，实得 P/Q」。**发现 brief 未定义之处并自行决策**：`intersect` 度量成功时 `value` 字段该是什么值 brief 未说明（只说明平行时"全 NaN"），若照抄骨架里通用的 `bOk=inRange(dValue,...)` 而不赋值，会导致交点求到了却永远判 NG——选择成功时取 `0.0`（"求解无偏差"），已在代码与报告里写明推理链。叠加：线画两端点连线、圆画 Circle、点画小十字（两段折线），`distance/signed` 再画一条连接线段（点/圆用中心、线用垂足），`intersect` 在交点画十字，`angle` 在两线交点处画一段小圆弧近似夹角（`OverlayKind` 没有 Arc，折线逼近，平行时没有锚点则跳过不画）。**TDD**：先加 brief 给定的逐字测试用例（`TestGeoCalc.cpp`），刻意不接线 `06检测工具/CMakeLists.txt`与`tests/plugins/CMakeLists.txt` 制造 RED——`REQUIRE(pTool)` 因插件 DLL 不存在而失败；接线后一次 GREEN（32/32 断言）。**自审补测**：给定用例只覆盖了 `value`/`row`/`col` 三个数值输出字段的部分组合与一种类型不匹配（`angle` 的点-线），另加一条独立 `TEST_CASE`（不改动给定用例）补齐：`signed` 的正负号（水平线两侧各手算 ±50）、`intersect` 成功时的 `value` 字段（0.0）与平行时 `value`/`col` 也要是 NaN、`distance` 的线线（手算 `-150/√2`）与圆圆（手算 `|100-20-15|=65`）两种数值组合、`concentric`/`signed`/`distance`(圆线) 三处未覆盖的类型不匹配，全部解析算出精确值，无一处抄运行结果当阈值。分文件 `-SourceFilter "*TestGeoCalc*"`：`RESULT total=2 passed=2 failed=0`（93 项断言）；全量连跑 3 遍 `RESULT total=163 passed=163 failed=0`（1838 项断言，158→163 符合 S2-a/S2-b 并行推高的预期，仅断言 `failed=0`）；`quartz_tool_geocalc` 独立干净重编（先清空中间产物目录）零警告零错误。四处接线（自身目录、父目录、`tests/CMakeLists.txt`、`tests/plugins/CMakeLists.txt`）提交前重读磁盘、`git diff --staged --stat` 复核，确认与并行的 S2-b 改动互不覆盖
 - **关联功能**: T1 工具库 Task 4（几何运算，纯数学、零 HALCON 依赖）
 
-### 03:37 - S2-b Task 1：RuntimeStats 与装配器的相机启停拆分
-- **修改文件**: `src/01视觉内核/RuntimeStats.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestRuntimeStats.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
-- **修改类型**: 新增/重构
-- **修改内容**: 新增 `RuntimeStats.h`（`CameraStats`/`RuntimeStats` 两个聚合结构，按 brief 原样）。装配器把 `startAll()` 里「按工位触发模式下发 `triggerFeatureSequence` → `startGrab`」那一段原样拆成 `startCameraLocked(strCamera,pErr)`，供新增的 `startCamera/stopCamera/restartCamera/startAll` 共用；新增相机控制锁 `m_cameraCtrlMutex`（护 `startCamera/stopCamera/restartCamera/startAll/stopAll` 的相机控制段，`*Locked` 私有实现避免递归锁）与统计锁 `m_statsMutex`（只护 `CameraRuntime` 的 `strState/nAttempt/nReconnects` 三字段与 `vecFpsWindow`，`collectStats()` 绝不因相机控制被卡住）。新增私有 `CameraRuntime`（`spec`/`bIsSim` 在 `build()` 写一次终身只读，不需要加锁）与 `std::map<QString,CameraRuntime> m_mapRuntime`，`build()` 里与 `m_mapCameras` 同步填入。`collectStats()`：`PluginCamera` 走 `dynamic_cast` 取 `stats()/isConnected()`（`pool()` 是 `ICamera` 接口本身的虚函数不必转型），`SimCamera` 走 `framesProduced()/poolStats()`；fps 滑窗——每次采样点先入窗、清掉超过 10 秒的旧点，再用剩余窗口最早/最新两点算速率，只有一个点时 0。`restartCamera`：锁内 `stopGrab→close→open(Sim 传相机名/插件传 spec.strSerial)→startCameraLocked`。`setCameraState` 只写状态三字段，护 `m_statsMutex`，留给 S2-b Task 2 的监视器回调用；`stopAll()` 顶部留一行 Task 2「停监视器」占位注释。TDD：先加三条用例（brief 原文，均补 `PluginHost::loadAll` 头——`makeDefault()` 带模板节点，不加载工具插件装配会因未知算子类型失败），建到 RED（`RuntimeStats`/`collectStats`/`startCamera`/`stopCamera` 未声明的一串 C2039/C2065），实现后一次编译暴露一处真实 bug——`SolutionAssembler.h` 全文本无 `using namespace quartz::vision;`（.cpp 有），`vision::` 前缀在头文件里是硬约束不是风格，`RuntimeStats collectStats()` 裸写直接 C3646/C2059 编译失败；改成 `vision::RuntimeStats collectStats()` 后转 GREEN。全量 3 遍 `161 passed 0 failed 1 skipped`（1777 项断言，较基线 158+1 多 3，符合预期）；`-tc` 单独对新增 3 条用例各再跑 5 遍额外稳定性验证，全绿。两次独立编译（`quartz`/`quartz_tests`，含 main.cpp/HeadlessRunner.cpp/TestSolutionAssembler.cpp/TestTriggerWiring.cpp 因头文件改动触发的重编）均零警告零错误。无头冒烟 `--frames 20 --fps 20` `pass=20 result=ok`。自审：`startAll`/`stopAll` 新旧行为逐项等价（失败路径的清理范围、station-then-camera 停止顺序、`m_bStarted` 语义均未变）；两把锁的临界区互不嵌套（`m_cameraCtrlMutex` 一侧代码从不碰 `m_statsMutex`，反之亦然），不存在 AB-BA 死锁路径。`restartCamera` 本任务无自动化用例直接覆盖（三条给定用例只测 `startCamera/stopCamera`，`restartCamera` 留给 Task 2 的重连场景验证），已人工核对与 `build()` 两条分支的 `open()` 参数完全一致
-- **关联功能**: S2-b 监视与长跑 Task 1（RuntimeStats 聚合 + 相机级启停拆分，为 Task 2 CameraSupervisor 的掉线重连打地基）
-
 ### 03:40 - S2-b 实施计划
 - **修改文件**: `docs/superpowers/plans/2026-09-05-quartz-s2b-supervisor-stats-soak.md`
 - **修改类型**: 新增
 - **修改内容**: 六个任务：RuntimeStats 与装配器相机级启停拆分（重连复用）、CameraSupervisor（只认回调、退避 1/2/4/8/10 s、连续模式才用无帧判据）、告警桥与软触发超时节流日志、StatsPanel 与工位标红、`--soak` 连跑与六条判据的纯函数、收尾。自检钉死两处含糊（makeDefault 形状、LogThrottle 构造）并修掉一条空断言（Watchdog::stateOf 对未登记名字也返回 Ok，改查快照）
 - **关联功能**: S2-b 监视与长跑（设计 §5.4/§7/§8/§10）
+
+### 03:37 - S2-b Task 1：RuntimeStats 与装配器的相机启停拆分
+- **修改文件**: `src/01视觉内核/RuntimeStats.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestRuntimeStats.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/重构
+- **修改内容**: 新增 `RuntimeStats.h`（`CameraStats`/`RuntimeStats` 两个聚合结构，按 brief 原样）。装配器把 `startAll()` 里「按工位触发模式下发 `triggerFeatureSequence` → `startGrab`」那一段原样拆成 `startCameraLocked(strCamera,pErr)`，供新增的 `startCamera/stopCamera/restartCamera/startAll` 共用；新增相机控制锁 `m_cameraCtrlMutex`（护 `startCamera/stopCamera/restartCamera/startAll/stopAll` 的相机控制段，`*Locked` 私有实现避免递归锁）与统计锁 `m_statsMutex`（只护 `CameraRuntime` 的 `strState/nAttempt/nReconnects` 三字段与 `vecFpsWindow`，`collectStats()` 绝不因相机控制被卡住）。新增私有 `CameraRuntime`（`spec`/`bIsSim` 在 `build()` 写一次终身只读，不需要加锁）与 `std::map<QString,CameraRuntime> m_mapRuntime`，`build()` 里与 `m_mapCameras` 同步填入。`collectStats()`：`PluginCamera` 走 `dynamic_cast` 取 `stats()/isConnected()`（`pool()` 是 `ICamera` 接口本身的虚函数不必转型），`SimCamera` 走 `framesProduced()/poolStats()`；fps 滑窗——每次采样点先入窗、清掉超过 10 秒的旧点，再用剩余窗口最早/最新两点算速率，只有一个点时 0。`restartCamera`：锁内 `stopGrab→close→open(Sim 传相机名/插件传 spec.strSerial)→startCameraLocked`。`setCameraState` 只写状态三字段，护 `m_statsMutex`，留给 S2-b Task 2 的监视器回调用；`stopAll()` 顶部留一行 Task 2「停监视器」占位注释。TDD：先加三条用例（brief 原文，均补 `PluginHost::loadAll` 头——`makeDefault()` 带模板节点，不加载工具插件装配会因未知算子类型失败），建到 RED（`RuntimeStats`/`collectStats`/`startCamera`/`stopCamera` 未声明的一串 C2039/C2065），实现后一次编译暴露一处真实 bug——`SolutionAssembler.h` 全文本无 `using namespace quartz::vision;`（.cpp 有），`vision::` 前缀在头文件里是硬约束不是风格，`RuntimeStats collectStats()` 裸写直接 C3646/C2059 编译失败；改成 `vision::RuntimeStats collectStats()` 后转 GREEN。全量 3 遍 `161 passed 0 failed 1 skipped`（1777 项断言，较基线 158+1 多 3，符合预期）；`-tc` 单独对新增 3 条用例各再跑 5 遍额外稳定性验证，全绿。两次独立编译（`quartz`/`quartz_tests`，含 main.cpp/HeadlessRunner.cpp/TestSolutionAssembler.cpp/TestTriggerWiring.cpp 因头文件改动触发的重编）均零警告零错误。无头冒烟 `--frames 20 --fps 20` `pass=20 result=ok`。自审：`startAll`/`stopAll` 新旧行为逐项等价（失败路径的清理范围、station-then-camera 停止顺序、`m_bStarted` 语义均未变）；两把锁的临界区互不嵌套（`m_cameraCtrlMutex` 一侧代码从不碰 `m_statsMutex`，反之亦然），不存在 AB-BA 死锁路径。`restartCamera` 本任务无自动化用例直接覆盖（三条给定用例只测 `startCamera/stopCamera`，`restartCamera` 留给 Task 2 的重连场景验证），已人工核对与 `build()` 两条分支的 `open()` 参数完全一致
+- **关联功能**: S2-b 监视与长跑 Task 1（RuntimeStats 聚合 + 相机级启停拆分，为 Task 2 CameraSupervisor 的掉线重连打地基）
 
 ### 03:16 - T1 Task 3 修复轮 2：angleTol 的 varMax 撞两级 validate 钳制暗坑
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.cpp`, `src/tests/TestFitLine.cpp`
@@ -1822,17 +2111,17 @@
 - **修改内容**: 七个新算子的第一个——斑点检测（ROI 内阈值分割 + 连通域 + 面积筛选，产出 `Blob.count`/`areaSum`/`areaMax`/`row`/`col`/`ok`/`items`/`overlay`）。落地本任务的核心样式「三形状 ROI（rect1/rect2/circle）按 `shape` + `strDependKey`/`lstShowWhen` 切换显示」，供任务 2（浓淡检测）照抄。裁定并执行任务下发方的矛盾修正：brief 原有 `polarity`（斑点极性）参数与「run() 不为它写分支」自相矛盾，**完全删除** `polarity`——不进 `specs()`、`BlobParams` 不留成员、`fromSet`/`toJson` 都不读写；灰度区间只由 `grayMin`/`grayMax` 决定。HALCON 签名逐一查头文件确认（未发现新偏差，全部与 `FindCircleTool.cpp`/`TestFindCircle.cpp` 已验收写法一致）：`HRegion::AreaCenter(HTuple*,HTuple*)`、`SelectObj(Hlong)`（对象数组从 1 起）、`GetRegionContour(HTuple*,HTuple*)` 均为 void/出参形式；`GenRectangle2`/`GenCircle` 是成员函数原地改写；`HImage::PaintRegion`/`ScaleImage`/`ReduceDomain`/`Threshold` 与 `HHomMat2D::AffineTransPoint2d`/`HomMat2dToAffinePar` 与既有代码同款。额外发现并补齐 brief 文件清单外的一处必要挂钩：`src/tests/plugins/CMakeLists.txt` 缺 `add_dependencies(quartz_tests quartz_tool_blob)` 会导致单独 `--target quartz_tests` 不会自动重建新插件 DLL（与仓库里每一个既有算子插件的挂钩方式一致，findcircle/caliper/imagesource 等均已挂），照既有模式补上。TDD：先按 brief 写 `TestBlob.cpp`（合成三圆——两个半径 10、一个半径 3——验证计数、总面积≈2×π×10²、面积筛选剔小斑、随 `hoBase` 平移、ROI 出图判业务 NG 但状态仍 Ok、无输入图 BadInput、`load(save())` 恒等），实际把 `BlobParams.cpp`/`BlobTool.cpp` 挪出目录后跑 `cmake --preset vs2026` 复现 RED——CMake generate 阶段报 `Cannot find source file: BlobParams.cpp`（10斑点 还未实现），符合 brief 预期的两种 RED 之一；恢复实现后 GREEN。分文件 `-SourceFilter "*TestBlob*"`：`RESULT total=1 passed=1 failed=0`（26 项断言全过）；全量回归 `RESULT total=147 passed=147 failed=0`（1571 项断言），连跑 3 遍稳定；触发文件重编未见任何 warning/error（零警告）
 - **关联功能**: T1 工具库补齐 Task 1（与 S2-a 相机链路并行，零文件重叠；未触碰 `src/03相机/`）
 
-### 22:34 - AcquisitionWorker 评审修复轮 1（C1/I2/I3/M4/M5/M6）
-- **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestAcquisitionWorker.cpp`
-- **修改类型**: 修改
-- **修改内容**: Task 5 评审结论「需修（1 Critical / 2 Important / 若干 minor）」的修复轮 1。**C1（Critical）**：`AcquisitionWorker` 的排空循环原来只有 `while (m_pOwner->popRaw(&raw))`，处理器吞吐低于相机帧率时循环一直不返回 `exec()`，`WorkerHost::stop()` 排队的 `onStopping`/`quit` 派发不到，3 秒后被 `TerminateThread` 强杀——杀在 `handler` 里正持着块就永久漏出。改成 `while (!stopRequested() && m_pOwner->popRaw(&raw))`（`WorkerHost.h:16` 既有契约），循环内每帧调 `beatIfDue()`（新私有方法，`QElapsedTimer` 节流到至多 200ms 真正碰一次看门狗锁，同时解决 **M5**：原来 1ms 定时器每 tick 都无条件 `beat()`，与 SDK 回调线程抢同一把 Watchdog 全局锁）。TDD 先在未修代码上加回归用例「过载时 stopGrab 仍能干净停下」（池 8 块、handler 每帧 `msleep(500)`、预跑 600ms 后计时 `stopGrab()`）跑出 RED：耗时 3003ms（撞满 3000ms 超时）、`nUsed==1`（一块永久泄漏）；修复后 GREEN：整条用例仅耗时约 1.0s（含 600ms 预跑），`stopGrab()` 本身远小于 500ms。**I2（Important）**：`m_bGrabbing` 原来在函数入口就 CAS 置真，早于 `vtable->startGrab`，`softTrigger()` 单一工位线程按 `m_bGrabbing` 放行会打在插件尚未真正 startGrab 的句柄上。改用独立哨兵 `m_bStarting` 做防重入 CAS，`m_bGrabbing` 只在 `vtable->startGrab` 返回 0 之后才置真（回滚路径不置）；同时补一条本没被审到但同源的漏洞——`m_bStarting` 只挡"同时两个 startGrab"，挡不住"已在采集中又调一次"，补 `if (m_bGrabbing.load())` 二次拒绝，否则会重新起第二个 AcquisitionWorker 覆盖 `m_pHost`，短暂窗口内两条采集线程同时 `popRaw`。`PluginCamera.h` 线程契约补一句 softTrigger 不得与 startGrab/stopGrab 交叠，`CameraAbi.h` 单生产者注释同步。**I3（Important）**：`vtable->startGrab` 失败的回滚原来只停 worker 不排空，插件可能已部分启动吐出一两帧，漏到下一会话。抽出私有 `drainSpscToPool()`（stopGrab 正常路径、startGrab 回滚、close 兜底三处共用），回滚路径加上调用；`startGrab` 注释补充"返回 false 不代表 handler 一次没被调用过"。**M4**：`AcquisitionWorker` 构造函数加 `Q_ASSERT(pOwner)`，回调里 `pool()` 不再判空（open 成功后终身非空，与 `m_pOwner` 不判空同一道理）。**M6**：删除 `PluginCamera::m_handler` 成员（只存不读，AcquisitionWorker 持独立副本），`startGrab`/`stopGrab` 对应清理。**M8**：`WorkerHost::start()` 失败分支不可达，按裁定不动。新增回归用例 2「停止取流后再次取流，第二会话照常出帧」验证加固①（闩锁复位后新回调线程可重新登记）在两次完整 start/stop 循环下仍成立。用例数 144→146，1545 项断言全过，零警告（全量重编覆盖所有受影响文件），连跑 5 遍全绿稳定
-- **关联功能**: S2-a 相机链路 Task 5 评审修复（控制端裁定 1 Critical / 2 Important / 若干 minor，均已修复）
-
 ### 22:53 - T1 实施计划 + 设计三处修正
 - **修改文件**: `docs/superpowers/plans/2026-09-04-quartz-t1-tool-library.md`（新增）, `docs/superpowers/specs/2026-09-04-quartz-t1-tool-library-design.md`
 - **修改类型**: 新增/修改
 - **修改内容**: 写 T1 实施计划，八个任务 62 个步骤约 1690 行，每任务一个完整 TDD 循环（写失败用例 → 确认失败 → 实现 → 确认通过 → 全量回归 → DEVLOG → 提交）。共用写法抽成 C1–C9 一次写全（目录与 CMake、Plugin.cpp、三个匿名命名空间辅助函数、三形状 ROI 归一、Params/Tool/run 骨架、测试骨架、收尾五步），七个任务不再重复样板。写计划期间读代码推翻了设计文档的三处假设，已回改 spec：① **找圆已经是 metrology 圆拟合**（`AddMetrologyObjectCircleMeasure`，输出 row/col/radius/diameter），故「几何拟合」缩为**拟合直线** `quartz_tool_fitline`，圆不重做，ROI 只剩 rect2 一种形状不需要多形状切换；② metrology 模型要**缓存**（按图幅重建 + 每轮 `ClearMetrologyObject("all")`），照抄找圆已验收写法，原稿「每次 run() 重建」是更差的方案；③ ResultTable 的键分隔符是**点号** `节点.字段`（`TestFindCircle.cpp:43` 实测），原稿写成斜杠。计划里立了三条硬约束：HALCON C++ 签名必须先读头文件确认再写（仓库已记 4 处绑定偏差，并点名 `add_metrology_object_line_measure` 的两个 length 与卡尺 `HMeasure` 语义相反、写反了在合成图上「看起来还能出结果」）；测试计数分文件断言、全量只断言 `failed=0`（S2-a 并行推高全局用例数，两条线都断言 total 必然互判错，到收尾任务才合账）；`git add` 只列具体路径禁止通配（陷阱 12）。读码与 OCR 用 HALCON 自带示例图 `code12801.png`/`ecc200_cpu_001.png`/`dot_print_01.png`，经 `abi::expandEnv` 解 `${HALCONEXAMPLES}`，图缺失响亮失败不静默跳过，且要求跑通后把实测码文钉成精确断言
 - **关联功能**: T1 工具库补齐（与 S2-a 相机链路并行，零文件重叠）
+
+### 22:34 - AcquisitionWorker 评审修复轮 1（C1/I2/I3/M4/M5/M6）
+- **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/tests/TestAcquisitionWorker.cpp`
+- **修改类型**: 修改
+- **修改内容**: Task 5 评审结论「需修（1 Critical / 2 Important / 若干 minor）」的修复轮 1。**C1（Critical）**：`AcquisitionWorker` 的排空循环原来只有 `while (m_pOwner->popRaw(&raw))`，处理器吞吐低于相机帧率时循环一直不返回 `exec()`，`WorkerHost::stop()` 排队的 `onStopping`/`quit` 派发不到，3 秒后被 `TerminateThread` 强杀——杀在 `handler` 里正持着块就永久漏出。改成 `while (!stopRequested() && m_pOwner->popRaw(&raw))`（`WorkerHost.h:16` 既有契约），循环内每帧调 `beatIfDue()`（新私有方法，`QElapsedTimer` 节流到至多 200ms 真正碰一次看门狗锁，同时解决 **M5**：原来 1ms 定时器每 tick 都无条件 `beat()`，与 SDK 回调线程抢同一把 Watchdog 全局锁）。TDD 先在未修代码上加回归用例「过载时 stopGrab 仍能干净停下」（池 8 块、handler 每帧 `msleep(500)`、预跑 600ms 后计时 `stopGrab()`）跑出 RED：耗时 3003ms（撞满 3000ms 超时）、`nUsed==1`（一块永久泄漏）；修复后 GREEN：整条用例仅耗时约 1.0s（含 600ms 预跑），`stopGrab()` 本身远小于 500ms。**I2（Important）**：`m_bGrabbing` 原来在函数入口就 CAS 置真，早于 `vtable->startGrab`，`softTrigger()` 单一工位线程按 `m_bGrabbing` 放行会打在插件尚未真正 startGrab 的句柄上。改用独立哨兵 `m_bStarting` 做防重入 CAS，`m_bGrabbing` 只在 `vtable->startGrab` 返回 0 之后才置真（回滚路径不置）；同时补一条本没被审到但同源的漏洞——`m_bStarting` 只挡"同时两个 startGrab"，挡不住"已在采集中又调一次"，补 `if (m_bGrabbing.load())` 二次拒绝，否则会重新起第二个 AcquisitionWorker 覆盖 `m_pHost`，短暂窗口内两条采集线程同时 `popRaw`。`PluginCamera.h` 线程契约补一句 softTrigger 不得与 startGrab/stopGrab 交叠，`CameraAbi.h` 单生产者注释同步。**I3（Important）**：`vtable->startGrab` 失败的回滚原来只停 worker 不排空，插件可能已部分启动吐出一两帧，漏到下一会话。抽出私有 `drainSpscToPool()`（stopGrab 正常路径、startGrab 回滚、close 兜底三处共用），回滚路径加上调用；`startGrab` 注释补充"返回 false 不代表 handler 一次没被调用过"。**M4**：`AcquisitionWorker` 构造函数加 `Q_ASSERT(pOwner)`，回调里 `pool()` 不再判空（open 成功后终身非空，与 `m_pOwner` 不判空同一道理）。**M6**：删除 `PluginCamera::m_handler` 成员（只存不读，AcquisitionWorker 持独立副本），`startGrab`/`stopGrab` 对应清理。**M8**：`WorkerHost::start()` 失败分支不可达，按裁定不动。新增回归用例 2「停止取流后再次取流，第二会话照常出帧」验证加固①（闩锁复位后新回调线程可重新登记）在两次完整 start/stop 循环下仍成立。用例数 144→146，1545 项断言全过，零警告（全量重编覆盖所有受影响文件），连跑 5 遍全绿稳定
+- **关联功能**: S2-a 相机链路 Task 5 评审修复（控制端裁定 1 Critical / 2 Important / 若干 minor，均已修复）
 
 ### 22:26 - T1 工具库补齐设计（基恩士 VS 对标）
 - **修改文件**: `docs/superpowers/specs/2026-09-04-quartz-t1-tool-library-design.md`（新增）
@@ -2105,6 +2394,7 @@
 - **修改类型**: 新增 / 修改
 - **修改内容**: S1-a 计划十个任务（abi 助手、节拍预算与日志节流、SimCamera 文件夹回放、记录持帧与显示包、桥与节流器、图像源/判定、形状匹配、卡尺/找圆、方案相机段与 brake_disk 缺省方案端到端、收尾），测试 99 → 114；设计文档两处 ImageView 改 HalconView
 - **关联功能**: S1-a 计划
+
 ### 18:20 - S1 显示改为 HALCON 窗口
 - **修改文件**: `docs/superpowers/specs/2026-09-03-quartz-s1-tools-playback-runscreen-design.md`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`
 - **修改类型**: 修改
@@ -2544,3 +2834,4 @@
 - **修改类型**: 新增
 - **修改内容**: 建立编号中文目录树（00工程底座 到 10应用 加 tests）；落盘架构设计全文：按博主「先瞳编码」三阶段分层，HALCON 为核、OpenCV 辅助，内核 DAG，工位工具链列表加属性表，主从架构，容错三层，交付切片 S0 到 S7，四处留给用户的决策；每个源码目录写明放什么文件。**仓库尚无任何代码，未 git init。**
 - **关联功能**: 项目立项（决策 D1 到 D8 见设计文档 §1.3）
+

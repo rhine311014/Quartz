@@ -46,12 +46,30 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 救不了这些手算的 QBrush——必须显式订阅 Theme::changed 主动 rebuild() 重上一遍色，否则切主题那一刻这张表
     // 会停在旧配色上，直到下一次 setItems/setNodeFilter 才会因为 rebuild 顺带刷新
     connect(&Theme::instance(), &Theme::changed, this, [this] { rebuild(); });
+    // 20260915 ZJH M8-T2（U-17）：双击一行 → 喊出那条检查项。NoSelection/NoFocus 不影响 cellDoubleClicked（它来自
+    // mouseDoubleClickEvent 的 index 命中，与选中态无关）。失败节点行 nItemIndex 是 -1，不发——没有检查项可改
+    connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
+        if (!m_bLimitEditable) return;
+        if (nRow < 0 || nRow >= m_vecRows.size()) return;
+        const int nItem = m_vecRows[nRow].nItemIndex;
+        if (nItem < 0 || nItem >= m_vecItems.size()) return;
+        emit limitEditRequested(m_vecItems[nItem]);
+    });
 }
 
-void CheckItemTable::setItems(const QVector<abi::CheckItem>& vecItems) {
+void CheckItemTable::setLimitEditable(bool bOn) {
+    if (m_bLimitEditable == bOn) return;
+    m_bLimitEditable = bOn;
+    rebuild();   // 「合格范围」列的 tooltip 随之出现/消失
+}
+
+void CheckItemTable::setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors) {
     // 20260907 ZJH 与旧版检查项表同一约定：调用方（节流器）每次给的是全量快照不是增量，整份存下来，
     // rebuild() 里按当前过滤器与 checkItemRows() 重新格式化一遍
+    // 20260914 ZJH M0-T2（U-07）：失败原因从前只到内核就断了（NodeReport::strErr），界面上只剩一个红点、
+    // 看不到"为什么"，现场只能去翻日志文件。两份快照一起换、只重建一次表
     m_vecItems = vecItems;
+    m_vecNodeErrors = vecErrors;
     rebuild();
 }
 
@@ -64,7 +82,11 @@ void CheckItemTable::setNodeFilter(const QString& strNode) {
 void CheckItemTable::rebuild() {
     // 20260907 ZJH 唯一的格式化入口：序号/范围/缺值破折号这些格式规则全在 checkItemRows()（Task 2），本类
     // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与旧版检查项表的关键差异）
-    const QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
+    QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
+    // 20260914 ZJH M0-T2（U-07）：失败节点行接在检查项之后，序号从检查项行数 +1 continue，两段不重号。
+    // 摆在后面而不是前面：检查项是操作员每一轮都要读的正常内容，失败是异常追加项，不该把正常内容顶下去
+    vecRows += nodeErrorRows(m_vecNodeErrors, m_strNodeFilter, static_cast<int>(vecRows.size()) + 1);
+    m_vecRows = vecRows;   // 20260915 ZJH M8-T2：留一份，双击时按行号找回检查项
     const ThemeTokens& t = Theme::instance().tokens();
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
@@ -93,6 +115,10 @@ void CheckItemTable::rebuild() {
         pCell->setText(strText);
         pCell->setBackground(brushBg);
         pCell->setForeground(QBrush(t.colorText));
+        // 20260914 ZJH 同一份文字挂成 tooltip：第 1 列是 Stretch 列，放不下时 Qt 用省略号收尾，被截掉的
+        // 部分只有鼠标停上去才看得到。失败行的原因与长检查项名都靠这一条兜底（短文本 tooltip 与正文
+        // 一模一样，不产生额外噪音）。其余四列内容定长不会被截，不挂
+        if (nCol == 1) pCell->setToolTip(strText);
     };
 
     for (int i = 0; i < vecRows.size(); ++i) {
@@ -111,6 +137,8 @@ void CheckItemTable::rebuild() {
         setCell(i, 3, row.strRange, brushBg);
         setCell(i, 4, row.strVerdict, brushBg);
         m_pTable->item(i, 4)->setTextAlignment(Qt::AlignCenter);   // 20260907 ZJH 判定列居中：简报硬指标
+        // 20260915 ZJH M8-T2：可改时在「合格范围」格挂一句提示——这是运行画面里唯一一个双击有反应的格子，不提示没人知道
+        m_pTable->item(i, 3)->setToolTip((m_bLimitEditable && row.nItemIndex >= 0) ? QStringLiteral("双击改这一项的上下限（需工程师权限）") : QString());
     }
 }
 

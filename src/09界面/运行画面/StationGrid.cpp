@@ -2,75 +2,133 @@
 #include "GridShape.h"
 #include "ImageViewPort.h"   // 20260913 ZJH H1 P3：格内视图的窄接口（不再需要 HalconView 的完整类型）
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
+#include "StationPager.h"   // 20260915 ZJH M8-T3 第二刀：分页判据
 #include "StationTile.h"
 #include <QGridLayout>
+#include <QHBoxLayout>   // 20260915 ZJH 翻页条
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QTimer>   // 20260907 ZJH 终审 F1：放大/还原后的重适配要等布局真正重排完才做，靠 singleShot(0) 排到事件循环下一轮，见 applyZoomVisibility 末尾
 #include <algorithm>
 
 namespace quartz::ui {
 
 StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
-    // 20260907 ZJH 网格布局只 new 一次、常驻本类生命周期：QWidget::setLayout 只能调一次（再调第二次 Qt 会警告
-    // "already has a layout"），setStations 重建格子时只清空/重填这一个既有 QGridLayout 的内容，不整个换新的
-    m_pGridLayout = new QGridLayout(this);
-    // 20260907 ZJH 评审修复轮 1 M6 订正出处：格间距 4 是设计 §2.1 给定的数字，简报 Step 2 只是转引，不是
-    // 本任务凭空定的
+    // 20260915 ZJH M8-T3 第二刀（U-15）：外层竖排 = 翻页条（>1 页才显示）+ 格子宿主。网格布局挂在宿主上，仍只 new 一次
+    // （QWidget::setLayout 只能调一次，再调 Qt 会警告 "already has a layout"），翻页/重建只清空、重填它的内容
+    auto* pOuter = new QVBoxLayout(this);
+    pOuter->setContentsMargins(0, 0, 0, 0);
+    pOuter->setSpacing(2);
+    m_pPagerBar = new QWidget(this);
+    auto* pPagerLay = new QHBoxLayout(m_pPagerBar);
+    pPagerLay->setContentsMargins(4, 0, 4, 0);
+    m_pBtnPrev = new QPushButton(QStringLiteral("◀ 上一页"), m_pPagerBar);
+    m_pBtnNext = new QPushButton(QStringLiteral("下一页 ▶"), m_pPagerBar);
+    m_pLblPage = new QLabel(m_pPagerBar);
+    m_pLblPage->setTextFormat(Qt::PlainText);
+    pPagerLay->addWidget(m_pBtnPrev);
+    pPagerLay->addStretch(1);
+    pPagerLay->addWidget(m_pLblPage);
+    pPagerLay->addStretch(1);
+    pPagerLay->addWidget(m_pBtnNext);
+    m_pPagerBar->hide();
+    pOuter->addWidget(m_pPagerBar);
+    auto* pHost = new QWidget(this);
+    m_pGridLayout = new QGridLayout(pHost);
+    // 20260907 ZJH 评审修复轮 1 M6 订正出处：格间距 4 是设计 §2.1 给定的数字，简报 Step 2 只是转引，不是本任务凭空定的
     m_pGridLayout->setSpacing(4);
+    pOuter->addWidget(pHost, 1);
+    connect(m_pBtnPrev, &QPushButton::clicked, this, [this] { setPage(m_nPage - 1); });
+    connect(m_pBtnNext, &QPushButton::clicked, this, [this] { setPage(m_nPage + 1); });
 }
 
 void StationGrid::setStations(const QStringList& lstStations, const QStringList& lstTriggerText) {
     // 20260907 ZJH 两表理论上应一一对应（简报硬约定）；防御性地取较短者为界，不越界访问，也不因为调用方
-    // 传错就整个拒绝服务——同 TestParamSpecInvariants.cpp 一类"参数不变量"防御思路，宁可少画几格触发模式
-    // 文本，也不要整个界面崩掉
-    // 20260907 ZJH 评审修复轮 1 M7：QStringList::size() 返回 qsizetype，std::min 的结果隐式收窄进 int nCount——
-    // 项目全局关了 C4244 所以不报警，但显式 static_cast 是全项目一致的风格（同类写法见 07适配层/09界面各处）
+    // 传错就整个拒绝服务——宁可少画几格触发模式文本，也不要整个界面崩掉
     const int nCount = static_cast<int>(std::min(lstStations.size(), lstTriggerText.size()));
-
-    // 20260907 ZJH qDeleteAll 旧格：Qt 的 QLayout 在其管理的 widget 析构时会自动把对应 item 从布局里摘掉，
-    // 不需要额外的 takeAt 循环——StationTile 析构，m_pGridLayout 里对应格子的占位也就一并没了
+    // 20260907 ZJH qDeleteAll 旧格：QLayout 在其管理的 widget 析构时会自动把对应 item 从布局里摘掉，不需要 takeAt 循环。
+    // 这是唯一销毁格子的地方，调用方（换方案）在此之前已把工位停掉——没有实况在画的视图，销毁是安全的
     qDeleteAll(m_mapTiles);
     m_mapTiles.clear();
-    // 20260907 ZJH 旧选中工位名可能已经不在新表里（甚至指向一个刚被 qDeleteAll 掉的悬空指针的 key），清空
-    // 避免 selected() 报一个查不到 view() 的幽灵工位名；外层如需保留选中，重建后自己重新调 setSelected
+    // 20260907 ZJH 旧选中工位名可能已经不在新表里，清空避免 selected() 报一个查不到 view() 的幽灵工位名；
+    // 外层如需保留选中，重建后自己重新调 setSelected
     m_strSelected.clear();
-
-    const GridShape shape = gridShape(nCount);
-    const int nPlaced = std::min(nCount, 9);   // 20260907 ZJH 简报硬指标：超过 9 个只铺前 9 个，其余不处理分页/滚动
-    // 20260907 ZJH 终审 M-1：**落位下标**与遍历下标分开。原来两者是同一个 i，重名工位被下面那条 continue
-    // 跳过之后，它占掉的那个网格位置就再也没人补上——4 个工位里第 2、3 重名时，实际只画 3 格却按 i=0/2/3
-    // 摆，2×2 网格的右上角凭空空着一块，看起来像"有个工位没起来"。分开之后 nSlot 只在真的放进一格时才 ++，
-    // 剩下的格子紧凑地往前挪，空洞消失。shape 仍按 nCount（去重**前**的工位数）算：重名是配方的输入错误，
-    // 排布不该因为这个错误而在 2×2 与 1×2 之间跳来跳去，保持"方案里写了几个工位就按几个工位排布"更可预期
-    int nSlot = 0;
-    for (int i = 0; i < nPlaced; ++i) {
+    m_lstStations.clear();
+    m_lstTrigger.clear();
+    // 20260915 ZJH M8-T3 第二刀：每个工位各建一格常驻（跨页），翻页只重排显隐。重名工位先到先得，后面重名的跳过并记警告
+    // （评审修复轮 1 M1：QMap::insert 对已存在的 key 会静默覆盖，覆盖前那格再也没有指针能找到它）
+    for (int i = 0; i < nCount; ++i) {
         const QString& strName = lstStations.at(i);
-        // 20260907 ZJH 评审修复轮 1 M1：重复工位名——QMap::insert 对已存在的 key 会静默覆盖旧 value，覆盖前
-        // 那个 StationTile 已经被 addWidget 进网格布局却再也没有指针能找到它（不会内存泄漏，qDeleteAll 时
-        // 仍在 m_mapTiles.values() 之外的 QObject 子对象树里、随 StationGrid 析构一起收，但会平白占一个
-        // 网格位置画一个"访问不到"的幽灵格子）。正确做法是跳过后来者：先到先得，第一个同名格子留着，
-        // 后面重名的直接跳过并记一条警告，方便定位是哪份配方给出了重复工位名这种不该出现的输入
         if (m_mapTiles.contains(strName)) {
             QZ_LOGW("StationGrid", QStringLiteral("重复工位名「%1」（第 %2 个），跳过，仅保留先出现的那一格").arg(strName).arg(i));
             continue;
         }
         auto* pTile = new StationTile(strName, this);
         pTile->setHeader(lstTriggerText.at(i));
+        pTile->hide();   // 摆进网格时再显示
         connect(pTile, &StationTile::clicked, this, &StationGrid::tileClicked);
         connect(pTile, &StationTile::doubleClicked, this, &StationGrid::tileDoubleClicked);
+        connect(pTile, &StationTile::popOutRequested, this, &StationGrid::tilePopOutRequested);   // 20260915 ZJH M8-T3 第二刀
         m_mapTiles.insert(strName, pTile);
-        // 20260907 ZJH 终审 M-1：按 nSlot（真正落位的第几格）算行列，不是按 i（遍历到第几个名字）——见循环
-        // 开头那段。shape.nCols 恒 ≥ 1（GridShape 最小 1×1），不会除零
-        m_pGridLayout->addWidget(pTile, nSlot / shape.nCols, nSlot % shape.nCols);
+        m_lstStations << strName;
+        m_lstTrigger << lstTriggerText.at(i);
+    }
+    m_nPage = 0;
+    layoutPage();
+}
+
+void StationGrid::layoutPage() {
+    // 20260915 ZJH M8-T3 第二刀：先把所有格子从网格里摘出并隐藏，再把这一页的按行列摆回去。removeWidget 只摘布局项，
+    // 部件与它的 HALCON 窗口原地不动——这正是不销毁的意义
+    for (auto it = m_mapTiles.constBegin(); it != m_mapTiles.constEnd(); ++it) {
+        m_pGridLayout->removeWidget(it.value());
+        it.value()->hide();
+    }
+    const QStringList lstPage = stationsOnPage(m_lstStations, m_nPage);
+    // 20260915 ZJH 行列按**这一页**的工位数算：最后一页只剩 3 个就排 2×2，不留 6 个空格
+    const GridShape shape = gridShape(static_cast<int>(lstPage.size()));
+    int nSlot = 0;
+    for (const QString& strName : lstPage) {
+        StationTile* pTile = m_mapTiles.value(strName, nullptr);
+        if (!pTile) continue;   // 重名被跳过的那个
+        m_pGridLayout->addWidget(pTile, nSlot / shape.nCols, nSlot % shape.nCols);   // shape.nCols 恒 ≥ 1，不会除零
+        pTile->setSelected(strName == m_strSelected);
         ++nSlot;
     }
-
-    // 20260907 ZJH 重建后立即按当前放大态重新校准可见性 + 行列 stretch（此时 m_strSelected 已清空，若
-    // m_bZoomed 仍是 true 也会因为找不到选中格而落到 applyZoomVisibility 里的等分兜底分支，不会残留上一轮
-    // 的 stretch 配置——GridShape 封顶 3×3，两个 stretch 相关方法都只在 0..2 范围内操作，行为详见其实现处注释）
+    // 20260907 ZJH 按当前放大态校准可见性 + 行列 stretch（本页的格子在这里 show；选中格不在本页时落到等分兜底分支）
     applyZoomVisibility();
+    const int nPages = pageCount();
+    m_pPagerBar->setVisible(nPages > 1);
+    m_pLblPage->setText(pageLabel(m_nPage, nPages));
+    m_pBtnPrev->setEnabled(m_nPage > 0);
+    m_pBtnNext->setEnabled(m_nPage < nPages - 1);
+    emit pageChanged(m_nPage, nPages);
+}
 
-    // 20260907 ZJH 简报：超过 9 个工位时发一次，参数是工位总数（供外层提示"还有 N-9 个工位未显示"），不是超出的差值
-    if (nCount > 9) emit overflow(nCount);
+bool StationGrid::onCurrentPage(const QString& strStation) const {
+    const int nIdx = static_cast<int>(m_lstStations.indexOf(strStation));
+    return nIdx >= 0 && pageOfIndex(nIdx) == m_nPage;
+}
+
+void StationGrid::setPage(int nPage) {
+    const int nClamped = clampPage(nPage, static_cast<int>(m_lstStations.size()));
+    if (nClamped == m_nPage) return;
+    m_nPage = nClamped;
+    layoutPage();
+}
+
+int StationGrid::pageCount() const {
+    return pageCountFor(static_cast<int>(m_lstStations.size()));
+}
+
+int StationGrid::pageOfStation(const QString& strStation) const {
+    const int nIdx = static_cast<int>(m_lstStations.indexOf(strStation));
+    return nIdx < 0 ? -1 : pageOfIndex(nIdx);
+}
+
+QStringList StationGrid::currentPageStations() const {
+    return stationsOnPage(m_lstStations, m_nPage);
 }
 
 void StationGrid::showRecord(const QString& strStation, const RecordView& v) {
@@ -88,6 +146,20 @@ void StationGrid::setPartNo(const QString& strStation, quint64 nPartNo) {
 }
 
 void StationGrid::setSelected(const QString& strStation) {
+    // 20260915 ZJH M8-T3 第二刀：选中的工位在别的页上 → 先翻过去（左栏点第 11 个工位，画面就该翻到第二页）。
+    // 这一段放在"值没变就返回"之前：用户按「下一页」看完别的页、再在左栏点一下**当前**这个工位，也该把它那一页翻回来
+    // （真机上就是这么点的，早退了就一动不动）。
+    // rebuildPage 会给它补上外框、并发 pageChanged 让外层回放缓存
+    if (!strStation.isEmpty() && !onCurrentPage(strStation)) {
+        const int nPage = pageOfStation(strStation);
+        if (nPage >= 0) {
+            if (StationTile* pOld = m_mapTiles.value(m_strSelected, nullptr)) pOld->setSelected(false);
+            m_strSelected = strStation;
+            m_nPage = nPage;
+            layoutPage();   // 里面按 m_strSelected 补外框
+            return;
+        }
+    }
     if (m_strSelected == strStation) return;   // 20260907 ZJH 值没变不重复刷新
     if (StationTile* pOld = m_mapTiles.value(m_strSelected, nullptr)) pOld->setSelected(false);
     m_strSelected = strStation;
@@ -136,8 +208,9 @@ void StationGrid::applyZoomVisibility() {
     // 头脑。收窄成一个共享判据：没有合法选中时，放大态退化成"看起来和非放大态一样"（全部可见 + 等分
     // stretch），而不是格子集体消失，直到外层真正调用 setSelected 才收窄到一格
     const bool bHideOthers = m_bZoomed && pSelected;
+    // 20260915 ZJH M8-T3 第二刀：不在当前页的格子一律隐藏（它们不在网格里，只是常驻等下一页）
     for (auto it = m_mapTiles.constBegin(); it != m_mapTiles.constEnd(); ++it) {
-        it.value()->setVisible(!bHideOthers || it.key() == m_strSelected);
+        it.value()->setVisible(onCurrentPage(it.key()) && (!bHideOthers || it.key() == m_strSelected));
     }
 
     if (bHideOthers) {
@@ -178,6 +251,7 @@ void StationGrid::applyZoomVisibility() {
     const bool bZoomedNow = bHideOthers;
     QTimer::singleShot(0, this, [this, bZoomedNow] {
         for (auto it = m_mapTiles.constBegin(); it != m_mapTiles.constEnd(); ++it) {
+            if (!onCurrentPage(it.key())) continue;   // 20260915 ZJH 不在本页的格子隐藏着，尺寸没意义
             if (bZoomedNow && it.key() != m_strSelected) continue;   // 放大态：跳过被隐藏的格
             it.value()->view()->fitToWindow();   // 20260907 ZJH 按此刻的真实控件尺寸重新居中适配；无帧时它自己会在开头返回，无副作用
         }
@@ -190,7 +264,7 @@ void StationGrid::applyEqualStretch() {
     // 内部记的旧 stretch=1 会残留（空行列的 stretch 不会因为没有 item 就自动清零），凭空多出一条空白行/列，
     // 吃掉本该分给前两行两列的空间；这一逻辑同时也是 applyZoomVisibility() 从"放大态"切回来时的复位手段
     // 20260907 ZJH 评审修复轮 1 M7：QMap::size() 同样返回 qsizetype，显式收窄，风格同上面 setStations 的 nCount
-    const GridShape shape = gridShape(static_cast<int>(m_mapTiles.size()));
+    const GridShape shape = gridShape(static_cast<int>(currentPageStations().size()));   // 20260915 ZJH 按本页的格子数等分
     for (int i = 0; i < 3; ++i) {
         m_pGridLayout->setRowStretch(i, 0);
         m_pGridLayout->setColumnStretch(i, 0);

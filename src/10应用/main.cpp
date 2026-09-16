@@ -2,6 +2,17 @@
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填运行画面窗口（S1-b 落地时的类名
 // 已在 U1-a Task 4 改成 RunWindow，见 src/09界面/运行画面/RunWindow.h 类头注释）
 #include "AlarmBridge.h"   // 20260905 ZJH S2-b Task 3：看门狗/相机链路告警投递主线程的桥
+#include "AlarmCenter.h"   // 20260915 ZJH M3-T5：报警台账（相机/看门狗/SPC/连续 NG/良率）
+#include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
+#include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
+#include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
+#include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
+#include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
+#include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
+#include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
+#include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
+#include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
+#include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -21,6 +32,17 @@
 #include "SignalBridge.h"
 #include "Solution.h"
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
+#include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
+#include "LayoutEditor.h"
+#include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
+#include "DiagBundle.h"   // 20260916 ZJH M8-T5：诊断包
+#include "LogViewerDialog.h"   // 20260916 ZJH M8-T5：日志查看器
+#include "FirstRunGuide.h"   // 20260916 ZJH M8-T5：首次运行引导
+#include "AboutInfo.h"   // 20260916 ZJH M8-T5：诊断包里的关于信息
+#include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：PanelCatalog
+#include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
+#include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
+#include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QTimer>
@@ -34,6 +56,9 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
+#include <QProcess>   // 20260916 ZJH M8-T5
+#include <QDateTime>   // 20260916 ZJH M8-T5
+#include <QDir>   // 20260916 ZJH M8-T5
 #include <QMessageBox>
 #include <QTextStream>
 #include <cstdio>
@@ -73,7 +98,7 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
-                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+                              quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     QString strStepErr;
     if (!assembler.build(solution, camTemplate, &strStepErr)) {
         // 20260903 ZJH 终审 I1（原样保留）：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
@@ -91,6 +116,28 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
         QZ_LOGE("main", QStringLiteral("link: %1").arg(strStepErr));
         if (pErr) *pErr = QStringLiteral("主从装配失败：%1").arg(strStepErr);
         return false;
+    }
+    // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口**在 build 之后、start 之前**挂上桥。
+    // 为什么必须在这里而不是 main() 末尾——实测踩过：主机装配完成到「从机A：握手中 → 已上线」只隔几毫秒，
+    // 全部发生在 assembleAndStart 里；回调若挂在它之后，那两次转变发生时回调还是空的，屏幕上永远看不到
+    // 这条链路（日志里却记得清清楚楚，正是最难往回查的那种不一致）。
+    // 另外 setVerdictSink 要求聚合器已建（build 里建的），而换型/应用拓扑会**重建**聚合器——挂在这里，
+    // 每次重建都会重挂，不会在换型之后悄悄丢掉全线判定
+    if (pLinkBridge && linkAsm.isActive()) {
+        quartz::ui::LinkBridge* pB = pLinkBridge;
+        linkAsm.setLinkStateFn([pB](const QString& strLink, quartz::link::SessionState state) {
+            pB->postLinkState(strLink, state);   // 链路线程调，桥内部转投主线程
+        });
+        linkAsm.setPartAlignFn([pB](const QString& strStation, bool bAligned, const QString& strWhy) {
+            pB->postPartAlign(strStation, bAligned, strWhy);
+        });
+        linkAsm.setVerdictSink([pB](const quartz::link::PartVerdict& v) {
+            pB->postVerdict(v);   // 汇总线程调（架构线点名的唯一例外），同样转投主线程
+        });
+        // 20260914 ZJH 把此刻的快照也推一遍：重建之后链路可能已经在某一档上（应用拓扑时链路不断），
+        // 若只等下一次转变，屏幕会一直空到它再变一次为止
+        const auto mapStates = linkAsm.linkStates();
+        for (auto it = mapStates.cbegin(); it != mapStates.cend(); ++it) pB->postLinkState(it.key(), it.value());
     }
     // 20260914 ZJH 记录**扇给两条链**：界面那条照旧，主从这条是新加的。
     // LinkAssembler 刻意不抢这个回调（见它的类注释 ②）——抢过来运行画面就没图了
@@ -117,9 +164,9 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
 static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
-                              quartz::ui::AlarmBridge& alarmBridge, QString* pErr) {
+                              quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     // 20260909 ZJH 装配三步与启动拆成两段：AppSettings::autoStart 为假时启动只做装配、不 startAll（顶栏显示「启动」由用户手点）
-    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr)) return false;
+    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pLinkBridge, pErr)) return false;
     QString strStepErr;
     // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
@@ -138,6 +185,10 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
 }
 
 int main(int argc, char* argv[]) {
+    // 20260915 ZJH M8-T1：启动期方案加载/装配会经 Solution::setParam 归一化参数，那些审计条目的"谁"是系统而不是"未登录"；
+    // 窗口起来后 PermGuard::logout() 会把它换成「操作员」。放在 main 第一行：无头/评估路径在 Logger 起来之前就分岔，
+    // 原先放在 Logger::start 之后，无头跑的归一化条目全记成了「未登录」（09-15 真机审计文件里查到）
+    quartz::foundation::Audit::setUser(QStringLiteral("系统"));
     // 20260903 ZJH 只为「造 QCoreApplication 还是 QApplication」这一个决定而扫 argv：这一步必须发生在
     // application 对象存在之前，所以还用不上 QCoreApplication::arguments()。真正的解析在下面用 arguments() 做（终审 M9），
     // 那份才认 Qt 的原生宽字符命令行，中文路径的 --root 不会被本机 ANSI 代码页毁掉
@@ -238,6 +289,25 @@ int main(int argc, char* argv[]) {
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
     quartz::ui::AlarmBridge alarmBridge;    // 20260905 ZJH S2-b Task 3：告警桥，见上方追加注释
+    // 20260915 ZJH M3-T5：报警中心。声明在 window 之前（window 持它的指针，逆序析构时 window 先死）；
+    // 来源全是主线程信号（桥已投递），本身不加锁
+    quartz::ui::AlarmCenter alarmCenter;
+    // 20260915 ZJH M3-T4：历史台账（最近 200 件，NG 大图 50 张）。同 alarmCenter：声明在 window 之前，接桥的全量记录流
+    quartz::ui::HistoryStore historyStore(200, 50);
+    // 20260915 ZJH M3-T3：图集批跑执行器。同上：声明在 window 之前；析构会等它的工作线程收尾
+    quartz::ui::BatchRunner batchRunner(registry);
+    // 20260915 ZJH M8-T1：本地用户表 config/users.json。没有就建三个缺省账户（admin / engineer / operator，口令同名，
+    // 首次上线在「系统设置 → 用户管理」里改）。读坏了只记日志——产线不能因为用户表坏了起不来，那时只有操作员权限
+    quartz::ui::UserStore userStore;
+    const QString strUsersPath = quartz::foundation::Paths::config() + QStringLiteral("/users.json");
+    {
+        QString strUsersErr;
+        if (!userStore.load(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("用户表读取失败（只有操作员权限）：%1").arg(strUsersErr));
+        if (userStore.users().isEmpty()) {
+            userStore.ensureDefaults();
+            if (!userStore.save(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("缺省用户表写不了：%1").arg(strUsersErr));
+        }
+    }
     // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程
     // 随时可能触发。Alarm 状态额外记一条 QZ_LOGE：巡检线程自己只把 Warn/Alarm 两级写进日志（见
     // Watchdog::checkNow()），这里加的是"界面/运维更容易一眼看到"的第二条日志，与相机断线的日志各自独立
@@ -247,6 +317,9 @@ int main(int argc, char* argv[]) {
                 QZ_LOGE("main", QStringLiteral("看门狗 %1 报警（沉默 %2 ms）").arg(strName).arg(nSilentMs));
             alarmBridge.postWatchdog(strName, state, nSilentMs);   // 任意线程可调，桥内部转投主线程
         });
+    // 20260914 ZJH 主从推送桥。**声明在 assembler/linkAsm 之前**：linkAsm 里的三个回调裸持它的指针，
+    // 逆序析构要求它比 linkAsm 活得久（同 alarmBridge 与装配器的既有顺序契约）
+    quartz::ui::LinkBridge linkBridge;
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
@@ -320,6 +393,47 @@ int main(int argc, char* argv[]) {
     window.setStatsProvider([&assembler] { return assembler.collectStats(); });
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::RunWindow::onCameraLinkChanged);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::RunWindow::onWatchdogAlarm);
+    // 20260915 ZJH M3-T5：报警中心的四路来源 + 交给窗口（面板订阅、底栏提示）。记录流接**桥**（与 SPC 同一条理由：
+    // 节流器会漏件，连续 NG 计数漏一件就错）；SPC 违规的 SpcKey 在这里拆成三段字符串，适配层不反向依赖 09界面/统计
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &alarmCenter, &quartz::ui::AlarmCenter::onRecord);
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &alarmCenter, &quartz::ui::AlarmCenter::onCameraLink);
+    QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &alarmCenter, &quartz::ui::AlarmCenter::onWatchdog);
+    QObject::connect(window.spcStore(), &quartz::ui::SpcStore::violation, &alarmCenter,
+                     [&alarmCenter](const quartz::ui::SpcKey& key, int nRule, quint64 nPartNo) {
+                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo);
+                     });
+    window.setAlarmCenter(&alarmCenter);
+    window.setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
+    // 20260915 ZJH M3-T4：历史接**桥**（全量）——列表漏件比 SPC 漏件更显眼（"我明明看到 NG 了，列表里没有"）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &historyStore, &quartz::ui::HistoryStore::onRecord);
+    window.setHistoryStore(&historyStore);
+    // 20260915 ZJH M3-T3：图集面板 → 批跑执行器；双击一行「工具调整导航」→ 拿那张图为当前节点开设置窗口。
+    // 节点取运行画面此刻选中的；没选就取该工位流程里第一个不是图像源的节点（要调的是工具，不是图像源）
+    window.setImageSetSupport(&batchRunner);
+    QObject::connect(&window, &quartz::ui::RunWindow::imageSetOpenRequested, &setup,
+                     [&](const QString& strStation, const QString& strImagePath) {
+                         quartz::ui::ImageSetEntry entry;
+                         entry.strPath = strImagePath;
+                         QString strErr;
+                         const quartz::abi::FramePtr pFrame = quartz::ui::BatchRunner::frameFromFile(entry, &strErr);
+                         if (!pFrame) { QZ_LOGW("main", QStringLiteral("图集导航读图失败 %1：%2").arg(strImagePath, strErr)); return; }
+                         QString strNode = window.currentNode();
+                         if (strNode.isEmpty()) {
+                             if (const quartz::vision::StationDef* pDef = solution.station(strStation)) {
+                                 for (const quartz::vision::FlowNode& n : pDef->flow.nodes) {
+                                     if (n.strType != QLatin1String("ImageSource")) { strNode = n.strName; break; }
+                                 }
+                                 if (strNode.isEmpty() && !pDef->flow.nodes.isEmpty()) strNode = pDef->flow.nodes.first().strName;
+                             }
+                         }
+                         if (strNode.isEmpty()) return;
+                         setup.open(strStation, strNode, QString(), QString(), pFrame);
+                     });
+    // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给设置窗口的判定页（「按图集」按极值 ± 边距 定上下限）
+    QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &setup,
+                     [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
+                     });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
     QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &editor, [&] {
@@ -334,7 +448,7 @@ int main(int argc, char* argv[]) {
         // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
         linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
-        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pErr);
+        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -380,6 +494,12 @@ int main(int argc, char* argv[]) {
     // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
     QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &setup,
                      [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+    // 20260915 ZJH M8-T2（U-17）：运行画面双击检查项改了上下限（走 Solution::setParam，审计已在内核记「从 A 到 B」）→
+    // 设置窗口与编辑器若开着同一个节点，判定页/属性面板重读方案。与上面 ③④ 同款，方向相反；仍是两条各接各的
+    QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &setup,
+                     [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+    QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &editor,
+                     [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
     // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
     // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
@@ -403,8 +523,8 @@ int main(int argc, char* argv[]) {
     // 顶栏按钮显示「启动」、运行态 chip「已停止」，热更新/统计/编辑器本地试跑都照常可用，只是产线等用户手点
     const bool bAutoStart = quartz::ui::AppSettings::autoStart();
     QZ_LOGI("main", QStringLiteral("启动后自动运行工位：%1").arg(bAutoStart ? QStringLiteral("开") : QStringLiteral("关（等待顶栏「启动」）")));
-    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr)
-                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &strErr);
+    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)
+                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr);
     if (!bBootOk) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
@@ -438,11 +558,240 @@ int main(int argc, char* argv[]) {
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
         [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
-    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&window] {
+    // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
+    // 它构造完再填；填之前导出用启动时的方案路径
+    quartz::vision::RecipeManager* pRecipeMgrForDiag = nullptr;
+    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
+        // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
+        dlg.setUserManagerFn([&] {
+            if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
+            quartz::ui::UserManagerDialog um(userStore, strUsersPath, &dlg);
+            um.exec();
+        });
+        // 20260916 ZJH M8-T5（O-15）：日志查看器（Logger 的环形快照）与诊断包一键导出（logs 旁的 diag/ 目录，再用 PowerShell 打 zip；
+        // 打不成 zip 就交目录——目录本身已是完整的诊断包）
+        dlg.setLogViewerFn([&dlg] {
+            quartz::ui::LogViewerDialog lv(&dlg);
+            lv.setSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
+            lv.exec();
+        });
+        dlg.setDiagExportFn([&](QString* pErr) -> QString {
+            quartz::ui::DiagSources src;
+            src.strLogsDir = quartz::foundation::Paths::logs();
+            src.strCrashDir = quartz::foundation::CrashGuard::crashDir();
+            src.strRecipePath = pRecipeMgrForDiag ? pRecipeMgrForDiag->currentPath() : strSolutionPath;
+            src.strConfigDir = quartz::foundation::Paths::config();
+            const QString strOut = quartz::foundation::Paths::root() + QStringLiteral("/diag/") + quartz::ui::diagDirName(QDateTime::currentDateTime());
+            const QString strEnv = quartz::ui::diagEnvText(quartz::ui::aboutText(quartz::ui::collectAboutInfo()));
+            if (!quartz::ui::writeDiagBundle(strOut, quartz::ui::collectDiagFiles(src), strEnv, pErr)) return QString();
+            const QString strZip = strOut + QStringLiteral(".zip");
+            const int nRc = QProcess::execute(QStringLiteral("powershell"),
+                {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                 QStringLiteral("Compress-Archive -Path '%1\\*' -DestinationPath '%2' -Force")
+                     .arg(QDir::toNativeSeparators(strOut), QDir::toNativeSeparators(strZip))});
+            return (nRc == 0 && QFile::exists(strZip)) ? strZip : strOut;
+        });
         dlg.exec();
     });
+    // 20260915 ZJH M8-T1：权限门的三条接线。① 提权 = 弹登录框（工程师/管理员账号登上即放行）；② 用户变了 → 顶栏 chip、
+    // 审计上下文、记一条"登录/注销"；③ 顶栏「登录/注销」。初始按操作员——无人登录时产线就是操作员在看
+    quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
+        return quartz::ui::LoginDialog::login(&window, userStore,
+                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)));
+    });
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &window,
+                     [&window](const QString& strUser, quartz::ui::Role role) {
+                         const bool bLoggedIn = (role != quartz::ui::Role::Operator);
+                         window.setUserText(strUser, quartz::ui::roleName(role), bLoggedIn);
+                         quartz::foundation::Audit::setUser(strUser);
+                         quartz::foundation::Audit::record(bLoggedIn ? QStringLiteral("登录") : QStringLiteral("注销"), QString(),
+                                                           QStringLiteral("%1（%2）").arg(strUser, quartz::ui::roleName(role)));
+                     });
+    QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
+        if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }
+        quartz::ui::LoginDialog::login(&window, userStore, QString());
+    });
+    quartz::ui::PermGuard::instance().logout();
+    // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
+    // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
+    // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），
+    // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
+    // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
+    QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
+        editor.close();
+        setup.close();
+    });
+    QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {
+        const quartz::vision::StationDef* pDef = solution.station(strStation);
+        if (!pDef) return;
+        quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);
+        if (dlg.exec() != QDialog::Accepted) return;
+        QString strErr;
+        if (!solution.setStationCalibration(strStation, dlg.savedRelativePath(), &strErr)) {
+            QZ_LOGW("main", QStringLiteral("标定路径写不进方案：%1").arg(strErr));
+            return;
+        }
+        linkAsm.stop();
+        assembler.stopAll();
+        if (!assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)) {
+            QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
+        }
+    });
+
+    // 20260914 ZJH M1-T2（D4：方案编号制）：换型。RecipeManager 不认识 SolutionAssembler，停机/装配/启动
+    // 三件事在这里以回调注入——组合根负责把两层粘起来，同 window.setRunControl 那三个 lambda 的分层要求。
+    // **声明在 window 之后**：两者都是 main() 的栈对象，逆序析构 ⇒ recipeMgr 先死，它与 window 之间的
+    // Qt 连接随之断开；window 那一侧另有 QPointer 兜底，两种顺序下都对（本项目已两次踩过"靠销毁顺序保命"）。
+    // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
+    // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
+    quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
+    recipeMgr.setAssembler(
+        // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
+        // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
+        // 两边对不上——而件号是共用的，那正是「错数据」最容易混进来的缝
+        [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
+        [&](QString* pErrBuild) { return assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild); },
+        // 20260914 ZJH 启停顺序**与 assembleAndStart 逐字一致：两边都是链路先**。
+        // 起时链路先：链路起来只是开始连（连不上就按退避重试，不阻塞），而工位一起来就可能出结果——
+        // 那时链路已经在了，第一条结果不会白白进失联缓冲。
+        // 停时链路先：不让从机按旧方案继续上报（理由见上面 stop 那一行）。
+        // **不对称是有意的，但两条路径必须同一种顺序**——同一件事在启动路径与换型路径上走两种顺序，
+        // 正是将来会咬人的那类东西（架构线 09-14 指出，本处照它改）
+        [&assembler, &linkAsm](QString* pErrStart) {
+            if (!linkAsm.start(pErrStart)) return false;
+            return assembler.startAll(pErrStart);
+        });
+    window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+
+    // 20260914 ZJH 用户 09-14 要求的「预览」态：相机脱离触发自由出图、期间**不做检测**。
+    // 实现放在组合根而不是界面层，理由与 setRunControl/setRecipeManager 一样——它要同时碰装配器与相机，
+    // 而运行画面两者都不认识。做法：把相机从检测链上摘下来（stopCamera）→ 关触发（TriggerMode=Off）→
+    // 用一个只往预览桥里丢帧的 handler 重新 startGrab。退出时原路还回去（assembler.startCamera 会按方案
+    // 的触发模式重新下发 triggerFeatureSequence 并接回检测的扇出 lambda，不必自己拼）。
+    //
+    // **这确实会停产**：预览期间那台相机的帧一条都不进工位。用户在选这一档时已经知道（顶栏 tooltip
+    // 与底栏都写着），而它换来的是触发工位在不触发时也能看到画面——对焦、对位时非它不可
+    quartz::ui::PreviewBridge previewBridge;
+    window.setPreviewControl(
+        [&](const QString& strStation, bool bEnter, QString* pErrPv) {
+            // 20260914 ZJH 工位的第一台相机就是它的取图来源（build() 里 setTriggerFn 也是认 first()，口径一致）
+            const quartz::vision::StationDef* pDef = solution.station(strStation);
+            if (!pDef || pDef->lstCameras.isEmpty()) {
+                if (pErrPv) *pErrPv = QStringLiteral("工位「%1」没有配相机").arg(strStation);
+                return false;
+            }
+            const QString strCam = pDef->lstCameras.first();
+            quartz::vision::ICamera* pCam = assembler.camera(strCam);
+            if (!pCam) {
+                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」尚未装配").arg(strCam);
+                return false;
+            }
+            if (bEnter) {
+                assembler.stopCamera(strCam);   // 先摘下来：不摘就会两个 handler 抢同一路流
+                QString strFeat;
+                // 20260914 ZJH 关触发 = 自由出图。这一句正是 CLAUDE.md 海康陷阱 #2 记过的那条：
+                // 上电默认 TriggerMode=On + Line0，不显式关掉就一帧都不出（在等一个永不来的硬触发）
+                if (!pCam->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strFeat)) {
+                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」关不掉触发：%2").arg(strCam, strFeat);
+                    assembler.startCamera(strCam, nullptr);   // 摘都摘了，原样还回去，别把产线丢在停着的状态
+                    return false;
+                }
+                QString strGrab;
+                // 20260914 ZJH 相机交出来的是 RawFrame（裸池块 + 尺寸），要先经 buildFrame 变成带 HImage 的
+                // abi::Frame——那一步会让帧持住池，块的归还由 FramePtr 的析构负责。**在相机线程上做**：
+                // 这正是检测链上 startAll 的扇出 lambda 也在做的事，代价一样，换到界面线程反而要多传一次裸块
+                if (!pCam->startGrab(
+                        [&previewBridge, pCam, strCam](const quartz::vision::RawFrame& raw) {
+                            QString strBuild;
+                            quartz::abi::FramePtr pFrame = quartz::vision::buildFrame(
+                                raw, pCam->pool(), strCam, quartz::abi::TriggerSource::Continuous, &strBuild);
+                            // 20260914 ZJH buildFrame 失败时它自己已经把块还了（见该函数注释），这里只需不往下传。
+                            // 不记日志：预览掉一帧无伤大雅，而这是在相机线程上、按帧率跑，记日志会把日志刷爆
+                            if (pFrame) previewBridge.postFrame(pFrame);
+                        },
+                        &strGrab)) {
+                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」取流失败：%2").arg(strCam, strGrab);
+                    assembler.startCamera(strCam, nullptr);
+                    return false;
+                }
+                return true;
+            }
+            // ---- 退出预览：原路还回去 ----
+            pCam->stopGrab();
+            QString strBack;
+            if (!assembler.startCamera(strCam, &strBack)) {
+                // 20260914 ZJH 还不回去是要紧的事：那台相机此刻既不预览也不检测，工位等于哑了。
+                // 如实报上去，运行画面会把模式**留在预览**而不是假装已经回到实时（见 applyViewMode）
+                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」恢复检测失败：%2").arg(strCam, strBack);
+                return false;
+            }
+            return true;
+        },
+        &previewBridge);
+
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：现场自己拖面板。
+    // 20260915 ZJH M8-T3（U-01）：改成两套画面（操作员/工程师，按登录角色自动换）+ 随方案存（<方案>.layout.json，
+    // 与方案文件并排）。09-14 那版存在全局设置里、理由是"屏怎么摆是这台机器的事"——但格子是分辨率无关的，换屏不用重拖，
+    // 而不同方案的画面确实不同（尺寸方案要看 SPC，有无方案只要判定块），总体计划也定的是随方案存。
+    // 没有方案文件（内建缺省方案）或方案还没自己的画面时退回全局那份（老用户升级后拖好的屏不丢：单份旧格式两套都取它）。
+    // 坏布局由 LayoutSet/ScreenLayout 整份拒绝并回落出厂，这里只把它说出来
+    auto loadLayoutSet = [&window, &recipeMgr] {
+        quartz::ui::LayoutSet set;
+        QString strErr;
+        const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
+        const bool bLoaded = !strPath.isEmpty() && set.load(strPath, &strErr);
+        if (!bLoaded && strErr.isEmpty()) {
+            const QString strSaved = quartz::ui::AppSettings::screenLayoutJson();
+            if (!strSaved.isEmpty()) set = quartz::ui::LayoutSet::fromJson(QJsonDocument::fromJson(strSaved.toUtf8()).object(), &strErr);
+        }
+        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strErr));
+        window.setLayoutSet(set);
+    };
+    loadLayoutSet();
+    // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [loadLayoutSet] { loadLayoutSet(); });
+    QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&] {   // 20260915 ZJH 第三刀起还要读 solution 的工位表
+        // 20260915 ZJH 一打开先编辑当前登录角色看的那一套——工程师打开编辑器多半是想改自己这屏
+        quartz::ui::LayoutEditor dlg(window.layoutSet(), quartz::ui::screenForRole(quartz::ui::PermGuard::instance().role()), &window);
+        // 20260915 ZJH M8-T3 第三刀：「添加控件」的目录——本机跑的工位 + 各工位见过的结果键（运行画面缓存里的）
+        quartz::ui::PanelCatalog catalog;
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            if (st.strExecutor != QStringLiteral("local")) continue;
+            catalog.stations << st.strName;
+            catalog.sources.insert(st.strName, window.knownSources(st.strName));
+        }
+        dlg.setCatalog(catalog);
+        if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
+        const quartz::ui::LayoutSet set = dlg.result();
+        window.setLayoutSet(set);
+        // 20260914 ZJH 立刻落盘：现场拖完就该记住，别指望他还会去点一次"保存"
+        // 20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置
+        const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
+        QString strErr;
+        if (!strPath.isEmpty() && set.save(strPath, &strErr)) {
+            QZ_LOGI("main", QStringLiteral("界面布局已存到 %1").arg(strPath));
+            return;
+        }
+        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局存不到方案旁边（%1），改存全局设置").arg(strErr));
+        quartz::ui::AppSettings::setScreenLayoutJson(
+            QString::fromUtf8(QJsonDocument(set.toJson()).toJson(QJsonDocument::Compact)));
+    });
+
+    // 20260914 ZJH 跨线协调：把桥接到运行画面。三条推送在 assembleOnly 里（build 之后、start 之前）挂上，
+    // 这里只负责让窗口订阅信号并拿到「复位对齐」与漏件计数两个口子。**不按 isActive 分支**：autoStart 为关
+    // 时此刻还没装配、isActive 恒假，若据此传空指针，之后用户手点「启动」装配出主从，状态条也不会出现。
+    // 状态条改成"第一条链路出现时自动显示"，单机上它照样一个像素都不占
+    window.setLinkBridge(&linkBridge,
+                         [&linkAsm] { linkAsm.realignParts(); },
+                         [&linkAsm] { return linkAsm.partStats().nMissed; });
+
     window.show();
+    // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
+    if (quartz::ui::FirstRunGuide::shouldShow()) {
+        QTimer::singleShot(400, &window, [&window] { quartz::ui::FirstRunGuide guide(&window); guide.exec(); });
+    }
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写：StationRunner 只读自己那份
     // 热更新后的快照，不会跟主线程一起碰同一个 Solution 对象，所以在 stopAll() 之前存是安全的。

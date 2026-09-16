@@ -1,4 +1,10 @@
 #include "NodeSetupWindow.h"
+#include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
+#include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
+#include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
+#include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
+#include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
+#include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
 #include "HalconView.h"
 #include "LocalRunHint.h"       // 20260909 ZJH 本地试跑提示文案：与编辑器共用同一份（不是复制一份改措辞）
@@ -23,6 +29,9 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QSplitter>
+#include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
+#include <QCheckBox>    // 20260914 ZJH M1-T4：设定页「显示专家参数」
+#include <QTimer>       // 20260914 ZJH M1-T4：改参去抖自动运行到此
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -62,7 +71,87 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pTemplate = new TemplatePane(this);
 
     m_pRightSplit = new QSplitter(Qt::Vertical, this);
-    m_pRightSplit->addWidget(m_pProps);
+    // 20260914 ZJH M1-T5（学基恩士 K5）：右栏上半改成「设定 | 判定」两页。上下限从此只在判定页改，
+    // 设定页把 Judge 档藏起来——同一个数在两处都能改，用户改了一处看另一处没变，就会以为软件坏了
+    m_pJudge = new JudgePage(this);
+    m_pJudge->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
+        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+    });
+    // 20260914 ZJH 限值写回成功 → 设定页刷新（它虽然藏了 Judge 档，但参数表的"脏"状态要跟上）→
+    // 本地重跑一次让灯立刻按新上下限翻（M1-T4「改参自动运行到此」在判定页先落地）
+    connect(m_pJudge, &JudgePage::limitChanged, this, [this](const QString&) {
+        m_pProps->refresh();
+        // 20260914 ZJH M1-T4：与设定页改参走同一条去抖路——两条路径两种时序，将来会咬人
+        scheduleAutoRun();
+    });
+    m_pAutoRunTimer = new QTimer(this);
+    m_pAutoRunTimer->setSingleShot(true);
+    m_pAutoRunTimer->setInterval(300);   // 总体计划 M1-T4 给的数
+    connect(m_pAutoRunTimer, &QTimer::timeout, this, [this] {
+        if (m_strNode.isEmpty()) return;
+        runLocal(m_strNode, QStringLiteral("参数已改；"));   // 「运行到此」：只跑到本节点，后面的不跑
+    });
+    // 20260914 ZJH M1-T4：设定页「标准 / 详细」。缺省只看现场档（Field）；勾「显示专家参数」才露 Expert 与 Display。
+    // 用一个复选框而不是两个子页签：两页各放一份 PropertyPanel 就有两个提交入口盯着同一个节点，
+    // 一处改了另一处要跟着刷，多一条同步路径不如少一条。Judge 档在两种模式下都藏——它归判定页
+    auto* pSettingsPage = new QWidget(this);
+    auto* pSettingsLayout = new QVBoxLayout(pSettingsPage);
+    pSettingsLayout->setContentsMargins(0, 0, 0, 0);
+    auto* pChkExpert = new QCheckBox(QStringLiteral("显示专家参数"), pSettingsPage);
+    pChkExpert->setToolTip(QStringLiteral("不勾：只看现场常改的那几项；勾上：连专家档与显示档一起列出"));
+    pSettingsLayout->addWidget(pChkExpert);
+    pSettingsLayout->addWidget(m_pProps, 1);
+    // 20260915 ZJH U-06 调参辅助（学基恩士「边缘波形」）：设定页下方的幅值曲线——卡尺这类输出 profile 的算子，
+    // 运行到此之后这里画灰度剖面、全部边候选与 ±阈值线；拖阈值线松手 = 写回 threshold 并自动运行到此，
+    // 不必重跑就能看到哪些候选会进出。没有 profile 的节点整块藏起来
+    m_pProfile = new ProfileChart(pSettingsPage);
+    m_pProfile->hide();
+    pSettingsLayout->addWidget(m_pProfile, 0);
+    connect(m_pProfile, &ProfileChart::thresholdChanged, this, [this](double dThreshold) {
+        QStringList lstFixes;
+        QString strErr;
+        if (!m_solution.setParam(m_strStation, m_strNode, QStringLiteral("threshold"), dThreshold, m_registry, &strErr, &lstFixes)) {
+            hint(QStringLiteral("阈值没写进去：%1").arg(strErr), true);
+            return;
+        }
+        m_pProps->refresh();   // 设定页的「边幅值阈值」那一行要跟上
+        emit paramCommitted(m_strStation, m_strNode, QStringLiteral("threshold"));
+        scheduleAutoRun();     // 曲线随新阈值重画（候选进出立刻可见）
+    });
+    m_pProps->setHiddenTiers({abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
+    connect(pChkExpert, &QCheckBox::toggled, this, [this](bool bOn) {
+        m_pProps->setHiddenTiers(bOn ? QSet<abi::ParamTier>{abi::ParamTier::Judge}
+                                     : QSet<abi::ParamTier>{abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
+    });
+    auto* pRightTabs = new QTabWidget(this);
+    pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
+    // 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：第二页。形状下拉（算子给选时才出现）+ 当前可见的 ROI 行，
+    // 每行一颗「在图上编辑」——走的是 runAction("roi", key) 那条既有的编辑链（与设定页那颗按钮同一条路），
+    // 本页只是把"看哪里"从几十行参数里单独拎出来。改形状写回经 Solution::setParam（与判定页同一个注入）
+    m_pRegion = new RegionPage(this);
+    m_pRegion->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        QStringList lstFixes;
+        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+    });
+    connect(m_pRegion, &RegionPage::editRequested, this, [this](const QString& strKey) { runAction(QStringLiteral("roi"), strKey); });
+    connect(m_pRegion, &RegionPage::shapeChanged, this, [this](const QString&) {
+        m_pProps->refresh();    // 设定页的 shape 行与随之显隐的 Roi 行要跟上
+        refreshRegionPage();    // 本页的可见 Roi 行随形状变
+        scheduleAutoRun();      // M1-T4：改参去抖自动运行到此
+    });
+    pRightTabs->addTab(m_pRegion, QStringLiteral("区域"));
+    pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
+    // 20260914 ZJH M1-T4（学基恩士 K11「勾选输出」）：第三页。勾选存进节点的 extra["outputs"]，
+    // 消费方是 M4 的输出分配表（本页的提示里明说"接通后生效"）
+    m_pOutput = new OutputPage(this);
+    m_pOutput->setSaveFn([this](const QStringList& lstSelected, QString* pErr) {
+        QJsonArray arr;
+        for (const QString& s : lstSelected) arr.append(s);
+        return m_solution.setNodeExtra(m_strStation, m_strNode, QStringLiteral("outputs"), arr, pErr);
+    });
+    pRightTabs->addTab(m_pOutput, QStringLiteral("输出"));
+    m_pRightSplit->addWidget(pRightTabs);
     m_pRightSplit->addWidget(m_pTemplate);
     // 20260909 ZJH 初始 60/40（设计 §4.3）：参数表是主要操作对象、行数多，占大头；模板窗格给 40% 已经能把
     // 一张常见参考图看清楚。两份按窗口高度 860 折算，合计不留超出量（同上面水平分割器的既有做法）
@@ -156,6 +245,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 知道（它们各自的参数面板还停在旧值上）。键名给空串 = "整体刷新"，理由见头文件 paramCommitted 处注释
     connect(m_pSetup, &NodeSetupController::paramsChanged, this, [this] {
         m_pProps->refresh();
+        refreshRegionPage();   // 20260914 ZJH M1-T6：区域会话完成等外部改参后，「区域」页的摘要也要跟上
         // 20260909 ZJH U1-e B（设计 §4.3）：模板浏览窗跟着一起刷新。发这个信号的三条路径**恰好**就是会改变
         // 模板的三件事——训练两连击（新模型/新轮廓/新摘要）、掩模会话写盘、负区域会话写盘，一条不多一条不少，
         // 所以直接挂在它上面，不必另立一个"模板变了"的信号。
@@ -183,6 +273,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pProps, &PropertyPanel::roiEditRequested, m_pSetup, &NodeSetupController::onRoiEditRequested);
     connect(m_pProps, &PropertyPanel::buttonPressed,    this, &NodeSetupWindow::onPropButton);
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
+        // 20260914 ZJH M1-T6：设定页提交（含 ROI 在图编辑「确定」——那一路经 applyRoi 也从这里出来）→ 「区域」页重喂：
+        // 形状可能就是在设定页改的，ROI 数值也可能刚被拖过
+        refreshRegionPage();
         // 20260909 ZJH 补的是面板此刻的 station()/node()，那正是刚被改的那个节点（提交是同步发生的，
         // 中间没有机会切换目标）
         // 20260909 ZJH 修复轮 1（M3）：用户在参数表里**直接改**这四个键（比如手填一个 maskFile、把
@@ -193,6 +286,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
                                                    QStringLiteral("maskFile"), QStringLiteral("clutterFile")};
         if (s_lstTemplateKeys.contains(strKey)) refreshTemplatePane();
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        // 20260914 ZJH M1-T4（D3）：改参 → 去抖 → 自动运行到此。模板资产那四个键**不**自动跑：
+        // 它们改完要走训练（bumpTrainRequest 那条链），训练完那条链自己会跑一次
+        if (!s_lstTemplateKeys.contains(strKey)) scheduleAutoRun();
     });
 
     // 20260909 ZJH 预览条：确定/取消只负责把动作转成 endRoiEdit，真正的界面收尾统一由控制器在 roiEdited /
@@ -268,6 +364,21 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 的既有路径：pDisplay 为空 → 摘要显示「—」（它自己的"没有检查项"占位符），标题换成新节点名；
     // 对视图那一句在静态模式下自己早退、非静态时本窗口的 HalconView 本来也没有帧，两种情形都不动画面
     m_pPreview->showRecord(RecordView{}, strNode);
+    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
+    // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
+    m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
+    m_pJudge->setItems({});
+    refreshRegionPage();   // 20260914 ZJH M1-T6：「区域」页按新节点重喂（m_strStation/m_strNode 在上面已经设好）
+    feedJudgeStats();      // 20260915 ZJH M3-T3：判定页的「图集」列按新节点重喂
+    // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
+    // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
+    {
+        QVector<abi::FieldDesc> vecFields;
+        if (auto pTool = m_registry.create(pDef->flow.node(strNode)->strType)) vecFields = pTool->outputFields();
+        QStringList lstSelected;
+        for (const QJsonValue& v : pDef->flow.node(strNode)->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
+        m_pOutput->setFields(vecFields, lstSelected);
+    }
 
     // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
     // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
@@ -539,6 +650,13 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 20260909 ZJH 跑**方案现行流程**（设计 §5.1），不是编辑器那份草稿——本窗口没有草稿的概念，它改的每个
     // 参数都已经热更新进方案了，方案里这一份就是"现在真正在跑的"那一份
     req.flow         = pDef->flow;
+    // 20260915 ZJH U-06：本窗口试跑时让本节点输出幅值曲线（outputProfile 是 Expert 档、缺省关，产线不输出）。
+    // 只改请求里的这份拷贝，不动方案——算子有这个键才改（按规格表查，老方案的参数里可能没这个键）
+    if (vision::FlowNode* pMine = req.flow.node(m_strNode)) {
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pMine->strType)) {
+            if (spec.strKey == QLatin1String("outputProfile")) { pMine->params.set(spec.strKey, true); break; }
+        }
+    }
     req.strStation   = m_strStation;
     req.strStopAfter = strStopAfter;
     req.nBudgetMs    = pDef->nBudgetMs;
@@ -650,6 +768,30 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
         }
         m_pPreview->view()->setStaticOverlays(vecMine);
         m_pPreview->showRecord(result.view, m_strNode);
+        // 20260914 ZJH M1-T5：判定页只收**本节点**的检查项（当前值/上下限/灯都从这里来）
+        QVector<abi::CheckItem> vecMineItems;
+        for (const abi::CheckItem& ci : result.view.pDisplay->items) {
+            if (ci.strNode == m_strNode) vecMineItems.push_back(ci);
+        }
+        m_pJudge->setItems(vecMineItems);
+        // 20260915 ZJH U-06：本节点这一轮输出了 profile 就画曲线；阈值从方案里读（拖过之后已经写回）
+        {
+            const QString strProfileKey = m_strNode + QStringLiteral(".profile");
+            const QVector<double> vecProfile = toDoubles(result.scalars.value(strProfileKey));
+            if (vecProfile.isEmpty()) {
+                m_pProfile->hide();
+            } else {
+                m_pProfile->setData(vecProfile,
+                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgePos"))),
+                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgeAmp"))));
+                if (const vision::StationDef* pDef = m_solution.station(m_strStation)) {
+                    if (const vision::FlowNode* pNode = pDef->flow.node(m_strNode)) {
+                        m_pProfile->setThreshold(pNode->params.value(QStringLiteral("threshold"), 20.0).toDouble());
+                    }
+                }
+                m_pProfile->show();
+            }
+        }
     }
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
@@ -746,6 +888,28 @@ void NodeSetupWindow::refreshBarEnabled() {
     m_pBar->setRunEnabled(!m_bSessionActive && !bBusy);
 }
 
+void NodeSetupWindow::setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats) {
+    m_strStatsStation = strStation;
+    m_vecStats = vecStats;
+    feedJudgeStats();
+}
+
+void NodeSetupWindow::feedJudgeStats() {
+    QVector<ItemStats> vecMine;
+    if (!m_strNode.isEmpty() && m_strStatsStation == m_strStation) {
+        for (const ItemStats& s : m_vecStats) if (s.strNode == m_strNode) vecMine.push_back(s);
+    }
+    m_pJudge->setImageSetStats(vecMine);
+}
+
+void NodeSetupWindow::refreshRegionPage() {
+    if (m_strNode.isEmpty()) { m_pRegion->setView(RegionView{}); return; }   // 还没 open 过：空页
+    PropertyModel model;
+    model.setNode(m_solution, m_registry, m_strStation, m_strNode);
+    // 20260914 ZJH 可见性规则借模型自己的 isVisible（依赖键当前值 vs lstShowWhen），RegionRows 不复制这条规则
+    m_pRegion->setView(regionViewOf(model.rows(), [&model](const PropertyRow& row) { return model.isVisible(row); }));
+}
+
 void NodeSetupWindow::refreshTemplatePane() {
     // 20260909 ZJH 只有形状匹配才有"模板"这回事（参考图 + 模型 + 掩模/负区域）。别的算子（找圆、卡尺、判定…）
     // 摆一个永远写着「尚未训练」的空窗格，用户只会以为是这里坏了——整块隐藏，右栏就全给参数表
@@ -816,6 +980,12 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // 「脏则存」统一处理（RunWindow/EditorWindow 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
     hide();
     pEvent->accept();   // 20260909 ZJH 接受 = 隐藏（WA_DeleteOnClose 为假，对象不销毁）
+}
+
+void NodeSetupWindow::scheduleAutoRun() {
+    // 20260914 ZJH M1-T4（D3）：设置页可关；关了就什么都不做，用户自己点「运行到此」
+    if (!AppSettings::autoRunOnChange()) return;
+    m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重置倒计时，连改几次只在最后一次停手后跑一遍
 }
 
 }

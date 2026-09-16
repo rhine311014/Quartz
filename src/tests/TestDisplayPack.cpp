@@ -37,3 +37,26 @@ TEST_CASE("buildDisplayPack: 全 Ok 无判定节点 → bOk；节点 ok 键假 �
     CHECK_FALSE(buildDisplayPack(rep2, table, {}).bOk);
     CHECK_FALSE(buildDisplayPack(rep2, table, {}).nodes[0].bOk);
 }
+
+// 20260914 ZJH M0-T2（缺口存档 U-07）：节点的失败原因要送到界面。
+// 这条链的前半段本来就通——FlowEngine.cpp 已经把算子的 ctx.strError 存进 NodeReport::strErr——
+// 但打包给界面时没抄过去，于是现场看到的永远只有一个红点，没有一句「为什么」。
+// 本用例钉住这一跳：**打包必须把 strErr 原样带上**，谁把这一行删了都会在这里失败。
+TEST_CASE("buildDisplayPack: 节点失败原因原样送进 NodeBrief") {
+    ResultTable table;
+    RunReport rep;
+    NodeReport bad = ok(QStringLiteral("找圆"));
+    bad.status = ToolStatus::Failed;
+    bad.strErr = QStringLiteral("HALCON 异常：#3510 圆心落在图像外");
+    NodeReport good = ok(QStringLiteral("卡尺"));   // 20260914 ZJH 成功的节点：错误串必须是空的，不许留上一轮的
+    rep.nodes = {bad, good};
+
+    const DisplayPack p = buildDisplayPack(rep, table, {});
+    REQUIRE(p.nodes.size() == 2);
+    CHECK(p.nodes[0].strError == QStringLiteral("HALCON 异常：#3510 圆心落在图像外"));
+    CHECK(p.nodes[1].strError.isEmpty());
+    // 20260914 ZJH 顺带钉住：错误串与既有的状态/合格位是**各自独立**的三件事，
+    // 不能有人把"有错误串"与"status 非 Ok"合并成一个判据——算子完全可以在 Ok 的同时留一句提示
+    CHECK(p.nodes[0].status == ToolStatus::Failed);
+    CHECK_FALSE(p.nodes[0].bOk);
+}

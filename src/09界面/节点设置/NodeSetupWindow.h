@@ -23,6 +23,7 @@
 // 20260909 ZJH 生命周期与 EditorWindow 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
 // （WA_DeleteOnClose 显式关掉），下次 open() 换目标节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
+#include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
@@ -43,6 +44,10 @@ class PreviewStrip;
 class PreviewStripSetupView;
 class PropertyPanel;
 class TemplatePane;
+class JudgePage;   // 20260914 ZJH M1-T5
+class RegionPage;  // 20260914 ZJH M1-T6
+class ProfileChart; // 20260915 ZJH U-06
+class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -59,6 +64,9 @@ public:
     // 都读不出来（PropertyPanel 读的是 Solution），开出来只会是一张空表
     void open(const QString& strStation, const QString& strNode, const QString& strAction,
               const QString& strKey, const abi::FramePtr& pFrame);
+    // 20260915 ZJH M3-T3 第四项：图集批跑完的统计（组合根从 BatchRunner::finished 算好交进来）。记下来，open() 时按
+    // 本窗口的工位/节点过滤后喂给判定页；窗口正开着同一工位时立刻喂
+    void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
     // 与 EditorWindow::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
@@ -120,6 +128,10 @@ private:
     // 调用点只有两处：open() 设完目标之后、控制器 paramsChanged()（训练成功、掩模/负区域写盘都会发）；
     // **不**接 onLocalRunFinished——试跑不碰模板资产，跟着试跑重读一遍纯属白读一次盘
     void refreshTemplatePane();
+    // 20260914 ZJH M1-T6：「区域」页重喂一份。现建一份 PropertyModel（纯数据，读一遍方案里这个节点的参数，代价可忽略；
+    // 与 runAction("roi") 那一路同款），按它的可见性规则算出形状下拉与可见 Roi 行。调用点：open() 设完目标、
+    // 设定页提交了参数（形状可能就是在那里改的）、控制器 paramsChanged、本页自己改了形状
+    void refreshRegionPage();
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -129,6 +141,14 @@ private:
     PropertyPanel* m_pProps   = nullptr;   // 20260909 ZJH 可编辑模式（**不调** setReadOnly）：本窗口就是改配方的地方
     // 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻）。非 ShapeMatch 节点整块隐藏，见 refreshTemplatePane
     TemplatePane*  m_pTemplate  = nullptr;
+    JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
+    OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
+    RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
+    ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）
+    // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
+    // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"
+    QTimer*        m_pAutoRunTimer = nullptr;
+    void           scheduleAutoRun();
     QSplitter*     m_pSplit     = nullptr;   // 水平：{ 画面 | 右栏 }
     QSplitter*     m_pRightSplit = nullptr;  // 20260909 ZJH 垂直：{ 属性面板 | 模板浏览窗 }，整块作为上面那个分割器的第二栏
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）
@@ -144,6 +164,9 @@ private:
 
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
+    QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
+    QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
+    void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页
 
     // 20260909 ZJH 当前工作图。未初始化 = 没有工作图（提示「无工作图：换图…或抓当前帧」）。
     // 它是本窗口的核心状态：训练的参考图、区域会话/检视的底图、本地试跑喂给流程的那一帧，全是它

@@ -59,3 +59,45 @@ TEST_CASE("StepGate: 切回 Live 清 armed，再切 Step 从未 arm 开始") {
     CHECK_FALSE(g.armed());
     CHECK_FALSE(g.admit());
 }
+
+// 20260914 ZJH 用户 09-14 反馈：「实时/单帧」两段开关语义不清、且占两个按钮位，改成三态轮换（顶栏一个按钮）。
+// 第三态 Preview 是"相机脱离触发自由出图、且不做检测"，与 Live 的分别在现场最要紧：触发工位不触发时
+// Live 没有新画面（没有新记录），而 Preview 有——它看的是"相机此刻看到什么"，不是"上一次检测看到什么"。
+TEST_CASE("StepGate: 三态轮换的顺序") {
+    // 20260914 ZJH 顺序本身是有讲究的：Live 与 Step 是生产中会来回切的一对（核对一帧再放回去），让它们
+    // 相邻；Preview 排最后，多按一下才到得了——生产中手一滑就把相机抢走停了产，那个代价太大
+    CHECK(StepGate::nextMode(StepGate::Mode::Live) == StepGate::Mode::Step);
+    CHECK(StepGate::nextMode(StepGate::Mode::Step) == StepGate::Mode::Preview);
+    CHECK(StepGate::nextMode(StepGate::Mode::Preview) == StepGate::Mode::Live);
+    // 20260914 ZJH 轮三下回到原点：一个循环按钮最基本的性质，写死免得哪天顺序改成不闭合的
+    StepGate::Mode m = StepGate::Mode::Live;
+    for (int i = 0; i < 3; ++i) m = StepGate::nextMode(m);
+    CHECK(m == StepGate::Mode::Live);
+}
+
+TEST_CASE("StepGate: 预览态一律拦下记录——防止在建的旧记录闪进预览画面") {
+    StepGate g;
+    g.setMode(StepGate::Mode::Preview);
+    // 20260914 ZJH 预览期间检测是停的，本不该有记录到达；但切进预览那一刻管道里可能还压着切之前就已
+    // 产出、正在路上的记录（节流器与信号桥都是异步的）。放行它就会在预览画面上闪一下旧的检测结果——
+    // 用户正盯着画面调焦，那一闪会被当成"相机动了"，是会误导人去改机械的
+    CHECK_FALSE(g.admit());
+    CHECK_FALSE(g.admit());
+    // 20260914 ZJH 预览态下 arm 无效（按钮本就隐藏，这里挡的是程序化误调），也不会因此放行
+    g.arm(1000);
+    CHECK_FALSE(g.armed());
+    CHECK_FALSE(g.admit());
+    // 20260914 ZJH 预览态不存在"等下一帧"，所以永远不会超时——否则会莫名其妙弹一句"等帧超时"
+    CHECK_FALSE(g.timedOut(99999));
+}
+
+TEST_CASE("StepGate: 从预览切回实时，立刻恢复全放行") {
+    StepGate g;
+    g.setMode(StepGate::Mode::Preview);
+    CHECK_FALSE(g.admit());
+    g.setMode(StepGate::Mode::Live);
+    // 20260914 ZJH 退出预览后产线会被重新拉起来，第一条新记录必须立刻上屏——若这里还拦着，
+    // 用户会以为"退出预览之后机器没恢复"
+    CHECK(g.admit());
+    CHECK(g.admit());
+}

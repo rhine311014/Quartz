@@ -14,6 +14,29 @@ public:
     // 存字符串而不是枚举序号——序号会在将来插入新引擎时让用户已有的配置整体错位
     static QString viewEngine();
     static void setViewEngine(const QString& strEngine);
+    // 20260914 ZJH M1-T1：界面启动该摆成哪一态（app/mode，取值 "run" / "setup"，缺省空串）。
+    // 存字符串不存枚举序号——序号会在将来插入新态时让用户已有的配置整体错位（同 viewEngine 的口径）。
+    // **本对不做任何回落与压制**，只管存取原值；"autoStart 为真时强制 Run""认不出的值回落 Run"
+    // 那两条策略在 AppMode::loadStartupMode() 里，那里才是知道这些规则该怎么排的地方
+    static QString startupMode();
+    static void setStartupMode(const QString& strMode);
+    // 20260914 ZJH 用户 09-14 要求的「界面编辑」：生产态那一屏的布局（ui/screenLayout，存 JSON 字符串）。
+    // 存全局设置而不是跟方案走：现场那块屏怎么摆是**这台机器**的事（谁在看、屏多大、操作员习惯什么），
+    // 换个方案不该把屏幕重排一遍。缺省空串 = 还没自定义过，调用方用出厂布局
+    // 20260914 ZJH M1-T4（D3）：节点设置窗口里改一个参数之后要不要自动「运行到此」（setup/autoRunOnChange，缺省 true）。
+    // 缺省开是总体计划的裁定：改阈值后 <0.5 s 图上就刷新，这是"调参不必来回点试跑"的全部意义；
+    // 给关的理由是大图 + 慢算子时每敲一个数字就跑一遍会卡手，那种现场自己关
+    static bool autoRunOnChange();
+    static void setAutoRunOnChange(bool bEnabled);
+    static QString screenLayoutJson();
+    static void setScreenLayoutJson(const QString& strJson);
+    // 20260915 ZJH M3-T3：上一次用的图集目录（imageSet/lastDir，缺省空）。存全局：图集是这台机器上的一个目录，
+    // 与方案无关；调机态第 ② 步打开时直接把上次的图集列出来，不必每次重新找
+    static QString imageSetDir();
+    static void setImageSetDir(const QString& strDir);
+    // 20260916 ZJH M8-T5（U-10）：首次运行的三步引导看过了没（app/firstRunDone，缺省假）。存全局：引导是给这台机器上第一个打开它的人看的
+    static bool firstRunDone();
+    static void setFirstRunDone(bool bDone);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

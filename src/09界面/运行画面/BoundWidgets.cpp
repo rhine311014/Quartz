@@ -1,0 +1,147 @@
+// 20260915 ZJH M8-T3 第三刀：见 BoundWidgets.h 头注
+#include "BoundWidgets.h"
+#include "BoundLookup.h"
+#include "DisplayPack.h"
+#include "Theme.h"
+
+#include <QFont>
+#include <QLabel>
+#include <QPainter>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+// ---------------- 数值 ----------------
+NumericPanel::NumericPanel(QWidget* pParent) : QWidget(pParent) {
+    setAttribute(Qt::WA_StyledBackground);   // 20260915 ZJH 真机截图：不设这个，QWidget 子类的 styleSheet 底色与边框不画，控件像悬在空中
+    auto* pLayout = new QVBoxLayout(this);
+    pLayout->setContentsMargins(8, 6, 8, 6);
+    m_pTitle = new QLabel(this);
+    m_pTitle->setTextFormat(Qt::PlainText);   // 标题来自布局文件（现场手填），不让 AutoText 误判成 HTML
+    m_pTitle->setAlignment(Qt::AlignCenter);
+    m_pValue = new QLabel(QStringLiteral("—"), this);
+    m_pValue->setTextFormat(Qt::PlainText);
+    m_pValue->setAlignment(Qt::AlignCenter);
+    QFont f = m_pValue->font();
+    f.setPointSize(28);   // 20260915 ZJH 三米外要看得见：与判定块同一档大字
+    f.setBold(true);
+    m_pValue->setFont(f);
+    pLayout->addWidget(m_pTitle);
+    pLayout->addWidget(m_pValue, 1);
+    connect(&Theme::instance(), &Theme::changed, this, [this] { refreshColors(); });
+    refreshColors();
+}
+
+void NumericPanel::configure(const QVariantMap& cfg) {
+    m_strStation = cfg.value(QStringLiteral("station")).toString();
+    m_strSource = cfg.value(QStringLiteral("source")).toString();
+    const QString strLabel = cfg.value(QStringLiteral("label")).toString();
+    // 20260915 ZJH 没填标题就用「工位 · 来源」，至少能认出这是哪个数
+    m_pTitle->setText(strLabel.isEmpty() ? QStringLiteral("%1 · %2").arg(m_strStation, m_strSource) : strLabel);
+    m_pValue->setText(QStringLiteral("—"));
+    m_bHas = false;
+    refreshColors();
+}
+
+void NumericPanel::feed(const RecordView& v) {
+    if (v.strStation != m_strStation) return;
+    const abi::CheckItem* pItem = v.pDisplay ? findCheckItem(v.pDisplay->items, m_strSource) : nullptr;
+    if (!pItem) {
+        // 20260915 ZJH 这一轮没有这一项（节点失败 / 键名不对）：显示破折号而不是停在旧值上——旧值会让人以为还在量
+        m_pValue->setText(QStringLiteral("—"));
+        m_bHas = false;
+    } else {
+        m_pValue->setText(formatBoundValue(*pItem));
+        m_bOk = pItem->bOk;
+        m_bHas = true;
+    }
+    refreshColors();
+}
+
+void NumericPanel::refreshColors() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    const QColor color = !m_bHas ? t.colorTextDim : (m_bOk ? t.colorText : t.colorNg);
+    m_pValue->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
+    setStyleSheet(QStringLiteral("NumericPanel { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
+                      .arg(t.colorPanel.name(), t.colorBorder.name()));
+}
+
+// ---------------- 指示灯 ----------------
+IndicatorPanel::IndicatorPanel(QWidget* pParent) : QWidget(pParent) {
+    setMinimumSize(60, 60);
+    connect(&Theme::instance(), &Theme::changed, this, [this] { update(); });
+}
+
+void IndicatorPanel::configure(const QVariantMap& cfg) {
+    m_strStation = cfg.value(QStringLiteral("station")).toString();
+    m_strSource = cfg.value(QStringLiteral("source")).toString();
+    m_strLabel = cfg.value(QStringLiteral("label")).toString();
+    if (m_strLabel.isEmpty()) m_strLabel = m_strSource.isEmpty() ? m_strStation : QStringLiteral("%1 · %2").arg(m_strStation, m_strSource);
+    m_state = State::None;
+    update();
+}
+
+void IndicatorPanel::feed(const RecordView& v) {
+    if (v.strStation != m_strStation) return;
+    State s = State::None;
+    if (m_strSource.isEmpty()) {
+        // 20260915 ZJH 绑整个工位：与右栏大判定块同一条口径——没有帧（超时）一律 Ng，不信残留的 bOk
+        s = v.bHasFrame ? (v.bOk ? State::Ok : State::Ng) : State::Ng;
+    } else {
+        const abi::CheckItem* pItem = v.pDisplay ? findCheckItem(v.pDisplay->items, m_strSource) : nullptr;
+        s = pItem ? (pItem->bOk ? State::Ok : State::Ng) : State::None;
+    }
+    if (s == m_state) return;
+    m_state = s;
+    update();
+}
+
+void IndicatorPanel::paintEvent(QPaintEvent*) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(rect(), t.colorPanel);
+    painter.setPen(t.colorBorder);
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    // 20260915 ZJH 灯占上面 70%，文字在下面；灯的直径取宽高较小者的 60%
+    const int nTextH = 22;
+    const QRect rLamp(0, 0, width(), height() - nTextH);
+    const int nD = qMax(16, static_cast<int>(qMin(rLamp.width(), rLamp.height()) * 0.6));
+    const QRect rCircle(rLamp.center().x() - nD / 2, rLamp.center().y() - nD / 2, nD, nD);
+    QColor color = t.colorTextDim;
+    if (m_state == State::Ok) color = t.colorOk;
+    else if (m_state == State::Ng) color = t.colorNg;
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(rCircle);
+    painter.setPen(t.colorText);
+    painter.drawText(QRect(0, height() - nTextH, width(), nTextH), Qt::AlignCenter, m_strLabel);
+}
+
+// ---------------- 按钮 ----------------
+ButtonPanel::ButtonPanel(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);
+    pLayout->setContentsMargins(6, 6, 6, 6);
+    m_pButton = new QPushButton(this);
+    m_pButton->setMinimumHeight(48);   // 20260915 ZJH 戴手套也按得中
+    QFont f = m_pButton->font();
+    f.setPointSize(14);
+    f.setBold(true);
+    m_pButton->setFont(f);
+    pLayout->addWidget(m_pButton, 1);
+    connect(m_pButton, &QPushButton::clicked, this, [this] { if (!m_strAction.isEmpty()) emit actionRequested(m_strAction); });
+}
+
+void ButtonPanel::configure(const QVariantMap& cfg) {
+    m_strAction = cfg.value(QStringLiteral("action")).toString();
+    QString strLabel = cfg.value(QStringLiteral("label")).toString();
+    BoundAction a;
+    if (strLabel.isEmpty() && actionFromKey(m_strAction, &a)) strLabel = actionTitle(a);
+    if (strLabel.isEmpty()) strLabel = QStringLiteral("（未绑定动作）");
+    m_pButton->setText(strLabel);
+    m_pButton->setEnabled(actionFromKey(m_strAction, &a));
+}
+
+}

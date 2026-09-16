@@ -1,0 +1,48 @@
+// 20260914 ZJH M1-T7c：向导视图的行表——拓扑序、结果按名字合并、没跑到的节点没有结果、成环退回存放顺序、文字口径
+#include <doctest/doctest.h>
+#include "FlowListRows.h"
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+Flow diamond() {   // S → A, S → B, A → J, B → J；存放顺序故意乱
+    Flow f;
+    for (const char* n : {"J", "B", "S", "A"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("Judge"); f.nodes.push_back(node); }
+    f.edges = {{"S", "A"}, {"S", "B"}, {"A", "J"}, {"B", "J"}};
+    return f;
+}
+}   // namespace
+
+TEST_CASE("FlowListRows: 按拓扑序编号，同层按名字；结果按名字合并，没跑到的没有结果") {
+    QVector<NodeBrief> briefs;
+    NodeBrief a; a.strNode = QStringLiteral("A"); a.bOk = true; a.nUs = 1234; briefs.push_back(a);
+    NodeBrief b; b.strNode = QStringLiteral("B"); b.bOk = false; b.nUs = 250; b.strError = QStringLiteral("没找到"); briefs.push_back(b);
+    const QVector<FlowListRow> rows = flowListRows(diamond(), briefs);
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[0].strName == "S"); CHECK(rows[0].nIndex == 1);
+    CHECK(rows[1].strName == "A"); CHECK(rows[2].strName == "B");   // 同层按名字
+    CHECK(rows[3].strName == "J"); CHECK(rows[3].nIndex == 4);
+    CHECK_FALSE(rows[0].bHasResult);
+    CHECK(rows[1].bHasResult); CHECK(rows[1].bOk); CHECK(rows[1].nUs == 1234);
+    CHECK(rows[2].bHasResult); CHECK_FALSE(rows[2].bOk); CHECK(rows[2].strError == "没找到");
+    CHECK(flowRowResultText(rows[0]) == "—");
+    CHECK(flowRowResultText(rows[1]) == "OK");
+    CHECK(flowRowResultText(rows[2]) == "NG");
+    CHECK(flowRowTimeText(rows[0]) == "—");
+    CHECK(flowRowTimeText(rows[1]) == "1.2 ms");
+    CHECK(flowRowTimeText(rows[2]) == "0.3 ms");   // 250 µs 四舍五入到一位小数
+}
+
+TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空流程空表") {
+    FlowListRow r; r.bHasResult = true;
+    r.status = quartz::abi::ToolStatus::Timeout; CHECK(flowRowResultText(r) == "超时");
+    r.status = quartz::abi::ToolStatus::Aborted; CHECK(flowRowResultText(r) == "已停止");
+    r.status = quartz::abi::ToolStatus::Failed;  CHECK(flowRowResultText(r) == "失败");
+    Flow cyc;
+    for (const char* n : {"P", "Q"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("T"); cyc.nodes.push_back(node); }
+    cyc.edges = {{"P", "Q"}, {"Q", "P"}};
+    const QVector<FlowListRow> rows = flowListRows(cyc, {});
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName == "P");   // 存放顺序
+    CHECK(flowListRows(Flow{}, {}).isEmpty());
+}

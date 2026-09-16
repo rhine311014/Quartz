@@ -10,8 +10,13 @@
 //   ④ 执行器认领正确：本机工位与远程工位各归其主；
 //   ⑤ **真 TCP 端到端**：主机触发 → 从机跑流程 → 结果回传 → 全线判定。
 #include <doctest/doctest.h>
+#include "CommLinkTransport.h"   // 20260914 ZJH HC11：裸从机用真 TCP 监听
+#include "Foundation.h"          // 20260914 ZJH HC11：versionString，裸从机的 Hello 要与主机同一出处
 #include "HalconEngine.h"
 #include "LinkAssembler.h"
+#include "LinkFrame.h"
+#include "LinkWorker.h"
+#include "ParamSignature.h"
 #include "PluginHost.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -192,11 +197,14 @@ TEST_CASE("接线 ⑤: 真 TCP 端到端——主机触发、从机跑流程、�
     REQUIRE(linkSlave.start(&strErr));
 
     // ---- 主机侧：没有本机工位，只有一个远程工位 ----
+    // 20260914 ZJH HC10 起主机那份方案里远程工位的 flow **必须与从机同一份**：主机从自己那份
+    // 算指纹、从机从它那份算，对不上的记录会被丢弃。以前这里写空流程是图省事，现在那是错的
     Solution solMaster = solutionFrom(QStringLiteral(R"({
         "version":1, "name":"主机",
         "stations":[
             {"name":"工位甲","executor":"slave:从机A","cameras":[],
-             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+             "trigger":{"mode":"Software"},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
         ],
         "link":{"role":"master","aggregateWindowMs":3000,
                 "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
@@ -420,7 +428,8 @@ TEST_CASE("接线 ⑨: PLC 件号驱动**远程**工位——HC8 的收口判据
         ]},
         "stations":[
             {"name":"工位甲","executor":"slave:从机A","cameras":[],
-             "trigger":{"mode":"Software"},"flow":{"nodes":[],"edges":[]}}
+             "trigger":{"mode":"Software"},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
         ],
         "link":{"role":"master","aggregateWindowMs":3000,
                 "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
@@ -480,6 +489,14 @@ SimCameraConfig slowCamTemplate() {
 // 主机发不了触发），主机配了 PLC 件号源。HC9 要钉的两件事都建立在这个形状上
 struct AlignRig {
     quint16 nPort = 0;
+    // 20260914 ZJH HC10：主机方案里远程工位的 flow。缺省与从机**同一份**（这是生产上唯一
+    // 正确的形状）；⑬ 把它改成另一份，看主机会不会发现
+    QString strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]})");
+    // 20260914 ZJH HC10：两侧工位的触发模式。缺省 Continuous（相机自己出帧，HC9 那几条要的形状）；
+    // ⑭ 改成 Software 且从不触发——工位一条记录都不出，主机只能靠心跳发现方案不一致
+    QString strTriggerMode = QStringLiteral("Continuous");
+    // 20260914 ZJH HC12：塞进主机 link 段的额外键（带尾逗号），缺省没有
+    QString strLinkExtra;
     SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
     LinkAssembler linkSlave, linkMaster;
     std::atomic<int> nVerdicts{0};
@@ -494,12 +511,12 @@ struct AlignRig {
             "cameras":{"Sim1":{}},
             "stations":[
                 {"name":"工位甲","executor":"local","cameras":["Sim1"],
-                 "trigger":{"mode":"Continuous"},
+                 "trigger":{"mode":"%2"},
                  "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
                  "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
             ],
             "link":{"role":"slave","listenPort":%1}
-        })").arg(nPort).toUtf8().constData());
+        })").arg(nPort).arg(strTriggerMode).toUtf8().constData());
         REQUIRE_MESSAGE(asmbSlave.build(solSlave, slowCamTemplate(), &strErr), strErr.toStdString());
         REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
         asmbSlave.setPublisher([this](const RunRecord& rec) { linkSlave.onRecord(rec); });
@@ -514,12 +531,12 @@ struct AlignRig {
             ]},
             "stations":[
                 {"name":"工位甲","executor":"slave:从机A","cameras":[],
-                 "trigger":{"mode":"Continuous"},"flow":{"nodes":[],"edges":[]}}
+                 "trigger":{"mode":"%3"},"flow":%2}
             ],
-            "link":{"role":"master","aggregateWindowMs":3000,
+            "link":{"role":"master",%4"aggregateWindowMs":3000,
                     "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
                     "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
-        })").arg(nPort).toUtf8().constData());
+        })").arg(nPort).arg(strMasterFlow).arg(strTriggerMode).arg(strLinkExtra).toUtf8().constData());
         REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
         REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
         linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
@@ -569,6 +586,11 @@ TEST_CASE("接线 ⑩: 链路上线时自动对齐件号，从机的结果从此
     CHECK(rig.verdict.nPartKey == 1u);      // 主机发的基准，原样回到了判定里
     CHECK(rig.verdict.nReported == 1);
     l.unlock();
+    // 20260914 ZJH HC10：两边方案是同一份 ⇒ 指纹一致 ⇒ **一条记录都不该丢**。
+    // 这是 ⑬ 的对照：没有它的话，「丢弃」那条路只要写成「全丢」，⑬ 照样绿
+    CHECK(rig.linkMaster.flowStats().nStaleRecords == 0);
+    CHECK(rig.linkMaster.flowStats().nMismatchAlarms == 0);
+    CHECK(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
     rig.stop();
 }
 
@@ -664,4 +686,463 @@ TEST_CASE("接线 ⑫: 推送出口——链路状态每一档都推，件号错
     CHECK(strDriftWhy.contains(QStringLiteral("主机在第")));
     l.unlock();
     rig.stop();
+}
+
+// ======================= HC10：方案版本戳 =======================
+
+TEST_CASE("接线 ⑬: 两台机方案不一致——主机报警、推给界面、丢掉那一站的记录") {
+    // 20260914 ZJH 架构文档 §8.7「方案版本戳保证重连后不用旧方案」。现场最常见的形状是
+    // **主机上改了方案、忘了同步到从机**：两边各跑各的，每条记录看着都正常，只是从机检的
+    // 是旧规格。这一条钉三件事：主机要发现（不需要谁先推一次方案）、要推给界面、
+    // 那一站的记录**一条都不能进汇总**
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    // 主机那份多了一个参数值——最小的一种「不是同一份」
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":1}}],"edges":[]})");
+
+    QMutex mutexPush;
+    std::vector<bool> vecMatched;
+    QString strWhy;
+    rig.linkMaster.setFlowMatchFn([&](const QString& strStation, bool bMatched, const QString& s) {
+        QMutexLocker l(&mutexPush);
+        CHECK(strStation == QStringLiteral("工位甲"));
+        vecMatched.push_back(bMatched);
+        strWhy = s;
+    });
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }, 15000),
+                    "两台机跑的不是同一份方案，主机却没发现");
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    CHECK(rig.linkMaster.flowStats().nMismatched == 1);
+
+    // 从机的相机 5 fps 一直出帧、一直上送——主机要**丢**，一条都不进汇总
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nStaleRecords >= 1; }, 15000),
+                    "对不上指纹的记录没有被丢弃");
+    CHECK(rig.nVerdicts.load() == 0);
+
+    // 不刷屏：一个工位只报一次，直到它变回来
+    const quint64 nAlarms = rig.linkMaster.flowStats().nMismatchAlarms;
+    QThread::msleep(1200);
+    rig.pump();
+    CHECK(rig.linkMaster.flowStats().nMismatchAlarms == nAlarms);
+    CHECK(nAlarms == 1);
+
+    {
+        QMutexLocker l(&mutexPush);
+        REQUIRE(vecMatched.size() == 1);
+        CHECK_FALSE(vecMatched[0]);
+        // 20260914 ZJH 推过去的原因要带**两个指纹**：操作员要能拿它对照两台机上的方案文件
+        CHECK(strWhy.contains(QStringLiteral("从机跑的方案指纹是")));
+        CHECK(strWhy.contains(QStringLiteral("主机方案里这一站是")));
+    }
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑭: 工位一条记录都没出，也要靠心跳发现方案不一致") {
+    // 20260914 ZJH ⑬ 里从机的相机一直出帧，报警既可能来自心跳也可能来自被丢的记录——
+    // 分不出是哪条路在起作用。这一条把记录那条路堵死（Software 触发且从不触发），
+    // 于是**只有心跳**能把指纹带上来。它保证的是：产线还没开、工位还没跑，
+    // 开机检查那一刻主机就已经知道两台机的方案不是同一份
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strTriggerMode = QStringLiteral("Software");
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":2}}],"edges":[]})");
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }, 15000),
+                    "工位没跑，主机就发现不了方案不一致——心跳那条路没接上");
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    // 压舱的一条：一条记录都没有，所以报警**只可能**来自心跳
+    CHECK(rig.linkMaster.flowStats().nStaleRecords == 0);
+    CHECK(rig.nVerdicts.load() == 0);
+    rig.stop();
+}
+
+// ======================= HC11：参数指纹 =======================
+
+namespace {
+
+// 20260914 ZJH 裸从机：只握手、不跑工位。**报什么算子规格由用例定**——同一个进程里两个
+// LinkAssembler 用的是同一份插件，规格永远一样，造不出「从机装着旧版插件」这个形状；
+// 裸从机把 HelloAck 里那张表交给用例，就能造了。记录也由用例手工发
+struct RawSlave {
+    std::unique_ptr<quartz::link::LinkWorker> pWorker;
+    // 20260914 ZJH 心跳里报的流程指纹：0 = 不报。用例中途改它，好看主机对「方案恢复」怎么反应
+    std::atomic<quint32> nHeartbeatFlow{0};
+    void start(quint16 nPort, const quartz::link::ToolSpecMap& specs) {
+        quartz::link::LinkWorker::Config wc;
+        wc.strName = QStringLiteral("裸从机");
+        wc.session.bIsMaster = false;
+        // 与 LinkAssembler 的 makeHello 同一出处，否则握手先被版本挡下
+        wc.session.hello.nProtocolVersion = quartz::link::LinkFrame::kProtocolVersion;
+        wc.session.hello.strSoftwareVersion = QString::fromLatin1(foundation::versionString());
+        wc.session.hello.strHalconVersion = HalconEngine::versionString();
+        wc.session.lstLocalTools = registry().typeNames();
+        wc.session.mapLocalToolSpecs = specs;
+        pWorker = std::make_unique<quartz::link::LinkWorker>(wc, [nPort] { return makeTcpLinkAcceptor(nPort); });
+        pWorker->setFrameSink([](const quartz::link::LinkFrame&) {});   // 对时、触发一概不理
+        pWorker->setHeartbeatPayload([this] {
+            quartz::link::HeartbeatMsg hb;
+            const quint32 n = nHeartbeatFlow.load();
+            if (n != 0) hb.mapFlowVersion.insert(QStringLiteral("工位甲"), n);
+            return hb.toPayload();
+        });
+        REQUIRE(pWorker->start());
+    }
+    void stop() { if (pWorker) pWorker->stop(); }
+};
+
+// 主机自己那份签名表（与 LinkAssembler 装配时算的一样：同一份实现、同一个算子表）
+quartz::link::ToolSpecMap localSpecs() {
+    quartz::link::ToolSpecMap map;
+    for (const QString& s : registry().typeNames()) map.insert(s, quartz::abi::paramSignatures(registry().paramSpecs(s)));
+    return map;
+}
+
+const char* kSpecFlow = R"({"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]})";
+
+// 20260914 ZJH 一台主机 + 一台裸从机。主机方案里只有一个远程工位，用 Template
+struct SpecRig {
+    quint16 nPort = 0;
+    RawSlave slave;
+    SolutionAssembler asmbMaster{registry()};
+    LinkAssembler linkMaster;
+    std::atomic<int> nVerdicts{0};
+    QMutex mutexPush;
+    std::vector<bool> vecTrust;
+    QString strWhy;
+
+    void start(const quartz::link::ToolSpecMap& slaveSpecs) {
+        nPort = freePort();
+        slave.start(nPort, slaveSpecs);
+        QString strErr;
+        Solution sol = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"主机",
+            "stations":[
+                {"name":"工位甲","executor":"slave:从机A","cameras":[],
+                 "trigger":{"mode":"Software"},"flow":%2}
+            ],
+            "link":{"role":"master","aggregateWindowMs":3000,
+                    "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+        })").arg(nPort).arg(QString::fromUtf8(kSpecFlow)).toUtf8().constData());
+        REQUIRE_MESSAGE(asmbMaster.build(sol, camTemplate(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(linkMaster.build(sol, asmbMaster, &strErr), strErr.toStdString());
+        linkMaster.setVerdictSink([this](const quartz::link::PartVerdict&) { ++nVerdicts; });
+        linkMaster.setFlowMatchFn([this](const QString& strStation, bool bTrusted, const QString& s) {
+            QMutexLocker l(&mutexPush);
+            CHECK(strStation == QStringLiteral("工位甲"));
+            vecTrust.push_back(bTrusted);
+            strWhy = s;
+        });
+        REQUIRE(linkMaster.start(&strErr));
+        quartz::link::IStationExecutor* pRemote = linkMaster.executor(QStringLiteral("工位甲"));
+        REQUIRE(pRemote != nullptr);
+        REQUIRE_MESSAGE(waitFor([&] { linkMaster.tick(foundation::nowUs()); return pRemote->isReady(); }), "主从没能握手上线");
+    }
+    // 裸从机手工上送一条记录，指纹缺省与主机那份流程一致（HC10 那道门要放它过）
+    void sendRecord(quint64 nPartNo, quint32 nFlowVersion = 0) {
+        quartz::link::RunRecordMsg m;
+        m.strStation = QStringLiteral("工位甲");
+        m.nPartNo = nPartNo; m.nRunSeq = nPartNo; m.bOk = true; m.nTotalUs = 100; m.nDoneTsUs = 1;
+        m.nFlowVersion = nFlowVersion != 0 ? nFlowVersion : quartz::link::flowFingerprint(QByteArray(kSpecFlow));
+        QString strErr;
+        REQUIRE_MESSAGE(slave.pWorker->send(quartz::link::LinkMsgType::RunRecord, m.toPayload(), &strErr), strErr.toStdString());
+    }
+    void stop() { linkMaster.stop(); slave.stop(); }
+};
+
+}
+
+TEST_CASE("接线 ⑮: 从机的算子参数规格与主机不一致——上线即发现、点名算子与键、拒推、记录不进汇总") {
+    // 20260914 ZJH 用户 2026-09-14 裁定：规格不一致 ⇒ 拒绝推送并报明哪个算子哪些键。
+    // 这一条钉的形状是「从机装着旧版 Template 插件」：同名、版本号也同（实践中恒为 0.1），
+    // 只有参数规格不同。握手只比名字时它整条路是通的、且全程无人报错
+    REQUIRE(HalconEngine::init(nullptr));
+    quartz::link::ToolSpecMap slaveSpecs = localSpecs();
+    REQUIRE(slaveSpecs.contains(QStringLiteral("Template")));
+    REQUIRE(slaveSpecs[QStringLiteral("Template")].contains(QStringLiteral("delayMs")));
+    const QString strReal = slaveSpecs[QStringLiteral("Template")][QStringLiteral("delayMs")];
+    slaveSpecs[QStringLiteral("Template")][QStringLiteral("delayMs")] = QStringLiteral("Int|0|1");   // 上界收窄
+    REQUIRE(strReal != QStringLiteral("Int|0|1"));
+
+    SpecRig rig;
+    rig.start(slaveSpecs);
+    // ① 上线那一刻就判出来了，不用等谁推方案
+    REQUIRE_MESSAGE(waitFor([&] { return rig.linkMaster.flowStats().nSpecMismatchAlarms >= 1; }),
+                    "从机的算子规格与主机不同，主机上线时却没发现");
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    CHECK(rig.linkMaster.flowStats().nMismatched == 1);
+    {
+        QMutexLocker l(&rig.mutexPush);
+        REQUIRE(rig.vecTrust.size() == 1);
+        CHECK_FALSE(rig.vecTrust[0]);
+        // 推过去的原因要点名算子与键、两边签名都带：现场拿它对照两台机的插件版本
+        CHECK(rig.strWhy.contains(QStringLiteral("算子 Template")));
+        CHECK(rig.strWhy.contains(QStringLiteral("键 delayMs")));
+        CHECK(rig.strWhy.contains(strReal));
+        CHECK(rig.strWhy.contains(QStringLiteral("Int|0|1")));
+    }
+    // ② 推方案被拒，原因同样点名
+    QString strErr;
+    CHECK_FALSE(rig.linkMaster.executor(QStringLiteral("工位甲"))->pushFlow(QByteArray(kSpecFlow), 1, &strErr));
+    CHECK(strErr.contains(QStringLiteral("算子 Template")));
+    CHECK(strErr.contains(QStringLiteral("键 delayMs")));
+    // ③ 这一站的记录不进汇总：指纹对得上（HC10 那道门放行）也照丢，因为算它的算子不可信
+    rig.sendRecord(7);
+    REQUIRE_MESSAGE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.flowStats().nStaleRecords >= 1; }),
+                    "规格不一致的工位的记录进了汇总");
+    CHECK(rig.nVerdicts.load() == 0);
+    // ④ 不刷屏
+    CHECK(rig.linkMaster.flowStats().nSpecMismatchAlarms == 1);
+
+    // ⑤ 方案文件也不一致了（记录带着别的指纹）⇒ HC10 那路也报一次；两路都坏，仍是一个工位
+    const quint32 nRight = quartz::link::flowFingerprint(QByteArray(kSpecFlow));
+    rig.sendRecord(9, nRight + 1);
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }));
+    CHECK(rig.linkMaster.flowStats().nMismatched == 1);
+    { QMutexLocker l(&rig.mutexPush); REQUIRE(rig.vecTrust.size() == 2); CHECK_FALSE(rig.vecTrust[1]); }
+    // ⑥ 方案恢复一致（心跳报回正确指纹）而规格仍坏 ⇒ 推给界面的**仍是不可信**，并说明为什么。
+    //    只推「恢复」两个字的话，界面会先绿一下——而那一站的结果还是不能信
+    rig.slave.nHeartbeatFlow.store(nRight);
+    REQUIRE_MESSAGE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); QMutexLocker l(&rig.mutexPush); return rig.vecTrust.size() >= 3; }),
+                    "方案恢复一致了，却没有推送");
+    {
+        QMutexLocker l(&rig.mutexPush);
+        CHECK_FALSE(rig.vecTrust[2]);
+        CHECK(rig.strWhy.contains(QStringLiteral("恢复")));
+        CHECK(rig.strWhy.contains(QStringLiteral("但算子参数规格仍不一致")));
+    }
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    CHECK(rig.linkMaster.flowStats().nMismatched == 1);
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑯: 规格一致时什么都不报、照推、记录照进汇总——⑮ 的对照") {
+    // 20260914 ZJH 没有这一条的话，「比对」写成「永远不一致」⑮ 照样绿
+    REQUIRE(HalconEngine::init(nullptr));
+    SpecRig rig;
+    rig.start(localSpecs());
+    QThread::msleep(300);
+    CHECK(rig.linkMaster.flowStats().nSpecMismatchAlarms == 0);
+    CHECK(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    { QMutexLocker l(&rig.mutexPush); CHECK(rig.vecTrust.empty()); }
+    QString strErr;
+    CHECK_MESSAGE(rig.linkMaster.executor(QStringLiteral("工位甲"))->pushFlow(QByteArray(kSpecFlow), 1, &strErr), strErr.toStdString());
+    rig.sendRecord(8);
+    REQUIRE_MESSAGE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.nVerdicts.load() >= 1; }),
+                    "规格一致，记录却没进汇总");
+    CHECK(rig.linkMaster.flowStats().nStaleRecords == 0);
+    rig.stop();
+}
+
+// ======================= HC12：停线闸 =======================
+
+TEST_CASE("接线 ⑰: 件号错位 ⇒ 停线：件号源不再驱动、PLC 收到停线字、推给界面；人工复位才放行") {
+    // 20260914 ZJH 用户 2026-09-14 裁定「错数据 ⇒ 默认停线 + 人工复位」。这一条把「停线」三件事
+    // 与「复位」一起钉住：件到了不触发、PLC 那个字变了、界面收到推送；复位之后三样都回来
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strLinkExtra = QStringLiteral(R"("holdOutput":{"channel":"PLC1","address":20},)");
+    QMutex mutexHold;
+    std::vector<bool> vecHeld;
+    QString strHoldWhy;
+    rig.linkMaster.setLineHoldFn([&](bool bHeld, const QString& s) {
+        QMutexLocker l(&mutexHold);
+        vecHeld.push_back(bHeld);
+        strHoldWhy = s;
+    });
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+
+    // 主机停在第 1 件而从机的相机一直出帧 ⇒ 件号错位 ⇒ 停线
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.lineHeld(); }, 15000), "件号错位了却没停线");
+    CHECK(rig.linkMaster.holdStats().nHolds == 1);
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("工位甲")));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("件号错位")));
+    {
+        QMutexLocker l(&mutexHold);
+        REQUIRE(vecHeld.size() == 1);
+        CHECK(vecHeld[0]);
+        CHECK(strHoldWhy.contains(QStringLiteral("件号错位")));
+    }
+    // ② PLC 那个字：停线 ⇒ 1（在件号源线程上写，最多晚一拍）
+    QVector<quint16> vecWord;
+    REQUIRE(waitFor([&] {
+        vecWord.clear();
+        return rig.asmbMaster.commPool().readWords(QStringLiteral("PLC1"), 20, 1, &vecWord, &strErr) && vecWord.size() == 1 && vecWord[0] == 1;
+    }));
+    CHECK(rig.linkMaster.holdStats().nOutputFailures == 0);
+    // ① 停线中件到了不触发：PLC 再给两件，都计进「没检」
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {2}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.holdStats().nPartsSkipped >= 1; }));
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {3}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.holdStats().nPartsSkipped >= 2; }));
+
+    // 复位：重新对齐 + 放行；PLC 那个字回 0；界面收到 false
+    REQUIRE_MESSAGE(rig.linkMaster.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 1);
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 2);
+    CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
+    REQUIRE(waitFor([&] {
+        vecWord.clear();
+        return rig.asmbMaster.commPool().readWords(QStringLiteral("PLC1"), 20, 1, &vecWord, &strErr) && vecWord.size() == 1 && vecWord[0] == 0;
+    }));
+    {
+        QMutexLocker l(&mutexHold);
+        REQUIRE(vecHeld.size() == 2);
+        CHECK_FALSE(vecHeld[1]);
+    }
+    // 放行之后件号照常驱动（没再计「没检」）
+    const quint64 nSkipped = rig.linkMaster.holdStats().nPartsSkipped;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {4}, &strErr));
+    QThread::msleep(200);
+    rig.pump();
+    CHECK(rig.linkMaster.holdStats().nPartsSkipped == nSkipped);
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑱: 停线期间主机驱动的工位一件都不跑，放行后接着跑——手工停线也走同一道闸") {
+    // 20260914 ZJH 单机多工位（主机 + 空从机表）+ PLC 件号源 + 本机 Software 工位：
+    // 件号到了就触发、出全线判定。停线之后件号照到、判定不再出；放行之后又出。
+    // 手工停线不受 stopLineOnError 管：人按下去的一定要停
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "cameras":{"Sim1":{}},
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[
+            {"name":"工位乙","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master","stopLineOnError":false,"aggregateWindowMs":3000,
+                "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+    asmb.setPublisher([&link](const RunRecord& rec) { link.onRecord(rec); });
+    std::atomic<int> nVerdicts{0};
+    link.setVerdictSink([&](const quartz::link::PartVerdict&) { ++nVerdicts; });
+    REQUIRE_MESSAGE(asmb.startAll(&strErr), strErr.toStdString());
+    REQUIRE(link.start(&strErr));
+
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE(waitFor([&] { link.tick(foundation::nowUs()); return nVerdicts.load() >= 1; }));
+
+    link.holdLine(QStringLiteral("试一下"));          // stopLineOnError 是 false，手工照样停
+    CHECK(link.lineHeld());
+    CHECK(link.holdReason().contains(QStringLiteral("手工停线：试一下")));
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {2}, &strErr));
+    REQUIRE(waitFor([&] { link.tick(foundation::nowUs()); return link.holdStats().nPartsSkipped >= 1; }));
+    QThread::msleep(600);
+    link.tick(foundation::nowUs());
+    CHECK(nVerdicts.load() == 1);                      // 第 2 件没检，没有判定
+    CHECK(link.partStats().nParts >= 2);               // 但件号源照样看到了它
+
+    REQUIRE_MESSAGE(link.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(link.lineHeld());
+    REQUIRE(asmb.commPool().writeWords(QStringLiteral("PLC1"), 10, {3}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { link.tick(foundation::nowUs()); return nVerdicts.load() >= 2; }), "放行之后件号没再驱动工位");
+
+    link.stop();
+    asmb.stopAll();
+}
+
+TEST_CASE("接线 ⑲: 算子规格不一致 ⇒ 停线；原因没清就拒绝复位并说明") {
+    // 20260914 ZJH 放了行而原因还在，下一次不会再报（报警只在变化时报一次）——那等于把闸拆了
+    REQUIRE(HalconEngine::init(nullptr));
+    quartz::link::ToolSpecMap slaveSpecs = localSpecs();
+    slaveSpecs[QStringLiteral("Template")][QStringLiteral("delayMs")] = QStringLiteral("Int|0|1");
+    SpecRig rig;
+    rig.start(slaveSpecs);
+    REQUIRE(waitFor([&] { return rig.linkMaster.lineHeld(); }));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("算子参数规格不一致")));
+    QString strErr;
+    CHECK_FALSE(rig.linkMaster.resetLine(&strErr));
+    CHECK(strErr.contains(QStringLiteral("不能放行")));
+    CHECK(strErr.contains(QStringLiteral("Template")));
+    CHECK(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 0);
+    rig.stop();
+}
+
+TEST_CASE("接线 ⑳: 方案不一致 ⇒ 停线；从机换回同一份后原因自清，但仍要人工复位才放行") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SpecRig rig;
+    rig.start(localSpecs());
+    const quint32 nRight = quartz::link::flowFingerprint(QByteArray(kSpecFlow));
+    rig.sendRecord(5, nRight + 1);                     // 带着别的指纹 ⇒ 方案不一致
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.lineHeld(); }));
+    CHECK(rig.linkMaster.holdReason().contains(QStringLiteral("方案不一致")));
+    QString strErr;
+    CHECK_FALSE(rig.linkMaster.resetLine(&strErr));   // 原因还在
+    // 从机换回同一份（心跳报回正确指纹）⇒ 原因自清，但**不自动放行**
+    rig.slave.nHeartbeatFlow.store(nRight);
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.holdReason().isEmpty(); }));
+    CHECK(rig.linkMaster.lineHeld());                  // 用户裁定：要人工复位
+    REQUIRE_MESSAGE(rig.linkMaster.resetLine(&strErr), strErr.toStdString());
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nReleases == 1);
+    rig.stop();
+}
+
+TEST_CASE("接线 ㉑: stopLineOnError=false 时照样报警、照样丢记录，只是不停线") {
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strLinkExtra = QStringLiteral(R"("stopLineOnError":false,)");
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([&] { rig.pump(); return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nDriftAlarms >= 1; }, 15000));
+    QThread::msleep(300);
+    CHECK_FALSE(rig.linkMaster.lineHeld());
+    CHECK(rig.linkMaster.holdStats().nHolds == 0);
+    rig.stop();
+}
+
+TEST_CASE("接线 ㉒: 配了 holdOutput 却没有 partSource ⇒ 装配期就拒并说明") {
+    // 20260914 ZJH 停线信号在件号源那条线程上写，没有那条线程就没人写——留到运行期的表现是
+    // 「配了停线输出，停线时 PLC 却没收到」，那正是最不该静默的一种错
+    REQUIRE(HalconEngine::init(nullptr));
+    Solution sol = solutionFrom(R"({
+        "version":1, "name":"主机",
+        "comm":{"channels":[
+            {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
+             "protocol":{"type":"modbusTcp","unitId":1},"registerSize":64}
+        ]},
+        "stations":[],
+        "link":{"role":"master","holdOutput":{"channel":"PLC1","address":20}}
+    })");
+    SolutionAssembler asmb(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler link;
+    CHECK_FALSE(link.build(sol, asmb, &strErr));
+    CHECK(strErr.contains(QStringLiteral("holdOutput")));
+    CHECK(strErr.contains(QStringLiteral("partSource")));
 }
