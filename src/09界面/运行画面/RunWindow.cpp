@@ -23,6 +23,7 @@
 #include <QCloseEvent>
 #include <QDateTime>   // 20260907 ZJH U1-c Task 3：StepGate::arm/timedOut 要的毫秒时间戳（currentMSecsSinceEpoch）
 #include <QMessageBox>
+#include <QPushButton>   // 20260916 ZJH 退出确认框的中文按钮
 #include <QShortcut>   // 20260907 ZJH U1-c Task 3：「下一帧」的 N / → 两个快捷键
 #include <QLabel>          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示
 #include <QGridLayout>   // 20260914 ZJH 用户 09-14「界面编辑」：中央区改成 12×8 网格
@@ -269,6 +270,17 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pNav, &SetupNavigator::stepChanged, this, [this](SetupStep) { refreshSetupPanel(); });
 
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
+    // 20260916 ZJH 用户要求：无标题栏 + 全屏之后，退出只剩这颗按钮（Alt+F4 仍可用）。先问一句——产线画面误触一下就退出
+    // 太贵；确认后走 close()，closeEvent 里的关窗自动存 / 关联窗口一起关照旧
+    connect(m_pTopBar, &TopBar::exitClicked, this, [this] {
+        // 20260916 ZJH 按钮显式给中文：进程没装 Qt 翻译，标准按钮是英文 Yes/No
+        QMessageBox box(QMessageBox::Question, QStringLiteral("退出 Quartz"), QStringLiteral("确定退出？运行中的工位会停下来。"), QMessageBox::NoButton, this);
+        QPushButton* pQuit = box.addButton(QStringLiteral("退出"), QMessageBox::AcceptRole);
+        QPushButton* pStay = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(pStay);
+        box.exec();
+        if (box.clickedButton() == pQuit) close();
+    });
     // 20260907 ZJH 编辑流程：信号转信号直连，U1-b 接入编辑器之前 main.cpp 暂接一个提示（见 RunWindow.h 类头注释）
     // 20260914 ZJH M1-T1：原来是信号转信号（纯转发）。现在要过一道 Run 态闸，只能改成 lambda——
     // 这正是"第一道闸不够"的实例：顶栏那个按钮在 Run 态已经被藏起来了，但它仍然可以被程序化 click()，

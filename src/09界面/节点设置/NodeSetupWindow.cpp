@@ -503,8 +503,16 @@ void NodeSetupWindow::onPropButton(const QString& strKey) {
                 if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
             }
         }
-        const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
-                                                             QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+        // 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源下这里原来也弹选文件框，用户只能选到目录里的一张图。按 source 分：
+        // 文件夹来源弹选目录框（参数提示早就这么写了，只是没做）；单张图片照旧选文件
+        bool bFolder = false;
+        if (const vision::StationDef* pSt = m_solution.station(m_strStation)) {
+            if (const vision::FlowNode* pNd = pSt->flow.node(m_strNode)) bFolder = (pNd->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
+        }
+        const QString strFile = bFolder
+            ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择图片文件夹"), strStart)
+            : QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
+                                           QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
         if (strFile.isEmpty()) return;   // 用户取消：什么都不改
         QString strPickErr;
         QStringList lstFixes;

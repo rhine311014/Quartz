@@ -89,6 +89,7 @@ signals:
     // 同 editFlowClicked 的既有分层
     void nodeSetupClicked();
     void themeToggleClicked();
+    void exitClicked();       // 20260916 ZJH 用户要求：主窗口去掉系统标题栏、开机全屏，退出改由顶栏这颗按钮发起
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
@@ -129,6 +130,7 @@ private:
     QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;
+    QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
     QLabel*      m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户
     QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」

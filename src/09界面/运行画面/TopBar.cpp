@@ -205,6 +205,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnTheme = new QPushButton(this);
     connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);
     pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);
+    // 20260916 ZJH 用户要求：主窗口无标题栏、全屏，系统的关闭按钮没了，退出入口放顶栏最右。RunWindow 收到后先问一句再 close()，
+    // 关窗自动存等收尾照旧走 closeEvent
+    m_pBtnExit = new QPushButton(QStringLiteral("退出"), this);
+    m_pBtnExit->setToolTip(QStringLiteral("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));
+    connect(m_pBtnExit, &QPushButton::clicked, this, &TopBar::exitClicked);
+    pLayout->addWidget(m_pBtnExit, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 四处依赖令牌（或依赖令牌 kind）的展示——标题色、运行态圆点色、相机不 ok 时的红字、主题按钮的
     // ☾/☀ 字样——都不是纯 QSS 选择器能覆盖的（要么是局部富文本着色，要么文字内容本身随 kind 变），必须显式订阅
