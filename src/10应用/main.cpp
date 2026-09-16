@@ -787,7 +787,10 @@ int main(int argc, char* argv[]) {
                          [&linkAsm] { linkAsm.realignParts(); },
                          [&linkAsm] { return linkAsm.partStats().nMissed; });
 
-    window.show();
+    // 20260916 ZJH 用户要求：主窗口不要系统标题栏（那条白条），开机就全屏；退出走顶栏「退出」按钮（TopBar::exitClicked）。
+    // 无边框 + showFullScreen 盖住任务栏，是产线 HMI 的标准姿态；编辑器 / 节点设置 / 弹窗仍是带标题栏的普通窗口
+    window.setWindowFlag(Qt::FramelessWindowHint, true);
+    window.showFullScreen();
     // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
     if (quartz::ui::FirstRunGuide::shouldShow()) {
         QTimer::singleShot(400, &window, [&window] { quartz::ui::FirstRunGuide guide(&window); guide.exec(); });

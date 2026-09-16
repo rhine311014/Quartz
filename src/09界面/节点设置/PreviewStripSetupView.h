@@ -46,7 +46,6 @@ public:
     void setRoiButtonsVisible(bool bVisible) override;
     void setFrozen(bool bFrozen) override;
     bool frozen() const override;
-    void setFreezeEnabled(bool bEnabled) override;
 
 private:
     PreviewStrip* m_pStrip = nullptr;   // 不持有：预览条由宿主窗口的版面拥有，本适配器只借用

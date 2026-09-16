@@ -103,7 +103,6 @@ public slots:
     void onRegionClear();
     void onRegionFinish();
     void onRegionCancel();
-    void onFreezeToggled(bool bFrozen);            // 图上编辑期把解冻动作弹回去（禁用之外的兜底）
 
 signals:
     // 20260909 ZJH 「图上交互开始/结束」。宿主据此禁启别的按钮；编辑器还靠它接上「解冻 = 退出本地结果态」

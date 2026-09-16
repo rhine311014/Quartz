@@ -66,14 +66,24 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
             m_strLoadedPath = strPath;
             m_strLoadError.clear();
             m_nFolderIndex = 0;
-            QDir dir(strPath);
-            const QStringList lstFilters{QStringLiteral("*.png"), QStringLiteral("*.bmp"), QStringLiteral("*.jpg"),
-                                         QStringLiteral("*.jpeg"), QStringLiteral("*.tif"), QStringLiteral("*.tiff")};
+            // 20260916 ZJH 用户 09-16 报的缺陷：「浏览…」选到的是目录里的一张图（imageFile 是文件路径），拿它当目录扫自然一张都没有。
+            // 给文件路径就取它所在目录——用户的本意就是"这个文件夹"；目录不存在单独报文，别与"目录里没图"混成一句
+            const QFileInfo fiPath(strPath);
+            const QString strDirPath = fiPath.isFile() ? fiPath.absolutePath() : strPath;
+            QDir dir(strDirPath);
             m_lstFolder.clear();
-            for (const QString& strName : dir.entryList(lstFilters, QDir::Files, QDir::Name))
-                m_lstFolder << dir.absoluteFilePath(strName);   // 自然序（QDir::Name）保证 01、02… 的稳定顺序
-            if (m_lstFolder.isEmpty())
-                m_strLoadError = QStringLiteral("文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strPath);
+            if (!dir.exists()) {
+                m_strLoadError = QStringLiteral("文件夹不存在：%1").arg(strDirPath);
+            } else {
+                // 20260916 ZJH 扩展名自己按小写比：相机软件存的 .BMP / .JPG 原来一张都不算（QDir 的名字过滤区分大小写）
+                static const QStringList lstExt{QStringLiteral("png"), QStringLiteral("bmp"), QStringLiteral("jpg"),
+                                                QStringLiteral("jpeg"), QStringLiteral("tif"), QStringLiteral("tiff")};
+                for (const QFileInfo& fi : dir.entryInfoList(QDir::Files, QDir::Name)) {   // 自然序（QDir::Name）保证 01、02… 的稳定顺序
+                    if (lstExt.contains(fi.suffix().toLower())) m_lstFolder << fi.absoluteFilePath();
+                }
+                if (m_lstFolder.isEmpty())
+                    m_strLoadError = QStringLiteral("文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strDirPath);
+            }
         }
         if (!m_strLoadError.isEmpty()) { if (pErr) *pErr = m_strLoadError; return false; }   // 缓存的空目录/扫描失败，每轮同一句
         // 20260912 ZJH A1-T1 纵深防御：空列表绝不能往下走到 `% m_lstFolder.size()` —— 那是**整数除零**，

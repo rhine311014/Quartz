@@ -37,6 +37,14 @@
   **轮廓缺陷加 `joinMode`（adjacent / collinear）+ `joinGap`**（书 10.3.2）。端点相邻是原来的行为，只看端点距离；共线（`union_collinear_contours_xld`）还要求方向差 ≤ 0.1 rad、横向错位 ≤ 3 px，边被缺口/遮挡断开时不会把转角处的另一条边误接进来。用例的场景改了三版：第一版「同一条边中间缺一段」——canny 会把缺口两侧的转角连着描成一条 L 形，两种接法根本没事可做；第二版错开 6 px 的两截，但长的那截转角尾巴 6 px 进了最长轮廓，共线残差被尾巴抬到 0.98；第三版让**尾巴只有 1 px 的那截更长**，共线：残差 < 0.8、缺陷 0；端点相邻硬接成带台阶的一条：残差 ≥ 3 倍、缺陷 ≥ 1。斑点 7 组 223 断言、轮廓缺陷 5 组 93 断言全绿
 - **关联功能**: M6e 按书补齐 / 算法线
 
+### 23:55 - 修复图像源文件夹回放（用户 09-16 报障）：给文件路径也认、大写扩展名也扫、文件夹来源「浏览…」改选目录
+- **修改文件**: `src/06检测工具/01图像源/ImageSourceTool.cpp`、`src/09界面/节点设置/NodeSetupWindow.cpp`、`src/09界面/编辑器/EditorWindow.cpp`、`src/tests/TestImageSource.cpp`
+- **修改类型**: 修复
+- **修改内容**: 用户报「采集节点加载图片文件夹时报错不支持 C:\Users\XL\Desktop\红外同轴光 AA区(1)(1)\21，加载成功也只能一张不循环」。复现出两条根因：① 两处「浏览…」（节点设置窗口 / 编辑器属性面板）在**文件夹来源**下弹的仍是选文件框（参数提示早写着"文件夹选目录"，没做），用户只能选到目录里的一张图，`imageFile` 于是是文件路径；算子的文件夹分支拿文件路径当目录扫、一张扫不到就报「文件夹没有图片」——现场看到的就是"不支持这个路径"。② 扩展名过滤 `QDir::entryList("*.bmp"…)` 区分大小写，相机软件存的 `.BMP` 一张都不算。**修法**：算子文件夹分支——路径是文件就取它所在目录（用户的本意就是"这个文件夹"）、扩展名按小写自己比、目录不存在单独报「文件夹不存在」；两处「浏览…」按节点的 `source` 分：文件夹来源弹 `getExistingDirectory`，单张图片照旧。"只出一张不循环"是上面那条的连带：来源一直在报错 / 退回单张图片模式；文件夹分支逐张前进并取模循环的逻辑本来就在（既有用例钉着），修好路径后自然循环。
+  **TDD**：先写用例（临时目录下建「红外同轴光 AA区(1)(1)/21」，放一张 `.BMP` 一张 `.png`，`imageFile` 给其中一张图的路径）→ RED（报「文件夹没有图片」）→ 修 → GREEN（第一张 .BMP、第二张 .png、第三轮回到第一张；直接给目录含尾部斜杠也认；目录不存在报「文件夹不存在」）。用例第一版把 png 改名成 .BMP 被 HALCON 拒（按扩展名选解码器：File is no BMP-File），改成 QImage 真写 BMP。既有 A1 用例里"文件→文件夹、路径仍是文件 ⇒ Failed"那条期望按新行为改成"出该目录第一张"。
+- **验证**: 全量 **879 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。提交 `e9a4046`（源码）；本条与验收记录在下一提交补记——首次写记录的脚本被 heredoc 折反斜杠打断，源码提交先走了。
+- **关联功能**: 图像源算子（采集节点）文件夹回放；节点设置 / 编辑器「浏览…」
+
 ### 23:50 - M6e P2：划痕节点 ScratchLines（书 10.2.3 / 16.2，lines_gauss）
 - **修改文件**: `src/06检测工具/32划痕/{ScratchLinesParams.h,.cpp,ScratchLinesTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestScratchLines.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`
 - **修改类型**: 新增
@@ -54,6 +62,20 @@
   **正弦带通的语义**一开始在提示里写反了（「对准纹理频率把它抠掉」）：带通**留下的**是通带那一档尺度，要对准的是**缺陷**的尺度，比它细的周期纹理才被压掉。已改，用例②照的就是这一条（周期 4 px 条纹里的 24 px 缺陷块，通带 0.2）。
   **用例判据是「可分性」**：|缺陷区均值 − 背景区均值| ÷ 背景 std。增强的意义就是把这个比值抬上去——背景纹理/渐变压掉（分母降）、缺陷留下（分子留）。差分带通在「渐变 + 噪点 + 污染块」上要求翻两倍，正弦带通要求 1.5 倍；顶帽用「细线留、大块去」；Laws 用「条纹区响应 ≫ 平区」。五组 58 断言一次全绿，零警告
 - **关联功能**: M6e 按书补齐 / 算法线
+
+### 23:20 - 主窗口去掉系统标题栏、开机全屏、顶栏加「退出」（用户指令）
+- **修改文件**: `src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-16「不要上面那个白条，软件打开就是全屏，软件内增加退出按钮」。main.cpp：`setWindowFlag(Qt::FramelessWindowHint)` + `showFullScreen()`（盖住任务栏，产线 HMI 的标准姿态；编辑器 / 节点设置 / 独立弹窗仍是带标题栏的普通窗口）。顶栏最右加「退出」→ `TopBar::exitClicked` → RunWindow 先弹确认框（「退出 / 取消」中文按钮，缺省取消——产线画面误触一下就退出太贵）→ `close()`，关窗自动存与关联窗口一起关照旧走 `closeEvent`；Alt+F4 仍可用。
+- **验证**: 真机：无标题栏全屏，顶栏最右「退出」；全量 879 passed；无头 ok；GUI 12 s 冒烟 `ExitCode=0`。提交 `e9a4046`。
+- **关联功能**: 运行画面主窗口
+
+### 23:05 - 删除预览条「冻结」按钮及其代码（用户指令）
+- **修改文件**: `src/09界面/编辑器/{PreviewStrip.h,PreviewStrip.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{ISetupView.h,PreviewStripSetupView.h,PreviewStripSetupView.cpp,NodeSetupController.h,NodeSetupController.cpp,NodeSetupWindow.cpp}`、`src/07适配层/{LocalRunHint.h,LocalRunHint.cpp}`、`src/tests/{TestLocalRunHint.cpp,TestNodeSetupController.cpp,CMakeLists.txt}`、`src/09界面/README.md`
+- **修改类型**: 删除 / 修改
+- **修改内容**: 用户 09-16 指令「删除冻结按钮和其代码」。删掉的：`PreviewStrip` 的「冻结」按钮、`freezeToggled` 信号、`setFreezeEnabled`；`ISetupView::setFreezeEnabled` 及适配器实现；`NodeSetupController::onFreezeToggled`（编辑期把解冻弹回去的兜底）与 enterRoiUi / finishRoiUi 里禁启冻结键的两句；`EditorWindow::onFreezeToggled`（本地结果态「解冻 = 回实时」出口）及其连接；`NodeSetupWindow` 里的 freezeToggled 连接；`localRunHint` 的 `bOfferUnfreeze` 参数与「点「冻结」取消可回到实时」尾句。**保留的**：视图级 `setFrozen/frozen`——ROI 在图编辑期自动冻结（`m_bRoiAutoFroze`/`unfreezeAfterRoi`）与本地试跑结果态（解冻 → 画 → 再冻上）都靠它，与按钮无关。本地结果态现在的出口只剩换工位与「应用到运行」/重建；再点一次试跑用新结果覆盖。
+- **验证**: 全量 **878 passed / 0 failed**（`TestLocalRunHint` 去掉尾句子用例，`TestNodeSetupController` 去掉 `setFreezeEnabled` 断言）；0 警告；无头 `pass=20 result=ok`；GUI 启动 → 关窗 `ExitCode=0` / 0 条 `[ERROR]`。
+- **关联功能**: 流程编辑器预览条 / 节点设置窗口
 
 ### 01:20 - M8-T5 界面部分（O-15 / U-05 / U-10）：诊断包一键导出 + 日志查看器 + 工具向导搭骨架 + 首次运行三步引导（界面/HMI 线）
 - **修改文件**: `src/07适配层/{DiagBundle.h,DiagBundle.cpp,AppSettings.h,AppSettings.cpp}`、`src/09界面/工具目录/{ToolWizard.h,ToolWizard.cpp（新增）,ToolPicker.h,ToolPicker.cpp}`、`src/09界面/系统页/{FirstRunGuide.h,FirstRunGuide.cpp,LogViewerDialog.h,LogViewerDialog.cpp（新增）,SettingsDialog.h,SettingsDialog.cpp}`、`src/09界面/编辑器/EditorWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestDiagBundle.cpp（新增）,TestToolWizard.cpp（新增）,TestAppSettings.cpp}`、`docs/images/m8-t5-*.png`（新增 5 张）
@@ -119,7 +141,6 @@
   **验证**：`TestPermissions` 3 条（能力表、用户表 PBKDF2/缺省/规则/存读、权限门放行/提权/拒绝）。全量 **853 passed / 0 failed**（19866 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。
 - **关联功能**: M8 部署与可维护 T1（权限与审计 O-09）
 
-
 ### 02:35 - 关主窗口进程退出：编辑器/节点设置窗口一起关（WA_QuitOnClose 遗留项收口）（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`docs/验收记录-M1.md`
 - **修改类型**: 修改
@@ -128,7 +149,6 @@
   全量 **850 passed / 0 failed**；无头 `pass=20 result=ok`。
 - **关联功能**: 主窗口 / 编辑器 / 节点设置窗口的退出路径
 
-
 ### 02:20 - M5-T2 标定页向导：五步（选模式 / 输入 / 计算 / 校验 / 保存），三种模式各走一遍（界面/HMI 线）
 - **修改文件**: `src/09界面/标定页/{CalibWizardLogic.h,CalibWizardLogic.cpp,CalibWizard.h,CalibWizard.cpp}`（新增）、`src/01视觉内核/{Solution.h,Solution.cpp}`、`src/09界面/运行画面/{HalconView.h,HalconView.cpp,TopBar.h,TopBar.cpp,RunWindow.h,RunWindow.cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCalibWizardLogic.cpp（新增）}`、`docs/images/{m5-calib-wizard-mode.png,m5-calib-wizard-solve.png}`（新增）
 - **修改类型**: 新增 / 修改
@@ -136,7 +156,6 @@
   **没做**："九点采点从图集读点 / 从通信读机械坐标"（前者要先定"图集里的点怎么找"，后者要 M4 通道，都另立）；线扫型号（标定线本阶段也没做）。
   **验证**：`TestCalibWizardLogic` 4 条——比例（10 mm/100 px → 0.1）、合成九点仿射（0.02 mm/px 往返 < 1e-6）、HALCON 自带 4 张 calib_distorted 板图跑通（Plate、含畸变）、缺图/缺板/点数不够各报对应错误；这就是计划里"一次性驱动走通三种模式"。全量 **850 passed / 0 failed**（19801 断言）；0 警告；无头 `pass=20 result=ok`；GUI 关窗 0 条 `[ERROR]`。**真机**走了比例模式全程：点两点 386.49 px → 计算 0.0258739 mm/px → 校验页 → 保存页文案在位（`m5-calib-wizard-*.png`），最后一步点了取消——不往用户的方案里写标定。
 - **关联功能**: M5 标定与物理单位 T2（标定页向导 O-10）
-
 
 ### 01:50 - U-06 调参辅助界面侧：设定页下方的幅值曲线（剖面 + 边候选 + 可拖阈值线）（界面/HMI 线）
 - **修改文件**: `src/09界面/节点设置/{ProfileMath.h,ProfileMath.cpp,ProfileChart.h,ProfileChart.cpp}`（新增）、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestProfileMath.cpp（新增）}`、`docs/images/{u06-profile-chart.png,u06-profile-drag.png}`（新增）
@@ -232,6 +251,24 @@
   **验证**：全量 **790 passed / 0 failed**（18956 断言，新增 TestRegionRows 4 条 + roiSummaryText 1 条）；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、0 条 `[ERROR]`。真机走了一遍「调机 → 编辑流程 → 双击卡尺 → 在图上编辑」打开节点设置窗口，截图里页签「设定 | 区域 | 判定 | 输出」在位；**「区域」页正文与③的左栏排法没有截到图**——点第二下时用户正在用这台机器（Typora 在前台），坐标点击会落进别人的窗口，停手了。留到下次用户不在时补一张图。
 - **关联功能**: M1 操作骨架 T6（收口）/ T1 调机态布局修正 / 跨线协调 → 算法线
 
+### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
+- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
+  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
+  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
+  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
+  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
+  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
+  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
+  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
+  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
+  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
+  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
+  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
+  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
+- **关联功能**: 宿主接口 / 驱动与通讯线
+
 ### 22:10 - M1-T6 ROI 新形状（视图侧）：椭圆与环的在图编辑、几何表、给算法线的协调说明（界面/HMI 线）
 - **修改文件**: `src/09界面/运行画面/{ViewGeometry.h,ViewGeometry.cpp,HalconView.h,HalconView.cpp}`, `src/tests/TestViewGeometry.cpp`, `docs/跨线协调-ROI形状.md`（新增）
 - **修改类型**: 新增
@@ -312,6 +349,7 @@
   用例三组 539 断言：越界值落一条 WARN 且点名键与前后值、两键同时越界并成一条、合法值不落；拒绝路径不落；哨兵纪律全扫。
   **闸门**：全量 **735 passed / 0 failed**（19619 断言），零警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0` / `[ERROR]` 0 / 27 插件，且装载缺省方案时**钳位 WARN 为 0 行**（`SimCamera` 那 90 条是既有的样图尺寸不符，与本改动无关）
 - **关联功能**: 算子参数校验 / 算法线；跨线协调（架构线主从参数指纹）
+
 ### 13:52 - 主从状态上屏第一刀：链路状态 chip、漏件计数、件号错位横幅 + 复位对齐（界面/HMI 线，跨线协调）
 - **修改文件**: `src/07适配层/LinkBridge.{h,cpp}`（新增）, `src/09界面/主从/{LinkStatusText.h,LinkStatusText.cpp,LinkStatusStrip.h,LinkStatusStrip.cpp}`（新增）, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/{TestLinkStatusText.cpp,TestLinkBridge.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
@@ -396,23 +434,6 @@
   闸门：全量 **637 passed / 0 failed**（15842 断言，本轮前 622），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC7 主从上线接线
 
-### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
-- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
-- **修改类型**: 新增
-- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
-  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
-  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
-  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
-  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
-  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
-  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
-  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
-  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
-  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
-  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
-  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
-  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
-- **关联功能**: 宿主接口 / 驱动与通讯线
 ### 08:57 - M0 界面收口包：错误原因上屏、主题订阅补漏、叠加防护、命中区对齐（界面/HMI 线）
 - **修改文件**: `src/01视觉内核/DisplayPack.{h,cpp}`, `src/07适配层/LocalRunHint.{h,cpp}`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/09界面/运行画面/{CheckItemRows.h,CheckItemRows.cpp,CheckItemTable.h,CheckItemTable.cpp,RunWindow.cpp,PropertyPanel.h,PropertyPanel.cpp,ViewGeometry.h,ViewGeometry.cpp,HalconView.cpp}`, `src/09界面/图像视图/GlImageView.cpp`, `src/tests/{TestDisplayPack.cpp,TestCheckItemRows.cpp,TestLocalRunHint.cpp,TestViewGeometry.cpp,TestNodeItemHitZone.cpp}`
 - **修改类型**: 修改
@@ -428,6 +449,7 @@
   **一条查证后判定为"不是缺陷、不改"**：`ToolBox` 的搜索到不了 `bHiddenByDefault` 的工具（目前只有「模板」）。按一般 UX 直觉该让搜索穿透隐藏项，但本项目把它隐藏的**记载理由**是"摆在正常工具箱里容易被误当成一个可以随手拖进流程的普通算子"——那是关于**被看见**的论证，对搜索结果同样成立（搜索常常只是更快的浏览，并不证明专家意图）。而且 `setHiddenTypesShown()` 已经是设计好的显式开关，让搜索绕过这个标志会把它架空。按既有裁定不动。
   **闸门**：18 个受影响的 .cpp **强制重新编译**（先改时间戳，避免拿一次空转的增量构建冒充"零警告"）——0 错误 **0 警告**；全量 **641 passed / 0 failed**（15907 断言）；无头 `plugins: loaded=24 skipped=0`、`pass=20 result=ok`、退出码 0；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**、干净停机。
 - **关联功能**: M0 界面收口包 / 缺口存档 U-07、U-09、M0-T5
+
 ### 02:45 - M6d 收口：四道闸门复跑 + README 与 HANDOFF 回填
 - **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改
@@ -494,8 +516,6 @@
 
 ## [2026-09-13]
 
-## [2026-09-13]
-
 ### 23:56 - HC6-T8 生产传输绑定 + HC6 切片结项（架构线）
 - **修改文件**: `src/10应用/{CommLinkTransport.h,.cpp}`（新增）, `src/10应用/CMakeLists.txt`, `src/05主从/README.md`, `src/tests/{TestCommLinkTransport.cpp}`（新增）, `src/tests/CMakeLists.txt`, `docs/验收记录-HC6.md`（新增）
 - **修改类型**: 新增/修改
@@ -506,6 +526,15 @@
   **HC6 切片结项**，验收记录 `docs/验收记录-HC6.md`：T1…T8 八个任务、九条「不许改的约束」、**十条变异/真红的证据**（每一处都确认恰好对应的用例红、无旁落）、四组待用户裁定的缺省值、五条已知局限。最要紧的一条局限写在了最显眼处：**组合根的接线还没做**——传输两端都能造、会话/执行器/代理/对时也都在，但「谁在哪条线程上 poll、地址端口从方案哪个键读、`strExecutor` 怎么映射到远程执行器」一行代码都没有，那是独立的一条切片；**在那之前本目录在生产路径上一行都不会被执行**，单机行为与 HC6 之前完全一致。
   闸门：全量 **606 passed / 0 failed**（15616 断言，本切片开工前 561，净增 45 条），**连跑三遍结果一致**（碰真 socket 的那组也稳定），全目标构建零警告，无头 `pass=20 result=ok`，GUI 12 s 冒烟 `ExitCode=0` / 0 条 `[ERROR]`。
 - **关联功能**: 高并发架构线 HC6 主从底座（结项）
+
+### 23:55 - M6c 收口：四道闸门在干净 HEAD 上复跑 + README 与 HANDOFF 回填，切片结项
+- **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: **四道闸门全部在本工作树的干净 HEAD 上实跑**（工作树本身就是 HEAD 的干净检出，`git status` 为空——M6b 那次「验证了工作树不是 HEAD」的教训在这里天然被结构挡住）：`--clean-first` 全量清理重建 **0 warning / 0 error**；全量用例 **506 passed / 0 failed**（14924 断言，开工基线 493）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `CloseMainWindow=True HasExited=True ExitCode=0`，日志 140 行、`[ERROR]` 0 条、`[WARN]` 0 条、26 个算子插件全部加载。`recipes/default.json` 与 `grid_demo.json` 一个字节未改。
+  **README 回填**（`src/06检测工具/README.md` 新增 M6c 章 + 算子表两行）。这一章的主线不是三个节点而是**一张表：三条判据来源**——轮廓缺陷靠**几何**（什么都不用教）、斑点 `block` 档靠**邻域**（调一个尺度）、差分比对靠**样本**（要示教）。往下走一格现场负担就重一格，能用上一格就别往下走。这张表同时解释了 A-21 为什么并进斑点而不是独立节点。其余按既有体例写清每个设计选择的理由与实测数，并把三项**明确没做**的东西连同理由一起列出（A-21 不另起节点 / DL 异常检测要先定 D6 / 轮廓缺陷只判最长那条轮廓）。
+  **HANDOFF 按线署名替换算法线那一节**，驱动与通讯线那一节原样保留（同一 worktree 五条会话并行，覆盖会毁掉别人的交接状态）。新节把「`origin/main` 因 `StationRunner.cpp:167` 编译不过、我的修复只在自己分支」「卡尺 `mode=pos` 带角度框读数反号需现场复核」「D5/D6 仍卡在用户决策」三条挂在最显眼的位置。
+  **M6c 切片结项**：分支 `worktree-m6c-defect-stain-compare` 上 8 个提交（`4725528` → 本次），**未合并回 main、未推送**，等用户放行
+- **关联功能**: M6c 算法补齐三 / 算法线
 
 ### 23:46 - HC6-T7 时钟偏移估计 TimeSync（架构线）
 - **修改文件**: `src/05主从/{TimeSync.h,.cpp}`（新增）, `src/05主从/README.md`, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestTimeSync.cpp}`（新增）, `src/tests/CMakeLists.txt`
@@ -605,6 +634,18 @@
   闸门：全量 **580 passed / 0 failed**（15330 断言，本轮前 569），全目标构建零警告，无头 `pass=20 result=ok`。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 23:35 - M6c P4：浓淡加直方图与熵（A-24），四段开发全部走完
+- **修改文件**: `src/06检测工具/11浓淡检测/{GrayParams.h,GrayParams.cpp,GrayTool.cpp}`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestGray.cpp`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-24 的**算法侧**。`entropy_gray` 出熵（恒算，一个数），`gray_histo` 出 256 桶直方图（`outputHistogram` 开关控制，**缺省关**）。开关的理由与卡尺的「输出幅值曲线」逐字相同：逐帧 256 个数，产线跑起来没人看，开着只是白占结果表与显示包的带宽；调参时打开。
+  **直方图出绝对值不出相对值**（`gray_histo` 返回值是绝对、出参才是相对）：像素个数能直接和面积、和 `areaMin` 这类参数对上号；界面要画归一化的除一下即可，反过来就除不回去。
+  **熵与直方图不产生任何检查项**，检查项仍是 1 条。「熵大于多少算不均匀」没有跨产品的普适口径，硬塞进判定只会让现场对着一个说不清的数字调；真要判均匀性，已有的标准差/极差有明确量纲。各向异性（`entropy_gray` 的第二个出参）同理不出。
+  两者都纳入**在场性**预写：出图时熵是 NaN、直方图是空表，绝不留上一帧的读数。
+  用例用**二值合成图**判，不给浮点容差留余地：ROI 100×100 = 10000 px 里放 50×50 = 2500 px 的亮方，直方图必须只有两个非零桶且桶高精确是 7500 与 2500，熵必须是 `−0.75·log₂0.75 − 0.25·log₂0.25 = 0.8113`。
+  **RED 阶段的一条印证**：`outputHistogram` 还不是合法键时 `applyParams` 并**不失败**——`ParamSet::validate` 对未知键是忽略，对越界是钳位，两种情况都不拒绝。红灯是靠「先 REQUIRE 长度再取下标」报出来的；若按 CHECK 写，空表下标就是 Debug 版 Qt 的模态断言框，进程静默挂死。
+  用例 16 断言。闸门：全量 **506 passed / 0 failed**（14924 断言），零警告。**M6c 四段开发全部走完**，剩收口
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 23:11 - H2 SPC 工作包验收——合成漂移序列截图核对（界面线）
 - **修改文件**: `docs/images/h2-spc-drift.png`（新增）, `docs/superpowers/specs/2026-09-13-quartz-h2-spc-charts-design.md`, `src/09界面/运行画面/TopBar.cpp`, `DEVLOG.md`
 - **修改类型**: 新增/修改
@@ -667,6 +708,19 @@
   `05主从/README.md` 补上四个已落地文件的状态与**六条不许改的约束**（不依赖 04通信、不自起线程、握手前不发业务消息、拒绝要先告知再断、口令绝不进报文与日志、重连成功后退避归位），每条写清代价换来的是什么，免得后来者当风格问题抹平。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 23:05 - M6c P3：差分比对节点 VariationCompare（模型/训练态 + 资产/文件夹训练 + 对位），P3 结项
+- **修改文件**: `src/06检测工具/29差分比对/{VariationCompareParams.h,.cpp,VariationCompareTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestVariationCompare.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-22。`create → train×N → prepare → compare` 的方差模型。三档判据来源里最强的一档：轮廓缺陷靠几何（什么都不用教）、斑点的局部对比度档靠邻域（调一个尺度）、本节点靠**样本**（要示教）。
+  **全部模型操作都在 `run()` 里**，`applyParams` 只记下「有人点了按钮」。理由：逐帧累加**必须**在 run() 里（要当前帧），把其余三个请求也放进去就只有一个状态迁移点、一条线程，状态机才说得清。代价是文件夹训练也要跑一次流程——设置窗口的「运行到此」正是为此存在。训练态**不落盘**（半套训练态落盘比丢掉更危险）。
+  **两条「宁可报错不要装作能算」**（口径沿用像素转物理）：没训练过 → `ConfigError`；图幅与模型不符 → `ConfigError`，**不做自动缩放**（缩放后的结果量纲对、数值全错）。
+  **资产**与形状匹配同一套：`modelFile` 经 `resolveRecipePath` 去扩展名得基名，写 `<stem>.vam` + `<stem>.model.json`，先写 `.tmp` 再整体改名提交；按基名互斥（不是全局一把锁）。装载时若 `alignByBase` 与落盘时不一致**直接拒绝**——训练与比对必须在同一坐标系，不一致的表现是「零件到处都不一样」，现场根本想不到是这个开关。
+  **文件夹训练先清空累加态**：不允许两种来源混进同一个模型。用例专门照它——先累加 2 帧再点文件夹训练，`trainCount` 必须是文件夹里的 5 而不是 7。
+  **写对位用例时想到的一层**：摆正**必然**在图边空出一条带（原来没有像素的地方），`affine_trans_image` 填 0 而模型那里是正常背景——不处理的话每帧沿图边报一圈假差异，且**来料偏得越多带越宽**，现场只会看到「一动就满屏 NG」。做法是把原图矩形过同一个矩阵得到**有效区**，与图幅求交后 `reduce_domain`。加了这一层，接基准那一次的差异总面积是 0（不接基准是 2000 以上）。
+  **用例里钉住的一条既有行为**：**第一次 `applyParams` 不算一次点击**（与形状匹配同一套）——装载配方时 `trainRequest` 可能已经是 5，那不该在开机时触发训练。用例 ② 最初漏了这次初始化调用，`trainCount` 少 1 才发现。
+  用例五组 166 断言。闸门：全量 **505 passed / 0 failed**（14903 断言），零警告。**M6c P3 结项**
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 22:50 - M5-T2 Q4/Q5 DataMatrix 编码棋盘格：检测器 + 标定链（精度待真图验证）
 - **修改文件**: `src/01视觉内核/{CalibCodedBoard.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibCodedBoard.cpp,TestCalibCodedSolve.cpp（均新增）,CMakeLists.txt}`, `tests_data/calib/coded_board_01.png`（新增，用户实拍图）, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`
 - **修改类型**: 新增
@@ -680,6 +734,24 @@
   闸门：全量 **518 passed / 0 failed**（16242 断言，本轮新增 5 用例 / 约 1350 断言），零警告，全目标构建退出码 0。
 - **关联功能**: M5-T2 编码棋盘格标定（Q4 检测 / Q5 链路）
 
+### 22:50 - 宿主接口：把整条流程做成 C ABI 供上位机接入（驱动与通讯线）
+- **修改文件**: `src/11宿主/`（新增整个目录：`quartz_host.h`、`HostApi.cpp`、`HostCore.h/.cpp`、`HostResultQueue.h/.cpp`、`HostImage.h/.cpp`、`OverlayPainter.h/.cpp`、`probe/main.cpp`、`csharp/QuartzHost.cs`、`csharp/Sample/`、`CMakeLists.txt`）, `CMakeLists.txt`（一行 add_subdirectory）, `src/tests/{TestHostApi.cpp,TestOverlayPainter.cpp,CMakeLists.txt}`, `docs/{SDK.md,验收记录-HostApi.md}`, `docs/superpowers/specs/2026-09-13-quartz-host-api-design.md`, `docs/superpowers/plans/2026-09-13-quartz-host-api.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-13 裁定 **Quartz 是纯视觉软件，运动控制不在范围内**，改为「把流程做成接口让上位机接进来显示图像」。本切片就是那条裁定的落地：新增 `src/11宿主/` 产出 `quartz_host.dll`（C ABI），上位机加载方案、换型、触发、取结果、取图、在线改参，而不必知道 Qt、HALCON 或任何 Quartz 内部类型。**内核一行未改**——只新增一个目录，加根 CMake 一行、测试 CMake 三处。
+  **形状上的四个决定**。① **DLL 内部起自己那条 Qt 线程**：内核建在 WorkerHost/QTimer/信号槽上，全要事件循环，而上位机（C# WinForms）的消息循环不是 Qt 的，指望不上。用裸 `std::thread` 不用 `QThread`——`QGuiApplication` 必须构造在它要服务的那条线程的栈上。② **拉模式，有意不做回调**：回调会发生在 Quartz 自己的线程上，C# 那边直接碰界面控件就崩，栈毫无指向性。③ **图像一律拷进调用方缓冲，绝不交出内部指针**：帧池定长，漏放一次就饿死采集侧；日后包成服务进程时跨进程也没法交指针。④ **字符串出参恒返回所需字节数（正数），缓冲不够时一个字节都不写**——规格原写「返回负的所需长度」，需要 5 字节返回 -5 正好撞上缓冲错误码，两种含义分不开，写计划时就改成了 Win32 的惯例。
+  **两处色序，这是最容易出事的一处**。`QZ_IMAGE_RAW` 保持**相机原序**（HALCON 是 R、G、B），要的是保真；`QZ_IMAGE_DISPLAY` 恒 **BGR**，要的是能直接贴——GDI+ 的 `Format24bppRgb` 与 OpenCV 的 `CV_8UC3` 在内存里都是 BGR。计划本安排「先出 RGB、接 C# 时发现不对再返工」，既然烧图那一步就已经知道，一次定死并写进头文件与 SDK 文档，转换只在 `qz_image_copy` **一处**做，绘制层仍用自然 RGB（好读好测）。C# 示例把图存成 24 位 BMP 而不是 png，正是因为 BMP 的行数据格式恰好就是 BGR——一个字节都不用换，也不必引 `System.Drawing` 那个 Windows 专属包。
+  **结果队列两段都限长**。每条结果持 `RunRecord` 的值拷贝，里面的 `pFrame` 一拷就**钉住一块帧池块**。计划只限「待取」那一段，但上位机一直 `poll` 却从不 `release` 照样能把池吃光——等于没限。改成待取与已取未放**各限 4 条**，最坏钉住 8 块。要堵死的是一条绝不能有的耦合：**视觉软件不该因为上位机不读结果而停产**。
+  **烧图放在队列锁之外**。入队是工位线程干的，用的同一把锁；锁内烧一张 12 MP 的图会把工位线程挡住几十毫秒，而产线节拍就是被它决定的。改成持锁取 `shared_ptr`（廉价）→ 放锁、烧 → 回写缓存；且**首次被问 display 档时才烧**，不取就不烧。
+  **绘制层不吃 HALCON**。`bakeOverlay` 改收一个平铺的 `BaseImage` 而不是带保命 `HImage` 的视图，于是 `OverlayPainter.cpp` 能直接编进测试目标跑纯逻辑。`HostImage` 管「从 HALCON 弄成紧凑排列（行间距、平面转交错）」，`OverlayPainter` 管「在紧凑像素上画」——分开之后画的这一半才测得动。
+  **测试策略是这份切片的骨架**。测试进程的 `main()` 自己就建了 `QCoreApplication`，所以同进程只能测「已有 Qt 实例时明确拒绝」（这条反而白捡一个真判据）与不依赖 DLL 的纯逻辑；正常路径全部走 `quartz_host_probe.exe` 子进程。**那个探针同时就是要交付的 C++ 示例**——一份代码两用，不会出现示例与用例各写一套、其中一套过时。
+  **三条判据值得单说**。① 取图判**内容校验和**不只判字节数：造一张 64×48 双向梯度灰度 png 走文件夹回放，端到端比对逐字节的和——纯色图照不出「行间距按宽度算」这种错，每行都一样。② 灌满队列的断言**不写死「首条是第 5 条」**：那要求 8 次触发全部产出记录，而上游工位帧队列本身也是丢最旧的，一次丢帧就变假红；改判「排空恰好 4 条、首条 run_id > 1、末 − 首 = 3」，只要产出多于 4 条恒成立。③ 改参判**判定真的翻了**（把浓淡上限从不限压到 10，灰度均值约 49），不是判「set 返回了 0」——后者在「悄悄存下一个算子不读的键」这种缺陷下照样通过，而那正是最难查的一类。
+  **CLAUDE.md 陷阱 #8 原样命中**：第一次跑探针就是 `CREATE=fail 启动超时（30 秒）`——`platforms/qoffscreen.dll` 没部署，进程在 `QGuiApplication` 构造处静默挂死。抓住它的正是我照着陷阱清单写在超时文案里的那句诊断。CMake 里补了拷贝，并写成「找不到导入目标就配置期 `FATAL_ERROR`」：宁可配置期报死，也不留一个跑起来才吊住的坑。
+  **另一条教训**：全量首跑 51 条失败全指向 `plugins/cameras` 为空——不是本切片引入的，是 `run_tests.ps1` 只构建 `quartz_tests` 目标，而全新工作树从没做过全目标构建。**新工作树的第一道闸门必须是全目标构建，不能直接跑测试。**
+  **C# 侧本机真跑通了**（装了 .NET SDK 10.0.400，所以计划里的「人工验收」不必留给用户）：`dotnet build` 零警告；示例端到端输出正确，中文工位名「工位1」、节点名「浓淡」、检查项名「统计值」原样穿过 C ABI，±1e9 的「不限」哨兵显示成 `-` 而不是 1000000000。色序另做了独立复核：把生成的 BMP 用 GDI+ 读回来，ROI 边框像素 R=31/G=79/B=127，该处背景灰是 32（仿真图行渐变），按 50% 抗锯齿反推恰好是语义色 Info `#1F7FE0`（R=31 G=127 B=224）——GDI+ 按 `Format24bppRgb` 读到的 R 是 31 而不是 224，说明写出的 BGR 与它期望的一致。
+  **闸门**：全目标构建退出码 0、**零警告**；全量 **552 passed / 0 failed**（本线开工基线 538，新增 16 条）；无头 `records=20 target=20 pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`、日志 **0 条 [ERROR]**。另在一个从 HEAD 新建的干净工作树里从零配置复验（上一个切片就是省了这一步才推坏过 main）。
+  **遗留三条**（详见 `docs/验收记录-HostApi.md` §5）：语义色取值抄自界面层的 `Theme.cpp`，改主题色时两处要一起改，根治要把颜色表下沉到 abi（跨线）；结果队列最坏钉住的 8 块帧池块**尚未记进 `poolBlocksFor` 的账**（需与架构线确认）；C# 工程不进 CMake 构建，改了 C ABI 而没同步 `QuartzHost.cs` 不会被自动抓住。
+- **关联功能**: 宿主接口 / 驱动与通讯线
+
 ### 22:48 - HC6-T3 主从消息集 LinkMessage（架构线）
 - **修改文件**: `src/05主从/{LinkMessage.h,.cpp}`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestLinkMessage.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
@@ -692,11 +764,32 @@
 - **修改内容**: 挂了很久的待裁定项，用户 2026-09-13 裁定**判不合格**：多工位汇总时若某工位在窗口内没上报，该件判 NG。理由是漏检的代价远高于误判——放过一个坏件流到下游，比误拦一个好件贵得多。按房规同时回填到三处（架构文档条目、`PartAggregator` 的决策注释块、用例名）。
 - **关联功能**: 高并发架构线 HC6 主从底座
 
+### 22:35 - M6c P2-②：轮廓缺陷加椭圆模式，P2 结项
+- **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.cpp,ContourDefectTool.cpp}`, `src/tests/TestContourDefect.cpp`
+- **修改类型**: 新增
+- **修改内容**: 椭圆**没有闭式最近点**（点到椭圆要解四次方程），所以走另一条路：`gen_ellipse_contour_xld` 按 1.0 px 分辨率生成理想轮廓，再用 `distance_pc` 批量求距离。采样误差有界——分辨率 `dRes` 时相邻两点的弦高误差约 `dRes²/(8·R_min)`，取 1.0、R_min=80 时是 0.0016 px，远小于判据量级。
+  **`distance_pc` 给的是无符号距离**，符号靠椭圆的归一化式 `(u/r1)²+(v/r2)²` 另判（>1 在外为正 = 毛刺，<1 在内为负 = 缺口）。这一步写反时**绝对值仍然是对的**，只判深度的用例照不出来，所以用例里专门立了一条「内凹必须进 maxInward 而不是 maxOutward」。
+  **HALCON 偏差两条**：① `fit_ellipse_contour_xld` 比圆**多一个 `VossTabSize` 入参**（Voss 查表法表长，官方例程用 200），实施计划里的片段漏了它，写之前核对头文件才发现。② 稳健算法名三种形状各不相同（线 `tukey`、圆 `atukey`、椭圆 `ftukey`），而 `geotukey` / `geometric` 两个名字**圆与椭圆共用**——枚举合表里它们各只列一次，跨键校验按形状各自的白名单判。
+  用例四组 82 断言。闸门：全量 **500 passed / 0 failed**（14700 断言），零警告。**M6c P2 结项**（A-17 线/圆/椭圆三档齐）
+- **关联功能**: M6c 算法补齐三 / 算法线
+
 ### 22:30 - HC6-T2 主从链路帧格式 LinkFrame（架构线）
 - **修改文件**: `src/05主从/{LinkFrame.h,.cpp}`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestLinkFrame.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
 - **修改内容**: `magic "QZLK" | ver u16 | type u16 | seq u32 | len u32 | payload | crc32`，全部大端，CRC 覆盖 ver 起到 payload 末尾。格式是文档定死的，本轮真正在做的是**健壮性**——7×24 的链路上，网线抖一下、对端半路重启、有人往端口上灌垃圾都是迟早的事。四条决定：损坏后向前扫 magic 重对齐而不是把链路判死（重连的代价远大于丢一帧）；**长度字段是线上来的不可信数据，超上限时在分配之前就拒**（先按它分配再校验的话，一个坏字节就能把进程打爆）；版本不认识的帧按长度**精确跳过**而不是扫 magic（前 16 字节布局跨版本稳定，跳得准、后面那帧一个字节不丢）；CRC-32 用公开的 IEEE 多项式并**用标准向量钉死**（"123456789" → 0xCBF43926，自创一份校验算法要到联机那天才发现不通）。
 - **关联功能**: 高并发架构线 HC6 主从底座
+
+### 22:10 - M6c P2-①：轮廓缺陷节点 ContourDefect（直线 + 圆）
+- **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.h,.cpp,ContourDefectTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestContourDefect.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 缺口存档 A-17。`edges_sub_pix` 提亚像素轮廓 → 稳健拟合理想几何 → 逐点算**有符号**残差 → 把连续超差的点并成缺陷段。与拟合直线/找圆的分工：那边给拟合参数与**聚合**残差（M6b 的直线度/圆度），这边给「哪儿缺了一块、缺多深」。
+  **三处关键决定**：① **拟合必须稳健**——普通最小二乘会被大缺口整体拽偏，缺口把自己藏掉一半，且缺口越大藏得越多。用例里立了对照：同一个 6 px 的缺口（占边长 2/5），tukey 量到 6.0、regression 明显低报。② **残差带符号**，毛刺与缺口分开判（公差往往不同）。③ **连续超差点并成段**，一个 40 px 宽的缺口是一个缺陷不是四十个。
+  **计划里没想到、实现时补上的一处**：直线的拟合方向由 HALCON 的轮廓遍历顺序决定，换个提边参数就可能左右颠倒——而残差符号完全由方向决定，颠倒一次「毛刺」与「缺口」就整体互换。改为拿 **ROI 长轴方向**给拟合线定向：符号只取决于用户怎么摆 ROI，转 180° 就能翻过来，可解释也可控制。圆没有这个问题（离圆心更远为正）。
+  **踩到的两件事**：
+  ① **`fit_line_contour_xld` 的 `Dist` 不是残差**，是直线的 Hesse 法式里「到原点的距离」。照名字当残差用，一条行 199.5 的水平边会报出 `fitResidual = 199.5`。改为自己按均方根算，与圆那支同口径。
+  ② **又写了一条不可达的单键校验**（容差 > 0）。`ParamSpec` 的 `varMin=0.01` 已由 `validate` 保证，而 `validate` 对越界是**静默钳位**不是拒绝。这是本切片第二次犯（第一次是斑点的格子数），已把这条规律写进本机 memory：`fromSet` 里只写**跨键**约束，单键范围交给 `varMin`/`varMax`，想说清后果就写进 `strTip`。
+  用例三组 71 断言。闸门：全量 **499 passed / 0 failed**（14689 断言），零警告
+- **关联功能**: M6c 算法补齐三 / 算法线
 
 ### 22:04 - HC6-T1 件号汇总 PartAggregator（架构线）
 - **修改文件**: `src/05主从/{PartAggregator.h,.cpp}`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/{TestPartAggregator.cpp,CMakeLists.txt}`
@@ -709,6 +802,29 @@
 - **修改类型**: 新增
 - **修改内容**: 本轮**没有代码改动**，这就是结论。四种负载regime（空载 / 满载 / 超订 / 突发）下分别测「把采集线程提到 TIME_CRITICAL、把测量线程钉到指定核」对采集抖动的影响，结果是**测不出稳定收益**。真正让采集不被拖垮的是有界队列加丢弃策略——队列满时立刻丢最旧的那一帧，采集线程永远不阻塞；这件事已经做完了，优先级再动也只是在已经不阻塞的东西上做文章。建议明确写为「不加优先级与亲和」：它们会让行为依赖机器与 BIOS 配置，现场换一台机就可能换一种表现，而收益为零。
 - **关联功能**: 高并发架构线 HC5
+
+### 21:50 - M6c P1-②：斑点加面积占比与最大斑面积判定（A-23），P1 结项
+- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/tests/TestBlob.cpp`
+- **修改类型**: 新增
+- **修改内容**: 两条新判定各管一件事。
+  **面积占比** `areaRatio` = 斑点总面积 ÷ **ROI 区域的真实面积**（用 `area_center` 现算，不是参数里的标称尺寸——ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大）。它是「有无判定」最直接的形态：占比低于下限即「没装上」。
+  **最大斑面积上限** `areaMaxLimit`，与「筛选」组里的 `areaMax` **不是一回事**：那个筛掉不要的斑（进不了统计），这个判「有没有哪一个特别大」。用例里立了一条证明它不是总面积的马甲——一块 1600 与四块各 400，总面积与占比完全相同（1600 / 0.16），只有最大斑面积分得开（1600 vs 400），同一条「上限 1000」在前者判 NG、后者判 OK。
+  **NaN 语义特判**：`areaMax` 在一个斑都没有时是 NaN，含义是「没有缺陷」而不是「量不出来」，挂了上限也判**合格**——与量测类算子「量不到判 NG」的方向正好相反。`inRange(NaN, ...)` 恒 false，所以要显式特判，注释里写明了别顺手统一。`areaSum` 与 `areaRatio` 在无斑时是 0 而不是 NaN（「缺陷面积为零」是有意义的读数）。
+  检查项从两条变四条，新的两条**追加在既有两条之后**、既有行的位置与名字一个不动——检查项的行数与顺序在配方之间要稳定，插在中间会让现场看板与外发报文的行错位。轮廓叠加色也跟着改成看四条（只看前两条的话，占比超限时轮廓还是绿的，与整体 NG 自相矛盾）。
+  闸门：全量 **496 passed / 0 failed**（14582 断言，本切片开工基线 493），零警告。**M6c P1 结项**（A-21 并入 + A-23）
+- **关联功能**: M6c 算法补齐三 / 算法线
+
+### 21:35 - M6c P1-①：斑点加「分段均值差」分割档（A-21 并入）
+- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/tests/TestBlob.cpp`, `docs/superpowers/specs/2026-09-13-quartz-m6c-defect-stain-compare-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 缺口存档 A-21 的污点检测**并进斑点**而不是另起节点（判断与理由见设计文档 §0）：斑点已有动态阈值与方差阈值两档局部方法，只缺分段均值差这一档。本次补上，`segMode` 从四档变五档。
+  **做法**：把 ROI 外接框切成 `blockRows × blockCols` 个格子，每格均值与**它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。两个选择写进了代码注释：① **与邻域比不与全体比**——线性渐变在格子尺度上局部对称、邻域中位数≈本格值，若与全体中位数比，一条 0→199 的斜坡两端会被整片报成缺陷，正好毁掉这一档存在的理由；② **取中位数不取均值**——一两个脏格子会把均值拉走。ROI 是圆或旋转矩形时外接框四角的格子与 ROI 无交集，记 NaN、既不参与判定也不当邻居，不补零不镜像（补出来的是假数据，会在 ROI 边缘造一圈假缺陷）。
+  **踩到并修正的三件事**：
+  ① **默认构造的 `HRegion` 不是合法空区域**，是未初始化句柄，后续 `connection` 拿到它当场抛异常。要 `GenEmptyRegion()`。
+  ② **`< varMin 就拒绝` 是死代码**。原本给格子数写了一条「至少 2×2 否则拒绝」的跨键校验并立了用例，用例红了才发现：`ParamSet::validate` 对越界值是**静默钳到边界**不是拒绝，`varMin=2` 已经保证了，那条判断永远进不去；JSON 路径也绕不过去（fromJson → fromSet → 同一句 validate）。删掉死代码，用例改成断言**真实行为**（blockRows=1 被钳成 2）。
+  ③ **规格里「缺陷彻底消失」说过头了**（已改，修订三）。写 maskSize 的判据、把数算出来才发现：掩码比缺陷小时，沿边宽约 `掩码/4` 的一圈仍会被检出，只有中心丢掉；「彻底消失」只在缺陷远大于掩码或对比度接近阈值时才成立。规格里的话要经得起照着做，绝对化的说法会让现场排查走偏。相应地把 `maskSize` 的提示改准，并补了一条判据：60×60 的缺陷，掩码 121 整块检出（面积 3600）、掩码 21 只剩一圈（面积不足一半），**但 count 仍是 1**。
+  用例三组新增、一组既有断言更新（`polarity` 的显示条件多了 `block`）。斑点用例 **4 passed / 0 failed（160 断言）**
+- **关联功能**: M6c 算法补齐三 / 算法线
 
 ### 21:30 - HC4-T2 HALCON 临时内存缓存策略，缺省切 idle（架构线）
 - **修改文件**: `src/02引擎/{HalconEngine.h,.cpp}`, `src/tests/{TestHalconMemCache.cpp,CMakeLists.txt}`, `docs/架构基线-HC4.md`
@@ -780,83 +896,6 @@
   **闸门**：零警告；全量 **494 passed / 0 failed**（14512 断言）；无头 `pass=20 result=ok`；两个引擎各一次 12 s 冒烟 0 条 [ERROR]。
 - **关联功能**: H1 渲染引擎 / 界面线
 
-### 23:55 - M6c 收口：四道闸门在干净 HEAD 上复跑 + README 与 HANDOFF 回填，切片结项
-- **修改文件**: `src/06检测工具/README.md`, `HANDOFF.md`, `DEVLOG.md`
-- **修改类型**: 修改
-- **修改内容**: **四道闸门全部在本工作树的干净 HEAD 上实跑**（工作树本身就是 HEAD 的干净检出，`git status` 为空——M6b 那次「验证了工作树不是 HEAD」的教训在这里天然被结构挡住）：`--clean-first` 全量清理重建 **0 warning / 0 error**；全量用例 **506 passed / 0 failed**（14924 断言，开工基线 493）；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `CloseMainWindow=True HasExited=True ExitCode=0`，日志 140 行、`[ERROR]` 0 条、`[WARN]` 0 条、26 个算子插件全部加载。`recipes/default.json` 与 `grid_demo.json` 一个字节未改。
-  **README 回填**（`src/06检测工具/README.md` 新增 M6c 章 + 算子表两行）。这一章的主线不是三个节点而是**一张表：三条判据来源**——轮廓缺陷靠**几何**（什么都不用教）、斑点 `block` 档靠**邻域**（调一个尺度）、差分比对靠**样本**（要示教）。往下走一格现场负担就重一格，能用上一格就别往下走。这张表同时解释了 A-21 为什么并进斑点而不是独立节点。其余按既有体例写清每个设计选择的理由与实测数，并把三项**明确没做**的东西连同理由一起列出（A-21 不另起节点 / DL 异常检测要先定 D6 / 轮廓缺陷只判最长那条轮廓）。
-  **HANDOFF 按线署名替换算法线那一节**，驱动与通讯线那一节原样保留（同一 worktree 五条会话并行，覆盖会毁掉别人的交接状态）。新节把「`origin/main` 因 `StationRunner.cpp:167` 编译不过、我的修复只在自己分支」「卡尺 `mode=pos` 带角度框读数反号需现场复核」「D5/D6 仍卡在用户决策」三条挂在最显眼的位置。
-  **M6c 切片结项**：分支 `worktree-m6c-defect-stain-compare` 上 8 个提交（`4725528` → 本次），**未合并回 main、未推送**，等用户放行
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 23:35 - M6c P4：浓淡加直方图与熵（A-24），四段开发全部走完
-- **修改文件**: `src/06检测工具/11浓淡检测/{GrayParams.h,GrayParams.cpp,GrayTool.cpp}`, `src/06检测工具/10斑点/BlobParams.cpp`, `src/tests/TestGray.cpp`
-- **修改类型**: 新增
-- **修改内容**: 缺口存档 A-24 的**算法侧**。`entropy_gray` 出熵（恒算，一个数），`gray_histo` 出 256 桶直方图（`outputHistogram` 开关控制，**缺省关**）。开关的理由与卡尺的「输出幅值曲线」逐字相同：逐帧 256 个数，产线跑起来没人看，开着只是白占结果表与显示包的带宽；调参时打开。
-  **直方图出绝对值不出相对值**（`gray_histo` 返回值是绝对、出参才是相对）：像素个数能直接和面积、和 `areaMin` 这类参数对上号；界面要画归一化的除一下即可，反过来就除不回去。
-  **熵与直方图不产生任何检查项**，检查项仍是 1 条。「熵大于多少算不均匀」没有跨产品的普适口径，硬塞进判定只会让现场对着一个说不清的数字调；真要判均匀性，已有的标准差/极差有明确量纲。各向异性（`entropy_gray` 的第二个出参）同理不出。
-  两者都纳入**在场性**预写：出图时熵是 NaN、直方图是空表，绝不留上一帧的读数。
-  用例用**二值合成图**判，不给浮点容差留余地：ROI 100×100 = 10000 px 里放 50×50 = 2500 px 的亮方，直方图必须只有两个非零桶且桶高精确是 7500 与 2500，熵必须是 `−0.75·log₂0.75 − 0.25·log₂0.25 = 0.8113`。
-  **RED 阶段的一条印证**：`outputHistogram` 还不是合法键时 `applyParams` 并**不失败**——`ParamSet::validate` 对未知键是忽略，对越界是钳位，两种情况都不拒绝。红灯是靠「先 REQUIRE 长度再取下标」报出来的；若按 CHECK 写，空表下标就是 Debug 版 Qt 的模态断言框，进程静默挂死。
-  用例 16 断言。闸门：全量 **506 passed / 0 failed**（14924 断言），零警告。**M6c 四段开发全部走完**，剩收口
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 23:05 - M6c P3：差分比对节点 VariationCompare（模型/训练态 + 资产/文件夹训练 + 对位），P3 结项
-- **修改文件**: `src/06检测工具/29差分比对/{VariationCompareParams.h,.cpp,VariationCompareTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestVariationCompare.cpp`（新增）, `src/tests/CMakeLists.txt`
-- **修改类型**: 新增
-- **修改内容**: 缺口存档 A-22。`create → train×N → prepare → compare` 的方差模型。三档判据来源里最强的一档：轮廓缺陷靠几何（什么都不用教）、斑点的局部对比度档靠邻域（调一个尺度）、本节点靠**样本**（要示教）。
-  **全部模型操作都在 `run()` 里**，`applyParams` 只记下「有人点了按钮」。理由：逐帧累加**必须**在 run() 里（要当前帧），把其余三个请求也放进去就只有一个状态迁移点、一条线程，状态机才说得清。代价是文件夹训练也要跑一次流程——设置窗口的「运行到此」正是为此存在。训练态**不落盘**（半套训练态落盘比丢掉更危险）。
-  **两条「宁可报错不要装作能算」**（口径沿用像素转物理）：没训练过 → `ConfigError`；图幅与模型不符 → `ConfigError`，**不做自动缩放**（缩放后的结果量纲对、数值全错）。
-  **资产**与形状匹配同一套：`modelFile` 经 `resolveRecipePath` 去扩展名得基名，写 `<stem>.vam` + `<stem>.model.json`，先写 `.tmp` 再整体改名提交；按基名互斥（不是全局一把锁）。装载时若 `alignByBase` 与落盘时不一致**直接拒绝**——训练与比对必须在同一坐标系，不一致的表现是「零件到处都不一样」，现场根本想不到是这个开关。
-  **文件夹训练先清空累加态**：不允许两种来源混进同一个模型。用例专门照它——先累加 2 帧再点文件夹训练，`trainCount` 必须是文件夹里的 5 而不是 7。
-  **写对位用例时想到的一层**：摆正**必然**在图边空出一条带（原来没有像素的地方），`affine_trans_image` 填 0 而模型那里是正常背景——不处理的话每帧沿图边报一圈假差异，且**来料偏得越多带越宽**，现场只会看到「一动就满屏 NG」。做法是把原图矩形过同一个矩阵得到**有效区**，与图幅求交后 `reduce_domain`。加了这一层，接基准那一次的差异总面积是 0（不接基准是 2000 以上）。
-  **用例里钉住的一条既有行为**：**第一次 `applyParams` 不算一次点击**（与形状匹配同一套）——装载配方时 `trainRequest` 可能已经是 5，那不该在开机时触发训练。用例 ② 最初漏了这次初始化调用，`trainCount` 少 1 才发现。
-  用例五组 166 断言。闸门：全量 **505 passed / 0 failed**（14903 断言），零警告。**M6c P3 结项**
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 22:35 - M6c P2-②：轮廓缺陷加椭圆模式，P2 结项
-- **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.cpp,ContourDefectTool.cpp}`, `src/tests/TestContourDefect.cpp`
-- **修改类型**: 新增
-- **修改内容**: 椭圆**没有闭式最近点**（点到椭圆要解四次方程），所以走另一条路：`gen_ellipse_contour_xld` 按 1.0 px 分辨率生成理想轮廓，再用 `distance_pc` 批量求距离。采样误差有界——分辨率 `dRes` 时相邻两点的弦高误差约 `dRes²/(8·R_min)`，取 1.0、R_min=80 时是 0.0016 px，远小于判据量级。
-  **`distance_pc` 给的是无符号距离**，符号靠椭圆的归一化式 `(u/r1)²+(v/r2)²` 另判（>1 在外为正 = 毛刺，<1 在内为负 = 缺口）。这一步写反时**绝对值仍然是对的**，只判深度的用例照不出来，所以用例里专门立了一条「内凹必须进 maxInward 而不是 maxOutward」。
-  **HALCON 偏差两条**：① `fit_ellipse_contour_xld` 比圆**多一个 `VossTabSize` 入参**（Voss 查表法表长，官方例程用 200），实施计划里的片段漏了它，写之前核对头文件才发现。② 稳健算法名三种形状各不相同（线 `tukey`、圆 `atukey`、椭圆 `ftukey`），而 `geotukey` / `geometric` 两个名字**圆与椭圆共用**——枚举合表里它们各只列一次，跨键校验按形状各自的白名单判。
-  用例四组 82 断言。闸门：全量 **500 passed / 0 failed**（14700 断言），零警告。**M6c P2 结项**（A-17 线/圆/椭圆三档齐）
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 22:10 - M6c P2-①：轮廓缺陷节点 ContourDefect（直线 + 圆）
-- **修改文件**: `src/06检测工具/27轮廓缺陷/{ContourDefectParams.h,.cpp,ContourDefectTool.h,.cpp,Plugin.cpp,CMakeLists.txt}`（新增）, `src/06检测工具/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/tests/TestContourDefect.cpp`（新增）, `src/tests/CMakeLists.txt`
-- **修改类型**: 新增
-- **修改内容**: 缺口存档 A-17。`edges_sub_pix` 提亚像素轮廓 → 稳健拟合理想几何 → 逐点算**有符号**残差 → 把连续超差的点并成缺陷段。与拟合直线/找圆的分工：那边给拟合参数与**聚合**残差（M6b 的直线度/圆度），这边给「哪儿缺了一块、缺多深」。
-  **三处关键决定**：① **拟合必须稳健**——普通最小二乘会被大缺口整体拽偏，缺口把自己藏掉一半，且缺口越大藏得越多。用例里立了对照：同一个 6 px 的缺口（占边长 2/5），tukey 量到 6.0、regression 明显低报。② **残差带符号**，毛刺与缺口分开判（公差往往不同）。③ **连续超差点并成段**，一个 40 px 宽的缺口是一个缺陷不是四十个。
-  **计划里没想到、实现时补上的一处**：直线的拟合方向由 HALCON 的轮廓遍历顺序决定，换个提边参数就可能左右颠倒——而残差符号完全由方向决定，颠倒一次「毛刺」与「缺口」就整体互换。改为拿 **ROI 长轴方向**给拟合线定向：符号只取决于用户怎么摆 ROI，转 180° 就能翻过来，可解释也可控制。圆没有这个问题（离圆心更远为正）。
-  **踩到的两件事**：
-  ① **`fit_line_contour_xld` 的 `Dist` 不是残差**，是直线的 Hesse 法式里「到原点的距离」。照名字当残差用，一条行 199.5 的水平边会报出 `fitResidual = 199.5`。改为自己按均方根算，与圆那支同口径。
-  ② **又写了一条不可达的单键校验**（容差 > 0）。`ParamSpec` 的 `varMin=0.01` 已由 `validate` 保证，而 `validate` 对越界是**静默钳位**不是拒绝。这是本切片第二次犯（第一次是斑点的格子数），已把这条规律写进本机 memory：`fromSet` 里只写**跨键**约束，单键范围交给 `varMin`/`varMax`，想说清后果就写进 `strTip`。
-  用例三组 71 断言。闸门：全量 **499 passed / 0 failed**（14689 断言），零警告
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 21:50 - M6c P1-②：斑点加面积占比与最大斑面积判定（A-23），P1 结项
-- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/tests/TestBlob.cpp`
-- **修改类型**: 新增
-- **修改内容**: 两条新判定各管一件事。
-  **面积占比** `areaRatio` = 斑点总面积 ÷ **ROI 区域的真实面积**（用 `area_center` 现算，不是参数里的标称尺寸——ROI 被基准缩放过、或被图幅裁掉一角时标称值是错的，占比会算大）。它是「有无判定」最直接的形态：占比低于下限即「没装上」。
-  **最大斑面积上限** `areaMaxLimit`，与「筛选」组里的 `areaMax` **不是一回事**：那个筛掉不要的斑（进不了统计），这个判「有没有哪一个特别大」。用例里立了一条证明它不是总面积的马甲——一块 1600 与四块各 400，总面积与占比完全相同（1600 / 0.16），只有最大斑面积分得开（1600 vs 400），同一条「上限 1000」在前者判 NG、后者判 OK。
-  **NaN 语义特判**：`areaMax` 在一个斑都没有时是 NaN，含义是「没有缺陷」而不是「量不出来」，挂了上限也判**合格**——与量测类算子「量不到判 NG」的方向正好相反。`inRange(NaN, ...)` 恒 false，所以要显式特判，注释里写明了别顺手统一。`areaSum` 与 `areaRatio` 在无斑时是 0 而不是 NaN（「缺陷面积为零」是有意义的读数）。
-  检查项从两条变四条，新的两条**追加在既有两条之后**、既有行的位置与名字一个不动——检查项的行数与顺序在配方之间要稳定，插在中间会让现场看板与外发报文的行错位。轮廓叠加色也跟着改成看四条（只看前两条的话，占比超限时轮廓还是绿的，与整体 NG 自相矛盾）。
-  闸门：全量 **496 passed / 0 failed**（14582 断言，本切片开工基线 493），零警告。**M6c P1 结项**（A-21 并入 + A-23）
-- **关联功能**: M6c 算法补齐三 / 算法线
-
-### 21:35 - M6c P1-①：斑点加「分段均值差」分割档（A-21 并入）
-- **修改文件**: `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`, `src/tests/TestBlob.cpp`, `docs/superpowers/specs/2026-09-13-quartz-m6c-defect-stain-compare-design.md`
-- **修改类型**: 新增/修改
-- **修改内容**: 缺口存档 A-21 的污点检测**并进斑点**而不是另起节点（判断与理由见设计文档 §0）：斑点已有动态阈值与方差阈值两档局部方法，只缺分段均值差这一档。本次补上，`segMode` 从四档变五档。
-  **做法**：把 ROI 外接框切成 `blockRows × blockCols` 个格子，每格均值与**它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。两个选择写进了代码注释：① **与邻域比不与全体比**——线性渐变在格子尺度上局部对称、邻域中位数≈本格值，若与全体中位数比，一条 0→199 的斜坡两端会被整片报成缺陷，正好毁掉这一档存在的理由；② **取中位数不取均值**——一两个脏格子会把均值拉走。ROI 是圆或旋转矩形时外接框四角的格子与 ROI 无交集，记 NaN、既不参与判定也不当邻居，不补零不镜像（补出来的是假数据，会在 ROI 边缘造一圈假缺陷）。
-  **踩到并修正的三件事**：
-  ① **默认构造的 `HRegion` 不是合法空区域**，是未初始化句柄，后续 `connection` 拿到它当场抛异常。要 `GenEmptyRegion()`。
-  ② **`< varMin 就拒绝` 是死代码**。原本给格子数写了一条「至少 2×2 否则拒绝」的跨键校验并立了用例，用例红了才发现：`ParamSet::validate` 对越界值是**静默钳到边界**不是拒绝，`varMin=2` 已经保证了，那条判断永远进不去；JSON 路径也绕不过去（fromJson → fromSet → 同一句 validate）。删掉死代码，用例改成断言**真实行为**（blockRows=1 被钳成 2）。
-  ③ **规格里「缺陷彻底消失」说过头了**（已改，修订三）。写 maskSize 的判据、把数算出来才发现：掩码比缺陷小时，沿边宽约 `掩码/4` 的一圈仍会被检出，只有中心丢掉；「彻底消失」只在缺陷远大于掩码或对比度接近阈值时才成立。规格里的话要经得起照着做，绝对化的说法会让现场排查走偏。相应地把 `maskSize` 的提示改准，并补了一条判据：60×60 的缺陷，掩码 121 整块检出（面积 3600）、掩码 21 只剩一圈（面积不足一半），**但 count 仍是 1**。
-  用例三组新增、一组既有断言更新（`polarity` 的显示条件多了 `block`）。斑点用例 **4 passed / 0 failed（160 断言）**
-- **关联功能**: M6c 算法补齐三 / 算法线
 ### 19:52 - M5-T2 Q1 标定质量评估 + 修好提交版 main 的三处编译损坏
 - **修改文件**: `src/01视觉内核/{CalibQuality.h,.cpp（新增）,CalibSolver.h,.cpp,CMakeLists.txt}`, `src/tests/{TestCalibQuality.cpp（新增）,CMakeLists.txt}`, `docs/superpowers/specs/2026-09-13-quartz-m5-t2-calib-quality-design.md`（新增）；另修 `src/tests/CMakeLists.txt`、`src/01视觉内核/StationRunner.cpp`、`src/09界面/主题/ToolCatalog.cpp` 三处**非本线引入**的损坏
 - **修改类型**: 新增/修复
@@ -2887,4 +2926,3 @@
 - **修改类型**: 新增
 - **修改内容**: 建立编号中文目录树（00工程底座 到 10应用 加 tests）；落盘架构设计全文：按博主「先瞳编码」三阶段分层，HALCON 为核、OpenCV 辅助，内核 DAG，工位工具链列表加属性表，主从架构，容错三层，交付切片 S0 到 S7，四处留给用户的决策；每个源码目录写明放什么文件。**仓库尚无任何代码，未 git init。**
 - **关联功能**: 项目立项（决策 D1 到 D8 见设计文档 §1.3）
-

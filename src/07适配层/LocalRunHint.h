@@ -26,9 +26,8 @@ bool isNodeAbnormal(const vision::NodeBrief& brief);
 // 同一句话在两条路径上都能用，且「原因」全程只有一个出处，不会哪天分叉成两个说法
 QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes);
 // 20260909 ZJH 提示区那句话。strLocalNode 空 = 整条试跑（才写 OK/NG），非空 = 「运行到此」（只报事实）；
-// bOfferUnfreeze 决定要不要带上「点「冻结」取消可回到实时」那半句（冻结键被禁用、或宿主根本没有实时画面
-// 可回——节点设置窗口就是这种——时传假）
+// 20260916 ZJH 「冻结」按钮已删：原来的 bOfferUnfreeze 参数与「点「冻结」取消可回到实时」尾句一并去掉
 QString localRunHint(const LocalRunResult& result, const QString& strLocalNode,
-                     const QVector<vision::NodeBrief>& vecNodes, bool bOfferUnfreeze);
+                     const QVector<vision::NodeBrief>& vecNodes);   // 20260916 ZJH 冻结键已删，尾句与 bOfferUnfreeze 一并去掉
 
 }

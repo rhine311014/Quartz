@@ -298,7 +298,6 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pPreview, &PreviewStrip::roiCancel, this, [this] { m_pPreview->view()->endRoiEdit(false); });
     // 20260909 ZJH 冻结键：本窗口没有"实时画面"可回（底图永远是静态工作图），所以这里不像编辑器那样还要处理
     // 「解冻 = 退出本地结果态」，只把动作转给控制器——图上编辑期解冻要被弹回去，那道兜底在它里面
-    connect(m_pPreview, &PreviewStrip::freezeToggled, m_pSetup, &NodeSetupController::onFreezeToggled);
     connect(m_pPreview->view(), &HalconView::roiEdited,        m_pSetup, &NodeSetupController::onRoiEdited);
     connect(m_pPreview->view(), &HalconView::roiEditCancelled, m_pSetup, &NodeSetupController::onRoiEditCancelled);
     connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
@@ -504,8 +503,16 @@ void NodeSetupWindow::onPropButton(const QString& strKey) {
                 if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
             }
         }
-        const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
-                                                             QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+        // 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源下这里原来也弹选文件框，用户只能选到目录里的一张图。按 source 分：
+        // 文件夹来源弹选目录框（参数提示早就这么写了，只是没做）；单张图片照旧选文件
+        bool bFolder = false;
+        if (const vision::StationDef* pSt = m_solution.station(m_strStation)) {
+            if (const vision::FlowNode* pNd = pSt->flow.node(m_strNode)) bFolder = (pNd->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
+        }
+        const QString strFile = bFolder
+            ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择图片文件夹"), strStart)
+            : QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
+                                           QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
         if (strFile.isEmpty()) return;   // 用户取消：什么都不改
         QString strPickErr;
         QStringList lstFixes;
@@ -795,8 +802,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
-    // bOfferUnfreeze 传假：本窗口没有实时画面可回，"点冻结取消可回到实时"在这里是句错话
-    QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes, false);
+    QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes);
     if (bViewLocked) strHint += QStringLiteral("（编辑期画面不刷新）");
     hint(strHint, false);
 }

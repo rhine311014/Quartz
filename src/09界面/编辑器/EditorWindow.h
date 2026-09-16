@@ -103,8 +103,6 @@ private slots:
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
     // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的
-    // onFreezeToggled 随控制器一起移出——编辑器不再有任何图上编辑会话，也就没有"解冻要被弹回去"这回事
-    void onFreezeToggled(bool bFrozen);                 // 预览条冻结键
     void onPropButton(const QString& strKey);           // 属性面板 Button 参数：pickImage 就地处理，其余四个转交设置窗口
 
     // 20260909 ZJH U1-d Task 3：本地执行两条入口与一个回收点
@@ -158,7 +156,6 @@ private:
     // findChild 从 Task 4 控件内部摸出来的子部件指针（ROI 编辑期要禁「换工位」「换帧」两个入口），已整体
     // 删除——EditorToolBar::setStationEnabled / PreviewStrip::setFreezeEnabled / EditorToolBar::setCurrentStation
     // 三个正式接口落地后不再需要绕过公开接口。两条纯信号槽的兜底保留（onStationChanged 顶部的 roiEditing
-    // 拒绝、onFreezeToggled 里的解冻回弹）：它们挡的是"别的代码路径改动选中/冻结态"，与 findChild 无关
 
     QString m_strStation;       // 当前正在编辑的工位；空串 = 还没载入过任何工位（构造函数刚起步的那一瞬）
     QString m_strPreviewNode;   // 预览条只叠加这个节点的图元；空串 = 全部节点

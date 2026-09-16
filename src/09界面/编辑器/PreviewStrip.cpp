@@ -44,17 +44,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnCancel, &QPushButton::clicked, this, &PreviewStrip::roiCancel);
     pTopLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
 
-    m_pBtnFreeze = new QPushButton(QStringLiteral("冻结"), this);
-    m_pBtnFreeze->setCheckable(true);
-    connect(m_pBtnFreeze, &QPushButton::toggled, this, [this](bool bChecked) {
-        // 20260907 ZJH 本类直接拥有这个 HalconView（view() 返回的就是它），不像 TopBar 那样必须经外部窗口
-        // 转一圈才能拿到视图指针——按钮点下去立刻对自己的 view 生效，不依赖 EditorWindow 有没有连
-        // freezeToggled，避免出现"勾选框打上了、画面却没冻住"的死控件；freezeToggled 仍然照发，供外部需要
-        // 感知这一动作时使用（比如以后要在提示区补一句"已冻结"）
-        m_pView->setFrozen(bChecked);
-        emit freezeToggled(bChecked);
-    });
-    pTopLayout->addWidget(m_pBtnFreeze, 0, Qt::AlignVCenter);
+    // 20260916 ZJH 「冻结」按钮已删（用户指令）：预览条不再提供手动冻结；ROI 编辑期的自动冻结与本地试跑结果态走 setFrozen
 
     pLayout->addLayout(pTopLayout);
 
@@ -150,21 +140,11 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
 }
 
 void PreviewStrip::setFrozen(bool bFrozen) {
-    m_pView->setFrozen(bFrozen);
-    // 20260907 ZJH 窗口驱动按钮：QSignalBlocker 挡住 setChecked 触发的 toggled(bool)，不经用户点击就不重复
-    // 转发 freezeToggled——这条调用链是"外部已经决定冻结态，只是把按钮外观掰回去"，同 TopBar::setFrozen 的既有理由
-    const QSignalBlocker blocker(m_pBtnFreeze);
-    m_pBtnFreeze->setChecked(bFrozen);
+    m_pView->setFrozen(bFrozen);   // 20260916 ZJH 按钮已删，只剩视图这一份冻结态
 }
 
 bool PreviewStrip::frozen() const {
     return m_pView->frozen();
-}
-
-void PreviewStrip::setFreezeEnabled(bool bEnabled) {
-    // 20260907 ZJH 只改可用性，不动勾选态：禁用期间按钮该显示成什么样（按下 / 弹起）由当前冻结态决定，
-    // 与"能不能点"是两件事。ROI 编辑期恰恰是"画面已冻住且不许再动"，两者必须同时成立
-    m_pBtnFreeze->setEnabled(bEnabled);
 }
 
 void PreviewStrip::refreshTitle() {

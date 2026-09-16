@@ -6,6 +6,10 @@
 #include "ToolRegistry.h"
 #include "ResultTable.h"
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QJsonObject>
 #include <HalconCpp.h>
 using namespace quartz::vision;
@@ -257,10 +261,10 @@ TEST_CASE("图像源 A1: 来源类型切换让缓存失效（文件↔文件夹�
     // 只翻来源下拉框，路径一个字不动：修复前这一句就是除零、进程当场消失
     ps.set(QStringLiteral("source"), QStringLiteral("folder"));
     REQUIRE(pTool->applyParams(ps, &strErr));
-    // 路径指的是一个文件而不是目录，所以文件夹扫描扫不到图 —— 正确行为是 Failed + 说人话的原因，不是崩溃
-    CHECK(pTool->run(ctx) == ToolStatus::Failed);
-    CHECK_FALSE(ctx.strError.isEmpty());
-    CHECK_FALSE(table.scalar("图像源.ok")[0].toBool());
+    // 路径指的是一个文件而不是目录：修复前是 Failed（扫不到图）；20260916 起文件路径按它所在目录算（用户用「浏览…」
+    // 选到目录里的一张图是最常见的填法），于是这一步就能出该目录的第一张——关键仍是不崩、缓存真的重扫了
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+    CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_01")));
     // 再把路径改成真目录：缓存该在这一步重扫，第一张必须是 01
     ps.set(QStringLiteral("imageFile"), strDir);
     REQUIRE(pTool->applyParams(ps, &strErr));
@@ -297,4 +301,56 @@ TEST_CASE("图像源 A1: 来源类型切换让缓存失效（文件↔文件夹�
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
     // 重扫后从头出：又是第 1 张
     CHECK(table.scalar("图像源.sourceFile")[0].toString().contains(QStringLiteral("brake_disk_bike_01")));
+}
+
+// 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源指到「C:/Users/.../红外同轴光 AA区(1)(1)/21」报错、且只出一张不循环。
+// 复现出来的根因有两条：① 「浏览…」在文件夹来源下弹的仍是**选文件**框，用户只能选到目录里的一张图，imageFile 于是是文件
+// 路径，文件夹分支拿文件路径当目录扫、扫不到图就报「文件夹没有图片」；② 扩展名过滤区分大小写，相机软件存的 .BMP 一张都不算。
+// 本用例钉住：路径给的是目录里的某个文件也认（取它所在目录）、大写扩展名也扫、带空格/括号/中文的目录照常、逐张前进并循环、
+// 目录不存在报「文件夹不存在」
+TEST_CASE("图像源 09-16: 文件夹来源给文件路径也认、大写扩展名也扫、空格括号中文目录照常、不存在报文件夹不存在") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDir = QDir(tmp.path()).filePath(QStringLiteral("红外同轴光 AA区(1)(1)/21"));
+    REQUIRE(QDir().mkpath(strDir));
+    const QString strSrc = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png"));
+    REQUIRE(QFile::exists(strSrc));
+    // 20260916 ZJH 真写成 BMP：HALCON 按扩展名选解码器，把 png 改名成 .BMP 会报「File is no BMP-File」（第一版用例就这么栽的）
+    const QImage imgSrc(strSrc);
+    REQUIRE_FALSE(imgSrc.isNull());
+    REQUIRE(imgSrc.save(QDir(strDir).filePath(QStringLiteral("W62_CH4_01.BMP"))));   // 大写扩展名
+    REQUIRE(imgSrc.save(QDir(strDir).filePath(QStringLiteral("W62_CH4_02.png"))));
+
+    ParamSet ps;
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    ps.set(QStringLiteral("imageFile"), QDir(strDir).filePath(QStringLiteral("W62_CH4_01.BMP")));   // 用户用「浏览…」选到的是一张图
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    auto pFrame = std::make_shared<Frame>();
+    pFrame->hoImage.GenImageConst("byte", 64, 48);
+    ResultTable table;
+    RunContext rc; rc.frame = pFrame; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "图像源";
+
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+    CHECK(table.scalar("图像源.sourceFile")[0].toString() == QStringLiteral("W62_CH4_01.BMP"));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString() == QStringLiteral("W62_CH4_02.png"));
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.scalar("图像源.sourceFile")[0].toString() == QStringLiteral("W62_CH4_01.BMP"));   // 两张放完循环
+
+    // 直接给目录路径（带尾部斜杠也行）
+    ps.set(QStringLiteral("imageFile"), strDir + QStringLiteral("/"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());
+    CHECK(table.scalar("图像源.sourceFile")[0].toString() == QStringLiteral("W62_CH4_01.BMP"));
+
+    // 目录不存在：报文点名「文件夹不存在」
+    ps.set(QStringLiteral("imageFile"), QDir(tmp.path()).filePath(QStringLiteral("没有这个目录")));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(ctx) == ToolStatus::Failed);
+    CHECK(ctx.strError.contains(QStringLiteral("文件夹不存在")));
 }

@@ -279,7 +279,6 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     //   ② HalconView::roiEdited / roiEditCancelled → 控制器两个槽——编辑器不再发起 ROI 编辑，这两条永不触发；
     //   ③ 区域编辑条六个动作按钮 → 控制器六个槽——区域条在编辑器里保持隐藏，同样永不触发。
     // 三组的落点全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接
-    connect(m_pPreview, &PreviewStrip::freezeToggled, this, &EditorWindow::onFreezeToggled);
 
     // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
     // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
@@ -818,7 +817,7 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     // 第一步 `HalconView::setNodeFilter` 末尾是**无条件 redraw()**，不看冻结标志，会把挂着 drawing object 的
     // 窗口整个重画一遍，手柄被涂掉。这与 onFlushed 里那条既有的 `if (!roiEditing) showRecord` 是同一个坑，
     // 只是本地试跑这条路径当初漏了闸——而且比 onFlushed 更凶：那边只是"每 100 ms 涂一次白"，这边直接换底图。
-    // 判据用与 onFreezeToggled 完全相同的条件，"什么情况下画面不该被动"全项目只有这一种说法。
+    // "什么情况下画面不该被动"全项目只有这一种说法（roiEditing）。
     // 20260909 ZJH U1-d Task 6：编辑器不再进入图上会话，条件从「roiEditing || 控制器会话」收成 roiEditing 一条；
     // 变量与下面那句"编辑期预览不刷新"的提示原样保留——它们挡的是本窗口这个视图自己的编辑态，仍是有效兜底
     const bool bPreviewLocked = m_pPreview->view()->roiEditing();
@@ -836,11 +835,11 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条
     // 编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）"。那三条编辑路径
     // 随控制器一起搬去设置窗口了，本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
-    // ① 用户按冻结键取消（onFreezeToggled(false)）；② 换工位（loadStation）。bPreviewLocked 为真（本窗口的
+    // ① 换工位（loadStation）；② 「应用到运行」/ 重建。20260916 冻结键已删，原来的"按冻结键取消"出口不再有。bPreviewLocked 为真（本窗口的
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
-    QString strHint = localRunHint(result, m_strLocalNode, vecNodes, !bPreviewLocked);
+    QString strHint = localRunHint(result, m_strLocalNode, vecNodes);   // 20260916 ZJH 冻结键已删，提示不再教人"点冻结取消"
     // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =
     // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
     if (bPreviewLocked) strHint += QStringLiteral("（编辑期预览不刷新，画布已上色）");
@@ -862,33 +861,8 @@ void EditorWindow::onSaveClicked() {
     QZ_LOGI("EditorWindow", QStringLiteral("已保存方案到 %1").arg(strSavePath));
 }
 
-// ============================================================================
-// 预览条冻结键（本地结果态 ⇄ 实时）。
-// 20260909 ZJH U1-d Task 6：本节原有的另外两个函数整体删除——
-//   ① lockEditorUiForSetup(bool)：图上编辑期锁画布选中 / 禁工位下拉 / 把预览拉高，经控制器的 LockUiFn 成对
-//      调用。编辑器不再发起图上编辑，这三件事没有触发点了；用它的 m_lstMidSizesBeforeRoi 一并删除。
-//   ② onSetupSessionStateChanged(bool)：控制器收尾时"本地结果态该不该跟着退出"那句判断。控制器已不归本窗口
-//      持有，sessionStateChanged 不再连到这里。**注意这不是把 I3 的修复删掉**：I3 修的是"经 setFrozen(false)
-//      解冻收不到 freezeToggled、m_bLocalResult 永远留真"这条路径，而那条路径本身就是图上编辑收尾特有的
-//      （unfreezeAfterRoi）。编辑器这一侧现在只剩用户手按冻结键这一条解冻路径，它走的是下面这个槽
-// ============================================================================
-
-void EditorWindow::onFreezeToggled(bool bFrozen) {
-    // 20260909 ZJH U1-d Task 3：本地结果态下，冻结键的语义就是「看本地结果 ⇄ 回实时」——用户按下取消（解冻）
-    // 就是在说"别看那次试跑了，我要看产线现在跑成什么样"。
-    // clearBriefs 是必须的：清掉 m_bLocalResult 只是让 onFlushed 重新放行，而下一条实时记录到达之前画布上
-    // 还挂着本地那次的配色，中间这段空窗期它会冒充实时结论——软触发工位可能好几分钟都不来下一条
-    // 20260909 ZJH U1-d Task 6：判据由三条件（Task 4 合成的 roiEditing || sessionActive）收成 roiEditing 一条，
-    // 与本文件另外两处（retryRebuild / applyTopology / onLocalRunFinished）保持同一种说法：编辑器不再有图上
-    // 会话，"什么情况下画面不该被动"在本窗口里只剩"这个视图自己正在 ROI 编辑"这一种（保留作兜底）
-    if (!bFrozen && m_bLocalResult && !m_pPreview->view()->roiEditing()) {
-        leaveLocalResult();   // 20260909 ZJH 修复轮 1（I3）：清标志 + clearBriefs + ++Epoch 三件事收在一处
-        m_pToolBar->setHint(QStringLiteral("已回到实时画面，等下一条记录上色"), false);
-    }
-    // 20260909 ZJH U1-d Task 6：Task 4 在这里转调 m_pSetup->onFreezeToggled(bFrozen)（图上编辑期"解冻就把画面
-    // 重新冻上"的兜底）。控制器随宿主搬去设置窗口，那道兜底在**那边**的 freezeToggled 上照常生效；编辑器
-    // 这一侧没有会话要保护，转调删除
-}
+// 20260916 ZJH 「冻结」按钮及 onFreezeToggled 已删（用户指令）。本地结果态现在只剩两个出口：换工位（loadStation）
+// 与「应用到运行」/ 重建（bWasLocal 那两处）；再点一次「试跑一帧」/「运行到此」会用新结果覆盖旧结果
 
 // ============================================================================
 // 属性面板 Button 参数的分发（原「训练链」一节；简报 Step 5，源头是旧 MainWindow::onDrawerButton）。
@@ -932,8 +906,16 @@ void EditorWindow::onPropButton(const QString& strKey) {
                 if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
             }
         }
-        const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
-                                                             QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+        // 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源下这里原来也弹选文件框，用户只能选到目录里的一张图。按 source 分：
+        // 文件夹来源弹选目录框（参数提示早就这么写了，只是没做）；单张图片照旧选文件
+        bool bFolder = false;
+        if (const vision::StationDef* pSt = m_solution.station(strStation)) {
+            if (const vision::FlowNode* pNd = pSt->flow.node(strNode)) bFolder = (pNd->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
+        }
+        const QString strFile = bFolder
+            ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择图片文件夹"), strStart)
+            : QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
+                                           QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
         if (strFile.isEmpty()) return;   // 用户取消：什么都不改
         QString strPickErr;
         QStringList lstFixes;

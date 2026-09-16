@@ -49,9 +49,7 @@ LocalRunResult result(qint64 nTotalUs, bool bDisplayOk) {
 
 }   // namespace
 
-TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异常节点只列第一个、bOfferUnfreeze 决定尾句") {
-    // 20260909 ZJH 「点「冻结」取消可回到实时」那半句：两种措辞共用，单独拎出来免得每条断言里抄一遍
-    const QString strTail = QStringLiteral("；点「冻结」取消可回到实时");
+TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异常节点只列第一个、冻结尾句已随按钮删除") {
 
     SUBCASE("isNodeAbnormal：status 非 Ok，或 status Ok 但自判 NG，都算异常") {
         // 判据必须与 NodeItem::setBrief 的配色逐条对齐——提示区的「M 个节点异常」要和画布上「M 张卡片不绿」同数
@@ -68,7 +66,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("判定"), abi::ToolStatus::Ok, true),
         };
         const LocalRunResult res = result(10500, true);   // 10500 us → 「10.5 ms」
-        CHECK(localRunHint(res, QString(), vecNodes, false)
+        CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：OK，3 个节点，10.5 ms"));
     }
 
@@ -80,7 +78,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         };
         const LocalRunResult res = result(8000, false);   // pDisplay->bOk 为假 = 工位判定口径不合格
         // 算子没留错误文本且 status 为 Ok → 退回「判定不通过」这句人话（不是英文状态名 "Ok"）
-        CHECK(localRunHint(res, QString(), vecNodes, false)
+        CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：NG，3 个节点，8.0 ms（找圆：判定不通过）"));
     }
 
@@ -90,7 +88,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false, QStringLiteral("未训练：请填 refImage")),
         };
         const LocalRunResult res = result(1234, false);
-        CHECK(localRunHint(res, QString(), vecNodes, false)
+        CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：NG，2 个节点，1.2 ms（形状匹配：未训练：请填 refImage）"));
     }
 
@@ -99,7 +97,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, false),
         };
         const LocalRunResult res = result(500, false);
-        CHECK(localRunHint(res, QString(), vecNodes, false)
+        CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：NG，1 个节点，0.5 ms（卡尺：Failed）"));
     }
 
@@ -112,7 +110,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("形状匹配"), abi::ToolStatus::Ok, true),
         };
         const LocalRunResult res = result(3300, true);
-        const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes, false);
+        const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes);
         CHECK(strHint == QStringLiteral("已跑到「形状匹配」：2 个节点，全部正常，3.3 ms"));
         CHECK_FALSE(strHint.contains(QStringLiteral("OK")));   // 不许出现工位判定口径的字样
         CHECK_FALSE(strHint.contains(QStringLiteral("NG")));
@@ -124,7 +122,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("形状匹配"), abi::ToolStatus::ConfigError, false, QStringLiteral("模型未训练")),
         };
         const LocalRunResult res = result(2000, false);
-        const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes, false);
+        const QString strHint = localRunHint(res, QStringLiteral("形状匹配"), vecNodes);
         CHECK(strHint == QStringLiteral("已跑到「形状匹配」：2 个节点，有 1 个节点异常，2.0 ms（形状匹配：模型未训练）"));
         CHECK_FALSE(strHint.contains(QStringLiteral("NG")));   // 截断路径连 NG 也不写，只报事实
     }
@@ -138,12 +136,12 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
             brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, false, QStringLiteral("第三条原因")),
         };
         const LocalRunResult res = result(9000, false);
-        const QString strHint = localRunHint(res, QString(), vecNodes, false);
+        const QString strHint = localRunHint(res, QString(), vecNodes);
         CHECK(strHint == QStringLiteral("试跑完成：NG，4 个节点，9.0 ms（形状匹配：第一条原因）"));
         CHECK_FALSE(strHint.contains(QStringLiteral("第二条原因")));
         CHECK_FALSE(strHint.contains(QStringLiteral("第三条原因")));
         // 计数仍是全部异常节点数（提示区的 M 要等于画布上不绿的卡片数），只是名字只列一个
-        CHECK(localRunHint(res, QStringLiteral("卡尺"), vecNodes, false)
+        CHECK(localRunHint(res, QStringLiteral("卡尺"), vecNodes)
               == QStringLiteral("已跑到「卡尺」：4 个节点，有 3 个节点异常，9.0 ms（形状匹配：第一条原因）"));
     }
 
@@ -153,7 +151,7 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         };
         const LocalRunResult res = result(1000, true);
         CHECK(firstAbnormalText(vecNodes).isEmpty());
-        CHECK(localRunHint(res, QString(), vecNodes, false) == QStringLiteral("试跑完成：OK，1 个节点，1.0 ms"));
+        CHECK(localRunHint(res, QString(), vecNodes) == QStringLiteral("试跑完成：OK，1 个节点，1.0 ms"));
     }
 
     SUBCASE("原因只来自 NodeBrief::strError，手里没有 RunReport 也照样报得出（M0-T2 / U-07）") {
@@ -168,22 +166,8 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         const LocalRunResult res = result(1500, false);
         CHECK(res.report.nodes.isEmpty());   // 前提：这次断言确实是在"没有报告"的条件下做的
         CHECK(firstAbnormalText(vecNodes) == QStringLiteral("找圆：圆心落在图像外"));
-        CHECK(localRunHint(res, QString(), vecNodes, false)
+        CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：NG，1 个节点，1.5 ms（找圆：圆心落在图像外）"));
     }
 
-    SUBCASE("bOfferUnfreeze：真才带「点「冻结」取消可回到实时」尾句，两种措辞都受它管") {
-        // 假的那一路对应「冻结键此刻被禁用」（ROI/区域会话/检视编辑期）或「宿主根本没有实时画面可回」
-        // （节点设置窗口）——那时教用户去点冻结是一句他照做不了的指令
-        const QVector<vision::NodeBrief> vecNodes = {
-            brief(QStringLiteral("图像源"), abi::ToolStatus::Ok, true),
-        };
-        const LocalRunResult res = result(4000, true);
-        CHECK(localRunHint(res, QString(), vecNodes, true)
-              == QStringLiteral("试跑完成：OK，1 个节点，4.0 ms") + strTail);
-        CHECK(localRunHint(res, QStringLiteral("图像源"), vecNodes, true)
-              == QStringLiteral("已跑到「图像源」：1 个节点，全部正常，4.0 ms") + strTail);
-        CHECK_FALSE(localRunHint(res, QString(), vecNodes, false).endsWith(strTail));
-        CHECK_FALSE(localRunHint(res, QStringLiteral("图像源"), vecNodes, false).endsWith(strTail));
-    }
 }
