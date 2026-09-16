@@ -2,6 +2,12 @@
 
 ## [2026-09-17]
 
+### 07:30 - M6e：并入 origin/main 并复验四道闸门，HANDOFF 算法线一节重写
+- **修改文件**: `DEVLOG.md`（合并冲突归并）, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 合并提交 `4b619e8` 并入 `origin/main`（`aac7b45`，3 个提交：图像源文件夹回放修复、主窗口无标题栏全屏、预览条删「冻结」），仅 `DEVLOG.md` 冲突，按日期分节 + 时间排序归并，389 + 373 → 393 条零丢失零重复。合并后`--clean-first` 全量重建 **0 warning / 0 error**；全量 **922 passed / 0 failed / 1 skipped**（21991 断言，多出的一条是 origin/main 带来的图像源用例）；无头 `pass=20 result=ok`、`loaded=31`；GUI 12 s 冒烟 `ExitCode=0`、`[ERROR]` 0 条、`logs/crash/` 前后均 0。 HANDOFF 的算法线一节重写为 M6e 结项状态；分支推送 origin。
+- **关联功能**: M6e 按书补齐 / 算法线
+
 ### 07:21 - M6e 结项：四道闸门全过（清空重建 0 警告 / 全量 921 用例 / 无头 20 帧 / GUI 12 s 冒烟）
 - **修改文件**: `HANDOFF.md`（算法线一节）, `DEVLOG.md`
 - **修改类型**: 修改
