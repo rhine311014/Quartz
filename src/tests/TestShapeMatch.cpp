@@ -321,6 +321,25 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     psBad5.set("clutterContrast", 10); psBad5.set("minContrast", 20);
     CHECK_FALSE(pTool->applyParams(psBad5, &strErr));
     CHECK(strErr.contains("clutterContrast"));
+    // 20260917 ZJH 大图训练失败复盘（红外同轴光 AA 区 20 MP 图）：现场把最小对比度设成 30、低阈 10，HALCON 训练时抛
+    // #8675「Neither contrast_low nor contrast_high can be smaller than min_contrast」，用户看到的是一句英文。原来只拦了
+    // 「低阈 ≤ 高阈」与「杂波 ≥ 最小对比度」，漏了「最小对比度 ≤ 低阈」；低阈为 0（auto）时算子把低阈设成高阈，所以要与高阈比
+    ParamSet psBad6;
+    psBad6.set("contrastLow", 10); psBad6.set("contrast", 50); psBad6.set("minContrast", 30);
+    CHECK_FALSE(pTool->applyParams(psBad6, &strErr));
+    CHECK(strErr.contains("minContrast"));
+    ParamSet psBad7;   // 低阈 auto、高阈 20、最小对比度 30：等效低阈 = 高阈 20 < 30，同样拒绝
+    psBad7.set("contrast", 20); psBad7.set("minContrast", 30);
+    CHECK_FALSE(pTool->applyParams(psBad7, &strErr));
+    CHECK(strErr.contains("minContrast"));
+    {   // 相等允许；最小对比度给了而两个阈值都是 auto 也允许（HALCON 自己估阈值时会照顾 min_contrast）
+        std::unique_ptr<ITool> pEq = registry.create("ShapeMatch");
+        REQUIRE(pEq);
+        ParamSet psEq; psEq.set("contrastLow", 30); psEq.set("contrast", 50); psEq.set("minContrast", 30);
+        CHECK_MESSAGE(pEq->applyParams(psEq, &strErr), strErr.toStdString());
+        ParamSet psAuto; psAuto.set("minContrast", 30);
+        CHECK_MESSAGE(pEq->applyParams(psAuto, &strErr), strErr.toStdString());
+    }
     // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
     // 用一个全新工具实例单独验证（不复用 pTool），避免与本用例前面 refImage/trainRequest 的历史状态互相干扰
     // （pTool 此刻 trainRequest 还停在第 224 行那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
@@ -769,4 +788,27 @@ TEST_CASE("形状匹配: 参考图路径的等价写法不触发重训——./�
     CHECK(pWin->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.b("found"));
 #endif
+}
+// 20260917 ZJH 大图训练失败复盘的另一半：09-13 那次是 #8510「Number of shape model points too small」——20 MP 图左侧三分之一
+// 是纯黑（灰度 0），模板缺省 ROI (170,200)–(380,420) 正落在黑角上，全自动对比度也提不出一个点。用户看到的同样是英文原文。
+// 本用例钉住两件事：训练区里没有边缘时 applyParams 返回 false 且文案说的是「边缘」与该怎么办；工具不留半成品模型（run 报 ConfigError）
+TEST_CASE("形状匹配: 训练区没有边缘（全黑）——#8510 译成中文并指出该怎么办；不留半成品模型") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("black");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/black.png");
+    HImage black; black.GenImageConst("byte", 400, 300);   // 全 0
+    black.WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelRoi", roi(20, 20, 200, 300)); ps.set("trainRequest", 1);
+    QString strErr;
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains("8510"));
+    CHECK(strErr.contains("边缘"));
+    CHECK_FALSE(strErr.contains("Number of shape model points"));   // 不是裸英文
+    Rig rig(black);
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
 }

@@ -79,7 +79,7 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(integer("numLevels", "金字塔层数", T::Expert, "建模", 0, 0, 10, "0 = auto"));
         v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));
         v.push_back(integer("contrastLow", "对比度（低阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
-        v.push_back(integer("minContrast", "最小对比度", T::Expert, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用"));
+        v.push_back(integer("minContrast", "最小对比度", T::Expert, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用；必须 ≤ 低阈（低阈为 0 时 ≤ 高阈）"));
         abi::ParamSpec po = spec("polarity", "极性", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
         po.lstEnumText = {QStringLiteral("使用极性"), QStringLiteral("忽略全局极性"), QStringLiteral("忽略局部极性")};
         po.lstEnumValue = {QStringLiteral("use_polarity"), QStringLiteral("ignore_global_polarity"), QStringLiteral("ignore_local_polarity")}; v.push_back(po);
@@ -160,6 +160,16 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     }
     if (p.m_nContrastLow > 0 && p.m_nContrast > 0 && p.m_nContrastLow > p.m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
     if (p.m_nClutterContrast > 0 && p.m_nMinContrast > 0 && p.m_nClutterContrast < p.m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
+    // 20260917 ZJH 大图训练失败复盘（红外同轴光 AA 区 20 MP 图，现场设了低阈 10 / 高阈 50 / 最小对比度 30）：HALCON 在训练时抛
+    // #8675「Neither contrast_low nor contrast_high can be smaller than min_contrast」，用户只看到一句英文。这条关系原来没拦。
+    // 低阈 0 = auto 时算子把低阈设成高阈（applyTrainParams 的 nLow），所以等效低阈 = contrastLow>0 ? contrastLow : contrast；
+    // 两个阈值都是 auto 时 HALCON 自己估阈值、会照顾 min_contrast，不拦
+    const int nEffLow = p.m_nContrastLow > 0 ? p.m_nContrastLow : p.m_nContrast;
+    if (p.m_nMinContrast > 0 && nEffLow > 0 && p.m_nMinContrast > nEffLow) {
+        if (pErr) *pErr = QStringLiteral("minContrast（%1）必须 ≤ 对比度低阈（%2）：查找时要求的最小对比度不能比建模时提边的阈值还高（HALCON #8675）——把最小对比度调低，或把阈值设为 0 让 HALCON 自动估")
+                              .arg(p.m_nMinContrast).arg(nEffLow);
+        return false;
+    }
     // 20260907 ZJH 全部校验通过，才整体覆盖 *this；上面任何一条 return false 之前 *this 都没被动过
     *this = p;
     return true;

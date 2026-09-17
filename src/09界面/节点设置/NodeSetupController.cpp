@@ -133,6 +133,8 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
     QString strErr1;
     QStringList lstFixes1;
     if (!m_solution.setParam(strStation, strNode, QStringLiteral("refImage"), strRelPath, m_registry, &strErr1, &lstFixes1)) {
+        // 20260917 ZJH 大图训练失败复盘：训练链的失败原来只弹框、不落日志，事后排查时日志里一行都没有。两处失败都记 WARN
+        QZ_LOGW("NodeSetup", QStringLiteral("训练 %1/%2 失败——提交参考图路径被拒：%3").arg(strStation, strNode, strErr1));
         if (pErr) *pErr = QStringLiteral("提交参考图路径失败：%1").arg(strErr1);
         return false;
     }
@@ -170,6 +172,8 @@ bool NodeSetupController::bumpTrainRequest(const QString& strStation, const QStr
         // 20260904 ZJH 形状匹配的 applyParams 恰好在 trainRequest 这一次才真正建模（create_shape_model）；这里
         // 失败意味着 refImage/掩模/负区域已经落进方案但模型没建出来——不是"什么都没发生"，是"半成功"，错误文本
         // 原样透传，让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
+        // 20260917 ZJH 同上：建模那一步的失败（参数被拒 / HALCON 抛错）原来只弹框不落日志
+        QZ_LOGW("NodeSetup", QStringLiteral("训练 %1/%2 失败——建模未执行：%3").arg(strStation, strNode, strErr2));
         if (pErr) *pErr = QStringLiteral("提交训练计数失败（建模未执行）：%1").arg(strErr2);
         return false;
     }

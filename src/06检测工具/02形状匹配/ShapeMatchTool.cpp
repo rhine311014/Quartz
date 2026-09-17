@@ -23,6 +23,17 @@ namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr Herror kErrTimeout = 9400;   // 20260907 ZJH H_ERR_TIMEOUT（HErrorDef.h:2929）：查找超时按业务未找到处理
+constexpr Herror kErrTooFewPoints = 8510;    // 20260917 ZJH H_ERR_NTPTS（HErrorDef.h:2419）"Number of shape model points too small"：训练区里提不出边缘
+constexpr Herror kErrMinContrast = 8675;     // 20260917 ZJH H_ERR_GSM_CONTRAST_MIN_CONTRAST（HErrorDef.h:2540）：min_contrast 高于 contrast_low/high
+// 20260917 ZJH 大图训练复盘：顶层金字塔的点数决定粗搜索的代价。同一张 20 MP 图、同一个 2600×2400 的模型区域，全自动建出来只有 2 层、
+// 顶层 7583 点，±180° 一次查找实测 51 s；手动 7 层、顶层 15 点，0.02 s。顶层点数超过这条线就 WARN，点名该改什么
+constexpr Hlong kWarnTopLevelPoints = 2000;
+Hlong countContourPoints(const HalconCpp::HXLDCont& cont) {
+    Hlong nPts = 0;
+    const Hlong nCount = cont.CountObj();
+    for (Hlong i = 1; i <= nCount; ++i) { HalconCpp::HTuple htR, htC; cont.SelectObj(i).GetContourXld(&htR, &htC); nPts += htR.Length(); }
+    return nPts;
+}
 constexpr Herror kErrClutterTooNear = 8515;   // 20260907 ZJH 裁定 T4-2：H_ERR_SM_CL_CONT（HErrorDef.h:2426）"Shape model contour too near to clutter region"
 // 20260907 ZJH 0 = auto 的整型参数：HALCON 这些参数既收整数也收字符串 'auto'，两种类型只能在 HTuple 这层合流
 HalconCpp::HTuple autoOr(int n) { return n > 0 ? HalconCpp::HTuple(static_cast<Hlong>(n)) : HalconCpp::HTuple("auto"); }
@@ -385,6 +396,22 @@ bool ShapeMatchTool::train(QString* pErr) {
         setParam(model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
         setParam(model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
         const HalconCpp::HXLDCont contours = model.GetShapeModelContours(1);   // 裁定 R8：设完原点再取
+        {
+            // 20260917 ZJH 训练完成先把模型的「体格」写进日志：层数 / 首层与顶层点数 / 角度步长。以前训练成功一行日志都没有，
+            // 现场只能靠猜「为什么这么慢」。顶层点数过线时另给一条 WARN，写明该改哪个参数
+            const Hlong nLevels = model.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L();
+            const Hlong nPtsL1 = countContourPoints(contours);
+            const Hlong nPtsTop = nLevels > 1 ? countContourPoints(model.GetShapeModelContours(nLevels)) : nPtsL1;
+            const double dStepDeg = model.GetGenericShapeModelParam(HalconCpp::HTuple("angle_step"))[0].D() * 180.0 / kPi;
+            QZ_LOGI("ShapeMatch", QStringLiteral("训练完成：模型区域 %1×%2 px，金字塔 %3 层，点数 首层 %4 / 顶层 %5，角度步长 %6°")
+                                      .arg(static_cast<int>(r.dC2 - r.dC1 + 1)).arg(static_cast<int>(r.dR2 - r.dR1 + 1))
+                                      .arg(static_cast<int>(nLevels)).arg(static_cast<qint64>(nPtsL1)).arg(static_cast<qint64>(nPtsTop)).arg(dStepDeg, 0, 'f', 3));
+            if (nPtsTop > kWarnTopLevelPoints) {
+                QZ_LOGW("ShapeMatch", QStringLiteral("模型顶层还有 %1 个点（金字塔只有 %2 层）：粗搜索会很慢（20 MP 图 ±180° 实测 51 s/帧）——"
+                                                     "把 numLevels 手动加到 4–6 层、缩小模型区域，或把角度范围收窄")
+                                          .arg(static_cast<qint64>(nPtsTop)).arg(static_cast<int>(nLevels)));
+            }
+        }
         const double dRefRow = dCentRow + m_params.originRow(), dRefCol = dCentCol + m_params.originCol();
         if (m_bClutter) {
             // 20260907 ZJH 文档：负区域不得与最终模型轮廓相交。轮廓从模型坐标系搬回参考图（平移到原点位置），转区域后与负区域求交
@@ -475,6 +502,19 @@ bool ShapeMatchTool::train(QString* pErr) {
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
         // 看着一句「训练失败（...）：HALCON error #8515: Shape model contour too near to clutter region」猜原因
         if (e.ErrorCode() == kErrClutterTooNear) { if (pErr) *pErr = QStringLiteral("负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外"); return false; }
+        // 20260917 ZJH 大图训练失败复盘：09-13 那次是 #8510——20 MP 图左侧三分之一纯黑，模板缺省 ROI 正落在黑角上，全自动对比度
+        // 也提不出一个点；用户看到的是英文原文。译成中文并说清该怎么办（区域画到有轮廓的地方 / 阈值放低或改自动）
+        if (e.ErrorCode() == kErrTooFewPoints) {
+            if (pErr) *pErr = QStringLiteral("训练区里提不出足够的边缘点（HALCON #8510）：模型区域可能落在空白、全黑或全饱和处，或对比度阈值设得太高——"
+                                             "把模型区域画到有清晰轮廓的地方，或把对比度/低阈设为 0（自动）再训。参考图：%1").arg(strRef);
+            return false;
+        }
+        // 20260917 ZJH #8675 正常情况下已被 ShapeMatchParams::fromSet 的跨键校验拦在前面；这里是纵深防御（两个阈值都 auto、
+        // HALCON 估出的阈值仍低于 min_contrast 时会走到这里）
+        if (e.ErrorCode() == kErrMinContrast) {
+            if (pErr) *pErr = QStringLiteral("最小对比度高于对比度阈值（HALCON #8675）：把 minContrast 调低，或把对比度阈值设为 0（自动）。参考图：%1").arg(strRef);
+            return false;
+        }
         if (pErr) *pErr = QStringLiteral("训练失败（%1）：%2").arg(strRef, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
