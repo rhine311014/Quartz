@@ -38,9 +38,9 @@
 
 ## 3. 未完成的工作（重要！）
 
-- [ ] **推送 `worktree-m6e-book-algos` 到 origin**（本文件写完即推，用户已放行「推送分支到 origin」）。
-- [ ] **并回 `main` 仍需在主检出里做**：本分支已含 `origin/main`（`aac7b45`），`git merge --ff-only worktree-m6e-book-algos`
-      是纯快进；动手前先 `git fetch` 核一眼 origin/main 有没有再前进。**不要**用 `update-ref` 硬改 ref。
+- [x] **`worktree-m6e-book-algos` 已推到 origin**（09-17 07:31）。
+- [x] **已并回 `main` 并推送**（用户 09-17 19:38「合并回 main 并推送」）：主检出干净、`main` 是本分支祖先，
+      `git merge --ff-only worktree-m6e-book-algos` 纯快进到 `c805171`，`git push origin main` 快进推送，`origin/main` 与 `main` 同步。
 - [ ] **真机验收**：新四个节点都只在合成图上验过。最要紧的两条——NCC 在真实失焦/纹理件上是否确实比形状匹配稳
       （合成件证不了）；描述符模式在现场件上角点够不够（光滑件、纯色块不行，提示里写了）。
 - [ ] **M6e 明确没做**（README 的 M6e 章末尾有理由）：3D（13.3–13.5）、DL（第 14 章，卡 D6）、分类器软件内训练（第 12 章）、
@@ -60,7 +60,7 @@
 
 ## 5. 下次会话应该做什么（关键！）
 
-1. `git fetch` 后在主检出 `git merge --ff-only worktree-m6e-book-algos`（若 origin/main 又前进，先在本分支再并一次并复验）。
+1. M6e 已全部合入并推送；工作树 `.claude/worktrees/m6e-book-algos` 与分支可删（`git worktree remove` + `git branch -d`），本会话没删。
 2. 请用户点题下一个切片：算法线按计划是 M7（卡 D6）或 A-16 / A-12 / A-20；或先做真机验收。
 3. 跑测试用 `.\scripts\run_tests.ps1 -SourceFilter "*TestXxx.cpp"`（`-tc` 中文用例名永远匹配不到）。
 4. **闸门一律在会话内跑，长的拆成几段**：本轮把四道闸门放进脱离会话的隐藏 PowerShell 串跑，全量用例跑到一半整个宿主进程
@@ -70,7 +70,8 @@
 
 ## 6. 需要用户确认的决策
 
-1. 合回 main 的时机（本分支可纯快进）。
+1. **形状匹配大图训练失败的修复方案**（09-17 晚已诊断：今天那次是 minContrast 30 > contrastLow 10 触发 HALCON #8675，09-13 那次是 ROI 落在全黑区触发 #8510；
+   五条修法——跨键校验 / 两条错误译成中文 / 设置窗口训练失败落日志 / 大模型慢查找 WARN / 两条用例——**等用户点头**）。
 2. 真机验收的安排（NCC vs 形状匹配的糊图对比、描述符模式的角点数）。
 3. **D5** 与 **D6**。
 4. 下一个切片的题目。
