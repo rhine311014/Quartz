@@ -43,6 +43,11 @@ public:
     int     contrast() const { return m_nContrast; }          // = contrast_high；0 = auto
     int     contrastLow() const { return m_nContrastLow; }    // 0 = auto
     int     minContrast() const { return m_nMinContrast; }    // 0 = auto
+    // 20260917 ZJH 纹理模板三件套（用户 09-17「训练出来干扰太多」）：textureMode auto/off；templateSmooth 0 = 自动（纹理模板时逐级 3→9 试）；
+    // minSize 0 = 自动。三者都是建模输入（进 modelBuildInputsDiffer 与摘要）
+    QString textureMode() const { return m_strTextureMode; }
+    int     templateSmooth() const { return m_nTemplateSmooth; }
+    int     minSize() const { return m_nMinSize; }
     QString polarity() const { return m_strPolarity; }        // → metric
     int     maxDeformation() const { return m_nMaxDeformation; }
     double  greediness() const { return m_dGreediness; }
@@ -70,6 +75,8 @@ private:
     QString m_strScaleMode = QStringLiteral("none");
     double  m_dIsoScaleMin = 0.9, m_dIsoScaleMax = 1.1, m_dScaleRowMin = 0.9, m_dScaleRowMax = 1.1, m_dScaleColMin = 0.9, m_dScaleColMax = 1.1;
     int     m_nNumLevels = 0, m_nContrast = 0, m_nContrastLow = 0, m_nMinContrast = 0, m_nMaxDeformation = 0, m_nTimeoutMs = 0, m_nClutterContrast = 0;
+    QString m_strTextureMode = QStringLiteral("auto");   // 20260917 ZJH 纹理模板
+    int     m_nTemplateSmooth = 0, m_nMinSize = 0;         // 20260917 ZJH 0 = 自动
     QString m_strPolarity = QStringLiteral("use_polarity");
     double  m_dGreediness = 0.9;
     QString m_strSubpixel = QStringLiteral("least_squares_high");

@@ -195,11 +195,16 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
         return art;
     }
     art.overlays = ov;
-    art.strInfo = QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4 · 训练于 %5")
+    // 20260917 ZJH 纹理模板：训练时做过平滑 / 走了纹理模式就在信息行里说出来，现场看一眼就知道这份模型是怎么来的
+    QString strExtra;
+    if (o.value("smoothApplied").toInt() > 0) strExtra += QStringLiteral(" · 平滑 %1").arg(o.value("smoothApplied").toInt());
+    if (o.value("textureMode").toBool()) strExtra += QStringLiteral(" · 纹理模板");
+    art.strInfo = QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6")
                       .arg(o.value("contrastLow").toDouble(), 0, 'f', 0)
                       .arg(o.value("contrastHigh").toDouble(), 0, 'f', 0)
                       .arg(o.value("minContrast").toDouble(), 0, 'f', 0)
                       .arg(o.value("numLevels").toInt())
+                      .arg(strExtra)
                       .arg(o.value("trainedAt").toString());
     art.bValid = true;   // 20260909 ZJH 只有走到这里才算"全齐"，前面每一条失败路径都在 bValid 仍为假时返回
     return art;

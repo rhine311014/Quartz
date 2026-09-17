@@ -80,6 +80,19 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));
         v.push_back(integer("contrastLow", "对比度（低阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
         v.push_back(integer("minContrast", "最小对比度", T::Expert, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用；必须 ≤ 低阈（低阈为 0 时 ≤ 高阈）"));
+        // 20260917 ZJH 纹理模板（用户 09-17：20 MP 红外同轴光图上训出 549243 点 / 89610 条轮廓，全是点阵纹理）。HALCON 的自动对比度是
+        // 「把模型和噪声分开」，分不开纹理：那批图纹理梯度 p90 = 77、轮廓平均 68，在梯度轴上重叠。缺省 auto：自动训完若首层点数超过
+        // 模型区域周长的 10 倍（纹理特征），改成「平滑逐级加大 → 高阈 = 平滑后梯度 p99.5、低阈 0.7×高阈 → 最小段长 = 周长/200」重训，
+        // 直到点数落到周长 3 倍以内；干净的件一个数都不变（实测 brake_disk / 合成件不触发）。真图：830 点 / 30 条轮廓、8 层，
+        // ±180° 0.011 s，参考图 0.993、另一件 0.912。手填的对比度 / 平滑 / 最小段长优先于自动
+        abi::ParamSpec tm = spec("textureMode", "纹理模板", T::Expert, "建模", P::Enum, QStringLiteral("auto"));
+        tm.lstEnumText = {QStringLiteral("自动"), QStringLiteral("关")};
+        tm.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("off")};
+        tm.strTip = QStringLiteral("自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；"
+                                   "关 = 纯 HALCON 行为");
+        v.push_back(tm);
+        v.push_back(integer("templateSmooth", "模板平滑", T::Expert, "建模", 0, 0, 11, "高斯尺寸，0 或 ≥3 的奇数；0 = 自动（纹理模板时逐级 3→9 试）。训练与查找两侧同做"));
+        v.push_back(integer("minSize", "最小段长", T::Expert, "建模", 0, 0, 1000, "短于它的轮廓碎段不进模型（HALCON min_size）；0 = 自动"));
         abi::ParamSpec po = spec("polarity", "极性", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
         po.lstEnumText = {QStringLiteral("使用极性"), QStringLiteral("忽略全局极性"), QStringLiteral("忽略局部极性")};
         po.lstEnumValue = {QStringLiteral("use_polarity"), QStringLiteral("ignore_global_polarity"), QStringLiteral("ignore_local_polarity")}; v.push_back(po);
@@ -142,6 +155,9 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_nContrast = c.value(QStringLiteral("contrast")).toInt();
     p.m_nContrastLow = c.value(QStringLiteral("contrastLow")).toInt();
     p.m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
+    p.m_strTextureMode = c.value(QStringLiteral("textureMode")).toString();
+    p.m_nTemplateSmooth = c.value(QStringLiteral("templateSmooth")).toInt();
+    p.m_nMinSize = c.value(QStringLiteral("minSize")).toInt();
     p.m_strPolarity = c.value(QStringLiteral("polarity")).toString();
     p.m_nMaxDeformation = c.value(QStringLiteral("maxDeformation")).toInt();
     p.m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
@@ -160,6 +176,8 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     }
     if (p.m_nContrastLow > 0 && p.m_nContrast > 0 && p.m_nContrastLow > p.m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
     if (p.m_nClutterContrast > 0 && p.m_nMinContrast > 0 && p.m_nClutterContrast < p.m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
+    // 20260917 ZJH 高斯尺寸只认 0 或 ≥3 的奇数（HALCON gauss_filter 的合法尺寸）；单键范围管不了「奇偶」，这里补
+    if (p.m_nTemplateSmooth != 0 && (p.m_nTemplateSmooth < 3 || p.m_nTemplateSmooth % 2 == 0)) { if (pErr) *pErr = QStringLiteral("templateSmooth 必须是 0 或 ≥3 的奇数（3/5/7/9/11）"); return false; }
     // 20260917 ZJH 大图训练失败复盘（红外同轴光 AA 区 20 MP 图，现场设了低阈 10 / 高阈 50 / 最小对比度 30）：HALCON 在训练时抛
     // #8675「Neither contrast_low nor contrast_high can be smaller than min_contrast」，用户只看到一句英文。这条关系原来没拦。
     // 低阈 0 = auto 时算子把低阈设成高阈（applyTrainParams 的 nLow），所以等效低阈 = contrastLow>0 ? contrastLow : contrast；
@@ -186,7 +204,8 @@ bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
         || m_nNumLevels != o.m_nNumLevels || m_nContrast != o.m_nContrast || m_nContrastLow != o.m_nContrastLow || m_nMinContrast != o.m_nMinContrast
         || m_strPolarity != o.m_strPolarity || m_nMaxDeformation != o.m_nMaxDeformation
         || m_dOriginRow != o.m_dOriginRow || m_dOriginCol != o.m_dOriginCol
-        || m_nClutterContrast != o.m_nClutterContrast || m_dMaxClutter != o.m_dMaxClutter;
+        || m_nClutterContrast != o.m_nClutterContrast || m_dMaxClutter != o.m_dMaxClutter
+        || m_strTextureMode != o.m_strTextureMode || m_nTemplateSmooth != o.m_nTemplateSmooth || m_nMinSize != o.m_nMinSize;   // 20260917 ZJH 纹理模板三键
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
@@ -214,6 +233,9 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("contrast"), m_nContrast);
     o.insert(QStringLiteral("contrastLow"), m_nContrastLow);
     o.insert(QStringLiteral("minContrast"), m_nMinContrast);
+    o.insert(QStringLiteral("textureMode"), m_strTextureMode);
+    o.insert(QStringLiteral("templateSmooth"), m_nTemplateSmooth);
+    o.insert(QStringLiteral("minSize"), m_nMinSize);
     o.insert(QStringLiteral("polarity"), m_strPolarity);
     o.insert(QStringLiteral("maxDeformation"), m_nMaxDeformation);
     o.insert(QStringLiteral("greediness"), m_dGreediness);

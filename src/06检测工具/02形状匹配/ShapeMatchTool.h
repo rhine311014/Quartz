@@ -44,13 +44,19 @@ private:
     // 现算的 buildDigest 比对，对不上就不复用盘上那份模型。老资产没有这个键时回吐空串（同样按不匹配处理）
     // 20260909 ZJH 修复轮 1（Important 1）：pRefImage 出参回吐摘要里的 refImage（训练这份模型时用的那张参考图），
     // loadModel 在当前 refImage 非空时要求两者是同一张图，堵住「换了参考图却照旧复用旧模型」那条静默路径
-    bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, QString* pErr) const;
+    // 20260917 ZJH pSmoothApplied 出参回吐摘要里的 smoothApplied（训练时对参考图做过的高斯尺寸）：查找时要对输入图做同样的平滑，
+    // 只给 modelFile 的实例没有别的途径知道这个数。老资产缺键 = 0 = 不平滑
+    bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用
     bool                      m_bHasModel = false;
     bool                      m_bParamsEverSet = false;
     bool                      m_bClutter = false;   // 当前这份模型训练时带了负区域
+    // 20260917 ZJH 纹理模板：当前这份模型训练时对参考图做过的高斯尺寸（0 = 没做）与是否走了纹理模式。查找时按 m_nSmoothApplied
+    // 对输入图做同样的平滑——模型是在平滑图上训的，边缘剖面要对得上。两者随模型同生同死（train/loadModel 更新，写进 .model.json）
+    int                       m_nSmoothApplied = 0;
+    bool                      m_bTextureMode = false;
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，
     // 即 HALCON 通用形状模型的模型原点）。run() 的 base 只许用这两个快照，绝不能现算 —— 参数随时可能被属性表改成
     // 另一个区域/掩模/偏移，而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死

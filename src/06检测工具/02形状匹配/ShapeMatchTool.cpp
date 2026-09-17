@@ -28,6 +28,14 @@ constexpr Herror kErrMinContrast = 8675;     // 20260917 ZJH H_ERR_GSM_CONTRAST_
 // 20260917 ZJH 大图训练复盘：顶层金字塔的点数决定粗搜索的代价。同一张 20 MP 图、同一个 2600×2400 的模型区域，全自动建出来只有 2 层、
 // 顶层 7583 点，±180° 一次查找实测 51 s；手动 7 层、顶层 15 点，0.02 s。顶层点数超过这条线就 WARN，点名该改什么
 constexpr Hlong kWarnTopLevelPoints = 2000;
+// 20260917 ZJH 纹理模板的两条线：首层点数超过模型区域周长 kTextureRatio 倍 = 纹理特征（干净轮廓 2–3 倍，真图 65 倍）；
+// 重训收敛判据是落到 kTextureTargetRatio 倍以内
+constexpr double kTextureRatio = 10.0;
+constexpr double kTextureTargetRatio = 3.0;
+// 候选模型至少要有 kTextureMinPoints 个点（位姿要靠它们拟合；HALCON 的 point_reduction 让点数远少于轮廓像素数，不能按周长比），
+// 平均段长 ≥ kTextureMinAvgLen px 才算轮廓而不是碎段（真图轮廓 25 px、纹理 4.1 px；合成件纹理 4.1 px）
+constexpr Hlong  kTextureMinPoints = 100;
+constexpr double kTextureMinAvgLen = 12.0;
 Hlong countContourPoints(const HalconCpp::HXLDCont& cont) {
     Hlong nPts = 0;
     const Hlong nCount = cont.CountObj();
@@ -229,6 +237,10 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p) {
     o.insert(QStringLiteral("originCol"), p.originCol());
     o.insert(QStringLiteral("clutterContrast"), p.clutterContrast());
     o.insert(QStringLiteral("maxClutter"), p.maxClutter());
+    // 20260917 ZJH 纹理模板三键**只在非缺省时**进摘要：缺省值不改变老资产的摘要，盘上所有模型不会因为加了键而被判「不匹配」
+    if (p.textureMode() != QStringLiteral("auto")) o.insert(QStringLiteral("textureMode"), p.textureMode());
+    if (p.templateSmooth() != 0) o.insert(QStringLiteral("templateSmooth"), p.templateSmooth());
+    if (p.minSize() != 0) o.insert(QStringLiteral("minSize"), p.minSize());
     return o;
 }
 // 20260909 ZJH U1-d 终审 C2：上面那份 JSON 的 MD5，写进 .model.json 的 paramDigest、读回来逐字比较。
@@ -317,6 +329,10 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
     o.insert(QStringLiteral("contrastHigh"), m_model.GetGenericShapeModelParam(HalconCpp::HTuple("contrast_high"))[0].D());
     o.insert(QStringLiteral("minContrast"), m_model.GetGenericShapeModelParam(HalconCpp::HTuple("min_contrast"))[0].D());
     o.insert(QStringLiteral("numLevels"), static_cast<qint64>(m_model.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L()));
+    // 20260917 ZJH 纹理模板：查找侧要按 smoothApplied 平滑输入图（只给 modelFile 的实例靠它）；textureMode/minSizeApplied 给检视信息行看
+    o.insert(QStringLiteral("smoothApplied"), m_nSmoothApplied);
+    o.insert(QStringLiteral("textureMode"), m_bTextureMode);
+    o.insert(QStringLiteral("minSizeApplied"), static_cast<qint64>(m_model.GetGenericShapeModelParam(HalconCpp::HTuple("min_size"))[0].D()));
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
     // 20260909 ZJH U1-d 终审 C2：摘要改由 buildDigest 统一算（原先在这里内联 m_params.toJson 的 MD5）。写侧与读侧
     // （loadModel）必须用同一个函数，否则两边口径一偏，盘上所有模型都会被判成不匹配、每次加载都强制重训
@@ -342,7 +358,7 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
 // 只是与新口径不相等，同样落在 loadModel 的不匹配分支）。文件本身的缺键校验（重心）保持原样不动
 // 20260909 ZJH C1/C2 修复轮 1（Important 1）：再多一个出参 pRefImage —— 训练这份模型时用的参考图（写侧
 // writeModelJsonTmp 早就记了这个键）。loadModel 拿它挡住「换了参考图却照旧复用旧模型」那条静默路径
-bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, QString* pErr) const {
+bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const {
     QFile f(modelJsonPath());
     if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("训练摘要不存在：%1").arg(f.fileName()); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
@@ -351,6 +367,7 @@ bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* 
     *pCentCol = o.value(QStringLiteral("domainCentroidCol")).toDouble();
     if (pDigest) *pDigest = o.value(QStringLiteral("paramDigest")).toString();   // 键不在 = 空串 = 视为不匹配
     if (pRefImage) *pRefImage = o.value(QStringLiteral("refImage")).toString();  // 键不在 = 空串 = 与任何非空参考图都不相等
+    if (pSmoothApplied) *pSmoothApplied = o.value(QStringLiteral("smoothApplied")).toInt(0);   // 20260917 ZJH 老资产缺键 = 0 = 不平滑
     return true;
 }
 bool ShapeMatchTool::train(QString* pErr) {
@@ -383,16 +400,119 @@ bool ShapeMatchTool::train(QString* pErr) {
         HalconCpp::HRegion clutter;
         m_bClutter = !m_params.clutterFile().isEmpty();
         if (m_bClutter && !loadRegionFile(m_params.clutterFile(), ref, "负区域", &clutter, pErr)) { m_bHasModel = false; return false; }
-        HalconCpp::HShapeModel model;
-        model.CreateGenericShapeModel();
-        applyTrainParams(model);
-        if (m_bClutter) {
-            // 20260907 ZJH 训练前设负区域：文档保证此时按模板坐标给、变换自动估计；训练后再设就得自己给 clutter_hom_mat_2d
-            model.SetGenericShapeModelObject(clutter, HalconCpp::HTuple("clutter_region"));
-            setParam(model, "clutter_contrast", autoOr(m_params.clutterContrast()));
-            setParam(model, "max_clutter", HalconCpp::HTuple(m_params.maxClutter()));
+        // 20260917 ZJH 纹理模板（用户 09-17「训练出来干扰太多」）。一次训练封成 trainWith：平滑尺寸 / 高低阈 / 最小段长 / 强制层数
+        // 四个可变量，其余训练期参数照 applyTrainParams。参考图先按 nSmooth 做高斯再 reduce_domain——查找时 run() 按 m_nSmoothApplied
+        // 对输入图做同样的平滑，模型是在平滑图上训的，边缘剖面要对得上
+        const double dPerimeter = 2.0 * ((r.dR2 - r.dR1) + (r.dC2 - r.dC1));
+        const auto trainWith = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels) {
+            HalconCpp::HShapeModel m;
+            m.CreateGenericShapeModel();
+            applyTrainParams(m);
+            setParam(m, "contrast_high", htHigh);
+            setParam(m, "contrast_low", htLow);
+            setParam(m, "min_size", htMinSize);
+            if (nForceLevels > 0) setParam(m, "num_levels", HalconCpp::HTuple(nForceLevels));
+            if (m_bClutter) {
+                // 20260907 ZJH 训练前设负区域：文档保证此时按模板坐标给、变换自动估计；训练后再设就得自己给 clutter_hom_mat_2d
+                m.SetGenericShapeModelObject(clutter, HalconCpp::HTuple("clutter_region"));
+                setParam(m, "clutter_contrast", autoOr(m_params.clutterContrast()));
+                setParam(m, "max_clutter", HalconCpp::HTuple(m_params.maxClutter()));
+            }
+            const HalconCpp::HImage src = nSmooth > 0 ? ref.GaussFilter(static_cast<Hlong>(nSmooth)) : ref;
+            m.TrainGenericShapeModel(src.ReduceDomain(domain));
+            return m;
+        };
+        const int nLowUser = m_params.contrastLow() > 0 ? m_params.contrastLow() : m_params.contrast();
+        int nSmoothApplied = m_params.templateSmooth();
+        bool bTextureMode = false;
+        HalconCpp::HShapeModel model = trainWith(nSmoothApplied, autoOr(m_params.contrast()), autoOr(nLowUser), autoOr(m_params.minSize()), 0);
+        Hlong nPtsL1 = countContourPoints(model.GetShapeModelContours(1));
+        if (m_params.textureMode() == QStringLiteral("auto") && nPtsL1 > kTextureRatio * dPerimeter) {
+            // 纹理特征：干净轮廓的模型点数与区域周长同一量级（brake_disk 2–3 倍），点阵纹理是几十倍（真图 65 倍）。HALCON 的自动对比度
+            // 只管「把模型和噪声分开」，分不开纹理（真图纹理梯度 p90=77、轮廓平均 68，在梯度轴上重叠）。逐级加大平滑（手填 templateSmooth
+            // 时只试那一档）：高阈 = 平滑后训练域内梯度 p99.5（轮廓像素只占 ~0.6%，正落这一档），低阈 0.7×高阈，最小段长 = 周长/200
+            // （5..50）；手填的数值优先。点数落到周长 3 倍以内即收；都收不住取点数最少的那次并 WARN。真图：平滑 7 → 830 点 / 30 条轮廓
+            bTextureMode = true;
+            const int nMinSide = static_cast<int>(std::min(r.dR2 - r.dR1, r.dC2 - r.dC1));
+            const int nMaxSmooth = std::clamp(nMinSide / 40, 3, 9);   // 区域太小就别把轮廓也糊掉
+            // 选优看**平均段长**（点数/轮廓数）：轮廓是几十上百像素的长段（真图 26 px），纹理是三四像素的碎段（真图 4.1）；
+            // 只看点数会把「剩几个点」的坏模型当成好的。候选至少要有周长 1/4 的点数，位姿才靠得住
+            HalconCpp::HShapeModel best;
+            bool bHaveBest = false;
+            double dBestAvg = 0.0;
+            Hlong nBestPts = nPtsL1;
+            int nBestSmooth = nSmoothApplied;
+            // 每档平滑：分位数从 p99.5 往下试（99.5 / 99 / 98 / 96），第一个合格的候选就代表这一档；各档之间按平均段长选优。
+            // 合格 = 点数 ≥ 100（位姿要靠它们拟合）、平均段长 ≥ 12 px、点数 ≤ 周长 3 倍。真图：平滑 3 在 p98 才出 192 点 / 9 条（21 px），
+            // 平滑 7 在 p99.5 出 1097 点 / 44 条（25 px）——后者位姿误差 0.12 px、另一件 0.91 分，按平均段长选到的正是它
+            const bool bUserContrast = m_params.contrast() > 0;
+            const int nMs = m_params.minSize() > 0 ? m_params.minSize() : std::clamp(static_cast<int>(dPerimeter / 80.0), 5, 50);
+            for (const int nSmooth : {3, 5, 7, 9}) {
+                if (m_params.templateSmooth() > 0 ? nSmooth != m_params.templateSmooth() : nSmooth > nMaxSmooth) continue;
+                const HalconCpp::HImage sm = ref.GaussFilter(static_cast<Hlong>(nSmooth));
+                HalconCpp::HTuple htRel;
+                const HalconCpp::HTuple htAbs = sm.SobelAmp("sum_abs", 3).GrayHisto(domain, &htRel);
+                double dTotal = 0.0;
+                for (Hlong i = 0; i < htAbs.Length(); ++i) dTotal += htAbs[i].D();
+                const auto percentile = [&](double dQ) {
+                    Hlong nV = 0; double dAcc = 0.0;
+                    for (; nV < htAbs.Length(); ++nV) { dAcc += htAbs[nV].D(); if (dAcc >= dQ * dTotal) break; }
+                    return std::max(1, static_cast<int>(nV));
+                };
+                for (const double dQ : {0.995, 0.99, 0.98, 0.96}) {
+                    const int nHigh = bUserContrast ? m_params.contrast() : percentile(dQ);
+                    const int nLowT = std::min(nHigh, m_params.contrastLow() > 0 ? m_params.contrastLow() : std::max(1, static_cast<int>(std::lround(0.7 * nHigh))));
+                    HalconCpp::HShapeModel m2;
+                    bool bTrained = false;
+                    try {
+                        m2 = trainWith(nSmooth, HalconCpp::HTuple(static_cast<Hlong>(nHigh)), HalconCpp::HTuple(static_cast<Hlong>(nLowT)), HalconCpp::HTuple(static_cast<Hlong>(nMs)), 0);
+                        bTrained = true;
+                    } catch (HalconCpp::HException& e) {
+                        // 阈值还被纹理顶着、提不出点（8510）：往下一档分位数走，不是错
+                        if (e.ErrorCode() != kErrTooFewPoints) throw;
+                        QZ_LOGI("ShapeMatch", QStringLiteral("纹理模板试探：平滑 %1，p%2 阈值 %3/%4 提不出点").arg(nSmooth).arg(dQ * 100.0, 0, 'f', 1).arg(nLowT).arg(nHigh));
+                    }
+                    if (bUserContrast && !bTrained) break;
+                    if (!bTrained) continue;
+                    const HalconCpp::HXLDCont cont2 = m2.GetShapeModelContours(1);
+                    const Hlong nPts2 = countContourPoints(cont2);
+                    const Hlong nCont2 = std::max<Hlong>(1, cont2.CountObj());
+                    const double dAvg2 = static_cast<double>(nPts2) / static_cast<double>(nCont2);
+                    const bool bValid = nPts2 >= kTextureMinPoints && dAvg2 >= kTextureMinAvgLen && nPts2 <= kTextureTargetRatio * dPerimeter;
+                    QZ_LOGI("ShapeMatch", QStringLiteral("纹理模板试探：平滑 %1，p%2 阈值 %3/%4，最小段长 %5 → 首层 %6 点 / %7 条，平均段长 %8 px%9")
+                                              .arg(nSmooth).arg(dQ * 100.0, 0, 'f', 1).arg(nLowT).arg(nHigh).arg(nMs).arg(static_cast<qint64>(nPts2)).arg(static_cast<qint64>(nCont2))
+                                              .arg(dAvg2, 0, 'f', 1).arg(bValid ? QStringLiteral("（合格）") : QString()));
+                    if (bValid) {
+                        if (!bHaveBest || dAvg2 > dBestAvg) { best = m2; bHaveBest = true; dBestAvg = dAvg2; nBestPts = nPts2; nBestSmooth = nSmooth; }
+                        break;   // 这一档平滑有合格候选了，换下一档平滑比
+                    }
+                    if (bUserContrast) break;
+                }
+            }
+            if (bHaveBest) { model = best; nSmoothApplied = nBestSmooth; nPtsL1 = nBestPts; }
+            if (!bHaveBest || nPtsL1 > kTextureRatio * dPerimeter) {
+                QZ_LOGW("ShapeMatch", QStringLiteral("纹理模板：平滑到 %1 仍有 %2 点（区域周长 %3 px 的 %4 倍）——请手填对比度阈值或缩小模型区域")
+                                          .arg(nSmoothApplied).arg(static_cast<qint64>(nPtsL1)).arg(static_cast<int>(dPerimeter)).arg(nPtsL1 / dPerimeter, 0, 'f', 1));
+            }
         }
-        model.TrainGenericShapeModel(ref.ReduceDomain(domain));
+        {
+            // 20260917 ZJH 层数兜底：HALCON 的 'auto' 在边缘极密的图上只肯建 2 层、顶层几万点，±180° 一次查找 51 s。numLevels 为自动、
+            // 层数不足 4 且顶层超线时按 6 层重训一次（沿用这次实际生效的阈值 / 平滑 / 最小段长）；顶层提不出点（8510）就保留原模型
+            const Hlong nLevels0 = model.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L();
+            const Hlong nPtsTop0 = nLevels0 > 1 ? countContourPoints(model.GetShapeModelContours(nLevels0)) : nPtsL1;
+            if (m_params.numLevels() == 0 && nLevels0 < 4 && nPtsTop0 > kWarnTopLevelPoints) {
+                try {
+                    const HalconCpp::HTuple htHi = model.GetGenericShapeModelParam(HalconCpp::HTuple("contrast_high"));
+                    const HalconCpp::HTuple htLo = model.GetGenericShapeModelParam(HalconCpp::HTuple("contrast_low"));
+                    const HalconCpp::HTuple htMs = model.GetGenericShapeModelParam(HalconCpp::HTuple("min_size"));
+                    model = trainWith(nSmoothApplied, htHi, htLo, htMs, 6);
+                    QZ_LOGI("ShapeMatch", QStringLiteral("层数兜底：自动只建了 %1 层、顶层 %2 点，已按 6 层重训").arg(static_cast<int>(nLevels0)).arg(static_cast<qint64>(nPtsTop0)));
+                } catch (HalconCpp::HException& e) {
+                    if (e.ErrorCode() != kErrTooFewPoints) throw;
+                    QZ_LOGW("ShapeMatch", QStringLiteral("层数兜底：按 6 层重训顶层提不出点（HALCON #8510），保留 %1 层的模型").arg(static_cast<int>(nLevels0)));
+                }
+            }
+        }
         setParam(model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
         setParam(model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
         const HalconCpp::HXLDCont contours = model.GetShapeModelContours(1);   // 裁定 R8：设完原点再取
@@ -400,18 +520,21 @@ bool ShapeMatchTool::train(QString* pErr) {
             // 20260917 ZJH 训练完成先把模型的「体格」写进日志：层数 / 首层与顶层点数 / 角度步长。以前训练成功一行日志都没有，
             // 现场只能靠猜「为什么这么慢」。顶层点数过线时另给一条 WARN，写明该改哪个参数
             const Hlong nLevels = model.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L();
-            const Hlong nPtsL1 = countContourPoints(contours);
-            const Hlong nPtsTop = nLevels > 1 ? countContourPoints(model.GetShapeModelContours(nLevels)) : nPtsL1;
+            const Hlong nPtsFinal = countContourPoints(contours);
+            const Hlong nPtsTop = nLevels > 1 ? countContourPoints(model.GetShapeModelContours(nLevels)) : nPtsFinal;
             const double dStepDeg = model.GetGenericShapeModelParam(HalconCpp::HTuple("angle_step"))[0].D() * 180.0 / kPi;
-            QZ_LOGI("ShapeMatch", QStringLiteral("训练完成：模型区域 %1×%2 px，金字塔 %3 层，点数 首层 %4 / 顶层 %5，角度步长 %6°")
+            QZ_LOGI("ShapeMatch", QStringLiteral("训练完成：模型区域 %1×%2 px，金字塔 %3 层，点数 首层 %4 / 顶层 %5，角度步长 %6°%7")
                                       .arg(static_cast<int>(r.dC2 - r.dC1 + 1)).arg(static_cast<int>(r.dR2 - r.dR1 + 1))
-                                      .arg(static_cast<int>(nLevels)).arg(static_cast<qint64>(nPtsL1)).arg(static_cast<qint64>(nPtsTop)).arg(dStepDeg, 0, 'f', 3));
+                                      .arg(static_cast<int>(nLevels)).arg(static_cast<qint64>(nPtsFinal)).arg(static_cast<qint64>(nPtsTop)).arg(dStepDeg, 0, 'f', 3)
+                                      .arg(nSmoothApplied > 0 ? QStringLiteral("，平滑 %1%2").arg(nSmoothApplied).arg(bTextureMode ? QStringLiteral("（纹理模板）") : QString()) : QString()));
             if (nPtsTop > kWarnTopLevelPoints) {
-                QZ_LOGW("ShapeMatch", QStringLiteral("模型顶层还有 %1 个点（金字塔只有 %2 层）：粗搜索会很慢（20 MP 图 ±180° 实测 51 s/帧）——"
+                QZ_LOGW("ShapeMatch", QStringLiteral("模型顶层还有 %1 个点（金字塔 %2 层）：粗搜索会很慢（20 MP 图 ±180° 实测 51 s/帧）——"
                                                      "把 numLevels 手动加到 4–6 层、缩小模型区域，或把角度范围收窄")
                                           .arg(static_cast<qint64>(nPtsTop)).arg(static_cast<int>(nLevels)));
             }
         }
+        m_nSmoothApplied = nSmoothApplied;
+        m_bTextureMode = bTextureMode;
         const double dRefRow = dCentRow + m_params.originRow(), dRefCol = dCentCol + m_params.originCol();
         if (m_bClutter) {
             // 20260907 ZJH 文档：负区域不得与最终模型轮廓相交。轮廓从模型坐标系搬回参考图（平移到原点位置），转区域后与负区域求交
@@ -536,7 +659,8 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         double dCentRow = 0, dCentCol = 0;
         QString strDigest;     // 摘要文件里记的建模输入 MD5；缺键时是空串
         QString strTrainedRef; // 摘要文件里记的参考图（训练这份模型时用的那张）；缺键时是空串
-        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, &strTrainedRef, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
+        int nSmoothApplied = 0;   // 20260917 ZJH 训练时对参考图做过的平滑尺寸，查找侧照做
+        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
         // 20260909 ZJH U1-d 终审 C2：**盘上这份模型是不是按当前这组建模参数训的**——不是就不认。
         // 起因：applyParams 里 bTrainRequested/bSourceChanged/bBuildInputsChanged 都带 `m_bParamsEverSet &&`，
         // 新实例的首次调用三者恒为 false，于是只走 loadModel()。本地执行器每次没有缓存实例时都是这条路：
@@ -588,6 +712,8 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         applySearchParams();
         m_dRefRow = dCentRow + m_params.originRow();
         m_dRefCol = dCentCol + m_params.originCol();
+        m_nSmoothApplied = nSmoothApplied;   // 20260917 ZJH 与模型同生同死
+        m_bTextureMode = false;              // 只从盘上读时不知道当初走没走纹理模式；摘要里的 textureMode 只给检视看
         m_strNoModelReason.clear();
         m_bHasModel = true;
         return true;
@@ -661,7 +787,9 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     }
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
-        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20260917 ZJH 纹理模板：模型是在平滑过的参考图上训的，输入图要做同样的平滑，边缘剖面才对得上（20 MP 高斯 7 实测 6 ms）
+        if (m_nSmoothApplied > 0) img = img.GaussFilter(static_cast<Hlong>(m_nSmoothApplied));
         // 20260912 ZJH A3-T1 搜索区域：此前对**整幅图**做 FindGenericShapeModel。在半导体这类超高分辨率
         // 相机上（29 MP / 150 MP）这是纯浪费——零件只占视野一小块，金字塔顶层仍要把整幅扫一遍。
         // searchMode=roi 时先 ReduceDomain 再查找，HALCON 只在 domain 内找候选。

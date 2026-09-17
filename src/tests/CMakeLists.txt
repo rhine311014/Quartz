@@ -133,6 +133,7 @@ add_executable(quartz_tests
     TestShapeMatchGenericApi.cpp
     TestShapeMatchMask.cpp
     TestShapeMatchMulti.cpp
+    TestShapeMatchTexture.cpp
     TestRegionEdit.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑——配置解析/合成真值/CSV 与汇总报告
     TestEvalCore.cpp

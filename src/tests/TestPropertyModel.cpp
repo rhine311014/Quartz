@@ -35,7 +35,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     const QVector<PropertyRow> rows = model.rows();
     // 20260912 ZJH A3-T1：形状匹配新增 searchMode / searchRoi 两个现场层参数（可选搜索区域，缺省 full 不改行为），
     // 现场层 18 → 20，总数 39 → 41
-    REQUIRE(rows.size() == 41);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 20 + 专家 19 + 判定 2
+    // 20260917 ZJH 纹理模板：形状匹配专家层新增 textureMode / templateSmooth / minSize 三个建模参数，专家 19 → 22，总数 41 → 44
+    REQUIRE(rows.size() == 44);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 20 + 专家 22 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0;
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -49,7 +50,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     }
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi，现场层 18 → 20（缺省 full，不改既有行为）
     CHECK(nField == 20);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场层计数
-    CHECK(nExpert == 19);  // 20260907 ZJH SM Task 2 参数集：形状匹配专家层计数
+    CHECK(nExpert == 22);  // 20260907 ZJH SM Task 2 参数集：形状匹配专家层计数
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);

@@ -2,6 +2,18 @@
 
 ## [2026-09-17]
 
+### 22:48 - 形状匹配·纹理模板：缺省自动把纹理件的模型从 549243 点收到 ≈1000 点（用户「训练出来干扰太多」）
+- **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`, `src/09界面/节点设置/TemplateArtifacts.cpp`, `src/tests/TestShapeMatchTexture.cpp`（新增）, `src/tests/TestShapeMatch.cpp`, `src/tests/CMakeLists.txt`, `src/06检测工具/README.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 用户 09-17 在 20 MP 红外同轴光图上框 2137×2086 训练，模板缩略图绿线铺满整个件——549243 点 / 89610 条轮廓，全是点阵纹理；对比基恩士 ShapeTrax 只有一圈轮廓。
+  **根因**：HALCON 自动对比度的定义是「把模型和噪声分开」（文档：MinContrast separates the model from the noise），分不开纹理——这批图纹理梯度 p90=77、轮廓平均 68，任何单一阈值切不干净（80/80 仍 89514 点，120/100 报 #8510）。解决方案指南 II-B §3.2 图 3.6 给的正是滞后阈值 + min_size，但前提是两者在梯度轴上分得开；先得让它们分开。
+  **做法（缺省 auto，老行为逐位不变）**：加 `textureMode`（auto/off）、`templateSmooth`（0=自动）、`minSize`（0=自动）三个专家参数。自动训完若首层点数 > 区域周长 10 倍（纹理特征；干净轮廓 2–3 倍：brake_disk 2.2、合成件 0.7），进入纹理模板：平滑逐级 3→5→7→9（上限短边/40）× 分位数 p99.5→99→98→96 定高阈、0.7× 低阈、周长/80 最小段长；候选合格 = 点数 ≥ 100、平均段长 ≥ 12 px（轮廓几十像素、纹理 4 px）、点数 ≤ 周长 3 倍；每档平滑取第一个合格的，各档按平均段长选优。查找时对输入图做同样平滑（20 MP 高斯 7 实测 6 ms），平滑尺寸随模型写进 .model.json（smoothApplied），只给 modelFile 的实例照读。层数兜底：numLevels 自动、层数 < 4 且顶层 > 2000 点时按 6 层重训一次。三个新键只在非缺省时进摘要，老资产不会被判「不匹配」。检视信息行加「平滑 N · 纹理模板」。
+  **真图**（同一区域）：HALCON 自动 549243 点 / 2 层 / ±180° 51 s 超时 → 纹理模板 816 点 / 15 条 / 8 层（顶层 27 点）/ 0.011 s，整条工位无头 22 ms/帧，参考图 0.993、另一件 0.912、平移旋转自身位置误差 0.12 px。
+  **试过不采用**：二值化取外形 0.40 分（过曝软边的灰度台阶与梯度峰不重合）；只设高阈 60 首层剩 13 点位姿锁到纹理（偏 70 px）；只靠 min_size 不平滑 166301 点；只看点数选优会选到假模型；「点数 ≥ 周长 1/4」当下限——point_reduction 让点数远少于轮廓像素，改绝对值 100。
+  **用例**（TDD，先红后绿）：合成「软轮廓 + 5 px 点阵」纹理件（校准时发现 HALCON 自动估计对点灰度不单调：100 → 1 条轮廓，80/120 → 4500 条），缺省自动 → textureMode/smoothApplied 落盘、轮廓 ≤ 60 条、平均段长 ≥ 12、平移 (12.3,−7.6) 转 5° 位姿到 1 px / 0.3°、第二个实例只读 modelFile 同样带平滑；干净件一个数不变；textureMode=off 回到纯 HALCON（4547 条）；手填平滑/对比度/minSize 优先；奇偶校验；load(save()) 恒等。TestShapeMatchTexture 2 组 55 断言、TestShapeMatch 13 组 298 断言全绿；界面线的 TestPropertyModel 行数断言随专家参数 19 → 22 改成 44 行。
+  **闸门**（工作树 `shapematch-texture`，分支 `fix-shapematch-texture`）：`--clean-first` 全量重建 0 警告 0 错误；全量 **925 passed / 0 failed / 1 skipped**（22079 断言）；无头 `pass=20 result=ok`、`loaded=31`；GUI 12 s 冒烟 `ExitCode=0`、`[ERROR]` 0 条；真图方案无头 5 帧 pass=5、22 ms/帧
+- **关联功能**: 形状匹配 / 算法线
+
 ### 20:22 - 形状匹配大图训练失败：跨键校验 + 两条 HALCON 错误译中文 + 训练统计/慢查找 WARN + 设置窗口失败落日志
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/09界面/节点设置/NodeSetupController.cpp`, `src/tests/TestShapeMatch.cpp`, `src/06检测工具/README.md`
 - **修改类型**: 修改
