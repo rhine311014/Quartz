@@ -2,6 +2,25 @@
 
 ## [2026-09-17]
 
+### 23:41 - 形状匹配「像基恩士一样干净」：画区域即训练、现场档收到九项、缺省参数逐键对照 HALCON 手册（用户 09-17）
+- **修改文件**: `src/09界面/节点设置/{TemplateArtifacts.h,TemplateArtifacts.cpp,NodeSetupController.h,NodeSetupController.cpp}`、`src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/tests/{TestTemplateArtifacts.cpp,TestNodeSetupController.cpp,TestPropertyModel.cpp}`、`src/06检测工具/README.md`、`src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-17「把你说这个改成默认参数，看看基恩士的怎么这么干净简洁……是不是没按 HALCON 官方文档写」。三件事：
+  ① **画区域即训练**（基恩士画完搜索对象就出轮廓，没有"先点训练"；#3111 的现场正是参考图还停在 640×512 示例图、区域却画在 20 MP 工作图上）：
+  `onRoiEdited` 提交 `modelRoi` 前先 `checkReferenceImage`——参考图未设 / 文件不在 / 图幅与当前工作图不同，三种都先把当前工作图存成参考图
+  （`saveWorkingImageAsReference` = 原训练链前半段，不递增训练计数：refImage 变了算子自己重训，紧接着的区域提交再训一次），图幅相同就不动
+  （金样参考图不能被顺手换掉，要换走「训练」）。先参考图后区域，反过来会先报一次出界。模板类节点按规格里有无 `refImage` 判，灰度/形变匹配同享。
+  图幅只读图头（QImageReader::size），20 MP 参考图不整张读。
+  ② **现场档收到九项**：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域；掩模、负区域、最大重叠、排序、
+  缩放（1+6）共 11 行挪专家档（勾「显示专家参数」才露出）。键名 / 缺省 / 语义一个不改，老方案逐位不变。「训练」按钮提示改成说清它现在是"重新取参考图并建模"。
+  ③ **缺省参数逐键对照 HALCON 手册**（`set_generic_shape_model_param` 26.05 参考页 + Solution Guide II-B §2.4/§3.2，表在 `06检测工具/README.md`）：
+  全周角度、min_score 0.5、greediness 0.9、max_overlap 0.5、metric use_polarity、各 auto 都是 HALCON 自己的缺省；唯一实质差别是 num_matches 1 对 all
+  （手册 §2.4.4：限个数时逐层淘汰，多件相似场景宜多找几个再选——单件场景 1 更快，保留，现场按需调大）；subpixel 高一档是有意的。
+  用户报的"不稳"三件事（黑角 #8510、参数自相矛盾 #8675、纹理 549243 点）都在参数之外，算法线 09-17 已逐个修掉。
+- **验证**: 新用例 TestTemplateArtifacts（四种结论 + 无工作图不判）与 TestNodeSetupController（图幅不同→先存后提；同幅不动金样；清空后再存；searchRoi 不触发）与修法同一批写、没单独跑红灯——第一条断言「提交 ROI 那一刻 refImage 已是新参考图」在改前必红（旧代码不碰 refImage）；
+  TestPropertyModel 计数改现场 9 / 专家 33（总数 44 不变）。全量 **928 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟（离屏平台）`ExitCode=0`。
+- **关联功能**: 节点设置窗口（形状 / 灰度 / 形变匹配的模板登录）；形状匹配属性表分层
+
 ### 23:25 - HalconView：原生句柄被重建后 HWindow 挂在死句柄上（设置窗口整片白），按 WinIdChange / #5154 自愈
 - **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`
 - **修改类型**: 修改

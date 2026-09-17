@@ -384,7 +384,10 @@ M0 收口 → M1-T1…T7 全部提交，最近八个提交：T3 → 主从上屏
 - [x] 09-17 用户「合并回 main 并推送」：算法线的 `4b619e8` 已把本分支 `aac7b45` 并进去并快进 `main` 推送到 `c7852a4`；
       本分支 `--ff-only` 到同一提交并推送。合并后的树在本工作树复验：0 警告、**922 passed / 0 failed**、无头 `pass=20`
       且插件 `loaded=31`、GUI 12 s 冒烟 `ExitCode=0`、`[ERROR]` 0 条（本机没部署 qoffscreen.dll，是真屏全屏跑的 12 s）。
-- [ ] **人工验收**：`docs/验收记录-界面线-0915.md` §4 的清单（含 09-16 新增两条：文件夹回放循环、全屏 + 退出）。
+- [x] 09-17 用户「把你说这个改成默认参数，看看基恩士的怎么这么干净简洁……是不是没按 HALCON 官方文档写」（同一句也发给了算法线，那边把纹理模板做成缺省 auto）：
+      界面线做了画区域即训练（`checkReferenceImage` + `saveWorkingImageAsReference`）、形状匹配现场档收到九项、缺省参数逐键对照手册
+      （表在 `06检测工具/README.md`，唯一实质差别 num_matches 1 对 all）。工作树 `.claude/worktrees/ui-shapematch-clean`，全量 928 passed。
+- [ ] **人工验收**：`docs/验收记录-界面线-0915.md` §4 的清单（含 09-16 两条：文件夹回放循环、全屏 + 退出；09-17 一条：画区域即训练 + 九行设定页）。
 - [ ] 跨线：ROI 椭圆/环算子侧（`docs/跨线协调-ROI形状.md` 第二版）→ 算法线；`Solution::setNodeExtra` 的加入 → 架构线知会（已记 DEVLOG）。
 
 ## 4. 关键文件

@@ -36,7 +36,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260912 ZJH A3-T1：形状匹配新增 searchMode / searchRoi 两个现场层参数（可选搜索区域，缺省 full 不改行为），
     // 现场层 18 → 20，总数 39 → 41
     // 20260917 ZJH 纹理模板：形状匹配专家层新增 textureMode / templateSmooth / minSize 三个建模参数，专家 19 → 22，总数 41 → 44
-    REQUIRE(rows.size() == 44);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 20 + 专家 22 + 判定 2
+    // 20260917 ZJH 用户 09-17「像基恩士一样干净」：掩模 / 负区域 / 最大重叠 / 排序 / 缩放（1+6）共 11 行挪专家档，现场 20 → 9、专家 22 → 33，总数不变
+    REQUIRE(rows.size() == 44);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场 9 + 专家 33 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0;
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -49,8 +50,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
         if (r.strKey == QStringLiteral("minScore")) { CHECK(r.type == ParamType::Double); CHECK(r.varMin.toDouble() == doctest::Approx(0.1)); CHECK(r.varMax.toDouble() == doctest::Approx(1.0)); }
     }
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi，现场层 18 → 20（缺省 full，不改既有行为）
-    CHECK(nField == 20);   // 20260907 ZJH SM Task 2 参数集：形状匹配现场层计数
-    CHECK(nExpert == 22);  // 20260907 ZJH SM Task 2 参数集：形状匹配专家层计数
+    CHECK(nField == 9);    // 20260917 ZJH 现场档九项：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域
+    CHECK(nExpert == 33);  // 20260917 ZJH 22 + 从现场档挪来的 11
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);

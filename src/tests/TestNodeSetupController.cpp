@@ -17,6 +17,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QImage>   // 20260917 ZJH 画区域即训练：读回参考图像素判"这次到底有没有重写"
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QVariantMap>
@@ -278,4 +279,85 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     ctl.onRegionCancel();
     CHECK_FALSE(ctl.sessionActive());
     CHECK(lstSession.last() == false);            // 区域会话收尾同样必须是 false
+}
+
+// 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓）。断言的是控制器在提交 ROI **之前**做了什么：
+// fnApplyRoi 被调那一刻方案里的 refImage 已经指向新写的参考图；图幅相同的第二次不重写；清空 refImage 后第三次又会写
+TEST_CASE("NodeSetupController 09-17: 画区域即训练——参考图图幅不同/未设时先把当前工作图存成参考图再提交 ROI，图幅相同不动它") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+    REQUIRE(sol.station(QStringLiteral("工位1")) != nullptr);
+    REQUIRE(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配")) != nullptr);
+
+    FakeSetupView view;
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    QStringList lstApplied;      // fnApplyRoi 收到的键，按次序
+    QStringList lstRefAtApply;   // 每次提交 ROI 那一刻方案里的 refImage
+    ctl.setHooks(nullptr,
+                 [&](const QString&, const QString& strNode, const QString& strKey, const QVariantMap& roi) {
+                     lstApplied << strKey;
+                     lstRefAtApply << paramOf(sol, strNode, QStringLiteral("refImage")).toString();
+                     CHECK(roi.contains(QStringLiteral("r1")));
+                 },
+                 [](const QString&, bool) {});
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    const QVariantMap roi{{"r1", 10.0}, {"c1", 10.0}, {"r2", 40.0}, {"c2", 50.0}};
+    const QString strRefRel = QStringLiteral("assets/工位1/形状匹配.ref.png");
+    const QString strRefAbs = foundation::Paths::recipes() + QStringLiteral("/") + strRefRel;
+
+    // ① default.json 的参考图是 640×512 的示例图，假视图的工作图是 64×48：图幅不同 → 提交 ROI 前先把工作图存成参考图
+    ctl.onRoiEditRequested(QStringLiteral("modelRoi"), QStringLiteral("rect1"), roi);
+    REQUIRE(view.roiEditing());
+    view.endRoiEdit(true);
+    REQUIRE(lstApplied.size() == 1);
+    CHECK(lstApplied[0] == QStringLiteral("modelRoi"));
+    CHECK(lstRefAtApply[0] == strRefRel);          // 提交 ROI 那一刻 refImage 已经换成新参考图（先参考图后区域）
+    REQUIRE(QFile::exists(strRefAbs));
+    {
+        const QImage img(strRefAbs);
+        CHECK(img.width() == 64);
+        CHECK(img.height() == 48);
+    }
+    // 不递增训练计数：refImage 变了算子自己按"建模输入已改"重训，再叠一次 trainRequest 就是三次训练
+    CHECK(paramOf(sol, QStringLiteral("形状匹配"), QStringLiteral("trainRequest")).toLongLong() == 0);
+
+    // ② 参考图已是 64×48、与工作图同幅：第二次画区域不动它。先把盘上那张改成全 77 的同幅图当"金样"，提交后仍是 77
+    {
+        HalconCpp::HImage gold;
+        gold.GenImageConst("byte", 64, 48);
+        gold = gold.ScaleImage(0.0, 77.0);
+        gold.WriteImage("png", 0, strRefAbs.toStdString().c_str());
+    }
+    ctl.onRoiEditRequested(QStringLiteral("modelRoi"), QStringLiteral("rect1"), roi);
+    view.endRoiEdit(true);
+    REQUIRE(lstApplied.size() == 2);
+    CHECK(QImage(strRefAbs).pixelColor(0, 0).red() == 77);   // 金样没被顺手换掉
+
+    // ③ refImage 清空（未设）：第三次画区域又会把工作图（全 0）存进去
+    {
+        QString strErr;
+        QStringList lstFixes;
+        REQUIRE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("形状匹配"), QStringLiteral("refImage"), QString(), reg(), &strErr, &lstFixes));
+    }
+    ctl.onRoiEditRequested(QStringLiteral("modelRoi"), QStringLiteral("rect1"), roi);
+    view.endRoiEdit(true);
+    REQUIRE(lstApplied.size() == 3);
+    CHECK(lstRefAtApply[2] == strRefRel);
+    CHECK(QImage(strRefAbs).pixelColor(0, 0).red() == 0);
+
+    // ④ 不是模型区域的 ROI 键（比如卡尺的 measureRoi）不碰参考图：换个目标节点提交，refImage 那一行一个字不动
+    // （本方案里「卡尺」的量测框键名以规格为准，这里只验证"非 modelRoi 键不触发"这一条：用同一节点的 searchRoi）
+    {
+        HalconCpp::HImage gold;
+        gold.GenImageConst("byte", 64, 48);
+        gold = gold.ScaleImage(0.0, 33.0);
+        gold.WriteImage("png", 0, strRefAbs.toStdString().c_str());
+    }
+    ctl.onRoiEditRequested(QStringLiteral("searchRoi"), QStringLiteral("rect1"), roi);
+    view.endRoiEdit(true);
+    REQUIRE(lstApplied.size() == 4);
+    CHECK(lstApplied[3] == QStringLiteral("searchRoi"));
+    CHECK(QImage(strRefAbs).pixelColor(0, 0).red() == 33);
 }

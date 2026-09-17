@@ -15,7 +15,8 @@ abi::ParamSpec button(const char* szKey, const char* szLabel, const char* szTip)
 }
 // 20260907 ZJH 缩放范围键只在对应模式下显示（PropertyModel::isVisible 按 lstShowWhen 判）
 abi::ParamSpec scaleRange(const char* szKey, const char* szLabel, double dDef, const char* szMode) {
-    abi::ParamSpec s = dbl(szKey, szLabel, abi::ParamTier::Field, "缩放", dDef, 0.1, 10.0); s.strDependKey = QStringLiteral("scaleMode"); s.lstShowWhen = {QString::fromUtf8(szMode)}; return s;
+    // 20260917 ZJH 随 scaleMode 整组挪专家档
+    abi::ParamSpec s = dbl(szKey, szLabel, abi::ParamTier::Expert, "缩放", dDef, 0.1, 10.0); s.strDependKey = QStringLiteral("scaleMode"); s.lstShowWhen = {QString::fromUtf8(szMode)}; return s;
 }
 }
 const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
@@ -27,20 +28,23 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         roi.lstEnumText = {QStringLiteral("rect1")};
         roi.strTip = QStringLiteral("参考图上的模型区域；在图上画或填四个数");
         v.push_back(roi);
-        v.push_back(button("train", "训练", "用当前冻结帧作参考图，按模型区域建模"));
-        v.push_back(button("editMask", "编辑掩模", "在参考图上画要忽略的区域（可累加多个图形）"));
-        v.push_back(button("editClutter", "编辑负区域", "在参考图上画不该出现东西的区域；找到的实例若此处有杂波则按 maxClutter 剔除"));
+        v.push_back(button("train", "训练", "把当前工作图存成参考图并重新建模。画模型区域时若参考图未设 / 文件不在 / 图幅与工作图不同，会自动先做这一步"));
+        // 20260917 ZJH 用户 09-17 对照基恩士「干净简洁」：现场档只留画区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 /
+        // 搜索范围 / 搜索区域九项；掩模、负区域、最大重叠、排序、缩放整组挪到专家档（勾「显示专家参数」才露出）。键名 / 缺省 / 语义一个不改，
+        // 老方案逐位不变——改的只是属性表把它们摆在哪一层
+        abi::ParamSpec bMask = button("editMask", "编辑掩模", "在参考图上画要忽略的区域（可累加多个图形）"); bMask.tier = T::Expert; v.push_back(bMask);
+        abi::ParamSpec bClutter = button("editClutter", "编辑负区域", "在参考图上画不该出现东西的区域；找到的实例若此处有杂波则按 maxClutter 剔除"); bClutter.tier = T::Expert; v.push_back(bClutter);
         v.push_back(button("inspect", "检视", "在参考图上叠显模型轮廓、训练域、掩模、负区域与原点，并回显自动估计的对比度"));
         // ---- 现场 / 查找 ----
         v.push_back(dbl("minScore", "最低分数", T::Field, "查找", 0.5, 0.1, 1.0));
         abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", -180.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
         abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 360.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
-        v.push_back(dbl("maxOverlap", "最大重叠", T::Field, "查找", 0.5, 0.0, 1.0));
+        v.push_back(dbl("maxOverlap", "最大重叠", T::Expert, "查找", 0.5, 0.0, 1.0));   // 20260917 ZJH 挪专家档（缺省 0.5 = HALCON 缺省）
         v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多返回多少个实例；标量字段永远是第 1 个"));
-        abi::ParamSpec sb = spec("sortBy", "排序", T::Field, "查找", P::Enum, QStringLiteral("score"));
+        abi::ParamSpec sb = spec("sortBy", "排序", T::Expert, "查找", P::Enum, QStringLiteral("score"));   // 20260917 ZJH 挪专家档
         sb.lstEnumText = {QStringLiteral("分数"), QStringLiteral("行"), QStringLiteral("列")}; sb.lstEnumValue = {QStringLiteral("score"), QStringLiteral("row"), QStringLiteral("col")}; v.push_back(sb);
         // ---- 现场 / 缩放 ----
-        abi::ParamSpec sm = spec("scaleMode", "缩放模式", T::Field, "缩放", P::Enum, QStringLiteral("none"));
+        abi::ParamSpec sm = spec("scaleMode", "缩放模式", T::Expert, "缩放", P::Enum, QStringLiteral("none"));   // 20260917 ZJH 整组挪专家档
         sm.lstEnumText = {QStringLiteral("不缩放"), QStringLiteral("各向同性"), QStringLiteral("各向异性")}; sm.lstEnumValue = {QStringLiteral("none"), QStringLiteral("iso"), QStringLiteral("aniso")}; v.push_back(sm);
         v.push_back(scaleRange("isoScaleMin", "缩放下限", 0.9, "iso"));
         v.push_back(scaleRange("isoScaleMax", "缩放上限", 1.1, "iso"));

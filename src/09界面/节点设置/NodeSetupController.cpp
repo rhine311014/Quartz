@@ -85,6 +85,23 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
     const QString strStation = m_strTargetStation;
     const QString strNode    = m_strTargetNode;
 
+    // 20260917 ZJH 「画区域即训练」（用户 09-17）：写参考图 + 提交 refImage 抽成 saveWorkingImageAsReference，
+    // onRoiEdited 提交模型区域前也走这半段；本函数 = 那半段 + 递增训练计数
+    if (!saveWorkingImageAsReference(strStation, strNode, pErr, pRefPath)) return false;
+
+    // 20260907 ZJH SM Task 8：读旧计数 +1 提交这一段抽成 bumpTrainRequest——区域会话「完成」（onRegionFinish）
+    // 写完 .hobj/setParam 之后也要提交同一个 trainRequest 计数，让形状匹配的 applyParams 按新的掩模/负区域重建模型
+    if (!bumpTrainRequest(strStation, strNode, pErr)) return false;
+
+    // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
+    // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
+    // 20260909 ZJH U1-d Task 4：本类不认识属性面板，改发 paramsChanged 让宿主去 refresh()
+    emit paramsChanged();
+    hint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
+    return true;
+}
+
+bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation, const QString& strNode, QString* pErr, QString* pRefPath) {
     // 20260904 ZJH pFrame 即使 bHasFrame 为真也可能是空指针（桥的在途上限，RecordView.h 注释原文）；
     // HalconView::currentFrame() 直接透传它内部的 m_pFrame，同样可能为空。训练要把这一帧写成文件，没有像素
     // 数据就没什么好训练的，礼貌拒绝而不是解引用空指针崩掉
@@ -139,17 +156,8 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
         return false;
     }
 
-    // 20260907 ZJH SM Task 8：读旧计数 +1 提交这一段抽成 bumpTrainRequest——区域会话「完成」（onRegionFinish）
-    // 写完 .hobj/setParam 之后也要提交同一个 trainRequest 计数，让形状匹配的 applyParams 按新的掩模/负区域重建模型
-    if (!bumpTrainRequest(strStation, strNode, pErr)) return false;
-
-    // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
-    // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
-    // 20260909 ZJH U1-d Task 4：本类不认识属性面板，改发 paramsChanged 让宿主去 refresh()
-    emit paramsChanged();
     // 20260904 ZJH 把写出去的那张参考图的绝对路径回传给调用方，弹框里点名到文件，用户不用去文件管理器里翻
     if (pRefPath) *pRefPath = strFullPath;
-    hint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
     return true;
 }
 
@@ -341,7 +349,38 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
     // 回显、拒绝提示、Roi 摘要刷新、paramCommitted 全部重写一遍，"提交只有一条路"这条设计 §6.2 的约束就破了。
     // 20260909 ZJH U1-d Task 4：钉住的工位/节点随钩子一起交给宿主——"面板此刻指着谁""预览按哪个节点过滤"
     // 都只有宿主知道，那段比对与回指（含 C3(b) 画布选中锁生效时两者本就相同的说明）原样留在宿主的钩子里
+    // 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。#3111 的现场就是
+    // 这条路：参考图还是 640×512 的示例图，用户在 20 MP 工作图上画区域，属性表一提交算子按旧参考图重训、区域整个出界。
+    // 模板类节点（规格里有 refImage）提交模型区域前先核参考图：未设 / 文件不在 / 图幅与当前工作图不同，先把当前工作图存成
+    // 参考图再提交区域；图幅相同就不动它——用户特意留的金样参考图不能被顺手换掉，要换走「训练」按钮。
+    // 顺序必须是先参考图后区域：反过来第一次重训会拿新区域套旧参考图，先报一次出界再被第二次覆盖
+    if (strKey == QStringLiteral("modelRoi") && nodeHasReferenceImage(strStation, strNode)) {
+        const RefCheck chk = checkReferenceImage(m_solution, strStation, strNode, m_view.workingImage());
+        if (chk.why != RefRefresh::None) {
+            QString strSaveErr, strRefPath;
+            if (saveWorkingImageAsReference(strStation, strNode, &strSaveErr, &strRefPath)) {
+                QZ_LOGI("NodeSetup", QStringLiteral("画区域即训练：%1，已把当前工作图存成参考图 %2（%3/%4）").arg(chk.strText, strRefPath, strStation, strNode));
+                emit paramsChanged();   // 面板里 refImage 那一行与模板窗格都要跟上
+                hint(QStringLiteral("%1，已把当前工作图存成参考图").arg(chk.strText), false);
+            } else {
+                // 存不下来（写盘失败 / 路径被拒）不拦区域提交：区域本身合法，算子那边会按自己的口径报"参考图不对"
+                QZ_LOGW("NodeSetup", QStringLiteral("画区域即训练：%1，存参考图失败：%2（%3/%4）").arg(chk.strText, strSaveErr, strStation, strNode));
+                hint(QStringLiteral("%1，存参考图失败：%2").arg(chk.strText, strSaveErr), true);
+            }
+        }
+    }
     if (m_fnApplyRoi) m_fnApplyRoi(strStation, strNode, strKey, roi);
+}
+
+bool NodeSetupController::nodeHasReferenceImage(const QString& strStation, const QString& strNode) const {
+    // 20260917 ZJH 按算子规格判，不按类型名硬编码：形状匹配 / 灰度匹配 / 形变匹配都声明了 refImage，将来再加模板类算子也自动纳入
+    const vision::StationDef* pStation = m_solution.station(strStation);
+    const vision::FlowNode* pNode = pStation ? pStation->flow.node(strNode) : nullptr;
+    if (!pNode) return false;
+    for (const abi::ParamSpec& sp : m_registry.paramSpecs(pNode->strType)) {
+        if (sp.strKey == QStringLiteral("refImage")) return true;
+    }
+    return false;
 }
 
 void NodeSetupController::onRoiEditCancelled() {
