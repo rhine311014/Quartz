@@ -93,6 +93,10 @@ protected:
 
 private:
     void ensureWindow();     // 20260904 ZJH 第一次 show 时建 HWindow（此前 winId() 还没有真句柄）
+    // 20260917 ZJH 用户现场（卡尺设置窗口整片白）：控件的原生 HWND 被 Qt 重建后，HWindow 还挂在已销毁的旧句柄上，
+    // 此后每次 SetWindowExtents 都报 #5154（探针证实：父 HWND 销毁 → set_window_extents 恰好是这个码），一笔都画不出来。
+    // 句柄一变（QEvent::WinIdChange）或 resize 时撞到 #5154，就把 HWindow 按新句柄重建、drawing object 重新挂上、重画
+    void recreateWindow(const char* szWhy);
     void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
     void drawOverlays();
     void drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter);   // 20260907 ZJH drawOverlays 的主体抽出来，静态叠加复用

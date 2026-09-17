@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "Overlay.h"
 #include "Theme.h"   // 20260907 ZJH ensureWindow() 里 HALCON 清屏色取自令牌 colorImageBg，见该函数注释
+#include <QEvent>
 #include <QMouseEvent>
 #include <QPaintEvent>   // 20260904 ZJH 缺陷 1 修复：新增的 paintEvent 重载要这个事件类型的完整定义
 #include <QResizeEvent>
@@ -11,6 +12,10 @@
 #include <vector>
 
 namespace quartz::ui {
+namespace {
+// 20260917 ZJH H_ERR_WPVS（HErrorDef.h:1190）「Wrong values for image area」：set_window_extents 在父 HWND 已销毁时报它
+constexpr Herror kErrWindowAreaInvalid = 5154;
+}   // namespace
 
 HalconView::HalconView(QWidget* pParent)
     : QWidget(pParent) {
@@ -439,6 +444,9 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
             QZ_LOGW("HalconView", QStringLiteral("resizeEvent 失败：%1（逻辑 %2x%3，物理 %4x%5）")
                                       .arg(QString::fromUtf8(e.ErrorMessage().Text()))
                                       .arg(width()).arg(height()).arg(deviceExtent().width()).arg(deviceExtent().height()));
+            // 20260917 ZJH #5154 = HWindow 的父句柄已销毁（探针 setpart/main.cpp 逐一排过：巨大/越界的 part、超出父窗口的
+            // extents 都不报这个码，只有父 HWND 被 DestroyWindow 之后才报）——当场按新句柄重建，不让白屏留到下一次
+            if (e.ErrorCode() == kErrWindowAreaInvalid) recreateWindow("resize 撞 #5154");
         }
     }
     QWidget::resizeEvent(pEvent);
@@ -539,6 +547,9 @@ bool HalconView::event(QEvent* pEvent) {
     // 与 I1 修复前同样的"图像只填一部分"症状，只是触发条件从"这台机器的缩放设置"变成"挪到另一块屏幕"。
     // m_pWindow 判空：DevicePixelRatioChange 在窗口还没开成功时也可能先于 showEvent 到达（比如构造后立刻被
     // 加进一个已经跨屏的布局），此时没有原生句柄可设，交给随后真正的 ensureWindow() 用当时的 DPI 一次性算对
+    // 20260917 ZJH 原生句柄变了（祖先控件后来变成原生窗口、被重新挂父等都会让 Qt 销毁再重建本控件的 HWND）：
+    // 旧 HWindow 的父窗口已经不存在，必须按新句柄重建，否则此后每次 SetWindowExtents 都是 #5154、画面一片白
+    if (pEvent->type() == QEvent::WinIdChange && m_pWindow) recreateWindow("WinIdChange");
     if (pEvent->type() == QEvent::DevicePixelRatioChange && m_pWindow) {
         try {
             const QSize szDev = deviceExtent();
@@ -549,6 +560,29 @@ bool HalconView::event(QEvent* pEvent) {
         }
     }
     return QWidget::event(pEvent);   // 20260907 ZJH 基类还要用这个事件做它自己的字体/DPI 内部记账，不能吞掉
+}
+
+void HalconView::recreateWindow(const char* szWhy) {
+    QZ_LOGW("HalconView", QStringLiteral("原生句柄已变（%1）：HALCON 窗口按新句柄重建").arg(QString::fromUtf8(szWhy)));
+    if (m_pWindow) {
+        // 旧窗口挂在已销毁的 HWND 上，detach 多半会抛：只是尽力而为，抛了也无所谓，下面照样 reset
+        try {
+            if (m_pDrawing) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
+            if (m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);
+        } catch (...) {
+        }
+        m_pWindow.reset();
+    }
+    ensureWindow();
+    if (!m_pWindow) return;   // 重建失败：ensureWindow 已记 ERROR 并写了 tooltip
+    try {
+        // 正在编辑的 ROI 不能丢：drawing object 句柄还活着，重新挂到新窗口上即可
+        if (m_pDrawing) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+        if (m_pDrawing2) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing2);
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("重建后重挂 drawing object 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    redraw();
 }
 
 void HalconView::ensureWindow() {

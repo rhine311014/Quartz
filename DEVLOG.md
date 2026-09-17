@@ -2,6 +2,21 @@
 
 ## [2026-09-17]
 
+### 23:25 - HalconView：原生句柄被重建后 HWindow 挂在死句柄上（设置窗口整片白），按 WinIdChange / #5154 自愈
+- **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-17 23:15 现场：卡尺的节点设置窗口预览整片白（「测量找不到图片」），日志里从 23:15:04 起每次 resize 都是
+  `[HalconView] resizeEvent 失败：HALCON error #5154: Wrong values for image area（逻辑 1060x731，物理 1590x1097）`，同一张图的形状匹配设置窗口 22:59 却正常。
+  **排查**（scratch `setpart/main.cpp` 用真 HWindow 逐项探针）：巨大/越界/负坐标的 set_part、超出父窗口尺寸的 set_window_extents、
+  1×1 建窗、挂 drawing object，都**不**报 #5154；反向 part 报 #5174、0 尺寸报 #5122、NaN 报 #1302；**只有父 HWND 被 DestroyWindow 之后 set_window_extents 才报 #5154**。
+  结论：控件的原生 HWND 被 Qt 销毁重建（祖先后来变成原生窗口 / 重挂父等都会触发），HWindow 还挂在旧句柄上，从此一笔都画不出来，
+  WA_PaintOnScreen 的控件露出白底；resizeEvent 的 try 只包了 SetWindowExtents（redraw 有自己的 catch），所以日志落在 resizeEvent 这一句。
+  **修法**：① `event()` 收到 `QEvent::WinIdChange` 且已有 HWindow → `recreateWindow()`：detach 旧 drawing object（尽力）、reset、按新 winId 重建、
+  把正在编辑的 drawing object 重新挂上、重画；② resizeEvent 撞到 #5154 也走同一条自愈（双保险，句柄变化事件万一没到也能救回）。
+  哪一步触发了句柄重建还没抓到现行（卡尺流程特有；设置窗口树里没有 QOpenGLWidget / WA_NativeWindow 的控件），修后日志会记
+  「原生句柄已变（WinIdChange / resize 撞 #5154）」，下次复现直接能看到是哪条路
+- **关联功能**: 界面 HalconView / 节点设置窗口
+
 ### 23:05 - 形状匹配：模型区域落在参考图之外时报中文并指向「训练」（用户现场 #3111）
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`, `src/06检测工具/README.md`
 - **修改类型**: 修改
