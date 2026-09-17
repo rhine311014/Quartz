@@ -2,6 +2,14 @@
 
 ## [2026-09-17]
 
+### 23:05 - 形状匹配：模型区域落在参考图之外时报中文并指向「训练」（用户现场 #3111）
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`, `src/06检测工具/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-17 23:00 现场：缺省方案的参考图还是 640×512 的 brake_disk 示例图，工作图换成 20 MP 相机图后在图上画模型区域，属性表一提交算子就按旧参考图当场重训（终审 C1 的「建模输入改了立即重训」），区域整个落在 640×512 之外，HALCON 报 #3111「At least one input object has an empty region」；区域本身已进方案没丢，随后点「训练」用的就是新区域（日志 22:59:50 训练完成 2086×2025）。用例里同一情形因 clip_region 把区域裁空而报「训练区为空」，两句都对不上用户的操作。
+  修法：train() 读完参考图先按图幅核区域，完全不相交就报「模型区域（行 a–b，列 c–d）完全落在参考图（W×H）之外：参考图多半不是当前工作图——先点「训练」用当前帧作参考图，再画区域」；catch 里另把 #3111 译成同样的话兜底。部分出界仍交给 reduce_domain 自己裁。用例：200×200 参考图 + 20 MP 坐标的区域 → 文案含参考图尺寸与「训练」、不含 3111，模型作废；部分出界照常训练
+  另：截图里「模板缩略图右下角区域不对」是训练进行中的暂态——窗格在 onLocalRunFinished 才刷新，22:59:44 提交、22:59:50 训完，截图夹在中间，画的是旧 brake_disk 模型的小框压在新参考图上；训完自刷，不是缺陷
+- **关联功能**: 形状匹配 / 算法线
+
 ### 22:48 - 形状匹配·纹理模板：缺省自动把纹理件的模型从 549243 点收到 ≈1000 点（用户「训练出来干扰太多」）
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`, `src/09界面/节点设置/TemplateArtifacts.cpp`, `src/tests/TestShapeMatchTexture.cpp`（新增）, `src/tests/TestShapeMatch.cpp`, `src/tests/CMakeLists.txt`, `src/06检测工具/README.md`
 - **修改类型**: 修改 / 新增

@@ -43,6 +43,7 @@ Hlong countContourPoints(const HalconCpp::HXLDCont& cont) {
     return nPts;
 }
 constexpr Herror kErrClutterTooNear = 8515;   // 20260907 ZJH 裁定 T4-2：H_ERR_SM_CL_CONT（HErrorDef.h:2426）"Shape model contour too near to clutter region"
+constexpr Herror kErrEmptyRegion = 3111;   // 20260917 ZJH H_ERR_EMPTY_REGION：reduce_domain 的区域与图不相交（区域画在参考图之外）
 // 20260907 ZJH 0 = auto 的整型参数：HALCON 这些参数既收整数也收字符串 'auto'，两种类型只能在 HTuple 这层合流
 HalconCpp::HTuple autoOr(int n) { return n > 0 ? HalconCpp::HTuple(static_cast<Hlong>(n)) : HalconCpp::HTuple("auto"); }
 void setParam(const HalconCpp::HShapeModel& model, const char* szName, const HalconCpp::HTuple& htValue) { model.SetGenericShapeModelParam(HalconCpp::HTuple(szName), htValue); }
@@ -387,6 +388,20 @@ bool ShapeMatchTool::train(QString* pErr) {
         // 20260903 ZJH 偏差：ShapeMatchParams.h 里 Rect1 是命名空间级结构体（quartz::tools::Rect1），不是嵌套在
         // ShapeMatchParams 里的成员类型，写成 ShapeMatchParams::Rect1 编译不过（C2039）；同一命名空间下直接用 Rect1
         const Rect1 r = m_params.modelRoi();
+        // 20260917 ZJH 用户现场复盘：缺省方案的参考图是 640×512 的示例图，工作图换成 20 MP 相机图后在图上画区域，属性表一提交就按旧参考图
+        // 当场重训，区域整个落在参考图之外——HALCON 视 clip_region 状态要么把区域裁成空（「训练区为空」），要么在 reduce_domain 报
+        // #3111「At least one input object has an empty region」，两句都与用户的操作对不上号。先按图幅核一遍，说清尺寸和该怎么办
+        {
+            const Hlong nImgW = ref.Width().L(), nImgH = ref.Height().L();
+            if (r.dR2 < 0.0 || r.dC2 < 0.0 || r.dR1 > static_cast<double>(nImgH - 1) || r.dC1 > static_cast<double>(nImgW - 1)) {
+                if (pErr) *pErr = QStringLiteral("模型区域（行 %1–%2，列 %3–%4）完全落在参考图（%5×%6）之外：参考图多半不是当前工作图——"
+                                                 "先点「训练」用当前帧作参考图，再画区域。参考图：%7")
+                                      .arg(r.dR1, 0, 'f', 0).arg(r.dR2, 0, 'f', 0).arg(r.dC1, 0, 'f', 0).arg(r.dC2, 0, 'f', 0)
+                                      .arg(static_cast<qint64>(nImgW)).arg(static_cast<qint64>(nImgH)).arg(strRef);
+                m_bHasModel = false;
+                return false;
+            }
+        }
         HalconCpp::HRegion roi;
         roi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
         HalconCpp::HRegion domain = roi;
@@ -634,6 +649,10 @@ bool ShapeMatchTool::train(QString* pErr) {
         }
         // 20260917 ZJH #8675 正常情况下已被 ShapeMatchParams::fromSet 的跨键校验拦在前面；这里是纵深防御（两个阈值都 auto、
         // HALCON 估出的阈值仍低于 min_contrast 时会走到这里）
+        if (e.ErrorCode() == kErrEmptyRegion) {
+            if (pErr) *pErr = QStringLiteral("参考图上的模型区域为空（HALCON #3111）：区域可能画在参考图之外，参考图多半不是当前工作图——先点「训练」用当前帧作参考图。参考图：%1").arg(strRef);
+            return false;
+        }
         if (e.ErrorCode() == kErrMinContrast) {
             if (pErr) *pErr = QStringLiteral("最小对比度高于对比度阈值（HALCON #8675）：把 minContrast 调低，或把对比度阈值设为 0（自动）。参考图：%1").arg(strRef);
             return false;

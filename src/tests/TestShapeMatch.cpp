@@ -812,3 +812,33 @@ TEST_CASE("形状匹配: 训练区没有边缘（全黑）——#8510 译成中�
     Rig rig(black);
     CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
 }
+// 20260917 ZJH 用户现场复盘（23:00）：缺省方案的参考图是 640×512 的 brake_disk，工作图换成 20 MP 相机图后在图上画模型区域，
+// 属性表一提交就按旧参考图当场重训，区域整个落在 640×512 之外，HALCON 报「#3111 At least one input object has an empty region」——
+// 用户看到的是一句与他的操作毫无关系的英文。钉住：区域完全落在参考图之外时文案要说清参考图尺寸、区域范围、以及该怎么办（先点「训练」）
+TEST_CASE("形状匹配: 模型区域完全落在参考图之外——文案报参考图尺寸并指向「训练」，不再是 #3111 英文") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("outside");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());   // 200×200
+    ParamSet ps;
+    ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 画到 20 MP 图的坐标上：区域 (743..2829, 2310..4447) 与 200×200 的参考图不相交
+    ps.set("modelRoi", roi(743, 2310, 2829, 4447));
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains("参考图"));
+    CHECK(strErr.contains("200×200"));
+    CHECK(strErr.contains("训练"));
+    CHECK_FALSE(strErr.contains("3111"));
+    Rig rig(synthPart());
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);   // 不留旧模型
+    // 部分出界：裁到图内继续训（HALCON reduce_domain 本来就会裁），不报错
+    ps.set("modelRoi", roi(60, 60, 260, 260));
+    CHECK_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+}
