@@ -27,6 +27,17 @@
   无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
 - **关联功能**: 属性表 / 算子参数规格 / 工具箱
 
+### 22:12 - 给出「这种图该怎么搭流程」的实测方案：斑点粗定位 → 位置修正 → 拟合直线×2 精定位
+- **修改文件**: `src/06检测工具/README.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户问「所以这种图该怎么做」。拿三张真图把链路逐步验了一遍，写进 README。
+  ① **粗定位用斑点**：阈值 128 → 最大连通域 → 填洞 → 外接框左上角。点阵纹理是件内的孔，填掉即免疫；三件得 (895,2453)/(963,2418)/(882,2469)，与形状匹配的结果**一致到 4 px 以内**，耗时几毫秒。`other` 那张画面顶部有一条 12987 px 的杂散亮带，「取最大连通域」自动丢掉。
+  ② **位置修正**接粗角点，③ **拟合直线×2**（左边跨 900 px、上边跨 1000 px）求交得亚像素角点与角度，残差 1.6–3.6 px。④ 卡尺/找圆在精基准上量。
+  **固定 ROI 不行**的证据：拿固定窗口直接拟上边，`other` 的窗口罩住那条杂散亮带，残差从 2.5 px 跳到 120 px、角度错 8.1°。
+  **圆角不适合当主特征**：反算 R ≈ 1700 px（左边切点列 2460、上边切点行 898），半径这么大对圆心约束很弱。
+  **根子仍在采集端**：50.9% 像素顶在 252，残差都来自被削平的边
+- **关联功能**: 形状匹配 / 斑点 / 拟合直线 / 算法线
+
 ### 22:05 - P1「连线即数据」：连线自动绑定输入图键，输入图键改现场档下拉框（用户 09-18，参考 XXVision）
 - **修改文件**: `src/01视觉内核/{ToolRegistry.h,ToolRegistry.cpp}`、`src/09界面/编辑器/{ImageBinding.h,ImageBinding.cpp（新）,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,EditorWindow.cpp}`、`src/09界面/运行画面/PropertyModel.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{TestImageBinding.cpp（新）,TestPropertyModel.cpp,CMakeLists.txt}`
 - **修改类型**: 新增
