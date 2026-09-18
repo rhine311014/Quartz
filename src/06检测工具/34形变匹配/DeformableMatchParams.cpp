@@ -18,10 +18,12 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         roi.strTip = QStringLiteral("参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——"
                                     "描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）");
         v.push_back(roi);
-        abi::ParamSpec ri = spec("refImage", "参考图", T::Field, "模型", P::Text, QString());
+        abi::ParamSpec ri = spec("refImage", "参考图", T::Field, "模型", P::File, QString());
+        ri.strFileFilter = QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)");   // 20260918 ZJH P2：属性表给「浏览…」
         ri.strTip = QStringLiteral("训练用的参考图路径（相对路径按配方目录解）。给了它就能训；留空则只从「模型文件」装载");
         v.push_back(ri);
-        abi::ParamSpec mf = spec("modelFile", "模型文件", T::Field, "模型", P::Text, QString());
+        abi::ParamSpec mf = spec("modelFile", "模型文件", T::Field, "模型", P::File, QString());
+        mf.strFileFilter = QStringLiteral("模型文件 (*.dfm);;所有文件 (*)");   // 20260918 ZJH P2：属性表给「浏览…」
         mf.strTip = QStringLiteral("训练完落盘的路径（局部/透视是 .dfm，描述符是 .dsm，后缀按模式自动定）。**留空就只在内存里**——换配方或重启就没了");
         v.push_back(mf);
         abi::ParamSpec tr = spec("trainRequest", "训练计数", T::Expert, "模型", P::Int, 0);

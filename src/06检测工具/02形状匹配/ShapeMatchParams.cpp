@@ -10,6 +10,14 @@ abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, 
 abi::ParamSpec integer(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, int nDef, int nMin, int nMax, const char* szTip = "") {
     abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Int, nDef); s.varMin = nMin; s.varMax = nMax; s.strTip = QString::fromUtf8(szTip); return s;
 }
+// 20260918 ZJH P2：路径型参数的助手——比 spec() 多一个文件框过滤器。缺省值一律空串（路径没有"合理缺省"这回事）
+abi::ParamSpec pathSpec(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
+                        abi::ParamType type, const char* szFilter, const char* szTip) {
+    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, type, QString());
+    s.strFileFilter = QString::fromUtf8(szFilter);
+    s.strTip = QString::fromUtf8(szTip);
+    return s;
+}
 abi::ParamSpec button(const char* szKey, const char* szLabel, const char* szTip) {
     abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Field, "模型", abi::ParamType::Button, QVariant()); s.strTip = QString::fromUtf8(szTip); return s;
 }
@@ -75,10 +83,17 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(integer("countMin", "个数下限", T::Judge, "判定", 1, 0, 100, "0 = 不判个数"));
         // ---- 专家 ----
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
-        v.push_back(spec("refImage", "参考图", T::Expert, "模型", P::Text, QString()));
-        v.push_back(spec("modelFile", "模型文件", T::Expert, "模型", P::Text, QString()));
-        v.push_back(spec("maskFile", "掩模文件", T::Expert, "模型", P::Text, QString()));
-        v.push_back(spec("clutterFile", "负区域文件", T::Expert, "模型", P::Text, QString()));
+        // 20260918 ZJH P2（用户 09-18 对照 XXVision）：四个路径参数从裸文本框改成 File 型——属性表会给一个
+        // 「文本框 + 浏览…」，用户不必再手敲「assets/工位1/形状匹配.ref.png」这种路径（打错一个字的表现是
+        // 运行期报"文件不存在"）。值的语义一个字没变，仍是相对 recipes 的路径字符串，算子侧一行不用改
+        v.push_back(pathSpec("refImage", "参考图", T::Expert, "模型", P::File, "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)",
+                             "训练用的参考图。界面的「训练」按钮会自动把当前工作图存到这里，一般不用手填"));
+        v.push_back(pathSpec("modelFile", "模型文件", T::Expert, "模型", P::File, "模型文件 (*.gshm *.ncm *.dfm *.vam);;所有文件 (*)",
+                             "训练完落盘的模型（.gshm）。留空则只存在内存里，换方案或重启就没了"));
+        v.push_back(pathSpec("maskFile", "掩模文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
+                             "参考图上要忽略的区域（.hobj）。用「编辑掩模」按钮在图上画，一般不用手填"));
+        v.push_back(pathSpec("clutterFile", "负区域文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
+                             "参考图上不该出现东西的区域（.hobj）。用「编辑负区域」按钮在图上画"));
         v.push_back(integer("trainRequest", "训练计数", T::Expert, "模型", 0, 0, 1000000000));
         v.push_back(integer("numLevels", "金字塔层数", T::Expert, "建模", 0, 0, 10, "0 = auto"));
         v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));

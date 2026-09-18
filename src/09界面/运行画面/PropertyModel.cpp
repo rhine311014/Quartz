@@ -17,7 +17,10 @@ bool sameAsRowValue(const PropertyRow& row, const QVariant& value) {
     // 两边确实不等、仍会提交一次——那是终审 I5 记的潜伏项，出货五个算子的缺省值精度都不超过各自 nDecimals；
     // 不为一个当前不可达的场景引入"看着相等就算相等"的模糊判据
     case abi::ParamType::Double: return value.toDouble() == varCur.toDouble();
-    case abi::ParamType::Text:   return value.toString() == varCur.toString();
+    case abi::ParamType::Text:
+    // 20260918 ZJH P2：File / Folder 的值就是路径字符串，比较规则与 Text 相同
+    case abi::ParamType::File:
+    case abi::ParamType::Folder: return value.toString() == varCur.toString();
     case abi::ParamType::Enum:   return value == varCur;   // 枚举值原样存原样比，不做数值归一化
     case abi::ParamType::Roi:    return value.toMap() == varCur.toMap();
     case abi::ParamType::Button: return false;             // Button 从不提交值，走不到这里
@@ -47,12 +50,20 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         row.strDependKey = spec.strDependKey; row.lstShowWhen = spec.lstShowWhen; row.bOddOnly = spec.bOddOnly;
         row.varValue = pNode->params.contains(spec.strKey) ? pNode->params.value(spec.strKey) : spec.varDefault;
         if (spec.type == abi::ParamType::Roi) row.strRoiShape = roiShapeOf(spec);
+        row.strFileFilter = spec.strFileFilter;   // 20260918 ZJH P2：File 类型的文件框过滤器，原样搬过来
         // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：「输入图键」改成**下拉框**，候选是这个工位里
         // 所有出图的节点。它此前是专家档的一个裸文本框，用户要改就得手敲「预处理.image」这种字符串，
         // 打错一个字的表现是运行期报"没有输入图"——而正常情况下连线已经替他绑好了，这个下拉只是给"我就想读别的那张"
         // 留的出口，所以一并提到现场档。
         // 候选只在这里现算、不进算子规格：出图的是哪些节点取决于**这条流程**，而 ParamSpec 是算子的静态声明，
         // 把流程相关的东西塞进去会让同一个算子在不同工位有不同的规格，主从两端的参数签名当场对不上
+        // 20260918 ZJH P2：图像源的「图片路径」按本节点的 source 在选文件/选目录之间切换。
+        // 为什么在这里现改而不写进 ParamSpec：同一个键的类型不能随另一个参数的取值变——ParamSpec 是算子的
+        // **静态**声明，主从两端靠它算参数签名，让它随节点取值漂移，两台一模一样的机器会握不上手
+        if (spec.strKey == QLatin1String("imageFile") && spec.type == abi::ParamType::File
+            && pNode->params.value(QStringLiteral("source")).toString() == QLatin1String("folder")) {
+            row.type = abi::ParamType::Folder;
+        }
         if (spec.strKey == QLatin1String("imageFrom")) {
             row.tier = abi::ParamTier::Field;
             row.type = abi::ParamType::Enum;

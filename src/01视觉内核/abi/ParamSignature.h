@@ -33,6 +33,11 @@ inline QString paramTypeName(ParamType t) {
         case ParamType::Enum:   return QStringLiteral("Enum");
         case ParamType::Button: return QStringLiteral("Button");
         case ParamType::Roi:    return QStringLiteral("Roi");
+        // 20260918 ZJH P2：新档同样按名字签。注意 File/Folder 与 Text 的**签名不同**——
+        // 主机把某个参数从 Text 改成 File 时，从机若还是老版本，签名会判不一致并停线。这是对的：
+        // 两端对同一个参数的理解确实不同了（一边弹文件框、一边是文本框），该让人知道
+        case ParamType::File:   return QStringLiteral("File");
+        case ParamType::Folder: return QStringLiteral("Folder");
     }
     return QStringLiteral("?%1").arg(static_cast<int>(t));   // 本版本不认识的类型：照实说不认识
 }

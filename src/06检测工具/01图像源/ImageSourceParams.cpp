@@ -45,22 +45,18 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         file.strLabel = QStringLiteral("图片路径");
         file.tier = abi::ParamTier::Field;
         file.strGroup = QStringLiteral("采集");
-        file.type = abi::ParamType::Text;
+        // 20260918 ZJH P2（用户 09-18 对照 XXVision）：路径参数改 File 型——属性表给「文本框 + 浏览…」。
+        // **单张图片选文件、图片文件夹选目录**这件事由 PropertyModel::reload 按本节点的 source 现改成 Folder
+        // （ParamSpec 是算子的静态声明，同一个键的类型不能随另一个参数的取值变，那会让主从两端的参数签名对不上）。
+        // 原来那个叫 pickImage 的 Button 特例（界面层按键名弹文件框）随之删除：路径参数自带浏览按钮了
+        file.type = abi::ParamType::File;
+        file.strFileFilter = QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)");
         file.varDefault = QString();
         file.strDependKey = QStringLiteral("source");
         file.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};   // 20260908 ZJH 单张图片=文件路径，图片文件夹=目录路径
         file.strTip = QStringLiteral("单张图片：图片文件（png/bmp/jpg/tif）；图片文件夹：目录路径。支持 ${HALCONEXAMPLES} 这类环境变量；用「浏览…」直接选");
-        // 20260908 ZJH 浏览按钮：Button 类型不带值，界面层（EditorWindow::onPropButton）按键名 pickImage 弹文件框，
-        // 选中后经 setParam 写进 imageFile——与「训练」按钮同一套机制，算子这边只是把它声明出来让面板显示
-        abi::ParamSpec pick;
-        pick.strKey = QStringLiteral("pickImage");
-        pick.strLabel = QStringLiteral("浏览…");
-        pick.tier = abi::ParamTier::Field;
-        pick.strGroup = QStringLiteral("采集");
-        pick.type = abi::ParamType::Button;
-        pick.strDependKey = QStringLiteral("source");
-        pick.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};
-        pick.strTip = QStringLiteral("弹出选择框（单张图片选文件、文件夹选目录），选中的路径写入「图片路径」");
+        // 20260918 ZJH P2：原 pickImage 按钮已删（用户 09-18 对照 XXVision）——「图片路径」本身是 File/Folder 型，
+        // 属性表会给它一个「浏览…」，不必再单列一个只为弹文件框而存在的假参数
         // 20260909 ZJH U1-e A（设计 §3.2）：帧率。文件/文件夹来源的工位不开相机（用户 09-09 决策），节拍改由
         // 工位内部的 FrameClock 给，出帧频率就是这一项。与 imageFile/pickImage 同一条显示规则（strDependKey=source，
         // 只在 file/folder 下显示）——相机来源下节拍来自相机，这一项摆出来只会让人以为能改相机帧率。
@@ -81,7 +77,7 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         fps.strDependKey = QStringLiteral("source");
         fps.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};
         fps.strTip = QStringLiteral("文件/文件夹来源时工位内部节拍器的出帧频率（连续模式）；软触发模式忽略");
-        return QVector<abi::ParamSpec>{gray, src, file, pick, fps};
+        return QVector<abi::ParamSpec>{gray, src, file, fps};
     }();
     return s_vecSpecs;
 }

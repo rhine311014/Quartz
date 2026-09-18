@@ -196,3 +196,62 @@ TEST_CASE("PropertyModel 09-18: 输入图键是现场档下拉框，候选为本
     CHECK(pRow2->lstEnumValue.contains(QStringLiteral("早就删了的节点.image")));
     CHECK(pRow2->lstEnumText.join(QLatin1Char('|')).contains(QStringLiteral("已不在流程里")));
 }
+
+// 20260918 ZJH P2「路径参数」（用户 09-18 对照 XXVision）：refImage / modelFile / maskFile / clutterFile 从裸文本框
+// 改成 File 型，属性表据此给「文本框 + 浏览…」。这一条钉的是**规格到行**的搬运：类型与过滤器都要原样到位，
+// 少搬一个过滤器的表现是文件框把所有文件都列出来（用户在一堆 .gshm/.hobj 里找那张 .png）
+TEST_CASE("PropertyModel 09-18: 路径参数是 File 型并带文件框过滤器") {
+    Solution s = shapeSolution();
+    PropertyModel model;
+    model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    const QVector<PropertyRow> vecRows = model.rows();   // 20260918 ZJH 值副本要先存下来，不能对临时对象取地址
+    int nFileRows = 0;
+    for (const PropertyRow& r : vecRows) {
+        if (r.strKey == QStringLiteral("refImage")) {
+            ++nFileRows;
+            CHECK(r.type == ParamType::File);
+            CHECK(r.strFileFilter.contains(QStringLiteral("*.png")));     // 参考图是图，过滤器就该是图
+        }
+        if (r.strKey == QStringLiteral("maskFile")) {
+            ++nFileRows;
+            CHECK(r.type == ParamType::File);
+            CHECK(r.strFileFilter.contains(QStringLiteral("*.hobj")));    // 掩模是 HALCON 区域文件
+        }
+        if (r.strKey == QStringLiteral("modelFile")) {
+            ++nFileRows;
+            CHECK(r.type == ParamType::File);
+        }
+    }
+    CHECK(nFileRows == 3);   // 三个都在，没有被漏掉或改错键名
+}
+
+// 20260918 ZJH P2：图像源的「图片路径」**按 source 在选文件/选目录之间切换**。
+// 09-16 修过一次"文件夹来源却弹选文件框"的现场缺陷，当时是在两处宿主里各写一遍判断；
+// 现在由类型本身承担，这一条就是那个保证的回归锁
+TEST_CASE("PropertyModel 09-18: 图像源的图片路径——单张图片是 File、图片文件夹是 Folder") {
+    Solution s = Solution::makeDefault();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    FlowNode src;
+    src.strName = QStringLiteral("取图");
+    src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    pDef->flow.nodes.push_back(src);
+
+    auto typeOfImageFile = [&](const QString& strSource) {
+        QString strErr;
+        QStringList lstFixes;
+        REQUIRE(s.setParam(QStringLiteral("工位1"), QStringLiteral("取图"), QStringLiteral("source"), strSource,
+                           toolRegistry(), &strErr, &lstFixes));
+        PropertyModel m;
+        m.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("取图"));
+        const QVector<PropertyRow> vec = m.rows();
+        for (const PropertyRow& r : vec) {
+            if (r.strKey == QStringLiteral("imageFile")) return r.type;
+        }
+        return ParamType::Bool;   // 没找到：给一个绝不会与预期相等的值，让断言失败而不是悄悄通过
+    };
+    CHECK(typeOfImageFile(QStringLiteral("file")) == ParamType::File);       // 单张图片 → 选文件
+    CHECK(typeOfImageFile(QStringLiteral("folder")) == ParamType::Folder);   // 图片文件夹 → 选目录
+    CHECK(typeOfImageFile(QStringLiteral("camera")) == ParamType::File);     // 相机来源：这一行本就不显示，类型保持缺省
+}

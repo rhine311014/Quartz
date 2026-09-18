@@ -21,6 +21,7 @@ struct PropertyRow {
     QVariantList     lstShowWhen;
     bool             bOddOnly = false;
     QString          strRoiShape;   // 20260904 ZJH 仅 Roi 类型有效：rect1 / rect2 / circle
+    QString          strFileFilter; // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
 };
 
 // 20260904 ZJH 终审 I5：编辑器交上来的值与这一行当前值是不是同一个值（按 ParamType 归一化后比较）。

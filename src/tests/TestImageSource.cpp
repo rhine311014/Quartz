@@ -26,7 +26,8 @@ TEST_CASE("图像源: 灰度直通、RGB 转灰度、无帧 BadInput、load(save
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
     CHECK(pTool->category() == "采集");
-    CHECK(pTool->paramSpecs().size() == 5);   // 20260909 ZJH U1-e A：来源功能的 toGray + source + imageFile + pickImage，再加内部节拍器的 fps
+    // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」），少一个参数
+    CHECK(pTool->paramSpecs().size() == 4);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps
     CHECK(pTool->paramSpecs()[0].strKey == "toGray");
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Field);
     CHECK_FALSE(pTool->paramSpecs()[0].strGroup.isEmpty());
@@ -80,13 +81,16 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     REQUIRE(pTool);
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
-    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("pickImage"), QStringLiteral("fps")});
+    // 20260918 ZJH P2：pickImage 已删，键表少一项（顺序与 specs() 返回的列表逐字对应）
+    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps")});
     const ParamSpec& src = pTool->paramSpecs()[1];
     CHECK(src.type == ParamType::Enum);
     CHECK(src.varDefault.toString() == "camera");
     CHECK(src.lstEnumValue.contains(QStringLiteral("file")));
     CHECK(pTool->paramSpecs()[2].strDependKey == "source");   // imageFile 只在 file 下显示
-    CHECK(pTool->paramSpecs()[3].type == ParamType::Button);
+    // 20260918 ZJH P2：原下标 3 是 pickImage（Button），删掉之后这一位是 fps；顺带钉一下 imageFile 现在是 File 型
+    CHECK(pTool->paramSpecs()[2].type == ParamType::File);
+    CHECK(pTool->paramSpecs()[3].strKey == QStringLiteral("fps"));
 
     const QString strRel = QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png");
     HalconCpp::HImage ref;
@@ -183,7 +187,9 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
     // 枚举补了 folder；folder 只是 source 的一个取值，不新增参数（第 5 个参数 fps 是 U1-e A 加的节拍器帧率，与本条无关）
-    CHECK(pTool->paramSpecs().size() == 5);
+    // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」）——
+    // 4 个 = toGray + source + imageFile + fps
+    CHECK(pTool->paramSpecs().size() == 4);
     CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
 
     ParamSet ps;

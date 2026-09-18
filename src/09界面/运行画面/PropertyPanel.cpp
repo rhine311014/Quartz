@@ -1,4 +1,8 @@
 #include "PropertyPanel.h"
+
+#include "Paths.h"   // 20260918 ZJH P2：路径框的兜底起始目录 = recipes
+
+#include "PathExpand.h"   // 20260918 ZJH P2：起始目录要把 ${VAR} 展开
 #include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
 #include <QCheckBox>
@@ -6,6 +10,7 @@
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QFileDialog>   // 20260918 ZJH P2：路径参数的文件/目录框
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -56,6 +61,15 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
         break;
     case abi::ParamType::Text:
         if (auto* pLine = qobject_cast<QLineEdit*>(pEditor)) {
+            const QSignalBlocker blocker(pLine);
+            pLine->setText(value.toString());
+        }
+        break;
+    // 20260918 ZJH P2：路径编辑器是个复合部件（QLineEdit + QPushButton），要往里找那个 QLineEdit。
+    // QSignalBlocker 不可省：setText 会触发 editingFinished（失焦时），不挡就是"回显顺手又提交一遍"
+    case abi::ParamType::File:
+    case abi::ParamType::Folder:
+        if (QLineEdit* pLine = pEditor->findChild<QLineEdit*>()) {
             const QSignalBlocker blocker(pLine);
             pLine->setText(value.toString());
         }
@@ -232,6 +246,9 @@ QWidget* PropertyPanel::makeReadOnlyLabel(const PropertyRow& row) {
         if (!row.strSuffix.isEmpty()) strText += row.strSuffix;
         break;
     case abi::ParamType::Text:
+    // 20260918 ZJH P2：路径也原样显示（只读态下它就是一行字），与 Text 同款
+    case abi::ParamType::File:
+    case abi::ParamType::Folder:
         strText = row.varValue.toString();   // 20260907 ZJH 文本类原样显示，不做加工
         break;
     case abi::ParamType::Enum: {
@@ -315,6 +332,48 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
             commitFromEditor(strKey, pWidget->text());
         });
         return pWidget;
+    }
+    // 20260918 ZJH P2（用户 09-18 对照 XXVision）：路径参数 = 文本框 + 「浏览…」。
+    // 为什么还留着文本框而不是只给一个按钮：路径里常带 ${HALCONEXAMPLES} 这种变量，或者要从别处粘一段进来，
+    // 纯按钮反而堵死了这两条路。文件框选完把**绝对路径**写回去（用户选的就是那个文件），
+    // 相对路径的解释权仍在算子侧（abi::resolveRecipePath），这里不替它做决定
+    case abi::ParamType::File:
+    case abi::ParamType::Folder: {
+        auto* pWrap = new QWidget();
+        auto* pLay = new QHBoxLayout(pWrap);
+        pLay->setContentsMargins(0, 0, 0, 0);
+        pLay->setSpacing(4);
+        auto* pLine = new QLineEdit(pWrap);
+        pLine->setText(row.varValue.toString());
+        auto* pBtn = new QPushButton(QStringLiteral("浏览…"), pWrap);
+        // 20260918 ZJH 按钮不抢横向空间：路径本身才是要看清的那一半
+        pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+        pLay->addWidget(pLine, 1);
+        pLay->addWidget(pBtn, 0);
+        const QString strKey = row.strKey;
+        const bool bFolder = (row.type == abi::ParamType::Folder);
+        const QString strFilter = row.strFileFilter.isEmpty() ? QStringLiteral("所有文件 (*)") : row.strFileFilter;
+        const QString strLabel = row.strLabel;
+        connect(pLine, &QLineEdit::editingFinished, this, [this, pLine, strKey]() {
+            commitFromEditor(strKey, pLine->text());   // 手敲/粘贴照旧走同一条提交通路
+        });
+        connect(pBtn, &QPushButton::clicked, this, [this, pLine, strKey, bFolder, strFilter, strLabel]() {
+            // 20260918 ZJH 起始目录：当前值展开 ${VAR} 后的所在目录，没有就退到 recipes（与图像源「浏览…」的既有口径一致）
+            QString strStart = foundation::Paths::recipes();
+            const QString strCur = abi::expandEnv(pLine->text());
+            if (!strCur.isEmpty()) {
+                const QFileInfo fi(strCur);
+                if (fi.exists()) strStart = fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();
+                else if (QFileInfo(fi.absolutePath()).exists()) strStart = fi.absolutePath();
+            }
+            const QString strPicked = bFolder
+                ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择%1").arg(strLabel), strStart)
+                : QFileDialog::getOpenFileName(this, QStringLiteral("选择%1").arg(strLabel), strStart, strFilter);
+            if (strPicked.isEmpty()) return;   // 用户取消：什么都不改
+            pLine->setText(strPicked);
+            commitFromEditor(strKey, strPicked);
+        });
+        return pWrap;
     }
     case abi::ParamType::Enum: {
         auto* pWidget = new QComboBox();

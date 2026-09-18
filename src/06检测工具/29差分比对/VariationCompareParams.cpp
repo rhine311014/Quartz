@@ -6,12 +6,13 @@ const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
         using T = abi::ParamTier; using P = abi::ParamType;
         QVector<abi::ParamSpec> v;
-        abi::ParamSpec mf = spec("modelFile", "模型文件", T::Field, "模型", P::Text, QString());
+        abi::ParamSpec mf = spec("modelFile", "模型文件", T::Field, "模型", P::File, QString());
+        mf.strFileFilter = QStringLiteral("差分模型 (*.vam);;所有文件 (*)");   // 20260918 ZJH P2：属性表给「浏览…」，不必手敲路径
         mf.strTip = QStringLiteral("训练完落盘的路径（如 变化模型.vam），相对路径按配方目录解。"
                                    "**留空就只在内存里训练**——换配方或重启就没了，适合试参数；"
                                    "正式配方一定要填，否则每次开机都得重新示教");
         v.push_back(mf);
-        abi::ParamSpec tf = spec("trainFolder", "训练文件夹", T::Field, "模型", P::Text, QString());
+        abi::ParamSpec tf = spec("trainFolder", "训练文件夹", T::Field, "模型", P::Folder, QString());
         tf.strTip = QStringLiteral("批量训练用：目录里的图会被一次读完训练。"
                                    "**点「从文件夹训练」会先清空当前累加的训练态**——"
                                    "不允许两种来源混进同一个模型，否则模型里到底有什么就说不清了");

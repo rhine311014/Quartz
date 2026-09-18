@@ -105,6 +105,12 @@ void ToolBox::rebuildTree() {
         auto* pToolItem = new QTreeWidgetItem(pCategoryItem);
         pToolItem->setIcon(0, dotIcon(ToolCatalog::categoryColor(info.category, tokens), dDpr));
         pToolItem->setText(0, info.strDisplay);
+        // 20260918 ZJH P2（用户 09-18 对照 XXVision，它的算子卡片悬停就有一句功能简述）：把 ToolCatalog 里
+        // 早就写好的 strHint 挂成 tooltip。此前这句话只在「按目的选工具」那个向导里用得到，工具箱自己
+        // 一个字都不显示——新人从一列中文名里看不出「划痕」和「轮廓缺陷」该用哪个
+        pToolItem->setToolTip(0, info.strHint.isEmpty()
+                                     ? info.strDisplay
+                                     : info.strDisplay + QChar(u'\n') + info.strHint);
         pToolItem->setData(0, Qt::UserRole, info.strType);   // 拖拽负载 + applyFilter 之外，也供以后双击/右键菜单等复用
     }
 

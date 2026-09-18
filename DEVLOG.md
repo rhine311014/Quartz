@@ -2,6 +2,31 @@
 
 ## [2026-09-18]
 
+### 22:25 - P2「参数类型与说明」：路径参数加 File / Folder 两档，工具箱补悬停说明（用户 09-18，参考 XXVision）
+- **修改文件**: `src/01视觉内核/abi/{ParamSpec.h,ParamSet.cpp,ParamSignature.h}`、`src/06检测工具/{01图像源,02形状匹配,29差分比对,33灰度匹配,34形变匹配}/*Params.cpp`、`src/09界面/运行画面/{PropertyModel.h,PropertyModel.cpp,PropertyPanel.cpp}`、`src/09界面/编辑器/{ToolBox.cpp,EditorWindow.cpp}`、`src/09界面/节点设置/NodeSetupWindow.cpp`、`src/tests/{TestImageSource.cpp,TestPropertyModel.cpp}`
+- **修改类型**: 新增
+- **修改内容**: XXVision 的参数有 File / Folder 两种控件类型（自带文件框与扩展名过滤器），我们所有路径参数
+  都是裸文本框——用户要改 `refImage` 就得手敲「assets/工位1/形状匹配.ref.png」，打错一个字的表现是运行期
+  报"文件不存在"。本次补齐：
+  ① `ParamType` **末尾追加** File / Folder（既有取值的数值一个不动——枚举值进 QVariant 序列化，插在中间会让
+  老方案里存的类型整体错位），`ParamSpec` 加 `strFileFilter`。值的语义与 Text 逐字相同（就是一个路径字符串），
+  算子侧一行不用改；`ParamSet::validate` 与 Text 同一支（**不**在这里查文件存不存在：方案常在另一台机器上编辑）；
+  `ParamSignature` 按类型名签，File 与 Text 签名不同——主机把某参数从 Text 改成 File 而从机还是老版本时会判
+  不一致并停线，这是对的，两端对这个参数的理解确实不同了。
+  ② 属性表给这两档造「文本框 + 浏览…」复合编辑器：仍留文本框（路径里常带 `${HALCONEXAMPLES}`，或要从别处
+  粘一段进来，纯按钮把这两条路堵死了）；起始目录取当前值展开后的所在目录，没有就退到 recipes。
+  ③ 六处路径参数换类型并配过滤器：形状匹配的参考图/模型/掩模/负区域、差分比对的模型文件与**训练文件夹**（Folder）、
+  灰度与形变匹配的参考图与模型文件、图像源的图片路径。
+  ④ **图像源的 `pickImage` 按钮整个删掉**：它是一个"只为弹文件框而存在的假参数"，界面层要按键名在两处宿主
+  （编辑器 / 节点设置窗口）各写一遍同样的判断。现在「图片路径」按本节点的 `source` 由 `PropertyModel::reload`
+  现改成 Folder——09-16 修的"文件夹来源却弹选文件框"那个现场缺陷，从此由类型本身保证。
+  ⑤ 工具箱列表补悬停说明：`ToolCatalog::strHint` 早就写好了，此前只有「按目的选工具」那个向导用得到，
+  工具箱自己一个字都不显示——新人从一列中文名里看不出「划痕」和「轮廓缺陷」该用哪个。
+- **验证**: `TestPropertyModel` 新增两条（路径参数是 File 型并带过滤器；图片路径按 source 在 File/Folder 之间切换），
+  `TestImageSource` 更新三处断言（参数 5 → 4、键表、下标）。全量 **944 passed / 0 failed**；0 警告；
+  无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
+- **关联功能**: 属性表 / 算子参数规格 / 工具箱
+
 ### 22:05 - P1「连线即数据」：连线自动绑定输入图键，输入图键改现场档下拉框（用户 09-18，参考 XXVision）
 - **修改文件**: `src/01视觉内核/{ToolRegistry.h,ToolRegistry.cpp}`、`src/09界面/编辑器/{ImageBinding.h,ImageBinding.cpp（新）,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,EditorWindow.cpp}`、`src/09界面/运行画面/PropertyModel.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{TestImageBinding.cpp（新）,TestPropertyModel.cpp,CMakeLists.txt}`
 - **修改类型**: 新增

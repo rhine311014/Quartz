@@ -912,42 +912,8 @@ void EditorWindow::onPropButton(const QString& strKey) {
         emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), strKey, QString());
         return;
     }
-    if (strKey == QStringLiteral("pickImage")) {
-        // 20260908 ZJH 图像源「浏览…」（用户 09-08「无法更改加载图像」）：弹系统文件框由用户自己挑图，选中后走与手改
-        // 「图片文件」文本框完全相同的通路（Solution::setParam → 热更新 → 工位线程 applyParams 让缓存失效、下一轮重读），
-        // 不另开写路径。起始目录取当前 imageFile 展开 ${VAR} 后的所在目录，没有或不存在就退到 recipes 目录
-        // 20260909 ZJH U1-d Task 4：本分支留在编辑器（设计 §5.3 明文）——它是系统文件框，不是图上交互，
-        // 与 NodeSetupController 那四条链没有共用的状态
-        const QString strStation = m_pProps->station();
-        const QString strNode = m_pProps->node();
-        QString strStart = foundation::Paths::recipes();
-        if (const vision::StationDef* pStation = m_solution.station(strStation)) {
-            if (const vision::FlowNode* pNode = pStation->flow.node(strNode)) {
-                const QString strCur = abi::expandEnv(pNode->params.value(QStringLiteral("imageFile")).toString());
-                if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
-            }
-        }
-        // 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源下这里原来也弹选文件框，用户只能选到目录里的一张图。按 source 分：
-        // 文件夹来源弹选目录框（参数提示早就这么写了，只是没做）；单张图片照旧选文件
-        bool bFolder = false;
-        if (const vision::StationDef* pSt = m_solution.station(strStation)) {
-            if (const vision::FlowNode* pNd = pSt->flow.node(strNode)) bFolder = (pNd->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
-        }
-        const QString strFile = bFolder
-            ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择图片文件夹"), strStart)
-            : QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
-                                           QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
-        if (strFile.isEmpty()) return;   // 用户取消：什么都不改
-        QString strPickErr;
-        QStringList lstFixes;
-        if (!m_solution.setParam(strStation, strNode, QStringLiteral("imageFile"), strFile, m_registry, &strPickErr, &lstFixes)) {
-            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("写入图片路径失败：%1").arg(strPickErr));
-            return;
-        }
-        m_pProps->refresh();   // 面板里「图片文件」那行此刻还是旧值，重读方案才会显示新路径
-        m_pToolBar->setHint(QStringLiteral("已选择图片：%1（下一轮生效）").arg(strFile), false);
-        return;
-    }
+    // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——图像源的「图片路径」现在是
+    // File/Folder 型参数，属性表自带「浏览…」并按 source 切文件框/目录框，不必再在宿主里按键名做特例
     // 20260909 ZJH U1-d Task 6：原来这里是训练那一路的收尾（trainCurrentNode + 失败/成功两个弹框）。训练
     // 已经在上面随四个动作一起转交给设置窗口，那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
     // （设计 §5.1，比这里那句"建模在下一轮由工位线程执行"更接近用户真正想知道的事）。

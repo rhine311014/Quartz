@@ -51,7 +51,10 @@ bool ParamSet::validate(const QVector<ParamSpec>& specs, ParamSet& io, QString* 
             }
             break;
         }
+        // 20260918 ZJH P2：File / Folder 的值就是一个路径字符串，校验规则与 Text 逐字相同——
+        // 不在这里查「文件存不存在」：方案可能在另一台机器上编辑（路径此刻不存在很正常），存在性由算子自己在运行时报
         case ParamType::Bool: case ParamType::Text: case ParamType::Button: case ParamType::Roi:
+        case ParamType::File: case ParamType::Folder:
             break;
         }
     }

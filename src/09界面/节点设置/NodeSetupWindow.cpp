@@ -494,39 +494,9 @@ void NodeSetupWindow::onPropButton(const QString& strKey) {
         hint(QStringLiteral("请先点「确定」或「取消」结束 ROI 编辑"), true);
         return;
     }
-    if (strKey == QStringLiteral("pickImage")) {
-        // 20260909 ZJH 图像源的「浏览…」：改的是**方案里的 imageFile 参数**（下一轮生效），与顶栏那个
-        // 「换图…」（只换本窗口的工作图、不动方案）是两件不同的事，两者都保留。实现与 EditorWindow::onPropButton
-        // 的同名分支逐字同款——同一条通路（Solution::setParam → 热更新），不另开写路径
-        QString strStart = foundation::Paths::recipes();
-        if (const vision::StationDef* pStation = m_solution.station(m_strStation)) {
-            if (const vision::FlowNode* pNode = pStation->flow.node(m_strNode)) {
-                const QString strCur = abi::expandEnv(pNode->params.value(QStringLiteral("imageFile")).toString());
-                if (!strCur.isEmpty() && QFileInfo::exists(strCur)) strStart = QFileInfo(strCur).absolutePath();
-            }
-        }
-        // 20260916 ZJH 用户 09-16 报的缺陷：文件夹来源下这里原来也弹选文件框，用户只能选到目录里的一张图。按 source 分：
-        // 文件夹来源弹选目录框（参数提示早就这么写了，只是没做）；单张图片照旧选文件
-        bool bFolder = false;
-        if (const vision::StationDef* pSt = m_solution.station(m_strStation)) {
-            if (const vision::FlowNode* pNd = pSt->flow.node(m_strNode)) bFolder = (pNd->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
-        }
-        const QString strFile = bFolder
-            ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择图片文件夹"), strStart)
-            : QFileDialog::getOpenFileName(this, QStringLiteral("选择图片文件"), strStart,
-                                           QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
-        if (strFile.isEmpty()) return;   // 用户取消：什么都不改
-        QString strPickErr;
-        QStringList lstFixes;
-        if (!m_solution.setParam(m_strStation, m_strNode, QStringLiteral("imageFile"), strFile, m_registry, &strPickErr, &lstFixes)) {
-            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("写入图片路径失败：%1").arg(strPickErr));
-            return;
-        }
-        m_pProps->refresh();   // 面板里「图片文件」那行此刻还是旧值，重读方案才会显示新路径
-        hint(QStringLiteral("已选择图片：%1（下一轮生效）").arg(strFile), false);
-        emit paramCommitted(m_strStation, m_strNode, QStringLiteral("imageFile"));
-        return;
-    }
+    // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——「图片路径」现在是 File/Folder 型，
+    // 属性表自带「浏览…」并按 source 切文件框/目录框（09-16 修的"文件夹来源却弹选文件框"那个缺陷，从此由
+    // 类型本身保证，不再依赖两处宿主各写一遍同样的判断）。顶栏的「换图…」是另一件事，不动
     runAction(strKey, QString());
 }
 
