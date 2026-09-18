@@ -80,6 +80,14 @@
   `TestImageSource` 更新三处断言（参数 5 → 4、键表、下标）。全量 **944 passed / 0 failed**；0 警告；
   无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
 - **关联功能**: 属性表 / 算子参数规格 / 工具箱
+### 22:25 - 按推荐链路搭出 recipes/aa_corner.json（斑点→粗基准→拟合直线×2→角点→精基准），实跑 20/20 通过
+- **修改文件**: `recipes/aa_corner.json`（新增）, `src/06检测工具/README.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户「搭起来」。8 节点：图像源(folder) → 件定位(Blob 固定阈值128/最大连通域/areaMin 1e6) → 粗基准(Fixture point, ref 2356.5/4061.6, shiftMax 800) → 左边/上边(FitLine, rect2 ROI 跟基准走，len2=150 吃掉粗定位 40 px 误差) → 角点(GeoCalc line∩line) → 精基准(Fixture pointAngle, nodeB=上边 angleField=phi, ref 912.7/2449.5/−0.357°, shiftMax 400 rotTol 5) → 判定。
+  实跑 20 帧 **20/20 通过，48 ms/帧**：读图 24 ms、斑点 7 ms、上边 11 ms、左边 5 ms、其余各 <0.2 ms。
+  **三个坑**：① 图像源填目录必须 `source=folder`，填 `file` 会拿目录当图读，报 HALCON #5235 Wrong graphic format；② 直线度上限设 8/10/15/20/30/50 全判 NG——实测最小包容带左边 7.5–17 px、上边 10–11 px（过曝软边 + 少数离群射线），暂用哨兵 1e9 关掉，阈值交现场按节点读数定；③ 判定的 pass/notOk 口径：notOk 只统计**节点异常**，判据 NG 体现在 pass 归零，排查时别只看 notOk。
+  **另：用户的工作方案被构建覆盖了**——`src/10应用/CMakeLists.txt:52` 的 POST_BUILD `copy_directory recipes → build/Debug/recipes`，每次构建 quartz 都把仓库版盖回去。用户 09-17 在界面里配好的 AA 区方案（形状匹配训练结果等）因此丢了，模型资产（.gshm/.ref.png）还在 build/Debug/recipes/assets。新方案放在**仓库** recipes/ 下，不会被盖
+- **关联功能**: 斑点 / 拟合直线 / 位置修正 / 几何运算 / 方案
 
 ### 22:12 - 给出「这种图该怎么搭流程」的实测方案：斑点粗定位 → 位置修正 → 拟合直线×2 精定位
 - **修改文件**: `src/06检测工具/README.md`, `DEVLOG.md`

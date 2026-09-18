@@ -1,0 +1,187 @@
+{
+ "version": 1,
+ "name": "AA区圆角定位示例",
+ "cameras": {
+  "Sim1": {
+   "folder": "${HALCONEXAMPLES}/images/brake_disk",
+   "fps": 10,
+   "loop": true
+  }
+ },
+ "stations": [
+  {
+   "name": "工位1",
+   "executor": "local",
+   "cameras": [
+    "Sim1"
+   ],
+   "trigger": {
+    "mode": "Continuous",
+    "timeoutMs": 500
+   },
+   "heartbeatMs": 2000,
+   "budgetMs": 0,
+   "queue": {
+    "capacity": 4,
+    "policy": "DropOldest",
+    "maxAgeMs": 500
+   },
+   "calibration": "",
+   "flow": {
+    "nodes": [
+     {
+      "name": "图像源",
+      "type": "ImageSource",
+      "params": {
+       "source": "folder",
+       "imageFile": "C:/Users/XL/Desktop/红外同轴光 AA区(1)(1)/21",
+       "fps": 5,
+       "toGray": true
+      }
+     },
+     {
+      "name": "件定位",
+      "type": "Blob",
+      "params": {
+       "shape": "rect1",
+       "roiRect1": {
+        "r1": 0.0,
+        "c1": 0.0,
+        "r2": 3647.0,
+        "c2": 5471.0
+       },
+       "segMode": "fixed",
+       "grayMin": 128.0,
+       "grayMax": 255.0,
+       "areaMin": 1000000.0,
+       "areaMax": 40000000.0,
+       "countMin": 1,
+       "countMax": 1,
+       "maxOverlay": 5
+      }
+     },
+     {
+      "name": "粗基准",
+      "type": "Fixture",
+      "params": {
+       "sourceKind": "point",
+       "nodeA": "件定位",
+       "refRow": 2356.5,
+       "refCol": 4061.6,
+       "shiftMax": 800.0
+      }
+     },
+     {
+      "name": "左边",
+      "type": "FitLine",
+      "params": {
+       "lineRoi": {
+        "row": 3050.0,
+        "col": 2460.0,
+        "phi": 1.5708,
+        "len1": 450.0,
+        "len2": 150.0
+       },
+       "numMeasures": 60,
+       "measureWidth": 5.0,
+       "threshold": 20.0,
+       "transition": "all",
+       "sigma": 1.0,
+       "minScore": 0.5,
+       "straightnessMax": 1000000000.0
+      }
+     },
+     {
+      "name": "上边",
+      "type": "FitLine",
+      "params": {
+       "lineRoi": {
+        "row": 898.0,
+        "col": 4700.0,
+        "phi": 0.0,
+        "len1": 500.0,
+        "len2": 150.0
+       },
+       "numMeasures": 60,
+       "measureWidth": 5.0,
+       "threshold": 20.0,
+       "transition": "all",
+       "sigma": 1.0,
+       "minScore": 0.5,
+       "straightnessMax": 1000000000.0
+      }
+     },
+     {
+      "name": "角点",
+      "type": "GeoCalc",
+      "params": {
+       "nodeA": "左边",
+       "kindA": "line",
+       "nodeB": "上边",
+       "kindB": "line",
+       "measure": "intersect"
+      }
+     },
+     {
+      "name": "精基准",
+      "type": "Fixture",
+      "params": {
+       "sourceKind": "pointAngle",
+       "nodeA": "角点",
+       "nodeB": "上边",
+       "angleField": "phi",
+       "refRow": 912.7,
+       "refCol": 2449.5,
+       "refAngle": -0.357,
+       "shiftMax": 400.0,
+       "rotTol": 5.0
+      }
+     },
+     {
+      "name": "判定",
+      "type": "Judge",
+      "params": {
+       "useNodes": ""
+      }
+     }
+    ],
+    "edges": [
+     {
+      "from": "图像源",
+      "to": "件定位"
+     },
+     {
+      "from": "件定位",
+      "to": "粗基准"
+     },
+     {
+      "from": "粗基准",
+      "to": "左边"
+     },
+     {
+      "from": "粗基准",
+      "to": "上边"
+     },
+     {
+      "from": "左边",
+      "to": "角点"
+     },
+     {
+      "from": "上边",
+      "to": "角点"
+     },
+     {
+      "from": "角点",
+      "to": "精基准"
+     },
+     {
+      "from": "精基准",
+      "to": "判定"
+     }
+    ]
+   }
+  }
+ ],
+ "comm": {},
+ "assets": {}
+}
