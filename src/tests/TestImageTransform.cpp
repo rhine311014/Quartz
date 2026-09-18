@@ -1,0 +1,269 @@
+// 20260918 ZJH P3 图像变换（用户 09-18 对照参考软件 XXVision）。用例钉五件事：
+//   ① 旋转 180° 把像素**精确**搬到对角位置——这一条与旋转方向的正负号约定无关（转半圈两个方向一样），
+//      所以它钉的是"绕的是图像中心、角度单位是度"，是最不容易写错又最容易看出错的一条；
+//   ② 旋转 90° 之后再转回 −90° 回到原位（可逆），且 90° 确实把东西挪走了（不是什么都没干）；
+//   ③ 镜像是**重排像素**不是重采样：位置按公式翻，灰度一个值都不变；
+//   ④ 缩放真的改了图幅，且 outWidth/outHeight 读数与实际图幅一致（下游按这个配 ROI）；
+//   ⑤ 四点透视把一个梯形**铺满**输出图——这是"拉正"这个功能的全部意义，也是唯一能证明
+//      源点/目标点没写反的判据（写反了图会被拉到画面外，只剩一片黑，而且不报任何错）。
+#include <doctest/doctest.h>
+
+#include "CheckItem.h"
+#include "PluginHost.h"
+#include "ResultTable.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <HalconCpp.h>
+
+using namespace quartz::vision;
+using namespace quartz::abi;
+using namespace HalconCpp;
+
+namespace {
+
+std::unique_ptr<ITool> loadTransform(ToolRegistry& registry) {
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    return registry.create(QStringLiteral("ImageTransform"));
+}
+
+constexpr double kFg = 200.0;
+
+// 20260918 ZJH 在黑底上放一个**位置不对称**的亮块：对称的图形转了也看不出来
+HImage blockImage(Hlong nW, Hlong nH, double dR1, double dC1, double dR2, double dC2) {
+    HImage img;
+    img.GenImageConst("byte", nW, nH);
+    img = img.ScaleImage(0.0, 0.0);
+    HRegion rect;
+    rect.GenRectangle1(dR1, dC1, dR2, dC2);
+    return img.PaintRegion(rect, kFg, HTuple("fill"));
+}
+
+struct Out {
+    HImage img;
+    double dRow = 0.0, dCol = 0.0;   // 亮块重心
+    qlonglong nW = 0, nH = 0;
+    ToolStatus st = ToolStatus::Failed;
+    QString strErr;
+};
+
+Out runTransform(ITool* pTool, const ParamSet& ps, const HImage& imgIn) {
+    Out o;
+    ResultTable table;
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), imgIn);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = QStringLiteral("图像变换");
+    o.st = pTool->run(ctx);
+    o.strErr = ctx.strError;
+    if (o.st != ToolStatus::Ok) return o;
+    const QString strKey = ResultTable::keyOf(QStringLiteral("图像变换"), QStringLiteral("image"));
+    REQUIRE(table.hasImage(strKey));
+    o.img = table.image(strKey);
+    const QVariantList lstW = table.scalar(ResultTable::keyOf(QStringLiteral("图像变换"), QStringLiteral("outWidth")));
+    const QVariantList lstH = table.scalar(ResultTable::keyOf(QStringLiteral("图像变换"), QStringLiteral("outHeight")));
+    REQUIRE_FALSE(lstW.isEmpty());
+    REQUIRE_FALSE(lstH.isEmpty());
+    o.nW = lstW.first().toLongLong();
+    o.nH = lstH.first().toLongLong();
+    // 亮块重心：阈值取在 0 与 200 之间
+    const HRegion reg = o.img.Threshold(100.0, 255.0);
+    if (reg.Area()[0].L() > 0) reg.AreaCenter(&o.dRow, &o.dCol);
+    return o;
+}
+
+ParamSet basePs(const QString& strMode) {
+    ParamSet ps;
+    ps.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    ps.set(QStringLiteral("mode"), strMode);
+    // 20260918 ZJH 一律用最近邻：本组用例判的是**位置**，双线性会在边界插出中间灰度，
+    // 让"亮块面积"这个参照量随插值方式浮动，给判据引入本可避免的噪声
+    ps.set(QStringLiteral("interpolation"), QStringLiteral("nearest_neighbor"));
+    return ps;
+}
+
+}   // namespace
+
+TEST_CASE("ImageTransform 09-18: 旋转 180° 把像素精确搬到对角，图幅不变") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    // 100×100，亮块在 行 10..19、列 20..29，重心 (14.5, 24.5)
+    const HImage img = blockImage(100, 100, 10.0, 20.0, 19.0, 29.0);
+
+    ParamSet ps = basePs(QStringLiteral("rotate"));
+    ps.set(QStringLiteral("angleDeg"), 180.0);
+    const Out o = runTransform(pTool.get(), ps, img);
+    REQUIRE(o.st == ToolStatus::Ok);
+    // 20260918 ZJH 绕中心转半圈：(r, c) → (H−1−r, W−1−c)。这条公式与旋转方向的正负无关，
+    // 所以它钉死的是"绕的是图像中心、角度单位是度"这两件事
+    CHECK(o.dRow == doctest::Approx(99.0 - 14.5).epsilon(0.02));
+    CHECK(o.dCol == doctest::Approx(99.0 - 24.5).epsilon(0.02));
+    CHECK(o.nW == 100);          // 缺省保持原图幅：下游 ROI 的坐标系不变
+    CHECK(o.nH == 100);
+    CHECK(o.img.Width().L() == o.nW);    // 读数与实际图幅必须一致
+    CHECK(o.img.Height().L() == o.nH);
+}
+
+TEST_CASE("ImageTransform 09-18: 旋转 90° 挪得动、再转回来回得去") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    const HImage img = blockImage(100, 100, 10.0, 20.0, 19.0, 29.0);
+
+    ParamSet ps90 = basePs(QStringLiteral("rotate"));
+    ps90.set(QStringLiteral("angleDeg"), 90.0);
+    const Out o90 = runTransform(pTool.get(), ps90, img);
+    REQUIRE(o90.st == ToolStatus::Ok);
+    // 确实挪动了：不加这一条的话，一个"什么都不做"的实现也能通过下面的可逆性检查
+    CHECK(((o90.dRow - 14.5) * (o90.dRow - 14.5) + (o90.dCol - 24.5) * (o90.dCol - 24.5)) > 100.0);
+
+    ParamSet psBack = basePs(QStringLiteral("rotate"));
+    psBack.set(QStringLiteral("angleDeg"), -90.0);
+    const Out oBack = runTransform(pTool.get(), psBack, o90.img);
+    REQUIRE(oBack.st == ToolStatus::Ok);
+    CHECK(oBack.dRow == doctest::Approx(14.5).epsilon(0.05));
+    CHECK(oBack.dCol == doctest::Approx(24.5).epsilon(0.05));
+}
+
+TEST_CASE("ImageTransform 09-18: 镜像是重排像素——位置按公式翻，灰度一个值都不变") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    // 120 宽 × 80 高：非正方形才照得出行列有没有搞混
+    const HImage img = blockImage(120, 80, 10.0, 20.0, 19.0, 29.0);   // 重心 (14.5, 24.5)
+
+    ParamSet psCol = basePs(QStringLiteral("mirror"));
+    psCol.set(QStringLiteral("mirrorMode"), QStringLiteral("column"));
+    const Out oCol = runTransform(pTool.get(), psCol, img);
+    REQUIRE(oCol.st == ToolStatus::Ok);
+    CHECK(oCol.dRow == doctest::Approx(14.5).epsilon(0.01));            // 左右翻：行不动
+    CHECK(oCol.dCol == doctest::Approx(119.0 - 24.5).epsilon(0.01));    // 列按 W−1−c 翻
+    CHECK(oCol.nW == 120);
+    CHECK(oCol.nH == 80);
+
+    ParamSet psRow = basePs(QStringLiteral("mirror"));
+    psRow.set(QStringLiteral("mirrorMode"), QStringLiteral("row"));
+    const Out oRow = runTransform(pTool.get(), psRow, img);
+    REQUIRE(oRow.st == ToolStatus::Ok);
+    CHECK(oRow.dRow == doctest::Approx(79.0 - 14.5).epsilon(0.01));     // 上下翻：行按 H−1−r 翻
+    CHECK(oRow.dCol == doctest::Approx(24.5).epsilon(0.01));            // 列不动
+
+    // 20260918 ZJH 灰度一个值都不变：镜像不该经过插值。最大灰度仍是 200，
+    // 亮块面积仍是 100 px（插值过的话边界会出现中间灰度，面积随阈值浮动）
+    HTuple htMin, htMax, htRange;
+    oCol.img.MinMaxGray(oCol.img, 0, &htMin, &htMax, &htRange);
+    CHECK(htMax[0].D() == doctest::Approx(kFg));
+    CHECK(oCol.img.Threshold(100.0, 255.0).Area()[0].L() == 100);
+}
+
+TEST_CASE("ImageTransform 09-18: 缩放改图幅，读数与实际图幅一致") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    const HImage img = blockImage(120, 80, 10.0, 20.0, 19.0, 29.0);
+
+    ParamSet ps = basePs(QStringLiteral("resize"));
+    ps.set(QStringLiteral("outWidth"), 60);
+    ps.set(QStringLiteral("outHeight"), 40);
+    const Out o = runTransform(pTool.get(), ps, img);
+    REQUIRE(o.st == ToolStatus::Ok);
+    CHECK(o.nW == 60);
+    CHECK(o.nH == 40);
+    CHECK(o.img.Width().L() == 60);
+    CHECK(o.img.Height().L() == 40);
+    // 各方向缩一半，所以亮块重心的坐标也大致减半
+    CHECK(o.dRow == doctest::Approx(14.5 * 0.5).epsilon(0.15));
+    CHECK(o.dCol == doctest::Approx(24.5 * 0.5).epsilon(0.15));
+}
+
+TEST_CASE("ImageTransform 09-18: 四点透视把梯形铺满输出图") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+
+    // 20260918 ZJH 在 200×200 的黑底上画一个**梯形**（上窄下宽），模拟斜着拍到的矩形标签。
+    // 四个角：左上 (40,70)、右上 (40,130)、右下 (160,180)、左下 (160,20)
+    HImage img;
+    img.GenImageConst("byte", 200, 200);
+    img = img.ScaleImage(0.0, 0.0);
+    HTuple htRows, htCols;
+    const double arrR[4] = {40.0, 40.0, 160.0, 160.0};
+    const double arrC[4] = {70.0, 130.0, 180.0, 20.0};
+    for (int i = 0; i < 4; ++i) { htRows.Append(arrR[i]); htCols.Append(arrC[i]); }
+    HRegion quad;
+    quad.GenRegionPolygonFilled(htRows, htCols);
+    img = img.PaintRegion(quad, kFg, HTuple("fill"));
+
+    ParamSet ps = basePs(QStringLiteral("projective"));
+    ps.set(QStringLiteral("outWidth"), 100);
+    ps.set(QStringLiteral("outHeight"), 100);
+    const char* arrKeyR[4] = {"srcRow1", "srcRow2", "srcRow3", "srcRow4"};
+    const char* arrKeyC[4] = {"srcCol1", "srcCol2", "srcCol3", "srcCol4"};
+    for (int i = 0; i < 4; ++i) {
+        ps.set(QString::fromUtf8(arrKeyR[i]), arrR[i]);
+        ps.set(QString::fromUtf8(arrKeyC[i]), arrC[i]);
+    }
+    const Out o = runTransform(pTool.get(), ps, img);
+    REQUIRE(o.st == ToolStatus::Ok);
+    CHECK(o.nW == 100);
+    CHECK(o.nH == 100);
+    // 20260918 ZJH 判据：梯形被拉成矩形之后应当**铺满**输出图。亮像素占比 > 0.97
+    // ——源点与目标点写反的话图会被拉到画面外，这里会是 0，是唯一能照出方向搞反的判据
+    const double dBright = static_cast<double>(o.img.Threshold(100.0, 255.0).Area()[0].L());
+    CHECK(dBright > 100.0 * 100.0 * 0.97);
+    // 重心落在输出图正中：铺满了自然就在中间
+    CHECK(o.dRow == doctest::Approx(49.5).epsilon(0.05));
+    CHECK(o.dCol == doctest::Approx(49.5).epsilon(0.05));
+}
+
+TEST_CASE("ImageTransform 09-18: 四点重合当场拒绝；没有输入图报键名；JSON 往返") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    // 20260918 ZJH 两个角重合 → 四点不再张成四边形 → HALCON 求出退化矩阵 → 结果一片糊。
+    // 跑得通但全错，必须在参数这一关拦住
+    ParamSet psDup = basePs(QStringLiteral("projective"));
+    psDup.set(QStringLiteral("srcRow2"), 0.0);
+    psDup.set(QStringLiteral("srcCol2"), 0.0);   // 与缺省的第 ① 点 (0,0) 重合
+    CHECK_FALSE(pTool->applyParams(psDup, &strErr));
+    CHECK(strErr.contains(QStringLiteral("重合")));
+
+    // 没有输入图：报出键名
+    ParamSet psOk = basePs(QStringLiteral("mirror"));
+    REQUIRE(pTool->applyParams(psOk, &strErr));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = QStringLiteral("图像变换");
+    CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    CHECK(ctx.strError.contains(QStringLiteral("图像源.image")));
+
+    // JSON 往返
+    ParamSet psFull = basePs(QStringLiteral("rotate"));
+    psFull.set(QStringLiteral("angleDeg"), 37.5);
+    psFull.set(QStringLiteral("keepSize"), false);
+    psFull.set(QStringLiteral("outWidth"), 640);
+    psFull.set(QStringLiteral("srcRow3"), 123.0);
+    REQUIRE(pTool->applyParams(psFull, &strErr));
+    QJsonObject o;
+    pTool->save(o);
+    CHECK(o.value(QStringLiteral("angleDeg")).toDouble() == doctest::Approx(37.5));
+    CHECK(o.value(QStringLiteral("keepSize")).toBool() == false);
+    CHECK(o.value(QStringLiteral("outWidth")).toInt() == 640);
+    CHECK(o.value(QStringLiteral("srcRow3")).toDouble() == doctest::Approx(123.0));
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("ImageTransform"));
+    REQUIRE(pOther);
+    pOther->load(o);
+    QJsonObject o2;
+    pOther->save(o2);
+    CHECK(o2 == o);
+}

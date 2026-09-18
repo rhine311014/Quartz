@@ -151,7 +151,14 @@ TEST_CASE("PropertyModel 09-18: 输入图键是现场档下拉框，候选为本
     Solution s = shapeSolution();
     StationDef* pDef = s.station(QStringLiteral("工位1"));
     REQUIRE(pDef);
-    // 再加一个出图的节点（预处理），让候选不止一个
+    // 20260918 ZJH 两个出图的节点都要**真的加进流程**。第一版这里只加了预处理，却断言候选里有
+    // 「图像源.image」——它当时确实为真，但走的是下面那条"当前值不在候选里也列出来"的兜底
+    // （imageFrom 的缺省值正是「图像源.image」），也就是说这条断言**通过了，却没在验候选枚举**。
+    // 把图像源真的加进来，断言才名副其实
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    pDef->flow.nodes.push_back(src);
     FlowNode pre;
     pre.strName = QStringLiteral("预处理");
     pre.strType = QStringLiteral("Preprocess");
@@ -195,6 +202,40 @@ TEST_CASE("PropertyModel 09-18: 输入图键是现场档下拉框，候选为本
     REQUIRE(pRow2);
     CHECK(pRow2->lstEnumValue.contains(QStringLiteral("早就删了的节点.image")));
     CHECK(pRow2->lstEnumText.join(QLatin1Char('|')).contains(QStringLiteral("已不在流程里")));
+}
+
+// 20260918 ZJH P3：图像运算有**第二张**输入图（imageFromB），走的是与 imageFrom 同一套下拉。
+// 值得单独一条用例的理由：这个键的缺省是**空串**（必须由用户指定，猜一个会让两张同样的图相减、结果恒为全黑），
+// 所以它比 imageFrom 多一条规矩——候选最前面要有一个「（未指定）」。没有它，下拉一打开就默认选中第一个节点，
+// 用户还没做选择就被替他决定了，而这个"决定"在图上看不出来（相减出的全黑图看着就像"没有差异"）
+TEST_CASE("PropertyModel 09-18: 图像 B 也是下拉框，且候选里留着「（未指定）」这一档") {
+    Solution s = shapeSolution();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    pDef->flow.nodes.push_back(src);
+    FlowNode math;
+    math.strName = QStringLiteral("图像运算");
+    math.strType = QStringLiteral("ImageMath");
+    pDef->flow.nodes.push_back(math);
+
+    PropertyModel model;
+    model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("图像运算"));
+    const QVector<PropertyRow> vecRows = model.rows();   // 值副本，不能对临时对象取地址（见上一条用例的注释）
+    const PropertyRow* pRow = nullptr;
+    for (const PropertyRow& r : vecRows) {
+        if (r.strKey == QStringLiteral("imageFromB")) { pRow = &r; break; }
+    }
+    REQUIRE(pRow);
+    CHECK(pRow->type == ParamType::Enum);
+    CHECK(pRow->lstEnumText.size() == pRow->lstEnumValue.size());
+    CHECK(pRow->lstEnumValue.first().toString().isEmpty());                       // 第一档是「（未指定）」
+    CHECK(pRow->lstEnumText.first().contains(QStringLiteral("未指定")));
+    CHECK(pRow->lstEnumValue.contains(QStringLiteral("图像源.image")));
+    CHECK_FALSE(pRow->lstEnumValue.contains(QStringLiteral("图像运算.image")));   // 不能读自己的输出
+    CHECK(pRow->varValue.toString().isEmpty());                                   // 缺省就是"未指定"
 }
 
 // 20260918 ZJH P2「路径参数」（用户 09-18 对照 XXVision）：refImage / modelFile / maskFile / clutterFile 从裸文本框

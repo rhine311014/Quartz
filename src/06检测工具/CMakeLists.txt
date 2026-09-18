@@ -46,3 +46,11 @@ add_subdirectory(32划痕)
 add_subdirectory(33灰度匹配)
 # 20260916 ZJH M6e P5：形变匹配（书 11.4.5–11.4.7：局部形变 / 透视形变 / 描述符，一个节点三种模式）
 add_subdirectory(34形变匹配)
+# 20260918 ZJH P3（用户 09-18 对照参考软件 XXVision）：五个通用图像节点——二值化、两图运算、
+# 固定几何变换、边缘图、颜色提取。前三个补的是「一张图进一张图出」的常规手段，
+# 后两个补的是本项目此前完全没有的两类产物：边缘图与彩色处理
+add_subdirectory(35二值化)
+add_subdirectory(36图像运算)
+add_subdirectory(37图像变换)
+add_subdirectory(38边缘图)
+add_subdirectory(39颜色提取)

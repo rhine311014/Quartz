@@ -64,7 +64,10 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
             && pNode->params.value(QStringLiteral("source")).toString() == QLatin1String("folder")) {
             row.type = abi::ParamType::Folder;
         }
-        if (spec.strKey == QLatin1String("imageFrom")) {
+        // 20260918 ZJH P3：图像运算有**第二张**输入图（imageFromB），走的是同一套下拉。
+        // 不做成"键名以 imageFrom 开头就算"——那种前缀匹配会把将来某个叫 imageFromCalib 的参数
+        // 也误当成图键。要加就在这里明写一个，一眼看得清共有几个
+        if (spec.strKey == QLatin1String("imageFrom") || spec.strKey == QLatin1String("imageFromB")) {
             row.tier = abi::ParamTier::Field;
             row.type = abi::ParamType::Enum;
             row.lstEnumText.clear();
@@ -75,6 +78,13 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
                 const QString strKey = other.strName + QStringLiteral(".image");
                 row.lstEnumText << QStringLiteral("%1（%2）").arg(other.strName, ToolCatalog::info(other.strType).strDisplay);
                 row.lstEnumValue << strKey;
+            }
+            // 20260918 ZJH 图像 B 的缺省是**空串**（必须由用户指定，猜一个只会静默算错），所以这一档
+            // 要在候选最前面留一个"未指定"：没有它，下拉一打开就默认选中第一个节点，
+            // 用户还没做选择就被替他决定了
+            if (spec.strKey == QLatin1String("imageFromB")) {
+                row.lstEnumText.prepend(QStringLiteral("（未指定）"));
+                row.lstEnumValue.prepend(QString());
             }
             // 20260918 ZJH 当前值不在候选里（指向已删的节点、或手工填过一个别的键）也要列出来并选中——
             // 否则下拉会显示成空白，用户以为"没设"，一点别的就把原来那个值悄悄改掉了

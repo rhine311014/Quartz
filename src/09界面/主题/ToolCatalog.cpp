@@ -20,6 +20,18 @@ const QVector<ToolInfo>& catalogTable() {
         // 20260916 ZJH M6e P1：表面纹理。与预处理同列——主产物是一张图；区别是它专治「背景把缺陷淹了」
         { QStringLiteral("SurfaceTexture"), QStringLiteral("表面纹理"), ToolCategory::Acquire, false,
           {ToolPurpose::Defect, ToolPurpose::Color}, QStringLiteral("压掉周期纹理/渐变照明让缺陷凸出来，顺带量表面花不花"), {QStringLiteral("纹理"), QStringLiteral("傅里叶"), QStringLiteral("带通"), QStringLiteral("顶帽"), QStringLiteral("共生矩阵"), QStringLiteral("网纹")} },
+        // 20260918 ZJH P3（用户 09-18 对照参考软件 XXVision）：五个通用图像节点。都归「采集」——
+        // 主产物是一张图、处在链条前端，与预处理/几何校正/表面纹理同列
+        { QStringLiteral("Binarize"),    QStringLiteral("二值化"),   ToolCategory::Acquire,  false,
+          {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("按阈值把图分成黑白两块，顺带给出前景占多少"), {QStringLiteral("阈值"), QStringLiteral("分割"), QStringLiteral("大津"), QStringLiteral("黑白"), QStringLiteral("覆盖率")} },
+        { QStringLiteral("ImageMath"),   QStringLiteral("图像运算"), ToolCategory::Acquire,  false,
+          {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("两张图相减/相加/相乘：有无检测、异物比对、按掩模只留一块"), {QStringLiteral("相减"), QStringLiteral("差分"), QStringLiteral("掩模"), QStringLiteral("有无"), QStringLiteral("两张图")} },
+        { QStringLiteral("ImageTransform"), QStringLiteral("图像变换"), ToolCategory::Acquire, false,
+          {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral("相机装歪了转回来、装反了镜像回来、整幅缩小提速、梯形拉成矩形"), {QStringLiteral("旋转"), QStringLiteral("镜像"), QStringLiteral("翻转"), QStringLiteral("缩放"), QStringLiteral("透视"), QStringLiteral("拉正")} },
+        { QStringLiteral("EdgeImage"),   QStringLiteral("边缘图"),   ToolCategory::Acquire,  false,
+          {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral("把图变成边缘图给下游用，边缘占比还能直接判表面花没花"), {QStringLiteral("边缘"), QStringLiteral("Sobel"), QStringLiteral("Canny"), QStringLiteral("梯度"), QStringLiteral("轮廓")} },
+        { QStringLiteral("ColorExtract"), QStringLiteral("颜色提取"), ToolCategory::Acquire, false,
+          {ToolPurpose::Color, ToolPurpose::Presence}, QStringLiteral("彩色图专用：取一个通道，或按参考色挑出某个颜色的区域"), {QStringLiteral("颜色"), QStringLiteral("彩色"), QStringLiteral("色差"), QStringLiteral("饱和度"), QStringLiteral("HSV"), QStringLiteral("线序"), QStringLiteral("混料")} },
         { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板找零件在哪、转了多少度，有没有"), {QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度")} },
         // 20260916 ZJH M6e P4：NCC 灰度匹配。与形状匹配并列——书表 11.1：失焦、轻微形变、纹理件选它；会缩放、有遮挡选形状匹配
