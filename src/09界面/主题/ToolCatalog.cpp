@@ -29,7 +29,8 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), ToolCategory::Locate, false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("件会变形或相机斜看时按边缘/角点找零件，给位置与单应矩阵"), {QStringLiteral("形变"), QStringLiteral("透视"), QStringLiteral("描述符"), QStringLiteral("单应"), QStringLiteral("弯曲")} },
         { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false,
-          {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral("沿边缘拟合一条直线，得到角度与直线度"), {QStringLiteral("直线"), QStringLiteral("边"), QStringLiteral("角度"), QStringLiteral("直线度")} },
+          // 20260918 ZJH 用户按康耐视的叫法找「找线 / FindLine」找不到这个节点（它叫拟合直线、归定位）：别名补上，搜索框输 找线/找直线/FindLine 都能命中
+          {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral("沿边缘找一条直线（多卡尺 + 拟合），得到位置、角度与直线度"), {QStringLiteral("直线"), QStringLiteral("找线"), QStringLiteral("找直线"), QStringLiteral("FindLine"), QStringLiteral("边"), QStringLiteral("角度"), QStringLiteral("直线度")} },
         // 20260913 ZJH M2-T1：位置修正。归「定位」类——与形状匹配/拟合直线同样是「产出位置信息供别人用」
         { QStringLiteral("Fixture"),     QStringLiteral("位置修正"), ToolCategory::Locate,   false,
           {ToolPurpose::Logic, ToolPurpose::Position}, QStringLiteral("零件偏了就把后面所有测量框一起挪过去"), {QStringLiteral("修正"), QStringLiteral("跟随"), QStringLiteral("基准")} },
