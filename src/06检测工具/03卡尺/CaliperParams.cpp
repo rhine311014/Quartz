@@ -32,7 +32,11 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         // 20260910 ZJH T2 P1 新键一律追加在现有条目之后：JSON 按键名读写，顺序只影响属性表的排布，不影响老配方兼容
         abi::ParamSpec md = spec("mode", "量测模式", T::Field, "量测", P::Enum, QStringLiteral("pairs"));
         md.lstEnumText = {QStringLiteral("边对量宽"), QStringLiteral("单边找位")}; md.lstEnumValue = {QStringLiteral("pairs"), QStringLiteral("pos")};
-        md.strTip = QStringLiteral("pairs=measure_pairs 量一对边的宽度；pos=measure_pos 找单条边的位置"); v.push_back(md);
+        // 20260918 ZJH 用户现场：在卡尺里找不到「找直线」，只看到「取对」。卡尺天生是**一条量测线**上的量边工具（一对边量宽、
+        // 或单边找位），要沿一条边拟合出**直线**（位置 + 角度 + 直线度）是「拟合直线」节点的活（它内部就是多把卡尺 + 拟合），
+        // 提示里直接点名，省得在这里翻参数
+        md.strTip = QStringLiteral("边对量宽 = measure_pairs 量一对边的宽度；单边找位 = measure_pos 找单条边的位置。"
+                                   "要沿一条边**拟合直线**（角度/直线度）请用「拟合直线」节点；要一圈边拟合圆用「找圆」"); v.push_back(md);
         abi::ParamSpec es = spec("edgeSelect", "取边", T::Field, "量测", P::Enum, QStringLiteral("first"));
         es.lstEnumText = {QStringLiteral("首边"), QStringLiteral("末边"), QStringLiteral("最强")}; es.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("strongest")};
         // 20260910 ZJH 「最强」HALCON 的 measure_pos Select 里没有这一档，实现里先用 all 取回全部边再按 |Amplitude| 挑
