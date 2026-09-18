@@ -84,6 +84,13 @@ signals:
     // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（EditorWindow::onRunToNode）。
     // 与 nodeSelected 的区别：这条信号**不**改变选中，用户可以一边看着 A 节点的属性一边点 B 节点的 ▶
     void runToNodeRequested(const QString& strNode);
+    // 20260918 ZJH 用户 09-18「单个节点运行」：卡片上的 ▶ 现在是**只跑这一个**（上游用上一轮的结果），
+    // 与 runToNodeRequested（跑到这里为止，上游全部重跑）并存——右键菜单里两项都有。
+    // 为什么把 ▶ 给了单跑：调参时点得最多的就是它，而上游那几个重算子（形状匹配训练、大图卡尺）
+    // 每次重跑一遍纯属白等；"从头跑一遍"是有意为之的动作，值得多点一次右键
+    void runOnlyNodeRequested(const QString& strNode);
+    // 20260918 ZJH 用户 09-18 节点勾选：某张卡片的勾选框被点了，请求把它设成 bEnabled
+    void nodeEnableToggled(const QString& strNode, bool bEnabled);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* pEvent) override;
@@ -123,6 +130,10 @@ private:
     void      applyBriefsFromCache();                               // 用 m_mapBriefs 刷一遍全部节点与连线的运行态配色
     void      restoreLockedSelection();                             // 锁定期把选中原地退回 m_strLockedNode
     void      clearCycleHighlight();                                // 关掉上一次成环高亮并停表
+    // 20260918 ZJH 用户 09-18 节点勾选：右键菜单弹出那一刻算好的"点了要切到哪个值"（当前值取反）。
+    // 存成员而不是在处理分支里现算：菜单是模态的，exec() 返回时模型理论上没变，但把判据与展示的文字
+    // （「停用本节点」还是「启用本节点」）锁死在同一时刻，才不会出现"菜单写着停用、点下去却启用了"
+    bool      m_bMenuEnableTarget = false;
     void      restoreIdleDragMode();                                // 回到"当前该有的静止手势"：锁定期 NoDrag，其余 RubberBandDrag
     void      repaintTheme();                                       // Theme::changed：全部图元 update() + 背景重画
     PortItem* portAt(const QPoint& ptView) const;                   // 视口坐标下最上层的端口，没有返回空

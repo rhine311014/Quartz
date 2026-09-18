@@ -67,7 +67,8 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     });
     connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
         const QString strNode = nodeAtRow(nRow);
-        if (!strNode.isEmpty()) emit runToNodeRequested(strNode);   // 双击 = 运行到此（与卡片 ▶ 同一条出口）
+        // 20260918 ZJH 用户 09-18「单个节点运行」：双击跟着卡片的运行键一起改语义，两处手感一致
+        if (!strNode.isEmpty()) emit runOnlyNodeRequested(strNode);
     });
     connect(&Theme::instance(), &Theme::changed, this, &FlowListView::repaintTheme);
     setRows({});

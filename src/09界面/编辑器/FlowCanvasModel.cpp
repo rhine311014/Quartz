@@ -82,6 +82,9 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
         // 20260908 ZJH 只有"方案里存在且类型相同"的节点才拿方案的参数：类型变了（草稿里删掉重拖成别的算子）
         // 硬套旧类型的参数会让 validate 报未知键或把错的值灌进新算子；新节点方案里没有，保留规格缺省
         if (pLive && pLive->strType == node.strType) node.params = pLive->params;
+        // 20260918 ZJH 用户 09-18 节点勾选：**启用标志以草稿为准**，不从方案回读。它与参数是两类东西——
+        // 参数在属性面板改、直接写进方案（所以上面那句要从方案取回来）；勾选框只长在画布上、只改草稿，
+        // 从方案回读会把用户刚勾掉的节点又变回启用，勾了个寂寞
     }
     return merged;
 }
@@ -202,6 +205,13 @@ bool FlowCanvasModel::disconnect(const QString& strFrom, const QString& strTo) {
         }
     }
     return false;   // 20260907 ZJH 没有这条边：不当异常，调用方（画布对着一根线做删除手势）按返回值自行决定是否提示
+}
+
+bool FlowCanvasModel::setNodeEnabled(const QString& strName, bool bEnabled) {
+    vision::FlowNode* pNode = m_flow.node(strName);
+    if (!pNode) return false;   // 20260918 ZJH 节点不存在：不当异常，调用方按返回值决定要不要提示（同 setNodeParams）
+    pNode->bEnabled = bEnabled;
+    return true;
 }
 
 bool FlowCanvasModel::setNodeParams(const QString& strName, const abi::ParamSet& params) {

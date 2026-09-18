@@ -100,3 +100,96 @@ TEST_CASE("LocalFlowRunner: start 异步完成并在主线程发 finished") {
     CHECK(got.bOk);
     CHECK_FALSE(r.busy());
 }
+
+// 20260918 ZJH 用户 09-18「单个节点运行」（参考 XXVision 卡片上的 ▶）：只跑点名的那一个，上游读上一轮的结果表。
+// 用真算子链 图像源 → 预处理 → 下游(预处理)：单跑「下游」时它的 imageFrom 指着「预处理.image」，
+// 那张图只可能来自上一轮——这一条正是"上游用缓存"能不能成立的判据
+namespace {
+Flow chain3() {
+    Flow f;
+    FlowNode src; src.strName = "图像源"; src.strType = "ImageSource";
+    src.params.set("source", "file"); src.params.set("imageFile", kImg);
+    FlowNode mid; mid.strName = "预处理"; mid.strType = "Preprocess";
+    mid.params.set("imageFrom", "图像源.image");
+    FlowNode last; last.strName = "下游"; last.strType = "Preprocess";
+    last.params.set("imageFrom", "预处理.image");
+    f.nodes = {src, mid, last};
+    f.edges = {{"图像源", "预处理"}, {"预处理", "下游"}};
+    return f;
+}
+// 报告里某个节点的状态；没这个节点返回 Skipped 以外的哨兵（用 Aborted 表示"压根不在报告里"，用例据此区分）
+abi::ToolStatus statusOf(const LocalRunResult& res, const QString& strNode) {
+    for (const vision::NodeReport& nr : res.report.nodes) if (nr.strName == strNode) return nr.status;
+    return abi::ToolStatus::Aborted;
+}
+}   // namespace
+
+TEST_CASE("LocalFlowRunner 09-18: 单个节点运行——只跑那一个，上游用上一轮结果；上游没跑过则退回整条") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+
+    // ① 还没跑过就点单跑：上游没有任何结果，必须退化成"运行到此"（跑完整条到那个节点），不能硬着头皮单跑
+    q.strOnly = "下游";
+    LocalRunResult first = r.runSync(q);
+    REQUIRE_MESSAGE(first.bOk, first.strError.toStdString());
+    CHECK(first.strRanOnly.isEmpty());                       // 退化了：如实报空，调用方据此措辞
+    CHECK(statusOf(first, "图像源") == abi::ToolStatus::Ok);   // 整条都跑了
+    CHECK(statusOf(first, "预处理") == abi::ToolStatus::Ok);
+
+    // ② 再点一次单跑：这次上游有结果了，只跑「下游」，另外两个记 Skipped
+    LocalRunResult only = r.runSync(q);
+    REQUIRE_MESSAGE(only.bOk, only.strError.toStdString());
+    CHECK(only.strRanOnly == "下游");
+    CHECK(statusOf(only, "下游") == abi::ToolStatus::Ok);       // 它真跑了
+    CHECK(statusOf(only, "图像源") == abi::ToolStatus::Skipped); // 上游没重跑
+    CHECK(statusOf(only, "预处理") == abi::ToolStatus::Skipped);
+    // 单跑出来的结果是真结果，不是空壳：下游这一轮确实产出了自己的图
+    CHECK(only.scalars.contains("下游.mean"));
+
+    // ③ 改拓扑（加一个节点）再单跑：上一轮那张表描述的是另一份流程，必须整份丢掉、退回整条
+    FlowNode extra; extra.strName = "旁支"; extra.strType = "Preprocess";
+    extra.params.set("imageFrom", "图像源.image");
+    q.flow.nodes.push_back(extra);
+    q.flow.edges.push_back({"图像源", "旁支"});
+    LocalRunResult afterEdit = r.runSync(q);
+    REQUIRE_MESSAGE(afterEdit.bOk, afterEdit.strError.toStdString());
+    CHECK(afterEdit.strRanOnly.isEmpty());
+    CHECK(statusOf(afterEdit, "图像源") == abi::ToolStatus::Ok);
+
+    // ④ 拓扑稳定之后再单跑：又能只跑那一个了
+    LocalRunResult onlyAgain = r.runSync(q);
+    CHECK(onlyAgain.strRanOnly == "下游");
+    CHECK(statusOf(onlyAgain, "图像源") == abi::ToolStatus::Skipped);
+
+    // ⑤ 不点名（strOnly 空）：老行为一字不变，整条跑
+    q.strOnly.clear();
+    LocalRunResult whole = r.runSync(q);
+    REQUIRE(whole.bOk);
+    CHECK(whole.strRanOnly.isEmpty());
+    CHECK(statusOf(whole, "图像源") == abi::ToolStatus::Ok);
+    CHECK(statusOf(whole, "预处理") == abi::ToolStatus::Ok);
+}
+
+// 20260918 ZJH 用户 09-18 节点勾选：停用的节点在本地试跑里同样跳过，且**出图的那个会把上游的图转发下去**——
+// 这条在执行器这一层再钉一次（引擎那侧已有用例）：现场就是在编辑器里勾掉预处理然后点试跑的
+TEST_CASE("LocalFlowRunner 09-18: 勾掉中间那个出图节点，下游照常跑") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    q.flow.node("预处理")->bEnabled = false;
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(statusOf(res, "预处理") == abi::ToolStatus::Skipped);
+    CHECK(statusOf(res, "下游") == abi::ToolStatus::Ok);       // 读到了转发过来的图
+    REQUIRE(res.view.pDisplay);
+    CHECK(res.view.pDisplay->bOk);                            // 停用不拉低整体判定
+
+    // 20260918 ZJH 接着单跑「下游」：它的前驱「预处理」是**停用**的（所以不在"上一轮跑过"的名单里），
+    // 但上一轮引擎已经把图转发进了它的 image 键、留在缓存表里——单跑照样读得到，不该退化成整条重跑。
+    // 这正是"勾掉预处理 → 调下游参数"这条最常见路径的手感：不加这条规则，两个功能凑在一起反而更慢
+    q.strOnly = "下游";
+    LocalRunResult onlyAfterDisable = r.runSync(q);
+    REQUIRE_MESSAGE(onlyAfterDisable.bOk, onlyAfterDisable.strError.toStdString());
+    CHECK(onlyAfterDisable.strRanOnly == "下游");
+    CHECK(statusOf(onlyAfterDisable, "图像源") == abi::ToolStatus::Skipped);
+    CHECK(statusOf(onlyAfterDisable, "下游") == abi::ToolStatus::Ok);
+}

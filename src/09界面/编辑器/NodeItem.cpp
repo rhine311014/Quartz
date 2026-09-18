@@ -29,6 +29,7 @@ QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
         case NodeItem::NodeState::Ng:      return t.colorNg;
         case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
         case NodeItem::NodeState::Unrun:   return t.colorBorder;
+        case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
     }
     return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
 }
@@ -110,11 +111,18 @@ void NodeItem::rebuildTextCache() {
     const double dTextW = kNodeW - 2.0 * kTextMargin;                 // 可用文字宽，体内两行用它
     // 20260909 ZJH U1-d Task 3：标题这一段的可用宽要再减去 ▶ 热区的边长（kHeadH）——热区压在标题条最右侧，
     // 标题若仍按整条宽度省略，长名字会一路画到 ▶ 底下把它糊掉。体内两行不受影响（热区只占标题条那一行）
-    const double dTitleW = dTextW - static_cast<double>(kHeadH);
+    // 20260918 ZJH 用户 09-18 节点勾选：标题两侧各让出一格——右边是 ▶，左边是勾选框，
+    // 不减这一格的话长节点名会画到勾选框底下
+    const double dTitleW = dTextW - 2.0 * static_cast<double>(kHeadH);
     // 20260907 ZJH 节点名可以很长（去重后还带" 2"后缀），超宽中间省略——宁可看不全也不能画到卡片外面去
     m_strTitleShown = QFontMetricsF(m_fontTitle).elidedText(m_strName, Qt::ElideMiddle, dTitleW);
     const QFontMetricsF fmBody(m_fontBody);
-    m_strLine1Shown = fmBody.elidedText(m_strLine1, Qt::ElideRight, dTextW);
+    // 20260918 ZJH 用户 09-18 节点勾选：停用时第一行一律「已停用」，压过运行态那三个词——用户此刻要知道的是
+    // "它不参与了"，而不是"它上一轮 OK 过"。m_strLine1 本身不动（重新启用时不必回头重算它）
+    // 20260918 ZJH 停用时第一行一律「已停用」，压过运行态那三个词——用户此刻要知道的是"它不参与了"。
+    // setBrief 收到 Skipped 时已经写好了这句，这里再兜一次：勾掉的那一瞬间还没跑过新的一轮，
+    // m_strLine1 停在上一轮的「OK」上，不覆盖就会出现"灰卡片写着 OK"的自相矛盾
+    m_strLine1Shown = fmBody.elidedText(m_bEnabled ? m_strLine1 : QStringLiteral("已停用"), Qt::ElideRight, dTextW);
     m_strLine2Shown = m_strLine2.isEmpty() ? QString() : fmBody.elidedText(m_strLine2, Qt::ElideRight, dTextW);
     update();   // 排版变了必然要重画；本函数的每个调用点都是"内容真的变了"，不存在白刷
 }
@@ -136,7 +144,13 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 修复轮 1（I2）：先算到三个局部量里，跟成员比过之后才决定要不要落库——见下面那道相等守卫
     NodeState state = NodeState::Ng;
     QString   strLine1;
-    if (brief.status == abi::ToolStatus::Timeout) {
+    // 20260918 ZJH 用户 09-18：Skipped 必须单独一支，否则会落进最后那个 else 被画成红色——
+    // 单跑一次就把上游全染红，是最刺眼的假信息。两种措辞分开：被勾掉的说「已停用」，
+    // 这一轮没轮到的说「未重跑」（它上一轮的结论仍然作数，只是这次没有重新算）
+    if (brief.status == abi::ToolStatus::Skipped) {
+        state = NodeState::Skipped;
+        strLine1 = m_bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
+    } else if (brief.status == abi::ToolStatus::Timeout) {
         state = NodeState::Timeout;
         strLine1 = QStringLiteral("超时");
     } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
@@ -148,7 +162,10 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     }
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
-    const QString strLine2 = QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
+    // 20260918 ZJH Skipped 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"，正好相反
+    const QString strLine2 = brief.status == abi::ToolStatus::Skipped
+                                 ? QString()
+                                 : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
     // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
     // 节点过一遍，而相邻两帧之间绝大多数节点的状态与两行文字完全没变；没有这道守卫就是上百个 update()
     // 加上百次重排版，白烧 CPU。WireItem::setDownstreamNg 早就有同款守卫，当初节点侧漏了。
@@ -168,8 +185,11 @@ void NodeItem::updateToolTip() {
     // 20260914 ZJH M0-T2（U-07）：失败原因放 tooltip 不放卡面——卡片就那么大，塞一句 HALCON 报文
     // 会把节点名挤没；而"为什么失败"是排障时才需要的信息，鼠标停一下就能看到，正合适。
     // 没有原因时 tooltip 退回只有节点名，与 setNodeName 的既有行为一致
-    setToolTip(m_strError.isEmpty() ? m_strName
-                                    : QStringLiteral("%1\n失败原因：%2").arg(m_strName, m_strError));
+    // 20260918 ZJH 用户 09-18 节点勾选：停用时把话说全——卡面只有"已停用"三个字，tooltip 补上怎么恢复
+    QString strTip = m_strName;
+    if (!m_bEnabled) strTip += QStringLiteral("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
+    if (!m_strError.isEmpty()) strTip += QStringLiteral("\n失败原因：%1").arg(m_strError);
+    setToolTip(strTip);
 }
 
 void NodeItem::clearBrief() {
@@ -184,6 +204,18 @@ void NodeItem::clearBrief() {
     m_strError.clear();
     updateToolTip();
     rebuildTextCache();
+}
+
+void NodeItem::setEnabled(bool bEnabled) {
+    // 20260918 ZJH 用户 09-18 节点勾选：只改外观。体内第一行在停用时写「已停用」——它比边框颜色更直白，
+    // 而边框此刻仍是上一轮的运行态（那是事实：这个节点上一次确实跑出过那个结果），两者不冲突
+    if (m_bEnabled == bEnabled) return;   // 值没变不白重排一次版（rebuildScene 会把全部节点过一遍）
+    m_bEnabled = bEnabled;
+    // 20260918 ZJH 勾掉的那一下就把边框打回中性：卡片压暗了却还镶着一圈绿边，等于说"它合格"——
+    // 而它此刻根本不参与。恢复启用时不动 m_state：上一轮的结论仍是事实，下一次运行会覆盖它
+    if (!bEnabled) m_state = NodeState::Skipped;
+    updateToolTip();      // 停用/恢复的说明要跟着变
+    rebuildTextCache();   // 第一行文字要跟着变，内部已经 update()
 }
 
 void NodeItem::setCycleHighlight(bool bOn) {
@@ -237,8 +269,27 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     pPainter->setPen(t.colorOnAccent);
     // 20260909 ZJH U1-d Task 3：标题矩形右侧让出 ▶ 热区的一格（宽度与 rebuildTextCache 里的 dTitleW 同源），
     // 省略后的文字不会伸到三角形底下
-    const QRectF rcHeadText(kTextMargin, 0.0, kNodeW - 2.0 * kTextMargin - kHeadH, static_cast<double>(kHeadH));
+    // 20260918 ZJH 用户 09-18 节点勾选：文字起点从勾选框右侧开始（原来是 kTextMargin）
+    const QRectF rcHeadText(kHeadH + 2.0, 0.0, kNodeW - kTextMargin - 2.0 * kHeadH, static_cast<double>(kHeadH));
     pPainter->drawText(rcHeadText, Qt::AlignVCenter | Qt::AlignLeft, m_strTitleShown);
+
+    // 20260918 ZJH 用户 09-18 节点勾选：标题条最左侧的勾选框。启用画一个 ✓，停用只剩空框——
+    // 用"有没有勾"表达状态，而不是靠颜色（彩色标题条上的颜色差别在浅色主题里几乎看不出来）
+    {
+        const QRectF rcBox = enableBoxRect().adjusted(6.0, 6.0, -6.0, -6.0);
+        pPainter->setBrush(Qt::NoBrush);
+        pPainter->setPen(QPen(t.colorOnAccent, 1.4));
+        pPainter->drawRoundedRect(rcBox, 2.0, 2.0);
+        if (m_bEnabled) {
+            // 对勾：三点折线（左中 → 底中 → 右上），落在框内并留出一点余白
+            QPainterPath pathTick;
+            pathTick.moveTo(rcBox.left() + rcBox.width() * 0.22, rcBox.top() + rcBox.height() * 0.52);
+            pathTick.lineTo(rcBox.left() + rcBox.width() * 0.44, rcBox.top() + rcBox.height() * 0.76);
+            pathTick.lineTo(rcBox.left() + rcBox.width() * 0.80, rcBox.top() + rcBox.height() * 0.26);
+            pPainter->setPen(QPen(t.colorOnAccent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            pPainter->drawPath(pathTick);
+        }
+    }
 
     // 20260909 ZJH U1-d Task 3：标题条右侧的 ▶「运行到此」。用 colorOnAccent 而不是字面量 Qt::white——
     // 它底下是饱和的类别色（标题条），"压在强调色上的前景色"正是这个令牌的语义，浅色主题下白色三角会糊掉。
@@ -283,6 +334,18 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
         pPainter->setPen(QPen(t.colorNg, 2.0));
         pPainter->drawRoundedRect(rcCard.adjusted(-1.0, -1.0, 1.0, 1.0), kRadius + 1.0, kRadius + 1.0);
     }
+
+    // 20260918 ZJH 用户 09-18 节点勾选：停用态整张卡片压一层半透明的面板色。画在**最后**、盖住标题条与
+    // 状态边框——那正是要传达的意思："这一格眼下不参与"。不改成灰度重画各个元素：一层蒙版只有三行代码，
+    // 且换主题时自动跟着走（面板色本身是令牌）；透明度 0.55 是试出来的——再淡看不出停用，再浓连节点名都读不出来
+    if (!m_bEnabled) {
+        pPainter->setPen(Qt::NoPen);
+        QColor colorVeil = t.colorPanel;
+        colorVeil.setAlphaF(0.55f);   // 20260918 ZJH QColor::setAlphaF 收 float，写 double 字面量是一次隐式截断（/W4 会报 C4305）
+        pPainter->setBrush(colorVeil);
+        pPainter->drawPath(pathCard);
+        pPainter->setBrush(Qt::NoBrush);
+    }
 }
 
 QVariant NodeItem::itemChange(GraphicsItemChange change, const QVariant& value) {
@@ -306,6 +369,14 @@ void NodeItem::mousePressEvent(QGraphicsSceneMouseEvent* pEvent) {
         pEvent->accept();
         return;
     }
+    // 20260918 ZJH 用户 09-18 节点勾选：左侧勾选框，三点讲究与 ▶ 完全一致（只认左键、accept 后立刻 return
+    // 不改选中、判断留给宿主）。带的是**取反后的值**而不是"请切换"——宿主收到的是一个明确的目标状态，
+    // 撤销命令里记的也是它，不必再回头问图元当前是什么
+    if (pEvent->button() == Qt::LeftButton && enableBoxRect().contains(pEvent->pos())) {
+        emit enableToggleRequested(!m_bEnabled);
+        pEvent->accept();
+        return;
+    }
     QGraphicsObject::mousePressEvent(pEvent);   // 其余位置维持原行为：选中 + 可拖动
 }
 
@@ -314,7 +385,9 @@ void NodeItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* pEvent) {
     // 坐标）而不是 pEvent->pos()（松开时的位置）——用户可能在热区里按下、手抖着挪出几像素再松开，用松开点
     // 判会漏判成"不是点 ▶"，于是落进基类那一支把选中挪过来，正是本条要修的现象。按下点在热区内就吃掉这次
     // release：不调基类 = 不做那次推迟到 release 的 clearSelection + setSelected，选中原封不动
-    if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->buttonDownPos(Qt::LeftButton))) {
+    if (pEvent->button() == Qt::LeftButton &&
+        (runButtonRect().contains(pEvent->buttonDownPos(Qt::LeftButton)) ||
+         enableBoxRect().contains(pEvent->buttonDownPos(Qt::LeftButton)))) {   // 20260918 ZJH 勾选框与 ▶ 同款成对处理
         pEvent->accept();
         return;
     }
@@ -325,7 +398,8 @@ void NodeItem::hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) {
     // 20260909 ZJH U1-d Task 3：进出热区换光标。用 hoverMove 而不是 hoverEnter——热区只是卡片的一小块，
     // 鼠标从卡片别处滑进这一块时不会再有 enter 事件，只有 move 能持续跟踪位置。setCursor 只在值真的要变时
     // 才调（Qt 内部会因此改整个图元的光标属性并触发一次视图更新），避免鼠标在卡片上移动时每像素都设一遍
-    const bool bInRun = runButtonRect().contains(pEvent->pos());
+    // 20260918 ZJH 用户 09-18 节点勾选：勾选框与 ▶ 都是可点的小块，光标一视同仁
+    const bool bInRun = runButtonRect().contains(pEvent->pos()) || enableBoxRect().contains(pEvent->pos());
     if (bInRun && cursor().shape() != Qt::PointingHandCursor) {
         setCursor(Qt::PointingHandCursor);
     } else if (!bInRun && hasCursor()) {
@@ -347,6 +421,12 @@ void NodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) {
     // 与普通按钮被双击时发两次 clicked() 的行为对齐（第二次通常会被 EditorWindow 的忙态挡掉，这没关系）
     if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->pos())) {
         emit runRequested();
+        pEvent->accept();
+        return;
+    }
+    // 20260918 ZJH 用户 09-18 节点勾选：勾选框也在标题条内，双击它不能弹改名框。**第二下不再切换**——
+    // 双击一个勾选框，用户的本意是"点了一下"（勾上又勾掉等于什么都没做，却在撤销栈里压了两条命令）
+    if (pEvent->button() == Qt::LeftButton && enableBoxRect().contains(pEvent->pos())) {
         pEvent->accept();
         return;
     }

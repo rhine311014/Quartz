@@ -58,6 +58,9 @@ public:
     // 未知键前向兼容），整份覆盖会连它们一起抹掉。不在这里做类型/取值校验——草稿阶段本就允许中间态，
     // 真正的把关在 Solution::replaceFlow 之前的 Flow::validate 与之后逐键 setParam 那一层。节点不存在返回 false
     bool setNodeParams(const QString& strName, const abi::ParamSet& params);
+    // 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：停用/启用一个节点。停用的节点引擎跳过、
+    // 记 Skipped、不算 NG。节点不存在返回 false；值没变也返回 true（幂等，调用方不必先查）
+    bool setNodeEnabled(const QString& strName, bool bEnabled);
     // 20260907 ZJH 按拓扑深度分层摆放：depth(n) = 所有前驱 depth 的最大值 + 1（无前驱为 0，按 topoOrder 顺序
     // 递推，保证算 depth(n) 时前驱已经算好）；同一 depth 内按 topoOrder 出现顺序编 row 号（0,1,2…）；
     // dPosX = 40 + depth*200，dPosY = 40 + row*120。若当前图成环（topoOrder 节点数对不上）则安静跳过——

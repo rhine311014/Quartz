@@ -121,6 +121,24 @@ void SetParamsCommand::undo() {
     m_model.restoreNodeParams(m_strName, m_old);
 }
 
+// ---------------------------------------------------------------- 停用/启用（20260918 用户 09-18 勾选框）
+SetNodeEnabledCommand::SetNodeEnabledCommand(FlowCanvasModel& model, const QString& strName, bool bEnabled, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_bEnabled(bEnabled) {
+    setText(bEnabled ? QStringLiteral("启用「%1」").arg(strName) : QStringLiteral("停用「%1」").arg(strName));
+}
+void SetNodeEnabledCommand::redo() {
+    if (!m_bSnapshot) {
+        const vision::FlowNode* pNode = m_model.flow().node(m_strName);
+        if (!pNode) { setObsolete(true); return; }   // 节点已经不在了：这条命令作废，不留一条永远失败的记录
+        m_bOld = pNode->bEnabled;
+        m_bSnapshot = true;
+    }
+    m_model.setNodeEnabled(m_strName, m_bEnabled);
+}
+void SetNodeEnabledCommand::undo() {
+    m_model.setNodeEnabled(m_strName, m_bOld);
+}
+
 // ---------------------------------------------------------------- 自动布局
 AutoLayoutCommand::AutoLayoutCommand(FlowCanvasModel& model, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model) {

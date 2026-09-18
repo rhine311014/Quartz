@@ -156,7 +156,25 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
     // 20260909 ZJH U1-d Task 3：▶「运行到此」。名字**从图元现问**（pItem->nodeName()）而不是闭包捕获建卡片时的
     // strName——节点可以被改名（promptRename → setNodeName），捕获的那份会停在旧名字上，宿主拿它去 flow 里找
     // 节点就会找不到。改名后 m_mapNodes 的键也会更新，但图元自己那份名字是同一次更新里改的，取它最省事
-    connect(pItem, &NodeItem::runRequested, this, [this, pItem] { emit runToNodeRequested(pItem->nodeName()); });
+    // 20260918 ZJH 用户 09-18「单个节点运行」：▶ 改发 runOnlyNodeRequested（只跑这一个，上游用缓存）。
+    // 「运行到此」仍在右键菜单里，没有丢
+    connect(pItem, &NodeItem::runRequested, this, [this, pItem] { emit runOnlyNodeRequested(pItem->nodeName()); });
+    // 20260918 ZJH 用户 09-18 节点勾选：勾选框 → 命令（可撤销）→ 重画这张卡片 → 播报模型变了。
+    // 只重画这一张而不是整个 rebuildScene()：停用一个节点不改拓扑，重建会清掉选中与临时线，代价与收益不成比例
+    connect(pItem, &NodeItem::enableToggleRequested, this, [this, pItem](bool bEnabled) {
+        if (!m_pModel) return;
+        if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法停用/启用节点")); return; }
+        const QString strNode = pItem->nodeName();
+        m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strNode, bEnabled));
+        pItem->setEnabled(bEnabled);
+        emit nodeEnableToggled(strNode, bEnabled);
+        emit modelChanged();
+    });
+    // 20260918 ZJH 建卡片时把模型里的启用态同步上去：rebuildScene 会对每个节点走这条路，
+    // 撤销/重做之后的重建也靠它把勾选框恢复成模型里的样子
+    if (m_pModel) {
+        if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) pItem->setEnabled(pNode->bEnabled);
+    }
     m_mapNodes.insert(strName, pItem);
     return pItem;
 }
@@ -891,7 +909,9 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     QAction* pActPaste = nullptr;
     QAction* pActFit = nullptr;
     QAction* pActLayout = nullptr;
-    QAction* pActRunTo = nullptr;   // 20260909 ZJH U1-d Task 3：节点分支的「运行到此」，与卡片上那个 ▶ 同一条出口
+    QAction* pActRunTo = nullptr;   // 20260909 ZJH U1-d Task 3：节点分支的「运行到此」（20260918 起 ▶ 归了单跑，这项只在菜单里）
+    QAction* pActRunOnly = nullptr;      // 20260918 ZJH 用户 09-18：「只运行本节点」，与卡片 ▶ 同一条出口
+    QAction* pActToggleEnable = nullptr; // 20260918 ZJH 用户 09-18：「停用/启用本节点」
     // 20260914 ZJH M1-T7b：节点整体复制/粘贴 + 多选对齐/分布
     QAction* pActCopyNodes = nullptr;
     QAction* pActPasteNodes = nullptr;
@@ -904,7 +924,19 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         // 其余都是编辑动作（改名/删除/参数），混在一起容易误点。**锁定期不禁用它**：m_bSelectionLocked 挡的是
         // "改动画布内容/选中"（ROI 编辑期改了就提交无门），而本地试跑一不改模型、二不改选中，正是 ROI 编辑
         // 期间用户最想做的事（画完框立刻跑一遍看效果）
-        pActRunTo = menu.addAction(QStringLiteral("运行到此"));
+        // 20260918 ZJH 用户 09-18「单个节点运行」：两项并列，「只运行本节点」排在前面并与卡片 ▶ 同一条出口——
+        // 它是调参时最常点的那个；「运行到此」保留原语义（上游全部重跑），换了参考图/换了图之后要用它
+        pActRunOnly = menu.addAction(QStringLiteral("只运行本节点"));
+        pActRunTo = menu.addAction(QStringLiteral("运行到此（含上游）"));
+        menu.addSeparator();
+        // 20260918 ZJH 用户 09-18 节点勾选：与卡片左上角的勾选框同一条出口。菜单里也留一份——
+        // 卡片缩得很小时（画布缩放到 30%）那个小方块不好点
+        {
+            const vision::FlowNode* pModelNodeForEnable = m_pModel ? m_pModel->flow().node(pNode->nodeName()) : nullptr;
+            const bool bNowEnabled = !pModelNodeForEnable || pModelNodeForEnable->bEnabled;
+            pActToggleEnable = menu.addAction(bNowEnabled ? QStringLiteral("停用本节点") : QStringLiteral("启用本节点"));
+            m_bMenuEnableTarget = !bNowEnabled;
+        }
         menu.addSeparator();
         pActRename = menu.addAction(QStringLiteral("重命名"));
         pActDelete = menu.addAction(QStringLiteral("删除"));
@@ -962,8 +994,21 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         return;
     }
 
-    if (pChosen == pActRunTo && pNode) {
-        emit runToNodeRequested(pNode->nodeName());   // 20260909 ZJH U1-d Task 3：与卡片 ▶ 完全同一条出口，宿主那边不必区分来源
+    if (pChosen == pActRunOnly && pNode) {
+        emit runOnlyNodeRequested(pNode->nodeName());   // 20260918 ZJH 用户 09-18：与卡片 ▶ 同一条出口
+    } else if (pChosen == pActToggleEnable && pNode) {
+        // 20260918 ZJH 用户 09-18 节点勾选：与卡片上的勾选框走同一套（命令 + 重画 + 播报），不另开一条写路径
+        if (m_bSelectionLocked) {
+            emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法停用/启用节点"));
+        } else if (m_pModel) {
+            const QString strNode = pNode->nodeName();
+            m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strNode, m_bMenuEnableTarget));
+            pNode->setEnabled(m_bMenuEnableTarget);
+            emit nodeEnableToggled(strNode, m_bMenuEnableTarget);
+            emit modelChanged();
+        }
+    } else if (pChosen == pActRunTo && pNode) {
+        emit runToNodeRequested(pNode->nodeName());   // 20260909 ZJH U1-d Task 3：上游全部重跑那一路
     } else if (pChosen == pActRename && pNode) {
         promptRename(pNode->nodeName());
     } else if (pChosen == pActDelete && pNode) {

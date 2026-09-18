@@ -90,7 +90,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pAutoRunTimer->setInterval(300);   // 总体计划 M1-T4 给的数
     connect(m_pAutoRunTimer, &QTimer::timeout, this, [this] {
         if (m_strNode.isEmpty()) return;
-        runLocal(m_strNode, QStringLiteral("参数已改；"));   // 「运行到此」：只跑到本节点，后面的不跑
+        // 20260918 ZJH 用户 09-18「单个节点运行」：改参数后只重跑本节点，上游用上一轮的结果——
+        // 这是本窗口里点得最频繁的一条路径（拖一次阈值就跑一次），上游那些重算子没有任何理由跟着重来
+        runLocal(m_strNode, QStringLiteral("参数已改；"), true);
     });
     // 20260914 ZJH M1-T4：设定页「标准 / 详细」。缺省只看现场档（Field）；勾「显示专家参数」才露 Expert 与 Display。
     // 用一个复选框而不是两个子页签：两页各放一份 PropertyPanel 就有两个提交入口盯着同一个节点，
@@ -620,7 +622,7 @@ void NodeSetupWindow::onRunToNode() {
     runLocal(m_strNode);
 }
 
-void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHintPrefix) {
+void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHintPrefix, bool bOnlyThis) {
     if (m_strStation.isEmpty() || m_strNode.isEmpty()) return;   // 还没 open 过：没有可跑的对象
     // 20260909 ZJH 忙态闸门：按钮此刻已被 refreshBarEnabled 禁掉，但「训练成功后自动运行到此」那条路径不经过
     // 按钮，这里是它的正式闸门（同 EditorWindow::runLocal 对「运行到此」两个入口的既有处理）
@@ -666,6 +668,9 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     }
     req.strStation   = m_strStation;
     req.strStopAfter = strStopAfter;
+    // 20260918 ZJH 用户 09-18「单个节点运行」：自动运行只跑本节点。执行器按上一轮的结果表判断能不能真的只跑，
+    // 不能就自动退回整条——所以这里给了也不会出现「上游没结果却硬跑」
+    req.strOnly      = bOnlyThis ? m_strNode : QString();
     req.nBudgetMs    = pDef->nBudgetMs;
     // 20260909 ZJH 帧 = 工作图。**只有真有图时才给帧**：给一个 hoImage 未初始化的空 Frame，会让执行器的
     // cameraSourceNodeWithoutFrame 判定"有帧"、于是把一张空图一路喂进算子，错误信息变得莫名其妙；不给帧时

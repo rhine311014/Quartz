@@ -111,3 +111,40 @@ TEST_CASE("Flow: predecessors 与 node 查找") {
     f.node("卡尺")->params.set("threshold", 40);
     CHECK(f.node("卡尺")->params.value("threshold").toInt() == 40);
 }
+
+// 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：FlowNode::bEnabled 的 JSON 口径。三条都要钉死——
+// 老方案缺键必须读成"启用"（读错方向的话所有老方案一打开就整条停摆），启用不写键（方案文件是要人肉 diff 的），
+// 停用写 false 且能往返
+TEST_CASE("Flow 09-18: 节点启用标志——缺键即启用、启用不写键、停用往返、未知键不受影响") {
+    Flow f;
+    QString strErr;
+    // ① 老方案（没有 enabled 键）：读回来全部启用
+    REQUIRE(f.fromJson(parse(R"({
+        "nodes": [{"name": "a", "type": "A", "params": {}}],
+        "edges": []
+    })"), &strErr));
+    REQUIRE(f.nodes.size() == 1);
+    CHECK(f.nodes[0].bEnabled);
+    // ② 启用状态不写键：老方案存一遍仍然没有这个键（否则每份老方案第一次保存都多出一堆噪声）
+    CHECK_FALSE(f.toJson().value("nodes").toArray().at(0).toObject().contains("enabled"));
+    // ③ 停用：写 false，往返后仍是停用
+    f.nodes[0].bEnabled = false;
+    const QJsonObject off = f.toJson();
+    CHECK(off.value("nodes").toArray().at(0).toObject().value("enabled").toBool() == false);
+    Flow f2;
+    REQUIRE(f2.fromJson(off, &strErr));
+    CHECK_FALSE(f2.nodes[0].bEnabled);
+    CHECK(f2.toJson() == off);   // 往返恒等
+    // ④ 停用改回启用：上一次写进去的 false 要被清掉，不能靠 extra 留着它
+    f2.nodes[0].bEnabled = true;
+    CHECK_FALSE(f2.toJson().value("nodes").toArray().at(0).toObject().contains("enabled"));
+    // ⑤ enabled 不落进 extra（它是已知键）：显式写了 false 的方案里，extra 不该再存一份
+    Flow f3;
+    REQUIRE(f3.fromJson(parse(R"({
+        "nodes": [{"name": "a", "type": "A", "params": {}, "enabled": false, "note": "keep"}],
+        "edges": []
+    })"), &strErr));
+    CHECK_FALSE(f3.nodes[0].bEnabled);
+    CHECK_FALSE(f3.nodes[0].extra.contains("enabled"));
+    CHECK(f3.nodes[0].extra.value("note").toString() == "keep");   // 真正的未知键照旧保留
+}

@@ -59,12 +59,20 @@ public:
 
     // 20260907 ZJH 运行态四档，决定边框颜色与体内第一行文字。与 RailBar::nodeColor() 同一套规则：
     // Timeout 单独给琥珀（超时是"没跑完"，既不是通过也不是判废），status==Ok && bOk 才给绿，其余一律红
-    enum class NodeState { Unrun, Ok, Ng, Timeout };
+    // 20260918 ZJH Skipped 追加（用户 09-18）：这一轮没跑。两种来源——节点被勾掉、或者这一轮是「只运行某一个」。
+    // 边框给中性色（同未跑），因为它确实没跑；但体内文字要分清是哪一种，见 setBrief
+    enum class NodeState { Unrun, Ok, Ng, Timeout, Skipped };
 
     // 20260909 ZJH U1-d Task 3：标题条最右侧那个 ▶「运行到此」热区，正方形、边长等于标题条高度。
     // 做成 static 而不是实例方法：命中判断（mousePressEvent/hoverMoveEvent）与绘制（paint）都要用同一块矩形，
     // 而它只由两个编译期常量决定，与具体哪张卡片无关；驱动程序/测试也能不构造图元就算出这块区域
     static QRectF runButtonRect() { return QRectF(kNodeW - kHeadH, 0.0, kHeadH, kHeadH); }
+
+    // 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：标题条**最左侧**那个勾选框的热区，正方形、边长等于
+    // 标题条高，与右侧的 ▶ 左右对称。放左侧而不是右侧：它是"这个节点算不算数"的开关，在阅读顺序上排在节点名之前；
+    // 与 ▶ 分处两端也能避免误点（一个是"跑一次"，一个是"从此不跑"，误触代价完全不同）。
+    // static 的理由同 runButtonRect()：绘制与命中判断共用同一块几何，且测试进程不必构造图元就能算出来
+    static QRectF enableBoxRect() { return QRectF(0.0, 0.0, kHeadH, kHeadH); }
 
     // 20260914 ZJH M0-T5：卡片本体那块**圆角**矩形路径。做成 static 的理由与 runButtonRect() 同款——
     // 绘制（paint 填卡片底、裁标题条）与命中判断（shape）必须是同一块几何，而它只由编译期常量决定，
@@ -86,6 +94,10 @@ public:
     void    setBrief(const vision::NodeBrief& brief);     // 运行态着色 + 体内两行文字
     void    clearBrief();                                 // 回到灰「未跑」
     void    setCycleHighlight(bool bOn);                  // 成环被拒时红框闪一下（FlowCanvas 用 QTimer 800ms 后关掉）
+    // 20260918 ZJH 用户 09-18 节点勾选：停用态。卡片整体压暗 + 标题条左侧的框里不画勾 + 体内第一行写「已停用」。
+    // 只改外观，不碰任何交互（停用的节点照样能选中、能拖、能改参数——用户勾掉它多半正是为了先放一边）
+    void    setEnabled(bool bEnabled);
+    bool    nodeEnabled() const { return m_bEnabled; }
     // 20260907 ZJH 修复轮 1（I2/M9）：主题换了要重算字体与省略后的文字，不能只靠 QGraphicsItem::update()——
     // 那只重画不重排版，换主题后字号/字族变了，缓存下来的省略结果就按旧字体算，宽的字会溢出卡片。
     // FlowCanvas::repaintTheme() 对每个 NodeItem 调它，其余图元仍走普通 update()
@@ -112,6 +124,9 @@ signals:
     // 写法比起来，这里的宿主（FlowCanvas::createNodeItem）建图元时本来就闭包捕获了名字，且名字可能被改，
     // 让画布用它自己那份（改名时同步更新的）映射去补名字，比图元每次自带一份更不容易走样
     void runRequested();
+    // 20260918 ZJH 用户 09-18 节点勾选：标题条左侧的勾选框被点了，带**请求切换到的那个值**（当前值取反）。
+    // 不带节点名的理由同 runRequested：宿主建卡片时闭包捕获了图元指针，名字从图元现问更不容易走样
+    void enableToggleRequested(bool bEnabled);
 
 protected:
     QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;
@@ -145,6 +160,7 @@ private:
     QString   m_strError;
     QString   m_strLine2;                       // 体内第二行：耗时「12.3 ms」，未跑时为空
     NodeState m_state = NodeState::Unrun;       // 边框配色档位，随 setBrief/clearBrief 变
+    bool      m_bEnabled = true;                // 20260918 ZJH 用户 09-18 节点勾选：假 = 卡片压暗、框里不画勾、体内写「已停用」
     bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）
     PortItem* m_pPortIn = nullptr;              // 左侧输入端口，构造时 new 成子图元，随本项一起析构
     PortItem* m_pPortOut = nullptr;             // 右侧输出端口，同上

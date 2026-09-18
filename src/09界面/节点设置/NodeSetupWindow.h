@@ -119,7 +119,10 @@ private:
     // 提示的前面。目前唯一的用处是训练那一路——「已保存参考图 …」原本紧接着就被本函数的「运行到「X」…」
     // 覆盖掉，用户根本来不及看清参考图落在哪。为什么不是让调用方拼完整句再调：完成时的那句话是
     // onLocalRunFinished 生成的，调用方拼不到那里去，只能由本类把前缀记到 m_strRunHintPrefix 里传下去
-    void runLocal(const QString& strStopAfter, const QString& strHintPrefix = QString());
+    // 20260918 ZJH 用户 09-18「单个节点运行」：bOnlyThis 为真时只跑本节点（上游用执行器缓存的上一轮结果）。
+    // 改参数后的自动运行走它——调一个阈值不该把上游的形状匹配训练重跑一遍；执行器那边有退化规则，
+    // 上游没跑过 / 拓扑变了会自动退回「运行到此」，所以这里不必自己判断
+    void runLocal(const QString& strStopAfter, const QString& strHintPrefix = QString(), bool bOnlyThis = false);
     void hint(const QString& strText, bool bError);   // 底部提示行；bError 真时用 colorNg
     void refreshHintColor();                          // 主题切换时提示行的错误红要跟着换
     void refreshBarEnabled();                         // 按"会话进行中 / 执行器忙"两个事实算工具条四个按钮的可用性

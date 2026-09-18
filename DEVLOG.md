@@ -2,6 +2,31 @@
 
 ## [2026-09-18]
 
+### 21:10 - 节点启用勾选 + 单个节点运行（用户 09-18，参考 XXVision）
+- **修改文件**: `src/01视觉内核/{Flow.h,Flow.cpp,FlowEngine.h,FlowEngine.cpp,DisplayPack.cpp,abi/ToolStatus.h}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,FlowListRows.h,FlowListRows.cpp,FlowListView.h,FlowListView.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/RailBar.cpp`、`src/tests/*`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-18 看了参考软件 XXVision 后要的两件事。
+  ① **节点启用勾选**：`FlowNode::bEnabled`（缺省真，**只在停用时写进 JSON**，老方案文件一个字节不变）。停用的节点引擎
+  整个跳过、记新状态 `ToolStatus::Skipped`、**不拉低 bOk**（用户主动勾掉不是故障——当成 NG 就没人敢用这个勾选框了）。
+  出图的节点被停用时把首前驱的图原样转发成自己的 `<节点>.image`：现场勾掉「预处理」时下游的 imageFrom 仍写着
+  「预处理.image」，不转发就等于勾掉一个节点废掉半条流程。基准链照常继承，不断在停用节点上。界面：卡片标题条**左侧**
+  一个勾选框（与右侧运行键左右对称、互不重叠），停用后整张卡压一层半透明面板色、体内写「已停用」、边框打回中性；
+  右键菜单也有一项（画布缩到 30% 时那个小方块不好点）；走撤销命令，误勾一下 Ctrl+Z 就回来。
+  ② **单个节点运行**：`FlowEngine::run` 加 `strOnly`——只跑点名那一个，其余记 Skipped。上游的结果来自
+  `LocalFlowRunner` 缓存的**上一轮结果表**（连 HImage 一起留，单跑「找圆」才读得到「预处理.image」）。三条退化规则：
+  没点名 / 上一轮那张表属于别的拓扑 / 这个节点或它的前驱上一轮没跑过，一律自动退回「运行到此」，结果里的
+  `strRanOnly` 如实回报真正发生了什么（照着请求措辞会撒谎——用户看到「只跑了 X」却等了三十秒，下次就不信这句提示了）。
+  卡片上的 ▶ 与列表双击改成单跑（调参时点得最多的就是它），「运行到此（含上游）」保留在右键菜单；节点设置窗口
+  「改参 → 自动运行」也改走单跑。Skipped 在界面上分两种措辞：勾掉的叫「已停用」，这一轮只跑了别人的叫「未重跑」
+  （都写成「已停用」会让用户以为自己不知什么时候把半条流程勾掉了）。
+- **验证**: 新用例覆盖 JSON 往返（缺键=启用/启用不写键/停用往返/改回启用清键）、引擎跳过四件事（记 Skipped、不算失败、
+  后续照跑、基准继承）、出图节点转发（真算子链 图像源→预处理→下游）、执行器五种情形（首次退化、真单跑、改拓扑退化、
+  再单跑、不点名整条）、画布模型三条（缺省启用、幂等、应用时以草稿为准）、撤销往返、勾选框热区几何。
+  全量 **936 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
+- **关联功能**: 流程编辑器 / 本地试跑 / 内核引擎
+
+## [2026-09-18]
+
 ### 20:13 - HalconView：改成懒重建——句柄要变先放掉、真正开窗推迟到 paintEvent（用户：昨晚的自愈仍白）
 - **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`
 - **修改类型**: 修改

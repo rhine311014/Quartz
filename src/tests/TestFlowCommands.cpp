@@ -202,3 +202,36 @@ TEST_CASE("FlowCommands: 模型的原位还原接口——重名拒绝、越界�
     CHECK(m.restoreEdge(FlowEdge{c, QStringLiteral("尾巴")}, 99));
     CHECK(m.flow().edges.last().strTo == "尾巴");
 }
+
+// 20260918 ZJH 用户 09-18 节点勾选：停用命令的 do/undo/redo 往返。与本文件其余用例同一判据——
+// 模型 JSON **逐字相等**（enabled 键的有无也在里面），不是"看起来差不多"
+TEST_CASE("FlowCommands 09-18: 停用/启用节点 do/undo/redo 往返，节点没了则命令作废") {
+    FlowCanvasModel m;
+    QString strA, strB, strC;
+    buildChain(m, &strA, &strB, &strC);
+    const QByteArray before = snap(m);
+
+    m.pushCommand(new SetNodeEnabledCommand(m, strB, false));
+    REQUIRE(m.flow().node(strB));
+    CHECK_FALSE(m.flow().node(strB)->bEnabled);
+    CHECK(snap(m) != before);                       // 停用确实进了 JSON（enabled: false）
+
+    m.undoStack()->undo();
+    CHECK(snap(m) == before);                       // 逐字回到起点：enabled 键被清掉，不是留着一个 true
+    CHECK(m.flow().node(strB)->bEnabled);
+
+    m.undoStack()->redo();
+    CHECK_FALSE(m.flow().node(strB)->bEnabled);
+
+    // 节点已经不在了：命令作废（setObsolete），不留一条永远失败的记录。
+    // 20260918 ZJH 断言方式有讲究：**不能**在 push 之后再碰那个指针——QUndoStack::push 发现命令在 redo()
+    // 里把自己置成 obsolete 就会当场 delete 它（Qt 5.9 起的行为），读它是 use-after-free（本用例第一版就这么崩的）。
+    // 改判"栈里有没有多出一条命令"：作废的命令不会进栈，计数不变
+    // 20260918 ZJH 这里**不能**先 undo 再 push：QUndoStack::push 会先把当前位置之后的命令（上一步 undo 让出来的
+    // 那一条）整段丢掉，count 于是从 1 掉到 0，与"作废的命令没进栈"混在一起分不清。停在栈顶再 push，
+    // count 不变才唯一对应"这条命令没被收进去"
+    REQUIRE(m.removeNode(strB));
+    const int nBeforeCount = m.undoStack()->count();
+    m.pushCommand(new SetNodeEnabledCommand(m, strB, false));
+    CHECK(m.undoStack()->count() == nBeforeCount);   // 没进栈：撤销历史里不会留一条点不动的死记录
+}

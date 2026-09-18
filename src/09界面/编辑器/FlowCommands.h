@@ -121,6 +121,22 @@ private:
     bool          m_bSnapshot = false;
 };
 
+// 20260918 ZJH 停用/启用一个节点（用户 09-18 的勾选框）。与 SetParamsCommand 同款的"先拍后写"：
+// redo 记下旧值再写新值，undo 写回旧值。为什么要进撤销栈——勾掉一个节点会让整条流程的结果变样，
+// 用户误勾之后按 Ctrl+Z 是最自然的反应，也与画布上别的动作（连线/删除/改名）一致
+class SetNodeEnabledCommand : public QUndoCommand {
+public:
+    SetNodeEnabledCommand(FlowCanvasModel& model, const QString& strName, bool bEnabled, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel& m_model;
+    QString m_strName;
+    bool    m_bEnabled;
+    bool    m_bOld = true;
+    bool    m_bSnapshot = false;
+};
+
 // 20260914 ZJH 自动布局：redo 先记全部节点坐标再排；undo 逐个挪回
 class AutoLayoutCommand : public QUndoCommand {
 public:

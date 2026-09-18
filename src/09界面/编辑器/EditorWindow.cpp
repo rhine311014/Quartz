@@ -181,6 +181,11 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+    // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
+    connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &EditorWindow::onRunOnlyNode);
+    // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
+    // 但列表此刻就该显示这个节点已经不参与了）——统一走 refreshFlowList，与别的模型改动同款
+    connect(m_pCanvas, &FlowCanvas::nodeEnableToggled, this, [this](const QString&, bool) { refreshFlowList(nullptr); });
 
     // 20260914 ZJH M1-T7c：向导视图 ⇄ 画布。选中双向同步（列表 setCurrentNode 不回发，不会互相触发）；
     // 列表的五个动作全部转给画布——改模型的仍然只有画布这一处
@@ -736,7 +741,14 @@ void EditorWindow::onRunToNode(const QString& strNode) {
     runLocal(strNode);
 }
 
-void EditorWindow::runLocal(const QString& strStopAfter) {
+void EditorWindow::onRunOnlyNode(const QString& strNode) {
+    // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
+    // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
+    if (strNode.isEmpty()) return;
+    runLocal(QString(), strNode);
+}
+
+void EditorWindow::runLocal(const QString& strStopAfter, const QString& strOnly) {
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -759,6 +771,7 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
     req.flow         = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();
     req.strStation   = m_strStation;
     req.strStopAfter = strStopAfter;
+    req.strOnly      = strOnly;   // 20260918 ZJH 用户 09-18「单个节点运行」：执行器按上一轮的表决定能不能真的只跑这一个
     // 20260909 ZJH 帧取预览条当前那一帧（可空）：相机来源必须有帧（执行器会先查、没有就报人话错误不执行），
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
     req.pFrame       = m_pPreview->view()->currentFrame();
@@ -771,7 +784,8 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
         m_pToolBar->setHint(QStringLiteral("画布上没有节点，无可试跑"), true);
         return;
     }
-    m_strLocalNode   = strStopAfter;                 // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
+    // 20260918 ZJH 「单个节点运行」：预览过滤与提示措辞都按这一轮的主角来，单跑时主角就是 strOnly
+    m_strLocalNode   = strOnly.isEmpty() ? strStopAfter : strOnly;   // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
     // 20260909 ZJH 修复轮 1（I2）：把当前世代号抄进 m_nPendingEpoch。这次 start() 与它的 finished 之间，
     // 用户完全来得及换工位 / 点「应用到运行」，那些动作会 ++m_nLocalEpoch；结果回来时两者对不上就整条丢弃
     m_nPendingEpoch  = m_nLocalEpoch;
@@ -781,8 +795,10 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
     // 20260909 ZJH U1-d 终审修复波（I3）：sticky——本地执行可能要跑几十秒（形状匹配训练秒级起步），原先这句
     // 提示走两参 setHint，5 秒自清，用户还没等到结果提示已经先消失，只剩一个灰按钮，像卡死。收尾（下面
     // onLocalRunFinished 里的三处 setHint）仍用两参版本、恢复自动清空——那才是"这次动作已经结束"该有的样子
-    m_pToolBar->setHint(strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
-                                               : QStringLiteral("运行到「%1」…").arg(strStopAfter), false, true);
+    const QString strRunningHint = !strOnly.isEmpty()      ? QStringLiteral("只运行「%1」…").arg(strOnly)
+                                 : strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
+                                                          : QStringLiteral("运行到「%1」…").arg(strStopAfter);
+    m_pToolBar->setHint(strRunningHint, false, true);
     m_pLocalRunner->start(req);
 }
 
@@ -839,7 +855,11 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
-    QString strHint = localRunHint(result, m_strLocalNode, vecNodes);   // 20260916 ZJH 冻结键已删，提示不再教人"点冻结取消"
+    QString strHint = localRunHint(result, m_strLocalNode, vecNodes);
+    // 20260918 ZJH 用户 09-18「单个节点运行」：说清这一轮**实际**跑的是什么。strRanOnly 是执行器给的事实
+    // （请求里的 strOnly 可能被退化规则驳回：拓扑变了、上游没跑过），照着请求措辞会撒谎——用户看到「只跑了 X」
+    // 却等了三十秒，下次就再也不信这句提示了
+    if (!result.strRanOnly.isEmpty()) strHint += QStringLiteral("（只跑了这一个，上游用上一次的结果）");   // 20260916 ZJH 冻结键已删，提示不再教人"点冻结取消"
     // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =
     // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
     if (bPreviewLocked) strHint += QStringLiteral("（编辑期预览不刷新，画布已上色）");

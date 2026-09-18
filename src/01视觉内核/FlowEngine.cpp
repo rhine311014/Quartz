@@ -2,11 +2,41 @@
 #include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
 #include "Logger.h"
+#include "ITool.h"       // 20260918 ZJH forwardImageOfSkipped 要问算子的 outputFields()
 #include "ResultTable.h"
 #include <QHash>   // 20260909 ZJH T2 P1 Task 2：mapEffBase 用；虽然 ResultTable.h 间接带得进来，显式声明不依赖它
 #include <exception>
 
 namespace quartz::vision {
+
+namespace {
+
+// 20260918 ZJH 停用节点的图转发（用户 09-18 节点勾选）。规则：这个节点的算子规格里有名为 "image" 的输出字段
+// （预处理 / 几何校正 / 表面纹理这一类"图进图出"的节点），就把它**首前驱那条链上最近一张可用的图**原样写进
+// 自己的 <节点>.image。为什么按规格判而不是无脑转发：找圆、卡尺这些节点根本不输出图，凭空给它们造一个
+// image 键会让下游的 imageFrom 指到一个本不存在的键上，把"配置写错了"这件事从报错变成静默跑通。
+// 为什么找"最近一张"而不是只看首前驱：连着勾掉两个预处理节点时，第二个的首前驱也是停用的，它自己转发出来的
+// 图已经在表里（本函数按拓扑序执行，前面那个先跑过），所以只查一跳就够——上一跳要么是真图，要么是它转发的图。
+// 找不到（前驱没出图、或本节点没有前驱）就什么都不做：下游会照常报"没有输入图：X.image"，那是实话
+void forwardImageOfSkipped(FlowInstance& inst, abi::RunContext& rc, const QString& strName, const QString& strFirstPred) {
+    if (!rc.pTable || strFirstPred.isEmpty()) return;
+    const auto itTool = inst.tools.find(strName);
+    if (itTool == inst.tools.end() || !itTool->second) return;
+    bool bOutputsImage = false;
+    for (const abi::FieldDesc& fd : itTool->second->outputFields()) {
+        if (fd.strName == QLatin1String("image")) { bOutputsImage = true; break; }
+    }
+    if (!bOutputsImage) return;
+    // 20260918 ZJH 「单个节点运行」下这张表是**上一轮留下来的**：本节点自己的 image 可能已经在表里（上一轮它跑过），
+    // 那一张比"从前驱转发一张"更贴近事实（下游要的就是上一次这个节点的输出），所以已有就不覆盖
+    const QString strMyKey = abi::ResultTable::keyOf(strName, QStringLiteral("image"));
+    if (rc.pTable->hasImage(strMyKey)) return;
+    const QString strSrcKey = abi::ResultTable::keyOf(strFirstPred, QStringLiteral("image"));
+    if (!rc.pTable->hasImage(strSrcKey)) return;
+    rc.pTable->setImage(strName, QStringLiteral("image"), rc.pTable->image(strSrcKey));
+}
+
+}   // namespace
 
 bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, FlowInstance& out, QString* pErr) {
     if (!Flow::validate(flow, &registry, pErr)) return false;
@@ -37,7 +67,7 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
     return true;
 }
 
-RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter) {
+RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly) {
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
@@ -61,6 +91,29 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         const auto inheritFromFirstPred = [&mapEffBase, &strFirstPred, &strName] {
             if (!strFirstPred.isEmpty() && mapEffBase.contains(strFirstPred)) mapEffBase.insert(strName, mapEffBase.value(strFirstPred));
         };
+        // 20260918 ZJH 用户 09-18 节点勾选：停用的节点整个跳过。排在停止/截止两道闸**之前**——
+        // 用户勾掉它就是"这一格不参与"，连"要不要因为超预算而记一条 Timeout"都不该轮到它。
+        // 三件事必须做全：① 记一条 Skipped（下游判定要看得见"这个节点这一轮没有结论"，静默消失会让
+        // 判定算子的 lstMissing 报一句没头没脑的缺字段）；② bAllOk **不置假**（这是用户的处置，不是故障）；
+        // ③ 出图节点要把输入图原样转发成自己的输出图——现场把「预处理」勾掉时，下游的 imageFrom 仍写着
+        // 「预处理.image」，不转发的话下游全部报"没有输入图"，等于勾掉一个节点就废掉半条流程
+        // 20260918 ZJH 用户 09-18「单个节点运行」：strOnly 命中时，**别的节点**全部按跳过处理。与"停用"走同一条
+        // 出口（同样记 Skipped、同样转发图、同样继承基准），差别只在错误文案——用户要能一眼看出"这一轮我只跑了
+        // 那一个"，而不是以为这些节点被自己勾掉了。图转发在这里同样重要：只跑「找圆」时，它的 imageFrom 指着
+        // 「预处理.image」，而预处理这一轮没跑——上一轮的表里有那张图，转发那一步会原样留着它（hasImage 为真时
+        // 不覆盖），所以找圆读到的是上一次预处理的输出，正是"上游用缓存"该有的样子
+        const bool bOnlyOther = !strOnly.isEmpty() && strName != strOnly && inst.tools.count(strOnly) > 0;
+        const vision::FlowNode* pDefNode = inst.flow.node(strName);
+        if (bOnlyOther || (pDefNode && !pDefNode->bEnabled)) {
+            nr.status = abi::ToolStatus::Skipped;
+            nr.strErr = bOnlyOther ? QStringLiteral("本轮只跑「%1」，未运行").arg(strOnly)
+                                   : QStringLiteral("已停用（未运行）");
+            rep.nodes.push_back(nr);
+            forwardImageOfSkipped(inst, rc, strName, strFirstPred);
+            inheritFromFirstPred();   // 基准链不能断在它这里：它没发 base，把首前驱的接力传下去
+            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
+            continue;
+        }
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
             nr.strErr = QStringLiteral("stop requested");
@@ -134,6 +187,10 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
         // 20260908 ZJH U1-d「运行到此」：跑完 strStopAfter 这个节点就正常收尾——不是中止（bAborted 不置位），
         // 只是后面的节点不跑也不进报告；名字不在 order 里时本条件永远不成立，等价于跑完整条
+        // 20260918 ZJH 「单个节点运行」：跑完那一个也在这里收尾。为什么不像"跳过"那样继续把后面的记成 Skipped——
+        // 后面的节点本轮既没跑、也不该显示成"被这次单跑跳过"（用户看的是它们**上一轮**的结论，画布上那份配色
+        // 正是靠"不在本次报告里"才留得住，见 FlowCanvas::applyBriefs 对缺席节点的处理）
+        if (!strOnly.isEmpty() && strName == strOnly) break;
         if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
     }
     rep.nTotalUs = foundation::nowUs() - nStart;

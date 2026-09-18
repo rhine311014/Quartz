@@ -106,7 +106,10 @@ private slots:
     void onPropButton(const QString& strKey);           // 属性面板 Button 参数：pickImage 就地处理，其余四个转交设置窗口
 
     // 20260909 ZJH U1-d Task 3：本地执行两条入口与一个回收点
-    void onRunToNode(const QString& strNode);                                     // 画布 ▶ / 右键「运行到此」：跑到这个节点（含）为止
+    void onRunToNode(const QString& strNode);                                     // 右键「运行到此（含上游）」：跑到这个节点（含）为止
+    // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ / 右键「只运行本节点」。上游用上一轮的结果表，
+    // 执行器那边有退化规则（拓扑变了、上游没跑过就自动跑整条），这里只管把请求发出去
+    void onRunOnlyNode(const QString& strNode);
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
 
 private:
@@ -118,7 +121,7 @@ private:
     // 20260909 ZJH U1-d Task 3：一次本地试跑的发起点，「试跑一帧」（strStopAfter 为空 = 整条）与「运行到此」
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
-    void runLocal(const QString& strStopAfter);
+    void runLocal(const QString& strStopAfter, const QString& strOnly = QString());   // 20260918 ZJH strOnly 非空 = 只跑这一个
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
     // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。
     // 第三个（图上编辑收尾时把自动加的冻结还回去）随控制器一起搬走了：编辑器不再有图上编辑会话，也就不再有

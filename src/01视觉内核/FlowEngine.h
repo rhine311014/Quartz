@@ -53,7 +53,13 @@ public:
     // 20260908 ZJH U1-d 本地「运行到此」：strStopAfter 非空且命中 inst.order 里某个节点名——跑完该节点（含）后正常收尾，
     // 其后节点不执行也不进 rep.nodes；这不是中止，bAborted 不置位。名字不在 order 里（含缺省空串）时判断永远不成立，
     // 等价于跑完整条流程，调用方不必先查节点是否存在
-    static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString());
+    // 20260918 ZJH 用户 09-18「单个节点运行」：strOnly 非空且命中 inst.order 里某个节点名——**只跑这一个**，
+    // 其余节点一律记 Skipped（不跑、不算失败）。上游的结果由调用方预先塞进 rc.pTable（LocalFlowRunner 留着
+    // 上一轮那张表），所以这个节点读 imageFrom / nodeA 时拿到的仍是上一次的真结果。
+    // 与 strStopAfter 的关系：两者都给时 strOnly 优先（"只跑这一个"本就比"跑到这里为止"更窄）；
+    // 名字不在 order 里（含缺省空串）时判断永远不成立，等价于按 strStopAfter 的老行为，调用方不必先查节点是否存在
+    static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
+                         const QString& strOnly = QString());
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
     static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
 };

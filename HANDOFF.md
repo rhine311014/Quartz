@@ -390,6 +390,10 @@ M0 收口 → M1-T1…T7 全部提交，最近八个提交：T3 → 主从上屏
 - [x] 09-17 用户「把你说这个改成默认参数，看看基恩士的怎么这么干净简洁……是不是没按 HALCON 官方文档写」（同一句也发给了算法线，那边把纹理模板做成缺省 auto）：
       界面线做了画区域即训练（`checkReferenceImage` + `saveWorkingImageAsReference`）、形状匹配现场档收到九项、缺省参数逐键对照手册
       （表在 `06检测工具/README.md`，唯一实质差别 num_matches 1 对 all）。工作树 `.claude/worktrees/ui-shapematch-clean`，全量 928 passed。
+- [x] 09-18 用户「读取参考软件 XXVision 参考他这个节点优化项目节点」+「节点能够勾选是否使用和单个节点运行这两个也要加上」：
+      读完 XXVision（C#/WPF + OpenCvSharp，约一万行，24 个节点）后定了四段方案，**P0 已完成**——节点启用勾选 + 单个节点运行。
+      P1 连线即数据（`imageFrom` 改由连线自动绑定）、P2 File/Folder 参数类型与说明补齐、P3 五个通用图像节点尚未开工。
+      工作树 `.claude/worktrees/ui-nodes-xxvision`，全量 936 passed。
 - [ ] **人工验收**：`docs/验收记录-界面线-0915.md` §4 的清单（含 09-16 两条：文件夹回放循环、全屏 + 退出；09-17 一条：画区域即训练 + 九行设定页）。
 - [ ] 跨线：ROI 椭圆/环算子侧（`docs/跨线协调-ROI形状.md` 第二版）→ 算法线；`Solution::setNodeExtra` 的加入 → 架构线知会（已记 DEVLOG）。
 

@@ -89,6 +89,9 @@ QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
 // 「不能只看 status，跑通了但判 NG 的 status 也是 Ok，只有 bOk 能区分」（终审 I3）这条既有规则
 QColor nodeColor(const vision::NodeBrief& node) {
     const ThemeTokens& t = Theme::instance().tokens();
+    // 20260918 ZJH 用户 09-18 节点勾选：停用的节点给中性次要色，与"未跑"同一族——它确实没跑，
+    // 给绿会让操作员以为这一项验过了，给红更糟（一个自己勾掉的节点凭什么报警）
+    if (node.status == abi::ToolStatus::Skipped) return t.colorTextDim;
     if (node.status != abi::ToolStatus::Ok) {
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
         return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNg;

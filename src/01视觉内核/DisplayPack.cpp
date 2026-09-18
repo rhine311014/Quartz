@@ -16,7 +16,11 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
     bool bHasJudge = false, bJudgeOk = false;   // 20260908 ZJH 判据维度：是否存在判定节点、该判定节点自己的 ok
     for (const NodeReport& nr : rep.nodes) {
         const QString strOkKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOk));
-        bool bNodeOk = nr.status == abi::ToolStatus::Ok;   // 20260908 ZJH 没写 ok 键的节点：状态 Ok 即算通过
+        // 20260918 ZJH 用户 09-18 节点勾选：**停用的节点算通过**。它是用户主动勾掉的处置，不是故障——
+        // 当成 NG 会让"勾掉一个暂时不用的检查项"直接把整条流程判废，那就没人敢用这个勾选框了。
+        // 与 Timeout/Failed 的分别正在这里：那两个是"本该跑却没跑成"，这个是"本就不该跑"。
+        // 它也不写 ok 键（算子没跑过），所以下面那句 hasScalar 分支天然不会把它改掉
+        bool bNodeOk = nr.status == abi::ToolStatus::Ok || nr.status == abi::ToolStatus::Skipped;
         if (table.hasScalar(strOkKey)) { const QVariantList lst = table.scalar(strOkKey); bNodeOk = bNodeOk && !lst.isEmpty() && lst.first().toBool(); }
         // 20260904 ZJH 终审 I3：bNodeOk 提到 push 之前算，随 NodeBrief 一起存给界面（RailBar 要靠它区分「NG」与「合格」）
         // 20260914 ZJH M0-T2（U-07）：把 nr.strErr 一起带上。这一跳从前是断的——错误原因一路捕获到

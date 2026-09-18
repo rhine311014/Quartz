@@ -16,6 +16,11 @@ struct FlowNode {
     abi::ParamSet params;
     double        dPosX = 0.0;
     double        dPosY = 0.0;
+    // 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：停用的节点引擎跳过，记 Skipped，不算 NG 也不算故障。
+    // **缺省真**且 toJson 只在为假时写键——老方案文件一个字节不变，读回来仍是"全部启用"。
+    // 为什么放 FlowNode 而不是 params：它不是算子的参数（算子根本不该知道自己被停用了），
+    // 是流程对这个节点的处置；放 params 会进 ParamSignature、主从两端比参数规格时凭空多一个键
+    bool          bEnabled = true;
     QJsonObject   extra;
 };
 

@@ -116,3 +116,30 @@ TEST_CASE("NodeItem 卡片命中区域") {
         CHECK(path.contains(QPointF(rcRun.left() + 1.0, rcRun.bottom() - 1.0)));
     }
 }
+
+// 20260918 ZJH 用户 09-18 节点勾选：标题条左侧那个勾选框的热区。与右侧的 ▶ 是同一套讲究——
+// 够大好点、不下探进卡片体、与 ▶ 不重叠（两者语义天差地别：一个跑一次，一个从此不跑，误触代价不对称）
+TEST_CASE("NodeItem 启用勾选框热区几何") {
+    const QRectF rcBox = NodeItem::enableBoxRect();
+    const QRectF rcRun = NodeItem::runButtonRect();
+
+    SUBCASE("贴着标题条左上角的正方形，边长等于标题条高") {
+        CHECK(rcBox.width() == doctest::Approx(static_cast<double>(NodeItem::kHeadH)));
+        CHECK(rcBox.height() == doctest::Approx(static_cast<double>(NodeItem::kHeadH)));
+        CHECK(rcBox.left() == doctest::Approx(0.0));
+        CHECK(rcBox.top() == doctest::Approx(0.0));
+        CHECK(rcBox.bottom() == doctest::Approx(static_cast<double>(NodeItem::kHeadH)));   // 不下探进卡片体
+    }
+
+    SUBCASE("与运行热区不重叠") {
+        // 20260918 ZJH 两块热区一左一右，中间隔着标题文字。重叠的话点一下会既跑一次又停用它，
+        // 那是两个方向相反的动作同时发生
+        CHECK_FALSE(rcBox.intersects(rcRun));
+        CHECK(rcBox.right() <= rcRun.left());
+    }
+
+    SUBCASE("卡片体里的点不落在勾选框上") {
+        const QPointF ptBody(4.0, NodeItem::kHeadH + 5.0);
+        CHECK_FALSE(rcBox.contains(ptBody));
+    }
+}

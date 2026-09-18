@@ -23,6 +23,7 @@ QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision
         row.nIndex = nIndex++;
         row.strName = strName;
         row.strType = pNode->strType;
+        row.bEnabled = pNode->bEnabled;   // 20260918 ZJH 用户 09-18 节点勾选：结果列要靠它分清「已停用」与「未重跑」
         if (const vision::NodeBrief* pBrief = mapBrief.value(strName, nullptr)) {
             row.bHasResult = true;
             row.bOk = pBrief->bOk;
@@ -45,6 +46,10 @@ QString flowRowResultText(const FlowListRow& row) {
     case abi::ToolStatus::Failed:      return QStringLiteral("失败");
     case abi::ToolStatus::Timeout:     return QStringLiteral("超时");
     case abi::ToolStatus::Aborted:     return QStringLiteral("已停止");
+    // 20260918 ZJH 用户 09-18：两种没跑要分清。勾掉的是「已停用」（下一轮也不会跑）；
+    // 「未重跑」是这一轮只跑了别的节点，它上一轮的结论仍然作数——都写成「已停用」会让用户
+    // 以为自己不知什么时候把半条流程勾掉了
+    case abi::ToolStatus::Skipped:     return row.bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
     }
     return QStringLiteral("—");
 }

@@ -1,6 +1,8 @@
 // 20260903 ZJH 引擎：实例化、串行报告、基准坐标系传递、失败不中断、停止短路、截止超时、热更新
 #include <doctest/doctest.h>
+#include "DisplayPack.h"   // 20260918 ZJH 停用节点的显示包口径（Skipped 算通过）
 #include "FlowEngine.h"
+#include "Frame.h"        // 20260918 ZJH 图转发用例要给 RunContext 一个占位帧
 #include "HalconEngine.h"
 #include "LogThrottle.h"
 #include "PluginHost.h"   // 20260908 ZJH U1-d：strStopAfter 用例要跑真实的 ImageSource/Judge，从插件目录加载
@@ -340,4 +342,90 @@ TEST_CASE("FlowEngine: strStopAfter 与截止已过协同——命中节点记 T
         REQUIRE(rep.nodes.size() == 2);
         for (const NodeReport& nr : rep.nodes) CHECK(nr.status == ToolStatus::Timeout);
     }
+}
+
+// 20260918 ZJH 用户 09-18 节点勾选：引擎跳过停用节点。四件事一起钉——记 Skipped 而不是静默消失、
+// 不拉低 bOk（用户的处置不是故障）、后续节点照跑、基准链不断在停用节点上
+TEST_CASE("FlowEngine 09-18: 停用的节点跳过——记 Skipped、不算失败、后续照跑、基准链继承不断") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow f = chain(kChain);                       // a → b → c
+    f.node("a")->params.set("emitBase", true);    // a 发基准（x 平移 5）
+    f.node("b")->bEnabled = false;                // 中间那个停用
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(f, spyRegistry(), inst, &strErr));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    const RunReport rep = FlowEngine::run(inst, rc);
+    // 三个节点都进报告：b 也在，状态是 Skipped——判定算子要看得见"这一轮它没有结论"
+    REQUIRE(rep.nodes.size() == 3);
+    CHECK(rep.nodes[1].strName == "b");
+    CHECK(rep.nodes[1].status == ToolStatus::Skipped);
+    CHECK_FALSE(rep.nodes[1].strErr.isEmpty());          // 说清是"已停用"，不是空着让人猜
+    CHECK(rep.nodes[1].nUs == 0);                        // 没跑，耗时就是 0，不能记上一轮的数
+    // 停用不算失败、不算中止：整条报告仍然 bOk
+    CHECK(rep.bOk);
+    CHECK_FALSE(rep.bAborted);
+    // b 的算子一次都没被调到：它的输出键在表里根本不存在
+    CHECK_FALSE(table.hasScalar("b.index"));
+    // c 照跑，且看到的基准仍是 a 发的那个（链没断在 b 上）
+    REQUIRE(table.hasScalar("c.index"));
+    CHECK(table.scalar("c.baseTx")[0].toDouble() == doctest::Approx(5.0));
+    // 显示包口径：停用的节点算通过，整体 bOk
+    const DisplayPack pack = buildDisplayPack(rep, table, {});
+    REQUIRE(pack.nodes.size() == 3);
+    CHECK(pack.nodes[1].status == ToolStatus::Skipped);
+    CHECK(pack.nodes[1].bOk);
+    CHECK(pack.bOk);
+    // 把 b 改回启用：它又跑了（同一份 flow 重新实例化，证明标志是逐次生效的，不是一次性的建模属性）
+    f.node("b")->bEnabled = true;
+    REQUIRE(FlowEngine::instantiate(f, spyRegistry(), inst, &strErr));
+    ResultTable table2;
+    rc.pTable = &table2;
+    const RunReport rep2 = FlowEngine::run(inst, rc);
+    CHECK(rep2.nodes[1].status == ToolStatus::Ok);
+    CHECK(table2.hasScalar("b.index"));
+}
+
+// 20260918 ZJH 用户 09-18 节点勾选：**出图节点被停用时把上游的图转发出去**。这是"勾掉预处理，下游照常跑"
+// 能不能用的关键——下游的 imageFrom 仍写着「预处理.image」，不转发就全部报"没有输入图"。
+// 用真算子（ImageSource → Preprocess → Preprocess2）而不是 SpyTool：转发的判据是算子规格里有没有 image 输出字段，
+// 假算子没有这个字段，测不到真正的分支
+TEST_CASE("FlowEngine 09-18: 停用的出图节点把上游的图原样转发，下游不至于断粮") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ToolRegistry registry;
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    REQUIRE(registry.has(QStringLiteral("ImageSource")));
+    REQUIRE(registry.has(QStringLiteral("Preprocess")));
+
+    Flow f;
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    src.params.set(QStringLiteral("imageFile"), QStringLiteral("${HALCONEXAMPLES}/images/brake_disk/brake_disk_bike_01.png"));
+    FlowNode pre; pre.strName = QStringLiteral("预处理"); pre.strType = QStringLiteral("Preprocess");
+    pre.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    pre.bEnabled = false;                                   // ← 勾掉它
+    FlowNode post; post.strName = QStringLiteral("下游"); post.strType = QStringLiteral("Preprocess");
+    post.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));   // 仍然指着被停用的那个节点
+    f.nodes = {src, pre, post};
+    f.edges = {{QStringLiteral("图像源"), QStringLiteral("预处理")}, {QStringLiteral("预处理"), QStringLiteral("下游")}};
+
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE_MESSAGE(FlowEngine::instantiate(f, registry, inst, &strErr), strErr.toStdString());
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    rc.frame = std::make_shared<Frame>();   // 20260918 ZJH 测试文件已 using namespace quartz::abi，写 abi:: 反而找不到（quartz 没被 using 进来）
+    const RunReport rep = FlowEngine::run(inst, rc);
+    REQUIRE(rep.nodes.size() == 3);
+    CHECK(rep.nodes[1].status == ToolStatus::Skipped);
+    // 转发的证据：被停用节点的 image 键存在，且尺寸与上游那张一致
+    REQUIRE(table.hasImage(QStringLiteral("预处理.image")));
+    CHECK(table.image(QStringLiteral("预处理.image")).Width() == table.image(QStringLiteral("图像源.image")).Width());
+    // 下游因此跑成了（读的是「预处理.image」）
+    CHECK(rep.nodes[2].status == ToolStatus::Ok);
+    CHECK(table.hasImage(QStringLiteral("下游.image")));
 }

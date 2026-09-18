@@ -6,6 +6,7 @@
 #include "ResultTable.h"
 #include "RunContext.h"
 #include <QMetaObject>
+#include <QSet>   // 20260918 ZJH m_setRanPrev
 #include <QThread>
 #include <memory>
 
@@ -36,6 +37,14 @@ private:
     const vision::ToolRegistry&           m_registry;
     std::unique_ptr<vision::FlowInstance> m_pInst;        // 20260908 ZJH 当前缓存的实例；拓扑变了整份换掉，不修修补补
     QString                               m_strInstKey;   // 20260908 ZJH m_pInst 对应的拓扑键（topologyKey 的结果），判断要不要重建
+    // 20260918 ZJH 用户 09-18「单个节点运行」：上一轮的结果表整份留着，单跑时当上游的输入。
+    // 为什么连 HImage 一起留：单跑「找圆」要读「预处理.image」，那张图只存在于上一轮的表里；
+    // HImage 是引用计数句柄，留着它等于让那块像素多活一轮——本地试跑是给人调参用的，一张图的驻留代价可接受
+    // （产线那条路是 StationRunner，每轮新建一张表，不受这里影响）。
+    // m_strTableKey 记的是这张表属于哪个拓扑：拓扑一变，表里那些键描述的就是另一份流程，必须整份丢掉
+    abi::ResultTable                      m_tablePrev;
+    QString                               m_strTableKey;
+    QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
     std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
@@ -178,7 +187,29 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
             }
         }
     }
-    abi::ResultTable table;
+    // 20260918 ZJH 用户 09-18「单个节点运行」：决定这一轮到底怎么跑。三个条件缺一不可，否则退回整条/运行到此——
+    //   ① 请求里点名了一个节点；② 上一轮那张表属于**同一个拓扑**（键相同）；③ 这个节点的全部前驱上一轮真跑过。
+    // ③ 尤其要紧：只跑「找圆」而上游「预处理」从没跑过，表里就没有它的 image，找圆会报"没有输入图"——
+    // 那不是用户的错，是我们不该在这种时候答应单跑。退化时不报错、不提示，只是老老实实跑一遍"运行到此"，
+    // 结果里的 strRanOnly 为空，调用方据此措辞
+    QString strOnly;
+    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && m_setRanPrev.contains(req.strOnly)) {
+        bool bPredsReady = true;
+        for (const QString& strPred : req.flow.predecessors(req.strOnly)) {
+            if (m_setRanPrev.contains(strPred)) continue;
+            // 20260918 ZJH **停用的前驱也算"有结果"**：它上一轮就是被跳过的（所以不在 m_setRanPrev 里），
+            // 但那一轮引擎已经把它上游的图转发进了 <它>.image，留在缓存表里——单跑时照样读得到。
+            // 不加这一条的话"勾掉预处理 → 调下游的参数"这条最常见的路径每次都退化成整条重跑，勾选框与单跑
+            // 两个功能凑在一起反而更慢了
+            const vision::FlowNode* pPredNode = req.flow.node(strPred);
+            if (pPredNode && !pPredNode->bEnabled) continue;
+            bPredsReady = false;
+            break;
+        }
+        if (bPredsReady) strOnly = req.strOnly;
+    }
+    // 20260918 ZJH 单跑时从上一轮那张表接着用（上游的图与标量都在里面）；否则从空表开始，与既有行为逐位一致
+    abi::ResultTable table = strOnly.isEmpty() ? abi::ResultTable() : m_tablePrev;
     abi::RunContext  rc;
     // 20260908 ZJH 文件/文件夹来源不看帧——rc.frame 只当这一轮的节拍（ImageSourceTool::run 里 source!=camera 时
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
@@ -191,7 +222,8 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     rc.strStation = req.strStation;
     rc.nRunSeq = ++m_nRunSeq;   // 20260908 ZJH 本执行器实例内单调递增，不跨 LocalFlowRunner 实例共享
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
-    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter);
+    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly);
+    res.strRanOnly = strOnly;   // 20260918 ZJH 真正发生的事（可能被上面的退化规则驳回），不是请求里写的那个
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack
     // 本身不认识 FlowInstance，收好名字表传给它就行（Task 1 定的口径，见 DisplayPack.h/.cpp 注释）
     QStringList lstJudge;
@@ -231,6 +263,16 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     else pFrameOut = pFrameLocal;                   // 两者都没有：给个空白 Frame 占位，不让 view.pFrame 是空指针
 
     for (const QString& strScalarKey : table.scalarKeys()) res.scalars.insert(strScalarKey, table.scalar(strScalarKey));   // 20260915 ZJH U-06
+    // 20260918 ZJH 「单个节点运行」：把这一轮的表与"真跑过的节点"留给下一轮当上游缓存。
+    // 单跑那一轮也要留——连着单跑两次同一个节点，第二次读的仍是同一批上游结果（表是整份传下去的）。
+    // 跑过的名字只收非 Skipped 的：被跳过的节点没有新结果，但上一轮的记录要留着（单跑 A 之后再单跑 B，
+    // B 的前驱 A 上一轮是跑过的——所以这里对 Skipped 的节点保留它在 m_setRanPrev 里的既有资格，只增不减）
+    m_tablePrev = table;
+    m_strTableKey = strKey;
+    if (strOnly.isEmpty()) m_setRanPrev.clear();   // 整条/运行到此：这一轮的报告就是全部事实，旧记录作废
+    for (const vision::NodeReport& nrPrev : res.report.nodes) {
+        if (nrPrev.status != abi::ToolStatus::Skipped) m_setRanPrev.insert(nrPrev.strName);
+    }
 
     res.view.strStation = req.strStation;
     res.view.nRunSeq    = rc.nRunSeq;

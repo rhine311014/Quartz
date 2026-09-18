@@ -171,3 +171,36 @@ TEST_CASE("FlowCanvasModel: flowForApply 保留方案里已有节点的现行参
     // 草稿本身不被合并动作污染：flowForApply 是 const，dirty 语义不变
     CHECK(m.flow().node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
 }
+
+// 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：启用标志在画布模型这一层的三条规矩——
+// 加出来的节点缺省启用、setNodeEnabled 幂等且认不存在的节点、**flowForApply 以草稿为准不从方案回读**。
+// 第三条是最容易写错的：参数要从方案回读（属性面板改的是方案那份），而勾选框只长在画布上、只改草稿，
+// 跟着参数一起从方案回读就会把用户刚勾掉的节点又变回启用
+TEST_CASE("FlowCanvasModel 09-18: 节点启用标志——缺省启用、可改、不存在返回假、应用时以草稿为准") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString strA = m.addNode(QStringLiteral("ImageSource"), QStringLiteral("图像源"), 0, 0);
+    REQUIRE(m.flow().node(strA));
+    CHECK(m.flow().node(strA)->bEnabled);                    // 新加的节点缺省启用
+
+    CHECK(m.setNodeEnabled(strA, false));
+    CHECK_FALSE(m.flow().node(strA)->bEnabled);
+    CHECK(m.setNodeEnabled(strA, false));                    // 幂等：值没变也算成功，调用方不必先查
+    CHECK(m.setNodeEnabled(strA, true));
+    CHECK(m.flow().node(strA)->bEnabled);
+    CHECK_FALSE(m.setNodeEnabled(QStringLiteral("没有这个节点"), false));
+
+    // flowForApply：参数从方案回读，启用标志**不**回读
+    m.setNodeEnabled(strA, false);
+    Flow live;
+    FlowNode liveNode;
+    liveNode.strName = strA;
+    liveNode.strType = QStringLiteral("ImageSource");
+    liveNode.params.set(QStringLiteral("imageFile"), QStringLiteral("盘上那份"));
+    liveNode.bEnabled = true;                                // 方案里那份是"启用"（它压根不该管这件事）
+    live.nodes.push_back(liveNode);
+    const Flow merged = m.flowForApply(live);
+    REQUIRE(merged.node(strA));
+    CHECK(merged.node(strA)->params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("盘上那份"));   // 参数取方案的
+    CHECK_FALSE(merged.node(strA)->bEnabled);                // 启用标志取草稿的（用户刚勾掉）
+}

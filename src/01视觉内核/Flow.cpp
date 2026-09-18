@@ -12,6 +12,8 @@ const QString kEdges  = QStringLiteral("edges");
 const QString kName   = QStringLiteral("name");
 const QString kType   = QStringLiteral("type");
 const QString kParams = QStringLiteral("params");
+// 20260918 ZJH 节点启用标志：**只在停用时**写这个键（见 toJson），老方案里没有它，读回来 bEnabled 保持缺省真
+const QString kEnabled = QStringLiteral("enabled");
 const QString kPos    = QStringLiteral("pos");
 const QString kFrom   = QStringLiteral("from");
 const QString kTo     = QStringLiteral("to");
@@ -38,8 +40,11 @@ bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
         const QJsonObject pos = on.value(kPos).toObject();
         node.dPosX = pos.value(QStringLiteral("x")).toDouble(0.0);
         node.dPosY = pos.value(QStringLiteral("y")).toDouble(0.0);
+        // 20260918 ZJH 缺键（老方案）= 启用；写着 false 才是停用。toBool(true) 的显式缺省不能省——
+        // 隐式缺省是 false，那会让所有老方案的节点一读进来全部变成停用，整条流程当场停摆
+        node.bEnabled = on.value(kEnabled).toBool(true);
         for (auto it = on.constBegin(); it != on.constEnd(); ++it) {
-            if (it.key() != kName && it.key() != kType && it.key() != kParams && it.key() != kPos) node.extra.insert(it.key(), it.value());
+            if (it.key() != kName && it.key() != kType && it.key() != kParams && it.key() != kPos && it.key() != kEnabled) node.extra.insert(it.key(), it.value());
         }
         nodes.push_back(node);
     }
@@ -68,6 +73,10 @@ QJsonObject Flow::toJson() const {
         pos.insert(QStringLiteral("x"), node.dPosX);
         pos.insert(QStringLiteral("y"), node.dPosY);
         on.insert(kPos, pos);
+        // 20260918 ZJH 只有停用才写这个键：启用是缺省态，写进去只会让每份老方案文件在第一次保存时
+        // 多出一堆 "enabled": true 的噪声（方案文件是要进版本库、要人肉 diff 的）
+        if (!node.bEnabled) on.insert(kEnabled, false);
+        else on.remove(kEnabled);   // 从停用改回启用：把上一次写进去的那个 false 清掉（extra 里没有它，这里是唯一出口）
         arrNodes.push_back(on);
     }
     QJsonArray arrEdges;

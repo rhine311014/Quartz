@@ -28,6 +28,7 @@ public:
 signals:
     void nodeSelected(const QString& strNode);     // 用户在列表里点了一行（空串 = 取消选中）
     void runToNodeRequested(const QString& strNode);
+    void runOnlyNodeRequested(const QString& strNode);   // 20260918 ZJH 用户 09-18「单个节点运行」：与画布卡片上的运行键同一语义
     void moveUpRequested(const QString& strNode);
     void moveDownRequested(const QString& strNode);
     void renameRequested(const QString& strNode);

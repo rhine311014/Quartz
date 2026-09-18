@@ -35,6 +35,11 @@ struct LocalRunRequest {
     QString       strStopAfter;
     abi::FramePtr pFrame;
     qint64        nBudgetMs = 0;
+    // 20260918 ZJH 用户 09-18「单个节点运行」（参考 XXVision 卡片上的 ▶）：非空即"只跑这一个节点"，
+    // 上游用**上一轮留下的结果表**（本执行器自己缓存着），其余节点记 Skipped。
+    // 退化规则见 runImpl：拓扑变了、或上一轮压根没跑过、或这个节点上一轮没跑到，都自动退回"运行到此"——
+    // 宁可多跑一遍，也不能拿一张对不上的旧表喂给算子（那会让用户看着一个"跑通了"的结果，其实读的是别的拓扑的数据）
+    QString       strOnly;
 };
 
 // 20260908 ZJH 一次本地试跑的输出：report/view 与工位线程 RunRecord 同一套口径（RecordView 见 07适配层/RecordView.h）。
@@ -51,6 +56,9 @@ struct LocalRunResult {
     // profile / edgePos / edgeAmp。RecordView 只带检查项（标量），曲线这种数组进不了它；本地试跑是给人看的，
     // 把标量表整份拷过来代价可忽略（图像不拷——那些仍只在 view.pFrame 里）
     QHash<QString, QVariantList> scalars;
+    // 20260918 ZJH 「单个节点运行」：这一轮**实际**只跑了哪一个节点（空 = 不是单跑）。请求里的 strOnly 可能被
+    // 退化规则驳回（拓扑变了、上游没结果），调用方要按"真正发生了什么"措辞，不能照着自己发出去的请求说话
+    QString                      strRanOnly;
 };
 
 // 20260908 ZJH 本地执行器：持一份按拓扑键缓存的 FlowInstance——同一条流程连续试跑（比如文件夹来源一张接一张、

@@ -38,6 +38,10 @@ TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空
     r.status = quartz::abi::ToolStatus::Timeout; CHECK(flowRowResultText(r) == "超时");
     r.status = quartz::abi::ToolStatus::Aborted; CHECK(flowRowResultText(r) == "已停止");
     r.status = quartz::abi::ToolStatus::Failed;  CHECK(flowRowResultText(r) == "失败");
+    // 20260918 ZJH 用户 09-18 节点勾选：「已停用」与「已停止」必须是两句话——前者是用户勾掉的，后者是运行被中止的
+    r.status = quartz::abi::ToolStatus::Skipped;
+    r.bEnabled = false; CHECK(flowRowResultText(r) == "已停用");   // 勾掉的
+    r.bEnabled = true;  CHECK(flowRowResultText(r) == "未重跑");   // 这一轮只跑了别的节点，它上一轮的结论仍作数
     Flow cyc;
     for (const char* n : {"P", "Q"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("T"); cyc.nodes.push_back(node); }
     cyc.edges = {{"P", "Q"}, {"Q", "P"}};

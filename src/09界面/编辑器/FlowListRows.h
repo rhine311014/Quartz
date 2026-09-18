@@ -21,6 +21,9 @@ struct FlowListRow {
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
     QString         strError;
+    // 20260918 ZJH 用户 09-18 节点勾选：这个节点在流程里是不是启用的。状态为 Skipped 时靠它分清两种情形——
+    // 勾掉了（「已停用」）还是这一轮只跑了别的节点（「未重跑」，它上一轮的结论仍然作数）
+    bool            bEnabled = true;
 };
 
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
