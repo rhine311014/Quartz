@@ -24,6 +24,15 @@
   新增一条（下拉候选与当前值兜底）。全量 **942 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
 - **关联功能**: 流程编辑器 / 属性表 / 算子注册表
 
+### 21:56 - 三方同题对照：HALCON 自动调参 / 康耐视 PatMax / Quartz（用户授权在本机跑 VisionPro）
+- **修改文件**: `src/06检测工具/README.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户问「HALCON 26 不是有自动调参去除干扰轮廓吗」，并授权用本机的 VisionPro（E:/DevelopmentTools/visionpro）做对照。两件都做了，程序留在 scratchpad：`smauto`（HALCON 经典 API 的三种 auto）与 `cogcmp`（VisionPro 59.2 的 .NET API CogPMAlignTool，不点界面，用 csc 编译）。
+  **HALCON 自动调参在这张图上无效**：auto_contrast 542772 点 / 100186 段；auto_contrast_hyst 559970 / 94679；再加 auto_min_size 548377 / 89610；先平滑 7 再自动仍 538389 / 91096（它把阈值一起压低了）。对照 Quartz 纹理规则 957 点 / 37 段。根因写在手册里：MinContrast 分的是**噪声**，而这批图的干扰是**纹理**，梯度比轮廓还高。`determine_shape_model_params` 算的就是各项填 'auto' 时内部那套，不是另一套更聪明的东西。
+  **康耐视 PatMax 在同一题上更糟**（同区域、±15°、整幅搜索、接受阈值 0.25，模型原点设在区域中心 → 参考图正确答案 x=3379 y=1786 angle=0）：PatMax 在**它自己训练的那张图**上给 score 0.9999 但偏 46.5 px、角 −2.15°；控制组把角度固定 0° 则偏 0.0 px（证明坐标口径无误），说明允许旋转时它**拿旋转去凑点阵**；区域缩到只框圆角更明显——参考图上前两名 score 1.0000 却偏 246 / 214 px，正确的排第三。PatQuick 同样。Quartz：参考图 0.991 位姿正确，另两件 0.909 / 0.958。
+  **结论**：点阵纹理对所有基于边缘/特征的匹配都是陷阱，默认参数下康耐视也栽，且栽得更隐蔽（报 1.0000 分，不看位姿发现不了）。用户看到的康耐视截图是**训练视图**，黄线是几何模型、绿点是特征，分两层画；绿点就是纹理特征，同样在模型里。真正的解在采集端（降曝光，A-46 结论）或把模型区域画到纹理少处。README 增「三方同题对照」一节，含全部数字与复跑方法
+- **关联功能**: 形状匹配 / 算法线
+
 ### 21:10 - 节点启用勾选 + 单个节点运行（用户 09-18，参考 XXVision）
 - **修改文件**: `src/01视觉内核/{Flow.h,Flow.cpp,FlowEngine.h,FlowEngine.cpp,DisplayPack.cpp,abi/ToolStatus.h}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,FlowListRows.h,FlowListRows.cpp,FlowListView.h,FlowListView.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/RailBar.cpp`、`src/tests/*`
 - **修改类型**: 新增
@@ -47,7 +56,6 @@
   全量 **936 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
 - **关联功能**: 流程编辑器 / 本地试跑 / 内核引擎
 
-## [2026-09-18]
 ### 20:56 - 形状匹配与康耐视 PatMax 的对照实测；「找线」找不到 → 拟合直线补别名与卡尺提示
 - **修改文件**: `src/09界面/主题/ToolCatalog.cpp`, `src/06检测工具/03卡尺/CaliperParams.cpp`, `src/06检测工具/README.md`, `DEVLOG.md`
 - **修改类型**: 修改
