@@ -54,6 +54,23 @@ QVector<abi::ParamSpec> ToolRegistry::paramSpecs(const QString& strTypeName) con
     return vecSpecs;
 }
 
+QVector<abi::FieldDesc> ToolRegistry::outputFields(const QString& strTypeName) const {
+    // 20260918 ZJH P1「连线即数据」：与上面的 paramSpecs 逐句同款——先在锁内查缓存，未命中**在锁外**造实例
+    // （造算子可能很慢，占着锁会把工位线程的 create 一起堵住），拿到表再回锁写缓存。
+    // 不把两者抽成公共模板：缓存的是不同类型的表，抽出来反而更难读，而这一段一共十行
+    {
+        QMutexLocker locker(&m_mutex);
+        const auto it = m_mapFieldCache.constFind(strTypeName);
+        if (it != m_mapFieldCache.constEnd()) return it.value();
+    }
+    std::unique_ptr<abi::ITool> pTool = create(strTypeName);   // 锁外构造
+    if (!pTool) return {};                                     // 未知类型：空表，不抛（同 paramSpecs）
+    const QVector<abi::FieldDesc> vecFields = pTool->outputFields();
+    QMutexLocker locker(&m_mutex);
+    m_mapFieldCache.insert(strTypeName, vecFields);
+    return vecFields;
+}
+
 bool ToolRegistry::has(const QString& strTypeName) const {
     QMutexLocker locker(&m_mutex);
     return m_mapFactories.contains(strTypeName);

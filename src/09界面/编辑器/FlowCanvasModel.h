@@ -61,6 +61,14 @@ public:
     // 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：停用/启用一个节点。停用的节点引擎跳过、
     // 记 Skipped、不算 NG。节点不存在返回 false；值没变也返回 true（幂等，调用方不必先查）
     bool setNodeEnabled(const QString& strName, bool bEnabled);
+    // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：把 strTo 的「输入图键」绑到 strFrom 那条链
+    // 出的图上。connect() 成功后自己会调一次，这里公开出来是给命令层做撤销用（记下旧值再写新值）。
+    // 返回真 = 真的改了值；节点不吃图、上游出不了图、值本来就对，都返回假
+    bool bindImageInput(const QString& strFrom, const QString& strTo);
+    // 20260918 ZJH 读某个节点的「输入图键」当前值（命令层拍快照用）。没有这个键或节点不在，返回空串
+    QString imageInputOf(const QString& strName) const;
+    // 20260918 ZJH 直接写「输入图键」（命令层撤销时把旧值放回去）。节点不在返回假
+    bool setImageInput(const QString& strName, const QString& strKey);
     // 20260907 ZJH 按拓扑深度分层摆放：depth(n) = 所有前驱 depth 的最大值 + 1（无前驱为 0，按 topoOrder 顺序
     // 递推，保证算 depth(n) 时前驱已经算好）；同一 depth 内按 topoOrder 出现顺序编 row 号（0,1,2…）；
     // dPosX = 40 + depth*200，dPosY = 40 + row*120。若当前图成环（topoOrder 节点数对不上）则安静跳过——

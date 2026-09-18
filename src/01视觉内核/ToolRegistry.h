@@ -1,4 +1,5 @@
 #pragma once
+#include "FieldDesc.h"   // 20260918 ZJH P1：outputFields 的返回类型
 #include "IToolRegistry.h"
 #include <QHash>
 #include <QMap>
@@ -23,11 +24,17 @@ public:
     // 20260903 ZJH 静态参数声明按类型缓存：Solution::setParam 校验时不必为了问 ParamSpec 造一个算子；
     // 首次查询构造一次实例取 paramSpecs() 后释放。未知类型返回空表
     QVector<abi::ParamSpec> paramSpecs(const QString& strTypeName) const;
+    // 20260918 ZJH P1「连线即数据」：算子的**输出字段**按类型缓存，口径与 paramSpecs 完全一致
+    // （首次查询造一次实例取 outputFields() 后释放，未知类型返回空表）。加这个访问器的理由：
+    // 画布连线时要问"上游出不出图"，而每画一根线造一次算子实例不便宜（形状匹配的构造函数不轻），
+    // 且同一个类型会被反复问到（一条链上每个下游节点都要溯源一次）
+    QVector<abi::FieldDesc> outputFields(const QString& strTypeName) const;
     bool has(const QString& strTypeName) const;
 private:
     mutable QMutex                                  m_mutex;
     QMap<QString, Factory>                          m_mapFactories;
     mutable QHash<QString, QVector<abi::ParamSpec>> m_mapSpecCache;   // 20260903 ZJH 同一把 m_mutex 保护
+    mutable QHash<QString, QVector<abi::FieldDesc>> m_mapFieldCache;  // 20260918 ZJH P1：outputFields 的缓存，同一把锁
 };
 
 }

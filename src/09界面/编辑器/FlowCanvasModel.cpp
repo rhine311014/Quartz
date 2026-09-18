@@ -1,4 +1,6 @@
 #include "FlowCanvasModel.h"
+
+#include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：连线成功后把下游的 imageFrom 绑到上游
 #include <QJsonArray>   // 20260907 ZJH 终审 I2 的 stripPos() 要遍历 "nodes" 数组，头文件只带了 QJsonObject
 #include <QMap>
 #include <algorithm>
@@ -205,6 +207,23 @@ bool FlowCanvasModel::disconnect(const QString& strFrom, const QString& strTo) {
         }
     }
     return false;   // 20260907 ZJH 没有这条边：不当异常，调用方（画布对着一根线做删除手势）按返回值自行决定是否提示
+}
+
+bool FlowCanvasModel::bindImageInput(const QString& strFrom, const QString& strTo) {
+    if (!m_pRegistry) return false;   // 没有注册表就问不到"谁吃图、谁出图"，安静地什么都不做
+    return quartz::ui::bindImageInput(m_flow, *m_pRegistry, strFrom, strTo);
+}
+
+QString FlowCanvasModel::imageInputOf(const QString& strName) const {
+    const vision::FlowNode* pNode = m_flow.node(strName);
+    return pNode ? pNode->params.value(QStringLiteral("imageFrom")).toString() : QString();
+}
+
+bool FlowCanvasModel::setImageInput(const QString& strName, const QString& strKey) {
+    vision::FlowNode* pNode = m_flow.node(strName);
+    if (!pNode) return false;
+    pNode->params.set(QStringLiteral("imageFrom"), strKey);
+    return true;
 }
 
 bool FlowCanvasModel::setNodeEnabled(const QString& strName, bool bEnabled) {

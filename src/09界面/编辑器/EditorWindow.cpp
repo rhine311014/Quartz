@@ -120,6 +120,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
 
     // 20260907 ZJH 画布认草稿模型：setModel 内部会 rebuildScene() 一次（此刻模型还是空的，画个空场景），
     // 真正的内容要等下面 setStations 触发的第一次 loadStation
+    m_pCanvas->setRegistry(&m_registry);   // 20260918 ZJH P1「连线即数据」：连线时要查"谁吃图、谁出图"；必须排在 setModel 之前（它会 rebuildScene）
     m_pCanvas->setModel(&m_model);
 
     // 20260907 ZJH 评审修复轮 1（M3）：把方案名填进工具栏的 chip。Task 4 摆出了这颗 chip 却没有 setter，

@@ -1,0 +1,146 @@
+// 20260918 ZJH P1「连线即数据」（用户 09-18 对照参考软件 XXVision）：连线时把下游的「输入图键」自动绑到
+// 上游那条链出的图上。这一份用例钉的是那条翻译规则本身（纯函数，不碰任何部件）。
+//
+// 为什么这条规则值得单独一份用例：现场最容易踩的坑是"在 图像源→找圆 中间插一个预处理，找圆仍然读原图"——
+// 线画对了、结果是错的、而且**不报任何错**。规则写歪一点（比如停在第一跳、或者给不出图的节点也造一个
+// image 键）都会把这个静默错误换个方式重现，只有逐条钉死才拦得住
+#include <doctest/doctest.h>
+
+#include "ImageBinding.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+
+using namespace quartz;
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+
+ToolRegistry& reg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        bLoaded = true;
+    }
+    return s;
+}
+
+FlowNode mk(const QString& strName, const QString& strType) {
+    FlowNode n;
+    n.strName = strName;
+    n.strType = strType;
+    return n;
+}
+
+QString imageFromOf(const Flow& f, const QString& strName) {
+    const FlowNode* p = f.node(strName);
+    return p ? p->params.value(QStringLiteral("imageFrom")).toString() : QString();
+}
+
+}   // namespace
+
+TEST_CASE("ImageBinding 09-18: 谁吃图、谁出图——按算子规格判，不按类型名硬编码") {
+    // 20260918 ZJH 吃图的（规格里有 imageFrom）：22 个算子；出图的只有四个。两张名单都按规格问，
+    // 将来新加的算子只要声明了对应的键/字段就自动纳入，不必回来改这里
+    CHECK(nodeTakesImageInput(reg(), QStringLiteral("FindCircle")));
+    CHECK(nodeTakesImageInput(reg(), QStringLiteral("Preprocess")));
+    CHECK_FALSE(nodeTakesImageInput(reg(), QStringLiteral("Judge")));        // 判定只读结果表里的标量
+    CHECK_FALSE(nodeTakesImageInput(reg(), QStringLiteral("没有这个类型")));  // 未知类型：空表 → 假，不崩
+
+    CHECK(nodeEmitsImage(reg(), QStringLiteral("ImageSource")));
+    CHECK(nodeEmitsImage(reg(), QStringLiteral("Preprocess")));
+    CHECK(nodeEmitsImage(reg(), QStringLiteral("Rectify")));
+    CHECK_FALSE(nodeEmitsImage(reg(), QStringLiteral("FindCircle")));        // 找圆出的是圆心半径，不是图
+    CHECK_FALSE(nodeEmitsImage(reg(), QStringLiteral("Judge")));
+}
+
+TEST_CASE("ImageBinding 09-18: 上游出图就接它；不出图就继承它读的那张（不能停在第一跳）") {
+    Flow f;
+    f.nodes = {mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")),
+               mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch")),
+               mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))};
+    f.edges = {{QStringLiteral("图像源"), QStringLiteral("形状匹配")},
+               {QStringLiteral("形状匹配"), QStringLiteral("卡尺")}};
+
+    // 上游自己出图：直接接它
+    CHECK(imageKeyForUpstream(f, reg(), QStringLiteral("图像源")) == QStringLiteral("图像源.image"));
+
+    // 20260918 ZJH 上游**不出图**（形状匹配出的是位姿）：必须继承它读的那张，不能给出一个
+    // 「形状匹配.image」——那个键根本不存在，算子会报"没有输入图"，而用户只是画了一根再正常不过的线
+    f.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    CHECK(imageKeyForUpstream(f, reg(), QStringLiteral("形状匹配")) == QStringLiteral("图像源.image"));
+
+    // 它自己也没设 imageFrom：沿首前驱继续往上溯，直到找到出图的那个
+    f.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("imageFrom"), QString());
+    CHECK(imageKeyForUpstream(f, reg(), QStringLiteral("形状匹配")) == QStringLiteral("图像源.image"));
+
+    // 整条链上一张图都出不来：空串，调用方据此保持原值（让算子照常报错，比悄悄换一张图诚实）
+    Flow bare;
+    bare.nodes = {mk(QStringLiteral("判定"), QStringLiteral("Judge"))};
+    CHECK(imageKeyForUpstream(bare, reg(), QStringLiteral("判定")).isEmpty());
+    CHECK(imageKeyForUpstream(bare, reg(), QStringLiteral("不存在的节点")).isEmpty());
+}
+
+TEST_CASE("ImageBinding 09-18: 插一个预处理进去，下游自动改读它——这正是现场最容易错的那一步") {
+    Flow f;
+    f.nodes = {mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")),
+               mk(QStringLiteral("预处理"), QStringLiteral("Preprocess")),
+               mk(QStringLiteral("找圆"), QStringLiteral("FindCircle")),
+               mk(QStringLiteral("判定"), QStringLiteral("Judge"))};
+
+    // ① 图像源 → 找圆：找圆读原图
+    REQUIRE(bindImageInput(f, reg(), QStringLiteral("图像源"), QStringLiteral("找圆")));
+    CHECK(imageFromOf(f, QStringLiteral("找圆")) == QStringLiteral("图像源.image"));
+
+    // ② 改接到预处理：找圆改读预处理的输出。**无条件覆盖**——用户刚画的这根线就是他的意图，
+    // 比参数表里上一次留下的字符串更能代表"现在想要什么"
+    REQUIRE(bindImageInput(f, reg(), QStringLiteral("预处理"), QStringLiteral("找圆")));
+    CHECK(imageFromOf(f, QStringLiteral("找圆")) == QStringLiteral("预处理.image"));
+
+    // ③ 再绑一次同样的值：返回假（没改），调用方据此不记撤销命令——否则撤销栈里会堆一串空命令
+    CHECK_FALSE(bindImageInput(f, reg(), QStringLiteral("预处理"), QStringLiteral("找圆")));
+
+    // ④ 不吃图的节点（判定）：一个字都不写，连键都不该凭空多出来
+    CHECK_FALSE(bindImageInput(f, reg(), QStringLiteral("预处理"), QStringLiteral("判定")));
+    CHECK(imageFromOf(f, QStringLiteral("判定")).isEmpty());
+
+    // ⑤ 上游出不了图：保持原值不动（此前绑的「预处理.image」还在）
+    CHECK_FALSE(bindImageInput(f, reg(), QStringLiteral("判定"), QStringLiteral("找圆")));
+    CHECK(imageFromOf(f, QStringLiteral("找圆")) == QStringLiteral("预处理.image"));
+
+    // ⑥ 目标节点不存在：安静返回假，不崩
+    CHECK_FALSE(bindImageInput(f, reg(), QStringLiteral("图像源"), QStringLiteral("没有这个节点")));
+}
+
+TEST_CASE("ImageBinding 09-18: 成环的草稿不会把界面线程转死") {
+    // 20260918 ZJH 正常路径下 FlowCanvasModel::connect 挡住了成环，但本函数也会被"正在编辑、还没提交"的
+    // 草稿调用。环保护缺了就是界面线程死循环——比算错一个键严重得多，单独钉一条
+    Flow f;
+    f.nodes = {mk(QStringLiteral("A"), QStringLiteral("FindCircle")),
+               mk(QStringLiteral("B"), QStringLiteral("FindCircle"))};
+    f.edges = {{QStringLiteral("A"), QStringLiteral("B")}, {QStringLiteral("B"), QStringLiteral("A")}};
+    CHECK(imageKeyForUpstream(f, reg(), QStringLiteral("A")).isEmpty());   // 转一圈回到起点就停，返回空串
+}
+
+TEST_CASE("ImageBinding 09-18: 继承来的键指向一个不存在的节点时不认它，不把假键往下游传染") {
+    // 20260918 ZJH 为什么会出现这种键：FlowCanvasModel::addNode 给新节点填的是**规格缺省值**，
+    // 而 22 个吃图算子的缺省都是「图像源.image」。用户把采集节点命名成「相机A」时，一个刚拖进来、
+    // 还没连线的找圆，imageFrom 就指着一个流程里根本没有的「图像源」——照抄它就等于把这个假键传染下去，
+    // 下游运行期报"没有输入图：图像源.image"，而用户从头到尾没见过叫这个名字的节点
+    Flow f;
+    f.nodes = {mk(QStringLiteral("相机A"), QStringLiteral("ImageSource")),
+               mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch")),
+               mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))};
+    f.edges = {{QStringLiteral("相机A"), QStringLiteral("形状匹配")}};
+    // 形状匹配还带着规格缺省的那个假键
+    f.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    // 从它往上溯：假键不认，继续沿前驱找到真正出图的「相机A」
+    CHECK(imageKeyForUpstream(f, reg(), QStringLiteral("形状匹配")) == QStringLiteral("相机A.image"));
+    // 于是连 形状匹配→卡尺 时，卡尺拿到的是真键
+    REQUIRE(bindImageInput(f, reg(), QStringLiteral("形状匹配"), QStringLiteral("卡尺")));
+    CHECK(imageFromOf(f, QStringLiteral("卡尺")) == QStringLiteral("相机A.image"));
+}

@@ -2,6 +2,28 @@
 
 ## [2026-09-18]
 
+### 22:05 - P1「连线即数据」：连线自动绑定输入图键，输入图键改现场档下拉框（用户 09-18，参考 XXVision）
+- **修改文件**: `src/01视觉内核/{ToolRegistry.h,ToolRegistry.cpp}`、`src/09界面/编辑器/{ImageBinding.h,ImageBinding.cpp（新）,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,EditorWindow.cpp}`、`src/09界面/运行画面/PropertyModel.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/{TestImageBinding.cpp（新）,TestPropertyModel.cpp,CMakeLists.txt}`
+- **修改类型**: 新增
+- **修改内容**: 读 XXVision 时找到的最大一处差距：它的连线**带数据**（端口对端口），我们的连线只定执行顺序
+  （`Flow.h` 原话「数据一律走结果表」），每个节点读哪张图靠专家档一个叫 `imageFrom` 的文本框，缺省永远是
+  「图像源.image」。后果是在 图像源→找圆 中间插一个预处理，找圆**仍然读原图**——线画对了、结果是错的，
+  而且不报任何错。本次补上"连线动作 → 参数"的翻译：
+  ① 新增 `编辑器/ImageBinding`（纯函数，可离屏测）：`nodeTakesImageInput` / `nodeEmitsImage` 按**算子规格**判
+  （22 个吃图、4 个出图），不按类型名硬编码；`imageKeyForUpstream` 沿首前驱链上溯——上游自己出图就接它，
+  不出图（形状匹配、找圆这类）就**继承它读的那张**，不能停在第一跳给出一个根本不存在的「形状匹配.image」。
+  带环保护（正在编辑的草稿可能成环，界面线程不能转死循环）。
+  ② 画布三处接线：连线成功后绑定、删中间节点后把它的下游改绑到它的上游、两者都与原动作打成**一个宏**
+  （撤销一次回到动作之前，而不是"线断了参数还指着上游"这种半截状态）。
+  ③ `ToolRegistry` 加带缓存的 `outputFields(typeName)`（与 `paramSpecs` 逐句同款、锁外构造）——画一根线要问
+  好几次"谁出图"，每次造一个算子实例太贵。
+  ④ 属性表里「输入图键」从专家档裸文本框改成**现场档下拉框**，候选是本工位所有出图的节点（按流程现算，
+  **不**进 ParamSpec——那是算子的静态声明，塞进流程相关的东西会让同一算子在不同工位有不同规格，主从两端
+  的参数签名当场对不上）；当前值若指向已删的节点，照样列出来并标「已不在流程里」，免得下拉显示空白让人以为没设。
+- **验证**: 新用例 `TestImageBinding`（四条：规格判定、上溯规则、插节点改绑、成环保护）与 `TestPropertyModel`
+  新增一条（下拉候选与当前值兜底）。全量 **942 passed / 0 failed**；0 警告；无头 `pass=20 result=ok`；GUI 12 s 冒烟 `ExitCode=0`。
+- **关联功能**: 流程编辑器 / 属性表 / 算子注册表
+
 ### 21:10 - 节点启用勾选 + 单个节点运行（用户 09-18，参考 XXVision）
 - **修改文件**: `src/01视觉内核/{Flow.h,Flow.cpp,FlowEngine.h,FlowEngine.cpp,DisplayPack.cpp,abi/ToolStatus.h}`、`src/07适配层/{LocalFlowRunner.h,LocalFlowRunner.cpp}`、`src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.h,FlowCanvas.cpp,FlowCanvasModel.h,FlowCanvasModel.cpp,FlowCommands.h,FlowCommands.cpp,FlowListRows.h,FlowListRows.cpp,FlowListView.h,FlowListView.cpp,EditorWindow.h,EditorWindow.cpp}`、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、`src/09界面/运行画面/RailBar.cpp`、`src/tests/*`
 - **修改类型**: 新增

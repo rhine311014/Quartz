@@ -124,6 +124,7 @@ add_library(quartz_ui STATIC
     # 是纯函数（TestFlowReorder.cpp / TestFlowListRows.cpp）；FlowListView 含 Q_OBJECT，只摆与转发
     编辑器/FlowReorder.h
     编辑器/FlowReorder.cpp
+    编辑器/ImageBinding.cpp        # 20260918 ZJH P1「连线即数据」：连线时把下游的 imageFrom 绑到上游那条链出的图
     编辑器/FlowListRows.h
     编辑器/FlowListRows.cpp
     编辑器/FlowListView.h

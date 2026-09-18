@@ -1,4 +1,7 @@
 #include "PropertyModel.h"
+
+#include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：「输入图键」的下拉候选要问"谁出图"
+#include "ToolCatalog.h"    // 20260918 ZJH P1：下拉里带上算子的中文名（「预处理（预处理）」读着比裸键名清楚）
 #include "ViewGeometry.h"
 
 namespace quartz::ui {
@@ -44,6 +47,32 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         row.strDependKey = spec.strDependKey; row.lstShowWhen = spec.lstShowWhen; row.bOddOnly = spec.bOddOnly;
         row.varValue = pNode->params.contains(spec.strKey) ? pNode->params.value(spec.strKey) : spec.varDefault;
         if (spec.type == abi::ParamType::Roi) row.strRoiShape = roiShapeOf(spec);
+        // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：「输入图键」改成**下拉框**，候选是这个工位里
+        // 所有出图的节点。它此前是专家档的一个裸文本框，用户要改就得手敲「预处理.image」这种字符串，
+        // 打错一个字的表现是运行期报"没有输入图"——而正常情况下连线已经替他绑好了，这个下拉只是给"我就想读别的那张"
+        // 留的出口，所以一并提到现场档。
+        // 候选只在这里现算、不进算子规格：出图的是哪些节点取决于**这条流程**，而 ParamSpec 是算子的静态声明，
+        // 把流程相关的东西塞进去会让同一个算子在不同工位有不同的规格，主从两端的参数签名当场对不上
+        if (spec.strKey == QLatin1String("imageFrom")) {
+            row.tier = abi::ParamTier::Field;
+            row.type = abi::ParamType::Enum;
+            row.lstEnumText.clear();
+            row.lstEnumValue.clear();
+            for (const vision::FlowNode& other : pStation->flow.nodes) {
+                if (other.strName == m_strNode) continue;                       // 不能读自己的输出（那还没算出来）
+                if (!nodeEmitsImage(registry, other.strType)) continue;
+                const QString strKey = other.strName + QStringLiteral(".image");
+                row.lstEnumText << QStringLiteral("%1（%2）").arg(other.strName, ToolCatalog::info(other.strType).strDisplay);
+                row.lstEnumValue << strKey;
+            }
+            // 20260918 ZJH 当前值不在候选里（指向已删的节点、或手工填过一个别的键）也要列出来并选中——
+            // 否则下拉会显示成空白，用户以为"没设"，一点别的就把原来那个值悄悄改掉了
+            const QString strCur = row.varValue.toString();
+            if (!strCur.isEmpty() && !row.lstEnumValue.contains(strCur)) {
+                row.lstEnumText << QStringLiteral("%1（当前值，已不在流程里）").arg(strCur);
+                row.lstEnumValue << strCur;
+            }
+        }
         m_vecRows.push_back(row);
     }
 }

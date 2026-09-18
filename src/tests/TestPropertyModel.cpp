@@ -50,8 +50,10 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
         if (r.strKey == QStringLiteral("minScore")) { CHECK(r.type == ParamType::Double); CHECK(r.varMin.toDouble() == doctest::Approx(0.1)); CHECK(r.varMax.toDouble() == doctest::Approx(1.0)); }
     }
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi，现场层 18 → 20（缺省 full，不改既有行为）
-    CHECK(nField == 9);    // 20260917 ZJH 现场档九项：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域
-    CHECK(nExpert == 33);  // 20260917 ZJH 22 + 从现场档挪来的 11
+    // 20260918 ZJH P1「连线即数据」：「输入图键」从专家档提到现场档（PropertyModel::reload 里现改），现场 9 → 10、专家 33 → 32。
+    // 它现在是下拉框而不是要手敲的文本框，本来就该摆在现场档——连线会替用户绑好，这个下拉只是"我就想读别的那张"的出口
+    CHECK(nField == 10);   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
+    CHECK(nExpert == 32);  // 20260917 ZJH 22 + 从现场档挪来的 11，减去 20260918 提到现场档的「输入图键」
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);
@@ -138,4 +140,59 @@ TEST_CASE("PropertyModel: 无变化不提交——按 ParamType 归一化比较�
     row.type = ParamType::Button;
     row.varValue = QStringLiteral("train");
     CHECK_FALSE(sameAsRowValue(row, QStringLiteral("train")));
+}
+
+// 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：「输入图键」在属性表里从专家档的裸文本框
+// 变成现场档的**下拉框**，候选是这个工位里所有出图的节点。
+// 为什么值得一条用例：候选是**按流程现算**的（不进 ParamSpec——那是算子的静态声明，塞进流程相关的东西
+// 会让同一个算子在不同工位有不同规格，主从两端的参数签名当场对不上）。这条规则只存在于 PropertyModel::reload
+// 里，没有别的地方钉得住它
+TEST_CASE("PropertyModel 09-18: 输入图键是现场档下拉框，候选为本工位出图的节点，当前值不在候选里也列出来") {
+    Solution s = shapeSolution();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    // 再加一个出图的节点（预处理），让候选不止一个
+    FlowNode pre;
+    pre.strName = QStringLiteral("预处理");
+    pre.strType = QStringLiteral("Preprocess");
+    pDef->flow.nodes.push_back(pre);
+
+    PropertyModel model;
+    model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    // 20260918 ZJH **先把表存进局部变量**：PropertyModel::rows() 返回的是值副本，
+    // `for (const PropertyRow& r : model.rows())` 里那个临时 QVector 在循环结束就析构了，
+    // 循环里记下的 &r 立刻成为悬垂指针——本用例第一版正是这么写的，表现是 Qt 的 QList 越界断言
+    // 弹出模态框把测试进程静静吊住十几分钟（看上去像死循环，其实在等一个没人点的确定按钮）
+    const QVector<PropertyRow> vecRows = model.rows();
+    const PropertyRow* pRow = nullptr;
+    for (const PropertyRow& r : vecRows) {
+        if (r.strKey == QStringLiteral("imageFrom")) { pRow = &r; break; }
+    }
+    REQUIRE(pRow);
+    CHECK(pRow->tier == ParamTier::Field);        // 提到现场档：它不再是"专家才该碰"的东西
+    CHECK(pRow->type == ParamType::Enum);         // 下拉而不是裸文本框：手敲字符串打错一个字就是运行期报错
+    CHECK(pRow->lstEnumText.size() == pRow->lstEnumValue.size());
+    // 候选里有出图的两个节点，没有不出图的（形状匹配自己、判定之类）
+    CHECK(pRow->lstEnumValue.contains(QStringLiteral("图像源.image")));
+    CHECK(pRow->lstEnumValue.contains(QStringLiteral("预处理.image")));
+    CHECK_FALSE(pRow->lstEnumValue.contains(QStringLiteral("形状匹配.image")));   // 自己的输出：还没算出来，不能读
+    // 缺省值「图像源.image」在候选里，下拉能选中它（findData 找得到）
+    CHECK(pRow->lstEnumValue.contains(pRow->varValue.toString()));
+
+    // 20260918 ZJH 当前值指向一个已经不在流程里的节点：照样列出来并能选中——否则下拉显示空白，
+    // 用户以为"没设"，一点别的就把原来那个值悄悄改掉了
+    QString strErr;
+    QStringList lstFixes;
+    REQUIRE(s.setParam(QStringLiteral("工位1"), QStringLiteral("形状匹配"), QStringLiteral("imageFrom"),
+                       QStringLiteral("早就删了的节点.image"), toolRegistry(), &strErr, &lstFixes));
+    PropertyModel model2;
+    model2.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    const QVector<PropertyRow> vecRows2 = model2.rows();   // 同上：不能对着临时副本取地址
+    const PropertyRow* pRow2 = nullptr;
+    for (const PropertyRow& r : vecRows2) {
+        if (r.strKey == QStringLiteral("imageFrom")) { pRow2 = &r; break; }
+    }
+    REQUIRE(pRow2);
+    CHECK(pRow2->lstEnumValue.contains(QStringLiteral("早就删了的节点.image")));
+    CHECK(pRow2->lstEnumText.join(QLatin1Char('|')).contains(QStringLiteral("已不在流程里")));
 }

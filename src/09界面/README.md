@@ -72,3 +72,16 @@
 `QHash<QPair<QRgb,int>,QIcon>` 按「颜色+dpr 百分位」缓存，避免每次刷新都新建 `QPixmap`），从 U1-a `RailBar.cpp` 里画工位/
 节点状态圆点的文件内 `static` 实现抽出，供 `RailBar`（状态圆点，`Qt::DecorationRole`）与 `编辑器/ToolBox`（工具分类圆点）
 共用，两处不再各画一份；inline 函数被多个 `.cpp` ODR 合并后，函数内 `static QHash` 缓存全程序唯一一份。
+
+## 连线即数据（2026-09-18 P1，用户对照参考软件 XXVision）
+
+XXVision 的连线是端口对端口、**带数据**；我们的连线只定执行顺序，节点读哪张图靠自己的 `imageFrom` 参数。
+差距的现场表现：在 图像源→找圆 中间插一个预处理，找圆仍然读原图——线画对了、结果是错的、不报任何错。
+
+| 落点 | 做了什么 |
+|---|---|
+| `编辑器/ImageBinding.h/.cpp`（新） | 纯函数三件套：`nodeTakesImageInput` / `nodeEmitsImage` 按**算子规格**判（不按类型名硬编码）；`imageKeyForUpstream` 沿首前驱链上溯——上游出图就接它，不出图就**继承它读的那张**（停在第一跳会给出「形状匹配.image」这种不存在的键）。带环保护：正在编辑的草稿可能成环，界面线程不能转死循环 |
+| `编辑器/FlowCanvas` | 连线成功后 `bindImageInputAfterConnect`；删中间节点时先算好"它的下游该改读谁"再删（删完就问不到上下游关系了）。两处都与原动作打成一个宏，撤销一次回到动作之前 |
+| `编辑器/FlowCommands` | `SetImageInputCommand`：改「输入图键」可撤销，旧值为空串（老方案没这个键）也照样记 |
+| `01视觉内核/ToolRegistry` | 加带缓存的 `outputFields(typeName)`，与 `paramSpecs` 逐句同款（锁外构造）——画一根线要问好几次"谁出图" |
+| `运行画面/PropertyModel` | 「输入图键」从专家档裸文本框改成现场档**下拉框**，候选按流程现算（**不**进 ParamSpec：那会让同一算子在不同工位有不同规格，主从参数签名对不上）；当前值指向已删节点时照样列出并标注 |

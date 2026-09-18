@@ -2,6 +2,8 @@
 
 #include "Flow.h"
 #include "FlowCanvasModel.h"
+#include "ImageBinding.h"   // 20260918 ZJH P1 连线即数据：连线/删节点后重绑输入图键
+#include "ResultTable.h"    // 20260918 ZJH P1 图键的拼法只有 keyOf 这一份实现
 #include "FlowCommands.h"   // 20260914 ZJH M1-T7：每个写模型的动作都经命令进撤销栈
 #include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
 #include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
@@ -377,12 +379,54 @@ void FlowCanvas::repaintTheme() {
 
 // ---------------------------------------------------------------- 增删改
 
+void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QString& strTo) {
+    // 20260918 ZJH P1「连线即数据」：算出下游该读哪张图，真要改才记一条命令。
+    // **经命令而不是直接改模型**：撤销栈里少一条，用户撤销之后参数就回不去了（画布的既有约定：
+    // 每个写动作都经模型 + 命令，见 FlowCanvasModel::setNodeParams 那条注释）
+    if (!m_pModel || !m_pRegistry) return;
+    const QString strKey = imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, strFrom);
+    if (strKey.isEmpty()) return;                                   // 上游那条链一张图都出不来
+    if (!nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo))) return;   // 判定 / PLC 这类不吃图的节点：不碰
+    if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对：不写、不记撤销
+    m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey));
+    emit hinted(QStringLiteral("「%1」的输入图已接到 %2").arg(strTo, strKey));
+}
+
+QString FlowCanvas::nodeTypeOf(const QString& strName) const {
+    const vision::FlowNode* pNode = m_pModel ? m_pModel->flow().node(strName) : nullptr;
+    return pNode ? pNode->strType : QString();
+}
+
 bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires) {
     NodeItem* pNode = m_mapNodes.value(strName, nullptr);
     if (!pNode || !m_pModel) return false;
     // 20260914 ZJH M1-T7：经命令删（快照在命令的 redo 里拍，撤销时节点与它的边按原下标放回）；模型侧连带删掉
     // 以它为端点的全部边，画布这边负责删对应图元
+    // 20260918 ZJH P1「连线即数据」：删掉中间节点之前先把"谁在读它的图、删完该改读谁"算出来——
+    // 删完之后它的边就没了，那时再问就找不到上下游关系了。典型场景：图像源→预处理→找圆，
+    // 把预处理删掉，找圆的 imageFrom 还指着「预处理.image」这个从此不存在的键，下一轮直接报"没有输入图"
+    QVector<QPair<QString, QString>> vecRebind;   // <下游节点, 该改绑到的图键>
+    // 20260918 ZJH m_pRegistry 一并判空：它由组合根经 setRegistry 注入，没注入时（测试夹具、将来别的宿主）
+    // 下面 imageKeyForUpstream 那句就是解引用空指针。整段跳过 = 删节点照常、只是不自动回绑，与 09-18 之前一致
+    if (m_pRegistry && m_pModel->flow().node(strName)) {
+        const QStringList lstPredsOfDying = m_pModel->flow().predecessors(strName);
+        const QString strMyImageKey = abi::ResultTable::keyOf(strName, QStringLiteral("image"));
+        for (const vision::FlowEdge& e : m_pModel->flow().edges) {
+            if (e.strFrom != strName) continue;                       // 只管它的**下游**
+            if (m_pModel->imageInputOf(e.strTo) != strMyImageKey) continue;   // 没在读它的图：不碰（用户可能手工指到了别处）
+            // 改绑到它自己的首前驱那条链（它读哪张，下游就接着读哪张）；没有前驱就保持原值，
+            // 让算子照常报错——那比悄悄换成一张不相干的图诚实
+            const QString strNew = lstPredsOfDying.isEmpty()
+                                       ? QString()
+                                       : imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, lstPredsOfDying.first());
+            if (!strNew.isEmpty()) vecRebind.push_back({e.strTo, strNew});
+        }
+    }
+    // 20260918 ZJH 删除与回绑同样打成一个宏：撤销一次把节点、它的边、以及下游那几个参数一起还原
+    m_pModel->undoStack()->beginMacro(QStringLiteral("删除「%1」").arg(strName));
     m_pModel->pushCommand(new RemoveNodeCommand(*m_pModel, strName));
+    for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second));
+    m_pModel->undoStack()->endMacro();
     // 20260907 ZJH 必须先删连线再删节点：WireItem 持有两端 PortItem*，而端口是节点的子图元，节点一析构
     // 端口就没了。倒序遍历是因为 remove(i) 之后后面的下标会整体前移，正序会漏掉紧跟其后的那一条
     for (qsizetype i = m_vecWires.size() - 1; i >= 0; --i) {
@@ -849,7 +893,13 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
         return;
     }
     createWireItem(strFrom, strTo);
+    // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：连线本身 + 它引起的「输入图键」绑定打成
+    // **一个宏**——用户点一次 Ctrl+Z 得到的该是"回到画这根线之前"，而不是"线断了但参数还指着上游"。
+    // 绑定要在 ConnectCommand 之后算：imageKeyForUpstream 会沿首前驱链上溯，那条链得先有这条新边才对
+    m_pModel->undoStack()->beginMacro(QStringLiteral("连接 %1 → %2").arg(strFrom, strTo));
     m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 20260914 ZJH M1-T7：先做后记（被拒时上面已经提示并返回）
+    bindImageInputAfterConnect(strFrom, strTo);
+    m_pModel->undoStack()->endMacro();
     emit modelChanged();
 }
 

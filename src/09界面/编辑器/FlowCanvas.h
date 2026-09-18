@@ -6,6 +6,7 @@
 #include "DisplayPack.h"
 #include "NodeAlign.h"   // 20260914 ZJH M1-T7b：alignSelection 的模式枚举
 #include "ParamSet.h"
+#include "ToolRegistry.h"   // 20260918 ZJH P1「连线即数据」：m_pRegistry 的类型（查"谁吃图、谁出图"）
 
 #include <QGraphicsView>
 #include <QHash>     // 20260914 ZJH M1-T7：一次拖动的起点表（节点名 → 按下前坐标）
@@ -39,6 +40,9 @@ public:
     // 屏蔽信号并清空场景，让 ~QObject 删的是一个空场景。见 FlowCanvas.cpp 实现处注释
     ~FlowCanvas() override;
 
+    // 20260918 ZJH P1「连线即数据」：注入算子注册表（查"谁吃图、谁出图"）。不注入也能用——
+    // 那时连线只连线、不动参数，与 09-18 之前的行为逐位一致，不崩也不报错
+    void    setRegistry(const vision::ToolRegistry* pRegistry) { m_pRegistry = pRegistry; }
     void    setModel(FlowCanvasModel* pModel);                        // 不拥有；调用方保证其生命周期覆盖本控件。setModel 后立刻 rebuildScene()
     void    rebuildScene();                                           // 按模型全量重建 item（节点/连线/坐标）
     void    applyBriefs(const QVector<vision::NodeBrief>& vecNodes);   // 运行态着色 + 体内两行文字；未出现在列表里的节点置灰
@@ -118,6 +122,9 @@ private:
     WireItem* createWireItem(const QString& strFrom, const QString& strTo);
     // 20260907 ZJH 删一个节点的全部后果（模型 + 连线 + 图元 + 缓存）收在一处，供 Delete 键与右键菜单共用。
     // pPendingWires 非空时，被顺手删掉的连线会从这个待删集合里剔除，避免调用方随后二次 delete 同一个指针
+    // 20260918 ZJH P1「连线即数据」：连线成功后把下游的「输入图键」绑到上游那条链出的图上（经命令，可撤销）
+    void      bindImageInputAfterConnect(const QString& strFrom, const QString& strTo);
+    QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
     bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线
     void      deleteWire(WireItem* pWire);                          // 右键菜单：删掉这一条连线
@@ -134,6 +141,9 @@ private:
     // 存成员而不是在处理分支里现算：菜单是模态的，exec() 返回时模型理论上没变，但把判据与展示的文字
     // （「停用本节点」还是「启用本节点」）锁死在同一时刻，才不会出现"菜单写着停用、点下去却启用了"
     bool      m_bMenuEnableTarget = false;
+    // 20260918 ZJH P1「连线即数据」：查"谁吃图、谁出图"要用算子注册表。不持有所有权，由组合根经
+    // setRegistry 注入；没注入时自动绑定整段跳过（画布照常能连线，只是不动参数）
+    const vision::ToolRegistry* m_pRegistry = nullptr;
     void      restoreIdleDragMode();                                // 回到"当前该有的静止手势"：锁定期 NoDrag，其余 RubberBandDrag
     void      repaintTheme();                                       // Theme::changed：全部图元 update() + 背景重画
     PortItem* portAt(const QPoint& ptView) const;                   // 视口坐标下最上层的端口，没有返回空

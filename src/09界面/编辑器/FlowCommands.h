@@ -121,6 +121,20 @@ private:
     bool          m_bSnapshot = false;
 };
 
+// 20260918 ZJH P1「连线即数据」：把某个节点的「输入图键」改成 strKey，可撤销。
+// 连线命令会把它挂成**子命令**（QUndoCommand 的 parent 机制）——一次撤销同时收回连线与它引起的绑定，
+// 用户点一次 Ctrl+Z 得到的是"回到连线之前"，而不是"线断了但参数还指着上游"这种半截状态
+class SetImageInputCommand : public QUndoCommand {
+public:
+    SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel& m_model;
+    QString m_strName, m_strKey, m_strOld;
+    bool    m_bSnapshot = false;
+};
+
 // 20260918 ZJH 停用/启用一个节点（用户 09-18 的勾选框）。与 SetParamsCommand 同款的"先拍后写"：
 // redo 记下旧值再写新值，undo 写回旧值。为什么要进撤销栈——勾掉一个节点会让整条流程的结果变样，
 // 用户误勾之后按 Ctrl+Z 是最自然的反应，也与画布上别的动作（连线/删除/改名）一致

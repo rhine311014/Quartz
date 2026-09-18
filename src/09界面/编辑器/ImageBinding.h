@@ -1,0 +1,40 @@
+#pragma once
+// 20260918 ZJH P1「连线即数据」（用户 09-18 对照参考软件 XXVision）：连线时自动把下游的「输入图键」
+// （imageFrom）绑到上游，用户不必再勾「显示专家参数」手填一个字符串。
+//
+// **为什么需要这一层**：Quartz 的连线只定执行顺序（Flow.h 类注释原话「数据一律走结果表」），每个节点
+// 读哪张图靠自己的 imageFrom 参数，缺省永远是「图像源.image」。后果是：在 图像源→找圆 中间插一个
+// 预处理，找圆仍然读原图——线画对了、结果是错的，而且不报任何错。XXVision 的端口连线天然没有这个问题
+// （连了就是数据流），我们补的就是这一层"连线动作 → 参数"的翻译。
+//
+// **为什么是纯函数而不是塞进 FlowCanvasModel**：它要能在只有 QCoreApplication 的测试进程里被钉住
+// （同 FlowReorder 的既有做法）。本文件不依赖任何 QWidget，只认 Flow 与 ToolRegistry。
+#include "Flow.h"
+#include "ToolRegistry.h"
+#include <QString>
+
+namespace quartz::ui {
+
+// 20260918 ZJH 这个类型的算子**吃图**吗（规格里有 imageFrom 键）。22 个算子有，判定/PLC 读写/发送结果没有。
+// 按规格判而不是按类型名硬编码：将来加的算子只要声明了这个键就自动纳入
+bool nodeTakesImageInput(const vision::ToolRegistry& registry, const QString& strType);
+
+// 20260918 ZJH 这个类型的算子**出图**吗（输出字段里有 image）。当前只有 图像源/预处理/几何校正/表面纹理 四个。
+// 注意这一个要造一个算子实例才问得到（outputFields 不是静态表），调用方不必在意——registry 内部有缓存
+bool nodeEmitsImage(const vision::ToolRegistry& registry, const QString& strType);
+
+// 20260918 ZJH 连线 strFrom → 某节点时，下游的 imageFrom 应该绑成哪个键。
+// 规则：strFrom 自己出图就用「strFrom.image」；不出图（形状匹配、找圆这些）就**继承它读的那张**——
+// 沿首前驱链往上找第一个出图的节点。找不到返回空串（调用方据此决定不动原值）。
+// 为什么继承而不是停在第一跳：现场典型链「图像源→形状匹配→卡尺」里，卡尺应该读图像源那张，
+// 而不是一个根本不存在的「形状匹配.image」——那个键不存在，算子会报「没有输入图」。
+// 20260918 ZJH 环保护：沿链上溯时记录走过的名字，撞到重复就停。正常流程不会成环（connect 挡住了），
+// 但本函数也会被"还没提交的草稿"调用，宁可返回空串也不能在界面线程里转死循环
+QString imageKeyForUpstream(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom);
+
+// 20260918 ZJH 把 strTo 的 imageFrom 绑到 strFrom 那条链给的图键上。返回真 = 真的写了新值
+// （节点不吃图、算不出键、或值本来就一样，都返回假——调用方据此决定要不要记一条撤销命令）。
+// **无条件覆盖**：用户刚画的这条线就是他的意图，比参数表里上一次留下的字符串更能代表"现在想要什么"
+bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom, const QString& strTo);
+
+}   // namespace quartz::ui

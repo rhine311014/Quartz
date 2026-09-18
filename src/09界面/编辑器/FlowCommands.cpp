@@ -121,6 +121,22 @@ void SetParamsCommand::undo() {
     m_model.restoreNodeParams(m_strName, m_old);
 }
 
+// ---------------------------------------------------------------- 输入图键（20260918 P1「连线即数据」）
+SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey) {
+    setText(QStringLiteral("「%1」读图改为 %2").arg(strName, strKey));
+}
+void SetImageInputCommand::redo() {
+    if (!m_bSnapshot) {
+        m_strOld = m_model.imageInputOf(m_strName);   // 旧值可能是空串（老方案没这个键），照样要记
+        m_bSnapshot = true;
+    }
+    m_model.setImageInput(m_strName, m_strKey);
+}
+void SetImageInputCommand::undo() {
+    m_model.setImageInput(m_strName, m_strOld);
+}
+
 // ---------------------------------------------------------------- 停用/启用（20260918 用户 09-18 勾选框）
 SetNodeEnabledCommand::SetNodeEnabledCommand(FlowCanvasModel& model, const QString& strName, bool bEnabled, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName), m_bEnabled(bEnabled) {
