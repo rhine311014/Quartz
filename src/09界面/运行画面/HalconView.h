@@ -97,6 +97,14 @@ private:
     // 此后每次 SetWindowExtents 都报 #5154（探针证实：父 HWND 销毁 → set_window_extents 恰好是这个码），一笔都画不出来。
     // 句柄一变（QEvent::WinIdChange）或 resize 时撞到 #5154，就把 HWindow 按新句柄重建、drawing object 重新挂上、重画
     void recreateWindow(const char* szWhy);
+    // 20260918 ZJH 第二轮（用户：修后仍白）：日志证实 #5154 之后立刻按 winId() 重开会报 #5101「Error while opening the window」——
+    // 那一刻 Qt 正在销毁/重建原生句柄（重挂父、祖先变原生等），winId() 给的句柄还不能用。改成**懒重建**：
+    // 句柄要变（ParentAboutToChange）或已死（#5154）就先 releaseWindow() 放掉旧窗口并置脏，真正的重建推迟到下一次
+    // paintEvent——Qt 只会在控件真正映射到屏幕、句柄有效时派发 paint，那时 open_window 才开得成。开失败也只置脏，下次 paint 再试
+    void releaseWindow(const char* szWhy);
+    void attachDrawingObjects();   // 重建后把正在编辑的 ROI 绘制对象挂回新窗口
+    bool m_bWindowDirty = false;   // 窗口要重建（句柄变过 / 上次开窗失败）
+    int  m_nOpenFailures = 0;      // 连续开窗失败次数：日志只记前几次，免得每帧刷屏
     void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
     void drawOverlays();
     void drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter);   // 20260907 ZJH drawOverlays 的主体抽出来，静态叠加复用

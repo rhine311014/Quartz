@@ -1,5 +1,17 @@
 # 开发记录
 
+## [2026-09-18]
+
+### 20:13 - HalconView：改成懒重建——句柄要变先放掉、真正开窗推迟到 paintEvent（用户：昨晚的自愈仍白）
+- **修改文件**: `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`
+- **修改类型**: 修改
+- **修改内容**: 昨晚 `b43e206` 的自愈在日志里露了馅：`resizeEvent 失败 #5154` → `原生句柄已变（resize 撞 #5154）：重建` → **`ensureWindow 失败：#5101 Error while opening the window`**——#5154 撞上的那一刻 Qt 正在销毁/重建原生句柄，`winId()` 给的句柄还开不了窗；而 WinIdChange 事件到得晚（07:42:55 撞错、07:42:58 才来），中间几秒就是白的。三个视图（设置窗口预览 1060×731 / 626×731、编辑器预览条 756×294）都出现过。
+  改法：① `QEvent::ParentAboutToChange` 时先 `releaseWindow()`（detach 绘制对象、reset、置脏），别留指向死句柄的 HWindow；② `WinIdChange` / `ParentChange` 只置脏 + `update()`；③ resize 撞 #5154 同样只放掉置脏；④ **真正的 open_window 放在 paintEvent**——Qt 只在控件真正映射、句柄有效时派发 paint，那时才开得成；开完把正在编辑的 ROI 绘制对象挂回去再重画；⑤ `ensureWindow` 加守卫：句柄未建 / 0 尺寸不开，开失败置脏并限流记日志（前 3 次 + 每 50 次），下次 paint 再试。
+  哪一步让 Qt 重建句柄仍未抓到现行（09界面 里只有 RunWindow 面板与 SPC 弹窗两处 setParent/setWindowFlag，都不在设置窗口里）；现在每次放掉都记 INFO 带原因（ParentAboutToChange / WinIdChange / ParentChange / resize 撞 #5154），复现时一眼可辨。
+  **备选（若仍复现）**：把设置窗口的预览改走 GlImageView（Qt 侧渲染，不依赖 HALCON 子窗口），ROI 编辑改 QPainter 实现；代价是 HDrawingObject 那套交互要重写。
+  构建 0 警告；GUI 12 s 冒烟 ExitCode=0、`[ERROR]` 0
+- **关联功能**: 界面 HalconView
+
 ## [2026-09-17]
 
 ### 23:25 - HalconView：原生句柄被重建后 HWindow 挂在死句柄上（设置窗口整片白），按 WinIdChange / #5154 自愈

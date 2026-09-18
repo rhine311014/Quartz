@@ -391,6 +391,12 @@ void HalconView::paintEvent(QPaintEvent* pEvent) {
     // 不调 QWidget::paintEvent(pEvent)：基类实现对 WA_PaintOnScreen 的部件什么都不做，且这里绝不能让 Qt 的绘制栈
     // 插手这块原生 HWND。redraw() 内部自带 try/catch，异常不会从事件处理函数里漏出去把事件循环带崩
     Q_UNUSED(pEvent)
+    // 20260918 ZJH 懒重建的落点：paint 只在控件真正映射、原生句柄有效时到来，此时开窗才开得成（详见 releaseWindow 的注释）
+    if (!m_pWindow || m_bWindowDirty) {
+        if (m_pWindow) releaseWindow("paint 时发现窗口已置脏");
+        ensureWindow();
+        if (m_pWindow) { m_bWindowDirty = false; attachDrawingObjects(); }
+    }
     redraw();
 }
 
@@ -402,7 +408,7 @@ void HalconView::showEvent(QShowEvent* pEvent) {
 }
 
 void HalconView::resizeEvent(QResizeEvent* pEvent) {
-    if (m_pWindow) {
+    if (m_pWindow && !m_bWindowDirty) {
         // 20260904 ZJH SetWindowExtents 作用在一个存活的原生句柄上，控件在 resize/reparent/销毁前后都可能触发
         // 这个事件，恰恰是句柄最容易失效的几个时机；Qt 的事件处理函数绝不能让 HException 穿过事件循环（会直接
         // 崩进程），全文件其余每处 HALCON 调用都包了 try/catch，这里连同它喂给的 SetPart/redraw 分支一起补上：
@@ -446,7 +452,7 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                                       .arg(width()).arg(height()).arg(deviceExtent().width()).arg(deviceExtent().height()));
             // 20260917 ZJH #5154 = HWindow 的父句柄已销毁（探针 setpart/main.cpp 逐一排过：巨大/越界的 part、超出父窗口的
             // extents 都不报这个码，只有父 HWND 被 DestroyWindow 之后才报）——当场按新句柄重建，不让白屏留到下一次
-            if (e.ErrorCode() == kErrWindowAreaInvalid) recreateWindow("resize 撞 #5154");
+            if (e.ErrorCode() == kErrWindowAreaInvalid) { releaseWindow("resize 撞 #5154：父句柄已死"); update(); }
         }
     }
     QWidget::resizeEvent(pEvent);
@@ -549,7 +555,15 @@ bool HalconView::event(QEvent* pEvent) {
     // 加进一个已经跨屏的布局），此时没有原生句柄可设，交给随后真正的 ensureWindow() 用当时的 DPI 一次性算对
     // 20260917 ZJH 原生句柄变了（祖先控件后来变成原生窗口、被重新挂父等都会让 Qt 销毁再重建本控件的 HWND）：
     // 旧 HWindow 的父窗口已经不存在，必须按新句柄重建，否则此后每次 SetWindowExtents 都是 #5154、画面一片白
-    if (pEvent->type() == QEvent::WinIdChange && m_pWindow) recreateWindow("WinIdChange");
+    // 20260918 ZJH 句柄生命周期三件事：① 父窗口要换（Qt 会销毁再重建本控件的 HWND，HALCON 子窗口随旧 HWND 一起死）——
+    // 在它死之前先放掉，别留一个指向死句柄的 HWindow；② 句柄换好了——置脏，下一次 paint 重建；③ 句柄变化但没收到①
+    // （某些路径 Qt 只发 WinIdChange）——同样置脏。三条都不在事件里当场 open_window：日志证实那一刻常开不成（#5101）
+    if (pEvent->type() == QEvent::ParentAboutToChange && m_pWindow) releaseWindow("ParentAboutToChange");
+    if (pEvent->type() == QEvent::WinIdChange || pEvent->type() == QEvent::ParentChange) {
+        if (m_pWindow) releaseWindow(pEvent->type() == QEvent::WinIdChange ? "WinIdChange" : "ParentChange");
+        m_bWindowDirty = true;
+        update();   // 让下一次 paint 尽快来，重建落在那里
+    }
     if (pEvent->type() == QEvent::DevicePixelRatioChange && m_pWindow) {
         try {
             const QSize szDev = deviceExtent();
@@ -562,10 +576,10 @@ bool HalconView::event(QEvent* pEvent) {
     return QWidget::event(pEvent);   // 20260907 ZJH 基类还要用这个事件做它自己的字体/DPI 内部记账，不能吞掉
 }
 
-void HalconView::recreateWindow(const char* szWhy) {
-    QZ_LOGW("HalconView", QStringLiteral("原生句柄已变（%1）：HALCON 窗口按新句柄重建").arg(QString::fromUtf8(szWhy)));
+void HalconView::releaseWindow(const char* szWhy) {
+    QZ_LOGI("HalconView", QStringLiteral("放掉 HALCON 窗口（%1），下一次 paint 按当时的句柄重建").arg(QString::fromUtf8(szWhy)));
     if (m_pWindow) {
-        // 旧窗口挂在已销毁的 HWND 上，detach 多半会抛：只是尽力而为，抛了也无所谓，下面照样 reset
+        // 旧窗口多半挂在已销毁/将销毁的 HWND 上，detach 可能抛：尽力而为，抛了也照样 reset
         try {
             if (m_pDrawing) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing);
             if (m_pDrawing2) m_pWindow->DetachDrawingObjectFromWindow(*m_pDrawing2);
@@ -573,16 +587,24 @@ void HalconView::recreateWindow(const char* szWhy) {
         }
         m_pWindow.reset();
     }
-    ensureWindow();
-    if (!m_pWindow) return;   // 重建失败：ensureWindow 已记 ERROR 并写了 tooltip
+    m_bWindowDirty = true;
+}
+
+void HalconView::attachDrawingObjects() {
+    if (!m_pWindow || !m_pDrawing) return;
     try {
-        // 正在编辑的 ROI 不能丢：drawing object 句柄还活着，重新挂到新窗口上即可
-        if (m_pDrawing) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+        // 正在编辑的 ROI 不能丢：drawing object 句柄还活着，挂到新窗口上即可
+        m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
         if (m_pDrawing2) m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing2);
     } catch (HalconCpp::HException& e) {
         QZ_LOGW("HalconView", QStringLiteral("重建后重挂 drawing object 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
-    redraw();
+}
+
+void HalconView::recreateWindow(const char* szWhy) {
+    // 20260918 ZJH 第二轮改成懒重建：这里只放掉 + 置脏 + 请求重画，真正的 open_window 在 paintEvent
+    releaseWindow(szWhy);
+    update();
 }
 
 void HalconView::ensureWindow() {
@@ -614,9 +636,12 @@ void HalconView::ensureWindow() {
         // 塞逻辑像素进去在有缩放的显示器上开出来的窗口就会比控件实际占的屏幕区域小（本机 150% 缩放下小 1/1.5），
         // 详见头文件 deviceExtent() 声明处的根因说明
         const QSize szDev = deviceExtent();
+        // 20260918 ZJH 句柄还没建成 / 控件还没铺开（0 尺寸开窗 HALCON 报 #1303）：不开，置脏等下一次 paint
+        if (!testAttribute(Qt::WA_WState_Created) || internalWinId() == 0 || szDev.width() <= 0 || szDev.height() <= 0) { m_bWindowDirty = true; return; }
         m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, szDev.width(), szDev.height(),
                                                            reinterpret_cast<void*>(winId()),
                                                            "visible", "");
+        m_nOpenFailures = 0;
         // 20260904 ZJH 关自动 flush：每次 Disp* 调用都立刻刷屏会闪（尤其一帧里叠加好几个图元时一项项蹦出来），
         // 改成手动攒到 redraw() 末尾一次性 FlushBuffer()
         m_pWindow->SetWindowParam("flush", "false");
@@ -628,7 +653,11 @@ void HalconView::ensureWindow() {
         // 等函数看 m_pWindow 是否为空就知道要不要跳过；原因记 tooltip 给现场肉眼看，日志走 QZ_LOGE 留痕
         m_pWindow.reset();
         setToolTip(QStringLiteral("HALCON 窗口创建失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-        QZ_LOGE("HalconView", QStringLiteral("ensureWindow 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        // 20260918 ZJH 开失败（典型是 #5101：句柄正在重建）：置脏，下一次 paint 再试；日志只记前 3 次与之后每 50 次，免得每帧刷屏
+        m_bWindowDirty = true;
+        ++m_nOpenFailures;
+        if (m_nOpenFailures <= 3 || m_nOpenFailures % 50 == 0)
+            QZ_LOGW("HalconView", QStringLiteral("ensureWindow 失败（第 %1 次，下次 paint 重试）：%2").arg(m_nOpenFailures).arg(QString::fromUtf8(e.ErrorMessage().Text())));
     } catch (...) {
         m_pWindow.reset();
         setToolTip(QStringLiteral("HALCON 窗口创建失败：未知异常"));
