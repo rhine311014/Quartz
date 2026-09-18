@@ -3,6 +3,7 @@
 #include "PathExpand.h"    // 20260909 ZJH abi::resolveRecipePath——方案里的 refImage/modelFile/maskFile 存的是相对 recipes 的路径
 
 #include <QFile>
+#include <QImageReader>   // 20260917 ZJH checkReferenceImage：只读图头判图幅
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointF>
@@ -208,6 +209,52 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
                       .arg(o.value("trainedAt").toString());
     art.bValid = true;   // 20260909 ZJH 只有走到这里才算"全齐"，前面每一条失败路径都在 bValid 仍为假时返回
     return art;
+}
+
+
+RefCheck checkReferenceImage(const vision::Solution& solution, const QString& strStation, const QString& strNode,
+                             const HalconCpp::HImage& hoWork) {
+    RefCheck r;
+    if (!hoWork.IsInitialized()) return r;   // 20260917 ZJH 没有工作图就没有可比的对象，也没有可存的图：照旧提交
+    Hlong nW = 0, nH = 0;
+    try {
+        nW = hoWork.Width().L();
+        nH = hoWork.Height().L();
+    } catch (HalconCpp::HException&) {
+        return r;   // 图句柄坏了：不在这里报，训练/运行那边会按自己的口径报
+    }
+    const QString strRel = nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")).trimmed();
+    if (strRel.isEmpty()) {
+        r.why = RefRefresh::NoRef;
+        r.strText = QStringLiteral("参考图未设");
+        return r;
+    }
+    const QString strPath = abi::resolveRecipePath(strRel);
+    if (!QFile::exists(strPath)) {
+        r.why = RefRefresh::Missing;
+        r.strText = QStringLiteral("参考图文件不存在：%1").arg(strPath);
+        return r;
+    }
+    // 20260917 ZJH 只读图头：QImageReader::size() 对 png/bmp/tif 都不解码像素，20 MP 参考图也只是几毫秒；
+    // 图头读不出（HALCON 写的少见格式）退回让 HALCON 读一次，连它都读不了就按"文件不在"处理——底图反正用不了
+    QSize sz = QImageReader(strPath).size();
+    if (!sz.isValid()) {
+        try {
+            HalconCpp::HImage ref;
+            ref.ReadImage(strPath.toStdString().c_str());
+            sz = QSize(static_cast<int>(ref.Width().L()), static_cast<int>(ref.Height().L()));
+        } catch (HalconCpp::HException& e) {
+            r.why = RefRefresh::Missing;
+            r.strText = QStringLiteral("参考图读不出来：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
+            return r;
+        }
+    }
+    if (sz.width() != static_cast<int>(nW) || sz.height() != static_cast<int>(nH)) {
+        r.why = RefRefresh::SizeMismatch;
+        r.strText = QStringLiteral("参考图 %1×%2 与当前工作图 %3×%4 图幅不同")
+                        .arg(sz.width()).arg(sz.height()).arg(static_cast<qint64>(nW)).arg(static_cast<qint64>(nH));
+    }
+    return r;
 }
 
 }   // namespace quartz::ui

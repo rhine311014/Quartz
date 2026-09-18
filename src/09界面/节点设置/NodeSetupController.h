@@ -78,6 +78,10 @@ public:
 
     // ---- 训练链 ----
     bool trainCurrentNode(QString* pErr, QString* pRefPath);
+    // 20260917 ZJH 「画区域即训练」（用户 09-17）：trainCurrentNode 的前半段——把当前工作图写成 <recipes>/assets/<工位>/<节点>.ref.png
+    // 并提交 refImage，**不**递增训练计数。模板类算子见到 refImage 变了会按"建模输入已改"自行重训（ShapeMatchTool::applyParams），
+    // 紧接着提交的模型区域再训一次——两次都在工位线程，这里只负责把图存下来
+    bool saveWorkingImageAsReference(const QString& strStation, const QString& strNode, QString* pErr, QString* pRefPath);
     bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
     QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;
     bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;
@@ -126,6 +130,7 @@ private:
     void finishRoiUi();            // 上面每一步的逆操作；beginRoiEdit 同步失败那条路径也会走到，必须幂等
     void unfreezeAfterRoi();       // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解
     void hint(const QString& strText, bool bError);   // m_fnHint 的空指针守卫，四条链里到处要写提示区
+    bool nodeHasReferenceImage(const QString& strStation, const QString& strNode) const;   // 20260917 ZJH 规格里有 refImage 的模板类节点（形状/灰度/形变匹配）
     QWidget* dialogParent() const;                    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口，钩子没设就是 nullptr
 
     vision::Solution&           m_solution;

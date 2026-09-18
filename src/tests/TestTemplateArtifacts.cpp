@@ -211,3 +211,46 @@ TEST_CASE("TemplateArtifacts: 训练后读齐参考图/ROI框/轮廓/原点十�
     double dRow = 0.0, dCol = 0.0;
     CHECK(masked.hoMask.AreaCenter(&dRow, &dCol) > 0);   // 读进来的是一块真有面积的区域，不是空对象
 }
+
+// 20260917 ZJH 「画区域即训练」（用户 09-17）：提交模型区域前核参考图的四种结论。这一层不碰控制器、不碰视图，只看方案 + 工作图
+TEST_CASE("TemplateArtifacts 09-17: 画区域前核参考图——未设 / 文件不在 / 图幅不同要换，图幅相同不动，没有工作图不判") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+    const QString strStation = QStringLiteral("工位1");
+    const QString strNode = QStringLiteral("形状匹配");
+    HImage work;
+    work.GenImageConst("byte", 64, 48);
+
+    // 没有工作图：一律 None（没有东西可换，照旧提交）
+    CHECK(checkReferenceImage(sol, strStation, strNode, HImage()).why == RefRefresh::None);
+
+    // 未设
+    setNodeParam(sol, QStringLiteral("refImage"), QString());
+    RefCheck c = checkReferenceImage(sol, strStation, strNode, work);
+    CHECK(c.why == RefRefresh::NoRef);
+    CHECK(c.strText.contains(QStringLiteral("未设")));
+
+    // 文件不在：相对 recipes 的路径在临时根下还没有这张图
+    const QString strRel = QStringLiteral("assets/工位1/形状匹配.ref.png");
+    setNodeParam(sol, QStringLiteral("refImage"), strRel);
+    c = checkReferenceImage(sol, strStation, strNode, work);
+    CHECK(c.why == RefRefresh::Missing);
+    CHECK(c.strText.contains(QStringLiteral("不存在")));
+
+    // 图幅不同：盘上放一张 200×200，工作图是 64×48
+    const QString strDir = foundation::Paths::recipes() + QStringLiteral("/assets/工位1");
+    REQUIRE(QDir().mkpath(strDir));
+    const QString strPath = strDir + QStringLiteral("/形状匹配.ref.png");
+    synthPart().WriteImage("png", 0, strPath.toStdString().c_str());
+    c = checkReferenceImage(sol, strStation, strNode, work);
+    CHECK(c.why == RefRefresh::SizeMismatch);
+    CHECK(c.strText.contains(QStringLiteral("200×200")));
+    CHECK(c.strText.contains(QStringLiteral("64×48")));
+
+    // 图幅相同：不动（用户特意留的金样参考图不能被顺手换掉）
+    work.WriteImage("png", 0, strPath.toStdString().c_str());
+    c = checkReferenceImage(sol, strStation, strNode, work);
+    CHECK(c.why == RefRefresh::None);
+    CHECK(c.strText.isEmpty());
+}

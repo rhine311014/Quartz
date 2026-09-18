@@ -53,4 +53,17 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
 TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const QString& strStation,
                                         const QString& strNode);
 
+// 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。提交模型区域前先问：
+// 这个节点的参考图还能不能当底图——没填 / 文件不在 / 图幅与当前工作图不同，三种情形都该先把当前工作图存成参考图再提交区域
+// （#3111 的现场就是第三种：参考图还是 640×512 的示例图，区域却画在 20 MP 工作图上，算子按旧参考图重训、区域整个出界）。
+// 图幅相同就不动它：用户特意留的金样参考图不能被顺手换掉，要换走「训练」按钮
+enum class RefRefresh { None, NoRef, Missing, SizeMismatch };
+struct RefCheck {
+    RefRefresh why = RefRefresh::None;
+    QString    strText;   // why != None 时的人话：「参考图未设」「参考图文件不存在：…」「参考图 640×512 与当前工作图 5472×3648 图幅不同」
+};
+// hoWork 未初始化（当前没有图）时一律 None：没有东西可换，照旧提交。图幅只读图头（QImageReader::size），不把 20 MP 参考图整张读进来
+RefCheck checkReferenceImage(const vision::Solution& solution, const QString& strStation, const QString& strNode,
+                             const HalconCpp::HImage& hoWork);
+
 }   // namespace quartz::ui

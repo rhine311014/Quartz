@@ -966,3 +966,29 @@ NaN 语义沿用斑点：「一条都没有」是有意义的读数，`count`/`t
 
 **没做的**：不按纹理周期自适应选平滑（逐级试探已够用且可解释）；纹理模式的三个数（10 倍 / 3 倍 / p99.5）来自这批图与
 brake_disk、合成件三类样本，换纹理种类要复核。
+
+## 形状匹配：缺省参数与 HALCON 手册对照（2026-09-17，用户「你是不是没按 HALCON 官方文档写自己在瞎想」）
+
+逐键对过 HALCON 26.05 参考页 `set_generic_shape_model_param` 与《Solution Guide II-B Matching》§2.4（提速）/ §3.2（形状匹配）：
+
+| 键 | Quartz 缺省 | HALCON 缺省 | 手册怎么说 | 结论 |
+|---|---|---|---|---|
+| num_levels | auto | auto | 「尽量大，能显著缩短查找；自动值可能不合适，用 inspect_shape_model 核」 | 一致；自动只建 2 层且顶层超线时按 6 层重训（09-17） |
+| angle_start / angle_end | −180° / +180° | 0 / 2π（全周） | 「限制搜索空间能提速」（§2.4.1） | 一致——全周正是通用模型的缺省；现场按件收窄 |
+| angle_step | auto | auto | 小模型取大步长 | 一致 |
+| contrast_high / contrast_low | auto / auto | auto / auto | 「自动估计可能不够：件有多种对比度时手设，先用 inspect_shape_model 核」 | 一致；纹理模板就是这句的自动版（平滑 + 分位数阈值 + min_size） |
+| min_contrast | auto | auto | 「把模型和噪声分开」 | 一致 |
+| min_size | auto | auto | 「滤掉点数不足的分量」 | 一致；纹理模板时 周长/80 |
+| optimization | auto | auto | 大模型才需要减点 | 一致 |
+| metric | use_polarity | auto（图像训练 = use_polarity） | 反极性用 ignore_global_polarity，略慢 | 一致 |
+| min_score | 0.5 | 0.5 | 「不会遮挡可以提到 0.8–0.9，越高越快」 | 一致；判定层 scoreMin 0.7 另算 |
+| num_matches | 1 | all | 「限个数时逐层淘汰，回来的未必是首层最高分；预期多件相似时宜多找几个再选」（§2.4.4） | **唯一有实质差别的键**：单件场景 1 更快；多件相似的现场把「查找个数」调大 |
+| max_overlap | 0.5 | 0.5 | — | 一致 |
+| greediness | 0.9 | 0.9 | 0 = 彻底但慢，1 = 最快但不保险 | 一致 |
+| subpixel | least_squares_high | least_squares | 迭代更多、更准略慢 | 高一档，有意（定位精度是本软件的卖点） |
+| max_deformation | 0 | 0 | 加大会慢且易误配 | 一致 |
+| timeout | 不限 | false | — | 一致 |
+
+缺省参数没有一处是"想出来的"。这批红外同轴光图上的三次失败（#8510 黑角、#8675 参数自相矛盾、549243 点的纹理模型）都在参数**之外**，
+根因与修法见上两节。基恩士 ShapeTrax 在视频里"稳"，一是目标是纸上印的十字（无纹理，任何算法都是一圈轮廓），二是它把「画搜索对象 =
+登录模板」做成一步、没有"先点训练"——这一步界面线 09-17 已补（`09界面/节点设置`「画区域即训练」），形状匹配现场档同日收到九项。
