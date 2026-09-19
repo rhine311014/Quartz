@@ -318,9 +318,10 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
                     // 而 HALCON 出参元组的元素各自带类型、不保证同型（文档里标 real 的出参也可能把恰好整数的值存成 int）。
                     // 它们只对「自己按单一类型构造出来的元组」安全，不能当成读 HALCON 出参的通用快路。
                     // reserve 这一半没有这个前提，是纯收益，予以保留
-                    const Hlong nPts = htContourRow.Length();
-                    contour.pts.reserve(static_cast<int>(nPts));
-                    for (Hlong j = 0; j < nPts; ++j) contour.pts.push_back(QPointF(htContourCol[j].D(), htContourRow[j].D()));
+                    // 20260919 ZJH 再收一道：点数超上限时等距抽稀（fillContourPoints，reserve 也挪进去了）。
+                    // 20 MP 一个件的轮廓实测 15457 点、搬运 1.15 ms，而这条轮廓只用于显示、不参与任何判定；
+                    // 抽到 4000 点后相邻间隔约 4 px，屏幕上看不出差别。判据与取舍见 ToolHelpers.h 的头注
+                    fillContourPoints(htContourRow, htContourCol, &contour.pts);
                     if (contour.pts.size() >= 2) ov.push_back(contour);
                 }
             }

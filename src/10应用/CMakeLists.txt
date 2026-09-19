@@ -1,3 +1,9 @@
+# 20260918 ZJH 缺省方案的种子策略开关。OFF（缺省）= 只补 exe 旁 recipes/ 里缺的文件，已存在的
+# 一律保留（那是用户在界面里配好的现场方案）；ON = 恢复老行为，仓库版强制覆盖，用于"我就是要回到
+# 仓库里的缺省方案"这一种情形。定义在这里而不是顶层 CMakeLists——用它的只有本目录这一条 POST_BUILD，
+# 而顶层那个文件正被多条线同时改着，能不碰就不碰
+option(QUARTZ_FORCE_SEED_RECIPES "构建时用仓库 recipes/ 覆盖 exe 旁的同名方案（缺省 OFF：只补缺失）" OFF)
+
 # 20260903 ZJH 主程序：控制台子系统，无头模式的输出直接进 stdout（S1 切 WIN32 子系统再 AttachConsole）
 add_executable(quartz
     main.cpp
@@ -49,7 +55,11 @@ add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/platforms
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> $<TARGET_FILE_DIR:quartz>/platforms
     # 20260903 ZJH S1：仓库里的 recipes/ 拷到 exe 旁（Paths::recipes() 的缺省根），缺省方案随构建走
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/recipes $<TARGET_FILE_DIR:quartz>/recipes)
+    # 20260918 ZJH 改为「只补缺失、不覆盖现场」：exe 旁的 recipes/ 同时是用户在界面里配好的方案的存档，
+    # 原先的 copy_directory 每次构建都把仓库版无声盖回去——用户 09-17 配好的方案就是这么丢的。
+    # 判据与逃生口都在 cmake/QuartzSeedRecipes.cmake 里（构建输出会点名哪些文件被保留、没被覆盖）
+    COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_SOURCE_DIR}/recipes -DDST_DIR=$<TARGET_FILE_DIR:quartz>/recipes
+            -DFORCE_SEED=${QUARTZ_FORCE_SEED_RECIPES} -P ${CMAKE_SOURCE_DIR}/cmake/QuartzSeedRecipes.cmake)
 
 # 20260913 ZJH M4-P4：Qt6Network.dll 拷到 exe 旁。单开一条 add_custom_command 而不去改上面那条
 # 已有的多 DLL 行——那一行正被界面线改着（H1 刚加了 OpenGL 两个），挤进同一行会让按 hunk 提交失效。

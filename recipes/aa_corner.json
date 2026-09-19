@@ -84,11 +84,11 @@
        },
        "numMeasures": 60,
        "measureWidth": 5.0,
-       "threshold": 20.0,
+       "threshold": 40.0,
        "transition": "all",
        "sigma": 1.0,
        "minScore": 0.5,
-       "straightnessMax": 1000000000.0
+       "straightnessMax": 12.0
       }
      },
      {
@@ -104,11 +104,11 @@
        },
        "numMeasures": 60,
        "measureWidth": 5.0,
-       "threshold": 20.0,
+       "threshold": 40.0,
        "transition": "all",
        "sigma": 1.0,
        "minScore": 0.5,
-       "straightnessMax": 1000000000.0
+       "straightnessMax": 12.0
       }
      },
      {

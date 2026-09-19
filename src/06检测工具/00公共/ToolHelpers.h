@@ -210,4 +210,31 @@ inline double angularDiffDeg(double dA, double dB) {
     return d > 90.0 ? 180.0 - d : d;
 }
 
+// 20260919 ZJH 叠加层轮廓的点数上限（用户 09-19「压到 ms 级，半导体最在意 TT」）。
+// 起因：斑点在 20 MP 上给一个件取完整轮廓是 **15457 个点**，光把它们搬进 OverlayItem 就要 1.15 ms
+// （HTuple 的下标访问每次构造一个临时 HTupleElement），而件定位整个节点才 4.6 ms。
+// 轮廓只用于**显示**，不参与任何判定：件在屏幕上通常只占几百像素，4000 个点已经远超它能显示的细节
+// （20 MP 件周长上 4000 点 = 相邻间隔约 4 px，折算到屏幕不到半个像素）。
+// 为什么不是"干脆不生成"：算子不知道本轮要不要显示——RunContext 里没有这个标志，
+// 而给它加字段按 abi/RunContext.h 的规矩要升 kAbiVersion，那是跨线契约，不该由一个算子的提速来推动。
+constexpr int kMaxOverlayContourPts = 4000;
+
+// 20260919 ZJH 把 get_region_contour 的出参搬进 OverlayItem，点太多时等距抽稀（保留首尾）。
+// 注意取值方式**仍是逐点 operator[]**：曾经想用 HTuple::DArr() 直接拿底层数组，实测 HALCON 26.05
+// 当场抛 #2「Illegal operation on tuple」——那两个访问器要求整个元组是单一元素类型的连续数组，
+// 而 HALCON 出参元组的元素各自带类型、不保证同型（文档标 real 的出参也可能把恰好整数的值存成 int）。
+// 这里省时间靠的是"少搬点"，不是"换访问方式"
+inline void fillContourPoints(const HalconCpp::HTuple& htRow, const HalconCpp::HTuple& htCol,
+                              QVector<QPointF>* pOut, int nMaxPts = kMaxOverlayContourPts) {
+    if (!pOut) return;
+    const Hlong nPts = htRow.Length() < htCol.Length() ? htRow.Length() : htCol.Length();
+    if (nPts <= 0) return;
+    // 步长：点数没超上限时为 1（逐点照搬，与抽稀前逐位一致）
+    const Hlong nStep = (nMaxPts > 0 && nPts > nMaxPts) ? ((nPts + nMaxPts - 1) / nMaxPts) : 1;
+    pOut->reserve(static_cast<int>((nPts + nStep - 1) / nStep) + 1);
+    for (Hlong j = 0; j < nPts; j += nStep) pOut->push_back(QPointF(htCol[j].D(), htRow[j].D()));
+    // 抽稀会把最后一个点丢掉，轮廓就差一小段合不拢：补回去
+    if (nStep > 1 && (nPts - 1) % nStep != 0) pOut->push_back(QPointF(htCol[nPts - 1].D(), htRow[nPts - 1].D()));
+}
+
 }   // namespace quartz::tools

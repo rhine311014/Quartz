@@ -742,3 +742,54 @@ TEST_CASE("斑点: 分水岭把两个相切的亮圆切成两个，固定阈值�
     CHECK(o.value("watershedThresh").toInt() == 3);
     CHECK(o.value("growTolerance").toDouble() == doctest::Approx(6.0));
 }
+
+// 20260919 ZJH 叠加层轮廓抽稀（用户 09-19「压到 ms 级」）：大斑点的轮廓只用于显示，点太多纯是负担。
+// 20 MP 上一个件的轮廓实测 15457 点、搬进 OverlayItem 要 1.15 ms，而件定位整个节点才 4.6 ms。
+// 判据两条：① 点数被压到上限以内；② 抽稀之后仍然是**同一条闭合轮廓**——首尾点不能丢，
+// 不然画出来差一小段合不拢；而且每个点都得落在斑点的外接框里（抽错索引会取到别处的坐标）
+TEST_CASE("斑点: 大斑的叠加层轮廓按上限抽稀，首尾点仍在、形状不跑偏") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    // 一个半径 500 的暗圆：HALCON 的区域轮廓走的是像素边界，一圈下来上万个点，足以越过 4000 的上限
+    HImage img; img.GenImageConst("byte", 1400, 1400); img = img.ScaleImage(0.0, 200.0);
+    HRegion big; big.GenCircle(700.0, 700.0, 500.0);
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 1399.0}, {"c2", 1399.0}});
+    ps.set("grayMin", 0.0); ps.set("grayMax", 100.0);    // 暗斑（底色 200）
+    ps.set("areaMin", 1000.0);
+    ps.set("countMin", 1.0); ps.set("countMax", 1.0);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    table.setImage("图像源", "image", img.PaintRegion(big, 20.0, "fill"));
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "斑点";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    REQUIRE(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(1.0));
+
+    int nPolyline = 0;
+    for (const OverlayItem& ovIt : overlaysFromList(table.scalar("斑点.overlay"))) {
+        if (ovIt.kind != OverlayKind::Polyline) continue;   // ROI 框不算
+        ++nPolyline;
+        // ① 上限：抽稀后允许比上限多一个（补回的末点）
+        CHECK(ovIt.pts.size() <= 4001);
+        CHECK(ovIt.pts.size() > 100);          // 没被压成几个点——那样界面上就不成形了
+        // ② 闭合：首尾两点应当相邻（同一条闭合轮廓的起点与终点）。抽稀把末点丢掉的话这里会是一大段
+        REQUIRE(ovIt.pts.size() >= 2);
+        const QPointF ptFirst = ovIt.pts.first(), ptLast = ovIt.pts.last();
+        CHECK(std::hypot(ptFirst.x() - ptLast.x(), ptFirst.y() - ptLast.y()) < 5.0);
+        // ③ 每个点都得落在圆的环带上（半径 500 ± 5）：抽错索引会取到别处的坐标，
+        // 而那种错光看点数是照不出来的
+        double dRMin = 1e9, dRMax = -1e9;
+        for (const QPointF& pt : ovIt.pts) {
+            const double dR = std::hypot(pt.x() - 700.0, pt.y() - 700.0);
+            if (dR < dRMin) dRMin = dR;
+            if (dR > dRMax) dRMax = dR;
+        }
+        CHECK(dRMin > 494.0);
+        CHECK(dRMax < 506.0);
+    }
+    CHECK(nPolyline == 1);
+}
