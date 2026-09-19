@@ -1,6 +1,88 @@
 # 开发记录
 
+## [2026-09-19]
+
+### 21:40 - 20 MP 链路 43.8 → 20.6 ms/帧（用户 09-19「压到 ms 级，半导体最在意 TT」）
+- **修改文件**: 新增 `src/06检测工具/01图像源/FastBmpRead.{h,cpp}`、`src/tests/TestFastBmpRead.cpp`；
+  修改 `src/06检测工具/01图像源/{ImageSourceTool.cpp,CMakeLists.txt}`、`src/06检测工具/00公共/ToolHelpers.h`、
+  `src/06检测工具/10斑点/BlobTool.cpp`、`src/06检测工具/12拟合直线/{FitLineTool.cpp,FitLineParams.cpp}`、
+  `src/tests/{TestBlob.cpp,CMakeLists.txt}`、`recipes/aa_corner.json`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 先把「慢在哪」量清楚再动手。**结论是并行不是杠杆、参数才是**：
+  线程 1→16 只把查找从 9.1 降到 6.3 ms（1.45×）、高斯 11.8→5.0（2.4×），而边缘阈值 20→40 是 **29 倍**
+  （18.99 → 0.65 ms）。Release 构建也几乎不顶用（43.8 vs Debug 44.6）——时间全在 HALCON 算子里，
+  那是同一份预编译 DLL；我们自己那层包装确实快了 6 倍（0.19→0.03 ms），但它本来只占 0.8 ms。
+  · **读图 24.4 → 11.7 ms**：`read_image` 读 20 MP 的 8 位 BMP 要 17.2 ms，且与磁盘无关——反复读同一张
+  （OS 缓存全命中）仍是 17.6 ms。换格式救不了（png 59 ms、tiff 23 ms，bmp 已是最快）；后台预读也救不了
+  （主线程做 20 MP 的活时内存带宽已满，只省 2 ms）。自己解析 BMP + `gen_image1_extern` 零拷贝 = 4.8 ms
+  （fread 3.3 + 行翻转 1.4 + 建图 0.02），与 `read_image` 逐像素比对**差异 0 个**。落到 20 帧真实回放是
+  11.7 ms，因为那时卡的是真磁盘 IO（每帧都是没进过缓存的新文件）。
+  · **两条找线 15.1 → 4.4 ms**：拟合直线的耗时与图幅、线程数都无关，只跟**射线扫过多少候选边缘点**有关——
+  同样 60 条射线、同样参数，只换个位置就从 19.9 ms 掉到 1.5 ms。阈值 20 把点阵纹理的每个点都收成了候选边。
+  只改 `recipes/aa_corner.json` 两个节点的阈值（20→40），零代码。**射线数不能减**：60→30 实测掉一帧（19/20）。
+  · **斑点轮廓抽稀**（`ToolHelpers.h` 的 `fillContourPoints` + `kMaxOverlayContourPts`）：20 MP 上一个件的
+  轮廓是 15457 个点，光搬进 OverlayItem 就 1.15 ms，而它只用于显示、不参与任何判定。超过 4000 点等距抽稀
+  （保留首尾），相邻间隔约 4 px，屏幕上看不出。**降采样粗定位没采纳**——实测不赚：全幅 1.56 ms，
+  降采样 0.5/0.25/0.125 反而是 1.88/2.25/1.47 ms，`zoom_image_factor` 自己就要扫一遍 20 MP。
+- **顺带修掉一个真缺陷：直线度被外点毁掉**。`FitLineTool` 原先用 `get_metrology_object_measures` 的**全部**
+  检出点算最小包容带，里面含着 RANSAC 判定为外点、根本不属于这条边的东西（纹理点、过曝毛刺），
+  于是 AA 区的「直线度」读数给到 100–200 px，上限要设到 200 才有 20/20 通过——**判据完全失去判别力**。
+  改用 HALCON 的 `'used_edges'`（文档原文「the edge points, that were actually used for a fitted metrology
+  object」）之后，实测落在 4–8 px：上限 4 → 20 帧只过 3 帧，上限 8 → 全过。方案按 1.5 倍余量定在 **12**，
+  判据就此从"关着"变成真的在判。**叠加层仍画全部测量点**——现场要看得见哪些点被剔除了，那是调参的依据。
+- **记两条踩到的坑**:
+  · **HALCON 读伪造的 RLE8 BMP 会损坏堆**：把 `biCompression` 改成 1 但数据不是合法 RLE 流，
+  `read_image` 这一次自己"过得去"，却让同进程里后面一个毫不相干的 HALCON 调用 SIGSEGV
+  （实测 A-RLE8 + D-PNG 必崩，单跑任一个都不崩）。用例改成造**合法**的 RLE8 图；
+  顺带这也是条现场风险——BMP 传坏了可能不是报错而是崩进程。
+  · **`gen_image1_extern` 的 ClearProc 必须先验**：零拷贝把像素缓冲的释放权交给 HALCON，它要是不回调，
+  每帧漏 20 MB。文档规定签名 `void(void*)`、`__cdecl`；实测 200 次建图回调 200 次，确认可用。
+  缓冲**每帧新分配、绝不复用**——图交出去之后下游节点/显示线程/存图都可能还握着它。
+- **验证**: 全量 **974 passed / 0 failed / 1 skipped**（23155 断言；新增 5 条用例：快读 BMP 四条 + 斑点抽稀一条）；
+  全量 Debug 与 Release 重建 0 error；无头缺省方案 `loaded=36 pass=20 result=ok`；
+  GUI 12 s 冒烟 `[ERROR]` 0 条、`logs/crash/` 0 个；aa_corner 20 帧 **20/20 通过、20.6 ms/帧**
+  （图像源 11.6 / 件定位 4.4 / 上边 2.5 / 左边 1.9 / 四个几何节点各 < 0.03）。
+- **一条要现场注意的**: `build/<cfg>/recipes/default.json` 被改成别的方案时，有 5 条用例会失败
+  （TemplateArtifacts ×3、NodeSetupController、Headless 缺省方案——它们读的就是这个文件）。
+  本机当前正是这样：用户 09-19 07:15 把它换成了「AA区圆角定位示例」。把它换回仓库版之后全量 974 全过，
+  换回去之后又失败——**与本轮代码无关**，是测试依赖了一个用户可改写的运行目录文件。
+  用户那份已备份为 `build/Debug/recipes/aa_user_backup.json`，现场配置原样保留未动。
+- **关联功能**: 图像源 / 拟合直线 / 斑点 / 方案 / 性能
+
+
 ## [2026-09-18]
+
+### 23:33 - 构建不再覆盖 exe 旁配好的现场方案
+- **修改文件**: `cmake/QuartzSeedRecipes.cmake`（新增）, `src/10应用/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: `src/10应用/CMakeLists.txt` 的 POST_BUILD 原本是
+  `copy_directory 仓库/recipes → exe旁/recipes`，**每次构建都用仓库版无声盖回**。但 exe 旁的 `recipes/`
+  同时是用户在界面里配好的方案的**存档目录**（界面保存就写这里，`assets/` 下还有模型与参考图），
+  于是用户 09-17 配好的 AA 区方案在我一次重新编译里就没了（模型资产在 `assets/` 下侥幸没被碰——
+  `copy_directory` 只覆盖同名文件，不删多余文件）。改成「**只补缺失**」：目标已存在就原样保留，
+  缺的才补；要回到仓库版有两条路——删掉该文件再构建，或整体 `-DQUARTZ_FORCE_SEED_RECIPES=ON`。
+  构建输出会**点名**哪些文件被保留、没被覆盖（仓库里改了缺省方案却不见效时，那一行就是答案）。
+- **两个踩过的点（都写进了脚本注释）**:
+  · `file(COPY)` 有「目标已存在且时间戳相同就跳过」的优化，强制覆盖那一路**必须先 `file(REMOVE)`**——
+  否则 `FORCE_SEED=ON` 时它一声不吭什么都没拷，日志却报告"补入"了（实测，改前的版本就是这样）；
+  · 两条 STATUS 的文案一律**英文**：它们经 MSBuild 控制台输出，而中文 Windows 的控制台按 GBK 解码这串
+  UTF-8 字节，中文实测必乱码（`淇濈暀鐜板満鐗?...`），提示也就白提了。注释仍是中文。
+- **验证**: 脚本四态各跑一遍——补缺 / 保留现场版 / `FORCE_SEED=ON` 覆盖回仓库版 / 源目录不存在时静默返回；
+  真构建两次：删掉 `t1_demo.json` 后输出 `seeded t1_demo.json` + `kept local` 其余九个，且九个方案的
+  修改时间**停在 20:55:51**（旧行为最后一次构建的时刻）一次都没被碰。全量 `cmake --build --preset debug`
+  0 error；无头缺省方案 `pass=20 notOk=0 result=ok`（5.4 ms/帧）、`--solution recipes/aa_corner.json`
+  `pass=20 notOk=0 result=ok`（44.6 ms/帧，8 节点全绿）。
+- **另记两条构建纪律**（这次现场踩到，对各线都适用）:
+  · **只 `--target quartz` 是不够的**：别的线改过 `src/01视觉内核/abi/` 的头（本轮界面线 P2 改了
+  `ParamSpec.h` / `ParamSignature.h`）时，新 `quartz_abi.dll` 撞上旧的 `plugins/tools/*.dll`，表现是
+  **无头进程静默挂住**——无任何 stdout、日志停在插件加载完那行、CPU 增量 0。`python scripts/stackdump.py <pid>`
+  才看得见真相：`ParamSet::validate` → `QMap::contains` → CRT `_CrtDbgReportW` → `MessageBoxW`，
+  Debug 版的调试断言弹了个没人看得见的模态框。拉取/合并之后任何验证之前，先跑一次不带 `--target` 的全量构建。
+  · 有进程正加载着插件时构建会 `LNK1168 无法打开 xxx.dll 进行写入`（本轮 fixture / pixeltophysical /
+  preprocess / rectify 四个中招）。它**不会**让 MSBuild 之外的管道退出码变红，只在日志里；
+  判断办法是核对 `plugins/tools/*.dll` 的时间戳是否都比 `quartz_abi.dll` 新。
+- **关联功能**: 构建脚本 / 方案存档
+
 
 ### 23:05 - P3「五个通用图像节点」：二值化 / 图像运算 / 图像变换 / 边缘图 / 颜色提取（用户 09-18，参考 XXVision）
 - **修改文件**: 新增 `src/06检测工具/{35二值化,36图像运算,37图像变换,38边缘图,39颜色提取}/*`（每个五件套：

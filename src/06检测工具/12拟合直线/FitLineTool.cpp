@@ -141,27 +141,46 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 // reserve 这一半没有这个前提，是纯收益，予以保留
                 const Hlong nPts = htMRow.Length();
                 pts.pts.reserve(static_cast<int>(nPts));
-                // 20260913 ZJH M6b / A-18：顺手把直线度算出来。用的就是这一批实测边点——
-                // 它们已经在手上，不必再调一次 HALCON；把统计塞进同一个循环也省掉一遍遍历。
+                // 20260919 ZJH 直线度改用**参与拟合的内点**（用户 09-19「压到 ms 级」一轮里发现的缺陷）。
+                // 原先用的是 get_metrology_object_measures 的**全部**检出点，里面含着 RANSAC 判定为外点、
+                // 根本不属于这条边的东西（纹理点、过曝毛刺）。后果是读数被单个外点支配：
+                // AA 区实测「直线度」给到 100–200 px，而那条边本身是直的——判据完全失去判别力
+                // （上限设到 200 才有 20/20 通过，那等于没判）。
+                // HALCON 给得出内点：get_metrology_object_result 的 'used_edges' 档
+                //（文档原文「the edge points, that were actually used for a fitted metrology object」）。
+                // **叠加层仍画全部测量点**——现场要看得见哪些点被剔除了，那是调参的依据；
+                // 变的只是直线度这一个读数的口径：它现在量的是零件的边，不是噪声
+                HalconCpp::HTuple htFitRow, htFitCol;
+                try {
+                    htFitRow = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "row");
+                    htFitCol = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "column");
+                } catch (HalconCpp::HException&) {
+                    // 取不到内点（老版本/异常）时退回全部点：宁可给个偏大的读数，也不要让这一路断掉
+                    htFitRow = htMRow; htFitCol = htMCol;
+                }
+                if (htFitRow.Length() < 2 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; }
+                // 20260913 ZJH M6b / A-18：顺手把直线度算出来。
+                // 直线度用内点、叠加层用全部点，所以下面是两个各自的循环。
                 // 直线度 = 各点到拟合线的**带符号**法向距离的 max − min（最小包容带宽度，GB/T 1958）。
                 // 用带符号而不是 |d| 的 max：|d| 的最大值是"最远那一点离中线多远"，
                 // 而包容带宽度是"最外的两点相距多远"——一条整体向一侧鼓起的边，前者会低报一半。
                 // 分母 dLength 是拟合线段长度，退化成一点时留 NaN（不除零）
                 const double dNr = -(dC2 - dC1), dNc = (dR2 - dR1);   // 法向（未归一）
                 const double dNorm = std::hypot(dNr, dNc);
+                // 叠加层：全部测量点都画出来（含被剔除的，现场靠它看出参数该怎么调）
+                for (Hlong i = 0; i < nPts; ++i) pts.pts.push_back(QPointF(htMCol[i].D(), htMRow[i].D()));
+                // 直线度：只用内点
                 double dMinD = 0.0, dMaxD = 0.0;
                 bool bFirst = true;
-                for (Hlong i = 0; i < nPts; ++i) {
-                    const double dRr = htMRow[i].D(), dCc = htMCol[i].D();
-                    pts.pts.push_back(QPointF(dCc, dRr));
-                    if (!(dNorm > 1e-12)) continue;
-                    const double d = ((dRr - dR1) * dNr + (dCc - dC1) * dNc) / dNorm;
+                const Hlong nFitPts = htFitRow.Length();
+                for (Hlong i = 0; i < nFitPts && dNorm > 1e-12; ++i) {
+                    const double d = ((htFitRow[i].D() - dR1) * dNr + (htFitCol[i].D() - dC1) * dNc) / dNorm;
                     if (bFirst) { dMinD = dMaxD = d; bFirst = false; }
                     else if (d < dMinD) dMinD = d;
                     else if (d > dMaxD) dMaxD = d;
                 }
                 // 一个点连"带"都构不成（宽度恒 0，报出去会被误读成"完美笔直"），至少两个点才给数
-                if (nPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
+                if (nFitPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
                 if (pts.pts.size() >= 2) ov.push_back(pts);
             } else {
                 ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());

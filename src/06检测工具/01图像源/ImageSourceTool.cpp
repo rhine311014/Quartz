@@ -1,5 +1,6 @@
 #include "ImageSourceTool.h"
 #include "CheckItem.h"
+#include "FastBmpRead.h"   // 20260919 ZJH 8 位灰度 BMP 快路径（用户 09-19「压到 ms 级」）
 #include "Overlay.h"
 #include "PathExpand.h"   // 20260908 ZJH abi::expandEnv：imageFile 里的 ${HALCONEXAMPLES} 等变量读图时才展开
 #include <QDir>
@@ -98,7 +99,10 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
         const QString strFile = m_lstFolder.at(m_nFolderIndex % m_lstFolder.size());
         m_nFolderIndex = (m_nFolderIndex + 1) % m_lstFolder.size();   // 前进一张，放完回第一张
         try {
-            pImg->ReadImage(strFile.toStdString().c_str());
+            // 20260919 ZJH 快路径：8 位灰度 BMP 自己解（20 MP 实测 4.8 ms 对 read_image 的 17.2 ms，
+            // 逐像素比对差 0）。不适用或文件有任何可疑之处时它返回 false，照旧走 read_image——
+            // 判据与回退理由见 FastBmpRead.h 的头注
+            if (!fastReadGrayBmp(strFile, pImg)) pImg->ReadImage(strFile.toStdString().c_str());
         } catch (HalconCpp::HException& e) {
             // 20260908 ZJH 单张读失败不污染列表缓存（下一张可能好）：只本轮报错，不写 m_strLoadError（那是"整个目录用不了"才缓存的）
             if (pErr) *pErr = QStringLiteral("读图失败 %1：%2").arg(strFile, QString::fromUtf8(e.ErrorMessage().Text()));
@@ -114,7 +118,9 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
         m_strLoadError.clear();
         m_hoFile = HalconCpp::HImage();
         try {
-            m_hoFile.ReadImage(strPath.toStdString().c_str());   // HALCON 26 文件名编码缺省 utf8，与训练链写参考图的用法一致
+            // 20260919 ZJH 同 folder 分支的快路径；不适用时回到 read_image
+            // （HALCON 26 文件名编码缺省 utf8，与训练链写参考图的用法一致）
+            if (!fastReadGrayBmp(strPath, &m_hoFile)) m_hoFile.ReadImage(strPath.toStdString().c_str());
         } catch (HalconCpp::HException& e) {
             m_strLoadError = QStringLiteral("读图失败 %1：%2").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
             m_hoFile = HalconCpp::HImage();

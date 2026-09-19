@@ -15,7 +15,15 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         v.push_back(roi);
         abi::ParamSpec mw = spec("measureWidth", "量测切向半宽", T::Field, "量测", P::Double, 5.0); mw.varMin = 1.0; mw.varMax = 100.0; v.push_back(mw);
         abi::ParamSpec nm = spec("numMeasures", "量测点数", T::Field, "量测", P::Int, 30); nm.varMin = 5; nm.varMax = 360; v.push_back(nm);
-        abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0; v.push_back(th);
+        abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0;
+        // 20260919 ZJH 这个键同时是**速度**的主开关，不只是灵敏度，值得在提示里点名（用户 09-19「压到 ms 级」）：
+        // 它决定每条测量射线上有多少个候选边缘点，而候选点数几乎线性地决定 apply_metrology_model 的耗时。
+        // 20 MP 的过曝点阵件上实测：阈值 20 一条线 19.0 ms，提到 40 只要 0.65 ms——**29 倍**，
+        // 而且位置反而更稳（低阈值把点阵纹理也收成了候选边，拟合被带偏）。缺省仍留 20：干净件上它最灵敏
+        th.strTip = QStringLiteral("多亮的边才算数（HALCON MeasureThreshold）。调低更灵敏，但也更慢——"
+                                   "它决定每条射线上有多少候选边缘点，纹理/过曝件上定低会既慢又被纹理带偏"
+                                   "（20 MP 实测：20 → 19 ms，40 → 0.65 ms）。干净件用缺省 20，纹理件先往上调");
+        v.push_back(th);
         abi::ParamSpec tr = spec("transition", "边极性", T::Field, "边提取", P::Enum, QStringLiteral("all"));
         tr.lstEnumText = {QStringLiteral("全部"), QStringLiteral("暗→亮"), QStringLiteral("亮→暗")}; tr.lstEnumValue = {QStringLiteral("all"), QStringLiteral("positive"), QStringLiteral("negative")}; v.push_back(tr);
         abi::ParamSpec ms = spec("minScore", "拟合分数下限", T::Field, "量测", P::Double, 0.5); ms.varMin = 0.0; ms.varMax = 1.0; v.push_back(ms);
