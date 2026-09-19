@@ -70,14 +70,23 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     connect(m_pShapeBox, &QComboBox::currentIndexChanged, this, [this](int) { m_pVertexBox->setVisible(regionShape() == QStringLiteral("polygon")); });
     m_pBtnNewShape = new QPushButton(QStringLiteral("新图形"), m_pRegionBar);
     m_pBtnAdd = new QPushButton(QStringLiteral("加入"), m_pRegionBar);
+    // 20260919 ZJH 用户 09-19 点名看创科：创科的屏蔽编辑有「恢复」笔、奥普特有「擦除屏蔽」。
+    // 此前画错一笔只能「清空」重来——一个把盘上原有掩模也一并清掉的动作，代价大得离谱
+    m_pBtnErase = new QPushButton(QStringLiteral("擦除"), m_pRegionBar);
+    m_pBtnErase->setToolTip(QStringLiteral("先点「新图形」画一个，再点这里把它从区域里减掉"));
     m_pBtnUndo = new QPushButton(QStringLiteral("撤销"), m_pRegionBar);
+    m_pBtnRestore = new QPushButton(QStringLiteral("还原"), m_pRegionBar);
+    m_pBtnRestore->setToolTip(QStringLiteral("丢掉这一轮画的全部笔，回到刚打开时的样子（盘上原有的那份留着）"));
     m_pBtnClear = new QPushButton(QStringLiteral("清空"), m_pRegionBar);
+    m_pBtnClear->setToolTip(QStringLiteral("清成空白——连盘上原有的那份一起清掉"));
     m_pBtnFinish = new QPushButton(QStringLiteral("完成"), m_pRegionBar);
     m_pBtnRegionCancel = new QPushButton(QStringLiteral("取消"), m_pRegionBar);
-    for (QPushButton* p : {m_pBtnNewShape, m_pBtnAdd, m_pBtnUndo, m_pBtnClear, m_pBtnFinish, m_pBtnRegionCancel}) pBar->addWidget(p);
+    for (QPushButton* p : {m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish, m_pBtnRegionCancel}) pBar->addWidget(p);
     connect(m_pBtnNewShape, &QPushButton::clicked, this, &PreviewStrip::regionNewShape);
     connect(m_pBtnAdd, &QPushButton::clicked, this, &PreviewStrip::regionAdd);
+    connect(m_pBtnErase, &QPushButton::clicked, this, &PreviewStrip::regionErase);
     connect(m_pBtnUndo, &QPushButton::clicked, this, &PreviewStrip::regionUndo);
+    connect(m_pBtnRestore, &QPushButton::clicked, this, &PreviewStrip::regionRestore);
     connect(m_pBtnClear, &QPushButton::clicked, this, &PreviewStrip::regionClear);
     connect(m_pBtnFinish, &QPushButton::clicked, this, &PreviewStrip::regionFinish);
     connect(m_pBtnRegionCancel, &QPushButton::clicked, this, &PreviewStrip::regionCancel);
@@ -157,7 +166,7 @@ void PreviewStrip::setRegionBarMode(RegionBarMode mode, const QString& strTitle)
     const bool bEdit = mode == RegionBarMode::Edit;
     m_pRegionBar->setVisible(mode != RegionBarMode::Hidden);
     m_pRegionTitle->setText(strTitle);
-    for (QWidget* p : std::initializer_list<QWidget*>{m_pShapeBox, m_pBtnNewShape, m_pBtnAdd, m_pBtnUndo, m_pBtnClear, m_pBtnFinish}) p->setVisible(bEdit);
+    for (QWidget* p : std::initializer_list<QWidget*>{m_pShapeBox, m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish}) p->setVisible(bEdit);
     m_pVertexBox->setVisible(bEdit && regionShape() == QStringLiteral("polygon"));
     m_pBtnRegionCancel->setText(bEdit ? QStringLiteral("取消") : QStringLiteral("关闭"));
     if (mode == RegionBarMode::Hidden) m_pRegionInfo->clear();

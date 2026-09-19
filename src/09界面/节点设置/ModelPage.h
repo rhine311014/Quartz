@@ -36,10 +36,22 @@ public:
     // 20260919 ZJH 自动建议的结果（猜中了框住多少、或者为什么猜不出来）。两种都要说给用户听——
     // 只在成功时说话的话，用户点了没反应会以为按钮坏了
     void setSuggestText(const QString& strText, bool bError);
+    // 20260919 ZJH 模型区体检的判词（用户 09-19 看过大恒源码之后）：这块能不能做出好模型。
+    // 摆在「自动建议」下面——两者说的是同一件事的两头：一个替你挑一块，一个告诉你挑得对不对
+    void setHealthText(const QString& strText, bool bWarn);
+    // 20260919 ZJH 已经有模型时，底下那颗按钮从「完成建模」改称「用当前图重新建模」——
+    // 画完框模型就建好了，这颗按钮在正常路径上是**不需要按**的，不能让它看着像必走的一步
 
 signals:
     void stepActionRequested(const QString& strKey);   // 某一步的「去做」；strKey 见 ModelStep::strKey
     void suggestRequested();                           // 「自动建议」
+    // 20260919 ZJH 用户 09-19 点名看创科：对标它模板设置对话框顶部的「标准形状…」。
+    // 手边还没样品时，直接拿圆/方/十字/圆环合成一张图去建模——Mark 点这类标准件最常用
+    void standardShapeRequested();
+    // 20260919 ZJH 用户 09-19 点名看创科：三家都有的「存模板 / 装模板」。
+    // 省掉的是整个重做过程——一个 Mark 点的模板做一次，换节点换方案直接装上
+    void exportRequested();
+    void importRequested();
     void commitRequested();                            // 「完成建模」
 
 private:
@@ -56,8 +68,12 @@ private:
     // 每次 setSteps 重连信号的话，一次点击会发出 N 份（刷新过 N 次就跑 N 遍训练）
     QStringList  m_vecKeys;
     QPushButton* m_pBtnSuggest = nullptr;
+    QPushButton* m_pBtnShape   = nullptr;   // 20260919 ZJH 用标准形状建模
+    QPushButton* m_pBtnExport  = nullptr;   // 20260919 ZJH 存模板到文件夹
+    QPushButton* m_pBtnImport  = nullptr;   // 20260919 ZJH 从文件夹装模板
     QPushButton* m_pBtnCommit  = nullptr;
     QLabel*      m_pSuggestMsg = nullptr;
+    QLabel*      m_pHealthMsg  = nullptr;   // 20260919 ZJH 模型区体检判词
 };
 
 }   // namespace quartz::ui

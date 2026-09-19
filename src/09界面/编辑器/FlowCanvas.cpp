@@ -155,6 +155,8 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
     scene()->addItem(pItem);
     connect(pItem, &NodeItem::moved, this, &FlowCanvas::onNodeMoved);
     connect(pItem, &NodeItem::renameRequested, this, &FlowCanvas::promptRename);
+    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置。名字从图元现问（同下面 ▶ 那条的理由：节点会被改名）
+    connect(pItem, &NodeItem::setupRequested, this, [this, pItem] { emit nodeSetupRequested(pItem->nodeName()); });
     // 20260909 ZJH U1-d Task 3：▶「运行到此」。名字**从图元现问**（pItem->nodeName()）而不是闭包捕获建卡片时的
     // strName——节点可以被改名（promptRename → setNodeName），捕获的那份会停在旧名字上，宿主拿它去 flow 里找
     // 节点就会找不到。改名后 m_mapNodes 的键也会更新，但图元自己那份名字是同一次更新里改的，取它最省事

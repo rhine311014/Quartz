@@ -9,10 +9,15 @@
 // 20260909 ZJH 只读（硬约束）：本类不接任何 ROI/区域编辑信号，也不写任何文件。要改模板走中间那张工作图上的
 // 训练/掩模/负区域链（控制器那一套），本窗格永远只是那条链的**结果显示**。这条分工让它可以在任何时刻被刷新
 // （包括控制器正开着区域会话时），不必担心两处抢同一个 drawing object
+#include "Overlay.h"   // 20260919 ZJH abi::OverlayItem：逐层轮廓按值存在本类里
+
 #include <QString>
+#include <QVector>
 #include <QWidget>
 
 class QLabel;
+class QSlider;
+class QWidget;
 
 namespace quartz::ui {
 
@@ -32,6 +37,12 @@ public:
     // 20260909 ZJH 没有模板可看：清空画面，信息行写**原因**（loadTemplateArtifacts 的 strError 原样传进来，
     // 与「检视」弹框是同一句话）。不写"暂无"这种没有信息量的占位符——用户要知道的是"为什么没有"
     void showEmpty(const QString& strWhy);
+    // 20260919 ZJH 用户 09-19 点名看创科：创科的模板设置对话框底部有一条**金字塔层次滑块**，
+    // 拖它就能看模型在每一层长什么样。09-17 现场那个坑（自动层数在 20 MP 点阵图上只建 2 层，
+    // 用户以为建了 5 层）当时只能靠临时脚本诊断，现在是界面里能拖的东西。
+    // 传空表 = 读不到逐层轮廓（没模型/正在重训/版本不符），整条滑块连同标签一起藏掉——
+    // 少一个诊断工具而已，不该为此在窗格上留一行报错
+    void setLevelContours(const QVector<QVector<abi::OverlayItem>>& vecByLevel);
 
     HalconView* view() const { return m_pView; }   // 20260909 ZJH 一次性界面驱动程序断言用（界面层没有部件级夹具）
 
@@ -39,6 +50,13 @@ private:
     QLabel*     m_pTitle = nullptr;
     HalconView* m_pView  = nullptr;
     QLabel*     m_pInfo  = nullptr;
+    // 20260919 ZJH 逐层轮廓与滑块。m_vecLevels[0] 是第 1 层（最细），下标 i 对应第 i+1 层
+    QVector<QVector<abi::OverlayItem>> m_vecLevels;
+    QVector<abi::OverlayItem>          m_vecFullOverlays;   // 滑块回到「全部」时要还原的那一份
+    QWidget*    m_pLevelRow = nullptr;
+    QSlider*    m_pLevelSlider = nullptr;
+    QLabel*     m_pLevelLabel = nullptr;
+    void applyLevel(int nValue);   // 滑块值 → 画哪一份叠加
 };
 
 }   // namespace quartz::ui

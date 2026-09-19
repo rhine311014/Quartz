@@ -437,7 +437,11 @@ void NodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) {
         pEvent->accept();
         return;
     }
-    QGraphicsObject::mouseDoubleClickEvent(pEvent);
+    // 20260919 ZJH 用户 09-19：**双击卡片体 = 打开这个节点的设置窗口**。这正是上面那条注释 09-07 预留的语义。
+    // 起因是用户拖进一个形状匹配、看到"未训练：没有模型文件也没有参考图"，却在编辑器里找不到从哪做模板——
+    // 从画布过去此前只有"选中 → 在属性表里认出某个按钮 → 点它"一条路
+    emit setupRequested(m_strName);
+    pEvent->accept();
 }
 
 }

@@ -4,7 +4,10 @@
 #include "RegionEditSession.h"   // 20260909 ZJH 掩模的半透明填充色 fillColor(Kind::Mask)——与区域编辑会话画的是同一种黄
 #include "TemplateArtifacts.h"
 
+#include <QHBoxLayout>
+#include <QSignalBlocker>
 #include <QLabel>
+#include <QSlider>
 #include <QVBoxLayout>
 
 namespace quartz::ui {
@@ -40,6 +43,27 @@ TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
     m_pInfo->setObjectName(QStringLiteral("templatePaneInfo"));   // 一次性界面驱动程序靠它 findChild 做断言
     pLayout->addWidget(m_pInfo, 0);
 
+    // ---- 金字塔层次滑块（对标创科 CKVisionBuilder 模板设置对话框底部那条）----
+    // 20260919 ZJH 缺省整行隐藏：没有模型、或读不到逐层轮廓时它没有意义。
+    // setLevelContours 拿到非空表才显出来
+    m_pLevelRow = new QWidget(this);
+    auto* pRow = new QHBoxLayout(m_pLevelRow);
+    pRow->setContentsMargins(0, 0, 0, 0);
+    pRow->setSpacing(6);
+    m_pLevelLabel = new QLabel(QStringLiteral("金字塔层次：全部"), m_pLevelRow);
+    m_pLevelLabel->setTextFormat(Qt::PlainText);
+    m_pLevelSlider = new QSlider(Qt::Horizontal, m_pLevelRow);
+    m_pLevelSlider->setMinimum(0);   // 0 = 全部（连 ROI 框、原点、负区域一起显示，即本窗格的常态）
+    m_pLevelSlider->setMaximum(0);
+    m_pLevelSlider->setPageStep(1);
+    m_pLevelSlider->setToolTip(QStringLiteral("拖它看模型在每一层金字塔上长什么样。"
+                                              "顶层只剩零星几个点，说明层数建多了——找得快但容易丢件"));
+    connect(m_pLevelSlider, &QSlider::valueChanged, this, &TemplatePane::applyLevel);
+    pRow->addWidget(m_pLevelLabel, 0);
+    pRow->addWidget(m_pLevelSlider, 1);
+    m_pLevelRow->setVisible(false);
+    pLayout->addWidget(m_pLevelRow, 0);
+
     setMinimumHeight(kPaneMinHeight);
 }
 
@@ -57,6 +81,41 @@ void TemplatePane::show(const TemplateArtifacts& art) {
     }
     m_pView->setStaticOverlays(art.overlays);
     m_pInfo->setText(art.strInfo);
+    // 20260919 ZJH 记下"全部"那一份：滑块拉回 0 要还原成它。每次 show 都重记——
+    // 换了节点/重训过之后，上一份叠加属于另一个模型
+    m_vecFullOverlays = art.overlays;
+    // 20260919 ZJH 换模板了，上一份逐层轮廓作废：调用方紧接着会喂新的（喂不到就保持隐藏）。
+    // 不清的表现是拖滑块看到的是**上一个节点**的模型轮廓，而底图已经换了——一条错都不报却全是错的
+    setLevelContours({});
+}
+
+void TemplatePane::setLevelContours(const QVector<QVector<abi::OverlayItem>>& vecByLevel) {
+    m_vecLevels = vecByLevel;
+    // 只有一层时也没必要摆滑块：拖不动的滑块只会让人以为界面卡了
+    const bool bShow = m_vecLevels.size() >= 2;
+    m_pLevelRow->setVisible(bShow);
+    if (!bShow) return;
+    const QSignalBlocker block(m_pLevelSlider);   // setMaximum 会夹当前值并发 valueChanged，此刻不该触发重画
+    m_pLevelSlider->setMaximum(m_vecLevels.size());
+    m_pLevelSlider->setValue(0);
+    m_pLevelLabel->setText(QStringLiteral("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
+}
+
+void TemplatePane::applyLevel(int nValue) {
+    if (nValue <= 0) {
+        // 0 = 全部：还原成 show() 那一份（ROI 框 + 轮廓 + 原点 + 负区域）
+        m_pView->setStaticOverlays(m_vecFullOverlays);
+        m_pLevelLabel->setText(QStringLiteral("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
+        return;
+    }
+    const int nIdx = qBound(1, nValue, m_vecLevels.size()) - 1;
+    const QVector<abi::OverlayItem>& vec = m_vecLevels.at(nIdx);
+    // 20260919 ZJH 单层时**只画这一层的轮廓**，不掺 ROI 框与原点：这条滑块要回答的问题是
+    // "这一层还剩多少点"，多画两样只会干扰判断
+    m_pView->setStaticOverlays(vec);
+    int nPts = 0;
+    for (const abi::OverlayItem& it : vec) nPts += it.pts.size();
+    m_pLevelLabel->setText(QStringLiteral("第 %1 层：%2 点").arg(nIdx + 1).arg(nPts));
 }
 
 void TemplatePane::showEmpty(const QString& strWhy) {
@@ -66,6 +125,8 @@ void TemplatePane::showEmpty(const QString& strWhy) {
     // 而本窗格从不接实况帧流、根本没有那一帧
     m_pView->clear();
     m_pInfo->setText(strWhy);
+    m_vecFullOverlays.clear();
+    setLevelContours({});   // 没有模板就没有层次可看
 }
 
 }   // namespace quartz::ui

@@ -81,3 +81,54 @@ TEST_CASE("区域会话: 四种图形转区域面积精确") {
     CHECK(areaOf(r) == 100);
     CHECK_FALSE(RegionEditSession::shapeToRegion("hexagon", QVariantMap{}, &r, &strErr));
 }
+
+// 20260919 ZJH 用户 09-19「训练模型还是很麻烦」+ 点名看创科：掩模会话加了**擦除**与**还原**
+// （创科 CKVisionBuilder 的屏蔽编辑是「无/屏蔽/恢复」三档笔、奥普特 Smart3 有「擦除屏蔽」与「还原」）。
+// 这一组用例照的是本次唯一一处真正容易写错的地方：**各笔必须按顺序折叠**。
+// 先把全部加入笔并起来、再统一减去全部擦除笔，在"加 A → 擦 B → 再加 C"这种顺序上会给出**不同的**结果，
+// 而"擦过之后再补一笔"恰恰是用户最常做的动作。
+TEST_CASE("RegionEditSession 09-19: 擦除与还原——各笔按顺序折叠") {
+    RegionEditSession ses;
+
+    // 100×100 的方块当初始区域（代表盘上已有的那份掩模），面积 10000
+    HRegion init;
+    init.GenRectangle1(0.0, 0.0, 99.0, 99.0);
+    ses.begin(RegionEditSession::Kind::Mask, QStringLiteral("工位1"), QStringLiteral("形状匹配"), init, true);
+    CHECK(areaOf(ses.accumulated()) == 10000);
+
+    // 擦掉左上角 50×50（面积 2500）→ 剩 7500
+    HRegion hole;
+    hole.GenRectangle1(0.0, 0.0, 49.0, 49.0);
+    ses.erase(hole);
+    CHECK(ses.shapeCount() == 1);
+    CHECK(areaOf(ses.accumulated()) == 7500);
+
+    // 20260919 ZJH 本组的要害：**擦完再补一笔，补的那块必须真的回来**。
+    // 补一个与刚擦掉那块完全重合的方块 → 面积回到 10000。
+    // 若实现是"先并所有加入笔、再统一减所有擦除笔"，这一笔会被那次统一的减法重新擦掉，这里会得到 7500
+    ses.add(hole);
+    CHECK(ses.shapeCount() == 2);
+    CHECK(areaOf(ses.accumulated()) == 10000);
+
+    // 撤销那一补 → 回到 7500（撤的是最后一笔，不论它是加还是擦）
+    CHECK(ses.undo());
+    CHECK(areaOf(ses.accumulated()) == 7500);
+
+    // 20260919 ZJH 还原 = 丢掉各笔、**留着初始区域**；清空 = 连初始区域一起清。两者是两件事
+    ses.erase(hole);
+    CHECK(areaOf(ses.accumulated()) == 7500);
+    ses.restore();
+    CHECK(ses.shapeCount() == 0);
+    CHECK(areaOf(ses.accumulated()) == 10000);   // 盘上原有那份还在
+    ses.clear();
+    CHECK(ses.empty());                          // 清空才是清成空白
+
+    // 擦到一个像素不剩也不能崩：整块擦掉 → 空区域
+    ses.begin(RegionEditSession::Kind::Mask, QStringLiteral("工位1"), QStringLiteral("形状匹配"), init, true);
+    ses.erase(init);
+    CHECK(ses.empty());
+    // 空区域上再擦一笔仍然是空（差集对空集是安全的）
+    ses.erase(hole);
+    CHECK(ses.empty());
+    ses.end();
+}

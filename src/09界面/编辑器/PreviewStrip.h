@@ -53,8 +53,14 @@ signals:
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
     void regionAdd();        // 「加入」：把当前候选图形并入区域
-    void regionUndo();       // 「撤销」：撤销上一次加入
-    void regionClear();      // 「清空」：清空已加入的全部图形
+    // 20260919 ZJH 用户 09-19 点名看创科：创科的屏蔽编辑有「恢复」笔、奥普特有「擦除屏蔽」。
+    // 与「加入」同一套节拍——先「新图形」画一个，再点这颗而不是「加入」
+    void regionErase();      // 「擦除」：把当前候选图形从区域里减掉
+    void regionUndo();       // 「撤销」：撤销上一次加入/擦除
+    // 20260919 ZJH 「还原」：丢掉这一轮画的所有笔，保留盘上原有的那份（创科「恢复」/奥普特「还原」）。
+    // 与「清空」是两件事：清空连盘上那份一起清
+    void regionRestore();
+    void regionClear();      // 「清空」：清空已加入的全部图形（含盘上原有那份）
     void regionFinish();     // 「完成」：结束编辑会话并提交
     void regionCancel();     // 「取消」（Edit）/「关闭」（Inspect）：结束编辑会话不提交
 
@@ -74,7 +80,9 @@ private:
     QSpinBox*    m_pVertexBox    = nullptr;   // 只在 polygon 时可见（裁定 R6）
     QPushButton* m_pBtnNewShape  = nullptr;
     QPushButton* m_pBtnAdd       = nullptr;
+    QPushButton* m_pBtnErase     = nullptr;   // 20260919 ZJH 擦除一笔
     QPushButton* m_pBtnUndo      = nullptr;
+    QPushButton* m_pBtnRestore   = nullptr;   // 20260919 ZJH 还原成刚进来的样子
     QPushButton* m_pBtnClear     = nullptr;
     QPushButton* m_pBtnFinish    = nullptr;
     QPushButton* m_pBtnRegionCancel = nullptr;   // Edit 模式文案「取消」，Inspect 模式「关闭」

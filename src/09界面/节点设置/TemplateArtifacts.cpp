@@ -93,6 +93,49 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
 // 一次做完，调用方拿到的要么是"全齐的一份"要么是"一句失败原因"，不存在"视图已经切到静态但资产没读完"的中间态
 // ============================================================================
 
+QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strStem, QString* pErr) {
+    QVector<QVector<abi::OverlayItem>> vecOut;
+    if (strStem.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("没有模型");
+        return vecOut;
+    }
+    const QString strModel = strStem + QStringLiteral(".gshm");
+    if (!QFile::exists(strModel)) {
+        if (pErr) *pErr = QStringLiteral("没有模型文件：%1").arg(strModel);
+        return vecOut;
+    }
+    try {
+        // 20260919 ZJH 作用域括到最小：出了这一对花括号 HShapeModel 就析构、句柄立刻还回去。
+        // 本文件顶部那条纪律（收尾波 C2）对 .model.json 是「读完 close()」，对 HALCON 对象就是「限定作用域」
+        Hlong nLevels = 0;
+        QVector<HalconCpp::HXLDCont> vecCont;
+        {
+            HalconCpp::HShapeModel model;
+            model.ReadShapeModel(HalconCpp::HString(strModel.toUtf8().constData()));
+            // 20260919 ZJH HALCON 绑定偏差：get_shape_model_params 的第一个输出 NumLevels 是**返回值**，
+            // 不在出参里（HShapeModel.h:205）。其余七个出参这里一个都用不上，但签名要求全给
+            double dA0 = 0, dAE = 0, dAS = 0, dS0 = 0, dS1 = 0, dSS = 0;
+            HalconCpp::HString strMetric;
+            Hlong nMinContrast = 0;
+            nLevels = model.GetShapeModelParams(&dA0, &dAE, &dAS, &dS0, &dS1, &dSS, &strMetric, &nMinContrast);
+            if (nLevels < 1) nLevels = 1;
+            for (Hlong n = 1; n <= nLevels; ++n) {
+                vecCont.push_back(model.GetShapeModelContours(n));
+            }
+        }
+        for (const HalconCpp::HXLDCont& cont : vecCont) {
+            vecOut.push_back(contoursToOverlay(cont, abi::OverlayColor::Ok));
+        }
+        return vecOut;
+    } catch (HalconCpp::HException& e) {
+        // 20260919 ZJH 吞掉不上抛：这是个诊断工具，读不到只是少一个可看的东西。
+        // 正在重训时读会撞上半份文件，那是常态而不是故障
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        vecOut.clear();
+        return vecOut;
+    }
+}
+
 TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const QString& strStation,
                                         const QString& strNode) {
     TemplateArtifacts art;   // 20260909 ZJH 缺省即"不成立"（bValid=false），下面每一条失败路径直接带着原因返回

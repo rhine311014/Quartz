@@ -1,0 +1,195 @@
+// 20260919 ZJH 模板存/装载（用户 09-19 点名看创科后定的第一优先；创科的模板列表、奥普特的模板编辑页、
+// 大恒 QShapeModelTeachWidget 三家都有，我们此前没有）。这一组用例钉四件事：
+//   ① **往返**：存出去再装回另一个节点，建模参数一个不少地跟过去；
+//   ② **该带的带、不该带的不带**——查找参数（最低分数、角度范围）与判定上下限**不跟着走**。
+//      这一条是本组最要紧的：模板跑到另一条产线上，把人家调好的现场设置覆盖掉，是那种
+//      "装上之后一切看着正常、只是结果不对"的错；
+//   ③ 资产按**目的地节点**命名拷进本方案的 assets，不留指向来源的路径；
+//   ④ 算子类型对不上当场拒绝，版本对不上当场拒绝。
+#include <doctest/doctest.h>
+
+#include "Paths.h"
+#include "PluginHost.h"
+#include "Solution.h"
+#include "TemplateBundle.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+
+using namespace quartz;
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+
+// 20260919 ZJH 把 Paths 的根换到临时目录再跑：importTemplate 会往 <root>/recipes/assets 写文件，
+// 用真实的 recipes 目录跑测试会污染用户的方案目录（现场那份方案就在 exe 旁边）
+struct RootGuard {
+    QString strOld;
+    explicit RootGuard(const QString& strNew) : strOld(foundation::Paths::root()) {
+        foundation::Paths::setRoot(strNew);
+    }
+    ~RootGuard() { foundation::Paths::setRoot(strOld); }
+};
+
+ToolRegistry& reg() {
+    static ToolRegistry s_reg;
+    static bool s_bInit = false;
+    if (!s_bInit) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_reg);
+        s_bInit = true;
+    }
+    return s_reg;
+}
+
+// 造一个有两个形状匹配节点的方案：甲用来存，乙用来装
+Solution twoShapeNodes() {
+    Solution s = Solution::makeDefault();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    for (const char* szName : {"甲", "乙"}) {
+        FlowNode n;
+        n.strName = QString::fromUtf8(szName);
+        n.strType = QStringLiteral("ShapeMatch");
+        pDef->flow.nodes.push_back(n);
+    }
+    // 20260919 ZJH 再加一个**非模板类**节点：下面要验"这个算子没有模板可存"与"类型对不上"两条。
+    // 默认方案里只有一个 Template 节点，不含判定——用例第一版就是假定它在，结果两条断言撞的是
+    // "节点不在方案里"这句完全不同的话
+    FlowNode j;
+    j.strName = QStringLiteral("判定");
+    j.strType = QStringLiteral("Judge");
+    pDef->flow.nodes.push_back(j);
+    return s;
+}
+
+// 在 <root>/recipes 下造一张参考图，返回相对路径
+QString makeRefImage(const QString& strStation, const QString& strNode) {
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(strStation, strNode);
+    const QString strFull = foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strFull).absolutePath());
+    QImage img(64, 48, QImage::Format_Grayscale8);
+    img.fill(90);
+    REQUIRE(img.save(strFull));
+    return strRel;
+}
+
+}   // namespace
+
+TEST_CASE("TemplateBundle 09-19: 存出去再装回来——建模参数跟着走") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+    QString strErr;
+    QStringList lstFixes;
+
+    // 甲：建好一份模板（参考图 + 模型区 + 两个建模参数）
+    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
+    const QVariantMap roi{{QStringLiteral("r1"), 5.0}, {QStringLiteral("c1"), 6.0},
+                          {QStringLiteral("r2"), 40.0}, {QStringLiteral("c2"), 50.0}};
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("modelRoi"), roi, reg(), &strErr, &lstFixes));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("contrast"), 77, reg(), &strErr, &lstFixes));
+    // 20260919 ZJH 顺手把两个**不该跟着走**的也改掉，下面要验它们留在原地
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("minScore"), 0.88, reg(), &strErr, &lstFixes));
+
+    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
+    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
+    CHECK(QFile::exists(strPkg + QStringLiteral("/template.json")));
+    CHECK(QFile::exists(strPkg + QStringLiteral("/ref.png")));
+
+    // 乙：装上
+    // 先把乙的最低分数调成另一个值，验证装载**不会**覆盖它
+    REQUIRE(s.setParam(strStation, QStringLiteral("乙"), QStringLiteral("minScore"), 0.55, reg(), &strErr, &lstFixes));
+    strErr.clear();
+    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
+
+    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
+    REQUIRE(pB);
+    // ① 建模参数跟过来了
+    CHECK(pB->params.value(QStringLiteral("contrast")).toInt() == 77);
+    const QVariantMap roiB = pB->params.value(QStringLiteral("modelRoi")).toMap();
+    CHECK(roiB.value(QStringLiteral("r1")).toDouble() == doctest::Approx(5.0));
+    CHECK(roiB.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    // ② 20260919 ZJH 本组最要紧的一条：查找参数**留在原地**。
+    // 模板跑到另一条产线上把人家调好的最低分数覆盖掉，是"装上之后一切看着正常、只是结果不对"的错
+    CHECK(pB->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.55));
+    // ③ 资产按目的地节点命名，且文件真的在
+    const QString strRefB = pB->params.value(QStringLiteral("refImage")).toString();
+    CHECK(strRefB.contains(QStringLiteral("乙")));
+    CHECK_FALSE(strRefB.contains(QStringLiteral("甲")));
+    CHECK(QFile::exists(foundation::Paths::recipes() + QLatin1Char('/') + strRefB));
+    // modelFile 被清空：它是训练产物的落脚点，指着来源节点没有意义
+    CHECK(pB->params.value(QStringLiteral("modelFile")).toString().isEmpty());
+}
+
+TEST_CASE("TemplateBundle 09-19: 没建过模不给存；类型对不上、版本对不上都当场拒绝") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+    QString strWhyNot;
+
+    // ① 还没建过模：不给存，并说清原因
+    CHECK_FALSE(canExportTemplate(s, reg(), strStation, QStringLiteral("甲"), &strWhyNot));
+    CHECK(strWhyNot.contains(QStringLiteral("还没建过模")));
+
+    // ② 不是模板类算子（判定节点没有 refImage）：也不给存，但说的是另一句话
+    CHECK_FALSE(canExportTemplate(s, reg(), strStation, QStringLiteral("判定"), &strWhyNot));
+    CHECK(strWhyNot.contains(QStringLiteral("没有模板")));
+
+    // 建一份能导出的
+    QString strErr;
+    QStringList lstFixes;
+    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
+    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
+    REQUIRE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr));
+
+    // ③ 装到类型不同的节点上：拒绝，并把两边类型都点名
+    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("判定"), strPkg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("ShapeMatch")));
+    CHECK(strErr.contains(QStringLiteral("Judge")));
+
+    // ④ 版本改坏：拒绝
+    {
+        QFile f(strPkg + QStringLiteral("/template.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        o.insert(QStringLiteral("version"), 99);
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(o).toJson());
+        f.close();
+    }
+    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("版本")));
+
+    // ⑤ 随便一个目录不是模板包：说人话，不是一句 false
+    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), tmp.path(), &strErr));
+    CHECK(strErr.contains(QStringLiteral("template.json")));
+}
+
+TEST_CASE("TemplateBundle 09-19: 跟着走的参数组是明面上的一张表") {
+    // 20260919 ZJH 这张表等于"什么算模板的一部分"的定义。改它之前要想清楚装到另一条产线上
+    // 会不会盖掉人家的现场设置——用例把它钉住，改动会在这里显形
+    const QStringList lst = templateParamGroups();
+    CHECK(lst.contains(QStringLiteral("模型")));
+    CHECK(lst.contains(QStringLiteral("建模")));
+    CHECK(lst.contains(QStringLiteral("负区域")));
+    CHECK(lst.contains(QStringLiteral("原点")));
+    CHECK_FALSE(lst.contains(QStringLiteral("查找")));   // 在哪用、用多严：工位的事
+    CHECK_FALSE(lst.contains(QStringLiteral("判定")));
+    CHECK_FALSE(lst.contains(QStringLiteral("输入")));
+}

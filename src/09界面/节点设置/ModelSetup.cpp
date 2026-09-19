@@ -161,18 +161,22 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
         // 20260919 ZJH 这一步问的是"建模到底成没成"，判据是**参考图这个文件真的在盘上**：
         // refImage 只是一个路径字符串，路径填着而文件不在（换了台机器、assets 没拷过来）是现场真实发生过的
         // （09-18 的 checkReferenceImage 就是为此加的）。只判字符串非空会给出一个假的"已完成"
+        // 20260919 ZJH 用户 09-19「训练模型还是很麻烦」：**画完模型框其实模型就已经建好了**
+        // （NodeSetupController::onRoiEdited 的「画区域即训练」会存参考图，算子见 modelRoi 变了自行重训）。
+        // 所以这一步在正常路径上是**自动变绿的**，不是一步要用户去做的事——措辞必须说清楚这一点，
+        // 否则用户框完还在找"训练按钮在哪"，那正是他说麻烦的由来
         ModelStep st;
         st.strKey = QStringLiteral("commit");
-        st.strLabel = QStringLiteral("⑤ 完成建模");
+        st.strLabel = QStringLiteral("⑤ 模型");
         if (facts.strRefImage.isEmpty()) {
             st.state = ModelStepState::Todo;
-            st.strWhy = QStringLiteral("还没建过模");
+            st.strWhy = QStringLiteral("框完模型区按「确定」，模型就建好了——不用再找训练按钮");
         } else if (!facts.bRefImageExists) {
             st.state = ModelStepState::Todo;
-            st.strWhy = QStringLiteral("参考图不在了：%1。重新建一次模").arg(facts.strRefImage);
+            st.strWhy = QStringLiteral("参考图不在了：%1。重新框一次模型区即可").arg(facts.strRefImage);
         } else {
             st.state = ModelStepState::Done;
-            st.strWhy = QStringLiteral("已建模，参考图 %1").arg(facts.strRefImage);
+            st.strWhy = QStringLiteral("已建好，参考图 %1").arg(facts.strRefImage);
         }
         v.push_back(st);
     }

@@ -477,6 +477,12 @@ int main(int argc, char* argv[]) {
                      [&](const QString& strStation, const QString& strNode, const QString& strAction, const QString& strKey) {
                          setup.open(strStation, strNode, strAction, strKey, editor.previewFrame());
                      });
+    // 20260919 ZJH 用户 09-19：设置窗口撞上「该节点尚未应用到运行」时，替用户一键把草稿应用掉。
+    // 组合根来接这条线——两个窗口互不认识对方（09界面 里两个平级窗口互相 include 会绕成一团），
+    // 它们之间的每一次协作都在这里显式接一次，与上面两条 nodeSetupRequested 同一个做法
+    setup.setApplyDraftFn([&editor](const QString& strStation, QString* pErr) {
+        return editor.applyDraftForStation(strStation, pErr);
+    });
     // 运行画面 →设置窗口：顶栏「模板设置」。动作与键都给空串——操作员点的是"我要设置这个节点"，没有指定
     // 要立刻做哪一步（open() 收到空动作就只打开窗口）。初始工作图取那个工位**那一格**此刻显示的帧
     QObject::connect(&window, &quartz::ui::RunWindow::nodeSetupRequested, &setup,

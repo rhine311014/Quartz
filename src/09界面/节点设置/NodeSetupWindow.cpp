@@ -29,10 +29,19 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QSplitter>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QDir>
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
 #include "ModelPage.h"     // 20260919 ZJH 用户 09-19：建模主线页
 #include "ModelSetup.h"    // 20260919 ZJH 主线的纯逻辑（哪一步做完了、默认框多大）
 #include "ModelSuggest.h"  // 20260919 ZJH P3 自动建议（对标 MERLIC easyTouch）
+#include "ModelHealth.h"   // 20260919 ZJH 模型区体检（大恒 QShapeModelTeachWidget 那一手的加强版）
+#include "StandardShape.h" // 20260919 ZJH 标准形状建模（对标创科「标准形状…」）
+#include "TemplateBundle.h"// 20260919 ZJH 模板存/装载（三家都有）
 #include <QCheckBox>    // 20260914 ZJH M1-T4：设定页「显示专家参数」
 #include <QTimer>       // 20260914 ZJH M1-T4：改参去抖自动运行到此
 #include <QVBoxLayout>
@@ -137,6 +146,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pModel = new ModelPage(this);
     connect(m_pModel, &ModelPage::stepActionRequested, this, &NodeSetupWindow::onModelStep);
     connect(m_pModel, &ModelPage::suggestRequested, this, &NodeSetupWindow::onModelSuggest);
+    connect(m_pModel, &ModelPage::standardShapeRequested, this, &NodeSetupWindow::onStandardShape);
+    connect(m_pModel, &ModelPage::exportRequested, this, &NodeSetupWindow::onExportTemplate);
+    connect(m_pModel, &ModelPage::importRequested, this, &NodeSetupWindow::onImportTemplate);
     // 20260919 ZJH 「完成建模」= 既有的训练链（存参考图 + 提交重训 + 自动运行到此），一颗按钮走完。
     // 对标康耐视 PatMax 的那颗 OK：**没有单独的训练按钮**，也不必再手点一次「试跑」
     connect(m_pModel, &ModelPage::commitRequested, this, [this] { runAction(QStringLiteral("train"), QString()); });
@@ -320,6 +332,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pPreview->view(), &HalconView::roiEditCancelled, m_pSetup, &NodeSetupController::onRoiEditCancelled);
     connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
     connect(m_pPreview, &PreviewStrip::regionAdd,      m_pSetup, &NodeSetupController::onRegionAdd);
+    // 20260919 ZJH 用户 09-19 点名看创科：擦除一笔 / 还原成刚进来的样子
+    connect(m_pPreview, &PreviewStrip::regionErase,    m_pSetup, &NodeSetupController::onRegionErase);
+    connect(m_pPreview, &PreviewStrip::regionRestore,  m_pSetup, &NodeSetupController::onRegionRestore);
     connect(m_pPreview, &PreviewStrip::regionUndo,     m_pSetup, &NodeSetupController::onRegionUndo);
     connect(m_pPreview, &PreviewStrip::regionClear,    m_pSetup, &NodeSetupController::onRegionClear);
     connect(m_pPreview, &PreviewStrip::regionFinish,   m_pSetup, &NodeSetupController::onRegionFinish);
@@ -347,9 +362,35 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         // 的 show() 在下面），把一个应用模态框挂在隐藏的顶层窗口上，它会跑到别的屏、任务栏多出一项、
         // 或被调用方窗口压在后面：用户看不见却又被模态挡住，现象与卡死无异。口径与下面给控制器的
         // ParentWidgetFn 逐字一致（`isVisible() ? this : nullptr`），也与 EditorWindow::noticeRebuildPending 同款
-        QMessageBox::information(isVisible() ? this : nullptr, QStringLiteral("Quartz"),
-                                 QStringLiteral("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
-        return;
+        // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：这里原来是一句拒绝，把人赶回编辑器
+        // 自己去找那颗按钮。新拖一个形状匹配进来想给它做模板，是最常见的一条路，不该在第一步就被挡回去。
+        // 改成**问一句、一键做掉**。仍然要问而不是直接替他应用：「应用到运行」会让整份草稿（可能还有他
+        // 没想好的别的改动）一起生效，并且会停机重建工位线程——这种决定必须由用户点头
+        QWidget* const pParent = isVisible() ? this : nullptr;
+        if (!m_fnApplyDraft) {
+            QMessageBox::information(pParent, QStringLiteral("Quartz"),
+                                     QStringLiteral("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
+            return;
+        }
+        const QMessageBox::StandardButton btn = QMessageBox::question(
+            pParent, QStringLiteral("Quartz"),
+            QStringLiteral("节点「%1」还没应用到运行，现在应用并继续？\n\n"
+                           "（会把编辑器里这个工位的整份草稿一起生效，并重建一次运行）").arg(strNode),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+        if (btn != QMessageBox::Yes) return;
+        QString strApplyErr;
+        if (!m_fnApplyDraft(strStation, &strApplyErr)) {
+            QMessageBox::warning(pParent, QStringLiteral("Quartz"), strApplyErr);
+            return;
+        }
+        // 20260919 ZJH 应用成功之后**重查一遍**，不假定节点一定进来了：草稿里这个名字可能被别的改动
+        // 顶掉（改名、删除），那种情况下再往下走会开出一张空表
+        pDef = m_solution.station(strStation);
+        if (!pDef || !pDef->flow.node(strNode)) {
+            QMessageBox::warning(pParent, QStringLiteral("Quartz"),
+                                 QStringLiteral("已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了").arg(strNode));
+            return;
+        }
     }
     // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净。setTarget 内部只在"目标真的变了"时才 cancelAll，
     // 而"同一个节点再打开一次、这次带的是别的动作"同样需要收——比如上次留着一个区域会话没关就切回编辑器，
@@ -433,6 +474,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
 
     // ---- 按调用方点的动作替用户走一遍 ----
     runAction(strAction, strKey);
+
+    // 20260919 ZJH 用户 09-19「训练模型还是很麻烦」：调用方没指定动作、而这个节点又还没建过模时，
+    // **直接进入画模型框的状态**（框已替用户摆好）。排在 runAction 之后：调用方点了具体动作时那条链已经
+    // 占住了画面，maybeStartModeling 里第一道闸 sessionActive() 会让它自己退开，不会打架
+    if (strAction.isEmpty()) maybeStartModeling();
 
     // 20260909 ZJH 修复轮 1（M2）：换目标是"重摆一次界面"的时刻，工具条的可用性也该跟着重算——上面
     // runAction 若进了区域会话/检视/ROI，控制器已经发过 sessionStateChanged(true) 把四键禁掉（缓存已更新）；
@@ -970,6 +1016,16 @@ void NodeSetupWindow::refreshModelPage() {
     // （与 NodeSetupController::onRoiEditRequested 里那道闸同一个理由，这里是把它提前到界面上，
     // 让用户看见按钮是灰的，而不是点下去得到一句拒绝）
     m_pModel->setSteps(modelSteps(f), m_bSessionActive);
+
+    // 20260919 ZJH 顺手做一次模型区体检。只在**框过**之后才量——还没框时量的是那个居中默认框，
+    // 给出的判词与用户即将框的那一块毫无关系，纯属误导
+    const QVariantMap defModel = specDefault(vecSpecs, keyModelRoi()).toMap();
+    if (f.bHasWorkImage && !roiIsUntouched(f.roiModel, defModel)) {
+        const ModelHealth h = checkModelRoi(hoWork, f.roiModel);
+        m_pModel->setHealthText(h.strVerdict, h.bWarn);
+    } else {
+        m_pModel->setHealthText(QString(), false);
+    }
 }
 
 void NodeSetupWindow::beginRoiEditWith(const QString& strKey, const QVariantMap& roiInit) {
@@ -1068,6 +1124,181 @@ void NodeSetupWindow::onModelStep(const QString& strKey) {
     beginRoiEditWith(strRoiKey, roiInit);
 }
 
+void NodeSetupWindow::maybeStartModeling() {
+    // 20260919 ZJH 五道闸，任何一道不过就什么都不做——"替用户开一个他没要的编辑态"比多点一次按钮更讨厌
+    if (!m_pModel || m_strNode.isEmpty()) return;
+    if (m_pSetup->sessionActive()) return;                     // 已经有图上交互在进行
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (!pNode) return;
+    if (!needsModeling(m_registry.paramSpecs(pNode->strType))) return;   // 不是模板类节点
+    if (!effParamOf(keyRefImage()).toString().isEmpty()) return;         // 已经建过模了：不打扰
+    const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
+    if (!hoWork.IsInitialized()) return;                                 // 没图，画不了
+
+    int nW = 0, nH = 0;
+    try {
+        nW = static_cast<int>(hoWork.Width().L());
+        nH = static_cast<int>(hoWork.Height().L());
+    } catch (HalconCpp::HException&) {
+        return;
+    }
+
+    // 20260919 ZJH 先让软件猜一个（对标 MERLIC easyTouch）。猜不出来不是错，退回"图正中三分之一"那个诚实的默认。
+    // 两种情况都要**把话说出来**：用户看到图上凭空出现一个框，得知道它是哪来的
+    const RoiSuggestion sug = suggestModelRoi(hoWork);
+    QVariantMap roiInit;
+    QString strWhy;
+    if (sug.bValid) {
+        roiInit = sug.roi;
+        strWhy = QStringLiteral("已替你摆好模型框（%1）。拖到位后点「确定」就建好模型").arg(sug.strWhy);
+    } else {
+        roiInit = centeredRoi(nW, nH, 1.0 / 3.0);
+        if (roiInit.isEmpty()) return;
+        strWhy = QStringLiteral("没猜出明显的目标，先给了一个图正中的框。拖到要找的特征上，点「确定」就建好模型");
+    }
+    m_pModel->setSuggestText(strWhy, false);
+    hint(strWhy, false);
+    beginRoiEditWith(keyModelRoi(), roiInit);
+}
+
+void NodeSetupWindow::onExportTemplate() {
+    QString strWhyNot;
+    if (!canExportTemplate(m_solution, m_registry, m_strStation, m_strNode, &strWhyNot)) {
+        QMessageBox::information(this, QStringLiteral("Quartz"), strWhyNot);
+        hint(strWhyNot, true);
+        return;
+    }
+    // 20260919 ZJH 缺省落脚点给 recipes/templates/<节点名>：现场多半不知道该存哪，
+    // 给一个方案目录底下的位置，随方案一起被备份走
+    const QString strDefault = foundation::Paths::recipes() + QStringLiteral("/templates/") + m_strNode;
+    QDir().mkpath(foundation::Paths::recipes() + QStringLiteral("/templates"));
+    const QString strDir = QFileDialog::getSaveFileName(this, QStringLiteral("存模板到文件夹"), strDefault,
+                                                        QString(), nullptr, QFileDialog::ShowDirsOnly);
+    if (strDir.isEmpty()) return;
+    QString strErr;
+    if (!exportTemplate(m_solution, m_registry, m_strStation, m_strNode, strDir, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+        hint(strErr, true);
+        return;
+    }
+    hint(QStringLiteral("模板已存到 %1").arg(strDir), false);
+}
+
+void NodeSetupWindow::onImportTemplate() {
+    const QString strStart = foundation::Paths::recipes() + QStringLiteral("/templates");
+    const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选一个模板文件夹"), strStart);
+    if (strDir.isEmpty()) return;
+    QString strErr;
+    if (!importTemplate(m_solution, m_registry, m_strStation, m_strNode, strDir, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+        hint(strErr, true);
+        return;
+    }
+    // 20260919 ZJH strErr 非空但返回真 = "装上了，但有几个参数被拒"——两种情况都要把话摆出来，
+    // 只是一个用提示行、一个用弹框（后者要用户当场知道有东西没生效）
+    if (!strErr.isEmpty()) QMessageBox::information(this, QStringLiteral("Quartz"), strErr);
+    m_pProps->refresh();
+    refreshRegionPage();
+    // 装进来的参考图与参数都变了 → 走一次训练链（存参考图那一步会看出图幅一致而不动它），
+    // 然后自动运行到此看效果。与「完成建模」同一条路，不另开
+    runAction(QStringLiteral("train"), QString());
+    refreshModelPage();
+    refreshTemplatePane();
+    hint(strErr.isEmpty() ? QStringLiteral("模板已装载并重新建模") : strErr, !strErr.isEmpty());
+}
+
+void NodeSetupWindow::onStandardShape() {
+    // 20260919 ZJH 一个就地拼的小对话框：形状 + 尺寸 + 极性 + （按形状显隐的）一个比例。
+    // 不做成独立的 .ui/.cpp 一对文件——它只有四个控件、只被这一处用，拆出去反而要多读两个文件才看得懂
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("用标准形状建模"));
+    auto* pForm = new QFormLayout(&dlg);
+    auto* pKind = new QComboBox(&dlg);
+    for (const QString& strKind : standardShapeKinds()) pKind->addItem(standardShapeLabel(strKind), strKind);
+    auto* pSize = new QDoubleSpinBox(&dlg);
+    pSize->setRange(8.0, 4000.0);
+    pSize->setDecimals(0);
+    pSize->setValue(120.0);
+    pSize->setSuffix(QStringLiteral(" px"));
+    auto* pRatio = new QDoubleSpinBox(&dlg);
+    pRatio->setRange(0.05, 0.95);
+    pRatio->setDecimals(2);
+    pRatio->setSingleStep(0.05);
+    pRatio->setValue(0.50);
+    auto* pLabRatio = new QLabel(QStringLiteral("内径比例"), &dlg);
+    auto* pPolarity = new QComboBox(&dlg);
+    pPolarity->addItem(QStringLiteral("亮图形 / 暗底"), true);
+    pPolarity->addItem(QStringLiteral("暗图形 / 亮底"), false);
+    pForm->addRow(QStringLiteral("形状"), pKind);
+    pForm->addRow(QStringLiteral("尺寸（外接）"), pSize);
+    pForm->addRow(pLabRatio, pRatio);
+    pForm->addRow(QStringLiteral("极性"), pPolarity);
+    auto* pBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    pForm->addRow(pBox);
+    connect(pBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(pBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // 20260919 ZJH 那个比例只有圆环与十字用得上：圆与方选中时整行藏掉。
+    // 摆一个当前形状根本不参与的输入框，用户会以为自己漏填了什么
+    auto fnSyncRatio = [pKind, pRatio, pLabRatio] {
+        const QString strKind = pKind->currentData().toString();
+        const bool bRing = (strKind == QLatin1String("ring"));
+        const bool bCross = (strKind == QLatin1String("cross"));
+        pLabRatio->setVisible(bRing || bCross);
+        pRatio->setVisible(bRing || bCross);
+        pLabRatio->setText(bCross ? QStringLiteral("臂宽比例") : QStringLiteral("内径比例"));
+        if (bCross && pRatio->value() > 0.5) pRatio->setValue(0.25);
+    };
+    connect(pKind, &QComboBox::currentIndexChanged, &dlg, [fnSyncRatio] { fnSyncRatio(); });
+    fnSyncRatio();
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    StandardShapeSpec spec;
+    spec.strKind = pKind->currentData().toString();
+    spec.dSize = pSize->value();
+    spec.bLightOnDark = pPolarity->currentData().toBool();
+    if (spec.strKind == QLatin1String("ring")) spec.dInnerRatio = pRatio->value();
+    if (spec.strKind == QLatin1String("cross")) spec.dArmRatio = pRatio->value();
+
+    // 画布跟当前工作图同尺寸（没有工作图就让 renderStandardShape 按图形自己定）——
+    // 这样合成图与实拍图的坐标量级一致，下游 ROI 不必因为换了模型而重画
+    int nW = 0, nH = 0;
+    const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
+    if (hoWork.IsInitialized()) {
+        try {
+            nW = static_cast<int>(hoWork.Width().L());
+            nH = static_cast<int>(hoWork.Height().L());
+        } catch (HalconCpp::HException&) { nW = nH = 0; }
+    }
+
+    HalconCpp::HImage imgShape;
+    QVariantMap roiShape;
+    QString strErr;
+    if (!renderStandardShape(spec, nW, nH, &imgShape, &roiShape, &strErr)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strErr);
+        hint(strErr, true);
+        return;
+    }
+
+    // 20260919 ZJH 合成图**当成工作图**放进去，剩下的一切就走既有的那条路：
+    // 提交 modelRoi（「画区域即训练」会顺手把它存成参考图）→ 训练链 → 自动运行到此。
+    // 不为标准形状另开一条建模通路——那会变成第二份"怎么算建好了"的逻辑，两份迟早分叉
+    setWorkingImage(imgShape, QStringLiteral("标准形状：%1 %2 px")
+                                  .arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)));
+    QString strCommitErr;
+    QStringList lstFixes;
+    if (!m_solution.setParam(m_strStation, m_strNode, keyModelRoi(), roiShape, m_registry, &strCommitErr, &lstFixes)) {
+        QMessageBox::warning(this, QStringLiteral("Quartz"), strCommitErr);
+        hint(strCommitErr, true);
+        return;
+    }
+    m_pProps->refresh();
+    refreshRegionPage();
+    runAction(QStringLiteral("train"), QString());
+    refreshModelPage();
+    hint(QStringLiteral("已按标准形状（%1 %2 px）建模").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)), false);
+}
+
 void NodeSetupWindow::onModelSuggest() {
     const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
     const RoiSuggestion s = suggestModelRoi(hoWork);
@@ -1106,6 +1337,12 @@ void NodeSetupWindow::refreshTemplatePane() {
     const TemplateArtifacts art = loadTemplateArtifacts(m_solution, m_strStation, m_strNode);
     if (art.bValid) {
         m_pTemplate->show(art);
+    // 20260919 ZJH 用户 09-19 点名看创科：顺手喂逐层轮廓给模板窗格底部那条金字塔层次滑块。
+    // 读不到（没模型/正在重训）就喂空表，窗格自己把滑块藏掉——不报错、不弹框
+    {
+        QString strLevelErr;
+        m_pTemplate->setLevelContours(loadModelContoursByLevel(art.strModelStem, &strLevelErr));
+    }
     } else {
         // 20260909 ZJH 失败原因原样摆进信息行，不降级成"暂无模板"——用户要知道的是"为什么没有"（参考图被删？
         // 只训练过旧版本？摘要正在重写？），三种情况该做的事完全不同

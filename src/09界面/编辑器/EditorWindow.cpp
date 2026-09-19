@@ -184,6 +184,13 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
     connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &EditorWindow::onRunOnlyNode);
+    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。先把选中切过去（属性面板要跟着走，
+    // 否则窗口开在 A 节点上而编辑器的面板还停在 B，两边说的不是同一个节点），再发不带动作的请求——
+    // 动作为空时节点设置窗口会自己落在「建模」页（NodeSetupWindow::open 的页签选择那一段）
+    connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, [this](const QString& strNode) {
+        m_pCanvas->selectNode(strNode);
+        emit nodeSetupRequested(m_strStation, strNode, QString(), QString());
+    });
     // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
     // 但列表此刻就该显示这个节点已经不参与了）——统一走 refreshFlowList，与别的模型改动同款
     connect(m_pCanvas, &FlowCanvas::nodeEnableToggled, this, [this](const QString&, bool) { refreshFlowList(nullptr); });
@@ -621,6 +628,25 @@ void EditorWindow::retryRebuild() {
     showNodeIfApplied(strSelected.isEmpty() ? m_strPreviewNode : strSelected);
     m_pToolBar->setHint(QStringLiteral("已应用并重建"), false);   // 20260907 ZJH 终审 I2：本方法只在真重建成功时走到这里，措辞与 applyTopology 的同款分支一致
     emit topologyApplied(m_strStation);
+}
+
+// 20260919 ZJH 用户 09-19：节点设置窗口撞上「该节点尚未应用到运行」时，要能一键替用户把草稿应用掉，
+// 而不是把人赶回编辑器自己找按钮。只应用**本窗口当前载入的那个工位**——工位对不上就拒绝并说清楚，
+// 替用户去应用另一个工位的草稿会把他根本没在看的改动一并生效，那是不能替他做的决定
+bool EditorWindow::applyDraftForStation(const QString& strStation, QString* pErr) {
+    if (strStation != m_strStation) {
+        if (pErr) *pErr = QStringLiteral("编辑器此刻在「%1」，无法替「%2」应用草稿——请先在编辑器切到那个工位")
+                              .arg(m_strStation, strStation);
+        return false;
+    }
+    if (!applyTopology()) {
+        // 20260919 ZJH applyTopology 失败时已经把原因写进了编辑器的提示行（校验不过）或弹过框（replaceFlow 失败），
+        // 工具条没有把那句话读回来的接口。不为此加一个 getter——真正的原因此刻就明明白白摆在编辑器窗口上，
+        // 把人指过去比在这里复述一遍更准
+        if (pErr) *pErr = QStringLiteral("应用到运行没成功，具体原因看编辑器窗口的提示行");
+        return false;
+    }
+    return true;
 }
 
 bool EditorWindow::applyTopology() {

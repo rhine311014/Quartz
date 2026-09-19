@@ -301,6 +301,18 @@ add_library(quartz_ui STATIC
     # 没有单独的训练按钮）。只摆与转发，判断全在 ModelSetup / ModelSuggest
     节点设置/ModelPage.h
     节点设置/ModelPage.cpp
+    # 20260919 ZJH 模型区体检（用户 09-19「训练模型还是很麻烦」）：量反差与边缘占比，
+    # 在框完的那一刻就告诉用户这块能不能做出好模型——占比过高那一条专照 09-17 那个纹理坑
+    节点设置/ModelHealth.h
+    节点设置/ModelHealth.cpp
+    # 20260919 ZJH 标准形状建模（用户 09-19 点名看创科，对标它「标准形状…」那一档）：
+    # 手边没样品时直接拿圆/方/十字/圆环合成一张图去建模，Mark 点这类标准件最常用
+    节点设置/StandardShape.h
+    节点设置/StandardShape.cpp
+    # 20260919 ZJH 模板存/装载（用户 09-19 点名看创科后定的第一优先，三家都有而我们没有）：
+    # 一个目录 = ref.png + mask/clutter.hobj + template.json，按参数组挑要跟着走的参数
+    节点设置/TemplateBundle.h
+    节点设置/TemplateBundle.cpp
     节点设置/RegionPage.h
     节点设置/RegionPage.cpp
     # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）

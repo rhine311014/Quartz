@@ -75,6 +75,10 @@ public:
     // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
     abi::FramePtr previewFrame() const;
 
+    // 20260919 ZJH 用户 09-19：替节点设置窗口把**当前工位**的草稿应用掉（它撞上「尚未应用到运行」时一键调这个）。
+    // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
+    bool applyDraftForStation(const QString& strStation, QString* pErr);
+
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）

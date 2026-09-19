@@ -30,6 +30,7 @@
 #include "ToolRegistry.h"
 #include <HalconCpp.h>
 #include <QMainWindow>
+#include <functional>   // 20260919 ZJH ApplyDraftFn
 #include <QString>
 
 class QCloseEvent;
@@ -69,6 +70,14 @@ public:
     // 20260915 ZJH M3-T3 第四项：图集批跑完的统计（组合根从 BatchRunner::finished 算好交进来）。记下来，open() 时按
     // 本窗口的工位/节点过滤后喂给判定页；窗口正开着同一工位时立刻喂
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
+
+    // 20260919 ZJH 用户 09-19：节点只在编辑器草稿里、还没应用到运行时，替用户**一键应用**的出口。
+    // 组合根（main.cpp）把它绑到 EditorWindow::applyDraftForStation。空 = 保持老行为（只说一句
+    // 「先去编辑器点应用到运行」然后拒绝开窗）——无头与单元测试场景没有编辑器可用。
+    // 为什么不让本窗口直接持 EditorWindow*：那会让 09界面 里两个平级窗口互相 include，
+    // 而本窗口对编辑器的全部需求就是这一件事，一个 std::function 足够
+    using ApplyDraftFn = std::function<bool(const QString& strStation, QString* pErr)>;
+    void setApplyDraftFn(ApplyDraftFn fn) { m_fnApplyDraft = std::move(fn); }
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
     // 与 EditorWindow::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
@@ -142,6 +151,15 @@ private:
     void refreshModelPage();
     void onModelStep(const QString& strKey);   // 建模页某一步的「去做」/「重做」
     void onModelSuggest();                     // 建模页的「自动建议模型区」
+    void onStandardShape();                    // 建模页的「用标准形状建模」
+    void onExportTemplate();                   // 建模页的「存模板…」
+    void onImportTemplate();                   // 建模页的「装模板…」
+    // 20260919 ZJH 用户 09-19「训练模型还是很麻烦」：**打开就直接开画**。
+    // 一个还没建过模的模板类节点，用户打开这个窗口就是为了给它做模板——那就别让他再点一次「去做」。
+    // 框已经替他摆好（先试自动建议，猜不出来退回居中三分之一），拖到位点「确定」即完成建模
+    // （画模型区本来就会存参考图并重训，见 NodeSetupController::onRoiEdited 的「画区域即训练」）。
+    // 与奥普特 Smart3 的节拍一致：点图标 → 绘制模板区域 → 再点一次完成
+    void maybeStartModeling();
     // 20260919 ZJH 用**指定的初值**开一个 ROI 编辑（而不是用方案里存着的那个值）。
     // 建模页的两处要它：模型区/搜索区从没画过时给一个按图幅算出来的框（P2），
     // 以及自动建议把猜出来的框直接摆进编辑器（P3）。两处都**不预先写方案**——用户按「确定」才落值，
@@ -182,6 +200,7 @@ private:
 
     LocalFlowRunner* m_pLocalRunner = nullptr;   // 20260909 ZJH 界面线程一律只调 start()，绝不调 runSync()（LocalFlowRunner.h 的 I2 硬性约定）
 
+    ApplyDraftFn m_fnApplyDraft;   // 20260919 ZJH 空 = 撞上「尚未应用到运行」时照旧只拒绝
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
     QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的

@@ -15,7 +15,7 @@ void RegionEditSession::begin(Kind kind, const QString& strStation, const QStrin
     m_strNode = strNode;
     m_hoInitial = hoInitial;
     m_bHasInitial = bHasInitial;
-    m_vecShapes.clear();
+    m_vecStrokes.clear();
 }
 
 void RegionEditSession::end() {
@@ -31,29 +31,47 @@ void RegionEditSession::end() {
     // 用的也是 `= HalconCpp::HImage()/HRegion()` 而不是 .Clear()）
     m_hoInitial = HalconCpp::HRegion();
     m_bHasInitial = false;
-    m_vecShapes.clear();
+    m_vecStrokes.clear();
 }
 
-void RegionEditSession::add(const HalconCpp::HRegion& hoShape) {
-    m_vecShapes.push_back(hoShape);
+void RegionEditSession::add(const HalconCpp::HRegion& hoShape) { addStroke(hoShape, StrokeMode::Add); }
+void RegionEditSession::erase(const HalconCpp::HRegion& hoShape) { addStroke(hoShape, StrokeMode::Erase); }
+
+void RegionEditSession::addStroke(const HalconCpp::HRegion& hoShape, StrokeMode mode) {
+    Stroke st;
+    st.hoShape = hoShape;
+    st.mode = mode;
+    m_vecStrokes.push_back(st);
 }
 
 bool RegionEditSession::undo() {
-    if (m_vecShapes.isEmpty()) return false;
-    m_vecShapes.removeLast();
+    if (m_vecStrokes.isEmpty()) return false;
+    m_vecStrokes.removeLast();
     return true;
 }
 
 void RegionEditSession::clear() {
-    m_vecShapes.clear();
+    m_vecStrokes.clear();
     m_bHasInitial = false;
+}
+
+void RegionEditSession::restore() {
+    // 20260919 ZJH 只丢各笔，**留着初始区域**——这正是它与 clear() 的全部区别。
+    // 盘上原有的那份掩模不是用户这一轮画的，"我这几笔画砸了"不该把它一起牵连掉
+    m_vecStrokes.clear();
 }
 
 HalconCpp::HRegion RegionEditSession::accumulated() const {
     HalconCpp::HRegion acc;
     acc.GenEmptyRegion();
     if (m_bHasInitial) acc = acc.Union2(m_hoInitial);
-    for (const HalconCpp::HRegion& r : m_vecShapes) acc = acc.Union2(r);   // 20260907 ZJH 每次重算：笔数少（几十以内），换清晰不换缓存
+    // 20260919 ZJH **按顺序**逐笔折叠，不能先并完加入笔再统一减擦除笔：
+    // 加 A、擦 B、再加 C 的正确结果是 ((初始 ∪ A) − B) ∪ C；先并后减会把 C 中与 B 重叠、
+    // 本该保留的那块也擦掉，而"擦过之后再补一笔"恰恰是最常见的动作
+    for (const Stroke& st : m_vecStrokes) {
+        // 20260907 ZJH 每次重算：笔数少（几十以内），换清晰不换缓存
+        acc = (st.mode == StrokeMode::Add) ? acc.Union2(st.hoShape) : acc.Difference(st.hoShape);
+    }
     return acc;
 }
 

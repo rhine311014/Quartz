@@ -321,9 +321,15 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
         // 会话期 m_strRoiKey 本就是空的（beginRegionSession 不碰它），走下去会撞上"没有记录在案的编辑目标"分支
         HalconCpp::HRegion shape; QString strErr;
         if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &shape, &strErr)) { hint(QStringLiteral("图形无效：%1").arg(strErr), true); return; }
-        m_session.add(shape);
+        // 20260919 ZJH 按这一笔的模式折进累计区域，**用完立刻复位成加入**——
+        // 忘了复位的表现是用户擦过一次之后，后面每一笔都在擦，而界面上没有任何东西显示"当前是擦除模式"
+        const RegionEditSession::StrokeMode mode = m_nextStroke;
+        m_nextStroke = RegionEditSession::StrokeMode::Add;
+        m_session.addStroke(shape, mode);
         refreshRegionOverlay();
-        m_view.setRegionInfo(QStringLiteral("已加入 %1 笔").arg(m_session.shapeCount()));
+        m_view.setRegionInfo(QStringLiteral("已%1 %2 笔").arg(
+            mode == RegionEditSession::StrokeMode::Erase ? QStringLiteral("擦除，共") : QStringLiteral("加入，共"),
+            QString::number(m_session.shapeCount())));
         return;
     }
     // 20260904 ZJH HalconView::roiEdited：用户点了「确定」按钮触发 endRoiEdit(true)。走与手改数值同一条提交
@@ -486,6 +492,30 @@ void NodeSetupController::onRegionAdd() {
     if (m_session.shapeCount() == nBefore) hint(QStringLiteral("这一笔没能加入（看日志）"), true);
 }
 
+void NodeSetupController::onRegionErase() {
+    if (!m_session.active()) return;
+    if (!m_view.roiEditing()) { hint(QStringLiteral("先点「新图形」在图上画一笔要擦掉的范围"), true); return; }
+    // 20260919 ZJH 与 onRegionAdd 逐字同款的"笔数快照"兜底（见那边的注释）：endRoiEdit 万一没能
+    // 真正 emit 出 roiEdited，用户不该看着「什么都没发生」摸不着头脑
+    const int nBefore = m_session.shapeCount();
+    m_nextStroke = RegionEditSession::StrokeMode::Erase;
+    m_view.endRoiEdit(true);
+    if (m_session.shapeCount() == nBefore) {
+        // 20260919 ZJH 这一笔没进去 → 标志必须掰回来，否则它会挂到**下一笔**上，
+        // 让用户点「加入」却得到擦除。一次性标志的风险全在这条失败路径上
+        m_nextStroke = RegionEditSession::StrokeMode::Add;
+        hint(QStringLiteral("这一笔没能擦除（看日志）"), true);
+    }
+}
+
+void NodeSetupController::onRegionRestore() {
+    if (!m_session.active()) return;
+    if (m_view.roiEditing()) m_view.endRoiEdit(false);   // 手上没加入的那一笔一并丢掉
+    m_session.restore();
+    refreshRegionOverlay();
+    m_view.setRegionInfo(QStringLiteral("已还原成刚打开时的样子"));
+}
+
 void NodeSetupController::onRegionUndo() {
     if (!m_session.active()) return;
     if (!m_session.undo()) hint(QStringLiteral("没有可撤销的图形"), true);
@@ -597,6 +627,9 @@ void NodeSetupController::endRegionSession() {
     // m_bRoiUiActive 判断过一遍再决定要不要真的做那几步"成对"还原，前面几步谁先谁后不影响它
     if (m_view.roiEditing()) m_view.endRoiEdit(false);
     m_session.end();
+    // 20260919 ZJH 会话收尾时把"下一笔是擦除"这个一次性标志掰回缺省：它是会话内的临时态，
+    // 留着会跨会话生效——下一次打开掩模编辑，第一笔「加入」会变成擦除
+    m_nextStroke = RegionEditSession::StrokeMode::Add;
     m_view.clearEditRegion();
     m_view.endStaticImage();
     m_view.setRegionBarMode(SetupRegionBar::Hidden, QString());

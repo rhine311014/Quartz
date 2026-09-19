@@ -120,6 +120,10 @@ signals:
     // 否则拖一次会触发几百次脏检查（FlowCanvasModel::dirty 是整份 Flow 序列化成 JSON 再比对，不便宜）
     void moved(const QString& strNode, const QPointF& ptPos);
     void renameRequested(const QString& strNode);   // 双击标题条：请求宿主弹出改名对话框（本类不认识对话框）
+    // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：**双击卡片体** = 打开这个节点的设置窗口
+    // （模板类节点会落在「建模」页）。此前从编辑器过去只有一条路——选中节点、在属性表里找到某个按钮再点它，
+    // 而「我要给这个节点做模板」是画布上最自然的一个动作。本处的双击语义正是 09-07 那条注释预留下来的
+    void setupRequested(const QString& strNode);
     // 20260909 ZJH U1-d Task 3：标题条右侧 ▶ 被按下。本信号**不带节点名**——同 renameRequested 那种带名字的
     // 写法比起来，这里的宿主（FlowCanvas::createNodeItem）建图元时本来就闭包捕获了名字，且名字可能被改，
     // 让画布用它自己那份（改名时同步更新的）映射去补名字，比图元每次自带一份更不容易走样

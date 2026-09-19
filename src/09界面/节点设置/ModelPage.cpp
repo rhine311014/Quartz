@@ -5,6 +5,7 @@
 
 #include <QFont>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -76,10 +77,45 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnSuggest, &QPushButton::clicked, this, &ModelPage::suggestRequested);
     pOuter->addWidget(m_pBtnSuggest);
 
+    // 20260919 ZJH 按钮措辞把适用范围写在脸上：合成模型只适合基准标记这类**标准件**。
+    // 真实零件的轮廓永远与图纸有出入（倒角、毛刺、铸造圆角），拿理想形状去匹实物会在分数上吃亏——
+    // 这句限度写在按钮上比写进帮助文档管用
+    m_pBtnShape = new QPushButton(QStringLiteral("用标准形状建模（Mark 点）"), this);
+    m_pBtnShape->setToolTip(QStringLiteral("手边还没样品时用：按圆/方/十字/圆环合成一张图直接建模。"
+                                           "只适合基准标记这类标准件——真实零件请用实拍图"));
+    connect(m_pBtnShape, &QPushButton::clicked, this, &ModelPage::standardShapeRequested);
+    pOuter->addWidget(m_pBtnShape);
+
+    // ---- 存 / 装模板（创科的模板列表、奥普特的模板编辑页、大恒的示教部件，三家都有）----
+    // 20260919 ZJH 摆成一行两颗：它们是一对相反的动作，分开两行会让人以为是两件不相干的事
+    auto* pIoRow = new QHBoxLayout();
+    pIoRow->setContentsMargins(0, 0, 0, 0);
+    pIoRow->setSpacing(6);
+    m_pBtnExport = new QPushButton(QStringLiteral("存模板…"), this);
+    m_pBtnExport->setToolTip(QStringLiteral("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）"
+                                            "存成一个文件夹，换节点换方案能直接装上"));
+    m_pBtnImport = new QPushButton(QStringLiteral("装模板…"), this);
+    m_pBtnImport->setToolTip(QStringLiteral("从一个模板文件夹装到这个节点。查找参数与判定上下限不会被覆盖——"
+                                            "那是这个工位自己的事"));
+    connect(m_pBtnExport, &QPushButton::clicked, this, &ModelPage::exportRequested);
+    connect(m_pBtnImport, &QPushButton::clicked, this, &ModelPage::importRequested);
+    pIoRow->addWidget(m_pBtnExport);
+    pIoRow->addWidget(m_pBtnImport);
+    pOuter->addLayout(pIoRow);
+
     m_pSuggestMsg = new QLabel(this);
     m_pSuggestMsg->setWordWrap(true);
     m_pSuggestMsg->setTextFormat(Qt::PlainText);
     pOuter->addWidget(m_pSuggestMsg);
+
+    // ---- 模型区体检 ----
+    // 20260919 ZJH 大恒 GxCtrlSys 的示教部件里用"区域内外平均灰度差"判这块能不能用；我们在它之上再量
+    // 边缘占比——形状匹配匹的是梯度，一块与背景灰度差很大却内部平坦的区域照样建不出好模型。
+    // 摆在这里而不是等训练完看点数：训一张 20 MP 要几秒，而"框错地方"在框完那一刻就已经定了
+    m_pHealthMsg = new QLabel(this);
+    m_pHealthMsg->setWordWrap(true);
+    m_pHealthMsg->setTextFormat(Qt::PlainText);
+    pOuter->addWidget(m_pHealthMsg);
 
     pOuter->addStretch(1);
 
@@ -134,12 +170,35 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
 
     const bool bCanCommit = canCommitModel(vecSteps);
     m_pBtnCommit->setEnabled(bCanCommit && !bBusy);
+    // 20260919 ZJH 已经有模型了 → 这颗按钮不是"还要按的一步"，而是"想换一张底图重建"的出口。
+    // 文字跟着变，免得用户框完之后还在盯着一颗写着「完成建模」的按钮，以为自己没做完
+    bool bHasModel = false;
+    for (const ModelStep& st : vecSteps) {
+        if (st.strKey == QLatin1String("commit") && st.state == ModelStepState::Done) bHasModel = true;
+    }
+    m_pBtnCommit->setText(bHasModel ? QStringLiteral("用当前图重新建模") : QStringLiteral("完成建模"));
     // 20260919 ZJH 禁用的按钮必须说明**为什么**禁。一颗灰着的按钮不告诉人原因，
     // 用户只会反复点它然后以为软件卡了
     m_pBtnCommit->setToolTip(bCanCommit
         ? QStringLiteral("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果")
         : QStringLiteral("上面还有没做完的步骤（带高亮圆点的那几行）"));
     m_pBtnSuggest->setEnabled(!bBusy);
+    m_pBtnShape->setEnabled(!bBusy);
+    // 20260919 ZJH 没建过模就没有可存的：按钮灰着并在提示里说原因。装载不受此限——
+    // "这个节点还没模板"正是最想装一份进来的时候
+    m_pBtnExport->setEnabled(bHasModel && !bBusy);
+    m_pBtnExport->setToolTip(bHasModel
+        ? QStringLiteral("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）存成一个文件夹")
+        : QStringLiteral("还没建过模，没有可存的模板"));
+    m_pBtnImport->setEnabled(!bBusy);
+}
+
+void ModelPage::setHealthText(const QString& strText, bool bWarn) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pHealthMsg->setText(strText);
+    // 20260919 ZJH 只有"这块多半做不出好模型"才标红。能建但有讲究的那几种（比如反差偏小）用暗色说一句就行——
+    // 见红就慌会让用户把本来够用的框反复改
+    m_pHealthMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bWarn ? t.colorNg : t.colorTextDim).name()));
 }
 
 void ModelPage::setSuggestText(const QString& strText, bool bError) {

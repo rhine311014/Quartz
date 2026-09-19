@@ -103,6 +103,11 @@ public slots:
     void onRoiEditCancelled();                     // 视图「取消」/ beginRoiEdit 同步失败
     void onRegionNewShape();
     void onRegionAdd();
+    // 20260919 ZJH 用户 09-19 点名看创科：擦除一笔（创科「恢复」笔 / 奥普特「擦除屏蔽」）。
+    // 与 onRegionAdd 共用一条路——都是 endRoiEdit(true) 同步触发 onRoiEdited 的会话分支，
+    // 区别只在那一笔按哪个模式折进累计区域
+    void onRegionErase();
+    void onRegionRestore();   // 20260919 ZJH 丢掉这一轮的全部笔，保留盘上原有那份
     void onRegionUndo();
     void onRegionClear();
     void onRegionFinish();
@@ -157,6 +162,11 @@ private:
     HalconCpp::HImage m_hoSessionRef;    // 会话底图（算初始图形的中心/半径用）
     QString           m_strSessionShape; // 「新图形」时选的形状，「加入」时按它转区域
     bool              m_bInspecting = false;   // 20260908 ZJH SM Task 9：检视模式是否进行中（beginInspect/endInspect 成对置位）
+    // 20260919 ZJH 「这一笔是加还是擦」。onRegionErase 置位 → endRoiEdit(true) 同步走到 onRoiEdited
+    // 的会话分支 → 那里按它选模式并**立刻复位**。为什么用一个一次性标志而不是给 onRoiEdited 加参数：
+    // 那个槽接的是视图的 roiEdited 信号（签名固定，且同一个槽还服务普通 ROI 编辑那条路），
+    // 改签名要动三处接线与假视图；而这一整串是**同步**的，标志不会跨事件存活
+    RegionEditSession::StrokeMode m_nextStroke = RegionEditSession::StrokeMode::Add;
 };
 
 }

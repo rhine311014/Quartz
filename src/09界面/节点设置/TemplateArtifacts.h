@@ -53,6 +53,19 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
 TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const QString& strStation,
                                         const QString& strNode);
 
+// 20260919 ZJH 用户 09-19 点名看创科：创科 CKVisionBuilder 的模板设置对话框底部有一条**金字塔层次滑块**，
+// 拖它就能看模型在每一层长什么样。这件事对本项目格外要紧——09-17 现场栽的那个坑
+// （HALCON 自动层数在 20 MP 点阵图上只建 2 层，而用户以为建了 5 层）正是靠"逐层看轮廓"才诊断出来的，
+// 当时只能靠临时脚本。本函数把它变成界面里能拖的东西。
+//
+// 读 `<stem>.gshm` 并逐层取轮廓。**一次读完全部层再放手**，不是每拖一格读一次：
+//   · ReadShapeModel 会把整份模型载进内存（09-17 那个 549243 点的模型不小），每格读一次会卡手；
+//   · 更要紧的是文件句柄——本文件顶部那条纪律（收尾波 C2）说得很清楚：读侧攥着句柄不放，
+//     工位线程那边的重训就写不进去，用户会看到一句莫名其妙的「写训练摘要失败」。
+// 失败（没有模型 / 正在重训 / 版本不符）返回空表并把原因写进 pErr——调用方据此把滑块整个藏掉，
+// 不报错、不弹框：没有逐层轮廓看只是少一个诊断工具，不影响建模本身
+QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strStem, QString* pErr);
+
 // 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。提交模型区域前先问：
 // 这个节点的参考图还能不能当底图——没填 / 文件不在 / 图幅与当前工作图不同，三种情形都该先把当前工作图存成参考图再提交区域
 // （#3111 的现场就是第三种：参考图还是 640×512 的示例图，区域却画在 20 MP 工作图上，算子按旧参考图重训、区域整个出界）。
