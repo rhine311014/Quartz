@@ -289,6 +289,18 @@ add_library(quartz_ui STATIC
     # 与页面本身。形状枚举不按键名猜，按"被 Roi 行依赖"认，沿用斑点/浓淡已有的 shape 枚举 + 每形状一个 Roi 参数的做法
     节点设置/RegionRows.h
     节点设置/RegionRows.cpp
+    # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层
+    # （五步主线 + 默认框按图幅现算 + 只在没画过时才塞——见 TestModelSetup.cpp）
+    节点设置/ModelSetup.h
+    节点设置/ModelSetup.cpp
+    # 20260919 ZJH P3「自动建议」（对标 MERLIC 的 easyTouch）：打开建模页时先替用户猜一个框，
+    # 大津法 + 最大连通域，两个极性都试；猜不出来明说，不给凑合的框（见 TestModelSuggest.cpp）
+    节点设置/ModelSuggest.h
+    节点设置/ModelSuggest.cpp
+    # 20260919 ZJH 「建模」页：五步主线 + 自动建议 + 一颗「完成建模」（对标康耐视 PatMax 的 OK，
+    # 没有单独的训练按钮）。只摆与转发，判断全在 ModelSetup / ModelSuggest
+    节点设置/ModelPage.h
+    节点设置/ModelPage.cpp
     节点设置/RegionPage.h
     节点设置/RegionPage.cpp
     # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）

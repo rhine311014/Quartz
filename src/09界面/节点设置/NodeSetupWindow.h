@@ -35,6 +35,7 @@
 class QCloseEvent;
 class QLabel;
 class QSplitter;
+class QTabWidget;
 
 namespace quartz::ui {
 
@@ -46,6 +47,7 @@ class PropertyPanel;
 class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
+class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
@@ -135,6 +137,19 @@ private:
     // 与 runAction("roi") 那一路同款），按它的可见性规则算出形状下拉与可见 Roi 行。调用点：open() 设完目标、
     // 设定页提交了参数（形状可能就是在那里改的）、控制器 paramsChanged、本页自己改了形状
     void refreshRegionPage();
+    // 20260919 ZJH 建模页：收齐主线要的事实（有没有工作图、两个框画了没、参考图在不在、掩模有没有）
+    // 喂给 ModelPage。调用点与 refreshRegionPage 逐一对应——两页看的是同一批参数，谁刷新谁就都刷新
+    void refreshModelPage();
+    void onModelStep(const QString& strKey);   // 建模页某一步的「去做」/「重做」
+    void onModelSuggest();                     // 建模页的「自动建议模型区」
+    // 20260919 ZJH 用**指定的初值**开一个 ROI 编辑（而不是用方案里存着的那个值）。
+    // 建模页的两处要它：模型区/搜索区从没画过时给一个按图幅算出来的框（P2），
+    // 以及自动建议把猜出来的框直接摆进编辑器（P3）。两处都**不预先写方案**——用户按「确定」才落值，
+    // 否则光是打开一次窗口就把配方改脏了
+    void beginRoiEditWith(const QString& strKey, const QVariantMap& roiInit);
+    // 20260919 ZJH 参数的**有效值**：方案里写了就用写的，没写就用规格缺省。
+    // 直接读 params 会把「没写过的 searchMode」当成空串，而它的实际行为是规格里的 full
+    QVariant effParamOf(const QString& strKey) const;
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
@@ -146,6 +161,8 @@ private:
     TemplatePane*  m_pTemplate  = nullptr;
     JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
     OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
+    ModelPage*     m_pModel     = nullptr;   // 20260919 ZJH 「建模」页：五步主线 + 自动建议 + 完成建模
+    QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）
     // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发

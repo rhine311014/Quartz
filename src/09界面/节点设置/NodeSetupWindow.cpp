@@ -30,6 +30,9 @@
 #include <QMessageBox>
 #include <QSplitter>
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
+#include "ModelPage.h"     // 20260919 ZJH 用户 09-19：建模主线页
+#include "ModelSetup.h"    // 20260919 ZJH 主线的纯逻辑（哪一步做完了、默认框多大）
+#include "ModelSuggest.h"  // 20260919 ZJH P3 自动建议（对标 MERLIC easyTouch）
 #include <QCheckBox>    // 20260914 ZJH M1-T4：设定页「显示专家参数」
 #include <QTimer>       // 20260914 ZJH M1-T4：改参去抖自动运行到此
 #include <QVBoxLayout>
@@ -127,6 +130,17 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
                                      : QSet<abi::ParamTier>{abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
     });
     auto* pRightTabs = new QTabWidget(this);
+    m_pRightTabs = pRightTabs;
+    // 20260919 ZJH 「建模」摆在**第一页**（用户 09-19「制作模板的过程有点反人类了」）。
+    // 对标康耐视 In-Sight 左边那条应用步骤栏：做模板是打开这个窗口的头号理由，它就该是第一眼看到的东西。
+    // 非模板类节点（斑点、卡尺…）没有 refImage，refreshModelPage 会把这一页整个藏掉
+    m_pModel = new ModelPage(this);
+    connect(m_pModel, &ModelPage::stepActionRequested, this, &NodeSetupWindow::onModelStep);
+    connect(m_pModel, &ModelPage::suggestRequested, this, &NodeSetupWindow::onModelSuggest);
+    // 20260919 ZJH 「完成建模」= 既有的训练链（存参考图 + 提交重训 + 自动运行到此），一颗按钮走完。
+    // 对标康耐视 PatMax 的那颗 OK：**没有单独的训练按钮**，也不必再手点一次「试跑」
+    connect(m_pModel, &ModelPage::commitRequested, this, [this] { runAction(QStringLiteral("train"), QString()); });
+    pRightTabs->addTab(m_pModel, QStringLiteral("建模"));
     pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
     // 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：第二页。形状下拉（算子给选时才出现）+ 当前可见的 ROI 行，
     // 每行一颗「在图上编辑」——走的是 runAction("roi", key) 那条既有的编辑链（与设定页那颗按钮同一条路），
@@ -248,6 +262,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pSetup, &NodeSetupController::paramsChanged, this, [this] {
         m_pProps->refresh();
         refreshRegionPage();   // 20260914 ZJH M1-T6：区域会话完成等外部改参后，「区域」页的摘要也要跟上
+        refreshModelPage();    // 20260919 ZJH 建模主线同理：训练两连击/区域会话写盘都会改变主线的状态
         // 20260909 ZJH U1-e B（设计 §4.3）：模板浏览窗跟着一起刷新。发这个信号的三条路径**恰好**就是会改变
         // 模板的三件事——训练两连击（新模型/新轮廓/新摘要）、掩模会话写盘、负区域会话写盘，一条不多一条不少，
         // 所以直接挂在它上面，不必另立一个"模板变了"的信号。
@@ -278,6 +293,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         // 20260914 ZJH M1-T6：设定页提交（含 ROI 在图编辑「确定」——那一路经 applyRoi 也从这里出来）→ 「区域」页重喂：
         // 形状可能就是在设定页改的，ROI 数值也可能刚被拖过
         refreshRegionPage();
+        refreshModelPage();   // 20260919 ZJH 设定页改了 ROI/searchMode 之后主线要跟上
         // 20260909 ZJH 补的是面板此刻的 station()/node()，那正是刚被改的那个节点（提交是同步发生的，
         // 中间没有机会切换目标）
         // 20260909 ZJH 修复轮 1（M3）：用户在参数表里**直接改**这四个键（比如手填一个 maskFile、把
@@ -404,6 +420,15 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     } else {
         setWorkingImage(HalconCpp::HImage(), QString());
         hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
+    }
+
+    // 20260919 ZJH 建模主线按新目标重算（要读工作图，所以排在上面那段设工作图之后）。
+    // 调用方带了具体动作时**不抢页签**——用户点的是「编辑掩模」就该落在他点的那条链上；
+    // 只打开（strAction 为空）且这个节点还没建过模时，才把「建模」页推到眼前
+    refreshModelPage();
+    if (strAction.isEmpty() && m_pRightTabs && m_pModel && m_pRightTabs->isTabVisible(0)) {
+        const QString strRef = effParamOf(keyRefImage()).toString();
+        if (strRef.isEmpty()) m_pRightTabs->setCurrentIndex(0);
     }
 
     // ---- 按调用方点的动作替用户走一遍 ----
@@ -856,6 +881,9 @@ void NodeSetupWindow::onSessionStateChanged(bool bActive) {
     // 修复后：缓存这次通知的事实值，收尾那一下记的就是 false，四键当场恢复
     m_bSessionActive = bActive;
     refreshBarEnabled();
+    // 20260919 ZJH 建模页的按钮跟着一起禁启：会话期再开一个 drawing object 会顶掉用户正在画的那个。
+    // 与工具条同一时刻算，两处看到的"忙不忙"永远是同一个事实
+    refreshModelPage();
 }
 
 void NodeSetupWindow::refreshBarEnabled() {
@@ -889,6 +917,171 @@ void NodeSetupWindow::refreshRegionPage() {
     model.setNode(m_solution, m_registry, m_strStation, m_strNode);
     // 20260914 ZJH 可见性规则借模型自己的 isVisible（依赖键当前值 vs lstShowWhen），RegionRows 不复制这条规则
     m_pRegion->setView(regionViewOf(model.rows(), [&model](const PropertyRow& row) { return model.isVisible(row); }));
+}
+
+// ============================================================================
+// 20260919 ZJH 建模主线（用户 09-19：「制作模板的过程有点反人类了，研究下大厂的做法」）
+// 三家的共同点：模型区与搜索区一次给、软件先猜人来改、主线可见。下面四个方法落的就是这三条
+// ============================================================================
+
+QVariant NodeSetupWindow::effParamOf(const QString& strKey) const {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (!pNode) return QVariant();
+    // 20260919 ZJH 方案里写过就用写的。没写过**不是**"空"——它的实际行为是规格缺省
+    // （最典型的是 searchMode：新节点的 params 里根本没有这个键，而算子按 full 在跑。
+    // 直接读 params 会把它当成空串，主线就会去要求用户画一个他根本不需要的搜索框）
+    if (pNode->params.contains(strKey)) return pNode->params.value(strKey);
+    return specDefault(m_registry.paramSpecs(pNode->strType), strKey);
+}
+
+void NodeSetupWindow::refreshModelPage() {
+    if (!m_pModel) return;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (!pNode) {
+        // 还没 open 过 / 节点刚被删：整页藏掉，与模板浏览窗对"没有节点"的处理同款
+        if (m_pRightTabs) m_pRightTabs->setTabVisible(0, false);
+        return;
+    }
+    const QVector<abi::ParamSpec>& vecSpecs = m_registry.paramSpecs(pNode->strType);
+    // 20260919 ZJH 判"要不要建模"用的是**规格里有没有 refImage**，不是类型名——
+    // 09-18 新加的模板类算子自动就认，不必回来改这里（与 NodeSetupController::nodeHasReferenceImage 同一条口径）
+    const bool bNeeds = needsModeling(vecSpecs);
+    if (m_pRightTabs) m_pRightTabs->setTabVisible(0, bNeeds);
+    if (!bNeeds) return;
+
+    ModelFacts f;
+    f.vecSpecs = vecSpecs;
+    const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
+    f.bHasWorkImage = hoWork.IsInitialized();
+    f.roiModel      = effParamOf(keyModelRoi()).toMap();
+    f.roiSearch     = effParamOf(keySearchRoi()).toMap();
+    f.strSearchMode = effParamOf(keySearchMode()).toString();
+    f.strRefImage   = effParamOf(keyRefImage()).toString();
+    // 20260919 ZJH 参考图在不在**查盘**，不只看字符串非空：路径填着而文件不在（换了台机器、assets 没拷过来）
+    // 是现场真实发生过的（09-18 的 checkReferenceImage 正是为此加的）。复用它而不另写一遍——
+    // 它只读图头（QImageReader::size），不会把一张 20 MP 参考图整张读进来
+    const RefCheck chk = checkReferenceImage(m_solution, m_strStation, m_strNode, hoWork);
+    f.bRefImageExists = !f.strRefImage.isEmpty() && chk.why != RefRefresh::Missing;
+    f.bHasMask    = !effParamOf(QStringLiteral("maskFile")).toString().isEmpty();
+    f.bHasClutter = !effParamOf(QStringLiteral("clutterFile")).toString().isEmpty();
+    // 20260919 ZJH 会话进行中把整页的按钮禁掉：此刻再开一个 drawing object 会顶掉用户正在画的那个
+    // （与 NodeSetupController::onRoiEditRequested 里那道闸同一个理由，这里是把它提前到界面上，
+    // 让用户看见按钮是灰的，而不是点下去得到一句拒绝）
+    m_pModel->setSteps(modelSteps(f), m_bSessionActive);
+}
+
+void NodeSetupWindow::beginRoiEditWith(const QString& strKey, const QVariantMap& roiInit) {
+    if (strKey.isEmpty()) { hint(QStringLiteral("没有指定要编辑的 ROI 参数"), true); return; }
+    // 形状取自算子规格，与 runAction("roi") 那条路同一个出处（PropertyModel 已经把 roiShapeOf 算好了）
+    PropertyModel model;
+    model.setNode(m_solution, m_registry, m_strStation, m_strNode);
+    QString strShape;
+    for (const PropertyRow& row : model.rows()) {
+        if (row.strKey != strKey) continue;
+        strShape = row.strRoiShape;
+        break;
+    }
+    if (strShape.isEmpty()) {
+        hint(QStringLiteral("参数「%1」不是可在图上编辑的 ROI").arg(strKey), true);
+        return;
+    }
+
+    // 20260919 ZJH **两个框同时可见**（对标康耐视 PatMax：加工具时当场弹出两个套着的框）。
+    // 正在编辑哪个就把**另一个**画成静态叠加摆在图上——此前用户得分两趟画，画第二个时完全看不见第一个在哪，
+    // 而模型区与搜索区的相对关系正是要靠眼睛对的。
+    // 本窗口的画面一直处在静态图模式（setWorkingImage 里就 beginStaticImage 了），所以这里只要喂叠加即可，
+    // 不必另开静态会话；叠加会在换图、换节点、下一次试跑时被既有代码清掉，不会留在画面上
+    const QString strOther = (strKey == keyModelRoi()) ? keySearchRoi() : keyModelRoi();
+    QVector<abi::OverlayItem> vecCompanion;
+    // 20260919 ZJH 另一个框取不到（灰度/形变匹配没有 searchRoi）就不画：没有伴随框是正常情形，
+    // 不是错误，画一个空框或者报一句话都只会打扰人
+    const QVariantMap roiOther = effParamOf(strOther).toMap();
+    if (roiOther.contains(QStringLiteral("r1"))) {
+        abi::OverlayItem it;
+        it.kind = abi::OverlayKind::Rect;
+        it.color = abi::OverlayColor::Info;
+        const double dR1 = roiOther.value(QStringLiteral("r1")).toDouble();
+        const double dC1 = roiOther.value(QStringLiteral("c1")).toDouble();
+        const double dR2 = roiOther.value(QStringLiteral("r2")).toDouble();
+        const double dC2 = roiOther.value(QStringLiteral("c2")).toDouble();
+        it.pts = {QPointF(dC1, dR1), QPointF(dC2, dR1), QPointF(dC2, dR2), QPointF(dC1, dR2)};
+        vecCompanion.push_back(it);
+    }
+    m_pPreview->view()->setStaticOverlays(vecCompanion);
+
+    // 20260919 ZJH 用传进来的初值开编辑器，**不预先写方案**：用户按「确定」才经 applyRoi 落值。
+    // 光是打开一次窗口就把配方改脏，在生产态是会被审计记一笔的事（08权限那条线）
+    m_pSetup->onRoiEditRequested(strKey, strShape, roiInit);
+}
+
+void NodeSetupWindow::onModelStep(const QString& strKey) {
+    if (strKey == QLatin1String("image")) {
+        // ① 取图：等同顶栏那颗「抓当前帧」。抓不到（这个工位还没出过帧）时 onGrabFrame 自己会说话
+        onGrabFrame();
+        return;
+    }
+    if (strKey == QLatin1String("mask")) {
+        // ④ 挡掉不要的地方：走既有的掩模会话。09-17 把它挪进了专家档，主线把入口摆回来
+        runAction(QStringLiteral("editMask"), QString());
+        return;
+    }
+    if (strKey == QLatin1String("commit")) {
+        runAction(QStringLiteral("train"), QString());
+        return;
+    }
+    if (strKey != QLatin1String("model") && strKey != QLatin1String("search")) return;
+
+    const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
+    if (!hoWork.IsInitialized()) {
+        hint(QStringLiteral("先取一张工作图：点顶栏「抓当前帧」或「换图…」"), true);
+        return;
+    }
+    int nW = 0, nH = 0;
+    try {
+        nW = static_cast<int>(hoWork.Width().L());
+        nH = static_cast<int>(hoWork.Height().L());
+    } catch (HalconCpp::HException&) {
+        hint(QStringLiteral("工作图读不出图幅，换一张试试"), true);
+        return;
+    }
+
+    const QString strRoiKey = (strKey == QLatin1String("model")) ? keyModelRoi() : keySearchRoi();
+    const QVariantMap roiCur = effParamOf(strRoiKey).toMap();
+    // 20260919 ZJH 逐级判空而不是 station()->flow.node()->strType 一串点下去：
+    // 本窗口开着的时候别的窗口可以删掉这个节点（onFlowChanged 那条路），裸指针链会当场崩
+    const vision::StationDef* pDefCur = m_solution.station(m_strStation);
+    const vision::FlowNode* pNodeCur = pDefCur ? pDefCur->flow.node(m_strNode) : nullptr;
+    if (!pNodeCur) { hint(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true); return; }
+    const QVariantMap roiDef = specDefault(m_registry.paramSpecs(pNodeCur->strType), strRoiKey).toMap();
+    QVariantMap roiInit = roiCur;
+    // 20260919 ZJH P2「默认框跟着图走」：只在用户**从没画过**时才替他换一个按图幅算的框。
+    // 规格里那个 (0,0)-(100,100) 在 2000 万像素图上是左上角一个看不见的点——用户第一次打开看到的是"框在哪？"。
+    // 画过的一律不动：换一张图幅不同的工作图时把人家画好的框冲掉，是最难发现的一类错
+    if (roiIsUntouched(roiCur, roiDef)) {
+        const QVariantMap roiSeed = (strKey == QLatin1String("model"))
+                                        ? centeredRoi(nW, nH, 1.0 / 3.0)   // 模型区：图正中三分之一
+                                        : fullRoi(nW, nH);                 // 搜索区：先全图，再谈缩小提速
+        if (!roiSeed.isEmpty()) roiInit = roiSeed;
+    }
+    beginRoiEditWith(strRoiKey, roiInit);
+}
+
+void NodeSetupWindow::onModelSuggest() {
+    const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
+    const RoiSuggestion s = suggestModelRoi(hoWork);
+    m_pModel->setSuggestText(s.strWhy, !s.bValid);
+    if (!s.bValid) {
+        // 20260919 ZJH 猜不出来就**只说话、不动画面**。给一个凑合的框比不给更糟：
+        // 用户会以为软件已经替他找对了，直接按下一步，到产线上才发现模型是背景
+        hint(s.strWhy, true);
+        return;
+    }
+    // 20260919 ZJH 猜中了也**不直接写方案**，而是把建议框摆进 ROI 编辑器让用户过目——
+    // 这与 MERLIC easyTouch「高亮 + 点一下选中」是同一个节拍：软件先猜，人来确认
+    hint(s.strWhy, false);
+    beginRoiEditWith(keyModelRoi(), s.roi);
 }
 
 void NodeSetupWindow::refreshTemplatePane() {

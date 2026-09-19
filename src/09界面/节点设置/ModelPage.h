@@ -1,0 +1,63 @@
+#pragma once
+// 20260919 ZJH 「建模」页（用户 09-19：「制作模板的过程有点反人类了，研究下大厂的做法」）。
+//
+// 对标康耐视 In-Sight EasyBuilder 左边那条**应用步骤栏**：它的价值不在好看，而在于用户**任何时刻都答得出
+// "我接下来该点哪儿"**。我们此前没有这条主线——做一个模板要：回编辑器点「应用到运行」→ 开设置窗口 →
+// 抓帧 → 在一张 44 行的参数表里认出「模型区域」那一行 → 点行上的小按钮 → 画框 → 再去找「搜索区域」
+// 再画一次 → 掩模和负区域还得先勾「显示专家参数」才露得出来。每一步都要用户**自己知道**下一步是什么。
+//
+// 本页把这一串收成五行，每行摆着：做没做、为什么还没做、一颗「去做」。外加两颗按钮：
+//   · 「自动建议」—— 对标 MERLIC 的 easyTouch，软件先猜一个框（见 ModelSuggest.h），用户点一下接受或拖着改；
+//   · 「完成建模」—— 对标康耐视 PatMax 的那颗 OK：**没有单独的训练按钮**，按下去就是
+//     存参考图 + 建模 + 自动跑一遍，一气呵成。
+//
+// 分层与判定页/区域页一致：哪一步算做完、为什么、能不能收尾，全在 ModelSetup（纯函数，有用例）；
+// 本类不认识 Solution 也不认识 ToolRegistry——内容由窗口喂进来（setSteps），按钮只发信号
+#include "ModelSetup.h"
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QWidget>
+
+class QLabel;
+class QPushButton;
+
+namespace quartz::ui {
+
+class ModelPage : public QWidget {
+    Q_OBJECT
+public:
+    explicit ModelPage(QWidget* pParent = nullptr);
+
+    // 20260919 ZJH 全量刷新主线。bBusy = 此刻有图上交互正在进行（画框/掩模/检视），
+    // 这时所有「去做」都要禁掉：会话期再开一个 drawing object 会顶掉用户正在画的那个
+    void setSteps(const QVector<ModelStep>& vecSteps, bool bBusy);
+    // 20260919 ZJH 自动建议的结果（猜中了框住多少、或者为什么猜不出来）。两种都要说给用户听——
+    // 只在成功时说话的话，用户点了没反应会以为按钮坏了
+    void setSuggestText(const QString& strText, bool bError);
+
+signals:
+    void stepActionRequested(const QString& strKey);   // 某一步的「去做」；strKey 见 ModelStep::strKey
+    void suggestRequested();                           // 「自动建议」
+    void commitRequested();                            // 「完成建模」
+
+private:
+    // 20260919 ZJH 五行是**建好之后只改文字**，不是每次重摆。行数固定，重摆没有收益，
+    // 却会让按钮在用户手指底下被销毁重建（点击丢失），也会闪
+    struct Row {
+        QLabel*      pDot   = nullptr;   // 状态圆点：绿=做过、橙=待做、灰=可选/不适用
+        QLabel*      pLabel = nullptr;   // 「② 框出模型区」
+        QLabel*      pWhy   = nullptr;   // 一句人话
+        QPushButton* pGo    = nullptr;   // 「去做」
+    };
+    Row          m_arrRows[5];
+    // 20260919 ZJH 行下标 → 步骤键。按钮的信号在构造时就按**行下标**接死了，点击时要把下标翻回键；
+    // 每次 setSteps 重连信号的话，一次点击会发出 N 份（刷新过 N 次就跑 N 遍训练）
+    QStringList  m_vecKeys;
+    QPushButton* m_pBtnSuggest = nullptr;
+    QPushButton* m_pBtnCommit  = nullptr;
+    QLabel*      m_pSuggestMsg = nullptr;
+};
+
+}   // namespace quartz::ui
