@@ -317,56 +317,68 @@ C# 示例本机 `dotnet build` + 跑通（.NET SDK 10.0.400），并用 GDI+ 读
 
 ---
 
-# HANDOFF（界面/HMI 线）— 轮廓匹配：改名 + 从轮廓建模 + 多模板（09-20）
+# HANDOFF（界面/HMI 线）— 轮廓匹配多模板 + 原点十字 + 两个界面缺陷（09-20）
 
-> 保存时间: 2026-09-20 19:20
-> 触发原因: 多模板落地 + 评审面板照出的五个缺陷修完，四闸门全绿。
+> 保存时间: 2026-09-20 22:42
+> 触发原因: 里程碑——多模板端到端 + 原点十字 + 退出按钮出界修复，用户当场验过。
 > 本节只替换**界面/HMI 线**自己那一节；其余各线的节原样保留。
 
 ## 1. 当前任务主题
 
-轮廓匹配（原「形状匹配」）：改名 → 从轮廓建模（方案 A）→ 多模板。用户 09-20 原话
-「做A，B不写进轮廓匹配，然后把多模板一起做进来」。
+轮廓匹配（原「形状匹配」）：改名 → 从轮廓建模 → 多模板 → 原点十字；外加用户 09-20 报的两个界面缺陷。
 
-## 2. 本轮做完的（09-20）
+## 2. 09-20 做完的（都已合入 origin/main）
 
-- `b1755f7` 改名 + 从轮廓建模（`modelSource=contour`：`edges_sub_pix` → `select_shape_xld` →
-  `train_generic_shape_model` **直接吃 XLD**，不走「渲染成空白图再重训」那道弯路）
-- `97632fa` 修掉我自己引入的静默缺陷：轮廓六键没进重训判据，改参数等于没改
-- `fb98a8f` 动工前先验 HALCON 多模型契约（一次传一组 + 回读 `model_identifier`）
-- `26eb46d` 抽 `TrainSpec`（行为不变的重构）
-- **本次提交**：多模板端到端 + 评审面板照出的五个真缺陷（详见 DEVLOG 19:16 那条）
+| 提交 | 内容 |
+|---|---|
+| `b1755f7` | 改名 + 从轮廓建模（`modelSource=contour`，`train_generic_shape_model` 直接吃 XLD） |
+| `97632fa` | 修自己引入的静默缺陷：轮廓六键没进重训判据 |
+| `fb98a8f` | 动工前先验 HALCON 多模型契约 |
+| `26eb46d` | 抽 `TrainSpec`（行为不变） |
+| `829a4c3` | 多模板端到端 + 评审照出的五个真错 |
+| `6be73f9` | 多模板增量重训；修 `applySearchParams` 只写第一个模板 |
+| `7a12986` | 多模板界面：模板清单 + 只留一个写回咽喉 |
+| `f21ac22` | **原点十字**：N 份模板共用一个坐标系；退回方向写反的基准系改动 |
+| `2af383b` | **退出按钮被撑出屏幕**的修复；**取消「检视」** |
 
 方案 B（threshold + closing_circle + region_to_bin）按用户指示**没有**写进轮廓匹配。
 
-## 3. 未完成的工作（重要）
+## 3. 未完成的工作（重要，按优先级）
 
-- [ ] **多模板的界面没接**。现在只能在属性表里手填 `templates` 这串 JSON。
-      要做的是模板列表对话框（参照创科 `doc52853.png`：左侧清单 + 勾选 + 增删改 + 每项自己的参考图与 ROI）。
-      建模页（`src/09界面/节点设置/ModelPage.*`）现在写的还是 flat 键（refImage/maskFile/clutterFile），
-      多模板模式下算子**不读**它们——这是目前界面与算子之间最大的一道缝。
-- [ ] **改一个模板名 / 取消一个勾选会触发全部 N 份重训**。`modelBuildInputsDiffer` 比的是 `templates` 整串。
-      20 MP 图上 N 份重训是分钟级，而且同步跑在 `applyParams` 上。要做成逐项比对、只重训变了的那几项。
-- [ ] **N 个模板各有各的参考坐标系，下游只有一套基准系**。语义待定：
-      是强制所有模板共用一张参考图，还是让下游按 `templateName` 分流。
-- [ ] 老从机放行问题：从机不上报模板规格时 `if (remote.isEmpty()) return true;` 会放行，
-      从机只跑 flat 键 = 只有 1 个模板在工作却一切正常上报。需要一道版本闸。
-- [ ] `TestLinkAssembler.cpp` 有一条**既有的** `vector<bool>` 调试断言偶发（不是本线的文件，已用
-      `spawn_task`（task_81d31743）交出去）。最可能是 ~918 行 `CHECK_FALSE(rig.vecTrust[2])` 前面缺长度 REQUIRE。
+- [ ] **可拖的原点十字界面**。算子侧已全通并被用例钉死（两份模板不同参考图、框法也不同，
+      十字架一拖就报同一个点；零件挪到四个位姿输出逐个跟着走）。现在只能在 `templates` 的 JSON 里
+      手填 `origin:{row,col}`。这是多模板剩下的最后一道缝，**下一轮先做它**。
+      落点：`ModelPage` + `NodeSetupWindow` 那个写回咽喉；形状机制现有 rect1/rect2/circle/ellipse/annulus，
+      **没有 point**，要新增一种；叠加层已有现成的 `originCross` 渲染。
+- [ ] **评审找到、尚未修的两条 major**：
+      · `loadModel()` 换掉 `m_model` 却不清 `m_slots` → `applySearchParams()` 只写作废的旧槽，
+        新读回的模型按 `.gshm` 里烘死的旧参数跑。**单模板老方案也中招**（换一次 refImage/modelFile 就够）。
+      · 「检视」已删，但**模板浏览窗**与 `importTemplate` 仍按**节点级** `refImage`/`modelFile` 找资产，
+        多模板下那两个字段是空的 → 要么显示「尚未训练」，要么显示一份不在当前清单里的旧模型；
+        `importTemplate` 在多模板节点上会报成功却对运行毫无影响（它从不碰 `templates`）。
+- [ ] **各模板负区域「有/无」不一致没有闸**：A 画了负区域、B 没画 → B 赢的帧 `clutterScore` 是 NaN，
+      挂在它上面的判定规则**恒 NG**，而分数坐标全正常。平滑尺寸已有一致性闸，这条按同一纪律该拒绝。
+- [ ] 中央 12×8 网格**没有横向兜底**（`RailBar::setMinimumWidth(140)` 占 2 列 → 整屏约 840 下限）。
+      主窗口已加 `setMaximumSize(屏幕)` 兜底，但面板侧的下限仍值得收一收。
+- [ ] `TestLinkAssembler.cpp` 有一条**既有的** `vector<bool>` 调试断言偶发（不是本线文件，
+      已用 `spawn_task`（task_81d31743）交出去）。
 
 ## 4. 关键文件路径
 
-- `src/06检测工具/02形状匹配/ShapeMatchTool.{h,cpp}`: `trainAll()` / `run()` 的多模型分支 / `selectContours()`
-- `src/06检测工具/02形状匹配/ShapeMatchParams.{h,cpp}`: `templates` 参数与 `fromSet` 跨键校验（名字唯一 + 主干名唯一）
-- `src/09界面/节点设置/TemplateBundle.cpp:51`: `templateParamGroups()`——**新增参数前先看这张表**，
-  在表里的组会被模板包整组搬运
-- `src/tests/TestShapeMatch.cpp`: 09-20 那六条用例（轮廓模式 / 重训判据 / HALCON 契约 / 多模板端到端与校验）
+- `src/06检测工具/02形状匹配/ShapeMatchTool.{h,cpp}`：`trainAll` / `tryLoadSlot`（增量重训）/
+  `applyOriginTo`（十字架换算，train 与 load 共用）/ `run()` 的多模型分支
+- `src/09界面/节点设置/TemplateList.{h,cpp}`：多模板清单纯逻辑（解析/**逐字稳定**序列化/校验/两条决策）
+- `src/09界面/节点设置/NodeSetupWindow.cpp`：`tplMirrorFlatKeysBack()` **是整段接线唯一的咽喉**
+- `src/09界面/运行画面/ElidedChip.{h,cpp}`：会让路的 chip（顶栏动态文案压不窄就把窗口撑出屏幕）
+- `src/09界面/节点设置/TemplateBundle.cpp:51`：`templateParamGroups()`——**新增参数前先看这张表**
 
 ## 5. 下次会话应该做什么
 
-接多模板的界面。具体：在 `ModelPage` 左侧加一列模板清单，选中某一项时右边那套「画区域即训练」的流程
-作用在**那一项**上，写回 `templates` 数组的对应元素而不是 flat 键。
+接可拖的原点十字界面（见「未完成」第一条）。
 
 ## 6. 需要用户确认的决策
 
-- 多模板下的**基准坐标系**怎么定（见「未完成」第三条）——这条影响下游 ROI 跟随，建议先问再动手。
+- **主从必须同版本一起升**：本轮动了 8 个算子规格键（加 7 删 1），
+  `link::toolSpecsCompatible` 比的是键集合，只升一端会让**每一个含轮廓匹配节点的工位**停线，
+  哪怕现场根本没用多模板。这条要写进发布说明。
+
