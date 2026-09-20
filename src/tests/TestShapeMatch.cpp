@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QThread>   // 20260920 ZJH 增量重训用例靠文件时间戳判「有没有重训」，两次写之间要拉开分辨率
 #include <QJsonDocument>   // 20260909 ZJH U1-d 终审 C1/C2：新用例要读回 <stem>.model.json 核对摘要与重心
 #include <QJsonObject>
 #include <QUuid>
@@ -1348,4 +1349,128 @@ TEST_CASE("轮廓匹配 09-20: 多模板的参数校验与向后兼容") {
         pOther->save(o2);
         CHECK(o2 == o);
     }
+}
+
+// 20260920 ZJH 多模板增量重训。
+//
+// 起因：modelBuildInputsDiffer 比的是 templates **整串**，所以改一个模板名、取消一个勾选、
+// 甚至界面把同一份数组重新序列化一遍，都会判「建模输入变了」→ trainAll。没有增量的话那就是
+// N 份全量重训：20 MP 的图上一份几秒，五个模板半分钟起步，而且同步卡在 applyParams 上。
+//
+// 怎么**证明**某一份没有被重训：看它三件套的**落盘时间**。重训必然重写 .gshm，
+// 时间戳不变就等于"这一份是从盘上读回来的"。比对时间戳比比对模型内容可靠——
+// 内容相同也可能是重训出了同样的结果，那样就漏掉了真正要钉的事（有没有白花那几秒）。
+TEST_CASE("轮廓匹配 09-20: 改一个模板不会把其余模板一起重训") {
+    const QString strDir = tempDir("multitpl_incr");
+    DirGuard guard{strDir};
+
+    HImage img;
+    img.GenImageConst("byte", 400, 300);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rectReg; rectReg.GenRectangle1(100.0, 40.0, 159.0, 139.0);
+    HRegion circReg; circReg.GenCircle(130.0, 280.0, 45.0);
+    img = img.PaintRegion(rectReg, 220.0, "fill");
+    img = img.PaintRegion(circReg, 220.0, "fill");
+    const QString strRefA = strDir + QStringLiteral("/incr_a.png");
+    const QString strRefB = strDir + QStringLiteral("/incr_b.png");
+    img.WriteImage("png", 0, strRefA.toStdString().c_str());
+    img.WriteImage("png", 0, strRefB.toStdString().c_str());
+
+    // 甲的资产按 incr_a 命名、乙的按 incr_b —— 主干名不同是多模板的硬要求（fromSet 会拦重名主干）
+    const QString strModelA = strDir + QStringLiteral("/incr_a.gshm");
+    const QString strModelB = strDir + QStringLiteral("/incr_b.gshm");
+
+    const auto tplJson = [&](const QString& strNameA) {
+        return QStringLiteral(R"([{"name":"%1","on":true,"refImage":"%2","modelRoi":{"r1":90,"c1":30,"r2":169,"c2":149}},)"
+                              R"({"name":"圆件","on":true,"refImage":"%3","modelRoi":{"r1":80,"c1":230,"r2":180,"c2":330}}])")
+            .arg(strNameA, strRefA, strRefB);
+    };
+
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    ParamSet ps;
+    ps.set("templates", tplJson(QStringLiteral("方件")));
+    // 20260920 ZJH 查找个数必须显式放大。多模板时 num_matches_global_enable 是打开的，
+    // 于是这个数限的是**总数**而不是每个模板各自的数——缺省 1 会让两个模板一共只返回一个实例。
+    // 第一版用例就栽在这里：以为改名把模板搞丢了，实际是上限就只给了一个名额
+    ps.set("numMatches", 10);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(QFile::exists(strModelA));
+    REQUIRE(QFile::exists(strModelB));
+    const QDateTime dtA0 = QFileInfo(strModelA).lastModified();
+    const QDateTime dtB0 = QFileInfo(strModelB).lastModified();
+
+    // 20260920 ZJH 文件时间戳在 Windows 上的分辨率有限，两次写挨得太近会拿到同一个值。
+    // 睡 1.1 秒保证"真重训了"一定能与"没重训"区分开——否则这条用例会变成恒真
+    QThread::msleep(1100);
+
+    SUBCASE("只改一个模板的名字：两份都不重训（标识串可以在载入后改，不进摘要）") {
+        ps.set("templates", tplJson(QStringLiteral("方件改名了")));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        CHECK(QFileInfo(strModelA).lastModified() == dtA0);
+        CHECK(QFileInfo(strModelB).lastModified() == dtB0);
+        // 改完名字，查找结果里报的必须是**新名字**——不重训不等于不改名
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        QStringList names;
+        for (const QVariant& v : rig.lst("templateNames")) names << v.toString();
+        INFO("改名后匹到：" << names.join(QLatin1Char(',')).toStdString());
+        CHECK(names.contains(QStringLiteral("方件改名了")));
+        CHECK_FALSE(names.contains(QStringLiteral("方件")));
+    }
+
+    SUBCASE("只改甲的模型区：甲重训、乙**纹丝不动**") {
+        const QString strMoved =
+            QStringLiteral(R"([{"name":"方件","on":true,"refImage":"%1","modelRoi":{"r1":92,"c1":32,"r2":167,"c2":147}},)"
+                           R"({"name":"圆件","on":true,"refImage":"%2","modelRoi":{"r1":80,"c1":230,"r2":180,"c2":330}}])")
+                .arg(strRefA, strRefB);
+        ps.set("templates", strMoved);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        CHECK(QFileInfo(strModelA).lastModified() > dtA0);   // 甲的模型区变了 → 必须重训
+        CHECK(QFileInfo(strModelB).lastModified() == dtB0);  // 乙一个字没改 → 一秒都不该花
+    }
+}
+
+// 20260920 ZJH 摘要改成认 spec 之后最要紧的一条：**老资产的指纹一位都不许变**。
+// buildInputsJson 原先读 p.modelRoi()/p.maskFile()/p.clutterFile()，现在读 spec 的同名三项；
+// 单模板时调用方传的是 currentSpec()，那三项逐字就是节点级那三个——序列化结果必须逐位相同。
+// 变了的后果：现场每一份盘上的模型都会被 loadModel 判成"按另一组参数训的"，
+// 开机第一次跑全部强制重训，而且一条错都不报（只是慢得莫名其妙）。
+TEST_CASE("轮廓匹配 09-20: 单模板的模型可以跨实例复用——摘要口径没被多模板改动改坏") {
+    const QString strDir = tempDir("digest_compat");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/compat.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    const QString strModel = strDir + QStringLiteral("/compat.gshm");
+
+    ToolRegistry registry;
+    QString strErr;
+
+    // 第一个实例：训练并落盘
+    {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", QVariantMap{{"r1", 70.0}, {"c1", 60.0}, {"r2", 130.0}, {"c2", 140.0}});
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    }
+    REQUIRE(QFile::exists(strModel));
+    const QDateTime dt0 = QFileInfo(strModel).lastModified();
+    QThread::msleep(1100);
+
+    // 第二个实例：同一组参数 → 必须**读盘复用**，不重训。
+    // 这正是摘要存在的意义；口径一偏这里就会看到时间戳变了
+    {
+        std::unique_ptr<ITool> pOther = loadShapeMatch(registry);
+        REQUIRE(pOther);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", QVariantMap{{"r1", 70.0}, {"c1", 60.0}, {"r2", 130.0}, {"c2", 140.0}});
+        REQUIRE_MESSAGE(pOther->applyParams(ps, &strErr), strErr.toStdString());
+    }
+    CHECK(QFileInfo(strModel).lastModified() == dt0);
 }

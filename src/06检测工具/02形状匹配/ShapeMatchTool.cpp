@@ -215,12 +215,18 @@ QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColo
 // 「一个实例训、另一个实例直接读盘复用」这条既有能力会当场废掉。
 // 20260909 ZJH 顺带订正了摘要的口径：原先 paramDigest 取的是 `m_params.toJson()` 的 MD5（**整个**参数集），
 // 但全仓库没有一处读它，所以那个口径从来没被验证过；现在它成了判据，必须收窄到建模输入
-QJsonObject buildInputsJson(const ShapeMatchParams& p) {
-    const Rect1 r = p.modelRoi();   // 训练区外接矩形：四个角都进摘要，挪一个像素也算换了模型
+// 20260920 ZJH 摘要认 **spec** 而不是节点级那三个字段（多模板）。
+// 起因：多模板下 N 个槽各自写一份 .model.json，而摘要原先一律按 m_params 算——于是 N 份摘要**逐字相同**，
+// 且描述的不是各自那份模板（模型区在每个条目里，节点级那个 modelRoi 与它们无关）。
+// 摘要文件里记着「这份模板的参考图」却配着一个节点级指纹，自相矛盾；真按它去复用会读回别人的模型。
+// **向后兼容是这一步的前提**：单模板时调用方传的是 currentSpec()，它的三个字段逐字就是
+// p.modelRoi()/p.maskFile()/p.clutterFile()，序列化结果**逐位不变** → 盘上所有老资产照旧匹配、一份都不会被判失配。
+QJsonObject buildInputsJson(const ShapeMatchParams& p, const TrainSpec& spec) {
+    const Rect1 r = spec.roi;   // 训练区外接矩形：四个角都进摘要，挪一个像素也算换了模型
     QJsonObject o;
     o.insert(QStringLiteral("roi"), QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
-    o.insert(QStringLiteral("maskFile"), p.maskFile());              // 掩模换了 = 训练域换了
-    o.insert(QStringLiteral("clutterFile"), p.clutterFile());        // 负区域换了 = 模型带的 clutter 换了
+    o.insert(QStringLiteral("maskFile"), spec.strMaskFile);          // 掩模换了 = 训练域换了
+    o.insert(QStringLiteral("clutterFile"), spec.strClutterFile);    // 负区域换了 = 模型带的 clutter 换了
     o.insert(QStringLiteral("scaleMode"), p.scaleMode());            // 以下六个缩放范围只在对应模式下生效，但一律入摘要（与 modelBuildInputsDiffer 同口径）
     o.insert(QStringLiteral("isoScaleMin"), p.isoScaleMin());
     o.insert(QStringLiteral("isoScaleMax"), p.isoScaleMax());
@@ -261,8 +267,8 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p) {
 // 20260909 ZJH U1-d 终审 C2：上面那份 JSON 的 MD5，写进 .model.json 的 paramDigest、读回来逐字比较。
 // QJsonDocument 序列化时键名按字典序输出，同一组参数在任何机器、任何插入顺序下都得到同一串十六进制；
 // 用 MD5 不是为了抗攻击（这不是安全边界，只是「同不同」的指纹），是为了短到能直接躺在摘要文件里给人看
-QString buildDigest(const ShapeMatchParams& p) {
-    return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(buildInputsJson(p)).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex());
+QString buildDigest(const ShapeMatchParams& p, const TrainSpec& spec) {
+    return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(buildInputsJson(p, spec)).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex());
 }
 }
 QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
@@ -345,15 +351,22 @@ void ShapeMatchTool::applyTrainParams(const HalconCpp::HShapeModel& model) const
     setParam(model, "max_deformation", HalconCpp::HTuple(static_cast<Hlong>(m_params.maxDeformation())));
 }
 void ShapeMatchTool::applySearchParams() const {
+    // 20260920 ZJH 多模板：**每一个槽都要写**。通用 API 的查找参数住在模型里，
+    // 漏掉哪一个，那个模板就一直按上一次的值在找——分数限、角度范围、查找个数全是这样，
+    // 而且界面上显示的是新值，现场看不出任何异样。没有槽时（单模板）照旧只写 m_model
+    if (m_slots.isEmpty()) { applySearchParamsTo(m_model); return; }
+    for (const ModelSlot& sl : m_slots) applySearchParamsTo(sl.model);
+}
+void ShapeMatchTool::applySearchParamsTo(const HalconCpp::HShapeModel& model) const {
     const double dStart = m_params.angleStartDeg() * kPi / 180.0;
-    setParam(m_model, "angle_start", HalconCpp::HTuple(dStart));
-    setParam(m_model, "angle_end", HalconCpp::HTuple(dStart + m_params.angleExtentDeg() * kPi / 180.0));   // 通用 API 叫 angle_end，不是 extent
-    setParam(m_model, "min_score", HalconCpp::HTuple(m_params.minScore()));
-    setParam(m_model, "num_matches", HalconCpp::HTuple(static_cast<Hlong>(m_params.numMatches())));
-    setParam(m_model, "max_overlap", HalconCpp::HTuple(m_params.maxOverlap()));
-    setParam(m_model, "greediness", HalconCpp::HTuple(m_params.greediness()));
-    setParam(m_model, "subpixel", HalconCpp::HTuple(m_params.subpixel().toUtf8().constData()));
-    setParam(m_model, "timeout", m_params.timeoutMs() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())) : HalconCpp::HTuple("false"));
+    setParam(model, "angle_start", HalconCpp::HTuple(dStart));
+    setParam(model, "angle_end", HalconCpp::HTuple(dStart + m_params.angleExtentDeg() * kPi / 180.0));   // 通用 API 叫 angle_end，不是 extent
+    setParam(model, "min_score", HalconCpp::HTuple(m_params.minScore()));
+    setParam(model, "num_matches", HalconCpp::HTuple(static_cast<Hlong>(m_params.numMatches())));
+    setParam(model, "max_overlap", HalconCpp::HTuple(m_params.maxOverlap()));
+    setParam(model, "greediness", HalconCpp::HTuple(m_params.greediness()));
+    setParam(model, "subpixel", HalconCpp::HTuple(m_params.subpixel().toUtf8().constData()));
+    setParam(model, "timeout", m_params.timeoutMs() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())) : HalconCpp::HTuple("false"));
 }
 bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& strStem, double dCentRow, double dCentCol, QString* pErr) const {
     // 20260920 ZJH 多模板：摘要记的必须是**这一份模板**的参考图/区域/掩模，不是节点级那四个字段。
@@ -382,7 +395,7 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
     // 20260909 ZJH U1-d 终审 C2：摘要改由 buildDigest 统一算（原先在这里内联 m_params.toJson 的 MD5）。写侧与读侧
     // （loadModel）必须用同一个函数，否则两边口径一偏，盘上所有模型都会被判成不匹配、每次加载都强制重训
-    o.insert(QStringLiteral("paramDigest"), buildDigest(m_params));
+    o.insert(QStringLiteral("paramDigest"), buildDigest(m_params, spec));   // 20260920 ZJH 多模板：写**这一份模板**的指纹
     // 20260908 ZJH 终审 I2：写 <path>.tmp 而不是直接写目标——失败文案里仍然点名**正式路径**（用户关心的是那个文件，
     // 不是内部的临时名），所以下面三处消息统一用 strFinal 而不是 f.fileName()
     // 20260908 ZJH SM 后续波 W1-3：本函数只负责**写 .tmp**，改名交给 train() 里的 commitAssets 与另外两份一起做
@@ -405,7 +418,12 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
 // 20260909 ZJH C1/C2 修复轮 1（Important 1）：再多一个出参 pRefImage —— 训练这份模型时用的参考图（写侧
 // writeModelJsonTmp 早就记了这个键）。loadModel 拿它挡住「换了参考图却照旧复用旧模型」那条静默路径
 bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const {
-    QFile f(modelJsonPath());
+    // 20260920 ZJH 单模板入口：主干名就是 assetStem()，行为与今天逐字相同
+    return readModelJsonOf(assetStem(), pCentRow, pCentCol, pDigest, pRefImage, pSmoothApplied, pErr);
+}
+bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
+                                     QString* pRefImage, int* pSmoothApplied, QString* pErr) {
+    QFile f(modelJsonPathOf(strStem));
     if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("训练摘要不存在：%1").arg(f.fileName()); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) { if (pErr) *pErr = QStringLiteral("训练摘要缺重心：%1").arg(f.fileName()); return false; }
@@ -665,7 +683,9 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         }
         m_model = model;
         m_contours = contours;
-        applySearchParams();
+        // 20260920 ZJH 这里必须用 ...To(model) 而不是遍历版：此刻 m_slots 还是**上一套**（trainAll 先全训完再整体换），
+        // 遍历版会把参数写到旧槽上，而正在训的这一份一个字都没收到
+        applySearchParamsTo(model);
         const QString strModel = modelPathOf(strStem);
         if (!strModel.isEmpty()) {
             // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B）：**文件相**从这里开始，整段按 assetStem 持锁（登记表与
@@ -766,6 +786,67 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         return false;
     }
 }
+// 20260920 ZJH 多模板增量：盘上**这一份模板**的资产要是还配套，就直接读回来，不重训。
+//
+// 为什么非做不可：`modelBuildInputsDiffer` 比的是 templates **整串**，所以改一个模板名、
+// 取消一个勾选、甚至界面把数组重新序列化一遍，都会让整个节点判「建模输入变了」→ trainAll。
+// 没有本函数时 trainAll 就是 N 份全量重训：20 MP 的图上一份要几秒，五个模板就是半分钟起步，
+// 而且**同步**跑在 applyParams 上（界面会整个卡住）。有了它，只有**真的变了的那几份**才重训。
+//
+// 判据逐条对齐 loadModel（写侧与读侧必须同口径），差别只在两处：
+//   · 摘要按 spec 算（buildDigest(m_params, spec)），所以比的是**这一份模板**的模型区/掩模/负区域；
+//   · 标识串**不进判据**。model_identifier 不在摘要里（buildInputsJson 不含它），而 HALCON 的
+//     set_generic_shape_model_param 文档写明它是「覆盖当前标识串」、没有"只能训练前设"的限制——
+//     于是**改名的代价是零**：载入后改标识即可，不必为了一个名字重训几秒钟的模型。
+bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const {
+    if (!pSlot) return false;
+    const QString strStem = assetStemOf(spec);
+    if (strStem.isEmpty()) return false;                    // 没有参考图也没有模型文件：无从找起
+    // 20260920 ZJH 与 train/loadModel 抢的是同一批文件，按主干名持同一把锁（并发契约见本文件 assetLockFor）
+    const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(strStem);
+    const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
+    const QString strModel = modelPathOf(strStem);
+    if (!QFile::exists(strModel)) return false;
+    try {
+        double dCentRow = 0, dCentCol = 0;
+        QString strDigest, strTrainedRef;
+        int nSmoothApplied = 0;
+        // 摘要读不出来（文件缺/损坏/缺重心键）→ 重训。这里**不写 pErr**：返回 false 的含义是
+        // 「这一份要重训」而不是「出错了」，把它写成错误会让调用方误以为该中止
+        if (!readModelJsonOf(strStem, &dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, nullptr)) return false;
+        if (strDigest != buildDigest(m_params, spec)) return false;   // 按旧建模参数训的，不认
+        // 换了参考图同样不认（与 loadModel 里那条 Important 1 同一条理由、同一种规范化比法）
+        if (!spec.strRefImage.isEmpty()
+            && normalizePathKey(abi::resolveRecipePath(strTrainedRef)) != normalizePathKey(abi::resolveRecipePath(spec.strRefImage))) {
+            return false;
+        }
+        HalconCpp::HShapeModel model;
+        model.ReadShapeModel(strModel.toStdString().c_str());
+        // 负区域事实位问模型本身，不从 clutterFile 推（与 loadModel 里那条 Minor 同款）
+        const bool bClutter = QString::fromUtf8(model.GetGenericShapeModelParam(HalconCpp::HTuple("use_clutter"))[0].S().Text())
+                              == QStringLiteral("true");
+        if (!spec.strClutterFile.isEmpty() && !bClutter) return false;   // 说好带负区域却没带：宁可重训
+        setParam(model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
+        setParam(model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
+        // 20260920 ZJH 标识串照 spec 现设（**不是**沿用盘上那份）：改名不必重训，见本函数头部
+        if (!spec.strName.isEmpty()) setParam(model, "model_identifier", HalconCpp::HTuple(spec.strName.toUtf8().constData()));
+        // 20260920 ZJH 查找参数必须给这一份补上。漏掉的后果实测过：读回来的模板用的是模型文件里
+        // 存着的那套旧 min_score / angle_end，于是它在图上**一个都匹不到**，而另一份刚训的照常匹到——
+        // 表现成"改了个名字，其中一个模板就不认了"，极难往"载入路径漏了一句"上想
+        applySearchParamsTo(model);
+        pSlot->model = model;
+        pSlot->contours = model.GetShapeModelContours(1);
+        pSlot->strName = spec.strName;
+        pSlot->dRefRow = dCentRow + m_params.originRow();
+        pSlot->dRefCol = dCentCol + m_params.originCol();
+        pSlot->nSmoothApplied = nSmoothApplied;
+        pSlot->bClutter = bClutter;
+        return true;
+    } catch (const HalconCpp::HException&) {
+        return false;   // 模型文件是坏的/版本不认：重训，不抛给上层
+    }
+}
+
 bool ShapeMatchTool::trainAll(QString* pErr) {
     const QVector<TemplateEntry> vecTpl = m_params.templateList();
     // 20260920 ZJH 没配模板列表 = 单模板：原样走老路，m_slots 里放这一份，行为一个字不变
@@ -814,6 +895,14 @@ bool ShapeMatchTool::trainAll(QString* pErr) {
         spec.strName = e.strName;
         // 20260920 ZJH strModelFile 留空：多模板时资产主干名一律按**各自的参考图**推。
         // 节点级那个 modelFile 是单模板时代的"指定一份模型文件"，多模板下它无法表达 N 份，直接不用
+
+        // 20260920 ZJH **增量**：盘上这一份还配套就直接读回来。改一个模板的名字/取消一个勾选时，
+        // 其余 N-1 份走的都是这条路——否则 20 MP 的图上改个名字要等半分钟，而且卡在界面线程上
+        ModelSlot slotLoaded;
+        if (tryLoadSlot(spec, &slotLoaded)) {
+            vecNew.push_back(slotLoaded);
+            continue;
+        }
         if (!train(spec, pErr)) {
             // 20260920 ZJH 先把原因取出来再拼，别在 arg() 里读同一个正在被赋值的对象
             const QString strWhy = pErr ? *pErr : QString();
@@ -898,7 +987,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         // 两种都无从证明模型与当前建模参数配套，一律要求重训
         // 20260909 ZJH 修复轮 1（Minor 7）：这里**不写** m_strNoModelReason —— applyParams 在 loadModel 失败且没有
         // 参考图可重训时会用 `未训练：%1`.arg(strErr) 原样写一遍（本文件 applyParams 末段），两处写同一句纯属重复
-        if (strDigest != buildDigest(m_params)) {
+        if (strDigest != buildDigest(m_params, currentSpec())) {   // 20260920 ZJH 单模板：currentSpec() 就是节点级那三个字段，指纹逐位不变
             m_bHasModel = false;
             if (pErr) *pErr = QStringLiteral("磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
             return false;

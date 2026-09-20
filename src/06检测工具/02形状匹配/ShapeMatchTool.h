@@ -77,7 +77,13 @@ private:
     HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const;
     bool loadModel(QString* pErr);
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
-    void applySearchParams() const;                                       // 查找期参数 → m_model；模型是状态机，每次 applyParams 末尾都要写
+    // 20260920 ZJH 查找期参数 → **每一个**模型。通用 API 的参数住在模型里，一个模型没写到就等于它还用着旧值。
+    // 多模板下这件事必须遍历 m_slots：只写 m_model（= 第一个槽）的话，用户把「最低分数」从 0.5 调到 0.8，
+    // 只有第一个模板照办，其余 N-1 个照旧用 0.5 —— 界面上显示 0.8、实际按 0.5 在放行，一条日志都没有
+    void applySearchParams() const;
+    // 作用在**指定**模型上。train() 用它给刚训好的那一份下发（那时 m_slots 还是旧的一套，
+    // 遍历版会写到旧槽上、漏掉正在训的这份）；tryLoadSlot 用它给刚读回来的那一份下发
+    void applySearchParamsTo(const HalconCpp::HShapeModel& model) const;
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
     QString assetStem() const;                                            // C3：去掉最后一个扩展名
@@ -105,6 +111,13 @@ private:
     // 20260917 ZJH pSmoothApplied 出参回吐摘要里的 smoothApplied（训练时对参考图做过的高斯尺寸）：查找时要对输入图做同样的平滑，
     // 只给 modelFile 的实例没有别的途径知道这个数。老资产缺键 = 0 = 不平滑
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
+    // 20260920 ZJH 多模板：按**主干名**读摘要。无参版是它的单模板入口（主干名 = assetStem()）
+    static bool readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
+                                QString* pRefImage, int* pSmoothApplied, QString* pErr);
+    // 20260920 ZJH 多模板增量：盘上**这一份模板**的资产要是还配套，就直接读回来，不重训。
+    // 成功返回 true 并填好 pSlot；任何一条对不上（三件套缺、摘要不匹配、参考图换了、读模型抛异常）
+    // 都返回 false —— 返回 false 不是错误，是「这一份得重训」，调用方照常走 train()
+    bool tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
     // 20260920 ZJH 多模板：训好的全部模板。单模板时恰好一个元素，且 m_model / m_contours /

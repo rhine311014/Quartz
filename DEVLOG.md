@@ -2,6 +2,44 @@
 
 ## [2026-09-20]
 
+### 19:48 - 多模板增量重训：改一份只重训一份；顺带修掉查找参数只写第一个模板的真错
+- **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp}`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修复 + 新增
+- **修改内容**:
+
+  **① 摘要改成认 TrainSpec。** `buildInputsJson` 原先读的是**节点级**的 modelRoi/maskFile/clutterFile，
+  于是多模板下 N 个槽各自写进自己 `.model.json` 的 paramDigest **逐字相同**，且描述的不是各自那份模板
+  （模型区在每个条目里）。摘要文件里记着「这份模板的参考图」却配着一个节点级指纹，自相矛盾。
+  改成 `buildInputsJson(p, spec)`。**向后兼容是这一步的前提**：单模板时调用方传 `currentSpec()`，
+  它那三个字段逐字就是节点级那三个，序列化结果**逐位不变**——盘上所有老资产照旧匹配，一份都不会被判失配。
+  新加的「单模板跨实例复用」用例就是钉这一条：口径一偏，现场开机第一次跑会全部强制重训且一条错都不报。
+
+  **② 增量重训（`tryLoadSlot`）。** `modelBuildInputsDiffer` 比的是 templates **整串**，所以改一个名字、
+  取消一个勾选、甚至界面把同一份数组重新序列化一遍，都会触发 trainAll。原先那就是 N 份全量重训：
+  20 MP 的图上一份几秒、五个模板半分钟起步，而且**同步**卡在 applyParams 上。现在每一份先试着从盘上读回来
+  （判据逐条对齐 loadModel：三件套在、摘要按 spec 匹、参考图没换、负区域事实位对得上），读不回来才训。
+
+  其中**改名的代价是零**：`model_identifier` 不进摘要，而 HALCON 的 `set_generic_shape_model_param`
+  文档写的是「覆盖当前标识串」、没有"只能训练前设"的限制，所以载入后改标识即可。用例用**文件落盘时间戳**
+  证明这件事——比对内容不行，内容相同也可能是白重训了一遍出了同样的结果。
+
+  **③ 查找参数只写第一个模板（新发现的真错）。** `applySearchParams()` 一直只写 `m_model`，
+  而 `m_model` 在多模板下是**第一个槽**。后果：用户把「最低分数」从 0.5 调到 0.8，只有第一个模板照办，
+  其余 N-1 个照旧按 0.5 放行——界面显示 0.8、实际按 0.5 在判，一条日志都没有。角度范围、查找个数同理。
+  拆成 `applySearchParamsTo(model)`（作用于指定模型）+ `applySearchParams()`（遍历所有槽）。
+  `train()` 必须用前者：那时 `m_slots` 还是上一套（先全训完再整体换），遍历版会写到旧槽上、
+  漏掉正在训的这份。`tryLoadSlot` 也必须调——漏掉时实测的表现是「改个名字，其中一个模板就不认了」，
+  极难往"载入路径漏了一句"上想。
+- **关联功能**: 轮廓匹配 / 多模板
+- **一个值得记下的诊断**: 增量用例第一版红的，现象是"改名后只匹到一个模板"。真因不是改名，
+  是那条用例没设 `numMatches`——多模板时 `num_matches_global_enable` 已打开，缺省的 1 限的是**总数**，
+  两个模板一共只有一个名额。这反过来证明了那个开关确实生效。
+- **闸门**: `--clean-first` 全量重建 CMAKE_EXIT=0、error/warning 0；
+  全量用例 **1005 passed / 0 failed / 1 skipped**（23532 断言）；无头 20 帧 `result=ok`、`watchdogAlarms=0`；
+  GUI 出窗、退出码 0、当日日志 0 条 `[ERROR]` / 0 crash。
+- **未做**: 多模板的**界面**仍未接（模板列表对话框），现在只能在属性表里手填 JSON；
+  N 个模板各有各的参考坐标系而下游只有一套基准系，语义待定。
+
 ### 19:16 - 多模板落地，并修掉评审面板在我在建代码里照出的五个真缺陷
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp,ShapeMatchParams.h,ShapeMatchParams.cpp}`,
   `src/tests/{TestShapeMatch.cpp,TestPropertyModel.cpp,TestTemplateBundle.cpp}`
