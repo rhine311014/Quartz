@@ -1130,3 +1130,74 @@ TEST_CASE("轮廓匹配 09-20: 改建模方式/轮廓阈值必须真的重训（
     }
     CHECK(strDigestImgB == strDigestImgA);
 }
+
+// 20260920 ZJH 多模板的**API 契约用例**（用户 09-20「把多模板一起做进来」）。
+// 在动算子之前先把这条路验通：HALCON 的 find_generic_shape_model 的 ModelID 参数类型是
+// shape_model(-array)，C++ 绑定里有一个静态重载 HShapeModel::FindGenericShapeModel(img, HShapeModelArray, &n)；
+// 每个模型可以 set 'model_identifier'（文档：必须非空、应当唯一），匹到之后能按 'model_identifier'
+// 从结果里读回"这一个实例是哪个模型匹到的"。
+//
+// 这条不成立的话，多模板就只能退化成"逐个模型各查一遍再自己合并"——那不只是慢，
+// 还要自己实现跨模型的重叠剔除（HALCON 在数组查找里是一起做的）。所以先钉住它。
+TEST_CASE("轮廓匹配 09-20: HALCON 契约——一次传一组模型查找，并读回匹到的是哪一个") {
+    // 两个形状差别足够大的件，各自占画面一边
+    HImage img;
+    img.GenImageConst("byte", 400, 300);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rect;  rect.GenRectangle1(100.0, 40.0, 159.0, 139.0);    // 左边：60×100 的矩形
+    HRegion circ;  circ.GenCircle(130.0, 280.0, 45.0);               // 右边：半径 45 的圆
+    img = img.PaintRegion(rect, 220.0, "fill");
+    img = img.PaintRegion(circ, 220.0, "fill");
+
+    // 各训一个模型，分别打上标识
+    const auto trainOne = [&](const HRegion& roiReg, const char* szId) {
+        HShapeModel m;
+        m.CreateGenericShapeModel();
+        m.SetGenericShapeModelParam(HTuple("metric"), HTuple("use_polarity"));
+        m.SetGenericShapeModelParam(HTuple("model_identifier"), HTuple(szId));
+        m.TrainGenericShapeModel(img.ReduceDomain(roiReg));
+        return m;
+    };
+    HRegion roiRect; roiRect.GenRectangle1(90.0, 30.0, 169.0, 149.0);
+    HRegion roiCirc; roiCirc.GenRectangle1(80.0, 230.0, 180.0, 330.0);
+    const HShapeModel mRect = trainOne(roiRect, "矩形件");
+    const HShapeModel mCirc = trainOne(roiCirc, "圆形件");
+
+    // 20260920 ZJH 读回来确认标识真的写进去了——set 成功但读不回来的话，后面按标识分辨实例就无从谈起
+    {
+        const HTuple htId = mRect.GetGenericShapeModelParam(HTuple("model_identifier"));
+        REQUIRE(htId.Length() > 0);
+        CHECK(QString::fromUtf8(htId[0].S().Text()) == QStringLiteral("矩形件"));
+    }
+
+    // **一次把两个模型一起丢进去查**
+    const HShapeModel arr[2] = {mRect, mCirc};
+    const HShapeModelArray models(arr, 2);
+    Hlong nCount = 0;
+    const HGenericShapeModelResult res = HShapeModel::FindGenericShapeModel(img, models, &nCount);
+    INFO("一次查两个模型，找到 " << nCount << " 个实例");
+    REQUIRE(nCount >= 2);   // 两个件都在画面里，两个都该找到
+
+    // 逐个实例读回「是哪个模型匹到的」
+    QStringList lstIds;
+    for (Hlong i = 0; i < nCount; ++i) {
+        const HTuple sel(i);
+        const HTuple htId = res.GetGenericShapeModelResult(sel, "model_identifier");
+        REQUIRE(htId.Length() > 0);
+        lstIds << QString::fromUtf8(htId[0].S().Text());
+    }
+    INFO("匹到的标识：" << lstIds.join(QLatin1Char(',')).toStdString());
+    // 20260920 ZJH 两个标识都要出现——只出现一个说明要么没真的一起查，要么标识没跟着实例走
+    CHECK(lstIds.contains(QStringLiteral("矩形件")));
+    CHECK(lstIds.contains(QStringLiteral("圆形件")));
+
+    // 20260920 ZJH 位置也要对得上：矩形件在左（列 ~90）、圆形件在右（列 ~280）。
+    // 只验"标识都出现"是不够的——标识与实例配错了（张冠李戴）同样会通过上面那两条
+    for (Hlong i = 0; i < nCount; ++i) {
+        const HTuple sel(i);
+        const QString strId = QString::fromUtf8(res.GetGenericShapeModelResult(sel, "model_identifier")[0].S().Text());
+        const double dCol = res.GetGenericShapeModelResult(sel, "column")[0].D();
+        if (strId == QStringLiteral("矩形件")) CHECK(dCol < 200.0);
+        if (strId == QStringLiteral("圆形件")) CHECK(dCol > 200.0);
+    }
+}

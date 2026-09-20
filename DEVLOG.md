@@ -2,6 +2,24 @@
 
 ## [2026-09-20]
 
+### 19:05 - 多模板动工前先验 HALCON 契约：一次传一组模型查找 + 读回匹到的是哪一个
+- **修改文件**: `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 新增
+- **修改内容**: 动算子之前先把多模板的地基验实。三条事实从本机 HALCON 26.05 文档与绑定里核出来，
+  再用一条用例在真实调用上钉死：
+  ① `find_generic_shape_model` 的 `ModelID` 参数类型是 **`shape_model(-array)`**，
+  C++ 绑定有静态重载 `HShapeModel::FindGenericShapeModel(img, HShapeModelArray, &n)`；
+  ② `set_generic_shape_model_param` 支持 `'model_identifier'`（文档明写：必须非空、应当唯一）；
+  ③ `get_generic_shape_model_result` 的可读字段里有 `'model_identifier'`，能逐实例读回是哪个模型匹到的。
+  这条路若不成立，多模板只能退化成「逐个模型各查一遍再自己合并」——不只是慢，还要自己实现跨模型的
+  重叠剔除（HALCON 在数组查找里是一起做的）。
+- **用例的要害**: 不止判「两个标识都出现」——那样标识与实例配错（张冠李戴）照样通过。
+  合成图左边一个矩形件、右边一个圆形件，**逐实例把标识与列坐标对着验**：矩形件必须在左半、圆形件必须在右半。
+- **踩到的绑定偏差**: `HTuple` 元素的 `S()` 返回的是 **`HString` 不是 `const char*`**，要再 `.Text()` 才能进
+  `QString::fromUtf8`；另外测试进程里没有 `HOperatorSet`，设参要用 `HShapeModel::SetGenericShapeModelParam` 成员版。
+- **关联功能**: 轮廓匹配 / 多模板
+
+
 ### 18:45 - 修掉 A 段自己引入的一个静默缺陷：轮廓六键没进重训判据
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改
