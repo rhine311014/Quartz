@@ -276,7 +276,14 @@ bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
         || m_strPolarity != o.m_strPolarity || m_nMaxDeformation != o.m_nMaxDeformation
         || m_dOriginRow != o.m_dOriginRow || m_dOriginCol != o.m_dOriginCol
         || m_nClutterContrast != o.m_nClutterContrast || m_dMaxClutter != o.m_dMaxClutter
-        || m_strTextureMode != o.m_strTextureMode || m_nTemplateSmooth != o.m_nTemplateSmooth || m_nMinSize != o.m_nMinSize;   // 20260917 ZJH 纹理模板三键
+        || m_strTextureMode != o.m_strTextureMode || m_nTemplateSmooth != o.m_nTemplateSmooth || m_nMinSize != o.m_nMinSize   // 20260917 ZJH 纹理模板三键
+        // 20260920 ZJH 从轮廓建模六键**必须**进这个判据。漏掉的后果不是报错而是**静默无效**：
+        // applyParams 会走「只改了查找期键」那条快路，把这几个键当成查找参数写进模型（它们根本不是），
+        // 于是用户把建模方式切到「从轮廓」、或把 Canny 阈值调了一遍，模型纹丝不动、画面毫无变化。
+        // 这正是本算子一路在防的那类错——「跑得通但结果悄悄不对」
+        || m_strModelSource != o.m_strModelSource
+        || m_dEdgeAlpha != o.m_dEdgeAlpha || m_dEdgeLow != o.m_dEdgeLow || m_dEdgeHigh != o.m_dEdgeHigh
+        || m_dMinContourLen != o.m_dMinContourLen || m_nKeepLongest != o.m_nKeepLongest;
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFrom"), m_strImageFrom);

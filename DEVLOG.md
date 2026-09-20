@@ -2,6 +2,24 @@
 
 ## [2026-09-20]
 
+### 18:45 - 修掉 A 段自己引入的一个静默缺陷：轮廓六键没进重训判据
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 今天上午加的六个从轮廓建模参数（`modelSource` / `edgeAlpha` / `edgeLow` / `edgeHigh` /
+  `minContourLen` / `keepLongest`）**一个都没进** `modelBuildInputsDiffer`，也没进 `buildInputsJson`（建模摘要）。
+  后果不是报错而是**静默无效**：`applyParams` 会走「只改了查找期键」那条快路，把这几个键当成查找参数写进模型
+  （它们根本不是），于是用户把建模方式切到「从轮廓」、或把 Canny 阈值调一遍，模型纹丝不动、画面毫无变化——
+  人只会以为参数没生效或者软件坏了。这正是本算子一路在防的那类错，而我自己当天犯了一次。
+  两处都补上，摘要那一处照既有的「只在非缺省时进摘要」做法（与 09-17 纹理三键逐字同一条理由）：
+  缺省值不改变老资产的摘要，盘上已有的模型不会因为算子加了键就被判失配而全部重训。
+  四个 Canny 键整组挂在 `modelSource != image` 之下——图像档时它们是死参数，进摘要只会让老资产平白失配。
+- **用例**: 新增一条回归，判据是**模型真的变了**而不是 applyParams 返回 true（后者漏掉判据照样通过）：
+  ① 只切建模方式 → 落盘轮廓点数必须变、且变成"碎段被扔掉"的那一份；② 只改最短轮廓长度 → 点数必须跟着变，
+  放宽之后留下的轮廓更多；③ 摘要 `paramDigest` 要跟着变（否则换台机器只带 `.gshm` 过去、参数里却是另一套筛选，
+  `loadModel` 会以为摘要对得上而复用一份根本不是按这套参数训的模型）；④ 反过来**图像档下改那几个轮廓键，摘要不能变**。
+- **关联功能**: 轮廓匹配 / 建模摘要
+
+
 ### 08:10 - 轮廓匹配：改名 + 从轮廓建模（用户 09-20「实际功能是轮廓匹配吗」「做 A」）
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`、
   `src/09界面/主题/ToolCatalog.cpp`、`src/tests/{TestShapeMatch.cpp,TestPropertyModel.cpp}`

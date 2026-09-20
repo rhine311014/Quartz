@@ -242,6 +242,20 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p) {
     if (p.textureMode() != QStringLiteral("auto")) o.insert(QStringLiteral("textureMode"), p.textureMode());
     if (p.templateSmooth() != 0) o.insert(QStringLiteral("templateSmooth"), p.templateSmooth());
     if (p.minSize() != 0) o.insert(QStringLiteral("minSize"), p.minSize());
+    // 20260920 ZJH 从轮廓建模六键，同样**只在非缺省时**进摘要（与上面纹理三键逐字同一条理由）：
+    // 缺省值不改变老资产的摘要，盘上已有的模型不会因为算子加了键就被判「不匹配」而全部重训。
+    // 这六个键真真切切改变模型长什么样——不进摘要的话，换台机器只带 .gshm 过去、
+    // 参数里却写着另一套轮廓筛选，loadModel 会认为「摘要对得上」而复用一份根本不是按这套参数训的模型
+    if (p.modelSource() != QStringLiteral("image")) {
+        o.insert(QStringLiteral("modelSource"), p.modelSource());
+        // 20260920 ZJH 这四个只在轮廓档才影响模型，所以整组挂在 modelSource 之下一起进：
+        // 图像档时它们是死参数，进摘要只会让一批老资产平白失配
+        o.insert(QStringLiteral("edgeAlpha"), p.edgeAlpha());
+        o.insert(QStringLiteral("edgeLow"), p.edgeLow());
+        o.insert(QStringLiteral("edgeHigh"), p.edgeHigh());
+        o.insert(QStringLiteral("minContourLen"), p.minContourLen());
+        o.insert(QStringLiteral("keepLongest"), p.keepLongest());
+    }
     return o;
 }
 // 20260909 ZJH U1-d 终审 C2：上面那份 JSON 的 MD5，写进 .model.json 的 paramDigest、读回来逐字比较。

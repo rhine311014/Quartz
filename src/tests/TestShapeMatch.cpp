@@ -1011,3 +1011,122 @@ TEST_CASE("轮廓匹配 09-20: 高低阈写反当场拒绝（且只在轮廓档�
         CHECK(o.value("modelSource").toString() == QStringLiteral("image"));
     }
 }
+
+// 20260920 ZJH 这一条钉的是一个**我在 09-20 当天引入又当天发现的缺陷**：
+// 从轮廓建模的六个新参数（modelSource / edgeAlpha / edgeLow / edgeHigh / minContourLen / keepLongest）
+// 一开始没有进 modelBuildInputsDiffer，也没有进 buildInputsJson。
+// 漏掉的后果不是报错，而是**静默无效**——applyParams 会走「只改了查找期键」那条快路，
+// 把这几个键当成查找参数写进模型（它们根本不是），于是用户把建模方式切到「从轮廓」、
+// 或把 Canny 阈值调了一遍，模型纹丝不动、画面毫无变化，人只会以为参数没生效或者软件坏了。
+//
+// 判据必须是**模型真的变了**，不能只判 applyParams 返回 true——那样漏掉判据照样通过。
+// 这里比的是落盘的 .contours.hobj 点数：两档的轮廓来源不同，点数必然不同。
+TEST_CASE("轮廓匹配 09-20: 改建模方式/轮廓阈值必须真的重训（不能走查找期快路静默无效）") {
+    const QString strDir = tempDir("rebuild");
+    DirGuard guard{strDir};
+
+    // 带点阵纹理的件：两档差别明显，点数才比得出来
+    HImage img = synthPart();
+    {
+        HRegion dots;
+        dots.GenEmptyRegion();
+        for (Hlong r = 84; r < 114; r += 8) {
+            for (Hlong c = 74; c < 124; c += 8) {
+                HRegion one;
+                one.GenRectangle1(static_cast<double>(r), static_cast<double>(c),
+                                  static_cast<double>(r + 3), static_cast<double>(c + 3));
+                dots = dots.Union2(one);
+            }
+        }
+        img = img.PaintRegion(dots, 60.0, "fill");
+    }
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    img.WriteImage("png", 0, strRef.toStdString().c_str());
+
+    const auto countPts = [&]() {
+        HXLDCont cont;
+        cont.ReadObject((strDir + QStringLiteral("/ref.contours.hobj")).toStdString().c_str());
+        Hlong nTotal = 0;
+        for (Hlong i = 1; i <= cont.CountObj(); ++i) {
+            HTuple htRow, htCol;
+            cont.SelectObj(i).GetContourXld(&htRow, &htCol);
+            nTotal += htRow.Length();
+        }
+        return nTotal;
+    };
+
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    // 同一个实例：先按图像档训一次
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(78.0, 68.0, 121.0, 131.0));
+    ps.set("modelSource", "image");
+    ps.set("textureMode", "off");
+    ps.set("contrast", 20);
+    ps.set("contrastLow", 10);
+    ps.set("minSize", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nImage = countPts();
+    CHECK(nImage > 0);
+
+    // ① **只把建模方式切到轮廓档**，别的一个字不改 → 必须重训
+    ps.set("modelSource", "contour");
+    ps.set("minContourLen", 40.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nContour = countPts();
+    INFO("图像档点数 = " << nImage << "，切到轮廓档之后 = " << nContour);
+    CHECK(nContour != nImage);          // 模型真的换了
+    CHECK(nContour < nImage * 0.7);     // 而且换成了"碎段被扔掉"的那一份
+
+    // ② **只改轮廓筛选阈值**，别的一个字不改 → 同样必须重训
+    ps.set("minContourLen", 5.0);       // 放宽到几乎不筛
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nLoose = countPts();
+    INFO("最短长度 40 → " << nContour << "，放宽到 5 → " << nLoose);
+    CHECK(nLoose != nContour);          // 阈值改了，模型必须跟着变
+    CHECK(nLoose > nContour);           // 筛得松 → 留下的轮廓更多
+
+    // ③ 建模摘要也要跟着变：否则换台机器只带 .gshm 过去、参数里却是另一套筛选，
+    // loadModel 会以为"摘要对得上"而复用一份根本不是按这套参数训的模型
+    QString strDigestLoose;
+    {
+        QFile f(strDir + QStringLiteral("/ref.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        strDigestLoose = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("paramDigest")).toString();
+    }
+    CHECK_FALSE(strDigestLoose.isEmpty());
+    ps.set("minContourLen", 40.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QString strDigestTight;
+    {
+        QFile f(strDir + QStringLiteral("/ref.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        strDigestTight = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("paramDigest")).toString();
+    }
+    CHECK(strDigestTight != strDigestLoose);
+
+    // ④ 20260920 ZJH 反过来也要成立：**图像档下**改那几个轮廓键，摘要**不能**变——
+    // 它们在这一档是死参数，让它们进摘要会把盘上一批老资产平白判成失配、全部重训一遍
+    ps.set("modelSource", "image");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QString strDigestImgA;
+    {
+        QFile f(strDir + QStringLiteral("/ref.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        strDigestImgA = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("paramDigest")).toString();
+    }
+    ps.set("edgeAlpha", 3.3);            // 只动轮廓档才用得上的键
+    ps.set("minContourLen", 999.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QString strDigestImgB;
+    {
+        QFile f(strDir + QStringLiteral("/ref.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        strDigestImgB = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("paramDigest")).toString();
+    }
+    CHECK(strDigestImgB == strDigestImgA);
+}
