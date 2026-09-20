@@ -14,6 +14,26 @@ namespace quartz::tools {
 //   · loadModel() 只认「摘要（<stem>.model.json 的 paramDigest）与当前建模参数一致」且「参考图与训练时同一张
 //     （仅在当前 refImage 非空时校验）」的模型；不满足就作废，交给 applyParams 走「有参考图当场重训 /
 //     没有则 run() 报 ConfigError」
+// 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）：**一个模板要训练需要知道的全部东西**。
+// 抽它出来的唯一目的，是让 train() 从「读 m_params 的那四个字段」变成「读传进来的这一份」——
+// 单模板时这一份由 m_params 现构（currentSpec），行为按构造与今天逐字相同；
+// 多模板时外层对每个模板构一份、各训一次。
+//
+// 为什么只装这五个字段：它们是**每个模板各有一份**的东西（各自的参考图、各自框的区域、各自的掩模与负区域）。
+// 其余训练期参数（对比度、金字塔层数、极性、缩放、纹理模板…）全节点共用一套，不进这里——
+// 尤其 min_contrast 必须全节点一个值：HALCON 文档明写，一组模型一起查找时若各自的 min_contrast 不同，
+// find_generic_shape_model 会**取其中最小的**，等于悄悄把别的模型的抗噪门槛拉低。别把它挪进模板。
+struct TrainSpec {
+    QString strRefImage;     // 这一个模板的参考图（相对 recipes）
+    QString strModelFile;    // 显式模型文件；空 = 资产主干名按 refImage 推
+    Rect1   roi;             // 这一个模板在参考图上框的区域
+    QString strMaskFile;     // 这一个模板的掩模
+    QString strClutterFile;  // 这一个模板的负区域
+    // 20260920 ZJH 模板名 = HALCON 的 'model_identifier'。单模板时为空串（不设这个参数，与今天完全一致）。
+    // 多模板时**必须互不相同**——文档明写：各模型标识不同才能把实例归回它是被哪个模型匹到的，否则抛异常
+    QString strName;
+};
+
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -30,6 +50,10 @@ public:
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
     bool train(QString* pErr);
+    // 20260920 ZJH 多模板：训练**一份指定的模板**。上面那个无参版本是它的单模板入口
+    // （train(currentSpec(), pErr)），老路径行为按构造不变。
+    // spec.strName 非空时会给模型设 'model_identifier'——多模板一起查找时靠它把实例归回是谁匹到的
+    bool train(const TrainSpec& spec, QString* pErr);
     // 20260920 ZJH 用户 09-20「从轮廓建模」：在训练域里提亚像素轮廓并按长度筛。
     // 只在 modelSource == contour 时调。返回的 XLD 直接喂 train_generic_shape_model
     // （HALCON 的 Template 参数既收图也收 XLD，不必像常见做法那样先画到二值图再训——
@@ -41,12 +65,23 @@ private:
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
     QString assetStem() const;                                            // C3：去掉最后一个扩展名
+    // 20260920 ZJH 多模板：按某一份 TrainSpec 算资产主干名。规则与 assetStem() 逐字相同
+    // （modelFile 优先，否则 refImage，去掉最后一个扩展名）——**每个模板的资产由它自己的参考图决定**，
+    // 不用 `<stem>.t0/.t1` 这种按下标的命名：用户重排模板顺序会让资产整体错位，而且错得没有任何提示
+    static QString assetStemOf(const TrainSpec& spec);
+    TrainSpec currentSpec() const;   // 20260920 ZJH 由 m_params 现构一份（单模板路径）
     QString modelPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
+    // 20260920 ZJH 多模板：按给定主干名算三份资产的路径。无参版本是它们的单模板入口，
+    // 两者必须同口径——写侧按它命名、读侧按它找，口径一偏盘上所有模型都会被判成找不到
+    static QString modelPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
+    static QString contoursPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
+    static QString modelJsonPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
     QString contoursPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
     QString modelJsonPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
     // 20260908 ZJH SM 后续波 W1-3：只把训练摘要写到 `<stem>.model.tmp.json`，**不改名**——三份资产的改名由
     // train() 里的 commitAssets 一起做（写全 → 再提交），中途失败才不会在盘上留下新旧混装的组合
-    bool writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const;
+    // 20260920 ZJH 多模板：摘要要写进**这一份模板**的 .model.json，并且记的是**这一份**的参考图
+    bool writeModelJsonTmp(const TrainSpec& spec, const QString& strStem, double dCentRow, double dCentCol, QString* pErr) const;
     // 20260909 ZJH U1-d 终审 C2：pDigest 出参回吐摘要里的 paramDigest（建模输入 MD5），loadModel 拿它与当前参数
     // 现算的 buildDigest 比对，对不上就不复用盘上那份模型。老资产没有这个键时回吐空串（同样按不匹配处理）
     // 20260909 ZJH 修复轮 1（Important 1）：pRefImage 出参回吐摘要里的 refImage（训练这份模型时用的那张参考图），

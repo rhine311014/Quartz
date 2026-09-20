@@ -2,6 +2,25 @@
 
 ## [2026-09-20]
 
+### 19:40 - 多模板第一步：把「训练一份模板要什么」抽成 TrainSpec（行为不变的重构）
+- **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp}`
+- **修改类型**: 重构
+- **修改内容**: `train()` 原本直接读 `m_params` 的四个字段（refImage / modelRoi / maskFile / clutterFile）。
+  多模板下这四个是**每个模板各有一份**的东西，所以抽成 `TrainSpec`：`train(const TrainSpec&, QString*)` 读它，
+  无参的 `train(QString*)` 变成 `train(currentSpec(), pErr)` 的单模板入口——**行为按构造与今天逐字相同**。
+  资产路径同理加了按主干名的静态版（`modelPathOf` / `contoursPathOf` / `modelJsonPathOf`），无参版是它们的单模板入口。
+  `writeModelJsonTmp` 也改成吃 spec：摘要里记的必须是**这一份模板**的参考图/区域/掩模——记成节点级的会让
+  N 份摘要全指向同一张参考图，换台机器只带资产过去时 `loadModel` 会拿错的参考图去判「是不是同一张」。
+- **两条刻意的取舍**（都写进了注释）:
+  · **资产主干名由每个模板自己的参考图决定**，不用 `<stem>.t0/.t1` 这种按下标的命名——用户重排模板顺序
+  会让资产整体错位，而且错得没有任何提示；
+  · **`min_contrast` 不进 TrainSpec**，它必须全节点一个值：HALCON 文档明写，一组模型一起查找时若各自的
+  `min_contrast` 不同，`find_generic_shape_model` 会**取其中最小的**，等于悄悄把别的模型的抗噪门槛拉低。
+- **验证**: 全量 **1000 passed / 0 failed / 1 skipped**；0 警告。这一步的安全网正是形状匹配那十几条既有用例——
+  重构若改了行为，它们会当场翻。
+- **关联功能**: 轮廓匹配 / 多模板
+
+
 ### 19:05 - 多模板动工前先验 HALCON 契约：一次传一组模型查找 + 读回匹到的是哪一个
 - **修改文件**: `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增

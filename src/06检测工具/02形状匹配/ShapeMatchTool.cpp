@@ -285,6 +285,29 @@ QString ShapeMatchTool::assetStem() const {
     const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
+QString ShapeMatchTool::assetStemOf(const TrainSpec& spec) {
+    // 20260920 ZJH 与 assetStem() 逐字同一套规则，只是读的是 spec 而不是 m_params。
+    // 两份实现必须同口径：写侧按它命名、读侧按它找，口径一偏盘上所有模型都会被判成找不到
+    const QString strBase = !spec.strModelFile.isEmpty() ? abi::resolveRecipePath(spec.strModelFile)
+                                                         : abi::resolveRecipePath(spec.strRefImage);
+    if (strBase.isEmpty()) return QString();
+    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
+    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    return nDot > nSlash ? strBase.left(nDot) : strBase;
+}
+
+TrainSpec ShapeMatchTool::currentSpec() const {
+    // 20260920 ZJH 单模板路径：这一份就是节点自己那四个字段。strName 留空 = 不设 model_identifier，
+    // 与今天的行为逐字相同（只有多模板才需要标识，而标识一旦设了就要保证互不相同）
+    TrainSpec spec;
+    spec.strRefImage = m_params.refImage();
+    spec.strModelFile = m_params.modelFile();
+    spec.roi = m_params.modelRoi();
+    spec.strMaskFile = m_params.maskFile();
+    spec.strClutterFile = m_params.clutterFile();
+    return spec;
+}
+
 bool ShapeMatchTool::loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const {
     const QString strPath = abi::resolveRecipePath(strRel);
     if (!QFile::exists(strPath)) { if (pErr) *pErr = QStringLiteral("%1文件不存在：%2").arg(QString::fromUtf8(szWhat), strPath); return false; }
@@ -328,12 +351,16 @@ void ShapeMatchTool::applySearchParams() const {
     setParam(m_model, "subpixel", HalconCpp::HTuple(m_params.subpixel().toUtf8().constData()));
     setParam(m_model, "timeout", m_params.timeoutMs() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())) : HalconCpp::HTuple("false"));
 }
-bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString* pErr) const {
-    const Rect1 r = m_params.modelRoi();
+bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& strStem, double dCentRow, double dCentCol, QString* pErr) const {
+    // 20260920 ZJH 多模板：摘要记的必须是**这一份模板**的参考图/区域/掩模，不是节点级那四个字段。
+    // 单模板时 spec 由 currentSpec() 现构、两者逐字相同；多模板时每份资产各记各的，
+    // loadModel 读回来比对的也是各自那一份——记成节点级的会让 N 份摘要全都指向同一张参考图，
+    // 换台机器只带资产过去时，loadModel 会拿错的参考图去判"是不是同一张"
+    const Rect1 r = spec.roi;
     QJsonObject o;
-    o.insert(QStringLiteral("refImage"), m_params.refImage());
-    o.insert(QStringLiteral("maskFile"), m_params.maskFile());
-    o.insert(QStringLiteral("clutterFile"), m_params.clutterFile());
+    o.insert(QStringLiteral("refImage"), spec.strRefImage);
+    o.insert(QStringLiteral("maskFile"), spec.strMaskFile);
+    o.insert(QStringLiteral("clutterFile"), spec.strClutterFile);
     o.insert(QStringLiteral("roi"), QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
     o.insert(QStringLiteral("domainCentroidRow"), dCentRow);
     o.insert(QStringLiteral("domainCentroidCol"), dCentCol);
@@ -356,7 +383,7 @@ bool ShapeMatchTool::writeModelJsonTmp(double dCentRow, double dCentCol, QString
     // 不是内部的临时名），所以下面三处消息统一用 strFinal 而不是 f.fileName()
     // 20260908 ZJH SM 后续波 W1-3：本函数只负责**写 .tmp**，改名交给 train() 里的 commitAssets 与另外两份一起做
     // （函数名也从 writeModelJson 改成 writeModelJsonTmp，免得读的人以为正式文件在这里就已经落定了）
-    const QString strFinal = modelJsonPath();
+    const QString strFinal = modelJsonPathOf(strStem);
     QFile f(tmpPathOf(strFinal));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(strFinal); return false; }
     // 20260907 ZJH 修复轮 1（Minor）：磁盘满/权限被收回等情况下 write() 可能只写一部分而不报错（返回值 < 待写字节数），
@@ -422,8 +449,12 @@ HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src,
     return sel;
 }
 
-bool ShapeMatchTool::train(QString* pErr) {
-    const QString strRef = abi::resolveRecipePath(m_params.refImage());
+// 20260920 ZJH 多模板：单模板入口。行为按构造与今天逐字相同——currentSpec() 就是节点自己那四个字段
+bool ShapeMatchTool::train(QString* pErr) { return train(currentSpec(), pErr); }
+
+bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
+    const QString strStem = assetStemOf(spec);
+    const QString strRef = abi::resolveRecipePath(spec.strRefImage);
     if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
     // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B，锁粒度收窄）：本函数分**计算相**与**文件相**两段，只有文件相持锁。
     // 计算相（ReadImage / ReduceDomain / TrainGenericShapeModel / GetShapeModelContours 与对比度估计读回）碰的全是
@@ -438,7 +469,7 @@ bool ShapeMatchTool::train(QString* pErr) {
         if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();
         // 20260903 ZJH 偏差：ShapeMatchParams.h 里 Rect1 是命名空间级结构体（quartz::tools::Rect1），不是嵌套在
         // ShapeMatchParams 里的成员类型，写成 ShapeMatchParams::Rect1 编译不过（C2039）；同一命名空间下直接用 Rect1
-        const Rect1 r = m_params.modelRoi();
+        const Rect1 r = spec.roi;
         // 20260917 ZJH 用户现场复盘：缺省方案的参考图是 640×512 的示例图，工作图换成 20 MP 相机图后在图上画区域，属性表一提交就按旧参考图
         // 当场重训，区域整个落在参考图之外——HALCON 视 clip_region 状态要么把区域裁成空（「训练区为空」），要么在 reduce_domain 报
         // #3111「At least one input object has an empty region」，两句都与用户的操作对不上号。先按图幅核一遍，说清尺寸和该怎么办
@@ -456,16 +487,16 @@ bool ShapeMatchTool::train(QString* pErr) {
         HalconCpp::HRegion roi;
         roi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
         HalconCpp::HRegion domain = roi;
-        if (!m_params.maskFile().isEmpty()) {
+        if (!spec.strMaskFile.isEmpty()) {
             HalconCpp::HRegion mask;
-            if (!loadRegionFile(m_params.maskFile(), ref, "掩模", &mask, pErr)) { m_bHasModel = false; return false; }
+            if (!loadRegionFile(spec.strMaskFile, ref, "掩模", &mask, pErr)) { m_bHasModel = false; return false; }
             domain = roi.Difference(mask);   // 20260907 ZJH 训练域 = ROI − 掩模：HALCON 以模板图的 domain 为模型 ROI，掩模不需要别的 API
         }
         double dCentRow = 0, dCentCol = 0;
         if (domain.AreaCenter(&dCentRow, &dCentCol) <= 0) { if (pErr) *pErr = QStringLiteral("训练区为空（被掩模全部遮住或区域尺寸为 0）"); m_bHasModel = false; return false; }
         HalconCpp::HRegion clutter;
-        m_bClutter = !m_params.clutterFile().isEmpty();
-        if (m_bClutter && !loadRegionFile(m_params.clutterFile(), ref, "负区域", &clutter, pErr)) { m_bHasModel = false; return false; }
+        m_bClutter = !spec.strClutterFile.isEmpty();
+        if (m_bClutter && !loadRegionFile(spec.strClutterFile, ref, "负区域", &clutter, pErr)) { m_bHasModel = false; return false; }
         // 20260917 ZJH 纹理模板（用户 09-17「训练出来干扰太多」）。一次训练封成 trainWith：平滑尺寸 / 高低阈 / 最小段长 / 强制层数
         // 四个可变量，其余训练期参数照 applyTrainParams。参考图先按 nSmooth 做高斯再 reduce_domain——查找时 run() 按 m_nSmoothApplied
         // 对输入图做同样的平滑，模型是在平滑图上训的，边缘剖面要对得上
@@ -627,15 +658,15 @@ bool ShapeMatchTool::train(QString* pErr) {
         m_model = model;
         m_contours = contours;
         applySearchParams();
-        const QString strModel = modelPath();
+        const QString strModel = modelPathOf(strStem);
         if (!strModel.isEmpty()) {
             // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B）：**文件相**从这里开始，整段按 assetStem 持锁（登记表与
             // 规范化见 assetLockFor / normalizePathKey）。上面的计算相不在锁内，两条线程可以同时算各自的模型，
             // 到这里才排队——同一批文件在任一时刻只有一个写者，而工位线程最多等对方的**写盘**，不等对方的训练
-            const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(assetStem());
+            const std::shared_ptr<std::mutex> pAssetLock = assetLockFor(strStem);
             const std::lock_guard<std::mutex> lockAssets(*pAssetLock);
-            const QString strCont = contoursPath();
-            const QString strJson = modelJsonPath();
+            const QString strCont = contoursPathOf(strStem);
+            const QString strJson = modelJsonPathOf(strStem);
             // 20260909 ZJH 修复轮 1（B）：文件相自带一层 try/catch，**只为了让失败清理留在锁内**。C++ 先栈展开、
             // 再进 handler：清理若放在函数末尾那个外层 catch 里，跑到那儿时本地的 lock_guard 已经析构、锁已经放掉，
             // dropTmpFiles 就成了裸奔，正好是「A 的 catch 删掉 B 刚写好的 .tmp」那条撞法。这里清完原样 `throw;`，
@@ -653,7 +684,7 @@ bool ShapeMatchTool::train(QString* pErr) {
                 const QString strTmpCont = tmpPathOf(strCont);
                 m_model.WriteShapeModel(strTmpModel.toStdString().c_str());
                 m_contours.WriteObject(strTmpCont.toStdString().c_str());
-                if (!writeModelJsonTmp(dCentRow, dCentCol, pErr)) {
+                if (!writeModelJsonTmp(spec, strStem, dCentRow, dCentCol, pErr)) {
                     // 20260908 ZJH 摘要 .tmp 都没写成（磁盘满/权限），此时一份都还没提交——把前两份 .tmp 清掉即可，
                     // **不**动正式 json：盘上那套旧资产此刻仍然是自洽的，删它等于白毁一份还能用的模型
                     dropTmpFiles({strModel, strCont, strJson});
