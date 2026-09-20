@@ -74,7 +74,8 @@ public:
     // 20260909 ZJH 只问"区域会话或检视"，不含普通 ROI 编辑。原 EditorWindow::onPropButton 的两道重入闸判的
     // 正是这个更窄的条件——「训练」在普通 ROI 编辑期是**允许**的（训练只读工作图，不碰 drawing object），
     // 用 sessionActive() 会把它一并挡掉，那是行为改变
-    bool regionOrInspectActive() const { return m_session.active() || m_bInspecting; }
+    // 20260920 ZJH 原名 regionOrInspectActive；「检视」已删（见 ShapeMatchParams.cpp），只剩区域会话这一半
+    bool regionSessionActive() const { return m_session.active(); }
 
     // ---- 训练链 ----
     bool trainCurrentNode(QString* pErr, QString* pRefPath);
@@ -99,8 +100,6 @@ public:
     void endRegionSession();
 
     // ---- 检视模式 ----
-    bool beginInspect();
-    void endInspect();
 
     // 20260909 ZJH 关窗 / 换节点前：进行中的一切取消并把界面收回去。三种态互斥，按"最外层的先收"的顺序判
     void cancelAll();
@@ -171,7 +170,6 @@ private:
     RegionEditSession m_session;         // active()==false 时没有进行中的区域会话
     HalconCpp::HImage m_hoSessionRef;    // 会话底图（算初始图形的中心/半径用）
     QString           m_strSessionShape; // 「新图形」时选的形状，「加入」时按它转区域
-    bool              m_bInspecting = false;   // 20260908 ZJH SM Task 9：检视模式是否进行中（beginInspect/endInspect 成对置位）
     // 20260919 ZJH 「这一笔是加还是擦」。onRegionErase 置位 → endRoiEdit(true) 同步走到 onRoiEdited
     // 的会话分支 → 那里按它选模式并**立刻复位**。为什么用一个一次性标志而不是给 onRoiEdited 加参数：
     // 那个槽接的是视图的 roiEdited 信号（签名固定，且同一个槽还服务普通 ROI 编辑那条路），

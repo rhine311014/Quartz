@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QLabel;
+namespace quartz::ui { class ElidedChip; }   // 20260920 ZJH 会让路的 chip（见 ElidedChip.h 的头注）
 class QPushButton;
 class QButtonGroup;
 class QComboBox;   // 20260914 ZJH M1-T2：换型下拉，只在 .cpp 里 new
@@ -106,12 +107,14 @@ private:
     void refreshAppModeStyle();   // 20260914 ZJH 两段谁选中给谁 [primary="true"]，同 refreshViewModeStyle
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
-    QLabel*      m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
+    ElidedChip*  m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
     QComboBox*   m_pRecipeCombo  = nullptr;  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
-    QLabel*      m_pStationChip  = nullptr;  // 工位 · 触发模式
+    ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
+    // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
+    // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控
     QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
-    QLabel*      m_pCameraChip   = nullptr;  // 相机链路
-    QLabel*      m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
+    ElidedChip*  m_pCameraChip   = nullptr;  // 相机链路
+    ElidedChip*  m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
     // 20260913 ZJH H2：判异提示的自动消失定时器。用成员定时器而不是 QTimer::singleShot：
     // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
     // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒

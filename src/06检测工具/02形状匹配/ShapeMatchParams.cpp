@@ -46,7 +46,14 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 老方案逐位不变——改的只是属性表把它们摆在哪一层
         abi::ParamSpec bMask = button("editMask", "编辑掩模", "在参考图上画要忽略的区域（可累加多个图形）"); bMask.tier = T::Expert; v.push_back(bMask);
         abi::ParamSpec bClutter = button("editClutter", "编辑负区域", "在参考图上画不该出现东西的区域；找到的实例若此处有杂波则按 maxClutter 剔除"); bClutter.tier = T::Expert; v.push_back(bClutter);
-        v.push_back(button("inspect", "检视", "在参考图上叠显模型轮廓、训练域、掩模、负区域与原点，并回显自动估计的对比度"));
+        // 20260920 ZJH 「检视」按钮已删（用户 09-20：「取消检视，增加一个测试运行按钮，
+        // 每次测试点击检视都要关了才能测试下一张」）。
+        // 它的问题不在于信息不对，而在于它是一个**独占视图的会话态**：beginInspect 会 emit sessionStateChanged(true)，
+        // 于是设置窗口顶栏的「换图…」「抓当前帧」「试跑一帧」「运行到此」四颗键同时灰掉，
+        // 只剩区域条那颗「关闭」——要测下一张图就必须先退出它，与"一张接一张地测"直接冲突。
+        // 删它**不丢任何信息**：设置窗口里的「模板浏览窗」读的就是同一份 loadTemplateArtifacts
+        // （轮廓 / 训练域 / 掩模 / 负区域 / 原点十字，还多一条金字塔层次滑块），
+        // 而且目标或参数一变就自动刷新，不占视图、不用关。检视本来就是同一份信息的一个会阻塞人的旧入口。
         // ---- 现场 / 查找 ----
         v.push_back(dbl("minScore", "最低分数", T::Field, "查找", 0.5, 0.1, 1.0));
         abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", -180.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);

@@ -46,14 +46,15 @@ void NodeSetupController::setTarget(const QString& strStation, const QString& st
 bool NodeSetupController::sessionActive() const {
     // 20260909 ZJH 三种"图上交互进行中"合成一个判据：宿主要问的从来都是"现在能不能动画面/能不能开另一个
     // drawing object"，把三个标志摆在宿主那边各判各的，迟早出现某一处漏判一种
-    return m_session.active() || m_bInspecting || m_view.roiEditing();
+    return m_session.active() || m_view.roiEditing();   // 20260920 ZJH 「检视」已删
 }
 
 void NodeSetupController::cancelAll() {
-    // 20260909 ZJH 三种态互斥（onPropButton 的重入闸保证同时只有一种在跑），按"最外层的先收"的顺序判：
-    // 检视 → 区域会话 → 光有一个 ROI 编辑挂着。endRoiEdit(false) 会同步走到 onRoiEditCancelled 完成收尾
-    if (m_bInspecting) endInspect();
-    else if (m_session.active()) endRegionSession();
+    // 20260909 ZJH 两种态互斥（onPropButton 的重入闸保证同时只有一种在跑），按"最外层的先收"的顺序判：
+    // 区域会话 → 光有一个 ROI 编辑挂着。endRoiEdit(false) 会同步走到 onRoiEditCancelled 完成收尾
+    // 20260920 ZJH 原来这一串的第一支是「检视」，随检视一起删了——删的时候要把这里的 else if 提成 if，
+    // 否则就是一个悬空的 else（编译期会报，但同类改动里漏掉 else 链首的情况值得在此留一句）
+    if (m_session.active()) endRegionSession();
     else if (m_view.roiEditing()) m_view.endRoiEdit(false);
 }
 
@@ -222,8 +223,8 @@ void NodeSetupController::onRoiEditRequested(const QString& strKey, const QStrin
     // 20260908 ZJH 裁定 T8-1：会话/检视期属性面板仍可交互（只锁了画布选中），若该节点还有别的 Roi 型参数
     // （如形状匹配的 modelRoi），点它的「在图上编辑」会顶掉会话正占用的 drawing object 或另开一个编辑态——
     // 会话期只准会话自己开 drawing object，这里先拒绝，不让 beginRoiEdit 有机会跑
-    if (m_session.active() || m_bInspecting) {
-        hint(QStringLiteral("请先完成或取消当前的区域编辑/检视"), true);
+    if (m_session.active()) {
+        hint(QStringLiteral("请先完成或取消当前的区域编辑"), true);
         return;
     }
     // 20260904 ZJH PropertyPanel::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先把 drawing object
@@ -405,7 +406,7 @@ void NodeSetupController::onRoiEditCancelled() {
     // 20260907 ZJH 会话（或检视）期间丢弃这一笔（onRegionNewShape 重开一笔前先 endRoiEdit(false)、onRegionFinish
     // 收尾前也会走一次）不等于退出会话——那只是"这一笔没加入"，m_session 本身、静态底图、区域编辑条都还在，
     // 什么都不用做。真正退出会话走 onRegionCancel/onRegionFinish → endRegionSession，不经过这里
-    if (m_session.active() || m_bInspecting) return;
+    if (m_session.active()) return;   // 20260920 ZJH 「检视」已删
     // 20260904 ZJH HalconView::roiEditCancelled：用户点了「取消」触发 endRoiEdit(false)；也可能是 beginRoiEdit
     // 自身失败（窗口未就绪 / ROI JSON 缺键 / HALCON 异常）时同步发出，或下一次 beginRoiEdit 顶部"先取消
     // 上一个"时发出。三种情况都只需要清掉三元组并把界面复原，不需要弹框——beginRoiEdit 内部已经用
@@ -629,7 +630,6 @@ void NodeSetupController::onRegionFinish() {
 void NodeSetupController::onRegionCancel() {
     // 20260907 ZJH 一个按钮两种文案：区域编辑条 Edit 模式下是「取消」，Inspect 模式下是「关闭」（PreviewStrip
     // 内部按 RegionBarMode 决定文案），两者发的都是同一个 regionCancel 信号——按"当前哪种模式在跑"分派
-    if (m_bInspecting) { endInspect(); return; }
     if (m_session.active()) endRegionSession();
 }
 
@@ -655,50 +655,8 @@ void NodeSetupController::endRegionSession() {
     finishRoiUi();
 }
 
-// ============================================================================
-// 检视模式（原 EditorWindow::beginInspect / endInspect，逐字搬）：在参考图上叠显已训练模型的轮廓/训练域原点/
-// 掩模/负区域与估计对比度，供用户核对训练结果，不做任何写操作。界面复用 ROI 编辑那一套 enterRoiUi/finishRoiUi，
-// 静态底图与叠加走 beginStaticImage/setStaticOverlays/setEditRegion（同 beginRegionSession，只是这里画的是只读信息）
-// ============================================================================
-
-bool NodeSetupController::beginInspect() {
-    const QString strStation = m_strTargetStation, strNode = m_strTargetNode;
-    // 20260909 ZJH U1-e B（设计 §4.1）：读文件那一整段（stem 规则、缺键校验、轮廓平移、掩模/负区域）已搬进
-    // loadTemplateArtifacts——模板浏览窗要显示**同一份**资产，两处各读一遍必然分叉。本函数从此只负责
-    // "进检视这个界面状态"：判定与文案一个字都没变（失败原因原样进弹框）
-    const TemplateArtifacts art = loadTemplateArtifacts(m_solution, strStation, strNode);
-    if (!art.bValid) {
-        // 20260909 ZJH 四种失败原因（尚未训练 / 缺 .model.json / 摘要不完整 / 读资产失败）在 strError 里已经
-        // 是成句的人话，这里不再拼装第二层措辞——加前缀只会变成「Quartz：尚未训练（参考图不存在：…）」这种套娃
-        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), art.strError);
-        return false;
-    }
-    // 20260909 ZJH 视图三步的顺序与原实现一致：先换静态底图（叠加要画在它上面），掩模走 setEditRegion 的
-    // 半透明填充通道（与区域会话同一种颜色语义，检视期只读、不能再编辑），最后交叠加。
-    // 与原实现的差异：原来 beginStaticImage 排在掩模**读取**之前，读失败要靠 catch 里的 endStaticImage() 收回去；
-    // 现在文件全部读完才碰视图，不再可能出现"视图已切到静态、资产却没读完"的中间态，那条对称收尾也就不需要了
-    m_view.beginStaticImage(art.hoRef);
-    if (art.bHasMask) m_view.setEditRegion(art.hoMask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
-    m_view.setStaticOverlays(art.overlays);
-    m_bInspecting = true;
-    m_strRoiStation = strStation;
-    m_strRoiNode = strNode;   // 20260908 ZJH 钉住三元组，理由与 beginRegionSession 相同：与普通 ROI 编辑的约定形状保持一致
-    enterRoiUi();
-    m_view.setRoiButtonsVisible(false);   // 检视模式没有确定/取消，只有区域条自己的「关闭」
-    m_view.setRegionBarMode(SetupRegionBar::Inspect, QStringLiteral("检视"));
-    m_view.setRegionInfo(art.strInfo);
-    return true;
-}
-
-void NodeSetupController::endInspect() {
-    // 20260908 ZJH beginInspect 每一步的逆操作，成对出现，顺序与 endRegionSession 一致：视图（静态图+叠加+
-    // 编辑区域一并清掉）→ 区域条 → ROI 三元组钉住 → enterRoiUi 的界面收放排最后
-    m_bInspecting = false;
-    m_view.endStaticImage();   // 内部清静态叠加与编辑区域
-    m_view.setRegionBarMode(SetupRegionBar::Hidden, QString());
-    m_strRoiStation.clear();
-    m_strRoiNode.clear();
-    finishRoiUi();
-}
+// 20260920 ZJH beginInspect / endInspect 已整段删除（用户 09-20「取消检视」）。
+// 删的理由与「不丢信息」的依据见 ShapeMatchParams.cpp 里那段注释；
+// 它们读资产用的 loadTemplateArtifacts 留着——模板浏览窗还在用同一份，那才是这些信息现在的出口。
 
 }

@@ -347,6 +347,9 @@ add_library(quartz_ui STATIC
     # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
     运行画面/LogFilter.h
     运行画面/LogFilter.cpp
+    # 20260920 ZJH 会让路的 chip：顶栏中间的动态文案压不窄就会把「退出」挤出界面（用户 09-20）
+    运行画面/ElidedChip.h
+    运行画面/ElidedChip.cpp
     运行画面/LogPanel.h
     运行画面/LogPanel.cpp
     运行画面/AlarmPanel.h

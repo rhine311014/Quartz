@@ -3,6 +3,8 @@
 #include <QAbstractButton>   // 20260907 ZJH U1-c Task 2：QButtonGroup::buttonClicked(QAbstractButton*) 的槽形参类型
 #include <QButtonGroup>       // 20260907 ZJH U1-c Task 2：「实时/单帧」互斥两段开关
 #include <QHBoxLayout>
+#include "ElidedChip.h"   // 20260920 ZJH 顶栏中间那几条动态文案要能让路，否则把「退出」挤出界面
+
 #include <QLabel>
 #include <QPushButton>
 #include <QComboBox>   // 20260914 ZJH M1-T2：换型下拉
@@ -29,7 +31,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);
     pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);
 
-    m_pSolutionChip = new QLabel(this);
+    m_pSolutionChip = new ElidedChip(this);
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
     // 20260907 ZJH T3 评审 minor ⑥：三处 chip（本行 + 下面工位 chip + 下方相机 chip）强制 PlainText——文字来自
     // 方案名/工位名/相机名/告警文案，这些字符串源头是配方 JSON 或设备返回的原始文本（不是完全可控），万一恰好
@@ -56,7 +58,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
     pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
 
-    m_pStationChip = new QLabel(this);
+    m_pStationChip = new ElidedChip(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
     m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
     pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
@@ -103,14 +105,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pRunChip->setTextFormat(Qt::RichText);   // 20260907 ZJH 圆点字符要单独上色（其余文字仍用 #chip 的次文字色），需要局部富文本，不能整条纯文本一个颜色
     pLayout->addWidget(m_pRunChip, 0, Qt::AlignVCenter);
 
-    m_pCameraChip = new QLabel(this);
+    m_pCameraChip = new ElidedChip(this);
     m_pCameraChip->setObjectName(QStringLiteral("chip"));
     m_pCameraChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：相机名/告警文案来自设备与相机插件返回的原始字符串
     pLayout->addWidget(m_pCameraChip, 0, Qt::AlignVCenter);
 
     // 20260913 ZJH H2 P2：SPC 判异提示，摆在相机 chip 之后——不打断、不弹框，缺省不可见，
     // 只有 showSpcHint() 真收到判异文案才显示，8 秒后自己清空隐藏（见该方法实现处注释）
-    m_pLblSpc = new QLabel(this);
+    m_pLblSpc = new ElidedChip(this);
     m_pLblSpc->setObjectName(QStringLiteral("chip"));
     m_pLblSpc->setTextFormat(Qt::PlainText);   // 20260913 ZJH 同相机 chip：文案里含检查项/工位名，来自配方 JSON，不是完全可控，强制纯文本防 HTML 误渲染
     m_pLblSpc->setVisible(false);
@@ -241,7 +243,9 @@ void TopBar::setUser(const QString& strName, const QString& strRole, bool bLogge
 }
 
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
-    m_pSolutionChip->setText(strName);
+    m_pSolutionChip->setChipText(strName);
+    // 20260920 ZJH 这一句必须排在 setChipText **之后**：ElidedChip 会把全文挂成 tooltip（被省略后
+    // 那是唯一能读到全文的地方），而方案 chip 的 tooltip 另有用处（插件加载明细），以这一句为准
     m_pSolutionChip->setToolTip(strTooltip);   // 20260907 ZJH U1-a Task 4：空串等价于清空 tooltip（QLabel 的既有行为），不需要额外判断
     // 20260914 ZJH M1-T2：方案名变了（换型换过来的），下拉也要跟上。若表里恰好有同名的一项就选中它——
     // 不用 setCurrentText（那会在找不到时把一个不在表里的字塞进去，看上去像是多了一份方案）
@@ -255,7 +259,7 @@ void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) 
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
-    m_pStationChip->setText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));
+    m_pStationChip->setChipText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));
 }
 
 void TopBar::setRunning(bool bRunning) {
@@ -328,7 +332,7 @@ void TopBar::setNodeSetupEnabled(bool bEnabled) {
 }
 
 void TopBar::showSpcHint(const QString& strText) {
-    m_pLblSpc->setText(strText);               // 20260913 ZJH 文案由外层（RunWindow）拼好传进来，本类不关心是哪条规则/哪个检查项
+    m_pLblSpc->setChipText(strText);               // 20260913 ZJH 文案由外层（RunWindow）拼好传进来，本类不关心是哪条规则/哪个检查项
     m_pLblSpc->setVisible(!strText.isEmpty());  // 20260913 ZJH 空串视为"没什么要说"，跟着隐藏，不留一个空 chip 占位
     // 20260913 ZJH 每次都重启倒计时（而不是各自新开一个 QTimer::singleShot）：判异是"提个醒"，不是需要人去
     // 确认的报警（报警中心是 M3-T5）。8 秒内连来两条判异时，start() 会把上一条未到期的倒计时直接重置，
@@ -363,7 +367,7 @@ void TopBar::refreshCameraChip() {
     // 在顶栏上就是一段看不出宽度的空白，评审截图里「运行中」chip 旁边那个说不清是什么的空位就是它，容易让人
     // 以为这颗 chip 没画出来/漏了一块内容。给个「相机 —」占位（与 StatusFooter/VerdictBlock 件号 0 显示
     // 「件号 —」同一套"未知用破折号"的约定），至少能看出这是一颗相机链路 chip，只是还没收到过任何相机事件
-    m_pCameraChip->setText(m_strCameraText.isEmpty() ? QStringLiteral("相机 —") : m_strCameraText);
+    m_pCameraChip->setChipText(m_strCameraText.isEmpty() ? QStringLiteral("相机 —") : m_strCameraText);
     if (m_bCameraOk) {
         // 20260907 ZJH 清空本地样式表：回退到 QSS #chip 的默认次文字色，不能让上一次"不 ok"时设的红字残留下来
         m_pCameraChip->setStyleSheet(QString());

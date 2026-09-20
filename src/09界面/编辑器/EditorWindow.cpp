@@ -934,7 +934,7 @@ void EditorWindow::onPropButton(const QString& strKey) {
     // 点击是同步的，中间没有机会切换选中）。未应用的草稿节点在方案里查不到，设置窗口 open() 的第一道闸会
     // 明说一句「先点应用到运行」并且不开窗，这一层不重复判断
     if (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
-        strKey == QStringLiteral("editClutter") || strKey == QStringLiteral("inspect")) {
+        strKey == QStringLiteral("editClutter")) {   // 20260920 ZJH 「检视」已删，见 ShapeMatchParams.cpp
         emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), strKey, QString());
         return;
     }

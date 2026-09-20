@@ -264,7 +264,9 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     }
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi（可选搜索区域，缺省 full 与加它们之前逐位一致），现场层 18 → 20
     // 20260917 ZJH 用户 09-17「像基恩士一样干净」：editMask / editClutter / maxOverlap / sortBy / 缩放 7 项共 11 行挪专家档，现场 20 → 9、专家 22 → 33
-    CHECK(nField == 9);    // 模型3(modelRoi train inspect) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
+    // 20260920 ZJH 用户 09-20「取消检视」：现场档 9 → 8。检视是一个独占视图的会话态，
+    // 一开就把顶栏的换图/抓帧/试跑/运行到此四颗键一起灰掉，与「一张接一张地测」直接冲突
+    CHECK(nField == 8);    // 模型2(modelRoi train) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
     CHECK(nExpert == 40);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
     CHECK(nJudge == 2);    // scoreMin countMin

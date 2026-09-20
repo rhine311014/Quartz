@@ -2,6 +2,68 @@
 
 ## [2026-09-20]
 
+### 22:03 - 修「退出按钮跑到屏幕外」；取消「检视」
+- **修改文件**: 新增 `src/09界面/运行画面/{ElidedChip.h,ElidedChip.cpp}`；
+  `src/09界面/运行画面/{TopBar.h,TopBar.cpp}`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`；
+  `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/09界面/编辑器/{EditorWindow.h,EditorWindow.cpp}`、
+  `src/09界面/节点设置/{NodeSetupWindow.cpp,NodeSetupController.h,NodeSetupController.cpp}`、
+  `src/tests/{TestPropertyModel.cpp,TestShapeMatch.cpp}`
+- **修改类型**: 修复 + 删除
+- **修改内容**:
+
+  **① 退出按钮跑到屏幕外**（用户 09-20：「软件运行时中间会显示日志，软件退出按钮会离开出界面」）。
+
+  真因：顶栏是一行 QHBoxLayout，最右是「退出」；中间几条**运行时**文案是不省略的 QLabel
+  （SPC 判异提示停 8 秒自消失、相机告警是插件返回的原始串），QLabel 的 minimumSizeHint 宽度
+  **就是整段文字的宽度**，于是整条顶栏的最小宽跟着暴涨。而 main.cpp 是无边框 + showFullScreen，
+  Qt 把窗口设成屏幕大小之后**仍会强制满足 minimumSizeHint**——窗口被撑得比屏幕宽，
+  右半截落到屏幕外，无边框又拖不回来，产线画面上唯一的退出出口就这么没了。
+
+  实测（本机屏幕逻辑宽 1707）：
+  | | 无运行时文案 | 有运行时文案 |
+  |---|---|---|
+  | 修复前 | 1251 | **2511**（超屏 804 px）|
+  | 修复后 | 1252 | **1278** |
+
+  两处改动：
+  · `ElidedChip`：把 minimumSizeHint 的宽压到一个省略号，并在 resizeEvent 里按当前宽度重新省略，
+    全文挂 tooltip。顶栏四条纯文本 chip（方案 / 工位 / 相机 / SPC）换成它；
+    运行态 chip 是富文本且文案有限，留作普通 QLabel。
+  · `main.cpp` 加一道与具体控件无关的兜底：`setMaximumSize(屏幕 geometry)`。
+    触顶后 Qt 改为**压缩**内部控件（按钮变窄但还点得到），而不是把它们推出屏幕。
+    这一条是给将来准备的——中央那张 12×8 网格同样没有横向兜底
+    （RailBar 的 setMinimumWidth(140) 占 2 列，按栅格摊开就是整屏约 840 的下限）。
+    用 `geometry()` 而**不是** `availableGeometry()`：后者扣掉任务栏，实测会把窗口钳成 1707×1019，
+    任务栏露出来，正好破坏这个窗口存在的前提。
+
+  **② 取消「检视」**（用户 09-20：「取消检视，增加一个测试运行按钮，每次测试点击检视都要关了才能测试下一张」）。
+
+  因果链是实的：`beginInspect` → `enterRoiUi()` → `emit sessionStateChanged(true)` →
+  `refreshBarEnabled()` 把顶栏的**换图… / 抓当前帧 / 试跑一帧 / 运行到此**四颗键一起禁掉，
+  只剩区域条那颗「关闭」永远可点。要测下一张就必须先退出检视。
+
+  **没有另加「测试运行」按钮**，理由两条：
+  · 设置窗口顶栏**本来就有**「试跑一帧」（整条）与「运行到此」，删掉检视之后它们不再被禁，
+    换一张图点一次即可，正是用户要的"一张接一张地测"；
+  · 评审查实：算子规格里的 button 键**会**进主从握手的参数签名表（`paramSignatures` 不按类型过滤），
+    签名不一致 = 该工位记录丢弃 + 停线 + 推方案被拒。**删一个键与加一个键同等代价**，
+    而加一个新键要在 3 个模板类算子上各加一遍，把风险面从 1 个算子扩到 3 个。
+
+  **删它不丢任何信息**：设置窗口里的「模板浏览窗」读的就是同一份 `loadTemplateArtifacts`
+  （轮廓 / 训练域 / 掩模 / 负区域 / 原点十字，还多一条金字塔层次滑块），目标或参数一变自动刷新，
+  不占视图、不用关。检视本来就是同一份信息的一个会阻塞人的旧入口。
+- **关联功能**: 运行画面 / 节点设置 / 轮廓匹配
+- **两次自我更正，都是被"量"照出来的**:
+  · 第一版探针用 `setFixedWidth` 钉死容器宽度，于是 Qt 只能压缩控件，量出"按钮永远在界面内"，
+    我据此对用户说"这个修复不管用"。**那是假的**——真实场景没有任何东西限制窗口宽度，
+    Qt 是把**窗口**撑大而不是压控件。改量 `minimumSizeHint` 才看见 2511 vs 1707。
+  · 兜底第一版用 `availableGeometry()`，GUI 冒烟量出窗口高 1019 而不是 1067 —— 任务栏露了出来。
+    改 `geometry()`。
+- **闸门**: `--clean-first` 全量重建 CMAKE_EXIT=0、error/warning 0；
+  全量用例 **1014 passed / 0 failed / 1 skipped**（23696 断言）；无头 20 帧 `result=ok`；
+  GUI 出窗、窗口 1707×1067（盖住任务栏）、退出码 0、当日日志 0 条 `[ERROR]` / 0 crash。
+- **发布纪律**: 本版删了 `inspect` 键、此前已加 7 个键，主从**必须同版本一起升**，否则含轮廓匹配节点的工位会停线。
+
 ### 21:17 - 原点十字：N 份模板共用一个坐标系；并退回上一轮那个方向写反的基准系「修正」
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp,ShapeMatchParams.h,ShapeMatchParams.cpp}`,
   `src/tests/TestShapeMatch.cpp`

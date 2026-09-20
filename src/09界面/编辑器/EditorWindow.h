@@ -84,7 +84,7 @@ signals:
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上
     // 编辑」（ROI）不再由本窗口自己执行，一律喊一声"请为这个节点开设置窗口，顺便替用户走一遍这个动作"。
-    //   strAction ∈ {"train","editMask","editClutter","inspect","roi"}（本类目前只发这五种；空串留给别的调用方
+    //   strAction ∈ {"train","editMask","editClutter","roi"}（20260920 ZJH 「inspect」已删；空串留给别的调用方
     //     表示"只打开"）；strKey 仅 "roi" 用（要编辑哪个 Roi 型参数键），其余动作一律空串。
     // 为什么是信号而不是本类直接持一个设置窗口指针：窗口互相不认识对方是这一层的既有纪律（同 RunWindow::
     // editFlowRequested），谁去开那个窗口、用哪一帧当工作图由组合根 main.cpp 决定

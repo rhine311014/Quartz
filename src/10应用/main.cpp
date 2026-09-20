@@ -45,6 +45,8 @@
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
+#include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
+#include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
 #include <QTimer>
 #include "SolutionAssembler.h"
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
@@ -797,6 +799,28 @@ int main(int argc, char* argv[]) {
     // 无边框 + showFullScreen 盖住任务栏，是产线 HMI 的标准姿态；编辑器 / 节点设置 / 弹窗仍是带标题栏的普通窗口
     window.setWindowFlag(Qt::FramelessWindowHint, true);
     window.showFullScreen();
+    // 20260920 ZJH **兜底：窗口永远不许比屏幕宽/高**（用户 09-20 报的「退出按钮会离开出界面」）。
+    //
+    // 那次的直接原因是顶栏里几条运行时文案（SPC 判异、相机告警）是不省略的 QLabel，
+    // 它们的最小宽度直接计进顶栏的最小宽——实测一条告警就把顶栏最小宽从 1251 顶到 2511，
+    // 而本机屏幕逻辑宽度只有 1707。已经在 ElidedChip 里把那几条治住了。
+    //
+    // 但**根因不止那几个标签**：无边框 + showFullScreen 之下，Qt 仍会强制满足 minimumSizeHint，
+    // 于是任何一个把最小宽撑过屏幕的控件都会把窗口整个撑宽，右半截落到屏幕外——
+    // 而无边框窗口连拖回来都做不到，产线画面上唯一的退出出口就这么没了。
+    // 中央那张 12×8 网格同样没有横向兜底（RailBar 的 setMinimumWidth(140) 占 2 列，
+    // 按栅格摊开就是整屏约 840 的下限），将来任何人往面板里加一个宽下限都可能复现同一类事故。
+    //
+    // 所以这里钉一道与具体控件无关的闸：窗口最大不超过屏幕可用区。
+    // 触顶之后 Qt 会改为**压缩**内部控件（按钮变窄但还在屏幕上、还点得到），
+    // 而不是把它们推到屏幕外——"难看"与"点不到"之间，产线上只能选前者。
+    if (const QScreen* pScreen = window.screen() ? window.screen() : QGuiApplication::primaryScreen()) {
+        // 20260920 ZJH 用 geometry() 而不是 availableGeometry()：后者扣掉了任务栏，
+        // 实测会把窗口从 1707x1067 钳成 1707x1019 —— 任务栏露出来，
+        // 正好破坏本窗口存在的前提（无边框 + 全屏**盖住任务栏**，产线 HMI 的标准姿态，见上一段注释）。
+        // 这里要挡的是"被布局撑得比屏幕还大"，不是"占满工作区"，所以比的是整块屏幕
+        window.setMaximumSize(pScreen->geometry().size());
+    }
     // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
     if (quartz::ui::FirstRunGuide::shouldShow()) {
         QTimer::singleShot(400, &window, [&window] { quartz::ui::FirstRunGuide guide(&window); guide.exec(); });
