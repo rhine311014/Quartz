@@ -211,12 +211,14 @@ TEST_CASE("接线 ⑤: 真 TCP 端到端——主机触发、从机跑流程、�
     })").arg(nPort).toUtf8().constData());
     SolutionAssembler asmbMaster(registry());
     REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
-    LinkAssembler linkMaster;
-    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
-
+    // 20260920 ZJH verdictSink 的写入目标声明在 LinkAssembler 之前：局部对象按声明逆序析构，
+    // 而汇总线程要到 ~LinkAssembler → stop() 才停
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    LinkAssembler linkMaster;
+    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+
     linkMaster.setVerdictSink([&](const quartz::link::PartVerdict& v) {
         QMutexLocker l(&mutexVerdict);
         verdict = v;
@@ -280,12 +282,13 @@ TEST_CASE("接线 ⑥: PLC 件号驱动本机工位，件号一路带到全线�
     SolutionAssembler asmb(registry());
     QString strErr;
     REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
-    LinkAssembler link;
-    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
-
+    // 20260920 ZJH 同上：verdictSink 的写入目标声明在 LinkAssembler 之前
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    LinkAssembler link;
+    REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
+
     link.setVerdictSink([&](const quartz::link::PartVerdict& v) {
         QMutexLocker l(&mutexVerdict);
         verdict = v;
@@ -437,12 +440,14 @@ TEST_CASE("接线 ⑨: PLC 件号驱动**远程**工位——HC8 的收口判据
     })").arg(nPort).toUtf8().constData());
     SolutionAssembler asmbMaster(registry());
     REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
-    LinkAssembler linkMaster;
-    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
-
+    // 20260920 ZJH verdictSink 的写入目标声明在 LinkAssembler 之前：局部对象按声明逆序析构，
+    // 而汇总线程要到 ~LinkAssembler → stop() 才停
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    LinkAssembler linkMaster;
+    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+
     linkMaster.setVerdictSink([&](const quartz::link::PartVerdict& v) {
         QMutexLocker l(&mutexVerdict);
         verdict = v;
@@ -497,11 +502,21 @@ struct AlignRig {
     QString strTriggerMode = QStringLiteral("Continuous");
     // 20260914 ZJH HC12：塞进主机 link 段的额外键（带尾逗号），缺省没有
     QString strLinkExtra;
-    SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
-    LinkAssembler linkSlave, linkMaster;
+    // 20260920 ZJH 回调的写入目标必须声明在 LinkAssembler **之前**。成员按声明逆序析构，
+    // 而 verdictSink / flowMatchFn / lineHoldFn 是在链路线程上跑的（LinkAssembler.cpp
+    // onSlaveHeartbeat → noteTrust / addHoldReason），那条线程要到 ~LinkAssembler → stop()
+    // 才停。原先这三个声明在 linkMaster 之后 ⇒ 它们先死、linkMaster 后死，中间那段窗口里
+    // 回调写进去的就是已析构的对象。vector<bool> 上这个形状会炸成
+    // 「cannot seek value-initialized vector<bool> iterator」（push_back 内部是 insert(end())）
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
+    LinkAssembler linkSlave, linkMaster;
+
+    // 20260920 ZJH 析构体先于成员析构跑：用例中途 REQUIRE 抛异常会跳过显式的 rig.stop()，
+    // 靠这一条兜住——线程一定在任何回调目标析构之前停掉。stop() 幂等，正常路径上重复调没有副作用
+    ~AlignRig() { stop(); }
 
     void start() {
         nPort = freePort();
@@ -636,12 +651,13 @@ TEST_CASE("接线 ⑫: 推送出口——链路状态每一档都推，件号错
     // 链路四档里「握手中」可能只存在几百毫秒，而那恰恰是排查「为什么上不了线」最有用的一档——
     // 界面轮询要么太密（白烧）要么太疏（漏掉它）。状态**转变**只有这一层知道得准，所以由它推。
     REQUIRE(HalconEngine::init(nullptr));
-    AlignRig rig;
-
+    // 20260920 ZJH 同 ⑬：linkStateFn / partAlignFn 的写入目标声明在 rig 之前。
+    // 这两个不是 vector<bool>，撞上拆台窗口不一定当场断言，而是静默写进已释放的栈——更难查
     QMutex mutexPush;
     std::vector<quartz::link::SessionState> vecStates;
     std::vector<QString> vecDrift;
     QString strDriftWhy;
+    AlignRig rig;
 
     rig.linkMaster.setLinkStateFn([&](const QString&, quartz::link::SessionState st) {
         QMutexLocker l(&mutexPush);
@@ -696,13 +712,15 @@ TEST_CASE("接线 ⑬: 两台机方案不一致——主机报警、推给界面
     // 是旧规格。这一条钉三件事：主机要发现（不需要谁先推一次方案）、要推给界面、
     // 那一站的记录**一条都不能进汇总**
     REQUIRE(HalconEngine::init(nullptr));
+    // 20260920 ZJH 这三个是 flowMatchFn 的写入目标，必须声明在 rig **之前**：局部对象同样
+    // 按声明逆序析构，声明在后就会先死，而 rig 里的链路线程要到 ~AlignRig 才停
+    QMutex mutexPush;
+    std::vector<bool> vecMatched;
+    QString strWhy;
     AlignRig rig;
     // 主机那份多了一个参数值——最小的一种「不是同一份」
     rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":1}}],"edges":[]})");
 
-    QMutex mutexPush;
-    std::vector<bool> vecMatched;
-    QString strWhy;
     rig.linkMaster.setFlowMatchFn([&](const QString& strStation, bool bMatched, const QString& s) {
         QMutexLocker l(&mutexPush);
         CHECK(strStation == QStringLiteral("工位甲"));
@@ -811,13 +829,15 @@ const char* kSpecFlow = R"({"nodes":[{"name":"模板","type":"Template","params"
 // 20260914 ZJH 一台主机 + 一台裸从机。主机方案里只有一个远程工位，用 Template
 struct SpecRig {
     quint16 nPort = 0;
-    RawSlave slave;
-    SolutionAssembler asmbMaster{registry()};
-    LinkAssembler linkMaster;
+    // 20260920 ZJH 与 AlignRig 同一条纪律：回调的写入目标声明在 linkMaster 之前，
+    // 保证它们比链路线程活得久（成员按声明逆序析构）
     std::atomic<int> nVerdicts{0};
     QMutex mutexPush;
     std::vector<bool> vecTrust;
     QString strWhy;
+    RawSlave slave;
+    SolutionAssembler asmbMaster{registry()};
+    LinkAssembler linkMaster;
 
     void start(const quartz::link::ToolSpecMap& slaveSpecs) {
         nPort = freePort();
@@ -856,6 +876,9 @@ struct SpecRig {
         REQUIRE_MESSAGE(slave.pWorker->send(quartz::link::LinkMsgType::RunRecord, m.toPayload(), &strErr), strErr.toStdString());
     }
     void stop() { linkMaster.stop(); slave.stop(); }
+    // 20260920 ZJH 与 AlignRig 同款兜底：REQUIRE 抛异常跳过显式 rig.stop() 时，
+    // 靠析构体在成员析构之前把线程停掉
+    ~SpecRig() { stop(); }
 };
 
 }
@@ -948,11 +971,12 @@ TEST_CASE("接线 ⑰: 件号错位 ⇒ 停线：件号源不再驱动、PLC 收
     // 20260914 ZJH 用户 2026-09-14 裁定「错数据 ⇒ 默认停线 + 人工复位」。这一条把「停线」三件事
     // 与「复位」一起钉住：件到了不触发、PLC 那个字变了、界面收到推送；复位之后三样都回来
     REQUIRE(HalconEngine::init(nullptr));
-    AlignRig rig;
-    rig.strLinkExtra = QStringLiteral(R"("holdOutput":{"channel":"PLC1","address":20},)");
+    // 20260920 ZJH 同 ⑬：lineHoldFn 的写入目标声明在 rig 之前，保证它们比链路线程活得久
     QMutex mutexHold;
     std::vector<bool> vecHeld;
     QString strHoldWhy;
+    AlignRig rig;
+    rig.strLinkExtra = QStringLiteral(R"("holdOutput":{"channel":"PLC1","address":20},)");
     rig.linkMaster.setLineHoldFn([&](bool bHeld, const QString& s) {
         QMutexLocker l(&mutexHold);
         vecHeld.push_back(bHeld);
@@ -1039,10 +1063,11 @@ TEST_CASE("接线 ⑱: 停线期间主机驱动的工位一件都不跑，放行
     SolutionAssembler asmb(registry());
     QString strErr;
     REQUIRE_MESSAGE(asmb.build(sol, camTemplate(), &strErr), strErr.toStdString());
+    // 20260920 ZJH 同上：verdictSink 的写入目标声明在 LinkAssembler 之前
+    std::atomic<int> nVerdicts{0};
     LinkAssembler link;
     REQUIRE_MESSAGE(link.build(sol, asmb, &strErr), strErr.toStdString());
     asmb.setPublisher([&link](const RunRecord& rec) { link.onRecord(rec); });
-    std::atomic<int> nVerdicts{0};
     link.setVerdictSink([&](const quartz::link::PartVerdict&) { ++nVerdicts; });
     REQUIRE_MESSAGE(asmb.startAll(&strErr), strErr.toStdString());
     REQUIRE(link.start(&strErr));
