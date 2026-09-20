@@ -9,6 +9,22 @@ namespace quartz::tools {
 struct Rect1 { double dR1 = 0, dC1 = 0, dR2 = 100, dC2 = 100; double centerRow() const { return (dR1 + dR2) / 2.0; } double centerCol() const { return (dC1 + dC2) / 2.0; } };
 // 20260907 ZJH SM 升级（设计 §4）：旧键一个不改、语义不改（contrast 定为 contrast_high，与经典单值 Contrast 的高阈一致）；
 // 新键缺省 = 旧行为（不缩放、找 1 个、无掩模/负区域、原点不偏移、用极性）。唯一例外 subpixel 缺省提到 least_squares_high
+// 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）：一个节点挂多个模板，每个有名字、可勾选启用、
+// 各自的参考图/模型区/掩模/负区域。查找时把**启用的那些一起**丢给 find_generic_shape_model
+// （它的 ModelID 参数类型是 shape_model(-array)），靠 'model_identifier' 把实例归回是谁匹到的。
+//
+// 存储用一个 Text 型参数 `templates` 存 JSON 数组，**不给 ParamType 加 List 一档**：
+// 那要动 abi 的类型枚举、ParamSignature 的类型名表、属性表的渲染——为一个算子的需求改全局类型系统不划算。
+// 空串（缺省）= 单模板 = 今天的行为一个字不变。
+struct TemplateEntry {
+    QString strName;         // = HALCON 的 model_identifier，**必须非空且互不相同**（文档：否则抛异常）
+    bool    bOn = true;      // 勾选：不启用的不参与训练也不参与查找
+    QString strRefImage;
+    Rect1   roi;
+    QString strMaskFile;
+    QString strClutterFile;
+};
+
 class ShapeMatchParams {
 public:
     static const QVector<abi::ParamSpec>& specs();
@@ -49,6 +65,10 @@ public:
     // 20260920 ZJH 用户 09-20「从轮廓建模」：建模方式与 Canny 四参。
     // image = 老行为（HALCON 自己在训练域里提边缘），contour = 先提 XLD 轮廓、按长度筛完再喂
     QString modelSource() const { return m_strModelSource; }
+    // 20260920 ZJH 多模板：原始 JSON（存盘与摘要用）与解析好的条目（算子用）。
+    // 空串 = 单模板模式，templateList() 返回空表，算子照旧走 currentSpec() 那条路
+    QString templates() const { return m_strTemplates; }
+    QVector<TemplateEntry> templateList() const;
     double  edgeAlpha() const { return m_dEdgeAlpha; }
     double  edgeLow() const { return m_dEdgeLow; }
     double  edgeHigh() const { return m_dEdgeHigh; }
@@ -87,6 +107,8 @@ private:
     // 20260920 ZJH 用户 09-20「从轮廓建模」。缺省 image = 老方案逐位不变
     // （validate 对缺键填 varDefault，老配方读进来就是 image）
     QString m_strModelSource = QStringLiteral("image");
+    // 20260920 ZJH 多模板的 JSON 数组原文。缺省空串 = 单模板，老方案逐位不变
+    QString m_strTemplates;
     double  m_dEdgeAlpha = 1.5;
     double  m_dEdgeLow = 20.0;
     double  m_dEdgeHigh = 40.0;

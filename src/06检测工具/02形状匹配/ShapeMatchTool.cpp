@@ -270,6 +270,10 @@ QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
             field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"), field("angle", "角度", QMetaType::Double, "°"),
             field("score", "分数", QMetaType::Double), field("scaleRow", "行尺度", QMetaType::Double), field("scaleCol", "列尺度", QMetaType::Double),
             field("clutterScore", "杂波分数", QMetaType::Double), field("count", "个数", QMetaType::Int), field("found", "找到", QMetaType::Bool),
+            // 20260920 ZJH 多模板：这一个实例是**哪个模板**匹到的。单模板时是空串。
+            // 下游靠它分流——同一个工位上正面/反面两种来料，判定那一步要按模板名走不同的上下限
+            field("templateName", "模板名", QMetaType::QString),
+            field("templateNames", "模板名（全部）", QMetaType::QVariantList, "", true),
             field("rows", "行（全部）", QMetaType::QVariantList, "px", true), field("cols", "列（全部）", QMetaType::QVariantList, "px", true),
             field("angles", "角度（全部）", QMetaType::QVariantList, "°", true), field("scores", "分数（全部）", QMetaType::QVariantList, "", true),
             field("scaleRows", "行尺度（全部）", QMetaType::QVariantList, "", true), field("scaleCols", "列尺度（全部）", QMetaType::QVariantList, "", true),
@@ -505,6 +509,10 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             HalconCpp::HShapeModel m;
             m.CreateGenericShapeModel();
             applyTrainParams(m);
+            // 20260920 ZJH 多模板：给这一份模型打上标识。HALCON 文档明写——一组模型一起查找时，
+            // **各模型必须设不同的 model_identifier**，否则抛异常；设了之后才能逐实例读回是谁匹到的。
+            // 单模板时 strName 为空，这里一句都不执行，与今天逐字相同（标识本来就是多模板才需要的东西）
+            if (!spec.strName.isEmpty()) setParam(m, "model_identifier", HalconCpp::HTuple(spec.strName.toUtf8().constData()));
             setParam(m, "contrast_high", htHigh);
             setParam(m, "contrast_low", htLow);
             setParam(m, "min_size", htMinSize);
@@ -758,6 +766,107 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         return false;
     }
 }
+bool ShapeMatchTool::trainAll(QString* pErr) {
+    const QVector<TemplateEntry> vecTpl = m_params.templateList();
+    // 20260920 ZJH 没配模板列表 = 单模板：原样走老路，m_slots 里放这一份，行为一个字不变
+    if (vecTpl.isEmpty()) {
+        m_slots.clear();
+        if (!train(currentSpec(), pErr)) return false;
+        ModelSlot slot;
+        slot.model = m_model;
+        slot.contours = m_contours;
+        slot.dRefRow = m_dRefRow;
+        slot.dRefCol = m_dRefCol;
+        slot.nSmoothApplied = m_nSmoothApplied;
+        slot.bClutter = m_bClutter;
+        m_slots.push_back(slot);
+        return true;
+    }
+
+    // 20260920 ZJH 多模板：逐个训。**先全部训完再整体换上**——中途某一个失败时，
+    // 内存里那套旧模板要原封不动地留着。否则用户改坏了第 3 个模板，前 2 个已经被换成新的、
+    // 第 3 个又没成，产线上跑的就是一套"半新半旧"的组合，而且没有任何东西显示它处在这个状态
+    QVector<ModelSlot> vecNew;
+    vecNew.reserve(vecTpl.size());
+    int nOn = 0;
+    // 20260920 ZJH train() 失败时会把 m_model / m_bHasModel 这几个**单模型成员**改掉（它按单模板的口径收尾）。
+    // 多模板下"中途失败要原封不动"就不能只护住 m_slots——这几个别名也得存一份，失败时一起还原，
+    // 否则 m_slots 还是旧的一套、m_model 却指向失败那次的残留，两者说的不是同一件事
+    const HalconCpp::HShapeModel modelPrev = m_model;
+    const HalconCpp::HXLDCont    contPrev = m_contours;
+    const bool   bHadModelPrev = m_bHasModel;
+    const double dRefRowPrev = m_dRefRow, dRefColPrev = m_dRefCol;
+    const int    nSmoothPrev = m_nSmoothApplied;
+    const bool   bClutterPrev = m_bClutter;
+    const auto restorePrev = [&] {
+        m_model = modelPrev; m_contours = contPrev; m_bHasModel = bHadModelPrev;
+        m_dRefRow = dRefRowPrev; m_dRefCol = dRefColPrev;
+        m_nSmoothApplied = nSmoothPrev; m_bClutter = bClutterPrev;
+    };
+    for (const TemplateEntry& e : vecTpl) {
+        if (!e.bOn) continue;   // 没勾选的不训：既省时间，也免得一个用户已经弃用的模板因为参考图丢了而挡住整条线
+        ++nOn;
+        TrainSpec spec;
+        spec.strRefImage = e.strRefImage;
+        spec.roi = e.roi;
+        spec.strMaskFile = e.strMaskFile;
+        spec.strClutterFile = e.strClutterFile;
+        spec.strName = e.strName;
+        // 20260920 ZJH strModelFile 留空：多模板时资产主干名一律按**各自的参考图**推。
+        // 节点级那个 modelFile 是单模板时代的"指定一份模型文件"，多模板下它无法表达 N 份，直接不用
+        if (!train(spec, pErr)) {
+            // 20260920 ZJH 先把原因取出来再拼，别在 arg() 里读同一个正在被赋值的对象
+            const QString strWhy = pErr ? *pErr : QString();
+            if (pErr) *pErr = QStringLiteral("模板「%1」训练失败：%2").arg(e.strName, strWhy);
+            restorePrev();   // m_slots 与这几个别名一起回到本次调用之前的样子
+            return false;
+        }
+        ModelSlot slot;
+        slot.model = m_model;
+        slot.contours = m_contours;
+        slot.strName = e.strName;
+        slot.dRefRow = m_dRefRow;
+        slot.dRefCol = m_dRefCol;
+        slot.nSmoothApplied = m_nSmoothApplied;
+        slot.bClutter = m_bClutter;
+        vecNew.push_back(slot);
+    }
+    if (nOn == 0) {
+        // 20260920 ZJH 一个都没勾：参数本身合法（用户可能正在逐个取消勾选），
+        // 但确实没有可用模型——按"没训练"处理，由 run() 报 ConfigError 说人话
+        m_slots.clear();
+        m_bHasModel = false;
+        m_strNoModelReason = QStringLiteral("模板列表里一个启用的模板都没有：至少勾选一个");
+        return true;
+    }
+    // 20260920 ZJH 全部成功，整体换上。m_model / m_dRefRow… 指向**第一个**启用的模板，
+    // 让只认单模型的老代码路径（叠加、检视、applySearchParams）继续有一个确定的对象可用
+    // 20260920 ZJH **平滑尺寸必须全节点一致**。查找时只做一次高斯（run() 用单个 m_nSmoothApplied），
+    // 而纹理模板那套自动逻辑是按**每个模板自己的参考图内容**在 {3,5,7,9} 里挑尺寸的——两个纹理量不同的
+    // 模板训完就会拿到不同的 smoothApplied。被选中的那个尺寸对其余模板是错的边缘剖面：分数整体塌陷
+    // 或干脆匹不到，而且一条错都不报。这里当场拦住并说清怎么办，别让它变成"现场调半天查不出原因"
+    for (const ModelSlot& sl : vecNew) {
+        if (sl.nSmoothApplied == vecNew.front().nSmoothApplied) continue;
+        if (pErr) *pErr = QStringLiteral("模板「%1」训练时用的平滑尺寸是 %2，而模板「%3」是 %4——"
+                                         "查找时整幅图只能按一个尺寸平滑，两者必有一个匹不准。"
+                                         "请把「纹理模板」关掉、或把「模板平滑」手工填成同一个数")
+                              .arg(sl.strName).arg(sl.nSmoothApplied)
+                              .arg(vecNew.front().strName).arg(vecNew.front().nSmoothApplied);
+        restorePrev();
+        return false;
+    }
+    m_slots = vecNew;
+    m_model = m_slots.front().model;
+    m_contours = m_slots.front().contours;
+    m_dRefRow = m_slots.front().dRefRow;
+    m_dRefCol = m_slots.front().dRefCol;
+    m_nSmoothApplied = m_slots.front().nSmoothApplied;
+    m_bClutter = m_slots.front().bClutter;
+    m_bHasModel = true;
+    m_strNoModelReason.clear();
+    return true;
+}
+
 bool ShapeMatchTool::loadModel(QString* pErr) {
     if (isLegacyModelFile()) return false;   // 裁定 R1：旧 .shm 不读
     const QString strModel = modelPath();
@@ -849,7 +958,7 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     m_bParamsEverSet = true;
     QString strErr;
     if (bTrainRequested) {
-        if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+        if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }
         return true;
     }
     if (bBuildInputsChanged) {
@@ -857,8 +966,9 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         // **旧输入**训的，读回来必错。有参考图就当场重训（属性表拖 ROI/改建模参数的默认路径，用户不必再记得点「训练」）；
         // 没有参考图就让模型作废，让 run() 明明白白报 ConfigError —— 宁可停线，也绝不能带着一个「像个数」的系统偏移继续判合格
         m_bHasModel = false;
-        if (!m_params.refImage().isEmpty()) {
-            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+        // 20260920 ZJH 同上：多模板时参考图在条目里，节点级 refImage 为空也照样有东西可训
+        if (!m_params.templateList().isEmpty() || !m_params.refImage().isEmpty()) {
+            if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }
             return true;
         }
         m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
@@ -866,9 +976,15 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     }
     if (!m_bHasModel || bSourceChanged) {
         m_bHasModel = false;
-        if (loadModel(&strErr)) return true;
-        if (!m_params.refImage().isEmpty()) {
-            if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
+        // 20260920 ZJH 多模板时**不走 loadModel**：它读的是「一份」模型（按节点级 modelFile/refImage 推的那一份），
+        // 而多模板的资产是 N 份、各按自己的参考图命名。让它去读只会读到其中某一份，然后以为整个节点已经就绪——
+        // 那是「只装上了一个模板却当成全都在」的静默错。多模板一律重训
+        if (m_params.templateList().isEmpty() && loadModel(&strErr)) return true;
+        // 20260920 ZJH 多模板：参考图在**每个条目里**，节点级的 refImage 是空的——
+        // 只判 refImage 非空的话，配了模板列表的节点会一路掉到下面报「没有模型文件也没有参考图」，
+        // 而它明明有两个模板等着训。这里把「有模板列表」也算成"有东西可训"
+        if (!m_params.templateList().isEmpty() || !m_params.refImage().isEmpty()) {
+            if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }
             return true;
         }
         if (isLegacyModelFile()) m_strNoModelReason = QStringLiteral("未训练：模型文件 %1 是旧版经典模型（.shm），本版本不再读取，请填 refImage 并点「训练」重建").arg(m_params.modelFile());
@@ -896,7 +1012,10 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle", "scaleRow", "scaleCol", "clutterScore"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    // 20260920 ZJH 多模板：模板名与其余标量一样，每轮开头先清成空串——上一轮的值留在表里，
+    // 这一轮没找到时下游会读到上一件的模板名
+    table.setScalar(ctx.strNode, QStringLiteral("templateName"), {QString()});
     if (!m_bHasModel) {
         ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
@@ -941,7 +1060,40 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             ovPre.push_back(itSearch);
         }
         Hlong nCount = 0;
-        const HalconCpp::HGenericShapeModelResult res = m_model.FindGenericShapeModel(imgSearch, &nCount);
+        // 20260920 ZJH 多模板（用户 09-20）：把**启用的那些模型一起**丢给 HALCON，而不是逐个查再自己合并。
+        // 20260920 ZJH **更正一条我先前写错的注释**：数组查找**默认并不跨模型**去重。
+        // set_generic_shape_model_param 的文档写明——'max_overlap_global_enable' 决定重叠是否
+        // 「对所有找到的实例、不分模型」计算；'num_matches_global_enable' 决定 num_matches 限的是
+        // **总数**还是每个模型各自的数。两者缺省都是按模型算，于是 N 个模板时：
+        //   · 「查找个数 = 1」会变成每个模板各返回 1 个、总共 N 个；
+        //   · 同一个实物被两个相近模板各匹一次，会报成两个重叠的实例 → count 翻倍、
+        //     rows/cols 列表也翻倍，下游按 count 取坐标会把同一个零件处理两遍。
+        // 所以多模板时必须把这两个开关打开，让 numMatches / maxOverlap 保持用户预期的
+        // 「整节点总数 / 跨模板去重」口径。单模板时一个字都不下发（那两个键对单模型没有意义）。
+        // 文档另有两条硬要求，都已在别处落地：各模型的 model_identifier 必须互不相同（否则抛异常，
+        // 由 ShapeMatchParams::fromSet 的跨键校验拦住）；各模型的 min_contrast 应当相同
+        // （我们本来就是全节点一个 minContrast 参数，天然满足；TrainSpec 的注释里写明了别把它挪进模板）
+        HalconCpp::HGenericShapeModelResult res;
+        // 20260920 ZJH 判据是「**配没配模板列表**」，不是「模型个数 > 1」。
+        // 用个数判的后果：两个模板的节点被现场临时取消勾选一个、只剩一个模型时会落回单模型分支，
+        // templateName 变成空串——而下游「按模板名走不同上下限」那条分支会整条落空、用错限，
+        // 不报错也不落日志。配了列表就一直走多模板口径，哪怕此刻只启用了一个
+        const bool bMultiTpl = !m_params.templates().trimmed().isEmpty();
+        if (bMultiTpl) {
+            QVector<HalconCpp::HShapeModel> vecModels;
+            vecModels.reserve(m_slots.size());
+            for (const ModelSlot& sl : m_slots) {
+                // 20260920 ZJH 两个 global 开关逐模型下发（通用 API 的参数住在模型里，不写进去等于没设）
+                setParam(sl.model, "num_matches_global_enable", HalconCpp::HTuple("true"));
+                setParam(sl.model, "max_overlap_global_enable", HalconCpp::HTuple("true"));
+                vecModels.push_back(sl.model);
+            }
+            const HalconCpp::HShapeModelArray arrModels(vecModels.constData(), vecModels.size());
+            res = HalconCpp::HShapeModel::FindGenericShapeModel(imgSearch, arrModels, &nCount);
+        } else {
+            // 单模板：原样走老路。不为了"代码统一"把跑了几个月的既有路径也改道
+            res = m_model.FindGenericShapeModel(imgSearch, &nCount);
+        }
         if (nCount <= 0) {
             // 20260912 ZJH A3-T1：没找到时也要把搜索框画出来——"框画偏了导致找不到"是最常见的现场情形，
             // 看不见框就只能猜。与八个 ROI 算子「出图分支也照画框」同一条约定
@@ -949,7 +1101,10 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
-        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; };
+        // 20260920 ZJH 多模板：模板名跟着实例走。放进 Inst 而不是另存一个并行数组——
+        // 下面有三种排序（分数/行/列），并行数组排完就与实例对不上了，而这种错位不会报错、
+        // 只会让"这个件是哪个模板匹到的"静默张冠李戴
+        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; QString strTpl; };
         QVector<Inst> vec;
         for (Hlong i = 0; i < nCount; ++i) {
             const HalconCpp::HTuple sel(i);   // 裁定 R7：0 起下标
@@ -962,6 +1117,12 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             in.dScore = res.GetGenericShapeModelResult(sel, "score")[0].D();
             in.dClutter = m_bClutter ? res.GetGenericShapeModelResult(sel, "clutter_score")[0].D() : dNaN;
             in.hoHom = HalconCpp::HHomMat2D(res.GetGenericShapeModelResult(sel, "hom_mat_2d"));
+            // 20260920 ZJH 多模板才读标识：单模板时根本没设 model_identifier，读它会抛异常。
+            // 用 m_slots.size() 判而不是"试着读一下看会不会抛"——用异常做分支在热路径上代价高得离谱
+            if (bMultiTpl) {
+                const HalconCpp::HTuple htId = res.GetGenericShapeModelResult(sel, "model_identifier");
+                if (htId.Length() > 0) in.strTpl = QString::fromUtf8(htId[0].S().Text());
+            }
             vec.push_back(in);
         }
         // 20260907 ZJH 排序：score 保持 HALCON 顺序（分数降序）；row/col 按位置，stable 保证并列时仍按分数
@@ -972,8 +1133,8 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity(); toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
         const HalconCpp::HHomMat2D base = first.hoHom.HomMat2dCompose(toModel);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
-        QVariantList rows, cols, angles, scores, srs, scs;
-        for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; }
+        QVariantList rows, cols, angles, scores, srs, scs, tpls;
+        for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; tpls << in.strTpl; }
         table.setScalar(ctx.strNode, QStringLiteral("row"), {first.dRow});
         table.setScalar(ctx.strNode, QStringLiteral("col"), {first.dCol});
         table.setScalar(ctx.strNode, QStringLiteral("angle"), {first.dAngle * 180.0 / kPi});
@@ -981,6 +1142,11 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("scaleRow"), {first.dSr});
         table.setScalar(ctx.strNode, QStringLiteral("scaleCol"), {first.dSc});
         table.setScalar(ctx.strNode, QStringLiteral("clutterScore"), {first.dClutter});
+        // 20260920 ZJH 多模板：第一个实例是哪个模板匹到的（标量，按当前排序的第一条），以及全部实例的模板名。
+        // 单模板时两者是空串与一串空串——不省略这两个字段：下游（判定、输出分配表）按字段名取值，
+        // 少一个字段会让它们读到"没有这个键"，那与"有键但为空"在界面上是两种表现
+        table.setScalar(ctx.strNode, QStringLiteral("templateName"), {first.strTpl});
+        table.setScalar(ctx.strNode, QStringLiteral("templateNames"), tpls);
         table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);

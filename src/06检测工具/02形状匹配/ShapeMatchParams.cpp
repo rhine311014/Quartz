@@ -1,4 +1,8 @@
 #include "ShapeMatchParams.h"
+#include <QSet>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QVariantMap>
 #include <QtGlobal>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
@@ -95,6 +99,18 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(pathSpec("clutterFile", "负区域文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
                              "参考图上不该出现东西的区域（.hobj）。用「编辑负区域」按钮在图上画"));
         v.push_back(integer("trainRequest", "训练计数", T::Expert, "模型", 0, 0, 1000000000));
+        // 20260920 ZJH 多模板（用户 09-20）。Text 存 JSON 数组，空串 = 单模板 = 老行为一个字不变。
+        // 为什么不给 ParamType 加 List 一档：那要动 abi 的类型枚举、ParamSignature 的类型名表、
+        // 属性表的渲染——为一个算子的需求改全局类型系统不划算。界面侧另给一个「模板列表」对话框来编辑它
+        // 20260920 ZJH **不能放「模型」组**：TemplateBundle::templateParamGroups() = {模型,建模,负区域,原点}，
+        // 导出/导入是按**组整组搬运**的（exportTemplate 把整组键写进包、importTemplate 整组 setParam 落回去）。
+        // templates 若在「模型」组里，装一个单模板包就会把目的地节点的**整张模板清单覆盖掉**，
+        // 而且覆盖成源节点那套指向别人资产的路径。单独开一个「多模板」组，不进那张表
+        abi::ParamSpec tpl = spec("templates", "模板列表", T::Expert, "多模板", P::Text, QString());
+        tpl.strTip = QStringLiteral("多模板：JSON 数组，每项 {name, on, refImage, modelRoi, maskFile, clutterFile}。"
+                                    "留空 = 只用上面那一套（单模板）。名字必须非空且互不相同——"
+                                    "HALCON 靠它把找到的实例归回是哪个模板匹到的");
+        v.push_back(tpl);
         // 20260920 ZJH 用户 09-20：**建模方式**。HALCON 的 train_generic_shape_model 的 Template
         // 既可以是一张图，也可以是一组 XLD 轮廓（C++ 绑定里 HXLDCont::TrainGenericShapeModel 就是这条路）。
         //   · 从图像（缺省，老行为一个字不改）——HALCON 自己在训练域里提边缘；
@@ -230,6 +246,60 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_dEdgeHigh = c.value(QStringLiteral("edgeHigh")).toDouble();
     p.m_dMinContourLen = c.value(QStringLiteral("minContourLen")).toDouble();
     p.m_nKeepLongest = c.value(QStringLiteral("keepLongest")).toInt();
+    // 20260920 ZJH 多模板
+    p.m_strTemplates = c.value(QStringLiteral("templates")).toString();
+    if (!p.m_strTemplates.trimmed().isEmpty()) {
+        QJsonParseError je{};
+        const QJsonDocument doc = QJsonDocument::fromJson(p.m_strTemplates.toUtf8(), &je);
+        if (je.error != QJsonParseError::NoError || !doc.isArray()) {
+            if (pErr) *pErr = QStringLiteral("模板列表不是合法的 JSON 数组：%1").arg(je.errorString());
+            return false;
+        }
+        // 20260920 ZJH 名字必须**非空且互不相同**——这不是我们的洁癖，是 HALCON 的硬要求：
+        // find_generic_shape_model 的文档明写「各模型必须设不同的 model_identifier，否则抛异常」。
+        // 拦在参数这一关，比让现场看见一句英文异常好得多
+        QSet<QString> setNames;
+        QSet<QString> setStems;
+        int nOn = 0;
+        const QJsonArray arr = doc.array();
+        for (int i = 0; i < arr.size(); ++i) {
+            const QJsonObject o = arr.at(i).toObject();
+            const QString strName = o.value(QStringLiteral("name")).toString().trimmed();
+            if (strName.isEmpty()) {
+                if (pErr) *pErr = QStringLiteral("模板列表第 %1 项没有名字：名字是 HALCON 区分「这个实例是哪个模板匹到的」的唯一凭据").arg(i + 1);
+                return false;
+            }
+            if (setNames.contains(strName)) {
+                if (pErr) *pErr = QStringLiteral("模板名「%1」重复了：HALCON 要求各模板的标识互不相同，否则查找时直接抛异常").arg(strName);
+                return false;
+            }
+            setNames.insert(strName);
+            // 20260920 ZJH **资产主干名也必须两两不同**。主干名是参考图路径去掉最后一个扩展名
+            // （assetStemOf 的规则），所以两个模板指向**同一张参考图**（"同一张照片上框两个特征"正是
+            // 多模板最常见的用法之一）就会撞同一个 stem，三份资产互相覆盖：A 训完 B 盖掉 A，
+            // 下次 loadModel 对 A 比摘要必然不等 → 重训 A → 又把 B 盖回去，每次 applyParams 都全量重训，
+            // 盘上永远只有最后一份。这条不拦住，就是一条必然被现场踩到的数据覆盖路
+            const QString strRef = o.value(QStringLiteral("refImage")).toString();
+            const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
+            const int nSlash = qMax(strRef.lastIndexOf(QLatin1Char('/')), strRef.lastIndexOf(QLatin1Char('\\')));
+            const QString strStem = nDot > nSlash ? strRef.left(nDot) : strRef;
+            if (!strStem.isEmpty() && setStems.contains(strStem)) {
+                if (pErr) *pErr = QStringLiteral("模板「%1」与前面某个模板的参考图主干名相同（%2）："
+                                                 "两者的模型/轮廓/摘要三份资产会互相覆盖——请各自用一张单独的参考图")
+                                      .arg(strName, strStem);
+                return false;
+            }
+            setStems.insert(strStem);
+            if (o.value(QStringLiteral("on")).toBool(true)) ++nOn;
+        }
+        if (arr.isEmpty()) {
+            if (pErr) *pErr = QStringLiteral("模板列表是空数组：要么填至少一个模板，要么把这一项留空（留空 = 用上面那套单模板）");
+            return false;
+        }
+        // 20260920 ZJH 一个都没勾**不在这里拒绝**：用户正在逐个取消勾选的中途会路过这个状态，
+        // 为它拒绝整份参数提交会让人没法编辑。留给 run() 报 ConfigError——那时才是真的跑不了
+        (void)nOn;
+    }
     // 20260920 ZJH 跨键校验：Canny 高阈必须 ≥ 低阈。写反了滞后阈值接不上断头的轮廓，
     // 表现是「提出来全是碎段、怎么调最短长度都筛不出主轮廓」——跑得通但结果悄悄变差，当场拒绝
     if (p.m_strModelSource == QLatin1String("contour") && p.m_dEdgeLow > p.m_dEdgeHigh) {
@@ -263,6 +333,32 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     *this = p;
     return true;
 }
+QVector<TemplateEntry> ShapeMatchParams::templateList() const {
+    // 20260920 ZJH 空串 = 单模板模式，返回空表；算子看到空表就照旧走 currentSpec() 那条路。
+    // 这里**不再校验**（合法性在 fromSet 里已经拦过一遍），只负责把合法的 JSON 翻成条目
+    QVector<TemplateEntry> vec;
+    const QString strRaw = m_strTemplates.trimmed();
+    if (strRaw.isEmpty()) return vec;
+    const QJsonDocument doc = QJsonDocument::fromJson(strRaw.toUtf8());
+    if (!doc.isArray()) return vec;
+    for (const QJsonValue& v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        TemplateEntry e;
+        e.strName = o.value(QStringLiteral("name")).toString().trimmed();
+        e.bOn = o.value(QStringLiteral("on")).toBool(true);   // 缺键按启用：手写 JSON 时少打一个键不该让模板静默消失
+        e.strRefImage = o.value(QStringLiteral("refImage")).toString();
+        const QJsonObject r = o.value(QStringLiteral("modelRoi")).toObject();
+        e.roi.dR1 = r.value(QStringLiteral("r1")).toDouble();
+        e.roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
+        e.roi.dR2 = r.value(QStringLiteral("r2")).toDouble();
+        e.roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
+        e.strMaskFile = o.value(QStringLiteral("maskFile")).toString();
+        e.strClutterFile = o.value(QStringLiteral("clutterFile")).toString();
+        vec.push_back(e);
+    }
+    return vec;
+}
+
 bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
     return m_strRefImage != o.m_strRefImage || m_strModelFile != o.m_strModelFile || m_nTrainRequest != o.m_nTrainRequest;
 }
@@ -283,7 +379,10 @@ bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
         // 这正是本算子一路在防的那类错——「跑得通但结果悄悄不对」
         || m_strModelSource != o.m_strModelSource
         || m_dEdgeAlpha != o.m_dEdgeAlpha || m_dEdgeLow != o.m_dEdgeLow || m_dEdgeHigh != o.m_dEdgeHigh
-        || m_dMinContourLen != o.m_dMinContourLen || m_nKeepLongest != o.m_nKeepLongest;
+        || m_dMinContourLen != o.m_dMinContourLen || m_nKeepLongest != o.m_nKeepLongest
+        // 20260920 ZJH 模板列表改了当然要重训——加/删/改名/换参考图/挪区域全在这一个字符串里。
+        // 逐字比整串而不是逐项比：这串是用户在界面上编出来的，任何一处不同都意味着模型集合变了
+        || m_strTemplates != o.m_strTemplates;
 }
 void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
@@ -328,6 +427,7 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("edgeHigh"), m_dEdgeHigh);
     o.insert(QStringLiteral("minContourLen"), m_dMinContourLen);
     o.insert(QStringLiteral("keepLongest"), m_nKeepLongest);
+    o.insert(QStringLiteral("templates"), m_strTemplates);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);
 }
 void ShapeMatchParams::fromJson(const QJsonObject& o) {

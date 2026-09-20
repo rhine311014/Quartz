@@ -192,4 +192,54 @@ TEST_CASE("TemplateBundle 09-19: 跟着走的参数组是明面上的一张表")
     CHECK_FALSE(lst.contains(QStringLiteral("查找")));   // 在哪用、用多严：工位的事
     CHECK_FALSE(lst.contains(QStringLiteral("判定")));
     CHECK_FALSE(lst.contains(QStringLiteral("输入")));
+    // 20260920 ZJH **「多模板」组绝不能进这张表**。轮廓匹配的 templates 参数（一个节点挂几份模板的那张清单）
+    // 住在这个组里。模板包是按组**整组搬运**的，所以它一旦进表：装一个单模板包，就会把目的地节点的
+    // 整张清单连同里面指向源节点资产的路径一起覆盖掉——本来配了三个模板的工位，装完只剩人家那一个，
+    // 而且那一个指向的参考图在本机根本不存在。这条断言拦的就是"顺手把 templates 挪回「模型」组"
+    CHECK_FALSE(lst.contains(QStringLiteral("多模板")));
+}
+
+// 20260920 ZJH 上一条钉的是那张表，这一条钉的是**后果**：真走一遍存→装，确认目的地节点的模板清单
+// 没有被源节点的覆盖。表对了但搬运代码换了写法（比如哪天改成按键名白名单）时，只有这一条会亮
+TEST_CASE("TemplateBundle 09-20: 装模板包不会动目的地节点的多模板清单") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+    QString strErr;
+    QStringList lstFixes;
+
+    // 甲（源）挂一个模板，乙（目的地）挂三个，两张清单的内容**完全不同**
+    const QString strSrcTpl = QStringLiteral(R"([{"name":"源上的那一个","refImage":"D:/源机器/a.png"}])");
+    const QString strDstTpl = QStringLiteral(R"([{"name":"甲件","refImage":"E:/本机/1.png"},)"
+                                             R"({"name":"乙件","refImage":"E:/本机/2.png"},)"
+                                             R"({"name":"丙件","refImage":"E:/本机/3.png"}])");
+    // 20260920 ZJH 直接写进 node.params：走 setParam 会触发 fromSet 的跨键校验（参考图得真存在），
+    // 而本条要验的是**搬运**这一步，不是参数校验那一步——造真图会把用例的重点搅浑
+    s.station(strStation)->flow.node(QStringLiteral("甲"))->params.set(QStringLiteral("templates"), strSrcTpl);
+    s.station(strStation)->flow.node(QStringLiteral("乙"))->params.set(QStringLiteral("templates"), strDstTpl);
+
+    // 甲还得有一份正常的单模板资产，否则"没建过模不给存"那条会先把导出拦下来
+    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
+    const QVariantMap roi{{QStringLiteral("r1"), 5.0}, {QStringLiteral("c1"), 6.0},
+                          {QStringLiteral("r2"), 40.0}, {QStringLiteral("c2"), 50.0}};
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("modelRoi"), roi, reg(), &strErr, &lstFixes));
+
+    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
+    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
+    strErr.clear();
+    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
+
+    // 要害：乙的清单**原封不动**。它跟着走了的话，这台机器上三个模板的工位会只剩一个，
+    // 且那一个指向 D:/源机器/a.png —— 本机没有这个文件
+    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
+    REQUIRE(pB);
+    CHECK(pB->params.value(QStringLiteral("templates")).toString() == strDstTpl);
+    // 顺带钉住反面：源的那张清单没有被写进包里（写进去了就说明它进了搬运范围）
+    QFile f(strPkg + QStringLiteral("/template.json"));
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    CHECK_FALSE(QString::fromUtf8(f.readAll()).contains(QStringLiteral("源上的那一个")));
 }

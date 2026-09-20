@@ -2,7 +2,47 @@
 
 ## [2026-09-20]
 
-### 19:40 - 多模板第一步：把「训练一份模板要什么」抽成 TrainSpec（行为不变的重构）
+### 19:16 - 多模板落地，并修掉评审面板在我在建代码里照出的五个真缺陷
+- **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp,ShapeMatchParams.h,ShapeMatchParams.cpp}`,
+  `src/tests/{TestShapeMatch.cpp,TestPropertyModel.cpp,TestTemplateBundle.cpp}`
+- **修改类型**: 新增 + 修复
+- **修改内容**: 一个轮廓匹配节点可以挂多份模板（用户 09-20「把多模板一起做进来」）。`templates` 存 JSON 数组，
+  每项 `{name, on, refImage, modelRoi, maskFile, clutterFile}`；`trainAll()` 逐个训、**全训完再整体换上**
+  （中途失败原封不动还原）；查找时把启用的那些模型一起交给 `find_generic_shape_model`，
+  逐实例回读 `model_identifier` 输出 `templateName` / `templateNames`。**空串 = 单模板 = 老行为一个字不变**。
+
+  随后用一轮设计评审（15 个 agent 读的是**在建的工作树**）照我自己写的这版，改掉五处：
+
+  ① **`templates` 原本放在「模型」组——那是 `TemplateBundle::templateParamGroups()` 里的组**，
+  而模板包的导出/导入是**按组整组搬运**的。放在那儿意味着：装一个单模板包会把目的地节点的
+  **整张模板清单覆盖掉**，还覆盖成源节点那套指向别人资产的路径。改到单独的「多模板」组，
+  并在 `TestTemplateBundle.cpp` 加两条回归：一条钉那张组表（「多模板」不许进），
+  一条真走一遍存→装、确认目的地节点那三个模板原封不动——组表对了但搬运改成按键名白名单时，只有后者会亮。
+
+  ② **多模板查找默认并不跨模型去重**。`set_generic_shape_model_param` 文档写明
+  `max_overlap_global_enable` 才决定重叠是否不分模型计算、`num_matches_global_enable` 才决定
+  `num_matches` 限的是总数——两者缺省都按模型算。于是 N 个模板时「查找个数 = 1」会变成每个模板各返回 1 个，
+  同一个实物被两个相近模板各匹一次会报成两个实例、count 翻倍。多模板时两个开关一律打开。
+  （我先前在代码里写了一条「数组查找会跨模型剔重」的注释，**那是错的**，一并改正。）
+
+  ③ **多模板判据从「模型个数 > 1」改成「配没配模板列表」**。按个数判的话，现场临时取消勾选、只剩一个模型时
+  会落回单模型分支，`templateName` 变成空串——下游「按模板名走不同上下限」那条分支会整条落空且不报错。
+
+  ④ **参考图主干名两两唯一**（新增校验）。资产主干名按参考图推，所以两个模板指向同一张参考图
+  （「同一张照片上框两个特征」正是最常见的用法）会撞同一个 stem，三份资产互相覆盖，
+  且每次 applyParams 都全量重训、盘上永远只有最后一份。
+
+  ⑤ **平滑尺寸必须全节点一致**（新增闸）。查找时整幅图只平滑一次，而纹理模板那套自动逻辑是按
+  **各自参考图的内容**挑尺寸的——两个模板训出不同尺寸时，被选中的那个对其余模板是错的边缘剖面，
+  分数塌陷且一条错都不报。现在当场拦住并说清怎么办。
+- **关联功能**: 轮廓匹配 / 多模板
+- **闸门**: `--clean-first` 全量重建 0 error 0 warning；全量用例 **1003 passed / 0 failed / 1 skipped**（23509 断言）；
+  无头 20 帧 `result=ok`、`watchdogAlarms=0`；GUI 3 秒出窗、退出码 0、当次 5835 行日志 0 条 ERROR / 0 crash。
+- **未做**: 多模板的**界面**还没接（模板列表对话框），现在只能在属性表里手填 JSON；
+  改一个模板名或取消一个勾选仍会触发全部 N 份重训（`modelBuildInputsDiffer` 比的是整串）；
+  N 个模板各有各的参考坐标系，下游只有一套基准系，语义待定。
+
+### 19:10 - 多模板第一步：把「训练一份模板要什么」抽成 TrainSpec（行为不变的重构）
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchTool.h,ShapeMatchTool.cpp}`
 - **修改类型**: 重构
 - **修改内容**: `train()` 原本直接读 `m_params` 的四个字段（refImage / modelRoi / maskFile / clutterFile）。

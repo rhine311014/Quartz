@@ -34,6 +34,19 @@ struct TrainSpec {
     QString strName;
 };
 
+// 20260920 ZJH 多模板：**一个已经训好的模板**在内存里的全部状态。
+// 单模板时 m_slots 恰好一个元素，m_model / m_contours / m_dRefRow… 那几个老成员继续指向它——
+// 老代码路径（run 的单模型分支、检视、叠加）一个字都不用改。
+struct ModelSlot {
+    HalconCpp::HShapeModel model;
+    HalconCpp::HXLDCont    contours;
+    QString  strName;          // = model_identifier；单模板时空串
+    double   dRefRow = 0.0;    // 这一份模型的参考原点（训练域重心 + 偏移）
+    double   dRefCol = 0.0;
+    int      nSmoothApplied = 0;   // 这一份训练时对参考图做过的高斯尺寸
+    bool     bClutter = false;
+};
+
 class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
@@ -54,6 +67,9 @@ private:
     // （train(currentSpec(), pErr)），老路径行为按构造不变。
     // spec.strName 非空时会给模型设 'model_identifier'——多模板一起查找时靠它把实例归回是谁匹到的
     bool train(const TrainSpec& spec, QString* pErr);
+    // 20260920 ZJH 多模板：按 templates 逐个训练，结果进 m_slots。
+    // 模板列表为空 = 单模板，内部退化成「只训 currentSpec() 那一份」
+    bool trainAll(QString* pErr);
     // 20260920 ZJH 用户 09-20「从轮廓建模」：在训练域里提亚像素轮廓并按长度筛。
     // 只在 modelSource == contour 时调。返回的 XLD 直接喂 train_generic_shape_model
     // （HALCON 的 Template 参数既收图也收 XLD，不必像常见做法那样先画到二值图再训——
@@ -91,6 +107,11 @@ private:
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
     ShapeMatchParams          m_params;
     HalconCpp::HShapeModel    m_model;
+    // 20260920 ZJH 多模板：训好的全部模板。单模板时恰好一个元素，且 m_model / m_contours /
+    // m_dRefRow… 与 m_slots[0] 保持一致——老代码路径不用改。
+    // 为什么 m_model 不直接换成 m_slots[0]：它在 applySearchParams / run 的叠加里被引用了十几处，
+    // 一次性全换的风险远大于留一份别名的代价
+    QVector<ModelSlot>        m_slots;
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用
     bool                      m_bHasModel = false;
     bool                      m_bParamsEverSet = false;

@@ -39,7 +39,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260917 ZJH 用户 09-17「像基恩士一样干净」：掩模 / 负区域 / 最大重叠 / 排序 / 缩放（1+6）共 11 行挪专家档，现场 20 → 9、专家 22 → 33，总数不变
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档新增 6 项（建模方式 + Canny 四参 + 只留最长几条），
     // 44 → 50、专家 33 → 39。现场档与判定档一个没动——新参数全在专家档，且只在轮廓档才显示
-    REQUIRE(rows.size() == 50);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 9 + 专家 39 + 判定 2
+    REQUIRE(rows.size() == 51);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 9 + 专家 39 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0;
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -55,7 +55,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260918 ZJH P1「连线即数据」：「输入图键」从专家档提到现场档（PropertyModel::reload 里现改），现场 9 → 10、专家 33 → 32。
     // 它现在是下拉框而不是要手敲的文本框，本来就该摆在现场档——连线会替用户绑好，这个下拉只是"我就想读别的那张"的出口
     CHECK(nField == 10);   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
-    CHECK(nExpert == 38);  // 20260917 ZJH 22 + 从现场档挪来的 11，减去 20260918 提到现场档的「输入图键」，加 20260920 从轮廓建模的 6 项
+    CHECK(nExpert == 39);  // 20260917 ZJH 22 + 从现场档挪来的 11，减去 20260918 提到现场档的「输入图键」，加 20260920 轮廓建模的 6 项 + 多模板的「模板列表」1 项
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);

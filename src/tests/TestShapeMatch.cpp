@@ -265,7 +265,7 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 20260917 ZJH 用户 09-17「像基恩士一样干净」：editMask / editClutter / maxOverlap / sortBy / 缩放 7 项共 11 行挪专家档，现场 20 → 9、专家 22 → 33
     CHECK(nField == 9);    // 模型3(modelRoi train inspect) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
-    CHECK(nExpert == 39);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
+    CHECK(nExpert == 40);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
@@ -1199,5 +1199,153 @@ TEST_CASE("轮廓匹配 09-20: HALCON 契约——一次传一组模型查找，
         const double dCol = res.GetGenericShapeModelResult(sel, "column")[0].D();
         if (strId == QStringLiteral("矩形件")) CHECK(dCol < 200.0);
         if (strId == QStringLiteral("圆形件")) CHECK(dCol > 200.0);
+    }
+}
+
+// 20260920 ZJH 多模板端到端（用户 09-20「把多模板一起做进来」）。
+// 一个节点挂两个模板，各自的参考图与模型区；查找时把启用的一起丢给 HALCON，
+// 结果里逐实例带上「是哪个模板匹到的」。
+//
+// 这一组钉的四件事，每一件都对应一种真会发生的错法：
+//   ① 两个模板都找得到，且**模板名与实例的位置对得上**——名字与实例配错（张冠李戴）是最难发现的，
+//      因为两个名字都出现了、个数也对，只有位置能照出来；
+//   ② 取消勾选一个 → 那个模板的实例**真的消失**（不是仍然找到却不报名字）；
+//   ③ 模板名重复 / 为空 **当场拒绝**——HALCON 文档明写标识必须互不相同，否则查找时抛异常；
+//   ④ 模板列表留空 = 单模板 = 老行为一个字不变。
+TEST_CASE("轮廓匹配 09-20: 多模板——两个模板各自找到、名字与位置对得上、取消勾选就消失") {
+    const QString strDir = tempDir("multitpl");
+    DirGuard guard{strDir};
+
+    // 左边一个矩形件、右边一个圆形件，各写一张参考图（每个模板的资产按**自己的参考图**命名）
+    HImage img;
+    img.GenImageConst("byte", 400, 300);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rectReg; rectReg.GenRectangle1(100.0, 40.0, 159.0, 139.0);
+    HRegion circReg; circReg.GenCircle(130.0, 280.0, 45.0);
+    img = img.PaintRegion(rectReg, 220.0, "fill");
+    img = img.PaintRegion(circReg, 220.0, "fill");
+    const QString strRefA = strDir + QStringLiteral("/tpl_a.png");
+    const QString strRefB = strDir + QStringLiteral("/tpl_b.png");
+    img.WriteImage("png", 0, strRefA.toStdString().c_str());
+    img.WriteImage("png", 0, strRefB.toStdString().c_str());
+
+    const auto tplJson = [&](bool bCircleOn) {
+        return QStringLiteral(R"([{"name":"矩形件","on":true,"refImage":"%1","modelRoi":{"r1":90,"c1":30,"r2":169,"c2":149}},)"
+                              R"({"name":"圆形件","on":%2,"refImage":"%3","modelRoi":{"r1":80,"c1":230,"r2":180,"c2":330}}])")
+            .arg(strRefA, bCircleOn ? QStringLiteral("true") : QStringLiteral("false"), strRefB);
+    };
+
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    ParamSet ps;
+    ps.set("templates", tplJson(true));
+    ps.set("numMatches", 10);
+    ps.set("minScore", 0.5);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    Rig rig(img);
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+    CHECK(rig.b("found"));
+    const QVariantList lstNames = rig.lst("templateNames");
+    const QVariantList lstCols  = rig.lst("cols");
+    REQUIRE(lstNames.size() == lstCols.size());
+    REQUIRE(lstNames.size() >= 2);
+
+    // ① 两个名字都出现
+    QStringList names;
+    for (const QVariant& v : lstNames) names << v.toString();
+    INFO("匹到的模板名：" << names.join(QLatin1Char(',')).toStdString());
+    CHECK(names.contains(QStringLiteral("矩形件")));
+    CHECK(names.contains(QStringLiteral("圆形件")));
+    // ① 的要害：**名字与位置对得上**。矩形件在左（列 < 200）、圆形件在右（列 > 200）。
+    // 少了这一条，名字与实例配错照样通过上面两句
+    for (int i = 0; i < lstNames.size(); ++i) {
+        const QString strName = lstNames.at(i).toString();
+        const double dCol = lstCols.at(i).toDouble();
+        if (strName == QStringLiteral("矩形件")) CHECK(dCol < 200.0);
+        if (strName == QStringLiteral("圆形件")) CHECK(dCol > 200.0);
+    }
+    // 标量 templateName = 排序后第一条的模板名，必须是上面那一串里的一个
+    CHECK(names.contains(rig.table.scalar(QStringLiteral("形状匹配.templateName"))[0].toString()));
+
+    // ② 取消勾选圆形件 → 它的实例必须真的消失
+    ps.set("templates", tplJson(false));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig2(img);
+    REQUIRE_MESSAGE(pTool->run(rig2.ctx) == ToolStatus::Ok, rig2.ctx.strError.toStdString());
+    QStringList names2;
+    for (const QVariant& v : rig2.lst("templateNames")) names2 << v.toString();
+    INFO("取消勾选后：" << names2.join(QLatin1Char(',')).toStdString());
+    CHECK_FALSE(names2.contains(QStringLiteral("圆形件")));
+}
+
+TEST_CASE("轮廓匹配 09-20: 多模板的参数校验与向后兼容") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    // ③ 名字重复 → 当场拒绝。HALCON 文档明写各模型标识必须互不相同，否则查找时抛异常；
+    // 拦在参数这一关，比让现场看见一句英文异常好得多
+    {
+        ParamSet ps;
+        ps.set("templates", QStringLiteral(R"([{"name":"甲","refImage":"a.png"},{"name":"甲","refImage":"b.png"}])"));
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("重复")));
+    }
+    // 名字为空 → 拒绝：它是 HALCON 区分「这个实例是谁匹到的」的唯一凭据
+    {
+        ParamSet ps;
+        ps.set("templates", QStringLiteral(R"([{"name":"","refImage":"a.png"}])"));
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("名字")));
+    }
+    // 不是合法 JSON 数组 → 拒绝，并且话里说清是 JSON 的问题
+    {
+        ParamSet ps;
+        ps.set("templates", QStringLiteral("{不是数组}"));
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("JSON")));
+    }
+    // 空数组 → 拒绝，并提示"要么填一个、要么留空"
+    {
+        ParamSet ps;
+        ps.set("templates", QStringLiteral("[]"));
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("留空")));
+    }
+
+    // ④ 20260920 ZJH 向后兼容：缺省是空串 = 单模板 = 老行为。
+    // 这一条是整个多模板改动里最要紧的一句话——现场几十份老方案都不带 templates 这个键
+    {
+        std::unique_ptr<ITool> pFresh = registry.create(QStringLiteral("ShapeMatch"));
+        REQUIRE(pFresh);
+        QJsonObject o;
+        pFresh->save(o);
+        CHECK(o.value(QStringLiteral("templates")).toString().isEmpty());
+    }
+    // load(save()) 恒等（带模板列表时）。
+    // 20260920 ZJH 参考图必须是**真存在**的一张：applyParams 在有东西可训时会当场训练，
+    // 指向一个不存在的文件会被拒绝——这不是多模板新加的脾气，单模板下填一个坏 refImage 同样被拒
+    // （见本文件「坏参考图路径报错但不崩」那条）。用例要顺着既有行为写，不是绕过它
+    {
+        const QString strDir2 = tempDir("multitpl_io");
+        DirGuard guard2{strDir2};
+        const QString strRef = strDir2 + QStringLiteral("/one.png");
+        synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+        ParamSet ps;
+        ps.set("templates", QStringLiteral(R"([{"name":"甲","on":true,"refImage":"%1","modelRoi":{"r1":70,"c1":60,"r2":130,"c2":140}}])").arg(strRef));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        QJsonObject o;
+        pTool->save(o);
+        std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("ShapeMatch"));
+        REQUIRE(pOther);
+        pOther->load(o);
+        QJsonObject o2;
+        pOther->save(o2);
+        CHECK(o2 == o);
     }
 }
