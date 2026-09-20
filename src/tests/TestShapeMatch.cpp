@@ -1474,3 +1474,233 @@ TEST_CASE("轮廓匹配 09-20: 单模板的模型可以跨实例复用——摘�
     }
     CHECK(QFileInfo(strModel).lastModified() == dt0);
 }
+
+// 20260920 ZJH 多模板共用一个坐标系——靠**每份模板自己的原点十字**（用户 09-20：
+// 「增加一个可以拖动的十字架，定位成功了输出十字架的坐标就好了，
+//   这样不管几个模板只要定位成功都能输出同一个像素坐标」）。
+//
+// 这条用例把用户那句话逐字变成断言：**两份模板、两张完全不同的参考图**（零件在两张图里停的位置差很远），
+// 十字架各自拖到同一个物理特征上 → 同一张检测图上，不管是谁匹到的，输出的 row/col 必须是同一个点。
+//
+// 为什么非要靠十字架、而不是"请在每张变体照片上框同一个特征"：
+// 记 d_k = 零件在第 k 张参考图里的位置。不设十字架时模型原点 = 训练域质心 ≈ d_k + 框偏，
+// 两张照片的 d_k 本来就不同（不同批次重拍、夹具挪过，差几十上百像素是常态），
+// 于是两份模板报出来的 row/col 差的正是 (d_1 − d_2) —— 用户框得再准也消不掉。
+// 十字架把原点**从"框在哪"改成"用户指定的那个物理点"**，这个差才真正归零。
+TEST_CASE("轮廓匹配 09-20: 原点十字让 N 份模板输出同一个像素坐标") {
+    const QString strDir = tempDir("origin_cross");
+    DirGuard guard{strDir};
+
+    // 20260920 ZJH 两张参考图刻意**不配准**：同一个零件，一张停在左上、一张停在右下，差 (60, 120)。
+    // 这正是现场两次拍照的真实样子，也是"只靠框同一个特征"救不回来的那个量
+    const double dShiftRow = 60.0, dShiftCol = 120.0;
+    const auto makeRef = [&](double dR, double dC) {
+        HImage img;
+        img.GenImageConst("byte", 400, 300);
+        img = img.ScaleImage(0.0, 30.0);
+        // 一个带缺口的方块：不是旋转对称的，姿态唯一
+        HRegion body; body.GenRectangle1(dR, dC, dR + 59.0, dC + 79.0);
+        HRegion notch; notch.GenRectangle1(dR, dC, dR + 19.0, dC + 19.0);
+        img = img.PaintRegion(body.Difference(notch), 220.0, "fill");
+        return img;
+    };
+    // 十字架都放在**零件左上角**这个物理特征上（两张图里它的像素坐标不同，但指的是同一个物理点）
+    const double dCrossRowA = 100.0, dCrossColA = 60.0;
+    const double dCrossRowB = 100.0 + dShiftRow, dCrossColB = 60.0 + dShiftCol;
+
+    const QString strRefA = strDir + QStringLiteral("/cross_a.png");
+    const QString strRefB = strDir + QStringLiteral("/cross_b.png");
+    makeRef(dCrossRowA, dCrossColA).WriteImage("png", 0, strRefA.toStdString().c_str());
+    makeRef(dCrossRowB, dCrossColB).WriteImage("png", 0, strRefB.toStdString().c_str());
+
+    ToolRegistry registry;
+    QString strErr;
+
+    // 20260920 ZJH 分两次跑：先只启用模板甲、再只启用模板乙，各自在**同一张检测图**上定位。
+    // 两次的输出必须落在同一个像素点上——这就是用户说的「不管几个模板只要定位成功都能输出同一个像素坐标」。
+    // 之所以一次只启用一个，是为了让"这一帧是谁匹到的"完全确定，
+    // 而不是靠分数高低去猜（两份模板长得一样，一起搜时谁赢是不确定的）
+    HImage imgSearch = makeRef(210.0, 170.0);   // 检测图里零件停在第三个位置，与两张参考图都不同
+
+    const auto runWith = [&](bool bUseA, double* pRow, double* pCol) {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("templates",
+               QStringLiteral(R"([{"name":"甲","on":%1,"refImage":"%2","modelRoi":{"r1":95,"c1":55,"r2":165,"c2":145},)"
+                              R"("origin":{"row":%3,"col":%4}},)"
+                              R"({"name":"乙","on":%5,"refImage":"%6","modelRoi":{"r1":155,"c1":175,"r2":225,"c2":265},)"
+                              R"("origin":{"row":%7,"col":%8}}])")
+                   .arg(bUseA ? QStringLiteral("true") : QStringLiteral("false"), strRefA)
+                   .arg(dCrossRowA).arg(dCrossColA)
+                   .arg(bUseA ? QStringLiteral("false") : QStringLiteral("true"), strRefB)
+                   .arg(dCrossRowB).arg(dCrossColB));
+        ps.set("minScore", 0.5);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(imgSearch);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE_MESSAGE(rig.b("found"), (bUseA ? "模板甲没找到" : "模板乙没找到"));
+        CHECK(rig.table.scalar(QStringLiteral("形状匹配.templateName"))[0].toString()
+              == (bUseA ? QStringLiteral("甲") : QStringLiteral("乙")));
+        *pRow = rig.d("row");
+        *pCol = rig.d("col");
+    };
+
+    double dRowA = 0, dColA = 0, dRowB = 0, dColB = 0;
+    runWith(true, &dRowA, &dColA);
+    runWith(false, &dRowB, &dColB);
+
+    INFO("模板甲报 (" << dRowA << ", " << dColA << ")；模板乙报 (" << dRowB << ", " << dColB << ")");
+    // ==== 用户那句话的字面断言 ====
+    CHECK(dRowA == doctest::Approx(dRowB).epsilon(0.01));
+    CHECK(dColA == doctest::Approx(dColB).epsilon(0.01));
+    // 而且落点就是检测图里那个物理特征（零件左上角）
+    CHECK(dRowA == doctest::Approx(210.0).epsilon(0.02));
+    CHECK(dColA == doctest::Approx(170.0).epsilon(0.02));
+
+    // 20260920 ZJH 反面：把十字架**摘掉**（回到"原点 = 训练域质心"），两份模板报的坐标就会分家。
+    //
+    // 差的到底是什么量，这里要说准——第一版我写成"两张参考图里零件停的位置差 (60,120)"，
+    // 跑出来两边却完全一致，因为那个量**被约掉了**：模型原点跟着质心走，而 base 一律减第一份的参考点，
+    // 残差是 (e_1 − e_k)，也就是「两次**框**得一不一样」，与零件在照片里停在哪无关。
+    // 所以反面构造必须是「框法不同」：下面把模板乙的模型区往下/右各多留 60 px（现场两张照片上
+    // 各拖一次框，本来就不可能拖得一模一样），质心因此偏约 (30,30)，两份模板报的坐标就差这么多。
+    //
+    // 十字架的价值正在这里：它把原点**从"框在哪"换成"用户指定的那个物理点"**，
+    // 于是框得准不准不再影响输出——而"两张照片上把框拖得逐像素一致"这件事，人手根本做不到。
+    // 少了这一句，上面那两条可能只是因为"这个用例恰好把两个框拖得一样"而恒真
+    const auto runNoCross = [&](bool bUseA, double* pRow, double* pCol) {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("templates",
+               QStringLiteral(R"([{"name":"甲","on":%1,"refImage":"%2","modelRoi":{"r1":95,"c1":55,"r2":165,"c2":145}},)"
+                              R"({"name":"乙","on":%3,"refImage":"%4","modelRoi":{"r1":155,"c1":175,"r2":285,"c2":325}}])")
+                   .arg(bUseA ? QStringLiteral("true") : QStringLiteral("false"), strRefA)
+                   .arg(bUseA ? QStringLiteral("false") : QStringLiteral("true"), strRefB));
+        ps.set("minScore", 0.5);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(imgSearch);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));
+        *pRow = rig.d("row");
+        *pCol = rig.d("col");
+    };
+    double dNoRowA = 0, dNoColA = 0, dNoRowB = 0, dNoColB = 0;
+    runNoCross(true, &dNoRowA, &dNoColA);
+    runNoCross(false, &dNoRowB, &dNoColB);
+    INFO("不设十字架时：甲 (" << dNoRowA << ", " << dNoColA << ")；乙 (" << dNoRowB << ", " << dNoColB << ")");
+    // 框偏 60 px → 质心偏约 30 px → 两份模板报的坐标差约 30 px。阈值取 20，留出余量
+    CHECK(std::hypot(dNoRowA - dNoRowB, dNoColA - dNoColB) > 20.0);
+}
+
+// 20260920 ZJH 原点十字**不会把输出钉死**（用户 09-20 追问：「如果来料2有位置波动还是输出同一个坐标
+// 是不是不合理，和固定位置有什么区别」）。
+//
+// 这个疑问抓得很准，也是「输出同一个坐标」这句话最容易被读错的地方。说清楚：
+//   · 「同一个坐标」的作用域是**同一帧里、不同模板之间**——同一件来料，不管这一帧是模板1 还是模板2
+//     匹上的，报出来必须是同一个点，不能因为换了个模板就整体偏几十像素；
+//   · **不是**「不同来料之间」。十字架标的是零件上的一个**物理点**（孔心、角点……），
+//     来料挪了、转了，那个物理点跟着挪、跟着转，输出跟着变——定位功能一点没丢。
+//
+// 这条用例把两件事同时钉住：零件在视野里走一圈（平移 + 旋转），
+//   ① 输出**跟着零件走**（与固定输出的区别：固定输出会恒等于某个常数，这里逐个位置都不同且对得上）；
+//   ② 每一个位置上，两份模板报的是**同一个点**（这才是十字架要解决的那件事）。
+TEST_CASE("轮廓匹配 09-20: 原点十字跟着来料走——不是把输出钉死") {
+    const QString strDir = tempDir("origin_motion");
+    DirGuard guard{strDir};
+
+    // 与上一条用例同一套造型：带缺口的方块（不是旋转对称的，姿态唯一）
+    const auto makePart = [](double dR, double dC) {
+        HImage img;
+        img.GenImageConst("byte", 500, 500);
+        img = img.ScaleImage(0.0, 30.0);
+        HRegion body; body.GenRectangle1(dR, dC, dR + 59.0, dC + 79.0);
+        HRegion notch; notch.GenRectangle1(dR, dC, dR + 19.0, dC + 19.0);
+        return img.PaintRegion(body.Difference(notch), 220.0, "fill");
+    };
+    // 两张参考图：同一个零件停在**不同位置**，且两次的框**故意框得不一样**
+    // （下/右多留 60 px）——现场两张照片上各拖一次框，本来就不可能拖得一模一样
+    const double dCrossRowA = 100.0, dCrossColA = 60.0;    // 十字架 = 零件左上角这个物理点
+    const double dCrossRowB = 160.0, dCrossColB = 180.0;
+    const QString strRefA = strDir + QStringLiteral("/mot_a.png");
+    const QString strRefB = strDir + QStringLiteral("/mot_b.png");
+    makePart(dCrossRowA, dCrossColA).WriteImage("png", 0, strRefA.toStdString().c_str());
+    makePart(dCrossRowB, dCrossColB).WriteImage("png", 0, strRefB.toStdString().c_str());
+
+    ToolRegistry registry;
+    QString strErr;
+
+    const auto tplJson = [&](bool bUseA) {
+        return QStringLiteral(R"([{"name":"甲","on":%1,"refImage":"%2","modelRoi":{"r1":95,"c1":55,"r2":165,"c2":145},)"
+                              R"("origin":{"row":%3,"col":%4}},)"
+                              R"({"name":"乙","on":%5,"refImage":"%6","modelRoi":{"r1":155,"c1":175,"r2":285,"c2":325},)"
+                              R"("origin":{"row":%7,"col":%8}}])")
+            .arg(bUseA ? QStringLiteral("true") : QStringLiteral("false"), strRefA)
+            .arg(dCrossRowA).arg(dCrossColA)
+            .arg(bUseA ? QStringLiteral("false") : QStringLiteral("true"), strRefB)
+            .arg(dCrossRowB).arg(dCrossColB);
+    };
+
+    // 来料在视野里的四个位置：三处平移 + 一处带旋转。
+    // 位置**两两不同**是这条用例的前提——全都一样的话，「跟着走」与「钉死」就分不开了
+    struct Pose { double dRow, dCol, dDeg; };
+    const QVector<Pose> vecPoses{{210.0, 170.0, 0.0}, {120.0, 300.0, 0.0}, {330.0, 90.0, 0.0}, {250.0, 250.0, 12.0}};
+
+    QVector<QPair<double, double>> vecGotA, vecGotB;
+    for (const Pose& pose : vecPoses) {
+        HImage imgSearch = makePart(pose.dRow, pose.dCol);
+        if (pose.dDeg != 0.0) {
+            // 绕图心转一下：姿态变了，十字架那个物理点也跟着转到别处去
+            HHomMat2D rot; rot.HomMat2dIdentity();
+            rot = rot.HomMat2dRotate(pose.dDeg * 3.14159265358979 / 180.0, 250.0, 250.0);
+            imgSearch = imgSearch.AffineTransImage(rot, "constant", "false");
+        }
+        for (int nWhich = 0; nWhich < 2; ++nWhich) {
+            const bool bUseA = nWhich == 0;
+            std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+            REQUIRE(pTool);
+            ParamSet ps;
+            ps.set("templates", tplJson(bUseA));
+            ps.set("minScore", 0.5);
+            ps.set("angleExtentDeg", 360.0);   // 允许转：不放开的话旋转那一档根本匹不到
+            REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+            Rig rig(imgSearch);
+            REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+            REQUIRE_MESSAGE(rig.b("found"), (bUseA ? "模板甲没找到" : "模板乙没找到"));
+            (bUseA ? vecGotA : vecGotB).push_back({rig.d("row"), rig.d("col")});
+        }
+    }
+    REQUIRE(vecGotA.size() == vecPoses.size());
+    REQUIRE(vecGotB.size() == vecPoses.size());
+
+    // 20260920 ZJH 实测值常驻在测试输出里：这条用例回答的是一个**概念**问题
+    // （「跟着走」还是「钉死」），光看断言通过不够直观，把数字摆出来一眼就看明白
+    for (int i = 0; i < vecPoses.size(); ++i) {
+        MESSAGE("来料在 (" << vecPoses[i].dRow << "," << vecPoses[i].dCol << ") 转 " << vecPoses[i].dDeg
+                << "° → 甲报 (" << vecGotA[i].first << "," << vecGotA[i].second
+                << ") 乙报 (" << vecGotB[i].first << "," << vecGotB[i].second << ")");
+    }
+    for (int i = 0; i < vecPoses.size(); ++i) {
+        INFO("位置 " << i << "：甲 (" << vecGotA[i].first << ", " << vecGotA[i].second << ")；乙 ("
+                     << vecGotB[i].first << ", " << vecGotB[i].second << ")");
+        // ② 同一帧里两份模板报同一个点（十字架要解决的那件事）
+        CHECK(vecGotA[i].first == doctest::Approx(vecGotB[i].first).epsilon(0.02));
+        CHECK(vecGotA[i].second == doctest::Approx(vecGotB[i].second).epsilon(0.02));
+    }
+
+    // ① **跟着来料走**：四个位置报出来的坐标必须两两不同，而且差距与来料实际挪的距离同量级。
+    // 这一条就是「和固定位置有什么区别」的答案——固定输出的话下面这些距离全是 0
+    for (int i = 1; i < vecPoses.size(); ++i) {
+        const double dMoved = std::hypot(vecPoses[i].dRow - vecPoses[0].dRow, vecPoses[i].dCol - vecPoses[0].dCol);
+        const double dReported = std::hypot(vecGotA[i].first - vecGotA[0].first, vecGotA[i].second - vecGotA[0].second);
+        INFO("第 " << i << " 个位置：来料挪了 " << dMoved << " px，报出来的坐标挪了 " << dReported << " px");
+        CHECK(dReported > 30.0);   // 绝不是钉死的
+    }
+    // 前三档是纯平移，报出来的位移应当与来料的位移**逐分量相等**（旋转那一档另算，
+    // 绕图心转会把零件带到别处去，位移不等于 pose 里那两个数）
+    for (int i = 1; i <= 2; ++i) {
+        CHECK((vecGotA[i].first - vecGotA[0].first) == doctest::Approx(vecPoses[i].dRow - vecPoses[0].dRow).epsilon(0.05));
+        CHECK((vecGotA[i].second - vecGotA[0].second) == doctest::Approx(vecPoses[i].dCol - vecPoses[0].dCol).epsilon(0.05));
+    }
+}

@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QHash>   // 20260920 ZJH 多模板：标识串 → 槽下标
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaType>
@@ -241,6 +242,14 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p, const TrainSpec& spec) {
     o.insert(QStringLiteral("polarity"), p.polarity());              // → metric
     o.insert(QStringLiteral("maxDeformation"), p.maxDeformation());
     o.insert(QStringLiteral("originRow"), p.originRow());            // 原点偏移进摘要：它决定 base 的参考原点
+    // 20260920 ZJH 原点十字**只在拖过时**进摘要（与纹理三键、轮廓六键逐字同一条理由）：
+    // 缺省不写 → 盘上所有老资产的指纹一位不变，不会因为算子多了这个能力就被判失配而全量重训。
+    // 它必须进摘要——十字架挪一下模型原点就变了，base 与 row/col 跟着变；不进摘要的话，
+    // 换台机器只带 .gshm 过去会复用一份原点不对的模型，坐标整体偏而一条错都不报
+    if (spec.bHasOrigin) {
+        o.insert(QStringLiteral("tplOriginRow"), spec.dOriginRow);
+        o.insert(QStringLiteral("tplOriginCol"), spec.dOriginCol);
+    }
     o.insert(QStringLiteral("originCol"), p.originCol());
     o.insert(QStringLiteral("clutterContrast"), p.clutterContrast());
     o.insert(QStringLiteral("maxClutter"), p.maxClutter());
@@ -357,6 +366,29 @@ void ShapeMatchTool::applySearchParams() const {
     if (m_slots.isEmpty()) { applySearchParamsTo(m_model); return; }
     for (const ModelSlot& sl : m_slots) applySearchParamsTo(sl.model);
 }
+// 20260920 ZJH 原点十字 → 模型（用户 09-20：「增加一个可以拖动的十字架，定位成功了输出十字架的坐标
+// 就好了，这样不管几个模板只要定位成功都能输出同一个像素坐标」）。
+//
+// 为什么这件事能解决"多模板共用一个坐标系"：HALCON 返回的 row/column 是**模型原点**在当前图里的落点，
+// hom_mat_2d 锚的也是这个原点。N 份模板的十字架放在同一个物理点 → N 个 hom 彼此重合 →
+// 无论这一帧是谁匹到的，输出坐标与基准系都一样。这比"请在每张变体照片上框同一个特征"强在哪：
+// 框是用来圈特征的、它的位置由特征形状决定；十字架是**专门用来对齐的**，用户拖得到、看得见、可复核。
+//
+// 换算：HALCON 的 origin_row/origin_column 是**相对训练域质心**的偏移（缺省 0 = 原点在质心），
+// 而十字架存的是参考图里的绝对坐标，所以 offset = 十字架 − 质心。
+// 没拖过十字架时一个字都不变：仍旧下发节点级的 originRow/originCol，参考点仍旧是 质心 + 那个偏移。
+void ShapeMatchTool::applyOriginTo(const HalconCpp::HShapeModel& model, const TrainSpec& spec,
+                                   double dCentRow, double dCentCol, double* pRefRow, double* pRefCol) const {
+    const double dOffRow = spec.bHasOrigin ? spec.dOriginRow - dCentRow : m_params.originRow();
+    const double dOffCol = spec.bHasOrigin ? spec.dOriginCol - dCentCol : m_params.originCol();
+    setParam(model, "origin_row", HalconCpp::HTuple(dOffRow));
+    setParam(model, "origin_column", HalconCpp::HTuple(dOffCol));
+    // 参考点 = 质心 + 偏移。拖过十字架时它**逐字等于十字架的坐标**（质心被抵消掉），
+    // 这正是 base 与 row/col 想要的那个点
+    if (pRefRow) *pRefRow = dCentRow + dOffRow;
+    if (pRefCol) *pRefCol = dCentCol + dOffCol;
+}
+
 void ShapeMatchTool::applySearchParamsTo(const HalconCpp::HShapeModel& model) const {
     const double dStart = m_params.angleStartDeg() * kPi / 180.0;
     setParam(model, "angle_start", HalconCpp::HTuple(dStart));
@@ -651,8 +683,9 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 }
             }
         }
-        setParam(model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
-        setParam(model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
+        // 20260920 ZJH 原点（含十字架）统一走 applyOriginTo，参考点也由它算
+        double dRefRowOut = 0, dRefColOut = 0;
+        applyOriginTo(model, spec, dCentRow, dCentCol, &dRefRowOut, &dRefColOut);
         const HalconCpp::HXLDCont contours = model.GetShapeModelContours(1);   // 裁定 R8：设完原点再取
         {
             // 20260917 ZJH 训练完成先把模型的「体格」写进日志：层数 / 首层与顶层点数 / 角度步长。以前训练成功一行日志都没有，
@@ -673,7 +706,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         }
         m_nSmoothApplied = nSmoothApplied;
         m_bTextureMode = bTextureMode;
-        const double dRefRow = dCentRow + m_params.originRow(), dRefCol = dCentCol + m_params.originCol();
+        const double dRefRow = dRefRowOut, dRefCol = dRefColOut;   // 20260920 ZJH 见上面的 applyOriginTo
         if (m_bClutter) {
             // 20260907 ZJH 文档：负区域不得与最终模型轮廓相交。轮廓从模型坐标系搬回参考图（平移到原点位置），转区域后与负区域求交
             HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
@@ -826,8 +859,10 @@ bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const 
         const bool bClutter = QString::fromUtf8(model.GetGenericShapeModelParam(HalconCpp::HTuple("use_clutter"))[0].S().Text())
                               == QStringLiteral("true");
         if (!spec.strClutterFile.isEmpty() && !bClutter) return false;   // 说好带负区域却没带：宁可重训
-        setParam(model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
-        setParam(model, "origin_column", HalconCpp::HTuple(m_params.originCol()));
+        // 20260920 ZJH 与 train 共用同一套换算：两处各写一遍迟早分叉，而分叉的表现是
+        // 「训练时的原点与载入后的原点不一样」——重训一次坐标就跳一下，极难查
+        double dSlotRefRow = 0, dSlotRefCol = 0;
+        applyOriginTo(model, spec, dCentRow, dCentCol, &dSlotRefRow, &dSlotRefCol);
         // 20260920 ZJH 标识串照 spec 现设（**不是**沿用盘上那份）：改名不必重训，见本函数头部
         if (!spec.strName.isEmpty()) setParam(model, "model_identifier", HalconCpp::HTuple(spec.strName.toUtf8().constData()));
         // 20260920 ZJH 查找参数必须给这一份补上。漏掉的后果实测过：读回来的模板用的是模型文件里
@@ -837,8 +872,8 @@ bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const 
         pSlot->model = model;
         pSlot->contours = model.GetShapeModelContours(1);
         pSlot->strName = spec.strName;
-        pSlot->dRefRow = dCentRow + m_params.originRow();
-        pSlot->dRefCol = dCentCol + m_params.originCol();
+        pSlot->dRefRow = dSlotRefRow;
+        pSlot->dRefCol = dSlotRefCol;
         pSlot->nSmoothApplied = nSmoothApplied;
         pSlot->bClutter = bClutter;
         return true;
@@ -893,6 +928,9 @@ bool ShapeMatchTool::trainAll(QString* pErr) {
         spec.strMaskFile = e.strMaskFile;
         spec.strClutterFile = e.strClutterFile;
         spec.strName = e.strName;
+        spec.bHasOrigin = e.bHasOrigin;   // 20260920 ZJH 原点十字：每份模板各一个
+        spec.dOriginRow = e.dOriginRow;
+        spec.dOriginCol = e.dOriginCol;
         // 20260920 ZJH strModelFile 留空：多模板时资产主干名一律按**各自的参考图**推。
         // 节点级那个 modelFile 是单模板时代的"指定一份模型文件"，多模板下它无法表达 N 份，直接不用
 
@@ -1193,8 +1231,19 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         // 20260920 ZJH 多模板：模板名跟着实例走。放进 Inst 而不是另存一个并行数组——
         // 下面有三种排序（分数/行/列），并行数组排完就与实例对不上了，而这种错位不会报错、
         // 只会让"这个件是哪个模板匹到的"静默张冠李戴
-        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; QString strTpl; };
+        // 20260920 ZJH nSlot：这一实例是**哪一份模板**匹到的（m_slots 的下标；-1 = 单模板，用老成员）。
+        // 用户 09-20 纠正了一件要紧的事：多模板不是"一个节点找几种不同的东西"，而是**同一个目标的几种长相**
+        // （不同批次/光照/产品版本），模板1 匹不上就让模板2 顶上，省得产品一变就回去重做模板。
+        // 于是 N 份模板必须落在**同一个坐标系**里、对下游表现得跟单模板一模一样。
+        // 做不到这一点的根子就是这个下标：不知道是谁匹到的，就只能拿第一个槽的参考点/轮廓/负区域位去顶，
+        // 而那三样在 base、叠加、clutter_score 三处**都**被用到了（详见下面三处的注释）
+        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; QString strTpl; int nSlot = -1; };
         QVector<Inst> vec;
+        // 20260920 ZJH 标识串 → 槽下标。建一次查 N 次，别在每个实例上线性扫 m_slots
+        QHash<QString, int> mapSlot;
+        if (bMultiTpl) {
+            for (int i = 0; i < m_slots.size(); ++i) mapSlot.insert(m_slots.at(i).strName, i);
+        }
         for (Hlong i = 0; i < nCount; ++i) {
             const HalconCpp::HTuple sel(i);   // 裁定 R7：0 起下标
             Inst in;
@@ -1204,14 +1253,24 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             in.dSr = res.GetGenericShapeModelResult(sel, "scale_row")[0].D();
             in.dSc = res.GetGenericShapeModelResult(sel, "scale_column")[0].D();
             in.dScore = res.GetGenericShapeModelResult(sel, "score")[0].D();
-            in.dClutter = m_bClutter ? res.GetGenericShapeModelResult(sel, "clutter_score")[0].D() : dNaN;
+            // 20260920 ZJH 负区域位要按**这一实例所属的模板**判。用第一个槽的会错两头：
+            // 模板1 没带负区域而模板2 带了 → 模板2 的实例明明有 clutter_score 却被写成 NaN，判定那条线整条失效；
+            // 反过来模板1 带了而模板2 没带 → 向一个没有 clutter 的模型读 clutter_score，HALCON 直接抛。
+            // 这一句要排在读标识之后，所以下面把它挪了位置（nSlot 那时才算得出来）
+            in.dClutter = dNaN;
             in.hoHom = HalconCpp::HHomMat2D(res.GetGenericShapeModelResult(sel, "hom_mat_2d"));
             // 20260920 ZJH 多模板才读标识：单模板时根本没设 model_identifier，读它会抛异常。
             // 用 m_slots.size() 判而不是"试着读一下看会不会抛"——用异常做分支在热路径上代价高得离谱
             if (bMultiTpl) {
                 const HalconCpp::HTuple htId = res.GetGenericShapeModelResult(sel, "model_identifier");
                 if (htId.Length() > 0) in.strTpl = QString::fromUtf8(htId[0].S().Text());
+                // 20260920 ZJH 查不到就**留 -1**（回落到老成员），不要默认成 0。
+                // 默认 0 等于"不知道是谁匹到的就当成模板1"——那正是本次要修的错，只不过换了个地方发生
+                in.nSlot = mapSlot.value(in.strTpl, -1);
             }
+            // 20260920 ZJH 现在 nSlot 有了，按这一实例自己的模板决定读不读 clutter_score
+            const bool bInstClutter = in.nSlot >= 0 ? m_slots.at(in.nSlot).bClutter : m_bClutter;
+            if (bInstClutter) in.dClutter = res.GetGenericShapeModelResult(sel, "clutter_score")[0].D();
             vec.push_back(in);
         }
         // 20260907 ZJH 排序：score 保持 HALCON 顺序（分数降序）；row/col 按位置，stable 保证并列时仍按分数
@@ -1219,6 +1278,20 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         else if (m_params.sortBy() == QStringLiteral("col")) std::stable_sort(vec.begin(), vec.end(), [](const Inst& a, const Inst& b) { return a.dCol != b.dCol ? a.dCol < b.dCol : a.dRow < b.dRow; });
         const Inst& first = vec.front();
         // 20260907 ZJH base：参考图坐标 → 当前图坐标 = 先把参考图点平移到模型坐标系（原点在 refRow/refCol），再套 HALCON 的 hom_mat_2d（含尺度）
+        // 20260920 ZJH **这里一律减第一份模板的参考点，不是"匹到的那一份"的**。
+        // 我一度改成后者（理由是「谁匹到的就用谁的参考点」），评审把代数摊开之后证明方向是反的，现已退回。
+        // 记 d_k = 零件在第 k 张参考图里的位置，e_k = 模型区质心相对零件的偏移，于是 ref_k = d_k + e_k。
+        // 下游 ROI 的坐标 q 活在**示教那张图**（第一份模板的参考图）的坐标系里，所以正确的映射是
+        // hom_k(q − d_1 − e_k)：
+        //   · 减 ref_k（"谁匹到用谁的"）→ 残差 d_1 − d_k，即「零件在两张参考照片里分别停在哪」。
+        //     不同批次重拍、夹具挪过，差几十上百像素是常态，**用户无从控制**；
+        //   · 减 ref_1（本行）→ 残差 e_1 − e_k，即「两次框得一不一样」，**用户能控制**。
+        // 所以减 ref_1 才是可救的那一种。
+        //
+        // 而真正把残差归零的是**每份模板自己的原点十字**（用户 09-20：「增加一个可以拖动的十字架，
+        // 定位成功了输出十字架的坐标就好了，这样不管几个模板只要定位成功都能输出同一个像素坐标」）：
+        // 十字架落在同一个物理点 → 各模板的 hom_k 锚的是同一个点、彼此重合 → 本行减谁都一样，
+        // 残差恒为 0。见 TrainSpec::bHasOrigin 与 applyOriginTo()
         HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity(); toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
         const HalconCpp::HHomMat2D base = first.hoHom.HomMat2dCompose(toModel);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
@@ -1255,7 +1328,11 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov = ovPre;   // 20260912 ZJH A3-T1：搜索框排在实例轮廓之前
         for (int i = 0; i < vec.size(); ++i) {
             const abi::OverlayColor color = i == 0 ? (bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
-            ov += contoursToOverlay(m_contours.AffineTransContourXld(vec[i].hoHom), color);
+            // 20260920 ZJH 画**这一实例自己那份模板**的轮廓。原先一律用 m_contours（第一个槽），
+            // 于是模板2 匹到的件上画的是模板1 的形状——用户看到的是"轮廓和零件对不上"，
+            // 而分数、坐标全都正常，极易被当成匹配不准去调参数，实际上匹配本身没问题
+            const HalconCpp::HXLDCont& contInst = vec[i].nSlot >= 0 ? m_slots.at(vec[i].nSlot).contours : m_contours;
+            ov += contoursToOverlay(contInst.AffineTransContourXld(vec[i].hoHom), color);
         }
         ov += originCross(first.dRow, first.dCol, bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng);
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

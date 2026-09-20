@@ -354,6 +354,14 @@ QVector<TemplateEntry> ShapeMatchParams::templateList() const {
         e.roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
         e.strMaskFile = o.value(QStringLiteral("maskFile")).toString();
         e.strClutterFile = o.value(QStringLiteral("clutterFile")).toString();
+        // 20260920 ZJH 原点十字：**键在才算数**。缺键 = 没拖过 = 老行为（原点 = 质心 + 节点级偏移）。
+        // 不能用「值为 0 就算没设」来判——(0,0) 是参考图左上角，是一个合法的十字位置
+        if (o.contains(QStringLiteral("origin"))) {
+            const QJsonObject g = o.value(QStringLiteral("origin")).toObject();
+            e.bHasOrigin = true;
+            e.dOriginRow = g.value(QStringLiteral("row")).toDouble();
+            e.dOriginCol = g.value(QStringLiteral("col")).toDouble();
+        }
         vec.push_back(e);
     }
     return vec;

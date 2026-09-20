@@ -23,6 +23,14 @@ struct TemplateEntry {
     Rect1   roi;
     QString strMaskFile;
     QString strClutterFile;
+    // 20260920 ZJH 原点十字（用户 09-20：「增加一个可以拖动的十字架，定位成功了输出十字架的坐标就好了，
+    // 这样不管几个模板只要定位成功都能输出同一个像素坐标」）。
+    // 存的是**这份模板自己参考图里的绝对像素坐标**，不是相对质心的偏移——用户拖的就是绝对位置，
+    // 存绝对值才能在界面上原样摆回去；换算成 HALCON 要的「相对训练域质心的偏移」在训练时现做。
+    // 没拖过（bHasOrigin=false）时一切照旧：原点 = 质心 + 节点级 originRow/Col，老方案一个字不变
+    bool   bHasOrigin = false;
+    double dOriginRow = 0.0;
+    double dOriginCol = 0.0;
 };
 
 class ShapeMatchParams {

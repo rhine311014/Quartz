@@ -32,6 +32,11 @@ struct TrainSpec {
     // 20260920 ZJH 模板名 = HALCON 的 'model_identifier'。单模板时为空串（不设这个参数，与今天完全一致）。
     // 多模板时**必须互不相同**——文档明写：各模型标识不同才能把实例归回它是被哪个模型匹到的，否则抛异常
     QString strName;
+    // 20260920 ZJH 原点十字：这份模板参考图里的**绝对**像素坐标（用户 09-20）。
+    // 没设时 bHasOrigin=false，原点照旧 = 训练域质心 + 节点级 originRow/Col
+    bool   bHasOrigin = false;
+    double dOriginRow = 0.0;
+    double dOriginCol = 0.0;
 };
 
 // 20260920 ZJH 多模板：**一个已经训好的模板**在内存里的全部状态。
@@ -84,6 +89,12 @@ private:
     // 作用在**指定**模型上。train() 用它给刚训好的那一份下发（那时 m_slots 还是旧的一套，
     // 遍历版会写到旧槽上、漏掉正在训的这份）；tryLoadSlot 用它给刚读回来的那一份下发
     void applySearchParamsTo(const HalconCpp::HShapeModel& model) const;
+    // 20260920 ZJH 把原点下发给模型，并回吐这份模型的参考点（= 参考图里那个像素坐标）。
+    // HALCON 的 origin_row/origin_column 是**相对训练域质心**的偏移，而十字架是绝对坐标，
+    // 换算就在这里做一次，train 与 tryLoadSlot 两条路共用——两处各写一遍迟早分叉，
+    // 而分叉的表现是"训练时的原点与载入后的原点不一样"，也就是重训一次坐标就跳一下
+    void applyOriginTo(const HalconCpp::HShapeModel& model, const TrainSpec& spec, double dCentRow, double dCentCol,
+                       double* pRefRow, double* pRefCol) const;
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
     QString assetStem() const;                                            // C3：去掉最后一个扩展名
