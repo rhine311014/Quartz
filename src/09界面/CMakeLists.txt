@@ -293,6 +293,10 @@ add_library(quartz_ui STATIC
     # （五步主线 + 默认框按图幅现算 + 只在没画过时才塞——见 TestModelSetup.cpp）
     节点设置/ModelSetup.h
     节点设置/ModelSetup.cpp
+    # 20260920 ZJH 多模板清单的纯逻辑（解析/规范序列化/唯一名/校验）——见 TestTemplateList.cpp。
+    # 序列化必须逐字稳定：算子侧 modelBuildInputsDiffer 比的是整串，不稳就等于打开一次页面便触发重训判据
+    节点设置/TemplateList.h
+    节点设置/TemplateList.cpp
     # 20260919 ZJH P3「自动建议」（对标 MERLIC 的 easyTouch）：打开建模页时先替用户猜一个框，
     # 大津法 + 最大连通域，两个极性都试；猜不出来明说，不给凑合的框（见 TestModelSuggest.cpp）
     节点设置/ModelSuggest.h

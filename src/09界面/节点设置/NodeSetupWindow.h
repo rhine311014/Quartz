@@ -49,6 +49,7 @@ class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
+struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
 class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
@@ -149,6 +150,24 @@ private:
     // 20260919 ZJH 建模页：收齐主线要的事实（有没有工作图、两个框画了没、参考图在不在、掩模有没有）
     // 喂给 ModelPage。调用点与 refreshRegionPage 逐一对应——两页看的是同一批参数，谁刷新谁就都刷新
     void refreshModelPage();
+    // ---- 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）----
+    //
+    // 设计要点（整段接线只有**一个咽喉**，别再加第二个）：
+    // 选中某一份模板时，把它的四个字段（参考图/模型区/掩模/负区域）装进**平键**，
+    // 于是建模页那五步、画区域即训练、标准形状、掩模编辑……既有的一整套机制一行都不用改，
+    // 它们照旧读写平键。反向的写回集中在 refreshModelPage 里做一次镜像——
+    // 那个函数在每次参数变动之后都会被调到，是天然的汇合点。
+    // 序列化是逐字稳定的（TemplateList::serializeTemplates），所以"串没变就不写"能真的挡住空转。
+    QVector<TemplateItem> tplItems() const;          // 解析 templates 参数；单模板时是空表
+    bool tplActive() const;                          // 配了模板清单没有
+    void tplLoadCurrentIntoFlatKeys();               // 选中项 → 平键（编辑缓冲）
+    void tplMirrorFlatKeysBack();                    // 平键 → 选中项（串没变就不写）
+    bool tplWriteList(const QVector<TemplateItem>& vecItems, QString* pErr);
+    void onTplSelected(int nIndex);
+    void onTplToggled(int nIndex, bool bOn);
+    void onTplAdd();
+    void onTplRemove(int nIndex);
+    void onTplRename(int nIndex);
     void onModelStep(const QString& strKey);   // 建模页某一步的「去做」/「重做」
     void onModelSuggest();                     // 建模页的「自动建议模型区」
     void onStandardShape();                    // 建模页的「用标准形状建模」
@@ -180,6 +199,12 @@ private:
     JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
     OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
     ModelPage*     m_pModel     = nullptr;   // 20260919 ZJH 「建模」页：五步主线 + 自动建议 + 完成建模
+    // 20260920 ZJH 多模板：当前正在编辑第几份。**下标而不是名字**——用户随时可能改名，
+    // 名字做键会在改名那一刻丢掉选中项。越界一律在使用处钳住（清单可能被删短）
+    int            m_nCurTpl    = 0;
+    // 20260920 ZJH 装载期置位，镜像一律早退。少了它就会出这种事：选中项从 i 换到 j，
+    // m_nCurTpl 已经是 j 而平键还是 i 的值，中间任何一次 refreshModelPage 都会把 i 的内容写进 j
+    bool           m_bTplLoading = false;
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）

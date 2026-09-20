@@ -81,6 +81,14 @@ public:
     // 20260917 ZJH 「画区域即训练」（用户 09-17）：trainCurrentNode 的前半段——把当前工作图写成 <recipes>/assets/<工位>/<节点>.ref.png
     // 并提交 refImage，**不**递增训练计数。模板类算子见到 refImage 变了会按"建模输入已改"自行重训（ShapeMatchTool::applyParams），
     // 紧接着提交的模型区域再训一次——两次都在工位线程，这里只负责把图存下来
+    // 20260920 ZJH 多模板（用户 09-20）：当前正在编辑的是**哪一份**模板。
+    // 参考图的文件名原本固定是 `assets/<工位>/<节点>.ref.png` —— 一个节点一个名。
+    // 挂 N 份模板时，N 份会全存成同一个文件、资产主干名互撞（三份资产互相覆盖，
+    // 且被 ShapeMatchParams::fromSet 的主干名唯一性校验当场拒掉）。
+    // 设了名字之后文件名变成 `<节点>.<模板名>.ref.png`，各存各的。
+    // **空串（缺省）时文件名一个字都不变**，单模板的老方案照旧读到同一张图
+    void setCurrentTemplate(const QString& strName) { m_strCurTemplate = strName; }
+
     bool saveWorkingImageAsReference(const QString& strStation, const QString& strNode, QString* pErr, QString* pRefPath);
     bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
     QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;
@@ -146,6 +154,8 @@ private:
     ApplyRoiFn     m_fnApplyRoi;
     HintFn         m_fnHint;
     ParentWidgetFn m_fnParentWidget;   // 20260909 ZJH 修复轮 1（I2）：空 = 弹框仍走顶层窗口（原行为）
+
+    QString m_strCurTemplate;   // 20260920 ZJH 多模板：当前选中的模板名；空串 = 单模板 = 参考图文件名逐字不变
 
     QString m_strTargetStation;   // 当前作用的工位……
     QString m_strTargetNode;      // …………与节点（原 EditorWindow 里读的是 m_pProps->station()/node()）

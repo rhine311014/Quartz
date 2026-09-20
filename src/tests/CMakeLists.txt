@@ -333,6 +333,7 @@ add_executable(quartz_tests
     # 「只有从没画过才替用户塞默认框」——错了的表现是用户换一张图幅不同的工作图，
     # 画好的模型框被悄悄冲掉且毫无提示，属于替用户改画面上的东西、最难发现的那一类
     TestModelSetup.cpp
+    TestTemplateList.cpp
     # 20260919 ZJH P3「自动建议」。核心判据是**亮件暗底与暗件亮底各来一条**——只试一种极性的实现
     # 会在其中一条上给出罩住整个背景的框，而那正是「错的建议比没有建议更糟」的情形
     TestModelSuggest.cpp

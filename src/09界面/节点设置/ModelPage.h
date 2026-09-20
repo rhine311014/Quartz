@@ -22,6 +22,8 @@
 
 class QLabel;
 class QPushButton;
+class QListWidget;
+class QListWidgetItem;
 
 namespace quartz::ui {
 
@@ -33,6 +35,12 @@ public:
     // 20260919 ZJH 全量刷新主线。bBusy = 此刻有图上交互正在进行（画框/掩模/检视），
     // 这时所有「去做」都要禁掉：会话期再开一个 drawing object 会顶掉用户正在画的那个
     void setSteps(const QVector<ModelStep>& vecSteps, bool bBusy);
+    // 20260920 ZJH 多模板清单（用户 09-20）。**只在算子支持 templates 时才显示**——
+    // 灰度匹配/形变匹配没有这个参数，给它们摆一张空清单只会让人以为自己漏配了什么。
+    // lstNames 与 vecOn 一一对应；nCurrent 是当前选中项（-1 = 没有选中）。
+    // 重填时内部会挡住 itemChanged：不挡的话，刷新一次会按项数发出 N 次「用户改了勾选」，
+    // 每一次都写一遍参数、每一次都过一遍重训判据
+    void setTemplates(const QStringList& lstNames, const QVector<bool>& vecOn, int nCurrent, bool bVisible);
     // 20260919 ZJH 自动建议的结果（猜中了框住多少、或者为什么猜不出来）。两种都要说给用户听——
     // 只在成功时说话的话，用户点了没反应会以为按钮坏了
     void setSuggestText(const QString& strText, bool bError);
@@ -53,6 +61,12 @@ signals:
     void exportRequested();
     void importRequested();
     void commitRequested();                            // 「完成建模」
+    // 20260920 ZJH 多模板清单的五个动作。本页只管发信号，增删改的判断全在控制器与 TemplateList 纯逻辑层
+    void templateSelected(int nIndex);                 // 选中第 nIndex 份：下面五步随即作用在它身上
+    void templateToggled(int nIndex, bool bOn);        // 勾/去勾：只影响参不参与训练与查找
+    void templateAddRequested();                       // 「新增」
+    void templateRemoveRequested(int nIndex);          // 「删除」
+    void templateRenameRequested(int nIndex);          // 「重命名」
 
 private:
     // 20260919 ZJH 五行是**建好之后只改文字**，不是每次重摆。行数固定，重摆没有收益，
@@ -74,6 +88,17 @@ private:
     QPushButton* m_pBtnCommit  = nullptr;
     QLabel*      m_pSuggestMsg = nullptr;
     QLabel*      m_pHealthMsg  = nullptr;   // 20260919 ZJH 模型区体检判词
+    // 20260920 ZJH 多模板清单。整块（标题 + 列表 + 四个按钮）挂在 m_pTplBox 上，
+    // 一次 setVisible 收放——分散地 hide 五个控件迟早漏掉一个，在没有 templates 的算子上留下半截界面
+    QWidget*     m_pTplBox     = nullptr;
+    QListWidget* m_pTplList    = nullptr;
+    QPushButton* m_pTplAdd     = nullptr;
+    QPushButton* m_pTplRemove  = nullptr;
+    QPushButton* m_pTplRename  = nullptr;
+    // 20260920 ZJH 重填期间置位，itemChanged / currentRowChanged 一律早退。
+    // QListWidget 在 addItem 与 setCheckState 时都会发 itemChanged，不挡住的话
+    // 「刷新一次」会被当成「用户逐项改了一遍勾选」，每一项都写一次参数
+    bool         m_bTplFilling = false;
 };
 
 }   // namespace quartz::ui

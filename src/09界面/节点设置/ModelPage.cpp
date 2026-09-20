@@ -7,6 +7,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -28,6 +29,60 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     fTitle.setBold(true);
     pTitle->setFont(fTitle);
     pOuter->addWidget(pTitle);
+
+    // 20260920 ZJH 多模板清单（用户 09-20「把多模板一起做进来」）。摆在五步**之前**：
+    // 五步作用在"当前这一份模板"上，所以"是哪一份"必须先答得出来。
+    // 单模板（清单为空）时整块隐藏，这一页与 09-19 那版逐字相同——绝大多数节点只有一份模板，
+    // 不该为了一个少数场景让所有人多看一块空白
+    m_pTplBox = new QWidget(this);
+    {
+        auto* pBox = new QVBoxLayout(m_pTplBox);
+        pBox->setContentsMargins(0, 0, 0, 6);
+        pBox->setSpacing(4);
+        auto* pTplTitle = new QLabel(QStringLiteral("模板清单（一个节点可以挂多份）"), m_pTplBox);
+        QFont fTpl = pTplTitle->font();
+        fTpl.setBold(true);
+        pTplTitle->setFont(fTpl);
+        pBox->addWidget(pTplTitle);
+
+        m_pTplList = new QListWidget(m_pTplBox);
+        // 20260920 ZJH 高度给死四行左右：清单在这条侧栏里不该无限长高把下面五步挤出屏幕。
+        // 超过就滚动——多模板的常见规模是 2~5 份，滚动条极少出现
+        m_pTplList->setMaximumHeight(110);
+        // 20260920 ZJH 名字来自方案（用户自己敲的），一律按纯文本摆。与本页说明文字同一条理由
+        m_pTplList->setTextElideMode(Qt::ElideMiddle);
+        pBox->addWidget(m_pTplList);
+
+        auto* pBtns = new QHBoxLayout();
+        pBtns->setContentsMargins(0, 0, 0, 0);
+        pBtns->setSpacing(6);
+        m_pTplAdd = new QPushButton(QStringLiteral("新增"), m_pTplBox);
+        m_pTplRename = new QPushButton(QStringLiteral("重命名"), m_pTplBox);
+        m_pTplRemove = new QPushButton(QStringLiteral("删除"), m_pTplBox);
+        pBtns->addWidget(m_pTplAdd);
+        pBtns->addWidget(m_pTplRename);
+        pBtns->addWidget(m_pTplRemove);
+        pBtns->addStretch(1);
+        pBox->addLayout(pBtns);
+
+        connect(m_pTplAdd, &QPushButton::clicked, this, [this] { emit templateAddRequested(); });
+        connect(m_pTplRename, &QPushButton::clicked, this,
+                [this] { if (m_pTplList->currentRow() >= 0) emit templateRenameRequested(m_pTplList->currentRow()); });
+        connect(m_pTplRemove, &QPushButton::clicked, this,
+                [this] { if (m_pTplList->currentRow() >= 0) emit templateRemoveRequested(m_pTplList->currentRow()); });
+        // 20260920 ZJH 这两条都要挡住重填期：addItem / setCheckState 都会触发它们，
+        // 不挡的话一次刷新等于用户逐项点了一遍（每一项各写一次参数、各过一遍重训判据）
+        connect(m_pTplList, &QListWidget::currentRowChanged, this, [this](int nRow) {
+            if (m_bTplFilling || nRow < 0) return;
+            emit templateSelected(nRow);
+        });
+        connect(m_pTplList, &QListWidget::itemChanged, this, [this](QListWidgetItem* pItem) {
+            if (m_bTplFilling || !pItem) return;
+            emit templateToggled(m_pTplList->row(pItem), pItem->checkState() == Qt::Checked);
+        });
+    }
+    m_pTplBox->setVisible(false);   // 默认不显示；setTemplates 才决定露不露面
+    pOuter->addWidget(m_pTplBox);
 
     // 20260919 ZJH 每一步占**两行**：上行「圆点 + 标签 + 去做」，下行整条是那句说明。
     // 第一版把说明与标签并排放在同一行，实测（09-19 一次性驱动程序的截图）在这条 330~460 px 宽的侧栏里
@@ -127,6 +182,44 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnCommit->setToolTip(QStringLiteral("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果"));
     connect(m_pBtnCommit, &QPushButton::clicked, this, &ModelPage::commitRequested);
     pOuter->addWidget(m_pBtnCommit);
+}
+
+// 20260920 ZJH 多模板清单的重填。三条纪律，每一条都对应一种实测会发生的错：
+//   · **全程挡住信号**（m_bTplFilling）。QListWidget 在 addItem 与 setCheckState 时都发 itemChanged，
+//     currentRow 也会在清空时跳到 -1 再跳回来——不挡的话"刷新一次"会被上层当成
+//     "用户逐项改了一遍勾选 + 换了几次选中项"，每一次都写一遍参数；
+//   · **内容没变就不重建**。重建会让列表滚动位置与编辑焦点丢失，而这个函数在每次参数变动后都被调到；
+//   · **按钮可用性跟着选中项走**：没有选中项时「重命名」「删除」必须灰掉，否则点下去是一条 -1 下标。
+void ModelPage::setTemplates(const QStringList& lstNames, const QVector<bool>& vecOn, int nCurrent, bool bVisible) {
+    m_pTplBox->setVisible(bVisible);
+    if (!bVisible) return;
+
+    // 20260920 ZJH 先看内容是不是真的变了。名字、勾选状态、条数三者一致就只调选中项，不动列表
+    bool bSame = m_pTplList->count() == lstNames.size() && vecOn.size() == lstNames.size();
+    for (int i = 0; bSame && i < lstNames.size(); ++i) {
+        const QListWidgetItem* pIt = m_pTplList->item(i);
+        if (!pIt) { bSame = false; break; }
+        if (pIt->text() != lstNames.at(i)) bSame = false;
+        else if ((pIt->checkState() == Qt::Checked) != vecOn.at(i)) bSame = false;
+    }
+
+    m_bTplFilling = true;
+    if (!bSame) {
+        m_pTplList->clear();
+        for (int i = 0; i < lstNames.size(); ++i) {
+            auto* pItem = new QListWidgetItem(lstNames.at(i), m_pTplList);
+            pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
+            // 20260920 ZJH vecOn 可能比 lstNames 短（上游拼错）——越界取值在 Debug 版 Qt 是一个模态断言框、
+            // 进程当场静默挂住（本项目已有同款教训）。短了就按启用处理，界面照常可用
+            pItem->setCheckState(i < vecOn.size() && !vecOn.at(i) ? Qt::Unchecked : Qt::Checked);
+        }
+    }
+    if (nCurrent >= 0 && nCurrent < m_pTplList->count()) m_pTplList->setCurrentRow(nCurrent);
+    m_bTplFilling = false;
+
+    const bool bHasSel = m_pTplList->currentRow() >= 0;
+    m_pTplRename->setEnabled(bHasSel);
+    m_pTplRemove->setEnabled(bHasSel);
 }
 
 void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {

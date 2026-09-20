@@ -37,6 +37,10 @@
 #include <QDir>
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
 #include "ModelPage.h"     // 20260919 ZJH 用户 09-19：建模主线页
+#include "TemplateList.h" // 20260920 ZJH 用户 09-20：多模板清单的纯逻辑（解析/规范序列化/校验）
+
+#include <QInputDialog>   // 20260920 ZJH 多模板：重命名用的小输入框
+#include <QLineEdit>      // 20260920 ZJH QInputDialog::getText 的 EchoMode 参数要它的完整定义
 #include "ModelSetup.h"    // 20260919 ZJH 主线的纯逻辑（哪一步做完了、默认框多大）
 #include "ModelSuggest.h"  // 20260919 ZJH P3 自动建议（对标 MERLIC easyTouch）
 #include "ModelHealth.h"   // 20260919 ZJH 模型区体检（大恒 QShapeModelTeachWidget 那一手的加强版）
@@ -152,6 +156,12 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260919 ZJH 「完成建模」= 既有的训练链（存参考图 + 提交重训 + 自动运行到此），一颗按钮走完。
     // 对标康耐视 PatMax 的那颗 OK：**没有单独的训练按钮**，也不必再手点一次「试跑」
     connect(m_pModel, &ModelPage::commitRequested, this, [this] { runAction(QStringLiteral("train"), QString()); });
+    // 20260920 ZJH 多模板清单的五个动作
+    connect(m_pModel, &ModelPage::templateSelected, this, &NodeSetupWindow::onTplSelected);
+    connect(m_pModel, &ModelPage::templateToggled, this, &NodeSetupWindow::onTplToggled);
+    connect(m_pModel, &ModelPage::templateAddRequested, this, &NodeSetupWindow::onTplAdd);
+    connect(m_pModel, &ModelPage::templateRemoveRequested, this, &NodeSetupWindow::onTplRemove);
+    connect(m_pModel, &ModelPage::templateRenameRequested, this, &NodeSetupWindow::onTplRename);
     pRightTabs->addTab(m_pModel, QStringLiteral("建模"));
     pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
     // 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：第二页。形状下拉（算子给选时才出现）+ 当前可见的 ROI 行，
@@ -981,6 +991,174 @@ QVariant NodeSetupWindow::effParamOf(const QString& strKey) const {
     return specDefault(m_registry.paramSpecs(pNode->strType), strKey);
 }
 
+// ================= 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）=================
+//
+// 整段接线的形状见 NodeSetupWindow.h 的注释。这里只补各函数自己的理由。
+
+QVector<TemplateItem> NodeSetupWindow::tplItems() const {
+    // 20260920 ZJH 解析失败时**不报**：本函数在每次刷新时都被调到，一串坏 JSON 会变成刷屏的提示框。
+    // 报错交给真正动它的那几个动作（新增/删除/改名）——那时用户刚点了一下，一句提示正当其时
+    return parseTemplates(effParamOf(keyTemplates()).toString(), nullptr);
+}
+
+bool NodeSetupWindow::tplActive() const { return !tplItems().isEmpty(); }
+
+bool NodeSetupWindow::tplWriteList(const QVector<TemplateItem>& vecItems, QString* pErr) {
+    // 20260920 ZJH 写之前先按**界面这一侧**的规则校验一遍。算子侧 fromSet 还会再验一次，
+    // 两处规则逐条相同（TemplateList::validateList 的头注列了出处）。
+    // 提前这一道的价值不在多一层保险，而在**报错的位置**：用户在点「确定」时就看到「模板名重复」，
+    // 而不是保存之后在流程里读到一句 HALCON 英文异常
+    if (!validateList(vecItems, pErr)) return false;
+    QString strErr;
+    QStringList lstFixes;
+    if (!m_solution.setParam(m_strStation, m_strNode, keyTemplates(), serializeTemplates(vecItems),
+                             m_registry, &strErr, &lstFixes)) {
+        if (pErr) *pErr = strErr;
+        return false;
+    }
+    return true;
+}
+
+void NodeSetupWindow::tplLoadCurrentIntoFlatKeys() {
+    const QVector<TemplateItem> vec = tplItems();
+    if (vec.isEmpty() || m_nCurTpl < 0 || m_nCurTpl >= vec.size()) return;
+    const TemplateItem& it = vec.at(m_nCurTpl);
+    // 20260920 ZJH 装载期间挡住镜像。少了这道闸就会出这种事：m_nCurTpl 已经指向 j，
+    // 而平键还是 i 的内容，中间任何一次 refreshModelPage 都会把 i 写进 j —— 一次换选中项毁掉一份模板
+    m_bTplLoading = true;
+    QString strErr;
+    QStringList lstFixes;
+    m_solution.setParam(m_strStation, m_strNode, keyRefImage(), it.strRefImage, m_registry, &strErr, &lstFixes);
+    m_solution.setParam(m_strStation, m_strNode, keyModelRoi(), it.roiModel, m_registry, &strErr, &lstFixes);
+    m_solution.setParam(m_strStation, m_strNode, QStringLiteral("maskFile"), it.strMaskFile, m_registry, &strErr, &lstFixes);
+    m_solution.setParam(m_strStation, m_strNode, QStringLiteral("clutterFile"), it.strClutterFile, m_registry, &strErr, &lstFixes);
+    m_bTplLoading = false;
+}
+
+void NodeSetupWindow::tplMirrorFlatKeysBack() {
+    if (m_bTplLoading) return;
+    const QVector<TemplateItem> vecOld = tplItems();
+    if (vecOld.isEmpty()) return;
+    // 20260920 ZJH 决策在纯逻辑层（TemplateList::mirrorFlatInto），本函数只负责取平键与写回参数。
+    // 这样那条规则（只覆盖四个编辑字段、越界原样返回）能离屏钉死——
+    // 测试进程是 QCoreApplication，逻辑住在 QWidget 里就只能靠起 GUI 进程才验得了
+    TemplateItem flat;
+    flat.strRefImage = effParamOf(keyRefImage()).toString();
+    flat.roiModel = effParamOf(keyModelRoi()).toMap();
+    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
+    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    const QVector<TemplateItem> vec = mirrorFlatInto(vecOld, m_nCurTpl, flat);
+    // 20260920 ZJH **串没变就不写**。本函数在每次刷新时都跑，而序列化是逐字稳定的
+    // （TemplateList 那组用例钉着这一条），所以这个比较真的能挡住空转。
+    // 不挡的话：每刷新一次就 setParam 一次 → 方案被标脏、参数签名重算、算子那边过一遍重训判据，
+    // 而用户什么都没做
+    const QString strNew = serializeTemplates(vec);
+    if (strNew == effParamOf(keyTemplates()).toString()) return;
+    // 20260920 ZJH **重入闸**。本函数由 refreshModelPage 调用，而下面这次 setParam 可能同步走回
+    // 「参数变了 → refreshModelPage」那条路，于是在自己内部重入自己。第二趟因为串已经相等会立刻早退，
+    // 所以不是死循环——但重入期间 setTemplates 会在列表重填到一半时再被调一次，
+    // 那正是控件最脆弱的时刻。用与装载期同一面旗挡住，代价一个 bool
+    m_bTplLoading = true;
+    QString strErr;
+    QStringList lstFixes;
+    m_solution.setParam(m_strStation, m_strNode, keyTemplates(), strNew, m_registry, &strErr, &lstFixes);
+    m_bTplLoading = false;
+}
+
+void NodeSetupWindow::onTplSelected(int nIndex) {
+    const QVector<TemplateItem> vec = tplItems();
+    if (nIndex < 0 || nIndex >= vec.size() || nIndex == m_nCurTpl) return;
+    // 20260920 ZJH 换选中项之前，先把当前平键的内容存回**原来**那一份——
+    // 否则用户画完区域直接点另一份，刚画的那一下就没了
+    tplMirrorFlatKeysBack();
+    m_nCurTpl = nIndex;
+    tplLoadCurrentIntoFlatKeys();
+    m_pProps->refresh();
+    refreshRegionPage();
+    refreshModelPage();
+    hint(QStringLiteral("当前编辑：模板「%1」").arg(vec.at(nIndex).strName), false);
+}
+
+void NodeSetupWindow::onTplToggled(int nIndex, bool bOn) {
+    QVector<TemplateItem> vec = tplItems();
+    if (nIndex < 0 || nIndex >= vec.size() || vec.at(nIndex).bOn == bOn) return;
+    vec[nIndex].bOn = bOn;
+    QString strErr;
+    if (!tplWriteList(vec, &strErr)) { hint(strErr, true); refreshModelPage(); return; }
+    m_pProps->refresh();
+    refreshModelPage();
+    hint(QStringLiteral("模板「%1」已%2").arg(vec.at(nIndex).strName, bOn ? QStringLiteral("启用") : QStringLiteral("停用")), false);
+}
+
+void NodeSetupWindow::onTplAdd() {
+    // 20260920 ZJH 两条规则（空清单先收现有那一份 / 新的一份不带参考图）都在纯逻辑层
+    // TemplateList::addTemplate 里，连同"为什么"一起。本函数只负责把平键与规格缺省取来交给它
+    TemplateItem flat;
+    flat.strRefImage = effParamOf(keyRefImage()).toString();
+    flat.roiModel = effParamOf(keyModelRoi()).toMap();
+    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
+    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    // 新框的缺省取自**算子规格**（与建模页 P2「默认框跟着图走」同一个出处）。
+    // 节点类型从方案里现取——本窗口没有缓存它，refreshModelPage 里读的也是 pNode->strType
+    const vision::StationDef* pDefAdd = m_solution.station(m_strStation);
+    const vision::FlowNode* pNodeAdd = pDefAdd ? pDefAdd->flow.node(m_strNode) : nullptr;
+    const QVariantMap roiDefault =
+        pNodeAdd ? specDefault(m_registry.paramSpecs(pNodeAdd->strType), keyModelRoi()).toMap() : QVariantMap();
+    const QVector<TemplateItem> vec = addTemplate(tplItems(), flat, roiDefault);
+    const TemplateItem& add = vec.back();
+
+    QString strErr;
+    if (!tplWriteList(vec, &strErr)) { hint(strErr, true); return; }
+    m_nCurTpl = vec.size() - 1;
+    tplLoadCurrentIntoFlatKeys();
+    m_pProps->refresh();
+    refreshRegionPage();
+    refreshModelPage();
+    hint(QStringLiteral("已新增模板「%1」——在图上框出它的模型区就完成了").arg(add.strName), false);
+}
+
+void NodeSetupWindow::onTplRemove(int nIndex) {
+    QVector<TemplateItem> vec = tplItems();
+    if (nIndex < 0 || nIndex >= vec.size()) return;
+    const QString strName = vec.at(nIndex).strName;
+    if (QMessageBox::question(this, QStringLiteral("Quartz"),
+                              QStringLiteral("删除模板「%1」？\n（清单里的这一条会去掉；盘上已经训好的模型文件不动）").arg(strName),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    vec.remove(nIndex);
+    QString strErr;
+    if (!tplWriteList(vec, &strErr)) { hint(strErr, true); return; }
+    // 20260920 ZJH 删完把选中项钳回去。删的是最后一条时 m_nCurTpl 会越界，
+    // 越界下标在 Debug 版 Qt 容器上是一个模态断言框、进程当场静默挂住（本项目已有同款教训）
+    if (m_nCurTpl >= vec.size()) m_nCurTpl = vec.isEmpty() ? 0 : vec.size() - 1;
+    if (!vec.isEmpty()) tplLoadCurrentIntoFlatKeys();
+    m_pProps->refresh();
+    refreshRegionPage();
+    refreshModelPage();
+    hint(vec.isEmpty() ? QStringLiteral("模板清单已清空——这个节点回到单模板模式")
+                       : QStringLiteral("已删除模板「%1」").arg(strName), false);
+}
+
+void NodeSetupWindow::onTplRename(int nIndex) {
+    QVector<TemplateItem> vec = tplItems();
+    if (nIndex < 0 || nIndex >= vec.size()) return;
+    bool bOk = false;
+    const QString strNew = QInputDialog::getText(this, QStringLiteral("重命名模板"),
+                                                 QStringLiteral("新名字（查找结果里就报这个名字）："),
+                                                 QLineEdit::Normal, vec.at(nIndex).strName, &bOk)
+                               .trimmed();
+    if (!bOk || strNew.isEmpty() || strNew == vec.at(nIndex).strName) return;
+    vec[nIndex].strName = strNew;
+    QString strErr;
+    // 20260920 ZJH 重名/保留词在这里就被 validateList 拦住并说人话。
+    // 顺带一提：改名**不会**触发重训——标识串不进摘要，算子侧载入后改标识即可（见 ShapeMatchTool::tryLoadSlot）
+    if (!tplWriteList(vec, &strErr)) { hint(strErr, true); refreshModelPage(); return; }
+    m_pProps->refresh();
+    refreshModelPage();
+    hint(QStringLiteral("已重命名为「%1」").arg(strNew), false);
+}
+
 void NodeSetupWindow::refreshModelPage() {
     if (!m_pModel) return;
     const vision::StationDef* pDef = m_solution.station(m_strStation);
@@ -996,6 +1174,29 @@ void NodeSetupWindow::refreshModelPage() {
     const bool bNeeds = needsModeling(vecSpecs);
     if (m_pRightTabs) m_pRightTabs->setTabVisible(0, bNeeds);
     if (!bNeeds) return;
+
+    // 20260920 ZJH 多模板的**唯一咽喉**：把平键（编辑缓冲）镜像回当前选中的那一份。
+    // 放在这里而不是散在各个写点上，是因为本函数在每一次参数变动之后都会被调到——
+    // 画区域即训练、标准形状、掩模编辑、属性表里直接改，全都汇到这儿。
+    // 散着写的话，漏掉任何一条写点就是"界面上改了、清单里没改、算子按旧的跑"，而且一条错都不报
+    tplMirrorFlatKeysBack();
+    // 清单喂给界面。算子规格里没有 templates（灰度/形变匹配）时整块不显示
+    const bool bTplCapable = hasSpec(vecSpecs, keyTemplates());
+    {
+        const QVector<TemplateItem> vecTpl = tplItems();
+        QStringList lstNames;
+        QVector<bool> vecOn;
+        lstNames.reserve(vecTpl.size());
+        vecOn.reserve(vecTpl.size());
+        for (const TemplateItem& it : vecTpl) { lstNames << it.strName; vecOn.push_back(it.bOn); }
+        if (m_nCurTpl >= vecTpl.size()) m_nCurTpl = vecTpl.isEmpty() ? 0 : vecTpl.size() - 1;
+        m_pModel->setTemplates(lstNames, vecOn, vecTpl.isEmpty() ? -1 : m_nCurTpl, bTplCapable);
+        // 20260920 ZJH 参考图文件名要带上模板名，否则 N 份模板会全存成同一个文件（见控制器 setCurrentTemplate）
+        if (m_pSetup) {
+            m_pSetup->setCurrentTemplate(
+                (!vecTpl.isEmpty() && m_nCurTpl < vecTpl.size()) ? vecTpl.at(m_nCurTpl).strName : QString());
+        }
+    }
 
     ModelFacts f;
     f.vecSpecs = vecSpecs;

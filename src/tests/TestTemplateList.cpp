@@ -1,0 +1,264 @@
+// 20260920 ZJH 多模板清单纯逻辑层的用例（用户 09-20「把多模板一起做进来」）。
+//
+// 这一组钉四件事，每一件都对应一种真会发生的错法：
+//   ① **序列化逐字稳定**——算子侧 modelBuildInputsDiffer 比的是 templates **整串**。
+//      序列化只要不稳，用户打开一次建模页、什么都不改、再关掉，就会被判「建模输入变了」。
+//      有了增量重训之后代价不再是分钟级，但那仍然是一次无中生有的磁盘往返与一条假的"改过"痕迹；
+//   ② **坏 JSON 不能静默清空**——打开一个手敲坏了的方案，清单显示为空、保存之后模板就真没了，
+//      这是本层最该防的一条；
+//   ③ **校验规则与算子侧同一套**——界面放行、算子拒绝（或反过来）会让用户看到两句互相矛盾的话；
+//   ④ **键名契约**——界面这边是第二份实现，键名与算子侧一个字母都不能差。
+#include <doctest/doctest.h>
+
+#include "TemplateList.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+using namespace quartz::ui;
+
+namespace {
+// 造一份条目，省掉每条用例里的样板
+TemplateItem mk(const QString& strName, const QString& strRef, double dR1 = 10, double dC1 = 20,
+                double dR2 = 30, double dC2 = 40) {
+    TemplateItem it;
+    it.strName = strName;
+    it.strRefImage = strRef;
+    it.roiModel = QVariantMap{{QStringLiteral("r1"), dR1}, {QStringLiteral("c1"), dC1},
+                              {QStringLiteral("r2"), dR2}, {QStringLiteral("c2"), dC2}};
+    return it;
+}
+}   // namespace
+
+TEST_CASE("TemplateList 09-20: 序列化逐字稳定，parse/serialize 往返恒等") {
+    QVector<TemplateItem> vec{mk(QStringLiteral("方件"), QStringLiteral("E:/a/one.png")),
+                              mk(QStringLiteral("圆件"), QStringLiteral("E:/a/two.png"), 1, 2, 3, 4)};
+    vec[1].bOn = false;
+    vec[1].strMaskFile = QStringLiteral("E:/a/two.mask.hobj");
+
+    const QString strOnce = serializeTemplates(vec);
+    REQUIRE_FALSE(strOnce.isEmpty());
+
+    // ① 同一份条目表反复序列化，结果**逐字相同**
+    CHECK(serializeTemplates(vec) == strOnce);
+
+    // ① 的要害：往返恒等。序列化 → 解析 → 再序列化，必须回到同一串。
+    // 少了这一条，「打开建模页什么都不改」也会把参数改掉
+    QString strErr;
+    const QVector<TemplateItem> vecBack = parseTemplates(strOnce, &strErr);
+    CHECK(strErr.isEmpty());
+    REQUIRE(vecBack.size() == 2);
+    CHECK(serializeTemplates(vecBack) == strOnce);
+
+    // 字段确实原样回来了（往返恒等也可能是"两边都丢了同样的东西"）
+    CHECK(vecBack[0].strName == QStringLiteral("方件"));
+    CHECK(vecBack[0].bOn);
+    CHECK(vecBack[0].strRefImage == QStringLiteral("E:/a/one.png"));
+    CHECK(vecBack[0].roiModel.value(QStringLiteral("r1")).toDouble() == doctest::Approx(10));
+    CHECK(vecBack[0].roiModel.value(QStringLiteral("c2")).toDouble() == doctest::Approx(40));
+    CHECK_FALSE(vecBack[1].bOn);
+    CHECK(vecBack[1].strMaskFile == QStringLiteral("E:/a/two.mask.hobj"));
+    // 空的可选键**一个都不写**：写成空串会让同一份条目产生两种串，往返就不恒等了
+    CHECK_FALSE(strOnce.contains(QStringLiteral("clutterFile")));
+
+    // 20260920 ZJH 空表 → **空串**而不是 "[]"。空串的含义是「回到单模板」，
+    // 而 "[]" 会被算子侧当成「配了列表却一份都没有」而拒绝——用户删掉最后一份走的正是这条路
+    CHECK(serializeTemplates({}).isEmpty());
+}
+
+TEST_CASE("TemplateList 09-20: 坏 JSON 报原因而不是静默清空") {
+    QString strErr;
+
+    // ② 空串是合法的「单模板」，不是错误
+    CHECK(parseTemplates(QString(), &strErr).isEmpty());
+    CHECK(strErr.isEmpty());
+
+    // 语法坏了：要报出来，而且话里得带位置——现场手敲坏一串 JSON 时，
+    //「第几个字符附近」比「格式错误」有用得多
+    strErr.clear();
+    CHECK(parseTemplates(QStringLiteral("[{\"name\":\"甲\",}]"), &strErr).isEmpty());
+    CHECK_FALSE(strErr.isEmpty());
+    INFO("语法错的提示：" << strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("JSON")));
+    CHECK(strErr.contains(QStringLiteral("位置")));
+
+    // 是合法 JSON 但不是数组：单独报，别混进上一条
+    strErr.clear();
+    CHECK(parseTemplates(QStringLiteral("{\"name\":\"甲\"}"), &strErr).isEmpty());
+    CHECK(strErr.contains(QStringLiteral("数组")));
+
+    // 缺 on 键按**启用**：手写 JSON 少打一个键不该让一份模板静默消失
+    strErr.clear();
+    const QVector<TemplateItem> vec = parseTemplates(QStringLiteral(R"([{"name":"甲","refImage":"a.png"}])"), &strErr);
+    CHECK(strErr.isEmpty());
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].bOn);
+    // 缺 modelRoi 时四个角都是 0（而不是缺键）——序列化那一步就不会再少写字段，往返仍恒等
+    CHECK(vec[0].roiModel.size() == 4);
+}
+
+TEST_CASE("TemplateList 09-20: 校验规则与算子侧同一套") {
+    QString strErr;
+
+    // 空表 = 回到单模板，合法
+    CHECK(validateList({}, &strErr));
+
+    // 名字为空
+    QVector<TemplateItem> vecNoName{mk(QString(), QStringLiteral("a.png"))};
+    CHECK_FALSE(validateList(vecNoName, &strErr));
+    CHECK(strErr.contains(QStringLiteral("名字")));
+
+    // 名字重复
+    QVector<TemplateItem> vecDup{mk(QStringLiteral("甲"), QStringLiteral("a.png")),
+                                 mk(QStringLiteral("甲"), QStringLiteral("b.png"))};
+    CHECK_FALSE(validateList(vecDup, &strErr));
+    CHECK(strErr.contains(QStringLiteral("重复")));
+
+    // 20260920 ZJH 保留词：HALCON 用 'all' / 'best' 选匹配结果，一份模板叫这个名字，
+    // 回读标识时到底是选择器还是模板名就说不清了。大小写都要拦
+    for (const char* sz : {"all", "best", "All", "BEST"}) {
+        QVector<TemplateItem> vecRes{mk(QString::fromLatin1(sz), QStringLiteral("a.png"))};
+        CAPTURE(sz);
+        CHECK_FALSE(validateList(vecRes, &strErr));
+        CHECK(strErr.contains(QStringLiteral("保留词")));
+    }
+
+    // 20260920 ZJH 两份用同一张参考图 —— 「同一张照片上框两个特征」正是多模板最常见的用法之一，
+    // 所以这条一定会被现场踩到。资产按主干名落盘，撞名就是三份资产互相覆盖
+    QVector<TemplateItem> vecSameRef{mk(QStringLiteral("甲"), QStringLiteral("E:/x/part.png")),
+                                     mk(QStringLiteral("乙"), QStringLiteral("E:/x/part.png"))};
+    CHECK_FALSE(validateList(vecSameRef, &strErr));
+    INFO("同参考图的提示：" << strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("参考图")));
+
+    // 只是扩展名不同也算撞：主干名去掉的就是扩展名
+    QVector<TemplateItem> vecSameStem{mk(QStringLiteral("甲"), QStringLiteral("E:/x/part.png")),
+                                      mk(QStringLiteral("乙"), QStringLiteral("E:/x/part.bmp"))};
+    CHECK_FALSE(validateList(vecSameStem, &strErr));
+
+    // 正常的两份：过
+    QVector<TemplateItem> vecOk{mk(QStringLiteral("甲"), QStringLiteral("E:/x/p1.png")),
+                                mk(QStringLiteral("乙"), QStringLiteral("E:/x/p2.png"))};
+    CHECK(validateList(vecOk, &strErr));
+    CHECK(strErr.isEmpty());
+}
+
+TEST_CASE("TemplateList 09-20: 主干名与唯一名") {
+    // 主干名：两种分隔符都认；最后一个 '.' 要在最后一个分隔符之后才算扩展名
+    CHECK(assetStemOfRef(QStringLiteral("E:/a/b.png")) == QStringLiteral("E:/a/b"));
+    CHECK(assetStemOfRef(QStringLiteral("E:\\a\\b.png")) == QStringLiteral("E:\\a\\b"));
+    // 20260920 ZJH 目录名里带点、文件名不带扩展名：整串原样返回。
+    // 只找 '.' 不看分隔符的话这里会被切成 "E:/a"，之后所有资产都落到错地方
+    CHECK(assetStemOfRef(QStringLiteral("E:/a.b/model")) == QStringLiteral("E:/a.b/model"));
+    CHECK(assetStemOfRef(QString()).isEmpty());
+
+    // 唯一名：第一份就叫「模板」，第二份才带数字
+    QVector<TemplateItem> vec;
+    CHECK(uniqueName(vec, QStringLiteral("模板")) == QStringLiteral("模板"));
+    vec.push_back(mk(QStringLiteral("模板"), QStringLiteral("a.png")));
+    CHECK(uniqueName(vec, QStringLiteral("模板")) == QStringLiteral("模板2"));
+    vec.push_back(mk(QStringLiteral("模板2"), QStringLiteral("b.png")));
+    CHECK(uniqueName(vec, QStringLiteral("模板")) == QStringLiteral("模板3"));
+    // 中间那个被删掉之后，空出来的名字要能被重新用上（而不是一路往后数）
+    vec.remove(0);
+    CHECK(uniqueName(vec, QStringLiteral("模板")) == QStringLiteral("模板"));
+}
+
+TEST_CASE("TemplateList 09-20: 键名与算子侧的契约") {
+    // 20260920 ZJH 界面这边是**第二份**解析实现（算子住在插件里，界面不链接它）。
+    // 两份之间唯一的契约就是这六个键名，差一个字母就是"界面看着填了、算子读不到"。
+    // 这条用例把契约钉成断言：改了任一边，这里会红
+    QVector<TemplateItem> vec{mk(QStringLiteral("甲"), QStringLiteral("a.png"))};
+    vec[0].strMaskFile = QStringLiteral("m.hobj");
+    vec[0].strClutterFile = QStringLiteral("c.hobj");
+    const QJsonDocument doc = QJsonDocument::fromJson(serializeTemplates(vec).toUtf8());
+    REQUIRE(doc.isArray());
+    REQUIRE(doc.array().size() == 1);
+    const QJsonObject o = doc.array().at(0).toObject();
+    for (const char* sz : {"name", "on", "refImage", "modelRoi", "maskFile", "clutterFile"}) {
+        CAPTURE(sz);
+        CHECK(o.contains(QString::fromLatin1(sz)));
+    }
+    const QJsonObject r = o.value(QStringLiteral("modelRoi")).toObject();
+    for (const char* sz : {"r1", "c1", "r2", "c2"}) {
+        CAPTURE(sz);
+        CHECK(r.contains(QString::fromLatin1(sz)));
+    }
+    // 参数键本身
+    CHECK(keyTemplates() == QStringLiteral("templates"));
+}
+
+// 20260920 ZJH 清单的两条**决策**（mirrorFlatInto / addTemplate）。
+// 它们原先写在 NodeSetupWindow 里，于是只能靠起一个 GUI 进程才验得了——本项目的测试进程是
+// QCoreApplication，构造任何 QWidget 会当场 abort（第一版控件级用例就是这么崩的）。
+// 下沉到纯逻辑层之后，这两条真正会出事的规则才钉得住。
+TEST_CASE("TemplateList 09-20: 镜像只覆盖编辑缓冲那四个字段，越界原样返回") {
+    QVector<TemplateItem> vec{mk(QStringLiteral("甲"), QStringLiteral("a/1.png"), 1, 2, 3, 4),
+                              mk(QStringLiteral("乙"), QStringLiteral("a/2.png"), 50, 60, 70, 80)};
+    vec[1].bOn = false;
+
+    TemplateItem flat = mk(QString(), QStringLiteral("a/new.png"), 9, 9, 99, 99);
+    flat.strMaskFile = QStringLiteral("m.hobj");
+
+    const QVector<TemplateItem> vecOut = mirrorFlatInto(vec, 1, flat);
+    REQUIRE(vecOut.size() == 2);
+    // 第 0 份一个字都不能动
+    CHECK(vecOut[0].strRefImage == QStringLiteral("a/1.png"));
+    CHECK(vecOut[0].roiModel.value(QStringLiteral("r1")).toDouble() == doctest::Approx(1));
+    // 第 1 份的四个编辑字段换成平键的内容
+    CHECK(vecOut[1].strRefImage == QStringLiteral("a/new.png"));
+    CHECK(vecOut[1].roiModel.value(QStringLiteral("c2")).toDouble() == doctest::Approx(99));
+    CHECK(vecOut[1].strMaskFile == QStringLiteral("m.hobj"));
+    // 20260920 ZJH 要害：**名字与勾选状态归清单自己管**，不能被平键冲掉。
+    // flat 的名字是空串、bOn 是缺省 true——抄过来的话，一次刷新就会把「乙」改没、把停用改成启用
+    CHECK(vecOut[1].strName == QStringLiteral("乙"));
+    CHECK_FALSE(vecOut[1].bOn);
+
+    // 越界与空表：原样返回，不报错不崩。调用方每次刷新都会走这条路，
+    // 而清单随时可能刚被删短——越界在这里是常态而不是异常
+    CHECK(mirrorFlatInto(vec, 5, flat).size() == 2);
+    CHECK(mirrorFlatInto(vec, 5, flat)[1].strRefImage == QStringLiteral("a/2.png"));
+    CHECK(mirrorFlatInto(vec, -1, flat)[0].strRefImage == QStringLiteral("a/1.png"));
+    CHECK(mirrorFlatInto({}, 0, flat).isEmpty());
+}
+
+TEST_CASE("TemplateList 09-20: 「新增」先收编现有那一份，新的一份不带参考图") {
+    const QVariantMap roiDef{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0},
+                             {QStringLiteral("r2"), 100.0}, {QStringLiteral("c2"), 100.0}};
+
+    // ① 单模板节点（清单为空）点「新增」：必须变成**两份**。
+    // 只有一份就说明原来那份被丢了——多模板模式下算子只读清单，用户的感受是
+    //「我点了新增，原来的模板没了」
+    TemplateItem flat = mk(QString(), QStringLiteral("assets/工位1/形匹.ref.png"), 11, 22, 33, 44);
+    flat.strMaskFile = QStringLiteral("assets/工位1/形匹.mask.hobj");
+    const QVector<TemplateItem> vec1 = addTemplate({}, flat, roiDef);
+    REQUIRE(vec1.size() == 2);
+    CHECK(vec1[0].strRefImage == QStringLiteral("assets/工位1/形匹.ref.png"));
+    CHECK(vec1[0].roiModel.value(QStringLiteral("r1")).toDouble() == doctest::Approx(11));
+    CHECK(vec1[0].strMaskFile == QStringLiteral("assets/工位1/形匹.mask.hobj"));
+    CHECK(vec1[0].bOn);
+    CHECK_FALSE(vec1[0].strName.isEmpty());   // 收编时要补一个名字，否则整张清单过不了校验
+
+    // ② 新的那一份**不带参考图**：抄一份现成路径过来就是两份撞同一个资产主干名
+    CHECK(vec1[1].strRefImage.isEmpty());
+    CHECK(vec1[1].roiModel.value(QStringLiteral("c2")).toDouble() == doctest::Approx(100));
+    CHECK(vec1[1].bOn);
+    // 名字不重复，且整张清单立刻就是合法的（不必等用户再去改什么）
+    CHECK(vec1[0].strName != vec1[1].strName);
+    QString strErr;
+    CHECK_MESSAGE(validateList(vec1, &strErr), strErr.toStdString());
+
+    // ③ 已经是多模板时再点「新增」：只追加一份，前面的原样
+    const QVector<TemplateItem> vec2 = addTemplate(vec1, flat, roiDef);
+    REQUIRE(vec2.size() == 3);
+    CHECK(vec2[0].strName == vec1[0].strName);
+    CHECK(vec2[1].strName == vec1[1].strName);
+    CHECK(vec2[2].strRefImage.isEmpty());
+    CHECK(validateList(vec2, &strErr));
+    // 20260920 ZJH 连点三次「新增」也必须一直合法——名字靠 uniqueName 自动避让，
+    // 而**参考图都为空**不算撞（空主干名不进唯一性判据），否则第二次新增就会被自己的校验拦住
+    const QVector<TemplateItem> vec3 = addTemplate(vec2, flat, roiDef);
+    CHECK_MESSAGE(validateList(vec3, &strErr), strErr.toStdString());
+    CHECK(vec3.size() == 4);
+}

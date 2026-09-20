@@ -118,7 +118,19 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // 要相对 recipes 的相对路径（方案要能搬机器，读侧由 abi::resolveRecipePath 负责把它还原成绝对路径——
     // 那是 ShapeMatchTool::train()/run() 的活，本函数只管写这一侧）
     const QString strAssetDir = foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation;
-    const QString strRelPath  = QStringLiteral("assets/%1/%2.ref.png").arg(strStation, strNode);
+    // 20260920 ZJH 多模板：文件名带上模板名，各存各的。空串（单模板）时**逐字回到老名字**——
+    // 现场那些已经存在的 `<节点>.ref.png` 一张都不会失联。
+    // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、
+    // 要么根本建不出文件。非字母数字与中日韩汉字一律换成 '_'，长度也截断（路径总长有上限）
+    const QString strTplPart = [this] {
+        if (m_strCurTemplate.isEmpty()) return QString();
+        QString strSafe;
+        for (const QChar& ch : m_strCurTemplate) {
+            strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
+        }
+        return QStringLiteral(".") + strSafe.left(40);
+    }();
+    const QString strRelPath  = QStringLiteral("assets/%1/%2%3.ref.png").arg(strStation, strNode, strTplPart);
     const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
 
     QString strDirErr;
