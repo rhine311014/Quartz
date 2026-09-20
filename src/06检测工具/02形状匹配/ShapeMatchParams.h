@@ -46,6 +46,14 @@ public:
     // 20260917 ZJH 纹理模板三件套（用户 09-17「训练出来干扰太多」）：textureMode auto/off；templateSmooth 0 = 自动（纹理模板时逐级 3→9 试）；
     // minSize 0 = 自动。三者都是建模输入（进 modelBuildInputsDiffer 与摘要）
     QString textureMode() const { return m_strTextureMode; }
+    // 20260920 ZJH 用户 09-20「从轮廓建模」：建模方式与 Canny 四参。
+    // image = 老行为（HALCON 自己在训练域里提边缘），contour = 先提 XLD 轮廓、按长度筛完再喂
+    QString modelSource() const { return m_strModelSource; }
+    double  edgeAlpha() const { return m_dEdgeAlpha; }
+    double  edgeLow() const { return m_dEdgeLow; }
+    double  edgeHigh() const { return m_dEdgeHigh; }
+    double  minContourLen() const { return m_dMinContourLen; }
+    int     keepLongest() const { return m_nKeepLongest; }
     int     templateSmooth() const { return m_nTemplateSmooth; }
     int     minSize() const { return m_nMinSize; }
     QString polarity() const { return m_strPolarity; }        // → metric
@@ -76,6 +84,14 @@ private:
     double  m_dIsoScaleMin = 0.9, m_dIsoScaleMax = 1.1, m_dScaleRowMin = 0.9, m_dScaleRowMax = 1.1, m_dScaleColMin = 0.9, m_dScaleColMax = 1.1;
     int     m_nNumLevels = 0, m_nContrast = 0, m_nContrastLow = 0, m_nMinContrast = 0, m_nMaxDeformation = 0, m_nTimeoutMs = 0, m_nClutterContrast = 0;
     QString m_strTextureMode = QStringLiteral("auto");   // 20260917 ZJH 纹理模板
+    // 20260920 ZJH 用户 09-20「从轮廓建模」。缺省 image = 老方案逐位不变
+    // （validate 对缺键填 varDefault，老配方读进来就是 image）
+    QString m_strModelSource = QStringLiteral("image");
+    double  m_dEdgeAlpha = 1.5;
+    double  m_dEdgeLow = 20.0;
+    double  m_dEdgeHigh = 40.0;
+    double  m_dMinContourLen = 0.0;   // 0 = 自动按模型区域周长的 1/20
+    int     m_nKeepLongest = 0;       // 0 = 不限
     int     m_nTemplateSmooth = 0, m_nMinSize = 0;         // 20260917 ZJH 0 = 自动
     QString m_strPolarity = QStringLiteral("use_polarity");
     double  m_dGreediness = 0.9;

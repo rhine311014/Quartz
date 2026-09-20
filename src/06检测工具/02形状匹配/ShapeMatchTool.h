@@ -18,7 +18,9 @@ class ShapeMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
     QString typeName() const override { return staticTypeName(); }
-    QString displayName() const override { return QStringLiteral("形状匹配"); }
+    // 20260920 ZJH 用户 09-20：显示名改「轮廓匹配」——本算子匹的是边缘梯度轮廓（HALCON Matching / Shape-Based），
+    // 创科与奥普特都叫这个名字。typeName() 仍是 ShapeMatch，进方案与参数签名的是它，绝不能动
+    QString displayName() const override { return QStringLiteral("轮廓匹配"); }
     QString category() const override { return QStringLiteral("定位"); }
     const QVector<abi::ParamSpec>& paramSpecs() const override { return ShapeMatchParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
@@ -28,6 +30,11 @@ public:
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
     bool train(QString* pErr);
+    // 20260920 ZJH 用户 09-20「从轮廓建模」：在训练域里提亚像素轮廓并按长度筛。
+    // 只在 modelSource == contour 时调。返回的 XLD 直接喂 train_generic_shape_model
+    // （HALCON 的 Template 参数既收图也收 XLD，不必像常见做法那样先画到二值图再训——
+    // 那会丢亚像素精度、要再提一次边缘、还把真实极性换成合成图的假极性）
+    HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const;
     bool loadModel(QString* pErr);
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
     void applySearchParams() const;                                       // 查找期参数 → m_model；模型是状态机，每次 applyParams 末尾都要写

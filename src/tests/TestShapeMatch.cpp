@@ -264,7 +264,8 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi（可选搜索区域，缺省 full 与加它们之前逐位一致），现场层 18 → 20
     // 20260917 ZJH 用户 09-17「像基恩士一样干净」：editMask / editClutter / maxOverlap / sortBy / 缩放 7 项共 11 行挪专家档，现场 20 → 9、专家 22 → 33
     CHECK(nField == 9);    // 模型3(modelRoi train inspect) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
-    CHECK(nExpert == 33);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
+    // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
+    CHECK(nExpert == 39);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
@@ -842,4 +843,171 @@ TEST_CASE("形状匹配: 模型区域完全落在参考图之外——文案报�
     ps.set("modelRoi", roi(60, 60, 260, 260));
     CHECK_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+}
+
+// 20260920 ZJH 用户 09-20「从轮廓建模」：轮廓匹配新增 modelSource = image | contour。
+// contour 档先 edges_sub_pix('canny') 提亚像素 XLD、按长度扔掉碎段，再把剩下的直接喂
+// train_generic_shape_model（HALCON 的 Template 既收图也收 XLD，不必先画到二值图再训——
+// 那条常见做法会丢亚像素精度、要再提一次边缘、还把真实极性换成合成图的假极性）。
+//
+// 本组的要害是第一条：**必须真的少掉一大批点**。只验"能训出模型"的话，
+// 一个把 modelSource 整个忽略掉的实现照样通过——所以两档都训一遍，读训练落盘的
+// <stem>.contours.hobj 数点，拿两个数直接比。
+TEST_CASE("轮廓匹配 09-20: 从轮廓建模——碎纹理真的被扔掉，主轮廓留下且仍找得到") {
+    const QString strDir = tempDir("contour");
+    DirGuard guard{strDir};
+
+    // 20260920 ZJH 在合成件上加一层**点阵纹理**：亮矩形里每 4 px 打一个暗点。
+    // 这是 09-17 现场那种图的合成版（当时真图训出 549243 点 / 89610 条轮廓）
+    HImage img = synthPart();
+    {
+        HRegion dots;
+        dots.GenEmptyRegion();
+        for (Hlong r = 84; r < 114; r += 8) {
+            for (Hlong c = 74; c < 124; c += 8) {
+                HRegion one;
+                one.GenRectangle1(static_cast<double>(r), static_cast<double>(c),
+                                  static_cast<double>(r + 3), static_cast<double>(c + 3));
+                dots = dots.Union2(one);
+            }
+        }
+        img = img.PaintRegion(dots, 60.0, "fill");
+    }
+
+    // 数一份训练落盘的轮廓有多少点。stem = refImage 去掉最后一个扩展名（与算子 assetStem 同一条规则）
+    const auto countPts = [](const QString& strStem) {
+        HXLDCont cont;
+        cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        Hlong nTotal = 0;
+        for (Hlong i = 1; i <= cont.CountObj(); ++i) {
+            HTuple htRow, htCol;
+            cont.SelectObj(i).GetContourXld(&htRow, &htCol);
+            nTotal += htRow.Length();
+        }
+        return nTotal;
+    };
+
+    ToolRegistry registry;
+    QString strErr;
+    const QVariantMap roiModel = roi(78.0, 68.0, 121.0, 131.0);
+
+    // ---- image 档（老行为）：纹理也会进模型 ----
+    const QString strRefA = strDir + QStringLiteral("/a.png");
+    img.WriteImage("png", 0, strRefA.toStdString().c_str());
+    Hlong nPtsImage = 0;
+    {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRefA);
+        ps.set("modelRoi", roiModel);
+        ps.set("modelSource", "image");
+        ps.set("textureMode", "off");   // 关掉自动纹理抑制
+        // 20260920 ZJH 两档必须用**同样的边缘灵敏度**，比出来的才是「长度筛」这一个机制的效果。
+        // 用例第一版让两档都走自动对比度，结果 HALCON 自己就把点阵滤掉了（193 点 = 矩形周长），
+        // 两档一样多、这条断言证明不了任何事。显式压低对比度、关掉最小段长，让点阵确实进模型
+        ps.set("contrast", 20);
+        ps.set("contrastLow", 10);
+        ps.set("minSize", 1);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        nPtsImage = countPts(strDir + QStringLiteral("/a"));
+        CHECK(nPtsImage > 0);
+    }
+
+    // ---- contour 档：碎段被长度筛扔掉 ----
+    const QString strRefB = strDir + QStringLiteral("/b.png");
+    img.WriteImage("png", 0, strRefB.toStdString().c_str());
+    Hlong nPtsContour = 0;
+    {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRefB);
+        ps.set("modelRoi", roiModel);
+        ps.set("modelSource", "contour");
+        ps.set("edgeAlpha", 1.0);
+        ps.set("edgeLow", 20.0);
+        ps.set("edgeHigh", 40.0);
+        ps.set("minContourLen", 40.0);  // 点阵那些 4×4 方块的轮廓约 16 px，40 把它们全扔掉；矩形的边有 40~60 px，留得住
+        ps.set("textureMode", "off");
+        ps.set("contrast", 20);         // 与上面那一档同样的边缘灵敏度
+        ps.set("contrastLow", 10);
+        ps.set("minSize", 1);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        nPtsContour = countPts(strDir + QStringLiteral("/b"));
+        // ② 扔掉纹理之后**还找得到**——筛得太狠把主轮廓也扔了，同样是失败
+        CHECK(rig.b("found"));
+        CHECK(rig.d("score") > 0.5);
+        CHECK(nPtsContour > 0);
+    }
+
+    // ① 本组的要害：轮廓档的点数必须**明显少于**图像档。
+    // 两个数都打进消息里——将来这条翻了，一眼看得出是少太多（筛狠了）还是没少（modelSource 没生效）
+    INFO("image 档点数 = " << nPtsImage << "，contour 档点数 = " << nPtsContour);
+    // 20260920 ZJH 不只判"更少"，要判**少掉一大截**：点阵占了模型点数的大半，
+    // 真的把它们扔掉之后该剩下矩形那一圈。判 70% 而不是某个具体数——
+    // 具体数会随 HALCON 版本的边缘提取实现漂
+    CHECK(nPtsContour < nPtsImage * 0.7);
+}
+
+TEST_CASE("轮廓匹配 09-20: 高低阈写反当场拒绝（且只在轮廓档拒绝）；load(save()) 恒等；缺省仍是图像档") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    // ① 20260920 ZJH 高低阈写反：滞后阈值接不上断头的轮廓，表现是「提出来全是碎段、
+    // 怎么调最短长度都筛不出主轮廓」——跑得通但结果悄悄变差，当场拒绝
+    {
+        ParamSet ps;
+        ps.set("modelSource", "contour");
+        ps.set("edgeLow", 80.0);
+        ps.set("edgeHigh", 40.0);
+        CHECK_FALSE(pTool->applyParams(ps, &strErr));
+        CHECK(strErr.contains(QStringLiteral("低阈")));
+    }
+    // 20260920 ZJH 同样的高低阈在**图像档不拒绝**：那两个参数在这一档根本不参与，
+    // 为它拒绝整份配方是误伤——用户可能只是以前试过轮廓档、留下了这两个数
+    {
+        ParamSet ps;
+        ps.set("modelSource", "image");
+        ps.set("edgeLow", 80.0);
+        ps.set("edgeHigh", 40.0);
+        CHECK(pTool->applyParams(ps, &strErr));
+    }
+    // ② load(save()) 恒等
+    {
+        ParamSet ps;
+        ps.set("modelSource", "contour");
+        ps.set("edgeAlpha", 2.5);
+        ps.set("edgeLow", 15.0);
+        ps.set("edgeHigh", 45.0);
+        ps.set("minContourLen", 123.0);
+        ps.set("keepLongest", 3);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        QJsonObject o;
+        pTool->save(o);
+        CHECK(o.value("modelSource").toString() == QStringLiteral("contour"));
+        CHECK(o.value("edgeAlpha").toDouble() == doctest::Approx(2.5));
+        CHECK(o.value("minContourLen").toDouble() == doctest::Approx(123.0));
+        CHECK(o.value("keepLongest").toInt() == 3);
+        std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("ShapeMatch"));
+        REQUIRE(pOther);
+        pOther->load(o);
+        QJsonObject o2;
+        pOther->save(o2);
+        CHECK(o2 == o);
+    }
+    // ③ 20260920 ZJH 缺省仍是 image：老方案读进来一个字不变（validate 对缺键填 varDefault）
+    {
+        std::unique_ptr<ITool> pFresh = registry.create(QStringLiteral("ShapeMatch"));
+        REQUIRE(pFresh);
+        QJsonObject o;
+        pFresh->save(o);
+        CHECK(o.value("modelSource").toString() == QStringLiteral("image"));
+    }
 }

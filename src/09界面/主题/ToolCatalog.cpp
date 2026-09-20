@@ -32,8 +32,14 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral("把图变成边缘图给下游用，边缘占比还能直接判表面花没花"), {QStringLiteral("边缘"), QStringLiteral("Sobel"), QStringLiteral("Canny"), QStringLiteral("梯度"), QStringLiteral("轮廓")} },
         { QStringLiteral("ColorExtract"), QStringLiteral("颜色提取"), ToolCategory::Acquire, false,
           {ToolPurpose::Color, ToolPurpose::Presence}, QStringLiteral("彩色图专用：取一个通道，或按参考色挑出某个颜色的区域"), {QStringLiteral("颜色"), QStringLiteral("彩色"), QStringLiteral("色差"), QStringLiteral("饱和度"), QStringLiteral("HSV"), QStringLiteral("线序"), QStringLiteral("混料")} },
-        { QStringLiteral("ShapeMatch"),  QStringLiteral("形状匹配"), ToolCategory::Locate,   false,
-          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板找零件在哪、转了多少度，有没有"), {QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度")} },
+        // 20260920 ZJH 用户 09-20：显示名从「形状匹配」改成「轮廓匹配」。本算子调的是
+        // create/train/find_generic_shape_model，HALCON 官方归在 Matching / Shape-Based，匹的是**边缘梯度轮廓**。
+        // 国产两家（创科 CKVisionBuilder、奥普特 Smart3）都叫「轮廓匹配」，海康叫「模板匹配（轮廓匹配）」——
+        // 从那边转过来的工程师在工具箱里搜「轮廓」找不到东西。**类型键 ShapeMatch 一个字都不改**：
+        // 它进方案文件、进主从参数签名，改了老方案全部失效。
+        // 关键词把「形状」「轮廓」「PatMax」「shape」都收进去：搜哪个词都能找到同一个工具
+        { QStringLiteral("ShapeMatch"),  QStringLiteral("轮廓匹配"), ToolCategory::Locate,   false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板轮廓找零件在哪、转了多少度，有没有"), {QStringLiteral("轮廓"), QStringLiteral("形状"), QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度"), QStringLiteral("PatMax"), QStringLiteral("shape")} },
         // 20260916 ZJH M6e P4：NCC 灰度匹配。与形状匹配并列——书表 11.1：失焦、轻微形变、纹理件选它；会缩放、有遮挡选形状匹配
         { QStringLiteral("NccMatch"),    QStringLiteral("灰度匹配"), ToolCategory::Locate,   false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按灰度模板找零件，图糊了、件有点变形也找得到"), {QStringLiteral("NCC"), QStringLiteral("相关"), QStringLiteral("灰度"), QStringLiteral("模板"), QStringLiteral("失焦")} },

@@ -371,6 +371,43 @@ bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* 
     if (pSmoothApplied) *pSmoothApplied = o.value(QStringLiteral("smoothApplied")).toInt(0);   // 20260917 ZJH 老资产缺键 = 0 = 不平滑
     return true;
 }
+HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const {
+    // 20260920 ZJH 只在训练域里提：域外的边缘一条都不该进模型，而且 20 MP 全图提一遍纯属白跑
+    const HalconCpp::HXLDCont all = src.ReduceDomain(domain).EdgesSubPix(
+        HalconCpp::HString("canny"), m_params.edgeAlpha(),
+        HalconCpp::HTuple(m_params.edgeLow()), HalconCpp::HTuple(m_params.edgeHigh()));
+    if (all.CountObj() == 0) return all;
+
+    // 20260920 ZJH 最短长度：0 = 自动按**模型区域周长的 1/20** 定。
+    // 绝不写死像素数——换个镜头倍率或换台相机分辨率，写死的阈值当场失效，
+    // 而"碎段相对整条轮廓有多短"这个比例是跟着件走的，换设备也成立
+    double dMinLen = m_params.minContourLen();
+    if (dMinLen <= 0.0) {
+        const Rect1 r = m_params.modelRoi();
+        const double dPerimeter = 2.0 * ((r.dR2 - r.dR1) + (r.dC2 - r.dC1));
+        dMinLen = std::max(5.0, dPerimeter / 20.0);
+    }
+    HalconCpp::HXLDCont sel = all.SelectShapeXld(HalconCpp::HString("contlength"),
+                                                 HalconCpp::HString("and"), dMinLen, 1.0e9);
+    // 20260920 ZJH 筛空了就退回**未筛**的那一份，而不是把空的喂给训练。
+    // 训练拿到空轮廓会抛 #8510（提不出足够的边缘点），用户看到的是一句与他操作对不上的话；
+    // 退回去至少还能训出个模型，随后的点数统计与纹理提示会告诉他"筛得太狠了"
+    if (sel.CountObj() == 0) return all;
+
+    const int nKeep = m_params.keepLongest();
+    if (nKeep > 0 && sel.CountObj() > nKeep) {
+        // 20260920 ZJH 按长度降序排，取前 N 条。sort_contours_xld 的 SortMode 取 'contlength'，
+        // Order 取 'false'（HALCON 的口径：'true' = 升序，'false' = 降序）
+        const HalconCpp::HXLDCont sorted = sel.SortContoursXld(HalconCpp::HString("contlength"),
+                                                               HalconCpp::HString("false"),
+                                                               HalconCpp::HString("row"));
+        HalconCpp::HTuple htIdx;
+        for (Hlong i = 1; i <= nKeep; ++i) htIdx.Append(i);   // select_obj 是 **1 起**下标
+        sel = sorted.SelectObj(htIdx);
+    }
+    return sel;
+}
+
 bool ShapeMatchTool::train(QString* pErr) {
     const QString strRef = abi::resolveRecipePath(m_params.refImage());
     if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
@@ -434,7 +471,17 @@ bool ShapeMatchTool::train(QString* pErr) {
                 setParam(m, "max_clutter", HalconCpp::HTuple(m_params.maxClutter()));
             }
             const HalconCpp::HImage src = nSmooth > 0 ? ref.GaussFilter(static_cast<Hlong>(nSmooth)) : ref;
-            m.TrainGenericShapeModel(src.ReduceDomain(domain));
+            // 20260920 ZJH 用户 09-20「从轮廓建模」：train_generic_shape_model 的 Template **既可以是图、
+            // 也可以是一组 XLD 轮廓**（HALCON 文档 train_generic_shape_model 的「XLD contour:」那一段；
+            // C++ 绑定里就是 HXLDCont::TrainGenericShapeModel）。所以不必像网上常见做法那样
+            // 「把 XLD 画到一张空白二值图上再训」——那条路会丢掉亚像素精度、要再提一次边缘、
+            // 还会把真实极性换成合成图的假极性。这里直接把筛完的轮廓喂进去。
+            // 两条路共用同一个 m（训练期参数、负区域、平滑都已经设好），只是 Template 不同
+            if (m_params.modelSource() == QLatin1String("contour")) {
+                m.TrainGenericShapeModel(selectContours(src, domain));
+            } else {
+                m.TrainGenericShapeModel(src.ReduceDomain(domain));
+            }
             return m;
         };
         const int nLowUser = m_params.contrastLow() > 0 ? m_params.contrastLow() : m_params.contrast();
@@ -442,7 +489,12 @@ bool ShapeMatchTool::train(QString* pErr) {
         bool bTextureMode = false;
         HalconCpp::HShapeModel model = trainWith(nSmoothApplied, autoOr(m_params.contrast()), autoOr(nLowUser), autoOr(m_params.minSize()), 0);
         Hlong nPtsL1 = countContourPoints(model.GetShapeModelContours(1));
-        if (m_params.textureMode() == QStringLiteral("auto") && nPtsL1 > kTextureRatio * dPerimeter) {
+        // 20260920 ZJH 轮廓模式下**跳过**纹理自动逻辑：那一套的判据是「模型点数远超区域周长 → 多半是纹理」，
+        // 应对手段是加大平滑、抬高阈值把碎段压下去——而轮廓模式里用户已经用「最短轮廓长度」把碎段**直接扔掉**了，
+        // 再让它去改平滑与阈值，等于两套机制互相打架：用户明明按长度筛干净了，系统却因为点数多又去加大平滑，
+        // 把他想保留的细轮廓也糊掉
+        if (m_params.modelSource() != QLatin1String("contour")
+            && m_params.textureMode() == QStringLiteral("auto") && nPtsL1 > kTextureRatio * dPerimeter) {
             // 纹理特征：干净轮廓的模型点数与区域周长同一量级（brake_disk 2–3 倍），点阵纹理是几十倍（真图 65 倍）。HALCON 的自动对比度
             // 只管「把模型和噪声分开」，分不开纹理（真图纹理梯度 p90=77、轮廓平均 68，在梯度轴上重叠）。逐级加大平滑（手填 templateSmooth
             // 时只试那一档）：高阈 = 平滑后训练域内梯度 p99.5（轮廓像素只占 ~0.6%，正落这一档），低阈 0.7×高阈，最小段长 = 周长/200

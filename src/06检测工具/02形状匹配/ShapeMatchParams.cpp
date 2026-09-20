@@ -95,6 +95,44 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         v.push_back(pathSpec("clutterFile", "负区域文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
                              "参考图上不该出现东西的区域（.hobj）。用「编辑负区域」按钮在图上画"));
         v.push_back(integer("trainRequest", "训练计数", T::Expert, "模型", 0, 0, 1000000000));
+        // 20260920 ZJH 用户 09-20：**建模方式**。HALCON 的 train_generic_shape_model 的 Template
+        // 既可以是一张图，也可以是一组 XLD 轮廓（C++ 绑定里 HXLDCont::TrainGenericShapeModel 就是这条路）。
+        //   · 从图像（缺省，老行为一个字不改）——HALCON 自己在训练域里提边缘；
+        //   · 从轮廓——先 edges_sub_pix('canny') 提亚像素轮廓，按长度筛掉碎段，只把剩下的喂进去。
+        // 后者解决的是"训练域里有纹理/噪点，而用户只想要那几条主轮廓"。与「纹理模板」那套自动逻辑的分工：
+        // 纹理模板是**软办法**（加大平滑、抬高阈值把碎段压下去），从轮廓是**硬办法**（按长度直接扔掉）。
+        // 硬办法的代价是可能连细节轮廓一起扔掉，所以不做缺省，由用户明确选。
+        // 20260920 ZJH 一条要写明的事实：canny 出来的 XLD **自带 edge_direction 属性**，所以
+        // metric 照旧可以用 use_polarity（HALCON 文档 create_shape_model_xld 的 Metric 段明写）。
+        // 网上常见的"XLD 建模没有极性、只能 ignore_local_polarity"是错的，而 ignore_local_polarity
+        // 按同一页文档会让查找**显著变慢**——我们不退到那一档
+        abi::ParamSpec ms = spec("modelSource", "建模方式", T::Expert, "建模", P::Enum, QStringLiteral("image"));
+        ms.lstEnumText = {QStringLiteral("从图像"), QStringLiteral("从轮廓（先提边缘再筛）")};
+        ms.lstEnumValue = {QStringLiteral("image"), QStringLiteral("contour")};
+        ms.strTip = QStringLiteral("从图像：HALCON 自己在训练域里提边缘，最常用；"
+                                   "从轮廓：先用 Canny 提亚像素轮廓、按长度扔掉碎段，只拿剩下的主轮廓建模——"
+                                   "件表面有纹理、噪点多时用它，比调对比度阈值直接");
+        v.push_back(ms);
+        // 20260920 ZJH 下面四个只在「从轮廓」时露出来：摆一堆当前用不上的参数比少几个参数更让人不知所措
+        // （与二值化/边缘图/图像变换三个节点的 strDependKey + lstShowWhen 同一套做法）
+        auto whenContour = [](abi::ParamSpec sp) {
+            sp.strDependKey = QStringLiteral("modelSource");
+            sp.lstShowWhen = {QStringLiteral("contour")};
+            return sp;
+        };
+        v.push_back(whenContour(dbl("edgeAlpha", "轮廓平滑", T::Expert, "建模", 1.5, 0.2, 10.0,
+                                    "Canny 的高斯 sigma。噪点多往大调（会同时抹掉细轮廓），要保细节往小调")));
+        v.push_back(whenContour(dbl("edgeLow", "轮廓低阈", T::Expert, "建模", 20.0, 1.0, 255.0,
+                                    "滞后阈值下限。低阈与高阈之间的边缘只有连着高阈边才保留——断头的轮廓靠它接起来")));
+        v.push_back(whenContour(dbl("edgeHigh", "轮廓高阈", T::Expert, "建模", 40.0, 1.0, 255.0,
+                                    "滞后阈值上限。常取低阈的 2~3 倍；必须 ≥ 低阈")));
+        v.push_back(whenContour(dbl("minContourLen", "最短轮廓长度", T::Expert, "建模", 0.0, 0.0, 100000.0,
+                                    "短于这个长度的轮廓段一律扔掉（纹理、噪点就是这些碎段）。"
+                                    "0 = 自动按模型区域周长的 1/20 定——**别写死像素数**，换个镜头倍率或分辨率就失效")));
+        v.push_back(whenContour(integer("keepLongest", "只保留最长的几条", T::Expert, "建模", 0, 0, 200,
+                                        "再从筛剩的里只留最长的 N 条。0 = 不限。"
+                                        "注意：只留一条外轮廓时，旋转对称的件（圆、正方形）角度会变得不可分，"
+                                        "外形相同内部不同的两种件也会分不开——内部特征正是打破对称、区分型号的东西")));
         v.push_back(integer("numLevels", "金字塔层数", T::Expert, "建模", 0, 0, 10, "0 = auto"));
         v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));
         v.push_back(integer("contrastLow", "对比度（低阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
@@ -185,6 +223,20 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_dOriginRow = c.value(QStringLiteral("originRow")).toDouble(); p.m_dOriginCol = c.value(QStringLiteral("originCol")).toDouble();
     p.m_nClutterContrast = c.value(QStringLiteral("clutterContrast")).toInt();
     p.m_dMaxClutter = c.value(QStringLiteral("maxClutter")).toDouble();
+    // 20260920 ZJH 用户 09-20「从轮廓建模」
+    p.m_strModelSource = c.value(QStringLiteral("modelSource")).toString();
+    p.m_dEdgeAlpha = c.value(QStringLiteral("edgeAlpha")).toDouble();
+    p.m_dEdgeLow = c.value(QStringLiteral("edgeLow")).toDouble();
+    p.m_dEdgeHigh = c.value(QStringLiteral("edgeHigh")).toDouble();
+    p.m_dMinContourLen = c.value(QStringLiteral("minContourLen")).toDouble();
+    p.m_nKeepLongest = c.value(QStringLiteral("keepLongest")).toInt();
+    // 20260920 ZJH 跨键校验：Canny 高阈必须 ≥ 低阈。写反了滞后阈值接不上断头的轮廓，
+    // 表现是「提出来全是碎段、怎么调最短长度都筛不出主轮廓」——跑得通但结果悄悄变差，当场拒绝
+    if (p.m_strModelSource == QLatin1String("contour") && p.m_dEdgeLow > p.m_dEdgeHigh) {
+        if (pErr) *pErr = QStringLiteral("轮廓低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的轮廓")
+                              .arg(p.m_dEdgeLow, 0, 'f', 0).arg(p.m_dEdgeHigh, 0, 'f', 0);
+        return false;
+    }
     p.m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
     // 20260907 ZJH 两键区间关系 validate 管不了（它只按单键 varMin/varMax 钳）；这里用 fail-closed 写法 !(a <= b)，NaN 也拦住。
     // 检查全部对着局部对象 p 的成员做，*this 此刻还是改动前的旧值，任何一条不满足都能直接 return false 而不留手尾
@@ -263,6 +315,12 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("originRow"), m_dOriginRow); o.insert(QStringLiteral("originCol"), m_dOriginCol);
     o.insert(QStringLiteral("clutterContrast"), m_nClutterContrast);
     o.insert(QStringLiteral("maxClutter"), m_dMaxClutter);
+    o.insert(QStringLiteral("modelSource"), m_strModelSource);
+    o.insert(QStringLiteral("edgeAlpha"), m_dEdgeAlpha);
+    o.insert(QStringLiteral("edgeLow"), m_dEdgeLow);
+    o.insert(QStringLiteral("edgeHigh"), m_dEdgeHigh);
+    o.insert(QStringLiteral("minContourLen"), m_dMinContourLen);
+    o.insert(QStringLiteral("keepLongest"), m_nKeepLongest);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);
 }
 void ShapeMatchParams::fromJson(const QJsonObject& o) {

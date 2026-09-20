@@ -1,5 +1,52 @@
 # 开发记录
 
+## [2026-09-20]
+
+### 08:10 - 轮廓匹配：改名 + 从轮廓建模（用户 09-20「实际功能是轮廓匹配吗」「做 A」）
+- **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`、
+  `src/09界面/主题/ToolCatalog.cpp`、`src/tests/{TestShapeMatch.cpp,TestPropertyModel.cpp}`
+- **修改类型**: 修改 / 新增
+- **修改内容**:
+  ① **改名**。本算子调的是 `create/train/find_generic_shape_model`，HALCON 官方归在 `Matching / Shape-Based`，
+  匹的是边缘梯度轮廓。创科 CKVisionBuilder、奥普特 Smart3 都叫「轮廓匹配」，海康叫「模板匹配（轮廓匹配）」——
+  从那边转过来的工程师搜「轮廓」找不到。显示名改成「轮廓匹配」，关键词收进 轮廓/形状/模板/匹配/定位/有无/角度/PatMax/shape。
+  **类型键 `ShapeMatch` 一个字不动**（进方案文件与主从参数签名，改了老方案全失效）；方案里已有的节点**实例名**
+  也不动（那是用户数据）。
+  ② **从轮廓建模**（用户给的方案 A）。新增 `modelSource = image | contour`。contour 档先
+  `edges_sub_pix('canny')` 提亚像素 XLD、按 `contlength` 扔掉碎段（可再只留最长 N 条），把剩下的**直接**喂
+  `train_generic_shape_model`。新增五个专家档参数：`edgeAlpha` / `edgeLow` / `edgeHigh` / `minContourLen` / `keepLongest`，
+  都只在 contour 档显示。缺省仍是 image，**老方案逐位不变**。
+- **查文档更正了用户方案里的三处**（本机 HALCON 26.05 算子文档逐页读的）:
+  · `find_shape_model_generic` **不存在**，真名 `find_generic_shape_model`；
+  · `create_shape_model_generic(Image, …)` **不存在**，真的是 `create_generic_shape_model()`（不吃图）+ `train_generic_shape_model(Template, ModelID)`；
+  · 「XLD 建模没有灰度极性、Metric 只能 ignore_*」**不对**——`create_shape_model_xld` 的 Metric 段明写：
+  `use_polarity` 与 `ignore_global_polarity` 只要轮廓带 `edge_direction` 属性就能用，而 `edges_sub_pix` 的 `'canny'`
+  方法**直接就给**这个属性；同一页还写明 `ignore_local_polarity` 会让查找**显著变慢**。所以我们保留极性，不退档。
+- **两处关键设计决定**:
+  · **不走「XLD 画到空白图再训」那条路**。`train_generic_shape_model` 的 Template 本来就收 `HXLDCont`
+  （绑定里就是 `HXLDCont::TrainGenericShapeModel`），绕道合成图要付三笔代价：亚像素精度被栅格化丢掉、
+  还要再提一次边缘、真实极性被换成合成图的假极性。也不需要引入 `create_shape_model_xld` 那套老句柄体系。
+  · **方案 B（二值化+闭运算→纯净二值图训练）不写进本算子**：它的前三步 `35二值化` 节点已经能做（四种阈值 + 开闭运算，
+  输出就是二值图），串一个节点把 `imageFrom` 指过去即可。揉进匹配算子是重复造。另外 B 有实质代价要说清：
+  `closing_circle` 会把凹角填平（模型轮廓不再是真实件轮廓）、二值化边界位置随阈值漂、训练用硬阶跃而查找用真实灰度图、
+  丢掉全部内部特征（旋转对称件角度不可分、同外形不同内部的两种件分不开）。
+- **`minContourLen` 缺省 0 = 自动按模型区域周长的 1/20**：绝不写死像素数——换个镜头倍率或分辨率，写死的阈值当场失效。
+- **`keepLongest` 的提示里写明限度**：只留一条外轮廓时，旋转对称件（圆、正方形）角度会变得不可分，
+  外形相同内部不同的两种件也会分不开——内部特征正是打破对称、区分型号的东西。所以它不是缺省。
+- **轮廓档跳过「纹理模板」自动逻辑**：那一套按"点数远超周长"判纹理、靠加大平滑压碎段，
+  而轮廓档已经按长度**直接扔掉**碎段了，两套机制一起跑会互相打架（用户筛干净了，系统又去加大平滑把细轮廓糊掉）。
+- **用例**: 两条。第一条的要害是**两档用同样的边缘灵敏度训同一张带点阵纹理的图，读落盘的 `.contours.hobj` 数点**，
+  判轮廓档的点数 < 图像档的 70%。第一版让两档都走自动对比度，结果 HALCON 自己就把点阵滤掉了（193 点 = 矩形周长）、
+  两档一样多，那条断言什么也证明不了——改成显式压低对比度让点阵确实进模型，比的才是「长度筛」这一个机制。
+  第二条钉：高低阈写反当场拒绝、**且只在轮廓档拒绝**（图像档那两个参数根本不参与，为它拒绝整份配方是误伤）、
+  `load(save())` 恒等、缺省仍是 image。
+- **顺带更新两处参数计数断言**（新增 6 个专家档参数）：`TestPropertyModel` 44 → 50、专家 32 → 38；`TestShapeMatch` 专家 33 → 39。
+- **发现一条与后续有关的事实**：`find_generic_shape_model` 的 `ModelID` 参数类型是 **`shape_model(-array)`**，
+  原生支持一次传一组模型，配 `'model_identifier'` 能读回匹到的是哪一个——多模板的查找侧 HALCON 已经给好了。
+- **验证**: 全量 **998 passed / 0 failed / 1 skipped**（23439 断言）；0 警告。
+- **关联功能**: 轮廓匹配 / 模板制作
+
+
 ## [2026-09-19]
 
 ### 23:55 - 建模第二轮：掩模可擦除 / 模型区体检 / 标准形状 / 模板存装 / 金字塔滑块（用户 09-19「训练模型还是很麻烦」，点名看创科）
