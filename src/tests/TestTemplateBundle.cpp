@@ -243,3 +243,31 @@ TEST_CASE("TemplateBundle 09-20: 装模板包不会动目的地节点的多模�
     REQUIRE(f.open(QIODevice::ReadOnly));
     CHECK_FALSE(QString::fromUtf8(f.readAll()).contains(QStringLiteral("源上的那一个")));
 }
+
+// 20260922 ZJH 措辞的诚实性：配了模板清单的节点，参考图与资产都在清单的每一条里、节点级那几个键本来就是空的。
+// 对这种节点说「还没建过模」是**假话**——它明明有 N 份模型，用户会去点「训练」然后发现什么都没变。
+// 本条只钉**措辞**：判据一个字没改（节点级 refImage 非空时照旧可导出，那是 09-20 那条用例钉住的既有行为）。
+TEST_CASE("TemplateBundle 09-22: 多模板节点不给存时，要说对是哪一种「没有」") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+
+    // ① 什么都没配：还是老措辞
+    QString strWhy;
+    CHECK_FALSE(canExportTemplate(s, reg(), strStation, QStringLiteral("甲"), &strWhy));
+    INFO("空节点的措辞 = " << strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("还没建过模")));
+
+    // ② 配了模板清单、节点级参考图仍为空：必须说清是"多模板"而不是"没建过模"
+    s.station(strStation)->flow.node(QStringLiteral("甲"))->params.set(
+        QStringLiteral("templates"),
+        QStringLiteral(R"([{"name":"甲件","refImage":"E:/x/1.png"},{"name":"乙件","refImage":"E:/x/2.png"}])"));
+    strWhy.clear();
+    CHECK_FALSE(canExportTemplate(s, reg(), strStation, QStringLiteral("甲"), &strWhy));
+    INFO("多模板节点的措辞 = " << strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("多模板")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("还没建过模")));   // 这句对它是假话
+}

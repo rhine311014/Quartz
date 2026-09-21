@@ -69,7 +69,18 @@ bool canExportTemplate(const vision::Solution& solution, const vision::ToolRegis
     }
     const QString strRef = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")));
     if (strRef.isEmpty() || !QFile::exists(strRef)) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("还没建过模，没有可存的模板");
+        // 20260922 ZJH 措辞要看清是哪一种"没有"。配了模板清单的节点，参考图与资产都在清单的每一条里、
+        // **节点级那几个键本来就是空的**——对这种节点说「还没建过模」是假话：它明明有 N 份模型。
+        // 本文件从头到尾只认节点级参数（版本号那条注释早写着"将来多模板要存一串"），
+        // 所以这里仍然是拒绝，只是把**为什么**说对。
+        // 注意只改措辞、不改判据：节点级 refImage 非空时照旧可以导出（多模板节点也一样），
+        // 那是 09-20 用例「装模板包不会动目的地节点的多模板清单」钉住的既有行为
+        if (pWhyNot) {
+            *pWhyNot = nodeParamOf(solution, strStation, strNode, QStringLiteral("templates")).trimmed().isEmpty()
+                           ? QStringLiteral("还没建过模，没有可存的模板")
+                           : QStringLiteral("这个节点用的是多模板清单，参考图在清单的每一条里，"
+                                            "而模板包只存节点级的那一份——暂不支持多模板");
+        }
         return false;
     }
     return true;
