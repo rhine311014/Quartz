@@ -216,6 +216,27 @@ QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColo
 // 「一个实例训、另一个实例直接读盘复用」这条既有能力会当场废掉。
 // 20260909 ZJH 顺带订正了摘要的口径：原先 paramDigest 取的是 `m_params.toJson()` 的 MD5（**整个**参数集），
 // 但全仓库没有一处读它，所以那个口径从来没被验证过；现在它成了判据，必须收窄到建模输入
+// 20260921 ZJH 金字塔层数：由**模型区短边**推出的写死公式（用户 09-21「减少参数」+「不能自动」）。
+//
+// 这一格是本算子最贵的一个坑，而且是实测出来的：用户现场手填 2，20 MP 图上查找 **11652 ms/帧**；
+// 同一张图、同一块模型区，改成由本公式给的 6 层是 **13.7 ms**，分数两边都是 0.9836 ——
+// 850 倍的时间没换到任何精度。参数表里一个不起眼的整数框，填错就是这个后果，而界面上零提示。
+//
+// 为什么是"写死"而不是"自动"：公式只看**用户自己画的那个框的短边**，不看图像内容。
+// 同一个框在任何机器、任何图上都得到同一个数 —— 可预测、可复核、可由用户通过改框来控制。
+// HALCON 的 'auto' 才是自动：它按图像内容现猜，在边缘极密的点阵图上只肯建 2 层
+// （本仓 09-17 就为此写过一道兜底，但那道闸的判据是"用户没碰过这个参数"，手填过就跳过）。
+//
+// 16：一个模板在最顶层至少要剩 16 px 左右才认得出形状，再小就是噪声。
+// 下限 3：太少层就是在接近原分辨率上暴力搜，正是 11.6 秒那个场景。
+// 上限 6：HALCON 自己的实际上限也在这个量级，再高顶层提不出点会抛 #8510（下面有退让）。
+int pyramidLevelsFor(const Rect1& roi) {
+    const double dShort = std::min(std::abs(roi.dR2 - roi.dR1), std::abs(roi.dC2 - roi.dC1)) + 1.0;
+    if (dShort < 32.0) return 3;   // 小到 log2 会给出 ≤3 的，直接钳住，免得算出 0 或负数
+    const int n = static_cast<int>(std::floor(std::log2(dShort / 16.0)));
+    return std::max(3, std::min(6, n));
+}
+
 // 20260920 ZJH 摘要认 **spec** 而不是节点级那三个字段（多模板）。
 // 起因：多模板下 N 个槽各自写一份 .model.json，而摘要原先一律按 m_params 算——于是 N 份摘要**逐字相同**，
 // 且描述的不是各自那份模板（模型区在每个条目里，节点级那个 modelRoi 与它们无关）。
@@ -235,7 +256,12 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p, const TrainSpec& spec) {
     o.insert(QStringLiteral("scaleRowMax"), p.scaleRowMax());
     o.insert(QStringLiteral("scaleColMin"), p.scaleColMin());
     o.insert(QStringLiteral("scaleColMax"), p.scaleColMax());
-    o.insert(QStringLiteral("numLevels"), p.numLevels());            // 训练期参数（Global 13）：金字塔层数
+    // 20260921 ZJH 记**实际生效**的层数，不是参数里那个 0。缺省 0 的含义已从「交给 HALCON auto」
+    // 变成「按模型区短边推出」（见 pyramidLevelsFor），两者给出的层数不同 ——
+    // 若仍按 0 入摘要，盘上按旧口径训的模型会因为"摘要一样"而被复用，跑的却是另一套层数：
+    // 同一个指纹对应两种模型，是最难查的一类错。记实际值之后老资产正确地失配、重训一次
+    o.insert(QStringLiteral("numLevels"),
+             p.numLevels() > 0 ? p.numLevels() : pyramidLevelsFor(spec.roi));
     o.insert(QStringLiteral("contrast"), p.contrast());              // = contrast_high
     o.insert(QStringLiteral("contrastLow"), p.contrastLow());
     o.insert(QStringLiteral("minContrast"), p.minContrast());
@@ -340,7 +366,13 @@ bool ShapeMatchTool::loadRegionFile(const QString& strRel, const HalconCpp::HIma
     return true;
 }
 void ShapeMatchTool::applyTrainParams(const HalconCpp::HShapeModel& model) const {
-    setParam(model, "num_levels", autoOr(m_params.numLevels()));
+    // 20260921 ZJH numLevels 仍在规格里（移进了 Hidden 档，键与值都留着），但它的含义变了：
+    //   · 0（缺省，绝大多数节点）→ 走上面那条**写死公式**，不再交给 HALCON 的 'auto'；
+    //   · 非 0 → 用户在方案文件里刻意写过，照他的来（控制权没丢，只是从"随手可填"变成"要刻意去改"）。
+    // 这个数会进摘要（buildInputsJson 里的 numLevels 一直在），所以老资产按旧层数训的会失配、重训一次 ——
+    // 那正是要的：用户现场那份按 2 层训的模型，本来就该被这次升级换掉
+    setParam(model, "num_levels", autoOr(m_params.numLevels() > 0 ? m_params.numLevels()
+                                                                  : pyramidLevelsFor(m_params.modelRoi())));
     setParam(model, "optimization", HalconCpp::HTuple("auto"));
     setParam(model, "metric", HalconCpp::HTuple(m_params.polarity().toUtf8().constData()));
     // 20260907 ZJH 经典单值 Contrast 等于「低阈 = 高阈」；旧方案只有 contrast 时沿用这个语义，别让低阈悄悄变成 auto
@@ -398,7 +430,13 @@ void ShapeMatchTool::applySearchParamsTo(const HalconCpp::HShapeModel& model) co
     setParam(model, "max_overlap", HalconCpp::HTuple(m_params.maxOverlap()));
     setParam(model, "greediness", HalconCpp::HTuple(m_params.greediness()));
     setParam(model, "subpixel", HalconCpp::HTuple(m_params.subpixel().toUtf8().constData()));
-    setParam(model, "timeout", m_params.timeoutMs() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.timeoutMs())) : HalconCpp::HTuple("false"));
+    // 20260921 ZJH **0 不再是"不限"，而是自动兜底 10 秒**（用户 09-21：各向异性缩放 + 相似度 0.5 +
+    // 整幅搜索区，find 进去 55 秒没回来，界面只能黑着等，最后只能强关进程）。
+    // 一个工业视觉节点没有"允许无限期不返回"这种正确用法：卡住的一帧和找不到的一帧，对产线是同一件事，
+    // 而前者还额外堵死了界面。真需要更久就把这个键显式设大（上限 60 s，够任何合理场景）。
+    // 键名、类型、0..60000 的上下界一个字都没动——ParamSignature 只签 类型|下界|上界，语义变化不触发停线
+    static constexpr Hlong kAutoTimeoutMs = 10000;
+    setParam(model, "timeout", HalconCpp::HTuple(m_params.timeoutMs() > 0 ? static_cast<Hlong>(m_params.timeoutMs()) : kAutoTimeoutMs));
 }
 bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& strStem, double dCentRow, double dCentCol, QString* pErr) const {
     // 20260920 ZJH 多模板：摘要记的必须是**这一份模板**的参考图/区域/掩模，不是节点级那四个字段。
@@ -1341,7 +1379,12 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     } catch (HalconCpp::HException& e) {
         if (e.ErrorCode() == kErrTimeout) {
             // 20260907 ZJH 裁定 R4：超时是业务「未找到」，不是设备故障；表里的缺省值（found=false、count=0）已经在函数头写好
-            ctx.strError = QStringLiteral("超时（timeoutMs=%1）").arg(m_params.timeoutMs());
+            // 20260921 ZJH 光说"超时"没用，用户下一步要知道**该动哪个钮**。按代价从大到小点名：
+            // 各向异性把尺度搜索变成二维网格（行、列各扫一遍）、相似度太低几乎剪不掉候选、搜索区越大位置越多。
+            // 这三项正是用户 09-21 那次 55 秒不返回的三个乘数
+            ctx.strError = QStringLiteral("超时（%1 ms）——按代价排：缩放模式=各向异性最贵，其次相似度过低（现 %2），再次搜索区过大")
+                               .arg(m_params.timeoutMs() > 0 ? m_params.timeoutMs() : 10000)
+                               .arg(m_params.minScore(), 0, 'f', 2);
             return abi::ToolStatus::Ok;
         }
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());

@@ -28,7 +28,12 @@ abi::ParamSpec button(const char* szKey, const char* szLabel, const char* szTip)
 // 20260907 ZJH 缩放范围键只在对应模式下显示（PropertyModel::isVisible 按 lstShowWhen 判）
 abi::ParamSpec scaleRange(const char* szKey, const char* szLabel, double dDef, const char* szMode) {
     // 20260917 ZJH 随 scaleMode 整组挪专家档
-    abi::ParamSpec s = dbl(szKey, szLabel, abi::ParamTier::Expert, "缩放", dDef, 0.1, 10.0); s.strDependKey = QStringLiteral("scaleMode"); s.lstShowWhen = {QString::fromUtf8(szMode)}; return s;
+    // 20260921 ZJH 再整组挪进 Hidden（用户 09-21「减少参数」）。一个"缩放"能力在界面上铺了 7 个框，
+    // 比 VisionBOX 整条工具的可见参数还多；而 VisionBOX 干脆把缩放 dupRange **写死成 1**（根本不许缩放），
+    // 创科的建模对话框四个框里也没有缩放。工业定焦工位的尺度漂移就是几个百分点，
+    // 缺省 0.9/1.1 覆盖得住。键仍在、值仍在、算子照读——真要改仍可改方案文件（见 ParamSpec.h 的 Hidden 头注）。
+    // 留下的是「缩放模式」那一个下拉：要不要允许缩放是业务决定，该由人选
+    abi::ParamSpec s = dbl(szKey, szLabel, abi::ParamTier::Hidden, "缩放", dDef, 0.1, 10.0); s.strDependKey = QStringLiteral("scaleMode"); s.lstShowWhen = {QString::fromUtf8(szMode)}; return s;
 }
 }
 const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
@@ -56,14 +61,32 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 而且目标或参数一变就自动刷新，不占视图、不用关。检视本来就是同一份信息的一个会阻塞人的旧入口。
         // ---- 现场 / 查找 ----
         v.push_back(dbl("minScore", "最低分数", T::Field, "查找", 0.5, 0.1, 1.0));
-        abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", -180.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
-        abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 360.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
-        v.push_back(dbl("maxOverlap", "最大重叠", T::Expert, "查找", 0.5, 0.0, 1.0));   // 20260917 ZJH 挪专家档（缺省 0.5 = HALCON 缺省）
+        // 20260921 ZJH 以下四个缺省值由用户 09-21 当场定下（「有些参数要固定：起始角度 0、角度范围 5、
+        // 最短轮廓 20、对比度 20」）。它们正是他在现场一个个手调出来、跑得对的那组值——
+        // 旧缺省（起始角 -180 / 角度范围 360 / 最短轮廓 0 / 对比度 0=auto）是"安全但慢"的选择，
+        // 实测角度范围 360° 比 ±5° 慢 34 倍，而现场来料的姿态窗本来就只有几度。
+        // 改缺省**不动 ParamSignature**（那里只签 类型名|下界|上界，不签缺省值），主从不受影响；
+        // 已有方案里存着显式值，一个字都不会被改——新缺省只作用于**新建的节点**。
+        abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", 0.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
+        abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 5.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
+        v.push_back(dbl("maxOverlap", "最大重叠", T::Hidden, "查找", 0.5, 0.0, 1.0));   // 20260917 ZJH 挪专家档（缺省 0.5 = HALCON 缺省）
         v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多返回多少个实例；标量字段永远是第 1 个"));
-        abi::ParamSpec sb = spec("sortBy", "排序", T::Expert, "查找", P::Enum, QStringLiteral("score"));   // 20260917 ZJH 挪专家档
+        abi::ParamSpec sb = spec("sortBy", "结果顺序", T::Expert, "查找", P::Enum, QStringLiteral("score"));   // 20260917 ZJH 挪专家档
         sb.lstEnumText = {QStringLiteral("分数"), QStringLiteral("行"), QStringLiteral("列")}; sb.lstEnumValue = {QStringLiteral("score"), QStringLiteral("row"), QStringLiteral("col")}; v.push_back(sb);
         // ---- 现场 / 缩放 ----
         abi::ParamSpec sm = spec("scaleMode", "缩放模式", T::Expert, "缩放", P::Enum, QStringLiteral("none"));   // 20260917 ZJH 整组挪专家档
+        // 20260921 ZJH **各向异性是一个已证实的性能陷阱，但保留待用户裁定**。
+        // 用户 09-21 在现场把缩放模式设成各向异性之后训练卡住不出来。抓工作线程的栈坐实了位置：
+        //   HShapeModel::TrainGenericShapeModel → HRLSort2 / HRLSort / HApplyCountTemplates
+        // 烧掉 415 秒 CPU 仍未出来。机制：各向异性要求 HALCON 在**行、列两个方向各 0.9~1.1** 的二维网格上、
+        // 为每个金字塔层各建一套模型；乘上占了大半张 20 MP 图的模型区、再乘上轮廓模式提出来的海量 XLD，
+        // 就是组合爆炸。而这个能力**五家参考软件一个都没有**（VisionBOX / 创科 / 奥普特 / XXVision / BetterVision）。
+        //
+        // 我一度直接把这一档删掉，随后撤回，两个理由：
+        //   ① 删枚举值**救不了老方案**——ParamSet::validate 在 fromSet 之前就按 lstEnumValue 拒值，
+        //      写在 fromSet 里的 aniso→iso 映射根本来不及跑，现场用过各向异性的节点会直接打不开；
+        //   ② 砍掉一项现有能力是产品决定，不该由我顺手做掉。
+        // 要删的话得连同一条迁移一起做（在方案加载那一层改写，并把受影响的节点列清单交人确认）。
         sm.lstEnumText = {QStringLiteral("不缩放"), QStringLiteral("各向同性"), QStringLiteral("各向异性")}; sm.lstEnumValue = {QStringLiteral("none"), QStringLiteral("iso"), QStringLiteral("aniso")}; v.push_back(sm);
         v.push_back(scaleRange("isoScaleMin", "缩放下限", 0.9, "iso"));
         v.push_back(scaleRange("isoScaleMax", "缩放上限", 1.1, "iso"));
@@ -90,22 +113,24 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         sroi.strTip = QStringLiteral("只在这个框内搜索。判据是**实例中心**落在框内，轮廓可以探出框外；框要比零件可能出现的范围留余量");
         v.push_back(sroi);
         // ---- 判定 ----
-        v.push_back(dbl("scoreMin", "分数下限", T::Judge, "判定", 0.7, 0.0, 1.0));
+        v.push_back(dbl("scoreMin", "相似度", T::Judge, "判定", 0.7, 0.0, 1.0));
         v.push_back(integer("countMin", "个数下限", T::Judge, "判定", 1, 0, 100, "0 = 不判个数"));
         // ---- 专家 ----
-        v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));   // 20260921 ZJH 本条**不**移进 Hidden：用户 09-18「连线即数据」点名把它提到现场档，
+        // 而且它现在是下拉框不是文本框（手填打错字那个问题那次就解决了）。PropertyModel::reload 还会把它强制覆盖成现场档，
+        // 这里写 Expert 只是让规格本身诚实——真正生效的是那条覆盖。推翻用户已经做过的决定不在本轮范围内
         // 20260918 ZJH P2（用户 09-18 对照 XXVision）：四个路径参数从裸文本框改成 File 型——属性表会给一个
         // 「文本框 + 浏览…」，用户不必再手敲「assets/工位1/形状匹配.ref.png」这种路径（打错一个字的表现是
         // 运行期报"文件不存在"）。值的语义一个字没变，仍是相对 recipes 的路径字符串，算子侧一行不用改
-        v.push_back(pathSpec("refImage", "参考图", T::Expert, "模型", P::File, "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)",
+        v.push_back(pathSpec("refImage", "参考图", T::Hidden, "模型", P::File, "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)",
                              "训练用的参考图。界面的「训练」按钮会自动把当前工作图存到这里，一般不用手填"));
-        v.push_back(pathSpec("modelFile", "模型文件", T::Expert, "模型", P::File, "模型文件 (*.gshm *.ncm *.dfm *.vam);;所有文件 (*)",
+        v.push_back(pathSpec("modelFile", "模型文件", T::Hidden, "模型", P::File, "模型文件 (*.gshm *.ncm *.dfm *.vam);;所有文件 (*)",
                              "训练完落盘的模型（.gshm）。留空则只存在内存里，换方案或重启就没了"));
-        v.push_back(pathSpec("maskFile", "掩模文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
+        v.push_back(pathSpec("maskFile", "掩模文件", T::Hidden, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
                              "参考图上要忽略的区域（.hobj）。用「编辑掩模」按钮在图上画，一般不用手填"));
-        v.push_back(pathSpec("clutterFile", "负区域文件", T::Expert, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
+        v.push_back(pathSpec("clutterFile", "负区域文件", T::Hidden, "模型", P::File, "HALCON 区域 (*.hobj);;所有文件 (*)",
                              "参考图上不该出现东西的区域（.hobj）。用「编辑负区域」按钮在图上画"));
-        v.push_back(integer("trainRequest", "训练计数", T::Expert, "模型", 0, 0, 1000000000));
+        v.push_back(integer("trainRequest", "训练计数", T::Hidden, "模型", 0, 0, 1000000000));
         // 20260920 ZJH 多模板（用户 09-20）。Text 存 JSON 数组，空串 = 单模板 = 老行为一个字不变。
         // 为什么不给 ParamType 加 List 一档：那要动 abi 的类型枚举、ParamSignature 的类型名表、
         // 属性表的渲染——为一个算子的需求改全局类型系统不划算。界面侧另给一个「模板列表」对话框来编辑它
@@ -129,7 +154,7 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // metric 照旧可以用 use_polarity（HALCON 文档 create_shape_model_xld 的 Metric 段明写）。
         // 网上常见的"XLD 建模没有极性、只能 ignore_local_polarity"是错的，而 ignore_local_polarity
         // 按同一页文档会让查找**显著变慢**——我们不退到那一档
-        abi::ParamSpec ms = spec("modelSource", "建模方式", T::Expert, "建模", P::Enum, QStringLiteral("image"));
+        abi::ParamSpec ms = spec("modelSource", "模板提取", T::Expert, "建模", P::Enum, QStringLiteral("image"));
         ms.lstEnumText = {QStringLiteral("从图像"), QStringLiteral("从轮廓（先提边缘再筛）")};
         ms.lstEnumValue = {QStringLiteral("image"), QStringLiteral("contour")};
         ms.strTip = QStringLiteral("从图像：HALCON 自己在训练域里提边缘，最常用；"
@@ -143,54 +168,66 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
             sp.lstShowWhen = {QStringLiteral("contour")};
             return sp;
         };
-        v.push_back(whenContour(dbl("edgeAlpha", "轮廓平滑", T::Expert, "建模", 1.5, 0.2, 10.0,
+        v.push_back(whenContour(dbl("edgeAlpha", "轮廓平滑", T::Hidden, "建模", 1.5, 0.2, 10.0,
                                     "Canny 的高斯 sigma。噪点多往大调（会同时抹掉细轮廓），要保细节往小调")));
-        v.push_back(whenContour(dbl("edgeLow", "轮廓低阈", T::Expert, "建模", 20.0, 1.0, 255.0,
+        v.push_back(whenContour(dbl("edgeLow", "轮廓低阈", T::Hidden, "建模", 20.0, 1.0, 255.0,
                                     "滞后阈值下限。低阈与高阈之间的边缘只有连着高阈边才保留——断头的轮廓靠它接起来")));
-        v.push_back(whenContour(dbl("edgeHigh", "轮廓高阈", T::Expert, "建模", 40.0, 1.0, 255.0,
+        v.push_back(whenContour(dbl("edgeHigh", "轮廓高阈", T::Hidden, "建模", 40.0, 1.0, 255.0,
                                     "滞后阈值上限。常取低阈的 2~3 倍；必须 ≥ 低阈")));
-        v.push_back(whenContour(dbl("minContourLen", "最短轮廓长度", T::Expert, "建模", 0.0, 0.0, 100000.0,
+        v.push_back(whenContour(dbl("minContourLen", "最短轮廓长度", T::Expert, "建模", 20.0, 0.0, 100000.0,
                                     "短于这个长度的轮廓段一律扔掉（纹理、噪点就是这些碎段）。"
                                     "0 = 自动按模型区域周长的 1/20 定——**别写死像素数**，换个镜头倍率或分辨率就失效")));
-        v.push_back(whenContour(integer("keepLongest", "只保留最长的几条", T::Expert, "建模", 0, 0, 200,
+        v.push_back(whenContour(integer("keepLongest", "只保留最长的几条", T::Hidden, "建模", 0, 0, 200,
                                         "再从筛剩的里只留最长的 N 条。0 = 不限。"
                                         "注意：只留一条外轮廓时，旋转对称的件（圆、正方形）角度会变得不可分，"
                                         "外形相同内部不同的两种件也会分不开——内部特征正是打破对称、区分型号的东西")));
-        v.push_back(integer("numLevels", "金字塔层数", T::Expert, "建模", 0, 0, 10, "0 = auto"));
-        v.push_back(integer("contrast", "对比度（高阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；滞后阈值的高阈"));
-        v.push_back(integer("contrastLow", "对比度（低阈）", T::Expert, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
-        v.push_back(integer("minContrast", "最小对比度", T::Expert, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用；必须 ≤ 低阈（低阈为 0 时 ≤ 高阈）"));
+        // 20260921 ZJH 金字塔层数**放回属性表**（用户 09-21：「金字塔要开放出来」）。
+        // 它先前被移进 Hidden，理由是实测：现场手填 2 让 20 MP 图上查找 11652 ms/帧，
+        // 改成按模型区短边推出的 6 层是 13.7 ms，分数都是 0.9836 —— 850 倍没换到任何精度。
+        // 但"因为容易填错就不让人看见"不是本项目的路子（用户 09-21：「不能自动」）：
+        // 控制权归人，软件负责把代价说清楚。所以现在是：
+        //   · 缺省 0 = **按模型区短边推出**（clamp(floor(log2(短边/16)),3,6)，见 ShapeMatchTool 的 pyramidLevelsFor）——
+        //     这是写死的公式、只看用户画的框、不看图像内容，同一个框到哪都是同一个数；
+        //   · 填非 0 = 照填的来。
+        // 提示里直接写上那两个实测数字，让"填小了很贵"这件事在填的当场就看得见
+        v.push_back(integer("numLevels", "金字塔层数", T::Field, "建模", 0, 0, 10,
+                            "0 = 按模型区短边自动推出（推荐）。层数越少粗搜越贵："
+                            "20 MP 图上实测 2 层 = 11652 ms/帧，6 层 = 13.7 ms，分数相同"));
+        v.push_back(integer("contrast", "对比度", T::Expert, "建模", 20, 0, 255,
+                            "0 = 由软件按参考图估；滞后阈值的高阈。缺省 20 是用户 09-21 在现场定下的值"));
+        v.push_back(integer("contrastLow", "对比度（低阈）", T::Hidden, "建模", 0, 0, 255, "0 = auto；必须 ≤ 高阈"));
+        v.push_back(integer("minContrast", "最小对比度", T::Hidden, "建模", 0, 0, 255, "0 = auto；查找时边缘至少要有的对比度，抗噪用；必须 ≤ 低阈（低阈为 0 时 ≤ 高阈）"));
         // 20260917 ZJH 纹理模板（用户 09-17：20 MP 红外同轴光图上训出 549243 点 / 89610 条轮廓，全是点阵纹理）。HALCON 的自动对比度是
         // 「把模型和噪声分开」，分不开纹理：那批图纹理梯度 p90 = 77、轮廓平均 68，在梯度轴上重叠。缺省 auto：自动训完若首层点数超过
         // 模型区域周长的 10 倍（纹理特征），改成「平滑逐级加大 → 高阈 = 平滑后梯度 p99.5、低阈 0.7×高阈 → 最小段长 = 周长/200」重训，
         // 直到点数落到周长 3 倍以内；干净的件一个数都不变（实测 brake_disk / 合成件不触发）。真图：830 点 / 30 条轮廓、8 层，
         // ±180° 0.011 s，参考图 0.993、另一件 0.912。手填的对比度 / 平滑 / 最小段长优先于自动
-        abi::ParamSpec tm = spec("textureMode", "纹理模板", T::Expert, "建模", P::Enum, QStringLiteral("auto"));
+        abi::ParamSpec tm = spec("textureMode", "纹理模板", T::Hidden, "建模", P::Enum, QStringLiteral("auto"));
         tm.lstEnumText = {QStringLiteral("自动"), QStringLiteral("关")};
         tm.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("off")};
         tm.strTip = QStringLiteral("自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；"
                                    "关 = 纯 HALCON 行为");
         v.push_back(tm);
-        v.push_back(integer("templateSmooth", "模板平滑", T::Expert, "建模", 0, 0, 11, "高斯尺寸，0 或 ≥3 的奇数；0 = 自动（纹理模板时逐级 3→9 试）。训练与查找两侧同做"));
-        v.push_back(integer("minSize", "最小段长", T::Expert, "建模", 0, 0, 1000, "短于它的轮廓碎段不进模型（HALCON min_size）；0 = 自动"));
-        abi::ParamSpec po = spec("polarity", "极性", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
+        v.push_back(integer("templateSmooth", "模板平滑", T::Hidden, "建模", 0, 0, 11, "高斯尺寸，0 或 ≥3 的奇数；0 = 自动（纹理模板时逐级 3→9 试）。训练与查找两侧同做"));
+        v.push_back(integer("minSize", "最小段长", T::Hidden, "建模", 0, 0, 1000, "短于它的轮廓碎段不进模型（HALCON min_size）；0 = 自动"));
+        abi::ParamSpec po = spec("polarity", "明暗", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
         po.lstEnumText = {QStringLiteral("使用极性"), QStringLiteral("忽略全局极性"), QStringLiteral("忽略局部极性")};
         po.lstEnumValue = {QStringLiteral("use_polarity"), QStringLiteral("ignore_global_polarity"), QStringLiteral("ignore_local_polarity")}; v.push_back(po);
-        v.push_back(integer("maxDeformation", "最大形变", T::Expert, "建模", 0, 0, 32, "像素；0 = 不允许形变"));
-        v.push_back(dbl("greediness", "贪婪度", T::Expert, "查找", 0.9, 0.0, 1.0));
-        abi::ParamSpec sp = spec("subpixel", "亚像素", T::Expert, "查找", P::Enum, QStringLiteral("least_squares_high"));
+        v.push_back(integer("maxDeformation", "最大形变", T::Hidden, "建模", 0, 0, 32, "像素；0 = 不允许形变"));
+        v.push_back(dbl("greediness", "贪婪度", T::Hidden, "查找", 0.9, 0.0, 1.0));
+        abi::ParamSpec sp = spec("subpixel", "亚像素", T::Hidden, "查找", P::Enum, QStringLiteral("least_squares_high"));
         sp.lstEnumText = {QStringLiteral("无"), QStringLiteral("插值"), QStringLiteral("最小二乘"), QStringLiteral("最小二乘（高）"), QStringLiteral("最小二乘（极高）")};
         sp.lstEnumValue = {QStringLiteral("none"), QStringLiteral("interpolation"), QStringLiteral("least_squares"), QStringLiteral("least_squares_high"), QStringLiteral("least_squares_very_high")}; v.push_back(sp);
-        v.push_back(integer("timeoutMs", "超时", T::Expert, "查找", 0, 0, 60000, "毫秒；0 = 不限。超时按「未找到」处理"));
+        v.push_back(integer("timeoutMs", "单帧查找上限", T::Hidden, "查找", 0, 0, 60000, "毫秒；0 = 自动（10 秒兜底）。超时按「未找到」处理，绝不无限期等待"));
         v.push_back(dbl("originRow", "原点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
         v.push_back(dbl("originCol", "原点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));
-        v.push_back(integer("clutterContrast", "杂波对比度", T::Expert, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
+        v.push_back(integer("clutterContrast", "杂波对比度", T::Hidden, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
         // 20260908 ZJH 收尾波 C3：tip 补「仅在负区域文件非空时生效」——这个键在属性表里是**常显**的，
         // 但算子只在 m_bClutter（即 clutterFile 非空）时才把它下发成 max_clutter（ShapeMatchTool::train）。
         // 本该按 lstShowWhen 隐藏，可 lstShowWhen 只能表达「依赖键 == 某枚举值」、判断不了「某 Text 键非空」
         // （终审 M3 判为能力缺口而非实现遗漏，spec §4.3 已按此勘误），只能退而在 tip 里说清，
         // 免得用户改了这个数却看不到任何效果、以为参数没生效
-        v.push_back(dbl("maxClutter", "杂波上限", T::Expert, "负区域", 0.1, 0.0, 1.0, "负区域内杂波分数超过它的实例被剔除；仅在负区域文件非空时生效"));
+        v.push_back(dbl("maxClutter", "杂波上限", T::Hidden, "负区域", 0.1, 0.0, 1.0, "负区域内杂波分数超过它的实例被剔除；仅在负区域文件非空时生效"));
         return v;
     }();
     return s_vecSpecs;

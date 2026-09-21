@@ -76,7 +76,11 @@ QVariantMap roiOf(double r1, double c1, double r2, double c2) { return {{"r1", r
 // TestNodeSetupController.cpp 同一个理由：断言的是"产品真正会加载的那份配方"，节点名/类型对不上时当场失败
 bool loadDefaultSolution(Solution* pOut) {
     QString strErr;
-    return pOut->load(QCoreApplication::applicationDirPath() + QStringLiteral("/recipes/default.json"), &strErr);
+    // 20260921 ZJH 取**仓库里那份原件**，不取 exe 旁的。exe 旁的 recipes/ 同时担着"种子"与
+    // "用户在界面里配好的现场版"两个角色（见 cmake/QuartzSeedRecipes.cmake 的头注）——
+    // 用户 09-20 在软件里给工位加了节点，本文件的用例当场全红而代码一个字没改。
+    // 一个"用户本来就该编辑的文件"不能当测试基准
+    return pOut->load(QStringLiteral(QUARTZ_REPO_RECIPES) + QStringLiteral("/default.json"), &strErr);
 }
 
 // 20260909 ZJH 真训练一份模型资产（不是手工伪造 .model.json）：写参考图 → registry.create("ShapeMatch") →

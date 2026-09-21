@@ -266,9 +266,15 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 20260917 ZJH 用户 09-17「像基恩士一样干净」：editMask / editClutter / maxOverlap / sortBy / 缩放 7 项共 11 行挪专家档，现场 20 → 9、专家 22 → 33
     // 20260920 ZJH 用户 09-20「取消检视」：现场档 9 → 8。检视是一个独占视图的会话态，
     // 一开就把顶栏的换图/抓帧/试跑/运行到此四颗键一起灰掉，与「一张接一张地测」直接冲突
-    CHECK(nField == 8);    // 模型2(modelRoi train) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
+    // 20260921 ZJH 用户 09-21「金字塔要开放出来」：金字塔层数放回现场档，8 -> 9
+    CHECK(nField == 9);    // 模型2(modelRoi train) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
-    CHECK(nExpert == 40);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
+    // 20260921 ZJH 用户 09-21「减少参数」：23 个移进 Hidden 档（不渲染，但键与值都留着），专家 40 → 11。
+    // 为什么是"移"而不是"删"：删键会让 link::toolSpecsCompatible 的键集合对不上 → 从机没同步升就停线；
+    // 也会让 buildInputsJson 的摘要失配 → 现场模型全量重训。移档两样都不碰（tier 不进 ParamSignature）
+    // 本条数的是**规格**，比 TestPropertyModel 多一个「输入图键」：那边数的是 PropertyModel 的行，
+    // 而 reload 里有一条 09-18 的硬覆盖把它算进现场档
+    CHECK(nExpert == 12);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
@@ -303,17 +309,24 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     QJsonObject oBeforeBadLoad; pTool->save(oBeforeBadLoad);
     const int nContrastBefore = oBeforeBadLoad.value("contrast").toInt();
     const int nContrastLowBefore = oBeforeBadLoad.value("contrastLow").toInt();
-    CHECK(nContrastBefore == 0);
+    // 20260921 ZJH 对比度缺省由用户 09-21 定成 20（原 0 = auto）；contrastLow 仍是 0
+    CHECK(nContrastBefore == 20);
     CHECK(nContrastLowBefore == 0);
     QJsonObject badJson = oBeforeBadLoad;
-    badJson["contrastLow"] = 50; badJson["contrast"] = 20;   // 违反 contrastLow ≤ contrast
+    // 20260921 ZJH 坏值必须与**当前值**不同，否则下面那句「被拒之后保留旧值」会变成恒真。
+    // 原先写的是 contrast=20，而 20 正好成了新缺省 —— 缺省一改，这条用例就悄悄测不到东西了
+    badJson["contrastLow"] = 90; badJson["contrast"] = 40;   // 违反 contrastLow ≤ contrast，且两者都不等于当前值
     pTool->load(badJson);                                     // load() 没有返回值通道，坏值只能被拒绝并原地保留旧参数
     QJsonObject o3; pTool->save(o3);
     CHECK(o3.value("contrast").toInt() == nContrastBefore);
     CHECK(o3.value("contrastLow").toInt() == nContrastLowBefore);
-    CHECK(o3.value("contrast").toInt() == 0);
+    CHECK(o3.value("contrast").toInt() == 20);    // 20260921 ZJH 新缺省
     CHECK(o3.value("contrastLow").toInt() == 0);
     // 20260907 ZJH 修复轮 1：补齐此前没测到的两条区间关系——aniso 的行/列缩放范围、clutterContrast≥minContrast
+    // 20260921 ZJH 各向异性已证实是训练期的组合爆炸源（用户 09-21 当场卡住，抓栈坐实在
+    // TrainGenericShapeModel 里，烧掉 415 秒 CPU；五家参考软件一个都没有这个能力）。
+    // 我一度把这一档删掉、随后撤回——删枚举值救不了老方案（validate 在 fromSet 之前就拒值），
+    // 而且砍现有能力是产品决定。这条用例因此原样保留；真要删得连迁移一起做
     ParamSet psBad3;
     psBad3.set("scaleMode", "aniso"); psBad3.set("scaleRowMin", 1.2); psBad3.set("scaleRowMax", 0.8);
     CHECK_FALSE(pTool->applyParams(psBad3, &strErr));
@@ -342,7 +355,10 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
         REQUIRE(pEq);
         ParamSet psEq; psEq.set("contrastLow", 30); psEq.set("contrast", 50); psEq.set("minContrast", 30);
         CHECK_MESSAGE(pEq->applyParams(psEq, &strErr), strErr.toStdString());
-        ParamSet psAuto; psAuto.set("minContrast", 30);
+        // 20260921 ZJH 显式给 contrast=0（自动）：本子用例测的就是"高阈交给自动"那条路。
+        // 缺省改成 20 之后不写这一句的话，minContrast 30 > 高阈 20 会被跨键校验拒掉，
+        // 红的原因就从"自动路径不通"变成"缺省变了"，完全不是一回事
+        ParamSet psAuto; psAuto.set("contrast", 0); psAuto.set("minContrast", 30);
         CHECK_MESSAGE(pEq->applyParams(psAuto, &strErr), strErr.toStdString());
     }
     // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
@@ -368,6 +384,10 @@ TEST_CASE("形状匹配: 各向同性缩放——scaleRow 反映真值、base �
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     ParamSet ps;
     ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1);
+    // 20260921 ZJH 用户 09-21 把四个缺省定成了他产线的值（起始角 0 / 角度范围 5 / 最短轮廓 20 / 对比度 20）。
+    // 本用例要测的是**匹配本身**，不是产品缺省，所以把它依赖的条件显式写出来 ——
+    // 不写的话，缺省一改这条就红，而红的原因与它想钉的事毫无关系（这正是 09-21 这一轮踩到的）
+    ps.set("angleStart", -25.0); ps.set("angleExtent", 50.0);   // 这条合成的是转 15° 的件
     ps.set("minScore", 0.5); ps.set("scaleMode", "iso"); ps.set("isoScaleMin", 0.8); ps.set("isoScaleMax", 1.4);
     QString strErr;
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
@@ -407,6 +427,9 @@ TEST_CASE("形状匹配: 原点偏移——row/col 相对无偏移恰好移动 R
     const QString strRef = strDir + QStringLiteral("/ref.png");
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     ParamSet ps;
+    // 20260921 ZJH 这条合成的是转 30° 的件，显式给角度窗：用户 09-21 把 angleExtent 缺省定成 5°，
+    // 靠缺省的全圆搜索来覆盖旋转的写法从此不成立（那也不该是本用例要依赖的东西）
+    ps.set("angleStart", -45.0); ps.set("angleExtent", 90.0);
     ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1); ps.set("minScore", 0.5);
     QString strErr;
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
@@ -466,6 +489,12 @@ TEST_CASE("形状匹配: 只改查找期键不重训但必须生效——minScor
     const QString strRef = strDir + QStringLiteral("/part.ref.png");
     synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
     ParamSet ps;
+    // 20260921 ZJH 用户 09-21 把四个缺省定成了他产线的值（起始角 0 / 角度范围 5 / 最短轮廓 20 / 对比度 20）。
+    // 本用例要测的是**匹配本身**，不是产品缺省，所以把它依赖的条件显式写出来 ——
+    // 不写的话，缺省一改这条就红，而红的原因与它想钉的事毫无关系（这正是 09-21 这一轮踩到的）
+    // 这条还依赖"加噪之后分数落在 0.5 与 0.99 之间"。对比度缺省从 0（自动）变成固定 20 会改变
+    // 模型点集、进而改变分数，于是"抬到 0.99 就该找不到"可能不再成立 —— 显式给回自动
+    ps.set("angleStart", -15.0); ps.set("angleExtent", 30.0); ps.set("contrast", 0);
     ps.set("refImage", strRef); ps.set("modelRoi", roi(60, 60, 140, 160)); ps.set("trainRequest", 1); ps.set("minScore", 0.5);
     QString strErr;
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
@@ -1665,7 +1694,10 @@ TEST_CASE("轮廓匹配 09-20: 原点十字跟着来料走——不是把输出�
             ParamSet ps;
             ps.set("templates", tplJson(bUseA));
             ps.set("minScore", 0.5);
-            ps.set("angleExtentDeg", 360.0);   // 允许转：不放开的话旋转那一档根本匹不到
+            // 20260921 ZJH 这里原先写的是 "angleExtentDeg" —— **一个根本不存在的键**（真名是 angleExtent）。
+            // 它一直"有效"纯属巧合：那时 angleExtent 的缺省就是 360。用户 09-21 把缺省定成 5 之后立刻露馅。
+            // 写错键名不报错、ParamSet::validate 只会把缺失的键补成缺省 —— 这类静默无效是本算子反复踩的坑
+            ps.set("angleStart", -180.0); ps.set("angleExtent", 360.0);   // 允许转：不放开的话旋转那一档根本匹不到
             REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
             Rig rig(imgSearch);
             REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
@@ -1704,5 +1736,78 @@ TEST_CASE("轮廓匹配 09-20: 原点十字跟着来料走——不是把输出�
     for (int i = 1; i <= 2; ++i) {
         CHECK((vecGotA[i].first - vecGotA[0].first) == doctest::Approx(vecPoses[i].dRow - vecPoses[0].dRow).epsilon(0.05));
         CHECK((vecGotA[i].second - vecGotA[0].second) == doctest::Approx(vecPoses[i].dCol - vecPoses[0].dCol).epsilon(0.05));
+    }
+}
+
+// 20260921 ZJH 金字塔层数改成由**模型区短边**推出的写死公式（用户 09-21「减少参数」+「不能自动」）。
+//
+// 这一格是本算子最贵的坑，实测过：用户现场手填 2，20 MP 图上查找 **11652 ms/帧**；同一张图、
+// 同一块模型区，公式给的 6 层是 **13.7 ms**，分数两边都是 0.9836 —— 850 倍没换到任何精度。
+//
+// 为什么这是"写死"而不是"自动"（用户明确说不能自动）：公式只看**用户自己画的那个框的短边**，
+// 不看图像内容。同一个框在任何机器、任何图上都是同一个数，可预测、可复核，
+// 而且用户改框就能改它。HALCON 的 'auto' 才是自动 —— 它按图像内容现猜。
+TEST_CASE("轮廓匹配 09-21: 金字塔层数由模型区短边推出，不再交给 auto") {
+    const QString strDir = tempDir("levels");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/lv.png");
+
+    // 造一张够大的图，好让大框真能建出 6 层
+    HImage img;
+    img.GenImageConst("byte", 1200, 1000);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion body;  body.GenRectangle1(200.0, 200.0, 799.0, 899.0);
+    HRegion notch; notch.GenRectangle1(200.0, 200.0, 349.0, 349.0);
+    img = img.PaintRegion(body.Difference(notch), 220.0, "fill");
+    img.WriteImage("png", 0, strRef.toStdString().c_str());
+
+    ToolRegistry registry;
+    QString strErr;
+
+    // 框的短边 → 期望层数：clamp(floor(log2(短边/16)), 3, 6)
+    //   700 px → log2(43.75) = 5.45 → 5
+    //   120 px → log2(7.5)   = 2.9  → 钳到 3
+    struct Case { double dR1, dC1, dR2, dC2; int nWant; const char* szWhy; };
+    const QVector<Case> vecCases{
+        {190.0, 190.0, 889.0, 909.0, 5, "短边 700 px 的大框"},
+        {300.0, 300.0, 419.0, 519.0, 3, "短边 120 px 的小框，钳到下限 3"},
+    };
+
+    for (const Case& c : vecCases) {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", QVariantMap{{"r1", c.dR1}, {"c1", c.dC1}, {"r2", c.dR2}, {"c2", c.dC2}});
+        ps.set("numLevels", 0);   // 缺省：走公式
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+        // 层数从**落盘的摘要**里读：那正是 buildInputsJson 记下来的那个数，
+        // 也是判"盘上这份模型是不是按当前参数训的"所用的那个数
+        const QString strJson = strDir + QStringLiteral("/lv.model.json");
+        REQUIRE(QFile::exists(strJson));
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        const int nGot = o.value(QStringLiteral("numLevels")).toInt();
+        INFO(c.szWhy << "：摘要里记的层数 = " << nGot << "，期望 " << c.nWant);
+        CHECK(nGot == c.nWant);
+    }
+
+    // 20260921 ZJH 用户在方案文件里**刻意写过**的值照他的来——控制权没丢，
+    // 只是从"随手可填"变成"要刻意去改"（参数已移进 Hidden 档，属性表不再渲染它）
+    {
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", QVariantMap{{"r1", 190.0}, {"c1", 190.0}, {"r2", 889.0}, {"c2", 909.0}});
+        ps.set("numLevels", 4);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        QFile f(strDir + QStringLiteral("/lv.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        CHECK(o.value(QStringLiteral("numLevels")).toInt() == 4);
     }
 }

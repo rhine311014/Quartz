@@ -480,6 +480,10 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 20260913 ZJH 宿主切片：加链 quartz_host。它把 quartz_host.h 装在 PUBLIC 接口上，
 # 所以 TestHostApi.cpp 的 #include "quartz_host.h" 不必另写路径
 target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test)
+# 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
+# （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
+# 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来
+target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_RECIPES="${CMAKE_SOURCE_DIR}/recipes")
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH

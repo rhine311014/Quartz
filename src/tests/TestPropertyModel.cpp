@@ -42,12 +42,12 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260920 ZJH 用户 09-20「取消检视」：现场档的「检视」按钮删掉，51 → 50、现场 9 → 8。
     // 删它不丢信息——模板浏览窗读的是同一份 loadTemplateArtifacts（见 ShapeMatchParams.cpp 那段注释）
     REQUIRE(rows.size() == 50);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
-    int nField = 0, nExpert = 0, nJudge = 0;
+    int nField = 0, nExpert = 0, nJudge = 0, nHidden = 0;   // 20260921 ZJH nHidden：移出属性表的那一批
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
         CHECK_FALSE(r.strGroup.isEmpty());
         CHECK_FALSE(r.strLabel.isEmpty());
-        if (r.tier == ParamTier::Field) ++nField; else if (r.tier == ParamTier::Expert) ++nExpert; else if (r.tier == ParamTier::Judge) ++nJudge;
+        if (r.tier == ParamTier::Field) ++nField; else if (r.tier == ParamTier::Expert) ++nExpert; else if (r.tier == ParamTier::Judge) ++nJudge; else if (r.tier == ParamTier::Hidden) ++nHidden;
         if (r.strKey == QStringLiteral("modelRoi")) { bFoundRoi = true; CHECK(r.type == ParamType::Roi); CHECK(r.strRoiShape == QStringLiteral("rect1")); CHECK(r.varValue.toMap().contains(QStringLiteral("r1"))); }
         if (r.strKey == QStringLiteral("train")) { bFoundButton = true; CHECK(r.type == ParamType::Button); }
         if (r.strKey == QStringLiteral("subpixel")) { bFoundEnum = true; CHECK(r.lstEnumText.size() == r.lstEnumValue.size()); CHECK(r.lstEnumText.size() >= 3); }
@@ -56,8 +56,25 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi，现场层 18 → 20（缺省 full，不改既有行为）
     // 20260918 ZJH P1「连线即数据」：「输入图键」从专家档提到现场档（PropertyModel::reload 里现改），现场 9 → 10、专家 33 → 32。
     // 它现在是下拉框而不是要手敲的文本框，本来就该摆在现场档——连线会替用户绑好，这个下拉只是"我就想读别的那张"的出口
-    CHECK(nField == 9);    // 20260920 ZJH 用户 09-20「取消检视」：现场档去掉「检视」按钮，10 -> 9   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
-    CHECK(nExpert == 39);  // 20260917 ZJH 22 + 从现场档挪来的 11，减去 20260918 提到现场档的「输入图键」，加 20260920 轮廓建模的 6 项 + 多模板的「模板列表」1 项
+    // 20260921 ZJH 用户 09-21「金字塔要开放出来」：金字塔层数从 Hidden 放回现场档，9 -> 10
+    CHECK(nField == 10);   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
+    // 20260921 ZJH 用户 09-21「不是加什么，你应该是减少参数，人家界面上就没几个参数」：
+    // 23 个参数移进**新加的 Hidden 档**，专家 39 → 11。设定页现在露出 现场 9 + 专家 11 = 20 行，
+    // 与参考软件同量级（VisionBOX 17、创科 14~15、奥普特 14）。
+    // 移进去的是两类：① 路径与管道（参考图/模型文件/掩模/负区域/输入图键/训练计数），由按钮与连线写，
+    // 它们的提示里本来就写着「一般不用手填」；② 算法旋钮（金字塔层数/贪婪度/亚像素/超时/最大重叠/
+    // 最大形变/纹理三件套/杂波两个/对比度低阈与最小对比度/轮廓四件/缩放六件），正确值只有一个、
+    // 填错就是事故 —— 用户现场手填的「金字塔层数 = 2」让查找从 13.7 ms 变 11652 ms，分数一模一样。
+    CHECK(nExpert == 11);
+    // 20260921 ZJH **这一条是整次改动的安全凭据**：总行数一个没少。
+    // Hidden 只是不渲染，键仍在规格里、值仍在方案里、算子照读 —— 于是
+    // ① link::toolSpecsCompatible 比的键集合不变 → 主从不会因为这次改动停线；
+    // ② buildInputsJson 的摘要不变 → 现场已训练的模型一份都不用重训。
+    // 哪天有人把某个键真的删掉，上面那句 rows.size() == 50 会立刻红，提醒他这两条代价
+    // 实际 28 = 单行声明的 22 + scaleRange 建的 6（缩放上下限/行/列各两个）。
+    // 「输入图键」不在其中：用户 09-18「连线即数据」点名把它提到现场档，PropertyModel::reload 还有一条硬覆盖，
+    // 推翻那次决定不在本轮范围内
+    CHECK(nHidden == 27);   // 20260921 ZJH 金字塔层数放回现场档，28 -> 27
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);

@@ -186,6 +186,8 @@ void PropertyPanel::rebuild() {
         {abi::ParamTier::Judge,   QStringLiteral("判定")},
         {abi::ParamTier::Expert,  QStringLiteral("专家")},
         {abi::ParamTier::Display, QStringLiteral("显示")},
+        // 20260921 ZJH Hidden **不列在这里**，于是它的行永远进不了树。见 ParamSpec.h 里那段头注：
+        // 键仍在、值仍在、算子照读，只是不渲染
     };
 
     const QVector<PropertyRow> vecRows = m_model.rows();
@@ -204,13 +206,19 @@ void PropertyPanel::rebuild() {
             if (!pTierItem) {
                 pTierItem = new QTreeWidgetItem(m_pTree);
                 pTierItem->setText(0, tierInfo.strLabel);
-                // 20260904 ZJH 设计 §6.1：只有现场层默认展开，其余三层默认折叠——操作员一进来先看到最常用的那组
-                if (tierInfo.tier == abi::ParamTier::Field) pTierItem->setExpanded(true);
+                // 20260921 ZJH **全部默认展开**（用户 09-21：「参数是折叠的导致做起来很麻烦」）。
+                // 原先只展开现场档，而且分组那一层也是折着的 —— 于是打开「设定」页看到的是
+                // 「现场 → 模型⊞ / 查找⊞ / 输入⊞」，**一个参数都没有**，要点三下才见到第一个值。
+                // 对照参考软件：VisionBOX 17 个参数全平铺在一页（整个 6800 行界面定义里搜不到一个"高级"），
+                // 奥普特别的工具都有 Advanced，唯独轮廓匹配一个 Advanced 字样都没有 —— 它们是故意选「少」，
+                // 不是选「分层」。参数砍到十几个之后，平铺一屏放得下，折叠只剩坏处
+                pTierItem->setExpanded(true);
             }
             QTreeWidgetItem*& pGroupItem = mapGroups[row.strGroup];   // 不存在的键，QMap 按值类型默认构造成 nullptr
             if (!pGroupItem) {
                 pGroupItem = new QTreeWidgetItem(pTierItem);
                 pGroupItem->setText(0, row.strGroup);
+                pGroupItem->setExpanded(true);   // 20260921 ZJH 分组同样默认展开，理由同上面档那一行
             }
             auto* pLeaf = new QTreeWidgetItem(pGroupItem);
             pLeaf->setText(0, row.strLabel);

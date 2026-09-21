@@ -28,7 +28,11 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
     EvalConfig cfg;
     cfg.strImageRoot = strDir + "/imgs"; cfg.strOutputDir = strDir + "/out"; cfg.lstEngines = {"classic", "generic"};
     EvalCase c; c.strName = "part"; c.strRef = "ref.png"; c.dR1 = 60; c.dC1 = 60; c.dR2 = 140; c.dC2 = 160;
-    c.params = {{"minScore", 0.5}}; c.lstNatural = {"ref.png"}; c.lstNegatives = {"neg/*.png"};
+    // 20260921 ZJH 角度窗**显式写进用例**。本用例合成的是 ±30° 的旋转件，原先靠 angleExtent 的缺省
+    // （那时是 360°）去覆盖；用户 09-21 把缺省定成「起始角 0 / 角度范围 5」（他产线的姿态窗就是几度），
+    // 缺省一收窄，这条评测的检出率从 1.00 掉到 0.43 —— 掉的不是匹配能力，是这条用例在替产品缺省做假设。
+    // 评测要钉的是给定角度窗内能不能找到，那个窗就该由用例自己说出来
+    c.params = {{"minScore", 0.5}, {"angleStart", -35.0}, {"angleExtent", 70.0}}; c.lstNatural = {"ref.png"}; c.lstNegatives = {"neg/*.png"};
     c.synth.nCount = 6; c.synth.nSeed = 3; c.synth.dRotMin = -30; c.synth.dRotMax = 30; c.synth.dShiftMin = -15; c.synth.dShiftMax = 15; c.synth.dScaleMin = 1; c.synth.dScaleMax = 1;
     // 20260908 ZJH 修复轮 1 Minor 11：第二个用例覆盖各向同性缩放路径（scaleMode=iso），两条引擎共用同一个合成零件
     // 与参考图，只是 modelRoi/params/synth 谱不同——同一份配置里跑两个用例，顺带覆盖 Minor 14 的「case 名不重复」校验
@@ -36,7 +40,9 @@ TEST_CASE("评测端到端: 两引擎在合成用例上检出率 1.0、误检 0�
     // 20260908 ZJH 终审 I1：polarity 与 minContrast 两个键原先只有 generic 引擎下发，classic 内联基线固定
     // "use_polarity" / "auto"——把它们钉进这个用例，两条引擎的检出率仍必须精确 1.0，即证明经典路径确实吃进了
     // 这两个键（若 classic 仍走死值，参数不对等就会以「两引擎结果不同」的形式在这条断言上暴露）
-    c2.params = {{"minScore", 0.5}, {"scaleMode", "iso"}, {"isoScaleMin", 0.8}, {"isoScaleMax", 1.25},
+    // 20260921 ZJH 同上：本用例合成 ±20°，角度窗显式给 ±25°
+    c2.params = {{"minScore", 0.5}, {"angleStart", -25.0}, {"angleExtent", 50.0},
+                 {"scaleMode", "iso"}, {"isoScaleMin", 0.8}, {"isoScaleMax", 1.25},
                  {"polarity", "ignore_local_polarity"}, {"minContrast", 5}};
     c2.lstNatural = {"ref.png"};
     c2.synth.nCount = 4; c2.synth.nSeed = 5; c2.synth.dRotMin = -20; c2.synth.dRotMax = 20; c2.synth.dShiftMin = -10; c2.synth.dShiftMax = 10; c2.synth.dScaleMin = 0.9; c2.synth.dScaleMax = 1.1;

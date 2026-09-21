@@ -6,7 +6,18 @@
 
 namespace quartz::abi {
 
-enum class ParamTier { Field, Judge, Expert, Display };   // 现场 / 判定 / 专家 / 显示
+// 20260921 ZJH Hidden **追加在末尾**（与 09-18 给 ParamType 追加 File/Folder 逐字同一条理由：
+// 既有取值的数值一个不动；插在中间会让老方案里存的档位整体错位）。
+// 它的用途是用户 09-21 那句「参数是折叠的导致做起来很麻烦」的解药：
+// 一批参数是**路径与管道**（参考图、模型文件、掩模、负区域、输入图键、训练计数），由按钮和连线写，
+// 它们的提示里本来就写着「一般不用手填」；另一批是**算法旋钮**，正确值只有一个、填错就是事故
+// （金字塔层数手填 2 让查找从 13.7 ms 变 11652 ms，分数一模一样）。
+// 这些移进 Hidden：**键仍在、值仍在、算子照读**，只是属性表不渲染 —— 要改仍可改方案文件，
+// 控制权没丢，只是从"随手可填"变成"要刻意去改"。参考软件里有同款先例：BetterVision 把作废的输入框
+// 在 .rc 里标 NOT WS_VISIBLE | WS_DISABLED、原地不删。
+// **要紧**：tier 不进 ParamSignature（那里只签 类型名|下界|上界），所以整批挪档
+// 不动主从握手的键集合、不停线；也不在 buildInputsJson 里，不触发任何重训。
+enum class ParamTier { Field, Judge, Expert, Display, Hidden };   // 现场 / 判定 / 专家 / 显示 / 不上属性表
 // 20260903 ZJH Roi 类型的值是 JSON 对象，形状写在 ParamSpec::lstEnumText[0]（S1 设计 §2.4；abi 不加字段、不升版）：
 //   "rect1"  → {"r1","c1","r2","c2"}（轴对齐矩形）
 //   "rect2"  → {"row","col","phi","len1","len2"}（旋转矩形，phi 弧度）

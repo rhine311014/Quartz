@@ -157,6 +157,10 @@ TEST_CASE("形状匹配·纹理模板: 缺省自动——纹理件训出来只�
     synthClean().WriteImage("png", 0, strRefC.toStdString().c_str());
     ParamSet psC;
     psC.set("refImage", strRefC); psC.set("modelFile", strStemC + QStringLiteral(".gshm"));
+    // 20260921 ZJH 显式给 contrast=0（自动）：本用例钉的就是"HALCON 自动估的高阈"那条路。
+    // 用户 09-21 把对比度缺省定成 20，不写这一句就不再走自动，断言 >60 自然不成立 ——
+    // 红的原因会变成"缺省改了"而不是"自动估错了"
+    psC.set("contrast", 0);
     psC.set("modelRoi", roi(60, 60, 140, 160)); psC.set("trainRequest", 1);
     REQUIRE_MESSAGE(pClean->applyParams(psC, &strErr), strErr.toStdString());
     const ModelStats sc = readStats(strStemC);
@@ -189,6 +193,11 @@ TEST_CASE("形状匹配·纹理模板: textureMode=off 回到纯 HALCON 行为�
     CHECK(stOff.json.value("smoothApplied").toInt() == 0);
     CHECK(stOff.nContours > 100);                 // 纹理点阵全进了模型：这就是用户看到的「干扰太多」
     // 手填：平滑 7 + 对比度 40/28 + 最小段长 30，纹理模式关着也能训出干净模型——这条是给知道自己要什么的人留的
+    // 20260921 ZJH 角度窗也在这里一起给：下面合成的是转 -4° 的件，而用户 09-21 把缺省定成
+    // 起始角 0 / 角度范围 5（搜索窗 0..5°），-4° 落在窗外。
+    // 注意必须加进**这一份** ps 再整体提交——applyParams 吃的是整份参数集，
+    // 另起一个只有两个键的 ParamSet 去调，会把这里手填的平滑/对比度/最小段长全冲成缺省
+    ps.set("angleStart", -15.0); ps.set("angleExtent", 30.0);
     ps.set("templateSmooth", 7); ps.set("contrast", 40); ps.set("contrastLow", 28); ps.set("minSize", 30);
     ps.set("trainRequest", 2);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());

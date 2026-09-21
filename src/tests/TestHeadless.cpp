@@ -111,7 +111,13 @@ TEST_CASE("Headless: 缺省方案 brake_disk 回放五算子链，20 条记录�
     for (const char* szDll : {"quartz_tool_imagesource.dll", "quartz_tool_shapematch.dll", "quartz_tool_findcircle.dll", "quartz_tool_caliper.dll", "quartz_tool_judge.dll"}) {
         REQUIRE(QFile::copy(strBin + QStringLiteral("/plugins/tools/") + QLatin1String(szDll), strRoot + QStringLiteral("/plugins/tools/") + QLatin1String(szDll)));
     }
-    REQUIRE(QFile::copy(strBin + QStringLiteral("/recipes/default.json"), strRoot + QStringLiteral("/recipes/default.json")));   // 构建目录里的缺省方案
+    // 20260921 ZJH 基准取**仓库里那份原件**，不取 exe 旁的。
+    // exe 旁的 recipes/ 同时担着"种子"与"用户在界面里配好的现场版"两个角色
+    // （见 cmake/QuartzSeedRecipes.cmake 的头注）——用户 09-20 在软件里给这个工位加了节点、
+    // 把图像源指到自己的文件夹，本条用例的 5 算子链与 20 条记录当场全红，而代码一个字没改。
+    // 一个"用户本来就该编辑的文件"不能当测试基准
+    REQUIRE(QFile::copy(QStringLiteral(QUARTZ_REPO_RECIPES) + QStringLiteral("/default.json"),
+                        strRoot + QStringLiteral("/recipes/default.json")));
     const Run r = runHeadless({"--headless", "--frames", "20", "--fps", "20", "--root", strRoot});
     INFO(r.strOut.toStdString());
     CHECK(r.nExit == 0);
