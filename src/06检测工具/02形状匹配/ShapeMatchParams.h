@@ -81,6 +81,7 @@ public:
     double  edgeLow() const { return m_dEdgeLow; }
     double  edgeHigh() const { return m_dEdgeHigh; }
     double  minContourLen() const { return m_dMinContourLen; }
+    double  minContourMag() const { return m_dMinContourMag; }   // 20260921 ZJH 幅值和下限；0 = 自动
     int     keepLongest() const { return m_nKeepLongest; }
     int     templateSmooth() const { return m_nTemplateSmooth; }
     int     minSize() const { return m_nMinSize; }
@@ -121,6 +122,7 @@ private:
     double  m_dEdgeLow = 20.0;
     double  m_dEdgeHigh = 40.0;
     double  m_dMinContourLen = 0.0;   // 0 = 自动按模型区域周长的 1/20
+    double  m_dMinContourMag = 0.0;   // 20260921 ZJH 沿轮廓累加梯度幅值的下限；0 = 自动按中位数的 1/4
     int     m_nKeepLongest = 0;       // 0 = 不限
     int     m_nTemplateSmooth = 0, m_nMinSize = 0;         // 20260917 ZJH 0 = 自动
     QString m_strPolarity = QStringLiteral("use_polarity");

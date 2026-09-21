@@ -168,16 +168,53 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
             sp.lstShowWhen = {QStringLiteral("contour")};
             return sp;
         };
-        v.push_back(whenContour(dbl("edgeAlpha", "轮廓平滑", T::Hidden, "建模", 1.5, 0.2, 10.0,
-                                    "Canny 的高斯 sigma。噪点多往大调（会同时抹掉细轮廓），要保细节往小调")));
-        v.push_back(whenContour(dbl("edgeLow", "轮廓低阈", T::Hidden, "建模", 20.0, 1.0, 255.0,
+        // 20260921 ZJH **这一组是今天下午被我误藏进 Hidden 的，现在放回来，并单独成组。**
+        // 起因：用户把同一张 20 MP 弧边点阵图丢进华睿 VisionPLUS 的 QuickSearchDemo，画个框、缺省参数、
+        // 直接训练就干净地提到了弧边；而我们要他画掩模、调对比度、调金字塔才行。查下来是两件事：
+        //   ① 我按"难不难跟操作员解释"砍参数，砍掉的恰好是"决定这个工具能不能用"的这一组；
+        //   ② 我们的缺省是"几乎不起作用"的值，人家的缺省是替工业图调好的。
+        // 实测（用户那张真图，去掉掩模、只动 edgeAlpha，其余不变）：
+        //   edgeAlpha 1.5 → 首层 **322626** 点、训练 25.7 s      ← 整片点阵纹理全进了模型
+        //   edgeAlpha 3.0 → 首层   33062 点、训练  4.1 s
+        //   edgeAlpha 4.0 → 首层   11062 点、训练  4.3 s      ← 29 倍
+        //   （对照：alpha 1.5 + 用户手画的掩模 = 首层 20264 点。**调对 alpha 比画掩模还干净**）
+        // 华睿同一组参数的缺省（反汇编 CDlgTrain 的成员初始化对死的，不是猜）：
+        //   颗粒度 SetGranularity(double)=4.0[1,19] / 颗粒度细 SetGranularityFine=2.0 /
+        //   噪声阈值 SetNoiseThre(uchar)=10[1,255] / 幅值和 SetTotalGradMagThre(long)=500 /
+        //   轮廓长度 SetLengthThre(long)=64
+        // 单独开一个「轮廓提取」组而不是继续混在「建模」里：它们是**一条流水线**
+        // （平滑 → 滞后阈值 → 按长度筛 → 按幅值和筛 → 只留最长的几条），摆在一起才看得懂先后。
+        // 名字也跟着对齐直觉：edgeAlpha 原名「轮廓平滑」，改叫「颗粒度」——
+        // 它管的就是"多细的东西算细节、多粗的算噪声"，这正是操作员心里的那个量。
+        v.push_back(whenContour(dbl("edgeAlpha", "颗粒度", T::Field, "轮廓提取", 4.0, 0.2, 10.0,
+                                    "Canny 的高斯 sigma：比这个尺度细的东西会被当噪声抹掉。"
+                                    "缺省 4 对齐华睿 VisionPLUS 的同名参数——实测把 20 MP 点阵图的模型点数从 322626 压到 11062。"
+                                    "件表面有纹理/点阵就往大调，要保细小轮廓才往小调")));
+        v.push_back(whenContour(dbl("edgeLow", "轮廓低阈", T::Expert, "轮廓提取", 20.0, 1.0, 255.0,
                                     "滞后阈值下限。低阈与高阈之间的边缘只有连着高阈边才保留——断头的轮廓靠它接起来")));
-        v.push_back(whenContour(dbl("edgeHigh", "轮廓高阈", T::Hidden, "建模", 40.0, 1.0, 255.0,
+        v.push_back(whenContour(dbl("edgeHigh", "轮廓高阈", T::Expert, "轮廓提取", 40.0, 1.0, 255.0,
                                     "滞后阈值上限。常取低阈的 2~3 倍；必须 ≥ 低阈")));
-        v.push_back(whenContour(dbl("minContourLen", "最短轮廓长度", T::Expert, "建模", 20.0, 0.0, 100000.0,
+        v.push_back(whenContour(dbl("minContourLen", "最短轮廓长度", T::Field, "轮廓提取", 64.0, 0.0, 100000.0,
                                     "短于这个长度的轮廓段一律扔掉（纹理、噪点就是这些碎段）。"
+                                    "缺省 64 对齐华睿同名参数（用户 09-21 早先定的 20 是在颗粒度还等于 1.5 时定的，"
+                                    "颗粒度调到 4 之后碎段本来就少，门槛可以抬高）。"
                                     "0 = 自动按模型区域周长的 1/20 定——**别写死像素数**，换个镜头倍率或分辨率就失效")));
-        v.push_back(whenContour(integer("keepLongest", "只保留最长的几条", T::Hidden, "建模", 0, 0, 200,
+        // 20260921 ZJH 「幅值和」：沿一条轮廓把每点的梯度幅值累加起来，低于门槛的整条扔掉。
+        // 这是我们此前**没有**的一种筛法，也是华睿训练页五个参数里唯一我们缺的那个
+        // （SetTotalGradMagThre(long)，它的缺省 500）。
+        // 为什么长度筛不掉的它能筛掉：长度只看"有多长"、低阈只看"单点够不够亮"，
+        // 而纹理碎边常常是**又短又弱**——两个弱筛各自放行，乘起来才拦得住。
+        // 实现上不花钱：edges_sub_pix 已经给每个边缘点挂好了 'response'（文档原文
+        // "Edge amplitude (gradient magnitude)"），get_contour_attrib_xld 取出来求和即可。
+        // 缺省见 ShapeMatchTool::selectContours 里的标定说明
+        v.push_back(whenContour(dbl("minContourMag", "幅值和下限", T::Field, "轮廓提取", 0.0, 0.0, 1.0e9,
+                                    "沿轮廓累加每点的梯度幅值，低于它的整条扔掉——专治「又短又弱」的纹理碎边"
+                                    "（长度筛只看长短、低阈只看单点亮度，都放行它）。"
+                                    "0 = 自动：按「平均幅值 ≥ 1.5 × 轮廓低阈」卡——低阈管单点底线，"
+                                    "真边的平均亮度应当明显高过底线，纹理碎边正是全程贴着底线过来的。"
+                                    "自动档**与长度无关**（否则会把「最短轮廓长度」变成哑钮）。"
+                                    "填非 0 = 按绝对幅值和理解，不再做长度归一")));
+        v.push_back(whenContour(integer("keepLongest", "只保留最长的几条", T::Expert, "轮廓提取", 0, 0, 200,
                                         "再从筛剩的里只留最长的 N 条。0 = 不限。"
                                         "注意：只留一条外轮廓时，旋转对称的件（圆、正方形）角度会变得不可分，"
                                         "外形相同内部不同的两种件也会分不开——内部特征正是打破对称、区分型号的东西")));
@@ -208,8 +245,8 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         tm.strTip = QStringLiteral("自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；"
                                    "关 = 纯 HALCON 行为");
         v.push_back(tm);
-        v.push_back(integer("templateSmooth", "模板平滑", T::Hidden, "建模", 0, 0, 11, "高斯尺寸，0 或 ≥3 的奇数；0 = 自动（纹理模板时逐级 3→9 试）。训练与查找两侧同做"));
-        v.push_back(integer("minSize", "最小段长", T::Hidden, "建模", 0, 0, 1000, "短于它的轮廓碎段不进模型（HALCON min_size）；0 = 自动"));
+        v.push_back(integer("templateSmooth", "模板平滑", T::Expert, "建模", 0, 0, 11, "高斯尺寸，0 或 ≥3 的奇数；0 = 自动（纹理模板时逐级 3→9 试）。训练与查找两侧同做"));
+        v.push_back(integer("minSize", "最小段长", T::Expert, "建模", 0, 0, 1000, "短于它的轮廓碎段不进模型（HALCON min_size）；0 = 自动"));
         abi::ParamSpec po = spec("polarity", "明暗", T::Expert, "建模", P::Enum, QStringLiteral("use_polarity"));
         po.lstEnumText = {QStringLiteral("使用极性"), QStringLiteral("忽略全局极性"), QStringLiteral("忽略局部极性")};
         po.lstEnumValue = {QStringLiteral("use_polarity"), QStringLiteral("ignore_global_polarity"), QStringLiteral("ignore_local_polarity")}; v.push_back(po);
@@ -289,6 +326,7 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_dEdgeLow = c.value(QStringLiteral("edgeLow")).toDouble();
     p.m_dEdgeHigh = c.value(QStringLiteral("edgeHigh")).toDouble();
     p.m_dMinContourLen = c.value(QStringLiteral("minContourLen")).toDouble();
+    p.m_dMinContourMag = c.value(QStringLiteral("minContourMag")).toDouble();   // 20260921 ZJH 幅值和下限
     p.m_nKeepLongest = c.value(QStringLiteral("keepLongest")).toInt();
     // 20260920 ZJH 多模板
     p.m_strTemplates = c.value(QStringLiteral("templates")).toString();
@@ -432,6 +470,11 @@ bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
         || m_strModelSource != o.m_strModelSource
         || m_dEdgeAlpha != o.m_dEdgeAlpha || m_dEdgeLow != o.m_dEdgeLow || m_dEdgeHigh != o.m_dEdgeHigh
         || m_dMinContourLen != o.m_dMinContourLen || m_nKeepLongest != o.m_nKeepLongest
+        // 20260921 ZJH 幅值和下限是第七个。**我第一版就漏在这里**：键进了 buildInputsJson 的摘要、
+        // 也真的参与筛选，唯独没进这个判据——于是改它走的是查找期快路，模型纹丝不动、摘要也不变，
+        // 表现正是上面那段注释警告过的「静默无效」。闸门当场照出来（新用例 ① 与 ② 同时红），
+        // 这就是那两条断言存在的理由
+        || m_dMinContourMag != o.m_dMinContourMag
         // 20260920 ZJH 模板列表改了当然要重训——加/删/改名/换参考图/挪区域全在这一个字符串里。
         // 逐字比整串而不是逐项比：这串是用户在界面上编出来的，任何一处不同都意味着模型集合变了
         || m_strTemplates != o.m_strTemplates;
@@ -478,6 +521,7 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("edgeLow"), m_dEdgeLow);
     o.insert(QStringLiteral("edgeHigh"), m_dEdgeHigh);
     o.insert(QStringLiteral("minContourLen"), m_dMinContourLen);
+    o.insert(QStringLiteral("minContourMag"), m_dMinContourMag);
     o.insert(QStringLiteral("keepLongest"), m_nKeepLongest);
     o.insert(QStringLiteral("templates"), m_strTemplates);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);

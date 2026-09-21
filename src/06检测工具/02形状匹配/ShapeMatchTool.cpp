@@ -295,6 +295,9 @@ QJsonObject buildInputsJson(const ShapeMatchParams& p, const TrainSpec& spec) {
         o.insert(QStringLiteral("edgeLow"), p.edgeLow());
         o.insert(QStringLiteral("edgeHigh"), p.edgeHigh());
         o.insert(QStringLiteral("minContourLen"), p.minContourLen());
+        // 20260921 ZJH 幅值和是**训练期**筛选，改了它模型就不一样 —— 必须进指纹，
+        // 否则换了门槛却拿旧模型接着跑，是最难查的一类错
+        o.insert(QStringLiteral("minContourMag"), p.minContourMag());
         o.insert(QStringLiteral("keepLongest"), p.keepLongest());
     }
     return o;
@@ -504,6 +507,55 @@ bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, d
     if (pSmoothApplied) *pSmoothApplied = o.value(QStringLiteral("smoothApplied")).toInt(0);   // 20260917 ZJH 老资产缺键 = 0 = 不平滑
     return true;
 }
+// 20260921 ZJH 沿轮廓累加梯度幅值（'response'），低于门槛的整条扔掉。
+// 对标华睿 VisionPLUS 的 SetTotalGradMagThre（它的界面标签就叫「幅值和」，缺省 500）。
+//
+// **自动档为什么不按最短长度推**：第一版我写成 `2 × 最短长度 × 低阈`，闸门立刻照出了错——
+// 「最短长度 40 → 198 点，放宽到 5 → 还是 198 点」。门槛跟着那个钮等比例缩放，
+// 等于把「最短轮廓长度」变成了哑钮：用户拖它，模型一个点都不变。
+// 一个看得见却不起作用的钮，比没有这个钮更糟。
+//
+// 现在的自动档**与长度正交**：按「平均幅值 ≥ 1.5 × 轮廓低阈」卡。
+// 道理直白——低阈管的是"单点最低要多亮"，而一条真边的**平均**亮度应当明显高过那条底线；
+// 纹理碎边恰恰是全程贴着底线过来的。1.5 倍是那条线的位置。
+// 它不看图像统计量、不随长度漂移，同一条轮廓在哪张图上都是同一个判定（与金字塔层数公式同一条原则，
+// 用户 09-21「不能自动」）。
+// 用户显式填了非 0 时，那个数按**绝对幅值和**理解（华睿口径），不再做长度归一。
+HalconCpp::HXLDCont ShapeMatchTool::selectByMagnitude(const HalconCpp::HXLDCont& sel) const {
+    const double dAbs = m_params.minContourMag();   // > 0 = 绝对门槛；0 = 走下面的自动档
+    const bool   bAuto = (dAbs <= 0.0);
+    // 自动档的每点门槛。低阈本身为 0（理论上被 varMin=1 挡住，这里仍防一手）时无基准可挂，不筛
+    const double dPerPt = 1.5 * m_params.edgeLow();
+    if (bAuto && dPerPt <= 0.0) return sel;
+
+    const Hlong nCount = sel.CountObj();
+    HalconCpp::HTuple htKeep;
+    for (Hlong i = 1; i <= nCount; ++i) {   // select_obj 是 **1 起**下标
+        double dSum = 0.0;
+        Hlong  nPts = 0;
+        try {
+            // get_contour_attrib_xld 一次只认**一条**轮廓，所以要逐条取出来
+            const HalconCpp::HTuple htResp =
+                sel.SelectObj(i).GetContourAttribXld(HalconCpp::HTuple("response"));
+            nPts = htResp.Length();
+            for (Hlong k = 0; k < nPts; ++k) dSum += htResp[k].D();
+        } catch (HalconCpp::HException&) {
+            // 20260921 ZJH 取不到 response（例如这批轮廓不是 edges_sub_pix 产的）：**放行**，不是丢弃。
+            // 筛选器拿不到判据时应当弃权，把东西留给下游，而不是替用户做减法
+            htKeep.Append(HalconCpp::HTuple(i));
+            continue;
+        }
+        if (nPts == 0) { htKeep.Append(HalconCpp::HTuple(i)); continue; }   // 空轮廓：同上，弃权
+        // 自动档按点数归一（edges_sub_pix 的边缘点间距约 1 px，点数即长度的良好代理）；
+        // 显式档直接比绝对和
+        const double dNeed = bAuto ? dPerPt * static_cast<double>(nPts) : dAbs;
+        if (dSum >= dNeed) htKeep.Append(HalconCpp::HTuple(i));
+    }
+    if (htKeep.Length() == 0) return HalconCpp::HXLDCont();   // 全军覆没：交给调用方那道"退回未筛"的闸
+    if (htKeep.Length() == nCount) return sel;                // 一条没筛掉：省一次 select_obj
+    return sel.SelectObj(htKeep);
+}
+
 HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const {
     // 20260920 ZJH 只在训练域里提：域外的边缘一条都不该进模型，而且 20 MP 全图提一遍纯属白跑
     const HalconCpp::HXLDCont all = src.ReduceDomain(domain).EdgesSubPix(
@@ -526,6 +578,14 @@ HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src,
     // 训练拿到空轮廓会抛 #8510（提不出足够的边缘点），用户看到的是一句与他操作对不上的话；
     // 退回去至少还能训出个模型，随后的点数统计与纹理提示会告诉他"筛得太狠了"
     if (sel.CountObj() == 0) return all;
+
+    // 20260921 ZJH **幅值和筛**（用户 09-21 批准的 P3；对标华睿 VisionPLUS 的 SetTotalGradMagThre）。
+    // 为什么长度筛掉不了的它能筛掉：长度只问"有多长"、低阈只问"单点够不够亮"，
+    // 而纹理碎边常常是**又短又弱** —— 两个弱筛各自放行，乘起来才拦得住。
+    // edges_sub_pix 已经给每个边缘点挂好了 'response'（文档原文 "Edge amplitude (gradient magnitude)"），
+    // 直接取出来沿轮廓求和即可，不必自己再去图上采样
+    sel = selectByMagnitude(sel);
+    if (sel.CountObj() == 0) return all;   // 同上：筛空了退回去，绝不把空的喂给训练
 
     const int nKeep = m_params.keepLongest();
     if (nKeep > 0 && sel.CountObj() > nKeep) {

@@ -79,6 +79,8 @@ private:
     // 只在 modelSource == contour 时调。返回的 XLD 直接喂 train_generic_shape_model
     // （HALCON 的 Template 参数既收图也收 XLD，不必像常见做法那样先画到二值图再训——
     // 那会丢亚像素精度、要再提一次边缘、还把真实极性换成合成图的假极性）
+    // 20260921 ZJH 沿轮廓累加梯度幅值，筛掉「又短又弱」的纹理碎段。自动档与长度正交，见 .cpp 注释
+    HalconCpp::HXLDCont selectByMagnitude(const HalconCpp::HXLDCont& sel) const;
     HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const;
     bool loadModel(QString* pErr);
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型

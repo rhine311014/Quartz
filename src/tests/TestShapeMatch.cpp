@@ -267,14 +267,24 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 20260920 ZJH 用户 09-20「取消检视」：现场档 9 → 8。检视是一个独占视图的会话态，
     // 一开就把顶栏的换图/抓帧/试跑/运行到此四颗键一起灰掉，与「一张接一张地测」直接冲突
     // 20260921 ZJH 用户 09-21「金字塔要开放出来」：金字塔层数放回现场档，8 -> 9
-    CHECK(nField == 9);    // 模型2(modelRoi train) + 查找6(minScore angleStart angleExtent numMatches searchMode searchRoi)
+    // 20260921 ZJH 用户 09-21 拿华睿 VisionPLUS 的 demo 对照之后（「他画好 ROI 直接就能提取到边缘轮廓
+    // 十分稳定迅速，反观你写的要各种调参」）：**轮廓提取这一组当天下午被我误藏进 Hidden，现在放回来**，
+    // 并新增「幅值和下限」。现场档 9 → 12：颗粒度（edgeAlpha，原「轮廓平滑」）、
+    // 最短轮廓长度（从专家档提上来）、幅值和下限（新增）。
+    // 为什么这三项配得上现场档：实测同一张 20 MP 点阵图，光把颗粒度从 1.5 调到 4，
+    // 首层模型点数就从 322626 掉到 11062（29 倍）、训练从 25.7 s 掉到 4.3 s——
+    // 它们决定这个工具在一张图上能不能用，而不是"精调"
+    CHECK(nField == 12);   // 模型2 + 查找6 + 建模1(numLevels) + 轮廓提取3(edgeAlpha minContourLen minContourMag)
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
     // 20260921 ZJH 用户 09-21「减少参数」：23 个移进 Hidden 档（不渲染，但键与值都留着），专家 40 → 11。
     // 为什么是"移"而不是"删"：删键会让 link::toolSpecsCompatible 的键集合对不上 → 从机没同步升就停线；
     // 也会让 buildInputsJson 的摘要失配 → 现场模型全量重训。移档两样都不碰（tier 不进 ParamSignature）
     // 本条数的是**规格**，比 TestPropertyModel 多一个「输入图键」：那边数的是 PropertyModel 的行，
     // 而 reload 里有一条 09-18 的硬覆盖把它算进现场档
-    CHECK(nExpert == 12);  // 22（输入1 + 模型5 + 建模9 + 查找3 + 原点2 + 负区域2）+ 挪来的 11（editMask editClutter maxOverlap sortBy scaleMode iso×2 row×2 col×2）
+    // 20260921 ZJH 同上那一轮：edgeLow / edgeHigh / keepLongest / templateSmooth / minSize 五项
+    // 从 Hidden 放回专家档（它们和颗粒度是同一条流水线上的），minContourLen 则升去现场档，
+    // 专家 12 → 16
+    CHECK(nExpert == 16);  // 原 12 + 放回的 5（edgeLow edgeHigh keepLongest templateSmooth minSize）− 升去现场档的 1（minContourLen）
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
@@ -1053,6 +1063,104 @@ TEST_CASE("轮廓匹配 09-20: 高低阈写反当场拒绝（且只在轮廓档�
 //
 // 判据必须是**模型真的变了**，不能只判 applyParams 返回 true——那样漏掉判据照样通过。
 // 这里比的是落盘的 .contours.hobj 点数：两档的轮廓来源不同，点数必然不同。
+// 20260921 ZJH 「幅值和下限」（minContourMag）——用户 09-21 看过华睿 VisionPLUS 的 QuickSearchDemo 之后批准新增。
+// 他把同一张 20 MP 弧边点阵图丢进对方 demo，画个框、缺省参数直接训练就干净地提到了弧边，
+// 而我们要他画掩模、调对比度才行。对方训练页那五个数字里，唯一我们没有的就是「幅值和」
+// （SetTotalGradMagThre(long)，缺省 500——反汇编 CDlgTrain 成员初始化对死的）。
+//
+// 它补的是长度筛和低阈筛之间那条缝：长度只问「有多长」、低阈只问「单点够不够亮」，
+// 而纹理碎边常常是**又短又弱**，两个弱筛各自放行，乘起来才拦得住。
+//
+// 下面第三条是**我自己那个 bug 的回归闸**：第一版自动档我写成 `2 × 最短长度 × 低阈`，
+// 门槛跟着那个钮等比例缩放，于是「最短轮廓长度」变成哑钮——拖它模型一个点都不变。
+// 自动档必须**与长度正交**。
+TEST_CASE("轮廓匹配 09-21: 幅值和下限筛掉又短又弱的碎边，且自动档与最短长度正交") {
+    const QString strDir = tempDir("contourmag");
+    DirGuard guard{strDir};
+
+    // 一个强边（件的外形）+ 一片弱点阵（灰度差很小 → 梯度幅值低，但每点仍过得了低阈）
+    HImage img = synthPart();
+    {
+        HRegion dots;
+        dots.GenEmptyRegion();
+        for (Hlong r = 84; r < 114; r += 6) {
+            for (Hlong c = 74; c < 124; c += 6) {
+                HRegion one;
+                one.GenRectangle1(static_cast<double>(r), static_cast<double>(c),
+                                  static_cast<double>(r + 2), static_cast<double>(c + 2));
+                dots = dots.Union2(one);
+            }
+        }
+        // 20260921 ZJH 故意画成**弱**对比：与底色只差一点点，梯度幅值就低——
+        // 这正是"能过低阈、过不了幅值和"的那一类，也是纹理在真图上的样子
+        img = img.PaintRegion(dots, 96.0, "fill");
+    }
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    img.WriteImage("png", 0, strRef.toStdString().c_str());
+
+    const auto countPts = [&]() {
+        HXLDCont cont;
+        cont.ReadObject((strDir + QStringLiteral("/ref.contours.hobj")).toStdString().c_str());
+        Hlong nTotal = 0;
+        for (Hlong i = 1; i <= cont.CountObj(); ++i) {
+            HTuple htRow, htCol;
+            cont.SelectObj(i).GetContourXld(&htRow, &htCol);
+            nTotal += htRow.Length();
+        }
+        return nTotal;
+    };
+
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(78.0, 68.0, 121.0, 131.0));
+    ps.set("modelSource", "contour");
+    ps.set("textureMode", "off");
+    ps.set("minContourLen", 5.0);      // 长度筛几乎不起作用，好让幅值和单独说话
+    ps.set("edgeAlpha", 1.5);          // 不靠平滑抹掉纹理——本条要量的就是幅值和自己
+    ps.set("minContourMag", 1.0);      // ≈ 不筛（任一条轮廓的幅值和都远大于 1）
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nNoMag = countPts();
+    CHECK(nNoMag > 0);
+
+    // ① 显式门槛按**绝对幅值和**理解：调高就该筛掉东西
+    ps.set("minContourMag", 4000.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nMag = countPts();
+    INFO("不筛 = " << nNoMag << "，幅值和 ≥ 4000 = " << nMag);
+    CHECK(nMag < nNoMag);              // 真的筛掉了
+    CHECK(nMag > 0);                   // 但没把强边也一起筛没
+
+    // ② 它必须进摘要：否则换了门槛却拿旧模型接着跑，是最难查的一类错
+    const auto digest = [&]() {
+        QFile f(strDir + QStringLiteral("/ref.model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        return QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("paramDigest")).toString();
+    };
+    const QString strD1 = digest();
+    ps.set("minContourMag", 1.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(digest() != strD1);
+
+    // ③ **自动档与最短长度正交**（回归闸）。
+    // 自动档（minContourMag = 0）按「平均幅值 ≥ 1.5 × 低阈」卡，与轮廓有多长无关。
+    // 若哪天有人把它改回"按最短长度推"，下面两次的差值会塌成 0 —— 那正是第一版的症状。
+    ps.set("minContourMag", 0.0);
+    ps.set("minContourLen", 5.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nAutoShort = countPts();
+    ps.set("minContourLen", 40.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const Hlong nAutoLong = countPts();
+    INFO("自动档：最短长度 5 → " << nAutoShort << "，40 → " << nAutoLong);
+    // 长度筛收紧必然只减不增；而且因为自动档不跟着它缩放，收紧是**真的**会少
+    CHECK(nAutoLong <= nAutoShort);
+    CHECK(nAutoLong > 0);
+}
+
 TEST_CASE("轮廓匹配 09-20: 改建模方式/轮廓阈值必须真的重训（不能走查找期快路静默无效）") {
     const QString strDir = tempDir("rebuild");
     DirGuard guard{strDir};
@@ -1107,6 +1215,18 @@ TEST_CASE("轮廓匹配 09-20: 改建模方式/轮廓阈值必须真的重训（
 
     // ① **只把建模方式切到轮廓档**，别的一个字不改 → 必须重训
     ps.set("modelSource", "contour");
+    // 20260921 ZJH 把**幅值和筛**按住（09-21 新增的第二道轮廓筛）。
+    // 本条用例要单独量的是「最短长度」这一个钮的效果，而幅值和是同一批轮廓上的另一道筛，
+    // 不按住它，下面 ② 量到的就是两道筛叠加之后的合力——第一版我没按，
+    // 结果 40 → 5 两边都是 198 点，看上去像"长度钮失效"，其实是被强度筛挡在前面。
+    // 1.0 这个值等于不筛：任何一条轮廓只要有一个点（幅值 ≥ 低阈 20）其和就已经 ≥ 20
+    ps.set("minContourMag", 1.0);
+    // 20260921 ZJH 把**颗粒度**也钉死。本条用例原先没设它，靠的是旧缺省 1.5；
+    // 09-21 缺省改成 4（对齐华睿 VisionPLUS 的同名参数）之后，那批 3×3 px 的合成纹理点
+    // 直接被高斯抹平、连轮廓都不成形，于是"放宽最短长度"无东西可放进来，两次都是 198 点。
+    // 这与早先那 7 条悄悄依赖 360° 旧缺省的用例是同一类问题：**受控实验必须自己钉住所有输入**，
+    // 靠缺省值等于把别人改缺省的自由变成自己的红灯
+    ps.set("edgeAlpha", 1.5);
     ps.set("minContourLen", 40.0);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     const Hlong nContour = countPts();

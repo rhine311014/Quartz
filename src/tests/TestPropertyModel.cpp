@@ -41,7 +41,9 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 44 → 50、专家 33 → 39。现场档与判定档一个没动——新参数全在专家档，且只在轮廓档才显示
     // 20260920 ZJH 用户 09-20「取消检视」：现场档的「检视」按钮删掉，51 → 50、现场 9 → 8。
     // 删它不丢信息——模板浏览窗读的是同一份 loadTemplateArtifacts（见 ShapeMatchParams.cpp 那段注释）
-    REQUIRE(rows.size() == 50);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
+    // 20260921 ZJH 用户 09-21 看了华睿 VisionPLUS 的 demo 之后：新增「幅值和下限」一键，50 → 51。
+    // 这条断言数的是**总行数**，它的作用是"哪天有人真删键，立刻红"——加键也会红，是刻意的
+    REQUIRE(rows.size() == 51);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0, nHidden = 0;   // 20260921 ZJH nHidden：移出属性表的那一批
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -57,7 +59,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260918 ZJH P1「连线即数据」：「输入图键」从专家档提到现场档（PropertyModel::reload 里现改），现场 9 → 10、专家 33 → 32。
     // 它现在是下拉框而不是要手敲的文本框，本来就该摆在现场档——连线会替用户绑好，这个下拉只是"我就想读别的那张"的出口
     // 20260921 ZJH 用户 09-21「金字塔要开放出来」：金字塔层数从 Hidden 放回现场档，9 -> 10
-    CHECK(nField == 10);   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
+    CHECK(nField == 13)   /* 20260921 ZJH 轮廓提取组放回现场档：颗粒度 + 最短轮廓长度 + 幅值和下限 */;   // 20260917 ZJH 现场档：模型区域 / 训练 / 检视 / 最低分数 / 起始角 / 角度范围 / 查找个数 / 搜索范围 / 搜索区域 + 20260918 输入图键
     // 20260921 ZJH 用户 09-21「不是加什么，你应该是减少参数，人家界面上就没几个参数」：
     // 23 个参数移进**新加的 Hidden 档**，专家 39 → 11。设定页现在露出 现场 9 + 专家 11 = 20 行，
     // 与参考软件同量级（VisionBOX 17、创科 14~15、奥普特 14）。
@@ -65,7 +67,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 它们的提示里本来就写着「一般不用手填」；② 算法旋钮（金字塔层数/贪婪度/亚像素/超时/最大重叠/
     // 最大形变/纹理三件套/杂波两个/对比度低阈与最小对比度/轮廓四件/缩放六件），正确值只有一个、
     // 填错就是事故 —— 用户现场手填的「金字塔层数 = 2」让查找从 13.7 ms 变 11652 ms，分数一模一样。
-    CHECK(nExpert == 11);
+    CHECK(nExpert == 15)  /* 20260921 ZJH 放回 edgeLow/edgeHigh/keepLongest/templateSmooth/minSize 五项，减去升现场档的 minContourLen */;
     // 20260921 ZJH **这一条是整次改动的安全凭据**：总行数一个没少。
     // Hidden 只是不渲染，键仍在规格里、值仍在方案里、算子照读 —— 于是
     // ① link::toolSpecsCompatible 比的键集合不变 → 主从不会因为这次改动停线；
@@ -74,7 +76,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 实际 28 = 单行声明的 22 + scaleRange 建的 6（缩放上下限/行/列各两个）。
     // 「输入图键」不在其中：用户 09-18「连线即数据」点名把它提到现场档，PropertyModel::reload 还有一条硬覆盖，
     // 推翻那次决定不在本轮范围内
-    CHECK(nHidden == 27);   // 20260921 ZJH 金字塔层数放回现场档，28 -> 27
+    CHECK(nHidden == 21)  /* 20260921 ZJH 上面那六项从 Hidden 放回来了 */;   // 20260921 ZJH 金字塔层数放回现场档，28 -> 27
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);
