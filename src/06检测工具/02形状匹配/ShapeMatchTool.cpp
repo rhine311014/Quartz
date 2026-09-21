@@ -1145,6 +1145,27 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
             if (pErr) *pErr = QStringLiteral("参考图与训练时不同（%1 ≠ %2），请重训").arg(strTrainedRef, m_params.refImage());
             return false;
         }
+        // 20260922 ZJH **装这一份之前先把槽清空**。本函数只在单模板路径被调（上面 applyParams 里
+        // `templateList().isEmpty() && loadModel()`），装的是「一份」模型；而 m_slots 若还留着上一轮多模板
+        // 训出来的 N 份，applySearchParams 与 run() 都是「槽非空就用槽、否则才用 m_model」——
+        // 刚装进来的这一份会被整个晾在一边，节点拿一套**已经不在配置里**的模板在跑，一条错都不报。
+        //
+        // **具体是怎么错的**（第一版注释我把机理写反了，订正如下）：run() 分支判的是
+        // `!m_params.templates().trimmed().isEmpty()`，即**当前参数**而不是 m_slots 是否为空——
+        // 所以清空模板之后 run() 本来就走单模型路径，陈旧的槽它碰都不碰。真正出事的是
+        // **applySearchParams()**：它判的恰恰是 m_slots.isEmpty()（本文件 401 行），
+        // 而本函数末尾就调了它一次。于是——
+        //   ① 配 2 个模板训一次，m_slots = 2；
+        //   ② 清空模板清单，而节点级 refImage 为空（只有 modelFile 的复用型节点）
+        //      → 落到「没有参考图可重训」那条死路，m_bHasModel = false，槽原封不动；
+        //   ③ 下次只改了查找期键 → !m_bHasModel → 走到这里装回单模板模型，
+        //      随后的 applySearchParams() 把相似度/角度窗/个数/重叠/贪婪度/亚像素/超时
+        //      **全写进那 2 份陈旧的槽**，刚装进来的 m_model 一个字都没收到——
+        //      它带着训练时烘进去的那套参数在跑，用户改了参数却毫无反应，一条错都不报。
+        // 清空即"以 m_model 为准"，正是这条路要的语义。
+        // 注意只能清在**不会再去 trainAll** 的地方：trainAll 自己有一条"中途失败原封不动还原 m_slots"的保证，
+        // 提前清会把它的快照变成空的，反而弱化既有承诺
+        m_slots.clear();
         m_model.ReadShapeModel(strModel.toStdString().c_str());
         // 20260907 ZJH 修复轮 1（Minor）：m_bClutter 是「这份模型训练时是否带了负区域」的事实位，应该问模型本身（use_clutter），
         // 不能只从当前 clutterFile 是否非空推断——旧写法在 clutterFile 为空但模型其实带了负区域时会把 m_bClutter 错记成 false，
@@ -1196,6 +1217,11 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
             if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }
             return true;
         }
+        // 20260922 ZJH 模型在这里已被判作废（m_bHasModel = false），槽也必须一起作废——
+        // 留着的话，下一次 applyParams 只要走到 loadModel 之外的任何一条"成功"路径，
+        // run() 就会拿这批陈旧的槽接着跑。与 loadModel 里那次清空是同一条不变式：
+        // **m_slots 永远描述当前真正装着的那套模型**
+        m_slots.clear();
         m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
         return true;   // 20260904 ZJH 参数本身合法，applyParams 不算失败；不合格的是「当前没有可用模型」这个状态，由 run() 报
     }
@@ -1212,6 +1238,8 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
             if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }
             return true;
         }
+        // 20260922 ZJH 同上那条不变式：走到这里就是"当前没有可用模型"，槽不能留
+        m_slots.clear();
         if (isLegacyModelFile()) m_strNoModelReason = QStringLiteral("未训练：模型文件 %1 是旧版经典模型（.shm），本版本不再读取，请填 refImage 并点「训练」重建").arg(m_params.modelFile());
         else if (!strErr.isEmpty()) m_strNoModelReason = QStringLiteral("未训练：%1").arg(strErr);
         return true;

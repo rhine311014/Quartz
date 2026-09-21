@@ -1931,3 +1931,108 @@ TEST_CASE("轮廓匹配 09-21: 金字塔层数由模型区短边推出，不再�
         CHECK(o.value(QStringLiteral("numLevels")).toInt() == 4);
     }
 }
+
+// ===========================================================================
+// 20260922 ZJH m_slots 的不变式：**它永远描述当前真正装着的那套模型**。
+//
+// 评审很早就指出 loadModel() 换掉 m_model 却不动 m_slots，但一直没修。追下来这条路真能走到，
+// 而且是一条**静默错**（找得到、分数正常、一条错都不报，用的却是已经不在配置里的模板）：
+//   ① 配 2 个模板训一次 → m_slots = 2；
+//   ② 清空模板清单，而节点级 refImage 为空（只有 modelFile 的复用型节点）
+//      → applyParams 落到「建模输入变了、又没有参考图可重训」那条死路，
+//        m_bHasModel = false，而 m_slots 原封不动；
+//   ③ 下次只改了查找期参数 → !m_bHasModel → loadModel() 装回单模板模型并 return true，
+//      但 applySearchParams 与 run() 都是「槽非空就用槽、否则才用 m_model」，
+//      于是刚装进来的那一份被整个晾在一边。
+//
+// 可观测量取 templateName：多模板命中时是模板名，单模板时是空串。
+// ===========================================================================
+
+TEST_CASE("轮廓匹配 09-22: 装回单模板之后，查找期参数必须真的落到那份模型上（m_slots 不变式）") {
+    // 20260922 ZJH 评审很早指出 loadModel() 换掉 m_model 却不动 m_slots，一直没修。
+    //
+    // **机理**（我前两版都推断错了，记在这里）：run() 分支判的是当前参数
+    // `!templates().trimmed().isEmpty()`，不是 m_slots 是否为空——所以清空模板之后
+    // run() 本来就走单模型路径，陈旧的槽它碰都不碰。真正出事的是 **applySearchParams()**：
+    // 它判的恰恰是 m_slots.isEmpty()，而 loadModel 末尾就调了它一次。
+    // 于是装回单模板模型之后，相似度/角度窗/个数/重叠/贪婪度/亚像素/超时**全写进那批陈旧的槽**，
+    // 刚装进来的 m_model 一个字都没收到，带着训练时烘进去的那套参数在跑——
+    // 用户改了参数毫无反应，一条错都不报。
+    //
+    // 判据取**角度窗**：把窗口挪到 [90°, 95°]，而件在 0°。
+    // 参数真落到 m_model 上就找不到；落到旧槽里则 m_model 仍是训练时的 [0°, 5°]，照样找得到。
+    // （相似度不适合当判据：合成件的分数接近 1.0，0.5 与 0.99 都能过，区分不开。）
+    const QString strDir = tempDir("slotinv");
+    DirGuard guard{strDir};
+
+    HImage img;
+    img.GenImageConst("byte", 400, 300);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rectReg; rectReg.GenRectangle1(100.0, 40.0, 159.0, 139.0);
+    HRegion circReg; circReg.GenCircle(130.0, 280.0, 45.0);
+    img = img.PaintRegion(rectReg, 220.0, "fill");
+    img = img.PaintRegion(circReg, 220.0, "fill");
+    const QString strRefA = strDir + QStringLiteral("/tpl_a.png");
+    const QString strRefB = strDir + QStringLiteral("/tpl_b.png");
+    img.WriteImage("png", 0, strRefA.toStdString().c_str());
+    img.WriteImage("png", 0, strRefB.toStdString().c_str());
+    const QString strModelFile = strDir + QStringLiteral("/single.gshm");
+
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    QString strErr;
+
+    // ---- ① 先按**单模板**训一次并落盘：第 ④ 步 loadModel 要读的就是这一份。
+    //         建模输入必须与第 ③ 步生效的那一组逐位相同，否则摘要对不上、loadModel 直接拒绝
+    ParamSet ps;
+    ps.set("refImage", strRefA);
+    ps.set("modelFile", strModelFile);
+    ps.set("modelRoi", roi(90.0, 30.0, 169.0, 149.0));
+    ps.set("numMatches", 10);
+    ps.set("minScore", 0.5);
+    ps.set("angleStart", 0.0);
+    ps.set("angleExtent", 5.0);
+    ps.set("trainRequest", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(QFile::exists(strModelFile));
+    {
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        CHECK(rig.b("found"));   // 前提：0° 窗口下找得到
+    }
+
+    // ---- ② 切成两个模板：m_slots 变成 2 份 ----
+    ps.set("templates", QStringLiteral(R"([{"name":"矩形件","on":true,"refImage":"%1","modelRoi":{"r1":90,"c1":30,"r2":169,"c2":149}},)"
+                                       R"({"name":"圆形件","on":true,"refImage":"%2","modelRoi":{"r1":80,"c1":230,"r2":180,"c2":330}}])")
+                            .arg(strRefA, strRefB));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        CHECK_FALSE(rig.table.scalar(QStringLiteral("形状匹配.templateName"))[0].toString().isEmpty());
+    }
+
+    // ---- ③ 清空模板清单 + 清空节点级 refImage（refImage 不在 modelBuildInputsDiffer 里，
+    //         清它不触发重训、也不改摘要）→ 落到「建模输入变了、又没有参考图可重训」那条死路：
+    //         m_bHasModel = false，而 m_slots 原封不动留着那 2 份
+    ps.set("templates", QString());
+    ps.set("refImage", QString());
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // ---- ④ 只改**查找期**键：把角度窗挪到 [90°, 95°]。
+    //         不重训、不改建模输入 → !m_bHasModel → 走 loadModel 装回单模板模型，
+    //         并在末尾 applySearchParams() 把这个新角度窗写下去
+    ps.set("angleStart", 90.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    Rig rig(img);
+    const ToolStatus st = pTool->run(rig.ctx);
+    const bool bFound = rig.b("found");
+    INFO("角度窗挪到 [90,95] 之后：status = " << static_cast<int>(st)
+         << " found = " << bFound << " err = 「" << rig.ctx.strError.toStdString() << "」");
+    // **要害**：件在 0°、窗口在 [90°,95°]，找不到才是对的。
+    // 槽没清掉的话，这个角度窗写进了那 2 份陈旧的槽，m_model 仍是训练时的 [0°,5°]，照样找得到——
+    // 撤掉 ShapeMatchTool 里那三处 m_slots.clear()，这一条会红
+    CHECK_FALSE(bFound);
+}
