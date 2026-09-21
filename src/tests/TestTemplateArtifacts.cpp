@@ -88,6 +88,28 @@ bool loadDefaultSolution(Solution* pOut) {
 // 为什么必须真训：loadTemplateArtifacts 的 stem 规则、轮廓平移公式、缺键清单全都要与**算子实际写出来的东西**
 // 对得上，伪造的摘要只能证明"我读得懂我自己写的 JSON"
 // 返回：真 = 训练成功；strRef/strModel 回传两个绝对路径
+// 20260922 ZJH 真训一个**灰度匹配（NCC）**模型，用来钉「写侧与读侧的契约」。
+// 为什么不手写一份 .model.json 糊弄过去：那样只测了读侧对我自己编的格式的理解，
+// 哪天算子改了写法，用例照样绿——而那正是要拦的事故。
+bool trainNccInto(const QString& strDir, QString* pRef, QString* pModel) {
+    if (!QDir().mkpath(strDir)) return false;
+    const QString strRef = strDir + QStringLiteral("/ncc_ref.png");
+    const QString strModel = strDir + QStringLiteral("/ncc_model.ncm");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    std::unique_ptr<abi::ITool> pTool = reg().create(QStringLiteral("NccMatch"));
+    if (!pTool) return false;
+    abi::ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roiOf(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    QString strErr;
+    if (!pTool->applyParams(ps, &strErr)) return false;
+    *pRef = strRef;
+    *pModel = strModel;
+    return true;
+}
+
 bool trainInto(const QString& strDir, QString* pRef, QString* pModel) {
     if (!QDir().mkpath(strDir)) return false;
     const QString strRef = strDir + QStringLiteral("/ref.png");
@@ -257,4 +279,111 @@ TEST_CASE("TemplateArtifacts 09-17: 画区域前核参考图——未设 / 文�
     c = checkReferenceImage(sol, strStation, strNode, work);
     CHECK(c.why == RefRefresh::None);
     CHECK(c.strText.isEmpty());
+}
+
+// ===========================================================================
+// 20260922 ZJH 模板窗格通用化：`.model.json` 有**两种方言**，本函数两种都要认。
+//   · 轮廓方言（轮廓匹配）：domainCentroidRow/Col + roi{} + 对比度/层数，另有 .contours.hobj
+//   · 参考点方言（灰度匹配 / 形变匹配）：refRow/refCol + refLen1/refLen2（模型区半宽/半高），无轮廓文件
+// 改之前只认第一种，而且轮廓文件是**无条件**读的：灰度/形变匹配训完之后，读轮廓一路抛到 catch、
+// 整份资产作废，于是它们的模板窗格永远空着——建模页给了、训练也能训，唯独看不见自己训出了什么。
+// 与之配套，NodeSetupWindow::refreshTemplatePane 的闸也从「类型名 == ShapeMatch」改成了
+// needsModeling(规格里有没有 refImage)，与同文件 refreshModelPage 09-19 就在用的那条口径统一。
+// ===========================================================================
+TEST_CASE("TemplateArtifacts 09-22: 参考点方言（灰度匹配）也读得出来——框/原点十字有，轮廓没有") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/ncc");
+    QString strRef, strModel;
+    REQUIRE(trainNccInto(strDir, &strRef, &strModel));
+
+    // 写侧的事实：有 .model.json、有 .ncm，**没有** .contours.hobj（那是轮廓匹配独有的）
+    REQUIRE(QFile::exists(strDir + QStringLiteral("/ncc_model.model.json")));
+    REQUIRE(QFile::exists(strDir + QStringLiteral("/ncc_model.ncm")));
+    REQUIRE_FALSE(QFile::exists(strDir + QStringLiteral("/ncc_model.contours.hobj")));
+
+    // loadTemplateArtifacts 只读 refImage/modelFile 这些**参数**、不看节点类型，
+    // 所以复用同一个节点、把 modelFile 指到 NCC 那份 stem 上即可
+    setNodeParam(sol, QStringLiteral("refImage"), strRef);
+    setNodeParam(sol, QStringLiteral("modelFile"), strModel);
+
+    const TemplateArtifacts art = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    REQUIRE_MESSAGE(art.bValid, art.strError.toStdString());   // 改之前这里是 false，错误是「读模型资产失败」
+    CHECK(art.strModelStem == strDir + QStringLiteral("/ncc_model"));
+    CHECK(static_cast<int>(art.hoRef.Width().L()) == 200);
+
+    // ---- 模型区框：恰一个 Info 矩形，且四角要对得上训练时框的 (60,60)-(140,160) ----
+    int nRect = 0;
+    for (const abi::OverlayItem& it : art.overlays) {
+        if (it.kind != abi::OverlayKind::Rect || it.color != abi::OverlayColor::Info) continue;
+        ++nRect;
+        REQUIRE(it.pts.size() == 4);
+        // pts 是 (x=列, y=行)；参考点方言由 refRow/refCol ± refLen2/refLen1 反推，
+        // 应当还原出训练时那个框（允许半个像素的往返误差）
+        double dMinX = it.pts[0].x(), dMaxX = it.pts[0].x(), dMinY = it.pts[0].y(), dMaxY = it.pts[0].y();
+        for (const QPointF& pt : it.pts) {
+            dMinX = qMin(dMinX, pt.x()); dMaxX = qMax(dMaxX, pt.x());
+            dMinY = qMin(dMinY, pt.y()); dMaxY = qMax(dMaxY, pt.y());
+        }
+        INFO("框还原成 行[" << dMinY << "," << dMaxY << "] 列[" << dMinX << "," << dMaxX << "]");
+        CHECK(dMinY == doctest::Approx(60.0).epsilon(0.02));
+        CHECK(dMaxY == doctest::Approx(140.0).epsilon(0.02));
+        CHECK(dMinX == doctest::Approx(60.0).epsilon(0.02));
+        CHECK(dMaxX == doctest::Approx(160.0).epsilon(0.02));
+    }
+    CHECK(nRect == 1);
+
+    // ---- 原点十字在、模型轮廓不在 ----
+    int nContour = 0, nCross = 0;
+    for (const abi::OverlayItem& it : art.overlays) {
+        if (it.kind != abi::OverlayKind::Polyline || it.color != abi::OverlayColor::Ok) continue;
+        if (it.pts.size() == 2) ++nCross; else if (it.pts.size() > 2) ++nContour;
+    }
+    CHECK(nCross == 2);       // 一横一竖
+    CHECK(nContour == 0);     // 没有 .contours.hobj，就不该凭空画出轮廓来
+
+    // 十字必须落在图内：缺键校验若失效（fromJson 对残缺输入返回空对象），参考点会静默变 0、十字挤到左上角。
+    // 与轮廓方言那条用例同一条闸
+    for (const abi::OverlayItem& it : art.overlays) {
+        if (it.kind == abi::OverlayKind::Polyline && it.color == abi::OverlayColor::Ok && it.pts.size() == 2) {
+            CHECK(it.pts.first().x() > 1.0);
+            CHECK(it.pts.first().y() > 1.0);
+        }
+    }
+
+    // ---- 信息行：说得出模型区，且**不该**冒出轮廓方言才有的「层数/对比度」 ----
+    INFO("信息行 = " << art.strInfo.toStdString());
+    CHECK(art.strInfo.contains(QStringLiteral("模型区")));
+    CHECK(art.strInfo.contains(QStringLiteral("参考点")));
+    CHECK_FALSE(art.strInfo.contains(QStringLiteral("层数")));
+    CHECK_FALSE(art.strInfo.contains(QStringLiteral("对比度")));
+}
+
+TEST_CASE("TemplateArtifacts 09-22: 两种方言都对不上时仍然拒绝，不静默画到左上角") {
+    // 20260922 ZJH 放宽必需键校验是这次改动最危险的一处：从"必须有轮廓方言那三个键"变成"两种方言认其一"。
+    // 放宽得过头就会让半份 JSON 通过，参考点静默变 0、框与十字全挤到 (0,0)，一条错都不报却全是错的。
+    // 这条钉的就是那道闸还在
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/broken");
+    REQUIRE(QDir().mkpath(strDir));
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+
+    // 一份**两种方言都不是**的摘要：有 refImage，但既没有 domainCentroid*/roi，也没有 refRow/refLen*
+    QFile f(strDir + QStringLiteral("/ref.model.json"));
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write("{\"refImage\":\"x.png\",\"trainedAt\":\"2026-09-22T00:00:00\"}");
+    f.close();
+
+    setNodeParam(sol, QStringLiteral("refImage"), strRef);
+    setNodeParam(sol, QStringLiteral("modelFile"), QString());   // stem 退回 refImage
+    const TemplateArtifacts art = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    CHECK_FALSE(art.bValid);
+    INFO("错误文案 = " << art.strError.toStdString());
+    CHECK(art.strError.contains(QStringLiteral("不完整")));
 }

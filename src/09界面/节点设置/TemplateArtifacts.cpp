@@ -183,32 +183,66 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     // 于是 domainCentroidRow/Col 静默变 0、roi 四角全 0，轮廓被画到图像左上角、原点十字落在 (0,0)，
     // 一条错都不报却全是错的（算子侧 readModelJson（ShapeMatchTool.cpp）早就做了同款检查，这一半原先漏了）。
     // 写侧已改成「先写 .tmp 再改名」把窗口消掉，这里是第二道闸：手改坏文件、旧版本残留、跨卷改名失败都还能兜住
-    for (const char* szKey : {"domainCentroidRow", "domainCentroidCol", "roi"}) {
-        if (!o.contains(QLatin1String(szKey))) {
-            art.strError = QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName());
-            return art;
-        }
+    // 20260922 ZJH `.model.json` 有**两种方言**，本函数两种都要认：
+    //   · 轮廓方言（轮廓匹配）：domainCentroidRow/Col + roi{} + 对比度/层数那一组，另有 .contours.hobj
+    //   · 参考点方言（灰度匹配 / 形变匹配）：refRow/refCol + refLen1/refLen2（模型区**半宽/半高**，
+    //     见 NccMatchTool.h:32 的成员注释），没有轮廓文件
+    // 原先只认第一种，于是后两个算子训完之后模板窗格永远是空的——建模页给了、训练也能训，
+    // 唯独看不见自己训出了什么。
+    // 判"是哪一种"看键而不看节点类型：同一条口径下，将来新加的模板类算子只要写其中一种方言就自动认得
+    const bool bContourDialect = o.contains(QLatin1String("domainCentroidRow"))
+                              && o.contains(QLatin1String("domainCentroidCol"))
+                              && o.contains(QLatin1String("roi"));
+    const bool bRefPointDialect = o.contains(QLatin1String("refRow")) && o.contains(QLatin1String("refCol"))
+                               && o.contains(QLatin1String("refLen1")) && o.contains(QLatin1String("refLen2"));
+    // 20260908 ZJH 终审 I2（读侧的一半）：缺键校验绝不能省。两种方言都对不上 = 半份 JSON / 旧版本 / 手改坏了。
+    // fromJson 对残缺输入返回**空对象**而不报错，放过去的话原点十字会落在 (0,0)、框会画到左上角，
+    // 一条错都不报却全是错的
+    if (!bContourDialect && !bRefPointDialect) {
+        art.strError = QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName());
+        return art;
     }
-    // 20260908 ZJH 训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列（与 ShapeMatchTool.cpp
-    // 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆。originRow/Col 缺省 0 是**合法**语义
-    // （用户没设原点偏移就是 0），故不在上面的必需键清单里
-    const double dRefRow = o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble();
-    const double dRefCol = o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble();
+    // 20260908 ZJH 轮廓方言：训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列
+    // （与 ShapeMatchTool.cpp 的 dRefRow/dRefCol 同一条公式）——轮廓落图、原点十字都按这一点摆。
+    // originRow/Col 缺省 0 是**合法**语义（用户没设原点偏移就是 0），故不在必需键清单里
+    // 20260922 ZJH 参考点方言：参考点直接就是训练时模型区域的中心快照，没有原点偏移这回事
+    const double dRefRow = bContourDialect
+                               ? o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble()
+                               : o.value("refRow").toDouble();
+    const double dRefCol = bContourDialect
+                               ? o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble()
+                               : o.value("refCol").toDouble();
+    // 20260922 ZJH 模型区矩形的四个数，两种方言各自算出来后走同一条画框的路
+    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+    if (bContourDialect) {
+        const QJsonObject r = o.value("roi").toObject();
+        dR1 = r.value("r1").toDouble(); dC1 = r.value("c1").toDouble();
+        dR2 = r.value("r2").toDouble(); dC2 = r.value("c2").toDouble();
+    } else {
+        const double dHalfW = o.value("refLen1").toDouble();   // 半宽（列方向）
+        const double dHalfH = o.value("refLen2").toDouble();   // 半高（行方向）
+        dR1 = dRefRow - dHalfH; dR2 = dRefRow + dHalfH;
+        dC1 = dRefCol - dHalfW; dC2 = dRefCol + dHalfW;
+    }
     QVector<abi::OverlayItem> ov;
     try {
         // 20260908 ZJH 训练时圈的 ROI 矩形（Info 色）：四角按 左上/右上/右下/左下 摆，与 abi::OverlayItem::pts
         // 对 Rect 的约定（Overlay.h:19）一致
-        const QJsonObject r = o.value("roi").toObject();
         abi::OverlayItem roiItem; roiItem.kind = abi::OverlayKind::Rect; roiItem.color = abi::OverlayColor::Info;
-        roiItem.pts = {QPointF(r.value("c1").toDouble(), r.value("r1").toDouble()), QPointF(r.value("c2").toDouble(), r.value("r1").toDouble()),
-                       QPointF(r.value("c2").toDouble(), r.value("r2").toDouble()), QPointF(r.value("c1").toDouble(), r.value("r2").toDouble())};
+        roiItem.pts = {QPointF(dC1, dR1), QPointF(dC2, dR1), QPointF(dC2, dR2), QPointF(dC1, dR2)};
         ov.push_back(roiItem);
         // 20260908 ZJH 模型轮廓（.contours.hobj，模型坐标系、原点已偏移）平移到参考图坐标系：与
         // ShapeMatchTool.cpp 训练时算 m_dRefRow/m_dRefCol 用的同一个 HomMat2dTranslate(row, col) 参数顺序
-        HalconCpp::HXLDCont cont;
-        cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
-        HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
-        ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，已复制到本文件匿名命名空间
+        // 20260922 ZJH 轮廓文件**可选**：只有轮廓匹配会写 .contours.hobj，灰度/形变匹配没有这份东西。
+        // 原先无条件读，对后两者就是一路抛到下面的 catch、整份资产作废——于是它们的模板窗格永远空着。
+        // 存在才读，不存在不是错误（与掩模/负区域同一条约定）
+        const QString strContours = strStem + QStringLiteral(".contours.hobj");
+        if (QFile::exists(strContours)) {
+            HalconCpp::HXLDCont cont;
+            cont.ReadObject(strContours.toStdString().c_str());
+            HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
+            ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，已复制到本文件匿名命名空间
+        }
         // 20260908 ZJH 负区域文件是可选的（没画过就没有）：存在才读、才叠红色边界，不存在不是错误
         const QString strClutter = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("clutterFile")));
         if (!strClutter.isEmpty() && QFile::exists(strClutter)) {
@@ -243,13 +277,26 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     QString strExtra;
     if (o.value("smoothApplied").toInt() > 0) strExtra += QStringLiteral(" · 平滑 %1").arg(o.value("smoothApplied").toInt());
     if (o.value("textureMode").toBool()) strExtra += QStringLiteral(" · 纹理模板");
-    art.strInfo = QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6")
-                      .arg(o.value("contrastLow").toDouble(), 0, 'f', 0)
-                      .arg(o.value("contrastHigh").toDouble(), 0, 'f', 0)
-                      .arg(o.value("minContrast").toDouble(), 0, 'f', 0)
-                      .arg(o.value("numLevels").toInt())
-                      .arg(strExtra)
-                      .arg(o.value("trainedAt").toString());
+    if (bContourDialect) {
+        art.strInfo = QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6")
+                          .arg(o.value("contrastLow").toDouble(), 0, 'f', 0)
+                          .arg(o.value("contrastHigh").toDouble(), 0, 'f', 0)
+                          .arg(o.value("minContrast").toDouble(), 0, 'f', 0)
+                          .arg(o.value("numLevels").toInt())
+                          .arg(strExtra)
+                          .arg(o.value("trainedAt").toString());
+    } else {
+        // 20260922 ZJH 参考点方言：这份摘要里只有参考点与模型区半宽高，能说的就这些，不硬凑。
+        // 形变匹配还多一个 mode（局部/透视/描述符），有就报出来——装载时按它拦"拿透视模型跑局部查找"，
+        // 现场看一眼就知道盘上这份是哪一种
+        const QString strMode = o.value("mode").toString();
+        art.strInfo = QStringLiteral("模型区 %1×%2 px · 参考点 (%3, %4)%5")
+                          .arg(qRound(dC2 - dC1))
+                          .arg(qRound(dR2 - dR1))
+                          .arg(dRefRow, 0, 'f', 1)
+                          .arg(dRefCol, 0, 'f', 1)
+                          .arg(strMode.isEmpty() ? QString() : QStringLiteral(" · 模式 %1").arg(strMode));
+    }
     art.bValid = true;   // 20260909 ZJH 只有走到这里才算"全齐"，前面每一条失败路径都在 bValid 仍为假时返回
     return art;
 }

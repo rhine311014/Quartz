@@ -1593,13 +1593,18 @@ void NodeSetupWindow::onModelSuggest() {
 }
 
 void NodeSetupWindow::refreshTemplatePane() {
-    // 20260909 ZJH 只有形状匹配才有"模板"这回事（参考图 + 模型 + 掩模/负区域）。别的算子（找圆、卡尺、判定…）
+    // 20260909 ZJH 只有模板类算子才有"模板"这回事（参考图 + 模型 + 掩模/负区域）。别的算子（找圆、卡尺、判定…）
     // 摆一个永远写着「尚未训练」的空窗格，用户只会以为是这里坏了——整块隐藏，右栏就全给参数表
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
     // 20260909 ZJH pNode 为空（还没 open 过 / 节点刚被删）也走隐藏这一支：没有节点就没有模板可显示，
     // 与"类型不对"是同一个结论，不必分两种措辞
-    if (!pNode || pNode->strType != QStringLiteral("ShapeMatch")) {
+    // 20260922 ZJH **判据从类型名改成能力**（与本文件 refreshModelPage 用的 needsModeling 同一条口径，
+    // 那边 09-19 就改过来了，这里一直漏着）。原先硬判 strType == "ShapeMatch"，于是灰度匹配与形变匹配
+    // 这两个同样有参考图/模型区/训练计数的算子，建模页给了、训练也能训，**唯独训完看不见自己训出了什么**：
+    // 模板窗格整块藏着。它们的 .model.json 写的是另一种方言（refRow/refCol/refLen1/refLen2），
+    // loadTemplateArtifacts 这一轮一并认了
+    if (!pNode || !needsModeling(m_registry.paramSpecs(pNode->strType))) {
         // 20260909 ZJH 修复轮 1（M1）：隐藏之前先把窗格里的东西放掉。setVisible(false) 只是不画，
         // HalconView 内部仍攥着那张静态底图（HImage）、一整套叠加图元与掩模区域——换到一个非形状匹配的
         // 节点之后，这些属于**上一个**节点的 HALCON 对象会一直占着内存直到下次显示模板才被换掉。
