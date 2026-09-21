@@ -190,6 +190,39 @@ void HalconView::endStaticImage() {
     }
     redraw();
 }
+// 20260921 ZJH 嵌套静态底图：在宿主那一层**之上**再铺一张（头文件里写了为什么要分成两对）。
+// 这里把宿主那一层连同它的叠加一起压栈，剩下的直接复用 beginStaticImage —— 换图、尺寸变化就重新 fit，
+// 两条路只有一份实现，不会在"什么时候该 fitToWindow"这种细节上分叉
+void HalconView::pushStaticImage(const HalconCpp::HImage& hoImage) {
+    m_vecStaticStack.push_back(StaticLayer{m_hoStatic, m_vecStaticOverlays, m_bStatic});
+    beginStaticImage(hoImage);
+}
+
+// 20260921 ZJH 弹回上一层。注意这里**不能**转调 endStaticImage()：那个函数的语义是"退出静态图模式"，
+// 正是它把画面扔回空实况帧造成黑屏的
+void HalconView::popStaticImage() {
+    // 没人压过栈：说明调用方并不在嵌套会话里，退化成老行为，不把这次调用吞掉
+    if (m_vecStaticStack.isEmpty()) { endStaticImage(); return; }
+    const StaticLayer layer = m_vecStaticStack.takeLast();
+    // 编辑区域是**本层**独有的（会话画出来的那块），无条件清掉——与 endStaticImage 同款处理
+    m_bEditRegion = false;
+    m_hoEditRegion = HalconCpp::HRegion();
+    m_strEditColor.clear();
+    m_vecStaticOverlays = layer.vecOverlays;   // 宿主那一层的叠加原样还回去
+    // 压栈时宿主根本不在静态模式：弹回去就该回实况帧，交给 endStaticImage 走它那条既有的路
+    if (!layer.bStatic) { endStaticImage(); return; }
+    m_hoStatic = layer.hoImage;
+    m_bStatic = true;                          // 仍在静态图模式，只是换回了外层那张
+    try {
+        const int nW = static_cast<int>(layer.hoImage.Width().L()), nH = static_cast<int>(layer.hoImage.Height().L());
+        // 尺寸与会话那张不同（参考图常常比工作图小）：按同一套规则重新适配，fitToWindow 内部会 redraw
+        if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }
+    } catch (HalconCpp::HException& e) {
+        // 与 begin/endStaticImage 的失败分支对称：不致命（下面照样 redraw），但发生了必须留痕
+        QZ_LOGW("HalconView", QStringLiteral("弹回上一层静态图时尺寸读取失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    redraw();
+}
 void HalconView::setStaticOverlays(const QVector<abi::OverlayItem>& vec) { m_vecStaticOverlays = vec; redraw(); }
 void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) {
     // 20260907 ZJH 修复轮 1 Important 2：头文件承诺"传空区域等价于 clearEditRegion()"，原实现却无条件把
@@ -225,6 +258,51 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
     // 20260907 ZJH SM P2 Task 6：多边形是第四种形状，走独立的 xld drawing object 构造路径（顶点数组而非
     // 固定参数个数），不复用下面 rect1/rect2/circle 共用的 roiToDrawingParams 换算——那条路径按形状固定
     // 参数个数取键，多边形点数不固定，硬塞进去反而别扭
+    // 20260921 ZJH 全图填充：**不开任何 drawing object**，当场把"整幅图"这个形状报出去就完了（用户 09-21）。
+    // 它没有可拖的手柄，也不需要——"整幅图"没有第二种画法。图幅取当前底图：
+    // 静态会话（编辑掩模/负区域走的正是这条）用 m_hoStatic，它就是用户眼前那张参考图
+    // 20260921 ZJH 全图填充（用户 09-21）：本质是"一个盖满整幅图的矩形"，所以**照常开一个 rect1
+    // drawing object**，而不是当场把结果报出去。
+    // 第一版我写成了当场 emit roiEdited —— 那会把用户按「擦除」的机会整个跳过：
+    // 加入/擦除是靠宿主先设 m_nextStroke、再由按钮触发 endRoiEdit(true) 实现的（NodeSetupController::onRoiEdited），
+    // 画完就自动并进去等于永远只能"加入"。走既有那条路，两个按钮才都还在
+    if (strShape == QStringLiteral("fullimage")) {
+        if (!m_hoStatic.IsInitialized()) {
+            QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：全图填充要有底图"));
+            emit roiEditCancelled();
+            return;
+        }
+        try {
+            const Hlong nW = m_hoStatic.Width()[0].L(), nH = m_hoStatic.Height()[0].L();
+            m_pDrawing = std::make_unique<HalconCpp::HDrawingObject>();
+            // 20260921 ZJH 内缩半个像素：drawing object 的手柄画在边界上，正好贴着图边时手柄有一半在画面外，
+            // 用户想微调都抓不住。半像素不改变它覆盖的像素集合（GenRectangle1 按四舍五入取整）
+            m_pDrawing->CreateDrawingObjectRectangle1(0.5, 0.5, static_cast<double>(nH) - 1.5, static_cast<double>(nW) - 1.5);
+            m_pWindow->AttachDrawingObjectToWindow(*m_pDrawing);
+            m_bRoiEditing = true;
+            // 形状记成 rect1：endRoiEdit 按它取 row1/column1/row2/column2 四个参数，
+            // 而会话侧用的是自己记的 m_strSessionShape（"fullimage"），两边各取所需、互不打架
+            m_strRoiShape = QStringLiteral("rect1");
+        } catch (HalconCpp::HException& e) {
+            m_pDrawing.reset();
+            QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 全图填充失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            emit roiEditCancelled();
+        }
+        return;
+    }
+    // 20260921 ZJH 自由路径：进入**自采模式**，不开 drawing object（HALCON 没有这一档交互图元）。
+    // 采点在 mousePress/Move/Release 里做，松手时把轨迹当多边形顶点报出去
+    if (strShape == QStringLiteral("freehand")) {
+        m_bFreehand = true;
+        m_vecFreehand.clear();
+        m_bRoiEditing = true;
+        m_strRoiShape = strShape;
+        // 20260921 ZJH 笔宽随 roiInit 传进来（宿主从界面那个「画笔 N px」读）。
+        // 缺了按 30 —— 与界面缺省一致，不静默退化成 1 px 的发丝线
+        m_dBrushSize = roiInit.contains(QStringLiteral("brush")) ? roiInit.value(QStringLiteral("brush")).toDouble() : 30.0;
+        setCursor(Qt::CrossCursor);
+        return;
+    }
     if (strShape == QStringLiteral("polygon")) {
         HalconCpp::HTuple htRows, htCols;
         QString strPolyErr;
@@ -482,7 +560,30 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
     pEvent->accept();
 }
 
+// 20260921 ZJH 控件坐标 → 图像坐标（行、列）。自由路径采点与既有的 viewClickedAt 用的是同一套换算，
+// 抽成一个小函数免得两处各写一遍、哪天 m_part 的语义变了只改一半
+bool HalconView::freehandPointAt(const QPoint& ptWidget, QPointF* pOut) const {
+    if (!pOut || m_nImgW <= 0 || m_nImgH <= 0) return false;
+    const QSize szDev = size();
+    if (szDev.width() <= 0 || szDev.height() <= 0) return false;
+    double dRow = 0, dCol = 0;
+    widgetToImage(m_part, szDev.width(), szDev.height(), ptWidget.x(), ptWidget.y(), &dRow, &dCol);
+    // 20260921 ZJH 钳到图内：拖出画面外时 HALCON 的 GenRegionPolygonFilled 对越界顶点的行为不是我们想赌的，
+    // 而用户的意图一定是"贴着边"。钳位比丢点好——丢点会让轨迹在边缘处突然抄近路
+    *pOut = QPointF(qBound(0.0, dRow, static_cast<double>(m_nImgH - 1)),
+                    qBound(0.0, dCol, static_cast<double>(m_nImgW - 1)));
+    return true;
+}
+
 void HalconView::mousePressEvent(QMouseEvent* pEvent) {
+    // 20260921 ZJH 自由路径采点：按下开始收，此时**不能**让下面那段平移逻辑接手（否则拖的是画面不是轨迹）
+    if (m_bFreehand && pEvent->button() == Qt::LeftButton) {
+        m_vecFreehand.clear();
+        QPointF pt;
+        if (freehandPointAt(pEvent->position().toPoint(), &pt)) m_vecFreehand.push_back(pt);
+        pEvent->accept();
+        return;
+    }
     // 20260904 ZJH ROI 编辑中：交互全部交给 HALCON 的 drawing object（它自己响应鼠标改手柄），本控件不能抢
     // 事件，否则用户拖不动 ROI 手柄
     if (!m_bRoiEditing && pEvent->button() == Qt::LeftButton) {
@@ -497,6 +598,19 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 }
 
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
+    // 20260921 ZJH 自由路径：持续收点。**按最小间距抽稀**——鼠标事件在高 DPI 上一拖就是几百个点，
+    // 原样塞进 GenRegionPolygonFilled 既慢又没有额外精度（相邻两点不足 2 px 时形状上看不出差别）；
+    // 这与 10斑点 里轮廓抽稀是同一条理由
+    if (m_bFreehand && (pEvent->buttons() & Qt::LeftButton)) {
+        QPointF pt;
+        if (freehandPointAt(pEvent->position().toPoint(), &pt)) {
+            const bool bFar = m_vecFreehand.isEmpty() ||
+                              std::hypot(pt.x() - m_vecFreehand.back().x(), pt.y() - m_vecFreehand.back().y()) >= 2.0;
+            if (bFar) m_vecFreehand.push_back(pt);
+        }
+        pEvent->accept();
+        return;
+    }
     if (m_bDragging && m_pWindow && m_pFrame && height() > 0) {
         const QPoint ptNow = pEvent->position().toPoint();   // 逻辑像素，与 m_ptDragFrom 同一套坐标系
         const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
@@ -518,6 +632,37 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
 }
 
 void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
+    // 20260921 ZJH 自由路径：松手收尾，把轨迹当**多边形顶点**报出去（首尾自动相接，与多边形同构）
+    if (m_bFreehand && pEvent->button() == Qt::LeftButton) {
+        m_bFreehand = false;
+        unsetCursor();   // 20260921 ZJH m_bRoiEditing **不在这里清**：下面要接着建 drawing object，编辑态是连着的
+        // 20260921 ZJH 画笔只要**两个点**就能刷出一段（一个点也能点一个圆，但那更可能是误触，
+        // 所以下限取 2）。这与多边形"少于 3 点围不出面积"是两码事，别沿用那条判据
+        if (m_vecFreehand.size() < 2) {
+            QZ_LOGW("HalconView", QStringLiteral("画笔取消：只收到 %1 个点").arg(m_vecFreehand.size()));
+            m_vecFreehand.clear();
+            emit roiEditCancelled();
+            pEvent->accept();
+            return;
+        }
+        // 20260921 ZJH 松手 = **一笔画完，当场落下**（用户 09-21：「像画笔一样直接画」）。
+        // 画笔不该走"画完再按加入/擦除"那条路：那是给矩形/圆这类**可微调图元**准备的流程
+        // （画出来还能拖手柄改），而一笔笔迹没有可调的东西，刷完就该在那儿。
+        // 涂哪种由宿主当前的笔模式决定（加入 / 擦除），模式在连续几笔之间**保持不变** ——
+        // 这正是"先选擦除，然后一路擦"的用法，也是用户要的那个流程的另一半。
+        QVariantList lstRows, lstCols;
+        for (const QPointF& pt : m_vecFreehand) { lstRows << pt.x(); lstCols << pt.y(); }
+        m_vecFreehand.clear();
+        m_bRoiEditing = false;
+        QVariantMap roi;
+        roi.insert(QStringLiteral("rows"), lstRows);
+        roi.insert(QStringLiteral("cols"), lstCols);
+        roi.insert(QStringLiteral("brush"), m_dBrushSize);   // 笔宽由宿主在 beginRoiEdit 之前设进来
+        m_strRoiShape = QStringLiteral("freehand");
+        emit roiEdited(roi);
+        pEvent->accept();
+        return;
+    }
     if (m_bDragging) {
         m_bDragging = false;
         const QPoint ptNow = pEvent->position().toPoint();

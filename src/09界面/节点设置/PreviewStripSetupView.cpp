@@ -56,6 +56,8 @@ HalconCpp::HImage PreviewStripSetupView::workingImage() const {
 
 void PreviewStripSetupView::beginStaticImage(const HalconCpp::HImage& hoImage) { m_pStrip->view()->beginStaticImage(hoImage); }
 void PreviewStripSetupView::endStaticImage() { m_pStrip->view()->endStaticImage(); }
+void PreviewStripSetupView::pushStaticImage(const HalconCpp::HImage& hoImage) { m_pStrip->view()->pushStaticImage(hoImage); }
+void PreviewStripSetupView::popStaticImage() { m_pStrip->view()->popStaticImage(); }
 void PreviewStripSetupView::setStaticOverlays(const QVector<abi::OverlayItem>& vec) { m_pStrip->view()->setStaticOverlays(vec); }
 void PreviewStripSetupView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) { m_pStrip->view()->setEditRegion(hoRegion, strColor); }
 void PreviewStripSetupView::clearEditRegion() { m_pStrip->view()->clearEditRegion(); }
@@ -70,6 +72,7 @@ void PreviewStripSetupView::setRegionBarMode(int nMode, const QString& strTitle)
 void PreviewStripSetupView::setRegionInfo(const QString& strText) { m_pStrip->setRegionInfo(strText); }
 QString PreviewStripSetupView::regionShape() const { return m_pStrip->regionShape(); }
 int     PreviewStripSetupView::regionVertexCount() const { return m_pStrip->regionVertexCount(); }
+int     PreviewStripSetupView::regionBrushSize() const { return m_pStrip->regionBrushSize(); }
 
 // 20260909 ZJH 下面四个走 PreviewStrip 自己的接口而不是 view()：冻结与确定/取消按钮的**按钮态**由预览条
 // 管着（setFrozen 内部 QSignalBlocker 把视图与按钮一起掰过去），绕过它直接调 HalconView 会让界面在模式上说谎

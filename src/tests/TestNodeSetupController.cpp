@@ -70,6 +70,7 @@ public:
     QStringList m_lstCalls;          // 调用流水，形如 "beginRoiEdit(rect1)"
     QString     m_strShape = QStringLiteral("rect1");   // regionShape() 返回值：模拟区域编辑条上的形状下拉
     int         m_nVertices = 4;                        // regionVertexCount() 返回值
+    int         m_nBrush = 30;                          // 20260921 ZJH regionBrushSize() 返回值（自由路径的画笔直径）
     bool        m_bFrozen = false;                      // frozen() 的支撑变量，由 setFrozen 改写
     bool        m_bRoiEditing = false;                  // roiEditing() 的支撑变量，由 begin/endRoiEdit 改写
     bool        m_bRoiButtons = false;                  // 确定/取消是否可见
@@ -88,6 +89,8 @@ public:
     }
     void beginStaticImage(const HalconCpp::HImage&) override { m_lstCalls << QStringLiteral("beginStaticImage"); }
     void endStaticImage() override { m_lstCalls << QStringLiteral("endStaticImage"); }
+    void pushStaticImage(const HalconCpp::HImage&) override { m_lstCalls << QStringLiteral("pushStaticImage"); }
+    void popStaticImage() override { m_lstCalls << QStringLiteral("popStaticImage"); }
     void setStaticOverlays(const QVector<abi::OverlayItem>& vec) override {
         m_lstCalls << QStringLiteral("setStaticOverlays(%1)").arg(vec.size());
     }
@@ -122,6 +125,7 @@ public:
     }
     QString regionShape() const override { return m_strShape; }
     int     regionVertexCount() const override { return m_nVertices; }
+    int     regionBrushSize() const override { return m_nBrush; }
     void setRoiButtonsVisible(bool bVisible) override {
         m_lstCalls << QStringLiteral("setRoiButtonsVisible(%1)").arg(bVisible ? 1 : 0);
         m_bRoiButtons = bVisible;
@@ -140,7 +144,11 @@ public:
 // 比在别处静默走样好查
 bool loadDefaultSolution(Solution* pOut) {
     QString strErr;
-    return pOut->load(QCoreApplication::applicationDirPath() + QStringLiteral("/recipes/default.json"), &strErr);
+    // 20260921 ZJH 取**仓库里那份原件**，不取 exe 旁的。exe 旁的 recipes/ 同时担着"种子"与
+    // "用户在界面里配好的现场版"两个角色（见 cmake/QuartzSeedRecipes.cmake 的头注）——
+    // 用户 09-20 在软件里给工位加了节点，本文件的用例当场全红而代码一个字没改。
+    // 一个"用户本来就该编辑的文件"不能当测试基准
+    return pOut->load(QStringLiteral(QUARTZ_REPO_RECIPES) + QStringLiteral("/default.json"), &strErr);
 }
 
 }   // namespace
@@ -198,7 +206,9 @@ TEST_CASE("NodeSetupController: 掩模会话新图形→取消的调用序列与
     view.m_lstCalls.clear();
     REQUIRE(ctl.beginRegionSession(RegionEditSession::Kind::Mask));
     CHECK(ctl.sessionActive());
-    CHECK(view.m_lstCalls.contains(QStringLiteral("beginStaticImage")));
+    // 20260921 ZJH 必须是 push 不是 begin：会话叠在宿主工作图之上，见下面 endRegionSession 那条的说明
+    CHECK(view.m_lstCalls.contains(QStringLiteral("pushStaticImage")));
+    CHECK_FALSE(view.m_lstCalls.contains(QStringLiteral("beginStaticImage")));
     CHECK(view.m_lstCalls.contains(QStringLiteral("setFrozen(1)")));       // enterRoiUi 自动冻结
     CHECK(view.m_nLastBarMode == SetupRegionBar::Edit);                     // 区域编辑条切到 Edit
     CHECK(lstLock == QList<bool>{true});                                    // 锁画布/禁工位下拉：进来一次
@@ -212,7 +222,12 @@ TEST_CASE("NodeSetupController: 掩模会话新图形→取消的调用序列与
     ctl.onRegionCancel();
     CHECK_FALSE(ctl.sessionActive());
     CHECK(view.m_lstCalls.contains(QStringLiteral("endRoiEdit(0)")));         // 没加入的那一笔丢弃
-    CHECK(view.m_lstCalls.contains(QStringLiteral("endStaticImage")));
+    // 20260921 ZJH **这一条是黑屏那个 bug 的回归闸**（用户 09-21「又卡这了」）。
+    // 会话结束时必须 popStaticImage（弹回宿主的工作图），不能 endStaticImage——后者的语义是
+    // "退出静态图模式、回落实况帧"，而节点设置窗里工位没在跑、实况帧是空的，于是预览全黑，
+    // 且宿主不会重铺（它以为自己那张还在），黑到关窗为止
+    CHECK(view.m_lstCalls.contains(QStringLiteral("popStaticImage")));
+    CHECK_FALSE(view.m_lstCalls.contains(QStringLiteral("endStaticImage")));
     CHECK(view.m_lstCalls.contains(QStringLiteral("clearEditRegion")));
     CHECK(view.m_nLastBarMode == SetupRegionBar::Hidden);                     // 区域条收回去
     CHECK(view.m_lstCalls.contains(QStringLiteral("setFrozen(0)")));          // 本流程加的冻结还回去

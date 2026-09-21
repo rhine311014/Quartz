@@ -1,6 +1,8 @@
 #include "RegionEditSession.h"
 
-#include "ViewGeometry.h"   // polygonRoiToTuples——本类不重复多边形换算这套逻辑，直接借 Task 6 那份
+#include "ViewGeometry.h"
+
+#include <algorithm>   // 20260921 ZJH 画笔半径取 max   // polygonRoiToTuples——本类不重复多边形换算这套逻辑，直接借 Task 6 那份
 
 #include <cmath>
 
@@ -110,6 +112,35 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
         }
         if (strShape == QStringLiteral("circle")) {
             pOut->GenCircle(roi.value("row").toDouble(), roi.value("col").toDouble(), roi.value("radius").toDouble());
+            return true;
+        }
+        // 20260921 ZJH 全图填充：不需要任何交互，区域就是整幅图（用户 09-21）。
+        // 图幅由调用方按当前工作图填进 roi 的四个角（见 HalconView::beginRoiEdit 的 fullimage 分支）——
+        // 本函数不认识"当前是哪张图"，也不该认识：它只做「形状描述 → 区域」这一件纯换算
+        if (strShape == QStringLiteral("fullimage")) {
+            pOut->GenRectangle1(roi.value("r1").toDouble(), roi.value("c1").toDouble(),
+                                roi.value("r2").toDouble(), roi.value("c2").toDouble());
+            return true;
+        }
+        // 20260921 ZJH 自由路径 = **画笔笔迹**，不是闭合多边形（用户 09-21：「这个自由路径不对，
+        // 是像画笔一样直接画，可以调整画笔大小，默认 30PX」）。
+        //
+        // 第一版我把它并进了多边形那条路 —— 那会把起点与终点连起来再填充，用户沿弧边拖一圈的结果是
+        // 一整块扇形被涂掉（他截图里那个大三角就是）。画笔要的是「沿轨迹刷出一条有宽度的带子」：
+        //   轨迹折线 → 细线区域 → 按画笔半径做圆形膨胀。
+        // 用膨胀而不是"沿途每点画一个圆再求并"：后者在 20 MP 图上一笔几百个点、几百次 Union2，
+        // 而膨胀是一次形态学运算，形状上两者等价（圆形结构元扫过折线 = 所有圆的并集）
+        if (strShape == QStringLiteral("freehand")) {
+            HalconCpp::HTuple htR, htC;
+            if (!polygonRoiToTuples(roi, &htR, &htC, pErr)) return false;
+            // 画笔直径由调用方随 roi 一起传进来；缺了就按 30（与界面缺省一致，不静默退化成 1 px 的发丝线）
+            const double dBrush = roi.contains(QStringLiteral("brush")) ? roi.value(QStringLiteral("brush")).toDouble() : 30.0;
+            const double dRadius = std::max(0.5, dBrush / 2.0);
+            HalconCpp::HXLDCont cont;
+            cont.GenContourPolygonXld(htR, htC);
+            // "margin" = 只要轮廓线本身（不填充内部）——这正是笔迹的骨架
+            const HalconCpp::HRegion regLine = cont.GenRegionContourXld(QStringLiteral("margin").toUtf8().constData());
+            *pOut = regLine.DilationCircle(dRadius);
             return true;
         }
         if (strShape == QStringLiteral("polygon")) {

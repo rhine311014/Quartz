@@ -50,6 +50,7 @@ class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
+class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
 class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 
@@ -150,6 +151,16 @@ private:
     // 20260919 ZJH 建模页：收齐主线要的事实（有没有工作图、两个框画了没、参考图在不在、掩模有没有）
     // 喂给 ModelPage。调用点与 refreshRegionPage 逐一对应——两页看的是同一批参数，谁刷新谁就都刷新
     void refreshModelPage();
+    // ---- 20260921 ZJH 左侧节点栏（用户 09-21：「每次绘制 ROI 都要单开一个界面」）----
+    //
+    // open() 的头注本来就写着「打开**或换目标后重新打开**」，但它在 pFrame 为空时会
+    // **把工作图清掉**——那对首次打开是对的（还没选图），对切节点是错的：
+    // 用户刚选好一张图正在调，切个节点图没了。所以把 open() 的中段拆成两半，
+    // 节点栏只走这两半，工作图一个字不动。
+    void switchTarget(const QString& strStation, const QString& strNode);   // 收会话 / 换成员 / 换标题
+    void refreshForTarget();     // 按新目标重喂各页与模板窗格；**要求窗口已显示**（原生 HalconView 要 HWindow）
+    void refreshNodeRail();      // 把本工位的节点链重摆一遍，并选中当前目标
+    void onNodeRailPicked(const QString& strNode);
     // ---- 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）----
     //
     // 设计要点（整段接线只有**一个咽喉**，别再加第二个）：
@@ -198,6 +209,7 @@ private:
     TemplatePane*  m_pTemplate  = nullptr;
     JudgePage*     m_pJudge     = nullptr;   // 20260914 ZJH M1-T5：「判定」页，与「设定」页（m_pProps）并列成页签
     OutputPage*    m_pOutput    = nullptr;   // 20260914 ZJH M1-T4：「输出」页，勾选送给上位机的字段（存节点 extra["outputs"]）
+    NodeRail*      m_pNodeRail  = nullptr;   // 20260921 ZJH 左侧节点栏：换节点不关窗
     ModelPage*     m_pModel     = nullptr;   // 20260919 ZJH 「建模」页：五步主线 + 自动建议 + 完成建模
     // 20260920 ZJH 多模板：当前正在编辑第几份。**下标而不是名字**——用户随时可能改名，
     // 名字做键会在改名那一刻丢掉选中项。越界一律在使用处钳住（清单可能被删短）

@@ -336,10 +336,19 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
         if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &shape, &strErr)) { hint(QStringLiteral("图形无效：%1").arg(strErr), true); return; }
         // 20260919 ZJH 按这一笔的模式折进累计区域，**用完立刻复位成加入**——
         // 忘了复位的表现是用户擦过一次之后，后面每一笔都在擦，而界面上没有任何东西显示"当前是擦除模式"
+        // 20260921 ZJH **画笔例外：模式保持不复位**（用户 09-21「像画笔一样直接画」）。
+        // 画笔是连续动作，刷一笔复位一次等于每擦一下都要重新点一次「擦除」，那不叫画笔。
+        // 上面那条"没有东西显示当前模式"的顾虑，在画笔下由提示行接住（onRegionNewShape 里写明当前是哪一种），
+        // 而画笔本来就只在区域会话里、眼前就是刷出来的效果，看得见
         const RegionEditSession::StrokeMode mode = m_nextStroke;
-        m_nextStroke = RegionEditSession::StrokeMode::Add;
+        if (m_strSessionShape != QStringLiteral("freehand")) m_nextStroke = RegionEditSession::StrokeMode::Add;
         m_session.addStroke(shape, mode);
         refreshRegionOverlay();
+        // 20260921 ZJH 画笔刷完一笔之后**立刻回到采集态**，接着就能刷下一笔，不必每笔都点一次「新图形」。
+        // 这是"像画笔一样"与"画一个图元"之间最后一处差别；没有它的话，刷十笔要点十次新图形
+        if (m_strSessionShape == QStringLiteral("freehand")) {
+            m_view.beginRoiEdit(m_strSessionShape, {{QStringLiteral("brush"), m_view.regionBrushSize()}});
+        }
         m_view.setRegionInfo(QStringLiteral("已%1 %2 笔").arg(
             mode == RegionEditSession::StrokeMode::Erase ? QStringLiteral("擦除，共") : QStringLiteral("加入，共"),
             QString::number(m_session.shapeCount())));
@@ -455,7 +464,10 @@ bool NodeSetupController::beginRegionSession(RegionEditSession::Kind kind) {
     // endRegionSession 清空它们成对、并与普通 ROI 编辑的三元组约定保持形状一致，为将来若有代码路径需要
     // "不看 m_session 也能查当前 ROI 编辑目标"留一个不是陈旧值的保证——如无这类需要，可以安全删掉
     m_strRoiNode = strNode;
-    m_view.beginStaticImage(m_hoSessionRef);
+    // 20260921 ZJH push 而不是 begin：会话铺的参考图是**叠在宿主工作图之上**的一层，
+    // 结束时 popStaticImage 弹回工作图。改之前这里用 begin、endRegionSession 用 end，
+    // 而 end 的语义是"退出静态图模式"——掩模编辑一结束预览就变黑，再也回不来
+    m_view.pushStaticImage(m_hoSessionRef);
     enterRoiUi();
     m_view.setRoiButtonsVisible(false);   // 20260907 ZJH 区域会话用区域编辑条自己的按钮组，不是 ROI 的确定/取消
     m_view.setRegionBarMode(SetupRegionBar::Edit, RegionEditSession::title(kind));
@@ -488,13 +500,42 @@ void NodeSetupController::onRegionNewShape() {
     if (m_strSessionShape == QStringLiteral("rect1")) init = {{"r1", dCr - dR}, {"c1", dCc - dR}, {"r2", dCr + dR}, {"c2", dCc + dR}};
     else if (m_strSessionShape == QStringLiteral("rect2")) init = {{"row", dCr}, {"col", dCc}, {"phi", 0.0}, {"len1", dR}, {"len2", dR / 2}};
     else if (m_strSessionShape == QStringLiteral("circle")) init = {{"row", dCr}, {"col", dCc}, {"radius", dR}};
+    // 20260921 ZJH 这两种不吃初始值（用户 09-21 新加）：
+    //   · 全图填充 —— 图幅由视图按当前底图现算，这里给什么都没用；
+    //   · 自由路径 —— 形状就是用户马上要拖出来的那条轨迹，没有"初始轨迹"这回事。
+    // 列出来而不是让它们落进下面那个 else：落进去会拿到一份正多边形顶点，
+    // 读代码的人会以为自由路径是从一个多边形改出来的
+    else if (m_strSessionShape == QStringLiteral("fullimage")) init = {};
+    // 20260921 ZJH 自由路径 = 画笔：初始值里只带**笔宽**（用户 09-21「可以调整画笔大小，默认 30PX」），
+    // 形状本身是用户马上要拖出来的那条轨迹，没有"初始轨迹"这回事
+    else if (m_strSessionShape == QStringLiteral("freehand")) init = {{QStringLiteral("brush"), m_view.regionBrushSize()}};
     else init = regularPolygonRoi(m_view.regionVertexCount(), dCr, dCc, dR);
     m_view.beginRoiEdit(m_strSessionShape, init);
-    if (!m_view.roiEditing()) hint(QStringLiteral("画不出图形（看日志）"), true);
+    // 20260921 ZJH 自由路径按下「新图形」之后**还没有图元**（要等用户拖完才建），
+    // 所以这里不能按 roiEditing() 判成功——它此刻为真是因为进了采集态，而不是因为画出了东西。
+    // 提示也换成告诉他下一步该干什么
+    if (m_strSessionShape == QStringLiteral("freehand")) {
+        // 20260921 ZJH 画笔是**刷完就落下**，不再需要按「加入/擦除」。那两颗按钮在画笔下改成选**笔模式**，
+        // 而且模式在连续几笔之间保持 —— 先点一次「擦除」，随后一路擦，正是用户要的那个用法
+        hint(QStringLiteral("按住左键在图上刷；松手即落下。当前是「%1」，点「加入」或「擦除」可换")
+                 .arg(m_nextStroke == RegionEditSession::StrokeMode::Erase ? QStringLiteral("擦除") : QStringLiteral("加入")),
+             false);
+    } else if (!m_view.roiEditing()) {
+        hint(QStringLiteral("画不出图形（看日志）"), true);
+    }
 }
 
 void NodeSetupController::onRegionAdd() {
     if (!m_session.active()) return;
+    // 20260921 ZJH 画笔下这两颗按钮只**换笔模式**，不触发提交（用户 09-21「像画笔一样直接画」）。
+    // 画笔是刷完就落下的，没有"待提交的图元"可以给 endRoiEdit —— 走下去只会撞上
+    // 「先点新图形在图上画一笔」那句莫名其妙的拒绝。换完模式把提示行更新一下，
+    // 让"现在是加入还是擦除"这件事在画笔下始终看得见
+    if (m_strSessionShape == QStringLiteral("freehand")) {
+        m_nextStroke = RegionEditSession::StrokeMode::Add;
+        hint(QStringLiteral("画笔已切到「加入」——按住左键在图上刷，松手即落下"), false);
+        return;
+    }
     if (!m_view.roiEditing()) { hint(QStringLiteral("先点「新图形」在图上画一笔"), true); return; }
     // 20260908 ZJH 修复轮 1 minor(e)：endRoiEdit(true) 同步触发 roiEdited → onRoiEdited 顶部的会话分支 add()，
     // 前后拍一次 shapeCount() 快照就能判断这一笔到底有没有真的进去——shapeToRegion 失败时 onRoiEdited 已经用
@@ -507,6 +548,15 @@ void NodeSetupController::onRegionAdd() {
 
 void NodeSetupController::onRegionErase() {
     if (!m_session.active()) return;
+    // 20260921 ZJH 画笔下这两颗按钮只**换笔模式**，不触发提交（用户 09-21「像画笔一样直接画」）。
+    // 画笔是刷完就落下的，没有"待提交的图元"可以给 endRoiEdit —— 走下去只会撞上
+    // 「先点新图形在图上画一笔」那句莫名其妙的拒绝。换完模式把提示行更新一下，
+    // 让"现在是加入还是擦除"这件事在画笔下始终看得见
+    if (m_strSessionShape == QStringLiteral("freehand")) {
+        m_nextStroke = RegionEditSession::StrokeMode::Erase;
+        hint(QStringLiteral("画笔已切到「擦除」——按住左键在图上刷，松手即落下"), false);
+        return;
+    }
     if (!m_view.roiEditing()) { hint(QStringLiteral("先点「新图形」在图上画一笔要擦掉的范围"), true); return; }
     // 20260919 ZJH 与 onRegionAdd 逐字同款的"笔数快照"兜底（见那边的注释）：endRoiEdit 万一没能
     // 真正 emit 出 roiEdited，用户不该看着「什么都没发生」摸不着头脑
@@ -643,7 +693,7 @@ void NodeSetupController::endRegionSession() {
     // 留着会跨会话生效——下一次打开掩模编辑，第一笔「加入」会变成擦除
     m_nextStroke = RegionEditSession::StrokeMode::Add;
     m_view.clearEditRegion();
-    m_view.endStaticImage();
+    m_view.popStaticImage();   // 20260921 ZJH 与 beginRegionSession 的 pushStaticImage 成对：弹回宿主的工作图
     m_view.setRegionBarMode(SetupRegionBar::Hidden, QString());
     m_strRoiStation.clear();
     m_strRoiNode.clear();

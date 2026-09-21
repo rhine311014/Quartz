@@ -44,7 +44,10 @@ public:
     void setRegionBarMode(RegionBarMode mode, const QString& strTitle);
     void setRegionInfo(const QString& strText);
     QString regionShape() const;          // "rect1" / "rect2" / "circle" / "polygon"
-    int     regionVertexCount() const;    // 4 / 6 / 8 / 12
+    int     regionVertexCount() const;    // polygon 的顶点数：4 / 6 / 8 / 12
+    // 20260921 ZJH 自由路径的**画笔直径**（px，缺省 30）。用户 09-21：「像画笔一样直接画，
+    // 可以调整画笔大小，默认 30PX」。对标创科掩模编辑组里那个「画笔大小」
+    int     regionBrushSize() const;
 
 signals:
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 EditorWindow 统一收尾（同 S1-b）
@@ -78,6 +81,7 @@ private:
     QLabel*      m_pRegionTitle  = nullptr;
     QComboBox*   m_pShapeBox     = nullptr;
     QSpinBox*    m_pVertexBox    = nullptr;   // 只在 polygon 时可见（裁定 R6）
+    QSpinBox*    m_pBrushBox  = nullptr;   // 20260921 ZJH 自由路径的画笔直径
     QPushButton* m_pBtnNewShape  = nullptr;
     QPushButton* m_pBtnAdd       = nullptr;
     QPushButton* m_pBtnErase     = nullptr;   // 20260919 ZJH 擦除一笔

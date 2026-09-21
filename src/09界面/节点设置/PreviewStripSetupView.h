@@ -33,6 +33,8 @@ public:
 
     void beginStaticImage(const HalconCpp::HImage& hoImage) override;
     void endStaticImage() override;
+    void pushStaticImage(const HalconCpp::HImage& hoImage) override;
+    void popStaticImage() override;
     void setStaticOverlays(const QVector<abi::OverlayItem>& vec) override;
     void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) override;
     void clearEditRegion() override;
@@ -43,6 +45,7 @@ public:
     void setRegionInfo(const QString& strText) override;
     QString regionShape() const override;
     int     regionVertexCount() const override;
+    int     regionBrushSize() const override;
     void setRoiButtonsVisible(bool bVisible) override;
     void setFrozen(bool bFrozen) override;
     bool frozen() const override;

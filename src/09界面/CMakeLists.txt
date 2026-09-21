@@ -291,6 +291,9 @@ add_library(quartz_ui STATIC
     节点设置/RegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层
     # （五步主线 + 默认框按图幅现算 + 只在没画过时才塞——见 TestModelSetup.cpp）
+    # 20260921 ZJH 左侧节点栏：换节点不关窗（用户 09-21「每次绘制 ROI 都要单开一个界面」）
+    节点设置/NodeRail.h
+    节点设置/NodeRail.cpp
     节点设置/ModelSetup.h
     节点设置/ModelSetup.cpp
     # 20260920 ZJH 多模板清单的纯逻辑（解析/规范序列化/唯一名/校验）——见 TestTemplateList.cpp。

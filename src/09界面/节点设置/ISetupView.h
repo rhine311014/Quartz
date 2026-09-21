@@ -45,6 +45,11 @@ public:
     // ---- 静态底图会话（区域编辑与检视共用）----
     virtual void beginStaticImage(const HalconCpp::HImage& hoImage) = 0;   // 底图换成固定的一张，忽略新帧
     virtual void endStaticImage() = 0;                                     // 恢复最近一帧（内部一并清静态叠加与编辑区域）
+    // 20260921 ZJH 区域会话专用的那一对：会话是**嵌在宿主已经铺好的工作图之上**的一层，
+    // 结束时要弹回宿主那张，而不是退出静态模式回实况帧（后者在节点设置窗里就是一片黑，
+    // 因为那里工位根本没在跑、实况帧是空的——用户 09-21 撞的就是它）
+    virtual void pushStaticImage(const HalconCpp::HImage& hoImage) = 0;    // 在宿主底图之上再铺一层
+    virtual void popStaticImage() = 0;                                     // 弹回宿主那一层
     virtual void setStaticOverlays(const QVector<abi::OverlayItem>& vec) = 0;
 
     // ---- 半透明编辑区域（掩模/负区域的累计区域、检视里的只读掩模）----
@@ -61,6 +66,7 @@ public:
     virtual void setRegionInfo(const QString& strText) = 0;
     virtual QString regionShape() const = 0;         // "rect1" / "rect2" / "circle" / "polygon"
     virtual int     regionVertexCount() const = 0;   // polygon 的顶点数
+    virtual int     regionBrushSize() const = 0;     // 20260921 ZJH 自由路径的画笔直径（px，缺省 30）
 
     // ---- ROI 编辑期的画面收放 ----
     virtual void setRoiButtonsVisible(bool bVisible) = 0;   // 确定/取消

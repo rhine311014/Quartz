@@ -4,7 +4,9 @@
 #include <QEvent>      // 20260907 ZJH 评审修复轮 1 I1：event() 重载要判 QEvent::DevicePixelRatioChange，见该重载声明处注释
 #include <QPoint>
 #include <QSize>       // 20260907 ZJH 评审修复轮 1 I1：deviceExtent() 返回值类型
+#include <QPointF>
 #include <QString>
+#include <QVector>
 #include <QVariantMap>
 #include <QWidget>
 #include <memory>
@@ -48,6 +50,15 @@ public:
     // 处于哪种模式（比如 RunWindow 决定要不要照常把新记录喂给这个视图）
     void beginStaticImage(const HalconCpp::HImage& hoImage);   // 底图换成静态图并忽略节流器新帧
     void endStaticImage();                                     // 恢复最近一帧
+    // 20260921 ZJH 嵌套静态底图（用户 09-21 黑屏的修复）。与上面那一对的分工：
+    //   begin/end —— **宿主自己那一层**。begin 反复调用是常态（「换图…」「抓当前帧」每次都调），
+    //                 语义是"把当前这张换掉"；end 的语义是"不再有静态图了"，回落实况帧。
+    //   push/pop  —— **会话在宿主那一层之上再铺一张**（编辑掩模时铺参考图），pop 弹回宿主那张。
+    // 出事的原因正是两者混用：区域会话用 begin 铺、用 end 收，而 end 是"退出静态模式"，
+    // 于是掩模编辑一结束就回落实况帧 —— 节点设置窗里工位没在跑、实况帧是空的，画面全黑，
+    // 且再也回不来（宿主不会重铺，它以为自己那张还在）
+    void pushStaticImage(const HalconCpp::HImage& hoImage);    // 在当前底图之上再铺一层
+    void popStaticImage();                                     // 弹回上一层；栈空时等价于 endStaticImage()
     bool staticImage() const { return m_bStatic; }
     // 20260907 ZJH 静态图期间要画的叠加：与实况的 m_pDisplay->overlays 是两条独立的数据源，互不干扰；
     // 不过 setNodeFilter 的节点过滤——静态图场景（编辑/检视）没有"选中节点看它的图元"这回事，全部一起画
@@ -79,6 +90,8 @@ protected:
     void showEvent(QShowEvent* pEvent) override;
     void resizeEvent(QResizeEvent* pEvent) override;
     void wheelEvent(QWheelEvent* pEvent) override;
+    // 20260921 ZJH 控件坐标 → 图像坐标（行、列），并钳到图内。自由路径采点用
+    bool freehandPointAt(const QPoint& ptWidget, QPointF* pOut) const;
     void mousePressEvent(QMouseEvent* pEvent) override;
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
@@ -140,12 +153,30 @@ private:
     bool                                       m_bFrozen = false;
     bool                                       m_bDragging = false;
     bool                                       m_bRoiEditing = false;
+    // 20260921 ZJH 自由路径（用户 09-21：「掩模少了自由路径和全图填充」）。
+    // 它不走 HALCON 的 drawing object —— HALCON 的交互图元只有矩形/圆/多边形那几种固定形状，
+    // 没有"跟着鼠标拖出一条轨迹"这一档（阻塞式的 draw_region 有，但它会把界面整个冻住，
+    // 本项目全程用非阻塞的 drawing object，不能为这一个功能破例）。
+    // 所以自己采：按下开始收点、移动持续收、松开收尾，收到的点当成多边形顶点交给既有那条 XLD 路径。
+    // m_bFreehand 为真期间，本视图的平移/缩放一律让路（否则拖轨迹会变成拖画面）
+    bool                                       m_bFreehand = false;
+    QVector<QPointF>                           m_vecFreehand;   // 图像坐标系的轨迹点（行=y、列=x）
+    double                                     m_dBrushSize = 30.0;   // 20260921 ZJH 画笔直径（px），由 beginRoiEdit 传进来
     bool                                       m_bPartValid = false;
     // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，
     // 见上方声明处的注释）
     HalconCpp::HImage          m_hoStatic;
     bool                       m_bStatic = false;
     QVector<abi::OverlayItem>  m_vecStaticOverlays;
+    // 20260921 ZJH 静态底图的**层栈**：pushStaticImage 压一层、popStaticImage 弹一层。
+    // bStatic 一并记下来，是为了区分"宿主本来就铺着一张"和"宿主根本不在静态模式"——
+    // 后者弹回去应当回实况帧，而不是把一张未初始化的 HImage 当底图画出去
+    struct StaticLayer {
+        HalconCpp::HImage          hoImage;       // 这一层的底图
+        QVector<abi::OverlayItem>  vecOverlays;   // 这一层的叠加，弹回时一并还原
+        bool                       bStatic = false;   // 压栈时宿主是否真的在静态图模式
+    };
+    QVector<StaticLayer>       m_vecStaticStack;
     HalconCpp::HRegion         m_hoEditRegion;
     bool                       m_bEditRegion = false;
     QString                    m_strEditColor;

@@ -132,3 +132,108 @@ TEST_CASE("RegionEditSession 09-19: 擦除与还原——各笔按顺序折叠")
     CHECK(ses.empty());
     ses.end();
 }
+
+// 20260921 ZJH 全图填充 + 画笔（用户 09-21 两轮：「掩模少了自由路径和全图填充，自由路径可以把
+// 全图填充的抠出来」；随后纠正「这个自由路径不对，是像画笔一样直接画，可以调整画笔大小，默认 30PX」）。
+//
+// 第一版我把自由路径做成了「描一圈闭合轮廓再填充」—— 用户沿弧边拖一圈，结果整块扇形被涂掉。
+// 画笔要的是「沿轨迹刷出一条**有宽度的带子**」：轨迹折线 → 细线区域 → 按画笔半径圆形膨胀。
+// 下面第一条钉的就是这个差别，它是那次返工的回归闸。
+TEST_CASE("区域会话 09-21: 画笔刷出的是带子，不是把轨迹围起来填满") {
+    QString strErr;
+
+    // 一条 C 形轨迹（三边，开口朝右）。若按"闭合多边形填充"算，中间那块会被整个填掉；
+    // 按画笔算，只有沿着三条边的一圈带子
+    QVariantList rows, cols;
+    const double dTop = 40.0, dBot = 140.0, dLeft = 40.0, dRight = 140.0;
+    for (double c = dRight; c >= dLeft; c -= 1.0) { rows << dTop; cols << c; }   // 上边：右 → 左
+    for (double r = dTop; r <= dBot; r += 1.0)    { rows << r;    cols << dLeft; }  // 左边：上 → 下
+    for (double c = dLeft; c <= dRight; c += 1.0) { rows << dBot; cols << c; }   // 下边：左 → 右
+    QVariantMap path{{"rows", rows}, {"cols", cols}, {"brush", 30.0}};
+    HRegion regBrush;
+    REQUIRE_MESSAGE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), path, &regBrush, &strErr),
+                    strErr.toStdString());
+
+    // ==== 要害：C 形的**几何中心**必须是空的 ====
+    // 那一点离三条边都有 50 px，远超 15 px 的笔半径；若实现退回"闭合填充"，它会被涂上
+    const double dCenR = (dTop + dBot) / 2, dCenC = (dLeft + dRight) / 2;
+    HRegion probe; probe.GenCircle(dCenR, dCenC, 6.0);
+    INFO("C 形中心那一小块被涂到的面积 = " << areaOf(regBrush.Intersection(probe)));
+    CHECK(areaOf(regBrush.Intersection(probe)) == 0);
+
+    // 而带子本身当然要在：轨迹上任取一点，附近必须是实的
+    HRegion onPath; onPath.GenCircle(dTop, (dLeft + dRight) / 2, 3.0);
+    CHECK(areaOf(regBrush.Intersection(onPath)) > 0);
+
+    // 面积量级：三条边合计约 300 px 长、30 px 宽 ≈ 9000，加上端头两个半圆。
+    // 给一个宽区间即可——这里要钉的是"带子"而不是精确到像素的形态学结果
+    const Hlong nArea = areaOf(regBrush);
+    INFO("带子面积 = " << nArea);
+    CHECK(nArea > 7000);
+    CHECK(nArea < 13000);
+    // 若按闭合填充算，中间 100×100 会被填上，面积至少两万——用这条把两种实现彻底分开
+    CHECK(nArea < 20000);
+}
+
+TEST_CASE("区域会话 09-21: 画笔宽度真的跟着「画笔大小」走") {
+    QString strErr;
+    QVariantList rows, cols;
+    for (double c = 20.0; c <= 180.0; c += 1.0) { rows << 100.0; cols << c; }   // 一条 161 px 的直线
+    HRegion regThin, regFat;
+    QVariantMap thin{{"rows", rows}, {"cols", cols}, {"brush", 10.0}};
+    QVariantMap fat {{"rows", rows}, {"cols", cols}, {"brush", 40.0}};
+    REQUIRE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), thin, &regThin, &strErr));
+    REQUIRE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), fat,  &regFat,  &strErr));
+    const Hlong nThin = areaOf(regThin), nFat = areaOf(regFat);
+    INFO("10 px 笔 = " << nThin << "，40 px 笔 = " << nFat);
+    // 直线笔迹面积 ≈ 长 × 宽 + 端头圆；宽度四倍，面积应当明显更大（不做精确倍数，形态学有端头效应）
+    CHECK(nFat > nThin * 3);
+    // 细笔必须真的细：10 px 笔在 161 px 长的线上不该超过 2500
+    CHECK(nThin < 2500);
+
+    // 20260921 ZJH 缺省：不带 brush 键时按 30 px（与界面缺省一致），不能静默退化成 1 px 的发丝线
+    QVariantMap noBrush{{"rows", rows}, {"cols", cols}};
+    HRegion regDef;
+    REQUIRE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), noBrush, &regDef, &strErr));
+    const Hlong nDef = areaOf(regDef);
+    INFO("不带 brush 键时的面积 = " << nDef << "（应当接近 30 px 笔）");
+    CHECK(nDef > nThin * 2);
+}
+
+TEST_CASE("区域会话 09-21: 全图填充盖满，再用画笔擦出一条道") {
+    // 用户 09-21 要的那个流程：全图填充 + 加入 → 画笔 + 擦除。
+    // 这一条钉的是"擦得掉"这件事，以及笔的**顺序**有意义
+    const double dH = 200.0, dW = 160.0;
+    QVariantMap full{{"r1", 0.0}, {"c1", 0.0}, {"r2", dH - 1}, {"c2", dW - 1}};
+    HRegion regFull; QString strErr;
+    REQUIRE_MESSAGE(RegionEditSession::shapeToRegion(QStringLiteral("fullimage"), full, &regFull, &strErr),
+                    strErr.toStdString());
+    CHECK(areaOf(regFull) == static_cast<Hlong>(dH * dW));   // 盖满：面积 = 行 × 列
+
+    QVariantList rows, cols;
+    for (double c = 20.0; c <= 140.0; c += 1.0) { rows << 100.0; cols << c; }
+    QVariantMap stroke{{"rows", rows}, {"cols", cols}, {"brush", 30.0}};
+    HRegion regStroke;
+    REQUIRE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), stroke, &regStroke, &strErr));
+    const Hlong nStroke = areaOf(regStroke);
+
+    RegionEditSession ses;
+    ses.begin(RegionEditSession::Kind::Mask, QStringLiteral("工位1"), QStringLiteral("节点"), HRegion(), false);
+    ses.addStroke(regFull, RegionEditSession::StrokeMode::Add);       // 全图填充 → 加入
+    ses.addStroke(regStroke, RegionEditSession::StrokeMode::Erase);   // 画笔 → 擦除
+    INFO("盖满 " << static_cast<Hlong>(dH * dW) << " − 擦掉 " << nStroke);
+    CHECK(areaOf(ses.accumulated()) == static_cast<Hlong>(dH * dW) - nStroke);
+    CHECK(ses.shapeCount() == 2);
+
+    // 顺序**有意义**：反过来先擦后盖，擦那一笔作用在空区域上等于什么都没做，最后剩整幅图。
+    // accumulated() 按笔的顺序折叠正是为了这个（09-19 加擦除时定的）
+    RegionEditSession ses2;
+    ses2.begin(RegionEditSession::Kind::Mask, QStringLiteral("工位1"), QStringLiteral("节点"), HRegion(), false);
+    ses2.addStroke(regStroke, RegionEditSession::StrokeMode::Erase);
+    ses2.addStroke(regFull, RegionEditSession::StrokeMode::Add);
+    CHECK(areaOf(ses2.accumulated()) == static_cast<Hlong>(dH * dW));
+
+    // 撤销把"擦"那一笔退回去
+    CHECK(ses.undo());
+    CHECK(areaOf(ses.accumulated()) == static_cast<Hlong>(dH * dW));
+}

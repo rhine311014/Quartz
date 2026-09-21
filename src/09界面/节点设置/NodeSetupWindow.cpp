@@ -37,6 +37,7 @@
 #include <QDir>
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
 #include "ModelPage.h"     // 20260919 ZJH 用户 09-19：建模主线页
+#include "NodeRail.h"      // 20260921 ZJH 用户 09-21：左侧节点栏，换节点不关窗
 #include "TemplateList.h" // 20260920 ZJH 用户 09-20：多模板清单的纯逻辑（解析/规范序列化/校验）
 
 #include <QInputDialog>   // 20260920 ZJH 多模板：重命名用的小输入框
@@ -56,6 +57,9 @@ namespace quartz::ui {
 namespace {
 // 20260909 ZJH 属性面板固定宽度（设计 §5.1 版面图）。与编辑器右栏 360 略窄：本窗口没有工具箱那一列，
 // 中间的画面越大越有用（ROI 手柄要拖得准），330 是「参数名 + 编辑器 + 单位」三段刚好不截断的下限
+// 20260921 ZJH 节点栏宽度：够摆下常见的节点名（「形状匹配」「粗基准」这种 3~5 个字），
+// 再宽就白占画面。名字更长时 NodeRail 自己省略中段，不把整条栏撑开
+constexpr int kNodeRailWidth = 132;
 constexpr int kPropsWidth = 330;
 }   // namespace
 
@@ -116,9 +120,6 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     auto* pSettingsPage = new QWidget(this);
     auto* pSettingsLayout = new QVBoxLayout(pSettingsPage);
     pSettingsLayout->setContentsMargins(0, 0, 0, 0);
-    auto* pChkExpert = new QCheckBox(QStringLiteral("显示专家参数"), pSettingsPage);
-    pChkExpert->setToolTip(QStringLiteral("不勾：只看现场常改的那几项；勾上：连专家档与显示档一起列出"));
-    pSettingsLayout->addWidget(pChkExpert);
     pSettingsLayout->addWidget(m_pProps, 1);
     // 20260915 ZJH U-06 调参辅助（学基恩士「边缘波形」）：设定页下方的幅值曲线——卡尺这类输出 profile 的算子，
     // 运行到此之后这里画灰度剖面、全部边候选与 ±阈值线；拖阈值线松手 = 写回 threshold 并自动运行到此，
@@ -137,11 +138,12 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         emit paramCommitted(m_strStation, m_strNode, QStringLiteral("threshold"));
         scheduleAutoRun();     // 曲线随新阈值重画（候选进出立刻可见）
     });
-    m_pProps->setHiddenTiers({abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
-    connect(pChkExpert, &QCheckBox::toggled, this, [this](bool bOn) {
-        m_pProps->setHiddenTiers(bOn ? QSet<abi::ParamTier>{abi::ParamTier::Judge}
-                                     : QSet<abi::ParamTier>{abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display});
-    });
+    // 20260921 ZJH 「显示专家参数」那颗勾选框已删（用户 09-21：「参数是折叠的导致做起来很麻烦」）。
+    // 它原先把专家/显示两档整个藏起来，于是现场要调对比度、极性这类常用项，得先找到并勾上这个框，
+    // 勾出来之后还是按组折叠的树 —— 两层遮挡，而且展开状态不记忆，每次重建都打回原形。
+    // 参数砍到十几个之后没有再分层的必要：判定档仍然藏着（上下限只在判定页改，那是既有分工），
+    // 其余一律直接摆出来。真正不该让人随手碰的那些已经移进 Hidden 档，压根不进这棵树
+    m_pProps->setHiddenTiers({abi::ParamTier::Judge});
     auto* pRightTabs = new QTabWidget(this);
     m_pRightTabs = pRightTabs;
     // 20260919 ZJH 「建模」摆在**第一页**（用户 09-19「制作模板的过程有点反人类了」）。
@@ -203,16 +205,26 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pRightSplit->setCollapsible(1, false);
     m_pRightSplit->setOpaqueResize(false);   // 20260909 ZJH 同下面水平分割器：原生 HALCON 窗口不进 Qt 合成栈，即时重排会留重影
 
+    // 20260921 ZJH 最左边加一条节点栏（用户 09-21「每次绘制 ROI 都要单开一个界面」）。
+    // 有了它，一次开窗把整条流程的节点调完，不必为了换一个节点而关窗回编辑器再弹一次
+    m_pNodeRail = new NodeRail(this);
+    connect(m_pNodeRail, &NodeRail::nodePicked, this, &NodeSetupWindow::onNodeRailPicked);
+
     m_pSplit = new QSplitter(Qt::Horizontal, this);
+    m_pSplit->addWidget(m_pNodeRail);
     m_pSplit->addWidget(m_pPreview);
     m_pSplit->addWidget(m_pRightSplit);
-    m_pSplit->setSizes({1400 - kPropsWidth, kPropsWidth});   // 两份合计 = 上面 resize 的宽度，不留超出量让分割器自己去压缩某一栏
-    m_pSplit->setStretchFactor(0, 1);   // 画面：唯一"越大越有用"的区域，吃掉全部增减
-    m_pSplit->setStretchFactor(1, 0);   // 属性面板：内容驱动宽度，窗口变宽不该跟着变
+    // 三份合计 = 上面 resize 的宽度，不留超出量让分割器自己去压缩某一栏
+    m_pSplit->setSizes({kNodeRailWidth, 1400 - kPropsWidth - kNodeRailWidth, kPropsWidth});
+    m_pSplit->setStretchFactor(0, 0);   // 节点栏：内容驱动宽度，窗口变宽不跟着变
+    m_pSplit->setStretchFactor(1, 1);   // 画面：唯一"越大越有用"的区域，吃掉全部增减
+    m_pSplit->setStretchFactor(2, 0);   // 属性面板：同节点栏
+    // 20260921 ZJH 节点栏可以被拖窄甚至收起（不像画面那样必须留着）：
+    // 只调一个节点的人不需要它，而收起之后拖回来只要抓那条分割线，不会像画面那样再也找不回边界
     // 20260909 ZJH 画面不许被拖到 0 宽：里面是原生 HALCON 窗口（WA_PaintOnScreen），0 宽既没意义又给
     // SetWindowExtents 喂非法尺寸；拖没之后两侧内容顶到一起也再没有可抓的边界能把它拉回来
     // （同 EditorWindow 对中列 setCollapsible(0,false) 的既有理由）
-    m_pSplit->setCollapsible(0, false);
+    m_pSplit->setCollapsible(1, false);   // 20260921 ZJH 画面从第 0 栏挪到第 1 栏（第 0 栏现在是节点栏）
     // 20260909 ZJH 关掉即时重排：拖动途中只画一条橡皮筋，松手才真正重排+重绘。原生 HALCON 窗口不进 Qt 合成栈，
     // 即时重排会在拖动途中留下整排重影 + 白块（用户实测，见 EditorWindow 构造函数同处注释）
     m_pSplit->setOpaqueResize(false);
@@ -361,6 +373,101 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 // 打开与动作分派
 // ============================================================================
 
+// ================= 20260921 ZJH 换目标的两半（用户 09-21：「每次绘制 ROI 都要单开一个界面」）=================
+//
+// 为什么要拆：open() 在 pFrame 为空时会把工作图清掉（首次打开时那是对的——还没选图）。
+// 而从左侧节点栏换节点时**绝不能清**：用户刚选好一张图正在调，切个节点图没了就等于白调。
+// 拆开之后，节点栏只走这两半，工作图与顶栏那几颗键一个字不动。
+void NodeSetupWindow::switchTarget(const QString& strStation, const QString& strNode) {
+    // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净（原在 open() 里，逐字搬来）。
+    // 同一个节点再打开一次、这次带的是别的动作，同样需要收——比如上次留着一个区域会话没关就切回编辑器
+    if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
+    // 20260909 ZJH 在途的本地试跑作废：它描述的是**上一个**目标节点/上一份参数，结果回来时落到现在这个
+    // 节点的画面上就是假信息（同 EditorWindow 的世代号，理由逐字相同）
+    ++m_nLocalEpoch;
+
+    m_strStation = strStation;
+    m_strNode    = strNode;
+    m_pProps->showNode(strStation, strNode);
+    m_pSetup->setTarget(strStation, strNode);
+
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    // 20260921 ZJH 节点不在方案里时**不改标题**：调用方（open）已经在更前面拦过一道，
+    // 而节点栏那条路只会给出方案里真有的名字。真走到这里说明方案在两者之间被改过，保持原样比写一个空标题好
+    if (!pNode) return;
+    const QString strType = ToolCatalog::info(pNode->strType).strDisplay;
+    m_pBar->setTitle(strStation, strNode, strType);
+    // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
+    setWindowTitle(QStringLiteral("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
+}
+
+// 20260921 ZJH 按新目标重喂各页与模板窗格。**要求窗口已显示**——里头 refreshTemplatePane 与预览条
+// 都摸原生 HalconView，HWindow 要到第一次 showEvent 才建得出来（同 open() 里 show() 处那条注释）
+void NodeSetupWindow::refreshForTarget() {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (!pNode) return;
+    m_pPreview->showRecord(RecordView{}, m_strNode);
+    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
+    // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
+    m_pJudge->setSpecs(m_registry.paramSpecs(pNode->strType));
+    m_pJudge->setItems({});
+    refreshRegionPage();   // 20260914 ZJH M1-T6：「区域」页按新节点重喂（m_strStation/m_strNode 在上面已经设好）
+    feedJudgeStats();      // 20260915 ZJH M3-T3：判定页的「图集」列按新节点重喂
+    // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
+    // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
+    {
+        QVector<abi::FieldDesc> vecFields;
+        if (auto pTool = m_registry.create(pNode->strType)) vecFields = pTool->outputFields();
+        QStringList lstSelected;
+        for (const QJsonValue& v : pNode->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
+        m_pOutput->setFields(vecFields, lstSelected);
+    }
+
+    // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
+    // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
+    // 用户从编辑器点「检视」进来时，先看到的就该是这个节点已有的模板，而不是空窗格
+    refreshTemplatePane();
+    refreshNodeRail();
+}
+
+// 20260921 ZJH 把本工位的节点链重摆一遍并选中当前目标。
+// 每次换目标都调：节点可能刚被改名/增删（编辑器那边随时在改方案）
+void NodeSetupWindow::refreshNodeRail() {
+    if (!m_pNodeRail) return;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    QStringList lstNodes, lstTypes;
+    if (pDef) {
+        for (const vision::FlowNode& n : pDef->flow.nodes) {
+            lstNodes << n.strName;
+            lstTypes << ToolCatalog::info(n.strType).strDisplay;
+        }
+    }
+    m_pNodeRail->setNodes(lstNodes, lstTypes, m_strNode);
+    // 会话进行中不许换节点：那会把正占用的 drawing object 连同用户没画完的区域一起丢掉
+    m_pNodeRail->setBusy(m_bSessionActive);
+}
+
+// 20260921 ZJH 节点栏点了一下。**不走 open()**：open 会清工作图（见 switchTarget 的头注），
+// 而换节点恰恰要把那张图留着——整条流程共用同一张工作图正是"一次开窗调完"的前提
+void NodeSetupWindow::onNodeRailPicked(const QString& strNode) {
+    if (strNode.isEmpty() || strNode == m_strNode) return;
+    // 20260921 ZJH 会话进行中拒绝换节点。节点栏本身已经被 setBusy 灰掉，这里是第二道——
+    // 键盘操作与程序化 setCurrentRow 都绕得过控件的 enabled（同本文件其余两道重入闸的纪律）
+    if (m_pSetup->regionSessionActive()) {
+        hint(QStringLiteral("请先完成或取消当前的区域编辑，再切换节点"), true);
+        refreshNodeRail();   // 选中项弹回当前节点，别让它停在用户点的那一行上骗人
+        return;
+    }
+    switchTarget(m_strStation, strNode);
+    refreshForTarget();
+    // 20260921 ZJH 工作图不动，所以直接按新节点跑一遍到此：换过去立刻看得到这个节点的结果，
+    // 不用再手点一次「运行到此」
+    scheduleAutoRun();
+    hint(QStringLiteral("已切到节点「%1」——工作图没动，改完参数即可看结果").arg(strNode), false);
+}
+
 void NodeSetupWindow::open(const QString& strStation, const QString& strNode, const QString& strAction,
                            const QString& strKey, const abi::FramePtr& pFrame) {
     // 20260909 ZJH 第一道闸（设计 §7 错误表）：节点必须在**方案**里。编辑器草稿里刚拖进来还没应用的节点，
@@ -405,18 +512,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净。setTarget 内部只在"目标真的变了"时才 cancelAll，
     // 而"同一个节点再打开一次、这次带的是别的动作"同样需要收——比如上次留着一个区域会话没关就切回编辑器，
     // 这次点「检视」进来，两条链会抢同一个静态底图与 drawing object
-    if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
-    // 20260909 ZJH 在途的本地试跑作废：它描述的是**上一个**目标节点/上一份参数，结果回来时落到现在这个
-    // 节点的画面上就是假信息（同 EditorWindow 的世代号，理由逐字相同）
-    ++m_nLocalEpoch;
-
-    m_strStation = strStation;
-    m_strNode    = strNode;
-    m_pProps->showNode(strStation, strNode);
-    m_pSetup->setTarget(strStation, strNode);
-
-    const QString strType = ToolCatalog::info(pDef->flow.node(strNode)->strType).strDisplay;
-    m_pBar->setTitle(strStation, strNode, strType);
+    switchTarget(strStation, strNode);
     // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
     setWindowTitle(QStringLiteral("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
 
@@ -431,27 +527,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // ——那两行看起来正是"这个节点刚跑出来的结论"，是不报错的假信息。空 RecordView 走 PreviewStrip::showRecord
     // 的既有路径：pDisplay 为空 → 摘要显示「—」（它自己的"没有检查项"占位符），标题换成新节点名；
     // 对视图那一句在静态模式下自己早退、非静态时本窗口的 HalconView 本来也没有帧，两种情形都不动画面
-    m_pPreview->showRecord(RecordView{}, strNode);
-    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
-    // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
-    m_pJudge->setSpecs(m_registry.paramSpecs(pDef->flow.node(strNode)->strType));
-    m_pJudge->setItems({});
-    refreshRegionPage();   // 20260914 ZJH M1-T6：「区域」页按新节点重喂（m_strStation/m_strNode 在上面已经设好）
-    feedJudgeStats();      // 20260915 ZJH M3-T3：判定页的「图集」列按新节点重喂
-    // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
-    // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
-    {
-        QVector<abi::FieldDesc> vecFields;
-        if (auto pTool = m_registry.create(pDef->flow.node(strNode)->strType)) vecFields = pTool->outputFields();
-        QStringList lstSelected;
-        for (const QJsonValue& v : pDef->flow.node(strNode)->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
-        m_pOutput->setFields(vecFields, lstSelected);
-    }
-
-    // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
-    // HalconView，HWindow 要到第一次 showEvent 才建得出来（同 show() 处那条注释的理由）。放在 runAction 之前：
-    // 用户从编辑器点「检视」进来时，先看到的就该是这个节点已有的模板，而不是空窗格
-    refreshTemplatePane();
+    refreshForTarget();
 
     // ---- 初始工作图 ----
     if (pFrame) {

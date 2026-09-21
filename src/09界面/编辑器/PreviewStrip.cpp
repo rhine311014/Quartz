@@ -61,13 +61,30 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pShapeBox->addItem(QStringLiteral("旋转矩形"), QStringLiteral("rect2"));
     m_pShapeBox->addItem(QStringLiteral("圆"), QStringLiteral("circle"));
     m_pShapeBox->addItem(QStringLiteral("多边形"), QStringLiteral("polygon"));
+    // 20260921 ZJH 用户 09-21：「掩模少了自由路径和全图填充，自由路径可以把全图填充的抠出来」。
+    // 这两项是**配套**的一种画法，对大圆弧/不规则件比一个个摆矩形省事得多：
+    //   先「全图填充 + 加入」盖满整张图，再「自由路径 + 擦除」把要保留的那一块抠出来。
+    // 没有它们时，用户只能用矩形去逼近一条弧边，边上永远留锯齿
+    m_pShapeBox->addItem(QStringLiteral("自由路径"), QStringLiteral("freehand"));
+    m_pShapeBox->addItem(QStringLiteral("全图填充"), QStringLiteral("fullimage"));
     pBar->addWidget(m_pShapeBox);
     m_pVertexBox = new QSpinBox(m_pRegionBar);
     m_pVertexBox->setRange(4, 12); m_pVertexBox->setSingleStep(2); m_pVertexBox->setValue(4);
     m_pVertexBox->setPrefix(QStringLiteral("顶点 "));
     m_pVertexBox->setVisible(false);
     pBar->addWidget(m_pVertexBox);
-    connect(m_pShapeBox, &QComboBox::currentIndexChanged, this, [this](int) { m_pVertexBox->setVisible(regionShape() == QStringLiteral("polygon")); });
+    // 20260921 ZJH 画笔直径（用户 09-21「可以调整画笔大小，默认 30PX」）。
+    // 上限给到 500：20 MP 图上想一笔刷掉一大片背景时，30 px 的笔要拖很久
+    m_pBrushBox = new QSpinBox(m_pRegionBar);
+    m_pBrushBox->setRange(1, 500); m_pBrushBox->setSingleStep(5); m_pBrushBox->setValue(30);
+    m_pBrushBox->setPrefix(QStringLiteral("画笔 "));
+    m_pBrushBox->setSuffix(QStringLiteral(" px"));
+    m_pBrushBox->setVisible(false);
+    pBar->addWidget(m_pBrushBox);
+    connect(m_pShapeBox, &QComboBox::currentIndexChanged, this, [this](int) {
+        m_pVertexBox->setVisible(regionShape() == QStringLiteral("polygon"));
+        m_pBrushBox->setVisible(regionShape() == QStringLiteral("freehand"));   // 20260921 ZJH 只有画笔用得上它
+    });
     m_pBtnNewShape = new QPushButton(QStringLiteral("新图形"), m_pRegionBar);
     m_pBtnAdd = new QPushButton(QStringLiteral("加入"), m_pRegionBar);
     // 20260919 ZJH 用户 09-19 点名看创科：创科的屏蔽编辑有「恢复」笔、奥普特有「擦除屏蔽」。
@@ -168,6 +185,7 @@ void PreviewStrip::setRegionBarMode(RegionBarMode mode, const QString& strTitle)
     m_pRegionTitle->setText(strTitle);
     for (QWidget* p : std::initializer_list<QWidget*>{m_pShapeBox, m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish}) p->setVisible(bEdit);
     m_pVertexBox->setVisible(bEdit && regionShape() == QStringLiteral("polygon"));
+    m_pBrushBox->setVisible(bEdit && regionShape() == QStringLiteral("freehand"));
     m_pBtnRegionCancel->setText(bEdit ? QStringLiteral("取消") : QStringLiteral("关闭"));
     if (mode == RegionBarMode::Hidden) m_pRegionInfo->clear();
 }
@@ -177,5 +195,6 @@ void PreviewStrip::setRegionInfo(const QString& strText) { m_pRegionInfo->setTex
 QString PreviewStrip::regionShape() const { return m_pShapeBox->currentData().toString(); }
 
 int PreviewStrip::regionVertexCount() const { return m_pVertexBox->value(); }
+int PreviewStrip::regionBrushSize() const { return m_pBrushBox->value(); }   // 20260921 ZJH 自由路径的画笔直径（px）
 
 }
