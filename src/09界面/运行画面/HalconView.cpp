@@ -152,7 +152,19 @@ void HalconView::fitToWindow() {
     // 也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口。少了控件尺寸这半句
     // 判断的话，m_bPartValid 会被错误地置真，直到下一次真正 resize 之前，SetPart(0,0,0,0) 会一直生效
     if (m_nImgW <= 0 || m_nImgH <= 0 || width() <= 0 || height() <= 0) return;
-    m_part = fitRect(m_nImgW, m_nImgH, width(), height());
+    // 20260921 ZJH 适配之后把倍率吸到档位（整数倍缩放吸附）。
+    // 代价是**图不再正好占满窗口**：640 宽的图放进 1584 宽的窗口，连续倍率是 2.414，吸附到 2 之后
+    // 只占 1280，两侧各留 152 px 白边。这是这个特性本身要的——整数倍才能让每个图像像素是均匀方块，
+    // 与 HDevelop 的观感一致；窗口再拉大一点档位会跳到 3，图又占满。
+    // 注意用 deviceExtent() 而不是 width()/height()：吸附是按**物理像素**算的，
+    // 用逻辑像素会在 150% 缩放的屏幕上把 2 倍算成 3 倍
+    {
+        // fitRect 只用到视图的**宽高比**，逻辑/物理像素都一样（DPR 自己消掉）；
+        // 而吸附算的是**绝对倍率**（屏幕像素 / 图像像素），必须按物理像素来，
+        // 否则在 150% 缩放的屏幕上会把 2 倍算成 3 倍
+        const QSize szDev = deviceExtent();
+        m_part = snapRect(fitRect(m_nImgW, m_nImgH, width(), height()), szDev.width(), szDev.height());
+    }
     m_bPartValid = true;
     redraw();
 }
@@ -512,6 +524,9 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                 // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
                 // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
                 m_part = resizeRect(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height());
+                // 20260921 ZJH resizeRect 保住倍率、只换视野范围，所以这里**不重新吸附倍率**，
+                // 只把范围起点重新贴回 1/倍率 的格子——否则窗口每动一下，像素块边界就偏离整数屏幕像素一点点
+                { const QSize szDevNew = deviceExtent(); m_part = snapRect(m_part, szDevNew.width(), szDevNew.height()); }
                 redraw();
             } else if (m_nImgW > 0 && m_nImgH > 0) {
                 // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
@@ -551,10 +566,18 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
         const QSize szDev = deviceExtent();
         widgetToImage(m_part, szDev.width(), szDev.height(),
                       static_cast<int>(ptPos.x() * dDpr), static_cast<int>(ptPos.y() * dDpr), &dAnchorRow, &dAnchorCol);
-        // 20260904 ZJH 滚轮向前（远离用户，angleDelta().y() > 0）放大：可视矩形变小，用 0.8 倍；向后缩小用
-        // 1.25 倍——两者互为近似倒数，来回滚感觉像"原路返回"
-        const double dFactor = pEvent->angleDelta().y() > 0 ? 0.8 : 1.25;
-        m_part = zoomRect(m_part, dFactor, dAnchorRow, dAnchorCol, m_nImgW, m_nImgH);
+        // 20260921 ZJH 滚轮改成**走一档**（整数倍缩放吸附），不再乘 0.8 / 1.25 那种连续倍率。
+        // 连续倍率滚三下就落到 2.048 这种数上，像素块又变得宽窄不匀；走档则永远停在 …1/2, 1, 2, 3… 上。
+        // 锚点语义不变：光标指着的那个图像像素，缩放前后仍在光标底下。
+        // 推导：设新倍率 z、光标在屏幕 (x, y)、它指的图像点是 (aRow, aCol)，
+        // 要让该点缩放后仍落在 (x, y)，视野中心就应当是 a + (视图中心 − 光标) / z
+        const bool bIn = pEvent->angleDelta().y() > 0;   // 向前（远离用户）= 放大
+        const double dNewZoom = stepZoom(zoomOf(m_part, szDev.width()), bIn);
+        const double dCenterRow = dAnchorRow + (szDev.height() / 2.0 - ptPos.y() * dDpr) / dNewZoom;
+        const double dCenterCol = dAnchorCol + (szDev.width()  / 2.0 - ptPos.x() * dDpr) / dNewZoom;
+        m_part = rectAtZoom(dNewZoom, dCenterRow, dCenterCol, szDev.width(), szDev.height());
+        // 借 panRect(0,0) 那道"图像至少一半还在视野里"的夹持，不另写一套边界规则
+        m_part = panRect(m_part, 0.0, 0.0, m_nImgW, m_nImgH);
         redraw();
     }
     pEvent->accept();
@@ -625,6 +648,10 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         const qreal dDpr = devicePixelRatioF();
         const double dScale = m_part.height() / static_cast<double>(deviceExtent().height());
         m_part = panRect(m_part, -(ptDelta.y() * dDpr) * dScale, -(ptDelta.x() * dDpr) * dScale, m_nImgW, m_nImgH);
+        // 20260921 ZJH 平移不改倍率，但会让范围起点离开格子，于是重新贴回去。
+        // 副作用是平移以"一个屏幕像素"为最小步长（格距 = 1/倍率 个图像像素 = 恰好 1 个屏幕像素）——
+        // 这正是应该的：比一个屏幕像素更细的平移，画面上本来就看不出来
+        { const QSize szDevPan = deviceExtent(); m_part = snapRect(m_part, szDevPan.width(), szDevPan.height()); }
         m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
         redraw();
     }

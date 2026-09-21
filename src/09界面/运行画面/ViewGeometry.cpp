@@ -97,6 +97,79 @@ void imageToWidget(const ViewRect& part, int nViewW, int nViewH, double dRow, do
     if (pY) *pY = part.height() > 0.0 ? (dRow - part.dRow1) / part.height() * static_cast<double>(nViewH) : 0.0;
 }
 
+// ---------------------------------------------------------------------------
+// 20260921 ZJH 整数倍缩放吸附（设计理由见头文件那段注释）
+namespace {
+// 20260921 ZJH 放大封顶 32 倍：再往上一个图像像素占满大半个屏幕，已无实用意义。
+// 缩小封底 1/64：本项目最大是 150 MP 级的图，1/64 足够把它放进任何一个预览窗
+constexpr double kMaxZoom   = 32.0;
+constexpr double kMaxShrink = 64.0;
+// 20260921 ZJH 取整前的容差：2.9999999997 这种浮点误差不该被 floor 砍成 2
+constexpr double kZoomEps = 1e-9;
+
+// 20260921 ZJH 把范围起点对齐到 1/倍率 的格子。
+// 为什么非对齐不可：倍率就算是精确的 2，若起点落在半个图像像素上，像素边界就落在半个屏幕像素上，
+// 取整后相邻块一个 2 宽一个 3 宽——倍率对了、块仍然不匀。对齐之后边界落在整数屏幕像素上
+double alignStart(double dStart, double dZoom) {
+    if (!(dZoom > 0.0)) return dStart;
+    return std::floor(dStart * dZoom + 0.5) / dZoom;   // 四舍五入到最近的格
+}
+}
+
+double zoomOf(const ViewRect& part, int nViewW) {
+    const double dSpan = part.width() + 1.0;   // 含端点 → 像素数 = 跨度 + 1
+    if (nViewW <= 0 || !(dSpan > 0.0)) return 1.0;
+    return static_cast<double>(nViewW) / dSpan;
+}
+
+double snapZoom(double dZoom) {
+    if (!(dZoom > 0.0)) return 1.0;   // 0 / 负数 / NaN 一律回 1:1（!(x>0) 连 NaN 一起拦住）
+    if (dZoom >= 1.0) return std::min(kMaxZoom, std::floor(dZoom + kZoomEps));
+    // < 1：取 1/n，n = ceil(1/z)，即"每 n 个图像像素取 1 个"里仍放得下的最小 n
+    const double dN = std::min(kMaxShrink, std::ceil(1.0 / dZoom - kZoomEps));
+    return 1.0 / std::max(1.0, dN);
+}
+
+double stepZoom(double dZoom, bool bIn) {
+    const double dCur = snapZoom(dZoom);   // 先吸附再走档
+    if (dCur >= 1.0) {
+        if (bIn) return std::min(kMaxZoom, dCur + 1.0);
+        return dCur > 1.0 ? dCur - 1.0 : 0.5;   // 1 再缩就是 1/2
+    }
+    const double dN = std::round(1.0 / dCur);   // 当前是 1/n
+    if (bIn) return dN <= 2.0 ? 1.0 : 1.0 / (dN - 1.0);
+    return 1.0 / std::min(kMaxShrink, dN + 1.0);
+}
+
+ViewRect rectAtZoom(double dZoom, double dCenterRow, double dCenterCol, int nViewW, int nViewH) {
+    ViewRect part;
+    if (nViewW <= 0 || nViewH <= 0 || !(dZoom > 0.0)) return part;
+    const double dW = nViewW / dZoom, dH = nViewH / dZoom;          // 视野尺寸（图像像素）
+    // 20260921 ZJH 对齐的必须是**像素边界**，不是范围起点。
+    // 第一版我对齐了范围起点（= 首像素的中心减 0.5），结果奇数倍率下出岔子：
+    // 像素 k 的左边界在屏幕上落在 (k - 0.5 - 起点)·倍率，倍率为 3 时这是个半整数，
+    // 取整时两边摇摆，块又变成 2/3/3/2 这样不匀。
+    // 改成对齐 dCol1（首像素中心）本身：于是边界 = (k - dCol1)·倍率，
+    // dCol1·倍率 是整数、k·倍率 也是整数（整数倍率时），边界就落在整数屏幕像素上。
+    // 缩小档（1/n）同理：把 dCol1 对齐到 n 个图像像素的格子，每个屏幕像素就正好吃满 n 个图像像素
+    const double dStartCol = alignStart(dCenterCol + 1.0 - dW / 2.0, dZoom) - 0.5;
+    const double dStartRow = alignStart(dCenterRow + 1.0 - dH / 2.0, dZoom) - 0.5;
+    // 连续范围 [start, start+dW) 换成含端点的像素坐标：首像素中心 = start + 0.5、末像素中心 = start + dW - 0.5，
+    // 于是 col2 - col1 + 1 == dW，交给 set_part 之后 HALCON 算出的倍率 == dZoom，是精确整数倍
+    part.dCol1 = dStartCol + 0.5;  part.dCol2 = dStartCol + dW - 0.5;
+    part.dRow1 = dStartRow + 0.5;  part.dRow2 = dStartRow + dH - 0.5;
+    return part;
+}
+
+ViewRect snapRect(const ViewRect& part, int nViewW, int nViewH) {
+    if (nViewW <= 0 || nViewH <= 0) return part;
+    const double dZoom = snapZoom(zoomOf(part, nViewW));
+    const double dCenterRow = (part.dRow1 + part.dRow2) / 2.0;
+    const double dCenterCol = (part.dCol1 + part.dCol2) / 2.0;
+    return rectAtZoom(dZoom, dCenterRow, dCenterCol, nViewW, nViewH);
+}
+// ---------------------------------------------------------------------------
+
 // 20260913 ZJH H1 P2：语义色 → QColor。与上面 overlayColorName 同一份令牌、同一套语义，只是给 QPainter 用
 // （那条给 HALCON 的 SetColor 用，只能收字符串）。两者都从 Theme::instance().tokens() 取，不会分叉
 QColor overlayQColor(abi::OverlayColor color) {

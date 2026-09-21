@@ -5,6 +5,7 @@
 #include <QSettings>       // 20260907 ZJH T5 终审 m7（D9）：显式钉主题需要调 Theme::apply()，同 TestTheme.cpp 一样要临时换设置作用域
 #include <QTemporaryDir>   // 20260907 ZJH 同上
 #include <QVariantMap>
+#include <QVector>   // 20260921 ZJH 吸附用例收集块宽
 #include <cmath>
 #include <limits>   // 20260914 ZJH M0-T5：overlayDrawable 用例要 numeric_limits<double>::infinity()
 using namespace quartz::ui;
@@ -301,3 +302,192 @@ TEST_CASE("ViewGeometry: roiSummaryText 五种形状各有一行字，多边形�
     // 缺键不崩，只是那一位空着
     CHECK(roiSummaryText("circle", QVariantMap{{"row", 10.0}}) == QStringLiteral("row,col,radius = 10,,"));
 }
+
+// ===========================================================================
+// 20260921 ZJH 整数倍缩放吸附（用户 09-21「要安排上」；想法来自 claude/zen-kowalevski-feae77，
+// 那条分支是 09-07 的 ViewGeometry 整体重设计、删掉了 main 后来新增的 imageToWidget，无法直接合并，
+// 故按当前 ViewRect 模型重写并在此重新钉住行为）。
+//
+// 要解决的观感问题：最近邻显示下连续倍率让像素块宽窄不匀。640 宽的图进 1584 宽的窗口是 2.414 倍，
+// 于是有的图像像素占 2 个屏幕像素、有的占 3 个，排成条纹。
+// ===========================================================================
+TEST_CASE("视图几何 09-21: snapZoom 把连续倍率吸到 …1/n, 1, n… 档位上") {
+    // ≥1 向下取整
+    CHECK(snapZoom(2.414) == doctest::Approx(2.0));
+    CHECK(snapZoom(1.0) == doctest::Approx(1.0));
+    CHECK(snapZoom(2.999999999) == doctest::Approx(3.0));   // 容差：浮点误差不该被 floor 砍掉一档
+    CHECK(snapZoom(31.7) == doctest::Approx(31.0));
+    // <1 取 1/n，n = ceil(1/z)：**向更小的档走**，保证原本放得下的仍然放得下
+    CHECK(snapZoom(0.5) == doctest::Approx(0.5));
+    CHECK(snapZoom(0.603) == doctest::Approx(1.0 / 2.0));
+    CHECK(snapZoom(0.108) == doctest::Approx(1.0 / 10.0));   // 20 MP 图进 592 px 预览窗的真实场景
+    // 夹持
+    CHECK(snapZoom(1000.0) == doctest::Approx(32.0));
+    CHECK(snapZoom(1.0 / 500.0) == doctest::Approx(1.0 / 64.0));
+    // 坏输入一律回 1:1（!(x>0) 的写法要连 NaN 一起拦住）
+    CHECK(snapZoom(0.0) == doctest::Approx(1.0));
+    CHECK(snapZoom(-3.0) == doctest::Approx(1.0));
+    CHECK(snapZoom(std::numeric_limits<double>::quiet_NaN()) == doctest::Approx(1.0));
+}
+
+TEST_CASE("视图几何 09-21: 缩小封底必须放得下本项目的大图") {
+    // 20260921 ZJH 这条是**移植时改掉原分支一个常量的凭据**：原分支封底 1/8。
+    // 本项目的 20 MP 图（5472×3648）进节点设置窗 592 px 宽的预览，需要 1/10；
+    // 按 1/8 封底算出来的视野只有 4736 px 宽，图根本放不下。封底放宽到 1/64 之后才够用。
+    const double dNeed = 592.0 / 5472.0;                 // ≈ 0.108
+    const double dSnapped = snapZoom(dNeed);
+    INFO("需要 " << dNeed << "，吸附到 " << dSnapped);
+    CHECK(dSnapped <= dNeed);                            // 吸附只能往小走，不能反而放不下
+    CHECK(5472.0 * dSnapped <= 592.0);                   // 吸附后整幅图仍落在视图宽度内
+}
+
+TEST_CASE("视图几何 09-21: stepZoom 滚轮一格走一档，到顶到底原地不动") {
+    CHECK(stepZoom(2.0, true) == doctest::Approx(3.0));
+    CHECK(stepZoom(2.0, false) == doctest::Approx(1.0));
+    CHECK(stepZoom(1.0, false) == doctest::Approx(0.5));   // 1 再缩就是 1/2
+    CHECK(stepZoom(0.5, true) == doctest::Approx(1.0));    // 1/2 放大回 1
+    CHECK(stepZoom(1.0 / 3.0, true) == doctest::Approx(1.0 / 2.0));
+    CHECK(stepZoom(1.0 / 3.0, false) == doctest::Approx(1.0 / 4.0));
+    // 非档位输入也要走对（先吸附再走档）
+    CHECK(stepZoom(2.414, true) == doctest::Approx(3.0));
+    // 到顶到底
+    CHECK(stepZoom(32.0, true) == doctest::Approx(32.0));
+    CHECK(stepZoom(1.0 / 64.0, false) == doctest::Approx(1.0 / 64.0));
+}
+
+TEST_CASE("视图几何 09-21: zoomOf 按含端点口径算像素数（width() + 1）") {
+    // 20260921 ZJH 这条钉的是移植时最容易写错的一处：set_part 的四个数是**含端点**的像素坐标，
+    // col1=0、col2=639 覆盖的是 640 个像素而不是 639 个。ViewRect::width() 返回的是跨度，
+    // 直接拿它当像素数，倍率会永远差一点点（640/639 = 1.0016），吸附就再也对不准。
+    ViewRect part;
+    part.dCol1 = 0.0; part.dCol2 = 639.0;
+    part.dRow1 = 0.0; part.dRow2 = 479.0;
+    CHECK(zoomOf(part, 640) == doctest::Approx(1.0));    // 640 个像素铺进 640 px 宽 = 正好 1:1
+    CHECK(zoomOf(part, 1280) == doctest::Approx(2.0));
+    CHECK(zoomOf(part, 320) == doctest::Approx(0.5));
+}
+
+TEST_CASE("视图几何 09-21: 吸附后每个图像像素占的屏幕像素块宽度完全一致（本特性的要害）") {
+    // 20260921 ZJH **这条是整个特性的判据**，也是它的回归闸。
+    //
+    // 第一版我写错了量法：去量"相邻像素中心在屏幕上的连续间距"。那个量在任何线性映射下都恒定，
+    // 恒等式当判据，测不出东西。真正的不匀发生在**取整到屏幕像素**那一刻：
+    // 倍率 2.414 时，像素边界落在 0, 2.414, 4.83, 7.24 … 取整成 0, 2, 5, 7 → 块宽 2,3,2,3 交替，
+    // 屏幕上就是条纹。吸附 + 边界对齐之后，边界必须**落在整数屏幕像素上**，块宽才处处相等。
+    //
+    // 口径按 HALCON 的 set_part：四个数是含端点的像素坐标，视野像素数 = width() + 1，
+    // 倍率 = 视图宽 / 视野像素数；像素 k 的左边界在屏幕上位于 (k - dCol1) * 倍率。
+    const int nViewW = 1584, nViewH = 1236;
+    const int nImgW = 640, nImgH = 512;
+
+    const ViewRect raw = fitRect(nImgW, nImgH, nViewW, nViewH);
+    const double dZoomRaw = zoomOf(raw, nViewW);
+    const ViewRect snapped = snapRect(raw, nViewW, nViewH);
+    const double dZoom = zoomOf(snapped, nViewW);
+    INFO("连续倍率 = " << dZoomRaw << "，吸附后 = " << dZoom);
+    CHECK(dZoomRaw != doctest::Approx(std::floor(dZoomRaw)));   // 前提：老路确实给了个非整数倍
+    CHECK(dZoom == doctest::Approx(2.0));
+
+    const auto blockWidths = [](const ViewRect& p, int nW, int nCount) {
+        const double dZ = zoomOf(p, nW);
+        QVector<long long> vec;
+        for (int k = 0; k < nCount; ++k) {
+            const long long nL = llround((k     - p.dCol1) * dZ);
+            const long long nR = llround((k + 1 - p.dCol1) * dZ);
+            vec.push_back(nR - nL);
+        }
+        return vec;
+    };
+
+    // ① 吸附后：块宽处处相等，且正好等于倍率
+    const QVector<long long> vecSnap = blockWidths(snapped, nViewW, 60);
+    for (int k = 1; k < vecSnap.size(); ++k) {
+        INFO("吸附后第 " << k << " 块宽 = " << vecSnap[k] << "，首块 = " << vecSnap[0]);
+        CHECK(vecSnap[k] == vecSnap[0]);
+    }
+    CHECK(vecSnap[0] == static_cast<long long>(dZoom));
+
+    // ② 对照：不吸附（连续倍率 2.415）时块宽必然摇摆——这条证明上面那个判据**测得出东西**，
+    // 不是个恒真式。少了它，哪天有人把吸附整个去掉，① 仍可能因为巧合而通过
+    const QVector<long long> vecRaw = blockWidths(raw, nViewW, 60);
+    bool bRawVaries = false;
+    for (int k = 1; k < vecRaw.size(); ++k) if (vecRaw[k] != vecRaw[0]) { bRawVaries = true; break; }
+    INFO("未吸附时首块宽 = " << vecRaw[0] << "，是否出现过不同宽度 = " << bRawVaries);
+    CHECK(bRawVaries);
+
+    // ③ 奇数档也要成立（第一版对齐的是范围起点而不是像素边界，倍率 3 时边界落在半个屏幕像素上，
+    //    取整摇摆、块又不匀。这一条专门钉那个坑）
+    for (double dZ : {1.0, 2.0, 3.0, 5.0, 7.0}) {
+        const ViewRect p = rectAtZoom(dZ, 255.5, 319.5, nViewW, nViewH);
+        const QVector<long long> vec = blockWidths(p, nViewW, 40);
+        for (int k = 1; k < vec.size(); ++k) {
+            INFO("倍率 " << dZ << " 第 " << k << " 块宽 = " << vec[k] << "，首块 = " << vec[0]);
+            CHECK(vec[k] == vec[0]);
+        }
+        CHECK(vec[0] == static_cast<long long>(dZ));
+    }
+}
+
+TEST_CASE("视图几何 09-21: 记一笔——imageToWidget 与 set_part 的口径差一个像素") {
+    // 20260921 ZJH 这条**不是在断言谁对**，是把一个查出来的既有不一致钉在案上，免得它悄悄变。
+    //
+    // imageToWidget 按**跨度**做线性映射（dCol1 → x=0、dCol2 → x=视图宽），每像素步长 = 视图宽 / width()；
+    // 而 HALCON 的 set_part 是**含端点**的，视野像素数 = width() + 1，每像素 = 视图宽 / (width()+1)。
+    // 两者差一个像素：640 px 宽的图在 1280 px 窗口里，前者算出 2.0031 后者算出 2.0000。
+    // 后果是叠加图元相对底图会**渐进偏移**（640 个像素累计约 1.6 个屏幕像素），高倍率下看得出来。
+    //
+    // 没有当场改，因为改哪一边取决于 HALCON set_part 的实际渲染口径（要实机验），
+    // 而且 imageToWidget / widgetToImage 是 GlImageView 与 TestTileGrid 的往返用例钉着的，
+    // 动它要连那一批一起重验——属于另一件事。
+    ViewRect p;
+    p.dCol1 = 0.0; p.dCol2 = 639.0; p.dRow1 = 0.0; p.dRow2 = 479.0;
+    double dX0 = 0.0, dX1 = 0.0, dY = 0.0;
+    imageToWidget(p, 1280, 960, 0.0, 0.0, &dX0, &dY);
+    imageToWidget(p, 1280, 960, 0.0, 1.0, &dX1, &dY);
+    const double dStepWidget = dX1 - dX0;
+    const double dStepPart = zoomOf(p, 1280);
+    INFO("imageToWidget 步长 = " << dStepWidget << "，set_part 口径 = " << dStepPart);
+    CHECK(dStepPart == doctest::Approx(2.0));                    // 含端点：1280 / 640
+    CHECK(dStepWidget == doctest::Approx(1280.0 / 639.0));       // 跨度：1280 / 639
+    CHECK(dStepWidget != doctest::Approx(dStepPart));            // 两者确实不同——这就是要记的那一笔
+}
+
+TEST_CASE("视图几何 09-21: rectAtZoom 给出的矩形交给 set_part 后倍率是精确整数倍") {
+    // 20260921 ZJH HALCON 按 (col2-col1+1) 算视野像素数，所以必须 (width()+1) * zoom == 视图宽，
+    // 差半个像素都会让块边界落在半个屏幕像素上、取整后又不匀了
+    for (double dZoom : {1.0, 2.0, 3.0, 8.0, 0.5, 1.0 / 3.0, 1.0 / 10.0}) {
+        const ViewRect p = rectAtZoom(dZoom, 255.5, 319.5, 1584, 1236);
+        INFO("倍率 " << dZoom << " → 宽 " << (p.width() + 1.0));
+        CHECK((p.width() + 1.0) * dZoom == doctest::Approx(1584.0).epsilon(1e-9));
+        CHECK((p.height() + 1.0) * dZoom == doctest::Approx(1236.0).epsilon(1e-9));
+        CHECK(zoomOf(p, 1584) == doctest::Approx(dZoom).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("视图几何 09-21: 吸附保住视野中心，偏移不超过一个屏幕像素") {
+    // 20260921 ZJH 起点要对齐到格子，所以中心会被挪一点点——但**只能挪不到一格**，
+    // 一格 = 1/倍率 个图像像素 = 恰好一个屏幕像素。挪多了用户会看见画面跳
+    const int nViewW = 1584, nViewH = 1236;
+    const ViewRect raw = fitRect(640, 512, nViewW, nViewH);
+    const ViewRect snapped = snapRect(raw, nViewW, nViewH);
+    const double dZoom = zoomOf(snapped, nViewW);
+    const double dCenColRaw = (raw.dCol1 + raw.dCol2) / 2.0;
+    const double dCenColNew = (snapped.dCol1 + snapped.dCol2) / 2.0;
+    INFO("中心列 " << dCenColRaw << " → " << dCenColNew << "，一格 = " << (1.0 / dZoom));
+    CHECK(std::abs(dCenColNew - dCenColRaw) <= 1.0 / dZoom + 1e-9);
+}
+
+TEST_CASE("视图几何 09-21: 坏输入不崩、原样返回") {
+    ViewRect p;
+    p.dCol1 = 0.0; p.dCol2 = 639.0; p.dRow1 = 0.0; p.dRow2 = 479.0;
+    // 视图尺寸非法：原样返回，交给调用方走 fitToWindow（与 resizeRect 的既有约定一致）
+    const ViewRect q = snapRect(p, 0, 0);
+    CHECK(q.dCol1 == doctest::Approx(p.dCol1));
+    CHECK(q.dCol2 == doctest::Approx(p.dCol2));
+    // rectAtZoom 的倍率非法：返回全零矩形，不产生 inf/NaN 往下游传
+    const ViewRect r = rectAtZoom(0.0, 100.0, 100.0, 1584, 1236);
+    CHECK(std::isfinite(r.dCol1));
+    CHECK(std::isfinite(r.dCol2));
+    CHECK(zoomOf(p, -5) == doctest::Approx(1.0));
+}
+

@@ -42,6 +42,46 @@ void widgetToImage(const ViewRect& part, int nViewW, int nViewH, int nX, int nY,
 // 成对测（TestTileGrid.cpp 有往返用例），免得各推一遍公式推出半像素偏差。出参 double，取整留给画的那一刻
 void imageToWidget(const ViewRect& part, int nViewW, int nViewH, double dRow, double dCol, double* pX, double* pY);
 
+// ---------------------------------------------------------------------------
+// 20260921 ZJH 整数倍缩放吸附（移植自 claude/zen-kowalevski-feae77 的想法，实现按当前 ViewRect 模型重写）
+//
+// 要解决的观感问题：最近邻显示下，连续倍率会让每个图像像素变成宽窄不匀的屏幕像素块。
+// 640 宽的图放进 1584 宽的窗口是 2.414 倍，于是有的像素占 2 个屏幕像素、有的占 3 个，
+// 排成条纹；HDevelop 在整数档位下每个像素是均匀方块，这就是两边观感的差别（两边都不插值）。
+//
+// **为什么不照搬原分支**：那条分支把视图状态从「可视矩形」整体换成了「倍率 + 中心」（ViewState），
+// 而 main 此后两周里 ViewRect 已经被 GlImageView / TileGrid / ImagePyramid / RegionEditSession
+// 五处用着，原分支还删掉了 main 后来新增的 imageToWidget（GlImageView 与 TestTileGrid 都在用）——
+// 整体替换会直接编译不过。所以这里保留 ViewRect 作为状态，只在**产生矩形的那一刻**把倍率吸到档位、
+// 把范围起点对齐到格子；resizeRect 本来就保倍率，于是档位能自己延续下去。
+//
+// **只有 HalconView 用它**：GlImageView 走金字塔 + GL 采样，有自己的滤波，吸附对它只会平白添留白。
+
+// 20260921 ZJH 从可视矩形读出当前倍率（屏幕像素 / 图像像素）。
+// **必须用 width() + 1**：set_part 的四个数是含端点的像素坐标，col1=10、col2=19 覆盖的是 10 个像素而不是 9 个。
+// width() 返回的是跨度（dCol2 - dCol1），直接拿它当像素数会让倍率永远差一点点，吸附就再也对不准
+double zoomOf(const ViewRect& part, int nViewW);
+
+// 20260921 ZJH 吸附到档位：≥1 向下取整（2.414 → 2）；<1 取 1/n，n = ceil(1/z)（0.108 → 1/10）。
+// 夹在 [1/64, 32]。缩小封底取 1/64 而不是原分支的 1/8 —— 本项目的 20 MP 图（5472×3648）放进
+// 节点设置窗 592 px 宽的预览里需要 1/10，按 1/8 封底根本放不下。非正数 / NaN 一律回 1:1
+double snapZoom(double dZoom);
+
+// 20260921 ZJH 滚轮一格走一档：bIn = 放大（2→3、1/2→1），否则缩小（2→1、1→1/2）。到顶/到底原地不动。
+// 先吸附再走档，历史状态里混进来的非档位倍率也能走对
+double stepZoom(double dZoom, bool bIn);
+
+// 20260921 ZJH 按给定倍率重建可视矩形：保住 dCenterRow/dCenterCol 这个图像点落在视图中心，
+// 并把范围起点对齐到 1/倍率 的格子——像素块边界因此落在整数屏幕像素上，块大小才均匀。
+// 出来的矩形满足 (width() + 1) * dZoom == nViewW（精确整数倍），把它交给 set_part，
+// HALCON 算出来的倍率就正好是 dZoom
+ViewRect rectAtZoom(double dZoom, double dCenterRow, double dCenterCol, int nViewW, int nViewH);
+
+// 20260921 ZJH 把一个现成的矩形规整到档位：中心不动，倍率取 snapZoom(当前倍率)，起点重新对齐。
+// 用在「尺寸变化 / 平移之后」——那两处不改倍率，只需要把起点重新贴回格子
+ViewRect snapRect(const ViewRect& part, int nViewW, int nViewH);
+// ---------------------------------------------------------------------------
+
 // 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）。
 // 20260907 ZJH U1-a Task 4：实现改按 Theme::instance().tokens() 取色（colorOk/colorNg/colorAccent），签名
 // 原样保留——返回指针指向函数内部 static 缓冲区，调用方须拿到即用（HalconView::drawOverlays 单条语句内用完），
