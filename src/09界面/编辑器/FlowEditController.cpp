@@ -185,6 +185,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &FlowEditController::onNodeSelected);
+    // 20260923 ZJH 顺手转发给宿主：运行画面据此把「模板设置」按钮的可用性跟上（见头文件那段理由）
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &FlowEditController::selectedNodeChanged);
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode);
@@ -329,6 +331,11 @@ QWidget* FlowEditController::flowListWidget() const { return m_pFlowList; }
 QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
 QWidget* FlowEditController::propsWidget()    const { return m_pProps; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
+
+QString FlowEditController::currentNode() const {
+    // 20260923 ZJH 画布的单选就是答案；多选或没选一律返回空串（FlowCanvas::selectedNode 的既有约定）
+    return m_pCanvas ? m_pCanvas->selectedNode() : QString();
+}
 
 void FlowEditController::fitCanvas() {
     if (m_pCanvas) m_pCanvas->fitAll();

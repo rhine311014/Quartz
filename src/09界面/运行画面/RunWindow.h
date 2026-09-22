@@ -250,6 +250,18 @@ private:
     //
     // 三个时机：切进调机态（applyPanels）、左栏换工位（onStationSelected）、换方案（rebuildForNewSolution）
     void syncFlowEditorStation(bool bForce = false);
+
+    // 20260923 ZJH **"当前工位/当前节点"该问谁**——订正窗口收敛第②步留下的一个回归。
+    //
+    // 顶栏「模板设置」「标定」两个入口一直读 m_pRail 的选中。而第②步把 m_pRail 从调机态藏掉了
+    // （左栏让位给工具目录），于是调机态里它们读到的是**进调机态之前**留下的陈旧选中，
+    // 提示语还写着「先在左栏点一个节点」，而左栏根本没有那个列表——**按钮与提示都在说假话**。
+    //
+    // 真相按态分：生产态看左栏（那里确实有工位/节点栏），调机态看**画布**
+    // （流程清单与画布双向同步，两者是同一个选中）。两个访问器把这条分支收在一处，
+    // 免得每个入口各写一遍 if
+    QString effectiveStation() const;
+    QString effectiveNode() const;
     QWidget* panelWidget(const QString& strId) const;   // 面板 id → 部件，唯一的对应处
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的

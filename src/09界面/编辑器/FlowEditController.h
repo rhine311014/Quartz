@@ -125,6 +125,17 @@ public:
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
     void fitCanvas();
 
+    // 20260923 ZJH **谁是"当前工位/当前节点"的真相**（窗口收敛之后的订正）。
+    //
+    // 由来是一个真回归：顶栏「模板设置」「标定」两个入口一直读 `RunWindow::m_pRail` 的选中，
+    // 而窗口收敛第②步把 m_pRail 从调机态藏掉了（左栏让位给工具目录）——
+    // 于是那两个入口在调机态读到的是**进调机态之前**留下的陈旧选中，
+    // 提示语还写着「先在左栏点一个节点」，而左栏根本没有那个列表。
+    //
+    // 调机态里真正的选中在**画布/流程清单**上（两者双向同步），所以由本控制器来回答。
+    QString currentStation() const { return m_strStation; }
+    QString currentNode() const;
+
     // 20260922 ZJH **退出前的草稿收尾**（窗口收敛第③步）：草稿脏了问三选一、欠重建说一句、脏了存盘。
     // 返回假 = 用户按了取消或应用失败，**调用方必须中止关闭**。
     // 为什么做成显式方法而不是继续挂 closeEvent：本类第②步之后从不显示自己，
@@ -133,6 +144,12 @@ public:
     bool requestClose();
 
 signals:
+    // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
+    // 直接把 FlowCanvas 的信号暴露给宿主也行，但那会让宿主认识 FlowCanvas 这个类型；
+    // 本控制器已经是那些部件的唯一主人，转发一层更干净
+    void selectedNodeChanged(const QString& strNode);
+
+
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上

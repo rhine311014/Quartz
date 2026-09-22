@@ -321,19 +321,28 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::calibClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("做标定"))) return;
         if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1
-        const QString strStation = m_pRail->currentStation();
-        if (strStation.isEmpty()) { m_pFooter->showHint(QStringLiteral("先在左栏点一个工位，再点「标定」"), 3000); return; }
+        // 20260923 ZJH 改问 effectiveStation：调机态左栏已经没有工位栏了，见头文件那段
+        const QString strStation = effectiveStation();
+        if (strStation.isEmpty()) {
+            // 20260923 ZJH 提示语也要按态说对——指着一个当前看不见的面板让用户去点，比不提示更糟
+            m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
+                                    ? QStringLiteral("先在编辑区顶栏选一个工位，再点「标定」")
+                                    : QStringLiteral("先在左栏点一个工位，再点「标定」"), 3000);
+            return;
+        }
         emit calibRequested(strStation);
     });
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
         if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1
-        const QString strNode = m_pRail->currentNode();
+        const QString strNode = effectiveNode();
         if (strNode.isEmpty()) {
-            m_pFooter->showHint(QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
+            m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
+                                    ? QStringLiteral("先在画布上点一个节点，再点「模板设置」")
+                                    : QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
             return;
         }
-        emit nodeSetupRequested(m_pRail->currentStation(), strNode);
+        emit nodeSetupRequested(effectiveStation(), strNode);
     });
 
     // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
@@ -707,10 +716,33 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     // 20260922 ZJH 顶栏那颗「编辑流程」收掉：编辑区已经常驻调机态，按下「调机」的同一刻
     // 用户就看着它了，再留一颗按钮只会让人问"那这颗是干嘛的"
     if (m_pTopBar) m_pTopBar->setEditFlowEntryVisible(false);
+    // 20260923 ZJH 画布选中变了 → 「模板设置」按钮的可用性跟上。
+    // 不接这一条的话，用户在画布上点了个节点，按钮还灰着——而提示语让他"去画布上点一个节点"，
+    // 他明明点了。按钮与提示互相打脸是最招人烦的一类界面缺陷
+    connect(pEditor, &FlowEditController::selectedNodeChanged, this, [this](const QString& strNode) {
+        if (m_pTopBar) m_pTopBar->setNodeSetupEnabled(!strNode.isEmpty());
+    });
 }
 
 // 20260922 ZJH 让调机态那块编辑区跟上当前工位。见头文件：**装载由 FlowEditController::openStation 做**
 // （草稿仲裁全在那边），本窗口只决定要不要喊这一嗓子。
+// 20260923 ZJH 见头文件。**只在调机态且真接管了编辑器时**才问编辑器——
+// 无头/测试宿主没有接管，那时左栏仍然是唯一的选中来源
+QString RunWindow::effectiveStation() const {
+    if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup) {
+        const QString str = m_pFlowEditor->currentStation();
+        if (!str.isEmpty()) return str;
+    }
+    return m_pRail ? m_pRail->currentStation() : QString();
+}
+
+QString RunWindow::effectiveNode() const {
+    if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup) {
+        return m_pFlowEditor->currentNode();   // 画布没选中就是空串，与左栏那一侧同口径
+    }
+    return m_pRail ? m_pRail->currentNode() : QString();
+}
+
 void RunWindow::syncFlowEditorStation(bool bForce) {
     if (!m_pFlowEditor) return;
     // 20260922 ZJH 生产态早退：编辑区此刻不在屏上，喊了也白喊，还会平白弹出草稿三选一
@@ -1204,7 +1236,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // TopBar::nodeSetupClicked 那条 lambda 的空节点兜底，只得到一句「先在左栏点一个节点」，界面自相矛盾
     // （按钮亮着却按不动）。判据与 onStationSelected / onNodeSelected 两处逐字一致（都问 currentNode()），
     // 三处同一种说法；写成现问而不是直接 false，是为了将来 clearCurrentNode 若改成"保留同名节点"能一起跟上
-    m_pTopBar->setNodeSetupEnabled(!m_pRail->currentNode().isEmpty());
+    m_pTopBar->setNodeSetupEnabled(!effectiveNode().isEmpty());   // 20260923 ZJH 改问 effectiveNode，理由见头文件
     setTileNodeFilter(strStation, QString());   // 20260907 ZJH U1-c Task 3：原 m_pView->setNodeFilter()——节点过滤器现在挂在这个工位那一格的视图上
     m_pChecks->setNodeFilter(QString());
     // 20260907 ZJH 判定块摆 Idle（"根本没在跑"）而不是 None（"跑着但答不出合格与否"，VerdictBlock.h 类头
