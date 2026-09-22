@@ -24,6 +24,12 @@ struct PropertyRow {
     QString          strFileFilter; // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
 };
 
+// 20260922 ZJH 参数提示的**兜底文案**（用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」）。
+// 放在这里而不是 PropertyPanel.cpp 的匿名命名空间里，是为了**能被单元用例直接调**：
+// PropertyRow 是纯数据，这个函数也是纯函数，不碰任何 QWidget——测试进程只有 QCoreApplication，
+// 建部件会当场中止，而这一条可以真跑起来断言。属性表在 strTip 为空时用它顶上
+QString fallbackTip(const PropertyRow& row);
+
 // 20260904 ZJH 终审 I5：编辑器交上来的值与这一行当前值是不是同一个值（按 ParamType 归一化后比较）。
 // 为什么需要它：QAbstractSpinBox::focusOutEvent 末尾**无条件** emit editingFinished()（Qt 源码里
 // d->pendingEmit 只挡 interpret()，不挡这条 emit），QLineEdit 在输入可接受时同样无条件发。于是把焦点从一个

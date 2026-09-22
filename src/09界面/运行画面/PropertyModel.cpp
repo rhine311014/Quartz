@@ -1,10 +1,53 @@
 #include "PropertyModel.h"
+#include <algorithm>   // 20260922 ZJH fallbackTip 里 std::max 钳小数位
 
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：「输入图键」的下拉候选要问"谁出图"
 #include "ToolCatalog.h"    // 20260918 ZJH P1：下拉里带上算子的中文名（「预处理（预处理）」读着比裸键名清楚）
 #include "ViewGeometry.h"
 
 namespace quartz::ui {
+
+// 20260922 ZJH **提示的兜底**（用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」）。
+// 光把 tooltip 接到控件上还不够：很多参数的 strTip 压根是空的——`dbl()`/`integer()` 这些
+// helper 的提示是**最后一个可选实参**，没传就是空串。形状匹配里「最低分数」「起始角」「角度范围」
+// 三个**现场档**（用户最常停的那几行）都是七参调用，一个字的提示都没有。只接管线的话，
+// 用户停上去仍旧什么都不出，看起来跟没修一样。
+// 于是：没写提示的，就用**规格里本来就有的东西**现拼一句——键名、取值范围、缺省值。
+// 这不是编造信息：这四样都是 ParamSpec 已声明的事实，只是以前没人拿去显示。
+// 真提示照旧优先，这里只兜底空的那一批。写成一个纯函数，两处表（编辑器右栏 / 节点设置）共用
+QString fallbackTip(const PropertyRow& row) {
+    QStringList lstPart;                                        // 各段先收集，最后用 " · " 串起来
+    lstPart << QStringLiteral("键名 %1").arg(row.strKey);       // 键名永远给：查方案 JSON、对文档都靠它
+    switch (row.type) {
+    case abi::ParamType::Int:
+    case abi::ParamType::Double: {
+        // 数值型：范围最有用——用户填不进去的时候，第一个想知道的就是上下界
+        const bool bInt = (row.type == abi::ParamType::Int);     // 整数不带小数位，按 nDecimals 格式化会显得啰嗦
+        auto fmt = [&](const QVariant& v) {
+            return bInt ? QString::number(v.toInt())
+                        : QString::number(v.toDouble(), 'f', std::max(0, row.nDecimals));
+        };
+        if (row.varMin.isValid() && row.varMax.isValid())        // 两端都声明了才说"范围"，只有一端时说不清楚
+            lstPart << QStringLiteral("范围 %1 ~ %2%3").arg(fmt(row.varMin), fmt(row.varMax), row.strSuffix);
+        if (row.varDefault.isValid())
+            lstPart << QStringLiteral("缺省 %1%2").arg(fmt(row.varDefault), row.strSuffix);
+        if (row.bOddOnly) lstPart << QStringLiteral("只能取奇数");   // 核宽这类参数偶数会被悄悄改掉，必须说
+        break;
+    }
+    case abi::ParamType::Enum:
+        // 枚举：把可选项列出来。下拉本身已经能看见，但悬停时不用展开就知道有哪几档
+        if (!row.lstEnumText.isEmpty()) lstPart << QStringLiteral("可选 %1").arg(row.lstEnumText.join(QStringLiteral(" / ")));
+        break;
+    case abi::ParamType::Bool:
+        if (row.varDefault.isValid())
+            lstPart << QStringLiteral("缺省 %1").arg(row.varDefault.toBool() ? QStringLiteral("是") : QStringLiteral("否"));
+        break;
+    default:
+        break;   // Text/File/Folder/Button/Roi：范围与缺省都没有意义，只给键名
+    }
+    return lstPart.join(QStringLiteral(" · "));
+}
+
 
 bool sameAsRowValue(const PropertyRow& row, const QVariant& value) {
     const QVariant& varCur = row.varValue;

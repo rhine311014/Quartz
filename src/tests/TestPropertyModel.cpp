@@ -319,3 +319,78 @@ TEST_CASE("PropertyModel 09-18: 图像源的图片路径——单张图片是 Fi
     CHECK(typeOfImageFile(QStringLiteral("folder")) == ParamType::Folder);   // 图片文件夹 → 选目录
     CHECK(typeOfImageFile(QStringLiteral("camera")) == ParamType::File);     // 相机来源：这一行本就不显示，类型保持缺省
 }
+
+// 20260922 ZJH 用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」。
+// 管线那一半（把 tooltip 挂到第二列的控件上）是 QWidget 的事，测试进程只有 QCoreApplication，
+// 建部件会当场中止，测不了；**但文案这一半是纯函数，可以真断言**，所以这里只钉文案。
+// 要钉的是一条事实：算子没写提示的参数，悬停时也必须有东西可看——而这类参数不是少数，
+// 形状匹配「最低分数 / 起始角 / 角度范围」这三个**现场档**（用户最常停的几行）都没写
+TEST_CASE("属性表兜底提示: 算子没写提示时，用规格现拼一句") {
+    SUBCASE("数值型给出键名、范围与缺省") {
+        PropertyRow row;
+        row.strKey = QStringLiteral("minScore");
+        row.type = ParamType::Double;
+        row.varMin = 0.1; row.varMax = 1.0; row.varDefault = 0.5;
+        row.nDecimals = 2;
+        const QString strTip = fallbackTip(row);
+        CHECK(!strTip.isEmpty());                                  // ① 最要紧的一条：不能是空的
+        CHECK(strTip.contains(QStringLiteral("minScore")));        // ② 键名要在——查方案 JSON 靠它
+        CHECK(strTip.contains(QStringLiteral("0.10")));            // ③ 下界
+        CHECK(strTip.contains(QStringLiteral("1.00")));            // ④ 上界：填不进去时第一个想知道的就是它
+        CHECK(strTip.contains(QStringLiteral("0.50")));            // ⑤ 缺省：调坏了要能退回去
+    }
+
+    SUBCASE("带单位的角度参数，范围与缺省都要带上单位") {
+        PropertyRow row;
+        row.strKey = QStringLiteral("angleExtent");
+        row.type = ParamType::Double;
+        row.varMin = 0.0; row.varMax = 360.0; row.varDefault = 5.0;
+        row.nDecimals = 1;
+        row.strSuffix = QStringLiteral("°");
+        const QString strTip = fallbackTip(row);
+        CHECK(strTip.contains(QStringLiteral("360.0°")));     // 没有单位的「360」会被当成别的量纲
+    }
+
+    SUBCASE("只能取奇数要说出来——偶数会被悄悄改掉") {
+        PropertyRow row;
+        row.strKey = QStringLiteral("maskSize");
+        row.type = ParamType::Int;
+        row.varMin = 3; row.varMax = 51; row.varDefault = 7;
+        row.bOddOnly = true;
+        CHECK(fallbackTip(row).contains(QStringLiteral("奇数")));
+    }
+
+    SUBCASE("枚举列出可选项，不用展开下拉就知道有几档") {
+        PropertyRow row;
+        row.strKey = QStringLiteral("searchMode");
+        row.type = ParamType::Enum;
+        row.lstEnumText = QStringList{QStringLiteral("整幅图"), QStringLiteral("指定区域")};
+        const QString strTip = fallbackTip(row);
+        CHECK(strTip.contains(QStringLiteral("整幅图")));
+        CHECK(strTip.contains(QStringLiteral("指定区域")));
+    }
+
+    SUBCASE("没有范围可说的类型也至少给键名，绝不返回空串") {
+        for (ParamType t : {ParamType::Text, ParamType::Button,
+                                 ParamType::Roi, ParamType::File, ParamType::Folder}) {
+            PropertyRow row;
+            row.strKey = QStringLiteral("refImage");
+            row.type = t;
+            CHECK(!fallbackTip(row).isEmpty());   // 空串 = 悬停没反应 = 这个 bug 又回来了
+        }
+    }
+}
+
+// 20260922 ZJH 上一条测的是函数本身；这一条测的是**真实算子的规格里确实有没写提示的参数**——
+// 也就是「兜底不是多余的」。若哪天有人把提示补齐了，这条会红，那时删掉它即可（是好消息）。
+// 反过来更重要：它挡住「把兜底删掉、理由是反正提示都写了」这种改动
+TEST_CASE("属性表兜底提示: 现场档确实存在没写提示的参数，兜底不是多余的") {
+    const QVector<ParamSpec> vecSpecs = toolRegistry().paramSpecs(QStringLiteral("ShapeMatch"));
+    REQUIRE(!vecSpecs.isEmpty());                 // 先判长度再取值（Debug 版 Qt 越界会弹模态框挂住进程）
+
+    int nFieldNoTip = 0;                          // 现场档里没写提示的个数
+    for (const ParamSpec& spec : vecSpecs) {
+        if (spec.tier == ParamTier::Field && spec.strTip.isEmpty()) ++nFieldNoTip;
+    }
+    CHECK(nFieldNoTip > 0);                       // 有就说明兜底在干实事（当前是 minScore / angleStart / angleExtent 等）
+}

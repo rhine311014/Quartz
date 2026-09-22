@@ -222,14 +222,23 @@ void PropertyPanel::rebuild() {
             }
             auto* pLeaf = new QTreeWidgetItem(pGroupItem);
             pLeaf->setText(0, row.strLabel);
-            pLeaf->setToolTip(0, row.strTip);
+            // 20260922 ZJH 提示要**两列都设、而且要设到控件上**（用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」）。
+            // 原先只有 setToolTip(0, ...)：第二列被 setItemWidget 放的编辑控件整个盖住，
+            // QTreeWidgetItem 那一格的提示根本露不出来——鼠标停在**值**那边（多数人下意识停的位置）什么都没有。
+            // 三处一起设：列 0 的名字、列 1 的单元格（控件没铺满时露出的那点空白）、以及控件本身
+            // 算子写了提示就用它；没写的用规格现拼一句（见 fallbackTip）——保证任何一行停上去都有东西
+            const QString strTip = row.strTip.isEmpty() ? fallbackTip(row) : row.strTip;
+            pLeaf->setToolTip(0, strTip);
+            pLeaf->setToolTip(1, strTip);
             if (m_bReadOnly) {
                 // 20260907 ZJH 只读：第二列放纯文字 QLabel，不进 m_mapEditors——没有编辑器，refresh() 也无值可回写
                 QWidget* pValue = makeReadOnlyLabel(row);
+                pValue->setToolTip(strTip);
                 m_pTree->setItemWidget(pLeaf, 1, pValue);
             } else {
                 QWidget* pEditor = makeEditor(row);
                 pEditor->setProperty("qzKey", row.strKey);   // 20260904 ZJH 简报要求的调试线索：本实现用 m_mapEditors 按键回写，这个属性备用（例如以后用 Qt 检查器核对某个控件对应哪个键）
+                pEditor->setToolTip(strTip);
                 m_pTree->setItemWidget(pLeaf, 1, pEditor);
                 m_mapEditors.insert(row.strKey, pEditor);
             }
