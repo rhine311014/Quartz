@@ -95,6 +95,8 @@ add_library(quartz_vision STATIC
     # （本类不认识 SolutionAssembler），于是回滚这条几乎撞不到的路径可以被完整单测
     RecipeManager.h
     RecipeManager.cpp
+    RecipeDoc.h
+    RecipeDoc.cpp
     # 20260913 ZJH M5：标定与物理单位（A-19）。CalibTable 是 abi::ICalibView 的唯一实现，
     # 也是 <工位>.calib.json 的唯一读写方，运行期每个工位注入一个；求解在 CalibSolver 里，只在向导与单测跑
     CalibTable.h

@@ -278,6 +278,7 @@ add_executable(quartz_tests
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
     TestPropertyModel.cpp
+    TestRecipeDoc.cpp
     TestAlarmBridge.cpp
     TestSoakVerdict.cpp
     # 20260906 ZJH U1-a Task 1：主题引擎令牌表 + QSS 生成 + 深浅切换/持久化用例

@@ -44,6 +44,20 @@ bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
     pOut->nRecipeNo = nNo > 0 ? nNo : 0;
     pOut->bExplicitNo = nNo > 0;
     pOut->bNoConflict = false;
+    // 20260922 ZJH **配方层**（用户 09-22）：有 flow 键就说明这是一份 `.recipe.json`——它只装参数，
+    // 装载时要先读 flows/<flow>.flow.json 再合成。老的整份方案没有这个键，strFlow 留空。
+    // 这里只**认出**是哪一种，不去读那个流程文件：名片函数的约定是"只读 name 与 recipeNo、
+    // 不解析工位与流程"（见头文件），扫目录时为每一份都去连读第二个文件会把打开下拉的开销翻倍
+    pOut->strFlow = obj.value(QStringLiteral("flow")).toString();
+    // 20260922 ZJH 名字兜底那一段在上面已经跑过了，但对 .recipe.json 要**再修一次**：
+    // completeBaseName() 对 "φ8小件.recipe.json" 给出的是 "φ8小件.recipe"（它只去掉最后一个扩展名），
+    // 下拉里会显示成「φ8小件.recipe」。只在没写 name 时才走到这里
+    if (!pOut->strFlow.isEmpty() && obj.value(QStringLiteral("name")).toString().isEmpty()) {
+        const QString strFile = QFileInfo(strPath).fileName();
+        if (strFile.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive)) {
+            pOut->strName = strFile.left(strFile.size() - static_cast<int>(qstrlen(".recipe.json")));
+        }
+    }
     return true;
 }
 
@@ -88,6 +102,11 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors) {
     // 哪份方案"影响到 PLC 的型号对应关系——改一下参数，型号号就变了，这是绝不能有的
     const QFileInfoList lstFiles = dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const QFileInfo& fi : lstFiles) {
+        // 20260922 ZJH **流程文档不是配方**，不进换型下拉（用户 09-22：「流程是流程配方是配方」）。
+        // 流程本来住在 flows/ 目录，正常不会出现在这里；但现场手工拷文件是常事，
+        // 一份 .flow.json 落进 recipes/ 就会在换型下拉里多出一个"切过去会把参数全变成基准值"的
+        // 危险选项。静默跳过而不报错：它不是坏文件，只是放错了地方
+        if (fi.fileName().endsWith(QStringLiteral(".flow.json"), Qt::CaseInsensitive)) continue;
         RecipeInfo info;
         QString strErr;
         if (!readRecipeInfo(fi.absoluteFilePath(), &info, &strErr)) {

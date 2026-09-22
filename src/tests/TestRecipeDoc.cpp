@@ -1,0 +1,313 @@
+// 20260922 ZJH **配方层**（用户 09-22 的概念纠正：流程是流程、配方是配方）。
+//
+// 为什么这一层非测不可：合成（流程骨架 + 配方 → 可跑的 Solution）是**装载期**的事，
+// 一旦装错，错的参数会一路跑到产线上，而现场看到的现象只是"这个型号的结果不对"——
+// 离真正的原因隔着整条链路。而且最危险的三条规则都是"不失败"的路径
+// （节点增了、节点删了、配方装错流程），不写用例根本不会有人手工走到。
+//
+// 本文件只依赖 QtCore + vision，测试进程只有 QCoreApplication 也能跑。
+#include <doctest/doctest.h>
+
+#include "RecipeDoc.h"
+#include "PluginHost.h"
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+
+using namespace quartz::vision;
+using namespace quartz::abi;
+
+namespace {
+
+ToolRegistry& docRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+// 20260922 ZJH 一份最小流程骨架：一个工位、两个节点。节点类型取真实算子，
+// 这样"按规格缺省补齐"那条路才是真的走了注册表，不是拿空表糊弄过去
+Solution makeFlowDoc() {
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");   // 流程名 = Solution::strName
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    FlowNode match;
+    match.strName = QStringLiteral("轮廓匹配");
+    match.strType = QStringLiteral("ShapeMatch");
+    match.params.set(QStringLiteral("minScore"), 0.5);   // 流程里的基准值
+    st.flow.nodes << src << match;
+    sol.stations << st;
+    return sol;
+}
+
+RecipeDoc makeRecipe(double dMinScore) {
+    RecipeDoc doc;
+    doc.strName = QStringLiteral("φ8 小件");
+    doc.strFlow = QStringLiteral("AA区圆角");
+    ParamSet ps;
+    ps.set(QStringLiteral("minScore"), dMinScore);
+    doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配")), ps);
+    ParamSet psSrc;
+    psSrc.set(QStringLiteral("delayMs"), 1);
+    doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("图像源")), psSrc);
+    return doc;
+}
+
+const FlowNode* findNode(const Solution& sol, const QString& strNode) {
+    for (const StationDef& st : sol.stations) {
+        for (const FlowNode& n : st.flow.nodes) {
+            if (n.strName == strNode) return &n;
+        }
+    }
+    return nullptr;
+}
+
+}   // namespace
+
+TEST_CASE("配方文档: JSON 往返，未知键不丢，字节可复现") {
+    RecipeDoc doc = makeRecipe(0.62);
+    doc.nRecipeNo = 3;
+    doc.strAssetDir = QStringLiteral("assets/φ8小件");
+    doc.extra.insert(QStringLiteral("将来某个线加的字段"), QStringLiteral("别吃掉我"));
+
+    RecipeDoc back;
+    QString strErr;
+    REQUIRE(back.fromJson(doc.toJson(), &strErr));
+    CHECK(strErr.isEmpty());
+    CHECK(back.strName == doc.strName);
+    CHECK(back.strFlow == doc.strFlow);
+    CHECK(back.nRecipeNo == 3);
+    CHECK(back.strAssetDir == doc.strAssetDir);
+    CHECK(back.mapParams.size() == 2);
+    CHECK(back.mapParams.value(QStringLiteral("工位1/轮廓匹配")).value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.62));
+    // 未知键要原样回来——别的线往配方里加字段时不能被我们悄悄吃掉
+    CHECK(back.extra.value(QStringLiteral("将来某个线加的字段")).toString() == QStringLiteral("别吃掉我"));
+
+    SUBCASE("没写 flow 的配方直接拒绝装载") {
+        // 不知道挂哪条流程的配方是个空壳，与其装出来让人在现场纳闷，不如当场说清楚
+        QJsonObject o = doc.toJson();
+        o.remove(QStringLiteral("flow"));
+        RecipeDoc bad;
+        QString strWhy;
+        CHECK_FALSE(bad.fromJson(o, &strWhy));
+        CHECK(strWhy.contains(QStringLiteral("flow")));
+    }
+
+    SUBCASE("没固化过的编号不写进文件") {
+        // 每份配方都凭空多一行 "recipeNo": 0 既没含义，又会让人以为 0 是个真型号
+        RecipeDoc noNo = makeRecipe(0.5);
+        CHECK(noNo.nRecipeNo == 0);
+        CHECK_FALSE(noNo.toJson().contains(QStringLiteral("recipeNo")));
+    }
+}
+
+TEST_CASE("配方合成: 配方的参数覆盖流程的基准值") {
+    const Solution flow = makeFlowDoc();
+    const RecipeDoc recipe = makeRecipe(0.62);   // 流程基准是 0.5，配方要 0.62
+
+    Solution out;
+    QString strErr;
+    QStringList lstWarn;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr, &lstWarn));
+    CHECK(strErr.isEmpty());
+
+    const FlowNode* pNode = findNode(out, QStringLiteral("轮廓匹配"));
+    REQUIRE(pNode != nullptr);
+    CHECK(pNode->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.62));   // 配方赢
+    CHECK(out.strName == QStringLiteral("φ8 小件"));   // 界面上显示的是配方名，不是流程名
+    CHECK(lstWarn.isEmpty());                          // 节点一一对上，没有可告警的
+
+    SUBCASE("工位、相机、link 这些跟着流程走，配方不碰") {
+        REQUIRE(out.stations.size() == 1);
+        CHECK(out.stations.at(0).strName == QStringLiteral("工位1"));
+        CHECK(out.stations.at(0).flow.nodes.size() == 2);
+    }
+}
+
+TEST_CASE("配方合成: 流程后来加的节点——按缺省补齐并标出来，不是失败") {
+    // 这是最要紧的一条"不失败"路径。流程加节点是正常演进，若为此让所有旧配方当场作废，
+    // 用户那句「切换成旧配方也能生产旧型号」就直接废了
+    Solution flow = makeFlowDoc();
+    FlowNode added;
+    added.strName = QStringLiteral("新加的卡尺");
+    added.strType = QStringLiteral("Caliper");
+    flow.stations[0].flow.nodes << added;
+
+    const RecipeDoc recipe = makeRecipe(0.62);   // 这份老配方里没有「新加的卡尺」
+
+    Solution out;
+    QString strErr;
+    QStringList lstWarn;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr, &lstWarn));   // ① 必须成功
+
+    const FlowNode* pAdded = findNode(out, QStringLiteral("新加的卡尺"));
+    REQUIRE(pAdded != nullptr);
+    // ② 参数要按**规格缺省**真的填上，不能是空集——空集会让算子 applyParams 拿不到必填键
+    CHECK(pAdded->params.keys().size() > 0);
+    // ③ 要标出来，界面据此提示「本配方尚未设定这个节点」。不标的话用户永远不知道这里是缺省值
+    CHECK(pAdded->extra.value(QStringLiteral("recipeUnset")).toBool());
+    // ④ 告警里要点名是哪个节点，不能只说"有节点没设"
+    CHECK(lstWarn.size() == 1);
+    CHECK(lstWarn.at(0).contains(QStringLiteral("新加的卡尺")));
+    // ⑤ 配方里**有**的那个节点不能被误标
+    const FlowNode* pMatch = findNode(out, QStringLiteral("轮廓匹配"));
+    REQUIRE(pMatch != nullptr);
+    CHECK_FALSE(pMatch->extra.contains(QStringLiteral("recipeUnset")));
+}
+
+TEST_CASE("配方合成: 反复合成时，上一次的「尚未设定」要清掉") {
+    // 同一个 Solution 对象会被反复合成（换配方就是再合成一次）。上一次留下的 recipeUnset
+    // 不清的话会一直挂着，界面上那句「本配方尚未设定」就永远消不掉——用户补完参数也消不掉
+    Solution flow = makeFlowDoc();
+    FlowNode added;
+    added.strName = QStringLiteral("新加的卡尺");
+    added.strType = QStringLiteral("Caliper");
+    flow.stations[0].flow.nodes << added;
+
+    Solution out;
+    QString strErr;
+    // 第一次：用没有该节点的老配方合成 → 标上 recipeUnset
+    REQUIRE(composeSolution(flow, makeRecipe(0.62), docRegistry(), &out, &strErr));
+    REQUIRE(findNode(out, QStringLiteral("新加的卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());
+
+    // 第二次：换一份**补齐了**该节点的配方。注意底稿仍然是 flow（干净的），
+    // 但真实场景里底稿可能就是上一次的产物，所以清标记这件事必须由 compose 自己负责
+    RecipeDoc full = makeRecipe(0.7);
+    ParamSet ps;
+    ps.set(QStringLiteral("threshold"), 30.0);
+    full.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("新加的卡尺")), ps);
+
+    Solution out2 = out;   // 拿**带着标记的那份**当底稿，这才是会咬人的那条路
+    REQUIRE(composeSolution(out2, full, docRegistry(), &out2, &strErr));
+    CHECK_FALSE(findNode(out2, QStringLiteral("新加的卡尺"))->extra.contains(QStringLiteral("recipeUnset")));
+}
+
+TEST_CASE("配方合成: 合成产物要保住流程身份，不能因为名字换成配方名就丢了") {
+    // 这条是被上面那条用例逼出来的：合成时 name 要换成配方名（界面上用户认的是配方），
+    // 于是合成产物就说不出"这份跑的是哪条流程"了。而「另存为新配方」要知道往哪条流程上挂、
+    // 下发给从机也要报流程身份——丢了这两件都做不成。第一版实现真的丢了，用例当场红
+    const Solution flow = makeFlowDoc();
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(flow, makeRecipe(0.62), docRegistry(), &out, &strErr));
+
+    CHECK(out.strName == QStringLiteral("φ8 小件"));              // 显示名 = 配方名
+    CHECK(flowNameOf(out) == QStringLiteral("AA区圆角"));         // 但身份还是那条流程
+    CHECK(flowNameOf(flow) == QStringLiteral("AA区圆角"));        // 流程文档本身的身份就是它的 name
+
+    SUBCASE("合成产物能再次当底稿——换配方走的就是这条路") {
+        Solution again;
+        REQUIRE(composeSolution(out, makeRecipe(0.8), docRegistry(), &again, &strErr));
+        CHECK(findNode(again, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+              == doctest::Approx(0.8));
+        CHECK(flowNameOf(again) == QStringLiteral("AA区圆角"));   // 反复合成也不丢身份
+    }
+
+    SUBCASE("身份对不上照旧拒绝——保住身份不等于放宽校验") {
+        RecipeDoc wrong = makeRecipe(0.5);
+        wrong.strFlow = QStringLiteral("别的流程");
+        Solution bad;
+        CHECK_FALSE(composeSolution(out, wrong, docRegistry(), &bad, &strErr));
+    }
+}
+
+TEST_CASE("配方合成: 流程后来删的节点——丢弃并告知，也不是失败") {
+    // 旧配方里留着已删节点的参数是无害的历史包袱。为它拒绝装载会让老配方切不回去，
+    // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
+    const Solution flow = makeFlowDoc();
+    RecipeDoc recipe = makeRecipe(0.62);
+    ParamSet ps;
+    ps.set(QStringLiteral("threshold"), 12.5);
+    recipe.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("早就删了的节点")), ps);
+
+    Solution out;
+    QString strErr;
+    QStringList lstWarn;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr, &lstWarn));   // 成功
+    CHECK(lstWarn.size() == 1);
+    CHECK(lstWarn.at(0).contains(QStringLiteral("早就删了的节点")));
+    CHECK(out.stations.at(0).flow.nodes.size() == 2);   // 没有凭空多出一个节点
+}
+
+TEST_CASE("配方合成: 配方引用的流程对不上——这一条必须失败") {
+    // 唯一一条"宁可装不上也不能凑合"的路：名字对不上说明调用方拿错了文件。
+    // 凑合装的话，参数会落到**同名但语义完全不同**的节点上（两条流程都有「工位1/轮廓匹配」
+    // 是完全可能的），跑出来的结果看着正常、实则全错——比装载失败危险得多
+    Solution flow = makeFlowDoc();
+    flow.strName = QStringLiteral("别的流程");
+
+    Solution out;
+    QString strErr;
+    CHECK_FALSE(composeSolution(flow, makeRecipe(0.62), docRegistry(), &out, &strErr));
+    CHECK(strErr.contains(QStringLiteral("AA区圆角")));    // 点名配方要的是哪条
+    CHECK(strErr.contains(QStringLiteral("别的流程")));    // 也点名实际给的是哪条
+}
+
+TEST_CASE("配方抽取: 从跑着的方案抽出全量参数，能原样合成回去") {
+    const Solution flow = makeFlowDoc();
+    Solution running;
+    QString strErr;
+    REQUIRE(composeSolution(flow, makeRecipe(0.62), docRegistry(), &running, &strErr));
+
+    // 「另存为新配方」走的就是这条路
+    const RecipeDoc saved = extractRecipe(running, QStringLiteral("AA区圆角"), QStringLiteral("φ12 大件"));
+    CHECK(saved.strFlow == QStringLiteral("AA区圆角"));
+    CHECK(saved.strName == QStringLiteral("φ12 大件"));
+    CHECK(saved.mapParams.size() == 2);   // 两个节点全收，不做"跟缺省一样就省略"的优化
+
+    // 抽出来再装回去，参数要一模一样——不然「另存为」就是个会悄悄改值的按钮
+    Solution back;
+    REQUIRE(composeSolution(flow, saved, docRegistry(), &back, &strErr));
+    CHECK(findNode(back, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.62));
+}
+
+TEST_CASE("配方文档: 存盘用原子写，半截文件不会顶掉好文件") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/φ8小件.recipe.json");
+
+    RecipeDoc doc = makeRecipe(0.62);
+    QString strErr;
+    REQUIRE(doc.save(strPath, &strErr));
+
+    RecipeDoc back;
+    REQUIRE(back.load(strPath, &strErr));
+    CHECK(back.strName == QStringLiteral("φ8 小件"));
+    CHECK(back.mapParams.value(QStringLiteral("工位1/轮廓匹配")).value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.62));
+
+    SUBCASE("名字没写时用文件名兜底") {
+        // 现场手工拷一份文件改个名当新配方是很自然的操作，不该因为忘了改里面的 name
+        // 就在下拉里显示成空白
+        const QString strNoName = dir.path() + QStringLiteral("/手工拷的.recipe.json");
+        RecipeDoc anon = makeRecipe(0.5);
+        anon.strName.clear();
+        REQUIRE(anon.save(strNoName, &strErr));
+        RecipeDoc loaded;
+        REQUIRE(loaded.load(strNoName, &strErr));
+        CHECK(loaded.strName == QStringLiteral("手工拷的"));
+    }
+
+    SUBCASE("坏文件给出说得清的原因，不是静默失败") {
+        const QString strBad = dir.path() + QStringLiteral("/坏的.recipe.json");
+        QFile f(strBad);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{ 这不是 JSON");
+        f.close();
+        RecipeDoc bad;
+        QString strWhy;
+        CHECK_FALSE(bad.load(strBad, &strWhy));
+        CHECK_FALSE(strWhy.isEmpty());
+    }
+}

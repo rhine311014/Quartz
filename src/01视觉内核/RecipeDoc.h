@@ -1,0 +1,94 @@
+#pragma once
+// 20260922 ZJH **配方层**（用户 09-22 的概念纠正）。用户原话：「你搞混了一个概念，流程是流程
+// 配方是配方，不是一个流程就是一个配方。我的设想中工位包含流程，流程包含配方。首先一个项目
+// 调试完工位肯定是不会动的，流程动的也很少，但是配方对应不同尺寸的产品会变化，所以保留旧配方
+// 增加新配方才是正确的，切换成旧配方也能生产旧型号。」
+//
+// 在此之前，一个 `recipes/*.json` 就是一整份 Solution——工位、流程、参数全在里面。想做一个新
+// 尺寸只能**整份复制**，流程就此分叉；以后改流程要改 N 份，改漏一份就是事故。
+//
+// 现在拆成两级：
+//   flows/<流程名>.flow.json    ← 工位 + 流程拓扑。**文件格式与老的整份方案一模一样**
+//   recipes/<配方名>.recipe.json ← 引用一个流程名 + 该流程下每个节点的全量参数 + 自己那份资产
+//
+// **三条设计决定，都有代价，写在这里免得以后有人"顺手优化"掉：**
+//
+// ① **流程文档直接复用 Solution，不另立类型。** 流程要装的东西（工位、相机、comm、link、
+//    拓扑）与 Solution 逐项相同，再造一个只会造出两套要同步维护的 JSON 往返。
+//    代价是名字上有点绕：一个 Solution 对象既可能是"老的整份方案"也可能是"流程骨架"。
+//
+// ② **配方存全量参数，不是增量。** 增量写法（只存"跟基准的差异"）看着更省，但它意味着
+//    **改一次流程的缺省值会悄悄改变所有已验证配方的实际行为**——工业上不能接受：φ8 那份配方
+//    是过了首件、签了字的，它的分数阈值不该因为别人动了流程模板而变。全量存则流程改拓扑
+//    （加节点）时各配方按规格缺省补上、并标出来让人去设，而**已验证的值一个不动**。
+//    代价是配方文件大一些，以及"这两份配方到底差在哪"要靠工具算而不是一眼看出来。
+//
+// ③ **合成产物就是今天的 Solution。** composeSolution(流程, 配方) → Solution，于是装配器、
+//    StationRunner、FlowEngine、主从**一行都不用改**。这是整个配方层的成本控制点：
+//    配方是"装载期"的概念，运行期根本不知道有这回事。
+//
+// 老格式零迁移：加载器仍然认整份 `.json`（仓库里那 10 份、以及用户现场那份照旧能开）。
+#include "Solution.h"
+#include "ToolRegistry.h"
+#include "abi/ParamSet.h"
+#include <QHash>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+
+namespace quartz::vision {
+
+// 20260922 ZJH 一份配方。它**不含**工位与拓扑——那些在它引用的那个流程里
+struct RecipeDoc {
+    int         nVersion = 1;       // 文档版本，与 Solution::nVersion 同一口径
+    QString     strName;            // 显示名，例如「φ8 小件」。下拉里显示的就是它
+    QString     strFlow;            // 引用的**流程名**（不是文件名，也不是路径）——见 flowFileName()
+    int         nRecipeNo = 0;      // 型号编号。0 = 没固化过，由目录扫描按顺序自动补（RecipeCatalog 既有规则）
+    QString     strAssetDir;        // 相对 recipes/ 的资产目录；**空串 = 用流程的共享资产**（老方案就是这条路）
+
+    // 20260922 ZJH 键是 "<工位名>/<节点名>"。用扁平键而不是嵌套两层 map，是因为
+    // ①JSON 里读起来就是一行一个节点，人能直接看懂；②合成时只要一次查找，不用两层循环
+    QHash<QString, abi::ParamSet> mapParams;
+
+    QJsonObject extra;              // 未知键原样往返，与 Solution::extra 同一约定
+
+    bool        fromJson(const QJsonObject& o, QString* pErr);
+    QJsonObject toJson() const;
+
+    bool        load(const QString& strPath, QString* pErr);
+    bool        save(const QString& strPath, QString* pErr) const;
+
+    // 20260922 ZJH 该去哪个文件找它引用的流程：<流程目录>/<strFlow>.flow.json
+    static QString flowFileName(const QString& strFlowName);
+    // 20260922 ZJH 参数表的键怎么拼。只此一处，免得两边拼法不一致（一个用 "/" 一个用 "|" 这种事）
+    static QString paramKey(const QString& strStation, const QString& strNode);
+};
+
+// 20260922 ZJH **一份 Solution 的"流程身份"是什么**。
+// 这个函数是被自己的用例逼出来的：合成时 out.strName 要换成**配方名**（界面上显示的、
+// 用户认的是配方），于是合成产物就把流程名弄丢了——再也说不出"这份跑的是哪条流程"。
+// 而 P3 的「另存为新配方」要知道往哪条流程上挂、P4 下发给从机也要报流程身份，都指着它。
+// 所以合成时把流程名另存进 extra["flow"]，取的时候统一走这里：
+//   · 流程文档本身：没有 extra["flow"]，身份就是它的 name
+//   · 合成产物：name 已经是配方名了，身份在 extra["flow"] 里
+// 这样合成产物也能**再次**当底稿合成（换配方就是这么走的），不会因为名字被换过就失败
+QString flowNameOf(const Solution& sol);
+
+// 20260922 ZJH **合成**：流程骨架 + 一份配方 → 一份可以直接跑的 Solution。
+// 对齐规则（三条都要，缺一条就会在现场咬人）：
+//   · 配方给了某节点的参数 → 用配方的。**配方是全量的，所以这是覆盖不是合并**
+//   · 配方缺某节点（流程后来加的节点）→ 按 ParamSpec 缺省补齐，并在该节点的
+//     extra 里标 "recipeUnset": true，界面据此提示「本配方尚未设定这个节点」。
+//     **不是失败**：流程加节点是正常演进，不该让所有旧配方当场作废
+//   · 配方有流程里没有的节点（流程后来删的节点）→ 丢弃，节点名写进 pWarn。
+//     **也不是失败**：旧配方里留着已删节点的参数是无害的历史包袱
+// 只有两种情况算失败：流程本身不合法，或者配方引用的流程压根不是这一份（名字对不上）。
+// pWarn 收集"做了但你该知道"的事；返回 false 时 pErr 里是"没做成"的原因，两者不混用
+bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
+                     Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+
+// 20260922 ZJH **反向**：从一份跑着的 Solution 抽出配方（「另存为新配方」与 P5 的迁移按钮都要）。
+// 抽的是全部节点的全量参数；流程名由调用方给（它知道这份 Solution 是照哪个流程装的）
+RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName);
+
+}   // namespace quartz::vision

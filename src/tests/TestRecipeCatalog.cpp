@@ -196,3 +196,55 @@ TEST_CASE("RecipeCatalog: indexOfRecipeNo 找不到返回 -1 而不是 0") {
     CHECK(indexOfRecipeNo(vec, 99) == -1);
     CHECK(indexOfRecipeNo({}, 1) == -1);
 }
+
+// 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。目录扫描要能分清两种文件，
+// 而且**老格式一份都不能丢**——用户现场那 10 份整份方案必须照旧出现在下拉里
+TEST_CASE("方案目录: 分得清整份方案与配方，流程文档不进下拉") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto write = [&](const QString& strFile, const QByteArray& json) {
+        QFile f(dir.path() + QLatin1Char('/') + strFile);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(json);
+    };
+
+    write(QStringLiteral("01老方案.json"), R"({"name":"老方案","stations":[]})");
+    write(QStringLiteral("02φ8小件.recipe.json"), R"({"name":"φ8 小件","flow":"AA区圆角","params":{}})");
+    write(QStringLiteral("03AA区圆角.flow.json"), R"({"name":"AA区圆角","stations":[]})");
+
+    QStringList lstErrs;
+    const auto vec = scanRecipes(dir.path(), &lstErrs);
+
+    // ① 流程文档不进换型下拉。它落进 recipes/ 只是放错地方，不是坏文件——所以静默跳过、不报错
+    CHECK(vec.size() == 2);
+    CHECK(lstErrs.isEmpty());
+
+    // ② 老的整份方案照旧在，strFlow 为空 = 直接 load 就能跑
+    REQUIRE(vec.size() == 2);
+    CHECK(vec.at(0).strName == QStringLiteral("老方案"));
+    CHECK(vec.at(0).strFlow.isEmpty());
+
+    // ③ 配方认出来了，并记着它挂在哪条流程上
+    CHECK(vec.at(1).strName == QStringLiteral("φ8 小件"));
+    CHECK(vec.at(1).strFlow == QStringLiteral("AA区圆角"));
+
+    // ④ 编号规则对两种一视同仁（都是按文件名顺序自动补）
+    CHECK(vec.at(0).nRecipeNo == 1);
+    CHECK(vec.at(1).nRecipeNo == 2);
+}
+
+TEST_CASE("方案目录: 配方没写 name 时，下拉里不能显示成「xxx.recipe」") {
+    // completeBaseName() 只去掉**最后一个**扩展名，对 "φ8小件.recipe.json" 给出 "φ8小件.recipe"。
+    // 现场手工拷一份文件改个名当新配方是很自然的操作，忘了改里面的 name 就会撞上这条
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QFile f(dir.path() + QStringLiteral("/手工拷的.recipe.json"));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"flow":"AA区圆角","params":{}})");
+    f.close();
+
+    const auto vec = scanRecipes(dir.path());
+    REQUIRE(vec.size() == 1);
+    CHECK(vec.at(0).strName == QStringLiteral("手工拷的"));
+    CHECK_FALSE(vec.at(0).strName.endsWith(QStringLiteral(".recipe")));
+}

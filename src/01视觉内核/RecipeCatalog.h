@@ -22,6 +22,11 @@ struct RecipeInfo {
     // 20260914 ZJH 这一条的显式编号与前面某一条撞了，已被改成自动补号。**界面必须把它显示出来**：
     // 重号意味着 PLC 送来那个号时有两份方案都自称是它，静默挑一个就是在赌——赌错了就是拿错配方测错件
     bool    bNoConflict = false;
+    // 20260922 ZJH **配方层**（用户 09-22）。非空 = 这一份是 `.recipe.json`，它只装参数、
+    // 引用的流程叫这个名字，装载时要先读 flows/<strFlow>.flow.json 再 composeSolution；
+    // 空串 = 老的整份方案（工位+流程+参数都在里面），直接 Solution::load 就能跑。
+    // 两种在下拉里长得一模一样、编号规则也一样，差别只在**怎么装**
+    QString strFlow;
 };
 
 // 20260914 ZJH 读一份方案文件的"名片"（name 与 recipeNo），**不解析工位与流程**。
