@@ -378,3 +378,51 @@ TEST_CASE("配方装载: 两种格式都认，老的整份方案原路不动") {
         CHECK(strWhy.contains(QStringLiteral(".flow.json")));           // 也说出去哪儿找的
     }
 }
+
+// 20260922 ZJH **资产分层**（配方层 P2）。用户 09-22：「保留旧配方增加新配方…切换成旧配方也能生产
+// 旧型号」。在此之前所有配方**共用同一批模型文件**（路径写死 `assets/<工位>/<节点>`），
+// 于是在 φ12 上重训一次模板，φ8 那份当场被覆盖，切回去也生产不了了——那句话直接废掉。
+TEST_CASE("资产分层: 前缀跟着当前配方走，老方案逐字不变") {
+    SUBCASE("老的整份方案：退回 assets，与今天逐字相同——现场那些方案一个字都不用改") {
+        Solution legacy = makeFlowDoc();
+        CHECK(assetPrefixOf(legacy) == QStringLiteral("assets"));
+    }
+
+    SUBCASE("配方声明了自己的资产目录：跟着它走") {
+        const Solution flow = makeFlowDoc();
+        RecipeDoc recipe = makeRecipe(0.62);
+        recipe.strAssetDir = QStringLiteral("assets/φ12_大件");
+        Solution out;
+        QString strErr;
+        REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr));
+        CHECK(assetPrefixOf(out) == QStringLiteral("assets/φ12_大件"));
+    }
+
+    SUBCASE("**从有资产目录的配方切到没有的，旧前缀必须清掉**") {
+        // 这是最容易漏的一条：同一个 Solution 对象会被反复合成（换配方就是再合成一次）。
+        // 残留的前缀会让训练写进**上一份配方**的目录里——用户以为自己在改 B，实际把 A 的模板覆盖了，
+        // 而且两边都不会报任何错
+        const Solution flow = makeFlowDoc();
+        RecipeDoc withDir = makeRecipe(0.62);
+        withDir.strAssetDir = QStringLiteral("assets/φ12_大件");
+        Solution out;
+        QString strErr;
+        REQUIRE(composeSolution(flow, withDir, docRegistry(), &out, &strErr));
+        REQUIRE(assetPrefixOf(out) == QStringLiteral("assets/φ12_大件"));
+
+        // 拿**带着前缀的那份**当底稿再合成一次，换成一份没声明资产目录的配方
+        RecipeDoc noDir = makeRecipe(0.5);
+        CHECK(noDir.strAssetDir.isEmpty());
+        REQUIRE(composeSolution(out, noDir, docRegistry(), &out, &strErr));
+        CHECK(assetPrefixOf(out) == QStringLiteral("assets"));
+    }
+
+    SUBCASE("资产目录要能原样往返，别在存盘时被吃掉") {
+        RecipeDoc doc = makeRecipe(0.62);
+        doc.strAssetDir = QStringLiteral("assets/φ12_大件");
+        RecipeDoc back;
+        QString strErr;
+        REQUIRE(back.fromJson(doc.toJson(), &strErr));
+        CHECK(back.strAssetDir == doc.strAssetDir);
+    }
+}

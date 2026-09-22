@@ -1,6 +1,8 @@
 // 20260919 ZJH 模板存/装载：见 TemplateBundle.h 头注
 #include "TemplateBundle.h"
 
+#include "RecipeDoc.h"   // 20260922 ZJH 配方层 P2：资产前缀的唯一出处
+
 #include "Paths.h"
 #include "PathExpand.h"
 #include "TemplateArtifacts.h"   // nodeParamOf：读方案里某节点的一个参数（唯一实现，不复制）
@@ -186,22 +188,25 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
     // ---- 资产拷进本方案的 assets，按**目的地节点**命名 ----
     // 20260919 ZJH 与训练链写出来的那一份同名（assets/<工位>/<节点>.ref.png）：
     // 下一次重训会原地覆盖，不会在目录里留下两份对不上的资产
-    const QString strAssetDir = foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation;
+    // 20260922 ZJH 配方层 P2：装模板包进来时，资产也要落到**当前配方**自己的目录下。
+    // 不然在 φ12 上装一个模板包会把 φ8 的同名资产覆盖掉（两份配方的工位名与节点名往往一样）
+    const QString strAssetPrefix = vision::assetPrefixOf(solution);
+    const QString strAssetDir = foundation::Paths::recipes() + QLatin1Char('/') + strAssetPrefix + QLatin1Char('/') + strStation;
     if (!QDir().mkpath(strAssetDir)) {
         if (pErr) *pErr = QStringLiteral("建不了资产目录：%1").arg(strAssetDir);
         return false;
     }
-    const QString strRefRel = QStringLiteral("assets/%1/%2.ref.png").arg(strStation, strNode);
+    const QString strRefRel = QStringLiteral("%1/%2/%3.ref.png").arg(strAssetPrefix, strStation, strNode);
     if (!copyOver(strRefSrc, foundation::Paths::recipes() + QLatin1Char('/') + strRefRel, pErr)) return false;
 
     QString strMaskRel, strClutterRel;
     if (QFile::exists(strDir + QLatin1Char('/') + kMaskName)) {
-        strMaskRel = QStringLiteral("assets/%1/%2.mask.hobj").arg(strStation, strNode);
+        strMaskRel = QStringLiteral("%1/%2/%3.mask.hobj").arg(strAssetPrefix, strStation, strNode);
         if (!copyOver(strDir + QLatin1Char('/') + kMaskName,
                       foundation::Paths::recipes() + QLatin1Char('/') + strMaskRel, pErr)) return false;
     }
     if (QFile::exists(strDir + QLatin1Char('/') + kClutterName)) {
-        strClutterRel = QStringLiteral("assets/%1/%2.clutter.hobj").arg(strStation, strNode);
+        strClutterRel = QStringLiteral("%1/%2/%3.clutter.hobj").arg(strAssetPrefix, strStation, strNode);
         if (!copyOver(strDir + QLatin1Char('/') + kClutterName,
                       foundation::Paths::recipes() + QLatin1Char('/') + strClutterRel, pErr)) return false;
     }

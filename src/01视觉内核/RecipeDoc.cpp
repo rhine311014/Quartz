@@ -145,6 +145,12 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     // 20260922 ZJH 先把**流程身份**钉进 extra，再把 name 换成配方名。顺序不能反：
     // 换完名字就取不到流程名了。这一条是被用例逼出来的（见 flowNameOf 的注释）
     out.extra.insert(QStringLiteral("flow"), strFlowName);
+    // 20260922 ZJH 配方的资产目录也跟着进 extra（P2 资产分层）：节点设置与模板包据此决定
+    // 训练出来的模板写到哪儿去，见 assetPrefixOf。
+    // **没声明时要把旧值删掉**而不是留着——同一个 Solution 对象会被反复合成（换配方就是再合成一次），
+    // 从"有自己资产目录的配方"切到"没有的"时，残留的前缀会让训练写进上一份配方的目录里
+    if (recipe.strAssetDir.isEmpty()) out.extra.remove(QStringLiteral("assetDir"));
+    else out.extra.insert(QStringLiteral("assetDir"), recipe.strAssetDir);
     out.strName = recipe.strName.isEmpty() ? strFlowName : recipe.strName;   // 界面上显示的是配方名
 
     // 20260922 ZJH 记下配方里哪些键被用掉了，剩下的就是"流程里已经没有这个节点"的那些
@@ -192,6 +198,13 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     }
     *pOut = std::move(out);
     return true;
+}
+
+QString assetPrefixOf(const Solution& sol) {
+    const QString strDir = sol.extra.value(QStringLiteral("assetDir")).toString();
+    // 20260922 ZJH 空 = 老的整份方案，或配方没声明自己的资产目录。退回 "assets"——
+    // 这正是今天的行为，所以现场那些方案一个字都不用改
+    return strDir.isEmpty() ? QStringLiteral("assets") : strDir;
 }
 
 QString flowDirOf(const QString& strRecipeDir) {

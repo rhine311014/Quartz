@@ -1,5 +1,7 @@
 #include "NodeSetupController.h"
 
+#include "RecipeDoc.h"   // 20260922 ZJH 配方层 P2：资产前缀的唯一出处 vision::assetPrefixOf
+
 #include "Logger.h"
 #include "Paths.h"
 #include "PathExpand.h"    // 20260907 ZJH SM Task 8：abi::resolveRecipePath——现有区域文件/参考图都存相对路径
@@ -118,7 +120,12 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // 20260904 ZJH 两种路径分开算：写文件要磁盘上的真实绝对路径（HALCON WriteImage 认的是这个），存进方案的
     // 要相对 recipes 的相对路径（方案要能搬机器，读侧由 abi::resolveRecipePath 负责把它还原成绝对路径——
     // 那是 ShapeMatchTool::train()/run() 的活，本函数只管写这一侧）
-    const QString strAssetDir = foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation;
+    // 20260922 ZJH 配方层 P2：资产前缀跟着**当前配方**走（vision::assetPrefixOf 是唯一出处）。
+    // 此前这里写死 "assets"，于是所有配方共用同一批模型文件——在 φ12 上重训一次，
+    // φ8 那份当场被覆盖，「切回旧配方也能生产旧型号」就废了。
+    // 老的整份方案取到的仍是 "assets"，与今天逐字相同
+    const QString strAssetPrefix = vision::assetPrefixOf(m_solution);
+    const QString strAssetDir = foundation::Paths::recipes() + QLatin1Char('/') + strAssetPrefix + QLatin1Char('/') + strStation;
     // 20260920 ZJH 多模板：文件名带上模板名，各存各的。空串（单模板）时**逐字回到老名字**——
     // 现场那些已经存在的 `<节点>.ref.png` 一张都不会失联。
     // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、
@@ -131,7 +138,7 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
         }
         return QStringLiteral(".") + strSafe.left(40);
     }();
-    const QString strRelPath  = QStringLiteral("assets/%1/%2%3.ref.png").arg(strStation, strNode, strTplPart);
+    const QString strRelPath  = QStringLiteral("%1/%2/%3%4.ref.png").arg(strAssetPrefix, strStation, strNode, strTplPart);
     const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
 
     QString strDirErr;
@@ -621,7 +628,9 @@ void NodeSetupController::onRegionFinish() {
     double dTmpRow = 0, dTmpCol = 0;
     const bool bEmptyAfterClip = hoOut.AreaCenter(&dTmpRow, &dTmpCol) <= 0;   // 20260908 ZJH 判空必须用裁剪之后的 hoOut，不能再用 m_session.empty()（那是裁剪前的）
 
-    const QString strRel = QStringLiteral("assets/%1/%2%3").arg(strStation, strNode, RegionEditSession::fileSuffix(kind));
+    // 20260922 ZJH 配方层 P2：同上，掩模与负区域也跟着当前配方走
+    const QString strAssetPrefix = vision::assetPrefixOf(m_solution);
+    const QString strRel = QStringLiteral("%1/%2/%3%4").arg(strAssetPrefix, strStation, strNode, RegionEditSession::fileSuffix(kind));
     const QString strFull = foundation::Paths::recipes() + QLatin1Char('/') + strRel;
     QString strErr;
     QStringList lstFixes;   // 20260908 ZJH 与 trainCurrentNode/bumpTrainRequest 同款：setParam 第 7 参是 QStringList*，传局部变量的地址，不传 nullptr
@@ -641,7 +650,7 @@ void NodeSetupController::onRegionFinish() {
             QZ_LOGW("NodeSetup", QStringLiteral("删除旧%1文件失败（不影响本次提交）：%2").arg(strKindLabel, strFull));
         }
     } else {
-        if (!foundation::Paths::ensureDir(foundation::Paths::recipes() + QStringLiteral("/assets/") + strStation, &strErr)) {
+        if (!foundation::Paths::ensureDir(foundation::Paths::recipes() + QLatin1Char('/') + strAssetPrefix + QLatin1Char('/') + strStation, &strErr)) {
             QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }

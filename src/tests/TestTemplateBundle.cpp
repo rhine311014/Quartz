@@ -271,3 +271,75 @@ TEST_CASE("TemplateBundle 09-22: 多模板节点不给存时，要说对是哪�
     CHECK(strWhy.contains(QStringLiteral("多模板")));
     CHECK_FALSE(strWhy.contains(QStringLiteral("还没建过模")));   // 这句对它是假话
 }
+
+
+// 20260922 ZJH **资产分层**（配方层 P2）。用户 09-22：「保留旧配方增加新配方…切换成旧配方也能
+// 生产旧型号」。在此之前资产路径写死 `assets/<工位>/<节点>`，所有配方**共用同一批模型文件**——
+// 两份配方的工位名与节点名往往一模一样（本来就是同一条流程），于是在 φ12 上装一个模板包
+// 会把 φ8 的同名资产**直接覆盖**，而且两边都不报错，切回 φ8 就生产不了了。
+//
+// 这两条测的是**真路径**：importTemplate 不是部件，能完整跑起来，所以四个资产站点
+// （参考图 / 掩模 / 负区域 / 目录创建）都被真验到，不是只靠代码审计。
+TEST_CASE("TemplateBundle 09-22: 资产落到当前配方自己的目录下，不与别的配方抢同一个文件") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+    QString strErr;
+    QStringList lstFixes;
+
+    // 20260922 ZJH 让这份方案「属于某个配方」——合成产物就是这么带着 assetDir 的
+    // （composeSolution 把 RecipeDoc::strAssetDir 写进 Solution::extra）
+    s.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/φ12_大件"));
+
+    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
+    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
+    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
+
+    strErr.clear();
+    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
+
+    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
+    REQUIRE(pB);
+    const QString strRef = pB->params.value(QStringLiteral("refImage")).toString();
+
+    // ① 参数里存的是**带配方前缀**的相对路径
+    CHECK(strRef.startsWith(QStringLiteral("assets/φ12_大件/")));
+    // ② 文件真的落在那儿了——只检查参数字符串是不够的，参数指向一个不存在的文件同样能过
+    CHECK(QFile::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRef));
+    // ③ 共享目录下**没有**被写出同名文件：那一份正是会覆盖别的配方的那个
+    CHECK_FALSE(QFile::exists(quartz::foundation::Paths::recipes()
+                              + QStringLiteral("/assets/") + strStation + QStringLiteral("/乙.ref.png")));
+}
+
+TEST_CASE("TemplateBundle 09-22: 没有配方的老方案照旧写共享目录——零改动") {
+    // 这一条护着现场那些还没拆成配方的方案：它们的行为必须与今天**逐字相同**。
+    // 没有它的话，「资产分层」这件事会悄悄改掉所有老方案的落盘位置
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RootGuard guard(tmp.path());
+
+    Solution s = twoShapeNodes();
+    const QString strStation = QStringLiteral("工位1");
+    CHECK_FALSE(s.extra.contains(QStringLiteral("assetDir")));   // 老方案没有这个键
+
+    QString strErr;
+    QStringList lstFixes;
+    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
+    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
+    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
+    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
+
+    strErr.clear();
+    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
+
+    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
+    REQUIRE(pB);
+    CHECK(pB->params.value(QStringLiteral("refImage")).toString()
+          == QStringLiteral("assets/%1/乙.ref.png").arg(strStation));
+    CHECK(QFile::exists(quartz::foundation::Paths::recipes() + QStringLiteral("/assets/")
+                        + strStation + QStringLiteral("/乙.ref.png")));
+}

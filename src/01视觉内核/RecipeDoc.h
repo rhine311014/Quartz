@@ -87,6 +87,19 @@ QString flowNameOf(const Solution& sol);
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
 
+// 20260922 ZJH **这份方案的资产该写到哪个前缀下**（配方层 P2：资产分层）。
+// 全项目算资产相对路径的**唯一出处**，八个站点（节点设置的训练/掩模/负区域、模板包的四件）都走它。
+//
+// 为什么非收口不可：在此之前每处各自拼 `assets/<工位>/<节点>`，于是**所有配方共用同一批模型文件**。
+// 用户 09-22 要的是「保留旧配方增加新配方、切回旧配方也能生产旧型号」——共用文件的话，
+// 在 φ12 上重训一次模板，φ8 那份当场被覆盖，切回去也生产不了了。
+//
+// 取值来自**配方自己**（`RecipeDoc::strAssetDir`，合成时进 `Solution::extra["assetDir"]`），
+// 不靠注入、不靠全局状态：方案换成哪一份，前缀就跟着变，没有第二份状态要同步。
+//   · 配方声明了资产目录 → 用它，例如 "assets/φ12_大件"
+//   · 老的整份方案、或配方没声明 → 退回 "assets"，**与今天逐字相同**（老方案零改动）
+QString assetPrefixOf(const Solution& sol);
+
 // 20260922 ZJH **两种格式都认的装载入口**。换型走的就是它。
 //   · `.recipe.json`（有 flow 键）→ 读配方 → 按 flow 名去 strFlowDir 里读流程 → 合成
 //   · 其它 `.json`（老的整份方案）→ 直接 Solution::load
