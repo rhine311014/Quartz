@@ -358,3 +358,57 @@ TEST_CASE("拟合直线 09-22 复现: 用户那份 上边 的几何必须真的�
     // ② 60 个量测点应当**全部**建得起来（框都在图内）。少于一半说明几何算错了
     CHECK(lstProfile.size() / nLen > 30);
 }
+
+// 20260922 ZJH **参数往返**：specs() 里声明的每个键都必须能 save→load 原样回来。
+// 由来：今天加 `outputProfile` 时只改了 specs() 与 fromSet()，**漏了 toJson()**——
+// 界面上勾得上、当场也生效，一存盘再打开就没了。这种"加新键漏一处"靠人记不住，
+// 所以这条用例**遍历 specs()**逐个键比对，将来再加键也自动被覆盖。
+TEST_CASE("拟合直线 09-22: 每个声明过的参数键都必须能存盘再读回来") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    const QVector<ParamSpec> vecSpecs = pTool->paramSpecs();
+    REQUIRE(!vecSpecs.isEmpty());
+
+    // 造一份"每个键都不等于缺省"的参数：与缺省相同的话，即使 toJson 漏写，
+    // 读回来也会因为 validate 填缺省而"碰巧相等"，用例就照不出问题
+    ParamSet ps;
+    ps.set("lineRoi", QVariantMap{{"row", 111.0}, {"col", 222.0}, {"phi", 0.25},
+                                  {"len1", 77.0}, {"len2", 33.0}});
+    ps.set("measureWidth", 9.0);
+    ps.set("numMeasures", 17);
+    ps.set("threshold", 55.0);
+    ps.set("minScore", 0.77);
+    ps.set("angleRef", 12.0);
+    ps.set("angleTol", 3.5);
+    ps.set("sigma", 2.5);
+    ps.set("distanceThreshold", 4.5);
+    ps.set("randSeed", 7);
+    ps.set("straightnessMax", 88.0);
+    ps.set("outputProfile", true);          // ← 今天漏掉的那个
+    ps.set("imageFrom", QStringLiteral("甲.image"));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // save → 新实例 load → 逐键比对
+    QJsonObject saved;
+    pTool->save(saved);
+    std::unique_ptr<ITool> pBack = registry.create(QStringLiteral("FitLine"));
+    REQUIRE(pBack);
+    pBack->load(saved);
+    QJsonObject again;
+    pBack->save(again);
+
+    for (const ParamSpec& spec : vecSpecs) {
+        if (spec.type == ParamType::Button) continue;   // 按钮不是值，不落盘
+        CAPTURE(spec.strKey.toStdString());
+        // ① 键必须出现在存盘结果里——漏写 toJson 的表现就是这一条红
+        CHECK_MESSAGE(saved.contains(spec.strKey),
+                      "这个键声明过却没被 toJson 写出去：存盘再打开就会丢");
+        // ② 存两次的值必须一致（第一次存 → 读回 → 再存）
+        CHECK(saved.value(spec.strKey) == again.value(spec.strKey));
+    }
+    // ③ 单独把今天那个键钉死：true 必须能活着回来，不能被读成 false
+    CHECK(saved.value(QStringLiteral("outputProfile")).toBool() == true);
+    CHECK(again.value(QStringLiteral("outputProfile")).toBool() == true);
+}

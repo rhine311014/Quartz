@@ -146,6 +146,10 @@ void FitLineParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("sigma"), m_dSigma); o.insert(QStringLiteral("distanceThreshold"), m_dDistanceThreshold); o.insert(QStringLiteral("randSeed"), m_nRandSeed);
     o.insert(QStringLiteral("interpolation"), m_strInterpolation);   // 20260912 ZJH A2-T3 照常落盘；老配方缺键时 validate 填 specs() 缺省
     o.insert(QStringLiteral("straightnessMax"), m_dStraightnessMax);   // 20260913 ZJH A-18
+    // 20260922 ZJH **加新键要同时改三处**（specs / fromSet / toJson），今天加 outputProfile 时漏了这一处。
+    // 漏掉的表现极隐蔽：界面上勾得上、当场也生效，**一存盘再打开就没了**——
+    // 因为它从来没被写进 JSON。下面那条往返用例就是为了不再靠人记得
+    o.insert(QStringLiteral("outputProfile"), m_bOutputProfile);
 }
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }
