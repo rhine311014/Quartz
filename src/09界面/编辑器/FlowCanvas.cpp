@@ -783,6 +783,19 @@ void FlowCanvas::mousePressEvent(QMouseEvent* pEvent) {
             pEvent->accept();
             return;
         }
+        // 20260922 ZJH **空白处左键 = 平移画布**（用户 09-22 点名）。此前空白处左键是框选
+        // （构造里的缺省 RubberBandDrag），平移只有「空格 + 左键」与中键两条路——都不是大多数
+        // 节点编辑器的习惯，用户第一反应就是按住左键拖，拖不动会以为界面卡了。
+        // 做法是**临时**把 dragMode 切到 ScrollHandDrag 再交给基类：那个模式认左键，
+        // 滚动条、光标、惯性全由 Qt 管，不必自己算位移（中键那条路当年自己算，是因为 ScrollHandDrag 不认中键）。
+        // 框选没有丢，挪到 **Ctrl + 左键**；按住空格仍然平移（老习惯两条都不破）。
+        // 锁定态（m_bSelectionLocked）下不接管：那时 dragMode 是 NoDrag，画布本就不该响应拖拽。
+        // 判「空白」用 itemAt：卡片、端口、连线上按下仍然走基类（拖节点 / 拉线照旧）
+        if (!m_bSelectionLocked && !(pEvent->modifiers() & Qt::ControlModifier)
+            && !itemAt(pEvent->position().toPoint())) {
+            m_bLeftPan = true;
+            setDragMode(QGraphicsView::ScrollHandDrag);
+        }
     }
     QGraphicsView::mousePressEvent(pEvent);
 }
@@ -828,6 +841,13 @@ void FlowCanvas::mouseReleaseEvent(QMouseEvent* pEvent) {
         return;
     }
     QGraphicsView::mouseReleaseEvent(pEvent);   // 先让基类结束拖动/框选，落位之后再判断要不要补 modelChanged
+    // 20260922 ZJH 空白处左键平移收尾：**排在基类之后**——先让 ScrollHandDrag 正常结束这一次拖拽，
+    // 再把手势还原回静止态。提前还原会把正在进行的拖拽打断（与空格平移那条注释踩的是同一个坑）。
+    // 只在自己切过时才还原，免得把锁定态 / 空格平移设的那一份顺手改掉
+    if (m_bLeftPan && pEvent->button() == Qt::LeftButton) {
+        m_bLeftPan = false;
+        if (!m_bSpacePan) restoreIdleDragMode();
+    }
     // 20260907 ZJH 一次拖动只在这里发一条 modelChanged（onNodeMoved 里刻意不发，理由见那里）
     if (m_bNodeMovePending && pEvent->button() == Qt::LeftButton) {
         m_bNodeMovePending = false;

@@ -571,7 +571,13 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
 void HalconView::wheelEvent(QWheelEvent* pEvent) {
     // 20260904 ZJH 没窗口（开窗失败/还没显示过）或没帧（还没画出任何东西）时，缩放没有基准可言，忽略；
     // 仍然 accept()，免得事件继续冒泡给父级（比如被外层容器当成普通滚动处理）
-    if (m_pWindow && m_pFrame) {
+    // 20260922 ZJH **不能只认实况帧**（用户 09-22：「这个界面滚轮无法缩放」）。
+    // m_pFrame 是工位推来的实况帧；而节点设置窗口走的是**静态图模式**（setWorkingImage → beginStaticImage），
+    // 那里工位根本没在跑，m_pFrame 恒为空 —— 于是滚轮缩放在那个窗口里**从来就没能用过**。
+    // redraw() 早在 09-07 就把这件事想明白了（`if (!m_bStatic && !m_pFrame)`，注释原文
+    // 「静态图会话时即使 m_pFrame 为空也有图可画」），但滚轮与平移这两处交互没跟着改，漏到今天。
+    // 判据统一成「**有东西可看**」：实况帧或静态底图，二者有其一即可
+    if (m_pWindow && (m_pFrame || m_bStatic)) {
         double dAnchorRow = 0.0, dAnchorCol = 0.0;
         const QPointF ptPos = pEvent->position();   // 20260904 ZJH Qt6：position() 取代已弃用的 pos()，控件坐标（逻辑像素）
         // 20260907 ZJH 评审修复轮 1 I1：widgetToImage 算的是"鼠标位置 / 控件宽高"这个无量纲比例，分子分母只要
@@ -661,7 +667,10 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         pEvent->accept();
         return;
     }
-    if (m_bDragging && m_pWindow && m_pFrame && height() > 0) {
+    // 20260922 ZJH 同上那条：平移也不能只认实况帧，否则节点设置窗口里长按左键拖不动
+    // （用户 09-22：「在空白的地方长按鼠标左键不能拖动」）。dScale 用 m_part 与视口尺寸算，
+    // 与底图是实况还是静态无关，所以放开这个判据不需要改别的
+    if (m_bDragging && m_pWindow && (m_pFrame || m_bStatic) && height() > 0) {
         const QPoint ptNow = pEvent->position().toPoint();   // 逻辑像素，与 m_ptDragFrom 同一套坐标系
         const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
         // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10

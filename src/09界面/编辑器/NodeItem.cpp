@@ -225,9 +225,17 @@ void NodeItem::setCycleHighlight(bool bOn) {
 }
 
 QRectF NodeItem::boundingRect() const {
-    // 20260907 ZJH 比卡片本体四周各多 2px：选中时的 2px 外框画在 -1 处、笔宽向外还占半像素，
+    // 20260907 ZJH 比卡片本体四周各多一圈：选中时的 2px 外框画在 -1 处、笔宽向外还占半像素，
     // 不留这圈余量的话外框会被裁掉一半，拖动时还会留下重绘残影
-    return QRectF(-2.0, -2.0, kNodeW + 4.0, kHeadH + kBodyH + 4.0);
+    // 20260922 ZJH **2.0 不够，改 3.0**（用户 09-22：「拖动节点还有浅浅的残影」）。
+    // 算一遍就清楚：选中/成环外框画在 rcCard.adjusted(-1,-1,1,1) 上、笔宽 2.0，
+    // 描边外缘正好落在 **-2.0** —— 与原来的余量**严丝合缝、一点不剩**；
+    // 而画布开着抗锯齿（FlowCanvas 构造里 setRenderHint(Antialiasing)），
+    // 描边还会再往外糊约半个像素，那半个像素就落在 boundingRect 之外。
+    // QGraphicsScene 只按 boundingRect 判脏，于是节点移走后那圈**淡淡的抗锯齿边**不会被擦掉——
+    // 用户看到的「浅浅的残影」就是它，颜色淡正是因为漏掉的只有抗锯齿的过渡像素。
+    // 3.0 给足 1px 富余（外缘 -2.0 + 抗锯齿 ~0.5 + 余量）
+    return QRectF(-3.0, -3.0, kNodeW + 6.0, kHeadH + kBodyH + 6.0);
 }
 
 QPainterPath NodeItem::cardShape() {

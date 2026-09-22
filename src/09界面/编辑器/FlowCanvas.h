@@ -164,6 +164,9 @@ private:
     bool                                 m_bSpacePan = false;       // 空格按住中：dragMode 已切成 ScrollHandDrag
     bool                                 m_bMiddlePan = false;      // 中键拖拽平移中（自己算滚动条位移，不走 ScrollHandDrag）
     QPoint                               m_ptPanAnchor;             // 中键平移的上一个鼠标位置（视口坐标）
+    // 20260922 ZJH 空白处左键平移中（用户 09-22：「在空白的地方长按鼠标左键不能拖动画布」）。
+    // 记一位，好在松手时只还原**我们自己切过**的那次 dragMode，不去动空格平移/锁定态设的那一份
+    bool                                 m_bLeftPan = false;
     bool                                 m_bNodeMovePending = false;  // 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
     QHash<QString, QPointF>              m_mapMoveStart;            // 20260914 ZJH M1-T7：本次按下期间每个动过的节点的起点坐标；松手时按它记 MoveNodeCommand
     QStringList                          m_lstCycleShown;           // 当前正在闪红框的节点名，供定时器到点后精确复原
