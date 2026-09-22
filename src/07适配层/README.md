@@ -9,7 +9,7 @@
 | `ImageConvert.h/.cpp` | 不做（实时显示走 HALCON HWindow） |
 | `DisplayThrottle.h/.cpp` | 帧显示按定时器降频，每工位留最新一条，避免刷屏撑爆事件循环（已落地，S1-a） |
 | `LocalFlowRunner.h/.cpp` | **本地执行器**（U1-d Task 2）：`QObject` + 自持一条 `QThread`，把一份 `Flow` + 一帧在**本进程本地**跑一遍（`instantiate`/`applyParams` → `FlowEngine::run(inst, rc, strStopAfter)` → `buildDisplayPack`），结果打成 `RecordView` 经 `finished` 信号队列连接回主线程。编辑器与节点设置窗口各持一份，跟产线的工位线程完全不相干（产线停着也能跑）。三条硬规则：① **实例缓存按"拓扑键"**（节点名+类型+边的原始顺序，不含参数与坐标）——键相同只 `applyParams`（文件夹来源逐张前进、形状匹配模型不反复读盘），键不同或首次才 `instantiate`；② **帧规则**——流程里有 `ImageSource` 且其 `source` 为空/`camera` 而 `pFrame` 为空时不执行，直接给一句人话；③ **源图回填**——`view.pFrame` 是输入帧的**拷贝**（保住 `pKeepAlive` 与元数据）只把 `hoImage` 换成结果表里第一个 `ImageSource` 的 `<节点>.image`，即"算子实际看到的那张图"。`start()` 给界面线程用，`runSync()` 只给测试/脚本（头文件里写死了这条约定）；析构先 `requestStop()` 置停止标志再 `quit()+wait()`（停止只在节点之间生效，打断不了正在跑的单个节点）。`TestLocalFlowRunner` 覆盖 |
-| `LocalRunHint.h/.cpp` | 一次本地试跑之后提示区该说的**那一句话**及其两个判据（U1-d Task 5 从 `EditorWindow.cpp` 匿名命名空间逐字搬来）：`isNodeAbnormal`（与画布配色逐条对齐——提示区的「M 个节点异常」必须等于画布上不绿的卡片数）、`firstAbnormalText`（第一个异常节点的「名字：原因」，原因优先取算子写的 `strErr`）、`localRunHint`。措辞分野是它存在的理由：**整条试跑才写 OK/NG**（工位判定口径），**「运行到此」一律只报事实**（截断时判定节点可能压根没跑到，`DisplayPack::bOk` 会退化成"合格"，拿它写 OK 是撒谎）。落在 07适配层是因为它只依赖 QtCore + vision、没有一行部件代码，因而两个窗口能共用同一份措辞、且可离屏单测（`TestLocalRunHint`） |
+| `LocalRunHint.h/.cpp` | 一次本地试跑之后提示区该说的**那一句话**及其两个判据（U1-d Task 5 从 `FlowEditController.cpp` 匿名命名空间逐字搬来）：`isNodeAbnormal`（与画布配色逐条对齐——提示区的「M 个节点异常」必须等于画布上不绿的卡片数）、`firstAbnormalText`（第一个异常节点的「名字：原因」，原因优先取算子写的 `strErr`）、`localRunHint`。措辞分野是它存在的理由：**整条试跑才写 OK/NG**（工位判定口径），**「运行到此」一律只报事实**（截断时判定节点可能压根没跑到，`DisplayPack::bOk` 会退化成"合格"，拿它写 OK 是撒谎）。落在 07适配层是因为它只依赖 QtCore + vision、没有一行部件代码，因而两个窗口能共用同一份措辞、且可离屏单测（`TestLocalRunHint`） |
 
 ## 谁持帧、各持几份（终审 I4）
 
@@ -23,7 +23,7 @@
 | 桥已投递未消费的事件 | ≤ `SignalBridge::kMaxInFlight` | 主线程消费该事件时 |
 | （S1-b，U1-a 起改名 `RunWindow`）`m_mapLatest` 每工位最近一条 | 消费该相机的工位数 × 1 | 该工位下一条 `flushed` 记录覆盖它时 |
 | （U1-c）`运行画面/StationTile` 内嵌 `HalconView::m_pFrame` —— 网格里每一格自己正在画的那一帧 | 消费该相机的工位数 × 1 | 该格显示新帧时；**双击放大导致其余格 `setVisible(false)` 时不释放**（格子对象还在，只是不可见）；**冻结/单帧期间保持不变** |
-| （U1-d）`编辑器/EditorWindow` 预览条里那一帧（`PreviewStrip::view()->m_pFrame`） | **1**（与工位数无关：编辑器一次只开一个工位） | 换工位、显示新帧、或本地试跑结果把它换掉时 |
+| （U1-d）`编辑器/FlowEditController` 预览条里那一帧（`PreviewStrip::view()->m_pFrame`） | **1**（与工位数无关：编辑器一次只开一个工位） | 换工位、显示新帧、或本地试跑结果把它换掉时 |
 | （U1-d）`节点设置/NodeSetupWindow::m_pLastLive` —— 窗口可见时钉住的同工位最近一帧，供「抓当前帧」用 | **1**（与工位数无关：一次只可能开着一个设置窗口、盯着一个工位）；窗口不可见时 **0**（`onFlushed` 整条早退，不替一个看不见的窗口钉块） | 下一条 `flushed` 覆盖它，或 `closeEvent` 里 `reset()` |
 
 界面侧现在是 **4 个独立持有方**（S1-b 终审 I2 时是 2 个，U1-c 网格与 U1-d 设置窗口各加一个）：

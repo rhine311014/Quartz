@@ -35,7 +35,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pTopLayout->addStretch(1);
 
     m_pBtnAccept = new QPushButton(QStringLiteral("确定"), this);
-    m_pBtnAccept->setVisible(false);   // 20260907 ZJH 简报：确定/取消缺省隐藏，ROI 编辑期由 EditorWindow 调 setRoiButtonsVisible(true) 才现身
+    m_pBtnAccept->setVisible(false);   // 20260907 ZJH 简报：确定/取消缺省隐藏，ROI 编辑期由 FlowEditController 调 setRoiButtonsVisible(true) 才现身
     connect(m_pBtnAccept, &QPushButton::clicked, this, &PreviewStrip::roiAccept);
     pTopLayout->addWidget(m_pBtnAccept, 0, Qt::AlignVCenter);
 

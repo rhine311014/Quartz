@@ -124,9 +124,9 @@ signals:
 
 ### 3.5 与既有三窗口的过渡
 
-`EditorWindow` 的**画布**并进 Setup 第 ③ 步作为「工程师视图」，但 `EditorWindow` 这个类
+`FlowEditController` 的**画布**并进 Setup 第 ③ 步作为「工程师视图」，但 `FlowEditController` 这个类
 本切片**不删**：它今天还持有本地试跑、应用拓扑、脏标记等一整套逻辑，一次搬完风险过大。
-本切片只做到"主窗口 Setup 态能显示同一个 `FlowCanvasModel` 的画布"，`EditorWindow`
+本切片只做到"主窗口 Setup 态能显示同一个 `FlowCanvasModel` 的画布"，`FlowEditController`
 降级为仍可独立打开的旧入口，M1-T7 完成后再摘。
 
 这是有意的**两步走**，不是遗漏。一次性删窗口会让本切片无法单独验证。
@@ -143,6 +143,6 @@ signals:
 
 ## 5. 本设计**没有**解决、留给后续切片的
 
-- `WA_QuitOnClose` 那一摊：三窗口收敛成两窗口能缓解，真正根治要等 `EditorWindow` 摘掉（M1-T7 后）。
+- `WA_QuitOnClose` 那一摊：三窗口收敛成两窗口能缓解，真正根治要等 `FlowEditController` 摘掉（M1-T7 后）。
 - 良率 % 的统计口径（滑动窗口还是自开机累计）：M1-T1 先按"自开机累计"，M3 数据闭环时按数据库口径重定。
 - Setup 五步各自的面板内容：本切片只落导航与容器，内容是 T3–T6。

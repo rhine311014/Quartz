@@ -13,7 +13,7 @@ namespace quartz::ui {
 
 // 20260907 ZJH 内部实现细节：QTreeWidget::mimeData()/startDrag() 是 protected virtual，组合（把 QTreeWidget
 // 当成员变量）拿不到重写的机会，必须真的派生一个子类才能接管拖拽负载。ToolBox 对外的基类是 QWidget（Task 5
-// 的 EditorWindow 按这个基类持有/布局它，"公开接口必须一字不差"），这个子类只在 ToolBox.cpp 内部定义使用，
+// 的 FlowEditController 按这个基类持有/布局它，"公开接口必须一字不差"），这个子类只在 ToolBox.cpp 内部定义使用，
 // 不出现在任何公开头文件里，此处仅前置声明供 m_pTree 成员指针使用
 class ToolBoxTree;
 

@@ -135,7 +135,7 @@ resources/tool_icons/*.svg            # 自绘示意图
 
 | 任务 | 内容 | 接口产出 | 验收 | 无硬件验证 |
 |---|---|---|---|---|
-| **M1-T1 两态与导航** | `AppMode` 单例（`Run`/`Setup`，QSettings 记住）；主窗口 = 顶栏（模式开关、方案下拉、启停、主题、设置）+ Setup 态左侧 `SetupNavigator` 五步 + 中央图像区（复用 `StationGrid`）+ 右侧 `SetupPanels`；Run 态隐藏导航与面板、判定区放大、底栏加良率 %；`EditorWindow` 的画布并入第 ③ 步面板作为「工程师视图」切换项 | `AppMode::instance().mode()` / `setMode()` / `modeChanged(Mode)`；`SetupNavigator::stepChanged(int)` | 切态 <100 ms；Run 态无任何可改参入口；`TestAppMode` 覆盖持久化 | 文件夹回放方案 `recipes/t1_demo.json` 改 folder 来源 |
+| **M1-T1 两态与导航** | `AppMode` 单例（`Run`/`Setup`，QSettings 记住）；主窗口 = 顶栏（模式开关、方案下拉、启停、主题、设置）+ Setup 态左侧 `SetupNavigator` 五步 + 中央图像区（复用 `StationGrid`）+ 右侧 `SetupPanels`；Run 态隐藏导航与面板、判定区放大、底栏加良率 %；`FlowEditController` 的画布并入第 ③ 步面板作为「工程师视图」切换项 | `AppMode::instance().mode()` / `setMode()` / `modeChanged(Mode)`；`SetupNavigator::stepChanged(int)` | 切态 <100 ms；Run 态无任何可改参入口；`TestAppMode` 覆盖持久化 | 文件夹回放方案 `recipes/t1_demo.json` 改 folder 来源 |
 | **M1-T2 方案管理与换型** | `RecipeManager`：扫 `recipes/*.json`，读 `name`/`recipeNo`（新增键，缺省按文件名序）；`current()`/`open(path)`/`saveAs(path)`/`create(name, 模板)`/`switchTo(recipeNo)`；切换流程 `stopAll → Solution::load → build → startAll`，期间 `AppMode` 进 `Switching` 子态、界面灰化并显示「换型中：X」；失败回滚到原方案；`RecipeDialog` 四个入口 + 最近列表；Run 态顶栏下拉即 `switchTo` | `RecipeManager::switchTo(int nRecipeNo, QString* pErr)`；信号 `recipeChanged(const RecipeInfo&)`、`switching(bool)` | 两个方案来回切 20 次无泄漏（soak 判据）；切换失败（坏 JSON）回滚且提示；`TestRecipeManager` | `recipes/` 放两个文件夹回放方案 |
 | **M1-T3 工具目录按目的** | `ToolPurpose{Presence, Position, Dimension, Defect, Code, Text, Color, Logic, Output}`；`ToolCatalog` 每条加 `lstPurposes`、`strHint`、`strIcon`；`ToolPicker` 双栏对话框（目的 → 工具卡：图 + 名 + 一句话），搜索匹配目的 / 名称 / 别名，隐藏算子可搜；选中后加节点到当前工位末尾（向导视图）或画布光标处（工程师视图） | `ToolPicker::pick(QWidget*, QString* pType)` | 新人测试：不看文档能找到「量圆直径」；`TestToolCatalog` 断言每个可见算子至少一个目的 | — |
 | **M1-T4 四页式节点设置 + 自动运行到此** | `NodeSetupWindow` 改 `SetupTabs`：区域页（`RegionPage`：形状下拉 + 在图编辑 + 「跟随位置修正」勾选）、设定页（`SettingsPage`：标准 = Field，详细 = Expert + Display）、判定页（M1-T5）、输出页（`OutputPage`：该节点 `outputFields()` 勾选，写入方案 `outputs` 键）；任一提交 → 300 ms 去抖 → `runLocal(node)`；忙态灰化 + tooltip（U1-d m7） | `SetupTabs::setNode(station, node)`；`OutputPage::selectedFields()` | 改阈值后 <0.5 s 图上刷新（本地缓存实例）；`TestNodeSetupController` 加去抖用例 | — |
@@ -292,7 +292,7 @@ A-45 对位 / 引导输出（相机→机器人坐标、dx / dy / dθ，依赖 M
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| M1 把三窗口收敛成一主窗口是大改，可能牵动 U1 全部接线（`main.cpp` 五条接线、`SignalBridge`、`AppSettings`） | 回归面大 | M1-T1 先做「壳」：新主窗口内嵌现有 `RunWindow` 中央区与 `EditorWindow` 画布，逐步搬迁；每搬一块跑全量用例 + 冒烟 |
+| M1 把三窗口收敛成一主窗口是大改，可能牵动 U1 全部接线（`main.cpp` 五条接线、`SignalBridge`、`AppSettings`） | 回归面大 | M1-T1 先做「壳」：新主窗口内嵌现有 `RunWindow` 中央区与 `FlowEditController` 画布，逐步搬迁；每搬一块跑全量用例 + 冒烟 |
 | `ParamSpec` ROI 形状扩展与 `Calc` 的 JSON 文本参数触到 ABI 契约 | 算子 DLL 指纹不符 | 只加枚举值与文本键，不改结构体；`kAbiVersion` 不动；`TestAbi` 钉住布局 |
 | Qt 新模块（Network / Sql / SerialPort）在 vcpkg 子集里可能缺 | 链接失败 | 沿用 CLAUDE.md #9 的检测 + 从系统 Qt 拷 DLL 的 CMake 写法；M3-T2 第一件事就是验证 `find_package(Qt6 COMPONENTS Sql)` |
 | 表达式引擎选型（自研 vs exprtk） | 自研工期 vs 第三方 header 体积（exprtk 单头 1.5 MB，编译慢） | §8-D5 由用户定；建议自研递归下降（功能集有限、100 条用例可钉住） |

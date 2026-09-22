@@ -15,10 +15,10 @@
 
 ## 2. 现状与差距（为什么用户看到「没反应」）
 
-- 编辑器是**被动**的：只经 `DisplayThrottle::flushed → EditorWindow::onFlushed` 收产线跑出的帧。产线没跑就全「未跑」，预览空。
-- 「试跑一帧」只对软触发工位发一次 `softTrigger`（`EditorWindow::onTrialRunClicked`），连续模式弹「画面即实时，不需要试跑」。09-08 日志证实用户三次在「停止」态点击启停按钮把产线停了——把「试跑」当成了「跑」。
+- 编辑器是**被动**的：只经 `DisplayThrottle::flushed → FlowEditController::onFlushed` 收产线跑出的帧。产线没跑就全「未跑」，预览空。
+- 「试跑一帧」只对软触发工位发一次 `softTrigger`（`FlowEditController::onTrialRunClicked`），连续模式弹「画面即实时，不需要试跑」。09-08 日志证实用户三次在「停止」态点击启停按钮把产线停了——把「试跑」当成了「跑」。
 - 内核只有「整条跑完」：`FlowEngine::run(inst, rc)`（`FlowEngine.h:49`）无「跑到某节点」参数；`NodeReport→DisplayPack` 打包内联在私有的 `StationRunner::runOne`（`StationRunner.cpp:202-233`），不可复用。
-- 训练/掩模/负区域/检视/ROI 收放全部长在 `EditorWindow` 私有方法里（`EditorWindow.cpp:590-744, 829-1275`），只碰画布/工具栏两处；参考图取自编辑器实时预览的当前帧（`trainCurrentNode` :838），**依赖产线在跑**。
+- 训练/掩模/负区域/检视/ROI 收放全部长在 `FlowEditController` 私有方法里（`FlowEditController.cpp:590-744, 829-1275`），只碰画布/工具栏两处；参考图取自编辑器实时预览的当前帧（`trainCurrentNode` :838），**依赖产线在跑**。
 - 运行画面参数页只读（`RunWindow.cpp:69-77`），没有任何「打开节点设置」入口；`标定页/设备页` 等目录是空的，没有可落的空壳。
 
 ## 3. 总体结构
@@ -27,8 +27,8 @@
 07适配层/LocalFlowRunner        本地执行器：草稿 Flow + 帧 → instantiate/run/打包 → RecordView（工作线程，信号回主线程）
 01视觉内核/FlowEngine           run() 增 strStopAfter；buildDisplayPack() 抽成公开函数，StationRunner 复用
 09界面/节点设置/NodeSetupWindow  独立窗口：静态工作图 + 参数面板 + 训练/区域/检视/ROI + 本地试跑
-09界面/节点设置/NodeSetupController  从 EditorWindow 抽出的训练链/区域会话/检视/ROI 收放，经 ISetupView 操作视图
-09界面/编辑器/EditorWindow       试跑=本地整条；节点卡 ▶ 运行到此；图上交互一律转交节点设置窗口
+09界面/节点设置/NodeSetupController  从 FlowEditController 抽出的训练链/区域会话/检视/ROI 收放，经 ISetupView 操作视图
+09界面/编辑器/FlowEditController       试跑=本地整条；节点卡 ▶ 运行到此；图上交互一律转交节点设置窗口
 09界面/运行画面/RunWindow+TopBar 顶栏「模板设置」按钮 → nodeSetupRequested(station,node)
 10应用/main.cpp                  三个窗口单例接线；LocalFlowRunner 由各窗口自持，共用同一 ToolRegistry
 ```
@@ -80,9 +80,9 @@ signals:
 - **工具实例隔离**：与运行工位共用同一 `ToolRegistry` 安全（每次 `create()` 都是新实例，无全局可变状态，见探索报告 Q5）。
 - ~~已知限制（不在本切片修）：实时路径里文件/文件夹来源的预览底图仍是相机帧而非文件图~~ **2026-09-09 已修**：用户实测「改了图片运行还是旧图」正是它——`StationRunner::runOne` 发布前经 `displayFrameFor` 把文件/文件夹来源的显示帧换成算子实际看到的图（元数据与 pKeepAlive 从相机帧拷贝），相机来源不变。
 
-### 4.3 编辑器接入（`EditorWindow`/`FlowCanvas`/`NodeItem`/`EditorToolBar`）
+### 4.3 编辑器接入（`FlowEditController`/`FlowCanvas`/`NodeItem`/`EditorToolBar`）
 
-- 「试跑一帧」→ `runLocal(QString())`：流程取 `m_model.flowForApply(方案现行流程)`（草稿拓扑 + 方案现行参数，与「应用到运行」同一份合并视图；草稿无对应工位时用 `m_model.flow()`）；帧取 `m_pPreview->view()->currentFrame()`（可空）。不再发软触发；`EditorWindow::setSoftTrigger` 与 main.cpp 对应注入一并删除。
+- 「试跑一帧」→ `runLocal(QString())`：流程取 `m_model.flowForApply(方案现行流程)`（草稿拓扑 + 方案现行参数，与「应用到运行」同一份合并视图；草稿无对应工位时用 `m_model.flow()`）；帧取 `m_pPreview->view()->currentFrame()`（可空）。不再发软触发；`FlowEditController::setSoftTrigger` 与 main.cpp 对应注入一并删除。
 - 「运行到此」：节点卡右上角 ▶ 小按钮（`NodeItem` 头部区域命中即发 `FlowCanvas::runToNodeRequested(strName)`）+ 画布右键菜单同名项。→ `runLocal(strName)`。
 - 忙态：`LocalFlowRunner::busy()` 期间「试跑一帧」/▶/右键项禁用，顶栏提示「试跑中…」；完成后恢复。
 - 结果显示：`finished` → 若 `bOk`：`m_pCanvas->applyBriefs(pDisplay->nodes)`（未跑到的节点自然置灰）→ 预览 **解冻→showRecord(view, 运行到此的节点或当前预览节点)→冻结**，顶栏提示「试跑完成：OK/NG，N 个节点，耗时 X ms」（NG 时列出第一个非 Ok 节点与 `strErr`）；若 `!bOk`：提示 `strError`（红），画布不动。
@@ -92,7 +92,7 @@ signals:
 
 ## 5. B 部分：独立节点设置窗口
 
-### 5.1 `NodeSetupWindow`（`09界面/节点设置/`，`QMainWindow`，与 `EditorWindow` 同款单例约定）
+### 5.1 `NodeSetupWindow`（`09界面/节点设置/`，`QMainWindow`，与 `FlowEditController` 同款单例约定）
 
 版面：
 ```
@@ -112,14 +112,14 @@ signals:
 
 ### 5.2 `NodeSetupController`（QObject，非部件）与 `ISetupView`
 
-- 把 `EditorWindow` 的 `trainCurrentNode/bumpTrainRequest/nodeParam/loadRefImage`（:829-954）、`beginRegionSession/endRegionSession/refreshRegionOverlay/onRegion*`（:962-1157）、`beginInspect/endInspect`（:1165-1275）、`onRoiEditRequested/onRoiEdited/onRoiEditCancelled/enterRoiUi/finishRoiUi/unfreezeAfterRoi`（:590-744）整段搬入控制器，逻辑不变。
+- 把 `FlowEditController` 的 `trainCurrentNode/bumpTrainRequest/nodeParam/loadRefImage`（:829-954）、`beginRegionSession/endRegionSession/refreshRegionOverlay/onRegion*`（:962-1157）、`beginInspect/endInspect`（:1165-1275）、`onRoiEditRequested/onRoiEdited/onRoiEditCancelled/enterRoiUi/finishRoiUi/unfreezeAfterRoi`（:590-744）整段搬入控制器，逻辑不变。
 - 视图依赖抽成接口 `ISetupView`（`beginStaticImage/endStaticImage/setStaticOverlays/setEditRegion/clearEditRegion/beginRoiEdit/endRoiEdit/roiEditing/setRegionBarMode/setRegionInfo/regionShape/regionVertexCount/setRoiButtonsVisible/setFrozen/setFreezeEnabled/workingImage()`），由 `PreviewStrip` 的薄适配器实现；控制器另接两个可选回调 `fnLockUi(bool)`（原来锁画布选中/禁工位下拉的位置，设置窗口传空）。
 - 参考图来源改为 `ISetupView::workingImage()`（静态工作图），落盘路径/键名/`bumpTrainRequest` 两连击**逐字不变**（`recipes/assets/<工位>/<节点>.ref.png`、`refImage`、`trainRequest`）。
 - 单元测试用假视图（不构造部件）覆盖：训练落盘 + 两次 setParam 顺序；区域会话完成/取消的写盘与 `setParam` 语义；ROI 编辑三元组钉住时机；`fnLockUi` 成对调用。
 
-### 5.3 入口与接线（`EditorWindow`/`RunWindow`/`TopBar`/`main.cpp`）
+### 5.3 入口与接线（`FlowEditController`/`RunWindow`/`TopBar`/`main.cpp`）
 
-- `EditorWindow`：`onPropButton` 的 `train/editMask/editClutter/inspect` 与 `PropertyPanel::roiEditRequested` 改为 `emit nodeSetupRequested(station, node, strAction, strKey)`（`strAction ∈ {"", "train","editMask","editClutter","inspect","roi"}`）。编辑器预览不再进入 ROI/区域会话（`PreviewStrip` 的确定/取消/区域条在编辑器里保持隐藏），相关私有方法随 5.2 迁出。`pickImage` 分支保留在编辑器（文件框，不是图上交互）。新增槽 `refreshParams()`（面板 `refresh()`）。
+- `FlowEditController`：`onPropButton` 的 `train/editMask/editClutter/inspect` 与 `PropertyPanel::roiEditRequested` 改为 `emit nodeSetupRequested(station, node, strAction, strKey)`（`strAction ∈ {"", "train","editMask","editClutter","inspect","roi"}`）。编辑器预览不再进入 ROI/区域会话（`PreviewStrip` 的确定/取消/区域条在编辑器里保持隐藏），相关私有方法随 5.2 迁出。`pickImage` 分支保留在编辑器（文件框，不是图上交互）。新增槽 `refreshParams()`（面板 `refresh()`）。
 - `RunWindow`：`TopBar` 加「模板设置」按钮（有选中节点才可用）→ `RunWindow::nodeSetupRequested(station, node)`；产线运行中可开。
 - `main.cpp`：`NodeSetupWindow setup(solution, registry)` 单例；`editor.nodeSetupRequested`/`window.nodeSetupRequested` → `setup.open(station, node, action, key, 初始帧)`（初始帧：编辑器给 `previewFrame()`，运行画面给 `window.currentFrame(station)`，两者都是新增的只读访问器）；`throttle.flushed → setup.onFlushed`（只记最近一帧，不显示）；`setup.paramCommitted → window.refreshParams() & editor.refreshParams()`；`editor.paramCommitted → setup.refreshParams()`。`editor.setSoftTrigger` 接线删除。
 - **相机池块规则**：`SolutionAssembler` 的 `+2×consumers+1` 中 consumers 数按「运行格 + 编辑器预览 + 节点设置窗口」计（+1），`docs` 中的池块说明同步更新。
@@ -186,7 +186,7 @@ signals:
 | 1 | §4.1 注 2：`buildDisplayPack(const RunReport&, const abi::ResultTable&, const FlowInstance&)` | `buildDisplayPack(const RunReport&, const abi::ResultTable&, const QStringList& lstJudgeNodes)` —— 第三参由 `FlowInstance` 改成**判定节点名表** | 本函数只需要知道"哪些名字是判定节点"，收整个 `FlowInstance` 会让它依赖 `tools` 里的活实例（`typeName()=="Judge"` 那一步）。改成名字表之后它变成无副作用纯函数，能在没有实例的场景（测试、以后可能的离线重算）里直接调；`typeName()=="Judge"` 的筛选留在调用方（`StationRunner::runOne` 与 `LocalFlowRunner`）。判定口径不变 |
 | 2 | §5.2：控制器"另接两个可选回调 `fnLockUi(bool)`" | 实际是**四个**钩子：`LockUiFn(bool)` / `ApplyRoiFn(station, node, key, roi)` / `HintFn(text, bError)` / `ParentWidgetFn()` | `ApplyRoiFn` 比设计多带 `station`/`node` 二元组：原 `onRoiEdited` 在提交前有一段终审 C3(a) 的兜底——比对"面板此刻指着谁"与"发起编辑时钉住的是谁"，不一致就记 Warn + 回指 + 才提交；而 `PropertyPanel::applyRoi` 提交到的是**面板当前节点**，丢掉这段等于把"同名键写错节点"这类不报错的配方损坏放回来。"面板指着谁"只有宿主知道，接口里不带二元组宿主就无从判断。`ParentWidgetFn` 是评审 I2 补的（九处弹框此前父窗口为 `nullptr`，会跑到别的屏或被压在后面） |
 | 3 | §5.2：`sessionStateChanged` 未定义语义 | 实现为**事实通知**而非状态快照：`enterRoiUi` 恒发 `true`、`finishRoiUi` 恒发 `false`，两处都**写死实参**、不现问 `sessionActive()` | `HalconView::endRoiEdit` 的次序是"先 `emit roiEdited`、后清 `m_bRoiEditing`"，控制器的收尾槽跑在那次 emit 的调用栈里，此刻现问出来的答案取决于调用栈在谁的 emit 里面——T4 首轮就是这么发出 `true` 的，把 T3 的 I3 整条回退成假死。宿主侧同理必须**记下通知**而不是回问（T5 的 C1 是同一根因的第二次显形）。若将来出现"进了 A 交互、未收尾就转进 B 交互"的路径，宿主会先收到一次 `false` 再收到 `true`，届时要重新审视这条语义 |
-| 4 | §4.3：提示文案由 `EditorWindow` 自己生成 | `isNodeAbnormal` / `firstAbnormalText` / `localRunHint` 三个函数抽到 **`07适配层/LocalRunHint.h/.cpp`** | §5.1 要求设置窗口"提示文案与编辑器同口径"。复制一份维持"同口径"，第一次有人改措辞就会分叉成两句给同一个用户看的话。落点选 07适配层是因为它只依赖 QtCore + vision、没有一行部件代码，顺带变成可离屏单测的（`TestLocalRunHint`，终审 m4 落地） |
+| 4 | §4.3：提示文案由 `FlowEditController` 自己生成 | `isNodeAbnormal` / `firstAbnormalText` / `localRunHint` 三个函数抽到 **`07适配层/LocalRunHint.h/.cpp`** | §5.1 要求设置窗口"提示文案与编辑器同口径"。复制一份维持"同口径"，第一次有人改措辞就会分叉成两句给同一个用户看的话。落点选 07适配层是因为它只依赖 QtCore + vision、没有一行部件代码，顺带变成可离屏单测的（`TestLocalRunHint`，终审 m4 落地） |
 | 5 | §5.1：`open()` 末尾 `show/raise/activateWindow` | `show()` **提前**到"设工作图 + 动作分派"之前（`raise()`/`activateWindow()` 仍在最后） | `PreviewStrip` 里的 `HalconView` 是原生窗口，`HWindow` 要到第一次 `showEvent`（`ensureWindow`）才建得出来。不先 show，`beginRoiEdit` 会走 `HalconView.cpp:208` 的"窗口未就绪"分支直接 `emit roiEditCancelled()`，`beginStaticImage` 的 `redraw()` 也因 `!isVisible()` 早退——`strAction` 里 train 之外的三条会一路落空。功能性硬约束，不是风格选择 |
 | 6 | §5.1 版面图：顶栏那一格是"工作图来源[当前帧\|换图…\|抓当前帧]" | `NodeSetupBar` 没有 `setHint`，那一格由 `setSourceText` 承担状态文字（「当前帧」/「换图」/「抓帧」/「试跑回填」）；提示行只在**窗口底部**一处 | 同一份版面图把提示行放在窗口底部，顶栏再放一个提示区会出现两处说同一件事、还各说各的。另：底部提示行**不自动清空**（编辑器顶栏是 5 秒自清）——这里的提示是"这次动作的结论"，用户要照着它调参数、来回看几遍 |
 | 7 | §4.2：`FlowEngine::instantiate` 的 `ToolRegistry&` 是否改 const「裁定权在实施者」 | 改成 `const ToolRegistry&` | `create()`/`paramSpecs()`/`has()` 均 const，函数体内从未写过 `registry`；既有调用方传的都是非 const 左值引用，绑定到 `const&` 天然兼容，未改任何调用点 |

@@ -1,9 +1,9 @@
 #pragma once
 // 20260907 ZJH U1-b Task 4（简报 §Step 3）：流程编辑器顶栏——与运行画面 TopBar 同高（44px）、同 chip 风格，
 // 但按钮集不同（试跑一帧/应用到运行/保存/主题，没有 TopBar 的启停/冻结/编辑流程）。同 TopBar 的既有分层
-// 原则：本类不认识 Solution/FlowCanvasModel 这些内核/模型类型，只认字符串、布尔值和信号——EditorWindow
+// 原则：本类不认识 Solution/FlowCanvasModel 这些内核/模型类型，只认字符串、布尔值和信号——FlowEditController
 // （Task 5）从各自的数据源摘出标量喂给 setXxx，四个按钮点击只转发信号，本类不判断"该不该真的应用/是否有
-// 未保存改动"这类业务逻辑，那是 EditorWindow 的事
+// 未保存改动"这类业务逻辑，那是 FlowEditController 的事
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -26,13 +26,13 @@ public:
     // 对首项的处理一致：调用方须先连好 stationChanged 再调本方法，否则这一次补发会被错过
     void setStations(const QStringList& lstStations);
     QString currentStation() const;
-    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：工位下拉的可用性，供 EditorWindow 在 ROI 编辑期禁掉
-    // 「换工位」这个入口（换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了）。原先 EditorWindow
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：工位下拉的可用性，供 FlowEditController 在 ROI 编辑期禁掉
+    // 「换工位」这个入口（换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了）。原先 FlowEditController
     // 靠 findChild<QComboBox*> 从外面摸这个下拉，是绕过公开接口的脆弱做法，改成正式方法。
     // **与 setStations 的「工位数 > 1」规则合并**而不是各管各的：两条规则都想说"这个下拉现在能不能点"，
     // 分别 setEnabled 会互相覆盖——单工位方案里外部调一次 setStationEnabled(true) 就会凭空多出一个点了
     // 也换不出别的工位的下拉。本类记住外部的意愿（m_bStationUserEnabled），两条规则取与。
-    // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：ROI 编辑期禁「换工位」那个唯一的调用方（EditorWindow::
+    // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：ROI 编辑期禁「换工位」那个唯一的调用方（FlowEditController::
     // lockEditorUiForSetup）随图上交互一起搬走了，本接口**当前没有生产调用方**。保留而不删：它是"外部能不能
     // 临时禁掉换工位"这个能力本身，将来的锁定场景照样需要（评审裁定：保留接口）。核实过：本仓库当前**没有**
     // 任何调用方，用例也没有（界面部件类没有自动化用例，测试进程只有 QCoreApplication）——如实记着，
@@ -60,7 +60,7 @@ public:
     // 20260909 ZJH U1-d 终审修复波（I3）：bSticky 重载。本地执行改造后「试跑中…」/「运行到「X」…」这类提示
     // 可能要挂几十秒（形状匹配训练秒级起步），原先一律 5 秒自清，用户还没等到结果提示已经先没了，只剩一个
     // 灰按钮，像卡死。bSticky 为真时不启动 5 秒计时器（并停掉可能已在跑的那个），提示会一直挂着，直到下一次
-    // setHint 调用换掉它——调用方（EditorWindow::runLocal）负责在结果回来后再调一次两参版本，把行为交还给
+    // setHint 调用换掉它——调用方（FlowEditController::runLocal）负责在结果回来后再调一次两参版本，把行为交还给
     // 自动清空；本类不替调用方猜"这次是不是该恢复自动清空"
     void setHint(const QString& strText, bool bError, bool bSticky);
 
@@ -91,11 +91,11 @@ private:
     // 20260907 ZJH 方案名 chip：简报 Step 3 版面元素之一。Task 4 当时只把版面位置摆出来、没给 setter
     // （Produces 接口与 Task 5 消费清单都没列），一直显示占位文案。
     // 20260907 ZJH 终审 m（注释订正）：这段原文还写着"等以后哪个任务确实需要……再补一个 setSolutionName 之类的
-    // 公开方法"，但修复轮 1（M3）已经把 setSolutionName 补上了（见上方公开区），EditorWindow 构造时就会调它。
+    // 公开方法"，但修复轮 1（M3）已经把 setSolutionName 补上了（见上方公开区），FlowEditController 构造时就会调它。
     // 与代码脱节的旧措辞在此订正：本 chip 现在由 setSolutionName 填写，占位文案只在没人调过它时才看得到
     QLabel*      m_pSolutionChip = nullptr;
     QComboBox*   m_pStations     = nullptr;
-    // 20260907 ZJH 外部（EditorWindow）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
+    // 20260907 ZJH 外部（FlowEditController）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
     bool         m_bStationUserEnabled = true;
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边

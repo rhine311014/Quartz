@@ -72,7 +72,7 @@
 |---|---|---|---|
 | **I1** | `strStopAfter` 命中判断只写在循环体末尾，而「截止已过」分支记完 `Timeout` 就 `continue` **绕过了它**——预算耗尽时「运行到此」会把截断点之后的每个节点都记一条 `Timeout`（本该只记到截断点这一个） | deadline 分支 `continue` 之前补一次同样的判断，命中就 `break`；不命中（含 `strStopAfter` 为空的默认情形）行为一字不变 | `FlowEngine.cpp:53-59`；**TDD**：`TestFlowEngine.cpp` 新增用例，RED 实测 `REQUIRE( rep.nodes.size() == 1 )` 得 `2 == 1`，补 `break` 后 GREEN（含"不设 stopAfter 时仍全记 Timeout"的对照组） |
 | **I2** | 执行器忙时点设置窗口面板的「训练」：`trainCurrentNode` 已经成功（参考图落盘、`trainRequest` 递增），随后的 `runLocal` 撞上 `busy()` 直接 `return`，`strHintPrefix` 携带的「已保存参考图 …」被**无声吞掉**，提示行只剩「试跑进行中」——用户看不到参考图落在哪，下一步查"为什么训不出模型"时无从下手 | 忙态分支的提示拼上 `strHintPrefix` 并点明这次没有自动验证。**关键判断**：用的是**函数参数**而不是成员 `m_strRunHintPrefix`——此刻成员记的是**在途那次运行**的前缀，改写它会在那次 `finished` 时把这次训练的前缀错接到一次与训练无关的运行结论上 | `NodeSetupWindow.cpp:455-458` |
-| **I3** | 编辑器「试跑中…」/「运行到「X」…」走两参 `setHint`，5 秒自动清空，而一次本地运行可能挂几十秒（形状匹配训练秒级起步）——用户还没等到结果提示就先没了，只剩一个禁用的灰按钮，像卡死 | `EditorToolBar` 新增三参重载 `setHint(text, bError, bSticky)`：真时 `m_pHintTimer->stop()` 后直接 return；两参版本委托三参传 `false`（十余处既有调用点行为逐字不变）。`runLocal` 那句改传 `true`；`onLocalRunFinished` 的三处**结论**提示**不改**，仍 5 秒自清——与设置窗口"提示行永不自清"刻意保持两种口径（编辑器的结论是一闪而过的通知，设置窗口的结论要反复对照） | `EditorToolBar.h/.cpp` + `EditorWindow.cpp:665` |
+| **I3** | 编辑器「试跑中…」/「运行到「X」…」走两参 `setHint`，5 秒自动清空，而一次本地运行可能挂几十秒（形状匹配训练秒级起步）——用户还没等到结果提示就先没了，只剩一个禁用的灰按钮，像卡死 | `EditorToolBar` 新增三参重载 `setHint(text, bError, bSticky)`：真时 `m_pHintTimer->stop()` 后直接 return；两参版本委托三参传 `false`（十余处既有调用点行为逐字不变）。`runLocal` 那句改传 `true`；`onLocalRunFinished` 的三处**结论**提示**不改**，仍 5 秒自清——与设置窗口"提示行永不自清"刻意保持两种口径（编辑器的结论是一闪而过的通知，设置窗口的结论要反复对照） | `EditorToolBar.h/.cpp` + `FlowEditController.cpp:665` |
 
 ### Minor 七条
 
@@ -91,7 +91,7 @@
 | 分诊 | 条目 | 去向 |
 |---|---|---|
 | **fix now（7 条，两处落地）** | C1 形状匹配按 `assetStem` 互斥读写资产；C2 `loadModel` 比对 `paramDigest` 拒绝复用旧模型 → **对端 `fec3c3f`**。I1 `stopAfter` 与预算分支协同 + 回归用例；I2 训练后忙态提示保留前缀并点明「本次未自动验证」；I3 长耗时提示 sticky；m1 接线注释四条→五条；m3 `RailBar` 两个死接口补注释 → **本线 `3fc6d61`** | 全部落地，见上三表 |
-| **defer（记 §6）** | m2 运行到此不省下游实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 ▶ 忙态无灰化无 tooltip；修复波留白：`EditorWindow::runLocal` 自身忙态分支（`:634`「试跑进行中」）未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传（Ruling 5）；T4 的 `onRegionFinish` 写盘路径与 `PropertyPanel::roiEditRequested` 连线无用例；`RailBar::setSelectionLocked`/`selectionRefused` 等三处死接口保留；运行到此后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧 | → §6 |　**→ 2026-09-09 08:5x 已修（用户实测触发）：`displayFrameFor`，见 DEVLOG。**
+| **defer（记 §6）** | m2 运行到此不省下游实例化；m5 退出时训练中 `wait()` 无超时无反馈；m7 ▶ 忙态无灰化无 tooltip；修复波留白：`FlowEditController::runLocal` 自身忙态分支（`:634`「试跑进行中」）未 sticky；T2 defer 的 `tsp_thread_num` 与 `pCorrections` 回传（Ruling 5）；T4 的 `onRegionFinish` 写盘路径与 `PropertyPanel::roiEditRequested` 连线无用例；`RailBar::setSelectionLocked`/`selectionRefused` 等三处死接口保留；运行到此后预览标题与画布选中不一致；实时路径下文件/文件夹来源的预览底图仍是相机帧 | → §6 |　**→ 2026-09-09 08:5x 已修（用户实测触发）：`displayFrameFor`，见 DEVLOG。**
 | **drop** | m6（「试跑一帧」/「试跑」两处文案）——不是缺陷，是产品用词取舍，交用户定 | 见 §6 与 HANDOFF §6 |
 | **规格与代码分叉，裁定以代码为准** | ① 设计 §4.3 写「忙态时『试跑一帧』/▶/右键项**禁用**」，实现里 ▶ 与右键项**不禁用**、改用 `LocalFlowRunner::busy()` 闸门 + 提示（那两个入口本来就没有"禁用"这一说，而 ROI 编辑期正是用户最想跑一遍看效果的时候）；② 设计 §4.3 写「错误文本最多两条，其余『…』」，实现**只列第一个**（顶栏提示区是单行 `QLabel`，两条会挤到看不清） | 已在规格文末「实施后记」写明，见 `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md` §12 |
 
@@ -112,7 +112,7 @@
 
 | 复审 | 范围 | 结论 |
 |---|---|---|
-| 修复波定向复审（sonnet，06:06 回收） | `review-fixwave-3fc6d61.diff`（I1/I2/I3/m1/m3 五项） | **All addressed，无新问题**（附带确认 `EditorWindow::runLocal` 自身忙态分支非 sticky 为已知遗留，见 §6） |
+| 修复波定向复审（sonnet，06:06 回收） | `review-fixwave-3fc6d61.diff`（I1/I2/I3/m1/m3 五项） | **All addressed，无新问题**（附带确认 `FlowEditController::runLocal` 自身忙态分支非 sticky 为已知遗留，见 §6） |
 | C1/C2 复审（opus） | `review-peer-fec3c3f.diff`（`ShapeMatchTool.h/.cpp` + `TestShapeMatch.cpp`） | **Needs fixes** → 对端修复轮 1 已落地 **`275bf5e`**：**1 Important**「换了参考图仍被静默复用」（摘要故意不含 `refImage`，于是新实例首次 `applyParams` 时 `bSourceChanged` 恒假、只走 `loadModel`，而 `loadModel` 只看摘要 → 换了参考图但建模参数一字没动时照旧读回旧模型；修法：`readModelJson` 增 `pRefImage` 出参，`loadModel` 在当前 `refImage` 非空时要求它与摘要里那张是**同一个文件**——比的是 `resolveRecipePath` + `normalizePathKey` 规范化之后的路径，不是原始串）+ 训练**计算相移出锁**（原先整段持锁会让工位线程被本地执行器的一次训练堵住几百毫秒到数秒）+ 锁键规范化等 Minor；新增 1 条用例（A 用 ref1 训 → B 只换 ref2 必须当场重训 → C 只给 modelFile 仍可复用），`#if 0` 掉闸门跑出 RED 后恢复 GREEN。**该修复轮自身的复审结论待控制端回填** |
 | C1/C2 修复轮 1 复审（opus，06:31 回收） | `review-peer-275bf5e.diff` | **All addressed**：refImage 闸两侧同形式、空 refImage 不比对、锁键归一、空 stem 不加锁、锁收窄后 tmp 原子性/成员赋值/失败清理/无重入均核实；闸门零警告、`TestShapeMatch` 11/11（并发用例 3 连跑稳定）、全量 252/1skip/3762。两条可选建议（canonical 归一边界注释、参考图闸路径等价用例）对端已在 `bb334cf` 追加落地 |
 
@@ -126,7 +126,7 @@
 
 | # | 条目 | 证据 |
 |---|---|---|
-| A1 | 编辑器「试跑一帧」用当前草稿在本地跑通整条，五个节点全部由「未跑」变绿，预览由未冻结变冻结 | T3 驱动程序（真实 `EditorWindow`，反射调 `onTrialRunClicked()`，不合成鼠标事件）：`after trial run: frozen=1 hint="试跑完成：OK，5 个节点，10.5 ms；点「冻结」取消可回到实时"`，五节点全 `Ok`，**2/2 PASS**；截图 `docs/images/u1d-editor-local-run.png` |
+| A1 | 编辑器「试跑一帧」用当前草稿在本地跑通整条，五个节点全部由「未跑」变绿，预览由未冻结变冻结 | T3 驱动程序（真实 `FlowEditController`，反射调 `onTrialRunClicked()`，不合成鼠标事件）：`after trial run: frozen=1 hint="试跑完成：OK，5 个节点，10.5 ms；点「冻结」取消可回到实时"`，五节点全 `Ok`，**2/2 PASS**；截图 `docs/images/u1d-editor-local-run.png` |
 | A2 | 「运行到此」只跑到指定节点为止，提示**不写 OK/NG** | 同上驱动：`after run-to-node: hint="已跑到「图像源」：1 个节点，全部正常，0.1 ms…"`，其余 4 节点回到 `Unrun`。措辞分野另由 `TestLocalRunHint`（1 例 **23 断言**）钉住 |
 | A3 | 从**运行画面**顶栏「模板设置」打开设置窗口，目标工位/节点正确，初始工作图来自那一格的帧 | T6 驱动程序（真实三窗口 + 真实 `SolutionAssembler`，**18/18 PASS**）：标题 `Quartz 节点设置 · 工位1 · 形状匹配`、`hint="工作图已就绪（当前帧）；改完参数点「运行到此」看效果"`；截图 `u1d-setup-window-from-run.png` |
 | A4 | 从**编辑器**点「训练」转交设置窗口，落盘参考图并自动做一次本地「运行到此」 | 同上驱动：`trainRequest 0 → 1`、`refImage` 由 `${HALCONEXAMPLES}/…` 变成 `assets/工位1/形状匹配.ref.png`、`hint="已保存参考图 …；已跑到「形状匹配」：2 个节点，全部正常，3.0 ms"`；截图 `u1d-setup-window-from-editor.png` |
@@ -161,7 +161,7 @@
 - **m2 「运行到此」不省下游节点的实例化**（终审 defer）。`strStopAfter` 只截断 `FlowEngine::run` 的执行循环，而 `instantiate` 发生在它之前、按整条流程建实例——截断点之后的形状匹配节点照样 `loadModel()`，缺模型且有参考图时甚至会当场训练。**为什么现在不做**：修法要么在 `LocalFlowRunner` 里先按 `strStopAfter` 裁剪 `Flow`（改的是拓扑，会让实例缓存的"拓扑键"跟着变，连续在不同节点上点 ▶ 会反复重建实例，可能比现在更慢），要么给 `instantiate` 加一个"只建到某节点"的参数（内核接口变更，波及 `StationRunner` 与全部既有用例）——两条都不是本切片能安全收口的规模。**现网影响**：本地试跑的一次性 CPU/磁盘浪费，用户可感知的只是"点 ▶ 比预期慢一点"；不影响正确性（截断点之后的节点确实没有跑、也不出现在报告里）。
 - **m5 退出时若工作线程正在训练，析构 `wait()` 无超时、无反馈**（终审 defer）。`LocalFlowRunner` 析构先 `requestStop()` 再 `quit()+wait()`，但停止标志只在**节点之间**生效（`FlowEngine::run` 的既有语义），打断不了正在执行的单个算子——大图形状匹配训练那一下可能是好几秒，这期间窗口已经不响应、也没有任何"正在收尾"的提示，看起来像卡死。**为什么现在不做**：给 `wait()` 加超时之后必须回答"超时了怎么办"——`terminate()` 一条正在写模型资产文件的线程会留下半截 `.tmp`（正是 C1 刚修完的那类问题），比等着更糟；正解是让算子层支持更细粒度的中断，那是算子 ABI 的事。**现网影响**：只在"训练进行中关窗/退出"这个窄窗口里出现，等几秒即可正常退出，不丢数据。
 - **m7 节点卡 ▶ 忙态无灰化、无 tooltip**（终审 defer）。忙态由 `LocalFlowRunner::busy()` 在 `runLocal` 里兜住并给提示，但 ▶ 本身不变灰；卡片的 tooltip 已经被节点名占着，要给热区单独一句「运行到此」得在 `hoverMoveEvent` 里来回改 tooltip，会和节点名互相打架。**现网影响**：发现性略差（唯一提示是手型光标），不会误操作。
-- **修复波留白：`EditorWindow::runLocal` 自身忙态分支未 sticky**（`EditorWindow.cpp:634` 那句「试跑进行中」）。终审 I3 明确点的是 `:665-666`，本轮未擅自扩大范围。**可达路径**：一次本地运行进行中，用户再经画布 ▶／右键菜单点一次「运行到此」（工具栏那颗按钮已禁用，走不到），会把当前 sticky 的「试跑中…」覆盖成一条 5 秒自清的「试跑进行中」，原运行仍在跑，5 秒后又回到"灰按钮 + 没有任何文字"的状态。**修法**同 I3（改传 `bSticky=true`），一行。
+- **修复波留白：`FlowEditController::runLocal` 自身忙态分支未 sticky**（`FlowEditController.cpp:634` 那句「试跑进行中」）。终审 I3 明确点的是 `:665-666`，本轮未擅自扩大范围。**可达路径**：一次本地运行进行中，用户再经画布 ▶／右键菜单点一次「运行到此」（工具栏那颗按钮已禁用，走不到），会把当前 sticky 的「试跑中…」覆盖成一条 5 秒自清的「试跑进行中」，原运行仍在跑，5 秒后又回到"灰按钮 + 没有任何文字"的状态。**修法**同 I3（改传 `bSticky=true`），一行。
 - **T2 defer 两条**（Ruling 5）：① `tsp_thread_num`——本地执行器不设线程数上限，形状匹配训练会用满 CPU，与产线工位线程抢；判断"本地试跑不常驻、影响可接受"。② `pCorrections` 回传——参数被算子内部钳制后的值不回传给面板；现有路径下面板已由 `Solution::setParam` 回显钳制值，本地实例这一份不需要。
 - **T4 的两处无用例覆盖**：`onRegionFinish` 的**成功**路径（会写 `.hobj` 并 `setParam`——假视图路径下只能走"空区域=取消掩模"那一支，写真区域需要构造真实 `HRegion` 并经视图回灌）；`PropertyPanel::roiEditRequested → NodeSetupController` 这根连线本身（连线在构造函数里一眼可核，且 12 s 冒烟与 T5/T6 驱动程序都走过它）。
 - **三处「归零的锁定类接口」保留不删**（Ruling 15 + 修复波 m3）：`FlowCanvas::setSelectionLocked`、`EditorToolBar::setStationEnabled`、`RailBar::setSelectionLocked`/`selectionRefused`。U1-a/U1-d 之后都没有生产调用方、也没有用例引用（界面部件类在本仓库没有自动化用例——测试进程只有 `QCoreApplication`，起不了 `QWidget`），各自声明处已注明「当前无调用方，保留给将来的锁定场景」。**是否删除交用户定**，见 HANDOFF §6。

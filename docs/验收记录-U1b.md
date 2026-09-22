@@ -1,7 +1,7 @@
 # 验收记录 — U1-b 流程编辑器
 
 > 2026-09-07 ZJH。设计：`docs/superpowers/specs/2026-09-06-quartz-u1-modern-ui-design.md`（§6/§7/§9 的 FlowCanvasModel/ReplaceFlow 用例与验收记录；§4/§5/§8 已由 U1-a 交付）；计划：`docs/superpowers/plans/2026-09-06-quartz-u1b-editor.md`。U1-a 终审与验收记录 `docs/验收记录-U1a.md` §5「遗留」是本计划 Global Constraints 的第二来源。
-> 执行方式：subagent-driven-development，七个任务（T1 `Solution::replaceFlow`、T2 画布纯模型、T3 画布场景层、T4 工具箱/顶栏/预览条、T5 `EditorWindow` 组装、T6 组合根接线、T7 本收尾）各经实施 → 任务评审（T1/T2/T4 sonnet；T3/T5 opus 首轮 + 复审；T6 sonnet）。台账：`.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`。
+> 执行方式：subagent-driven-development，七个任务（T1 `Solution::replaceFlow`、T2 画布纯模型、T3 画布场景层、T4 工具箱/顶栏/预览条、T5 `FlowEditController` 组装、T6 组合根接线、T7 本收尾）各经实施 → 任务评审（T1/T2/T4 sonnet；T3/T5 opus 首轮 + 复审；T6 sonnet）。台账：`.superpowers/sdd/2026-09-06-quartz-u1b-editor/progress.md`。
 > **整链 opus 终审已完成**：可结项——修复后可，0 Critical / 5 Important / 12 Minor；唯一一波修复已提交，见 §4。
 
 ## 1. 结果一览
@@ -10,8 +10,8 @@
 |---|---|
 | 自动化用例 | **203 passed / 0 failed / 1 skipped**（真机用例默认跳过），**2652 项断言全过**，零警告（`/W4 /permissive- /utf-8`）。终审修复波实测复核。此前基线是 201 + 1 skip / 2633 断言（T5 修复轮 1 `cb1d9b6`、T7 收尾 `9084202` 一致），修复波 **+2 用例 +19 断言**：`TestDisplayThrottle`「dropStation 只丢该工位的待刷记录」（F1）、`TestFlowCanvasModel`「structureDirty 只看结构」（I2），另在 `TestTheme` 既有 QSS 用例里加 1 条 `alternate-background-color` 断言（Ruling 23，不新增用例）。U1-b 全切片累计新增 **+7** 用例：`TestSolutionReplaceFlow` ×2、`TestFlowCanvasModel` ×4（T2 的 3 条 + T3 修复轮 1 的 `setNodeParams` 1 条）、`triggerModeText` ×1；加上本波 2 条 = **+9**。`TestSignalBridge` 那条属 U1-a 修复波轮 2，不计入 U1-b |
 | 无头冒烟 | `build/Debug/quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` → 本任务实测：13 个工具插件（`BarCode,Blob,Caliper,DataCode,FindCircle,FitLine,GeoCalc,Gray,ImageSource,Judge,Ocr,ShapeMatch,Template`）+ 2 个相机插件（`Fake`/`Hik`）全部加载，`station 工位1 ... pass=20 notOk=0 aborted=0 timeouts=0`，`result=ok`，退出正常 |
-| GUI 冒烟 / 截图 | 一次性驱动程序（`.tmp_test/u1b-t7/`，不合成拖放，见 §7）实测：编辑器窗口三栏 + 预览条版面完整，`RunWindow`/`EditorWindow` 两窗口贯通运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理，非假桩），深浅主题各截图一张入库 `docs/images/u1b-editor-dark.png`、`docs/images/u1b-editor-light.png`（均 2272×1406 物理像素，150% DPI 感知截图）。深浅切换用 `Theme::instance().toggle()` 在同一进程内触发两次（深→浅→深），两张截图证明切换即时生效且视觉一致（配色、chip、节点卡片、连线颜色整体反转）。**终审修复波追加**：浅色那张按 Ruling 23 重截入库（同手法、同尺寸 2272×1406；驱动程序换成 `.tmp_test/u1b-fix/`，同样接上真装配器与真工位线程，节点卡片有 OK/耗时、预览条有真实刹车盘图与叠加），右栏九行参数标签与四个分组标题在浅色下全部可读，与修复前那张"黑底黑字"的旧图逐行对照确认；深色图选中框显示无变化，未重截 |
-| **参数热更新链运行时验证**（补 T6 评审 concern：`paramCommitted → refreshParams` 此前只经过编译期签名匹配，从未运行时验证过） | 驱动程序在编辑器里把「找圆」节点的「拟合分数下限」（`minScore`）从 `0.20` 改成 `0.40`（`QDoubleSpinBox::setValue` + 直接调用 `editingFinished()`），随后读运行画面只读「参数」页签同一行的文字：`PARAM_VERIFY result=PASS spinFound=1 roLeafBeforeFound=1 roLeafAfterFound=1 before="0.20" after="0.40"`——`EditorWindow::paramCommitted → RunWindow::refreshParams → PropertyPanel::refresh()` 整条链路运行时证实生效 |
+| GUI 冒烟 / 截图 | 一次性驱动程序（`.tmp_test/u1b-t7/`，不合成拖放，见 §7）实测：编辑器窗口三栏 + 预览条版面完整，`RunWindow`/`FlowEditController` 两窗口贯通运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理，非假桩），深浅主题各截图一张入库 `docs/images/u1b-editor-dark.png`、`docs/images/u1b-editor-light.png`（均 2272×1406 物理像素，150% DPI 感知截图）。深浅切换用 `Theme::instance().toggle()` 在同一进程内触发两次（深→浅→深），两张截图证明切换即时生效且视觉一致（配色、chip、节点卡片、连线颜色整体反转）。**终审修复波追加**：浅色那张按 Ruling 23 重截入库（同手法、同尺寸 2272×1406；驱动程序换成 `.tmp_test/u1b-fix/`，同样接上真装配器与真工位线程，节点卡片有 OK/耗时、预览条有真实刹车盘图与叠加），右栏九行参数标签与四个分组标题在浅色下全部可读，与修复前那张"黑底黑字"的旧图逐行对照确认；深色图选中框显示无变化，未重截 |
+| **参数热更新链运行时验证**（补 T6 评审 concern：`paramCommitted → refreshParams` 此前只经过编译期签名匹配，从未运行时验证过） | 驱动程序在编辑器里把「找圆」节点的「拟合分数下限」（`minScore`）从 `0.20` 改成 `0.40`（`QDoubleSpinBox::setValue` + 直接调用 `editingFinished()`），随后读运行画面只读「参数」页签同一行的文字：`PARAM_VERIFY result=PASS spinFound=1 roLeafBeforeFound=1 roLeafAfterFound=1 before="0.20" after="0.40"`——`FlowEditController::paramCommitted → RunWindow::refreshParams → PropertyPanel::refresh()` 整条链路运行时证实生效 |
 | **终审修复波** | 代码 + 用例 + 浅色截图 `f1919d4`（20 文件，300 插入 / 35 删除）；文档收口见文末。四个一次性冒烟场景（`.tmp_test/u1b-fix/`，不合成拖放/右键）**28 项断言全绿**，详见 §4 |
 | 本切片提交 | 见 §3 评审链各任务提交号；本文档 + 两张截图 + README/HANDOFF/DEVLOG/计划后记的提交号见文末 |
 
@@ -32,7 +32,7 @@
 | 11 | T3 修复轮 1 等 T4 提交后串行派发（同一时刻一个实施者；避免并发构建与 DEVLOG 撞写）；简报 `task-3-fix1-brief.md` 已写；M10 不做留终审 | T5 晚半小时 |
 | 12 | T5 与 T3 复审并行（复审只读；T5 消费的 `FlowCanvas` 接口签名未变，仅行为收紧） | T3 轮 2 晚一个任务 |
 | 13 | 三个接口缺口按正路修——T5 修复轮（若评审要求）允许在 `PreviewStrip`/`EditorToolBar`/`FlowCanvas` 各加一个公开方法（`setFreezeEnabled`/`setStationEnabled`/`selectNode`）并去掉 `findChild` 绕过；T6 不做 | 无 |
-| 14 | T6 与 T5 评审并行（T6 只改 `main.cpp`/`RunWindow.*`，消费 `EditorWindow` 已提交的接口）；T5 若需修复轮则等 T6 提交后串行 | T5 修复晚一个任务 |
+| 14 | T6 与 T5 评审并行（T6 只改 `main.cpp`/`RunWindow.*`，消费 `FlowEditController` 已提交的接口）；T5 若需修复轮则等 T6 提交后串行 | T5 修复晚一个任务 |
 | 15 | I5 采用方案 (a) 双标志位 `m_bRebuildPending`（方案已改 / 运行未重建是两个事实）；关窗/切工位时只弹信息框不弹三键 | 一处回退 |
 | 16 | T5 修复轮 1 允许改 `PreviewStrip`/`EditorToolBar`/`FlowCanvas` 各加一个公开方法 + `EditorToolBar::setSolutionName`（M3 顺手）；等 T6 提交后 resume 原 T5 代理串行做 | 无 |
 | 17 | T6 的 I1（`DisplayThrottle` 排队旧记录导致已删节点鬼影回左栏）不单开任务，作为**终审修复波固定项 F1**：`DisplayThrottle::dropStation(strStation)` + `main.cpp` 的 `setFlowChanged` lambda 先 drop 再 `onFlowChanged` | 一处鬼影行多存在一个任务周期 |
@@ -46,7 +46,7 @@
 | T2 | `FlowCanvasModel` 纯模型（去重命名/成环拒绝/自动布局）+ `colorOnAccent` 令牌 | sonnet | 通过（0 C / 0 I / 5 M：①`FlowCanvasModel.cpp` 四处「为什么」注释缺日期标签；②`connect` 不校验端点存在；③`renameNode` 不 trim；④`addNode` 空显示名无守卫；⑤线程约定未注明——全部留终审分诊） | `b1a85cb`，198 + 1 skip，2613 断言，`pass=20`，冒烟 12 s 零 ERROR，`toJson` 含坐标 |
 | T3 | `FlowCanvas` 场景层（`NodeItem`/`PortItem`/`WireItem`，拖放/连线/删除/缩放/平移） | 首轮 **opus**，修复轮 1 后复审 **opus** | 首轮 **Needs fixes**（1 C / 4 I / 11 M：C1 `contextMenuEvent` 不收临时连线会 UAF；I1 失焦后空格平移态卡死；I2 `applyBriefs` 全量无条件重绘；I3 `pasteParams` const_cast 绕模型；I4 锁定期漏拦粘贴参数/自动布局；M1–M11）→ 修复轮 1：C1/I1–I4/M1–M9/M11 全部修复，M10（`shape()` 圆角命中区）留终审 → 复审 **Approved**（16 项全落地；新 Minor 5 条：小键盘 Delete 被挡、中键抬起清手形光标、锁定期仍可拖节点写坐标、多选删除后不补发 `nodeSelected("")`、缺 `#include <QFocusEvent>`） | `492cab6` + `5116e6f`（修复轮 1），201 + 1 skip，2633 断言，`pass=20`，冒烟四场景全绿 |
 | T4 | `ToolBox`/`EditorToolBar`/`PreviewStrip` + `TriggerModeText.h`/`DotIcon.h` 抽取 | sonnet | 通过（0 C / 0 I / 4 M：①`ToolBox.cpp` 局部变量 `dpr` 无类型前缀；②不订阅 `Theme::changed` 的理由未写进代码注释；③`setHiddenTypesShown` 全量重建树重置折叠；④`PreviewStrip.cpp` IWYU `QVector`——三处偏离全接受；给 T5 提示：ROI 编辑期应禁用/忽略预览条冻结按钮） | `735e47a`，200 + 1 skip，2623 断言，`pass=20`，冒烟 12 s，截图像素比对左栏圆点/顶栏未变 |
-| T5 | `EditorWindow` 组装（E1 版面、草稿/应用/保存/关闭三键、ROI 在图编辑链、形状匹配训练链） | 首轮 **opus**，修复轮 1 后复审 **opus** | 首轮 **Needs fixes**（0 C / 5 I / 5 M：I1 `applyTopology` 未 `clearBriefs`；I2 ROI 编辑期 `onFlushed` 仍喂预览；I3 三处 `findChild` 静默指错控件；I4 应用后画布无选中会清空面板；I5 回调失败后 `dirty()` 为真使「丢弃」成假话；M1–M5）→ 修复轮 1：I1–I5 + M1–M4 全部修复（M5「无条件保存生成 `default.json`」按裁定只记录不改）→ 复审 **Approved**（9 项全落地；新 Minor 6 条：`retryRebuild` 成功后不刷面板、`openStation` 空工位名弹空主语提示、`openStation` 缺 `roiEditing()` 闸、`selectNode` 缺 `viewport()->update()`、四处注释脱节、`noticeRebuildPending` 可能在窗口隐藏时弹——六条全部在终审修复波修掉，见 §4） | `74b78fd` + `38bb622`，修复轮 1 `cb1d9b6`，201 + 1 skip，2633 断言，`pass=20`，冒烟 35 项全绿（原版）+ 39 项全绿（修复轮 1） |
+| T5 | `FlowEditController` 组装（E1 版面、草稿/应用/保存/关闭三键、ROI 在图编辑链、形状匹配训练链） | 首轮 **opus**，修复轮 1 后复审 **opus** | 首轮 **Needs fixes**（0 C / 5 I / 5 M：I1 `applyTopology` 未 `clearBriefs`；I2 ROI 编辑期 `onFlushed` 仍喂预览；I3 三处 `findChild` 静默指错控件；I4 应用后画布无选中会清空面板；I5 回调失败后 `dirty()` 为真使「丢弃」成假话；M1–M5）→ 修复轮 1：I1–I5 + M1–M4 全部修复（M5「无条件保存生成 `default.json`」按裁定只记录不改）→ 复审 **Approved**（9 项全落地；新 Minor 6 条：`retryRebuild` 成功后不刷面板、`openStation` 空工位名弹空主语提示、`openStation` 缺 `roiEditing()` 闸、`selectNode` 缺 `viewport()->update()`、四处注释脱节、`noticeRebuildPending` 可能在窗口隐藏时弹——六条全部在终审修复波修掉，见 §4） | `74b78fd` + `38bb622`，修复轮 1 `cb1d9b6`，201 + 1 skip，2633 断言，`pass=20`，冒烟 35 项全绿（原版）+ 39 项全绿（修复轮 1） |
 | T6 | 组合根接线：`main.cpp` 抽 `assembleAndStart()`、`RunWindow` 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode` | sonnet | 通过（0 C / 2 I 跟进 / 2 M：**I1** `DisplayThrottle` 排队旧记录导致已删节点鬼影回左栏——列入**终审修复波固定项 F1**（Ruling 17），未做；**I2** `paramCommitted → refreshParams` 未经运行时验证——**本任务（T7）已补，见 §1**；M1 `onFlowChanged` 不清 `RailBar` 当前节点名；M2 `m_mapCounter` 不清零为产品取舍——三处偏离全接受） | `91a8329`，201 + 1 skip，pass=20，两次 12 s 冒烟 + 一次性冒烟程序 20/20 两遍 |
 | T7 | 收尾：截图、验收记录、README、HANDOFF、计划后记、DEVLOG | sonnet | **Approved**（0 C / 0 I / 2 M：①本文档 §2 的 Ruling 6/11 理由从句被省略；②Ruling 3 把 T3/T5 的升级理由合并表述——两条已在终审修复波的文档提交里按台账原文订正） | `a8538a8` + `9084202` |
 | **终审修复波** | 终审 5 Important + 12 Minor + T7 发现的 U1-a 遗留，合并成唯一一波（Ruling 19–23） | — | 见 §4 | `f1919d4`（代码 + 用例 + 浅色截图）+ 文末（文档） |
@@ -59,8 +59,8 @@
 
 | # | 问题 | 修法 | 落点 |
 |---|---|---|---|
-| I1 | `EditorWindow::openStation` 缺 ROI 编辑期闸：ROI 编辑中被运行画面重新打开时，`loadStation` 会解冻、清预览并 redraw，而 `HalconView::clear()` 不 detach drawing object——界面停在「手柄看不见、下拉打不开、画布点不动」的半残状态。顺带：空工位名会弹一句主语是空串的「工位「」不在本机执行」 | 函数首句补 `if (roiEditing()) endRoiEdit(false)`（与 `closeEvent` 同款，`onRoiEditCancelled` 复原全部界面）；空工位名短路成「只把窗口摆出来」 | `EditorWindow.cpp` |
-| I2 | 只挪了几个卡片位置的草稿也会触发一次停机重装（`stopAll → build → startAll`，几百毫秒无帧、相机重开、模型重载）——坐标不参与运行 | `FlowCanvasModel::structureDirty()`：匿名 `stripPos()` 把两侧 JSON 每个节点的 `"pos"` 抠掉再比。`applyTopology()` 用 `structureDirty() \|\| m_bRebuildPending` 决定是否调 `fnApplyTopology`；仅版面变化时 `replaceFlow` 已把新坐标写进方案（关窗照常存盘），运行侧无事可跟。提示文案分「已应用并重建」/「已应用（仅版面）」/「已应用」（无回调的无头路径）三档（Ruling 20） | `FlowCanvasModel.h/.cpp`、`EditorWindow.cpp` |
+| I1 | `FlowEditController::openStation` 缺 ROI 编辑期闸：ROI 编辑中被运行画面重新打开时，`loadStation` 会解冻、清预览并 redraw，而 `HalconView::clear()` 不 detach drawing object——界面停在「手柄看不见、下拉打不开、画布点不动」的半残状态。顺带：空工位名会弹一句主语是空串的「工位「」不在本机执行」 | 函数首句补 `if (roiEditing()) endRoiEdit(false)`（与 `closeEvent` 同款，`onRoiEditCancelled` 复原全部界面）；空工位名短路成「只把窗口摆出来」 | `FlowEditController.cpp` |
+| I2 | 只挪了几个卡片位置的草稿也会触发一次停机重装（`stopAll → build → startAll`，几百毫秒无帧、相机重开、模型重载）——坐标不参与运行 | `FlowCanvasModel::structureDirty()`：匿名 `stripPos()` 把两侧 JSON 每个节点的 `"pos"` 抠掉再比。`applyTopology()` 用 `structureDirty() \|\| m_bRebuildPending` 决定是否调 `fnApplyTopology`；仅版面变化时 `replaceFlow` 已把新坐标写进方案（关窗照常存盘），运行侧无事可跟。提示文案分「已应用并重建」/「已应用（仅版面）」/「已应用」（无回调的无头路径）三档（Ruling 20） | `FlowCanvasModel.h/.cpp`、`FlowEditController.cpp` |
 | I3 | 「应用到运行」的 `build()` 失败会 `resetContainers()` 清空装配容器，而 `startAll()` 在空容器上恒返回真并置 `m_bStarted`（那个"挨个启动"的循环体一次都不进）——按钮从此显示「运行中」却一帧不来，操作员会以为是相机坏了 | 组合根的 `setRunControl` start lambda 加空容器守卫，返回 false 并给出真正的处置方式（回编辑器修好重建失败的原因再应用）。`SolutionAssembler.*` 不在修复波范围（Ruling 21） | `main.cpp` |
 | I4 | `QSignalBlocker(scene())` 连 `QGraphicsScene::changed` 一起挡掉，屏蔽期间的增量脏区丢失——新建的节点/连线、刚被选上的那圈琥珀选中框都可能画不出来 | 三处补 `viewport()->update()`：`rebuildScene`（改写尾段两次提前 return 为单出口，覆盖全部路径）、`selectNode`（排在 `ensureVisible` 之前）、`dropEvent`（blocker 一关就补）。理由与 `restoreLockedSelection`/`deleteSelection` 已有的同款守卫一致 | `FlowCanvas.cpp` |
 | I5 | （= 固定项 F1，Ruling 17）`DisplayThrottle` 里排队待刷的旧记录按旧拓扑产生，`replaceFlow` 之后被刷出去会让 `RailBar` 的合并模型为已删节点新建灰行（鬼影行） | `DisplayThrottle::dropStation()`——**只**清该工位 slot 的 `latest` 与脏标记，**绝不** `remove` 整个 slot（那会连 `counters` 产量/OK/NG 一起清零，违反 T6 已定的「流程变更不清零」取舍）；`main.cpp` 的 `setFlowChanged` 先 drop 再 `onFlowChanged`。第二道闸在 `RunWindow::onFlushed`：记录里若有当前方案 `flow.node()` 查不到的名字就只更新计数、不调 `setNodes`，挡住「dropStation 之后、`stopAll` 之前旧工位线程又发一条」那条窄缝 | `DisplayThrottle.h/.cpp`、`main.cpp`、`RunWindow.cpp` |
@@ -91,9 +91,9 @@
 | # | 问题 | 处置 | 落点 |
 |---|---|---|---|
 | ① | `RunWindow::onFlushed` 里 `m_mapLatest[strStation] = latest` 排在 F1 第二道闸（`bAllKnown` 判断「记录里的节点名是否都在当前方案流程里」）之前且无条件——被闸挡下的旧拓扑记录本体照样进了缓存；`replayStationFromCache()` 直接用缓存 `setNodes` 不过闸，切工位/解冻时鬼影行复活 | **已修**：抽私有 `bool RunWindow::nodesKnown(strStation, pDisplay) const`，`onFlushed` 写 `m_mapLatest` 之前、`replayStationFromCache()` 里 `setNodes` 之前均过闸 | `RunWindow.h`、`RunWindow.cpp` |
-| ② | `EditorWindow::applyTopology()` 里 `m_pCanvas->clearBriefs()` 无条件执行——只挪卡片位置（`bNeedRebuild==false`，终审 I2/Ruling 20 那条分支）时运行侧没有停机重建，旧判定结论仍然成立，不该被这里误伤回灰 | **已修**：改成 `if (bNeedRebuild) m_pCanvas->clearBriefs();`（用 `bNeedRebuild` 而非「是否真的调了回调」，保住无回调场景——无头/冒烟/单元测试——的既有行为） | `EditorWindow.cpp:462` |
-| ③ | `FlowCanvas.cpp`（5 处）/`EditorWindow.cpp`（1 处）/`ToolBox.h`（1 处）注释里写死了引用同文件其它函数的具体行号（如 `restoreLockedSelection:252`、`Theme.cpp:44-49`），后续编辑早已让这些行号漂移失真，继续误导读注释的人 | **已修**：全部改成只写函数名/文件名与内容描述，不再写死行号 | `FlowCanvas.cpp`、`EditorWindow.cpp`、`ToolBox.h` |
-| ④ | `EditorWindow.h` 类头段落与 `topologyApplied` 信号的行尾注释都写「replaceFlow + fnApplyTopology 都成功之后」，但 I2（Ruling 20）落地后仅版面变化（`bNeedRebuild==false`）那条分支根本不等 `fnApplyTopology`，`topologyApplied` 照样会发——注释与代码实际行为不一致 | **已修**：改写为「replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）」 | `EditorWindow.h:9`、`:56` |
+| ② | `FlowEditController::applyTopology()` 里 `m_pCanvas->clearBriefs()` 无条件执行——只挪卡片位置（`bNeedRebuild==false`，终审 I2/Ruling 20 那条分支）时运行侧没有停机重建，旧判定结论仍然成立，不该被这里误伤回灰 | **已修**：改成 `if (bNeedRebuild) m_pCanvas->clearBriefs();`（用 `bNeedRebuild` 而非「是否真的调了回调」，保住无回调场景——无头/冒烟/单元测试——的既有行为） | `FlowEditController.cpp:462` |
+| ③ | `FlowCanvas.cpp`（5 处）/`FlowEditController.cpp`（1 处）/`ToolBox.h`（1 处）注释里写死了引用同文件其它函数的具体行号（如 `restoreLockedSelection:252`、`Theme.cpp:44-49`），后续编辑早已让这些行号漂移失真，继续误导读注释的人 | **已修**：全部改成只写函数名/文件名与内容描述，不再写死行号 | `FlowCanvas.cpp`、`FlowEditController.cpp`、`ToolBox.h` |
+| ④ | `FlowEditController.h` 类头段落与 `topologyApplied` 信号的行尾注释都写「replaceFlow + fnApplyTopology 都成功之后」，但 I2（Ruling 20）落地后仅版面变化（`bNeedRebuild==false`）那条分支根本不等 `fnApplyTopology`，`topologyApplied` 照样会发——注释与代码实际行为不一致 | **已修**：改写为「replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）」 | `FlowEditController.h:9`、`:56` |
 | ⑤ | `main.cpp` I3 空容器启动守卫（`window.setRunControl` 的 start lambda，约 `:294`）报错文案固定说「方案未装配：**上一次**「应用到运行」的重建失败」，但 `assembler.stationNames().isEmpty()` 同样会在方案本来就没有任何本机执行（`strExecutor=="local"`）工位时成立——这条路径从未经历过重建，文案断言的因果对它不成立，会把「本来就没有本机工位」误导成「之前应用失败」 | **留 U1-c**：需要新增区分「从未有本机工位」与「重建失败清空过容器」两种起因的机制（例如另存一个「上次装配是否真的尝试且失败过」的标志），不是改一句文案就能干净解决，纳入 U1-c 候选清单一并规划 | `main.cpp:~294` |
 | ⑥ | `HANDOFF.md` §6（约 `:59`）称「上次授权推送止于 `9d25a98`」，但此刻 `origin/main` 实测已是 `2195e8e`（`git rev-parse origin/main`），本地领先 32 个提交（含本次结项微轮），旧数字与事实不符 | **已修**：按实测改写为「实际 `origin/main` 是 `2195e8e`」与「32 个（含结项微轮）」 | `HANDOFF.md:59` |
 
@@ -122,8 +122,8 @@
 | ① | 参数编辑入口恢复（`PropertyPanel` 可编辑模式装进编辑器，`Solution::setParam` 热更新链从 UI 重新可达） | ✅ | 两张截图右栏「工位1 / 找圆」属性面板显示 `QDoubleSpinBox`/下拉等可交互编辑器（非只读文字）；本任务驱动程序实测提交生效（同条目 4） |
 | ② | ROI 在图编辑恢复 | ✅ | 同条目 7 的 ROI 部分证据 |
 | ③ | 形状匹配训练链恢复 | ☐ | 同条目 7 的训练部分证据与操作步骤 |
-| ④ | 只读参数页签在参数提交后刷新（`EditorWindow::paramCommitted → RunWindow::refreshParams`） | ✅ | 本任务驱动程序运行时验证，`PARAM_VERIFY result=PASS`，见 §1 |
-| ⑤ | `RunWindow::closeEvent`/`EditorWindow::closeEvent` 的关窗自动存重新有意义 | ✅ | T6 报告 §6「意外落盘」一节：冒烟程序应用拓扑后 `Solution::isDirty()` 被置真，`editor.close()` 确实把新拓扑存进了 `build/Debug/recipes/default.json`（构建产物副本，源文件未被触及）——证明这条路径不再是 U1-a 验收记录 §6 指出的「死逻辑」，而是真的会在草稿变脏时触发。本任务驱动程序特意在 `close()` 前调用 `solution.clearDirty()` 以避免复现这次落盘，属于刻意规避而非证明其失效 |
+| ④ | 只读参数页签在参数提交后刷新（`FlowEditController::paramCommitted → RunWindow::refreshParams`） | ✅ | 本任务驱动程序运行时验证，`PARAM_VERIFY result=PASS`，见 §1 |
+| ⑤ | `RunWindow::closeEvent`/`FlowEditController::closeEvent` 的关窗自动存重新有意义 | ✅ | T6 报告 §6「意外落盘」一节：冒烟程序应用拓扑后 `Solution::isDirty()` 被置真，`editor.close()` 确实把新拓扑存进了 `build/Debug/recipes/default.json`（构建产物副本，源文件未被触及）——证明这条路径不再是 U1-a 验收记录 §6 指出的「死逻辑」，而是真的会在草稿变脏时触发。本任务驱动程序特意在 `close()` 前调用 `solution.clearDirty()` 以避免复现这次落盘，属于刻意规避而非证明其失效 |
 
 ## 6. 遗留
 
@@ -131,7 +131,7 @@
 
 - **M8**（版本号未上屏）：**仍未做**。U1-b 七个任务的 File Structure 与 Global Constraints 均未提及版本号展示，`TopBar`/`EditorToolBar` 都没有加这个展示位，继续 defer。
 - **⑦**（chip 创建样板代码在 `TopBar.cpp`/`StatusFooter.cpp` 等处重复，未抽公共构造函数）：**仍未做**。U1-b 新增的 `EditorToolBar` 是否引入了同类样板重复未逐行核对，去向不变，continue defer。
-- **⑧**（`PropertyPanel` 多出 `station()`/`node()` 两个 getter，此前判定「沿用自 `PropertyDrawer` 迁移遗留」）：**已解决**。`src/09界面/编辑器/EditorWindow.cpp` 现有 5 处调用（`paramCommitted` 转发第 117 行、ROI 三元组钉住第 493-494 行、`onNodeSelected` 一致性检查第 588 行、训练链取当前节点第 647-648 行）——U1-b 落地后这两个 getter 有了真实的生产消费者，不再是「多余」，从遗留移除
+- **⑧**（`PropertyPanel` 多出 `station()`/`node()` 两个 getter，此前判定「沿用自 `PropertyDrawer` 迁移遗留」）：**已解决**。`src/09界面/编辑器/FlowEditController.cpp` 现有 5 处调用（`paramCommitted` 转发第 117 行、ROI 三元组钉住第 493-494 行、`onNodeSelected` 一致性检查第 588 行、训练链取当前节点第 647-648 行）——U1-b 落地后这两个 getter 有了真实的生产消费者，不再是「多余」，从遗留移除
 - **m11**（只读 `PropertyPanel` 不订阅 `Theme::changed`，切主题时底部提示条颜色不跟着换）：**仍未做**。`git log` 确认 U1-b 全部七个任务都未修改 `PropertyPanel.cpp`/`.h`，编辑器复用的是同一个未改动的类，可编辑模式下同样不订阅，去向不变（影响面依旧很小：提示条常年空文本）。终审分诊把它连同其余 U1-a 遗留一起 defer 到 **U1-c，并列为第一优先**（Ruling 22）。
 - **I5**（`RailBar` 缺左栏「相机行」）：**仍未做**。`git log` 确认 U1-b 全部七个任务都未修改 `RailBar.cpp`/`.h`；U1-b 计划文档的 Global Constraints 也未把它列为交付项，相机状态仍由 `TopBar` 相机 chip + 统计页签相机分组承担，继续 defer 给以后的切片。
 

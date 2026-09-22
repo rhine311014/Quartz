@@ -4,7 +4,7 @@
 // 顶部一个搜索框，匹配中文名 / 类型名 / 别名 / 目的名。选中一张卡片按确定，返回算子类型名。
 //
 // 分层与全项目一致：目的表、别名、搜索判据全在 ToolCatalog（纯函数，有用例），本类只摆卡片、报用户选了谁。
-// **它不加节点**——把"用户选了 FindCircle"变成"画布上多了一个找圆节点"是 EditorWindow 的事
+// **它不加节点**——把"用户选了 FindCircle"变成"画布上多了一个找圆节点"是 FlowEditController 的事
 // （它才知道当前工位、画布中心在哪），本类连 FlowCanvasModel 都不认识。
 //
 // 为什么不直接在工具箱树上做：树按**类别**分（定位/测量/读码），那是工程师的分法；新人拿着"我要量个直径"
@@ -32,7 +32,7 @@ public:
 
     QString selectedType() const { return m_strSelected; }
     // 20260916 ZJH M8-T5（U-05 向导）：按钮「按这个目的生成骨架」。三种结局：取消 / 选了一个工具 / 要一条骨架（带目的）。
-    // 把骨架变成节点与连线是 EditorWindow 的事（它认识画布、模型与注册表）
+    // 把骨架变成节点与连线是 FlowEditController 的事（它认识画布、模型与注册表）
     enum class PickResult { Cancel, Tool, Wizard };
     static PickResult pickOrWizard(QWidget* pParent, QString* pType, ToolPurpose* pPurpose);
     ToolPurpose currentPurpose() const;

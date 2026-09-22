@@ -19,7 +19,7 @@
 #include "DisplayThrottle.h"
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
-#include "EditorWindow.h"   // 20260907 ZJH U1-b Task 6：流程编辑器窗口，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
 #include "HalconEngine.h"
@@ -91,7 +91,7 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
 
 // 20260907 ZJH U1-b Task 6：把原来串在 main() 里的「build → bindSolution → setPublisher → setCameraLinkCallback →
 // startAll」五步抽成这一个文件静态函数，五步的相对顺序与原 main.cpp 逐字一致。抽出来的原因不只是"少写一遍"：
-// 编辑器「应用到运行」（EditorWindow::ApplyTopologyFn，见下方 main() 里 editor.setApplyTopology）每次被点击都要
+// 编辑器「应用到运行」（FlowEditController::ApplyTopologyFn，见下方 main() 里 editor.setApplyTopology）每次被点击都要
 // 重新走一遍这五步——SolutionAssembler::stopAll() 不会清空 m_vecRunners，只有 build() 会（见 resetContainers()），
 // 而 build() 重建出来的是全新 StationRunner 对象，原来挂在旧对象上的 publisher/相机链路回调必须原样在新对象上
 // 重新挂一遍：SolutionAssembler::setPublisher() 的实现是"遍历当前 m_vecRunners 逐个 setPublisher()"，不是
@@ -369,15 +369,15 @@ int main(int argc, char* argv[]) {
     // 空串（内建缺省方案）时窗口自己退回 defaultPath()，与原行为一致
     quartz::ui::RunWindow window(solution, registry, host.records(), strSolutionPath);
     // 20260907 ZJH U1-b Task 6：流程编辑器单例——声明在 window 之后（先于 window 析构；两者都只持 solution/
-    // registry 的引用，构造不依赖装配器是否已经 build() 过——EditorWindow 的构造函数只读 solution.stations
+    // registry 的引用，构造不依赖装配器是否已经 build() 过——FlowEditController 的构造函数只读 solution.stations
     // 铺工位下拉，跟上面这行 RunWindow 的构造函数一样，不碰任何运行期对象）。main.cpp 是唯一同时认识
-    // EditorWindow 与 SolutionAssembler 的地方，注入回调（fnApplyTopology）见下方
+    // FlowEditController 与 SolutionAssembler 的地方，注入回调（fnApplyTopology）见下方
     // 20260909 ZJH U1-d Task 3（注释订正）：上一行原文写的是"两个注入回调（fnApplyTopology/fnSoftTrigger）"，
     // 软触发注入随本任务删除，现在只剩一个
-    quartz::ui::EditorWindow editor(solution, registry, strSolutionPath);
+    quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口单例，第三个窗口。声明在 editor 之后（析构逆序 ⇒
     // 它先死），同样只持 solution/registry 的引用、构造期不碰任何运行期对象（版面 + 控制器 + 本地执行器）。
-    // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/EditorWindow 的
+    // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
     // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
     quartz::ui::NodeSetupWindow setup(solution, registry);
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
@@ -395,7 +395,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady,
                      window.spcStore(), &quartz::ui::SpcStore::onRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
-    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::EditorWindow::onFlushed);
+    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::FlowEditController::onFlushed);
     // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进
     // m_pLastLive 供「抓当前帧」用，画面照旧是它自己那张静态工作图（NodeSetupWindow.h 约定 ②）。窗口不可见时
     // 它自己整条早退，不替一个看不见的窗口钉着相机池块
@@ -538,7 +538,7 @@ int main(int argc, char* argv[]) {
 
     editor.setApplyTopology([&](const QString&, QString* pErr) {
         // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已经摆过
-        // 「正在应用…」提示（EditorWindow::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
+        // 「正在应用…」提示（FlowEditController::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
         // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
         linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
@@ -550,7 +550,7 @@ int main(int argc, char* argv[]) {
     // 20260907 ZJH 编辑器提交了一个参数（草稿节点已经应用过，走的是 Solution::setParam 那条既有热更新链）：
     // 运行画面「参数」页签是只读镜像，此刻显示的值可能就是刚被改的这个，现问一次 PropertyPanel::refresh() 让它
     // 重新从方案读一遍——不比较是不是同一个 station/node，重读一份没变的值代价可以忽略，比对反而多一处可能漏判的分支
-    QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &window,
+    QObject::connect(&editor, &quartz::ui::FlowEditController::paramCommitted, &window,
                       [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
 
     // ------------------------------------------------------------------------
@@ -567,7 +567,7 @@ int main(int argc, char* argv[]) {
     // 编辑器 → 设置窗口：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上编辑」（ROI）。
     // 初始工作图取编辑器预览条此刻那一帧（可空）——用户在编辑器里看着的就是它，设置窗口该拿同一张图开工，
     // 而不是自己再去等一帧（软触发工位可能好几分钟才来一条）。open() 内部深拷贝这张图，随后调用方这一份即可释放
-    QObject::connect(&editor, &quartz::ui::EditorWindow::nodeSetupRequested, &setup,
+    QObject::connect(&editor, &quartz::ui::FlowEditController::nodeSetupRequested, &setup,
                      [&](const QString& strStation, const QString& strNode, const QString& strAction, const QString& strKey) {
                          setup.open(strStation, strNode, strAction, strKey, editor.previewFrame());
                      });
@@ -592,7 +592,7 @@ int main(int argc, char* argv[]) {
                      [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
     // 反向：编辑器改了参数 → 设置窗口重读。它可能正开着同一个节点（用户从编辑器点「训练」进来、又切回编辑器
     // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
-    QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &setup,
+    QObject::connect(&editor, &quartz::ui::FlowEditController::paramCommitted, &setup,
                      [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
     // 20260915 ZJH M8-T2（U-17）：运行画面双击检查项改了上下限（走 Solution::setParam，审计已在内核记「从 A 到 B」）→
     // 设置窗口与编辑器若开着同一个节点，判定页/属性面板重读方案。与上面 ③④ 同款，方向相反；仍是两条各接各的
@@ -602,7 +602,7 @@ int main(int argc, char* argv[]) {
                      [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
     // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
-    // 运行接上还要再等一步——EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
+    // 运行接上还要再等一步——FlowEditController::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面
     // setApplyTopology 那个回调），onFlowChanged 只依赖 solution 本身，不依赖装配器这一步有没有做完
     // 20260907 ZJH 终审 F1（鬼影行）：节流器排在窗口前面先丢一次。replaceFlow 那一刻，节流器里很可能正压着
     // 这个工位一条按旧拓扑产生、还没到刷新周期的记录；不丢掉的话它会在 onFlowChanged 刚把左栏按新拓扑重播种

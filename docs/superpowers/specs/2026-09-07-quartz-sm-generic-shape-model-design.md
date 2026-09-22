@@ -43,7 +43,7 @@
 - 算子内部：`HShapeModel m_model` 改由 `CreateGenericShapeModel` → `SetGenericShapeModelParam(...)` → `TrainGenericShapeModel(tmpl)` 建立；查找改 `FindGenericShapeModel` → `HGenericShapeModelResult`。
 - 训练域 = 「ROI 区域 − 掩模区域」经 `ReduceDomain` 交给训练（文档原文：*The domain of the image given in Template sets the ROI of the model*；*The model origin is defined by the center of gravity of the image domain*）。掩模不需要任何新 API，就是训练域。
 - 节点资产目录不变：`recipes/assets/<工位>/<节点>.*`。新增四种文件（表 §5.1）。
-- 编辑器：`EditorWindow::onPropButton` 按键名分发新增三支（`editMask` / `editClutter` / `inspect`）；掩模与负区域共用一套「区域编辑会话」（§6）。
+- 编辑器：`FlowEditController::onPropButton` 按键名分发新增三支（`editMask` / `editClutter` / `inspect`）；掩模与负区域共用一套「区域编辑会话」（§6）。
 - 评测：`src/10应用/评测/`（`EvalConfig` / `EvalRunner` / `EvalReport`），入口 `quartz.exe --eval <config.json>`（§7）。
 
 依赖方向不变：界面依赖 ABI 与资产文件约定，不链接算子代码；算子不依赖界面。「检视」所需的模型信息由算子在训练时**写成文件**（§5.1 的 `.model.json` / `.contours.hobj`），编辑器只读文件——这是唯一能让主线程界面拿到工位线程里那份模型的路径，又不引入跨模块链接。
@@ -213,7 +213,7 @@
 
 ### 6.1 区域编辑会话（掩模与负区域共用）
 
-复用现有 ROI 编辑基础设施（`enterRoiUi/finishRoiUi` 的冻结、锁选中、禁切工位、拉高预览），新增一层「会话」状态机 `RegionEditSession`（EditorWindow 私有）：
+复用现有 ROI 编辑基础设施（`enterRoiUi/finishRoiUi` 的冻结、锁选中、禁切工位、拉高预览），新增一层「会话」状态机 `RegionEditSession`（FlowEditController 私有）：
 
 ```
 [空闲] --editMask/editClutter--> [会话中：底图=参考图]
@@ -331,7 +331,7 @@
 | 阶段 | 内容 | 产出 |
 |---|---|---|
 | **P1 算法核心** | spike（§3.2 V1–V6）→ `ShapeMatchParams` 新键 → `ShapeMatchTool` 通用 API 迁移（训练/加载/查找/基准系/多实例/原点/缩放/负区域/资产文件）→ 旧模型兼容 → 单元测试 | 插件可用；所有功能可用文件驱动（不需要界面） |
-| **P2 掩模与界面** | `HalconView`（静态图、区域叠显、多边形）→ `PreviewStrip` 区域编辑条 → `EditorWindow` 会话与三按钮 → 「检视」 | 现场可操作 |
+| **P2 掩模与界面** | `HalconView`（静态图、区域叠显、多边形）→ `PreviewStrip` 区域编辑条 → `FlowEditController` 会话与三按钮 → 「检视」 | 现场可操作 |
 | **P3 评测与验收** | 评测模块 + `--eval` → 7 个图集配置 → 基线 vs 通用报告 → 门槛裁定 → `docs/验收记录-SM.md`、README、DEVLOG、HANDOFF | 数字说话 |
 
 ## 10. 兼容性

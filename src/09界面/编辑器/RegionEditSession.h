@@ -11,7 +11,7 @@
 // 顺序不能省：加 A、擦 B、再加 C 的结果是 ((初始 ∪ A) − B) ∪ C，先并完所有加入笔再统一减去擦除笔
 // 会把 C 里本该保留、却与 B 重叠的那部分也擦掉，而那正是用户"擦过之后再补一笔"的常见动作。
 // 另加 restore()：只丢掉各笔、保留初始区域——与 clear()（连初始一起清）是两件事，两者都要有。
-// EditorWindow 负责：begin 前读现有 .hobj 当初始区域、shapeToRegion 转形状、accumulated 写文件 setParam；
+// FlowEditController 负责：begin 前读现有 .hobj 当初始区域、shapeToRegion 转形状、accumulated 写文件 setParam；
 // 本类不认识 Solution/PropertyPanel/HalconView，只管「加/撤/清」这几笔账目 + 四种图形→HRegion 的纯换算。
 #include <HalconCpp.h>
 #include <QString>
@@ -57,7 +57,7 @@ public:
     static QString title(Kind kind);         // 「掩模编辑」/「负区域编辑」
     static QString fillColor(Kind kind);     // "#ffd60080" / "#ff3b3080"（带 alpha 的 HALCON 颜色串）
 
-    // 20260907 ZJH 四种图形（rect1/rect2/circle/polygon）→ HRegion 的唯一换算口子，EditorWindow::onRoiEdited
+    // 20260907 ZJH 四种图形（rect1/rect2/circle/polygon）→ HRegion 的唯一换算口子，FlowEditController::onRoiEdited
     // 的会话分支与本类以外都不重复这套 switch。roi 的键名约定见 ViewGeometry.h 顶部注释（drawingParamsToRoi
     // 产出的就是这套键）；polygon 走 ViewGeometry::polygonRoiToTuples，键 rows/cols
     static bool shapeToRegion(const QString& strShape, const QVariantMap& roi, HalconCpp::HRegion* pOut, QString* pErr);

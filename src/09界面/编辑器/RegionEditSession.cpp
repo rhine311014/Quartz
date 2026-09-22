@@ -10,7 +10,7 @@ namespace quartz::ui {
 
 void RegionEditSession::begin(Kind kind, const QString& strStation, const QString& strNode,
                                const HalconCpp::HRegion& hoInitial, bool bHasInitial) {
-    // 20260907 ZJH begin 之前调用方必须已经把上一个会话 end() 掉（EditorWindow::endRegionSession 保证）；
+    // 20260907 ZJH begin 之前调用方必须已经把上一个会话 end() 掉（FlowEditController::endRegionSession 保证）；
     // 这里不做"已有会话"的保护性拒绝——纯状态机只管把新的一份状态原样记下来
     m_kind = kind;
     m_strStation = strStation;

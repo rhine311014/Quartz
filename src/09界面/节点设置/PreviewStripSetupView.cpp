@@ -42,7 +42,7 @@ HalconCpp::HImage PreviewStripSetupView::workingImage() const {
     // 调用方一旦跨帧持有——训练链把它一路带到 WriteImage、区域会话/检视更是要当整场会话的底图——池块早已
     // 被相机侧回收，读到的就是别人的内存。深拷贝一张（训练是一次性动作，会话底图也只有一张）代价可接受，
     // 换来的是"这张图的生命期由调用方自己说了算"。
-    // 与原 EditorWindow::trainCurrentNode 直接用 `currentFrame()->hoImage` 相比，这是有意的加固而非等价搬运
+    // 与原 FlowEditController::trainCurrentNode 直接用 `currentFrame()->hoImage` 相比，这是有意的加固而非等价搬运
     const abi::FramePtr pFrame = m_pStrip->view()->currentFrame();
     if (!pFrame) return HalconCpp::HImage();
     try {

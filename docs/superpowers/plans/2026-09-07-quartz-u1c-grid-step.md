@@ -15,7 +15,7 @@
 - 回答与文档简体中文；标识符英文；注释中文、`20260907 ZJH` 开头（跨日改当日）、讲为什么；行尾注释与代码间至少两个空格；多行注释用 `//`；camelCase，成员 `m_`、静态 `s_`，类型前缀 `n/d/b/str/p/vec/map`。
 - 零警告（`/W4 /permissive- /utf-8`）。基线用例 **以派发时实测为准（U1-b 结项后 203 跑 + 1 skip、2652 断言）**，只许增不许减。
 - 构建 `cmake --build --preset debug`；测试 `build/Debug/quartz_tests.exe`；无头 `build/Debug/quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 仍 `pass=20`。
-- **分层不破**：`quartz_ui` 不链 `10应用`；窗口只经 `std::function` 与信号槽拿能力；`RunWindow` 不认识 `EditorWindow`；编辑器（`src/09界面/编辑器/`）与 `HalconView` 本计划不改。
+- **分层不破**：`quartz_ui` 不链 `10应用`；窗口只经 `std::function` 与信号槽拿能力；`RunWindow` 不认识 `FlowEditController`；编辑器（`src/09界面/编辑器/`）与 `HalconView` 本计划不改。
 - **测试进程只有 `QCoreApplication`**：`gridShape`、`StepGate` 必须是 QtCore 级纯逻辑并有用例；`StationTile`/`StationGrid`/`TopBar`/`RunWindow` 无自动化用例，闸门 = 零警告 + 全量绿 + 无头 `pass=20` + 12 s 冒烟 + 驱动程序冒烟（`recipes/grid_demo.json`）+ 深浅截图 + 人工验收清单。
 - **原生窗口陷阱**：`HalconView` 是原生 HWND，普通 Qt 子部件叠在它上面画不出来——迷你判定块、工位名、件号一律放在格子的**顶部条**里，选中外框由 `StationTile` 自己在 `HalconView` 外围画（`HalconView` 内缩 2 px），不做悬浮层。
 - **语义**：单帧 = 显示级（相机照常采集；U1-a D4：图像 + 判定块 + 检查项表 + 件号/节拍冻住，累计计数照走）；作用域 = 选中工位；切工位自动回实时；「下一帧」放行点击后到达的下一条记录，1 s 无新记录则显示缓存最近一帧并底栏提示。

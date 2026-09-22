@@ -1,5 +1,12 @@
 #pragma once
-// 20260907 ZJH U1-b Task 5（设计 §7 / E1 版面）：流程编辑器窗口——把 Task 2~4 的部件组装成一个独立窗口，
+// 20260923 ZJH **本类原名 `EditorWindow`，是一扇独立窗口；现在它不是了。**
+// 窗口收敛（设计 D1：三窗口收敛为一主窗口）之后，它持有的那六个部件
+// （工具目录 / 画布 / 流程清单 / 预览条 / 属性面板 / 工具栏）被 `RunWindow::setFlowEditor()`
+// 接管去摆在运行画面的「调机」态里，本体一个像素都不显示。
+// 它仍然是那些部件的**逻辑主人**：31 条接线、草稿仲裁、应用到运行、本地试跑全在这里。
+// 改名就是为了让"它不是窗口"这件事在名字上看得见——叫 Window 会一直误导读代码的人。
+//
+// 20260907 ZJH U1-b Task 5（设计 §7 / E1 版面）：流程编辑——把 Task 2~4 的部件组装起来，
 // 并把 U1-a 从运行画面移除的两条链（ROI 在图编辑、形状匹配训练）原样恢复到这里。三列版面：
 //
 // 20260909 ZJH U1-d Task 6（设计 §5.3，本类职责的一次收窄）：上面那句"两条链原样恢复到这里"到此为止——
@@ -70,13 +77,13 @@ class ToolBox;
 //   · QMainWindow 带着 dock / 工具条区 / 状态栏那一整套本类已经用不上的机制；
 //   · 名字里的 "Window" 会继续误导读代码的人——这一点下一步改名时一并解决。
 // 换成 QWidget 而不是 QObject，是因为属性面板等子部件在交出去之前需要一个 QWidget 当父。
-class EditorWindow : public QWidget {
+class FlowEditController : public QWidget {
     Q_OBJECT
 public:
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
     void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
 
-    EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
+    FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
     // 20260909 ZJH U1-d Task 3：原来这里还有 `using SoftTriggerFn` 与 setSoftTrigger——「试跑一帧」曾经是"给
     // 软触发工位发一次软触发，等产线把结果送回来"。整条已删除：试跑改成本地执行（LocalFlowRunner 在工作线程

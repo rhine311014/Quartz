@@ -74,7 +74,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 
     // ============================================================================
     // 版面：顶 NodeSetupBar（44 高）+ 水平分割器{ PreviewStrip | PropertyPanel } + 底部提示行。
-    // 与 RunWindow/EditorWindow 一样用"中央部件 + QVBoxLayout"而不是 QMainWindow::setMenuWidget()：
+    // 与 RunWindow/FlowEditController 一样用"中央部件 + QVBoxLayout"而不是 QMainWindow::setMenuWidget()：
     // 三个窗口的顶栏摆法保持同一种，将来调高度/间距只需看一处
     // ============================================================================
     m_pBar = new NodeSetupBar(this);
@@ -223,10 +223,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 只调一个节点的人不需要它，而收起之后拖回来只要抓那条分割线，不会像画面那样再也找不回边界
     // 20260909 ZJH 画面不许被拖到 0 宽：里面是原生 HALCON 窗口（WA_PaintOnScreen），0 宽既没意义又给
     // SetWindowExtents 喂非法尺寸；拖没之后两侧内容顶到一起也再没有可抓的边界能把它拉回来
-    // （同 EditorWindow 对中列 setCollapsible(0,false) 的既有理由）
+    // （同 FlowEditController 对中列 setCollapsible(0,false) 的既有理由）
     m_pSplit->setCollapsible(1, false);   // 20260921 ZJH 画面从第 0 栏挪到第 1 栏（第 0 栏现在是节点栏）
     // 20260909 ZJH 关掉即时重排：拖动途中只画一条橡皮筋，松手才真正重排+重绘。原生 HALCON 窗口不进 Qt 合成栈，
-    // 即时重排会在拖动途中留下整排重影 + 白块（用户实测，见 EditorWindow 构造函数同处注释）
+    // 即时重排会在拖动途中留下整排重影 + 白块（用户实测，见 FlowEditController 构造函数同处注释）
     m_pSplit->setOpaqueResize(false);
 
     m_pHint = new QLabel(this);
@@ -291,7 +291,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         // （没有画布、没有工位下拉，画面本来就占了整个左半边）。传空钩子，控制器内部有空指针守卫
         NodeSetupController::LockUiFn(),
         // 20260909 ZJH ROI 提交：只有 PropertyPanel::applyRoi 这一条路（设计 §6.2）。控制器把发起编辑时钉住的
-        // 工位/节点交回来，本窗口据此决定要不要先把面板指回去——写法与 EditorWindow 那侧逐字同款（终审 C3(a)：
+        // 工位/节点交回来，本窗口据此决定要不要先把面板指回去——写法与 FlowEditController 那侧逐字同款（终审 C3(a)：
         // 同名键 measureRoi 会让"提交到当前选中节点"既通过校验又写错节点，是不报错的配方损坏）。
         // 本窗口的面板理论上一直指着 m_strNode（没有画布可点、没有工位可换），这一支是给"将来有别的代码路径
         // 改动了面板目标"留的兜底，走到就记一条 Warn
@@ -306,7 +306,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         [this](const QString& strText, bool bError) { hint(strText, bError); });
     // 20260909 ZJH 控制器九处 QMessageBox 的父窗口：可见就拿本窗口当父（弹框摆在本窗口上方、跟着它所在的
     // 那块屏、任务栏不多一项）；正在隐去时退回 nullptr 让它作为顶层窗口摆到最前面，否则弹框会跟着一起被藏
-    // 起来、用户看不见却又被模态挡住（与 EditorWindow 的既有口径逐字一致）
+    // 起来、用户看不见却又被模态挡住（与 FlowEditController 的既有口径逐字一致）
     m_pSetup->setParentWidgetFn([this]() -> QWidget* { return isVisible() ? this : nullptr; });
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &NodeSetupWindow::onSessionStateChanged);
     // 20260909 ZJH 控制器改过方案里的参数（训练两连击 / 区域会话写盘）：面板要重读方案，外面两个窗口也要
@@ -401,7 +401,7 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 同一个节点再打开一次、这次带的是别的动作，同样需要收——比如上次留着一个区域会话没关就切回编辑器
     if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
     // 20260909 ZJH 在途的本地试跑作废：它描述的是**上一个**目标节点/上一份参数，结果回来时落到现在这个
-    // 节点的画面上就是假信息（同 EditorWindow 的世代号，理由逐字相同）
+    // 节点的画面上就是假信息（同 FlowEditController 的世代号，理由逐字相同）
     ++m_nLocalEpoch;
 
     m_strStation = strStation;
@@ -508,7 +508,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         // 20260909 ZJH 修复轮 1（I2）：父窗口不能无条件传 this——走到这一支时窗口通常**还没显示**（本方法
         // 的 show() 在下面），把一个应用模态框挂在隐藏的顶层窗口上，它会跑到别的屏、任务栏多出一项、
         // 或被调用方窗口压在后面：用户看不见却又被模态挡住，现象与卡死无异。口径与下面给控制器的
-        // ParentWidgetFn 逐字一致（`isVisible() ? this : nullptr`），也与 EditorWindow::noticeRebuildPending 同款
+        // ParentWidgetFn 逐字一致（`isVisible() ? this : nullptr`），也与 FlowEditController::noticeRebuildPending 同款
         // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：这里原来是一句拒绝，把人赶回编辑器
         // 自己去找那颗按钮。新拖一个形状匹配进来想给它做模板，是最常见的一条路，不该在第一步就被挡回去。
         // 改成**问一句、一键做掉**。仍然要问而不是直接替他应用：「应用到运行」会让整份草稿（可能还有他
@@ -810,7 +810,7 @@ void NodeSetupWindow::onRunToNode() {
 void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHintPrefix, bool bOnlyThis) {
     if (m_strStation.isEmpty() || m_strNode.isEmpty()) return;   // 还没 open 过：没有可跑的对象
     // 20260909 ZJH 忙态闸门：按钮此刻已被 refreshBarEnabled 禁掉，但「训练成功后自动运行到此」那条路径不经过
-    // 按钮，这里是它的正式闸门（同 EditorWindow::runLocal 对「运行到此」两个入口的既有处理）
+    // 按钮，这里是它的正式闸门（同 FlowEditController::runLocal 对「运行到此」两个入口的既有处理）
     // 20260909 ZJH U1-d 终审修复波（I2）：strHintPrefix 参数（例如训练成功后的「已保存参考图 …；」）原样拼进
     // 这句提示，不能就这样吞掉——原来这里只报「试跑进行中」，命中的场景恰恰是「训练成功、runLocal 自动验证
     // 却撞上另一次还没跑完的本地执行」：参考图确实已经落盘，这是用户下一步定位问题要用的信息，不该因为撞了
@@ -880,7 +880,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     }
     if (req.flow.nodes.isEmpty()) {
         // 20260909 ZJH 空流程过得了校验也真能"跑完"，会报一句「试跑完成：OK，0 个节点」——对着空流程说 OK
-        // 是撒谎（同 EditorWindow 修复轮 1 的 M4）
+        // 是撒谎（同 FlowEditController 修复轮 1 的 M4）
         hint(QStringLiteral("这个工位的流程是空的，无可试跑"), true);
         return;
     }
@@ -948,7 +948,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
-    // 正在拖的手柄，换底图或重画都会把它毁掉（同 EditorWindow 修复轮 1 的 C1）。此时只更新提示行
+    // 正在拖的手柄，换底图或重画都会把它毁掉（同 FlowEditController 修复轮 1 的 C1）。此时只更新提示行
     const bool bViewLocked = m_pSetup->sessionActive();
     if (!bViewLocked) {
         // 20260909 ZJH 静态图模式下的"显示这次结果"三步：
@@ -1062,7 +1062,7 @@ void NodeSetupWindow::onFlowChanged(const QString& strStation) {
     // **修复后行为**：本窗口在这一刻就跟着方案走——不可见（用户根本没在用它）或不是本工位就什么都不做；
     // 节点还在就只重读一遍参数（整段替换会连带把这个节点的参数换成合并后的那一份）；节点没了就收掉图上
     // 交互并关窗，与 open() 第一道闸「节点不在方案里 → 不显示窗口」是同一个态度：不留一个什么都做不了的窗口。
-    // 为什么不弹模态框说明原因：本槽跑在 Solution::replaceFlow 的调用栈里（EditorWindow::applyTopology →
+    // 为什么不弹模态框说明原因：本槽跑在 Solution::replaceFlow 的调用栈里（FlowEditController::applyTopology →
     // replaceFlow → setFlowChanged 回调），模态框会在那次替换还没返回时起一个嵌套事件循环，用户能在半完成
     // 状态下接着点编辑器——那是一类很难查的重入缺陷。改为写进提示行并记一条日志；用户此刻正看着编辑器，
     // "我刚删掉这个节点、它的设置窗口关掉了"本身就是自洽的因果
@@ -1798,7 +1798,7 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // "运行格 + 编辑器预览 + 本窗口"算，关窗还攥着就是白占一块）。下次打开后 onFlushed 会重新记
     m_pLastLive.reset();
     // 20260909 ZJH 不存盘（设计 §5.1 明文）：本窗口改的参数已经热更新进方案并置了脏，落盘由退出路径按
-    // 「脏则存」统一处理（RunWindow/EditorWindow 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
+    // 「脏则存」统一处理（RunWindow/FlowEditController 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
     hide();
     pEvent->accept();   // 20260909 ZJH 接受 = 隐藏（WA_DeleteOnClose 为假，对象不销毁）
 }

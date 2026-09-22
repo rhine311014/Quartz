@@ -68,7 +68,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnSave, &QPushButton::clicked, this, &EditorToolBar::saveClicked);
     pLayout->addWidget(m_pBtnSave, 0, Qt::AlignVCenter);
 
-    // 20260907 ZJH 「主题」按钮只转发 themeClicked，本类不认识 Theme::toggle()——是否真的切主题由 EditorWindow
+    // 20260907 ZJH 「主题」按钮只转发 themeClicked，本类不认识 Theme::toggle()——是否真的切主题由 FlowEditController
     // 接线决定，符合 TopBar::m_pBtnTheme 同一条分层原则（TopBar.cpp 构造函数注释原文）
     m_pBtnTheme = new QPushButton(this);
     connect(m_pBtnTheme, &QPushButton::clicked, this, &EditorToolBar::themeClicked);

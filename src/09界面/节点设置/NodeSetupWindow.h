@@ -13,14 +13,14 @@
 // 20260909 ZJH 三条与编辑器不同的关键约定，改本类前先读：
 // ① **没有草稿**。本窗口改的每一个参数都经 PropertyPanel → PropertyModel::commit → Solution::setParam 直接
 //    热更新进方案（产线运行中即时生效，设计 §5.1 明文），所以没有"应用/丢弃/关窗要不要问"这一整套；
-//    关窗只是 hide()，也**不存盘**（落盘沿用 RunWindow/EditorWindow 的「脏则存」规则，由退出路径统一处理）。
+//    关窗只是 hide()，也**不存盘**（落盘沿用 RunWindow/FlowEditController 的「脏则存」规则，由退出路径统一处理）。
 // ② **画面永远是静态工作图**，不是实时帧流。窗口内那个 PreviewStrip 的 HalconView 从不接 RecordView
 //    （onFlushed 只把最近一帧记在 m_pLastLive 里供「抓当前帧」用，一个像素都不画），底图只在四处换：
 //    open() 给的初始帧、「换图…」、「抓当前帧」、本地试跑完成后的算子实际看到的图。
-// ③ **训练/掩模/负区域/检视/ROI 全部走 NodeSetupController**（Task 4 从 EditorWindow 整段搬出来的那一份），
+// ③ **训练/掩模/负区域/检视/ROI 全部走 NodeSetupController**（Task 4 从 FlowEditController 整段搬出来的那一份），
 //    本窗口只负责"给它一个目标节点、三个钩子、一个画面适配器"，四条链里一行逻辑都不重写。
 //
-// 20260909 ZJH 生命周期与 EditorWindow 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
+// 20260909 ZJH 生命周期与 FlowEditController 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
 // （WA_DeleteOnClose 显式关掉），下次 open() 换目标节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
@@ -74,25 +74,25 @@ public:
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
 
     // 20260919 ZJH 用户 09-19：节点只在编辑器草稿里、还没应用到运行时，替用户**一键应用**的出口。
-    // 组合根（main.cpp）把它绑到 EditorWindow::applyDraftForStation。空 = 保持老行为（只说一句
+    // 组合根（main.cpp）把它绑到 FlowEditController::applyDraftForStation。空 = 保持老行为（只说一句
     // 「先去编辑器点应用到运行」然后拒绝开窗）——无头与单元测试场景没有编辑器可用。
-    // 为什么不让本窗口直接持 EditorWindow*：那会让 09界面 里两个平级窗口互相 include，
+    // 为什么不让本窗口直接持 FlowEditController*：那会让 09界面 里两个平级窗口互相 include，
     // 而本窗口对编辑器的全部需求就是这一件事，一个 std::function 足够
     using ApplyDraftFn = std::function<bool(const QString& strStation, QString* pErr)>;
     void setApplyDraftFn(ApplyDraftFn fn) { m_fnApplyDraft = std::move(fn); }
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
-    // 与 EditorWindow::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
+    // 与 FlowEditController::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
     // 工作图确实被算子实际看到的那张图换掉了"（界面层没有部件级自动化夹具，见任务报告）。返回值而不是
     // 引用——调用方拿到的这份句柄生命期由它自己说了算，与 ISetupView::workingImage() 的契约一致
     HalconCpp::HImage workingImage() const { return m_hoWork; }
 
 public slots:
-    // 20260909 ZJH 与 RunWindow/EditorWindow 同签名（main.cpp 把同一条 DisplayThrottle::flushed 连到三处）。
+    // 20260909 ZJH 与 RunWindow/FlowEditController 同签名（main.cpp 把同一条 DisplayThrottle::flushed 连到三处）。
     // 本窗口**只记不画**：把同工位的最近一帧存进 m_pLastLive 供「抓当前帧」用，画面照旧是静态工作图
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);
     // 20260909 ZJH 外部（编辑器/运行画面）改过同一个节点的参数：重读方案刷新面板。PropertyModel 不会自己
-    // 感知外部对 Solution 的改动，与 EditorWindow 那侧的 refreshParams 同一个理由
+    // 感知外部对 Solution 的改动，与 FlowEditController 那侧的 refreshParams 同一个理由
     void refreshParams();
     // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：接 Solution::setFlowChanged（main.cpp 接线，与
     // RunWindow::onFlowChanged 同一条）——编辑器把某工位的 flow 整段替换成功那一刻同步触发（调用线程即界面
@@ -237,9 +237,9 @@ private:
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）
     bool           m_bHintError = false;   // 20260909 ZJH 最近一条提示是不是错误：主题切换时 refreshHintColor 要按它重算
 
-    // 20260909 ZJH 与 EditorWindow 同款：适配器与控制器都挂在 this 底下随窗口析构；**硬约束**——两者的
+    // 20260909 ZJH 与 FlowEditController 同款：适配器与控制器都挂在 this 底下随窗口析构；**硬约束**——两者的
     // 析构期一律不得触碰视图（Qt 正序 delete children，先建的适配器先死，控制器持的 ISetupView& 那时已悬垂）。
-    // 要在关窗时收干净走 closeEvent 里的 cancelAll()，不要挪进析构（EditorWindow.h 同处注释有完整推导）
+    // 要在关窗时收干净走 closeEvent 里的 cancelAll()，不要挪进析构（FlowEditController.h 同处注释有完整推导）
     PreviewStripSetupView* m_pSetupView = nullptr;
     NodeSetupController*   m_pSetup     = nullptr;
 
@@ -285,7 +285,7 @@ private:
     // 20260909 ZJH 修复轮 1（M3）：本次运行的提示前缀（见 runLocal 声明处）。start() 时记下，
     // onLocalRunFinished 生成结论时贴在最前面；下一次不带前缀的运行会把它清掉
     QString m_strRunHintPrefix;
-    // 20260909 ZJH 本地运行的「世代号」，防陈旧结果落到已经换了目标/已经关掉的窗口上（同 EditorWindow 的
+    // 20260909 ZJH 本地运行的「世代号」，防陈旧结果落到已经换了目标/已经关掉的窗口上（同 FlowEditController 的
     // m_nLocalEpoch/m_nPendingEpoch，理由逐字相同）。任何一次"结果作废"的事件（换目标节点 / 关窗）都 ++Epoch
     int m_nLocalEpoch   = 0;
     int m_nPendingEpoch = 0;

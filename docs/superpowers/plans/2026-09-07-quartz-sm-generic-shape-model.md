@@ -65,7 +65,7 @@
 | P2 | `src/09界面/运行画面/ViewGeometry.h/.cpp`（改） | 多边形 ROI ↔ HTuple 换算 |
 | P2 | `src/09界面/编辑器/PreviewStrip.h/.cpp`（改） | 区域编辑条 |
 | P2 | `src/09界面/编辑器/RegionEditSession.h/.cpp`（新） | 累加/撤销/清空/图形→区域 的纯状态机 |
-| P2 | `src/09界面/编辑器/EditorWindow.h/.cpp`（改） | 三个按钮分发、区域会话、检视 |
+| P2 | `src/09界面/编辑器/FlowEditController.h/.cpp`（改） | 三个按钮分发、区域会话、检视 |
 | P2 | `src/tests/TestRegionEdit.cpp`（新） | 会话状态机与多边形换算 |
 | P3 | `src/10应用/评测/EvalConfig.h/.cpp`、`EvalSynth.h/.cpp`、`EvalReport.h/.cpp` | 配置、合成变换真值、CSV/汇总 |
 | P3 | `src/10应用/评测/EvalEngine.h/.cpp`、`EvalRunner.h/.cpp` | 经典/通用引擎、主循环、门槛 |
@@ -1860,8 +1860,8 @@ git commit -m "feat(ui): SM Task 7 预览条区域编辑条（形状/顶点数/�
 
 **Files:**
 - Create: `src/09界面/编辑器/RegionEditSession.h`、`RegionEditSession.cpp`
-- Modify: `src/09界面/CMakeLists.txt`（`编辑器/EditorWindow.cpp` 之前加两行）
-- Modify: `src/09界面/编辑器/EditorWindow.h`（槽与成员）、`EditorWindow.cpp`（构造函数 connect、`onPropButton :682`、`onRoiEdited :619`、`onRoiEditCancelled :653`、`onFreezeToggled :666`、`trainCurrentNode :699` 抽出 `bumpTrainRequest`）
+- Modify: `src/09界面/CMakeLists.txt`（`编辑器/FlowEditController.cpp` 之前加两行）
+- Modify: `src/09界面/编辑器/FlowEditController.h`（槽与成员）、`FlowEditController.cpp`（构造函数 connect、`onPropButton :682`、`onRoiEdited :619`、`onRoiEditCancelled :653`、`onFreezeToggled :666`、`trainCurrentNode :699` 抽出 `bumpTrainRequest`）
 - Modify: `src/tests/TestRegionEdit.cpp`（追加会话用例）
 
 **Interfaces:**
@@ -1964,9 +1964,9 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
 
 `rect2` 的键名（`row/col/phi/len1/len2`）以 `ParamSpec.h:10-14` 的 Roi 约定为准；`ViewGeometry::drawingParamsToRoi` 产出的就是这套键。
 
-- [ ] **Step 3: EditorWindow 会话**
+- [ ] **Step 3: FlowEditController 会话**
 
-`EditorWindow.h`：`#include "RegionEditSession.h"`；private slots 加 `onRegionNewShape / onRegionAdd / onRegionUndo / onRegionClear / onRegionFinish / onRegionCancel`；private 加：
+`FlowEditController.h`：`#include "RegionEditSession.h"`；private slots 加 `onRegionNewShape / onRegionAdd / onRegionUndo / onRegionClear / onRegionFinish / onRegionCancel`；private 加：
 
 ```cpp
     bool beginRegionSession(RegionEditSession::Kind kind);
@@ -1980,13 +1980,13 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
     QString           m_strSessionShape;   // 「新图形」时选的形状，「加入」时按它转区域
 ```
 
-`EditorWindow.cpp`：
+`FlowEditController.cpp`：
 
-1. 构造函数 connect 段（`:128` 之后）加六条 `connect(m_pPreview, &PreviewStrip::regionXxx, this, &EditorWindow::onRegionXxx);`。
+1. 构造函数 connect 段（`:128` 之后）加六条 `connect(m_pPreview, &PreviewStrip::regionXxx, this, &FlowEditController::onRegionXxx);`。
 2. `onPropButton`：
 
 ```cpp
-void EditorWindow::onPropButton(const QString& strKey) {
+void FlowEditController::onPropButton(const QString& strKey) {
     if (strKey == QStringLiteral("editMask")) { beginRegionSession(RegionEditSession::Kind::Mask); return; }
     if (strKey == QStringLiteral("editClutter")) { beginRegionSession(RegionEditSession::Kind::Clutter); return; }
     if (strKey == QStringLiteral("inspect")) { beginInspect(); return; }   // Task 9 实现；本任务先声明并留空实现返回 false
@@ -2014,14 +2014,14 @@ void EditorWindow::onPropButton(const QString& strKey) {
 4. 会话本体：
 
 ```cpp
-bool EditorWindow::beginRegionSession(RegionEditSession::Kind kind) {
+bool FlowEditController::beginRegionSession(RegionEditSession::Kind kind) {
     const QString strStation = m_pProps->station(), strNode = m_pProps->node();
     QString strErr;
     if (!loadRefImage(strStation, strNode, &m_hoSessionRef, &strErr)) { QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("请先点「训练」保存参考图（%1）").arg(strErr)); return false; }
     HalconCpp::HRegion init; bool bHasInit = false;
     const QString strExisting = abi::resolveRecipePath(nodeParam(strStation, strNode, RegionEditSession::paramKey(kind)));
     if (!strExisting.isEmpty() && QFile::exists(strExisting)) {
-        try { init.ReadRegion(strExisting.toStdString().c_str()); bHasInit = true; } catch (HalconCpp::HException& e) { QZ_LOGW("EditorWindow", QStringLiteral("读现有区域失败，按空白开始：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()))); }
+        try { init.ReadRegion(strExisting.toStdString().c_str()); bHasInit = true; } catch (HalconCpp::HException& e) { QZ_LOGW("FlowEditController", QStringLiteral("读现有区域失败，按空白开始：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()))); }
     }
     m_session.begin(kind, strStation, strNode, init, bHasInit);
     m_strRoiStation = strStation; m_strRoiNode = strNode;   // 与 ROI 编辑同款钉住（终审 C3）
@@ -2033,11 +2033,11 @@ bool EditorWindow::beginRegionSession(RegionEditSession::Kind kind) {
     refreshRegionOverlay();
     return true;
 }
-void EditorWindow::refreshRegionOverlay() {
+void FlowEditController::refreshRegionOverlay() {
     if (m_session.empty()) m_pPreview->view()->clearEditRegion();
     else m_pPreview->view()->setEditRegion(m_session.accumulated(), RegionEditSession::fillColor(m_session.kind()));
 }
-void EditorWindow::onRegionNewShape() {
+void FlowEditController::onRegionNewShape() {
     if (!m_session.active()) return;
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);   // 上一笔没加入就丢掉
     m_strSessionShape = m_pPreview->regionShape();
@@ -2052,14 +2052,14 @@ void EditorWindow::onRegionNewShape() {
     m_pPreview->view()->beginRoiEdit(m_strSessionShape, init);
     if (!m_pPreview->view()->roiEditing()) m_pToolBar->setHint(QStringLiteral("画不出图形（看日志）"), true);
 }
-void EditorWindow::onRegionAdd() {
+void FlowEditController::onRegionAdd() {
     if (!m_session.active()) return;
     if (!m_pPreview->view()->roiEditing()) { m_pToolBar->setHint(QStringLiteral("先点「新图形」在图上画一笔"), true); return; }
     m_pPreview->view()->endRoiEdit(true);   // → roiEdited → 会话分支加入
 }
-void EditorWindow::onRegionUndo() { if (!m_session.active()) return; if (!m_session.undo()) m_pToolBar->setHint(QStringLiteral("没有可撤销的图形"), true); refreshRegionOverlay(); }
-void EditorWindow::onRegionClear() { if (!m_session.active()) return; m_session.clear(); refreshRegionOverlay(); }
-void EditorWindow::onRegionFinish() {
+void FlowEditController::onRegionUndo() { if (!m_session.active()) return; if (!m_session.undo()) m_pToolBar->setHint(QStringLiteral("没有可撤销的图形"), true); refreshRegionOverlay(); }
+void FlowEditController::onRegionClear() { if (!m_session.active()) return; m_session.clear(); refreshRegionOverlay(); }
+void FlowEditController::onRegionFinish() {
     if (!m_session.active()) return;
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
     const QString strStation = m_session.station(), strNode = m_session.node();
@@ -2081,8 +2081,8 @@ void EditorWindow::onRegionFinish() {
     m_pProps->refresh();
     m_pToolBar->setHint(QStringLiteral("已保存%1并提交重训 %2/%3").arg(RegionEditSession::title(kind).left(2), strStation, strNode), false);
 }
-void EditorWindow::onRegionCancel() { if (m_bInspecting) { endInspect(); return; } if (m_session.active()) endRegionSession(); }
-void EditorWindow::endRegionSession() {
+void FlowEditController::onRegionCancel() { if (m_bInspecting) { endInspect(); return; } if (m_session.active()) endRegionSession(); }
+void FlowEditController::endRegionSession() {
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
     m_session.end();
     m_pPreview->view()->clearEditRegion();
@@ -2099,12 +2099,12 @@ void EditorWindow::endRegionSession() {
 
 - [ ] **Step 4: CMake、编译、跑、提交**
 
-`src/09界面/CMakeLists.txt` 在 `编辑器/EditorWindow.h` 前加 `    编辑器/RegionEditSession.h` 与 `    编辑器/RegionEditSession.cpp`（带一行 `# 20260907 ZJH SM Task 8：区域编辑会话纯状态机` 注释）。
+`src/09界面/CMakeLists.txt` 在 `编辑器/FlowEditController.h` 前加 `    编辑器/RegionEditSession.h` 与 `    编辑器/RegionEditSession.cpp`（带一行 `# 20260907 ZJH SM Task 8：区域编辑会话纯状态机` 注释）。
 
 Run: `cmake --build --preset debug --target quartz` → 0 错误；`-SourceFilter "*TestRegionEdit*"` → `RESULT total=3 passed=3 failed=0`；全量 `failed=0`。
 
 ```bash
-git add src/09界面/编辑器/RegionEditSession.h src/09界面/编辑器/RegionEditSession.cpp src/09界面/CMakeLists.txt src/09界面/编辑器/EditorWindow.h src/09界面/编辑器/EditorWindow.cpp src/tests/TestRegionEdit.cpp DEVLOG.md
+git add src/09界面/编辑器/RegionEditSession.h src/09界面/编辑器/RegionEditSession.cpp src/09界面/CMakeLists.txt src/09界面/编辑器/FlowEditController.h src/09界面/编辑器/FlowEditController.cpp src/tests/TestRegionEdit.cpp DEVLOG.md
 git diff --staged --stat
 git commit -m "feat(ui): SM Task 8 掩模/负区域区域编辑会话——累加/撤销/清空/完成写 .hobj 并提交重训"
 ```
@@ -2114,7 +2114,7 @@ git commit -m "feat(ui): SM Task 8 掩模/负区域区域编辑会话——累�
 ### Task 9: 「检视」
 
 **Files:**
-- Modify: `src/09界面/编辑器/EditorWindow.h`、`EditorWindow.cpp`（填 `beginInspect / endInspect`）
+- Modify: `src/09界面/编辑器/FlowEditController.h`、`FlowEditController.cpp`（填 `beginInspect / endInspect`）
 
 **Interfaces:**
 - Consumes: Task 3 的 `.model.json` / `.contours.hobj`；Task 6 的 `setStaticOverlays / setEditRegion`；Task 7 的 Inspect 模式。
@@ -2122,7 +2122,7 @@ git commit -m "feat(ui): SM Task 8 掩模/负区域区域编辑会话——累�
 - [ ] **Step 1: 实现**
 
 ```cpp
-bool EditorWindow::beginInspect() {
+bool FlowEditController::beginInspect() {
     const QString strStation = m_pProps->station(), strNode = m_pProps->node();
     QString strErr;
     HalconCpp::HImage ref;
@@ -2147,7 +2147,7 @@ bool EditorWindow::beginInspect() {
         HalconCpp::HXLDCont cont;
         cont.ReadObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
         HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
-        ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，复制到 EditorWindow.cpp 匿名命名空间
+        ov += contoursToOverlay(cont.AffineTransContourXld(t), abi::OverlayColor::Ok);   // 与 ShapeMatchTool.cpp 同一份抽稀逻辑，复制到 FlowEditController.cpp 匿名命名空间
         const QString strClutter = abi::resolveRecipePath(nodeParam(strStation, strNode, QStringLiteral("clutterFile")));
         if (!strClutter.isEmpty() && QFile::exists(strClutter)) {
             HalconCpp::HRegion clutter; clutter.ReadRegion(strClutter.toStdString().c_str());
@@ -2173,7 +2173,7 @@ bool EditorWindow::beginInspect() {
                                   .arg(o.value("numLevels").toInt()).arg(o.value("trainedAt").toString()));
     return true;
 }
-void EditorWindow::endInspect() {
+void FlowEditController::endInspect() {
     m_bInspecting = false;
     m_pPreview->view()->endStaticImage();   // 内部清静态叠加与编辑区域
     m_pPreview->setRegionBarMode(PreviewStrip::RegionBarMode::Hidden, QString());
@@ -2189,7 +2189,7 @@ void EditorWindow::endInspect() {
 Run: `cmake --build --preset debug --target quartz` → 0 错误。启动 `build\Debug\quartz.exe`，打开编辑器，对一个训练过的形状匹配节点点「检视」——应看到参考图 + 轮廓 + 原点十字 + 信息条；点「关闭」回到实况。把走查结果（成功/异常现象）写进任务报告，Task 12 转录进 `docs/验收记录-SM.md` §人工验收。
 
 ```bash
-git add src/09界面/编辑器/EditorWindow.h src/09界面/编辑器/EditorWindow.cpp DEVLOG.md
+git add src/09界面/编辑器/FlowEditController.h src/09界面/编辑器/FlowEditController.cpp DEVLOG.md
 git diff --staged --stat
 git commit -m "feat(ui): SM Task 9 模型检视——参考图叠显轮廓/训练域/掩模/负区域/原点并回显估计对比度"
 ```
@@ -2849,4 +2849,4 @@ git commit -m "docs(tools): SM Task 12 HALCON 图集评测配置、基线 vs 通
 
 1. **spec 覆盖**：§3 架构 → Task 3/6/8；§3.2 V1/V3/V6 → Task 1，V2/V5 → 裁定 R3/R5，V4 → R6；§4 参数 → Task 2；§5.1 资产 → Task 3（C3）；§5.2–5.4 → Task 3；§5.5 输出 → Task 3/5；§5.6 错误分级 → Task 3/4/5 用例；§6.1–6.2 → Task 6/7/8；§6.4 检视 → Task 9；§7 评测 → Task 10/11/12；§8 测试 → 每任务；§9 分阶段 → P1/P2/P3；§10 兼容 → Task 3 旧版用例 + Task 12 清单 1–2；§11 风险 → R1/R6 与 Task 3 的 V1 兜底。
 2. **占位扫描**：唯一允许的占位是 Task 8 里 `beginInspect/endInspect` 的空实现（Task 9 紧接着填），已在文中点名。
-3. **类型一致**：`ShapeMatchParams` 访问器名在 Task 2 定义、Task 3/11 使用；`RegionEditSession` 接口在 Task 8 定义、Task 9 使用 `fillColor/Kind`；`PreviewStrip::RegionBarMode` 在 Task 7 定义、Task 8/9 使用；`EvalCase/EvalSummary/EvalGates` 在 Task 10 定义、Task 11 使用；`contoursToOverlay/originCross` 在 C2 定义、Task 3 与 Task 9（复制到 EditorWindow.cpp）使用。
+3. **类型一致**：`ShapeMatchParams` 访问器名在 Task 2 定义、Task 3/11 使用；`RegionEditSession` 接口在 Task 8 定义、Task 9 使用 `fillColor/Kind`；`PreviewStrip::RegionBarMode` 在 Task 7 定义、Task 8/9 使用；`EvalCase/EvalSummary/EvalGates` 在 Task 10 定义、Task 11 使用；`contoursToOverlay/originCross` 在 C2 定义、Task 3 与 Task 9（复制到 FlowEditController.cpp）使用。

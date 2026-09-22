@@ -371,7 +371,7 @@ void NodeItem::mousePressEvent(QGraphicsSceneMouseEvent* pEvent) {
     // ① 只认左键——右键要留给画布的上下文菜单（那里也有一项「运行到此」），中键是平移手势；
     // ② accept 之后**立刻 return**，不调基类——基类那一版会 setSelected(true) 并进入拖动态，于是点一次 ▶
     //    就顺带把选中挪过来（属性面板、预览过滤跟着变），而设计明确要求"点击不改变选中"；
-    // ③ 不在这里做任何"能不能跑"的判断（忙态、草稿是否合法）——图元只喊"有人点了这里"，判断在 EditorWindow
+    // ③ 不在这里做任何"能不能跑"的判断（忙态、草稿是否合法）——图元只喊"有人点了这里"，判断在 FlowEditController
     if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->pos())) {
         emit runRequested();
         pEvent->accept();
@@ -426,7 +426,7 @@ void NodeItem::hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) {
 void NodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) {
     // 20260909 ZJH U1-d Task 3：▶ 热区也在标题条内，但双击它绝不能弹改名框——用户想的是"再跑一次"。
     // Qt 的次序是「press → release → doubleClick」，第一下 press 已经发过一次 runRequested，这一下补第二次，
-    // 与普通按钮被双击时发两次 clicked() 的行为对齐（第二次通常会被 EditorWindow 的忙态挡掉，这没关系）
+    // 与普通按钮被双击时发两次 clicked() 的行为对齐（第二次通常会被 FlowEditController 的忙态挡掉，这没关系）
     if (pEvent->button() == Qt::LeftButton && runButtonRect().contains(pEvent->pos())) {
         emit runRequested();
         pEvent->accept();

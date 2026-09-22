@@ -1,5 +1,5 @@
 #pragma once
-// 20260909 ZJH U1-d Task 4（设计 §5.2）：节点设置控制器——把原本长在 EditorWindow 里的四条链整段搬过来：
+// 20260909 ZJH U1-d Task 4（设计 §5.2）：节点设置控制器——把原本长在 FlowEditController 里的四条链整段搬过来：
 //   ① 形状匹配训练链（写参考图 + refImage/trainRequest 两次 setParam）
 //   ② 掩模/负区域编辑会话（静态底图 + 交互式绘制 + 累计区域写 .hobj + setParam + 重训计数）
 //   ③ 检视模式（在参考图上叠显已训练模型的轮廓/原点/掩模/负区域，只读）
@@ -14,7 +14,7 @@
 //
 // 20260909 ZJH QMessageBox 留在本类（父窗口一律传 nullptr）：那些弹框的文案与"哪一步失败了"绑得极死，
 // 搬到宿主就得把每一种失败原因再定义一遍枚举往上抛，得不偿失。父窗口传 nullptr = 作为顶层窗口摆到最前面，
-// 与 EditorWindow::noticeRebuildPending 在窗口不可见时的既有做法同款
+// 与 FlowEditController::noticeRebuildPending 在窗口不可见时的既有做法同款
 #include "ISetupView.h"
 #include "RegionEditSession.h"
 #include "Solution.h"
@@ -39,7 +39,7 @@ public:
     using LockUiFn   = std::function<void(bool bLock)>;
     // 20260909 ZJH ROI 提交。绑 PropertyPanel::applyRoi，保持设计 §6.2「提交只有一条路」——钳制、拒绝提示、
     // 摘要回显、paramCommitted 全在那条线上，本类不另开写通路。
-    // 20260909 ZJH 与简报签名的偏差（有意）：多带 strStation/strNode 两个参数。原 EditorWindow::onRoiEdited 在
+    // 20260909 ZJH 与简报签名的偏差（有意）：多带 strStation/strNode 两个参数。原 FlowEditController::onRoiEdited 在
     // 调 applyRoi 之前会比对"面板此刻指着的节点"与"发起编辑时钉住的节点"，不一致就先把面板指回去再提交
     // （终审 C3(a)：同名键 measureRoi 会让"提交到当前选中节点"既通过校验又写错节点，是不报错的配方损坏）。
     // 面板指着谁只有宿主知道，所以把钉住的工位/节点交给宿主，那段比对与回指原样留在宿主的钩子里
@@ -47,10 +47,10 @@ public:
                                           const QString& strKey, const QVariantMap& roi)>;
     using HintFn     = std::function<void(const QString& strText, bool bError)>;   // 绑 EditorToolBar::setHint
     // 20260909 ZJH 修复轮 1（I2）：弹框的父窗口从哪来。本类里九处 QMessageBox 原来一律传 nullptr = 顶层窗口，
-    // 在双屏机器上会跑到另一块屏、任务栏多出一项、还可能被编辑器窗口压在后面——用户看不见却又被模态挡住，
+    // 在双屏机器上会跑到另一块屏、任务栏多出一项、还可能被别的窗口压在后面——用户看不见却又被模态挡住，
     // 现象与"卡死"无异。宿主传一个"此刻该给谁当子窗口"的取值器（编辑器给 `isVisible() ? this : nullptr`：
     // 窗口正在隐去时拿它当父，弹框会跟着一起被藏起来，那一路仍要退回顶层，同
-    // EditorWindow::noticeRebuildPending 的既有处理）。取值器而不是裸指针：可见性是随时会变的运行期事实，
+    // FlowEditController::noticeRebuildPending 的既有处理）。取值器而不是裸指针：可见性是随时会变的运行期事实，
     // 存一个快照必然过期
     using ParentWidgetFn = std::function<QWidget*()>;
 
@@ -71,7 +71,7 @@ public:
     // 20260909 ZJH 「有图上交互正在进行」：区域会话 / 检视 / ROI 编辑任一为真。宿主据此挡住会抢同一个
     // drawing object 或静态底图的动作，以及判断"画面此刻不该被换"
     bool sessionActive() const;
-    // 20260909 ZJH 只问"区域会话或检视"，不含普通 ROI 编辑。原 EditorWindow::onPropButton 的两道重入闸判的
+    // 20260909 ZJH 只问"区域会话或检视"，不含普通 ROI 编辑。原 FlowEditController::onPropButton 的两道重入闸判的
     // 正是这个更窄的条件——「训练」在普通 ROI 编辑期是**允许**的（训练只读工作图，不碰 drawing object），
     // 用 sessionActive() 会把它一并挡掉，那是行为改变
     // 20260920 ZJH 原名 regionOrInspectActive；「检视」已删（见 ShapeMatchParams.cpp），只剩区域会话这一半
@@ -127,7 +127,7 @@ signals:
     // 的假死状态）。发信号的时机排在 setFrozen 之后，宿主读 frozen() 拿到的才是收尾后的最终值
     void sessionStateChanged(bool bActive);
     // 20260909 ZJH 方案里的参数被本类改过了（训练两连击 / 区域会话完成），请宿主刷新属性面板——面板的
-    // PropertyModel 不会自己感知外部对 Solution 的改动。原 EditorWindow 里这两处直接调 m_pProps->refresh()
+    // PropertyModel 不会自己感知外部对 Solution 的改动。原 FlowEditController 里这两处直接调 m_pProps->refresh()
     void paramsChanged();
     // 20260909 ZJH U1-e B 修复轮 1（I2）：区域会话「完成」**成功落盘并提交重训**那一刻额外发这一条。
     // 为什么不复用 paramsChanged：宿主收到它要做的事不一样——paramsChanged 只是"参数变了，重读一遍"，
@@ -157,7 +157,7 @@ private:
     QString m_strCurTemplate;   // 20260920 ZJH 多模板：当前选中的模板名；空串 = 单模板 = 参考图文件名逐字不变
 
     QString m_strTargetStation;   // 当前作用的工位……
-    QString m_strTargetNode;      // …………与节点（原 EditorWindow 里读的是 m_pProps->station()/node()）
+    QString m_strTargetNode;      // …………与节点（原 FlowEditController 里读的是 m_pProps->station()/node()）
 
     // ---- ROI 编辑的进行中状态（三元组同生共死，见 onRoiEdited/onRoiEditCancelled 的注释） ----
     QString m_strRoiKey;                 // 正在编辑哪个参数键；空 = 没有进行中的 ROI 编辑

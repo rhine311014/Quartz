@@ -48,7 +48,7 @@ public:
     void    applyBriefs(const QVector<vision::NodeBrief>& vecNodes);   // 运行态着色 + 体内两行文字；未出现在列表里的节点置灰
     void    clearBriefs();                                            // 换工位 / 拓扑应用之后全部回灰
     QString selectedNode() const;                                     // 单选节点名；多选或无选中一律返回空串
-    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：按名字选中某个节点。为什么需要它——宿主（EditorWindow）
+    // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：按名字选中某个节点。为什么需要它——宿主（FlowEditController）
     // 的 openStation(工位, 节点) 要把"运行画面当前看的那个节点"带进编辑器，此前只能把右栏属性面板指过去，
     // 画布上却没有任何卡片被高亮，两处对不上。空串 = 只清选中；画布上没有这个名字（还没应用 / 打错）也
     // 只清选中，不静默选一个别的。锁定期按 setSelectionLocked 的既有约定拒绝并 emit rejected——程序化选中
@@ -85,7 +85,7 @@ signals:
     void rejected(const QString& strReason);          // 成环/重名/锁定期被拒的一句话，交给工具栏提示区显示
     void hinted(const QString& strText);              // 20260914 ZJH M1-T7b：非错误的一句话（"已复制 3 个节点"），同样交给提示区
     // 20260909 ZJH U1-d Task 3：「运行到此」——用户点了某张卡片标题条右侧的 ▶，或在它上面右键选了同名菜单项。
-    // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（EditorWindow::onRunToNode）。
+    // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（FlowEditController::onRunToNode）。
     // 与 nodeSelected 的区别：这条信号**不**改变选中，用户可以一边看着 A 节点的属性一边点 B 节点的 ▶
     void runToNodeRequested(const QString& strNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片上的 ▶ 现在是**只跑这一个**（上游用上一轮的结果），

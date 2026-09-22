@@ -65,7 +65,7 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
     return vec;
 }
 // 20260908 ZJH 终审 I2（写侧的一半）：`.gshm` / `.contours.hobj` / `.model.json` 三份资产由**工位线程**在 train() 里写，
-// 而编辑器的「检视」在**主线程**读同一批文件（EditorWindow.cpp beginInspect）。直接往目标路径写会留下一个毫秒级窗口：
+// 而编辑器的「检视」在**主线程**读同一批文件（FlowEditController.cpp beginInspect）。直接往目标路径写会留下一个毫秒级窗口：
 // 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）随即点「检视」，就可能读到半份文件——
 // `.contours.hobj` 读半截会抛异常、落进 catch 弹框（可接受），但 `.model.json` 读半截时 QJsonDocument::fromJson 返回
 // 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」。
@@ -74,7 +74,7 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // 不存在」的窗口，进程若恰在此刻被杀还会留下「只剩 .tmp、没有正式文件」的现场。它真正买到的是**读侧再也
 // 读不到半份文件**：原来的暴露窗口是「写一份大文件的整个耗时」，现在只剩两次目录项操作，且窗口内读到的是
 // 「文件不存在」（读侧会明明白白报错）而不是「半份内容」（读侧静默算错位置）。残余风险由读侧的缺键校验兜底
-// ——EditorWindow::beginInspect 与本文件 readModelJson 各有一份
+// ——FlowEditController::beginInspect 与本文件 readModelJson 各有一份
 // 20260908 ZJH 已知限制（本波不做，见 docs/验收记录-SM.md §7.1）：三份资产各自提交、**不构成一个事务**。
 // 中途失败会留下「新 .gshm + 旧 .model.json」这类错配组合；真要收口得写进同一个临时目录再整体改名，
 // 或在 .model.json 里记一份三资产的版本号由读侧核对，代价都远大于本波的范围

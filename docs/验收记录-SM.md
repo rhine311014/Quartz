@@ -60,7 +60,7 @@
 | **后续波 W2-1/2/3** | `2af9f24` | 门槛定值写进 `evals/shapematch/halcon_sets.json`（逐用例 + 全局兜底 + `seedRounds: 3` + `metal-parts` 的 `compareToClassic:false`）、3 轮重跑 ×2、本记录 §1/§2/§3.6/§5/§7 与 README/spec/HANDOFF/DEVLOG | 同上 |
 | **后续波 W3**（人工验收） | 无提交 | 用一次性驱动程序 `.w3accept/`（跑完已删）走完 §6 的 19 条：✅ 16 / ❌ 1 / 需真人 2，产出 9 张截图与 3 条产品缺陷 D1–D3。`src/` 一个文件未改、零 `git add` | — |
 | **后续波 W4**（收口） | `de39b8f` | 门槛按同源重推（W4-1）、`printer_chip` 对比度三变体诊断（W4-2，结论「真差距」，主配置参数未改）、W3 的 19 条并入 §6 + 截图入库（W4-3）、README 门槛公式一段、本记录 §1/§2/§3.7/§5/§6/§7 与 HANDOFF/DEVLOG | 复审由控制端在本波之后派发 |
-| **收尾微轮 · C2** | `fae902e` | `EditorWindow::beginInspect` 读完 `.model.json` 立刻 `close()`——实现时另一会话正在同一个 `EditorWindow.cpp` 里改「图像源浏览…」且尚未提交，路径形式提交会把对方未完成的改动卷进来（事故 E2 的形态），故实现者未提交；控制端随后用 `git diff -U0` 只摘出这 7 行做成补丁 `git apply --cached` 后单独提交，对方改动原样留在工作区 | sonnet 复审 Approved（0 Important，1 Minor：本记录与 HANDOFF 曾把 C2 记成未提交，已订正） |
+| **收尾微轮 · C2** | `fae902e` | `FlowEditController::beginInspect` 读完 `.model.json` 立刻 `close()`——实现时另一会话正在同一个 `FlowEditController.cpp` 里改「图像源浏览…」且尚未提交，路径形式提交会把对方未完成的改动卷进来（事故 E2 的形态），故实现者未提交；控制端随后用 `git diff -U0` 只摘出这 7 行做成补丁 `git apply --cached` 后单独提交，对方改动原样留在工作区 | sonnet 复审 Approved（0 Important，1 Minor：本记录与 HANDOFF 曾把 C2 记成未提交，已订正） |
 
 ---
 
@@ -84,7 +84,7 @@
 ### 3.2 执行期裁定（逐条转录自台账 `progress.md`，含代价评估原文）
 
 - **Ruling P1**: T8 的 `nodeParam(st,node,key)` = 走 `m_solution.station(st)->flow.node(node)->params.value(key).toString()`（与 trainCurrentNode 读 trainRequest 同一路径，缺省空串）；`loadRefImage` = `nodeParam("refImage")` → `abi::resolveRecipePath` → 空或文件不存在返回 false（pErr 点名路径）→ `HImage::ReadImage`，多通道转灰度。实现体写进 T8 派发说明。— 代价若错：只是编辑器读参数的一处封装，影响局部。
-- **Ruling P2**: T9 允许 `contoursToOverlay/originCross` 在 EditorWindow.cpp 复制一份，要求复制处注释点名孪生位置（`ShapeMatchTool.cpp`）。理由：算子是运行时加载的 DLL，界面不能链接它；共享落点只能是 abi 头（Global 2 禁改）或界面头（方向反了）。— 代价若错：两处抽稀逻辑将来漂移，检视与运行画面轮廓密度不一致，肉眼可见但无功能后果。
+- **Ruling P2**: T9 允许 `contoursToOverlay/originCross` 在 FlowEditController.cpp 复制一份，要求复制处注释点名孪生位置（`ShapeMatchTool.cpp`）。理由：算子是运行时加载的 DLL，界面不能链接它；共享落点只能是 abi 头（Global 2 禁改）或界面头（方向反了）。— 代价若错：两处抽稀逻辑将来漂移，检视与运行画面轮廓密度不一致，肉眼可见但无功能后果。
 - **Ruling P3**: T11 `EvalHit` 的六个 double 成员显式初始化为 `std::numeric_limits<double>::quiet_NaN()`，派发时点名。— 代价若错：未找到时 CSV 里出现垃圾数而不是空。
 - **Ruling E1**: 评审包按任务自己的提交范围构建（BASE = 任务首个提交的父提交），不用「派发前 HEAD」——并行会话的提交（如 d12357a U1-c）会混进 BASE..HEAD 区间。代价若错：无（只影响评审视野，不影响代码）。
 - **事故 E2（控制端自己犯的）**: 23:2x 提交 HANDOFF 时 `git add HANDOFF.md` 后 `git commit` 把并行会话此刻已 stage 的 11 个 U1-c 修复波文件一并卷进 387c23b（`git status` 检查与 add/commit 之间对方 stage 了文件）。处置：不改写历史（对方可能已看到 HEAD），跨会话通知对方 387c23b 含其修复波内容、请以此 SHA 为准；本会话之后所有提交改用 `git commit -- <path>` 路径形式，杜绝卷入 index 里他人的暂存。代价若错：对方修复波的提交归属挂在 SM 的 docs 提交下，需其在台账/验收记录里指向 387c23b。
@@ -122,7 +122,7 @@
   - M2（CSV 缺 `errScale`）：补列 + 测试同步。
   - 代价若错：I1/I3 改的是基线的有效参数，若改错方向会让对比表整体失真——因此本波重跑后逐用例复核，并在 §5.4 如实改写与新数据矛盾的旧结论。
 - **Ruling F-2**：**Ruling P2 维持**（终审明确同意：算子是运行时加载的 DLL，界面不能链接它；共享落点若放 abi 头撞 Global 2、放界面头依赖方向反了）。终审补的第三条路——**在 `abi/` 之外新开一个 header-only 共享头**（如 `ShapeMatchAssets.h`，放 stem 规则这种零 HALCON 依赖的纯字符串函数）——同样落在 Global 2 的灰区，不由实现者当场决定，**列为后续项**（§7.2）。
-- **其余 Minor 一律 FIX-LATER，列入 §7.1**：M1（`paramDigest` 无人读、`maskFile` 缺一致性兜底）、M3（`maxClutter` 显示条件超出 `lstShowWhen` 表达力，已走 spec 勘误）、M4（stem 规则第三份拷贝）、M5（`EditorWindow.h` 把 `HalconCpp.h` 拖进 `main.cpp`，与 Ruling T6-1 不一致）、M6（`clip_region` 缺 RAII 守卫）、M7（区域会话「完成」触发两次重训）、M8 杂项四条。理由：全部不影响正确性，且都不阻塞合并。
+- **其余 Minor 一律 FIX-LATER，列入 §7.1**：M1（`paramDigest` 无人读、`maskFile` 缺一致性兜底）、M3（`maxClutter` 显示条件超出 `lstShowWhen` 表达力，已走 spec 勘误）、M4（stem 规则第三份拷贝）、M5（`FlowEditController.h` 把 `HalconCpp.h` 拖进 `main.cpp`，与 Ruling T6-1 不一致）、M6（`clip_region` 缺 RAII 守卫）、M7（区域会话「完成」触发两次重训）、M8 杂项四条。理由：全部不影响正确性，且都不阻塞合并。
 - **spec 勘误两条**（§7.2 的 `falsePositiveMax` → `falsePosRateMax`、§4.3 的 `maxClutter` 显示条件改「常显」）已直接改在 spec 里并就地标注「计划期/执行期勘误」。
 
 ### 3.5 收尾微轮裁定（2026-09-08，定向复审 Approved 之后）
@@ -132,7 +132,7 @@
 - **Ruling C-1（评测随机数播种）**：评测按 `set_system('seed_rand', <seed>)` 播种，`<seed>` 取第一个有合成样本的用例的 `synthetic.seed`；每个用例合成前再播一次同一个种子。验收判据是「同一份配置连跑两次，除**墙钟耗时列**外逐字节相同」——耗时列按定义不可能相同，把判据写成「文件逐字节相同」是做不到的，故明确写成这个形式（实测证据见 §5.3.1（三））。跑间噪声的旧归因「HALCON 内核复算抖动」**撤销**，改为「`AddNoiseWhite` 用的是 HALCON 未播种的随机源（`drand48`）」。**三份资产的事务性提交**与**出错 `find` 的耗时剔除**仍列后续（§7.1），本轮不做。
   - 代价若错：播种后所有噪声实现被固定，若种子选得不巧会系统性偏向某一条引擎。可接受的理由是**两套引擎共用同一批合成图**（终审 I1 的 Ruling T11-1 已保证），任何偏向对两条引擎是**对称**的，不会改变「通用 vs 经典」的相对结论；代价是绝对数字变成「这一个种子下的一次抽样」，因此 §5.4 明确不再把单种子下的差距（如 rings_and_nuts）当结论，并把「换多个种子跑」列入 §7.2。
 - **Ruling C-2（其余三条按定向复审原文修，不扩范围）**：「检视」读完 `.model.json` 立刻 `close()`（Windows 上开着的句柄会顶掉算子 `remove`+`rename`）；算子 `train()` 的 catch 分支清理三份 `.tmp`，并把注释里的「原子」改成准确措辞（remove+rename 两步、窗口极小、读侧另有缺键校验兜底）；经典评测引擎补上与通用侧 `validate` 对等的钳制（`minScore`/`greediness`/`maxOverlap`/`numMatches`）与 `polarity` 枚举校验。**`maxClutter` 的 `strTip` 补「仅在负区域文件非空时生效」**，使 spec §4.3 的括号句成为事实。代价若错：均为局部改动，任一条都可单独回退。
-  - **执行侧的一处延后收口（如实记录）**：其中「检视关文件」这一处在 `EditorWindow.cpp`，而本轮进行期间**另一会话正在同一个文件里改「图像源浏览…」功能且尚未提交**。按路径形式提交会把对方未完成的改动一并卷进本轮提交——正是事故 E2 的形态，故实现者未提交该文件（开始本轮时 `git status --short` 是干净的，对方改动随后才落盘，文件时间戳 19:16:34）。控制端随后用 `git diff -U0` 只摘出本处 7 行做成补丁、`git apply --cached` 后单独提交为 `fae902e`，对方改动原样留在工作区。
+  - **执行侧的一处延后收口（如实记录）**：其中「检视关文件」这一处在 `FlowEditController.cpp`，而本轮进行期间**另一会话正在同一个文件里改「图像源浏览…」功能且尚未提交**。按路径形式提交会把对方未完成的改动一并卷进本轮提交——正是事故 E2 的形态，故实现者未提交该文件（开始本轮时 `git status --short` 是干净的，对方改动随后才落盘，文件时间戳 19:16:34）。控制端随后用 `git diff -U0` 只摘出本处 7 行做成补丁、`git apply --cached` 后单独提交为 `fae902e`，对方改动原样留在工作区。
 
 ### 3.6 后续波裁定（2026-09-08 晚，用户 20:57「全做」之后；W1 与 W2 两波）
 
@@ -445,7 +445,7 @@ W2 那一版门槛推自**1 轮种子**的实测，而实际跑的是 **3 轮**�
 
 P2 的窗口行为无法用 doctest 覆盖（裁定 R10：`TestMain` 是 `QCoreApplication`，构造不了 QWidget），全部走人工。
 
-> **2026-09-08 后续波 W3 已把这 19 条跑了一遍**（末列由「☐ 待用户填」改成实测判定）。执行方式：一次性驱动程序 `.w3accept/`（跑完已整目录删除、根 `CMakeLists.txt` 的临时 `add_subdirectory` 已 `git checkout --` 回退），照 `src/10应用/main.cpp` 的 `assembleAndStart` 五步接线起真编辑器，方案是「图像源(board_01.png) → 形状匹配」两节点一工位；程序化交互**只走公开口子**（`EditorWindow::openStation`、`QMetaObject::invokeMethod(PropertyPanel,"buttonPressed"/"roiEditRequested")`、按钮按文本 `click()`、下拉 `setCurrentIndex`），**不合成鼠标事件**（合成拖放/右键会挂死，见 §6.2 第 1 条）。模态弹框由一个 100 ms `QTimer` 看守 `activeModalWidget()` 取正文后 `accept()`，下表引的「提示原文」即由此取得。
+> **2026-09-08 后续波 W3 已把这 19 条跑了一遍**（末列由「☐ 待用户填」改成实测判定）。执行方式：一次性驱动程序 `.w3accept/`（跑完已整目录删除、根 `CMakeLists.txt` 的临时 `add_subdirectory` 已 `git checkout --` 回退），照 `src/10应用/main.cpp` 的 `assembleAndStart` 五步接线起真编辑器，方案是「图像源(board_01.png) → 形状匹配」两节点一工位；程序化交互**只走公开口子**（`FlowEditController::openStation`、`QMetaObject::invokeMethod(PropertyPanel,"buttonPressed"/"roiEditRequested")`、按钮按文本 `click()`、下拉 `setCurrentIndex`），**不合成鼠标事件**（合成拖放/右键会挂死，见 §6.2 第 1 条）。模态弹框由一个 100 ms `QTimer` 看守 `activeModalWidget()` 取正文后 `accept()`，下表引的「提示原文」即由此取得。
 > **计数：✅ 16 条（1,2,3,4,5,6,7,8,9,11,12,12b,15,16,17,18）· ❌ 1 条（10）· 需真人 2 条（13,14）。** 其中 **1 / 5 / 12 带「附条件」**、**2 / 13 / 14 各有一半已 ✅ 另一半需真人**——逐条限定见 §6.1，三条产品缺陷见 §7.1 的 **D1–D3**。
 
 | # | 步骤 | 预期 | 依据 / 怎么测 | 判定（W3 实测） |
@@ -462,7 +462,7 @@ P2 的窗口行为无法用 doctest 覆盖（裁定 R10：`TestMain` 是 `QCoreA
 | 10 | 点「编辑负区域」重复 4–9；再故意把负区域画到与模型轮廓相交处后「完成」 | 操作同掩模、叠显颜色不同；相交时训练失败弹框，**文案含「相交」** | 裁定 T4-2（HALCON #8515 译成中文） | **❌**（「弹框 + 含『相交』」一半不成立，缺陷 **D1**） |
 | 11 | 区域编辑条里把顶点数下拉选到 6 → 点「新图形」 | 画布上出现正六边形，顶点可拖动 | 裁定 R6（不依赖 V4 的交互加点） | **✅** |
 | 12 | 点「检视」 | 参考图上叠显模型轮廓 / 训练域矩形 / 掩模 / 负区域 / 原点十字；信息条回显对比度（低/高/最小）、层数与训练时刻；点「关闭」回到实况 | Task 9；⚠️ 渲染细节见 17 | **✅（附条件）** |
-| **12b** | 把 `<节点>.ref.model.json` 手工改坏（删掉 `domainCentroidRow` 那一行）再点「检视」 | 弹「训练摘要不完整（可能正在重训），请稍后再试：<路径>」并**不进静态图**（不是把轮廓画到左上角） | 终审 I2 / 裁定 F-1；`EditorWindow::beginInspect` 的缺键校验 | **✅** |
+| **12b** | 把 `<节点>.ref.model.json` 手工改坏（删掉 `domainCentroidRow` 那一行）再点「检视」 | 弹「训练摘要不完整（可能正在重训），请稍后再试：<路径>」并**不进静态图**（不是把轮廓画到左上角） | 终审 I2 / 裁定 F-1；`FlowEditController::beginInspect` 的缺键校验 | **✅** |
 | 13 | 把 `numMatches` 设成 3 再运行 | 运行画面叠加三组轮廓；检查项面板多一行「个数」（`countMin` 缺省 1 > 0） | 裁定 T3-2 第②条 | **需真人**（「个数」行 ✅；三组轮廓本图上无从验证） |
 | 14 | 把 `timeoutMs` 设成 1，在大图上运行 | 节点状态是 **Ok**（不是故障色），结果「未找到」，文案含「超时」 | 裁定 R4 / Task 5；spec §5.6 | **需真人**（状态 Ok + 未找到 ✅；「文案含超时」界面无通路，缺陷 **D2**） |
 | **15** | 会话未开启时看预览条 | 隐藏的区域编辑条**零高度**，不占版面、不留空白条 | Task 7 评审 ⚠️ 运行时项（无法自动测） | **✅** |
@@ -539,13 +539,13 @@ W3 共跑了 4 轮，结论取自其中两轮：**run 2**（`modelRoi=[60,60,190
 | T4 / **M6** | `TestShapeMatchMask.cpp` 的 `clip_region` 存取改 RAII 守卫 | `clip_region` 是**进程级全局状态**，同进程 230 个用例都受影响；现状安全（两行之间不抛），但将来谁在中间加一句 `REQUIRE`，`"false"` 就会泄漏到后面所有用例、症状出现在完全无关的文件里。4 行守卫永久消除这一类别 |
 | T4 | 订正注释里仍留 `license_cti.dat` 字样 | 代码里关于许可的错误陈述会误导下一个读者（真实原因是 `clip_region`，见裁定 T4-1），删一句话的事 |
 | T7 | `regionVertexCount` 注释写「4/6/8/12」，而 SpinBox 是 4–12 步长 2（含 10） | 注释与代码不符，30 秒的事（同任务的 `updateVertexVisibility()` 抽取与成员注释前缀已 DROP） |
-| T8 / **M5** | `main.cpp` 经 `EditorWindow.h` 间接引入 `HalconCpp.h`，与 Ruling T6-1 刚做的事相反 | 收口只能把 `m_session` / `m_hoSessionRef` 两个值成员挪进 pimpl。不急（`main.cpp` 目前没有叫 `far`/`near` 的东西），但下一个在下游写这类变量名的人会踩到，且症状极难懂 |
+| T8 / **M5** | `main.cpp` 经 `FlowEditController.h` 间接引入 `HalconCpp.h`，与 Ruling T6-1 刚做的事相反 | 收口只能把 `m_session` / `m_hoSessionRef` 两个值成员挪进 pimpl。不急（`main.cpp` 目前没有叫 `far`/`near` 的东西），但下一个在下游写这类变量名的人会踩到，且症状极难懂 |
 | **M1** ✅ **已关闭（2026-09-09，U1-d 终审 C2 热修 `fec3c3f` + 修复轮 1）** | ~~`paramDigest` 写了从来没人读；`maskFile` 缺少 `clutterFile` 那样的一致性兜底~~ | 落点：`src/06检测工具/02形状匹配/ShapeMatchTool.cpp` 新增 `buildInputsJson()` / `buildDigest()`（摘要的原像与算法），`writeModelJsonTmp` 改用它写 `paramDigest`，`loadModel()` 读回后**逐字比对**，不一致（含老资产缺键）就作废模型、交给 `applyParams` 走「有参考图当场重训 / 没有则 `run()` 报 ConfigError」。本行原来点名的两条**都被同一道闸盖住**：① `paramDigest` 从此是判据而不是摆设；② `maskFile` 与 `clutterFile`、ROI 四角、全部建模期键一样是摘要的组成部分（键集与 `ShapeMatchParams::modelBuildInputsDiffer` 逐个对齐），于是「按无掩模训出来的 `.gshm` + 写着 `maskFile=x.hobj` 的方案」这个静默组合会被当场拒绝。本行原来那句告诫也照办了——**没有**拿整份 `toJson` 做判据（那会把查找期键的正常变更判成过期，并废掉「第二个实例只给 `modelFile` 复用」的能力），摘要只收建模输入。修复轮 1 另补一道独立的闸：当前 `refImage` 非空时还要求它与摘要里记的那张是同一个文件（换了参考图不许复用），`refImage` 为空的复用路径不受影响 |
-| **M4** / Ruling F-2 | C3 的 stem 规则被抄了第三份（`EditorWindow.cpp` ← `ShapeMatchTool.cpp`），而 Ruling P2 只覆盖了 `contoursToOverlay/originCross` | stem 规则漂移会让「检视」找不到文件或找错文件（比抽稀逻辑漂移严重）。落点：`abi/` 之外新开 header-only 共享头，两边各自 include、不产生链接依赖；落在 Global 2 灰区，故不由实现者当场决定 |
+| **M4** / Ruling F-2 | C3 的 stem 规则被抄了第三份（`FlowEditController.cpp` ← `ShapeMatchTool.cpp`），而 Ruling P2 只覆盖了 `contoursToOverlay/originCross` | stem 规则漂移会让「检视」找不到文件或找错文件（比抽稀逻辑漂移严重）。落点：`abi/` 之外新开 header-only 共享头，两边各自 include、不产生链接依赖；落在 Global 2 灰区，故不由实现者当场决定 |
 | **M7** | 区域会话「完成」触发两次重训（`setParam(maskFile\|clutterFile)` 已在 `modelBuildInputsDiffer` 里，`bumpTrainRequest` 再触发一次） | 训练链本来就是这个形状，属既有惯例；白跑一次的绝对代价在带负区域的用例上不小（`bga_gap` 通用训练 320 ms vs 经典 5 ms，两次跑都稳定）。若 `Solution::setParam` 支持批量提交，这里合成一次更好 |
 | **M8** | 四条小疵：`m_strNoModelReason` 在某条路径上保留上一轮旧文案；`run()` 每实例发 8 次 `GetGenericShapeModelResult`（`numMatches=20` 时 160 次往返，可用 `"all"` 选择器每字段取一次）；`EvalConfig.cpp` 对「合法 JSON 但根不是对象」打印 `err.errorString()`（即「no error occurred」）；`EvalReport::csvLine` 不做引号转义（文件名含逗号会串列） | 均不影响正确性；后两条在配置写错/文件名含逗号时能省一次排查 |
 | T11 | 训练失败会丢弃**已完成用例**的汇总 | 一次跑批因为第 9 个用例训练失败就全丢，改成记一行跳过该用例更合理 |
-| **D1** / §6-10（W3 人工验收） | **区域会话「完成」之后，重训失败在界面上一句话都不说。** §6-10 的预期「相交时训练失败**弹框**，文案含『相交』」在当前实现下**不可能发生**：`EditorWindow::onRegionFinish`（`src/09界面/编辑器/EditorWindow.cpp:1105-1118`）只写文件 + `setParam` + `bumpTrainRequest` 就 `endRegionSession()` 并提示绿色的「已保存…并提交重训」，注释自己写着「**这里只提交计数、不等结果**」；真正的 `train()` 在工位线程的 `applyParams` 里异步跑，失败只体现为画布节点故障色。算子那边确实按裁定 T4-2 把 HALCON #8515 译成了含「相交」的中文，但**没有任何界面通路能显示它** | 这是**验收项写得过于乐观**，不是回归——异步提交的形状是 Task 8 就定下的。方案（一句话）：**给编辑器补一条「上一轮重训失败：<原因>」的回读提示**（重训完成后轮询该节点的错误文本，非空就弹一次），比反过来把 §6-10 的预期改成「节点转故障色」更值。**在处置方案定下来之前，§6 的预期文案原样保留**（裁定 W4-3），免得记录看起来像验收全过 |
+| **D1** / §6-10（W3 人工验收） | **区域会话「完成」之后，重训失败在界面上一句话都不说。** §6-10 的预期「相交时训练失败**弹框**，文案含『相交』」在当前实现下**不可能发生**：`FlowEditController::onRegionFinish`（`src/09界面/编辑器/FlowEditController.cpp:1105-1118`）只写文件 + `setParam` + `bumpTrainRequest` 就 `endRegionSession()` 并提示绿色的「已保存…并提交重训」，注释自己写着「**这里只提交计数、不等结果**」；真正的 `train()` 在工位线程的 `applyParams` 里异步跑，失败只体现为画布节点故障色。算子那边确实按裁定 T4-2 把 HALCON #8515 译成了含「相交」的中文，但**没有任何界面通路能显示它** | 这是**验收项写得过于乐观**，不是回归——异步提交的形状是 Task 8 就定下的。方案（一句话）：**给编辑器补一条「上一轮重训失败：<原因>」的回读提示**（重训完成后轮询该节点的错误文本，非空就弹一次），比反过来把 §6-10 的预期改成「节点转故障色」更值。**在处置方案定下来之前，§6 的预期文案原样保留**（裁定 W4-3），免得记录看起来像验收全过 |
 | **D2** / §6-2、§6-10、§6-14（W3 人工验收） | **算子的失败/未找到原因文本在界面上全线不可见（结构性缺口，一次影响三条验收项的一半）。** `ShapeMatchTool.cpp:434` 写 `未找到（minScore=…）`、`:497` 写 `超时（timeoutMs=%1）`、旧版 `.shm` 无参考图写含「旧版」的 ConfigError，**全部落在 `ctx.strError`**；而界面唯一的数据源 `DisplayPack`（`src/01视觉内核/DisplayPack.h`）只带 `NodeBrief{strNode,status,nUs,bOk}` 与 `CheckItem`，**没有错误文本字段** | 方案（一句话）：**`NodeBrief` 加一个 `strError`**（或在编辑器/运行画面的节点 tooltip 里回读一次 `ResultTable`），编辑器训练/运行后轮询该节点的错误文本，非空就提示。不做的话，§6-2 / §6-10 / §6-14 里「文案含 X」的那三个半条判据**在人工验收清单里事实上不可执行**，永远只能靠算子侧单测——那等于这三条验收项名存实亡。D1 的回读提示也依赖这条先落地 |
 | **D3** / §6-7（W3 人工验收） | **掩模盖满整个训练域时训练静默失败**（D1 的同一根，但**更容易误触**）：实测 `modelRoi` 取图心 + 默认「新图形」（几何**恒定居中**：中心 `(H/2,W/2)`、半径 `min(H,W)/4`）⇒ 掩模把训练域整个吃掉 ⇒ `.mask.hobj` 已落盘、`maskFile` 已进方案、`trainRequest` 已 +1，但 `.ref.model.json` 30 s 内不更新、节点转 ConfigError，**用户看到的却是绿色的「已保存掩模并提交重训」** | 真实使用里很容易撞上（默认图形就在图心，而模型 ROI 多半也在图心）。方案（一句话）：**「完成」前加一条预检——裁到图幅后的掩模若覆盖整个训练域就当场拒绝并说明**，不等异步重训失败；这条不依赖 D2，可以先做 |
 | T11 | clutter 路径仍无用例覆盖 | 「通用不劣于经典」那一半已在后续波 W2-0 收口（抽成 `EvalReport::compareToClassic` 纯函数 + 5 组边界用例：差 1 个样本放行 / 差 2 个必报 / 负样本为 0 跳过 / 3σ 非有限跳过 / 3σ 恰在 ×1.05+0.01 上放行、超一个 ULP 必报）。剩下的 clutter 路径（`clutterCircles` → 负区域 → `maxClutter` 过滤）仍只有 `bga_gap` 这一次端到端跑批的实测，没有专门的用例 |

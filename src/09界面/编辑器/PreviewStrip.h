@@ -1,7 +1,7 @@
 #pragma once
 // 20260907 ZJH U1-b Task 4（简报 §Step 4）：流程编辑器中列下半的预览条——第二个 HalconView（与运行画面那个
 // 是各自独立的实例，互不影响）+ 确定/取消（ROI 编辑期才现身）+ 冻结 + 当前节点的检查项摘要。本类拥有并
-// 直接管理自己的 HalconView 子部件（view() 只是把指针借给 EditorWindow 做 ROI 编辑与训练取当前帧用），
+// 直接管理自己的 HalconView 子部件（view() 只是把指针借给 FlowEditController 做 ROI 编辑与训练取当前帧用），
 // 不认识 Solution/FlowCanvasModel——摘要行只从 RecordView::pDisplay 里已经打包好的 CheckItem 取，不反查内核
 #include "RecordView.h"
 #include <QString>
@@ -25,7 +25,7 @@ public:
     // 全部控件现身；Inspect 供 Task 9「检视」模式只看标题+信息、按钮收敛成一个「关闭」
     enum class RegionBarMode { Hidden, Edit, Inspect };
 
-    HalconView* view();   // 供 EditorWindow 做 ROI 编辑（beginRoiEdit/endRoiEdit/roiEditing）与训练（currentFrame）
+    HalconView* view();   // 供 FlowEditController 做 ROI 编辑（beginRoiEdit/endRoiEdit/roiEditing）与训练（currentFrame）
 
     // 20260907 ZJH 顺序要求（简报原文）：内部先 setNodeFilter(strNode) 再 showRecord(v)——HalconView::showRecord
     // 画叠加时按"当前过滤条件"取舍图元，过滤条件必须先于这一帧画面到达，顺序反了会看见上一个节点的过滤结果。
@@ -35,8 +35,8 @@ public:
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
     bool frozen() const;
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：冻结键的可用性。为什么需要这个方法——本类的冻结键是
-    // 也拦不住它换帧；而 EditorWindow 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
-    // 下一帧，画好的框落在另一张图上。原先 EditorWindow 靠 findChildren + isCheckable 从外面摸这个按钮，
+    // 也拦不住它换帧；而 FlowEditController 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
+    // 下一帧，画好的框落在另一张图上。原先 FlowEditController 靠 findChildren + isCheckable 从外面摸这个按钮，
     // 那是绕过公开接口的脆弱做法（本类内部一改结构就静默失效），改成正式方法
 
     // 20260907 ZJH SM Task 7：区域编辑条对外接口，Task 8/9 消费。setRegionBarMode 切三态并按模式收放控件与
@@ -50,7 +50,7 @@ public:
     int     regionBrushSize() const;
 
 signals:
-    void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 EditorWindow 统一收尾（同 S1-b）
+    void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制

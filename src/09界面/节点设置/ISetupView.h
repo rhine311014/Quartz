@@ -1,7 +1,7 @@
 #pragma once
 // 20260909 ZJH U1-d Task 4（设计 §5.2）：节点设置控制器要用到的**视图能力**接口。
 //
-// 为什么要这一层：训练链 / 掩模-负区域会话 / 检视 / ROI 在图编辑这四条链原本长在 EditorWindow 里，直接调
+// 为什么要这一层：训练链 / 掩模-负区域会话 / 检视 / ROI 在图编辑这四条链原本长在 FlowEditController 里，直接调
 // PreviewStrip 与它内部的 HalconView。Task 5 的独立节点设置窗口要复用同一套逻辑，但它的画面不是编辑器的预览条；
 // 单元测试更是连一个 QWidget 都不能构造（测试进程只有 QCoreApplication）。把"控制器对画面提的要求"收成一个
 // 纯虚接口，编辑器给它一个 PreviewStrip 的薄适配器（PreviewStripSetupView），测试给它一个假视图，控制器

@@ -101,7 +101,7 @@ TEST_CASE("FlowCanvasModel: setNodeParams 逐键写入草稿，节点不存在�
 }
 
 // 20260907 ZJH 终审 I2：坐标不参与运行，仅位置不同的草稿不该触发一次停机重装。structureDirty() 比较的是
-// "除坐标之外的一切"——EditorWindow::applyTopology 据此决定要不要调 fnApplyTopology。这条用例钉住
+// "除坐标之外的一切"——FlowEditController::applyTopology 据此决定要不要调 fnApplyTopology。这条用例钉住
 // dirty()/structureDirty() 在"只挪位置"与"真改结构"两种情形下的分歧
 TEST_CASE("FlowCanvasModel: structureDirty 只看结构——移动节点不算，增删节点算") {
     FlowCanvasModel m;

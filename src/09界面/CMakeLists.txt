@@ -46,7 +46,7 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260909 ZJH U1-d Task 5：本地试跑之后提示区那句话（整条写 OK/NG、「运行到此」只报事实）。原本是
-    # EditorWindow.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
+    # FlowEditController.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
     ${QZ_ADAPTER_DIR}/LocalRunHint.h
     ${QZ_ADAPTER_DIR}/LocalRunHint.cpp
@@ -147,12 +147,14 @@ add_library(quartz_ui STATIC
     # 20260907 ZJH SM Task 8：区域编辑会话纯状态机
     编辑器/RegionEditSession.h
     编辑器/RegionEditSession.cpp
-    # 20260907 ZJH U1-b Task 5：流程编辑器窗口——把 Task 2~4 的部件组装成 E1 版面，并恢复 U1-a 从运行画面
+    # 20260907 ZJH U1-b Task 5：流程编辑控制器——把 Task 2~4 的部件组装起来，并恢复 U1-a 从运行画面
+    # 20260923 ZJH 原名 EditorWindow、原本是独立窗口；窗口收敛（D1）之后它不再显示自己，
+    # 部件交给运行画面的调机态去摆，本体退化成不露面的控制器，遂改名
     # 移除的 ROI 在图编辑链与形状匹配训练链。含 Q_OBJECT（QMainWindow 派生，要发 paramCommitted/topologyApplied
     # 并有一批 private slots），靠顶层 CMAKE_AUTOMOC 处理
-    编辑器/EditorWindow.h
-    编辑器/EditorWindow.cpp
-    # 20260909 ZJH U1-d Task 4：节点设置控制器——训练链/掩模-负区域会话/检视/ROI 收放从 EditorWindow 整段搬出，
+    编辑器/FlowEditController.h
+    编辑器/FlowEditController.cpp
+    # 20260909 ZJH U1-d Task 4：节点设置控制器——训练链/掩模-负区域会话/检视/ROI 收放从 FlowEditController 整段搬出，
     # 画面依赖走 ISetupView（编辑器给 PreviewStrip 的薄适配器，单元测试给假视图），供 Task 5 的独立设置窗口复用。
     # NodeSetupController.h 含 Q_OBJECT（QObject 派生，有 public slots 与两个信号），靠顶层 CMAKE_AUTOMOC 处理
     节点设置/ISetupView.h

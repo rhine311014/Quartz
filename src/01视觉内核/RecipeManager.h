@@ -112,8 +112,8 @@ private:
 
 // 20260922 ZJH **存盘目标该落到哪一份方案文件上**（用户 09-22 要做配方层时挖出来的真缺陷）。
 // 症状：换型到 B、在编辑器里点「保存」，**B 的内容写进了 A 的文件**——一次点击损坏两份方案。
-// 根因是状态被抄了一份又没人同步：RunWindow / EditorWindow 的 m_strSolutionPath 都只在**构造时**
-// 赋值（RunWindow.cpp:57、EditorWindow.cpp:365 处的构造），而换型（09-15 才加）压根不更新它们。
+// 根因是状态被抄了一份又没人同步：RunWindow / FlowEditController 的 m_strSolutionPath 都只在**构造时**
+// 赋值（RunWindow.cpp:57、FlowEditController.cpp:365 处的构造），而换型（09-15 才加）压根不更新它们。
 // 这个故障 09-04 修过一次（见 RunWindow::closeEvent 的注释原文「一次操作两处静默损坏」），
 // 当时修的是 --solution 那条路；换型功能后来把同一个口子重新打开了。
 // 所以这次不补 setter、也不接信号——**抄一份就一定会有忘记同步的那一天**。

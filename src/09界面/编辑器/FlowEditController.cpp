@@ -1,4 +1,4 @@
-#include "EditorWindow.h"
+#include "FlowEditController.h"
 
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
@@ -45,7 +45,7 @@
 
 namespace quartz::ui {
 
-EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
+FlowEditController::FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strSolutionPath, QWidget* pParent)
     : QWidget(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
     // 20260922 ZJH 窗口收敛第③步：原先这里还有 setWindowTitle 与 resize(1500,900)——
@@ -138,9 +138,9 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 那一条要能被 onStationChanged 接住，窗口才算从"刚构造完"就处在正确的初始态（同 RunWindow 构造函数
     // 里对 RailBar::setStations 的既有处理）
     // ============================================================================
-    connect(m_pToolBar, &EditorToolBar::stationChanged,  this, &EditorWindow::onStationChanged);
-    connect(m_pToolBar, &EditorToolBar::applyClicked,    this, &EditorWindow::onApplyClicked);
-    connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &EditorWindow::onTrialRunClicked);
+    connect(m_pToolBar, &EditorToolBar::stationChanged,  this, &FlowEditController::onStationChanged);
+    connect(m_pToolBar, &EditorToolBar::applyClicked,    this, &FlowEditController::onApplyClicked);
+    connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &FlowEditController::onTrialRunClicked);
     // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」→ 按目的选 → 加到画布**可视区中心**。
     // 放中心而不是 (0,0)：画布可能已被用户平移/缩放到别处，加在 (0,0) 会落到视野外，用户以为没加上。
     // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
@@ -174,7 +174,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
         m_pToolBar->setHint(QStringLiteral("已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」")
                                 .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
     });
-    connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &EditorWindow::onSaveClicked);
+    connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &FlowEditController::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
     connect(m_pToolBar, &EditorToolBar::themeClicked, &Theme::instance(), &Theme::toggle);
 
@@ -184,12 +184,12 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); refreshFlowList(); });   // 20260914 ZJH M1-T7c：列表跟着模型
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
-    connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &EditorWindow::onNodeSelected);
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &FlowEditController::onNodeSelected);
     // 20260909 ZJH U1-d Task 3：第四条——卡片 ▶ / 右键「运行到此」。它与前三条不同，不写模型也不改选中，
     // 只是请本窗口派一次本地运行
-    connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode);
+    connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
-    connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &EditorWindow::onRunOnlyNode);
+    connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
     // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。先把选中切过去（属性面板要跟着走，
     // 否则窗口开在 A 节点上而编辑器的面板还停在 B，两边说的不是同一个节点），再发不带动作的请求——
     // 动作为空时节点设置窗口会自己落在「建模」页（NodeSetupWindow::open 的页签选择那一段）
@@ -205,7 +205,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 列表的五个动作全部转给画布——改模型的仍然只有画布这一处
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pFlowList, &FlowListView::setCurrentNode);
     connect(m_pFlowList, &FlowListView::nodeSelected, this, [this](const QString& strNode) { if (!strNode.isEmpty()) m_pCanvas->selectNode(strNode); });
-    connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &EditorWindow::onRunToNode);
+    connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &FlowEditController::onRunToNode);
     connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
     connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
     connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
@@ -247,7 +247,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     {
         auto* pSc = new QShortcut(QKeySequence(QKeySequence::Save), this);
         pSc->setContext(Qt::WindowShortcut);
-        connect(pSc, &QShortcut::activated, this, &EditorWindow::onSaveClicked);
+        connect(pSc, &QShortcut::activated, this, &FlowEditController::onSaveClicked);
     }
     // 20260914 ZJH M1-T7b：Ctrl+C / Ctrl+V 整节点复制粘贴，同样挂画布（文本框里的复制粘贴归文本框）
     {
@@ -264,7 +264,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait
     // 等工作线程收尾）。finished 是队列连接投回主线程的，槽里可以放心碰部件
     m_pLocalRunner = new LocalFlowRunner(m_registry, this);
-    connect(m_pLocalRunner, &LocalFlowRunner::finished, this, &EditorWindow::onLocalRunFinished);
+    connect(m_pLocalRunner, &LocalFlowRunner::finished, this, &FlowEditController::onLocalRunFinished);
 
     // 20260909 ZJH U1-d Task 6：Task 4 在这里 new 出 PreviewStripSetupView + NodeSetupController 并给三个钩子
     // （锁界面 / ROI 提交打到属性面板 / 写提示区）的那一整段整体删除——两个对象的宿主换成了独立的
@@ -286,7 +286,7 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
             [this](const QString& strKey, const QString&, const QVariantMap&) {
                 emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), QStringLiteral("roi"), strKey);
             });
-    connect(m_pProps, &PropertyPanel::buttonPressed,    this, &EditorWindow::onPropButton);
+    connect(m_pProps, &PropertyPanel::buttonPressed,    this, &FlowEditController::onPropButton);
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
@@ -316,43 +316,43 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
 // openStation 里出现四次。收成一个壳是为了**让"部件已交出去就别再摆窗口"只写一处**——
 // 交出去之后本窗口是个不露面的控制器，show() 它会凭空弹出一个空壳窗口（部件都不在里面了），
 // 那比不摆更糟。四个出口漏掉任何一个都会漏出这个空壳
-void EditorWindow::surfaceSelf() {
+void FlowEditController::surfaceSelf() {
     if (m_bPanelsDetached) return;   // 部件归宿主摆，本窗口不再露面
     show();
     raise();
     activateWindow();
 }
 
-QWidget* EditorWindow::toolBoxWidget()  const { return m_pToolBox; }
-QWidget* EditorWindow::canvasWidget()   const { return m_pCanvas; }
-QWidget* EditorWindow::flowListWidget() const { return m_pFlowList; }
-QWidget* EditorWindow::previewWidget()  const { return m_pPreview; }
-QWidget* EditorWindow::propsWidget()    const { return m_pProps; }
-QWidget* EditorWindow::toolBarWidget()  const { return m_pToolBar; }
+QWidget* FlowEditController::toolBoxWidget()  const { return m_pToolBox; }
+QWidget* FlowEditController::canvasWidget()   const { return m_pCanvas; }
+QWidget* FlowEditController::flowListWidget() const { return m_pFlowList; }
+QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
+QWidget* FlowEditController::propsWidget()    const { return m_pProps; }
+QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
 
-void EditorWindow::fitCanvas() {
+void FlowEditController::fitCanvas() {
     if (m_pCanvas) m_pCanvas->fitAll();
 }
 
-void EditorWindow::setPanelsDetached(bool bDetached) {
+void FlowEditController::setPanelsDetached(bool bDetached) {
     m_bPanelsDetached = bDetached;
     // 20260922 ZJH 部件交出去 = 工具栏从"独立窗口的顶栏"变成"主窗口里的一条"，
     // 品牌字与主题按钮就重复了，收掉。见 EditorToolBar::setEmbedded
     if (m_pToolBar) m_pToolBar->setEmbedded(bDetached);
 }
 
-void EditorWindow::setApplyTopology(ApplyTopologyFn fn) {
+void FlowEditController::setApplyTopology(ApplyTopologyFn fn) {
     // 20260907 ZJH std::move 而不是拷贝：闭包可能捕获了装配器的引用，拷一份没有意义（同 RunWindow::setRunControl）
     m_fnApplyTopology = std::move(fn);
 }
 
-abi::FramePtr EditorWindow::previewFrame() const {
+abi::FramePtr FlowEditController::previewFrame() const {
     // 20260909 ZJH U1-d Task 3：预览条当前显示的那一帧（可空）。转调 HalconView::currentFrame() 而不是自己
     // 另存一份——多存一份就多一处会和视图分叉的地方（冻结、清空、ROI 静态图都会改视图那一份）
     return m_pPreview->view()->currentFrame();
 }
 
-void EditorWindow::refreshParams() {
+void FlowEditController::refreshParams() {
     // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
     // paramCommitted 接到这里。右栏面板是同一份方案的另一个视图，PropertyModel 不会自己感知外部写入，
     // 重读一遍即可——不比对"改的是不是我正显示的这个节点"：PropertyPanel::refresh() 自己认它 showNode() 定住
@@ -360,7 +360,7 @@ void EditorWindow::refreshParams() {
     m_pProps->refresh();
 }
 
-void EditorWindow::openStation(const QString& strStation, const QString& strNode) {
+void FlowEditController::openStation(const QString& strStation, const QString& strNode) {
     // 20260907 ZJH 终审 I1：与 closeEvent 首句同款闸，理由也同。ROI 编辑期被从运行画面重新打开时，下面
     // loadStation 会解冻、清预览并 redraw，而 HalconView::clear() 不 detach drawing object——界面会停在
     // 「手柄看不见、下拉打不开、画布点不动」的半残状态。先按"取消"收掉，onRoiEditCancelled 会把界面
@@ -423,7 +423,7 @@ void EditorWindow::openStation(const QString& strStation, const QString& strNode
     surfaceSelf();
 }
 
-bool EditorWindow::isLocalStation(const QString& strStation) const {
+bool FlowEditController::isLocalStation(const QString& strStation) const {
     // 20260907 ZJH 与构造函数里喂给 setStations 的那份表同一个判据（strExecutor=="local"），不另存一份
     // 副本——方案在运行期理论上可以被换（S3/S4 的从机接管），现问一次永远不会过期
     for (const vision::StationDef& station : m_solution.stations) {
@@ -432,7 +432,7 @@ bool EditorWindow::isLocalStation(const QString& strStation) const {
     return false;   // 方案里根本没有这个工位：同样不可编辑
 }
 
-void EditorWindow::leaveLocalResult() {
+void FlowEditController::leaveLocalResult() {
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口（理由见头文件声明处）。两件事必须一起做——
     // ① 清标志，让 onFlushed 重新放行；② clearBriefs，因为标志清掉之后到"下一条实时记录真的到达"之间有一段
     // 空窗期（软触发工位可能好几分钟），画布上挂着的还是本地那次的配色，它会在这段时间里冒充实时结论。
@@ -446,7 +446,7 @@ void EditorWindow::leaveLocalResult() {
     m_pCanvas->clearBriefs();
 }
 
-void EditorWindow::loadStation(const QString& strStation) {
+void FlowEditController::loadStation(const QString& strStation) {
     // 20260907 ZJH 修复轮 1（I5）：真的换工位（不是同工位重载）之前，若上一个工位还欠一次运行重建，先说
     // 一句再把标志清掉——它说的是"那个工位的运行没跟上"，新工位的按钮态不该继承它。同工位重载（关窗
     // 丢弃、openStation 回到本工位）不动标志：那一份重建仍然欠着，按钮该继续亮
@@ -491,7 +491,7 @@ void EditorWindow::loadStation(const QString& strStation) {
     refreshApplyPending();   // 20260907 ZJH 修复轮 1（I5）：不只看 dirty()，同工位重载时 m_bRebuildPending 仍可能为真
 }
 
-void EditorWindow::onStationChanged(const QString& strStation) {
+void FlowEditController::onStationChanged(const QString& strStation) {
     if (strStation.isEmpty()) return;                // 下拉清空重建时的空串，不当一次切换
     if (strStation == m_strStation) return;          // 已经在这个工位（含 setCurrentStation 之后可能的回声），无事可做
     if (m_strStation.isEmpty()) {
@@ -526,7 +526,7 @@ void EditorWindow::onStationChanged(const QString& strStation) {
     loadStation(strStation);
 }
 
-EditorWindow::DraftChoice EditorWindow::askDraft() {
+FlowEditController::DraftChoice FlowEditController::askDraft() {
     // 20260907 ZJH 三键而不是"是/否"：这里有三种真实意图（提交上去、扔掉重来、我还没改完），两键会逼用户
     // 把"取消"当成"丢弃"用。默认键给「应用」（最常见也最无损），Esc 给「取消」（误触的安全出口），
     // 「丢弃」挂 DestructiveRole——它是唯一会真的弄丢用户工作的选项，交给样式把它摆在该在的位置
@@ -546,11 +546,11 @@ EditorWindow::DraftChoice EditorWindow::askDraft() {
     return DraftChoice::Cancel;   // 点了取消、按了 Esc、或直接关掉对话框：一律当"什么都别做"
 }
 
-void EditorWindow::onNodeSelected(const QString& strNode) {
+void FlowEditController::onNodeSelected(const QString& strNode) {
     showNodeIfApplied(strNode);
 }
 
-void EditorWindow::showNodeIfApplied(const QString& strNode) {
+void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 20260907 ZJH 预览节点先定下来：无论这个节点应用没应用，下一条记录到达时预览都按它过滤叠加
     // （空串 = 全部节点）。属性面板则要看它在不在**已应用**的方案里——PropertyPanel 读的是 Solution，
     // 草稿里刚拖进来还没应用的节点在 Solution 里根本不存在，面板只会显示一张空表，用户会以为"这个算子
@@ -576,7 +576,7 @@ void EditorWindow::showNodeIfApplied(const QString& strNode) {
 // 应用到运行 / 试跑 / 保存（简报 Step 3）
 // ============================================================================
 
-void EditorWindow::onApplyClicked() {
+void FlowEditController::onApplyClicked() {
     // 20260907 ZJH 修复轮 1（I5）：草稿不脏、只欠一次运行重建时，不必再走 replaceFlow——方案里已经就是这份
     // 内容，重来一遍纯属空转，还会把方案再置一次脏（多一次无谓的关窗存盘）。只重试"让运行跟上"这一步
     if (!m_model.dirty() && m_bRebuildPending) {
@@ -586,19 +586,19 @@ void EditorWindow::onApplyClicked() {
     applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
 }
 
-void EditorWindow::refreshFlowList(const QVector<vision::NodeBrief>* pBriefs) {
+void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBriefs) {
     if (pBriefs) m_vecLastBriefs = *pBriefs;
     m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
     m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
 }
 
-void EditorWindow::refreshApplyPending() {
+void FlowEditController::refreshApplyPending() {
     // 20260907 ZJH 修复轮 1（I5）：按钮高亮说的是"这里还有一件事没做完"，而"没做完"有两种互不相同的原因——
     // 草稿还没提交（dirty），或者方案已提交但运行没重建（rebuildPending）。任一为真就该亮
     m_pToolBar->setApplyPending(m_model.dirty() || m_bRebuildPending);
 }
 
-void EditorWindow::noticeRebuildPending(bool bLeavingStation) {
+void FlowEditController::noticeRebuildPending(bool bLeavingStation) {
     if (!m_bRebuildPending) return;
     // 20260907 ZJH 修复轮 1（I5）：这里**不能**用三选一。三选一的「丢弃」承诺"退回已应用的那一份"，而此刻
     // 草稿与方案本来就一模一样，丢无可丢、方案照样会落盘——那是一句做不到的承诺。只陈述事实：方案会存，
@@ -614,7 +614,7 @@ void EditorWindow::noticeRebuildPending(bool bLeavingStation) {
     }
 }
 
-void EditorWindow::retryRebuild() {
+void FlowEditController::retryRebuild() {
     // 20260907 ZJH 修复轮 1（I5）：只重试 fnApplyTopology 这一步。回调不见了（理论上注入之后不会被撤销）
     // 就没有"运行"这一侧可跟，标志留着只会让按钮永远亮着，直接清掉
     if (!m_fnApplyTopology) {
@@ -663,7 +663,7 @@ void EditorWindow::retryRebuild() {
 // 20260919 ZJH 用户 09-19：节点设置窗口撞上「该节点尚未应用到运行」时，要能一键替用户把草稿应用掉，
 // 而不是把人赶回编辑器自己找按钮。只应用**本窗口当前载入的那个工位**——工位对不上就拒绝并说清楚，
 // 替用户去应用另一个工位的草稿会把他根本没在看的改动一并生效，那是不能替他做的决定
-bool EditorWindow::applyDraftForStation(const QString& strStation, QString* pErr) {
+bool FlowEditController::applyDraftForStation(const QString& strStation, QString* pErr) {
     if (strStation != m_strStation) {
         if (pErr) *pErr = QStringLiteral("编辑器此刻在「%1」，无法替「%2」应用草稿——请先在编辑器切到那个工位")
                               .arg(m_strStation, strStation);
@@ -671,15 +671,15 @@ bool EditorWindow::applyDraftForStation(const QString& strStation, QString* pErr
     }
     if (!applyTopology()) {
         // 20260919 ZJH applyTopology 失败时已经把原因写进了编辑器的提示行（校验不过）或弹过框（replaceFlow 失败），
-        // 工具条没有把那句话读回来的接口。不为此加一个 getter——真正的原因此刻就明明白白摆在编辑器窗口上，
+        // 工具条没有把那句话读回来的接口。不为此加一个 getter——真正的原因此刻就明明白白摆在编辑区的提示行上，
         // 把人指过去比在这里复述一遍更准
-        if (pErr) *pErr = QStringLiteral("应用到运行没成功，具体原因看编辑器窗口的提示行");
+        if (pErr) *pErr = QStringLiteral("应用到运行没成功，具体原因看编辑区顶栏的提示行");
         return false;
     }
     return true;
 }
 
-bool EditorWindow::applyTopology() {
+bool FlowEditController::applyTopology() {
     QString strErr;
     // 20260907 ZJH 第一道闸：草稿自身的结构与类型（无环、名字唯一、算子已注册）。不过就地拒绝，连
     // replaceFlow 都不调——Solution 里那份还在跑的流程绝不能被一份自己都过不了校验的草稿碰一下
@@ -783,14 +783,14 @@ bool EditorWindow::applyTopology() {
     return true;
 }
 
-void EditorWindow::onTrialRunClicked() {
+void FlowEditController::onTrialRunClicked() {
     // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
     // SoftTriggerFn、发一次软触发再等产线把结果送回来"的逻辑，整段删除——用户的诉求是"我改了参数，现在就想
     // 看这条流程跑出来什么"，那与工位是什么触发模式、产线跑没跑都无关。空串 = 不截断，整条跑到底
     runLocal(QString());
 }
 
-void EditorWindow::onRunToNode(const QString& strNode) {
+void FlowEditController::onRunToNode(const QString& strNode) {
     // 20260909 ZJH U1-d Task 3：画布 ▶ / 右键菜单「运行到此」。节点名空串在这里没有意义（那是"整条试跑"的
     // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
     // 跑成整条会让后面那些他此刻不想跑的重算子（形状匹配、大图卡尺）白跑一遍
@@ -798,14 +798,14 @@ void EditorWindow::onRunToNode(const QString& strNode) {
     runLocal(strNode);
 }
 
-void EditorWindow::onRunOnlyNode(const QString& strNode) {
+void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
     runLocal(QString(), strNode);
 }
 
-void EditorWindow::runLocal(const QString& strStopAfter, const QString& strOnly) {
+void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly) {
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -859,7 +859,7 @@ void EditorWindow::runLocal(const QString& strStopAfter, const QString& strOnly)
     m_pLocalRunner->start(req);
 }
 
-void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
+void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
     // 20260909 ZJH 无论成败，按钮先恢复：这一句放在所有分支之前，任何一条提前 return 都不会把按钮永远禁死
     m_pToolBar->setTrialRunEnabled(true);
     // 20260909 ZJH 修复轮 1（I2）：陈旧结果整条丢弃。本地运行是异步的，派工到结果回来之间用户来得及换工位、
@@ -923,7 +923,7 @@ void EditorWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) 
     m_pToolBar->setHint(strHint, false);
 }
 
-void EditorWindow::onSaveClicked() {
+void FlowEditController::onSaveClicked() {
     // 20260907 ZJH 存回**这份方案实际读进来的那个文件**，规则与 RunWindow::closeEvent 完全一致（终审 C1）：
     // 空串 = 内建缺省方案，目标是 Solution::defaultPath()。无条件写而不像关窗那样只在脏时写——用户手点
     // 「保存」就是明确要求落盘一次，不该因为"我觉得没改过"而静默什么都不做
@@ -944,7 +944,7 @@ void EditorWindow::onSaveClicked() {
         return;
     }
     m_pToolBar->setHint(QStringLiteral("已保存 %1").arg(strSavePath), false);
-    QZ_LOGI("EditorWindow", QStringLiteral("已保存方案到 %1").arg(strSavePath));
+    QZ_LOGI("FlowEditController", QStringLiteral("已保存方案到 %1").arg(strSavePath));
 }
 
 // 20260916 ZJH 「冻结」按钮及 onFreezeToggled 已删（用户指令）。本地结果态现在只剩两个出口：换工位（loadStation）
@@ -957,7 +957,7 @@ void EditorWindow::onSaveClicked() {
 // nodeSetupRequested 信号，以及不属于图上交互的 pickImage（系统文件框，就地处理）
 // ============================================================================
 
-void EditorWindow::onPropButton(const QString& strKey) {
+void FlowEditController::onPropButton(const QString& strKey) {
     // 20260904 ZJH PropertyPanel::buttonPressed：目前唯一的 Button 类型参数是形状匹配的「训练」（key=="train"）。
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
@@ -989,7 +989,7 @@ void EditorWindow::onPropButton(const QString& strKey) {
 // 记录流与关闭（简报 Step 6）
 // ============================================================================
 
-void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest,
+void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::RecordView& latest,
                               const quartz::ui::StationCounters& counters) {
     // 20260907 ZJH 编辑器只关心"正在编辑的这个工位"：别的工位的记录与画布上这张图无关，画上去就是假信息。
     // 与 RunWindow 不同，这里也不缓存别的工位的最新记录——换工位时 loadStation 把预览整个清空，本来就不会
@@ -1031,7 +1031,7 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
 // 万一将来又有人把本类当窗口显示，那条路照样对。
 //
 // 返回：真 = 可以走了；假 = 用户按了取消、或应用失败，**调用方必须中止关闭**
-bool EditorWindow::requestClose() {
+bool FlowEditController::requestClose() {
     // 20260909 ZJH U1-d Task 6：原来这里第一句是 m_pSetup->cancelAll()（关窗收掉进行中的一切图上交互）。
     // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它
     // 自己那份会话；编辑器替它收既做不到也不该做（两个窗口各自独立开关）
@@ -1087,7 +1087,7 @@ bool EditorWindow::requestClose() {
             // 网络盘断开 / 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定怎么处理
             QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
         } else {
-            QZ_LOGI("EditorWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
+            QZ_LOGI("FlowEditController", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
         }
     }
     return true;   // 20260907 ZJH 走到这里就一定放行；存盘成败不是"是否允许关闭"的门禁
@@ -1095,7 +1095,7 @@ bool EditorWindow::requestClose() {
 
 // 20260922 ZJH 窗口收敛第③步：本类已不再显示自己，这层薄壳只为"万一将来又有人把它当窗口显示"留着。
 // 正文全在 requestClose()——两条路必须是同一份代码，分成两份迟早有一处改了另一处没改
-void EditorWindow::closeEvent(QCloseEvent* pEvent) {
+void FlowEditController::closeEvent(QCloseEvent* pEvent) {
     if (requestClose()) pEvent->accept();
     else                pEvent->ignore();
 }

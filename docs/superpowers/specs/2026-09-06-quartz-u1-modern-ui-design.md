@@ -36,8 +36,8 @@
 quartz.exe（同进程）
 ├─ RunWindow（主窗口，全屏，缺省进入）           09界面/运行画面/
 │    顶栏 TopBar · 左栏 RailBar · 中 HalconView · 右栏 VerdictBlock + CheckItemTable（页签：判定 | 统计）· 底栏 StatusFooter
-│    「编辑流程」按钮 → 打开 EditorWindow（工程师能力，v1 无登录，先直接开）
-├─ EditorWindow（独立窗口，非模态）               09界面/编辑器/
+│    「编辑流程」按钮 → 打开 FlowEditController（工程师能力，v1 无登录，先直接开）
+├─ FlowEditController（独立窗口，非模态）               09界面/编辑器/
 │    顶栏 EditorToolBar · 左 ToolBox · 中 FlowCanvas · 右 PropertyPanel · 底 PreviewStrip（HalconView 复用）
 ├─ Theme（主题引擎，进程级单例）                  09界面/主题/
 └─ 共享：PropertyPanel（从 PropertyDrawer 抽出）、ToolCatalog（工具目录）、HalconView
@@ -68,7 +68,7 @@ quartz.exe（同进程）
 
 去掉的：浮动属性抽屉、浮动统计面板、浮动按钮；ROI 编辑迁到编辑器。`CheckItemPanel` 被 `CheckItemTable` 替换。
 
-## 6. 编辑器 `EditorWindow`（E1）
+## 6. 编辑器 `FlowEditController`（E1）
 
 ### 6.1 顶栏 `EditorToolBar`
 工位下拉（多工位方案）· 「试跑一帧」（Software 模式发软触发；Continuous 提示「连续模式下画面即实时」）· 「应用到运行」（拓扑或参数有未应用改动时高亮）· 「保存」· 「主题」· 右侧提示区（校验错误一句话）。

@@ -12,7 +12,7 @@
 #include "AboutDialog.h"    // 20260915 ZJH M8-T4：关于框
 #include "AboutInfo.h"      // 20260915 ZJH M8-T4：版本 chip 文案
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
-#include "EditorWindow.h"     // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来
+#include "FlowEditController.h"     // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来
 #include "FlowCanvasModel.h"  // 20260922 ZJH shouldReloadFlow（装载判据，纯函数）
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
@@ -680,12 +680,12 @@ void RunWindow::setHistoryStore(HistoryStore* pStore) {
 }
 
 // 20260922 ZJH **窗口收敛第②步：接管流程编辑器的部件**（D1：三窗口收敛为一主窗口）。
-// 见头文件那段理由：逻辑留在 EditorWindow（它原地退化成不露面的控制器），本窗口只负责摆。
+// 见头文件那段理由：逻辑留在 FlowEditController（它原地退化成不露面的控制器），本窗口只负责摆。
 //
 // **reparent 就发生在这里，仅此一次、在启动期。** addWidget 会把部件挂到 m_pPanelHost 名下；
 // 之后 applyPanels 换态只做 removeWidget + hide，父子关系再不动——设计 §3.4 守的就是这条
 // （预览条里嵌的是原生 HALCON 窗口，反复 reparent 会出事）。
-void RunWindow::setFlowEditor(EditorWindow* pEditor) {
+void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowEditor = pEditor;
     if (!pEditor) return;   // 无头 / 测试宿主：调机态退回没有编辑区的老排法，不是错误
 
@@ -709,7 +709,7 @@ void RunWindow::setFlowEditor(EditorWindow* pEditor) {
     if (m_pTopBar) m_pTopBar->setEditFlowEntryVisible(false);
 }
 
-// 20260922 ZJH 让调机态那块编辑区跟上当前工位。见头文件：**装载由 EditorWindow::openStation 做**
+// 20260922 ZJH 让调机态那块编辑区跟上当前工位。见头文件：**装载由 FlowEditController::openStation 做**
 // （草稿仲裁全在那边），本窗口只决定要不要喊这一嗓子。
 void RunWindow::syncFlowEditorStation(bool bForce) {
     if (!m_pFlowEditor) return;
@@ -819,7 +819,7 @@ void RunWindow::applyPanels() {
             // 只在**真换过工位**时适配：否则每次登录/换态都把用户自己缩放平移过的视角重置掉
             if (m_pFlowEditor && m_strFlowStation != m_strFittedStation) {
                 m_strFittedStation = m_strFlowStation;
-                QPointer<EditorWindow> pEd = m_pFlowEditor;
+                QPointer<FlowEditController> pEd = m_pFlowEditor;
                 QTimer::singleShot(0, this, [pEd] { if (pEd) pEd->fitCanvas(); });
             }
             return;
@@ -1208,7 +1208,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     setTileNodeFilter(strStation, QString());   // 20260907 ZJH U1-c Task 3：原 m_pView->setNodeFilter()——节点过滤器现在挂在这个工位那一格的视图上
     m_pChecks->setNodeFilter(QString());
     // 20260907 ZJH 判定块摆 Idle（"根本没在跑"）而不是 None（"跑着但答不出合格与否"，VerdictBlock.h 类头
-    // 注释）：此刻装配器技术上还没真正停机（EditorWindow::applyTopology 先 replaceFlow 后调 fnApplyTopology，
+    // 注释）：此刻装配器技术上还没真正停机（FlowEditController::applyTopology 先 replaceFlow 后调 fnApplyTopology，
     // 后者才会 stopAll()），但停机重启就在同一次调用链的下一步，几百毫秒内就会发生（设计 §7）。摆 Idle 更贴近
     // 操作员马上就会看到的事实，也不会让人误以为旧拓扑还在正常出结果——本类原来只有 onToggleRun 停止成功那
     // 一处调用 setIdle()，这是第二处，语义仍然是"这个工位当前没有可信的运行画面"
@@ -1219,7 +1219,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
 }
 
 void RunWindow::refreshParams() {
-    // 20260907 ZJH U1-b Task 6：接 EditorWindow::paramCommitted（main.cpp 接线）。「参数」页签是只读镜像，
+    // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）。「参数」页签是只读镜像，
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，
     // 重读一份其实没变的值代价可以忽略，比对"是不是同一个节点"反而多一处可能漏判的分支
     m_pProps->refresh();
@@ -1298,7 +1298,7 @@ QString RunWindow::currentNode() const {
 abi::FramePtr RunWindow::currentFrame(const QString& strStation) const {
     // 20260909 ZJH U1-d Task 6：这个工位那一格此刻显示的帧（可空）。转调格子里那个视图的 currentFrame()，
     // 不用 m_mapLatest 里缓存的那条记录——两者在"格冻结着"或"nodesKnown 拦下了这条记录"时并不相同，而用户
-    // 眼睛看到的是**格子里**那一张，设置窗口该拿的就是它（所见即所得，同 EditorWindow::previewFrame 的口径）。
+    // 眼睛看到的是**格子里**那一张，设置窗口该拿的就是它（所见即所得，同 FlowEditController::previewFrame 的口径）。
     // 工位不在网格里（超过 9 个被截掉、名字对不上）时 view() 返回空指针，这里给一个空 FramePtr——设置窗口
     // 收到空帧会显示「无工作图：换图…或抓当前帧」，比崩掉或凭空造一帧诚实
     ImageViewPort* pView = m_pGrid->view(strStation);
@@ -1354,7 +1354,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
         // （main.cpp 的 setFlowChanged 接线），这里再核一次"这一条记录里的节点名，方案的新流程还认不认"。
         // 认不到就只更新计数、不喂 setNodes——RailBar 的合并模型见到陌生名字会新建一行灰"未跑"，那就是鬼影行。
         // 会走到这里的是「dropStation 之后、装配器重启之前，旧拓扑的工位线程又发布了一条记录」这条窄缝：
-        // EditorWindow::applyTopology 是先 replaceFlow（触发 dropStation）后 fnApplyTopology（才 stopAll），
+        // FlowEditController::applyTopology 是先 replaceFlow（触发 dropStation）后 fnApplyTopology（才 stopAll），
         // 中间这几百毫秒里旧线程仍在跑，第一道闸挡不住它之后新产生的记录。判断结果已在上面算好（bNodesKnown），
         // 这里直接复用，不重复遍历一次 latest.pDisplay->nodes
         if (bNodesKnown) m_pRail->setNodes(strStation, latest.pDisplay->nodes);

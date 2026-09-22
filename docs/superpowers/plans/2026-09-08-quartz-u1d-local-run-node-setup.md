@@ -4,7 +4,7 @@
 
 **Goal:** 编辑器与新建的节点设置窗口都能在本地对一张图跑通当前流程（整条 / 跑到某节点），结果显示到画布与预览；模板/ROI/参数标定搬进独立的节点设置窗口，编辑器和运行画面都能打开，产线运行中热更新。
 
-**Architecture:** 内核加两处最小接口（`FlowEngine::run` 的 `strStopAfter`、公开的 `buildDisplayPack`）；适配层新增 `LocalFlowRunner`（工作线程跑草稿流程、实例缓存、信号回主线程）；界面层把 `EditorWindow` 里的训练/区域/检视/ROI 收放整段抽成 `NodeSetupController`（经 `ISetupView` 操作视图），新建 `NodeSetupWindow` 承载；`EditorWindow`/`RunWindow` 只发信号，`main.cpp` 单例接线。
+**Architecture:** 内核加两处最小接口（`FlowEngine::run` 的 `strStopAfter`、公开的 `buildDisplayPack`）；适配层新增 `LocalFlowRunner`（工作线程跑草稿流程、实例缓存、信号回主线程）；界面层把 `FlowEditController` 里的训练/区域/检视/ROI 收放整段抽成 `NodeSetupController`（经 `ISetupView` 操作视图），新建 `NodeSetupWindow` 承载；`FlowEditController`/`RunWindow` 只发信号，`main.cpp` 单例接线。
 
 **Tech Stack:** C++20 / Qt 6.10.1 Widgets / HALCON 26.05 / CMake preset `vs2026` + build preset `debug` / doctest。
 
@@ -358,12 +358,12 @@ git commit -m "feat(adapter): LocalFlowRunner——工作线程本地跑草稿�
 - Modify: `src/09界面/编辑器/EditorToolBar.h/.cpp`（`setTrialRunEnabled(bool)`；按钮 tooltip 改「用当前草稿在本地跑一遍（任何触发模式）」）
 - Modify: `src/09界面/编辑器/NodeItem.h/.cpp`（头部右侧 ▶ 热区 + `runRequested()` 信号）
 - Modify: `src/09界面/编辑器/FlowCanvas.h/.cpp`（`runToNodeRequested(const QString&)` 信号；右键菜单「运行到此」；连接每个 NodeItem 的 `runRequested`）
-- Modify: `src/09界面/编辑器/EditorWindow.h/.cpp`（`LocalFlowRunner` 成员、`runLocal`、`onLocalRunFinished`、`m_bLocalResult`、`onFlushed` 早退、删除 `setSoftTrigger/SoftTriggerFn/m_fnSoftTrigger`、新增 `abi::FramePtr previewFrame() const`）
+- Modify: `src/09界面/编辑器/FlowEditController.h/.cpp`（`LocalFlowRunner` 成员、`runLocal`、`onLocalRunFinished`、`m_bLocalResult`、`onFlushed` 早退、删除 `setSoftTrigger/SoftTriggerFn/m_fnSoftTrigger`、新增 `abi::FramePtr previewFrame() const`）
 - Modify: `src/10应用/main.cpp`（删除 `editor.setSoftTrigger(...)` 接线）
 
 **Interfaces:**
 - Consumes: Task 2 `LocalFlowRunner`；`FlowCanvasModel::flowForApply`；`PreviewStrip::setFrozen/showRecord`；`FlowCanvas::applyBriefs`。
-- Produces: `FlowCanvas::runToNodeRequested(const QString& strNode)`；`NodeItem::runRequested()`；`EditorWindow::previewFrame()`。
+- Produces: `FlowCanvas::runToNodeRequested(const QString& strNode)`；`NodeItem::runRequested()`；`FlowEditController::previewFrame()`。
 
 - [ ] **Step 1: NodeItem ▶ 热区**
 
@@ -373,7 +373,7 @@ git commit -m "feat(adapter): LocalFlowRunner——工作线程本地跑草稿�
 
 `rebuildScene()` 创建 `NodeItem` 处：`connect(pItem, &NodeItem::runRequested, this, [this, strName] { emit runToNodeRequested(strName); });`；`contextMenuEvent` 节点分支加 `QAction* pActRun = menu.addAction(QStringLiteral("运行到此"));`，命中后 `emit runToNodeRequested(strNode)`。锁定期（`m_bSelectionLocked`）不禁用它。
 
-- [ ] **Step 3: EditorWindow**
+- [ ] **Step 3: FlowEditController**
 
 头文件：
 ```cpp
@@ -392,7 +392,7 @@ private:
 
 `runLocal`：
 ```cpp
-void EditorWindow::runLocal(const QString& strStopAfter) {
+void FlowEditController::runLocal(const QString& strStopAfter) {
     QString strErr;
     if (!m_model.validate(&strErr)) { m_pToolBar->setHint(strErr, true); return; }
     if (m_pLocalRunner->busy()) { m_pToolBar->setHint(QStringLiteral("试跑进行中"), false); return; }
@@ -408,7 +408,7 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
 }
 ```
 `onLocalRunFinished`：恢复按钮；`!bOk` → `setHint(strError, true)`；否则 `m_pCanvas->applyBriefs(result.view.pDisplay->nodes)`；`m_pPreview->setFrozen(false); m_pPreview->showRecord(result.view, m_strLocalNode.isEmpty() ? m_strPreviewNode : m_strLocalNode); m_pPreview->setFrozen(true); m_bLocalResult = true;` 提示：`「试跑完成：%1，%2 个节点，%3 ms；点「冻结」取消可回到实时」`（`%1` 为 OK/NG，NG 时追加第一个非 Ok 节点「%4：%5」）。
-`onFlushed` 开头：`if (m_bLocalResult) return;`（放在工位名判断之后）。`onFreezeToggled(false)` 时：`m_bLocalResult = false; m_pCanvas->clearBriefs();`（回实时，等下一条记录上色）。`loadStation` 与 `applyTopology` 成功路径：`m_bLocalResult = false`。`m_pLocalRunner = new LocalFlowRunner(m_registry, this);` 在构造函数；`connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &EditorWindow::onRunToNode)`；`onRunToNode` → `runLocal(strNode)`。
+`onFlushed` 开头：`if (m_bLocalResult) return;`（放在工位名判断之后）。`onFreezeToggled(false)` 时：`m_bLocalResult = false; m_pCanvas->clearBriefs();`（回实时，等下一条记录上色）。`loadStation` 与 `applyTopology` 成功路径：`m_bLocalResult = false`。`m_pLocalRunner = new LocalFlowRunner(m_registry, this);` 在构造函数；`connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode)`；`onRunToNode` → `runLocal(strNode)`。
 `previewFrame()` → `return m_pPreview->view()->currentFrame();`。
 
 - [ ] **Step 4: 构建 + 全量 + 无头 + 冒烟**
@@ -417,12 +417,12 @@ void EditorWindow::runLocal(const QString& strStopAfter) {
 
 - [ ] **Step 5: 一次性驱动程序验证（`.tmp_test/u1d-t3/`）**
 
-真实 `EditorWindow` + `recipes/default.json` 副本，把图像源改成 `file` 来源（`Solution::setParam`），调 `onTrialRunClicked()` 后轮询 `processEvents` 直到 `m_bLocalResult`（经 `findChild<PreviewStrip*>()->frozen()` 观察）≤10 s；断言画布 `NodeItem` 状态非 Unrun（经 `applyBriefs` 后 `NodeItem::state()`——若无访问器则加一个只读 `state()`）；再调 `FlowCanvas::runToNodeRequested("图像源")` 断言只有图像源上色。DPI 感知截图一张留作 T7 入库候选（`docs/images/u1d-editor-local-run.png`）。跑完删除驱动目录、回退根 CMake 临时行。
+真实 `FlowEditController` + `recipes/default.json` 副本，把图像源改成 `file` 来源（`Solution::setParam`），调 `onTrialRunClicked()` 后轮询 `processEvents` 直到 `m_bLocalResult`（经 `findChild<PreviewStrip*>()->frozen()` 观察）≤10 s；断言画布 `NodeItem` 状态非 Unrun（经 `applyBriefs` 后 `NodeItem::state()`——若无访问器则加一个只读 `state()`）；再调 `FlowCanvas::runToNodeRequested("图像源")` 断言只有图像源上色。DPI 感知截图一张留作 T7 入库候选（`docs/images/u1d-editor-local-run.png`）。跑完删除驱动目录、回退根 CMake 临时行。
 
 - [ ] **Step 6: DEVLOG + 提交**
 
 ```bash
-git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点卡 ▶ 运行到此、本地结果态与冻结联动，去掉软触发注入" -- src/09界面/编辑器/EditorToolBar.h src/09界面/编辑器/EditorToolBar.cpp src/09界面/编辑器/NodeItem.h src/09界面/编辑器/NodeItem.cpp src/09界面/编辑器/FlowCanvas.h src/09界面/编辑器/FlowCanvas.cpp src/09界面/编辑器/EditorWindow.h src/09界面/编辑器/EditorWindow.cpp src/10应用/main.cpp DEVLOG.md
+git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点卡 ▶ 运行到此、本地结果态与冻结联动，去掉软触发注入" -- src/09界面/编辑器/EditorToolBar.h src/09界面/编辑器/EditorToolBar.cpp src/09界面/编辑器/NodeItem.h src/09界面/编辑器/NodeItem.cpp src/09界面/编辑器/FlowCanvas.h src/09界面/编辑器/FlowCanvas.cpp src/09界面/编辑器/FlowEditController.h src/09界面/编辑器/FlowEditController.cpp src/10应用/main.cpp DEVLOG.md
 ```
 （截图若入库：`git add docs/images/u1d-editor-local-run.png` 并加进路径列表。）
 
@@ -432,7 +432,7 @@ git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点
 
 **Files:**
 - Create: `src/09界面/节点设置/ISetupView.h`、`NodeSetupController.h/.cpp`、`PreviewStripSetupView.h/.cpp`（`quartz_ui` 源列表 + `target_include_directories` 加 `${CMAKE_CURRENT_SOURCE_DIR}/节点设置`）
-- Modify: `src/09界面/编辑器/EditorWindow.h/.cpp`（删除迁出的私有方法与成员，改为持有 `NodeSetupController* m_pSetup`，槽转调）
+- Modify: `src/09界面/编辑器/FlowEditController.h/.cpp`（删除迁出的私有方法与成员，改为持有 `NodeSetupController* m_pSetup`，槽转调）
 - Test: Create `src/tests/TestNodeSetupController.cpp`（`FakeSetupView`，加入 tests CMake）
 
 **Interfaces:**
@@ -471,7 +471,7 @@ git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点
       void setHooks(LockUiFn fnLock, ApplyRoiFn fnApplyRoi, HintFn fnHint);
       void setTarget(const QString& strStation, const QString& strNode);   // 面板当前节点；会话进行中不许换（返回前先 cancel）
       bool sessionActive() const;   // 区域会话/检视/ROI 编辑任一进行中
-      // 与 EditorWindow 原方法一一对应（签名不变，去掉 Editor 私有依赖）
+      // 与 FlowEditController 原方法一一对应（签名不变，去掉 Editor 私有依赖）
       bool trainCurrentNode(QString* pErr, QString* pRefPath);
       bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
       QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;
@@ -492,7 +492,7 @@ git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点
   };
   ```
 - **参考图来源改为 `ISetupView::workingImage()`**（原 `m_pPreview->view()->currentFrame()`）；`PreviewStripSetupView::workingImage()` 返回 `pFrame ? pFrame->hoImage : HImage()`（编辑器里行为等价），设置窗口（Task 5）返回它的静态工作图。
-- 迁出的 EditorWindow 私有方法：`trainCurrentNode/bumpTrainRequest/nodeParam/loadRefImage/beginRegionSession/endRegionSession/refreshRegionOverlay/beginInspect/endInspect/enterRoiUi/finishRoiUi/unfreezeAfterRoi` 与槽 `onRoiEditRequested/onRoiEdited/onRoiEditCancelled/onRegion*`、成员 `m_session/m_hoSessionRef/m_bInspecting/m_strRoiKey/m_strRoiStation/m_strRoiNode/m_bRoiAutoFroze`——**逻辑逐字搬**，只把 `m_pPreview->view()->X` 改成 `m_view.X`、`m_pCanvas->setSelectionLocked/m_pToolBar->setStationEnabled/m_pMidSplit->setSizes` 改成 `if (m_fnLock) m_fnLock(true/false)`（分割条份额调整留在 EditorWindow 的 lock 回调里）、`m_pProps->applyRoi` 改成 `m_fnApplyRoi`、`m_pToolBar->setHint` 改成 `m_fnHint`。`QMessageBox` 弹框保留在控制器（父窗口传 `nullptr`）。
+- 迁出的 FlowEditController 私有方法：`trainCurrentNode/bumpTrainRequest/nodeParam/loadRefImage/beginRegionSession/endRegionSession/refreshRegionOverlay/beginInspect/endInspect/enterRoiUi/finishRoiUi/unfreezeAfterRoi` 与槽 `onRoiEditRequested/onRoiEdited/onRoiEditCancelled/onRegion*`、成员 `m_session/m_hoSessionRef/m_bInspecting/m_strRoiKey/m_strRoiStation/m_strRoiNode/m_bRoiAutoFroze`——**逻辑逐字搬**，只把 `m_pPreview->view()->X` 改成 `m_view.X`、`m_pCanvas->setSelectionLocked/m_pToolBar->setStationEnabled/m_pMidSplit->setSizes` 改成 `if (m_fnLock) m_fnLock(true/false)`（分割条份额调整留在 FlowEditController 的 lock 回调里）、`m_pProps->applyRoi` 改成 `m_fnApplyRoi`、`m_pToolBar->setHint` 改成 `m_fnHint`。`QMessageBox` 弹框保留在控制器（父窗口传 `nullptr`）。
 
 - [ ] **Step 1: 写失败用例（假视图）**
 
@@ -504,9 +504,9 @@ git commit -m "feat(ui): 编辑器本地执行——试跑=本地整条、节点
 
 - [ ] **Step 2: RED**（找不到头文件）
 
-- [ ] **Step 3: 抽出实现 + EditorWindow 改用控制器**
+- [ ] **Step 3: 抽出实现 + FlowEditController 改用控制器**
 
-EditorWindow：构造 `m_pSetupView = new PreviewStripSetupView(m_pPreview)`（QObject 子对象），`m_pSetup = new NodeSetupController(m_solution, m_registry, *m_pSetupView, this)`，`setHooks`：lock=原 `enterRoiUi/finishRoiUi` 里对画布/工具栏/分割条的那几行；applyRoi=`[this](k,r){ m_pProps->applyRoi(k,r); }`；hint=`[this](t,e){ m_pToolBar->setHint(t,e); }`。原槽 `onRoiEditRequested/onRoiEdited/onRoiEditCancelled/onRegion*` 的连接改连到控制器；`onPropButton` 里 `train/editMask/editClutter/inspect` 改调控制器同名方法，重入闸改用 `m_pSetup->sessionActive()`；`onNodeSelected/showNodeIfApplied` 处调 `m_pSetup->setTarget(...)`。`onFreezeToggled` 转调控制器后再做本地结果态处理。
+FlowEditController：构造 `m_pSetupView = new PreviewStripSetupView(m_pPreview)`（QObject 子对象），`m_pSetup = new NodeSetupController(m_solution, m_registry, *m_pSetupView, this)`，`setHooks`：lock=原 `enterRoiUi/finishRoiUi` 里对画布/工具栏/分割条的那几行；applyRoi=`[this](k,r){ m_pProps->applyRoi(k,r); }`；hint=`[this](t,e){ m_pToolBar->setHint(t,e); }`。原槽 `onRoiEditRequested/onRoiEdited/onRoiEditCancelled/onRegion*` 的连接改连到控制器；`onPropButton` 里 `train/editMask/editClutter/inspect` 改调控制器同名方法，重入闸改用 `m_pSetup->sessionActive()`；`onNodeSelected/showNodeIfApplied` 处调 `m_pSetup->setTarget(...)`。`onFreezeToggled` 转调控制器后再做本地结果态处理。
 
 - [ ] **Step 4: GREEN + 全量 + 冒烟**
 
@@ -516,7 +516,7 @@ EditorWindow：构造 `m_pSetupView = new PreviewStripSetupView(m_pPreview)`（Q
 
 ```bash
 git add src/09界面/节点设置/ISetupView.h src/09界面/节点设置/NodeSetupController.h src/09界面/节点设置/NodeSetupController.cpp src/09界面/节点设置/PreviewStripSetupView.h src/09界面/节点设置/PreviewStripSetupView.cpp src/tests/TestNodeSetupController.cpp
-git commit -m "refactor(ui): 训练/区域/检视/ROI 收放抽成 NodeSetupController（ISetupView），编辑器行为不变" -- src/09界面/节点设置/ISetupView.h src/09界面/节点设置/NodeSetupController.h src/09界面/节点设置/NodeSetupController.cpp src/09界面/节点设置/PreviewStripSetupView.h src/09界面/节点设置/PreviewStripSetupView.cpp src/09界面/编辑器/EditorWindow.h src/09界面/编辑器/EditorWindow.cpp src/09界面/CMakeLists.txt src/tests/TestNodeSetupController.cpp src/tests/CMakeLists.txt DEVLOG.md
+git commit -m "refactor(ui): 训练/区域/检视/ROI 收放抽成 NodeSetupController（ISetupView），编辑器行为不变" -- src/09界面/节点设置/ISetupView.h src/09界面/节点设置/NodeSetupController.h src/09界面/节点设置/NodeSetupController.cpp src/09界面/节点设置/PreviewStripSetupView.h src/09界面/节点设置/PreviewStripSetupView.cpp src/09界面/编辑器/FlowEditController.h src/09界面/编辑器/FlowEditController.cpp src/09界面/CMakeLists.txt src/tests/TestNodeSetupController.cpp src/tests/CMakeLists.txt DEVLOG.md
 ```
 
 ---
@@ -573,7 +573,7 @@ git commit -m "feat(ui): NodeSetupWindow——独立节点设置窗口（静态�
 ### Task 6: 入口与接线——编辑器转交、运行画面「模板设置」、main.cpp、池块 +1
 
 **Files:**
-- Modify: `src/09界面/编辑器/EditorWindow.h/.cpp`（`nodeSetupRequested(station,node,action,key)` 信号；`onPropButton` 的 train/editMask/editClutter/inspect 与 `PropertyPanel::roiEditRequested` 改为 emit；编辑器不再进入任何图上会话——控制器与 `PreviewStripSetupView` 从 EditorWindow 移除，`PreviewStrip` 的 ROI/区域信号在编辑器里不再连接；`refreshParams()` 槽）
+- Modify: `src/09界面/编辑器/FlowEditController.h/.cpp`（`nodeSetupRequested(station,node,action,key)` 信号；`onPropButton` 的 train/editMask/editClutter/inspect 与 `PropertyPanel::roiEditRequested` 改为 emit；编辑器不再进入任何图上会话——控制器与 `PreviewStripSetupView` 从 FlowEditController 移除，`PreviewStrip` 的 ROI/区域信号在编辑器里不再连接；`refreshParams()` 槽）
 - Modify: `src/09界面/运行画面/TopBar.h/.cpp`（「模板设置」按钮 + `nodeSetupClicked()` + `setNodeSetupEnabled(bool)`）、`RunWindow.h/.cpp`（`nodeSetupRequested(station,node)`；`abi::FramePtr currentFrame(const QString& strStation) const` 经 `StationGrid::view(strStation)->currentFrame()`；节点选中变化时 `setNodeSetupEnabled(!node.isEmpty())`）
 - Modify: `src/10应用/main.cpp`（`NodeSetupWindow setup(solution, registry);` 接线见下）、`src/10应用/SolutionAssembler.cpp:131-136`（consumers +1，注释写明节点设置窗口）
 - Modify: `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md` 或池块说明所在文档一句（「+ 节点设置窗口 1」）
@@ -583,13 +583,13 @@ git commit -m "feat(ui): NodeSetupWindow——独立节点设置窗口（静态�
   ```cpp
   quartz::ui::NodeSetupWindow setup(solution, registry);
   QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &setup, &quartz::ui::NodeSetupWindow::onFlushed);
-  QObject::connect(&editor, &quartz::ui::EditorWindow::nodeSetupRequested, &setup,
+  QObject::connect(&editor, &quartz::ui::FlowEditController::nodeSetupRequested, &setup,
                    [&](const QString& s, const QString& n, const QString& a, const QString& k) { setup.open(s, n, a, k, editor.previewFrame()); });
   QObject::connect(&window, &quartz::ui::RunWindow::nodeSetupRequested, &setup,
                    [&](const QString& s, const QString& n) { setup.open(s, n, QString(), QString(), window.currentFrame(s)); });
   QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &window, [&](const QString&, const QString&, const QString&) { window.refreshParams(); });
   QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &editor, [&](const QString&, const QString&, const QString&) { editor.refreshParams(); });
-  QObject::connect(&editor, &quartz::ui::EditorWindow::paramCommitted, &setup, [&](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+  QObject::connect(&editor, &quartz::ui::FlowEditController::paramCommitted, &setup, [&](const QString&, const QString&, const QString&) { setup.refreshParams(); });
   ```
   `open()` 内部 `show/raise/activateWindow`。
 - 编辑器：`onPropButton`：`pickImage` 保留；其余四个 → `emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), strKey, QString())`；`PropertyPanel::roiEditRequested(k,shape,roi)` → `emit nodeSetupRequested(..., "roi", k)`。删除 Task 4 里加的 `m_pSetup/m_pSetupView` 与相关连接（控制器从此只被设置窗口使用）；`PreviewStrip` 在编辑器里 `setRoiButtonsVisible(false)`、区域条 Hidden（缺省）。
@@ -601,7 +601,7 @@ git commit -m "feat(ui): NodeSetupWindow——独立节点设置窗口（静态�
 - [ ] **Step 4: DEVLOG + 提交**
 
 ```bash
-git commit -m "feat(ui): 节点设置窗口入口与接线——编辑器转交图上交互，运行画面「模板设置」，main.cpp 单例，池块 +1" -- src/09界面/编辑器/EditorWindow.h src/09界面/编辑器/EditorWindow.cpp src/09界面/运行画面/TopBar.h src/09界面/运行画面/TopBar.cpp src/09界面/运行画面/RunWindow.h src/09界面/运行画面/RunWindow.cpp src/10应用/main.cpp src/10应用/SolutionAssembler.cpp DEVLOG.md
+git commit -m "feat(ui): 节点设置窗口入口与接线——编辑器转交图上交互，运行画面「模板设置」，main.cpp 单例，池块 +1" -- src/09界面/编辑器/FlowEditController.h src/09界面/编辑器/FlowEditController.cpp src/09界面/运行画面/TopBar.h src/09界面/运行画面/TopBar.cpp src/09界面/运行画面/RunWindow.h src/09界面/运行画面/RunWindow.cpp src/10应用/main.cpp src/10应用/SolutionAssembler.cpp DEVLOG.md
 ```
 （截图入库：`git add docs/images/u1d-setup-window-*.png` 后加入路径。）
 
@@ -610,7 +610,7 @@ git commit -m "feat(ui): 节点设置窗口入口与接线——编辑器转交�
 ### Task 7: 收尾——README、验收记录、HANDOFF
 
 **Files:**
-- Modify: `src/09界面/README.md`（新增 `节点设置/` 四个文件行；`EditorWindow`/`RunWindow`/`TopBar`/`NodeItem`/`FlowCanvas` 行追加 U1-d 变更；`07适配层` 表加 `LocalFlowRunner`）
+- Modify: `src/09界面/README.md`（新增 `节点设置/` 四个文件行；`FlowEditController`/`RunWindow`/`TopBar`/`NodeItem`/`FlowCanvas` 行追加 U1-d 变更；`07适配层` 表加 `LocalFlowRunner`）
 - Create: `docs/验收记录-U1d.md`（结构照 `docs/验收记录-U1c.md`：结果一览 / 裁定表 / 评审链 / 终审 / 人工验收清单 / 遗留 / 环境备注）
 - Modify: `HANDOFF.md`（U1-d 结项状态、待用户验收清单、遗留）
 - Modify: 计划文档末尾「执行后记」
@@ -628,7 +628,7 @@ git commit -m "docs: U1-d 收尾——README/验收记录/HANDOFF" -- src/09界�
 ## 自审记录（写计划时）
 
 - 规格覆盖：§4.1→T1；§4.2→T2；§4.3→T3；§5.2→T4；§5.1→T5；§5.3→T6；§8 测试分布在各任务；§9/§10 记入验收记录。
-- 类型一致：`LocalRunResult` 含 `strSourceFile`（T2 Step 1 说明处定义）；`buildDisplayPack(rep, table, lstJudgeNodes)` T1/T2 一致；`FlowEngine::run(inst, rc, strStopAfter)` T1/T2 一致；`ISetupView::setRegionBarMode(int, QString)` T4/T5 一致；`NodeSetupWindow::open(station,node,action,key,frame)` T5/T6 一致；`EditorWindow::previewFrame()` T3 产出、T6 消费；`RunWindow::currentFrame(station)` T6 产出并消费。
+- 类型一致：`LocalRunResult` 含 `strSourceFile`（T2 Step 1 说明处定义）；`buildDisplayPack(rep, table, lstJudgeNodes)` T1/T2 一致；`FlowEngine::run(inst, rc, strStopAfter)` T1/T2 一致；`ISetupView::setRegionBarMode(int, QString)` T4/T5 一致；`NodeSetupWindow::open(station,node,action,key,frame)` T5/T6 一致；`FlowEditController::previewFrame()` T3 产出、T6 消费；`RunWindow::currentFrame(station)` T6 产出并消费。
 - 占位扫描：无 TBD；UI 任务给出信号/槽/版面与文案，实现细节由实施者按仓库既有模式（Read 头文件）落地。
 
 ---

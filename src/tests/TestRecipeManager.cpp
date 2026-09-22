@@ -280,7 +280,7 @@ TEST_CASE("RecipeManager: 装配器没注入就不许换型") {
 }
 
 // 20260922 ZJH 用户 09-22 做配方层时挖出来的真缺陷：换型到 B、点「保存」，B 的内容写进 A 的文件。
-// 根因是 RunWindow / EditorWindow 各抄了一份 m_strSolutionPath，只在构造时赋值，换型不更新。
+// 根因是 RunWindow / FlowEditController 各抄了一份 m_strSolutionPath，只在构造时赋值，换型不更新。
 // 这条用例钉的是**判据本身**：存盘目标要以「现在跑的是哪一份」为准，而不是「启动时是哪一份」。
 // 窗口是 QWidget、测试进程只有 QCoreApplication，建部件会当场中止——所以只能钉判据；
 // 但判据钉住之后，两个窗口都改成调它，陈旧状态就不存在了（没有第二份可抄）

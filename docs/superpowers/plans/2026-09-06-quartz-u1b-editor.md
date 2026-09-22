@@ -4,7 +4,7 @@
 
 **Goal:** 给 Quartz 一个独立窗口的 LabVIEW 式节点画布编辑器（E1 布局 / N1 节点），让用户能拖节点、连线、改参数、在图上画 ROI、训练形状匹配、把新拓扑应用到运行；同时把 U1-a 从运行画面移除的参数编辑入口、ROI 在图编辑与训练链整体恢复到编辑器里。
 
-**Architecture:** 画布逻辑分两层：`FlowCanvasModel`（QtCore 级纯模型：草稿 `Flow` + 坐标 + 去重命名 + 成环拒绝 + 自动布局，可离屏测）与 `FlowCanvas`（`QGraphicsView`/`QGraphicsScene` + `NodeItem`/`PortItem`/`WireItem`，只做绘制与交互，把每个用户动作转成模型调用）。`EditorWindow` 按 E1 组装：`EditorToolBar` / `ToolBox` / `FlowCanvas` / `PropertyPanel`（可编辑模式）/ `PreviewStrip`（第二个 `HalconView` + 确定/取消 + 冻结）。模型层新增 `Solution::replaceFlow` + `FlowChangedFn` 回调；「应用到运行」由组合根 `main.cpp` 注入的 `fnApplyTopology` 完成停机→重装→重启。参数改动仍走 `PropertyModel::commit → Solution::setParam` 热更新，不经草稿。
+**Architecture:** 画布逻辑分两层：`FlowCanvasModel`（QtCore 级纯模型：草稿 `Flow` + 坐标 + 去重命名 + 成环拒绝 + 自动布局，可离屏测）与 `FlowCanvas`（`QGraphicsView`/`QGraphicsScene` + `NodeItem`/`PortItem`/`WireItem`，只做绘制与交互，把每个用户动作转成模型调用）。`FlowEditController` 按 E1 组装：`EditorToolBar` / `ToolBox` / `FlowCanvas` / `PropertyPanel`（可编辑模式）/ `PreviewStrip`（第二个 `HalconView` + 确定/取消 + 冻结）。模型层新增 `Solution::replaceFlow` + `FlowChangedFn` 回调；「应用到运行」由组合根 `main.cpp` 注入的 `fnApplyTopology` 完成停机→重装→重启。参数改动仍走 `PropertyModel::commit → Solution::setParam` 热更新，不经草稿。
 
 **Tech Stack:** C++20 / MSVC 14.52 / Qt 6.10.1 Widgets（QGraphicsView）/ HALCON 26.05（`HalconView` 复用）/ CMake preset `vs2026` + build preset `debug` / doctest
 
@@ -16,8 +16,8 @@
 - 零警告（`/W4 /permissive- /utf-8`）。基线用例 **以派发时 `build/Debug/quartz_tests.exe` 实测为准（U1-a 修复波后 ≥ 193 跑 + 1 skip）**，只许增不许减。
 - 构建 `cmake --build --preset debug`；测试 `build/Debug/quartz_tests.exe`；无头 `build/Debug/quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` 仍 `pass=20`。
 - **分层不破**：`quartz_ui` 不链 `10应用`；窗口只经 `std::function` 注入与信号槽拿能力（`fnApplyTopology` / `fnSoftTrigger` 由 `main.cpp` 注入）；`Solution` 不是 QObject，通知用 `std::function` 回调（与 `ParamChangedFn` 同款）。
-- **测试进程只有 `QCoreApplication`，QWidget/QGraphicsScene 不能离屏构造**（S1-b 裁定 4）：`FlowCanvasModel`、`Solution::replaceFlow`、自动布局、去重命名、成环拒绝必须是 QtCore 级纯逻辑并有用例；`FlowCanvas`/`NodeItem`/`EditorWindow` 等界面类无自动化用例，闸门 = 零警告 + 全量绿 + 12 秒界面冒烟（运行画面 + 打开/关闭编辑器 + 主题切换两次，日志无 ERROR、`logs/crash/` 无新目录）+ 深浅两套截图入库 + 人工验收清单。
-- **U1-a 终审硬性交接（`docs/验收记录-U1a.md` §5）——本计划必须交付三条恢复**：① 参数编辑入口（`PropertyPanel` 可编辑模式装进编辑器，`Solution::setParam` 热更新链路从 UI 重新可达）；② ROI 在图编辑（`HalconView::beginRoiEdit/endRoiEdit/roiEdited/roiEditCancelled` 接进 `PreviewStrip`，沿用 S1-b Ruling 15 的三条：目标三元组在 `beginRoiEdit` 之后钉住、编辑期自动冻结并在收尾解冻、编辑期锁定选中）；③ 形状匹配训练链（旧 `MainWindow::trainCurrentNode` 的逻辑搬进 `EditorWindow`：写参考图到 `recipes/assets/<工位>/<节点>.ref.png`、两次 `setParam(refImage, trainRequest+1)`、成功/失败都弹框）。另加两条：④ 运行画面只读「参数」页签在参数提交后刷新（`EditorWindow::paramCommitted → RunWindow::refreshParams`）；⑤ `RunWindow::closeEvent` 的关窗自动存重新有意义（编辑器也在关窗时按同一路径存）。
+- **测试进程只有 `QCoreApplication`，QWidget/QGraphicsScene 不能离屏构造**（S1-b 裁定 4）：`FlowCanvasModel`、`Solution::replaceFlow`、自动布局、去重命名、成环拒绝必须是 QtCore 级纯逻辑并有用例；`FlowCanvas`/`NodeItem`/`FlowEditController` 等界面类无自动化用例，闸门 = 零警告 + 全量绿 + 12 秒界面冒烟（运行画面 + 打开/关闭编辑器 + 主题切换两次，日志无 ERROR、`logs/crash/` 无新目录）+ 深浅两套截图入库 + 人工验收清单。
+- **U1-a 终审硬性交接（`docs/验收记录-U1a.md` §5）——本计划必须交付三条恢复**：① 参数编辑入口（`PropertyPanel` 可编辑模式装进编辑器，`Solution::setParam` 热更新链路从 UI 重新可达）；② ROI 在图编辑（`HalconView::beginRoiEdit/endRoiEdit/roiEdited/roiEditCancelled` 接进 `PreviewStrip`，沿用 S1-b Ruling 15 的三条：目标三元组在 `beginRoiEdit` 之后钉住、编辑期自动冻结并在收尾解冻、编辑期锁定选中）；③ 形状匹配训练链（旧 `MainWindow::trainCurrentNode` 的逻辑搬进 `FlowEditController`：写参考图到 `recipes/assets/<工位>/<节点>.ref.png`、两次 `setParam(refImage, trainRequest+1)`、成功/失败都弹框）。另加两条：④ 运行画面只读「参数」页签在参数提交后刷新（`FlowEditController::paramCommitted → RunWindow::refreshParams`）；⑤ `RunWindow::closeEvent` 的关窗自动存重新有意义（编辑器也在关窗时按同一路径存）。
 - 每个新界面控件入库深色 + 浅色截图各一张（U1-a 终审建议 3）；令牌表新增 `colorOnAccent`（彩底之上的文字色，两套都白），本计划新代码凡「彩底上写字」一律用它，不再写 `Qt::white` 字面量（U1-a 终审建议 2；U1-a 的三处白字字面量顺手改用它）。
 - 颜色只从 `ThemeTokens` 取；节点类别色走 `ToolCatalog::categoryColor`；画布底色 = `colorImageBg`，网点 = `colorBorder`，连线 = `colorAccent`，NG 连线 = `colorNg`，选中外框 = `colorSelected`。
 - 全部界面文案中文，`tr("...")` 或 `QStringLiteral`；触发模式显示名复用 U1-a 修复波加在 `RunWindow.cpp` 的中文映射（抽到 `TopBar.h` 旁的 `TriggerModeText.h` 供两窗口共用，见 Task 6）。
@@ -39,10 +39,10 @@
 | `src/09界面/编辑器/ToolBox.h/.cpp` | 按 `ToolCatalog` 分类的折叠列表 + 搜索框；拖拽 MIME `application/x-quartz-tooltype` |
 | `src/09界面/编辑器/EditorToolBar.h/.cpp` | 工位下拉 · 试跑一帧 · 应用到运行（有未应用改动时高亮）· 保存 · 主题 · 提示区 |
 | `src/09界面/编辑器/PreviewStrip.h/.cpp` | 第二个 `HalconView` + 「确定/取消」（ROI 编辑期可见）+ 「冻结」+ 该节点检查项一行摘要；可拖高（外层 `QSplitter`） |
-| `src/09界面/编辑器/EditorWindow.h/.cpp` | E1 组装；草稿/应用/保存/关闭询问；ROI 编辑链；训练链；订阅 `DisplayThrottle::flushed` 给画布与预览 |
+| `src/09界面/编辑器/FlowEditController.h/.cpp` | E1 组装；草稿/应用/保存/关闭询问；ROI 编辑链；训练链；订阅 `DisplayThrottle::flushed` 给画布与预览 |
 | `src/09界面/运行画面/TriggerModeText.h` | `triggerModeText(TriggerMode)` 中文映射（从 U1-a 修复波的 `RunWindow.cpp` 抽出，两窗口共用） |
 | `src/09界面/运行画面/RunWindow.h/.cpp` | 新增槽 `onFlowChanged(strStation)`（重播种左栏节点表、清该工位缓存）与 `refreshParams()`（只读参数页签重读） |
-| `src/10应用/main.cpp` | 抽 `assembleAndStart()` 复用于启动与「应用到运行」；创建 `EditorWindow`（单例、按需显示）；注入 `fnApplyTopology`、`fnSoftTrigger`；接 `flowChanged`/`paramCommitted` 到运行画面 |
+| `src/10应用/main.cpp` | 抽 `assembleAndStart()` 复用于启动与「应用到运行」；创建 `FlowEditController`（单例、按需显示）；注入 `fnApplyTopology`、`fnSoftTrigger`；接 `flowChanged`/`paramCommitted` 到运行画面 |
 | `src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt` | 新源文件与用例登记 |
 | `src/tests/TestSolutionReplaceFlow.cpp`、`TestFlowCanvasModel.cpp`、`TestTheme.cpp`（+1 断言） | 见各任务 |
 | `docs/验收记录-U1b.md`、`docs/images/u1b-editor-dark.png`、`u1b-editor-light.png` | 收尾 |
@@ -406,7 +406,7 @@ git commit -m "feat(ui): 节点画布场景层——N1 卡片节点、贝塞尔�
       void trialRunClicked(); void applyClicked(); void saveClicked(); void themeClicked();
   };
   class PreviewStrip : public QWidget {
-      HalconView* view();                          // 供 EditorWindow 做 ROI 编辑与训练（currentFrame）
+      HalconView* view();                          // 供 FlowEditController 做 ROI 编辑与训练（currentFrame）
       void showRecord(const RecordView& v, const QString& strNode);   // 设 setNodeFilter(strNode) 后 showRecord；摘要行 = 该节点检查项「名 实测 判定」用 checkItemRows 过滤
       void setRoiButtonsVisible(bool);             // 确定/取消 只在 ROI 编辑期可见
       void setFrozen(bool); bool frozen() const;   // 转发到 view + 按钮态（QSignalBlocker）
@@ -439,7 +439,7 @@ TEST_CASE("triggerModeText: 四种模式中文且未知回退") {
 
 - [ ] **Step 4: `PreviewStrip`**
 
-垂直布局：顶部一行（「预览 · <节点>」标签 · 弹簧 · 「确定」「取消」（缺省隐藏）· 「冻结」可勾选按钮）；中间 `HalconView`（`setMinimumHeight(160)`）；底部摘要 `QLabel`（该节点检查项「名 实测 判定」用 `·` 连接，无检查项显示「—」）。`showRecord(v, strNode)`：`m_pView->setNodeFilter(strNode); m_pView->showRecord(v);` 摘要用 `checkItemRows(v.pDisplay ? v.pDisplay->items : {}, strNode)` 取行文本。「确定/取消」直接转发信号（不自己调 `endRoiEdit`，由 `EditorWindow` 统一收尾，与 S1-b 一致）。
+垂直布局：顶部一行（「预览 · <节点>」标签 · 弹簧 · 「确定」「取消」（缺省隐藏）· 「冻结」可勾选按钮）；中间 `HalconView`（`setMinimumHeight(160)`）；底部摘要 `QLabel`（该节点检查项「名 实测 判定」用 `·` 连接，无检查项显示「—」）。`showRecord(v, strNode)`：`m_pView->setNodeFilter(strNode); m_pView->showRecord(v);` 摘要用 `checkItemRows(v.pDisplay ? v.pDisplay->items : {}, strNode)` 取行文本。「确定/取消」直接转发信号（不自己调 `endRoiEdit`，由 `FlowEditController` 统一收尾，与 S1-b 一致）。
 
 - [ ] **Step 5: CMake、零警告、全量绿（用例 +1）；Commit**
 ```bash
@@ -449,10 +449,10 @@ git commit -m "feat(ui): 工具箱、编辑器顶栏、预览条与触发模式�
 
 ---
 
-### Task 5: `EditorWindow` 组装——草稿/应用/保存/关闭、ROI 编辑链、训练链
+### Task 5: `FlowEditController` 组装——草稿/应用/保存/关闭、ROI 编辑链、训练链
 
 **Files:**
-- Create: `src/09界面/编辑器/EditorWindow.h/.cpp`
+- Create: `src/09界面/编辑器/FlowEditController.h/.cpp`
 - Modify: `src/09界面/CMakeLists.txt`
 - Test: 无自动化用例（界面类）；闸门 = 零警告 + 全量绿 + 冒烟（Task 6 接线后：打开/关闭编辑器、主题切换两次）+ 截图（Task 7）
 
@@ -460,10 +460,10 @@ git commit -m "feat(ui): 工具箱、编辑器顶栏、预览条与触发模式�
 - Consumes: Task 2–4 的全部类；`PropertyPanel`（可编辑模式：`showNode/refresh/applyRoi/station/node` + 信号 `roiEditRequested/buttonPressed/paramCommitted`）；`HalconView::beginRoiEdit/endRoiEdit/roiEditing/currentFrame/setFrozen/frozen`；`Solution::replaceFlow/setParam/isDirty/save/station`；`foundation::Paths::recipes()/ensureDir`；`QZ_LOGI/QZ_LOGW`。
 - Produces:
   ```cpp
-  class EditorWindow : public QMainWindow {
+  class FlowEditController : public QMainWindow {
       Q_OBJECT
   public:
-      EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
+      FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
       using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
       using SoftTriggerFn   = std::function<bool(const QString& strStation)>;                  // main.cpp：runner(strStation)->softTrigger()
       void setApplyTopology(ApplyTopologyFn fn);
@@ -518,7 +518,7 @@ git commit -m "feat(ui): 工具箱、编辑器顶栏、预览条与触发模式�
 
 - [ ] **Step 7: CMake、零警告、全量绿；Commit**
 ```bash
-git -c core.quotepath=false add "src/09界面/编辑器/EditorWindow.h" "src/09界面/编辑器/EditorWindow.cpp" "src/09界面/CMakeLists.txt" DEVLOG.md
+git -c core.quotepath=false add "src/09界面/编辑器/FlowEditController.h" "src/09界面/编辑器/FlowEditController.cpp" "src/09界面/CMakeLists.txt" DEVLOG.md
 git commit -m "feat(ui): 流程编辑器窗口——E1 组装、草稿应用、ROI 编辑链与训练链恢复（U1-b Task 5）"
 ```
 
@@ -531,7 +531,7 @@ git commit -m "feat(ui): 流程编辑器窗口——E1 组装、草稿应用、R
 - Test: 无新用例；无头 `pass=20` 不变；冒烟：运行画面 → 「编辑流程」→ 编辑器打开 → 拖入一个节点 → 应用到运行 → 运行画面左栏节点表刷新 → 改一个参数 → 运行画面「参数」页签值跟着变 → 关闭编辑器 → 主题切换两次 → 12 秒无 ERROR
 
 **Interfaces:**
-- Consumes: `EditorWindow`（Task 5）、`SolutionAssembler::stopAll/build/bindSolution/setPublisher/setCameraLinkCallback/startAll/runner`（先 Read `SolutionAssembler.h` 确认 `runner()` 可见性；若为私有，加一个公开的 `bool softTrigger(const QString& strStation)` 转发）、`Solution::setFlowChanged`、`DisplayThrottle::flushed`、`RailBar::setNodeNames`、`PropertyPanel::refresh`。
+- Consumes: `FlowEditController`（Task 5）、`SolutionAssembler::stopAll/build/bindSolution/setPublisher/setCameraLinkCallback/startAll/runner`（先 Read `SolutionAssembler.h` 确认 `runner()` 可见性；若为私有，加一个公开的 `bool softTrigger(const QString& strStation)` 转发）、`Solution::setFlowChanged`、`DisplayThrottle::flushed`、`RailBar::setNodeNames`、`PropertyPanel::refresh`。
 - Produces（`RunWindow` 新增）:
   ```cpp
   public slots:
@@ -547,16 +547,16 @@ git commit -m "feat(ui): 流程编辑器窗口——E1 组装、草稿应用、R
 
 `RunWindow window(...)` 之后：
 ```cpp
-quartz::ui::EditorWindow editor(solution, registry, strSolutionPath);   // 声明在 window 之后：先于 window 析构，两者都持 solution 引用
+quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);   // 声明在 window 之后：先于 window 析构，两者都持 solution 引用
 editor.setApplyTopology([&](const QString& strStation, QString* pErr) {
     // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已明示
     assembler.stopAll();
     return assembleAndStart(assembler, solution, camTemplate, bridge, alarmBridge, pErr);
 });
 editor.setSoftTrigger([&assembler](const QString& strStation) { auto* pRunner = assembler.runner(strStation); return pRunner && pRunner->softTrigger(); });
-QObject::connect(&throttle, &DisplayThrottle::flushed, &editor, &EditorWindow::onFlushed);
+QObject::connect(&throttle, &DisplayThrottle::flushed, &editor, &FlowEditController::onFlushed);
 QObject::connect(&window, &RunWindow::editFlowRequested, &editor, [&] { editor.openStation(window.currentStation(), window.currentNode()); editor.show(); editor.raise(); editor.activateWindow(); });
-QObject::connect(&editor, &EditorWindow::paramCommitted, &window, [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
+QObject::connect(&editor, &FlowEditController::paramCommitted, &window, [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
 solution.setFlowChanged([&window](const QString& strStation) { window.onFlowChanged(strStation); });
 ```
 删除 U1-a 的「编辑器将在下一切片提供」占位 connect。`RunWindow` 需要暴露 `currentStation()/currentNode()`（转发 `RailBar`）。
@@ -603,7 +603,7 @@ git commit -m "docs(ui): U1-b 验收记录、截图与收尾"
 | T2 `FlowCanvasModel` + `colorOnAccent` 令牌 | `b1a85cb` | 通过（0 C / 0 I / 5 M） | 198 + 1 skip，2613 断言 |
 | T3 `FlowCanvas` 场景层 | `492cab6` + `5116e6f`（修复轮 1） | 首轮 opus Needs fixes（1 C / 4 I / 11 M）→ 修复轮 1 全部落地（M10 留终审）→ opus 复审 Approved（新 Minor 5 条） | 201 + 1 skip，2633 断言 |
 | T4 `ToolBox`/`EditorToolBar`/`PreviewStrip` | `735e47a` | 通过（0 C / 0 I / 4 M） | 200 + 1 skip，2623 断言 |
-| T5 `EditorWindow` 组装 | `74b78fd`+`38bb622`，修复轮 1 `cb1d9b6` | 首轮 opus Needs fixes（0 C / 5 I / 5 M）→ 修复轮 1 全部落地（M5 记录不改）→ **复审与 T7 并行进行中（Ruling 18），结论未落盘** | 201 + 1 skip，2633 断言 |
+| T5 `FlowEditController` 组装 | `74b78fd`+`38bb622`，修复轮 1 `cb1d9b6` | 首轮 opus Needs fixes（0 C / 5 I / 5 M）→ 修复轮 1 全部落地（M5 记录不改）→ **复审与 T7 并行进行中（Ruling 18），结论未落盘** | 201 + 1 skip，2633 断言 |
 | T6 组合根接线 | `91a8329` | 通过（0 C / 2 I 跟进 / 2 M：I1→终审修复波固定项 F1，I2→T7 已补运行时验证） | 201 + 1 skip，pass=20 |
 | T7 本收尾 | 见本次提交（`docs(ui): U1-b 验收记录、截图与收尾`） | 纯文档 + 一次性驱动程序（未改动任何 `.cpp`/`.h`/`CMakeLists.txt`），未派单独评审，随整链终审一并抽查 | 201 + 1 skip，2633 断言（未新增用例） |
 | **整链终审 + 修复波** | 终审 `11cfde9`；修复波 `f1919d4`；结项微轮见 git log『结项微轮』 | 终审：可结项——修复后可（0 C / 5 I / 12 M）；修复波复审（opus）：Approved（留 6 条 Minor，①②③④⑥ 已在结项微轮修复，⑤ defer U1-c），见 `docs/验收记录-U1b.md` §4 | 203 + 1 skip，2652 断言 |
@@ -613,10 +613,10 @@ git commit -m "docs(ui): U1-b 验收记录、截图与收尾"
 1. **T7 Step 1 未按计划字面「拖入『卡尺』并连到『形状匹配』」截图**——Ruling 18 明文「截图用 `.tmp_test` 里的驱动程序 + 含额外节点的临时方案副本，不合成拖放」，与 T3/T5 报告里反复强调的同一条纪律一致（「合成拖放事件会挂 OLE」）。实际做法：用一次性驱动程序把 `recipes/t1_demo.json`（T1 交付的七算子示例方案）的副本跑起来，选中已存在的「找圆」节点截图，而不是现场拖入新节点——画面上呈现的「多节点分支/汇聚流程」效果与计划意图（展示一个内容丰富的画布）等价，只是「新增节点」这个动作被替换成「选用一份已经内容丰富的方案」。
 2. **T7 顺带补上了 T6 评审遗留的运行时验证缺口**——`paramCommitted → refreshParams` 这条链在 T6 报告里明确记录「未经运行时验证」（concern 2），计划原文的 Step 1/2 都没有提到要补这项测试；T7 在同一个驱动程序里追加了参数编辑 + 只读页签文字比对的验证步骤（`PARAM_VERIFY result=PASS`），使这条链从「编译期签名匹配」升级为「运行时证实生效」。
 3. **T3 首轮 opus 评审抓到 1 Critical（`contextMenuEvent` 不收临时连线导致 UAF/画布卡死）**，印证了 Ruling 3 把 T3/T5 定为 opus 评审（理由：QGraphicsView 交互多、无用例护栏）是正确的成本投入——sonnet 评审在 T1/T2/T4/T6 这类有用例或纯数据逻辑的任务上零 Critical/Important，而两个无用例护栏的 GUI 交互任务（T3/T5）opus 首轮各抓到 1 C+4 I、0 C+5 I，说明"界面类无自动化用例"（Global Constraints 沿用 S1-b 裁定 4）这条方针确实把发现语义缺陷的责任压在了评审模型能力上，选对模型比省评审成本更重要。
-4. **T5→T6 之间浮现一类计划未预见的产品语义问题**：T5 报告发现 `EditorWindow::closeEvent` 的关窗自动存在当时看来"逻辑上应该会触发"，但直到 T6 的一次性冒烟程序才第一次**真实触发**并因此意外把测试改动写进了 `build/Debug/recipes/default.json`（构建产物，非源文件，已复原）——这类"代码路径存在但从未被实际数据流走过"的缺口，同 U1-a 遗留的多个界面语义缺陷一样，只有真跑起来（冒烟/驱动程序）才会暴露，静态评审看不出来。
+4. **T5→T6 之间浮现一类计划未预见的产品语义问题**：T5 报告发现 `FlowEditController::closeEvent` 的关窗自动存在当时看来"逻辑上应该会触发"，但直到 T6 的一次性冒烟程序才第一次**真实触发**并因此意外把测试改动写进了 `build/Debug/recipes/default.json`（构建产物，非源文件，已复原）——这类"代码路径存在但从未被实际数据流走过"的缺口，同 U1-a 遗留的多个界面语义缺陷一样，只有真跑起来（冒烟/驱动程序）才会暴露，静态评审看不出来。
 5. **T5 首轮评审的 I3（三处 `findChild` 绕过内部控件）被要求改成正式公开接口**（`PreviewStrip::setFreezeEnabled`/`EditorToolBar::setStationEnabled`+`setCurrentStation`/`FlowCanvas::selectNode`），而不是接受"能用就行"的绕过方案——修复轮 1 落地后，这三个接口反过来成了 T7 截图驱动程序能够干净利落地选中节点、不必自己再绕 `findChild` 摸私有控件的基础，一次"評審从严"的investment 在两个任务之后就已经回本。
 6. **T7 截图过程中意外发现一处与本计划任务边界无关、但值得记录的界面缺陷**：`PropertyPanel`/`StatsPanel` 的 `QTreeWidget` 在浅色主题下交替行背景发黑、标签文字几乎不可读（深色主题不受影响）。这不是 U1-b 七个任务里任何一个引入的新代码（`PropertyPanel.cpp`/`StatsPanel.cpp` 均未被 U1-b 任何任务修改），是 U1-a 就存在、U1-a 自己的截图从未在浅色主题下截过一张属性面板展开多行的图、因此没被人工验收发现的既有缺陷，本次因为 U1-b 截图恰好展示了浅色主题下的编辑器属性面板才浮出水面。详见 `docs/验收记录-U1b.md` §6。
 
-**defer 项去向**（U1-a 遗留的 M8/⑦/⑧/m11/I5 五项，详见 `docs/验收记录-U1b.md` §6）：⑧（`PropertyPanel::station()`/`node()` 两个 getter）已在 T5/EditorWindow 里找到 5 处真实消费者，从遗留移除；其余四项（M8 版本号、⑦ chip 样板抽取、m11 `Theme::changed` 订阅缺口、I5 相机行）U1-b 全部七个任务均未触及对应文件，继续 defer。U1-b 自身新增的 Minor 项（T1–T6 评审遗留）与终审修复波固定项 F1（`DisplayThrottle::dropStation`）一并留给整链终审后的唯一一波修复处理。
+**defer 项去向**（U1-a 遗留的 M8/⑦/⑧/m11/I5 五项，详见 `docs/验收记录-U1b.md` §6）：⑧（`PropertyPanel::station()`/`node()` 两个 getter）已在 T5/FlowEditController 里找到 5 处真实消费者，从遗留移除；其余四项（M8 版本号、⑦ chip 样板抽取、m11 `Theme::changed` 订阅缺口、I5 相机行）U1-b 全部七个任务均未触及对应文件，继续 defer。U1-b 自身新增的 Minor 项（T1–T6 评审遗留）与终审修复波固定项 F1（`DisplayThrottle::dropStation`）一并留给整链终审后的唯一一波修复处理。
 
 **闸门数字**：`cmake --build --preset debug` 全程零警告零错误；`quartz_tests.exe` 经终审修复波 `f1919d4` 后最终 **203 passed + 1 skipped，2652 断言全过**（结项微轮为注释/判定色收口，不增用例，数字不变）；`quartz.exe --headless --solution recipes/default.json --frames 20 --fps 20` `pass=20 result=ok`；T7 一次性驱动程序运行 11 秒（真实相机插件 + 真实工位线程 + 真实 HALCON 推理），深浅主题切换两次、参数热更新链运行时验证一次，均按预期结果通过，两张截图入库。

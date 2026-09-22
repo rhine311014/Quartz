@@ -28,7 +28,7 @@ NodeSetupController::NodeSetupController(vision::Solution& solution, const visio
 
 void NodeSetupController::setHooks(LockUiFn fnLock, ApplyRoiFn fnApplyRoi, HintFn fnHint) {
     // 20260909 ZJH std::move 而不是拷贝：闭包捕获的是宿主窗口的 this 与几个部件指针，拷一份没有意义
-    // （同 EditorWindow::setApplyTopology 的既有写法）
+    // （同 FlowEditController::setApplyTopology 的既有写法）
     m_fnLock     = std::move(fnLock);
     m_fnApplyRoi = std::move(fnApplyRoi);
     m_fnHint     = std::move(fnHint);
@@ -77,7 +77,7 @@ void NodeSetupController::hint(const QString& strText, bool bError) {
 }
 
 // ============================================================================
-// 训练链（原 EditorWindow::trainCurrentNode / bumpTrainRequest / nodeParam / loadRefImage，逐字搬）
+// 训练链（原 FlowEditController::trainCurrentNode / bumpTrainRequest / nodeParam / loadRefImage，逐字搬）
 // ============================================================================
 
 bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
@@ -222,7 +222,7 @@ bool NodeSetupController::loadRefImage(const QString& strStation, const QString&
 }
 
 // ============================================================================
-// ROI 在图编辑链（原 EditorWindow::onRoiEditRequested / enterRoiUi / finishRoiUi / unfreezeAfterRoi /
+// ROI 在图编辑链（原 FlowEditController::onRoiEditRequested / enterRoiUi / finishRoiUi / unfreezeAfterRoi /
 // onRoiEdited / onRoiEditCancelled，逐字搬；恢复 S1-b Ruling 15 与终审 C3）
 // ============================================================================
 
@@ -276,7 +276,7 @@ void NodeSetupController::enterRoiUi() {
     // 20260907 ZJH 设计 §6.4「底部预览拉高」：ROI 手柄要拖得准就得有足够大的画面。
     // 20260909 ZJH U1-d Task 4：以上三件事（锁画布选中 / 禁工位下拉 / 把预览拉高）都只有**宿主窗口**做得到，
     // 合成一个 fnLock(true) 钩子；原来那几行连同"记下拉高前的份额、收尾原样还回去"的判断一并原样搬进
-    // EditorWindow 的钩子实现里。设置窗口（Task 5）没有画布与工位下拉，传空钩子即可
+    // FlowEditController 的钩子实现里。设置窗口（Task 5）没有画布与工位下拉，传空钩子即可
     if (m_fnLock) m_fnLock(true);
     // 20260916 ZJH 「冻结」按钮已删（用户指令）：编辑期不再有可点的冻结键要禁用，画面由上面的自动冻结钉住
     // 20260909 ZJH 收尾：告诉宿主"图上交互开始了"（宿主据此禁启别的按钮）。排在最后——这一刻界面已经收拾成
@@ -293,7 +293,7 @@ void NodeSetupController::finishRoiUi() {
     // 20260909 ZJH U1-d Task 4：fnLock(false) 一并做了"解锁画布选中 + 恢复工位下拉 + 还原预览份额"三件事。
     // 原文里前者无条件、后两者在 m_bRoiUiActive 闸内——把它们并到一处不改变行为：这三件事都是幂等的。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文接着写"分割条还原在宿主钩子里自带『记过份额才
-    // 还原』的守卫（m_lstMidSizesBeforeRoi 用完即清）"——那说的是 Task 4 时唯一的宿主 EditorWindow 的实现细节，
+    // 还原』的守卫（m_lstMidSizesBeforeRoi 用完即清）"——那说的是 Task 4 时唯一的宿主 FlowEditController 的实现细节，
     // 而 Task 6 之后编辑器已经不再当宿主、那个钩子连同它的份额记忆一起删掉了，现在的宿主 NodeSetupWindow
     // 传的是**空钩子**（它没有画布也没有工位下拉，画面本就占满左半边）。本处不假设钩子做了什么、更不假设
     // 宿主有分割条：fnLock 可空（`if (m_fnLock)`），实现方各自保证自己那份"锁/解"成对且幂等
@@ -438,7 +438,7 @@ void NodeSetupController::onRoiEditCancelled() {
 // 20260916 ZJH onFreezeToggled（图上编辑期把解冻弹回去的兜底）随「冻结」按钮一起删除：没有按钮就没有解冻动作可拦
 
 // ============================================================================
-// 掩模/负区域编辑会话（原 EditorWindow 的同名方法，逐字搬）：区域编辑条驱动 RegionEditSession 这个纯状态机，
+// 掩模/负区域编辑会话（原 FlowEditController 的同名方法，逐字搬）：区域编辑条驱动 RegionEditSession 这个纯状态机，
 // 「完成」把累计区域写成 .hobj、setParam 进方案、bumpTrainRequest 提交重训。会话期界面复用 ROI 编辑那一套
 // enterRoiUi/finishRoiUi（同样要冻结画面、锁宿主界面），额外多了静态底图 + 编辑区域叠加
 // ============================================================================
