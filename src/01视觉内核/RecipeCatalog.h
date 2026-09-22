@@ -48,6 +48,18 @@ void assignRecipeNumbers(QVector<RecipeInfo>& vecRecipes);
 // 读失败的文件不进表，原因追加进 pErrors（调用方决定是提示还是只记日志）——一份坏方案不该让整个列表打不开
 QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors = nullptr);
 
+// 20260922 ZJH **固化编号**（用户 09-22 就删除配方时的编号漂移做的裁定：「固化编号」）。
+// 为什么非做不可：今天没有一份方案写了显式 recipeNo，编号是**按文件名顺序自动补**的。
+// 删掉中间任意一份，其后所有方案的型号号当场前移一位——PLC 那张型号表立刻对不上，
+// 而且没有任何报错，只会开始拿错配方测错件。
+// 做法：把每一份**当前**的号写成它自己文件里的显式 recipeNo，从此增删不再影响别人。
+// 代价（用户已知情）：会改写这些方案文件。只动 recipeNo 这一个键，其余内容原样读进原样写出；
+// 但 JSON 会被重新排版（QJsonObject 按键有序），这一点与本程序平时保存方案的行为一致。
+// 已经写了显式号的跳过（不重复写，也不改它）
+bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr);
+
+
+
 // 20260914 ZJH 按编号找。找不到返回 -1（不是抛异常也不是返回 0——0 是合法下标）
 int indexOfRecipeNo(const QVector<RecipeInfo>& vecRecipes, int nRecipeNo);
 

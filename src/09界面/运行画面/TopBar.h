@@ -83,6 +83,9 @@ signals:
     // （本类订阅的是 QComboBox::activated，它只由用户选择触发）——换型会停产线，
     // 绝不能被一次界面自我同步误触发
     void recipeIndexSelected(int nIndex);
+    // 20260922 ZJH 用户点了「配方…」：打开配方管理（新建 / 另存为 / 重命名 / 删除）。
+    // 顶栏只负责报「点了」，具体干什么是 RunWindow 的事——它才认识 RecipeManager 与权限闸
+    void recipeManageClicked();
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -108,7 +111,8 @@ private:
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     ElidedChip*  m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
-    QComboBox*   m_pRecipeCombo  = nullptr;  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
+    QComboBox*   m_pRecipeCombo  = nullptr;
+    QPushButton*    m_pBtnRecipeManage = nullptr;   // 20260922 ZJH 配方管理入口，调机态才可见  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控

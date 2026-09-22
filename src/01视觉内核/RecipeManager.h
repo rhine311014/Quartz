@@ -58,6 +58,32 @@ public:
     // 20260914 ZJH 按路径换（「打开」入口用）。与 switchTo 同一套编排与回滚
     bool openPath(const QString& strPath, QString* pErr);
 
+    // 20260922 ZJH **删除一份配方**（用户 09-22：「主界面加载的流程没办法删除」）。
+    // 三道闸，每一道都挡着一个会在现场咬人的局面：
+    //   ① **当前跑着的那份不给删**。删了之后关窗会把内存里那份原样写回去，用户看到的是
+    //      「删了又自己长回来」；而且删除到重启之间产线还在按它跑，语义上也说不通
+    //   ② **固化编号**（用户裁定）：删之前把剩余各份当前的号写成显式 recipeNo。
+    //      不做的话删掉中间一份会让其后所有型号号前移，PLC 型号表当场对不上、且毫无报错
+    //   ③ **只删那一个文件，绝不碰 recipes/assets/**。资产按工位名存放，多份配方只要工位同名
+    //      就共用同一批参考图与模板——跟着删会把别的配方一起弄坏。宁可留孤儿文件
+    // 删完自动 rescan（修掉「新增/删除的文件不重启看不见」这个既有毛病）
+    bool removeRecipe(const QString& strPath, QString* pErr);
+
+    // 20260922 ZJH **把当前跑着的方案另存为一份新配方**（用户 09-22：「保留旧配方增加新配方」）。
+    // 这是"增加"那一半——在此之前只有"切过去"，增只能到文件夹里手工拷文件。
+    // 干三件事：①抽出当前方案的全量参数写成 <新名>.recipe.json；②**把它引用的流程写进
+    // flows/ 下**（没有的话）；③**把资产拷一份**给新配方独用。
+    // 第③件是必须的：不拷的话两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏——
+    // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
+    bool saveAsRecipe(const QString& strNewName, QString* pErr);
+
+    // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
+    bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);
+
+    // 20260922 ZJH 方案目录。删除/另存都要用它拼路径；rescan 已经收过一次，这里对外暴露
+    QString recipeDir() const { return m_strRecipeDir; }
+    void    setRecipeDir(const QString& strDir) { m_strRecipeDir = strDir; }
+
 signals:
     // 20260914 ZJH 换成了。带上新方案的名片，界面据此刷标题/下拉选中项
     void recipeChanged(const RecipeInfo& info);
@@ -76,6 +102,7 @@ private:
     QString             m_strCurrentPath;
     QVector<RecipeInfo> m_vecRecipes;
     QStringList         m_lstScanErrors;
+    QString     m_strRecipeDir;   // 20260922 ZJH 方案目录，rescan 时记下，删除/另存要用
     LoadFn      m_fnLoad;   // 20260922 ZJH 空 = 用 Solution::load（今天的行为）
     StopAllFn           m_fnStop;
     BuildFn             m_fnBuild;

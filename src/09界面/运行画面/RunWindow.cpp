@@ -1,4 +1,9 @@
 #include "RunWindow.h"
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QListWidget>
+#include <QDialog>
 // 20260913 ZJH H1 P3：本文件经 StationGrid::view() 拿到的不再是 HalconView 而是窄接口 ImageViewPort
 // （背后可能是 HalconView 也可能是 GlImageView，由 AppSettings 的 view/engine 决定）。
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
@@ -434,7 +439,160 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         m_pFooter->showHint(QStringLiteral("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName), 5000);
     });
 
+    // 20260922 ZJH **配方管理**（用户 09-22：「主界面加载的流程没办法删除」，
+    // 以及「保留旧配方增加新配方才是正确的」）。在此之前这两件事都只能到文件夹里手工干。
+    connect(m_pTopBar, &TopBar::recipeManageClicked, this, [this] {
+        if (!m_pRecipes) return;
+        // 两道闸，与「编辑流程」「改节点设置」同一套：先判调机态，再判权限。
+        // 按钮本身在生产态是藏着的，但按钮从来不是唯一入口（快捷键、将来某人新加的第三条路）
+        if (!guardSetupOnly(QStringLiteral("管理配方"))) return;
+        if (!PermGuard::instance().require(Capability::ManageRecipe)) return;
+        showRecipeManager();
+    });
+
     refreshRecipeCombo();
+}
+
+void RunWindow::showRecipeManager() {
+    if (!m_pRecipes) return;
+    m_pRecipes->rescan(m_strRecipeDir);   // 20260922 ZJH 打开时重扫：现场手工往目录里拷过文件是常事
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("配方管理"));
+    dlg.resize(560, 420);
+    auto* pOuter = new QVBoxLayout(&dlg);
+
+    // 20260922 ZJH 顶上一句话说清**当前在跑哪一份**。不说的话，用户面对一张列表分不出
+    // 哪个是"现在这个"，而"当前那份不能删"这条规则会让他觉得是程序出了毛病
+    auto* pLblCur = new QLabel(&dlg);
+    pLblCur->setWordWrap(true);
+    pOuter->addWidget(pLblCur);
+
+    auto* pList = new QListWidget(&dlg);
+    pOuter->addWidget(pList, 1);
+
+    auto* pRow = new QHBoxLayout();
+    auto* pBtnSaveAs = new QPushButton(QStringLiteral("另存为新配方…"), &dlg);
+    auto* pBtnRename = new QPushButton(QStringLiteral("重命名…"), &dlg);
+    auto* pBtnDelete = new QPushButton(QStringLiteral("删除"), &dlg);
+    auto* pBtnClose  = new QPushButton(QStringLiteral("关闭"), &dlg);
+    pRow->addWidget(pBtnSaveAs);
+    pRow->addWidget(pBtnRename);
+    pRow->addWidget(pBtnDelete);
+    pRow->addStretch(1);
+    pRow->addWidget(pBtnClose);
+    pOuter->addLayout(pRow);
+
+    // 20260922 ZJH 重铺列表。每次增删改之后都要重来：编号可能变了（固化）、当前项可能变了
+    auto reload = [&] {
+        pList->clear();
+        const QString strCurPath = m_pRecipes->currentPath();
+        const QString strCurCanon = strCurPath.isEmpty() ? QString() : QFileInfo(strCurPath).canonicalFilePath();
+        for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {
+            const bool bCurrent = !strCurCanon.isEmpty()
+                               && QFileInfo(info.strPath).canonicalFilePath() == strCurCanon;
+            QString strText = QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);
+            if (!info.strFlow.isEmpty()) strText += QStringLiteral("    〔流程 %1〕").arg(info.strFlow);
+            if (bCurrent) strText += QStringLiteral("    ← 正在跑");
+            if (info.bNoConflict) strText += QStringLiteral("    ⚠ 编号冲突，已自动改号");
+            auto* pItem = new QListWidgetItem(strText, pList);
+            pItem->setData(Qt::UserRole, info.strPath);
+            pItem->setData(Qt::UserRole + 1, bCurrent);
+            // 20260922 ZJH 正在跑的那份**置灰而不是藏起来**：藏起来用户会以为它不见了。
+            // 参考软件（华睿 VisionPLUS）也是这么做的——灰掉的是编辑权，不是信息
+            if (bCurrent) pItem->setForeground(QBrush(palette().color(QPalette::Disabled, QPalette::Text)));
+        }
+        pLblCur->setText(QStringLiteral("当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。")
+                             .arg(m_pRecipes->recipes().isEmpty() ? QStringLiteral("（无）")
+                                                                  : QFileInfo(strCurPath).fileName()));
+        if (pList->count() > 0) pList->setCurrentRow(0);
+    };
+    reload();
+
+    auto selectedPath = [&]() -> QString {
+        QListWidgetItem* pItem = pList->currentItem();
+        return pItem ? pItem->data(Qt::UserRole).toString() : QString();
+    };
+    auto selectedIsCurrent = [&]() -> bool {
+        QListWidgetItem* pItem = pList->currentItem();
+        return pItem && pItem->data(Qt::UserRole + 1).toBool();
+    };
+
+    // 20260922 ZJH 按钮可用性跟着选中项走：当前那份选中时「删除」直接灰掉。
+    // 灰掉 + 上面那句说明 + 真按下去的拒绝文本，三层都要——只有最后一层的话，
+    // 用户要点下去才知道不行，那是最差的一种告知方式
+    auto syncButtons = [&] {
+        const bool bAny = !selectedPath().isEmpty();
+        pBtnRename->setEnabled(bAny);
+        pBtnDelete->setEnabled(bAny && !selectedIsCurrent());
+    };
+    connect(pList, &QListWidget::currentRowChanged, &dlg, [&](int) { syncButtons(); });
+    syncButtons();
+
+    connect(pBtnSaveAs, &QPushButton::clicked, &dlg, [&] {
+        bool bOk = false;
+        const QString strName = QInputDialog::getText(&dlg, QStringLiteral("另存为新配方"),
+                                                      QStringLiteral("新配方的名字："), QLineEdit::Normal,
+                                                      QString(), &bOk).trimmed();
+        if (!bOk || strName.isEmpty()) return;
+        QString strErr;
+        if (!m_pRecipes->saveAsRecipe(strName, &strErr)) {
+            QMessageBox::warning(&dlg, QStringLiteral("另存为失败"), strErr);
+            return;
+        }
+        reload();
+        syncButtons();
+        m_pFooter->showHint(QStringLiteral("已另存为新配方「%1」").arg(strName), 5000);
+    });
+
+    connect(pBtnRename, &QPushButton::clicked, &dlg, [&] {
+        const QString strPath = selectedPath();
+        if (strPath.isEmpty()) return;
+        bool bOk = false;
+        const QString strName = QInputDialog::getText(&dlg, QStringLiteral("重命名配方"),
+                                                      QStringLiteral("新名字："), QLineEdit::Normal,
+                                                      QString(), &bOk).trimmed();
+        if (!bOk || strName.isEmpty()) return;
+        QString strErr;
+        if (!m_pRecipes->renameRecipe(strPath, strName, &strErr)) {
+            QMessageBox::warning(&dlg, QStringLiteral("改名失败"), strErr);
+            return;
+        }
+        reload();
+        syncButtons();
+    });
+
+    connect(pBtnDelete, &QPushButton::clicked, &dlg, [&] {
+        const QString strPath = selectedPath();
+        if (strPath.isEmpty()) return;
+        // 20260922 ZJH 二次确认里**必须写明编号会被固化**（用户 09-22 就这件事做过裁定）：
+        // 这一步会改写其它配方文件，属于"你以为只删了一个文件、其实动了一批"的动作，
+        // 不预先说清楚就是偷偷改用户的东西
+        const QString strAsk = QStringLiteral(
+            "确定删除配方「%1」？\n\n"
+            "· 这个动作不可逆，删掉之后那个型号要重新调机才能再生产\n"
+            "· 为了让 PLC 的型号表不受影响，其余配方**当前的编号会被写进各自文件固化下来**"
+            "（也就是说这一步会改写其它配方文件，只动编号那一个键）\n"
+            "· 模板、参考图、掩模等资产**不会**被删除——多份配方可能共用同一批文件")
+            .arg(QFileInfo(strPath).fileName());
+        if (QMessageBox::question(&dlg, QStringLiteral("删除配方"), strAsk,
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+            return;
+        }
+        QString strErr;
+        if (!m_pRecipes->removeRecipe(strPath, &strErr)) {
+            QMessageBox::warning(&dlg, QStringLiteral("删除失败"), strErr);
+            return;
+        }
+        reload();
+        syncButtons();
+        refreshRecipeCombo();   // 顶栏那个下拉也要跟着变
+        m_pFooter->showHint(QStringLiteral("已删除配方 %1").arg(QFileInfo(strPath).fileName()), 5000);
+    });
+
+    connect(pBtnClose, &QPushButton::clicked, &dlg, &QDialog::accept);
+    dlg.exec();
+    refreshRecipeCombo();   // 20260922 ZJH 关窗统一刷一次：中途可能改过名/删过
 }
 
 QWidget* RunWindow::panelWidget(const QString& strId) const {

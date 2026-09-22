@@ -58,6 +58,18 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
     pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
 
+    // 20260922 ZJH **配方管理入口**（用户 09-22：「主界面加载的流程没办法删除」）。
+    // 摆在下拉**右边紧挨着**：它管的就是这个下拉里的东西，隔开放会让人找不到。
+    // **不做成下拉的右键菜单**：QComboBox 展开后的弹出列表是另一个视图，右键落不到 combo 自己身上，
+    // 用户十有八九会在展开状态下右键、然后发现没反应。
+    // 可见性挂在 setEditEntriesVisible 上（调机态才露出）：增删配方是不可逆的配置变更，
+    // 生产态操作员误点删掉一份，那个型号就再也生产不了了
+    m_pBtnRecipeManage = new QPushButton(QStringLiteral("配方…"), this);
+    m_pBtnRecipeManage->setToolTip(QStringLiteral("配方管理：另存为新配方、重命名、删除"));
+    m_pBtnRecipeManage->setVisible(false);   // 同下拉：没有方案库时不占地方，由 setRecipes + setEditEntriesVisible 决定
+    connect(m_pBtnRecipeManage, &QPushButton::clicked, this, &TopBar::recipeManageClicked);
+    pLayout->addWidget(m_pBtnRecipeManage, 0, Qt::AlignVCenter);
+
     m_pStationChip = new ElidedChip(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
     m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
@@ -430,6 +442,9 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnNodeSetup->setVisible(bVisible);
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
+    // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
+    // **与下拉的可见性取与**：方案库为空时下拉本来就是藏着的，这时露出一个管理按钮没有意义
+    if (m_pBtnRecipeManage) m_pBtnRecipeManage->setVisible(bVisible && m_pRecipeCombo && m_pRecipeCombo->isVisible());
 }
 
 void TopBar::refreshAppModeStyle() {

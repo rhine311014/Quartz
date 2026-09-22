@@ -232,7 +232,11 @@ private:
     bool leavePreview(QString* pErr);
 
     void rebuildForNewSolution();
-    void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
+    void refreshRecipeCombo();
+    // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
+    // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
+    // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
+    void showRecipeManager();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 

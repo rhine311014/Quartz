@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>   // 20260922 ZJH 固化编号要原子写
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -119,6 +120,39 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors) {
     }
     assignRecipeNumbers(vec);
     return vec;
+}
+
+bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr) {
+    QStringList lstFailed;   // 哪几份没写成，最后一起报——不能写成一份报一次，那样用户要点很多次
+    for (const RecipeInfo& info : vecRecipes) {
+        // 20260922 ZJH 已经有显式号的跳过：它本来就不漂移，重写一遍只会平白改动一个好好的文件
+        if (info.bExplicitNo) continue;
+        if (info.nRecipeNo <= 0) continue;   // 理论上 assignRecipeNumbers 之后不会有，防御
+
+        QFile fin(info.strPath);
+        if (!fin.open(QIODevice::ReadOnly)) { lstFailed << QStringLiteral("%1（读不开）").arg(info.strName); continue; }
+        QJsonParseError parseErr{};
+        const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);
+        fin.close();
+        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+            lstFailed << QStringLiteral("%1（不是合法 JSON）").arg(info.strName);
+            continue;
+        }
+        QJsonObject obj = doc.object();
+        obj.insert(QStringLiteral("recipeNo"), info.nRecipeNo);   // **只动这一个键**，其余原样
+
+        // 20260922 ZJH QSaveFile：固化编号会连着改好几份文件，中途断电/断网盘的话，
+        // 用 QFile 会留下一份截断的方案——那比编号漂移严重得多。原子改名，要么旧的完整要么新的完整
+        QSaveFile fout(info.strPath);
+        if (!fout.open(QIODevice::WriteOnly)) { lstFailed << QStringLiteral("%1（写不了）").arg(info.strName); continue; }
+        fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+        if (!fout.commit()) lstFailed << QStringLiteral("%1（保存失败）").arg(info.strName);
+    }
+    if (!lstFailed.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("这几份的编号没能固化：%1").arg(lstFailed.join(QStringLiteral("、")));
+        return false;
+    }
+    return true;
 }
 
 int indexOfRecipeNo(const QVector<RecipeInfo>& vecRecipes, int nRecipeNo) {

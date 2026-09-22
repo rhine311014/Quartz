@@ -1,4 +1,12 @@
-#include "RecipeManager.h"
+﻿#include "RecipeManager.h"
+#include <QFile>
+#include "Paths.h"
+#include "RecipeDoc.h"
+#include "RecipeCatalog.h"
+#include <QJsonParseError>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QSaveFile>
 #include "Audit.h"   // 20260915 ZJH M8-T1：换型记审计
 
 #include <QFileInfo>
@@ -31,6 +39,7 @@ void RecipeManager::setAssembler(StopAllFn fnStop, BuildFn fnBuild, StartAllFn f
 
 void RecipeManager::rescan(const QString& strDir) {
     m_lstScanErrors.clear();
+    m_strRecipeDir = strDir;   // 20260922 ZJH 记下来：删除/另存要用它拼路径，免得调用方再传一遍
     m_vecRecipes = scanRecipes(strDir, &m_lstScanErrors);
 }
 
@@ -58,6 +67,185 @@ bool RecipeManager::switchTo(int nRecipeNo, QString* pErr) {
 
 bool RecipeManager::openPath(const QString& strPath, QString* pErr) {
     return switchToPath(strPath, pErr);
+}
+
+
+namespace {
+// 20260922 ZJH 配方名 → 能当文件名/目录名用的安全串。做法与 NodeSetupController 里那段逐字同源：
+// 名字来自用户输入，'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
+// 非字母数字与汉字一律换 '_'，长度也截断（路径总长有上限）
+QString safeFileStem(const QString& strName) {
+    QString strSafe;
+    for (const QChar& ch : strName) {
+        strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
+    }
+    return strSafe.left(48);
+}
+}   // namespace
+
+bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
+    const QString strName = strNewName.trimmed();
+    if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("配方名不能是空的"); return false; }
+    if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = QStringLiteral("还不知道方案目录在哪（没扫过）"); return false; }
+
+    const QString strStem = safeFileStem(strName);
+    const QString strTargetPath = m_strRecipeDir + QLatin1Char('/') + strStem + QStringLiteral(".recipe.json");
+    if (QFileInfo::exists(strTargetPath)) {
+        if (pErr) *pErr = QStringLiteral("已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉")
+                              .arg(strName, QFileInfo(strTargetPath).fileName());
+        return false;   // 20260922 ZJH **绝不覆盖**：另存为把别人覆盖掉是最坏的一种"顺手"
+    }
+
+    // 20260922 ZJH ① 先把流程落盘。当前跑的可能是一份**老的整份方案**（还没拆过），
+    // 那就把它当流程写进 flows/ —— 这同时也是 P5「把当前方案拆成流程 + 配方」的实际做法。
+    // 已经有同名流程文件时不覆盖：那份流程可能已经被别的配方依赖着，改它等于改所有配方
+    const QString strFlowName = flowNameOf(m_solution);
+    const QString strFlowDir = flowDirOf(m_strRecipeDir);
+    QString strDirErr;
+    if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {
+        if (pErr) *pErr = QStringLiteral("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
+        return false;
+    }
+    const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);
+    if (!QFileInfo::exists(strFlowPath)) {
+        Solution flow = m_solution;
+        flow.strName = strFlowName;                          // 流程文件里的 name 就是流程名
+        flow.extra.remove(QStringLiteral("flow"));           // 流程自己不需要"我挂在哪条流程上"
+        flow.extra.remove(QStringLiteral("recipeNo"));       // 型号是配方的属性，不是流程的
+        QString strSaveErr;
+        if (!flow.save(strFlowPath, &strSaveErr)) {
+            if (pErr) *pErr = QStringLiteral("流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr);
+            return false;
+        }
+    }
+
+    // 20260922 ZJH ② 抽出全量参数
+    RecipeDoc doc = extractRecipe(m_solution, strFlowName, strName);
+    const QString strAssetRel = QStringLiteral("assets/") + strStem;
+    doc.strAssetDir = strAssetRel;
+
+    // 20260922 ZJH ③ **资产拷一份并改写路径**。这一步不能省：不拷的话新旧两份配方指着同一批
+    // 模型文件，在新配方上重训模板会把旧配方弄坏——而「切回旧配方也能生产旧型号」正是用户提这件事的初衷。
+    //
+    // 判据用「字符串值以 assets/ 开头」而不是「参数类型是 File」：本类拿不到 ToolRegistry
+    // （它刻意不认识那些东西，见类头注释），而 `assets/...` 这个前缀就是全项目存资产路径的约定——
+    // abi::resolveRecipePath 消费的正是它。漏判的代价只是少拷一个文件（新配方仍指着老文件），
+    // 误判的代价是多拷一个文件，两边都不致命；而拖进整个注册表会让这一层没法单测
+    QStringList lstCopyFailed;
+    for (auto it = doc.mapParams.begin(); it != doc.mapParams.end(); ++it) {
+        abi::ParamSet& params = it.value();
+        for (const QString& strKey : params.keys()) {
+            const QVariant var = params.value(strKey);
+            if (var.typeId() != QMetaType::QString) continue;
+            const QString strOldRel = var.toString();
+            if (!strOldRel.startsWith(QStringLiteral("assets/"))) continue;
+
+            // assets/<工位>/<节点>.ref.png → assets/<新配方>/<工位>/<节点>.ref.png
+            const QString strTail = strOldRel.mid(static_cast<int>(qstrlen("assets/")));
+            const QString strNewRel = strAssetRel + QLatin1Char('/') + strTail;
+            const QString strSrc = m_strRecipeDir + QLatin1Char('/') + strOldRel;
+            const QString strDst = m_strRecipeDir + QLatin1Char('/') + strNewRel;
+
+            // 20260922 ZJH 源文件不在就只改路径不拷（还没训练过的节点很正常，参数里先写着路径而已）。
+            // 这时新配方指向一个同样不存在的新路径，训练时会自己建出来——比指回老路径安全
+            if (QFileInfo::exists(strSrc)) {
+                QString strMkErr;
+                if (!foundation::Paths::ensureDir(QFileInfo(strDst).absolutePath(), &strMkErr)) {
+                    lstCopyFailed << strTail;
+                    continue;
+                }
+                if (!QFile::copy(strSrc, strDst)) { lstCopyFailed << strTail; continue; }
+            }
+            params.set(strKey, strNewRel);
+        }
+    }
+
+    QString strSaveErr;
+    if (!doc.save(strTargetPath, &strSaveErr)) {
+        if (pErr) *pErr = QStringLiteral("配方存不下来：%1").arg(strSaveErr);
+        return false;
+    }
+    foundation::Audit::record(QStringLiteral("另存为配方"), flowNameOf(m_solution), strName);
+    rescan(m_strRecipeDir);
+
+    // 20260922 ZJH 拷贝失败**不算整体失败**（配方本身已经存好了、也能跑），但必须说出来：
+    // 用户以为新配方是独立的，而某几个模板其实还指着老文件，在新配方上重训就会弄坏旧配方
+    if (!lstCopyFailed.isEmpty() && pErr) {
+        *pErr = QStringLiteral("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
+                               "它们与旧配方共用同一批文件")
+                    .arg(lstCopyFailed.join(QStringLiteral("、")));
+    }
+    return true;
+}
+
+bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
+    // 20260922 ZJH ① 当前那份不给删。比的是**规范化后的绝对路径**而不是字符串本身：
+    // 同一个文件可以有好几种写法（相对/绝对、正反斜杠、大小写、软链），只比字符串会漏
+    const QString strTarget = QFileInfo(strPath).canonicalFilePath();
+    const QString strCurrent = m_strCurrentPath.isEmpty() ? QString() : QFileInfo(m_strCurrentPath).canonicalFilePath();
+    if (!strTarget.isEmpty() && strTarget == strCurrent) {
+        if (pErr) *pErr = QStringLiteral("正在跑的配方不能删。先切到别的配方，再回来删这一份");
+        return false;
+    }
+    if (!QFileInfo::exists(strPath)) {
+        if (pErr) *pErr = QStringLiteral("配方文件已经不在了：%1").arg(strPath);
+        return false;
+    }
+
+    // 20260922 ZJH ② 先固化编号**再**删。顺序不能反：删完再固化的话，固化用的已经是
+    // 重排过的号了，等于把漂移固化下来——正好是这道闸要防的那件事
+    QString strPinErr;
+    if (!pinRecipeNumbers(m_vecRecipes, &strPinErr)) {
+        if (pErr) *pErr = QStringLiteral("删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上").arg(strPinErr);
+        return false;   // 固化失败就**不删**：宁可没删掉，也不能删出一堆错号
+    }
+
+    QFile f(strPath);
+    if (!f.remove()) {
+        if (pErr) *pErr = QStringLiteral("删不掉 %1：%2").arg(QFileInfo(strPath).fileName(), f.errorString());
+        return false;
+    }
+    // 20260922 ZJH ③ 只删这一个 .json。resource 目录一个字不碰——见头文件
+    foundation::Audit::record(QStringLiteral("删除配方"), QFileInfo(strPath).fileName(), QString());
+    rescan(m_strRecipeDir);   // 立刻刷新：既有毛病是新增/删除的文件不重启看不见
+    return true;
+}
+
+bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr) {
+    if (strNewName.trimmed().isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("配方名不能是空的");
+        return false;
+    }
+    QFile fin(strPath);
+    if (!fin.open(QIODevice::ReadOnly)) {
+        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(QFileInfo(strPath).fileName(), fin.errorString());
+        return false;
+    }
+    QJsonParseError parseErr{};
+    const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);
+    fin.close();
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (pErr) *pErr = QStringLiteral("%1 不是合法 JSON，改不了名").arg(QFileInfo(strPath).fileName());
+        return false;
+    }
+    QJsonObject obj = doc.object();
+    const QString strOld = obj.value(QStringLiteral("name")).toString();
+    obj.insert(QStringLiteral("name"), strNewName.trimmed());
+    // 20260922 ZJH **只改文件里的 name，不改文件名**。改文件名会让编号重排（编号按文件名排序补），
+    // 等于一次重命名顺带动了 PLC 型号表——用户要的只是换个显示名而已
+    QSaveFile fout(strPath);
+    if (!fout.open(QIODevice::WriteOnly)) {
+        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(QFileInfo(strPath).fileName(), fout.errorString());
+        return false;
+    }
+    fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+    if (!fout.commit()) {
+        if (pErr) *pErr = QStringLiteral("保存失败：%1").arg(fout.errorString());
+        return false;
+    }
+    foundation::Audit::record(QStringLiteral("配方改名"), strOld, strNewName.trimmed());
+    rescan(m_strRecipeDir);
+    return true;
 }
 
 bool RecipeManager::switchToPath(const QString& strPath, QString* pErr) {

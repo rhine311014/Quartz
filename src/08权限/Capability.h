@@ -18,6 +18,11 @@ enum class Capability {
     Calibrate,        // 做标定
     SystemSettings,   // 系统设置
     ManageUsers,      // 用户管理
+    // 20260922 ZJH **追加在末尾**（与 ParamTier/ParamType 追加新值同一条理由：既有取值的数值一个不动，
+    // 插在中间会让已经存下来的角色配置整体错位）。配方层，用户 09-22。
+    // **不复用 SwitchRecipe**：那是操作员的日常权限（换个型号继续生产），而增删配方是不可逆的
+    // 配置变更——操作员误删一份配方，那个型号就再也生产不了了，要重新调机
+    ManageRecipe,     // 增删改配方（新建/另存为/重命名/删除）
 };
 
 QString capabilityName(Capability cap);                 // 中文名（登录框里"需要「XX」权限"）

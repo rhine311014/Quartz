@@ -1,4 +1,4 @@
-// 20260914 ZJH M1-T2（D4）：换型的编排与**回滚**。
+﻿// 20260914 ZJH M1-T2（D4）：换型的编排与**回滚**。
 //
 // 为什么这一层非测不可：回滚只在出错时才走，靠手工操作几乎撞不到（要恰好准备一份装配得起来却启动不了的
 // 方案）。而它出错的后果是最坏的那一档——产线停着、方案半旧不新、界面上却只有一句"换型失败"。
@@ -8,6 +8,11 @@
 #include <doctest/doctest.h>
 
 #include "RecipeManager.h"
+#include <QDir>
+#include "RecipeDoc.h"
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QJsonDocument>
 
 #include <QFile>
 #include <QSignalSpy>
@@ -302,5 +307,243 @@ TEST_CASE("存盘目标: 换型之后要存回**现在这一份**，不是启动
         // 常见的一条路：双击 exe 起来（启动路径为空 = 内建缺省），再从下拉换到产线B。
         // 修复前返回空串 → 调用方落到 default.json → 产线B 的内容把 default.json 整个换掉
         CHECK(solutionSavePath(strB, QString()) == strB);
+    }
+}
+
+// 20260922 ZJH **删除配方**（用户 09-22：「主界面加载的流程没办法删除」；编号策略他裁定为「固化编号」）。
+// 三道闸，每一道挡的都是一个会在现场咬人的局面，而且**都是删除成功路径上的事**——
+// 不写用例根本不会有人手工去走「删掉中间一份再看别人的号变没变」
+namespace {
+// 20260922 ZJH 造一个方案目录：n 份最小可读的方案文件，文件名按序号排（编号按文件名补）
+QStringList makeRecipeDir(const QString& strDir, int n) {
+    QStringList lst;
+    for (int i = 1; i <= n; ++i) {
+        const QString strPath = QStringLiteral("%1/%2号.json").arg(strDir).arg(i, 2, 10, QLatin1Char('0'));
+        QFile f(strPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral(R"({"name":"方案%1","stations":[]})").arg(i).toUtf8());
+        f.close();
+        lst << strPath;
+    }
+    return lst;
+}
+int noOf(const QString& strPath) {
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    return QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("recipeNo")).toInt(0);
+}
+}   // namespace
+
+TEST_CASE("删除配方: 固化编号——删掉中间一份，其余的号一个都不许动") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QStringList lst = makeRecipeDir(dir.path(), 4);
+
+    Solution sol;
+    RecipeManager mgr(sol, lst.at(0));   // 当前跑的是第 1 份
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    REQUIRE(mgr.recipes().size() == 4);
+    // 一开始四份都没有显式号，全是按文件名顺序自动补的 1/2/3/4
+    for (const QString& strPath : lst) CHECK(noOf(strPath) == 0);
+
+    QString strErr;
+    REQUIRE(mgr.removeRecipe(lst.at(1), &strErr));   // 删掉**中间**那份（2 号）
+
+    // ① 剩下三份的号被固化进各自文件，且**保持删除前的值**：1 / 3 / 4。
+    //    不固化的话它们会变成 1 / 2 / 3——PLC 那张型号表当场对不上，而且毫无报错
+    CHECK(noOf(lst.at(0)) == 1);
+    CHECK(noOf(lst.at(2)) == 3);
+    CHECK(noOf(lst.at(3)) == 4);
+    CHECK_FALSE(QFileInfo::exists(lst.at(1)));   // 被删的那份真的没了
+
+    // ② 删完自动重扫（既有毛病：新增/删除的文件不重启看不见）
+    CHECK(mgr.recipes().size() == 3);
+    // ③ 重扫之后号仍然是 1/3/4，不是 1/2/3——固化真的生效了，不只是写进文件而已
+    CHECK(mgr.recipes().at(0).nRecipeNo == 1);
+    CHECK(mgr.recipes().at(1).nRecipeNo == 3);
+    CHECK(mgr.recipes().at(2).nRecipeNo == 4);
+}
+
+TEST_CASE("删除配方: 正在跑的那份不给删") {
+    // 删了之后关窗会把内存里那份原样写回去，用户看到的是「删了又自己长回来」；
+    // 而且删除到重启之间产线还在按它跑，语义上也说不通
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QStringList lst = makeRecipeDir(dir.path(), 3);
+
+    Solution sol;
+    RecipeManager mgr(sol, lst.at(1));   // 当前跑的是第 2 份
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    CHECK_FALSE(mgr.removeRecipe(lst.at(1), &strErr));
+    CHECK(strErr.contains(QStringLiteral("不能删")));
+    CHECK(QFileInfo::exists(lst.at(1)));         // 文件还在
+    CHECK(mgr.recipes().size() == 3);            // 列表也没变
+
+    SUBCASE("拒绝时不许有副作用——别的文件的号不能被顺手固化") {
+        // 这一条挡的是"先固化再检查"这种写法：那样删是没删成，但别人的文件已经被改过了
+        for (const QString& strPath : lst) CHECK(noOf(strPath) == 0);
+    }
+
+    SUBCASE("换个写法指同一个文件，照样拦得住") {
+        // 同一个文件可以有好几种路径写法（相对/绝对、正反斜杠、大小写）。
+        // 只比字符串的话这里会漏过去，然后把正在跑的配方删掉
+        const QString strOdd = dir.path() + QStringLiteral("/./") + QFileInfo(lst.at(1)).fileName();
+        CHECK_FALSE(mgr.removeRecipe(strOdd, &strErr));
+        CHECK(QFileInfo::exists(lst.at(1)));
+    }
+}
+
+TEST_CASE("删除配方: 已经有显式号的文件不被重写") {
+    // 它本来就不漂移，重写一遍只会平白改动一个好好的文件（还会把排版打乱）
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPinned = dir.path() + QStringLiteral("/01固定.json");
+    {
+        QFile f(strPinned);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"name":"固定","recipeNo":7,"stations":[],"我是自定义字段":"别动我"})");
+    }
+    const QString strLoose = dir.path() + QStringLiteral("/02活的.json");
+    {
+        QFile f(strLoose);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"name":"活的","stations":[]})");
+    }
+    const QString strVictim = dir.path() + QStringLiteral("/03要删的.json");
+    {
+        QFile f(strVictim);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"name":"要删的","stations":[]})");
+    }
+
+    Solution sol;
+    RecipeManager mgr(sol, strLoose);
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE(mgr.removeRecipe(strVictim, &strErr));
+
+    QFile f(strPinned);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+    CHECK(obj.value(QStringLiteral("recipeNo")).toInt() == 7);                             // 号没被改
+    CHECK(obj.value(QStringLiteral("我是自定义字段")).toString() == QStringLiteral("别动我"));   // 别的字段也没被吃掉
+}
+
+TEST_CASE("配方改名: 只改显示名，不动编号也不动文件名") {
+    // 改文件名会让编号重排（编号按文件名排序补），等于一次重命名顺带动了 PLC 型号表——
+    // 用户要的只是换个显示名而已
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QStringList lst = makeRecipeDir(dir.path(), 2);
+
+    Solution sol;
+    RecipeManager mgr(sol, lst.at(0));
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    const int nBefore = mgr.recipes().at(1).nRecipeNo;
+
+    QString strErr;
+    REQUIRE(mgr.renameRecipe(lst.at(1), QStringLiteral("φ12 大件"), &strErr));
+    CHECK(QFileInfo::exists(lst.at(1)));                              // 文件名没变
+    CHECK(mgr.recipes().at(1).strName == QStringLiteral("φ12 大件"));  // 显示名变了
+    CHECK(mgr.recipes().at(1).nRecipeNo == nBefore);                  // 号没变
+
+    SUBCASE("空名字拒绝——下拉里出现一条没有字的项，用户根本选不了") {
+        CHECK_FALSE(mgr.renameRecipe(lst.at(1), QStringLiteral("   "), &strErr));
+        CHECK(mgr.recipes().at(1).strName == QStringLiteral("φ12 大件"));
+    }
+}
+
+// 20260922 ZJH **另存为新配方**（用户 09-22：「保留旧配方增加新配方才是正确的」）。
+// 这是"增加"那一半——在此之前只有"切过去"，增只能到文件夹里手工拷文件。
+TEST_CASE("另存为配方: 抽出当前全量参数，流程落盘，资产各存各的") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    // 造一个跑着的方案：一个工位、一个节点，节点参数里带一个 assets/ 路径（就是模板/参考图那种）
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("轮廓匹配");
+    node.strType = QStringLiteral("ShapeMatch");
+    node.params.set(QStringLiteral("minScore"), 0.62);
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/轮廓匹配.ref.png"));
+    st.flow.nodes << node;
+    sol.stations << st;
+
+    // 真造出那个资产文件，才测得到"有没有拷过去"
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));
+    {
+        QFile f(dir.path() + QStringLiteral("/assets/工位1/轮廓匹配.ref.png"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("我是旧配方的参考图");
+    }
+
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strErr));
+
+    SUBCASE("① 流程被写进 flows/，配方文件写在 recipes/ 根上") {
+        CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json")));
+        CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/φ12_大件.recipe.json")));   // 名字被安全化过
+    }
+
+    SUBCASE("② 参数是全量抽出来的，值原样") {
+        RecipeDoc doc;
+        REQUIRE(doc.load(dir.path() + QStringLiteral("/φ12_大件.recipe.json"), &strErr));
+        CHECK(doc.strFlow == QStringLiteral("AA区圆角"));
+        CHECK(doc.strName == QStringLiteral("φ12 大件"));
+        const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/轮廓匹配"));
+        CHECK(ps.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.62));
+    }
+
+    SUBCASE("③ **资产真的拷了一份，而且路径真的改写了**——这一条是整件事的关键") {
+        // 不拷的话新旧两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏，
+        // 而「切回旧配方也能生产旧型号」正是用户提这件事的初衷
+        RecipeDoc doc;
+        REQUIRE(doc.load(dir.path() + QStringLiteral("/φ12_大件.recipe.json"), &strErr));
+        const QString strNewRef = doc.mapParams.value(QStringLiteral("工位1/轮廓匹配"))
+                                      .value(QStringLiteral("refImage")).toString();
+        CHECK(strNewRef == QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.ref.png"));   // 路径改了
+        CHECK(QFileInfo::exists(dir.path() + QLatin1Char('/') + strNewRef));            // 文件真在
+        // 旧的那份一个字没动——这才叫"各存各的"
+        CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/工位1/轮廓匹配.ref.png")));
+    }
+
+    SUBCASE("④ 重名不许覆盖——另存为把别人覆盖掉是最坏的一种「顺手」") {
+        QString strWhy;
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strWhy));
+        CHECK(strWhy.contains(QStringLiteral("已经有一份")));
+    }
+
+    SUBCASE("⑤ 空名字拒绝") {
+        QString strWhy;
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("  "), &strWhy));
+    }
+
+    SUBCASE("⑥ 已有同名流程时不覆盖它——那份流程可能已经被别的配方依赖着") {
+        const QString strFlowPath = dir.path() + QStringLiteral("/flows/AA区圆角.flow.json");
+        {
+            QFile f(strFlowPath);
+            REQUIRE(f.open(QIODevice::WriteOnly));
+            f.write(R"({"name":"AA区圆角","stations":[],"我是别人写的":"别动我"})");
+        }
+        QString strWhy;
+        REQUIRE(mgr.saveAsRecipe(QStringLiteral("第三份"), &strWhy));
+        QFile f(strFlowPath);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        CHECK(QJsonDocument::fromJson(f.readAll()).object()
+                  .value(QStringLiteral("我是别人写的")).toString() == QStringLiteral("别动我"));
     }
 }
