@@ -8,6 +8,9 @@
 #include <doctest/doctest.h>
 
 #include "RecipeManager.h"
+#include <QCoreApplication>
+#include "ToolRegistry.h"
+#include "PluginHost.h"
 #include <QDir>
 #include "RecipeDoc.h"
 #include <QFileInfo>
@@ -545,5 +548,83 @@ TEST_CASE("另存为配方: 抽出当前全量参数，流程落盘，资产各�
         REQUIRE(f.open(QIODevice::ReadOnly));
         CHECK(QJsonDocument::fromJson(f.readAll()).object()
                   .value(QStringLiteral("我是别人写的")).toString() == QStringLiteral("别动我"));
+    }
+}
+
+// 20260922 ZJH **迁移**（计划里的 P5）：把一份**老的整份方案**拆成「流程 + 配方」。
+// 这件事不需要单独做一个按钮——「另存为新配方」走的就是这条路：流程不存在时它会把当前方案
+// 写进 flows/。本用例钉的是这条路对**真实的生产方案文件**成立，不是只对合成数据成立。
+//
+// 为什么非用真文件不可：合成的方案只有两个节点、没有 ROI、没有资产路径、没有 extra，
+// 而用户现场那些方案有 8 个节点、带 modelRoi/searchRoi 这类 JSON 对象参数、带资产路径。
+// 前面那些用例只能证明"机制通"，这一条才证明"对你手上的文件通"
+namespace {
+// 20260922 ZJH 迁移用例要合成方案 ⇒ 要注册表。别的测试文件里那个在各自的匿名命名空间里，拿不到，
+// 所以这里自建一个（与 TestRecipeDoc.cpp 里的 docRegistry 同一套写法）
+ToolRegistry& mgrRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+}   // namespace
+
+TEST_CASE("配方迁移: 仓库里的真实方案能拆成流程 + 配方，再装回来一模一样") {
+    // aa_corner.json 是仓库里跑得最多的那份（无头验收用的就是它），8 个节点、带 ROI 与资产路径
+    // 20260922 ZJH 用 **exe 旁那份部署副本**而不是仓库里的源文件：那才是真正出货的那一份，
+    // 而且不依赖测试进程的工作目录在仓库的哪一层
+    const QString strSrc = QCoreApplication::applicationDirPath() + QStringLiteral("/recipes/aa_corner.json");
+    if (!QFileInfo::exists(strSrc)) return;   // 仓库布局变了就跳过，不因为找不到文件把别人的闸门弄红
+
+    Solution orig;
+    QString strErr;
+    REQUIRE_MESSAGE(orig.load(strSrc, &strErr), strErr.toStdString());
+    REQUIRE(orig.stations.size() >= 1);
+    const int nNodesBefore = orig.stations.at(0).flow.nodes.size();
+    REQUIRE(nNodesBefore >= 5);   // 确认真的是那份复杂方案，不是个空壳
+
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    RecipeManager mgr(orig, strSrc);
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("迁移出来的配方"), &strErr), strErr.toStdString());
+
+    // 拆出来的两份文件都要在
+    const QString strFlowPath = flowDirOf(dir.path()) + QLatin1Char('/')
+                              + RecipeDoc::flowFileName(flowNameOf(orig));
+    REQUIRE(QFileInfo::exists(strFlowPath));
+    const QString strRecipePath = dir.path() + QStringLiteral("/迁移出来的配方.recipe.json");
+    REQUIRE(QFileInfo::exists(strRecipePath));
+
+    // **装回来要与原方案逐项一致**——这是迁移唯一有意义的判据。
+    // 只检查"文件生成了"是不够的：生成一个空壳也能让那个断言通过
+    Solution back;
+    QStringList lstWarn;
+    REQUIRE_MESSAGE(loadSolutionFile(strRecipePath, flowDirOf(dir.path()), mgrRegistry(),
+                                     &back, &strErr, &lstWarn), strErr.toStdString());
+    CHECK(lstWarn.isEmpty());   // 节点一一对上，没有"按缺省补了谁"
+    REQUIRE(back.stations.size() == orig.stations.size());
+    REQUIRE(back.stations.at(0).flow.nodes.size() == nNodesBefore);
+
+    // 逐节点比参数：键集合与每个值都要一模一样。迁移把某个参数悄悄改了值，
+    // 现场的表现是"换了个配方结果就不对了"，而没人会想到是迁移干的
+    for (int i = 0; i < nNodesBefore; ++i) {
+        const FlowNode& a = orig.stations.at(0).flow.nodes.at(i);
+        const FlowNode& b = back.stations.at(0).flow.nodes.at(i);
+        CHECK(a.strName == b.strName);
+        CHECK(a.strType == b.strType);
+        QStringList ka = a.params.keys(); ka.sort();
+        QStringList kb = b.params.keys(); kb.sort();
+        CHECK_MESSAGE(ka == kb, ("节点 " + a.strName + " 的参数键集合变了").toStdString());
+        for (const QString& strKey : ka) {
+            CHECK_MESSAGE(a.params.value(strKey) == b.params.value(strKey),
+                          ("节点 " + a.strName + " 的参数 " + strKey + " 值变了").toStdString());
+        }
     }
 }
