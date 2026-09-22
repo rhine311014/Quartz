@@ -1,9 +1,20 @@
 #include "ScreenLayout.h"
+#include <algorithm>   // 20260922 ZJH clampWindowMinimum 用 std::min
 
 #include <QJsonArray>
 #include <QJsonValue>
 
 namespace quartz::ui {
+
+// 20260922 ZJH 见头文件。两条边各自钳，互不影响——只在宽度上超标时不该连高度一起压
+QSize clampWindowMinimum(QSize szWant, QSize szAvail) {
+    // 20260922 ZJH 屏幕尺寸拿不到（无头 / 多屏拔掉了）时原样返回：
+    // 宁可不钳，也不要凭一个非法的屏幕尺寸把窗口压成一条缝
+    if (szAvail.width() <= 0 || szAvail.height() <= 0) return szWant;
+    return QSize(std::min(szWant.width(),  szAvail.width()),
+                 std::min(szWant.height(), szAvail.height()));
+}
+
 
 bool PanelPlacement::operator==(const PanelPlacement& o) const {
     return strId == o.strId && nCol == o.nCol && nRow == o.nRow

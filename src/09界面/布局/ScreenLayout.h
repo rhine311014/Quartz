@@ -11,12 +11,33 @@
 // 代价是拖不出 1 像素级的微调，换来的是任何一次拖拽的结果都是"能用的屏幕"。
 //
 // 设计文档：docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md
+#include <QSize>   // 20260922 ZJH clampWindowMinimum 的参数与返回值
 #include <QJsonObject>
 #include <QString>
 #include <QVariantMap>   // 20260915 ZJH M8-T3 第三刀：控件绑定
 #include <QVector>
 
 namespace quartz::ui {
+
+// 20260922 ZJH **窗口最小尺寸的兜底判据**（用户 09-22：「退出按钮不见了」）。
+//
+// 这是一整类故障的通用防线，不是某一处的补丁。症状每次都一样：某个子部件的
+// minimumSizeHint 变大（一个不省略的 QLabel、一个要显示 1000000000.000 的数值框、
+// 一条新加的长文案），经布局层层上传，把**窗口的最小尺寸顶到比屏幕还大**。
+// Qt 会老老实实满足那个最小值——于是无边框全屏窗口比屏幕更宽，
+// 右侧那段（恰好是「系统设置 / 主题 / **退出**」）被推到屏幕外，用户连退出都点不到，
+// 而窗口没有标题栏可拖、也拖不回来。这个坑 09-20 踩过一次（那次是不省略的 QLabel），
+// 09-22 窗口收敛之后又踩一次（这次是 varMax=1e9 的数值框）。
+//
+// 与其每次去追是谁把最小值顶大的，不如立一条硬规矩：**窗口的最小尺寸永远不许超过屏幕可用区**。
+// 超了就钳掉——代价是某些内容会被挤或需要滚动，而收益是"界面还能用、退出还点得到"。
+// 任何时候这个交换都划算。
+//
+// 抽成纯函数是为了能被单元用例钉住：宿主是 QWidget，测试进程只有 QCoreApplication，
+// 建部件会当场中止，而这条判断只是两个尺寸相比。
+//   szWant  —— 布局算出来的最小尺寸（QWidget::minimumSizeHint）
+//   szAvail —— 屏幕**可用**区（QScreen::availableGeometry，已扣掉任务栏）
+QSize clampWindowMinimum(QSize szWant, QSize szAvail);
 
 // 20260914 ZJH 网格尺寸。12 列是抄 CSS 栅格的老习惯（能被 2/3/4/6 整除，二等分三等分四等分都不留零头）；
 // 8 行配 16:10 的屏幕，每格接近正方形，拖起来的手感与看到的比例一致

@@ -199,6 +199,14 @@ public slots:
     // Solution::setParam 既有热更新链）之后调用。「参数」页签是只读镜像，重新从方案读一遍当前正显示的节点即可
     void refreshParams();
 
+    // 20260922 ZJH **窗口最小尺寸的最后一道防线**（用户 09-22：「退出按钮不见了」）。
+    // 判据在纯函数 clampWindowMinimum（有单元用例）：最小尺寸永远不许超过屏幕可用区。
+    // 为什么要在**窗口这一层**再兜一次，而不是只修属性面板那一处：顶大最小值的部件
+    // 每次都不一样（09-20 是不省略的 QLabel，09-22 是 varMax=1e9 的数值框），
+    // 逐个去追追不完；而后果每次都一样且极严重——窗口比屏幕宽、没有标题栏可拖、
+    // 「退出」被推出屏幕外，用户只能去任务管理器杀进程。
+    QSize minimumSizeHint() const override;
+
 protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 20260904 ZJH 关窗自动存（设计 §6.5）
 

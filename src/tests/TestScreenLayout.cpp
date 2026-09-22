@@ -300,3 +300,45 @@ TEST_CASE("ScreenLayout: 控件实例——加一个分配 种类#序号 并摆�
     CHECK(panelTitleOf(*layout.find(strBtn)) == QStringLiteral("按钮 · 开机"));
     CHECK_FALSE(layout.setConfig(QLatin1String(PanelId::kImage), cfgBtn));
 }
+
+// 20260922 ZJH **窗口最小尺寸的兜底**（用户 09-22：「整体画面又变了，退出按钮不见了」）。
+//
+// 实测机理：`拟合直线` 的「角度容差」varMax = 1e9、三位小数，编辑器是个要显示
+// `1000000000.000°` 的 QDoubleSpinBox——量过它最小宽 **138 px**，普通参数只要 **62 px**。
+// 这 76 px 被运行画面那个 12 列等拉伸网格放大：属性面板占 3 列，它要 W 则网格要 4W，
+// 于是窗口被撑得比屏幕还宽，顶栏右侧「系统设置 / 主题 / **退出**」整段被推出屏幕。
+// 窗口无边框、没有标题栏可拖，用户只能去任务管理器杀进程。
+//
+// 同一类故障 09-20 已经踩过一次（那次是不省略的 QLabel）。与其每次追是谁顶大的，
+// 不如立一条硬规矩并用用例钉死：**窗口最小尺寸永远不许超过屏幕可用区**。
+TEST_CASE("窗口最小尺寸兜底: 永远不许超过屏幕，否则退出按钮会被推出屏幕外") {
+    const QSize screen(1707, 1019);   // 实测本机：2560×1600 @150% 扣掉任务栏
+
+    SUBCASE("正常情况原样放行，不要平白把窗口压小") {
+        CHECK(clampWindowMinimum(QSize(1257, 655), screen) == QSize(1257, 655));
+    }
+
+    SUBCASE("**宽度超标就钳**——这一条就是那个 bug") {
+        // 属性面板一撑，窗口最小宽顶到 2000。不钳的话 Qt 会老老实实满足它，
+        // 窗口比屏幕宽 293 px，右边那段（含「退出」）落在屏幕外
+        CHECK(clampWindowMinimum(QSize(2000, 655), screen).width() == 1707);
+    }
+
+    SUBCASE("高度超标同样钳") {
+        CHECK(clampWindowMinimum(QSize(1257, 1400), screen).height() == 1019);
+    }
+
+    SUBCASE("两条边各自钳，互不影响") {
+        // 只在宽度上超标时不该连高度一起压——那会让本来放得下的内容平白出现纵向滚动条
+        const QSize got = clampWindowMinimum(QSize(2000, 655), screen);
+        CHECK(got.width() == 1707);
+        CHECK(got.height() == 655);     // 高度没超标，原样
+    }
+
+    SUBCASE("屏幕尺寸非法时原样返回，不要凭它把窗口压成一条缝") {
+        // 无头 / 多屏被拔掉 / screen() 返回空——此刻宁可不钳
+        CHECK(clampWindowMinimum(QSize(1257, 655), QSize()) == QSize(1257, 655));
+        CHECK(clampWindowMinimum(QSize(1257, 655), QSize(0, 0)) == QSize(1257, 655));
+        CHECK(clampWindowMinimum(QSize(1257, 655), QSize(-1, -1)) == QSize(1257, 655));
+    }
+}

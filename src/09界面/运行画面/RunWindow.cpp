@@ -37,6 +37,7 @@
 #include <QLabel>          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示
 #include <QGridLayout>   // 20260914 ZJH 用户 09-14「界面编辑」：中央区改成 12×8 网格
 #include <QTabWidget>
+#include <QScreen>   // 20260922 ZJH 窗口最小尺寸兜底：要拿屏幕可用区比
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
 #include <QVBoxLayout>
 #include <algorithm>
@@ -724,6 +725,16 @@ void RunWindow::syncFlowEditorStation(bool bForce) {
     // 20260922 ZJH 不传节点名：本窗口的左栏也有节点选择，但"打开编辑器时顺便选中某个节点"
     // 是「编辑流程」那个入口的语义，换工位时不该顺手改用户在画布上的选中
     m_pFlowEditor->openStation(strStation);
+}
+
+// 20260922 ZJH 见头文件。钳掉超过屏幕的那部分——代价是内容被挤或要滚动，
+// 收益是"界面还能用、退出还点得到"，任何时候这个交换都划算
+QSize RunWindow::minimumSizeHint() const {
+    const QSize szWant = QMainWindow::minimumSizeHint();
+    // 20260922 ZJH 用**本窗口所在那块屏**的可用区（多屏时各屏分辨率可能不同），
+    // 且要 availableGeometry 而不是 geometry——后者不扣任务栏，钳出来的窗口下沿会被任务栏盖住
+    const QScreen* pScr = screen();
+    return clampWindowMinimum(szWant, pScr ? pScr->availableGeometry().size() : QSize());
 }
 
 void RunWindow::applyPanels() {

@@ -154,6 +154,14 @@ void PropertyPanel::refresh() {
     rebuild();
 }
 
+// 20260922 ZJH 见头文件。数字取 260：够装下「直线度上限」这种五字标签 + 一个普通数值框，
+// 再窄就连参数名都看不全了；而 260 × (12/3) = 1040，远在任何现代屏幕的宽度之内
+QSize PropertyPanel::minimumSizeHint() const {
+    constexpr int kMaxMinWidth = 260;   // 本面板愿意向外宣告的最大"最小宽度"
+    const QSize base = QWidget::minimumSizeHint();
+    return QSize(std::min(base.width(), kMaxMinWidth), base.height());
+}
+
 void PropertyPanel::setReadOnly(bool bReadOnly) {
     if (m_bReadOnly == bReadOnly) return;   // 20260907 ZJH 没变化不用重建，避免无谓的整树重造
     m_bReadOnly = bReadOnly;
