@@ -33,6 +33,14 @@ public:
 
     void setAssembler(StopAllFn fnStop, BuildFn fnBuild, StartAllFn fnStart);
 
+    // 20260922 ZJH **装载器**（配方层，用户 09-22）。缺省是 Solution::load，也就是今天的行为；
+    // 组合根注入一个认得 `.recipe.json` 的版本（loadSolutionFile）之后，换型就能切到配方上。
+    // 为什么走注入而不是让本类直接认配方：本类**刻意不认识** SolutionAssembler，
+    // 为的是回滚那条几乎撞不到的路径可以被完整单测（见类头注释）；认配方要拖进 ToolRegistry
+    // 与流程目录两样东西，那条测试上的好处就没了。装载器同理——注进来的是"怎么装"，不是装配器
+    using LoadFn = std::function<bool(const QString& strPath, Solution* pOut, QString* pErr)>;
+    void setLoader(LoadFn fnLoad) { m_fnLoad = std::move(fnLoad); }
+
     // 20260914 ZJH 重扫方案目录。换型前不自动扫——扫盘是几十毫秒的事，摆在换型路径上会让节拍里
     // 多一段与换型本身无关的等待；界面在打开下拉菜单时调它就够了
     void rescan(const QString& strDir);
@@ -68,6 +76,7 @@ private:
     QString             m_strCurrentPath;
     QVector<RecipeInfo> m_vecRecipes;
     QStringList         m_lstScanErrors;
+    LoadFn      m_fnLoad;   // 20260922 ZJH 空 = 用 Solution::load（今天的行为）
     StopAllFn           m_fnStop;
     BuildFn             m_fnBuild;
     StartAllFn          m_fnStart;

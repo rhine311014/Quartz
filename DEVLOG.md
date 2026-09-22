@@ -2,6 +2,37 @@
 
 ## [2026-09-22]
 
+### 13:50 - P1 收尾：三条装载路径统一走同一个装载器
+- **修改文件**: `src/01视觉内核/RecipeDoc.{h,cpp}`、`src/01视觉内核/RecipeManager.{h,cpp}`、
+  `src/10应用/main.cpp`、`src/10应用/HeadlessRunner.cpp`、`src/tests/TestRecipeDoc.cpp`
+- **修改类型**: 新增 + 修复
+- **修改内容**: 13:05 那条只做了数据模型，**换型真正走的那条路还没接**——`switchToPath` 调的是
+  `Solution::load`，切到一份 `.recipe.json` 会装出一个没有工位的空壳。本条补齐。
+
+  新增 `loadSolutionFile(路径, 流程目录, 注册表, ...)`：有 `flow` 键就当配方（读配方 → 按 flow 名
+  读流程 → 合成），否则原路 `Solution::load`。**认配方靠文件内容里有没有 `flow` 键，不靠后缀名**——
+  现场重命名文件是常事，而「里面写着挂在哪条流程上」是这份文件的本质属性，改名改不掉。
+
+  `RecipeManager` 加了一个**注入的**装载器（`setLoader`），缺省仍是 `Solution::load`。
+  走注入而不是让它直接认配方，理由与它当初刻意不认识 `SolutionAssembler` 一样：
+  认配方要拖进 `ToolRegistry` 与流程目录两样东西，回滚那条几乎撞不到的路径就没法单测了。
+
+  **流程目录定在 `<recipes>/flows/`**，与计划文档里写的 `<root>/flows/` 不同。改动理由：
+  配方与它引用的流程是**一起部署**的（P4 要把它们拷到从机上），一个目录拷过去比两个目录各拷一次
+  少一次出错机会，也不会出现「配方拷了、流程忘了」的半套。
+- **端到端验证抓到一个真缺口，而且是那种会一路带到现场的**: 造了一份真流程 + 真配方
+  （从 `aa_corner` 现拆），用 `--headless --solution 某配方.recipe.json` 跑——
+  **`stations=0`，而且退出码 0**。原因是装载路径**一共有三条**（GUI 启动、换型、无头），
+  我只接了换型那条。另外两条各自直接调 `Solution::load`。
+  单元用例一条都照不出这件事：它们测的是 `loadSolutionFile` 本身，而缺口在"谁调它"。
+  三条统一之后重跑：`solution=验证配方A stations=1`、**`runs=20 ok=20 pass=20`**——
+  整条链（认出配方 → 读流程 → 合成 → 装配 → 真 HALCON 跑满 20 帧）实跑通过。
+  验证用的那两个文件跑完即删，用户现场那份 `default.json` 与两个备份一个字没动。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1050 passed / 0 failed / 1 skipped**
+  （24331 断言）；无头**两种格式各跑一遍**——老格式 `aa_corner` `ok=20 pass=20`、
+  配方格式 `ok=20 pass=20`，退出码均 0；GUI 干净退出码 0、当日 `[ERROR]` 0 条。
+- **关联功能**: 配方层 / 换型 / 无头
+
 ### 13:05 - P1 配方层的数据模型与加载
 - **修改文件**: 新增 `src/01视觉内核/RecipeDoc.{h,cpp}`、`src/tests/TestRecipeDoc.cpp`；
   改 `src/01视觉内核/RecipeCatalog.{h,cpp}`、`src/tests/TestRecipeCatalog.cpp`、两处 CMakeLists

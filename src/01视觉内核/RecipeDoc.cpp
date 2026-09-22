@@ -194,6 +194,43 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     return true;
 }
 
+QString flowDirOf(const QString& strRecipeDir) {
+    return strRecipeDir + QStringLiteral("/flows");   // 见头文件：与配方一起部署，一个目录拷过去
+}
+
+bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
+                      Solution* pOut, QString* pErr, QStringList* pWarn) {
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("loadSolutionFile: 输出指针为空"); return false; }
+
+    // 20260922 ZJH 先看它是不是配方。判据用**文件内容里有没有 flow 键**而不是文件名后缀：
+    // 现场重命名文件是常事，而"里面写着它挂在哪条流程上"是这份文件的本质属性，改名改不掉。
+    // 读不开 / 不是 JSON 这类错交给下面的 Solution::load 统一报（免得同一个错报两遍、措辞还不一样）
+    QFile probe(strPath);
+    bool bIsRecipe = false;
+    if (probe.open(QIODevice::ReadOnly)) {
+        const QJsonDocument doc = QJsonDocument::fromJson(probe.readAll());
+        bIsRecipe = doc.isObject() && !doc.object().value(QStringLiteral("flow")).toString().isEmpty();
+    }
+    if (!bIsRecipe) return pOut->load(strPath, pErr);   // 老的整份方案，原路不动
+
+    RecipeDoc recipe;
+    if (!recipe.load(strPath, pErr)) return false;
+
+    const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(recipe.strFlow);
+    Solution flow;
+    QString strFlowErr;
+    if (!flow.load(strFlowPath, &strFlowErr)) {
+        // 20260922 ZJH 这条错要说得非常具体：现场最容易撞上的就是"配方拷过来了、流程没拷"。
+        // 只说"装载失败"的话，人会去翻配方文件，而问题根本不在那儿
+        if (pErr) {
+            *pErr = QStringLiteral("配方「%1」要的流程「%2」读不了：%3（找的是 %4）")
+                        .arg(recipe.strName, recipe.strFlow, strFlowErr, strFlowPath);
+        }
+        return false;
+    }
+    return composeSolution(flow, recipe, registry, pOut, pErr, pWarn);
+}
+
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName) {
     RecipeDoc doc;
     doc.strName = strRecipeName;

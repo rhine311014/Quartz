@@ -96,7 +96,12 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr) {
     // 可能已经被改了一半（fromJson 是逐字段填的），那份半成品比原来那份还糟
     Solution loaded;
     QString strLoadErr;
-    if (!loaded.load(strPath, &strLoadErr)) {
+    // 20260922 ZJH 装载走注入的装载器（配方层）。没注入时就是 Solution::load——也就是今天的行为，
+    // 所以既有用例一条都不用改。注入之后 `.recipe.json` 会被合成成一份完整的 Solution，
+    // 下面的编排（赋值 / 重装配 / 启动 / 回滚）对两种格式一视同仁，一个字都不用分岔
+    const bool bLoaded = m_fnLoad ? m_fnLoad(strPath, &loaded, &strLoadErr)
+                                  : loaded.load(strPath, &strLoadErr);
+    if (!bLoaded) {
         if (pErr) *pErr = QStringLiteral("换型失败：读不了 %1（%2）").arg(strWhat, strLoadErr);
         QString strBackErr;
         // 20260914 ZJH 方案没动过，但已经停机了——必须把原来那份重新装配启动，否则产线停在那里，

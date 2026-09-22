@@ -18,6 +18,7 @@
 #include "CrashGuard.h"
 #include "DisplayThrottle.h"
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
+#include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
 #include "EditorWindow.h"   // 20260907 ZJH U1-b Task 6：流程编辑器窗口，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
@@ -332,11 +333,19 @@ int main(int argc, char* argv[]) {
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
                                   : (QFile::exists(quartz::vision::Solution::defaultPath()) ? quartz::vision::Solution::defaultPath() : QString());
     if (!strSolutionPath.isEmpty()) {
-        if (!solution.load(strSolutionPath, &strErr)) {
+        // 20260922 ZJH **启动这条路也要认配方**（配方层，用户 09-22）。一开始只把装载器接在换型上，
+        // 结果 `--headless --solution 某配方.recipe.json` 装出一个 stations=0 的空壳——
+        // 端到端一跑就现形了。配方文件既然是一等公民，双击启动/命令行指定/换型三条路
+        // 必须用**同一个**装载器，不能各走各的
+        QStringList lstWarn;
+        const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
+        if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
             QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案加载失败：%1").arg(strErr));
             shutdownFoundation();
             return 6;
         }
+        // 20260922 ZJH 告警不拦启动（流程加了节点、配方里有已删节点都不该开不了机），但必须留痕
+        for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
     } else {
         solution = quartz::vision::Solution::makeDefault();
     }
@@ -656,6 +665,18 @@ int main(int argc, char* argv[]) {
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
     pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
+    // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：
+    // `.recipe.json` 先读配方再按 flow 名读流程然后合成，老的整份 `.json` 原路不动。
+    // registry 在这里是长命对象（main 的栈上，比 recipeMgr 活得久），捕引用安全
+    recipeMgr.setLoader([&registry](const QString& strPath, quartz::vision::Solution* pOut, QString* pErr) {
+        QStringList lstWarn;
+        const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
+        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn);
+        // 20260922 ZJH 告警不拦装载（流程加了节点、配方里有已删节点，都不该让换型失败），
+        // 但**必须留痕**：不然用户看到的是"换成功了"，而某个节点其实跑的是缺省参数
+        for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
+        return bOk;
+    });
     recipeMgr.setAssembler(
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，

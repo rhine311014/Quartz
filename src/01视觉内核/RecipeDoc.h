@@ -87,6 +87,18 @@ QString flowNameOf(const Solution& sol);
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
 
+// 20260922 ZJH **两种格式都认的装载入口**。换型走的就是它。
+//   · `.recipe.json`（有 flow 键）→ 读配方 → 按 flow 名去 strFlowDir 里读流程 → 合成
+//   · 其它 `.json`（老的整份方案）→ 直接 Solution::load
+// 老格式零迁移这件事就落在这一个分支上：用户现场那份、仓库里那 10 份，一个字都不用改。
+//
+// **流程目录定在 `<recipes>/flows/` 而不是与 recipes 平级的 `<root>/flows/`**（与计划文档里
+// 写的略有出入，这里是深思后的改动）：配方与它引用的流程是**一起部署**的——P4 要把它们拷到
+// 从机上，一个目录拷过去比两个目录各拷一次少一次出错机会，也不会出现"配方拷了、流程忘了"的半套。
+QString flowDirOf(const QString& strRecipeDir);
+bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
+                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+
 // 20260922 ZJH **反向**：从一份跑着的 Solution 抽出配方（「另存为新配方」与 P5 的迁移按钮都要）。
 // 抽的是全部节点的全量参数；流程名由调用方给（它知道这份 Solution 是照哪个流程装的）
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName);

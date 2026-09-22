@@ -1,4 +1,6 @@
 #include "HeadlessRunner.h"
+
+#include "RecipeDoc.h"   // 20260922 ZJH 配方层：三条装载路径共用同一个装载器
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，无头模式也要能跑真机（Task 8）
 #include "Clock.h"
 #include "CrashGuard.h"
@@ -133,13 +135,25 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     SolutionAssembler assembler(registry, &camHost);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
+    // 20260922 ZJH **配方层**（用户 09-22）：无头是第三条装载路径（GUI 启动、换型、无头），
+    // 三条必须用**同一个**装载器。这一条是端到端跑出来才发现的——先只接了换型，
+    // `--headless --solution 某配方.recipe.json` 当场装出 stations=0 的空壳，还退出码 0，
+    // 也就是说**不做端到端验证的话，这个缺口会一路带到现场**
+    QStringList lstRecipeWarn;
+    const QString strFlowDir = flowDirOf(quartz::foundation::Paths::recipes());
+    auto loadOne = [&](const QString& strPath) {
+        return loadSolutionFile(strPath, strFlowDir, registry, &solution, &strErr, &lstRecipeWarn);
+    };
     if (!opt.strSolution.isEmpty()) {
-        if (!solution.load(opt.strSolution, &strErr)) { out << "solution load failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 6; }
+        if (!loadOne(opt.strSolution)) { out << "solution load failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 6; }
     } else if (QFile::exists(Solution::defaultPath())) {
-        if (!solution.load(Solution::defaultPath(), &strErr)) { out << "solution load failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 6; }
+        if (!loadOne(Solution::defaultPath())) { out << "solution load failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 6; }
     } else {
         solution = Solution::makeEmpty(QStringLiteral("空方案"));
     }
+    // 20260922 ZJH 告警不拦运行，但要打出来——无头常被拿来做验收，「某节点跑的是缺省参数」
+    // 这件事必须出现在验收日志里，不能只在界面上提示
+    for (const QString& strWarn : lstRecipeWarn) out << "recipe warn: " << strWarn << "\n";
     out << "solution=" << solution.strName << " stations=" << solution.stations.size() << "\n";
     for (const StationDef& def : solution.stations) {
         out << "station " << def.strName << " trigger=" << triggerModeName(def.trigger) << " nodes=" << def.flow.nodes.size() << "\n";

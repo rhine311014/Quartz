@@ -12,6 +12,7 @@
 #include "PluginHost.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QDir>
 #include <QTemporaryDir>
 
 using namespace quartz::vision;
@@ -309,5 +310,71 @@ TEST_CASE("配方文档: 存盘用原子写，半截文件不会顶掉好文件"
         QString strWhy;
         CHECK_FALSE(bad.load(strBad, &strWhy));
         CHECK_FALSE(strWhy.isEmpty());
+    }
+}
+
+// 20260922 ZJH **装载入口**：换型真正走的那条路。两种格式都要认，而且老格式一个字都不用改——
+// 用户现场那份、仓库里那 10 份方案的命都系在这条分支上
+TEST_CASE("配方装载: 两种格式都认，老的整份方案原路不动") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = flowDirOf(dir.path());
+    REQUIRE(QDir().mkpath(strFlowDir));
+
+    // 一份流程 + 一份挂在它上面的配方
+    Solution flow = makeFlowDoc();
+    QString strErr;
+    REQUIRE(flow.save(strFlowDir + QStringLiteral("/AA区圆角.flow.json"), &strErr));
+    RecipeDoc recipe = makeRecipe(0.62);
+    const QString strRecipePath = dir.path() + QStringLiteral("/φ8小件.recipe.json");
+    REQUIRE(recipe.save(strRecipePath, &strErr));
+
+    SUBCASE("装配方：读配方 → 找流程 → 合成，出来就是一份能跑的方案") {
+        Solution out;
+        QStringList lstWarn;
+        REQUIRE(loadSolutionFile(strRecipePath, strFlowDir, docRegistry(), &out, &strErr, &lstWarn));
+        CHECK(out.stations.size() == 1);                            // 工位来自流程
+        CHECK(out.strName == QStringLiteral("φ8 小件"));            // 显示名来自配方
+        CHECK(flowNameOf(out) == QStringLiteral("AA区圆角"));       // 身份还在
+        CHECK(findNode(out, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+              == doctest::Approx(0.62));                            // 参数来自配方
+    }
+
+    SUBCASE("装老的整份方案：原路走 Solution::load，一个字都不用改") {
+        // 这一条护着用户现场那份和仓库里那 10 份。判据故意用"有工位、名字是方案自己的名字"，
+        // 而不是"没报错"——没报错也可能装出一个空壳
+        const QString strOld = dir.path() + QStringLiteral("/老方案.json");
+        Solution legacy = makeFlowDoc();
+        legacy.strName = QStringLiteral("老方案");
+        REQUIRE(legacy.save(strOld, &strErr));
+
+        Solution out;
+        REQUIRE(loadSolutionFile(strOld, strFlowDir, docRegistry(), &out, &strErr));
+        CHECK(out.strName == QStringLiteral("老方案"));
+        CHECK(out.stations.size() == 1);
+        CHECK(out.stations.at(0).flow.nodes.size() == 2);
+    }
+
+    SUBCASE("认配方靠的是文件内容不是文件名——现场改名改不掉它的本质") {
+        // 把同一份配方存成一个完全不像配方的文件名，照样要认出来
+        const QString strOddName = dir.path() + QStringLiteral("/随手起的名字.json");
+        REQUIRE(recipe.save(strOddName, &strErr));
+        Solution out;
+        REQUIRE(loadSolutionFile(strOddName, strFlowDir, docRegistry(), &out, &strErr));
+        CHECK(out.stations.size() == 1);   // 真的合成了，不是当老方案装出一个空壳
+    }
+
+    SUBCASE("配方拷来了、流程没拷——报错要指着流程说，别让人去翻配方") {
+        // 现场最容易撞上的一条。只说"装载失败"的话，人会去翻配方文件，而问题根本不在那儿
+        RecipeDoc orphan = makeRecipe(0.5);
+        orphan.strFlow = QStringLiteral("根本没拷过来的流程");
+        const QString strOrphanPath = dir.path() + QStringLiteral("/孤儿.recipe.json");
+        REQUIRE(orphan.save(strOrphanPath, &strErr));
+
+        Solution out;
+        QString strWhy;
+        CHECK_FALSE(loadSolutionFile(strOrphanPath, strFlowDir, docRegistry(), &out, &strWhy));
+        CHECK(strWhy.contains(QStringLiteral("根本没拷过来的流程")));   // 点名缺的是哪条流程
+        CHECK(strWhy.contains(QStringLiteral(".flow.json")));           // 也说出去哪儿找的
     }
 }
