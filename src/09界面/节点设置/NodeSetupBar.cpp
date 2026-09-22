@@ -90,7 +90,7 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     refreshTitleColor();
 }
 
-void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, const QString& strType) {
+void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, const QString& strType, bool bEnabled) {
     // 20260909 ZJH 三段用 " · " 连接，与运行画面 chip 的既有分隔符一致。两种情况只显示前两段：
     // ① 类型为空（未知算子 / 还没 open 过）——不留一个尾随的分隔符；
     // ② 节点名恰好就是类型的中文名（缺省方案里那个节点就叫「形状匹配」，很常见）——写成
@@ -98,6 +98,10 @@ void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, c
     const bool bSame = (strType == strNode);
     m_pChip->setText((strType.isEmpty() || bSame) ? QStringLiteral("%1 · %2").arg(strStation, strNode)
                                                   : QStringLiteral("%1 · %2 · %3").arg(strStation, strNode, strType));
+    // 20260922 ZJH 停用的节点把这件事写在标题最后。**不是装饰**：停用的节点试跑时被
+    // FlowEngine 整个跳过（FlowEngine.cpp:107），在这里改的参数一个都不会生效，
+    // 而窗口其余部分看起来与正常节点毫无分别
+    if (!bEnabled) m_pChip->setText(m_pChip->text() + QStringLiteral("\u3000·\u3000已停用（试跑会跳过它）"));
 }
 
 void NodeSetupBar::setSourceText(const QString& strText) {

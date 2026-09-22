@@ -415,7 +415,7 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 而节点栏那条路只会给出方案里真有的名字。真走到这里说明方案在两者之间被改过，保持原样比写一个空标题好
     if (!pNode) return;
     const QString strType = ToolCatalog::info(pNode->strType).strDisplay;
-    m_pBar->setTitle(strStation, strNode, strType);
+    m_pBar->setTitle(strStation, strNode, strType, pNode->bEnabled);   // 20260922 ZJH 停用态要写进标题，见那里的注释
     // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
     setWindowTitle(QStringLiteral("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
 }
@@ -977,6 +977,28 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
             const QVector<double> vecProfile = toDoubles(result.scalars.value(strProfileKey));
             if (vecProfile.isEmpty()) {
                 m_pProfile->hide();
+                // 20260922 ZJH **空的时候要说清楚为什么**（用户 09-22：勾了「输出幅值曲线」、
+                // 试跑也成功，界面却「还是没有」）。实测他那份方案：节点 `上边` 的 outputProfile
+                // 确实是 true，但那个节点是**已停用**（enabled=false），
+                // 试跑时被 FlowEngine 整个跳过（FlowEngine.cpp:107），当然不会写曲线数据。
+                //
+                // 原来这里只是 hide()——用户看到的是一片空白，没有任何线索，
+                // 最自然的结论是"这功能坏了"。**静默地什么都不显示，是这一类问题里最贵的一种**：
+                // 他会去翻参数、重装模板、重启程序，而真正要做的只是在流程里把这个节点勾上。
+                // 三种原因分别说，每一种都直接给出下一步该做什么
+                if (const vision::StationDef* pDefHint = m_solution.station(m_strStation)) {
+                    if (const vision::FlowNode* pNodeHint = pDefHint->flow.node(m_strNode)) {
+                        const bool bHasKey = pNodeHint->params.contains(QStringLiteral("outputProfile"));
+                        if (!pNodeHint->bEnabled) {
+                            hint(QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
+                                                "到流程里把它勾上").arg(m_strNode), true);
+                        } else if (bHasKey && !pNodeHint->params.value(QStringLiteral("outputProfile")).toBool()) {
+                            hint(QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                        }
+                        // 20260922 ZJH 没有这个键 = 这个算子本来就不产曲线（多数算子如此），
+                        // 一声不吭才对——对着一个没有这功能的节点提示"去勾某个开关"更让人困惑
+                    }
+                }
             } else {
                 // 20260922 ZJH profileLen：每条剖面多长，用来把扁平数组切成多条叠画。
                 // 卡尺不输出这个字段（它只有一条），取到的是空表 ⇒ 0 ⇒ ProfileChart 按单条画，

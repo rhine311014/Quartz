@@ -317,3 +317,44 @@ TEST_CASE("拟合直线 09-22: 幅值曲线——缺省不输出，打开后 N �
         }
     }
 }
+
+// 20260922 ZJH **用户实机复现**：勾了「输出幅值曲线」、试跑成功，但图没出来（用户 09-22「还是没有」）。
+// 用他那份方案 `aa_corner.json` 里 `上边` 节点的**精确几何**复现：
+//   图 5472×3648（实测他那张 bmp）、lineRoi{row:898, col:4700, phi:0, len1:500, len2:150}、numMeasures 60。
+// 量测框跨列 4195..5205、行 748..1048，都在图内，理论上不该有一个框建不起来。
+TEST_CASE("拟合直线 09-22 复现: 用户那份 上边 的几何必须真的吐出曲线") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("lineRoi", QVariantMap{{"row", 898.0}, {"col", 4700.0}, {"phi", 0.0},
+                                  {"len1", 500.0}, {"len2", 150.0}});
+    ps.set("numMeasures", 60);
+    ps.set("measureWidth", 5.0);
+    ps.set("threshold", 40.0);
+    ps.set("outputProfile", true);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // 5472×3648，行 898 处一条水平阶跃边（上暗下亮），与他那张图的上边同一形态
+    HImage img; img.GenImageConst("byte", 5472, 3648); img = img.ScaleImage(0.0, 40.0);
+    HRegion lower; lower.GenRectangle1(898.0, 0.0, 3647.0, 5471.0);
+    img = img.PaintRegion(lower, 220.0, "fill");
+
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "上边";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+
+    const QVariantList lstProfile = table.scalar("上边.profile");
+    const QVariantList lstLen     = table.scalar("上边.profileLen");
+    // ① 这一条就是用户报的现象：空表 ⇒ 界面 hide ⇒ 「还是没有」
+    CHECK_MESSAGE(!lstProfile.isEmpty(), "profile 为空——界面会把整张图藏起来，正是用户报的现象");
+    REQUIRE(!lstLen.isEmpty());
+    const int nLen = lstLen.first().toInt();
+    CHECK(nLen > 1);
+    CHECK(lstProfile.size() % nLen == 0);
+    // ② 60 个量测点应当**全部**建得起来（框都在图内）。少于一半说明几何算错了
+    CHECK(lstProfile.size() / nLen > 30);
+}

@@ -27,7 +27,10 @@ public:
 
     // 20260909 ZJH 标题 chip：「<工位> · <节点> · <类型中文名>」。三段都来自方案配置、不完全可控，
     // 内部强制 PlainText（同 TopBar/EditorToolBar 三处 chip 的既有防御）
-    void setTitle(const QString& strStation, const QString& strNode, const QString& strType);
+    // 20260922 ZJH bEnabled = 这个节点在流程里有没有被勾上（用户 09-22 踩的坑：
+    // 对着一个**已停用**的节点调了半天参数、试跑还报 OK，界面从头到尾一个字都没提，
+    // 于是"为什么没有曲线"怎么也想不通）。停用态直接写进标题——这是整个窗口最显眼的位置
+    void setTitle(const QString& strStation, const QString& strNode, const QString& strType, bool bEnabled = true);
     // 20260909 ZJH 工作图来源那一格的文字（「当前帧」/「文件：xxx.png」/「无工作图」/「本地试跑回填」）
     void setSourceText(const QString& strText);
     // 20260909 ZJH 「试跑」「运行到此」的可用性：本地执行器忙、或图上编辑会话进行中时禁用。
