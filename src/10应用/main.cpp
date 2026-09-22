@@ -719,7 +719,12 @@ int main(int argc, char* argv[]) {
     // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
     // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
-        editor.close();
+        // 20260922 ZJH 窗口收敛第③步：编辑器已经不是窗口了（部件归运行画面摆），close() 对它没有意义。
+        // 改成显式调 requestClose()——草稿脏就问三选一、欠重建说一句、脏了存盘，一件不少。
+        // 返回值这里**有意丢弃**：主窗口已经在关了，此刻没有"中止关闭"这条路可走
+        // （运行画面自己的 closeEvent 已经 accept 过）。用户在三选一里选「取消」的语义退化成
+        // 「别应用、也别丢，就这样留着」——草稿本来就在方案文件之外，下次起来还在
+        (void)editor.requestClose();
         setup.close();
     });
     QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {

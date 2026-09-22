@@ -2,6 +2,34 @@
 
 ## [2026-09-22]
 
+### 23:10 - 窗口收敛第③步：编辑器摘掉窗口壳，并堵上退出时草稿会蒸发的风险
+- **修改文件**: `src/09界面/编辑器/{EditorWindow.h,EditorWindow.cpp}`、`src/10应用/main.cpp`
+- **修改类型**: 重构 + 修复
+- **修改内容**: 收尾。`EditorWindow` 从 `QMainWindow` 换成 `QWidget`，它现在是一个
+  **不露面的流程编辑控制器**——仍持有那六个部件、仍跑那 31 条接线与全部草稿逻辑，
+  但一个像素都不显示。全仓 grep `editor.show / raise / activateWindow` **零命中**。
+
+  为什么连基类也换：留着一个"从不 show 的 QMainWindow"就是个随时可能被人 `show()` 出来的空壳
+  （部件都不在里面了，摆出来是一扇白窗），而且它还带着 dock / 工具条区 / 状态栏那一整套用不上的机制。
+  换 `QWidget` 而不是 `QObject`，是因为属性面板等子部件在交出去之前需要一个 QWidget 当父。
+
+  **顺带堵掉一个第②步可能引入的真风险。** 退出前那套草稿收尾（脏了问三选一 / 欠重建说一句 / 脏了存盘）
+  原先挂在 `closeEvent` 上，靠 `main.cpp` 的 `editor.close()` 触发。
+  但本类第②步之后**从不显示自己**，而**隐藏部件调 `close()` 到底发不发 `closeEvent`，
+  依赖 Qt 内部语义**——一旦不发，用户关程序时那句「有未应用的改动，要不要保存」就悄悄没了，
+  草稿直接蒸发且不报任何错。**这种事不该赌 Qt 的实现细节**：正文搬进 `requestClose()`，
+  `main.cpp` 显式调；`closeEvent` 退化成一层薄壳转调它（万一将来又有人把它当窗口显示，那条路照样对）。
+- **一处语义退化，如实记下**: `requestClose()` 的返回值在 `main.cpp` 那个调用点**有意丢弃**——
+  主窗口已经在关了，此刻没有"中止关闭"这条路可走（运行画面自己的 `closeEvent` 已经 accept 过）。
+  用户在三选一里选「取消」的语义退化成「别应用、也别丢，就这样留着」，
+  草稿本来就在方案文件之外，下次起来还在。
+- **窗口清点（本次收敛的最终结果）**: `QMainWindow` 从 **3 个减到 2 个**
+  （运行画面 + 节点设置），对话框 11 个不变。实机截图确认起程序只有主窗口。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1066 passed / 0 failed / 1 skipped**
+  （24712 断言）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；
+  GUI 干净退出码 0、当日 `[ERROR]` 0 条；调机态实机截图复查。
+- **关联功能**: 窗口收敛
+
 ### 22:35 - 窗口收敛第②步：编辑器整个进主窗口，不再是独立窗口
 - **修改文件**: `src/09界面/编辑器/{EditorWindow.h,EditorWindow.cpp,EditorToolBar.h,EditorToolBar.cpp}`、
   `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,TopBar.h,TopBar.cpp}`、`src/10应用/main.cpp`

@@ -40,7 +40,7 @@
 #include "ToolRegistry.h"
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
-#include <QMainWindow>
+#include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
 #include <functional>
 
@@ -59,7 +59,18 @@ class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
 
-class EditorWindow : public QMainWindow {
+// 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
+//
+// 它现在是一个**不露面的流程编辑控制器**：仍然持有画布/清单/工具目录/预览/属性面板/工具栏那六个部件、
+// 仍然跑着那 31 条接线与全部草稿逻辑，但那些部件被 `RunWindow::setFlowEditor()` 接管去摆在调机态里，
+// 本对象自己一个像素都不显示。
+//
+// 为什么连基类也要换掉，而不是留着一个"从不 show 的 QMainWindow"：
+//   · 留着就是个随时可能被人 show() 出来的空壳（部件都不在里面了，摆出来是一扇白窗）；
+//   · QMainWindow 带着 dock / 工具条区 / 状态栏那一整套本类已经用不上的机制；
+//   · 名字里的 "Window" 会继续误导读代码的人——这一点下一步改名时一并解决。
+// 换成 QWidget 而不是 QObject，是因为属性面板等子部件在交出去之前需要一个 QWidget 当父。
+class EditorWindow : public QWidget {
     Q_OBJECT
 public:
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
@@ -106,6 +117,13 @@ public:
     // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
     void fitCanvas();
+
+    // 20260922 ZJH **退出前的草稿收尾**（窗口收敛第③步）：草稿脏了问三选一、欠重建说一句、脏了存盘。
+    // 返回假 = 用户按了取消或应用失败，**调用方必须中止关闭**。
+    // 为什么做成显式方法而不是继续挂 closeEvent：本类第②步之后从不显示自己，
+    // 而隐藏部件调 close() 到底发不发 closeEvent 依赖 Qt 内部语义——赌错的代价是
+    // 用户关程序时那句「有未应用的改动」悄悄消失、草稿直接蒸发且不报错
+    bool requestClose();
 
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签

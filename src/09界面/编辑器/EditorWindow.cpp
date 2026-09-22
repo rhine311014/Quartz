@@ -47,9 +47,11 @@ namespace quartz::ui {
 
 EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strSolutionPath, QWidget* pParent)
-    : QMainWindow(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
-    setWindowTitle(QStringLiteral("Quartz 编辑器 · %1").arg(m_solution.strName));
-    resize(1500, 900);
+    : QWidget(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
+    // 20260922 ZJH 窗口收敛第③步：原先这里还有 setWindowTitle 与 resize(1500,900)——
+    // 本类已不是窗口（部件交给运行画面的调机态摆），标题栏与窗口尺寸都不再有落点，删掉。
+    // 版面尺寸那件事转由 RunWindow 的 12×8 网格决定，下面分割器那几行 setSizes 只在
+    // "没被接管"的退化路径上还有意义
     // 20260907 ZJH 关闭 = 隐藏（简报 Step 6）：main.cpp 把本窗口当单例持有，用户每次点「编辑流程」都回到
     // 同一个对象。WA_DeleteOnClose 本来就默认为假，这里显式写出来是为了让"关窗不会析构本对象"成为一条
     // 读代码时看得见的约定——closeEvent 里丢弃草稿后重载、保存方案那些收尾动作全都建立在"对象还活着"之上
@@ -113,13 +115,14 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     pMainSplit->setOpaqueResize(false);
     pMainSplit->setCollapsible(1, false);
 
-    auto* pCentral = new QWidget(this);
-    auto* pMainLayout = new QVBoxLayout(pCentral);
+    // 20260922 ZJH 窗口收敛第③步：不再有"中央部件"这个概念（本类已不是 QMainWindow），
+    // 直接把版面摆在自己身上。这份版面**只在没被 RunWindow 接管时才看得见**——
+    // 接管之后六个部件全被 reparent 走，这里剩下的是一个空布局，不占地方也不显示
+    auto* pMainLayout = new QVBoxLayout(this);
     pMainLayout->setContentsMargins(0, 0, 0, 0);
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pToolBar, 0);
     pMainLayout->addWidget(pMainSplit, 1);
-    setCentralWidget(pCentral);
 
     // 20260907 ZJH 画布认草稿模型：setModel 内部会 rebuildScene() 一次（此刻模型还是空的，画个空场景），
     // 真正的内容要等下面 setStations 触发的第一次 loadStation
@@ -1016,7 +1019,19 @@ void EditorWindow::onFlushed(const QString& strStation, const quartz::ui::Record
     if (!m_pPreview->view()->roiEditing()) m_pPreview->showRecord(latest, m_strPreviewNode);
 }
 
-void EditorWindow::closeEvent(QCloseEvent* pEvent) {
+// 20260922 ZJH **窗口收敛第③步：退出前的草稿收尾，改成显式调用**。
+//
+// 为什么非改不可：本类第②步之后**从不显示自己**（部件都交给运行画面的调机态摆了）。
+// 而原来这套收尾（草稿脏问三选一 / 欠重建说一句 / 脏了存盘）是挂在 closeEvent 上的，
+// 靠 main.cpp 的 `editor.close()` 触发。隐藏部件调 close() 到底发不发 closeEvent，
+// **依赖 Qt 内部语义**——一旦不发，用户关程序时那句「有未应用的改动，要不要保存」就悄悄没了，
+// 改了半天的草稿直接蒸发，而且不报任何错。这种事不该赌 Qt 的实现细节。
+//
+// 改法：正文搬进 requestClose()，调用方显式调。closeEvent 退化成一层薄壳转调它——
+// 万一将来又有人把本类当窗口显示，那条路照样对。
+//
+// 返回：真 = 可以走了；假 = 用户按了取消、或应用失败，**调用方必须中止关闭**
+bool EditorWindow::requestClose() {
     // 20260909 ZJH U1-d Task 6：原来这里第一句是 m_pSetup->cancelAll()（关窗收掉进行中的一切图上交互）。
     // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它
     // 自己那份会话；编辑器替它收既做不到也不该做（两个窗口各自独立开关）
@@ -1029,8 +1044,7 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
     if (m_model.dirty()) {
         const DraftChoice choice = askDraft();
         if (choice == DraftChoice::Cancel) {
-            pEvent->ignore();   // 用户说"我还没改完"：窗口不关，草稿原样留着
-            return;
+            return false;   // 用户说"我还没改完"：不关，草稿原样留着
         }
         if (choice == DraftChoice::Apply) {
             // 20260907 ZJH 应用失败不关窗：关掉（= 隐藏）会让用户以为改动已经处理完了，下次打开才发现
@@ -1040,10 +1054,7 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
             // ② replaceFlow 成功、只是运行重建失败——applyTopology 那一支**已经** markApplied，草稿与方案
             // 一致（dirty 为假），留下的是 m_bRebuildPending 这个"运行还没跟上"的另一个事实。两种情形下
             // 「不关窗」的理由都成立，但成立的原因不同，不能再笼统说成"草稿还在"
-            if (!applyTopology()) {
-                pEvent->ignore();
-                return;
-            }
+            if (!applyTopology()) return false;
         } else {
             // 20260907 ZJH 丢弃：立刻从方案重载一份干净草稿，而不是等下次 openStation 才收拾。窗口只是隐藏，
             // 对象连同画布上那份已经被用户放弃的拓扑一起活着；隐藏期间 onFlushed 仍会按草稿给节点上色，
@@ -1079,7 +1090,15 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
             QZ_LOGI("EditorWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
         }
     }
-    pEvent->accept();   // 20260907 ZJH 走到这里就一定关（= 隐藏）；存盘成败不是"是否允许关闭"的门禁
+    return true;   // 20260907 ZJH 走到这里就一定放行；存盘成败不是"是否允许关闭"的门禁
 }
+
+// 20260922 ZJH 窗口收敛第③步：本类已不再显示自己，这层薄壳只为"万一将来又有人把它当窗口显示"留着。
+// 正文全在 requestClose()——两条路必须是同一份代码，分成两份迟早有一处改了另一处没改
+void EditorWindow::closeEvent(QCloseEvent* pEvent) {
+    if (requestClose()) pEvent->accept();
+    else                pEvent->ignore();
+}
+
 
 }
