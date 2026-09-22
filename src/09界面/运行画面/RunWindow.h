@@ -8,14 +8,10 @@
 #include "PreviewBridge.h"
 #include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
-// 20260922 ZJH 窗口收敛第①步（D1：三窗口收敛为一主窗口）。调机态中央区要摆的两块部件与它们的模型，
-// 本来住在 EditorWindow 那个独立窗口里。三者都是**独立类**，构造签名全是 `explicit X(QWidget*)`，
-// 实现里搜 parentWidget() / window() / qobject_cast<EditorWindow 零命中——原样挂过来即可，它们一行都不用改。
-// 用完整 include 而不是前向声明，是照本文件既有风格（RailBar/PropertyPanel/StationGrid 都这么写），
-// 而且 m_flowModel 按值持有本来就要完整类型
-#include "FlowCanvas.h"
+// 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由 EditorWindow 交过来（见 setFlowEditor），
+// 本窗口只按 QWidget* 摆它们，不需要认识 FlowCanvas / FlowListView 的具体类型。
+// 仍然要 FlowCanvasModel.h：里面的自由函数 shouldReloadFlow 是"要不要重装"的判据（纯函数，有单元用例）
 #include "FlowCanvasModel.h"
-#include "FlowListView.h"
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
@@ -53,6 +49,10 @@ class QGridLayout;     // 20260914 ZJH 用户 09-14「界面编辑」：中央�
 
 namespace quartz::ui {
 
+// 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
+// 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
+class EditorWindow;
+
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
 
@@ -87,6 +87,11 @@ public:
     // RecipeManager 要先拿到装配器的三个回调才可用，而装配器在 main.cpp 里建得比窗口晚。
     // 传指针不传引用：没有方案库时（headless/测试）允许不注入，此时下拉不显示、换型入口整个不存在
     void setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir);
+    // 20260922 ZJH **窗口收敛第②步：把流程编辑器的部件接管过来**（D1：三窗口收敛为一主窗口）。
+    // main.cpp 在两者都建好之后调一次。本窗口从此在调机态摆这些部件，
+    // EditorWindow 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
+    // 传 nullptr = 不接管（无头 / 测试宿主），调机态退回没有编辑区的老排法
+    void setFlowEditor(EditorWindow* pEditor);
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
     // 本类不认识相机也不认识装配器——由组合根注入一个"进/出预览"的回调，以及帧从哪来的桥。
@@ -226,19 +231,17 @@ private:
     void applyAppMode(AppMode::Mode mode);
     // 20260914 ZJH 把部件按当前态 + 当前布局摆进网格。生产态吃用户那份布局，调机态用固定排法
     void applyPanels();
-    // 20260922 ZJH 把**当前工位**的流程装进调机态那块画布与清单。
-    // 三个时机调它：切进调机态（applyPanels）、左栏换工位（onStationSelected）、
-    // 换方案后重建（rebuildForNewSolution）。
+    // 20260922 ZJH 让调机态那块编辑区跟上当前工位。
+    // **装载本身不由本窗口做**——EditorWindow::openStation 里有完整的草稿仲裁（脏了问三选一、
+    // 同工位不重载、空工位与从机工位各自的处理）。本窗口只负责告诉它"用户现在要看哪个工位"，
+    // 自己再判一遍必然与那边分叉。
     //
-    // 20260922 ZJH **订正（第①步的缺陷）**：本函数当初只接了 applyPanels 一个调用点，
-    // 另外两个只写在注释里没落实——于是左栏换工位之后画布仍显示上一个工位的流程。
-    // 只读时是"看错"，接上编辑之后就是"把 A 工位的草稿写进 B 工位"。
+    // 但**要不要喊这一嗓子**得本窗口判：applyPanels 会被 applyRoleLayout 调（挂在
+    // PermGuard::userChanged 上，每次登录/注销都触发），而 openStation 在草稿干净时会重载一次、
+    // 顺手清掉撤销栈。所以走 shouldReloadFlow 的判据：同一个工位、没强制，就一声都不吭。
     //
-    // bForce = 底层数据确实变过（换方案 / 刚应用过拓扑），工位名没变也要重装。
-    // 不给时走 shouldReloadFlow 的判据：**同一个工位就不动**——因为 applyPanels 还被
-    // applyRoleLayout 调（挂在 PermGuard::userChanged 上，每次登录/注销都触发），
-    // 而 FlowCanvasModel::load() 会清掉撤销栈与脏基线，无条件重装等于"登录一下草稿就没了"
-    void reloadFlowView(bool bForce = false);
+    // 三个时机：切进调机态（applyPanels）、左栏换工位（onStationSelected）、换方案（rebuildForNewSolution）
+    void syncFlowEditorStation(bool bForce = false);
     QWidget* panelWidget(const QString& strId) const;   // 面板 id → 部件，唯一的对应处
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
@@ -342,9 +345,27 @@ private:
     // 全程不碰 m_pModel（FlowCanvas.cpp:76-90 逐行写明了它在防什么）。
     // 若将来有人给 ~FlowCanvas 加上读模型的代码，这条就不成立了，那时要么改持有方式、
     // 要么在本类析构里先 setModel(nullptr)
-    FlowCanvasModel                m_flowModel;
-    FlowCanvas*                    m_pFlowCanvas = nullptr;
-    FlowListView*                  m_pFlowList = nullptr;
+    // 20260922 ZJH **窗口收敛第②步：调机态的流程编辑区，部件由 EditorWindow 交过来**。
+    //
+    // 第①步这里是本窗口自建的 FlowCanvas + FlowListView + FlowCanvasModel（只读镜像）。
+    // 第②步改成**接管 EditorWindow 的那一套**，理由是：要让这块能真正编辑，就得有草稿仲裁
+    // （脏了换工位问三选一）、应用到运行的半成功重试、本地试跑的世代号防陈旧——
+    // 那 600 行逻辑已经在 EditorWindow 里打磨过一整轮，再实现第二份必然分叉。
+    // 让它原地退化成"不露面的控制器"：逻辑与 31 条接线一行不动，本窗口只负责**摆**。
+    //
+    // 这几个指针**不拥有**部件。reparent **只发生一次**（setFlowEditor 那一刻，启动期），
+    // 之后换态只动布局关系不动父子——设计 §3.4 守的正是这条（预览条里是原生 HALCON 窗口，
+    // 反复 reparent 会出事）
+    QPointer<EditorWindow>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
+    QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
+    QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布
+    QWidget*                       m_pFlowList    = nullptr;   // 流程清单（四列）
+    QWidget*                       m_pFlowPreview = nullptr;   // 预览条 = 实时画面 + 试跑结果
+    QWidget*                       m_pFlowBar     = nullptr;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
+    QWidget*                       m_pFlowProps   = nullptr;   // 编辑器那份**可编辑**的属性面板（本窗口自己那份是只读的）
+    // 20260922 ZJH 上一次**自动适配画布**时用的工位。与 m_strFlowStation 分开记，
+    // 是为了"只在真换过工位时适配"——否则每次登录 / 换态都会把用户自己缩放平移过的视角重置掉
+    QString                        m_strFittedStation;
     // 20260922 ZJH 画布**此刻显示的**工位。空串 = 还没装过。
     // 有了它 reloadFlowView 才能判断"要不要真重装"，见 shouldReloadFlow 的两条理由
     QString                        m_strFlowStation;

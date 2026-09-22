@@ -2,6 +2,46 @@
 
 ## [2026-09-22]
 
+### 22:35 - 窗口收敛第②步：编辑器整个进主窗口，不再是独立窗口
+- **修改文件**: `src/09界面/编辑器/{EditorWindow.h,EditorWindow.cpp,EditorToolBar.h,EditorToolBar.cpp}`、
+  `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,TopBar.h,TopBar.cpp}`、`src/10应用/main.cpp`
+- **修改类型**: 重构 + 改进
+- **修改内容**: 三个主窗口 → **两个**（运行画面 + 节点设置）。实机截图确认：
+  起程序只有主窗口，编辑器不再单独弹出。
+
+  **做法上我改了主意，值得记一笔。** 原计划是「把 `EditorWindow` 的逻辑抽成 `FlowEditController`」
+  （仓库里有先例：`NodeSetupController` 当年就是这么从节点设置窗口抽出来的）。读完代码后改成
+  **让它原地退化成不露面的控制器**——它继续持有那些部件、继续跑那 31 条接线，只是**把部件交给
+  `RunWindow` 的网格去摆**。理由：那 600 行里有草稿三选一、`markApplied` 与 `m_bRebuildPending`
+  的分离、本地试跑的世代号防陈旧——已经打磨过一整轮；抽出去意味着一段时间里存在两份，必然分叉。
+  **这样逻辑一行都不用动**，而第③步只要把 QMainWindow 那层壳去掉。
+
+  新增 `EditorWindow::{toolBoxWidget…propsWidget}()` 六个访问器 + `setPanelsDetached()`，
+  `RunWindow::setFlowEditor()` 一次性接管。**reparent 只发生在接管那一刻（启动期）**，
+  之后 `applyPanels` 换态只做 `removeWidget` + `hide`，父子关系再不动——设计 §3.4 守的就是这条
+  （预览条里嵌的是原生 HALCON 窗口，反复 reparent 会出事）。
+
+  B 布局（用户 09-22 在效果图上选定）落进 12×8 网格：左栏上半五步导航、下半工具目录；
+  中央顶栏一行 + 画布 4 行 + 底带 3 行 = 流程清单 3 列 + 预览 4 列；右栏判定块 + 属性面板。
+- **实机截图逮到两个编译和用例都照不出的缺口**:
+  ① **右栏是占位文字，属性面板根本没摆**——我加了 `propsWidget()` 访问器却忘了取用，
+  表现是「参数改不了」。② **画布又被切了**（精基准、判定在视野外）：第①步那次 `fitAll`
+  随 `reloadFlowView` 一起删掉了，而编辑器的 `loadStation` 自己不适配
+  （它把 `fitAll` 绑在 F 键上让用户按，而常驻编辑区里没人会想到按 F）。
+  **两个都是"编译过、用例全绿、看起来done"的那一类**，只有截图能发现。
+- **顺手收掉的重复**: 内嵌之后工具栏的「Quartz 编辑器」品牌字与主题按钮都与主顶栏重复
+  （同屏两个品牌像开了两个程序，两颗 ☾ 管同一件事像坏了）→ `EditorToolBar::setEmbedded()`。
+  主顶栏的「编辑流程」按钮也收掉——按下「调机」的同一刻用户就看着编辑区了。
+  **提示区刻意留着**：主顶栏没有提示区，而编辑器那一整套人话反馈（成环拒绝、重名、正在应用…）全靠它。
+- **两个做法上的错，都当场发现**: ① `rstrip() + 追加` 把新方法加到了**命名空间闭合括号之后**
+  （两个文件同时中招，12 条编译错）；② 忘了 `m_pRail` 在新布局里让位给工具目录之后，
+  左栏不再有工位选择——工位改由编辑器工具栏那个下拉选，`syncFlowEditorStation` 的
+  `shouldReloadFlow` 判据保证两者不会互相打架（同工位不重装）。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1066 passed / 0 failed / 1 skipped**
+  （24713 断言）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；
+  GUI 干净退出码 0、当日 `[ERROR]` 0 条；**调机态实机截图三轮复查**（每修一处重拍一次）。
+- **关联功能**: 窗口收敛 / 调机态 / 流程编辑
+
 ### 21:05 - 订正第①步的缺陷：画布不跟工位走，且登录会抹掉草稿
 - **修改文件**: `src/09界面/编辑器/{FlowCanvasModel.h,FlowCanvasModel.cpp}`、
   `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/tests/TestFlowCanvasModel.cpp`、

@@ -451,11 +451,15 @@ int main(int argc, char* argv[]) {
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
     QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &editor, [&] {
+        // 20260922 ZJH **窗口收敛第②步（D1）**：编辑器不再作为独立窗口弹出。
+        // 它的部件已经被运行画面的调机态接管（下面 setFlowEditor），本对象退化成不露面的控制器，
+        // show() 它只会弹出一个空壳。这里只把"要编哪个工位、要不要连带选中一个节点"告诉它；
+        // 真正让用户看到编辑区的是「生产/调机」那个开关，而按钮本身已经只在调机态可见
         editor.openStation(window.currentStation(), window.currentNode());
-        editor.show();
-        editor.raise();
-        editor.activateWindow();
     });
+    // 20260922 ZJH 窗口收敛第②步：把编辑器的部件交给运行画面去摆（B 布局）。
+    // **必须排在两者都构造完之后**；它内部会 reparent 一次并 setPanelsDetached(true)
+    window.setFlowEditor(&editor);
     // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
     // 用户 09-22 追加：「**从机也要用配方切换**」。架构设计 §8.2 的裁定是「主机 = 方案文件唯一真值 /
     // 从机 = 缓存本机工位那一份带版本戳」「换型：主机有、从机无」，所以正解是**主机下发、从机跟随**，

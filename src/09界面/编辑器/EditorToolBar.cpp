@@ -194,4 +194,11 @@ void EditorToolBar::refreshThemeGlyph() {
     m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
 }
 
+// 20260922 ZJH 见头文件。只动可见性，不动布局对象——setVisible(false) 之后 QHBoxLayout
+// 会把它让出的宽度分给别人，不会留一个空洞
+void EditorToolBar::setEmbedded(bool bEmbedded) {
+    if (m_pTitle)    m_pTitle->setVisible(!bEmbedded);
+    if (m_pBtnTheme) m_pBtnTheme->setVisible(!bEmbedded);
+}
+
 }

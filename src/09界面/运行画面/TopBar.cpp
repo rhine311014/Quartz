@@ -440,7 +440,8 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     // 用 setVisible 而不是 setEnabled：禁用的按钮还看得见、还能被程序化 click()，而这条闸要挡的正是
     // "产线上误触"。第二道闸在各入口函数自己那里（再判一次 AppMode），两道都要——按钮不是唯一的入口，
     // 还有快捷键、右键菜单，以及将来某人新加的第三条路
-    m_pBtnEditFlow->setVisible(bVisible);
+    // 20260922 ZJH 窗口收敛第②步：编辑区已经常驻调机态，这颗按钮被 m_bEditFlowEntry 关掉了就一直不露面
+    m_pBtnEditFlow->setVisible(bVisible && m_bEditFlowEntry);
     m_pBtnNodeSetup->setVisible(bVisible);
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
@@ -484,6 +485,14 @@ void TopBar::refreshViewModeStyle() {
     m_pBtnViewMode->style()->unpolish(m_pBtnViewMode);
     m_pBtnViewMode->style()->polish(m_pBtnViewMode);
     m_pBtnViewMode->update();
+}
+
+// 20260922 ZJH 见头文件。改完要重算一次可见性——本方法可能在 setEditEntriesVisible 之后才被调到，
+// 只记标志不重算的话，这一轮按钮还亮着，要等下一次换态才消失
+void TopBar::setEditFlowEntryVisible(bool bVisible) {
+    if (m_bEditFlowEntry == bVisible) return;
+    m_bEditFlowEntry = bVisible;
+    if (m_pBtnEditFlow) m_pBtnEditFlow->setVisible(m_bEditEntriesVisible && m_bEditFlowEntry);
 }
 
 }

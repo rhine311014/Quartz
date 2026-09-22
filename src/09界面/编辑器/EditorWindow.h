@@ -82,6 +82,31 @@ public:
     // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
     bool applyDraftForStation(const QString& strStation, QString* pErr);
 
+    // 20260922 ZJH **窗口收敛 D1 第②步：把部件交出去，让运行画面的调机态来摆**。
+    //
+    // 为什么是"交出部件"而不是"把逻辑抽成控制器"：本类第③步就要没了。抽出去意味着一段时间里
+    // 同一套草稿仲裁（三选一、markApplied 与 m_bRebuildPending 的分离、本地运行世代号）存在两份，
+    // 必然分叉；而让它原地退化成"不显示自己的控制器"，那 600 行逻辑与 31 条接线**一行都不用动**。
+    //
+    // 调用方（RunWindow）把这几个部件摆进自己的 12×8 网格（用户 09-22 选定的 B 布局：
+    // 画布在上、底带 = 流程清单 + 预览）。摆进去会 reparent 一次——**只此一次，在启动期**，
+    // 之后 applyPanels 换态只做 removeWidget + hide，不再动父子关系（设计 §3.4 要守的就是这条）。
+    //
+    // 交出去之后本窗口**不再 show 自己**，但仍然是这些部件的逻辑主人：
+    // 信号照接、草稿照管、应用/试跑/保存照走。它从"一个窗口"变成"一个不露面的控制器"。
+    QWidget* toolBoxWidget()  const;
+    QWidget* canvasWidget()   const;
+    QWidget* flowListWidget() const;
+    QWidget* previewWidget()  const;
+    QWidget* propsWidget()    const;
+    QWidget* toolBarWidget()  const;
+    // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
+    // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
+    void setPanelsDetached(bool bDetached);
+    // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
+    // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
+    void fitCanvas();
+
 signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
@@ -124,6 +149,9 @@ private:
     // 问题、给同一组选项，抽成一个枚举 + 一个函数，三处的文案与按钮顺序不会各写各的分叉
     enum class DraftChoice { Apply, Discard, Cancel };
     DraftChoice askDraft();
+    // 20260922 ZJH 把自己摆到用户眼前（show + raise + activateWindow）。
+    // 部件已交给宿主时整条早退——见 setPanelsDetached
+    void surfaceSelf();
 
     // 20260909 ZJH U1-d Task 3：一次本地试跑的发起点，「试跑一帧」（strStopAfter 为空 = 整条）与「运行到此」
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
@@ -183,6 +211,10 @@ private:
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开
     // 同一工位还能接着重试），换工位时清（它说的是"这个工位的运行没跟上"，新工位不该继承）
+    // 20260922 ZJH 窗口收敛第②步：部件已交给运行画面的调机态摆，本窗口不再露面。
+    // 为真时 openStation 只切工位、不 show 自己
+    bool       m_bPanelsDetached = false;
+
     bool       m_bRebuildPending = false;
 
     // 20260909 ZJH U1-d Task 3：本地执行（试跑一帧 / 运行到此）

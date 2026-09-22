@@ -57,6 +57,11 @@ public:
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
     // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
     void setEditEntriesVisible(bool bVisible);
+    // 20260922 ZJH **窗口收敛 D1 第②步：收掉「编辑流程」那颗按钮**。
+    // 它原来的作用是"弹出编辑器窗口"，而编辑器现在就摆在调机态的中央区——
+    // 用户按下「调机」的同一刻就已经看着它了，再留一颗按钮只会让人问"那这颗是干嘛的"。
+    // 做成开关而不是直接删，是为了第②步随时能退回去（组合根没调用 setFlowEditor 时它照旧有用）
+    void setEditFlowEntryVisible(bool bVisible);
     // 20260915 ZJH M8-T1：当前用户 chip（"工程师 · eng"）与登录/注销按钮的文字。缺省操作员时按钮写「登录」，否则「注销」
     void setUser(const QString& strName, const QString& strRole, bool bLoggedIn);
     void setVersionText(const QString& strText);   // 20260915 ZJH M8-T4：产品名旁的版本 chip「v0.1 · 哈希」，点它开关于框
@@ -140,6 +145,8 @@ private:
     QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「生产」态，与 m_pBtnSetupMode 互斥
     QPushButton* m_pBtnSetupMode = nullptr;     // 「调机」态
     QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
+    // 20260922 ZJH 窗口收敛第②步：「编辑流程」入口还要不要。缺省真（没接管编辑器时它仍是唯一入口）
+    bool         m_bEditFlowEntry = true;
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
     QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现

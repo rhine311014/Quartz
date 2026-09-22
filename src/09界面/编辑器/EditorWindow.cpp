@@ -306,6 +306,38 @@ EditorWindow::EditorWindow(vision::Solution& solution, const vision::ToolRegistr
     m_pToolBar->setStations(lstStations);
 }
 
+// 20260922 ZJH 窗口收敛第②步：把部件交给宿主（运行画面调机态）去摆。见头文件那段理由。
+// 返回裸 QWidget* 而不是具体类型——宿主只需要"把它放进某个格子"，不需要认识 FlowCanvas 是什么；
+// 真正会用到具体类型的操作（选中节点、重建场景、装行）全都还在本类里
+// 20260922 ZJH 「把自己摆到用户眼前」。窗口收敛第②步之前这里就是 show+raise+activateWindow 三句，
+// openStation 里出现四次。收成一个壳是为了**让"部件已交出去就别再摆窗口"只写一处**——
+// 交出去之后本窗口是个不露面的控制器，show() 它会凭空弹出一个空壳窗口（部件都不在里面了），
+// 那比不摆更糟。四个出口漏掉任何一个都会漏出这个空壳
+void EditorWindow::surfaceSelf() {
+    if (m_bPanelsDetached) return;   // 部件归宿主摆，本窗口不再露面
+    show();
+    raise();
+    activateWindow();
+}
+
+QWidget* EditorWindow::toolBoxWidget()  const { return m_pToolBox; }
+QWidget* EditorWindow::canvasWidget()   const { return m_pCanvas; }
+QWidget* EditorWindow::flowListWidget() const { return m_pFlowList; }
+QWidget* EditorWindow::previewWidget()  const { return m_pPreview; }
+QWidget* EditorWindow::propsWidget()    const { return m_pProps; }
+QWidget* EditorWindow::toolBarWidget()  const { return m_pToolBar; }
+
+void EditorWindow::fitCanvas() {
+    if (m_pCanvas) m_pCanvas->fitAll();
+}
+
+void EditorWindow::setPanelsDetached(bool bDetached) {
+    m_bPanelsDetached = bDetached;
+    // 20260922 ZJH 部件交出去 = 工具栏从"独立窗口的顶栏"变成"主窗口里的一条"，
+    // 品牌字与主题按钮就重复了，收掉。见 EditorToolBar::setEmbedded
+    if (m_pToolBar) m_pToolBar->setEmbedded(bDetached);
+}
+
 void EditorWindow::setApplyTopology(ApplyTopologyFn fn) {
     // 20260907 ZJH std::move 而不是拷贝：闭包可能捕获了装配器的引用，拷一份没有意义（同 RunWindow::setRunControl）
     m_fnApplyTopology = std::move(fn);
@@ -339,17 +371,13 @@ void EditorWindow::openStation(const QString& strStation, const QString& strNode
     // 原判据会弹一句主语是空串的「工位「」不在本机执行」。空串不是"从机工位"，只是"没指定"，不该报错
     if (!strStation.isEmpty() && !isLocalStation(strStation)) {
         m_pToolBar->setHint(QStringLiteral("工位 %1 不在本机执行，无法编辑").arg(strStation), true);
-        show();
-        raise();
-        activateWindow();
+        surfaceSelf();
         return;
     }
     // 20260907 ZJH 终审 I1：空工位名只把窗口摆出来，保持它当前载着的工位不动——用户按「编辑流程」的意图是
     // "打开编辑器"，没有指定要编哪个工位，下面那些 loadStation/selectNode 都无从谈起
     if (strStation.isEmpty()) {
-        show();
-        raise();
-        activateWindow();
+        surfaceSelf();
         return;
     }
     const bool bSameStation = (strStation == m_strStation);
@@ -363,9 +391,7 @@ void EditorWindow::openStation(const QString& strStation, const QString& strNode
         // 20260907 ZJH 应用失败（校验不过 / 运行重建失败）与取消同样处理：失败原因已经由 applyTopology
         // 弹过框、写过提示区，这里不再叠一层提示
         if (choice == DraftChoice::Cancel || (choice == DraftChoice::Apply && !applyTopology())) {
-            show();
-            raise();
-            activateWindow();
+            surfaceSelf();
             return;
         }
     }
@@ -391,9 +417,7 @@ void EditorWindow::openStation(const QString& strStation, const QString& strNode
         showNodeIfApplied(strNode);
         m_pCanvas->selectNode(strNode);
     }
-    show();
-    raise();
-    activateWindow();
+    surfaceSelf();
 }
 
 bool EditorWindow::isLocalStation(const QString& strStation) const {
