@@ -483,6 +483,10 @@ void RunWindow::showRecipeManager() {
     pRow->addWidget(pBtnClose);
     pOuter->addLayout(pRow);
 
+    // 20260922 ZJH 「另存为之后切过去」要等对话框关了再做（见另存为那段的注释）。
+    // 0 = 不切。声明在 exec() 之前、用在 exec() 之后，所以必须是这一层的局部变量
+    int nPendingSwitchNo = 0;
+
     // 20260922 ZJH 重铺列表。每次增删改之后都要重来：编号可能变了（固化）、当前项可能变了
     auto reload = [&] {
         pList->clear();
@@ -542,6 +546,31 @@ void RunWindow::showRecipeManager() {
         }
         reload();
         syncButtons();
+        // 20260922 ZJH **另存为之后要问一句要不要切过去**。不问的话会出一个很隐蔽的坑：
+        // 另存为只是把当前参数**写了一份副本**，跑着的仍然是原来那一份。用户接着调参数，
+        // 以为在调新配方，实际全落在旧配方上——而两份的名字就差几个字，界面上也没有任何提示。
+        // 等他发现的时候，旧配方已经被改坏、新配方还是刚存下来那个样子。
+        // 换型会停一下产线，但配方管理本来就只在**调机态**露出（setEditEntriesVisible），
+        // 那时产线不在生产，这个代价是可以付的
+        const QString strAsk = QStringLiteral(
+            "已另存为新配方「%1」。\n\n"
+            "当前跑的仍然是「%2」——**现在调参数会落在它身上，不是新配方上**。\n"
+            "要现在就切到「%1」吗？")
+            .arg(strName, m_pRecipes->recipes().isEmpty() ? QStringLiteral("原配方")
+                                                          : QFileInfo(m_pRecipes->currentPath()).fileName());
+        if (QMessageBox::question(&dlg, QStringLiteral("另存为完成"), strAsk,
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes) {
+            // 20260922 ZJH **记下来，等对话框关了再切**，不在这里当场切。
+            // 原因是换型会发 recipeChanged → RunWindow::rebuildForNewSolution()，那一下会把工位表、
+            // 网格、左栏整块重铺——而此刻本对话框是它的**模态子窗口**，等于在子窗口底下重建父窗口的部件。
+            // 就算这次侥幸没事，它也是那种"改了别处才炸"的结构。
+            // 按名字在刚重扫出来的表里找型号；找不到就不切，文件确实已经存好了，不该为此报错
+            for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {
+                if (info.strName == strName) { nPendingSwitchNo = info.nRecipeNo; break; }
+            }
+            dlg.accept();   // 关窗，后面那段接着切
+            return;
+        }
         m_pFooter->showHint(QStringLiteral("已另存为新配方「%1」").arg(strName), 5000);
     });
 
@@ -593,6 +622,16 @@ void RunWindow::showRecipeManager() {
     connect(pBtnClose, &QPushButton::clicked, &dlg, &QDialog::accept);
     dlg.exec();
     refreshRecipeCombo();   // 20260922 ZJH 关窗统一刷一次：中途可能改过名/删过
+
+    // 20260922 ZJH 挂起的「切到刚另存的那份」在这里执行——对话框已经关了，
+    // recipeChanged 引发的整块重铺不会再发生在模态子窗口底下
+    if (nPendingSwitchNo > 0 && m_pRecipes) {
+        QString strErr;
+        if (!m_pRecipes->switchTo(nPendingSwitchNo, &strErr)) {
+            QMessageBox::warning(this, QStringLiteral("切换失败"), strErr);
+        }
+        refreshRecipeCombo();
+    }
 }
 
 QWidget* RunWindow::panelWidget(const QString& strId) const {
