@@ -324,3 +324,189 @@ TEST_CASE("形变匹配·描述符: 角点 + 描述符在透视图上找到，�
     CHECK_FALSE(pE->applyParams(psBad, &strErr));
     CHECK(strErr.contains("16"));
 }
+
+// ===========================================================================
+// 20260922 ZJH 三件一起：① 建模输入判据去掉三个 HALCON 在 create 期根本不看的键；
+// ② 列向缩放单独成键；③ 补上搜索区域。起因是用户问「形变匹配为什么 2657 ms/帧、调什么能提速」，
+// 查下来这三处都是真缺陷（详见 DEVLOG 09-22）。
+// ===========================================================================
+TEST_CASE("形变匹配 09-22: 只改角度窗/缩放上限不该重训（HALCON create 期根本不看这三个）") {
+    // 判据用**删掉模型文件**而不是比时间戳：重训了它会重新出现，不重训就还是不存在——
+    // 确定性观测量，不受文件系统时间粒度影响
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("rebuild");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    const QString strModel = strDir + QStringLiteral("/chip.dfm");
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());
+
+    ParamSet ps;
+    QString strErr;
+    ps.set("mode", QStringLiteral("local"));
+    ps.set("refImage", strRef); ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(50, 50, 160, 160));
+    ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+    ps.set("trainRequest", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(QFile::exists(strModel));
+
+    // ---- ① 只改**角度窗**：HALCON 文档在 create_local_deformable_model 的参数表里对
+    //         AngleStart / AngleExtent 写着「This parameter is not used」——范围是 find_* 时给的。
+    //         所以这里不该重训
+    REQUIRE(QFile::remove(strModel));
+    ps.set("angleStart", -5.0); ps.set("angleExtent", 10.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    INFO("只改角度窗之后，模型文件是否被重写 = " << QFile::exists(strModel));
+    CHECK_FALSE(QFile::exists(strModel));   // 改之前这里会重新出现 = 白付一次完整重训
+
+    // ---- ② 只改**缩放上限**：同上，ScaleRMax / ScaleCMax 在 create 期也是 not used ----
+    ps.set("scaleMax", 1.3);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK_FALSE(QFile::exists(strModel));
+
+    // ---- ③ 反过来：改**真正的建模输入**必须重训，否则这道判据就形同虚设 ----
+    ps.set("modelRoi", roi(55, 55, 155, 155));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    INFO("改模型区之后，模型文件是否被重写 = " << QFile::exists(strModel));
+    CHECK(QFile::exists(strModel));
+
+    // ---- ④ 缩放**下限**是 create 期真在用的（ScaleRMin / ScaleCMin），也必须重训 ----
+    REQUIRE(QFile::remove(strModel));
+    ps.set("scaleMin", 0.85);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(QFile::exists(strModel));
+
+    // 模型一直可用：上面那几次"不重训"没有把内存里的模型弄丢
+    Rig rig(synthChip());
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+    CHECK(rig.b("found"));
+}
+
+TEST_CASE("形变匹配 09-22: 列向缩放单独成键，缺省各向同性") {
+    // 20260922 ZJH 此前行列共用 scaleMin/scaleMax，缺省 0.9~1.1 于是变成**二维各向异性**搜索，
+    // 而界面上根本没有钮能把它关掉。HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0.
+    // The search is then performed with isotropic scaling only, **which is much faster**.」
+    // 实测（20 MP 真图、600×600 模板）：4108 ms/帧 → 154 ms，27 倍。故缺省给 1.0/1.0。
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+
+    // ---- 规格里确有这两个键，且缺省就是各向同性 ----
+    bool bFoundMin = false, bFoundMax = false;
+    for (const ParamSpec& sp : pTool->paramSpecs()) {
+        if (sp.strKey == QStringLiteral("scaleColMin")) { bFoundMin = true; CHECK(sp.varDefault.toDouble() == doctest::Approx(1.0)); }
+        if (sp.strKey == QStringLiteral("scaleColMax")) { bFoundMax = true; CHECK(sp.varDefault.toDouble() == doctest::Approx(1.0)); }
+    }
+    CHECK(bFoundMin);
+    CHECK(bFoundMax);
+
+    const QString strDir = tempDir("scalecol");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    QString strErr;
+    ps.set("mode", QStringLiteral("local"));
+    ps.set("refImage", strRef); ps.set("modelFile", strDir + QStringLiteral("/chip.dfm"));
+    ps.set("modelRoi", roi(50, 50, 160, 160));
+    ps.set("trainRequest", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(synthChip());
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+    CHECK(rig.b("found"));   // 缺省（列向钉死 1.0）下照样找得到
+
+    // ---- 越界值走**钳位**而不是拒绝（ParamSet::validate 的既有语义），照样能跑 ----
+    // 20260922 ZJH 这里原先我写的是"上限低于下限要被拒绝"，跑出来是绿的——因为够不着：
+    // scaleColMin 的范围是 [0.1, 1.0]、scaleColMax 是 [1.0, 10.0]，validate 先把 0.8 钳成 1.0，
+    // 两者**永远不可能交叉**，fromSet 里那条跨键校验是不可达的死代码（既有的 scaleMin/scaleMax
+    // 那条同理）。本项目的纪律是「单键范围交给 varMin/varMax，fromSet 里只写真正跨键的约束」，
+    // 所以这里钉的是钳位这个真实行为，不是那条永不触发的分支
+    ps.set("scaleColMax", 0.8);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig2(synthChip());
+        REQUIRE_MESSAGE(pTool->run(rig2.ctx) == ToolStatus::Ok, rig2.ctx.strError.toStdString());
+        CHECK(rig2.b("found"));   // 钳回 1.0，仍是各向同性，照样找得到
+    }
+    // ---- 持久化往返：两个新键必须进 toJson 并读得回来 ----
+    ps.set("scaleColMin", 0.8); ps.set("scaleColMax", 1.4);
+    ps.set("trainRequest", 2);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig3(synthChip());
+        REQUIRE_MESSAGE(pTool->run(rig3.ctx) == ToolStatus::Ok, rig3.ctx.strError.toStdString());
+        CHECK(rig3.b("found"));   // 放开列向也照样找得到
+    }
+
+    // 20260922 ZJH **这里不写"关掉列向缩放就找不到被拉宽的件"那种判据** —— 我试过，它是绿的，
+    // 但绿得没有意义：形变模型**本来就把缩放当成形变的一部分吸收掉**
+    // （HALCON SG II-B §3.3 原话：orientation and scale are interpreted as part of the deformation），
+    // 所以行列都钉死 1.0 时它照样能在列向拉伸 1.25 倍的图上找到。
+    // 也就是说 ScaleC 这条线**在本算子上不是"找得到/找不到"这个量能观测的**，
+    // 它影响的是**搜索空间大小 = 耗时**。耗时判据放单测里会飘，故不写；
+    // 真实证据是 20 MP 现场图上的实测：行列都 0.9~1.1 是 4108 ms/帧，列钉成 1.0 后 154 ms（27 倍），
+    // 数字记在 DEVLOG 09-22。本用例能钉住的是"键在、缺省是各向同性、值能存能读、放开了不至于崩"。
+}
+
+TEST_CASE("形变匹配 09-22: 搜索区域——框住件才找得到，框在别处就找不到") {
+    // 20260922 ZJH 此前把**整帧**直接喂给 find_*：20 MP 图上找 600×600 的模板，
+    // 每个角度 × 每个缩放档都要把整幅扫一遍。HALCON 的提速清单里「把搜索限制到 ROI」排第一条。
+    // 判据取「框在别处就找不到」——它同时证明了 ReduceDomain 真的生效，
+    // 而不是参数收下了却没往下传（那正是本仓一路在防的「静默无效」）。
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("searchroi");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());
+
+    ParamSet ps;
+    QString strErr;
+    ps.set("mode", QStringLiteral("local"));
+    ps.set("refImage", strRef); ps.set("modelFile", strDir + QStringLiteral("/chip.dfm"));
+    ps.set("modelRoi", roi(50, 50, 160, 160));
+    ps.set("trainRequest", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // ---- ① 整幅：找得到（前提） ----
+    {
+        Rig rig(synthChip());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        CHECK(rig.b("found"));
+    }
+    // ---- ② 搜索区框住件（件中心在 105,105）：仍然找得到 ----
+    ps.set("searchMode", QStringLiteral("roi"));
+    ps.set("searchRoi", roi(40, 40, 170, 170));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig(synthChip());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        CHECK(rig.b("found"));
+    }
+    // ---- ③ 搜索区挪到角落（件不在里面）：必须找不到 ----
+    //      判据是**实例中心**落在框内，所以这个框要离 (105,105) 足够远
+    ps.set("searchRoi", roi(200, 200, 255, 255));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig(synthChip());
+        const ToolStatus st = pTool->run(rig.ctx);
+        INFO("框挪到角落之后：status = " << static_cast<int>(st)
+             << " found = " << rig.b("found") << " err = " << rig.ctx.strError.toStdString());
+        CHECK(st == ToolStatus::Ok);       // 找不到是业务结果，不是故障
+        CHECK_FALSE(rig.b("found"));       // 改之前这里是 true——参数收下了却没往下传
+    }
+    // ---- ④ 改回整幅：又找得到（证明是搜索区在起作用，不是模型坏了） ----
+    ps.set("searchMode", QStringLiteral("full"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    {
+        Rig rig(synthChip());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        CHECK(rig.b("found"));
+    }
+}

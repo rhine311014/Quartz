@@ -50,12 +50,28 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         abi::ParamSpec smn = spec("scaleMin", "最小缩放", T::Field, "建模", P::Double, 0.9);
         smn.varMin = 0.1; smn.varMax = 1.0; smn.nDecimals = 2;
         smn.strDependKey = QStringLiteral("mode"); smn.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
-        smn.strTip = QStringLiteral("行列同一个缩放范围。范围给宽了会慢，也更容易在纹理里找到假的");
+        smn.strTip = QStringLiteral("**行**方向的缩放范围。范围给宽了会慢，也更容易在纹理里找到假的");
         v.push_back(smn);
         abi::ParamSpec smx = spec("scaleMax", "最大缩放", T::Field, "建模", P::Double, 1.1);
         smx.varMin = 1.0; smx.varMax = 10.0; smx.nDecimals = 2;
         smx.strDependKey = QStringLiteral("mode"); smx.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
         v.push_back(smx);
+        // 20260922 ZJH 列方向缩放单独成键。此前行列共用 scaleMin/scaleMax，于是缺省的 0.9~1.1
+        // 变成一个**二维各向异性**缩放空间，而用户在界面上根本没有钮能把它关掉。
+        // HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0. The search is then performed
+        // with isotropic scaling only, **which is much faster**.」
+        // 实测（20 MP 真图、600×600 模板）：行列都放 0.9~1.1 是 4108 ms/帧，列钉成 1.0 之后 154 ms —— **27 倍**。
+        // 所以缺省就给 1.0/1.0（各向同性快档），要各向异性再自己放开
+        abi::ParamSpec scmn = spec("scaleColMin", "列向最小缩放", T::Expert, "建模", P::Double, 1.0);
+        scmn.varMin = 0.1; scmn.varMax = 1.0; scmn.nDecimals = 2;
+        scmn.strDependKey = QStringLiteral("mode"); scmn.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        scmn.strTip = QStringLiteral("列方向的缩放下限。与上面两个一起放开才是各向异性搜索——**很贵**，"
+                                     "实测 20 MP 图上比各向同性慢 27 倍。件只是整体大小有波动就别动它");
+        v.push_back(scmn);
+        abi::ParamSpec scmx = spec("scaleColMax", "列向最大缩放", T::Expert, "建模", P::Double, 1.0);
+        scmx.varMin = 1.0; scmx.varMax = 10.0; scmx.nDecimals = 2;
+        scmx.strDependKey = QStringLiteral("mode"); scmx.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
+        v.push_back(scmx);
         abi::ParamSpec ct = spec("contrast", "对比度", T::Expert, "建模", P::Int, 0);
         ct.varMin = 0; ct.varMax = 255; ct.strTip = QStringLiteral("0 = auto。模板里边缘的最低梯度幅值；调高会丢弱边");
         ct.strDependKey = QStringLiteral("mode"); ct.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
@@ -76,6 +92,22 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         v.push_back(ms);
         abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
         nm.varMin = 0; nm.varMax = 100; nm.strTip = QStringLiteral("0 = 全部"); v.push_back(nm);
+        // 20260922 ZJH 搜索区域（与形状匹配 09-12 那一版同一套语义与实现）。
+        // 此前本算子把**整帧**直接喂给 find_\*：20 MP 图上找一个 600×600 的模板，
+        // 每个角度 × 每个缩放档都要把整幅扫一遍，而零件只占视野一小块。
+        // HALCON 的提速清单里「把搜索限制到 ROI」排第一条，收益按面积比例
+        abi::ParamSpec smode = spec("searchMode", "搜索范围", T::Field, "查找", P::Enum, QStringLiteral("full"));
+        smode.lstEnumText = {QStringLiteral("整幅图"), QStringLiteral("指定区域")};
+        smode.lstEnumValue = {QStringLiteral("full"), QStringLiteral("roi")};
+        smode.strTip = QStringLiteral("指定区域时只在框里搜索，大幅面相机上能省掉大量无谓扫描；区域跟随上游基准坐标系");
+        v.push_back(smode);
+        abi::ParamSpec sroi = spec("searchRoi", "搜索区域", T::Field, "查找", P::Roi,
+                                   QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
+        sroi.lstEnumText = {QStringLiteral("rect1")};
+        sroi.strDependKey = QStringLiteral("searchMode");
+        sroi.lstShowWhen = {QStringLiteral("roi")};
+        sroi.strTip = QStringLiteral("判据是**实例中心**落在框内，轮廓可以探出框外（HALCON 既有语义）——给框留点余量");
+        v.push_back(sroi);
         abi::ParamSpec mo = spec("maxOverlap", "最大重叠", T::Expert, "查找", P::Double, 0.5);
         mo.varMin = 0.0; mo.varMax = 1.0; mo.nDecimals = 2;
         mo.strDependKey = QStringLiteral("mode"); mo.lstShowWhen = {QStringLiteral("local"), QStringLiteral("planar")};
@@ -122,6 +154,21 @@ bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();
     m_dAngleStep = c.value(QStringLiteral("angleStep")).toDouble();
     m_dScaleMin = dSMin; m_dScaleMax = dSMax;
+    // 20260922 ZJH 列方向同款跨键校验：上限不能低于下限
+    const double dSCMin = c.value(QStringLiteral("scaleColMin")).toDouble(), dSCMax = c.value(QStringLiteral("scaleColMax")).toDouble();
+    if (dSCMax < dSCMin) {
+        if (pErr) *pErr = QStringLiteral("scaleColMax（%1）不能小于 scaleColMin（%2）").arg(dSCMax).arg(dSCMin);
+        return false;
+    }
+    m_dScaleColMin = dSCMin; m_dScaleColMax = dSCMax;
+    m_strSearchMode = c.value(QStringLiteral("searchMode")).toString();
+    {
+        const QVariantMap sr = c.value(QStringLiteral("searchRoi")).toMap();
+        m_searchRoi.dR1 = sr.value(QStringLiteral("r1")).toDouble();
+        m_searchRoi.dC1 = sr.value(QStringLiteral("c1")).toDouble();
+        m_searchRoi.dR2 = sr.value(QStringLiteral("r2")).toDouble();
+        m_searchRoi.dC2 = sr.value(QStringLiteral("c2")).toDouble();
+    }
     m_nContrast = c.value(QStringLiteral("contrast")).toInt();
     m_nMinContrast = c.value(QStringLiteral("minContrast")).toInt();
     m_strDetector = c.value(QStringLiteral("detector")).toString();
@@ -147,6 +194,11 @@ void DeformableMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("angleStep"), m_dAngleStep);
     o.insert(QStringLiteral("scaleMin"), m_dScaleMin);
     o.insert(QStringLiteral("scaleMax"), m_dScaleMax);
+    o.insert(QStringLiteral("scaleColMin"), m_dScaleColMin);
+    o.insert(QStringLiteral("scaleColMax"), m_dScaleColMax);
+    o.insert(QStringLiteral("searchMode"), m_strSearchMode);
+    o.insert(QStringLiteral("searchRoi"), QJsonObject{{"r1", m_searchRoi.dR1}, {"c1", m_searchRoi.dC1},
+                                                      {"r2", m_searchRoi.dR2}, {"c2", m_searchRoi.dC2}});
     o.insert(QStringLiteral("contrast"), m_nContrast);
     o.insert(QStringLiteral("minContrast"), m_nMinContrast);
     o.insert(QStringLiteral("detector"), m_strDetector);

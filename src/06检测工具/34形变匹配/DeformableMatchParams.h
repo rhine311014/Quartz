@@ -37,16 +37,34 @@ public:
     QString  detector() const { return m_strDetector; }
     double   minScore() const { return m_dMinScore; }
     int      numMatches() const { return m_nNumMatches; }
+    // 20260922 ZJH 列方向缩放单独成键（此前行列共用 scaleMin/scaleMax，用户想关也关不掉）。
+    // HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0. The search is then performed
+    // with isotropic scaling only, **which is much faster**.」缺省 1.0/1.0 = 各向同性 = 快档
+    double   scaleColMin() const { return m_dScaleColMin; }
+    double   scaleColMax() const { return m_dScaleColMax; }
+    // 20260922 ZJH 搜索范围（与形状匹配同一套语义）：full = 整幅；roi = 只在框里找
+    QString  searchMode() const { return m_strSearchMode; }
+    DefRect1 searchRoi() const { return m_searchRoi; }
     double   maxOverlap() const { return m_dMaxOverlap; }
     double   greediness() const { return m_dGreediness; }
     double   scoreMin() const { return m_dScoreMin; }
     int      countMin() const { return m_nCountMin; }
     // 建模输入（模式 + ROI + 建模参数）变了 = 盘上的模型已过期；查找期参数变了不需要重训
+    //
+    // 20260922 ZJH **去掉了 angleStart / angleExtent / scaleMax 三个**——它们根本不是建模输入。
+    // HALCON 文档在 create_local_deformable_model / create_planar_uncalib_deformable_model 的参数表里
+    // 对 AngleStart / AngleExtent / ScaleRMax / ScaleCMax 四项逐条写着「This parameter is not used」：
+    // 范围是在 **find_\* 时**给的，create 期只吃 NumLevels / AngleStep / ScaleRMin / ScaleRStep /
+    // ScaleCMin / ScaleCStep / Optimization / Metric / Contrast / MinContrast。
+    // 原先把它们算作建模输入的后果不是报错，而是**白付一次完整重训**：
+    // 用户只想收窄角度窗来提速（纯查找期的事），却被强制重新建模一遍。
+    // 与之对称，scaleMin / scaleColMin **留着**——那两个 create 期真的在用。
     bool modelBuildInputsDiffer(const DeformableMatchParams& o) const {
         return m_strMode != o.m_strMode
             || m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
-            || m_nNumLevels != o.m_nNumLevels || m_dAngleStart != o.m_dAngleStart || m_dAngleExtent != o.m_dAngleExtent
-            || m_dAngleStep != o.m_dAngleStep || m_dScaleMin != o.m_dScaleMin || m_dScaleMax != o.m_dScaleMax
+            || m_nNumLevels != o.m_nNumLevels
+            || m_dAngleStep != o.m_dAngleStep
+            || m_dScaleMin != o.m_dScaleMin || m_dScaleColMin != o.m_dScaleColMin
             || m_nContrast != o.m_nContrast || m_nMinContrast != o.m_nMinContrast || m_strDetector != o.m_strDetector;
     }
 private:
@@ -57,7 +75,10 @@ private:
     DefRect1 m_roi;
     int      m_nNumLevels = 0;                                                   // 0 = auto
     double   m_dAngleStart = -30.0, m_dAngleExtent = 60.0, m_dAngleStep = 0.0;   // 度；step 0 = auto
-    double   m_dScaleMin = 0.9, m_dScaleMax = 1.1;                               // 行列同一个范围（各向同性）
+    double   m_dScaleMin = 0.9, m_dScaleMax = 1.1;                               // **行**方向缩放范围
+    double   m_dScaleColMin = 1.0, m_dScaleColMax = 1.0;                         // 20260922 ZJH **列**方向；1.0/1.0 = 各向同性（快）
+    QString  m_strSearchMode = QStringLiteral("full");                           // 20260922 ZJH full / roi
+    DefRect1 m_searchRoi;
     int      m_nContrast = 0, m_nMinContrast = 0;                                // 0 = auto
     QString  m_strDetector = QStringLiteral("harris_binomial");
     double   m_dMinScore = 0.5, m_dMaxOverlap = 0.5, m_dGreediness = 0.9;

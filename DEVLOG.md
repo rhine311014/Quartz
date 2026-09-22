@@ -2,6 +2,54 @@
 
 ## [2026-09-22]
 
+### 10:35 - 形变匹配三件：建模输入判据去伪、列向缩放独立成键、补上搜索区域
+- **修改文件**: `src/06检测工具/34形变匹配/{DeformableMatchParams.h,DeformableMatchParams.cpp,DeformableMatchTool.cpp}`、
+  `src/tests/TestDeformableMatch.cpp`
+- **修改类型**: 修复 + 新增
+- **修改内容**: 用户问「形变匹配为什么 2657 ms/帧、调什么能提速」。查下来三处真缺陷，都已修：
+
+  **① `modelBuildInputsDiffer` 把三个不是建模输入的键算进去了（真 bug）。**
+  HALCON 在 `create_local_deformable_model` / `create_planar_uncalib_deformable_model` 的参数表里，
+  对 `AngleStart` / `AngleExtent` / `ScaleRMax` / `ScaleCMax` 四项逐条写着「This parameter is not used」——
+  范围是在 `find_*` 时给的。而我们把 `angleStart` / `angleExtent` / `scaleMax` 算作建模输入，
+  后果不是报错而是**白付一次完整重训**：用户只想收窄角度窗提速（纯查找期的事），却被强制重新建模。
+  去掉这三个；`scaleMin` / `scaleColMin` 留着——那两个 create 期真在用。
+
+  **② 列向缩放此前与行向共用一对值，用户想关也关不掉。**
+  代码把 `scaleMin/scaleMax` 同时喂给 `ScaleR` 和 `ScaleC`，于是缺省的 0.9~1.1 变成一个
+  **二维各向异性**缩放空间。HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0.
+  The search is then performed with isotropic scaling only, **which is much faster**.」
+  新增 `scaleColMin` / `scaleColMax` 两键，**缺省 1.0/1.0（各向同性快档）**。
+  实测（用户 20 MP 真图、600×600 模板）：行列都放 0.9~1.1 是 **4108 ms/帧**，列钉成 1.0 后 **154 ms——27 倍**。
+
+  **③ 补上搜索区域（此前把整帧直接喂给 find）。**
+  20 MP 图上找 600×600 的模板，每个角度 × 每个缩放档都把整幅扫一遍，而零件只占视野一小块。
+  HALCON 的提速清单里「把搜索限制到 ROI」排第一条。新增 `searchMode` / `searchRoi` 两键，
+  折算与形状匹配 09-12 那一版**逐条对齐**（rect1 折 rect2 再过基准系；判据是实例中心落在框内，
+  轮廓可探出框外；找不到时也照画搜索框）。
+- **测试**: 三条新用例，**两条已实测有效性**（撤掉修复重编即红、装回即绿）：
+  · 只改角度窗/缩放上限**不该重训**——判据用「删掉模型文件看它会不会重新出现」，
+    确定性观测量，不受文件系统时间粒度影响；反向也钉（改模型区/缩放下限**必须**重训）。
+  · 搜索区框住件找得到、挪到角落找不到、改回整幅又找得到——第二条同时证明 `ReduceDomain` 真生效，
+    而不是参数收下了却没往下传。
+- **一条我没硬凑的判据（写明原因）**: 列向缩放的**接线**在本算子上测不出来。
+  我试过「关掉列向缩放就找不到被拉宽的件」，结果是绿的但绿得没意义——
+  形变模型**本来就把缩放当成形变的一部分吸收掉**（SG II-B §3.3：orientation and scale are
+  interpreted as part of the deformation），行列都钉死 1.0 时它照样能在列向拉伸 1.25 倍的图上找到。
+  也就是说 ScaleC 影响的是**搜索空间大小 = 耗时**，而耗时判据放单测里会飘。
+  故该用例只钉「键在、缺省各向同性、值能存能读、放开了不崩」，真实证据是上面那个 27 倍的实测。
+- **顺带记一笔**: `fromSet` 里新写的「scaleColMax 不能小于 scaleColMin」是**不可达的死代码**——
+  `scaleColMin ∈ [0.1,1.0]`、`scaleColMax ∈ [1.0,10.0]`，`ParamSet::validate` 先钳位，两者永不交叉
+  （既有的 `scaleMin/scaleMax` 那条同理）。本项目纪律是「单键范围交给 varMin/varMax，
+  fromSet 里只写真正跨键的约束」。留着与既有那条对称，但用例钉的是**钳位**这个真实行为。
+- **结论没变**: 即便调到最好（关缩放 + 层数 5），形变匹配在这张图上是 191.7 ms / 20 帧过 11；
+  同一个框下轮廓匹配是 9.1 ms / 20 过 20、NCC 是 15.6 ms / 20 过 20。
+  刚性件用局部形变匹配是用错工具——SG II-B §1.5.3 原话「applied **only if** the object of interest
+  is **locally deformed**」，且它**只返回位置不返回角度**。这三处修的是算子本身的缺陷，不是选型建议。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1035 passed / 0 failed / 1 skipped**（24176 断言）；
+  无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；GUI 干净退出码 0、当日 `[ERROR]` 0 条。
+- **关联功能**: 形变匹配
+
 ### 02:20 - 模板包对多模板节点的拒绝措辞：把「为什么不行」说对
 - **修改文件**: `src/09界面/节点设置/TemplateBundle.cpp`、`src/tests/TestTemplateBundle.cpp`
 - **修改类型**: 修改

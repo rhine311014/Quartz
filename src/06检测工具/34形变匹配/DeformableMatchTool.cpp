@@ -71,14 +71,17 @@ bool DeformableMatchTool::train(QString* pErr) {
             const HalconCpp::HTuple htMinContrast = m_params.minContrast() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.minContrast())) : HalconCpp::HTuple("auto");
             HalconCpp::HDeformableModel model;
             if (m_params.mode() == QLatin1String("planar")) {
+                // 20260922 ZJH 列向缩放改用自己的键（ScaleCMin/ScaleCMax），不再跟行向共用一对值。
+                // 注：HALCON 文档写明 create 期的 AngleStart/AngleExtent/ScaleRMax/ScaleCMax「This parameter is not used」，
+                // 这里照样传是为了保持与算子签名一一对应、便于对读文档；真正生效的范围在 find_* 那侧
                 model.CreatePlanarUncalibDeformableModel(tmpl, htLevels, HalconCpp::HTuple(m_params.angleStartDeg() * kPi / 180.0),
                     HalconCpp::HTuple(m_params.angleExtentDeg() * kPi / 180.0), htStep, m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()),
-                    HalconCpp::HTuple("auto"), m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()), HalconCpp::HTuple("auto"),
+                    HalconCpp::HTuple("auto"), m_params.scaleColMin(), HalconCpp::HTuple(m_params.scaleColMax()), HalconCpp::HTuple("auto"),
                     HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"), htContrast, htMinContrast, HalconCpp::HTuple(), HalconCpp::HTuple());
             } else {
                 model.CreateLocalDeformableModel(tmpl, htLevels, HalconCpp::HTuple(m_params.angleStartDeg() * kPi / 180.0),
                     HalconCpp::HTuple(m_params.angleExtentDeg() * kPi / 180.0), htStep, m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()),
-                    HalconCpp::HTuple("auto"), m_params.scaleMin(), HalconCpp::HTuple(m_params.scaleMax()), HalconCpp::HTuple("auto"),
+                    HalconCpp::HTuple("auto"), m_params.scaleColMin(), HalconCpp::HTuple(m_params.scaleColMax()), HalconCpp::HTuple("auto"),
                     HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"), htContrast, htMinContrast, HalconCpp::HTuple(), HalconCpp::HTuple());
             }
             m_defModel = model;
@@ -239,38 +242,71 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20260922 ZJH 搜索区域（与形状匹配 ShapeMatchTool.cpp 那一版同一套折算，逐条对齐）：
+        //   · 判据是**实例中心**落在 domain 内，轮廓可以探出框外——HALCON 既有语义，算子不替用户外扩；
+        //   · rect1 先折成 rect2 再过基准系：基准带旋转时轴对齐框会变成旋转框，
+        //     按 r1c1r2c2 直接生成方向是错的（列差配 Len1、行差配 Len2）。
+        // 改之前这里是把**整帧**直接喂给 find_*：20 MP 图上找 600×600 的模板，
+        // 每个角度 × 每个缩放档都把整幅扫一遍，而零件只占视野一小块
+        HalconCpp::HImage imgSearch = img;
+        QVector<abi::OverlayItem> ovPre;
+        if (m_params.searchMode() == QStringLiteral("roi")) {
+            const DefRect1 sr = m_params.searchRoi();
+            const double dRow0 = (sr.dR1 + sr.dR2) * 0.5, dCol0 = (sr.dC1 + sr.dC2) * 0.5;
+            double dLen1 = std::abs(sr.dC2 - sr.dC1) * 0.5;
+            double dLen2 = std::abs(sr.dR2 - sr.dR1) * 0.5;
+            const abi::BaseLengthScale scBase = abi::lengthScaleOfBase(ctx.hoBase, 0.0);
+            dLen1 *= scBase.dAlongLen1;
+            dLen2 *= scBase.dAlongLen2;
+            const abi::BasePoint ptBase = abi::transformBasePoint(ctx.hoBase, dRow0, dCol0);
+            const double dPhi = abi::rotationOfBase(ctx.hoBase);
+            HalconCpp::HRegion regSearch;
+            regSearch.GenRectangle2(ptBase.dRow, ptBase.dCol, dPhi, dLen1, dLen2);
+            imgSearch = img.ReduceDomain(regSearch);
+            // 搜索框照常画出来（Info 色）：现场一眼看得出"只在这块找"，也看得出框是不是画偏了
+            abi::OverlayItem itSearch; itSearch.kind = abi::OverlayKind::Rect; itSearch.color = abi::OverlayColor::Info;
+            const double dCos = std::cos(dPhi), dSin = std::sin(dPhi);
+            const double dAx = dLen1 * dCos, dAy = -dLen1 * dSin, dBx = dLen2 * dSin, dBy = dLen2 * dCos;
+            itSearch.pts = {QPointF(ptBase.dCol - dAx - dBx, ptBase.dRow - dAy - dBy), QPointF(ptBase.dCol + dAx - dBx, ptBase.dRow + dAy - dBy),
+                            QPointF(ptBase.dCol + dAx + dBx, ptBase.dRow + dAy + dBy), QPointF(ptBase.dCol - dAx + dBx, ptBase.dRow - dAy + dBy)};
+            ovPre.push_back(itSearch);
+        }
         const double dAStart = m_params.angleStartDeg() * kPi / 180.0, dAExt = m_params.angleExtentDeg() * kPi / 180.0;
         const bool bLocal = m_params.mode() == QLatin1String("local");
         HalconCpp::HTuple htScore, htRow, htCol, htHom;
         HalconCpp::HXLDCont hoDeformed;
         if (bLocal) {
             HalconCpp::HImage hoVectorField;
-            m_defModel.FindLocalDeformableModel(img, &hoVectorField, &hoDeformed, dAStart, dAExt, m_params.scaleMin(), m_params.scaleMax(),
-                                                m_params.scaleMin(), m_params.scaleMax(), m_params.minScore(), static_cast<Hlong>(m_params.numMatches()),
+            m_defModel.FindLocalDeformableModel(imgSearch, &hoVectorField, &hoDeformed, dAStart, dAExt, m_params.scaleMin(), m_params.scaleMax(),
+                                                m_params.scaleColMin(), m_params.scaleColMax(), m_params.minScore(), static_cast<Hlong>(m_params.numMatches()),
                                                 m_params.maxOverlap(), 0, m_params.greediness(), HalconCpp::HTuple("deformed_contours"),
                                                 HalconCpp::HTuple(), HalconCpp::HTuple(), &htScore, &htRow, &htCol);
         } else if (isDescriptor()) {
             // 描述符查找：分数口径统一成内点比例 0..1；NumMatches 至少 1（这个算子不认 0 = 全部）
-            HalconCpp::FindUncalibDescriptorModel(img, HalconCpp::HTuple(m_descModel), HalconCpp::HTuple(), HalconCpp::HTuple(),
+            HalconCpp::FindUncalibDescriptorModel(imgSearch, HalconCpp::HTuple(m_descModel), HalconCpp::HTuple(), HalconCpp::HTuple(),
                                                   HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(m_params.minScore()),
                                                   HalconCpp::HTuple(static_cast<Hlong>(std::max(1, m_params.numMatches()))),
                                                   HalconCpp::HTuple("inlier_ratio"), &htHom, &htScore);
         } else {
-            HalconCpp::FindPlanarUncalibDeformableModel(img, HalconCpp::HTuple(m_defModel), HalconCpp::HTuple(dAStart), HalconCpp::HTuple(dAExt),
+            HalconCpp::FindPlanarUncalibDeformableModel(imgSearch, HalconCpp::HTuple(m_defModel), HalconCpp::HTuple(dAStart), HalconCpp::HTuple(dAExt),
                                                         HalconCpp::HTuple(m_params.scaleMin()), HalconCpp::HTuple(m_params.scaleMax()),
-                                                        HalconCpp::HTuple(m_params.scaleMin()), HalconCpp::HTuple(m_params.scaleMax()),
+                                                        HalconCpp::HTuple(m_params.scaleColMin()), HalconCpp::HTuple(m_params.scaleColMax()),
                                                         HalconCpp::HTuple(m_params.minScore()), HalconCpp::HTuple(static_cast<Hlong>(m_params.numMatches())),
                                                         HalconCpp::HTuple(m_params.maxOverlap()), HalconCpp::HTuple(static_cast<Hlong>(0)),
                                                         HalconCpp::HTuple(m_params.greediness()), HalconCpp::HTuple(), HalconCpp::HTuple(), &htHom, &htScore);
         }
         const Hlong nCount = htScore.Length();
         if (nCount <= 0) {
+            // 20260922 ZJH 没找到时也照画搜索框（与形状匹配同一条约定）：
+            // "框画偏了导致找不到"是最常见的现场情形，看不见框就只能猜
+            if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
             ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {m_params.countMin() <= 0});
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
         QVariantList rows, cols, scores, homList;
-        QVector<abi::OverlayItem> ov;
+        // 20260922 ZJH 搜索框排在最前：后面的结果图元画在它上面
+        QVector<abi::OverlayItem> ov = ovPre;
         HalconCpp::HHomMat2D base;
         double dRow0 = dNaN, dCol0 = dNaN, dAngle0 = dNaN;
         if (bLocal) {
