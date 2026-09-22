@@ -152,18 +152,27 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 //     所以 Phi = 线的 phi + 90°；
                 //   · Length1（沿主轴的半长）= p.dLen2，正是 MeasureLength1「垂直于对象的半长」；
                 //   · Length2（垂直主轴的半宽）= measureWidth，正是 MeasureLength2「沿对象切向的半宽」。
-                //   · 中心均布在线上，含两端（i/(N-1)）——文档只说「centers lie on the line」，
-                //     没给分布公式。**这是本实现的假设**：即便与 HALCON 内部差半格，
-                //     这张图的用途是"看波形定阈值"，不是量测，半格不影响判断；但如实记在这里
+                //   · 中心均布在线上，**但首末两个各自从端点内缩一个切向半宽**。
+                //     09-22 第一版按"端到端均布"写、注释里标成"假设"；09-23 用
+                //     get_metrology_object_measures 返回的那批**HALCON 实际用的**量测区核了一遍
+                //     （TestFitLine 那条「量测区中心的分布假设」用例），实测最大差 **5.0 px**，
+                //     而当时的 measureWidth 正好也是 5.0——不是巧合。按内缩公式重算后差值掉到亚像素。
+                //     **假设已经验掉，不再是假设。**
                 if (m_params.outputProfile()) {
                     const int nMeas = std::max(2, m_params.numMeasures());
                     constexpr double kHalfPi = 1.5707963267948966192313216916398;
                     const double dPhiMeas = p.dPhi + kHalfPi;   // 垂直于线 = 量测方向
                     QVariantList lstProfile, lstPos, lstAmp;
                     int nProfLen = 0;
+                    // 20260923 ZJH 内缩量 = 切向半宽占整段的比例。段太短时不缩——
+                    // 缩过头会让首末两个中心越过彼此，那比偏几个像素糟得多
+                    const double dSegLen = std::hypot(dRowEnd - dRowBegin, dColEnd - dColBegin);
+                    const double dShrink = (dSegLen > 2.0 * m_params.measureWidth())
+                                               ? (m_params.measureWidth() / dSegLen) : 0.0;
                     for (int i = 0; i < nMeas; ++i) {
-                        // 中心沿 ROI 线段均布（含两端）
-                        const double t = (nMeas > 1) ? (static_cast<double>(i) / (nMeas - 1)) : 0.5;
+                        // 中心沿 ROI 线段均布，首末各内缩一个切向半宽（见上面那段核验记录）
+                        const double tRaw = (nMeas > 1) ? (static_cast<double>(i) / (nMeas - 1)) : 0.5;
+                        const double t = dShrink + tRaw * (1.0 - 2.0 * dShrink);
                         const double dCenterRow = dRowBegin + (dRowEnd - dRowBegin) * t;
                         const double dCenterCol = dColBegin + (dColEnd - dColBegin) * t;
                         try {

@@ -412,3 +412,69 @@ TEST_CASE("拟合直线 09-22: 每个声明过的参数键都必须能存盘再�
     CHECK(saved.value(QStringLiteral("outputProfile")).toBool() == true);
     CHECK(again.value(QStringLiteral("outputProfile")).toBool() == true);
 }
+
+// 20260923 ZJH **把一条写在注释里的"假设"验掉**。
+// 09-22 做幅值曲线时，量测区中心是我按文档「centers lie on the line」推的：
+// 沿 ROI 线段均布、含两端（i/(N-1)）。文档没给分布公式，所以那时只能标成假设。
+//
+// 现在用 HALCON **实际用的**那批量测区来核：get_metrology_object_measures 的返回值
+// 就是每个量测区的边界 XLD（拟合直线那边一直把它丢掉了）。取每个区的最小外接矩形中心，
+// 与我算的中心逐个比——差多少，一次量清楚。
+TEST_CASE("拟合直线 09-23: 量测区中心的分布假设，用 HALCON 实际用的那批来核") {
+    // 与 aa_corner 的「上边」同一套几何，只是图小一点跑得快
+    const double dRow = 100.0, dCol = 300.0, dPhi = 0.0, dLen1 = 200.0, dLen2 = 40.0;
+    const int nMeas = 8;
+
+    HMetrologyModel model;
+    model.CreateMetrologyModel();
+    model.SetMetrologyModelImageSize(600, 200);
+    // 端点与 FitLineTool::run 里逐字同一套算法（placeLine 之后那两行）
+    const double dAx = dLen1 * std::cos(dPhi), dAy = -dLen1 * std::sin(dPhi);
+    const double dRowBegin = dRow - dAy, dColBegin = dCol - dAx;
+    const double dRowEnd   = dRow + dAy, dColEnd   = dCol + dAx;
+
+    HTuple htNames, htValues;
+    htNames.Append("num_measures");  htValues.Append(static_cast<Hlong>(nMeas));
+    const Hlong nIndex = model.AddMetrologyObjectLineMeasure(dRowBegin, dColBegin, dRowEnd, dColEnd,
+                                                            dLen2, 5.0, 1.0, 20.0, htNames, htValues);
+    model.ApplyMetrologyModel(edgeImage(100.0).ZoomImageSize(600, 200, "constant"));
+
+    HTuple htMRow, htMCol;
+    const HXLDCont xldRegions = model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
+    HTuple htR, htC, htP, htL1, htL2;
+    xldRegions.SmallestRectangle2Xld(&htR, &htC, &htP, &htL1, &htL2);
+
+    // ① HALCON 给的量测区个数应当就是 num_measures
+    CAPTURE(htR.Length());
+    REQUIRE(htR.Length() == nMeas);
+
+    // ② 逐个比中心：我算的 = 沿线段均布含两端
+    // 20260923 ZJH **内缩一个切向半宽**：第一版按"端到端均布"算，实测最大差 5.0 px，
+    // 而 measureWidth 正好也是 5.0——不是巧合。HALCON 把首末两个量测区的中心
+    // 各自从线段端点内缩一个切向半宽，这样量测区整体不越出线段。
+    // 下面用内缩之后的公式重算，差值应当掉到亚像素
+    constexpr double kMeasureWidth = 5.0;
+    const double dSegLen = std::hypot(dRowEnd - dRowBegin, dColEnd - dColBegin);
+    const double dShrink = (dSegLen > 2.0 * kMeasureWidth) ? (kMeasureWidth / dSegLen) : 0.0;
+    double dMaxDiff = 0.0;
+    for (int i = 0; i < nMeas; ++i) {
+        const double tRaw = static_cast<double>(i) / (nMeas - 1);
+        const double t = dShrink + tRaw * (1.0 - 2.0 * dShrink);
+        const double dMineRow = dRowBegin + (dRowEnd - dRowBegin) * t;
+        const double dMineCol = dColBegin + (dColEnd - dColBegin) * t;
+        // HALCON 那批的顺序未必与我的一致，取**最近的那个**比——
+        // 我们验的是"这批中心的集合对不对"，不是顺序
+        double dBest = 1e9;
+        for (int k = 0; k < nMeas; ++k) {
+            const double d = std::hypot(htR[k].D() - dMineRow, htC[k].D() - dMineCol);
+            dBest = std::min(dBest, d);
+        }
+        dMaxDiff = std::max(dMaxDiff, dBest);
+    }
+    CAPTURE(dMaxDiff);
+    // ③ **判据**：每个中心都要能在 HALCON 那批里找到一个几乎重合的。
+    //    1 px 是留给 XLD 边界离散化的余量（外接矩形的中心本来就有亚像素抖动）。
+    //    这条一旦红，说明"均布含两端"这个假设不成立，曲线图上每条剖面的位置会整体偏移——
+    //    那时要改成从这里拿到的真实中心去建量测框
+    CHECK_MESSAGE(dMaxDiff < 1.0, "量测区中心的分布假设与 HALCON 实际用的不一致");
+}
