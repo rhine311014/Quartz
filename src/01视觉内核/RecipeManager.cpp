@@ -5,6 +5,20 @@
 
 namespace quartz::vision {
 
+// 20260922 ZJH 见头文件。判据只有一句话：**以「现在跑的是哪一份」为准**。
+// 先按今天的错误行为（直接返回 strStartupPath）实现过一版并跑出红：
+// 「换过型」与「启动自内建缺省、之后换到具名方案」两条断言失败，另外三条绿——
+// 也就是说这条用例确实抓得住那个 bug，不是恒真式。这里才是正确版。
+QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath) {
+    // 换型成功那一刻 RecipeManager 就把 m_strCurrentPath 换成了新那份，所以它非空时一定是最新的实情。
+    // 注意不能写成"两者取非空的那个"就完事：顺序是有讲究的——**当前优先于启动**，
+    // 反过来写会退化成今天这个 bug（启动路径几乎总是非空，当前那份就永远轮不到）
+    if (!strCurrentRecipePath.isEmpty()) return strCurrentRecipePath;
+    // 没有换型能力（没接 RecipeManager），或者起来之后一次型都没换过：启动时读的那份就是现在跑的那份
+    return strStartupPath;   // 两个都空 = 内建缺省方案，返回空串让调用方落到 Solution::defaultPath()
+}
+
+
 RecipeManager::RecipeManager(Solution& solution, const QString& strCurrentPath, QObject* pParent)
     : QObject(pParent), m_solution(solution), m_strCurrentPath(strCurrentPath) {}
 

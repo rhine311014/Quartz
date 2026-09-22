@@ -2,6 +2,38 @@
 
 ## [2026-09-22]
 
+### 12:20 - P0 换型后存盘会写错文件（真在丢数据）
+- **修改文件**: `src/01视觉内核/RecipeManager.{h,cpp}`、`src/09界面/运行画面/RunWindow.cpp`、
+  `src/09界面/编辑器/EditorWindow.{h,cpp}`、`src/10应用/main.cpp`、`src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修复
+- **修改内容**: 做配方层的前期勘察时挖出来的**真缺陷，而且正在丢数据**。
+
+  **最短的一条路**：换型到 B → 在编辑器里点「保存」→ **B 的内容写进 A 的文件**。
+  一次点击，两处损坏：A 的内容没了，B 的改动也没落到 B 上。
+
+  **根因**：`RunWindow::m_strSolutionPath` 与 `EditorWindow::m_strSolutionPath` 都**只在构造时**
+  赋值一次（`RunWindow.cpp:57`、`main.cpp:365`），而换型是 09-15 才加的功能，**压根不更新它们**。
+  `recipeChanged` 的那条连接（`main.cpp:762`）只调 `loadLayoutSet()`。
+
+  **这故障 09-04 修过一次**——`RunWindow::closeEvent` 的注释原文就写着当时的症状：
+  「改完关窗，改动一个字都没进产线A.json，default.json 反而被整个换成产线A 的内容，
+  一次操作两处静默损坏」。当时修的是 `--solution` 那条路；换型功能后来把同一个口子重新打开了。
+
+  **所以这次没有补 setter、也没有接信号**：抄一份状态就一定会有忘记同步的那一天——这个 bug 正是
+  那么来的。改成**存盘时现问**：当前方案路径以 `RecipeManager` 为准，它是唯一知道"现在跑的是
+  哪一份"的人。`RunWindow` 手里已经有 `m_pRecipes`（QPointer），直接问；`EditorWindow` 构造在
+  `main.cpp:365`、而 `RecipeManager` 在 `:656` 才建，拿不到构造参数，改为事后注入一个
+  **取值回调**（注入的是"怎么问"而不是"答案"），捕 `QPointer` 兜住逆序析构。
+- **RED → GREEN 是真跑出来的**: 判据抽成自由函数 `vision::solutionSavePath(当前, 启动)`——
+  两个窗口都是 QWidget、测试进程只有 `QCoreApplication`，建部件会当场中止，而这条判据是纯字符串
+  逻辑。**先按今天的错误行为（直接返回启动路径）实现了一版并跑**：5 个子用例里
+  「换过型」与「启动自内建缺省、之后换到具名方案」**两条红**、另外三条绿——证明这条用例抓得住
+  那个 bug，不是恒真式；然后才写正确版，转全绿。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1038 passed / 0 failed / 1 skipped**
+  （24196 断言）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；GUI 干净退出码 0、
+  当日 `[ERROR]` 0 条。
+- **关联功能**: 换型 / 方案存盘
+
 ### 11:52 - 参数悬停提示：两列都挂 + 没写提示的现拼一句
 - **修改文件**: `src/09界面/运行画面/{PropertyPanel.cpp,PropertyModel.h,PropertyModel.cpp}`、
   `src/tests/TestPropertyModel.cpp`

@@ -62,6 +62,9 @@ class ToolBox;
 class EditorWindow : public QMainWindow {
     Q_OBJECT
 public:
+    // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
+    void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
+
     EditorWindow(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
     // 20260909 ZJH U1-d Task 3：原来这里还有 `using SoftTriggerFn` 与 setSoftTrigger——「试跑一帧」曾经是"给
@@ -146,6 +149,11 @@ private:
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
+    // 20260922 ZJH **当前方案路径的取值回调**（用户 09-22：换型后存盘会写错文件）。
+    // 本窗口在 main.cpp:365 构造，而 RecipeManager 在 :656 才建（声明顺序是为了析构顺序，有注释钉着），
+    // 所以拿不到构造参数，只能事后注入。注入的是"怎么问"而不是"答案"——
+    // 存一份答案就会陈旧，这个 bug 正是那么来的。空回调 = 没有换型能力，退回 m_strSolutionPath
+    std::function<QString()>    m_fnCurrentPath;
     QString                     m_strSolutionPath;   // 20260907 ZJH 保存目标；空串 = 内建缺省方案，存回 Solution::defaultPath()（同 RunWindow::closeEvent 的终审 C1 口径）
 
     FlowCanvasModel m_model;      // 本地草稿：画布的唯一数据源，与 m_solution 里的 flow 只在「应用到运行」时合流

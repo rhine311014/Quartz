@@ -270,3 +270,37 @@ TEST_CASE("RecipeManager: 装配器没注入就不许换型") {
     // 20260914 ZJH 少任何一件都会让换型半途而废（比如停得下来却装配不了），那种半成品状态比干脆不换危险
     CHECK(live.strName != QStringLiteral("乙方案"));
 }
+
+// 20260922 ZJH 用户 09-22 做配方层时挖出来的真缺陷：换型到 B、点「保存」，B 的内容写进 A 的文件。
+// 根因是 RunWindow / EditorWindow 各抄了一份 m_strSolutionPath，只在构造时赋值，换型不更新。
+// 这条用例钉的是**判据本身**：存盘目标要以「现在跑的是哪一份」为准，而不是「启动时是哪一份」。
+// 窗口是 QWidget、测试进程只有 QCoreApplication，建部件会当场中止——所以只能钉判据；
+// 但判据钉住之后，两个窗口都改成调它，陈旧状态就不存在了（没有第二份可抄）
+TEST_CASE("存盘目标: 换型之后要存回**现在这一份**，不是启动时那一份") {
+    const QString strA = QStringLiteral("D:/recipes/产线A.json");
+    const QString strB = QStringLiteral("D:/recipes/产线B.json");
+
+    SUBCASE("换过型：以当前那份为准——这一条就是那个 bug") {
+        // 启动时读的是 A，换型换到了 B。存盘必须落到 B。
+        // 修复前这里返回 A，于是 B 的内容盖掉 A 的文件、A 的改动同时丢失，一次操作两处损坏
+        CHECK(solutionSavePath(strB, strA) == strB);
+    }
+
+    SUBCASE("没换过型：当前路径就等于启动路径，两者一致") {
+        CHECK(solutionSavePath(strA, strA) == strA);
+    }
+
+    SUBCASE("没有换型能力（当前路径为空）：退回启动路径，不能把好好的路径抹成空") {
+        CHECK(solutionSavePath(QString(), strA) == strA);
+    }
+
+    SUBCASE("内建缺省方案：两个都空，返回空串交给调用方落到 defaultPath()") {
+        CHECK(solutionSavePath(QString(), QString()).isEmpty());
+    }
+
+    SUBCASE("启动自内建缺省、之后换到具名方案：存到具名那份，别再写 default.json") {
+        // 常见的一条路：双击 exe 起来（启动路径为空 = 内建缺省），再从下拉换到产线B。
+        // 修复前返回空串 → 调用方落到 default.json → 产线B 的内容把 default.json 整个换掉
+        CHECK(solutionSavePath(strB, QString()) == strB);
+    }
+}

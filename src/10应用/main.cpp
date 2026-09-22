@@ -17,6 +17,7 @@
 #include "CommandLine.h"
 #include "CrashGuard.h"
 #include "DisplayThrottle.h"
+#include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "EditorWindow.h"   // 20260907 ZJH U1-b Task 6：流程编辑器窗口，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
@@ -672,6 +673,15 @@ int main(int argc, char* argv[]) {
             return assembler.startAll(pErrStart);
         });
     window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+    // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
+    // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
+    // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。
+    // QPointer 而不是裸引用捕获：recipeMgr 声明在 window 之后（见 :652 的注释），逆序析构时它先死，
+    // 而 editor 比它活得久；捕引用就是悬垂，捕 QPointer 则退化成"问不到"，安全地回到启动路径
+    {
+        QPointer<quartz::vision::RecipeManager> pMgrForEditor(&recipeMgr);
+        editor.setCurrentPathProvider([pMgrForEditor] { return pMgrForEditor ? pMgrForEditor->currentPath() : QString(); });
+    }
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态：相机脱离触发自由出图、期间**不做检测**。
     // 实现放在组合根而不是界面层，理由与 setRunControl/setRecipeManager 一样——它要同时碰装配器与相机，

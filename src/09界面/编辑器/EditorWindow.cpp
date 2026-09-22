@@ -1,4 +1,6 @@
 #include "EditorWindow.h"
+
+#include "RecipeManager.h"   // 20260922 ZJH vision::solutionSavePath
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
@@ -897,7 +899,11 @@ void EditorWindow::onSaveClicked() {
     // 20260907 ZJH 存回**这份方案实际读进来的那个文件**，规则与 RunWindow::closeEvent 完全一致（终审 C1）：
     // 空串 = 内建缺省方案，目标是 Solution::defaultPath()。无条件写而不像关窗那样只在脏时写——用户手点
     // 「保存」就是明确要求落盘一次，不该因为"我觉得没改过"而静默什么都不做
-    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
+    // 这条路径比关窗那条更容易撞上：换到 B 之后手点一下「保存」，B 的内容就写进 A 的文件了
+    const QString strCur = m_fnCurrentPath ? m_fnCurrentPath() : QString();
+    const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
+    const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     QString strErr;
     if (!m_solution.save(strSavePath, &strErr)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
@@ -1023,7 +1029,11 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
 
     // 20260907 ZJH 关窗自动存（设计 §6.5），规则与 RunWindow::closeEvent 逐字一致（终审 C1）：只有脏了才存，
     // 存回这份方案实际读进来的那个文件；空串 = 内建缺省方案，目标是 defaultPath()
-    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
+    // 这条路径比关窗那条更容易撞上：换到 B 之后手点一下「保存」，B 的内容就写进 A 的文件了
+    const QString strCur = m_fnCurrentPath ? m_fnCurrentPath() : QString();
+    const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
+    const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     if (m_solution.isDirty()) {
         QString strErr;
         if (!m_solution.save(strSavePath, &strErr)) {

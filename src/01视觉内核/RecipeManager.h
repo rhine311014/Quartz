@@ -73,4 +73,20 @@ private:
     StartAllFn          m_fnStart;
 };
 
+
+// 20260922 ZJH **存盘目标该落到哪一份方案文件上**（用户 09-22 要做配方层时挖出来的真缺陷）。
+// 症状：换型到 B、在编辑器里点「保存」，**B 的内容写进了 A 的文件**——一次点击损坏两份方案。
+// 根因是状态被抄了一份又没人同步：RunWindow / EditorWindow 的 m_strSolutionPath 都只在**构造时**
+// 赋值（RunWindow.cpp:57、EditorWindow.cpp:365 处的构造），而换型（09-15 才加）压根不更新它们。
+// 这个故障 09-04 修过一次（见 RunWindow::closeEvent 的注释原文「一次操作两处静默损坏」），
+// 当时修的是 --solution 那条路；换型功能后来把同一个口子重新打开了。
+// 所以这次不补 setter、也不接信号——**抄一份就一定会有忘记同步的那一天**。
+// 改成存盘时现问：当前方案路径以 RecipeManager 为准，它是唯一知道"现在跑的是哪一份"的人。
+// 抽成自由函数是为了能被单元用例直接钉住：两个窗口都是 QWidget，测试进程只有 QCoreApplication，
+// 建部件会当场中止，而这条判据是纯字符串逻辑，可以真跑。
+//   strCurrentRecipePath —— RecipeManager::currentPath()，换过型就是新那份（可能为空）
+//   strStartupPath       —— 启动时 main.cpp 算出来的那个路径（可能为空 = 内建缺省方案）
+// 返回空串表示"用 Solution::defaultPath()"，由调用方兜底（保持与既有 closeEvent 一致的口径）
+QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath);
+
 }

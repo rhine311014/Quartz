@@ -1570,7 +1570,16 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     // 任何路径会再把 solution 改脏——这段检查在当前切片形同防御性剩余逻辑，为将来（U1-b 编辑器接回写入
     // 路径、或方案支持热加载）预留，不删；StationRunner 只读自己那份热更新后的快照，不会跟主线程一起碰同一个
     // Solution 对象，在 stopAll() 之前存仍然是安全的
-    const QString strSavePath = m_strSolutionPath.isEmpty() ? vision::Solution::defaultPath() : m_strSolutionPath;
+    // 20260922 ZJH **存盘目标要跟着换型走**（用户 09-22 做配方层时挖出来的真缺陷）。
+    // 上面那段 09-04 的注释记的是同一类故障，当时修的是 --solution 那条路；09-15 加的换型功能
+    // 把同一个口子重新打开了：m_strSolutionPath 只在构造时赋值一次，换型后从不更新，
+    // 于是「换到 B、改点参数、关窗」会把 B 的内容写进 A 的文件——一次操作两处静默损坏。
+    // 修法不是加个 setter 再接 recipeChanged 信号：**抄一份就一定会有忘记同步的那一天**
+    // （这次就是这么来的）。改成存盘时**现问** RecipeManager——它是唯一知道"现在跑的是哪一份"的人。
+    // 判据本身抽成了 vision::solutionSavePath，在 TestRecipeManager.cpp 里按 RED→GREEN 钉死
+    const QString strCur = m_pRecipes ? m_pRecipes->currentPath() : QString();   // QPointer，管理器先死也只是空
+    const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
+    const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     if (m_solution.isDirty()) {
         QString strErr;
         if (!m_solution.save(strSavePath, &strErr)) {
