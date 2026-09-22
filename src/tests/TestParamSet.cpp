@@ -55,3 +55,74 @@ TEST_CASE("ParamSet: 奇数约束偶数加一；JSON 往返恒等") {
     CHECK(back.toJson() == o);
     CHECK(back.keys().size() == 5);
 }
+
+// 20260922 ZJH **参数回滚判据**（用户 09-22：「参数调整要实时生效，但是不进最终保存，
+// 只有点击确定才保存」）。节点设置窗口的做法是开窗存快照、点「取消」逐键写回。
+//
+// 为什么这几行非单测不可：写错会**静默改坏用户的配方**——那是"点了取消，反而把原来好好的值弄丢了"
+// 这种最难查的故障。多写一个键 = 把一个本来没动过的参数无谓地下发一轮；
+// 少写一个键 = 那个改动偷偷留在了方案里，而用户以为自己取消了。
+TEST_CASE("参数回滚: 只退真的变过的，多退少退都是事故") {
+    ParamSet snap;
+    snap.set("threshold", 20.0);
+    snap.set("numMeasures", 30);
+    snap.set("transition", QStringLiteral("all"));
+
+    SUBCASE("什么都没改：空表——调用方据此可以一句提示都不用出") {
+        ParamSet cur = snap;
+        CHECK(paramsToRollback(snap, cur).isEmpty());
+    }
+
+    SUBCASE("改过的退回旧值；**没改的一个都不许进表**") {
+        ParamSet cur = snap;
+        cur.set("threshold", 60.0);
+        const QVariantMap back = paramsToRollback(snap, cur);
+        CHECK(back.size() == 1);                       // 只有这一个
+        CHECK(back.value("threshold").toDouble() == doctest::Approx(20.0));
+        // 无差别把整份快照写回去会让每个键都走一遍 setParam（置脏、审计、热更新下发），
+        // 把一次"什么都没改的取消"变成一整轮参数下发
+        CHECK_FALSE(back.contains("numMeasures"));
+        CHECK_FALSE(back.contains("transition"));
+    }
+
+    SUBCASE("改了好几个就退好几个") {
+        ParamSet cur = snap;
+        cur.set("threshold", 60.0);
+        cur.set("numMeasures", 8);
+        const QVariantMap back = paramsToRollback(snap, cur);
+        CHECK(back.size() == 2);
+        CHECK(back.value("numMeasures").toInt() == 30);
+    }
+
+    SUBCASE("键被删掉了也要退回去") {
+        ParamSet cur;
+        cur.set("numMeasures", 30);
+        cur.set("transition", QStringLiteral("all"));   // threshold 没了
+        const QVariantMap back = paramsToRollback(snap, cur);
+        CHECK(back.contains("threshold"));
+        CHECK(back.value("threshold").toDouble() == doctest::Approx(20.0));
+    }
+
+    SUBCASE("**快照里没有、现在多出来的键：不管**") {
+        // 没有"删掉一个参数键"这种操作；凭空写一个空值进去比留着它更糟
+        ParamSet cur = snap;
+        cur.set("outputProfile", true);
+        const QVariantMap back = paramsToRollback(snap, cur);
+        CHECK(back.isEmpty());
+        CHECK_FALSE(back.contains("outputProfile"));
+    }
+
+    SUBCASE("字符串型与数值型一样按值比，不按类型名") {
+        ParamSet cur = snap;
+        cur.set("transition", QStringLiteral("positive"));
+        const QVariantMap back = paramsToRollback(snap, cur);
+        CHECK(back.size() == 1);
+        CHECK(back.value("transition").toString() == QStringLiteral("all"));
+    }
+
+    SUBCASE("空快照：没什么可退的，不许凭空造键") {
+        ParamSet cur;
+        cur.set("threshold", 60.0);
+        CHECK(paramsToRollback(ParamSet(), cur).isEmpty());
+    }
+}

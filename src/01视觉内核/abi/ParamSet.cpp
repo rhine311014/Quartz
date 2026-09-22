@@ -2,6 +2,25 @@
 
 namespace quartz::abi {
 
+// 20260922 ZJH 见头文件
+QUARTZ_ABI_API QVariantMap ParamSet::toMap() const { return m_map; }
+
+QUARTZ_ABI_API QVariantMap paramsToRollback(const ParamSet& snapshot, const ParamSet& current) {
+    QVariantMap mapOut;
+    const QVariantMap mapSnap = snapshot.toMap();
+    const QVariantMap mapCur  = current.toMap();
+    for (auto it = mapSnap.constBegin(); it != mapSnap.constEnd(); ++it) {
+        const auto itCur = mapCur.constFind(it.key());
+        // 20260922 ZJH 键还在、值也一样：一个字都不用动。**这一条很重要**——
+        // 无差别地把整份快照写回去，会让每个键都走一遍 setParam（置脏、审计、热更新回调），
+        // 把一次"什么都没改的取消"变成一整轮参数下发
+        if (itCur != mapCur.constEnd() && itCur.value() == it.value()) continue;
+        mapOut.insert(it.key(), it.value());
+    }
+    return mapOut;   // 空表 = 没改过，调用方据此可以一句提示都不用出
+}
+
+
 void ParamSet::set(const QString& strKey, const QVariant& value) { m_map.insert(strKey, value); }
 QVariant ParamSet::value(const QString& strKey, const QVariant& varDefault) const { return m_map.value(strKey, varDefault); }
 bool ParamSet::contains(const QString& strKey) const { return m_map.contains(strKey); }

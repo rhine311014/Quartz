@@ -258,6 +258,24 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 「关闭」走 close() 而不是 hide()：close() 会经 closeEvent，那里才有 cancelAll()、放开
     // 钉住的帧、作废在途试跑这一整套收尾。直接 hide() 会把这些全跳过，留下一个挂着 drawing object 的半残状态
     connect(m_pBar, &NodeSetupBar::closeClicked, this, [this] { close(); });
+    // 20260922 ZJH 确定 = 保留（丢掉快照即可，参数本来就已经生效并进方案了），关窗
+    connect(m_pBar, &NodeSetupBar::okClicked, this, [this] {
+        m_bSnapshotValid = false;
+        close();
+    });
+    // 20260922 ZJH 取消 = 回滚到开窗那一刻，关窗。回滚完**再**把快照作废，
+    // 否则 closeEvent 里那道"还有没改完的"判断会再问一次
+    connect(m_pBar, &NodeSetupBar::cancelClicked, this, [this] {
+        const int nBack = rollbackParams();
+        m_bSnapshotValid = false;
+        if (nBack > 0) {
+            // 20260922 ZJH 回滚了什么要说出来。**尤其要说"装过的模板包退不回去"**：
+            // 那条路把文件拷进了资产目录，参数写回旧值并不会把文件删掉——
+            // 用户以为"取消 = 什么都没发生"，而那件事确实发生了
+            hint(QStringLiteral("已退回打开这个窗口时的参数（%1 项）；装过的模板包与已存的参考图不会退回").arg(nBack), false);
+        }
+        close();
+    });
 
     // 20260909 ZJH 本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait 等工作线程收尾）。
     // finished 是队列连接投回主线程的，槽里可以放心碰部件
@@ -470,6 +488,18 @@ void NodeSetupWindow::onNodeRailPicked(const QString& strNode) {
 
 void NodeSetupWindow::open(const QString& strStation, const QString& strNode, const QString& strAction,
                            const QString& strKey, const abi::FramePtr& pFrame) {
+    // 20260922 ZJH 先存一份参数快照（用户 09-22：「只有点击确定才保存」）。
+    // **排在最前面**：下面那些 refresh/装工作图/自动跑都可能间接改参数
+    // （比如画模型区即训练那条链），存晚了快照里就已经混进了这次的改动。
+    // 取不到节点时不存——那时「取消」什么都不做，比回滚一份来路不明的值安全
+    m_bSnapshotValid = false;
+    if (const vision::StationDef* pDefSnap = m_solution.station(strStation)) {
+        if (const vision::FlowNode* pNodeSnap = pDefSnap->flow.node(strNode)) {
+            m_paramSnapshot  = pNodeSnap->params;
+            m_bSnapshotValid = true;
+        }
+    }
+
     // 20260909 ZJH 第一道闸（设计 §7 错误表）：节点必须在**方案**里。编辑器草稿里刚拖进来还没应用的节点，
     // 在 Solution 里根本不存在——PropertyPanel 读的是 Solution，开出来只会是一张空表，用户会以为"这个算子
     // 没有参数"。不显示窗口，明说一句该去做什么
@@ -1696,6 +1726,39 @@ void NodeSetupWindow::refreshHintColor() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260909 ZJH 清空本地样式表 = 回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 EditorToolBar::refreshHintColor）
     m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNg.name()) : QString());
+}
+
+// 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由
+int NodeSetupWindow::rollbackParams() {
+    if (!m_bSnapshotValid) return 0;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    if (!pDef) return 0;
+    const vision::FlowNode* pNode = pDef->flow.node(m_strNode);
+    if (!pNode) return 0;   // 节点被删了：没什么可退的，也不该凭空把它加回来
+
+    // 20260922 ZJH 只写**真的变过**的键（判据在纯函数 abi::paramsToRollback，有单元用例）。
+    // 无差别把整份快照写回去，会让每个键都走一遍 setParam（置脏、审计、热更新下发），
+    // 把一次"什么都没改的取消"变成一整轮参数下发
+    const QVariantMap mapBack = abi::paramsToRollback(m_paramSnapshot, pNode->params);
+    int nDone = 0;
+    for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {
+        QString strErr;
+        QStringList lstFixes;
+        // 20260922 ZJH 走 setParam 而不是直接改 params：校验、钳位、置脏、审计、热更新回调
+        // 全在那一层。单个键失败不中断——**回滚要尽力把能退的都退回去**，
+        // 半途停下会留下一份新旧混杂的参数，比全退或全不退都糟。失败的记日志
+        if (m_solution.setParam(m_strStation, m_strNode, it.key(), it.value(), m_registry, &strErr, &lstFixes)) {
+            ++nDone;
+        } else {
+            QZ_LOGW("NodeSetupWindow", QStringLiteral("回滚参数 %1 失败（继续退其余的）：%2").arg(it.key(), strErr));
+        }
+    }
+    if (nDone > 0) {
+        refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
+        refreshRegionPage();
+        refreshModelPage();
+    }
+    return nDone;
 }
 
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {

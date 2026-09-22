@@ -43,6 +43,15 @@ signals:
     void grabFrameClicked();    // 「抓当前帧」：窗口用 onFlushed 记下的同工位最近一帧
     void runAllClicked();       // 「试跑」：本地整条
     void runToNodeClicked();    // 「运行到此」：本地跑到本窗口这个节点（含）为止
+    // 20260922 ZJH **确定 / 取消**（用户 09-22：「参数调整要实时生效但是不进最终保存，
+    // 只有点击确定才保存」）。原来这里只有一颗「关闭」，语义含糊——改完参数点它，
+    // 到底算保存还是算放弃？现在分成两颗，各自说清楚：
+    //   · 确定 = 保留这次的全部改动，关窗
+    //   · 取消 = **把参数逐键回滚到开窗那一刻**，关窗
+    // 「关闭」保留但改成与「确定」同义（右上角的 × 也是），理由见 NodeSetupWindow::closeEvent：
+    // 参数本来就已经立即生效了，默默丢弃比默默保留更意外
+    void okClicked();
+    void cancelClicked();
     void closeClicked();        // 「关闭」：窗口 close()（= 隐藏，见 NodeSetupWindow::closeEvent）
 
 private:
@@ -55,6 +64,8 @@ private:
     QPushButton* m_pBtnGrab  = nullptr;
     QPushButton* m_pBtnRun   = nullptr;
     QPushButton* m_pBtnRunTo = nullptr;
+    QPushButton* m_pBtnOk     = nullptr;   // 20260922 ZJH 确定：保留改动
+    QPushButton* m_pBtnCancel = nullptr;   // 20260922 ZJH 取消：回滚到开窗那一刻
     QPushButton* m_pBtnClose = nullptr;
 };
 

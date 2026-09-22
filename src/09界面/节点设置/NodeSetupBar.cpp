@@ -68,6 +68,16 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnRunTo, &QPushButton::clicked, this, &NodeSetupBar::runToNodeClicked);
     pLayout->addWidget(m_pBtnRunTo, 0, Qt::AlignVCenter);
 
+    // 20260922 ZJH 确定 / 取消（用户 09-22）。摆在「关闭」左边：从左到右是
+    // 「试跑一帧 | 运行到此 | 确定 | 取消 | 关闭」，动作在前、去留在后
+    m_pBtnOk = new QPushButton(QStringLiteral("确定"), this);
+    m_pBtnOk->setToolTip(QStringLiteral("保留这次改的全部参数并关窗"));
+    connect(m_pBtnOk, &QPushButton::clicked, this, &NodeSetupBar::okClicked);
+    pLayout->addWidget(m_pBtnOk, 0, Qt::AlignVCenter);
+    m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
+    m_pBtnCancel->setToolTip(QStringLiteral("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));
+    connect(m_pBtnCancel, &QPushButton::clicked, this, &NodeSetupBar::cancelClicked);
+    pLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
     m_pBtnClose = new QPushButton(QStringLiteral("关闭"), this);
     // 20260909 ZJH 「关闭」永远可点，不参与 setRunEnabled/setGrabEnabled 的禁用——用户任何时候都得能退出来，
     // 会话进行中关窗由 NodeSetupWindow::closeEvent 的 cancelAll() 负责收干净

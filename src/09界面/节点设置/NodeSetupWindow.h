@@ -109,7 +109,12 @@ signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
 
 protected:
-    void closeEvent(QCloseEvent*) override;   // 收掉进行中的图上交互 + 作废在途本地试跑 + 隐藏（不销毁、不存盘）
+    void closeEvent(QCloseEvent*) override;
+    // 20260922 ZJH 把参数退回快照。返回回滚了几个键（0 = 没改过）。
+    // 走 Solution::setParam 逐键写，所以工位那边也会跟着热更新回去——
+    // 不能直接改 FlowNode::params：那会绕过校验、审计与热更新回调，
+    // 界面退回去了而工位还在按新参数跑，是最糟的一种不一致
+    int rollbackParams();   // 收掉进行中的图上交互 + 作废在途本地试跑 + 隐藏（不销毁、不存盘）
 
 private slots:
     void onPickImage();          // 「换图…」：系统文件框选一张图当工作图
@@ -243,6 +248,18 @@ private:
     ApplyDraftFn m_fnApplyDraft;   // 20260919 ZJH 空 = 撞上「尚未应用到运行」时照旧只拒绝
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
+    // 20260922 ZJH **开窗那一刻这个节点的参数快照**（用户 09-22：「参数调整要实时生效，
+    // 但是不进最终保存，只有点击确定才保存」）。
+    //
+    // 做法是快照 + 回滚，不是草稿覆盖层：参数照旧立即生效（热更新进工位、预览实时重算），
+    // 那正是「实时生效」；「取消」时按 abi::paramsToRollback 逐键写回，那就是「没保存」。
+    // 覆盖层要让属性面板的显示路径也分叉，很容易出现"面板显示的"与"实际在跑的"不是同一份值。
+    //
+    // **能回滚的只有参数值**（用户 09-22 选的就是这一档）：装模板包那种会拷文件进资产目录的动作
+    // 回滚不掉，取消时会在提示里说清楚。重训不用单独处理——把建模参数写回旧值，
+    // 那条链自己会按旧参数重训回去
+    abi::ParamSet          m_paramSnapshot;
+    bool                   m_bSnapshotValid = false;   // 没有快照时「取消」什么都不做，不是出错
     QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
     QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
     void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页
