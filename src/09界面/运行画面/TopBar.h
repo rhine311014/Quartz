@@ -99,6 +99,9 @@ signals:
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
 
 private:
+    // 20260922 ZJH 配方管理按钮的可见性 = 调机态 **且** 方案库非空。两个条件各自在不同时机确定，
+    // 所以抽成一处、两边各调一次——谁后到谁把结论补齐，不依赖调用顺序
+    void syncRecipeManageVisible();
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
     void refreshRunChip();        // 运行态 chip 的圆点颜色 + 「启动/停止」按钮文字，依赖 m_bRunning 与当前令牌
     void refreshCameraChip();     // 相机 chip 文字色（不 ok 时 colorNg），依赖 m_bCameraOk 与当前令牌
@@ -112,7 +115,12 @@ private:
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     ElidedChip*  m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
     QComboBox*   m_pRecipeCombo  = nullptr;
-    QPushButton*    m_pBtnRecipeManage = nullptr;   // 20260922 ZJH 配方管理入口，调机态才可见  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
+    QPushButton*    m_pBtnRecipeManage = nullptr;   // 20260922 ZJH 配方管理入口，调机态才可见
+    // 20260922 ZJH 方案库里有没有东西。**不能用 m_pRecipeCombo->isVisible() 代替**：
+    // 部件在窗口 show() 之前 isVisible() 一律为假，而 setEditEntriesVisible 在构造期就会被调一次，
+    // 于是那颗按钮从头到尾没露过面——复审查出来的真缺陷，整个配方管理功能因此压根点不开
+    bool            m_bHasRecipes = false;
+    bool            m_bEditEntriesVisible = false;   // 上一次 setEditEntriesVisible 的值，两处共用  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控

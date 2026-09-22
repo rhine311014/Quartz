@@ -1,4 +1,6 @@
-#include "RecipeDoc.h"
+﻿#include "RecipeDoc.h"
+
+#include "Paths.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -242,6 +244,59 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
         return false;
     }
     return composeSolution(flow, recipe, registry, pOut, pErr, pWarn);
+}
+
+bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strFlowDir, QString* pErr) {
+    // 20260922 ZJH 判「这是不是一份配方」用两条，任一条成立即是：
+    //   ① 当前方案是**合成产物**（extra 里有 flow）——这是运行期最可靠的依据
+    //   ② 目标路径以 .recipe.json 结尾——挡住"方案是老的、但用户另存到了一个配方文件名上"
+    // 只要有一条成立就绝不能走 Solution::save，见头文件
+    const bool bComposed = !sol.extra.value(QStringLiteral("flow")).toString().isEmpty();
+    const bool bRecipeName = strPath.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive);
+    if (!bComposed && !bRecipeName) return sol.save(strPath, pErr);   // 老的整份方案，原路不动
+
+    const QString strFlowName = flowNameOf(sol);
+    if (strFlowName.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("这份方案说不出自己属于哪条流程，不能按配方存盘（%1）").arg(strPath);
+        return false;
+    }
+
+    // 20260922 ZJH ① 拓扑写回流程文件。**流程改了就该所有配方一起跟着改**——这正是配方层的本意
+    //（用户原话：「流程动的也很少，但配方对应不同尺寸的产品会变化」）。
+    // 写出去之前把配方独有的两个键摘掉：流程自己不属于任何流程，也没有型号
+    QString strDirErr;
+    if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {
+        if (pErr) *pErr = QStringLiteral("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
+        return false;
+    }
+    Solution flow = sol;
+    flow.strName = strFlowName;
+    flow.extra.remove(QStringLiteral("flow"));
+    flow.extra.remove(QStringLiteral("assetDir"));
+    flow.extra.remove(QStringLiteral("recipeNo"));
+    QString strFlowErr;
+    if (!flow.save(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName), &strFlowErr)) {
+        if (pErr) *pErr = QStringLiteral("流程存不下来：%1").arg(strFlowErr);
+        return false;
+    }
+
+    // 20260922 ZJH ② 参数写回配方文件。**先把原文件读进来**，好保住 recipeNo、assetDir
+    // 与别的线可能加过的未知键——直接用 extractRecipe 的产物覆盖会把这些一起抹掉，
+    // 而 recipeNo 没了就等于这份配方的型号号被删了，PLC 那边当场对不上
+    RecipeDoc doc = extractRecipe(sol, strFlowName, sol.strName);
+    RecipeDoc existing;
+    QString strIgnore;
+    if (existing.load(strPath, &strIgnore)) {
+        doc.nRecipeNo = existing.nRecipeNo;
+        doc.strAssetDir = existing.strAssetDir;
+        doc.extra = existing.extra;
+        if (!existing.strName.isEmpty()) doc.strName = existing.strName;   // 改名走 renameRecipe，存盘不动它
+    } else {
+        // 原文件读不出来（第一次写、或被手工改坏）：资产目录仍要从当前方案继承，
+        // 否则下次装载会退回共享的 assets/，把别的配方的模板当成自己的
+        doc.strAssetDir = sol.extra.value(QStringLiteral("assetDir")).toString();
+    }
+    return doc.save(strPath, pErr);
 }
 
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName) {

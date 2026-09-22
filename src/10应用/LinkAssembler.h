@@ -31,6 +31,7 @@
 #include "SolutionAssembler.h"
 #include "WorkerHost.h"
 #include "TimeSync.h"
+#include <QDeadlineTimer>   // 20260922 ZJH 换型窗口按单调时钟计时
 #include <QHash>
 #include <QMutex>
 #include <QStringList>
@@ -126,11 +127,14 @@ public:
     // 推失败意味着那一站还在按旧配方跑，是必须让人知道的事）
     int pushFlowToSlaves(const vision::Solution& solution, QStringList* pFailed = nullptr);
 
-    // 20260922 ZJH 换型窗口能容忍几次「指纹对不上」。缺省 40——心跳缺省 500 ms，约 20 秒，
-    // 够从机停机 + 改方案 + 重装配 + 重算指纹了。做成可配而不是写死常量，是因为心跳周期本来就可配
-    // （LinkConfig::nHeartbeatMs），窗口跟着它走才有意义；用例里也靠调小它在几拍内走完窗口
-    void setFlowSwitchGrace(int nTimes) { m_nFlowSwitchGrace = qMax(0, nTimes); }
-    int  flowSwitchGrace() const { return m_nFlowSwitchGrace; }
+    // 20260922 ZJH 换型窗口有多长（毫秒）。缺省 20 秒——够从机停机 + 改方案 + 重装配 + 重算指纹了。
+    //
+    // **按时间而不是按次数**，这一点是复审时改过来的。第一版写的是「容忍 N 次指纹对不上」，
+    // 看着等价，其实不是：调用 noteFlowVersion 的有两条路——心跳（每 500 ms 一次）和
+    // **记录被丢弃**（每一帧都可能一次）。相机 5 fps 跑着的时候，40 次的额度几秒就烧完了，
+    // 窗口远短于预期，从机还没换完就被判停线。时间到就是时间到，与帧率无关
+    void setFlowSwitchGraceMs(int nMs) { m_nFlowSwitchGraceMs = qMax(0, nMs); }
+    int  flowSwitchGraceMs() const { return m_nFlowSwitchGraceMs; }
     // ============================================================================
     QStringList             executorNames() const;
     // 20260914 ZJH 诊断用：每条链路当前在不在线。界面的「从机离线」红点靠它
@@ -292,8 +296,13 @@ private:
     // 不管这件事的话，每次换配方都会当场把整条线停住——而那恰恰是换型正常工作的表现。
     // 做法：推完给这一站记一个「还能容忍几次对不上」的额度，对上了就清零并照常报「一致」；
     // 额度用完仍然对不上，就**照旧停线**——一台悄悄没换过去的从机比停线危险得多
-    QHash<QString, int>                                 m_mapFlowSwitchGrace;
-    int                                                 m_nFlowSwitchGrace = 40;   // 20260922 ZJH 见 setFlowSwitchGrace
+    // 20260922 ZJH 换型窗口的截止时刻，按工位。QDeadlineTimer 用的是**单调时钟**，
+    // 改系统时间不会让窗口提前到期或永不到期。
+    // **受 m_alignMutex 保护**——复审时发现的真缺陷：写它的 pushFlowToSlaves 在主线程
+    // （recipeChanged 那条连接），读改它的 noteFlowVersion 在链路线程（记录丢弃 :238、心跳 :731），
+    // 而旁边同类的 m_mapFlowMatched 一直是加锁的（noteTrust 里）。QHash 上的读写竞争会损坏容器
+    QHash<QString, QDeadlineTimer>                      m_mapFlowSwitchGrace;
+    int                                                 m_nFlowSwitchGraceMs = 20000;   // 20260922 ZJH 见 setFlowSwitchGraceMs
     // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护
     QHash<QString, bool>                                m_mapFlowMatched;
     FlowMatchStats                                      m_flowStats;

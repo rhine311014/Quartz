@@ -1,6 +1,7 @@
 #include "EditorWindow.h"
 
-#include "RecipeManager.h"   // 20260922 ZJH vision::solutionSavePath
+#include "RecipeManager.h"
+#include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
@@ -902,10 +903,15 @@ void EditorWindow::onSaveClicked() {
     // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
     // 这条路径比关窗那条更容易撞上：换到 B 之后手点一下「保存」，B 的内容就写进 A 的文件了
     const QString strCur = m_fnCurrentPath ? m_fnCurrentPath() : QString();
+    // 20260922 ZJH **存盘也要认配方**（复审查出来的真缺陷）。原先无条件走 Solution::save，
+    // 而合成产物的 extra 里带着 "flow"，toJson 第一句就把它摊成顶层键——写出去的文件
+    // 有 flow 却没有 params。下次装载时探针当它是配方，params 取不到 ⇒ 每个节点按规格缺省重填，
+    // **这份配方调了几天的参数全部归零**，而且不拦不提示。与 P0 是同一类故障的另一扇门。
+    // 收口到 vision::saveSolutionFile，与装载那一侧的 loadSolutionFile 配成一对
     const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
     const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     QString strErr;
-    if (!m_solution.save(strSavePath, &strErr)) {
+    if (!vision::saveSolutionFile(m_solution, strSavePath, vision::flowDirOf(foundation::Paths::recipes()), &strErr)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
         m_pToolBar->setHint(strErr, true);
         return;
@@ -1032,11 +1038,16 @@ void EditorWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
     // 这条路径比关窗那条更容易撞上：换到 B 之后手点一下「保存」，B 的内容就写进 A 的文件了
     const QString strCur = m_fnCurrentPath ? m_fnCurrentPath() : QString();
+    // 20260922 ZJH **存盘也要认配方**（复审查出来的真缺陷）。原先无条件走 Solution::save，
+    // 而合成产物的 extra 里带着 "flow"，toJson 第一句就把它摊成顶层键——写出去的文件
+    // 有 flow 却没有 params。下次装载时探针当它是配方，params 取不到 ⇒ 每个节点按规格缺省重填，
+    // **这份配方调了几天的参数全部归零**，而且不拦不提示。与 P0 是同一类故障的另一扇门。
+    // 收口到 vision::saveSolutionFile，与装载那一侧的 loadSolutionFile 配成一对
     const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
     const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     if (m_solution.isDirty()) {
         QString strErr;
-        if (!m_solution.save(strSavePath, &strErr)) {
+        if (!vision::saveSolutionFile(m_solution, strSavePath, vision::flowDirOf(foundation::Paths::recipes()), &strErr)) {
             // 20260904 ZJH 存失败不阻止关闭（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满 /
             // 网络盘断开 / 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定怎么处理
             QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));

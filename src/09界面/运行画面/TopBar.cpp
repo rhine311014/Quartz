@@ -408,6 +408,8 @@ void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
     // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
     // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来
     m_pRecipeCombo->setVisible(!lstLabels.isEmpty());
+    m_bHasRecipes = !lstLabels.isEmpty();   // 20260922 ZJH 记下来，配方管理按钮要用；见 syncRecipeManageVisible
+    syncRecipeManageVisible();
     // 20260914 ZJH 截图复核改的：下拉显示的就是方案名，旁边那个只读 chip 再写一遍同一个名字是纯噪音。
     // 有下拉时把 chip 收起来，没有下拉（方案库为空，比如 recipes 目录还没建）时它仍要说得出当前跑的是什么。
     // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
@@ -443,8 +445,20 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
-    // **与下拉的可见性取与**：方案库为空时下拉本来就是藏着的，这时露出一个管理按钮没有意义
-    if (m_pBtnRecipeManage) m_pBtnRecipeManage->setVisible(bVisible && m_pRecipeCombo && m_pRecipeCombo->isVisible());
+    // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
+    m_bEditEntriesVisible = bVisible;
+    syncRecipeManageVisible();
+}
+
+void TopBar::syncRecipeManageVisible() {
+    // 20260922 ZJH 复审查出来的真缺陷：这里原本写的是
+    //   setVisible(bVisible && m_pRecipeCombo && m_pRecipeCombo->isVisible())
+    // ——**部件在窗口 show() 之前 isVisible() 一律为假**（它算的是"连同所有祖先都可见"），
+    // 而 setEditEntriesVisible 在构造期就会被调一次，于是那一刻判出来是 false，
+    // 此后除非有人再调一次 setEditEntriesVisible，按钮就再也不会出现。
+    // 实测后果：整个配方管理功能压根点不开。
+    // 改成用两个**自己记的**布尔量取与，与部件的显示状态无关，也不依赖两个 setter 谁先谁后
+    if (m_pBtnRecipeManage) m_pBtnRecipeManage->setVisible(m_bEditEntriesVisible && m_bHasRecipes);
 }
 
 void TopBar::refreshAppModeStyle() {

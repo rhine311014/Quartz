@@ -1,4 +1,6 @@
 ﻿#include "RecipeManager.h"
+#include <functional>
+#include <QJsonArray>
 #include <QFile>
 #include "Paths.h"
 #include "RecipeDoc.h"
@@ -132,31 +134,92 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     // abi::resolveRecipePath 消费的正是它。漏判的代价只是少拷一个文件（新配方仍指着老文件），
     // 误判的代价是多拷一个文件，两边都不致命；而拖进整个注册表会让这一层没法单测
     QStringList lstCopyFailed;
+
+    // 20260922 ZJH 把一条 `assets/...` 相对路径搬到新配方目录下，并返回新路径。
+    // 搬不动时返回**原路径**并记进 lstCopyFailed——宁可让新配方继续指着老文件（还能跑），
+    // 也不能改成一个不存在的新路径（那一跑就报文件缺失）
+    auto relocate = [&](const QString& strOldRel) -> QString {
+        const QString strTail = strOldRel.mid(static_cast<int>(qstrlen("assets/")));
+        const QString strNewRel = strAssetRel + QLatin1Char('/') + strTail;
+        const QString strSrc = m_strRecipeDir + QLatin1Char('/') + strOldRel;
+        const QString strDst = m_strRecipeDir + QLatin1Char('/') + strNewRel;
+        // 源文件不在就只改路径不拷（还没训练过的节点很正常，参数里先写着路径而已）。
+        // 这时新配方指向一个同样不存在的新路径，训练时会自己建出来——比指回老路径安全
+        if (QFileInfo::exists(strSrc)) {
+            QString strMkErr;
+            if (!foundation::Paths::ensureDir(QFileInfo(strDst).absolutePath(), &strMkErr)) {
+                lstCopyFailed << strTail;
+                return strOldRel;
+            }
+            if (!QFile::copy(strSrc, strDst)) { lstCopyFailed << strTail; return strOldRel; }
+        }
+        return strNewRel;
+    };
+
+    // 20260922 ZJH **递归走进 JSON 里去找资产路径**（复审查出来的真缺陷）。
+    // 只看顶层字符串是不够的：多模板的 `templates` 参数值是一串 **JSON 数组**
+    // （形如 [{"name":"A","refImage":"assets/工位1/定位.A.ref.png","maskFile":...},...]），
+    // 它以 '[' 开头，startsWith("assets/") 一判就是假，于是**整串被跳过**——
+    // 新配方的模板清单仍指着旧配方的文件，而平键 refImage 却被正确改写了。
+    // 后果最阴的地方在这里：属性表上看路径是新的、像是拷好了，实际跑的清单全指着老目录，
+    // **用户唯一能察觉的线索反而在骗他**。在旧配方上重训一次模板，新配方跟着一起变。
+    std::function<QJsonValue(const QJsonValue&, bool*)> walk =
+        [&](const QJsonValue& v, bool* pChanged) -> QJsonValue {
+        if (v.isString()) {
+            const QString s = v.toString();
+            if (!s.startsWith(QStringLiteral("assets/"))) return v;
+            const QString strNew = relocate(s);
+            if (strNew != s) *pChanged = true;
+            return QJsonValue(strNew);
+        }
+        if (v.isArray()) {
+            QJsonArray arr = v.toArray();
+            for (int i = 0; i < arr.size(); ++i) arr.replace(i, walk(arr.at(i), pChanged));
+            return arr;
+        }
+        if (v.isObject()) {
+            QJsonObject o = v.toObject();
+            for (const QString& k : o.keys()) o.insert(k, walk(o.value(k), pChanged));
+            return o;
+        }
+        return v;
+    };
+
     for (auto it = doc.mapParams.begin(); it != doc.mapParams.end(); ++it) {
         abi::ParamSet& params = it.value();
         for (const QString& strKey : params.keys()) {
             const QVariant var = params.value(strKey);
-            if (var.typeId() != QMetaType::QString) continue;
-            const QString strOldRel = var.toString();
-            if (!strOldRel.startsWith(QStringLiteral("assets/"))) continue;
 
-            // assets/<工位>/<节点>.ref.png → assets/<新配方>/<工位>/<节点>.ref.png
-            const QString strTail = strOldRel.mid(static_cast<int>(qstrlen("assets/")));
-            const QString strNewRel = strAssetRel + QLatin1Char('/') + strTail;
-            const QString strSrc = m_strRecipeDir + QLatin1Char('/') + strOldRel;
-            const QString strDst = m_strRecipeDir + QLatin1Char('/') + strNewRel;
-
-            // 20260922 ZJH 源文件不在就只改路径不拷（还没训练过的节点很正常，参数里先写着路径而已）。
-            // 这时新配方指向一个同样不存在的新路径，训练时会自己建出来——比指回老路径安全
-            if (QFileInfo::exists(strSrc)) {
-                QString strMkErr;
-                if (!foundation::Paths::ensureDir(QFileInfo(strDst).absolutePath(), &strMkErr)) {
-                    lstCopyFailed << strTail;
-                    continue;
-                }
-                if (!QFile::copy(strSrc, strDst)) { lstCopyFailed << strTail; continue; }
+            // ① Roi 之类的结构化参数：值是 QVariantMap，里面也可能藏着路径
+            if (var.typeId() == QMetaType::QVariantMap) {
+                bool bChanged = false;
+                const QJsonValue out = walk(QJsonObject::fromVariantMap(var.toMap()), &bChanged);
+                if (bChanged) params.set(strKey, out.toObject().toVariantMap());
+                continue;
             }
-            params.set(strKey, strNewRel);
+            if (var.typeId() != QMetaType::QString) continue;
+
+            const QString strOld = var.toString();
+            // ② 最常见的一种：整个值就是一条路径
+            if (strOld.startsWith(QStringLiteral("assets/"))) {
+                params.set(strKey, relocate(strOld));
+                continue;
+            }
+            // ③ 值本身是一串 JSON（多模板清单就是这种）：解出来递归走一遍再写回去。
+            // 解不出来就是一条普通文本，原样留着——不是所有以 '[' 开头的串都是 JSON
+            const QByteArray raw = strOld.trimmed().toUtf8();
+            if (raw.isEmpty() || (raw.front() != '[' && raw.front() != '{')) continue;
+            QJsonParseError perr{};
+            const QJsonDocument jd = QJsonDocument::fromJson(raw, &perr);
+            if (perr.error != QJsonParseError::NoError) continue;
+            bool bChanged = false;
+            const QJsonValue out = walk(jd.isArray() ? QJsonValue(jd.array()) : QJsonValue(jd.object()), &bChanged);
+            if (!bChanged) continue;
+            // 20260922 ZJH 用 Compact 写回：这串本来就是 serializeTemplates 用 Compact 生成的，
+            // 换成 Indented 会让方案文件里凭空多出一大段换行，diff 全是噪声
+            params.set(strKey, QString::fromUtf8(
+                (out.isArray() ? QJsonDocument(out.toArray()) : QJsonDocument(out.toObject()))
+                    .toJson(QJsonDocument::Compact)));
         }
     }
 

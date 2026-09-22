@@ -426,3 +426,95 @@ TEST_CASE("资产分层: 前缀跟着当前配方走，老方案逐字不变") {
         CHECK(back.strAssetDir == doc.strAssetDir);
     }
 }
+
+// 20260922 ZJH **存盘也要认配方**（复审查出来的真缺陷，后果是丢掉整份配方的参数）。
+//
+// 机理：合成出来的 Solution 的 extra 里带着 "flow"，而 Solution::toJson 的第一句是
+// `QJsonObject o = extra;`——"flow" 被摊成**顶层键**，写出去的文件有 flow 却**没有 params**。
+// 下次装载时 loadSolutionFile 的探针看见顶层 flow 就当配方读，params 取不到 ⇒
+// 每个节点按规格缺省重填并标 recipeUnset：调了几天的分数阈值、ROI、模板路径全部归零，
+// 而且界面上不拦不提示。触发它只需要「换型到某配方 → 点保存」或者关窗自动存。
+//
+// 这是 P0（存盘目标写错文件）的同一类故障从另一扇门又进来一次，所以把**存**这一侧也收口，
+// 与**装**那一侧配成一对。判据要钉的是**往返之后参数还在**，不是"文件写出来了"
+TEST_CASE("配方存盘: 存回去再装回来，参数一个都不能丢") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = flowDirOf(dir.path());
+    REQUIRE(QDir().mkpath(strFlowDir));
+
+    Solution flow = makeFlowDoc();
+    QString strErr;
+    REQUIRE(flow.save(strFlowDir + QStringLiteral("/AA区圆角.flow.json"), &strErr));
+
+    RecipeDoc recipe = makeRecipe(0.62);
+    recipe.nRecipeNo = 7;
+    recipe.strAssetDir = QStringLiteral("assets/φ8小件");
+    const QString strPath = dir.path() + QStringLiteral("/φ8小件.recipe.json");
+    REQUIRE(recipe.save(strPath, &strErr));
+
+    // 装出来 → 改一个参数（模拟用户在界面上调参）→ 存回去
+    Solution running;
+    REQUIRE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &running, &strErr));
+    REQUIRE(running.stations.size() == 1);
+    running.stations[0].flow.nodes[1].params.set(QStringLiteral("minScore"), 0.77);
+
+    REQUIRE_MESSAGE(saveSolutionFile(running, strPath, strFlowDir, &strErr), strErr.toStdString());
+
+    // **再装回来**：这是唯一有意义的判据。修复前这里会拿到一份参数全是缺省的方案
+    Solution back;
+    QStringList lstWarn;
+    REQUIRE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &back, &strErr, &lstWarn));
+    REQUIRE(back.stations.size() == 1);
+    const FlowNode* pNode = findNode(back, QStringLiteral("轮廓匹配"));
+    REQUIRE(pNode != nullptr);
+
+    CHECK(pNode->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77));   // 改的那个值在
+    CHECK_FALSE(pNode->extra.contains(QStringLiteral("recipeUnset")));   // 没有被当成"没设过"
+    CHECK(lstWarn.isEmpty());                                            // 也没有"按缺省填入"的告警
+
+    SUBCASE("型号与资产目录要保住——它们是原文件的属性，不该被存盘抹掉") {
+        // recipeNo 没了等于这份配方的型号号被删了，PLC 那边当场对不上；
+        // assetDir 没了会让下次装载退回共享的 assets/，把别的配方的模板当成自己的
+        RecipeDoc reloaded;
+        REQUIRE(reloaded.load(strPath, &strErr));
+        CHECK(reloaded.nRecipeNo == 7);
+        CHECK(reloaded.strAssetDir == QStringLiteral("assets/φ8小件"));
+    }
+
+    SUBCASE("拓扑改动写回流程文件——流程改一处，所有配方跟着走") {
+        FlowNode added;
+        added.strName = QStringLiteral("后加的卡尺");
+        added.strType = QStringLiteral("Caliper");
+        running.stations[0].flow.nodes << added;
+        REQUIRE(saveSolutionFile(running, strPath, strFlowDir, &strErr));
+
+        Solution flowBack;
+        REQUIRE(flowBack.load(strFlowDir + QStringLiteral("/AA区圆角.flow.json"), &strErr));
+        CHECK(flowBack.stations.at(0).flow.nodes.size() == 3);
+        // 流程文件里不该留下配方独有的键
+        CHECK_FALSE(flowBack.extra.contains(QStringLiteral("flow")));
+        CHECK_FALSE(flowBack.extra.contains(QStringLiteral("assetDir")));
+    }
+}
+
+TEST_CASE("配方存盘: 老的整份方案原路不动") {
+    // 这一条护着现场那些还没拆成配方的方案：走的必须还是 Solution::save，行为逐字相同
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/老方案.json");
+    Solution legacy = makeFlowDoc();
+    legacy.strName = QStringLiteral("老方案");
+
+    QString strErr;
+    REQUIRE(saveSolutionFile(legacy, strPath, flowDirOf(dir.path()), &strErr));
+
+    Solution back;
+    REQUIRE(back.load(strPath, &strErr));
+    CHECK(back.strName == QStringLiteral("老方案"));
+    CHECK(back.stations.size() == 1);
+    CHECK(findNode(back, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.5));
+    // 没有凭空生出一个 flows/ 目录——老方案不该被卷进配方那一套
+    CHECK_FALSE(QFileInfo::exists(flowDirOf(dir.path())));
+}

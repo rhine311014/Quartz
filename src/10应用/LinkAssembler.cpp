@@ -115,7 +115,10 @@ void LinkAssembler::clearAll() {
         m_flowStats = FlowMatchStats{};
     }
     m_mapFlowExpected.clear();
-    m_mapFlowSwitchGrace.clear();   // 20260922 ZJH 重装配 = 重新开始，上一轮的换型窗口一律作废
+    // 20260922 ZJH 重装配 = 重新开始，上一轮的换型窗口一律作废。
+    // 这一句在 build() 的清空段里，链路此刻已经停了，但仍然加锁——**不靠"此刻没有别的线程"这种
+    // 时序推理保命**：今天成立不代表明天改了启停顺序还成立，而漏一次就是难复现的崩溃
+    { QMutexLocker locker(&m_alignMutex); m_mapFlowSwitchGrace.clear(); }
     m_mapStationTools.clear();
     m_mapLocalToolSpecs.clear();
     {
@@ -507,7 +510,11 @@ int LinkAssembler::pushFlowToSlaves(const vision::Solution& solution, QStringLis
         // 所以这里开一个换型窗口，让接下来若干次"指纹对不上"先不判——见 noteFlowVersion。
         // 额度按心跳周期估：缺省心跳 500 ms，40 次约 20 秒，够从机停机 + 重装配 + 重算指纹了；
         // 真要是二十秒还没换过去，那就是没换成，照旧停线才对
-        m_mapFlowSwitchGrace.insert(def.strName, m_nFlowSwitchGrace);
+        {
+            // 20260922 ZJH 加锁，理由见 noteFlowVersion 里那段：本函数在主线程，那边在链路线程
+            QMutexLocker locker(&m_alignMutex);
+            m_mapFlowSwitchGrace.insert(def.strName, QDeadlineTimer(m_nFlowSwitchGraceMs));
+        }
     }
     return nOk;
 }
@@ -524,19 +531,24 @@ void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& st
     // 对上了：立刻销掉额度并照常报「一致」（不必等额度耗完）。
     // 没对上且额度还有：扣一次，本轮不判——注意**不是**无限容忍，见下面一行。
     // 额度用完仍然对不上：落到下面照旧停线。一台悄悄没换过去的从机比停线危险得多
+    // **加锁**：本函数跑在链路线程（记录丢弃 / 心跳），而 pushFlowToSlaves 在主线程写这张表。
+    // 旁边同类的 m_mapFlowMatched 一直是加锁的（noteTrust 里），这张表当初漏了——复审时补上。
+    // 锁只圈住「查表 + 决定」这一小段，**不能跨到下面的 noteTrust**：那里自己还要再取一次
+    // 同一把锁，而 QMutex 缺省不可重入，跨着调会当场死锁
+    bool bInGrace = false;
     {
+        QMutexLocker locker(&m_alignMutex);
         const auto itGrace = m_mapFlowSwitchGrace.find(strStation);
         if (itGrace != m_mapFlowSwitchGrace.end()) {
-            if (bMatched) {
-                m_mapFlowSwitchGrace.erase(itGrace);   // 换过去了，窗口关闭
-            } else if (itGrace.value() > 0) {
-                --itGrace.value();
-                return;   // 还在窗口里，先不判——这是本次改动**唯一**会跳过既有判据的地方
+            if (bMatched || itGrace.value().hasExpired()) {
+                // 换过去了、或者窗口到期了：两种都关掉窗口，下面照旧判（到期那种就照旧停线）
+                m_mapFlowSwitchGrace.erase(itGrace);
             } else {
-                m_mapFlowSwitchGrace.erase(itGrace);   // 额度耗尽，下面照旧判、照旧停线
+                bInGrace = true;   // 还在窗口里，先不判——本次改动**唯一**会跳过既有判据的地方
             }
         }
     }
+    if (bInGrace) return;
     // 20260914 ZJH 指纹按 8 位十六进制给：两边对照方案文件时要能报得出「我这份是 xxxxxxxx」
     const QString strGot = QStringLiteral("%1").arg(nGot, 8, 16, QLatin1Char('0'));
     const QString strExp = QStringLiteral("%1").arg(nExpected, 8, 16, QLatin1Char('0'));

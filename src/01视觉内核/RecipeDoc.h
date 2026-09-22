@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // 20260922 ZJH **配方层**（用户 09-22 的概念纠正）。用户原话：「你搞混了一个概念，流程是流程
 // 配方是配方，不是一个流程就是一个配方。我的设想中工位包含流程，流程包含配方。首先一个项目
 // 调试完工位肯定是不会动的，流程动的也很少，但是配方对应不同尺寸的产品会变化，所以保留旧配方
@@ -111,6 +111,23 @@ QString assetPrefixOf(const Solution& sol);
 QString flowDirOf(const QString& strRecipeDir);
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+
+// 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
+//
+// 复审查出来的真缺陷，而且后果极重：合成出来的 Solution 的 extra 里带着 "flow"，
+// 而 `Solution::toJson` 的第一句是 `QJsonObject o = extra;`——于是 "flow" 被摊成顶层键，
+// 写出去的文件**有 flow、却没有 params**。下次装载时 loadSolutionFile 的探针看见顶层 flow
+// 就当配方读，`params` 取不到 ⇒ 每一个节点按规格缺省重填并标 recipeUnset：
+// **这份配方调了几天的分数阈值、ROI、模板路径全部归零**，界面上不拦不提示。
+// 触发它只需要「换型到某配方 → 在编辑器里点保存」，或者关窗自动存。
+//
+// 这正是 P0 修过的那一类（存盘目标对了、写出去的内容错了），从另一扇门又进来一次。
+// 所以这次把**存**这一侧也收口成一个函数，和**装**那一侧配成一对：
+//   · 目标是配方（当前方案是合成产物，或路径以 .recipe.json 结尾）
+//     → 参数写回 `.recipe.json`（保留原文件的 recipeNo / assetDir / 未知键），
+//       拓扑写回 `flows/<流程>.flow.json`（流程改了就该所有配方一起跟着改，这是配方层的本意）
+//   · 否则 → 原路 `Solution::save`，老方案一个字都不变
+bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strFlowDir, QString* pErr);
 
 // 20260922 ZJH **反向**：从一份跑着的 Solution 抽出配方（「另存为新配方」与 P5 的迁移按钮都要）。
 // 抽的是全部节点的全量参数；流程名由调用方给（它知道这份 Solution 是照哪个流程装的）

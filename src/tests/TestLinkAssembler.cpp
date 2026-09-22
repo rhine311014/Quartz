@@ -1227,7 +1227,7 @@ TEST_CASE("配方下发 ②: 换型窗口内先不判停线，窗口耗尽仍不
     rig.strTriggerMode = QStringLiteral("Software");   // 记录那条路堵死，只让心跳带指纹上来
     // 两台机跑**不同**的流程 ⇒ 指纹必然对不上（与既有用例 ⑬ 同一套造法）
     rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
-    rig.linkMaster.setFlowSwitchGrace(8);   // 心跳缺省 500 ms ⇒ 窗口约 4 秒。缺省 40 拍用例等不起
+    rig.linkMaster.setFlowSwitchGraceMs(4000);   // 缺省 20 秒用例等不起，调成 4 秒
     rig.start();
 
     // ① **在第一次 pump 之前**开窗口：pump 才是处理心跳的地方，所以此刻一拍都还没判过。

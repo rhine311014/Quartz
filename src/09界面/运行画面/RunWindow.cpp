@@ -1,4 +1,6 @@
-#include "RunWindow.h"
+﻿#include "RunWindow.h"
+#include "Paths.h"
+#include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -1779,7 +1781,13 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;
     if (m_solution.isDirty()) {
         QString strErr;
-        if (!m_solution.save(strSavePath, &strErr)) {
+    // 20260922 ZJH **存盘也要认配方**（复审查出来的真缺陷）。原先无条件走 Solution::save，
+    // 而合成产物的 extra 里带着 "flow"，toJson 第一句就把它摊成顶层键——写出去的文件
+    // 有 flow 却没有 params。下次装载时探针当它是配方，params 取不到 ⇒ 每个节点按规格缺省重填，
+    // **这份配方调了几天的参数全部归零**，而且不拦不提示。与 P0 是同一类故障的另一扇门。
+    // 收口到 vision::saveSolutionFile，与装载那一侧的 loadSolutionFile 配成一对
+        if (!vision::saveSolutionFile(m_solution, strSavePath,
+                                      vision::flowDirOf(quartz::foundation::Paths::recipes()), &strErr)) {
             // 20260904 ZJH 存失败不阻止退出（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满/网络盘断开/
             // 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定是不是要先处理好磁盘问题再重开
             QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));

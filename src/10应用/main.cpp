@@ -46,6 +46,7 @@
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "LinkConfig.h"   // 20260922 ZJH 配方层 P4：按 §8.2 判从机、关掉换型入口
+#include <QMetaObject>   // 20260922 ZJH 从机应用流程要投回主线程
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
@@ -482,11 +483,52 @@ int main(int argc, char* argv[]) {
             if (pErr) *pErr = QStringLiteral("主机推来的流程读不进来：%1").arg(strFlowErr);
             return false;
         }
-        // 20260922 ZJH 先改方案再重装。replaceFlow 自带 Flow::validate 与审计，这里不重复校验
-        if (!solution.replaceFlow(strStation, flow, registry, pErr)) return false;
-        linkAsm.stop();
-        assembler.stopAll();
-        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
+        // ================= 20260922 ZJH 这里有过一个会打死进程的错，记下来 =================
+        // 本回调是被 **链路线程** 调用的（LinkWorker 收帧 → SlaveAgent::dispatch →
+        // handlePushFlow → LocalExecutor::pushFlow → 这里），中间一次线程跳转都没有。
+        // 第一版在这里直接写了 linkAsm.stop() + assembleAndStart ——
+        // 那等于**在链路线程里停掉链路线程自己**：QThread::wait 自等必然失败，宿主随后
+        // terminate() 把当前线程打死，而 SlaveAgent 正好在自己的回调里被析构。
+        // 复审查出来的，本机复现不了（要真的两台机），但它是确定会发生的，不是"理论上可能"。
+        //
+        // 所以改成：**本线程只做校验，真正的重装配投到主线程去做**。
+        // 为什么是 Queued 而不是 BlockingQueued：后者会死锁——主线程跑 assembleAndStart 时
+        // 第一句就是 linkAsm.stop()，它要等链路线程退出，而链路线程正卡在这里等主线程返回。
+        //
+        // **遗留的一处不精确，点名交给架构线**（我不改 src/05主从/，那是他们的地盘）：
+        // SlaveAgent.cpp:100 在 pushFlow 返回 true 的**当下**就把本站指纹改成新的，
+        // 注释写着「报的永远是实际在跑的，不是被告知的」。而现在 true 的语义变成了
+        // 「收下了，稍后应用」，于是从收下到真正装完的那几毫秒里，从机报的是新指纹、
+        // 跑的还是旧流程——这期间产出的记录会被主机当成新配方的结果收下。
+        // 窗口极短（投递在主线程事件循环的下一拍），但它不是零。
+        // 正解是让 setFlowVersion 等到真装完再调，那要动 SlaveAgent 的回执时机。
+        // 主机侧的换型窗口（LinkAssembler::pushFlowToSlaves 开的那个）本来就容忍这段不一致，
+        // 所以不会因此停线；这里记下的是**数据口径**上的不精确，不是可用性问题。
+        QString strFlowErr2;
+        if (!quartz::vision::Flow::validate(flow, &registry, &strFlowErr2)) {
+            if (pErr) *pErr = QStringLiteral("主机推来的流程没通过校验：%1").arg(strFlowErr2);
+            return false;
+        }
+        // 投到主线程。捕**值**不捕引用：本 lambda 的生存期跨到下一拍事件循环，
+        // strStation/flow 的原件那时早就没了
+        QMetaObject::invokeMethod(qApp, [&, strStation, flow] {
+            QString strApplyErr;
+            if (!solution.replaceFlow(strStation, flow, registry, &strApplyErr)) {
+                QZ_LOGE("配方", QStringLiteral("主机推来的流程装不上（%1）：%2").arg(strStation, strApplyErr));
+                return;
+            }
+            linkAsm.stop();          // 20260922 ZJH 此刻在主线程，停链路是安全的
+            assembler.stopAll();
+            if (!assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge,
+                                  &linkBridge, &strApplyErr)) {
+                // 20260922 ZJH 装不回去就是停机状态，必须是 ERROR 级：从机没有界面
+                //（架构 §8.2：从机只有诊断页），日志是现场唯一能看到这件事的地方
+                QZ_LOGE("配方", QStringLiteral("按主机推来的流程重装配失败，本机已停机：%1").arg(strApplyErr));
+            } else {
+                QZ_LOGI("配方", QStringLiteral("已按主机推来的流程重装配：%1").arg(strStation));
+            }
+        }, Qt::QueuedConnection);
+        return true;   // 语义是「收下了，稍后应用」——见上面那段关于指纹时机的说明
     });
     // ============================================================================
 

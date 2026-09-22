@@ -628,3 +628,94 @@ TEST_CASE("配方迁移: 仓库里的真实方案能拆成流程 + 配方，再�
         }
     }
 }
+
+// 20260922 ZJH **多模板的资产也要跟着另存**（复审查出来的真缺陷）。
+// `templates` 参数的值是一串 **JSON 数组**，以 '[' 开头，所以 startsWith("assets/") 一判就是假，
+// 整串被跳过——新配方的模板清单仍指着旧配方的文件。
+// 最阴的地方：平键 refImage **会**被正确改写，于是属性表上看路径是新的、像是拷好了，
+// 实际跑的清单全指着老目录。**用户唯一能察觉的线索反而在骗他。**
+// 后果就是在旧配方上重训一次模板，新配方跟着一起变，「切回旧配方也能生产旧型号」当场失效
+TEST_CASE("另存为配方: 多模板清单里的资产路径也要拷过去并改写") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("轮廓匹配");
+    node.strType = QStringLiteral("ShapeMatch");
+    // 平键（单模板那条路）
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/轮廓匹配.ref.png"));
+    // 多模板清单：两份模板，各自带参考图与掩模——这一串就是 serializeTemplates 的产物形状
+    node.params.set(QStringLiteral("templates"), QStringLiteral(
+        R"([{"name":"A","on":true,"refImage":"assets/工位1/轮廓匹配.A.ref.png","maskFile":"assets/工位1/轮廓匹配.A.mask.hobj"},)"
+        R"({"name":"B","on":true,"refImage":"assets/工位1/轮廓匹配.B.ref.png"}])"));
+    st.flow.nodes << node;
+    sol.stations << st;
+
+    // 真造出这几个文件，才测得到"有没有拷过去"
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));
+    for (const char* sz : {"轮廓匹配.ref.png", "轮廓匹配.A.ref.png", "轮廓匹配.A.mask.hobj", "轮廓匹配.B.ref.png"}) {
+        QFile f(dir.path() + QStringLiteral("/assets/工位1/") + QString::fromUtf8(sz));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("旧配方的资产");
+    }
+
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strErr), strErr.toStdString());
+
+    RecipeDoc doc;
+    REQUIRE(doc.load(dir.path() + QStringLiteral("/φ12_大件.recipe.json"), &strErr));
+    const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/轮廓匹配"));
+
+    SUBCASE("平键照旧改写（这一半本来就是对的）") {
+        CHECK(ps.value(QStringLiteral("refImage")).toString()
+              == QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.ref.png"));
+    }
+
+    SUBCASE("**清单里的路径也要改写**——这一条就是那个缺陷") {
+        const QString strTpl = ps.value(QStringLiteral("templates")).toString();
+        CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.ref.png")));
+        CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.mask.hobj")));
+        CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.B.ref.png")));
+        // 一条老路径都不许剩下：剩一条就意味着那份模板仍与旧配方共用文件
+        CHECK_FALSE(strTpl.contains(QStringLiteral("\"assets/工位1/")));
+    }
+
+    SUBCASE("清单里的文件真的被拷过去了，不只是改了字符串") {
+        for (const char* sz : {"轮廓匹配.A.ref.png", "轮廓匹配.A.mask.hobj", "轮廓匹配.B.ref.png"}) {
+            const QString strDst = dir.path() + QStringLiteral("/assets/φ12_大件/工位1/") + QString::fromUtf8(sz);
+            CHECK_MESSAGE(QFileInfo::exists(strDst), (QStringLiteral("没拷过去：") + QString::fromUtf8(sz)).toStdString());
+        }
+        // 旧的一份都没动——这才叫"各存各的"
+        CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/工位1/轮廓匹配.A.ref.png")));
+    }
+
+    SUBCASE("清单里除路径以外的字段原样保留，别在重新序列化时丢掉") {
+        const QString strTpl = ps.value(QStringLiteral("templates")).toString();
+        CHECK(strTpl.contains(QStringLiteral("\"name\"")));
+        CHECK(strTpl.contains(QStringLiteral("A")));
+        CHECK(strTpl.contains(QStringLiteral("B")));
+    }
+
+    SUBCASE("不是 JSON 的普通文本参数不许被动过") {
+        // 判据是「以 [ 或 { 开头且解得出 JSON」，普通文本要原样留着
+        Solution s2 = sol;
+        s2.stations[0].flow.nodes[0].params.set(QStringLiteral("模板名"), QStringLiteral("[这不是JSON"));
+        RecipeManager m2(s2, QString());
+        m2.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+        m2.rescan(dir.path());
+        QString e2;
+        REQUIRE(m2.saveAsRecipe(QStringLiteral("第三份"), &e2));
+        RecipeDoc d2;
+        REQUIRE(d2.load(dir.path() + QStringLiteral("/第三份.recipe.json"), &e2));
+        CHECK(d2.mapParams.value(QStringLiteral("工位1/轮廓匹配")).value(QStringLiteral("模板名")).toString()
+              == QStringLiteral("[这不是JSON"));
+    }
+}
