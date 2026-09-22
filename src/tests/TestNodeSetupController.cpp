@@ -376,3 +376,72 @@ TEST_CASE("NodeSetupController 09-17: 画区域即训练——参考图图幅不
     CHECK(lstApplied[3] == QStringLiteral("searchRoi"));
     CHECK(QImage(strRefAbs).pixelColor(0, 0).red() == 33);
 }
+
+// 20260922 ZJH **训练时存进去的那张图，要能原样读回来当工作图**（用户 09-22：
+// 「加载进来不显示图像，应该显示图像才对」「存模板的时候图像也要保存」）。
+//
+// 用户看到的现象：模型建好了、状态行写着「已建好，参考图 assets/工位1/轮廓匹配.ref.png」、
+// 右下角模板缩略图也画出来了，**预览却是黑的加一行红字「无工作图」**——最容易让人以为东西丢了。
+// 实际图一直都在，只是打开窗口那条路从来没人去读它。
+//
+// 窗口本体是 QWidget 测不了，但**这条往返是控制器的事**，能完整跑起来。
+// 判据要钉的是「读回来的是整张图、且与训练时那张逐像素相同」——只检查"读到了一张图"是不够的：
+// 如果哪天有人把写出去的改成模型区裁剪，那条断言照样绿，而用户打开看到的会是一小块
+TEST_CASE("NodeSetupController 09-22: 参考图存的是整张工作图，能原样读回来当工作图") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+    REQUIRE(sol.station(QStringLiteral("工位1")) != nullptr);
+
+    FakeSetupView view;
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+
+    // 训练：把当前工作图整张写成参考图
+    QString strErr, strRefPath;
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
+    REQUIRE(QFile::exists(strRefPath));
+
+    const HalconCpp::HImage hoWork = view.workingImage();
+    REQUIRE(hoWork.IsInitialized());
+    HalconCpp::HTuple htW0, htH0;
+    hoWork.GetImageSize(&htW0, &htH0);
+
+    // 读回来
+    HalconCpp::HImage hoBack;
+    REQUIRE_MESSAGE(ctl.loadRefImage(QStringLiteral("工位1"), QStringLiteral("形状匹配"), &hoBack, &strErr),
+                    strErr.toStdString());
+    REQUIRE(hoBack.IsInitialized());
+
+    SUBCASE("① 图幅与训练时那张一模一样——不是模型区的裁剪") {
+        HalconCpp::HTuple htW1, htH1;
+        hoBack.GetImageSize(&htW1, &htH1);
+        CHECK(htW1[0].I() == htW0[0].I());
+        CHECK(htH1[0].I() == htH0[0].I());
+    }
+
+    SUBCASE("② 像素也一样——PNG 是无损的，差一个像素就说明写的时候动过手脚") {
+        // 逐像素比：两张图相减，最大绝对差必须是 0
+        const HalconCpp::HImage hoDiff = hoWork.AbsDiffImage(hoBack, 1.0);
+        HalconCpp::HTuple htMin, htMax, htRange;
+        HalconCpp::MinMaxGray(hoDiff, hoDiff, 0, &htMin, &htMax, &htRange);
+        CHECK(htMax[0].D() == doctest::Approx(0.0));
+    }
+
+    SUBCASE("③ 没训练过的节点：礼貌失败，不是崩也不是给一张空图") {
+        // 这是最常见的一种正常状态（新加的节点），调用方据此显示「无工作图」的红字
+        HalconCpp::HImage hoNone;
+        QString strWhy;
+        CHECK_FALSE(ctl.loadRefImage(QStringLiteral("工位1"), QStringLiteral("图像源"), &hoNone, &strWhy));
+        CHECK_FALSE(strWhy.isEmpty());
+    }
+
+    SUBCASE("④ 参考图文件被删掉：也要礼貌失败并点名是哪个文件") {
+        REQUIRE(QFile::remove(strRefPath));
+        HalconCpp::HImage hoGone;
+        QString strWhy;
+        CHECK_FALSE(ctl.loadRefImage(QStringLiteral("工位1"), QStringLiteral("形状匹配"), &hoGone, &strWhy));
+        CHECK(strWhy.contains(QStringLiteral("形状匹配")));   // 说得出是哪个节点的图没了
+    }
+}

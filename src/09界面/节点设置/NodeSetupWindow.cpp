@@ -541,10 +541,9 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
             // 20260909 ZJH 帧里那张图未初始化/异常对象时 CopyImage 会抛。按"没有工作图"处理，不让异常穿过
             // Qt 事件循环（那会直接崩进程）
             QZ_LOGW("NodeSetupWindow", QStringLiteral("初始工作图拷贝失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-            setWorkingImage(HalconCpp::HImage(), QString());
-            hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
+            if (!fallBackToReferenceImage()) hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
         }
-    } else {
+    } else if (!fallBackToReferenceImage()) {
         setWorkingImage(HalconCpp::HImage(), QString());
         hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
     }
@@ -660,6 +659,35 @@ void NodeSetupWindow::onPropButton(const QString& strKey) {
 // ============================================================================
 // 工作图（四个来源共用一个出口）
 // ============================================================================
+
+bool NodeSetupWindow::fallBackToReferenceImage() {
+    // 20260922 ZJH **没有实况帧时，退回这个节点上次建模用的那张参考图**（用户 09-22：
+    // 「加载进来不显示图像，应该显示图像才对」）。
+    //
+    // 在此之前没有实况帧就直接给一张空图 + 一行红字「无工作图」，可这时候**图其实一直都在**：
+    // 训练时 trainCurrentNode 把整张工作图原样写进了 assets/<工位>/<节点>.ref.png
+    //（写的是 hoWork 本身，不是模型区的裁剪），状态行里那句「已建好，参考图 …」说的就是它，
+    // 右下角模板缩略图画的也是它。只是打开窗口这条路从来没人去读。
+    // 于是用户看到的是：模型建好了、缩略图有了、预览却是黑的——最容易让人以为"东西丢了"。
+    //
+    // 读回来的是**整张**工作图（与训练时那张逐像素相同），所以拿它当工作图是名副其实的：
+    // 在它上面重画模型区、改掩模、点「用当前图重新建模」，结果与上次训练完全可比。
+    // 来源文案要说清楚这不是实况帧，否则用户会以为相机在出图
+    if (m_strStation.isEmpty() || m_strNode.isEmpty() || !m_pSetup) return false;
+    HalconCpp::HImage hoRef;
+    QString strErr;
+    if (!m_pSetup->loadRefImage(m_strStation, m_strNode, &hoRef, &strErr)) {
+        // 20260922 ZJH 没训练过（refImage 为空）是最常见的一种，属于正常状态，不打日志刷屏；
+        // 真有路径却读不出来（文件被删/被占用）才值得记一条——那是用户该知道的异常
+        if (!strErr.contains(QStringLiteral("refImage 为空"))) {
+            QZ_LOGW("NodeSetupWindow", QStringLiteral("参考图读不出来，按无工作图处理：%1").arg(strErr));
+        }
+        return false;
+    }
+    setWorkingImage(hoRef, QStringLiteral("参考图（上次建模用的）"));
+    hint(QStringLiteral("没有实况帧，已载入上次建模用的参考图；要用新图请点「抓当前帧」或「换图…」"), false);
+    return true;
+}
 
 void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource) {
     m_hoWork = hoImage;
@@ -1477,6 +1505,15 @@ void NodeSetupWindow::onImportTemplate() {
     if (!strErr.isEmpty()) QMessageBox::information(this, QStringLiteral("Quartz"), strErr);
     m_pProps->refresh();
     refreshRegionPage();
+    // 20260922 ZJH **先把刚装进来的那张参考图读成工作图，再训练**（用户 09-22：「加载进来不显示图像」）。
+    // 不这么做有两个后果，第二个是真错：
+    //   ① 预览还是黑的——用户刚装完一个模板，界面上什么都看不见；
+    //   ② **下面那句训练其实会失败**。trainCurrentNode 第一件事就是取 m_view.workingImage()，
+    //      取不到就直接返回「当前没有可用的图，先让工位跑一帧或取消冻结」。
+    //      而本函数末尾那句提示写的是「模板已装载并重新建模」——**没有实况帧时它在说假话**。
+    // importTemplate 此刻已经把参考图拷进 assets 并把 refImage 参数指过去了，所以这里读到的
+    // 正是**刚装进来的那一张**；随后的训练拿它当工作图，图幅自然一致，存参考图那一步不会动它
+    if (!m_hoWork.IsInitialized()) fallBackToReferenceImage();
     // 装进来的参考图与参数都变了 → 走一次训练链（存参考图那一步会看出图幅一致而不动它），
     // 然后自动运行到此看效果。与「完成建模」同一条路，不另开
     runAction(QStringLiteral("train"), QString());
