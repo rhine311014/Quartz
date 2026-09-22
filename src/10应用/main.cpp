@@ -1,4 +1,4 @@
-// 20260903 ZJH 入口（10应用 README）：崩溃守卫先装，再校验 abi 指纹，再起日志，再读配置。无头与界面用不同的
+﻿// 20260903 ZJH 入口（10应用 README）：崩溃守卫先装，再校验 abi 指纹，再起日志，再读配置。无头与界面用不同的
 // application 类，所以造对象之前先扫一眼 argv 决定造哪个；界面路径在 Task 7 填运行画面窗口（S1-b 落地时的类名
 // 已在 U1-a Task 4 改成 RunWindow，见 src/09界面/运行画面/RunWindow.h 类头注释）
 #include "AlarmBridge.h"   // 20260905 ZJH S2-b Task 3：看门狗/相机链路告警投递主线程的桥
@@ -45,6 +45,7 @@
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "LinkConfig.h"   // 20260922 ZJH 配方层 P4：按 §8.2 判从机、关掉换型入口
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
@@ -454,6 +455,41 @@ int main(int argc, char* argv[]) {
         editor.raise();
         editor.activateWindow();
     });
+    // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
+    // 用户 09-22 追加：「**从机也要用配方切换**」。架构设计 §8.2 的裁定是「主机 = 方案文件唯一真值 /
+    // 从机 = 缓存本机工位那一份带版本戳」「换型：主机有、从机无」，所以正解是**主机下发、从机跟随**，
+    // 不是给从机也做一套换型界面。
+    //
+    // 这里接的是从机那一半：收到主机推来的流程之后干什么。`src/05主从/README.md` 自认
+    // 「缺的仍是『谁去调 pushFlow』——生产代码里一处都没有」，主机那一半在下面的 recipeChanged 里。
+    //
+    // 干的事与编辑器「应用到运行」**逐字同一套**：改方案 → 停机 → 重装 → 重启。
+    // 不另写一套的理由与 LocalExecutor 头注释里说的一样：重装配要停工位、重建相机、重配通道池，
+    // 抄第二遍必然与这一份走歪
+    linkAsm.setFlowApply([&](const QString& strStation, const QByteArray& flowJson,
+                             quint32 /*nFlowVersion*/, QString* pErr) {
+        // 20260922 ZJH 版本戳没用到：SlaveAgent 推成功后会**从推来的那份自己重算**指纹
+        // （HC10 既有行为），比信主机报来的那个数更可靠——万一两边算法版本不同，自己算的才是实情
+        QJsonParseError parseErr{};
+        const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &parseErr);
+        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+            if (pErr) *pErr = QStringLiteral("主机推来的流程不是合法 JSON：%1").arg(parseErr.errorString());
+            return false;
+        }
+        quartz::vision::Flow flow;
+        QString strFlowErr;
+        if (!flow.fromJson(doc.object(), &strFlowErr)) {
+            if (pErr) *pErr = QStringLiteral("主机推来的流程读不进来：%1").arg(strFlowErr);
+            return false;
+        }
+        // 20260922 ZJH 先改方案再重装。replaceFlow 自带 Flow::validate 与审计，这里不重复校验
+        if (!solution.replaceFlow(strStation, flow, registry, pErr)) return false;
+        linkAsm.stop();
+        assembler.stopAll();
+        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
+    });
+    // ============================================================================
+
     editor.setApplyTopology([&](const QString&, QString* pErr) {
         // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已经摆过
         // 「正在应用…」提示（EditorWindow::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
@@ -693,7 +729,25 @@ int main(int argc, char* argv[]) {
             if (!linkAsm.start(pErrStart)) return false;
             return assembler.startAll(pErrStart);
         });
-    window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+    // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
+    // 「运行画面与换型：主机**有**、从机**无，只有诊断页**」）。
+    // 在此之前 main() 对主从不分岔，从机进程照样建了 RecipeManager、顶栏照样有换型下拉——
+    // 也就是说**从机可以自行换型**，而主机只能事后从心跳的指纹里发现「两台机方案不是同一份」然后停线。
+    // 那是 §8.2 明文禁止的局面，一并关掉。
+    // 用户 09-22 要的「从机也要用配方切换」不是这个意思——那是**主机下发、从机跟随**
+    // （见上面 recipeChanged 里的 pushFlowToSlaves），从机自己不该有这个按钮。
+    // 判据直接读方案的 link.role，与 LinkAssembler::build 用的是同一份配置、同一个解析函数
+    const bool bIsSlave = [&solution] {
+        quartz::link::LinkConfig cfg;
+        QString strCfgErr;
+        if (!quartz::link::LinkConfig::fromJson(solution.link, &cfg, &strCfgErr)) return false;   // 配置坏了当单机，不多一道故障
+        return cfg.role == quartz::link::LinkRole::Slave;
+    }();
+    if (bIsSlave) {
+        QZ_LOGI("换型", QStringLiteral("本机是从机，按架构 §8.2 不提供换型入口——配方由主机下发"));
+    } else {
+        window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+    }
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
     // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
     // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。
@@ -790,7 +844,26 @@ int main(int argc, char* argv[]) {
     };
     loadLayoutSet();
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
-    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [loadLayoutSet] { loadLayoutSet(); });
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,
+                     [loadLayoutSet, &linkAsm, &solution, &window] {
+        loadLayoutSet();
+        // 20260922 ZJH 配方层 P4：**换完配方立刻下发给各从机**（用户 09-22「从机也要用配方切换」）。
+        // 排在 loadLayoutSet 之后是因为下发可能要几百毫秒，界面先铺好再说。
+        // 为什么非下发不可：换配方时主机的 build() 会按新配方重算这一站的期望指纹，而从机还跑着
+        // 自己那份旧的——不下发的话指纹对不上，记录逐条丢弃 + 停线。也就是说**在这件事接通之前，
+        // 带从机的产线根本不能用换型**（现存缺陷，不是本次引入的）
+        QStringList lstFailed;
+        const int nOk = linkAsm.pushFlowToSlaves(solution, &lstFailed);
+        if (nOk > 0) QZ_LOGI("换型", QStringLiteral("新配方已下发给 %1 个远程工位").arg(nOk));
+        if (!lstFailed.isEmpty()) {
+            // 20260922 ZJH 推失败**必须摆到界面上**：那一站还在按旧配方跑，而操作员以为整条线都换过去了。
+            // 这是最需要人知道的一种局面——比换型本身失败还危险，因为它看起来是成功的
+            const QString strMsg = QStringLiteral("这些工位没能换配方，仍在按旧配方跑：%1")
+                                       .arg(lstFailed.join(QStringLiteral("、")));
+            QZ_LOGW("换型", strMsg);
+            QMessageBox::warning(&window, QStringLiteral("换型未完全生效"), strMsg);
+        }
+    });
     QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&] {   // 20260915 ZJH 第三刀起还要读 solution 的工位表
         // 20260915 ZJH 一打开先编辑当前登录角色看的那一套——工程师打开编辑器多半是想改自己这屏
         quartz::ui::LayoutEditor dlg(window.layoutSet(), quartz::ui::screenForRole(quartz::ui::PermGuard::instance().role()), &window);

@@ -98,6 +98,40 @@ public:
     void setVerdictSink(link::PartAggregator::VerdictFn fn);
 
     link::IStationExecutor* executor(const QString& strStation);
+
+    // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
+    // 用户 09-22 追加的要求：「**从机也要用配方切换**」。
+    //
+    // 架构设计 §8.2 早就把职责裁定好了——「方案文件：主机是唯一真值、从机缓存本机工位那一份带
+    // 版本戳」「运行画面与换型：主机有、从机无」。而 `PushFlowMsg` 的字段 {工位, flowJson, 版本戳}
+    // 与那一行**逐字对应**：编解码、PLC 算子拦截（flowAllowedOnSlave）、参数规格闸（setPushGate）、
+    // 用例全都在，`src/05主从/README.md` 自认缺的只是「谁去调 pushFlow——生产代码里一处都没有」。
+    // 所以下面两件不是新机制，是**把已经设计好却没接的线接上**。
+    //
+    // 顺带说明今天的实情：主机一换配方，`build()` 会按新配方重算这一站的期望指纹，而从机还跑着
+    // 自己那份旧的——指纹对不上 → 记录逐条丢弃 + 停线。**所以在这件事接通之前，
+    // 带从机的产线根本不能用换型**。这是现存缺陷，不是本次引入的。
+
+    // 20260922 ZJH 【从机侧】收到主机推来的流程之后干什么。**注入而不是自己实现**：
+    // 换流程等于「改本机方案 → 重装配」，重装配要停工位、重建相机、重配通道池，
+    // 那是组合根的事（main.cpp 里 assembleOnly 就是现成的那一段），在这里抄一遍必然走歪。
+    // 与 `LocalExecutor::FlowApplyFn` 同一个签名，build() 时逐个装到各工位的 LocalExecutor 上。
+    // **必须在 build() 之前调**：build() 才是把它装下去的时刻
+    using FlowApplyFn = link::LocalExecutor::FlowApplyFn;
+    void setFlowApply(FlowApplyFn fn) { m_fnFlowApply = std::move(fn); }
+
+    // 20260922 ZJH 【主机侧】把当前方案里**每个远程工位**的流程推给对应从机。
+    // 换配方成功之后调一次，从机上线那一刻也调一次（新连上来的从机要立刻对齐）。
+    // 返回推成功的工位数；推失败的工位名进 pFailed（调用方要把它摆到界面上——
+    // 推失败意味着那一站还在按旧配方跑，是必须让人知道的事）
+    int pushFlowToSlaves(const vision::Solution& solution, QStringList* pFailed = nullptr);
+
+    // 20260922 ZJH 换型窗口能容忍几次「指纹对不上」。缺省 40——心跳缺省 500 ms，约 20 秒，
+    // 够从机停机 + 改方案 + 重装配 + 重算指纹了。做成可配而不是写死常量，是因为心跳周期本来就可配
+    // （LinkConfig::nHeartbeatMs），窗口跟着它走才有意义；用例里也靠调小它在几拍内走完窗口
+    void setFlowSwitchGrace(int nTimes) { m_nFlowSwitchGrace = qMax(0, nTimes); }
+    int  flowSwitchGrace() const { return m_nFlowSwitchGrace; }
+    // ============================================================================
     QStringList             executorNames() const;
     // 20260914 ZJH 诊断用：每条链路当前在不在线。界面的「从机离线」红点靠它
     QHash<QString, link::SessionState> linkStates() const;
@@ -252,6 +286,14 @@ private:
     comm::CommPool*                                     m_pCommPool = nullptr;     // 归 SolutionAssembler 所有，与件号源同一条借用关系
     // 20260914 ZJH 主机侧：工位 → 主机方案里这一站的指纹。装配期写、之后只读，不用锁
     QHash<QString, quint32>                             m_mapFlowExpected;
+    FlowApplyFn                                         m_fnFlowApply;   // 20260922 ZJH 见 setFlowApply
+    // 20260922 ZJH **换型窗口**：刚把新流程推给某一站之后，从机要花一点时间停机、改方案、
+    // 重装配、再重算指纹。这段时间里它心跳上报的还是**旧**指纹，与主机刚算出来的新指纹对不上。
+    // 不管这件事的话，每次换配方都会当场把整条线停住——而那恰恰是换型正常工作的表现。
+    // 做法：推完给这一站记一个「还能容忍几次对不上」的额度，对上了就清零并照常报「一致」；
+    // 额度用完仍然对不上，就**照旧停线**——一台悄悄没换过去的从机比停线危险得多
+    QHash<QString, int>                                 m_mapFlowSwitchGrace;
+    int                                                 m_nFlowSwitchGrace = 40;   // 20260922 ZJH 见 setFlowSwitchGrace
     // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护
     QHash<QString, bool>                                m_mapFlowMatched;
     FlowMatchStats                                      m_flowStats;

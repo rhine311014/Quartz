@@ -1,4 +1,6 @@
 #include "LinkAssembler.h"
+
+#include "LocalExecutor.h"   // 20260922 ZJH 配方层 P4：给本机工位装 flowApply
 #include "CommLinkTransport.h"
 #include "Clock.h"
 #include "Foundation.h"
@@ -113,6 +115,7 @@ void LinkAssembler::clearAll() {
         m_flowStats = FlowMatchStats{};
     }
     m_mapFlowExpected.clear();
+    m_mapFlowSwitchGrace.clear();   // 20260922 ZJH 重装配 = 重新开始，上一轮的换型窗口一律作废
     m_mapStationTools.clear();
     m_mapLocalToolSpecs.clear();
     {
@@ -352,6 +355,14 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     link::SlaveAgent::Config agCfg;
     agCfg.nMaxBufferedRecords = m_cfg.nUplinkBufferRecords;
     m_pAgent = std::make_unique<link::SlaveAgent>(agCfg, *pSlot->pWorker);
+    // 20260922 ZJH 配方层 P4：把「收到主机推来的流程之后怎么办」装到每个本机工位上。
+    // 没注入时 LocalExecutor::pushFlow 会**明确拒绝**（而不是假装成功），这是它原来就有的行为，
+    // 一个字没改——所以不注入的部署与今天完全一样
+    if (m_fnFlowApply) {
+        for (auto it = m_mapExecutors.constBegin(); it != m_mapExecutors.constEnd(); ++it) {
+            if (auto* pLocal = dynamic_cast<link::LocalExecutor*>(it.value())) pLocal->setFlowApply(m_fnFlowApply);
+        }
+    }
     for (auto it = m_mapExecutors.constBegin(); it != m_mapExecutors.constEnd(); ++it)
         m_pAgent->addStation(it.key(), it.value());
     // 20260914 ZJH HC10：登记每个本机工位**现在跑的这份**方案的指纹。之后每条记录盖上它、
@@ -468,12 +479,64 @@ void LinkAssembler::realignParts() {
     for (const QString& strStation : lstStations) sendPartBase(strStation, nNext);
 }
 
+int LinkAssembler::pushFlowToSlaves(const vision::Solution& solution, QStringList* pFailed) {
+    // 20260922 ZJH 配方层 P4（用户 09-22：「从机也要用配方切换」）。
+    // 走的是现成的 RemoteExecutor::pushFlow——它自带两道闸：PLC 算子不许下放到从机
+    // （flowAllowedOnSlave）、参数规格两端必须兼容（setPushGate）。两道都是架构线既有的，这里一个字不动。
+    // 本函数只回答 README 里那句「缺的仍是『谁去调 pushFlow』」。
+    int nOk = 0;
+    for (const vision::StationDef& def : solution.stations) {
+        if (link::isLocalExecutor(def.strExecutor)) continue;   // 本机工位不用推，它就在这台机上
+        link::IStationExecutor* pExec = executor(def.strName);
+        if (!pExec) {
+            // 20260922 ZJH 方案里写着这一站派给从机，但装配时没建出执行器（那条链路没配起来）。
+            // 静默跳过是不行的：那一站根本没人跑，得让调用方说出来
+            if (pFailed) *pFailed << QStringLiteral("%1（这一站没有可用的链路）").arg(def.strName);
+            continue;
+        }
+        const QByteArray flowJson = QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact);
+        const quint32 nFp = link::flowFingerprint(flowJson);
+        QString strErr;
+        if (!pExec->pushFlow(flowJson, nFp, &strErr)) {
+            if (pFailed) *pFailed << QStringLiteral("%1（%2）").arg(def.strName, strErr);
+            continue;
+        }
+        ++nOk;
+        // 20260922 ZJH 推出去了**不等于**从机已经换过去了：远程命令没有"等做完"的语义
+        // （RemoteExecutor 的 true 只表示"发出去了"，这是 README 记在案的既有局限）。
+        // 所以这里开一个换型窗口，让接下来若干次"指纹对不上"先不判——见 noteFlowVersion。
+        // 额度按心跳周期估：缺省心跳 500 ms，40 次约 20 秒，够从机停机 + 重装配 + 重算指纹了；
+        // 真要是二十秒还没换过去，那就是没换成，照旧停线才对
+        m_mapFlowSwitchGrace.insert(def.strName, m_nFlowSwitchGrace);
+    }
+    return nOk;
+}
+
 void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& strLink, quint32 nGot) {
     // 20260914 ZJH HC10：两边各自从自己那份流程算指纹，这里比。任一边是 0（算不出、
     // 或老版本从机没报）一律不判——拿一个未知的指纹去报警，比不报警更糟
     const quint32 nExpected = m_mapFlowExpected.value(strStation, 0);
     if (nExpected == 0 || nGot == 0) return;
     const bool bMatched = nGot == nExpected;
+    // 20260922 ZJH **换型窗口**（配方层 P4，用户 09-22「从机也要用配方切换」）。
+    // 刚把新流程推给这一站之后，从机要停机、改方案、重装配、重算指纹，这期间它上报的还是旧指纹。
+    // 不管的话每次换配方都会当场停线——而那恰恰是换型**正常工作**的表现。
+    // 对上了：立刻销掉额度并照常报「一致」（不必等额度耗完）。
+    // 没对上且额度还有：扣一次，本轮不判——注意**不是**无限容忍，见下面一行。
+    // 额度用完仍然对不上：落到下面照旧停线。一台悄悄没换过去的从机比停线危险得多
+    {
+        const auto itGrace = m_mapFlowSwitchGrace.find(strStation);
+        if (itGrace != m_mapFlowSwitchGrace.end()) {
+            if (bMatched) {
+                m_mapFlowSwitchGrace.erase(itGrace);   // 换过去了，窗口关闭
+            } else if (itGrace.value() > 0) {
+                --itGrace.value();
+                return;   // 还在窗口里，先不判——这是本次改动**唯一**会跳过既有判据的地方
+            } else {
+                m_mapFlowSwitchGrace.erase(itGrace);   // 额度耗尽，下面照旧判、照旧停线
+            }
+        }
+    }
     // 20260914 ZJH 指纹按 8 位十六进制给：两边对照方案文件时要能报得出「我这份是 xxxxxxxx」
     const QString strGot = QStringLiteral("%1").arg(nGot, 8, 16, QLatin1Char('0'));
     const QString strExp = QStringLiteral("%1").arg(nExpected, 8, 16, QLatin1Char('0'));

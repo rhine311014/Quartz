@@ -513,6 +513,10 @@ struct AlignRig {
     QMutex mutexVerdict;
     SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
     LinkAssembler linkSlave, linkMaster;
+    // 20260922 ZJH 配方层 P4：主机那份方案留成成员——用例要拿它调 pushFlowToSlaves。
+    // 原本是 start() 里的局部变量，build() 之后就没人要了。成员名带 m_ 前缀与那个局部区分开
+    // （别的用例里还有两个同名局部变量，不能一起改）
+    Solution      m_solMaster;
 
     // 20260920 ZJH 析构体先于成员析构跑：用例中途 REQUIRE 抛异常会跳过显式的 rig.stop()，
     // 靠这一条兜住——线程一定在任何回调目标析构之前停掉。stop() 幂等，正常路径上重复调没有副作用
@@ -538,7 +542,7 @@ struct AlignRig {
         REQUIRE_MESSAGE(asmbSlave.startAll(&strErr), strErr.toStdString());
         REQUIRE(linkSlave.start(&strErr));
 
-        Solution solMaster = solutionFrom(QStringLiteral(R"({
+        m_solMaster = solutionFrom(QStringLiteral(R"({
             "version":1, "name":"主机",
             "comm":{"channels":[
                 {"name":"PLC1","kind":"slave","transport":{"type":"tcpServer","port":0},
@@ -552,8 +556,8 @@ struct AlignRig {
                     "partSource":{"type":"plc","channel":"PLC1","address":10,"pollMs":5},
                     "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
         })").arg(nPort).arg(strMasterFlow).arg(strTriggerMode).arg(strLinkExtra).toUtf8().constData());
-        REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
-        REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(asmbMaster.build(m_solMaster, camTemplate(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(linkMaster.build(m_solMaster, asmbMaster, &strErr), strErr.toStdString());
         linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
             QMutexLocker l(&mutexVerdict);
             verdict = v;
@@ -1170,4 +1174,79 @@ TEST_CASE("接线 ㉒: 配了 holdOutput 却没有 partSource ⇒ 装配期就�
     CHECK_FALSE(link.build(sol, asmb, &strErr));
     CHECK(strErr.contains(QStringLiteral("holdOutput")));
     CHECK(strErr.contains(QStringLiteral("partSource")));
+}
+
+// ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
+// 用户 09-22 追加：「**从机也要用配方切换**」。架构 §8.2 的裁定是主机下发、从机跟随，
+// 而 PushFlowMsg 的字段 {工位, flowJson, 版本戳} 与那一行逐字对应——
+// src/05主从/README.md 自认缺的只是「谁去调 pushFlow——生产代码里一处都没有」。
+// 这一组测的就是新接上的那一段。
+
+TEST_CASE("配方下发 ①: 只推远程工位，本机工位不推；没有链路的要点名报出来") {
+    // 为什么要钉「只推远程」：本机工位就在这台机上跑，给自己推一遍流程是纯粹的浪费，
+    // 而且会走一遍 LocalExecutor::pushFlow → 重装配，把产线白停一次
+    LinkAssembler asmPush;
+    Solution sol = solutionFrom(R"({
+        "name":"混合",
+        "link":{"role":"master","slaves":[]},
+        "stations":[
+            {"name":"本机甲","executor":"local","cameras":[],"trigger":"Software",
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}},
+            {"name":"远程乙","executor":"slave:从机1","cameras":[],"trigger":"Software",
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ]})");
+
+    QStringList lstFailed;
+    const int nOk = asmPush.pushFlowToSlaves(sol, &lstFailed);
+
+    // 没装配过 ⇒ 一个执行器都没有。远程那一站要进失败名单，本机那一站**根本不该出现**
+    CHECK(nOk == 0);
+    REQUIRE(lstFailed.size() == 1);
+    CHECK(lstFailed.at(0).contains(QStringLiteral("远程乙")));
+    CHECK_FALSE(lstFailed.at(0).contains(QStringLiteral("本机甲")));
+    // 失败原因要说得出是「没链路」，不能只给一句空泛的失败——那一站还在按旧配方跑，
+    // 是操作员必须知道的事
+    CHECK(lstFailed.at(0).contains(QStringLiteral("链路")));
+}
+
+TEST_CASE("配方下发 ②: 换型窗口内先不判停线，窗口耗尽仍不一致就照旧停线") {
+    // **这一条是整个 P4 的要害**。主机换配方时 build() 会按新配方重算期望指纹，而从机要停机、
+    // 改方案、重装配、重算指纹才跟得上——这段时间它上报的还是旧指纹。不开窗口的话，
+    // 每一次换配方都会当场把整条线停住，而那恰恰是换型**正常工作**的表现。
+    //
+    // 但窗口**不能是无限容忍**：一台悄悄没换过去的从机比停线危险得多（它在按旧配方判良品）。
+    // 所以窗口耗尽之后必须恢复原判据。**两半都要钉**——只钉前一半的话，
+    // 「把判据整个删掉」这种改法也能让用例通过。
+    //
+    // 观测点的选法踩过一次坑，记在这里：第一版把窗口开在**第一次报警之后**，然后等计数再涨——
+    // 永远等不到。因为既有的「不刷屏」逻辑是**一个工位只报一次，直到它变回来**
+    // （用例 ⑬ 明文钉着这条）。所以窗口必须开在任何一拍心跳被处理**之前**，
+    // 让那唯一的一次报警本身成为观测对象：窗口内它不该出现，窗口耗尽它必须出现
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.strTriggerMode = QStringLiteral("Software");   // 记录那条路堵死，只让心跳带指纹上来
+    // 两台机跑**不同**的流程 ⇒ 指纹必然对不上（与既有用例 ⑬ 同一套造法）
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    rig.linkMaster.setFlowSwitchGrace(8);   // 心跳缺省 500 ms ⇒ 窗口约 4 秒。缺省 40 拍用例等不起
+    rig.start();
+
+    // ① **在第一次 pump 之前**开窗口：pump 才是处理心跳的地方，所以此刻一拍都还没判过。
+    //    推本身会失败（从机那头没接 flowApply），但**窗口该开还是要开**——
+    //    窗口的开启不依赖推成功，这是故意的：推出去了就该给从机时间去换
+    QStringList lstFailed;
+    rig.linkMaster.pushFlowToSlaves(rig.m_solMaster, &lstFailed);
+    CHECK(rig.linkMaster.flowStats().nMismatchAlarms == 0);
+
+    // ② 窗口内（约 4 秒，这里只走 1.5 秒）：指纹一直对不上，但**一次都不该报**。
+    //    不这样的话，每次换配方都会在从机还没跟上的那几秒里把整条线停住
+    for (int i = 0; i < 5; ++i) { rig.pump(); QThread::msleep(300); }
+    CHECK_MESSAGE(rig.linkMaster.flowStats().nMismatchAlarms == 0,
+                  "换型窗口里不该报不一致——否则每次换配方都会当场停线");
+
+    // ③ 窗口耗尽之后：照旧报、照旧停线。删掉这半边的话，一台没换过去的从机永远不会被发现，
+    //    而它正在按旧配方判良品——那比停线危险得多
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }, 20000),
+                    "换型窗口耗尽之后仍然对不上，主机必须恢复停线——无限容忍比停线危险得多");
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    rig.stop();
 }
