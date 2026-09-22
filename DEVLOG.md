@@ -2,6 +2,48 @@
 
 ## [2026-09-22]
 
+### 22:25 - 拟合直线接上幅值曲线图（康耐视/基恩士那张「边缘波形」）
+- **修改文件**: `src/06检测工具/12拟合直线/{FitLineParams.h,FitLineParams.cpp,FitLineTool.cpp}`、
+  `src/09界面/节点设置/{ProfileChart.h,ProfileChart.cpp,ProfileMath.h,ProfileMath.cpp,NodeSetupWindow.cpp}`、
+  `src/tests/{TestFitLine.cpp,TestProfileMath.cpp}`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-22「找线工具要像康耐视基恩士一样显示找线的曲线图」。
+
+  **好消息是那张图早就做好了**——`ProfileChart`（09-15，头注原文「学基恩士**边缘波形**」）：
+  灰度剖面折线 + 全部边候选画成竖线 + **可拖的阈值线**（拖完写回 `threshold` 并自动重跑）。
+  卡尺一直在用。而且节点设置窗口那段接线**是按键名通用写的、不认算子类型**——
+  它找 `<节点>.profile` / `.edgePos` / `.edgeAmp` 和一个叫 `threshold` 的参数，
+  **拟合直线恰好就有一个叫 `threshold` 的参数**。所以这件事不是"从零做一张图"，
+  是"把拟合直线接进已有的那张图"。
+
+  **真障碍在算子侧**：拟合直线走 metrology，而官方文档对 `get_metrology_object_measures` 明写
+  「这些点的顺序未定义，而且**无法把边定位结果归属到具体的量测区**」，metrology 也没有吐剖面的出口。
+  做法是沿线**自己按文档描述的摆法重建 N 个 `gen_measure_rectangle2`**，各自 `measure_projection`
+  + 低阈值 `measure_pos` 取全量候选。几何口径与 `AddMetrologyObjectLineMeasure` 的实参一一对应
+  （量测方向垂直于线 ⇒ `Phi = 线phi + 90°`、`Length1 = MeasureLength1 = p.dLen2`、
+  `Length2 = measureWidth`）。
+- **与卡尺唯一的差别，也是用户拍板的那一处**: 卡尺 1 个量测框 ⇒ 1 条曲线；
+  拟合直线有 `numMeasures`（缺省 30）个量测区 ⇒ **30 条**。用户选了**叠画**。
+  30 条首尾相接扁平存进 `profile`，每条多长由新字段 `profileLen` 给，界面据此切开。
+  画的时候**半透明**是关键：30 条不透明叠起来是一团黑；半透明之后密处自然变深——
+  大多数量测点的边落在同一处叠成一条粗亮线，**没测到边的那几条明显偏淡偏矮，一眼分得出**。
+  那正是用户要这张图的目的。
+- **一处如实记下的假设**: 量测区中心「均布在线上、含两端」是按文档「centers lie on the line」
+  推的，HALCON 没给分布公式。即便与它内部差半格，这张图的用途是"看波形定阈值"不是量测，
+  不影响判断——但记在代码里，免得后人当成已验证的事实。
+- **覆盖**: 两层都真测了。① `profileSplit` 抽成纯函数进 `ProfileMath`（那里本来就有用例），
+  7 条子用例——**核心是"宁可退化成一条，也不给一张锯齿错图"**：切错步长会把相邻两条接成锯齿，
+  看起来像"噪声极大"，用户据此把阈值调高，而真实波形其实很干净，**比没有这张图更糟**。
+  ② `TestFitLine.cpp` 真跑算子：12 个量测区 ⇒ 12 条等长剖面、`size % len == 0`、
+  剖面确实跨过 40/220 的阶跃（min<80、max>180）、候选位置落在剖面下标范围内。
+  `ProfileChart` 的绘制那一半是 QWidget，测不了。
+- **主从要同版升级**: 新增了 `outputProfile` 参数键。**键集合进 `ParamSignature`**，
+  主从两端版本不一致会判为规格不兼容 ⇒ 停线。功能新增本来就该同版上线，记在这里备查。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1069 passed / 0 failed / 1 skipped**
+  （24775 断言，+2 用例 +55 断言）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；
+  GUI 干净退出码 0、本轮 `[ERROR]` 0 条。
+- **关联功能**: 拟合直线 / 调参辅助
+
 ### 21:55 - 退出按钮被推出屏幕：属性面板把主窗口撑得比屏幕还宽
 - **修改文件**: `src/09界面/运行画面/{PropertyPanel.h,PropertyPanel.cpp,RunWindow.h,RunWindow.cpp}`、
   `src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp}`、`src/tests/TestScreenLayout.cpp`

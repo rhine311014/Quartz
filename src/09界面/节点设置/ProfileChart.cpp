@@ -20,7 +20,11 @@ ProfileChart::ProfileChart(QWidget* pParent) : QWidget(pParent) {
     connect(&Theme::instance(), &Theme::changed, this, [this] { update(); });
 }
 
-void ProfileChart::setData(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos, const QVector<double>& vecEdgeAmp) {
+void ProfileChart::setData(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos,
+                           const QVector<double>& vecEdgeAmp, int nProfileLen) {
+    // 20260922 ZJH 原样存，合法性在画的时候由 profileSplit 统一判——
+    // 判据只有一处，才不会出现"存的时候按一套、画的时候按另一套"
+    m_nProfileLen = nProfileLen;
     m_vecProfile = vecProfile;
     m_vecEdgePos = vecEdgePos;
     m_vecEdgeAmp = vecEdgeAmp;
@@ -74,7 +78,14 @@ void ProfileChart::paintEvent(QPaintEvent*) {
         p.drawText(r, Qt::AlignCenter, QStringLiteral("运行到此后这里显示灰度剖面与边候选"));
         return;
     }
-    const int n = static_cast<int>(m_vecProfile.size());
+    // 20260922 ZJH 多条叠画（用户 09-22：拟合直线有 30 个量测区 ⇒ 30 条波形）。
+    // x 轴是**单条**剖面的下标，不是扁平数组的下标——所有量测区的几何相同，
+    // 所以它们共用一根 x 轴，叠起来才有意义；边候选的位置本来就是按单条下标给的，天然对齐
+    const int nTotal = static_cast<int>(m_vecProfile.size());
+    const ProfileSplit split = profileSplit(nTotal, m_nProfileLen);   // 判据抽在 ProfileMath，有单元用例
+    const int nLen    = split.nLen;
+    const int nCurves = split.nCurves;
+    const int n = nLen;   // x 轴刻度按单条算
     auto xOf = [&](double dIndex) { return n > 1 ? r.left() + dIndex / (n - 1) * r.width() : r.left() + r.width() / 2.0; };
 
     // ---- 候选：从 0 到幅值的竖线，过阈值合格色，没过次要色 ----
@@ -85,15 +96,24 @@ void ProfileChart::paintEvent(QPaintEvent*) {
         const double x = xOf(m_vecEdgePos[i]);
         p.drawLine(QPointF(x, y0), QPointF(x, valueToY(dAmp, s, r.top(), r.height())));
     }
-    // ---- 曲线 ----
-    QPainterPath path;
-    for (int i = 0; i < n; ++i) {
-        const QPointF pt(xOf(i), valueToY(m_vecProfile[i], s, r.top(), r.height()));
-        if (i == 0) path.moveTo(pt); else path.lineTo(pt);
-    }
-    p.setPen(QPen(t.colorAccent, 1.5));
+    // ---- 曲线：逐条画，多条时半透明叠加 ----
+    // 20260922 ZJH 半透明是关键：30 条不透明的线叠起来是一团黑，什么也看不出。
+    // 半透明之后**密处自然变深**——大多数量测点的边落在同一个位置就叠成一条粗亮线，
+    // 而没测到边的那几条明显偏淡偏矮，一眼就分得出来。这正是用户要这张图的目的
     p.setBrush(Qt::NoBrush);
-    p.drawPath(path);
+    QColor colLine = t.colorAccent;
+    if (nCurves > 1) colLine.setAlpha(96);
+    p.setPen(QPen(colLine, nCurves > 1 ? 1.0 : 1.5));
+    for (int cv = 0; cv < nCurves; ++cv) {
+        QPainterPath path;
+        for (int i = 0; i < nLen; ++i) {
+            const int idx = cv * nLen + i;
+            if (idx >= nTotal) break;   // 末条不完整（理论上不会，切分长度已经钳过）：画到哪算哪，不越界
+            const QPointF pt(xOf(i), valueToY(m_vecProfile[idx], s, r.top(), r.height()));
+            if (i == 0) path.moveTo(pt); else path.lineTo(pt);
+        }
+        p.drawPath(path);
+    }
     // ---- ±阈值线 ----
     p.setPen(QPen(t.colorNg, m_bDragging ? 2.0 : 1.5, Qt::DashLine));
     for (double dSign : {1.0, -1.0}) {

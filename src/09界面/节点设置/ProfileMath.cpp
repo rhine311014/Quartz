@@ -6,6 +6,19 @@
 
 namespace quartz::ui {
 
+// 20260922 ZJH 见头文件。三条退化判据，每一条都对应一种会画出错图的输入
+ProfileSplit profileSplit(int nTotal, int nProfileLen) {
+    if (nTotal <= 0) return {0, 0};                                  // 没数据
+    // 长度非法（0 / 1 / 负数）、或比总长还大：当作"只有一条"。
+    // nProfileLen == 1 也归到这里——每条只有一个点画不成曲线，而且那多半是调用方传错了
+    if (nProfileLen <= 1 || nProfileLen > nTotal) return {nTotal, 1};
+    // 除不尽：说明这两个数对不上（算子与界面版本不一致之类）。不要"画到哪算哪"——
+    // 最后那条残缺的会在图上拖出一条不存在的斜线。整个退化成一条，宁可不切
+    if (nTotal % nProfileLen != 0) return {nTotal, 1};
+    return {nProfileLen, nTotal / nProfileLen};
+}
+
+
 ProfileScale profileScale(const QVector<double>& vecProfile, const QVector<double>& vecEdgeAmp, double dThreshold) {
     double dMin = 0.0, dMax = 0.0;   // 0 永远在范围里：阈值线是相对 0 的
     bool bAny = false;

@@ -7,6 +7,20 @@
 
 namespace quartz::ui {
 
+// 20260922 ZJH **把扁平的剖面数组切成几条**（用户 09-22：拟合直线有 30 个量测区 ⇒ 30 条波形叠画）。
+// 卡尺只有一个量测框 ⇒ 一条；拟合直线的 N 条首尾相接扁平存在同一个数组里，
+// 每条多长由算子另给一个 profileLen 字段。
+//
+// 为什么这三行要抽出来单测：切错步长的后果**比没有这张图更糟**——
+// 相邻两条会被接成一条锯齿曲线，看起来像"信号噪声很大"，用户会据此把阈值调高，
+// 而真实波形其实很干净。图表是拿来做判断的，宁可退化成一条长曲线，也不能给一张错的。
+// 所以非法输入（≤1、比总长还大、除不尽）一律退化成"只有一条"。
+struct ProfileSplit {
+    int nLen    = 0;   // 每条多长
+    int nCurves = 0;   // 几条
+};
+ProfileSplit profileSplit(int nTotal, int nProfileLen);
+
 struct ProfileScale {
     double dMin = -1.0;
     double dMax = 1.0;

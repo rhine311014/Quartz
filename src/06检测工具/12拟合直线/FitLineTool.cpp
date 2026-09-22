@@ -39,6 +39,18 @@ QVector<abi::FieldDesc> FitLineTool::outputFields() const {
             field("phi", "角度", QMetaType::Double, "deg"), field("length", "长度", QMetaType::Double, "px"),
             // 20260913 ZJH M6b / A-18 形位公差：直线度（最小包容带宽度，定义见 FitLineParams.cpp 的 st 注释）
             field("straightness", "直线度", QMetaType::Double, "px"),
+            // 20260922 ZJH 用户 09-22「找线工具要像康耐视基恩士一样显示找线的曲线图」。
+            // 键名与 x 轴口径**与卡尺逐字相同**（CaliperTool.cpp 那三个字段是样板）：
+            // 节点设置窗口那段接线是按键名通用写的、不认算子类型，改键名它就认不出来了。
+            // 只在「输出幅值曲线」打开时写，缺省是空表。
+            // **与卡尺的唯一差别**：卡尺只有 1 个量测框 ⇒ 1 条剖面；拟合直线有 numMeasures 个
+            // 量测区（缺省 30）⇒ **30 条**。30 条首尾相接扁平存进 profile，
+            // 每条多长由 profileLen 给——界面据此切开叠画（用户 09-22 选的就是叠画：
+            // 一眼看得出哪几个量测点没测到边，那正是调阈值时最想知道的事）
+            field("profile", "灰度剖面", QMetaType::QVariantList, "", true),
+            field("profileLen", "每条剖面长度", QMetaType::Int),
+            field("edgePos", "边候选位置", QMetaType::QVariantList, "", true),
+            field("edgeAmp", "边候选幅值", QMetaType::QVariantList, "", true),
             field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
 }
 abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
@@ -129,6 +141,67 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 seg.pts = {QPointF(dC1, dR1), QPointF(dC2, dR2)};
                 ov.push_back(seg);                                   // 颜色在判定算出后再定，见下
                 // 20260905 ZJH 量测点折线（青）：现场看得出哪一段没量到，照找圆 FindCircleTool.cpp:67-71
+                // ================= 20260922 ZJH 幅值曲线（用户 09-22 点名要的那张图）=================
+                // **为什么要自己建量测框、不能问 metrology 要**：官方文档对
+                // get_metrology_object_measures 明写「these points 的顺序未定义，而且**无法把边定位结果
+                // 归属到具体的量测区**」，metrology 模型也没有任何吐剖面的出口。
+                // 所以沿线自己按 HALCON 文档描述的摆法重建 N 个 gen_measure_rectangle2，各自 measure_projection。
+                //
+                // 几何口径（与上面 AddMetrologyObjectLineMeasure 的实参一一对应，别弄反）：
+                //   · 量测方向 = **垂直于直线**。gen_measure_rectangle2 的 Phi 是主轴方向，
+                //     所以 Phi = 线的 phi + 90°；
+                //   · Length1（沿主轴的半长）= p.dLen2，正是 MeasureLength1「垂直于对象的半长」；
+                //   · Length2（垂直主轴的半宽）= measureWidth，正是 MeasureLength2「沿对象切向的半宽」。
+                //   · 中心均布在线上，含两端（i/(N-1)）——文档只说「centers lie on the line」，
+                //     没给分布公式。**这是本实现的假设**：即便与 HALCON 内部差半格，
+                //     这张图的用途是"看波形定阈值"，不是量测，半格不影响判断；但如实记在这里
+                if (m_params.outputProfile()) {
+                    const int nMeas = std::max(2, m_params.numMeasures());
+                    constexpr double kHalfPi = 1.5707963267948966192313216916398;
+                    const double dPhiMeas = p.dPhi + kHalfPi;   // 垂直于线 = 量测方向
+                    QVariantList lstProfile, lstPos, lstAmp;
+                    int nProfLen = 0;
+                    for (int i = 0; i < nMeas; ++i) {
+                        // 中心沿 ROI 线段均布（含两端）
+                        const double t = (nMeas > 1) ? (static_cast<double>(i) / (nMeas - 1)) : 0.5;
+                        const double dCenterRow = dRowBegin + (dRowEnd - dRowBegin) * t;
+                        const double dCenterCol = dColBegin + (dColEnd - dColBegin) * t;
+                        try {
+                            HalconCpp::HMeasure meas(dCenterRow, dCenterCol, dPhiMeas, p.dLen2, m_params.measureWidth(),
+                                                     dWidth, dHeight, m_params.interpolation().toStdString().c_str());
+                            const HalconCpp::HTuple htProf = meas.MeasureProjection(img);
+                            const Hlong nProf = htProf.Length();
+                            if (nProf <= 0) continue;
+                            // 20260922 ZJH 逐条长度必须一致，界面才能按固定步长切开。理论上同几何同插值一定一致；
+                            // 万一不一致（HALCON 对贴边的框可能截短），**以第一条为准，后面长度不同的整条丢掉**——
+                            // 宁可少画一条，也不要让切分错位、把两条曲线接成一条锯齿
+                            if (nProfLen == 0) nProfLen = static_cast<int>(nProf);
+                            else if (static_cast<int>(nProf) != nProfLen) continue;
+                            for (Hlong k = 0; k < nProf; ++k) lstProfile.push_back(htProf[k].D());
+                            // 候选按**极低阈值 1.0 + transition=all** 取（不是用户设的 threshold）：
+                            // 界面拖阈值线时靠这张全量表即时重画，不必每拖一格重跑算子。同卡尺口径
+                            HalconCpp::HTuple pr, pc, pa, pd;
+                            meas.MeasurePos(img, m_params.sigma(), 1.0, "all", "all", &pr, &pc, &pa, &pd);
+                            // 位置换算成**剖面下标**，与曲线共用一根 x 轴（公式同卡尺：沿量测方向投影）
+                            const double dSpan = (nProf > 1) ? (2.0 * p.dLen2) : 0.0;
+                            for (Hlong k = 0; k < pa.Length(); ++k) {
+                                const double tt = (pc[k].D() - dCenterCol) * std::cos(dPhiMeas)
+                                                - (pr[k].D() - dCenterRow) * std::sin(dPhiMeas);
+                                lstPos.push_back(dSpan > 0.0 ? (tt + p.dLen2) / dSpan * static_cast<double>(nProf - 1) : 0.0);
+                                lstAmp.push_back(pa[k].D());
+                            }
+                        } catch (HalconCpp::HException&) {
+                            // 20260922 ZJH 单个量测框失败（贴边、尺寸非法）不该让整条线的判定跟着失败——
+                            // 这张图是**调参辅助**，少一条曲线只是少看一点信息。跳过它，别往上抛
+                            continue;
+                        }
+                    }
+                    table.setScalar(ctx.strNode, QStringLiteral("profile"), lstProfile);
+                    table.setScalar(ctx.strNode, QStringLiteral("profileLen"), QVariantList{nProfLen});
+                    table.setScalar(ctx.strNode, QStringLiteral("edgePos"), lstPos);
+                    table.setScalar(ctx.strNode, QStringLiteral("edgeAmp"), lstAmp);
+                }
+
                 HalconCpp::HTuple htMRow, htMCol;
                 m_model.GetMetrologyObjectMeasures(nIndex, "all", &htMRow, &htMCol);
                 abi::OverlayItem pts; pts.kind = abi::OverlayKind::Polyline; pts.color = abi::OverlayColor::Info;

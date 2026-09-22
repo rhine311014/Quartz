@@ -19,6 +19,7 @@ public:
     double   measureWidth() const { return m_dMeasureWidth; }
     int      numMeasures() const { return m_nNumMeasures; }
     double   threshold() const { return m_dThreshold; }
+    bool     outputProfile() const { return m_bOutputProfile; }   // 20260922 ZJH 见 FitLineParams.cpp 那段注释
     QString  transition() const { return m_strTransition; }
     double   minScore() const { return m_dMinScore; }
     // 20260905 ZJH 评审修复轮 1：angleMin/angleMax（线性区间）换成 angleRef/angleTol（参考角+容差）——
@@ -42,6 +43,7 @@ private:
     double   m_dMeasureWidth = 5.0;
     int      m_nNumMeasures = 30;
     double   m_dThreshold = 20.0;
+    bool     m_bOutputProfile = false;   // 20260922 ZJH 输出幅值曲线（缺省关）
     QString  m_strTransition = QStringLiteral("all");
     double   m_dMinScore = 0.5;
     double   m_dAngleRef = 0.0, m_dAngleTol = 1e9;

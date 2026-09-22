@@ -46,6 +46,19 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         // 返回 false，界面会把「不限」显示成一个看似真实存在的具体限值 90.000；② 持久化快照与运行期生效值
         // 不一致（save 出去的应是生效值，FlowEngine.cpp:114 的设计承诺）。varMax 放宽到 1e9 后这两条都不
         // 会发生，且不影响任何判定——见 TestFitLine.cpp 里模拟两级 validate 级联的回归用例
+        // 20260922 ZJH **输出幅值曲线**（用户 09-22：「找线工具要像康耐视基恩士一样显示找线的曲线图」）。
+        // 与卡尺的同名开关逐字同一个键名与语义（CaliperParams.cpp 那一处是样板）——
+        // 节点设置窗口那段接线**是按键名通用写的、不认算子类型**：它遍历本节点算子的 paramSpecs，
+        // 发现有 "outputProfile" 就在试跑请求里强制置真（只改请求拷贝、不动方案），
+        // 再去读 <节点>.profile / .edgePos / .edgeAmp 三个字段喂给 ProfileChart。
+        // 所以这个键名**不能改**，改了那条通用接线就认不出来了。
+        //
+        // 缺省关：30 条剖面每条约 40 个采样，一帧一千多个数；产线上没人看这张图，
+        // 而 measure_projection 要把每个量测框整片重采样一遍（与一次量测同量级的开销）。
+        // 20 MP 上单条线 apply 已经 19 ms，白花这份钱没有意义
+        abi::ParamSpec op = spec("outputProfile", "输出幅值曲线", T::Expert, "输出", P::Bool, false);
+        op.strTip = QStringLiteral("打开后在节点设置里画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着");
+        v.push_back(op);
         abi::ParamSpec atol = spec("angleTol", "角度容差", T::Judge, "判定", P::Double, 1e9); atol.varMin = 0.0; atol.varMax = 1e9; atol.strSuffix = QStringLiteral("°"); atol.nDecimals = 3; v.push_back(atol);
         // 20260910 ZJH T2 P1 Task4：新键一律追加在现有条目之后（JSON 按键名读写，顺序不影响老配方兼容）。
         // 三者对应 add_metrology_object_line_measure 的 MeasureSigma 位置参数 + GenParam "distance_threshold"/
@@ -111,6 +124,7 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dMeasureWidth = c.value(QStringLiteral("measureWidth")).toDouble();
     m_nNumMeasures = c.value(QStringLiteral("numMeasures")).toInt();
     m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();
+    m_bOutputProfile = c.value(QStringLiteral("outputProfile")).toBool();   // 20260922 ZJH 幅值曲线开关
     m_strTransition = c.value(QStringLiteral("transition")).toString();
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
     m_dAngleRef = c.value(QStringLiteral("angleRef")).toDouble(); m_dAngleTol = c.value(QStringLiteral("angleTol")).toDouble();

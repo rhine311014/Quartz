@@ -247,3 +247,73 @@ TEST_CASE("拟合直线 P1: sigma/distanceThreshold/randSeed 缺省与生效、s
     QJsonObject o; pTool->save(o); CHECK(o.value("randSeed").toInt() == 7); CHECK(o.value("distanceThreshold").toDouble() == doctest::Approx(2.0));
     std::unique_ptr<ITool> pOther = registry.create("FitLine"); pOther->load(o); QJsonObject o2; pOther->save(o2); CHECK(o2 == o);
 }
+
+// 20260922 ZJH **幅值曲线输出**（用户 09-22：「找线工具要像康耐视基恩士一样显示找线的曲线图」）。
+// 这一条真跑算子，验的是数据本身对不对——界面那一半（ProfileChart 叠画）是 QWidget，测不了，
+// 但只要数据的形状与口径钉住了，那边就只是照着画。
+TEST_CASE("拟合直线 09-22: 幅值曲线——缺省不输出，打开后 N 条等长剖面 + 边候选按剖面下标") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);
+
+    SUBCASE("缺省不输出——产线上没人看这张图，而它是与一次量测同量级的开销") {
+        QString strErr;
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        table.setImage("图像源", "image", edgeImage(100.0));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "拟合线";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(table.scalar("拟合线.profile").isEmpty());
+        CHECK(table.scalar("拟合线.edgePos").isEmpty());
+    }
+
+    SUBCASE("打开后：N 条等长剖面，条数 = 量测点数") {
+        const int kMeasures = 12;   // 用 12 而不是缺省 30，跑得快一点，判据一样硬
+        ps.set("outputProfile", true);
+        ps.set("numMeasures", kMeasures);
+        QString strErr;
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        table.setImage("图像源", "image", edgeImage(100.0));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "拟合线";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+
+        const QVariantList lstProfile = table.scalar("拟合线.profile");
+        const QVariantList lstLen     = table.scalar("拟合线.profileLen");
+        REQUIRE(!lstProfile.isEmpty());
+        REQUIRE(!lstLen.isEmpty());
+        const int nLen = lstLen.first().toInt();
+        CHECK(nLen > 1);                               // 一个点画不成曲线
+        // ① **必须整除**——界面靠这一条把扁平数组切开叠画；除不尽那边会整个退化成一条，
+        //    用户就看不到"哪几个量测点没测到边"了，而那正是他要这张图的目的
+        CHECK(lstProfile.size() % nLen == 0);
+        // ② 条数 = 量测点数（每个量测区一条）
+        CHECK(lstProfile.size() / nLen == kMeasures);
+
+        // ③ 剖面确实横跨那条阶跃边：这张图是底 40 / 上 220，所以一条穿过边的剖面
+        //    最小值应当贴近 40、最大值贴近 220。不验具体形状，只验"它真的采到了图像"
+        double dMin = 1e9, dMax = -1e9;
+        for (int i = 0; i < nLen; ++i) {
+            const double v = lstProfile.at(i).toDouble();
+            dMin = std::min(dMin, v); dMax = std::max(dMax, v);
+        }
+        CHECK(dMin < 80.0);
+        CHECK(dMax > 180.0);
+
+        // ④ 边候选的位置是**剖面下标**，与曲线共用一根 x 轴——
+        //    口径一分岔，界面就会把阈值线、曲线、候选点画在对不齐的三套坐标上
+        const QVariantList lstPos = table.scalar("拟合线.edgePos");
+        const QVariantList lstAmp = table.scalar("拟合线.edgeAmp");
+        REQUIRE(!lstPos.isEmpty());
+        CHECK(lstPos.size() == lstAmp.size());
+        for (const QVariant& v : lstPos) {
+            CHECK(v.toDouble() >= -0.5);
+            CHECK(v.toDouble() <= nLen - 0.5);
+        }
+    }
+}

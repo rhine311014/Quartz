@@ -948,9 +948,15 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
             if (vecProfile.isEmpty()) {
                 m_pProfile->hide();
             } else {
+                // 20260922 ZJH profileLen：每条剖面多长，用来把扁平数组切成多条叠画。
+                // 卡尺不输出这个字段（它只有一条），取到的是空表 ⇒ 0 ⇒ ProfileChart 按单条画，
+                // 与改动前逐字相同；拟合直线输出它 ⇒ 30 条叠画（用户 09-22 选定）
+                const QVariantList lstLen = result.scalars.value(m_strNode + QStringLiteral(".profileLen"));
+                const int nProfileLen = lstLen.isEmpty() ? 0 : lstLen.first().toInt();
                 m_pProfile->setData(vecProfile,
                                     toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgePos"))),
-                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgeAmp"))));
+                                    toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgeAmp"))),
+                                    nProfileLen);
                 if (const vision::StationDef* pDef = m_solution.station(m_strStation)) {
                     if (const vision::FlowNode* pNode = pDef->flow.node(m_strNode)) {
                         m_pProfile->setThreshold(pNode->params.value(QStringLiteral("threshold"), 20.0).toDouble());

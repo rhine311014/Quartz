@@ -35,3 +35,55 @@ TEST_CASE("ProfileMath: 值与像素往返、过阈值计数、QVariantList 转�
     CHECK(v[1] == doctest::Approx(2.5));
     CHECK(v[2] == doctest::Approx(0.0));
 }
+
+// 20260922 ZJH **多条剖面的切分**（用户 09-22：「找线工具要像康耐视基恩士一样显示找线的曲线图」）。
+// 卡尺只有一个量测框 ⇒ 一条波形；拟合直线有 numMeasures 个量测区（缺省 30）⇒ 30 条，
+// 首尾相接扁平存在同一个数组里，每条多长由算子另给的 profileLen 字段说了算。
+//
+// 为什么这三行值得单测：**切错步长比没有这张图更糟**。相邻两条会被接成一条锯齿曲线，
+// 看起来像"信号噪声极大"，用户据此把阈值调高——而真实波形其实很干净。
+// 图是拿来做判断的，宁可退化成一条长曲线，也不能给一张错的。
+TEST_CASE("剖面切分: 宁可退化成一条，也不给一张锯齿错图") {
+    SUBCASE("正常：1200 个点、每条 40 ⇒ 30 条") {
+        const ProfileSplit s = profileSplit(1200, 40);
+        CHECK(s.nLen == 40);
+        CHECK(s.nCurves == 30);
+    }
+
+    SUBCASE("卡尺那种单条：不给长度 ⇒ 整条就是一条") {
+        // 卡尺不输出 profileLen，界面取到空表传 0。行为必须与加这个功能之前逐字相同
+        const ProfileSplit s = profileSplit(256, 0);
+        CHECK(s.nLen == 256);
+        CHECK(s.nCurves == 1);
+    }
+
+    SUBCASE("**除不尽就整个退化**——最后那条残缺的会在图上拖出一条不存在的斜线") {
+        const ProfileSplit s = profileSplit(1205, 40);   // 1205 = 30×40 + 5
+        CHECK(s.nCurves == 1);
+        CHECK(s.nLen == 1205);
+    }
+
+    SUBCASE("长度比总长还大：数对不上，退化") {
+        const ProfileSplit s = profileSplit(40, 100);
+        CHECK(s.nCurves == 1);
+        CHECK(s.nLen == 40);
+    }
+
+    SUBCASE("每条只有 1 个点：画不成曲线，多半是调用方传错了，退化") {
+        const ProfileSplit s = profileSplit(30, 1);
+        CHECK(s.nCurves == 1);
+        CHECK(s.nLen == 30);
+    }
+
+    SUBCASE("负数长度不许把条数算成负的或除零") {
+        const ProfileSplit s = profileSplit(100, -5);
+        CHECK(s.nCurves == 1);
+        CHECK(s.nLen == 100);
+    }
+
+    SUBCASE("没数据：两个都是 0，调用方据此整块隐藏") {
+        const ProfileSplit s = profileSplit(0, 40);
+        CHECK(s.nLen == 0);
+        CHECK(s.nCurves == 0);
+    }
+}

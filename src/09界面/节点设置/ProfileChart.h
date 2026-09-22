@@ -16,7 +16,12 @@ class ProfileChart : public QWidget {
 public:
     explicit ProfileChart(QWidget* pParent = nullptr);
 
-    void   setData(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos, const QVector<double>& vecEdgeAmp);
+    // 20260922 ZJH nProfileLen = **每条剖面的长度**，用来把扁平的 vecProfile 切成多条叠画
+    // （用户 09-22 选定：拟合直线有 30 个量测区 ⇒ 30 条波形，叠在同一张图上，
+    //  一眼看得出哪几个量测点没测到边——那正是调阈值时最想知道的事）。
+    // 0 或 ≥ 总长 = 只有一条（卡尺就是这种，调用方不传即可，行为与改动前逐字相同）
+    void   setData(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos,
+                   const QVector<double>& vecEdgeAmp, int nProfileLen = 0);
     void   setThreshold(double dThreshold);   // 程序设值（从方案读来的），不发信号
     double threshold() const { return m_dThreshold; }
     void   clear();
@@ -37,6 +42,7 @@ private:
     bool   nearThresholdLine(int nY) const;   // 离 ±阈值线任一条 ≤ 6 px
 
     QVector<double> m_vecProfile, m_vecEdgePos, m_vecEdgeAmp;
+    int             m_nProfileLen = 0;   // 20260922 ZJH 每条剖面多长；0 = 只有一条
     double          m_dThreshold = 20.0;
     bool            m_bDragging = false;
 };
