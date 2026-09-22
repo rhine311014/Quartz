@@ -19,6 +19,22 @@ class QUndoCommand;
 
 namespace quartz::ui {
 
+// 20260922 ZJH **要不要把画布重装一遍**（窗口收敛：RunWindow 调机态那块画布的装载判据）。
+// 抽成自由纯函数是为了能被单元用例直接钉住——宿主是 QWidget，测试进程只有 QCoreApplication，
+// 建部件会当场中止，而这条判断是纯字符串逻辑，可以真跑。
+//
+// 为什么非要这条判据不可（两头都会出事）：
+// **漏装**：RunWindow 第①步只在 applyPanels() 里调了一次装载，于是左栏换工位、换配方之后，
+//   画布还显示着**上一个工位**的流程。只读时是"看错"，接上编辑之后就是"把 A 的草稿写进 B"。
+// **多装**：applyPanels() 又会被 applyRoleLayout() 调，而后者挂在 PermGuard::userChanged 上——
+//   **每次登录/注销都会触发**。而 FlowCanvasModel::load() 会 `m_undo.clear()` 并重设脏基线，
+//   也就是说一次登录就把用户没应用的草稿连同撤销栈一起抹掉，且不声不响。
+//
+//   strShown  —— 画布**此刻显示的**工位（空串 = 还没装过）
+//   strTarget —— 现在**应该显示的**工位（空串 = 没有工位可显示，也要装一份空流程把旧的清掉）
+//   bForce    —— 调用方确知底层数据已变（换了方案/编辑器刚应用过拓扑），工位名没变也必须重装
+bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bForce);
+
 class FlowCanvasModel {
 public:
     // 20260907 ZJH 载入草稿并记基线；若所有节点都没坐标（dPosX==0 且 dPosY==0，典型场景是旧方案文件从未在

@@ -2,6 +2,41 @@
 
 ## [2026-09-22]
 
+### 21:05 - 订正第①步的缺陷：画布不跟工位走，且登录会抹掉草稿
+- **修改文件**: `src/09界面/编辑器/{FlowCanvasModel.h,FlowCanvasModel.cpp}`、
+  `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`、`src/tests/TestFlowCanvasModel.cpp`、
+  `scripts/shot_setup.ps1`（新增，正式工具）
+- **修改类型**: 修复 + 新增
+- **修改内容**: 第②步开工前盘接线，**查出第①步自己埋的一个真缺陷**。
+  `reloadFlowView()` 我在头文件注释里写的是「三个时机调它：切进调机态、左栏换工位、换方案后重建」，
+  **实际只接了第一个**（全仓就 `applyPanels()` 一个调用点）。后果：左栏换工位之后，
+  画布仍显示**上一个工位**的流程。只读时是「看错」，第②步接上编辑之后就是
+  **把 A 工位的草稿写进 B 工位**——会毁配方的静默损坏。
+
+  盘的过程中还发现**反方向也有问题**：`applyPanels()` 不只被两态切换调，
+  还被 `applyRoleLayout()` 调——而后者挂在 `PermGuard::userChanged` 上，**每次登录/注销都触发**。
+  而 `FlowCanvasModel::load()` 会 `m_undo.clear()` 并重设脏基线。
+  第②步一接上编辑，**用户登录一下，没应用的草稿连同整个撤销栈就没了，且不声不响**。
+
+  两头一起修：新增纯函数 `shouldReloadFlow(已显示工位, 目标工位, 是否强制)`，
+  `RunWindow` 记一个 `m_strFlowStation`。换工位要装、换方案强制装（工位名往往一样而流程全换）、
+  **同一个工位不强制就绝不动**——最后这条正是护草稿的那一条。
+  补上 `onStationSelected` 与 `rebuildForNewSolution` 两个调用点。
+- **判据可单测，所以真测了**: 判据抽成自由函数放在 `FlowCanvasModel`（纯数据单元），
+  `TestFlowCanvasModel.cpp` 加 6 条子用例，其中「同一个工位不重装」与「强制时同名也要重装」
+  是两个方向的关键断言。宿主那一半仍是 QWidget、测不了。
+- **截图夹具转正**: `scripts/shot_setup.ps1`。此前每轮都在 `.tmp_test` 里重建，而它是
+  **可复用的验证工具**（同 `scripts/stackdump.py` 的定位），窗口收敛后面几步还要反复用。
+  两处做法是踩出来的：① `PrintWindow(PW_RENDERFULLCONTENT)` 而不是 `CopyFromScreen`——
+  目标窗口**不必提到前台**，既不抢用户焦点、也不会被遮挡窗口污染（第一版抓到的是别的程序的窗口）；
+  ② 进调机态靠**预写注册表启动键**而不是发合成按键（中文输入法会截断），
+  且两个键在脚本结束**无条件还原**。文件全 ASCII——5.1 把无 BOM 的 .ps1 按 ANSI 读，
+  中文注释会让解析器报莫名其妙的语法错。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1066 passed / 0 failed / 1 skipped**
+  （24712 断言，+1 用例 +6 断言）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；
+  GUI 干净退出码 0、当日 `[ERROR]` 0 条；调机态实机截图复查。
+- **关联功能**: 窗口收敛 / 调机态
+
 ### 19:58 - 窗口收敛第①步：调机态摆出流程画布与流程清单
 - **修改文件**: `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp}`
 - **修改类型**: 新增

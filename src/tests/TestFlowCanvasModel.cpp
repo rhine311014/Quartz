@@ -204,3 +204,47 @@ TEST_CASE("FlowCanvasModel 09-18: 节点启用标志——缺省启用、可改�
     CHECK(merged.node(strA)->params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("盘上那份"));   // 参数取方案的
     CHECK_FALSE(merged.node(strA)->bEnabled);                // 启用标志取草稿的（用户刚勾掉）
 }
+
+// 20260922 ZJH **画布装载判据**（窗口收敛：RunWindow 调机态那块画布）。
+// 这条用例钉的是判据本身——宿主 RunWindow 是 QWidget，测试进程只有 QCoreApplication，
+// 建部件会当场中止，所以只能测纯函数；但判据钉住之后，两头的事故都被挡在门外。
+//
+// 为什么这条判据非有不可，两个方向都出过事：
+// **漏装**（第①步真的漏了）：reloadFlowView 当初只接了 applyPanels 一个调用点，
+//   左栏换工位之后画布仍显示上一个工位的流程。只读时是"看错"，接上编辑就是"把 A 的草稿写进 B"。
+// **多装**：applyPanels 还被 applyRoleLayout 调（挂 PermGuard::userChanged，每次登录/注销都触发），
+//   而 FlowCanvasModel::load() 会 m_undo.clear() 并重设脏基线——无条件重装 = 登录一下草稿就没了。
+TEST_CASE("画布装载判据: 该装的要装，不该装的绝不能动用户的草稿") {
+    const QString strA = QStringLiteral("工位1");
+    const QString strB = QStringLiteral("工位2");
+
+    SUBCASE("换工位要重装——不装就会对着别的工位的流程调参") {
+        CHECK(shouldReloadFlow(strA, strB, false));
+    }
+
+    SUBCASE("**同一个工位、没强制：绝不重装**") {
+        // 这一条护着用户没应用的草稿与整个撤销栈。applyPanels 会被登录/注销反复触发，
+        // 每次都重装的话，用户在画布上改了半天、点一下登录就全没了，而且不声不响
+        CHECK_FALSE(shouldReloadFlow(strA, strA, false));
+    }
+
+    SUBCASE("强制时同名也要重装——换方案后工位名往往一模一样") {
+        // 同一条产线换个配方，工位名不变而流程整个换了。只比名字会判成"没变"、留着旧流程，
+        // 那是最难发现的一种错：界面看着正常，内容是上一份配方的
+        CHECK(shouldReloadFlow(strA, strA, true));
+    }
+
+    SUBCASE("首次装载：此刻显示的是空串，任何目标都要装") {
+        CHECK(shouldReloadFlow(QString(), strA, false));
+    }
+
+    SUBCASE("目标为空（没有工位可显示）也要装——要把旧流程清掉") {
+        // 空方案 / 从机工位 / 刚换方案还没选中。不装的话画布会留着上一个工位的节点，
+        // 那是彻头彻尾的假信息
+        CHECK(shouldReloadFlow(strA, QString(), false));
+    }
+
+    SUBCASE("两头都空：没什么可做") {
+        CHECK_FALSE(shouldReloadFlow(QString(), QString(), false));
+    }
+}

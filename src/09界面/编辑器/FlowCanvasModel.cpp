@@ -6,6 +6,14 @@
 #include <algorithm>
 
 namespace quartz::ui {
+
+// 20260922 ZJH 见头文件。三句话说完，但每一句都对应一个真会出事的情形
+bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bForce) {
+    if (bForce) return true;                  // 方案换过 / 刚应用过拓扑：工位名一样也得重读，底下的流程已经不是那份了
+    if (strShown != strTarget) return true;   // 换工位：不重装就会对着别的工位的流程调参
+    return false;                             // 同一个工位、数据没变：**不动**。这一条护着用户没应用的草稿与撤销栈
+}
+
 namespace {
 
 // 20260907 ZJH connect() 成环时定位高亮节点用：不解析 Flow::topoOrder 失败时 pErr 里那句给人看的中文提示

@@ -12,6 +12,7 @@
 #include "AboutDialog.h"    // 20260915 ZJH M8-T4：关于框
 #include "AboutInfo.h"      // 20260915 ZJH M8-T4：版本 chip 文案
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
+#include "FlowCanvasModel.h"  // 20260922 ZJH shouldReloadFlow（装载判据，纯函数）
 #include "FlowListRows.h"   // 20260922 ZJH 窗口收敛第①步：把 Flow 变成清单行的纯函数（flowListRows）
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
@@ -379,6 +380,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 }
 
 void RunWindow::rebuildForNewSolution() {
+    // 20260922 ZJH 窗口收敛：换方案之后画布必须重读。**强制**——新旧方案的工位名很可能一模一样
+    // （同一条产线换个配方），只比工位名会判成"没变"而留着旧流程，那是最难发现的一种错
+    reloadFlowView(true);
     // 20260914 ZJH M1-T2：构造函数里"按方案铺工位"那一段抽成方法，换型成功后要原样再走一遍。
     // 抄两遍必然分叉——而分叉的那一半是换型路径，它跑得远比启动路径少，出了错很久才会被发现。
     // 20260914 ZJH 换型时旧方案的缓存与计数**必须清**：旧方案的工位名在新方案里多半根本不存在，
@@ -691,13 +695,18 @@ void RunWindow::setHistoryStore(HistoryStore* pStore) {
 // 本步是**只读镜像**：画布锁着（构造处 setSelectionLocked(true)），用户改不动，
 // 所以这里不需要"脏了要不要保存"那一套——EditorWindow 那边才有草稿概念。
 // 第②步接上编辑动作时，这个函数要跟着长出"别把用户没保存的草稿冲掉"的判断。
-void RunWindow::reloadFlowView() {
+void RunWindow::reloadFlowView(bool bForce) {
     if (!m_pFlowCanvas || !m_pFlowList) return;   // 构造顺序保证不会，但这是私有方法、将来可能被更早的路径调到
     // 20260922 ZJH 生产态早退：那两个部件此刻不在屏上（applyPanels 把它们 hide 了），
     // 重建一次场景要逐个节点建图元，纯浪费。切回调机态时 applyPanels 会再调一次
     if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
 
     const QString strStation = m_pRail ? m_pRail->currentStation() : QString();
+    // 20260922 ZJH 判据抽在 shouldReloadFlow（纯函数、有单元用例）。不重装就直接回，
+    // **连 fitAll 都不做**——用户可能已经自己缩放/平移过画布，一次无谓的重装会把视角也重置掉
+    if (!shouldReloadFlow(m_strFlowStation, strStation, bForce)) return;
+    m_strFlowStation = strStation;
+
     const vision::StationDef* pDef = strStation.isEmpty() ? nullptr : m_solution.station(strStation);
     // 20260922 ZJH 工位不存在（空方案 / 从机工位 / 刚换方案还没选）：装一份**空流程**，
     // 而不是让画布留着上一个工位的节点——那是彻头彻尾的假信息，用户会对着别的工位的流程调参。
@@ -1378,6 +1387,11 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
+    // 20260922 ZJH 窗口收敛：左栏换工位 → 调机态那块画布跟着换。
+    // 第①步漏了这一条（只接了 applyPanels），表现是换了工位画布仍显示上一个工位的流程。
+    // 排在函数开头：下面那些动作（清过滤器、换相机链路）与画布无关，谁先谁后都行，
+    // 而放开头能保证任何一条提前 return 的支路也不会漏掉画布
+    reloadFlowView();
     // 20260907 ZJH U1-c Task 3（承接 U1-a 评审修复轮 1 I3 的同一条结论，语义从"解冻"升级成"回实时"）：
     // 切工位一律退出单帧模式。单帧是"把**这个**工位的这一帧看仔细"，换了工位就不再是那一帧、也不再是那个
     // 工位，继续留在单帧态只会让新工位的格子凭空冻着不动，而右栏下面几行已经刷成新工位的数据——正是 I3 那次

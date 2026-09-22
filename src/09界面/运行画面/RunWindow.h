@@ -226,11 +226,19 @@ private:
     void applyAppMode(AppMode::Mode mode);
     // 20260914 ZJH 把部件按当前态 + 当前布局摆进网格。生产态吃用户那份布局，调机态用固定排法
     void applyPanels();
-    // 20260922 ZJH 窗口收敛第①步：把**当前工位**的流程装进调机态那块画布与清单。
-    // 三个时机调它：切进调机态（applyPanels）、左栏换工位、换方案后重建。
-    // 只在调机态真干活——生产态那两个部件根本不在屏上，白重建一次场景是纯浪费，
-    // 而重建场景对大流程不是零成本（逐个节点建图元）
-    void reloadFlowView();
+    // 20260922 ZJH 把**当前工位**的流程装进调机态那块画布与清单。
+    // 三个时机调它：切进调机态（applyPanels）、左栏换工位（onStationSelected）、
+    // 换方案后重建（rebuildForNewSolution）。
+    //
+    // 20260922 ZJH **订正（第①步的缺陷）**：本函数当初只接了 applyPanels 一个调用点，
+    // 另外两个只写在注释里没落实——于是左栏换工位之后画布仍显示上一个工位的流程。
+    // 只读时是"看错"，接上编辑之后就是"把 A 工位的草稿写进 B 工位"。
+    //
+    // bForce = 底层数据确实变过（换方案 / 刚应用过拓扑），工位名没变也要重装。
+    // 不给时走 shouldReloadFlow 的判据：**同一个工位就不动**——因为 applyPanels 还被
+    // applyRoleLayout 调（挂在 PermGuard::userChanged 上，每次登录/注销都触发），
+    // 而 FlowCanvasModel::load() 会清掉撤销栈与脏基线，无条件重装等于"登录一下草稿就没了"
+    void reloadFlowView(bool bForce = false);
     QWidget* panelWidget(const QString& strId) const;   // 面板 id → 部件，唯一的对应处
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
@@ -337,6 +345,9 @@ private:
     FlowCanvasModel                m_flowModel;
     FlowCanvas*                    m_pFlowCanvas = nullptr;
     FlowListView*                  m_pFlowList = nullptr;
+    // 20260922 ZJH 画布**此刻显示的**工位。空串 = 还没装过。
+    // 有了它 reloadFlowView 才能判断"要不要真重装"，见 shouldReloadFlow 的两条理由
+    QString                        m_strFlowStation;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对
