@@ -162,6 +162,11 @@ private:
     bool                                       m_bFreehand = false;
     QVector<QPointF>                           m_vecFreehand;   // 图像坐标系的轨迹点（行=y、列=x）
     double                                     m_dBrushSize = 30.0;   // 20260921 ZJH 画笔直径（px），由 beginRoiEdit 传进来
+    // 20260922 ZJH 画笔光标当前所在的图像坐标（行、列）。用户 09-22：「画笔在绘画时不显示大小」——
+    // 原先 mouseMoveEvent 的画笔分支收完点就 return，**一次 redraw 都不调**，于是整个过程什么都看不见：
+    // 既不知道笔多粗，也不知道已经刷到哪里。现在每次移动都重画一遍，画出笔尖圆 + 已刷轨迹
+    double                                     m_dBrushCurRow = 0.0, m_dBrushCurCol = 0.0;
+    bool                                       m_bBrushCurValid = false;
     bool                                       m_bPartValid = false;
     // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，
     // 见上方声明处的注释）

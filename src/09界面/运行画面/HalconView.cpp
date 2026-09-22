@@ -383,6 +383,23 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
 }
 
 void HalconView::endRoiEdit(bool bAccept) {
+    // 20260922 ZJH **画笔态要单独收尾**（用户 09-22：「节点界面长按鼠标左键无法拖动」）。
+    // 画笔不建 drawing object（一笔笔迹没有可拖的手柄），于是下面那句 `if (!m_pDrawing) return;`
+    // 会把整个收尾跳过 —— m_bRoiEditing 与 m_bFreehand 永远清不掉。两个后果都很难查：
+    //   · **从此再也拖不动画面**：mousePressEvent 里开始平移的判据正是 `!m_bRoiEditing`；
+    //   · 每一次左键按下都被画笔分支吞掉，用户以为界面死了。
+    // 只要进过一次「自由路径」又没画完就退出（点了别的形状、关了区域条、切了节点…），就会踩到。
+    if (m_bFreehand) {
+        m_bFreehand = false;
+        m_vecFreehand.clear();
+        m_bBrushCurValid = false;
+        m_bRoiEditing = false;
+        unsetCursor();
+        // 与下面非画笔那条路同款：没被接受就是取消，宿主据此收回提示行/按钮态
+        if (!bAccept) emit roiEditCancelled();
+        redraw();   // 把没画完的那半条笔迹与笔尖圆擦掉，不留残影
+        return;
+    }
     if (!m_pDrawing) return;   // 20260904 ZJH 没有正在编辑的 ROI（重复调用，或 beginRoiEdit 本身没成功过）：无事可做
     if (bAccept) {
         // 20260907 ZJH SM P2 Task 6：多边形走独立取参路径——GetDrawingObjectParams("row"/"column") 直接拿
@@ -624,13 +641,23 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     // 20260921 ZJH 自由路径：持续收点。**按最小间距抽稀**——鼠标事件在高 DPI 上一拖就是几百个点，
     // 原样塞进 GenRegionPolygonFilled 既慢又没有额外精度（相邻两点不足 2 px 时形状上看不出差别）；
     // 这与 10斑点 里轮廓抽稀是同一条理由
-    if (m_bFreehand && (pEvent->buttons() & Qt::LeftButton)) {
+    if (m_bFreehand) {
+        // 20260922 ZJH 笔尖位置**不按按钮也要更新**：没按下时也得让用户看见笔有多粗
+        // （控件开了 mouseTracking，见构造里那条注释）。原先这一段只在按住左键时才跑、而且
+        // 收完点就 return **一次 redraw 都不调**，于是整个绘画过程什么都看不见 —— 这正是
+        // 用户 09-22 报的「自由路径画笔在绘画时不显示大小」
         QPointF pt;
-        if (freehandPointAt(pEvent->position().toPoint(), &pt)) {
+        const bool bInside = freehandPointAt(pEvent->position().toPoint(), &pt);
+        m_bBrushCurValid = bInside;
+        if (bInside) { m_dBrushCurRow = pt.x(); m_dBrushCurCol = pt.y(); }
+        if (bInside && (pEvent->buttons() & Qt::LeftButton)) {
+            // 按最小间距抽稀——鼠标事件在高 DPI 上一拖就是几百个点，原样塞进后续的轮廓/膨胀既慢
+            // 又没有额外精度（相邻两点不足 2 px 时形状上看不出差别）；与 10斑点 的轮廓抽稀同一条理由
             const bool bFar = m_vecFreehand.isEmpty() ||
                               std::hypot(pt.x() - m_vecFreehand.back().x(), pt.y() - m_vecFreehand.back().y()) >= 2.0;
             if (bFar) m_vecFreehand.push_back(pt);
         }
+        redraw();   // 20260922 ZJH 要害：不调它，笔尖圆与已刷轨迹一个都画不出来
         pEvent->accept();
         return;
     }
@@ -680,6 +707,7 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         QVariantList lstRows, lstCols;
         for (const QPointF& pt : m_vecFreehand) { lstRows << pt.x(); lstCols << pt.y(); }
         m_vecFreehand.clear();
+        m_bBrushCurValid = false;   // 20260922 ZJH 这一笔落下了，笔尖圆先收掉；宿主随即重进采集态会再点亮
         m_bRoiEditing = false;
         QVariantMap roi;
         roi.insert(QStringLiteral("rows"), lstRows);
@@ -886,6 +914,34 @@ void HalconView::redraw() {
             try { m_pWindow->SetColor(m_strEditColor.toUtf8().constData()); m_pWindow->SetDraw("fill"); m_pWindow->DispObj(m_hoEditRegion); }
             catch (HalconCpp::HException&) { m_pWindow->SetDraw("margin"); m_pWindow->SetColor("yellow"); m_pWindow->DispObj(m_hoEditRegion); }
             m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，正常路径画完也要还回去（catch 分支已经设过一次，这里对它是幂等的）
+        }
+        // 20260922 ZJH 画笔的**实时预览**（用户 09-22：「绘画时不显示大小」）。两样东西：
+        //   · **笔尖圆**：直径就是当前笔宽，一眼看出笔多粗——这是用户点名要的那个；
+        //   · **已刷轨迹**：这一笔刷到哪里了，松手之前就看得见，不必等落下才知道刷歪没有。
+        // 画的是轨迹折线而不是膨胀后的带子：带子要一次 DilationCircle，而本函数在鼠标移动时
+        // 每帧都会被调到，20 MP 画布上逐帧做形态学不划算；折线 + 笔尖圆已经把"多粗、到哪"两件事说清了。
+        // 摆在 FlushBuffer 之前、编辑区域之后：它要盖在累计区域上面
+        if (m_bFreehand) {
+            try {
+                m_pWindow->SetDraw("margin");
+                m_pWindow->SetColor("green");
+                if (m_vecFreehand.size() >= 2) {
+                    HalconCpp::HTuple htR, htC;
+                    for (const QPointF& ptTrace : m_vecFreehand) {
+                        htR.Append(HalconCpp::HTuple(ptTrace.x()));
+                        htC.Append(HalconCpp::HTuple(ptTrace.y()));
+                    }
+                    HalconCpp::HXLDCont cont;
+                    cont.GenContourPolygonXld(htR, htC);
+                    m_pWindow->DispObj(cont);
+                }
+                if (m_bBrushCurValid) {
+                    m_pWindow->DispCircle(m_dBrushCurRow, m_dBrushCurCol, std::max(0.5, m_dBrushSize / 2.0));
+                }
+            } catch (HalconCpp::HException& e) {
+                // 预览画不出来不该拖累这一帧的其余内容：记一条 Warn 就走
+                QZ_LOGW("HalconView", QStringLiteral("画笔预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            }
         }
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
     } catch (HalconCpp::HException& e) {
