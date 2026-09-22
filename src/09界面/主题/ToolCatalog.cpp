@@ -32,6 +32,13 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral("把图变成边缘图给下游用，边缘占比还能直接判表面花没花"), {QStringLiteral("边缘"), QStringLiteral("Sobel"), QStringLiteral("Canny"), QStringLiteral("梯度"), QStringLiteral("轮廓")} },
         { QStringLiteral("ColorExtract"), QStringLiteral("颜色提取"), ToolCategory::Acquire, false,
           {ToolPurpose::Color, ToolPurpose::Presence}, QStringLiteral("彩色图专用：取一个通道，或按参考色挑出某个颜色的区域"), {QStringLiteral("颜色"), QStringLiteral("彩色"), QStringLiteral("色差"), QStringLiteral("饱和度"), QStringLiteral("HSV"), QStringLiteral("线序"), QStringLiteral("混料")} },
+        // 20260923 ZJH 用户 09-22 点名的两个：现场工件有高低差，直接拍会一边亮一边暗、
+        // 或者一部分清晰一部分糊，阈值怎么调都顾此失彼。这两个算法各治一头，都归「采集」——
+        // 主产物是**一张拉平了的图**，下游把自己的输入图键指过来接着检测
+        { QStringLiteral("PhotometricStereo"), QStringLiteral("光度立体"), ToolCategory::Acquire, false,
+          {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("换几个方向的光各拍一张，算出表面法线；反照率图把高低差造成的明暗整片抹平，只剩材质与缺陷"), {QStringLiteral("光度"), QStringLiteral("立体"), QStringLiteral("法线"), QStringLiteral("反照率"), QStringLiteral("高低差"), QStringLiteral("压痕"), QStringLiteral("凹凸"), QStringLiteral("多光源")} },
+        { QStringLiteral("DepthOfFieldFusion"), QStringLiteral("景深融合"), ToolCategory::Acquire, false,
+          {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral("不同对焦距离各拍一张，逐像素挑最清晰的那层拼成处处清晰的图，顺带给一张深度图"), {QStringLiteral("景深"), QStringLiteral("融合"), QStringLiteral("对焦"), QStringLiteral("清晰"), QStringLiteral("EDOF"), QStringLiteral("高低差"), QStringLiteral("Z扫描"), QStringLiteral("深度")} },
         // 20260920 ZJH 用户 09-20：显示名从「形状匹配」改成「轮廓匹配」。本算子调的是
         // create/train/find_generic_shape_model，HALCON 官方归在 Matching / Shape-Based，匹的是**边缘梯度轮廓**。
         // 国产两家（创科 CKVisionBuilder、奥普特 Smart3）都叫「轮廓匹配」，海康叫「模板匹配（轮廓匹配）」——

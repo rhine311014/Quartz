@@ -54,3 +54,8 @@ add_subdirectory(36图像运算)
 add_subdirectory(37图像变换)
 add_subdirectory(38边缘图)
 add_subdirectory(39颜色提取)
+# 20260923 ZJH 用户 09-22：「现场有高低差，这个算法可以在视野内让成像完全一致进行检测」。
+# 两个都治高低差，但治的不是同一件事——光度立体治**明暗不均**（把倾斜造成的明暗抹平），
+# 景深融合治**虚实不均**（把超出景深而糊掉的部分补清楚）。两者都要 HALCON 3D Metrology 模块
+add_subdirectory(40光度立体)
+add_subdirectory(41景深融合)

@@ -38,3 +38,14 @@ add_dependencies(quartz_tests quartz_tool_findellipse quartz_tool_findrect quart
                               quartz_tool_variationcompare quartz_tool_imagequality)
 # 20260916 ZJH M6e：本切片新算子，同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_surfacetexture quartz_tool_scratchlines quartz_tool_nccmatch quartz_tool_deformablematch)
+
+# 20260923 ZJH **补上一直漏在这张表外的九个**（09-23 盘算子骨架时查出来的）。
+# 后果与上面 :33-38 那段注释复盘的事故完全一样：run_tests.ps1 只 --target quartz_tests，
+# 不列在这里的插件在**干净克隆上根本不会被构建**，对应的用例会全数假红——
+# 找不到 DLL，不是算法错。现有环境没炸，只是因为此前跑过全量构建留下了 DLL，把缺口遮住了
+add_dependencies(quartz_tests quartz_tool_binarize quartz_tool_imagemath quartz_tool_imagetransform
+                              quartz_tool_edgeimage quartz_tool_colorextract quartz_tool_pixeltophysical
+                              quartz_tool_preprocess quartz_tool_rectify quartz_tool_fixture)
+
+# 20260923 ZJH 用户 09-22 点名的两个新算子（光度立体 / 景深融合），同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)

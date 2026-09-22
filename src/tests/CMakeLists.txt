@@ -225,6 +225,8 @@ add_executable(quartz_tests
     # 实现要是把原图当幅值图交出去，一张全 180 的图会整幅超阈值、边缘占比顶到 1；
     # 另有一条「Canny 的边比 Sobel 细」，两档实现接反了立刻翻
     TestEdgeImage.cpp
+    TestPhotometric.cpp
+    TestEdof.cpp
     # 20260918 ZJH P3：颜色提取。核心判据是「半红半蓝的图上两次各选一半、合起来正好铺满」——
     # 它同时照出「忘了把通道转 real」那个坑：byte 图上负差被截断，两边都会选中太多、和超过 1.0
     TestColorExtract.cpp

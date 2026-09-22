@@ -2,6 +2,45 @@
 
 ## [2026-09-23]
 
+### 01:20 - 新增两个节点：光度立体、景深融合（都治「高低差」，但治的不是同一件事）
+- **修改文件**: 新增 `src/06检测工具/40光度立体/`（5 个文件）、`src/06检测工具/41景深融合/`（5 个文件）、
+  `src/tests/{TestPhotometric.cpp,TestEdof.cpp}`；改 `src/06检测工具/CMakeLists.txt`、
+  `src/09界面/主题/ToolCatalog.cpp`、`src/tests/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-22：「现场有高低差，这个算法可以在视野内让成像完全一致进行检测」。
+  两个算子各治一头，这一点写进了各自的头注与工具目录说明：
+  · **光度立体**治**明暗不均**——换 N 个方向的光各拍一张，反解表面法线，
+    产出的**反照率图**把倾斜/高低差造成的明暗整片抹平，只剩材质与缺陷。这是"成像一致"的那张图；
+  · **景深融合**治**虚实不均**——不同对焦距离各拍一张，逐像素挑最清晰的那层拼成处处清晰的图，
+    顺带给一张深度图。高低差超出景深时用它。
+- **两者喂多幅图的方式恰好相反**（抄错就当场抛异常，这是本次最要紧的一条事实）:
+  `photometric_stereo` 要**图像数组**（`ConcatObj`）；`depth_from_focus` 要**一幅多通道图**
+  （`ConcatObj` 之后还要 `ChannelsToImage`）。文档原文分别是「must be provided in an image array」
+  与「have to be passed as a multi channel image」。
+- **多图输入怎么进本架构**: 用**一个 Text 键装一串逗号分隔的图键**。
+  动态键（`imageFrom#0/#1/…`）走不通——`Solution::setParam` 有键白名单，不在静态 specs 里的键当场被拒；
+  固定开 N 个键又会让界面常年摆着一排空框。现场在流程里放 N 个图像源节点，本节点按顺序列出它们。
+- **探针逮到两个我自己写错的地方，都是用例照不出的**:
+  ① **`frankot_chellappa` 根本不是合法取值**——我照印象写进了枚举，HALCON 只认
+    `poisson / fft_cyclic / rft_cyclic`。界面上摆一个"选了必然报错"的选项，比少一个选项糟得多。
+  ② 直接构造 `ParamSet` 调 `applyParams`（用例/脚本路径，没有宿主那一步 `validate` 填缺省）时，
+    枚举键取到**空串**，一路传进 HALCON 变成「Wrong value of control parameter」——
+    那句报错完全指不到"你漏填了哪个键"。两个算子都加了缺省兜底。
+- **判据宽到能容下缺陷，就不是判据了**: 第一版算子层用例写的是「成功**或**许可错误都算过」
+  （担心没有 3D Metrology 授权），结果上面那个 `frankot_chellappa` 的真 bug 照样绿着过去。
+  实测本机两个算子都跑得通，于是改成**硬判必须 Ok**；
+  并新增「**枚举里每一个取值都必须真的跑得通**」——遍历 `paramSpecs()` 的每个枚举值真跑一遍，
+  将来再加取值也自动被覆盖。这一条就是专门挡住 ① 那类错的。
+- **顺带补上一个既有缺口**: `src/tests/plugins/CMakeLists.txt` 里**漏着 9 个现存算子**
+  （binarize / imagemath / imagetransform / edgeimage / colorextract / pixeltophysical /
+  preprocess / rectify / fixture）。`run_tests.ps1` 只 `--target quartz_tests`，
+  不在这张表里的插件**在干净克隆上根本不会被构建**，对应用例会全数假红——找不到 DLL，不是算法错。
+  现有环境没炸只是因为此前跑过全量构建留下了 DLL，把缺口遮住了。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1082 passed / 0 failed / 1 skipped**
+  （24984 断言，+10 用例）；无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0；
+  GUI 干净退出码 0、本轮 `[ERROR]` 0 条；两个 DLL 真生成、工具目录「采集」分类下实机可见（截图复查）。
+- **关联功能**: 光度立体 / 景深融合 / 算子插件
+
 ### 00:10 - 修掉昨天自己漏的一处：勾了「输出幅值曲线」，存盘再打开就没了
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.cpp`、`src/tests/TestFitLine.cpp`
 - **修改类型**: 修复

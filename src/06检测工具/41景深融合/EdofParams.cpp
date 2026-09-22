@@ -1,0 +1,115 @@
+// 20260923 ZJH 景深融合：见 EdofParams.h 头注
+#include "EdofParams.h"
+#include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QtGlobal>
+
+namespace quartz::tools {
+namespace {
+
+// 20260923 ZJH 与光度立体那边同一个拆法（各自一份：两个插件是独立 DLL，不共享私有工具函数）。
+// 空项一律丢掉——用户很容易打出带尾逗号的串，那个空项不该变成一个"名字是空串的图键"
+QStringList splitList(const QString& strCsv) {
+    QStringList lstOut;
+    for (const QString& strOne : strCsv.split(QLatin1Char(','))) {
+        const QString strTrim = strOne.trimmed();
+        if (!strTrim.isEmpty()) lstOut << strTrim;
+    }
+    return lstOut;
+}
+
+}   // namespace
+
+const QVector<abi::ParamSpec>& EdofParams::specs() {
+    static const QVector<abi::ParamSpec> s_vecSpecs = [] {
+        using T = abi::ParamTier; using P = abi::ParamType;
+        QVector<abi::ParamSpec> v;
+
+        // ---- 现场 / 输入 ----
+        abi::ParamSpec imgs = spec("imageFrom", "输入图键（逗号分隔）", T::Field, "输入", P::Text,
+                                   QStringLiteral("焦1.image,焦2.image,焦3.image"));
+        imgs.strTip = QStringLiteral(
+            "按对焦距离顺序列出每张图的键，用逗号隔开。**必须单调排列**（从近到远或从远到近）——"
+            "深度图的值就是层号，乱序会让深度图失去意义。至少 2 张；层数不要超过 255");
+        v.push_back(imgs);
+
+        // ---- 现场 / 清晰度 ----
+        abi::ParamSpec filter = spec("filter", "清晰度判据", T::Field, "清晰度", P::Enum, QStringLiteral("bandpass"));
+        filter.lstEnumText  = {QStringLiteral("带通（抗噪，推荐）"), QStringLiteral("高通（更灵敏）")};
+        filter.lstEnumValue = {QStringLiteral("bandpass"), QStringLiteral("highpass")};
+        filter.strTip = QStringLiteral(
+            "靠什么判断「这一层清不清晰」。带通对噪声更稳；高通更灵敏但噪声大时容易把噪点当成清晰细节");
+        v.push_back(filter);
+
+        abi::ParamSpec mask = spec("filterMask", "判据窗口", T::Expert, "清晰度", P::Int, 7);
+        mask.varMin = 3; mask.varMax = 51;
+        mask.bOddOnly = true;   // 20260923 ZJH HALCON 的均值掩膜要奇数，偶数会被悄悄改掉
+        mask.strTip = QStringLiteral(
+            "判清晰度时看多大一片邻域。纹理细密的表面用小窗口（5~7）；大面积平坦、只有稀疏特征时放大到 11~15");
+        v.push_back(mask);
+
+        abi::ParamSpec sel = spec("selection", "取哪一层", T::Expert, "清晰度", P::Enum, QStringLiteral("local"));
+        sel.lstEnumText  = {QStringLiteral("局部最清晰"), QStringLiteral("下一个极大值")};
+        sel.lstEnumValue = {QStringLiteral("local"), QStringLiteral("next_maximum")};
+        sel.strTip = QStringLiteral(
+            "「局部最清晰」是常规做法。「下一个极大值」用于透明件/反光件——最清晰的那一层可能是玻璃表面的反光，"
+            "真正要看的结构在下一个峰上");
+        v.push_back(sel);
+
+        // ---- 专家 / 输出 ----
+        abi::ParamSpec fused = spec("outputFused", "输出合成清晰图", T::Expert, "输出", P::Bool, true);
+        fused.strTip = QStringLiteral(
+            "逐像素挑出最清晰那一层拼成的图——**这就是要拿去检测的那一张**。"
+            "关掉可以省一次 select_grayvalues_from_channels，但那样本节点就只剩深度图了");
+        v.push_back(fused);
+
+        return v;
+    }();
+    return s_vecSpecs;
+}
+
+bool EdofParams::fromSet(const abi::ParamSet& c, QString* pErr) {
+    m_strImageFrom  = c.value(QStringLiteral("imageFrom")).toString();
+    // 20260923 ZJH 缺省兜底，理由与光度立体那边逐字相同：空串传进 HALCON 会变成
+    // 「Wrong value of control parameter 1」，那句话指不到"你漏填了 filter 这个键"
+    m_strFilter     = c.value(QStringLiteral("filter"), QStringLiteral("bandpass")).toString();
+    if (m_strFilter.isEmpty()) m_strFilter = QStringLiteral("bandpass");
+    m_nFilterMask   = c.value(QStringLiteral("filterMask"), 7).toInt();
+    if (m_nFilterMask < 3) m_nFilterMask = 7;   // 0/负数（键缺失时 toInt 给 0）一律回缺省
+    m_strSelection  = c.value(QStringLiteral("selection"), QStringLiteral("local")).toString();
+    if (m_strSelection.isEmpty()) m_strSelection = QStringLiteral("local");
+    m_bOutputFused  = c.value(QStringLiteral("outputFused")).toBool();
+
+    m_lstImageKeys = splitList(m_strImageFrom);
+    // 20260923 ZJH 跨键校验放这里（ParamSet::validate 只钳单键范围，管不到"列了几个键"）
+    if (m_lstImageKeys.size() < 2) {
+        if (pErr) *pErr = QStringLiteral("景深融合至少要 2 个对焦层，现在只列了 %1 个图键")
+                              .arg(m_lstImageKeys.size());
+        return false;
+    }
+    // 20260923 ZJH 层数上限：深度图是 byte，像素值就是层号，**超过 255 会被截断**（文档明写）。
+    // 在这里拦住比让用户拿到一张悄悄截断的深度图好——后者看起来完全正常
+    if (m_lstImageKeys.size() > 255) {
+        if (pErr) *pErr = QStringLiteral("对焦层最多 255 个（深度图是 byte，像素值就是层号，再多会被截断），"
+                                         "现在列了 %1 个").arg(m_lstImageKeys.size());
+        return false;
+    }
+    return true;
+}
+
+void EdofParams::toJson(QJsonObject& o) const {
+    // 20260923 ZJH **specs() 里声明的每个键都要在这里写一遍**。漏一个的表现极隐蔽：
+    // 界面上改得动、当场也生效，一存盘再打开就退回缺省（09-22 给拟合直线加 outputProfile 时漏过一次）。
+    // TestEdof 有一条遍历 paramSpecs() 的往返用例钉住这件事，不靠人记得
+    o.insert(QStringLiteral("imageFrom"), m_strImageFrom);
+    o.insert(QStringLiteral("filter"), m_strFilter);
+    o.insert(QStringLiteral("filterMask"), m_nFilterMask);
+    o.insert(QStringLiteral("selection"), m_strSelection);
+    o.insert(QStringLiteral("outputFused"), m_bOutputFused);
+}
+
+void EdofParams::fromJson(const QJsonObject& o) {
+    QString strErr;
+    fromSet(abi::ParamSet::fromJson(o), &strErr);
+}
+
+}   // namespace quartz::tools
