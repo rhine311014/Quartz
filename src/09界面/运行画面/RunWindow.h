@@ -8,6 +8,14 @@
 #include "PreviewBridge.h"
 #include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
+// 20260922 ZJH 窗口收敛第①步（D1：三窗口收敛为一主窗口）。调机态中央区要摆的两块部件与它们的模型，
+// 本来住在 EditorWindow 那个独立窗口里。三者都是**独立类**，构造签名全是 `explicit X(QWidget*)`，
+// 实现里搜 parentWidget() / window() / qobject_cast<EditorWindow 零命中——原样挂过来即可，它们一行都不用改。
+// 用完整 include 而不是前向声明，是照本文件既有风格（RailBar/PropertyPanel/StationGrid 都这么写），
+// 而且 m_flowModel 按值持有本来就要完整类型
+#include "FlowCanvas.h"
+#include "FlowCanvasModel.h"
+#include "FlowListView.h"
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
@@ -218,6 +226,11 @@ private:
     void applyAppMode(AppMode::Mode mode);
     // 20260914 ZJH 把部件按当前态 + 当前布局摆进网格。生产态吃用户那份布局，调机态用固定排法
     void applyPanels();
+    // 20260922 ZJH 窗口收敛第①步：把**当前工位**的流程装进调机态那块画布与清单。
+    // 三个时机调它：切进调机态（applyPanels）、左栏换工位、换方案后重建。
+    // 只在调机态真干活——生产态那两个部件根本不在屏上，白重建一次场景是纯浪费，
+    // 而重建场景对大流程不是零成本（逐个节点建图元）
+    void reloadFlowView();
     QWidget* panelWidget(const QString& strId) const;   // 面板 id → 部件，唯一的对应处
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第二道**闸。第一道是把按钮藏起来
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
@@ -307,6 +320,23 @@ private:
     ScreenLayout                   m_screenLayout = ScreenLayout::defaultLayout();
     LayoutSet                      m_layoutSet;   // 20260915 ZJH M8-T3：两套画面；m_screenLayout 是其中按角色选出的那一套
     SetupNavigator*                m_pNav = nullptr;
+    // 20260922 ZJH 窗口收敛第①步：调机态的流程画布与流程清单。
+    // **本步只读不改**——把流程显示出来，编辑动作（加/删/连/重命名/应用到运行）仍然只在
+    // EditorWindow 那条路上走，两条路并存。第①步任何时候出问题都能退回去，用户手上那条路全程是好的。
+    //
+    // 为什么中央区塞得下：applyPanels 切态时只 removeWidget + hide，**父子关系不动**，
+    // m_pGrid 那个带 GL 上下文的视图不会被 reparent——设计 §3.4 守的就是这条。
+    // 所以调机态不是"把实时画面换掉"，而是让它从"占满中央 7 列"改成"底带右半"，
+    // 正是下面 m_pPanelHost 那条注释预料的「只是换格子位置」。
+    //
+    // m_flowModel 按值持有（与 EditorWindow 的 m_model 同款）。成员在 ~QObject **之前**析构，
+    // 也就是模型会比这两个部件先没——这里安全，因为 ~FlowCanvas 只断连 + 屏蔽信号清场景，
+    // 全程不碰 m_pModel（FlowCanvas.cpp:76-90 逐行写明了它在防什么）。
+    // 若将来有人给 ~FlowCanvas 加上读模型的代码，这条就不成立了，那时要么改持有方式、
+    // 要么在本类析构里先 setModel(nullptr)
+    FlowCanvasModel                m_flowModel;
+    FlowCanvas*                    m_pFlowCanvas = nullptr;
+    FlowListView*                  m_pFlowList = nullptr;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对

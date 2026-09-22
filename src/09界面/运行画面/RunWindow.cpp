@@ -12,6 +12,7 @@
 #include "AboutDialog.h"    // 20260915 ZJH M8-T4：关于框
 #include "AboutInfo.h"      // 20260915 ZJH M8-T4：版本 chip 文案
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
+#include "FlowListRows.h"   // 20260922 ZJH 窗口收敛第①步：把 Flow 变成清单行的纯函数（flowListRows）
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
 #include "JudgeMath.h"        // 20260915 ZJH M8-T2：limitKeysFor / fieldOfSource——上下限存在哪两个键
@@ -107,6 +108,17 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
     // 20260915 ZJH M3-T5：报警与日志两块布局面板。缺省不上屏（ScreenLayout::defaultLayout 里 bVisible=false），
     // 现场在「界面」编辑器里勾出来才摆进网格；这里只建对象，摆放在 applyPanels
+    // 20260922 ZJH 窗口收敛第①步：调机态的流程画布与流程清单。只建对象，摆放在 applyPanels。
+    // 注入注册表才有"谁吃图、谁出图"的判断（FlowCanvas.h:46 的约定：不注入也能用，只是连线不动参数）。
+    // **本步不接任何编辑信号**——画布与清单都只显示，改流程仍然走 EditorWindow，两条路并存
+    m_pFlowCanvas = new FlowCanvas(this);
+    m_pFlowCanvas->setRegistry(&m_registry);
+    m_pFlowCanvas->setModel(&m_flowModel);
+    // 20260922 ZJH 只读期把画布锁住：不锁的话用户能拖节点、拉连线，改的却是本窗口这份
+    // **不会被应用**的模型副本——看起来改成了、切回生产态一点没变，那是最难查的一类假象。
+    // 第②步接上「应用到运行」之后再解锁
+    m_pFlowCanvas->setSelectionLocked(true);
+    m_pFlowList = new FlowListView(this);
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
@@ -673,6 +685,41 @@ void RunWindow::setHistoryStore(HistoryStore* pStore) {
     m_pHistoryPanel->setStore(pStore);
 }
 
+// 20260922 ZJH 窗口收敛第①步：调机态那块画布与清单的唯一装载入口。
+// 读的是 m_solution 里**当前工位**那条流程；工位由左栏 RailBar 说了算（调机态它就在左栏下半）。
+//
+// 本步是**只读镜像**：画布锁着（构造处 setSelectionLocked(true)），用户改不动，
+// 所以这里不需要"脏了要不要保存"那一套——EditorWindow 那边才有草稿概念。
+// 第②步接上编辑动作时，这个函数要跟着长出"别把用户没保存的草稿冲掉"的判断。
+void RunWindow::reloadFlowView() {
+    if (!m_pFlowCanvas || !m_pFlowList) return;   // 构造顺序保证不会，但这是私有方法、将来可能被更早的路径调到
+    // 20260922 ZJH 生产态早退：那两个部件此刻不在屏上（applyPanels 把它们 hide 了），
+    // 重建一次场景要逐个节点建图元，纯浪费。切回调机态时 applyPanels 会再调一次
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
+
+    const QString strStation = m_pRail ? m_pRail->currentStation() : QString();
+    const vision::StationDef* pDef = strStation.isEmpty() ? nullptr : m_solution.station(strStation);
+    // 20260922 ZJH 工位不存在（空方案 / 从机工位 / 刚换方案还没选）：装一份**空流程**，
+    // 而不是让画布留着上一个工位的节点——那是彻头彻尾的假信息，用户会对着别的工位的流程调参。
+    // 与 EditorWindow::openStation 的既有口径一致（EditorWindow.cpp:442 那段注释讲的是同一件事）
+    m_flowModel.load(pDef ? pDef->flow : vision::Flow(), m_registry);
+    m_pFlowCanvas->rebuildScene();
+    // 20260922 ZJH 清单的"结果/耗时"两列来自上一轮试跑的 NodeBrief。本步还没接试跑，
+    // 传空表 —— flowListRows 对空 briefs 的约定是"退回 nodes 的存放顺序，列表不空着"
+    // （FlowListRows.h:5 原话），也就是节点照列、后两列显示占位。第②步接上试跑后它们自己就有值了
+    m_pFlowList->setRows(flowListRows(m_flowModel.flow(), QVector<vision::NodeBrief>()));
+
+    // 20260922 ZJH 自动适配一次。**必须延到事件循环下一轮**：本函数是在 applyPanels 里
+    // 紧接着 addWidget/show 调的，那一刻布局还没落定，viewport 还是旧尺寸（实测就是
+    // 画布右边两个节点被切在外面），而 fitAll 内部的 fitInView 完全按 viewport 算。
+    // singleShot(0) 让它排到布局事件之后再跑。
+    // 为什么只读镜像要自动适配而编辑器不用：编辑器把 fitAll 绑在 F 键与工具栏「适配」上，
+    // 用户自己按；这块是只读的，用户不会想到去按 F，一进来看不全就只会以为流程显示不对。
+    // 用 QPointer 守着：延后执行时本窗口可能已经在关闭途中
+    QPointer<FlowCanvas> pCanvas = m_pFlowCanvas;
+    QTimer::singleShot(0, this, [pCanvas] { if (pCanvas) pCanvas->fitAll(); });
+}
+
 void RunWindow::applyPanels() {
     // 20260914 ZJH 把部件按当前态 + 当前布局摆进那个 12 × 8 的网格。
     // 先把所有参与摆放的部件从布局里摘出来并藏起来，再按需要摆回去——**不 reparent**
@@ -680,7 +727,8 @@ void RunWindow::applyPanels() {
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
-                                      m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel};   // 20260915 ZJH M3-T5 / M3-T4
+                                      m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
+                                      m_pFlowCanvas, m_pFlowList};   // 20260922 ZJH 窗口收敛第①步：只在调机态摆
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
@@ -696,15 +744,36 @@ void RunWindow::applyPanels() {
         // 而顶栏「模板设置」要的正是 m_pRail 此刻选中的节点，没选就提示"先在左栏点一个节点"，可左栏根本没有
         // 节点可点，那句话对着调机态的用户是自相矛盾。改成左栏上半导航、下半工位/节点栏：五步导航是固定流程
         // （不吃用户布局的裁定不变），节点栏是它第 ③ 步的入口之一，两者本就该同屏
+        // 20260922 ZJH 窗口收敛第①步（用户 09-22 选定的 B 案）：中央 7 列上下分两段——
+        // 上半流程画布，下半一条底带 = 流程清单（3 列）+ **实时画面**（4 列）。
+        //
+        // 底带右边那一格是 m_pGrid 本尊，不是新做的预览。这正是 removeWidget 不动父子关系换来的：
+        // 同一个实例从"占满 7 列通高"改成"底带 4 列"，GL 上下文全程不重建，调机时照样看得见实时图。
+        // 设计 §3.4 要守的"一个实例原地不动"在这个排法下仍然成立。
+        //
+        // 为什么清单横着放而不塞进左栏（用户 09-22 定的）：它是**四列表**（序号/节点/结果/耗时），
+        // 左栏只有 2 列宽（整宽的六分之一），塞进去「结果」与「耗时」必然被挤掉，
+        // 而调参时要盯的恰恰是耗时那一列。
+        //
+        // 行高：画布 5 行、底带 3 行（共 kLayoutRows=8）。画布是**横向**铺开的（节点一字排开），
+        // 矮一点不伤；清单要露出五六行才够用
+        constexpr int kCanvasRows = 5;                    // 画布占的行数
+        const int nBandRows = kLayoutRows - kCanvasRows;  // 底带剩下的行数
         m_pPanelGrid->addWidget(m_pNav,        0, 0, kLayoutRows / 2, 2);
         m_pPanelGrid->addWidget(m_pRail,       kLayoutRows / 2, 0, kLayoutRows - kLayoutRows / 2, 2);
-        m_pPanelGrid->addWidget(m_pGrid,       0, 2, kLayoutRows, 7);
+        m_pPanelGrid->addWidget(m_pFlowCanvas, 0, 2, kCanvasRows, 7);
+        m_pPanelGrid->addWidget(m_pFlowList,   kCanvasRows, 2, nBandRows, 3);
+        m_pPanelGrid->addWidget(m_pGrid,       kCanvasRows, 5, nBandRows, 4);
         m_pPanelGrid->addWidget(m_pVerdict,    0, 9, 2, 3);
         m_pPanelGrid->addWidget(m_pSetupPanels, 2, 9, kLayoutRows - 2, 3);
         for (QWidget* w : {static_cast<QWidget*>(m_pNav), static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pGrid),
-                           static_cast<QWidget*>(m_pVerdict), m_pSetupPanels}) {
+                           static_cast<QWidget*>(m_pVerdict), m_pSetupPanels,
+                           static_cast<QWidget*>(m_pFlowCanvas), static_cast<QWidget*>(m_pFlowList)}) {
             w->show();
         }
+        // 20260922 ZJH 摆好之后把当前工位的流程装进画布。排在 show() 之后无妨——
+        // 场景重建与可见性无关；排这里是为了"切到调机就能看见流程"这一条
+        reloadFlowView();
         return;
     }
 
