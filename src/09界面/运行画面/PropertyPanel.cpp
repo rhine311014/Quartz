@@ -10,8 +10,11 @@
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QDialog>          // 20260923 ZJH 多键选择器：就地弹一个小窗，不经宿主分发
+#include <QDialogButtonBox>
 #include <QFileDialog>   // 20260918 ZJH P2：路径参数的文件/目录框
 #include <QLineEdit>
+#include <QListWidget>      // 20260923 ZJH 多键选择器的勾选列表（顺序即层序）
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -59,12 +62,19 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
             pSpin->setValue(value.toDouble());
         }
         break;
-    case abi::ParamType::Text:
-        if (auto* pLine = qobject_cast<QLineEdit*>(pEditor)) {
+    // 20260923 ZJH **先 cast 再 findChild**：单键的 Text 编辑器是裸 QLineEdit，多键的是复合件
+    //（QLineEdit + 「选择…」）。只写 qobject_cast 的话，多键行的 cast 返回 nullptr，
+    // 整条回写静默失效——钳制/拒绝之后编辑器停在旧值上，用户看到的是"改了但没生效"且毫无报错。
+    // 这一条是复查时逐支比对 File/Folder 分支才发现的，不是编译能挡住的那类错
+    case abi::ParamType::Text: {
+        QLineEdit* pLine = qobject_cast<QLineEdit*>(pEditor);
+        if (!pLine) pLine = pEditor->findChild<QLineEdit*>();
+        if (pLine) {
             const QSignalBlocker blocker(pLine);
             pLine->setText(value.toString());
         }
         break;
+    }
     // 20260918 ZJH P2：路径编辑器是个复合部件（QLineEdit + QPushButton），要往里找那个 QLineEdit。
     // QSignalBlocker 不可省：setText 会触发 editingFinished（失焦时），不挡就是"回显顺手又提交一遍"
     case abi::ParamType::File:
@@ -90,6 +100,82 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
     case abi::ParamType::Button:
         break;   // 20260904 ZJH Button 不提交值：makeEditor 里 Button 的 clicked 只 emit buttonPressed，从不调 commitFromEditor，这里理论不会被调用
     }
+}
+
+// 20260923 ZJH 多键选择器：一个勾选列表 + 上移/下移。**列表从上到下的顺序就是最终的层序**。
+//
+// 为什么是"一个带勾选的有序列表"而不是"左右两个框"：这两个算子要的不只是"选哪几个"，
+// 还有**顺序**（景深融合按对焦距离单调、光度立体与天顶角/方位角逐项对应）。
+// 一个列表同时表达"选没选"和"第几层"，用户不用在两个控件之间对照。
+//
+// 为什么就地弹窗、不走 roiEditRequested 那套宿主分发：那条路要在 FlowEditController 与
+// NodeSetupWindow 两个宿主里各加一支键名特判，而这里根本不需要宿主的图/会话上下文——
+// 候选在 PropertyModel 里已经算完了。与 File 分支就地弹 QFileDialog 同一取向
+bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& strTip,
+                   const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut) {
+    QDialog dlg(pParent);
+    dlg.setWindowTitle(QStringLiteral("选择%1").arg(strLabel));
+    auto* pLay = new QVBoxLayout(&dlg);
+
+    // 把算子自己的 strTip 原样摆在这里：顺序的硬要求就写在那句话里，
+    // 而这个窗口正是用户决定顺序的地方——提示离决策点越近越管用
+    if (!strTip.isEmpty()) {
+        auto* pTip = new QLabel(strTip, &dlg);
+        pTip->setWordWrap(true);
+        pLay->addWidget(pTip);
+    }
+    auto* pHint = new QLabel(QStringLiteral("勾选要用的图，<b>从上到下的顺序就是层序</b>；用「上移 / 下移」调整。"), &dlg);
+    pHint->setWordWrap(true);
+    pLay->addWidget(pHint);
+
+    auto* pList = new QListWidget(&dlg);
+    auto addItem = [pList](const QString& strKey, bool bChecked) {
+        auto* pItem = new QListWidgetItem(strKey, pList);
+        pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
+        pItem->setCheckState(bChecked ? Qt::Checked : Qt::Unchecked);
+    };
+    for (const QString& strKey : lstSelected) addItem(strKey, true);    // 已选的在上，且保持原顺序
+    for (const QString& strKey : lstRest) addItem(strKey, false);       // 没选的在下，按流程顺序
+    pLay->addWidget(pList, 1);
+
+    auto* pRow = new QHBoxLayout();
+    auto* pBtnUp = new QPushButton(QStringLiteral("上移"), &dlg);
+    auto* pBtnDown = new QPushButton(QStringLiteral("下移"), &dlg);
+    pRow->addWidget(pBtnUp);
+    pRow->addWidget(pBtnDown);
+    pRow->addStretch(1);
+    pLay->addLayout(pRow);
+
+    // 20260923 ZJH 上移/下移：takeItem + insertItem 会丢掉勾选态吗？不会——QListWidgetItem 是同一个对象，
+    // take 只是把它从列表摘下来，checkState 存在 item 自己身上。但**必须重新设为当前行**，
+    // 否则连点两次"上移"第二次会移到别的行上去
+    auto move = [pList](int nDelta) {
+        const int nRow = pList->currentRow();
+        if (nRow < 0) return;
+        const int nNew = nRow + nDelta;
+        if (nNew < 0 || nNew >= pList->count()) return;
+        QListWidgetItem* pItem = pList->takeItem(nRow);
+        pList->insertItem(nNew, pItem);
+        pList->setCurrentRow(nNew);
+    };
+    QObject::connect(pBtnUp, &QPushButton::clicked, &dlg, [move]() { move(-1); });
+    QObject::connect(pBtnDown, &QPushButton::clicked, &dlg, [move]() { move(1); });
+
+    auto* pBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QObject::connect(pBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(pBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    pLay->addWidget(pBox);
+
+    if (dlg.exec() != QDialog::Accepted) return false;   // 取消：一个字都不改
+    QStringList lstOut;
+    for (int i = 0; i < pList->count(); ++i) {
+        QListWidgetItem* pItem = pList->item(i);
+        if (pItem->checkState() == Qt::Checked) lstOut << pItem->text();
+    }
+    // 20260923 ZJH 用「, 」还是「,」？用不带空格的逗号：算子侧 splitList 会 trim，两种都收，
+    // 但方案 JSON 里存的串越短越好认，且与两个算子的规格缺省值写法一致
+    *pStrOut = lstOut.join(QLatin1Char(','));
+    return true;
 }
 
 }   // namespace
@@ -348,16 +434,53 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         });
         return pWidget;
     }
-    case abi::ParamType::Text: {
-        auto* pWidget = new QLineEdit();
-        pWidget->setText(row.varValue.toString());
-        const QString strKey = row.strKey;
-        // 20260904 ZJH editingFinished：失焦或回车触发；不用 textChanged——那个逐字符触发，会把每一次按键都当成一次提交
-        connect(pWidget, &QLineEdit::editingFinished, this, [this, pWidget, strKey]() {
-            commitFromEditor(strKey, pWidget->text());
-        });
-        return pWidget;
-    }
+    // 20260923 ZJH 多键的 Text（景深融合 / 光度立体的「输入图键」）：文本框 + 「选择…」。
+    // 结构照搬下面 File/Folder 那一支——它已经把复合件的边距、spacing、按钮不抢宽、
+    // 手敲照样走同一条提交通路这四件事解决过一遍了，没必要再发明一遍。
+    // **文本框留着**（不是只给按钮）：串短的时候直接敲比开窗快，而且能粘贴
+    case abi::ParamType::Text:
+        if (row.bMultiKey) {
+            auto* pWrap = new QWidget();
+            auto* pLay = new QHBoxLayout(pWrap);
+            pLay->setContentsMargins(0, 0, 0, 0);
+            pLay->setSpacing(4);
+            auto* pLine = new QLineEdit(pWrap);
+            pLine->setText(row.varValue.toString());
+            auto* pBtn = new QPushButton(QStringLiteral("选择…"), pWrap);
+            // 20260923 ZJH 按钮设 Fixed：属性面板的最小宽被钳在 260px（见 minimumSizeHint 那条注释），
+            // 给按钮设最小宽会让它在窄面板里被裁掉右半截、点不到
+            pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+            pLay->addWidget(pLine, 1);
+            pLay->addWidget(pBtn, 0);
+            const QString strKey = row.strKey;
+            const QString strLabel = row.strLabel;
+            const QString strTip = row.strTip;
+            // 候选由 PropertyModel 现算好放在 lstEnumValue 里（多键这一档 row.type 仍是 Text，
+            // 借用这两个字段只是为了不给 PropertyRow 再加一对同义字段）
+            QStringList lstCand;
+            for (const QVariant& v : row.lstEnumValue) lstCand << v.toString();
+            connect(pLine, &QLineEdit::editingFinished, this, [this, pLine, strKey]() {
+                commitFromEditor(strKey, pLine->text());   // 手敲/粘贴照旧走同一条提交通路
+            });
+            connect(pBtn, &QPushButton::clicked, this, [this, pLine, strKey, strLabel, strTip, lstCand]() {
+                QStringList lstRest;
+                const QStringList lstSel = splitMultiKeys(pLine->text(), lstCand, &lstRest);
+                QString strNew;
+                if (!pickMultiKeys(this, strLabel, strTip, lstSel, lstRest, &strNew)) return;   // 取消
+                pLine->setText(strNew);
+                commitFromEditor(strKey, strNew);
+            });
+            return pWrap;
+        } else {
+            auto* pWidget = new QLineEdit();
+            pWidget->setText(row.varValue.toString());
+            const QString strKey = row.strKey;
+            // 20260904 ZJH editingFinished：失焦或回车触发；不用 textChanged——那个逐字符触发，会把每一次按键都当成一次提交
+            connect(pWidget, &QLineEdit::editingFinished, this, [this, pWidget, strKey]() {
+                commitFromEditor(strKey, pWidget->text());
+            });
+            return pWidget;
+        }
     // 20260918 ZJH P2（用户 09-18 对照 XXVision）：路径参数 = 文本框 + 「浏览…」。
     // 为什么还留着文本框而不是只给一个按钮：路径里常带 ${HALCONEXAMPLES} 这种变量，或者要从别处粘一段进来，
     // 纯按钮反而堵死了这两条路。文件框选完把**绝对路径**写回去（用户选的就是那个文件），

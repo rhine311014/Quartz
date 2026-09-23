@@ -22,7 +22,16 @@ struct PropertyRow {
     bool             bOddOnly = false;
     QString          strRoiShape;   // 20260904 ZJH 仅 Roi 类型有效：rect1 / rect2 / circle
     QString          strFileFilter; // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
+    bool             bMultiKey = false;  // 20260923 ZJH 本行装的是一串逗号分隔的值（见 abi::ParamSpec::bMultiKey）
 };
+
+// 20260923 ZJH 把「当前这串逗号分隔的键」与「这条流程里的候选键」合成选择器要的两份数据：
+//   · 返回值 = **已选的键，严格按串里的原顺序**。顺序有语义（景深融合的对焦次序、
+//     光度立体与天顶角/方位角的逐项对应），所以这里一个字都不许重排、不许去掉"候选里没有的"——
+//     指向已删节点的键也要留着让用户看见，否则一打开选择器就被悄悄抹掉了。
+//   · *pLstRest = 候选里还没被选中的，按流程顺序。
+// 做成不碰 QWidget 的纯函数，是为了能在只有 QCoreApplication 的测试进程里真跑（同 fallbackTip）
+QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandidates, QStringList* pLstRest);
 
 // 20260922 ZJH 参数提示的**兜底文案**（用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」）。
 // 放在这里而不是 PropertyPanel.cpp 的匿名命名空间里，是为了**能被单元用例直接调**：

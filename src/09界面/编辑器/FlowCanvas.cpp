@@ -389,6 +389,17 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
     const QString strKey = imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, strFrom);
     if (strKey.isEmpty()) return;                                   // 上游那条链一张图都出不来
     if (!nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo))) return;   // 判定 / PLC 这类不吃图的节点：不碰
+    // 20260923 ZJH **多键的算子（景深融合 / 光度立体）：一个字都不碰，但要说一句话。**
+    // 判据与 quartz::ui::bindImageInput 共用同一个函数，两边不会走岔（这段逻辑在本项目里有两份，
+    // 真正跑的是这一份，而用例钉的是那一份——所以判据必须是同一个，不能各写各的）。
+    // 为什么不追加：层序有语义（对焦距离单调 / 与光源角度逐项对应），连线顺序给不了这个保证，
+    // 悄悄决定层序正是这一层当初要消灭的那类错。
+    // 为什么非要提示：不提示的话用户画完线什么都没发生，只会以为"连上了就配好了"——
+    // 用户 09-23 那个起不来的方案，根子就是界面当时给了一句成功语气的假话
+    if (imageInputIsMultiKey(*m_pRegistry, nodeTypeOf(strTo))) {
+        emit hinted(QStringLiteral("「%1」要多张输入图，连线不代替配置——请在参数「输入图键」里点「选择…」按顺序指定").arg(strTo));
+        return;
+    }
     if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对：不写、不记撤销
     m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey));
     emit hinted(QStringLiteral("「%1」的输入图已接到 %2").arg(strTo, strKey));

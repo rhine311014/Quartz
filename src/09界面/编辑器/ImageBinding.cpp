@@ -57,10 +57,19 @@ QString imageKeyForUpstream(const vision::Flow& flow, const vision::ToolRegistry
     return QString();
 }
 
+bool imageInputIsMultiKey(const vision::ToolRegistry& registry, const QString& strType) {
+    for (const abi::ParamSpec& spec : registry.paramSpecs(strType)) {
+        if (spec.strKey == kKeyImageFrom) return spec.bMultiKey;
+    }
+    return false;   // 没有这个键：谈不上多键
+}
+
 bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom, const QString& strTo) {
     vision::FlowNode* pTo = flow.node(strTo);
     if (!pTo) return false;
     if (!nodeTakesImageInput(registry, pTo->strType)) return false;   // 判定 / PLC 读写 / 发送结果：不吃图，不碰
+    // 20260923 ZJH 多键（景深融合 / 光度立体）：不碰。理由写在头注——顺序有语义，连线顺序给不了
+    if (imageInputIsMultiKey(registry, pTo->strType)) return false;
     const QString strKey = imageKeyForUpstream(flow, registry, strFrom);
     if (strKey.isEmpty()) return false;                                // 上游那条链一张图都出不来：保持原值，让算子照常报"没有输入图"
     if (pTo->params.value(kKeyImageFrom).toString() == strKey) return false;   // 本来就是它：不写、也不记撤销

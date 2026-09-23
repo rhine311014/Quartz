@@ -48,6 +48,28 @@ QString fallbackTip(const PropertyRow& row) {
     return lstPart.join(QStringLiteral(" · "));
 }
 
+QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandidates, QStringList* pLstRest) {
+    // 20260923 ZJH 拆法必须与算子侧**一字不差**（EdofParams.cpp:11 splitList 与光度立体那份同款）：
+    // 逗号切分、逐项 trim、丢空项。差一点点，用户在选择器里看到的就不是算子实际拿到的那几个键——
+    // 这种不一致查起来极痛苦，因为两边各自看都"对"
+    QStringList lstSel;
+    for (const QString& strOne : strValue.split(QLatin1Char(','))) {
+        const QString strTrim = strOne.trimmed();
+        // 去重：同一个键列两遍对两个算子都没有意义（景深融合会多出一层假的对焦面，
+        // 光度立体会让方程组多一条重复行），而且用户几乎一定是手滑
+        if (!strTrim.isEmpty() && !lstSel.contains(strTrim)) lstSel << strTrim;
+    }
+    if (pLstRest) {
+        pLstRest->clear();
+        // 候选里还没被选中的，**按流程顺序**给——它们在选择器里排在已选项之后
+        for (const QString& strCand : lstCandidates)
+            if (!lstSel.contains(strCand)) *pLstRest << strCand;
+    }
+    // 注意这里**不做**「把候选里没有的键剔掉」：指向已删节点的键也要留着让用户自己看见并处置，
+    // 悄悄抹掉等于替用户改了参数（单键那一档在 PropertyModel::reload 里是同一个取向）
+    return lstSel;
+}
+
 
 bool sameAsRowValue(const PropertyRow& row, const QVariant& value) {
     const QVariant& varCur = row.varValue;
@@ -94,6 +116,7 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         row.varValue = pNode->params.contains(spec.strKey) ? pNode->params.value(spec.strKey) : spec.varDefault;
         if (spec.type == abi::ParamType::Roi) row.strRoiShape = roiShapeOf(spec);
         row.strFileFilter = spec.strFileFilter;   // 20260918 ZJH P2：File 类型的文件框过滤器，原样搬过来
+        row.bMultiKey = spec.bMultiKey;           // 20260923 ZJH 本键装一串值：这一行要渲染成「文本框 + 选择…」
         // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：「输入图键」改成**下拉框**，候选是这个工位里
         // 所有出图的节点。它此前是专家档的一个裸文本框，用户要改就得手敲「预处理.image」这种字符串，
         // 打错一个字的表现是运行期报"没有输入图"——而正常情况下连线已经替他绑好了，这个下拉只是给"我就想读别的那张"
@@ -112,7 +135,12 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         // 也误当成图键。要加就在这里明写一个，一眼看得清共有几个
         if (spec.strKey == QLatin1String("imageFrom") || spec.strKey == QLatin1String("imageFromB")) {
             row.tier = abi::ParamTier::Field;
-            row.type = abi::ParamType::Enum;
+            // 20260923 ZJH **多键的不改成下拉**（景深融合、光度立体）：单选下拉一次只放得下一个键，
+            // 于是这两个算子在界面上根本配不出合法状态——连一次线就把多键缺省抹成单键，
+            // 而单键过不了算子自己的层数校验，整个工位起不来（用户 09-23 实撞，退出码 4）。
+            // 它们保持 Text，由 PropertyPanel 渲染成「文本框 + 选择…」，顺序在选择器里定。
+            // 候选照样在这里现算（理由同下），只是交给选择器而不是下拉用
+            if (!spec.bMultiKey) row.type = abi::ParamType::Enum;
             row.lstEnumText.clear();
             row.lstEnumValue.clear();
             for (const vision::FlowNode& other : pStation->flow.nodes) {
@@ -131,7 +159,10 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
             }
             // 20260918 ZJH 当前值不在候选里（指向已删的节点、或手工填过一个别的键）也要列出来并选中——
             // 否则下拉会显示成空白，用户以为"没设"，一点别的就把原来那个值悄悄改掉了
-            const QString strCur = row.varValue.toString();
+            // 20260923 ZJH 多键这一档要跳过：当前值是一整串逗号分隔的键，整串塞进候选会变成
+            // 一个叫「焦1.image,焦2.image,焦3.image（当前值，已不在流程里）」的怪条目。
+            // 多键的同款处理在 splitMultiKeys 里按键逐个做
+            const QString strCur = spec.bMultiKey ? QString() : row.varValue.toString();
             if (!strCur.isEmpty() && !row.lstEnumValue.contains(strCur)) {
                 row.lstEnumText << QStringLiteral("%1（当前值，已不在流程里）").arg(strCur);
                 row.lstEnumValue << strCur;
