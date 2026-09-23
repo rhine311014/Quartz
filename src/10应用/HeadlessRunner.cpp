@@ -61,7 +61,14 @@ struct Tally {
             auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];
             ++nCount;
             nAvg = nAvg + (nr.nUs - nAvg) / static_cast<qint64>(nCount);
-            if (nr.status != abi::ToolStatus::Ok) ++mapNodeNotOk[rec.strStation][nr.strName];
+            // 20260923 ZJH **Skipped 不算 notOk**，口径与 DisplayPack.cpp:23 对齐
+            //（那里原话就是 `Ok || Skipped` 算通过）。停用一个节点是**用户的处置，不是故障**。
+            // 原来写的是 `!= Ok` 一刀切，后果是：用户方案里那 6 个已停用的节点每帧都被记一次 notOk，
+            // 于是这个数字对"有没有节点在真失败"完全失去指示作用——
+            // 新加的 check_node_health.ps1 第一次跑就被这 6 个淹了，而真正坏的那个混在里面根本看不出来。
+            // 判据噪到没人看，就不是判据了
+            if (nr.status != abi::ToolStatus::Ok && nr.status != abi::ToolStatus::Skipped)
+                ++mapNodeNotOk[rec.strStation][nr.strName];
         }
     }
 };
