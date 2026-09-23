@@ -10,7 +10,13 @@
 | `XxxParams.h/.cpp` | `ParamSpec` 声明与 `ParamSet` 到成员的映射 |
 | `Plugin.cpp` | 两个导出函数：`quartzToolAbi()` 返回指纹，`quartzRegisterTools()` 登记工厂 |
 
-算子只能链接 `quartz_abi.dll`、`quartz_foundation`、QtCore、HALCON、OpenCV，**不得链接 `quartz_vision`，不得出现 QtWidgets**。
+算子只能链接 `quartz_abi.dll`、`quartz_foundation`、QtCore、HALCON，**不得链接 `quartz_vision`，不得出现 QtWidgets**。
+
+> 20260923 ZJH **订正：这一行原先还写着 OpenCV，那是假的。** `cmake/QuartzToolPlugin.cmake` 只
+> `target_link_libraries(… PRIVATE quartz_abi)`，而 `quartz_abi` 的 PUBLIC 依赖是
+> `quartz_foundation` + `Qt6::Core` + `halcon::cppxl`——全仓 `src/06检测工具` 与 `cmake/` 下
+> grep OpenCV **零命中**。真要用 OpenCV，得先跟架构线商量给 `quartz_add_tool_plugin` 加一个可选开关，
+> **不要在单个算子的 CMakeLists 里私自 `find_package`**。
 
 | 子目录 | 类型名 | DLL | 分类 | 切片 |
 |---|---|---|---|---|
@@ -23,7 +29,6 @@
 | `06判定` | `Judge` | `quartz_tool_judge` | 判定 | 已落地（S1-a） |
 | `07PLC读` | `PlcRead` | `quartz_tool_plcread` | 通信 | S3 |
 | `08PLC写` | `PlcWrite` | `quartz_tool_plcwrite` | 通信 | S3 |
-| `09存图` | `ImageSave` | `quartz_tool_imagesave` | 输出 | S3 |
 | `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1） |
 | `11浓淡检测` | `Gray` | `quartz_tool_gray` | 检测 | 已落地（T1） |
 | `12拟合直线` | `FitLine` | `quartz_tool_fitline` | 测量 | 已落地（T1） |
@@ -32,6 +37,7 @@
 | `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d |
 | `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d |
 | `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
+| `20发送结果` | `SendResult` | `quartz_tool_sendresult` | 通信 | 已落地（M4-P5） |
 | `21预处理` | `Preprocess` | `quartz_tool_preprocess` | 采集 | 已落地（M6a） |
 | `22几何校正` | `Rectify` | `quartz_tool_rectify` | 采集 | 已落地（M6a） |
 | `23找椭圆` | `FindEllipse` | `quartz_tool_findellipse` | 测量 | 已落地（M6b） |
@@ -41,8 +47,47 @@
 | `27轮廓缺陷` | `ContourDefect` | `quartz_tool_contourdefect` | 检测 | 已落地（M6c） |
 | `29差分比对` | `VariationCompare` | `quartz_tool_variationcompare` | 检测 | 已落地（M6c） |
 | `30成像质量` | `ImageQuality` | `quartz_tool_imagequality` | 检测 | 已落地（A-46） |
+| `31表面纹理` | `SurfaceTexture` | `quartz_tool_surfacetexture` | 采集 | 已落地（M6e） |
+| `32划痕` | `ScratchLines` | `quartz_tool_scratchlines` | 检测 | 已落地（M6e） |
+| `33灰度匹配` | `NccMatch` | `quartz_tool_nccmatch` | 定位 | 已落地（M6e P4） |
+| `34形变匹配` | `DeformableMatch` | `quartz_tool_deformablematch` | 定位 | 已落地（M6e P5） |
+| `35二值化` | `Binarize` | `quartz_tool_binarize` | 采集 | 已落地（P3） |
+| `36图像运算` | `ImageMath` | `quartz_tool_imagemath` | 采集 | 已落地（P3） |
+| `37图像变换` | `ImageTransform` | `quartz_tool_imagetransform` | 采集 | 已落地（P3） |
+| `38边缘图` | `EdgeImage` | `quartz_tool_edgeimage` | 采集 | 已落地（P3） |
+| `39颜色提取` | `ColorExtract` | `quartz_tool_colorextract` | 采集 | 已落地（P3） |
+| `40光度立体` | `PhotometricStereo` | `quartz_tool_photometric` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
+| `41景深融合` | `DepthOfFieldFusion` | `quartz_tool_edof` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 
-分类（按 `category()` 现状，共 7 类）：采集、定位、测量、检测、判定、追溯、输出。（`05`/`07`/`08`/`09` 目录尚无代码，暂无「通信」分类。）
+分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
+
+> 20260923 ZJH **订正两处**：① 原文说「共 7 类……暂无通信分类」，而通信节点 2026-09-13 就落地了；
+> ② 注意 `ITool::category()`（中文串）与界面侧 `ToolCatalog` 的 `ToolCategory` 枚举是**两套独立的分法**，
+> 并不一一对应——例如拟合直线的 `category()` 返回「测量」，而工具目录把它归在「定位」。
+> 真正决定左栏那棵树怎么分组的是 `ToolCatalog.cpp` 那一行，`category()` 在生产代码里没有消费者。
+
+## 新增一个算子的检查清单
+
+> 20260923 ZJH 此前这份清单**不存在**，只散落在几处用例注释与计划文档里，
+> 于是每次加算子都要重新考古一遍——`src/tests/plugins/CMakeLists.txt` 那张依赖表
+> 在 09-23 之前漏着 **9 个**现存算子，就是这么漏的。
+
+1. 建目录 `src/06检测工具/<序号><中文名>/`，五个文件：
+   `XxxParams.h/.cpp`、`XxxTool.h/.cpp`、`Plugin.cpp`（`Plugin.cpp` 全仓逐字相同，只换类名）。
+2. 本目录 `CMakeLists.txt`：`quartz_add_tool_plugin(quartz_tool_<名字> SOURCES ...)`。
+3. **父 `CMakeLists.txt` 加 `add_subdirectory`**。
+4. **`src/tests/plugins/CMakeLists.txt` 加 `add_dependencies(quartz_tests quartz_tool_<名字>)`**
+   ——漏了这条，`run_tests.ps1`（只 `--target quartz_tests`）在**干净克隆上不会构建这个 DLL**，
+   对应用例会全数假红：找不到 DLL，不是算法错。本机不炸只是因为旧 DLL 还躺在 build 里。
+5. **`src/tests/CMakeLists.txt` 源表加 `TestXxx.cpp`**。
+6. **`src/09界面/主题/ToolCatalog.cpp` 登记**中文名、分类、用途、说明、搜索关键词
+   （`TestToolCatalog` 有强制用例，漏了会红）。
+7. **本文件的算子总表加一行**。
+8. 参数三处要同时改：`specs()` / `fromSet()` / **`toJson()`**。
+   漏 `toJson` 的表现极隐蔽——界面上改得动、当场也生效，**一存盘再打开就退回缺省**。
+   用一条遍历 `paramSpecs()` 的往返用例钉住它（`TestFitLine` / `TestPhotometric` 里有现成的抄）。
+9. 枚举取值**逐个真跑一遍**再写进界面：照印象写的取值 HALCON 未必认，
+   而「界面上摆一个选了必然报错的选项」比少一个选项糟得多（09-23 踩过）。
 
 ### `17位置修正`（Fixture，M2-T1）
 
@@ -1102,9 +1147,6 @@ from the noise），而这批图的干扰是**纹理**，梯度比轮廓还高�
 
 | 新节点 | 与谁最像 | 分工 |
 |---|---|---|
-| `35二值化` | `10斑点` 内部也在做阈值 | 斑点是**数团**（面积/重心/个数），本节点只**交一张黑白图**给下游；想在二值图上再做形态学、再接图像运算当掩模，就需要它独立出来 |
-| `36图像运算` | `29差分比对` | 差分比对要先训一个统计模型（多张 OK 图的均值方差）；本节点不训练，就**当场比两张**，适合"参照物这一轮才拍到" |
-| `37图像变换` | `22几何校正` | 几何校正管**跟着零件走**的几何（摆正、圆环展开、跟随基准的裁剪，每个参数都过 `BaseTransform`）；本节点管**装机时定死**的几何（相机装歪/装反、整幅缩小、梯形拉正），不跟基准 |
 | `38边缘图` | 找圆/找矩形/卡尺内部都在提边缘 | 那些是算子**自己吃掉**的中间结果，外面看不见也用不上。本节点把边缘图**交出来**给下游 |
 | `39颜色提取` | 无 | 本项目此前对彩色图只做一件事：`rgb1_to_gray` 压成灰度，颜色当场丢光 |
 
