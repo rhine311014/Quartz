@@ -45,14 +45,17 @@ const QVector<ToolInfo>& catalogTable() {
         // 从那边转过来的工程师在工具箱里搜「轮廓」找不到东西。**类型键 ShapeMatch 一个字都不改**：
         // 它进方案文件、进主从参数签名，改了老方案全部失效。
         // 关键词把「形状」「轮廓」「PatMax」「shape」都收进去：搜哪个词都能找到同一个工具
-        { QStringLiteral("ShapeMatch"),  QStringLiteral("轮廓匹配"), ToolCategory::Locate,   false,
-          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按模板轮廓找零件在哪、转了多少度，有没有"), {QStringLiteral("轮廓"), QStringLiteral("形状"), QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度"), QStringLiteral("PatMax"), QStringLiteral("shape")} },
+        // 20260923 ZJH 三个匹配算子归到「匹配」分类并排（用户 09-22 建议②）。
+        // **说明一律改成"什么时候选它"而不是"它是什么"**——用户站在三个都叫"匹配"的工具前面时，
+        // 要做的决定是"该用哪个"，而"按模板轮廓找零件"这种话三个都能套，等于没说。
+        { QStringLiteral("ShapeMatch"),  QStringLiteral("轮廓匹配"), ToolCategory::Match,   false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("三个匹配里的首选：按边缘轮廓找，抗光照变化、能缩放、件被挡住一部分也找得到"), {QStringLiteral("轮廓"), QStringLiteral("形状"), QStringLiteral("模板"), QStringLiteral("匹配"), QStringLiteral("定位"), QStringLiteral("有无"), QStringLiteral("角度"), QStringLiteral("PatMax"), QStringLiteral("shape")} },
         // 20260916 ZJH M6e P4：NCC 灰度匹配。与形状匹配并列——书表 11.1：失焦、轻微形变、纹理件选它；会缩放、有遮挡选形状匹配
-        { QStringLiteral("NccMatch"),    QStringLiteral("灰度匹配"), ToolCategory::Locate,   false,
-          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("按灰度模板找零件，图糊了、件有点变形也找得到"), {QStringLiteral("NCC"), QStringLiteral("相关"), QStringLiteral("灰度"), QStringLiteral("模板"), QStringLiteral("失焦")} },
+        { QStringLiteral("NccMatch"),    QStringLiteral("灰度匹配"), ToolCategory::Match,   false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("图失焦发糊、或表面是纹理没有清晰边缘时改用它；代价是不抗遮挡、不抗大幅缩放"), {QStringLiteral("NCC"), QStringLiteral("相关"), QStringLiteral("灰度"), QStringLiteral("模板"), QStringLiteral("失焦"), QStringLiteral("纹理"), QStringLiteral("模糊")} },
         // 20260916 ZJH M6e P5：形变匹配。件会弯/胀选局部形变（带变形轮廓），平面斜看选透视形变（单应），纹理件要快选描述符
-        { QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), ToolCategory::Locate, false,
-          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("件会变形或相机斜看时按边缘/角点找零件，给位置与单应矩阵"), {QStringLiteral("形变"), QStringLiteral("透视"), QStringLiteral("描述符"), QStringLiteral("单应"), QStringLiteral("弯曲")} },
+        { QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), ToolCategory::Match, false,
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral("件本身会弯会胀（软包、皮革、薄膜），或相机斜着看平面时才用它；比前两个慢不少"), {QStringLiteral("形变"), QStringLiteral("透视"), QStringLiteral("描述符"), QStringLiteral("单应"), QStringLiteral("弯曲"), QStringLiteral("软包"), QStringLiteral("皮革")} },
         { QStringLiteral("FitLine"),     QStringLiteral("拟合直线"), ToolCategory::Locate,   false,
           // 20260918 ZJH 用户按康耐视的叫法找「找线 / FindLine」找不到这个节点（它叫拟合直线、归定位）：别名补上，搜索框输 找线/找直线/FindLine 都能命中
           {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral("沿边缘找一条直线（多卡尺 + 拟合），得到位置、角度与直线度"), {QStringLiteral("直线"), QStringLiteral("找线"), QStringLiteral("找直线"), QStringLiteral("FindLine"), QStringLiteral("边"), QStringLiteral("角度"), QStringLiteral("直线度")} },
@@ -137,6 +140,7 @@ QVector<ToolInfo> ToolCatalog::all() {
 QString ToolCatalog::categoryName(ToolCategory c) {
     switch (c) {
         case ToolCategory::Acquire:  return QStringLiteral("采集");
+        case ToolCategory::Match:    return QStringLiteral("匹配");
         case ToolCategory::Locate:   return QStringLiteral("定位");
         case ToolCategory::Measure:  return QStringLiteral("测量");
         case ToolCategory::Code:     return QStringLiteral("读码识别");
@@ -151,6 +155,9 @@ QString ToolCatalog::categoryName(ToolCategory c) {
 QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
     switch (c) {
         case ToolCategory::Acquire:  return t.colorNodeAcquire;
+        // 20260923 ZJH 匹配沿用定位那一族的颜色：它本来就是定位的一种做法，
+        // 为它单独加一个主题令牌会让配色表多一档、深浅两套皮肤都要跟着调，而语义上并不需要区分
+        case ToolCategory::Match:    return t.colorNodeLocate;
         case ToolCategory::Locate:   return t.colorNodeLocate;
         case ToolCategory::Measure:  return t.colorNodeMeasure;
         case ToolCategory::Code:     return t.colorNodeCode;

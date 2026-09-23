@@ -1,11 +1,15 @@
 // 20260923 ZJH 光度立体（用户 09-22：「现场有高低差，这个算法可以在视野内让成像完全一致进行检测」）。
 //
 // **覆盖策略**：算子本身属 HALCON 3D Metrology 模块，不在 Foundation 授权里。
-// 所以这份用例分成两层：
+// 这份用例分成两层：
 //   · **参数层**（拆键、跨键校验、往返）——纯逻辑，任何机器上都必跑，是本文件的主体；
-//   · **算子层**——真调 HALCON。没有 3D Metrology 授权时它会抛许可错误，
-//     那不是我们的缺陷，所以判据写成「要么成功、要么是许可错误」，并把实际结局打出来。
-//     在有授权的机器上这条就是一条真正的端到端用例。
+//   · **算子层**——真调 HALCON，**硬判必须 Ok**。
+//
+// 20260923 ZJH 算子层的判据改过一次，理由记在这里：第一版写的是「成功**或**许可错误都算过」
+// （担心没有 3D Metrology 授权的机器上会红）。结果它把一个真 bug 放了过去——
+// 参数里的 `frankot_chellappa` 根本不在 HALCON 的合法取值表里，算子每次都失败，用例照样绿。
+// **判据宽到能容下缺陷，就不是判据了。** 本机实测两个算子都跑得通，遂改成硬判。
+// 若将来换到没有该模块授权的机器上，正确做法是把这两条标 skip，**不是**把判据放宽回去。
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "PluginHost.h"
@@ -115,7 +119,11 @@ TEST_CASE("光度立体 参数层: 每个声明过的键都必须能存盘再读
     ps.set("tilts", QStringLiteral("10,130,250"));
     ps.set("uncalibrated", true);
     ps.set("resultType", QStringLiteral("albedo"));
-    ps.set("reconMethod", QStringLiteral("frankot_chellappa"));
+    // 20260923 ZJH 用 **rft_cyclic**（合法取值之一）而不是缺省的 poisson：
+    // 往返用例的每个键都要取成**与缺省不同**的值，否则即使 toJson 漏写，
+    // 读回来也会因为 validate 填缺省而"碰巧相等"，用例就照不出问题。
+    // （这里原本写的是 frankot_chellappa——那是个根本不合法的值，已随枚举一并订正）
+    ps.set("reconMethod", QStringLiteral("rft_cyclic"));
     QString strErr;
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
 
@@ -171,7 +179,7 @@ TEST_CASE("光度立体 运行层: 缺图与图幅不一致要点名说清楚") 
     }
 }
 
-TEST_CASE("光度立体 算子层: 真跑一遍（没有 3D Metrology 授权时判为许可错误，不算缺陷）") {
+TEST_CASE("光度立体 算子层: 真跑一遍，硬判必须 Ok") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadPhotometric(registry);
     REQUIRE(pTool);

@@ -9,7 +9,12 @@ namespace quartz::ui {
 
 // 20260913 ZJH M4-P5：加 Comm 一档（PLC读/PLC写/发送结果）。排在 Judge 之后、Template 之前——
 // 工具箱里通信节点该跟在判定后面：它们是「把判定结果送出去」的一环
-enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other };
+// 20260923 ZJH **Match 追加在末尾**（用户 09-22 的建议②：「工具目录加一个『匹配』分类，
+// 把轮廓/灰度/形变三个并排、写清各自擅长什么」）。追加而不插在 Locate 后面，是因为
+// 枚举的数值一旦错位，任何存过这些值的地方都会整体读错——与 ParamTier/ParamType 追加新档时
+// 同一条纪律。**树上的先后与枚举顺序无关**：ToolBox 按"在目录表里首次出现的顺序"建一级项
+// （ToolBox.cpp:90-101），所以只要三个匹配算子在表里排在拟合直线前面，「匹配」就出现在「定位」之前
+enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other, Match };
 
 // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：**目的**与上面的**类别**是两套正交的分法。
 // 类别答的是"这个算子是什么"（定位/测量/读码…），是工程师的词；目的答的是"我想解决什么"

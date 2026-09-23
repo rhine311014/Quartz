@@ -1,5 +1,6 @@
 // 20260923 ZJH 景深融合 / EDOF（用户 09-22：「现场有高低差，这个算法可以在视野内让成像完全一致进行检测」）。
-// 覆盖策略与 TestPhotometric 逐字相同：参数层必跑，算子层在没有 3D Metrology 授权时判为许可错误。
+// 覆盖策略与 TestPhotometric 逐字相同：参数层必跑；算子层**硬判必须 Ok**
+// （那边的头注记着这条判据为什么从「成功或许可错误都算过」改成硬判）。
 #include <doctest/doctest.h>
 #include "CheckItem.h"
 #include "PluginHost.h"
@@ -127,7 +128,7 @@ TEST_CASE("景深融合 运行层: 缺层与图幅不一致要点名说清楚") 
     }
 }
 
-TEST_CASE("景深融合 算子层: 真跑一遍（没有 3D Metrology 授权时判为许可错误，不算缺陷）") {
+TEST_CASE("景深融合 算子层: 真跑一遍，硬判必须 Ok") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadEdof(registry);
     REQUIRE(pTool);
