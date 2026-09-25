@@ -58,6 +58,21 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled) {
     return QStringLiteral("—");
 }
 
+ResultTone flowRowResultTone(const FlowListRow& row) {
+    if (!row.bHasResult || !row.bEnabled) return ResultTone::Dim;   // 没结果 / 停用：没有新结论
+    switch (row.status) {
+    case abi::ToolStatus::Ok:          return row.bOk ? ResultTone::Ok : ResultTone::Ng;   // 合格 / 超差
+    case abi::ToolStatus::Timeout:     return ResultTone::Warn;                           // 超时：琥珀
+    case abi::ToolStatus::Skipped:                                                          // 未重跑：上一轮结论仍作数
+    case abi::ToolStatus::Aborted:     return ResultTone::Dim;                            // 已停止：被叫停不是判废
+    case abi::ToolStatus::NotFound:
+    case abi::ToolStatus::BadInput:
+    case abi::ToolStatus::ConfigError:
+    case abi::ToolStatus::Failed:      return ResultTone::Ng;                             // 根本没量出来：要人管
+    }
+    return ResultTone::Ng;   // 兜底：将来新加的状态值宁可显眼，不可被当成没事
+}
+
 QString flowRowTimeText(const FlowListRow& row) {
     if (!row.bHasResult) return QStringLiteral("—");
     return QStringLiteral("%1 ms").arg(row.nUs / 1000.0, 0, 'f', 1);

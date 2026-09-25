@@ -92,9 +92,14 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             auto* pResult = new QTableWidgetItem(flowRowResultText(r));
             pResult->setTextAlignment(Qt::AlignCenter);
             // 20260914 ZJH 结果着色：OK 绿 / NG 与错误红 / 没结果次要色——与运行画面的判定表同一套语义色
-            if (!r.bHasResult) pResult->setForeground(t.colorTextDim);
-            else if (r.status == abi::ToolStatus::Ok && r.bOk) pResult->setForeground(t.colorOkText);
-            else pResult->setForeground(t.colorNgText);
+            // 20260925 ZJH P1 复查 R5：档位由纯函数 flowRowResultTone 定（有用例），这里只管档位→颜色。
+            // 原先「不是 OK 就红」把「未重跑」「已停止」也染红了，真 NG 那一行淹在里面
+            switch (flowRowResultTone(r)) {
+            case ResultTone::Ok:   pResult->setForeground(t.colorOkText);   break;
+            case ResultTone::Ng:   pResult->setForeground(t.colorNgText);   break;
+            case ResultTone::Warn: pResult->setForeground(t.colorWarnText); break;
+            case ResultTone::Dim:  pResult->setForeground(t.colorTextDim);  break;
+            }
             if (!r.strError.isEmpty()) pResult->setToolTip(r.strError);
             auto* pTime = new QTableWidgetItem(flowRowTimeText(r));
             pTime->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);

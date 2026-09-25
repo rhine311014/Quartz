@@ -37,4 +37,14 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled);
 // 20260914 ZJH 耗时列文字：没结果「—」；否则「0.2 ms」（一位小数）
 QString flowRowTimeText(const FlowListRow& row);
 
+// 20260925 ZJH P1 复查 R5：**结果列该用哪一档颜色**。原先是「Ok 且 bOk 绿，其余一律红」——
+// 单跑一个节点，上游全写着「未重跑」却是红字；按停止键之后「已停止」也是红字。红色在这张表里的意思是
+// 「这里要人管」，把没轮到的、被叫停的也染红，真正 NG 的那一行就淹在里面了。与画布卡片同一套语义：
+//   Ok   —— 跑通且合格
+//   Ng   —— 量出来超差（Ok 但 bOk 假）或根本没量出来（未找到/输入错/配置错/失败）：都要人管
+//   Warn —— 超时：既不算过也不算废，琥珀
+//   Dim  —— 没结果、已停用、未重跑、已停止：没有新结论，次要色
+enum class ResultTone { Dim, Ok, Ng, Warn };
+ResultTone flowRowResultTone(const FlowListRow& row);
+
 }

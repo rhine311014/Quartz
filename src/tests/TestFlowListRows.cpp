@@ -70,3 +70,27 @@ TEST_CASE("A5c 节点状态文字: 每一档逐字钉住，卡片与清单共用
         CHECK(nodeStatusText(st, false, true) != QStringLiteral("NG"));
     }
 }
+
+// 20260925 ZJH P1 复查 R5：结果列色档。原先「不是 OK 就红」，未重跑/已停止也是红字，真 NG 那一行淹在里面
+TEST_CASE("R5 结果列色档: 只有超差与没量出来是红，超时琥珀，没轮到/被叫停/停用是次要色") {
+    using quartz::abi::ToolStatus;
+    auto tone = [](bool bHas, ToolStatus st, bool bOk, bool bEnabled) {
+        FlowListRow r;
+        r.bHasResult = bHas;
+        r.status = st;
+        r.bOk = bOk;
+        r.bEnabled = bEnabled;
+        return flowRowResultTone(r);
+    };
+    CHECK(tone(true, ToolStatus::Ok, true, true) == ResultTone::Ok);
+    CHECK(tone(true, ToolStatus::Ok, false, true) == ResultTone::Ng);            // 量出来超差
+    CHECK(tone(true, ToolStatus::NotFound, false, true) == ResultTone::Ng);      // 没量出来：同样要人管
+    CHECK(tone(true, ToolStatus::BadInput, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::ConfigError, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::Failed, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::Timeout, false, true) == ResultTone::Warn);     // 修复前：红
+    CHECK(tone(true, ToolStatus::Skipped, false, true) == ResultTone::Dim);      // 未重跑，修复前：红
+    CHECK(tone(true, ToolStatus::Aborted, false, true) == ResultTone::Dim);      // 已停止，修复前：红
+    CHECK(tone(false, ToolStatus::Ok, true, true) == ResultTone::Dim);           // 没结果
+    CHECK(tone(true, ToolStatus::Failed, false, false) == ResultTone::Dim);      // 停用：不管简报说什么
+}

@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:21 - 结果配色与底栏名单封顶
+- **修改文件**: `src/09界面/运行画面/DisabledNodes.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/FlowListView.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestNodeRunState.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 复查 R5 四处。① 调机态里换型后「进调机态时停用了哪些」的快照按新配方重取，免得回生产态把新配方本来就停着的节点报成本次新停用。② 底栏名单只念前两个再报总数（`briefNames`，A5b 停用提醒与 A3c 缺省参数提示共用）；底栏提示 QLabel 换成 ElidedChip——长提示会把全屏窗口撑出屏幕。③ 流程清单结果列用纯函数 `flowRowResultTone` 定色档：只有超差与没量出来是红，超时琥珀，未重跑/已停止/停用次要色（原先「不是 OK 就红」）。④ 画布卡片停用时一律按 Skipped 摆，不在蒙版底下画红字。用例 2 条
+- **关联功能**: 运行画面底栏 / 编辑器清单与画布
+
 ### 19:15 - F5/F6 试跑前先提交输入框
 - **修改文件**: `src/09界面/编辑器/PendingEdit.h`（新增）, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`
 - **修改类型**: 新增/修改

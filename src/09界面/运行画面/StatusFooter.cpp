@@ -41,7 +41,7 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
 
     // 20260907 ZJH 提示不挂 #chip：这是一次性告警/状态文案（相机重连、看门狗告警、软触发超时……），不是常驻计数，
     // 视觉上不该长得跟其余四个 chip 一样像"稳定不变的仪表读数"；保留 QWidget 基底默认样式即可
-    m_pHint = new QLabel(this);
+    m_pHint = new ElidedChip(this);           // 20260925 ZJH P1 复查 R5：窄了省略、全文进 tooltip（理由见头文件）
     m_pHint->setTextFormat(Qt::PlainText);   // 20260907 ZJH 提示文本来自程序拼接的告警文案，可能带用户/方案数据里的 '<'/'>'，同 PropertyPanel 的 m_pHint 一样锁死不解析
     pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
 
@@ -49,7 +49,7 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     // 不需要在析构函数里手动 delete
     m_pHintTimer = new QTimer(this);
     m_pHintTimer->setSingleShot(true);
-    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->clear(); });
+    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20260925 ZJH 走 setChipText：连 tooltip 一起清
 }
 
 void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
@@ -73,7 +73,7 @@ void StatusFooter::setCumulative(quint64 nOk, quint64 nNg, quint64 nDropped) {
 }
 
 void StatusFooter::showHint(const QString& strText, int nMs) {
-    m_pHint->setText(strText);
+    m_pHint->setChipText(strText);   // 20260925 ZJH 不能用 setText：ElidedChip 要记住全文，省略过一次原文就找不回来
     m_pHintTimer->start(nMs);   // 20260907 ZJH 已在跑的定时器 start() 会先停后启：这一行本身就是"重置计时"，不用先手动 stop()
 }
 

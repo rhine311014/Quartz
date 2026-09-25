@@ -147,32 +147,36 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 修复轮 1（I2）：先算到三个局部量里，跟成员比过之后才决定要不要落库——见下面那道相等守卫
     NodeState state = NodeState::Ng;
     QString   strLine1;
+    // 20260925 ZJH P1 复查 R5：**停用的节点一律按 Skipped 摆**，不管送来的简报说什么。
+    // 刚勾掉、还没「应用到运行」时，产线仍按旧流程在跑它，简报照样送来 NG/失败——
+    // 画出来就是蒙灰的卡片底下一行红字，而这个节点在用户眼里已经不参与了
+    const abi::ToolStatus status = m_bEnabled ? brief.status : abi::ToolStatus::Skipped;
     // 20260918 ZJH 用户 09-18：Skipped 必须单独一支，否则会落进最后那个 else 被画成红色——
     // 单跑一次就把上游全染红，是最刺眼的假信息。两种措辞分开：被勾掉的说「已停用」，
     // 这一轮没轮到的说「未重跑」（它上一轮的结论仍然作数，只是这次没有重新算）
-    if (brief.status == abi::ToolStatus::Skipped) {
+    if (status == abi::ToolStatus::Skipped) {
         state = NodeState::Skipped;
         strLine1 = m_bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
-    } else if (brief.status == abi::ToolStatus::Timeout) {
+    } else if (status == abi::ToolStatus::Timeout) {
         state = NodeState::Timeout;
         strLine1 = QStringLiteral("超时");
-    } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
+    } else if (status == abi::ToolStatus::Ok && brief.bOk) {
         state = NodeState::Ok;
         strLine1 = QStringLiteral("OK");
-    } else if (brief.status == abi::ToolStatus::Ok) {
+    } else if (status == abi::ToolStatus::Ok) {
         state = NodeState::Ng;               // 跑通了、量出来超差：这才是「NG」
         strLine1 = QStringLiteral("NG");
-    } else if (brief.status == abi::ToolStatus::Aborted) {
+    } else if (status == abi::ToolStatus::Aborted) {
         state = NodeState::Aborted;          // 20260925 ZJH A5c：被叫停，不是判废
-        strLine1 = nodeStatusText(brief.status, brief.bOk, m_bEnabled);
+        strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);
     } else {
         state = NodeState::Failed;           // 20260925 ZJH A5c：未找到 / 输入错 / 配置错 / 失败——根本没量出来
-        strLine1 = nodeStatusText(brief.status, brief.bOk, m_bEnabled);   // 与流程清单逐字一致
+        strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);   // 与流程清单逐字一致
     }
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
     // 20260918 ZJH Skipped 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"，正好相反
-    const QString strLine2 = brief.status == abi::ToolStatus::Skipped
+    const QString strLine2 = status == abi::ToolStatus::Skipped
                                  ? QString()
                                  : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
     // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
@@ -338,7 +342,9 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
     // 20260925 ZJH A5c：要人管的两档（NG / 没量出来）状态词用红字，其余照旧次要色——
     // 这一行是卡片上唯一说清"出了什么事"的地方，灰字写「配置错」太容易被扫过去
-    if (m_state == NodeState::Ng || m_state == NodeState::Failed) pPainter->setPen(t.colorNgText);
+    // 20260925 ZJH P1 复查 R5：停用的卡片不画红字。setEnabled(false) 与 setBrief 都已把状态压成 Skipped，
+    // 这里再兜一道：将来谁加了第三条改 m_state 的路，停用蒙版底下也不会冒出一行红字
+    if (m_bEnabled && (m_state == NodeState::Ng || m_state == NodeState::Failed)) pPainter->setPen(t.colorNgText);
     pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
     pPainter->setPen(t.colorTextDim);
     if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText

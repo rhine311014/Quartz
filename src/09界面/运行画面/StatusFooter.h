@@ -1,4 +1,5 @@
 #pragma once
+#include "ElidedChip.h"   // 20260925 ZJH P1 复查 R5：底栏提示会让路
 #include <QString>
 #include <QWidget>
 
@@ -29,7 +30,10 @@ private:
     QLabel* m_pOkNgChip    = nullptr;   // 本班 OK a / NG b
     QLabel* m_pCycleChip   = nullptr;   // 节拍 M ms
     QLabel* m_pDroppedChip = nullptr;   // 丢帧 D
-    QLabel* m_pHint        = nullptr;   // 临时提示：告警/超时这类一次性文案
+    // 20260925 ZJH P1 复查 R5：由 QLabel 换成 ElidedChip。QLabel 的最小宽度就是整段文字的宽度，
+    // 一条长提示（停用名单、缺省参数名单、相机插件的原始报文）会把全屏窗口撑出屏幕；
+    // ElidedChip 窄了就省略，全文留在 tooltip
+    ElidedChip* m_pHint    = nullptr;   // 临时提示：告警/超时这类一次性文案
     QTimer* m_pHintTimer   = nullptr;   // 单次定时器：到点清空 m_pHint，随 this 一起构造/销毁
 };
 

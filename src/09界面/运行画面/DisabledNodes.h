@@ -34,4 +34,14 @@ inline QStringList newlyDisabled(const QStringList& lstBefore, const QStringList
     return lstNew;
 }
 
+// 20260925 ZJH P1 复查 R5：**底栏提示里的名单只念前几个**。底栏一行字，停用了 12 个节点就念 12 个，
+// 字比屏宽——而那种局面恰恰最需要被看见（一次停了一大片）。念前 nShow 个再报总数，
+// 全名单在别处看得到（流程清单整行置灰、画布卡片蒙灰；缺省参数的节点画布上有琥珀三角）。
+// 例：{"A","B","C","D"}, 2 → "A、B 等 4 个"；不超过 nShow 个就全念："A、B"
+inline QStringList::size_type briefNamesCap() { return 2; }
+inline QString briefNames(const QStringList& lst, QStringList::size_type nShow = briefNamesCap()) {
+    if (lst.size() <= nShow) return lst.join(QStringLiteral("、"));   // 不多：全念
+    return QStringLiteral("%1 等 %2 个").arg(lst.mid(0, nShow).join(QStringLiteral("、"))).arg(lst.size());
+}
+
 }   // namespace quartz::ui

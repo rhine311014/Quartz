@@ -518,9 +518,14 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         // 新加的那个检查项其实是按出厂缺省在判。说出来，并告诉用户怎么消掉（改一个参数即确认）
         const QStringList lstUnset = vision::recipeUnsetNodes(m_solution);
         if (!lstUnset.isEmpty()) {
-            strHint += QStringLiteral("；有 %1 个节点在用缺省参数（本配方从没设定过）：%2——改它的任一参数即确认")
-                           .arg(lstUnset.size()).arg(lstUnset.join(QStringLiteral("、")));
+            // 20260925 ZJH P1 复查 R5：名单只念前两个再报总数；全名单画布上一眼看得到（琥珀三角）
+            strHint += QStringLiteral("；有节点在用缺省参数（本配方从没设定过）：%1——改它的任一参数即确认")
+                           .arg(briefNames(lstUnset));
         }
+        // 20260925 ZJH P1 复查 R5：**调机态里换了型，「进调机态那一刻停用了哪些」的快照要按新配方重取**。
+        // 不重取的话，回生产态时拿新配方的停用表去比旧配方的快照：新配方里本来就停着的节点被报成
+        // 「本次调机新停用」（假警报，喊多了就没人看了），而新配方里真正刚被勾掉的反倒可能被旧快照盖住
+        if (m_bSetupApplied) m_lstDisabledAtSetupEntry = disabledNodesOf(m_solution);
         m_pFooter->showHint(strHint, lstUnset.isEmpty() ? 5000 : 12000);
     });
 
@@ -1130,7 +1135,8 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     } else if (!bSetup && m_bSetupApplied) {
         const QStringList lstNew = newlyDisabled(m_lstDisabledAtSetupEntry, disabledNodesOf(m_solution));
         if (!lstNew.isEmpty()) {
-            m_strDisableWarn = QStringLiteral("本次调机新停用：%1（生产中不检查）").arg(lstNew.join(QStringLiteral("、")));
+            // 20260925 ZJH P1 复查 R5：名单只念前两个再报总数（briefNames），一次停一大片时底栏不会被撑爆
+            m_strDisableWarn = QStringLiteral("本次调机新停用：%1（生产中不检查）").arg(briefNames(lstNew));
             m_pFooter->showHint(m_strDisableWarn, 10000);
         }
     }

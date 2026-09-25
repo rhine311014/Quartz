@@ -101,3 +101,13 @@ TEST_CASE("A5b 本次调机新停用: 只提醒这次新勾掉的，长期停用
     // 调机中反而**启用**了一个：也不说（那是好事，不是要防的事）
     CHECK(newlyDisabled(lstBefore, QStringList{}).isEmpty());
 }
+
+// 20260925 ZJH P1 复查 R5：底栏名单封顶——停一大片时底栏一行字不能被撑到比屏宽
+TEST_CASE("R5 底栏名单: 不超过两个全念，超过念前两个再报总数") {
+    CHECK(briefNames({}) == QString());
+    CHECK(briefNames({QStringLiteral("工位1 · 卡尺")}) == QStringLiteral("工位1 · 卡尺"));
+    CHECK(briefNames({QStringLiteral("甲"), QStringLiteral("乙")}) == QStringLiteral("甲、乙"));
+    CHECK(briefNames({QStringLiteral("甲"), QStringLiteral("乙"), QStringLiteral("丙"), QStringLiteral("丁")})
+          == QStringLiteral("甲、乙 等 4 个"));
+    CHECK(briefNames({QStringLiteral("甲"), QStringLiteral("乙"), QStringLiteral("丙")}, 1) == QStringLiteral("甲 等 3 个"));
+}
