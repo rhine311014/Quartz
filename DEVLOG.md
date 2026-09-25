@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 21:08 - 编辑器右栏补「结果」页
+- **修改文件**: `src/09界面/编辑器/NodeResultView.h/.cpp`（新增）, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestFieldPicker.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: B2 第三段（阿丘右上常驻「模块输出」mksc.png）。编辑器右栏包成「参数｜结果」两页（页名不叫「输出」——节点设置窗口已有同名页、意思不同）。「结果」页列选中节点的全部输出字段（类型、单位）与上一次本地试跑的值，没试跑时说清怎么出值；草稿里刚拖进来的节点也列得出它会产出什么。行由纯函数 nodeResultRows 拼（按「节点.字段」取值，别的节点的同名字段不串）；类型文字收成 fieldTypeText 与选择窗共用。换工位清掉上一站的试跑值。截图时发现编辑器自己的分割器直接放 m_pProps 会把它从页签里抢走（只剩「结果」页），改放页签容器，复拍两页都在。用例 1 条
+- **关联功能**: 编辑器右栏
+
 ### 21:00 - 引用参数改成「选」
 - **修改文件**: `src/09界面/编辑器/FieldPicker.h/.cpp`（新增）, `src/09界面/编辑器/FieldPickerDialog.h/.cpp`（新增）, `src/09界面/运行画面/PropertyModel.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFieldPicker.cpp`（新增）
 - **修改类型**: 新增/修改

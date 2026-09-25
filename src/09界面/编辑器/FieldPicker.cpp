@@ -91,6 +91,37 @@ int pickerFormatOf(const QString& strType, const QString& strKey) {
     return -1;
 }
 
+QString fieldTypeText(int nType) {
+    switch (nType) {
+    case QMetaType::Double: case QMetaType::Float: return QStringLiteral("小数");
+    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
+    case QMetaType::Short: case QMetaType::UShort: return QStringLiteral("整数");
+    case QMetaType::Bool: return QStringLiteral("是否");
+    case QMetaType::QString: return QStringLiteral("文字");
+    default: {
+        const char* szName = QMetaType(nType).name();
+        return szName ? QString::fromLatin1(szName) : QStringLiteral("—");
+    }
+    }
+}
+
+QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
+                                      const QHash<QString, QVariantList>& mapScalars) {
+    QVector<NodeResultRow> vec;
+    for (const abi::FieldDesc& fd : vecFields) {
+        NodeResultRow r;
+        r.strField = fd.strName;
+        r.strDisplay = fd.strDisplay;
+        r.strType = fieldTypeText(fd.nType);
+        r.strUnit = fd.strUnit;
+        const auto it = mapScalars.constFind(strNode + QLatin1Char('.') + fd.strName);
+        r.bHasValue = (it != mapScalars.constEnd() && !it->isEmpty());
+        r.strValue = r.bHasValue ? scalarPreview(*it) : QStringLiteral("—");
+        vec.push_back(r);
+    }
+    return vec;
+}
+
 QString scalarPreview(const QVariantList& lst) {
     if (lst.isEmpty()) return QStringLiteral("—");
     auto one = [](const QVariant& v) {

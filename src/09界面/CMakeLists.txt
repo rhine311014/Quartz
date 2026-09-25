@@ -163,6 +163,9 @@ add_library(quartz_ui STATIC
     编辑器/FieldPicker.cpp
     编辑器/FieldPickerDialog.h
     编辑器/FieldPickerDialog.cpp
+    # 20260925 ZJH B2 第三段：编辑器右栏「结果」页（含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC）
+    编辑器/NodeResultView.h
+    编辑器/NodeResultView.cpp
     # 20260909 ZJH U1-d Task 4：节点设置控制器——训练链/掩模-负区域会话/检视/ROI 收放从 FlowEditController 整段搬出，
     # 画面依赖走 ISetupView（编辑器给 PreviewStrip 的薄适配器，单元测试给假视图），供 Task 5 的独立设置窗口复用。
     # NodeSetupController.h 含 Q_OBJECT（QObject 派生，有 public slots 与两个信号），靠顶层 CMAKE_AUTOMOC 处理

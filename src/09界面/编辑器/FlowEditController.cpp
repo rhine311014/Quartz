@@ -7,6 +7,8 @@
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
+#include "NodeResultView.h"   // 20260925 ZJH B2：右栏「结果」页
+#include <QTabWidget>
 #include "AppSettings.h"   // 20260925 ZJH A8：改参自动重跑与节点设置窗口共用「改参自动运行」开关
 #include <QTimer>          // 20260925 ZJH A8：改参自动重跑的去抖
 #include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
@@ -92,6 +94,12 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260925 ZJH B2：「选…」的上游候选按**草稿**算（刚连上还没应用的线也算），值取上一次本地试跑
     m_pProps->setFlowProvider([this] { return m_model.flow(); });
     m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
+    // 20260925 ZJH B2 第三段：右栏包成「参数｜结果」两页。「结果」列选中节点的全部输出与上一次试跑值——
+    // 用「选…」引用它之前先看一眼它都产出了什么
+    m_pResult = new NodeResultView(this);
+    m_pPropsTabs = new QTabWidget(this);
+    m_pPropsTabs->addTab(m_pProps, QStringLiteral("参数"));
+    m_pPropsTabs->addTab(m_pResult, QStringLiteral("结果"));
 
     m_pMidSplit = new QSplitter(Qt::Vertical, this);
     m_pMidSplit->addWidget(m_pCanvas);
@@ -117,7 +125,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     pLeftSplit->setOpaqueResize(false);
     pMainSplit->addWidget(pLeftSplit);
     pMainSplit->addWidget(m_pMidSplit);
-    pMainSplit->addWidget(m_pProps);
+    // 20260925 ZJH B2：放的是「参数｜结果」页签容器——直接放 m_pProps 会把它从页签里抢出来，「参数」页就没了
+    pMainSplit->addWidget(m_pPropsTabs);
     // 20260907 ZJH 三份合计 200+940+360 = 1500，与上面 resize(1500,900) 的宽度严丝合缝——不留超出量让分割器
     // 自己去压缩某一栏（RunWindow 评审修复轮 1 M1 就是被这个坑住的：合计超过窗口宽，右栏被压到放不下内容）
     pMainSplit->setSizes({200, 940, 360});
@@ -409,7 +418,7 @@ QWidget* FlowEditController::toolBoxWidget()  const { return m_pToolBox; }
 QWidget* FlowEditController::canvasWidget()   const { return m_pCanvas; }
 QWidget* FlowEditController::flowListWidget() const { return m_pFlowList; }
 QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
-QWidget* FlowEditController::propsWidget()    const { return m_pProps; }
+QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }   // 20260925 ZJH B2：交出页签容器（参数｜结果）
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
 
 QString FlowEditController::currentNode() const {
@@ -535,6 +544,19 @@ void FlowEditController::leaveLocalResult() {
     if (m_pAutoRunTimer) m_pAutoRunTimer->stop();          // 20260925 ZJH A8：排着队的自动重跑也作废
 }
 
+void FlowEditController::refreshResultView() {
+    if (!m_pResult) return;
+    const vision::FlowNode* pNode = m_strPreviewNode.isEmpty() ? nullptr : m_model.flow().node(m_strPreviewNode);
+    if (!pNode) {
+        m_pResult->showRows(QString(), {}, false);
+        return;
+    }
+    QVector<abi::FieldDesc> vecFields;
+    if (auto pTool = m_registry.create(pNode->strType)) vecFields = pTool->outputFields();   // 临时实例问输出声明
+    m_pResult->showRows(m_strPreviewNode, nodeResultRows(m_strPreviewNode, vecFields, m_mapLastScalars),
+                        !m_mapLastScalars.isEmpty());
+}
+
 void FlowEditController::scheduleAutoRun(const QString& strNode) {
     // 20260925 ZJH **只在本地结果态**：用户刚试跑过、正对着那次结果调参，此时"改了就看效果"才是他要的。
     // 看的是产线实时记录时不跑——产线下一件本来就会按新参数出结果，再在本地跑一遍只是白占一个核
@@ -545,6 +567,7 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
 }
 
 void FlowEditController::loadStation(const QString& strStation) {
+    m_mapLastScalars.clear();   // 20260925 ZJH B2：上一站的试跑值不属于这一站（「选…」与「结果」页都不该再显示它）
     // 20260907 ZJH 修复轮 1（I5）：真的换工位（不是同工位重载）之前，若上一个工位还欠一次运行重建，先说
     // 一句再把标志清掉——它说的是"那个工位的运行没跟上"，新工位的按钮态不该继承它。同工位重载（关窗
     // 丢弃、openStation 回到本工位）不动标志：那一份重建仍然欠着，按钮该继续亮
@@ -677,6 +700,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 一并删除，理由同 loadStation 那处——控制器已不归编辑器持有。面板的 station()/node() 现在是"该给设置
     // 窗口哪个节点"的唯一来源（onPropButton 与 roiEditRequested 两处 emit 都从它取）
     m_strPreviewNode = strNode;
+    refreshResultView();   // 20260925 ZJH B2：「结果」页跟着选中走（草稿里刚拖进来的节点也列得出它会产出什么）
     if (strNode.isEmpty()) {
         m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
         return;
@@ -1013,6 +1037,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
     refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
     // 20260925 ZJH A6：清单底部常驻这次的整条合计。顶栏那句 5 秒后就清空，逐节点结果清单与卡片上一直都有，

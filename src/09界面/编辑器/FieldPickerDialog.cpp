@@ -15,20 +15,6 @@
 namespace quartz::ui {
 
 namespace {
-// 20260925 ZJH 类型列写人话。其余类型退回 Qt 的类型名（现场偶尔会看到，但不至于看不懂）
-QString typeText(int nType) {
-    switch (nType) {
-    case QMetaType::Double: case QMetaType::Float: return QStringLiteral("小数");
-    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
-    case QMetaType::Short: case QMetaType::UShort: return QStringLiteral("整数");
-    case QMetaType::Bool: return QStringLiteral("是否");
-    case QMetaType::QString: return QStringLiteral("文字");
-    default: {
-        const char* szName = QMetaType(nType).name();
-        return szName ? QString::fromLatin1(szName) : QStringLiteral("—");
-    }
-    }
-}
 constexpr int kRoleValue = Qt::UserRole;   // 选中后写回的串：节点名或「节点.字段」
 }   // namespace
 
@@ -108,7 +94,7 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
             const QString strRef = c.strNode + QLatin1Char('.') + c.strField;
             QString strName = c.strDisplay.isEmpty() ? c.strField : QStringLiteral("%1（%2）").arg(c.strDisplay, c.strField);
             if (!c.strUnit.isEmpty()) strName += QStringLiteral(" [%1]").arg(c.strUnit);
-            QStringList lstCols{strName, typeText(c.nType)};
+            QStringList lstCols{strName, fieldTypeText(c.nType)};   // 类型写人话（与结果页同一个函数）
             if (bShowValue) lstCols << fnValue(strRef);
             auto* pItem = new QTreeWidgetItem(pGroup, lstCols);
             pItem->setData(0, kRoleValue, strRef);

@@ -5,9 +5,11 @@
 //
 // 本文件是不含部件的那一半：候选从哪来、怎么排、哪些参数要给「选…」。选择窗在 FieldPickerDialog。
 // 候选只在界面上现算，不改 ParamSpec、不进参数签名。
+#include "FieldDesc.h"   // 20260925 ZJH B2：结果页按算子的输出声明列行
 #include "Flow.h"
 #include "ToolRegistry.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -40,5 +42,21 @@ int pickerFormatOf(const QString& strType, const QString& strKey);
 
 // 20260925 ZJH 试跑值预览：单值直接写，多值写前三个再报个数（「1.2, 3.4, 5.6 …（共 30 个）」）；空 = 「—」
 QString scalarPreview(const QVariantList& lst);
+
+// 20260925 ZJH 输出字段的类型写成人话（小数 / 整数 / 是否 / 文字；其余退回 Qt 类型名）。选择窗与结果页共用
+QString fieldTypeText(int nType);
+
+// 20260925 ZJH B2 第三段：编辑器右栏「结果」页的一行（阿丘右上常驻的「模块输出」mksc.png）
+struct NodeResultRow {
+    QString strField;     // 字段名（引用时写「节点.字段」的那个）
+    QString strDisplay;   // 中文显示名
+    QString strType;      // 类型（人话）
+    QString strValue;     // 上一次试跑的值预览；没有 = 「—」
+    QString strUnit;      // 单位
+    bool    bHasValue = false;
+};
+// 按算子的输出声明逐个列，值从上一次试跑的标量表里按「节点.字段」取
+QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
+                                      const QHash<QString, QVariantList>& mapScalars);
 
 }

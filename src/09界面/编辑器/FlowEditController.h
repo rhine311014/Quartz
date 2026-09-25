@@ -52,6 +52,7 @@
 #include <functional>
 
 class QCloseEvent;
+class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
 class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 
@@ -63,6 +64,7 @@ class FlowCanvas;
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
 // 两个前置声明随之删除——本窗口的 .cpp 里已经没有任何一处用到它们的完整类型
+class NodeResultView;   // 20260925 ZJH B2：右栏「结果」页
 class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
@@ -302,6 +304,10 @@ private:
     // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
     std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
     QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+    // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
+    QTabWidget*      m_pPropsTabs = nullptr;
+    NodeResultView*  m_pResult = nullptr;
+    void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;
     QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
     void             scheduleAutoRun(const QString& strNode);

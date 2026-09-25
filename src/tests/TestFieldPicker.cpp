@@ -71,6 +71,31 @@ TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输
     CHECK(pickerFormatOf(QStringLiteral("Caliper"), QStringLiteral("nodeA")) == -1);       // 类型对不上
 }
 
+TEST_CASE("B2 结果页: 按输出声明逐个列，值按「节点.字段」取，没跑到写「—」") {
+    quartz::abi::FieldDesc fdW;
+    fdW.strName = QStringLiteral("width");
+    fdW.strDisplay = QStringLiteral("宽度");
+    fdW.nType = QMetaType::Double;
+    fdW.strUnit = QStringLiteral("px");
+    quartz::abi::FieldDesc fdN;
+    fdN.strName = QStringLiteral("count");
+    fdN.nType = QMetaType::Int;
+    QHash<QString, QVariantList> mapScalars;
+    mapScalars.insert(QStringLiteral("卡尺.width"), {12.5});
+    mapScalars.insert(QStringLiteral("别的.count"), {3});   // 别的节点的同名字段不能串进来
+    const QVector<NodeResultRow> rows = nodeResultRows(QStringLiteral("卡尺"), {fdW, fdN}, mapScalars);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strField == QStringLiteral("width"));
+    CHECK(rows[0].strType == QStringLiteral("小数"));
+    CHECK(rows[0].strValue == QStringLiteral("12.5"));
+    CHECK(rows[0].bHasValue);
+    CHECK(rows[1].strType == QStringLiteral("整数"));
+    CHECK(rows[1].strValue == QStringLiteral("—"));
+    CHECK_FALSE(rows[1].bHasValue);
+    CHECK(fieldTypeText(QMetaType::Bool) == QStringLiteral("是否"));
+    CHECK(fieldTypeText(QMetaType::QString) == QStringLiteral("文字"));
+}
+
 TEST_CASE("B2 选字段: 试跑值预览") {
     CHECK(scalarPreview({}) == QStringLiteral("—"));
     CHECK(scalarPreview({1.5}) == QStringLiteral("1.5"));
