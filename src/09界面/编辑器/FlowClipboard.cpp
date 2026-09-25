@@ -2,6 +2,7 @@
 #include "FlowClipboard.h"
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"
+#include "NodeRefs.h"   // 20260925 ZJH A3b：粘贴时改写粘贴集内部的节点引用
 
 #include <QHash>
 #include <QJsonArray>
@@ -84,7 +85,16 @@ QStringList pasteFlowNodes(FlowCanvasModel& model, const QByteArray& data, doubl
         const QString strNew = pAdd->nodeName();
         mapName.insert(n.strName, strNew);
         lstNew << strNew;
-        model.pushCommand(new SetParamsCommand(model, strNew, n.params));
+    }
+    // 20260925 ZJH A3b（阿丘对照时挖出）：**参数要等所有节点都加完、拿到完整的改名表之后再写，并改写粘贴集内部的引用**。
+    // 原先加一个节点就立刻原样写参数：粘贴一组「卡尺 + 判定」，新卡尺被改名成「卡尺 2」、连线也重接了，
+    // 但「判定 2」的参数里写的还是「卡尺」——**读的是原来那个卡尺**，两个判定判同一个量，新卡尺的结果没人看，不报任何错。
+    // 只改粘贴集内部的引用（mapName 里只有粘贴的节点）；指向粘贴集以外的节点照旧——那本来就是用户要的
+    // （例如粘贴出的「找圆 2」读的仍是原来的「预处理.image」）。怎么认、怎么改都在 NodeRefs 那一张表里
+    for (const vision::FlowNode& n : vecNodes) {
+        abi::ParamSet params = n.params;
+        vision::rewriteNodeRefs(n.strType, params, mapName);
+        model.pushCommand(new SetParamsCommand(model, mapName.value(n.strName), params));
     }
     for (const vision::FlowEdge& e : vecEdges) {
         const QString strFrom = mapName.value(e.strFrom), strTo = mapName.value(e.strTo);
