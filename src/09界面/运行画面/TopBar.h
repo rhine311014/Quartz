@@ -103,6 +103,11 @@ signals:
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
 
+protected:
+    // 20260925 ZJH A1：吞掉配方下拉**未展开**时的滚轮。Qt 的 QComboBox::wheelEvent 在未展开时会换项
+    // 并 emitActivated——鼠标划过顶栏滚一格就停线换型。理由详见构造函数里配方下拉那段注释
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
+
 private:
     // 20260922 ZJH 配方管理按钮的可见性 = 调机态 **且** 方案库非空。两个条件各自在不同时机确定，
     // 所以抽成一处、两边各调一次——谁后到谁把结论补齐，不依赖调用顺序

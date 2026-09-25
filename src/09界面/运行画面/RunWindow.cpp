@@ -431,8 +431,46 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         if (nIndex < 0 || nIndex >= vec.size()) return;
         // 20260914 ZJH 选中的就是当前那份：什么都不做。换型会停产线，"点了一下自己"不该付这个代价
         if (vec[nIndex].nRecipeNo == m_pRecipes->currentRecipeNo()) return;
+        // 20260925 ZJH 拷一份目标：下面的对话框期间可能有别处 rescan，vec 的引用会失效
+        const vision::RecipeInfo target = vec[nIndex];
+        auto labelOf = [](const vision::RecipeInfo& info) {
+            return QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);   // 与下拉同一格式
+        };
+        QString strFromLabel = QFileInfo(m_pRecipes->currentPath()).completeBaseName();
+        for (const vision::RecipeInfo& info : vec) {
+            if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) { strFromLabel = labelOf(info); break; }
+        }
+
+        // 20260925 ZJH A1 ④：调机态下编辑器的草稿先有个了断（应用 / 丢弃 / 取消），**放在确认窗之前**：
+        // 应用会让方案变脏，确认窗里那句「会先保存」要按应用之后的状态写才是真话。
+        // 不处理的话：换型后同名工位不重载，A 配方的草稿会原样留在 B 配方的画布上
+        if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
+            && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) {
+            refreshRecipeCombo();   // 取消：下拉拨回正在跑的那一份
+            return;
+        }
+
+        // 20260925 ZJH A1 ②：**确认窗**。原先一选就停线换型，而 Qt 的下拉未展开时滚轮、方向键都会发
+        // activated——鼠标从顶栏划过去就可能换错配方测件。下拉本身已挡掉滚轮与键盘（TopBar），这是第二道闸。
+        // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
+        // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
+        QMessageBox box(this);
+        box.setWindowTitle(QStringLiteral("切换配方"));
+        box.setIcon(QMessageBox::Question);
+        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow, m_solution.isDirty()));
+        QPushButton* pGo = box.addButton(QStringLiteral("切换"), QMessageBox::AcceptRole);
+        QPushButton* pCancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(pCancel);
+        box.setEscapeButton(pCancel);
+        box.exec();
+        if (box.clickedButton() != pGo) {
+            // 20260925 ZJH 取消/关窗：下拉**立刻拨回**当前在跑的那一份。任何时候都不能出现
+            // "下拉显示乙、实际跑甲"（下面失败分支注释里那条原则），那比误换型还难发现
+            refreshRecipeCombo();
+            return;
+        }
         QString strErr;
-        if (!m_pRecipes->switchTo(vec[nIndex].nRecipeNo, &strErr)) {
+        if (!m_pRecipes->switchTo(target.nRecipeNo, &strErr)) {
             // 20260914 ZJH 换型失败：把原因原样摆出来（RecipeManager 已经把"是否连回滚也失败"写进去了），
             // 并把下拉的选中项**拨回当前方案**——不拨回来的话，下拉显示的是乙方案而实际在跑甲方案，
             // 那比失败本身更危险：操作员会以为已经换过去了
@@ -572,7 +610,7 @@ void RunWindow::showRecipeManager() {
         const QString strAsk = QStringLiteral(
             "已另存为新配方「%1」。\n\n"
             "当前跑的仍然是「%2」——**现在调参数会落在它身上，不是新配方上**。\n"
-            "要现在就切到「%1」吗？")
+            "要现在就切到「%1」吗？（「%2」的文件保持原样）")
             .arg(strName, m_pRecipes->recipes().isEmpty() ? QStringLiteral("原配方")
                                                           : QFileInfo(m_pRecipes->currentPath()).fileName());
         if (QMessageBox::question(&dlg, QStringLiteral("另存为完成"), strAsk,
@@ -644,7 +682,9 @@ void RunWindow::showRecipeManager() {
     // recipeChanged 引发的整块重铺不会再发生在模态子窗口底下
     if (nPendingSwitchNo > 0 && m_pRecipes) {
         QString strErr;
-        if (!m_pRecipes->switchTo(nPendingSwitchNo, &strErr)) {
+        // 20260925 ZJH AlreadyForked：改动已随另存为写进了新配方。缺省的「脏则存」在这里会把
+        // 同一份改动**写回旧配方的文件**——旧配方被悄悄改掉，切回去就生产不了旧型号了
+        if (!m_pRecipes->switchTo(nPendingSwitchNo, &strErr, vision::RecipeManager::UnsavedPolicy::AlreadyForked)) {
             QMessageBox::warning(this, QStringLiteral("切换失败"), strErr);
         }
         refreshRecipeCombo();

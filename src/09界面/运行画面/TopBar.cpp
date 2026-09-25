@@ -8,6 +8,8 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QComboBox>   // 20260914 ZJH M1-T2：换型下拉
+#include <QAbstractItemView>   // 20260925 ZJH A1：判下拉是否展开（view()->isVisible）
+#include <QEvent>              // 20260925 ZJH A1：eventFilter 吞滚轮
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 #include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
@@ -55,6 +57,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pRecipeCombo->setVisible(false);   // 20260914 ZJH 没有方案库时不占地方，setRecipes 给了才显示
     // 20260914 ZJH 订阅 activated 而不是 currentIndexChanged：前者**只由用户的选择**触发，
     // 程序化 setCurrentIndex 不会走到它。换型是个会停产线的动作，绝不能被一次界面自我同步误触发
+    // 20260925 ZJH **订正上面那句**（阿丘对照时挖出来的真缺陷）："只由用户的选择触发"只对了一半——
+    // 程序化 setCurrentIndex 确实不发 activated，但 Qt 的 QComboBox 在**未展开**时，
+    // wheelEvent 滚一格、keyPressEvent 按一下方向键或一个首字母，都会调 emitActivated。
+    // 于是鼠标从顶栏划过去滚一下，就停线换成了另一份配方。
+    // 两道闸：① 这里让下拉不可能收到键盘（NoFocus）、并吞掉未展开时的滚轮；
+    // ② RunWindow 收到 activated 后先弹确认窗（默认按钮是「取消」）
+    m_pRecipeCombo->setFocusPolicy(Qt::NoFocus);   // 鼠标点开照样能选；展开的列表自己抢键盘，不受影响
+    m_pRecipeCombo->installEventFilter(this);
     connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
     pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
 
@@ -493,6 +503,16 @@ void TopBar::setEditFlowEntryVisible(bool bVisible) {
     if (m_bEditFlowEntry == bVisible) return;
     m_bEditFlowEntry = bVisible;
     if (m_pBtnEditFlow) m_pBtnEditFlow->setVisible(m_bEditEntriesVisible && m_bEditFlowEntry);
+}
+
+bool TopBar::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    // 20260925 ZJH 只拦配方下拉上的滚轮。展开后的列表是另一个部件（view），滚轮落在它上面，
+    // 这里根本收不到，所以展开时照样能滚着挑；判一下 view 可见只是防某些样式把事件转回下拉本身
+    if (pWatched == m_pRecipeCombo && pEvent->type() == QEvent::Wheel
+        && !(m_pRecipeCombo->view() && m_pRecipeCombo->view()->isVisible())) {
+        return true;   // 吞掉：不换项、不发 activated，也不往父控件冒泡（顶栏没有要滚的东西）
+    }
+    return QWidget::eventFilter(pWatched, pEvent);
 }
 
 }

@@ -56,7 +56,7 @@ int RecipeManager::currentRecipeNo() const {
     return 0;
 }
 
-bool RecipeManager::switchTo(int nRecipeNo, QString* pErr) {
+bool RecipeManager::switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy) {
     const int nIdx = indexOfRecipeNo(m_vecRecipes, nRecipeNo);
     if (nIdx < 0) {
         // 20260914 ZJH 找不到这个号：**就地失败**，一个字都不动。这条是给 PLC 送来一个不存在的型号
@@ -64,11 +64,26 @@ bool RecipeManager::switchTo(int nRecipeNo, QString* pErr) {
         if (pErr) *pErr = QStringLiteral("没有 %1 号方案").arg(nRecipeNo);
         return false;
     }
-    return switchToPath(m_vecRecipes[nIdx].strPath, pErr);
+    return switchToPath(m_vecRecipes[nIdx].strPath, pErr, policy);
 }
 
-bool RecipeManager::openPath(const QString& strPath, QString* pErr) {
-    return switchToPath(strPath, pErr);
+bool RecipeManager::openPath(const QString& strPath, QString* pErr, UnsavedPolicy policy) {
+    return switchToPath(strPath, pErr, policy);
+}
+
+QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
+                           const QString& strToFlow, bool bUnsaved) {
+    // 20260925 ZJH 第一行说"从哪到哪"：换错配方的代价是拿错参数测一整批件，这一行必须一眼能核对
+    QString strText = QStringLiteral("从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
+    // 流程名只在有的时候写：老的整份方案没有流程这一层，写一个空的「流程「」」只会让人疑惑
+    if (!strToFlow.isEmpty()) strText += QStringLiteral("（流程「%1」）").arg(strToFlow);
+    strText += QStringLiteral("。\n\n切换期间会停线，切完自动重新启动。");
+    // 20260925 ZJH 有未存改动时明说"先存进当前这份"——点名是**当前**这份，
+    // 用户才知道改动不会跟着带进新配方、也不会丢
+    if (bUnsaved) {
+        strText += QStringLiteral("\n\n当前配方有未存的改动，会先保存到「%1」再切换。").arg(strFromLabel);
+    }
+    return strText;
 }
 
 
@@ -311,7 +326,7 @@ bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewNa
     return true;
 }
 
-bool RecipeManager::switchToPath(const QString& strPath, QString* pErr) {
+bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedPolicy policy) {
     if (!m_fnStop || !m_fnBuild || !m_fnStart) {
         // 20260914 ZJH 三件事没注全就不许换：少任何一个都会让换型半途而废（比如停得下来却装配不了），
         // 而那种半成品状态比干脆不换危险得多
@@ -328,6 +343,20 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr) {
         RecipeManager* pSelf;
         ~BusyGuard() { emit pSelf->switching(false, QString()); }
     } guard{this};
+
+    // 20260925 ZJH A1：**脏则先存，而且在停机之前存**。
+    // 顺序是刻意的：存盘失败时产线还在跑、m_solution 一个字节都没动，直接返回就行，什么都不用回滚；
+    // 要是先停再存，存失败就得"停了又起"，多一次无谓的停线。
+    // 存不下来就不换：宁可不换型，也不能让用户以为改动保住了——关窗时还会再试一次（仍是脏的）
+    if (policy == UnsavedPolicy::SaveFirst && m_fnSave && m_solution.isDirty()) {
+        QString strSaveErr;
+        if (!m_fnSave(&strSaveErr)) {
+            if (pErr) *pErr = QStringLiteral("换型中止：当前配方有未存的改动，保存失败（%1）。产线未停").arg(strSaveErr);
+            return false;
+        }
+        // 20260925 ZJH 留痕：事后查「那几个上下限是什么时候落盘的」时，这一条能说清楚
+        foundation::Audit::record(QStringLiteral("换型前保存"), m_strCurrentPath, strPath);
+    }
 
     // 20260914 ZJH 快照存的是**内存里这一份**的序列化结果，不是"等会儿重新读原文件"。
     // 两者有实质差别：用户可能已经在界面上改过参数还没存盘，重读文件会把那些改动一起丢掉——

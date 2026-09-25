@@ -719,3 +719,164 @@ TEST_CASE("另存为配方: 多模板清单里的资产路径也要拷过去并�
               == QStringLiteral("[这不是JSON"));
     }
 }
+
+// ============================================================================
+// 20260925 ZJH A1：换型前先存未存改动（阿丘 AQVision 对照时挖出的真缺陷）。
+// 症状：生产态双击检查项「写入」的上下限、调机态点过「应用到运行」的改动，都只在内存里，
+// 要到关窗才落盘；而换型直接 m_solution = loaded + clearDirty()——**换一次型号这些改动就静默没了**，
+// 切回原配方时已经不在。修法是「脏则存」，与关窗同一口径，放在 RecipeManager 里而不是界面层：
+// 以后 PLC 按编号远程换型走的也是这一处，不会漏。
+// ============================================================================
+
+namespace {
+// 20260925 ZJH 假存盘器：记下被调了几次、调的时候停机器已经被调了几次（钉住"先存后停"的顺序）
+struct FakeSaver {
+    int nCalls = 0;
+    int nStopsSeenAtSave = -1;   // 存盘那一刻，停机已被调过几次（应为 0）
+    bool bOk = true;
+    void install(RecipeManager& mgr, const FakeAssembler& fake) {
+        mgr.setSaver([this, &fake](QString* pErr) {
+            ++nCalls;
+            nStopsSeenAtSave = fake.nStop;
+            if (!bOk) { if (pErr) *pErr = QStringLiteral("磁盘满"); return false; }
+            return true;
+        });
+    }
+};
+
+// 20260925 ZJH 造一份"有未存改动"的方案。用 setStationCalibration 置脏：它是 Solution 上
+// 最不依赖算子注册表的一个写入口（setParam 要查规格，测试里没必要拉起插件）
+void makeDirty(Solution& sol) {
+    QString strErr;
+    REQUIRE(sol.setStationCalibration(QStringLiteral("工位1"), QStringLiteral("calib.json"), &strErr));
+    REQUIRE(sol.isDirty());
+}
+}   // namespace
+
+TEST_CASE("A1 换型前存盘: 有未存改动时先存，而且**在停机之前**存") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    makeDirty(live);
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    FakeSaver saver;
+    saver.install(mgr, fake);
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE_MESSAGE(mgr.switchTo(2, &strErr), strErr.toStdString());
+    CHECK(saver.nCalls == 1);
+    // 20260925 ZJH 先存后停：存盘失败时还没停机，什么都不用回滚——顺序反过来就得"停了又起"
+    CHECK(saver.nStopsSeenAtSave == 0);
+    CHECK(live.strName == QStringLiteral("乙方案"));
+}
+
+TEST_CASE("A1 换型前存盘: 存不下来就**一步都不走**——不停机、不换、原样留着") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案·有改动");
+    makeDirty(live);
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    FakeSaver saver;
+    saver.bOk = false;
+    saver.install(mgr, fake);
+    mgr.rescan(dir.path());
+    QSignalSpy spyBusy(&mgr, &RecipeManager::switching);
+
+    QString strErr;
+    CHECK_FALSE(mgr.switchTo(2, &strErr));
+    CHECK(fake.nStop == 0);                                  // 产线一刻都没停
+    CHECK(live.strName == QStringLiteral("甲方案·有改动"));  // 改动还在内存里，没丢
+    CHECK(live.isDirty());                                   // 仍是脏的：关窗时还会再试一次
+    CHECK(strErr.contains(QStringLiteral("磁盘满")));         // 原因原样带出来
+    CHECK(strErr.contains(QStringLiteral("保存")));
+    // 忙态照样成对收尾，界面不会永远灰着
+    REQUIRE(spyBusy.count() == 2);
+    CHECK_FALSE(spyBusy.at(1).at(0).toBool());
+}
+
+TEST_CASE("A1 换型前存盘: 没有未存改动时不调存盘器") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    REQUIRE_FALSE(live.isDirty());
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    FakeSaver saver;
+    saver.install(mgr, fake);
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE(mgr.switchTo(2, &strErr));
+    CHECK(saver.nCalls == 0);   // 白存一次会重写文件、刷一条审计，毫无信息量
+}
+
+TEST_CASE("A1 换型前存盘: 「另存为后切过去」不许把改动写回旧配方") {
+    // 20260925 ZJH 另存为已经把内存里这份写进了新配方；此时再"脏则存"会把同一份改动
+    // **写回旧配方的文件**——旧配方被悄悄改掉，违背「保留旧配方、切回去能生产旧型号」
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    makeDirty(live);
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    FakeSaver saver;
+    saver.install(mgr, fake);
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    REQUIRE(mgr.switchTo(2, &strErr, RecipeManager::UnsavedPolicy::AlreadyForked));
+    CHECK(saver.nCalls == 0);
+}
+
+TEST_CASE("A1 换型前存盘: 没注入存盘器时保持原行为（直接换，不存）") {
+    // 20260925 ZJH 既有十几条用例与无头路径都不注入存盘器，行为必须与今天一致
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    makeDirty(live);
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+    QString strErr;
+    CHECK(mgr.switchTo(2, &strErr));
+}
+
+TEST_CASE("A1 换型确认窗: 正文写清从哪到哪、停线、以及会不会先存") {
+    const QString strFrom = QStringLiteral("3 · φ8 小件");
+    const QString strTo = QStringLiteral("5 · φ12 大件");
+
+    const QString strClean = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false);
+    CHECK(strClean.contains(strFrom));
+    CHECK(strClean.contains(strTo));
+    CHECK(strClean.contains(QStringLiteral("AA区圆角")));   // 目标配方用的哪条流程
+    CHECK(strClean.contains(QStringLiteral("停线")));       // 这是一个会停产线的动作，必须说
+    CHECK_FALSE(strClean.contains(QStringLiteral("先保存")));
+
+    const QString strDirty = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), true);
+    CHECK(strDirty.contains(QStringLiteral("先保存")));
+    CHECK(strDirty.contains(strFrom));                       // 存进的是**当前**这份，要点名
+
+    // 流程名为空（老的整份方案没有流程这一层）：不写一个空的「流程「」」
+    const QString strNoFlow = recipeSwitchPrompt(strFrom, strTo, QString(), false);
+    CHECK_FALSE(strNoFlow.contains(QStringLiteral("流程「」")));
+}

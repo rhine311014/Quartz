@@ -764,6 +764,16 @@ int main(int argc, char* argv[]) {
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
         return bOk;
     });
+    // 20260925 ZJH A1：换型前「脏则存」。目标路径与 RunWindow::closeEvent **逐字同一口径**
+    //（solutionSavePath 现问 RecipeManager 当前是哪一份，空则退回 Solution::defaultPath），
+    // 存法同样收口到 saveSolutionFile——两条存盘路径各写一套判据，迟早会有一条把 B 的内容存进 A。
+    // 捕获 recipeMgr 自身的引用是安全的：这个 lambda 由 recipeMgr 持有，只会在它活着时被调
+    recipeMgr.setSaver([&solution, &recipeMgr, strSolutionPath](QString* pErr) {
+        const QString strTarget = quartz::vision::solutionSavePath(recipeMgr.currentPath(), strSolutionPath);
+        const QString strSavePath = strTarget.isEmpty() ? quartz::vision::Solution::defaultPath() : strTarget;
+        return quartz::vision::saveSolutionFile(solution, strSavePath,
+                                                quartz::vision::flowDirOf(quartz::foundation::Paths::recipes()), pErr);
+    });
     recipeMgr.setAssembler(
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，

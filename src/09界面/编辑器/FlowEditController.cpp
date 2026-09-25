@@ -533,6 +533,17 @@ void FlowEditController::onStationChanged(const QString& strStation) {
     loadStation(strStation);
 }
 
+bool FlowEditController::settleDraftBeforeRecipeSwitch() {
+    // 20260925 ZJH m_strStation 为空时不问：此刻 m_model 是默认构造的空模型，dirty() 恒为真
+    //（与 openStation 里那一支同一个理由），不挡的话会弹一句主语是空串的「工位「」有未应用的拓扑改动」
+    if (m_strStation.isEmpty() || !m_model.dirty()) return true;
+    const DraftChoice choice = askDraft();
+    if (choice == DraftChoice::Cancel) return false;                 // 我还没改完：不换型
+    if (choice == DraftChoice::Apply) return applyTopology();        // 应用失败的原因 applyTopology 已经摆出来了
+    loadStation(m_strStation);                                       // 丢弃：退回已应用的那一份
+    return true;
+}
+
 FlowEditController::DraftChoice FlowEditController::askDraft() {
     // 20260907 ZJH 三键而不是"是/否"：这里有三种真实意图（提交上去、扔掉重来、我还没改完），两键会逼用户
     // 把"取消"当成"丢弃"用。默认键给「应用」（最常见也最无损），Esc 给「取消」（误触的安全出口），
