@@ -53,6 +53,7 @@
 
 class QCloseEvent;
 class QSplitter;
+class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 
 namespace quartz::ui {
 
@@ -291,6 +292,12 @@ private:
     // runLocal 把当时的 Epoch 抄进 m_nPendingEpoch，onLocalRunFinished 发现两者对不上就整条丢弃这次结果
     int              m_nLocalEpoch   = 0;
     int              m_nPendingEpoch = 0;
+    // 20260925 ZJH A8（阿丘「实时刷新」yxcl1.png；规格「主窗口改参即跑」）：本地结果态下改了参数，
+    // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。节点设置窗口早就这样了，主窗口原先只把信号转出去，
+    // 用户对着试跑结果调阈值，每改一次都要再点一次运行
+    QTimer*          m_pAutoRunTimer = nullptr;
+    QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
+    void             scheduleAutoRun(const QString& strNode);
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 };

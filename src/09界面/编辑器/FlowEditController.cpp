@@ -6,6 +6,8 @@
 #include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
+#include "AppSettings.h"   // 20260925 ZJH A8：改参自动重跑与节点设置窗口共用「改参自动运行」开关
+#include <QTimer>          // 20260925 ZJH A8：改参自动重跑的去抖
 #include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
 #include <QPointer>
 #include <functional>
@@ -339,6 +341,19 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        scheduleAutoRun(m_pProps->node());   // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）
+    });
+    // 20260925 ZJH A8：改参自动重跑的去抖。300 ms 与节点设置窗口同一个数（总体计划 M1-T4）：
+    // 拖一个数字框会连发几十次提交，停手 0.3 秒才跑，手感上就是"松手即刷新"
+    m_pAutoRunTimer = new QTimer(this);
+    m_pAutoRunTimer->setSingleShot(true);
+    m_pAutoRunTimer->setInterval(300);
+    connect(m_pAutoRunTimer, &QTimer::timeout, this, [this] {
+        // 20260925 ZJH 到点再核一次：这 300 ms 里用户可能已经换了工位 / 应用了（退出本地结果态），
+        // 或者把这个节点删了——那时都不该跑。直接走 runLocal，**不走 onRunOnlyNode**：后者会先抢一下焦点
+        // 提交输入框（R4），自动路径上用户可能正在下一个框里打字
+        if (!m_bLocalResult || m_strAutoRunNode.isEmpty() || !m_model.flow().node(m_strAutoRunNode)) return;
+        runLocal(QString(), m_strAutoRunNode);
     });
 
     // 20260909 ZJH U1-d Task 6：预览条在编辑器里只剩「冻结」这一条信号。删掉的是三组：
@@ -498,6 +513,16 @@ void FlowEditController::leaveLocalResult() {
     ++m_nLocalEpoch;
     m_pCanvas->clearBriefs();
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
+    if (m_pAutoRunTimer) m_pAutoRunTimer->stop();          // 20260925 ZJH A8：排着队的自动重跑也作废
+}
+
+void FlowEditController::scheduleAutoRun(const QString& strNode) {
+    // 20260925 ZJH **只在本地结果态**：用户刚试跑过、正对着那次结果调参，此时"改了就看效果"才是他要的。
+    // 看的是产线实时记录时不跑——产线下一件本来就会按新参数出结果，再在本地跑一遍只是白占一个核
+    if (!m_bLocalResult || strNode.isEmpty()) return;
+    if (!AppSettings::autoRunOnChange()) return;   // 与节点设置窗口同一个开关（系统设置里「改参自动运行」）
+    m_strAutoRunNode = strNode;
+    m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重新计时，连改几次只在最后一次停手后跑一遍
 }
 
 void FlowEditController::loadStation(const QString& strStation) {
