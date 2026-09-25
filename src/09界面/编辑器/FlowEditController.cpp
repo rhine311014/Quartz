@@ -1,4 +1,5 @@
 #include "FlowEditController.h"
+#include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
 
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
@@ -357,6 +358,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 本窗口从此不接 roiAccept/roiCancel 两条信号，按钮若因为别处的改动冒出来就会变成按了没反应的死键。
     // 区域编辑条同理保持缺省的 Hidden（本窗口一次都不调 setRegionBarMode）
     m_pPreview->setRoiButtonsVisible(false);
+    // 20260926 ZJH B5 后半：用户点了预览条的「底图 / 输入 / 输出」。记下想看哪张（下一轮自动重跑回来还按它摆），再换画面
+    connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
+        m_nViewWanted = static_cast<int>(view);
+        const NodeImageViews views = currentImageViews();
+        m_strOutputWanted = (nOutput >= 0 && nOutput < views.vecOutputs.size()) ? views.vecOutputs[nOutput].strKey : QString();
+        applyImageView();
+    });
 
     // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
     // 20260909 ZJH U1-d Task 6：第一条改为转交——「在图上编辑」不再由编辑器的预览条承接（那需要一整套图上
@@ -544,9 +552,61 @@ void FlowEditController::leaveLocalResult() {
     // 在这里再解一次会跟调用点的处理打架
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    dropLastImages();   // 20260926 ZJH B5 后半：实况帧要回来了，画面上不能挂着一张旧输出图
     m_pCanvas->clearBriefs();
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
     if (m_pAutoRunTimer) m_pAutoRunTimer->stop();          // 20260925 ZJH A8：排着队的自动重跑也作废
+}
+
+// 20260926 ZJH B5 后半：扔掉上一轮的图，画面回底图、切换器收起。「想看哪张」不清——退出再进本地结果态时按它摆
+void FlowEditController::dropLastImages() {
+    m_mapLastImages.clear();
+    m_pLastImagesKeep.reset();
+    applyImageView();
+}
+
+NodeImageViews FlowEditController::currentImageViews() const {
+    NodeImageViews views;
+    if (m_strPreviewNode.isEmpty() || m_mapLastImages.isEmpty()) return views;
+    // 按试跑真正跑的那份流程算（草稿拓扑 + 方案现行参数，与 runLocal 同一份合并视图）：imageFrom 以方案现值为准
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::Flow flow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();
+    const vision::FlowNode* pNode = flow.node(m_strPreviewNode);
+    if (!pNode) return views;
+    QSet<QString> setKeys;
+    for (auto it = m_mapLastImages.cbegin(); it != m_mapLastImages.cend(); ++it) setKeys.insert(it.key());
+    return nodeImageViews(*pNode, m_registry.outputFields(pNode->strType), setKeys, baseImageKey(flow));
+}
+
+void FlowEditController::applyImageView() {
+    const NodeImageViews views = currentImageViews();   // 不在本地结果态时 m_mapLastImages 为空 → 整组收起
+    QStringList lstOutputs;
+    for (const NodeImageOutput& out : views.vecOutputs) lstOutputs << out.strDisplay;
+    m_pPreview->setImageViews(views.strInputKey, lstOutputs);
+    HalconView* pView = m_pPreview->view();
+    // ROI 编辑期画面归编辑（编辑器现在不发起 ROI 编辑，这是兜底）：开关摆「底图」并置灰，画面不碰
+    const bool bLocked = pView->roiEditing();
+    m_pPreview->setImageViewsEnabled(!bLocked);
+    if (bLocked) {
+        m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
+        return;
+    }
+    // 想看的那张这一轮没有：先落回底图，「想看哪张」记着不改
+    PreviewStrip::ImageView view = static_cast<PreviewStrip::ImageView>(m_nViewWanted);
+    int nOutput = 0;
+    for (int i = 0; i < views.vecOutputs.size(); ++i) {
+        if (views.vecOutputs[i].strKey == m_strOutputWanted) { nOutput = i; break; }
+    }
+    if (view == PreviewStrip::ImageView::Input && views.strInputKey.isEmpty()) view = PreviewStrip::ImageView::Base;
+    if (view == PreviewStrip::ImageView::Output && views.vecOutputs.isEmpty()) view = PreviewStrip::ImageView::Base;
+    m_pPreview->setImageView(view, nOutput);
+    // 换画面：输入带本节点叠加（算子的叠加坐标在它的输入图上）；输出一律不画叠加
+    if (view == PreviewStrip::ImageView::Input)
+        pView->setDisplayOverride(m_mapLastImages.value(views.strInputKey), true, QStringLiteral("输入"));
+    else if (view == PreviewStrip::ImageView::Output)
+        pView->setDisplayOverride(m_mapLastImages.value(views.vecOutputs[nOutput].strKey), false, QStringLiteral("输出"));
+    else
+        pView->clearDisplayOverride();
 }
 
 void FlowEditController::refreshResultView() {
@@ -709,6 +769,10 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 窗口哪个节点"的唯一来源（onPropButton 与 roiEditRequested 两处 emit 都从它取）
     m_strPreviewNode = strNode;
     refreshResultView();   // 20260925 ZJH B2：「结果」页跟着选中走（草稿里刚拖进来的节点也列得出它会产出什么）
+    // 20260926 ZJH B5 后半：换了节点从底图看起——「输出」对不同节点是不同的东西；图留着（同一轮试跑，不必重跑）
+    m_nViewWanted = 0;
+    m_strOutputWanted.clear();
+    applyImageView();
     if (strNode.isEmpty()) {
         m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
         return;
@@ -794,6 +858,7 @@ void FlowEditController::retryRebuild() {
     const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    dropLastImages();   // 20260926 ZJH B5 后半：同 leaveLocalResult——退出本地结果态就扔图、画面回底图
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：底部那句本地合计属于旧拓扑，一并收掉
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
@@ -911,6 +976,7 @@ bool FlowEditController::applyTopology() {
     const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    dropLastImages();   // 20260926 ZJH B5 后半：同上
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：底部那句本地合计属于旧拓扑，一并收掉
     refreshApplyPending();
     // 20260907 ZJH 修复轮 1（I1）：FlowCanvas.h 的 clearBriefs 契约写明"换工位 / 拓扑应用之后全部回灰"。
@@ -1085,6 +1151,11 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
+    // 20260926 ZJH B5 后半：这一轮各节点写出的图连同 view.pFrame 一起留下，按用户想看的那张摆画面。
+    // 排在 m_bLocalResult 置真之后：applyImageView 只在本地结果态铺替身
+    m_mapLastImages = result.images;
+    m_pLastImagesKeep = result.view.pFrame;
+    applyImageView();
     QString strHint = localRunHint(result, m_strLocalNode, vecNodes);
     // 20260918 ZJH 用户 09-18「单个节点运行」：说清这一轮**实际**跑的是什么。strRanOnly 是执行器给的事实
     // （请求里的 strOnly 可能被退化规则驳回：拓扑变了、上游没跑过），照着请求措辞会撒谎——用户看到「只跑了 X」

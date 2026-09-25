@@ -42,6 +42,7 @@
 #include "FlowCanvasModel.h"
 #include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "NodeImageViews.h"    // 20260926 ZJH B5：预览「底图 | 输入 | 输出」的可切选项（currentImageViews 的返回类型）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -304,6 +305,18 @@ private:
     // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
     std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
     QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+
+    // 20260926 ZJH B5 后半（阿丘 txcz.png / gdlt.png）：编辑器预览条也能切「底图 | 输入 | 输出」——只在**本地结果态**
+    // 有效（画面冻在这次试跑的那一帧上，替身铺在它上面）；退出本地结果态（换工位 / 应用 / 重建）一律扔掉，
+    // 实况帧流回来时画面上不能还挂着一张旧输出图。做法与节点设置窗口一致：只换画面（HalconView 显示替身），
+    // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame.h:30-33 的寿命契约）
+    QHash<QString, HalconCpp::HImage> m_mapLastImages;
+    abi::FramePtr m_pLastImagesKeep;
+    int     m_nViewWanted = 0;         // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）
+    QString m_strOutputWanted;         // 想看哪张输出（键 = 节点.字段，不记序号：张数一变序号就错）
+    void dropLastImages();             // 退出本地结果态：扔掉图、画面回底图、切换器收起
+    void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面
+    NodeImageViews currentImageViews() const;   // 选中节点这一轮能切到哪几张（按试跑用的那份合并流程算）
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
     QTabWidget*      m_pPropsTabs = nullptr;
     NodeResultView*  m_pResult = nullptr;

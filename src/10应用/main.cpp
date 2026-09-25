@@ -24,6 +24,7 @@
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "FlowCanvas.h"   // 20260926 ZJH B5：Debug 夹具 QUARTZ_DEV_SELECT 在画布上选一个节点
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
 #include "HalconEngine.h"
@@ -835,10 +836,15 @@ int main(int argc, char* argv[]) {
     {
         const QString strDevNode = qEnvironmentVariable("QUARTZ_DEV_OPEN_NODE");
         const bool bDevTrial = qEnvironmentVariable("QUARTZ_DEV_TRIAL") == QLatin1String("1");
+        // 20260926 ZJH B5：QUARTZ_DEV_SELECT=<节点> —— 试跑前在编辑器画布上选中这个节点（预览条按它过滤叠加、切换器按它出选项）
+        const QString strDevSelect = qEnvironmentVariable("QUARTZ_DEV_SELECT");
         if (!strDevNode.isEmpty() || bDevTrial) {
-            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_OPEN_NODE / QUARTZ_DEV_TRIAL：Debug 夹具自动打开节点设置「%1」/ 编辑器试跑=%2")
-                                .arg(strDevNode).arg(bDevTrial));
-            QTimer::singleShot(4000, &setup, [&setup, &editor, strDevNode, bDevTrial] {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_OPEN_NODE / QUARTZ_DEV_TRIAL：Debug 夹具自动打开节点设置「%1」/ 编辑器试跑=%2 / 选中「%3」")
+                                .arg(strDevNode).arg(bDevTrial).arg(strDevSelect));
+            QTimer::singleShot(4000, &setup, [&setup, &editor, &window, strDevNode, bDevTrial, strDevSelect] {
+                if (!strDevSelect.isEmpty()) {
+                    if (auto* pCanvas = window.findChild<quartz::ui::FlowCanvas*>()) pCanvas->selectNode(strDevSelect);
+                }
                 // 私有槽按名字调：与点按钮走的是同一个函数，不为夹具另开公开入口
                 if (bDevTrial) QMetaObject::invokeMethod(&editor, "onTrialRunClicked");
                 const qsizetype nSlash = strDevNode.indexOf(QLatin1Char('/'));
