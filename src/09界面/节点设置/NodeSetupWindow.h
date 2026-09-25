@@ -26,6 +26,7 @@
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "ParamSnapshots.h"    // 20260925 ZJH P1 复查 R3：逐节点快照（值成员要完整类型）
+#include "RunSummary.h"        // 20260925 ZJH A6：「本节点」胶囊的内容（NodePill 值成员要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -54,6 +55,7 @@ struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h
 class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
 class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
+class ElidedChip;  // 20260925 ZJH A6：左下角「本节点」胶囊（运行画面目录的 ElidedChip.h）
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -276,6 +278,16 @@ private:
     // 改成按（工位, 节点）逐个存：开窗后每碰到一个节点，在第一次碰到时记下（见 ParamSnapshots.h）。
     // 空 = 没有可退的，「取消」什么都不做，不是出错
     ParamSnapshots         m_snapshots;
+
+    // 20260925 ZJH A6（阿丘模块对话框底栏左侧「执行 · OK/NG · 耗时」）：左下角常驻的「本节点」胶囊。
+    // 原先试跑结论只写在提示行里，二十多处别的提示会把它冲掉，而且只报总耗时——本节点自己多慢在这个窗口里
+    // 哪儿都看不到。胶囊只管结论，提示行只管消息，两边互不覆盖
+    ElidedChip*            m_pPill = nullptr;       // 会让路的标签：限宽、窄了省略，全文进悬停提示
+    NodePill               m_pill;                  // 当前显示的内容（换主题时按它重新取色）
+    bool                   m_bPillStale = false;    // 真 = 正在跑 / 结果已不对应当前参数：保留文字、调暗
+    void setPill(const NodePill& pill);             // 换内容（结论到了、换了节点）
+    void markPillStale();                           // 调暗但保留文字（派工了、或改了参数没自动跑）
+    void refreshPillColor();                        // 按档位/是否调暗取色（换主题也走这里）
     QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
     QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
     void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页

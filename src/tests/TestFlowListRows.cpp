@@ -31,6 +31,13 @@ TEST_CASE("FlowListRows: 按拓扑序编号，同层按名字；结果按名字�
     CHECK(flowRowTimeText(rows[0]) == "—");
     CHECK(flowRowTimeText(rows[1]) == "1.2 ms");
     CHECK(flowRowTimeText(rows[2]) == "0.3 ms");   // 250 µs 四舍五入到一位小数
+    // 20260925 ZJH A6：没跑的（Skipped）不写「0.0 ms」，与卡片、节点设置胶囊同一口径
+    {
+        FlowListRow rSkip = rows[1];
+        rSkip.status = quartz::abi::ToolStatus::Skipped;
+        rSkip.nUs = 0;
+        CHECK(flowRowTimeText(rSkip) == "—");
+    }
 }
 
 TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空流程空表") {

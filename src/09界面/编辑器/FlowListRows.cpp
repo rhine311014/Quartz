@@ -75,6 +75,9 @@ ResultTone flowRowResultTone(const FlowListRow& row) {
 
 QString flowRowTimeText(const FlowListRow& row) {
     if (!row.bHasResult) return QStringLiteral("—");
+    // 20260925 ZJH A6：Skipped（已停用 / 未重跑）这一轮根本没跑，写「0.0 ms」等于说"跑了，快得很"。
+    // 卡片第二行与节点设置窗口的胶囊早就不写耗时，清单同一口径
+    if (row.status == abi::ToolStatus::Skipped) return QStringLiteral("—");
     return QStringLiteral("%1 ms").arg(row.nUs / 1000.0, 0, 'f', 1);
 }
 

@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:50 - 本节点结果耗时胶囊
+- **修改文件**: `src/09界面/编辑器/RunSummary.h/.cpp`（新增）, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/编辑器/FlowListView.h/.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/07适配层/LocalRunHint.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRunSummary.cpp`（新增）, `src/tests/TestLocalRunHint.cpp`, `src/tests/TestFlowListRows.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: A6（阿丘模块对话框底栏「执行 · OK/NG · 耗时」）。节点设置窗口左下角常驻「本节点 OK · 12.4 ms ｜ 到此 38.1 ms」胶囊：状态与耗时出自同一条 NodeBrief，用词复用 FlowListRows；改参后的自动单跑写「（上游沿用上轮）」不写到此；停用写「已停用」；整次没跑成写「出错」原因进悬停；跑着时保留文字只调暗（不闪）；换节点清回「--」。结论进胶囊后提示行只放消息，09-22 写的「节点已停用所以没有幅值曲线」不再被覆盖（实测看到了）。编辑器不加顶栏胶囊，只在流程清单底部常驻「本地试跑 OK · 3 个节点 · 55.9 ms」。顺带：localRunHint 不再把 Skipped 算异常/算节点数；清单里没跑的节点耗时写「—」不写 0.0 ms。用例 3 组 + 2 条
+- **关联功能**: 节点设置窗口 / 编辑器流程清单
+
 ### 19:49 - 截图夹具护住用户配方
 - **修改文件**: `scripts/shot_setup.ps1`, `src/10应用/main.cpp`
 - **修改类型**: 修改

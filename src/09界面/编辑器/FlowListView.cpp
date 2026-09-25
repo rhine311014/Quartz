@@ -1,5 +1,6 @@
 // 20260914 ZJH M1-T7c：向导视图（见 FlowListView.h 头注）。只摆与转发；行内容在 FlowListRows
 #include "FlowListView.h"
+#include "RunSummary.h"   // 20260925 ZJH A6：档位→颜色（resultToneColor）
 #include "Theme.h"
 #include "ToolCatalog.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：菜单右侧标的按键
@@ -94,12 +95,7 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             // 20260914 ZJH 结果着色：OK 绿 / NG 与错误红 / 没结果次要色——与运行画面的判定表同一套语义色
             // 20260925 ZJH P1 复查 R5：档位由纯函数 flowRowResultTone 定（有用例），这里只管档位→颜色。
             // 原先「不是 OK 就红」把「未重跑」「已停止」也染红了，真 NG 那一行淹在里面
-            switch (flowRowResultTone(r)) {
-            case ResultTone::Ok:   pResult->setForeground(t.colorOkText);   break;
-            case ResultTone::Ng:   pResult->setForeground(t.colorNgText);   break;
-            case ResultTone::Warn: pResult->setForeground(t.colorWarnText); break;
-            case ResultTone::Dim:  pResult->setForeground(t.colorTextDim);  break;
-            }
+            pResult->setForeground(resultToneColor(flowRowResultTone(r), t));   // 20260925 ZJH A6：档位→颜色收进 RunSummary，三处共用
             if (!r.strError.isEmpty()) pResult->setToolTip(r.strError);
             auto* pTime = new QTableWidgetItem(flowRowTimeText(r));
             pTime->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -116,7 +112,7 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             m_pTable->setItem(i, kColTime, pTime);
         }
     }
-    m_pHint->setText(vecRows.isEmpty() ? QStringLiteral("还没有节点：从上面的工具箱拖一个进画布") : QString());
+    applyFooter();   // 20260925 ZJH A6：底部那一行（流程为空时是「还没有节点…」，否则是本地试跑合计）
     setCurrentNode(strKeep);
 }
 
@@ -175,6 +171,27 @@ void FlowListView::contextMenuEvent(QContextMenuEvent* pEvent) {
     else if (pChosen == pDown) emit moveDownRequested(strNode);
     else if (pChosen == pRename) emit renameRequested(strNode);
     else if (pChosen == pDelete) emit deleteRequested(strNode);
+}
+
+void FlowListView::setFooter(const QString& strText, ResultTone tone) {
+    m_strFooter  = strText;
+    m_footerTone = tone;
+    applyFooter();   // 只动底部那一行，不重摆整张表
+}
+
+void FlowListView::applyFooter() {
+    // 20260925 ZJH A6：有节点时底部摆本地试跑的合计（原先有节点时这里一直是空的）；
+    // 流程为空时让位给「还没有节点」——那时候告诉用户下一步做什么比一句旧合计要紧
+    if (m_vecRows.isEmpty()) {
+        m_pHint->setStyleSheet(QString());
+        m_pHint->setText(QStringLiteral("还没有节点：从上面的工具箱拖一个进画布"));
+        return;
+    }
+    // 字色每次现取：换主题走 repaintTheme → setRows → 这里，颜色跟着换
+    m_pHint->setStyleSheet(m_strFooter.isEmpty()
+                               ? QString()
+                               : QStringLiteral("color: %1;").arg(resultToneColor(m_footerTone, Theme::instance().tokens()).name()));
+    m_pHint->setText(m_strFooter);
 }
 
 void FlowListView::repaintTheme() {

@@ -1,9 +1,11 @@
 #include "NodeSetupWindow.h"
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
+#include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
 #include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
+#include <QHBoxLayout>   // 20260925 ZJH A6：底部一行（胶囊 + 提示行）
 #include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
 #include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
@@ -246,7 +248,20 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pBar, 0);
     pMainLayout->addWidget(m_pSplit, 1);
-    pMainLayout->addWidget(m_pHint, 0);
+    // 20260925 ZJH A6：底部一行 = 左边「本节点」胶囊 + 右边原来的提示行（伸展、换行照旧）。
+    // 位置照阿丘放在左下角；不放进顶上的 NodeSetupBar——它固定 44 高，已经挤了标题、节点标签、工作图来源和 7 个按钮
+    m_pPill = new ElidedChip(pCentral);
+    m_pPill->setObjectName(QStringLiteral("chip"));   // 套现成的 QLabel#chip 圆角样式（Theme.cpp）
+    // 限宽：胶囊的最小宽度已被 ElidedChip 压到一个省略号，这里再给个上限，长节点名 + 长状态不会把提示行挤没
+    m_pPill->setMaximumWidth(360);
+    auto* pFootRow = new QWidget(pCentral);
+    auto* pFootLayout = new QHBoxLayout(pFootRow);
+    pFootLayout->setContentsMargins(12, 4, 0, 4);   // 右边不留：提示行自己带 12 px 内边距
+    pFootLayout->setSpacing(0);
+    pFootLayout->addWidget(m_pPill, 0, Qt::AlignVCenter);
+    pFootLayout->addWidget(m_pHint, 1);
+    pMainLayout->addWidget(pFootRow, 0);
+    setPill(NodePill{});   // 起始「本节点 --」
     setCentralWidget(pCentral);
 
     // ============================================================================
@@ -383,7 +398,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 
     // 20260909 ZJH 提示行的错误红不是纯 QSS 选择器能覆盖的（局部样式表随 kind 变），显式订阅 Theme::changed
     // 主动刷新，否则深浅切换那一刻它会停在旧配色上（同 EditorToolBar 的既有写法）
-    connect(&Theme::instance(), &Theme::changed, this, [this] { refreshHintColor(); });
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        refreshHintColor();
+        refreshPillColor();   // 20260925 ZJH A6：胶囊字色也取主题令牌
+    });
 
     refreshBarEnabled();
 }
@@ -411,6 +429,9 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
 
     m_strStation = strStation;
     m_strNode    = strNode;
+    // 20260925 ZJH A6：换了目标节点，胶囊清回「--」。不清的话它会挂着上一个节点的结论——
+    // 那一轮的结果也已经被上面 ++m_nLocalEpoch 作废，回来了也不会再写
+    setPill(NodePill{});
     m_pProps->showNode(strStation, strNode);
     m_pSetup->setTarget(strStation, strNode);
 
@@ -825,6 +846,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 无关的运行结论上。"本次未自动验证"把话说透，免得用户以为参数已经生效验证过
     if (m_pLocalRunner->busy()) {
         hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false);
+        markPillStale();   // 20260925 ZJH A6：这次没验证上，胶囊上那句已不对应当前参数
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
@@ -900,6 +922,9 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     const QString strRunning = strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
                                                       : QStringLiteral("运行到「%1」…").arg(strStopAfter);
     hint(m_strRunHintPrefix + strRunning, false);
+    // 20260925 ZJH A6：跑着的时候保留上次的文字、只调暗。不切成「运行中…」：改参 0.3 s 就跑一次，
+    // 每次都「文字 → 运行中 → 文字」地换，胶囊会一直闪
+    markPillStale();
     m_pLocalRunner->start(req);
 }
 
@@ -927,6 +952,13 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 本地验证却失败时，用户既要看到失败原因，也要知道参考图已经落在哪（下一步可能就是拿那张图去查为什么
     // 训不出模型）。丢弃陈旧结果那一路不写提示区，故这一句排在世代号判断之后
     const QString strPrefix = m_strRunHintPrefix;
+    // 20260925 ZJH A6：胶囊先写，成败都写（没跑成时胶囊写「出错」、原因在悬停提示）。
+    // 停用与否取方案里这个节点的现值：停用时引擎整个跳过，简报 bOk 为真，只看简报会显示成绿色 OK
+    {
+        const vision::StationDef* pDefPill = m_solution.station(m_strStation);
+        const vision::FlowNode* pNodePill = pDefPill ? pDefPill->flow.node(m_strNode) : nullptr;
+        setPill(nodeRunPill(result, m_strNode, m_strLocalNode, pNodePill ? pNodePill->bEnabled : true));
+    }
     if (!result.bOk) {
         // 20260909 ZJH 执行本身没跑成（相机来源没工作图、instantiate 失败含形状匹配训练失败、引擎抛异常）：
         // strError 里已经点了节点名与原因，原样摆出来。画面一个像素都不动——上一次的结果还是当时那次运行的
@@ -952,6 +984,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
         }
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
+    bool bSpecificHint = false;   // 20260925 ZJH A6：下面写过更具体的一句（幅值曲线为什么没有）就不再用结论盖掉它
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
     // 正在拖的手柄，换底图或重画都会把它毁掉（同 FlowEditController 修复轮 1 的 C1）。此时只更新提示行
     const bool bViewLocked = m_pSetup->sessionActive();
@@ -994,11 +1027,15 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                 if (const vision::StationDef* pDefHint = m_solution.station(m_strStation)) {
                     if (const vision::FlowNode* pNodeHint = pDefHint->flow.node(m_strNode)) {
                         const bool bHasKey = pNodeHint->params.contains(QStringLiteral("outputProfile"));
+                        // 20260925 ZJH A6：这两句原先写完就被本函数末尾那句结论**无条件覆盖**，用户一次都没看到过。
+                        // 现在结论进了胶囊，这里写了就记下，末尾不再盖；前情提要（训练落盘路径）照样贴在前面
                         if (!pNodeHint->bEnabled) {
-                            hint(QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
-                                                "到流程里把它勾上").arg(m_strNode), true);
+                            hint(strPrefix + QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
+                                                            "到流程里把它勾上").arg(m_strNode), true);
+                            bSpecificHint = true;
                         } else if (bHasKey && !pNodeHint->params.value(QStringLiteral("outputProfile")).toBool()) {
-                            hint(QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                            hint(strPrefix + QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                            bSpecificHint = true;
                         }
                         // 20260922 ZJH 没有这个键 = 这个算子本来就不产曲线（多数算子如此），
                         // 一声不吭才对——对着一个没有这功能的节点提示"去勾某个开关"更让人困惑
@@ -1027,7 +1064,8 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
     QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes);
     if (bViewLocked) strHint += QStringLiteral("（编辑期画面不刷新）");
-    hint(strHint, false);
+    // 20260925 ZJH A6：结论已在胶囊上常驻；上面写过更具体的消息就留着它，不再盖
+    if (!bSpecificHint) hint(strHint, false);
 }
 
 // ============================================================================
@@ -1749,6 +1787,28 @@ void NodeSetupWindow::hint(const QString& strText, bool bError) {
     refreshHintColor();
 }
 
+void NodeSetupWindow::setPill(const NodePill& pill) {
+    m_pill = pill;
+    m_bPillStale = false;
+    const QString strShown = pill.strText.isEmpty() ? QStringLiteral("本节点 --") : pill.strText;
+    m_pPill->setChipText(strShown);   // 它会把悬停提示设成全文；有原因时下一句改成带原因的那份
+    if (!pill.strTip.isEmpty()) m_pPill->setToolTip(pill.strTip);
+    refreshPillColor();
+}
+
+void NodeSetupWindow::markPillStale() {
+    if (m_bPillStale) return;   // 已经暗着：不白刷一次样式表
+    m_bPillStale = true;
+    refreshPillColor();
+}
+
+void NodeSetupWindow::refreshPillColor() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 20260925 ZJH 调暗 = 次要色：文字还在（上一次的结论），只是不再对应当前参数/正在重跑
+    const QColor color = m_bPillStale ? t.colorTextDim : resultToneColor(m_pill.tone, t);
+    m_pPill->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+}
+
 void NodeSetupWindow::refreshHintColor() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260909 ZJH 清空本地样式表 = 回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 EditorToolBar::refreshHintColor）
@@ -1807,7 +1867,10 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
 
 void NodeSetupWindow::scheduleAutoRun() {
     // 20260914 ZJH M1-T4（D3）：设置页可关；关了就什么都不做，用户自己点「运行到此」
-    if (!AppSettings::autoRunOnChange()) return;
+    if (!AppSettings::autoRunOnChange()) {
+        markPillStale();   // 20260925 ZJH A6：参数改了而不会自动重跑——胶囊上那句已不对应当前参数，调暗示意
+        return;
+    }
     m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重置倒计时，连改几次只在最后一次停手后跑一遍
 }
 

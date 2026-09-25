@@ -5,6 +5,7 @@
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
 #include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
+#include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
 #include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
 #include <QPointer>
 #include <functional>
@@ -496,6 +497,7 @@ void FlowEditController::leaveLocalResult() {
     m_bLocalResult = false;
     ++m_nLocalEpoch;
     m_pCanvas->clearBriefs();
+    m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
 }
 
 void FlowEditController::loadStation(const QString& strStation) {
@@ -713,6 +715,7 @@ void FlowEditController::retryRebuild() {
     const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：底部那句本地合计属于旧拓扑，一并收掉
     refreshApplyPending();
     m_pCanvas->clearBriefs();   // 20260907 ZJH 同 applyTopology 成功路径（I1）：重建之后旧结论作废
     // 20260909 ZJH 修复轮 1（I4 / 控制端 Ruling 7）：只清标志不解冻，会留下「画布已经跟着实时记录在变、
@@ -829,6 +832,7 @@ bool FlowEditController::applyTopology() {
     const bool bWasLocal = m_bLocalResult;
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：底部那句本地合计属于旧拓扑，一并收掉
     refreshApplyPending();
     // 20260907 ZJH 修复轮 1（I1）：FlowCanvas.h 的 clearBriefs 契约写明"换工位 / 拓扑应用之后全部回灰"。
     // 拓扑刚被重建，画布上挂着的还是**上一份拓扑**跑出来的判定色——节点名对得上不代表结论还算数，何况
@@ -966,6 +970,12 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
     refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
+    // 20260925 ZJH A6：清单底部常驻这次的整条合计。顶栏那句 5 秒后就清空，逐节点结果清单与卡片上一直都有，
+    // 唯独「整条过没过、总共多久」没有常驻的地方——阿丘把它放在流程栏底部，这里同位置
+    {
+        const FlowFooter footer = flowRunFooter(result, m_strLocalNode);
+        m_pFlowList->setFooter(footer.strText, footer.tone);
+    }
     // 20260909 ZJH 修复轮 1（C1，Critical）：预览三步整体上闸。三个编辑态（ROI 在图编辑 / 区域会话 / 检视）
     // 期间**一步都不能做**——① `setFrozen(false)` 之后 showRecord 会把底图换成这次运行的图，用户正在拖的
     // ROI 手柄底下就换了一张图，画完的框会落到另一张图上、提交进配方；② 就算不换图，`PreviewStrip::showRecord`

@@ -57,6 +57,19 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         CHECK(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::Ok, false)));           // 跑通但判 NG = 不绿
         CHECK(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::Failed, true)));        // 故障（哪怕 bOk 为真）= 不绿
         CHECK(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::ConfigError, false)));  // 配置错 = 不绿
+        // 20260925 ZJH A6：Skipped（停用 / 单跑时沿用上轮的上游）是中性描边，不是坏了
+        CHECK_FALSE(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::Skipped, true)));
+    }
+
+    SUBCASE("A6 自动单跑：上游 Skipped 不算异常、不算节点数——原先写「有 1 个节点异常（图像源：Skipped）」") {
+        const QVector<vision::NodeBrief> vecNodes = {
+            brief(QStringLiteral("图像源"), abi::ToolStatus::Skipped, true),
+            brief(QStringLiteral("卡尺"), abi::ToolStatus::Ok, true),
+        };
+        const LocalRunResult res = result(12400, true);
+        const QString strHint = localRunHint(res, QStringLiteral("卡尺"), vecNodes);
+        CHECK(strHint == QStringLiteral("已跑到「卡尺」：1 个节点，全部正常，12.4 ms"));
+        CHECK_FALSE(strHint.contains(QStringLiteral("异常")));
     }
 
     SUBCASE("整条试跑（strLocalNode 空）：全绿写 OK，带节点数与耗时") {
