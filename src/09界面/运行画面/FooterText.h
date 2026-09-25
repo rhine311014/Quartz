@@ -6,8 +6,12 @@
 //   · 时钟 —— 全屏模式盖住了任务栏，现场看不到时间；它每秒走一格，顺带证明界面线程没卡死；
 //   · 停用 N —— 调机时勾掉的节点在生产中**不检查**，界面上原先没有任何常驻的地方说这件事。
 // 纯函数，TestFooterText.cpp 在测试进程里直接跑
+#include <QHash>
 #include <QMap>
+#include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVector>
 #include <QtGlobal>
 
 namespace quartz::ui {
@@ -29,5 +33,31 @@ struct CameraChip {
 };
 // mapOffline：相机名 → 它最近一次的离线描述（「相机 A 离线（重连中，第 3 次）」）
 CameraChip cameraChipOf(const QMap<QString, QString>& mapOffline, const QString& strIdleText);
+
+// 20260925 ZJH B3（阿丘设备状态栏 sbztl.png）：**通信链路常驻底栏**。
+// 原先通道有 state() 与重连次数，界面上没有任何地方读它。主站断了表现为整线连续 NG，会被当成产品问题去查；
+// **从站断了完全没有迹象**：写寄存器映像照样成功、屏上判 OK，PLC 一个字都没拿到。
+struct CommLinkInfo {
+    QString strName;    // 通道名（方案里 comm.channels 的 name）
+    int     nState = 0; // 0 离线 / 1 连接中 / 2 已连接（与 comm::LinkState 同序，界面层不依赖 04通信）
+    int     nRetry = 0; // 已重连次数（主站通道才有；从站为 0）
+};
+struct CommChip {
+    QString strText;    // 空 = 这一格藏起来（方案里没有通道）
+    int     nTone = 0;  // 0 不显示 / 1 全部正常（次要色）/ 2 有断开（红）
+    QString strTip;     // 每条通道一行
+};
+// mapDownSinceMs：通道名 → 界面**第一次看到**它不在「已连接」的时刻（epoch ms）；nNowMs = 此刻
+CommChip commChipOf(const QVector<CommLinkInfo>& vecLinks, const QHash<QString, qint64>& mapDownSinceMs, qint64 nNowMs);
+// 20260925 ZJH 断开多久：「03:12」「1:02:03」
+QString downDurationText(qint64 nMs);
+
+// 20260925 ZJH B3：通信断开的**记账**，每秒调一次，返回这一秒该报警的通道名。
+//   pDownSince —— 通道名 → 第一次看到它不在「已连接」的时刻；通上了就删（计时清零）
+//   pAlarmed   —— 这一次断开已经报过的；通上了就删（下次再断再报——那条报警本身留在台账里等人确认，与相机同一口径）
+// 换方案之后已经不在的通道，两张表里都删掉（否则同名通道以后再断就报不出来，或者永远挂着一个不存在的断开）。
+// 断开满 nAlarmAfterMs 且这次还没报过的，返回它并记进 pAlarmed——**每次断开只报一次**
+QStringList trackCommLinks(const QVector<CommLinkInfo>& vecLinks, qint64 nNowMs, qint64 nAlarmAfterMs,
+                           QHash<QString, qint64>* pDownSince, QSet<QString>* pAlarmed);
 
 }

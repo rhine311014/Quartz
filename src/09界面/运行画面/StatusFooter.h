@@ -1,4 +1,5 @@
 #pragma once
+#include "FooterText.h"   // 20260925 ZJH B3：CommChip
 #include "ElidedChip.h"   // 20260925 ZJH P1 复查 R5：底栏提示会让路
 #include <QString>
 #include <QStringList>
@@ -30,6 +31,8 @@ public:
     void setHealth(qint64 nUptimeSecs, quint64 nPrivateBytes, const QString& strMemTip, const QString& strClock);
     // 20260925 ZJH A8（规格 #14 挪来）：「停用 N」。lstNames 空 = 藏起来；悬停提示列出全部「工位 · 节点」
     void setDisabledNodes(const QStringList& lstNames);
+    // 20260925 ZJH B3：通信那一格（CommChip 由纯函数 commChipOf 拼好传进来）
+    void setCommChip(const CommChip& chip);
 
 private:
     QLabel* m_pPartChip    = nullptr;   // 件号 N
@@ -37,6 +40,7 @@ private:
     QLabel* m_pCycleChip   = nullptr;   // 节拍 M ms
     QLabel* m_pDroppedChip = nullptr;   // 丢帧 D
     QLabel* m_pDisabledChip = nullptr;  // 20260925 ZJH A8：停用 N（没有停用的时候藏起来）
+    QLabel* m_pCommChip    = nullptr;   // 20260925 ZJH B3：通信 2/2 或「PLC1 断开 03:12」（方案里没通道时藏起来）
     QLabel* m_pUptimeChip  = nullptr;   // 20260925 ZJH A8：已运行 3天04时
     QLabel* m_pMemChip     = nullptr;   // 20260925 ZJH A8：内存 1.24 GB（私有提交，判泄漏看它）
     QLabel* m_pClockChip   = nullptr;   // 20260925 ZJH A8：时钟 HH:mm:ss（全屏盖住了任务栏；每秒走一格也证明界面没卡死）

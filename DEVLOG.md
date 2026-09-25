@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 21:38 - 通信链路常驻底栏并断线报警
+- **修改文件**: `src/09界面/运行画面/FooterText.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/07适配层/AlarmCenter.cpp`, `src/tests/TestFooterText.cpp`, `scripts/shot_setup.ps1`
+- **修改类型**: 修改
+- **修改内容**: B3（阿丘设备状态栏 sbztl.png）。通道有 state()/重连次数，界面上原先没有任何地方读它；主站断了表现为整线 NG，从站断了**完全没有迹象**（写映像照样成功、屏上判 OK）。Ruling B3：组合根注入只读查询（CommPool 的 state + 主站重连次数），运行画面 1 秒心跳轮询，不动 04通信；底栏一格：全通「通信 2/2」次要色，一路断红字「PLC1 断开 03:12」（断开时刻由界面第一次看到的那一秒记），多路「2 路通信断开：…」，悬停逐条；没通道就藏。断开满 10 秒报警一次（文案固定以便去重），通上后再断再报，换方案删掉的通道清干净——记账抽成纯函数 trackCommLinks（用例覆盖闪断不报/只报一次/再断再报/清理）。新增的报警落一行 WARN 日志（台账只在内存，重启就丢；去重命中不记）。夹具加 -Solution；.tmp_test 里造一份带死端口通道的探针方案实测：底栏「PLC1 断开 00:17」，第 11 秒报警一次（日志 [Alarm] [错误] 通信 PLC1）。统计面板的「通信」分组没做（要改 01视觉内核的 RuntimeStats）。用例 2 条
+- **关联功能**: 运行画面底栏 / 报警
+
 ### 21:08 - 编辑器右栏补「结果」页
 - **修改文件**: `src/09界面/编辑器/NodeResultView.h/.cpp`（新增）, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestFieldPicker.cpp`
 - **修改类型**: 新增/修改

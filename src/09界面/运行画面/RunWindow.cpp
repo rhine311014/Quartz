@@ -1288,6 +1288,25 @@ void RunWindow::refreshFooterHealth() {
     // 20260925 ZJH 「停用 N」：每秒数一遍（十来个节点，微秒级）。不挂在各个改流程的信号上——
     // 改停用的路有编辑器应用、换型、远程推流程好几条，挂漏一条这格就是错的；轮询不会漏
     m_pFooter->setDisabledNodes(disabledNodesOf(m_solution));
+    refreshCommLinks();   // 20260925 ZJH B3
+}
+
+void RunWindow::refreshCommLinks() {
+    if (!m_fnCommLinks) return;   // 组合根没注入：不显示通信那一格
+    const QVector<CommLinkInfo> vecLinks = m_fnCommLinks();
+    const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
+    // 20260925 ZJH 断开记账与「该不该报警」在纯函数 trackCommLinks 里（有用例）。
+    // 10 秒是给「PLC 重启一下」「网线插拔」留的余地——那种几秒就回来的不该吵人
+    constexpr qint64 kAlarmAfterMs = 10000;
+    const QStringList lstAlarm = trackCommLinks(vecLinks, nNow, kAlarmAfterMs, &m_mapCommDownSince, &m_setCommAlarmed);
+    m_pFooter->setCommChip(commChipOf(vecLinks, m_mapCommDownSince, nNow));
+    // 20260925 ZJH 文案固定（不带秒数、不带重连次数）：同源同文才会被报警台账去重，否则每秒一条
+    if (m_pAlarmCenter) {
+        for (const QString& strName : lstAlarm) {
+            m_pAlarmCenter->raise(AlarmLevel::Error, QStringLiteral("通信 %1").arg(strName),
+                                  QStringLiteral("链路断开超过 10 秒：对方收不到结果，屏上的 OK 不等于已经送到"));
+        }
+    }
 }
 
 void RunWindow::footerHint(const QString& strText, int nMs) {

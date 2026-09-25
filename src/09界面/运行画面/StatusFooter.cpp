@@ -57,6 +57,11 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
 
     // 20260925 ZJH A8：最右三格健康读数。宽度都有上限（已运行越久越粗、内存两位小数、时钟定长），
     // 不会像不省略的提示那样把窗口撑出屏幕；提示在它们左边，窄了是提示先省略
+    // 20260925 ZJH B3：通信那一格排在健康读数之前、提示之后；没有通道时藏起来
+    m_pCommChip = new QLabel(this);
+    m_pCommChip->setObjectName(QStringLiteral("chip"));
+    m_pCommChip->hide();
+    pLayout->addWidget(m_pCommChip, 0, Qt::AlignVCenter);
     for (QLabel** ppChip : {&m_pUptimeChip, &m_pMemChip, &m_pClockChip}) {
         *ppChip = new QLabel(this);
         (*ppChip)->setObjectName(QStringLiteral("chip"));
@@ -108,6 +113,20 @@ void StatusFooter::setDisabledNodes(const QStringList& lstNames) {
     m_pDisabledChip->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
     m_pDisabledChip->setToolTip(QStringLiteral("这些节点已停用，生产中不检查：\n%1").arg(lstNames.join(QLatin1Char('\n'))));
     m_pDisabledChip->show();
+}
+
+void StatusFooter::setCommChip(const CommChip& chip) {
+    if (chip.nTone == 0 || chip.strText.isEmpty()) {
+        m_pCommChip->hide();
+        return;
+    }
+    m_pCommChip->setText(chip.strText);
+    m_pCommChip->setToolTip(chip.strTip);
+    // 20260925 ZJH 断开用红字（与判 NG 同一个文字色令牌）；全通走 #chip 的缺省次要色——常驻但不抢眼
+    m_pCommChip->setStyleSheet(chip.nTone == 2
+        ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name())
+        : QString());
+    m_pCommChip->show();
 }
 
 void StatusFooter::showHint(const QString& strText, int nMs) {

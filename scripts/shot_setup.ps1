@@ -33,7 +33,11 @@ param(
     # 20260925 ZJH Shoot the top-level window whose title contains this text instead of the largest
     # one -- e.g. the node setup window opened by QUARTZ_DEV_OPEN_NODE (set that env var yourself
     # before calling; Debug builds only). Empty = the largest window (the main window).
-    [string]$Window = ""
+    [string]$Window = "",
+    # 20260925 ZJH Run a given solution file (passed as --solution <absolute path>) instead of the
+    # user's last one. Used with throwaway probe solutions kept under .tmp_test (e.g. one with a
+    # comm channel pointed at a dead port, to see the link chip and the disconnect alarm).
+    [string]$Solution = ""
 )
 $ErrorActionPreference = "Continue"
 $base = "HKCU:\Software\Quartz\Quartz"
@@ -108,7 +112,12 @@ Get-ChildItem $recDir -File -Filter *.json | Copy-Item -Destination $recBak
 # pre-written mode key alone lands us in run mode. Debug builds honour QUARTZ_DEV_LOGIN=engineer
 # (audited, warning-logged; compiled out of Release). Scoped to this child process only.
 if (-not $AsOperator) { $env:QUARTZ_DEV_LOGIN = "engineer" }
-$q = Start-Process -FilePath ".\build\Debug\quartz.exe" -WorkingDirectory ".\build\Debug" -PassThru
+if ($Solution) {
+  $solAbs = (Resolve-Path $Solution).Path
+  $q = Start-Process -FilePath ".\build\Debug\quartz.exe" -WorkingDirectory ".\build\Debug" -ArgumentList @("--solution", "`"$solAbs`"") -PassThru
+} else {
+  $q = Start-Process -FilePath ".\build\Debug\quartz.exe" -WorkingDirectory ".\build\Debug" -PassThru
+}
 Remove-Item Env:\QUARTZ_DEV_LOGIN -ErrorAction SilentlyContinue
 Start-Sleep -Seconds $Seconds
 $q.Refresh()

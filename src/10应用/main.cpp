@@ -30,6 +30,7 @@
 // 20260909 ZJH U1-d Task 6：独立的节点设置窗口（09界面/节点设置）。第三个窗口单例，与 window/editor 一样
 // 只持 solution/registry 的引用；main.cpp 是唯一同时认识三个窗口的地方，三者互相不认识（各自只 emit 意图）
 #include "NodeSetupWindow.h"
+#include "MasterChannel.h"   // 20260925 ZJH B3：通信那一格要主站通道的重连次数
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
@@ -410,6 +411,24 @@ int main(int argc, char* argv[]) {
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
     // show() 之前没有生命周期风险
     window.setStatsProvider([&assembler] { return assembler.collectStats(); });
+    // 20260925 ZJH B3（Ruling B3）：通信链路的只读查询。界面线程每秒问一次；CommPool 的重建也在界面线程
+    //（换型 / 应用拓扑），两者不会并发，所以这里不加锁也不会读到半截的池
+    window.setCommLinksProvider([&assembler] {
+        QVector<quartz::ui::CommLinkInfo> vec;
+        const quartz::comm::CommPool& pool = assembler.commPool();
+        for (const QString& strName : pool.channelNames()) {
+            const quartz::comm::ICommChannel* pCh = pool.channel(strName);
+            if (!pCh) continue;
+            quartz::ui::CommLinkInfo info;
+            info.strName = strName;
+            const quartz::comm::LinkState st = pCh->state();
+            info.nState = st == quartz::comm::LinkState::Connected ? 2 : (st == quartz::comm::LinkState::Connecting ? 1 : 0);
+            // 重连次数只有主站通道有（从站是等对方来连，谈不上重连）
+            if (const auto* pMaster = dynamic_cast<const quartz::comm::MasterChannel*>(pCh)) info.nRetry = pMaster->retryCount();
+            vec.push_back(info);
+        }
+        return vec;
+    });
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::RunWindow::onCameraLinkChanged);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::RunWindow::onWatchdogAlarm);
     // 20260915 ZJH M3-T5：报警中心的四路来源 + 交给窗口（面板订阅、底栏提示）。记录流接**桥**（与 SPC 同一条理由：

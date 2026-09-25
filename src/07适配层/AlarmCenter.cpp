@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T5：报警中心（见 AlarmCenter.h 头注）
 #include "AlarmCenter.h"
+#include "Logger.h"   // 20260925 ZJH B3：新增的报警落日志
 
 #include <QDateTime>
 
@@ -30,6 +31,10 @@ quint64 AlarmCenter::raise(AlarmLevel level, const QString& strSource, const QSt
     rec.nPartNo = nPartNo;
     m_vecRecords.push_back(rec);
     while (m_vecRecords.size() > m_nCapacity) m_vecRecords.removeFirst();   // 环形：最旧的先丢（哪怕它还没确认——台账不是无限的）
+    // 20260925 ZJH B3：**新增的报警落一行日志**。台账只在内存里，重启就没了；7x24 产线第二天问「夜里报过什么」，
+    // 只有日志答得上来。只记新增的那一条——去重命中（同源同文未确认）不记，相机断开每秒一次也只一行
+    QZ_LOGW("Alarm", QStringLiteral("[%1] %2 — %3").arg(level == AlarmLevel::Error ? QStringLiteral("错误") : QStringLiteral("警告"),
+                                                        strSource, strText));
     emit raised(rec);
     emit changed();
     return rec.nId;

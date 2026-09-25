@@ -33,6 +33,83 @@ CameraChip cameraChipOf(const QMap<QString, QString>& mapOffline, const QString&
     return CameraChip{QStringLiteral("%1 台相机离线：%2").arg(lstNames.size()).arg(strNames), false};
 }
 
+QString downDurationText(qint64 nMs) {
+    const qint64 nSecs = nMs < 0 ? 0 : nMs / 1000;
+    const qint64 nH = nSecs / 3600, nM = (nSecs / 60) % 60, nS = nSecs % 60;
+    if (nH > 0) return QStringLiteral("%1:%2:%3").arg(nH).arg(nM, 2, 10, QLatin1Char('0')).arg(nS, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2").arg(nM, 2, 10, QLatin1Char('0')).arg(nS, 2, 10, QLatin1Char('0'));
+}
+
+CommChip commChipOf(const QVector<CommLinkInfo>& vecLinks, const QHash<QString, qint64>& mapDownSinceMs, qint64 nNowMs) {
+    CommChip chip;
+    if (vecLinks.isEmpty()) return chip;   // 方案里没有通信：这一格藏起来
+    QStringList lstDown, lstTip;
+    for (const CommLinkInfo& l : vecLinks) {
+        const QString strState = l.nState == 2 ? QStringLiteral("已连接")
+                               : l.nState == 1 ? QStringLiteral("连接中") : QStringLiteral("离线");
+        QString strLine = QStringLiteral("%1：%2").arg(l.strName, strState);
+        if (l.nState != 2) {
+            lstDown << l.strName;
+            const auto it = mapDownSinceMs.constFind(l.strName);
+            if (it != mapDownSinceMs.constEnd()) strLine += QStringLiteral("，已断 %1").arg(downDurationText(nNowMs - *it));
+            if (l.nRetry > 0) strLine += QStringLiteral("，重连第 %1 次").arg(l.nRetry);
+        }
+        lstTip << strLine;
+    }
+    chip.strTip = lstTip.join(QLatin1Char('\n'));
+    if (lstDown.isEmpty()) {
+        chip.strText = QStringLiteral("通信 %1/%1").arg(vecLinks.size());   // 全通：次要色，常驻但不抢眼
+        chip.nTone = 1;
+        return chip;
+    }
+    chip.nTone = 2;
+    if (lstDown.size() == 1) {
+        // 一路断：点名 + 断了多久（「PLC1 断开 03:12」）——多久比「断了」本身更要紧，决定要不要停线去查
+        const auto it = mapDownSinceMs.constFind(lstDown.first());
+        chip.strText = it != mapDownSinceMs.constEnd()
+                           ? QStringLiteral("%1 断开 %2").arg(lstDown.first(), downDurationText(nNowMs - *it))
+                           : QStringLiteral("%1 断开").arg(lstDown.first());
+        return chip;
+    }
+    const QString strNames = lstDown.size() <= 2 ? lstDown.join(QStringLiteral("、"))
+                                                 : lstDown.mid(0, 2).join(QStringLiteral("、")) + QStringLiteral(" 等");
+    chip.strText = QStringLiteral("%1 路通信断开：%2").arg(lstDown.size()).arg(strNames);
+    return chip;
+}
+
+QStringList trackCommLinks(const QVector<CommLinkInfo>& vecLinks, qint64 nNowMs, qint64 nAlarmAfterMs,
+                           QHash<QString, qint64>* pDownSince, QSet<QString>* pAlarmed) {
+    QStringList lstAlarm;
+    if (!pDownSince || !pAlarmed) return lstAlarm;
+    QSet<QString> setAlive;   // 这一次池里还在的通道
+    for (const CommLinkInfo& l : vecLinks) {
+        setAlive.insert(l.strName);
+        if (l.nState == 2) {
+            pDownSince->remove(l.strName);   // 通上了：断开计时清零
+            pAlarmed->remove(l.strName);     // 下次再断再报
+        } else if (!pDownSince->contains(l.strName)) {
+            pDownSince->insert(l.strName, nNowMs);   // 第一次看到它不在「已连接」
+        }
+    }
+    // 换方案之后已经不在的通道：两张表都删
+    for (auto it = pDownSince->begin(); it != pDownSince->end();) {
+        if (!setAlive.contains(it.key())) it = pDownSince->erase(it);
+        else ++it;
+    }
+    for (auto it = pAlarmed->begin(); it != pAlarmed->end();) {
+        if (!setAlive.contains(*it)) it = pAlarmed->erase(it);
+        else ++it;
+    }
+    // 断开满时限、这次还没报过的：报一次
+    for (const CommLinkInfo& l : vecLinks) {   // 按池里的顺序报，报警台账里的先后与通道顺序一致
+        const auto it = pDownSince->constFind(l.strName);
+        if (it == pDownSince->constEnd() || nNowMs - *it < nAlarmAfterMs || pAlarmed->contains(l.strName)) continue;
+        pAlarmed->insert(l.strName);
+        lstAlarm << l.strName;
+    }
+    return lstAlarm;
+}
+
 QString disabledChipText(int nDisabled) {
     if (nDisabled <= 0) return QString();   // 没有停用的：这一格藏起来
     return QStringLiteral("停用 %1").arg(nDisabled);
