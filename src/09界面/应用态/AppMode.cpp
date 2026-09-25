@@ -36,6 +36,13 @@ void AppMode::setMode(Mode mode) {
     emit modeChanged(m_mode);
 }
 
+void AppMode::forceMode(Mode mode) {
+    if (m_mode == mode) return;   // 同 setMode：设成原值不许触发布局重排
+    m_mode = mode;
+    // 20260925 ZJH 不调 setStartupMode：理由见头文件（不擦工程师存的偏好）
+    emit modeChanged(m_mode);
+}
+
 void AppMode::setBusy(bool bBusy, const QString& strWhat) {
     // 20260914 ZJH 文案也算状态的一部分：同样是"忙"，从「换型中：方案 3」变成「换型中：方案 5」
     // 也得让界面跟着换那句话，所以不能只比 bBusy

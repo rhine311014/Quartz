@@ -4,6 +4,7 @@
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：「输入图键」的下拉候选要问"谁出图"
 #include "ToolCatalog.h"    // 20260918 ZJH P1：下拉里带上算子的中文名（「预处理（预处理）」读着比裸键名清楚）
 #include "ViewGeometry.h"
+#include "PermGuard.h"      // 20260925 ZJH A2：提交那一刻再核一次身份（第二道闸）
 
 namespace quartz::ui {
 
@@ -190,6 +191,15 @@ bool PropertyModel::isVisible(const PropertyRow& row) const {
 
 bool PropertyModel::commit(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections) {
     if (pCorrections) pCorrections->clear();
+    // 20260925 ZJH A2 第二道闸：**提交那一刻再核一次身份**。第一道是「身份不够就退出调机态」
+    //（RunWindow::enforceModeForRole），这一道挡住所有第一道没想到的路——属性面板有好几份
+    //（编辑器右栏、节点设置窗口），将来还会有别的入口，只在这一处核就全覆盖了。
+    // 为什么放模型不放面板：模型不是 QWidget，这条能在测试进程里真跑（「操作员提交被拒、值不变」）。
+    // 不弹登录框：这里可能在嵌套事件循环里（编辑器失焦触发的提交），弹框容易出事；说一句让用户自己去登
+    if (!PermGuard::instance().can(Capability::EditParams)) {
+        if (pErr) *pErr = QStringLiteral("当前身份不能改参数，请重新登录工程师账号");
+        return false;
+    }
     // 20260904 ZJH 唯一通路（设计 §6.2）：校验、修正、置脏、通知工位全在 Solution::setParam 里，界面不自己算
     if (!solution.setParam(m_strStation, m_strNode, strKey, value, registry, pErr, pCorrections)) return false;
     // 20260904 ZJH 回读方案里落下的值而不是把入参写回去：钳制/偶数加一之后的值以方案为准，编辑器要显示真正生效的那个

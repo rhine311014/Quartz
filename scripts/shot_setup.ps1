@@ -21,7 +21,10 @@
 # Usage:  .\scripts\shot_setup.ps1 [-Out <png path>] [-Seconds <startup wait>]
 param(
     [string]$Out = ".tmp_test\setup.png",
-    [int]$Seconds = 16
+    [int]$Seconds = 16,
+    # 20260925 ZJH Start as the plain operator (no QUARTZ_DEV_LOGIN). Used to verify A2: with the
+    # "last mode = setup" key pre-written, an operator start must land in run mode.
+    [switch]$AsOperator
 )
 $ErrorActionPreference = "Continue"
 $base = "HKCU:\Software\Quartz\Quartz"
@@ -79,7 +82,12 @@ Add-Type -TypeDefinition $sig -ReferencedAssemblies System.Drawing -ErrorAction 
 $dir = Split-Path -Parent $Out
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory $dir -Force | Out-Null }
 
+# 20260925 ZJH Since A2 an operator can no longer start in setup mode (that was a real hole), so the
+# pre-written mode key alone lands us in run mode. Debug builds honour QUARTZ_DEV_LOGIN=engineer
+# (audited, warning-logged; compiled out of Release). Scoped to this child process only.
+if (-not $AsOperator) { $env:QUARTZ_DEV_LOGIN = "engineer" }
 $q = Start-Process -FilePath ".\build\Debug\quartz.exe" -WorkingDirectory ".\build\Debug" -PassThru
+Remove-Item Env:\QUARTZ_DEV_LOGIN -ErrorAction SilentlyContinue
 Start-Sleep -Seconds $Seconds
 $q.Refresh()
 "PID=$($q.Id) responding=$($q.Responding)"

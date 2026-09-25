@@ -2,6 +2,38 @@
 
 ## [2026-09-25]
 
+### 17:48 - A2 注销后仍停在调机态：操作员身份能改产线参数
+- **修改文件**: `src/09界面/应用态/{AppMode.h,AppMode.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,PropertyModel.cpp}`、
+  `src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、
+  `src/10应用/main.cpp`、`scripts/shot_setup.ps1`、`src/tests/{TestAppMode.cpp,TestPropertyModel.cpp,TestPermissions.cpp}`
+- **修改类型**: 修复
+- **修改内容**: 阿丘对照时挖出、已核代码坐实。注销只 `applyRoleLayout()` 换一套画面，**不离开调机态**；
+  启动又按上次存的态恢复——于是会出现「操作员 + 调机态」：编辑器与属性面板都在，
+  改动经 `Solution::setParam` 立刻热更新到产线，而操作员本没有「改参数」能力。
+- **改法（一条规则挂两处 + 第二道闸 + 收窗 + 审计）**:
+  ① `AppMode::allowedMode(wanted, bMayEnterSetup)` 纯函数；`RunWindow::enforceModeForRole` 在换人
+     （`PermGuard::userChanged`）与构造末尾各核一次，不够就退回生产态，底栏说清「点『调机』登录继续」。
+  ② 退出走新加的 `AppMode::forceMode`——**只切态、不落盘**。工程师存的「上次停在调机态」是他的偏好，
+     一次注销不能把它擦成 run（与 autoStart「压制但不擦存的值」同一条规矩）。实测：操作员开机后注册表里仍是 setup。
+  ③ 第二道闸放在 `PropertyModel::commit`——所有属性面板（编辑器右栏、节点设置窗口）的唯一提交口，
+     核「改参数」能力；`applyTopology` 核「编辑流程」能力。不弹登录框（可能在嵌套事件循环里），只说一句。
+  ④ 节点设置窗口里有好几条**直接写 setParam** 的路（模板、ROI、阈值），不经属性面板那道闸——
+     所以降权时由组合根调新加的 `revokeOnDowngrade()`，与它自己的「取消」按钮逐字同序：退回没确认的参数 → 快照作废 → 关窗。
+  ⑤ 补审计：进出调机态（注明手动/强制）、工位启停。此前只写普通日志——不带当前用户，还会轮转掉。
+- **取舍（记下来，用户检查时可改）**: 上次停在调机态、操作员开机 → **退回生产态并提示**，不在启动过程中弹登录框。
+  代价是调机阶段频繁重启时，每次要多点一下「调机」登录。
+- **连带：截图夹具**。`shot_setup.ps1` 原本靠预写「上次停在调机态」进调机截图——这正是 A2 堵的那条路。
+  给 **Debug 构建**加了环境变量 `QUARTZ_DEV_LOGIN=engineer`（`#ifdef QT_DEBUG`，Release 里这段不编译），
+  开机以工程师登录，每次生效都写审计 + 警告日志。夹具只对子进程设这个变量，新增 `-AsOperator` 开关专验操作员开机。
+- **顺手修掉一个潜伏的测试缺陷**: `TestPermissions.cpp` 往进程级单例 `PermGuard` 的 `userChanged` 上连了一个
+  捕获局部变量引用的 lambda，**没给上下文对象**——那个用例结束后连接还挂着，之后任何用例一发这个信号
+  就往已销毁的栈上写。此前没炸只因为从没有别的用例在它之后发过；我的新用例第一次撞上，当场 SIGSEGV。
+- **覆盖**: `allowedMode` 四格真值表、`forceMode` 不擦偏好且发信号、操作员提交被拒且方案不动不置脏。
+- **实机**: 操作员开机（预写 setup）→ 落在生产态，审计记「调机态（身份不够，强制退出） setup -> run」，
+  注册表偏好仍是 setup；开发夹具开机 → 调机态、顶栏「工程师 · dev-engineer」；本次运行 `[ERROR]` 0 条。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1103 passed / 0 failed / 1 skipped**；节点健康 PASS。
+- **关联功能**: 权限 / 调机态 / 审计
+
 ### 17:19 - A1 换型防误触：滚轮划过顶栏就停线换型
 - **修改文件**: `src/09界面/运行画面/{TopBar.h,TopBar.cpp,RunWindow.cpp}`、`src/01视觉内核/{RecipeManager.h,RecipeManager.cpp}`、
   `src/09界面/编辑器/{FlowEditController.h,FlowEditController.cpp}`、`src/10应用/main.cpp`、`src/tests/TestRecipeManager.cpp`

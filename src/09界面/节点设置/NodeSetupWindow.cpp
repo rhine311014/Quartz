@@ -1783,6 +1783,16 @@ int NodeSetupWindow::rollbackParams() {
     return nDone;
 }
 
+int NodeSetupWindow::revokeOnDowngrade() {
+    if (!isVisible()) return 0;   // 没开：没有可退的，也不该凭空弹出来再关掉
+    // 20260925 ZJH 与 cancelClicked 那一支逐字同序：先退参数，**再**把快照作废（否则 closeEvent
+    // 那道"还有没改完的"判断会再问一次），最后关窗。建模/区域会话由 closeEvent 里的 cancelAll 收尾
+    const int nBack = rollbackParams();
+    m_bSnapshotValid = false;
+    close();
+    return nBack;
+}
+
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260909 ZJH 关窗先把进行中的一切图上交互收掉：静态底图还挂着、区域编辑条还占着高度、冻结键还禁着、
     // drawing object 还挂在 HALCON 窗口上——窗口只是隐藏不是销毁，下次打开就是这副半残样子。cancelAll 内部

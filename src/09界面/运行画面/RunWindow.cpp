@@ -1,6 +1,7 @@
 ﻿#include "RunWindow.h"
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
+#include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -101,7 +102,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pChecks, &CheckItemTable::limitEditRequested, this, &RunWindow::onLimitEditRequested);
     // 20260915 ZJH M8-T3：登录/注销换屏。连在这里而不是组合根：换哪一套是本窗口自己的数据（m_layoutSet），
     // 组合根只负责把整套喂进来
-    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) { applyRoleLayout(); });
+    // 20260925 ZJH A2：换人之后先换画面、再按新身份核一次能待在哪一态。顺序无所谓对错，
+    // 但 enforceModeForRole 触发的 modeChanged 会再 applyPanels 一次，放后面让最后一次摆放以它为准
+    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) {
+        applyRoleLayout();
+        enforceModeForRole();
+    });
     m_pStats = new StatsPanel(this);
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
     m_pProps->setReadOnly(true);   // 20260907 ZJH 运行画面只看不改：ROI 编辑与训练链已随本任务删除，改配方迁 U1-b 编辑器
@@ -273,7 +279,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
             m_pFooter->showHint(QStringLiteral("进调机需要工程师或管理员登录"), 3000);
             return;
         }
-        AppMode::instance().setMode(bSetup ? AppMode::Mode::Setup : AppMode::Mode::Run);
+        // 20260925 ZJH A2 补审计：进出调机态此前只写普通日志。事后查「是谁在什么时候进了调机态改的参数」
+        // 要能从审计里一条条对上，普通日志会轮转、也不带当前用户
+        const AppMode::Mode modeBefore = AppMode::instance().mode();
+        const AppMode::Mode modeAfter = bSetup ? AppMode::Mode::Setup : AppMode::Mode::Run;
+        if (modeBefore != modeAfter) {
+            foundation::Audit::record(QStringLiteral("调机态（手动）"), QString::fromLatin1(AppMode::modeName(modeBefore)),
+                                      QString::fromLatin1(AppMode::modeName(modeAfter)));
+        }
+        AppMode::instance().setMode(modeAfter);
     });
     connect(&AppMode::instance(), &AppMode::modeChanged, this, &RunWindow::applyAppMode);
     // 20260914 ZJH 导航点某一步 → 换右栏那一页的内容。本切片右栏只有一句占位文字，先把线接通
@@ -376,6 +390,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // ——他多半正是为了试另一份方案才切过去的（D1a 那条裁定的同一条理由：换型与"在哪个态"正交）
     AppMode::instance().setMode(AppMode::loadStartupMode());
     applyAppMode(AppMode::instance().mode());   // setMode 若与当前值相同不会发信号，这里显式摆一次
+    // 20260925 ZJH A2：按上次的态恢复之后，立刻按**此刻的身份**核一次。开机身份是操作员
+    //（main.cpp 随后还会 logout 一次，那一下经 userChanged 再核一遍），上次停在调机态也不能就这么起来
+    enforceModeForRole();
 }
 
 void RunWindow::rebuildForNewSolution() {
@@ -1101,6 +1118,23 @@ bool RunWindow::guardSetupOnly(const QString& strWhat) {
     return false;
 }
 
+void RunWindow::enforceModeForRole() {
+    const AppMode::Mode modeNow = AppMode::instance().mode();
+    const bool bMay = PermGuard::instance().can(Capability::EnterSetup);
+    const AppMode::Mode modeOk = AppMode::allowedMode(modeNow, bMay);
+    if (modeOk == modeNow) return;   // 身份够，或本来就在生产态：什么都不做
+    // 20260925 ZJH forceMode 不落盘：工程师存的「上次停在调机态」是他的偏好，不能被一次注销擦掉
+    //（他下次登录后点一下「调机」就回来了）。modeChanged 会驱动 applyAppMode 把整套界面摆回生产态、
+    // 顶栏的段也一起拨回去；节点设置窗口由组合根按「取消」语义回滚并关掉（本类不认识它）
+    AppMode::instance().forceMode(modeOk);
+    foundation::Audit::record(QStringLiteral("调机态（身份不够，强制退出）"),
+                              QString::fromLatin1(AppMode::modeName(modeNow)),
+                              QString::fromLatin1(AppMode::modeName(modeOk)));
+    // 20260925 ZJH 说清楚发生了什么、怎么回来。开机时（上次停在调机态、开机身份是操作员）也走这里，
+    // 这句话对两种情形都成立
+    m_pFooter->showHint(QStringLiteral("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录"), 8000);
+}
+
 void RunWindow::refreshSetupFacts() {
     // 20260914 ZJH 从方案里摘出五步导航要的那几个数。摘的过程本身没有分支，不值得单独测；
     // 真正的判据（哪一步该是什么状态）在 SetupSteps 那个纯函数层，有自己的用例
@@ -1694,6 +1728,11 @@ void RunWindow::onToggleRun() {
         QZ_LOGW("RunWindow", QStringLiteral("工位%1失败：%2").arg(strWhat, strErr));
     } else {
         QZ_LOGI("RunWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
+        // 20260925 ZJH A2 补审计：启停是影响产线的动作，而普通日志不带当前用户、也会轮转掉。
+        // 「谁在几点停的线」要能从审计里一条对上
+        foundation::Audit::record(QStringLiteral("工位启停"),
+                                  bRunning ? QStringLiteral("运行") : QStringLiteral("停止"),
+                                  bRunning ? QStringLiteral("停止") : QStringLiteral("运行"));
         // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
         // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
         // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，

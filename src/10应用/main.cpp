@@ -9,6 +9,7 @@
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
+#include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
@@ -708,11 +709,35 @@ int main(int argc, char* argv[]) {
                          quartz::foundation::Audit::record(bLoggedIn ? QStringLiteral("登录") : QStringLiteral("注销"), QString(),
                                                            QStringLiteral("%1（%2）").arg(strUser, quartz::ui::roleName(role)));
                      });
+    // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
+    // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
+    // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
+                     [&setup](const QString&, quartz::ui::Role) {
+                         if (quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) return;
+                         const int nBack = setup.revokeOnDowngrade();
+                         if (nBack > 0) {
+                             QZ_LOGI("main", QStringLiteral("降权：节点设置窗口已按取消退回 %1 项未确认的参数").arg(nBack));
+                         }
+                     });
     QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
         if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }
         quartz::ui::LoginDialog::login(&window, userStore, QString());
     });
     quartz::ui::PermGuard::instance().logout();
+#ifdef QT_DEBUG
+    // 20260925 ZJH **开发夹具专用，Release 构建里这段根本不编译**。
+    // A2 堵上「操作员 + 调机态」之后，截图夹具 scripts/shot_setup.ps1 靠预写「上次停在调机态」
+    // 进调机截图的那条路也一并堵死了（本来就该堵）。夹具又不能敲登录框（合成按键会被中文输入法吃掉）。
+    // 所以给 Debug 构建留一个环境变量：QUARTZ_DEV_LOGIN=engineer 时开机以工程师登录，并按存下的偏好恢复态。
+    // 每次生效都**写审计 + 警告日志**，事后翻得到；值不认识就当没设
+    if (qEnvironmentVariable("QUARTZ_DEV_LOGIN") == QLatin1String("engineer")) {
+        QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_LOGIN：Debug 构建以工程师身份开机（仅开发夹具使用）"));
+        quartz::ui::PermGuard::instance().login(QStringLiteral("dev-engineer"), quartz::ui::Role::Engineer);
+        quartz::foundation::Audit::record(QStringLiteral("开发夹具登录"), QString(), QStringLiteral("dev-engineer（工程师）"));
+        quartz::ui::AppMode::instance().setMode(quartz::ui::AppMode::loadStartupMode());
+    }
+#endif
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
     // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），

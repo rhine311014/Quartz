@@ -2,6 +2,7 @@
 
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
+#include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
@@ -698,6 +699,13 @@ bool FlowEditController::applyDraftForStation(const QString& strStation, QString
 }
 
 bool FlowEditController::applyTopology() {
+    // 20260925 ZJH A2：应用拓扑要「编辑流程」能力，**在最前面核**。
+    // 身份不够本该已经被赶出调机态（RunWindow::enforceModeForRole），这一道挡的是没想到的路——
+    // 例如换型前 settleDraftBeforeRecipeSwitch 里用户点了「应用」。草稿原样留着，重新登录后还能接着应用
+    if (!PermGuard::instance().can(Capability::EditFlow)) {
+        m_pToolBar->setHint(QStringLiteral("当前身份不能应用流程改动，请重新登录工程师账号（草稿保留）"), true);
+        return false;
+    }
     QString strErr;
     // 20260907 ZJH 第一道闸：草稿自身的结构与类型（无环、名字唯一、算子已注册）。不过就地拒绝，连
     // replaceFlow 都不调——Solution 里那份还在跑的流程绝不能被一份自己都过不了校验的草稿碰一下
