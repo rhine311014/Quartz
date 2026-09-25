@@ -373,8 +373,16 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.cpp
     # 20260925 ZJH P1 复查 R3：审计记在谁头上由那段代码自己说（降权回滚记「系统」，不记成操作员）
     ${CMAKE_SOURCE_DIR}/src/08权限/ScopedAuditActor.h
+    # 20260925 ZJH B6：闲置自动退回操作员（GetLastInputInfo + 纯判定，TestIdleLogout.cpp）与口令规矩（TestPermissions.cpp）
+    ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.cpp
     登录/LoginDialog.h
     登录/LoginDialog.cpp
+    # 20260925 ZJH B6：弱口令「现在修改」的改口令框
+    登录/ChangePasswordDialog.h
+    登录/ChangePasswordDialog.cpp
     登录/UserManagerDialog.h
     登录/UserManagerDialog.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。

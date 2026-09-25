@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <QLabel>
 #include <QPushButton>
+#include <QSpinBox>   // 20260925 ZJH B6：闲置分钟数
 #include <QVBoxLayout>
 namespace quartz::ui {
 SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
@@ -39,6 +40,25 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     pLayout->addWidget(m_pChkAutoRun);
     addDesc(QStringLiteral("勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
                            "图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。"));
+    // 20260925 ZJH B6：闲置自动退回操作员。Ruling B6：缺省关——开了会误伤盯着实时画面调机的工程师；开了缺省 15 分钟
+    {
+        auto* pRowIdle = new QHBoxLayout;
+        m_pChkIdle = new QCheckBox(QStringLiteral("无人操作时自动退回操作员，闲置"), this);
+        m_pChkIdle->setChecked(AppSettings::idleLogoutEnabled());
+        m_pSpinIdle = new QSpinBox(this);
+        m_pSpinIdle->setRange(1, 240);   // 与 AppSettings::idleLogoutMinutes 的钳位一致
+        m_pSpinIdle->setSuffix(QStringLiteral(" 分钟"));
+        m_pSpinIdle->setValue(AppSettings::idleLogoutMinutes());
+        m_pSpinIdle->setEnabled(m_pChkIdle->isChecked());   // 关着时分钟数没有意义，置灰
+        connect(m_pChkIdle, &QCheckBox::toggled, m_pSpinIdle, &QSpinBox::setEnabled);
+        pRowIdle->addWidget(m_pChkIdle);
+        pRowIdle->addWidget(m_pSpinIdle);
+        pRowIdle->addStretch(1);
+        pLayout->addLayout(pRowIdle);
+    }
+    addDesc(QStringLiteral("勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——"
+                           "离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。"
+                           "盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。"));
     // 20260915 ZJH M8-T1：用户管理入口（管理员）。组合根 setUserManagerFn 之后才显示
     m_pBtnUsers = new QPushButton(QStringLiteral("用户管理…"), this);
     m_pBtnUsers->hide();
@@ -114,6 +134,18 @@ void SettingsDialog::accept() {
     if (bAutoRunOld != m_pChkAutoRun->isChecked()) {
         foundation::Audit::record(QStringLiteral("设置/改参自动运行到此"), bAutoRunOld ? QStringLiteral("开") : QStringLiteral("关"), m_pChkAutoRun->isChecked() ? QStringLiteral("开") : QStringLiteral("关"));
     }
+    // 20260925 ZJH B6：闲置降权的开关与分钟数，改了才记。分钟数只在开着时记（关着时改它不影响任何事）
+    const bool bIdleOld = AppSettings::idleLogoutEnabled();
+    const int nIdleOld = AppSettings::idleLogoutMinutes();
+    if (bIdleOld != m_pChkIdle->isChecked()) {
+        foundation::Audit::record(QStringLiteral("设置/闲置退回操作员"), bIdleOld ? QStringLiteral("开") : QStringLiteral("关"),
+                                  m_pChkIdle->isChecked() ? QStringLiteral("开") : QStringLiteral("关"));
+    }
+    if (m_pChkIdle->isChecked() && nIdleOld != m_pSpinIdle->value()) {
+        foundation::Audit::record(QStringLiteral("设置/闲置分钟"), QString::number(nIdleOld), QString::number(m_pSpinIdle->value()));
+    }
+    AppSettings::setIdleLogoutEnabled(m_pChkIdle->isChecked());
+    AppSettings::setIdleLogoutMinutes(m_pSpinIdle->value());
     AppSettings::setAutoStart(m_pChkAutoStart->isChecked());   // 20260909 ZJH 只在「确定」时落盘，取消不写
     AppSettings::setAutoRunOnChange(m_pChkAutoRun->isChecked());
     QDialog::accept();

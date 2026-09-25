@@ -14,6 +14,7 @@
 #include "ScopedAuditActor.h" // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
+#include "ChangePasswordDialog.h"   // 20260925 ZJH B6：弱口令「现在修改」
 #include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
@@ -720,9 +721,56 @@ int main(int argc, char* argv[]) {
     });
     // 20260915 ZJH M8-T1：权限门的三条接线。① 提权 = 弹登录框（工程师/管理员账号登上即放行）；② 用户变了 → 顶栏 chip、
     // 审计上下文、记一条"登录/注销"；③ 顶栏「登录/注销」。初始按操作员——无人登录时产线就是操作员在看
+    // 20260925 ZJH B6（Ruling B6）：工程师/管理员用「口令 = 用户名」登上来之后怎么办。出厂缺省账户就是这样，
+    // 谁都猜得到。弹「现在修改 / 稍后」：现在修改 → 改口令框，改成了写用户表 + 记审计；稍后 → 记进名单，
+    // 以后这个人再登录只在底栏提醒、不再弹框（逼得太紧，现场会把口令抄在机台上，更糟）。
+    // 放在组合根：只有这里同时认识用户表、它的文件路径与主窗口
+    auto handleWeakPassword = [&](const QString& strUser) {
+        const QString strRemind = QStringLiteral("账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户管理里改").arg(strUser);
+        QStringList lstLater = quartz::ui::AppSettings::weakPasswordLaterUsers();
+        if (lstLater.contains(strUser)) {   // 点过「稍后」：只提醒，不弹框
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("口令太弱"),
+                        QStringLiteral("账户「%1」的口令与用户名相同。这是出厂缺省口令，谁都猜得到——"
+                                       "走开时别人可以用它改产线参数。").arg(strUser),
+                        QMessageBox::NoButton, &window);
+        box.setInformativeText(QStringLiteral("现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
+        QPushButton* pNow = box.addButton(QStringLiteral("现在修改"), QMessageBox::AcceptRole);
+        box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
+        box.setDefaultButton(pNow);
+        box.exec();
+        if (box.clickedButton() != pNow) {
+            lstLater << strUser;
+            quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        quartz::ui::ChangePasswordDialog dlgPwd(strUser, &window);
+        if (dlgPwd.exec() != QDialog::Accepted) {   // 改口令框里又点了取消：不记「稍后」，下次登录还问
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        QString strPwdErr;
+        if (!userStore.setPassword(strUser, dlgPwd.password(), &strPwdErr) || !userStore.save(strUsersPath, &strPwdErr)) {
+            // 内存里可能已改、盘上没改：照实说，下次启动仍是旧口令
+            QMessageBox::warning(&window, QStringLiteral("修改口令"), QStringLiteral("口令没有存下来：%1").arg(strPwdErr));
+            return;
+        }
+        // 审计不记口令本身，与用户管理「重置口令」同一写法
+        quartz::foundation::Audit::record(QStringLiteral("用户/口令 %1").arg(strUser), QStringLiteral("*"), QStringLiteral("*"));
+        lstLater.removeAll(strUser);
+        quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
+        window.footerHint(QStringLiteral("口令已修改"), 5000);
+    };
     quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
-        return quartz::ui::LoginDialog::login(&window, userStore,
-                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)));
+        bool bWeak = false;   // 20260925 ZJH B6
+        const bool bOk = quartz::ui::LoginDialog::login(&window, userStore,
+                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)),
+                                              &bWeak);
+        if (bOk && bWeak) handleWeakPassword(quartz::ui::PermGuard::instance().user());   // 登上了再说口令的事，提权照样放行
+        return bOk;
     });
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &window,
                      [&window](const QString& strUser, quartz::ui::Role role) {
@@ -748,7 +796,10 @@ int main(int argc, char* argv[]) {
                      });
     QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
         if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }
-        quartz::ui::LoginDialog::login(&window, userStore, QString());
+        bool bWeak = false;   // 20260925 ZJH B6
+        if (quartz::ui::LoginDialog::login(&window, userStore, QString(), &bWeak) && bWeak) {
+            handleWeakPassword(quartz::ui::PermGuard::instance().user());
+        }
     });
     quartz::ui::PermGuard::instance().logout();
 #ifdef QT_DEBUG

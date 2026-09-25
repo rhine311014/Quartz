@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 22:21 - 闲置退回操作员与弱口令提示
+- **修改文件**: `src/08权限/IdleLogout.h/.cpp`（新增）, `src/08权限/PasswordPolicy.h/.cpp`（新增）, `src/09界面/登录/ChangePasswordDialog.h/.cpp`（新增）, `src/09界面/登录/LoginDialog.h/.cpp`, `src/07适配层/AppSettings.h/.cpp`, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestIdleLogout.cpp`（新增）, `src/tests/TestAppSettings.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: B6（阿丘 2.5.2 第 5 条「无操作自动登出」）。① 闲置自动退回操作员：RunWindow 10 秒一查（GetLastInputInfo，全系统键鼠，32 位 tick 无符号相减防 49.7 天回绕），到点前 30 秒底栏倒数、动一下即取消；到点时有模态框开着先按「取消」关掉、下一次检查再降（不在嵌套事件循环里降权）；降权记审计「闲置降权」，原因并进 A2 那句「已退回生产态」提示。Ruling B6：缺省关，开了缺省 15 分钟（1..240），系统设置里改、改了记审计、立即生效。② 弱口令：工程师/管理员用「口令 = 用户名」登录后弹「现在修改 / 稍后」；现在修改 → 改口令框（输两次、至少 4 位、不能与用户名相同）→ 写用户表 + 审计；稍后 → 记进名单，以后只在底栏提醒。不给 users.json 加字段（拿登录时的明文比）
+- **关联功能**: 权限 / 系统设置
+
 ### 22:09 - 预览切底图/输入/输出
 - **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/NodeImageViews.h/.cpp`（新增）, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/运行画面/PixelReadout.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestNodeImageViews.cpp`（新增）, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestPixelReadout.cpp`
 - **修改类型**: 新增/修改

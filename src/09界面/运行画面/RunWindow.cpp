@@ -2,6 +2,9 @@
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
+#include "AppSettings.h" // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
+#include "IdleLogout.h"  // 20260925 ZJH B6：闲置时长与该做什么
+#include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
 #include "DisabledNodes.h"   // 20260925 ZJH A5b：回生产态时只提醒本次新停用的节点
 #include <QFileInfo>
@@ -380,6 +383,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     });
     pRunStateTimer->start(1000);
     refreshFooterHealth();   // 开机头一秒也别空着
+    // 20260925 ZJH B6：闲置检查单独一个 10 秒定时器——量的是全系统键鼠闲置（GetLastInputInfo），分钟级的事，
+    // 不必挤进 1 秒心跳；也不装全局事件过滤器（每个事件都过一遍，白花开销）
+    auto* pIdleTimer = new QTimer(this);
+    connect(pIdleTimer, &QTimer::timeout, this, &RunWindow::checkIdle);
+    pIdleTimer->start(10000);
 
     // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
     // 插件表在五区布局里都没有容身之处，聚合成一句「已加载 N 跳过 M」挂在方案 chip 的 tooltip 上
@@ -1197,6 +1205,8 @@ void RunWindow::enforceModeForRole() {
     // 20260925 ZJH A5b：forceMode 触发的 applyAppMode 可能刚比出「本次新停用」的提醒——合并进这一句，
     // 不能让它被盖掉：工程师勾掉一个节点然后注销、操作员接着开线，正是那条提醒最该被看见的时候
     QString strHint = QStringLiteral("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录");
+    // 20260925 ZJH B6：闲置到点降下来的，先说原因（见 m_strDowngradeReason 的注释）
+    if (!m_strDowngradeReason.isEmpty()) strHint = m_strDowngradeReason + QStringLiteral("；") + strHint;
     if (!m_strDisableWarn.isEmpty()) strHint = m_strDisableWarn + QStringLiteral("；") + strHint;
     m_pFooter->showHint(strHint, 10000);
 }
@@ -1271,6 +1281,40 @@ void RunWindow::setStatsProvider(std::function<vision::RuntimeStats()> fn) {
     m_pStats->setProvider(fn);   // 20260905 ZJH 面板自己的 1 秒轮询用它（仅「统计」页签当前可见时才真正轮询）
     m_fnStats = std::move(fn);   // 窗口自留一份，onCameraLinkChanged 现问 cameraStations 时用；先拷给面板、
                                   // 最后一份用 move 存自己，两处各自持有独立的 std::function 对象，互不干扰
+}
+
+// 20260925 ZJH B6：闲置自动退回操作员。规则全在 decideIdle（纯函数，TestIdleLogout.cpp），这里只接线
+void RunWindow::checkIdle() {
+    PermGuard& guard = PermGuard::instance();
+    const int nMinutes = AppSettings::idleLogoutMinutes();
+    const IdleDecision decision = decideIdle(systemIdleMs(), AppSettings::idleLogoutEnabled(), nMinutes,
+                                             guard.role() != Role::Operator);
+    // 20260925 ZJH 没事：预警那句提示 11 秒自己过期，这里不必去擦（擦会把别人刚写的提示一并擦掉）
+    if (decision.action == IdleAction::None) return;
+    if (decision.action == IdleAction::Warn) {
+        // 11 秒 > 10 秒检查周期：倒数期间提示连续不断，一旦有人动了，下一次检查不再续，它自然消失
+        m_pFooter->showHint(QStringLiteral("无人操作，约 %1 秒后退回操作员——动一下键盘或鼠标即取消").arg(decision.nSecondsLeft), 11000);
+        return;
+    }
+    // 20260925 ZJH 到点。有模态框开着（系统设置、用户管理、布局编辑……）：**先按「取消」把它关掉，这一次不降权**，
+    // 下一次检查（10 秒后，人还没回来闲置只会更长）再降。不在嵌套事件循环里降权：降权会重排面板、删掉绑定控件，
+    // 而 exec() 下面的调用方可能还拿着它们（登录框 exec 期间引用悬空、真机闪退过，见 applyRoleLayout 那段注释）。
+    // 不关框只等它：人走开时开着的设置框会一直开着，操作员照样能在里面改——那等于没降
+    if (QWidget* pModal = QApplication::activeModalWidget()) {
+        QZ_LOGI("RunWindow", QStringLiteral("闲置到点：先关掉开着的对话框「%1」，下次检查再退回操作员").arg(pModal->windowTitle()));
+        if (auto* pDlg = qobject_cast<QDialog*>(pModal)) pDlg->reject();   // reject = 「取消」语义：框里没确定的改动不生效
+        else pModal->close();
+        return;
+    }
+    const QString strWho = QStringLiteral("%1（%2）").arg(guard.user(), roleName(guard.role()));
+    foundation::Audit::record(QStringLiteral("闲置降权"), strWho, QStringLiteral("操作员（闲置 %1 分钟）").arg(nMinutes));
+    const bool bWasSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    m_strDowngradeReason = QStringLiteral("闲置 %1 分钟，已退回操作员").arg(nMinutes);
+    // 20260925 ZJH logout 同步发 userChanged：在调机态时 enforceModeForRole 退回生产态并写一句提示（原因已并在里面）；
+    // 组合根那条槽把节点设置窗口按「取消」退回并关掉（A2）
+    guard.logout();
+    if (!bWasSetup) m_pFooter->showHint(m_strDowngradeReason, 0);   // 本来就在生产态：没人写提示，这里写；常驻，回来的人一眼看到
+    m_strDowngradeReason.clear();
 }
 
 void RunWindow::refreshFooterHealth() {

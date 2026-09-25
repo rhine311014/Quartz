@@ -13,6 +13,9 @@ constexpr const char* kKeyStartupMode = "app/mode";    // 20260914 ZJH M1-T1
 constexpr const char* kKeyScreenLayout = "ui/screenLayout";   // 20260914 ZJH 用户 09-14「界面编辑」
 constexpr const char* kKeyAutoRunOnChange = "setup/autoRunOnChange";   // 20260914 ZJH M1-T4（D3）
 constexpr const char* kKeyImageSetDir = "imageSet/lastDir";   // 20260915 ZJH M3-T3
+constexpr const char* kKeyIdleLogout = "security/idleLogout";   // 20260925 ZJH B6
+constexpr const char* kKeyIdleMinutes = "security/idleMinutes";   // 20260925 ZJH B6
+constexpr const char* kKeyWeakPwdLater = "security/weakPwdLater";   // 20260925 ZJH B6
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -35,6 +38,32 @@ QString AppSettings::viewEngine() {
 void AppSettings::setViewEngine(const QString& strEngine) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyViewEngine), strEngine);
 }
+// 20260925 ZJH B6：闲置降权的两个键。四参构造的理由同本文件其余几处
+bool AppSettings::idleLogoutEnabled() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyIdleLogout), false).toBool();   // 缺键 → 关（Ruling B6）
+}
+void AppSettings::setIdleLogoutEnabled(bool bEnabled) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyIdleLogout), bEnabled);
+}
+int AppSettings::idleLogoutMinutes() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    bool bOk = false;
+    const int nMinutes = settings.value(QLatin1String(kKeyIdleMinutes), 15).toInt(&bOk);
+    if (!bOk) return 15;                    // 被手改成认不出的字符串：回缺省
+    return qBound(1, nMinutes, 240);        // 钳住：见头文件
+}
+void AppSettings::setIdleLogoutMinutes(int nMinutes) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyIdleMinutes), qBound(1, nMinutes, 240));
+}
+QStringList AppSettings::weakPasswordLaterUsers() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyWeakPwdLater)).toStringList();   // 缺键 → 空表
+}
+void AppSettings::setWeakPasswordLaterUsers(const QStringList& lstUsers) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyWeakPwdLater), lstUsers);
+}
+
 void AppSettings::setSettingsScope(const QString& strOrg, const QString& strApp) {
     s_strOrg = strOrg;
     s_strApp = strApp;

@@ -442,6 +442,11 @@ private:
     QElapsedTimer                  m_uptime;              // 20260925 ZJH A8：底栏「已运行」的起点
     void                           refreshFooterHealth(); // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
     void                           refreshCommLinks();    // 20260925 ZJH B3：通信那一格 + 断开超过 10 秒报警
+    // 20260925 ZJH B6：闲置自动退回操作员（缺省关，见 08权限/IdleLogout.h）。10 秒一查：到预警线底栏倒数，到点降权
+    void                           checkIdle();
+    // 20260925 ZJH B6：这一次降权的原因（闲置到点时填，降权完清空）。enforceModeForRole 把它并进「已退回生产态」那句——
+    // 那句提示在 logout 的调用栈里先写，闲置这边再写一遍会把它（以及并在里面的「新停用节点」提醒）盖掉
+    QString                        m_strDowngradeReason;
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在

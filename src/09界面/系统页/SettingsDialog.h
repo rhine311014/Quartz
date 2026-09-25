@@ -6,6 +6,7 @@
 #include <functional>   // 20260915 ZJH M8-T1
 class QLabel;
 class QPushButton;
+class QSpinBox;   // 20260925 ZJH B6
 class QCheckBox;
 namespace quartz::ui {
 class SettingsDialog : public QDialog {
@@ -32,5 +33,7 @@ private:
     QString               m_strDiagPath;
     QCheckBox* m_pChkAutoStart = nullptr;
     QCheckBox* m_pChkAutoRun   = nullptr;   // 20260914 ZJH M1-T4（D3）：改参后自动运行到此
+    QCheckBox* m_pChkIdle      = nullptr;   // 20260925 ZJH B6：闲置自动退回操作员
+    QSpinBox*  m_pSpinIdle     = nullptr;   // 20260925 ZJH B6：闲置多少分钟
 };
 }
