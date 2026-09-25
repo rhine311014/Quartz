@@ -46,6 +46,7 @@
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
 #include <QTime>    // 20260925 ZJH A8：底栏时钟
 #include "ProcMemory.h"   // 20260925 ZJH A8：底栏「内存」取进程私有提交
+#include "FooterText.h"   // 20260925 ZJH A8：顶栏相机 chip 按全部相机汇总（cameraChipOf）
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -405,6 +406,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 }
 
 void RunWindow::rebuildForNewSolution() {
+    // 20260925 ZJH A8：离线名单里**不在新方案里**的相机删掉——它们不会再发恢复事件，留着顶栏就永远红；
+    // 仍在新方案里的保留：换型不等于相机恢复了，它的新监视者还会接着报
+    for (auto it = m_mapCamOffline.begin(); it != m_mapCamOffline.end();) {
+        if (!m_solution.cameras.contains(it.key())) it = m_mapCamOffline.erase(it);
+        else ++it;
+    }
     // 20260922 ZJH 窗口收敛：换方案之后编辑区必须重读。**强制**——新旧方案的工位名很可能一模一样
     // （同一条产线换个配方），只比工位名会判成"没变"而留着旧流程，那是最难发现的一种错
     syncFlowEditorStation(true);
@@ -1304,7 +1311,10 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         // 20260907 ZJH U1-a Task 4：TopBar 相机 chip 同步刷新——它只反映"最近一次变化的那台相机"，多相机场景下
         // 逐台的完整状态仍要去「统计」页签的相机分组看（StatsPanel 已经按相机分子树展示），顶栏这颗 chip 只做
         // 一眼级别的"有没有相机在闹脾气"提示，不是取代统计面板的多相机汇总
-        m_pTopBar->setCameraLink(QStringLiteral("相机 %1 已恢复").arg(strCam), true);
+        // 20260925 ZJH A8：按全部相机汇总——别的相机还离线时，一台恢复不能把 chip 刷绿
+        m_mapCamOffline.remove(strCam);
+        const CameraChip chip = cameraChipOf(m_mapCamOffline, QStringLiteral("相机 %1 已恢复").arg(strCam));
+        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
     } else {
         // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
         // tooltip；不弹底栏临时提示——红底感叹号是常驻指示，不需要额外的一次性提示跟它抢地方
@@ -1313,7 +1323,9 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         // 用 std::max(1, nAttempt) 兜底成"至少第一次"，不影响正常重试路径（nAttempt 本就从 1 起数）
         const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(std::max(1, nAttempt));
         for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
-        m_pTopBar->setCameraLink(strAlarm, false);
+        m_mapCamOffline.insert(strCam, strAlarm);   // 20260925 ZJH A8：记进离线名单，chip 按汇总摆
+        const CameraChip chip = cameraChipOf(m_mapCamOffline, QString());
+        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
     }
 }
 
@@ -1703,10 +1715,13 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 而 onCameraLinkChanged 只在**链路状态发生变化**时才写这颗 chip（相机一直正常就永远不触发），
         // 靠它自愈是等不到的。回写空串：TopBar::refreshCameraChip 对空串的既有语义正是「相机 —」占位
         // （见 TopBar.cpp:222），意思是"这一站有相机，只是还没收到过任何链路事件"，与切工位那一刻的事实相符
-        if (vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera)
-            m_pTopBar->setCameraLink(QStringLiteral("文件回放（不开相机）"), true);
-        else
-            m_pTopBar->setCameraLink(QString(), true);
+        // 20260925 ZJH A8：闲话按工位定（文件回放 / 「相机 —」占位），但**有相机离线时离线优先**——
+        // 原先切到相机来源的工位会把 chip 写成「相机 —」，一台正离线的相机就这样从顶栏上消失了
+        const QString strIdle = vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera
+                                    ? QStringLiteral("文件回放（不开相机）")
+                                    : QString();
+        const CameraChip chip = cameraChipOf(m_mapCamOffline, strIdle);
+        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在

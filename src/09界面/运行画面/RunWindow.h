@@ -455,6 +455,9 @@ private:
     // 20260905 ZJH 相机 → 工位映射缓存：来自最近一次 m_fnStats() 的 cameraStations。onCameraLinkChanged 断线时
     // 用它找出该给哪些工位挂告警——决议：面板未显示时也可以直接现调一次 provider 拿最新映射，不依赖面板轮询
     QMap<QString, QStringList>     m_mapCameraStations;
+    // 20260925 ZJH A8：此刻离线的相机 → 它最近一次的离线描述。顶栏相机 chip 按它汇总（见 FooterText::cameraChipOf）；
+    // 换配方时清空（相机整套重建，旧名单作废）
+    QMap<QString, QString>         m_mapCamOffline;
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
     // 全窗口只有一份：单帧模式针对的是"当前正在看的这个工位"，切工位一律回实时（见 onStationSelected），

@@ -1,5 +1,7 @@
 #include "FooterText.h"
 
+#include <QStringList>
+
 namespace quartz::ui {
 
 QString uptimeText(qint64 nSecs) {
@@ -19,6 +21,16 @@ QString memoryText(quint64 nBytes) {
     const double dMiB = static_cast<double>(nBytes) / kMiB;
     if (dMiB < 1024.0) return QStringLiteral("内存 %1 MB").arg(static_cast<qint64>(dMiB + 0.5));
     return QStringLiteral("内存 %1 GB").arg(dMiB / 1024.0, 0, 'f', 2);
+}
+
+CameraChip cameraChipOf(const QMap<QString, QString>& mapOffline, const QString& strIdleText) {
+    if (mapOffline.isEmpty()) return CameraChip{strIdleText, true};          // 全都在线：说闲话
+    if (mapOffline.size() == 1) return CameraChip{mapOffline.first(), false};   // 一台离线：原样说它（带重连次数）
+    // 多台：报台数 + 前两台的名字（台数已经在前面说了，名字后面只跟「等」）；每台的详情在统计页签的相机分组里
+    const QStringList lstNames = mapOffline.keys();
+    const QString strNames = lstNames.size() <= 2 ? lstNames.join(QStringLiteral("、"))
+                                                  : lstNames.mid(0, 2).join(QStringLiteral("、")) + QStringLiteral(" 等");
+    return CameraChip{QStringLiteral("%1 台相机离线：%2").arg(lstNames.size()).arg(strNames), false};
 }
 
 QString disabledChipText(int nDisabled) {
