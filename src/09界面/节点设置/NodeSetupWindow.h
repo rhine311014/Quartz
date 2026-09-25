@@ -25,6 +25,7 @@
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "ParamSnapshots.h"    // 20260925 ZJH P1 复查 R3：逐节点快照（值成员要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -107,6 +108,13 @@ public slots:
     // 为什么必须有：本窗口里有好几条直接写 setParam 的路（模板、ROI、阈值），不经属性面板那道闸——
     // 窗口还开着，操作员身份就还能从这些路改产线参数。返回退回了几个键
     int revokeOnDowngrade();
+
+    // 20260925 ZJH P1 复查 R3：**换了配方，本窗口作废**。快照全丢、开着就关（不回滚）。
+    // 为什么不回滚：快照是换型前那份配方的值，换型后同名节点属于新配方——退回去就是把旧配方的参数写进新配方。
+    // 换型前没确认的改动已经随换型的「先存」进了旧配方（确认窗里说过），这里没有可退的东西。
+    // 为什么关窗而不是刷新：各页（参数、模板窗格、区域、判定统计）描述的都是旧配方里的节点，
+    // 新配方里这个节点可能根本不存在；关掉让工程师重新打开，比逐页核对哪些还成立稳当
+    void abandonForNewSolution();
 
 signals:
     // 20260909 ZJH 本窗口改了某个键（面板提交 / 控制器的训练两连击与区域会话写盘），供编辑器与运行画面刷新
@@ -264,8 +272,10 @@ private:
     // **能回滚的只有参数值**（用户 09-22 选的就是这一档）：装模板包那种会拷文件进资产目录的动作
     // 回滚不掉，取消时会在提示里说清楚。重训不用单独处理——把建模参数写回旧值，
     // 那条链自己会按旧参数重训回去
-    abi::ParamSet          m_paramSnapshot;
-    bool                   m_bSnapshotValid = false;   // 没有快照时「取消」什么都不做，不是出错
+    // 20260925 ZJH P1 复查 R3：原先只存一份、只在 open() 取，从节点栏换节点后「取消」会拿 A 的快照退 B。
+    // 改成按（工位, 节点）逐个存：开窗后每碰到一个节点，在第一次碰到时记下（见 ParamSnapshots.h）。
+    // 空 = 没有可退的，「取消」什么都不做，不是出错
+    ParamSnapshots         m_snapshots;
     QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
     QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
     void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页

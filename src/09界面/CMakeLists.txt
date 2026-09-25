@@ -165,6 +165,10 @@ add_library(quartz_ui STATIC
     节点设置/TemplateArtifacts.cpp
     节点设置/NodeSetupController.h
     节点设置/NodeSetupController.cpp
+    # 20260925 ZJH P1 复查 R3：节点设置窗口「取消」要退回的参数快照，按（工位, 节点）逐个存。
+    # 不含 QWidget（TestParamSnapshots.cpp 在测试进程里直接跑）
+    节点设置/ParamSnapshots.h
+    节点设置/ParamSnapshots.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp
     # 20260909 ZJH U1-d Task 5：独立的节点设置窗口——静态工作图 + 可编辑参数面板 + 控制器四条链 + 本地试跑，
@@ -344,6 +348,8 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.cpp
     ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.h
     ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.cpp
+    # 20260925 ZJH P1 复查 R3：审计记在谁头上由那段代码自己说（降权回滚记「系统」，不记成操作员）
+    ${CMAKE_SOURCE_DIR}/src/08权限/ScopedAuditActor.h
     登录/LoginDialog.h
     登录/LoginDialog.cpp
     登录/UserManagerDialog.h

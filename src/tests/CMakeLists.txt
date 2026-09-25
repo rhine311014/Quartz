@@ -394,6 +394,8 @@ add_executable(quartz_tests
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp
+    # 20260925 ZJH P1 复查 R3：节点设置窗口的逐节点快照——换过节点再「取消」，不能把 A 的值写进 B
+    TestParamSnapshots.cpp
     # 20260909 ZJH U1-d Task 7（终审 m4）：LocalRunHint 三函数——编辑器与节点设置窗口共用的那句提示。
     # 守 Ruling 6 的措辞分野（整条试跑才写 OK/NG，「运行到此」一律只报事实）、异常节点只列第一个、
     # （冻结尾句已随按钮删除）。纯 QtCore + vision，无部件依赖

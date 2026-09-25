@@ -11,6 +11,7 @@
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
 #include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
+#include "ScopedAuditActor.h" // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
 #include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
@@ -715,6 +716,9 @@ int main(int argc, char* argv[]) {
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
                      [&setup](const QString&, quartz::ui::Role) {
                          if (quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) return;
+                         // 20260925 ZJH P1 复查 R3：回滚逐键 setParam 的审计记在「系统」头上。本槽在 Audit::setUser 之后跑，
+                         // 不包这一层，每条「参数 X 从 a 改成 b」都记成**操作员**改的——而 A2 要堵的正是操作员改产线参数
+                         const quartz::ui::ScopedAuditActor actor(QStringLiteral("系统（降权回滚）"));
                          const int nBack = setup.revokeOnDowngrade();
                          if (nBack > 0) {
                              QZ_LOGI("main", QStringLiteral("降权：节点设置窗口已按取消退回 %1 项未确认的参数").arg(nBack));
@@ -929,6 +933,11 @@ int main(int argc, char* argv[]) {
         window.setLayoutSet(set);
     };
     loadLayoutSet();
+    // 20260925 ZJH P1 复查 R3：换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）。
+    // 不接这一条，窗口里存的还是旧配方的快照，换型后点「取消」会把旧配方的值写进新配方的同名节点。
+    // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &setup,
+                     [&setup] { setup.abandonForNewSolution(); });
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,
                      [loadLayoutSet, &linkAsm, &solution, &window] {

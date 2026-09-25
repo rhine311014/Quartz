@@ -260,14 +260,14 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pBar, &NodeSetupBar::closeClicked, this, [this] { close(); });
     // 20260922 ZJH 确定 = 保留（丢掉快照即可，参数本来就已经生效并进方案了），关窗
     connect(m_pBar, &NodeSetupBar::okClicked, this, [this] {
-        m_bSnapshotValid = false;
+        m_snapshots.clear();
         close();
     });
     // 20260922 ZJH 取消 = 回滚到开窗那一刻，关窗。回滚完**再**把快照作废，
     // 否则 closeEvent 里那道"还有没改完的"判断会再问一次
     connect(m_pBar, &NodeSetupBar::cancelClicked, this, [this] {
         const int nBack = rollbackParams();
-        m_bSnapshotValid = false;
+        m_snapshots.clear();
         if (nBack > 0) {
             // 20260922 ZJH 回滚了什么要说出来。**尤其要说"装过的模板包退不回去"**：
             // 那条路把文件拷进了资产目录，参数写回旧值并不会把文件删掉——
@@ -397,6 +397,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 // 而从左侧节点栏换节点时**绝不能清**：用户刚选好一张图正在调，切个节点图没了就等于白调。
 // 拆开之后，节点栏只走这两半，工作图与顶栏那几颗键一个字不动。
 void NodeSetupWindow::switchTarget(const QString& strStation, const QString& strNode) {
+    // 20260925 ZJH P1 复查 R3：换到的节点先记快照，**排在最前面**，理由同 open() 里那段（后面的收尾/刷新可能间接改参数）。
+    // 节点栏换节点只走这里、不走 open()，原先就漏在这一步：「取消」拿着开窗那个节点的快照去退当前节点。
+    // 已记过的节点 take 不动它（基线 = 开窗后第一次碰到它的那一刻）
+    m_snapshots.take(m_solution, strStation, strNode);
     // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净（原在 open() 里，逐字搬来）。
     // 同一个节点再打开一次、这次带的是别的动作，同样需要收——比如上次留着一个区域会话没关就切回编辑器
     if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
@@ -492,13 +496,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // **排在最前面**：下面那些 refresh/装工作图/自动跑都可能间接改参数
     // （比如画模型区即训练那条链），存晚了快照里就已经混进了这次的改动。
     // 取不到节点时不存——那时「取消」什么都不做，比回滚一份来路不明的值安全
-    m_bSnapshotValid = false;
-    if (const vision::StationDef* pDefSnap = m_solution.station(strStation)) {
-        if (const vision::FlowNode* pNodeSnap = pDefSnap->flow.node(strNode)) {
-            m_paramSnapshot  = pNodeSnap->params;
-            m_bSnapshotValid = true;
-        }
-    }
+    // 20260925 ZJH P1 复查 R3：窗口**已经开着**时（编辑器里对另一个节点点「检视」）保留已有快照——
+    // 「取消」的语义是「回到打开这个窗口时」，原先这里一律重取，开着窗换一次目标，前面的改动就再也退不回去了。
+    // 没开着才是新的一次开窗，从空开始
+    if (!isVisible()) m_snapshots.clear();
+    m_snapshots.take(m_solution, strStation, strNode);
 
     // 20260909 ZJH 第一道闸（设计 §7 错误表）：节点必须在**方案**里。编辑器草稿里刚拖进来还没应用的节点，
     // 在 Solution 里根本不存在——PropertyPanel 读的是 Solution，开出来只会是一张空表，用户会以为"这个算子
@@ -1752,29 +1754,9 @@ void NodeSetupWindow::refreshHintColor() {
 
 // 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由
 int NodeSetupWindow::rollbackParams() {
-    if (!m_bSnapshotValid) return 0;
-    const vision::StationDef* pDef = m_solution.station(m_strStation);
-    if (!pDef) return 0;
-    const vision::FlowNode* pNode = pDef->flow.node(m_strNode);
-    if (!pNode) return 0;   // 节点被删了：没什么可退的，也不该凭空把它加回来
-
-    // 20260922 ZJH 只写**真的变过**的键（判据在纯函数 abi::paramsToRollback，有单元用例）。
-    // 无差别把整份快照写回去，会让每个键都走一遍 setParam（置脏、审计、热更新下发），
-    // 把一次"什么都没改的取消"变成一整轮参数下发
-    const QVariantMap mapBack = abi::paramsToRollback(m_paramSnapshot, pNode->params);
-    int nDone = 0;
-    for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {
-        QString strErr;
-        QStringList lstFixes;
-        // 20260922 ZJH 走 setParam 而不是直接改 params：校验、钳位、置脏、审计、热更新回调
-        // 全在那一层。单个键失败不中断——**回滚要尽力把能退的都退回去**，
-        // 半途停下会留下一份新旧混杂的参数，比全退或全不退都糟。失败的记日志
-        if (m_solution.setParam(m_strStation, m_strNode, it.key(), it.value(), m_registry, &strErr, &lstFixes)) {
-            ++nDone;
-        } else {
-            QZ_LOGW("NodeSetupWindow", QStringLiteral("回滚参数 %1 失败（继续退其余的）：%2").arg(it.key(), strErr));
-        }
-    }
+    // 20260925 ZJH P1 复查 R3：逐节点各退各的（原先一份快照对"当前节点"求差，换过节点就写串）。
+    // 只写真的变过的键、走 setParam、单键失败不中断——这些原有的讲究原样搬进了 ParamSnapshots::rollback
+    const int nDone = m_snapshots.rollback(m_solution, m_registry);
     if (nDone > 0) {
         refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
         refreshRegionPage();
@@ -1788,9 +1770,16 @@ int NodeSetupWindow::revokeOnDowngrade() {
     // 20260925 ZJH 与 cancelClicked 那一支逐字同序：先退参数，**再**把快照作废（否则 closeEvent
     // 那道"还有没改完的"判断会再问一次），最后关窗。建模/区域会话由 closeEvent 里的 cancelAll 收尾
     const int nBack = rollbackParams();
-    m_bSnapshotValid = false;
+    m_snapshots.clear();
     close();
     return nBack;
+}
+
+void NodeSetupWindow::abandonForNewSolution() {
+    m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
+    if (!isVisible()) return;   // 没开：丢掉快照就够了
+    QZ_LOGI("NodeSetupWindow", QStringLiteral("换了配方，节点设置窗口（%1/%2）已关闭，未回滚").arg(m_strStation, m_strNode));
+    close();   // closeEvent 收掉图上交互、作废在途试跑、放开钉住的帧
 }
 
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {

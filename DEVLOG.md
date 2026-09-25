@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:10 - 取消回滚写串节点与审计记错人
+- **修改文件**: `src/09界面/节点设置/ParamSnapshots.h/.cpp`（新增）, `src/08权限/ScopedAuditActor.h`（新增）, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestParamSnapshots.cpp`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: P1 复查 R3。① 节点设置窗口只存一份快照、只在 open() 取，从节点栏换节点后「取消」/降权回滚拿 A 的快照退 B，把 A 的值写进 B、A 自己的改动反倒没退；改为 `ParamSnapshots` 按（工位, 节点）逐个存，第一次碰到时记，各退各的；窗口开着时再 open 不清旧快照。② 写测试时挖出：开窗时没写、按缺省在跑的键被改后取消退不回去（快照里没有这个键）；回滚两边先按规格补齐缺省再比。③ 取消后 A3c「本配方尚未设定」标记要还回去。④ 换配方时窗口作废（快照全丢、开着就关、不回滚），`abandonForNewSolution` 接 recipeChanged。⑤ 审计：强制退出调机态记在「系统」头上并写明按谁的身份核的，降权回滚的逐键改参记「系统（降权回滚）」，新增 `ScopedAuditActor` 守卫。用例 7 条
+- **关联功能**: 节点设置窗口 / 权限与审计
+
 ### 18:57 - 另存为丢流程层改动与脏标记
 - **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestRecipeDoc.cpp`
 - **修改类型**: 修改

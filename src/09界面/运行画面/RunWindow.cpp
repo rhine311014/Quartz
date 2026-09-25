@@ -25,6 +25,7 @@
 #include "Logger.h"
 #include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
 #include "PermGuard.h"    // 20260915 ZJH M8-T1：受控入口只问能力
+#include "ScopedAuditActor.h"   // 20260925 ZJH P1 复查 R3：强制退出调机态记在「系统」头上
 #include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
@@ -1164,9 +1165,15 @@ void RunWindow::enforceModeForRole() {
     //（他下次登录后点一下「调机」就回来了）。modeChanged 会驱动 applyAppMode 把整套界面摆回生产态、
     // 顶栏的段也一起拨回去；节点设置窗口由组合根按「取消」语义回滚并关掉（本类不认识它）
     AppMode::instance().forceMode(modeOk);
-    foundation::Audit::record(QStringLiteral("调机态（身份不够，强制退出）"),
-                              QString::fromLatin1(AppMode::modeName(modeNow)),
-                              QString::fromLatin1(AppMode::modeName(modeOk)));
+    {
+        // 20260925 ZJH P1 复查 R3：这件事是**系统**做的，记在「系统」头上，并写明是按谁的身份核的。
+        // 原先直接 record：本槽在构造时就连上了 userChanged，排在组合根的 Audit::setUser 前面跑，
+        // 于是注销时这条记在**刚注销的那位工程师**头上——他没做这件事，这件事正是因为他走了才发生的
+        const ScopedAuditActor actor(QStringLiteral("系统"));
+        foundation::Audit::record(QStringLiteral("调机态（%1 无调机权限，强制退出）").arg(PermGuard::instance().user()),
+                                  QString::fromLatin1(AppMode::modeName(modeNow)),
+                                  QString::fromLatin1(AppMode::modeName(modeOk)));
+    }
     // 20260925 ZJH 说清楚发生了什么、怎么回来。开机时（上次停在调机态、开机身份是操作员）也走这里，
     // 这句话对两种情形都成立
     // 20260925 ZJH A5b：forceMode 触发的 applyAppMode 可能刚比出「本次新停用」的提醒——合并进这一句，
