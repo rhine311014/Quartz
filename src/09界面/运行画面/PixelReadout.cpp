@@ -13,9 +13,10 @@ QString valueText(double d) {
 }
 }
 
-QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const QVector<double>& vecVals) {
+QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const QVector<double>& vecVals,
+                         const QString& strLabel) {
     if (nW <= 0 || nH <= 0) return QString();   // 没有底图：什么都不写
-    const QString strSize = QStringLiteral("底图 %1×%2").arg(nW).arg(nH);
+    const QString strSize = QStringLiteral("%1 %2×%3").arg(strLabel).arg(nW).arg(nH);   // 20260925 ZJH B5：前缀可换
     if (!bInside) return strSize;               // 鼠标在图外：只报尺寸
     QString strText = QStringLiteral("%1 · x %2 y %3").arg(strSize).arg(nCol).arg(nRow);
     if (vecVals.isEmpty()) return strText;      // 取不到值：坐标照报

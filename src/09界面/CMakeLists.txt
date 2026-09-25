@@ -161,6 +161,9 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B2：引用参数的「选…」——候选（纯逻辑，TestFieldPicker.cpp）与选择窗
     # 20260925 ZJH B4：按钮语气（普通 / 主色 / 琥珀）集中一处设
     主题/ButtonTone.h
+    # 20260925 ZJH B5：预览「底图 / 输入 / 输出」的可切选项（纯函数，TestNodeImageViews.cpp）
+    编辑器/NodeImageViews.h
+    编辑器/NodeImageViews.cpp
     编辑器/FieldPicker.h
     编辑器/FieldPicker.cpp
     编辑器/FieldPickerDialog.h

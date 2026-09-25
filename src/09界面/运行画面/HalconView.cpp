@@ -131,6 +131,7 @@ void HalconView::clear() {
     m_bEditRegion = false;
     m_hoEditRegion = HalconCpp::HRegion();  // 20260907 ZJH 同上，释放编辑区域对象
     m_strEditColor.clear();
+    dropOverrideForBaseChange();   // 20260925 ZJH B5：画面归零，替身一并撤（它描述的是被清掉的那张底图）
     redraw();
 }
 
@@ -173,6 +174,9 @@ void HalconView::fitToWindow() {
 void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
     m_hoStatic = hoImage;
     m_bStatic = true;
+    // 20260925 ZJH B5：有替身时画面上是替身，换底图不改画面图幅，只重画一次。替身留不留由宿主定（见头文件）：
+    // 节点设置窗口试跑回填时先留着旧替身、紧接着换上新的，中间不闪一下底图
+    if (hasDisplayOverride()) { redraw(); return; }
     try {
         const int nW = static_cast<int>(hoImage.Width().L()), nH = static_cast<int>(hoImage.Height().L());
         if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }   // fitToWindow 内部 redraw
@@ -182,6 +186,7 @@ void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
     redraw();
 }
 void HalconView::endStaticImage() {
+    dropOverrideForBaseChange();   // 20260925 ZJH B5：退出静态模式 = 画面要回实况帧，替身不能挂着
     m_bStatic = false;
     m_hoStatic = HalconCpp::HImage();       // 20260907 ZJH 修复轮 1 minor(a)：静态图会话结束，释放持有的 HALCON 对象，不留着已经不代表任何东西的老图
     m_vecStaticOverlays.clear();
@@ -207,6 +212,9 @@ void HalconView::endStaticImage() {
 // 这里把宿主那一层连同它的叠加一起压栈，剩下的直接复用 beginStaticImage —— 换图、尺寸变化就重新 fit，
 // 两条路只有一份实现，不会在"什么时候该 fitToWindow"这种细节上分叉
 void HalconView::pushStaticImage(const HalconCpp::HImage& hoImage) {
+    // 20260925 ZJH B5：会话要在**它自己那张参考图**上画，替身先撤；m_nImgW/H 此刻还是替身的图幅，
+    // 下面 beginStaticImage 按它比较——比的正是「画面上原来那张」与「会话这张」，该重新适配就会适配
+    dropOverrideForBaseChange();
     m_vecStaticStack.push_back(StaticLayer{m_hoStatic, m_vecStaticOverlays, m_bStatic});
     beginStaticImage(hoImage);
 }
@@ -214,6 +222,7 @@ void HalconView::pushStaticImage(const HalconCpp::HImage& hoImage) {
 // 20260921 ZJH 弹回上一层。注意这里**不能**转调 endStaticImage()：那个函数的语义是"退出静态图模式"，
 // 正是它把画面扔回空实况帧造成黑屏的
 void HalconView::popStaticImage() {
+    dropOverrideForBaseChange();   // 20260925 ZJH B5：理论上会话期间不会有替身（宿主把切换器禁了），防一手
     // 没人压过栈：说明调用方并不在嵌套会话里，退化成老行为，不把这次调用吞掉
     if (m_vecStaticStack.isEmpty()) { endStaticImage(); return; }
     const StaticLayer layer = m_vecStaticStack.takeLast();
@@ -236,6 +245,52 @@ void HalconView::popStaticImage() {
     }
     redraw();
 }
+// 20260925 ZJH B5：显示替身。契约见头文件 setDisplayOverride 的注释
+void HalconView::setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDrawOverlays, const QString& strReadoutLabel) {
+    // 传未初始化的图 = 撤替身，调用方不用分两次调
+    if (!hoImage.IsInitialized()) { clearDisplayOverride(); return; }
+    m_hoOverride = hoImage;                 // 只拷句柄：像素的寿命由调用方连同它的 keepAlive 一起持有
+    m_bOverrideOverlays = bDrawOverlays;
+    m_strOverrideLabel = strReadoutLabel;
+    adoptDisplayedSize();
+}
+
+void HalconView::clearDisplayOverride() {
+    if (!m_hoOverride.IsInitialized()) return;   // 本来就没有替身：不白重画一遍
+    m_hoOverride = HalconCpp::HImage();
+    m_bOverrideOverlays = false;
+    m_strOverrideLabel.clear();
+    adoptDisplayedSize();   // 底图与替身图幅可能不同（几何校正、图像变换）：按底图重新适配
+}
+
+void HalconView::dropOverrideForBaseChange() {
+    if (!m_hoOverride.IsInitialized()) return;
+    m_hoOverride = HalconCpp::HImage();
+    m_bOverrideOverlays = false;
+    m_strOverrideLabel.clear();
+    emit displayOverrideCleared();   // 不重画：调用处（压层/弹层/退出静态/clear）紧接着自己会画
+}
+
+HalconCpp::HImage HalconView::displayedImage() const {
+    if (m_hoOverride.IsInitialized()) return m_hoOverride;
+    if (m_bStatic) return m_hoStatic;
+    return m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage();
+}
+
+void HalconView::adoptDisplayedSize() {
+    const HalconCpp::HImage hoShow = displayedImage();
+    if (hoShow.IsInitialized()) {
+        try {
+            const int nW = static_cast<int>(hoShow.Width().L()), nH = static_cast<int>(hoShow.Height().L());
+            // 图幅变了才重新适配（fitToWindow 内部会重画）；没变保留缩放与位置——切图对比的就是同一块
+            if (nW != m_nImgW || nH != m_nImgH) { m_nImgW = nW; m_nImgH = nH; fitToWindow(); return; }
+        } catch (HalconCpp::HException& e) {
+            QZ_LOGW("HalconView", QStringLiteral("显示图尺寸读取失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
+    }
+    redraw();
+}
+
 void HalconView::setStaticOverlays(const QVector<abi::OverlayItem>& vec) { m_vecStaticOverlays = vec; redraw(); }
 void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) {
     // 20260907 ZJH 修复轮 1 Important 2：头文件承诺"传空区域等价于 clearEditRegion()"，原实现却无条件把
@@ -262,6 +317,12 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
     // 20260904 ZJH 已经在编辑另一个 ROI：先按"取消"结束上一个，不留悬挂的 drawing object，也不让两个 ROI
     // 编辑叠在一起（画面上会出现两套手柄，谁都拖不清楚）
     if (m_pDrawing) endRoiEdit(false);
+    // 20260925 ZJH B5：ROI 一律画在底图上（训练、算子读的都是它）。画面此刻若是替身（输入/输出图），先撤回底图
+    // ——图幅可能不同，要按底图重新适配，所以走会重画的 clearDisplayOverride，而不是只清字段
+    if (hasDisplayOverride()) {
+        clearDisplayOverride();
+        emit displayOverrideCleared();
+    }
     if (!m_pWindow) {
         // 20260904 ZJH 没窗口没法挂 drawing object（开窗失败，或还没到第一次 showEvent）：视为取消，不静默吞掉
         QZ_LOGW("HalconView", QStringLiteral("beginRoiEdit 取消：窗口未就绪"));
@@ -709,7 +770,8 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
     if (bInsideWidget && nNow - m_nLastReadoutMs < 33) return;
     m_nLastReadoutMs = nNow;
     // 当前底图：静态会话（节点设置窗口的工作图、编辑掩模）画的是 m_hoStatic，否则是实况帧
-    const HalconCpp::HImage hoImg = m_bStatic ? m_hoStatic : (m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage());
+    // 20260925 ZJH B5：有替身时读替身（画面上是它），前缀写替身的名字
+    const HalconCpp::HImage hoImg = displayedImage();
     if (m_nImgW <= 0 || m_nImgH <= 0 || !hoImg.IsInitialized()) {
         emit cursorReadout(QString());   // 没有底图
         return;
@@ -735,7 +797,8 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
             }
         }
     }
-    emit cursorReadout(pixelReadoutText(m_nImgW, m_nImgH, bInside, nRow, nCol, vecVals));
+    const QString strLabel = hasDisplayOverride() && !m_strOverrideLabel.isEmpty() ? m_strOverrideLabel : QStringLiteral("底图");
+    emit cursorReadout(pixelReadoutText(m_nImgW, m_nImgH, bInside, nRow, nCol, vecVals, strLabel));
 }
 
 void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
@@ -931,7 +994,9 @@ void HalconView::redraw() {
     try {
         // 20260907 ZJH SM P2 Task 6：静态图会话（m_bStatic）时即使 m_pFrame 为空也有图可画（底图是
         // m_hoStatic，不是 m_pFrame->hoImage）——两个条件都要满足才走"没帧可画"这条清屏分支
-        if (!m_bStatic && !m_pFrame) {
+        // 20260925 ZJH B5：有替身时照样有图可画（替身不依赖 m_pFrame）
+        const bool bOverride = m_hoOverride.IsInitialized();
+        if (!bOverride && !m_bStatic && !m_pFrame) {
             // 20260904 ZJH 没帧可画（方案刚启动/相机还没出第一帧/桥在途丢帧后一直没补上）：清空窗口，别留着
             // 上一次的残影误导操作员以为还是当前帧
             m_pWindow->ClearWindow();
@@ -952,11 +1017,15 @@ void HalconView::redraw() {
         // 20260909 ZJH U1-e A 修复轮 1（I1 纵深防御）：底图未初始化时**跳过 DispObj 但继续往下走**——
         // 关键在于不能让这一句抛出去，否则后面的叠加、编辑区域、以及末尾那次 FlushBuffer() 全被跳过，
         // 屏幕保持着上一次的内容（一张过期的图），而不是本该看到的"清屏后什么都没有"。同 :193 的写法
-        const HalconCpp::HImage& hoBase = m_bStatic ? m_hoStatic : m_pFrame->hoImage;
+        // 20260925 ZJH B5：有替身画替身（displayedImage 的次序：替身 → 静态底图 → 实况帧）
+        const HalconCpp::HImage hoBase = displayedImage();
         if (hoBase.IsInitialized()) m_pWindow->DispObj(hoBase);
         // 20260907 ZJH 静态图期间叠加图元换成 m_vecStaticOverlays（独立数据源，见该成员声明处注释），且不过
         // 节点过滤——静态图场景（编辑/检视）没有"选中节点"这个上下文，全部画出来
-        if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();
+        // 20260925 ZJH B5：替身是输出图时一律不画叠加——算子的叠加坐标在它的输入坐标系里
+        if (!bOverride || m_bOverrideOverlays) {
+            if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();
+        }
         if (m_bEditRegion) {
             // 20260907 ZJH 累计区域半透明填充：HALCON set_color 接受 '#rrggbbaa'；老驱动不认 alpha 时退回实心边框，不让会话画不出来
             // 20260907 ZJH 修复轮 1 minor(c)：catch 分支第一句先把画笔模式复位成 margin，再去尝试 SetColor("yellow")——

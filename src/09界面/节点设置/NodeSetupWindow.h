@@ -147,7 +147,9 @@ private:
     void runAction(const QString& strAction, const QString& strKey);
     // 20260909 ZJH 换工作图的唯一出口（四个来源都走它）：存一份 → 交给视图适配器（控制器的参考图/会话底图
     // 从这里取）→ 换预览底图。会话进行中时**不换底图**（底图归会话所有），只更新前两步
-    void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource);
+    // 20260925 ZJH B5：bKeepImages 只有试跑回填那一路传真——新的一批图紧跟着就到，先留着旧的免得画面闪一下底图；
+    // 其余来源（换图、抓帧、参考图、标准形状）换了工作图，上一轮的输入/输出图就不再对应画面，一律扔掉
+    void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource, bool bKeepImages = false);
     // 20260922 ZJH 没有实况帧时退回本节点上次建模用的参考图（用户 09-22：「加载进来不显示图像」）。
     // 成功载入返回 true；没训练过 / 文件读不出来返回 false，由调用方按"无工作图"处理
     bool fallBackToReferenceImage();
@@ -283,6 +285,16 @@ private:
     // 空 = 没有可退的，「取消」什么都不做，不是出错
     ParamSnapshots         m_snapshots;
     QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+
+    // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png）：预览切「底图 / 输入 / 输出」。只换画面（HalconView 的显示替身），
+    // 工作图 m_hoWork、训练、ROI、下一轮试跑的帧一概不动
+    QHash<QString, HalconCpp::HImage> m_mapLastImages;   // 上一次成功试跑的全部图（LocalRunResult::images），键 = 节点.字段
+    abi::FramePtr m_pLastImagesKeep;   // 同一次结果的 view.pFrame：与上面的图**一起**持（Frame.h:30-33，图可能坐落在相机池块上）
+    int  m_nViewWanted = 0;            // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）；
+                                       // 本头文件只前置声明 PreviewStrip，存整数免得为一个枚举引整个部件头
+    int  m_nOutputWanted = 0;          // 想看第几张输出（多张时的下拉）
+    void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
+    void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图
 
     // 20260925 ZJH A6（阿丘模块对话框底栏左侧「执行 · OK/NG · 耗时」）：左下角常驻的「本节点」胶囊。
     // 原先试跑结论只写在提示行里，二十多处别的提示会把它冲掉，而且只报总耗时——本节点自己多慢在这个窗口里

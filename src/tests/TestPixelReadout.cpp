@@ -14,3 +14,10 @@ TEST_CASE("B1 像素读数: 灰度 / RGB / 浮点 / 图外 / 没有底图") {
     CHECK(pixelReadoutText(640, 480, true, 1, 2, {0.123456}) == QStringLiteral("底图 640×480 · x 2 y 1 · 灰度 0.12346"));
     CHECK(pixelReadoutText(640, 480, true, 1, 2, {}) == QStringLiteral("底图 640×480 · x 2 y 1"));   // 取不到值：坐标照报
 }
+
+// 20260925 ZJH B5：前缀跟着预览切的那张图走（底图 / 输入 / 输出），缺省仍是「底图」
+TEST_CASE("B5 像素读数: 前缀可换") {
+    CHECK(pixelReadoutText(640, 480, false, 0, 0, {}, QStringLiteral("输出")) == QStringLiteral("输出 640×480"));
+    CHECK(pixelReadoutText(640, 480, true, 1, 2, {7}, QStringLiteral("输入")) == QStringLiteral("输入 640×480 · x 2 y 1 · 灰度 7"));
+    CHECK(pixelReadoutText(640, 480, false, 0, 0, {}).startsWith(QStringLiteral("底图 ")));
+}

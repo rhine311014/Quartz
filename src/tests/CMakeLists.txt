@@ -402,6 +402,8 @@ add_executable(quartz_tests
     TestFooterText.cpp
     # 20260925 ZJH B1：像素读数文字
     TestPixelReadout.cpp
+    # 20260925 ZJH B5：预览可切选项——输入取 imageFrom、输出按声明顺序只列写出的
+    TestNodeImageViews.cpp
     # 20260925 ZJH B2：「选…」的候选：上游全部节点（BFS）、数值过滤、哪些参数给按钮、试跑值预览
     TestFieldPicker.cpp
     # 20260909 ZJH U1-d Task 7（终审 m4）：LocalRunHint 三函数——编辑器与节点设置窗口共用的那句提示。

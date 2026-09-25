@@ -14,6 +14,9 @@ namespace quartz::ui {
 // bInside   —— 鼠标是否在图内；不在时只报尺寸
 // nRow/nCol —— 像素坐标（行、列）；读数写 x = 列、y = 行，与 HALCON / 阿丘一致
 // vecVals   —— 该像素各通道的值：1 通道写「灰度」，3 通道写「RGB a,b,c」，其余逗号相连；空 = 取不到，不写值
-QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const QVector<double>& vecVals);
+// strLabel  —— 读数前缀，说明读的是哪张图。20260925 ZJH B5：预览可切「底图 / 输入 / 输出」，前缀跟着切，
+//              免得用户对着输出图读数、却以为读的是底图
+QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const QVector<double>& vecVals,
+                         const QString& strLabel = QStringLiteral("底图"));
 
 }

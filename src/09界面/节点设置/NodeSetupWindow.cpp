@@ -2,6 +2,8 @@
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
+#include "NodeImageViews.h"   // 20260925 ZJH B5：本节点可切到哪几张图
+#include <QSet>               // 20260925 ZJH B5：这一轮结果里有的图键
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
@@ -383,6 +385,12 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 预览条：确定/取消只负责把动作转成 endRoiEdit，真正的界面收尾统一由控制器在 roiEdited /
     // roiEditCancelled 两个槽里做（同编辑器的既有分工——按钮不自己收拾界面，否则"确定"与"HALCON 自己把编辑
     // 结束掉"两条路径会各留一套收尾逻辑，迟早改歪一边）
+    // 20260925 ZJH B5：用户点了「底图 / 输入 / 输出」。记下想看哪张（下一轮试跑回来还按它摆），再换画面
+    connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
+        m_nViewWanted = static_cast<int>(view);
+        m_nOutputWanted = nOutput;
+        applyImageView();
+    });
     connect(m_pPreview, &PreviewStrip::roiAccept, this, [this] { m_pPreview->view()->endRoiEdit(true); });
     connect(m_pPreview, &PreviewStrip::roiCancel, this, [this] { m_pPreview->view()->endRoiEdit(false); });
     // 20260909 ZJH 冻结键：本窗口没有"实时画面"可回（底图永远是静态工作图），所以这里不像编辑器那样还要处理
@@ -430,8 +438,18 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 节点的画面上就是假信息（同 FlowEditController 的世代号，理由逐字相同）
     ++m_nLocalEpoch;
 
+    // 20260925 ZJH B5：换了**工位**，上一轮的图是另一条流程的——节点名可能重名（两个工位都有「预处理」），
+    // 按键去取会取到别人的图。只换节点（同工位）时留着：用户跑完再改选别的节点，不必重跑就能看它的输入/输出
+    if (strStation != m_strStation) {
+        m_mapLastImages.clear();
+        m_pLastImagesKeep.reset();
+    }
     m_strStation = strStation;
     m_strNode    = strNode;
+    // 20260925 ZJH B5：换了节点，从底图看起——「输出」对不同节点是不同的东西，沿用上一个节点的选择没有意义
+    m_nViewWanted = 0;
+    m_nOutputWanted = 0;
+    applyImageView();
     // 20260925 ZJH A6：换了目标节点，胶囊清回「--」。不清的话它会挂着上一个节点的结论——
     // 那一轮的结果也已经被上面 ++m_nLocalEpoch 作废，回来了也不会再写
     setPill(NodePill{});
@@ -750,8 +768,55 @@ bool NodeSetupWindow::fallBackToReferenceImage() {
     return true;
 }
 
-void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource) {
+// 20260925 ZJH B5：扔掉上一轮的图并把画面摆回底图。「想看哪张」不清——用户选了「输出」，换一张工作图再跑一轮，
+// 回来的还是输出，不用再点一次
+void NodeSetupWindow::dropLastImages() {
+    m_mapLastImages.clear();
+    m_pLastImagesKeep.reset();
+    applyImageView();   // 没有图可切：整组收起，替身撤掉
+}
+
+void NodeSetupWindow::applyImageView() {
+    // ① 本节点这一轮能切到哪几张
+    NodeImageViews views;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (pNode && !m_mapLastImages.isEmpty()) {
+        QSet<QString> setKeys;
+        for (auto it = m_mapLastImages.cbegin(); it != m_mapLastImages.cend(); ++it) setKeys.insert(it.key());
+        views = nodeImageViews(*pNode, m_registry.outputFields(pNode->strType), setKeys, baseImageKey(pDef->flow));
+    }
+    QStringList lstOutputs;
+    for (const NodeImageOutput& out : views.vecOutputs) lstOutputs << out.strDisplay;
+    m_pPreview->setImageViews(views.strInputKey, lstOutputs);
+    m_pPreview->setImageViewsEnabled(!m_bSessionActive);
+    HalconView* pView = m_pPreview->view();
+    // ② 图上编辑会话期间画面归会话：开关摆「底图」并置灰，画面不碰（替身在会话压层 / 开始 ROI 编辑时已被视图撤掉）
+    if (m_bSessionActive) {
+        m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
+        return;
+    }
+    // ③ 想看的那张这一轮没有（节点没跑到、跑失败、换了工作图）：先落回底图。「想看哪张」记着不改，下一轮有了自动回去
+    PreviewStrip::ImageView view = static_cast<PreviewStrip::ImageView>(m_nViewWanted);
+    int nOutput = m_nOutputWanted;
+    if (view == PreviewStrip::ImageView::Input && views.strInputKey.isEmpty()) view = PreviewStrip::ImageView::Base;
+    if (view == PreviewStrip::ImageView::Output && views.vecOutputs.isEmpty()) view = PreviewStrip::ImageView::Base;
+    if (nOutput < 0 || nOutput >= views.vecOutputs.size()) nOutput = 0;   // 输出张数变了（勾掉了某张）：退到第一张
+    m_pPreview->setImageView(view, nOutput);
+    // ④ 换画面。输入带本节点叠加（算子的叠加坐标在它的输入图上）；输出一律不画叠加
+    if (view == PreviewStrip::ImageView::Input)
+        pView->setDisplayOverride(m_mapLastImages.value(views.strInputKey), true, QStringLiteral("输入"));
+    else if (view == PreviewStrip::ImageView::Output)
+        pView->setDisplayOverride(m_mapLastImages.value(views.vecOutputs[nOutput].strKey), false, QStringLiteral("输出"));
+    else
+        pView->clearDisplayOverride();
+}
+
+void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource, bool bKeepImages) {
     m_hoWork = hoImage;
+    // 20260925 ZJH B5：见头文件 bKeepImages 的注释。排在「会话中不换底图」那条早退之前：图扔掉这件事与画面无关，
+    // 会话中换了工作图（试跑回填以外的路在会话期都禁着，防一手）也得扔
+    if (!bKeepImages) dropLastImages();
     // 20260909 ZJH 交给视图适配器：控制器要的参考图（训练）与会话底图（掩模/负区域/检视）都经
     // ISetupView::workingImage() 取，设了它之后那条路才拿得到本窗口这张静态工作图而不是"预览条当前帧"（永远空）
     m_pSetupView->setWorkingImage(m_hoWork);
@@ -984,7 +1049,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     if (result.view.pFrame) {
         try {
             if (result.view.pFrame->hoImage.IsInitialized())
-                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), QStringLiteral("试跑回填"));
+                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), QStringLiteral("试跑回填"), true);   // 20260925 ZJH B5：新图紧跟着到
         } catch (HalconCpp::HException& e) {
             // 20260909 ZJH 回填失败不影响这次结果的其余部分（叠加/摘要/提示照常）：保留原来那张工作图，只记日志
             QZ_LOGW("NodeSetupWindow", QStringLiteral("本地结果源图回填失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
@@ -992,6 +1057,11 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    // 20260925 ZJH B5：这一轮的全部图连同 view.pFrame 一起留下（寿命契约见 LocalRunResult::images），按用户想看的那张摆画面。
+    // 失败的两条早退（上面 !bOk / 没显示包）不走到这里：与「画面一个像素都不动」同一口径，上一轮的图照旧
+    m_mapLastImages = result.images;
+    m_pLastImagesKeep = result.view.pFrame;
+    applyImageView();
     bool bSpecificHint = false;   // 20260925 ZJH A6：下面写过更具体的一句（幅值曲线为什么没有）就不再用结论盖掉它
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
     // 正在拖的手柄，换底图或重画都会把它毁掉（同 FlowEditController 修复轮 1 的 C1）。此时只更新提示行
@@ -1150,6 +1220,11 @@ void NodeSetupWindow::onSessionStateChanged(bool bActive) {
     // 修复后：缓存这次通知的事实值，收尾那一下记的就是 false，四键当场恢复
     m_bSessionActive = bActive;
     refreshBarEnabled();
+    // 20260925 ZJH B5：会话开始——切换器置灰、摆回「底图」（替身已被视图自己撤掉：会话压层 / 开始 ROI 编辑都会撤）。
+    // 会话结束——**延后一拍**再按用户想看的那张摆回去：普通 ROI 编辑收尾时本信号是在 HalconView::endRoiEdit 的
+    // 调用栈里发的（见上面 C1 的推演），此刻 drawing object 还没拆完，不在它底下换画面
+    if (bActive) applyImageView();
+    else QTimer::singleShot(0, this, [this] { applyImageView(); });
     // 20260919 ZJH 建模页的按钮跟着一起禁启：会话期再开一个 drawing object 会顶掉用户正在画的那个。
     // 与工具条同一时刻算，两处看到的"忙不忙"永远是同一个事实
     refreshModelPage();
@@ -1886,6 +1961,7 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260909 ZJH 放开钉住的那一帧：它占着一块相机池块，窗口隐藏期间不该继续持有（设计 §5.3 的池块预算按
     // "运行格 + 编辑器预览 + 本窗口"算，关窗还攥着就是白占一块）。下次打开后 onFlushed 会重新记
     m_pLastLive.reset();
+    dropLastImages();   // 20260925 ZJH B5：上一轮的图（可能钉着相机池块）同样放手；下次打开会重新试跑
     // 20260909 ZJH 不存盘（设计 §5.1 明文）：本窗口改的参数已经热更新进方案并置了脏，落盘由退出路径按
     // 「脏则存」统一处理（RunWindow/FlowEditController 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
     hide();

@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 22:09 - 预览切底图/输入/输出
+- **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/NodeImageViews.h/.cpp`（新增）, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/运行画面/PixelReadout.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestNodeImageViews.cpp`（新增）, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestPixelReadout.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: B5（阿丘 txcz.png / gdlt.png）。12 个出图算子的输出原先界面上一张都看不到。① 本地执行器把结果表里各节点写出的图（句柄，不拷像素）放进 LocalRunResult::images，键由各算子 outputFields 枚举（不动 ResultTable 这个 ABI 头）；这一轮失败的节点不收（单跑模式下表里是它上一轮的旧图）。② HalconView 加「显示替身」：只换画面上画哪张，底图/工作图/训练/ROI/下一轮试跑的帧一概不动；替身是输出图时不画叠加；会话压层、开始 ROI 编辑、退出静态模式、clear 时视图自己撤替身并发信号。③ 节点设置窗口预览条标题行加「底图 | 输入 | 输出」：输入取本节点 imageFrom 指的那张（不是底图——取图→预处理→去模糊里，去模糊的输入是预处理的输出）；输出多张时旁边出下拉；会话期置灰；换节点回底图、换工位清图、换工作图清图；「想看哪张」跨试跑保留；试跑失败画面不动。④ 像素读数前缀跟着换（底图/输入/输出）。编辑器那个预览条不接（画面在实况/冻结两态间切，另议）
+- **关联功能**: 节点设置窗口 / 本地试跑
+
 ### 21:48 - 按钮语义：主色、琥珀、禁用可辨
 - **修改文件**: `src/09界面/主题/ButtonTone.h`（新增）, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTheme.cpp`, `src/tests/TestThemeContrast.cpp`
 - **修改类型**: 新增/修改
