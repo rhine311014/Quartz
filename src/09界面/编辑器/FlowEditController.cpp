@@ -6,6 +6,7 @@
 #include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
+#include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
 #include "AppSettings.h"   // 20260925 ZJH A8：改参自动重跑与节点设置窗口共用「改参自动运行」开关
 #include <QTimer>          // 20260925 ZJH A8：改参自动重跑的去抖
 #include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
@@ -88,6 +89,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。运行画面那一份是只读的，编辑器这一份是唯一能改配方的地方
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
+    // 20260925 ZJH B2：「选…」的上游候选按**草稿**算（刚连上还没应用的线也算），值取上一次本地试跑
+    m_pProps->setFlowProvider([this] { return m_model.flow(); });
+    m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
 
     m_pMidSplit = new QSplitter(Qt::Vertical, this);
     m_pMidSplit->addWidget(m_pCanvas);
@@ -1008,6 +1012,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         return;
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
+    m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
     refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
     // 20260925 ZJH A6：清单底部常驻这次的整条合计。顶栏那句 5 秒后就清空，逐节点结果清单与卡片上一直都有，

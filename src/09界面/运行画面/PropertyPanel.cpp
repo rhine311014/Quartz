@@ -1,4 +1,6 @@
 #include "PropertyPanel.h"
+#include "FieldPickerDialog.h"   // 20260925 ZJH B2：引用参数的「选…」
+#include "NodeRefs.h"            // 20260925 ZJH B2：NodeRefFormat
 
 #include "Paths.h"   // 20260918 ZJH P2：路径框的兜底起始目录 = recipes
 
@@ -468,6 +470,47 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
                 const QStringList lstSel = splitMultiKeys(pLine->text(), lstCand, &lstRest);
                 QString strNew;
                 if (!pickMultiKeys(this, strLabel, strTip, lstSel, lstRest, &strNew)) return;   // 取消
+                pLine->setText(strNew);
+                commitFromEditor(strKey, strNew);
+            });
+            return pWrap;
+        } else if (row.nRefFormat >= 0) {
+            // 20260925 ZJH B2（阿丘「变量链接」）：**引用参数给「选…」**——上游节点与它们的输出字段列出来点，
+            // 不用再先记住上游叫什么、字段名怎么拼。文本框照旧留着：短的直接敲比开窗快，也能粘贴
+            auto* pWrap = new QWidget();
+            auto* pLay = new QHBoxLayout(pWrap);
+            pLay->setContentsMargins(0, 0, 0, 0);
+            pLay->setSpacing(4);
+            auto* pLine = new QLineEdit(pWrap);
+            pLine->setText(row.varValue.toString());
+            auto* pBtn = new QPushButton(QStringLiteral("选…"), pWrap);
+            pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);   // 同「选择…」那条注释：别给最小宽
+            pBtn->setToolTip(QStringLiteral("从上游节点与它们的输出里选"));
+            pLay->addWidget(pLine, 1);
+            pLay->addWidget(pBtn, 0);
+            const QString strKey = row.strKey;
+            const QString strLabel = row.strLabel;
+            const int nFormat = row.nRefFormat;
+            connect(pLine, &QLineEdit::editingFinished, this, [this, pLine, strKey]() {
+                commitFromEditor(strKey, pLine->text());   // 手敲/粘贴照旧走同一条提交通路
+            });
+            connect(pBtn, &QPushButton::clicked, this, [this, pLine, strKey, strLabel, nFormat]() {
+                // 流程：宿主给的（编辑器给草稿，刚连的线也算），没给就用方案现行的
+                vision::Flow flow;
+                if (m_fnFlow) {
+                    flow = m_fnFlow();
+                } else if (const vision::StationDef* pDef = m_solution.station(m_model.station())) {
+                    flow = pDef->flow;
+                }
+                const QString strNode = m_model.node();
+                const auto fmt = static_cast<vision::NodeRefFormat>(nFormat);
+                const bool bFields = (fmt == vision::NodeRefFormat::FieldRef || fmt == vision::NodeRefFormat::Template);
+                // 判定规则比的是数：只列数值输出；发送模板什么都能拼
+                const QVector<FieldCand> vecFields =
+                    bFields ? fieldCandidates(flow, m_registry, strNode, fmt == vision::NodeRefFormat::FieldRef) : QVector<FieldCand>();
+                QString strNew;
+                if (!pickNodeRef(this, strLabel, nFormat, upstreamNodes(flow, strNode), vecFields, m_fnFieldValue,
+                                 pLine->text(), &strNew)) return;   // 取消
                 pLine->setText(strNew);
                 commitFromEditor(strKey, strNew);
             });

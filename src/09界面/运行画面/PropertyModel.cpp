@@ -1,4 +1,5 @@
 #include "PropertyModel.h"
+#include "FieldPicker.h"   // 20260925 ZJH B2：pickerFormatOf
 #include <algorithm>   // 20260922 ZJH fallbackTip 里 std::max 钳小数位
 
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：「输入图键」的下拉候选要问"谁出图"
@@ -117,6 +118,8 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         PropertyRow row;
         row.strKey = spec.strKey; row.strLabel = spec.strLabel; row.strGroup = spec.strGroup; row.strTip = spec.strTip; row.strSuffix = spec.strSuffix;
         row.tier = spec.tier; row.type = spec.type;
+        // 20260925 ZJH B2：文本参数里哪些是节点引用（查 NodeRefs 那张表），面板据此给「选…」
+        if (spec.type == abi::ParamType::Text) row.nRefFormat = pickerFormatOf(pNode->strType, spec.strKey);
         row.varMin = spec.varMin; row.varMax = spec.varMax; row.varDefault = spec.varDefault;
         row.nDecimals = spec.nDecimals; row.lstEnumText = spec.lstEnumText; row.lstEnumValue = spec.lstEnumValue;
         row.strDependKey = spec.strDependKey; row.lstShowWhen = spec.lstShowWhen; row.bOddOnly = spec.bOddOnly;

@@ -32,6 +32,7 @@
 #include "NodeSetupWindow.h"
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
+#include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -765,6 +766,16 @@ int main(int argc, char* argv[]) {
                     // 20260925 ZJH B1：QUARTZ_DEV_HOVER=1 → 再过 2.5 s 给窗口里每个图像视图的正中送一个鼠标移动事件，
                     // 截图夹具据此看得到像素读数。直接在 Qt 事件层送，不动真鼠标——夹具绝不碰用户的桌面；
                     // 投递 WM_MOUSEMOVE 那条路试过不通（Qt 6 的鼠标走指针消息）
+                    // 20260925 ZJH B2：QUARTZ_DEV_CLICK=<按钮文字> → 3 s 后点一下窗口里第一个这个文字的按钮，
+                    // 截图夹具据此截到它弹出的窗（例如「选…」的字段选择窗）。同样只在 Qt 事件层，不动真鼠标
+                    const QString strDevClick = qEnvironmentVariable("QUARTZ_DEV_CLICK");
+                    if (!strDevClick.isEmpty()) {
+                        QTimer::singleShot(3000, &setup, [&setup, strDevClick] {
+                            for (QPushButton* pBtn : setup.findChildren<QPushButton*>()) {
+                                if (pBtn->isVisible() && pBtn->text() == strDevClick) { pBtn->click(); break; }
+                            }
+                        });
+                    }
                     if (qEnvironmentVariable("QUARTZ_DEV_HOVER") == QLatin1String("1")) {
                         QTimer::singleShot(2500, &setup, [&setup] {
                             for (quartz::ui::HalconView* pView : setup.findChildren<quartz::ui::HalconView*>()) {

@@ -282,6 +282,7 @@ private:
     // 改成按（工位, 节点）逐个存：开窗后每碰到一个节点，在第一次碰到时记下（见 ParamSnapshots.h）。
     // 空 = 没有可退的，「取消」什么都不做，不是出错
     ParamSnapshots         m_snapshots;
+    QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
 
     // 20260925 ZJH A6（阿丘模块对话框底栏左侧「执行 · OK/NG · 耗时」）：左下角常驻的「本节点」胶囊。
     // 原先试跑结论只写在提示行里，二十多处别的提示会把它冲掉，而且只报总耗时——本节点自己多慢在这个窗口里

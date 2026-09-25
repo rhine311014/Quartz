@@ -158,6 +158,11 @@ add_library(quartz_ui STATIC
     # 纯函数，TestRunSummary.cpp 离屏钉住
     编辑器/RunSummary.h
     编辑器/RunSummary.cpp
+    # 20260925 ZJH B2：引用参数的「选…」——候选（纯逻辑，TestFieldPicker.cpp）与选择窗
+    编辑器/FieldPicker.h
+    编辑器/FieldPicker.cpp
+    编辑器/FieldPickerDialog.h
+    编辑器/FieldPickerDialog.cpp
     # 20260909 ZJH U1-d Task 4：节点设置控制器——训练链/掩模-负区域会话/检视/ROI 收放从 FlowEditController 整段搬出，
     # 画面依赖走 ISetupView（编辑器给 PreviewStrip 的薄适配器，单元测试给假视图），供 Task 5 的独立设置窗口复用。
     # NodeSetupController.h 含 Q_OBJECT（QObject 派生，有 public slots 与两个信号），靠顶层 CMAKE_AUTOMOC 处理

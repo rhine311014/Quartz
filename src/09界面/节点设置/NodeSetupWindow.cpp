@@ -1,6 +1,7 @@
 #include "NodeSetupWindow.h"
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
+#include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
@@ -86,6 +87,8 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。本窗口存在的理由就是改这一个节点的参数
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
+    // 20260925 ZJH B2：「选…」窗的试跑值取本窗口上一次本地试跑（流程用方案现行——本窗口没有草稿）
+    m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
 
     // 20260909 ZJH U1-e B（设计 §4.3）：右栏由"只有属性面板"改成上下两块——上面照旧是参数表，下面是新的
     // 「模板」浏览窗（常驻显示这个节点已经训练出来的参考图/轮廓/掩模/负区域）。为什么摆在右栏而不是另开一列：
@@ -988,6 +991,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
         }
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
+    m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
     bool bSpecificHint = false;   // 20260925 ZJH A6：下面写过更具体的一句（幅值曲线为什么没有）就不再用结论盖掉它
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
     // 正在拖的手柄，换底图或重画都会把它毁掉（同 FlowEditController 修复轮 1 的 C1）。此时只更新提示行

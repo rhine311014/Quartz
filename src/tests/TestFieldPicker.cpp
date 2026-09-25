@@ -1,0 +1,80 @@
+// 20260925 ZJH B2 第二段：「选…」的候选——上游全部节点、数值过滤、哪些参数给按钮、试跑值预览
+#include <doctest/doctest.h>
+
+#include "FieldPicker.h"
+#include "NodeRefs.h"
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+ToolRegistry& pickerRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { PluginHost host; host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry); s_bLoaded = true; }
+    return s_registry;
+}
+FlowNode mk(const char* szName, const char* szType) {
+    FlowNode n;
+    n.strName = QString::fromUtf8(szName);
+    n.strType = QString::fromUtf8(szType);
+    return n;
+}
+// 20260925 ZJH 菱形：图像源分两路到左右卡尺，两路再汇到判定——判定同时吃两条支路
+Flow diamond() {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("左卡尺", "Caliper") << mk("右卡尺", "Caliper") << mk("判定", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("左卡尺")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("右卡尺")}
+            << FlowEdge{QStringLiteral("左卡尺"), QStringLiteral("判定")} << FlowEdge{QStringLiteral("右卡尺"), QStringLiteral("判定")};
+    return f;
+}
+}   // namespace
+
+TEST_CASE("B2 选字段: 上游是全部祖先（两条支路都算），按拓扑序，不含自己与下游") {
+    const Flow f = diamond();
+    const QStringList lst = upstreamNodes(f, QStringLiteral("判定"));
+    REQUIRE(lst.size() == 3);   // 只沿第一个前驱那条链会漏掉一条支路
+    CHECK(lst.first() == QStringLiteral("图像源"));
+    CHECK(lst.contains(QStringLiteral("左卡尺")));
+    CHECK(lst.contains(QStringLiteral("右卡尺")));
+    CHECK(upstreamNodes(f, QStringLiteral("左卡尺")) == QStringList{QStringLiteral("图像源")});   // 右卡尺是兄弟，不是上游
+    CHECK(upstreamNodes(f, QStringLiteral("图像源")).isEmpty());
+}
+
+TEST_CASE("B2 选字段: 候选来自上游算子的输出声明；判定只收数值") {
+    const Flow f = diamond();
+    const QVector<FieldCand> vecAll = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), false);
+    const QVector<FieldCand> vecNum = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), true);
+    REQUIRE_FALSE(vecNum.isEmpty());   // 卡尺至少有数值输出
+    CHECK(vecAll.size() >= vecNum.size());
+    bool bLeft = false, bRight = false;
+    for (const FieldCand& c : vecNum) {
+        CHECK(c.bNumeric);
+        if (c.strNode == QStringLiteral("左卡尺")) bLeft = true;
+        if (c.strNode == QStringLiteral("右卡尺")) bRight = true;
+    }
+    CHECK(bLeft);
+    CHECK(bRight);
+}
+
+TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
+    CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
+    CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));
+    CHECK(pickerFormatOf(QStringLiteral("GeoCalc"), QStringLiteral("nodeA")) == static_cast<int>(NodeRefFormat::BareName));
+    CHECK(pickerFormatOf(QStringLiteral("SendResult"), QStringLiteral("template")) == static_cast<int>(NodeRefFormat::Template));
+    CHECK(pickerFormatOf(QStringLiteral("Caliper"), QStringLiteral("imageFrom")) == -1);   // 已有下拉
+    CHECK(pickerFormatOf(QStringLiteral("PlcWrite"), QStringLiteral("rows")) == -1);       // 整张表
+    CHECK(pickerFormatOf(QStringLiteral("Caliper"), QStringLiteral("nodeA")) == -1);       // 类型对不上
+}
+
+TEST_CASE("B2 选字段: 试跑值预览") {
+    CHECK(scalarPreview({}) == QStringLiteral("—"));
+    CHECK(scalarPreview({1.5}) == QStringLiteral("1.5"));
+    CHECK(scalarPreview({QStringLiteral("abc")}) == QStringLiteral("abc"));
+    CHECK(scalarPreview({1, 2, 3, 4}) == QStringLiteral("1, 2, 3 …（共 4 个）"));
+    CHECK(scalarPreview({1, 2}) == QStringLiteral("1, 2（共 2 个）"));
+}

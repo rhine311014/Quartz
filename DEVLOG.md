@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 21:00 - 引用参数改成「选」
+- **修改文件**: `src/09界面/编辑器/FieldPicker.h/.cpp`（新增）, `src/09界面/编辑器/FieldPickerDialog.h/.cpp`（新增）, `src/09界面/运行画面/PropertyModel.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFieldPicker.cpp`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: B2 第二段（阿丘「变量链接」blbc3.png，补上它缺的搜索框）。判定 useNodes 与规则字段、nodeA/nodeB、发送模板原先全靠手敲。属性表对这些引用参数（查 NodeRefs 表；输入图键已有下拉、PLC 表另议）在文本框旁给「选…」：候选是**全部上游节点**（BFS 所有祖先，不只沿首前驱链——判定常吃两条支路）与它们的输出字段（临时实例问 outputFields），判定规则只列数值，带搜索、类型列与上一次试跑值；nodeA 单选、useNodes 勾选（候选外的原值保留不删）、规则字段单选、模板追加 {节点.字段}。编辑器按草稿算候选（刚连的线也算）。Debug 夹具 QUARTZ_DEV_CLICK=<按钮文字> 用来截弹窗。截图实测判定「参与节点」旁的「选…」与弹出的勾选窗。用例 4 条
+- **关联功能**: 属性面板 / 编辑器 / 节点设置窗口
+
 ### 20:50 - 改名同步引用并点名其它配方
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeManager.cpp`
 - **修改类型**: 修改
