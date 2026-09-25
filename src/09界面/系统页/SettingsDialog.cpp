@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 #include "AppSettings.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：改设置记审计
+#include "Theme.h"   // 20260925 ZJH A8：说明文字用次要色
 #include <QCheckBox>
 #include <QDesktopServices>   // 20260916 ZJH M8-T5：打开诊断包所在文件夹
 #include <QDialogButtonBox>
@@ -15,15 +16,29 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     setWindowTitle(QStringLiteral("系统设置"));
     setModal(true);
     auto* pLayout = new QVBoxLayout(this);
+    // 20260925 ZJH A8：**说明直接摆在每一项下面，并逐项写明什么时候生效**。原先说明只藏在悬停提示里，
+    // 底部一句「改动下次启动生效」管所有项——对「改参自动重跑」是错的（它每次改参都现读，当场就生效）。
+    // 次要色小字：是说明，不是另一个选项
+    auto addDesc = [this, pLayout](const QString& strText) {
+        auto* pDesc = new QLabel(strText, this);
+        pDesc->setTextFormat(Qt::PlainText);
+        pDesc->setWordWrap(true);
+        pDesc->setContentsMargins(22, 0, 0, 6);   // 与复选框的文字对齐（缩过勾选框那一格）
+        pDesc->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
+        pLayout->addWidget(pDesc);
+    };
     m_pChkAutoStart = new QCheckBox(QStringLiteral("启动后自动运行工位"), this);
     m_pChkAutoStart->setChecked(AppSettings::autoStart());   // 20260909 ZJH 打开时回显当前值，不改就是不改
-    m_pChkAutoStart->setToolTip(QStringLiteral("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）"));
     pLayout->addWidget(m_pChkAutoStart);
+    addDesc(QStringLiteral("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，"
+                           "由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。"));
     // 20260914 ZJH M1-T4（D3）：缺省开。关它的场景是大图 + 慢算子，每敲一个数字就跑一遍会卡手
-    m_pChkAutoRun = new QCheckBox(QStringLiteral("节点设置里改参后自动运行到此"), this);
+    // 20260925 ZJH A8：主窗口试跑之后改参也会自动重跑（FlowEditController::scheduleAutoRun），名字跟着改
+    m_pChkAutoRun = new QCheckBox(QStringLiteral("改参数后自动重跑这个节点"), this);
     m_pChkAutoRun->setChecked(AppSettings::autoRunOnChange());
-    m_pChkAutoRun->setToolTip(QStringLiteral("勾选：改一个参数停手 0.3 秒后自动跑到该节点，图上立刻看到效果；\n不勾选：改完手动点「运行到此」（大图或慢算子时用）"));
     pLayout->addWidget(m_pChkAutoRun);
+    addDesc(QStringLiteral("勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
+                           "图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。"));
     // 20260915 ZJH M8-T1：用户管理入口（管理员）。组合根 setUserManagerFn 之后才显示
     m_pBtnUsers = new QPushButton(QStringLiteral("用户管理…"), this);
     m_pBtnUsers->hide();
@@ -66,9 +81,7 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     m_pDiagResult->setWordWrap(true);
     m_pDiagResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
     pLayout->addWidget(m_pDiagResult);
-    auto* pNote = new QLabel(QStringLiteral("改动下次启动生效；本次运行的产线状态不变。"), this);
-    pNote->setTextFormat(Qt::PlainText);   // 20260909 ZJH 同项目其它标签：固定纯文本，不让 AutoText 启发式误判
-    pLayout->addWidget(pNote);
+    // 20260925 ZJH A8：原先这里一句「改动下次启动生效；本次运行的产线状态不变」管所有项，已改为逐项写在各自下面
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
     pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
