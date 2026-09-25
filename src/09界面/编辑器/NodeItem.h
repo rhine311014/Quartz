@@ -102,6 +102,9 @@ public:
     // 只改外观，不碰任何交互（停用的节点照样能选中、能拖、能改参数——用户勾掉它多半正是为了先放一边）
     void    setEnabled(bool bEnabled);
     bool    nodeEnabled() const { return m_bEnabled; }
+    // 20260925 ZJH A3c：「本配方尚未设定这个节点」——参数是换型合成时补的规格缺省，从没人调过。
+    // 卡片右上角挂一个琥珀色角标、tooltip 说清怎么消掉（改任一参数即确认）。只改外观
+    void    setRecipeUnset(bool bUnset);
     // 20260907 ZJH 修复轮 1（I2/M9）：主题换了要重算字体与省略后的文字，不能只靠 QGraphicsItem::update()——
     // 那只重画不重排版，换主题后字号/字族变了，缓存下来的省略结果就按旧字体算，宽的字会溢出卡片。
     // FlowCanvas::repaintTheme() 对每个 NodeItem 调它，其余图元仍走普通 update()
@@ -169,6 +172,7 @@ private:
     QString   m_strLine2;                       // 体内第二行：耗时「12.3 ms」，未跑时为空
     NodeState m_state = NodeState::Unrun;       // 边框配色档位，随 setBrief/clearBrief 变
     bool      m_bEnabled = true;                // 20260918 ZJH 用户 09-18 节点勾选：假 = 卡片压暗、框里不画勾、体内写「已停用」
+    bool      m_bRecipeUnset = false;   // 20260925 ZJH A3c：本配方尚未设定（规格缺省在跑）
     bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）
     PortItem* m_pPortIn = nullptr;              // 左侧输入端口，构造时 new 成子图元，随本项一起析构
     PortItem* m_pPortOut = nullptr;             // 右侧输出端口，同上

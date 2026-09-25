@@ -198,6 +198,7 @@ void NodeItem::updateToolTip() {
     QString strTip = m_strName;
     if (!m_bEnabled) strTip += QStringLiteral("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
     if (!m_strError.isEmpty()) strTip += QStringLiteral("\n失败原因：%1").arg(m_strError);
+    if (m_bRecipeUnset) strTip += QStringLiteral("\n本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认");
     setToolTip(strTip);
 }
 
@@ -225,6 +226,13 @@ void NodeItem::setEnabled(bool bEnabled) {
     if (!bEnabled) m_state = NodeState::Skipped;
     updateToolTip();      // 停用/恢复的说明要跟着变
     rebuildTextCache();   // 第一行文字要跟着变，内部已经 update()
+}
+
+void NodeItem::setRecipeUnset(bool bUnset) {
+    if (m_bRecipeUnset == bUnset) return;   // 值没变不白重画（rebuildScene 会把全部节点过一遍）
+    m_bRecipeUnset = bUnset;
+    updateToolTip();
+    update();
 }
 
 void NodeItem::setCycleHighlight(bool bOn) {
@@ -363,6 +371,18 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260918 ZJH 用户 09-18 节点勾选：停用态整张卡片压一层半透明的面板色。画在**最后**、盖住标题条与
     // 状态边框——那正是要传达的意思："这一格眼下不参与"。不改成灰度重画各个元素：一层蒙版只有三行代码，
     // 且换主题时自动跟着走（面板色本身是令牌）；透明度 0.55 是试出来的——再淡看不出停用，再浓连节点名都读不出来
+    // 20260925 ZJH A3c：「本配方尚未设定」角标——卡片右上角（标题条下沿）一个琥珀色小三角。
+    // 画在停用蒙版**之前**：停用的节点被压暗时角标也跟着淡下去，主次不乱
+    if (m_bRecipeUnset) {
+        const double dS = 10.0;   // 三角边长；再大会压到体内第一行的状态字
+        const QPointF ptTopRight(rcCard.right() - 1.0, static_cast<double>(kHeadH));
+        QPolygonF tri;
+        tri << ptTopRight << QPointF(ptTopRight.x() - dS, ptTopRight.y()) << QPointF(ptTopRight.x(), ptTopRight.y() + dS);
+        pPainter->setPen(Qt::NoPen);
+        pPainter->setBrush(t.colorWarnText);
+        pPainter->drawPolygon(tri);
+        pPainter->setBrush(Qt::NoBrush);
+    }
     if (!m_bEnabled) {
         pPainter->setPen(Qt::NoPen);
         QColor colorVeil = t.colorPanel;

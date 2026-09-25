@@ -2,6 +2,27 @@
 
 ## [2026-09-25]
 
+### 18:47 - A3c 配方里用出厂缺省在跑的节点看不见，而且标记活不过第一次存盘
+- **修改文件**: `src/01视觉内核/{RecipeDoc.h,RecipeDoc.cpp,Solution.cpp}`、`src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`、
+  `src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestRecipeDoc.cpp`
+- **修改类型**: 修复
+- **修改内容**: 阿丘对照时挖出。流程新增节点后切回旧配方，`composeSolution` 给新节点补规格缺省并打上 `recipeUnset`，
+  但**界面上没有任何地方读这个标记**（只写一行日志）；更糟的是 `extractRecipe` 第一次存盘就把补上的缺省值
+  当成"这份配方的设定"全量写回，**标记随之永久消失**——换回老型号，新加的那个检查项其实按出厂缺省在判，谁也看不出来。
+- **改法**:
+  ① `extractRecipe` **跳过仍带标记的节点**：缺省值不写回，下次装载它仍被补缺省、重新打上标记。
+  ② `Solution::setParam` 成功改了某节点的参数，才撤掉它的标记——「用户动过 = 确认过」。
+     之后存盘它就照常进配方。（节点设置窗口「取消」的回滚也走 setParam，会一并撤掉标记——
+     用户确实碰过这个节点，可以接受。）
+  ③ 换型后底栏说「有 N 个节点在用缺省参数（本配方从没设定过）：工位1 · 卡尺…——改它的任一参数即确认」，
+     停 12 秒；画布卡片右上角挂琥珀色小三角，悬停说明怎么消掉。
+- **踩到的**: 新用例第一版给 `extractRecipe` 传了个随手写的流程名，与底稿流程对不上，合成被拒——用例的错，
+  改用底稿自己的流程名后全绿。
+- **覆盖**: 新增 2 条——标记活过一次存盘（抽出的配方不含它、再合成仍带标记）、
+  改过一个参数即撤标记并照常写回；`recipeUnsetNodes` 点名格式。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1128 passed / 0 failed / 1 skipped**；节点健康 PASS。
+- **关联功能**: 配方层 / 换型 / 画布
+
 ### 18:37 - A3b 粘贴一组节点，组内的引用没跟着改名：「判定 2」读的是原来那个卡尺
 - **修改文件**: 新增 `src/01视觉内核/{NodeRefs.h,NodeRefs.cpp}`、`src/tests/TestNodeRefs.cpp`；
   改 `src/01视觉内核/CMakeLists.txt`、`src/09界面/编辑器/FlowClipboard.cpp`、`src/tests/{TestFlowClipboard.cpp,CMakeLists.txt}`、

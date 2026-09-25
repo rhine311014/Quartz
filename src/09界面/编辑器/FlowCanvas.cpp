@@ -177,7 +177,11 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
     // 20260918 ZJH 建卡片时把模型里的启用态同步上去：rebuildScene 会对每个节点走这条路，
     // 撤销/重做之后的重建也靠它把勾选框恢复成模型里的样子
     if (m_pModel) {
-        if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) pItem->setEnabled(pNode->bEnabled);
+        if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) {
+            pItem->setEnabled(pNode->bEnabled);
+            // 20260925 ZJH A3c：换型合成时打的「本配方尚未设定」标记随节点的 extra 一起进了草稿——挂上角标
+            pItem->setRecipeUnset(pNode->extra.value(QStringLiteral("recipeUnset")).toBool());
+        }
     }
     m_mapNodes.insert(strName, pItem);
     return pItem;

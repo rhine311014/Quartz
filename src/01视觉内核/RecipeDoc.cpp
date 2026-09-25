@@ -307,10 +307,25 @@ RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, co
     // 不做"跟缺省一样的就省略"这种优化——那就退化成增量了，见头文件决定②
     for (const StationDef& station : solution.stations) {
         for (const FlowNode& node : station.flow.nodes) {
+            // 20260925 ZJH A3c（阿丘对照时挖出）：**仍带「本配方尚未设定」标记的节点不写回**。
+            // 原先照写不误：它的参数是换型合成时补的规格缺省，第一次存盘就被当成"这份配方的设定"写进文件，
+            // 标记随之永久消失——之后谁也看不出这个节点在这份配方里其实从没人调过。
+            // 不写回，下次装载它仍会被补缺省并重新打上标记；用户改过它的任何一个参数，标记才撤（Solution::setParam）
+            if (node.extra.value(QStringLiteral("recipeUnset")).toBool()) continue;
             doc.mapParams.insert(RecipeDoc::paramKey(station.strName, node.strName), node.params);
         }
     }
     return doc;
+}
+
+QStringList recipeUnsetNodes(const Solution& solution) {
+    QStringList lst;
+    for (const StationDef& station : solution.stations) {
+        for (const FlowNode& node : station.flow.nodes) {
+            if (node.extra.value(QStringLiteral("recipeUnset")).toBool()) lst << QStringLiteral("%1 · %2").arg(station.strName, node.strName);
+        }
+    }
+    return lst;
 }
 
 }   // namespace quartz::vision

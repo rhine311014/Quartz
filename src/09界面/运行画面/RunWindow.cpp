@@ -511,7 +511,16 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 旧方案的工位名在新方案里多半根本不存在，留着就是一堆点了没反应的行
     connect(m_pRecipes, &vision::RecipeManager::recipeChanged, this, [this](const vision::RecipeInfo& info) {
         rebuildForNewSolution();
-        m_pFooter->showHint(QStringLiteral("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName), 5000);
+        QString strHint = QStringLiteral("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);
+        // 20260925 ZJH A3c（阿丘对照时挖出）：**这份配方里有节点在用规格缺省参数跑**——流程后来加的节点，
+        // 旧配方里没有它，换型时按缺省补齐。原先只写一行日志，现场没人看得见：换回老型号，
+        // 新加的那个检查项其实是按出厂缺省在判。说出来，并告诉用户怎么消掉（改一个参数即确认）
+        const QStringList lstUnset = vision::recipeUnsetNodes(m_solution);
+        if (!lstUnset.isEmpty()) {
+            strHint += QStringLiteral("；有 %1 个节点在用缺省参数（本配方从没设定过）：%2——改它的任一参数即确认")
+                           .arg(lstUnset.size()).arg(lstUnset.join(QStringLiteral("、")));
+        }
+        m_pFooter->showHint(strHint, lstUnset.isEmpty() ? 5000 : 12000);
     });
 
     // 20260922 ZJH **配方管理**（用户 09-22：「主界面加载的流程没办法删除」，

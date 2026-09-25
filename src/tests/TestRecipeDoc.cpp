@@ -518,3 +518,57 @@ TEST_CASE("配方存盘: 老的整份方案原路不动") {
     // 没有凭空生出一个 flows/ 目录——老方案不该被卷进配方那一套
     CHECK_FALSE(QFileInfo::exists(flowDirOf(dir.path())));
 }
+
+// 20260925 ZJH A3c（阿丘对照时挖出）：「本配方尚未设定」这个标记原先**活不过第一次存盘**——
+// extractRecipe 把补上的规格缺省当成"这份配方的设定"全量写回文件，下次装载它就成了正常节点，
+// 从此谁也看不出这个节点在这份配方里其实从没人调过。而且标记本身只写进日志，界面上根本看不见
+namespace {
+Solution flowWithAddedNode() {
+    Solution flow = makeFlowDoc();
+    FlowNode added;
+    added.strName = QStringLiteral("新加的卡尺");
+    added.strType = QStringLiteral("Caliper");
+    flow.stations[0].flow.nodes << added;
+    return flow;
+}
+}   // namespace
+
+TEST_CASE("A3c 配方: 仍带「尚未设定」的节点不写回配方——标记要活过一次存盘") {
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(flowWithAddedNode(), makeRecipe(0.62), docRegistry(), &out, &strErr));
+    REQUIRE(findNode(out, QStringLiteral("新加的卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());
+
+    const RecipeDoc doc = extractRecipe(out, QStringLiteral("AA区圆角"), QStringLiteral("老配方"));
+    CHECK_FALSE(doc.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("新加的卡尺"))));
+    CHECK(doc.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配"))));   // 设定过的照写
+
+    // 拿这份抽出来的配方再合成一次：标记还在（修复前，缺省值已被写进配方，这里会变成"设定过了"）
+    Solution again;
+    REQUIRE(composeSolution(flowWithAddedNode(), doc, docRegistry(), &again, &strErr));
+    CHECK(findNode(again, QStringLiteral("新加的卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());
+}
+
+TEST_CASE("A3c 配方: 改过这个节点的任一参数 = 确认过，标记撤掉，之后照常写回") {
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(flowWithAddedNode(), makeRecipe(0.62), docRegistry(), &out, &strErr));
+    CHECK(recipeUnsetNodes(out) == QStringList{QStringLiteral("工位1 · 新加的卡尺")});   // 界面据此点名
+
+    // 选一个 Caliper 真有的键来改
+    QString strKey;
+    for (const ParamSpec& s : docRegistry().paramSpecs(QStringLiteral("Caliper"))) {
+        if (s.type == ParamType::Double) { strKey = s.strKey; break; }
+    }
+    REQUIRE_FALSE(strKey.isEmpty());
+    QStringList lstFixes;
+    const double dNow = findNode(out, QStringLiteral("新加的卡尺"))->params.value(strKey).toDouble();
+    REQUIRE_MESSAGE(out.setParam(QStringLiteral("工位1"), QStringLiteral("新加的卡尺"), strKey, dNow,
+                                 docRegistry(), &strErr, &lstFixes), strErr.toStdString());
+    CHECK_FALSE(findNode(out, QStringLiteral("新加的卡尺"))->extra.contains(QStringLiteral("recipeUnset")));
+    CHECK(recipeUnsetNodes(out).isEmpty());
+    // 确认之后，存盘时它就照常进配方了
+    const RecipeDoc doc = extractRecipe(out, QStringLiteral("AA区圆角"), QStringLiteral("老配方"));
+    CHECK(doc.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("新加的卡尺"))));
+}
+
