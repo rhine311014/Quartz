@@ -390,6 +390,22 @@ TEST_CASE("属性表兜底提示: 算子没写提示时，用规格现拼一句"
     }
 }
 
+// 20260925 ZJH A8：写了说明的参数原先**只**显示说明——范围、缺省、键名反倒看不到（兜底那批倒都有）
+TEST_CASE("A8 参数提示: 有说明时说明在前、事实另起一行；没说明时只有事实") {
+    PropertyRow row;
+    row.strKey = QStringLiteral("threshold");
+    row.type = ParamType::Double;
+    row.varMin = 1.0; row.varMax = 255.0; row.varDefault = 20.0;
+    row.nDecimals = 1;
+    CHECK(paramTooltip(row) == fallbackTip(row));   // 没说明：只有事实
+    row.strTip = QStringLiteral("边缘对比度门槛：调高只留强边，调低会抓到纹理");
+    const QString strTip = paramTooltip(row);
+    CHECK(strTip.startsWith(row.strTip + QLatin1Char('\n')));   // 说明在前、另起一行
+    CHECK(strTip.contains(QStringLiteral("255.0")));             // 修复前：写了说明的看不到范围
+    CHECK(strTip.contains(QStringLiteral("缺省 20.0")));
+    CHECK(strTip.contains(QStringLiteral("threshold")));
+}
+
 // 20260922 ZJH 上一条测的是函数本身；这一条测的是**真实算子的规格里确实有没写提示的参数**——
 // 也就是「兜底不是多余的」。若哪天有人把提示补齐了，这条会红，那时删掉它即可（是好消息）。
 // 反过来更重要：它挡住「把兜底删掉、理由是反正提示都写了」这种改动

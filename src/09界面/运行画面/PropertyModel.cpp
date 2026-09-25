@@ -49,6 +49,12 @@ QString fallbackTip(const PropertyRow& row) {
     return lstPart.join(QStringLiteral(" · "));
 }
 
+QString paramTooltip(const PropertyRow& row) {
+    const QString strFacts = fallbackTip(row);   // 键名 · 范围 · 缺省——规格里本来就有的事实
+    if (row.strTip.isEmpty()) return strFacts;   // 作者没写说明：只有事实
+    return row.strTip + QLatin1Char('\n') + strFacts;   // 说明在前（为什么调、往哪调），事实另起一行
+}
+
 QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandidates, QStringList* pLstRest) {
     // 20260923 ZJH 拆法必须与算子侧**一字不差**（EdofParams.cpp:11 splitList 与光度立体那份同款）：
     // 逗号切分、逐项 trim、丢空项。差一点点，用户在选择器里看到的就不是算子实际拿到的那几个键——

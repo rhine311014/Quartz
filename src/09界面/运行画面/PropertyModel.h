@@ -39,6 +39,11 @@ QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandid
 // 建部件会当场中止，而这一条可以真跑起来断言。属性表在 strTip 为空时用它顶上
 QString fallbackTip(const PropertyRow& row);
 
+// 20260925 ZJH A8：**参数悬停提示的全文**。原先是「有 strTip 就只给 strTip、没有才兜底」——
+// 于是恰恰是作者认真写了说明的那些参数，悬停时反而看不到范围、缺省和键名（兜底那批倒都有）。
+// 现在：有说明 = 说明 + 换行 + 事实（键名 · 范围 · 缺省）；没说明 = 只有事实
+QString paramTooltip(const PropertyRow& row);
+
 // 20260904 ZJH 终审 I5：编辑器交上来的值与这一行当前值是不是同一个值（按 ParamType 归一化后比较）。
 // 为什么需要它：QAbstractSpinBox::focusOutEvent 末尾**无条件** emit editingFinished()（Qt 源码里
 // d->pendingEmit 只挡 interpret()，不挡这条 emit），QLineEdit 在输入可接受时同样无条件发。于是把焦点从一个

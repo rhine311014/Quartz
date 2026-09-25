@@ -321,7 +321,8 @@ void PropertyPanel::rebuild() {
             // QTreeWidgetItem 那一格的提示根本露不出来——鼠标停在**值**那边（多数人下意识停的位置）什么都没有。
             // 三处一起设：列 0 的名字、列 1 的单元格（控件没铺满时露出的那点空白）、以及控件本身
             // 算子写了提示就用它；没写的用规格现拼一句（见 fallbackTip）——保证任何一行停上去都有东西
-            const QString strTip = row.strTip.isEmpty() ? fallbackTip(row) : row.strTip;
+            // 20260925 ZJH A8：写了说明的也要带上范围/缺省/键名（见 paramTooltip）——原先恰恰是这批看不到
+            const QString strTip = paramTooltip(row);
             pLeaf->setToolTip(0, strTip);
             pLeaf->setToolTip(1, strTip);
             if (m_bReadOnly) {
