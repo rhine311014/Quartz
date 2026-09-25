@@ -1,6 +1,7 @@
 // 20260907 ZJH 画布模型（设计 §9）：拖入去重命名与缺省参数；连线写边；成环拒绝且不写入并给出环上节点；删节点连带删边；坐标写回；自动布局 X 单调
 #include <doctest/doctest.h>
 #include "FlowCanvasModel.h"
+#include "FlowCommands.h"   // 20260925 ZJH B2：改名命令的撤销
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
@@ -276,5 +277,96 @@ TEST_CASE("编辑区同步 R1: 调机态的既有行为不变") {
     CHECK(decideFlowSync(true, false, false, s1, s2).action == FlowSyncAction::Open);          // 换工位：普通打开
     CHECK(decideFlowSync(true, true, false, s1, s1).action == FlowSyncAction::ForceReload);    // 调机态换型：强制
     CHECK(decideFlowSync(true, false, false, s1, s1).action == FlowSyncAction::None);          // 同工位没变：不动
+}
+
+// ============================================================================
+// 20260925 ZJH B2：改名同步引用
+// ============================================================================
+
+namespace {
+// 20260925 ZJH 「图像源 → 卡尺 → 判定」，判定的 useNodes 与卡尺的输入图键都是真引用
+Flow b2LiveFlow() {
+    Flow f;
+    FlowNode src;  src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    FlowNode cal;  cal.strName = QStringLiteral("卡尺");   cal.strType = QStringLiteral("Caliper");
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    cal.params.set(QStringLiteral("threshold"), 20.0);
+    FlowNode jud;  jud.strName = QStringLiteral("判定");   jud.strType = QStringLiteral("Judge");
+    jud.params.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+    f.nodes << src << cal << jud;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")} << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("判定")};
+    return f;
+}
+}
+
+TEST_CASE("B2 改名: 应用时判定跟着改名，改过名的节点拿回方案里的现行参数") {
+    const Flow live0 = b2LiveFlow();
+    FlowCanvasModel m;
+    m.load(live0, registry());
+    // 装载之后在属性面板改了卡尺的阈值——写进的是方案，草稿不知道
+    Flow live = live0;
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 55.0);
+
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    // 草稿里判定的引用当场改了
+    CHECK(m.flow().node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺"));
+
+    const Flow merged = m.flowForApply(live);
+    // ① 判定从方案取回的参数写的是旧名——合并时换成新名（修复前：应用后判定读一个不存在的节点，不报错）
+    CHECK(merged.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺"));
+    // ② 改过名的节点按方案里的旧名找回现行参数（修复前：按新名字找不到，退回装载时的 20，55 丢了）
+    CHECK(merged.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+
+    // 应用成功之后方案里就叫新名字了，映射清空
+    m.markApplied();
+    live = merged;
+    CHECK(m.flowForApply(live).node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺"));
+}
+
+TEST_CASE("B2 改名: 占了旧名的新节点不拿老节点的参数；连改两次、改回原名都对") {
+    FlowCanvasModel m;
+    m.load(b2LiveFlow(), registry());
+    Flow live = b2LiveFlow();
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 55.0);
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("甲"), &strErr));
+    REQUIRE(m.renameNode(QStringLiteral("甲"), QStringLiteral("乙"), &strErr));   // 连改两次
+    // 又拖进一个卡尺，名字正好是空出来的「卡尺」
+    CHECK(m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0) == QStringLiteral("卡尺"));
+    const Flow merged = m.flowForApply(live);
+    CHECK(merged.node(QStringLiteral("乙"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    // 新卡尺是新节点：规格缺省，不是老卡尺的 55
+    CHECK(merged.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("threshold")).toDouble() != doctest::Approx(55.0));
+    CHECK(merged.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("乙"));
+
+    // 改回原名：不再算改过
+    FlowCanvasModel m2;
+    m2.load(b2LiveFlow(), registry());
+    REQUIRE(m2.renameNode(QStringLiteral("卡尺"), QStringLiteral("甲"), &strErr));
+    REQUIRE(m2.renameNode(QStringLiteral("甲"), QStringLiteral("卡尺"), &strErr));
+    const Flow merged2 = m2.flowForApply(live);
+    CHECK(merged2.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    CHECK(merged2.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺"));
+}
+
+TEST_CASE("B2 改名撤销: 参数整份还原，悬空的同名引用不被反向改写") {
+    FlowCanvasModel m;
+    Flow f = b2LiveFlow();
+    // 一个原本就悬空的引用：判定的 useNodes 里还列着一个不存在的「左卡尺」（旧配置遗留）
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("useNodes"), QStringLiteral("卡尺;左卡尺"));
+    m.load(f, registry());
+    // 与画布同一个做法：先拍快照、再改名、成功后记命令（先做后记）
+    const auto snap = m.paramsSnapshot();
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));   // 悬空引用不算占用，允许
+    m.pushCommand(new RenameNodeCommand(m, QStringLiteral("卡尺"), QStringLiteral("左卡尺"), true, snap));
+    CHECK(m.flow().node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺;左卡尺"));
+    m.undoStack()->undo();
+    REQUIRE(m.flow().node(QStringLiteral("卡尺")));
+    // 整份还原：悬空的那个「左卡尺」原样留着（反向改写会把它也改成「卡尺」，变成「卡尺;卡尺」）
+    CHECK(m.flow().node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺;左卡尺"));
+    m.undoStack()->redo();
+    CHECK(m.flow().node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺;左卡尺"));
 }
 

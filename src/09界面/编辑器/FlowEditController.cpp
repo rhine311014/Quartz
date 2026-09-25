@@ -224,6 +224,21 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pFlowList, &FlowListView::enableToggleRequested, m_pCanvas, &FlowCanvas::setNodeEnabledInteractive);
     connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
     connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
+    // 20260925 ZJH B2（Ruling B2）：改名前点名「其它配方里存着这个节点的参数」，让用户定。
+    // 不替他去改那些没加载的配方文件（那是 Ruling 里明确不做的事）
+    m_pCanvas->setRenameGuard([this](const QString& strOld, const QString& strNew) {
+        if (!m_fnRecipesHoldingNode) return true;
+        const QStringList lst = m_fnRecipesHoldingNode(m_strStation, strOld);
+        if (lst.isEmpty()) return true;
+        const QString strNames = lst.size() <= 3 ? lst.join(QStringLiteral("、"))
+                                                 : lst.mid(0, 3).join(QStringLiteral("、")) + QStringLiteral(" 等 %1 份").arg(lst.size());
+        return QMessageBox::question(this, QStringLiteral("重命名节点"),
+                   QStringLiteral("还有 %1 份配方存着「%2」的参数：%3。\n\n"
+                                  "配方里的参数按节点名对号，改成「%4」之后它们对不上，切到那些配方时这个节点会按缺省参数跑"
+                                  "（界面会提示「本配方尚未设定」）。当前这份配方不受影响。\n\n仍然改名？")
+                       .arg(lst.size()).arg(strOld, strNames, strNew),
+                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+    });
     connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
     connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, false); });
 

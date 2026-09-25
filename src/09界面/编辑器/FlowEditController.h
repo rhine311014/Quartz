@@ -81,6 +81,10 @@ class ToolBox;
 class FlowEditController : public QWidget {
     Q_OBJECT
 public:
+    // 20260925 ZJH B2（Ruling B2）：改名前查「同一流程的其它配方里，谁存着 工位/节点 的参数」。
+    // 那些配方里的参数是按「工位/节点名」存的，改名之后它们对不上号，切过去时这个节点按缺省参数跑
+    //（A3c 会提示「本配方尚未设定」）。不替用户迁移别的配方文件——点名、让他定
+    void setRecipesHoldingNodeFn(std::function<QStringList(const QString&, const QString&)> fn) { m_fnRecipesHoldingNode = std::move(fn); }
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
     void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
 
@@ -295,6 +299,8 @@ private:
     // 20260925 ZJH A8（阿丘「实时刷新」yxcl1.png；规格「主窗口改参即跑」）：本地结果态下改了参数，
     // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。节点设置窗口早就这样了，主窗口原先只把信号转出去，
     // 用户对着试跑结果调阈值，每改一次都要再点一次运行
+    // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
+    std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
     QTimer*          m_pAutoRunTimer = nullptr;
     QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
     void             scheduleAutoRun(const QString& strNode);

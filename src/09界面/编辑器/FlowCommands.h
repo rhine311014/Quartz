@@ -14,6 +14,7 @@
 #include "Flow.h"
 #include "ParamSet.h"
 
+#include <QHash>   // 20260925 ZJH B2：改名命令带参数快照
 #include <QPair>
 #include <QString>
 #include <QUndoCommand>
@@ -98,13 +99,17 @@ private:
 // 20260914 ZJH 改名。bApplied：画布已经 renameNode 成功（重名/空名它当场提示）
 class RenameNodeCommand : public QUndoCommand {
 public:
-    RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied = false, QUndoCommand* pParent = nullptr);
+    // 20260925 ZJH B2：snapBefore = 改名**之前**全部节点的参数（改名会改写别的节点里对它的引用）。
+    // 撤销时整份还原它，不做反向改写：反向改写会把原本就悬空、恰好叫新名字的引用也改成旧名
+    RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied = false,
+                      const QHash<QString, abi::ParamSet>& snapBefore = {}, QUndoCommand* pParent = nullptr);
     void redo() override;
     void undo() override;
 private:
     FlowCanvasModel& m_model;
     QString m_strOld, m_strNew;
     bool    m_bSkipFirstRedo;
+    QHash<QString, abi::ParamSet> m_snapBefore;   // 20260925 ZJH B2：空 = 老调用方没给，撤销退回反向改名（旧行为）
 };
 
 // 20260914 ZJH 改参（画布「粘贴参数」）：redo 先把目标节点**整份**旧参数拍下再逐键覆盖；undo 整份赋回——

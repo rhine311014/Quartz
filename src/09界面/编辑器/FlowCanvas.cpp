@@ -545,13 +545,17 @@ void FlowCanvas::promptRename(const QString& strNode) {
     if (!bAccepted) return;                       // 用户点了取消：什么都不做，也不当错误
     if (strNew.isEmpty() || strNew == strNode) return;   // 空名与原名交给这里挡掉，不必惊动模型（模型也会挡，但没必要走一趟）
 
+    // 20260925 ZJH B2：宿主的最后一道关（其它配方里存着这个节点的参数时点名、让用户定）
+    if (m_fnRenameGuard && !m_fnRenameGuard(strNode, strNew)) return;
+    // 20260925 ZJH B2：改名会改写别的节点里对它的引用——先拍全部参数的快照，撤销时整份还原
+    const auto snapBefore = m_pModel->paramsSnapshot();
     QString strErr;
     if (!m_pModel->renameNode(strNode, strNew, &strErr)) {
         emit rejected(strErr);   // 重名等：模型已经保证草稿一字未改，画布这边也就什么都不用回滚
         return;
     }
     // 20260914 ZJH M1-T7：先做后记——改名成不成要试了才知道（重名当场提示），成功了再把结果记进撤销栈
-    m_pModel->pushCommand(new RenameNodeCommand(*m_pModel, strNode, strNew, true));
+    m_pModel->pushCommand(new RenameNodeCommand(*m_pModel, strNode, strNew, true, snapBefore));
     // 20260907 ZJH 模型改完之后，画布这边一切以节点名为键的东西都要跟着搬家，漏一处就会出现"看得见但找不到"的节点
     NodeItem* pItem = m_mapNodes.take(strNode);
     if (pItem) {

@@ -94,6 +94,11 @@ public:
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
     bool saveAsRecipe(const QString& strNewName, QString* pErr);
 
+    // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
+    // 只看配方格式（.recipe.json）且引用同一条流程的——老的整份方案有自己的流程副本，改这条流程的节点名碍不着它；
+    // 当前这份跳过（改名后存盘会按新名写）。按上一次 rescan 的清单查，调用方需要最新的就先 rescan。读不了的文件跳过
+    QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode) const;
+
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
     bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);
 

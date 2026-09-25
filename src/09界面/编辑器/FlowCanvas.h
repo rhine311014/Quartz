@@ -8,6 +8,7 @@
 #include "ParamSet.h"
 #include "ToolRegistry.h"   // 20260918 ZJH P1「连线即数据」：m_pRegistry 的类型（查"谁吃图、谁出图"）
 
+#include <functional>   // 20260925 ZJH B2：改名守卫
 #include <QGraphicsView>
 #include <QHash>     // 20260914 ZJH M1-T7：一次拖动的起点表（节点名 → 按下前坐标）
 #include <QMap>
@@ -67,6 +68,8 @@ public:
     // 20260914 ZJH M1-T7c：向导视图（FlowListView）的三个入口——列表只发信号，改模型的仍然只有画布这一处
     void    deleteNode(const QString& strName);                       // 与右键「删除」同一条路（锁定检查 + removeNodeInternal + 播报）
     void    renameNodeInteractive(const QString& strName);            // 与右键「重命名」同一条路（弹输入框）
+    // 20260925 ZJH B2：改名之前的最后一道关（宿主注入）。返回假 = 不改。宿主拿它点名「其它配方里存着这个节点的参数」
+    void    setRenameGuard(std::function<bool(const QString& strOld, const QString& strNew)> fn) { m_fnRenameGuard = std::move(fn); }
     // 20260925 ZJH A4：停用/启用一个节点——卡片勾选框、画布右键、流程清单右键**三处共用这一个**。
     // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
     // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
@@ -124,6 +127,7 @@ private slots:
     void onNodeMoved(const QString& strNode, const QPointF& ptPos);  // 卡片被拖动：同步模型坐标 + 重算相连的连线
 
 private:
+    std::function<bool(const QString&, const QString&)> m_fnRenameGuard;   // 20260925 ZJH B2：见 setRenameGuard
     NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);
     WireItem* createWireItem(const QString& strFrom, const QString& strTo);
     // 20260907 ZJH 删一个节点的全部后果（模型 + 连线 + 图元 + 缓存）收在一处，供 Delete 键与右键菜单共用。

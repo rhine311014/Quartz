@@ -8,6 +8,7 @@
 // Solution::replaceFlow 之后各自的快照，从不碰这个对象。谁哪天想从工位线程读它，必须先自己加同步
 #include "Flow.h"
 #include "ToolRegistry.h"
+#include <QHash>        // 20260925 ZJH B2：改名映射与参数快照
 #include <QJsonObject>
 #include <QPair>        // 20260914 ZJH M1-T7：restoreNode 的「边 + 原下标」
 #include <QString>
@@ -73,7 +74,13 @@ public:
     bool removeNode(const QString& strName);   // 连带删除所有以它为端点（from 或 to）的边；节点不存在返回 false
     // 20260907 ZJH 空名/重名（改成一个别的现存节点已占用的名字）都拒绝并回填 pErr；成功后所有边的 strFrom/strTo
     // 里等于 strOld 的都同步改成 strNew。strNew == strOld 视为无操作，直接成功（不算重名冲突）
-    bool renameNode(const QString& strOld, const QString& strNew, QString* pErr);
+    // 20260925 ZJH B2：改名时**同步改所有节点参数里对它的引用**（NodeRefs 那张表：输入图键、nodeA/nodeB、判定 useNodes 与
+    // 规则字段、发送模板、PLC 写表）。原先只改连线——判定的 useNodes 还写着旧名，读的是一个不存在的节点，不报错。
+    // bRewriteRefs = false 只给撤销用：撤销整份还原参数快照，不做反向改写（反向改写会把原本就悬空、恰好叫新名字的引用也改掉）
+    bool renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs = true);
+    // 20260925 ZJH B2：全部节点参数的快照（名 → 参数）与整份还原。改名命令撤销用
+    QHash<QString, abi::ParamSet> paramsSnapshot() const;
+    void restoreParamsSnapshot(const QHash<QString, abi::ParamSet>& snap);
     // 20260907 ZJH 自环（strFrom == strTo）、重复连线（已存在同方向同端点的边）、成环三种情况拒绝且不写入。
     // 成环判定：试着把边加进去后用 Flow::topoOrder 检查拓扑序节点数是否等于节点总数，不等就说明有环；
     // 此时会把试加的边撤回，并且——如果调用方要——用模型自己独立做的 Kahn 剪枝（反复摘掉入度为 0 的节点及其
@@ -124,6 +131,12 @@ public:
 private:
     vision::Flow                m_flow;               // 当前草稿（编辑器里正在被改的那一份，尚未提交给 Solution）
     QJsonObject                 m_baseline;            // dirty() 的比较基准：上一次 load()/markApplied() 时刻的 m_flow.toJson()
+    // 20260925 ZJH B2：**方案里的名字 → 草稿里现在的名字**，只记改过名的节点。flowForApply 靠它
+    // ① 给改过名的节点找回方案里那份参数（原先按新名字找不到，退回装载那一刻的草稿参数，装载之后在属性面板改的全丢）；
+    // ② 把从方案取回来的参数里的旧名引用改成新名（否则判定取回来的 useNodes 还是旧名）。
+    // 装载与应用成功之后清空（那时方案里的名字就是草稿里的名字）
+    QHash<QString, QString> m_mapLiveToCur;
+    QString liveNameOf(const QString& strCur) const;   // 草稿名 → 方案名；空串 = 方案里没有它（新节点，或占了一个改走的旧名）
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
     QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };

@@ -819,6 +819,12 @@ int main(int argc, char* argv[]) {
     // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    // 20260925 ZJH B2（Ruling B2）：编辑器改节点名之前，点名同一流程的其它配方里谁存着这个节点的参数。
+    // 现扫一遍目录（改名是低频动作，几十毫秒不碍事；清单若是开机时那份，期间新增的配方会漏掉）
+    editor.setRecipesHoldingNodeFn([&recipeMgr](const QString& strStation, const QString& strNode) {
+        if (!recipeMgr.recipeDir().isEmpty()) recipeMgr.rescan(recipeMgr.recipeDir());
+        return recipeMgr.otherRecipesHoldingNode(strStation, strNode);
+    });
     pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
     // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：
     // `.recipe.json` 先读配方再按 flow 名读流程然后合成，老的整份 `.json` 原路不动。

@@ -19,6 +19,21 @@ namespace quartz::vision {
 // 先按今天的错误行为（直接返回 strStartupPath）实现过一版并跑出红：
 // 「换过型」与「启动自内建缺省、之后换到具名方案」两条断言失败，另外三条绿——
 // 也就是说这条用例确实抓得住那个 bug，不是恒真式。这里才是正确版。
+QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, const QString& strNode) const {
+    const QString strFlow = flowNameOf(m_solution);                   // 当前方案引用的流程名
+    const QString strKey  = RecipeDoc::paramKey(strStation, strNode);  // 配方里参数表的键
+    QStringList lst;
+    for (const RecipeInfo& info : m_vecRecipes) {
+        if (info.strFlow.isEmpty() || info.strFlow != strFlow) continue;           // 老整份方案 / 别的流程：不相干
+        if (QFileInfo(info.strPath) == QFileInfo(m_strCurrentPath)) continue;      // 当前这份：改名后按新名存
+        RecipeDoc doc;
+        QString strErr;
+        if (!doc.load(info.strPath, &strErr)) continue;                            // 读不了：跳过，不为一个坏文件拦住改名
+        if (doc.mapParams.contains(strKey)) lst << info.strName;
+    }
+    return lst;
+}
+
 QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath) {
     // 换型成功那一刻 RecipeManager 就把 m_strCurrentPath 换成了新那份，所以它非空时一定是最新的实情。
     // 注意不能写成"两者取非空的那个"就完事：顺序是有讲究的——**当前优先于启动**，

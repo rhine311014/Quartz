@@ -940,3 +940,35 @@ TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——�
     CHECK(live.isDirty());                                    // 修复前：fromJson 把它清成了"干净"
 }
 
+// 20260925 ZJH B2（Ruling B2）：改节点名之前点名——同一流程的其它配方里，谁存着这个节点的参数
+TEST_CASE("B2 改名点名: 只列同一流程、非当前、真存着这个节点参数的配方") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strFlow, bool bHasCaliper, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = strFlow;
+        doc.nRecipeNo = nNo;
+        if (bHasCaliper) {
+            quartz::abi::ParamSet ps;
+            ps.set(QStringLiteral("threshold"), 33.0);
+            doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("卡尺")), ps);
+        }
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("AA区圆角"), true, 1);
+    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("AA区圆角"), true, 2);    // 该列
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("AA区圆角"), false, 3);   // 没存这个节点
+    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("别的流程"), true, 4);    // 别的流程
+
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));   // 合成产物的流程名在 extra 里
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    const QStringList lst = mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺"));
+    CHECK(lst == QStringList{QStringLiteral("甲")});
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("没有这个节点")).isEmpty());
+}
+

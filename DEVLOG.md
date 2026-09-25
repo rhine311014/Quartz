@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 20:50 - 改名同步引用并点名其它配方
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改
+- **修改内容**: B2 第一段。改节点名原先只改连线：判定 useNodes、输入图键、nodeA 等引用还写着旧名，读一个不存在的节点、不报错。现在改名时按 NodeRefs 表改写草稿里全部引用；模型记「方案名 → 现名」，flowForApply 据此 ① 把从方案取回的参数里的旧名引用换成新名（原先草稿改了、应用时又被方案里的旧参数盖回去）② 给改过名的节点按旧名找回现行参数（**另修一个既有缺陷**：原先按新名找不到，退回装载时的草稿参数，装载之后在属性面板改的全丢）。占了旧名的新节点不拿老节点参数；连改、改回原名都对；装载/应用后清映射。撤销整份还原改名前的参数快照（不做反向改写，悬空的同名引用不被误改）。Ruling B2：不迁移其它配方文件，改名前若同一流程的其它配方存着这个节点的参数，弹窗点名、让用户定。用例 4 条
+- **关联功能**: 编辑器 / 配方层
+
 ### 20:38 - 预览常驻像素读数
 - **修改文件**: `src/09界面/运行画面/PixelReadout.h/.cpp`（新增）, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPixelReadout.cpp`（新增）
 - **修改类型**: 新增/修改
