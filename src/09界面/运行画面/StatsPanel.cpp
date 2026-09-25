@@ -182,6 +182,11 @@ void StatsPanel::refreshStations(const QVector<QPair<QString, vision::StationSta
         setLeaf(pInst, QStringLiteral("aborted"), QString::number(s.nAborted), false);
         setLeaf(pInst, QStringLiteral("timeouts"), QString::number(s.nTimeouts), false);
         setLeaf(pInst, QStringLiteral("平均 ms"), QString::number(s.nAvgUs / 1000.0, 'f', 1), false);
+        // 20260925 ZJH A8：长尾三项。StationRunner 在 HC1 就算好了（与计数同一瞬间的快照），这里原先只摆了平均——
+        // 而 7x24「不降速」的判据恰恰是 P99 与最大：绝大多数帧 5 ms、偶尔一帧 300 ms 时，平均几乎不动
+        setLeaf(pInst, QStringLiteral("P95 ms"), QString::number(s.nP95Us / 1000.0, 'f', 1), false);
+        setLeaf(pInst, QStringLiteral("P99 ms"), QString::number(s.nP99Us / 1000.0, 'f', 1), false);
+        setLeaf(pInst, QStringLiteral("最大 ms"), QString::number(s.nMaxUs / 1000.0, 'f', 1), false);
     }
     pruneStale(m_pCatStations, setSeen);
 }

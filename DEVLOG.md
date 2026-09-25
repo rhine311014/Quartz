@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 20:10 - 统计面板补长尾三项
+- **修改文件**: `src/09界面/运行画面/StatsPanel.cpp`
+- **修改类型**: 修改
+- **修改内容**: A8。工位下原先只摆平均耗时，补上 P95 / P99 / 最大（StationRunner 在 HC1 就算好了，与计数同一瞬间的快照）。7x24「不降速」的判据是 P99 与最大——绝大多数帧 5 ms、偶尔一帧 300 ms 时平均几乎不动。构建验证；截图里统计树工位段在折叠线下没照到
+- **关联功能**: 运行画面统计页签
+
 ### 20:05 - 底栏补健康读数与停用数
 - **修改文件**: `src/09界面/运行画面/FooterText.h/.cpp`（新增）, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestFooterText.cpp`（新增）
 - **修改类型**: 新增/修改
