@@ -1,7 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-23 21:19
-> 触发原因: 里程碑——「去模糊」节点结项提交（`9822d9f`），闸门全绿、工作区干净。
+> 保存时间: 2026-09-25 19:28
+> 触发原因: 里程碑——P1 对抗式复查挖出的 12 个真缺陷（R1–R6）全部修完提交，全量 1142 通过。
 
 ## 0. 09-25 最新：阿丘 AQVision 对照改进——用户 17:04「按顺序全做」，正在执行
 
@@ -9,8 +9,10 @@
 `C:\Users\XL\AppData\Local\Temp\claude\E--DevelopmentTools-Quartz\617cdb0d-5314-4607-95a8-964b3e7a366f\scratchpad\ledger.md`
 规格：同目录 `aq_specs.json`（kept[] 带复核过的 proposal/revisions）。
 - **P1 五个缺陷 ✅ 18:24 全部完成**：A1 `049ce8d` · A2 `843f1ba` · A4 `7caebd9` · A5 `f48d7b8`/`5d7d0e6`/`beb8961` · A7 `9b0d3ec`
-  （P1 对抗式复查在后台跑，结果回来后合入修正）
-- P2 A 档：A3a 单跑丢基准 → A3b 粘贴串线 → A3c 配方缺省可见 → A6 结果胶囊 → A8 小项
+- **P1 复查修正 ✅ 19:26 全部完成**（我自己代码里 12 个真缺陷）：R1 `cdec61a` 生产态换型后编辑区不重载 ·
+  R2 `c50dcf7` 另存为丢流程层改动/存盘不清脏/回滚清脏 · R3 `ae01849` 取消回滚写串节点 + 稀疏参数退不回 + 审计记错人 ·
+  R4 `ed58209` F5/F6 不先提交输入框 · R5 `688ae10` 结果配色/底栏名单封顶（底栏提示换 ElidedChip）· R6 `34c2003` 改限两处口径
+- P2 A 档：A3a `e2a3c01` ✅ → A3b `4968234` ✅ → A3c `17d19d0` ✅ → **A6 结果胶囊（下一个）** → A8 小项
 - P3 B 档：B1~B8（取舍按保守可撤回定，写进 DEVLOG 与账本）
 - 夹具：`scripts/shot_setup.ps1` 新增 `-AsOperator` / `-Production`（开线）/ `-Theme dark|light`；
   Debug 构建 `QUARTZ_DEV_LOGIN=engineer` 供夹具进调机态（Release 不编译）
