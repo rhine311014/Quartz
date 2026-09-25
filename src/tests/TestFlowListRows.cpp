@@ -50,3 +50,23 @@ TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空
     CHECK(rows[0].strName == "P");   // 存放顺序
     CHECK(flowListRows(Flow{}, {}).isEmpty());
 }
+
+// 20260925 ZJH A5c：**卡片与清单说同一句话**。原先卡片把 status 非 Ok 一律画成红色「NG」，同屏清单写「配置错」——
+// 「NG」是量出来超差，「配置错」是根本没量，处置完全不同；两处对不上，排障时先得怀疑哪个是对的
+TEST_CASE("A5c 节点状态文字: 每一档逐字钉住，卡片与清单共用") {
+    using quartz::abi::ToolStatus;
+    CHECK(nodeStatusText(ToolStatus::Ok, true, true) == QStringLiteral("OK"));
+    CHECK(nodeStatusText(ToolStatus::Ok, false, true) == QStringLiteral("NG"));          // 只有这一档才叫 NG
+    CHECK(nodeStatusText(ToolStatus::NotFound, false, true) == QStringLiteral("未找到"));
+    CHECK(nodeStatusText(ToolStatus::BadInput, false, true) == QStringLiteral("输入错"));
+    CHECK(nodeStatusText(ToolStatus::ConfigError, false, true) == QStringLiteral("配置错"));
+    CHECK(nodeStatusText(ToolStatus::Failed, false, true) == QStringLiteral("失败"));
+    CHECK(nodeStatusText(ToolStatus::Timeout, false, true) == QStringLiteral("超时"));
+    CHECK(nodeStatusText(ToolStatus::Aborted, false, true) == QStringLiteral("已停止"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, false, false) == QStringLiteral("已停用"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, false, true) == QStringLiteral("未重跑"));
+    // 失败类**绝不**说成 NG
+    for (ToolStatus st : {ToolStatus::NotFound, ToolStatus::BadInput, ToolStatus::ConfigError, ToolStatus::Failed, ToolStatus::Aborted}) {
+        CHECK(nodeStatusText(st, false, true) != QStringLiteral("NG"));
+    }
+}

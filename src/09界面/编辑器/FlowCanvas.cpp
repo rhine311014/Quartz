@@ -223,8 +223,13 @@ void FlowCanvas::applyBriefsFromCache() {
         // 20260907 ZJH 连线按"下游节点这一轮的结论"着色：下游判 NG 就把这条线也标红，操作员顺着红线一路
         // 往回看就能找到第一个出问题的地方。超时排除在外——超时是"没跑完"，把它的入边也染红会误导成"判废"
         const auto itBrief = m_mapBriefs.constFind(pWire->toNode());
+        // 20260925 ZJH A5c：再排除 Skipped 与 Aborted。Skipped 的 bOk 缺省就是假——原先**停用节点的入边会被染红**，
+        // 这是「把 Skipped 当故障」同一个病的第四处（前三处：HeadlessRunner、检查项表、卡片）。
+        // Aborted 是"被叫停了"，不是判废，染红同样误导
+        const auto st = (itBrief != m_mapBriefs.cend()) ? itBrief.value().status : abi::ToolStatus::Ok;
         const bool bNg = (itBrief != m_mapBriefs.cend()) && !itBrief.value().bOk
-                         && itBrief.value().status != abi::ToolStatus::Timeout;
+                         && st != abi::ToolStatus::Timeout && st != abi::ToolStatus::Skipped
+                         && st != abi::ToolStatus::Aborted;
         pWire->setDownstreamNg(bNg);
     }
 }

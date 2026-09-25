@@ -61,7 +61,11 @@ public:
     // Timeout 单独给琥珀（超时是"没跑完"，既不是通过也不是判废），status==Ok && bOk 才给绿，其余一律红
     // 20260918 ZJH Skipped 追加（用户 09-18）：这一轮没跑。两种来源——节点被勾掉、或者这一轮是「只运行某一个」。
     // 边框给中性色（同未跑），因为它确实没跑；但体内文字要分清是哪一种，见 setBrief
-    enum class NodeState { Unrun, Ok, Ng, Timeout, Skipped };
+    // 20260925 ZJH A5c：加两档。Failed = 根本没量出来（未找到 / 输入错 / 配置错 / 失败），红色**虚线**边框；
+    // Aborted = 被叫停了（「已停止」），中性色——绝不画红，它不是判废。原先这两类都落进 Ng，
+    // 卡片上写「NG」（量出来超差），同屏清单写「配置错」，两处对不上，处置也完全不同。
+    // **追加在末尾**：既有取值的数值一个不动
+    enum class NodeState { Unrun, Ok, Ng, Timeout, Skipped, Failed, Aborted };
 
     // 20260909 ZJH U1-d Task 3：标题条最右侧那个 ▶「运行到此」热区，正方形、边长等于标题条高度。
     // 做成 static 而不是实例方法：命中判断（mousePressEvent/hoverMoveEvent）与绘制（paint）都要用同一块矩形，

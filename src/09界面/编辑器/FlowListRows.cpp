@@ -38,8 +38,12 @@ QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision
 
 QString flowRowResultText(const FlowListRow& row) {
     if (!row.bHasResult) return QStringLiteral("—");
-    switch (row.status) {
-    case abi::ToolStatus::Ok:          return row.bOk ? QStringLiteral("OK") : QStringLiteral("NG");
+    return nodeStatusText(row.status, row.bOk, row.bEnabled);   // 20260925 ZJH A5c：与画布卡片共用同一份映射
+}
+
+QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled) {
+    switch (status) {
+    case abi::ToolStatus::Ok:          return bOk ? QStringLiteral("OK") : QStringLiteral("NG");
     case abi::ToolStatus::NotFound:    return QStringLiteral("未找到");
     case abi::ToolStatus::BadInput:    return QStringLiteral("输入错");
     case abi::ToolStatus::ConfigError: return QStringLiteral("配置错");
@@ -49,7 +53,7 @@ QString flowRowResultText(const FlowListRow& row) {
     // 20260918 ZJH 用户 09-18：两种没跑要分清。勾掉的是「已停用」（下一轮也不会跑）；
     // 「未重跑」是这一轮只跑了别的节点，它上一轮的结论仍然作数——都写成「已停用」会让用户
     // 以为自己不知什么时候把半条流程勾掉了
-    case abi::ToolStatus::Skipped:     return row.bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
+    case abi::ToolStatus::Skipped:     return bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
     }
     return QStringLiteral("—");
 }

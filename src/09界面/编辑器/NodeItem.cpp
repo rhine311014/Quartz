@@ -1,4 +1,5 @@
 #include "NodeItem.h"
+#include "FlowListRows.h"   // 20260925 ZJH A5c：状态文字与流程清单共用 nodeStatusText
 
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -30,6 +31,8 @@ QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
         case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
         case NodeItem::NodeState::Unrun:   return t.colorBorder;
         case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
+        case NodeItem::NodeState::Failed:  return t.colorNg;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
+        case NodeItem::NodeState::Aborted: return t.colorTextDim;  // 20260925 ZJH A5c：被叫停不是判废，中性色，比"未跑"的描边亮一档以示"跑过"
     }
     return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
 }
@@ -156,9 +159,15 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
         state = NodeState::Ok;
         strLine1 = QStringLiteral("OK");
-    } else {
-        state = NodeState::Ng;
+    } else if (brief.status == abi::ToolStatus::Ok) {
+        state = NodeState::Ng;               // 跑通了、量出来超差：这才是「NG」
         strLine1 = QStringLiteral("NG");
+    } else if (brief.status == abi::ToolStatus::Aborted) {
+        state = NodeState::Aborted;          // 20260925 ZJH A5c：被叫停，不是判废
+        strLine1 = nodeStatusText(brief.status, brief.bOk, m_bEnabled);
+    } else {
+        state = NodeState::Failed;           // 20260925 ZJH A5c：未找到 / 输入错 / 配置错 / 失败——根本没量出来
+        strLine1 = nodeStatusText(brief.status, brief.bOk, m_bEnabled);   // 与流程清单逐字一致
     }
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
@@ -319,7 +328,11 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     const double dBodyTop = static_cast<double>(kHeadH) + 3.0;
     const QRectF rcLine1(kTextMargin, dBodyTop, kNodeW - 2.0 * kTextMargin, dLineH);
     const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
+    // 20260925 ZJH A5c：要人管的两档（NG / 没量出来）状态词用红字，其余照旧次要色——
+    // 这一行是卡片上唯一说清"出了什么事"的地方，灰字写「配置错」太容易被扫过去
+    if (m_state == NodeState::Ng || m_state == NodeState::Failed) pPainter->setPen(t.colorNg);
     pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
+    pPainter->setPen(t.colorTextDim);
     if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText
         pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft, m_strLine2Shown);
     }
@@ -327,7 +340,11 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 状态边框 1.5px：内缩半个笔宽（0.75）画，让描边完全落在卡片矩形之内，
     // 否则相邻卡片贴很近时两条边框会互相压住对方半个像素
     pPainter->setBrush(Qt::NoBrush);
-    pPainter->setPen(QPen(borderColorFor(m_state, t), 1.5));
+    QPen penBorder(borderColorFor(m_state, t), 1.5);
+    // 20260925 ZJH A5c：「没量出来」用虚线，与「量出来超差」的实线分开。颜色都是红——都要人管——
+    // 但文字才是主要载体（第一行写出具体类别），虚线只是辅助：色弱的人也能分得清
+    if (m_state == NodeState::Failed) penBorder.setStyle(Qt::DashLine);
+    pPainter->setPen(penBorder);
     pPainter->drawRoundedRect(rcCard.adjusted(0.75, 0.75, -0.75, -0.75), kRadius, kRadius);
 
     // 20260907 ZJH 选中外框：画在卡片外一圈（-1），与状态边框错开，两者可以同时看见——

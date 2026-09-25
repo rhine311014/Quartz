@@ -29,6 +29,11 @@ struct FlowListRow {
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
 // 20260914 ZJH 结果列文字：没结果「—」；跑完且 Ok 档按 bOk 给「OK/NG」；其它状态给中文（未找到/输入错/配置错/失败/超时/已停止）
 QString flowRowResultText(const FlowListRow& row);
+// 20260925 ZJH A5c：**一个节点这一轮的状态该怎么说**——流程清单与画布卡片共用这一份。
+// 原先卡片把 status 非 Ok 的一律画成红色「NG」，而同屏清单写的是「配置错 / 已停止」——
+// 同一个节点两处说法不一样，而「NG」（量出来超差）与「配置错」（根本没量）是完全不同的两件事，处置也不同。
+// bEnabled 只在 Skipped 时有用：勾掉的说「已停用」，这一轮没轮到的说「未重跑」
+QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled);
 // 20260914 ZJH 耗时列文字：没结果「—」；否则「0.2 ms」（一位小数）
 QString flowRowTimeText(const FlowListRow& row);
 

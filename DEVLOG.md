@@ -2,6 +2,23 @@
 
 ## [2026-09-25]
 
+### 18:11 - A5c 画布卡片把「配置错」「已停止」都画成红色 NG；停用节点的入边被染红
+- **修改文件**: `src/09界面/编辑器/{FlowListRows.h,FlowListRows.cpp,NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`、`src/tests/TestFlowListRows.cpp`
+- **修改类型**: 修复
+- **修改内容**: 阿丘对照时挖出。数据上本来就分得开（NodeBrief 的 status 与 bOk），流程清单也写得清
+  「未找到 / 输入错 / 配置错 / 失败 / 超时 / 已停止」，但画布卡片把 status 非 Ok 的**一律画成红色「NG」**——
+  同一屏、同一个节点，清单写「配置错」，卡片写「NG」。「NG」是量出来超差，「配置错」是根本没量，处置完全不同。
+- **改法**:
+  ① 清单那套映射抽成 `nodeStatusText(status, bOk, bEnabled)`，卡片与清单共用，两处逐字一致。
+  ② 卡片状态加两档（追加在枚举末尾）：**Failed**（未找到/输入错/配置错/失败）红色**虚线**边框、
+     状态词用红字写出具体类别；**Aborted**（已停止）中性色——被叫停不是判废，绝不画红。
+     判定 NG（跑通了、量出来超差）保持实心红边。虚线只是辅助，文字才是主要载体，色弱也分得清。
+  ③ **同一个病的第四处**：连线按下游 `!bOk && status != Timeout` 染红，而 Skipped 的 bOk 缺省就是假——
+     **停用节点的入边会被染红**。再排除 Skipped 与 Aborted。前三处：HeadlessRunner、检查项表、卡片自己。
+- **覆盖**: 新增 1 条——十档状态逐字钉住，且失败类**绝不**说成 NG。卡片的绘制照旧靠实机截图。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1112 passed / 0 failed / 1 skipped**。
+- **关联功能**: 画布卡片 / 流程清单 / 连线染色
+
 ### 18:06 - A5b 停用的节点在生产屏报红底「失败」：每一帧 7 行红
 - **修改文件**: `src/09界面/运行画面/{NodeErrors.h,RailBar.h,RailBar.cpp,RunWindow.h,RunWindow.cpp}`，
   新增 `src/09界面/运行画面/DisabledNodes.h`、`src/tests/TestNodeRunState.cpp`，改 `src/tests/CMakeLists.txt`
