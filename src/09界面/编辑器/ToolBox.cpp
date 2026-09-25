@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QMimeData>
 #include <QPair>
+#include <QSet>   // 20260925 ZJH A8：搜索命中的类型名集合
 #include <QSize>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -120,13 +121,20 @@ void ToolBox::rebuildTree() {
 
 void ToolBox::applyFilter(const QString& strText) {
     const QString strNeedle = strText.trimmed();
+    // 20260925 ZJH A8：**匹配交给 ToolCatalog::search**（中文名 / 类型名 / 别名 / 目的名四个来源，大小写不敏感，
+    // 整句还会按别名反向包含再试一遍，有用例钉着）。原先这里只比树上显示的中文名：
+    // 「直径」「NCC」「FindLine」这些现场叫法一个都搜不到，而目录里明明早就写好了别名
+    QSet<QString> setHitTypes;
+    if (!strNeedle.isEmpty()) {
+        for (const ToolInfo& ti : ToolCatalog::search(strNeedle)) setHitTypes.insert(ti.strType);
+    }
     for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {
         QTreeWidgetItem* pCategoryItem = m_pTree->topLevelItem(i);
         bool bAnyVisibleChild = false;
         for (int j = 0; j < pCategoryItem->childCount(); ++j) {
             QTreeWidgetItem* pToolItem = pCategoryItem->child(j);
-            // 20260907 ZJH 大小写不敏感：搜索框场景下这是更符合直觉的默认行为，简报原文的伪代码未指定大小写敏感性
-            const bool bMatch = strNeedle.isEmpty() || pToolItem->text(0).contains(strNeedle, Qt::CaseInsensitive);
+            // 20260925 ZJH 按类型名比（树项的 UserRole 就是它），不按显示文字——显示文字将来可能带后缀
+            const bool bMatch = strNeedle.isEmpty() || setHitTypes.contains(pToolItem->data(0, Qt::UserRole).toString());
             pToolItem->setHidden(!bMatch);
             bAnyVisibleChild = bAnyVisibleChild || bMatch;
         }

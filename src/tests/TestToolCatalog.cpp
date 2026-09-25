@@ -89,6 +89,9 @@ TEST_CASE("工具目录：新人问法能搜到——「直径」「圆心」找
     CHECK(has(ToolCatalog::search(QStringLiteral("壁厚")), "CaliperArray"));
     CHECK(has(ToolCatalog::search(QStringLiteral("污点")), "Blob"));
     CHECK(has(ToolCatalog::search(QStringLiteral("PLC")), "PlcWrite"));
+    // 20260925 ZJH A8：工具箱搜索改用本函数时，阿丘对照报告里点名搜不到的两个（原先只比中文名）
+    CHECK(has(ToolCatalog::search(QStringLiteral("ncc")), "NccMatch"));        // 大小写不敏感
+    CHECK(has(ToolCatalog::search(QStringLiteral("FindLine")), "FitLine"));   // 康耐视的叫法
     // 按目的名搜也行：「送出去」
     CHECK(has(ToolCatalog::search(QStringLiteral("送出去")), "SendResult"));
     // 20260914 ZJH 隐藏工具**搜得到**（与工具箱树有意不同：树是浏览，隐藏防误拖；打出「模板」的人就是要它）

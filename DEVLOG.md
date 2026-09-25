@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 20:17 - 工具箱搜索改用全目录
+- **修改文件**: `src/09界面/编辑器/ToolBox.cpp`, `src/tests/TestToolCatalog.cpp`
+- **修改类型**: 修改
+- **修改内容**: A8。工具箱搜索原先只比树上显示的中文名，「直径」「NCC」「FindLine」这些现场叫法一个都搜不到，而 ToolCatalog 早有别名。改为交给 `ToolCatalog::search`（中文名 / 类型名 / 别名 / 目的名，大小写不敏感，整句按别名反向包含），按树项的类型名比对。TestToolCatalog 补 ncc / FindLine 两条
+- **关联功能**: 编辑器工具箱
+
 ### 20:14 - 主窗口试跑后改参自动重跑
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`
 - **修改类型**: 修改
