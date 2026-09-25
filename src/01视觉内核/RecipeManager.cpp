@@ -4,6 +4,7 @@
 #include <QFile>
 #include "Paths.h"
 #include "RecipeDoc.h"
+#include "NodeRefs.h"   // 20260925 ZJH P3 复查 R7：别的节点的参数里有没有引用它
 #include "RecipeCatalog.h"
 #include <QJsonParseError>
 #include <QJsonObject>
@@ -29,7 +30,21 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
         RecipeDoc doc;
         QString strErr;
         if (!doc.load(info.strPath, &strErr)) continue;                            // 读不了：跳过，不为一个坏文件拦住改名
-        if (doc.mapParams.contains(strKey)) lst << info.strName;
+        if (doc.mapParams.contains(strKey)) { lst << info.strName; continue; }
+        // 20260925 ZJH P3 复查 R7：没存它的参数，但**别的节点引用了它**（判定 useNodes、规则字段、发送模板……）。
+        // 改名之后切到这份配方，那些引用找不到它，判定每件 NG。节点类型取当前方案的流程（同一条流程，节点一样）；
+        // 判据用 rewriteNodeRefs 试改一份拷贝——与改名时真正改写引用是同一套整词解析，「卡尺尺」不算引用「卡尺」
+        const StationDef* pSt = m_solution.station(strStation);
+        if (!pSt) continue;
+        bool bReferenced = false;
+        for (const FlowNode& n : pSt->flow.nodes) {
+            if (n.strName == strNode) continue;
+            const auto it = doc.mapParams.constFind(RecipeDoc::paramKey(strStation, n.strName));
+            if (it == doc.mapParams.constEnd()) continue;
+            abi::ParamSet probe = it.value();
+            if (!rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}).isEmpty()) { bReferenced = true; break; }
+        }
+        if (bReferenced) lst << info.strName;
     }
     return lst;
 }

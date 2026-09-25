@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 23:18 - P3 复查 R7 编辑器改名与引用
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: P3 复查（workflow wf_1df2c38e-be6）编辑器组 6 条。① high：老卡尺改名「左卡尺」、新拖的卡尺（占了空出来的名字）再改名「右卡尺」，映射被覆盖，老卡尺的现行参数与判定引用全落到新节点——改为只给装载/应用时方案里有的节点记映射（先写失败用例，RED 8 条）。② 属性面板按草稿名去方案里找节点：改为先 liveNameOf 换成方案名；自动重跑仍用草稿名。③「选…」候选取自草稿、写入却进方案：不再注入草稿流程，候选用方案现行流程。④ 判定「参与节点」空 = 全部上游，选择窗却一个都不勾：空值打开全勾、原样确定仍写回空（纯函数 nameListInitialChecks / nameListResult）。⑤ 改名守卫也列出「别的节点引用了它」的配方，提示写明会判 NG。⑥ 换工位后「结果」页刷新
+- **关联功能**: 流程编辑器 / 改名 / 字段选择
+
 ### 22:50 - 预览摘要撑宽主窗口
 - **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`
 - **修改类型**: 修改（缺陷）

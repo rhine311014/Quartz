@@ -972,3 +972,37 @@ TEST_CASE("B2 改名点名: 只列同一流程、非当前、真存着这个节�
     CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("没有这个节点")).isEmpty());
 }
 
+// 20260925 ZJH P3 复查 R7：改名守卫只查「存着这个节点参数」的配方，漏了「别的节点引用它」的——
+// 配方乙没存卡尺的参数，但乙的判定写着 useNodes=卡尺：改名之后切到乙，判定找不到「卡尺.ok」，每件 NG，却一句提示都没有
+TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strJudgeUse, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = QStringLiteral("AA区圆角");
+        doc.nRecipeNo = nNo;
+        quartz::abi::ParamSet ps;
+        ps.set(QStringLiteral("useNodes"), strJudgeUse);
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("判定")), ps);
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("卡尺"), 1);
+    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("件定位;卡尺"), 2);   // 引用了：该列
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("件定位"), 3);        // 没引用
+    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("卡尺尺"), 4);        // 名字只是前缀相同，不算
+
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    FlowNode jud; jud.strName = QStringLiteral("判定"); jud.strType = QStringLiteral("Judge");   // 节点类型从当前方案的流程取
+    st.flow.nodes << cal << jud;
+    live.stations << st;
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺")) == QStringList{QStringLiteral("甲")});
+}

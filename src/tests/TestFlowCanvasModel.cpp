@@ -350,6 +350,34 @@ TEST_CASE("B2 改名: 占了旧名的新节点不拿老节点的参数；连改�
     CHECK(merged2.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺"));
 }
 
+// 20260925 ZJH P3 复查 R7（high）：「拆成左右两个卡尺」——老卡尺改名「左卡尺」，再拖一个卡尺（拿到空出来的「卡尺」），
+// 再把新的改名「右卡尺」。修复前第二次改名把映射 {卡尺→左卡尺} 覆盖成 {卡尺→右卡尺}：老卡尺的现行参数与判定引用
+// 全落到新节点上，老卡尺退回装载时的草稿参数
+TEST_CASE("P3 复查 R7: 新节点占了旧名再改名，不覆盖老节点的映射") {
+    FlowCanvasModel m;
+    m.load(b2LiveFlow(), registry());
+    Flow live = b2LiveFlow();
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 55.0);   // 装载后在属性面板改的
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    REQUIRE(m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0) == QStringLiteral("卡尺"));
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("右卡尺"), &strErr));
+    const Flow merged = m.flowForApply(live);
+    CHECK(merged.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    CHECK(merged.node(QStringLiteral("右卡尺"))->params.value(QStringLiteral("threshold")).toDouble() != doctest::Approx(55.0));
+    CHECK(merged.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺"));
+    // 撤销新节点的改名（改回「卡尺」）：它仍是新节点，不认成方案里的老卡尺
+    REQUIRE(m.renameNode(QStringLiteral("右卡尺"), QStringLiteral("卡尺"), &strErr));
+    const Flow merged2 = m.flowForApply(live);
+    CHECK(merged2.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("threshold")).toDouble() != doctest::Approx(55.0));
+    CHECK(merged2.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    CHECK(merged2.node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺"));
+    // 草稿名 → 方案名（面板要用它决定打开方案里的哪个节点）
+    CHECK(m.liveNameOf(QStringLiteral("左卡尺")) == QStringLiteral("卡尺"));
+    CHECK(m.liveNameOf(QStringLiteral("卡尺")).isEmpty());   // 新节点
+    CHECK(m.liveNameOf(QStringLiteral("判定")) == QStringLiteral("判定"));
+}
+
 TEST_CASE("B2 改名撤销: 参数整份还原，悬空的同名引用不被反向改写") {
     FlowCanvasModel m;
     Flow f = b2LiveFlow();

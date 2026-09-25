@@ -35,7 +35,8 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     QString strHint;
     switch (fmt) {
     case NodeRefFormat::BareName: strHint = QStringLiteral("选一个上游节点"); break;
-    case NodeRefFormat::NameList: strHint = QStringLiteral("勾选要参与的上游节点（可多选）"); break;
+    // 20260925 ZJH P3 复查 R7：把「空 = 全部」说出来——原先不说，空值时一个都不勾，看着像「谁都不参与」
+    case NodeRefFormat::NameList: strHint = QStringLiteral("勾选要参与的上游节点（可多选）。全勾且原来没指定 = 缺省「全部上游」，以后新连的也算"); break;
     case NodeRefFormat::FieldRef: strHint = QStringLiteral("选一个上游节点的数值输出"); break;
     default:                      strHint = QStringLiteral("选一个上游节点的输出，插到模板末尾"); break;
     }
@@ -70,9 +71,8 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     pLay->addWidget(pEmpty);
 
     // ---- 填树 ----
-    const QStringList lstCurNames = strCurrent.split(QLatin1Char(';'), Qt::SkipEmptyParts);
-    QStringList lstCurTrim;
-    for (const QString& s : lstCurNames) lstCurTrim << s.trimmed();
+    // 20260925 ZJH P3 复查 R7：名单的初始勾选按 nameListInitialChecks（空值 = 全部上游 = 全勾）
+    const QStringList lstCurTrim = bMulti ? nameListInitialChecks(strCurrent, lstNodes) : QStringList();
     if (bPickNode) {
         for (const QString& strNode : lstNodes) {
             auto* pItem = new QTreeWidgetItem(pTree, {strNode});
@@ -139,15 +139,13 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
 
     if (dlg.exec() != QDialog::Accepted) return false;
     if (bMulti) {
-        // 20260925 ZJH 按上游顺序收勾上的；原值里不在候选中的名字（悬空的、或连线还没接上的）原样保留在后面——
-        // 用户没在这个窗里看见它们，就不该因为点了一次确定而被悄悄删掉
-        QStringList lstOut;
+        // 20260925 ZJH 收勾上的，写回规则见 nameListResult（原值为空且仍全勾 → 仍写空；不在候选中的名字原样保留）
+        QStringList lstChecked;
         for (int i = 0; i < pTree->topLevelItemCount(); ++i) {
             QTreeWidgetItem* pItem = pTree->topLevelItem(i);
-            if (pItem->checkState(0) == Qt::Checked) lstOut << pItem->data(0, kRoleValue).toString();
+            if (pItem->checkState(0) == Qt::Checked) lstChecked << pItem->data(0, kRoleValue).toString();
         }
-        for (const QString& s : lstCurTrim) if (!lstNodes.contains(s) && !lstOut.contains(s)) lstOut << s;
-        *pOut = lstOut.join(QLatin1Char(';'));
+        *pOut = nameListResult(lstChecked, strCurrent, lstNodes);
         return true;
     }
     QTreeWidgetItem* pSel = pTree->currentItem();

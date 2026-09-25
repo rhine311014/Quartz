@@ -43,6 +43,13 @@ int pickerFormatOf(const QString& strType, const QString& strKey);
 // 20260925 ZJH 试跑值预览：单值直接写，多值写前三个再报个数（「1.2, 3.4, 5.6 …（共 30 个）」）；空 = 「—」
 QString scalarPreview(const QVariantList& lst);
 
+// 20260925 ZJH P3 复查 R7：节点名单（NodeRefFormat::NameList，目前只有判定「参与节点」useNodes）——**空 = 全部上游**。
+// 打开选择窗时勾哪些：空值全勾（与实际参与的一致；原先一个都不勾，看到的与事实相反），否则按原值（去首尾空白）
+QStringList nameListInitialChecks(const QString& strCurrent, const QStringList& lstNodes);
+// 确定时写回什么：原值为空且仍全勾 → 空串（保持「全部上游」，以后新连的上游也自动参与）；
+// 其余按上游顺序收勾上的，再把原值里不在候选中的名字原样留在后面（用户没在窗里看见它们，不该被悄悄删掉）
+QString nameListResult(const QStringList& lstChecked, const QString& strCurrent, const QStringList& lstNodes);
+
 // 20260925 ZJH 输出字段的类型写成人话（小数 / 整数 / 是否 / 文字；其余退回 Qt 类型名）。选择窗与结果页共用
 QString fieldTypeText(int nType);
 

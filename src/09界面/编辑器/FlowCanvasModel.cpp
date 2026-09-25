@@ -97,6 +97,8 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     if (bAllZero) autoLayout();   // 20260907 ZJH 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
     m_baseline = m_flow.toJson();   // 20260907 ZJH 布局落定之后才记基线：自动布局产生的坐标变化属于"载入整理"，不算用户已经改过草稿
     m_mapLiveToCur.clear();         // 20260925 ZJH B2：刚从方案装进来，名字一一对应
+    m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：方案里有的节点名
+    for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
     m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
 }
 
@@ -150,6 +152,8 @@ bool FlowCanvasModel::structureDirty() const {
 void FlowCanvasModel::markApplied() {
     m_baseline = m_flow.toJson();   // 20260907 ZJH 应用成功后把当前草稿设为新基线，dirty() 从这一刻起重新从"干净"算起
     m_mapLiveToCur.clear();         // 20260925 ZJH B2：方案里的名字从此就是草稿里的名字
+    m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：应用之后方案里有的就是草稿里现有的这些
+    for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
 }
 
 QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
@@ -221,6 +225,8 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne);
     }
     // 20260925 ZJH B2：记下方案名 → 现名。已经改过一次的（值等于 strOld）接着改；改回方案里的原名就删掉这条
+    // 20260925 ZJH P3 复查 R7：**只给方案里有的节点记**。strOld 既不是某条映射的现名、也不在装载时的名单里，
+    // 或者它恰好是某个改走的旧名（映射的键）——都说明这是后来新加的节点，方案里没有它，不记
     bool bChained = false;
     for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end(); ++it) {
         if (it.value() != strOld) continue;
@@ -229,7 +235,7 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         else it.value() = strNew;
         break;
     }
-    if (!bChained) m_mapLiveToCur.insert(strOld, strNew);
+    if (!bChained && m_setBaseNames.contains(strOld) && !m_mapLiveToCur.contains(strOld)) m_mapLiveToCur.insert(strOld, strNew);
     return true;
 }
 

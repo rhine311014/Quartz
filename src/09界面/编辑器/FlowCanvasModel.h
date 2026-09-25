@@ -8,6 +8,7 @@
 // Solution::replaceFlow 之后各自的快照，从不碰这个对象。谁哪天想从工位线程读它，必须先自己加同步
 #include "Flow.h"
 #include "ToolRegistry.h"
+#include <QSet>   // 20260925 ZJH P3 复查 R7：m_setBaseNames
 #include <QHash>        // 20260925 ZJH B2：改名映射与参数快照
 #include <QJsonObject>
 #include <QPair>        // 20260914 ZJH M1-T7：restoreNode 的「边 + 原下标」
@@ -62,6 +63,10 @@ public:
     // "节点/边/坐标来自草稿、同名同类型节点的 params 取 liveFlow 那份"的合并副本，新节点与类型已变的节点保留草稿参数。
     // const：不碰 m_flow，dirty()/structureDirty() 语义不变
     vision::Flow flowForApply(const vision::Flow& liveFlow) const;
+    // 20260925 ZJH P3 复查 R7：草稿名 → 方案名；空串 = 方案里没有它（新节点，或占了一个改走的旧名）。
+    // 公开给编辑器：属性面板改的是**方案**，选中草稿里的节点时要先换成方案名再去方案里找——按草稿名找，
+    // 改名后新拖进来的同名节点会打开并改写方案里那个老节点
+    QString liveNameOf(const QString& strCur) const;
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
@@ -136,7 +141,9 @@ private:
     // ② 把从方案取回来的参数里的旧名引用改成新名（否则判定取回来的 useNodes 还是旧名）。
     // 装载与应用成功之后清空（那时方案里的名字就是草稿里的名字）
     QHash<QString, QString> m_mapLiveToCur;
-    QString liveNameOf(const QString& strCur) const;   // 草稿名 → 方案名；空串 = 方案里没有它（新节点，或占了一个改走的旧名）
+    // 20260925 ZJH P3 复查 R7：装载 / 应用成功那一刻草稿里的节点名 = 方案里有的节点名。改名只给**这些**节点记映射——
+    // 后来新加的节点（哪怕占了一个改走的旧名）方案里没有，给它记映射会覆盖老节点那条（「拆成左右两个卡尺」实撞）
+    QSet<QString>           m_setBaseNames;
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
     QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };

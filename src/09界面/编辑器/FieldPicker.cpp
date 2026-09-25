@@ -136,4 +136,27 @@ QString scalarPreview(const QVariantList& lst) {
     return QStringLiteral("%1%2（共 %3 个）").arg(lstHead.join(QStringLiteral(", ")), strMore).arg(lst.size());
 }
 
+QStringList nameListInitialChecks(const QString& strCurrent, const QStringList& lstNodes) {
+    if (strCurrent.trimmed().isEmpty()) return lstNodes;   // 空 = 全部上游：全勾
+    QStringList lst;
+    for (const QString& s : strCurrent.split(QLatin1Char(';'), Qt::SkipEmptyParts)) lst << s.trimmed();
+    return lst;
+}
+
+QString nameListResult(const QStringList& lstChecked, const QString& strCurrent, const QStringList& lstNodes) {
+    // 原值为空、候选全都还勾着：用户没动，保持空（「全部上游」与「列出此刻全部」语义不同——新连的上游进不进）
+    if (strCurrent.trimmed().isEmpty()) {
+        bool bAll = !lstNodes.isEmpty();
+        for (const QString& s : lstNodes) if (!lstChecked.contains(s)) { bAll = false; break; }
+        if (bAll) return QString();
+    }
+    QStringList lstOut;
+    for (const QString& s : lstNodes) if (lstChecked.contains(s)) lstOut << s;   // 按上游顺序
+    for (const QString& s : strCurrent.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QString t = s.trimmed();
+        if (!t.isEmpty() && !lstNodes.contains(t) && !lstOut.contains(t)) lstOut << t;   // 不在候选里的原样保留
+    }
+    return lstOut.join(QLatin1Char(';'));
+}
+
 }

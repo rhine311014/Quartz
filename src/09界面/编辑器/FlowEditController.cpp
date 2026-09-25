@@ -91,8 +91,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。运行画面那一份是只读的，编辑器这一份是唯一能改配方的地方
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
-    // 20260925 ZJH B2：「选…」的上游候选按**草稿**算（刚连上还没应用的线也算），值取上一次本地试跑
-    m_pProps->setFlowProvider([this] { return m_model.flow(); });
+    // 20260925 ZJH B2：「选…」的值取上一次本地试跑。
+    // 20260925 ZJH P3 复查 R7：上游候选**不再**按草稿算——面板写的是正在跑的方案（setParam 当场热更新），
+    // 候选却来自草稿，就能选到一个只在草稿里、还没应用的节点：产线判定引用一个不存在的节点，应用之前每件都判 NG。
+    // 不注入流程提供者，面板退回用方案现行流程（候选与写入同一个命名空间）；代价：刚连还没应用的线不算上游
     m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
     // 20260925 ZJH B2 第三段：右栏包成「参数｜结果」两页。「结果」列选中节点的全部输出与上一次试跑值——
     // 用「选…」引用它之前先看一眼它都产出了什么
@@ -246,9 +248,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strNames = lst.size() <= 3 ? lst.join(QStringLiteral("、"))
                                                  : lst.mid(0, 3).join(QStringLiteral("、")) + QStringLiteral(" 等 %1 份").arg(lst.size());
         return QMessageBox::question(this, QStringLiteral("重命名节点"),
-                   QStringLiteral("还有 %1 份配方存着「%2」的参数：%3。\n\n"
-                                  "配方里的参数按节点名对号，改成「%4」之后它们对不上，切到那些配方时这个节点会按缺省参数跑"
-                                  "（界面会提示「本配方尚未设定」）。当前这份配方不受影响。\n\n仍然改名？")
+                   // 20260925 ZJH P3 复查 R7：名单里也有「别的节点引用了它」的配方，后果写全——不只是按缺省跑
+                   QStringLiteral("还有 %1 份配方存着「%2」的参数、或其中别的节点引用了它：%3。\n\n"
+                                  "配方里的参数与引用都按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑"
+                                  "（界面会提示「本配方尚未设定」），引用它的判定 / 下游找不到它，会判 NG。当前这份配方不受影响。\n\n仍然改名？")
                        .arg(lst.size()).arg(strOld, strNames, strNew),
                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     });
@@ -369,7 +372,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
-        scheduleAutoRun(m_pProps->node());   // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）
+        // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
+        // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
+        scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
     });
     // 20260925 ZJH A8：改参自动重跑的去抖。300 ms 与节点设置窗口同一个数（总体计划 M1-T4）：
     // 拖一个数字框会连发几十次提交，停手 0.3 秒才跑，手感上就是"松手即刷新"
@@ -610,6 +615,9 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_pPreview->view()->clear();
 
     refreshApplyPending();   // 20260907 ZJH 修复轮 1（I5）：不只看 dirty()，同工位重载时 m_bRebuildPending 仍可能为真
+    // 20260925 ZJH P3 复查 R7：「结果」页跟着清。画布重建时同名节点保持选中却不发 nodeSelected（屏蔽了信号），
+    // showNodeIfApplied 不会被调，结果页就一直挂着上一站那个节点的输出与试跑值。上面已把预览节点清空，这里按它重画
+    refreshResultView();
 }
 
 void FlowEditController::onStationChanged(const QString& strStation) {
@@ -706,8 +714,11 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
-    if (pDef && pDef->flow.node(strNode)) {
-        m_pProps->showNode(m_strStation, strNode);
+    // 20260925 ZJH P3 复查 R7：草稿名先换成**方案名**再去方案里找。按草稿名找，「卡尺」改名「左卡尺」之后新拖进来的
+    // 那个「卡尺」会打开并改写方案里的老卡尺；选中「左卡尺」反倒提示「尚未应用」。空串 = 方案里没有它（新节点）
+    const QString strLive = m_model.liveNameOf(strNode);
+    if (pDef && !strLive.isEmpty() && pDef->flow.node(strLive)) {
+        m_pProps->showNode(m_strStation, strLive);
         return;
     }
     m_pProps->showNode(m_strStation, QString());
