@@ -38,6 +38,11 @@ add_executable(quartz
     评测/EvalRunner.h
     评测/EvalRunner.cpp
 )
+# 20260925 ZJH A8：程序图标。任务栏、Alt-Tab、资源管理器原先都是通用图标——现场多开几个程序时认不出哪个是 Quartz。
+# quartz.rc 里的 IDI_ICON1 是 Qt 的约定名，Windows 平台插件拿它当所有窗口的缺省图标，不用再在代码里设
+if(WIN32)
+    target_sources(quartz PRIVATE quartz.rc)
+endif()
 # 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
 # 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
 # （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响

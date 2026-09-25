@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 20:25 - 程序图标
+- **修改文件**: `src/10应用/quartz.ico`（新增）, `src/10应用/quartz.rc`（新增）, `src/10应用/CMakeLists.txt`, `scripts/make_icon.py`（新增）
+- **修改类型**: 新增
+- **修改内容**: A8。任务栏、Alt-Tab、资源管理器原先都是通用图标。新增石英晶体图标（六棱柱 + 尖顶、左右两色面，主题主色 #2B5FA8 压面板色），多尺寸 16~256；quartz.rc 用 Qt 约定名 IDI_ICON1，所有窗口自动用它，不用 setWindowIcon。rc 文件保持纯 ASCII（rc.exe 按 ANSI 读）。scripts/make_icon.py 可重画、实测逐字节复现。验证：exe 图标提取可见、节点设置窗口标题栏截图可见
+- **关联功能**: 程序外观
+
 ### 20:24 - 系统设置逐项写明生效时机
 - **修改文件**: `src/09界面/系统页/SettingsDialog.cpp`
 - **修改类型**: 修改
