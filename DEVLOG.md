@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:49 - 截图夹具护住用户配方
+- **修改文件**: `scripts/shot_setup.ps1`, `src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: ① 夹具启动前备份 build/Debug/recipes 下全部 JSON，退出后被改过/删掉的一律还原并打「RECIPE RESTORED」。起因：19:38 一次夹具运行打开多模板节点时触发了模板清单被改写的缺陷（另行修复），关窗「脏则存」把它写进了用户的 default.json，轮廓匹配两份参考图主干相同、工位起不来；已按审计日志的改前值逐字还原并用无头闸门验过（PASS），被改坏的那份留在会话 scratchpad。② 新增 `-Window <标题片段>` 截指定窗口。③ Debug 专用夹具开关 QUARTZ_DEV_OPEN_NODE=工位/节点（开机后打开该节点设置窗口并运行到此一次）与 QUARTZ_DEV_TRIAL=1（编辑器试跑一次），生效即写警告日志，Release 不编译
+- **关联功能**: 界面截图夹具
+
 ### 19:26 - 改限对话框两处口径
 - **修改文件**: `src/09界面/运行画面/LimitEditDialog.cpp`, `src/09界面/节点设置/JudgeMath.cpp`, `src/tests/TestJudgeMath.cpp`
 - **修改类型**: 修改

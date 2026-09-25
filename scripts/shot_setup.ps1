@@ -29,7 +29,11 @@ param(
     [string]$Theme = "",
     # 20260925 ZJH Production mode with stations running (autoStart=true forces run mode and starts
     # the stations), started as the plain operator. Used to see the check-item table on a live line.
-    [switch]$Production
+    [switch]$Production,
+    # 20260925 ZJH Shoot the top-level window whose title contains this text instead of the largest
+    # one -- e.g. the node setup window opened by QUARTZ_DEV_OPEN_NODE (set that env var yourself
+    # before calling; Debug builds only). Empty = the largest window (the main window).
+    [string]$Window = ""
 )
 $ErrorActionPreference = "Continue"
 $base = "HKCU:\Software\Quartz\Quartz"
@@ -90,6 +94,16 @@ Add-Type -TypeDefinition $sig -ReferencedAssemblies System.Drawing -ErrorAction 
 $dir = Split-Path -Parent $Out
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory $dir -Force | Out-Null }
 
+# 20260925 ZJH Guard the user's recipes. A screenshot run must never persist anything into them:
+# closing Quartz saves a dirty solution, so any bug the run trips over lands in the user's working
+# recipe. It happened on 09-25 (opening a multi-template node rewrote its template list; the close
+# saved it). Back up every recipe JSON before launch; after exit restore any file the run changed
+# and say so loudly -- a RECIPE RESTORED line means the run hit a bug worth chasing.
+$recDir = ".\build\Debug\recipes"
+$recBak = Join-Path ".tmp_test" ("recipes_backup_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory $recBak -Force | Out-Null
+Get-ChildItem $recDir -File -Filter *.json | Copy-Item -Destination $recBak
+
 # 20260925 ZJH Since A2 an operator can no longer start in setup mode (that was a real hole), so the
 # pre-written mode key alone lands us in run mode. Debug builds honour QUARTZ_DEV_LOGIN=engineer
 # (audited, warning-logged; compiled out of Release). Scoped to this child process only.
@@ -108,12 +122,30 @@ foreach ($h in $tops) {
   "  hwnd=$h  $($s[0])x$($s[1])  title='$([S]::Title($h))'"
   if ($area -gt $bestArea) { $bestArea = $area; $best = $h }   # main window = the largest one
 }
+if ($Window) {
+  $best = $null
+  foreach ($h in $tops) { if ([S]::Title($h) -like "*$Window*") { $best = $h; break } }
+  if ($null -eq $best) { "no window titled like '*$Window*'" }
+}
 if ($null -ne $best) { "shot " + [S]::Shot($best, (Join-Path (Get-Location).Path $Out)) + " -> $Out" }
 
 $arr = @([S]::Tops($q.Id)); [array]::Reverse($arr)
 foreach ($h in $arr) { [S]::Close($h); Start-Sleep -Milliseconds 800 }
 for ($i=0; $i -lt 12; $i++) { Start-Sleep -Seconds 2; $q.Refresh(); if ($q.HasExited) { break }; foreach ($h in [S]::Tops($q.Id)) { [S]::Close($h) } }
 if (-not $q.HasExited) { Stop-Process -Id $q.Id -Force; "FORCED" } else { "clean exit=$($q.ExitCode)" }
+
+# 20260925 ZJH Put back any recipe the run changed (see the guard above), then drop the backup.
+$nRestored = 0
+foreach ($f in Get-ChildItem $recBak -File) {
+  $cur = Join-Path $recDir $f.Name
+  if (-not (Test-Path $cur) -or (Get-FileHash $cur).Hash -ne (Get-FileHash $f.FullName).Hash) {
+    Copy-Item $f.FullName $cur -Force
+    "RECIPE RESTORED $($f.Name) -- the run modified it; find out why"
+    $nRestored++
+  }
+}
+Remove-Item $recBak -Recurse -Force
+"recipes restored: $nRestored"
 
 # Restore unconditionally -- these are the user's own settings, not ours.
 if ($null -ne $oldMode) { Set-ItemProperty "$base\app" -Name "mode" -Value $oldMode } else { Remove-ItemProperty "$base\app" -Name "mode" -ErrorAction SilentlyContinue }

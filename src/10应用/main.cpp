@@ -741,6 +741,29 @@ int main(int argc, char* argv[]) {
         quartz::foundation::Audit::record(QStringLiteral("开发夹具登录"), QString(), QStringLiteral("dev-engineer（工程师）"));
         quartz::ui::AppMode::instance().setMode(quartz::ui::AppMode::loadStartupMode());
     }
+    // 20260925 ZJH A6：夹具的另两个开关，同样只在 Debug 编译、生效即写警告日志。
+    //   QUARTZ_DEV_OPEN_NODE=工位/节点 —— 开机几秒后打开该节点的设置窗口并「运行到此」一次；
+    //   QUARTZ_DEV_TRIAL=1             —— 同时让编辑器「试跑一帧」一次。
+    // 为什么要有：节点设置窗口里跑完之后的样子（本节点胶囊、提示行）与流程清单底部合计，只有真跑过才出现，
+    // 而夹具点不了按钮——合成按键被中文输入法吃掉，坐标点击会动到用户正在用的桌面。
+    // 延时 4 s：等工位起来、主窗口摆好；打开节点设置窗口的动作与编辑器那边「检视」走的是同一个 open()
+    {
+        const QString strDevNode = qEnvironmentVariable("QUARTZ_DEV_OPEN_NODE");
+        const bool bDevTrial = qEnvironmentVariable("QUARTZ_DEV_TRIAL") == QLatin1String("1");
+        if (!strDevNode.isEmpty() || bDevTrial) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_OPEN_NODE / QUARTZ_DEV_TRIAL：Debug 夹具自动打开节点设置「%1」/ 编辑器试跑=%2")
+                                .arg(strDevNode).arg(bDevTrial));
+            QTimer::singleShot(4000, &setup, [&setup, &editor, strDevNode, bDevTrial] {
+                // 私有槽按名字调：与点按钮走的是同一个函数，不为夹具另开公开入口
+                if (bDevTrial) QMetaObject::invokeMethod(&editor, "onTrialRunClicked");
+                const qsizetype nSlash = strDevNode.indexOf(QLatin1Char('/'));
+                if (nSlash > 0) {
+                    setup.open(strDevNode.left(nSlash), strDevNode.mid(nSlash + 1), QString(), QString(), {});
+                    QMetaObject::invokeMethod(&setup, "onRunToNode");
+                }
+            });
+        }
+    }
 #endif
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
