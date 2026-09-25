@@ -28,6 +28,7 @@
 #include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
+#include "Clock.h"   // 20260925 ZJH A7：SPC 点的时间戳是 steady_clock，换算成墙钟要用同一个 nowUs
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
@@ -1363,6 +1364,13 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     QString strNode = item.strNode;
     if (strNode.isEmpty()) strNode = item.strSource.section(QLatin1Char('.'), 0, -2);
     const vision::StationDef* pDef = m_solution.station(strStation);
+    // 20260925 ZJH A7：**从机工位不在这里改**。这里改的只是主机这份方案，不会下发到从机——
+    // 从机照旧按老限值判，底栏却会说「下一件起生效」；下次重新装配时两边指纹对不上还会停线。
+    // 与其开一个改了也没用的窗，不如一开始就说清楚去哪改
+    if (pDef && pDef->strExecutor.startsWith(QStringLiteral("slave:"))) {
+        m_pFooter->showHint(QStringLiteral("「%1」在从机上跑，这里改的上下限不会下发到从机——请到从机上改").arg(strStation), 6000);
+        return;
+    }
     const auto* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
     if (!pNode) {
         m_pFooter->showHint(QStringLiteral("找不到节点「%1」，这一项改不了").arg(strNode), 4000);
@@ -1384,6 +1392,22 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     setup.dValue = item.dValue;
     for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
         if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
+    }
+    // 20260925 ZJH A7：把这一项最近的实测拷给小窗做试算。series() 的指针**当场拷完就放手**：
+    // 下面 exec 是嵌套事件循环，工位还在跑，SpcStore 插入新序列时 QHash 扩容会让它悬空。
+    // 键用打包时填的 item.strNode 原值（SPC 就是按它记的），不用上面从 strSource 推出来的那个
+    if (m_pSpcStore) {
+        if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, item.strNode, item.strName})) {
+            setup.vecRecent.reserve(pSeries->vecPoints.size());
+            for (const SpcPoint& pt : pSeries->vecPoints) setup.vecRecent << pt.dValue;
+            setup.nInvalid = pSeries->nInvalid;
+            if (!pSeries->vecPoints.isEmpty()) {
+                // 20260925 ZJH 时间戳是 steady_clock（foundation::nowUs，开机以来的微秒），不是墙钟——
+                // 直接格式化会是乱数。换算：现在的墙钟 − (现在 − 首件)
+                const qint64 nAgoMs = (foundation::nowUs() - pSeries->vecPoints.first().nTsUs) / 1000;
+                setup.strSince = QDateTime::currentDateTime().addMSecs(-nAgoMs).toString(QStringLiteral("HH:mm"));
+            }
+        }
     }
     LimitEditDialog dlg(setup, this);
     if (dlg.exec() != QDialog::Accepted) return;   // 合法性已在对话框的 accept 里查过
