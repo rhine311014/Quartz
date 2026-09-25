@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 18:57 - 另存为丢流程层改动与脏标记
+- **修改文件**: `src/01视觉内核/Solution.h`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestRecipeDoc.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 复查 R2 三处。① 另存为时流程文件已存在就不写，拓扑/标定/输出配置这些流程层改动既不在新配方也不在流程文件，接着 AlreadyForked 又跳过存盘——静默丢失；改为方案脏时也写回流程文件。② 配方分支存盘成功后不清脏，换型确认窗谎称有未存改动还多存一遍；改为存成功 `clearDirty()`。③ 换型失败回滚走 fromJson 把脏标记清零，未存改动不再算脏；`rollback` 加 `bWasDirty` 参数，新增 `Solution::markDirty()` 恢复。用例 3 条
+- **关联功能**: 配方层 / 换型
+
 ### 18:56 - 生产态换型后编辑区不重载
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`
 - **修改类型**: 修改

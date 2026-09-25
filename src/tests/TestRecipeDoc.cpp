@@ -572,3 +572,18 @@ TEST_CASE("A3c 配方: 改过这个节点的任一参数 = 确认过，标记撤
     CHECK(doc.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("新加的卡尺"))));
 }
 
+TEST_CASE("R2 配方存盘: 存成功要清脏——否则换型确认窗谎称「有未存改动」，还要多存一遍") {
+    // 20260925 ZJH P1 复查 R2：配方分支原先只调 doc.save（flow.save 作用在副本上），sol 的脏标记从不清。
+    // 一次本不必要的重存一旦失败，换型就被拒，而实际上没有任何改动会丢
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(makeFlowDoc(), makeRecipe(0.62), docRegistry(), &out, &strErr));
+    REQUIRE(out.setStationCalibration(QStringLiteral("工位1"), QStringLiteral("c.json"), &strErr));
+    REQUIRE(out.isDirty());
+    const QString strPath = dir.path() + QStringLiteral("/φ8.recipe.json");
+    REQUIRE_MESSAGE(saveSolutionFile(out, strPath, dir.path() + QStringLiteral("/flows"), &strErr), strErr.toStdString());
+    CHECK_FALSE(out.isDirty());
+}
+

@@ -88,7 +88,8 @@ public:
     // 20260922 ZJH **把当前跑着的方案另存为一份新配方**（用户 09-22：「保留旧配方增加新配方」）。
     // 这是"增加"那一半——在此之前只有"切过去"，增只能到文件夹里手工拷文件。
     // 干三件事：①抽出当前方案的全量参数写成 <新名>.recipe.json；②**把它引用的流程写进
-    // flows/ 下**（没有的话）；③**把资产拷一份**给新配方独用。
+    // flows/ 下**（没有的话；20260925 起方案有未存改动时也写回——见实现里 P1 复查 R2 的说明）；
+    // ③**把资产拷一份**给新配方独用。
     // 第③件是必须的：不拷的话两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏——
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
     bool saveAsRecipe(const QString& strNewName, QString* pErr);
@@ -112,7 +113,8 @@ private:
     // 抄两遍必然分叉——而分叉的那一半多半是回滚，正是最不常走、最难发现走错了的那一半
     bool switchToPath(const QString& strPath, QString* pErr, UnsavedPolicy policy);
     // 20260914 ZJH 把 m_solution 恢复成快照并重新装配启动。返回回滚本身成不成
-    bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr);
+    // 20260925 ZJH P1 复查 R2：bWasDirty = 换型前方案是不是脏的，回滚后按它恢复（fromJson 会清零）
+    bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr, bool bWasDirty);
 
     Solution&           m_solution;
     QString             m_strCurrentPath;

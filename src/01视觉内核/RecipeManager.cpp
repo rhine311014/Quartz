@@ -124,7 +124,13 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
         return false;
     }
     const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);
-    if (!QFileInfo::exists(strFlowPath)) {
+    // 20260925 ZJH P1 复查 R2：**方案有未存改动时，已存在的流程文件也要写回**。
+    // 原先流程文件在就不写，于是「应用到运行」过的拓扑、标定路径、节点的输出配置这些**流程层**改动，
+    // 在另存为之后既不在新配方里（它只收参数）、也不在流程文件里；接着「切过去」又刻意跳过存盘
+    //（AlreadyForked，免得把参数写回旧配方）——三处都没有，静默丢失。
+    // 写回流程文件正是正常存盘（saveSolutionFile）一直在做的事：流程改了，所有配方就该一起跟着改，这是配方层的本意。
+    // 旧配方的**参数文件**照旧不碰——那才是「保留旧配方」要护住的东西
+    if (!QFileInfo::exists(strFlowPath) || m_solution.isDirty()) {
         Solution flow = m_solution;
         flow.strName = strFlowName;                          // 流程文件里的 name 就是流程名
         flow.extra.remove(QStringLiteral("flow"));           // 流程自己不需要"我挂在哪条流程上"
@@ -362,6 +368,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     // 两者有实质差别：用户可能已经在界面上改过参数还没存盘，重读文件会把那些改动一起丢掉——
     // 换型失败的代价就从"没换成"变成了"没换成，还把我刚调的参数弄没了"
     const QJsonObject snapshot = m_solution.toJson();
+    const bool bWasDirty = m_solution.isDirty();   // 20260925 ZJH P1 复查 R2：回滚时要恢复它
     const QString strPrevPath = m_strCurrentPath;
 
     QString strStopErr;
@@ -386,7 +393,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
         QString strBackErr;
         // 20260914 ZJH 方案没动过，但已经停机了——必须把原来那份重新装配启动，否则产线停在那里，
         // 而界面上看起来只是"换型失败"这么一句话
-        if (!rollback(snapshot, strPrevPath, &strBackErr) && pErr) {
+        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
             *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
@@ -401,7 +408,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (!m_fnBuild(&strBuildErr)) {
         if (pErr) *pErr = QStringLiteral("换型失败：%1 装配不了（%2）").arg(strWhat, strBuildErr);
         QString strBackErr;
-        if (!rollback(snapshot, strPrevPath, &strBackErr) && pErr) {
+        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
             *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
@@ -411,7 +418,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (!m_fnStart(&strStartErr)) {
         if (pErr) *pErr = QStringLiteral("换型失败：%1 启动不了（%2）").arg(strWhat, strStartErr);
         QString strBackErr;
-        if (!rollback(snapshot, strPrevPath, &strBackErr) && pErr) {
+        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
             *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
@@ -437,7 +444,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     return true;
 }
 
-bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr) {
+bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr, bool bWasDirty) {
     // 20260914 ZJH 回滚**自己也可能失败**（快照装不回去、装配器这会儿也起不来）。那是需要人到现场的
     // 状况：产线停着、方案是半旧不新的。调用方会把这句话追加到主错误后面，让它不至于长得像一次普通失败
     QString strErr;
@@ -450,6 +457,9 @@ bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath
     }
     m_solution = std::move(restored);
     m_strCurrentPath = strPath;
+    // 20260925 ZJH P1 复查 R2：fromJson 把脏标记清零了。换型前若有未存的改动（另存为后切过去、没注入存盘器），
+    // 它们此刻还在内存里——必须仍算脏，否则关窗与之后的换型都不会存它们
+    if (bWasDirty) m_solution.markDirty();
     if (!m_fnBuild(&strErr)) {
         if (pErr) *pErr = QStringLiteral("按原方案重新装配失败：%1").arg(strErr);
         return false;

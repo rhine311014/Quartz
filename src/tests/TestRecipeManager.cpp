@@ -880,3 +880,63 @@ TEST_CASE("A1 换型确认窗: 正文写清从哪到哪、停线、以及会不�
     const QString strNoFlow = recipeSwitchPrompt(strFrom, strTo, QString(), false);
     CHECK_FALSE(strNoFlow.contains(QStringLiteral("流程「」")));
 }
+
+// ============================================================================
+// 20260925 ZJH P1 复查 R2（两名复查者独立确认）：另存为 + 切过去、以及换型失败回滚，都会丢东西
+// ============================================================================
+
+TEST_CASE("R2 另存为: 方案有未存改动时，已存在的流程文件也要写回——拓扑/标定这些流程层改动不能丢") {
+    // 20260925 ZJH 原先流程文件在就不写：「应用到运行」过的拓扑、标定路径、节点输出配置这些流程层改动，
+    // 另存为后既不在新配方里（它只收参数）、也不在流程文件里；接着「切过去」又刻意跳过存盘（AlreadyForked）——
+    // 三处都没有，静默丢失
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("卡尺");
+    node.strType = QStringLiteral("Caliper");
+    st.flow.nodes << node;
+    sol.stations << st;
+    // 流程文件已经在（上一次另存为写出来的）
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/flows")));
+    REQUIRE(sol.save(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json"), nullptr));
+    // 现在做一个**流程层**改动：标定路径（setStationCalibration 置脏）
+    QString strErr;
+    REQUIRE(sol.setStationCalibration(QStringLiteral("工位1"), QStringLiteral("calib/cal.json"), &strErr));
+    REQUIRE(sol.isDirty());
+
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("新配方"), &strErr), strErr.toStdString());
+
+    Solution flowOnDisk;
+    REQUIRE(flowOnDisk.load(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json"), &strErr));
+    REQUIRE(flowOnDisk.station(QStringLiteral("工位1")));
+    CHECK(flowOnDisk.station(QStringLiteral("工位1"))->strCalibration == QStringLiteral("calib/cal.json"));   // 修复前是空的
+}
+
+TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——否则关窗不存、进程一退就丢") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案·有改动");
+    makeDirty(live);
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.nBuildFailOnCall = 1;   // 新方案装配失败 → 回滚
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+
+    QString strErr;
+    // AlreadyForked：不先存（这正是改动还留在内存里的那条路）
+    CHECK_FALSE(mgr.switchTo(2, &strErr, RecipeManager::UnsavedPolicy::AlreadyForked));
+    CHECK(live.strName == QStringLiteral("甲方案·有改动"));   // 回到了换型前的内容
+    CHECK(live.isDirty());                                    // 修复前：fromJson 把它清成了"干净"
+}
+
