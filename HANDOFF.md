@@ -3,7 +3,19 @@
 > 保存时间: 2026-09-23 21:19
 > 触发原因: 里程碑——「去模糊」节点结项提交（`9822d9f`），闸门全绿、工作区干净。
 
-## 0. 09-25 最新：阿丘 AQVision 2.5.3 对照研读（**等用户拍板，一行代码没动**）
+## 0. 09-25 最新：阿丘 AQVision 对照改进——用户 17:04「按顺序全做」，正在执行
+
+**进度账本**（会话压缩后以它为准，不要重做已完成项）：
+`C:\Users\XL\AppData\Local\Temp\claude\E--DevelopmentTools-Quartz\617cdb0d-5314-4607-95a8-964b3e7a366f\scratchpad\ledger.md`
+规格：同目录 `aq_specs.json`（kept[] 带复核过的 proposal/revisions）。
+- **P1 五个缺陷 ✅ 18:24 全部完成**：A1 `049ce8d` · A2 `843f1ba` · A4 `7caebd9` · A5 `f48d7b8`/`5d7d0e6`/`beb8961` · A7 `9b0d3ec`
+  （P1 对抗式复查在后台跑，结果回来后合入修正）
+- P2 A 档：A3a 单跑丢基准 → A3b 粘贴串线 → A3c 配方缺省可见 → A6 结果胶囊 → A8 小项
+- P3 B 档：B1~B8（取舍按保守可撤回定，写进 DEVLOG 与账本）
+- 夹具：`scripts/shot_setup.ps1` 新增 `-AsOperator` / `-Production`（开线）/ `-Theme dark|light`；
+  Debug 构建 `QUARTZ_DEV_LOGIN=engineer` 供夹具进调机态（Release 不编译）
+
+### 研读结论（原文保留）
 
 用户 09-25：「界面可以进一步改进，我装了 AQVision，你读取看看」。只读了它的中文手册（29 页、369 张截图）、
 示例截图、配置与目录；**没启动它、没反编译 DLL、没解析 .aqproj**。
