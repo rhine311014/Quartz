@@ -188,6 +188,11 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
     运行画面/FooterText.h
     运行画面/FooterText.cpp
+    # 20260925 ZJH B7：配方对比（只读）。对比逻辑是纯函数（TestRecipeDiff.cpp），对话框只管摆
+    运行画面/RecipeDiff.h
+    运行画面/RecipeDiff.cpp
+    运行画面/RecipeDiffDialog.h
+    运行画面/RecipeDiffDialog.cpp
     # 20260925 ZJH B1：像素读数文字。纯函数，TestPixelReadout.cpp
     运行画面/PixelReadout.h
     运行画面/PixelReadout.cpp

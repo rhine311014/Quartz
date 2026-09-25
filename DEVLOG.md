@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 22:33 - 配方对比（只读）
+- **修改文件**: `src/09界面/运行画面/RecipeDiff.h/.cpp`（新增）, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRecipeDiff.cpp`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: B7（Ruling B7：只读对比，推参数到其它配方文件留给用户定）。配方管理加「与正在跑的对比」（选中的就是正在跑的那份时变成「看没存盘的改动」= 内存对盘上）。比的是两份合成好的 Solution（老格式整份 .json 与 .recipe.json 都能比；A 是内存里的，含没存盘的改动）。三道归一化：按规格补齐缺键、资产路径按文件内容（SHA-1）比——另存为改了前缀不算差异、同名文件被重训过才算、两边都不在按文件名比；数统一成 JSON 数。未设定 / 换了算子 / 节点只在一边 / 启用不同都是整节点一行、排最前，然后判定档、现场、专家、隐藏；显示档与按钮不比。窗口只读、列宽 Interactive 填完量一次并封顶、尺寸夹在屏幕内
+- **关联功能**: 配方管理
+
 ### 22:21 - 闲置退回操作员与弱口令提示
 - **修改文件**: `src/08权限/IdleLogout.h/.cpp`（新增）, `src/08权限/PasswordPolicy.h/.cpp`（新增）, `src/09界面/登录/ChangePasswordDialog.h/.cpp`（新增）, `src/09界面/登录/LoginDialog.h/.cpp`, `src/07适配层/AppSettings.h/.cpp`, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestIdleLogout.cpp`（新增）, `src/tests/TestAppSettings.cpp`
 - **修改类型**: 新增/修改

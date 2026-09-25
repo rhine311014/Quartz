@@ -4,6 +4,7 @@
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
 #include "AppSettings.h" // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
 #include "IdleLogout.h"  // 20260925 ZJH B6：闲置时长与该做什么
+#include "RecipeDiffDialog.h"   // 20260925 ZJH B7：配方对比（只读）
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
 #include "DisabledNodes.h"   // 20260925 ZJH A5b：回生产态时只提醒本次新停用的节点
@@ -585,10 +586,14 @@ void RunWindow::showRecipeManager() {
     auto* pBtnSaveAs = new QPushButton(QStringLiteral("另存为新配方…"), &dlg);
     auto* pBtnRename = new QPushButton(QStringLiteral("重命名…"), &dlg);
     auto* pBtnDelete = new QPushButton(QStringLiteral("删除"), &dlg);
+    // 20260925 ZJH B7（Ruling B7：只读对比）：选中那份与正在跑的比；选中的就是正在跑的，则比「内存 vs 盘上」= 看没存盘的改动
+    auto* pBtnDiff   = new QPushButton(QStringLiteral("与正在跑的对比"), &dlg);
+    pBtnDiff->setToolTip(QStringLiteral("列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）"));
     auto* pBtnClose  = new QPushButton(QStringLiteral("关闭"), &dlg);
     pRow->addWidget(pBtnSaveAs);
     pRow->addWidget(pBtnRename);
     pRow->addWidget(pBtnDelete);
+    pRow->addWidget(pBtnDiff);
     pRow->addStretch(1);
     pRow->addWidget(pBtnClose);
     pOuter->addLayout(pRow);
@@ -639,6 +644,9 @@ void RunWindow::showRecipeManager() {
         const bool bAny = !selectedPath().isEmpty();
         pBtnRename->setEnabled(bAny);
         pBtnDelete->setEnabled(bAny && !selectedIsCurrent());
+        // 20260925 ZJH B7：选中正在跑的那份时，「对比」比的是内存与盘上——按钮文字跟着说实话
+        pBtnDiff->setEnabled(bAny);
+        pBtnDiff->setText(selectedIsCurrent() ? QStringLiteral("看没存盘的改动") : QStringLiteral("与正在跑的对比"));
     };
     connect(pList, &QListWidget::currentRowChanged, &dlg, [&](int) { syncButtons(); });
     syncButtons();
@@ -729,6 +737,37 @@ void RunWindow::showRecipeManager() {
         m_pFooter->showHint(QStringLiteral("已删除配方 %1").arg(QFileInfo(strPath).fileName()), 5000);
     });
 
+    // 20260925 ZJH B7：对比。B 按两种格式都认的装载入口从盘上读（与换型同一条路，老格式整份 .json 也能比）；
+    // A 是内存里正在跑的这份——没点「确定」、没存盘的改动都在里面，表头照实写
+    connect(pBtnDiff, &QPushButton::clicked, &dlg, [&] {
+        const QString strPath = selectedPath();
+        if (strPath.isEmpty()) return;
+        vision::Solution solDisk;
+        QString strErr;
+        if (!vision::loadSolutionFile(strPath, vision::flowDirOf(m_strRecipeDir), m_registry, &solDisk, &strErr)) {
+            QMessageBox::warning(&dlg, QStringLiteral("配方对比"), QStringLiteral("读不了这份配方：%1").arg(strErr));
+            return;
+        }
+        // 一次对比里同一个资产文件可能出现好几次（两边各一次、多模板清单里又一次），算一次哈希就够
+        QHash<QString, QString> mapIdCache;
+        const AssetIdFn fnId = [&mapIdCache](const QString& strAsset) {
+            const auto it = mapIdCache.constFind(strAsset);
+            if (it != mapIdCache.constEnd()) return it.value();
+            const QString strId = assetFileId(strAsset);
+            mapIdCache.insert(strAsset, strId);
+            return strId;
+        };
+        QApplication::setOverrideCursor(Qt::WaitCursor);   // 模板图大时读文件算哈希要一会儿
+        const RecipeDiffResult diff = diffSolutions(m_solution, solDisk, m_registry, fnId);
+        QApplication::restoreOverrideCursor();
+        const QString strCurName = QFileInfo(m_pRecipes->currentPath()).fileName();
+        const bool bSelf = selectedIsCurrent();
+        const QString strTitleA = QStringLiteral("正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）").arg(strCurName);
+        const QString strTitleB = bSelf ? QStringLiteral("盘上的同一份 %1").arg(QFileInfo(strPath).fileName())
+                                        : QFileInfo(strPath).fileName();
+        RecipeDiffDialog dlgDiff(diff, strTitleA, strTitleB, &dlg);
+        dlgDiff.exec();
+    });
     connect(pBtnClose, &QPushButton::clicked, &dlg, &QDialog::accept);
     dlg.exec();
     refreshRecipeCombo();   // 20260922 ZJH 关窗统一刷一次：中途可能改过名/删过

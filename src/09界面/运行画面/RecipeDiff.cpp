@@ -1,0 +1,263 @@
+#include "RecipeDiff.h"
+
+#include "PathExpand.h"   // 20260925 ZJH abi::resolveRecipePath：资产相对路径挂在方案目录下，与算子读文件同一口径
+#include "RecipeDoc.h"    // 20260925 ZJH flowNameOf：两边的流程身份
+
+#include <QCryptographicHash>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QStringList>
+
+#include <algorithm>
+
+namespace quartz::ui {
+
+namespace {
+
+const QString kAssetPrefix = QStringLiteral("assets/");   // 20260925 ZJH 全项目存资产路径的约定前缀（RecipeManager 另存为也按它认）
+
+// 20260925 ZJH 字符串像不像一段 JSON（多模板 templates 就是一串 JSON 数组）。只认首字符，解析失败照普通字符串处理
+bool looksLikeJson(const QString& s) {
+    return s.startsWith(QLatin1Char('[')) || s.startsWith(QLatin1Char('{'));
+}
+
+// 20260925 ZJH 归一化成「可比较」的 JSON 值：资产路径换成内容标识、嵌着的 JSON 串展开后递归、数统一成 JSON 数
+QJsonValue canon(const QJsonValue& v, const AssetIdFn& fnId) {
+    if (v.isString()) {
+        const QString s = v.toString();
+        if (s.startsWith(kAssetPrefix)) {
+            // 资产：按内容比。文件不在就只能按文件名比（两边都不在、名字一样，不算差异）
+            const QString strId = fnId ? fnId(s) : QString();
+            return strId.isEmpty() ? QJsonValue(QStringLiteral("missing:") + QFileInfo(s).fileName())
+                                   : QJsonValue(QStringLiteral("file:") + strId);
+        }
+        if (looksLikeJson(s)) {
+            QJsonParseError err;
+            const QJsonDocument jd = QJsonDocument::fromJson(s.toUtf8(), &err);
+            if (err.error == QJsonParseError::NoError) {
+                return canon(jd.isArray() ? QJsonValue(jd.array()) : QJsonValue(jd.object()), fnId);
+            }
+        }
+        return v;   // 普通字符串：逐字比
+    }
+    if (v.isArray()) {
+        QJsonArray arr;
+        for (const QJsonValue& e : v.toArray()) arr.append(canon(e, fnId));
+        return arr;
+    }
+    if (v.isObject()) {
+        QJsonObject o;   // QJsonObject 的键天然有序：{b,a} 与 {a,b} 比出来相同
+        const QJsonObject src = v.toObject();
+        for (auto it = src.begin(); it != src.end(); ++it) o.insert(it.key(), canon(it.value(), fnId));
+        return o;
+    }
+    return v;   // 数 / 布尔 / 空：fromVariant 已经把 int 5 与 double 5.0 统一成同一个 JSON 数
+}
+
+// 20260925 ZJH 一个参数值的可比较串（外面包一层数组，标量也能交给 QJsonDocument 序列化）
+QString canonText(const QVariant& var, const AssetIdFn& fnId) {
+    QJsonArray wrap;
+    wrap.append(canon(QJsonValue::fromVariant(var), fnId));
+    return QString::fromUtf8(QJsonDocument(wrap).toJson(QJsonDocument::Compact));
+}
+
+// 20260925 ZJH 数值显示：6 位有效数字够人看；两边显示一样却不相等时，调用处会换成全精度
+QString numberText(double d) {
+    return QString::number(d, 'g', 6);
+}
+
+// 20260925 ZJH 给人看的文字。路径只显示文件名（前缀随配方变，看了也没用），ROI 写成「键=值」，
+// 模板清单写「N 项」，枚举显示中文，布尔显示开 / 关
+QString displayText(const QVariant& var, const abi::ParamSpec& spec, const AssetIdFn& fnId) {
+    if (!var.isValid() || var.isNull()) return QStringLiteral("—");
+    if (spec.type == abi::ParamType::Enum) {
+        const qsizetype nIdx = spec.lstEnumValue.indexOf(var);
+        if (nIdx >= 0 && nIdx < spec.lstEnumText.size()) return spec.lstEnumText.at(nIdx);
+    }
+    if (spec.type == abi::ParamType::Bool) return var.toBool() ? QStringLiteral("开") : QStringLiteral("关");
+    if (var.typeId() == QMetaType::QVariantMap) {
+        QStringList lst;
+        const QVariantMap map = var.toMap();
+        for (auto it = map.cbegin(); it != map.cend(); ++it) {
+            bool bNum = false;
+            const double d = it.value().toDouble(&bNum);
+            lst << QStringLiteral("%1=%2").arg(it.key(), bNum ? numberText(d) : it.value().toString());
+        }
+        return lst.join(QLatin1Char(' '));
+    }
+    if (var.typeId() == QMetaType::Double || var.typeId() == QMetaType::Float) return numberText(var.toDouble());
+    const QString s = var.toString();
+    if (s.startsWith(kAssetPrefix)) {
+        const bool bThere = fnId && !fnId(s).isEmpty();
+        return QFileInfo(s).fileName() + (bThere ? QString() : QStringLiteral("（文件不在）"));
+    }
+    if (looksLikeJson(s)) {
+        const QJsonDocument jd = QJsonDocument::fromJson(s.toUtf8());
+        if (jd.isArray()) return QStringLiteral("清单 %1 项").arg(jd.array().size());
+        if (jd.isObject()) return QStringLiteral("{…} %1 个键").arg(jd.object().size());
+    }
+    return s;
+}
+
+// 20260925 ZJH 档位排序：判定档最该先看（不同尺寸的公差本来就不同，签核看的就是它），隐藏档（路径与管道）垫底
+int tierRank(abi::ParamTier tier) {
+    switch (tier) {
+    case abi::ParamTier::Judge:  return 0;
+    case abi::ParamTier::Field:  return 1;
+    case abi::ParamTier::Expert: return 2;
+    default:                     return 3;   // Hidden（Display 不进对比，见调用处）
+    }
+}
+
+// 20260925 ZJH 按规格补齐缺键。补不齐（枚举值不在表内之类）就退回原值——不比原先更差（同 ParamSnapshots 的口径）
+abi::ParamSet normalized(const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+    abi::ParamSet out = params;
+    if (!vecSpecs.isEmpty() && abi::ParamSet::validate(vecSpecs, out, nullptr)) return out;
+    return params;
+}
+
+bool nodeUnset(const vision::FlowNode& n) {
+    return n.extra.value(QStringLiteral("recipeUnset")).toBool();   // 合成时由 composeSolution 打的标记
+}
+
+}   // namespace
+
+QString assetFileId(const QString& strAssetPath) {
+    QFile file(abi::resolveRecipePath(strAssetPath));
+    if (!file.open(QIODevice::ReadOnly)) return QString();   // 文件不在 / 读不了
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    if (!hash.addData(&file)) return QString();
+    return QString::fromLatin1(hash.result().toHex().left(16));   // 16 位十六进制足够区分，也短得能进日志
+}
+
+RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution& b,
+                               const vision::ToolRegistry& registry, const AssetIdFn& fnAssetId) {
+    RecipeDiffResult res;
+    res.strFlowA = vision::flowNameOf(a);
+    res.strFlowB = vision::flowNameOf(b);
+    QVector<RecipeDiffRow> vecRows;
+    int nOrder = 0;                      // 出现顺序：同档内保持「工位 → 流程里的节点 → 规格里的键」
+    QVector<int> vecOrder;
+    auto push = [&](RecipeDiffRow row) {
+        vecRows.push_back(std::move(row));
+        vecOrder.push_back(nOrder++);
+    };
+    auto nodeRow = [&](const QString& strStation, const QString& strNode, RecipeDiffKind kind,
+                       const QString& strLabel, const QString& strA, const QString& strB) {
+        RecipeDiffRow row;
+        row.strStation = strStation;
+        row.strNode = strNode;
+        row.strLabel = strLabel;
+        row.nTierRank = -1;   // 整节点的差异排最前：拓扑不同，下面逐键的比较才有前提
+        row.strA = strA;
+        row.strB = strB;
+        row.kind = kind;
+        push(row);
+    };
+
+    // 20260925 ZJH 工位按 A 的顺序，再补 B 独有的；节点同理
+    QStringList lstStations;
+    for (const vision::StationDef& st : a.stations) lstStations << st.strName;
+    for (const vision::StationDef& st : b.stations) if (!lstStations.contains(st.strName)) lstStations << st.strName;
+
+    for (const QString& strStation : lstStations) {
+        const vision::StationDef* pA = a.station(strStation);
+        const vision::StationDef* pB = b.station(strStation);
+        QStringList lstNodes;
+        if (pA) for (const vision::FlowNode& n : pA->flow.nodes) lstNodes << n.strName;
+        if (pB) for (const vision::FlowNode& n : pB->flow.nodes) if (!lstNodes.contains(n.strName)) lstNodes << n.strName;
+
+        for (const QString& strNode : lstNodes) {
+            const vision::FlowNode* pNa = pA ? pA->flow.node(strNode) : nullptr;
+            const vision::FlowNode* pNb = pB ? pB->flow.node(strNode) : nullptr;
+            if (!pNa || !pNb) {
+                // 只有一边有这个节点：整节点一行，不逐键展开（另一边没有可比的东西）
+                nodeRow(strStation, strNode, pNa ? RecipeDiffKind::NodeOnlyA : RecipeDiffKind::NodeOnlyB,
+                        QStringLiteral("节点只在一边的流程里"),
+                        pNa ? pNa->strType : QStringLiteral("—"), pNb ? pNb->strType : QStringLiteral("—"));
+                continue;
+            }
+            if (pNa->strType != pNb->strType) {
+                // 同名换了算子：两套参数规格不同，逐键比没有意义
+                nodeRow(strStation, strNode, RecipeDiffKind::NodeTypeDiffers, QStringLiteral("算子类型不同"), pNa->strType, pNb->strType);
+                continue;
+            }
+            if (pNa->bEnabled != pNb->bEnabled) {
+                // 启用 / 停用是流程对节点的处置，不是参数；老格式整份方案里各自一份，会不同
+                RecipeDiffRow row;
+                row.strStation = strStation;
+                row.strNode = strNode;
+                row.strKey = QStringLiteral("(enabled)");
+                row.strLabel = QStringLiteral("节点启用");
+                row.nTierRank = -1;
+                row.strA = pNa->bEnabled ? QStringLiteral("启用") : QStringLiteral("停用");
+                row.strB = pNb->bEnabled ? QStringLiteral("启用") : QStringLiteral("停用");
+                row.kind = RecipeDiffKind::Changed;
+                push(row);
+            }
+            const bool bUnsetA = nodeUnset(*pNa), bUnsetB = nodeUnset(*pNb);
+            if (bUnsetA && bUnsetB) continue;   // 两边都是缺省补的：没有谁设过，没什么可比
+            if (bUnsetA || bUnsetB) {
+                // 一边没设过：那边的值是规格缺省，不是谁设的——整节点一行，不逐键报「改值」
+                nodeRow(strStation, strNode, bUnsetA ? RecipeDiffKind::NodeUnsetA : RecipeDiffKind::NodeUnsetB,
+                        QStringLiteral("这份配方没设定过这个节点（按缺省跑）"),
+                        bUnsetA ? QStringLiteral("未设定") : QStringLiteral("已设定"),
+                        bUnsetB ? QStringLiteral("未设定") : QStringLiteral("已设定"));
+                continue;
+            }
+            const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNa->strType);
+            const abi::ParamSet pa = normalized(pNa->params, vecSpecs);
+            const abi::ParamSet pb = normalized(pNb->params, vecSpecs);
+            for (const abi::ParamSpec& spec : vecSpecs) {
+                // 按钮不是值；显示档是算子写回来给人看的，不是配方设的
+                if (spec.type == abi::ParamType::Button || spec.tier == abi::ParamTier::Display) continue;
+                const QVariant va = pa.value(spec.strKey), vb = pb.value(spec.strKey);
+                RecipeDiffRow row;
+                row.strStation = strStation;
+                row.strNode = strNode;
+                row.strKey = spec.strKey;
+                row.strLabel = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;
+                row.nTierRank = tierRank(spec.tier);
+                row.strA = displayText(va, spec, fnAssetId);
+                row.strB = displayText(vb, spec, fnAssetId);
+                const bool bSame = canonText(va, fnAssetId) == canonText(vb, fnAssetId);
+                row.kind = bSame ? RecipeDiffKind::Same : RecipeDiffKind::Changed;
+                if (!bSame && row.strA == row.strB) {
+                    // 不同却显示得一样：同名文件内容不同（重训过），或数值只差在第 7 位之后——说清楚，不留一行「看着一样的差异」
+                    const QString s = va.toString();
+                    if (s.startsWith(kAssetPrefix) || looksLikeJson(s)) {
+                        row.strA += QStringLiteral("（文件内容不同）");
+                        row.strB += QStringLiteral("（文件内容不同）");
+                    } else {
+                        row.strA = QString::number(va.toDouble(), 'g', 17);
+                        row.strB = QString::number(vb.toDouble(), 'g', 17);
+                    }
+                }
+                push(row);
+            }
+        }
+    }
+
+    // 20260925 ZJH 排序：档位优先，同档保持出现顺序（稳定排序按下标）
+    QVector<int> vecIdx(vecRows.size());
+    for (int i = 0; i < vecIdx.size(); ++i) vecIdx[i] = i;
+    std::stable_sort(vecIdx.begin(), vecIdx.end(), [&](int l, int r) {
+        if (vecRows[l].nTierRank != vecRows[r].nTierRank) return vecRows[l].nTierRank < vecRows[r].nTierRank;
+        return vecOrder[l] < vecOrder[r];
+    });
+    for (int i : vecIdx) {
+        const RecipeDiffRow& row = vecRows[i];
+        if (row.kind != RecipeDiffKind::Same) {
+            ++res.nDiff;
+            if (row.nTierRank == 0) ++res.nDiffJudge;
+        }
+        res.rows.push_back(row);
+    }
+    return res;
+}
+
+}
