@@ -577,6 +577,15 @@ void FlowEditController::onStationChanged(const QString& strStation) {
     loadStation(strStation);
 }
 
+bool FlowEditController::reloadStationForNewSolution(const QString& strStation) {
+    // 20260925 ZJH m_strStation 为空（还没载过）时 dirty() 恒为真，不能当成"丢了一份草稿"
+    const bool bDroppedDraft = !m_strStation.isEmpty() && m_model.dirty();
+    if (strStation.isEmpty()) return bDroppedDraft;
+    m_pToolBar->setCurrentStation(strStation);   // 内部挡住 stationChanged，不会被当成用户切工位
+    loadStation(strStation);                     // 从（已换过的）方案重读：旧草稿与旧撤销栈一并作废
+    return bDroppedDraft;
+}
+
 bool FlowEditController::settleDraftBeforeRecipeSwitch() {
     // 20260925 ZJH m_strStation 为空时不问：此刻 m_model 是默认构造的空模型，dirty() 恒为真
     //（与 openStation 里那一支同一个理由），不挡的话会弹一句主语是空串的「工位「」有未应用的拓扑改动」

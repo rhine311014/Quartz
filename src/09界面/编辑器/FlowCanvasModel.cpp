@@ -14,6 +14,23 @@ bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bF
     return false;                             // 同一个工位、数据没变：**不动**。这一条护着用户没应用的草稿与撤销栈
 }
 
+FlowSyncDecision decideFlowSync(bool bSetupMode, bool bForce, bool bPending, const QString& strShown, const QString& strTarget) {
+    FlowSyncDecision d;
+    if (!bSetupMode) {
+        // 20260925 ZJH 生产态：编辑区不在屏上，什么都不做——但强制要求要**记账**，不能吞掉
+        d.bPendingAfter = bPending || bForce;
+        return d;
+    }
+    const bool bForceNow = bForce || bPending;   // 调机态：连同欠着的那次一起兑现
+    if (!shouldReloadFlow(strShown, strTarget, bForceNow)) {
+        d.bPendingAfter = false;                  // 走到这里时 bForceNow 必为假，本来就不欠
+        return d;
+    }
+    d.action = bForceNow ? FlowSyncAction::ForceReload : FlowSyncAction::Open;
+    d.bPendingAfter = false;
+    return d;
+}
+
 namespace {
 
 // 20260907 ZJH connect() 成环时定位高亮节点用：不解析 Flow::topoOrder 失败时 pErr 里那句给人看的中文提示

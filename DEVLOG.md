@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 18:56 - 生产态换型后编辑区不重载
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 复查 R1（两名复查者独立确认）。生产态换型时 rebuildForNewSolution 要求编辑区强制重载，生产态早退、没记账；回到调机态只做非强制同步，同名工位判「不用重载」，画布与草稿仍是换型前那份配方的拓扑，一点「应用」就把旧拓扑写进新配方并停线重建。A2（注销强制退出调机态）让这条路变成常见路径。新增纯函数 `decideFlowSync`（生产态记账、进调机态兑现、兑现后清账），RunWindow 记 `m_bFlowReloadPending`；FlowEditController 加 `reloadStationForNewSolution`，丢了未应用草稿时页脚明说。用例 2 条
+- **关联功能**: 编辑区 / 换型
+
 ### 18:47 - A3c 配方里用出厂缺省在跑的节点看不见，而且标记活不过第一次存盘
 - **修改文件**: `src/01视觉内核/{RecipeDoc.h,RecipeDoc.cpp,Solution.cpp}`、`src/09界面/编辑器/{NodeItem.h,NodeItem.cpp,FlowCanvas.cpp}`、
   `src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestRecipeDoc.cpp`

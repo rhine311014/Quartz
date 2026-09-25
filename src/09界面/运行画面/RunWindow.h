@@ -401,6 +401,11 @@ private:
     // 20260922 ZJH 画布**此刻显示的**工位。空串 = 还没装过。
     // 有了它 reloadFlowView 才能判断"要不要真重装"，见 shouldReloadFlow 的两条理由
     QString                        m_strFlowStation;
+    // 20260925 ZJH P1 复查 R1：**欠一次强制重载**。方案换过（换型、打开）时 rebuildForNewSolution 要求强制重载编辑区，
+    // 但生产态编辑区不在屏上，syncFlowEditorStation 原先直接早退——这次要求就**丢了**：回到调机态只做非强制同步，
+    // 同名工位判"不用重载"，画布与草稿仍是旧方案的拓扑，工程师一点「应用」就写进新方案。
+    // 现在生产态收到强制要求时记下来，进调机态那一刻兑现
+    bool                           m_bFlowReloadPending = false;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对

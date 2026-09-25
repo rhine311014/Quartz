@@ -815,14 +815,25 @@ QString RunWindow::effectiveNode() const {
 void RunWindow::syncFlowEditorStation(bool bForce) {
     if (!m_pFlowEditor) return;
     // 20260922 ZJH 生产态早退：编辑区此刻不在屏上，喊了也白喊，还会平白弹出草稿三选一
-    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
-
-    const QString strStation = m_pRail ? m_pRail->currentStation() : QString();
+    // 20260925 ZJH P1 复查 R1：早退可以，但**强制要求不能丢**——记下来，进调机态时兑现（理由见 m_bFlowReloadPending）
     // 20260922 ZJH 判据是纯函数（有单元用例）。同一个工位、没强制就一声不吭——
     // applyPanels 会被 applyRoleLayout 调（挂 PermGuard::userChanged，每次登录/注销都触发），
     // 而 openStation 在草稿干净时会重载一次、顺手清掉整个撤销栈
-    if (!shouldReloadFlow(m_strFlowStation, strStation, bForce)) return;
+    // 20260925 ZJH P1 复查 R1：外面再包一层「生产态 + 欠账」，判据同样是纯函数 decideFlowSync（有用例）
+    const bool bSetup = (AppMode::instance().mode() == AppMode::Mode::Setup);
+    const QString strStation = (bSetup && m_pRail) ? m_pRail->currentStation() : QString();
+    const FlowSyncDecision d = decideFlowSync(bSetup, bForce, m_bFlowReloadPending, m_strFlowStation, strStation);
+    m_bFlowReloadPending = d.bPendingAfter;
+    if (d.action == FlowSyncAction::None) return;
     m_strFlowStation = strStation;
+    if (d.action == FlowSyncAction::ForceReload) {
+        // 20260925 ZJH 方案换过之后**必须**重读，哪怕同一工位、哪怕草稿还脏——那份草稿属于旧方案。
+        // openStation 在「同工位 + 草稿脏」时不重载，所以这里走专门的强制重载，并把"丢了一份草稿"说出来
+        if (m_pFlowEditor->reloadStationForNewSolution(strStation)) {
+            m_pFooter->showHint(QStringLiteral("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读"), 8000);
+        }
+        return;
+    }
     // 20260922 ZJH 不传节点名：本窗口的左栏也有节点选择，但"打开编辑器时顺便选中某个节点"
     // 是「编辑流程」那个入口的语义，换工位时不该顺手改用户在画布上的选中
     m_pFlowEditor->openStation(strStation);

@@ -35,6 +35,19 @@ namespace quartz::ui {
 //   bForce    —— 调用方确知底层数据已变（换了方案/编辑器刚应用过拓扑），工位名没变也必须重装
 bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bForce);
 
+// 20260925 ZJH P1 复查 R1：编辑区同步的完整判据（在 shouldReloadFlow 外面再包一层「生产态 + 欠账」）。
+// 缺陷原貌：生产态换型时，rebuildForNewSolution 发来的**强制重载**被「生产态早退」静默吞掉；
+// 回到调机态只做非强制同步，同名工位判"不用重载"——画布与草稿仍是旧方案的，一点「应用」就写进新方案。
+//   bSetupMode —— 此刻是不是调机态（编辑区在不在屏上）
+//   bForce     —— 这次调用是否要求强制（方案换过了）
+//   bPending   —— 之前是否欠着一次强制重载
+enum class FlowSyncAction { None, Open, ForceReload };
+struct FlowSyncDecision {
+    FlowSyncAction action = FlowSyncAction::None;
+    bool           bPendingAfter = false;   // 调用之后是否仍欠着
+};
+FlowSyncDecision decideFlowSync(bool bSetupMode, bool bForce, bool bPending, const QString& strShown, const QString& strTarget);
+
 class FlowCanvasModel {
 public:
     // 20260907 ZJH 载入草稿并记基线；若所有节点都没坐标（dPosX==0 且 dPosY==0，典型场景是旧方案文件从未在

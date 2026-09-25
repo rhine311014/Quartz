@@ -248,3 +248,33 @@ TEST_CASE("画布装载判据: 该装的要装，不该装的绝不能动用户�
         CHECK_FALSE(shouldReloadFlow(QString(), QString(), false));
     }
 }
+
+// 20260925 ZJH P1 复查 R1（两名复查者独立确认）：**生产态换型时，强制重载要求被静默吞掉**。
+// 路径：调机态改了「工位1」的画布没应用 → 切回生产 → 换型到 B（B 也有「工位1」）→ rebuildForNewSolution 要求强制重载，
+// 生产态早退、什么都没记 → 回到调机态只做非强制同步，同名工位判"不用重载" → 画布与草稿仍是 A 的拓扑，
+// 工程师一点「应用」就把 A 的拓扑写进 B 并停线重建。A2（注销强制退出调机态）让这条路变成了常见路径
+TEST_CASE("编辑区同步 R1: 生产态收到的强制重载要记账，进调机态时兑现——同名工位也要重读") {
+    const QString s1 = QStringLiteral("工位1");
+    // ① 生产态换型：不动，但记账
+    const FlowSyncDecision d1 = decideFlowSync(false, true, false, s1, QString());
+    CHECK(d1.action == FlowSyncAction::None);
+    CHECK(d1.bPendingAfter);
+    // ② 生产态里又来一次非强制同步（例如登录换画面）：账不能被冲掉
+    const FlowSyncDecision d2 = decideFlowSync(false, false, d1.bPendingAfter, s1, QString());
+    CHECK(d2.bPendingAfter);
+    // ③ 进调机态：非强制调用，但欠着账 → 强制重读（修复前这里判"同名工位不用重载"，就是事故那一步）
+    const FlowSyncDecision d3 = decideFlowSync(true, false, d2.bPendingAfter, s1, s1);
+    CHECK(d3.action == FlowSyncAction::ForceReload);
+    CHECK_FALSE(d3.bPendingAfter);   // 兑现之后清账
+    // ④ 之后再同步：不欠了，同名工位不动（护着之后的新草稿）
+    const FlowSyncDecision d4 = decideFlowSync(true, false, d3.bPendingAfter, s1, s1);
+    CHECK(d4.action == FlowSyncAction::None);
+}
+
+TEST_CASE("编辑区同步 R1: 调机态的既有行为不变") {
+    const QString s1 = QStringLiteral("工位1"), s2 = QStringLiteral("工位2");
+    CHECK(decideFlowSync(true, false, false, s1, s2).action == FlowSyncAction::Open);          // 换工位：普通打开
+    CHECK(decideFlowSync(true, true, false, s1, s1).action == FlowSyncAction::ForceReload);    // 调机态换型：强制
+    CHECK(decideFlowSync(true, false, false, s1, s1).action == FlowSyncAction::None);          // 同工位没变：不动
+}
+
