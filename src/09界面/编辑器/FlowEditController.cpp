@@ -4,6 +4,7 @@
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
 #include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
+#include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
 #include <QPointer>
 #include <functional>
@@ -862,6 +863,7 @@ bool FlowEditController::applyTopology() {
 }
 
 void FlowEditController::onTrialRunClicked() {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
     // SoftTriggerFn、发一次软触发再等产线把结果送回来"的逻辑，整段删除——用户的诉求是"我改了参数，现在就想
     // 看这条流程跑出来什么"，那与工位是什么触发模式、产线跑没跑都无关。空串 = 不截断，整条跑到底
@@ -869,6 +871,7 @@ void FlowEditController::onTrialRunClicked() {
 }
 
 void FlowEditController::onRunToNode(const QString& strNode) {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：画布 ▶ / 右键菜单「运行到此」。节点名空串在这里没有意义（那是"整条试跑"的
     // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
     // 跑成整条会让后面那些他此刻不想跑的重算子（形状匹配、大图卡尺）白跑一遍
@@ -877,6 +880,7 @@ void FlowEditController::onRunToNode(const QString& strNode) {
 }
 
 void FlowEditController::onRunOnlyNode(const QString& strNode) {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;

@@ -1,4 +1,5 @@
 #include "NodeSetupWindow.h"
+#include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
@@ -799,10 +800,12 @@ void NodeSetupWindow::onGrabFrame() {
 // ============================================================================
 
 void NodeSetupWindow::onRunAll() {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     runLocal(QString());   // 20260909 ZJH 空串 = 不截断，整条跑到底
 }
 
 void NodeSetupWindow::onRunToNode() {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH 「运行到此」的对象永远是本窗口这个节点（设计 §5.1）。还没 open 过（没有目标节点）时
     // 什么都不做，绝不悄悄退化成整条跑
     if (m_strNode.isEmpty()) return;

@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:15 - F5/F6 试跑前先提交输入框
+- **修改文件**: `src/09界面/编辑器/PendingEdit.h`（新增）, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: P1 复查 R4。属性面板在 editingFinished（失焦/回车）才提交；鼠标点按钮会抢焦点所以没事，而 A4 加的 F5/F6 是窗口级快捷键，焦点还在输入框里——敲了新值没回车直接按 F5，跑的还是旧值。新增 `commitPendingEdit()`：拿走焦点触发提交再还回去；只在用户触发的试跑入口调（编辑器试跑/运行到此/只运行本节点，节点设置窗口试跑/运行到此），不放进 runLocal（自动试跑也走那里，会在用户打字时抢焦点）。一次性 offscreen 探针实测：调用前 0 次提交，调用后提交值 60、焦点回到原框；重复调用由属性面板的「值没变不提交」挡掉
+- **关联功能**: 编辑器 / 节点设置窗口 快捷键
+
 ### 19:10 - 取消回滚写串节点与审计记错人
 - **修改文件**: `src/09界面/节点设置/ParamSnapshots.h/.cpp`（新增）, `src/08权限/ScopedAuditActor.h`（新增）, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestParamSnapshots.cpp`（新增）
 - **修改类型**: 新增/修改
