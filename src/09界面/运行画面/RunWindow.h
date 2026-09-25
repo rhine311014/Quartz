@@ -32,6 +32,7 @@
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
+#include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
@@ -58,6 +59,7 @@ class FlowEditController;
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
+class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
 // HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
@@ -127,6 +129,9 @@ public:
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
     void setImageSetSupport(BatchRunner* pRunner);
+    // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来，与节点设置窗口判定页同一份）。
+    // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
+    void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -496,6 +501,12 @@ private:
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
+    LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
+    QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计
+    void refreshLimitSheet();                  // 20260925 ZJH B8：按当前工位重建总表（进这一步、换工位、图集跑完时）
+    // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
+    // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
+    void placeSetupRightColumn();
 };
 
 }

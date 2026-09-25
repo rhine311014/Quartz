@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 22:49 - 调机「④ 判定」上下限总表
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`（新增）, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestLimitSheet.cpp`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: B8（阿丘「判定参数管理」pdcsgl3/4.png）。调机态「④ 判定」原先只有一句占位文字，换成一张上下限总表（检查项 | 下限 | 实测 | 上限）。行 = 最近一条记录的检查项 ∪ 图集统计里的项，经 fieldOfSource + limitKeysFor 只列判定档的键；现值读方案（缺键按规格缺省）；实测图集优先、产线近期其次，越限标红；格子不露哨兵（无键「—」、不限「不限」、无数据「未运行」）。双击改限：与另一边一起过 limitEditError → setParam（热更新、置脏、逐键审计），Ruling B8 不单独落盘；「全部按图集」按极值 ± 边距（缺省 10%）批量定限，先确认；「撤回本页改动」按每个键第一次改之前的值逐键写回。从机工位与无改参权限只读。**顺带修**：接管编辑器的调机布局里右栏下半一律摆属性面板，②④ 两步的面板根本看不到——改为 ② 摆图集面板、④ 摆总表，其余步摆属性面板。图集统计也交给主窗口一份（main.cpp）。Debug 夹具加 QUARTZ_DEV_STEP 切调机导航
+- **关联功能**: 调机五步 · 判定
+
 ### 22:33 - 配方对比（只读）
 - **修改文件**: `src/09界面/运行画面/RecipeDiff.h/.cpp`（新增）, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRecipeDiff.cpp`（新增）
 - **修改类型**: 新增/修改

@@ -15,6 +15,7 @@
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
 #include "ChangePasswordDialog.h"   // 20260925 ZJH B6：弱口令「现在修改」
+#include "SetupNavigator.h"   // 20260925 ZJH B8：Debug 夹具 QUARTZ_DEV_STEP 切调机导航
 #include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
@@ -473,6 +474,11 @@ int main(int argc, char* argv[]) {
                      [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
                          setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
+    // 20260925 ZJH B8：同一份统计也交给主窗口——调机态「④ 判定」上下限总表的实测列优先用它
+    QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &window,
+                     [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         window.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
+                     });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
     QObject::connect(&window, &quartz::ui::RunWindow::editFlowRequested, &editor, [&] {
@@ -863,6 +869,20 @@ int main(int argc, char* argv[]) {
                     for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {
                         if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
                     }
+                }
+            });
+        }
+        // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、
+        // 不是按钮，QUARTZ_DEV_CLICK 点不到；走的是与用户点那一步同一条路（选中 + 发 stepChanged）。
+        // 10 s：排在 QUARTZ_DEV_CLICK（7 s 起）之后，夹具可以先点「启动」让工位跑出几条记录
+        const int nDevStep = qEnvironmentVariableIntValue("QUARTZ_DEV_STEP");
+        if (nDevStep >= 1 && nDevStep <= quartz::ui::kSetupStepCount) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_STEP：Debug 夹具把调机导航切到第 %1 步").arg(nDevStep));
+            QTimer::singleShot(10000, &window, [&window, nDevStep] {
+                if (auto* pNav = window.findChild<quartz::ui::SetupNavigator*>()) {
+                    const auto step = static_cast<quartz::ui::SetupStep>(nDevStep - 1);
+                    pNav->selectStep(step);
+                    emit pNav->stepChanged(step);
                 }
             });
         }

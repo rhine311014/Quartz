@@ -386,6 +386,8 @@ add_executable(quartz_tests
     TestIdleLogout.cpp
     # 20260925 ZJH B7：配方对比——规格补齐、资产按内容比、判定档置顶、整节点差异
     TestRecipeDiff.cpp
+    # 20260925 ZJH B8：判定上下限总表——只列判定档、现值读方案、实测图集优先、格子文字不露哨兵
+    TestLimitSheet.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的

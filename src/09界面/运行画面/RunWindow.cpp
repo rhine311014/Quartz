@@ -5,6 +5,7 @@
 #include "AppSettings.h" // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
 #include "IdleLogout.h"  // 20260925 ZJH B6：闲置时长与该做什么
 #include "RecipeDiffDialog.h"   // 20260925 ZJH B7：配方对比（只读）
+#include "LimitSheetPanel.h"    // 20260925 ZJH B8：「④ 判定」上下限总表
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
 #include "DisabledNodes.h"   // 20260925 ZJH A5b：回生产态时只提醒本次新停用的节点
@@ -176,6 +177,21 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pImageSet->hide();
     pSetupLayout->addWidget(m_pImageSet, 1);
     connect(m_pImageSet, &ImageSetPanel::openRequested, this, &RunWindow::imageSetOpenRequested);
+    // 20260925 ZJH B8：第 ④ 步「判定」的上下限总表（Ruling B8：写回走 setParam——热更新、置脏、逐键审计，不单独落盘）
+    m_pLimitSheet = new LimitSheetPanel(m_pSetupPanels);
+    m_pLimitSheet->hide();
+    pSetupLayout->addWidget(m_pLimitSheet, 1);
+    m_pLimitSheet->setWriteFn([this](const QString& strStation, const QString& strNode, const QString& strKey, double dValue, QString* pErr) {
+        QStringList lstFixes;
+        // 审计不在这里记——Solution::setParam 自己记「从 A 到 B」（与运行画面直改上下限同一条路）
+        if (!m_solution.setParam(strStation, strNode, strKey, dValue, m_registry, pErr, &lstFixes)) return false;
+        return true;
+    });
+    connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
+        refreshParams();                                   // 本窗口的只读参数页签
+        emit paramCommitted(strStation, strNode, strKey);  // 别的窗口（节点设置、编辑器属性表）跟着刷新
+    });
+    connect(m_pLimitSheet, &LimitSheetPanel::hintRequested, this, [this](const QString& strText, int nMs) { m_pFooter->showHint(strText, nMs); });
 
     // 20260914 ZJH M1-T1（D1）：左栏两态——Run 给工位节点链（只读），Setup 给五步导航
     m_pNav = new SetupNavigator(this);
@@ -302,7 +318,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     });
     connect(&AppMode::instance(), &AppMode::modeChanged, this, &RunWindow::applyAppMode);
     // 20260914 ZJH 导航点某一步 → 换右栏那一页的内容。本切片右栏只有一句占位文字，先把线接通
-    connect(m_pNav, &SetupNavigator::stepChanged, this, [this](SetupStep) { refreshSetupPanel(); });
+    connect(m_pNav, &SetupNavigator::stepChanged, this, [this](SetupStep) {
+        refreshSetupPanel();
+        placeSetupRightColumn();   // 20260925 ZJH B8：②④ 步右栏换成这一步的面板，其余步换回属性面板
+    });
 
     connect(m_pTopBar, &TopBar::themeToggleClicked, &Theme::instance(), &Theme::toggle);
     // 20260916 ZJH 用户要求：无标题栏 + 全屏之后，退出只剩这颗按钮（Alt+F4 仍可用）。先问一句——产线画面误触一下就退出
@@ -979,11 +998,12 @@ void RunWindow::applyPanels() {
             //   （ROI 按钮、训练按钮、参数提交三条全是哑口），摆出来点了没反应比不摆更糟；
             // ② m_pSetupPanels 那一格在第 ③ 步「流程」上至今是一句占位文字
             //   「（这一步的面板在后续切片中接入）」——要接的就是这块编辑区，现在接上了
-            m_pPanelGrid->addWidget(m_pFlowProps,   2, 9, kLayoutRows - 2, 3);
+            // 20260925 ZJH B8：②「取图」④「判定」两步例外——右栏下半摆这一步自己的面板（见 placeSetupRightColumn）
             for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas,
-                               m_pFlowList, m_pFlowPreview, static_cast<QWidget*>(m_pVerdict), m_pFlowProps}) {
+                               m_pFlowList, m_pFlowPreview, static_cast<QWidget*>(m_pVerdict)}) {
                 if (w) w->show();
             }
+            placeSetupRightColumn();
             // 20260922 ZJH 摆好再喊工位——openStation 里会 loadStation + rebuildScene，
             // 那一步要按最终尺寸算布局才不会把画布切掉（第①步的实机截图就是这么发现问题的）
             syncFlowEditorStation();
@@ -1280,6 +1300,23 @@ void RunWindow::refreshSetupFacts() {
     m_pNav->setFacts(facts);
 }
 
+void RunWindow::placeSetupRightColumn() {
+    // 只管「接管了编辑器的调机态」那一种排法；老排法（无头 / 测试宿主）右栏本来就是 m_pSetupPanels
+    if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;
+    const SetupStep step = m_pNav->currentStep();
+    const bool bStepPanel = (step == SetupStep::Image || step == SetupStep::Judge);
+    // 两个都先从布局里摘下来再摆一个回去：同一个部件往同一个布局里 addWidget 两次会多出一个布局项
+    for (QWidget* w : {m_pFlowProps, static_cast<QWidget*>(m_pSetupPanels)}) {
+        if (!w) continue;
+        m_pPanelGrid->removeWidget(w);
+        w->hide();
+    }
+    QWidget* pShow = bStepPanel ? static_cast<QWidget*>(m_pSetupPanels) : m_pFlowProps;
+    if (!pShow) return;
+    m_pPanelGrid->addWidget(pShow, 2, 9, kLayoutRows - 2, 3);
+    pShow->show();
+}
+
 void RunWindow::refreshSetupPanel() {
     // 20260914 ZJH 五步各自的面板内容是 M1-T3…T6 的事。本切片把线接通、摆一句诚实的占位文字：
     // 留一片空白会让人以为界面坏了
@@ -1287,9 +1324,50 @@ void RunWindow::refreshSetupPanel() {
     // 20260915 ZJH M3-T3：第 ② 步露出图集面板，占位那句话只留给还没接面板的步
     const bool bImageStep = (step == SetupStep::Image);
     m_pImageSet->setVisible(bImageStep);
-    m_pSetupHint->setText(bImageStep
+    // 20260925 ZJH B8：第 ④ 步露出上下限总表；进这一步时按当前工位重建（快照：SPC 一改限就清零，开着的表不跟着变）
+    const bool bJudgeStep = (step == SetupStep::Judge);
+    m_pLimitSheet->setVisible(bJudgeStep);
+    if (bJudgeStep) refreshLimitSheet();
+    m_pSetupHint->setText(bImageStep || bJudgeStep
                               ? QStringLiteral("%1\n\n%2").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts()))
                               : QStringLiteral("%1\n\n%2\n\n（这一步的面板在后续切片中接入）").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
+}
+
+// 20260925 ZJH B8：图集统计按工位留一份；此刻正停在第 ④ 步就当场重建总表（刚跑完图集，最想看的就是它）
+void RunWindow::setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats) {
+    m_mapImageSetStats.insert(strStation, vecStats);
+    if (m_pLimitSheet->isVisible()) refreshLimitSheet();
+}
+
+// 20260925 ZJH B8：按当前工位重建「④ 判定」总表。行 = 最近一条记录的检查项 ∪ 图集统计里的项（逻辑在 LimitSheet.h）
+void RunWindow::refreshLimitSheet() {
+    const QString strStation = currentStation();
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    if (!pDef) {
+        m_pLimitSheet->setRows(strStation, {}, QStringLiteral("方案里没有这个工位"));
+        return;
+    }
+    QVector<abi::CheckItem> vecLatest;   // 最近一条记录的检查项（工位没跑过就是空的）
+    const auto it = m_mapLatest.constFind(strStation);
+    if (it != m_mapLatest.constEnd() && it->pDisplay) vecLatest = it->pDisplay->items;
+    // 产线近期实测：SPC 序列**当场拷完**——series() 的指针在 SpcStore 插入新序列时会因扩容悬空
+    const LineValuesFn fnLine = [this, strStation](const QString& strNode, const QString& strItem) {
+        QVector<double> vecValues;
+        if (!m_pSpcStore) return vecValues;
+        if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, strNode, strItem})) {
+            vecValues.reserve(pSeries->vecPoints.size());
+            for (const SpcPoint& pt : pSeries->vecPoints) vecValues << pt.dValue;
+        }
+        return vecValues;
+    };
+    // 只读的两种情形：从机工位（这里改的不会下发，A7 同一条理由）；没有改参数的权限
+    QString strNote;
+    if (pDef->strExecutor.startsWith(QStringLiteral("slave:"))) {
+        strNote = QStringLiteral("这个工位在从机上跑，这里改的限值不会下发到从机——请到从机上改");
+    } else if (!PermGuard::instance().can(Capability::EditParams)) {
+        strNote = QStringLiteral("当前身份没有「改参数」权限");
+    }
+    m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine), strNote);
 }
 
 void RunWindow::setImageSetSupport(BatchRunner* pRunner) {
@@ -1758,6 +1836,8 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
+    // 20260925 ZJH B8：停在第 ④ 步时换了工位，总表跟着换（撤回记录属于上一个工位，setRows 里作废）
+    if (m_pLimitSheet && m_pLimitSheet->isVisible()) refreshLimitSheet();
     // 20260922 ZJH 窗口收敛：左栏换工位 → 调机态那块编辑区跟着换。
     // 第①步漏了这一条（只接了 applyPanels），表现是换了工位画布仍显示上一个工位的流程。
     // 排在函数开头：下面那些动作（清过滤器、换相机链路）与编辑区无关，谁先谁后都行，

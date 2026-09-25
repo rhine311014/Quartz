@@ -193,6 +193,11 @@ add_library(quartz_ui STATIC
     运行画面/RecipeDiff.cpp
     运行画面/RecipeDiffDialog.h
     运行画面/RecipeDiffDialog.cpp
+    # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回
+    运行画面/LimitSheet.h
+    运行画面/LimitSheet.cpp
+    运行画面/LimitSheetPanel.h
+    运行画面/LimitSheetPanel.cpp
     # 20260925 ZJH B1：像素读数文字。纯函数，TestPixelReadout.cpp
     运行画面/PixelReadout.h
     运行画面/PixelReadout.cpp
