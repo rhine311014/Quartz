@@ -3,6 +3,7 @@
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
+#include "DisabledNodes.h"   // 20260925 ZJH A5b：回生产态时只提醒本次新停用的节点
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -1098,6 +1099,20 @@ void RunWindow::refreshRecipeCombo() {
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
+    // 20260925 ZJH A5b：进调机态拍快照，回生产态比增量，**只提醒这次新停用的节点**。
+    // 长期停着的那几个不提：用户方案常年停 7 个，每次开线都念一遍，第三次起就没人看了。
+    // 不弹框、不拦开线——只在底栏说一句；停用本身是合法操作，要防的只是"忘了勾回来"
+    m_strDisableWarn.clear();
+    if (bSetup && !m_bSetupApplied) {
+        m_lstDisabledAtSetupEntry = disabledNodesOf(m_solution);
+    } else if (!bSetup && m_bSetupApplied) {
+        const QStringList lstNew = newlyDisabled(m_lstDisabledAtSetupEntry, disabledNodesOf(m_solution));
+        if (!lstNew.isEmpty()) {
+            m_strDisableWarn = QStringLiteral("本次调机新停用：%1（生产中不检查）").arg(lstNew.join(QStringLiteral("、")));
+            m_pFooter->showHint(m_strDisableWarn, 10000);
+        }
+    }
+    m_bSetupApplied = bSetup;
     // 20260914 ZJH 左右两栏换页。中央 StationGrid **一个字都不动**（设计 §3.4）
     applyPanels();
     m_pTopBar->setAppMode(bSetup);
@@ -1133,7 +1148,11 @@ void RunWindow::enforceModeForRole() {
                               QString::fromLatin1(AppMode::modeName(modeOk)));
     // 20260925 ZJH 说清楚发生了什么、怎么回来。开机时（上次停在调机态、开机身份是操作员）也走这里，
     // 这句话对两种情形都成立
-    m_pFooter->showHint(QStringLiteral("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录"), 8000);
+    // 20260925 ZJH A5b：forceMode 触发的 applyAppMode 可能刚比出「本次新停用」的提醒——合并进这一句，
+    // 不能让它被盖掉：工程师勾掉一个节点然后注销、操作员接着开线，正是那条提醒最该被看见的时候
+    QString strHint = QStringLiteral("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录");
+    if (!m_strDisableWarn.isEmpty()) strHint = m_strDisableWarn + QStringLiteral("；") + strHint;
+    m_pFooter->showHint(strHint, 10000);
 }
 
 void RunWindow::refreshSetupFacts() {

@@ -1,0 +1,103 @@
+// 20260925 ZJH A5b：**停用的节点不是故障**（阿丘对照时挖出、已核代码坐实）。
+//
+// 事故原貌：引擎给停用节点记 Skipped，并写一句 strErr「已停用（未运行）」（FlowEngine.cpp:110）；
+// nodeErrorsOf 只看 strError 非空，于是检查项表（CheckItemRows.cpp:75）把它画成**红底「失败」行**。
+// 用户的方案常年停着 7 个节点 ⇒ 生产屏上**每一帧挂 7 行红色失败**，而同一时刻判定块是绿色 OK。
+// 操作员会被训练成无视红行——那比没有报警更危险：真出故障的那一行混在里面没人看。
+//
+// 这是同一个病的第三处：09-23 修过 HeadlessRunner 把 Skipped 算进 notOk，09-23 又碰到 FlowEngine 的 `!= Ok`
+// 一刀切。项目的既定口径在 DisplayPack.cpp:23——`Ok || Skipped` 算通过。这一组把界面这一侧钉在同一口径上
+#include <doctest/doctest.h>
+
+#include "DisabledNodes.h"
+#include "NodeErrors.h"
+#include "RailBar.h"
+#include "Solution.h"
+
+using namespace quartz;
+using namespace quartz::ui;
+using namespace quartz::vision;
+
+namespace {
+NodeBrief brief(const QString& strNode, abi::ToolStatus st, const QString& strErr, qint64 nUs = 0, bool bOk = false) {
+    NodeBrief nb;
+    nb.strNode = strNode;
+    nb.status = st;
+    nb.strError = strErr;
+    nb.nUs = nUs;
+    nb.bOk = bOk;
+    return nb;
+}
+}   // namespace
+
+TEST_CASE("A5b 失败表: 停用与「本轮只跑别的」都不是失败，真故障照报") {
+    DisplayPack pack;
+    pack.nodes = {
+        brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）")),          // 事故那一行
+        brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行")),  // 单节点运行
+        brief(QStringLiteral("找圆"), abi::ToolStatus::BadInput, QStringLiteral("没有输入图")),
+        brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, QStringLiteral("HALCON 异常")),
+        brief(QStringLiteral("判定"), abi::ToolStatus::Timeout, QStringLiteral("截止已过")),
+        brief(QStringLiteral("匹配"), abi::ToolStatus::Ok, QString(), 1200, true),
+    };
+    const QVector<NodeError> vecErr = nodeErrorsOf(&pack);
+    QStringList lstNames;
+    for (const NodeError& e : vecErr) lstNames << e.strNode;
+    CHECK_FALSE(lstNames.contains(QStringLiteral("上边")));   // 停用：用户的处置，不是故障
+    CHECK_FALSE(lstNames.contains(QStringLiteral("左边")));   // 没跑到它是因为这轮只跑别的
+    CHECK(lstNames.contains(QStringLiteral("找圆")));
+    CHECK(lstNames.contains(QStringLiteral("卡尺")));
+    CHECK(lstNames.contains(QStringLiteral("判定")));          // 超时是真问题（截止已过），照报
+    CHECK_FALSE(lstNames.contains(QStringLiteral("匹配")));
+    CHECK(vecErr.size() == 3);
+}
+
+TEST_CASE("A5b 工位节点栏: 停用的节点写「已停用」，不写一个假的 0.0 ms") {
+    // 20260925 ZJH 原先停用与「跑了 0.0 ms」在生产态长得一模一样，看不出这个节点其实没在检查
+    const QString strOff = railNodeText(brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）")));
+    CHECK(strOff.contains(QStringLiteral("上边")));
+    CHECK(strOff.contains(QStringLiteral("已停用")));
+    CHECK_FALSE(strOff.contains(QStringLiteral("ms")));
+
+    // 「本轮只跑别的」：写「未运行」，同样没有耗时可言
+    const QString strOther = railNodeText(brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行")));
+    CHECK(strOther.contains(QStringLiteral("未运行")));
+    CHECK_FALSE(strOther.contains(QStringLiteral("ms")));
+
+    // 正常跑完：照旧「名字  12.3 ms」
+    const QString strRun = railNodeText(brief(QStringLiteral("匹配"), abi::ToolStatus::Ok, QString(), 12300, true));
+    CHECK(strRun == QStringLiteral("匹配  12.3 ms"));
+}
+
+TEST_CASE("A5b 本次调机新停用: 只提醒这次新勾掉的，长期停用的不每次都响") {
+    // 20260925 ZJH 用户方案常年停着 7 个节点。要是每次回生产态都把 7 个念一遍，第三次起就没人看了——
+    // 真正要防的是"调机时顺手勾掉一个、忘了勾回来就开线"，所以只看**增量**
+    Solution s = Solution::makeDefault();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    auto add = [&](const QString& strName, bool bEnabled) {
+        FlowNode n;
+        n.strName = strName;
+        n.strType = QStringLiteral("Caliper");
+        n.bEnabled = bEnabled;
+        pDef->flow.nodes.push_back(n);
+    };
+    add(QStringLiteral("长期停用"), false);
+    add(QStringLiteral("上边"), true);
+
+    const QStringList lstBefore = disabledNodesOf(s);   // 进调机态那一刻
+    CHECK(lstBefore.size() == 1);
+    CHECK(lstBefore.first().contains(QStringLiteral("长期停用")));
+    CHECK(lstBefore.first().contains(QStringLiteral("工位1")));   // 多工位时要分得清是哪个工位的
+
+    // 调机中把「上边」勾掉
+    for (FlowNode& n : pDef->flow.nodes) if (n.strName == QStringLiteral("上边")) n.bEnabled = false;
+    const QStringList lstNew = newlyDisabled(lstBefore, disabledNodesOf(s));
+    REQUIRE(lstNew.size() == 1);
+    CHECK(lstNew.first().contains(QStringLiteral("上边")));
+
+    // 什么都没新停：一句都不说
+    CHECK(newlyDisabled(lstBefore, lstBefore).isEmpty());
+    // 调机中反而**启用**了一个：也不说（那是好事，不是要防的事）
+    CHECK(newlyDisabled(lstBefore, QStringList{}).isEmpty());
+}

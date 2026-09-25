@@ -109,6 +109,18 @@ void restoreCurrentRow(QListWidget* pList, const QString& strName) {
 
 }   // namespace
 
+QString railNodeText(const vision::NodeBrief& node) {
+    // 20260925 ZJH A5b：**跳过的节点没有耗时可言**。原先一律「名字  %.1f ms」，停用节点就显示「上边  0.0 ms」——
+    // 与"跑了、只是很快"长得一模一样，生产态里看不出这个节点其实**没在检查**。
+    // 两种跳过要分开写：停用是用户的处置（下一轮也不跑）；「本轮只跑别的」是单节点运行留下的（下一轮照跑）。
+    // 判据用引擎写进来的原因串：FlowEngine.cpp 给停用写的是「已停用（未运行）」，只有这一种以「已停用」开头
+    if (node.status == abi::ToolStatus::Skipped) {
+        const bool bDisabled = node.strError.startsWith(QStringLiteral("已停用"));
+        return QStringLiteral("%1  %2").arg(node.strNode, bDisabled ? QStringLiteral("已停用") : QStringLiteral("未运行"));
+    }
+    return QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
+}
+
 RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH U1-a Task 4：从悬浮期的定宽 150 改为分割器可拖拽的最小宽 140（布局表：RailBar 最小 140，
     // 初始 180，由 RunWindow 的 QSplitter::setSizes 给初始值）——setFixedWidth 会把 minimumSize 与 maximumSize
@@ -307,11 +319,12 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon 承担（同 paintNormal 等三处统一）；
         // colorNode 只算一次，图标与文字色共用同一个值，不重复调 nodeColor()
         const QColor colorNode = nodeColor(node);
-        const QString strText = QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
+        const QString strText = railNodeText(node);   // 20260925 ZJH A5b：停用写「已停用」而不是假的 0.0 ms
         pItem->setIcon(dotIcon(colorNode, dpr));
         pItem->setText(strText);
         pItem->setForeground(colorNode);
-        pItem->setToolTip(strText);   // 悬停给完整文字，理由同 setStationState
+        // 悬停给完整文字，理由同 setStationState。20260925 ZJH A5b：有原因的（停用/本轮只跑别的/失败）给原因原文
+        pItem->setToolTip(node.strError.isEmpty() ? strText : node.strError);
     }
 
     // 20260904 ZJH 反向扫一遍：本站列表里已经存在、但没出现在这一轮 vecNodes 里的行，保留位置改画成"未跑"灰色。
@@ -411,11 +424,11 @@ void RailBar::repaintTheme() {
         }
         // 20260907 ZJH T5（A）：同 setNodes() 的节点主循环，文本去掉「● 」前缀、圆点改 setIcon，两处保持统一
         const QColor colorNode = nodeColor(*pFound);
-        const QString strText = QStringLiteral("%1  %2 ms").arg(pFound->strNode).arg(pFound->nUs / 1000.0, 0, 'f', 1);
+        const QString strText = railNodeText(*pFound);   // 20260925 ZJH A5b：与 setNodes 同一个函数，换主题后不会变回「0.0 ms」
         pItem->setIcon(dotIcon(colorNode, dpr));
         pItem->setText(strText);
         pItem->setForeground(colorNode);
-        pItem->setToolTip(strText);
+        pItem->setToolTip(pFound->strError.isEmpty() ? strText : pFound->strError);
     }
 }
 

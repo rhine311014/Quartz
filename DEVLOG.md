@@ -2,6 +2,31 @@
 
 ## [2026-09-25]
 
+### 18:06 - A5b 停用的节点在生产屏报红底「失败」：每一帧 7 行红
+- **修改文件**: `src/09界面/运行画面/{NodeErrors.h,RailBar.h,RailBar.cpp,RunWindow.h,RunWindow.cpp}`，
+  新增 `src/09界面/运行画面/DisabledNodes.h`、`src/tests/TestNodeRunState.cpp`，改 `src/tests/CMakeLists.txt`
+- **修改类型**: 修复
+- **修改内容**: 阿丘对照时挖出、已核代码坐实。引擎给停用节点记 Skipped 并写一句「已停用（未运行）」，
+  `nodeErrorsOf` 只看 strError 非空 ⇒ 检查项表把它画成**红底「失败」行**。用户方案常年停 7 个节点，
+  **生产屏每一帧挂 7 行红，同时判定块是绿的**——操作员会被练成无视红行，真故障混在里面没人看。
+  这是同一个病的**第三处**（09-23 的 HeadlessRunner、FlowEngine 的 `!= Ok` 一刀切），
+  既定口径在 `DisplayPack.cpp:23`：`Ok || Skipped` 算通过。
+- **改法**:
+  ① `nodeErrorsOf` 跳过 Skipped（停用、本轮只跑别的都不是故障）；超时照报——那是真问题。
+  ② 工位节点栏停用的写「已停用」、本轮只跑别的写「未运行」，不再是一个假的「0.0 ms」
+     （原先与"跑了、只是很快"一模一样）；悬停给引擎写的原因原文。两处拼文字的地方收成 `railNodeText`。
+  ③ **只提醒本次调机新停用的节点**：进调机态拍停用集合快照，回生产态比增量，底栏说「本次调机新停用：工位1 · 上边
+     （生产中不检查）」。长期停着的那 7 个不提——每次开线都念一遍，第三次起就没人看。不弹框、不拦开线。
+  ④ 注销导致的强制退出（A2）会在同一刻说「已退回生产态…」——**两句合并**，不能让它盖掉这条：
+     工程师勾掉一个节点、注销、操作员接着开线，正是最该看见的时候。
+- **挪到 A8**: 规格里「底栏加『停用 N』计数」挪到 A8 与底栏改造一起做——底栏眼下有个不省略的标签，
+  现在往上加东西有把窗口撑出屏幕的风险（09-22 退出按钮事故）。
+- **覆盖**: 新增 3 条——失败表只收真故障（停用、只跑别的不收，BadInput/Failed/Timeout 照收）、
+  节点栏文字三种情形、增量判据（新停用才说、没变不说、重新启用不说、带工位名）。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1111 passed / 0 failed / 1 skipped**；节点健康 PASS。
+  生产屏实机截图待 A5 三项做完一起做（开线才有检查项）。
+- **关联功能**: 检查项表 / 工位节点栏 / 停用节点
+
 ### 18:00 - A4 Ctrl+S 永不触发、清单双击没接线；快捷键收成一张表并在菜单上标出来
 - **修改文件**: 新增 `src/09界面/编辑器/EditorKeys.h`、`src/tests/TestEditorKeys.cpp`；
   改 `src/09界面/编辑器/{EditorToolBar.cpp,FlowEditController.cpp,FlowCanvas.h,FlowCanvas.cpp,FlowListView.h,FlowListView.cpp}`、

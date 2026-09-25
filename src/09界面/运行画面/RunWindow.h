@@ -272,6 +272,13 @@ private:
     // 编辑器与属性面板都在，改动经 setParam 立刻热更新到产线。退出走 AppMode::forceMode（不落盘，
     // 不擦工程师存的偏好），并记审计、在底栏说清楚要怎么回来
     void enforceModeForRole();
+    // 20260925 ZJH A5b：进调机态那一刻的「停用节点」快照，回生产态时与当前比，只提醒本次新停用的。
+    // m_bSetupApplied 记上一次 applyAppMode 摆的是不是调机态（只在真的切换时比，重复摆同一态不比）。
+    // m_strDisableWarn：最近一次比出来的那句提醒——注销导致的强制退出会在 enforceModeForRole 里再说一句，
+    // 两句要合并，否则后一句把前一句盖掉，而那正是最该看见的场景（勾掉一个节点、注销、操作员开线）
+    QStringList m_lstDisabledAtSetupEntry;
+    bool        m_bSetupApplied = false;
+    QString     m_strDisableWarn;
     // 20260914 ZJH M1-T2：按 m_solution 当前内容重铺工位表/网格/左栏，并清掉旧方案的缓存与计数。
     // 构造期与换型成功后共用同一份实现——抄两遍必然分叉，而分叉的那一半是换型路径，它跑得远比启动路径少
     // 20260914 ZJH 真正把模式切过去。三态两两之间有六条路，所以写成"先退出旧态、再进新态"两段，
