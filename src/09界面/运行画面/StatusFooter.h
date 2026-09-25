@@ -1,6 +1,7 @@
 #pragma once
 #include "ElidedChip.h"   // 20260925 ZJH P1 复查 R5：底栏提示会让路
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
@@ -24,12 +25,21 @@ public:
     // 直接重新计时（QTimer::start() 对已在跑的定时器会先停后启，等价于把倒计时从头算起），不会叠出多个
     // 先后到期的回调互相打架
     void showHint(const QString& strText, int nMs);
+    // 20260925 ZJH A8：右端三格健康读数（已运行 / 内存 / 时钟），由宿主每秒喂一次。
+    // strMemTip = 内存那一格的悬停提示（峰值、本机可用），宿主拼好传进来——本控件不碰系统调用
+    void setHealth(qint64 nUptimeSecs, quint64 nPrivateBytes, const QString& strMemTip, const QString& strClock);
+    // 20260925 ZJH A8（规格 #14 挪来）：「停用 N」。lstNames 空 = 藏起来；悬停提示列出全部「工位 · 节点」
+    void setDisabledNodes(const QStringList& lstNames);
 
 private:
     QLabel* m_pPartChip    = nullptr;   // 件号 N
     QLabel* m_pOkNgChip    = nullptr;   // 本班 OK a / NG b
     QLabel* m_pCycleChip   = nullptr;   // 节拍 M ms
     QLabel* m_pDroppedChip = nullptr;   // 丢帧 D
+    QLabel* m_pDisabledChip = nullptr;  // 20260925 ZJH A8：停用 N（没有停用的时候藏起来）
+    QLabel* m_pUptimeChip  = nullptr;   // 20260925 ZJH A8：已运行 3天04时
+    QLabel* m_pMemChip     = nullptr;   // 20260925 ZJH A8：内存 1.24 GB（私有提交，判泄漏看它）
+    QLabel* m_pClockChip   = nullptr;   // 20260925 ZJH A8：时钟 HH:mm:ss（全屏盖住了任务栏；每秒走一格也证明界面没卡死）
     // 20260925 ZJH P1 复查 R5：由 QLabel 换成 ElidedChip。QLabel 的最小宽度就是整段文字的宽度，
     // 一条长提示（停用名单、缺省参数名单、相机插件的原始报文）会把全屏窗口撑出屏幕；
     // ElidedChip 窄了就省略，全文留在 tooltip

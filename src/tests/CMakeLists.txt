@@ -398,6 +398,8 @@ add_executable(quartz_tests
     TestParamSnapshots.cpp
     # 20260925 ZJH A6：本节点胶囊 / 流程清单底部合计的措辞与口径（单跑不写「到此」、停用不写 OK）
     TestRunSummary.cpp
+    # 20260925 ZJH A8：底栏已运行 / 内存 / 停用 N 的文字
+    TestFooterText.cpp
     # 20260909 ZJH U1-d Task 7（终审 m4）：LocalRunHint 三函数——编辑器与节点设置窗口共用的那句提示。
     # 守 Ruling 6 的措辞分野（整条试跑才写 OK/NG，「运行到此」一律只报事实）、异常节点只列第一个、
     # （冻结尾句已随按钮删除）。纯 QtCore + vision，无部件依赖

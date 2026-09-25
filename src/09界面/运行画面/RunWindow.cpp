@@ -44,6 +44,8 @@
 #include <QTabWidget>
 #include <QScreen>   // 20260922 ZJH 窗口最小尺寸兜底：要拿屏幕可用区比
 #include <QTimer>   // 20260907 ZJH T5 终审 I3：运行态心跳定时器（见构造函数末尾），原文件未用过 QTimer
+#include <QTime>    // 20260925 ZJH A8：底栏时钟
+#include "ProcMemory.h"   // 20260925 ZJH A8：底栏「内存」取进程私有提交
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -370,10 +372,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 并同步顶栏——onFlushed 末尾那句不删（有记录时它更及时，心跳只管"完全没有记录了"这种极端场景）。
     // 定时器父对象是 this，随窗口一起构造/销毁，不需要在析构函数里手动 stop()/delete
     auto* pRunStateTimer = new QTimer(this);
+    m_uptime.start();   // 20260925 ZJH A8：底栏「已运行」从主窗口建好这一刻算起（开机后几百毫秒，够用）
     connect(pRunStateTimer, &QTimer::timeout, this, [this] {
         if (m_fnIsRunning) m_pTopBar->setRunning(m_fnIsRunning());
+        refreshFooterHealth();   // 20260925 ZJH A8：同一个 1 秒心跳顺带刷底栏的健康读数与「停用 N」
     });
     pRunStateTimer->start(1000);
+    refreshFooterHealth();   // 开机头一秒也别空着
 
     // 20260907 ZJH U1-a 决议：records（插件加载明细）不再单独开一块面板/对话框显示——旧版状态栏基串与悬浮
     // 插件表在五区布局里都没有容身之处，聚合成一句「已加载 N 跳过 M」挂在方案 chip 的 tooltip 上
@@ -1259,6 +1264,23 @@ void RunWindow::setStatsProvider(std::function<vision::RuntimeStats()> fn) {
     m_pStats->setProvider(fn);   // 20260905 ZJH 面板自己的 1 秒轮询用它（仅「统计」页签当前可见时才真正轮询）
     m_fnStats = std::move(fn);   // 窗口自留一份，onCameraLinkChanged 现问 cameraStations 时用；先拷给面板、
                                   // 最后一份用 move 存自己，两处各自持有独立的 std::function 对象，互不干扰
+}
+
+void RunWindow::refreshFooterHealth() {
+    // 20260925 ZJH A8：进程内存现取（一次系统调用，微秒级），不走 RuntimeStats——那个要等统计页签开着才轮询。
+    // 判泄漏看私有提交（HC1 设计 §3.2 的口径），工作集会被系统换出、忽高忽低
+    const foundation::ProcMemoryInfo mem = foundation::procMemory();
+    auto gb = [](quint64 n) { return QString::number(static_cast<double>(n) / (1024.0 * 1024.0 * 1024.0), 'f', 2); };
+    const QString strTip = mem.bValid
+        ? QStringLiteral("私有提交 %1 GB（判泄漏看它）· 工作集 %2 GB · 峰值工作集 %3 GB · 本机可用 %4 GB")
+              .arg(gb(mem.nPrivateBytes), gb(mem.nWorkingSetBytes), gb(mem.nPeakWorkingSetBytes),
+                   gb(foundation::systemAvailablePhysicalBytes()))
+        : QStringLiteral("取不到进程内存");
+    m_pFooter->setHealth(m_uptime.elapsed() / 1000, mem.bValid ? mem.nPrivateBytes : 0, strTip,
+                         QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
+    // 20260925 ZJH 「停用 N」：每秒数一遍（十来个节点，微秒级）。不挂在各个改流程的信号上——
+    // 改停用的路有编辑器应用、换型、远程推流程好几条，挂漏一条这格就是错的；轮询不会漏
+    m_pFooter->setDisabledNodes(disabledNodesOf(m_solution));
 }
 
 void RunWindow::footerHint(const QString& strText, int nMs) {

@@ -35,6 +35,7 @@
 #include "ToolRegistry.h"
 #include "TopBar.h"
 #include "VerdictBlock.h"
+#include <QElapsedTimer>   // 20260925 ZJH A8：底栏「已运行」
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
@@ -434,6 +435,8 @@ private:
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改
     StatusFooter*                  m_pFooter = nullptr;
+    QElapsedTimer                  m_uptime;              // 20260925 ZJH A8：底栏「已运行」的起点
+    void                           refreshFooterHealth(); // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在

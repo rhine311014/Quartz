@@ -172,6 +172,9 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH P1 复查 R3：节点设置窗口「取消」要退回的参数快照，按（工位, 节点）逐个存。
     # 不含 QWidget（TestParamSnapshots.cpp 在测试进程里直接跑）
     节点设置/ParamSnapshots.h
+    # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
+    运行画面/FooterText.h
+    运行画面/FooterText.cpp
     节点设置/ParamSnapshots.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp
