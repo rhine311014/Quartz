@@ -29,6 +29,10 @@ public:
 
     // 宽度可以一路压到一个省略号；高度照旧按基类来（行高不该被动）
     QSize minimumSizeHint() const override;
+    // 20260925 ZJH **理想宽度按全文算**。头注一直这么承诺，却从没实现：QLabel::sizeHint 按**当前显示的**
+    // （已被省略的）文字算，于是一个曾被压成「…」的 chip 从此只报「…」那么宽，布局再也不给它加宽——
+    // 显示全文的机会永远不来。09-25 底栏提示换成本类之后撞上：一整句提示只剩一个「…」
+    QSize sizeHint() const override;
 
 protected:
     void resizeEvent(QResizeEvent* pEvent) override;

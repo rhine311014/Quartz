@@ -25,6 +25,10 @@ void ElidedChip::setChipText(const QString& strText) {
     // 空串时要把 tooltip 也清掉，否则上一条提示的全文会一直挂在一个已经空了的 chip 上
     setToolTip(strText);
     relayoutText();
+    // 20260925 ZJH 全文变了 = 理想宽度（sizeHint）变了，必须让布局重问一次。
+    // 不能指望 relayoutText 里的 QLabel::setText 代劳：显示出来的省略串没变时（「…」→「…」）它直接早退，
+    // 不发 updateGeometry——布局就一直按旧全文的宽度摆
+    updateGeometry();
 }
 
 QSize ElidedChip::minimumSizeHint() const {
@@ -33,6 +37,15 @@ QSize ElidedChip::minimumSizeHint() const {
     // 把宽度压到一个省略号，布局就有地方可压，按钮不再被挤出去。
     // 高度仍走基类：行高被动会让整条顶栏跟着变矮
     return QSize(fontMetrics().horizontalAdvance(kEllipsis), QLabel::minimumSizeHint().height());
+}
+
+QSize ElidedChip::sizeHint() const {
+    // 20260925 ZJH 基类按显示文字算出的宽度里含了边框/内边距（样式表的 padding、border）；
+    // 把「显示文字」那一段换成「全文」那一段，其余原样保留——不自己去猜样式表加了多少
+    const QSize base = QLabel::sizeHint();
+    const QFontMetrics fm = fontMetrics();
+    const int nExtra = fm.horizontalAdvance(m_strFull) - fm.horizontalAdvance(text());
+    return QSize(base.width() + qMax(0, nExtra), base.height());   // 全文不会比显示的短；钳一下防万一
 }
 
 void ElidedChip::resizeEvent(QResizeEvent* pEvent) {
