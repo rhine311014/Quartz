@@ -50,6 +50,7 @@ void checkTheme(const ThemeTokens& t) {
     checkPair("白字压主色", t.colorOnAccent, t.colorPrimary, 4.5);
     checkPair("白字压 OK 填充", t.colorOnAccent, t.colorOk, 4.5);
     checkPair("白字压 NG 填充", t.colorOnAccent, t.colorNg, 4.5);
+    checkPair("深字压琥珀按钮", t.colorOnWarn, t.colorWarnFill, 4.5);   // 20260925 ZJH B4：预览停检的琥珀按钮
     // ③ 正文字色：要比底线宽裕得多，长时间盯屏的是它
     checkPair("正文压面板", t.colorText, t.colorPanel, 7.0);
     // ④ 次要文字：说明、耗时、「未跑」——也要能读

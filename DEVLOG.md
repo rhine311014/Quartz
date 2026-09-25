@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 21:48 - 按钮语义：主色、琥珀、禁用可辨
+- **修改文件**: `src/09界面/主题/ButtonTone.h`（新增）, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/节点设置/NodeSetupBar.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTheme.cpp`, `src/tests/TestThemeContrast.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: B4（阿丘 qjblgl.png）。① 禁用态原先只改字色，且排在 [primary] 规则前面、特异度相同——禁用的主按钮照样蓝底白字；改为透明底 + 虚线框 + 次要字色，写在全部属性规则之后并对主色/琥珀/缺省按钮逐一写，用例钉住规则顺序。② 新增琥珀档（令牌 colorWarnFill/colorOnWarn，对比度 ≥ 4.5 进用例），Ruling B4：预览（停检）用琥珀、单帧不停产仍主色。③ 对话框缺省按钮统一主色（样式表 QDialog QPushButton:default，不用逐个对话框标）；节点设置窗口底栏「确定」手动标主色。④ ButtonTone.h::setButtonTone 集中设语气。Debug 夹具 QUARTZ_DEV_CLICK 改成按顺序点、在全部顶层窗口里找。两套主题截图：单帧主色、节点设置「确定」主色、选择窗缺省「确定」主色、「模板设置」禁用虚线；预览要真相机（文件回放进不了预览），琥珀态没截到、由用例覆盖
+- **关联功能**: 全局按钮外观
+
 ### 21:38 - 通信链路常驻底栏并断线报警
 - **修改文件**: `src/09界面/运行画面/FooterText.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/07适配层/AlarmCenter.cpp`, `src/tests/TestFooterText.cpp`, `scripts/shot_setup.ps1`
 - **修改类型**: 修改

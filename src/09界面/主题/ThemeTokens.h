@@ -27,6 +27,9 @@ struct ThemeTokens {
     // 淡化行底、图像叠加）仍用上面那三个。两套都由 TestThemeContrast 按 WCAG 公式钉住，改配色测试立刻变红。
     // **追加在末尾**：Theme.cpp 按字段名赋值，不依赖顺序，但照老规矩不插在中间
     QColor colorOkText, colorNgText, colorWarnText;
+    // 20260925 ZJH B4：琥珀实心按钮（预览停检这类「现在不是在正常检测」的异常态）与压在它上面的深色字。
+    // 填充与字色成对给，对比度由 TestThemeContrast 钉住（≥ 4.5）
+    QColor colorWarnFill, colorOnWarn;
     int    nRadiusPx = 6;
     int    nSpacingPx = 8;
     int    nFontPt = 10;          // 正文

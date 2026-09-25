@@ -785,16 +785,6 @@ int main(int argc, char* argv[]) {
                     // 20260925 ZJH B1：QUARTZ_DEV_HOVER=1 → 再过 2.5 s 给窗口里每个图像视图的正中送一个鼠标移动事件，
                     // 截图夹具据此看得到像素读数。直接在 Qt 事件层送，不动真鼠标——夹具绝不碰用户的桌面；
                     // 投递 WM_MOUSEMOVE 那条路试过不通（Qt 6 的鼠标走指针消息）
-                    // 20260925 ZJH B2：QUARTZ_DEV_CLICK=<按钮文字> → 3 s 后点一下窗口里第一个这个文字的按钮，
-                    // 截图夹具据此截到它弹出的窗（例如「选…」的字段选择窗）。同样只在 Qt 事件层，不动真鼠标
-                    const QString strDevClick = qEnvironmentVariable("QUARTZ_DEV_CLICK");
-                    if (!strDevClick.isEmpty()) {
-                        QTimer::singleShot(3000, &setup, [&setup, strDevClick] {
-                            for (QPushButton* pBtn : setup.findChildren<QPushButton*>()) {
-                                if (pBtn->isVisible() && pBtn->text() == strDevClick) { pBtn->click(); break; }
-                            }
-                        });
-                    }
                     if (qEnvironmentVariable("QUARTZ_DEV_HOVER") == QLatin1String("1")) {
                         QTimer::singleShot(2500, &setup, [&setup] {
                             for (quartz::ui::HalconView* pView : setup.findChildren<quartz::ui::HalconView*>()) {
@@ -805,6 +795,22 @@ int main(int argc, char* argv[]) {
                                 QCoreApplication::sendEvent(pView, &evMove);
                             }
                         });
+                    }
+                }
+            });
+        }
+        // 20260925 ZJH B2/B4：QUARTZ_DEV_CLICK=<按钮文字>[,<按钮文字>…] → 开机 7 s 后按顺序点这些按钮（每个隔 0.8 s），
+        // 在全部顶层窗口里找第一个可见、文字相同的。截图夹具据此截到弹窗（「选…」的字段选择窗）与按钮的各种语气
+        //（顶栏「实时」点一下进单帧、再点进预览）。只在 Qt 事件层点，不动真鼠标——夹具绝不碰用户的桌面
+        const QStringList lstDevClick = qEnvironmentVariable("QUARTZ_DEV_CLICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (qsizetype i = 0; i < lstDevClick.size(); ++i) {
+            const QString strText = lstDevClick.at(i).trimmed();
+            QTimer::singleShot(7000 + static_cast<int>(i) * 800, &window, [strText] {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_CLICK：点「%1」").arg(strText));
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {
+                        if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
                     }
                 }
             });

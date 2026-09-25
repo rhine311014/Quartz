@@ -93,3 +93,24 @@ TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     CHECK(theme.current() == ThemeKind::Light);
     theme.apply(ThemeKind::Dark);              // 收尾恢复缺省，别影响同进程后续用例
 }
+
+// 20260925 ZJH B4：**禁用态的规则必须排在主色 / 琥珀规则之后**。原先它排在前面、特异度相同，后写的主色规则赢——
+// 禁用的主按钮照样蓝底白字，看着能点。这条钉住顺序，免得哪天有人把规则挪回去
+TEST_CASE("B4 按钮样式: 禁用态排在主色与琥珀之后，新令牌有效") {
+    for (const ThemeTokens& t : {darkTokens(), lightTokens()}) {
+        CHECK(t.colorWarnFill.isValid());
+        CHECK(t.colorOnWarn.isValid());
+        const QString strQss = Theme::buildStyleSheet(t);
+        const qsizetype nPrimary  = strQss.indexOf(QStringLiteral("QPushButton[primary=\"true\"] {"));
+        const qsizetype nWarn     = strQss.indexOf(QStringLiteral("QPushButton[tone=\"warn\"] {"));
+        const qsizetype nDisabled = strQss.indexOf(QStringLiteral("QPushButton[primary=\"true\"]:disabled"));
+        REQUIRE(nPrimary >= 0);
+        REQUIRE(nWarn >= 0);
+        REQUIRE(nDisabled >= 0);
+        CHECK(nDisabled > nPrimary);
+        CHECK(nDisabled > nWarn);
+        CHECK(strQss.contains(QStringLiteral("QDialog QPushButton:default {")));
+        CHECK(strQss.contains(t.colorWarnFill.name()));
+    }
+}
+

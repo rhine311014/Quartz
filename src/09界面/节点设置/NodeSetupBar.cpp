@@ -1,4 +1,5 @@
 #include "NodeSetupBar.h"
+#include "ButtonTone.h"   // 20260925 ZJH B4：「确定」用主色
 
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：按键与提示从同一张表取
@@ -78,6 +79,8 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnOk = new QPushButton(QStringLiteral("确定"), this);
     m_pBtnOk->setToolTip(QStringLiteral("保留这次改的全部参数并关窗"));
     connect(m_pBtnOk, &QPushButton::clicked, this, &NodeSetupBar::okClicked);
+    // 20260925 ZJH B4：「确定」是这个窗里要做的那件事——主色。这里不是对话框，样式表的 :default 规则管不到，手动标
+    setButtonTone(m_pBtnOk, ButtonTone::Primary);
     pLayout->addWidget(m_pBtnOk, 0, Qt::AlignVCenter);
     m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
     m_pBtnCancel->setToolTip(QStringLiteral("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));

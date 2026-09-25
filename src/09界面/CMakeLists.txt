@@ -159,6 +159,8 @@ add_library(quartz_ui STATIC
     编辑器/RunSummary.h
     编辑器/RunSummary.cpp
     # 20260925 ZJH B2：引用参数的「选…」——候选（纯逻辑，TestFieldPicker.cpp）与选择窗
+    # 20260925 ZJH B4：按钮语气（普通 / 主色 / 琥珀）集中一处设
+    主题/ButtonTone.h
     编辑器/FieldPicker.h
     编辑器/FieldPicker.cpp
     编辑器/FieldPickerDialog.h

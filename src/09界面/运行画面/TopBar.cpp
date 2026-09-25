@@ -11,6 +11,7 @@
 #include <QAbstractItemView>   // 20260925 ZJH A1：判下拉是否展开（view()->isVisible）
 #include <QEvent>              // 20260925 ZJH A1：eventFilter 吞滚轮
 #include <QSignalBlocker>   // 20260907 ZJH 评审修复轮 1 I3：setViewMode() 程序化改按钮态时挡住 toggled 信号用
+#include "ButtonTone.h"   // 20260925 ZJH B4：按钮语气（预览琥珀 / 单帧主色）
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 #include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
 
@@ -490,11 +491,12 @@ void TopBar::refreshViewModeStyle() {
     // 20260914 ZJH 三态轮换之后这里的判据变了：不再是"哪一段选中给哪一段"，而是**非常态才高亮**。
     // 实时是生产常态，天天如此，高亮它等于整条产线永远亮着一个色块，久了就没人看得见了；
     // 单帧与预览都是"现在不是正常在跑"的状态，尤其预览还停着产——让它们跳出来才有意义
-    const bool bAbnormal = (m_viewMode != StepGate::Mode::Live);
-    m_pBtnViewMode->setProperty("primary", bAbnormal);   // 显式写 false，防上一次的属性残留
-    m_pBtnViewMode->style()->unpolish(m_pBtnViewMode);
-    m_pBtnViewMode->style()->polish(m_pBtnViewMode);
-    m_pBtnViewMode->update();
+    // 20260925 ZJH B4（Ruling B4）：两种非常态分开——**预览停检**用琥珀（现在不检测，最该被看见），
+    // 单帧不停产，仍用主色；实时是常态，普通按钮
+    ButtonTone tone = ButtonTone::Normal;
+    if (m_viewMode == StepGate::Mode::Preview) tone = ButtonTone::Warn;
+    else if (m_viewMode != StepGate::Mode::Live) tone = ButtonTone::Primary;
+    setButtonTone(m_pBtnViewMode, tone);
 }
 
 // 20260922 ZJH 见头文件。改完要重算一次可见性——本方法可能在 setEditEntriesVisible 之后才被调到，
