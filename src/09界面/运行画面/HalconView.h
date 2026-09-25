@@ -1,6 +1,7 @@
 #pragma once
 #include "RecordView.h"
 #include "ViewGeometry.h"
+#include <QElapsedTimer>   // 20260925 ZJH B1：像素读数限速
 #include <QEvent>      // 20260907 ZJH 评审修复轮 1 I1：event() 重载要判 QEvent::DevicePixelRatioChange，见该重载声明处注释
 #include <QPoint>
 #include <QSize>       // 20260907 ZJH 评审修复轮 1 I1：deviceExtent() 返回值类型
@@ -78,6 +79,9 @@ signals:
     // 20260915 ZJH M5-T2：点了图上某一点（非拖拽、非 ROI 编辑中），带图像坐标（行、列）。标定向导拿它采点；
     // 与 viewClicked 同一时机发，只是多带坐标——两者并存，老订阅者不必改
     void pixelClicked(double dRow, double dCol);
+    // 20260925 ZJH B1（阿丘 txck.png）：鼠标所在像素的读数（「底图 1920×1080 · x 166 y 52 · 灰度 165」）。
+    // 鼠标移动时发，限速约 30 Hz；离开控件时发一次只带尺寸的。**绝不触发重画**——只读一个像素、拼一句话
+    void cursorReadout(const QString& strText);
 
 protected:
     // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」
@@ -96,6 +100,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    void leaveEvent(QEvent* pEvent) override;   // 20260925 ZJH B1：鼠标离开 → 读数退回只报尺寸
     // 20260907 ZJH 评审修复轮 1 I1：显示器 DPI 变化（窗口被拖到另一块缩放比例不同的屏幕、或系统缩放设置被改）
     // 时 Qt 发 QEvent::DevicePixelRatioChange——核实过 qtbase 源码（qwidget.cpp 里 QWidget::event() 的 switch
     // 分支）：这个事件类型是在 event() 内部直接处理掉的（更新字体缓存等），并不会像 EnabledChange/PaletteChange
@@ -172,6 +177,10 @@ private:
     // 见上方声明处的注释）
     HalconCpp::HImage          m_hoStatic;
     bool                       m_bStatic = false;
+    // 20260925 ZJH B1：像素读数限速。鼠标事件在高 DPI 上一秒上百个，每个都取一次像素、刷一次标签没有意义
+    QElapsedTimer              m_readoutClock;
+    qint64                     m_nLastReadoutMs = -1000;
+    void                       emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget);
     QVector<abi::OverlayItem>  m_vecStaticOverlays;
     // 20260921 ZJH 静态底图的**层栈**：pushStaticImage 压一层、popStaticImage 弹一层。
     // bStatic 一并记下来，是为了区分"宿主本来就铺着一张"和"宿主根本不在静态模式"——

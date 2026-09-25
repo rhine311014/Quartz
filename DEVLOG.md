@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 20:38 - 预览常驻像素读数
+- **修改文件**: `src/09界面/运行画面/PixelReadout.h/.cpp`（新增）, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPixelReadout.cpp`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: B1（阿丘 txck.png）。HalconView 新增 cursorReadout 信号：鼠标移动时按与点选同一套换算取像素（HALCON 像素中心在整数坐标、四舍五入），GetGrayval 读一个像素，限速约 30 Hz，离开控件时退回只报尺寸，绝不触发重画。PreviewStrip 标题行右侧常驻读数（最小宽度按常见长度定，不来回伸缩），一处同时覆盖调机预览与节点设置窗口；生产网格不加（Ruling B1）。前缀「底图」并在悬停写明读的是画面上这张图、不一定是节点实际输入（Ruling B1）。文字由纯函数 pixelReadoutText 拼（灰度 / RGB / 浮点 / 图外）。Debug 夹具 QUARTZ_DEV_HOVER=1 在 Qt 事件层给视图送鼠标移动（投递 WM_MOUSEMOVE 实测不通：Qt 6 走指针消息，已撤掉那条夹具改动）。截图实测「底图 5472×3648 · x 2736 y 1824 · 灰度 213」。用例 1 条
+- **关联功能**: 图像视图 / 节点设置窗口 / 调机预览
+
 ### 20:25 - 程序图标
 - **修改文件**: `src/10应用/quartz.ico`（新增）, `src/10应用/quartz.rc`（新增）, `src/10应用/CMakeLists.txt`, `scripts/make_icon.py`（新增）
 - **修改类型**: 新增

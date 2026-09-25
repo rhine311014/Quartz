@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "Overlay.h"
 #include "Theme.h"   // 20260907 ZJH ensureWindow() 里 HALCON 清屏色取自令牌 colorImageBg，见该函数注释
+#include "PixelReadout.h"   // 20260925 ZJH B1：像素读数文字
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPaintEvent>   // 20260904 ZJH 缺陷 1 修复：新增的 paintEvent 重载要这个事件类型的完整定义
@@ -644,6 +645,8 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 }
 
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
+    // 20260925 ZJH B1：读数排在最前——下面画笔、平移两支都会提前 return，放后面就只有"什么都没在做"时才有读数
+    emitCursorReadout(pEvent->position().toPoint(), true);
     // 20260921 ZJH 自由路径：持续收点。**按最小间距抽稀**——鼠标事件在高 DPI 上一拖就是几百个点，
     // 原样塞进 GenRegionPolygonFilled 既慢又没有额外精度（相邻两点不足 2 px 时形状上看不出差别）；
     // 这与 10斑点 里轮廓抽稀是同一条理由
@@ -692,6 +695,47 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         redraw();
     }
     QWidget::mouseMoveEvent(pEvent);
+}
+
+void HalconView::leaveEvent(QEvent* pEvent) {
+    emitCursorReadout(QPoint(), false);   // 20260925 ZJH B1：鼠标走了，读数只留尺寸，不挂着最后一个像素的值
+    QWidget::leaveEvent(pEvent);
+}
+
+void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
+    if (!m_readoutClock.isValid()) m_readoutClock.start();
+    const qint64 nNow = m_readoutClock.elapsed();
+    // 20260925 ZJH 限速约 30 Hz；离开控件那一次不限（否则最后一个值会挂在标签上）
+    if (bInsideWidget && nNow - m_nLastReadoutMs < 33) return;
+    m_nLastReadoutMs = nNow;
+    // 当前底图：静态会话（节点设置窗口的工作图、编辑掩模）画的是 m_hoStatic，否则是实况帧
+    const HalconCpp::HImage hoImg = m_bStatic ? m_hoStatic : (m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage());
+    if (m_nImgW <= 0 || m_nImgH <= 0 || !hoImg.IsInitialized()) {
+        emit cursorReadout(QString());   // 没有底图
+        return;
+    }
+    bool bInside = false;
+    int nRow = 0, nCol = 0;
+    QVector<double> vecVals;
+    if (bInsideWidget && width() > 0 && height() > 0) {
+        double dRow = 0, dCol = 0;
+        // 与点选、画笔同一套换算（widgetToImage 算的是无量纲比例，逻辑像素即可）
+        widgetToImage(m_part, width(), height(), ptWidget.x(), ptWidget.y(), &dRow, &dCol);
+        // HALCON 的像素中心在整数坐标上：(r, c) 这一格覆盖 [r-0.5, r+0.5)，所以四舍五入
+        nRow = qRound(dRow);
+        nCol = qRound(dCol);
+        bInside = nRow >= 0 && nRow < m_nImgH && nCol >= 0 && nCol < m_nImgW;
+        if (bInside) {
+            try {
+                // 多通道图一次返回每个通道一个值
+                const HalconCpp::HTuple htVal = hoImg.GetGrayval(static_cast<Hlong>(nRow), static_cast<Hlong>(nCol));
+                for (Hlong i = 0; i < htVal.Length(); ++i) vecVals.push_back(htVal[i].D());
+            } catch (HalconCpp::HException&) {
+                vecVals.clear();   // 取不到值就只报坐标（极少见：图在两次事件之间被换掉了）
+            }
+        }
+    }
+    emit cursorReadout(pixelReadoutText(m_nImgW, m_nImgH, bInside, nRow, nCol, vecVals));
 }
 
 void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {

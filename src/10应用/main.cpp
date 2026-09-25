@@ -30,6 +30,8 @@
 // 20260909 ZJH U1-d Task 6：独立的节点设置窗口（09界面/节点设置）。第三个窗口单例，与 window/editor 一样
 // 只持 solution/registry 的引用；main.cpp 是唯一同时认识三个窗口的地方，三者互相不认识（各自只 emit 意图）
 #include "NodeSetupWindow.h"
+#include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
+#include <QMouseEvent>    // 20260925 ZJH 同上
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -760,6 +762,20 @@ int main(int argc, char* argv[]) {
                 if (nSlash > 0) {
                     setup.open(strDevNode.left(nSlash), strDevNode.mid(nSlash + 1), QString(), QString(), {});
                     QMetaObject::invokeMethod(&setup, "onRunToNode");
+                    // 20260925 ZJH B1：QUARTZ_DEV_HOVER=1 → 再过 2.5 s 给窗口里每个图像视图的正中送一个鼠标移动事件，
+                    // 截图夹具据此看得到像素读数。直接在 Qt 事件层送，不动真鼠标——夹具绝不碰用户的桌面；
+                    // 投递 WM_MOUSEMOVE 那条路试过不通（Qt 6 的鼠标走指针消息）
+                    if (qEnvironmentVariable("QUARTZ_DEV_HOVER") == QLatin1String("1")) {
+                        QTimer::singleShot(2500, &setup, [&setup] {
+                            for (quartz::ui::HalconView* pView : setup.findChildren<quartz::ui::HalconView*>()) {
+                                if (!pView->isVisible()) continue;
+                                const QPointF ptLocal(pView->width() / 2.0, pView->height() / 2.0);
+                                QMouseEvent evMove(QEvent::MouseMove, ptLocal, pView->mapToGlobal(ptLocal),
+                                                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                                QCoreApplication::sendEvent(pView, &evMove);
+                            }
+                        });
+                    }
                 }
             });
         }

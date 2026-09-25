@@ -33,6 +33,15 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pTitle->setTextFormat(Qt::PlainText);
     pTopLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
     pTopLayout->addStretch(1);
+    // 20260925 ZJH B1（阿丘 txck.png）：鼠标所在像素的读数，常驻在标题行右侧——这一行本来就空着一大截。
+    // 最小宽度按灰度图的常见长度定，数字位数变化时标签不来回伸缩、标题也不跟着跳；彩色图更长时再往左让
+    m_pReadout = new QLabel(this);
+    m_pReadout->setTextFormat(Qt::PlainText);
+    m_pReadout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_pReadout->setMinimumWidth(m_pReadout->fontMetrics().horizontalAdvance(QStringLiteral("底图 5472×3648 · x 5471 y 3647 · 灰度 255")));
+    m_pReadout->setToolTip(QStringLiteral("鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，"
+                                          "不一定是这个节点实际读的那张（例如经过预处理之后的）"));
+    pTopLayout->addWidget(m_pReadout, 0, Qt::AlignVCenter);
 
     m_pBtnAccept = new QPushButton(QStringLiteral("确定"), this);
     m_pBtnAccept->setVisible(false);   // 20260907 ZJH 简报：确定/取消缺省隐藏，ROI 编辑期由 FlowEditController 调 setRoiButtonsVisible(true) 才现身
@@ -118,6 +127,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pView = new HalconView(this);
     m_pView->setMinimumHeight(160);   // 20260907 ZJH 简报硬指标
     pLayout->addWidget(m_pView, 1);
+    connect(m_pView, &HalconView::cursorReadout, m_pReadout, &QLabel::setText);   // 20260925 ZJH B1
 
     // ---- 底部：检查项摘要 ----
     m_pSummary = new QLabel(this);

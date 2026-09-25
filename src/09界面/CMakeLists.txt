@@ -175,6 +175,9 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
     运行画面/FooterText.h
     运行画面/FooterText.cpp
+    # 20260925 ZJH B1：像素读数文字。纯函数，TestPixelReadout.cpp
+    运行画面/PixelReadout.h
+    运行画面/PixelReadout.cpp
     节点设置/ParamSnapshots.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp

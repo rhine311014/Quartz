@@ -74,6 +74,7 @@ private:
     QPushButton* m_pBtnAccept = nullptr;
     QPushButton* m_pBtnCancel = nullptr;
     HalconView*  m_pView      = nullptr;
+    QLabel*      m_pReadout   = nullptr;   // 20260925 ZJH B1：顶行右侧常驻的像素读数（HalconView::cursorReadout）
     QLabel*      m_pSummary   = nullptr;   // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
 
