@@ -1747,7 +1747,7 @@ void NodeSetupWindow::hint(const QString& strText, bool bError) {
 void NodeSetupWindow::refreshHintColor() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260909 ZJH 清空本地样式表 = 回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 EditorToolBar::refreshHintColor）
-    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNg.name()) : QString());
+    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNgText.name()) : QString());
 }
 
 // 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由

@@ -194,7 +194,7 @@ void EditorToolBar::refreshTitleColor() {
 void EditorToolBar::refreshHintColor() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260907 ZJH 清空本地样式表回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 TopBar::refreshCameraChip 的既有写法）
-    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNg.name()) : QString());
+    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNgText.name()) : QString());
 }
 
 void EditorToolBar::refreshThemeGlyph() {

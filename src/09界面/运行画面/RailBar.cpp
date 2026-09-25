@@ -82,7 +82,7 @@ QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
     const ThemeTokens& t = Theme::instance().tokens();
     if (nRuns == 0) return t.colorTextDim;      // 灰：这个工位还一条记录都没有
     if (bJustFlagged) return t.colorSelected;   // 琥珀：本次快照比上一次多出了超时或中止计数
-    return bLastOk ? t.colorOk : t.colorNg;     // 绿：最近一条通过；红：不通过但不是刚发生的超时/中止
+    return bLastOk ? t.colorOkText : t.colorNgText;     // 绿：最近一条通过；红：不通过但不是刚发生的超时/中止
 }
 
 // 20260907 ZJH 节点圆点颜色的唯一产出点，供 setNodes 的主循环与 repaintTheme() 换皮肤共用——两处都要
@@ -94,9 +94,9 @@ QColor nodeColor(const vision::NodeBrief& node) {
     if (node.status == abi::ToolStatus::Skipped) return t.colorTextDim;
     if (node.status != abi::ToolStatus::Ok) {
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
-        return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNg;
+        return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNgText;
     }
-    return node.bOk ? t.colorOk : t.colorNg;   // status 是 Ok：再看 bOk 才能分清"合格"还是"跑通了但 NG"
+    return node.bOk ? t.colorOkText : t.colorNgText;   // status 是 Ok：再看 bOk 才能分清"合格"还是"跑通了但 NG"
 }
 
 // 20260904 ZJH 终审 C3(b)：把列表的当前行原地退回到 strName 那一行。整段包 QSignalBlocker——退回本身是

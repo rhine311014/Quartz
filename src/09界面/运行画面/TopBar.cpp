@@ -374,7 +374,7 @@ void TopBar::refreshRunChip() {
     // 20260907 ZJH 只有圆点字符局部上色（简报原话"圆点字符颜色"），圆点后面的文字沿用 #chip 的默认次文字色——
     // 富文本 span 只包住圆点这一个字符，label 的其余文字走 QLabel 自身颜色（即 QSS #chip 的 color）
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor colorDot = m_bRunning ? t.colorOk : t.colorTextDim;
+    const QColor colorDot = m_bRunning ? t.colorOkText : t.colorTextDim;
     const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
     const QString strLabel = m_bRunning ? QStringLiteral("运行中") : QStringLiteral("已停止");
     m_pRunChip->setText(QStringLiteral("<span style='color:%1;'>%2</span> %3").arg(colorDot.name(), strDot, strLabel));
@@ -395,7 +395,7 @@ void TopBar::refreshCameraChip() {
         m_pCameraChip->setStyleSheet(QString());
     } else {
         const ThemeTokens& t = Theme::instance().tokens();
-        m_pCameraChip->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        m_pCameraChip->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNgText.name()));
     }
 }
 

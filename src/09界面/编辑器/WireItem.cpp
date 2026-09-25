@@ -96,7 +96,7 @@ void WireItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 三档配色的优先级：选中 > 下游 NG > 常态。选中是"用户此刻正在操作这一条"的即时反馈，
     // 必须压过 NG 这种常驻状态色，否则用户点中一条红线后完全看不出自己有没有点中
     QColor colorLine = t.colorAccent;
-    if (m_bDownstreamNg) colorLine = t.colorNg;
+    if (m_bDownstreamNg) colorLine = t.colorNgText;
     if (isSelected()) colorLine = t.colorSelected;
 
     QPen pen(colorLine, m_bHover ? kPenHover : kPenNormal);

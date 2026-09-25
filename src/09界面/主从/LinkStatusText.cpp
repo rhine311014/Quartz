@@ -7,7 +7,7 @@ LinkStatusStyle linkStatusStyle(link::SessionState state, const ThemeTokens& tok
     switch (state) {
     case link::SessionState::Online:
         style.strText = QStringLiteral("已上线");
-        style.color = tokens.colorOk;
+        style.color = tokens.colorOkText;
         style.strTip = QStringLiteral("握手通过，正常收发");
         return style;
     case link::SessionState::Handshaking:
@@ -15,7 +15,7 @@ LinkStatusStyle linkStatusStyle(link::SessionState state, const ThemeTokens& tok
         // 它还不能干活；也不用红——它没出错。这一档常常只存在几百毫秒，但它是排查"为什么上不了线"
         // 最有用的一档（能停在这里说明网通了、是握手本身不过），所以推送而不是轮询才看得见它
         style.strText = QStringLiteral("握手中");
-        style.color = tokens.colorMissing;
+        style.color = tokens.colorWarnText;
         style.strTip = QStringLiteral("已连上，正在握手；此阶段还不收发业务消息");
         return style;
     case link::SessionState::Connecting:
@@ -24,7 +24,7 @@ LinkStatusStyle linkStatusStyle(link::SessionState state, const ThemeTokens& tok
         // 正常工作。写成「失败」会让现场去重启机器、拔网线，而正确的处置是**等**。
         // 用黄 + 闪：黄说明"不是错"，闪说明"它在动"，两者合起来才是"正在重试"这个意思
         style.strText = QStringLiteral("重试中");
-        style.color = tokens.colorMissing;
+        style.color = tokens.colorWarnText;
         style.bBlink = true;
         style.strTip = QStringLiteral("暂时连不上，正在自动重连（间隔逐次翻倍，最长 5 秒）。\n这不是故障，通常不需要人工处理");
         return style;
@@ -32,7 +32,7 @@ LinkStatusStyle linkStatusStyle(link::SessionState state, const ThemeTokens& tok
         // 20260914 ZJH 离线：没连、也没在重连（还没 start 或已 stop）。这一档才是红的——
         // 它意味着**没有任何人在努力恢复**，要人来管
         style.strText = QStringLiteral("离线");
-        style.color = tokens.colorNg;
+        style.color = tokens.colorNgText;
         style.strTip = QStringLiteral("未连接，且没有在重连（尚未启动或已停止）");
         return style;
     }

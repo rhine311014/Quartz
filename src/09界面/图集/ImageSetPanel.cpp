@@ -128,17 +128,17 @@ void ImageSetPanel::onItemDone(int nIndex, const BatchItemResult& result) {
         m_pTable->setItem(nIndex, nCol, pItem);
     };
     if (!result.bRan) {
-        set(kColNow, QStringLiteral("失败"), t.colorNg);
+        set(kColNow, QStringLiteral("失败"), t.colorNgText);
         set(kColUs, QStringLiteral("—"), t.colorTextDim);
         set(kColChange, QStringLiteral("—"), t.colorTextDim);
         m_pTable->item(nIndex, kColNow)->setToolTip(result.strError);
         return;
     }
-    set(kColNow, result.bOk ? QStringLiteral("OK") : QStringLiteral("NG"), result.bOk ? t.colorOk : t.colorNg);
+    set(kColNow, result.bOk ? QStringLiteral("OK") : QStringLiteral("NG"), result.bOk ? t.colorOkText : t.colorNgText);
     set(kColUs, QStringLiteral("%1 ms").arg(result.nUs / 1000.0, 0, 'f', 1), t.colorText);
     if (result.entry.nHint < 0) set(kColChange, QStringLiteral("—"), t.colorTextDim);
     else if ((result.entry.nHint == 1) == result.bOk) set(kColChange, QStringLiteral("一致"), t.colorTextDim);
-    else set(kColChange, QStringLiteral("误判 %1→%2").arg(hintText(result.entry.nHint), result.bOk ? QStringLiteral("OK") : QStringLiteral("NG")), t.colorNg);
+    else set(kColChange, QStringLiteral("误判 %1→%2").arg(hintText(result.entry.nHint), result.bOk ? QStringLiteral("OK") : QStringLiteral("NG")), t.colorNgText);
 }
 
 void ImageSetPanel::onFinished(const QVector<BatchItemResult>& vecResults, bool bCancelled) {
@@ -164,7 +164,7 @@ void ImageSetPanel::fillRows() {
         pFile->setToolTip(e.strPath);
         auto* pHint = new QTableWidgetItem(hintText(e.nHint));
         pHint->setTextAlignment(Qt::AlignCenter);
-        pHint->setForeground(e.nHint < 0 ? t.colorTextDim : (e.nHint == 1 ? t.colorOk : t.colorNg));
+        pHint->setForeground(e.nHint < 0 ? t.colorTextDim : (e.nHint == 1 ? t.colorOkText : t.colorNgText));
         m_pTable->setItem(i, kColFile, pFile);
         m_pTable->setItem(i, kColHint, pHint);
         for (int c : {kColNow, kColUs, kColChange}) {

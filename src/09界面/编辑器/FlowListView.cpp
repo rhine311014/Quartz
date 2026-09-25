@@ -93,8 +93,8 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             pResult->setTextAlignment(Qt::AlignCenter);
             // 20260914 ZJH 结果着色：OK 绿 / NG 与错误红 / 没结果次要色——与运行画面的判定表同一套语义色
             if (!r.bHasResult) pResult->setForeground(t.colorTextDim);
-            else if (r.status == abi::ToolStatus::Ok && r.bOk) pResult->setForeground(t.colorOk);
-            else pResult->setForeground(t.colorNg);
+            else if (r.status == abi::ToolStatus::Ok && r.bOk) pResult->setForeground(t.colorOkText);
+            else pResult->setForeground(t.colorNgText);
             if (!r.strError.isEmpty()) pResult->setToolTip(r.strError);
             auto* pTime = new QTableWidgetItem(flowRowTimeText(r));
             pTime->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);

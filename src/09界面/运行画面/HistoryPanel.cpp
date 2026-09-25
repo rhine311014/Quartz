@@ -137,7 +137,7 @@ void HistoryPanel::rebuild() {
             auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(e.nTsMs).toString(QStringLiteral("HH:mm:ss.zzz")));
             auto* pResult = new QTableWidgetItem(resultText(e));
             pResult->setTextAlignment(Qt::AlignCenter);
-            pResult->setForeground(e.bAborted ? t.colorTextDim : (e.bOk ? t.colorOk : t.colorNg));
+            pResult->setForeground(e.bAborted ? t.colorTextDim : (e.bOk ? t.colorOkText : t.colorNgText));
             auto* pLat = new QTableWidgetItem(QStringLiteral("%1 ms").arg(e.nLatencyUs / 1000.0, 0, 'f', 1));
             pLat->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             m_pTable->setItem(i, kColPart, pPart);

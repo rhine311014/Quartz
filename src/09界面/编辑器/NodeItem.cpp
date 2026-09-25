@@ -26,12 +26,12 @@ constexpr double kTextMargin = 10.0;   // 体内文字左右留白：略大于�
 // 未跑用 colorBorder 这个中性描边色——它本来就是"没有语义、只是个框"的意思，正合"还没跑过"的语义
 QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
     switch (state) {
-        case NodeItem::NodeState::Ok:      return t.colorOk;
-        case NodeItem::NodeState::Ng:      return t.colorNg;
+        case NodeItem::NodeState::Ok:      return t.colorOkText;
+        case NodeItem::NodeState::Ng:      return t.colorNgText;
         case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
         case NodeItem::NodeState::Unrun:   return t.colorBorder;
         case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
-        case NodeItem::NodeState::Failed:  return t.colorNg;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
+        case NodeItem::NodeState::Failed:  return t.colorNgText;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
         case NodeItem::NodeState::Aborted: return t.colorTextDim;  // 20260925 ZJH A5c：被叫停不是判废，中性色，比"未跑"的描边亮一档以示"跑过"
     }
     return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
@@ -330,7 +330,7 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
     // 20260925 ZJH A5c：要人管的两档（NG / 没量出来）状态词用红字，其余照旧次要色——
     // 这一行是卡片上唯一说清"出了什么事"的地方，灰字写「配置错」太容易被扫过去
-    if (m_state == NodeState::Ng || m_state == NodeState::Failed) pPainter->setPen(t.colorNg);
+    if (m_state == NodeState::Ng || m_state == NodeState::Failed) pPainter->setPen(t.colorNgText);
     pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
     pPainter->setPen(t.colorTextDim);
     if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText
@@ -356,7 +356,7 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 成环高亮画在最后，位置与选中外框重合：连线被拒是需要立刻看见的错误反馈，
     // 优先级高于"哪个节点当前选中"这种常驻状态，所以让红框覆盖琥珀选中框
     if (m_bCycleHighlight) {
-        pPainter->setPen(QPen(t.colorNg, 2.0));
+        pPainter->setPen(QPen(t.colorNgText, 2.0));
         pPainter->drawRoundedRect(rcCard.adjusted(-1.0, -1.0, 1.0, 1.0), kRadius + 1.0, kRadius + 1.0);
     }
 

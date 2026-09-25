@@ -95,7 +95,7 @@ void AlarmPanel::rebuild() {
     m_pTable->setRowCount(static_cast<int>(vec.size()));
     for (int i = 0; i < vec.size(); ++i) {
         const AlarmRecord& r = vec[i];
-        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNg : t.colorAccent);
+        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorAccent);
         auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(r.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")));
         auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? QStringLiteral("错误") : QStringLiteral("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);

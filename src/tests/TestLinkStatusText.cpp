@@ -29,7 +29,7 @@ TEST_CASE("LinkStatusText: Connecting 是「重试中」，绝不能出现「失
         CHECK_FALSE(style.strTip.contains(strBad));
     }
     // 20260914 ZJH 黄而不是红：它没出错。闪：它在动（"正在重试"这个意思要靠"黄 + 闪"两者合起来才完整）
-    CHECK(style.color == t.colorMissing);
+    CHECK(style.color == t.colorWarnText);
     CHECK(style.bBlink);
     // tooltip 要明说不用人管，否则操作员看到黄的还是会去喊人
     CHECK(style.strTip.contains(QStringLiteral("不需要人工")));
@@ -37,18 +37,18 @@ TEST_CASE("LinkStatusText: Connecting 是「重试中」，绝不能出现「失
 
 TEST_CASE("LinkStatusText: 只有 Offline 是红的——它意味着没有任何人在努力恢复") {
     const ThemeTokens t = darkTokens();
-    CHECK(linkStatusStyle(SessionState::Offline, t).color == t.colorNg);
+    CHECK(linkStatusStyle(SessionState::Offline, t).color == t.colorNgText);
     // 20260914 ZJH 另外三档都不是红：握手中与重试中都在"正在努力"，把它们画成红会让红失去意义——
     // 一个天天亮红的指示灯等于没有指示灯
-    CHECK(linkStatusStyle(SessionState::Online, t).color != t.colorNg);
-    CHECK(linkStatusStyle(SessionState::Handshaking, t).color != t.colorNg);
-    CHECK(linkStatusStyle(SessionState::Connecting, t).color != t.colorNg);
+    CHECK(linkStatusStyle(SessionState::Online, t).color != t.colorNgText);
+    CHECK(linkStatusStyle(SessionState::Handshaking, t).color != t.colorNgText);
+    CHECK(linkStatusStyle(SessionState::Connecting, t).color != t.colorNgText);
 }
 
 TEST_CASE("LinkStatusText: 只有 Online 是绿的，且只有 Connecting 闪") {
     const ThemeTokens t = darkTokens();
-    CHECK(linkStatusStyle(SessionState::Online, t).color == t.colorOk);
-    CHECK(linkStatusStyle(SessionState::Handshaking, t).color != t.colorOk);
+    CHECK(linkStatusStyle(SessionState::Online, t).color == t.colorOkText);
+    CHECK(linkStatusStyle(SessionState::Handshaking, t).color != t.colorOkText);
     // 20260914 ZJH 握手中不给绿：它连上了但**还不许发业务消息**（LinkSession.h 明文）。
     // 给绿等于告诉操作员"通了"，而此刻一条业务消息都过不去
     CHECK(linkStatusStyle(SessionState::Handshaking, t).strText == QStringLiteral("握手中"));

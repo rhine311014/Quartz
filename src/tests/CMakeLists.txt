@@ -361,6 +361,7 @@ add_executable(quartz_tests
     TestMultiKeyInput.cpp
     TestEditorKeys.cpp
     TestNodeRunState.cpp
+    TestThemeContrast.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛

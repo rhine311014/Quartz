@@ -86,8 +86,8 @@ void SpcChart::paintEvent(QPaintEvent*) {
             drawHLine(m_limits.dCenter, t.colorTextDim, Qt::SolidLine, QStringLiteral("X̄"));
             drawHLine(m_limits.dUclI, t.colorAccent, Qt::DashDotLine, QStringLiteral("UCL"));
             drawHLine(m_limits.dLclI, t.colorAccent, Qt::DashDotLine, QStringLiteral("LCL"));
-            if (!specUnlimited(m_dUsl)) drawHLine(m_dUsl, t.colorNg, Qt::DashLine, QStringLiteral("USL"));
-            if (!specUnlimited(m_dLsl)) drawHLine(m_dLsl, t.colorNg, Qt::DashLine, QStringLiteral("LSL"));
+            if (!specUnlimited(m_dUsl)) drawHLine(m_dUsl, t.colorNgText, Qt::DashLine, QStringLiteral("USL"));
+            if (!specUnlimited(m_dLsl)) drawHLine(m_dLsl, t.colorNgText, Qt::DashLine, QStringLiteral("LSL"));
         }
     }
 

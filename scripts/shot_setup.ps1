@@ -24,20 +24,28 @@ param(
     [int]$Seconds = 16,
     # 20260925 ZJH Start as the plain operator (no QUARTZ_DEV_LOGIN). Used to verify A2: with the
     # "last mode = setup" key pre-written, an operator start must land in run mode.
-    [switch]$AsOperator
+    [switch]$AsOperator,
+    # 20260925 ZJH "dark" / "light" to shoot a given theme; empty keeps whatever the user has.
+    [string]$Theme = "",
+    # 20260925 ZJH Production mode with stations running (autoStart=true forces run mode and starts
+    # the stations), started as the plain operator. Used to see the check-item table on a live line.
+    [switch]$Production
 )
 $ErrorActionPreference = "Continue"
 $base = "HKCU:\Software\Quartz\Quartz"
 
-$oldMode = $null; $oldAuto = $null
+$oldMode = $null; $oldAuto = $null; $oldTheme = $null
 if (Test-Path "$base\app") { $oldMode = (Get-ItemProperty "$base\app" -Name "mode" -ErrorAction SilentlyContinue).mode }
 if (Test-Path "$base\run") { $oldAuto = (Get-ItemProperty "$base\run" -Name "autoStart" -ErrorAction SilentlyContinue).autoStart }
-"BACKUP mode=$oldMode autoStart=$oldAuto"
+if (Test-Path "$base\ui") { $oldTheme = (Get-ItemProperty "$base\ui" -Name "theme" -ErrorAction SilentlyContinue).theme }
+"BACKUP mode=$oldMode autoStart=$oldAuto theme=$oldTheme"
+if ($Production) { $AsOperator = $true }
 
 New-Item -Path "$base\app" -Force | Out-Null
 New-Item -Path "$base\run" -Force | Out-Null
 Set-ItemProperty "$base\app" -Name "mode" -Value "setup"
-Set-ItemProperty "$base\run" -Name "autoStart" -Value "false"
+Set-ItemProperty "$base\run" -Name "autoStart" -Value $(if ($Production) { "true" } else { "false" })
+if ($Theme) { New-Item -Path "$base\ui" -Force | Out-Null; Set-ItemProperty "$base\ui" -Name "theme" -Value $Theme }
 
 $sig = @'
 using System;using System.Runtime.InteropServices;using System.Collections.Generic;
@@ -110,4 +118,7 @@ if (-not $q.HasExited) { Stop-Process -Id $q.Id -Force; "FORCED" } else { "clean
 # Restore unconditionally -- these are the user's own settings, not ours.
 if ($null -ne $oldMode) { Set-ItemProperty "$base\app" -Name "mode" -Value $oldMode } else { Remove-ItemProperty "$base\app" -Name "mode" -ErrorAction SilentlyContinue }
 if ($null -ne $oldAuto) { Set-ItemProperty "$base\run" -Name "autoStart" -Value $oldAuto } else { Remove-ItemProperty "$base\run" -Name "autoStart" -ErrorAction SilentlyContinue }
-"RESTORED mode=$oldMode autoStart=$oldAuto"
+if ($Theme) {
+    if ($null -ne $oldTheme) { Set-ItemProperty "$base\ui" -Name "theme" -Value $oldTheme } else { Remove-ItemProperty "$base\ui" -Name "theme" -ErrorAction SilentlyContinue }
+}
+"RESTORED mode=$oldMode autoStart=$oldAuto theme=$oldTheme"

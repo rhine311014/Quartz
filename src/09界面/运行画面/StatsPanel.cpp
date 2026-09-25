@@ -93,7 +93,7 @@ void StatsPanel::setRowAlarm(QTreeWidgetItem* pItem, bool bAlarm) {
     // 重新调用一次（面板可见时），主题切换后最多 1 秒内颜色自然跟上，不必像 RailBar/CheckItemTable 那样
     // 额外订阅 Theme::changed
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor colorAlarm = (t.kind == ThemeKind::Dark) ? t.colorNg.lighter(170) : t.colorNg;
+    const QColor colorAlarm = t.colorNgText;   // 20260925 ZJH A5a：原先这里是 lighter(170) 的局部补丁，现在有了正式的文字色
     for (int nCol = 0; nCol < 2; ++nCol) {
         if (bAlarm) pItem->setForeground(nCol, QBrush(colorAlarm));
         else        pItem->setData(nCol, Qt::ForegroundRole, QVariant());   // 清掉可能残留的红字，落回默认色（跟随主题/交替行底色，不是硬编码黑）

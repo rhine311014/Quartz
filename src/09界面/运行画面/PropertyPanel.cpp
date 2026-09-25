@@ -652,11 +652,11 @@ void PropertyPanel::applyHintColor() {
     switch (m_hintKind) {
     case HintKind::Rejected:
         // colorNg 语义就是"不合格/被拒绝"
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNg.name()));
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNgText.name()));
         break;
     case HintKind::Fixed:
         // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorMissing.name()));
+        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorWarnText.name()));
         break;
     case HintKind::None:
         // 20260914 ZJH 清空那一档把样式表也清掉：留着一条 color 规则会让将来摆进去的普通文字继承上一次的红

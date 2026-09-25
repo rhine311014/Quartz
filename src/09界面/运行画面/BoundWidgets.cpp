@@ -61,7 +61,7 @@ void NumericPanel::feed(const RecordView& v) {
 
 void NumericPanel::refreshColors() {
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor color = !m_bHas ? t.colorTextDim : (m_bOk ? t.colorText : t.colorNg);
+    const QColor color = !m_bHas ? t.colorTextDim : (m_bOk ? t.colorText : t.colorNgText);
     m_pValue->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
     m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
     setStyleSheet(QStringLiteral("NumericPanel { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
@@ -111,8 +111,9 @@ void IndicatorPanel::paintEvent(QPaintEvent*) {
     const int nD = qMax(16, static_cast<int>(qMin(rLamp.width(), rLamp.height()) * 0.6));
     const QRect rCircle(rLamp.center().x() - nD / 2, rLamp.center().y() - nD / 2, nD, nD);
     QColor color = t.colorTextDim;
-    if (m_state == State::Ok) color = t.colorOk;
-    else if (m_state == State::Ng) color = t.colorNg;
+    // 20260925 ZJH A5a：状态灯用亮的那一套——深色主题下填充绿压在面板上只有 2.93:1，灯都看不清
+    if (m_state == State::Ok) color = t.colorOkText;
+    else if (m_state == State::Ng) color = t.colorNgText;
     painter.setPen(Qt::NoPen);
     painter.setBrush(color);
     painter.drawEllipse(rCircle);

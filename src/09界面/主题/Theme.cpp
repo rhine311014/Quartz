@@ -49,6 +49,10 @@ ThemeTokens darkTokens() {
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
+    // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
+    t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
+    t.colorNgText = QColor(QStringLiteral("#FF6B6B"));
+    t.colorWarnText = QColor(QStringLiteral("#F2B84B"));
     // 20260906 ZJH nRadiusPx/nSpacingPx/nFontPt/nTitleFontPt/nVerdictFontPt/strFontFamily 不赋值：
     // 两套主题这些尺寸字段本就同值（设计 §4：深浅只换颜色不换尺寸），用结构体默认成员初始值即可
     return t;
@@ -64,7 +68,7 @@ ThemeTokens lightTokens() {
     t.colorTextDim = QColor(QStringLiteral("#5B6B80"));
     t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));   // 20260906 ZJH 主色两套同值（设计 §4），故意和深色写一样的字面量
     t.colorAccent = QColor(QStringLiteral("#1F7FE0"));
-    t.colorOk = QColor(QStringLiteral("#1A9B4B"));
+    t.colorOk = QColor(QStringLiteral("#137A3B"));   // 20260925 ZJH A5a：原 #1A9B4B 上压白字只有 3.60:1，压暗到 5.42
     t.colorNg = QColor(QStringLiteral("#C62839"));
     t.colorMissing = QColor(QStringLiteral("#D9A300"));
     t.colorSelected = QColor(QStringLiteral("#E69A1A"));
@@ -76,6 +80,10 @@ ThemeTokens lightTokens() {
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#2A2F3A"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
+    // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
+    t.colorOkText = QColor(QStringLiteral("#137A3B"));
+    t.colorNgText = QColor(QStringLiteral("#C62839"));
+    t.colorWarnText = QColor(QStringLiteral("#8A6100"));
     return t;
 }
 
