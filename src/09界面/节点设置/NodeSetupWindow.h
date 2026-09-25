@@ -241,6 +241,10 @@ private:
     // 20260920 ZJH 装载期置位，镜像一律早退。少了它就会出这种事：选中项从 i 换到 j，
     // m_nCurTpl 已经是 j 而平键还是 i 的值，中间任何一次 refreshModelPage 都会把 i 的内容写进 j
     bool           m_bTplLoading = false;
+    // 20260925 ZJH 换目标节点时重定 m_nCurTpl：认出平键属于哪一份；认不出就按清单重载平键（见 TemplateList::flatOwnerIndex）
+    void           tplResyncCurrent();
+    // 20260925 ZJH 平键此刻的四个编辑字段（镜像、新增、重定三处都要取，收成一处）
+    TemplateItem   tplFlatNow() const;
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）

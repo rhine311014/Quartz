@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:53 - 打开多模板节点就改写模板清单
+- **修改文件**: `src/09界面/节点设置/TemplateList.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/tests/TestTemplateList.cpp`
+- **修改类型**: 修改
+- **修改内容**: 09-20 多模板以来的数据损坏缺陷，A6 验证时由夹具撞出（审计：19:38:17「参数 工位1/轮廓匹配.templates」）。平键（参考图/模型区/掩模/负区域）是第 m_nCurTpl 份模板的编辑缓冲，每次 refreshModelPage 都无条件镜像回去；而 m_nCurTpl 开窗时是 0、换节点时留着上一个节点的值，从不重定——用户的平键属于「模板2」，一打开就把模板2 的参考图与模型区抄进了「模板」，两份主干相同、算子拒收、工位起不来。新增纯函数 `flatOwnerIndex`（四字段全等 → 按参考图认 → -1），`switchTarget` 在任何刷新之前用它重定 m_nCurTpl；认不出时按清单重载平键（多模板时跑的是清单，平键只是缓冲），绝不反过来。平键取值收成 `tplFlatNow()`。修后同一场景实测：参数写入 0 条、配方未被改动、胶囊「本节点 OK · 36.0 ms ｜ 到此 55.7 ms」。用例 3 条（含用户原样数据）
+- **关联功能**: 节点设置窗口 / 多模板
+
 ### 19:50 - 本节点结果耗时胶囊
 - **修改文件**: `src/09界面/编辑器/RunSummary.h/.cpp`（新增）, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/编辑器/FlowListView.h/.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/07适配层/LocalRunHint.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRunSummary.cpp`（新增）, `src/tests/TestLocalRunHint.cpp`, `src/tests/TestFlowListRows.cpp`
 - **修改类型**: 新增/修改

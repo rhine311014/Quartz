@@ -432,6 +432,10 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 20260925 ZJH A6：换了目标节点，胶囊清回「--」。不清的话它会挂着上一个节点的结论——
     // 那一轮的结果也已经被上面 ++m_nLocalEpoch 作废，回来了也不会再写
     setPill(NodePill{});
+    // 20260925 ZJH **先认清「正在编辑第几份模板」，再做任何刷新**。下面的刷新链会走到 refreshModelPage，
+    // 它每次都把平键镜像进第 m_nCurTpl 份；而 m_nCurTpl 原先开窗时是 0、换节点时还留着上一个节点的值——
+    // 用户实测一打开轮廓匹配就把模板2 的参考图抄进了「模板」（见 TemplateList::flatOwnerIndex 的头注）
+    tplResyncCurrent();
     m_pProps->showNode(strStation, strNode);
     m_pSetup->setTarget(strStation, strNode);
 
@@ -1240,6 +1244,34 @@ void NodeSetupWindow::tplLoadCurrentIntoFlatKeys() {
     m_bTplLoading = false;
 }
 
+TemplateItem NodeSetupWindow::tplFlatNow() const {
+    TemplateItem flat;
+    flat.strRefImage = effParamOf(keyRefImage()).toString();
+    flat.roiModel = effParamOf(keyModelRoi()).toMap();
+    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
+    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    return flat;   // 名字与勾选不在平键里，留缺省（镜像也不碰它们）
+}
+
+void NodeSetupWindow::tplResyncCurrent() {
+    const QVector<TemplateItem> vec = tplItems();
+    if (vec.isEmpty()) { m_nCurTpl = 0; return; }   // 单模板节点：下标用不上，归零免得带到下一个多模板节点
+    const int nOwner = flatOwnerIndex(vec, tplFlatNow());
+    if (nOwner >= 0) { m_nCurTpl = nOwner; return; }   // 常态：平键就是这一份
+    // 20260925 ZJH 认不出（平键在别处被整个改过）：**按清单重载平键，绝不反过来**。
+    // 多模板时算子跑的是清单（ShapeMatchParams::templateList 非空就不看平键），平键只是编辑缓冲——
+    // 丢掉缓冲里那份对不上号的内容，不影响任何正在跑的东西；反过来镜像则会盖掉一份真在用的模板。
+    // 选第一份启用的：用户最可能要调的就是在用的那份
+    int nPick = 0;
+    for (int i = 0; i < vec.size(); ++i) {
+        if (vec.at(i).bOn) { nPick = i; break; }
+    }
+    m_nCurTpl = nPick;
+    QZ_LOGW("NodeSetupWindow", QStringLiteral("%1/%2：参考图与模型区对不上清单里任何一份模板，已按模板「%3」重新载入（清单没动）")
+                                   .arg(m_strStation, m_strNode, vec.at(nPick).strName));
+    tplLoadCurrentIntoFlatKeys();
+}
+
 void NodeSetupWindow::tplMirrorFlatKeysBack() {
     if (m_bTplLoading) return;
     const QVector<TemplateItem> vecOld = tplItems();
@@ -1247,12 +1279,7 @@ void NodeSetupWindow::tplMirrorFlatKeysBack() {
     // 20260920 ZJH 决策在纯逻辑层（TemplateList::mirrorFlatInto），本函数只负责取平键与写回参数。
     // 这样那条规则（只覆盖四个编辑字段、越界原样返回）能离屏钉死——
     // 测试进程是 QCoreApplication，逻辑住在 QWidget 里就只能靠起 GUI 进程才验得了
-    TemplateItem flat;
-    flat.strRefImage = effParamOf(keyRefImage()).toString();
-    flat.roiModel = effParamOf(keyModelRoi()).toMap();
-    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
-    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
-    const QVector<TemplateItem> vec = mirrorFlatInto(vecOld, m_nCurTpl, flat);
+    const QVector<TemplateItem> vec = mirrorFlatInto(vecOld, m_nCurTpl, tplFlatNow());
     // 20260920 ZJH **串没变就不写**。本函数在每次刷新时都跑，而序列化是逐字稳定的
     // （TemplateList 那组用例钉着这一条），所以这个比较真的能挡住空转。
     // 不挡的话：每刷新一次就 setParam 一次 → 方案被标脏、参数签名重算、算子那边过一遍重训判据，
@@ -1298,11 +1325,7 @@ void NodeSetupWindow::onTplToggled(int nIndex, bool bOn) {
 void NodeSetupWindow::onTplAdd() {
     // 20260920 ZJH 两条规则（空清单先收现有那一份 / 新的一份不带参考图）都在纯逻辑层
     // TemplateList::addTemplate 里，连同"为什么"一起。本函数只负责把平键与规格缺省取来交给它
-    TemplateItem flat;
-    flat.strRefImage = effParamOf(keyRefImage()).toString();
-    flat.roiModel = effParamOf(keyModelRoi()).toMap();
-    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
-    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    const TemplateItem flat = tplFlatNow();
     // 新框的缺省取自**算子规格**（与建模页 P2「默认框跟着图走」同一个出处）。
     // 节点类型从方案里现取——本窗口没有缓存它，refreshModelPage 里读的也是 pNode->strType
     const vision::StationDef* pDefAdd = m_solution.station(m_strStation);
