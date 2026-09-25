@@ -16,6 +16,7 @@ class QButtonGroup;
 namespace quartz::ui {
 
 class HalconView;
+class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
 
 class PreviewStrip : public QWidget {
     Q_OBJECT
@@ -93,7 +94,10 @@ private:
     QPushButton* m_pBtnCancel = nullptr;
     HalconView*  m_pView      = nullptr;
     QLabel*      m_pReadout   = nullptr;   // 20260925 ZJH B1：顶行右侧常驻的像素读数（HalconView::cursorReadout）
-    QLabel*      m_pSummary   = nullptr;   // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」
+    // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」。
+    // 20260925 ZJH 改用会让路的 ElidedChip：普通 QLabel 的最小宽度就是整句话的宽度，检查项一多（aa_corner 那条 AA 区圆角流程
+    // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
+    ElidedChip*  m_pSummary   = nullptr;
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
 
     // 20260925 ZJH B5：「底图 | 输入 | 输出」切换器（标题行，缺省隐藏）

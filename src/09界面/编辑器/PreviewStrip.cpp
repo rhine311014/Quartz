@@ -1,6 +1,7 @@
 #include "PreviewStrip.h"
 
 #include "CheckItemRows.h"
+#include "ElidedChip.h"   // 20260925 ZJH 摘要行会让路（见头文件 m_pSummary 的注释）
 #include "HalconView.h"
 
 #include <QAbstractButton>   // 20260925 ZJH B5：QButtonGroup::buttonClicked 的形参类型
@@ -184,14 +185,14 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     });
 
     // ---- 底部：检查项摘要 ----
-    m_pSummary = new QLabel(this);
+    m_pSummary = new ElidedChip(this);
     // 20260907 ZJH 摘要文字来自检查项名/实测值/判定，源头是算子产出与方案配置，不完全可控，同 TopBar 三处
     // chip 的既有防御（TopBar.cpp 构造函数注释原文），防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML
     m_pSummary->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSummary, 0);
 
     refreshTitle();
-    m_pSummary->setText(QStringLiteral("—"));   // 20260907 ZJH 构造完、第一次 showRecord 之前：没有任何检查项可言，同「无检查项」分支同一个占位符
+    m_pSummary->setChipText(QStringLiteral("—"));   // 20260907 ZJH 构造完、第一次 showRecord 之前：没有任何检查项可言，同「无检查项」分支同一个占位符
 }
 
 HalconView* PreviewStrip::view() {
@@ -213,7 +214,7 @@ void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
     const QVector<abi::CheckItem> vecItems = v.pDisplay ? v.pDisplay->items : QVector<abi::CheckItem>{};
     const QVector<CheckItemRow> vecRows = checkItemRows(vecItems, strNode);
     if (vecRows.isEmpty()) {
-        m_pSummary->setText(QStringLiteral("—"));
+        m_pSummary->setChipText(QStringLiteral("—"));
         return;
     }
     QStringList lstParts;
@@ -221,7 +222,7 @@ void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
     for (const CheckItemRow& row : vecRows) {
         lstParts << QStringLiteral("%1 %2 %3").arg(row.strName, row.strValue, row.strVerdict);
     }
-    m_pSummary->setText(lstParts.join(QStringLiteral(" · ")));
+    m_pSummary->setChipText(lstParts.join(QStringLiteral(" · ")));   // 窄了省略，全文在悬停提示里
 }
 
 void PreviewStrip::setRoiButtonsVisible(bool bVisible) {

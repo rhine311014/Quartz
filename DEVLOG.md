@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 22:50 - 预览摘要撑宽主窗口
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 预览条底部的检查项摘要是普通 QLabel，最小宽度 = 整句话的宽度；工位跑起来、节点检查项多时（aa_corner 十来项），调机态底带里这一句把主窗口撑到 2282 px，比屏幕还宽。改用会让路的 ElidedChip：窄了省略、全文在悬停提示里。截图核过：同一场景主窗口回到 1920×1080
+- **关联功能**: 调机态预览条 / 节点设置窗口预览条
+
 ### 22:49 - 调机「④ 判定」上下限总表
 - **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`（新增）, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestLimitSheet.cpp`（新增）
 - **修改类型**: 新增/修改
