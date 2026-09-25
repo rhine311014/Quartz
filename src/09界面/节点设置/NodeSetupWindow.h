@@ -25,6 +25,7 @@
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "NodeImageViews.h"   // 20260925 ZJH P3 复查 R10：currentImageViews 的返回类型
 #include "ParamSnapshots.h"    // 20260925 ZJH P1 复查 R3：逐节点快照（值成员要完整类型）
 #include "RunSummary.h"        // 20260925 ZJH A6：「本节点」胶囊的内容（NodePill 值成员要完整类型）
 #include "RecordView.h"
@@ -292,9 +293,12 @@ private:
     abi::FramePtr m_pLastImagesKeep;   // 同一次结果的 view.pFrame：与上面的图**一起**持（Frame.h:30-33，图可能坐落在相机池块上）
     int  m_nViewWanted = 0;            // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）；
                                        // 本头文件只前置声明 PreviewStrip，存整数免得为一个枚举引整个部件头
-    int  m_nOutputWanted = 0;          // 想看第几张输出（多张时的下拉）
+    // 20260925 ZJH P3 复查 R10：想看哪张输出记**键**（节点.字段），不记序号——光度立体改了输出类型，
+    // 这一轮写出的张数一变，序号 1 就从「法线·列分量」变成了「高度场」
+    QString m_strOutputWanted;
     void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图
+    NodeImageViews currentImageViews() const;   // 20260925 ZJH P3 复查 R10：本节点这一轮能切到哪几张（applyImageView 与切换器回调共用）
 
     // 20260925 ZJH A6（阿丘模块对话框底栏左侧「执行 · OK/NG · 耗时」）：左下角常驻的「本节点」胶囊。
     // 原先试跑结论只写在提示行里，二十多处别的提示会把它冲掉，而且只报总耗时——本节点自己多慢在这个窗口里

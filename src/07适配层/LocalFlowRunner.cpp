@@ -266,11 +266,16 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260925 ZJH B5：收图（契约见 LocalRunResult::images 的注释）。遍历实例里的全部算子——含停用的：引擎给停用的
     // 出图节点转发了上游那张（FlowEngine.cpp::forwardImageOfSkipped），下游读的正是它，看得见才对得上
     {
-        QHash<QString, abi::ToolStatus> mapStatus;   // 节点名 → 这一轮的状态；报告里没有的按 Skipped 算（没跑到）
+        QHash<QString, abi::ToolStatus> mapStatus;   // 节点名 → 这一轮的状态（报告里没有的不收，见下）
         for (const vision::NodeReport& nrImg : res.report.nodes) mapStatus.insert(nrImg.strName, nrImg.status);
         for (const auto& kv : m_pInst->tools) {
             if (!kv.second) continue;   // 实例化失败的空位（理论上 instantiate 失败早已整条返回，防一手）
-            const abi::ToolStatus st = mapStatus.value(kv.first, abi::ToolStatus::Skipped);
+            // 20260925 ZJH P3 复查 R10：**报告里没有的节点不收**。单跑时表是上一轮留下的，单跑节点下游那些这一轮根本没跑
+            // （引擎跑完单跑节点就停，不进报告），表里是按旧上游算出来的图；原先缺席按 Skipped 算、照收。
+            // 整条跑与运行到此从空表开始，缺席节点本来就没图，这条对它们没有影响
+            const auto itSt = mapStatus.constFind(kv.first);
+            if (itSt == mapStatus.constEnd()) continue;
+            const abi::ToolStatus st = itSt.value();
             // 只收「跑成了」（Ok / NotFound = 跑完判 NG）与「没跑」（Skipped：上游缓存、停用转发）的；失败的一律不收
             const bool bUsable = st == abi::ToolStatus::Ok || st == abi::ToolStatus::NotFound || st == abi::ToolStatus::Skipped;
             if (!bUsable) continue;

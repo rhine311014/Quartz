@@ -198,6 +198,17 @@ private:
     QElapsedTimer              m_readoutClock;
     qint64                     m_nLastReadoutMs = -1000;
     void                       emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget);
+    // 20260925 ZJH P3 复查 R10：读数的两处补发。
+    //   ① 尾沿：限速只放前沿，鼠标停下前最后一下常被挡掉、之后再没事件，标签停在 33 ms 前那个像素——
+    //      被挡掉的那一下记进 m_ptReadoutPending，34 ms 后补发一次（离开控件时 ++m_nTailGen 作废它）；
+    //   ② 画面换了（切输入/输出、换工作图、会话压层弹层、换帧）：鼠标没动也要按光标位置重读，否则标签挂着
+    //      上一张图的前缀、尺寸与灰度。scheduleReadoutRefresh 在这些函数开头调一次，延后一拍合并成一次重读
+    void                       refreshCursorReadout();
+    void                       scheduleReadoutRefresh();
+    QPoint                     m_ptReadoutPending;
+    bool                       m_bTailPending = false;
+    int                        m_nTailGen = 0;
+    bool                       m_bReadoutRefreshPending = false;
     QVector<abi::OverlayItem>  m_vecStaticOverlays;
     // 20260921 ZJH 静态底图的**层栈**：pushStaticImage 压一层、popStaticImage 弹一层。
     // bStatic 一并记下来，是为了区分"宿主本来就铺着一张"和"宿主根本不在静态模式"——

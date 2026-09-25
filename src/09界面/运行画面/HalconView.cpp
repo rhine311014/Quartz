@@ -1,4 +1,7 @@
 #include "HalconView.h"
+#include <QTimer>   // 20260925 ZJH P3 复查 R10：读数补发
+#include <QMetaMethod>   // 20260925 ZJH P3 复查 R10：读数补发
+#include <QCursor>   // 20260925 ZJH P3 复查 R10：读数补发
 #include "Logger.h"
 #include "Overlay.h"
 #include "Theme.h"   // 20260907 ZJH ensureWindow() 里 HALCON 清屏色取自令牌 colorImageBg，见该函数注释
@@ -78,6 +81,7 @@ void HalconView::showRecord(const RecordView& view) {
     // 结果"（RunWindow 进单帧时 setFrozen），只负责挡住图像这一半，不重复判断右栏该不该刷
     // 20260907 ZJH SM P2 Task 6：静态图会话期间新帧一律不接，底图换成别的图，用户正在画的区域就落到另一张图上了
     if (m_bFrozen || m_bStatic) return;
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：换帧了，光标下那个像素的值也换了
     m_pDisplay = view.pDisplay;
     // 20260904 ZJH view.pFrame 可能为空——桥的在途上限保护主线程，这一条只带计数与显示包不带像素，不算错误；
     // 保留原帧而不是清空：这一跳只是没给像素，不代表"没有图"，清了会以 10 Hz 闪黑
@@ -109,6 +113,7 @@ void HalconView::showRecord(const RecordView& view) {
 }
 
 void HalconView::clear() {
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：画面归零，读数跟着（只剩尺寸 / 清空）
     // 20260904 ZJH 终审 C2：把「正在显示的这一帧」整套状态归零。这些字段必须一起清，缺一个都会留下假象：
     // m_pFrame 是底图（redraw() 看它为空就 ClearWindow 涂黑），m_pDisplay 是叠加图元（不清就会把旧工位的
     // 轮廓画在黑底上），m_nImgW/H 是图幅（不清则下一张同幅图到达时 showRecord 的「图幅变了才 fit」判断
@@ -172,6 +177,7 @@ void HalconView::fitToWindow() {
 }
 
 void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：底图换了
     m_hoStatic = hoImage;
     m_bStatic = true;
     // 20260925 ZJH B5：有替身时画面上是替身，换底图不改画面图幅，只重画一次。替身留不留由宿主定（见头文件）：
@@ -186,6 +192,7 @@ void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
     redraw();
 }
 void HalconView::endStaticImage() {
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：回实况帧
     dropOverrideForBaseChange();   // 20260925 ZJH B5：退出静态模式 = 画面要回实况帧，替身不能挂着
     m_bStatic = false;
     m_hoStatic = HalconCpp::HImage();       // 20260907 ZJH 修复轮 1 minor(a)：静态图会话结束，释放持有的 HALCON 对象，不留着已经不代表任何东西的老图
@@ -222,6 +229,7 @@ void HalconView::pushStaticImage(const HalconCpp::HImage& hoImage) {
 // 20260921 ZJH 弹回上一层。注意这里**不能**转调 endStaticImage()：那个函数的语义是"退出静态图模式"，
 // 正是它把画面扔回空实况帧造成黑屏的
 void HalconView::popStaticImage() {
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：弹回上一层
     dropOverrideForBaseChange();   // 20260925 ZJH B5：理论上会话期间不会有替身（宿主把切换器禁了），防一手
     // 没人压过栈：说明调用方并不在嵌套会话里，退化成老行为，不把这次调用吞掉
     if (m_vecStaticStack.isEmpty()) { endStaticImage(); return; }
@@ -278,6 +286,7 @@ HalconCpp::HImage HalconView::displayedImage() const {
 }
 
 void HalconView::adoptDisplayedSize() {
+    scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：切了输入 / 输出（替身换了），前缀与值都要重读
     const HalconCpp::HImage hoShow = displayedImage();
     if (hoShow.IsInitialized()) {
         try {
@@ -758,7 +767,26 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     QWidget::mouseMoveEvent(pEvent);
 }
 
+// 20260925 ZJH P3 复查 R10：按光标此刻的位置重读一次（不走限速）。没人接读数信号（运行网格里的格子）就什么都不做
+void HalconView::refreshCursorReadout() {
+    if (!isSignalConnected(QMetaMethod::fromSignal(&HalconView::cursorReadout))) return;
+    const QPoint pt = mapFromGlobal(QCursor::pos());
+    m_nLastReadoutMs = -1000;   // 画面刚换了，这一下必须发
+    emitCursorReadout(pt, underMouse() && rect().contains(pt));
+}
+
+void HalconView::scheduleReadoutRefresh() {
+    if (m_bReadoutRefreshPending) return;   // 一次画面变化里连着几个函数都调：合并成一次
+    if (!isSignalConnected(QMetaMethod::fromSignal(&HalconView::cursorReadout))) return;
+    m_bReadoutRefreshPending = true;
+    QTimer::singleShot(0, this, [this] {
+        m_bReadoutRefreshPending = false;
+        refreshCursorReadout();
+    });
+}
+
 void HalconView::leaveEvent(QEvent* pEvent) {
+    ++m_nTailGen;   // 20260925 ZJH P3 复查 R10：作废还没补发的尾沿，免得离开之后又补出一个像素值
     emitCursorReadout(QPoint(), false);   // 20260925 ZJH B1：鼠标走了，读数只留尺寸，不挂着最后一个像素的值
     QWidget::leaveEvent(pEvent);
 }
@@ -767,7 +795,20 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
     if (!m_readoutClock.isValid()) m_readoutClock.start();
     const qint64 nNow = m_readoutClock.elapsed();
     // 20260925 ZJH 限速约 30 Hz；离开控件那一次不限（否则最后一个值会挂在标签上）
-    if (bInsideWidget && nNow - m_nLastReadoutMs < 33) return;
+    if (bInsideWidget && nNow - m_nLastReadoutMs < 33) {
+        // 20260925 ZJH P3 复查 R10：被限速挡掉的这一下记下来，34 ms 后补发（尾沿）——鼠标停下时标签停在真正的位置
+        m_ptReadoutPending = ptWidget;
+        if (!m_bTailPending) {
+            m_bTailPending = true;
+            const int nGen = m_nTailGen;
+            QTimer::singleShot(34, this, [this, nGen] {
+                m_bTailPending = false;
+                if (nGen != m_nTailGen || !underMouse()) return;   // 已经离开控件：不补
+                emitCursorReadout(m_ptReadoutPending, true);
+            });
+        }
+        return;
+    }
     m_nLastReadoutMs = nNow;
     // 当前底图：静态会话（节点设置窗口的工作图、编辑掩模）画的是 m_hoStatic，否则是实况帧
     // 20260925 ZJH B5：有替身时读替身（画面上是它），前缀写替身的名字

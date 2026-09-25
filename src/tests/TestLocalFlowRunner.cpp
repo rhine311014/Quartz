@@ -225,3 +225,20 @@ TEST_CASE("LocalFlowRunner B5: 结果带回各节点的输出图，没跑到与�
     CHECK_FALSE(res.images.contains("下游.image"));   // 表里那张是上一轮的旧图
     CHECK(res.images.contains("预处理.image"));         // 上游这一轮没跑（Skipped），它留在表里的图就是下游读的那张，照收
 }
+
+// 20260925 ZJH P3 复查 R10：单跑时表是上一轮留下的——单跑中间那个节点，它**下游**这一轮根本没跑（不在报告里），
+// 表里躺着的是上一轮按旧上游算出来的图。原先缺席按 Skipped 算、照收，切到下游点「输出」看到的是旧结论
+TEST_CASE("P3 复查 R10: 单跑中间节点，下游没跑到的旧图不收") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.images.contains("下游.image"));
+    q.strOnly = "预处理";   // 单跑中间那个
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.strRanOnly == "预处理");
+    CHECK(res.images.contains("预处理.image"));       // 这一轮跑的
+    CHECK(res.images.contains("图像源.image"));       // 上游（报告里是 Skipped），它的图就是预处理这一轮读的那张
+    CHECK_FALSE(res.images.contains("下游.image"));   // 下游这一轮没跑，表里那张是旧的
+}

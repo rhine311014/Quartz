@@ -388,7 +388,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260925 ZJH B5：用户点了「底图 / 输入 / 输出」。记下想看哪张（下一轮试跑回来还按它摆），再换画面
     connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
         m_nViewWanted = static_cast<int>(view);
-        m_nOutputWanted = nOutput;
+        // 20260925 ZJH P3 复查 R10：记下那张输出的键（不记序号，见头文件）
+        const NodeImageViews views = currentImageViews();
+        m_strOutputWanted = (nOutput >= 0 && nOutput < views.vecOutputs.size()) ? views.vecOutputs[nOutput].strKey : QString();
         applyImageView();
     });
     connect(m_pPreview, &PreviewStrip::roiAccept, this, [this] { m_pPreview->view()->endRoiEdit(true); });
@@ -448,7 +450,7 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     m_strNode    = strNode;
     // 20260925 ZJH B5：换了节点，从底图看起——「输出」对不同节点是不同的东西，沿用上一个节点的选择没有意义
     m_nViewWanted = 0;
-    m_nOutputWanted = 0;
+    m_strOutputWanted.clear();
     applyImageView();
     // 20260925 ZJH A6：换了目标节点，胶囊清回「--」。不清的话它会挂着上一个节点的结论——
     // 那一轮的结果也已经被上面 ++m_nLocalEpoch 作废，回来了也不会再写
@@ -776,8 +778,7 @@ void NodeSetupWindow::dropLastImages() {
     applyImageView();   // 没有图可切：整组收起，替身撤掉
 }
 
-void NodeSetupWindow::applyImageView() {
-    // ① 本节点这一轮能切到哪几张
+NodeImageViews NodeSetupWindow::currentImageViews() const {
     NodeImageViews views;
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
@@ -786,6 +787,12 @@ void NodeSetupWindow::applyImageView() {
         for (auto it = m_mapLastImages.cbegin(); it != m_mapLastImages.cend(); ++it) setKeys.insert(it.key());
         views = nodeImageViews(*pNode, m_registry.outputFields(pNode->strType), setKeys, baseImageKey(pDef->flow));
     }
+    return views;
+}
+
+void NodeSetupWindow::applyImageView() {
+    // ① 本节点这一轮能切到哪几张
+    const NodeImageViews views = currentImageViews();
     QStringList lstOutputs;
     for (const NodeImageOutput& out : views.vecOutputs) lstOutputs << out.strDisplay;
     m_pPreview->setImageViews(views.strInputKey, lstOutputs);
@@ -798,10 +805,13 @@ void NodeSetupWindow::applyImageView() {
     }
     // ③ 想看的那张这一轮没有（节点没跑到、跑失败、换了工作图）：先落回底图。「想看哪张」记着不改，下一轮有了自动回去
     PreviewStrip::ImageView view = static_cast<PreviewStrip::ImageView>(m_nViewWanted);
-    int nOutput = m_nOutputWanted;
+    // 20260925 ZJH P3 复查 R10：按键找想看的那张输出；这一轮没写它（勾掉了）才退到第一张
+    int nOutput = 0;
+    for (int i = 0; i < views.vecOutputs.size(); ++i) {
+        if (views.vecOutputs[i].strKey == m_strOutputWanted) { nOutput = i; break; }
+    }
     if (view == PreviewStrip::ImageView::Input && views.strInputKey.isEmpty()) view = PreviewStrip::ImageView::Base;
     if (view == PreviewStrip::ImageView::Output && views.vecOutputs.isEmpty()) view = PreviewStrip::ImageView::Base;
-    if (nOutput < 0 || nOutput >= views.vecOutputs.size()) nOutput = 0;   // 输出张数变了（勾掉了某张）：退到第一张
     m_pPreview->setImageView(view, nOutput);
     // ④ 换画面。输入带本节点叠加（算子的叠加坐标在它的输入图上）；输出一律不画叠加
     if (view == PreviewStrip::ImageView::Input)
