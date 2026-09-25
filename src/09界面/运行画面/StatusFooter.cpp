@@ -58,7 +58,7 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     // 20260925 ZJH A8：最右三格健康读数。宽度都有上限（已运行越久越粗、内存两位小数、时钟定长），
     // 不会像不省略的提示那样把窗口撑出屏幕；提示在它们左边，窄了是提示先省略
     // 20260925 ZJH B3：通信那一格排在健康读数之前、提示之后；没有通道时藏起来
-    m_pCommChip = new QLabel(this);
+    m_pCommChip = new ElidedChip(this);
     m_pCommChip->setObjectName(QStringLiteral("chip"));
     m_pCommChip->hide();
     pLayout->addWidget(m_pCommChip, 0, Qt::AlignVCenter);
@@ -120,7 +120,7 @@ void StatusFooter::setCommChip(const CommChip& chip) {
         m_pCommChip->hide();
         return;
     }
-    m_pCommChip->setText(chip.strText);
+    m_pCommChip->setChipText(chip.strText);   // 窄了省略；通道明细本来就在悬停提示里
     m_pCommChip->setToolTip(chip.strTip);
     // 20260925 ZJH 断开用红字（与判 NG 同一个文字色令牌）；全通走 #chip 的缺省次要色——常驻但不抢眼
     m_pCommChip->setStyleSheet(chip.nTone == 2
@@ -131,7 +131,15 @@ void StatusFooter::setCommChip(const CommChip& chip) {
 
 void StatusFooter::showHint(const QString& strText, int nMs) {
     m_pHint->setChipText(strText);   // 20260925 ZJH 不能用 setText：ElidedChip 要记住全文，省略过一次原文就找不回来
+    // 20260925 ZJH P3 复查 R9：<= 0 = 常驻，停掉定时器（上一句的倒计时不能把这一句清掉）
+    if (nMs <= 0) { m_pHintTimer->stop(); return; }
     m_pHintTimer->start(nMs);   // 20260907 ZJH 已在跑的定时器 start() 会先停后启：这一行本身就是"重置计时"，不用先手动 stop()
+}
+
+void StatusFooter::clearHintIf(const QString& strPrefix) {
+    if (!m_pHint->chipText().startsWith(strPrefix)) return;   // 已经被别的提示替掉了：不动它
+    m_pHintTimer->stop();
+    m_pHint->setChipText(QString());
 }
 
 }

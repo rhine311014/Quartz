@@ -102,3 +102,14 @@ TEST_CASE("A8 底栏: 停用 N——没有停用的就藏起来") {
     CHECK(disabledChipText(-1).isEmpty());
     CHECK(disabledChipText(7) == QStringLiteral("停用 7"));
 }
+
+// 20260925 ZJH P3 复查 R9：停线 / 没自动启动时通道本来就没开——原先照样记账、红字「断开」、10 秒后报一条通信错误（误报）。
+// 没在跑时这一格说「已停」，中性色；方案里没有通道照旧藏起来
+TEST_CASE("P3 复查 R9: 工位没在跑，通信那一格写已停、不当断开") {
+    const QVector<CommLinkInfo> vecLinks{{QStringLiteral("PLC1"), 0, 0}, {QStringLiteral("MES"), 0, 0}};
+    const CommChip chip = commChipIdle(vecLinks);
+    CHECK(chip.strText == QStringLiteral("通信 已停"));
+    CHECK(chip.nTone == 1);                                   // 次要色，不是红
+    CHECK(chip.strTip.contains(QStringLiteral("PLC1")));
+    CHECK(commChipIdle({}).strText.isEmpty());                // 没有通道：藏起来
+}

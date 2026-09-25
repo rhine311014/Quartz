@@ -38,7 +38,8 @@ ChangePasswordDialog::ChangePasswordDialog(const QString& strUser, QWidget* pPar
     pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &ChangePasswordDialog::onTry);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(m_pConfirm, &QLineEdit::returnPressed, this, &ChangePasswordDialog::onTry);   // 第二栏回车 = 提交
+    // 20260925 ZJH P3 复查 R9：不再另接 returnPressed。回车本来就会冒泡到对话框、点下缺省的「修改」（→ onTry）；
+    // 两条都接时不合格输入会跑两遍 onTry，第一遍清空了「再输一次」，第二遍报的是错的「两次输入不一致」
     pRoot->addWidget(pButtons);
     m_pPassword->setFocus();
 }

@@ -558,6 +558,9 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         AppMode::instance().setBusy(bBusy, bBusy ? QStringLiteral("换型中：%1").arg(strWhat) : QString());
         m_pTopBar->setRecipeSwitchEnabled(!bBusy);
         if (bBusy) m_pFooter->showHint(QStringLiteral("换型中：%1").arg(strWhat), 0);
+        // 20260925 ZJH P3 复查 R9：showHint(…, 0) 现在是真常驻（原先 0 ms 定时器下一轮就清，「常驻」的几处都一闪而过）。
+        // 换型结束收掉「换型中」——只在它还挂着时收，换型成功那句「已换到…」不能被这里擦掉
+        else m_pFooter->clearHintIf(QStringLiteral("换型中："));
     });
 
     // 20260914 ZJH 换成了：整块界面按新方案重铺。工位表、网格、左栏、缓存全要重来——
@@ -1475,7 +1478,17 @@ void RunWindow::refreshFooterHealth() {
 void RunWindow::refreshCommLinks() {
     if (!m_fnCommLinks) return;   // 组合根没注入：不显示通信那一格
     const QVector<CommLinkInfo> vecLinks = m_fnCommLinks();
-    const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
+    // 20260925 ZJH P3 复查 R9：工位没在跑，通道本来就没开——不记账、不报警，这一格写「已停」。
+    // 断开记录一并清掉：否则下次启动时「断开」从停线那一刻算起，一启动就满 10 秒报警
+    if (!m_fnIsRunning || !m_fnIsRunning()) {
+        m_mapCommDownSince.clear();
+        m_setCommAlarmed.clear();
+        m_pFooter->setCommChip(commChipIdle(vecLinks));
+        return;
+    }
+    // 20260925 ZJH P3 复查 R9：计时用单调时钟（开机以来）。墙上时钟会被改时间 / 对时跳变：往回拨，断开一直不报警；
+    // 往前拨，几秒的闪断当场报「超过 10 秒」
+    const qint64 nNow = m_uptime.elapsed();
     // 20260925 ZJH 断开记账与「该不该报警」在纯函数 trackCommLinks 里（有用例）。
     // 10 秒是给「PLC 重启一下」「网线插拔」留的余地——那种几秒就回来的不该吵人
     constexpr qint64 kAlarmAfterMs = 10000;

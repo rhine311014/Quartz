@@ -49,6 +49,9 @@ struct CommChip {
 };
 // mapDownSinceMs：通道名 → 界面**第一次看到**它不在「已连接」的时刻（epoch ms）；nNowMs = 此刻
 CommChip commChipOf(const QVector<CommLinkInfo>& vecLinks, const QHash<QString, qint64>& mapDownSinceMs, qint64 nNowMs);
+// 20260925 ZJH P3 复查 R9：工位没在跑（停线、或开机没自动启动）时的通信那一格：「通信 已停」、次要色，
+// 悬停列出有哪几路。那时通道本来就没开，按「断开」记账会红字、10 秒后还报一条通信错误——误报
+CommChip commChipIdle(const QVector<CommLinkInfo>& vecLinks);
 // 20260925 ZJH 断开多久：「03:12」「1:02:03」
 QString downDurationText(qint64 nMs);
 

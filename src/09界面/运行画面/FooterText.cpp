@@ -40,6 +40,17 @@ QString downDurationText(qint64 nMs) {
     return QStringLiteral("%1:%2").arg(nM, 2, 10, QLatin1Char('0')).arg(nS, 2, 10, QLatin1Char('0'));
 }
 
+CommChip commChipIdle(const QVector<CommLinkInfo>& vecLinks) {
+    CommChip chip;
+    if (vecLinks.isEmpty()) return chip;   // 方案里没有通信：照旧藏起来
+    QStringList lstNames;
+    for (const CommLinkInfo& l : vecLinks) lstNames << l.strName;
+    chip.strText = QStringLiteral("通信 已停");
+    chip.nTone = 1;   // 次要色：停着是常态，不是故障
+    chip.strTip = QStringLiteral("工位没在跑，通信通道没开：%1\n启动后这里显示各路连接状态").arg(lstNames.join(QStringLiteral("、")));
+    return chip;
+}
+
 CommChip commChipOf(const QVector<CommLinkInfo>& vecLinks, const QHash<QString, qint64>& mapDownSinceMs, qint64 nNowMs) {
     CommChip chip;
     if (vecLinks.isEmpty()) return chip;   // 方案里没有通信：这一格藏起来

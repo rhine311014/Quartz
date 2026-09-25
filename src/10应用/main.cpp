@@ -744,12 +744,18 @@ int main(int argc, char* argv[]) {
                         QMessageBox::NoButton, &window);
         box.setInformativeText(QStringLiteral("现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
         QPushButton* pNow = box.addButton(QStringLiteral("现在修改"), QMessageBox::AcceptRole);
-        box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
+        QPushButton* pLater = box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
         box.setDefaultButton(pNow);
         box.exec();
-        if (box.clickedButton() != pNow) {
+        // 20260925 ZJH P3 复查 R9：**只有本人点了「稍后」才记名单**。框被程序关掉（闲置降权会先 reject 开着的模态框）
+        // 或按了 Esc 时 clickedButton 是空 / 逃逸键，原先一律当「稍后」——人走开一次，这个账户就再也不弹框
+        if (box.clickedButton() == pLater) {
             lstLater << strUser;
             quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        if (box.clickedButton() != pNow) {   // 被关掉、没选：只提醒，不记，下次登录还问
             window.footerHint(strRemind, 15000);
             return;
         }

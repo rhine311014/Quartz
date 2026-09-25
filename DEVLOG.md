@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 23:31 - P3 复查 R9 底栏通信与权限提示
+- **修改文件**: `src/09界面/运行画面/FooterText.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/登录/ChangePasswordDialog.cpp`, `src/tests/TestFooterText.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: P3 复查运行组 6 条。① 停线 / 没自动启动时通信格红字「断开」、10 秒后误报：没在跑时写「通信 已停」、不记账不报警。② 弱口令框被闲置降权 reject 后账户被当成「稍后」：只有本人点「稍后」才记名单。③ showHint(…, 0) 下一轮就被清（件号错位、闲置降权原因一闪而过）：0 = 常驻；换型结束按前缀收掉「换型中」。④ 改口令框回车跑两遍 onTry、原因被覆盖成错的：去掉多余的 returnPressed。⑤ 通信格是普通 QLabel、长通道名撑宽主窗口：改 ElidedChip。⑥ 断开计时用墙上时钟：改单调时钟（m_uptime）
+- **关联功能**: 底栏 / 权限
+
 ### 23:27 - P3 复查 R8 限值总表与配方对比
 - **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/RecipeDiff.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/tests/TestLimitSheet.cpp`, `src/tests/TestRecipeDiff.cpp`
 - **修改类型**: 修改（缺陷）
