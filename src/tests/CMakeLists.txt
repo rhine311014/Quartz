@@ -359,6 +359,7 @@ add_executable(quartz_tests
     # 20260918 ZJH P1「连线即数据」：连线时把下游的输入图键绑到上游那条链出的图（规则本身是纯函数）
     TestImageBinding.cpp
     TestMultiKeyInput.cpp
+    TestEditorKeys.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛

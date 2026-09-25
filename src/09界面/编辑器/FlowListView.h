@@ -33,6 +33,8 @@ signals:
     void moveDownRequested(const QString& strNode);
     void renameRequested(const QString& strNode);
     void deleteRequested(const QString& strNode);
+    // 20260925 ZJH A4：右键「停用/启用本节点」。bEnable = 要设成的值。宿主转给 FlowCanvas::setNodeEnabledInteractive
+    void enableToggleRequested(const QString& strNode, bool bEnable);
 
 protected:
     void contextMenuEvent(QContextMenuEvent* pEvent) override;

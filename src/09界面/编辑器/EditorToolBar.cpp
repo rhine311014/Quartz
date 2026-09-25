@@ -1,6 +1,7 @@
 #include "EditorToolBar.h"
 
 #include "Theme.h"
+#include "EditorKeys.h"   // 20260925 ZJH A4：快捷键与提示里的按键都从这张表取
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -56,15 +57,23 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
     // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与
     // 产线跑没跑都无关。文字不动是为了不让熟手重新找按钮，语义差别写进 tooltip
-    m_pBtnTrial->setToolTip(QStringLiteral("用当前草稿在本地跑一遍（任何触发模式）"));
+    m_pBtnTrial->setToolTip(keys::tipText(QStringLiteral("用当前草稿在本地跑一遍（任何触发模式）"), keys::trialRun()));
+    // 20260925 ZJH A4：快捷键**挂在按钮上**。按钮不可见（生产态顶栏被藏）或禁用（试跑中）时 Qt 自动不触发，
+    // 不必另写"现在能不能试跑"的判断——那种判断写两份（按钮一份、快捷键一份）迟早走岔
+    m_pBtnTrial->setShortcut(keys::trialRun());
     connect(m_pBtnTrial, &QPushButton::clicked, this, &EditorToolBar::trialRunClicked);
     pLayout->addWidget(m_pBtnTrial, 0, Qt::AlignVCenter);
 
     m_pBtnApply = new QPushButton(QStringLiteral("应用到运行"), this);
+    // 20260925 ZJH 应用到运行**刻意不给快捷键**：它会重建产线上的工位，是个改产线状态的动作（见 EditorKeys.h）
     connect(m_pBtnApply, &QPushButton::clicked, this, &EditorToolBar::applyClicked);
     pLayout->addWidget(m_pBtnApply, 0, Qt::AlignVCenter);
 
     m_pBtnSave = new QPushButton(QStringLiteral("保存"), this);
+    m_pBtnSave->setToolTip(keys::tipText(QStringLiteral("把当前方案写回它自己的文件"), keys::save()));
+    // 20260925 ZJH A4 修复：Ctrl+S 原先挂在 FlowEditController 自己身上，而窗口收敛后那个控件从不显示，
+    // 快捷键永远不触发。挂到这颗按钮上：调机态它在主窗口里、看得见，就生效
+    m_pBtnSave->setShortcut(keys::save());
     connect(m_pBtnSave, &QPushButton::clicked, this, &EditorToolBar::saveClicked);
     pLayout->addWidget(m_pBtnSave, 0, Qt::AlignVCenter);
 

@@ -2,6 +2,37 @@
 
 ## [2026-09-25]
 
+### 18:00 - A4 Ctrl+S 永不触发、清单双击没接线；快捷键收成一张表并在菜单上标出来
+- **修改文件**: 新增 `src/09界面/编辑器/EditorKeys.h`、`src/tests/TestEditorKeys.cpp`；
+  改 `src/09界面/编辑器/{EditorToolBar.cpp,FlowEditController.cpp,FlowCanvas.h,FlowCanvas.cpp,FlowListView.h,FlowListView.cpp}`、
+  `src/09界面/节点设置/NodeSetupBar.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 修复 + 新增
+- **修改内容**: 阿丘对照时挖出、已核代码坐实的两个失灵入口，都是我 09-22 窗口收敛时留下的：
+  ① **Ctrl+S 永不触发**：它挂在 `FlowEditController` 自己身上（WindowShortcut），而收敛后那个控件**从不显示**
+     （部件交给运行画面摆，`surfaceSelf` 早返回）——一个从不显示的窗口不可能成为活动窗口。
+  ② **流程清单双击什么都不发生**：信号一直在发，只有画布那一路接了线。
+- **改法**:
+  - 快捷键**挂到按钮上**（`QPushButton::setShortcut`）：F5 试跑、Ctrl+S 保存挂编辑器顶栏，F5/F6 挂节点设置窗口底栏。
+    按钮不可见（生产态顶栏被藏）或禁用（试跑中）时 Qt 自动不触发，不必另写"现在能不能"的判断。
+  - 画布与清单各挂 F2 重命名 / F6 运行到此 / F7 只运行本节点（作用于当前选中；没选中就说一句，不静默）；清单补 Del。
+  - `onSaveClicked` 开头**先让正在输入的编辑框提交**（焦点离开再回来）：Ctrl+S 不移动焦点，
+    不收一下的话刚敲进去的值不会进方案，界面显示新值、文件里是旧值。回焦用 `QPointer`——提交可能重建编辑器。
+  - 两个右键菜单每项右侧标出按键（学 AQVision `ytc.png`）；清单右键补上「只运行本节点」「停用/启用」；
+    停用的行整行置灰并注「（已停用）」。
+  - 停用/启用原先在卡片勾选框和画布右键**各抄一份**，清单再抄就是三份——收成 `FlowCanvas::setNodeEnabledInteractive`，
+    三处共用；锁定期被拒时把卡片勾选框拨回模型里的值（原先会停在用户点过的样子）。
+- **一张表**: `EditorKeys.h` 是按键的唯一出处——生效的 QShortcut、菜单右侧、按钮提示都从它取，
+  菜单上写 F6 按下去就一定是 F6。菜单项只**显示**按键、不在 QAction 上登记（登记两份 Qt 会判成歧义键，两边都不触发）。
+  刻意不给单键的写进头注：Enter（抢属性面板回车提交）、F1（没有帮助可接）、启停/切态/应用到运行/退出（改产线状态）。
+- **踩到的**: 表里第一版用 `QKeySequence::StandardKey`（Copy/Undo/Save），撞键用例一跑就 SIGSEGV——
+  标准键要问平台主题才解析得出来，测试进程只有 `QCoreApplication`，平台主题是空指针。
+  本软件只跑 Windows，改写成明确按键（Ctrl+C 等），确定、可测、不随平台漂。
+- **覆盖**: 新增 5 条——主窗口内（编辑器 + 运行画面合起来）与节点设置窗口内**无撞键**、每条都是真键、
+  两个窗口同义动作同键、菜单/提示文字格式、刻意不给的键确实没登记。
+- **实机**: 调机态截图，清单 7 个停用节点整行置灰带「（已停用）」，启用的三行照常；本次运行 `[ERROR]` 0 条。
+- **闸门**: `CMAKE_EXIT=0`、error/warning 各 0；全量 **1108 passed / 0 failed / 1 skipped**；节点健康 PASS。
+- **关联功能**: 快捷键 / 流程编辑 / 节点设置
+
 ### 17:48 - A2 注销后仍停在调机态：操作员身份能改产线参数
 - **修改文件**: `src/09界面/应用态/{AppMode.h,AppMode.cpp}`、`src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,PropertyModel.cpp}`、
   `src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/节点设置/{NodeSetupWindow.h,NodeSetupWindow.cpp}`、

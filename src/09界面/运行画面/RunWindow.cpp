@@ -2,6 +2,7 @@
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
+#include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -257,10 +258,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键。N 是"next"的首字母，→ 照顾习惯用方向键逐帧翻看的
     // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 onViewModeToggled 打开——理由见
     // 头文件 m_pScNextFrameN 旁边那段注释（实时态不能把方向键从列表/表格手里抢走）
-    m_pScNextFrameN = new QShortcut(QKeySequence(Qt::Key_N), this);
+    m_pScNextFrameN = new QShortcut(keys::nextFrame(), this);   // 20260925 ZJH A4：按键从 EditorKeys.h 取
     m_pScNextFrameN->setEnabled(false);
     connect(m_pScNextFrameN, &QShortcut::activated, this, &RunWindow::onNextFrame);
-    m_pScNextFrameRight = new QShortcut(QKeySequence(Qt::Key_Right), this);
+    m_pScNextFrameRight = new QShortcut(keys::nextFrameAlt(), this);
     m_pScNextFrameRight->setEnabled(false);
     connect(m_pScNextFrameRight, &QShortcut::activated, this, &RunWindow::onNextFrame);
     // 20260907 ZJH U1-c Task 3：单帧超时轮询。20260907 ZJH 终审 M-6：周期由 250 改 100 ms——决定"按下按钮到

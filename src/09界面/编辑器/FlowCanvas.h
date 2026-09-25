@@ -67,6 +67,10 @@ public:
     // 20260914 ZJH M1-T7c：向导视图（FlowListView）的三个入口——列表只发信号，改模型的仍然只有画布这一处
     void    deleteNode(const QString& strName);                       // 与右键「删除」同一条路（锁定检查 + removeNodeInternal + 播报）
     void    renameNodeInteractive(const QString& strName);            // 与右键「重命名」同一条路（弹输入框）
+    // 20260925 ZJH A4：停用/启用一个节点——卡片勾选框、画布右键、流程清单右键**三处共用这一个**。
+    // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
+    // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
+    void    setNodeEnabledInteractive(const QString& strName, bool bEnabled);
     bool    reorderInChain(const QString& strName, bool bUp);         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，

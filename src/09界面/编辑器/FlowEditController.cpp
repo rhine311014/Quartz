@@ -3,6 +3,10 @@
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
+#include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
+#include <QApplication>  // 20260925 ZJH A4：保存前让正在输入的编辑框先提交（focusWidget）
+#include <QPointer>
+#include <functional>
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
@@ -209,6 +213,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pFlowList, &FlowListView::setCurrentNode);
     connect(m_pFlowList, &FlowListView::nodeSelected, this, [this](const QString& strNode) { if (!strNode.isEmpty()) m_pCanvas->selectNode(strNode); });
     connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &FlowEditController::onRunToNode);
+    // 20260925 ZJH A4 修复：清单双击（与卡片 ▶ 同语义「只运行本节点」）原先**没接线**——
+    // 信号一直在发（FlowListView.cpp 双击那段），只有画布那一路接了，双击清单什么都不发生
+    connect(m_pFlowList, &FlowListView::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
+    // 20260925 ZJH A4：清单右键新增「停用/启用」，与卡片勾选框、画布右键走**同一个**画布方法（命令 + 重画 + 播报）
+    connect(m_pFlowList, &FlowListView::enableToggleRequested, m_pCanvas, &FlowCanvas::setNodeEnabledInteractive);
     connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
     connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
     connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
@@ -231,37 +240,71 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         refreshApplyPending();
         m_pToolBar->setHint((bUndo ? QStringLiteral("已撤销：%1") : QStringLiteral("已重做：%1")).arg(strText), false);
     };
-    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Undo)}) {
+    // 20260925 ZJH A4：按键一律从 EditorKeys.h 取（菜单与提示里标的也是那一份），不在这里写字面量
+    for (const QKeySequence& seq : {keys::undo()}) {
         auto* pSc = new QShortcut(seq, m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(true); });
     }
     // 重做：Windows 上 QKeySequence::Redo 是 Ctrl+Y；Ctrl+Shift+Z 是另一半人的肌肉记忆，两个都认
-    for (const QKeySequence& seq : {QKeySequence(QKeySequence::Redo), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}) {
+    for (const QKeySequence& seq : {keys::redo(), keys::redoAlt()}) {
         auto* pSc = new QShortcut(seq, m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(false); });
     }
     {
-        auto* pSc = new QShortcut(QKeySequence(QKeySequence::SelectAll), m_pCanvas);
+        auto* pSc = new QShortcut(keys::selectAll(), m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::selectAll);
     }
-    {
-        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Save), this);
-        pSc->setContext(Qt::WindowShortcut);
-        connect(pSc, &QShortcut::activated, this, &FlowEditController::onSaveClicked);
-    }
+    // 20260925 ZJH A4 修复：这里原先有一条挂在 this 上的 Ctrl+S（WindowShortcut）。窗口收敛后本控件
+    // 从不显示（部件交给运行画面摆），一个从不显示的窗口不可能是活动窗口——Ctrl+S **永远不触发**。
+    // 已挪到编辑器顶栏的「保存」按钮上（EditorToolBar::setShortcut），调机态看得见就生效
     // 20260914 ZJH M1-T7b：Ctrl+C / Ctrl+V 整节点复制粘贴，同样挂画布（文本框里的复制粘贴归文本框）
     {
-        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Copy), m_pCanvas);
+        auto* pSc = new QShortcut(keys::copyNodes(), m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, m_pCanvas, &FlowCanvas::copySelection);
     }
     {
-        auto* pSc = new QShortcut(QKeySequence(QKeySequence::Paste), m_pCanvas);
+        auto* pSc = new QShortcut(keys::pasteNodes(), m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, m_pCanvas, [this] { m_pCanvas->pasteFromClipboard(); });
+    }
+    // 20260925 ZJH A4：F2 重命名 / F6 运行到此 / F7 只运行本节点——画布与流程清单**各挂一份**
+    //（WidgetWithChildrenShortcut：焦点在谁里面谁的生效，两份不会同时响）。作用对象都是当前选中的节点：
+    // 画布与清单的选中是双向同步的（见上面那组 connect），currentNode() 取的就是那一个。
+    // 没选中时说一句，而不是静悄悄什么都不做——按了没反应是最坏的反馈
+    auto onKeyForNode = [this](const std::function<void(const QString&)>& fn) {
+        const QString strNode = currentNode();
+        if (strNode.isEmpty()) { m_pToolBar->setHint(QStringLiteral("先选中一个节点"), false); return; }
+        fn(strNode);
+    };
+    for (QWidget* pHost : {static_cast<QWidget*>(m_pCanvas), static_cast<QWidget*>(m_pFlowList)}) {
+        auto* pScRename = new QShortcut(keys::rename(), pHost);
+        pScRename->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pScRename, &QShortcut::activated, this, [this, onKeyForNode] {
+            onKeyForNode([this](const QString& s) { m_pCanvas->renameNodeInteractive(s); });
+        });
+        auto* pScRunTo = new QShortcut(keys::runTo(), pHost);
+        pScRunTo->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pScRunTo, &QShortcut::activated, this, [this, onKeyForNode] {
+            onKeyForNode([this](const QString& s) { onRunToNode(s); });
+        });
+        auto* pScRunOnly = new QShortcut(keys::runOnly(), pHost);
+        pScRunOnly->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pScRunOnly, &QShortcut::activated, this, [this, onKeyForNode] {
+            onKeyForNode([this](const QString& s) { onRunOnlyNode(s); });
+        });
+    }
+    // 20260925 ZJH 清单上的 Del：画布那边的 Del 由 FlowCanvas::keyPressEvent 自己处理（删选中集），
+    // 清单这边补一份，删当前那一行——菜单上标了 Del，按下去就得是真的
+    {
+        auto* pScDel = new QShortcut(keys::remove(), m_pFlowList);
+        pScDel->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pScDel, &QShortcut::activated, this, [this, onKeyForNode] {
+            onKeyForNode([this](const QString& s) { m_pCanvas->deleteNode(s); });
+        });
     }
 
     // 20260909 ZJH U1-d Task 3：本地执行器。父对象给 this，随窗口析构（它的析构会 requestStop + quit + wait
@@ -950,6 +993,17 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
 }
 
 void FlowEditController::onSaveClicked() {
+    // 20260925 ZJH A4：**先让正在输入的那个编辑框提交**。属性面板的数值框/文本框在失焦时才提交
+    //（editingFinished），而 Ctrl+S 不移动焦点——不先收一下，刚敲进去还没离开的那个值不会进方案，
+    // 存下去的是旧值，而界面上显示的是新值，用户会以为存上了。
+    // 做法是让焦点离开一下再回来：离开触发提交，回来让用户可以接着敲。点按钮保存时焦点本来就会移走，
+    // 这一步对那条路是无害的重复
+    // QPointer 而不是裸指针：失焦触发的提交可能让属性面板重建编辑器，回头 setFocus 时它也许已经没了
+    QPointer<QWidget> pFocus = QApplication::focusWidget();
+    if (pFocus) {
+        pFocus->clearFocus();
+        if (pFocus) pFocus->setFocus();
+    }
     // 20260907 ZJH 存回**这份方案实际读进来的那个文件**，规则与 RunWindow::closeEvent 完全一致（终审 C1）：
     // 空串 = 内建缺省方案，目标是 Solution::defaultPath()。无条件写而不像关窗那样只在脏时写——用户手点
     // 「保存」就是明确要求落盘一次，不该因为"我觉得没改过"而静默什么都不做
