@@ -113,7 +113,10 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
                        .arg(strSince.isEmpty() ? QString() : QStringLiteral("（自 %1 起）").arg(strSince))
                        .arg(num(now.dMin), num(now.dMax), num(now.dMean))
                        .arg(now.nNg).arg(next.nNg).arg(strDelta);
-    if (nInvalid > 0) line.strText += QStringLiteral("；另有 %1 件没量到").arg(nInvalid);
+    // 20260925 ZJH P1 复查 R6：口径说清楚。上面「最近 n 件」是缓冲里最近那一段，而 nInvalid 是**从开始记录算起**的累计
+    //（SpcStore 只在改限、换型时清零，缓冲滚动时不减）。原先接在后面写「另有 k 件没量到」，读起来像是同一段时间里的——
+    // 缓冲滚过几轮之后 k 可以比 n 还大，看着像数据错了
+    if (nInvalid > 0) line.strText += QStringLiteral("；从开始记录算起另有 %1 件没量到").arg(nInvalid);
     if (now.n < 30) {
         line.strText += QStringLiteral("（样本太少，仅供参考）");
         line.nLevel = 1;

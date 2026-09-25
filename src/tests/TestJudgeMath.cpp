@@ -159,7 +159,8 @@ TEST_CASE("A7 改限: 依据行——把「预填一边被连带写入」那种�
     CHECK(ok.nLevel == 0);
     CHECK(ok.strText.contains(QStringLiteral("不变")));
     // 没量到的件数要说出来
-    CHECK(limitImpactLine(v, 3, QString(), -1e9, 20.0, -1e9, 18.0).strText.contains(QStringLiteral("另有 3 件没量到")));
+    // 20260925 ZJH P1 复查 R6：并且说清是**从开始记录算起**的累计，不是「最近 n 件」那一段里的
+    CHECK(limitImpactLine(v, 3, QString(), -1e9, 20.0, -1e9, 18.0).strText.contains(QStringLiteral("从开始记录算起另有 3 件没量到")));
     // 样本太少：标黄并写明
     const LimitImpactLine few = limitImpactLine(QVector<double>{11.0, 12.0}, 0, QString(), -1e9, 20.0, -1e9, 18.0);
     CHECK(few.nLevel == 1);

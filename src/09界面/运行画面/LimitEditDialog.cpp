@@ -8,6 +8,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>   // 20260925 ZJH P1 复查 R6：数字框内部输入行的 textEdited
 #include <QPushButton>
 
 namespace quartz::ui {
@@ -66,6 +67,17 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     // 20260925 ZJH 连接放在初值设好之后：构造时 setValue 发的那一次 valueChanged 不能算"用户动过"
     connect(m_pMin, &QDoubleSpinBox::valueChanged, this, [this](double) { m_bMinTouched = true; refreshImpact(); });
     connect(m_pMax, &QDoubleSpinBox::valueChanged, this, [this](double) { m_bMaxTouched = true; refreshImpact(); });
+    // 20260925 ZJH P1 复查 R6：**一路敲下来值始终没变过时，valueChanged 一次都不发**。
+    // 例：预填的当前实测是 5，用户全选后敲「5」想把下限定在 5——原先这一下被当成"没动过"，写回时保持不限，意图静默丢了。
+    // （逐字敲多位数一般会经过别的中间值、会发 valueChanged；探针实测过，漏的就是这种一步落在原值上的输入。）
+    // 数字框内部那个输入行只要被用户敲过就算动过：textEdited 只由用户输入触发，构造时的 setValue 不发（同一探针实测）。
+    // lineEdit() 是受保护成员，只能按子对象找
+    if (auto* pEditMin = m_pMin->findChild<QLineEdit*>()) {
+        connect(pEditMin, &QLineEdit::textEdited, this, [this](const QString&) { m_bMinTouched = true; refreshImpact(); });
+    }
+    if (auto* pEditMax = m_pMax->findChild<QLineEdit*>()) {
+        connect(pEditMax, &QLineEdit::textEdited, this, [this](const QString&) { m_bMaxTouched = true; refreshImpact(); });
+    }
     refreshImpact();
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("写入"));

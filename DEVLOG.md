@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 19:26 - 改限对话框两处口径
+- **修改文件**: `src/09界面/运行画面/LimitEditDialog.cpp`, `src/09界面/节点设置/JudgeMath.cpp`, `src/tests/TestJudgeMath.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 复查 R6。① 「动没动过」原先只看 valueChanged：预填的当前实测是 5、全选后敲「5」想把下限定在 5，值一步都没变过，valueChanged 不发，写回时仍保持不限。改为数字框内部输入行的 textEdited 也算（只由用户输入触发）；一次性 offscreen 探针实测该输入 valueChanged=0、textEdited=1，setValue 不发 textEdited。② 依据行「最近 n 件…；另有 k 件没量到」里 k 是从开始记录算起的累计（缓冲滚动时不减），读起来像同一段；改为「从开始记录算起另有 k 件没量到」，用例跟改
+- **关联功能**: 运行画面双击改上下限
+
 ### 19:21 - 结果配色与底栏名单封顶
 - **修改文件**: `src/09界面/运行画面/DisabledNodes.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/FlowListView.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestNodeRunState.cpp`
 - **修改类型**: 修改
