@@ -124,6 +124,50 @@ bool nodeUnset(const vision::FlowNode& n) {
     return n.extra.value(QStringLiteral("recipeUnset")).toBool();   // 合成时由 composeSolution 打的标记
 }
 
+// 20260925 ZJH P3 复查 R8：两个值显示成一样却不相等时，说清楚差在哪。
+//   · 字典（ROI）：只写不同的那几个键，全精度——原先对字典 toDouble 两边都是「0」
+//   · 资产路径：同名文件内容不同（重训过）
+//   · JSON 清单（多模板）：把资产统一成同一个占位再比——还不同，差在启用 / ROI 这类字段，写「清单内容不同」；
+//     一样了，才是只有文件内容不同——原先一律写「文件内容不同」，把人引去查参考图
+//   · 其余（数）：全精度
+void explainHiddenDiff(const QVariant& va, const QVariant& vb, QString* pA, QString* pB) {
+    if (va.typeId() == QMetaType::QVariantMap && vb.typeId() == QMetaType::QVariantMap) {
+        const QVariantMap ma = va.toMap(), mb = vb.toMap();
+        QStringList lstKeys = ma.keys();
+        for (const QString& k : mb.keys()) if (!lstKeys.contains(k)) lstKeys << k;
+        QStringList lstA, lstB;
+        for (const QString& k : lstKeys) {
+            if (QJsonValue::fromVariant(ma.value(k)) == QJsonValue::fromVariant(mb.value(k))) continue;   // 这个键一样，不写
+            auto full = [](const QVariant& v) {
+                bool bNum = false;
+                const double d = v.toDouble(&bNum);
+                return bNum ? QString::number(d, 'g', 17) : (v.isValid() ? v.toString() : QStringLiteral("—"));
+            };
+            lstA << QStringLiteral("%1=%2").arg(k, full(ma.value(k)));
+            lstB << QStringLiteral("%1=%2").arg(k, full(mb.value(k)));
+        }
+        *pA = lstA.join(QLatin1Char(' '));
+        *pB = lstB.join(QLatin1Char(' '));
+        return;
+    }
+    const QString s = va.toString();
+    if (s.startsWith(kAssetPrefix)) {
+        *pA += QStringLiteral("（文件内容不同）");
+        *pB += QStringLiteral("（文件内容不同）");
+        return;
+    }
+    if (looksLikeJson(s)) {
+        const AssetIdFn fnSame = [](const QString&) { return QStringLiteral("x"); };   // 所有资产看成同一个
+        const bool bOnlyFiles = canonText(va, fnSame) == canonText(vb, fnSame);
+        const QString strNote = bOnlyFiles ? QStringLiteral("（文件内容不同）") : QStringLiteral("（清单内容不同）");
+        *pA += strNote;
+        *pB += strNote;
+        return;
+    }
+    *pA = QString::number(va.toDouble(), 'g', 17);
+    *pB = QString::number(vb.toDouble(), 'g', 17);
+}
+
 }   // namespace
 
 QString assetFileId(const QString& strAssetPath) {
@@ -227,15 +271,8 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
                 const bool bSame = canonText(va, fnAssetId) == canonText(vb, fnAssetId);
                 row.kind = bSame ? RecipeDiffKind::Same : RecipeDiffKind::Changed;
                 if (!bSame && row.strA == row.strB) {
-                    // 不同却显示得一样：同名文件内容不同（重训过），或数值只差在第 7 位之后——说清楚，不留一行「看着一样的差异」
-                    const QString s = va.toString();
-                    if (s.startsWith(kAssetPrefix) || looksLikeJson(s)) {
-                        row.strA += QStringLiteral("（文件内容不同）");
-                        row.strB += QStringLiteral("（文件内容不同）");
-                    } else {
-                        row.strA = QString::number(va.toDouble(), 'g', 17);
-                        row.strB = QString::number(vb.toDouble(), 'g', 17);
-                    }
+                    // 不同却显示得一样：说清楚差在哪，不留一行「看着一样的差异」（P3 复查 R8 按类型分开）
+                    explainHiddenDiff(va, vb, &row.strA, &row.strB);
                 }
                 push(row);
             }

@@ -25,13 +25,19 @@ class LimitSheetPanel : public QWidget {
 public:
     explicit LimitSheetPanel(QWidget* pParent = nullptr);
 
-    // 20260925 ZJH 写一个限值键：返回真 = 写进去了；假时 pErr 是给人看的原因（钳位 / 规格拒绝）
-    using WriteFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, double dValue, QString* pErr)>;
+    // 20260925 ZJH 写一个限值键：返回真 = 写进去了；假时 pErr 是给人看的原因（规格拒绝）。
+    // 20260925 ZJH P3 复查 R8：pWritten 回填**真正写进方案的值**——setParam 会按规格钳位（形状匹配分数下限 [0,1]，
+    // 敲 85 实际写 1），原先表上与底栏照样显示 85
+    using WriteFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, double dValue,
+                                       double* pWritten, QString* pErr)>;
     void setWriteFn(WriteFn fn) { m_fnWrite = std::move(fn); }
 
     // 20260925 ZJH 换一批行（进入这一步、换了工位、图集跑完、方案换了）。strNote 非空时整表只读并把原因写在表头。
     // 换了工位时撤回记录作废：那些键属于另一个工位，按钮不能拿它们去写这个工位
     void setRows(const QString& strStation, const QVector<LimitSheetRow>& vecRows, const QString& strReadOnlyNote);
+    // 20260925 ZJH P3 复查 R8：换了配方，撤回记录作废。工位名多半没变，setRows 按工位判不出来——
+    // 不清的话「撤回本页改动」会把旧配方的原值写进新配方的同名节点（节点设置窗口换型作废快照是同一条理由）
+    void resetUndo();
 
 signals:
     // 20260925 ZJH 写成功一个键之后发（宿主据此刷新参数页签、别的窗口）；strHint 是给底栏的一句话
@@ -41,7 +47,8 @@ signals:
 private:
     void refill();                                   // 按 m_vecRows 重铺表格
     void onCellChanged(int nRow, int nCol);          // 用户改了限值格
-    bool writeLimit(int nRow, bool bLower, double dValue, QString* pErr);   // 写一边并记撤回；成功后更新 m_vecRows
+    // 写一边并记撤回；成功后按**真正写进去的值**更新 m_vecRows 并重算实测（pWritten 回填那个值）
+    bool writeLimit(int nRow, bool bLower, double dValue, double* pWritten, QString* pErr);
     void onApplyImageSet();                          // 「全部按图集」：有图集统计的行按极值 ± 边距定限
     void onRevert();                                 // 「撤回本页改动」
     void refreshRevertButton();                      // 按撤回记录的条数改按钮文字与可用性

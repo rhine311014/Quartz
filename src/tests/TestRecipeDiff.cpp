@@ -129,3 +129,37 @@ TEST_CASE("B7 配方对比: 未设定、换了算子、节点只在一边，都�
     const RecipeDiffResult r4 = diffSolutions(a, disabled, reg(), fakeIds({{"assets/工位1/样图.png", "h1"}}));
     CHECK(r4.nDiff == 1);
 }
+
+// 20260925 ZJH P3 复查 R8：「显示一样却不相等」的兜底要说对差在哪——原先 ROI（字典）走 toDouble 两边都写「0」，
+// 模板清单里改的是启用 / ROI 这种非文件字段却标成「文件内容不同」，把人引去查参考图
+TEST_CASE("P3 复查 R8: 显示一样的差异——ROI 写出差的那个键，清单分清是文件还是字段") {
+    Solution b = makeSol();
+    Solution a2 = makeSol();
+    a2.stations[0].flow.node("斑点")->params.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0000001}, {"c2", 50.0}});
+    b.stations[0].flow.node("斑点")->params.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0000002}, {"c2", 50.0}});
+    const AssetIdFn ids = fakeIds({{"assets/工位1/样图.png", "h1"}, {"assets/x.png", "h1"}, {"assets/y.png", "h2"}});
+    const RecipeDiffResult r = diffSolutions(a2, b, reg(), ids);
+    REQUIRE(r.nDiff == 1);
+    const auto it = std::find_if(r.rows.begin(), r.rows.end(), [](const RecipeDiffRow& row) { return row.kind != RecipeDiffKind::Same; });
+    REQUIRE(it != r.rows.end());
+    CHECK(it->strKey == QStringLiteral("roiRect1"));
+    CHECK(it->strA != it->strB);                                  // 修复前两边都是「0」
+    CHECK(it->strA.contains(QStringLiteral("r2=")));
+    CHECK_FALSE(it->strA.contains(QStringLiteral("c1=")));        // 只写差的那个键
+
+    // 清单：只有启用字段不同 →「清单内容不同」；只有文件内容不同 →「文件内容不同」
+    Solution l1 = makeSol(), l2 = makeSol(), l3 = makeSol();
+    l1.stations[0].flow.node("图像源")->params.set("imageFile", QStringLiteral("[{\"name\":\"A\",\"on\":true,\"refImage\":\"assets/x.png\"}]"));
+    l2.stations[0].flow.node("图像源")->params.set("imageFile", QStringLiteral("[{\"name\":\"A\",\"on\":false,\"refImage\":\"assets/x.png\"}]"));
+    l3.stations[0].flow.node("图像源")->params.set("imageFile", QStringLiteral("[{\"name\":\"A\",\"on\":true,\"refImage\":\"assets/y.png\"}]"));
+    auto firstDiff = [](const RecipeDiffResult& res) {
+        const auto itD = std::find_if(res.rows.begin(), res.rows.end(), [](const RecipeDiffRow& row) { return row.kind != RecipeDiffKind::Same; });
+        return itD == res.rows.end() ? RecipeDiffRow{} : *itD;
+    };
+    const RecipeDiffRow rowField = firstDiff(diffSolutions(l1, l2, reg(), ids));
+    CHECK(rowField.strA.contains(QStringLiteral("清单内容不同")));
+    CHECK_FALSE(rowField.strA.contains(QStringLiteral("文件内容不同")));
+    const RecipeDiffRow rowFile = firstDiff(diffSolutions(l1, l3, reg(), ids));
+    CHECK(rowFile.strA.contains(QStringLiteral("文件内容不同")));
+}
+

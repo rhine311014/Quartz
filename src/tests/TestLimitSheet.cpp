@@ -97,3 +97,28 @@ TEST_CASE("B8 总表: 格子文字与输入解析，不给人看哨兵") {
     CHECK_FALSE(parseLimitCell(QStringLiteral("—"), true, &d));
     CHECK_FALSE(parseLimitCell(QStringLiteral("inf"), true, &d));
 }
+
+// 20260925 ZJH P3 复查 R8：改限 / 撤回之后实测列要按新限值重算——原先超限件数按 max(1, 旧值) 估，撤回后越限标记不重算
+TEST_CASE("P3 复查 R8: 限值变了，实测的超限件数与越限标记按保存的逐件值重算") {
+    const LineValuesFn fnLine = [](const QString&, const QString&) { return QVector<double>{1.0, 2.0, 5.0}; };
+    QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), {item("斑点.count", "个数")}, {}, fnLine);
+    REQUIRE(rows.size() == 1);
+    LimitSheetRow& r = rows[0];
+    CHECK(r.nNg == 1);                 // 上限 3：5 超
+    r.dMax = 1.5;                      // 收紧：2 和 5 都超
+    recomputeSeen(r);
+    CHECK(r.nNg == 2);
+    CHECK(r.bOutside);
+    r.dMax = 10.0;                     // 放宽：一件都不超
+    recomputeSeen(r);
+    CHECK(r.nNg == 0);
+    CHECK_FALSE(r.bOutside);
+    // 图集行：只有极值，越限标记跟着限值走
+    QVector<LimitSheetRow> setRows = buildLimitSheet(makeFlow(), reg(), {}, {stats("斑点.count", 20, 2.0, 4.0)}, {});
+    REQUIRE(setRows.size() == 1);
+    CHECK(setRows[0].bOutside);        // 4 > 3
+    setRows[0].dMax = 5.0;
+    recomputeSeen(setRows[0]);
+    CHECK_FALSE(setRows[0].bOutside);
+}
+

@@ -2,6 +2,12 @@
 
 ## [2026-09-25]
 
+### 23:27 - P3 复查 R8 限值总表与配方对比
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/RecipeDiff.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/tests/TestLimitSheet.cpp`, `src/tests/TestRecipeDiff.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: P3 复查配方组 7 条。① 换配方后「撤回本页改动」会把旧配方原值写进新配方：换型时 resetUndo。② 图集统计 / 产线实测快照换型不作废：一并清（节点设置窗口的图集统计也清）。③「全部按图集」确认框期间表被重建、按旧行号写错键：确认后按此刻的表重新算。④ 别处改了限值总表不刷新（显示旧值、吞输入、校验对着旧值）：refreshParams 时延后一拍按方案现值重建，产线实测沿用开表快照。⑤ 写限值忽略规格钳位：WriteFn 回填真正写进去的值，底栏照实说。⑥ 改限 / 撤回后超限件数按极值估：行里存逐件值，recomputeSeen 重算。⑦ 配方对比「显示一样却不相等」的兜底：ROI 只写差的键（原先两边都「0」），清单分清「文件内容不同」与「清单内容不同」
+- **关联功能**: 调机「④ 判定」/ 配方对比
+
 ### 23:18 - P3 复查 R7 编辑器改名与引用
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestRecipeManager.cpp`
 - **修改类型**: 修改（缺陷）

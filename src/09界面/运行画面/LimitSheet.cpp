@@ -83,34 +83,48 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
         setSeen.insert(keyOf(row.strNode, row.strSource));
         vecRows.push_back(row);
     }
-    // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期
+    // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期（逐件值留在行里，改限后重算要用）
     for (LimitSheetRow& row : vecRows) {
         for (const ItemStats& st : vecImageSet) {
             if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.n <= 0) continue;
-            row.seen = LimitSheetRow::Seen::ImageSet;
             row.bHasImageSet = true;
             row.imageSet = st;
-            row.n = st.n;
-            row.dSeenMin = st.dMin;
-            row.dSeenMax = st.dMax;
-            row.dMean = st.dMean;
-            row.dSigma = st.dSigma;
-            row.bOutside = outside(st.dMin, st.dMax, row.dMin, row.dMax);
             break;
         }
-        if (row.seen != LimitSheetRow::Seen::None || !fnLineValues) continue;
-        const QVector<double> vecValues = fnLineValues(row.strNode, row.strItem);
-        const LimitImpact impact = limitImpact(vecValues, row.dMin, row.dMax);   // 与运行时判定同一个 inRange
-        if (impact.n <= 0) continue;   // 一个有效值都没有：仍是「未运行」
-        row.seen = LimitSheetRow::Seen::Line;
-        row.n = impact.n;
-        row.dSeenMin = impact.dMin;
-        row.dSeenMax = impact.dMax;
-        row.dMean = impact.dMean;
-        row.nNg = impact.nNg;
-        row.bOutside = impact.nNg > 0;
+        if (!row.bHasImageSet && fnLineValues) row.vecLine = fnLineValues(row.strNode, row.strItem);
+        recomputeSeen(row);
     }
     return vecRows;
+}
+
+void recomputeSeen(LimitSheetRow& row) {
+    if (row.bHasImageSet) {
+        // 图集：只有汇总（极值 / 均值 / σ），越限按极值判
+        row.seen = LimitSheetRow::Seen::ImageSet;
+        row.n = row.imageSet.n;
+        row.dSeenMin = row.imageSet.dMin;
+        row.dSeenMax = row.imageSet.dMax;
+        row.dMean = row.imageSet.dMean;
+        row.dSigma = row.imageSet.dSigma;
+        row.nNg = -1;
+        row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);
+        return;
+    }
+    const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax);   // 与运行时判定同一个 inRange
+    if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
+        row.seen = LimitSheetRow::Seen::None;
+        row.n = 0;
+        row.nNg = -1;
+        row.bOutside = false;
+        return;
+    }
+    row.seen = LimitSheetRow::Seen::Line;
+    row.n = impact.n;
+    row.dSeenMin = impact.dMin;
+    row.dSeenMax = impact.dMax;
+    row.dMean = impact.dMean;
+    row.nNg = impact.nNg;
+    row.bOutside = impact.nNg > 0;
 }
 
 QString limitCellText(double dValue, bool bHasKey, int nDecimals) {

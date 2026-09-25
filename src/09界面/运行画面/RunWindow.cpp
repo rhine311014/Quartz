@@ -181,10 +181,17 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pLimitSheet = new LimitSheetPanel(m_pSetupPanels);
     m_pLimitSheet->hide();
     pSetupLayout->addWidget(m_pLimitSheet, 1);
-    m_pLimitSheet->setWriteFn([this](const QString& strStation, const QString& strNode, const QString& strKey, double dValue, QString* pErr) {
+    m_pLimitSheet->setWriteFn([this](const QString& strStation, const QString& strNode, const QString& strKey, double dValue,
+                                     double* pWritten, QString* pErr) {
         QStringList lstFixes;
         // 审计不在这里记——Solution::setParam 自己记「从 A 到 B」（与运行画面直改上下限同一条路）
         if (!m_solution.setParam(strStation, strNode, strKey, dValue, m_registry, pErr, &lstFixes)) return false;
+        // 20260925 ZJH P3 复查 R8：读回真正写进去的值——validate 可能按规格钳过（lstFixes 非空）
+        if (pWritten) {
+            const vision::StationDef* pDef = m_solution.station(strStation);
+            const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+            *pWritten = pNode ? pNode->params.value(strKey, dValue).toDouble() : dValue;
+        }
         return true;
     });
     connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
@@ -449,6 +456,11 @@ void RunWindow::rebuildForNewSolution() {
     // 留着就是一堆点了没反应的行；更糟的是同名不同义的工位会拿旧记录去画新流程的画面
     m_mapLatest.clear();
     m_mapCounter.clear();
+    // 20260925 ZJH P3 复查 R8：图集统计、产线实测快照、总表的撤回记录都属于旧配方——同名工位同名节点照样对得上，
+    // 不清的话总表拿别的产品的实测给新配方定限、「撤回本页改动」把旧配方的原值写进新配方
+    m_mapImageSetStats.clear();
+    m_mapLineSnapshot.clear();
+    if (m_pLimitSheet) m_pLimitSheet->resetUndo();
 
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
@@ -1340,7 +1352,7 @@ void RunWindow::setImageSetStats(const QString& strStation, const QVector<ItemSt
 }
 
 // 20260925 ZJH B8：按当前工位重建「④ 判定」总表。行 = 最近一条记录的检查项 ∪ 图集统计里的项（逻辑在 LimitSheet.h）
-void RunWindow::refreshLimitSheet() {
+void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     const QString strStation = currentStation();
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (!pDef) {
@@ -1351,13 +1363,21 @@ void RunWindow::refreshLimitSheet() {
     const auto it = m_mapLatest.constFind(strStation);
     if (it != m_mapLatest.constEnd() && it->pDisplay) vecLatest = it->pDisplay->items;
     // 产线近期实测：SPC 序列**当场拷完**——series() 的指针在 SpcStore 插入新序列时会因扩容悬空
-    const LineValuesFn fnLine = [this, strStation](const QString& strNode, const QString& strItem) {
-        QVector<double> vecValues;
-        if (!m_pSpcStore) return vecValues;
-        if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, strNode, strItem})) {
-            vecValues.reserve(pSeries->vecPoints.size());
-            for (const SpcPoint& pt : pSeries->vecPoints) vecValues << pt.dValue;
+    // 20260925 ZJH P3 复查 R8：bKeepMeasured 时沿用开表那一刻的快照（见头文件）；否则现取并记进快照
+    const LineValuesFn fnLine = [this, strStation, bKeepMeasured](const QString& strNode, const QString& strItem) {
+        const QString strSnapKey = strStation + QLatin1Char('|') + strNode + QLatin1Char('|') + strItem;
+        if (bKeepMeasured) {
+            const auto itSnap = m_mapLineSnapshot.constFind(strSnapKey);
+            if (itSnap != m_mapLineSnapshot.constEnd()) return itSnap.value();
         }
+        QVector<double> vecValues;
+        if (m_pSpcStore) {
+            if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, strNode, strItem})) {
+                vecValues.reserve(pSeries->vecPoints.size());
+                for (const SpcPoint& pt : pSeries->vecPoints) vecValues << pt.dValue;
+            }
+        }
+        m_mapLineSnapshot.insert(strSnapKey, vecValues);
         return vecValues;
     };
     // 只读的两种情形：从机工位（这里改的不会下发，A7 同一条理由）；没有改参数的权限
@@ -1597,6 +1617,12 @@ void RunWindow::refreshParams() {
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，
     // 重读一份其实没变的值代价可以忽略，比对"是不是同一个节点"反而多一处可能漏判的分支
     m_pProps->refresh();
+    // 20260925 ZJH P3 复查 R8：参数被别处改了（节点设置窗口判定页、编辑器属性表、运行画面直改上下限、本表自己），
+    // 停在第 ④ 步时总表按方案现值重建——否则表上显示旧值，「没改」的判断会吞掉用户的输入，上下限校验对着旧值做。
+    // **延后一拍**：本函数可能正处在总表自己 writeLimit 发出的信号里，当场重建会抽走它手里那一行
+    if (m_pLimitSheet && m_pLimitSheet->isVisible()) {
+        QTimer::singleShot(0, this, [this] { if (m_pLimitSheet->isVisible()) refreshLimitSheet(true); });
+    }
 }
 
 void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {

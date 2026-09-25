@@ -503,7 +503,11 @@ private:
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计
-    void refreshLimitSheet();                  // 20260925 ZJH B8：按当前工位重建总表（进这一步、换工位、图集跑完时）
+    // 20260925 ZJH B8：按当前工位重建总表（进这一步、换工位、图集跑完时）。
+    // 20260925 ZJH P3 复查 R8：bKeepMeasured = 别处改了参数引起的重建——限值取方案现值，产线实测沿用开表时的快照
+    // （SPC 一改限就清零，重新取就只剩一两件，开着的表不该跟着缩）
+    void refreshLimitSheet(bool bKeepMeasured = false);
+    QHash<QString, QVector<double>> m_mapLineSnapshot;   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
     // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
     // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
     void placeSetupRightColumn();

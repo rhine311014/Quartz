@@ -42,7 +42,14 @@ struct LimitSheetRow {
     bool      bOutside = false;    // 实测极值越出了当前限值（图集、产线两种都算）
     bool      bHasImageSet = false;
     ItemStats imageSet;            // 图集那份统计（「按图集定限」要用）
+    // 20260925 ZJH P3 复查 R8：产线近期的逐件值（开表那一刻的快照）。限值一改，超限件数要按它重算——
+    // 原先只按极值估（max(1, 旧值)），收紧到 20 件超限还写「1 件超限」
+    QVector<double> vecLine;
 };
+
+// 20260925 ZJH P3 复查 R8：按行里现在的限值（dMin/dMax）重算实测那几项：图集优先（只有极值，重算越限标记），
+// 没有图集按 vecLine 用 limitImpact 重算样本数、极值与超限件数；两样都没有 = 未运行。建表、改限、撤回之后都调它
+void recomputeSeen(LimitSheetRow& row);
 
 // 20260925 ZJH 产线近期实测：给 (节点, 检查项名) 返回这一项最近的值（与 SpcStore 的键口径一致），没有返回空
 using LineValuesFn = std::function<QVector<double>(const QString& strNode, const QString& strItem)>;

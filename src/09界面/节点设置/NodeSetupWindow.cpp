@@ -1942,6 +1942,9 @@ int NodeSetupWindow::revokeOnDowngrade() {
 
 void NodeSetupWindow::abandonForNewSolution() {
     m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
+    // 20260925 ZJH P3 复查 R8：图集统计也属于旧配方（别的产品的实测），判定页「按图集」不能拿它给新配方定限
+    m_vecStats.clear();
+    m_strStatsStation.clear();
     if (!isVisible()) return;   // 没开：丢掉快照就够了
     QZ_LOGI("NodeSetupWindow", QStringLiteral("换了配方，节点设置窗口（%1/%2）已关闭，未回滚").arg(m_strStation, m_strNode));
     close();   // closeEvent 收掉图上交互、作废在途试跑、放开钉住的帧
