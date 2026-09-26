@@ -281,3 +281,63 @@ TEST_CASE("P4: rebindAfterReorder——跟着线走的改读新上游；手工�
                                                        {QStringLiteral("卡尺"), QStringLiteral("预处理.image")}};
     CHECK(vecK == vecWantK);
 }
+
+// 20260927 ZJH P4 复查（wf_f98c4cab-110）：换位只判加边终点漏掉的两类
+TEST_CASE("P4-R1: rebindAfterReorder——经不出图节点继承的更下游跟着改；被越过者读第二个前驱时按它跟的那条") {
+    // 逐根连线：图像源→预处理1→预处理2→定位（不出图）→卡尺。卡尺连线时抄的是定位读的 预处理2.image（显式）。
+    // 预处理2 上移后定位改读 预处理1.image——卡尺必须跟着改，不然定位与卡尺读成两张图
+    Flow f;
+    FlowNode pre1 = mk(QStringLiteral("预处理1"), QStringLiteral("Preprocess"));
+    pre1.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode pre2 = mk(QStringLiteral("预处理2"), QStringLiteral("Preprocess"));
+    pre2.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理1.image"));
+    FlowNode loc = mk(QStringLiteral("定位"), QStringLiteral("ShapeMatch"));
+    loc.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理2.image"));
+    FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理2.image"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << pre1 << pre2 << loc << cal;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理1")} << FlowEdge{QStringLiteral("预处理1"), QStringLiteral("预处理2")}
+            << FlowEdge{QStringLiteral("预处理2"), QStringLiteral("定位")} << FlowEdge{QStringLiteral("定位"), QStringLiteral("卡尺")};
+    REQUIRE(imageKeyForUpstream(f, reg(), QStringLiteral("定位")) == QStringLiteral("预处理2.image"));   // 夹具前提：卡尺是跟着线走的
+    ReorderPlan plan;
+    REQUIRE(planSwapInChain(f, QStringLiteral("预处理2"), true, &plan, nullptr));
+    const QVector<QPair<QString, QString>> vecWant = {{QStringLiteral("预处理2"), QStringLiteral("图像源.image")},
+                                                      {QStringLiteral("预处理1"), QStringLiteral("预处理2.image")},
+                                                      {QStringLiteral("定位"), QStringLiteral("预处理1.image")},
+                                                      {QStringLiteral("卡尺"), QStringLiteral("预处理1.image")}};
+    CHECK(rebindAfterReorder(f, reg(), plan.vecRemove, plan.vecAdd) == vecWant);
+
+    // 被越过的预处理有两个前驱、读的是后连的相机B：锐化上移后接手这个位置，读相机B；预处理改读锐化
+    Flow g;
+    FlowNode preG = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));
+    preG.params.set(QStringLiteral("imageFrom"), QStringLiteral("相机B.image"));
+    FlowNode sharpG = mk(QStringLiteral("锐化"), QStringLiteral("Preprocess"));
+    sharpG.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    g.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("相机B"), QStringLiteral("ImageSource")) << preG << sharpG;
+    g.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("相机B"), QStringLiteral("预处理")}
+            << FlowEdge{QStringLiteral("预处理"), QStringLiteral("锐化")};
+    ReorderPlan planG;
+    REQUIRE(planSwapInChain(g, QStringLiteral("锐化"), true, &planG, nullptr));
+    const QVector<QPair<QString, QString>> vecWantG = {{QStringLiteral("锐化"), QStringLiteral("相机B.image")},
+                                                       {QStringLiteral("预处理"), QStringLiteral("锐化.image")}};
+    CHECK(rebindAfterReorder(g, reg(), planG.vecRemove, planG.vecAdd) == vecWantG);
+
+    // 不相干的旁支（图像源→找圆，读 图像源.image）：拓扑序走到它也不动
+    Flow h = f;
+    FlowNode circle = mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"));
+    circle.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    h.nodes << circle;
+    h.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆")};
+    ReorderPlan planH;
+    REQUIRE(planSwapInChain(h, QStringLiteral("预处理2"), true, &planH, nullptr));
+    CHECK(rebindAfterReorder(h, reg(), planH.vecRemove, planH.vecAdd) == vecWant);
+}
+
+// 20260927 ZJH P4 复查：撤销要写回的「旧有效值」——没写就是规格缺省，不是空串
+TEST_CASE("P4-R1: effectiveImageFrom——写了取写的，没写取规格缺省，不吃图的是空串") {
+    FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    CHECK(effectiveImageFrom(reg(), cal) == QStringLiteral("图像源.image"));
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    CHECK(effectiveImageFrom(reg(), cal) == QStringLiteral("预处理.image"));
+    CHECK(effectiveImageFrom(reg(), mk(QStringLiteral("判定"), QStringLiteral("Judge"))).isEmpty());
+}

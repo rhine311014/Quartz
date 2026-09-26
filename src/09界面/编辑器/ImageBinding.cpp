@@ -12,9 +12,8 @@ namespace {
 // 20260918 ZJH 两个键名各自只出现一次：写错一个字母就是"连线看着连上了、参数纹丝不动"，而且不报错
 const QLatin1String kKeyImageFrom("imageFrom");
 const QLatin1String kFieldImage("image");
+}   // namespace
 
-// 20260927 ZJH P4：节点此刻实际读哪张图——参数里写了就是它，没写（稀疏配方）就是规格缺省。
-// 随仓库发的示例配方吃图节点都没写 imageFrom，按缺省读「图像源.image」；把「没写」当空串，会把跟着线走的节点当成「没在读这条链」
 QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::FlowNode& node) {
     if (node.params.contains(kKeyImageFrom)) return node.params.value(kKeyImageFrom).toString();
     for (const abi::ParamSpec& spec : registry.paramSpecs(node.strType)) {
@@ -22,7 +21,6 @@ QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::F
     }
     return QString();   // 规格里没有这个键：不吃图
 }
-}   // namespace
 
 bool nodeTakesImageInput(const vision::ToolRegistry& registry, const QString& strType) {
     for (const abi::ParamSpec& spec : registry.paramSpecs(strType)) {
@@ -117,26 +115,45 @@ QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff,
         }
     }
     for (const vision::FlowEdge& e : vecAdd) flowAfter.edges.push_back(e);
-    // 按加边顺序（进入边、两者之间、离开边 = 自上而下）逐个判：下游不出图的节点照抄上游的输入图键，上游先改好下游才继承得对
-    QSet<QString> setSeen;   // 每个节点只判一次：换上来的节点会接手被越过者的**全部**前驱（多条加边指向它），按首前驱那条定
-    for (const vision::FlowEdge& eAdd : vecAdd) {
-        if (setSeen.contains(eAdd.strTo)) continue;   // 已按它的首前驱判过
-        setSeen.insert(eAdd.strTo);
-        const vision::FlowNode* pBefore = flowEff.node(eAdd.strTo);
-        // 节点不在 / 不吃图 / 多键（顺序有语义，连线给不了）：不动
-        if (!pBefore || !nodeTakesImageInput(registry, pBefore->strType) || imageInputIsMultiKey(registry, pBefore->strType)) continue;
-        QString strOldPred;   // 换位之前它从哪条线进来
-        for (const vision::FlowEdge& eRm : vecRemove) {
-            if (eRm.strTo == eAdd.strTo) { strOldPred = eRm.strFrom; break; }
+    // 20260927 ZJH P4 复查（wf_f98c4cab-110）：原先只判加边的终点、且按「第一条旧入边」认跟的是谁，漏两类：
+    //   · 更下游经不出图节点继承来的显式键（图像源→预处理1→预处理2→定位→卡尺，卡尺连线时抄的是定位读的 预处理2.image）
+    //     换位后定位改了、卡尺没改，两者读成两张图；
+    //   · 被越过的节点有多个前驱、读的是后连的那条，首前驱判据把它当成手工指定。
+    // 改成：按换位后的拓扑序走**每个**节点；「跟着线走」= 它读的正是**某个**前驱那条链给的图（换位前算）；
+    // 跟的那条线还在就接着跟它（那条链上游可能变了），换掉了就跟占了那个位置的新前驱。上游先算、改绑写进副本，下游继承的才是改后的值
+    // 换位之前这个节点跟的是哪个前驱；空 = 没在跟线走（手工指定 / 不吃图 / 多键 / 没有前驱）
+    const auto fnFollowed = [&flowEff, &registry](const QString& strNode) -> QString {
+        const vision::FlowNode* pNode = flowEff.node(strNode);
+        if (!pNode || !nodeTakesImageInput(registry, pNode->strType) || imageInputIsMultiKey(registry, pNode->strType)) return QString();
+        const QString strCur = effectiveImageFrom(registry, *pNode);
+        if (strCur.isEmpty()) return QString();
+        for (const QString& strPred : flowEff.predecessors(strNode)) {
+            if (imageKeyForUpstream(flowEff, registry, strPred) == strCur) return strPred;   // 读的正是这条链给的图
         }
-        if (strOldPred.isEmpty() || strOldPred == eAdd.strFrom) continue;   // 进来的线没换：不动
-        const QString strCur = effectiveImageFrom(registry, *pBefore);
-        // 没在读原前驱那条链的图（手工指到了别处）：不动。与删线改绑同一判据
-        if (strCur.isEmpty() || strCur != imageKeyForUpstream(flowEff, registry, strOldPred)) continue;
-        const QString strNew = imageKeyForUpstream(flowAfter, registry, eAdd.strFrom);
-        if (strNew.isEmpty() || strNew == strCur) continue;   // 新链出不了图（保持原值让算子照常报错）/ 本来就对
-        flowAfter.node(eAdd.strTo)->params.set(kKeyImageFrom, strNew);   // 更下游不出图时继承的是改后的值
-        vecOut.push_back({eAdd.strTo, strNew});
+        return QString();
+    };
+    QString strErr;
+    const QStringList lstOrder = vision::Flow::topoOrder(flowAfter, &strErr);   // 成环（不该发生）时为空：谁都不改
+    for (const QString& strNode : lstOrder) {
+        const QString strFollowed = fnFollowed(strNode);
+        if (strFollowed.isEmpty()) continue;
+        const QStringList lstPredsAfter = flowAfter.predecessors(strNode);
+        QString strNewPred;   // 换位之后该跟的前驱
+        if (lstPredsAfter.contains(strFollowed)) {
+            strNewPred = strFollowed;                 // 跟的那条线还在：接着跟它
+        } else if (lstPredsAfter.size() == 1) {
+            strNewPred = lstPredsAfter.first();       // 那条线换成了唯一一条新线（被越过者、被越过者的后继）
+        } else if (!lstPredsAfter.isEmpty()) {
+            // 移上来的节点接手了被越过者的全部前驱：被越过者当时跟哪条，它就跟哪条（它占的是被越过者原来的位置）
+            const QString strHeir = fnFollowed(strFollowed);
+            strNewPred = lstPredsAfter.contains(strHeir) ? strHeir : lstPredsAfter.first();
+        }
+        if (strNewPred.isEmpty()) continue;   // 换完没有前驱了（成了链首）：保持原值，让算子照常报错
+        const QString strCur = effectiveImageFrom(registry, *flowEff.node(strNode));
+        const QString strNew = imageKeyForUpstream(flowAfter, registry, strNewPred);
+        if (strNew.isEmpty() || strNew == strCur) continue;   // 新链出不了图（保持原值）/ 本来就对（不相干的节点都走这里）
+        flowAfter.node(strNode)->params.set(kKeyImageFrom, strNew);   // 更下游不出图时继承的是改后的值
+        vecOut.push_back({strNode, strNew});
     }
     return vecOut;   // 空 = 谁都不用改
 }

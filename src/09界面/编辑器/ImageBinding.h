@@ -57,11 +57,16 @@ bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, co
 QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strFrom,
                                  const QString& strTo, const QStringList& lstLeft);
 
+// 20260927 ZJH P4：节点此刻实际读哪张图——参数里写了就是它，没写（稀疏配方）就是规格缺省；规格里没有这个键返回空串。
+// 随仓库发的示例配方吃图节点都没写 imageFrom，按缺省读「图像源.image」；把「没写」当空串，会把跟着线走的节点当成「没在读这条链」，
+// 撤销时要写回的旧值也会变成空串。判「跟没跟线」、给 SetImageInputCommand 传旧有效值，一律用它
+QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::FlowNode& node);
+
 // 20260927 ZJH P4：清单里上移 / 下移（直线段里换位）之后，哪些节点的输入图要跟着改读。
 //   flowEff —— **换位之前**的有效流程；vecRemove / vecAdd —— FlowReorder 出的换位计划（先删后加，加的顺序即自上而下）
-// 与删线改绑同一判据：只动「原先读的正是原前驱那条链给的图」的节点（跟着线走的，没写 imageFrom 按规格缺省算），
-// 改成新前驱那条链给的图；手工指到别处的、不吃图的、多键的不动；新链出不了图就保持原值（让算子照常报错）。
-// 返回 <节点, 新图键>，按加边顺序、只含真要改的
+// 判据：按换位后的拓扑序走每个节点，只动「原先读的正是某个前驱那条链给的图」的节点（跟着线走的，没写 imageFrom 按规格缺省算）；
+// 跟的那条线还在就接着跟（链上游可能变了——经不出图节点继承来的更下游也跟着改），换掉了就跟占了那个位置的新前驱。
+// 手工指到别处的、不吃图的、多键的不动；新链出不了图就保持原值（让算子照常报错）。返回 <节点, 新图键>，按拓扑序、只含真要改的
 QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff, const vision::ToolRegistry& registry,
                                                     const QVector<vision::FlowEdge>& vecRemove, const QVector<vision::FlowEdge>& vecAdd);
 

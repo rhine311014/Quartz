@@ -409,7 +409,8 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
     // 每个写动作都经模型 + 命令，见 FlowCanvasModel::setNodeParams 那条注释）
     if (!m_pModel || !m_pRegistry) return;
     // 20260926 ZJH D1-A1：沿**有效**流程上溯（上游节点照抄它自己的输入图键时，要的是面板调过之后的那个）
-    const QString strKey = imageKeyForUpstream(m_pModel->effectiveFlow(), *m_pRegistry, strFrom);
+    const vision::Flow flowEff = m_pModel->effectiveFlow();   // 20260927 ZJH P4 复查：算一次，旧有效值也从它取
+    const QString strKey = imageKeyForUpstream(flowEff, *m_pRegistry, strFrom);
     if (strKey.isEmpty()) return;                                   // 上游那条链一张图都出不来
     if (!nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo))) return;   // 判定 / PLC 这类不吃图的节点：不碰
     // 20260923 ZJH **多键的算子（景深融合 / 光度立体）：一个字都不碰，但要说一句话。**
@@ -424,8 +425,11 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
         return;
     }
     if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对（有效值）：不写、不记撤销
-    // 20260926 ZJH D1-A1：旧有效值在这里（命令入栈之前）取好传进去——跨过一次应用再撤销时要写回它
-    m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey, m_pModel->effectiveParam(strTo, QStringLiteral("imageFrom"))));
+    // 20260926 ZJH D1-A1：旧有效值在这里（命令入栈之前）取好传进去——跨过一次应用再撤销时要写回它。
+    // 20260927 ZJH P4 复查：没写 imageFrom 的节点按规格缺省算（原先传 invalid，跨应用撤销什么都不做，线撤了参数还指着上游）
+    const vision::FlowNode* pToEff = flowEff.node(strTo);
+    const QVariant varOld = pToEff ? QVariant(effectiveImageFrom(*m_pRegistry, *pToEff)) : QVariant();
+    m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey, varOld));
     emit hinted(QStringLiteral("「%1」的输入图已接到 %2").arg(strTo, strKey));
 }
 
@@ -454,7 +458,8 @@ bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPe
         for (const vision::FlowEdge& e : m_pModel->flow().edges) {
             if (e.strFrom != strName) continue;                       // 只管它的**下游**
             const vision::FlowNode* pDown = flowEff.node(e.strTo);
-            if (!pDown || pDown->params.value(QStringLiteral("imageFrom")).toString() != strMyImageKey) continue;   // 没在读它的图：不碰（用户可能手工指到了别处）
+            // 没在读它的图：不碰（用户可能手工指到了别处）。20260927 ZJH P4 复查：没写 imageFrom 按规格缺省算，与删线 / 换位同一口径
+            if (!pDown || effectiveImageFrom(*m_pRegistry, *pDown) != strMyImageKey) continue;
             // 改绑到它自己的首前驱那条链（它读哪张，下游就接着读哪张）；没有前驱就保持原值，
             // 让算子照常报错——那比悄悄换成一张不相干的图诚实
             const QString strNew = lstPredsOfDying.isEmpty()
@@ -541,7 +546,8 @@ void FlowCanvas::disconnectWithRebind(const QString& strFrom, const QString& str
     QString strRebind, strOld;
     if (m_pRegistry) {
         const vision::Flow flowEff = m_pModel->effectiveFlow();
-        if (const vision::FlowNode* pDown = flowEff.node(strTo)) strOld = pDown->params.value(QStringLiteral("imageFrom")).toString();
+        // 20260927 ZJH P4 复查：没写 imageFrom 按规格缺省算——原先取原始参数，稀疏节点传空串，跨应用撤销把 imageFrom 写成 ""
+        if (const vision::FlowNode* pDown = flowEff.node(strTo)) strOld = effectiveImageFrom(*m_pRegistry, *pDown);
         // 剩下的前驱 = 断了这条之后还连着的，再去掉同一批里也要删的线（框选删掉全部入线时结果不随集合遍历顺序变）
         QStringList lstLeft;
         for (const QString& strPred : m_pModel->flow().predecessors(strTo)) {
@@ -1345,10 +1351,13 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     // 各节点读的还是旧上游——A、B 都是预处理时，换完的顺序在画布上看着对，实际执行的图像处理顺序一点没变，而且不报错。
     // 换位**之前**按有效流程算好（草稿对已有节点是装载时的旧值）；旧有效值也此刻取好传进命令，跨过一次应用再撤销时写回它
     QVector<QPair<QString, QString>> vecRebind;   // <节点, 新图键>
-    QHash<QString, QVariant> mapOldEff;           // 节点 → 改绑前的有效 imageFrom（没写 = invalid）
+    QHash<QString, QVariant> mapOldEff;           // 节点 → 改绑前的有效 imageFrom（没写按规格缺省：跨应用撤销要写得回去）
     if (m_pRegistry) {
-        vecRebind = rebindAfterReorder(m_pModel->effectiveFlow(), *m_pRegistry, plan.vecRemove, plan.vecAdd);
-        for (const auto& pr : vecRebind) mapOldEff.insert(pr.first, m_pModel->effectiveParam(pr.first, QStringLiteral("imageFrom")));
+        const vision::Flow flowEff = m_pModel->effectiveFlow();
+        vecRebind = rebindAfterReorder(flowEff, *m_pRegistry, plan.vecRemove, plan.vecAdd);
+        for (const auto& pr : vecRebind) {
+            if (const vision::FlowNode* pNode = flowEff.node(pr.first)) mapOldEff.insert(pr.first, effectiveImageFrom(*m_pRegistry, *pNode));
+        }
     }
     m_pModel->undoStack()->beginMacro((bUp ? QStringLiteral("上移「%1」") : QStringLiteral("下移「%1」")).arg(strName));
     for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
