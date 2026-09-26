@@ -206,6 +206,7 @@ private:
     void                       refreshCursorReadout();
     void                       scheduleReadoutRefresh();
     QPoint                     m_ptReadoutPending;
+    QPoint                     m_ptReadoutEmitted;   // 20260926 ZJH P3 复查 R11：最近一次真发的位置；尾沿等于它就不补（否则盖回旧点）
     bool                       m_bTailPending = false;
     int                        m_nTailGen = 0;
     bool                       m_bReadoutRefreshPending = false;

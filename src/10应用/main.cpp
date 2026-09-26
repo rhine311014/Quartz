@@ -470,14 +470,20 @@ int main(int argc, char* argv[]) {
                          if (strNode.isEmpty()) return;
                          setup.open(strStation, strNode, QString(), QString(), pFrame);
                      });
+    // 20260926 ZJH P3 复查 R11：换型时若图集批次还在跑，它跑完的统计属于**旧配方**——R8 在换型时清掉了统计，
+    // 这条在途批次跑完又会把旧产品的实测灌回新配方（总表与判定页据此「按图集」定限）。换型处置真时置这个标记并
+    // cancel，两个 finished 处理器看到标记就整批丢掉并清标记；面板在批次跑着时不给再起一批，不会误吞下一批
+    bool bBatchStale = false;
     // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给设置窗口的判定页（「按图集」按极值 ± 边距 定上下限）
     QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &setup,
                      [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         if (bBatchStale) return;   // 旧配方的批次：不喂（标记由下面主窗口那条处理器清，它排在后面）
                          setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
     // 20260925 ZJH B8：同一份统计也交给主窗口——调机态「④ 判定」上下限总表的实测列优先用它
     QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &window,
                      [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         if (bBatchStale) { bBatchStale = false; return; }   // 同上；两条处理器按连接顺序跑，这条在后，由它清标记
                          window.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
@@ -746,6 +752,12 @@ int main(int argc, char* argv[]) {
         box.setInformativeText(QStringLiteral("现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
         QPushButton* pNow = box.addButton(QStringLiteral("现在修改"), QMessageBox::AcceptRole);
         QPushButton* pLater = box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
+        // 20260926 ZJH P3 复查 R11：QMessageBox 会把**唯一的 RejectRole 按钮**自动当逃逸键——按 Esc、点标题栏 ×
+        // 都等于点了「稍后」，这个账户从此不再弹框。另加一颗藏起来的 RejectRole 按钮显式当逃逸键：Esc / × 落到它上面，
+        // 既不是「现在修改」也不是「稍后」，走下面「被关掉：只提醒，下次还问」那一支
+        QPushButton* pEscape = box.addButton(QStringLiteral("关闭"), QMessageBox::RejectRole);
+        pEscape->hide();
+        box.setEscapeButton(pEscape);
         box.setDefaultButton(pNow);
         box.exec();
         // 20260925 ZJH P3 复查 R9：**只有本人点了「稍后」才记名单**。框被程序关掉（闲置降权会先 reject 开着的模态框）
@@ -1102,6 +1114,14 @@ int main(int argc, char* argv[]) {
     // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &setup,
                      [&setup] { setup.abandonForNewSolution(); });
+    // 20260926 ZJH P3 复查 R11：在途的图集批次作废（见 bBatchStale 的注释）。只在真有批次在跑时置标记，
+    // 否则会把换型之后用户起的第一批吞掉
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
+        if (!batchRunner.busy()) return;
+        bBatchStale = true;
+        batchRunner.cancel();
+        QZ_LOGI("main", QStringLiteral("换型时图集批次还在跑：已取消，这一批的统计作废"));
+    });
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,
                      [loadLayoutSet, &linkAsm, &solution, &window] {

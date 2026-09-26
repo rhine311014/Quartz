@@ -37,12 +37,14 @@ void RemoveNodeCommand::redo() {
             const vision::FlowEdge& e = flow.edges[i];
             if (e.strFrom == m_strName || e.strTo == m_strName) m_vecEdges.push_back({e, i});
         }
+        m_mapLiveErased = m_model.liveMappingsOf(m_strName);   // 20260926 ZJH P3 复查 R11：removeNode 会擦掉它们
         m_bSnapshot = true;
     }
     m_model.removeNode(m_strName);
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
+    m_model.restoreLiveMappings(m_mapLiveErased);   // 20260926 ZJH P3 复查 R11：节点回来了，它「在方案里叫什么」也得回来
 }
 
 // ---------------------------------------------------------------- 移节点

@@ -804,12 +804,17 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
             QTimer::singleShot(34, this, [this, nGen] {
                 m_bTailPending = false;
                 if (nGen != m_nTailGen || !underMouse()) return;   // 已经离开控件：不补
+                // 20260926 ZJH P3 复查 R11：这期间已经有一下真发过、而且就是最新的位置——不补，否则把更早的点盖回去
+                if (m_ptReadoutPending == m_ptReadoutEmitted) return;
                 emitCursorReadout(m_ptReadoutPending, true);
             });
         }
         return;
     }
     m_nLastReadoutMs = nNow;
+    // 20260926 ZJH P3 复查 R11：真发的这一下就是最新位置——在途的尾沿据此判断自己已经没必要补
+    m_ptReadoutPending = ptWidget;
+    m_ptReadoutEmitted = ptWidget;
     // 当前底图：静态会话（节点设置窗口的工作图、编辑掩模）画的是 m_hoStatic，否则是实况帧
     // 20260925 ZJH B5：有替身时读替身（画面上是它），前缀写替身的名字
     const HalconCpp::HImage hoImg = displayedImage();

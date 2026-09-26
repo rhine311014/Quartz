@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 08:28 - P3 复查 R11 修复提交的复查
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/运行画面/StatusFooter.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 R7–R10 四个修复提交再做一轮对抗复查（workflow wf_03c95c61-9c5），确认 6 条全修。① medium：改名后删掉节点，映射条目不清，再把别的节点改成同名就有两条同值映射、liveNameOf 随机命中——removeNode 擦掉指着它的条目，RemoveNodeCommand 撤销时放回（liveMappingsOf / restoreLiveMappings），renameNode 在「接着改」之前先擦值等于新名的陈旧条目。② 「选…」试跑值列：候选按方案名列、值表按草稿名存，改过名的节点显示错值——值提供者先经 curNameOf 换成草稿名。③ 换型时在途的图集批次跑完把旧配方的统计灌回新配方——换型时若批次在跑就 cancel 并置 bBatchStale，两个 finished 处理器丢掉那一批。④ 读数尾沿会把更早的点盖回去——真发时记下位置，尾沿等于它就不补。⑤ 弱口令框 Esc / × 被 QMessageBox 当成唯一的 RejectRole「稍后」——加一颗藏起来的逃逸按钮。⑥ 底栏通信格与提示平分压缩、断开红字被压成「…」——通信格按全文给封顶 320 px 的最小宽，压缩先落到提示
+- **关联功能**: 编辑器改名 / 图集 / 像素读数 / 权限 / 底栏
+
 ### 08:14 - 测试不再污染现场审计日志
 - **修改文件**: `src/tests/TestHostApi.cpp`
 - **修改类型**: 修改（缺陷）

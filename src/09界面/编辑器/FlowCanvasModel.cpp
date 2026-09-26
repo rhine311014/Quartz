@@ -115,6 +115,24 @@ QString FlowCanvasModel::liveNameOf(const QString& strCur) const {
     return strCur;   // 没改过名：方案里同名
 }
 
+QString FlowCanvasModel::curNameOf(const QString& strLive) const {
+    return m_mapLiveToCur.value(strLive, strLive);
+}
+
+QHash<QString, QString> FlowCanvasModel::liveMappingsOf(const QString& strCur) const {
+    QHash<QString, QString> map;
+    for (auto it = m_mapLiveToCur.constBegin(); it != m_mapLiveToCur.constEnd(); ++it) {
+        if (it.value() == strCur) map.insert(it.key(), it.value());
+    }
+    return map;
+}
+
+void FlowCanvasModel::restoreLiveMappings(const QHash<QString, QString>& map) {
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        if (m_flow.node(it.value())) m_mapLiveToCur.insert(it.key(), it.value());   // 值指的节点得真在草稿里（撤销删除之后它在）
+    }
+}
+
 vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
     vision::Flow merged = m_flow;   // 20260908 ZJH 拓扑、边、坐标全部以草稿为准
     for (vision::FlowNode& node : merged.nodes) {
@@ -187,6 +205,11 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     }
     if (nIdx < 0) return false;   // 20260907 ZJH 节点不存在：不当异常处理，直接告知调用方"没删成"
     m_flow.nodes.remove(nIdx);    // 删掉节点本体
+    // 20260926 ZJH P3 复查 R11：映射里指着它的条目一并擦（理由见头文件 liveMappingsOf）。要撤销的调用方先用
+    // liveMappingsOf 拍下来。删掉之后再拖一个同名节点，按既有设计它就是方案里的同名节点（没有映射 = 同名）
+    for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end();) {
+        if (it.value() == strName) it = m_mapLiveToCur.erase(it); else ++it;
+    }
     // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
     // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
     // 20260907 ZJH 终审 m4：循环变量用 qsizetype 而不是 int——QVector::size() 在 Qt 6 返 qsizetype
@@ -223,6 +246,12 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
     if (bRewriteRefs) {
         const vision::NodeNameMap mapOne{{strOld, strNew}};
         for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne);
+    }
+    // 20260926 ZJH P3 复查 R11：值等于 strNew 的陈旧条目先擦——strNew 改名前是空着的名字（上面查过），任何指着它的
+    // 条目都是某个已删节点留下的；留着就有两条同值映射（removeNode 已经会擦，这里是第二道）。
+    // **必须排在下面「接着改」那一步之前**：那一步会把某条的值改成 strNew，擦在它后面会把它误擦掉
+    for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end();) {
+        if (it.value() == strNew) it = m_mapLiveToCur.erase(it); else ++it;
     }
     // 20260925 ZJH B2：记下方案名 → 现名。已经改过一次的（值等于 strOld）接着改；改回方案里的原名就删掉这条
     // 20260925 ZJH P3 复查 R7：**只给方案里有的节点记**。strOld 既不是某条映射的现名、也不在装载时的名单里，

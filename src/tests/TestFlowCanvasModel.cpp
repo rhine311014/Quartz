@@ -398,3 +398,37 @@ TEST_CASE("B2 改名撤销: 参数整份还原，悬空的同名引用不被反�
     CHECK(m.flow().node(QStringLiteral("判定"))->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("左卡尺;左卡尺"));
 }
 
+// 20260926 ZJH P3 复查 R11（medium）：改名后删掉节点，映射条目不清——再把别的节点改成同一个名字就有两条同值映射，
+// liveNameOf 按 QHash 顺序随机命中，应用时把方案里老卡尺的参数套到另一个节点上。删了要擦、撤销删除要放回
+TEST_CASE("P3 复查 R11: 删掉改过名的节点擦掉映射，撤销删除放回；方案名换草稿名") {
+    FlowCanvasModel m;
+    Flow f = b2LiveFlow();
+    FlowNode cal2; cal2.strName = QStringLiteral("卡尺2"); cal2.strType = QStringLiteral("Caliper");
+    cal2.params.set(QStringLiteral("threshold"), 30.0);
+    f.nodes << cal2;
+    m.load(f, registry());
+    Flow live = f;
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 55.0);
+    live.node(QStringLiteral("卡尺2"))->params.set(QStringLiteral("threshold"), 66.0);
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    CHECK(m.curNameOf(QStringLiteral("卡尺")) == QStringLiteral("左卡尺"));     // 方案名 → 草稿名
+    CHECK(m.curNameOf(QStringLiteral("判定")) == QStringLiteral("判定"));       // 没改过：它自己
+
+    RemoveNodeCommand cmd(m, QStringLiteral("左卡尺"));
+    cmd.redo();                                                                  // 删掉改过名的节点
+    CHECK(m.liveMappingsOf(QStringLiteral("左卡尺")).isEmpty());                 // 映射擦干净
+    REQUIRE(m.renameNode(QStringLiteral("卡尺2"), QStringLiteral("左卡尺"), &strErr));   // 另一个节点占了这个名字
+    CHECK(m.liveNameOf(QStringLiteral("左卡尺")) == QStringLiteral("卡尺2"));    // 修复前：可能随机答「卡尺」
+    Flow merged = m.flowForApply(live);
+    CHECK(merged.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(66.0));
+
+    // 撤销两步：改名撤回、删除撤回 → 老卡尺回来，它「在方案里叫卡尺」也要回来
+    REQUIRE(m.renameNode(QStringLiteral("左卡尺"), QStringLiteral("卡尺2"), &strErr));
+    cmd.undo();
+    CHECK(m.liveNameOf(QStringLiteral("左卡尺")) == QStringLiteral("卡尺"));
+    merged = m.flowForApply(live);
+    CHECK(merged.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    CHECK(merged.node(QStringLiteral("卡尺2"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(66.0));
+}
+

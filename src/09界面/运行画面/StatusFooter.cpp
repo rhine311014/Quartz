@@ -121,6 +121,10 @@ void StatusFooter::setCommChip(const CommChip& chip) {
         return;
     }
     m_pCommChip->setChipText(chip.strText);   // 窄了省略；通道明细本来就在悬停提示里
+    // 20260926 ZJH P3 复查 R11：Qt 的布局把压缩量在可压项之间**等分**——提示与通信格都是会让路的标签，一条长提示
+    // 出现时红字「PLC1 断开 03:12」会跟着被压成「…」。给通信格一个按全文算、封顶的最小宽：封顶以内它不让路，
+    // 压缩全落到提示上；封顶之外（通道名离谱地长）仍省略，主窗口不会被撑出屏幕
+    m_pCommChip->setMinimumWidth(qMin(m_pCommChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
     m_pCommChip->setToolTip(chip.strTip);
     // 20260925 ZJH 断开用红字（与判 NG 同一个文字色令牌）；全通走 #chip 的缺省次要色——常驻但不抢眼
     m_pCommChip->setStyleSheet(chip.nTone == 2

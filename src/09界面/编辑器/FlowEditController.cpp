@@ -96,7 +96,12 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260925 ZJH P3 复查 R7：上游候选**不再**按草稿算——面板写的是正在跑的方案（setParam 当场热更新），
     // 候选却来自草稿，就能选到一个只在草稿里、还没应用的节点：产线判定引用一个不存在的节点，应用之前每件都判 NG。
     // 不注入流程提供者，面板退回用方案现行流程（候选与写入同一个命名空间）；代价：刚连还没应用的线不算上游
-    m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
+    // 20260926 ZJH P3 复查 R11：候选按方案名列（R7 改的），试跑值表按草稿名存——改过名的节点先换成草稿名再查
+    m_pProps->setFieldValueProvider([this](const QString& strKey) {
+        const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));
+        const QString strCur = nDot > 0 ? m_model.curNameOf(strKey.left(nDot)) + strKey.mid(nDot) : strKey;
+        return scalarPreview(m_mapLastScalars.value(strCur));
+    });
     // 20260925 ZJH B2 第三段：右栏包成「参数｜结果」两页。「结果」列选中节点的全部输出与上一次试跑值——
     // 用「选…」引用它之前先看一眼它都产出了什么
     m_pResult = new NodeResultView(this);

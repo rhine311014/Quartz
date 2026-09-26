@@ -67,6 +67,14 @@ public:
     // 公开给编辑器：属性面板改的是**方案**，选中草稿里的节点时要先换成方案名再去方案里找——按草稿名找，
     // 改名后新拖进来的同名节点会打开并改写方案里那个老节点
     QString liveNameOf(const QString& strCur) const;
+    // 20260926 ZJH P3 复查 R11：反向——方案名 → 草稿里现在的名字（没改过就是它自己）。「选…」窗的试跑值列要用：
+    // 候选按方案名列，试跑值表按草稿名存，改过名的节点原先查不到值（或查到占了旧名的新节点的值）
+    QString curNameOf(const QString& strLive) const;
+    // 20260926 ZJH P3 复查 R11：删节点时映射里指着它的条目一并擦掉（removeNode 内部做），撤销删除要把它们放回来——
+    // 不擦的话「卡尺→左卡尺」删掉左卡尺后条目留着，再把别的节点改名「左卡尺」就有两条同值映射，liveNameOf 按
+    // QHash 顺序随机命中，应用时把方案里老卡尺的参数套到另一个节点上。这一对给 RemoveNodeCommand 用
+    QHash<QString, QString> liveMappingsOf(const QString& strCur) const;   // 值等于 strCur 的条目（正常 0 或 1 条）
+    void restoreLiveMappings(const QHash<QString, QString>& map);
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
