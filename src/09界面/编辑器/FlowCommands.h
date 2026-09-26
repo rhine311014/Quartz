@@ -117,8 +117,7 @@ public:
 private:
     FlowCanvasModel&  m_model;
     vision::FlowEdge  m_edgeOld, m_edgeNew;
-    int               m_nIndex = -1;       // 旧边所在下标（每次 redo 现取）
-    bool              m_bDropOnly = false; // 20260927 ZJH P4-R3：新边已经有了（配方里带重复边）——旧边只删不换
+    int               m_nIndex = -1;   // 旧边所在下标（每次 redo 现取；-1 = 这一次 redo 什么都没做，undo 也不动）
 };
 
 // 20260914 ZJH 改名。bApplied：画布已经 renameNode 成功（重名/空名它当场提示）

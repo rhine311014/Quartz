@@ -117,10 +117,9 @@ QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff,
     if (vecRemove.size() == vecAdd.size()) {
         for (qsizetype i = 0; i < vecRemove.size(); ++i) {
             const qsizetype n = fnIndexOf(vecRemove[i]);
-            if (n < 0) continue;
-            // 20260927 ZJH P4-R3：新边已经有了（配方带重复边）：旧边只删不换，与 ReplaceEdgeCommand 同一判据
-            if (fnIndexOf(vecAdd[i]) >= 0) flowAfter.edges.remove(n);
-            else flowAfter.edges[n] = vecAdd[i];   // 原位
+            // 旧边不在 / 新边已在：不动，与 ReplaceEdgeCommand 作废同一判据（换位计划不会这样：FlowReorder 拒绝牵扯重复连线的换位）
+            if (n < 0 || fnIndexOf(vecAdd[i]) >= 0) continue;
+            flowAfter.edges[n] = vecAdd[i];   // 原位
         }
     } else {
         for (const vision::FlowEdge& e : vecRemove) {

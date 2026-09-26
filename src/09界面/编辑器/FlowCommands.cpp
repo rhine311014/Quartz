@@ -107,16 +107,20 @@ ReplaceEdgeCommand::ReplaceEdgeCommand(FlowCanvasModel& model, const vision::Flo
 }
 void ReplaceEdgeCommand::redo() {
     m_nIndex = m_model.edgeIndex(m_edgeOld.strFrom, m_edgeOld.strTo);
-    if (m_nIndex < 0) { setObsolete(true); return; }   // 旧边不在（撤销 / 重做严格倒放时不会发生，防御）：作废
-    // 20260927 ZJH P4-R3：新边已经有了——手写 / 外部导入的配方可能带重复边（Flow::fromJson / validate 都不去重），
-    // 换位计划里 P→A 两条对应两条 P→B，第二对的新边在第一对就放好了。旧边照样删、新边不再放，与先断后连同一结果；
-    // 原先判作废，旧边留在草稿里：画布多一根线，而且它可能成了下游的首前驱（位姿基准跟错）
-    m_bDropOnly = m_model.edgeIndex(m_edgeNew.strFrom, m_edgeNew.strTo) >= 0;
+    // 旧边不在、或新边已经有了：一条边都不动、作废。换位计划里不会出现（FlowReorder 拒绝牵扯重复连线的换位，P4-R4），防御
+    if (m_nIndex < 0 || m_model.edgeIndex(m_edgeNew.strFrom, m_edgeNew.strTo) >= 0) {
+        m_nIndex = -1;
+        setObsolete(true);
+        return;
+    }
     m_model.disconnect(m_edgeOld.strFrom, m_edgeOld.strTo);
-    if (!m_bDropOnly) m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
+    m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
 }
 void ReplaceEdgeCommand::undo() {
-    if (!m_bDropOnly) m_model.disconnect(m_edgeNew.strFrom, m_edgeNew.strTo);
+    // 20260927 ZJH P4-R4：这一次 redo 什么都没做（作废）就什么都不动。宏里的子命令作废了也不会被移出宏，
+    // 宏撤销照样倒序调它的 undo——不拦的话会拿 -1 下标把旧边追加到边表末尾，改掉汇合节点的首前驱
+    if (m_nIndex < 0) return;
+    m_model.disconnect(m_edgeNew.strFrom, m_edgeNew.strTo);
     m_model.restoreEdge(m_edgeOld, m_nIndex);
 }
 

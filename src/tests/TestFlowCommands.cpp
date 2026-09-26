@@ -5,7 +5,6 @@
 #include <doctest/doctest.h>
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"
-#include "FlowReorder.h"   // 20260927 ZJH P4-R3：换位计划
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
@@ -119,31 +118,22 @@ TEST_CASE("P4-R2: ReplaceEdgeCommand 原位换边，撤销 / 重做往返") {
     CHECK(m.flow().edges[1].strFrom == c);
 }
 
-// 20260927 ZJH P4-R3：手写 / 外部导入的配方可能带重复边（fromJson / validate 都不去重）。换位计划里两条 图像源→卡尺 对应两条
-// 图像源→形状匹配：第二对的新边已经有了——旧边照删、新边不重复放（原先判作废，多出一根线，还成了卡尺的首前驱，位姿基准跟错）
-TEST_CASE("P4-R3: ReplaceEdgeCommand 遇到配方里的重复边——旧边照删、新边不重复放") {
+// 20260927 ZJH P4-R4：宏里的子命令作废了不会被移出宏，宏撤销照样倒序调它的 undo——作废的那一次 undo 必须什么都不动
+//（原先拿 -1 下标把旧边追加到边表末尾，改掉汇合节点的首前驱）
+TEST_CASE("P4-R4: ReplaceEdgeCommand 在宏里作废——撤销时一条边都不动") {
     FlowCanvasModel m;
-    Flow f;
-    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
-    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
-    FlowNode loc; loc.strName = QStringLiteral("形状匹配"); loc.strType = QStringLiteral("ShapeMatch");
-    f.nodes << src << cal << loc;
-    f.edges << FlowEdge{src.strName, cal.strName} << FlowEdge{src.strName, cal.strName} << FlowEdge{cal.strName, loc.strName};
-    m.load(f, registry());
-    ReorderPlan plan;
-    REQUIRE(planSwapInChain(m.flow(), loc.strName, true, &plan, nullptr));
-    REQUIRE(plan.vecRemove.size() == plan.vecAdd.size());
-    // 与 FlowCanvas::reorderInChain 同样执行：一个宏里逐对原位替换
-    m.undoStack()->beginMacro(QStringLiteral("上移"));
-    for (qsizetype i = 0; i < plan.vecRemove.size(); ++i) m.pushCommand(new ReplaceEdgeCommand(m, plan.vecRemove[i], plan.vecAdd[i]));
+    QString a, b, c;
+    buildChain(m, &a, &b, &c);   // 边：a→b、b→c、a→c
+    // push 时就作废的子命令 Qt 当场删掉、不进宏；要在**之后的重做**里作废才留在宏里——照这个时序造
+    m.undoStack()->beginMacro(QStringLiteral("换位"));
+    m.pushCommand(new ReplaceEdgeCommand(m, FlowEdge{b, c}, FlowEdge{c, b}));   // 第一次：正常换
     m.undoStack()->endMacro();
-    CHECK(m.edgeIndex(src.strName, cal.strName) < 0);   // 两条旧边都没了
-    CHECK(m.flow().edges.size() == 2);                  // 图像源→形状匹配、形状匹配→卡尺
-    CHECK(m.flow().predecessors(cal.strName) == QStringList{loc.strName});
-    m.undoStack()->undo();
-    CHECK(m.edgeIndex(src.strName, cal.strName) >= 0);   // 撤销放回（重复的两条只回得来一条：restoreEdge 拒收重复，既有行为）
-    CHECK(m.edgeIndex(loc.strName, cal.strName) < 0);
-    CHECK(m.edgeIndex(cal.strName, loc.strName) >= 0);
+    m.undoStack()->undo();                 // 换回 b→c
+    REQUIRE(m.disconnect(b, c));           // 栈外把旧边删掉（模拟下一次重做时旧边不在）
+    m.undoStack()->redo();                 // 子命令找不到 b→c：作废，但仍在宏里
+    const QByteArray afterRedo = snap(m);
+    m.undoStack()->undo();                 // 宏撤销照样倒序调子命令的 undo
+    CHECK(snap(m) == afterRedo);           // 一条边都没动（原先拿 -1 下标把 b→c 追加到末尾）
 }
 
 TEST_CASE("FlowCommands: 改名往返——边的端点跟着改回来；先做后记同样成立") {

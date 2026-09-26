@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 04:34 - P4 复查修正 R4：重复连线拒绝换位
+- **修改文件**: `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/ImageBinding.cpp`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestFlowCommands.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 P4-R3（904c1bd）做对抗复查（workflow wf_ed763bf1-4c7，确认 1 条 low 3/3）：只删不换的子命令留在宏里，撤销时重复边只回得来一条，下一次重做它找不到旧边而作废，但宏撤销照样调它的 undo，拿 -1 下标把旧边追加到末尾，汇合节点首前驱被换掉。不再在换位里硬撑重复边：planSwapInChain 发现换位牵扯的连线有重复（只来自手写 / 外部导入的配方）就拒绝并点名，让用户先删掉多余的一根；ReplaceEdgeCommand 回到「换不了就作废、一条边都不动」，且作废的那次 undo 也什么都不动（m_nIndex<0 早返回）；改绑副本同一判据。两个变异（去掉 undo 早返回、去掉重复拒绝）各有用例变红
+- **关联功能**: 流程编辑器
+
 ### 04:12 - P4 复查修正 R3：原位换边遇重复边只删
 - **修改文件**: `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/ImageBinding.cpp`, `src/tests/TestFlowCommands.cpp`
 - **修改类型**: 修改（缺陷）
