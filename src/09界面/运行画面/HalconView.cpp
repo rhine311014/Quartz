@@ -88,6 +88,11 @@ void HalconView::showRecord(const RecordView& view) {
     // （冻结的情况已在函数顶部返回，这里不必再判 m_bFrozen）
     if (view.pFrame) {
         m_pFrame = view.pFrame;
+        // 20260926 ZJH P3 复查 R12：画面上是替身时 m_nImgW/H 是**替身**的图幅，不能拿新帧的图幅去比——输出图幅与底图
+        // 不同的算子（几何校正裁切、图像变换缩放）下每次自动重跑都会比出「变了」、按底图重新适配，把用户放大的那块
+        // 重置掉，中间还闪一帧错位画面。替身留不留、要不要重适配由紧随其后的 set/clearDisplayOverride 决定
+        // （同 beginStaticImage 的处理）
+        if (hasDisplayOverride()) { redraw(); return; }
         // 20260909 ZJH U1-e A 修复轮 1（I1 纵深防御）：未初始化的 HImage 不问图幅。上游（displayFrameFor）
         // 已经把这种帧换成空指针，本守卫是第二道——本类是全项目唯一把 HImage 交给 HALCON 窗口的地方，
         // 任何一条现在或将来的路径喂进未初始化的图，代价都是每帧一条 Warn 加下面 redraw() 的整段跳过。

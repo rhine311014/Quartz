@@ -225,6 +225,12 @@ void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
     m_pSummary->setChipText(lstParts.join(QStringLiteral(" · ")));   // 窄了省略，全文在悬停提示里
 }
 
+void PreviewStrip::setNode(const QString& strNode) {
+    m_strNode = strNode;
+    refreshTitle();
+    m_pView->setNodeFilter(strNode);   // 过滤与标题说的是同一个节点；setNodeFilter 自己会重画
+}
+
 void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     m_pBtnAccept->setVisible(bVisible);
     m_pBtnCancel->setVisible(bVisible);

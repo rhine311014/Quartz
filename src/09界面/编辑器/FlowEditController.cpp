@@ -777,6 +777,8 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 20260926 ZJH B5 后半：换了节点从底图看起——「输出」对不同节点是不同的东西；图留着（同一轮试跑，不必重跑）
     m_nViewWanted = 0;
     m_strOutputWanted.clear();
+    // 20260926 ZJH P3 复查 R12：标题与叠加过滤也跟着换（见 PreviewStrip::setNode）。ROI 编辑期不碰画面（兜底）
+    if (!m_pPreview->view()->roiEditing()) m_pPreview->setNode(strNode);
     applyImageView();
     if (strNode.isEmpty()) {
         m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
@@ -1030,6 +1032,9 @@ void FlowEditController::onRunToNode(const QString& strNode) {
     // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
     // 跑成整条会让后面那些他此刻不想跑的重算子（形状匹配、大图卡尺）白跑一遍
     if (strNode.isEmpty()) return;
+    // 20260926 ZJH P3 复查 R12：画布右键菜单不先选中就发请求（清单的右键菜单会先选中）——跑的是 X、预览与切换器
+    // 却按还选着的 Y 算。先选中它，三处（选中 / 预览 / 试跑目标）同源；ROI 锁定期 selectNode 会拒绝，随它
+    if (m_pCanvas->selectedNode() != strNode) m_pCanvas->selectNode(strNode);
     runLocal(strNode);
 }
 
@@ -1038,6 +1043,7 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
+    if (m_pCanvas->selectedNode() != strNode) m_pCanvas->selectNode(strNode);   // 20260926 ZJH P3 复查 R12：同 onRunToNode
     runLocal(QString(), strNode);
 }
 

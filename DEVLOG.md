@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 08:34 - P3 复查 R12 编辑器预览切图的两条
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/HalconView.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 09c6308（编辑器预览「底图|输入|输出」）与 73ad650（测试临时根）的对抗复查（workflow wf_0ac2726a-075）：前者确认 2 条，后者 0 条（1 条驳回）。① medium：本地结果态下换选节点，切换器按新节点出选项，预览标题与叠加过滤仍停在试跑那一刻的节点——「输入」图上画的是另一个节点的叠加；画布右键「运行到此」不先选中也会造成同样错位。新增 PreviewStrip::setNode（标题 + 过滤），showNodeIfApplied 调它；两个运行入口先 selectNode。② low：画面上是替身、替身图幅与底图不同时，自动重跑的 showRecord 拿新帧图幅与替身图幅比、判「变了」而重新适配，用户放大的那块每次被重置并闪一帧错位——showRecord 有替身时只换帧重画，不比图幅（同 beginStaticImage）
+- **关联功能**: 流程编辑器预览
+
 ### 08:28 - P3 复查 R11 修复提交的复查
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/运行画面/StatusFooter.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`
 - **修改类型**: 修改（缺陷）

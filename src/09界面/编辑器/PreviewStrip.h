@@ -33,6 +33,10 @@ public:
     // 画叠加时按"当前过滤条件"取舍图元，过滤条件必须先于这一帧画面到达，顺序反了会看见上一个节点的过滤结果。
     // 顶部标题「预览 · <节点>」与底部检查项摘要同步跟着这次调用刷新
     void showRecord(const RecordView& v, const QString& strNode);
+    // 20260926 ZJH P3 复查 R12：只换「这是哪个节点的预览」——标题与叠加过滤，画面不动。本地结果态下换选节点时用：
+    // 那时 onFlushed 整条早退、再没有 showRecord，标题与过滤会一直停在试跑那一刻的节点上，而切换器已经按新选中
+    // 节点出选项——「输入」图上画的却是另一个节点的叠加
+    void setNode(const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
     bool frozen() const;
