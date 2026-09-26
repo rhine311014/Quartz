@@ -383,7 +383,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 整份盖回旧名键（改名后的节点查不到值，旧名若被新拖入的节点占了，还会把旧节点的值算到它头上）。作废在途结果
         // （与换工位 / 应用同一个世代机制），并记下是改名作废的，结果回来时提示区说一句（见 onLocalRunFinished）。
         // busy() 在主线程上一直为真到 finished 送达为止（LocalFlowRunner 先清忙态再 emit），不会漏过「已跑完、结果在排队」
-        if (m_pLocalRunner->busy()) {
+        // 20260926 ZJH P3 复查 R16：只在改名碰到**这次在跑的节点名**时作废——旧名在里面（在跑的节点被改了名），或新名在里面
+        // （新名占了在跑结果里某个节点的名字，例如删掉在跑的 X、拖入新节点改名成 X，结果回来 X 的值会算到新节点头上）。
+        // 派工之后才拖进来的节点改名，两头都不在里面，结果照常有效（新节点不在结果表里，按「没跑到」置灰）
+        if (m_pLocalRunner->busy() && (m_setRunNames.contains(strOld) || m_setRunNames.contains(strNew))) {
             ++m_nLocalEpoch;
             m_nRenameStaleEpoch = m_nLocalEpoch;
         }
@@ -710,6 +713,12 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 20260925 ZJH P3 复查 R7：「结果」页跟着清。画布重建时同名节点保持选中却不发 nodeSelected（屏蔽了信号），
     // showNodeIfApplied 不会被调，结果页就一直挂着上一站那个节点的输出与试跑值。上面已把预览节点清空，这里按它重画
     refreshResultView();
+    // 20260926 ZJH P3 复查 R16：画布重建把同名节点**悄悄**重新选上（信号屏蔽，去重状态也写成了它），清单也跟着高亮，
+    // 控制器这边却是「没选中」——属性面板空、预览「全部节点」，而用户再点那个节点也不发信号（选中没变），脱节一直持续。
+    // R15 起完成时预览只按控制器的选中写，这个脱节在「换型后对高亮的节点按运行到此」时就露出来了。按画布此刻的选中补一次：
+    // 方案刚载入，节点都已应用，面板照常打开；试跑值表上面已清空，结果页只列字段不带值
+    const QString strSelected = m_pCanvas->selectedNode();
+    if (!strSelected.isEmpty()) showNodeIfApplied(strSelected);
 }
 
 void FlowEditController::onStationChanged(const QString& strStation) {
@@ -1122,6 +1131,9 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     // 20260909 ZJH 修复轮 1（I2）：把当前世代号抄进 m_nPendingEpoch。这次 start() 与它的 finished 之间，
     // 用户完全来得及换工位 / 点「应用到运行」，那些动作会 ++m_nLocalEpoch；结果回来时两者对不上就整条丢弃
     m_nPendingEpoch  = m_nLocalEpoch;
+    // 20260926 ZJH P3 复查 R16：记下这次跑的是哪些名字（结果表的键按它们建），改名钩子据此判断要不要作废在途结果
+    m_setRunNames.clear();
+    for (const vision::FlowNode& node : req.flow.nodes) m_setRunNames.insert(node.strName);
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
     // 但极端情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
     m_pToolBar->setTrialRunEnabled(false);
@@ -1148,6 +1160,11 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         // 改名不像换工位 / 应用会自己写一句结论，提示区此刻还挂着 sticky 的「运行到「X」…」，不说一句就一直挂着
         if (m_nLocalEpoch == m_nRenameStaleEpoch)
             m_pToolBar->setHint(QStringLiteral("运行期间改了节点名：这次按旧名跑的结果已作废，请再运行一次"), false);
+        // 20260926 ZJH P3 复查 R16：其余作废里，「应用」会自己写结论，**换工位 / 换型 / 丢弃草稿重载不写**——那时提示区还挂着
+        // sticky 的「运行到「X」…」，按钮却已恢复可点，看着像还在跑（新工位里可能根本没有 X）。运行提示没被换掉就换成一句结论；
+        // 已被换掉（别人说过结论了）就不动
+        else if (m_pToolBar->hintSticky())
+            m_pToolBar->setHint(QStringLiteral("上一次试跑的结果已作废（期间换了工位或流程），需要的话再运行一次"), false);
         return;
     }
     if (!result.bOk) {

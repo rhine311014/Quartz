@@ -50,6 +50,7 @@
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
 #include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
+#include <QSet>      // 20260926 ZJH R16：m_setRunNames
 #include <functional>
 
 class QCloseEvent;
@@ -305,6 +306,7 @@ private:
     // 20260926 ZJH P3 复查 R15：跑的途中改名作废在途结果时，作废后的世代号。结果回来时世代还等于它，说明作废就是改名造成的、
     // 之后没有换工位 / 应用这类自带提示的作废——提示区要说一句，不然 sticky 的「运行到「X」…」一直挂着。-1 = 没有
     int              m_nRenameStaleEpoch = -1;
+    QSet<QString>    m_setRunNames;   // 20260926 ZJH R16：在途那次运行的节点名（runLocal 派工时记），改名只碰到它们才作废
     // 20260925 ZJH A8（阿丘「实时刷新」yxcl1.png；规格「主窗口改参即跑」）：本地结果态下改了参数，
     // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。节点设置窗口早就这样了，主窗口原先只把信号转出去，
     // 用户对着试跑结果调阈值，每改一次都要再点一次运行

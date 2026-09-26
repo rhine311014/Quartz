@@ -63,6 +63,10 @@ public:
     // setHint 调用换掉它——调用方（FlowEditController::runLocal）负责在结果回来后再调一次两参版本，把行为交还给
     // 自动清空；本类不替调用方猜"这次是不是该恢复自动清空"
     void setHint(const QString& strText, bool bError, bool bSticky);
+    // 20260926 ZJH P3 复查 R16：提示区此刻挂的是不是一条 sticky 提示（还没被任何一次 setHint 换掉）。
+    // 全项目只有「运行中」那一句是 sticky，所以它为真 = 运行提示还挂着。在途结果被作废时，调用方靠它判断
+    // 要不要自己说一句结论——换工位 / 换型这类作废不写提示区，不说的话「运行到「X」…」会一直挂着
+    bool hintSticky() const { return m_bHintSticky; }
 
     // 20260922 ZJH **嵌入模式**（窗口收敛 D1 第②步）：本工具栏不再是一个独立窗口的顶栏，
     // 而是摆在运行画面调机态中央区的一条。此时两样东西是重复的，要收掉：
@@ -106,6 +110,7 @@ private:
     QLabel*      m_pHint         = nullptr;
     QTimer*      m_pHintTimer    = nullptr;   // 提示区 5 秒自清（单次触发）
     bool         m_bHintError    = false;
+    bool         m_bHintSticky   = false;   // 20260926 ZJH R16：当前提示是 sticky 版写的（见 hintSticky）
 };
 
 }

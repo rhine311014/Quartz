@@ -173,6 +173,7 @@ void EditorToolBar::setHint(const QString& strText, bool bError) {
 
 void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
     m_bHintError = bError;
+    m_bHintSticky = bSticky;   // 20260926 ZJH R16：任何一次 setHint 都会换掉上一条，sticky 与否以最后这次为准
     m_pHint->setText(strText);
     refreshHintColor();
     // 20260909 ZJH 终审修复波（I3）：无论 sticky 与否都先停掉计时器——sticky 时它不该再跑（哪怕上一条非
