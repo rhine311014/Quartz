@@ -15,6 +15,7 @@
 #include <QImage>
 #include <QRegularExpression>
 #include <QString>
+#include <QTemporaryDir>   // 20260926 ZJH 探针的临时根目录（活到进程退出）
 #include <QUuid>
 
 TEST_CASE("宿主接口：版本号取得到，且缓冲不足时不写一个字节") {
@@ -50,9 +51,27 @@ QString probeExe() {
     return QCoreApplication::applicationDirPath() + QStringLiteral("/quartz_host_probe.exe");
 }
 
-// 20260913 ZJH root 直接指向测试程序自己的目录：plugins/tools 与 plugins/cameras 都已经
-// 由构建过程摆在那儿了，不用再造一套或做软链
-QString testRoot() { return QCoreApplication::applicationDirPath(); }
+// 20260913 ZJH root 原先直接指向测试程序自己的目录（plugins/tools 都已经摆在那儿了）。
+// 20260926 ZJH **改成临时根**：宿主把日志、审计、资产都放在 root 下，root 指着 exe 旁边就等于指着用户现场那套——
+// 每跑一次测试，探针子进程改参数那一步就往用户的 logs/audit.log 塞一条「未登录 | 参数 工位1/浓淡.valueMax -> 10」
+// （09-25 一天记了四条），事后查「谁改了配方」会被它带偏。临时根只摆探针方案要的两个算子插件
+// （与 TestHeadless 同一做法；插件自己的依赖 quartz_abi.dll 等按 exe 目录解析，不用拷），相机目录留空——
+// 方案里的 Sim1 是内建仿真相机，不走相机插件。进程内建一次、活到退出（QTemporaryDir 析构时自动删）
+QString testRoot() {
+    static const QString s_strRoot = [] {
+        static QTemporaryDir s_dir;
+        const QString strRoot = s_dir.isValid() ? s_dir.path() : QDir::tempPath() + QStringLiteral("/qz_hostroot_fallback");
+        for (const char* szSub : {"plugins/tools", "plugins/cameras", "recipes", "logs"}) QDir().mkpath(strRoot + QLatin1Char('/') + QLatin1String(szSub));
+        const QString strBin = QCoreApplication::applicationDirPath();
+        for (const char* szDll : {"quartz_tool_imagesource.dll", "quartz_tool_gray.dll"}) {
+            // 拷不成不在这里断言（不在用例上下文里）：探针会因为缺算子而 OPEN=fail，用例当场红，原因在它的输出里
+            QFile::copy(strBin + QStringLiteral("/plugins/tools/") + QLatin1String(szDll),
+                        strRoot + QStringLiteral("/plugins/tools/") + QLatin1String(szDll));
+        }
+        return strRoot;
+    }();
+    return s_strRoot;
+}
 
 // 20260913 ZJH 造一个**最小但真实**的方案：一台仿真相机 + 一个图像源节点 + 软触发。
 // 结构照 recipes/default.json 的真实 schema（trigger 是对象不是字符串），
