@@ -120,6 +120,19 @@ QString FlowCanvasModel::curNameOf(const QString& strLive) const {
     return m_mapLiveToCur.value(strLive, strLive);
 }
 
+QString FlowCanvasModel::liveTargetOf(const QString& strCur, const vision::Flow& liveFlow, bool* pbNameTaken) const {
+    if (pbNameTaken) *pbNameTaken = false;
+    const vision::FlowNode* pCur = m_flow.node(strCur);
+    if (!pCur) return QString();   // 草稿里没有这个节点：无从对应（调用方传错名字，安静地给空）
+    // 20260926 ZJH 先按映射换成方案名，再核类型：同名删掉重拖成别的算子，方案那个是旧类型的另一个节点
+    const QString strLive = liveNameOf(strCur);
+    const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : liveFlow.node(strLive);
+    if (pLive && pLive->strType == pCur->strType) return strLive;
+    // 20260926 ZJH 没有对应节点：告诉调用方方案里是不是正有**别的**节点叫这个名字（新节点占了改走的旧名 / 换了类型）
+    if (pbNameTaken) *pbNameTaken = liveFlow.node(strCur) != nullptr;
+    return QString();
+}
+
 QHash<QString, QString> FlowCanvasModel::liveMappingsOf(const QString& strCur) const {
     QHash<QString, QString> map;
     for (auto it = m_mapLiveToCur.constBegin(); it != m_mapLiveToCur.constEnd(); ++it) {
@@ -145,6 +158,10 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
         // 硬套旧类型的参数会让 validate 报未知键或把错的值灌进新算子；新节点方案里没有，保留规格缺省
         if (pLive && pLive->strType == node.strType) {
             node.params = pLive->params;
+            // 20260926 ZJH D1-P1：extra 也以方案为准。画布从不写已有节点的 extra（启用是单独的 bEnabled，下面仍按草稿），
+            // 方案这边却有两个绕过草稿的写入口：面板改参时 setParam 撤掉「本配方尚未设定」标记、节点设置窗口「输出」页的
+            // setNodeExtra(outputs)。整份用草稿 extra，每次应用都把它们盖回装载时的样子——标记复活后存配方跳过这个节点
+            node.extra = pLive->extra;
             // 20260925 ZJH B2：方案里的参数写的是方案里的名字；本草稿里改过名的，引用一并换成新名。
             // 草稿自己的参数（新节点）改名那一刻就已经改写过了，这里不再碰它
             if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur);

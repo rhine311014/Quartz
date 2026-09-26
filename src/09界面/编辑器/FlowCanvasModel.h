@@ -71,6 +71,11 @@ public:
     // 20260926 ZJH P3 复查 R11：反向——方案名 → 草稿里现在的名字（没改过就是它自己）。「选…」窗的试跑值列要用：
     // 候选按方案名列，试跑值表按草稿名存，改过名的节点原先查不到值（或查到占了旧名的新节点的值）
     QString curNameOf(const QString& strLive) const;
+    // 20260926 ZJH D1-P2：草稿节点 strCur 在方案 liveFlow 里**对应**的那个节点名——打开节点设置窗口、属性面板都用它。
+    // 比 liveNameOf 多核一道类型：同名但删掉重拖成了别的算子，方案里那个是旧类型的另一个节点，不算对应。
+    // 返回空串 = 方案里没有它的对应节点；此时 *pbNameTaken 说明方案里有没有**另一个**节点正叫这个名字
+    // （有 = 不能按草稿名去方案里找，找到的是别人：参数会写到那个节点上并热更新到产线）
+    QString liveTargetOf(const QString& strCur, const vision::Flow& liveFlow, bool* pbNameTaken) const;
     // 20260926 ZJH P3 复查 R11：删节点时映射里指着它的条目一并擦掉（removeNode 内部做），撤销删除要把它们放回来——
     // 不擦的话「卡尺→左卡尺」删掉左卡尺后条目留着，再把别的节点改名「左卡尺」就有两条同值映射，liveNameOf 按
     // QHash 顺序随机命中，应用时把方案里老卡尺的参数套到另一个节点上。这一对给 RemoveNodeCommand 用

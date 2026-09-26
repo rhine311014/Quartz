@@ -5,6 +5,7 @@
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
+#include <QJsonArray>   // 20260926 ZJH D1-P1：extra["outputs"]
 using namespace quartz::ui;
 using namespace quartz::vision;
 namespace {
@@ -171,6 +172,37 @@ TEST_CASE("FlowCanvasModel: flowForApply 保留方案里已有节点的现行参
     CHECK_FALSE(merged2.node(QStringLiteral("图像源"))->params.contains(QStringLiteral("source")));
     // 草稿本身不被合并动作污染：flowForApply 是 const，dirty 语义不变
     CHECK(m.flow().node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
+}
+
+// 20260926 ZJH D1-P1：已有节点的 extra 以方案为准。画布从不写已有节点的 extra（启用是单独的 bEnabled），
+// 而方案这边有两个写入口绕过草稿：面板改参时 setParam 撤掉「本配方尚未设定」标记、节点设置窗口「输出」页的
+// setNodeExtra(outputs)。原先 flowForApply 整份用草稿 extra，每次应用都把它们盖回装载时的样子——
+// 标记复活后存配方时这个节点被跳过，调好的参数进不了配方文件
+TEST_CASE("D1-P1: 已有节点的 extra 以方案为准——面板撤掉的「尚未设定」不复活，设置窗口写的输出保留") {
+    Flow flow;
+    FlowNode blob; blob.strName = QStringLiteral("斑点"); blob.strType = QStringLiteral("Blob");
+    blob.extra.insert(QStringLiteral("recipeUnset"), true);   // 换型合成时打的标记，随装载进了草稿
+    flow.nodes.push_back(blob);
+    FlowCanvasModel m;
+    m.load(flow, registry());
+    Flow live = flow;
+    live.node(QStringLiteral("斑点"))->extra.remove(QStringLiteral("recipeUnset"));   // 面板改参 → setParam 撤掉标记
+    live.node(QStringLiteral("斑点"))->extra.insert(QStringLiteral("outputs"), QJsonArray{QStringLiteral("area")});   // 设置窗口「输出」页
+    m.moveNode(QStringLiteral("斑点"), 120, 40);   // 画布只挪了坐标
+    const Flow merged = m.flowForApply(live);
+    const FlowNode* pBlob = merged.node(QStringLiteral("斑点"));
+    REQUIRE(pBlob);
+    CHECK_FALSE(pBlob->extra.contains(QStringLiteral("recipeUnset")));   // 标记不复活
+    CHECK(pBlob->extra.value(QStringLiteral("outputs")).toArray().size() == 1);   // 输出勾选保留
+    CHECK(pBlob->dPosX == doctest::Approx(120));   // 坐标照旧以草稿为准
+    // 同名但类型不同（删掉重拖成别的算子）：方案那份 extra 属于旧类型，不套上去
+    FlowCanvasModel m2;
+    m2.load(flow, registry());
+    REQUIRE(m2.removeNode(QStringLiteral("斑点")));
+    m2.addNode(QStringLiteral("Judge"), QStringLiteral("斑点"), 0, 0);
+    const Flow merged2 = m2.flowForApply(live);
+    REQUIRE(merged2.node(QStringLiteral("斑点")));
+    CHECK_FALSE(merged2.node(QStringLiteral("斑点"))->extra.contains(QStringLiteral("outputs")));
 }
 
 // 20260918 ZJH 用户 09-18（参考 XXVision 的节点勾选）：启用标志在画布模型这一层的三条规矩——
@@ -461,3 +493,33 @@ TEST_CASE("P3 复查 R13: 应用之后撤销删除不回放过期映射；改名
     CHECK(lstHook == QStringList{QStringLiteral("卡尺>左卡尺"), QStringLiteral("左卡尺>甲"), QStringLiteral("甲>左卡尺")});
 }
 
+// 20260926 ZJH D1-P2：草稿节点在方案里对应哪个节点——打开节点设置窗口、属性面板都靠它。按草稿名直接找，
+// 改名之后新拖进来的同名节点会打开方案里的老节点（参数写错地方并热更新到产线）；同名换了类型会绑到旧类型上
+TEST_CASE("D1-P2: liveTargetOf——改名、新节点占旧名、类型变了、全新节点") {
+    const Flow live = b2LiveFlow();   // 图像源 → 卡尺 → 判定
+    FlowCanvasModel m;
+    m.load(live, registry());
+    bool bTaken = true;
+    CHECK(m.liveTargetOf(QStringLiteral("卡尺"), live, &bTaken) == QStringLiteral("卡尺"));   // 没动过：同名
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    CHECK(m.liveTargetOf(QStringLiteral("左卡尺"), live, &bTaken) == QStringLiteral("卡尺"));   // 改过名：方案名
+    const QString strNew = m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0);   // 新节点占了旧名
+    REQUIRE(strNew == QStringLiteral("卡尺"));
+    bTaken = false;
+    CHECK(m.liveTargetOf(strNew, live, &bTaken).isEmpty());   // 它在方案里没有对应节点
+    CHECK(bTaken);                                           // 而方案里叫这个名字的是另一个节点（左卡尺）
+    const QString strFresh = m.addNode(QStringLiteral("Caliper"), QStringLiteral("右卡尺"), 0, 0);
+    bTaken = true;
+    CHECK(m.liveTargetOf(strFresh, live, &bTaken).isEmpty());   // 全新节点
+    CHECK_FALSE(bTaken);                                        // 方案里没人叫这个名字
+    // 同名换了类型：删掉判定、重拖一个同名的卡尺
+    FlowCanvasModel m2;
+    m2.load(live, registry());
+    REQUIRE(m2.removeNode(QStringLiteral("判定")));
+    m2.addNode(QStringLiteral("Caliper"), QStringLiteral("判定"), 0, 0);
+    bTaken = false;
+    CHECK(m2.liveTargetOf(QStringLiteral("判定"), live, &bTaken).isEmpty());
+    CHECK(bTaken);
+    CHECK(m2.liveTargetOf(QStringLiteral("没有这个节点"), live, nullptr).isEmpty());
+}

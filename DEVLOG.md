@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 22:13 - 应用不再盖回 extra；草稿名对应方案节点
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestFlowCanvasModel.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: D1 设计复查（workflow wf_4a1f8a1d-b99）顺带挖出的两条既有缺陷，先单独修。① P1 high：flowForApply 对方案里已有的同类型节点只换 params、extra 仍整份用草稿装载时的——面板改参时 setParam 撤掉的「本配方尚未设定」标记、节点设置窗口「输出」页写的 outputs，每次应用都被盖回；标记复活后存配方跳过这个节点，调好的参数进不了配方文件。改为 extra 也取方案那份（画布从不写已有节点的 extra，启用仍按草稿）。② P2 medium：双击画布节点打开设置窗口时发的是草稿名——改名后新拖进来的同名节点会打开方案里的老节点，参数写错地方并热更新到产线。新增 FlowCanvasModel::liveTargetOf（映射换名 + 核类型，另报方案里同名的是不是别的节点），双击与属性面板共用；同名换了类型时面板不再打开旧类型的节点
+- **关联功能**: 流程编辑器
+
 ### 15:27 - 在跑名单注释订正
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`
 - **修改类型**: 修改（注释）

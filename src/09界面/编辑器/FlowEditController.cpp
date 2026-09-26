@@ -228,7 +228,21 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 动作为空时节点设置窗口会自己落在「建模」页（NodeSetupWindow::open 的页签选择那一段）
     connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, [this](const QString& strNode) {
         m_pCanvas->selectNode(strNode);
-        emit nodeSetupRequested(m_strStation, strNode, QString(), QString());
+        // 20260926 ZJH D1-P2：设置窗口按名字去**方案**里找节点，这里原先发的是草稿名。「卡尺」改名「左卡尺」后新拖进来一个
+        // 「卡尺」，双击它打开的是方案里的老卡尺（= 草稿里的左卡尺），调的参数、ROI、模板全写到那个节点上并热更新到产线；
+        // 双击左卡尺反倒弹「尚未应用」。与属性面板同一口径（liveTargetOf：映射换名 + 核类型）
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        bool bNameTaken = false;
+        const QString strTarget = pDef ? m_model.liveTargetOf(strNode, pDef->flow, &bNameTaken) : QString();
+        if (!strTarget.isEmpty()) {
+            emit nodeSetupRequested(m_strStation, strTarget, QString(), QString());   // 有对应节点：按方案名开
+        } else if (!bNameTaken) {
+            // 20260926 ZJH 新节点、方案里也没人叫这个名字：照旧按草稿名发，设置窗口会问「现在应用并继续？」，应用之后草稿名就是方案名
+            emit nodeSetupRequested(m_strStation, strNode, QString(), QString());
+        } else {
+            // 20260926 ZJH 方案里叫这个名字的是**另一个**节点：不能开，开了就改错节点。先应用，名字才对得上
+            m_pToolBar->setHint(QStringLiteral("「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」再打开设置").arg(strNode), true);
+        }
     });
     // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
     // 但列表此刻就该显示这个节点已经不参与了）——统一走 refreshFlowList，与别的模型改动同款
@@ -823,8 +837,10 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     // 20260925 ZJH P3 复查 R7：草稿名先换成**方案名**再去方案里找。按草稿名找，「卡尺」改名「左卡尺」之后新拖进来的
     // 那个「卡尺」会打开并改写方案里的老卡尺；选中「左卡尺」反倒提示「尚未应用」。空串 = 方案里没有它（新节点）
-    const QString strLive = m_model.liveNameOf(strNode);
-    if (pDef && !strLive.isEmpty() && pDef->flow.node(strLive)) {
+    // 20260926 ZJH D1-P2：改走 liveTargetOf，多核一道类型——同名删掉重拖成别的算子时，方案里那个是旧类型的另一个节点，
+    // 原先面板会打开它（显示、改写旧类型的参数）。与双击打开设置窗口同一口径
+    const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();
+    if (!strLive.isEmpty()) {
         m_pProps->showNode(m_strStation, strLive);
         return;
     }
