@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 04:12 - P4 复查修正 R3：原位换边遇重复边只删
+- **修改文件**: `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/ImageBinding.cpp`, `src/tests/TestFlowCommands.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 P4-R2（983e52e）做对抗复查（workflow wf_e7331865-ffc，2 条候选确认 1 条 low 2/3，另一条 0/3）：手写 / 外部导入的配方可能带重复边（Flow::fromJson / validate 都不去重），换位计划里两条 P→A 对应两条 P→B，第二对 ReplaceEdgeCommand 因新边已在而作废，旧边 P→A 留在草稿里——画布多一根线，而且可能成了下游首前驱（位姿基准跟错）；改绑副本却两条都换了，与画布不一致。改成新边已在时旧边照删、新边不再放（与先断后连同一结果），撤销时只放回旧边；副本用同一判据。变异（恢复判作废）用例变红
+- **关联功能**: 流程编辑器
+
 ### 03:52 - P4 复查修正 R2：换位原位换边、跟替它的新线
 - **修改文件**: `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestImageBinding.cpp`
 - **修改类型**: 修改（缺陷）

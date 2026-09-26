@@ -110,14 +110,17 @@ QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff,
     vision::Flow flowAfter = flowEff;
     const auto fnIndexOf = [&flowAfter](const vision::FlowEdge& e) -> qsizetype {
         for (qsizetype i = 0; i < flowAfter.edges.size(); ++i) {
-            if (flowAfter.edges[i].strFrom == e.strFrom && flowAfter.edges[i].strTo == e.strTo) return i;   // 同方向同端点只会有一条
+            if (flowAfter.edges[i].strFrom == e.strFrom && flowAfter.edges[i].strTo == e.strTo) return i;   // 第一条（配方可能带重复边）
         }
         return -1;
     };
     if (vecRemove.size() == vecAdd.size()) {
         for (qsizetype i = 0; i < vecRemove.size(); ++i) {
             const qsizetype n = fnIndexOf(vecRemove[i]);
-            if (n >= 0) flowAfter.edges[n] = vecAdd[i];   // 原位
+            if (n < 0) continue;
+            // 20260927 ZJH P4-R3：新边已经有了（配方带重复边）：旧边只删不换，与 ReplaceEdgeCommand 同一判据
+            if (fnIndexOf(vecAdd[i]) >= 0) flowAfter.edges.remove(n);
+            else flowAfter.edges[n] = vecAdd[i];   // 原位
         }
     } else {
         for (const vision::FlowEdge& e : vecRemove) {
