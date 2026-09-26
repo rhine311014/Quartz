@@ -5,7 +5,8 @@
 > 修掉测试污染现场审计日志、做了 B7 后半（推参数到其它配方），并对修复提交本身连做五轮对抗复查（R11–R16），**第五轮 0 条确认、已收敛**。
 > 全量 **1197 用例通过**、1 个跳过；构建 0 error 0 warning；节点健康 PASS。
 > **09-26 18:50 用户「先把分支合并推PR」**：分支落后 main 0 个提交（无可合入）；全新目录 configure + 从零构建 + 全量用例通过后推送，
-> 开了 **PR #1** https://github.com/rhine311014/Quartz/pull/1 （MERGEABLE / CLEAN，仓库无 CI）。**PR 还没合进 main**，等用户确认。
+> 开了 **PR #1** https://github.com/rhine311014/Quartz/pull/1 （MERGEABLE / CLEAN，仓库无 CI）。
+> **09-26 21:24 用户确认后已合进 main**：合并提交 `5cfb43c`（保留 65 条逐条记录），与验证过的分支头零差异；本分支已快进到它。
 > **要告诉用户的事故**：09-25 19:38 夹具运行把用户 default.json 的轮廓匹配模板清单改坏了（09-20 以来的多模板缺陷，
 > 开窗即改写），已按 audit.log 改前值逐字还原并无头 PASS；缺陷已修（201e355），夹具加了配方守卫（c6fdef9）。
 
@@ -36,8 +37,9 @@
   `QUARTZ_DEV_HOVER=1` · `QUARTZ_DEV_CLICK=按钮,按钮` · `QUARTZ_DEV_STEP=1..5`；`scripts/shot_setup.ps1 -Window -Solution -AsOperator -Production -Theme`，
   退出后自动还原被改的配方（打 `RECIPE RESTORED`）
 
-**下次会话该做什么**：先问用户——① 看 `shots\` 里的截图（B4 按钮外观 Ruling B4 要他过目）；② PR #1 要不要合进 main（已推、已开 PR，没合）；
-③ 下面「需要用户定」里的几条。没有新指示前不要自己合并 PR；PR 合并后本工作树的后续改动另开分支。
+**下次会话该做什么**：先问用户——① 看 `shots\` 里的截图（B4 按钮外观 Ruling B4 要他过目）；② ~~PR #1 要不要合进 main~~——已合（`5cfb43c`）；
+③ 下面「需要用户定」里的几条。后续改动照旧在本分支做，完成后另开新 PR；没有新指示前不要自己合并。
+（用户 09-26 想给 `gh pr merge` 加 Bash 放行规则，自动模式按「改自身设置」拦了我，要用户自己在 settings.json 加，见当日对话）
 
 **需要用户定（我按保守可撤回做了，全写在 DEVLOG 与账本 Ruling 里）**：
 - ~~B7 只做了只读对比~~ —— 09-26 后半已做（`c9d9404`，见上）；要看效果得先把现场方案「另存为新配方」，再建第二份同流程配方
