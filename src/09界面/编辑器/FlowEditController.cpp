@@ -1131,7 +1131,10 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     // 20260909 ZJH 修复轮 1（I2）：把当前世代号抄进 m_nPendingEpoch。这次 start() 与它的 finished 之间，
     // 用户完全来得及换工位 / 点「应用到运行」，那些动作会 ++m_nLocalEpoch；结果回来时两者对不上就整条丢弃
     m_nPendingEpoch  = m_nLocalEpoch;
-    // 20260926 ZJH P3 复查 R16：记下这次跑的是哪些名字（结果表的键按它们建），改名钩子据此判断要不要作废在途结果
+    // 20260926 ZJH P3 复查 R16：记下这次派工的节点名，改名钩子据此判断要不要作废在途结果。这是**保守的超集**：
+    // 整条试跑与「只运行此节点」（表从上一轮整份拷来）时正好是结果里的名字；「运行到此」时截断点之后的节点也在里面、
+    // 结果里却没有它们——改它们的名会多作废一次。不按截断点裁：真会跑的是引擎拓扑序里排在目标之前的全部节点
+    // （含非祖先的并行支路），界面这边要复刻那套次序，裁错了就漏作废、旧名键盖回来，比多重跑一次糟
     m_setRunNames.clear();
     for (const vision::FlowNode& node : req.flow.nodes) m_setRunNames.insert(node.strName);
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
