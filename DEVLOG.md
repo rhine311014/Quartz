@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 02:22 - D1 复查修正 R4：引用比较补缺省并归一
+- **修改文件**: `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestRecipeDiff.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 D1-R3（7e2e386）做对抗复查（workflow wf_0adfc582-763，6 条候选确认 3 条，全在 planParamTransplant 的引用比较上）。① 剪贴里没写的引用键直接跳过不比（漏拒），目标没写的当空串比（误拒）——随仓库发的示例配方吃图节点都没写 imageFrom，按缺省读图像源，这两种情况很常见。改成**每个**引用槽都比，两边缺键都按规格缺省补齐。② 按字面比会误拒只是写法不同的引用（空白、PLC 分配表的键顺序与缩进、改名又改回后的紧凑重排），加 canonRefValue 按格式归一：列表逐项去空白但**保留顺序**（多键输入图的顺序就是通道顺序），分配表解析后紧凑重排，模板文字原样。四个变异（去缺省补齐、归一变成原样、列表排序、恢复「剪贴缺键就跳过」）各有断言变红
+- **关联功能**: 流程编辑器
+
 ### 01:50 - D1 复查修正 R3：粘贴不写引用、引用须相同
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/TestImageBinding.cpp`
 - **修改类型**: 修改（缺陷）
