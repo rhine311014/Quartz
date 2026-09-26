@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 02:48 - D1 复查修正 R5：粘贴重做先核引用
+- **修改文件**: `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestFlowCommands.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 D1-R4（c047055）做对抗复查（workflow wf_ed086dee-95c，4 条候选确认 1 条 low，两个视角独立找到同一条）：LiveParamsCommand 只在粘贴那一刻核引用，重做不核——撤销后在属性面板 / 设置窗口 / 运行画面把目标的输入图改了（直写方案、不进画布撤销栈、重做栈不清），Ctrl+Y 照样把按原上游调的数值写进方案。改成命令带一个核验函数（setGuard），每次 redo 先核：权限、目标还在且类型没变、planParamTransplant 引用相同；不过就一个键都不写、记下原因（refusedReason），撤销无可还原；命令留在栈里，上游改回来再重做照常写。撤销 / 重做快捷键在重做被拦时说原因而不是「已重做」。变异（核验永远放行）用例变红
+- **关联功能**: 流程编辑器
+
 ### 02:22 - D1 复查修正 R4：引用比较补缺省并归一
 - **修改文件**: `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestRecipeDiff.cpp`
 - **修改类型**: 修改（缺陷）

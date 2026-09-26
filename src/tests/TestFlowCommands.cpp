@@ -319,3 +319,34 @@ TEST_CASE("D1-A2: LiveParamsCommand 写不进的键报被拒，其余照写") {
     CHECK(cmd.failedLines().first().contains(QStringLiteral("下限大于上限")));
     CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(1.0));
 }
+
+// 20260927 ZJH D1-R5：重做 = 再粘一次，要过同一道核验。撤销后目标的上游在面板里被改掉（直写方案、重做栈不清），
+// 重做不能把按原上游调的数值写进去；上游改回来之后再重做照常写
+TEST_CASE("D1-R5: LiveParamsCommand 重做先核，不过就一个键都不写") {
+    FakeLive live;
+    live.map.insert(QStringLiteral("gain"), 1.0);
+    quartz::abi::ParamSet paste;
+    paste.set(QStringLiteral("gain"), 2.0);
+    QString strGuard;   // 核验此刻的结论：空串 = 能粘
+    LiveParamsCommand cmd(QStringLiteral("卡尺"), paste,
+                          [&live](const QString& k) { return live.read(k); },
+                          [&live](const QString& k, const QVariant& v, QString* pErr) { return live.write(k, v, pErr); });
+    cmd.setGuard([&strGuard]() { return strGuard; });
+    cmd.redo();
+    CHECK(cmd.refusedReason().isEmpty());
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(2.0));
+    cmd.undo();
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(1.0));
+    strGuard = QStringLiteral("上游不同");   // 撤销之后面板把上游改了
+    cmd.redo();
+    CHECK(cmd.refusedReason() == QStringLiteral("上游不同"));
+    CHECK(cmd.writtenKeys().isEmpty());
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(1.0));   // 没写
+    live.map.insert(QStringLiteral("gain"), 3.0);   // 之后别处又改了一次
+    cmd.undo();                                      // 被拦的那次重做无可还原：不能把 3 改回 1
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(3.0));
+    strGuard.clear();                                // 上游改回来了
+    cmd.redo();
+    CHECK(cmd.refusedReason().isEmpty());
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(2.0));
+}

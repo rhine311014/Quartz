@@ -299,6 +299,14 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
         refreshFlowList();           // 20260914 ZJH M1-T7c
         refreshApplyPending();
+        // 20260927 ZJH D1-R5：粘贴直写方案的重做被核验拦下（上游此刻已不同等）：说出原因，不能说「已重做」。刚重做的命令在 index()-1
+        if (!bUndo && pStack->index() > 0) {
+            const auto* pLive = dynamic_cast<const LiveParamsCommand*>(pStack->command(pStack->index() - 1));
+            if (pLive && !pLive->refusedReason().isEmpty()) {
+                m_pToolBar->setHint(QStringLiteral("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
+                return;
+            }
+        }
         m_pToolBar->setHint((bUndo ? QStringLiteral("已撤销：%1") : QStringLiteral("已重做：%1")).arg(strText), false);
     };
     // 20260925 ZJH A4：按键一律从 EditorKeys.h 取（菜单与提示里标的也是那一份），不在这里写字面量
@@ -591,6 +599,20 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
         return true;
     };
     auto* pCmd = new LiveParamsCommand(strCur, plan.params, fnRead, fnWrite);
+    // 20260927 ZJH D1-R5：重做 = 再粘一次，按同一条规则再核（撤销之后目标的上游可能已在面板里改掉——那条路直写方案、不清重做栈）。
+    // 剪贴内容整份留着，比较用同一个 planParamTransplant；权限也再核一次。必须在 push 之前装上：push 立刻 redo
+    pCmd->setGuard([this, strCur, strType, params]() -> QString {
+        if (!PermGuard::instance().can(Capability::EditParams)) return QStringLiteral("当前身份不能改参数");
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);
+        if (!pNode || pNode->strType != strType) return QStringLiteral("「%1」已不在方案里").arg(strCur);   // 删了 / 换了类型
+        const ParamTransplant planNow = planParamTransplant(strType, m_registry.paramSpecs(strType), params, m_model.effectiveParams(strCur));
+        if (!planNow.lstRefMismatch.isEmpty()) {
+            return QStringLiteral("「%1」读的上游已与复制来源不同（%2）").arg(strCur, planNow.lstRefMismatch.join(QStringLiteral("、")));
+        }
+        return QString();   // 能粘
+    });
     m_model.pushCommand(pCmd);   // push 立刻 redo：逐键写方案（值没变的键不写）
     // 20260926 ZJH 说清楚写了几项、跳过什么、哪些被拒（push 之后同一语句里读一次结果，命令归撤销栈所有）
     QString strHint = pCmd->writtenKeys().isEmpty()

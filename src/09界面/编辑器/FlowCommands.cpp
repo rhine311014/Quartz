@@ -261,6 +261,14 @@ void LiveParamsCommand::redo() {
     // 20260926 ZJH 每次 redo 都重拍「写之前」：撤销之后面板可能又改过，重做要以那一刻为准
     m_mapBefore.clear();
     m_mapStored.clear();
+    // 20260927 ZJH D1-R5：先核。撤销之后在面板 / 设置窗口 / 运行画面把目标的输入图改了（直写方案，不进画布撤销栈、重做栈不清），
+    // 重做就会把按原上游调的数值写进读另一张图的节点——粘贴时拦下的正是这种组合
+    m_strRefused = m_fnGuard ? m_fnGuard() : QString();
+    if (!m_strRefused.isEmpty()) {
+        m_lstWritten.clear();   // 一个键都不写：撤销也就无可还原
+        m_lstFailed.clear();
+        return;
+    }
     QVector<QPair<QString, QVariant>> vecItems;
     for (const QString& strKey : m_params.keys()) {
         const QVariant varNow = m_fnRead(strKey);

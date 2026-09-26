@@ -199,22 +199,29 @@ private:
 //           写成的键记下写之前的值与写之后方案里实际的值（钳位后的）
 //   · undo：只还原**此刻方案值仍等于本命令写进去的**那些键——之后被面板 / 设置窗口改过的，后写者胜，不动；
 //           写之前方案里没有这个键的，无从「删键」，也不动
+//   · 20260927 ZJH D1-R5：redo 先问宿主给的核验函数（重做 = 再粘一次，粘贴的规则照样要过：此刻目标读的上游与复制来源相同）。
+//           不过就一个键都不写、记下原因（refusedReason），撤销也就无可还原；命令留在栈里，撤销后再重做会重新核
 class LiveParamsCommand : public QUndoCommand {
 public:
     using ReadFn  = std::function<QVariant(const QString& strKey)>;   // 方案里此刻的值；没有这个键 → invalid
     using WriteFn = std::function<bool(const QString& strKey, const QVariant& value, QString* pErr)>;   // 经 Solution::setParam
+    using GuardFn = std::function<QString()>;   // 20260927 ZJH D1-R5：此刻还能粘吗；空串 = 能，否则是不能的原因
     LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite,
                       QUndoCommand* pParent = nullptr);
+    void setGuard(GuardFn fnGuard) { m_fnGuard = std::move(fnGuard); }   // 20260927 ZJH D1-R5：不设 = 不核（用例、将来别的宿主）
     void redo() override;
     void undo() override;
     QStringList writtenKeys() const { return m_lstWritten; }    // 最近一次 redo 写成的键
     QStringList failedLines() const { return m_lstFailed; }     // 最近一次 redo 被拒的「键：原因」
+    QString     refusedReason() const { return m_strRefused; }  // 20260927 ZJH D1-R5：最近一次 redo 被核验拦下的原因；空 = 没拦
 private:
     // 多轮写：被拒的键下一轮再试，直到全部写成或一轮没有进展。返回写成的键，pFailed 收被拒的「键：原因」
     QStringList writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const;
     abi::ParamSet            m_params;
     ReadFn                   m_fnRead;
     WriteFn                  m_fnWrite;
+    GuardFn                  m_fnGuard;     // 20260927 ZJH D1-R5：每次 redo 先核
+    QString                  m_strRefused;  // 20260927 ZJH D1-R5：最近一次 redo 被拦的原因
     QHash<QString, QVariant> m_mapBefore;   // 写之前方案里的值
     QHash<QString, QVariant> m_mapStored;   // 写之后方案里实际的值（钳位后）
     QStringList              m_lstWritten, m_lstFailed;
