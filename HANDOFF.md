@@ -1,25 +1,30 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-25 23:41
-> 触发原因: 里程碑——用户 09-25 17:04「按顺序全做」的 AQVision 对照改进**全部完成**（P1 / P2 / P3）并各做过一轮对抗复查、修完。
-> 全量 **1191 用例通过**、1 个跳过；构建 0 error 0 warning；节点健康 PASS。**均在 worktree 分支，未推 origin/main、未合并**。
-> **要告诉用户的事故**：19:38 夹具运行把用户 default.json 的轮廓匹配模板清单改坏了（09-20 以来的多模板缺陷，
+> 保存时间: 2026-09-26 08:36
+> 触发原因: 里程碑——用户 09-25「按顺序全做」的 AQVision 对照改进 P1 / P2 / P3 全部完成；09-26 用户「继续」后补完 B5 编辑器那一半、
+> 修掉测试污染现场审计日志，并对修复提交本身再做了两轮对抗复查、全部修完。
+> 全量 **1192 用例通过**、1 个跳过；构建 0 error 0 warning；节点健康 PASS。**均在 worktree 分支，未推 origin/main、未合并**。
+> **要告诉用户的事故**：09-25 19:38 夹具运行把用户 default.json 的轮廓匹配模板清单改坏了（09-20 以来的多模板缺陷，
 > 开窗即改写），已按 audit.log 改前值逐字还原并无头 PASS；缺陷已修（201e355），夹具加了配方守卫（c6fdef9）。
 
-## 0. 09-25 最新：阿丘 AQVision 对照改进——已全部完成
+## 0. 09-25/26：阿丘 AQVision 对照改进——已全部完成
 
 **进度账本**（以它为准）：
 `C:\Users\XL\AppData\Local\Temp\claude\E--DevelopmentTools-Quartz\617cdb0d-5314-4607-95a8-964b3e7a366f\scratchpad\ledger.md`
-（临时目录，可能被清；本节已摘要全部提交）。截图给用户过目：同目录 `shots\`。
+（临时目录，可能被清；本节已摘要全部提交）。截图给用户过目：同目录 `shots\`（28 张）。
 - **P1 五个缺陷**：A1 `049ce8d` · A2 `843f1ba` · A4 `7caebd9` · A5 `f48d7b8`/`5d7d0e6`/`beb8961` · A7 `9b0d3ec`
 - **P1 复查修正**（12 条）：R1 `cdec61a` · R2 `c50dcf7` · R3 `ae01849` · R4 `ed58209` · R5 `688ae10` · R6 `34c2003`
 - **P2 A 档**：A3a `e2a3c01` · A3b `4968234` · A3c `17d19d0` · A6 `d66019c` · A8 九个提交（`9e89ccf`…`1600f9d`）；多模板开窗改写 `201e355`
 - **P3 B 档**：B1 像素读数 `944cc1a` · B2 改名同步引用/「选…」/结果页 `06a4110` `30cac38` `4de7758` · B3 底栏通信 `5db6cbd` ·
-  B4 按钮语义 `6ea8f0d` · B5 预览「底图|输入|输出」`0726c68` · B6 闲置退回操作员 + 弱口令提示 `1f01a7b` ·
-  B7 配方对比（只读）`558796d` · B8 调机「④ 判定」上下限总表 `e43893f` · 预览摘要撑宽主窗口 `2854ceb`
+  B4 按钮语义 `6ea8f0d` · B5 预览「底图|输入|输出」`0726c68`（节点设置窗口）+ `09c6308`（编辑器预览条，09-26）·
+  B6 闲置退回操作员 + 弱口令提示 `1f01a7b` · B7 配方对比（只读）`558796d` · B8 调机「④ 判定」上下限总表 `e43893f` ·
+  预览摘要撑宽主窗口 `2854ceb`
 - **P3 复查修正**（23 条，1 high）：R7 `b094a42`（改名映射被新节点覆盖 high）· R8 `7c8476c` · R9 `3b49261` · R10 `ccdae20`
-- 夹具（Debug）：`QUARTZ_DEV_LOGIN=engineer` · `QUARTZ_DEV_OPEN_NODE=工位/节点` · `QUARTZ_DEV_TRIAL=1` · `QUARTZ_DEV_HOVER=1` ·
-  `QUARTZ_DEV_CLICK=按钮,按钮` · `QUARTZ_DEV_STEP=1..5`；`scripts/shot_setup.ps1 -Window -Solution -AsOperator -Production -Theme`，
+- **修复提交的复查**（09-26）：R11 `6e63de6`（6 条：删节点不清改名映射 medium、选…值列换名、换型在途图集批次作废、
+  读数尾沿、弱口令 Esc/× 不算稍后、通信格压缩）· R12 `f13f669`（编辑器换选节点预览标题/过滤跟着走 medium、替身在时重跑不重置缩放）
+- **测试污染现场审计日志** `73ad650`：TestHostApi 探针 root 指到 exe 目录，每跑一次全量就往用户 audit.log 塞一条假审计——改临时根
+- 夹具（Debug）：`QUARTZ_DEV_LOGIN=engineer` · `QUARTZ_DEV_OPEN_NODE=工位/节点` · `QUARTZ_DEV_TRIAL=1` · `QUARTZ_DEV_SELECT=节点` ·
+  `QUARTZ_DEV_HOVER=1` · `QUARTZ_DEV_CLICK=按钮,按钮` · `QUARTZ_DEV_STEP=1..5`；`scripts/shot_setup.ps1 -Window -Solution -AsOperator -Production -Theme`，
   退出后自动还原被改的配方（打 `RECIPE RESTORED`）
 
 **下次会话该做什么**：先问用户——① 看 `shots\` 里的截图（B4 按钮外观 Ruling B4 要他过目）；② 分支怎么处理（合并 / 推 PR / 先留着）；
@@ -28,10 +33,9 @@
 **需要用户定（我按保守可撤回做了，全写在 DEVLOG 与账本 Ruling 里）**：
 - B7 只做了只读对比；「把所选参数推到其它配方文件」没做（Ruling B7）
 - B6 闲置退回缺省**关**（开了 15 分钟）；弱口令只提示不强制
-- B5 编辑器那条预览条没接「底图|输入|输出」（只接了节点设置窗口）
 - B3 统计面板「通信」分组没做（要动 RuntimeStats，架构线）
-- 另一会话的任务芯片「画布 imageFrom 应用时被 flowForApply 覆盖」与 B2/R7 改的是同一个函数，做它时要一起看
-- 只靠用例 / 走读、没截到图的：弱口令弹框、闲置到点降权、总表撤回 / 钳位 / 别处改限刷新、改限小窗（A8g）
+- 另一会话的任务芯片「画布 imageFrom 应用时被 flowForApply 覆盖」与 B2/R7/R11 改的是同一个函数（FlowCanvasModel），做它时要一起看
+- 只靠用例 / 走读、没截到图的：弱口令弹框、闲置到点降权、总表撤回 / 钳位 / 别处改限刷新、改限小窗（A8g）、编辑器换选节点后的预览同步（R12）
 - 浅色主题生产态右下角「统计 vs SPC」已查：两种主题今天都显示出厂布局的「统计」，与主题无关；早先那张深色图复现不出
 
 ### 研读结论（原文保留）
