@@ -101,6 +101,23 @@ TEST_CASE("FlowCommands: 连线与断线——断掉下标 0 的边，撤销后�
     CHECK(snap(m) == before);
 }
 
+// 20260927 ZJH P4-R2：换位用的原位换边——新边落在旧边的下标上（不追加到末尾），撤销原样回来
+TEST_CASE("P4-R2: ReplaceEdgeCommand 原位换边，撤销 / 重做往返") {
+    FlowCanvasModel m;
+    QString a, b, c;
+    buildChain(m, &a, &b, &c);   // 边：a→b、b→c、a→c
+    const QByteArray before = snap(m);
+    m.pushCommand(new ReplaceEdgeCommand(m, FlowEdge{b, c}, FlowEdge{c, b}));
+    REQUIRE(m.flow().edges.size() == 3);
+    CHECK(m.flow().edges[1].strFrom == c);   // 还在下标 1
+    CHECK(m.flow().edges[1].strTo == b);
+    CHECK(m.flow().edges[2].strFrom == a);   // 后面的边没被挤动
+    m.undoStack()->undo();
+    CHECK(snap(m) == before);
+    m.undoStack()->redo();
+    CHECK(m.flow().edges[1].strFrom == c);
+}
+
 TEST_CASE("FlowCommands: 改名往返——边的端点跟着改回来；先做后记同样成立") {
     FlowCanvasModel m;
     QString a, b, c;

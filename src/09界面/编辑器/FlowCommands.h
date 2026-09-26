@@ -106,6 +106,20 @@ private:
     int     m_nIndex = -1;
 };
 
+// 20260927 ZJH P4-R2：原位换一条边（清单上移 / 下移用）：旧边在哪个下标，新边就放在哪个下标。
+// 为什么不用「断线 + 连线」：连线追加到边表末尾，换位后汇合节点的**首前驱**就变了——而首前驱不只决定连线绑定时
+// 沿哪条链继承输入图，运行时位姿基准也沿首前驱链继承（换位把不相干旁支变成首前驱，下游悄悄改读旁支的图 / 位姿）
+class ReplaceEdgeCommand : public QUndoCommand {
+public:
+    ReplaceEdgeCommand(FlowCanvasModel& model, const vision::FlowEdge& edgeOld, const vision::FlowEdge& edgeNew, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel&  m_model;
+    vision::FlowEdge  m_edgeOld, m_edgeNew;
+    int               m_nIndex = -1;   // 旧边所在下标（每次 redo 现取）
+};
+
 // 20260914 ZJH 改名。bApplied：画布已经 renameNode 成功（重名/空名它当场提示）
 class RenameNodeCommand : public QUndoCommand {
 public:

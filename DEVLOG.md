@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 03:52 - P4 复查修正 R2：换位原位换边、跟替它的新线
+- **修改文件**: `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestImageBinding.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 P4-R1（51f0105）做对抗复查（workflow wf_c5be58b4-32b，确认 3 条、去重 2 类，均 3/3）。① 「多条前驱时跟被越过者当时跟的那条」套到了汇合节点上：B 的后继 S 另有旁支前驱、而 B 没在跟 A（稀疏 / 手工 / 不吃图）时，S 被接到不相干的旁支（相对 c24a507 退化）。改成跟**替它的那条新线**（换位后有、换位前没有的前驱），只有移上来的节点一次接手多条时才看被越过者跟的那条。② 换位先删后追加，汇合节点的首前驱变成旁支——连线绑定继承输入图、运行时位姿基准都沿首前驱走。新增 ReplaceEdgeCommand 原位换边，reorderInChain 逐对原位替换；rebindAfterReorder 的换位后流程副本也按原位替换算。三个变异（副本改回追加、命令改回追加、在全部前驱里挑）各有用例变红
+- **关联功能**: 流程编辑器
+
 ### 03:23 - P4 复查修正：换位级联改绑与旧值补缺省
 - **修改文件**: `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/tests/TestImageBinding.cpp`
 - **修改类型**: 修改（缺陷）

@@ -65,7 +65,9 @@ QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::F
 // 20260927 ZJH P4：清单里上移 / 下移（直线段里换位）之后，哪些节点的输入图要跟着改读。
 //   flowEff —— **换位之前**的有效流程；vecRemove / vecAdd —— FlowReorder 出的换位计划（先删后加，加的顺序即自上而下）
 // 判据：按换位后的拓扑序走每个节点，只动「原先读的正是某个前驱那条链给的图」的节点（跟着线走的，没写 imageFrom 按规格缺省算）；
-// 跟的那条线还在就接着跟（链上游可能变了——经不出图节点继承来的更下游也跟着改），换掉了就跟占了那个位置的新前驱。
+// 跟的那条线还在就接着跟（链上游可能变了——经不出图节点继承来的更下游也跟着改），换掉了就跟替它的那条新线
+// （换位后有、换位前没有的前驱；只有移上来的节点会一次接手多条，它跟被越过者当时跟的那条）。
+// 换位后的边表按画布实际执行的算：删加条数相同时逐对原位替换（ReplaceEdgeCommand），各节点前驱先后不变。
 // 手工指到别处的、不吃图的、多键的不动；新链出不了图就保持原值（让算子照常报错）。返回 <节点, 新图键>，按拓扑序、只含真要改的
 QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff, const vision::ToolRegistry& registry,
                                                     const QVector<vision::FlowEdge>& vecRemove, const QVector<vision::FlowEdge>& vecAdd);

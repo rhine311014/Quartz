@@ -333,6 +333,69 @@ TEST_CASE("P4-R1: rebindAfterReorder——经不出图节点继承的更下游�
     CHECK(rebindAfterReorder(h, reg(), planH.vecRemove, planH.vecAdd) == vecWant);
 }
 
+// 20260927 ZJH P4-R1 复查（wf_c5be58b4-32b）：被换掉的那条线由「替它的新线」接，不在全部前驱里挑；换位后前驱先后不变
+TEST_CASE("P4-R2: rebindAfterReorder——汇合节点跟替它的新线；原位换边不改首前驱") {
+    // 卡尺有两个前驱：锐化（跟着它）与找圆（旁支，定 ROI 用）。锐化没写 imageFrom（按缺省读原图，没在跟预处理）。
+    // 锐化上移后替掉「锐化→卡尺」的是「预处理→卡尺」——卡尺改读预处理（两步都做过的图），不能落到旁支找圆读原图
+    Flow f;
+    FlowNode circle = mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"));
+    circle.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"))
+            << mk(QStringLiteral("锐化"), QStringLiteral("Preprocess")) << circle << cal;
+    // 旁支先连（找圆→卡尺 排在 锐化→卡尺 前面）：换位后卡尺的前驱是 [找圆, 预处理]，「在全部前驱里取第一个」会落到找圆
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆")} << FlowEdge{QStringLiteral("找圆"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("锐化")}
+            << FlowEdge{QStringLiteral("锐化"), QStringLiteral("卡尺")};
+    ReorderPlan plan;
+    REQUIRE(planSwapInChain(f, QStringLiteral("锐化"), true, &plan, nullptr));
+    const QVector<QPair<QString, QString>> vecWant = {{QStringLiteral("预处理"), QStringLiteral("锐化.image")},
+                                                      {QStringLiteral("卡尺"), QStringLiteral("预处理.image")}};
+    CHECK(rebindAfterReorder(f, reg(), plan.vecRemove, plan.vecAdd) == vecWant);
+
+    // 被移的是不吃图的 PLC读：卡尺经它继承的是预处理那张，换位后预处理仍紧挨卡尺——谁都不改（不能落到旁支找圆）
+    Flow g;
+    FlowNode preG = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));
+    preG.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode calG = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    calG.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    g.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << preG << mk(QStringLiteral("PLC读"), QStringLiteral("PlcRead"))
+            << circle << calG;
+    g.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆")} << FlowEdge{QStringLiteral("找圆"), QStringLiteral("卡尺")}   // 旁支先连
+            << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("PLC读")}
+            << FlowEdge{QStringLiteral("PLC读"), QStringLiteral("卡尺")};
+    REQUIRE(!nodeTakesImageInput(reg(), QStringLiteral("PlcRead")));   // 夹具前提
+    ReorderPlan planG;
+    REQUIRE(planSwapInChain(g, QStringLiteral("PLC读"), true, &planG, nullptr));
+    CHECK(rebindAfterReorder(g, reg(), planG.vecRemove, planG.vecAdd).isEmpty());
+
+    // 两个读同一张图的找圆互换：位置修正（不吃图不出图）汇合两条，卡尺经它的首前驱继承。换位原位换边，位置修正的首前驱
+    // 仍是主链上的找圆——谁都不改（先删后追加会让旁支找圆C 变成首前驱，卡尺被改读原图）
+    Flow h;
+    FlowNode sharp = mk(QStringLiteral("锐化"), QStringLiteral("Preprocess"));
+    sharp.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode ca = mk(QStringLiteral("找圆A"), QStringLiteral("FindCircle"));
+    ca.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
+    FlowNode cb = mk(QStringLiteral("找圆B"), QStringLiteral("FindCircle"));
+    cb.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
+    FlowNode cc = mk(QStringLiteral("找圆C"), QStringLiteral("FindCircle"));
+    cc.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode calH = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    calH.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
+    h.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << sharp << ca << cb << cc
+            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << calH;
+    h.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("锐化")} << FlowEdge{QStringLiteral("锐化"), QStringLiteral("找圆A")}
+            << FlowEdge{QStringLiteral("找圆A"), QStringLiteral("找圆B")} << FlowEdge{QStringLiteral("找圆B"), QStringLiteral("位置修正")}
+            << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆C")} << FlowEdge{QStringLiteral("找圆C"), QStringLiteral("位置修正")}
+            << FlowEdge{QStringLiteral("位置修正"), QStringLiteral("卡尺")};
+    REQUIRE(!nodeTakesImageInput(reg(), QStringLiteral("Fixture")));   // 夹具前提：位置修正不吃图，继承沿首前驱上溯
+    REQUIRE(imageKeyForUpstream(h, reg(), QStringLiteral("位置修正")) == QStringLiteral("锐化.image"));
+    ReorderPlan planH;
+    REQUIRE(planSwapInChain(h, QStringLiteral("找圆B"), true, &planH, nullptr));
+    CHECK(rebindAfterReorder(h, reg(), planH.vecRemove, planH.vecAdd).isEmpty());
+}
+
 // 20260927 ZJH P4 复查：撤销要写回的「旧有效值」——没写就是规格缺省，不是空串
 TEST_CASE("P4-R1: effectiveImageFrom——写了取写的，没写取规格缺省，不吃图的是空串") {
     FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));

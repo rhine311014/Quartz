@@ -1342,7 +1342,7 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     ReorderPlan plan;
     QString strErr;
     if (!planSwapInChain(m_pModel->flow(), strName, bUp, &plan, &strErr)) { emit rejected(strErr); return false; }
-    // 20260914 ZJH 一步宏：先断后连（中间态不会成环——换位后的链本身无环），再把两张卡片的坐标也互换，画布上看得出顺序变了
+    // 20260914 ZJH 一步宏：换边（20260927 ZJH P4-R2 起逐对原位替换，每一步的中间态都无环），再把两张卡片的坐标也互换，画布上看得出顺序变了
     const vision::FlowNode* pA = m_pModel->flow().node(strName);
     const vision::FlowNode* pB = m_pModel->flow().node(plan.strOther);
     const QPointF ptA = pA ? QPointF(pA->dPosX, pA->dPosY) : QPointF();
@@ -1360,8 +1360,15 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
         }
     }
     m_pModel->undoStack()->beginMacro((bUp ? QStringLiteral("上移「%1」") : QStringLiteral("下移「%1」")).arg(strName));
-    for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
-    for (const vision::FlowEdge& e : plan.vecAdd) m_pModel->pushCommand(new ConnectCommand(*m_pModel, e.strFrom, e.strTo));
+    // 20260927 ZJH P4-R2：删边与加边一一对应（P→A 换 P→B、A→B 换 B→A、B→S 换 A→S），逐对**原位**替换，各节点前驱的先后不变——
+    // 原先先删后追加，汇合节点的首前驱会变成不相干的旁支（连线绑定与运行时位姿基准都沿首前驱继承）。
+    // 两边条数对不上（FlowReorder 出的计划不会这样，防御）才退回先删后加
+    if (plan.vecRemove.size() == plan.vecAdd.size()) {
+        for (qsizetype i = 0; i < plan.vecRemove.size(); ++i) m_pModel->pushCommand(new ReplaceEdgeCommand(*m_pModel, plan.vecRemove[i], plan.vecAdd[i]));
+    } else {
+        for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
+        for (const vision::FlowEdge& e : plan.vecAdd) m_pModel->pushCommand(new ConnectCommand(*m_pModel, e.strFrom, e.strTo));
+    }
     // 改绑与换线同在一个宏里：一次 Ctrl+Z 把线和输入图一起还原
     for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, mapOldEff.value(pr.first)));
     if (pA && pB) {

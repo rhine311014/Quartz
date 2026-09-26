@@ -99,6 +99,24 @@ void DisconnectCommand::undo() {
     m_model.restoreEdge(vision::FlowEdge{m_strFrom, m_strTo}, m_nIndex);
 }
 
+// ---------------------------------------------------------------- 原位换边（20260927 ZJH P4-R2）
+ReplaceEdgeCommand::ReplaceEdgeCommand(FlowCanvasModel& model, const vision::FlowEdge& edgeOld, const vision::FlowEdge& edgeNew,
+                                       QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_edgeOld(edgeOld), m_edgeNew(edgeNew) {
+    setText(QStringLiteral("%1 → %2 换成 %3 → %4").arg(edgeOld.strFrom, edgeOld.strTo, edgeNew.strFrom, edgeNew.strTo));
+}
+void ReplaceEdgeCommand::redo() {
+    m_nIndex = m_model.edgeIndex(m_edgeOld.strFrom, m_edgeOld.strTo);
+    // 旧边不在、或新边已经有了（撤销 / 重做严格倒放时不会发生，防御）：作废，不留一条做不到的记录
+    if (m_nIndex < 0 || m_model.edgeIndex(m_edgeNew.strFrom, m_edgeNew.strTo) >= 0) { setObsolete(true); return; }
+    m_model.disconnect(m_edgeOld.strFrom, m_edgeOld.strTo);
+    m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
+}
+void ReplaceEdgeCommand::undo() {
+    m_model.disconnect(m_edgeNew.strFrom, m_edgeNew.strTo);
+    m_model.restoreEdge(m_edgeOld, m_nIndex);
+}
+
 // ---------------------------------------------------------------- 改名
 RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied,
                                      const QHash<QString, abi::ParamSet>& snapBefore, QUndoCommand* pParent)
