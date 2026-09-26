@@ -20,6 +20,7 @@
 #include "ToolRegistry.h"
 
 #include <QString>
+#include <QVariant>
 #include <QVector>
 #include <functional>
 
@@ -44,6 +45,12 @@ struct RecipeDiffRow {
     int            nTierRank = 0;    // 排序用：-1 整节点 / 0 判定档 / 1 现场档 / 2 专家档 / 3 隐藏档
     QString        strA, strB;       // 两边的显示文本（路径只显示文件名，ROI 写成 键=值）
     RecipeDiffKind kind = RecipeDiffKind::Same;
+    // 20260926 ZJH B7 后半：这一行能不能「写入其它配方」。文件 / 目录 / 区域类、模板组、模板清单不推（推了两份配方共用同一份
+    // 模板文件，模板走模板包；区域随尺寸不同）；判定档与从机工位的节点能推但缺省不勾。整节点行（strKey 空）不推
+    bool           bPushable = false;
+    bool           bPushDefault = false;
+    QString        strType;          // 节点算子类型：推的时候按它的规格校验
+    QVariant       varA;             // A 的原值（推的就是它；strA 只是给人看的）
 };
 
 struct RecipeDiffResult {

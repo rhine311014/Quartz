@@ -163,3 +163,28 @@ TEST_CASE("P3 复查 R8: 显示一样的差异——ROI 写出差的那个键，
     CHECK(rowFile.strA.contains(QStringLiteral("文件内容不同")));
 }
 
+// 20260926 ZJH B7 后半：对比行带「能不能推」——文件类不推；判定档能推但缺省不勾；现场档缺省勾；值与类型带上
+TEST_CASE("B7 推参数: 对比行的可推标记") {
+    const Solution a = makeSol();
+    Solution b = makeSol();
+    b.stations[0].flow.node("斑点")->params.set("grayMin", 120.0);
+    b.stations[0].flow.node("斑点")->params.set("countMax", 5.0);
+    b.stations[0].flow.node("图像源")->params.set("imageFile", "assets/other.png");
+    const RecipeDiffResult r = diffSolutions(a, b, reg(), fakeIds({{"assets/工位1/样图.png", "h1"}, {"assets/other.png", "h2"}}));
+    auto rowOf = [&](const QString& strKey) {
+        for (const RecipeDiffRow& row : r.rows) if (row.strKey == strKey) return row;
+        return RecipeDiffRow{};
+    };
+    const RecipeDiffRow gray = rowOf(QStringLiteral("grayMin"));
+    CHECK(gray.bPushable);
+    CHECK(gray.bPushDefault);
+    CHECK(gray.strType == QStringLiteral("Blob"));
+    CHECK(gray.varA.toDouble() == doctest::Approx(100.0));   // 推的是 A 的值
+    const RecipeDiffRow judge = rowOf(QStringLiteral("countMax"));
+    CHECK(judge.bPushable);
+    CHECK_FALSE(judge.bPushDefault);                          // 判定档：能推，缺省不勾
+    const RecipeDiffRow file = rowOf(QStringLiteral("imageFile"));
+    CHECK_FALSE(file.bPushable);                              // 文件类不推
+    CHECK(countKind(r, RecipeDiffKind::Changed) == 3);
+}
+

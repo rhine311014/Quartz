@@ -5,6 +5,7 @@
 #include "AppSettings.h" // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
 #include "IdleLogout.h"  // 20260925 ZJH B6：闲置时长与该做什么
 #include "RecipeDiffDialog.h"   // 20260925 ZJH B7：配方对比（只读）
+#include "RecipePushDialog.h"   // 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件
 #include "LimitSheetPanel.h"    // 20260925 ZJH B8：「④ 判定」上下限总表
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
@@ -800,6 +801,31 @@ void RunWindow::showRecipeManager() {
         const QString strTitleB = bSelf ? QStringLiteral("盘上的同一份 %1").arg(QFileInfo(strPath).fileName())
                                         : QFileInfo(strPath).fileName();
         RecipeDiffDialog dlgDiff(diff, strTitleA, strTitleB, &dlg);
+        // 20260926 ZJH B7 后半：A 是正在跑的这份，勾选的行可以按 A 的值写进**同一流程的其它配方文件**。
+        // 目标：配方格式（strFlow 非空）且流程同名、且不是正在跑的这份（它在内存里，改盘会被关窗自动存盘盖掉——要改它走属性面板）。
+        // 老格式整份方案没有流程名，不参与；那时按钮点下去只会说清楚为什么没有目标
+        dlgDiff.setPushFn([this, &dlgDiff, strCurCanon = QFileInfo(m_pRecipes->currentPath()).canonicalFilePath()](const QVector<PushItem>& vecItems) {
+            const QString strFlow = vision::flowNameOf(m_solution);
+            QVector<PushTarget> vecTargets;
+            if (!strFlow.isEmpty()) {
+                for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {
+                    if (info.strFlow.isEmpty() || info.strFlow != strFlow) continue;
+                    if (!strCurCanon.isEmpty() && QFileInfo(info.strPath).canonicalFilePath() == strCurCanon) continue;
+                    vecTargets.push_back({info.strName, info.strPath});
+                }
+            }
+            if (vecTargets.isEmpty()) {
+                QMessageBox::information(&dlgDiff, QStringLiteral("写入其它配方"),
+                                         strFlow.isEmpty()
+                                             ? QStringLiteral("正在跑的是老格式的整份方案（没有流程名），不存在「同一流程的其它配方」。"
+                                                              "先「另存为新配方」把它变成配方格式，再推")
+                                             : QStringLiteral("方案库里没有别的配方引用流程「%1」，没有可写的目标").arg(strFlow));
+                return;
+            }
+            RecipePushDialog dlgPush(vecItems, vecTargets, m_registry, &dlgDiff);
+            dlgPush.exec();
+            if (dlgPush.writtenCount() > 0) m_pFooter->showHint(QStringLiteral("已把 %1 项参数写进 %2 份配方文件（下次换到它们时生效）").arg(vecItems.size()).arg(dlgPush.writtenCount()), 8000);
+        });
         dlgDiff.exec();
     });
     connect(pBtnClose, &QPushButton::clicked, &dlg, &QDialog::accept);

@@ -2,6 +2,7 @@
 
 #include "PathExpand.h"   // 20260925 ZJH abi::resolveRecipePath：资产相对路径挂在方案目录下，与算子读文件同一口径
 #include "RecipeDoc.h"    // 20260925 ZJH flowNameOf：两边的流程身份
+#include "TemplateBundle.h"   // 20260926 ZJH B7 后半：templateParamGroups——跟着模板走的参数组不推
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -120,6 +121,17 @@ abi::ParamSet normalized(const abi::ParamSet& params, const QVector<abi::ParamSp
     return params;
 }
 
+// 20260926 ZJH B7 后半：这个规格的键能不能推到别的配方（理由见 RecipeDiffRow::bPushable）
+bool pushableSpec(const abi::ParamSpec& spec) {
+    switch (spec.type) {
+    case abi::ParamType::File: case abi::ParamType::Folder: case abi::ParamType::Roi: case abi::ParamType::Button:
+        return false;
+    default: break;
+    }
+    if (spec.strKey == QLatin1String("templates")) return false;   // 多模板清单：里面嵌着参考图 / 掩模路径
+    return !templateParamGroups().contains(spec.strGroup);
+}
+
 bool nodeUnset(const vision::FlowNode& n) {
     return n.extra.value(QStringLiteral("recipeUnset")).toBool();   // 合成时由 composeSolution 打的标记
 }
@@ -211,6 +223,7 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
     for (const QString& strStation : lstStations) {
         const vision::StationDef* pA = a.station(strStation);
         const vision::StationDef* pB = b.station(strStation);
+        const bool bSlaveA = pA && pA->strExecutor.startsWith(QStringLiteral("slave:"));   // 20260926 ZJH B7 后半：从机工位缺省不勾
         QStringList lstNodes;
         if (pA) for (const vision::FlowNode& n : pA->flow.nodes) lstNodes << n.strName;
         if (pB) for (const vision::FlowNode& n : pB->flow.nodes) if (!lstNodes.contains(n.strName)) lstNodes << n.strName;
@@ -266,6 +279,11 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
                 row.strKey = spec.strKey;
                 row.strLabel = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;
                 row.nTierRank = tierRank(spec.tier);
+                // 20260926 ZJH B7 后半：推的口径（值 = A 的原值，按 A 那个节点的算子类型校验）
+                row.varA = va;
+                row.strType = pNa->strType;
+                row.bPushable = pushableSpec(spec);
+                row.bPushDefault = row.bPushable && spec.tier != abi::ParamTier::Judge && !bSlaveA;
                 row.strA = displayText(va, spec, fnAssetId);
                 row.strB = displayText(vb, spec, fnAssetId);
                 const bool bSame = canonText(va, fnAssetId) == canonText(vb, fnAssetId);

@@ -193,6 +193,11 @@ add_library(quartz_ui STATIC
     运行画面/RecipeDiff.cpp
     运行画面/RecipeDiffDialog.h
     运行画面/RecipeDiffDialog.cpp
+    # 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件。规划纯函数（TestRecipePush.cpp），窗只管勾目标与预览
+    运行画面/RecipePush.h
+    运行画面/RecipePush.cpp
+    运行画面/RecipePushDialog.h
+    运行画面/RecipePushDialog.cpp
     # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回
     运行画面/LimitSheet.h
     运行画面/LimitSheet.cpp

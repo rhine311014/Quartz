@@ -386,6 +386,8 @@ add_executable(quartz_tests
     TestIdleLogout.cpp
     # 20260925 ZJH B7：配方对比——规格补齐、资产按内容比、判定档置顶、整节点差异
     TestRecipeDiff.cpp
+    # 20260926 ZJH B7 后半：推参数的规划（改 / 一样 / 钳位 / 跳过）与落盘（备份 + 原子存）
+    TestRecipePush.cpp
     # 20260925 ZJH B8：判定上下限总表——只列判定档、现值读方案、实测图集优先、格子文字不露哨兵
     TestLimitSheet.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建

@@ -4,6 +4,7 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QMessageBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -14,6 +15,8 @@
 namespace quartz::ui {
 
 namespace {
+constexpr int kColPick = 0;   // 20260926 ZJH B7 后半：勾选列（没注入 PushFn 时隐藏）
+constexpr int kRoleRowIndex = Qt::UserRole;   // 表行 → m_diff.rows 下标
 // 20260925 ZJH 档位的中文（与属性表页签的叫法一致）
 QString tierText(int nRank) {
     switch (nRank) {
@@ -53,9 +56,10 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     pRoot->addWidget(m_pChkSame);
 
     m_pTable = new QTableWidget(this);
-    m_pTable->setColumnCount(6);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("工位"), QStringLiteral("节点"), QStringLiteral("参数"),
+    m_pTable->setColumnCount(7);
+    m_pTable->setHorizontalHeaderLabels({QStringLiteral("写"), QStringLiteral("工位"), QStringLiteral("节点"), QStringLiteral("参数"),
                                          QStringLiteral("档"), QStringLiteral("A"), QStringLiteral("B")});
+    m_pTable->setColumnHidden(kColPick, true);   // 20260926 ZJH B7 后半：setPushFn 之后才露出
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 只读（Ruling B7）
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->verticalHeader()->setVisible(false);
@@ -76,6 +80,20 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     pButtons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    // 20260926 ZJH B7 后半：「写入其它配方…」放在 ActionRole，不参与回车 / Esc；setPushFn 之后才露出
+    m_pBtnPush = pButtons->addButton(QStringLiteral("把勾选的 A 值写入其它配方…"), QDialogButtonBox::ActionRole);
+    m_pBtnPush->setToolTip(QStringLiteral("把表里勾上的行、按 A（正在跑那份）的现值，写进同一流程的其它配方文件。"
+                                          "不动正在跑的这份；目标配方下次换型时生效；写之前先备份"));
+    m_pBtnPush->hide();
+    connect(m_pBtnPush, &QPushButton::clicked, this, [this] {
+        if (!m_fnPush) return;
+        const QVector<PushItem> vecItems = pickedItems();
+        if (vecItems.isEmpty()) {
+            QMessageBox::information(this, QStringLiteral("写入其它配方"), QStringLiteral("表里一行都没勾。勾上要推的参数（第一列）再点"));
+            return;
+        }
+        m_fnPush(vecItems);
+    });
     pRoot->addWidget(pButtons);
 
     refill();
@@ -85,22 +103,66 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     resize(sz);
 }
 
+void RecipeDiffDialog::setPushFn(PushFn fn) {
+    m_fnPush = std::move(fn);
+    const bool bOn = static_cast<bool>(m_fnPush);
+    m_pTable->setColumnHidden(kColPick, !bOn);
+    m_pBtnPush->setVisible(bOn);
+    if (bOn) refill();   // 露出勾选列后重量一次列宽
+}
+
+QVector<PushItem> RecipeDiffDialog::pickedItems() const {
+    QVector<PushItem> vec;
+    for (int r = 0; r < m_pTable->rowCount(); ++r) {
+        const QTableWidgetItem* pPick = m_pTable->item(r, kColPick);
+        if (!pPick || pPick->checkState() != Qt::Checked) continue;
+        const int i = pPick->data(kRoleRowIndex).toInt();
+        if (i < 0 || i >= m_diff.rows.size()) continue;
+        const RecipeDiffRow& row = m_diff.rows.at(i);
+        if (!row.bPushable || row.strKey.isEmpty()) continue;
+        PushItem item;
+        item.strStation = row.strStation;
+        item.strNode = row.strNode;
+        item.strType = row.strType;
+        item.strKey = row.strKey;
+        item.strLabel = row.strLabel;
+        item.varValue = row.varA;
+        vec.push_back(item);
+    }
+    return vec;
+}
+
 void RecipeDiffDialog::refill() {
     const bool bShowSame = m_pChkSame->isChecked();
     const QColor colorWarn = Theme::instance().tokens().colorWarnText;
     m_pTable->setUpdatesEnabled(false);   // 逐格填期间不重画
     m_pTable->setRowCount(0);
-    for (const RecipeDiffRow& row : m_diff.rows) {
+    for (int i = 0; i < m_diff.rows.size(); ++i) {
+        const RecipeDiffRow& row = m_diff.rows.at(i);
         if (row.kind == RecipeDiffKind::Same && !bShowSame) continue;   // 缺省只看不同
         const int nRow = m_pTable->rowCount();
         m_pTable->insertRow(nRow);
+        // 20260926 ZJH B7 后半：第一列勾选。能推的行给勾（缺省按 bPushDefault，且只有不同的行才缺省勾）；不能推的行说明为什么
+        auto* pPick = new QTableWidgetItem();
+        pPick->setData(kRoleRowIndex, i);
+        if (row.bPushable) {
+            pPick->setFlags((pPick->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsEditable);
+            pPick->setCheckState(row.bPushDefault && row.kind == RecipeDiffKind::Changed ? Qt::Checked : Qt::Unchecked);
+            if (row.bPushable && !row.bPushDefault) pPick->setToolTip(QStringLiteral("判定档或从机工位：缺省不勾，要推就勾上"));
+        } else {
+            pPick->setFlags(pPick->flags() & ~(Qt::ItemIsUserCheckable | Qt::ItemIsEditable));
+            pPick->setText(QStringLiteral("—"));
+            pPick->setToolTip(row.strKey.isEmpty() ? QStringLiteral("整节点的差异，没有可推的值")
+                                                   : QStringLiteral("文件 / 区域 / 模板类参数不推：模板用模板包搬，区域随尺寸各配各的"));
+        }
+        m_pTable->setItem(nRow, kColPick, pPick);
         const QStringList lstCells{row.strStation, row.strNode, row.strLabel, tierText(row.nTierRank), row.strA, row.strB};
         for (int c = 0; c < lstCells.size(); ++c) {
             auto* pItem = new QTableWidgetItem(lstCells.at(c));
             if (c == 2 && !row.strKey.isEmpty()) pItem->setToolTip(row.strKey);   // 参数中文名下面挂英文键，查配置文件时对得上
             if (row.nTierRank < 0) pItem->setForeground(colorWarn);                // 整节点的差异（拓扑 / 未设定）用警示色
             if (row.kind == RecipeDiffKind::Same) pItem->setForeground(Theme::instance().tokens().colorTextDim);   // 相同项调暗
-            m_pTable->setItem(nRow, c, pItem);
+            m_pTable->setItem(nRow, c + 1, pItem);
         }
     }
     m_pTable->resizeColumnsToContents();   // 填完量一次

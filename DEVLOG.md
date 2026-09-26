@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 13:44 - 把勾选的参数写入其它配方
+- **修改文件**: `src/09界面/运行画面/RecipePush.h/.cpp`（新增）, `src/09界面/运行画面/RecipePushDialog.h/.cpp`（新增）, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRecipePush.cpp`（新增）, `src/tests/TestRecipeDiff.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: B7 后半（09-25 Ruling B7 留给用户定的那一半，用户「继续」）。配方对比表加勾选列与「把勾选的 A 值写入其它配方…」：目标 = 同一流程的其它 .recipe.json（正在跑的那份不在其中——要改它走属性面板；老格式整份方案没有流程名，不参与，按钮点下去说清楚）。规划纯函数 planPush：目标配方没设定过的节点整节点跳过（不凭空造稀疏参数）、按规格整份校验钳位并说明、钳位后与原值一样不算改、只写那一个键不补全量；写盘 writePush：先备份 <file>.bak-时间 再 QSaveFile 原子存，逐键记审计。窗 RecipePushDialog：勾目标 + 预览（每份写几项 old→new、跳过原因），点「写入」时重读文件再规划。能推的键由对比行标：文件 / 目录 / 区域 / 模板组 / 模板清单不推，判定档与从机工位缺省不勾
+- **关联功能**: 配方管理
+
 ### 08:34 - P3 复查 R12 编辑器预览切图的两条
 - **修改文件**: `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/HalconView.cpp`
 - **修改类型**: 修改（缺陷）
