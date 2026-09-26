@@ -41,6 +41,22 @@ public:
     using LoadFn = std::function<bool(const QString& strPath, Solution* pOut, QString* pErr)>;
     void setLoader(LoadFn fnLoad) { m_fnLoad = std::move(fnLoad); }
 
+    // 20260925 ZJH **存盘器**（A1，阿丘 AQVision 对照时挖出的真缺陷）。
+    // 换型前若当前方案有未存改动，先经它把改动存回**当前这一份**文件，再停机换型——与关窗「脏则存」同一口径。
+    // 没有它的时候：生产态双击写入的上下限、调机态「应用到运行」的改动都只在内存里，
+    // 而换型直接 m_solution = loaded，**换一次型号这些改动就静默没了**，切回原配方时已经不在。
+    // 为什么放这里而不是界面层：以后 PLC 按编号远程换型也走 switchTo，放界面层就只护住了手动那一条路。
+    // 为什么是注入：本类刻意不认识配方文件格式与路径规则（见 setLoader 的理由），怎么存、存到哪由组合根定。
+    // 不注入 = 今天的行为（不存直接换），既有用例与无头路径不受影响
+    using SaveFn = std::function<bool(QString* pErr)>;
+    void setSaver(SaveFn fnSave) { m_fnSave = std::move(fnSave); }
+
+    // 20260925 ZJH 换型时未存改动怎么处理。
+    //   SaveFirst     —— 缺省：脏则先存回当前那份，存不下就不换（还没停机，什么都不用回滚）
+    //   AlreadyForked —— 「另存为之后切过去」专用：改动已随另存为写进了新配方，
+    //                    再存一次会把同一份改动**写回旧配方**，违背「保留旧配方、切回去能生产旧型号」
+    enum class UnsavedPolicy { SaveFirst, AlreadyForked };
+
     // 20260914 ZJH 重扫方案目录。换型前不自动扫——扫盘是几十毫秒的事，摆在换型路径上会让节拍里
     // 多一段与换型本身无关的等待；界面在打开下拉菜单时调它就够了
     void rescan(const QString& strDir);
@@ -54,9 +70,9 @@ public:
     // 20260914 ZJH 按型号换型。**整个过程要么换成，要么回到换型前的样子**，不留中间态。
     // 失败时 pErr 里是"为什么没换成"；若连回滚也失败，pErr 里会**同时**点明这一点——那是需要人到现场的状况，
     // 不能让它长得像一次普通的失败
-    bool switchTo(int nRecipeNo, QString* pErr);
+    bool switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy = UnsavedPolicy::SaveFirst);
     // 20260914 ZJH 按路径换（「打开」入口用）。与 switchTo 同一套编排与回滚
-    bool openPath(const QString& strPath, QString* pErr);
+    bool openPath(const QString& strPath, QString* pErr, UnsavedPolicy policy = UnsavedPolicy::SaveFirst);
 
     // 20260922 ZJH **删除一份配方**（用户 09-22：「主界面加载的流程没办法删除」）。
     // 三道闸，每一道都挡着一个会在现场咬人的局面：
@@ -72,10 +88,17 @@ public:
     // 20260922 ZJH **把当前跑着的方案另存为一份新配方**（用户 09-22：「保留旧配方增加新配方」）。
     // 这是"增加"那一半——在此之前只有"切过去"，增只能到文件夹里手工拷文件。
     // 干三件事：①抽出当前方案的全量参数写成 <新名>.recipe.json；②**把它引用的流程写进
-    // flows/ 下**（没有的话）；③**把资产拷一份**给新配方独用。
+    // flows/ 下**（没有的话；20260925 起方案有未存改动时也写回——见实现里 P1 复查 R2 的说明）；
+    // ③**把资产拷一份**给新配方独用。
     // 第③件是必须的：不拷的话两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏——
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
     bool saveAsRecipe(const QString& strNewName, QString* pErr);
+
+    // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
+    // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。
+    // 只看配方格式（.recipe.json）且引用同一条流程的——老的整份方案有自己的流程副本，改这条流程的节点名碍不着它；
+    // 当前这份跳过（改名后存盘会按新名写）。按上一次 rescan 的清单查，调用方需要最新的就先 rescan。读不了的文件跳过
+    QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode) const;
 
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
     bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);
@@ -94,9 +117,10 @@ signals:
 private:
     // 20260914 ZJH 换型的公共编排。两个公开入口（按号/按路径）只是找路径的方式不同，编排完全一样，
     // 抄两遍必然分叉——而分叉的那一半多半是回滚，正是最不常走、最难发现走错了的那一半
-    bool switchToPath(const QString& strPath, QString* pErr);
+    bool switchToPath(const QString& strPath, QString* pErr, UnsavedPolicy policy);
     // 20260914 ZJH 把 m_solution 恢复成快照并重新装配启动。返回回滚本身成不成
-    bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr);
+    // 20260925 ZJH P1 复查 R2：bWasDirty = 换型前方案是不是脏的，回滚后按它恢复（fromJson 会清零）
+    bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr, bool bWasDirty);
 
     Solution&           m_solution;
     QString             m_strCurrentPath;
@@ -104,6 +128,7 @@ private:
     QStringList         m_lstScanErrors;
     QString     m_strRecipeDir;   // 20260922 ZJH 方案目录，rescan 时记下，删除/另存要用
     LoadFn      m_fnLoad;   // 20260922 ZJH 空 = 用 Solution::load（今天的行为）
+    SaveFn      m_fnSave;   // 20260925 ZJH 空 = 换型前不存（今天的行为）
     StopAllFn           m_fnStop;
     BuildFn             m_fnBuild;
     StartAllFn          m_fnStart;
@@ -124,5 +149,17 @@ private:
 //   strStartupPath       —— 启动时 main.cpp 算出来的那个路径（可能为空 = 内建缺省方案）
 // 返回空串表示"用 Solution::defaultPath()"，由调用方兜底（保持与既有 closeEvent 一致的口径）
 QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath);
+
+// 20260925 ZJH **换型确认窗的正文**（A1）。
+// 背景：顶栏配方下拉原先一选就停线换型，而 Qt 的下拉在**未展开**时，滚轮滚一格、方向键按一下
+// 都会发 activated——鼠标从顶栏划过去就可能让产线停下、换成另一份配方去测件。
+// 界面层现在两道闸：下拉挡掉滚轮与键盘；选中后再弹这个确认窗。
+// 正文只写现成拿得到的东西（不为了显示去预读目标配方）：从哪到哪、目标用哪条流程、会停线、
+// 以及当前有未存改动时会**先存进当前这份**。抽成自由函数是为了能在测试进程里钉住
+//   strFromLabel / strToLabel —— 与顶栏下拉同一格式「编号 · 名称」，操作员对 PLC 型号表认的就是它
+//   strToFlow                 —— 目标配方引用的流程名；老的整份方案没有这一层，传空串
+//   bUnsaved                  —— 当前方案 isDirty()
+QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
+                           const QString& strToFlow, bool bUnsaved);
 
 }

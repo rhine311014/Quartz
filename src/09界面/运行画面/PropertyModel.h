@@ -22,13 +22,30 @@ struct PropertyRow {
     bool             bOddOnly = false;
     QString          strRoiShape;   // 20260904 ZJH 仅 Roi 类型有效：rect1 / rect2 / circle
     QString          strFileFilter; // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
+    bool             bMultiKey = false;  // 20260923 ZJH 本行装的是一串逗号分隔的值（见 abi::ParamSpec::bMultiKey）
+    // 20260925 ZJH B2：本行是对别的节点的引用（nodeA、useNodes、判定规则字段、发送模板）——面板给一颗「选…」。
+    // 值是 vision::NodeRefFormat 的整数；-1 = 不是引用（或已有别的编辑器，如输入图键的下拉）
+    int              nRefFormat = -1;
 };
+
+// 20260923 ZJH 把「当前这串逗号分隔的键」与「这条流程里的候选键」合成选择器要的两份数据：
+//   · 返回值 = **已选的键，严格按串里的原顺序**。顺序有语义（景深融合的对焦次序、
+//     光度立体与天顶角/方位角的逐项对应），所以这里一个字都不许重排、不许去掉"候选里没有的"——
+//     指向已删节点的键也要留着让用户看见，否则一打开选择器就被悄悄抹掉了。
+//   · *pLstRest = 候选里还没被选中的，按流程顺序。
+// 做成不碰 QWidget 的纯函数，是为了能在只有 QCoreApplication 的测试进程里真跑（同 fallbackTip）
+QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandidates, QStringList* pLstRest);
 
 // 20260922 ZJH 参数提示的**兜底文案**（用户 09-22：「鼠标挪到对应的参数旁边停留要有提示」）。
 // 放在这里而不是 PropertyPanel.cpp 的匿名命名空间里，是为了**能被单元用例直接调**：
 // PropertyRow 是纯数据，这个函数也是纯函数，不碰任何 QWidget——测试进程只有 QCoreApplication，
 // 建部件会当场中止，而这一条可以真跑起来断言。属性表在 strTip 为空时用它顶上
 QString fallbackTip(const PropertyRow& row);
+
+// 20260925 ZJH A8：**参数悬停提示的全文**。原先是「有 strTip 就只给 strTip、没有才兜底」——
+// 于是恰恰是作者认真写了说明的那些参数，悬停时反而看不到范围、缺省和键名（兜底那批倒都有）。
+// 现在：有说明 = 说明 + 换行 + 事实（键名 · 范围 · 缺省）；没说明 = 只有事实
+QString paramTooltip(const PropertyRow& row);
 
 // 20260904 ZJH 终审 I5：编辑器交上来的值与这一行当前值是不是同一个值（按 ParamType 归一化后比较）。
 // 为什么需要它：QAbstractSpinBox::focusOutEvent 末尾**无条件** emit editingFinished()（Qt 源码里

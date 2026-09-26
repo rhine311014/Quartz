@@ -1,6 +1,7 @@
 // 20260904 ZJH 属性表模型：参数规格 → 行（层/分组/编辑器类型/当前值），依赖键控制可见性，提交走 Solution::setParam 并回显修正
 #include <doctest/doctest.h>
 #include "PropertyModel.h"
+#include "PermGuard.h"   // 20260925 ZJH A2：提交要「改参数」能力
 #include "PluginHost.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -10,6 +11,13 @@ using namespace quartz::ui;
 using namespace quartz::vision;
 using namespace quartz::abi;
 namespace {
+// 20260925 ZJH A2 之后，提交要「改参数」能力（PropertyModel::commit 的第二道闸）。
+// 用 RAII 登一个工程师、出作用域退回操作员：PermGuard 是进程级单例，身份漏到别的用例里
+// 会让那边的结论取决于用例执行顺序——中途 REQUIRE 失败也照样还原
+struct EngineerSession {
+    EngineerSession() { PermGuard::instance().login(QStringLiteral("test-eng"), Role::Engineer); }
+    ~EngineerSession() { PermGuard::instance().logout(); }
+};
 ToolRegistry& toolRegistry() {
     static ToolRegistry s_registry;
     static bool s_bLoaded = false;
@@ -89,6 +97,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     CHECK(empty.rows().isEmpty());
 }
 TEST_CASE("PropertyModel: 提交走 Solution::setParam，钳制回显、拒绝不改值、置脏") {
+    EngineerSession eng;   // 20260925 ZJH A2：提交要「改参数」能力
     Solution s = shapeSolution();
     PropertyModel model;
     model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
@@ -381,6 +390,22 @@ TEST_CASE("属性表兜底提示: 算子没写提示时，用规格现拼一句"
     }
 }
 
+// 20260925 ZJH A8：写了说明的参数原先**只**显示说明——范围、缺省、键名反倒看不到（兜底那批倒都有）
+TEST_CASE("A8 参数提示: 有说明时说明在前、事实另起一行；没说明时只有事实") {
+    PropertyRow row;
+    row.strKey = QStringLiteral("threshold");
+    row.type = ParamType::Double;
+    row.varMin = 1.0; row.varMax = 255.0; row.varDefault = 20.0;
+    row.nDecimals = 1;
+    CHECK(paramTooltip(row) == fallbackTip(row));   // 没说明：只有事实
+    row.strTip = QStringLiteral("边缘对比度门槛：调高只留强边，调低会抓到纹理");
+    const QString strTip = paramTooltip(row);
+    CHECK(strTip.startsWith(row.strTip + QLatin1Char('\n')));   // 说明在前、另起一行
+    CHECK(strTip.contains(QStringLiteral("255.0")));             // 修复前：写了说明的看不到范围
+    CHECK(strTip.contains(QStringLiteral("缺省 20.0")));
+    CHECK(strTip.contains(QStringLiteral("threshold")));
+}
+
 // 20260922 ZJH 上一条测的是函数本身；这一条测的是**真实算子的规格里确实有没写提示的参数**——
 // 也就是「兜底不是多余的」。若哪天有人把提示补齐了，这条会红，那时删掉它即可（是好消息）。
 // 反过来更重要：它挡住「把兜底删掉、理由是反正提示都写了」这种改动
@@ -393,4 +418,25 @@ TEST_CASE("属性表兜底提示: 现场档确实存在没写提示的参数，�
         if (spec.tier == ParamTier::Field && spec.strTip.isEmpty()) ++nFieldNoTip;
     }
     CHECK(nFieldNoTip > 0);                       // 有就说明兜底在干实事（当前是 minScore / angleStart / angleExtent 等）
+}
+
+TEST_CASE("PropertyModel A2: 操作员身份提交被拒，方案一个字不变、也不置脏") {
+    // 20260925 ZJH 这是第二道闸。第一道是「身份不够就退出调机态」，这一道挡住第一道没想到的路：
+    // 属性面板有好几份（编辑器右栏、节点设置窗口），将来还会有别的入口，只在提交口核一次就全覆盖
+    PermGuard::instance().logout();   // 操作员
+    REQUIRE_FALSE(PermGuard::instance().can(Capability::EditParams));
+    Solution s = shapeSolution();
+    PropertyModel model;
+    model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    const double dBefore = model.value(QStringLiteral("minScore")).toDouble();
+    QString strErr;
+    QStringList lstFixes;
+    CHECK_FALSE(model.commit(s, toolRegistry(), QStringLiteral("minScore"), 0.123, &strErr, &lstFixes));
+    CHECK(strErr.contains(QStringLiteral("登录")));   // 说清楚怎么办，而不是一句"失败"
+    CHECK(model.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(dBefore));
+    CHECK_FALSE(s.isDirty());   // 没有碰方案：不置脏、不热更新、不记审计
+
+    // 对照：同一个提交，工程师身份就放行
+    EngineerSession eng;
+    CHECK(model.commit(s, toolRegistry(), QStringLiteral("minScore"), 0.123, &strErr, &lstFixes));
 }

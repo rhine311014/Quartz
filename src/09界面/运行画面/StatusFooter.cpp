@@ -1,4 +1,6 @@
 #include "StatusFooter.h"
+#include "FooterText.h"   // 20260925 ZJH A8：已运行 / 内存 / 停用 N 的文字
+#include "Theme.h"        // 20260925 ZJH A8：「停用 N」用琥珀字
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QTimer>
@@ -9,7 +11,9 @@ namespace {
 // 20260907 ZJH T5 终审 D4：OK/NG 与丢帧两个 chip 的格式化唯一产出点——setCounters（全量刷新）与新增的
 // setCumulative（冻结期间只刷跨帧累计）共用，不允许两处各自拼一份格式字符串（同 RailBar.cpp paintNormal
 // 等函数注释里反复出现的那条纪律：两条本该看起来完全一样的路径，不能因为各写各的而悄悄长出差异）
-QString formatOkNg(quint64 nOk, quint64 nNg) { return QStringLiteral("本班 OK %1 / NG %2").arg(nOk).arg(nNg); }
+// 20260925 ZJH A8：「本班」改「本工位累计」——系统里并没有班次概念，这两个数是当前工位开机以来的累计，
+// 写「本班」会让交接班的人以为换班时清过零
+QString formatOkNg(quint64 nOk, quint64 nNg) { return QStringLiteral("本工位累计 OK %1 / NG %2").arg(nOk).arg(nNg); }
 QString formatDropped(quint64 nDropped) { return QStringLiteral("丢帧 %1").arg(nDropped); }
 
 }   // namespace
@@ -37,19 +41,38 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     m_pDroppedChip->setObjectName(QStringLiteral("chip"));
     pLayout->addWidget(m_pDroppedChip, 0, Qt::AlignVCenter);
 
+    // 20260925 ZJH A8：「停用 N」紧跟计数——它说的也是"这条线现在检查了多少"。没有停用的时候藏起来
+    m_pDisabledChip = new QLabel(this);
+    m_pDisabledChip->setObjectName(QStringLiteral("chip"));
+    m_pDisabledChip->hide();
+    pLayout->addWidget(m_pDisabledChip, 0, Qt::AlignVCenter);
+
     pLayout->addStretch(1);   // 20260907 ZJH 四个计数 chip 贴左，提示文字贴右——提示通常比计数长，贴右不容易被遮一半
 
     // 20260907 ZJH 提示不挂 #chip：这是一次性告警/状态文案（相机重连、看门狗告警、软触发超时……），不是常驻计数，
     // 视觉上不该长得跟其余四个 chip 一样像"稳定不变的仪表读数"；保留 QWidget 基底默认样式即可
-    m_pHint = new QLabel(this);
+    m_pHint = new ElidedChip(this);           // 20260925 ZJH P1 复查 R5：窄了省略、全文进 tooltip（理由见头文件）
     m_pHint->setTextFormat(Qt::PlainText);   // 20260907 ZJH 提示文本来自程序拼接的告警文案，可能带用户/方案数据里的 '<'/'>'，同 PropertyPanel 的 m_pHint 一样锁死不解析
     pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
+
+    // 20260925 ZJH A8：最右三格健康读数。宽度都有上限（已运行越久越粗、内存两位小数、时钟定长），
+    // 不会像不省略的提示那样把窗口撑出屏幕；提示在它们左边，窄了是提示先省略
+    // 20260925 ZJH B3：通信那一格排在健康读数之前、提示之后；没有通道时藏起来
+    m_pCommChip = new ElidedChip(this);
+    m_pCommChip->setObjectName(QStringLiteral("chip"));
+    m_pCommChip->hide();
+    pLayout->addWidget(m_pCommChip, 0, Qt::AlignVCenter);
+    for (QLabel** ppChip : {&m_pUptimeChip, &m_pMemChip, &m_pClockChip}) {
+        *ppChip = new QLabel(this);
+        (*ppChip)->setObjectName(QStringLiteral("chip"));
+        pLayout->addWidget(*ppChip, 0, Qt::AlignVCenter);
+    }
 
     // 20260907 ZJH 单次定时器：到点只清空提示文字，不碰四个计数 chip。parent=this，随控件销毁自动释放，
     // 不需要在析构函数里手动 delete
     m_pHintTimer = new QTimer(this);
     m_pHintTimer->setSingleShot(true);
-    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->clear(); });
+    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20260925 ZJH 走 setChipText：连 tooltip 一起清
 }
 
 void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
@@ -72,9 +95,55 @@ void StatusFooter::setCumulative(quint64 nOk, quint64 nNg, quint64 nDropped) {
     m_pDroppedChip->setText(formatDropped(nDropped));
 }
 
+void StatusFooter::setHealth(qint64 nUptimeSecs, quint64 nPrivateBytes, const QString& strMemTip, const QString& strClock) {
+    m_pUptimeChip->setText(uptimeText(nUptimeSecs));
+    m_pMemChip->setText(memoryText(nPrivateBytes));
+    m_pMemChip->setToolTip(strMemTip);
+    m_pClockChip->setText(strClock);
+}
+
+void StatusFooter::setDisabledNodes(const QStringList& lstNames) {
+    const QString strText = disabledChipText(static_cast<int>(lstNames.size()));
+    if (strText.isEmpty()) {
+        m_pDisabledChip->hide();   // 没有停用的：不占地方，也不教人习惯性无视一个常年的「停用 0」
+        return;
+    }
+    m_pDisabledChip->setText(strText);
+    // 20260925 ZJH 琥珀字：不是故障，但生产中这些节点**不检查**，要让人注意到。每秒刷一次，换主题一秒内跟上
+    m_pDisabledChip->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
+    m_pDisabledChip->setToolTip(QStringLiteral("这些节点已停用，生产中不检查：\n%1").arg(lstNames.join(QLatin1Char('\n'))));
+    m_pDisabledChip->show();
+}
+
+void StatusFooter::setCommChip(const CommChip& chip) {
+    if (chip.nTone == 0 || chip.strText.isEmpty()) {
+        m_pCommChip->hide();
+        return;
+    }
+    m_pCommChip->setChipText(chip.strText);   // 窄了省略；通道明细本来就在悬停提示里
+    // 20260926 ZJH P3 复查 R11：Qt 的布局把压缩量在可压项之间**等分**——提示与通信格都是会让路的标签，一条长提示
+    // 出现时红字「PLC1 断开 03:12」会跟着被压成「…」。给通信格一个按全文算、封顶的最小宽：封顶以内它不让路，
+    // 压缩全落到提示上；封顶之外（通道名离谱地长）仍省略，主窗口不会被撑出屏幕
+    m_pCommChip->setMinimumWidth(qMin(m_pCommChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
+    m_pCommChip->setToolTip(chip.strTip);
+    // 20260925 ZJH 断开用红字（与判 NG 同一个文字色令牌）；全通走 #chip 的缺省次要色——常驻但不抢眼
+    m_pCommChip->setStyleSheet(chip.nTone == 2
+        ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name())
+        : QString());
+    m_pCommChip->show();
+}
+
 void StatusFooter::showHint(const QString& strText, int nMs) {
-    m_pHint->setText(strText);
+    m_pHint->setChipText(strText);   // 20260925 ZJH 不能用 setText：ElidedChip 要记住全文，省略过一次原文就找不回来
+    // 20260925 ZJH P3 复查 R9：<= 0 = 常驻，停掉定时器（上一句的倒计时不能把这一句清掉）
+    if (nMs <= 0) { m_pHintTimer->stop(); return; }
     m_pHintTimer->start(nMs);   // 20260907 ZJH 已在跑的定时器 start() 会先停后启：这一行本身就是"重置计时"，不用先手动 stop()
+}
+
+void StatusFooter::clearHintIf(const QString& strPrefix) {
+    if (!m_pHint->chipText().startsWith(strPrefix)) return;   // 已经被别的提示替掉了：不动它
+    m_pHintTimer->stop();
+    m_pHint->setChipText(QString());
 }
 
 }

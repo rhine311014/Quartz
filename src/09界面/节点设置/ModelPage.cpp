@@ -245,7 +245,7 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
         // 写死「橙色」会变成一句对不上的话。按钮那句提示同理，说的是「带高亮圆点的那几行」
         QColor colDot = t.colorTextDim;
         switch (st.state) {
-            case ModelStepState::Done:     colDot = t.colorOk; break;
+            case ModelStepState::Done:     colDot = t.colorOkText; break;
             case ModelStepState::Todo:     colDot = t.colorAccent; break;
             case ModelStepState::Optional: colDot = t.colorTextDim; break;
             case ModelStepState::NotApply: colDot = t.colorTextDim; break;
@@ -291,13 +291,13 @@ void ModelPage::setHealthText(const QString& strText, bool bWarn) {
     m_pHealthMsg->setText(strText);
     // 20260919 ZJH 只有"这块多半做不出好模型"才标红。能建但有讲究的那几种（比如反差偏小）用暗色说一句就行——
     // 见红就慌会让用户把本来够用的框反复改
-    m_pHealthMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bWarn ? t.colorNg : t.colorTextDim).name()));
+    m_pHealthMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bWarn ? t.colorNgText : t.colorTextDim).name()));
 }
 
 void ModelPage::setSuggestText(const QString& strText, bool bError) {
     const ThemeTokens& t = Theme::instance().tokens();
     m_pSuggestMsg->setText(strText);
-    m_pSuggestMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bError ? t.colorNg : t.colorTextDim).name()));
+    m_pSuggestMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bError ? t.colorNgText : t.colorTextDim).name()));
 }
 
 }   // namespace quartz::ui

@@ -125,7 +125,7 @@ void SetupNavigator::applyTheme() {
         // 看见那一页长什么样没有坏处，真正的拦截在各页自己的入口上
         QColor colorTitle = t.colorText;
         switch (state) {
-        case StepState::Done:    colorTitle = t.colorOk; break;
+        case StepState::Done:    colorTitle = t.colorOkText; break;
         case StepState::Todo:    colorTitle = t.colorText; break;
         case StepState::Blocked: colorTitle = t.colorTextDim; break;
         }

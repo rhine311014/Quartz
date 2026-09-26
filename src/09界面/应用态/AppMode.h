@@ -33,6 +33,17 @@ public:
     // 布局（换左右两侧 QStackedWidget 的页），每次重排都丢焦点与滚动位置——一个"设成原值"的调用
     // 若也触发重排，用户正在填的输入框会莫名其妙失焦
     void setMode(Mode mode);
+    // 20260925 ZJH A2：**只切态、不落盘**。给"身份不够、被强制退出调机态"用。
+    // 为什么不能落盘：工程师存下的「上次停在调机态」是他的偏好，一次注销就把它擦成 run，
+    // 他下次开机登录后还得自己再切一次——与 loadStartupMode「autoStart 压制但**不擦**存的值」同一条规矩
+    void forceMode(Mode mode);
+
+    // 20260925 ZJH A2：**这个身份此刻允许待在哪一态**。bMayEnterSetup = 当前身份有没有「进调机」能力。
+    // 规则只有一条：没有能力而想待在调机态 → 只能是生产态；其余原样放行。
+    // 做成纯函数是为了能在测试进程里钉住——挂规则的那两处（换人、启动）都在 QWidget 里，测不到
+    static Mode allowedMode(Mode wanted, bool bMayEnterSetup) {
+        return (wanted == Mode::Setup && !bMayEnterSetup) ? Mode::Run : wanted;
+    }
 
     bool busy() const { return m_bBusy; }
     // 20260914 ZJH 忙时段：换型、应用拓扑这类"界面此刻不该被动"的过程。strWhat 是给用户看的那句话

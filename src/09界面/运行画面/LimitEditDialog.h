@@ -8,6 +8,7 @@
 
 #include <QDialog>
 #include <QString>
+#include <QVector>
 
 class QDoubleSpinBox;
 class QLabel;
@@ -24,8 +25,14 @@ public:
         double  dMin = 0.0, dMax = 0.0;           // 初值：现在生效的那两个数（±1e9 哨兵 = 原来不限）
         double  dValue = 0.0;                     // 当前实测值（只显示，帮用户判断改到哪）
         int     nDecimals = 2;                    // 按参数规格的小数位
+        // 20260925 ZJH A7：这一项最近的实测（来自 SpcStore，已拷贝，不持有它的指针），用来试算改限的影响
+        QVector<double> vecRecent;
+        int     nInvalid = 0;                     // 最近这段里没量到（NaN）的件数
+        QString strSince;                         // 第一件的时刻「HH:mm」（墙钟），空 = 不写
     };
     explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);
+    // 20260925 ZJH A7：返回**实际要写回的值**——原本不限、用户没动过的那一边返回原来的哨兵，
+    // 不是框里预填的实测值（见 JudgeMath::effectiveLimit 的陷阱说明）
     double minValue() const;
     double maxValue() const;
 
@@ -33,10 +40,15 @@ protected:
     void accept() override;   // 「写入」：先过 limitEditError，不合法就留在窗里
 
 private:
+    void refreshImpact();   // 20260925 ZJH A7：按当前两个框的值重算依据行
+
     Setup            m_setup;
     QDoubleSpinBox*  m_pMin = nullptr;
     QDoubleSpinBox*  m_pMax = nullptr;
     QLabel*          m_pHint = nullptr;
+    QLabel*          m_pImpact = nullptr;          // 20260925 ZJH A7：「最近 n 件…现限值 NG x → 新限值 NG y」
+    bool             m_bMinWasOpen = false, m_bMaxWasOpen = false;   // 打开时这一边是不是不限
+    bool             m_bMinTouched = false, m_bMaxTouched = false;   // 用户动没动过这一边的数字框
 };
 
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "PropertyModel.h"
+#include <functional>   // 20260925 ZJH B2：「选…」的提供者
 #include <QMap>
 #include <QSet>   // 20260914 ZJH M1-T5：m_setHiddenTiers
 #include <QString>
@@ -29,6 +30,11 @@ public:
     // 20260907 ZJH 只读开关：true 时 rebuild() 只显示文字不建编辑器，且 commitFromEditor 直接短路——
     // 双保险：既不给用户递交互控件，也不给任何意外调用（比如外部误调 applyRoi）留下真能改方案的口子
     void setReadOnly(bool bReadOnly);
+    // 20260925 ZJH B2：「选…」要的两样东西，宿主提供（都可以不给）。
+    // 流程：编辑器给**草稿**——刚连上还没应用的线，上游候选也要算进去；不给就用方案现行流程。
+    // 试跑值：「节点.字段」→ 上一次本地试跑的值预览；不给就不显示值那一列
+    void setFlowProvider(std::function<vision::Flow()> fn) { m_fnFlow = std::move(fn); }
+    void setFieldValueProvider(std::function<QString(const QString&)> fn) { m_fnFieldValue = std::move(fn); }
 
     // 20260922 ZJH **参数面板绝不该决定窗口有多宽**（用户 09-22：「退出按钮不见了」）。
     //
@@ -85,6 +91,8 @@ private:
     const vision::ToolRegistry&  m_registry;
     PropertyModel                m_model;
     bool                         m_bReadOnly = false;
+    std::function<vision::Flow()>                   m_fnFlow;         // 20260925 ZJH B2：见 setFlowProvider
+    std::function<QString(const QString&)>          m_fnFieldValue;   // 20260925 ZJH B2：见 setFieldValueProvider
     QSet<abi::ParamTier>         m_setHiddenTiers;   // 20260914 ZJH M1-T5：rebuild 时跳过这些档   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
     QTreeWidget*                 m_pTree = nullptr;
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字

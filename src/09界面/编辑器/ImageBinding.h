@@ -32,9 +32,19 @@ bool nodeEmitsImage(const vision::ToolRegistry& registry, const QString& strType
 // 但本函数也会被"还没提交的草稿"调用，宁可返回空串也不能在界面线程里转死循环
 QString imageKeyForUpstream(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom);
 
+// 20260923 ZJH 这个类型的 imageFrom 装的是**一串键**吗（景深融合、光度立体）。
+// 按规格里的 bMultiKey 判，不按类型名硬编码——与 nodeTakesImageInput 同一取向
+bool imageInputIsMultiKey(const vision::ToolRegistry& registry, const QString& strType);
+
 // 20260918 ZJH 把 strTo 的 imageFrom 绑到 strFrom 那条链给的图键上。返回真 = 真的写了新值
 // （节点不吃图、算不出键、或值本来就一样，都返回假——调用方据此决定要不要记一条撤销命令）。
 // **无条件覆盖**：用户刚画的这条线就是他的意图，比参数表里上一次留下的字符串更能代表"现在想要什么"
+//
+// 20260923 ZJH **多键的算子除外：一个字都不碰**（返回假）。原因不是"懒得实现追加"，是顺序：
+// 景深融合要求各层按对焦距离单调、光度立体要求与天顶角/方位角逐项对应，而**连线顺序给不了这个保证**。
+// 让连线往里追加，看起来聪明，实际是在用户没察觉的情况下决定层序——那正是"看着连对了、结果是错的"，
+// 而这一层当初就是为了消灭这种事才加的。所以多键交给属性面板的选择器，那里用户能看见并调整顺序。
+// 这也顺带治了用户 09-23 撞的那个坑：连一次线把三键缺省抹成单键，整个工位起不来（退出码 4）
 bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom, const QString& strTo);
 
 }   // namespace quartz::ui

@@ -31,6 +31,13 @@ TEST_CASE("FlowListRows: 按拓扑序编号，同层按名字；结果按名字�
     CHECK(flowRowTimeText(rows[0]) == "—");
     CHECK(flowRowTimeText(rows[1]) == "1.2 ms");
     CHECK(flowRowTimeText(rows[2]) == "0.3 ms");   // 250 µs 四舍五入到一位小数
+    // 20260925 ZJH A6：没跑的（Skipped）不写「0.0 ms」，与卡片、节点设置胶囊同一口径
+    {
+        FlowListRow rSkip = rows[1];
+        rSkip.status = quartz::abi::ToolStatus::Skipped;
+        rSkip.nUs = 0;
+        CHECK(flowRowTimeText(rSkip) == "—");
+    }
 }
 
 TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空流程空表") {
@@ -49,4 +56,48 @@ TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空
     REQUIRE(rows.size() == 2);
     CHECK(rows[0].strName == "P");   // 存放顺序
     CHECK(flowListRows(Flow{}, {}).isEmpty());
+}
+
+// 20260925 ZJH A5c：**卡片与清单说同一句话**。原先卡片把 status 非 Ok 一律画成红色「NG」，同屏清单写「配置错」——
+// 「NG」是量出来超差，「配置错」是根本没量，处置完全不同；两处对不上，排障时先得怀疑哪个是对的
+TEST_CASE("A5c 节点状态文字: 每一档逐字钉住，卡片与清单共用") {
+    using quartz::abi::ToolStatus;
+    CHECK(nodeStatusText(ToolStatus::Ok, true, true) == QStringLiteral("OK"));
+    CHECK(nodeStatusText(ToolStatus::Ok, false, true) == QStringLiteral("NG"));          // 只有这一档才叫 NG
+    CHECK(nodeStatusText(ToolStatus::NotFound, false, true) == QStringLiteral("未找到"));
+    CHECK(nodeStatusText(ToolStatus::BadInput, false, true) == QStringLiteral("输入错"));
+    CHECK(nodeStatusText(ToolStatus::ConfigError, false, true) == QStringLiteral("配置错"));
+    CHECK(nodeStatusText(ToolStatus::Failed, false, true) == QStringLiteral("失败"));
+    CHECK(nodeStatusText(ToolStatus::Timeout, false, true) == QStringLiteral("超时"));
+    CHECK(nodeStatusText(ToolStatus::Aborted, false, true) == QStringLiteral("已停止"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, false, false) == QStringLiteral("已停用"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, false, true) == QStringLiteral("未重跑"));
+    // 失败类**绝不**说成 NG
+    for (ToolStatus st : {ToolStatus::NotFound, ToolStatus::BadInput, ToolStatus::ConfigError, ToolStatus::Failed, ToolStatus::Aborted}) {
+        CHECK(nodeStatusText(st, false, true) != QStringLiteral("NG"));
+    }
+}
+
+// 20260925 ZJH P1 复查 R5：结果列色档。原先「不是 OK 就红」，未重跑/已停止也是红字，真 NG 那一行淹在里面
+TEST_CASE("R5 结果列色档: 只有超差与没量出来是红，超时琥珀，没轮到/被叫停/停用是次要色") {
+    using quartz::abi::ToolStatus;
+    auto tone = [](bool bHas, ToolStatus st, bool bOk, bool bEnabled) {
+        FlowListRow r;
+        r.bHasResult = bHas;
+        r.status = st;
+        r.bOk = bOk;
+        r.bEnabled = bEnabled;
+        return flowRowResultTone(r);
+    };
+    CHECK(tone(true, ToolStatus::Ok, true, true) == ResultTone::Ok);
+    CHECK(tone(true, ToolStatus::Ok, false, true) == ResultTone::Ng);            // 量出来超差
+    CHECK(tone(true, ToolStatus::NotFound, false, true) == ResultTone::Ng);      // 没量出来：同样要人管
+    CHECK(tone(true, ToolStatus::BadInput, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::ConfigError, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::Failed, false, true) == ResultTone::Ng);
+    CHECK(tone(true, ToolStatus::Timeout, false, true) == ResultTone::Warn);     // 修复前：红
+    CHECK(tone(true, ToolStatus::Skipped, false, true) == ResultTone::Dim);      // 未重跑，修复前：红
+    CHECK(tone(true, ToolStatus::Aborted, false, true) == ResultTone::Dim);      // 已停止，修复前：红
+    CHECK(tone(false, ToolStatus::Ok, true, true) == ResultTone::Dim);           // 没结果
+    CHECK(tone(true, ToolStatus::Failed, false, false) == ResultTone::Dim);      // 停用：不管简报说什么
 }

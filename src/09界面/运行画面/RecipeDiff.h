@@ -1,0 +1,74 @@
+#pragma once
+// 20260925 ZJH B7（Ruling B7：只做**只读**对比；把参数推到其它配方文件留给用户定）：两份配方的参数差异。
+//
+// RecipeDoc.h 设计决定② 自己写了代价：配方存全量参数，「这两份配方到底差在哪」要靠工具算——这个工具一直没有，
+// φ8 与 φ12 差在哪、另存为之后改了哪些，只能拿文本比较器去比两份 JSON。
+//
+// **比的是两份合成好的 Solution，不是 RecipeDoc**（审查意见）：
+//   · 老格式整份 .json 与 .recipe.json 都能比（用户现场那份 default.json 就是老格式）；
+//   · 「正在跑的」直接传内存里那份，没点「确定」、没存盘的改动也在里面；
+//   · 节点类型从 FlowNode 取，才查得到参数的中文名与档位（RecipeDoc 里只有「工位/节点 → 参数」，没有类型）。
+// 三道归一化，否则满屏假差异：
+//   ① 两边先按规格补齐缺键（ParamSet::validate）——规格后加的键不报「只有一边有」；
+//   ② 资产路径（assets/…，含多模板 templates 这种 JSON 串里嵌着的）按**文件内容**比，不按字符串比：
+//      另存为会把 assets/工位1/x.png 改写成 assets/<新配方>/工位1/x.png，逐字比每个带模板的节点都会报「改值」；
+//      反过来同一个路径、内容被重训过，才是「切回旧配方结果为什么不一样」的真正原因——按内容比两头都照顾到；
+//   ③ 数值统一成 JSON 数（5 与 5.0 相同），ROI 这种字典按键排序后比。
+// 一侧节点带 recipeUnset（配方没设过这个节点，值是规格缺省补的）→ 整节点一行「未设定」，不逐键比——那些值不是谁设的。
+// 纯逻辑（文件内容标识由调用方注入），TestRecipeDiff.cpp 在测试进程里直接跑
+#include "Solution.h"
+#include "ToolRegistry.h"
+
+#include <QString>
+#include <QVariant>
+#include <QVector>
+#include <functional>
+
+namespace quartz::ui {
+
+// 20260925 ZJH 一行的性质
+enum class RecipeDiffKind {
+    Same,             // 两边相同（「显示相同项」时才列）
+    Changed,          // 值不同（含「节点启用」不同）
+    NodeOnlyA,        // 节点只在 A 的流程里
+    NodeOnlyB,        // 节点只在 B 的流程里
+    NodeTypeDiffers,  // 同名节点换了算子类型：整节点一行，不逐键展开
+    NodeUnsetA,       // A 这份配方没设过这个节点（按缺省补的）
+    NodeUnsetB        // B 同上
+};
+
+struct RecipeDiffRow {
+    QString        strStation;       // 工位
+    QString        strNode;          // 节点
+    QString        strKey;           // 参数键；整节点那几种为空
+    QString        strLabel;         // 参数中文名（ParamSpec::strLabel）；整节点那几种写一句说明
+    int            nTierRank = 0;    // 排序用：-1 整节点 / 0 判定档 / 1 现场档 / 2 专家档 / 3 隐藏档
+    QString        strA, strB;       // 两边的显示文本（路径只显示文件名，ROI 写成 键=值）
+    RecipeDiffKind kind = RecipeDiffKind::Same;
+    // 20260926 ZJH B7 后半：这一行能不能「写入其它配方」。文件 / 目录 / 区域类、模板组、模板清单不推（推了两份配方共用同一份
+    // 模板文件，模板走模板包；区域随尺寸不同）；判定档与从机工位的节点能推但缺省不勾。整节点行（strKey 空）不推
+    bool           bPushable = false;
+    bool           bPushDefault = false;
+    QString        strType;          // 节点算子类型：推的时候按它的规格校验
+    QVariant       varA;             // A 的原值（推的就是它；strA 只是给人看的）
+};
+
+struct RecipeDiffResult {
+    QVector<RecipeDiffRow> rows;     // 已排序：整节点 → 判定 → 现场 → 专家 → 隐藏；同档内按工位、流程里的节点顺序、规格里的键顺序
+    QString strFlowA, strFlowB;      // 两边的流程身份（flowNameOf）；不同时界面要先说一句，免得以为是参数被改了
+    int     nDiff = 0;               // 不同的行数（kind != Same）
+    int     nDiffJudge = 0;          // 其中判定档的
+};
+
+// 20260925 ZJH 资产文件的**内容标识**：同内容同标识；文件不在返回空串。注入它是为了用例不碰盘
+using AssetIdFn = std::function<QString(const QString& strAssetPath)>;
+
+// 20260925 ZJH 缺省实现：按 abi::resolveRecipePath 解析（相对路径挂在方案目录下），读文件算 SHA-1。
+// 调用方在一次对比里应当包一层缓存——同一份模板在两边各出现几次，不必读几遍（RecipeDiffDialog 就这么做）
+QString assetFileId(const QString& strAssetPath);
+
+// 20260925 ZJH 对比。A、B 的含义由调用方定（界面上 A = 正在跑 / 内存，B = 选中的那份）
+RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution& b,
+                               const vision::ToolRegistry& registry, const AssetIdFn& fnAssetId);
+
+}

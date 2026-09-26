@@ -37,3 +37,27 @@ TEST_CASE("AppSettings: firstRunDone 缺省假、写入后可读回") {
     AppSettings::setFirstRunDone(true);
     CHECK(AppSettings::firstRunDone());
 }
+
+// 20260925 ZJH B6：闲置降权缺省**关**、分钟数缺省 15 并钳到 1..240、非法值回缺省；「稍后改口令」名单能存能读
+TEST_CASE("AppSettings B6: 闲置降权缺省关、分钟数钳位，稍后名单往返") {
+    REQUIRE(s_tmpSettingsDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_tmpSettingsDir.path());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    AppSettings::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("AppSettingsIdle"));
+    CHECK_FALSE(AppSettings::idleLogoutEnabled());         // 缺键 → 关（Ruling B6）
+    CHECK(AppSettings::idleLogoutMinutes() == 15);         // 缺键 → 15
+    AppSettings::setIdleLogoutEnabled(true);
+    CHECK(AppSettings::idleLogoutEnabled());
+    AppSettings::setIdleLogoutMinutes(30);
+    CHECK(AppSettings::idleLogoutMinutes() == 30);
+    AppSettings::setIdleLogoutMinutes(0);                  // 写入也钳
+    CHECK(AppSettings::idleLogoutMinutes() == 1);
+    const QSettings::Format fmt = QSettings::defaultFormat();
+    QSettings(fmt, QSettings::UserScope, QStringLiteral("QuartzTest"), QStringLiteral("AppSettingsIdle")).setValue(QStringLiteral("security/idleMinutes"), 100000);
+    CHECK(AppSettings::idleLogoutMinutes() == 240);        // 手改成离谱的大数：钳到上限
+    QSettings(fmt, QSettings::UserScope, QStringLiteral("QuartzTest"), QStringLiteral("AppSettingsIdle")).setValue(QStringLiteral("security/idleMinutes"), QStringLiteral("abc"));
+    CHECK(AppSettings::idleLogoutMinutes() == 15);         // 认不出：回缺省
+    CHECK(AppSettings::weakPasswordLaterUsers().isEmpty());
+    AppSettings::setWeakPasswordLaterUsers({QStringLiteral("engineer"), QStringLiteral("张工/二线")});   // 名字里带「/」也不变成子键
+    CHECK(AppSettings::weakPasswordLaterUsers() == QStringList{QStringLiteral("engineer"), QStringLiteral("张工/二线")});
+}

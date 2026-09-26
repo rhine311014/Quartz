@@ -1,5 +1,6 @@
 // 20260915 ZJH M8-T1：登录框（见 LoginDialog.h 头注）
 #include "LoginDialog.h"
+#include "PasswordPolicy.h"   // 20260925 ZJH B6：弱口令判据
 #include "PermGuard.h"
 
 #include <QComboBox>
@@ -60,13 +61,17 @@ void LoginDialog::onTry() {
         return;
     }
     m_role = role;
+    // 20260925 ZJH B6：只有高于操作员的账户才算（见头文件 login 的注释）
+    m_bWeak = role != Role::Operator && isDefaultLikePassword(userName(), m_pPassword->text());
     accept();
 }
 
-bool LoginDialog::login(QWidget* pParent, const UserStore& store, const QString& strReason) {
+bool LoginDialog::login(QWidget* pParent, const UserStore& store, const QString& strReason, bool* pWeak) {
+    if (pWeak) *pWeak = false;   // 20260925 ZJH B6：先写成「不弱」，取消登录那条早退也有确定值
     LoginDialog dlg(store, strReason, pParent);
     if (dlg.exec() != QDialog::Accepted) return false;
     PermGuard::instance().login(dlg.userName(), dlg.role());
+    if (pWeak) *pWeak = dlg.weakPassword();
     return true;
 }
 

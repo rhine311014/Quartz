@@ -154,6 +154,23 @@ add_library(quartz_ui STATIC
     # 并有一批 private slots），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/FlowEditController.h
     编辑器/FlowEditController.cpp
+    # 20260925 ZJH A6：一次本地试跑之后两个常驻位置写什么（节点设置窗口的本节点胶囊 / 流程清单底部合计）。
+    # 纯函数，TestRunSummary.cpp 离屏钉住
+    编辑器/RunSummary.h
+    编辑器/RunSummary.cpp
+    # 20260925 ZJH B2：引用参数的「选…」——候选（纯逻辑，TestFieldPicker.cpp）与选择窗
+    # 20260925 ZJH B4：按钮语气（普通 / 主色 / 琥珀）集中一处设
+    主题/ButtonTone.h
+    # 20260925 ZJH B5：预览「底图 / 输入 / 输出」的可切选项（纯函数，TestNodeImageViews.cpp）
+    编辑器/NodeImageViews.h
+    编辑器/NodeImageViews.cpp
+    编辑器/FieldPicker.h
+    编辑器/FieldPicker.cpp
+    编辑器/FieldPickerDialog.h
+    编辑器/FieldPickerDialog.cpp
+    # 20260925 ZJH B2 第三段：编辑器右栏「结果」页（含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC）
+    编辑器/NodeResultView.h
+    编辑器/NodeResultView.cpp
     # 20260909 ZJH U1-d Task 4：节点设置控制器——训练链/掩模-负区域会话/检视/ROI 收放从 FlowEditController 整段搬出，
     # 画面依赖走 ISetupView（编辑器给 PreviewStrip 的薄适配器，单元测试给假视图），供 Task 5 的独立设置窗口复用。
     # NodeSetupController.h 含 Q_OBJECT（QObject 派生，有 public slots 与两个信号），靠顶层 CMAKE_AUTOMOC 处理
@@ -165,6 +182,31 @@ add_library(quartz_ui STATIC
     节点设置/TemplateArtifacts.cpp
     节点设置/NodeSetupController.h
     节点设置/NodeSetupController.cpp
+    # 20260925 ZJH P1 复查 R3：节点设置窗口「取消」要退回的参数快照，按（工位, 节点）逐个存。
+    # 不含 QWidget（TestParamSnapshots.cpp 在测试进程里直接跑）
+    节点设置/ParamSnapshots.h
+    # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
+    运行画面/FooterText.h
+    运行画面/FooterText.cpp
+    # 20260925 ZJH B7：配方对比（只读）。对比逻辑是纯函数（TestRecipeDiff.cpp），对话框只管摆
+    运行画面/RecipeDiff.h
+    运行画面/RecipeDiff.cpp
+    运行画面/RecipeDiffDialog.h
+    运行画面/RecipeDiffDialog.cpp
+    # 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件。规划纯函数（TestRecipePush.cpp），窗只管勾目标与预览
+    运行画面/RecipePush.h
+    运行画面/RecipePush.cpp
+    运行画面/RecipePushDialog.h
+    运行画面/RecipePushDialog.cpp
+    # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回
+    运行画面/LimitSheet.h
+    运行画面/LimitSheet.cpp
+    运行画面/LimitSheetPanel.h
+    运行画面/LimitSheetPanel.cpp
+    # 20260925 ZJH B1：像素读数文字。纯函数，TestPixelReadout.cpp
+    运行画面/PixelReadout.h
+    运行画面/PixelReadout.cpp
+    节点设置/ParamSnapshots.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp
     # 20260909 ZJH U1-d Task 5：独立的节点设置窗口——静态工作图 + 可编辑参数面板 + 控制器四条链 + 本地试跑，
@@ -344,8 +386,18 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/UserStore.cpp
     ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.h
     ${CMAKE_SOURCE_DIR}/src/08权限/PermGuard.cpp
+    # 20260925 ZJH P1 复查 R3：审计记在谁头上由那段代码自己说（降权回滚记「系统」，不记成操作员）
+    ${CMAKE_SOURCE_DIR}/src/08权限/ScopedAuditActor.h
+    # 20260925 ZJH B6：闲置自动退回操作员（GetLastInputInfo + 纯判定，TestIdleLogout.cpp）与口令规矩（TestPermissions.cpp）
+    ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.cpp
+    ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.cpp
     登录/LoginDialog.h
     登录/LoginDialog.cpp
+    # 20260925 ZJH B6：弱口令「现在修改」的改口令框
+    登录/ChangePasswordDialog.h
+    登录/ChangePasswordDialog.cpp
     登录/UserManagerDialog.h
     登录/UserManagerDialog.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。

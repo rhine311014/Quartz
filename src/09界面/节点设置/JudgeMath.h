@@ -44,4 +44,31 @@ QString fieldOfSource(const QString& strSource);
 // 相机坏了。单边限（keys 只有一边）只查那一边，另一栏填什么都不看；两边都没有键说明这一项根本没有可改的参数
 QString limitEditError(const LimitKeys& keys, double dMin, double dMax);
 
+// 20260925 ZJH A7 ①（阿丘对照时挖出、已核代码坐实的缺陷）：**原本不限的一边，用户没动它就保持不限**。
+// 陷阱原貌：改限小窗把原来不限（哨兵 ±1e9）的那一边**预填成当前实测值**，方便用户从这个数起改；
+// 而写回时只比「新值 ≠ 原值」——预填值当然 ≠ 哨兵，于是**只想改上限、直接点写入的人，
+// 顺手把下限写成了当前实测值**，此后大约一半的件在这一项上判 NG。
+// 规则：原本不限（bWasOpen）且用户没碰过它的数字框（!bTouched）→ 返回原值（哨兵），写回时自然判"没改"；
+// 其余情形（原本有限值、或用户动过）→ 返回框里显示的值
+double effectiveLimit(bool bWasOpen, bool bTouched, double dShown, double dOriginal);
+
+// 20260925 ZJH A7 ②：按最近一段实测，某一组上下限会判出几件 NG。判定用 abi::CheckItem::inRange——
+// 与运行时判定**同一个函数**，不另写一套比较（单边限、±1e9 哨兵的口径才不会走岔）
+struct LimitImpact {
+    int    n = 0;                      // 参与统计的件数（NaN 由调用方另计，不在 vecValues 里）
+    int    nNg = 0;                    // 在给定上下限下判 NG 的件数
+    double dMin = 0.0, dMax = 0.0, dMean = 0.0;
+};
+LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax);
+
+// 20260925 ZJH A7 ②：小窗里那一行依据文字 + 严重程度（0 普通 / 1 样本少，标黄 / 2 新增 NG 多，标红）。
+// 标红的门槛是「新增 NG ≥ max(1, n/10)」——专门用来拦住上面那种"预填的一边被连带写入"：
+// 那种误操作的表现正是一下子多出一大片 NG
+struct LimitImpactLine {
+    QString strText;
+    int     nLevel = 0;
+};
+LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
+                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew);
+
 }

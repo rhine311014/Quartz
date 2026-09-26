@@ -158,6 +158,44 @@ bool validateList(const QVector<TemplateItem>& vecItems, QString* pErr) {
     return true;
 }
 
+namespace {
+// 20260925 ZJH 模型区按**数值**比：同一个框经 JSON 往返可能一边是 805、一边是 805.0，按 QVariant 类型比会误判成两个框
+bool sameRoi(const QVariantMap& a, const QVariantMap& b) {
+    if (a.size() != b.size()) return false;
+    for (auto it = a.constBegin(); it != a.constEnd(); ++it) {
+        const auto jt = b.constFind(it.key());
+        if (jt == b.constEnd()) return false;   // 键不同：不是同一个框
+        bool bA = false, bB = false;
+        const double dA = it.value().toDouble(&bA);
+        const double dB = jt.value().toDouble(&bB);
+        if (bA && bB) {
+            if (dA != dB) return false;   // 都是数：按数比（JSON 往返的 double 是逐位还原的，不必容差）
+        } else if (it.value().toString() != jt.value().toString()) {
+            return false;                 // 有一边不是数：按字面比
+        }
+    }
+    return true;
+}
+}   // namespace
+
+int flatOwnerIndex(const QVector<TemplateItem>& vecItems, const TemplateItem& flat) {
+    // 第一轮：四个编辑字段全等——常态（上次关窗时两边是一致的，镜像保证了这一点）
+    for (int i = 0; i < vecItems.size(); ++i) {
+        const TemplateItem& it = vecItems.at(i);
+        if (it.strRefImage == flat.strRefImage && sameRoi(it.roiModel, flat.roiModel)
+            && it.strMaskFile == flat.strMaskFile && it.strClutterFile == flat.strClutterFile) {
+            return i;
+        }
+    }
+    // 第二轮：按参考图认。空参考图不认——「新增」出来的几份都可以是空的，认不出唯一的一份
+    if (!flat.strRefImage.isEmpty()) {
+        for (int i = 0; i < vecItems.size(); ++i) {
+            if (vecItems.at(i).strRefImage == flat.strRefImage) return i;
+        }
+    }
+    return -1;   // 认不出：交给调用方按清单重载平键
+}
+
 QVector<TemplateItem> mirrorFlatInto(const QVector<TemplateItem>& vecItems, int nIndex, const TemplateItem& flat) {
     if (nIndex < 0 || nIndex >= vecItems.size()) return vecItems;   // 常态，不是异常
     QVector<TemplateItem> vec = vecItems;

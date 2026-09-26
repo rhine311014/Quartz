@@ -262,3 +262,51 @@ TEST_CASE("TemplateList 09-20: 「新增」先收编现有那一份，新的一�
     CHECK_MESSAGE(validateList(vec3, &strErr), strErr.toStdString());
     CHECK(vec3.size() == 4);
 }
+
+// ============================================================================
+// 20260925 ZJH 09-25 实测事故：打开多模板节点，平键被镜像进了错的那一份
+// ============================================================================
+
+TEST_CASE("TemplateList 09-25: 平键属于哪一份——按用户那份方案的原样数据") {
+    // 用户的轮廓匹配：「模板」停用、「模板2」启用；平键是最后编辑的模板2
+    QVector<TemplateItem> vec{mk(QStringLiteral("模板"), QStringLiteral("assets/工位1/轮廓匹配.ref.png"), 873.5, 2341.5, 2969.5, 4457.5),
+                              mk(QStringLiteral("模板2"), QStringLiteral("assets/工位1/轮廓匹配.模板2.ref.png"), 805.5, 2333.5, 3125.5, 4477.5)};
+    vec[0].bOn = false;
+    const TemplateItem flat = mk(QString(), QStringLiteral("assets/工位1/轮廓匹配.模板2.ref.png"), 805.5, 2333.5, 3125.5, 4477.5);
+
+    const int nOwner = flatOwnerIndex(vec, flat);
+    CHECK(nOwner == 1);
+    // 要害：按认出来的下标镜像，清单**一个字都不变**（修复前窗口下标是 0，镜像把模板2 的图和框抄进了「模板」）
+    CHECK(serializeTemplates(mirrorFlatInto(vec, nOwner, flat)) == serializeTemplates(vec));
+    // 反证：按 0 镜像就是事故那一下——两份参考图相同，validateList 拒收（算子侧同样拒，整个工位起不来）
+    QString strErr;
+    CHECK_FALSE(validateList(mirrorFlatInto(vec, 0, flat), &strErr));
+}
+
+TEST_CASE("TemplateList 09-25: 模型区在别处改过——按参考图认；整个对不上——返回 -1，不猜") {
+    const QVector<TemplateItem> vec{mk(QStringLiteral("甲"), QStringLiteral("a/1.png"), 1, 2, 3, 4),
+                                    mk(QStringLiteral("乙"), QStringLiteral("a/2.png"), 5, 6, 7, 8)};
+    // 属性表里直接改了模型区：参考图仍能唯一认出是「乙」
+    CHECK(flatOwnerIndex(vec, mk(QString(), QStringLiteral("a/2.png"), 50, 60, 70, 80)) == 1);
+    // 参考图也不是任何一份的：认不出
+    CHECK(flatOwnerIndex(vec, mk(QString(), QStringLiteral("a/9.png"), 1, 2, 3, 4)) == -1);
+    // 空参考图不按参考图认（「新增」出来的几份都可以是空的）
+    CHECK(flatOwnerIndex(vec, mk(QString(), QString(), 9, 9, 9, 9)) == -1);
+    CHECK(flatOwnerIndex({}, mk(QString(), QStringLiteral("a/1.png"))) == -1);
+}
+
+TEST_CASE("TemplateList 09-25: 模型区按数值比——805 与 805.0 是同一个框") {
+    TemplateItem a = mk(QStringLiteral("甲"), QStringLiteral("a/1.png"));
+    a.roiModel = QVariantMap{{QStringLiteral("r1"), 805}, {QStringLiteral("c1"), 20}, {QStringLiteral("r2"), 30}, {QStringLiteral("c2"), 40}};
+    TemplateItem flat = mk(QString(), QStringLiteral("a/1.png"));
+    flat.roiModel = QVariantMap{{QStringLiteral("r1"), 805.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 30.0}, {QStringLiteral("c2"), 40.0}};
+    TemplateItem other = mk(QStringLiteral("乙"), QStringLiteral("a/2.png"));
+    // 放在第二位：若按类型比判成不等，第一轮全等认不出、第二轮按参考图认出的也是它——
+    // 所以另造一份同参考图不同框的在前面，确保这条用例真的在考第一轮
+    CHECK(flatOwnerIndex({other, a}, flat) == 1);
+    TemplateItem sameRefDiffRoi = a;
+    sameRefDiffRoi.strName = QStringLiteral("丙");
+    sameRefDiffRoi.roiModel.insert(QStringLiteral("r1"), 1.0);
+    CHECK(flatOwnerIndex({sameRefDiffRoi, a}, flat) == 1);   // 全等的那一份优先于只有参考图相同的那一份
+}
+

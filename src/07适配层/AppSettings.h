@@ -4,6 +4,7 @@
 // 与 Theme 一样走 QSettings(org, app)，测试用 setSettingsScope 换到临时作用域，不污染用户设置。
 // 只放"读/写一个键"的薄函数，不做缓存：设置项极少、读取只在启动与对话框，QSettings 自己够快
 #include <QString>
+#include <QStringList>   // 20260925 ZJH B6：weakPasswordLaterUsers
 namespace quartz::ui {
 class AppSettings {
 public:
@@ -37,6 +38,18 @@ public:
     // 20260916 ZJH M8-T5（U-10）：首次运行的三步引导看过了没（app/firstRunDone，缺省假）。存全局：引导是给这台机器上第一个打开它的人看的
     static bool firstRunDone();
     static void setFirstRunDone(bool bDone);
+    // 20260925 ZJH B6：闲置自动退回操作员（security/idleLogout，缺省**假**；security/idleMinutes，缺省 15）。
+    // Ruling B6：缺省关——开了会误伤盯着实时画面调机的工程师，开不开由现场定。分钟数读出来钳到 1..240
+    // （被手改成 0、负数或离谱的大数时，不让它变成「一闲置就踢」或「永远不踢」）。每次检查都现读，改了立即生效
+    static bool idleLogoutEnabled();
+    static void setIdleLogoutEnabled(bool bEnabled);
+    static int  idleLogoutMinutes();
+    static void setIdleLogoutMinutes(int nMinutes);
+    // 20260925 ZJH B6：弱口令提示点过「稍后」的用户名单（security/weakPwdLater，字符串列表，缺省空）。
+    // 名单里的人再登录只在底栏提醒，不再弹框（Ruling B6）。存一个列表值而不是「每人一个键」：
+    // QSettings 键里的「/」会变成注册表子键，用户名里带什么字符不可控
+    static QStringList weakPasswordLaterUsers();
+    static void setWeakPasswordLaterUsers(const QStringList& lstUsers);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

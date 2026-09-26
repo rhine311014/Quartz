@@ -49,3 +49,5 @@ add_dependencies(quartz_tests quartz_tool_binarize quartz_tool_imagemath quartz_
 
 # 20260923 ZJH 用户 09-22 点名的两个新算子（光度立体 / 景深融合），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)
+# 20260923 ZJH 单图去模糊，同样只编 quartz_tests 也要带上
+add_dependencies(quartz_tests quartz_tool_deblur)

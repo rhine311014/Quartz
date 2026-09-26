@@ -42,6 +42,7 @@
 #include "FlowCanvasModel.h"
 #include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "NodeImageViews.h"    // 20260926 ZJH B5：预览「底图 | 输入 | 输出」的可切选项（currentImageViews 的返回类型）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -49,10 +50,13 @@
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
 #include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
+#include <QSet>      // 20260926 ZJH R16：m_setRunNames
 #include <functional>
 
 class QCloseEvent;
+class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
+class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 
 namespace quartz::ui {
 
@@ -62,6 +66,7 @@ class FlowCanvas;
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
 // 两个前置声明随之删除——本窗口的 .cpp 里已经没有任何一处用到它们的完整类型
+class NodeResultView;   // 20260925 ZJH B2：右栏「结果」页
 class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
@@ -80,6 +85,10 @@ class ToolBox;
 class FlowEditController : public QWidget {
     Q_OBJECT
 public:
+    // 20260925 ZJH B2（Ruling B2）：改名前查「同一流程的其它配方里，谁存着 工位/节点 的参数」。
+    // 那些配方里的参数是按「工位/节点名」存的，改名之后它们对不上号，切过去时这个节点按缺省参数跑
+    //（A3c 会提示「本配方尚未设定」）。不替用户迁移别的配方文件——点名、让他定
+    void setRecipesHoldingNodeFn(std::function<QStringList(const QString&, const QString&)> fn) { m_fnRecipesHoldingNode = std::move(fn); }
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
     void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
 
@@ -135,6 +144,19 @@ public:
     // 调机态里真正的选中在**画布/流程清单**上（两者双向同步），所以由本控制器来回答。
     QString currentStation() const { return m_strStation; }
     QString currentNode() const;
+
+    // 20260925 ZJH A1：**换型前先给草稿一个了断**。返回真 = 可以接着换型。
+    // 草稿不脏（或还没载过工位）直接放行；脏了走与切工位完全相同的三选一（askDraft）：
+    // 应用（失败则不换）/ 丢弃（退回已应用的那一份）/ 取消（不换）。
+    // 为什么要有：换型后同名工位不会重载画布，A 配方没应用的草稿会原样留在 B 配方上——
+    // 用户以为在调 B，一点「应用」就把 A 的拓扑写进了 B
+    bool settleDraftBeforeRecipeSwitch();
+
+    // 20260925 ZJH P1 复查 R1：**换过方案之后的强制重载**。与 openStation 的差别只在一处：
+    // openStation 在「同一工位 + 草稿还脏」时不重载（用户点「编辑流程」是想回来接着改）；
+    // 而方案换过之后，那份草稿属于**旧方案**——留着它，工程师一点「应用」就把旧方案的拓扑写进新方案。
+    // 所以这里无条件把本工位从新方案重读一遍，旧草稿作废。返回真 = 确实丢掉了一份没应用的草稿（调用方据此告知用户）
+    bool reloadStationForNewSolution(const QString& strStation);
 
     // 20260922 ZJH **退出前的草稿收尾**（窗口收敛第③步）：草稿脏了问三选一、欠重建说一句、脏了存盘。
     // 返回假 = 用户按了取消或应用失败，**调用方必须中止关闭**。
@@ -198,7 +220,10 @@ private:
     // 20260909 ZJH U1-d Task 3：一次本地试跑的发起点，「试跑一帧」（strStopAfter 为空 = 整条）与「运行到此」
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
-    void runLocal(const QString& strStopAfter, const QString& strOnly = QString());   // 20260918 ZJH strOnly 非空 = 只跑这一个
+    // 20260926 ZJH P3 复查 R14：bSelectTarget = 过完闸门后把目标节点选中。只有用户点出来的两个入口（运行到此 / 只运行此节点）
+    // 传真；改参自动重跑传假——那时用户可能已经点了别的节点，选中被拽回去等于撤销了他刚才那一下
+    void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
+                  bool bSelectTarget = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
     // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。
     // 第三个（图上编辑收尾时把自动加的冻结还回去）随控制器一起搬走了：编辑器不再有图上编辑会话，也就不再有
@@ -278,6 +303,35 @@ private:
     // runLocal 把当时的 Epoch 抄进 m_nPendingEpoch，onLocalRunFinished 发现两者对不上就整条丢弃这次结果
     int              m_nLocalEpoch   = 0;
     int              m_nPendingEpoch = 0;
+    // 20260926 ZJH P3 复查 R15：跑的途中改名作废在途结果时，作废后的世代号。结果回来时世代还等于它，说明作废就是改名造成的、
+    // 之后没有换工位 / 应用这类自带提示的作废——提示区要说一句，不然 sticky 的「运行到「X」…」一直挂着。-1 = 没有
+    int              m_nRenameStaleEpoch = -1;
+    QSet<QString>    m_setRunNames;   // 20260926 ZJH R16：在途那次运行的节点名（runLocal 派工时记），改名只碰到它们才作废
+    // 20260925 ZJH A8（阿丘「实时刷新」yxcl1.png；规格「主窗口改参即跑」）：本地结果态下改了参数，
+    // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。节点设置窗口早就这样了，主窗口原先只把信号转出去，
+    // 用户对着试跑结果调阈值，每改一次都要再点一次运行
+    // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
+    std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
+    QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+
+    // 20260926 ZJH B5 后半（阿丘 txcz.png / gdlt.png）：编辑器预览条也能切「底图 | 输入 | 输出」——只在**本地结果态**
+    // 有效（画面冻在这次试跑的那一帧上，替身铺在它上面）；退出本地结果态（换工位 / 应用 / 重建）一律扔掉，
+    // 实况帧流回来时画面上不能还挂着一张旧输出图。做法与节点设置窗口一致：只换画面（HalconView 显示替身），
+    // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame.h:30-33 的寿命契约）
+    QHash<QString, HalconCpp::HImage> m_mapLastImages;
+    abi::FramePtr m_pLastImagesKeep;
+    int     m_nViewWanted = 0;         // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）
+    QString m_strOutputWanted;         // 想看哪张输出（键 = 节点.字段，不记序号：张数一变序号就错）
+    void dropLastImages();             // 退出本地结果态：扔掉图、画面回底图、切换器收起
+    void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面
+    NodeImageViews currentImageViews() const;   // 选中节点这一轮能切到哪几张（按试跑用的那份合并流程算）
+    // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
+    QTabWidget*      m_pPropsTabs = nullptr;
+    NodeResultView*  m_pResult = nullptr;
+    void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
+    QTimer*          m_pAutoRunTimer = nullptr;
+    QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
+    void             scheduleAutoRun(const QString& strNode);
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 };

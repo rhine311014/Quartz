@@ -7,7 +7,11 @@ namespace quartz::ui {
 // 20260909 ZJH U1-d Task 3：一个节点算不算"异常"，判据与 NodeItem::setBrief 的配色逐条对齐——
 // status 非 Ok（Failed/ConfigError/Timeout…）或 status Ok 但自判 bOk 为假（判定节点判 NG），都算。
 // 提示区的"有 M 个节点异常"必须和画布上"有 M 张卡片不是绿的"是同一个数，否则用户会去数第二遍
+// 20260925 ZJH A6：**Skipped 不算异常**。A5c 之后画布上 Skipped 的卡片是中性描边（「已停用」「未重跑」），
+// 不是红的；而改参后 0.3 s 的自动运行只跑本节点、上游全记成 Skipped——原先这里把它们全算成异常，
+// 提示行写「有 8 个节点异常（预处理：Skipped）」，用户会以为上游全坏了
 bool isNodeAbnormal(const vision::NodeBrief& brief) {
+    if (brief.status == abi::ToolStatus::Skipped) return false;   // 没跑，不是坏了
     return !(brief.status == abi::ToolStatus::Ok && brief.bOk);
 }
 
@@ -40,15 +44,19 @@ QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes) {
 QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& strLocalNode,
                      const QVector<vision::NodeBrief>& vecNodes) {
     int nAbnormal = 0;                                       // 非绿节点数，与画布配色同一个判据
+    int nRan = 0;                                            // 20260925 ZJH A6：真跑了的节点数（不含 Skipped）
     for (const vision::NodeBrief& brief : vecNodes) {
         if (isNodeAbnormal(brief)) ++nAbnormal;
+        if (brief.status != abi::ToolStatus::Skipped) ++nRan;
     }
     const QString strMs = QStringLiteral("%1 ms").arg(result.nTotalUs / 1000.0, 0, 'f', 1);   // 与卡片体内第二行同格式
     const QString strBad = firstAbnormalText(vecNodes);
     // 20260909 ZJH 数字先转成字符串，下面一律走 QString::arg 的**多参数**重载：单参数连调（.arg(a).arg(b)）是
     // 逐次替换，若前一个参数的内容里恰好含有 "%2" 这样的串（节点名是用户起的，做得到），后一次 arg 就会替换
     // 进那段内容里去。多参数重载一次性替换全部占位符，没有这个洞
-    const QString strCount = QString::number(vecNodes.size());
+    // 20260925 ZJH A6：「N 个节点」数真跑了的。停用节点与单跑时沿用上轮的上游都是 Skipped，
+    // 算进去就是「已跑到 X：9 个节点」而其中 8 个根本没跑
+    const QString strCount = QString::number(nRan);
     const QString strTail;   // 20260916 ZJH 「冻结」按钮已删，原来那句「点「冻结」取消可回到实时」不再有对象
     if (!strLocalNode.isEmpty()) {
         QString strText = nAbnormal == 0

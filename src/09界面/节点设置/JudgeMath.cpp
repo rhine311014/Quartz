@@ -1,4 +1,5 @@
 #include "JudgeMath.h"
+#include "CheckItem.h"   // 20260925 ZJH A7：inRange——与运行时判定同一个函数
 
 #include <cmath>
 
@@ -67,6 +68,61 @@ QString limitEditError(const LimitKeys& keys, double dMin, double dMax) {
         return QStringLiteral("下限 %1 大于上限 %2——写反了每一件都会判 NG").arg(QString::number(dMin, 'g', 6), QString::number(dMax, 'g', 6));
     }
     return QString();   // 合法
+}
+
+double effectiveLimit(bool bWasOpen, bool bTouched, double dShown, double dOriginal) {
+    // 20260925 ZJH 原本不限、又没动过：保持原值（哨兵），写回那边比较「≠ 原值」时自然判"没改"
+    if (bWasOpen && !bTouched) return dOriginal;
+    return dShown;
+}
+
+LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax) {
+    LimitImpact r;
+    double dSum = 0.0;
+    for (double d : vecValues) {
+        if (!std::isfinite(d)) continue;   // 防御：调用方本不该传 NaN 进来
+        if (r.n == 0) { r.dMin = d; r.dMax = d; }
+        r.dMin = std::min(r.dMin, d);
+        r.dMax = std::max(r.dMax, d);
+        dSum += d;
+        ++r.n;
+        if (!abi::CheckItem::inRange(d, dMin, dMax)) ++r.nNg;
+    }
+    if (r.n > 0) r.dMean = dSum / r.n;
+    return r;
+}
+
+LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
+                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew) {
+    LimitImpactLine line;
+    const LimitImpact now = limitImpact(vecValues, dMinNow, dMaxNow);
+    if (now.n == 0) {
+        // 20260925 ZJH 没有数据就明说没有，不给一个"0 件 NG"——那读起来像是"改了也没影响"
+        line.strText = QStringLiteral("还没有这一项的实测记录（改限或换型后会从零开始攒），没法预估影响");
+        line.nLevel = 1;
+        return line;
+    }
+    const LimitImpact next = limitImpact(vecValues, dMinNew, dMaxNew);
+    const int nDelta = next.nNg - now.nNg;
+    const QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 件").arg(nDelta)
+                           : nDelta < 0 ? QStringLiteral("少 %1 件").arg(-nDelta)
+                                        : QStringLiteral("不变");
+    auto num = [](double d) { return QString::number(d, 'g', 6); };
+    line.strText = QStringLiteral("最近 %1 件%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 件 → 新限值 NG %7 件（%8）")
+                       .arg(now.n)
+                       .arg(strSince.isEmpty() ? QString() : QStringLiteral("（自 %1 起）").arg(strSince))
+                       .arg(num(now.dMin), num(now.dMax), num(now.dMean))
+                       .arg(now.nNg).arg(next.nNg).arg(strDelta);
+    // 20260925 ZJH P1 复查 R6：口径说清楚。上面「最近 n 件」是缓冲里最近那一段，而 nInvalid 是**从开始记录算起**的累计
+    //（SpcStore 只在改限、换型时清零，缓冲滚动时不减）。原先接在后面写「另有 k 件没量到」，读起来像是同一段时间里的——
+    // 缓冲滚过几轮之后 k 可以比 n 还大，看着像数据错了
+    if (nInvalid > 0) line.strText += QStringLiteral("；从开始记录算起另有 %1 件没量到").arg(nInvalid);
+    if (now.n < 30) {
+        line.strText += QStringLiteral("（样本太少，仅供参考）");
+        line.nLevel = 1;
+    }
+    if (nDelta > 0 && nDelta >= std::max(1, now.n / 10)) line.nLevel = 2;
+    return line;
 }
 
 }

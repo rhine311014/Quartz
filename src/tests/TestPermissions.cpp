@@ -92,7 +92,13 @@ TEST_CASE("PermGuard: 放行 / 提权 / 拒绝") {
     g.setElevateFn([&](Capability) { g.login(QStringLiteral("op2"), Role::Operator); return true; });   // 登成了操作员
     CHECK_FALSE(g.require(Capability::ManageUsers));   // 登录成功但能力仍不够 → 拒绝
     int nChanged = 0;
-    QObject::connect(&g, &PermGuard::userChanged, [&](const QString&, Role) { ++nChanged; });
+    // 20260925 ZJH **必须带上下文对象**。原先这里是无上下文的 connect：PermGuard 是进程级单例，
+    // 本用例结束后这条连接还挂在它上面，而 lambda 捕获的 nChanged 已经随栈帧没了——
+    // 之后**任何**用例只要发一次 userChanged（登录/注销），就往一块已销毁的栈上写，当场 SIGSEGV。
+    // 此前没炸只是因为从没有别的用例在它之后发过这个信号；A2 给属性面板加提交闸、
+    // 用例里要登一个工程师，第一次撞上。ctx 随用例结束析构，Qt 自动断开连接
+    QObject ctx;
+    QObject::connect(&g, &PermGuard::userChanged, &ctx, [&](const QString&, Role) { ++nChanged; });
     g.logout();
     CHECK(nChanged == 1);
     g.setElevateFn(nullptr);

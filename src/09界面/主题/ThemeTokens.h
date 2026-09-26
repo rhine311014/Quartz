@@ -20,6 +20,16 @@ struct ThemeTokens {
     QColor colorOnAccent;
     QColor colorNodeAcquire, colorNodeLocate, colorNodeMeasure, colorNodeCode, colorNodeJudge, colorNodeOther;
     QColor colorImageBg;          // 图像视图底色（深色纯黑、浅色深灰，图像区永远是暗的）
+    // 20260925 ZJH A5a（阿丘对照时的自查项）：**状态色分成两套**。上面的 colorOk / colorNg / colorMissing 是
+    // 给「白字压在上面」设计的**填充色**，却被二十多处拿去当面板上的**文字色与细线色**——实算深色主题下
+    // NG #A11F2B 压在面板 #1C2230 上只有 2.08:1，OK 2.93:1（WCAG 正文要 4.5:1，非文字元素也要 3:1）。
+    // 下面三个专门用于面板/底色上的文字、1~2px 细线、小圆点与状态灯；填充用法（判定块、彩底白字胶囊、
+    // 淡化行底、图像叠加）仍用上面那三个。两套都由 TestThemeContrast 按 WCAG 公式钉住，改配色测试立刻变红。
+    // **追加在末尾**：Theme.cpp 按字段名赋值，不依赖顺序，但照老规矩不插在中间
+    QColor colorOkText, colorNgText, colorWarnText;
+    // 20260925 ZJH B4：琥珀实心按钮（预览停检这类「现在不是在正常检测」的异常态）与压在它上面的深色字。
+    // 填充与字色成对给，对比度由 TestThemeContrast 钉住（≥ 4.5）
+    QColor colorWarnFill, colorOnWarn;
     int    nRadiusPx = 6;
     int    nSpacingPx = 8;
     int    nFontPt = 10;          // 正文

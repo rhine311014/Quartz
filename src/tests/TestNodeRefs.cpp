@@ -1,0 +1,109 @@
+// 20260925 ZJH A3b：节点参数里对别的节点的引用（NodeRefs）。
+//
+// 这一组钉两件事：① 每种格式都认得、改得对；② **绝不做子串替换**——「卡尺」不能改到「卡尺阵列」头上。
+// 第②条是这类改写最容易写错、也最难被发现的地方：改错了不报错，只是某个节点悄悄读了另一个节点的数
+#include <doctest/doctest.h>
+
+#include "NodeRefs.h"
+
+using namespace quartz;
+using namespace quartz::vision;
+
+namespace {
+abi::ParamSet one(const QString& strKey, const QString& strValue) {
+    abi::ParamSet ps;
+    ps.set(strKey, strValue);
+    return ps;
+}
+QString after(const QString& strType, const QString& strKey, const QString& strValue, const NodeNameMap& map) {
+    abi::ParamSet ps = one(strKey, strValue);
+    rewriteNodeRefs(strType, ps, map);
+    return ps.value(strKey).toString();
+}
+}   // namespace
+
+TEST_CASE("NodeRefs A3b: 每种格式都改得对，映射外的名字原样") {
+    const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    // 输入图键（单键 / 多键）
+    CHECK(after(QStringLiteral("FindCircle"), QStringLiteral("imageFrom"), QStringLiteral("卡尺.image"), map) == QStringLiteral("卡尺 2.image"));
+    CHECK(after(QStringLiteral("DepthOfFieldFusion"), QStringLiteral("imageFrom"),
+                QStringLiteral("焦1.image,卡尺.image"), map) == QStringLiteral("焦1.image,卡尺 2.image"));
+    // 裸节点名
+    CHECK(after(QStringLiteral("GeoCalc"), QStringLiteral("nodeA"), QStringLiteral("卡尺"), map) == QStringLiteral("卡尺 2"));
+    // 分号列表
+    CHECK(after(QStringLiteral("Judge"), QStringLiteral("useNodes"), QStringLiteral("找圆;卡尺"), map) == QStringLiteral("找圆;卡尺 2"));
+    // 规则字段；右边填的是数字时不动
+    CHECK(after(QStringLiteral("Judge"), QStringLiteral("rule2Left"), QStringLiteral("卡尺.width"), map) == QStringLiteral("卡尺 2.width"));
+    CHECK(after(QStringLiteral("Judge"), QStringLiteral("rule2Right"), QStringLiteral("12.5"), map) == QStringLiteral("12.5"));
+    // 发送模板：只改 {名.字段}，内建占位符与普通文字不动
+    CHECK(after(QStringLiteral("SendResult"), QStringLiteral("template"),
+                QStringLiteral("R,{station},{result},{卡尺.width},{找圆.diameter}"), map)
+          == QStringLiteral("R,{station},{result},{卡尺 2.width},{找圆.diameter}"));
+    // PLC 写分配表
+    const QString strRows = after(QStringLiteral("PlcWrite"), QStringLiteral("rows"),
+                                  QStringLiteral(R"([{"key":"卡尺.width","format":"s32","scale":100}])"), map);
+    CHECK(strRows.contains(QStringLiteral("\"卡尺 2.width\"")));
+    CHECK(strRows.contains(QStringLiteral("\"scale\":100")));   // 别的字段原样保留
+}
+
+TEST_CASE("NodeRefs A3b: **整词**替换——「卡尺」绝不改到「卡尺阵列」头上") {
+    const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    CHECK(after(QStringLiteral("FindCircle"), QStringLiteral("imageFrom"), QStringLiteral("卡尺阵列.image"), map) == QStringLiteral("卡尺阵列.image"));
+    CHECK(after(QStringLiteral("GeoCalc"), QStringLiteral("nodeA"), QStringLiteral("卡尺阵列"), map) == QStringLiteral("卡尺阵列"));
+    CHECK(after(QStringLiteral("Judge"), QStringLiteral("useNodes"), QStringLiteral("卡尺阵列;大卡尺"), map) == QStringLiteral("卡尺阵列;大卡尺"));
+    CHECK(after(QStringLiteral("SendResult"), QStringLiteral("template"), QStringLiteral("{卡尺阵列.width}"), map) == QStringLiteral("{卡尺阵列.width}"));
+}
+
+TEST_CASE("NodeRefs A3b: 键只在登记了它的算子上认——别的算子同名键不碰") {
+    // 20260925 ZJH 形状匹配有个 templates（复数、JSON），发送结果的 template 是报文模板——
+    // 按键名一刀切会把不相干的参数也拿去改。登记表按（类型, 键）认
+    const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    CHECK(after(QStringLiteral("ShapeMatch"), QStringLiteral("template"), QStringLiteral("{卡尺.width}"), map) == QStringLiteral("{卡尺.width}"));
+    CHECK(after(QStringLiteral("Caliper"), QStringLiteral("nodeA"), QStringLiteral("卡尺"), map) == QStringLiteral("卡尺"));
+}
+
+TEST_CASE("NodeRefs A3b: 没被引用时一个字节都不动（不把空白、JSON 格式「规范化」成改过的样子）") {
+    const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    abi::ParamSet ps = one(QStringLiteral("rows"), QStringLiteral("[ {\"key\" : \"找圆.diameter\"} ]"));
+    CHECK(rewriteNodeRefs(QStringLiteral("PlcWrite"), ps, map).isEmpty());
+    CHECK(ps.value(QStringLiteral("rows")).toString() == QStringLiteral("[ {\"key\" : \"找圆.diameter\"} ]"));
+    abi::ParamSet ps2 = one(QStringLiteral("useNodes"), QStringLiteral(" 找圆 ; 判定 "));
+    CHECK(rewriteNodeRefs(QStringLiteral("Judge"), ps2, map).isEmpty());
+    CHECK(ps2.value(QStringLiteral("useNodes")).toString() == QStringLiteral(" 找圆 ; 判定 "));
+    // 坏 JSON：原样返回，这里不是校验 JSON 的地方
+    abi::ParamSet ps3 = one(QStringLiteral("rows"), QStringLiteral("[{坏"));
+    CHECK(rewriteNodeRefs(QStringLiteral("PlcWrite"), ps3, map).isEmpty());
+}
+
+TEST_CASE("NodeRefs A3b: 查谁引用了某个节点（删除前点名、改名同步用）") {
+    Flow f;
+    auto add = [&](const QString& strName, const QString& strType, const QString& strKey, const QString& strValue) {
+        FlowNode n;
+        n.strName = strName;
+        n.strType = strType;
+        if (!strKey.isEmpty()) n.params.set(strKey, strValue);
+        f.nodes.push_back(n);
+    };
+    add(QStringLiteral("卡尺"), QStringLiteral("Caliper"), QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    add(QStringLiteral("判定"), QStringLiteral("Judge"), QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+    add(QStringLiteral("发送"), QStringLiteral("SendResult"), QStringLiteral("template"), QStringLiteral("{卡尺.width}"));
+    add(QStringLiteral("卡尺阵列"), QStringLiteral("CaliperArray"), QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    const QStringList lst = nodesReferencing(f, QStringLiteral("卡尺"));
+    CHECK(lst == QStringList{QStringLiteral("判定"), QStringLiteral("发送")});
+    CHECK(nodesReferencing(f, QStringLiteral("图像源")) == QStringList{QStringLiteral("卡尺"), QStringLiteral("卡尺阵列")});
+    CHECK(nodesReferencing(f, QStringLiteral("没人用")).isEmpty());
+}
+
+TEST_CASE("P3 复查 R14: 结果表的键改名——按最后一个点切，节点名带点也不误伤") {
+    // 本节点的键：换前缀
+    CHECK(renamedResultKey(QStringLiteral("卡尺.edgePos"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")) == QStringLiteral("主卡尺.edgePos"));
+    // 「卡尺.左」是另一个节点（名字带点）：改「卡尺」碰不到它——原先 startsWith("卡尺.") 会把它搬成「主卡尺.左.edgePos」
+    CHECK(renamedResultKey(QStringLiteral("卡尺.左.edgePos"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    // 改的正是带点的那个节点：整段节点名换掉
+    CHECK(renamedResultKey(QStringLiteral("卡尺.左.edgePos"), QStringLiteral("卡尺.左"), QStringLiteral("左卡尺")) == QStringLiteral("左卡尺.edgePos"));
+    // 整词：「卡尺阵列」不是「卡尺」
+    CHECK(renamedResultKey(QStringLiteral("卡尺阵列.width"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    // 不是「名.字段」形状：不动
+    CHECK(renamedResultKey(QStringLiteral("卡尺"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    CHECK(renamedResultKey(QStringLiteral(".edgePos"), QString(), QStringLiteral("主卡尺")).isEmpty());
+}

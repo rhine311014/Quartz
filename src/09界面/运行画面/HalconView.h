@@ -1,6 +1,7 @@
 #pragma once
 #include "RecordView.h"
 #include "ViewGeometry.h"
+#include <QElapsedTimer>   // 20260925 ZJH B1：像素读数限速
 #include <QEvent>      // 20260907 ZJH 评审修复轮 1 I1：event() 重载要判 QEvent::DevicePixelRatioChange，见该重载声明处注释
 #include <QPoint>
 #include <QSize>       // 20260907 ZJH 评审修复轮 1 I1：deviceExtent() 返回值类型
@@ -68,6 +69,20 @@ public:
     void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);   // 半透明填充；空区域等于清除
     void clearEditRegion();
 
+    // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png：多图算子画布上方可切图）：**显示替身**——只换画面上画的是哪张，
+    // 底图（m_hoStatic / m_pFrame）一个字都不动：currentFrame()、宿主的工作图、训练、ROI 编辑、下一轮试跑的帧
+    // 仍然都是底图。预览切到「本节点输入 / 输出」就走这里。
+    //   bDrawOverlays    —— 替身上画不画叠加。算子的叠加坐标在它的**输入**坐标系里：看输入画、看输出一律不画
+    //                       （镜像、保持尺寸的旋转、几何校正「摆正」都是图幅不变而坐标已变，不能按图幅判）
+    //   strReadoutLabel  —— 像素读数的前缀（「输入」「输出」），读数读的是替身这张
+    // 图幅与当前显示的不同才重新适配窗口；相同则保留缩放与位置——切来切去对比的正是同一块。
+    // 以下动作会**自己撤掉**替身并发 displayOverrideCleared：压/弹静态层（区域会话）、退出静态模式、clear()、
+    // 开始 ROI 编辑——这些动作都要求画面上就是底图（在替身上画 ROI，坐标会落在另一张图上）。
+    // beginStaticImage **不**撤：宿主换底图时自己决定替身留不留（试跑回填时先留着旧的、紧接着换新的，免得闪一下底图）
+    void setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDrawOverlays, const QString& strReadoutLabel);
+    void clearDisplayOverride();                                   // 撤掉替身，回到底图（宿主主动撤，不发信号）
+    bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }
+
 signals:
     void roiEdited(const QVariantMap& roi);   // 20260904 ZJH 确定：携带按形状约定组好的 JSON（设计 §2.4）
     void roiEditCancelled();
@@ -78,6 +93,12 @@ signals:
     // 20260915 ZJH M5-T2：点了图上某一点（非拖拽、非 ROI 编辑中），带图像坐标（行、列）。标定向导拿它采点；
     // 与 viewClicked 同一时机发，只是多带坐标——两者并存，老订阅者不必改
     void pixelClicked(double dRow, double dCol);
+    // 20260925 ZJH B1（阿丘 txck.png）：鼠标所在像素的读数（「底图 1920×1080 · x 166 y 52 · 灰度 165」）。
+    // 鼠标移动时发，限速约 30 Hz；离开控件时发一次只带尺寸的。**绝不触发重画**——只读一个像素、拼一句话
+    void cursorReadout(const QString& strText);
+    // 20260925 ZJH B5：替身被**本类自己**撤掉了（会话压层、ROI 编辑开始、退出静态模式、clear）。宿主据此把
+    // 「底图 / 输入 / 输出」切换器摆回「底图」——否则开关写着「输出」，画面却已经是底图
+    void displayOverrideCleared();
 
 protected:
     // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」
@@ -96,6 +117,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    void leaveEvent(QEvent* pEvent) override;   // 20260925 ZJH B1：鼠标离开 → 读数退回只报尺寸
     // 20260907 ZJH 评审修复轮 1 I1：显示器 DPI 变化（窗口被拖到另一块缩放比例不同的屏幕、或系统缩放设置被改）
     // 时 Qt 发 QEvent::DevicePixelRatioChange——核实过 qtbase 源码（qwidget.cpp 里 QWidget::event() 的 switch
     // 分支）：这个事件类型是在 event() 内部直接处理掉的（更新字体缓存等），并不会像 EnabledChange/PaletteChange
@@ -172,6 +194,22 @@ private:
     // 见上方声明处的注释）
     HalconCpp::HImage          m_hoStatic;
     bool                       m_bStatic = false;
+    // 20260925 ZJH B1：像素读数限速。鼠标事件在高 DPI 上一秒上百个，每个都取一次像素、刷一次标签没有意义
+    QElapsedTimer              m_readoutClock;
+    qint64                     m_nLastReadoutMs = -1000;
+    void                       emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget);
+    // 20260925 ZJH P3 复查 R10：读数的两处补发。
+    //   ① 尾沿：限速只放前沿，鼠标停下前最后一下常被挡掉、之后再没事件，标签停在 33 ms 前那个像素——
+    //      被挡掉的那一下记进 m_ptReadoutPending，34 ms 后补发一次（离开控件时 ++m_nTailGen 作废它）；
+    //   ② 画面换了（切输入/输出、换工作图、会话压层弹层、换帧）：鼠标没动也要按光标位置重读，否则标签挂着
+    //      上一张图的前缀、尺寸与灰度。scheduleReadoutRefresh 在这些函数开头调一次，延后一拍合并成一次重读
+    void                       refreshCursorReadout();
+    void                       scheduleReadoutRefresh();
+    QPoint                     m_ptReadoutPending;
+    QPoint                     m_ptReadoutEmitted;   // 20260926 ZJH P3 复查 R11：最近一次真发的位置；尾沿等于它就不补（否则盖回旧点）
+    bool                       m_bTailPending = false;
+    int                        m_nTailGen = 0;
+    bool                       m_bReadoutRefreshPending = false;
     QVector<abi::OverlayItem>  m_vecStaticOverlays;
     // 20260921 ZJH 静态底图的**层栈**：pushStaticImage 压一层、popStaticImage 弹一层。
     // bStatic 一并记下来，是为了区分"宿主本来就铺着一张"和"宿主根本不在静态模式"——
@@ -185,6 +223,13 @@ private:
     HalconCpp::HRegion         m_hoEditRegion;
     bool                       m_bEditRegion = false;
     QString                    m_strEditColor;
+    // 20260925 ZJH B5：显示替身（见 setDisplayOverride 的注释）。未初始化 = 没有替身，画底图
+    HalconCpp::HImage          m_hoOverride;
+    bool                       m_bOverrideOverlays = false;   // 替身上画不画叠加
+    QString                    m_strOverrideLabel;            // 替身的读数前缀
+    HalconCpp::HImage          displayedImage() const;        // 画面上此刻画的那张：有替身画替身，否则底图（可能未初始化；句柄拷贝，不拷像素）
+    void                       adoptDisplayedSize();          // 按 displayedImage() 的图幅：变了重新适配（内含重画），没变只重画
+    void                       dropOverrideForBaseChange();   // 本类自己的动作撤替身：只清字段并发信号，重画交给调用处自己那一次
 };
 
 }

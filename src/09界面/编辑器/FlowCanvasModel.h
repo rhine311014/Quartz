@@ -8,6 +8,9 @@
 // Solution::replaceFlow 之后各自的快照，从不碰这个对象。谁哪天想从工位线程读它，必须先自己加同步
 #include "Flow.h"
 #include "ToolRegistry.h"
+#include <QSet>   // 20260925 ZJH P3 复查 R7：m_setBaseNames
+#include <functional>   // 20260926 ZJH P3 复查 R13：改名钩子
+#include <QHash>        // 20260925 ZJH B2：改名映射与参数快照
 #include <QJsonObject>
 #include <QPair>        // 20260914 ZJH M1-T7：restoreNode 的「边 + 原下标」
 #include <QString>
@@ -35,6 +38,19 @@ namespace quartz::ui {
 //   bForce    —— 调用方确知底层数据已变（换了方案/编辑器刚应用过拓扑），工位名没变也必须重装
 bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bForce);
 
+// 20260925 ZJH P1 复查 R1：编辑区同步的完整判据（在 shouldReloadFlow 外面再包一层「生产态 + 欠账」）。
+// 缺陷原貌：生产态换型时，rebuildForNewSolution 发来的**强制重载**被「生产态早退」静默吞掉；
+// 回到调机态只做非强制同步，同名工位判"不用重载"——画布与草稿仍是旧方案的，一点「应用」就写进新方案。
+//   bSetupMode —— 此刻是不是调机态（编辑区在不在屏上）
+//   bForce     —— 这次调用是否要求强制（方案换过了）
+//   bPending   —— 之前是否欠着一次强制重载
+enum class FlowSyncAction { None, Open, ForceReload };
+struct FlowSyncDecision {
+    FlowSyncAction action = FlowSyncAction::None;
+    bool           bPendingAfter = false;   // 调用之后是否仍欠着
+};
+FlowSyncDecision decideFlowSync(bool bSetupMode, bool bForce, bool bPending, const QString& strShown, const QString& strTarget);
+
 class FlowCanvasModel {
 public:
     // 20260907 ZJH 载入草稿并记基线；若所有节点都没坐标（dPosX==0 且 dPosY==0，典型场景是旧方案文件从未在
@@ -48,6 +64,26 @@ public:
     // "节点/边/坐标来自草稿、同名同类型节点的 params 取 liveFlow 那份"的合并副本，新节点与类型已变的节点保留草稿参数。
     // const：不碰 m_flow，dirty()/structureDirty() 语义不变
     vision::Flow flowForApply(const vision::Flow& liveFlow) const;
+    // 20260925 ZJH P3 复查 R7：草稿名 → 方案名；空串 = 方案里没有它（新节点，或占了一个改走的旧名）。
+    // 公开给编辑器：属性面板改的是**方案**，选中草稿里的节点时要先换成方案名再去方案里找——按草稿名找，
+    // 改名后新拖进来的同名节点会打开并改写方案里那个老节点
+    QString liveNameOf(const QString& strCur) const;
+    // 20260926 ZJH P3 复查 R11：反向——方案名 → 草稿里现在的名字（没改过就是它自己）。「选…」窗的试跑值列要用：
+    // 候选按方案名列，试跑值表按草稿名存，改过名的节点原先查不到值（或查到占了旧名的新节点的值）
+    QString curNameOf(const QString& strLive) const;
+    // 20260926 ZJH P3 复查 R11：删节点时映射里指着它的条目一并擦掉（removeNode 内部做），撤销删除要把它们放回来——
+    // 不擦的话「卡尺→左卡尺」删掉左卡尺后条目留着，再把别的节点改名「左卡尺」就有两条同值映射，liveNameOf 按
+    // QHash 顺序随机命中，应用时把方案里老卡尺的参数套到另一个节点上。这一对给 RemoveNodeCommand 用
+    QHash<QString, QString> liveMappingsOf(const QString& strCur) const;   // 值等于 strCur 的条目（正常 0 或 1 条）
+    // 20260926 ZJH P3 复查 R13：映射是相对**某一次装载 / 应用的基线**说的。删节点后「应用」过，方案里那个名字已经是别的
+    // 节点（比如新拖进来占了旧名的），再撤销删除时把拍照时的条目放回去，恢复出来的老节点就被绑到方案里另一个节点上——
+    // 面板改的是它、应用时它的参数被整份套过来。放回前核对世代号，不一致就不放（按「无映射 = 同名」处理，节点照常恢复）
+    int  appliedGen() const { return m_nAppliedGen; }
+    void restoreLiveMappings(const QHash<QString, QString>& map, int nAppliedGen);
+    // 20260926 ZJH P3 复查 R13：改名成功（含撤销改名）后回调宿主。试跑值表、图表按跑那一刻的草稿名存键，改名后前缀要跟着换，
+    // 否则「选…」的值列、结果页、预览切换器都按新名字查不到（或查到占了旧名的另一个节点的值）
+    using RenameHook = std::function<void(const QString& strOld, const QString& strNew)>;
+    void setRenameHook(RenameHook fn) { m_fnRenamed = std::move(fn); }
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
@@ -60,7 +96,13 @@ public:
     bool removeNode(const QString& strName);   // 连带删除所有以它为端点（from 或 to）的边；节点不存在返回 false
     // 20260907 ZJH 空名/重名（改成一个别的现存节点已占用的名字）都拒绝并回填 pErr；成功后所有边的 strFrom/strTo
     // 里等于 strOld 的都同步改成 strNew。strNew == strOld 视为无操作，直接成功（不算重名冲突）
-    bool renameNode(const QString& strOld, const QString& strNew, QString* pErr);
+    // 20260925 ZJH B2：改名时**同步改所有节点参数里对它的引用**（NodeRefs 那张表：输入图键、nodeA/nodeB、判定 useNodes 与
+    // 规则字段、发送模板、PLC 写表）。原先只改连线——判定的 useNodes 还写着旧名，读的是一个不存在的节点，不报错。
+    // bRewriteRefs = false 只给撤销用：撤销整份还原参数快照，不做反向改写（反向改写会把原本就悬空、恰好叫新名字的引用也改掉）
+    bool renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs = true);
+    // 20260925 ZJH B2：全部节点参数的快照（名 → 参数）与整份还原。改名命令撤销用
+    QHash<QString, abi::ParamSet> paramsSnapshot() const;
+    void restoreParamsSnapshot(const QHash<QString, abi::ParamSet>& snap);
     // 20260907 ZJH 自环（strFrom == strTo）、重复连线（已存在同方向同端点的边）、成环三种情况拒绝且不写入。
     // 成环判定：试着把边加进去后用 Flow::topoOrder 检查拓扑序节点数是否等于节点总数，不等就说明有环；
     // 此时会把试加的边撤回，并且——如果调用方要——用模型自己独立做的 Kahn 剪枝（反复摘掉入度为 0 的节点及其
@@ -111,6 +153,16 @@ public:
 private:
     vision::Flow                m_flow;               // 当前草稿（编辑器里正在被改的那一份，尚未提交给 Solution）
     QJsonObject                 m_baseline;            // dirty() 的比较基准：上一次 load()/markApplied() 时刻的 m_flow.toJson()
+    // 20260925 ZJH B2：**方案里的名字 → 草稿里现在的名字**，只记改过名的节点。flowForApply 靠它
+    // ① 给改过名的节点找回方案里那份参数（原先按新名字找不到，退回装载那一刻的草稿参数，装载之后在属性面板改的全丢）；
+    // ② 把从方案取回来的参数里的旧名引用改成新名（否则判定取回来的 useNodes 还是旧名）。
+    // 装载与应用成功之后清空（那时方案里的名字就是草稿里的名字）
+    QHash<QString, QString> m_mapLiveToCur;
+    // 20260925 ZJH P3 复查 R7：装载 / 应用成功那一刻草稿里的节点名 = 方案里有的节点名。改名只给**这些**节点记映射——
+    // 后来新加的节点（哪怕占了一个改走的旧名）方案里没有，给它记映射会覆盖老节点那条（「拆成左右两个卡尺」实撞）
+    QSet<QString>           m_setBaseNames;
+    int                     m_nAppliedGen = 0;   // 20260926 ZJH P3 复查 R13：load() / markApplied() 各 ++（见 appliedGen）
+    RenameHook              m_fnRenamed;         // 20260926 ZJH P3 复查 R13：见 setRenameHook
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
     QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };

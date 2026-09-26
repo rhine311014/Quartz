@@ -25,6 +25,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include "EditorKeys.h"   // 20260925 ZJH A4：菜单右侧标的按键从这张表取
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
@@ -166,18 +167,21 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
     // 20260918 ZJH 用户 09-18 节点勾选：勾选框 → 命令（可撤销）→ 重画这张卡片 → 播报模型变了。
     // 只重画这一张而不是整个 rebuildScene()：停用一个节点不改拓扑，重建会清掉选中与临时线，代价与收益不成比例
     connect(pItem, &NodeItem::enableToggleRequested, this, [this, pItem](bool bEnabled) {
-        if (!m_pModel) return;
-        if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法停用/启用节点")); return; }
-        const QString strNode = pItem->nodeName();
-        m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strNode, bEnabled));
-        pItem->setEnabled(bEnabled);
-        emit nodeEnableToggled(strNode, bEnabled);
-        emit modelChanged();
+        // 20260925 ZJH A4：收进 setNodeEnabledInteractive（与画布右键、流程清单右键共用）。
+        // 锁定期被拒时要把勾选框拨回去：用户点的那一下已经在卡片上改了勾，模型却没变
+        setNodeEnabledInteractive(pItem->nodeName(), bEnabled);
+        if (m_pModel) {
+            if (const vision::FlowNode* pNode = m_pModel->flow().node(pItem->nodeName())) pItem->setEnabled(pNode->bEnabled);
+        }
     });
     // 20260918 ZJH 建卡片时把模型里的启用态同步上去：rebuildScene 会对每个节点走这条路，
     // 撤销/重做之后的重建也靠它把勾选框恢复成模型里的样子
     if (m_pModel) {
-        if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) pItem->setEnabled(pNode->bEnabled);
+        if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) {
+            pItem->setEnabled(pNode->bEnabled);
+            // 20260925 ZJH A3c：换型合成时打的「本配方尚未设定」标记随节点的 extra 一起进了草稿——挂上角标
+            pItem->setRecipeUnset(pNode->extra.value(QStringLiteral("recipeUnset")).toBool());
+        }
     }
     m_mapNodes.insert(strName, pItem);
     return pItem;
@@ -223,8 +227,13 @@ void FlowCanvas::applyBriefsFromCache() {
         // 20260907 ZJH 连线按"下游节点这一轮的结论"着色：下游判 NG 就把这条线也标红，操作员顺着红线一路
         // 往回看就能找到第一个出问题的地方。超时排除在外——超时是"没跑完"，把它的入边也染红会误导成"判废"
         const auto itBrief = m_mapBriefs.constFind(pWire->toNode());
+        // 20260925 ZJH A5c：再排除 Skipped 与 Aborted。Skipped 的 bOk 缺省就是假——原先**停用节点的入边会被染红**，
+        // 这是「把 Skipped 当故障」同一个病的第四处（前三处：HeadlessRunner、检查项表、卡片）。
+        // Aborted 是"被叫停了"，不是判废，染红同样误导
+        const auto st = (itBrief != m_mapBriefs.cend()) ? itBrief.value().status : abi::ToolStatus::Ok;
         const bool bNg = (itBrief != m_mapBriefs.cend()) && !itBrief.value().bOk
-                         && itBrief.value().status != abi::ToolStatus::Timeout;
+                         && st != abi::ToolStatus::Timeout && st != abi::ToolStatus::Skipped
+                         && st != abi::ToolStatus::Aborted;
         pWire->setDownstreamNg(bNg);
     }
 }
@@ -389,6 +398,17 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
     const QString strKey = imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, strFrom);
     if (strKey.isEmpty()) return;                                   // 上游那条链一张图都出不来
     if (!nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo))) return;   // 判定 / PLC 这类不吃图的节点：不碰
+    // 20260923 ZJH **多键的算子（景深融合 / 光度立体）：一个字都不碰，但要说一句话。**
+    // 判据与 quartz::ui::bindImageInput 共用同一个函数，两边不会走岔（这段逻辑在本项目里有两份，
+    // 真正跑的是这一份，而用例钉的是那一份——所以判据必须是同一个，不能各写各的）。
+    // 为什么不追加：层序有语义（对焦距离单调 / 与光源角度逐项对应），连线顺序给不了这个保证，
+    // 悄悄决定层序正是这一层当初要消灭的那类错。
+    // 为什么非要提示：不提示的话用户画完线什么都没发生，只会以为"连上了就配好了"——
+    // 用户 09-23 那个起不来的方案，根子就是界面当时给了一句成功语气的假话
+    if (imageInputIsMultiKey(*m_pRegistry, nodeTypeOf(strTo))) {
+        emit hinted(QStringLiteral("「%1」要多张输入图，连线不代替配置——请在参数「输入图键」里点「选择…」按顺序指定").arg(strTo));
+        return;
+    }
     if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对：不写、不记撤销
     m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey));
     emit hinted(QStringLiteral("「%1」的输入图已接到 %2").arg(strTo, strKey));
@@ -525,13 +545,17 @@ void FlowCanvas::promptRename(const QString& strNode) {
     if (!bAccepted) return;                       // 用户点了取消：什么都不做，也不当错误
     if (strNew.isEmpty() || strNew == strNode) return;   // 空名与原名交给这里挡掉，不必惊动模型（模型也会挡，但没必要走一趟）
 
+    // 20260925 ZJH B2：宿主的最后一道关（其它配方里存着这个节点的参数时点名、让用户定）
+    if (m_fnRenameGuard && !m_fnRenameGuard(strNode, strNew)) return;
+    // 20260925 ZJH B2：改名会改写别的节点里对它的引用——先拍全部参数的快照，撤销时整份还原
+    const auto snapBefore = m_pModel->paramsSnapshot();
     QString strErr;
     if (!m_pModel->renameNode(strNode, strNew, &strErr)) {
         emit rejected(strErr);   // 重名等：模型已经保证草稿一字未改，画布这边也就什么都不用回滚
         return;
     }
     // 20260914 ZJH M1-T7：先做后记——改名成不成要试了才知道（重名当场提示），成功了再把结果记进撤销栈
-    m_pModel->pushCommand(new RenameNodeCommand(*m_pModel, strNode, strNew, true));
+    m_pModel->pushCommand(new RenameNodeCommand(*m_pModel, strNode, strNew, true, snapBefore));
     // 20260907 ZJH 模型改完之后，画布这边一切以节点名为键的东西都要跟着搬家，漏一处就会出现"看得见但找不到"的节点
     NodeItem* pItem = m_mapNodes.take(strNode);
     if (pItem) {
@@ -998,8 +1022,8 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         // 期间用户最想做的事（画完框立刻跑一遍看效果）
         // 20260918 ZJH 用户 09-18「单个节点运行」：两项并列，「只运行本节点」排在前面并与卡片 ▶ 同一条出口——
         // 它是调参时最常点的那个；「运行到此」保留原语义（上游全部重跑），换了参考图/换了图之后要用它
-        pActRunOnly = menu.addAction(QStringLiteral("只运行本节点"));
-        pActRunTo = menu.addAction(QStringLiteral("运行到此（含上游）"));
+        pActRunOnly = menu.addAction(keys::menuText(QStringLiteral("只运行本节点"), keys::runOnly()));   // 20260925 ZJH A4：右侧标出按键
+        pActRunTo = menu.addAction(keys::menuText(QStringLiteral("运行到此（含上游）"), keys::runTo()));
         menu.addSeparator();
         // 20260918 ZJH 用户 09-18 节点勾选：与卡片左上角的勾选框同一条出口。菜单里也留一份——
         // 卡片缩得很小时（画布缩放到 30%）那个小方块不好点
@@ -1010,8 +1034,8 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
             m_bMenuEnableTarget = !bNowEnabled;
         }
         menu.addSeparator();
-        pActRename = menu.addAction(QStringLiteral("重命名"));
-        pActDelete = menu.addAction(QStringLiteral("删除"));
+        pActRename = menu.addAction(keys::menuText(QStringLiteral("重命名"), keys::rename()));
+        pActDelete = menu.addAction(keys::menuText(QStringLiteral("删除"), keys::remove()));
         menu.addSeparator();
         pActCopy = menu.addAction(QStringLiteral("复制参数"));
         pActPaste = menu.addAction(QStringLiteral("粘贴参数"));
@@ -1021,8 +1045,8 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         pActPaste->setEnabled(m_bHasCopied && pModelNode && pModelNode->strType == m_strCopiedType);
         menu.addSeparator();
         // 20260914 ZJH M1-T7b：整节点复制（选中集，未选中就是右键这一张）；粘贴落到菜单弹出处
-        pActCopyNodes = menu.addAction(lstSelected.size() > 1 ? QStringLiteral("复制 %1 个节点").arg(lstSelected.size()) : QStringLiteral("复制节点"));
-        pActPasteNodes = menu.addAction(QStringLiteral("粘贴节点"));
+        pActCopyNodes = menu.addAction(keys::menuText(lstSelected.size() > 1 ? QStringLiteral("复制 %1 个节点").arg(lstSelected.size()) : QStringLiteral("复制节点"), keys::copyNodes()));
+        pActPasteNodes = menu.addAction(keys::menuText(QStringLiteral("粘贴节点"), keys::pasteNodes()));
         pActPasteNodes->setEnabled(hasNodeClipboard());
         if (lstSelected.size() >= 2) {
             QMenu* pAlign = menu.addMenu(QStringLiteral("对齐 %1 个节点").arg(lstSelected.size()));
@@ -1038,12 +1062,12 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
             }
         }
     } else if (pWire) {
-        pActDelete = menu.addAction(QStringLiteral("删除连线"));
+        pActDelete = menu.addAction(keys::menuText(QStringLiteral("删除连线"), keys::remove()));
     } else {
         pActFit = menu.addAction(QStringLiteral("适配全图"));
         pActLayout = menu.addAction(QStringLiteral("自动布局"));
         menu.addSeparator();
-        pActPasteNodes = menu.addAction(QStringLiteral("粘贴节点"));   // 20260914 ZJH M1-T7b：空白处也能粘
+        pActPasteNodes = menu.addAction(keys::menuText(QStringLiteral("粘贴节点"), keys::pasteNodes()));   // 20260914 ZJH M1-T7b：空白处也能粘
         pActPasteNodes->setEnabled(hasNodeClipboard());
     }
 
@@ -1070,15 +1094,8 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         emit runOnlyNodeRequested(pNode->nodeName());   // 20260918 ZJH 用户 09-18：与卡片 ▶ 同一条出口
     } else if (pChosen == pActToggleEnable && pNode) {
         // 20260918 ZJH 用户 09-18 节点勾选：与卡片上的勾选框走同一套（命令 + 重画 + 播报），不另开一条写路径
-        if (m_bSelectionLocked) {
-            emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法停用/启用节点"));
-        } else if (m_pModel) {
-            const QString strNode = pNode->nodeName();
-            m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strNode, m_bMenuEnableTarget));
-            pNode->setEnabled(m_bMenuEnableTarget);
-            emit nodeEnableToggled(strNode, m_bMenuEnableTarget);
-            emit modelChanged();
-        }
+        // 20260925 ZJH A4：那「同一套」原先是在这里又抄了一遍，现在真的是同一个函数
+        setNodeEnabledInteractive(pNode->nodeName(), m_bMenuEnableTarget);
     } else if (pChosen == pActRunTo && pNode) {
         emit runToNodeRequested(pNode->nodeName());   // 20260909 ZJH U1-d Task 3：上游全部重跑那一路
     } else if (pChosen == pActRename && pNode) {
@@ -1232,6 +1249,20 @@ void FlowCanvas::deleteNode(const QString& strName) {
 void FlowCanvas::renameNodeInteractive(const QString& strName) {
     if (!m_pModel || !m_mapNodes.contains(strName)) return;
     promptRename(strName);   // 锁定检查与重名拒绝都在它里面
+}
+
+void FlowCanvas::setNodeEnabledInteractive(const QString& strName, bool bEnabled) {
+    if (!m_pModel) return;
+    // 20260925 ZJH 锁定期（ROI 编辑中）拒绝：场景在浮层底下被改，框会画到错的位置上（与删除/撤销同一条理由）
+    if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法停用/启用节点")); return; }
+    const vision::FlowNode* pNode = m_pModel->flow().node(strName);
+    if (!pNode) return;                        // 名字不在草稿里（清单与画布刚好不同步的一瞬间）：不凭空造节点
+    if (pNode->bEnabled == bEnabled) return;   // 值没变：不记一条空撤销，也不播报
+    m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strName, bEnabled));
+    // 只重画这一张卡片而不是整个 rebuildScene()：停用不改拓扑，重建会清掉选中与临时线（09-18 那条理由）
+    if (NodeItem* pItem = m_mapNodes.value(strName, nullptr)) pItem->setEnabled(bEnabled);
+    emit nodeEnableToggled(strName, bEnabled);
+    emit modelChanged();
 }
 
 bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {

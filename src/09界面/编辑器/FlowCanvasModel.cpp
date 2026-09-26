@@ -1,4 +1,5 @@
 #include "FlowCanvasModel.h"
+#include "NodeRefs.h"   // 20260925 ZJH B2：改名同步引用
 
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：连线成功后把下游的 imageFrom 绑到上游
 #include <QJsonArray>   // 20260907 ZJH 终审 I2 的 stripPos() 要遍历 "nodes" 数组，头文件只带了 QJsonObject
@@ -12,6 +13,23 @@ bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bF
     if (bForce) return true;                  // 方案换过 / 刚应用过拓扑：工位名一样也得重读，底下的流程已经不是那份了
     if (strShown != strTarget) return true;   // 换工位：不重装就会对着别的工位的流程调参
     return false;                             // 同一个工位、数据没变：**不动**。这一条护着用户没应用的草稿与撤销栈
+}
+
+FlowSyncDecision decideFlowSync(bool bSetupMode, bool bForce, bool bPending, const QString& strShown, const QString& strTarget) {
+    FlowSyncDecision d;
+    if (!bSetupMode) {
+        // 20260925 ZJH 生产态：编辑区不在屏上，什么都不做——但强制要求要**记账**，不能吞掉
+        d.bPendingAfter = bPending || bForce;
+        return d;
+    }
+    const bool bForceNow = bForce || bPending;   // 调机态：连同欠着的那次一起兑现
+    if (!shouldReloadFlow(strShown, strTarget, bForceNow)) {
+        d.bPendingAfter = false;                  // 走到这里时 bForceNow 必为假，本来就不欠
+        return d;
+    }
+    d.action = bForceNow ? FlowSyncAction::ForceReload : FlowSyncAction::Open;
+    d.bPendingAfter = false;
+    return d;
 }
 
 namespace {
@@ -78,6 +96,10 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     }
     if (bAllZero) autoLayout();   // 20260907 ZJH 自动分层：让初次导入的旧方案不会在画布上全部叠在原点
     m_baseline = m_flow.toJson();   // 20260907 ZJH 布局落定之后才记基线：自动布局产生的坐标变化属于"载入整理"，不算用户已经改过草稿
+    m_mapLiveToCur.clear();         // 20260925 ZJH B2：刚从方案装进来，名字一一对应
+    m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：方案里有的节点名
+    for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
+    ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
     m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
 }
 
@@ -85,13 +107,48 @@ const vision::Flow& FlowCanvasModel::flow() const {
     return m_flow;   // 20260907 ZJH 只读引用：场景层拿它渲染节点/连线，不经由本类不能改内容
 }
 
+QString FlowCanvasModel::liveNameOf(const QString& strCur) const {
+    for (auto it = m_mapLiveToCur.constBegin(); it != m_mapLiveToCur.constEnd(); ++it) {
+        if (it.value() == strCur) return it.key();   // 改过名的：方案里叫旧名
+    }
+    // 20260925 ZJH 这个名字是某个方案节点改走之前的名字：草稿里现在叫这个名的是后来新加的节点，方案里没有它
+    if (m_mapLiveToCur.contains(strCur)) return QString();
+    return strCur;   // 没改过名：方案里同名
+}
+
+QString FlowCanvasModel::curNameOf(const QString& strLive) const {
+    return m_mapLiveToCur.value(strLive, strLive);
+}
+
+QHash<QString, QString> FlowCanvasModel::liveMappingsOf(const QString& strCur) const {
+    QHash<QString, QString> map;
+    for (auto it = m_mapLiveToCur.constBegin(); it != m_mapLiveToCur.constEnd(); ++it) {
+        if (it.value() == strCur) map.insert(it.key(), it.value());
+    }
+    return map;
+}
+
+void FlowCanvasModel::restoreLiveMappings(const QHash<QString, QString>& map, int nAppliedGen) {
+    if (nAppliedGen != m_nAppliedGen) return;   // 20260926 ZJH P3 复查 R13：拍照之后装载 / 应用过，条目指的已不是同一个方案节点
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        if (m_flow.node(it.value())) m_mapLiveToCur.insert(it.key(), it.value());   // 值指的节点得真在草稿里（撤销删除之后它在）
+    }
+}
+
 vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
     vision::Flow merged = m_flow;   // 20260908 ZJH 拓扑、边、坐标全部以草稿为准
     for (vision::FlowNode& node : merged.nodes) {
-        const vision::FlowNode* pLive = liveFlow.node(node.strName);
+        // 20260925 ZJH B2：按**方案里的名字**找（改过名的节点原先按新名字找不到，退回装载时的草稿参数——装载之后改的全丢）
+        const QString strLive = liveNameOf(node.strName);
+        const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : liveFlow.node(strLive);
         // 20260908 ZJH 只有"方案里存在且类型相同"的节点才拿方案的参数：类型变了（草稿里删掉重拖成别的算子）
         // 硬套旧类型的参数会让 validate 报未知键或把错的值灌进新算子；新节点方案里没有，保留规格缺省
-        if (pLive && pLive->strType == node.strType) node.params = pLive->params;
+        if (pLive && pLive->strType == node.strType) {
+            node.params = pLive->params;
+            // 20260925 ZJH B2：方案里的参数写的是方案里的名字；本草稿里改过名的，引用一并换成新名。
+            // 草稿自己的参数（新节点）改名那一刻就已经改写过了，这里不再碰它
+            if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur);
+        }
         // 20260918 ZJH 用户 09-18 节点勾选：**启用标志以草稿为准**，不从方案回读。它与参数是两类东西——
         // 参数在属性面板改、直接写进方案（所以上面那句要从方案取回来）；勾选框只长在画布上、只改草稿，
         // 从方案回读会把用户刚勾掉的节点又变回启用，勾了个寂寞
@@ -114,6 +171,10 @@ bool FlowCanvasModel::structureDirty() const {
 
 void FlowCanvasModel::markApplied() {
     m_baseline = m_flow.toJson();   // 20260907 ZJH 应用成功后把当前草稿设为新基线，dirty() 从这一刻起重新从"干净"算起
+    m_mapLiveToCur.clear();         // 20260925 ZJH B2：方案里的名字从此就是草稿里的名字
+    m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：应用之后方案里有的就是草稿里现有的这些
+    for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
+    ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
 }
 
 QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
@@ -147,6 +208,11 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     }
     if (nIdx < 0) return false;   // 20260907 ZJH 节点不存在：不当异常处理，直接告知调用方"没删成"
     m_flow.nodes.remove(nIdx);    // 删掉节点本体
+    // 20260926 ZJH P3 复查 R11：映射里指着它的条目一并擦（理由见头文件 liveMappingsOf）。要撤销的调用方先用
+    // liveMappingsOf 拍下来。删掉之后再拖一个同名节点，按既有设计它就是方案里的同名节点（没有映射 = 同名）
+    for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end();) {
+        if (it.value() == strName) it = m_mapLiveToCur.erase(it); else ++it;
+    }
     // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
     // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
     // 20260907 ZJH 终审 m4：循环变量用 qsizetype 而不是 int——QVector::size() 在 Qt 6 返 qsizetype
@@ -157,7 +223,7 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     return true;
 }
 
-bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr) {
+bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs) {
     if (strNew.trimmed().isEmpty()) {   // 20260907 ZJH trimmed()：全是空白字符的"名字"等同于空名，一并拒绝
         if (pErr) *pErr = QStringLiteral("节点名不能为空");
         return false;
@@ -179,7 +245,44 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         if (e.strFrom == strOld) e.strFrom = strNew;
         if (e.strTo == strOld) e.strTo = strNew;
     }
+    // 20260925 ZJH B2：草稿里所有节点参数中对它的引用一并改（整词、按格式解析，见 NodeRefs）
+    if (bRewriteRefs) {
+        const vision::NodeNameMap mapOne{{strOld, strNew}};
+        for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne);
+    }
+    // 20260926 ZJH P3 复查 R11：值等于 strNew 的陈旧条目先擦——strNew 改名前是空着的名字（上面查过），任何指着它的
+    // 条目都是某个已删节点留下的；留着就有两条同值映射（removeNode 已经会擦，这里是第二道）。
+    // **必须排在下面「接着改」那一步之前**：那一步会把某条的值改成 strNew，擦在它后面会把它误擦掉
+    for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end();) {
+        if (it.value() == strNew) it = m_mapLiveToCur.erase(it); else ++it;
+    }
+    // 20260925 ZJH B2：记下方案名 → 现名。已经改过一次的（值等于 strOld）接着改；改回方案里的原名就删掉这条
+    // 20260925 ZJH P3 复查 R7：**只给方案里有的节点记**。strOld 既不是某条映射的现名、也不在装载时的名单里，
+    // 或者它恰好是某个改走的旧名（映射的键）——都说明这是后来新加的节点，方案里没有它，不记
+    bool bChained = false;
+    for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end(); ++it) {
+        if (it.value() != strOld) continue;
+        bChained = true;
+        if (it.key() == strNew) m_mapLiveToCur.erase(it);   // 改回原名：不再算改过
+        else it.value() = strNew;
+        break;
+    }
+    if (!bChained && m_setBaseNames.contains(strOld) && !m_mapLiveToCur.contains(strOld)) m_mapLiveToCur.insert(strOld, strNew);
+    if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
     return true;
+}
+
+QHash<QString, abi::ParamSet> FlowCanvasModel::paramsSnapshot() const {
+    QHash<QString, abi::ParamSet> snap;
+    for (const vision::FlowNode& n : m_flow.nodes) snap.insert(n.strName, n.params);
+    return snap;
+}
+
+void FlowCanvasModel::restoreParamsSnapshot(const QHash<QString, abi::ParamSet>& snap) {
+    for (vision::FlowNode& n : m_flow.nodes) {
+        const auto it = snap.constFind(n.strName);
+        if (it != snap.constEnd()) n.params = it.value();   // 整份赋回：改名那一下改写过的键原样回来
+    }
 }
 
 bool FlowCanvasModel::connect(const QString& strFrom, const QString& strTo, QString* pErr, QStringList* pCycleNodes) {

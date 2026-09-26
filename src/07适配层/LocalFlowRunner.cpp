@@ -263,6 +263,28 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     else pFrameOut = pFrameLocal;                   // 两者都没有：给个空白 Frame 占位，不让 view.pFrame 是空指针
 
     for (const QString& strScalarKey : table.scalarKeys()) res.scalars.insert(strScalarKey, table.scalar(strScalarKey));   // 20260915 ZJH U-06
+    // 20260925 ZJH B5：收图（契约见 LocalRunResult::images 的注释）。遍历实例里的全部算子——含停用的：引擎给停用的
+    // 出图节点转发了上游那张（FlowEngine.cpp::forwardImageOfSkipped），下游读的正是它，看得见才对得上
+    {
+        QHash<QString, abi::ToolStatus> mapStatus;   // 节点名 → 这一轮的状态（报告里没有的不收，见下）
+        for (const vision::NodeReport& nrImg : res.report.nodes) mapStatus.insert(nrImg.strName, nrImg.status);
+        for (const auto& kv : m_pInst->tools) {
+            if (!kv.second) continue;   // 实例化失败的空位（理论上 instantiate 失败早已整条返回，防一手）
+            // 20260925 ZJH P3 复查 R10：**报告里没有的节点不收**。单跑时表是上一轮留下的，单跑节点下游那些这一轮根本没跑
+            // （引擎跑完单跑节点就停，不进报告），表里是按旧上游算出来的图；原先缺席按 Skipped 算、照收。
+            // 整条跑与运行到此从空表开始，缺席节点本来就没图，这条对它们没有影响
+            const auto itSt = mapStatus.constFind(kv.first);
+            if (itSt == mapStatus.constEnd()) continue;
+            const abi::ToolStatus st = itSt.value();
+            // 只收「跑成了」（Ok / NotFound = 跑完判 NG）与「没跑」（Skipped：上游缓存、停用转发）的；失败的一律不收
+            const bool bUsable = st == abi::ToolStatus::Ok || st == abi::ToolStatus::NotFound || st == abi::ToolStatus::Skipped;
+            if (!bUsable) continue;
+            for (const abi::FieldDesc& fd : kv.second->outputFields()) {
+                const QString strImgKeyOut = abi::ResultTable::keyOf(kv.first, fd.strName);
+                if (table.hasImage(strImgKeyOut)) res.images.insert(strImgKeyOut, table.image(strImgKeyOut));   // 只拷句柄
+            }
+        }
+    }
     // 20260918 ZJH 「单个节点运行」：把这一轮的表与"真跑过的节点"留给下一轮当上游缓存。
     // 单跑那一轮也要留——连着单跑两次同一个节点，第二次读的仍是同一批上游结果（表是整份传下去的）。
     // 跑过的名字只收非 Skipped 的：被跳过的节点没有新结果，但上一轮的记录要留着（单跑 A 之后再单跑 B，

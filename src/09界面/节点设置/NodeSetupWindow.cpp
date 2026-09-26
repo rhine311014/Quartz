@@ -1,8 +1,14 @@
 #include "NodeSetupWindow.h"
+#include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
+#include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
+#include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
+#include "NodeImageViews.h"   // 20260925 ZJH B5：本节点可切到哪几张图
+#include <QSet>               // 20260925 ZJH B5：这一轮结果里有的图键
 #include "JudgePage.h"   // 20260914 ZJH M1-T5：判定页
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
 #include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
+#include <QHBoxLayout>   // 20260925 ZJH A6：底部一行（胶囊 + 提示行）
 #include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
 #include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
 
@@ -83,6 +89,8 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。本窗口存在的理由就是改这一个节点的参数
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
+    // 20260925 ZJH B2：「选…」窗的试跑值取本窗口上一次本地试跑（流程用方案现行——本窗口没有草稿）
+    m_pProps->setFieldValueProvider([this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); });
 
     // 20260909 ZJH U1-e B（设计 §4.3）：右栏由"只有属性面板"改成上下两块——上面照旧是参数表，下面是新的
     // 「模板」浏览窗（常驻显示这个节点已经训练出来的参考图/轮廓/掩模/负区域）。为什么摆在右栏而不是另开一列：
@@ -245,7 +253,20 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pBar, 0);
     pMainLayout->addWidget(m_pSplit, 1);
-    pMainLayout->addWidget(m_pHint, 0);
+    // 20260925 ZJH A6：底部一行 = 左边「本节点」胶囊 + 右边原来的提示行（伸展、换行照旧）。
+    // 位置照阿丘放在左下角；不放进顶上的 NodeSetupBar——它固定 44 高，已经挤了标题、节点标签、工作图来源和 7 个按钮
+    m_pPill = new ElidedChip(pCentral);
+    m_pPill->setObjectName(QStringLiteral("chip"));   // 套现成的 QLabel#chip 圆角样式（Theme.cpp）
+    // 限宽：胶囊的最小宽度已被 ElidedChip 压到一个省略号，这里再给个上限，长节点名 + 长状态不会把提示行挤没
+    m_pPill->setMaximumWidth(360);
+    auto* pFootRow = new QWidget(pCentral);
+    auto* pFootLayout = new QHBoxLayout(pFootRow);
+    pFootLayout->setContentsMargins(12, 4, 0, 4);   // 右边不留：提示行自己带 12 px 内边距
+    pFootLayout->setSpacing(0);
+    pFootLayout->addWidget(m_pPill, 0, Qt::AlignVCenter);
+    pFootLayout->addWidget(m_pHint, 1);
+    pMainLayout->addWidget(pFootRow, 0);
+    setPill(NodePill{});   // 起始「本节点 --」
     setCentralWidget(pCentral);
 
     // ============================================================================
@@ -260,14 +281,14 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pBar, &NodeSetupBar::closeClicked, this, [this] { close(); });
     // 20260922 ZJH 确定 = 保留（丢掉快照即可，参数本来就已经生效并进方案了），关窗
     connect(m_pBar, &NodeSetupBar::okClicked, this, [this] {
-        m_bSnapshotValid = false;
+        m_snapshots.clear();
         close();
     });
     // 20260922 ZJH 取消 = 回滚到开窗那一刻，关窗。回滚完**再**把快照作废，
     // 否则 closeEvent 里那道"还有没改完的"判断会再问一次
     connect(m_pBar, &NodeSetupBar::cancelClicked, this, [this] {
         const int nBack = rollbackParams();
-        m_bSnapshotValid = false;
+        m_snapshots.clear();
         if (nBack > 0) {
             // 20260922 ZJH 回滚了什么要说出来。**尤其要说"装过的模板包退不回去"**：
             // 那条路把文件拷进了资产目录，参数写回旧值并不会把文件删掉——
@@ -364,6 +385,14 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 预览条：确定/取消只负责把动作转成 endRoiEdit，真正的界面收尾统一由控制器在 roiEdited /
     // roiEditCancelled 两个槽里做（同编辑器的既有分工——按钮不自己收拾界面，否则"确定"与"HALCON 自己把编辑
     // 结束掉"两条路径会各留一套收尾逻辑，迟早改歪一边）
+    // 20260925 ZJH B5：用户点了「底图 / 输入 / 输出」。记下想看哪张（下一轮试跑回来还按它摆），再换画面
+    connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
+        m_nViewWanted = static_cast<int>(view);
+        // 20260925 ZJH P3 复查 R10：记下那张输出的键（不记序号，见头文件）
+        const NodeImageViews views = currentImageViews();
+        m_strOutputWanted = (nOutput >= 0 && nOutput < views.vecOutputs.size()) ? views.vecOutputs[nOutput].strKey : QString();
+        applyImageView();
+    });
     connect(m_pPreview, &PreviewStrip::roiAccept, this, [this] { m_pPreview->view()->endRoiEdit(true); });
     connect(m_pPreview, &PreviewStrip::roiCancel, this, [this] { m_pPreview->view()->endRoiEdit(false); });
     // 20260909 ZJH 冻结键：本窗口没有"实时画面"可回（底图永远是静态工作图），所以这里不像编辑器那样还要处理
@@ -382,7 +411,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 
     // 20260909 ZJH 提示行的错误红不是纯 QSS 选择器能覆盖的（局部样式表随 kind 变），显式订阅 Theme::changed
     // 主动刷新，否则深浅切换那一刻它会停在旧配色上（同 EditorToolBar 的既有写法）
-    connect(&Theme::instance(), &Theme::changed, this, [this] { refreshHintColor(); });
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        refreshHintColor();
+        refreshPillColor();   // 20260925 ZJH A6：胶囊字色也取主题令牌
+    });
 
     refreshBarEnabled();
 }
@@ -397,6 +429,10 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
 // 而从左侧节点栏换节点时**绝不能清**：用户刚选好一张图正在调，切个节点图没了就等于白调。
 // 拆开之后，节点栏只走这两半，工作图与顶栏那几颗键一个字不动。
 void NodeSetupWindow::switchTarget(const QString& strStation, const QString& strNode) {
+    // 20260925 ZJH P1 复查 R3：换到的节点先记快照，**排在最前面**，理由同 open() 里那段（后面的收尾/刷新可能间接改参数）。
+    // 节点栏换节点只走这里、不走 open()，原先就漏在这一步：「取消」拿着开窗那个节点的快照去退当前节点。
+    // 已记过的节点 take 不动它（基线 = 开窗后第一次碰到它的那一刻）
+    m_snapshots.take(m_solution, strStation, strNode);
     // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净（原在 open() 里，逐字搬来）。
     // 同一个节点再打开一次、这次带的是别的动作，同样需要收——比如上次留着一个区域会话没关就切回编辑器
     if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
@@ -404,8 +440,25 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 节点的画面上就是假信息（同 FlowEditController 的世代号，理由逐字相同）
     ++m_nLocalEpoch;
 
+    // 20260925 ZJH B5：换了**工位**，上一轮的图是另一条流程的——节点名可能重名（两个工位都有「预处理」），
+    // 按键去取会取到别人的图。只换节点（同工位）时留着：用户跑完再改选别的节点，不必重跑就能看它的输入/输出
+    if (strStation != m_strStation) {
+        m_mapLastImages.clear();
+        m_pLastImagesKeep.reset();
+    }
     m_strStation = strStation;
     m_strNode    = strNode;
+    // 20260925 ZJH B5：换了节点，从底图看起——「输出」对不同节点是不同的东西，沿用上一个节点的选择没有意义
+    m_nViewWanted = 0;
+    m_strOutputWanted.clear();
+    applyImageView();
+    // 20260925 ZJH A6：换了目标节点，胶囊清回「--」。不清的话它会挂着上一个节点的结论——
+    // 那一轮的结果也已经被上面 ++m_nLocalEpoch 作废，回来了也不会再写
+    setPill(NodePill{});
+    // 20260925 ZJH **先认清「正在编辑第几份模板」，再做任何刷新**。下面的刷新链会走到 refreshModelPage，
+    // 它每次都把平键镜像进第 m_nCurTpl 份；而 m_nCurTpl 原先开窗时是 0、换节点时还留着上一个节点的值——
+    // 用户实测一打开轮廓匹配就把模板2 的参考图抄进了「模板」（见 TemplateList::flatOwnerIndex 的头注）
+    tplResyncCurrent();
     m_pProps->showNode(strStation, strNode);
     m_pSetup->setTarget(strStation, strNode);
 
@@ -492,13 +545,11 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // **排在最前面**：下面那些 refresh/装工作图/自动跑都可能间接改参数
     // （比如画模型区即训练那条链），存晚了快照里就已经混进了这次的改动。
     // 取不到节点时不存——那时「取消」什么都不做，比回滚一份来路不明的值安全
-    m_bSnapshotValid = false;
-    if (const vision::StationDef* pDefSnap = m_solution.station(strStation)) {
-        if (const vision::FlowNode* pNodeSnap = pDefSnap->flow.node(strNode)) {
-            m_paramSnapshot  = pNodeSnap->params;
-            m_bSnapshotValid = true;
-        }
-    }
+    // 20260925 ZJH P1 复查 R3：窗口**已经开着**时（编辑器里对另一个节点点「检视」）保留已有快照——
+    // 「取消」的语义是「回到打开这个窗口时」，原先这里一律重取，开着窗换一次目标，前面的改动就再也退不回去了。
+    // 没开着才是新的一次开窗，从空开始
+    if (!isVisible()) m_snapshots.clear();
+    m_snapshots.take(m_solution, strStation, strNode);
 
     // 20260909 ZJH 第一道闸（设计 §7 错误表）：节点必须在**方案**里。编辑器草稿里刚拖进来还没应用的节点，
     // 在 Solution 里根本不存在——PropertyPanel 读的是 Solution，开出来只会是一张空表，用户会以为"这个算子
@@ -719,8 +770,63 @@ bool NodeSetupWindow::fallBackToReferenceImage() {
     return true;
 }
 
-void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource) {
+// 20260925 ZJH B5：扔掉上一轮的图并把画面摆回底图。「想看哪张」不清——用户选了「输出」，换一张工作图再跑一轮，
+// 回来的还是输出，不用再点一次
+void NodeSetupWindow::dropLastImages() {
+    m_mapLastImages.clear();
+    m_pLastImagesKeep.reset();
+    applyImageView();   // 没有图可切：整组收起，替身撤掉
+}
+
+NodeImageViews NodeSetupWindow::currentImageViews() const {
+    NodeImageViews views;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    if (pNode && !m_mapLastImages.isEmpty()) {
+        QSet<QString> setKeys;
+        for (auto it = m_mapLastImages.cbegin(); it != m_mapLastImages.cend(); ++it) setKeys.insert(it.key());
+        views = nodeImageViews(*pNode, m_registry.outputFields(pNode->strType), setKeys, baseImageKey(pDef->flow));
+    }
+    return views;
+}
+
+void NodeSetupWindow::applyImageView() {
+    // ① 本节点这一轮能切到哪几张
+    const NodeImageViews views = currentImageViews();
+    QStringList lstOutputs;
+    for (const NodeImageOutput& out : views.vecOutputs) lstOutputs << out.strDisplay;
+    m_pPreview->setImageViews(views.strInputKey, lstOutputs);
+    m_pPreview->setImageViewsEnabled(!m_bSessionActive);
+    HalconView* pView = m_pPreview->view();
+    // ② 图上编辑会话期间画面归会话：开关摆「底图」并置灰，画面不碰（替身在会话压层 / 开始 ROI 编辑时已被视图撤掉）
+    if (m_bSessionActive) {
+        m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
+        return;
+    }
+    // ③ 想看的那张这一轮没有（节点没跑到、跑失败、换了工作图）：先落回底图。「想看哪张」记着不改，下一轮有了自动回去
+    PreviewStrip::ImageView view = static_cast<PreviewStrip::ImageView>(m_nViewWanted);
+    // 20260925 ZJH P3 复查 R10：按键找想看的那张输出；这一轮没写它（勾掉了）才退到第一张
+    int nOutput = 0;
+    for (int i = 0; i < views.vecOutputs.size(); ++i) {
+        if (views.vecOutputs[i].strKey == m_strOutputWanted) { nOutput = i; break; }
+    }
+    if (view == PreviewStrip::ImageView::Input && views.strInputKey.isEmpty()) view = PreviewStrip::ImageView::Base;
+    if (view == PreviewStrip::ImageView::Output && views.vecOutputs.isEmpty()) view = PreviewStrip::ImageView::Base;
+    m_pPreview->setImageView(view, nOutput);
+    // ④ 换画面。输入带本节点叠加（算子的叠加坐标在它的输入图上）；输出一律不画叠加
+    if (view == PreviewStrip::ImageView::Input)
+        pView->setDisplayOverride(m_mapLastImages.value(views.strInputKey), true, QStringLiteral("输入"));
+    else if (view == PreviewStrip::ImageView::Output)
+        pView->setDisplayOverride(m_mapLastImages.value(views.vecOutputs[nOutput].strKey), false, QStringLiteral("输出"));
+    else
+        pView->clearDisplayOverride();
+}
+
+void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource, bool bKeepImages) {
     m_hoWork = hoImage;
+    // 20260925 ZJH B5：见头文件 bKeepImages 的注释。排在「会话中不换底图」那条早退之前：图扔掉这件事与画面无关，
+    // 会话中换了工作图（试跑回填以外的路在会话期都禁着，防一手）也得扔
+    if (!bKeepImages) dropLastImages();
     // 20260909 ZJH 交给视图适配器：控制器要的参考图（训练）与会话底图（掩模/负区域/检视）都经
     // ISetupView::workingImage() 取，设了它之后那条路才拿得到本窗口这张静态工作图而不是"预览条当前帧"（永远空）
     m_pSetupView->setWorkingImage(m_hoWork);
@@ -797,10 +903,12 @@ void NodeSetupWindow::onGrabFrame() {
 // ============================================================================
 
 void NodeSetupWindow::onRunAll() {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     runLocal(QString());   // 20260909 ZJH 空串 = 不截断，整条跑到底
 }
 
 void NodeSetupWindow::onRunToNode() {
+    commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH 「运行到此」的对象永远是本窗口这个节点（设计 §5.1）。还没 open 过（没有目标节点）时
     // 什么都不做，绝不悄悄退化成整条跑
     if (m_strNode.isEmpty()) return;
@@ -820,6 +928,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 无关的运行结论上。"本次未自动验证"把话说透，免得用户以为参数已经生效验证过
     if (m_pLocalRunner->busy()) {
         hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false);
+        markPillStale();   // 20260925 ZJH A6：这次没验证上，胶囊上那句已不对应当前参数
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
@@ -895,6 +1004,9 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     const QString strRunning = strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
                                                       : QStringLiteral("运行到「%1」…").arg(strStopAfter);
     hint(m_strRunHintPrefix + strRunning, false);
+    // 20260925 ZJH A6：跑着的时候保留上次的文字、只调暗。不切成「运行中…」：改参 0.3 s 就跑一次，
+    // 每次都「文字 → 运行中 → 文字」地换，胶囊会一直闪
+    markPillStale();
     m_pLocalRunner->start(req);
 }
 
@@ -922,6 +1034,13 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 本地验证却失败时，用户既要看到失败原因，也要知道参考图已经落在哪（下一步可能就是拿那张图去查为什么
     // 训不出模型）。丢弃陈旧结果那一路不写提示区，故这一句排在世代号判断之后
     const QString strPrefix = m_strRunHintPrefix;
+    // 20260925 ZJH A6：胶囊先写，成败都写（没跑成时胶囊写「出错」、原因在悬停提示）。
+    // 停用与否取方案里这个节点的现值：停用时引擎整个跳过，简报 bOk 为真，只看简报会显示成绿色 OK
+    {
+        const vision::StationDef* pDefPill = m_solution.station(m_strStation);
+        const vision::FlowNode* pNodePill = pDefPill ? pDefPill->flow.node(m_strNode) : nullptr;
+        setPill(nodeRunPill(result, m_strNode, m_strLocalNode, pNodePill ? pNodePill->bEnabled : true));
+    }
     if (!result.bOk) {
         // 20260909 ZJH 执行本身没跑成（相机来源没工作图、instantiate 失败含形状匹配训练失败、引擎抛异常）：
         // strError 里已经点了节点名与原因，原样摆出来。画面一个像素都不动——上一次的结果还是当时那次运行的
@@ -940,13 +1059,20 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     if (result.view.pFrame) {
         try {
             if (result.view.pFrame->hoImage.IsInitialized())
-                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), QStringLiteral("试跑回填"));
+                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), QStringLiteral("试跑回填"), true);   // 20260925 ZJH B5：新图紧跟着到
         } catch (HalconCpp::HException& e) {
             // 20260909 ZJH 回填失败不影响这次结果的其余部分（叠加/摘要/提示照常）：保留原来那张工作图，只记日志
             QZ_LOGW("NodeSetupWindow", QStringLiteral("本地结果源图回填失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         }
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
+    m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    // 20260925 ZJH B5：这一轮的全部图连同 view.pFrame 一起留下（寿命契约见 LocalRunResult::images），按用户想看的那张摆画面。
+    // 失败的两条早退（上面 !bOk / 没显示包）不走到这里：与「画面一个像素都不动」同一口径，上一轮的图照旧
+    m_mapLastImages = result.images;
+    m_pLastImagesKeep = result.view.pFrame;
+    applyImageView();
+    bool bSpecificHint = false;   // 20260925 ZJH A6：下面写过更具体的一句（幅值曲线为什么没有）就不再用结论盖掉它
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
     // 正在拖的手柄，换底图或重画都会把它毁掉（同 FlowEditController 修复轮 1 的 C1）。此时只更新提示行
     const bool bViewLocked = m_pSetup->sessionActive();
@@ -989,11 +1115,15 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                 if (const vision::StationDef* pDefHint = m_solution.station(m_strStation)) {
                     if (const vision::FlowNode* pNodeHint = pDefHint->flow.node(m_strNode)) {
                         const bool bHasKey = pNodeHint->params.contains(QStringLiteral("outputProfile"));
+                        // 20260925 ZJH A6：这两句原先写完就被本函数末尾那句结论**无条件覆盖**，用户一次都没看到过。
+                        // 现在结论进了胶囊，这里写了就记下，末尾不再盖；前情提要（训练落盘路径）照样贴在前面
                         if (!pNodeHint->bEnabled) {
-                            hint(QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
-                                                "到流程里把它勾上").arg(m_strNode), true);
+                            hint(strPrefix + QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
+                                                            "到流程里把它勾上").arg(m_strNode), true);
+                            bSpecificHint = true;
                         } else if (bHasKey && !pNodeHint->params.value(QStringLiteral("outputProfile")).toBool()) {
-                            hint(QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                            hint(strPrefix + QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                            bSpecificHint = true;
                         }
                         // 20260922 ZJH 没有这个键 = 这个算子本来就不产曲线（多数算子如此），
                         // 一声不吭才对——对着一个没有这功能的节点提示"去勾某个开关"更让人困惑
@@ -1022,7 +1152,8 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
     QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes);
     if (bViewLocked) strHint += QStringLiteral("（编辑期画面不刷新）");
-    hint(strHint, false);
+    // 20260925 ZJH A6：结论已在胶囊上常驻；上面写过更具体的消息就留着它，不再盖
+    if (!bSpecificHint) hint(strHint, false);
 }
 
 // ============================================================================
@@ -1099,6 +1230,11 @@ void NodeSetupWindow::onSessionStateChanged(bool bActive) {
     // 修复后：缓存这次通知的事实值，收尾那一下记的就是 false，四键当场恢复
     m_bSessionActive = bActive;
     refreshBarEnabled();
+    // 20260925 ZJH B5：会话开始——切换器置灰、摆回「底图」（替身已被视图自己撤掉：会话压层 / 开始 ROI 编辑都会撤）。
+    // 会话结束——**延后一拍**再按用户想看的那张摆回去：普通 ROI 编辑收尾时本信号是在 HalconView::endRoiEdit 的
+    // 调用栈里发的（见上面 C1 的推演），此刻 drawing object 还没拆完，不在它底下换画面
+    if (bActive) applyImageView();
+    else QTimer::singleShot(0, this, [this] { applyImageView(); });
     // 20260919 ZJH 建模页的按钮跟着一起禁启：会话期再开一个 drawing object 会顶掉用户正在画的那个。
     // 与工具条同一时刻算，两处看到的"忙不忙"永远是同一个事实
     refreshModelPage();
@@ -1197,6 +1333,34 @@ void NodeSetupWindow::tplLoadCurrentIntoFlatKeys() {
     m_bTplLoading = false;
 }
 
+TemplateItem NodeSetupWindow::tplFlatNow() const {
+    TemplateItem flat;
+    flat.strRefImage = effParamOf(keyRefImage()).toString();
+    flat.roiModel = effParamOf(keyModelRoi()).toMap();
+    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
+    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    return flat;   // 名字与勾选不在平键里，留缺省（镜像也不碰它们）
+}
+
+void NodeSetupWindow::tplResyncCurrent() {
+    const QVector<TemplateItem> vec = tplItems();
+    if (vec.isEmpty()) { m_nCurTpl = 0; return; }   // 单模板节点：下标用不上，归零免得带到下一个多模板节点
+    const int nOwner = flatOwnerIndex(vec, tplFlatNow());
+    if (nOwner >= 0) { m_nCurTpl = nOwner; return; }   // 常态：平键就是这一份
+    // 20260925 ZJH 认不出（平键在别处被整个改过）：**按清单重载平键，绝不反过来**。
+    // 多模板时算子跑的是清单（ShapeMatchParams::templateList 非空就不看平键），平键只是编辑缓冲——
+    // 丢掉缓冲里那份对不上号的内容，不影响任何正在跑的东西；反过来镜像则会盖掉一份真在用的模板。
+    // 选第一份启用的：用户最可能要调的就是在用的那份
+    int nPick = 0;
+    for (int i = 0; i < vec.size(); ++i) {
+        if (vec.at(i).bOn) { nPick = i; break; }
+    }
+    m_nCurTpl = nPick;
+    QZ_LOGW("NodeSetupWindow", QStringLiteral("%1/%2：参考图与模型区对不上清单里任何一份模板，已按模板「%3」重新载入（清单没动）")
+                                   .arg(m_strStation, m_strNode, vec.at(nPick).strName));
+    tplLoadCurrentIntoFlatKeys();
+}
+
 void NodeSetupWindow::tplMirrorFlatKeysBack() {
     if (m_bTplLoading) return;
     const QVector<TemplateItem> vecOld = tplItems();
@@ -1204,12 +1368,7 @@ void NodeSetupWindow::tplMirrorFlatKeysBack() {
     // 20260920 ZJH 决策在纯逻辑层（TemplateList::mirrorFlatInto），本函数只负责取平键与写回参数。
     // 这样那条规则（只覆盖四个编辑字段、越界原样返回）能离屏钉死——
     // 测试进程是 QCoreApplication，逻辑住在 QWidget 里就只能靠起 GUI 进程才验得了
-    TemplateItem flat;
-    flat.strRefImage = effParamOf(keyRefImage()).toString();
-    flat.roiModel = effParamOf(keyModelRoi()).toMap();
-    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
-    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
-    const QVector<TemplateItem> vec = mirrorFlatInto(vecOld, m_nCurTpl, flat);
+    const QVector<TemplateItem> vec = mirrorFlatInto(vecOld, m_nCurTpl, tplFlatNow());
     // 20260920 ZJH **串没变就不写**。本函数在每次刷新时都跑，而序列化是逐字稳定的
     // （TemplateList 那组用例钉着这一条），所以这个比较真的能挡住空转。
     // 不挡的话：每刷新一次就 setParam 一次 → 方案被标脏、参数签名重算、算子那边过一遍重训判据，
@@ -1255,11 +1414,7 @@ void NodeSetupWindow::onTplToggled(int nIndex, bool bOn) {
 void NodeSetupWindow::onTplAdd() {
     // 20260920 ZJH 两条规则（空清单先收现有那一份 / 新的一份不带参考图）都在纯逻辑层
     // TemplateList::addTemplate 里，连同"为什么"一起。本函数只负责把平键与规格缺省取来交给它
-    TemplateItem flat;
-    flat.strRefImage = effParamOf(keyRefImage()).toString();
-    flat.roiModel = effParamOf(keyModelRoi()).toMap();
-    flat.strMaskFile = effParamOf(QStringLiteral("maskFile")).toString();
-    flat.strClutterFile = effParamOf(QStringLiteral("clutterFile")).toString();
+    const TemplateItem flat = tplFlatNow();
     // 新框的缺省取自**算子规格**（与建模页 P2「默认框跟着图走」同一个出处）。
     // 节点类型从方案里现取——本窗口没有缓存它，refreshModelPage 里读的也是 pNode->strType
     const vision::StationDef* pDefAdd = m_solution.station(m_strStation);
@@ -1744,43 +1899,65 @@ void NodeSetupWindow::hint(const QString& strText, bool bError) {
     refreshHintColor();
 }
 
+void NodeSetupWindow::setPill(const NodePill& pill) {
+    m_pill = pill;
+    m_bPillStale = false;
+    const QString strShown = pill.strText.isEmpty() ? QStringLiteral("本节点 --") : pill.strText;
+    m_pPill->setChipText(strShown);   // 它会把悬停提示设成全文；有原因时下一句改成带原因的那份
+    if (!pill.strTip.isEmpty()) m_pPill->setToolTip(pill.strTip);
+    refreshPillColor();
+}
+
+void NodeSetupWindow::markPillStale() {
+    if (m_bPillStale) return;   // 已经暗着：不白刷一次样式表
+    m_bPillStale = true;
+    refreshPillColor();
+}
+
+void NodeSetupWindow::refreshPillColor() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 20260925 ZJH 调暗 = 次要色：文字还在（上一次的结论），只是不再对应当前参数/正在重跑
+    const QColor color = m_bPillStale ? t.colorTextDim : resultToneColor(m_pill.tone, t);
+    m_pPill->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+}
+
 void NodeSetupWindow::refreshHintColor() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260909 ZJH 清空本地样式表 = 回退到 QWidget 基底默认字色；bError 时叠一层 colorNg（同 EditorToolBar::refreshHintColor）
-    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNg.name()) : QString());
+    m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNgText.name()) : QString());
 }
 
 // 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由
 int NodeSetupWindow::rollbackParams() {
-    if (!m_bSnapshotValid) return 0;
-    const vision::StationDef* pDef = m_solution.station(m_strStation);
-    if (!pDef) return 0;
-    const vision::FlowNode* pNode = pDef->flow.node(m_strNode);
-    if (!pNode) return 0;   // 节点被删了：没什么可退的，也不该凭空把它加回来
-
-    // 20260922 ZJH 只写**真的变过**的键（判据在纯函数 abi::paramsToRollback，有单元用例）。
-    // 无差别把整份快照写回去，会让每个键都走一遍 setParam（置脏、审计、热更新下发），
-    // 把一次"什么都没改的取消"变成一整轮参数下发
-    const QVariantMap mapBack = abi::paramsToRollback(m_paramSnapshot, pNode->params);
-    int nDone = 0;
-    for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {
-        QString strErr;
-        QStringList lstFixes;
-        // 20260922 ZJH 走 setParam 而不是直接改 params：校验、钳位、置脏、审计、热更新回调
-        // 全在那一层。单个键失败不中断——**回滚要尽力把能退的都退回去**，
-        // 半途停下会留下一份新旧混杂的参数，比全退或全不退都糟。失败的记日志
-        if (m_solution.setParam(m_strStation, m_strNode, it.key(), it.value(), m_registry, &strErr, &lstFixes)) {
-            ++nDone;
-        } else {
-            QZ_LOGW("NodeSetupWindow", QStringLiteral("回滚参数 %1 失败（继续退其余的）：%2").arg(it.key(), strErr));
-        }
-    }
+    // 20260925 ZJH P1 复查 R3：逐节点各退各的（原先一份快照对"当前节点"求差，换过节点就写串）。
+    // 只写真的变过的键、走 setParam、单键失败不中断——这些原有的讲究原样搬进了 ParamSnapshots::rollback
+    const int nDone = m_snapshots.rollback(m_solution, m_registry);
     if (nDone > 0) {
         refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
         refreshRegionPage();
         refreshModelPage();
     }
     return nDone;
+}
+
+int NodeSetupWindow::revokeOnDowngrade() {
+    if (!isVisible()) return 0;   // 没开：没有可退的，也不该凭空弹出来再关掉
+    // 20260925 ZJH 与 cancelClicked 那一支逐字同序：先退参数，**再**把快照作废（否则 closeEvent
+    // 那道"还有没改完的"判断会再问一次），最后关窗。建模/区域会话由 closeEvent 里的 cancelAll 收尾
+    const int nBack = rollbackParams();
+    m_snapshots.clear();
+    close();
+    return nBack;
+}
+
+void NodeSetupWindow::abandonForNewSolution() {
+    m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
+    // 20260925 ZJH P3 复查 R8：图集统计也属于旧配方（别的产品的实测），判定页「按图集」不能拿它给新配方定限
+    m_vecStats.clear();
+    m_strStatsStation.clear();
+    if (!isVisible()) return;   // 没开：丢掉快照就够了
+    QZ_LOGI("NodeSetupWindow", QStringLiteral("换了配方，节点设置窗口（%1/%2）已关闭，未回滚").arg(m_strStation, m_strNode));
+    close();   // closeEvent 收掉图上交互、作废在途试跑、放开钉住的帧
 }
 
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
@@ -1797,6 +1974,7 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // 20260909 ZJH 放开钉住的那一帧：它占着一块相机池块，窗口隐藏期间不该继续持有（设计 §5.3 的池块预算按
     // "运行格 + 编辑器预览 + 本窗口"算，关窗还攥着就是白占一块）。下次打开后 onFlushed 会重新记
     m_pLastLive.reset();
+    dropLastImages();   // 20260925 ZJH B5：上一轮的图（可能钉着相机池块）同样放手；下次打开会重新试跑
     // 20260909 ZJH 不存盘（设计 §5.1 明文）：本窗口改的参数已经热更新进方案并置了脏，落盘由退出路径按
     // 「脏则存」统一处理（RunWindow/FlowEditController 的既有规则），本窗口重复存一次只会把同一份内容多写几遍
     hide();
@@ -1805,7 +1983,10 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
 
 void NodeSetupWindow::scheduleAutoRun() {
     // 20260914 ZJH M1-T4（D3）：设置页可关；关了就什么都不做，用户自己点「运行到此」
-    if (!AppSettings::autoRunOnChange()) return;
+    if (!AppSettings::autoRunOnChange()) {
+        markPillStale();   // 20260925 ZJH A6：参数改了而不会自动重跑——胶囊上那句已不对应当前参数，调暗示意
+        return;
+    }
     m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重置倒计时，连改几次只在最后一次停手后跑一遍
 }
 

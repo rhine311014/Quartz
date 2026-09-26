@@ -1,4 +1,5 @@
 #include "NodeItem.h"
+#include "FlowListRows.h"   // 20260925 ZJH A5c：状态文字与流程清单共用 nodeStatusText
 
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -25,11 +26,13 @@ constexpr double kTextMargin = 10.0;   // 体内文字左右留白：略大于�
 // 未跑用 colorBorder 这个中性描边色——它本来就是"没有语义、只是个框"的意思，正合"还没跑过"的语义
 QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
     switch (state) {
-        case NodeItem::NodeState::Ok:      return t.colorOk;
-        case NodeItem::NodeState::Ng:      return t.colorNg;
+        case NodeItem::NodeState::Ok:      return t.colorOkText;
+        case NodeItem::NodeState::Ng:      return t.colorNgText;
         case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
         case NodeItem::NodeState::Unrun:   return t.colorBorder;
         case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
+        case NodeItem::NodeState::Failed:  return t.colorNgText;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
+        case NodeItem::NodeState::Aborted: return t.colorTextDim;  // 20260925 ZJH A5c：被叫停不是判废，中性色，比"未跑"的描边亮一档以示"跑过"
     }
     return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
 }
@@ -144,26 +147,36 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 修复轮 1（I2）：先算到三个局部量里，跟成员比过之后才决定要不要落库——见下面那道相等守卫
     NodeState state = NodeState::Ng;
     QString   strLine1;
+    // 20260925 ZJH P1 复查 R5：**停用的节点一律按 Skipped 摆**，不管送来的简报说什么。
+    // 刚勾掉、还没「应用到运行」时，产线仍按旧流程在跑它，简报照样送来 NG/失败——
+    // 画出来就是蒙灰的卡片底下一行红字，而这个节点在用户眼里已经不参与了
+    const abi::ToolStatus status = m_bEnabled ? brief.status : abi::ToolStatus::Skipped;
     // 20260918 ZJH 用户 09-18：Skipped 必须单独一支，否则会落进最后那个 else 被画成红色——
     // 单跑一次就把上游全染红，是最刺眼的假信息。两种措辞分开：被勾掉的说「已停用」，
     // 这一轮没轮到的说「未重跑」（它上一轮的结论仍然作数，只是这次没有重新算）
-    if (brief.status == abi::ToolStatus::Skipped) {
+    if (status == abi::ToolStatus::Skipped) {
         state = NodeState::Skipped;
         strLine1 = m_bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
-    } else if (brief.status == abi::ToolStatus::Timeout) {
+    } else if (status == abi::ToolStatus::Timeout) {
         state = NodeState::Timeout;
         strLine1 = QStringLiteral("超时");
-    } else if (brief.status == abi::ToolStatus::Ok && brief.bOk) {
+    } else if (status == abi::ToolStatus::Ok && brief.bOk) {
         state = NodeState::Ok;
         strLine1 = QStringLiteral("OK");
-    } else {
-        state = NodeState::Ng;
+    } else if (status == abi::ToolStatus::Ok) {
+        state = NodeState::Ng;               // 跑通了、量出来超差：这才是「NG」
         strLine1 = QStringLiteral("NG");
+    } else if (status == abi::ToolStatus::Aborted) {
+        state = NodeState::Aborted;          // 20260925 ZJH A5c：被叫停，不是判废
+        strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);
+    } else {
+        state = NodeState::Failed;           // 20260925 ZJH A5c：未找到 / 输入错 / 配置错 / 失败——根本没量出来
+        strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);   // 与流程清单逐字一致
     }
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
     // 20260918 ZJH Skipped 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"，正好相反
-    const QString strLine2 = brief.status == abi::ToolStatus::Skipped
+    const QString strLine2 = status == abi::ToolStatus::Skipped
                                  ? QString()
                                  : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
     // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
@@ -189,6 +202,7 @@ void NodeItem::updateToolTip() {
     QString strTip = m_strName;
     if (!m_bEnabled) strTip += QStringLiteral("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
     if (!m_strError.isEmpty()) strTip += QStringLiteral("\n失败原因：%1").arg(m_strError);
+    if (m_bRecipeUnset) strTip += QStringLiteral("\n本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认");
     setToolTip(strTip);
 }
 
@@ -216,6 +230,13 @@ void NodeItem::setEnabled(bool bEnabled) {
     if (!bEnabled) m_state = NodeState::Skipped;
     updateToolTip();      // 停用/恢复的说明要跟着变
     rebuildTextCache();   // 第一行文字要跟着变，内部已经 update()
+}
+
+void NodeItem::setRecipeUnset(bool bUnset) {
+    if (m_bRecipeUnset == bUnset) return;   // 值没变不白重画（rebuildScene 会把全部节点过一遍）
+    m_bRecipeUnset = bUnset;
+    updateToolTip();
+    update();
 }
 
 void NodeItem::setCycleHighlight(bool bOn) {
@@ -319,7 +340,13 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     const double dBodyTop = static_cast<double>(kHeadH) + 3.0;
     const QRectF rcLine1(kTextMargin, dBodyTop, kNodeW - 2.0 * kTextMargin, dLineH);
     const QRectF rcLine2(kTextMargin, dBodyTop + dLineH, kNodeW - 2.0 * kTextMargin, dLineH);
+    // 20260925 ZJH A5c：要人管的两档（NG / 没量出来）状态词用红字，其余照旧次要色——
+    // 这一行是卡片上唯一说清"出了什么事"的地方，灰字写「配置错」太容易被扫过去
+    // 20260925 ZJH P1 复查 R5：停用的卡片不画红字。setEnabled(false) 与 setBrief 都已把状态压成 Skipped，
+    // 这里再兜一道：将来谁加了第三条改 m_state 的路，停用蒙版底下也不会冒出一行红字
+    if (m_bEnabled && (m_state == NodeState::Ng || m_state == NodeState::Failed)) pPainter->setPen(t.colorNgText);
     pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
+    pPainter->setPen(t.colorTextDim);
     if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText
         pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft, m_strLine2Shown);
     }
@@ -327,7 +354,11 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 状态边框 1.5px：内缩半个笔宽（0.75）画，让描边完全落在卡片矩形之内，
     // 否则相邻卡片贴很近时两条边框会互相压住对方半个像素
     pPainter->setBrush(Qt::NoBrush);
-    pPainter->setPen(QPen(borderColorFor(m_state, t), 1.5));
+    QPen penBorder(borderColorFor(m_state, t), 1.5);
+    // 20260925 ZJH A5c：「没量出来」用虚线，与「量出来超差」的实线分开。颜色都是红——都要人管——
+    // 但文字才是主要载体（第一行写出具体类别），虚线只是辅助：色弱的人也能分得清
+    if (m_state == NodeState::Failed) penBorder.setStyle(Qt::DashLine);
+    pPainter->setPen(penBorder);
     pPainter->drawRoundedRect(rcCard.adjusted(0.75, 0.75, -0.75, -0.75), kRadius, kRadius);
 
     // 20260907 ZJH 选中外框：画在卡片外一圈（-1），与状态边框错开，两者可以同时看见——
@@ -339,13 +370,25 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 成环高亮画在最后，位置与选中外框重合：连线被拒是需要立刻看见的错误反馈，
     // 优先级高于"哪个节点当前选中"这种常驻状态，所以让红框覆盖琥珀选中框
     if (m_bCycleHighlight) {
-        pPainter->setPen(QPen(t.colorNg, 2.0));
+        pPainter->setPen(QPen(t.colorNgText, 2.0));
         pPainter->drawRoundedRect(rcCard.adjusted(-1.0, -1.0, 1.0, 1.0), kRadius + 1.0, kRadius + 1.0);
     }
 
     // 20260918 ZJH 用户 09-18 节点勾选：停用态整张卡片压一层半透明的面板色。画在**最后**、盖住标题条与
     // 状态边框——那正是要传达的意思："这一格眼下不参与"。不改成灰度重画各个元素：一层蒙版只有三行代码，
     // 且换主题时自动跟着走（面板色本身是令牌）；透明度 0.55 是试出来的——再淡看不出停用，再浓连节点名都读不出来
+    // 20260925 ZJH A3c：「本配方尚未设定」角标——卡片右上角（标题条下沿）一个琥珀色小三角。
+    // 画在停用蒙版**之前**：停用的节点被压暗时角标也跟着淡下去，主次不乱
+    if (m_bRecipeUnset) {
+        const double dS = 10.0;   // 三角边长；再大会压到体内第一行的状态字
+        const QPointF ptTopRight(rcCard.right() - 1.0, static_cast<double>(kHeadH));
+        QPolygonF tri;
+        tri << ptTopRight << QPointF(ptTopRight.x() - dS, ptTopRight.y()) << QPointF(ptTopRight.x(), ptTopRight.y() + dS);
+        pPainter->setPen(Qt::NoPen);
+        pPainter->setBrush(t.colorWarnText);
+        pPainter->drawPolygon(tri);
+        pPainter->setBrush(Qt::NoBrush);
+    }
     if (!m_bEnabled) {
         pPainter->setPen(Qt::NoPen);
         QColor colorVeil = t.colorPanel;

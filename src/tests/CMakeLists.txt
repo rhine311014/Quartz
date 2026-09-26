@@ -227,6 +227,7 @@ add_executable(quartz_tests
     TestEdgeImage.cpp
     TestPhotometric.cpp
     TestEdof.cpp
+    TestDeblur.cpp
     # 20260918 ZJH P3：颜色提取。核心判据是「半红半蓝的图上两次各选一半、合起来正好铺满」——
     # 它同时照出「忘了把通道转 real」那个坑：byte 图上负差被截断，两边都会选中太多、和超过 1.0
     TestColorExtract.cpp
@@ -357,6 +358,11 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T7c：上移/下移只在直线段里改边（分叉/汇合处拒绝）；行表拓扑序 + 结果按名字合并
     # 20260918 ZJH P1「连线即数据」：连线时把下游的输入图键绑到上游那条链出的图（规则本身是纯函数）
     TestImageBinding.cpp
+    TestMultiKeyInput.cpp
+    TestEditorKeys.cpp
+    TestNodeRunState.cpp
+    TestThemeContrast.cpp
+    TestNodeRefs.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
@@ -376,6 +382,14 @@ add_executable(quartz_tests
     TestCalibWizardLogic.cpp
     # 20260915 ZJH M8-T1：能力表、用户表（PBKDF2/缺省账户/最后一个管理员/存读）、权限门（放行/提权/拒绝）
     TestPermissions.cpp
+    # 20260925 ZJH B6：闲置降权的判定（预警线、到点、32 位 tick 回绕）
+    TestIdleLogout.cpp
+    # 20260925 ZJH B7：配方对比——规格补齐、资产按内容比、判定档置顶、整节点差异
+    TestRecipeDiff.cpp
+    # 20260926 ZJH B7 后半：推参数的规划（改 / 一样 / 钳位 / 跳过）与落盘（备份 + 原子存）
+    TestRecipePush.cpp
+    # 20260925 ZJH B8：判定上下限总表——只列判定档、现值读方案、实测图集优先、格子文字不露哨兵
+    TestLimitSheet.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的
@@ -388,6 +402,18 @@ add_executable(quartz_tests
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp
+    # 20260925 ZJH P1 复查 R3：节点设置窗口的逐节点快照——换过节点再「取消」，不能把 A 的值写进 B
+    TestParamSnapshots.cpp
+    # 20260925 ZJH A6：本节点胶囊 / 流程清单底部合计的措辞与口径（单跑不写「到此」、停用不写 OK）
+    TestRunSummary.cpp
+    # 20260925 ZJH A8：底栏已运行 / 内存 / 停用 N 的文字
+    TestFooterText.cpp
+    # 20260925 ZJH B1：像素读数文字
+    TestPixelReadout.cpp
+    # 20260925 ZJH B5：预览可切选项——输入取 imageFrom、输出按声明顺序只列写出的
+    TestNodeImageViews.cpp
+    # 20260925 ZJH B2：「选…」的候选：上游全部节点（BFS）、数值过滤、哪些参数给按钮、试跑值预览
+    TestFieldPicker.cpp
     # 20260909 ZJH U1-d Task 7（终审 m4）：LocalRunHint 三函数——编辑器与节点设置窗口共用的那句提示。
     # 守 Ruling 6 的措辞分野（整条试跑才写 OK/NG，「运行到此」一律只报事实）、异常节点只列第一个、
     # （冻结尾句已随按钮删除）。纯 QtCore + vision，无部件依赖

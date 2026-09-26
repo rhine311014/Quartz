@@ -37,12 +37,15 @@ void RemoveNodeCommand::redo() {
             const vision::FlowEdge& e = flow.edges[i];
             if (e.strFrom == m_strName || e.strTo == m_strName) m_vecEdges.push_back({e, i});
         }
+        m_mapLiveErased = m_model.liveMappingsOf(m_strName);   // 20260926 ZJH P3 复查 R11：removeNode 会擦掉它们
+        m_nAppliedGen = m_model.appliedGen();                   // 20260926 ZJH P3 复查 R13：跨过一次应用就不再放回
         m_bSnapshot = true;
     }
     m_model.removeNode(m_strName);
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
+    m_model.restoreLiveMappings(m_mapLiveErased, m_nAppliedGen);   // 20260926 ZJH P3 复查 R11/R13：节点回来了，它「在方案里叫什么」也得回来（同一基线内）
 }
 
 // ---------------------------------------------------------------- 移节点
@@ -89,8 +92,9 @@ void DisconnectCommand::undo() {
 }
 
 // ---------------------------------------------------------------- 改名
-RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied, QUndoCommand* pParent)
-    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied) {
+RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied,
+                                     const QHash<QString, abi::ParamSet>& snapBefore, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore) {
     setText(QStringLiteral("重命名「%1」→「%2」").arg(strOld, strNew));
 }
 void RenameNodeCommand::redo() {
@@ -100,7 +104,13 @@ void RenameNodeCommand::redo() {
 }
 void RenameNodeCommand::undo() {
     QString strErr;
-    m_model.renameNode(m_strNew, m_strOld, &strErr);
+    if (m_snapBefore.isEmpty()) {
+        m_model.renameNode(m_strNew, m_strOld, &strErr);   // 没有快照：反向改名（连带反向改写引用）
+        return;
+    }
+    // 20260925 ZJH B2：名字与连线改回去，参数整份还原成改名之前那一刻——"撤销"就是回到之前，不是再做一次反向改写
+    m_model.renameNode(m_strNew, m_strOld, &strErr, false);
+    m_model.restoreParamsSnapshot(m_snapBefore);
 }
 
 // ---------------------------------------------------------------- 改参

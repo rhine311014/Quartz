@@ -167,7 +167,7 @@ void LinkStatusStrip::applyTheme() {
     // 20260914 ZJH 全线判定 chip：OK 绿字 / NG 红字。只上字色不上底色——它和链路 chip 并排，
     // 一个带底色的会把整条横栏的视觉重心拽过去，而真正该抢眼的是旁边那条件号错位横幅
     if (m_pVerdictChip->isVisible()) {
-        m_pVerdictChip->setStyleSheet(QStringLiteral("color: %1;").arg((m_bVerdictOk ? t.colorOk : t.colorNg).name()));
+        m_pVerdictChip->setStyleSheet(QStringLiteral("color: %1;").arg((m_bVerdictOk ? t.colorOkText : t.colorNgText).name()));
     }
     // 20260914 ZJH 横幅：红底 + 彩底上的文字色（colorOnAccent 存在的理由正是"压在饱和色块上仍可读"）
     m_pBanner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 2px 8px; border-radius: %3px;")

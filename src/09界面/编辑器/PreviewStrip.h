@@ -3,6 +3,7 @@
 // 是各自独立的实例，互不影响）+ 确定/取消（ROI 编辑期才现身）+ 冻结 + 当前节点的检查项摘要。本类拥有并
 // 直接管理自己的 HalconView 子部件（view() 只是把指针借给 FlowEditController 做 ROI 编辑与训练取当前帧用），
 // 不认识 Solution/FlowCanvasModel——摘要行只从 RecordView::pDisplay 里已经打包好的 CheckItem 取，不反查内核
+#include "CheckItem.h"   // 20260926 ZJH P3 复查 R13：m_vecLastItems
 #include "RecordView.h"
 #include <QString>
 #include <QWidget>
@@ -11,10 +12,12 @@ class QLabel;
 class QPushButton;
 class QComboBox;
 class QSpinBox;
+class QButtonGroup;
 
 namespace quartz::ui {
 
 class HalconView;
+class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
 
 class PreviewStrip : public QWidget {
     Q_OBJECT
@@ -31,6 +34,10 @@ public:
     // 画叠加时按"当前过滤条件"取舍图元，过滤条件必须先于这一帧画面到达，顺序反了会看见上一个节点的过滤结果。
     // 顶部标题「预览 · <节点>」与底部检查项摘要同步跟着这次调用刷新
     void showRecord(const RecordView& v, const QString& strNode);
+    // 20260926 ZJH P3 复查 R12：只换「这是哪个节点的预览」——标题与叠加过滤，画面不动。本地结果态下换选节点时用：
+    // 那时 onFlushed 整条早退、再没有 showRecord，标题与过滤会一直停在试跑那一刻的节点上，而切换器已经按新选中
+    // 节点出选项——「输入」图上画的却是另一个节点的叠加
+    void setNode(const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
     bool frozen() const;
@@ -49,6 +56,19 @@ public:
     // 可以调整画笔大小，默认 30PX」。对标创科掩模编辑组里那个「画笔大小」
     int     regionBrushSize() const;
 
+    // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png）：预览切「底图 / 输入 / 输出」。只换画面上那张（HalconView 的显示替身），
+    // 工作图、训练、ROI 一概不动。**缺省整组隐藏**：只有宿主调了 setImageViews 且真有可切的图才出现
+    // （流程编辑器那个预览条不调，永远看不到它）。
+    //   Base   —— 底图（工作图），带本节点叠加：现状行为
+    //   Input  —— 本节点真正读的那张（参数 imageFrom 指的键；一串键取第一个），带本节点叠加
+    //   Output —— 本节点这一轮写出的图，不画叠加；多张时旁边出一个下拉选哪张
+    enum class ImageView { Base, Input, Output };
+    // strInputName 空 = 本节点读的就是底图（或这一轮没这张），不出「输入」；lstOutputs = 输出图的中文名，空 = 不出「输出」。
+    // 两者都空时整组隐藏。本函数只摆选项，不改选中项——选中哪个由宿主随后调 setImageView 定
+    void setImageViews(const QString& strInputName, const QStringList& lstOutputs);
+    void setImageView(ImageView view, int nOutput);   // 程序化选中（不发 imageViewChosen），标题后缀跟着改
+    void setImageViewsEnabled(bool bEnabled);         // 图上编辑会话期间置灰（画面归会话）
+
 signals:
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
@@ -66,16 +86,35 @@ signals:
     void regionClear();      // 「清空」：清空已加入的全部图形（含盘上原有那份）
     void regionFinish();     // 「完成」：结束编辑会话并提交
     void regionCancel();     // 「取消」（Edit）/「关闭」（Inspect）：结束编辑会话不提交
+    // 20260925 ZJH B5：用户点了「底图 / 输入 / 输出」或换了输出下拉。程序化 setImageView 不发
+    void imageViewChosen(quartz::ui::PreviewStrip::ImageView view, int nOutput);
 
 private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
+    void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
+    void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
+    ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
     QLabel*      m_pTitle     = nullptr;
     QPushButton* m_pBtnAccept = nullptr;
     QPushButton* m_pBtnCancel = nullptr;
     HalconView*  m_pView      = nullptr;
-    QLabel*      m_pSummary   = nullptr;   // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」
+    QLabel*      m_pReadout   = nullptr;   // 20260925 ZJH B1：顶行右侧常驻的像素读数（HalconView::cursorReadout）
+    // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」。
+    // 20260925 ZJH 改用会让路的 ElidedChip：普通 QLabel 的最小宽度就是整句话的宽度，检查项一多（aa_corner 那条 AA 区圆角流程
+    // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
+    ElidedChip*  m_pSummary   = nullptr;
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
+    QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
+
+    // 20260925 ZJH B5：「底图 | 输入 | 输出」切换器（标题行，缺省隐藏）
+    QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏
+    QButtonGroup* m_pViewGroup   = nullptr;   // 三颗按钮互斥
+    QPushButton*  m_pBtnViewBase   = nullptr;
+    QPushButton*  m_pBtnViewInput  = nullptr;
+    QPushButton*  m_pBtnViewOutput = nullptr;
+    QComboBox*    m_pOutputBox   = nullptr;   // 输出图多于一张时才出现，选哪张
+    QString       m_strInputName;             // 「输入」那张的键名，标题后缀用
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
     QLabel*      m_pRegionTitle  = nullptr;

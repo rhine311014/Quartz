@@ -110,7 +110,19 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                                    : QStringLiteral("已停用（未运行）");
             rep.nodes.push_back(nr);
             forwardImageOfSkipped(inst, rc, strName, strFirstPred);
-            inheritFromFirstPred();   // 基准链不能断在它这里：它没发 base，把首前驱的接力传下去
+            // 20260925 ZJH A3a（阿丘对照时挖出，界面线改动、引擎线文件——见 HANDOFF 跨线说明）：
+            // **单节点运行时，上游的基准用它上一轮发的**。原先两种跳过一律只做 inheritFromFirstPred：
+            // 「图像源 → 形状匹配 → 卡尺」单跑卡尺，形状匹配被跳过，卡尺拿到单位矩阵，ROI 回到模板原位去量——
+            // 节点设置窗口「改参 0.3 s 后自动单跑」走的正是这条路，调卡尺时看到的结果是在错的位置上量出来的。
+            // 「上游用缓存」本就是单节点运行的语义（上面 forwardImageOfSkipped 对图也是这么做的：表里已有就不覆盖）。
+            // **只对 bOnlyOther 这么做**：停用的节点这一轮根本不参与，表里残留的 base 可能早就过时了
+            //（勾掉之后件换了、位置变了），拿它当下游基准等于在一个没人检查的坐标系里量——宁可继承首前驱
+            const QString strBaseKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
+            if (bOnlyOther && rc.pTable && rc.pTable->hasFrameMat(strBaseKey)) {
+                mapEffBase.insert(strName, rc.pTable->frameMat(strBaseKey));
+            } else {
+                inheritFromFirstPred();   // 基准链不能断在它这里：它没发 base，把首前驱的接力传下去
+            }
             if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
             continue;
         }

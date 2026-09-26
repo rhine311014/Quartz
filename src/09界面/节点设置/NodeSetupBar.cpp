@@ -1,6 +1,8 @@
 #include "NodeSetupBar.h"
+#include "ButtonTone.h"   // 20260925 ZJH B4：「确定」用主色
 
 #include "Theme.h"
+#include "EditorKeys.h"   // 20260925 ZJH A4：按键与提示从同一张表取
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -59,12 +61,16 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     // 统一取更长的那个：「一帧」这三个字正是要和"连续运行"划清界限的那部分信息，删掉才是真的丢东西。
     // 宽度也不吃亏——与紧挨着的「运行到此」同为四字
     m_pBtnRun = new QPushButton(QStringLiteral("试跑一帧"), this);
-    m_pBtnRun->setToolTip(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"));
+    m_pBtnRun->setToolTip(keys::tipText(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"), keys::setupRunAll()));
+    // 20260925 ZJH A4：与编辑器顶栏「试跑一帧」同一个键（F5），两个窗口手感一致。挂在按钮上：
+    // 会话进行中按钮被禁用时（refreshBarEnabled），这个键也跟着失效，不用另写判断
+    m_pBtnRun->setShortcut(keys::setupRunAll());
     connect(m_pBtnRun, &QPushButton::clicked, this, &NodeSetupBar::runAllClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
     m_pBtnRunTo = new QPushButton(QStringLiteral("运行到此"), this);
-    m_pBtnRunTo->setToolTip(QStringLiteral("只跑到这个节点（含）为止，后面的节点不跑"));
+    m_pBtnRunTo->setToolTip(keys::tipText(QStringLiteral("只跑到这个节点（含）为止，后面的节点不跑"), keys::setupRunTo()));
+    m_pBtnRunTo->setShortcut(keys::setupRunTo());   // 20260925 ZJH A4：与编辑器的「运行到此」同一个键（F6）
     connect(m_pBtnRunTo, &QPushButton::clicked, this, &NodeSetupBar::runToNodeClicked);
     pLayout->addWidget(m_pBtnRunTo, 0, Qt::AlignVCenter);
 
@@ -73,6 +79,8 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnOk = new QPushButton(QStringLiteral("确定"), this);
     m_pBtnOk->setToolTip(QStringLiteral("保留这次改的全部参数并关窗"));
     connect(m_pBtnOk, &QPushButton::clicked, this, &NodeSetupBar::okClicked);
+    // 20260925 ZJH B4：「确定」是这个窗里要做的那件事——主色。这里不是对话框，样式表的 :default 规则管不到，手动标
+    setButtonTone(m_pBtnOk, ButtonTone::Primary);
     pLayout->addWidget(m_pBtnOk, 0, Qt::AlignVCenter);
     m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
     m_pBtnCancel->setToolTip(QStringLiteral("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));

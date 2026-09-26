@@ -137,3 +137,34 @@ TEST_CASE("AppMode: 认不出的存值回落 Run，不让一个坏配置把界�
     AppSettings::setStartupMode(QString());
     CHECK(AppMode::loadStartupMode() == AppMode::Mode::Run);
 }
+
+// 20260925 ZJH A2：**身份不够就不能待在调机态**（阿丘对照时挖出、已核代码坐实的缺陷）。
+// 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——会出现「操作员 + 调机态」，
+// 编辑器与属性面板都在，改动立刻热更新到产线。规则本身挂在 RunWindow（QWidget，测不到），
+// 这里钉住规则的判据与"强制退出不擦偏好"这两件能在测试进程里真跑的事
+TEST_CASE("AppMode A2: 没有调机能力就只能在生产态，其余原样放行") {
+    CHECK(AppMode::allowedMode(AppMode::Mode::Setup, false) == AppMode::Mode::Run);   // 事故那一格
+    CHECK(AppMode::allowedMode(AppMode::Mode::Setup, true) == AppMode::Mode::Setup);
+    CHECK(AppMode::allowedMode(AppMode::Mode::Run, false) == AppMode::Mode::Run);
+    CHECK(AppMode::allowedMode(AppMode::Mode::Run, true) == AppMode::Mode::Run);      // 有能力也不会被推进调机态
+}
+
+TEST_CASE("AppMode A2: 强制退出调机态**不擦**工程师存的「上次停在调机态」") {
+    // 20260925 ZJH 与 autoStart「压制但不擦存的值」同一条规矩：一次注销把偏好擦成 run，
+    // 工程师下次登录后还得自己再切一次——那是替他改了设置
+    ScopedSettings scope;
+    AppMode& m = AppMode::instance();
+    m.setMode(AppMode::Mode::Run);
+    m.setMode(AppMode::Mode::Setup);   // 工程师手动进调机：落盘 setup
+    REQUIRE(AppSettings::startupMode() == QStringLiteral("setup"));
+
+    QSignalSpy spy(&m, &AppMode::modeChanged);
+    m.forceMode(AppMode::Mode::Run);   // 降权强制退出
+    CHECK(m.mode() == AppMode::Mode::Run);
+    REQUIRE(spy.count() == 1);         // 界面要靠这个信号把整套布局摆回生产态
+    CHECK(AppSettings::startupMode() == QStringLiteral("setup"));   // 存的偏好原样
+
+    m.forceMode(AppMode::Mode::Run);   // 设成原值：不发信号（同 setMode，免得无谓重排布局）
+    CHECK(spy.count() == 1);
+    m.setMode(AppMode::Mode::Run);     // 收尾：别把单例留在奇怪的态上
+}

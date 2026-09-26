@@ -12,6 +12,10 @@ class QListWidgetItem;
 
 namespace quartz::ui {
 
+// 20260925 ZJH A5b：节点栏一行的文字。跳过的节点写「已停用」/「未运行」，不写一个假的「0.0 ms」。
+// 自由函数而不是成员：setNodes 与换主题重绘两处共用，而且能在测试进程里直接调（不必建部件）
+QString railNodeText(const vision::NodeBrief& node);
+
 // 20260904 ZJH 左侧窄栏（设计 §6.1 的 B2）：上段每个工位一个圆点，下段是当前工位的节点圆点。
 // 颜色：灰=未跑 / 绿=通过 / 红=不通过或 Failed / 黄=超时或中止。节点用 NodeBrief::bOk 而不是只看 status——
 // 「跑通了但判 NG」的 status 也是 Ok，只有 bOk 能区分（终审 I3 就是为这个加的字段）

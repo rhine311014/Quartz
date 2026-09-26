@@ -1,0 +1,89 @@
+#include "RunSummary.h"
+
+namespace quartz::ui {
+
+namespace {
+// 20260925 ZJH 总耗时的写法与卡片第二行、清单耗时列同一个格式（一位小数 ms）
+QString msText(qint64 nUs) { return QStringLiteral("%1 ms").arg(nUs / 1000.0, 0, 'f', 1); }
+}
+
+NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const QString& strStopAt, bool bNodeEnabled) {
+    NodePill pill;
+    if (!result.bOk) {
+        // 20260925 ZJH 整次没跑成（没工作图、实例化失败含训练失败、引擎异常）：没有任何节点摘要可取，
+        // 原因只在 result.strError 里（它已经点了节点名）
+        pill.strText = QStringLiteral("本节点 出错");
+        pill.strTip  = result.strError;
+        pill.tone    = ResultTone::Ng;
+        return pill;
+    }
+    if (!bNodeEnabled) {
+        // 20260925 ZJH 停用：引擎整个跳过它，简报里是 Skipped 且 bOk 为真——只看 bOk 会显示成绿色 OK。
+        // 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"
+        pill.strText = QStringLiteral("本节点 已停用");
+        pill.strTip  = QStringLiteral("已停用：试跑时整个跳过——到流程里把它勾上才会跑");
+        return pill;   // tone 缺省 Dim
+    }
+    if (!result.view.pDisplay) return pill;   // 20260925 ZJH 没有显示包就没有结论可言：保持「--」
+    const vision::NodeBrief* pMine = nullptr;
+    for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
+        if (b.strNode == strNode) { pMine = &b; break; }
+    }
+    if (!pMine) {
+        // 20260925 ZJH 这一轮没有本节点的记录（正常路径下不会：整条与「到此」都跑到它，单跑就是它）
+        pill.strText = QStringLiteral("本节点 未运行");
+        return pill;
+    }
+    // 20260925 ZJH 状态与耗时出自这同一条记录；用词交给 FlowListRows，与清单、卡片逐字一致
+    FlowListRow row;
+    row.bHasResult = true;
+    row.bOk        = pMine->bOk;
+    row.status     = pMine->status;
+    row.nUs        = pMine->nUs;
+    row.strError   = pMine->strError;
+    row.bEnabled   = true;   // 停用那一支上面已经走掉了
+    pill.tone = flowRowResultTone(row);
+    QString strText = QStringLiteral("本节点 ") + flowRowResultText(row);
+    // 20260925 ZJH Skipped（「未重跑」）不写耗时，理由同上
+    if (pMine->status != abi::ToolStatus::Skipped) strText += QStringLiteral(" · ") + flowRowTimeText(row);
+    if (!result.strRanOnly.isEmpty()) {
+        // 20260925 ZJH 单跑：上游沿用上一轮的结果表，总耗时≈本节点耗时，不能写成「到此」
+        strText += QStringLiteral("（上游沿用上轮）");
+    } else if (!strStopAt.isEmpty()) {
+        strText += QStringLiteral(" ｜ 到此 ") + msText(result.nTotalUs);
+    } else {
+        strText += QStringLiteral(" ｜ 整条 ") + msText(result.nTotalUs);
+    }
+    pill.strText = strText;
+    // 20260925 ZJH 悬停提示：全文（胶囊限宽会省略）+ 本节点自己的原因。原因只取本节点的，
+    // 不用 firstAbnormalText——那是整条第一个异常节点，可能是上游，挂在「本节点」胶囊上会指错人
+    pill.strTip = pMine->strError.isEmpty() ? strText : strText + QStringLiteral("\n原因：") + pMine->strError;
+    return pill;
+}
+
+FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt) {
+    FlowFooter footer;
+    if (!result.bOk || !result.view.pDisplay) return footer;   // 没跑成：调用方不该调；调了也不写
+    // 20260925 ZJH 「几个节点」数**真跑了的**：停用与单跑时沿用上轮的上游都是 Skipped，把它们算进去
+    // 会让「本地试跑 · 9 个节点」里有 7 个其实没跑
+    int nRan = 0;
+    for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
+        if (b.status != abi::ToolStatus::Skipped) ++nRan;
+    }
+    const QString strMs = msText(result.nTotalUs);
+    if (!result.strRanOnly.isEmpty()) {
+        footer.strText = QStringLiteral("本地只跑了「%1」· %2（上游沿用上轮）").arg(result.strRanOnly, strMs);
+        return footer;   // 事实句，次要色
+    }
+    if (!strStopAt.isEmpty()) {
+        footer.strText = QStringLiteral("本地试跑到「%1」· %2 个节点 · %3").arg(strStopAt, QString::number(nRan), strMs);
+        return footer;   // 截断：判定节点可能没跑到，不写 OK/NG
+    }
+    const bool bPassed = result.view.pDisplay->bOk;   // 整条跑完才认工位判定口径
+    footer.strText = QStringLiteral("本地试跑 %1 · %2 个节点 · %3")
+                         .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), QString::number(nRan), strMs);
+    footer.tone = bPassed ? ResultTone::Ok : ResultTone::Ng;
+    return footer;
+}
+
+}

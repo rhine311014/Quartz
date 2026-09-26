@@ -39,6 +39,10 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("换几个方向的光各拍一张，算出表面法线；反照率图把高低差造成的明暗整片抹平，只剩材质与缺陷"), {QStringLiteral("光度"), QStringLiteral("立体"), QStringLiteral("法线"), QStringLiteral("反照率"), QStringLiteral("高低差"), QStringLiteral("压痕"), QStringLiteral("凹凸"), QStringLiteral("多光源")} },
         { QStringLiteral("DepthOfFieldFusion"), QStringLiteral("景深融合"), ToolCategory::Acquire, false,
           {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral("不同对焦距离各拍一张，逐像素挑最清晰的那层拼成处处清晰的图，顺带给一张深度图"), {QStringLiteral("景深"), QStringLiteral("融合"), QStringLiteral("对焦"), QStringLiteral("清晰"), QStringLiteral("EDOF"), QStringLiteral("高低差"), QStringLiteral("Z扫描"), QStringLiteral("深度")} },
+        // 20260923 ZJH 与景深融合摆在一起，因为**用户最容易把两者搞混**（09-23 就问了）：
+        // 这个是单张图上的锐化/反卷积，那个要多张不同对焦面。说明里把这条界线写死
+        { QStringLiteral("Deblur"), QStringLiteral("去模糊"), ToolCategory::Acquire, false,
+          {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral("单张图上锐化或反卷积：能救整张有点发软的图；救不了「这块清楚那块糊」，那要景深融合"), {QStringLiteral("去模糊"), QStringLiteral("锐化"), QStringLiteral("反卷积"), QStringLiteral("维纳"), QStringLiteral("清晰"), QStringLiteral("发软"), QStringLiteral("运动模糊"), QStringLiteral("拖影"), QStringLiteral("散焦")} },
         // 20260920 ZJH 用户 09-20：显示名从「形状匹配」改成「轮廓匹配」。本算子调的是
         // create/train/find_generic_shape_model，HALCON 官方归在 Matching / Shape-Based，匹的是**边缘梯度轮廓**。
         // 国产两家（创科 CKVisionBuilder、奥普特 Smart3）都叫「轮廓匹配」，海康叫「模板匹配（轮廓匹配）」——

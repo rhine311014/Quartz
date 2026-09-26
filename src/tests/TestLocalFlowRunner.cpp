@@ -193,3 +193,52 @@ TEST_CASE("LocalFlowRunner 09-18: 勾掉中间那个出图节点，下游照常�
     CHECK(statusOf(onlyAfterDisable, "图像源") == abi::ToolStatus::Skipped);
     CHECK(statusOf(onlyAfterDisable, "下游") == abi::ToolStatus::Ok);
 }
+
+// 20260925 ZJH B5：结果带回各节点写出的图（句柄），供预览切「输入 / 输出」。三件事：
+// ① 整条跑完，链上每个出图节点的图都在；② 「运行到此」没跑到的节点不收；
+// ③ 单跑模式下表是上一轮留下的——这一轮失败的节点，表里还躺着它上一轮的旧图，那张**不能**收
+TEST_CASE("LocalFlowRunner B5: 结果带回各节点的输出图，没跑到与跑失败的不收") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.images.contains("图像源.image"));
+    CHECK(res.images.contains("预处理.image"));
+    REQUIRE(res.images.contains("下游.image"));
+    REQUIRE(res.view.pFrame);
+    CHECK(res.images.value("下游.image").Width() == res.view.pFrame->hoImage.Width());   // 同一条链，图幅不变
+
+    q.strStopAfter = "预处理";   // 运行到此：下游这一轮没跑
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.images.contains("预处理.image"));
+    CHECK_FALSE(res.images.contains("下游.image"));
+
+    q.strStopAfter.clear();      // 先整条跑一遍，让缓存表里有「下游.image」
+    res = r.runSync(q);
+    REQUIRE(res.images.contains("下游.image"));
+    q.flow.node("下游")->params.set("imageFrom", "不存在.image");   // 再让下游读一个不存在的键 → 这一轮失败
+    q.strOnly = "下游";
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(statusOf(res, "下游") == abi::ToolStatus::BadInput);
+    CHECK_FALSE(res.images.contains("下游.image"));   // 表里那张是上一轮的旧图
+    CHECK(res.images.contains("预处理.image"));         // 上游这一轮没跑（Skipped），它留在表里的图就是下游读的那张，照收
+}
+
+// 20260925 ZJH P3 复查 R10：单跑时表是上一轮留下的——单跑中间那个节点，它**下游**这一轮根本没跑（不在报告里），
+// 表里躺着的是上一轮按旧上游算出来的图。原先缺席按 Skipped 算、照收，切到下游点「输出」看到的是旧结论
+TEST_CASE("P3 复查 R10: 单跑中间节点，下游没跑到的旧图不收") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.images.contains("下游.image"));
+    q.strOnly = "预处理";   // 单跑中间那个
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.strRanOnly == "预处理");
+    CHECK(res.images.contains("预处理.image"));       // 这一轮跑的
+    CHECK(res.images.contains("图像源.image"));       // 上游（报告里是 Skipped），它的图就是预处理这一轮读的那张
+    CHECK_FALSE(res.images.contains("下游.image"));   // 下游这一轮没跑，表里那张是旧的
+}

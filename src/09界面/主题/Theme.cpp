@@ -49,6 +49,13 @@ ThemeTokens darkTokens() {
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
+    // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
+    t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
+    t.colorNgText = QColor(QStringLiteral("#FF6B6B"));
+    t.colorWarnText = QColor(QStringLiteral("#F2B84B"));
+    // 20260925 ZJH B4：琥珀实心按钮。深色字压琥珀约 9:1
+    t.colorWarnFill = QColor(QStringLiteral("#F2B84B"));
+    t.colorOnWarn = QColor(QStringLiteral("#151922"));
     // 20260906 ZJH nRadiusPx/nSpacingPx/nFontPt/nTitleFontPt/nVerdictFontPt/strFontFamily 不赋值：
     // 两套主题这些尺寸字段本就同值（设计 §4：深浅只换颜色不换尺寸），用结构体默认成员初始值即可
     return t;
@@ -64,7 +71,7 @@ ThemeTokens lightTokens() {
     t.colorTextDim = QColor(QStringLiteral("#5B6B80"));
     t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));   // 20260906 ZJH 主色两套同值（设计 §4），故意和深色写一样的字面量
     t.colorAccent = QColor(QStringLiteral("#1F7FE0"));
-    t.colorOk = QColor(QStringLiteral("#1A9B4B"));
+    t.colorOk = QColor(QStringLiteral("#137A3B"));   // 20260925 ZJH A5a：原 #1A9B4B 上压白字只有 3.60:1，压暗到 5.42
     t.colorNg = QColor(QStringLiteral("#C62839"));
     t.colorMissing = QColor(QStringLiteral("#D9A300"));
     t.colorSelected = QColor(QStringLiteral("#E69A1A"));
@@ -76,6 +83,13 @@ ThemeTokens lightTokens() {
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#2A2F3A"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
+    // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
+    t.colorOkText = QColor(QStringLiteral("#137A3B"));
+    t.colorNgText = QColor(QStringLiteral("#C62839"));
+    t.colorWarnText = QColor(QStringLiteral("#8A6100"));
+    // 20260925 ZJH B4：琥珀实心按钮。近黑字压琥珀约 7:1
+    t.colorWarnFill = QColor(QStringLiteral("#E6A21E"));
+    t.colorOnWarn = QColor(QStringLiteral("#1C2230"));
     return t;
 }
 
@@ -237,9 +251,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "QPushButton:checked {"
         "  background-color: %8;"
         "}"
-        "QPushButton:disabled {"
-        "  color: %9;"
-        "}"
+        // 20260925 ZJH B4：禁用态挪到本段末尾（见下面那条注释），这里不再写
         // 20260907 ZJH U1-b Task 4：EditorToolBar「应用到运行」高亮态——setApplyPending(true) 内部
         // setProperty("primary", true) + style()->unpolish/polish 触发这条属性选择器。只在链尾追加 %10
         // （colorOnAccent）这一个新占位，不改前面 %1-%9 的既有编号（Task 2 评审核过这一点）；background-color/
@@ -249,10 +261,32 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  color: %10;"
         "  border-color: %8;"
         "}"
+        // 20260925 ZJH B4：对话框里的缺省按钮（「确定」、消息框的缺省键）一律主色——
+        // 「按回车会做什么」一眼看得出，也不用每个对话框各自标一遍
+        "QDialog QPushButton:default {"
+        "  background-color: %8;"
+        "  color: %10;"
+        "  border-color: %8;"
+        "}"
+        // 20260925 ZJH B4：琥珀档——现在不是在正常检测（预览停检）。与主色分开，不再和一个普通选中段长得一样
+        "QPushButton[tone=\"warn\"] {"
+        "  background-color: %11;"
+        "  color: %12;"
+        "  border-color: %11;"
+        "}"
+        // 20260925 ZJH B4：**禁用态写在全部属性规则之后**，并且对主色 / 琥珀 / 缺省按钮逐一写一遍。
+        // 原先它排在 [primary] 前面、两者特异度相同，于是后写的主色规则赢——禁用的主按钮照样蓝底白字，看着能点。
+        // 透明底 + 虚线框 + 次要字色：和实心的普通按钮一眼分得开（原先只改字色，禁用键与次按钮几乎一样）
+        "QPushButton:disabled, QPushButton[primary=\"true\"]:disabled, QPushButton[tone=\"warn\"]:disabled,"
+        " QDialog QPushButton:default:disabled {"
+        "  background-color: transparent;"
+        "  color: %9;"
+        "  border: 1px dashed %3;"
+        "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
      .arg(t.nRadiusPx).arg(t.nSpacingPx / 2).arg(t.nSpacingPx)
      .arg(t.colorAccent.name()).arg(t.colorPrimary.name()).arg(t.colorTextDim.name())
-     .arg(t.colorOnAccent.name());
+     .arg(t.colorOnAccent.name()).arg(t.colorWarnFill.name()).arg(t.colorOnWarn.name());
 
     // ---- QToolButton：工具条按钮，默认透明底，hover/pressed/checked 时才显形 ----
     str += QStringLiteral(

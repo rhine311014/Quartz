@@ -9,9 +9,13 @@
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
+#include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
+#include "ScopedAuditActor.h" // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
+#include "ChangePasswordDialog.h"   // 20260925 ZJH B6：弱口令「现在修改」
+#include "SetupNavigator.h"   // 20260925 ZJH B8：Debug 夹具 QUARTZ_DEV_STEP 切调机导航
 #include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
@@ -20,6 +24,7 @@
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "FlowCanvas.h"   // 20260926 ZJH B5：Debug 夹具 QUARTZ_DEV_SELECT 在画布上选一个节点
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
 #include "HalconEngine.h"
@@ -28,6 +33,10 @@
 // 20260909 ZJH U1-d Task 6：独立的节点设置窗口（09界面/节点设置）。第三个窗口单例，与 window/editor 一样
 // 只持 solution/registry 的引用；main.cpp 是唯一同时认识三个窗口的地方，三者互相不认识（各自只 emit 意图）
 #include "NodeSetupWindow.h"
+#include "MasterChannel.h"   // 20260925 ZJH B3：通信那一格要主站通道的重连次数
+#include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
+#include <QMouseEvent>    // 20260925 ZJH 同上
+#include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -405,6 +414,24 @@ int main(int argc, char* argv[]) {
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
     // show() 之前没有生命周期风险
     window.setStatsProvider([&assembler] { return assembler.collectStats(); });
+    // 20260925 ZJH B3（Ruling B3）：通信链路的只读查询。界面线程每秒问一次；CommPool 的重建也在界面线程
+    //（换型 / 应用拓扑），两者不会并发，所以这里不加锁也不会读到半截的池
+    window.setCommLinksProvider([&assembler] {
+        QVector<quartz::ui::CommLinkInfo> vec;
+        const quartz::comm::CommPool& pool = assembler.commPool();
+        for (const QString& strName : pool.channelNames()) {
+            const quartz::comm::ICommChannel* pCh = pool.channel(strName);
+            if (!pCh) continue;
+            quartz::ui::CommLinkInfo info;
+            info.strName = strName;
+            const quartz::comm::LinkState st = pCh->state();
+            info.nState = st == quartz::comm::LinkState::Connected ? 2 : (st == quartz::comm::LinkState::Connecting ? 1 : 0);
+            // 重连次数只有主站通道有（从站是等对方来连，谈不上重连）
+            if (const auto* pMaster = dynamic_cast<const quartz::comm::MasterChannel*>(pCh)) info.nRetry = pMaster->retryCount();
+            vec.push_back(info);
+        }
+        return vec;
+    });
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &window, &quartz::ui::RunWindow::onCameraLinkChanged);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &window, &quartz::ui::RunWindow::onWatchdogAlarm);
     // 20260915 ZJH M3-T5：报警中心的四路来源 + 交给窗口（面板订阅、底栏提示）。记录流接**桥**（与 SPC 同一条理由：
@@ -443,10 +470,21 @@ int main(int argc, char* argv[]) {
                          if (strNode.isEmpty()) return;
                          setup.open(strStation, strNode, QString(), QString(), pFrame);
                      });
+    // 20260926 ZJH P3 复查 R11：换型时若图集批次还在跑，它跑完的统计属于**旧配方**——R8 在换型时清掉了统计，
+    // 这条在途批次跑完又会把旧产品的实测灌回新配方（总表与判定页据此「按图集」定限）。换型处置真时置这个标记并
+    // cancel，两个 finished 处理器看到标记就整批丢掉并清标记；面板在批次跑着时不给再起一批，不会误吞下一批
+    bool bBatchStale = false;
     // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给设置窗口的判定页（「按图集」按极值 ± 边距 定上下限）
     QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &setup,
                      [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         if (bBatchStale) return;   // 旧配方的批次：不喂（标记由下面主窗口那条处理器清，它排在后面）
                          setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
+                     });
+    // 20260925 ZJH B8：同一份统计也交给主窗口——调机态「④ 判定」上下限总表的实测列优先用它
+    QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &window,
+                     [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
+                         if (bBatchStale) { bBatchStale = false; return; }   // 同上；两条处理器按连接顺序跑，这条在后，由它清标记
+                         window.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
     // 20260907 ZJH U1-b Task 6：TopBar「编辑流程」按钮真正接上编辑器——U1-a 那句"编辑器将在下一切片提供"的
     // 占位提示到此结束。带上运行画面当前选中的工位/节点，编辑器据此决定该开哪个工位、要不要连带选中一个节点
@@ -696,9 +734,68 @@ int main(int argc, char* argv[]) {
     });
     // 20260915 ZJH M8-T1：权限门的三条接线。① 提权 = 弹登录框（工程师/管理员账号登上即放行）；② 用户变了 → 顶栏 chip、
     // 审计上下文、记一条"登录/注销"；③ 顶栏「登录/注销」。初始按操作员——无人登录时产线就是操作员在看
+    // 20260925 ZJH B6（Ruling B6）：工程师/管理员用「口令 = 用户名」登上来之后怎么办。出厂缺省账户就是这样，
+    // 谁都猜得到。弹「现在修改 / 稍后」：现在修改 → 改口令框，改成了写用户表 + 记审计；稍后 → 记进名单，
+    // 以后这个人再登录只在底栏提醒、不再弹框（逼得太紧，现场会把口令抄在机台上，更糟）。
+    // 放在组合根：只有这里同时认识用户表、它的文件路径与主窗口
+    auto handleWeakPassword = [&](const QString& strUser) {
+        const QString strRemind = QStringLiteral("账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户管理里改").arg(strUser);
+        QStringList lstLater = quartz::ui::AppSettings::weakPasswordLaterUsers();
+        if (lstLater.contains(strUser)) {   // 点过「稍后」：只提醒，不弹框
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("口令太弱"),
+                        QStringLiteral("账户「%1」的口令与用户名相同。这是出厂缺省口令，谁都猜得到——"
+                                       "走开时别人可以用它改产线参数。").arg(strUser),
+                        QMessageBox::NoButton, &window);
+        box.setInformativeText(QStringLiteral("现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
+        QPushButton* pNow = box.addButton(QStringLiteral("现在修改"), QMessageBox::AcceptRole);
+        QPushButton* pLater = box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
+        // 20260926 ZJH P3 复查 R11：QMessageBox 会把**唯一的 RejectRole 按钮**自动当逃逸键——按 Esc、点标题栏 ×
+        // 都等于点了「稍后」，这个账户从此不再弹框。另加一颗藏起来的 RejectRole 按钮显式当逃逸键：Esc / × 落到它上面，
+        // 既不是「现在修改」也不是「稍后」，走下面「被关掉：只提醒，下次还问」那一支
+        QPushButton* pEscape = box.addButton(QStringLiteral("关闭"), QMessageBox::RejectRole);
+        pEscape->hide();
+        box.setEscapeButton(pEscape);
+        box.setDefaultButton(pNow);
+        box.exec();
+        // 20260925 ZJH P3 复查 R9：**只有本人点了「稍后」才记名单**。框被程序关掉（闲置降权会先 reject 开着的模态框）
+        // 或按了 Esc 时 clickedButton 是空 / 逃逸键，原先一律当「稍后」——人走开一次，这个账户就再也不弹框
+        if (box.clickedButton() == pLater) {
+            lstLater << strUser;
+            quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        if (box.clickedButton() != pNow) {   // 被关掉、没选：只提醒，不记，下次登录还问
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        quartz::ui::ChangePasswordDialog dlgPwd(strUser, &window);
+        if (dlgPwd.exec() != QDialog::Accepted) {   // 改口令框里又点了取消：不记「稍后」，下次登录还问
+            window.footerHint(strRemind, 15000);
+            return;
+        }
+        QString strPwdErr;
+        if (!userStore.setPassword(strUser, dlgPwd.password(), &strPwdErr) || !userStore.save(strUsersPath, &strPwdErr)) {
+            // 内存里可能已改、盘上没改：照实说，下次启动仍是旧口令
+            QMessageBox::warning(&window, QStringLiteral("修改口令"), QStringLiteral("口令没有存下来：%1").arg(strPwdErr));
+            return;
+        }
+        // 审计不记口令本身，与用户管理「重置口令」同一写法
+        quartz::foundation::Audit::record(QStringLiteral("用户/口令 %1").arg(strUser), QStringLiteral("*"), QStringLiteral("*"));
+        lstLater.removeAll(strUser);
+        quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
+        window.footerHint(QStringLiteral("口令已修改"), 5000);
+    };
     quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
-        return quartz::ui::LoginDialog::login(&window, userStore,
-                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)));
+        bool bWeak = false;   // 20260925 ZJH B6
+        const bool bOk = quartz::ui::LoginDialog::login(&window, userStore,
+                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)),
+                                              &bWeak);
+        if (bOk && bWeak) handleWeakPassword(quartz::ui::PermGuard::instance().user());   // 登上了再说口令的事，提权照样放行
+        return bOk;
     });
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &window,
                      [&window](const QString& strUser, quartz::ui::Role role) {
@@ -708,11 +805,113 @@ int main(int argc, char* argv[]) {
                          quartz::foundation::Audit::record(bLoggedIn ? QStringLiteral("登录") : QStringLiteral("注销"), QString(),
                                                            QStringLiteral("%1（%2）").arg(strUser, quartz::ui::roleName(role)));
                      });
+    // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
+    // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
+    // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
+                     [&setup](const QString&, quartz::ui::Role) {
+                         if (quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) return;
+                         // 20260925 ZJH P1 复查 R3：回滚逐键 setParam 的审计记在「系统」头上。本槽在 Audit::setUser 之后跑，
+                         // 不包这一层，每条「参数 X 从 a 改成 b」都记成**操作员**改的——而 A2 要堵的正是操作员改产线参数
+                         const quartz::ui::ScopedAuditActor actor(QStringLiteral("系统（降权回滚）"));
+                         const int nBack = setup.revokeOnDowngrade();
+                         if (nBack > 0) {
+                             QZ_LOGI("main", QStringLiteral("降权：节点设置窗口已按取消退回 %1 项未确认的参数").arg(nBack));
+                         }
+                     });
     QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
         if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }
-        quartz::ui::LoginDialog::login(&window, userStore, QString());
+        bool bWeak = false;   // 20260925 ZJH B6
+        if (quartz::ui::LoginDialog::login(&window, userStore, QString(), &bWeak) && bWeak) {
+            handleWeakPassword(quartz::ui::PermGuard::instance().user());
+        }
     });
     quartz::ui::PermGuard::instance().logout();
+#ifdef QT_DEBUG
+    // 20260925 ZJH **开发夹具专用，Release 构建里这段根本不编译**。
+    // A2 堵上「操作员 + 调机态」之后，截图夹具 scripts/shot_setup.ps1 靠预写「上次停在调机态」
+    // 进调机截图的那条路也一并堵死了（本来就该堵）。夹具又不能敲登录框（合成按键会被中文输入法吃掉）。
+    // 所以给 Debug 构建留一个环境变量：QUARTZ_DEV_LOGIN=engineer 时开机以工程师登录，并按存下的偏好恢复态。
+    // 每次生效都**写审计 + 警告日志**，事后翻得到；值不认识就当没设
+    if (qEnvironmentVariable("QUARTZ_DEV_LOGIN") == QLatin1String("engineer")) {
+        QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_LOGIN：Debug 构建以工程师身份开机（仅开发夹具使用）"));
+        quartz::ui::PermGuard::instance().login(QStringLiteral("dev-engineer"), quartz::ui::Role::Engineer);
+        quartz::foundation::Audit::record(QStringLiteral("开发夹具登录"), QString(), QStringLiteral("dev-engineer（工程师）"));
+        quartz::ui::AppMode::instance().setMode(quartz::ui::AppMode::loadStartupMode());
+    }
+    // 20260925 ZJH A6：夹具的另两个开关，同样只在 Debug 编译、生效即写警告日志。
+    //   QUARTZ_DEV_OPEN_NODE=工位/节点 —— 开机几秒后打开该节点的设置窗口并「运行到此」一次；
+    //   QUARTZ_DEV_TRIAL=1             —— 同时让编辑器「试跑一帧」一次。
+    // 为什么要有：节点设置窗口里跑完之后的样子（本节点胶囊、提示行）与流程清单底部合计，只有真跑过才出现，
+    // 而夹具点不了按钮——合成按键被中文输入法吃掉，坐标点击会动到用户正在用的桌面。
+    // 延时 4 s：等工位起来、主窗口摆好；打开节点设置窗口的动作与编辑器那边「检视」走的是同一个 open()
+    {
+        const QString strDevNode = qEnvironmentVariable("QUARTZ_DEV_OPEN_NODE");
+        const bool bDevTrial = qEnvironmentVariable("QUARTZ_DEV_TRIAL") == QLatin1String("1");
+        // 20260926 ZJH B5：QUARTZ_DEV_SELECT=<节点> —— 试跑前在编辑器画布上选中这个节点（预览条按它过滤叠加、切换器按它出选项）
+        const QString strDevSelect = qEnvironmentVariable("QUARTZ_DEV_SELECT");
+        if (!strDevNode.isEmpty() || bDevTrial) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_OPEN_NODE / QUARTZ_DEV_TRIAL：Debug 夹具自动打开节点设置「%1」/ 编辑器试跑=%2 / 选中「%3」")
+                                .arg(strDevNode).arg(bDevTrial).arg(strDevSelect));
+            QTimer::singleShot(4000, &setup, [&setup, &editor, &window, strDevNode, bDevTrial, strDevSelect] {
+                if (!strDevSelect.isEmpty()) {
+                    if (auto* pCanvas = window.findChild<quartz::ui::FlowCanvas*>()) pCanvas->selectNode(strDevSelect);
+                }
+                // 私有槽按名字调：与点按钮走的是同一个函数，不为夹具另开公开入口
+                if (bDevTrial) QMetaObject::invokeMethod(&editor, "onTrialRunClicked");
+                const qsizetype nSlash = strDevNode.indexOf(QLatin1Char('/'));
+                if (nSlash > 0) {
+                    setup.open(strDevNode.left(nSlash), strDevNode.mid(nSlash + 1), QString(), QString(), {});
+                    QMetaObject::invokeMethod(&setup, "onRunToNode");
+                    // 20260925 ZJH B1：QUARTZ_DEV_HOVER=1 → 再过 2.5 s 给窗口里每个图像视图的正中送一个鼠标移动事件，
+                    // 截图夹具据此看得到像素读数。直接在 Qt 事件层送，不动真鼠标——夹具绝不碰用户的桌面；
+                    // 投递 WM_MOUSEMOVE 那条路试过不通（Qt 6 的鼠标走指针消息）
+                    if (qEnvironmentVariable("QUARTZ_DEV_HOVER") == QLatin1String("1")) {
+                        QTimer::singleShot(2500, &setup, [&setup] {
+                            for (quartz::ui::HalconView* pView : setup.findChildren<quartz::ui::HalconView*>()) {
+                                if (!pView->isVisible()) continue;
+                                const QPointF ptLocal(pView->width() / 2.0, pView->height() / 2.0);
+                                QMouseEvent evMove(QEvent::MouseMove, ptLocal, pView->mapToGlobal(ptLocal),
+                                                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                                QCoreApplication::sendEvent(pView, &evMove);
+                            }
+                        });
+                    }
+                }
+            });
+        }
+        // 20260925 ZJH B2/B4：QUARTZ_DEV_CLICK=<按钮文字>[,<按钮文字>…] → 开机 7 s 后按顺序点这些按钮（每个隔 0.8 s），
+        // 在全部顶层窗口里找第一个可见、文字相同的。截图夹具据此截到弹窗（「选…」的字段选择窗）与按钮的各种语气
+        //（顶栏「实时」点一下进单帧、再点进预览）。只在 Qt 事件层点，不动真鼠标——夹具绝不碰用户的桌面
+        const QStringList lstDevClick = qEnvironmentVariable("QUARTZ_DEV_CLICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (qsizetype i = 0; i < lstDevClick.size(); ++i) {
+            const QString strText = lstDevClick.at(i).trimmed();
+            QTimer::singleShot(7000 + static_cast<int>(i) * 800, &window, [strText] {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_CLICK：点「%1」").arg(strText));
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {
+                        if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
+                    }
+                }
+            });
+        }
+        // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、
+        // 不是按钮，QUARTZ_DEV_CLICK 点不到；走的是与用户点那一步同一条路（选中 + 发 stepChanged）。
+        // 10 s：排在 QUARTZ_DEV_CLICK（7 s 起）之后，夹具可以先点「启动」让工位跑出几条记录
+        const int nDevStep = qEnvironmentVariableIntValue("QUARTZ_DEV_STEP");
+        if (nDevStep >= 1 && nDevStep <= quartz::ui::kSetupStepCount) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_STEP：Debug 夹具把调机导航切到第 %1 步").arg(nDevStep));
+            QTimer::singleShot(10000, &window, [&window, nDevStep] {
+                if (auto* pNav = window.findChild<quartz::ui::SetupNavigator*>()) {
+                    const auto step = static_cast<quartz::ui::SetupStep>(nDevStep - 1);
+                    pNav->selectStep(step);
+                    emit pNav->stepChanged(step);
+                }
+            });
+        }
+    }
+#endif
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
     // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），
@@ -751,6 +950,12 @@ int main(int argc, char* argv[]) {
     // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    // 20260925 ZJH B2（Ruling B2）：编辑器改节点名之前，点名同一流程的其它配方里谁存着这个节点的参数。
+    // 现扫一遍目录（改名是低频动作，几十毫秒不碍事；清单若是开机时那份，期间新增的配方会漏掉）
+    editor.setRecipesHoldingNodeFn([&recipeMgr](const QString& strStation, const QString& strNode) {
+        if (!recipeMgr.recipeDir().isEmpty()) recipeMgr.rescan(recipeMgr.recipeDir());
+        return recipeMgr.otherRecipesHoldingNode(strStation, strNode);
+    });
     pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
     // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：
     // `.recipe.json` 先读配方再按 flow 名读流程然后合成，老的整份 `.json` 原路不动。
@@ -763,6 +968,16 @@ int main(int argc, char* argv[]) {
         // 但**必须留痕**：不然用户看到的是"换成功了"，而某个节点其实跑的是缺省参数
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
         return bOk;
+    });
+    // 20260925 ZJH A1：换型前「脏则存」。目标路径与 RunWindow::closeEvent **逐字同一口径**
+    //（solutionSavePath 现问 RecipeManager 当前是哪一份，空则退回 Solution::defaultPath），
+    // 存法同样收口到 saveSolutionFile——两条存盘路径各写一套判据，迟早会有一条把 B 的内容存进 A。
+    // 捕获 recipeMgr 自身的引用是安全的：这个 lambda 由 recipeMgr 持有，只会在它活着时被调
+    recipeMgr.setSaver([&solution, &recipeMgr, strSolutionPath](QString* pErr) {
+        const QString strTarget = quartz::vision::solutionSavePath(recipeMgr.currentPath(), strSolutionPath);
+        const QString strSavePath = strTarget.isEmpty() ? quartz::vision::Solution::defaultPath() : strTarget;
+        return quartz::vision::saveSolutionFile(solution, strSavePath,
+                                                quartz::vision::flowDirOf(quartz::foundation::Paths::recipes()), pErr);
     });
     recipeMgr.setAssembler(
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
@@ -894,6 +1109,19 @@ int main(int argc, char* argv[]) {
         window.setLayoutSet(set);
     };
     loadLayoutSet();
+    // 20260925 ZJH P1 复查 R3：换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）。
+    // 不接这一条，窗口里存的还是旧配方的快照，换型后点「取消」会把旧配方的值写进新配方的同名节点。
+    // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &setup,
+                     [&setup] { setup.abandonForNewSolution(); });
+    // 20260926 ZJH P3 复查 R11：在途的图集批次作废（见 bBatchStale 的注释）。只在真有批次在跑时置标记，
+    // 否则会把换型之后用户起的第一批吞掉
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
+        if (!batchRunner.busy()) return;
+        bBatchStale = true;
+        batchRunner.cancel();
+        QZ_LOGI("main", QStringLiteral("换型时图集批次还在跑：已取消，这一批的统计作废"));
+    });
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,
                      [loadLayoutSet, &linkAsm, &solution, &window] {

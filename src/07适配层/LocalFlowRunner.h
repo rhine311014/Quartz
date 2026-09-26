@@ -59,6 +59,15 @@ struct LocalRunResult {
     // 20260918 ZJH 「单个节点运行」：这一轮**实际**只跑了哪一个节点（空 = 不是单跑）。请求里的 strOnly 可能被
     // 退化规则驳回（拓扑变了、上游没结果），调用方要按"真正发生了什么"措辞，不能照着自己发出去的请求说话
     QString                      strRanOnly;
+    // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png：多图算子画布上方可切图）：这一轮结果表里各节点写出的**全部图**
+    // （键 = 节点.字段，如「预处理.image」「光度立体.albedo」）。只拷句柄（HALCON 引用计数，不拷像素）；执行器自己的
+    // m_tablePrev 本来就持着同一批，不多占像素内存。收全部而不是只收选中节点：用户跑完再改选别的节点，不必重跑就能看。
+    // **寿命契约**（Frame.h:30-33）：停用节点转发的图、预处理全关时原样输出的图，都可能就是上游那张相机池块图——
+    // 界面要留着这些图，必须连同本结构的 view.pFrame 一起留（它带着 pKeepAlive），否则先 CopyImage 再存。
+    // 键由各算子的 outputFields 枚举（不给 ResultTable 这个 ABI 头加方法：动它，所有算子插件都要跟着重建）。
+    // 这一轮**失败**的节点（BadInput/ConfigError/Failed/Timeout/Aborted）自己的输出不收：单跑模式下表是上一轮留下来的，
+    // 失败节点表里那张是上一轮的旧图，拿出来展示就是把旧结论当成新结论
+    QHash<QString, HalconCpp::HImage> images;
 };
 
 // 20260908 ZJH 本地执行器：持一份按拓扑键缓存的 FlowInstance——同一条流程连续试跑（比如文件夹来源一张接一张、

@@ -93,7 +93,7 @@ void StatsPanel::setRowAlarm(QTreeWidgetItem* pItem, bool bAlarm) {
     // 重新调用一次（面板可见时），主题切换后最多 1 秒内颜色自然跟上，不必像 RailBar/CheckItemTable 那样
     // 额外订阅 Theme::changed
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor colorAlarm = (t.kind == ThemeKind::Dark) ? t.colorNg.lighter(170) : t.colorNg;
+    const QColor colorAlarm = t.colorNgText;   // 20260925 ZJH A5a：原先这里是 lighter(170) 的局部补丁，现在有了正式的文字色
     for (int nCol = 0; nCol < 2; ++nCol) {
         if (bAlarm) pItem->setForeground(nCol, QBrush(colorAlarm));
         else        pItem->setData(nCol, Qt::ForegroundRole, QVariant());   // 清掉可能残留的红字，落回默认色（跟随主题/交替行底色，不是硬编码黑）
@@ -182,6 +182,11 @@ void StatsPanel::refreshStations(const QVector<QPair<QString, vision::StationSta
         setLeaf(pInst, QStringLiteral("aborted"), QString::number(s.nAborted), false);
         setLeaf(pInst, QStringLiteral("timeouts"), QString::number(s.nTimeouts), false);
         setLeaf(pInst, QStringLiteral("平均 ms"), QString::number(s.nAvgUs / 1000.0, 'f', 1), false);
+        // 20260925 ZJH A8：长尾三项。StationRunner 在 HC1 就算好了（与计数同一瞬间的快照），这里原先只摆了平均——
+        // 而 7x24「不降速」的判据恰恰是 P99 与最大：绝大多数帧 5 ms、偶尔一帧 300 ms 时，平均几乎不动
+        setLeaf(pInst, QStringLiteral("P95 ms"), QString::number(s.nP95Us / 1000.0, 'f', 1), false);
+        setLeaf(pInst, QStringLiteral("P99 ms"), QString::number(s.nP99Us / 1000.0, 'f', 1), false);
+        setLeaf(pInst, QStringLiteral("最大 ms"), QString::number(s.nMaxUs / 1000.0, 'f', 1), false);
     }
     pruneStale(m_pCatStations, setSeen);
 }

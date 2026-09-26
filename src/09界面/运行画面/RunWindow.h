@@ -1,4 +1,5 @@
 #pragma once
+#include "FooterText.h"   // 20260925 ZJH B3：CommLinkInfo
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：applyAppMode 的参数类型
 #include "CheckItemTable.h"
 #include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
@@ -31,10 +32,13 @@
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
+#include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
 #include "VerdictBlock.h"
+#include <QSet>   // 20260925 ZJH B3：通信断开时刻与已报警集合
+#include <QElapsedTimer>   // 20260925 ZJH A8：底栏「已运行」
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
@@ -55,6 +59,7 @@ class FlowEditController;
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
+class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
 // HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
@@ -75,6 +80,8 @@ class SpcPanel;
 class RunWindow : public QMainWindow {
     Q_OBJECT
 public:
+    // 20260925 ZJH B3：通信链路的只读查询（组合根按 CommPool 现拼）。不注入 = 底栏不显示通信那一格
+    void setCommLinksProvider(std::function<QVector<CommLinkInfo>()> fn) { m_fnCommLinks = std::move(fn); }
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
     // Solution::defaultPath() 并顺带把这个文件建出来。窗口自己无从得知来源（Solution 不记录加载路径），
@@ -122,6 +129,9 @@ public:
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
     void setImageSetSupport(BatchRunner* pRunner);
+    // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来，与节点设置窗口判定页同一份）。
+    // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
+    void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
@@ -267,6 +277,18 @@ private:
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
     // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
     bool guardSetupOnly(const QString& strWhat);
+    // 20260925 ZJH A2：**身份不够就退出调机态**。挂两处：换人（PermGuard::userChanged）与构造末尾。
+    // 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——于是会出现「操作员 + 调机态」，
+    // 编辑器与属性面板都在，改动经 setParam 立刻热更新到产线。退出走 AppMode::forceMode（不落盘，
+    // 不擦工程师存的偏好），并记审计、在底栏说清楚要怎么回来
+    void enforceModeForRole();
+    // 20260925 ZJH A5b：进调机态那一刻的「停用节点」快照，回生产态时与当前比，只提醒本次新停用的。
+    // m_bSetupApplied 记上一次 applyAppMode 摆的是不是调机态（只在真的切换时比，重复摆同一态不比）。
+    // m_strDisableWarn：最近一次比出来的那句提醒——注销导致的强制退出会在 enforceModeForRole 里再说一句，
+    // 两句要合并，否则后一句把前一句盖掉，而那正是最该看见的场景（勾掉一个节点、注销、操作员开线）
+    QStringList m_lstDisabledAtSetupEntry;
+    bool        m_bSetupApplied = false;
+    QString     m_strDisableWarn;
     // 20260914 ZJH M1-T2：按 m_solution 当前内容重铺工位表/网格/左栏，并清掉旧方案的缓存与计数。
     // 构造期与换型成功后共用同一份实现——抄两遍必然分叉，而分叉的那一半是换型路径，它跑得远比启动路径少
     // 20260914 ZJH 真正把模式切过去。三态两两之间有六条路，所以写成"先退出旧态、再进新态"两段，
@@ -389,6 +411,11 @@ private:
     // 20260922 ZJH 画布**此刻显示的**工位。空串 = 还没装过。
     // 有了它 reloadFlowView 才能判断"要不要真重装"，见 shouldReloadFlow 的两条理由
     QString                        m_strFlowStation;
+    // 20260925 ZJH P1 复查 R1：**欠一次强制重载**。方案换过（换型、打开）时 rebuildForNewSolution 要求强制重载编辑区，
+    // 但生产态编辑区不在屏上，syncFlowEditorStation 原先直接早退——这次要求就**丢了**：回到调机态只做非强制同步，
+    // 同名工位判"不用重载"，画布与草稿仍是旧方案的拓扑，工程师一点「应用」就写进新方案。
+    // 现在生产态收到强制要求时记下来，进调机态那一刻兑现
+    bool                           m_bFlowReloadPending = false;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对
@@ -417,6 +444,14 @@ private:
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改
     StatusFooter*                  m_pFooter = nullptr;
+    QElapsedTimer                  m_uptime;              // 20260925 ZJH A8：底栏「已运行」的起点
+    void                           refreshFooterHealth(); // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
+    void                           refreshCommLinks();    // 20260925 ZJH B3：通信那一格 + 断开超过 10 秒报警
+    // 20260925 ZJH B6：闲置自动退回操作员（缺省关，见 08权限/IdleLogout.h）。10 秒一查：到预警线底栏倒数，到点降权
+    void                           checkIdle();
+    // 20260925 ZJH B6：这一次降权的原因（闲置到点时填，降权完清空）。enforceModeForRole 把它并进「已退回生产态」那句——
+    // 那句提示在 logout 的调用栈里先写，闲置这边再写一遍会把它（以及并在里面的「新停用节点」提醒）盖掉
+    QString                        m_strDowngradeReason;
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
@@ -435,6 +470,14 @@ private:
     // 20260905 ZJH 相机 → 工位映射缓存：来自最近一次 m_fnStats() 的 cameraStations。onCameraLinkChanged 断线时
     // 用它找出该给哪些工位挂告警——决议：面板未显示时也可以直接现调一次 provider 拿最新映射，不依赖面板轮询
     QMap<QString, QStringList>     m_mapCameraStations;
+    // 20260925 ZJH A8：此刻离线的相机 → 它最近一次的离线描述。顶栏相机 chip 按它汇总（见 FooterText::cameraChipOf）；
+    // 换配方时清空（相机整套重建，旧名单作废）
+    QMap<QString, QString>         m_mapCamOffline;
+    // 20260925 ZJH B3（Ruling B3）：通信链路。组合根注入只读的查询（CommPool 的 state / 重连次数），
+    // 本窗口每秒问一次；断开时刻由**界面第一次看到**的那一秒记（不动 04通信，精度约 1 s）
+    std::function<QVector<CommLinkInfo>()> m_fnCommLinks;
+    QHash<QString, qint64>         m_mapCommDownSince;   // 通道名 → 第一次看到它不在「已连接」的时刻
+    QSet<QString>                  m_setCommAlarmed;     // 这一次断开已经报过警的（恢复后清掉，下次断开再报）
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
     // 全窗口只有一份：单帧模式针对的是"当前正在看的这个工位"，切工位一律回实时（见 onStationSelected），
@@ -458,6 +501,16 @@ private:
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
+    LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
+    QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计
+    // 20260925 ZJH B8：按当前工位重建总表（进这一步、换工位、图集跑完时）。
+    // 20260925 ZJH P3 复查 R8：bKeepMeasured = 别处改了参数引起的重建——限值取方案现值，产线实测沿用开表时的快照
+    // （SPC 一改限就清零，重新取就只剩一两件，开着的表不该跟着缩）
+    void refreshLimitSheet(bool bKeepMeasured = false);
+    QHash<QString, QVector<double>> m_mapLineSnapshot;   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
+    // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
+    // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
+    void placeSetupRightColumn();
 };
 
 }

@@ -1,7 +1,9 @@
 // 20260914 ZJH M1-T7c：向导视图（见 FlowListView.h 头注）。只摆与转发；行内容在 FlowListRows
 #include "FlowListView.h"
+#include "RunSummary.h"   // 20260925 ZJH A6：档位→颜色（resultToneColor）
 #include "Theme.h"
 #include "ToolCatalog.h"
+#include "EditorKeys.h"   // 20260925 ZJH A4：菜单右侧标的按键
 
 #include <QContextMenuEvent>
 #include <QHeaderView>
@@ -52,7 +54,8 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     m_pTable->horizontalHeader()->setSectionResizeMode(kColResult, QHeaderView::ResizeToContents);
     m_pTable->horizontalHeader()->setSectionResizeMode(kColTime, QHeaderView::ResizeToContents);
     m_pTable->horizontalHeader()->setHighlightSections(false);
-    m_pTable->setToolTip(QStringLiteral("按执行顺序列出流程里的节点；点一行 = 画布上选中它；右键：运行到此 / 上移 / 下移 / 重命名 / 删除"));
+    m_pTable->setToolTip(QStringLiteral("按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；"
+                                        "右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除"));
     pLayout->addWidget(m_pTable, 1);
 
     m_pHint = new QLabel(this);
@@ -90,20 +93,26 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             auto* pResult = new QTableWidgetItem(flowRowResultText(r));
             pResult->setTextAlignment(Qt::AlignCenter);
             // 20260914 ZJH 结果着色：OK 绿 / NG 与错误红 / 没结果次要色——与运行画面的判定表同一套语义色
-            if (!r.bHasResult) pResult->setForeground(t.colorTextDim);
-            else if (r.status == abi::ToolStatus::Ok && r.bOk) pResult->setForeground(t.colorOk);
-            else pResult->setForeground(t.colorNg);
+            // 20260925 ZJH P1 复查 R5：档位由纯函数 flowRowResultTone 定（有用例），这里只管档位→颜色。
+            // 原先「不是 OK 就红」把「未重跑」「已停止」也染红了，真 NG 那一行淹在里面
+            pResult->setForeground(resultToneColor(flowRowResultTone(r), t));   // 20260925 ZJH A6：档位→颜色收进 RunSummary，三处共用
             if (!r.strError.isEmpty()) pResult->setToolTip(r.strError);
             auto* pTime = new QTableWidgetItem(flowRowTimeText(r));
             pTime->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             if (!r.bHasResult) pTime->setForeground(t.colorTextDim);
+            // 20260925 ZJH A4：**停用的行整行置灰**。原先停用节点在清单里与启用的一模一样，
+            // 只有画布上卡片变灰——用户在清单里一眼看不出"这一行其实不参与"
+            if (!r.bEnabled) {
+                for (QTableWidgetItem* pCell : {pIdx, pName, pResult, pTime}) pCell->setForeground(t.colorTextDim);
+                pName->setText(r.strName + QStringLiteral("（已停用）"));
+            }
             m_pTable->setItem(i, kColIndex, pIdx);
             m_pTable->setItem(i, kColName, pName);
             m_pTable->setItem(i, kColResult, pResult);
             m_pTable->setItem(i, kColTime, pTime);
         }
     }
-    m_pHint->setText(vecRows.isEmpty() ? QStringLiteral("还没有节点：从上面的工具箱拖一个进画布") : QString());
+    applyFooter();   // 20260925 ZJH A6：底部那一行（流程为空时是「还没有节点…」，否则是本地试跑合计）
     setCurrentNode(strKeep);
 }
 
@@ -136,23 +145,53 @@ void FlowListView::contextMenuEvent(QContextMenuEvent* pEvent) {
     setCurrentNode(strNode);
     emit nodeSelected(strNode);   // 右键的那行也算选中：画布跟着高亮，用户看得到自己在对哪张卡片操作
     QMenu menu(this);
-    QAction* pRun = menu.addAction(QStringLiteral("运行到此"));
+    // 20260925 ZJH A4：与画布右键同一组动作、同一套按键标注（按键从 EditorKeys.h 取，与真正生效的那份是同一个）。
+    // 原先这里只有「运行到此」，没有「只运行本节点」也没有「停用/启用」——调参时最常用的两件事都得回画布上找卡片
+    QAction* pRunOnly = menu.addAction(keys::menuText(QStringLiteral("只运行本节点"), keys::runOnly()));
+    QAction* pRun = menu.addAction(keys::menuText(QStringLiteral("运行到此"), keys::runTo()));
+    menu.addSeparator();
+    bool bNowEnabled = true;
+    for (const FlowListRow& r : m_vecRows) if (r.strName == strNode) { bNowEnabled = r.bEnabled; break; }
+    QAction* pToggle = menu.addAction(bNowEnabled ? QStringLiteral("停用本节点") : QStringLiteral("启用本节点"));
     menu.addSeparator();
     QAction* pUp = menu.addAction(QStringLiteral("上移"));
     QAction* pDown = menu.addAction(QStringLiteral("下移"));
     pUp->setToolTip(QStringLiteral("与前一个节点换位（只在直线流程里有唯一含义）"));
     pDown->setToolTip(QStringLiteral("与后一个节点换位（只在直线流程里有唯一含义）"));
     menu.addSeparator();
-    QAction* pRename = menu.addAction(QStringLiteral("重命名"));
-    QAction* pDelete = menu.addAction(QStringLiteral("删除"));
+    QAction* pRename = menu.addAction(keys::menuText(QStringLiteral("重命名"), keys::rename()));
+    QAction* pDelete = menu.addAction(keys::menuText(QStringLiteral("删除"), keys::remove()));
     QAction* pChosen = menu.exec(pEvent->globalPos());
     pEvent->accept();
     if (!pChosen) return;
-    if (pChosen == pRun) emit runToNodeRequested(strNode);
+    if (pChosen == pRunOnly) emit runOnlyNodeRequested(strNode);
+    else if (pChosen == pToggle) emit enableToggleRequested(strNode, !bNowEnabled);
+    else if (pChosen == pRun) emit runToNodeRequested(strNode);
     else if (pChosen == pUp) emit moveUpRequested(strNode);
     else if (pChosen == pDown) emit moveDownRequested(strNode);
     else if (pChosen == pRename) emit renameRequested(strNode);
     else if (pChosen == pDelete) emit deleteRequested(strNode);
+}
+
+void FlowListView::setFooter(const QString& strText, ResultTone tone) {
+    m_strFooter  = strText;
+    m_footerTone = tone;
+    applyFooter();   // 只动底部那一行，不重摆整张表
+}
+
+void FlowListView::applyFooter() {
+    // 20260925 ZJH A6：有节点时底部摆本地试跑的合计（原先有节点时这里一直是空的）；
+    // 流程为空时让位给「还没有节点」——那时候告诉用户下一步做什么比一句旧合计要紧
+    if (m_vecRows.isEmpty()) {
+        m_pHint->setStyleSheet(QString());
+        m_pHint->setText(QStringLiteral("还没有节点：从上面的工具箱拖一个进画布"));
+        return;
+    }
+    // 字色每次现取：换主题走 repaintTheme → setRows → 这里，颜色跟着换
+    m_pHint->setStyleSheet(m_strFooter.isEmpty()
+                               ? QString()
+                               : QStringLiteral("color: %1;").arg(resultToneColor(m_footerTone, Theme::instance().tokens()).name()));
+    m_pHint->setText(m_strFooter);
 }
 
 void FlowListView::repaintTheme() {

@@ -92,7 +92,7 @@ void ProfileChart::paintEvent(QPaintEvent*) {
     for (int i = 0; i < m_vecEdgePos.size() && i < m_vecEdgeAmp.size(); ++i) {
         const double dAmp = m_vecEdgeAmp[i];
         const bool bPass = std::abs(dAmp) >= m_dThreshold;
-        p.setPen(QPen(bPass ? t.colorOk : t.colorTextDim, bPass ? 2.0 : 1.0));
+        p.setPen(QPen(bPass ? t.colorOkText : t.colorTextDim, bPass ? 2.0 : 1.0));
         const double x = xOf(m_vecEdgePos[i]);
         p.drawLine(QPointF(x, y0), QPointF(x, valueToY(dAmp, s, r.top(), r.height())));
     }
@@ -115,7 +115,7 @@ void ProfileChart::paintEvent(QPaintEvent*) {
         p.drawPath(path);
     }
     // ---- ±阈值线 ----
-    p.setPen(QPen(t.colorNg, m_bDragging ? 2.0 : 1.5, Qt::DashLine));
+    p.setPen(QPen(t.colorNgText, m_bDragging ? 2.0 : 1.5, Qt::DashLine));
     for (double dSign : {1.0, -1.0}) {
         const double y = valueToY(dSign * m_dThreshold, s, r.top(), r.height());
         p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));

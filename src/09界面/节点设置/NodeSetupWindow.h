@@ -25,6 +25,9 @@
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
+#include "NodeImageViews.h"   // 20260925 ZJH P3 复查 R10：currentImageViews 的返回类型
+#include "ParamSnapshots.h"    // 20260925 ZJH P1 复查 R3：逐节点快照（值成员要完整类型）
+#include "RunSummary.h"        // 20260925 ZJH A6：「本节点」胶囊的内容（NodePill 值成员要完整类型）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -53,6 +56,7 @@ struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h
 class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
 class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
+class ElidedChip;  // 20260925 ZJH A6：左下角「本节点」胶囊（运行画面目录的 ElidedChip.h）
 
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
@@ -102,6 +106,19 @@ public slots:
     // 节点没了 → 收掉图上交互并关窗（= 隐藏），理由与 open() 第一道闸「节点不在方案里就不显示窗口」一致
     void onFlowChanged(const QString& strStation);
 
+    // 20260925 ZJH A2：**降权时收掉本窗口**。开着就按「取消」的语义退回没确认的参数、再关窗；没开什么都不做。
+    // 与底栏「取消」按钮逐字同一套动作（rollbackParams → 快照作废 → close）。
+    // 为什么必须有：本窗口里有好几条直接写 setParam 的路（模板、ROI、阈值），不经属性面板那道闸——
+    // 窗口还开着，操作员身份就还能从这些路改产线参数。返回退回了几个键
+    int revokeOnDowngrade();
+
+    // 20260925 ZJH P1 复查 R3：**换了配方，本窗口作废**。快照全丢、开着就关（不回滚）。
+    // 为什么不回滚：快照是换型前那份配方的值，换型后同名节点属于新配方——退回去就是把旧配方的参数写进新配方。
+    // 换型前没确认的改动已经随换型的「先存」进了旧配方（确认窗里说过），这里没有可退的东西。
+    // 为什么关窗而不是刷新：各页（参数、模板窗格、区域、判定统计）描述的都是旧配方里的节点，
+    // 新配方里这个节点可能根本不存在；关掉让工程师重新打开，比逐页核对哪些还成立稳当
+    void abandonForNewSolution();
+
 signals:
     // 20260909 ZJH 本窗口改了某个键（面板提交 / 控制器的训练两连击与区域会话写盘），供编辑器与运行画面刷新
     // 各自的参数面板。strKey 为空串 = "这个节点的参数被批量改过，请整体刷新"（控制器那一路改的是 refImage/
@@ -131,7 +148,9 @@ private:
     void runAction(const QString& strAction, const QString& strKey);
     // 20260909 ZJH 换工作图的唯一出口（四个来源都走它）：存一份 → 交给视图适配器（控制器的参考图/会话底图
     // 从这里取）→ 换预览底图。会话进行中时**不换底图**（底图归会话所有），只更新前两步
-    void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource);
+    // 20260925 ZJH B5：bKeepImages 只有试跑回填那一路传真——新的一批图紧跟着就到，先留着旧的免得画面闪一下底图；
+    // 其余来源（换图、抓帧、参考图、标准形状）换了工作图，上一轮的输入/输出图就不再对应画面，一律扔掉
+    void setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource, bool bKeepImages = false);
     // 20260922 ZJH 没有实况帧时退回本节点上次建模用的参考图（用户 09-22：「加载进来不显示图像」）。
     // 成功载入返回 true；没训练过 / 文件读不出来返回 false，由调用方按"无工作图"处理
     bool fallBackToReferenceImage();
@@ -225,6 +244,10 @@ private:
     // 20260920 ZJH 装载期置位，镜像一律早退。少了它就会出这种事：选中项从 i 换到 j，
     // m_nCurTpl 已经是 j 而平键还是 i 的值，中间任何一次 refreshModelPage 都会把 i 的内容写进 j
     bool           m_bTplLoading = false;
+    // 20260925 ZJH 换目标节点时重定 m_nCurTpl：认出平键属于哪一份；认不出就按清单重载平键（见 TemplateList::flatOwnerIndex）
+    void           tplResyncCurrent();
+    // 20260925 ZJH 平键此刻的四个编辑字段（镜像、新增、重定三处都要取，收成一处）
+    TemplateItem   tplFlatNow() const;
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）
@@ -258,8 +281,34 @@ private:
     // **能回滚的只有参数值**（用户 09-22 选的就是这一档）：装模板包那种会拷文件进资产目录的动作
     // 回滚不掉，取消时会在提示里说清楚。重训不用单独处理——把建模参数写回旧值，
     // 那条链自己会按旧参数重训回去
-    abi::ParamSet          m_paramSnapshot;
-    bool                   m_bSnapshotValid = false;   // 没有快照时「取消」什么都不做，不是出错
+    // 20260925 ZJH P1 复查 R3：原先只存一份、只在 open() 取，从节点栏换节点后「取消」会拿 A 的快照退 B。
+    // 改成按（工位, 节点）逐个存：开窗后每碰到一个节点，在第一次碰到时记下（见 ParamSnapshots.h）。
+    // 空 = 没有可退的，「取消」什么都不做，不是出错
+    ParamSnapshots         m_snapshots;
+    QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+
+    // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png）：预览切「底图 / 输入 / 输出」。只换画面（HalconView 的显示替身），
+    // 工作图 m_hoWork、训练、ROI、下一轮试跑的帧一概不动
+    QHash<QString, HalconCpp::HImage> m_mapLastImages;   // 上一次成功试跑的全部图（LocalRunResult::images），键 = 节点.字段
+    abi::FramePtr m_pLastImagesKeep;   // 同一次结果的 view.pFrame：与上面的图**一起**持（Frame.h:30-33，图可能坐落在相机池块上）
+    int  m_nViewWanted = 0;            // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）；
+                                       // 本头文件只前置声明 PreviewStrip，存整数免得为一个枚举引整个部件头
+    // 20260925 ZJH P3 复查 R10：想看哪张输出记**键**（节点.字段），不记序号——光度立体改了输出类型，
+    // 这一轮写出的张数一变，序号 1 就从「法线·列分量」变成了「高度场」
+    QString m_strOutputWanted;
+    void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
+    void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图
+    NodeImageViews currentImageViews() const;   // 20260925 ZJH P3 复查 R10：本节点这一轮能切到哪几张（applyImageView 与切换器回调共用）
+
+    // 20260925 ZJH A6（阿丘模块对话框底栏左侧「执行 · OK/NG · 耗时」）：左下角常驻的「本节点」胶囊。
+    // 原先试跑结论只写在提示行里，二十多处别的提示会把它冲掉，而且只报总耗时——本节点自己多慢在这个窗口里
+    // 哪儿都看不到。胶囊只管结论，提示行只管消息，两边互不覆盖
+    ElidedChip*            m_pPill = nullptr;       // 会让路的标签：限宽、窄了省略，全文进悬停提示
+    NodePill               m_pill;                  // 当前显示的内容（换主题时按它重新取色）
+    bool                   m_bPillStale = false;    // 真 = 正在跑 / 结果已不对应当前参数：保留文字、调暗
+    void setPill(const NodePill& pill);             // 换内容（结论到了、换了节点）
+    void markPillStale();                           // 调暗但保留文字（派工了、或改了参数没自动跑）
+    void refreshPillColor();                        // 按档位/是否调暗取色（换主题也走这里）
     QString            m_strStatsStation;   // 20260915 ZJH M3-T3：最近一批图集统计是哪个工位的
     QVector<ItemStats> m_vecStats;          // 20260915 ZJH M3-T3：那一批的统计（全工位，喂判定页前按节点筛）
     void feedJudgeStats();                  // 20260915 ZJH 按 m_strStation/m_strNode 筛出本节点的统计交给判定页

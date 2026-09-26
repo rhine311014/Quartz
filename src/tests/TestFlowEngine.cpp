@@ -429,3 +429,63 @@ TEST_CASE("FlowEngine 09-18: 停用的出图节点把上游的图原样转发，
     CHECK(rep.nodes[2].status == ToolStatus::Ok);
     CHECK(table.hasImage(QStringLiteral("下游.image")));
 }
+
+// 20260925 ZJH A3a（阿丘对照时挖出）：**单跑一个节点时，上游的坐标基准要用缓存，不能丢**。
+// 事故原貌：「图像源 → 形状匹配 → 卡尺」，单跑卡尺时形状匹配被跳过；跳过分支只做 inheritFromFirstPred，
+// 不读结果表里形状匹配**上一轮自己发的** base ——卡尺拿到单位矩阵，ROI 回到模板原位去量。
+// 节点设置窗口「改参 0.3 s 后自动单跑」走的正是这条路：调卡尺参数时看到的结果，是在错的位置上量出来的。
+// 「上游用缓存」本来就是单节点运行的语义（图像那一侧早就这么做了：forwardImageOfSkipped 不覆盖已有的图）
+namespace {
+Flow abcChain() {
+    Flow flow;
+    FlowNode a; a.strName = QStringLiteral("A"); a.strType = QStringLiteral("Spy"); a.params.set(QStringLiteral("emitBase"), true);
+    FlowNode b; b.strName = QStringLiteral("B"); b.strType = QStringLiteral("Spy");
+    FlowNode c; c.strName = QStringLiteral("C"); c.strType = QStringLiteral("Spy");
+    flow.nodes = {a, b, c};
+    FlowEdge eAB; eAB.strFrom = QStringLiteral("A"); eAB.strTo = QStringLiteral("B");
+    FlowEdge eBC; eBC.strFrom = QStringLiteral("B"); eBC.strTo = QStringLiteral("C");
+    flow.edges = {eAB, eBC};
+    return flow;
+}
+}   // namespace
+
+TEST_CASE("FlowEngine A3a: 单跑下游节点——上游这一轮没跑，基准用它上一轮发的，结果与整条跑一致") {
+    REQUIRE(HalconEngine::init(nullptr));
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(abcChain(), spyRegistry(), inst, &strErr));
+    ResultTable table;   // 同一张表跨两轮：单节点运行就是这么用的（上游的产出留在表里当缓存）
+    RunContext rc;
+    rc.pTable = &table;
+
+    FlowEngine::run(inst, rc);   // 整条跑一次：A 发了 base（平移 5）
+    const double dFull = table.scalar(QStringLiteral("C.baseTx"))[0].toDouble();
+    REQUIRE(dFull == doctest::Approx(5.0));
+
+    // 只跑 C：A、B 都跳过。C 必须仍然看到 A 上一轮发的基准——否则 ROI 回到模板原位去量
+    const RunReport rep = FlowEngine::run(inst, rc, QString(), QStringLiteral("C"));
+    REQUIRE(rep.nodes.size() == 3);
+    CHECK(rep.nodes[0].status == ToolStatus::Skipped);
+    CHECK(table.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(dFull));   // 修复前这里是 0
+}
+
+TEST_CASE("FlowEngine A3a: 停用的上游**不**沿用它上一轮的基准——它这一轮根本不参与") {
+    // 20260925 ZJH 与上一条对照：单跑是"上游用缓存"，停用是"这一格不存在"。停用节点表里残留的 base 可能早就过时了
+    //（它被勾掉之后件换了、位置变了），拿它当下游的基准会在一个没人检查的坐标系里量——宁可退回单位矩阵
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow flow = abcChain();
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(flow, spyRegistry(), inst, &strErr));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    FlowEngine::run(inst, rc);   // A 还启用着时跑过一轮，表里留下了 A.base
+    REQUIRE(table.hasFrameMat(QStringLiteral("A.base")));
+
+    flow.node(QStringLiteral("A"))->bEnabled = false;
+    REQUIRE(FlowEngine::instantiate(flow, spyRegistry(), inst, &strErr));
+    FlowEngine::run(inst, rc);
+    CHECK(table.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(0.0));   // 单位矩阵，不是残留的 5
+}
+

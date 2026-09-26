@@ -10,6 +10,9 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    # 20260925 ZJH A3b：节点参数里对别的节点的引用——集中登记，粘贴/改名时按格式改写
+    NodeRefs.h
+    NodeRefs.cpp
     LogThrottle.h
     Station.h
     Station.cpp

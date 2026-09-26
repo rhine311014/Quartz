@@ -296,7 +296,13 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         // 否则下次装载会退回共享的 assets/，把别的配方的模板当成自己的
         doc.strAssetDir = sol.extra.value(QStringLiteral("assetDir")).toString();
     }
-    return doc.save(strPath, pErr);
+    // 20260925 ZJH P1 复查 R2：**存成功要清脏**，与 Solution::save 成功后清脏对称。
+    // 原先配方分支只调 doc.save（上面 flow.save 作用在副本上），sol 的脏标记从不清——
+    // 换型确认窗于是谎称「有未存的改动，会先保存」，换型前还要再完整存一遍；
+    // 那次本不必要的写一旦失败（磁盘满、文件被独占），换型就被拒，而实际上没有任何改动会丢
+    if (!doc.save(strPath, pErr)) return false;
+    sol.clearDirty();
+    return true;
 }
 
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName) {
@@ -307,10 +313,25 @@ RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, co
     // 不做"跟缺省一样的就省略"这种优化——那就退化成增量了，见头文件决定②
     for (const StationDef& station : solution.stations) {
         for (const FlowNode& node : station.flow.nodes) {
+            // 20260925 ZJH A3c（阿丘对照时挖出）：**仍带「本配方尚未设定」标记的节点不写回**。
+            // 原先照写不误：它的参数是换型合成时补的规格缺省，第一次存盘就被当成"这份配方的设定"写进文件，
+            // 标记随之永久消失——之后谁也看不出这个节点在这份配方里其实从没人调过。
+            // 不写回，下次装载它仍会被补缺省并重新打上标记；用户改过它的任何一个参数，标记才撤（Solution::setParam）
+            if (node.extra.value(QStringLiteral("recipeUnset")).toBool()) continue;
             doc.mapParams.insert(RecipeDoc::paramKey(station.strName, node.strName), node.params);
         }
     }
     return doc;
+}
+
+QStringList recipeUnsetNodes(const Solution& solution) {
+    QStringList lst;
+    for (const StationDef& station : solution.stations) {
+        for (const FlowNode& node : station.flow.nodes) {
+            if (node.extra.value(QStringLiteral("recipeUnset")).toBool()) lst << QStringLiteral("%1 · %2").arg(station.strName, node.strName);
+        }
+    }
+    return lst;
 }
 
 }   // namespace quartz::vision

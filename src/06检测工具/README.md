@@ -58,6 +58,7 @@
 | `39颜色提取` | `ColorExtract` | `quartz_tool_colorextract` | 采集 | 已落地（P3） |
 | `40光度立体` | `PhotometricStereo` | `quartz_tool_photometric` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `41景深融合` | `DepthOfFieldFusion` | `quartz_tool_edof` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
+| `42去模糊` | `Deblur` | `quartz_tool_deblur` | 采集 | 已落地（09-23） |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 
@@ -88,6 +89,10 @@
    用一条遍历 `paramSpecs()` 的往返用例钉住它（`TestFitLine` / `TestPhotometric` 里有现成的抄）。
 9. 枚举取值**逐个真跑一遍**再写进界面：照印象写的取值 HALCON 未必认，
    而「界面上摆一个选了必然报错的选项」比少一个选项糟得多（09-23 踩过）。
+10. **参数里写着别的节点名的**（`nodeA`、`useNodes`、「名.字段」、`{名.字段}` 模板、分配表里的 key……），
+    **必须到 `src/01视觉内核/NodeRefs.cpp` 的 `nodeRefSlots()` 登记一行**（类型、键、格式）。
+    不登记的表现：粘贴一组节点后，新节点的这个参数**悄悄指着原来那个节点**，不报任何错（09-25 踩过：
+    粘贴「卡尺 + 判定」，「判定 2」读的是原来的卡尺）。改名同步也靠这张表。`TestNodeRefs` 里有每种格式的例子。
 
 ### `17位置修正`（Fixture，M2-T1）
 

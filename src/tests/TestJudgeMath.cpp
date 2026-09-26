@@ -119,3 +119,55 @@ TEST_CASE("JudgeMath: limitEditError——写反、不是数、没有键各自�
     CHECK(limitEditError(onlyMax, 999.0, 1.0).isEmpty());   // 单边限：下限那一栏不参与
     CHECK_FALSE(limitEditError(LimitKeys{}, 0.0, 1.0).isEmpty());
 }
+
+// 20260925 ZJH A7（阿丘对照时挖出、已核代码坐实）：改限小窗把原来不限的一边预填成当前实测，
+// 写回只比「≠ 原值」——只想改上限的人点「写入」，下限就被写成了当前实测值，约一半的件在这一项判 NG
+TEST_CASE("A7 改限: 原本不限的一边，没动过就保持不限") {
+    const double kOpen = -1e9;
+    // 事故那一格：原本不限、框里预填了 12.3、用户没碰 → 必须还是哨兵
+    CHECK(effectiveLimit(true, false, 12.3, kOpen) == kOpen);
+    // 用户真的改了那一边：写他改的值
+    CHECK(effectiveLimit(true, true, 11.0, kOpen) == 11.0);
+    // 原本就有限值：框里是多少就是多少（没动过时它本来就等于原值）
+    CHECK(effectiveLimit(false, false, 10.0, 10.0) == 10.0);
+    CHECK(effectiveLimit(false, true, 9.5, 10.0) == 9.5);
+}
+
+TEST_CASE("A7 改限: 试算 NG 件数与运行时判定同口径（单边限、哨兵）") {
+    const QVector<double> v = {9.0, 10.0, 11.0, 12.0, 13.0};
+    CHECK(limitImpact(v, -1e9, 1e9).nNg == 0);          // 两边都不限
+    CHECK(limitImpact(v, 10.0, 12.0).nNg == 2);         // 9 与 13 出界，边界值算合格
+    CHECK(limitImpact(v, -1e9, 11.0).nNg == 2);         // 单边上限
+    const LimitImpact r = limitImpact(v, 10.0, 1e9);
+    CHECK(r.n == 5);
+    CHECK(r.nNg == 1);
+    CHECK(r.dMean == doctest::Approx(11.0));
+    CHECK(limitImpact({}, 0.0, 1.0).n == 0);
+}
+
+TEST_CASE("A7 改限: 依据行——把「预填一边被连带写入」那种误操作标红") {
+    // 40 件均匀散在 10~14 之间，下限原本不限、上限 20
+    QVector<double> v;
+    for (int i = 0; i < 40; ++i) v << 10.0 + 4.0 * i / 39.0;
+    // 误操作：下限被写成当前实测 12.3 → 一下子多出将近一半 NG
+    const LimitImpactLine bad = limitImpactLine(v, 0, QStringLiteral("09:12"), -1e9, 20.0, 12.3, 18.0);
+    CHECK(bad.nLevel == 2);
+    CHECK(bad.strText.contains(QStringLiteral("自 09:12 起")));
+    CHECK(bad.strText.contains(QStringLiteral("多")));
+    // 正常收紧上限：一件都不多 → 不标红
+    const LimitImpactLine ok = limitImpactLine(v, 0, QString(), -1e9, 20.0, -1e9, 18.0);
+    CHECK(ok.nLevel == 0);
+    CHECK(ok.strText.contains(QStringLiteral("不变")));
+    // 没量到的件数要说出来
+    // 20260925 ZJH P1 复查 R6：并且说清是**从开始记录算起**的累计，不是「最近 n 件」那一段里的
+    CHECK(limitImpactLine(v, 3, QString(), -1e9, 20.0, -1e9, 18.0).strText.contains(QStringLiteral("从开始记录算起另有 3 件没量到")));
+    // 样本太少：标黄并写明
+    const LimitImpactLine few = limitImpactLine(QVector<double>{11.0, 12.0}, 0, QString(), -1e9, 20.0, -1e9, 18.0);
+    CHECK(few.nLevel == 1);
+    CHECK(few.strText.contains(QStringLiteral("仅供参考")));
+    // 一件数据都没有：明说没有，不给一个"0 件 NG"
+    const LimitImpactLine none = limitImpactLine({}, 0, QString(), -1e9, 20.0, -1e9, 18.0);
+    CHECK(none.nLevel == 1);
+    CHECK(none.strText.contains(QStringLiteral("还没有")));
+}
+

@@ -53,7 +53,7 @@
 | `recipes/` | | 示例方案 JSON |
 | `model/` | | 模板与模型的临时落点，不入库 |
 | `resources/` | | 图标、QSS、rc |
-| `scripts/` | | 跑测试、压测、打包 |
+| `scripts/` | | 跑测试、压测、节点健康闸门、截图夹具、打包 |
 | `build/` | | 构建产物，不入库 |
 
 每个源码目录里有一份 `README.md` 说明它放什么，目录还空着时以那份说明为准。
@@ -103,6 +103,18 @@ node 工位1/形状匹配 avgUs=3803 notOk=0
 ```
 
 `pass=` 是判定算子/各节点 AND 的通过数，`ok=` 是引擎「全部节点 Ok」的数——两者口径不同：一个节点抛异常/超时会让 `ok` 减少，但只有判定算子判不合格（或它的上游节点判不合格）才会让 `pass` 减少。
+
+`node …/… notOk=` 是**每节点**的精确失败计数，**不经任何节流**，而且**已停用的节点不算**（`Skipped` 与 `Ok` 并列算通过，口径同 `DisplayPack.cpp:23`——停用是用户的处置，不是故障）。
+
+**节点健康闸门**：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\check_node_health.ps1 -Solution recipes\aa_corner.json
+```
+
+判据是末行 `NODEHEALTH nodes=8 bad=none exit=0 verdict=PASS`。退出码专号专用：`0` 通过；`2` 工位起不来（最严重，一帧都没跑，脚本会把 `start failed:` 那句真因打出来）；`3` 有节点 `notOk > 0`；`4` 无头说没事而日志里有节点失败 WARN（两条信号不一致，不放过）；`5` 方案或 exe 找不到。
+
+**为什么需要这道闸门**：引擎对节点失败写的是 `QZ_LOGW`（`[WARN ]`，**不是** `[ERROR]`），还被 `LogThrottle` 按 5 秒窗口压成稀疏行。也就是说——**一个 100% 失败的节点能一路走过「当日 `[ERROR]` 0 条」那道闸门**。09-23 就这么漏过去一次：用户方案里一个景深融合节点配成单键，整个工位起不来，而全量构建、1088 条用例、GUI 干净退出、实机截图四道闸门一条都没响。
 
 底座的 `Logger` 与 `Watchdog` 单例故意泄漏、永不析构（析构顺序由首次调用决定，崩溃处理器与巡检线程可能在静态析构期还在用它们），所以进程退出前必须显式调一次 `quartz::foundation::shutdownFoundation()`：顺序是崩溃守卫不停 → 工位线程由应用自己停 → 看门狗 → 日志垫底（日志最后停，前面几步的停机日志才落得了盘）。
 

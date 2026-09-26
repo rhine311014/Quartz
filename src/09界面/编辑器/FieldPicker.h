@@ -1,0 +1,69 @@
+#pragma once
+// 20260925 ZJH B2 第二段（阿丘「变量链接」窗口 blbc3.png：左边模块、右边类型/名称/值）：
+// **跨节点引用改成「选」**。判定的 useNodes 与规则左右字段、几何运算的 nodeA/nodeB、发送模板里的 {名.字段}——
+// 原先全靠手敲：得先知道上游节点叫什么、它有哪些输出字段、字段名怎么拼，敲错一个字就读一个不存在的键，不报错。
+//
+// 本文件是不含部件的那一半：候选从哪来、怎么排、哪些参数要给「选…」。选择窗在 FieldPickerDialog。
+// 候选只在界面上现算，不改 ParamSpec、不进参数签名。
+#include "FieldDesc.h"   // 20260925 ZJH B2：结果页按算子的输出声明列行
+#include "Flow.h"
+#include "ToolRegistry.h"
+
+#include <QHash>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVector>
+
+namespace quartz::ui {
+
+// 20260925 ZJH 一个候选字段
+struct FieldCand {
+    QString strNode;      // 节点名
+    QString strField;     // 字段名（写进参数的就是「节点名.字段名」）
+    QString strDisplay;   // 字段的中文显示名（算子 outputFields 给的）
+    QString strUnit;      // 单位
+    int     nType = 0;    // QMetaType::Type
+    bool    bNumeric = false;   // 数值类（判定只收这一类）
+};
+
+// 20260925 ZJH **全部上游节点**：沿入边往回做广度优先，所有祖先都算，不只沿第一个前驱那一条链——
+// 判定常常同时吃两条支路的结果。按流程拓扑序排（成环时退回存放顺序）。不含自己
+QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode);
+
+// 20260925 ZJH 上游每个节点的输出字段（造一个临时实例问 outputFields，与「输出」页同一个做法）。
+// bNumericOnly：只留数值类（判定规则比的是数）。按上游节点的拓扑序、每个节点内按算子声明的顺序
+QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                   const QString& strNode, bool bNumericOnly);
+
+// 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
+// 输入图键（imageFrom / imageFromB）不在此列——它们已经有下拉与多键选择器；PLC 写表是整张表，另有表格编辑器的计划
+int pickerFormatOf(const QString& strType, const QString& strKey);
+
+// 20260925 ZJH 试跑值预览：单值直接写，多值写前三个再报个数（「1.2, 3.4, 5.6 …（共 30 个）」）；空 = 「—」
+QString scalarPreview(const QVariantList& lst);
+
+// 20260925 ZJH P3 复查 R7：节点名单（NodeRefFormat::NameList，目前只有判定「参与节点」useNodes）——**空 = 全部上游**。
+// 打开选择窗时勾哪些：空值全勾（与实际参与的一致；原先一个都不勾，看到的与事实相反），否则按原值（去首尾空白）
+QStringList nameListInitialChecks(const QString& strCurrent, const QStringList& lstNodes);
+// 确定时写回什么：原值为空且仍全勾 → 空串（保持「全部上游」，以后新连的上游也自动参与）；
+// 其余按上游顺序收勾上的，再把原值里不在候选中的名字原样留在后面（用户没在窗里看见它们，不该被悄悄删掉）
+QString nameListResult(const QStringList& lstChecked, const QString& strCurrent, const QStringList& lstNodes);
+
+// 20260925 ZJH 输出字段的类型写成人话（小数 / 整数 / 是否 / 文字；其余退回 Qt 类型名）。选择窗与结果页共用
+QString fieldTypeText(int nType);
+
+// 20260925 ZJH B2 第三段：编辑器右栏「结果」页的一行（阿丘右上常驻的「模块输出」mksc.png）
+struct NodeResultRow {
+    QString strField;     // 字段名（引用时写「节点.字段」的那个）
+    QString strDisplay;   // 中文显示名
+    QString strType;      // 类型（人话）
+    QString strValue;     // 上一次试跑的值预览；没有 = 「—」
+    QString strUnit;      // 单位
+    bool    bHasValue = false;
+};
+// 按算子的输出声明逐个列，值从上一次试跑的标量表里按「节点.字段」取
+QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
+                                      const QHash<QString, QVariantList>& mapScalars);
+
+}

@@ -59,6 +59,9 @@ public:
     bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
+    // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，
+    // 回滚后内存里还是那份没存的改动，却不再算脏——关窗与之后的换型都不会存它，进程一退就丢
+    void markDirty() { m_bDirty = true; }
 
     static Solution makeEmpty(const QString& strName);   // 20260903 ZJH 零工位：无头跑空方案用
     static Solution makeDefault();                        // 20260903 ZJH 一个工位「工位1」、相机 Sim1、Continuous、一个模板节点「模板」

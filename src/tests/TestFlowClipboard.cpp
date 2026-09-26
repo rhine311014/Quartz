@@ -87,3 +87,40 @@ TEST_CASE("FlowClipboard: 跨工位粘贴——目标里没有同名时保留原
     CHECK(pasteFlowNodes(dst, QByteArray("garbage"), 0, 0).isEmpty());
     CHECK(dst.undoStack()->count() == 1);
 }
+
+// 20260925 ZJH A3b（阿丘对照时挖出）：**粘贴一组节点，组内的引用要跟着改名**。
+// 事故原貌：复制「卡尺 + 判定」粘贴，新卡尺被改名成「卡尺 2」、连线也重接了，但「判定 2」的 useNodes 里写的还是
+// 「卡尺」——读的是原来那个卡尺。两个判定判同一个量，新卡尺的结果没人看，不报任何错
+TEST_CASE("FlowClipboard A3b: 粘贴集内部的引用跟着改名，指向集外的照旧") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString src = m.addNode(QStringLiteral("ImageSource"), QStringLiteral("图像源"), 0, 0);
+    const QString cal = m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 100, 0);
+    const QString jud = m.addNode(QStringLiteral("Judge"), QStringLiteral("判定"), 200, 0);
+    QString strErr;
+    REQUIRE(m.connect(src, cal, &strErr));
+    REQUIRE(m.connect(cal, jud, &strErr));
+    quartz::abi::ParamSet psCal = m.flow().node(cal)->params;
+    psCal.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));   // 指向粘贴集**外**的节点
+    REQUIRE(m.setNodeParams(cal, psCal));
+    quartz::abi::ParamSet psJud = m.flow().node(jud)->params;
+    psJud.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));             // 指向粘贴集**内**的节点
+    psJud.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.width"));
+    REQUIRE(m.setNodeParams(jud, psJud));
+
+    const QStringList lstNew = pasteFlowNodes(m, encodeFlowNodes(m.flow(), {cal, jud}), 40, 40);
+    REQUIRE(lstNew.size() == 2);
+    REQUIRE(lstNew[0] == QStringLiteral("卡尺 2"));
+    const FlowNode* pJud2 = m.flow().node(lstNew[1]);
+    REQUIRE(pJud2);
+    CHECK(pJud2->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺 2"));       // 修复前是「卡尺」
+    CHECK(pJud2->params.value(QStringLiteral("rule1Left")).toString() == QStringLiteral("卡尺 2.width"));
+    // 集外的引用照旧：新卡尺仍读原来的图像源
+    CHECK(m.flow().node(lstNew[0])->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("图像源.image"));
+    // 原来那一组一个字不动
+    CHECK(m.flow().node(jud)->params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺"));
+    // 仍是一步撤销
+    m.undoStack()->undo();
+    CHECK(m.flow().nodes.size() == 3);
+}
+

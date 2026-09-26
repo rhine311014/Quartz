@@ -48,6 +48,10 @@ const QVector<abi::ParamSpec>& PhotometricParams::specs() {
         imgs.strTip = QStringLiteral(
             "按光源顺序列出每张图的键，用逗号隔开，顺序必须与下面的天顶角/方位角一一对应。"
             "至少 3 张；推荐 4~6 张。每个键形如「节点名.image」");
+        // 20260923 ZJH **声明本键装的是一串键**：属性面板据此不再把它渲染成单选下拉，
+        // 画布连线也据此不再一把覆盖成单键（用户 09-23 就是这么把方案配成了起不来的状态）。
+        // 顺序有语义（光源顺序），所以最终裁定权留在属性面板的选择器里，不交给连线顺序
+        imgs.bMultiKey = true;
         v.push_back(imgs);
 
         // ---- 现场 / 光源 ----

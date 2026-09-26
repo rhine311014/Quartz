@@ -1,0 +1,162 @@
+#include "LimitSheet.h"
+
+#include <QSet>
+
+#include <cmath>
+
+namespace quartz::ui {
+
+namespace {
+
+// 20260925 ZJH 数字按小数位写，去掉无意义的尾零（「12.50」写成「12.5」，整数不带小数点）
+QString numberText(double d, int nDecimals) {
+    QString s = QString::number(d, 'f', qBound(0, nDecimals, 10));
+    if (s.contains(QLatin1Char('.'))) {
+        while (s.endsWith(QLatin1Char('0'))) s.chop(1);
+        if (s.endsWith(QLatin1Char('.'))) s.chop(1);
+    }
+    return s;
+}
+
+// 20260925 ZJH 一项的节点名：打包时填的 strNode 优先；没填（老算子 / 回放）就从「节点.字段」里取点号前那段（与改限小窗同一口径）
+QString nodeOf(const QString& strNode, const QString& strSource) {
+    return strNode.isEmpty() ? strSource.section(QLatin1Char('.'), 0, -2) : strNode;
+}
+
+// 20260925 ZJH 从检查项起一行：找判定档的键、读方案里的现值。找不到键返回假（不列）
+bool makeRow(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNodeIn,
+             const QString& strItem, const QString& strSource, const QString& strUnit, LimitSheetRow* pRow) {
+    const QString strNode = nodeOf(strNodeIn, strSource);
+    const vision::FlowNode* pNode = flow.node(strNode);
+    if (!pNode) return false;   // 流程里已经没有这个节点了（记录是改流程之前的）
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
+    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(strSource));
+    if (!keys.found()) return false;   // 不是判定参数（只能在流程里改），这张表不列
+    LimitSheetRow row;
+    row.strNode = strNode;
+    row.strItem = strItem;
+    row.strSource = strSource;
+    row.strUnit = strUnit;
+    row.keys = keys;
+    for (const abi::ParamSpec& spec : vecSpecs) {
+        // 现值：方案里写了用写的，没写按规格缺省（参数可以是稀疏的）；小数位跟规格
+        if (spec.strKey == keys.strMinKey) {
+            row.dMin = pNode->params.value(spec.strKey, spec.varDefault).toDouble();
+            row.nDecimals = spec.nDecimals;
+        } else if (spec.strKey == keys.strMaxKey) {
+            row.dMax = pNode->params.value(spec.strKey, spec.varDefault).toDouble();
+            row.nDecimals = spec.nDecimals;
+        }
+    }
+    *pRow = row;
+    return true;
+}
+
+// 20260925 ZJH 实测极值是否越出当前限值（不限的一边不算）
+bool outside(double dSeenMin, double dSeenMax, double dMin, double dMax) {
+    if (!abi::CheckItem::unlimited(dMin) && dSeenMin < dMin) return true;
+    if (!abi::CheckItem::unlimited(dMax) && dSeenMax > dMax) return true;
+    return false;
+}
+
+}   // namespace
+
+QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                       const QVector<abi::CheckItem>& vecLatest, const QVector<ItemStats>& vecImageSet,
+                                       const LineValuesFn& fnLineValues) {
+    QVector<LimitSheetRow> vecRows;
+    QSet<QString> setSeen;   // 「节点|来源」：同一项只出一行（最近一条记录与图集里都有它）
+    auto keyOf = [](const QString& strNode, const QString& strSource) { return strNode + QLatin1Char('|') + strSource; };
+    // 20260925 ZJH ① 最近一条记录里的检查项（顺序就是它们在记录里的顺序，大致是流程顺序）
+    for (const abi::CheckItem& ci : vecLatest) {
+        LimitSheetRow row;
+        if (!makeRow(flow, registry, ci.strNode, ci.strName, ci.strSource, ci.strUnit, &row)) continue;
+        if (setSeen.contains(keyOf(row.strNode, row.strSource))) continue;
+        setSeen.insert(keyOf(row.strNode, row.strSource));
+        vecRows.push_back(row);
+    }
+    // 20260925 ZJH ② 图集里出现过、最近一条记录里没有的项（比如产线还没跑、只对图集模拟运行过）
+    for (const ItemStats& st : vecImageSet) {
+        LimitSheetRow row;
+        if (!makeRow(flow, registry, st.strNode, st.strName, st.strSource, st.strUnit, &row)) continue;
+        if (setSeen.contains(keyOf(row.strNode, row.strSource))) continue;
+        setSeen.insert(keyOf(row.strNode, row.strSource));
+        vecRows.push_back(row);
+    }
+    // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期（逐件值留在行里，改限后重算要用）
+    for (LimitSheetRow& row : vecRows) {
+        for (const ItemStats& st : vecImageSet) {
+            if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.n <= 0) continue;
+            row.bHasImageSet = true;
+            row.imageSet = st;
+            break;
+        }
+        if (!row.bHasImageSet && fnLineValues) row.vecLine = fnLineValues(row.strNode, row.strItem);
+        recomputeSeen(row);
+    }
+    return vecRows;
+}
+
+void recomputeSeen(LimitSheetRow& row) {
+    if (row.bHasImageSet) {
+        // 图集：只有汇总（极值 / 均值 / σ），越限按极值判
+        row.seen = LimitSheetRow::Seen::ImageSet;
+        row.n = row.imageSet.n;
+        row.dSeenMin = row.imageSet.dMin;
+        row.dSeenMax = row.imageSet.dMax;
+        row.dMean = row.imageSet.dMean;
+        row.dSigma = row.imageSet.dSigma;
+        row.nNg = -1;
+        row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);
+        return;
+    }
+    const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax);   // 与运行时判定同一个 inRange
+    if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
+        row.seen = LimitSheetRow::Seen::None;
+        row.n = 0;
+        row.nNg = -1;
+        row.bOutside = false;
+        return;
+    }
+    row.seen = LimitSheetRow::Seen::Line;
+    row.n = impact.n;
+    row.dSeenMin = impact.dMin;
+    row.dSeenMax = impact.dMax;
+    row.dMean = impact.dMean;
+    row.nNg = impact.nNg;
+    row.bOutside = impact.nNg > 0;
+}
+
+QString limitCellText(double dValue, bool bHasKey, int nDecimals) {
+    if (!bHasKey) return QStringLiteral("—");                                  // 这一项没有这一边的限（单边限）
+    if (abi::CheckItem::unlimited(dValue)) return QStringLiteral("不限");      // 有键、值是哨兵
+    return numberText(dValue, nDecimals);
+}
+
+bool parseLimitCell(const QString& strText, bool bLower, double* pOut) {
+    const QString s = strText.trimmed();
+    if (s.isEmpty() || s == QStringLiteral("不限")) {   // 清空或写「不限」= 放开这一边
+        *pOut = bLower ? -1e9 : 1e9;
+        return true;
+    }
+    bool bOk = false;
+    const double d = s.toDouble(&bOk);
+    if (!bOk || !std::isfinite(d)) return false;   // 字母、「—」、NaN、inf 都不收
+    *pOut = d;
+    return true;
+}
+
+QString seenCellText(const LimitSheetRow& row) {
+    const QString strRange = QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals));
+    switch (row.seen) {
+    case LimitSheetRow::Seen::ImageSet:
+        return QStringLiteral("%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QStringLiteral("，越限") : QString());
+    case LimitSheetRow::Seen::Line:
+        return QStringLiteral("%1 · 产线近 %2 件%3").arg(strRange).arg(row.n)
+            .arg(row.nNg > 0 ? QStringLiteral("，%1 件超限").arg(row.nNg) : QString());
+    default:
+        return QStringLiteral("未运行");
+    }
+}
+
+}

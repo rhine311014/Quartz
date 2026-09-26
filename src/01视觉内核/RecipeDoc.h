@@ -133,4 +133,8 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
 // 抽的是全部节点的全量参数；流程名由调用方给（它知道这份 Solution 是照哪个流程装的）
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName);
 
+// 20260925 ZJH A3c：当前方案里仍在用规格缺省参数跑的节点（「本配方尚未设定」），每项「工位 · 节点」。
+// 界面据此在换型后提示、在画布卡片上挂角标——原先这个标记只写进日志，现场没人看得见
+QStringList recipeUnsetNodes(const Solution& solution);
+
 }   // namespace quartz::vision
