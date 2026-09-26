@@ -144,7 +144,8 @@ private:
     void      bindImageInputAfterConnect(const QString& strFrom, const QString& strTo);
     // 20260926 ZJH D1-R1：断一条线，并把下游改读剩下的首前驱（它正读着这条线上游那条链的图时）——与删中间节点的回绑同一口径。
     // 不解绑的话：连错线（下游已绑到它）再删掉，应用后下游读一个不再是它上游的节点的图（执行次序不保证它先跑）
-    void      disconnectWithRebind(const QString& strFrom, const QString& strTo);
+    // 20260926 ZJH D1-R2：pDoomed = 同一批里也要删的线（框选删除），改绑时不把它们当成「剩下的前驱」
+    void      disconnectWithRebind(const QString& strFrom, const QString& strTo, const QSet<QPair<QString, QString>>* pDoomed = nullptr);
     QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
     bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线

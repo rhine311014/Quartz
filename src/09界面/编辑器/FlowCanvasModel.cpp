@@ -419,6 +419,32 @@ bool FlowCanvasModel::pendingDiffersFromLive(const vision::Flow& liveFlow) const
     return false;
 }
 
+abi::ParamSet FlowCanvasModel::toLiveNames(const QString& strType, const abi::ParamSet& params, QStringList* pUnapplied) const {
+    if (pUnapplied) pUnapplied->clear();
+    const vision::Flow* pLive = liveFlow();
+    if (!pLive) return params;
+    // 20260926 ZJH D1-R2：先找「引用了方案里没有对应节点的草稿节点」——借 nodesReferencing：把这份参数装进一个临时节点，
+    // 问它引用了谁（引用的解析规则只有 NodeRefs 那一份，不另写）
+    if (pUnapplied) {
+        vision::Flow flowProbe;
+        vision::FlowNode nodeProbe;
+        nodeProbe.strName = QStringLiteral("\x01clip");   // 不可能与节点名撞
+        nodeProbe.strType = strType;
+        nodeProbe.params = params;
+        flowProbe.nodes << nodeProbe;
+        for (const vision::FlowNode& n : m_flow.nodes) {
+            if (!liveTargetOf(n.strName, *pLive, nullptr).isEmpty()) continue;   // 方案里有对应节点：换名即可
+            if (!vision::nodesReferencing(flowProbe, n.strName).isEmpty()) *pUnapplied << n.strName;
+        }
+    }
+    // 草稿名 → 方案名（只有改过名的不同）。逐个引用查表替换、不连锁：两节点互换名字 {相机1→相机3, 相机2→相机1} 也换得对
+    vision::NodeNameMap mapCurToLive;
+    for (auto it = m_mapLiveToCur.constBegin(); it != m_mapLiveToCur.constEnd(); ++it) mapCurToLive.insert(it.value(), it.key());
+    abi::ParamSet out = params;
+    if (!mapCurToLive.isEmpty()) vision::rewriteNodeRefs(strType, out, mapCurToLive);
+    return out;
+}
+
 QVariant FlowCanvasModel::draftParam(const QString& strCur, const QString& strKey) const {
     const vision::FlowNode* pNode = m_flow.node(strCur);
     return (pNode && pNode->params.contains(strKey)) ? pNode->params.value(strKey) : QVariant();

@@ -12,6 +12,7 @@
 #include "Flow.h"
 #include "ToolRegistry.h"
 #include <QString>
+#include <QStringList>   // 20260926 ZJH D1-R2：rebindKeyAfterDisconnect 的剩余前驱
 
 namespace quartz::ui {
 
@@ -46,5 +47,12 @@ bool imageInputIsMultiKey(const vision::ToolRegistry& registry, const QString& s
 // 而这一层当初就是为了消灭这种事才加的。所以多键交给属性面板的选择器，那里用户能看见并调整顺序。
 // 这也顺带治了用户 09-23 撞的那个坑：连一次线把三键缺省抹成单键，整个工位起不来（退出码 4）
 bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom, const QString& strTo);
+
+// 20260926 ZJH D1-R1/R2：断开 strFrom → strTo 之后，下游的输入图该改读哪张（画布删线时用，抽成纯函数好在测试进程里钉住）。
+//   flowEff —— **断线之前**的有效流程（草稿拓扑 + 方案现行参数）；lstLeft —— 断线之后还连着的前驱（调用方已去掉同一批要删的线）
+// 返回空串 = 不动：下游不吃图 / 多键 / 没在读这条链的图 / 剩下的线里还有谁供着这张图 / 剩下的一张图都出不了（让算子照常报错）。
+// 否则返回剩下的前驱里第一条出得了图的链给的键。删一根线之后原来那张图往往仍然有效（与删中间节点不同），所以先核「还有谁供着」
+QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strFrom,
+                                 const QString& strTo, const QStringList& lstLeft);
 
 }   // namespace quartz::ui

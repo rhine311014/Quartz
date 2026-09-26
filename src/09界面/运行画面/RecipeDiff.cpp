@@ -3,8 +3,6 @@
 #include "PathExpand.h"   // 20260925 ZJH abi::resolveRecipePath：资产相对路径挂在方案目录下，与算子读文件同一口径
 #include "RecipeDoc.h"    // 20260925 ZJH flowNameOf：两边的流程身份
 #include "TemplateBundle.h"   // 20260926 ZJH B7 后半：templateParamGroups——跟着模板走的参数组不推
-#include "NodeRefs.h"         // 20260926 ZJH D1-R1：planParamTransplant 挡掉节点引用键
-#include <QSet>
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -189,17 +187,11 @@ bool paramPushable(const abi::ParamSpec& spec) {
 }
 
 ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip) {
-    // 20260926 ZJH D1-R1：这个算子类型有哪些键装着节点引用（类型为空的登记 = 所有类型都有，比如输入图键）
-    QSet<QString> setRefKeys;
-    for (const vision::NodeRefSlot& slot : vision::nodeRefSlots()) {
-        if (slot.strType.isEmpty() || slot.strType == strType) setRefKeys.insert(slot.strKey);
-    }
+    Q_UNUSED(strType);   // 20260926 ZJH D1-R2：引用不再按类型单挡（见头文件），规则只剩 paramPushable；参数留着，调用方不用改
     ParamTransplant plan;
     for (const abi::ParamSpec& spec : vecSpecs) {
         if (!clip.contains(spec.strKey)) continue;   // 剪贴内容里没有：不碰
-        const QString strName = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;   // 提示里说中文名
-        if (setRefKeys.contains(spec.strKey)) { plan.lstRefs << strName; continue; }
-        if (!pushableSpec(spec)) { plan.lstFileLike << strName; continue; }
+        if (!pushableSpec(spec)) { plan.lstFileLike << (spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel); continue; }   // 提示里说中文名
         plan.params.set(spec.strKey, clip.value(spec.strKey));
     }
     return plan;

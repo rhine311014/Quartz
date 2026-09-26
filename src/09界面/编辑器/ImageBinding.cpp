@@ -77,4 +77,21 @@ bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, co
     return true;
 }
 
+QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strFrom,
+                                 const QString& strTo, const QStringList& lstLeft) {
+    const vision::FlowNode* pDown = flowEff.node(strTo);
+    if (!pDown || !nodeTakesImageInput(registry, pDown->strType) || imageInputIsMultiKey(registry, pDown->strType)) return QString();
+    const QString strOld = pDown->params.value(kKeyImageFrom).toString();
+    // 20260926 ZJH 下游没在读这条线上游那条链的图（手工指到了别处，或本来就读别的前驱）：不动
+    if (strOld.isEmpty() || strOld != imageKeyForUpstream(flowEff, registry, strFrom)) return QString();
+    QString strFirst;
+    for (const QString& strPred : lstLeft) {
+        const QString strKey = imageKeyForUpstream(flowEff, registry, strPred);
+        if (strKey.isEmpty()) continue;             // 这条链一张图都出不了（PLC 读取之类）：跳过
+        if (strKey == strOld) return QString();     // 20260926 ZJH D1-R2：剩下的线里还有谁供着这张图：不动
+        if (strFirst.isEmpty()) strFirst = strKey;  // 记下第一条出得了图的
+    }
+    return strFirst == strOld ? QString() : strFirst;   // 一条都出不了图 → 空串 = 保持原值，让算子照常报错
+}
+
 }   // namespace quartz::ui

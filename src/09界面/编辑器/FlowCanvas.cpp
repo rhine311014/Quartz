@@ -520,8 +520,11 @@ void FlowCanvas::deleteSelection() {
         for (NodeItem* pNode : vecNodes) {
             removeNodeInternal(pNode->nodeName(), &setWires);
         }
+        // 20260926 ZJH D1-R2：这一批要删的线先收齐，改绑时不把它们当成「剩下的前驱」（结果不随集合遍历顺序变）
+        QSet<QPair<QString, QString>> setDoomed;
+        for (WireItem* pWire : setWires) setDoomed.insert({pWire->fromNode(), pWire->toNode()});
         for (WireItem* pWire : setWires) {
-            disconnectWithRebind(pWire->fromNode(), pWire->toNode());   // 20260914 ZJH M1-T7 经命令断；20260926 ZJH D1-R1 连带改绑下游输入图
+            disconnectWithRebind(pWire->fromNode(), pWire->toNode(), &setDoomed);   // 20260914 ZJH M1-T7 经命令断；20260926 ZJH D1-R1 连带改绑下游输入图
             m_vecWires.removeAll(pWire);
             delete pWire;
         }
@@ -532,20 +535,21 @@ void FlowCanvas::deleteSelection() {
     emit modelChanged();
 }
 
-void FlowCanvas::disconnectWithRebind(const QString& strFrom, const QString& strTo) {
-    // 20260926 ZJH D1-R1：算要不要改绑、改绑到哪，都在断线**之前**按有效流程算（断了就问不到这条线的上游了）
+void FlowCanvas::disconnectWithRebind(const QString& strFrom, const QString& strTo, const QSet<QPair<QString, QString>>* pDoomed) {
+    // 20260926 ZJH D1-R1/R2：算要不要改绑、改绑到哪，都在断线**之前**按有效流程算（断了就问不到这条线的上游了）；
+    // 判断本身在 ImageBinding::rebindKeyAfterDisconnect（纯函数，有用例）
     QString strRebind, strOld;
-    if (m_pRegistry && nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo)) && !imageInputIsMultiKey(*m_pRegistry, nodeTypeOf(strTo))) {
+    if (m_pRegistry) {
         const vision::Flow flowEff = m_pModel->effectiveFlow();
-        const vision::FlowNode* pDown = flowEff.node(strTo);
-        strOld = pDown ? pDown->params.value(QStringLiteral("imageFrom")).toString() : QString();
-        const QString strFromKey = imageKeyForUpstream(flowEff, *m_pRegistry, strFrom);
-        if (!strOld.isEmpty() && strOld == strFromKey) {   // 下游正读着这条线上游那条链的图
-            QStringList lstPreds = m_pModel->flow().predecessors(strTo);
-            lstPreds.removeAll(strFrom);   // 断线之后剩下的前驱
-            // 没有剩下的前驱就保持原值，让算子照常报错——比悄悄换成一张不相干的图诚实（同删节点回绑）
-            if (!lstPreds.isEmpty()) strRebind = imageKeyForUpstream(flowEff, *m_pRegistry, lstPreds.first());
+        if (const vision::FlowNode* pDown = flowEff.node(strTo)) strOld = pDown->params.value(QStringLiteral("imageFrom")).toString();
+        // 剩下的前驱 = 断了这条之后还连着的，再去掉同一批里也要删的线（框选删掉全部入线时结果不随集合遍历顺序变）
+        QStringList lstLeft;
+        for (const QString& strPred : m_pModel->flow().predecessors(strTo)) {
+            if (strPred == strFrom) continue;
+            if (pDoomed && pDoomed->contains({strPred, strTo})) continue;
+            lstLeft << strPred;
         }
+        strRebind = rebindKeyAfterDisconnect(flowEff, *m_pRegistry, strFrom, strTo, lstLeft);
     }
     const bool bRebind = !strRebind.isEmpty() && strRebind != strOld;
     if (bRebind) m_pModel->undoStack()->beginMacro(QStringLiteral("断开 %1 → %2").arg(strFrom, strTo));

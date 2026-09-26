@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 01:26 - D1 复查修正 R2：粘贴整份克隆换名
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/TestImageBinding.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 D1-R1（453179f）做对抗复查（workflow wf_de1f20fb-4c7，4 条候选全确认）。① 只挡引用键、配套键照搬，拆出自相矛盾的一组参数（定位参考位姿 / PLC 地址 / 判定上下限 与引用对不上）——粘贴到已应用节点改回整份克隆（与粘到新节点一致），新增 FlowCanvasModel::toLiveNames 把引用换成方案名，引用了没应用的节点就整次拒绝；粘贴写输入图键撤掉画布登记，撤销粘贴按条件放回（LiveParamsCommand::setPendingModel）。② 改名命令在后一世代重做后同世代撤销还原第一世代快照——每次真正执行的重做都重拍快照。③ 删线改绑不核剩下的线是否仍供着原图、首个前驱出不了图就放弃——抽成纯函数 ImageBinding::rebindKeyAfterDisconnect（还有谁供着就不动，改读第一条出得了图的链）。④ 框选删掉全部入线时结果随集合顺序——同一批要删的线不算剩下的前驱。三处变异（去掉改名重拍、撤销粘贴不放回、还有谁供着的检查）各有对应用例变红
+- **关联功能**: 流程编辑器
+
 ### 00:53 - D1 复查修正：粘贴不搬引用等
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestRecipeDiff.cpp`
 - **修改类型**: 修改（缺陷）

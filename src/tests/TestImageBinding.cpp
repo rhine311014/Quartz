@@ -144,3 +144,41 @@ TEST_CASE("ImageBinding 09-18: 继承来的键指向一个不存在的节点时�
     REQUIRE(bindImageInput(f, reg(), QStringLiteral("形状匹配"), QStringLiteral("卡尺")));
     CHECK(imageFromOf(f, QStringLiteral("卡尺")) == QStringLiteral("相机A.image"));
 }
+
+// 20260926 ZJH D1-R1/R2：删线之后下游的输入图该改读哪张。复查撞过的两处：剩下的线里明明还有谁供着原来那张图也被改绑走；
+// 首个剩下的前驱出不了图就放弃、不看后面能出图的
+TEST_CASE("D1-R2: rebindKeyAfterDisconnect——还有谁供着就不动；改读第一条出得了图的链") {
+    Flow f;
+    FlowNode src = mk(QStringLiteral("图像源"), QStringLiteral("ImageSource"));
+    FlowNode pre = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));
+    pre.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode loc = mk(QStringLiteral("定位"), QStringLiteral("ShapeMatch"));   // 不出图：沿自己的输入图键继承
+    loc.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    FlowNode jud = mk(QStringLiteral("判定"), QStringLiteral("Judge"));        // 不出图也不吃图、没有前驱：一张图都给不出
+    FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    f.nodes << src << pre << loc << jud << cal;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("定位")}
+            << FlowEdge{QStringLiteral("判定"), QStringLiteral("卡尺")} << FlowEdge{QStringLiteral("定位"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("预处理"), QStringLiteral("卡尺")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")};
+    REQUIRE(imageKeyForUpstream(f, reg(), QStringLiteral("判定")).isEmpty());   // 夹具前提：判定一张图都给不出
+    // 删「定位→卡尺」：卡尺读的 预处理.image 仍由「预处理→卡尺」直接供着 → 不动（复查场景）
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("定位"), QStringLiteral("卡尺"),
+                                   {QStringLiteral("判定"), QStringLiteral("预处理"), QStringLiteral("图像源")}).isEmpty());
+    // 复查原场景：排在前面的前驱给的是**别的**图（图像源.image），后面的「预处理」才供着原来那张 → 仍然不动，不能改读前面那张
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("定位"), QStringLiteral("卡尺"),
+                                   {QStringLiteral("图像源"), QStringLiteral("预处理")}).isEmpty());
+    // 删「预处理→卡尺」：定位经同一条链仍给出 预处理.image → 不动
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"),
+                                   {QStringLiteral("判定"), QStringLiteral("定位"), QStringLiteral("图像源")}).isEmpty());
+    // 定位、预处理两条都断了（同一批），剩判定（出不了图，跳过）与图像源 → 改读 图像源.image
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"),
+                                   {QStringLiteral("判定"), QStringLiteral("图像源")}) == QStringLiteral("图像源.image"));
+    // 剩下的一张图都出不了 → 不动（让算子照常报错，不悄悄换一张不相干的）
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"), {QStringLiteral("判定")}).isEmpty());
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"), {}).isEmpty());
+    // 下游读的本来就不是这条线的图 → 不动
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("图像源"), QStringLiteral("卡尺"), {QStringLiteral("预处理")}).isEmpty());
+    // 下游不吃图 → 不动
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("图像源"), QStringLiteral("判定"), {}).isEmpty());
+}
