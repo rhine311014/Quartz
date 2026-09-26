@@ -142,6 +142,9 @@ private:
     // pPendingWires 非空时，被顺手删掉的连线会从这个待删集合里剔除，避免调用方随后二次 delete 同一个指针
     // 20260918 ZJH P1「连线即数据」：连线成功后把下游的「输入图键」绑到上游那条链出的图上（经命令，可撤销）
     void      bindImageInputAfterConnect(const QString& strFrom, const QString& strTo);
+    // 20260926 ZJH D1-R1：断一条线，并把下游改读剩下的首前驱（它正读着这条线上游那条链的图时）——与删中间节点的回绑同一口径。
+    // 不解绑的话：连错线（下游已绑到它）再删掉，应用后下游读一个不再是它上游的节点的图（执行次序不保证它先跑）
+    void      disconnectWithRebind(const QString& strFrom, const QString& strTo);
     QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
     bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线

@@ -213,7 +213,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 画布三条信号：任何写模型的动作之后重算「应用到运行」的高亮；被拒的动作（成环/重名/
     // 锁定期）原样摆进提示区；单选变化转给属性面板与预览
     // 20260907 ZJH 修复轮 1（I5）：高亮取「草稿脏 || 运行待重建」两个事实的或，不再只看 dirty()
-    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] { refreshApplyPending(); refreshFlowList(); });   // 20260914 ZJH M1-T7c：列表跟着模型
+    connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] {
+        refreshApplyPending();
+        refreshFlowList();                       // 20260914 ZJH M1-T7c：列表跟着模型
+        m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：连线绑定 / 删节点回绑生效后撤掉「尚未设定」（有效 extra），角标跟上
+    });
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
     connect(m_pCanvas, &FlowCanvas::nodeSelected, this, &FlowEditController::onNodeSelected);
@@ -438,8 +442,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
-        // 20260926 ZJH D1-A1：面板明确改了输入图键 = 后写者，撤掉画布对它的「待应用」绑定（面板上的是方案名，登记按草稿名）
-        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(m_model.curNameOf(m_pProps->node()));
+        // 20260926 ZJH D1-A1：面板明确改了输入图键 = 后写者，撤掉画布对它的「待应用」绑定（面板上的是方案名，按方案名撤：D1-R1）
+        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(m_pProps->node());
         refreshApplyPending();
         m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
@@ -534,8 +538,8 @@ void FlowEditController::refreshParams() {
 
 void FlowEditController::onExternalParamCommitted(const QString& strStation, const QString& strNode, const QString& strKey) {
     if (strStation == m_strStation) {
-        // 20260926 ZJH D1-A1：信号带的是方案名，登记按草稿名存——换一下（改过名的节点才不同）
-        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(m_model.curNameOf(strNode));
+        // 20260926 ZJH D1-A1：信号带的是方案名，按方案名撤（模型里换草稿名并核对它确实是这个方案节点，D1-R1）
+        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
         refreshApplyPending();                   // 登记撤了 / 方案值变了，按钮高亮跟着变
         m_pCanvas->refreshRecipeUnsetBadges();   // 改参会撤掉方案里的「尚未设定」标记
     }
@@ -546,42 +550,49 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const QString strLive = pDef ? m_model.liveTargetOf(strCur, pDef->flow, nullptr) : QString();
     if (strLive.isEmpty()) return;   // 20260926 ZJH 画布判的时候还是已应用、此刻不是了（不该发生）：什么都不做
-    // 20260926 ZJH 能搬的键才粘（与 B7 推参数同一规则）：文件类会让两个节点共用同一份模板 / 参考图，训练一个就改了另一个
-    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pDef->flow.node(strLive)->strType);
-    abi::ParamSet toWrite;
-    QStringList lstSkipped;
-    for (const abi::ParamSpec& spec : vecSpecs) {
-        if (!params.contains(spec.strKey)) continue;   // 剪贴内容里没有：不碰
-        if (!paramPushable(spec)) { lstSkipped << (spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel); continue; }
-        toWrite.set(spec.strKey, params.value(spec.strKey));
-    }
-    if (toWrite.keys().isEmpty()) {
-        m_pToolBar->setHint(QStringLiteral("没有可粘的参数（文件 / 区域 / 模板类参数不在节点间搬）"), true);
+    // 20260926 ZJH D1-R1：直写方案 = 改产线参数，与属性面板同一道权限闸（画布右键菜单在降权后可能还开着）
+    if (!PermGuard::instance().can(Capability::EditParams)) {
+        m_pToolBar->setHint(QStringLiteral("当前身份不能改参数，粘贴没有写入"), true);
         return;
     }
+    // 20260926 ZJH 能搬的键才粘（planParamTransplant）：文件类会让两个节点共用同一份模板 / 参考图；节点引用是草稿名空间的，
+    // 直写方案会让产线立刻读不到图或读错节点——引用随拓扑，由连线与「选…」来定
+    const QString strType = pDef->flow.node(strLive)->strType;
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(strType);
+    const ParamTransplant plan = planParamTransplant(strType, vecSpecs, params);
+    if (plan.params.keys().isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("没有可粘的参数（文件 / 区域 / 模板类与节点引用不在节点间搬）"), true);
+        return;
+    }
+    // 20260926 ZJH D1-R1：方案里没写的键（稀疏配方）按规格缺省在跑——「粘贴之前的值」就是缺省值，撤销要把它写回来，
+    // 不能当成「原先没有这个键」不还原（那样产线一直留着粘贴值）
+    QHash<QString, QVariant> mapDefaults;
+    for (const abi::ParamSpec& spec : vecSpecs) mapDefaults.insert(spec.strKey, spec.varDefault);
     // 20260926 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点
-    auto fnRead = [this, strCur](const QString& strKey) -> QVariant {
+    auto fnRead = [this, strCur, mapDefaults](const QString& strKey) -> QVariant {
         const vision::StationDef* p = m_solution.station(m_strStation);
         const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
         const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);
-        return (pNode && pNode->params.contains(strKey)) ? pNode->params.value(strKey) : QVariant();
+        if (!pNode) return QVariant();
+        return pNode->params.contains(strKey) ? pNode->params.value(strKey) : mapDefaults.value(strKey);
     };
     auto fnWrite = [this, strCur](const QString& strKey, const QVariant& value, QString* pErr) -> bool {
         const vision::StationDef* p = m_solution.station(m_strStation);
         const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
         if (strL.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点不在方案里"); return false; }
         if (!m_solution.setParam(m_strStation, strL, strKey, value, m_registry, pErr)) return false;   // 校验 / 钳位 / 热更新 / 审计
-        // 20260926 ZJH 与面板提交同一套后续：输入图键是后写者（撤掉画布登记）、刷新面板与另外两个窗口
-        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(strCur);
-        m_pProps->refresh();
+        m_pProps->refresh();                              // 与面板提交同一套后续：刷新面板与另外两个窗口
         emit paramCommitted(m_strStation, strL, strKey);
         return true;
     };
-    auto* pCmd = new LiveParamsCommand(strCur, toWrite, fnRead, fnWrite);
-    m_model.pushCommand(pCmd);   // push 立刻 redo：逐键写方案
+    auto* pCmd = new LiveParamsCommand(strCur, plan.params, fnRead, fnWrite);
+    m_model.pushCommand(pCmd);   // push 立刻 redo：逐键写方案（值没变的键不写）
     // 20260926 ZJH 说清楚写了几项、跳过什么、哪些被拒（push 之后同一语句里读一次结果，命令归撤销栈所有）
-    QString strHint = QStringLiteral("已把 %1 项参数写进「%2」（立即生效，Ctrl+Z 可撤）").arg(pCmd->writtenKeys().size()).arg(strCur);
-    if (!lstSkipped.isEmpty()) strHint += QStringLiteral("；文件 / 区域 / 模板类不粘：%1").arg(lstSkipped.join(QStringLiteral("、")));
+    QString strHint = pCmd->writtenKeys().isEmpty()
+                          ? QStringLiteral("「%1」的参数本来就是这些值，没有写入").arg(strCur)
+                          : QStringLiteral("已把 %1 项参数写进「%2」（立即生效，Ctrl+Z 可撤）").arg(pCmd->writtenKeys().size()).arg(strCur);
+    if (!plan.lstRefs.isEmpty()) strHint += QStringLiteral("；节点引用随连线定、不粘：%1").arg(plan.lstRefs.join(QStringLiteral("、")));
+    if (!plan.lstFileLike.isEmpty()) strHint += QStringLiteral("；文件 / 区域 / 模板类不粘：%1").arg(plan.lstFileLike.join(QStringLiteral("、")));
     if (!pCmd->failedLines().isEmpty()) strHint += QStringLiteral("；被拒：%1").arg(pCmd->failedLines().join(QStringLiteral("；")));
     m_pToolBar->setHint(strHint, !pCmd->failedLines().isEmpty());
     refreshApplyPending();
@@ -1012,6 +1023,7 @@ void FlowEditController::retryRebuild() {
     const QString strSelected = m_pCanvas->selectedNode();
     showNodeIfApplied(strSelected.isEmpty() ? m_strPreviewNode : strSelected);
     m_pToolBar->setHint(QStringLiteral("已应用并重建"), false);   // 20260907 ZJH 终审 I2：本方法只在真重建成功时走到这里，措辞与 applyTopology 的同款分支一致
+    m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
     emit topologyApplied(m_strStation);
 }
 
@@ -1146,6 +1158,7 @@ bool FlowEditController::applyTopology() {
                           : bNeedRebuild  ? QStringLiteral("已应用")
                                           : QStringLiteral("已应用（仅版面）");
     m_pToolBar->setHint(strDone, false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
+    m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
     emit topologyApplied(m_strStation);
     return true;
 }

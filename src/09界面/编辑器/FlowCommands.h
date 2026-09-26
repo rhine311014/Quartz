@@ -120,6 +120,9 @@ private:
     QString m_strOld, m_strNew;
     bool    m_bSkipFirstRedo;
     QHash<QString, abi::ParamSet> m_snapBefore;   // 20260925 ZJH B2：空 = 老调用方没给，撤销退回反向改名（旧行为）
+    // 20260926 ZJH D1-R1：改名那一刻的应用世代。撤销时世代变了（中间应用过），整份快照是装载时的旧草稿值，会冲掉跨世代撤销刚写回
+    // 并登记的输入图键——那时登记着的节点保留当前输入图键（按改名反向换回旧名），别的照旧整份还原
+    int     m_nGenAtRedo = 0;
 };
 
 // 20260914 ZJH 改参（画布「粘贴参数」）：redo 先把目标节点**整份**旧参数拍下再逐键覆盖；undo 整份赋回——

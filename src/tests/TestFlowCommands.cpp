@@ -285,6 +285,23 @@ TEST_CASE("D1-A2: LiveParamsCommand 分轮写；撤销只还原仍是粘贴值�
     CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(1.0));
 }
 
+// 20260926 ZJH D1-R1：值本来就是这个的键不写（否则审计一串「从 X 改成 X」、提示里的项数偏大）
+TEST_CASE("D1-R1: LiveParamsCommand 值没变的键不写") {
+    FakeLive live;
+    live.map.insert(QStringLiteral("lower"), 1.0);
+    live.map.insert(QStringLiteral("upper"), 5.0);
+    int nWrites = 0;
+    quartz::abi::ParamSet paste;
+    paste.set(QStringLiteral("lower"), 1.0);    // 一样
+    paste.set(QStringLiteral("upper"), 10.0);   // 不一样
+    LiveParamsCommand cmd(QStringLiteral("卡尺"), paste,
+                          [&live](const QString& k) { return live.read(k); },
+                          [&live, &nWrites](const QString& k, const QVariant& v, QString* pErr) { ++nWrites; return live.write(k, v, pErr); });
+    cmd.redo();
+    CHECK(cmd.writtenKeys() == QStringList{QStringLiteral("upper")});
+    CHECK(nWrites == 1);
+}
+
 // 20260926 ZJH D1-A2：约束始终满足不了的键如实报被拒，其余照写
 TEST_CASE("D1-A2: LiveParamsCommand 写不进的键报被拒，其余照写") {
     FakeLive live;

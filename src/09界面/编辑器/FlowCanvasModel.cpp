@@ -303,9 +303,8 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         break;
     }
     if (!bChained && m_setBaseNames.contains(strOld) && !m_mapLiveToCur.contains(strOld)) m_mapLiveToCur.insert(strOld, strNew);
-    // 20260926 ZJH D1-A1：输入图登记与撤销次数跟着名字走（撤销改名也走这里，挪回去）
+    // 20260926 ZJH D1-A1：输入图登记跟着名字走（撤销改名也走这里，挪回去）。撤销次数按方案名计，改名不动它（D1-R1）
     if (m_setImagePending.remove(strOld)) m_setImagePending.insert(strNew);
-    if (m_mapImageDropSeq.contains(strOld)) m_mapImageDropSeq.insert(strNew, m_mapImageDropSeq.take(strOld));
     if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
     return true;
 }
@@ -388,9 +387,23 @@ QVariant FlowCanvasModel::effectiveParam(const QString& strCur, const QString& s
     return params.contains(strKey) ? params.value(strKey) : QVariant();   // 没有这个键 → invalid（与「值是空串」区分开）
 }
 
+int FlowCanvasModel::imageDropSeq(const QString& strCur) const {
+    const QString strLive = liveNameOf(strCur);
+    return strLive.isEmpty() ? 0 : m_mapImageDropSeq.value(strLive, 0);   // 新节点：方案里没有它，没人能从方案侧改它
+}
+
+void FlowCanvasModel::dropImagePendingLive(const QString& strLive) {
+    const QString strCur = curNameOf(strLive);
+    // 20260926 ZJH D1-R1：草稿里叫这个名字的**正是**这个方案节点才撤它的登记——方案节点在草稿里被删了、名字被别的节点改名占了时，
+    // curNameOf 给回的是那个别的节点，撤了就误伤
+    if (liveNameOf(strCur) == strLive) m_setImagePending.remove(strCur);
+    ++m_mapImageDropSeq[strLive];   // 节点在草稿里被删着也照计：撤销删除时据此不复活登记
+}
+
 void FlowCanvasModel::dropImagePending(const QString& strCur) {
-    m_setImagePending.remove(strCur);
-    ++m_mapImageDropSeq[strCur];   // 20260926 ZJH D1-A1：节点不在草稿里也照计——删着的节点方案里可能仍在被改（撤销删除时据此不复活登记）
+    const QString strLive = liveNameOf(strCur);
+    if (strLive.isEmpty()) { m_setImagePending.remove(strCur); return; }   // 新节点：只撤登记（没有方案侧写入可言）
+    dropImagePendingLive(strLive);
 }
 
 bool FlowCanvasModel::pendingDiffersFromLive(const vision::Flow& liveFlow) const {

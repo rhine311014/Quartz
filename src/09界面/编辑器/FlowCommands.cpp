@@ -1,6 +1,7 @@
 // 20260914 ZJH M1-T7：画布草稿的撤销/重做命令（见 FlowCommands.h 头注）
 #include "FlowCommands.h"
 #include "FlowCanvasModel.h"
+#include "NodeRefs.h"   // 20260926 ZJH D1-R1：撤销改名时把保留的输入图键反向换名
 
 namespace quartz::ui {
 
@@ -101,10 +102,12 @@ void DisconnectCommand::undo() {
 // ---------------------------------------------------------------- 改名
 RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied,
                                      const QHash<QString, abi::ParamSet>& snapBefore, QUndoCommand* pParent)
-    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore) {
+    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore),
+      m_nGenAtRedo(model.appliedGen()) {   // 20260926 ZJH D1-R1：先做后记时第一次 redo 跳过，世代在这里就记下
     setText(QStringLiteral("重命名「%1」→「%2」").arg(strOld, strNew));
 }
 void RenameNodeCommand::redo() {
+    m_nGenAtRedo = m_model.appliedGen();
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
     QString strErr;
     if (!m_model.renameNode(m_strOld, m_strNew, &strErr)) setObsolete(true);
@@ -117,7 +120,22 @@ void RenameNodeCommand::undo() {
     }
     // 20260925 ZJH B2：名字与连线改回去，参数整份还原成改名之前那一刻——"撤销"就是回到之前，不是再做一次反向改写
     m_model.renameNode(m_strNew, m_strOld, &strErr, false);
+    // 20260926 ZJH D1-R1：跨过一次应用时，登记着的节点保留当前输入图键（见头文件 m_nGenAtRedo）。同一世代里按后进先出，
+    // 快照就是精确的，不必也不该动（反向改写会把恰好叫新名的悬空引用改错）
+    QHash<QString, QPair<QString, QVariant>> mapKeep;   // 节点名 → (类型, 当前输入图键)
+    if (m_model.appliedGen() != m_nGenAtRedo) {
+        for (const vision::FlowNode& n : m_model.flow().nodes) {
+            if (m_model.imagePending(n.strName) && n.params.contains(QStringLiteral("imageFrom")))
+                mapKeep.insert(n.strName, {n.strType, n.params.value(QStringLiteral("imageFrom"))});
+        }
+    }
     m_model.restoreParamsSnapshot(m_snapBefore);
+    for (auto it = mapKeep.constBegin(); it != mapKeep.constEnd(); ++it) {
+        abi::ParamSet ps;
+        ps.set(QStringLiteral("imageFrom"), it.value().second);
+        vision::rewriteNodeRefs(it.value().first, ps, vision::NodeNameMap{{m_strNew, m_strOld}});   // 引用了被改名节点的换回旧名
+        m_model.setDraftParam(it.key(), QStringLiteral("imageFrom"), ps.value(QStringLiteral("imageFrom")));
+    }
 }
 
 // ---------------------------------------------------------------- 改参
@@ -242,7 +260,10 @@ void LiveParamsCommand::redo() {
     m_mapStored.clear();
     QVector<QPair<QString, QVariant>> vecItems;
     for (const QString& strKey : m_params.keys()) {
-        m_mapBefore.insert(strKey, m_fnRead(strKey));
+        const QVariant varNow = m_fnRead(strKey);
+        // 20260926 ZJH D1-R1：值本来就是这个的键不写——否则审计一串「从 X 改成 X」、热更新白做、提示里的项数偏大
+        if (varNow.isValid() && varNow == m_params.value(strKey)) continue;
+        m_mapBefore.insert(strKey, varNow);
         vecItems.push_back({strKey, m_params.value(strKey)});
     }
     m_lstWritten = writeRounds(vecItems, &m_lstFailed);

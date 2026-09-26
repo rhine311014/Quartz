@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 00:53 - D1 复查修正：粘贴不搬引用等
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestRecipeDiff.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 4fe74af + 3d3fdda 做对抗复查（workflow wf_4fb9da8c-d2f，4 视角 23 条候选、每条 3 个反驳者），确认 20 条（去重后 high 1 / medium 5 / low 若干），驳回 3 条，全修或裁定。① high：粘贴参数到已应用节点把草稿名空间的节点引用原样热写进方案——新增 planParamTransplant，节点引用（NodeRefs 那张表）与文件类一样不搬，引用随连线与「选…」定（顺带消掉「撤销粘贴丢输入图登记」「跨应用撤销写回旧引用」两组）。② 稀疏配方里没写的键按规格缺省当「粘贴前的值」，撤销照样还原；值没变的键不写；粘贴过「编辑参数」权限闸。③ 撤销计数改按方案名计（dropImagePendingLive），改名 / 删了再占名不再串到别的节点上。④ 跨过一次应用撤销改名时，登记着的节点保留当前输入图键，不被装载时的快照冲掉。⑤ 删线连带改绑下游输入图（disconnectWithRebind，与删中间节点同一口径）。⑥ 「尚未设定」角标在连线 / 回绑与应用之后刷新。⑦ 补跨应用的删中间节点回绑用例，把宏外传入的旧值钉住。三处变异（去掉撤销改名保留、按方案名撤销不核身份、旧值 redo 里现算）各有对应用例变红
+- **关联功能**: 流程编辑器
+
 ### 00:04 - 画布改已有节点参数不再被应用丢掉
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowCommands.cpp`
 - **修改类型**: 修改（缺陷）

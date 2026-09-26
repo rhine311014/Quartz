@@ -188,3 +188,26 @@ TEST_CASE("B7 推参数: 对比行的可推标记") {
     CHECK(countKind(r, RecipeDiffKind::Changed) == 3);
 }
 
+// 20260926 ZJH D1-R1：画布「粘贴参数」到已应用节点直写方案时，节点引用（草稿名空间，可能指向没应用的新节点或改过名的节点）
+// 与文件类一样不搬；剪贴内容里没有的键不碰
+TEST_CASE("D1-R1: planParamTransplant——节点引用与文件类不搬，数值照搬") {
+    abi::ParamSet clip;
+    clip.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));   // 草稿里的新节点
+    clip.set(QStringLiteral("threshold"), 35.0);
+    const ParamTransplant cal = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip);
+    CHECK_FALSE(cal.params.contains(QStringLiteral("imageFrom")));
+    CHECK(cal.params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(35.0));
+    CHECK(cal.lstRefs.contains(QStringLiteral("输入图键")));
+    CHECK(cal.params.keys().size() == 1);   // 剪贴内容里没有的键不补
+    abi::ParamSet clipJudge;
+    clipJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺;新卡尺"));
+    const ParamTransplant jud = planParamTransplant(QStringLiteral("Judge"), reg().paramSpecs(QStringLiteral("Judge")), clipJudge);
+    CHECK(jud.params.keys().isEmpty());
+    CHECK(jud.lstRefs.contains(QStringLiteral("参与节点")));
+    abi::ParamSet clipSrc;
+    clipSrc.set(QStringLiteral("imageFile"), QStringLiteral("D:/a.bmp"));
+    const ParamTransplant src = planParamTransplant(QStringLiteral("ImageSource"), reg().paramSpecs(QStringLiteral("ImageSource")), clipSrc);
+    CHECK(src.params.keys().isEmpty());
+    CHECK(src.lstFileLike.size() == 1);   // 文件类
+}
+

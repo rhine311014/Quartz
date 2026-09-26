@@ -703,3 +703,85 @@ TEST_CASE("D1-A1: 原先没有输入图键时撤销删键；登记生效时撤�
     CHECK_FALSE(merged.node(QStringLiteral("卡尺"))->params.contains(QStringLiteral("imageFrom")));
     CHECK(merged.node(QStringLiteral("卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());   // 没登记：标记照方案
 }
+
+// 20260926 ZJH D1-R1：撤销登记按**方案名**——面板信号带方案名；草稿里新节点占了改走的旧名时，方案侧写那个旧名不能误伤新节点
+TEST_CASE("D1-R1: 按方案名撤销登记——命中改过名的节点，不误伤占了旧名的新节点") {
+    Flow live = b2LiveFlow();
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    const QString strNew = m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0);   // 新节点占了旧名
+    REQUIRE(strNew == QStringLiteral("卡尺"));
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("左卡尺"), QStringLiteral("预处理.image"), QStringLiteral("图像源.image")));
+    m.pushCommand(new SetImageInputCommand(m, strNew, QStringLiteral("预处理.image"), QStringLiteral("图像源.image")));
+    m.dropImagePendingLive(QStringLiteral("卡尺"));   // 面板改了方案里的「卡尺」（= 草稿里的左卡尺）
+    CHECK_FALSE(m.imagePending(QStringLiteral("左卡尺")));
+    CHECK(m.imagePending(strNew));                   // 新卡尺不是方案里那个节点：不碰
+    CHECK(m.imageDropSeq(QStringLiteral("左卡尺")) == 1);
+    CHECK(m.imageDropSeq(strNew) == 0);              // 计数按方案名，不串到新节点上
+
+    // 方案里的「卡尺」在草稿里被删了，另一个方案节点「卡尺2」改名占了「卡尺」：设置窗口改的是方案里的卡尺（草稿里已删），
+    // 不能撤掉草稿里现在叫「卡尺」的那个（它是方案里的卡尺2）
+    Flow live2 = b2LiveFlow();
+    FlowNode cal2; cal2.strName = QStringLiteral("卡尺2"); cal2.strType = QStringLiteral("Caliper");
+    cal2.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    live2.nodes << cal2;
+    FlowCanvasModel m2;
+    m2.load(live2, registry());
+    m2.setLiveFlowProvider([&live2] { return &live2; });
+    REQUIRE(m2.removeNode(QStringLiteral("卡尺")));
+    REQUIRE(m2.renameNode(QStringLiteral("卡尺2"), QStringLiteral("卡尺"), &strErr));
+    m2.pushCommand(new SetImageInputCommand(m2, QStringLiteral("卡尺"), QStringLiteral("预处理.image"), QStringLiteral("图像源.image")));
+    m2.dropImagePendingLive(QStringLiteral("卡尺"));
+    CHECK(m2.imagePending(QStringLiteral("卡尺")));   // 它是方案里的卡尺2：登记保留
+    CHECK(mergedImage(m2, live2, QStringLiteral("卡尺")) == QStringLiteral("预处理.image"));
+}
+
+// 20260926 ZJH D1-R1：跨过一次应用的撤销改名——整份快照是装载时的旧草稿值，不能冲掉跨世代撤销刚写回并登记的输入图键
+TEST_CASE("D1-R1: 应用之后连撤连线与改名，卡尺回到面板设的输入图") {
+    Flow cur = b2LiveFlow();
+    FlowCanvasModel m;
+    m.load(cur, registry());
+    m.setLiveFlowProvider([&cur] { return &cur; });
+    cur.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("滤波.image"));   // 面板改的（草稿仍是 图像源.image）
+    m.pushCommand(new RenameNodeCommand(m, QStringLiteral("判定"), QStringLiteral("总判定"), false, m.paramsSnapshot()));
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("预处理.image"), m.effectiveParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom"))));
+    cur = m.flowForApply(cur);   // 应用
+    m.markApplied();
+    REQUIRE(cur.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));
+    m.undoStack()->undo();   // 撤连线（跨世代）：写回 滤波.image 并登记
+    m.undoStack()->undo();   // 撤改名（跨世代）：快照里 卡尺 是装载时的 图像源.image，登记着的不能被冲掉
+    CHECK(m.flow().node(QStringLiteral("判定")) != nullptr);
+    CHECK(mergedImage(m, cur, QStringLiteral("卡尺")) == QStringLiteral("滤波.image"));
+}
+
+// 20260926 ZJH D1-R1：跨过一次应用再撤销「改名后删中间节点（回绑）」——这条路径要用宏外传入的旧有效值（草稿名 前处理.image）；
+// 在 redo 里现算会拿到擦过映射后的方案名 预处理.image（同世代的用例走的是原样还原，钉不住这一点）
+TEST_CASE("D1-R1: 应用之后撤销删中间节点，下游读回改名后的上游") {
+    Flow cur;
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    FlowNode pre; pre.strName = QStringLiteral("预处理"); pre.strType = QStringLiteral("Preprocess");
+    pre.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    cur.nodes << src << pre << cal;
+    cur.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("卡尺")};
+    FlowCanvasModel m;
+    m.load(cur, registry());
+    m.setLiveFlowProvider([&cur] { return &cur; });
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("预处理"), QStringLiteral("前处理"), &strErr));
+    const QString strOld = m.imageInputOf(QStringLiteral("卡尺"));
+    REQUIRE(strOld == QStringLiteral("前处理.image"));
+    m.undoStack()->beginMacro(QStringLiteral("删除「前处理」"));
+    m.pushCommand(new RemoveNodeCommand(m, QStringLiteral("前处理")));
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image"), strOld));
+    m.undoStack()->endMacro();
+    cur = m.flowForApply(cur);   // 应用：方案里没有前处理了，卡尺读 图像源.image
+    m.markApplied();
+    m.undoStack()->undo();
+    REQUIRE(m.flow().node(QStringLiteral("前处理")) != nullptr);   // 节点作为新节点回来
+    CHECK(mergedImage(m, cur, QStringLiteral("卡尺")) == QStringLiteral("前处理.image"));
+}

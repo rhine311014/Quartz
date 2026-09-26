@@ -521,7 +521,7 @@ void FlowCanvas::deleteSelection() {
             removeNodeInternal(pNode->nodeName(), &setWires);
         }
         for (WireItem* pWire : setWires) {
-            m_pModel->pushCommand(new DisconnectCommand(*m_pModel, pWire->fromNode(), pWire->toNode()));   // 20260914 ZJH M1-T7
+            disconnectWithRebind(pWire->fromNode(), pWire->toNode());   // 20260914 ZJH M1-T7 经命令断；20260926 ZJH D1-R1 连带改绑下游输入图
             m_vecWires.removeAll(pWire);
             delete pWire;
         }
@@ -530,6 +530,31 @@ void FlowCanvas::deleteSelection() {
     viewport()->update();   // 屏蔽期间场景发出的增量脏区可能丢失，补一帧全画（同 restoreLockedSelection 的理由）
     onSelectionChanged();   // 手工播报最终选中态（一般是空），补上被屏蔽掉的那一次
     emit modelChanged();
+}
+
+void FlowCanvas::disconnectWithRebind(const QString& strFrom, const QString& strTo) {
+    // 20260926 ZJH D1-R1：算要不要改绑、改绑到哪，都在断线**之前**按有效流程算（断了就问不到这条线的上游了）
+    QString strRebind, strOld;
+    if (m_pRegistry && nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo)) && !imageInputIsMultiKey(*m_pRegistry, nodeTypeOf(strTo))) {
+        const vision::Flow flowEff = m_pModel->effectiveFlow();
+        const vision::FlowNode* pDown = flowEff.node(strTo);
+        strOld = pDown ? pDown->params.value(QStringLiteral("imageFrom")).toString() : QString();
+        const QString strFromKey = imageKeyForUpstream(flowEff, *m_pRegistry, strFrom);
+        if (!strOld.isEmpty() && strOld == strFromKey) {   // 下游正读着这条线上游那条链的图
+            QStringList lstPreds = m_pModel->flow().predecessors(strTo);
+            lstPreds.removeAll(strFrom);   // 断线之后剩下的前驱
+            // 没有剩下的前驱就保持原值，让算子照常报错——比悄悄换成一张不相干的图诚实（同删节点回绑）
+            if (!lstPreds.isEmpty()) strRebind = imageKeyForUpstream(flowEff, *m_pRegistry, lstPreds.first());
+        }
+    }
+    const bool bRebind = !strRebind.isEmpty() && strRebind != strOld;
+    if (bRebind) m_pModel->undoStack()->beginMacro(QStringLiteral("断开 %1 → %2").arg(strFrom, strTo));
+    m_pModel->pushCommand(new DisconnectCommand(*m_pModel, strFrom, strTo));   // 20260914 ZJH M1-T7：经命令断
+    if (bRebind) {
+        m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strRebind, strOld));   // 旧有效值宏外算好传入
+        m_pModel->undoStack()->endMacro();
+        emit hinted(QStringLiteral("「%1」的输入图改接到 %2").arg(strTo, strRebind));
+    }
 }
 
 void FlowCanvas::deleteWire(WireItem* pWire) {
@@ -545,7 +570,7 @@ void FlowCanvas::deleteWire(WireItem* pWire) {
         emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除"));
         return;
     }
-    m_pModel->pushCommand(new DisconnectCommand(*m_pModel, pWire->fromNode(), pWire->toNode()));   // 20260914 ZJH M1-T7：经命令断
+    disconnectWithRebind(pWire->fromNode(), pWire->toNode());   // 20260914 ZJH M1-T7 经命令断；20260926 ZJH D1-R1 连带改绑下游输入图
     m_vecWires.removeAll(pWire);
     delete pWire;
     emit modelChanged();

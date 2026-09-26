@@ -144,10 +144,14 @@ public:
     abi::ParamSet effectiveParams(const QString& strCur) const;   // 某节点的有效参数（节点不在 → 空集）
     QVariant      effectiveParam(const QString& strCur, const QString& strKey) const;   // 没有这个键 → invalid
     bool imagePending(const QString& strCur) const { return m_setImagePending.contains(strCur); }
-    int  imageDropSeq(const QString& strCur) const { return m_mapImageDropSeq.value(strCur, 0); }   // 被方案侧撤销过几次
+    // 被方案侧撤销过几次。20260926 ZJH D1-R1：按**方案名**计（同一应用世代里方案名不变），草稿名会随改名、删了又拖入同名而串到别的节点上
+    int  imageDropSeq(const QString& strCur) const;
     void markImagePending(const QString& strCur) { m_setImagePending.insert(strCur); }   // 命令用
     void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); } // 命令用（不计撤销次数）
-    void dropImagePending(const QString& strCur);   // 方案侧后写了它的输入图键：撤掉登记并计一次（撤销命令据此不复活）
+    // 方案侧后写了方案节点 strLive 的输入图键（面板 / 设置窗口 / 运行画面的信号带的是方案名）：撤掉对应草稿节点的登记并计一次。
+    // 草稿里叫 curNameOf(strLive) 的若不是它（它被删了、名字被别的节点占了），不碰那个节点，只计数
+    void dropImagePendingLive(const QString& strLive);
+    void dropImagePending(const QString& strCur);   // 按草稿名（测试与画布内部用）：等价于 dropImagePendingLive(liveNameOf(strCur))
     // 有没有登记的输入图键与方案此刻的值不同——草稿本身可能没变（草稿是装载时的旧值，恰好等于要绑的键），
     // 只看 dirty() 会漏掉「应用按钮不亮、应用了也不重建」
     bool pendingDiffersFromLive(const vision::Flow& liveFlow) const;
@@ -193,7 +197,7 @@ private:
     RenameHook              m_fnRenamed;         // 20260926 ZJH P3 复查 R13：见 setRenameHook
     LiveFlowFn              m_fnLiveFlow;        // 20260926 ZJH D1-A1：见 setLiveFlowProvider
     QSet<QString>           m_setImagePending;   // 20260926 ZJH D1-A1：输入图键登记为「画布待应用」的草稿节点名（load / markApplied 清空）
-    QHash<QString, int>     m_mapImageDropSeq;   // 20260926 ZJH D1-A1：草稿名 → 被方案侧撤销登记的次数（只增不清；随改名挪）
+    QHash<QString, int>     m_mapImageDropSeq;   // 20260926 ZJH D1-A1/R1：**方案名** → 被方案侧撤销登记的次数（只增不清）
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
     QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };

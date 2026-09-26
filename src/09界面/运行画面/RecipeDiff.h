@@ -76,4 +76,15 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
 // 按钮（不是参数）、多模板清单与跟着模板走的参数组
 bool paramPushable(const abi::ParamSpec& spec);
 
+// 20260926 ZJH D1-R1：画布「粘贴参数」到**已应用**节点（直写方案）时，剪贴内容里哪些键能搬。在 paramPushable 之外再挡掉
+// **节点引用**（NodeRefs 那张表：输入图键、nodeA/nodeB、判定 useNodes 与规则字段、发送模板、PLC 写表）——剪贴内容是草稿名
+// 空间的（复制时取的是有效值），引用的可能是还没应用的新节点或改过名的节点，直写方案会立刻热更新到产线、读不到图或读错节点。
+// 引用本来就随拓扑，由连线与「选…」来定。规格里没有的键不搬（剪贴自同类型节点，正常不会有）
+struct ParamTransplant {
+    abi::ParamSet params;        // 能直写方案的键
+    QStringList   lstFileLike;   // 挡掉的文件 / 目录 / 区域 / 按钮 / 模板类（给提示用的中文名）
+    QStringList   lstRefs;       // 挡掉的节点引用（中文名）
+};
+ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip);
+
 }
