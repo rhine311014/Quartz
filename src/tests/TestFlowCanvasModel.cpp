@@ -432,3 +432,32 @@ TEST_CASE("P3 复查 R11: 删掉改过名的节点擦掉映射，撤销删除放
     CHECK(merged.node(QStringLiteral("卡尺2"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(66.0));
 }
 
+// 20260926 ZJH P3 复查 R13（medium）：改名 → 删 → 拖入同名新节点 → **应用** → 撤销两步。撤销删除放回拍照时的映射
+// {卡尺→左卡尺}，可应用之后方案里的「卡尺」已经是那个新节点——恢复出来的老节点被绑到它上面。世代号不一致就不放回。
+// 另：改名钩子在改名与撤销改名时各触发一次（宿主据此给试跑值表换前缀）
+TEST_CASE("P3 复查 R13: 应用之后撤销删除不回放过期映射；改名钩子") {
+    FlowCanvasModel m;
+    m.load(b2LiveFlow(), registry());
+    QStringList lstHook;
+    m.setRenameHook([&lstHook](const QString& strOld, const QString& strNew) { lstHook << strOld + QLatin1Char('>') + strNew; });
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("卡尺"), QStringLiteral("左卡尺"), &strErr));
+    RemoveNodeCommand cmd(m, QStringLiteral("左卡尺"));
+    cmd.redo();
+    REQUIRE(m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0) == QStringLiteral("卡尺"));
+    m.markApplied();                                   // 应用：方案里的「卡尺」从此是这个新节点
+    Flow live = m.flow();
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 77.0);   // 应用后有人改了新卡尺
+    REQUIRE(m.removeNode(QStringLiteral("卡尺")));    // 撤销「加节点」
+    cmd.undo();                                        // 撤销「删除」：老节点回来，但「它在方案里叫卡尺」已经过期
+    CHECK(m.liveNameOf(QStringLiteral("左卡尺")) == QStringLiteral("左卡尺"));   // 修复前：「卡尺」→ 绑到新节点
+    const Flow merged = m.flowForApply(live);
+    REQUIRE(merged.node(QStringLiteral("左卡尺")));
+    CHECK(merged.node(QStringLiteral("左卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(20.0));   // 快照参数，不是 77
+    // 钩子：改名一次、撤销一次
+    RenameNodeCommand rn(m, QStringLiteral("左卡尺"), QStringLiteral("甲"));
+    rn.redo();
+    rn.undo();
+    CHECK(lstHook == QStringList{QStringLiteral("卡尺>左卡尺"), QStringLiteral("左卡尺>甲"), QStringLiteral("甲>左卡尺")});
+}
+

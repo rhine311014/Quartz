@@ -211,8 +211,13 @@ void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
     // RecordView.h 类头注释）显示「—」，与其它面板"未知用破折号"的既有约定一致（TopBar::refreshCameraChip 同款）。
     // 显式构造空 QVector 而不是在三元表达式里写裸花括号——`cond ? v.pDisplay->items : {}` 这种写法里 `{}`
     // 不是一个有类型的表达式，不能直接作为条件运算符的第三操作数，写成局部变量更保险也更清楚
-    const QVector<abi::CheckItem> vecItems = v.pDisplay ? v.pDisplay->items : QVector<abi::CheckItem>{};
-    const QVector<CheckItemRow> vecRows = checkItemRows(vecItems, strNode);
+    // 20260926 ZJH P3 复查 R13：检查项整份留着，setNode 换节点时按新节点重筛（标题、过滤、摘要三者说的必须是同一个节点）
+    m_vecLastItems = v.pDisplay ? v.pDisplay->items : QVector<abi::CheckItem>{};
+    refreshSummary();
+}
+
+void PreviewStrip::refreshSummary() {
+    const QVector<CheckItemRow> vecRows = checkItemRows(m_vecLastItems, m_strNode);
     if (vecRows.isEmpty()) {
         m_pSummary->setChipText(QStringLiteral("—"));
         return;
@@ -229,6 +234,7 @@ void PreviewStrip::setNode(const QString& strNode) {
     m_strNode = strNode;
     refreshTitle();
     m_pView->setNodeFilter(strNode);   // 过滤与标题说的是同一个节点；setNodeFilter 自己会重画
+    refreshSummary();                  // 20260926 ZJH P3 复查 R13：摘要也按这个节点重筛，不挂着上一个节点的实测值
 }
 
 void PreviewStrip::setRoiButtonsVisible(bool bVisible) {

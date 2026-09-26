@@ -99,6 +99,7 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     m_mapLiveToCur.clear();         // 20260925 ZJH B2：刚从方案装进来，名字一一对应
     m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：方案里有的节点名
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
+    ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
     m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
 }
 
@@ -127,7 +128,8 @@ QHash<QString, QString> FlowCanvasModel::liveMappingsOf(const QString& strCur) c
     return map;
 }
 
-void FlowCanvasModel::restoreLiveMappings(const QHash<QString, QString>& map) {
+void FlowCanvasModel::restoreLiveMappings(const QHash<QString, QString>& map, int nAppliedGen) {
+    if (nAppliedGen != m_nAppliedGen) return;   // 20260926 ZJH P3 复查 R13：拍照之后装载 / 应用过，条目指的已不是同一个方案节点
     for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
         if (m_flow.node(it.value())) m_mapLiveToCur.insert(it.key(), it.value());   // 值指的节点得真在草稿里（撤销删除之后它在）
     }
@@ -172,6 +174,7 @@ void FlowCanvasModel::markApplied() {
     m_mapLiveToCur.clear();         // 20260925 ZJH B2：方案里的名字从此就是草稿里的名字
     m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：应用之后方案里有的就是草稿里现有的这些
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
+    ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
 }
 
 QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
@@ -265,6 +268,7 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         break;
     }
     if (!bChained && m_setBaseNames.contains(strOld) && !m_mapLiveToCur.contains(strOld)) m_mapLiveToCur.insert(strOld, strNew);
+    if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
     return true;
 }
 

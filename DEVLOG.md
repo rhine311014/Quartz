@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 13:56 - P3 复查 R13 改名映射世代与预览同源
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 R11 / R12 再做一轮对抗复查（workflow wf_3d17545b-0f7），确认 4 条（3 medium / 1 low）全修。① medium：改名→删→拖入同名→应用→撤销两步，撤销删除放回拍照时的映射，恢复出来的老节点被绑到方案里的新节点上——模型加应用世代号（load / markApplied 各 ++），放回前核对。② low：试跑之后再改名，「选…」值列按方案名换草稿名查到的是旧前缀——模型加改名钩子，控制器给试跑值表与图表换前缀（撤销改名也触发）。③ medium：setNode 只换标题与过滤，底部摘要仍是上一个节点的——检查项整份留着，refreshSummary 按当前节点重筛。④ medium：运行入口先换选中、闸门在后（忙态被拒选中已换），跑完又按派工时的节点回写预览——选中挪到 runLocal 过完闸门之后，完成时预览按此刻选中的节点写
+- **关联功能**: 流程编辑器
+
 ### 13:44 - 把勾选的参数写入其它配方
 - **修改文件**: `src/09界面/运行画面/RecipePush.h/.cpp`（新增）, `src/09界面/运行画面/RecipePushDialog.h/.cpp`（新增）, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestRecipePush.cpp`（新增）, `src/tests/TestRecipeDiff.cpp`
 - **修改类型**: 新增/修改

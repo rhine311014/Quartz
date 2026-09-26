@@ -3,6 +3,7 @@
 // 是各自独立的实例，互不影响）+ 确定/取消（ROI 编辑期才现身）+ 冻结 + 当前节点的检查项摘要。本类拥有并
 // 直接管理自己的 HalconView 子部件（view() 只是把指针借给 FlowEditController 做 ROI 编辑与训练取当前帧用），
 // 不认识 Solution/FlowCanvasModel——摘要行只从 RecordView::pDisplay 里已经打包好的 CheckItem 取，不反查内核
+#include "CheckItem.h"   // 20260926 ZJH P3 复查 R13：m_vecLastItems
 #include "RecordView.h"
 #include <QString>
 #include <QWidget>
@@ -90,6 +91,7 @@ signals:
 
 private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
+    void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
@@ -103,6 +105,7 @@ private:
     // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
     ElidedChip*  m_pSummary   = nullptr;
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
+    QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
 
     // 20260925 ZJH B5：「底图 | 输入 | 输出」切换器（标题行，缺省隐藏）
     QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏

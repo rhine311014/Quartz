@@ -363,6 +363,20 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 本窗口从此不接 roiAccept/roiCancel 两条信号，按钮若因为别处的改动冒出来就会变成按了没反应的死键。
     // 区域编辑条同理保持缺省的 Hidden（本窗口一次都不调 setRegionBarMode）
     m_pPreview->setRoiButtonsVisible(false);
+    // 20260926 ZJH P3 复查 R13：改名（含撤销改名）后，按跑那一刻的草稿名存键的试跑值表与图表换前缀——
+    // 「选…」的值列（R11 起按方案名 → 草稿名换名再查）、结果页、预览切换器都按当前草稿名查，前缀不换全查不到
+    m_model.setRenameHook([this](const QString& strOld, const QString& strNew) {
+        const QString strFrom = strOld + QLatin1Char('.'), strTo = strNew + QLatin1Char('.');
+        auto rekey = [&](auto& map) {
+            QStringList lstOld;
+            for (auto it = map.cbegin(); it != map.cend(); ++it) if (it.key().startsWith(strFrom)) lstOld << it.key();
+            for (const QString& k : lstOld) map.insert(strTo + k.mid(strFrom.size()), map.take(k));
+        };
+        rekey(m_mapLastScalars);
+        rekey(m_mapLastImages);
+        refreshResultView();
+        applyImageView();
+    });
     // 20260926 ZJH B5 后半：用户点了预览条的「底图 / 输入 / 输出」。记下想看哪张（下一轮自动重跑回来还按它摆），再换画面
     connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
         m_nViewWanted = static_cast<int>(view);
@@ -1032,9 +1046,8 @@ void FlowEditController::onRunToNode(const QString& strNode) {
     // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
     // 跑成整条会让后面那些他此刻不想跑的重算子（形状匹配、大图卡尺）白跑一遍
     if (strNode.isEmpty()) return;
-    // 20260926 ZJH P3 复查 R12：画布右键菜单不先选中就发请求（清单的右键菜单会先选中）——跑的是 X、预览与切换器
-    // 却按还选着的 Y 算。先选中它，三处（选中 / 预览 / 试跑目标）同源；ROI 锁定期 selectNode 会拒绝，随它
-    if (m_pCanvas->selectedNode() != strNode) m_pCanvas->selectNode(strNode);
+    // 20260926 ZJH P3 复查 R12/R13：目标节点的选中在 runLocal 过完全部闸门之后才换（见那里）——原先在这里先换，
+    // 请求被忙态拒掉时选中已经换了，Y 跑完又按 Y 回写预览，三处不同源
     runLocal(strNode);
 }
 
@@ -1043,8 +1056,7 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
-    if (m_pCanvas->selectedNode() != strNode) m_pCanvas->selectNode(strNode);   // 20260926 ZJH P3 复查 R12：同 onRunToNode
-    runLocal(QString(), strNode);
+    runLocal(QString(), strNode);   // 20260926 ZJH P3 复查 R13：选中在 runLocal 里过完闸门再换
 }
 
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly) {
@@ -1098,6 +1110,10 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
                                  : strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
                                                           : QStringLiteral("运行到「%1」…").arg(strStopAfter);
     m_pToolBar->setHint(strRunningHint, false, true);
+    // 20260926 ZJH P3 复查 R12/R13：闸门全过了、这次真的要跑，才把目标节点选中（画布右键菜单不先选中就发请求；
+    // 清单的右键菜单会先选中，这里对它是无操作）。选中会同步换预览标题 / 过滤 / 摘要与切换器，跑完按选中节点回写预览，
+    // 三处同源。整条试跑（目标为空）不动选中；ROI 锁定期 selectNode 会拒绝，随它
+    if (!m_strLocalNode.isEmpty() && m_pCanvas->selectedNode() != m_strLocalNode) m_pCanvas->selectNode(m_strLocalNode);
     m_pLocalRunner->start(req);
 }
 
@@ -1150,7 +1166,10 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         // 就被下一条实时记录冲掉（虽然 m_bLocalResult 已经会挡住 onFlushed，但冻结键的按下态同时也是给用户看的
         // "现在画面不是实时的"这个事实的唯一标记，必须一致）
         m_pPreview->setFrozen(false);
-        m_pPreview->showRecord(result.view, m_strLocalNode.isEmpty() ? m_strPreviewNode : m_strLocalNode);
+        // 20260926 ZJH P3 复查 R13：预览按**此刻选中**的节点写（与结果页、切换器同源）；派工时钉住的 m_strLocalNode
+        // 只用于提示措辞与底部合计（它描述的是「实际跑了什么」，不是「用户此刻在看什么」）。跑的期间用户换选了 Z，
+        // 三处都按 Z；没选中任何节点时退回目标节点
+        m_pPreview->showRecord(result.view, m_strPreviewNode.isEmpty() ? m_strLocalNode : m_strPreviewNode);
         m_pPreview->setFrozen(true);
     }
     // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult

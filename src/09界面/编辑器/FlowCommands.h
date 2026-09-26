@@ -55,6 +55,7 @@ private:
     int                                   m_nIndex = -1;
     QVector<QPair<vision::FlowEdge, int>> m_vecEdges;   // 边 + 它原来在 edges 里的下标（升序）
     QHash<QString, QString>               m_mapLiveErased;   // 20260926 ZJH P3 复查 R11：删节点时被擦掉的「方案名→现名」条目，撤销时放回
+    int                                   m_nAppliedGen = 0;   // 20260926 ZJH P3 复查 R13：拍照时的应用世代，放回前核对
     bool                                  m_bSnapshot = false;
 };
 
