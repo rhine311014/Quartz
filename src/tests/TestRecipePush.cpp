@@ -8,7 +8,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>   // 20260926 ZJH R14：「无改动」比修改时间
 #include <QTemporaryDir>
 
 using namespace quartz;
@@ -101,25 +100,25 @@ TEST_CASE("B7 推参数: 落盘先备份再存，改动记进文件；没有改�
     // 没有改动：不备份、不存。
     // 20260926 ZJH P3 复查 R14：原先接着上面那份写，第二次调用与第一次几乎总在同一秒——备份名相同、已存在就不拷，
     // 重存的内容又与盘上一样，删掉 writePush 的「无改动早退」目录里照样是两个文件，断言平时为空。
-    // 改用一份**还没有任何备份**的新文件，并比字节与修改时间：备份多一个、或文件被重写，都会红，与时钟无关
+    // 改用一份**还没有任何备份**的新文件：备份多出一个就红。
+    // 20260926 ZJH P3 复查 R15：「不重存」也要与时钟无关——盘上存的是**改前**的 makeDoc()（countMax=3），交给 writePush 的是
+    // 已被上面 planPush 就地改成 7 的 doc。只要 writePush 把 doc 存了一遍（哪怕不备份），字节必变。原先盘上与 doc 同内容，
+    // 重存字节一样看不出，只剩受时钟节拍影响的修改时间
     QTemporaryDir dirEmpty;
     REQUIRE(dirEmpty.isValid());
     const QString strPathEmpty = dirEmpty.path() + QStringLiteral("/φ14.recipe.json");
-    REQUIRE_MESSAGE(doc.save(strPathEmpty, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(makeDoc().save(strPathEmpty, &strErr), strErr.toStdString());
     QFile fileBefore(strPathEmpty);
     REQUIRE(fileBefore.open(QIODevice::ReadOnly));
     const QByteArray bytesBefore = fileBefore.readAll();
     fileBefore.close();
-    const QDateTime mtimeBefore = QFileInfo(strPathEmpty).lastModified();
     PushPlan empty;
     empty.strPath = strPathEmpty;
     CHECK(writePush(empty, doc, &strErr));
     CHECK(QDir(dirEmpty.path()).entryList(QDir::Files) == QStringList{QStringLiteral("φ14.recipe.json")});   // 没有备份
     QFile fileAfter(strPathEmpty);
     REQUIRE(fileAfter.open(QIODevice::ReadOnly));
-    CHECK(fileAfter.readAll() == bytesBefore);                                // 内容没动
-    // 没被重存。兜底：系统时钟节拍内的重写修改时间可能不变，钉得住的是上面「没有备份」那一条
-    CHECK(QFileInfo(strPathEmpty).lastModified() == mtimeBefore);
+    CHECK(fileAfter.readAll() == bytesBefore);   // 没被重存：doc 与盘上不同，存过一遍这里必红
 
     CHECK(backupPathFor(QStringLiteral("a.recipe.json"), QDateTime(QDate(2026, 9, 26), QTime(13, 5, 7))) == QStringLiteral("a.recipe.json.bak-20260926-130507"));
     // 20260926 ZJH P3 复查 R14：两份同名配方（手拷不改 name）靠文件名分开；目录不写

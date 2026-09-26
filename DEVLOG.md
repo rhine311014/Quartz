@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 15:01 - P3 复查 R15 预览同源与改名作废
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestRecipePush.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 R14（48d2b95）做对抗复查（workflow wf_93d58ba7-f7e，3 个视角 3 条候选、每条 3 个反驳者），确认 3 条（均定 low），全修。① 自动重跑不换选中后，「改完参数点画布空白处」让选中为空、目标非空，完成时预览退回目标节点而结果页 / 切换器按未选中——去掉回退，预览只按此刻选中写。② 跑的途中改名，结果按旧名建键整份盖回钩子刚换好的表——改名时若在跑就作废在途结果（++m_nLocalEpoch，与换工位 / 应用同一机制），记下改名作废的世代，结果回来时提示「运行期间改了节点名…请再运行一次」，免得 sticky 运行提示一直挂着。③ 「无改动」用例的字节比较永远是绿的（盘上与 doc 同内容）——盘上改存改前的 makeDoc()，重存必变字节；去掉受时钟节拍影响的修改时间比较（变异验证：「不备份但总是重存」这一变体现在会红）
+- **关联功能**: 流程编辑器、配方管理
+
 ### 14:38 - P3 复查 R14 推参数与改名钩子修正
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`, `src/09界面/运行画面/RecipePush.h/.cpp`, `src/09界面/运行画面/RecipePushDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/tests/TestNodeRefs.cpp`, `src/tests/TestRecipePush.cpp`
 - **修改类型**: 修改（缺陷）

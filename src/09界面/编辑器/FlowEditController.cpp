@@ -379,6 +379,14 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         };
         rekey(m_mapLastScalars);
         rekey(m_mapLastImages);
+        // 20260926 ZJH P3 复查 R15：跑的途中改名——这次运行是按派工那一刻的旧名组装的，结果回来会把刚换好前缀的两张表
+        // 整份盖回旧名键（改名后的节点查不到值，旧名若被新拖入的节点占了，还会把旧节点的值算到它头上）。作废在途结果
+        // （与换工位 / 应用同一个世代机制），并记下是改名作废的，结果回来时提示区说一句（见 onLocalRunFinished）。
+        // busy() 在主线程上一直为真到 finished 送达为止（LocalFlowRunner 先清忙态再 emit），不会漏过「已跑完、结果在排队」
+        if (m_pLocalRunner->busy()) {
+            ++m_nLocalEpoch;
+            m_nRenameStaleEpoch = m_nLocalEpoch;
+        }
         refreshResultView();
         applyImageView();
     });
@@ -1135,7 +1143,13 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 画到当前画布上就是假信息，还会把 m_bLocalResult 重新置真、从此永久挡住实时记录。排在恢复按钮之后：
     // 按钮该恢复是无条件的（这次派工确实结束了），丢弃的只是"把结果画出来"这件事。丢弃不写提示区——
     // 那里此刻摆的是换工位/应用留下的最新结论，被一句过期的试跑结果盖掉反而误导
-    if (m_nPendingEpoch != m_nLocalEpoch) return;
+    if (m_nPendingEpoch != m_nLocalEpoch) {
+        // 20260926 ZJH P3 复查 R15：唯一的例外——作废是跑的途中**改名**造成的、且之后没有别的作废（世代还停在改名那一格）。
+        // 改名不像换工位 / 应用会自己写一句结论，提示区此刻还挂着 sticky 的「运行到「X」…」，不说一句就一直挂着
+        if (m_nLocalEpoch == m_nRenameStaleEpoch)
+            m_pToolBar->setHint(QStringLiteral("运行期间改了节点名：这次按旧名跑的结果已作废，请再运行一次"), false);
+        return;
+    }
     if (!result.bOk) {
         // 20260909 ZJH 执行本身没跑成（相机来源没帧、instantiate 失败、引擎抛异常）：strError 里已经点了节点名
         // 与原因。画布**一个字都不动**——上一次的配色还是当时那次运行的真实结论，用一次失败的运行把它抹成灰色
@@ -1178,8 +1192,11 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         m_pPreview->setFrozen(false);
         // 20260926 ZJH P3 复查 R13：预览按**此刻选中**的节点写（与结果页、切换器同源）；派工时钉住的 m_strLocalNode
         // 只用于提示措辞与底部合计（它描述的是「实际跑了什么」，不是「用户此刻在看什么」）。跑的期间用户换选了 Z，
-        // 三处都按 Z；没选中任何节点时退回目标节点
-        m_pPreview->showRecord(result.view, m_strPreviewNode.isEmpty() ? m_strLocalNode : m_strPreviewNode);
+        // 三处都按 Z；没选中任何节点时退回目标节点。
+        // 20260926 ZJH P3 复查 R15：去掉「没选中时退回目标节点」。R13 那时带目标的运行一律先选中目标，这个回退只在跑的途中
+        // 取消选中才走得到；R14 起改参自动重跑不换选中，「改完参数点画布空白处提交」这一下就会让选中为空而目标非空——
+        // 预览标题 / 叠加 / 摘要按 A，结果页与切换器按「未选中」，又是三处不同源。现在只按此刻选中写（空 = 全部节点）
+        m_pPreview->showRecord(result.view, m_strPreviewNode);
         m_pPreview->setFrozen(true);
     }
     // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult
