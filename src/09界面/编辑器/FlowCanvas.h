@@ -79,7 +79,10 @@ public:
     // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
     // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
     void    setNodeEnabledInteractive(const QString& strName, bool bEnabled);
-    bool    reorderInChain(const QString& strName, bool bUp);         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
+    bool    reorderInChain(const QString& strName, bool bUp);
+    // 20260927 ZJH P4：经命令连一根线，并按连线绑定下游输入图（一步宏，与手拖连线同一规则）。不建图元——调用方随后 rebuildScene。
+    // 被拒（成环 / 重复）时提示并返回 false，草稿不变
+    bool    connectWithBind(const QString& strFrom, const QString& strTo);         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
     // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力

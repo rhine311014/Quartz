@@ -1341,9 +1341,20 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     const vision::FlowNode* pB = m_pModel->flow().node(plan.strOther);
     const QPointF ptA = pA ? QPointF(pA->dPosX, pA->dPosY) : QPointF();
     const QPointF ptB = pB ? QPointF(pB->dPosX, pB->dPosY) : QPointF();
+    // 20260927 ZJH P4：换位之后输入图跟着换（与连线绑定、删线改绑同一规则）。原先只换线不换参数：线画的是新顺序，
+    // 各节点读的还是旧上游——A、B 都是预处理时，换完的顺序在画布上看着对，实际执行的图像处理顺序一点没变，而且不报错。
+    // 换位**之前**按有效流程算好（草稿对已有节点是装载时的旧值）；旧有效值也此刻取好传进命令，跨过一次应用再撤销时写回它
+    QVector<QPair<QString, QString>> vecRebind;   // <节点, 新图键>
+    QHash<QString, QVariant> mapOldEff;           // 节点 → 改绑前的有效 imageFrom（没写 = invalid）
+    if (m_pRegistry) {
+        vecRebind = rebindAfterReorder(m_pModel->effectiveFlow(), *m_pRegistry, plan.vecRemove, plan.vecAdd);
+        for (const auto& pr : vecRebind) mapOldEff.insert(pr.first, m_pModel->effectiveParam(pr.first, QStringLiteral("imageFrom")));
+    }
     m_pModel->undoStack()->beginMacro((bUp ? QStringLiteral("上移「%1」") : QStringLiteral("下移「%1」")).arg(strName));
     for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
     for (const vision::FlowEdge& e : plan.vecAdd) m_pModel->pushCommand(new ConnectCommand(*m_pModel, e.strFrom, e.strTo));
+    // 改绑与换线同在一个宏里：一次 Ctrl+Z 把线和输入图一起还原
+    for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, mapOldEff.value(pr.first)));
     if (pA && pB) {
         m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, strName, ptA.x(), ptA.y(), ptB.x(), ptB.y()));
         m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, plan.strOther, ptB.x(), ptB.y(), ptA.x(), ptA.y()));
@@ -1352,7 +1363,25 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     rebuildScene();
     selectNode(strName);
     emit modelChanged();
-    emit hinted((bUp ? QStringLiteral("「%1」已移到「%2」之前") : QStringLiteral("「%1」已移到「%2」之后")).arg(strName, plan.strOther));
+    QString strHint = (bUp ? QStringLiteral("「%1」已移到「%2」之前") : QStringLiteral("「%1」已移到「%2」之后")).arg(strName, plan.strOther);
+    if (!vecRebind.isEmpty()) strHint += QStringLiteral("，%1 个节点的输入图跟着换了").arg(vecRebind.size());   // 20260927 ZJH P4：参数变了要说出来
+    emit hinted(strHint);
+    return true;
+}
+
+bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
+    if (!m_pModel) return false;
+    // 20260927 ZJH P4：与手拖连线（onPortReleased 那段）同一条路：先试连，被拒就提示、草稿不变；连上再「先做后记」进撤销栈，
+    // 输入图绑定在连线之后算（imageKeyForUpstream 要沿含这条新边的链上溯），两者一个宏
+    QString strErr;
+    if (!m_pModel->connect(strFrom, strTo, &strErr)) {
+        emit rejected(strErr);
+        return false;
+    }
+    m_pModel->undoStack()->beginMacro(QStringLiteral("连接 %1 → %2").arg(strFrom, strTo));
+    m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 已经连上：第一次 redo 跳过
+    bindImageInputAfterConnect(strFrom, strTo);
+    m_pModel->undoStack()->endMacro();
     return true;
 }
 

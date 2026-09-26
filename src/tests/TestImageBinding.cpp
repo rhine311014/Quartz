@@ -6,6 +6,7 @@
 // image 键）都会把这个静默错误换个方式重现，只有逐条钉死才拦得住
 #include <doctest/doctest.h>
 
+#include "FlowReorder.h"   // 20260927 ZJH P4：换位计划
 #include "ImageBinding.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -196,4 +197,87 @@ TEST_CASE("D1-R2: rebindKeyAfterDisconnect——还有谁供着就不动；改�
     f4.node(QStringLiteral("判定"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
     f4.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("判定")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("判定")};
     CHECK(rebindKeyAfterDisconnect(f4, reg(), QStringLiteral("图像源"), QStringLiteral("判定"), {QStringLiteral("预处理")}).isEmpty());
+}
+
+// 20260927 ZJH P4：稀疏配方里没写 imageFrom 的节点按规格缺省（图像源.image）在读——删线改绑要把它当成「跟着线走的」
+TEST_CASE("P4: rebindKeyAfterDisconnect——没写输入图键按规格缺省算") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));   // 卡尺没写 imageFrom：实际读 图像源.image
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("预处理"), QStringLiteral("卡尺")};
+    // 删「图像源→卡尺」：剩下的预处理给的是别的图 → 改读 预处理.image（原先当空串，从不改绑）
+    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("图像源"), QStringLiteral("卡尺"), {QStringLiteral("预处理")})
+          == QStringLiteral("预处理.image"));
+}
+
+// 20260927 ZJH P4：清单里上移 / 下移之后输入图跟着换——原先只换线不换参数，线画的是新顺序、各节点读的还是旧上游
+TEST_CASE("P4: rebindAfterReorder——跟着线走的改读新上游；手工指的、不吃图的不动") {
+    // 图像源 → 预处理1（没写 imageFrom，按缺省读图像源）→ 预处理2 → 卡尺；把预处理2 上移到预处理1 之前
+    Flow f;
+    FlowNode pre2 = mk(QStringLiteral("预处理2"), QStringLiteral("Preprocess"));
+    pre2.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理1.image"));
+    FlowNode cal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    cal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理2.image"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("预处理1"), QStringLiteral("Preprocess")) << pre2 << cal;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理1")} << FlowEdge{QStringLiteral("预处理1"), QStringLiteral("预处理2")}
+            << FlowEdge{QStringLiteral("预处理2"), QStringLiteral("卡尺")};
+    ReorderPlan plan;
+    REQUIRE(planSwapInChain(f, QStringLiteral("预处理2"), true, &plan, nullptr));
+    const QVector<QPair<QString, QString>> vec = rebindAfterReorder(f, reg(), plan.vecRemove, plan.vecAdd);
+    const QVector<QPair<QString, QString>> vecWant = {{QStringLiteral("预处理2"), QStringLiteral("图像源.image")},
+                                                      {QStringLiteral("预处理1"), QStringLiteral("预处理2.image")},   // 稀疏也认
+                                                      {QStringLiteral("卡尺"), QStringLiteral("预处理1.image")}};
+    CHECK(vec == vecWant);
+
+    // 不出图的节点居中：图像源 → 定位 → 预处理 → 卡尺，预处理上移。定位改读预处理；卡尺经定位继承的仍是预处理.image——
+    // 必须按**改后**的定位继承，不然卡尺会被改回原图
+    Flow g;
+    FlowNode loc = mk(QStringLiteral("定位"), QStringLiteral("ShapeMatch"));
+    loc.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode pre = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));
+    pre.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode cal2 = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    cal2.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    g.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << loc << pre << cal2;
+    g.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位")} << FlowEdge{QStringLiteral("定位"), QStringLiteral("预处理")}
+            << FlowEdge{QStringLiteral("预处理"), QStringLiteral("卡尺")};
+    ReorderPlan planG;
+    REQUIRE(planSwapInChain(g, QStringLiteral("预处理"), true, &planG, nullptr));
+    const QVector<QPair<QString, QString>> vecG = rebindAfterReorder(g, reg(), planG.vecRemove, planG.vecAdd);
+    CHECK(vecG == QVector<QPair<QString, QString>>{{QStringLiteral("定位"), QStringLiteral("预处理.image")}});
+
+    // 卡尺手工指着相机B，上移越过预处理2：图像源 → 预处理1 → 卡尺 → 预处理2 → 判定。
+    // 卡尺没在跟线走：不动（不能被改读预处理1）；预处理2 跟着线走，新上游卡尺不出图、读的是相机B → 接着读相机B（与当场连这根线同一规则）；
+    // 判定不吃图：不动
+    Flow h = f;
+    h.nodes << mk(QStringLiteral("相机B"), QStringLiteral("ImageSource")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    h.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("相机B.image"));
+    h.node(QStringLiteral("预处理1"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    h.edges << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("判定")};
+    ReorderPlan planH;
+    REQUIRE(planSwapInChain(h, QStringLiteral("卡尺"), true, &planH, nullptr));
+    const QVector<QPair<QString, QString>> vecH = rebindAfterReorder(h, reg(), planH.vecRemove, planH.vecAdd);
+    CHECK(vecH == QVector<QPair<QString, QString>>{{QStringLiteral("预处理2"), QStringLiteral("相机B.image")}});
+
+    // 被越过的节点有两个前驱：换上来的节点接手两条加边，只按首前驱判一次（不能被第二条加边盖成相机B）
+    Flow k;
+    FlowNode preK = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));
+    preK.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode calK = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    calK.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
+    FlowNode sharpK = mk(QStringLiteral("锐化"), QStringLiteral("Preprocess"));
+    sharpK.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    k.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("相机B"), QStringLiteral("ImageSource")) << preK
+            << sharpK << calK;
+    k.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("预处理")} << FlowEdge{QStringLiteral("相机B"), QStringLiteral("预处理")}
+            << FlowEdge{QStringLiteral("预处理"), QStringLiteral("锐化")} << FlowEdge{QStringLiteral("锐化"), QStringLiteral("卡尺")};
+    ReorderPlan planK;
+    REQUIRE(planSwapInChain(k, QStringLiteral("锐化"), true, &planK, nullptr));
+    const QVector<QPair<QString, QString>> vecK = rebindAfterReorder(k, reg(), planK.vecRemove, planK.vecAdd);
+    // 锐化 → 图像源（首前驱）；预处理 → 锐化；卡尺 → 预处理（其余不变）
+    const QVector<QPair<QString, QString>> vecWantK = {{QStringLiteral("锐化"), QStringLiteral("图像源.image")},
+                                                       {QStringLiteral("预处理"), QStringLiteral("锐化.image")},
+                                                       {QStringLiteral("卡尺"), QStringLiteral("预处理.image")}};
+    CHECK(vecK == vecWantK);
 }

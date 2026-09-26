@@ -19,7 +19,7 @@
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
-#include "FlowCommands.h"  // 20260916 ZJH M8-T5：骨架的连线走 ConnectCommand 进撤销栈
+#include "FlowCommands.h"  // 20260916 ZJH M8-T5；20260927 ZJH P4 起骨架连线改走画布 connectWithBind，这里只剩 LiveParamsCommand
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
@@ -189,7 +189,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             return;
         }
         // 20260916 ZJH M8-T5（U-05 向导）：按目的一键搭骨架。节点从可视区中心横向排开（间距 = 卡片宽 150 + 60），
-        // 相邻两两连线——连线经 ConnectCommand 进撤销栈（与手拖连线同一条路），最后 rebuildScene 把线画出来。
+        // 相邻两两连线——经画布 connectWithBind 进撤销栈并绑定输入图（20260927 ZJH P4：与手拖连线同一条路），最后 rebuildScene 把线画出来。
         // 整条链要按几次 Ctrl+Z 才撤干净是已知取舍：合成一个宏命令要动撤销栈的 begin/endMacro，这里先不做
         const QStringList lstTypes = wizardChainAvailable(purpose, m_registry.typeNames());
         if (lstTypes.isEmpty()) {
@@ -201,7 +201,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             const QPointF pt(ptCenter.x() + (i - lstTypes.size() / 2.0) * 210.0, ptCenter.y());
             lstNames << m_pCanvas->addNodeAt(lstTypes[i], ToolCatalog::info(lstTypes[i]).strDisplay, pt);
         }
-        for (int i = 1; i < lstNames.size(); ++i) m_model.pushCommand(new ConnectCommand(m_model, lstNames[i - 1], lstNames[i]));
+        // 20260927 ZJH P4：连线同时绑定输入图（原先只连线：骨架「图像源→预处理→卡尺」里卡尺按缺省读原图，预处理白做，而且不报错）
+        for (int i = 1; i < lstNames.size(); ++i) m_pCanvas->connectWithBind(lstNames[i - 1], lstNames[i]);
         m_pCanvas->rebuildScene();
         m_pToolBar->setHint(QStringLiteral("已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」")
                                 .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);

@@ -13,6 +13,8 @@
 #include "ToolRegistry.h"
 #include <QString>
 #include <QStringList>   // 20260926 ZJH D1-R2：rebindKeyAfterDisconnect 的剩余前驱
+#include <QPair>         // 20260927 ZJH P4：rebindAfterReorder 的 <节点, 新图键>
+#include <QVector>
 
 namespace quartz::ui {
 
@@ -54,5 +56,13 @@ bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, co
 // 否则返回剩下的前驱里第一条出得了图的链给的键。删一根线之后原来那张图往往仍然有效（与删中间节点不同），所以先核「还有谁供着」
 QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strFrom,
                                  const QString& strTo, const QStringList& lstLeft);
+
+// 20260927 ZJH P4：清单里上移 / 下移（直线段里换位）之后，哪些节点的输入图要跟着改读。
+//   flowEff —— **换位之前**的有效流程；vecRemove / vecAdd —— FlowReorder 出的换位计划（先删后加，加的顺序即自上而下）
+// 与删线改绑同一判据：只动「原先读的正是原前驱那条链给的图」的节点（跟着线走的，没写 imageFrom 按规格缺省算），
+// 改成新前驱那条链给的图；手工指到别处的、不吃图的、多键的不动；新链出不了图就保持原值（让算子照常报错）。
+// 返回 <节点, 新图键>，按加边顺序、只含真要改的
+QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff, const vision::ToolRegistry& registry,
+                                                    const QVector<vision::FlowEdge>& vecRemove, const QVector<vision::FlowEdge>& vecAdd);
 
 }   // namespace quartz::ui
