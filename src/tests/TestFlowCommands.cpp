@@ -235,3 +235,70 @@ TEST_CASE("FlowCommands 09-18: 停用/启用节点 do/undo/redo 往返，节点�
     m.pushCommand(new SetNodeEnabledCommand(m, strB, false));
     CHECK(m.undoStack()->count() == nBeforeCount);   // 没进栈：撤销历史里不会留一条点不动的死记录
 }
+
+namespace {
+// 20260926 ZJH D1-A2：假方案——一张键值表，写入带一条跨键约束（lower ≤ upper），模拟 Solution::setParam 的整份校验拒绝
+struct FakeLive {
+    QHash<QString, QVariant> map;
+    QVariant read(const QString& k) const { return map.value(k); }
+    bool write(const QString& k, const QVariant& v, QString* pErr) {
+        QHash<QString, QVariant> next = map;
+        next.insert(k, v);
+        if (next.contains(QStringLiteral("lower")) && next.contains(QStringLiteral("upper")) &&
+            next.value(QStringLiteral("lower")).toDouble() > next.value(QStringLiteral("upper")).toDouble()) {
+            if (pErr) *pErr = QStringLiteral("下限大于上限");
+            return false;
+        }
+        map = next;
+        return true;
+    }
+};
+}
+
+// 20260926 ZJH D1-A2：粘贴参数到已应用节点——逐键直写方案，被跨键约束拒的键等别的写完再试；撤销只还原仍是粘贴值的键
+TEST_CASE("D1-A2: LiveParamsCommand 分轮写；撤销只还原仍是粘贴值的键；原先没有的键不动") {
+    FakeLive live;
+    live.map.insert(QStringLiteral("lower"), 1.0);
+    live.map.insert(QStringLiteral("upper"), 5.0);
+    quartz::abi::ParamSet paste;
+    paste.set(QStringLiteral("lower"), 8.0);    // 先试 lower=8 > 旧 upper=5 → 第一轮被拒
+    paste.set(QStringLiteral("upper"), 10.0);   // upper 写成后 lower 第二轮就过了
+    paste.set(QStringLiteral("gain"), 2.0);     // 方案里原先没有的键
+    LiveParamsCommand cmd(QStringLiteral("卡尺"), paste,
+                          [&live](const QString& k) { return live.read(k); },
+                          [&live](const QString& k, const QVariant& v, QString* pErr) { return live.write(k, v, pErr); });
+    cmd.redo();
+    CHECK(cmd.failedLines().isEmpty());
+    CHECK(cmd.writtenKeys().size() == 3);
+    CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(8.0));
+    CHECK(live.map.value(QStringLiteral("upper")).toDouble() == doctest::Approx(10.0));
+    // 之后面板把 upper 改成 12（后写者）
+    live.map.insert(QStringLiteral("upper"), 12.0);
+    cmd.undo();
+    CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(1.0));    // 仍是粘贴值：还原
+    CHECK(live.map.value(QStringLiteral("upper")).toDouble() == doctest::Approx(12.0));   // 被面板改过：不动
+    CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(2.0));     // 原先没有：无从删，不动
+    cmd.redo();   // 重做：以此刻为准再写一遍
+    CHECK(live.map.value(QStringLiteral("upper")).toDouble() == doctest::Approx(10.0));
+    cmd.undo();   // 这一次 upper 仍是粘贴值（12 是上一轮的「之前」已被重拍成 12）
+    CHECK(live.map.value(QStringLiteral("upper")).toDouble() == doctest::Approx(12.0));
+    CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(1.0));
+}
+
+// 20260926 ZJH D1-A2：约束始终满足不了的键如实报被拒，其余照写
+TEST_CASE("D1-A2: LiveParamsCommand 写不进的键报被拒，其余照写") {
+    FakeLive live;
+    live.map.insert(QStringLiteral("lower"), 1.0);
+    live.map.insert(QStringLiteral("upper"), 5.0);
+    quartz::abi::ParamSet paste;
+    paste.set(QStringLiteral("lower"), 9.0);   // 没有新 upper 配合：永远 > 5
+    paste.set(QStringLiteral("gain"), 2.0);
+    LiveParamsCommand cmd(QStringLiteral("卡尺"), paste,
+                          [&live](const QString& k) { return live.read(k); },
+                          [&live](const QString& k, const QVariant& v, QString* pErr) { return live.write(k, v, pErr); });
+    cmd.redo();
+    CHECK(cmd.writtenKeys() == QStringList{QStringLiteral("gain")});
+    REQUIRE(cmd.failedLines().size() == 1);
+    CHECK(cmd.failedLines().first().contains(QStringLiteral("下限大于上限")));
+    CHECK(live.map.value(QStringLiteral("lower")).toDouble() == doctest::Approx(1.0));
+}

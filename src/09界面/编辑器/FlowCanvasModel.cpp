@@ -8,6 +8,10 @@
 
 namespace quartz::ui {
 
+namespace {
+const QString kImageFromKey = QStringLiteral("imageFrom");   // 20260926 ZJH D1-A1：画布唯一会写已有节点的参数键
+}
+
 // 20260922 ZJH 见头文件。三句话说完，但每一句都对应一个真会出事的情形
 bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bForce) {
     if (bForce) return true;                  // 方案换过 / 刚应用过拓扑：工位名一样也得重读，底下的流程已经不是那份了
@@ -100,6 +104,7 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：方案里有的节点名
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
     ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
+    m_setImagePending.clear();      // 20260926 ZJH D1-A1：刚从方案装进来，没有画布待应用的绑定
     m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
 }
 
@@ -151,6 +156,7 @@ void FlowCanvasModel::restoreLiveMappings(const QHash<QString, QString>& map, in
 vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
     vision::Flow merged = m_flow;   // 20260908 ZJH 拓扑、边、坐标全部以草稿为准
     for (vision::FlowNode& node : merged.nodes) {
+        const QVariant varDraftImage = node.params.value(kImageFromKey);   // 20260926 ZJH D1-A1：下面换成方案参数之前先留一份草稿的输入图键
         // 20260925 ZJH B2：按**方案里的名字**找（改过名的节点原先按新名字找不到，退回装载时的草稿参数——装载之后改的全丢）
         const QString strLive = liveNameOf(node.strName);
         const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : liveFlow.node(strLive);
@@ -165,6 +171,14 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
             // 20260925 ZJH B2：方案里的参数写的是方案里的名字；本草稿里改过名的，引用一并换成新名。
             // 草稿自己的参数（新节点）改名那一刻就已经改写过了，这里不再碰它
             if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur);
+            // 20260926 ZJH D1-A1：画布登记了「待应用」的输入图绑定（连线自动绑定 / 删中间节点后回绑），用草稿里那一个键盖上去——
+            // 原先整份取方案参数，在「图像源 → 找圆」中间插「预处理」再应用，找圆仍读 图像源.image，预处理白跑、不报错。
+            // 只盖这一个键：其余参数照旧以方案为准。草稿里值是草稿名空间的（改名时 rewriteNodeRefs 已同步），不再换名。
+            // 绑定是真改参数，与面板改参一样算「确认过本配方的设定」，撤掉尚未设定标记（否则存配方跳过这个节点，绑定进不了配方）
+            if (m_setImagePending.contains(node.strName) && varDraftImage.isValid()) {
+                node.params.set(kImageFromKey, varDraftImage);
+                node.extra.remove(QStringLiteral("recipeUnset"));
+            }
         }
         // 20260918 ZJH 用户 09-18 节点勾选：**启用标志以草稿为准**，不从方案回读。它与参数是两类东西——
         // 参数在属性面板改、直接写进方案（所以上面那句要从方案取回来）；勾选框只长在画布上、只改草稿，
@@ -192,6 +206,7 @@ void FlowCanvasModel::markApplied() {
     m_setBaseNames.clear();         // 20260925 ZJH P3 复查 R7：应用之后方案里有的就是草稿里现有的这些
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
     ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
+    m_setImagePending.clear();      // 20260926 ZJH D1-A1：方案里已经是合并结果（登记的绑定已写进去），不再是「待应用」
 }
 
 QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
@@ -230,6 +245,9 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     for (auto it = m_mapLiveToCur.begin(); it != m_mapLiveToCur.end();) {
         if (it.value() == strName) it = m_mapLiveToCur.erase(it); else ++it;
     }
+    // 20260926 ZJH D1-A1：它的输入图登记一并擦（撤销删除由 RemoveNodeCommand 放回）。撤销次数不擦：
+    // 删着的这段时间方案侧仍可能改它（设置窗口开着方案里的它），撤销删除时靠这个数判断登记还该不该复活
+    m_setImagePending.remove(strName);
     // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
     // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
     // 20260907 ZJH 终审 m4：循环变量用 qsizetype 而不是 int——QVector::size() 在 Qt 6 返 qsizetype
@@ -285,6 +303,9 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
         break;
     }
     if (!bChained && m_setBaseNames.contains(strOld) && !m_mapLiveToCur.contains(strOld)) m_mapLiveToCur.insert(strOld, strNew);
+    // 20260926 ZJH D1-A1：输入图登记与撤销次数跟着名字走（撤销改名也走这里，挪回去）
+    if (m_setImagePending.remove(strOld)) m_setImagePending.insert(strNew);
+    if (m_mapImageDropSeq.contains(strOld)) m_mapImageDropSeq.insert(strNew, m_mapImageDropSeq.take(strOld));
     if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
     return true;
 }
@@ -343,8 +364,68 @@ bool FlowCanvasModel::bindImageInput(const QString& strFrom, const QString& strT
 }
 
 QString FlowCanvasModel::imageInputOf(const QString& strName) const {
-    const vision::FlowNode* pNode = m_flow.node(strName);
-    return pNode ? pNode->params.value(QStringLiteral("imageFrom")).toString() : QString();
+    // 20260926 ZJH D1-A1：有效值（见头文件）。连线绑定判「本来就对」、删节点判「谁在读它的图」都靠它，读草稿会拿装载时的旧值
+    return effectiveParam(strName, kImageFromKey).toString();
+}
+
+vision::Flow FlowCanvasModel::effectiveFlow() const {
+    const vision::Flow* pLive = liveFlow();
+    return pLive ? flowForApply(*pLive) : m_flow;   // 20260926 ZJH D1-A1：没注入方案流程（测试、宿主没接）时退回草稿，与原先一致
+}
+
+abi::ParamSet FlowCanvasModel::effectiveParams(const QString& strCur) const {
+    if (!m_flow.node(strCur)) return abi::ParamSet();   // 20260926 ZJH 草稿里没有这个节点：空集
+    const vision::Flow* pLive = liveFlow();
+    if (!pLive) return m_flow.node(strCur)->params;   // 没有方案流程：草稿就是有效值
+    // 20260926 ZJH 整份合并再取这一个节点：解析规则只在 flowForApply 一处，不另写一份（两份迟早会走岔）。流程只有几十个节点，开销可忽略
+    const vision::Flow merged = flowForApply(*pLive);
+    const vision::FlowNode* pNode = merged.node(strCur);
+    return pNode ? pNode->params : abi::ParamSet();
+}
+
+QVariant FlowCanvasModel::effectiveParam(const QString& strCur, const QString& strKey) const {
+    const abi::ParamSet params = effectiveParams(strCur);
+    return params.contains(strKey) ? params.value(strKey) : QVariant();   // 没有这个键 → invalid（与「值是空串」区分开）
+}
+
+void FlowCanvasModel::dropImagePending(const QString& strCur) {
+    m_setImagePending.remove(strCur);
+    ++m_mapImageDropSeq[strCur];   // 20260926 ZJH D1-A1：节点不在草稿里也照计——删着的节点方案里可能仍在被改（撤销删除时据此不复活登记）
+}
+
+bool FlowCanvasModel::pendingDiffersFromLive(const vision::Flow& liveFlow) const {
+    for (const QString& strCur : m_setImagePending) {
+        const vision::FlowNode* pCur = m_flow.node(strCur);
+        if (!pCur || !pCur->params.contains(kImageFromKey)) continue;   // 草稿里没有这个键：flowForApply 也不会盖
+        const QString strLive = liveTargetOf(strCur, liveFlow, nullptr);
+        if (strLive.isEmpty()) continue;   // 20260926 ZJH 新节点：整份用草稿，脏不脏由 dirty() 管
+        abi::ParamSet liveParams = liveFlow.node(strLive)->params;
+        if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(pCur->strType, liveParams, m_mapLiveToCur);   // 换成草稿名再比
+        if (pCur->params.value(kImageFromKey) != liveParams.value(kImageFromKey)) return true;
+    }
+    return false;
+}
+
+QVariant FlowCanvasModel::draftParam(const QString& strCur, const QString& strKey) const {
+    const vision::FlowNode* pNode = m_flow.node(strCur);
+    return (pNode && pNode->params.contains(strKey)) ? pNode->params.value(strKey) : QVariant();
+}
+
+bool FlowCanvasModel::setDraftParam(const QString& strCur, const QString& strKey, const QVariant& value) {
+    vision::FlowNode* pNode = m_flow.node(strCur);
+    if (!pNode) return false;
+    if (value.isValid()) {
+        pNode->params.set(strKey, value);
+        return true;
+    }
+    // 20260926 ZJH D1-A1：invalid = 原先没有这个键，撤销要把它删掉而不是写一个空串（空串会让节点「没有输入图」）。
+    // ParamSet 是插件 ABI，没有删键接口，这里按整份重建
+    QVariantMap map = pNode->params.toMap();
+    map.remove(strKey);
+    abi::ParamSet rebuilt;
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) rebuilt.set(it.key(), it.value());
+    pNode->params = rebuilt;
+    return true;
 }
 
 bool FlowCanvasModel::setImageInput(const QString& strName, const QString& strKey) {

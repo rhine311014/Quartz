@@ -20,6 +20,7 @@
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
 #include "FlowCommands.h"  // 20260916 ZJH M8-T5：骨架的连线走 ConnectCommand 进撤销栈
+#include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
 #include "FlowCanvas.h"
@@ -404,9 +405,18 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             ++m_nLocalEpoch;
             m_nRenameStaleEpoch = m_nLocalEpoch;
         }
+        m_pCanvas->rewriteCopiedRefs(strOld, strNew);   // 20260926 ZJH D1-A2：「复制参数」剪贴内容里的引用跟着换名
         refreshResultView();
         applyImageView();
     });
+    // 20260926 ZJH D1-A1：模型要知道**当前工位的方案流程**才算得出有效值（草稿对已有节点是装载时的旧值）。
+    // 每次现取：换工位、换型之后 m_strStation / 方案都变了，拿指针存着会指错
+    m_model.setLiveFlowProvider([this]() -> const vision::Flow* {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        return pDef ? &pDef->flow : nullptr;
+    });
+    // 20260926 ZJH D1-A2：画布把参数粘到已应用的节点上 → 直写方案（见 pasteParamsToLive）
+    connect(m_pCanvas, &FlowCanvas::liveParamsPasteRequested, this, &FlowEditController::pasteParamsToLive);
     // 20260926 ZJH B5 后半：用户点了预览条的「底图 / 输入 / 输出」。记下想看哪张（下一轮自动重跑回来还按它摆），再换画面
     connect(m_pPreview, &PreviewStrip::imageViewChosen, this, [this](PreviewStrip::ImageView view, int nOutput) {
         m_nViewWanted = static_cast<int>(view);
@@ -428,6 +438,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
+        // 20260926 ZJH D1-A1：面板明确改了输入图键 = 后写者，撤掉画布对它的「待应用」绑定（面板上的是方案名，登记按草稿名）
+        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(m_model.curNameOf(m_pProps->node()));
+        refreshApplyPending();
+        m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
@@ -518,6 +532,69 @@ void FlowEditController::refreshParams() {
     m_pProps->refresh();
 }
 
+void FlowEditController::onExternalParamCommitted(const QString& strStation, const QString& strNode, const QString& strKey) {
+    if (strStation == m_strStation) {
+        // 20260926 ZJH D1-A1：信号带的是方案名，登记按草稿名存——换一下（改过名的节点才不同）
+        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(m_model.curNameOf(strNode));
+        refreshApplyPending();                   // 登记撤了 / 方案值变了，按钮高亮跟着变
+        m_pCanvas->refreshRecipeUnsetBadges();   // 改参会撤掉方案里的「尚未设定」标记
+    }
+    refreshParams();
+}
+
+void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::ParamSet& params) {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const QString strLive = pDef ? m_model.liveTargetOf(strCur, pDef->flow, nullptr) : QString();
+    if (strLive.isEmpty()) return;   // 20260926 ZJH 画布判的时候还是已应用、此刻不是了（不该发生）：什么都不做
+    // 20260926 ZJH 能搬的键才粘（与 B7 推参数同一规则）：文件类会让两个节点共用同一份模板 / 参考图，训练一个就改了另一个
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pDef->flow.node(strLive)->strType);
+    abi::ParamSet toWrite;
+    QStringList lstSkipped;
+    for (const abi::ParamSpec& spec : vecSpecs) {
+        if (!params.contains(spec.strKey)) continue;   // 剪贴内容里没有：不碰
+        if (!paramPushable(spec)) { lstSkipped << (spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel); continue; }
+        toWrite.set(spec.strKey, params.value(spec.strKey));
+    }
+    if (toWrite.keys().isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("没有可粘的参数（文件 / 区域 / 模板类参数不在节点间搬）"), true);
+        return;
+    }
+    // 20260926 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点
+    auto fnRead = [this, strCur](const QString& strKey) -> QVariant {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);
+        return (pNode && pNode->params.contains(strKey)) ? pNode->params.value(strKey) : QVariant();
+    };
+    auto fnWrite = [this, strCur](const QString& strKey, const QVariant& value, QString* pErr) -> bool {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        if (strL.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点不在方案里"); return false; }
+        if (!m_solution.setParam(m_strStation, strL, strKey, value, m_registry, pErr)) return false;   // 校验 / 钳位 / 热更新 / 审计
+        // 20260926 ZJH 与面板提交同一套后续：输入图键是后写者（撤掉画布登记）、刷新面板与另外两个窗口
+        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePending(strCur);
+        m_pProps->refresh();
+        emit paramCommitted(m_strStation, strL, strKey);
+        return true;
+    };
+    auto* pCmd = new LiveParamsCommand(strCur, toWrite, fnRead, fnWrite);
+    m_model.pushCommand(pCmd);   // push 立刻 redo：逐键写方案
+    // 20260926 ZJH 说清楚写了几项、跳过什么、哪些被拒（push 之后同一语句里读一次结果，命令归撤销栈所有）
+    QString strHint = QStringLiteral("已把 %1 项参数写进「%2」（立即生效，Ctrl+Z 可撤）").arg(pCmd->writtenKeys().size()).arg(strCur);
+    if (!lstSkipped.isEmpty()) strHint += QStringLiteral("；文件 / 区域 / 模板类不粘：%1").arg(lstSkipped.join(QStringLiteral("、")));
+    if (!pCmd->failedLines().isEmpty()) strHint += QStringLiteral("；被拒：%1").arg(pCmd->failedLines().join(QStringLiteral("；")));
+    m_pToolBar->setHint(strHint, !pCmd->failedLines().isEmpty());
+    refreshApplyPending();
+    m_pCanvas->refreshRecipeUnsetBadges();
+    scheduleAutoRun(strCur);   // 本地结果态下改参自动重跑本节点（与面板改参同款）
+}
+
+bool FlowEditController::draftChanged() const {
+    if (m_model.dirty()) return true;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    return pDef && m_model.pendingDiffersFromLive(pDef->flow);
+}
+
 void FlowEditController::openStation(const QString& strStation, const QString& strNode) {
     // 20260907 ZJH 终审 I1：与 closeEvent 首句同款闸，理由也同。ROI 编辑期被从运行画面重新打开时，下面
     // loadStation 会解冻、清预览并 redraw，而 HalconView::clear() 不 detach drawing object——界面会停在
@@ -547,7 +624,7 @@ void FlowEditController::openStation(const QString& strStation, const QString& s
     // 20260907 ZJH 修复轮 1（M1）：m_strStation 为空（还没载过任何工位，比如空方案下第一次打开）时不问——
     // 此刻 m_model 还是默认构造的空模型，它的 dirty() 恒为真（同 onStationChanged 里那一支的理由），
     // 不加这个条件会弹出一句主语是空串的「工位「」有未应用的拓扑改动」
-    if (!bSameStation && !m_strStation.isEmpty() && m_model.dirty()) {
+    if (!bSameStation && !m_strStation.isEmpty() && draftChanged()) {
         const DraftChoice choice = askDraft();
         // 20260907 ZJH 应用失败（校验不过 / 运行重建失败）与取消同样处理：失败原因已经由 applyTopology
         // 弹过框、写过提示区，这里不再叠一层提示
@@ -558,7 +635,7 @@ void FlowEditController::openStation(const QString& strStation, const QString& s
     }
     // 20260907 ZJH "同一个工位 + 草稿还脏"是唯一不重载的情形：用户点「编辑流程」是想回来接着改，不是想从头
     // 来过。其余情形（换工位、或本工位草稿干净）都重载一次，把方案里可能被别处改过的内容一并读进来
-    if (!bSameStation || !m_model.dirty()) {
+    if (!bSameStation || !draftChanged()) {
         // 20260907 ZJH 修复轮 1（I3）：原来这里经一层私有壳去 findChild<QComboBox*> 自己掰下拉，现在直调
         // 正式接口（它内部用 QSignalBlocker 挡住 stationChanged，不会把这次程序化定位当成用户切换）
         m_pToolBar->setCurrentStation(strStation);
@@ -756,7 +833,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
         m_pToolBar->setHint(QStringLiteral("正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位"), true);
         return;
     }
-    if (m_model.dirty()) {
+    if (draftChanged()) {
         const DraftChoice choice = askDraft();
         if (choice == DraftChoice::Cancel) {
             m_pToolBar->setCurrentStation(m_strStation);   // 取消：把下拉退回原工位，界面不能停在一个没真正切过去的选项上
@@ -772,7 +849,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
 
 bool FlowEditController::reloadStationForNewSolution(const QString& strStation) {
     // 20260925 ZJH m_strStation 为空（还没载过）时 dirty() 恒为真，不能当成"丢了一份草稿"
-    const bool bDroppedDraft = !m_strStation.isEmpty() && m_model.dirty();
+    const bool bDroppedDraft = !m_strStation.isEmpty() && draftChanged();
     if (strStation.isEmpty()) return bDroppedDraft;
     m_pToolBar->setCurrentStation(strStation);   // 内部挡住 stationChanged，不会被当成用户切工位
     loadStation(strStation);                     // 从（已换过的）方案重读：旧草稿与旧撤销栈一并作废
@@ -782,7 +859,7 @@ bool FlowEditController::reloadStationForNewSolution(const QString& strStation) 
 bool FlowEditController::settleDraftBeforeRecipeSwitch() {
     // 20260925 ZJH m_strStation 为空时不问：此刻 m_model 是默认构造的空模型，dirty() 恒为真
     //（与 openStation 里那一支同一个理由），不挡的话会弹一句主语是空串的「工位「」有未应用的拓扑改动」
-    if (m_strStation.isEmpty() || !m_model.dirty()) return true;
+    if (m_strStation.isEmpty() || !draftChanged()) return true;
     const DraftChoice choice = askDraft();
     if (choice == DraftChoice::Cancel) return false;                 // 我还没改完：不换型
     if (choice == DraftChoice::Apply) return applyTopology();        // 应用失败的原因 applyTopology 已经摆出来了
@@ -855,7 +932,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
 void FlowEditController::onApplyClicked() {
     // 20260907 ZJH 修复轮 1（I5）：草稿不脏、只欠一次运行重建时，不必再走 replaceFlow——方案里已经就是这份
     // 内容，重来一遍纯属空转，还会把方案再置一次脏（多一次无谓的关窗存盘）。只重试"让运行跟上"这一步
-    if (!m_model.dirty() && m_bRebuildPending) {
+    if (!draftChanged() && m_bRebuildPending) {
         retryRebuild();
         return;
     }
@@ -871,7 +948,7 @@ void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBrie
 void FlowEditController::refreshApplyPending() {
     // 20260907 ZJH 修复轮 1（I5）：按钮高亮说的是"这里还有一件事没做完"，而"没做完"有两种互不相同的原因——
     // 草稿还没提交（dirty），或者方案已提交但运行没重建（rebuildPending）。任一为真就该亮
-    m_pToolBar->setApplyPending(m_model.dirty() || m_bRebuildPending);
+    m_pToolBar->setApplyPending(draftChanged() || m_bRebuildPending);
 }
 
 void FlowEditController::noticeRebuildPending(bool bLeavingStation) {
@@ -979,6 +1056,9 @@ bool FlowEditController::applyTopology() {
     // 覆盖掉了。改成 flowForApply：拓扑/坐标来自草稿，方案里已有同名同类型节点的参数以方案现行为准
     const vision::StationDef* pLiveDef = m_solution.station(m_strStation);
     const vision::Flow flowToApply = pLiveDef ? m_model.flowForApply(pLiveDef->flow) : m_model.flow();
+    // 20260926 ZJH D1-A1：登记的输入图绑定与方案值不同，也要重建运行——草稿本身可能没变（草稿是装载时的旧值，恰好等于要绑的键），
+    // 只看 structureDirty 会只 replaceFlow 不重建，方案与产线分叉。**必须在 replaceFlow 之前算**：之后方案就是合并结果，看不出差
+    const bool bPendingLive = pLiveDef && m_model.pendingDiffersFromLive(pLiveDef->flow);
     if (!m_solution.replaceFlow(m_strStation, flowToApply, m_registry, &strErr)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("应用失败：%1").arg(strErr));
         m_pToolBar->setHint(strErr, true);
@@ -994,7 +1074,7 @@ bool FlowEditController::applyTopology() {
     // 运行侧无事可跟。structureDirty() 比较的是"除坐标之外的一切"，见 FlowCanvasModel::structureDirty。
     // 或上 m_bRebuildPending：上一轮应用在重建这一步失败过、运行至今还停在旧拓扑上，那笔债跟这次草稿动没动
     // 结构无关，必须还——否则下方成功路径会把标志清成假，运行永远停在旧拓扑而按钮不再亮着提醒
-    const bool bNeedRebuild = m_model.structureDirty() || m_bRebuildPending;
+    const bool bNeedRebuild = m_model.structureDirty() || bPendingLive || m_bRebuildPending;
     bool bRebuilt = false;   // 20260907 ZJH 本次是否真的重建过运行，只用来决定最后那句提示的措辞
     if (m_fnApplyTopology && bNeedRebuild) {
         // 20260907 ZJH 先摆一句"正在应用"：stopAll → build → startAll 可能要好几百毫秒（相机重开、模型重建），
@@ -1389,7 +1469,7 @@ bool FlowEditController::requestClose() {
     // 兜底——roiEditing() 是视图自己的事实，将来若有别的代码路径开了编辑态，仍会被它收掉
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
 
-    if (m_model.dirty()) {
+    if (draftChanged()) {
         const DraftChoice choice = askDraft();
         if (choice == DraftChoice::Cancel) {
             return false;   // 用户说"我还没改完"：不关，草稿原样留着

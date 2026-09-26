@@ -7,6 +7,7 @@
 #include "FlowCommands.h"   // 20260914 ZJH M1-T7：每个写模型的动作都经命令进撤销栈
 #include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
 #include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
+#include "NodeRefs.h"       // 20260926 ZJH D1-A2：剪贴参数随改名改写引用
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -102,6 +103,17 @@ void FlowCanvas::setModel(FlowCanvasModel* pModel) {
     rebuildScene();
 }
 
+void FlowCanvas::refreshRecipeUnsetBadges() {
+    if (!m_pModel) return;
+    // 20260926 ZJH D1-A1：「本配方尚未设定」角标按**有效** extra 挂。草稿里的 extra 是装载时的：面板改参时 setParam 撤掉了
+    // 方案里的标记，草稿不知道，角标原先一直挂到下次重载。整份有效流程只算一次
+    const vision::Flow flowEff = m_pModel->effectiveFlow();
+    for (auto it = m_mapNodes.begin(); it != m_mapNodes.end(); ++it) {
+        if (const vision::FlowNode* pNode = flowEff.node(it.key()))
+            it.value()->setRecipeUnset(pNode->extra.value(QStringLiteral("recipeUnset")).toBool());
+    }
+}
+
 void FlowCanvas::rebuildScene() {
     if (!scene()) return;
     // 20260907 ZJH 重建前先把所有指向旧图元的成员清干净：scene()->clear() 会把全部图元 delete 掉，
@@ -132,6 +144,7 @@ void FlowCanvas::rebuildScene() {
         createWireItem(edge.strFrom, edge.strTo);
     }
     applyBriefsFromCache();   // 重建（例如自动布局）不该把运行态配色打回"未跑"，用缓存原样复原
+    refreshRecipeUnsetBadges();   // 20260926 ZJH D1-A1：角标按有效 extra 重挂（createNodeItem 里挂的是草稿装载时的）
 
     // 20260907 ZJH 选中态尽量延续：节点还在就悄悄重新选上（不发信号，宿主本来就认为它是选中的）；
     // 已经不在了才发一条空的 nodeSelected，告诉宿主"你以为选中的那个节点没了"，免得属性面板停在幽灵节点上
@@ -395,7 +408,8 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
     // **经命令而不是直接改模型**：撤销栈里少一条，用户撤销之后参数就回不去了（画布的既有约定：
     // 每个写动作都经模型 + 命令，见 FlowCanvasModel::setNodeParams 那条注释）
     if (!m_pModel || !m_pRegistry) return;
-    const QString strKey = imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, strFrom);
+    // 20260926 ZJH D1-A1：沿**有效**流程上溯（上游节点照抄它自己的输入图键时，要的是面板调过之后的那个）
+    const QString strKey = imageKeyForUpstream(m_pModel->effectiveFlow(), *m_pRegistry, strFrom);
     if (strKey.isEmpty()) return;                                   // 上游那条链一张图都出不来
     if (!nodeTakesImageInput(*m_pRegistry, nodeTypeOf(strTo))) return;   // 判定 / PLC 这类不吃图的节点：不碰
     // 20260923 ZJH **多键的算子（景深融合 / 光度立体）：一个字都不碰，但要说一句话。**
@@ -409,8 +423,9 @@ void FlowCanvas::bindImageInputAfterConnect(const QString& strFrom, const QStrin
         emit hinted(QStringLiteral("「%1」要多张输入图，连线不代替配置——请在参数「输入图键」里点「选择…」按顺序指定").arg(strTo));
         return;
     }
-    if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对：不写、不记撤销
-    m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey));
+    if (m_pModel->imageInputOf(strTo) == strKey) return;            // 本来就对（有效值）：不写、不记撤销
+    // 20260926 ZJH D1-A1：旧有效值在这里（命令入栈之前）取好传进去——跨过一次应用再撤销时要写回它
+    m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, strTo, strKey, m_pModel->effectiveParam(strTo, QStringLiteral("imageFrom"))));
     emit hinted(QStringLiteral("「%1」的输入图已接到 %2").arg(strTo, strKey));
 }
 
@@ -430,24 +445,29 @@ bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPe
     QVector<QPair<QString, QString>> vecRebind;   // <下游节点, 该改绑到的图键>
     // 20260918 ZJH m_pRegistry 一并判空：它由组合根经 setRegistry 注入，没注入时（测试夹具、将来别的宿主）
     // 下面 imageKeyForUpstream 那句就是解引用空指针。整段跳过 = 删节点照常、只是不自动回绑，与 09-18 之前一致
+    const QString strMyImageKey = abi::ResultTable::keyOf(strName, QStringLiteral("image"));
     if (m_pRegistry && m_pModel->flow().node(strName)) {
         const QStringList lstPredsOfDying = m_pModel->flow().predecessors(strName);
-        const QString strMyImageKey = abi::ResultTable::keyOf(strName, QStringLiteral("image"));
+        // 20260926 ZJH D1-A1：判「谁在读它的图」、上溯改绑到哪，都按**有效**流程（草稿对已有节点是装载时的旧值）。
+        // 必须在删除命令入栈之前算：删除会擦掉改名映射，之后再算有效值就换到方案名空间里去了。整份只算一次
+        const vision::Flow flowEff = m_pModel->effectiveFlow();
         for (const vision::FlowEdge& e : m_pModel->flow().edges) {
             if (e.strFrom != strName) continue;                       // 只管它的**下游**
-            if (m_pModel->imageInputOf(e.strTo) != strMyImageKey) continue;   // 没在读它的图：不碰（用户可能手工指到了别处）
+            const vision::FlowNode* pDown = flowEff.node(e.strTo);
+            if (!pDown || pDown->params.value(QStringLiteral("imageFrom")).toString() != strMyImageKey) continue;   // 没在读它的图：不碰（用户可能手工指到了别处）
             // 改绑到它自己的首前驱那条链（它读哪张，下游就接着读哪张）；没有前驱就保持原值，
             // 让算子照常报错——那比悄悄换成一张不相干的图诚实
             const QString strNew = lstPredsOfDying.isEmpty()
                                        ? QString()
-                                       : imageKeyForUpstream(m_pModel->flow(), *m_pRegistry, lstPredsOfDying.first());
+                                       : imageKeyForUpstream(flowEff, *m_pRegistry, lstPredsOfDying.first());
             if (!strNew.isEmpty()) vecRebind.push_back({e.strTo, strNew});
         }
     }
     // 20260918 ZJH 删除与回绑同样打成一个宏：撤销一次把节点、它的边、以及下游那几个参数一起还原
     m_pModel->undoStack()->beginMacro(QStringLiteral("删除「%1」").arg(strName));
     m_pModel->pushCommand(new RemoveNodeCommand(*m_pModel, strName));
-    for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second));
+    // 20260926 ZJH D1-A1：这些下游的旧有效值按构造就是被删节点的图键（草稿名空间），直接传——命令在 redo 里现算会拿到擦过映射之后的方案名
+    for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, strMyImageKey));
     m_pModel->undoStack()->endMacro();
     // 20260907 ZJH 必须先删连线再删节点：WireItem 持有两端 PortItem*，而端口是节点的子图元，节点一析构
     // 端口就没了。倒序遍历是因为 remove(i) 之后后面的下标会整体前移，正序会漏掉紧跟其后的那一条
@@ -580,9 +600,17 @@ void FlowCanvas::copyParams(const QString& strNode) {
     if (!m_pModel) return;
     const vision::FlowNode* pNode = m_pModel->flow().node(strNode);
     if (!pNode) return;
-    m_copiedParams = pNode->params;   // 整份值拷贝：随后即使源节点被删掉，剪贴内容仍然有效
+    // 整份值拷贝：随后即使源节点被删掉，剪贴内容仍然有效。
+    // 20260926 ZJH D1-A1：拷**有效**参数（面板后来调过的值），不是草稿里装载时的旧值
+    m_copiedParams = m_pModel->effectiveParams(strNode);
     m_strCopiedType = pNode->strType;
     m_bHasCopied = true;
+}
+
+void FlowCanvas::rewriteCopiedRefs(const QString& strOld, const QString& strNew) {
+    if (!m_bHasCopied) return;
+    // 20260926 ZJH D1-A2：按剪贴内容自己的算子类型改写（NodeRefs 那张表：输入图键、nodeA/nodeB、判定 useNodes 与规则字段…），整词
+    vision::rewriteNodeRefs(m_strCopiedType, m_copiedParams, vision::NodeNameMap{{strOld, strNew}});
 }
 
 void FlowCanvas::pasteParams(const QString& strNode) {
@@ -596,6 +624,13 @@ void FlowCanvas::pasteParams(const QString& strNode) {
     const vision::FlowNode* pNode = m_pModel->flow().node(strNode);
     if (!pNode) return;
     if (pNode->strType != m_strCopiedType) return;   // 只准粘到同类型节点上：跨类型的键根本对不上，粘过去只会制造垃圾键
+    // 20260926 ZJH D1-A2：目标是方案里已有的节点（已应用）→ 交宿主直写方案。原先写草稿，flowForApply 对已有节点整份取方案参数，
+    // 一应用 / 一试跑粘贴就没了，而且不报任何错。新节点（方案里还没有）照旧写草稿，应用时整份带进去
+    const vision::Flow* pLive = m_pModel->liveFlow();
+    if (pLive && !m_pModel->liveTargetOf(strNode, *pLive, nullptr).isEmpty()) {
+        emit liveParamsPasteRequested(strNode, m_copiedParams);
+        return;
+    }
     // 20260907 ZJH 修复轮 1（I3）：改走模型新加的 setNodeParams()，替掉原来 const_cast 掉 flow() 的 const
     // 直接写 m_flow 那条旁路——"每个写动作都经模型"这条分层约定不能为了省一个方法就破例。
     // 逐键覆盖的语义留在模型里实现（目标节点原有的其它键保留），画布这边只负责把剪贴内容递过去
@@ -1158,7 +1193,8 @@ void FlowCanvas::copySelection() {
     if (!m_pModel) return;
     const QStringList lst = selectedNodes();
     if (lst.isEmpty()) { emit hinted(QStringLiteral("先选中要复制的节点")); return; }
-    const QByteArray baData = encodeFlowNodes(m_pModel->flow(), lst);
+    // 20260926 ZJH D1-A1：拷**有效**参数——草稿对已有节点是装载时的旧值，面板后来调过的拷不到，粘出来的新节点带着旧参数
+    const QByteArray baData = encodeFlowNodes(m_pModel->effectiveFlow(), lst);
     if (baData.isEmpty()) return;
     auto* pMime = new QMimeData;   // 所有权交给剪贴板
     pMime->setData(QLatin1String(kMimeFlowNodes), baData);

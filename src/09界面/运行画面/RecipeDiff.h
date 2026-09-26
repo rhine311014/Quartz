@@ -71,4 +71,9 @@ QString assetFileId(const QString& strAssetPath);
 RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution& b,
                                const vision::ToolRegistry& registry, const AssetIdFn& fnAssetId);
 
+// 20260926 ZJH D1-A2：这个参数能不能从一个节点**原样搬**到另一个节点（B7 推参数与画布「粘贴参数到已应用节点」共用一条规则）。
+// 不能搬的：文件 / 目录（模板、参考图、掩模——两个节点共用同一份文件，训练一个就改了另一个）、区域（随各自位置配）、
+// 按钮（不是参数）、多模板清单与跟着模板走的参数组
+bool paramPushable(const abi::ParamSpec& spec);
+
 }

@@ -182,6 +182,10 @@ void explainHiddenDiff(const QVariant& va, const QVariant& vb, QString* pA, QStr
 
 }   // namespace
 
+bool paramPushable(const abi::ParamSpec& spec) {
+    return pushableSpec(spec);   // 20260926 ZJH D1-A2：对外只露这一个名字，规则仍只有匿名空间里那一份
+}
+
 QString assetFileId(const QString& strAssetPath) {
     QFile file(abi::resolveRecipePath(strAssetPath));
     if (!file.open(QIODevice::ReadOnly)) return QString();   // 文件不在 / 读不了

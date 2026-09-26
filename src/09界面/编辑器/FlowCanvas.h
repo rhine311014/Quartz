@@ -46,6 +46,11 @@ public:
     void    setRegistry(const vision::ToolRegistry* pRegistry) { m_pRegistry = pRegistry; }
     void    setModel(FlowCanvasModel* pModel);                        // 不拥有；调用方保证其生命周期覆盖本控件。setModel 后立刻 rebuildScene()
     void    rebuildScene();                                           // 按模型全量重建 item（节点/连线/坐标）
+    // 20260926 ZJH D1-A1：「本配方尚未设定」角标按有效 extra 重挂（面板改参撤掉方案里的标记后，宿主调它让角标跟上）
+    void    refreshRecipeUnsetBadges();
+    // 20260926 ZJH D1-A2：改名后把「复制参数」剪贴内容里对旧名的引用换成新名（宿主在改名钩子里转过来）。
+    // 不换的话：复制判定参数（useNodes=卡尺）→ 卡尺改名左卡尺 → 粘贴，写进去的是一个不存在的节点名
+    void    rewriteCopiedRefs(const QString& strOld, const QString& strNew);
     void    applyBriefs(const QVector<vision::NodeBrief>& vecNodes);   // 运行态着色 + 体内两行文字；未出现在列表里的节点置灰
     void    clearBriefs();                                            // 换工位 / 拓扑应用之后全部回灰
     QString selectedNode() const;                                     // 单选节点名；多选或无选中一律返回空串
@@ -90,6 +95,9 @@ signals:
     void modelChanged();                              // 任何写模型的动作之后（加/删/连/断/移/改名/粘贴参数/自动布局）
     void nodeSelected(const QString& strNode);        // 单选变化；空串 = 取消选中或变成了多选
     void rejected(const QString& strReason);          // 成环/重名/锁定期被拒的一句话，交给工具栏提示区显示
+    // 20260926 ZJH D1-A2：把参数粘到**已应用**的节点上——那是方案里的现役节点，参数要像属性面板一样直写方案（热更新、审计），
+    // 写草稿的话一应用 / 一试跑就被方案值盖掉。画布不认识方案，交宿主做（strNode 是草稿名）
+    void liveParamsPasteRequested(const QString& strNode, const quartz::abi::ParamSet& params);
     void hinted(const QString& strText);              // 20260914 ZJH M1-T7b：非错误的一句话（"已复制 3 个节点"），同样交给提示区
     // 20260909 ZJH U1-d Task 3：「运行到此」——用户点了某张卡片标题条右侧的 ▶，或在它上面右键选了同名菜单项。
     // 画布只转达"用户要求跑到这个节点为止"，本地执行、结果上色、忙态判断全在宿主（FlowEditController::onRunToNode）。

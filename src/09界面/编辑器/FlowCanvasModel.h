@@ -129,7 +129,30 @@ public:
     // 返回真 = 真的改了值；节点不吃图、上游出不了图、值本来就对，都返回假
     bool bindImageInput(const QString& strFrom, const QString& strTo);
     // 20260918 ZJH 读某个节点的「输入图键」当前值（命令层拍快照用）。没有这个键或节点不在，返回空串
+    // 20260926 ZJH D1-A1：改成**有效值**（与 flowForApply 同一口径）：方案里有对应节点且画布没登记改它时，取方案那份
+    // （按改名映射换成草稿名）——草稿对已有节点是装载时的旧值，面板后来改过的它不知道。没注入方案流程时退回草稿
     QString imageInputOf(const QString& strName) const;
+
+    // ---- 20260926 ZJH D1-A1：画布给**已有节点**绑定输入图的「待应用」登记 ----
+    // 画布侧只有「输入图键」这一个键会写已有节点（连线自动绑定、删中间节点后回绑），它跟连线一起暂存到「应用」时生效；
+    // 登记过的节点，flowForApply 用草稿里的输入图键盖在方案参数上。面板 / 节点设置窗口**明确改了这个键**时由控制器调
+    // dropImagePending 撤掉登记（后写者胜）。粘贴参数不走这里——粘到已应用节点直接写方案（见 LiveParamsCommand）
+    using LiveFlowFn = std::function<const vision::Flow*()>;
+    void setLiveFlowProvider(LiveFlowFn fn) { m_fnLiveFlow = std::move(fn); }   // 控制器注入：当前工位的方案流程
+    const vision::Flow* liveFlow() const { return m_fnLiveFlow ? m_fnLiveFlow() : nullptr; }   // 没注入 / 工位不在 → 空
+    vision::Flow  effectiveFlow() const;                          // 有方案流程 → flowForApply(它)；没有 → 草稿
+    abi::ParamSet effectiveParams(const QString& strCur) const;   // 某节点的有效参数（节点不在 → 空集）
+    QVariant      effectiveParam(const QString& strCur, const QString& strKey) const;   // 没有这个键 → invalid
+    bool imagePending(const QString& strCur) const { return m_setImagePending.contains(strCur); }
+    int  imageDropSeq(const QString& strCur) const { return m_mapImageDropSeq.value(strCur, 0); }   // 被方案侧撤销过几次
+    void markImagePending(const QString& strCur) { m_setImagePending.insert(strCur); }   // 命令用
+    void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); } // 命令用（不计撤销次数）
+    void dropImagePending(const QString& strCur);   // 方案侧后写了它的输入图键：撤掉登记并计一次（撤销命令据此不复活）
+    // 有没有登记的输入图键与方案此刻的值不同——草稿本身可能没变（草稿是装载时的旧值，恰好等于要绑的键），
+    // 只看 dirty() 会漏掉「应用按钮不亮、应用了也不重建」
+    bool pendingDiffersFromLive(const vision::Flow& liveFlow) const;
+    QVariant draftParam(const QString& strCur, const QString& strKey) const;   // 草稿原值（没有这个键 → invalid）
+    bool setDraftParam(const QString& strCur, const QString& strKey, const QVariant& value);   // invalid = 删掉这个键
     // 20260918 ZJH 直接写「输入图键」（命令层撤销时把旧值放回去）。节点不在返回假
     bool setImageInput(const QString& strName, const QString& strKey);
     // 20260907 ZJH 按拓扑深度分层摆放：depth(n) = 所有前驱 depth 的最大值 + 1（无前驱为 0，按 topoOrder 顺序
@@ -168,6 +191,9 @@ private:
     QSet<QString>           m_setBaseNames;
     int                     m_nAppliedGen = 0;   // 20260926 ZJH P3 复查 R13：load() / markApplied() 各 ++（见 appliedGen）
     RenameHook              m_fnRenamed;         // 20260926 ZJH P3 复查 R13：见 setRenameHook
+    LiveFlowFn              m_fnLiveFlow;        // 20260926 ZJH D1-A1：见 setLiveFlowProvider
+    QSet<QString>           m_setImagePending;   // 20260926 ZJH D1-A1：输入图键登记为「画布待应用」的草稿节点名（load / markApplied 清空）
+    QHash<QString, int>     m_mapImageDropSeq;   // 20260926 ZJH D1-A1：草稿名 → 被方案侧撤销登记的次数（只增不清；随改名挪）
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
     QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
 };

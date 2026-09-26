@@ -188,6 +188,10 @@ public slots:
     // 不会自己感知外部对 Solution 的改动，与 RunWindow::refreshParams / NodeSetupWindow::refreshParams 同一个理由；
     // 同样不比较"是不是同一个 station/node"——重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支
     void refreshParams();
+    // 20260926 ZJH D1-A1：节点设置窗口 / 运行画面改了参数（main.cpp 带着工位、方案名、键转过来）。改的是本工位的输入图键时，
+    // 撤掉画布对它的「待应用」绑定（后写者胜）；再刷新面板、应用按钮与「尚未设定」角标。键为空串（训练等一次写多个键）
+    // 不撤：那些写入不碰输入图键，撤了会误伤连线刚绑好的
+    void onExternalParamCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
 
 protected:
     void closeEvent(QCloseEvent*) override;
@@ -233,6 +237,12 @@ private:
     bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
     void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
     void refreshApplyPending();                           // 20260907 ZJH I5：按「草稿脏 || 运行待重建」两个事实一起算按钮高亮
+    // 20260926 ZJH D1-A1：「有没有没应用的改动」——草稿偏离基线，或登记的输入图绑定与方案值不同（草稿可能没变）。
+    // 应用按钮、换工位 / 关窗 / 换型前的询问都按它，原先只看 dirty() 会把只有登记的改动一声不响丢掉
+    bool draftChanged() const;
+    // 20260926 ZJH D1-A2：画布把参数粘到**已应用**的节点上：逐键直写方案（与属性面板同一口径：热更新、审计），
+    // 进画布撤销栈（LiveParamsCommand）。文件 / 目录 / 区域 / 按钮 / 模板类的键不粘（与 B7 推参数同一规则）
+    void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
     void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）

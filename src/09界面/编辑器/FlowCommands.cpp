@@ -41,11 +41,18 @@ void RemoveNodeCommand::redo() {
         m_nAppliedGen = m_model.appliedGen();                   // 20260926 ZJH P3 复查 R13：跨过一次应用就不再放回
         m_bSnapshot = true;
     }
+    // 20260926 ZJH D1-A1：登记状态每次 redo 都重拍（撤销删除后方案侧可能改过它，再删一次时要按那一刻的状态）
+    m_bImagePending = m_model.imagePending(m_strName);
+    m_nImageDropSeq = m_model.imageDropSeq(m_strName);
+    m_nGenAtRedo = m_model.appliedGen();
     m_model.removeNode(m_strName);
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
     m_model.restoreLiveMappings(m_mapLiveErased, m_nAppliedGen);   // 20260926 ZJH P3 复查 R11/R13：节点回来了，它「在方案里叫什么」也得回来（同一基线内）
+    // 20260926 ZJH D1-A1：同一应用世代、删着的这段时间方案侧没改过它的输入图键，才放回画布的待应用绑定
+    if (m_bImagePending && m_model.appliedGen() == m_nGenAtRedo && m_model.imageDropSeq(m_strName) == m_nImageDropSeq)
+        m_model.markImagePending(m_strName);
 }
 
 // ---------------------------------------------------------------- 移节点
@@ -132,19 +139,34 @@ void SetParamsCommand::undo() {
 }
 
 // ---------------------------------------------------------------- 输入图键（20260918 P1「连线即数据」）
-SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey, QUndoCommand* pParent)
-    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey) {
+SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey,
+                                           const QVariant& varEffOld, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey), m_varEffOld(varEffOld) {
     setText(QStringLiteral("「%1」读图改为 %2").arg(strName, strKey));
 }
 void SetImageInputCommand::redo() {
-    if (!m_bSnapshot) {
-        m_strOld = m_model.imageInputOf(m_strName);   // 旧值可能是空串（老方案没这个键），照样要记
-        m_bSnapshot = true;
-    }
-    m_model.setImageInput(m_strName, m_strKey);
+    // 20260926 ZJH D1-A1：**每次** redo 都重拍「之前」（撤销 → 面板改 → 重做 → 再撤销，第二次撤销要回到重做前那一刻）
+    m_varDraftBefore = m_model.draftParam(m_strName, QStringLiteral("imageFrom"));
+    m_bPendingBefore = m_model.imagePending(m_strName);
+    m_nDropSeqAtRedo = m_model.imageDropSeq(m_strName);
+    m_nGenAtRedo = m_model.appliedGen();
+    m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_strKey);
+    m_model.markImagePending(m_strName);   // 登记：应用 / 试跑时盖过方案值
 }
 void SetImageInputCommand::undo() {
-    m_model.setImageInput(m_strName, m_strOld);
+    if (m_model.appliedGen() == m_nGenAtRedo) {
+        // 20260926 ZJH 同一应用世代：原样还原草稿与登记（dirty 能回到假）。原先登记着、但这期间被方案侧撤销过的不复活
+        m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_varDraftBefore);
+        const bool bStillOwned = m_bPendingBefore && m_model.imageDropSeq(m_strName) == m_nDropSeqAtRedo;
+        if (bStillOwned) m_model.markImagePending(m_strName);
+        else m_model.unmarkImagePending(m_strName);
+        return;
+    }
+    // 20260926 ZJH 跨过一次应用：方案里已是本命令写的值、登记已清。撤销 = 一次新的画布改动，把旧有效值登记回去——
+    // 但只在此刻有效值仍是本命令写的时候（应用之后面板又改过就是面板胜）；旧有效值 invalid（原先没这个键）无从表达「删键」，不动
+    if (!m_varEffOld.isValid() || m_model.imageInputOf(m_strName) != m_strKey) return;
+    m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_varEffOld);
+    m_model.markImagePending(m_strName);
 }
 
 // ---------------------------------------------------------------- 停用/启用（20260918 用户 09-18 勾选框）
@@ -179,6 +201,64 @@ void AutoLayoutCommand::redo() {
 }
 void AutoLayoutCommand::undo() {
     for (const Pos& p : m_vecBefore) m_model.moveNode(p.strName, p.dX, p.dY);
+}
+
+// ---------------------------------------------------------------- 粘贴参数到已应用节点（20260926 D1-A2）
+LiveParamsCommand::LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_params(params), m_fnRead(std::move(fnRead)), m_fnWrite(std::move(fnWrite)) {
+    setText(QStringLiteral("粘贴参数到「%1」").arg(strNode));
+}
+
+QStringList LiveParamsCommand::writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const {
+    QStringList lstWritten;
+    QVector<QPair<QString, QVariant>> vecLeft = vecItems;
+    QHash<QString, QString> mapErr;   // 键 → 最近一次被拒的原因
+    bool bProgress = true;
+    // 20260926 ZJH 一轮里全部试一遍；有键写成就再来一轮（它可能正是挡住别的键的那个跨键约束），一轮没进展就收手
+    while (!vecLeft.isEmpty() && bProgress) {
+        bProgress = false;
+        for (qsizetype i = 0; i < vecLeft.size();) {
+            QString strErr;
+            if (m_fnWrite(vecLeft[i].first, vecLeft[i].second, &strErr)) {
+                lstWritten << vecLeft[i].first;
+                vecLeft.remove(i);
+                bProgress = true;
+            } else {
+                mapErr.insert(vecLeft[i].first, strErr);
+                ++i;
+            }
+        }
+    }
+    if (pFailed) {
+        pFailed->clear();
+        for (const auto& pr : vecLeft) *pFailed << QStringLiteral("%1：%2").arg(pr.first, mapErr.value(pr.first));
+    }
+    return lstWritten;
+}
+
+void LiveParamsCommand::redo() {
+    // 20260926 ZJH 每次 redo 都重拍「写之前」：撤销之后面板可能又改过，重做要以那一刻为准
+    m_mapBefore.clear();
+    m_mapStored.clear();
+    QVector<QPair<QString, QVariant>> vecItems;
+    for (const QString& strKey : m_params.keys()) {
+        m_mapBefore.insert(strKey, m_fnRead(strKey));
+        vecItems.push_back({strKey, m_params.value(strKey)});
+    }
+    m_lstWritten = writeRounds(vecItems, &m_lstFailed);
+    for (const QString& strKey : m_lstWritten) m_mapStored.insert(strKey, m_fnRead(strKey));   // 钳位后的实际值
+}
+
+void LiveParamsCommand::undo() {
+    QVector<QPair<QString, QVariant>> vecItems;
+    for (const QString& strKey : m_lstWritten) {
+        const QVariant varBefore = m_mapBefore.value(strKey);
+        if (!varBefore.isValid()) continue;                              // 写之前方案里没有这个键：无从删，不动
+        if (m_fnRead(strKey) != m_mapStored.value(strKey)) continue;     // 之后被别处改过：后写者胜，不动
+        vecItems.push_back({strKey, varBefore});
+    }
+    QStringList lstFailed;
+    writeRounds(vecItems, &lstFailed);   // 还原被拒（极少：规格变了）就留在原值——不能为了撤销去写一个校验不过的值
 }
 
 }
