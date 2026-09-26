@@ -555,21 +555,18 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
         m_pToolBar->setHint(QStringLiteral("当前身份不能改参数，粘贴没有写入"), true);
         return;
     }
-    // 20260926 ZJH 能搬的键才粘（planParamTransplant）：文件类会让两个节点共用同一份模板 / 参考图；其余整份照搬（节点引用也搬，
-    // 与引用成对的键——参考位姿、PLC 地址、判定上下限——才对得上，D1-R2）
+    // 20260926 ZJH 能搬的键才粘（planParamTransplant，规则见 RecipeDiff.h）：文件类不搬；节点引用不写，且剪贴内容的引用必须与
+    // 目标此刻的有效引用相同——不同就整次不粘（D1-R3：单挡引用会拼出自相矛盾的一组，写引用又会在跨应用撤销 / 重做时写回悬空的旧名）
     const QString strType = pDef->flow.node(strLive)->strType;
     const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(strType);
-    const ParamTransplant plan = planParamTransplant(strType, vecSpecs, params);
-    if (plan.params.keys().isEmpty()) {
-        m_pToolBar->setHint(QStringLiteral("没有可粘的参数（文件 / 区域 / 模板类不在节点间搬）"), true);
+    const ParamTransplant plan = planParamTransplant(strType, vecSpecs, params, m_model.effectiveParams(strCur));
+    if (!plan.lstRefMismatch.isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("「%1」读的上游与复制来源不同（%2）——整份粘过去会拼出对不上的参数，没有粘贴；要换上游请连线或用「选…」")
+                                .arg(strCur, plan.lstRefMismatch.join(QStringLiteral("、"))), true);
         return;
     }
-    // 20260926 ZJH D1-R2：剪贴内容是草稿名空间的——引用换成方案名才能直写方案；引用了还没应用的节点就整次拒绝
-    // （单挡那几个键会拆出自相矛盾的一组参数；写进去产线会立刻读一个不存在的节点）
-    QStringList lstUnapplied;
-    const abi::ParamSet toWrite = m_model.toLiveNames(strType, plan.params, &lstUnapplied);
-    if (!lstUnapplied.isEmpty()) {
-        m_pToolBar->setHint(QStringLiteral("剪贴的参数引用了还没应用到运行的节点：%1——先点「应用到运行」再粘贴").arg(lstUnapplied.join(QStringLiteral("、"))), true);
+    if (plan.params.keys().isEmpty()) {
+        m_pToolBar->setHint(QStringLiteral("没有可粘的参数（文件 / 区域 / 模板类不在节点间搬，节点引用随连线定）"), true);
         return;
     }
     // 20260926 ZJH D1-R1：方案里没写的键（稀疏配方）按规格缺省在跑——「粘贴之前的值」就是缺省值，撤销要把它写回来，
@@ -589,14 +586,11 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
         const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
         if (strL.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点不在方案里"); return false; }
         if (!m_solution.setParam(m_strStation, strL, strKey, value, m_registry, pErr)) return false;   // 校验 / 钳位 / 热更新 / 审计
-        // 20260926 ZJH 与面板提交同一套后续：输入图键是后写者（撤掉画布登记，命令撤销时会按条件放回）、刷新面板与另外两个窗口
-        if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strL);
-        m_pProps->refresh();
+        m_pProps->refresh();                              // 与面板提交同一套后续：刷新面板与另外两个窗口（引用键从不经这里写）
         emit paramCommitted(m_strStation, strL, strKey);
         return true;
     };
-    auto* pCmd = new LiveParamsCommand(strCur, toWrite, fnRead, fnWrite);
-    pCmd->setPendingModel(&m_model, strCur);   // 20260926 ZJH D1-R2：撤销粘贴时放回被它撤掉的画布输入图登记
+    auto* pCmd = new LiveParamsCommand(strCur, plan.params, fnRead, fnWrite);
     m_model.pushCommand(pCmd);   // push 立刻 redo：逐键写方案（值没变的键不写）
     // 20260926 ZJH 说清楚写了几项、跳过什么、哪些被拒（push 之后同一语句里读一次结果，命令归撤销栈所有）
     QString strHint = pCmd->writtenKeys().isEmpty()

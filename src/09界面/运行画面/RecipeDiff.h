@@ -76,14 +76,18 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
 // 按钮（不是参数）、多模板清单与跟着模板走的参数组
 bool paramPushable(const abi::ParamSpec& spec);
 
-// 20260926 ZJH D1-R1/R2：画布「粘贴参数」到**已应用**节点（直写方案）时，剪贴内容里哪些键能搬：paramPushable 挡掉的（文件 /
-// 区域 / 模板类）之外**整份照搬，节点引用也搬**——D1-R1 曾把引用单挡掉，结果与引用成对的键（定位修正的参考位姿、PLC 写的地址、
-// 判定规则的上下限…）照搬、引用却还是目标自己的，拼出自相矛盾的一组参数（D1-R2 复查）。引用的名字空间由调用方处理
-// （FlowCanvasModel::toLiveNames：换成方案名，引用了没应用的节点就整次拒绝）。规格里没有的键不搬
+// 20260926 ZJH D1-R1/R2/R3：画布「粘贴参数」到**已应用**节点（直写方案）时，剪贴内容里哪些键能搬。三轮复查定下来的规则：
+//   · 文件 / 区域 / 按钮 / 模板类不搬（paramPushable）
+//   · **节点引用一律不写**，而且剪贴内容的引用必须与目标此刻的有效引用**相同**，否则整次不粘（lstRefMismatch 非空）——
+//     R1 单挡引用会拼出自相矛盾的一组（参考位姿 / PLC 地址 / 判定上下限与引用对不上）；R2 整份克隆写引用，引用是某一代方案名，
+//     跨过一次应用再撤销 / 重做就写回悬空的旧名，还与画布的输入图登记互相踩。引用相同时配套键天然对得上，引用本身不必写
+//   · 其余照搬。targetEffective = 目标节点的有效参数（草稿名空间，与剪贴内容同一口径）
 struct ParamTransplant {
-    abi::ParamSet params;        // 能直写方案的键（仍是草稿名空间）
-    QStringList   lstFileLike;   // 挡掉的文件 / 目录 / 区域 / 按钮 / 模板类（给提示用的中文名）
+    abi::ParamSet params;          // 能直写方案的键（不含任何节点引用）
+    QStringList   lstFileLike;     // 挡掉的文件 / 目录 / 区域 / 按钮 / 模板类（给提示用的中文名）
+    QStringList   lstRefMismatch;  // 与目标不同的节点引用（中文名：剪贴值 ≠ 目标值）——非空时调用方整次不粘
 };
-ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip);
+ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip,
+                                    const abi::ParamSet& targetEffective);
 
 }

@@ -209,16 +209,7 @@ public:
     void undo() override;
     QStringList writtenKeys() const { return m_lstWritten; }    // 最近一次 redo 写成的键
     QStringList failedLines() const { return m_lstFailed; }     // 最近一次 redo 被拒的「键：原因」
-    // 20260926 ZJH D1-R2：粘贴写了输入图键会撤掉画布对该节点的待应用绑定（后写者胜，写函数里做）。撤销时若输入图键还原成功、
-    // 仍在同一应用世代、且这期间没有别处再撤过，就把登记放回——否则撤销粘贴会把粘贴之前画布上连好的绑定一并丢掉。
-    // 不设（测试夹具）就不管登记
-    void setPendingModel(FlowCanvasModel* pModel, const QString& strCur) { m_pModel = pModel; m_strCur = strCur; }
 private:
-    FlowCanvasModel*         m_pModel = nullptr;
-    QString                  m_strCur;
-    bool                     m_bPendingBefore = false;   // 最近一次 redo 前是否登记着
-    int                      m_nGenAtRedo = 0;
-    int                      m_nDropSeqAfterRedo = 0;    // 最近一次 redo 写完之后的撤销计数（redo 自己写输入图键会 +1）
     // 多轮写：被拒的键下一轮再试，直到全部写成或一轮没有进展。返回写成的键，pFailed 收被拒的「键：原因」
     QStringList writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const;
     abi::ParamSet            m_params;

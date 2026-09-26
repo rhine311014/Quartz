@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 01:50 - D1 复查修正 R3：粘贴不写引用、引用须相同
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/TestImageBinding.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 D1-R2（f8209a7）做对抗复查（workflow wf_0bceb176-c1a，7 条候选确认 6 条），问题集中在「粘贴直写方案要写引用」：写进去的是某一代的方案名，跨应用撤销 / 重做写回悬空旧名；与画布输入图登记互踩；可写入对自己的引用。收紧规则（裁定 D1-R3）：粘贴到已应用节点**不写任何节点引用**，且剪贴内容的引用必须与目标此刻的有效引用相同，不同就整次不粘并点名——引用相同则配套键（参考位姿 / PLC 地址 / 判定上下限）天然对得上。planParamTransplant 加目标有效参数与 lstRefMismatch；删去不再需要的 toLiveNames 与 LiveParamsCommand 的登记放回。另把删线改绑用例里两条空断言换成能咬住判据的场景（下游手工指到别处、多键、不吃图）。两轮变异（引用比对、链判据、吃图 / 多键守卫）各有对应用例变红
+- **关联功能**: 流程编辑器
+
 ### 01:26 - D1 复查修正 R2：粘贴整份克隆换名
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/09界面/运行画面/RecipeDiff.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/TestImageBinding.cpp`
 - **修改类型**: 修改（缺陷）

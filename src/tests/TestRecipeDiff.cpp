@@ -188,23 +188,33 @@ TEST_CASE("B7 推参数: 对比行的可推标记") {
     CHECK(countKind(r, RecipeDiffKind::Changed) == 3);
 }
 
-// 20260926 ZJH D1-R2：画布「粘贴参数」到已应用节点直写方案时，文件类不搬，其余整份照搬——节点引用也搬（D1-R1 单挡引用，
-// 与引用成对的参考位姿 / PLC 地址 / 判定上下限照搬，拼出自相矛盾的一组）。引用的名字空间由 toLiveNames 处理；剪贴内容里没有的键不碰
-TEST_CASE("D1-R2: planParamTransplant——文件类不搬，引用与数值整份照搬") {
-    abi::ParamSet clip;
+// 20260926 ZJH D1-R3：画布「粘贴参数」到已应用节点直写方案——文件类不搬；节点引用不写，且剪贴内容的引用必须与目标此刻的有效
+// 引用相同（不同就列出来，调用方整次不粘）；其余照搬。剪贴内容里没有的键不碰
+TEST_CASE("D1-R3: planParamTransplant——引用相同只搬数值；引用不同列出来；文件类不搬") {
+    quartz::abi::ParamSet clip;
     clip.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
     clip.set(QStringLiteral("threshold"), 35.0);
-    const ParamTransplant cal = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip);
-    CHECK(cal.params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));
+    quartz::abi::ParamSet targetSame;
+    targetSame.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    const ParamTransplant cal = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip, targetSame);
+    CHECK(cal.lstRefMismatch.isEmpty());
+    CHECK_FALSE(cal.params.contains(QStringLiteral("imageFrom")));   // 引用不写（相同也不写）
     CHECK(cal.params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(35.0));
-    CHECK(cal.params.keys().size() == 2);   // 剪贴内容里没有的键不补
-    abi::ParamSet clipJudge;
+    CHECK(cal.params.keys().size() == 1);   // 剪贴内容里没有的键不补
+    quartz::abi::ParamSet targetOther;
+    targetOther.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    const ParamTransplant cal2 = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip, targetOther);
+    CHECK(cal2.lstRefMismatch == QStringList{QStringLiteral("输入图键")});
+    quartz::abi::ParamSet clipJudge;
     clipJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺;新卡尺"));
-    const ParamTransplant jud = planParamTransplant(QStringLiteral("Judge"), reg().paramSpecs(QStringLiteral("Judge")), clipJudge);
-    CHECK(jud.params.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺;新卡尺"));
-    abi::ParamSet clipSrc;
+    quartz::abi::ParamSet targetJudge;
+    targetJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+    const ParamTransplant jud = planParamTransplant(QStringLiteral("Judge"), reg().paramSpecs(QStringLiteral("Judge")), clipJudge, targetJudge);
+    CHECK(jud.lstRefMismatch == QStringList{QStringLiteral("参与节点")});
+    CHECK(jud.params.keys().isEmpty());
+    quartz::abi::ParamSet clipSrc;
     clipSrc.set(QStringLiteral("imageFile"), QStringLiteral("D:/a.bmp"));
-    const ParamTransplant src = planParamTransplant(QStringLiteral("ImageSource"), reg().paramSpecs(QStringLiteral("ImageSource")), clipSrc);
+    const ParamTransplant src = planParamTransplant(QStringLiteral("ImageSource"), reg().paramSpecs(QStringLiteral("ImageSource")), clipSrc, quartz::abi::ParamSet());
     CHECK(src.params.keys().isEmpty());
     CHECK(src.lstFileLike.size() == 1);   // 文件类
 }

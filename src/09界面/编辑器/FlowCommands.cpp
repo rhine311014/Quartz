@@ -269,13 +269,8 @@ void LiveParamsCommand::redo() {
         m_mapBefore.insert(strKey, varNow);
         vecItems.push_back({strKey, m_params.value(strKey)});
     }
-    if (m_pModel) {   // 20260926 ZJH D1-R2：写之前记登记状态（写输入图键会撤掉它）
-        m_bPendingBefore = m_pModel->imagePending(m_strCur);
-        m_nGenAtRedo = m_pModel->appliedGen();
-    }
     m_lstWritten = writeRounds(vecItems, &m_lstFailed);
     for (const QString& strKey : m_lstWritten) m_mapStored.insert(strKey, m_fnRead(strKey));   // 钳位后的实际值
-    if (m_pModel) m_nDropSeqAfterRedo = m_pModel->imageDropSeq(m_strCur);
 }
 
 void LiveParamsCommand::undo() {
@@ -286,13 +281,8 @@ void LiveParamsCommand::undo() {
         if (m_fnRead(strKey) != m_mapStored.value(strKey)) continue;     // 之后被别处改过：后写者胜，不动
         vecItems.push_back({strKey, varBefore});
     }
-    // 20260926 ZJH D1-R2：还原之前先记撤销计数——下面还原输入图键时写函数自己也会 +1，比的是「redo 之后到此刻有没有别人撤过」
-    const int nDropSeqBeforeUndo = m_pModel ? m_pModel->imageDropSeq(m_strCur) : 0;
     QStringList lstFailed;
-    const QStringList lstReverted = writeRounds(vecItems, &lstFailed);   // 还原被拒（极少：规格变了）就留在原值——不能为了撤销去写一个校验不过的值
-    if (m_pModel && m_bPendingBefore && lstReverted.contains(QStringLiteral("imageFrom")) &&
-        m_pModel->appliedGen() == m_nGenAtRedo && nDropSeqBeforeUndo == m_nDropSeqAfterRedo)
-        m_pModel->markImagePending(m_strCur);   // 粘贴之前画布连好的绑定回来
+    writeRounds(vecItems, &lstFailed);   // 还原被拒（极少：规格变了）就留在原值——不能为了撤销去写一个校验不过的值
 }
 
 }

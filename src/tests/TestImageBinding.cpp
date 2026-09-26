@@ -177,8 +177,23 @@ TEST_CASE("D1-R2: rebindKeyAfterDisconnect——还有谁供着就不动；改�
     // 剩下的一张图都出不了 → 不动（让算子照常报错，不悄悄换一张不相干的）
     CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"), {QStringLiteral("判定")}).isEmpty());
     CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("预处理"), QStringLiteral("卡尺"), {}).isEmpty());
-    // 下游读的本来就不是这条线的图 → 不动
-    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("图像源"), QStringLiteral("卡尺"), {QStringLiteral("预处理")}).isEmpty());
-    // 下游不吃图 → 不动
-    CHECK(rebindKeyAfterDisconnect(f, reg(), QStringLiteral("图像源"), QStringLiteral("判定"), {}).isEmpty());
+    // 20260926 ZJH D1-R3：下面三条原先是空断言（复查指出：删掉它们声称钉住的判据照样过），改成剩下的前驱**出得了别的图**的场景——
+    // 判据一删就会改绑，断言才咬得住
+    // 下游手工指到了一个不在前驱里的相机：读的不是这条线的图 → 不动（不能因为删了一根不相干的线就被改读图像源）
+    Flow f2 = f;
+    f2.nodes << mk(QStringLiteral("相机B"), QStringLiteral("ImageSource"));
+    f2.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("相机B.image"));
+    CHECK(rebindKeyAfterDisconnect(f2, reg(), QStringLiteral("定位"), QStringLiteral("卡尺"), {QStringLiteral("图像源")}).isEmpty());
+    // 多键节点（光度立体）：一个字都不碰——改成单键就是 09-23 那种整个工位起不来
+    Flow f3 = f;
+    FlowNode photo = mk(QStringLiteral("光度"), QStringLiteral("PhotometricStereo"));
+    photo.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    f3.nodes << photo;
+    f3.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("光度")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("光度")};
+    CHECK(rebindKeyAfterDisconnect(f3, reg(), QStringLiteral("图像源"), QStringLiteral("光度"), {QStringLiteral("预处理")}).isEmpty());
+    // 不吃图的节点（判定）哪怕参数里带着一个 imageFrom：不动
+    Flow f4 = f;
+    f4.node(QStringLiteral("判定"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    f4.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("判定")} << FlowEdge{QStringLiteral("预处理"), QStringLiteral("判定")};
+    CHECK(rebindKeyAfterDisconnect(f4, reg(), QStringLiteral("图像源"), QStringLiteral("判定"), {QStringLiteral("预处理")}).isEmpty());
 }

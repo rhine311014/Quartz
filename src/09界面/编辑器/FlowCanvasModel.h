@@ -155,10 +155,6 @@ public:
     // 有没有登记的输入图键与方案此刻的值不同——草稿本身可能没变（草稿是装载时的旧值，恰好等于要绑的键），
     // 只看 dirty() 会漏掉「应用按钮不亮、应用了也不重建」
     bool pendingDiffersFromLive(const vision::Flow& liveFlow) const;
-    // 20260926 ZJH D1-R2：把一份草稿名空间的参数（剪贴内容、有效值）里的节点引用换成**方案名**，好直写方案。
-    // 引用了方案里没有对应节点的草稿节点（新拖进来的、同名换了类型的）时，把它们列进 pUnapplied——那样的参数写进方案，
-    // 产线会立刻读一个不存在的节点，调用方应整次拒绝。没注入方案流程时不换名、不判
-    abi::ParamSet toLiveNames(const QString& strType, const abi::ParamSet& params, QStringList* pUnapplied) const;
     QVariant draftParam(const QString& strCur, const QString& strKey) const;   // 草稿原值（没有这个键 → invalid）
     bool setDraftParam(const QString& strCur, const QString& strKey, const QVariant& value);   // invalid = 删掉这个键
     // 20260918 ZJH 直接写「输入图键」（命令层撤销时把旧值放回去）。节点不在返回假
