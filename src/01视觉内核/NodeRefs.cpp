@@ -147,4 +147,11 @@ QStringList nodesReferencing(const Flow& flow, const QString& strName) {
     return lst;
 }
 
+QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew) {
+    const int nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 字段不含点：最后一个点左边整段是节点名
+    // 20260926 ZJH 没有点、点在最前（没有节点名）、或节点名不是整词等于旧名：不是这个节点的键
+    if (nDot <= 0 || QStringView(strKey).left(nDot) != strOld) return QString();
+    return strNew + strKey.mid(nDot);   // 新名 + 「.字段」
+}
+
 }   // namespace quartz::vision

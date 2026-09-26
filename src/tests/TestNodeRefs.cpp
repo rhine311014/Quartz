@@ -93,3 +93,17 @@ TEST_CASE("NodeRefs A3b: 查谁引用了某个节点（删除前点名、改名�
     CHECK(nodesReferencing(f, QStringLiteral("图像源")) == QStringList{QStringLiteral("卡尺"), QStringLiteral("卡尺阵列")});
     CHECK(nodesReferencing(f, QStringLiteral("没人用")).isEmpty());
 }
+
+TEST_CASE("P3 复查 R14: 结果表的键改名——按最后一个点切，节点名带点也不误伤") {
+    // 本节点的键：换前缀
+    CHECK(renamedResultKey(QStringLiteral("卡尺.edgePos"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")) == QStringLiteral("主卡尺.edgePos"));
+    // 「卡尺.左」是另一个节点（名字带点）：改「卡尺」碰不到它——原先 startsWith("卡尺.") 会把它搬成「主卡尺.左.edgePos」
+    CHECK(renamedResultKey(QStringLiteral("卡尺.左.edgePos"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    // 改的正是带点的那个节点：整段节点名换掉
+    CHECK(renamedResultKey(QStringLiteral("卡尺.左.edgePos"), QStringLiteral("卡尺.左"), QStringLiteral("左卡尺")) == QStringLiteral("左卡尺.edgePos"));
+    // 整词：「卡尺阵列」不是「卡尺」
+    CHECK(renamedResultKey(QStringLiteral("卡尺阵列.width"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    // 不是「名.字段」形状：不动
+    CHECK(renamedResultKey(QStringLiteral("卡尺"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
+    CHECK(renamedResultKey(QStringLiteral(".edgePos"), QString(), QStringLiteral("主卡尺")).isEmpty());
+}

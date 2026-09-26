@@ -68,6 +68,17 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_pTable->horizontalHeader()->setStretchLastSection(true);
     pRoot->addWidget(m_pTable, 1);
+    // 20260926 ZJH P3 复查 R14：勾选的初值只算这一次（能推 + 缺省该勾 + 两边不同），之后以用户点的为准，重铺不再重算
+    m_vecPick.reserve(m_diff.rows.size());
+    for (const RecipeDiffRow& row : m_diff.rows)
+        m_vecPick.push_back(row.bPushable && row.bPushDefault && row.kind == RecipeDiffKind::Changed ? Qt::Checked : Qt::Unchecked);
+    // 20260926 ZJH 点勾写回 m_vecPick。重铺时 setItem 也会发 itemChanged，那时写回的正是刚从 m_vecPick 读出的值，无害
+    connect(m_pTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* pItem) {
+        if (!pItem || pItem->column() != kColPick || !(pItem->flags() & Qt::ItemIsUserCheckable)) return;   // 只管勾选列里能勾的格
+        bool bOk = false;
+        const int i = pItem->data(kRoleRowIndex).toInt(&bOk);
+        if (bOk && i >= 0 && i < m_vecPick.size()) m_vecPick[i] = pItem->checkState();
+    });
 
     // ---- 表尾：比较口径说清楚，免得用户以为模板文件没比、或路径不同就是差异 ----
     auto* pFoot = new QLabel(QStringLiteral("模板、参考图、掩模这类文件按**内容**比：另存为改了路径前缀不算差异，同名文件被重训过才算。"
@@ -112,6 +123,8 @@ void RecipeDiffDialog::setPushFn(PushFn fn) {
 }
 
 QVector<PushItem> RecipeDiffDialog::pickedItems() const {
+    // 20260926 ZJH P3 复查 R14：只收**此刻列在表里**的勾——关着「显示相同的参数」时，勾过的相同行不在表上、不推
+    // （勾选记在 m_vecPick 里，再打开还是勾着）。写入按的是用户眼前这张表，不含看不见的行
     QVector<PushItem> vec;
     for (int r = 0; r < m_pTable->rowCount(); ++r) {
         const QTableWidgetItem* pPick = m_pTable->item(r, kColPick);
@@ -147,7 +160,7 @@ void RecipeDiffDialog::refill() {
         pPick->setData(kRoleRowIndex, i);
         if (row.bPushable) {
             pPick->setFlags((pPick->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsEditable);
-            pPick->setCheckState(row.bPushDefault && row.kind == RecipeDiffKind::Changed ? Qt::Checked : Qt::Unchecked);
+            pPick->setCheckState(m_vecPick.value(i, Qt::Unchecked));   // 20260926 ZJH R14：按用户上次点的，不重算缺省
             if (row.bPushable && !row.bPushDefault) pPick->setToolTip(QStringLiteral("判定档或从机工位：缺省不勾，要推就勾上"));
         } else {
             pPick->setFlags(pPick->flags() & ~(Qt::ItemIsUserCheckable | Qt::ItemIsEditable));

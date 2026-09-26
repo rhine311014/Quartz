@@ -3,6 +3,7 @@
 #include "Audit.h"   // 20260926 ZJH 逐键审计：谁在什么时候把哪份配方的什么从 A 改成了 B
 
 #include <QFile>
+#include <QFileInfo>   // 20260926 ZJH R14：pushTargetLabel 取文件名
 #include <QJsonValue>
 #include <QSet>
 
@@ -91,6 +92,12 @@ QString pushPlanText(const QVector<PushPlan>& vecPlans) {
         if (plan.vecChanges.isEmpty() && plan.lstSkipped.isEmpty()) lst << QStringLiteral("    （值都一样，不用写）");
     }
     return lst.join(QLatin1Char('\n'));
+}
+
+QString pushTargetLabel(const QString& strName, const QString& strPath) {
+    const QString strFile = QFileInfo(strPath).fileName();   // 只要文件名：目录都是同一个配方目录，写全路径太长
+    if (strFile.isEmpty()) return strName;                    // 没有路径（不该发生）：退回只写名
+    return strName.isEmpty() ? strFile : QStringLiteral("%1（%2）").arg(strName, strFile);
 }
 
 QString backupPathFor(const QString& strPath, const QDateTime& now) {

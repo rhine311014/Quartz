@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>   // 20260926 ZJH R14：「无改动」比修改时间
 #include <QTemporaryDir>
 
 using namespace quartz;
@@ -97,11 +98,31 @@ TEST_CASE("B7 推参数: 落盘先备份再存，改动记进文件；没有改�
     CHECK(after.mapParams.value(strKey).value(QStringLiteral("countMax")).toDouble() == doctest::Approx(7.0));
     CHECK(after.strFlow == QStringLiteral("AA区圆角"));   // 别的字段原样
 
-    // 没有改动：不备份、不存
+    // 没有改动：不备份、不存。
+    // 20260926 ZJH P3 复查 R14：原先接着上面那份写，第二次调用与第一次几乎总在同一秒——备份名相同、已存在就不拷，
+    // 重存的内容又与盘上一样，删掉 writePush 的「无改动早退」目录里照样是两个文件，断言平时为空。
+    // 改用一份**还没有任何备份**的新文件，并比字节与修改时间：备份多一个、或文件被重写，都会红，与时钟无关
+    QTemporaryDir dirEmpty;
+    REQUIRE(dirEmpty.isValid());
+    const QString strPathEmpty = dirEmpty.path() + QStringLiteral("/φ14.recipe.json");
+    REQUIRE_MESSAGE(doc.save(strPathEmpty, &strErr), strErr.toStdString());
+    QFile fileBefore(strPathEmpty);
+    REQUIRE(fileBefore.open(QIODevice::ReadOnly));
+    const QByteArray bytesBefore = fileBefore.readAll();
+    fileBefore.close();
+    const QDateTime mtimeBefore = QFileInfo(strPathEmpty).lastModified();
     PushPlan empty;
-    empty.strPath = strPath;
+    empty.strPath = strPathEmpty;
     CHECK(writePush(empty, doc, &strErr));
-    CHECK(QDir(dir.path()).entryList(QDir::Files).size() == 2);   // 仍是 正文 + 一份备份
+    CHECK(QDir(dirEmpty.path()).entryList(QDir::Files) == QStringList{QStringLiteral("φ14.recipe.json")});   // 没有备份
+    QFile fileAfter(strPathEmpty);
+    REQUIRE(fileAfter.open(QIODevice::ReadOnly));
+    CHECK(fileAfter.readAll() == bytesBefore);                                // 内容没动
+    // 没被重存。兜底：系统时钟节拍内的重写修改时间可能不变，钉得住的是上面「没有备份」那一条
+    CHECK(QFileInfo(strPathEmpty).lastModified() == mtimeBefore);
 
     CHECK(backupPathFor(QStringLiteral("a.recipe.json"), QDateTime(QDate(2026, 9, 26), QTime(13, 5, 7))) == QStringLiteral("a.recipe.json.bak-20260926-130507"));
+    // 20260926 ZJH P3 复查 R14：两份同名配方（手拷不改 name）靠文件名分开；目录不写
+    CHECK(pushTargetLabel(QStringLiteral("φ12"), QStringLiteral("D:/r/φ12_备用.recipe.json")) == QStringLiteral("φ12（φ12_备用.recipe.json）"));
+    CHECK(pushTargetLabel(QString(), QStringLiteral("D:/r/φ12.recipe.json")) == QStringLiteral("φ12.recipe.json"));
 }

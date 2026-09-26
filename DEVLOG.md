@@ -2,6 +2,12 @@
 
 ## [2026-09-26]
 
+### 14:38 - P3 复查 R14 推参数与改名钩子修正
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RecipeDiffDialog.h/.cpp`, `src/09界面/运行画面/RecipePush.h/.cpp`, `src/09界面/运行画面/RecipePushDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/tests/TestNodeRefs.cpp`, `src/tests/TestRecipePush.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 c9d9404（B7 推参数）与 807135b（R13）做对抗复查（workflow wf_e04cd422-680，5 个视角 16 条候选、每条 3 个反驳者），去重后确认 7 条（1 high / 3 medium / 3 low），驳回 3 条，全修。① high（R13 引入）：改参自动重跑经 runLocal 把选中拽回被改的节点——runLocal 加 bSelectTarget，只有「运行到此 / 只运行此节点」两个用户入口换选中。② medium（R13 引入）：选中排在 sticky「运行到「X」…」之后，选中未应用的新节点时 5 秒自清的「尚未应用」把它顶掉——选中挪到忙态提示之前。③ medium：对比窗切「显示相同的参数」整表重铺，用户改过的勾全部回到缺省——勾选存进 m_vecPick，重铺读它。④ low：底栏报勾选行数而非实际写入处数——RecipePushDialog::changedCount()。⑤ low：同名配方（手拷不改 name）在目标清单与审计里分不清——pushTargetLabel「名（文件名）」用于清单、预览、结果框与审计。⑥ low（R13 引入）：改名钩子按 startsWith(旧名.) 换试跑表前缀，误搬「卡尺.左」的键——新增 NodeRefs::renamedResultKey（最后一个点切、整词比较）。⑦ low：「无改动什么都不做」断言同秒内恒真——改用没有备份的新文件并比字节 / 修改时间（删掉早退会红，已实测）
+- **关联功能**: 流程编辑器、配方管理
+
 ### 13:56 - P3 复查 R13 改名映射世代与预览同源
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/tests/TestFlowCanvasModel.cpp`
 - **修改类型**: 修改（缺陷）

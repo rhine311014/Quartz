@@ -824,7 +824,11 @@ void RunWindow::showRecipeManager() {
             }
             RecipePushDialog dlgPush(vecItems, vecTargets, m_registry, &dlgDiff);
             dlgPush.exec();
-            if (dlgPush.writtenCount() > 0) m_pFooter->showHint(QStringLiteral("已把 %1 项参数写进 %2 份配方文件（下次换到它们时生效）").arg(vecItems.size()).arg(dlgPush.writtenCount()), 8000);
+            // 20260926 ZJH P3 复查 R14：报真写了几处（各份 vecChanges 之和 = 审计条数），不是勾了几行——值一样 / 没设定过 / 被拒的都不写，
+            // 原先写「已把 5 项参数写进 1 份」而汇总框说「已写 1 项」，翻审计对不上
+            if (dlgPush.writtenCount() > 0)
+                m_pFooter->showHint(QStringLiteral("已写入 %1 份配方文件、共 %2 处参数（下次换到它们时生效）")
+                                        .arg(dlgPush.writtenCount()).arg(dlgPush.changedCount()), 8000);
         });
         dlgDiff.exec();
     });

@@ -51,4 +51,9 @@ QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const
 // 20260925 ZJH 流程里哪些节点的参数引用了 strName（给删除前点名、改名同步用）。按流程顺序返回节点名
 QStringList nodesReferencing(const Flow& flow, const QString& strName);
 
+// 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
+// 按**最后一个点**切、节点名整词等于 strOld 才换——节点名可以带点（「卡尺」与「卡尺.左」并存时，
+// 「卡尺.左.edgePos」的节点是「卡尺.左」，改「卡尺」碰不到它）。不属于 strOld 的键返回空串
+QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew);
+
 }   // namespace quartz::vision

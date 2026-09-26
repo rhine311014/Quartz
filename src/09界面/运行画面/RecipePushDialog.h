@@ -24,6 +24,9 @@ public:
     RecipePushDialog(const QVector<PushItem>& vecItems, const QVector<PushTarget>& vecTargets,
                      const vision::ToolRegistry& registry, QWidget* pParent = nullptr);
     int writtenCount() const { return m_nWritten; }   // 「写入」之后：真写了几份配方
+    // 20260926 ZJH P3 复查 R14：「写入」之后真写了几处参数（各份 vecChanges 之和，= 审计条数）。勾了几行不等于写了几处——
+    // 值一样的、目标没设定过节点的、规格拒绝的都不写，底栏要报的是这个数，不是勾选行数
+    int changedCount() const { return m_nChanged; }
 
 private:
     void refreshPreview();   // 按勾选的目标现读文件、规划、显示
@@ -33,6 +36,7 @@ private:
     QVector<PushTarget>          m_vecTargets;
     const vision::ToolRegistry&  m_registry;
     int                          m_nWritten = 0;
+    int                          m_nChanged = 0;   // 20260926 ZJH R14：写成的各份 vecChanges 之和
     QListWidget*                 m_pTargets = nullptr;
     QPlainTextEdit*              m_pPreview = nullptr;
     QPushButton*                 m_pBtnWrite = nullptr;

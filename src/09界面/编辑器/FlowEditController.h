@@ -219,7 +219,10 @@ private:
     // 20260909 ZJH U1-d Task 3：一次本地试跑的发起点，「试跑一帧」（strStopAfter 为空 = 整条）与「运行到此」
     // （strStopAfter = 目标节点名）共用。为什么合成一个函数——两条入口除了这一个参数之外，前置校验、请求
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
-    void runLocal(const QString& strStopAfter, const QString& strOnly = QString());   // 20260918 ZJH strOnly 非空 = 只跑这一个
+    // 20260926 ZJH P3 复查 R14：bSelectTarget = 过完闸门后把目标节点选中。只有用户点出来的两个入口（运行到此 / 只运行此节点）
+    // 传真；改参自动重跑传假——那时用户可能已经点了别的节点，选中被拽回去等于撤销了他刚才那一下
+    void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
+                  bool bSelectTarget = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
     // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。
     // 第三个（图上编辑收尾时把自动加的冻结还回去）随控制器一起搬走了：编辑器不再有图上编辑会话，也就不再有

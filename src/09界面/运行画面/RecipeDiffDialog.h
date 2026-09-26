@@ -30,6 +30,9 @@ private:
     QVector<PushItem> pickedItems() const;  // 20260926 ZJH B7 后半：表里勾上的行
 
     RecipeDiffResult m_diff;                // 对比结果（本窗只读它）
+    // 20260926 ZJH P3 复查 R14：勾选状态，与 m_diff.rows 同下标。勾选原先只活在表格项上，切「显示相同的参数」整表重铺，
+    // 用户取消的勾全部回到缺省、刚勾的相同行也丢了——写入按的就不是他看过的那份。重铺从这里读，点勾写回这里
+    QVector<Qt::CheckState> m_vecPick;
     QTableWidget*    m_pTable = nullptr;
     QCheckBox*       m_pChkSame = nullptr;  // 勾上连相同项一起列（缺省不勾：只看不同）
     PushFn           m_fnPush;              // 20260926 ZJH B7 后半

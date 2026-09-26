@@ -9,6 +9,7 @@
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
 #include "NodeResultView.h"   // 20260925 ZJH B2：右栏「结果」页
+#include "NodeRefs.h"         // 20260926 ZJH P3 复查 R14：改名钩子换试跑表前缀用 renamedResultKey
 #include <QTabWidget>
 #include "AppSettings.h"   // 20260925 ZJH A8：改参自动重跑与节点设置窗口共用「改参自动运行」开关
 #include <QTimer>          // 20260925 ZJH A8：改参自动重跑的去抖
@@ -365,12 +366,16 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pPreview->setRoiButtonsVisible(false);
     // 20260926 ZJH P3 复查 R13：改名（含撤销改名）后，按跑那一刻的草稿名存键的试跑值表与图表换前缀——
     // 「选…」的值列（R11 起按方案名 → 草稿名换名再查）、结果页、预览切换器都按当前草稿名查，前缀不换全查不到
+    // 20260926 ZJH P3 复查 R14：归属按 renamedResultKey 判（最后一个点切、节点名整词比较）。原先 startsWith(旧名 + '.')
+    // 会把「卡尺.左.edgePos」也当成「卡尺」的键搬走——节点名可以带点，「卡尺.左」的结果页 / 值列 / 切换器全空
     m_model.setRenameHook([this](const QString& strOld, const QString& strNew) {
-        const QString strFrom = strOld + QLatin1Char('.'), strTo = strNew + QLatin1Char('.');
         auto rekey = [&](auto& map) {
-            QStringList lstOld;
-            for (auto it = map.cbegin(); it != map.cend(); ++it) if (it.key().startsWith(strFrom)) lstOld << it.key();
-            for (const QString& k : lstOld) map.insert(strTo + k.mid(strFrom.size()), map.take(k));
+            QVector<QPair<QString, QString>> vecMoves;   // 旧键 → 新键；先收齐再搬，边遍历边插入会让迭代器失效
+            for (auto it = map.cbegin(); it != map.cend(); ++it) {
+                const QString strNewKey = vision::renamedResultKey(it.key(), strOld, strNew);
+                if (!strNewKey.isEmpty()) vecMoves.push_back({it.key(), strNewKey});
+            }
+            for (const auto& mv : vecMoves) map.insert(mv.second, map.take(mv.first));
         };
         rekey(m_mapLastScalars);
         rekey(m_mapLastImages);
@@ -1048,7 +1053,7 @@ void FlowEditController::onRunToNode(const QString& strNode) {
     if (strNode.isEmpty()) return;
     // 20260926 ZJH P3 复查 R12/R13：目标节点的选中在 runLocal 过完全部闸门之后才换（见那里）——原先在这里先换，
     // 请求被忙态拒掉时选中已经换了，Y 跑完又按 Y 回写预览，三处不同源
-    runLocal(strNode);
+    runLocal(strNode, QString(), true);   // 20260926 ZJH R14：用户点出来的入口，要换选中
 }
 
 void FlowEditController::onRunOnlyNode(const QString& strNode) {
@@ -1056,10 +1061,10 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
-    runLocal(QString(), strNode);   // 20260926 ZJH P3 复查 R13：选中在 runLocal 里过完闸门再换
+    runLocal(QString(), strNode, true);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换
 }
 
-void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly) {
+void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget) {
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -1097,6 +1102,15 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     }
     // 20260918 ZJH 「单个节点运行」：预览过滤与提示措辞都按这一轮的主角来，单跑时主角就是 strOnly
     m_strLocalNode   = strOnly.isEmpty() ? strStopAfter : strOnly;   // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
+    // 20260926 ZJH P3 复查 R12/R13：闸门全过了、这次真的要跑，才把目标节点选中（画布右键菜单不先选中就发请求；
+    // 清单的右键菜单会先选中，这里对它是无操作）。选中会同步换预览标题 / 过滤 / 摘要与切换器，跑完按选中节点回写预览，
+    // 三处同源。整条试跑（目标为空）不动选中；ROI 锁定期 selectNode 会拒绝，随它。
+    // 20260926 ZJH P3 复查 R14：① 只在用户点出来的入口换（bSelectTarget）——改参自动重跑的 300 ms 里用户可能已经点了
+    // 别的节点，R13 把选中挪进本函数之后自动路径也会把它拽回来；② 排在忙态提示**之前**：选中一个还没应用的新节点时
+    // showNodeIfApplied 会写一句 5 秒自清的「尚未应用」，排在后面就把下面那句 sticky 的「运行到「X」…」顶掉，
+    // 跑几十秒的算子中途提示区空白、按钮灰着像卡死（I3 当年修的画面）。选中不碰世代号，放在抄世代之前之后都一样
+    if (bSelectTarget && !m_strLocalNode.isEmpty() && m_pCanvas->selectedNode() != m_strLocalNode)
+        m_pCanvas->selectNode(m_strLocalNode);
     // 20260909 ZJH 修复轮 1（I2）：把当前世代号抄进 m_nPendingEpoch。这次 start() 与它的 finished 之间，
     // 用户完全来得及换工位 / 点「应用到运行」，那些动作会 ++m_nLocalEpoch；结果回来时两者对不上就整条丢弃
     m_nPendingEpoch  = m_nLocalEpoch;
@@ -1110,10 +1124,6 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
                                  : strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
                                                           : QStringLiteral("运行到「%1」…").arg(strStopAfter);
     m_pToolBar->setHint(strRunningHint, false, true);
-    // 20260926 ZJH P3 复查 R12/R13：闸门全过了、这次真的要跑，才把目标节点选中（画布右键菜单不先选中就发请求；
-    // 清单的右键菜单会先选中，这里对它是无操作）。选中会同步换预览标题 / 过滤 / 摘要与切换器，跑完按选中节点回写预览，
-    // 三处同源。整条试跑（目标为空）不动选中；ROI 锁定期 selectNode 会拒绝，随它
-    if (!m_strLocalNode.isEmpty() && m_pCanvas->selectedNode() != m_strLocalNode) m_pCanvas->selectNode(m_strLocalNode);
     m_pLocalRunner->start(req);
 }
 

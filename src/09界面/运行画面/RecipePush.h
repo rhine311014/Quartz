@@ -51,11 +51,17 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
 // 20260926 ZJH 给预览看的一段话：每份配方写几项、每项 old → new（含钳位说明）、跳过的与原因
 QString pushPlanText(const QVector<PushPlan>& vecPlans);
 
+// 20260926 ZJH P3 复查 R14：目标配方的称呼「名（文件名）」——目标清单、预览、结果框与审计都用它。
+// 只写名分不清：现场手拷一份文件不改里面的 name、或改名改成与另一份相同，都会有两份同名配方（目录不查重名），
+// 清单两行一样、审计也说不出改的是哪个文件。一对多推参数不像 setParam 有「当前配方」由换型审计钉住，文件名必须带上
+QString pushTargetLabel(const QString& strName, const QString& strPath);
+
 // 20260926 ZJH 备份文件名：<path>.bak-YYYYMMDD-HHMMSS（与用户目录里已有的 .bak-… 同一风格）
 QString backupPathFor(const QString& strPath, const QDateTime& now);
 
 // 20260926 ZJH 落盘：先把原文件拷成备份，再 RecipeDoc::save（QSaveFile 原子写），成功后逐键记审计
-// 「配方「X」参数 工位/节点.键 | old -> new」。计划里没有改动就什么都不做、返回真
+// 「配方「X」参数 工位/节点.键 | old -> new」（X = plan.strRecipeName，界面传的是 pushTargetLabel，带文件名）。
+// 计划里没有改动就什么都不做、返回真
 bool writePush(const PushPlan& plan, const vision::RecipeDoc& doc, QString* pErr);
 
 }
