@@ -1,6 +1,7 @@
 // 20260908 ZJH U1-d：本地执行器——文件来源整条跑通/无帧可跑；相机来源无帧报错不执行；stopAfter；文件夹逐张前进（实例缓存）；
 // 改参数不重建（下标延续）、改拓扑重建；源图回填；异步 start/finished
 #include <doctest/doctest.h>
+#include "CalibTable.h"      // 20260927 ZJH ③ P4：写一份比例标定当本工位标定
 #include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
 #include "LocalFlowRunner.h"
 #include "PluginHost.h"
@@ -8,6 +9,10 @@
 #include "PathExpand.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QDateTime>        // 20260927 ZJH ③ P4：推后标定文件的修改时间
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 using namespace quartz;
 using namespace quartz::ui;
 using namespace quartz::vision;
@@ -289,4 +294,60 @@ TEST_CASE("③ LocalFlowRunner: 注入试跑通信——发送结果拦下并记
     CHECK(pSend->bytes.startsWith(QByteArray("<R,")));            // 假外壳 + 模板展开后的载荷
     CHECK(QString::fromUtf8(pSend->bytes).contains("工位1"));     // {station} 展开成了工位名
     CHECK_FALSE(pSend->bLive);
+}
+
+TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿到 mm/px；重新标定后下一轮拿到新值；没标定 / 文件缺失照产线报「没有标定」") {
+    // 20260927 ZJH ③ P4：原先试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strCalib = QDir(tmp.path()).filePath("s1.calib.json");
+    vision::CalibTable calib;   // 一份比例标定：0.05 mm/px
+    QString strErr;
+    REQUIRE(calib.setScale(0.05, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    LocalFlowRunner r(reg());
+    Flow f = makeFlow("file", kImg);   // 图像源 → 判定
+    FlowNode conv; conv.strName = "换算"; conv.strType = "PixelToPhysical";
+    conv.params.set("nodeA", "图像源");   // 上游读不到端点也没关系：mm/px 在读上游之前就写进结果表
+    f.nodes << conv;
+    FlowEdge e; e.strFrom = "图像源"; e.strTo = "换算"; f.edges << e;
+    const auto fnReportOf = [](const LocalRunResult& res) -> const vision::NodeReport* {
+        for (const vision::NodeReport& nr : res.report.nodes) {
+            if (nr.strName == "换算") return &nr;
+        }
+        return nullptr;
+    };
+    LocalRunRequest q; q.flow = f; q.strStation = "工位1";
+    // 没带标定：与产线同口径（ConfigError「本工位没有标定」），绝不退化成 1 mm/px
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnReportOf(res));
+    CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
+    CHECK(fnReportOf(res)->strErr.contains("没有标定"));
+    // 带上本工位标定：节点拿到 0.05
+    q.strCalibration = strCalib;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.scalars.contains("换算.mmPerPixel"));
+    REQUIRE_FALSE(res.scalars.value("换算.mmPerPixel").isEmpty());
+    CHECK(res.scalars.value("换算.mmPerPixel").first().toDouble() == doctest::Approx(0.05));
+    // 重新标定（同一个路径改写）：下一轮必须拿到新值——只按路径缓存会一直用旧的。显式把修改时间推后，免得文件系统的时间精度吃掉差别
+    REQUIRE(calib.setScale(0.1, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    {
+        QFile file(strCalib);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    }
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE_FALSE(res.scalars.value("换算.mmPerPixel").isEmpty());
+    CHECK(res.scalars.value("换算.mmPerPixel").first().toDouble() == doctest::Approx(0.1));
+    // 文件缺失：装不上就不注入，照产线报「没有标定」
+    q.strCalibration = QDir(tmp.path()).filePath("missing.calib.json");
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnReportOf(res));
+    CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
+    CHECK(fnReportOf(res)->strErr.contains("没有标定"));
 }

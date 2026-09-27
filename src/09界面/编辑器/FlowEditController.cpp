@@ -1352,6 +1352,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
     req.pFrame       = m_pPreview->view()->currentFrame();
     req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
+    req.strCalibration = pDef ? pDef->strCalibration : QString();   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
     // 20260927 ZJH ③ P3：这一轮的通信安排。拦截模式（缺省）：写 / 发按产线口径校验后拦下、读不给占位值；只有用户手点 +
     // 「试跑真发」开着 + 产线停着 + 不是从机时才把试跑自有池放进去（makeTrialPlan / decideTrialComm）。操作人在派工这一刻抄下
     req.comm = makeTrialPlan(origin, m_fnTrialDryRun, m_pLive, m_pLiveGate, m_fnProductionRunning && m_fnProductionRunning(),

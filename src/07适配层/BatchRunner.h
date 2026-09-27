@@ -42,6 +42,9 @@ public:
     // 20260927 ZJH ③ P3：试跑校验件的取法（组合根注入）。图集批跑**一律只拦截、不真发**：几十张图连跑，每张都往 PLC 写一遍
     // 是事故；每张图新建一份校验件（从站的试跑映像不跨张沿用）。空 = 不注入（通信算子照旧报「未配置通信」）
     void setTrialDryRunProvider(TrialDryRunFn fn) { m_fnTrialDryRun = std::move(fn); }
+    // 20260927 ZJH ③ P4：工位 → 标定文件（组合根注入，按当前方案查 StationDef::strCalibration）。批跑只拿到工位名，
+    // 不认识方案；不注入时不带标定（像素转物理照旧报「没有标定」）
+    void setCalibrationProvider(std::function<QString(const QString& strStation)> fn) { m_fnCalibrationOf = std::move(fn); }
     // 20260915 ZJH 同步（测试/脚本）：在调用线程上逐张 runSync，界面线程不要调
     QVector<BatchItemResult> runSync(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
     // 20260915 ZJH 文件 → 帧：读不了返回空指针并写 pErr。HImage 自有内存（不钉相机池块）
@@ -59,6 +62,7 @@ private:
 
     LocalFlowRunner          m_runner;
     TrialDryRunFn            m_fnTrialDryRun;   // 20260927 ZJH ③ P3：见 setTrialDryRunProvider
+    std::function<QString(const QString&)> m_fnCalibrationOf;   // 20260927 ZJH ③ P4：见 setCalibrationProvider
     vision::Flow             m_flow;
     QString                  m_strStation;
     QVector<ImageSetEntry>   m_vecEntries;

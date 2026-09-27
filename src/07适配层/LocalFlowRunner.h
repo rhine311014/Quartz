@@ -44,6 +44,9 @@ struct LocalRunRequest {
     // 20260927 ZJH ③（对照猫头鹰「试跑时输出默认只预览」）：这一轮的通信安排。pDryRun 为空（没注入提供者：单测 / 旧路径）时
     // rc.pComm 留空，行为与改动前逐字一致；非空时执行器在栈上放一个 TrialCommAccess 注入——写 / 发拦下（或真发）、读不给占位值
     TrialCommPlan comm;
+    // 20260927 ZJH ③ P4：本工位的标定文件（StationDef::strCalibration，与产线 StationRunner 装的是同一个字符串）。
+    // 原先试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」。空 = 这个工位没标定
+    QString       strCalibration;
 };
 
 // 20260908 ZJH 一次本地试跑的输出：report/view 与工位线程 RunRecord 同一套口径（RecordView 见 07适配层/RecordView.h）。

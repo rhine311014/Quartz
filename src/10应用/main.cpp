@@ -1074,6 +1074,11 @@ int main(int argc, char* argv[]) {
         [&assembler] { return assembler.started(); }, bIsSlave);
     setup.setTrialDryRunProvider(fnTrialDryRun);
     batchRunner.setTrialDryRunProvider(fnTrialDryRun);
+    // 20260927 ZJH ③ P4：批跑只拿到工位名——按当前方案查它的标定文件（与产线 StationRunner 装的同一个）
+    batchRunner.setCalibrationProvider([&solution](const QString& strStation) {
+        const quartz::vision::StationDef* pDef = solution.station(strStation);
+        return pDef ? pDef->strCalibration : QString();
+    });
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
     // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
     // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。

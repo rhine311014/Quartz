@@ -3,6 +3,11 @@
 #include "Clock.h"
 #include "DisplayPack.h"
 #include "ITool.h"
+#include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
+#include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
+#include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
+#include <QDateTime>      // 20260927 ZJH ③ P4：缓存键带文件修改时间
+#include <QFileInfo>
 #include "ResultTable.h"
 #include "RunContext.h"
 #include <QMetaObject>
@@ -46,8 +51,35 @@ private:
     QString                               m_strTableKey;
     QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
+    // 20260927 ZJH ③ P4：试跑注入本工位标定。按「解析后的绝对路径 + 修改时间 + 大小」缓存——重新标定后产线重装就拿到新的，
+    // 试跑也必须跟上（只按路径缓存会一直用旧的）；装不上也按同一个键记下，同一个坏文件只警告一次（改参 0.3 秒自动重跑、
+    // 批跑每张图都会来问）。只在工作线程上碰
+    std::unique_ptr<vision::CalibTable>   m_pCalib;       // 缓存的标定；装不上 / 没标定时为空
+    QString                               m_strCalibKey;  // m_pCalib 对应的键；空 = 还没问过
+    const abi::ICalibView* calibFor(const QString& strCalibration);   // 取（必要时装）这个工位的标定；没有返回空
     std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
+
+const abi::ICalibView* LocalFlowRunnerWorker::calibFor(const QString& strCalibration) {
+    if (strCalibration.isEmpty()) return nullptr;   // 工位没标定：与产线一样不注入，像素转物理报「没有标定」
+    // 缓存键：解析后的绝对路径（相对路径按 recipes/ 解析，与 CalibTable::load 同一条规则）+ 修改时间 + 大小
+    const QFileInfo fi(abi::resolveRecipePath(strCalibration));
+    const QString strKey = QStringLiteral("%1|%2|%3")
+                               .arg(fi.absoluteFilePath())
+                               .arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1)
+                               .arg(fi.exists() ? fi.size() : -1);
+    if (strKey == m_strCalibKey) return m_pCalib.get();   // 文件没变：用缓存（装不上的也不重试，不重复警告）
+    m_strCalibKey = strKey;
+    auto pCalib = std::make_unique<vision::CalibTable>();
+    QString strErr;
+    if (pCalib->load(strCalibration, &strErr)) {
+        m_pCalib = std::move(pCalib);
+    } else {
+        m_pCalib.reset();   // 装不上：不注入（绝不给一个 1 mm/px 的假标定），节点照产线口径报「没有标定」
+        QZ_LOGW("LocalFlowRunner", QStringLiteral("试跑装不上工位标定 %1，像素转物理将报没有标定：%2").arg(strCalibration, strErr));
+    }
+    return m_pCalib.get();
+}
 
 QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // 20260908 ZJH 只认拓扑：节点名+类型、连线的 from/to，不含参数与画布坐标——改参数不该让缓存的
@@ -226,6 +258,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
     TrialCommAccess commAccess(req.comm, req.strStation);
     if (req.comm.pDryRun) rc.pComm = &commAccess;
+    rc.pCalib = calibFor(req.strCalibration);   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空
     res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
                                          [&commAccess](const QString& strNode) { commAccess.setNode(strNode); });
     res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）

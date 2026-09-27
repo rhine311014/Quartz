@@ -65,6 +65,7 @@ QVector<BatchItemResult> BatchRunner::runSync(const vision::Flow& flow, const QS
         req.flow = flow; req.strStation = strStation; req.pFrame = pFrame;
         // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道），每张新建一份校验件
         req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());
+        if (m_fnCalibrationOf) req.strCalibration = m_fnCalibrationOf(strStation);   // 20260927 ZJH ③ P4：本工位标定
         out.push_back(fromLocal(entry, m_runner.runSync(req)));
     }
     return out;
@@ -113,6 +114,7 @@ void BatchRunner::runNext() {
     req.flow = m_flow; req.strStation = m_strStation; req.pFrame = pFrame;
     // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道），每张新建一份校验件
     req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());
+    if (m_fnCalibrationOf) req.strCalibration = m_fnCalibrationOf(m_strStation);   // 20260927 ZJH ③ P4：本工位标定
     m_runner.start(req);   // 完成 → onRunnerFinished（主线程）
 }
 

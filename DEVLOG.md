@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 19:30 - 试跑注入本工位标定（③ P4）
+- **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/07适配层/BatchRunner.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestBatchRunner.cpp`, `docs/handoff-wip/scripts/muts_p4.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: 对照猫头鹰改进 ③ 摸底挖出的相邻缺口（设计稿修订 v2 的 P4）：本地试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」。LocalRunRequest 带 strCalibration（StationDef::strCalibration，与产线 StationRunner 装的同一个字符串），执行器按「解析后的绝对路径 + 修改时间 + 大小」缓存 CalibTable——重新标定后产线重装就拿到新的，试跑也跟上；装不上时不注入（绝不给 1 mm/px 的假标定，节点照产线口径报没有标定），同一个坏文件只警告一次（改参自动重跑、批跑每张都会来问）。编辑器与节点设置窗口按工位填；图集批跑只拿到工位名，由组合根注入「工位 → 标定文件」的取法。用例：执行器（注入拿到 0.05、改写文件拿到 0.1、没标定 / 文件缺失报没有标定）、批跑（按工位问组合根）；变异 4 条全红
+- **关联功能**: 本地试跑 / 标定
+
 ### 19:21 - 试跑只拦截与试跑真发开关接进界面（③ P3）
 - **修改文件**: `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalRunHint.cpp`, `src/07适配层/BatchRunner.h/.cpp`, `src/08权限/PermGuard.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/RunSummary.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalRunHint.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestPermissions.cpp`, `src/tests/TestBatchRunner.cpp`, `docs/handoff-wip/scripts/muts_p3.py`（新增）
 - **修改类型**: 新增

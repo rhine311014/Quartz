@@ -1,6 +1,7 @@
 // 20260915 ZJH M3-T3：图集批跑——逐张读文件成帧跑当前流程、读不了的记失败往下走、汇总的误判按原判定算
 #include <doctest/doctest.h>
 #include "BatchRunner.h"
+#include "CalibTable.h"      // 20260927 ZJH ③ P4：写一份比例标定当本工位标定
 #include "FakeTrialComm.h"   // 20260927 ZJH ③ P3：假校验件
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -56,6 +57,43 @@ TEST_CASE("③ P3 BatchRunner: 注入校验件——含发送结果的流程每�
     CHECK(res[0].bOk);   // 拦下：节点照常跑完
     CHECK(res[1].bOk);
     CHECK(nMade == 2);   // 每张新建一份（从站的试跑映像不跨张沿用）
+}
+
+TEST_CASE("③ P4 BatchRunner: 按工位注入标定——像素转物理不再报「没有标定」；不注入照旧报") {
+    // 20260927 ZJH ③ P4：批跑只拿到工位名，标定文件由组合根按当前方案查（与产线 StationRunner 装的同一个）
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    writePng(d.filePath("a.png"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    const QString strCalib = d.filePath("s1.calib.json");
+    CalibTable calib;
+    REQUIRE(calib.setScale(0.05, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    Flow f = cameraFlow();
+    FlowNode conv; conv.strName = "换算"; conv.strType = "PixelToPhysical"; conv.params.set("nodeA", "图像源");
+    f.nodes << conv;
+    FlowEdge e; e.strFrom = "图像源"; e.strTo = "换算"; f.edges << e;
+    const auto fnConvError = [](const BatchItemResult& r) {   // 「换算」这一张的报错
+        for (const NodeBrief& b : r.pDisplay->nodes) {
+            if (b.strNode == QStringLiteral("换算")) return b.strError;
+        }
+        return QStringLiteral("（没有这个节点）");
+    };
+    BatchRunner runner(reg());
+    QVector<BatchItemResult> res = runner.runSync(f, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(res.size() == 1);
+    REQUIRE(res[0].pDisplay);
+    CHECK(fnConvError(res[0]).contains(QStringLiteral("没有标定")));   // 不注入：照旧（与改动前一致）
+    QStringList lstAsked;   // 组合根被问了哪个工位
+    runner.setCalibrationProvider([&lstAsked, strCalib](const QString& strStation) { lstAsked << strStation; return strCalib; });
+    res = runner.runSync(f, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(res.size() == 1);
+    REQUIRE(res[0].pDisplay);
+    CHECK_FALSE(fnConvError(res[0]).contains(QStringLiteral("没有标定")));   // 拿到了标定（上游缺端点另有报错，那不是这里要管的）
+    CHECK(lstAsked == QStringList{QStringLiteral("工位1")});
 }
 
 TEST_CASE("BatchRunner: 同步批跑——两张好图跑通，坏文件记失败往下走，汇总按原判定算误判") {
