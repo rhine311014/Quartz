@@ -93,7 +93,8 @@ QColor nodeColor(const vision::NodeBrief& node) {
     // 20260918 ZJH 用户 09-18 节点勾选：停用的节点给中性次要色，与"未跑"同一族——它确实没跑，
     // 给绿会让操作员以为这一项验过了，给红更糟（一个自己勾掉的节点凭什么报警）
     // 20260927 ZJH ④ J1 / J3：跳过的节点被引擎判了不合格（停用的判定、一个判定都没参与）就给红——它就是本件 NG 的原因
-    if (node.status == abi::ToolStatus::Skipped) return node.bOk ? t.colorTextDim : t.colorNgText;
+    // 20260928 ZJH ④-r：判据与画布 / 清单共用 skippedButNg（「沿用上次」的残留 ok 不染红）
+    if (node.status == abi::ToolStatus::Skipped) return vision::skippedButNg(node.status, node.bOk, node.skipReason) ? t.colorNgText : t.colorTextDim;
     // 20260927 ZJH ④：条件节点放行 / 不放行给中性色（不写 ok、bOk 恒真，按下面的规则会给绿点，关着的「是反面」被读成「是反面」）；落空才红
     if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) return node.bOk ? t.colorTextDim : t.colorNgText;
     if (node.status != abi::ToolStatus::Ok) {

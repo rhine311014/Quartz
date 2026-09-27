@@ -657,4 +657,32 @@ TEST_CASE("④ 体检: 孤门管着 PLC 写 / 发送结果 / 全部判定——�
     link(h, QStringLiteral("图像源"), QStringLiteral("发送"));
     vec = checkNodeRefs(h, reg());
     CHECK(countOf(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) == 0);
+    // 20260928 ZJH ④ 复查 R1（终审 #7）：兄弟与引擎分组同口径——「总是执行」的、停用的同源条件不算兄弟（引擎不把它们编进组）
+    Flow k = g;
+    k.node(QStringLiteral("门2"))->params.set(QStringLiteral("op"), QStringLiteral("always"));
+    vec = checkNodeRefs(k, reg());
+    CHECK_MESSAGE(find(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) != nullptr, dump(vec).toStdString());
+    Flow m = g;
+    m.node(QStringLiteral("门2"))->bEnabled = false;
+    vec = checkNodeRefs(m, reg());
+    CHECK_MESSAGE(find(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) != nullptr, dump(vec).toStdString());
+}
+
+TEST_CASE("④ 复查 R1: 「总是执行」的条件从不关门——汇合读它那一支不报（引擎永远不会让那一支不适用）；停用的照报") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("预处理A"), QStringLiteral("Preprocess")) << mk(QStringLiteral("读者"), QStringLiteral("Preprocess"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("always"));
+    f.node(QStringLiteral("预处理A"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理A.image"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("预处理A"));
+    link(f, QStringLiteral("预处理A"), QStringLiteral("读者"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("读者"));
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+    // 停用的门每件都关（引擎 R3）：照报
+    f.node(QStringLiteral("门"))->bEnabled = false;
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) != nullptr, dump(vec).toStdString());
 }

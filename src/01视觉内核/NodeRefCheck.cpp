@@ -523,6 +523,8 @@ struct Checker {
         const QString strSource = gateParam(g, QStringLiteral("source")).trimmed();
         for (const FlowNode& other : flow.nodes) {
             if (other.strName == g.strName || other.strType != QLatin1String("Condition")) continue;
+            // 20260928 ZJH ④ 终审复查 R1：兄弟与引擎分组同口径——「总是执行」的不进组、停用的不进组（④-o），都不算兄弟
+            if (!other.bEnabled || !isComparingOp(gateParam(other, QStringLiteral("op")))) continue;
             if (gateParam(other, QStringLiteral("source")).trimmed() == strSource) return false;   // 有兄弟：按「几支分流」看待
         }
         return true;
@@ -590,6 +592,8 @@ struct Checker {
                         if (strGate == t.strNode || setDomN.contains(strGate)) continue;   // 读条件自己的输出 / 本节点也归它管：没问题
                         const FlowNode* pGate = flow.node(strGate);
                         if (!pGate || pGate->strType != QLatin1String("Condition")) continue;
+                        // 20260928 ZJH ④ 终审复查 R1：启用的「总是执行」从不关门（引擎永远不会让它那一支不适用），不报；停用的每件都关，照报
+                        if (pGate->bEnabled && !isComparingOp(gateParam(*pGate, QStringLiteral("op")))) continue;
                         add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch,
                             QStringLiteral("「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
                                            "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate),

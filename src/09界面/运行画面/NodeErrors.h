@@ -22,7 +22,7 @@ inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
         if (nb.status == abi::ToolStatus::Skipped) {
             // 20260927 ZJH ④ J1 / J3 例外：引擎给跳过的节点判了不合格（停用的判定写了 ok=false、本件一个判定都没参与），
             // 那正是本件 NG 的原因——不出行的话，工位块是红的、表里却找不到一个字说为什么
-            if (nb.bOk) continue;
+            if (!vision::skippedButNg(nb.status, nb.bOk, nb.skipReason)) continue;   // 20260928 ZJH ④-r：与画布同一判据
             vecErrors.push_back({nb.strNode, nb.strError, true});
             continue;
         }

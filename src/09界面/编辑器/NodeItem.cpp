@@ -156,7 +156,9 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 单跑一次就把上游全染红，是最刺眼的假信息。两种措辞分开：被勾掉的说「已停用」，
     // 这一轮没轮到的说「未重跑」（它上一轮的结论仍然作数，只是这次没有重新算）
     if (status == abi::ToolStatus::Skipped) {
-        state = NodeState::Skipped;
+        // 20260928 ZJH ④-r：跳过却被引擎判了不合格（J1 停用的判定 / J3）画成红卡片——它就是本件 NG 的原因。
+        // 判据用简报自己的状态：刚勾掉、简报还是上一轮的（不是 Skipped）照旧灰
+        state = vision::skippedButNg(brief.status, brief.bOk, brief.skipReason) ? NodeState::Ng : NodeState::Skipped;
         // 20260927 ZJH ④：按引擎给的原因固定三个词（已停用 / 沿用上次 / 不适用），与流程清单同一份映射；
         // 卡片被勾掉而简报还是旧的（原因不是 Disabled）时照旧写「已停用」
         strLine1 = m_bEnabled ? nodeStatusText(status, brief.bOk, true, brief.skipReason) : QStringLiteral("已停用");

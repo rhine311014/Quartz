@@ -346,3 +346,165 @@ TEST_CASE("④ 引擎: 单跑与运行到此不强制执行——目标这一件
     CHECK(onlyJoin.text(QStringLiteral("汇合.seenTx")).toDouble() == doctest::Approx(full.text(QStringLiteral("汇合.seenTx")).toDouble()));
     CHECK(full.text(QStringLiteral("汇合.seenTx")).toDouble() == doctest::Approx(9.0));
 }
+
+// ---- 20260928 ZJH ④ 终审复查 R1（bceaade..b35c727 的终审，逐条核过代码）----
+
+TEST_CASE("④ 复查 R1: 停用的条件不进落空分组——不适用支里的停用门、停用的孤门都不补落空；同组有真跑且按值关门的照样落空") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 外层按型号分两支；A 支里再按正反面分（反面门停用）。B 型件：A 支整支不适用，停用的反面门不能算「求过值、关门」
+    Flow f = flowOf(R"({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"B"}},
+            {"name":"型号A门","type":"Condition","params":{"op":"equals","source":"源.text","value":"A","allowNone":true}},
+            {"name":"型号B门","type":"Condition","params":{"op":"equals","source":"源.text","value":"B","allowNone":true}},
+            {"name":"定位","type":"Probe","params":{"text":"正面"}},
+            {"name":"正面门","type":"Condition","params":{"op":"equals","source":"定位.text","value":"正面"}},
+            {"name":"反面门","type":"Condition","params":{"op":"equals","source":"定位.text","value":"反面"}},
+            {"name":"乙","type":"Probe","params":{"okv":1}}
+        ],
+        "edges": [{"from":"源","to":"型号A门"},{"from":"源","to":"型号B门"},{"from":"型号A门","to":"定位"},
+                  {"from":"定位","to":"正面门"},{"from":"定位","to":"反面门"},{"from":"型号B门","to":"乙"}]
+    })");
+    f.node(QStringLiteral("反面门"))->bEnabled = false;
+    FlowInstance inst = build(f);
+    Outcome o = runFlow(inst);
+    CHECK(o.node("正面门")->skipReason == SkipReason::Branch);
+    CHECK(o.node("反面门")->skipReason == SkipReason::Disabled);
+    CHECK_FALSE(o.table.hasScalar(QStringLiteral("反面门.ok")));   // 原先：停用的反面门算「求过值、关门」，每个 B 件补落空
+    CHECK_FALSE(o.table.hasScalar(QStringLiteral("正面门.ok")));
+    CHECK(o.pack.bOk);
+    // A 型件、定位读到「侧面」：正面门真跑、按值关门，反面门停用——照样落空，写在真跑的正面门上
+    setParam(inst, QStringLiteral("源"), QStringLiteral("text"), QStringLiteral("A"));
+    setParam(inst, QStringLiteral("定位"), QStringLiteral("text"), QStringLiteral("侧面"));
+    o = runFlow(inst);
+    REQUIRE(o.table.hasScalar(QStringLiteral("正面门.ok")));
+    CHECK_FALSE(o.table.scalar(QStringLiteral("正面门.ok")).first().toBool());
+    CHECK(o.node("正面门")->status == ToolStatus::Ok);
+    CHECK_FALSE(o.table.hasScalar(QStringLiteral("反面门.ok")));
+    CHECK_FALSE(o.pack.bOk);
+    // 停用门的「落空也算合格」不算数：唯一真跑的组员（正面门）勾了放过就不补落空——停用的反面门没勾也一样（它不在组里）
+    setParam(inst, QStringLiteral("正面门"), QStringLiteral("allowNone"), true);
+    o = runFlow(inst);
+    CHECK_FALSE(o.table.hasScalar(QStringLiteral("正面门.ok")));
+    CHECK(o.pack.bOk);
+    // 停用的孤门：它那一支不跑（画布提示「那一支不跑」），不因为「关门」每件补落空
+    Flow g = flowOf(R"({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"X"}},
+            {"name":"加测门","type":"Condition","params":{"op":"equals","source":"源.text","value":"X"}},
+            {"name":"加测","type":"Probe","params":{"okv":1}},
+            {"name":"主测","type":"Probe","params":{"okv":1}}
+        ],
+        "edges": [{"from":"源","to":"加测门"},{"from":"加测门","to":"加测"},{"from":"源","to":"主测"}]
+    })");
+    g.node(QStringLiteral("加测门"))->bEnabled = false;
+    FlowInstance inst2 = build(g);
+    o = runFlow(inst2);
+    CHECK(o.node("加测")->skipReason == SkipReason::Branch);
+    CHECK_FALSE(o.table.hasScalar(QStringLiteral("加测门.ok")));
+    CHECK(o.pack.bOk);
+}
+
+TEST_CASE("④ 复查 R1: 关着的门不算走了的前驱——门直连汇合时，基准取真正走了的那一支（两种连线顺序都对）") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 反面件：反面门 → 定位（发 7）→ 卡尺；正面门（关着）直连卡尺。原先连线顺序是 [正面门, 定位] 时基准取关着的门继承来的源的 5
+    const char* kGateFirst = R"({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"反面","baseTx":5}},
+            {"name":"正面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"正面","allowNone":true}},
+            {"name":"反面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"反面","allowNone":true}},
+            {"name":"定位","type":"Probe","params":{"baseTx":7}},
+            {"name":"卡尺","type":"Probe","params":{}}
+        ],
+        "edges": [{"from":"源","to":"正面门"},{"from":"源","to":"反面门"},{"from":"反面门","to":"定位"},
+                  {"from":"正面门","to":"卡尺"},{"from":"定位","to":"卡尺"}]
+    })";
+    const char* kLiveFirst = R"({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"反面","baseTx":5}},
+            {"name":"正面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"正面","allowNone":true}},
+            {"name":"反面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"反面","allowNone":true}},
+            {"name":"定位","type":"Probe","params":{"baseTx":7}},
+            {"name":"卡尺","type":"Probe","params":{}}
+        ],
+        "edges": [{"from":"源","to":"正面门"},{"from":"源","to":"反面门"},{"from":"反面门","to":"定位"},
+                  {"from":"定位","to":"卡尺"},{"from":"正面门","to":"卡尺"}]
+    })";
+    for (const char* szFlow : {kGateFirst, kLiveFirst}) {
+        FlowInstance inst = build(flowOf(szFlow));
+        const Outcome o = runFlow(inst);
+        REQUIRE(o.node("卡尺"));
+        CHECK(o.node("卡尺")->status == ToolStatus::Ok);
+        CHECK(o.text(QStringLiteral("卡尺.seenTx")).toDouble() == doctest::Approx(7.0));
+    }
+}
+
+TEST_CASE("④ 复查 R1: 单跑条件时清掉上一轮落空写的不合格——改完比较值当场转中性") {
+    REQUIRE(HalconEngine::init(nullptr));
+    FlowInstance inst = build(flowOf(kTwoBranches));
+    setParam(inst, QStringLiteral("正面门"), QStringLiteral("allowNone"), false);
+    setParam(inst, QStringLiteral("反面门"), QStringLiteral("allowNone"), false);
+    setParam(inst, QStringLiteral("源"), QStringLiteral("text"), QStringLiteral("侧面"));
+    const Outcome full = runFlow(inst);   // 落空：最后求值的那个门写了 ok=false
+    QString strFell;
+    for (const QString& strG : {QStringLiteral("正面门"), QStringLiteral("反面门")}) {
+        if (full.table.hasScalar(strG + QStringLiteral(".ok"))) strFell = strG;
+    }
+    REQUIRE_FALSE(strFell.isEmpty());
+    setParam(inst, strFell, QStringLiteral("value"), QStringLiteral("侧面"));   // 比较值改对：这个门放行了
+    const Outcome only = runFlow(inst, QString(), strFell, &full.table);
+    REQUIRE(only.node(strFell));
+    CHECK(only.node(strFell)->status == ToolStatus::Ok);
+    bool bSeen = false;
+    for (const NodeBrief& b : only.pack.nodes) {
+        if (b.strNode != strFell) continue;
+        bSeen = true;
+        CHECK(b.nGate == 1);
+        CHECK(b.bOk);   // 原先：上一轮落空写的 ok=false 留在表里，卡片仍是红的「落空」
+    }
+    CHECK(bSeen);
+}
+
+TEST_CASE("④ 复查 R1: 截止已过时条件记超时、它那一支也记超时——不把超时说成「不适用」") {
+    REQUIRE(HalconEngine::init(nullptr));
+    FlowInstance inst = build(flowOf(kTwoBranches));
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    rc.nDeadlineUs = 1;   // 一开始就过了截止：每个节点都该记超时
+    const RunReport rep = FlowEngine::run(inst, rc, QString(), QString());
+    REQUIRE(rep.nodes.size() == 6);
+    for (const NodeReport& nr : rep.nodes) {
+        CHECK_MESSAGE(nr.status == ToolStatus::Timeout, nr.strName.toStdString());   // 原先：条件与两支记 Skipped（不适用）
+    }
+    for (const QString& strKey : table.scalarKeys()) CHECK_FALSE(strKey.endsWith(QStringLiteral(".skipped")));
+}
+
+TEST_CASE("④ 复查 R1: 落空时汇合在所有分支之后的 PLC 写照样跑（NG 要送得出去）；归关着的门管的 PLC 写不跑") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow f = flowOf(R"({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"侧面"}},
+            {"name":"正面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"正面"}},
+            {"name":"反面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"反面"}},
+            {"name":"甲","type":"Probe","params":{}},
+            {"name":"乙","type":"Probe","params":{}},
+            {"name":"写结果","type":"PlcWrite","params":{}},
+            {"name":"写正面","type":"PlcWrite","params":{}},
+            {"name":"汇合","type":"Probe","params":{}}
+        ],
+        "edges": [{"from":"源","to":"正面门"},{"from":"源","to":"反面门"},{"from":"正面门","to":"甲"},{"from":"反面门","to":"乙"},
+                  {"from":"甲","to":"写结果"},{"from":"乙","to":"写结果"},{"from":"甲","to":"写正面"},
+                  {"from":"甲","to":"汇合"},{"from":"乙","to":"汇合"}]
+    })");
+    FlowInstance inst = build(f);
+    const Outcome o = runFlow(inst);
+    REQUIRE(o.node("写结果"));
+    // 写结果被调了（这里没配通信，它自己报失败——说明跑到了它；产线上它会把 NG 写出去）
+    CHECK(o.node("写结果")->status != ToolStatus::Skipped);
+    CHECK(o.node("写结果")->strErr.contains(QStringLiteral("未配置通信")));
+    CHECK(o.node("写正面")->status == ToolStatus::Skipped);   // 归关着的正面门管：分支里的输出，这一件不写
+    CHECK(o.node("写正面")->skipReason == SkipReason::Branch);
+    CHECK(o.node("汇合")->skipReason == SkipReason::Branch);  // 普通节点不变：前驱全不适用就不适用
+    CHECK_FALSE(o.pack.bOk);
+}

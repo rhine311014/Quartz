@@ -59,6 +59,15 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         CHECK(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::ConfigError, false)));  // 配置错 = 不绿
         // 20260925 ZJH A6：Skipped（停用 / 单跑时沿用上轮的上游）是中性描边，不是坏了
         CHECK_FALSE(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::Skipped, true)));
+        // 20260928 ZJH ④ 复查 R1：跳过却被引擎判了不合格（J3 / J1）是本件 NG 的原因，与画布红卡片同数；
+        // 单跑时「沿用上次」的上游 ok 是上一轮的残留，不算
+        vision::NodeBrief bJ3 = brief(QStringLiteral("判"), abi::ToolStatus::Skipped, false);
+        bJ3.skipReason = vision::SkipReason::Branch;
+        CHECK(isNodeAbnormal(bJ3));
+        bJ3.skipReason = vision::SkipReason::Disabled;
+        CHECK(isNodeAbnormal(bJ3));
+        bJ3.skipReason = vision::SkipReason::OnlyOther;
+        CHECK_FALSE(isNodeAbnormal(bJ3));
     }
 
     SUBCASE("A6 自动单跑：上游 Skipped 不算异常、不算节点数——原先写「有 1 个节点异常（图像源：Skipped）」") {

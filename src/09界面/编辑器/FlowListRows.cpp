@@ -84,6 +84,9 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled) {
 }
 
 ResultTone flowRowResultTone(const FlowListRow& row) {
+    // 20260928 ZJH ④-r：跳过却被引擎判了不合格（J1 停用的判定 / J3）→ 红，排在「停用 = 中性」之前（停用的判定正是 J1）。
+    // 刚勾掉、简报还是上一轮的（状态不是 Skipped）不受影响
+    if (row.bHasResult && vision::skippedButNg(row.status, row.bOk, row.skipReason)) return ResultTone::Ng;
     if (!row.bHasResult || !row.bEnabled) return ResultTone::Dim;   // 没结果 / 停用：没有新结论
     // 20260927 ZJH ④：条件节点的放行 / 不放行是中性信息（不是合格与否），落空才要人管
     if (row.nGate != 0 && row.status == abi::ToolStatus::Ok) return row.bOk ? ResultTone::Dim : ResultTone::Ng;

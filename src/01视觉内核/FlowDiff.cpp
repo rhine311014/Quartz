@@ -92,7 +92,9 @@ QString flowAuditText(const Flow& before, const Flow& after, const ToolRegistry*
     for (const FlowNode& n : after.nodes) {
         const FlowNode* pOld = before.node(n.strName);
         if (!pOld) {   // 新增：带类型，条件节点、判定这类一眼看得出来
-            lstItems << QStringLiteral("新增「%1」（%2）").arg(n.strName, n.strType);
+            // 20260928 ZJH ④ 终审复查 R1：一加进来就是停用的要写明——否则事后看审计以为它跑过
+            lstItems << (n.bEnabled ? QStringLiteral("新增「%1」（%2）").arg(n.strName, n.strType)
+                                    : QStringLiteral("新增「%1」（%2，停用）").arg(n.strName, n.strType));
             continue;
         }
         if (pOld->strType != n.strType) {   // 类型变了：参数没法逐键比，只记类型

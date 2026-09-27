@@ -43,6 +43,13 @@ struct NodeBrief {
     QString         strGateValue;   // 条件读到的值（sourceText）；空 = 没读到
 };
 
+// 20260928 ZJH ④ 终审复查 R1（Ruling ④-r）：跳过的节点**被引擎判了不合格**——J1 停用的判定、J3 本件一个判定都没参与。
+// 它就是本件 NG 的原因，画布卡片、流程清单、窄栏、检查项表、试跑提示一律按不合格（红）摆，不能只有窄栏是红的、卡片是灰的。
+// 「沿用上次」（单跑时别的节点）不在此列：它的 ok 是上一轮留在表里的，这一轮没有新结论——算进来会让单跑一次就把上游染红
+inline bool skippedButNg(abi::ToolStatus status, bool bOk, SkipReason reason) {
+    return status == abi::ToolStatus::Skipped && !bOk && reason != SkipReason::OnlyOther;
+}
+
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，
 // 界面直接把 HImage 交给 HALCON 窗口（用户决策 6）。按拓扑序打包，每项带 strNode，界面可按选中节点过滤。
 // 工位线程建、之后只读，所以不加锁；用 shared_ptr<const> 传，桥与节流器零拷贝

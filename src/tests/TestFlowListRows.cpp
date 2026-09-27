@@ -101,6 +101,17 @@ TEST_CASE("④ 节点状态文字: 已停用 / 沿用上次 / 不适用；条件
     CHECK(flowRowResultText(s) == QStringLiteral("不适用"));
     CHECK(flowRowResultTone(s) == ResultTone::Dim);
     CHECK(flowRowTimeText(s) == QStringLiteral("—"));
+    // 20260928 ZJH ④ 复查 R1：跳过却被引擎判了不合格（J3 一个判定都没参与 / J1 停用的判定）→ 红，与窄栏、检查项表同一口径
+    FlowListRow j3 = s; j3.bOk = false;
+    CHECK(flowRowResultTone(j3) == ResultTone::Ng);
+    FlowListRow j1 = j3; j1.bEnabled = false; j1.skipReason = SkipReason::Disabled;
+    CHECK(flowRowResultTone(j1) == ResultTone::Ng);
+    // 单跑时「沿用上次」的节点：ok 是上一轮留在表里的，这一轮没有新结论——照旧中性（不把上游全染红）
+    FlowListRow keep = j3; keep.skipReason = SkipReason::OnlyOther;
+    CHECK(flowRowResultTone(keep) == ResultTone::Dim);
+    // 刚勾掉、简报还是上一轮的 NG（状态 Ok）：照旧中性（没有新结论）
+    FlowListRow off; off.bHasResult = true; off.status = ToolStatus::Ok; off.bOk = false; off.bEnabled = false;
+    CHECK(flowRowResultTone(off) == ResultTone::Dim);
     // flowListRows 把原因与条件结论从简报抄进行里
     Flow f;
     FlowNode g; g.strName = QStringLiteral("门"); g.strType = QStringLiteral("Condition");
@@ -131,7 +142,12 @@ TEST_CASE("R5 结果列色档: 只有超差与没量出来是红，超时琥珀�
     CHECK(tone(true, ToolStatus::ConfigError, false, true) == ResultTone::Ng);
     CHECK(tone(true, ToolStatus::Failed, false, true) == ResultTone::Ng);
     CHECK(tone(true, ToolStatus::Timeout, false, true) == ResultTone::Warn);     // 修复前：红
-    CHECK(tone(true, ToolStatus::Skipped, false, true) == ResultTone::Dim);      // 未重跑，修复前：红
+    {   // 未重跑（沿用上次），修复前：红。20260928 ZJH ④-r：这条写于跳过原因之前，原意是「沿用上次」，把原因补上——
+        // 不带原因的跳过且判了不合格现在按引擎判 NG（J1 / J3）处理，引擎给的简报跳过时一律带原因
+        FlowListRow r; r.bHasResult = true; r.status = ToolStatus::Skipped; r.bOk = false; r.bEnabled = true;
+        r.skipReason = quartz::vision::SkipReason::OnlyOther;
+        CHECK(flowRowResultTone(r) == ResultTone::Dim);
+    }
     CHECK(tone(true, ToolStatus::Aborted, false, true) == ResultTone::Dim);      // 已停止，修复前：红
     CHECK(tone(false, ToolStatus::Ok, true, true) == ResultTone::Dim);           // 没结果
     CHECK(tone(true, ToolStatus::Failed, false, false) == ResultTone::Dim);      // 停用：不管简报说什么

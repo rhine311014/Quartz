@@ -54,6 +54,11 @@ TEST_CASE("④ 流程审计差异：停用 / 启用、新增带类型、删除�
     CHECK(r.contains(QStringLiteral("启用「卡尺」")));
     CHECK(r.contains(QStringLiteral("删除「条件1」")));
     CHECK(r.contains(QStringLiteral("连线 −图像源→条件1")));
+    // 20260928 ZJH ④ 复查 R1（终审 #8）：新增的节点若一加进来就是停用的，审计要写明——否则事后看不出它从没跑过
+    Flow withOff = a;
+    FlowNode off; off.strName = QStringLiteral("备用"); off.strType = QStringLiteral("Judge"); off.bEnabled = false;
+    withOff.nodes.push_back(off);
+    CHECK(flowAuditText(a, withOff, &reg()).contains(QStringLiteral("新增「备用」（Judge，停用）")));
     // 同一批边、顺序不同：首前驱可能变了，单独记一条
     Flow c = a;
     std::swap(c.edges[0], c.edges[1]);

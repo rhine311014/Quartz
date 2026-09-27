@@ -24,6 +24,11 @@ bool readsBranchSafely(const QString& strType) {
         || strType == QLatin1String("PlcWrite") || strType == QLatin1String("SendResult");
 }
 
+// 20260928 ZJH ④-p：输出节点——把本件结论送出去的（PLC 写 / 发送结果）。汇合在所有分支之后时，各支全关也照跑（见 outputDominators）
+bool isOutputType(const QString& strType) {
+    return strType == QLatin1String("PlcWrite") || strType == QLatin1String("SendResult");
+}
+
 // 20260927 ZJH ④ 条件节点的这种写法看不看条件源（比较类才看；「总是执行」不看、也不进落空分组）
 bool gateUsesSource(const QString& strOp) {
     return strOp == QLatin1String("isTrue") || strOp == QLatin1String("isFalse")
@@ -104,6 +109,28 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
         inst.refs.insert(strName, referencedNodes(pNode->strType, pNode->params, pTool->paramSpecs()));
         inst.tools[strName] = std::move(pTool);
     }
+    // 20260928 ZJH ④-p：支配点按拓扑序一遍算完（有向无环图上一遍即收敛）：Dom(n) = {n} ∪ ⋂ Dom(前驱)，没有前驱的是 {n}。
+    // 只给输出节点存（引擎只在它们身上用）
+    QHash<QString, QSet<QString>> mapDom;
+    for (const QString& strName : inst.order) {
+        QSet<QString> setDom;
+        bool bFirst = true;
+        for (const QString& strPred : inst.preds[strName]) {
+            const auto itPred = mapDom.constFind(strPred);
+            if (itPred == mapDom.cend()) continue;
+            if (bFirst) { setDom = itPred.value(); bFirst = false; }
+            else setDom.intersect(itPred.value());
+        }
+        setDom.insert(strName);
+        mapDom.insert(strName, setDom);
+        const auto itTool = inst.tools.find(strName);
+        if (itTool == inst.tools.end() || !itTool->second || !isOutputType(itTool->second->typeName())) continue;
+        QStringList lstStrict;   // 严格支配点，按拓扑序（报原因时取第一个命中的，稳定）
+        for (const QString& strD : inst.order) {
+            if (strD != strName && setDom.contains(strD)) lstStrict << strD;
+        }
+        inst.outputDominators.insert(strName, lstStrict);
+    }
     out = std::move(inst);
     return true;
 }
@@ -134,11 +161,11 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
     }
     // 20260927 ZJH ④ J3 与落空要知道「最后一个」：最后一个判定处理完才能说「本件一个判定都没参与」；同源条件（一组）的
-    // 最后一个处理完才能说「都没放行」。组 = 条件源（去空白）相同的比较类条件，停用的也算组员（按关门算）
+    // 最后一个处理完才能说「都没放行」。组 = 条件源（去空白）相同、启用的比较类条件（20260928 ZJH ④-o：停用的不进组，只关门）
     struct GateGroup {
         QString strLastMember;       // 拓扑序最后一个组员（到它才判落空）
         bool    bAllAllowNone = true;// 组员都勾了「落空也算合格」
-        int     nEvaluated = 0;      // 求过值的组员（跑了的 + 停用的；没轮到的不适用组员不算）
+        int     nEvaluated = 0;      // 求过值的组员（真跑了的；没轮到的不适用组员不算）
         int     nOpen = 0;           // 放行的
         int     nError = 0;          // 跑出错的（出错本身已让本件 NG，不再补落空）
         // 20260927 ZJH 条件源没跑成 / 被跳过时组员一个都没求值（R6 替它们关门，nEvaluated 为 0）；条件源自己判了不合格
@@ -158,6 +185,10 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         if (strT != QLatin1String(kConditionType)) continue;
         const FlowNode* pGateNode = inst.flow.node(strNodeName);
         if (!pGateNode || !gateUsesSource(pGateNode->params.value(QStringLiteral("op")).toString())) continue;   // 「总是执行」不进分组
+        // 20260928 ZJH ④ 终审复查 R1（Ruling ④-o）：停用的条件**不进分组**——它只关自己那一支，不算「求过值」。
+        // 原先按「关门」计进组：它若在没走的外层支里、或条件源被停用，照样被算成求过值，每件补一条假落空；
+        // 停用的孤门则每件 NG，与画布「那一支不跑」的提示相反。同组有真跑且按值关门的组员时照样落空（写在真跑的那个上）
+        if (!pGateNode->bEnabled) continue;
         const QString strSourceKey = pGateNode->params.value(QStringLiteral("source")).toString().trimmed();
         if (strSourceKey.isEmpty()) continue;   // 没填条件源：跑起来报配置错，不进分组
         GateGroup& g = mapGroups[strSourceKey];
@@ -201,9 +232,11 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         // 20260927 ZJH ④ R5（引擎评审）：图的转发、基准的继承、跑时取基准，三处一律取**第一个没被判不适用的前驱**——
         // if / else 汇合时首前驱可能在没走的那支里，按首前驱会经死链拿到门之前的基准，在错的坐标系里量。
         // 前驱全都不适用时退回首前驱（只有这个节点自己也不适用时才会发生）；不适用集合为空时与原来逐字相同（停用的节点不在集合里）
+        // 20260928 ZJH ④ 终审复查 R1：**关着的门也跳过**。门本身跑了（不在不适用集合里），关的是它后面那一支；
+        // 门直连汇合、连线顺序又是 [关着的门, 走了的支] 时，原先取到关着的门，基准是它从门前继承来的，卡尺在模板原位静默地量
         QString strFirstLive = strFirstPred;
         for (const QString& strPred : lstPreds) {
-            if (!setDead.contains(strPred)) { strFirstLive = strPred; break; }
+            if (!setDead.contains(strPred) && !setClosedGate.contains(strPred)) { strFirstLive = strPred; break; }
         }
         // 20260910 ZJH T2 P1 Task2 修复轮1（评审 Minor2）：截止分支（节点被跳过）与正常运行后都要「没发
         // 就继承首前驱的有效基准」，原来是逐字重复的一行，抽成局部 lambda 避免重复；按引用捕获——
@@ -232,6 +265,18 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 break;
             }
             if (bDead) strDeadCause = setClosedGate.contains(strFirstPred) ? mapGateCause.value(strFirstPred) : mapDeadCause.value(strFirstPred);
+            // 20260928 ZJH ④ 终审复查 R1（Ruling ④-p）：输出节点前驱全不适用时，再看有没有**支配它**的节点不适用 / 是关着的门。
+            // 没有 = 它汇合在所有分支之后（落空、J3、条件源失败时各支全关）：照跑，本件的 NG 才送得出去、PLC 握手不丢；
+            // 有 = 分支里的输出，这一件本就不该写，照旧不适用
+            if (bDead && isOutputType(strType)) {
+                bDead = false;
+                for (const QString& strDom : inst.outputDominators.value(strName)) {
+                    if (!setDead.contains(strDom) && !setClosedGate.contains(strDom)) continue;
+                    bDead = true;
+                    strDeadCause = setClosedGate.contains(strDom) ? mapGateCause.value(strDom) : mapDeadCause.value(strDom);
+                    break;
+                }
+            }
         }
         // 20260918 ZJH 用户 09-18 节点勾选：停用的节点整个跳过。排在停止/截止两道闸**之前**——
         // 用户勾掉它就是"这一格不参与"，连"要不要因为超预算而记一条 Timeout"都不该轮到它。
@@ -262,15 +307,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④：条件查源节点时看得到「被跳过」
             if (!bOnlyOther) {
                 // 20260927 ZJH ④ R3（产品评审）：停用的条件节点 = 关门——勾掉「反面」本意是不测反面，当透明会让正面件也跑反面测量
-                if (bGate) {
+                if (bGate) {   // 20260928 ZJH ④-o：停用的条件只关门，不进落空分组（分组时已排除），这里不计数
                     setClosedGate.insert(strName);
                     mapGateCause.insert(strName, QStringLiteral("不适用：条件「%1」已停用").arg(strName));
-                    const auto itGroupKey = mapGroupOf.constFind(strName);
-                    if (itGroupKey != mapGroupOf.cend()) {   // 停用的组员按「关门」算进落空
-                        GateGroup& g = mapGroups[itGroupKey.value()];
-                        ++g.nEvaluated;
-                        g.strLastEvaluated = strName;
-                    }
                 }
                 // 20260927 ZJH ④：停用的节点若同时处在没走的支里，照样进不适用集合——传播不能断在它这里
                 if (bDead) {
@@ -319,6 +358,37 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
             continue;
         }
+        if (rc.pStop && rc.pStop->load()) {
+            nr.status = abi::ToolStatus::Aborted;
+            nr.strErr = QStringLiteral("stop requested");
+            rep.nodes.push_back(nr);
+            rep.bAborted = true;
+            break;
+        }
+        if (rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
+            nr.status = abi::ToolStatus::Timeout;   // 20260903 ZJH 截止已过：不跑但记下来，后面每个节点都记，判定算子看得见缺了什么
+            nr.strErr = QStringLiteral("deadline passed");
+            rep.nodes.push_back(nr);
+            mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
+            bAllOk = false;
+            // 20260927 ZJH ④：超时的判定算「活的」（本件已因超时 NG，J3 不必再补）；超时的条件**不算关门**——它下游照常记超时，
+            // 写成「条件没放行」会让报告与留痕把一次超时说成分支没走（兼容评审）
+            if (bJudge) { ++nJudgeCounted; ++nJudgeLive; }
+            // 20260909 ZJH T2 P1 Task 2：这个节点没跑、自己发不了 base，但链不能断在它这里——把首前驱的有效
+            // 基准接力传下去，后面的节点（哪怕也被跳过）才能继续往下传，保持链不断
+            inheritFromFirstLive();
+            afterNode(i, strName);
+            // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
+            // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
+            // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
+            // 已经记过 Timeout 了，语义与「正常跑完 strStopAfter 后收尾」一致——到点即停，只是这次记录的
+            // 状态是 Timeout 而不是 Ok；不命中（含 strStopAfter 为空）则照旧 continue，行为不变
+            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
+            continue;
+        }
+        // 20260928 ZJH ④ 终审复查 R1：R6 挪到停止 / 截止两道闸**之后**。原先排在前面：条件源因截止记了超时，
+        // 门与整支却记成「不适用」、写 branch 标记、进记录库的「不适用的节点」——把一次超时说成分支没走（兼容评审要避免的）。
+        // 挪后：截止已过时门自己记超时、它后面照常记超时；源自己返回超时（工位截止没到）时仍按 R6 不判断
         // 20260927 ZJH ④ R6（产品评审）：跑条件之前先看它的条件源本轮怎样了。源节点没跑成（失败 / 超时…）或被跳过（停用 / 不适用），
         // 条件不跑、这一支不适用，**不出红行**——源节点自己已经红了（或是有意跳过），条件再报一行「配置错」只会把根因淹掉。
         // 单跑不查：上游是「沿用上次」，状态是 Skipped，但它上一轮的值就在表里
@@ -350,34 +420,6 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 // 根因在源节点，而那时「此前已有 NG」，落空与 J3 都不会再补
             }
         }
-        if (rc.pStop && rc.pStop->load()) {
-            nr.status = abi::ToolStatus::Aborted;
-            nr.strErr = QStringLiteral("stop requested");
-            rep.nodes.push_back(nr);
-            rep.bAborted = true;
-            break;
-        }
-        if (rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
-            nr.status = abi::ToolStatus::Timeout;   // 20260903 ZJH 截止已过：不跑但记下来，后面每个节点都记，判定算子看得见缺了什么
-            nr.strErr = QStringLiteral("deadline passed");
-            rep.nodes.push_back(nr);
-            mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
-            bAllOk = false;
-            // 20260927 ZJH ④：超时的判定算「活的」（本件已因超时 NG，J3 不必再补）；超时的条件**不算关门**——它下游照常记超时，
-            // 写成「条件没放行」会让报告与留痕把一次超时说成分支没走（兼容评审）
-            if (bJudge) { ++nJudgeCounted; ++nJudgeLive; }
-            // 20260909 ZJH T2 P1 Task 2：这个节点没跑、自己发不了 base，但链不能断在它这里——把首前驱的有效
-            // 基准接力传下去，后面的节点（哪怕也被跳过）才能继续往下传，保持链不断
-            inheritFromFirstLive();
-            afterNode(i, strName);
-            // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
-            // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
-            // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
-            // 已经记过 Timeout 了，语义与「正常跑完 strStopAfter 后收尾」一致——到点即停，只是这次记录的
-            // 状态是 Timeout 而不是 Ok；不命中（含 strStopAfter 为空）则照旧 continue，行为不变
-            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
-            continue;
-        }
         abi::ToolContext ctx(rc);
         ctx.strNode = strName;
         ctx.nNodeIndex = i;
@@ -393,6 +435,11 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
         // 20260927 ZJH ④：单跑沿用上一轮的表时，节点真跑之前把自己的旧 branch 标记写成空列表（判定按「有且非空」认标记）
         if (rc.pTable && abi::isBranchSkipped(*rc.pTable, strName)) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {});
+        // 20260928 ZJH ④ 终审复查 R1：条件节点自己不写 ok，它的 ok 只可能是上一轮整条跑时引擎补的「落空」。单跑沿用上一轮的表时
+        // 真跑之前改回通过——否则改对比较值、自动单跑后门已放行，卡片仍是红的「落空」、试跑判 NG，要整条重跑才消失。
+        // 整条跑每轮是新表，这一句不起作用；落空若这一轮仍成立，由 afterNode 重新写上
+        const QString strOkKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldOk));
+        if (bGate && rc.pTable && rc.pTable->hasScalar(strOkKey)) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {true});
         if (!strDeadRef.isEmpty()) {
             nr.status = abi::ToolStatus::ConfigError;
             ctx.strError = QStringLiteral("读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个")

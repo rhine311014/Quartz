@@ -11,6 +11,8 @@ namespace quartz::ui {
 // 不是红的；而改参后 0.3 s 的自动运行只跑本节点、上游全记成 Skipped——原先这里把它们全算成异常，
 // 提示行写「有 8 个节点异常（预处理：Skipped）」，用户会以为上游全坏了
 bool isNodeAbnormal(const vision::NodeBrief& brief) {
+    // 20260928 ZJH ④-r：跳过却被引擎判了不合格（J1 / J3）算异常——画布上它是红卡片，「M 个节点异常」要同数
+    if (vision::skippedButNg(brief.status, brief.bOk, brief.skipReason)) return true;
     if (brief.status == abi::ToolStatus::Skipped) return false;   // 没跑，不是坏了
     return !(brief.status == abi::ToolStatus::Ok && brief.bOk);
 }
