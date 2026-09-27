@@ -1,11 +1,11 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-27 11:20
-> 触发原因: **用户手动**——「暂停一下保存工作进度我重开会话」，随后决定**换到云端做**：在制改动提交成 WIP、交接材料进 git、分支推远端（用户 11:17 同意）。
+> 保存时间: 2026-09-27 19:40
+> 触发原因: 里程碑——猫头鹰对照 ② 与 ③ 全部完成（本机补验云端两轮、修 R3；③ P1–P4 落地）。
 > 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 00 节」是最新状态；第 0 节起是已完成、已合进 main 的历史，留作查因。
 
-## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② 复查修复轮 R1 在制（WIP 已提交）、③ 的 P0 已提交
+## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ 已完成，下一项 ①
 
 ### 1. 任务主题
 用户 09-27 贴了 6 条对照猫头鹰（Owl Vision）的改进，裁定：**按序做 ② → ③ → ① → ④ → ⑤a**；⑤b、⑥（通用 GenICam 相机）另立项，
@@ -13,67 +13,49 @@
 ⑤ 场景：一图多件、变长对齐（5a 只铺安全网，不承诺占位与按实例分 SPC）。
 总体方案用户已确认 → 各阶段连续自动执行，阶段之间不再逐个问（CLAUDE.md「大型任务分阶段自动执行」）；**推送 / 合并每次都要用户点头**。
 
-### 2. 已完成（本分支，已推到 origin/worktree-ui-template-wizard）
-- [x] ② V1 文件格式版本 `0185a79`；② 纯逻辑 NodeRefCheck `63eb1f8`；② 编辑器按有效值改写 `e03c50b`；② 界面 + 装载日志 `ff6d509`
-- [x] ② 对抗复查 wf_2f18796a-8d8：**16 条确认**（去重约 12 类），清单 `docs/handoff-wip/review2_confirmed.md`
-- [x] ③ 设计 v1 + 评审（29 条、3 阻断，基本全采纳）→ 设计稿「修订 v2」节：`docs/handoff-wip/design_trialpreview.md`
-- [x] ③-P0 主站通道停线后能再启动 `ea7f06c`（原 task_44875ed9，卡片已不在队列；TestCommInjection 新用例 RED→GREEN）
-- [x] ② 复查修复轮 R1 的代码 **`e08af4c`（WIP，全量 1 例已知失败，别拿它开 PR；正式提交时可 squash）**
+### 2. 已完成（本分支）
+- [x] **②** 编辑期引用体检 + 文件格式版本：`0185a79` `63eb1f8` `e03c50b` `ff6d509`；复查三轮 R1（`e08af4c` + 云端 `e9c6c00`）、R2（云端 `61c6c3f`）、
+  R3（本机 `98449c5`：补验云端两轮 + 修通读 R2 的两处 + 变异脚本不再空跑）。变异 R1 11 + R2 7 + R3 2 条全红
+- [x] **③** 试跑只拦截 + 试跑真发开关：P0 `ea7f06c`（主站通道停线后能再启动）、P1 `c33ce90`（试跑通信替身）、P2 `a01a589`（试跑校验件与试跑自有池、
+  装配器启动前钩子）、P3 `0a47343`（界面与接线：编辑器开关、复核身份、自动复位、当场审计）、P4 `3988d92`（试跑注入本工位标定）。
+  变异 P1 9 + P2 9 + P3 6 + P4 4 条全红；全量 1272 例全过；节点健康 PASS；截图核过工具栏开关
+- 远端 `origin/worktree-ui-template-wizard` 停在云端的 `61c6c3f`；**本机之后的提交都还没推**（推送要问用户）
 
 ### 3. 未完成（重要）
-- [ ] **② R1 收尾**：全目标构建 0 error；全量 **1249 例里 1 例失败**，是**用例本身写错了**：
-  `src/tests/TestNodeRefCheck.cpp:417`「② 复查 R1: 新引入的错误…」`REQUIRE(vecNew.size() == 1)` 实得 2——流程里「卡尺.width」多半另报了一条
-  FieldMissing（持有者停用时同样降为提示、勾回后同样升成错误，newRefErrors 把两条都算新引入是**对的**）。
-  修法：把 rule1Right 换成卡尺真有的数值字段（先查 Caliper 的 outputFields 字段名），或断言改成「vecNew 里恰有 1 条 NodeMissing」。
-  R1 覆盖：C1 像素转物理 nodeB 不再必填；C2/C8 新增 `newRefErrors`（之前的提示不当底）用于应用确认 + 面板提交闸；
-  C3/C10 比脏前摘掉「显式写成缺省值的引用键」（`dropDefaultRefKeys`）；C4/C11 删节点点名含缺省占位与改过名节点的方案名；
-  C5 判定读空规则的值报 `EmptyRuleRef`；C6「名.」末尾带点报写法不对；C7 模板空占位符 `{}` 与运行期同正则并报出；
-  C9/C16 每条应用路径都把新引入的引用错误写日志（`logNewRefErrors`）+ 提示；C12「仍然写入」待写状态在换节点 / 只读 / 关窗 / 换型 / 重载工位时作废；
-  C13 节点设置窗口回滚后发 paramCommitted；C14 面板问题行最多 6 条；C15「覆盖更新版本文件」守卫收进 `Solution::save` / `RecipeDoc::save`（`refuseOverwriteNewer`），文案不再引人去「另存为」。
-  **还缺**：修用例 → 全量绿 → 变异验证（至少 C1/C2/C3/C5/C6/C7/C15 各一个）→ DEVLOG → 正式提交 → 对 R1 再做一轮对抗复查，直到 0 确认。
-  没有部件级用例、靠复查兜的：C4/C11（画布删节点点名）、C9/C16（应用路径日志）、C12/C13/C14（面板与节点设置窗口）。
-- [ ] ③ P1–P4（设计稿修订 v2 的「阶段」节，**以 v2 为准**）：P1 内核（FlowEngine 节点开始回调、07 TrialComm、LocalFlowRunner 注入）→
-  P2 通信侧 CommDryRun + 10应用 组合根 + SolutionAssembler 启动前钩子 → P3 界面（TrialOrigin、工具栏真发开关与芯片、PermGuard::reconfirm、
-  撤防计时、工作线程当场审计、提示 / 合计 / 结果页）→ P4 pCalib。然后对抗复查循环。
-- [ ] 之后按序 ① 结果落库与按条件存图 → ④ 条件跳过 → ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`）。
+- [ ] ③ **没跑多代理对抗复查**（Workflow 本轮未获授权、本机额度敏感）：界面接线（开关开 / 关、确认框、复位时机）只靠逐行自审。
+  建议推到远端后在云端跑一轮复查（只读分析，适合用云端额度），确认的问题回本机修。
+- [ ] 之后按序 **① 结果落库与按条件存图** → ④ 条件跳过 → ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`；① 要先定 ImageSave 拿存图出口的方式——
+  摸底核查者指出它与 ③ 的「拦不住不走通信出口的副作用」耦合：存图若走全局出口，试跑拦截不住）。
 - [ ] 小项：HANDOFF 其它线的节在 6a21c41 之后被整份覆盖丢了，从历史版本恢复到共用文档（0.25 天）。
 - [ ] **全部做完删掉 `docs/handoff-wip/`**（交接用的临时目录，不该留在 main 上）与 `.tmp_test/`。
 
 ### 4. 关键文件
 - `docs/handoff-wip/ledger.md`：逐步账本（每步提交号、全部 Ruling 与代价）——**接着做之前先读它**
-- `docs/handoff-wip/design_trialpreview.md`：③ 设计 v1 + **修订 v2**（拦截模式下一切 PLC 读都失败、复位收口到启动前钩子、撤销令牌、工作线程审计……）
-- `docs/handoff-wip/critique_trial_rest.md` / `critique_trial_full.json`：③ 评审全文；`review2_confirmed.md`：② 复查 16 条
-- `docs/handoff-wip/design_refcheck.md`：② 设计与修订；`owl_full_trialpreview.txt` / `owl_survey.json`：摸底报告
-- `docs/handoff-wip/scripts/`：`patchlib.py`（保 BOM / 行尾的补丁；**bash heredoc 里别写 `\\n`，会被折成真换行**，含反斜杠的改动用编辑工具）、
-  `mut_run.py`（变异，过滤前缀 `sf:` = 按源文件）、`devlog_add.py`（插今日 DEVLOG）、`p0_commit.py`（提交说明模板）。
-  这几个脚本按「在仓库根跑、临时文件写 `.tmp_test/`」写的，用之前先 `mkdir .tmp_test`
+- `docs/handoff-wip/design_trialpreview.md`：③ 设计 v1 + **修订 v2**（已按它落地）
+- `docs/handoff-wip/scripts/`：`patchlib.py`（保 BOM / 行尾；**bash heredoc 里别写 `\\n`，会被折成真换行**）、`mut_run.py`（变异；
+  `sf:` 过滤串**没写 * 自动补**，0 用例标 INVALID、编不过标 BUILD-FAIL）、`devlog_add.py`、各轮变异清单 `muts_r1..r3` / `muts_p1..p4`
+- ③ 的代码：`src/07适配层/TrialComm.*`（替身）、`src/04通信/CommDryRun.*`（校验件）、`src/10应用/TrialCommAdapter.*`（组合根）、
+  `src/09界面/编辑器/FlowEditController.cpp`（开关逻辑，搜「③ P3」）、`src/10应用/main.cpp`（接线与复位钩子，搜「③ P3」）
 
 ### 5. 环境与纪律（本机记忆云端没有，挑要紧的抄在这里）
 - **构建环境是 Windows**：预设 `vs2026`（Visual Studio 18 2026）、Qt 6.10.1 msvc2022_64（`E:/DevelopmentTools/QT/...`）、
   HALCON 26.05（`E:/DevelopmentTools/halcon/...`，不走 vcpkg）。Linux 云沙箱多半**配不起来、跑不了用例**——
   那种情况下只能改代码 + 静态核对，构建与全量用例要回本机跑；别在没跑过的情况下说「全量通过」。
 - 构建必须是**全目标**（`cmake --build build --config Debug`，不加 `--target`）：只建 quartz_tests 会让旧插件撞新 ABI 头，调试断言模态框把进程静默挂住。
-- doctest 中文用例名用 `-sf="*TestXxx*"`（按源文件）过滤，`-tc` 带中文匹配不到。
+- doctest 中文用例名用 `-sf="*TestXxx*"`（**带通配符**，按源文件完整路径匹配），`-tc` 带中文匹配不到。
+- doctest 比较 `shared_ptr` 会因打印不了编译失败：比较 `.get()`。
 - 用例里 Qt 容器先判长度再取值（REQUIRE），Debug 越界弹模态框会让测试进程像死循环一样挂住。
 - 子进程类用例一律用临时 root，别让用例往 exe 旁的真 `audit.log` / 配方里写。
 - 提交：只 `git add` 具体路径（不用 `-A` / `.`），提交前 `git diff --staged --stat` 复核；提交尾注 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；
   注释中文、以 `20260927 ZJH` 开头；每次改完更新 `DEVLOG.md`。
 
-### 5b. 09-27 云端会话（午后）做了什么——**全部没构建、没跑用例**
-- `e9c6c00` R1 收尾：修那条写错的用例（卡尺没有 width，改 value 并钉死只有一条 NodeMissing）；变异清单 `docs/handoff-wip/scripts/muts_r1.py`（11 条）；DEVLOG
-- R1 的对抗复查 wf_6359a711-389：确认 14 类（1 medium）、驳回 5 类 → **R2 全修**（本节之后的那个提交；清单与每条修法见 DEVLOG 17:05、账本 Ruling ②-R2a..c）；变异清单 `muts_r2.py`（7 条）
-- 提交作者一律 `AgentZJH <rhine311014@outlook.com>`（用户 09-27 指示），尾注 Co-Authored-By 照旧
-- **本机第一步**：拉分支 → 全目标构建（R2 动了 ParamSnapshots::rollback 签名、PropertyPanel::PendingForce、FlowCanvas 两个私有函数签名，编译错最可能在这几处）→
-  全量（应 1249 + 本轮新增 2 例 = 1251 例）→ `mkdir .tmp_test && python docs/handoff-wip/scripts/mut_run.py muts_r1` 与 `muts_r2`（18 条都该红）→ 对 R2 做对抗复查
-
 ### 6. 下次会话第一步
-1. 拉分支 `worktree-ui-template-wizard`，`git log --oneline -3` 最上面应是本交接提交，其下 `e08af4c`（WIP）、`c3fd9a5`。
-2. 读 `docs/handoff-wip/ledger.md` 与本节。
-3. 修 `src/tests/TestNodeRefCheck.cpp:417` 那条用例 → 全目标构建 → `./build/Debug/quartz_tests.exe` 全绿（应为 1249 例）。
-4. 变异 → DEVLOG → 正式提交 → 对 R1 修复做对抗复查（三视角找 + 每条三反驳者、2/3 算确认）；收敛后开 ③ P1。
+1. `git log --oneline -8`：最上面应是本交接提交、③ P4 `3988d92`、P3 `0a47343`、P2 `a01a589`、P1 `c33ce90`、R3 `98449c5`。
+2. 读 `docs/handoff-wip/ledger.md`（③ 那节末尾有本机这一段的 Ruling）。
+3. 问用户：推不推到远端（推了才能在云端做 ③ 的复查）；然后开 ①：先读 `owl_survey.json` 里 ① 的摸底与核查，出设计稿、评审、再实现。
 
 ### 7. 需要用户确认的
-- 推送 / 合并：每次都要问（本次 11:17 的同意只管这一次推送）。
+- 推送：本机 R3 与 ③ P1–P4 的提交都还没推（推送 / 合并每次都要问）。
 - ③-P0 动了通讯线的 `MasterChannel` / `CommPool`（原任务卡片已不在队列，不确定是用户关掉的还是被挤掉的）——提交说明里写明了，汇报时告诉用户。
 ---
 
