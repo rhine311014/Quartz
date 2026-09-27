@@ -2,6 +2,18 @@
 
 ## [2026-09-28]
 
+### 03:17 - 匹配算子自己的分数项看全部实例（⑤a P3）
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`, `docs/handoff-wip/scripts/muts_c5p3.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: ⑤a 第四段（设计稿修订 v2 R5，Ruling ⑤-h；产品与算子两路评审都列 major）。三个匹配算子自己的「分数」检查项与节点 ok 原先**只判第 1 个实例**——
+  缺省按分数排，第 1 个就是最好的那个，料盘上第 6 个 0.6 分（高于搜索下限 0.5、低于相似度 0.7）节点照样 OK；形状匹配第 2 个起的轮廓一律画成 Info 色，不合格的那一个在图上看不出来。
+  ① 查找个数 ≠ 1 时「分数」项的值 = **全部实例的最低分**（项名不变，SPC 序列键靠名字；来源键按配置定为「全部分数」，同一配置下每帧稳定）；查找个数 = 1 时逐字不变。
+  ② 形状匹配每个轮廓按**自己的分数**着 Ok / Ng 色；灰度匹配每个框同理；形变匹配（轮廓与实例不一一对应）整体仍按节点结论着色。
+  ③ 找到不止一个时每个实例标序号 1..N（Text 叠加，按自己的分数着色），与结果页悬停、「多值取法」点名的第几个对上。
+  现场没有查找个数 > 1 的方案，变化面为零。
+  闸门：变异 muts_c5p3 9 条（两条存活：灰度 / 形变用例里两件一模一样、最低分 = 第 1 个，补「抹掉一角让分数拉开」后 c5p3b 变红）全红；全目标构建 0 警告；全量 1379 例 0 失败
+- **关联功能**: 一图多件 / 形状匹配 / 灰度匹配 / 形变匹配 / 叠加
+
 ### 03:02 - 基准只量第一个的提醒（⑤a P2）
 - **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/编辑器/FieldPicker.cpp`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/06检测工具/33灰度匹配/NccMatchParams.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.cpp`, `src/06检测工具/README.md`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestFieldDecl.cpp`, `docs/handoff-wip/scripts/muts_c5p2.py` / `muts_c5p2b.py`（新增）
 - **修改类型**: 新增 / 修改

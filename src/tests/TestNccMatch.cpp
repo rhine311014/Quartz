@@ -306,7 +306,28 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     CHECK(dHi == doctest::Approx(360.0).epsilon(0.01));
     CHECK(rig.lst("scores").size() == 2);
     CHECK(rig.d("score") == doctest::Approx(rig.lst("scores")[0].toDouble()));   // 标量 = 列表第一条
-    CHECK(overlaysFromList(rig.lst("overlay")).size() == 2);
+    // 20260928 ZJH ⑤a P3：两个框 + 两个序号；「分数」项取两件里的最低分（原先只判第 1 个 = 分数最高的）
+    const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
+    CHECK(ov.size() == 4);
+    int nTags = 0;
+    for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) ++nTags;
+    CHECK(nTags == 2);
+    const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+    REQUIRE_FALSE(items.isEmpty());
+    const double dMinScore = std::min(rig.lst("scores")[0].toDouble(), rig.lst("scores")[1].toDouble());
+    CHECK(items[0].dValue == doctest::Approx(dMinScore));
+    CHECK(items[0].strSource == QStringLiteral("灰度匹配.scores"));
+    {   // 两件一模一样时「最低分」与「第 1 个」分不出来：给右边那件抹掉一角，让它分数明显低，再看「分数」项取的是它
+        HRegion scar; scar.GenRectangle1(130.0, 320.0, 150.0, 345.0);
+        Rig rigScar(two.PaintRegion(scar, 90.0, "fill"), "灰度匹配");
+        REQUIRE(pTool->run(rigScar.ctx) == ToolStatus::Ok);
+        const QVariantList sc = rigScar.lst("scores");
+        REQUIRE(sc.size() == 2);
+        REQUIRE(std::abs(sc[0].toDouble() - sc[1].toDouble()) > 0.01);   // 真拉开了
+        const QVector<CheckItem> itScar = checkItemsFromList(rigScar.lst("items"));
+        REQUIRE_FALSE(itScar.isEmpty());
+        CHECK(itScar[0].dValue == doctest::Approx(std::min(sc[0].toDouble(), sc[1].toDouble())));   // 原先：第 1 个 = 分数最高的那件
+    }
     // 只有一份件时 countMin=2 → NG，但 found 仍为真
     rig.setImage(synthPart());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);

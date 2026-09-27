@@ -368,12 +368,31 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("scores"), scores); table.setScalar(ctx.strNode, QStringLiteral("hom"), homList);
-        const bool bScoreOk = abi::CheckItem::inRange(dScore0, m_params.scoreMin(), 1e9);
+        // 20260928 ZJH ⑤a P3：找多个时「分数」项看**全部**实例、取最低分（原先只判第 1 个）；只找一个时逐字不变
+        const bool bMultiCfg = m_params.numMatches() != 1;
+        double dMinScore = dScore0;
+        for (Hlong i = 0; i < nCount; ++i) dMinScore = std::min(dMinScore, htScore[i].D());
+        const bool bScoreOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
         const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
         const bool bOk = bScoreOk && bCountOk;
         for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数"); itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("score"));
-        itScore.dValue = dScore0; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
+        // 20260928 ZJH ⑤a P3：形变轮廓与实例不是一一对应（局部档按轮廓段画），整体仍按节点结论着色；找到不止一个时在每个实例原点标序号，
+        // 序号按**自己的分数**着色——不合格的那一个在图上找得到
+        if (nCount > 1) {
+            for (Hlong i = 0; i < nCount && i < rows.size(); ++i) {
+                const double dTagRow = rows.at(i).toDouble(), dTagCol = cols.at(i).toDouble();
+                if (std::isnan(dTagRow) || std::isnan(dTagCol)) continue;   // 透视档原点投影 w≈0 时是 NaN：不画
+                abi::OverlayItem tag;
+                tag.kind = abi::OverlayKind::Text;
+                tag.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+                tag.pts = {QPointF(dTagCol, dTagRow)};
+                tag.strText = QString::number(i + 1);
+                ov.push_back(tag);
+            }
+        }
+        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数");
+        itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, bMultiCfg ? QStringLiteral("scores") : QStringLiteral("score"));
+        itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
         abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.dMax = 1e9; itCount.bOk = bCountOk;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itCount}));

@@ -1440,12 +1440,19 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("angles"), angles); table.setScalar(ctx.strNode, QStringLiteral("scores"), scores);
         table.setScalar(ctx.strNode, QStringLiteral("scaleRows"), srs); table.setScalar(ctx.strNode, QStringLiteral("scaleCols"), scs);
-        const bool bScoreOk = abi::CheckItem::inRange(first.dScore, m_params.scoreMin(), 1e9);
+        // 20260928 ZJH ⑤a P3：找多个时「分数」项看**全部**实例——取最低分。原先只判第 1 个，缺省按分数排 = 最好的那个：
+        // 料盘上第 6 个 0.6 分（高于搜索下限 0.5、低于相似度 0.7）节点照样 OK。只找一个（numMatches=1）时逐字不变
+        const bool bMultiCfg = m_params.numMatches() != 1;
+        double dMinScore = first.dScore;
+        for (const Inst& in : vec) dMinScore = std::min(dMinScore, in.dScore);
+        const bool bScoreOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
         const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
         const bool bOk = bScoreOk && bCountOk;
         QVector<abi::CheckItem> items;
-        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数"); itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("score"));
-        itScore.dValue = first.dScore; itScore.dMin = m_params.scoreMin(); itScore.bOk = bScoreOk; items.push_back(itScore);
+        // 20260928 ZJH ⑤a P3：项名不变（SPC 序列键靠名字）；来源键按配置定（找多个 → 全部分数），同一配置下每帧稳定
+        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数");
+        itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, bMultiCfg ? QStringLiteral("scores") : QStringLiteral("score"));
+        itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin(); itScore.bOk = bScoreOk; items.push_back(itScore);
         if (m_params.countMin() > 0) {
             abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
             itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.strUnit = QStringLiteral("个"); itCount.bOk = bCountOk; items.push_back(itCount);
@@ -1453,12 +1460,24 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
         QVector<abi::OverlayItem> ov = ovPre;   // 20260912 ZJH A3-T1：搜索框排在实例轮廓之前
         for (int i = 0; i < vec.size(); ++i) {
-            const abi::OverlayColor color = i == 0 ? (bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
+            // 20260928 ZJH ⑤a P3：找多个时每个轮廓按**自己的分数**着色（原先第 1 个按节点结论、其余一律 Info 色——不合格的那一个在图上看不出来）；
+            // 只找一个时同原先（那一个的颜色就是节点结论）
+            const bool bInstOk = bMultiCfg ? abi::CheckItem::inRange(vec[i].dScore, m_params.scoreMin(), 1e9) : bOk;
+            const abi::OverlayColor color = bInstOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             // 20260920 ZJH 画**这一实例自己那份模板**的轮廓。原先一律用 m_contours（第一个槽），
             // 于是模板2 匹到的件上画的是模板1 的形状——用户看到的是"轮廓和零件对不上"，
             // 而分数、坐标全都正常，极易被当成匹配不准去调参数，实际上匹配本身没问题
             const HalconCpp::HXLDCont& contInst = vec[i].nSlot >= 0 ? m_slots.at(vec[i].nSlot).contours : m_contours;
             ov += contoursToOverlay(contInst.AffineTransContourXld(vec[i].hoHom), color);
+            // 20260928 ZJH ⑤a P3：找到不止一个时标序号 1..N（与结果页悬停的序号、「每个都在限内」点名的第几个对上）
+            if (vec.size() > 1) {
+                abi::OverlayItem tag;
+                tag.kind = abi::OverlayKind::Text;
+                tag.color = color;
+                tag.pts = {QPointF(vec[i].dCol, vec[i].dRow)};   // 锚点：col = x、row = y
+                tag.strText = QString::number(i + 1);
+                ov.push_back(tag);
+            }
         }
         ov += originCross(first.dRow, first.dCol, bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng);
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
