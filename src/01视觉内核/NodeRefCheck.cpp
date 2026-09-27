@@ -486,6 +486,148 @@ struct Checker {
         }
         return bOk;
     }
+
+    // ---- 20260927 ZJH ④ 条件跳过的编辑期体检（设计修订 v2 R13）----
+    // 支配集：从起点到 N 的每条路都经过的节点（含 N 自己）。某个条件 G 支配 N = G 不放行时 N 必然不适用（引擎的规则：
+    // 前驱全都不适用或是关着的门才不适用，恰好等价于「每条路都被关着的门挡住」）。DAG 按拓扑序一遍即得：
+    // Dom(N) = {N} ∪ ⋂ Dom(前驱)。成环时不算（mapOrder 为空，环本身另有报错）
+    QHash<QString, QSet<QString>> mapDom;
+    void buildDominators() {
+        if (!mapDom.isEmpty() || mapOrder.isEmpty()) return;
+        QStringList lstOrder;
+        for (int i = 0; i < mapOrder.size(); ++i) lstOrder << QString();
+        for (auto it = mapOrder.cbegin(); it != mapOrder.cend(); ++it) lstOrder[it.value()] = it.key();   // 下标 → 名字
+        for (const QString& strNode : lstOrder) {
+            QSet<QString> set;
+            bool bFirst = true;
+            for (const QString& strPred : flow.predecessors(strNode)) {
+                const auto itPred = mapDom.constFind(strPred);
+                if (itPred == mapDom.cend()) continue;
+                if (bFirst) { set = itPred.value(); bFirst = false; }
+                else set.intersect(itPred.value());
+            }
+            set.insert(strNode);
+            mapDom.insert(strNode, set);
+        }
+    }
+    // 条件节点的有效参数（没写的键取规格缺省）
+    QString gateParam(const FlowNode& n, const QString& strKey) const {
+        return effectiveRefValue(n.strType, n.params, strKey, &registry);
+    }
+    static bool isComparingOp(const QString& strOp) {
+        return strOp == QLatin1String("isTrue") || strOp == QLatin1String("isFalse") || strOp == QLatin1String("equals") || strOp == QLatin1String("notEquals");
+    }
+    // 孤门：会关门（比较类）的条件，且流程里没有同源（条件源去空白后相同）的兄弟条件——它不放行的件没有别的支接住
+    bool lonelyGate(const FlowNode& g) const {
+        if (!isComparingOp(gateParam(g, QStringLiteral("op")))) return false;   // 「总是执行」不关门
+        const QString strSource = gateParam(g, QStringLiteral("source")).trimmed();
+        for (const FlowNode& other : flow.nodes) {
+            if (other.strName == g.strName || other.strType != QLatin1String("Condition")) continue;
+            if (gateParam(other, QStringLiteral("source")).trimmed() == strSource) return false;   // 有兄弟：按「几支分流」看待
+        }
+        return true;
+    }
+    // 支配 N 的第一个孤门（不含 N 自己）；没有返回空
+    QString lonelyGateOver(const QString& strNode) const {
+        const auto itDom = mapDom.constFind(strNode);
+        if (itDom == mapDom.cend()) return QString();
+        for (const FlowNode& g : flow.nodes) {
+            if (g.strName == strNode || g.strType != QLatin1String("Condition") || !itDom.value().contains(g.strName)) continue;
+            if (lonelyGate(g)) return g.strName;
+        }
+        return QString();
+    }
+    void checkGates(const QString& strOnly) {
+        buildDominators();
+        // ① 条件节点本身的写法；判定停用
+        for (const FlowNode& n : flow.nodes) {
+            if (!strOnly.isEmpty() && n.strName != strOnly) continue;
+            if (n.strType == QLatin1String("Judge") && !n.bEnabled) {
+                add(n.strName, QString(), RefIssueCode::JudgeDisabled, QStringLiteral("判定已停用：工位每件判不合格"), QString(), QString(),
+                    RefIssueLevel::Warning);
+            }
+            if (n.strType != QLatin1String("Condition") || !n.bEnabled) continue;
+            const QString strOp = gateParam(n, QStringLiteral("op"));
+            if (!isComparingOp(strOp)) {
+                add(n.strName, QStringLiteral("op"), RefIssueCode::GateUnset, QStringLiteral("还没设条件：现在每件都放行"), QString(), QString(),
+                    RefIssueLevel::Warning);
+                continue;
+            }
+            if ((strOp == QLatin1String("equals") || strOp == QLatin1String("notEquals")) && gateParam(n, QStringLiteral("value")).trimmed().isEmpty()) {
+                add(n.strName, QStringLiteral("value"), RefIssueCode::GateValueEmpty,
+                    QStringLiteral("比较值没填：运行时报配置错（「不等于（空）」会每件都放行）"));
+            }
+            if (strOp == QLatin1String("isTrue") || strOp == QLatin1String("isFalse")) {
+                NodeRefTarget t;
+                const QVector<NodeRefTarget> vecT = refsIn(NodeRefFormat::FieldRef, gateParam(n, QStringLiteral("source")));
+                if (!vecT.isEmpty()) t = vecT.first();
+                const FlowNode* pSrc = t.strNode.isEmpty() ? nullptr : flow.node(t.strNode);
+                QVector<abi::FieldDesc> vecHold;
+                const abi::FieldDesc* pFd = pSrc ? fieldOf(pSrc->strType, t.strField, &vecHold) : nullptr;
+                if (pFd && fieldKindOf(*pFd) == FieldKind::Text) {
+                    add(n.strName, QStringLiteral("op"), RefIssueCode::GateTextTruth,
+                        QStringLiteral("「%1.%2」是文字，判不了真假——用「等于」比较").arg(t.strNode, t.strField), t.strNode, t.strField);
+                }
+            }
+        }
+        if (mapDom.isEmpty()) return;   // 成环：下面几条要支配关系
+        // ② 汇合读分支数据（与引擎 §3.4 同一规矩；豁免同 FlowEngine::readsBranchSafely）
+        for (const FlowNode& n : flow.nodes) {
+            if (!strOnly.isEmpty() && n.strName != strOnly) continue;
+            if (!n.bEnabled) continue;
+            if (n.strType == QLatin1String("Judge") || n.strType == QLatin1String("Condition") || n.strType == QLatin1String("PlcWrite")
+                || n.strType == QLatin1String("SendResult")) continue;
+            const QSet<QString> setDomN = mapDom.value(n.strName);
+            const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(n.strType);
+            for (const NodeRefSlot& slot : refSlotsFor(n.strType)) {
+                const abi::ParamSpec* pSpec = specOf(vecSpecs, slot.strKey);
+                if (!pSpec || !slotActive(*pSpec, vecSpecs, n.params)) continue;
+                for (const NodeRefTarget& t : refsIn(slot.format, effectiveRefValue(n.strType, n.params, slot.strKey, &registry))) {
+                    if (!ancestorsOf(n.strName).contains(t.strNode)) continue;   // 不是上游：已按「跑在后面 / 没连线」报过，不重复
+                    const auto itDomD = mapDom.constFind(t.strNode);
+                    if (itDomD == mapDom.cend()) continue;
+                    for (const QString& strGate : itDomD.value()) {
+                        if (strGate == t.strNode || setDomN.contains(strGate)) continue;   // 读条件自己的输出 / 本节点也归它管：没问题
+                        const FlowNode* pGate = flow.node(strGate);
+                        if (!pGate || pGate->strType != QLatin1String("Condition")) continue;
+                        add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch,
+                            QStringLiteral("「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
+                                           "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate),
+                            t.strNode, t.strField);
+                        break;   // 一个目标报一次
+                    }
+                }
+            }
+        }
+        // ③ 孤门管着 PLC 写 / 发送结果：它不放行的件这个节点不跑，下游这一件收不到数据
+        for (const FlowNode& n : flow.nodes) {
+            if (!strOnly.isEmpty() && n.strName != strOnly) continue;
+            if (!n.bEnabled || (n.strType != QLatin1String("PlcWrite") && n.strType != QLatin1String("SendResult"))) continue;
+            const QString strGate = lonelyGateOver(n.strName);
+            if (strGate.isEmpty()) continue;
+            add(n.strName, QString(), RefIssueCode::GateStarvesOutput,
+                QStringLiteral("条件「%1」不放行的件本节点不跑，PLC / 上位机这一件收不到数据——把它连到条件之外").arg(strGate), strGate, QString(),
+                RefIssueLevel::Warning);
+        }
+        // ④ 全部判定都被孤门管着：那些门不放行的件没有一个判定参与，判不合格（J3）
+        QStringList lstJudges;
+        for (const FlowNode& n : flow.nodes) {
+            if (n.strType == QLatin1String("Judge") && n.bEnabled) lstJudges << n.strName;
+        }
+        bool bAllStarved = !lstJudges.isEmpty();
+        for (const QString& strJ : lstJudges) {
+            if (lonelyGateOver(strJ).isEmpty()) { bAllStarved = false; break; }
+        }
+        if (bAllStarved) {
+            for (const QString& strJ : lstJudges) {
+                if (!strOnly.isEmpty() && strJ != strOnly) continue;
+                const QString strGate = lonelyGateOver(strJ);
+                add(strJ, QString(), RefIssueCode::GateStarvesOutput,
+                    QStringLiteral("条件「%1」不放行的件没有一个判定参与，判不合格——在条件之外留一个判定").arg(strGate), strGate, QString(),
+                    RefIssueLevel::Warning);
+            }
+        }
+    }
 };
 
 }   // namespace
@@ -513,6 +655,7 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
         if (!strOnly.isEmpty() && node.strName != strOnly) continue;   // 只查这一个节点
         checker.checkNode(node);
     }
+    checker.checkGates(strOnly);   // 20260927 ZJH ④：条件跳过的几条（要看整条流程的支配关系，逐节点查不出来）
     return checker.vecOut;
 }
 

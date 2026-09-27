@@ -39,7 +39,7 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
 }
 
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
-                                   const QString& strNode, bool bNumericOnly) {
+                                   const QString& strNode, bool bNumericOnly, bool bNoImages) {
     QVector<FieldCand> vec;
     for (const QString& strUp : upstreamNodes(flow, strNode)) {
         const vision::FlowNode* pNode = flow.node(strUp);
@@ -55,6 +55,11 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
             c.nType = fd.nType;
             c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;   // 20260927 ZJH ②：与引用体检同一口径（含 Bool）
             if (bNumericOnly && !c.bNumeric) continue;
+            // 20260927 ZJH ④：条件源不列图像 / 坐标系（与体检的「标量」同一口径：fieldKindOf 判）
+            if (bNoImages) {
+                const vision::FieldKind kind = vision::fieldKindOf(fd);
+                if (kind == vision::FieldKind::Image || kind == vision::FieldKind::Frame) continue;
+            }
             vec.push_back(c);
         }
     }

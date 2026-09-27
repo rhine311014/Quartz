@@ -1,5 +1,6 @@
 #include "RailBar.h"
 #include "DotIcon.h"   // 20260907 ZJH U1-b Task 4：dotIcon() 抽到共用头，供 ToolBox 一并使用，本文件删掉原本地定义
+#include "FlowListRows.h"   // 20260927 ZJH ④：跳过与条件节点的措辞与画布、清单共用一份映射
 #include "Theme.h"
 #include <QBrush>
 #include <QColor>
@@ -93,6 +94,8 @@ QColor nodeColor(const vision::NodeBrief& node) {
     // 给绿会让操作员以为这一项验过了，给红更糟（一个自己勾掉的节点凭什么报警）
     // 20260927 ZJH ④ J1 / J3：跳过的节点被引擎判了不合格（停用的判定、一个判定都没参与）就给红——它就是本件 NG 的原因
     if (node.status == abi::ToolStatus::Skipped) return node.bOk ? t.colorTextDim : t.colorNgText;
+    // 20260927 ZJH ④：条件节点放行 / 不放行给中性色（不写 ok、bOk 恒真，按下面的规则会给绿点，关着的「是反面」被读成「是反面」）；落空才红
+    if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) return node.bOk ? t.colorTextDim : t.colorNgText;
     if (node.status != abi::ToolStatus::Ok) {
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
         return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNgText;
@@ -118,8 +121,16 @@ QString railNodeText(const vision::NodeBrief& node) {
     if (node.status == abi::ToolStatus::Skipped) {
         // 20260927 ZJH ④：判据改用引擎写的跳过原因。原先认错误串前缀「已停用」，而 J1 起停用的判定原因串换成了
         //「判定已停用——…」，前缀判断就会把它写成「未运行」；第三种跳过（条件不放行）出来以后更是张冠李戴
-        const bool bDisabled = node.skipReason == vision::SkipReason::Disabled;
-        return QStringLiteral("%1  %2").arg(node.strNode, bDisabled ? QStringLiteral("已停用") : QStringLiteral("未运行"));
+        // 20260927 ZJH ④：三种跳过固定三个词（已停用 / 沿用上次 / 不适用），与画布、清单**同一份映射**（FlowListRows::nodeStatusText）；
+        // 没带原因的老简报照旧写「未运行」
+        const QString strWord = node.skipReason == vision::SkipReason::None
+                                    ? QStringLiteral("未运行")
+                                    : nodeStatusText(node.status, node.bOk, true, node.skipReason);
+        return QStringLiteral("%1  %2").arg(node.strNode, strWord);
+    }
+    // 20260927 ZJH ④：条件节点写结论不写耗时（「是反面  不放行 · 正面」），落空写「落空」——同一份映射（gateStatusText）
+    if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) {
+        return QStringLiteral("%1  %2").arg(node.strNode, gateStatusText(node.nGate, node.bOk, node.strGateValue));
     }
     return QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
 }

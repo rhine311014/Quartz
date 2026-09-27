@@ -60,7 +60,14 @@ enum class RefIssueCode {
     TargetDisabled,       // 目标节点已停用，这一轮没有它的值
     Whitespace,           // 首尾有空白，运行期不 trim，对不上
     BadRows,              // PLC 分配表本身写坏了
-    EmptyRuleRef          // 20260927 ZJH ② 复查 C5：判定读前面某条规则的值，而那条规则两侧都空着
+    EmptyRuleRef,         // 20260927 ZJH ② 复查 C5：判定读前面某条规则的值，而那条规则两侧都空着
+    // 20260927 ZJH ④ 条件跳过（追加在末尾，既有取值不动）
+    GateUnset,            // 条件还是「总是执行」：每件都放行（提醒）
+    GateValueEmpty,       // 等于 / 不等于的比较值没填
+    GateTextTruth,        // 文字字段配了「为真 / 为假」：判不了真假
+    JoinReadsBranch,      // 汇合后的节点读了某个条件管着的节点：那个条件不放行时读不到
+    GateStarvesOutput,    // 孤门（没有同源兄弟条件）管着 PLC 写 / 发送结果 / 全部判定：它不放行的件没人接（提醒）
+    JudgeDisabled         // 判定停用：工位每件判不合格（提醒）
 };
 
 struct RefIssue {

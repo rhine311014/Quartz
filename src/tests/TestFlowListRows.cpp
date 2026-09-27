@@ -48,7 +48,7 @@ TEST_CASE("FlowListRows: 非 Ok 状态给中文；成环退回存放顺序；空
     // 20260918 ZJH 用户 09-18 节点勾选：「已停用」与「已停止」必须是两句话——前者是用户勾掉的，后者是运行被中止的
     r.status = quartz::abi::ToolStatus::Skipped;
     r.bEnabled = false; CHECK(flowRowResultText(r) == "已停用");   // 勾掉的
-    r.bEnabled = true;  CHECK(flowRowResultText(r) == "未重跑");   // 这一轮只跑了别的节点，它上一轮的结论仍作数
+    r.bEnabled = true;  CHECK(flowRowResultText(r) == "沿用上次");   // 这一轮只跑了别的节点，它上一轮的结论仍作数（④ 起原「未重跑」）
     Flow cyc;
     for (const char* n : {"P", "Q"}) { FlowNode node; node.strName = QString::fromUtf8(n); node.strType = QStringLiteral("T"); cyc.nodes.push_back(node); }
     cyc.edges = {{"P", "Q"}, {"Q", "P"}};
@@ -71,11 +71,46 @@ TEST_CASE("A5c 节点状态文字: 每一档逐字钉住，卡片与清单共用
     CHECK(nodeStatusText(ToolStatus::Timeout, false, true) == QStringLiteral("超时"));
     CHECK(nodeStatusText(ToolStatus::Aborted, false, true) == QStringLiteral("已停止"));
     CHECK(nodeStatusText(ToolStatus::Skipped, false, false) == QStringLiteral("已停用"));
-    CHECK(nodeStatusText(ToolStatus::Skipped, false, true) == QStringLiteral("未重跑"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, false, true) == QStringLiteral("沿用上次"));   // 20260927 ZJH ④：原「未重跑」
     // 失败类**绝不**说成 NG
     for (ToolStatus st : {ToolStatus::NotFound, ToolStatus::BadInput, ToolStatus::ConfigError, ToolStatus::Failed, ToolStatus::Aborted}) {
         CHECK(nodeStatusText(st, false, true) != QStringLiteral("NG"));
     }
+}
+
+// 20260927 ZJH ④ 条件跳过：三种跳过按引擎给的原因固定三个词；条件节点写放行 / 不放行（带读到的值）/ 落空，中性色，落空才红
+TEST_CASE("④ 节点状态文字: 已停用 / 沿用上次 / 不适用；条件节点放行 / 不放行 / 落空") {
+    using quartz::abi::ToolStatus;
+    using quartz::vision::SkipReason;
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::Branch) == QStringLiteral("不适用"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::OnlyOther) == QStringLiteral("沿用上次"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::Disabled) == QStringLiteral("已停用"));
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, false, SkipReason::None) == QStringLiteral("已停用"));   // 没带原因：按 bEnabled
+    CHECK(gateStatusText(1, true, QStringLiteral("正面")) == QStringLiteral("放行 · 正面"));
+    CHECK(gateStatusText(2, true, QStringLiteral("正面")) == QStringLiteral("不放行 · 正面"));
+    CHECK(gateStatusText(2, true, QString()) == QStringLiteral("不放行"));
+    CHECK(gateStatusText(2, false, QStringLiteral("侧面")) == QStringLiteral("落空"));
+    // 清单行：条件节点跑成了写结论、中性色；落空红；不适用的节点中性色写「不适用」
+    FlowListRow r; r.bHasResult = true; r.status = ToolStatus::Ok; r.bOk = true; r.nGate = 2; r.strGateValue = QStringLiteral("反面");
+    CHECK(flowRowResultText(r) == QStringLiteral("不放行 · 反面"));
+    CHECK(flowRowResultTone(r) == ResultTone::Dim);   // 修复前：Ok 且 bOk → 绿色「OK」
+    r.bOk = false;
+    CHECK(flowRowResultText(r) == QStringLiteral("落空"));
+    CHECK(flowRowResultTone(r) == ResultTone::Ng);
+    FlowListRow s; s.bHasResult = true; s.status = ToolStatus::Skipped; s.bOk = true; s.skipReason = SkipReason::Branch;
+    CHECK(flowRowResultText(s) == QStringLiteral("不适用"));
+    CHECK(flowRowResultTone(s) == ResultTone::Dim);
+    CHECK(flowRowTimeText(s) == QStringLiteral("—"));
+    // flowListRows 把原因与条件结论从简报抄进行里
+    Flow f;
+    FlowNode g; g.strName = QStringLiteral("门"); g.strType = QStringLiteral("Condition");
+    f.nodes = {g};
+    quartz::vision::NodeBrief b; b.strNode = QStringLiteral("门"); b.status = ToolStatus::Ok; b.bOk = true; b.nGate = 1; b.strGateValue = QStringLiteral("1");
+    const QVector<FlowListRow> rows = flowListRows(f, {b});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].nGate == 1);
+    CHECK(rows[0].strGateValue == QStringLiteral("1"));
+    CHECK(flowRowResultText(rows[0]) == QStringLiteral("放行 · 1"));
 }
 
 // 20260925 ZJH P1 复查 R5：结果列色档。原先「不是 OK 就红」，未重跑/已停止也是红字，真 NG 那一行淹在里面

@@ -107,11 +107,20 @@ TEST_CASE("A5b 工位节点栏: 停用的节点写「已停用」，不写一个
                                                    QStringLiteral("判定已停用——停用判定时工位每件判不合格"), 0, false, SkipReason::Disabled));
     CHECK(strJudgeOff.contains(QStringLiteral("已停用")));
 
-    // 「本轮只跑别的」：写「未运行」，同样没有耗时可言
+    // 「本轮只跑别的」：写「沿用上次」（④ 起与画布、清单同一份映射；原「未运行」），同样没有耗时可言
     const QString strOther = railNodeText(brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行"), 0, true,
                                                 SkipReason::OnlyOther));
-    CHECK(strOther.contains(QStringLiteral("未运行")));
+    CHECK(strOther.contains(QStringLiteral("沿用上次")));
     CHECK_FALSE(strOther.contains(QStringLiteral("ms")));
+    // 20260927 ZJH ④：条件没放行的那一支写「不适用」；没带原因的老简报照旧「未运行」
+    CHECK(railNodeText(brief(QStringLiteral("乙"), abi::ToolStatus::Skipped, QStringLiteral("不适用：条件「反面门」没放行"), 0, true,
+                             SkipReason::Branch)).contains(QStringLiteral("不适用")));
+    CHECK(railNodeText(brief(QStringLiteral("老"), abi::ToolStatus::Skipped, QString(), 0, true)).contains(QStringLiteral("未运行")));
+    // 20260927 ZJH ④：条件节点写结论不写耗时（中性色，落空才红）
+    NodeBrief gate = brief(QStringLiteral("是反面"), abi::ToolStatus::Ok, QString(), 800, true);
+    gate.nGate = 2;
+    gate.strGateValue = QStringLiteral("正面");
+    CHECK(railNodeText(gate) == QStringLiteral("是反面  不放行 · 正面"));
 
     // 正常跑完：照旧「名字  12.3 ms」
     const QString strRun = railNodeText(brief(QStringLiteral("匹配"), abi::ToolStatus::Ok, QString(), 12300, true));

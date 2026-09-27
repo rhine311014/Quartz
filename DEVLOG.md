@@ -1,5 +1,20 @@
 # 开发记录
 
+## [2026-09-28]
+
+### 00:08 - 条件跳过的界面与编辑期体检（④ P2）
+- **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/WireItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestNodeRunState.cpp`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/handoff-wip/scripts/muts_c2.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: 对照猫头鹰改进 ④「条件跳过」的界面段（设计修订 v2 R12 / R13）。
+  ① 措辞按引擎给的跳过原因固定三个词：已停用 / 沿用上次（原「未重跑」「未运行」）/ 不适用——画布卡片、流程清单、生产态窄栏同一份映射（FlowListRows 的 nodeStatusText / gateStatusText），不再靠 bEnabled 或错误串前缀猜；不适用的原因（哪个条件、读到什么）挂在悬停提示上。
+  ② 条件节点跑成了写结论不写 OK：「放行 · 正面」/「不放行 · 反面」，中性色（卡片新状态 Gate、清单与窄栏灰），落空才红；卡片第二行写「读到 X」。
+  ③ 通往不适用节点的连线画成次要色点线（「没走」）。
+  ④ 画布上停用判定当场提示「停用判定时工位每件判不合格」，停用条件提示「它后面那一支每件都不跑」；上移 / 下移牵涉条件节点时拒绝并指路「请到画布上改连线」（换位会悄悄改变哪些节点归它管）。
+  ⑤ 条件源的「选…」列出全部标量字段（真假 / 数 / 文字），不列图像与坐标系。
+  ⑥ 编辑期体检新增六类：条件还没设（提醒）、比较值没填（错误）、文字字段判真假（错误）、汇合读分支数据（错误，按支配关系算，与引擎同一规矩）、孤门（没有同源兄弟条件）管着 PLC 写 / 发送结果或全部判定（提醒后果）、判定停用（提醒）。有同源兄弟条件时按「几支分流」看待，不刷提醒。
+  闸门：变异 muts_c2 17 条全红；全目标构建 0 警告；全量 1352 例 0 失败
+- **关联功能**: 条件跳过 / 画布 / 流程清单 / 生产画面 / 编辑期体检
+
 ## [2026-09-27]
 
 ### 23:45 - 条件节点与引擎门控（④ P1）

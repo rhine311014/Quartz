@@ -24,6 +24,8 @@ public:
     void    renameEndpoint(const QString& strOld, const QString& strNew);   // 节点改名后同步两端字符串
     void    setDownstreamNg(bool bNg);               // 下游节点这一轮判 NG：整条线改红，让不合格的传播路径一眼可见
     void    setDashed(bool bDashed);                 // 虚线（临时连线专用；正式连线永远是实线）
+    // 20260927 ZJH ④ 条件跳过：下游节点这一件「不适用」（条件没放行）——画成次要色点线，一眼看出哪一支没走
+    void    setNotTaken(bool bNotTaken);
     void    setLooseEnd(const QPointF& ptScene);     // 终点跟随鼠标（仅临时连线用；场景坐标）
     void    updatePath();                            // 按两端端口的当前位置重算曲线；节点被拖动后必须调
 
@@ -43,6 +45,7 @@ private:
     QPointF   m_ptLooseEnd;               // 临时连线的终点（鼠标当前位置，场景坐标）
     bool      m_bDownstreamNg = false;    // 下游 NG → 红线
     bool      m_bDashed = false;          // 虚线（临时连线）
+    bool      m_bNotTaken = false;        // 20260927 ZJH ④：下游这一件不适用 → 次要色点线
     bool      m_bHover = false;           // 鼠标悬停 → 加粗到 3px，提示"这条线可以点中/删除"
 };
 

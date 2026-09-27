@@ -33,8 +33,9 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode);
 
 // 20260925 ZJH 上游每个节点的输出字段（造一个临时实例问 outputFields，与「输出」页同一个做法）。
 // bNumericOnly：只留数值类（判定规则比的是数）。按上游节点的拓扑序、每个节点内按算子声明的顺序
+// 20260927 ZJH ④：bNoImages——不列图像与坐标系（条件源要的是标量：真假 / 数 / 文字，模板名是文字，不能按「只留数值」滤掉）
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
-                                   const QString& strNode, bool bNumericOnly);
+                                   const QString& strNode, bool bNumericOnly, bool bNoImages = false);
 
 // 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
 // 输入图键（imageFrom / imageFromB）不在此列——它们已经有下拉与多键选择器；PLC 写表是整张表，另有表格编辑器的计划

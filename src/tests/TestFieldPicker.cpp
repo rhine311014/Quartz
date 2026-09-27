@@ -61,6 +61,24 @@ TEST_CASE("B2 选字段: 候选来自上游算子的输出声明；判定只收�
     CHECK(bRight);
 }
 
+// 20260927 ZJH ④：条件源要的是标量——真假 / 数 / 文字都列（模板名、来源文件名是文字，不能按「只留数值」滤掉），图像与坐标系不列
+TEST_CASE("④ 选字段: 条件源的候选——文字照列，图像 / 坐标系不列") {
+    const Flow f = diamond();
+    const QVector<FieldCand> vecAll = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), false);
+    const QVector<FieldCand> vecScalar = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), false, true);
+    bool bImageInAll = false, bTextInScalar = false;
+    for (const FieldCand& c : vecAll) {
+        if (c.strNode == QStringLiteral("图像源") && c.strField == QStringLiteral("image")) bImageInAll = true;
+    }
+    for (const FieldCand& c : vecScalar) {
+        CHECK_MESSAGE(c.strField != QStringLiteral("image"), c.strNode.toStdString());   // 图像不列
+        CHECK_MESSAGE(c.strField != QStringLiteral("base"), c.strNode.toStdString());    // 坐标系不列
+        if (c.nType == QMetaType::QString) bTextInScalar = true;                          // 文字照列
+    }
+    CHECK(bImageInAll);        // 不滤时图像在（证明上面的「不列」是这个开关滤掉的）
+    CHECK(bTextInScalar);
+}
+
 TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));

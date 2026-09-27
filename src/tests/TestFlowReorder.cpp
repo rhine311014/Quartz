@@ -34,6 +34,22 @@ TEST_CASE("FlowReorder: 直线段里 B 上移 = X→B→A→Y") {
     CHECK(has(plan2.vecAdd, "B", "A"));
 }
 
+// 20260927 ZJH ④ 条件跳过：换位牵涉条件节点一律拒绝——条件管的是「连在它后面的」，换位会悄悄改变哪些节点归它管
+TEST_CASE("④ FlowReorder: 牵涉条件节点的换位拒绝，并指路到画布改线") {
+    Flow f = chain();
+    f.node(QStringLiteral("A"))->strType = QStringLiteral("Condition");
+    ReorderPlan plan;
+    QString strErr;
+    CHECK_FALSE(planSwapInChain(f, QStringLiteral("B"), true, &plan, &strErr));    // B 上移越过条件 A
+    CHECK(strErr.contains(QStringLiteral("条件")));
+    CHECK(strErr.contains(QStringLiteral("画布")));
+    strErr.clear();
+    CHECK_FALSE(planSwapInChain(f, QStringLiteral("A"), false, &plan, &strErr));   // 条件自己下移
+    CHECK(strErr.contains(QStringLiteral("「A」")));
+    // 不牵涉条件的换位照常（X、A 之外）
+    CHECK(planSwapInChain(chain(), QStringLiteral("B"), true, &plan, &strErr));
+}
+
 TEST_CASE("FlowReorder: 首尾与分叉/汇合处拒绝并说明") {
     QString strErr;
     CHECK_FALSE(planSwapInChain(chain(), QStringLiteral("X"), true, nullptr, &strErr));

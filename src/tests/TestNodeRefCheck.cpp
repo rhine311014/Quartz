@@ -423,7 +423,10 @@ TEST_CASE("② 复查 R1: 新引入的错误——之前只是提示（持有者
     fDisabled.node(QStringLiteral("判定"))->bEnabled = false;   // 方案里停用：同一问题降为提示
     const QVector<RefIssue> vecBefore = checkNodeRefs(fDisabled, reg());
     const QVector<RefIssue> vecAfter = checkNodeRefs(f, reg());   // 草稿里勾回启用
-    REQUIRE(vecBefore.size() == 1);   // 整个流程只有这一条问题（右侧 卡尺.value 合法）
+    // 整个流程只有这一条引用问题（右侧 卡尺.value 合法）；20260927 ZJH ④ 起停用的判定另挂一条「判定已停用」提醒（不进提交闸）
+    REQUIRE(vecBefore.size() == 2);
+    REQUIRE(find(vecBefore, QStringLiteral("判定"), QString(), RefIssueCode::JudgeDisabled) != nullptr);
+    CHECK(find(vecBefore, QStringLiteral("判定"), QString(), RefIssueCode::JudgeDisabled)->level == RefIssueLevel::Warning);
     REQUIRE(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing) != nullptr);
     CHECK(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing)->level == RefIssueLevel::Warning);
     REQUIRE(find(vecAfter, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing) != nullptr);
@@ -547,4 +550,111 @@ TEST_CASE("② 复查 R3: 应用前比对先按改名映射整份改写方案流
     const QVector<RefIssue> vecNew = newRefErrorsAgainstLive(live, mapRename, draft, reg());
     REQUIRE(vecNew.size() == 1);
     CHECK(vecNew.at(0).strTargetNode == QStringLiteral("不存在"));
+}
+
+// ---- 20260927 ZJH ④ 条件跳过的编辑期体检（设计修订 v2 R13）----
+
+TEST_CASE("④ 体检: 条件还没设（提醒）、比较值没填（错误）、文字判真假（错误）；判定停用（提醒）") {
+    Flow f = basic();   // 图像源 → 卡尺
+    f.nodes << mk(QStringLiteral("门"), QStringLiteral("Condition"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());   // 缺省「总是执行」
+    REQUIRE(find(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateUnset) != nullptr);
+    CHECK(find(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateUnset)->level == RefIssueLevel::Warning);
+    CHECK_MESSAGE(errorsOf(vec) == 0, dump(vec).toStdString());
+    // 等于但比较值没填：错误；不再提醒「还没设」
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("门"), QStringLiteral("value"), RefIssueCode::GateValueEmpty) == 1);
+    CHECK(countOf(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateUnset) == 0);
+    // 条件源按标量查：文字字段（来源文件名）不报「不是数」
+    CHECK(countOf(vec, QStringLiteral("门"), QStringLiteral("source"), RefIssueCode::KindText) == 0);
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(errorsOf(vec) == 0, dump(vec).toStdString());
+    // 文字字段配「为真」：判不了真假，错误
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("isTrue"));
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateTextTruth) == 1);
+    // 数值字段配「为真」：可以
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.width"));
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateTextTruth) == 0);
+    // 判定停用：提醒（每件判不合格）
+    Flow j = basic();
+    j.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(j, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    j.node(QStringLiteral("判定"))->bEnabled = false;
+    vec = checkNodeRefs(j, reg());
+    REQUIRE(find(vec, QStringLiteral("判定"), QString(), RefIssueCode::JudgeDisabled) != nullptr);
+    CHECK(find(vec, QStringLiteral("判定"), QString(), RefIssueCode::JudgeDisabled)->level == RefIssueLevel::Warning);
+}
+
+TEST_CASE("④ 体检: 汇合读分支数据报错（与引擎同一规矩）；同一支里读、读条件自己的输出不报") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("预处理A"), QStringLiteral("Preprocess")) << mk(QStringLiteral("读者"), QStringLiteral("Preprocess"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    f.node(QStringLiteral("预处理A"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理A.image"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("预处理A"));
+    link(f, QStringLiteral("预处理A"), QStringLiteral("读者"));
+    // 读者只从预处理A 来：也归门管，同一支里读——不报
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+    // 再从图像源连一根线过来：读者有不经过门的来路，读预处理A（归门管）——错误
+    link(f, QStringLiteral("图像源"), QStringLiteral("读者"));
+    vec = checkNodeRefs(f, reg());
+    const RefIssue* p = find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch);
+    REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());
+    CHECK(p->level == RefIssueLevel::Error);
+    CHECK(p->strText.contains(QStringLiteral("「门」")));
+    // 读条件自己（几何运算点名「门」，门有不经过自己的来路吗？门就是它自己）不报：条件跑了它的输出就在。
+    // 用不豁免的几何运算——发送结果 / PLC 写本就豁免汇合检查，拿它们测等于没测
+    Flow g = f;
+    g.nodes << mk(QStringLiteral("几何"), QStringLiteral("GeoCalc"));
+    link(g, QStringLiteral("图像源"), QStringLiteral("几何"));
+    link(g, QStringLiteral("门"), QStringLiteral("几何"));
+    g.node(QStringLiteral("几何"))->params.set(QStringLiteral("nodeA"), QStringLiteral("门"));
+    g.node(QStringLiteral("几何"))->params.set(QStringLiteral("nodeB"), QStringLiteral("图像源"));
+    vec = checkNodeRefs(g, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("几何"), QStringLiteral("nodeA"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+}
+
+TEST_CASE("④ 体检: 孤门管着 PLC 写 / 发送结果 / 全部判定——提醒后果；有同源兄弟条件（几支分流）时不报") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("判定"), QStringLiteral("Judge")) << mk(QStringLiteral("发送"), QStringLiteral("SendResult"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("判定"));
+    link(f, QStringLiteral("判定"), QStringLiteral("发送"));   // 典型直线链：…→条件→判定→发送，条件插在链里
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* pJ = find(vec, QStringLiteral("判定"), QString(), RefIssueCode::GateStarvesOutput);
+    const RefIssue* pS = find(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput);
+    REQUIRE_MESSAGE(pJ != nullptr, dump(vec).toStdString());
+    REQUIRE(pS != nullptr);
+    CHECK(pJ->level == RefIssueLevel::Warning);
+    CHECK(pS->strText.contains(QStringLiteral("收不到")));
+    // 加一个同源兄弟条件（正面 / 反面分流）：按「几支分流」看待，不再提醒
+    Flow g = f;
+    g.nodes << mk(QStringLiteral("门2"), QStringLiteral("Condition"));
+    g.node(QStringLiteral("门2"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    g.node(QStringLiteral("门2"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    g.node(QStringLiteral("门2"))->params.set(QStringLiteral("value"), QStringLiteral("b.bmp"));
+    link(g, QStringLiteral("图像源"), QStringLiteral("门2"));
+    vec = checkNodeRefs(g, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("判定"), QString(), RefIssueCode::GateStarvesOutput) == 0, dump(vec).toStdString());
+    CHECK(countOf(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) == 0);
+    // 发送连到条件之外（也从图像源来）：不再被门支配，不提醒
+    Flow h = f;
+    link(h, QStringLiteral("图像源"), QStringLiteral("发送"));
+    vec = checkNodeRefs(h, reg());
+    CHECK(countOf(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) == 0);
 }

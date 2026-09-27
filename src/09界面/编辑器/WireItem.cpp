@@ -56,6 +56,12 @@ void WireItem::setDashed(bool bDashed) {
     update();
 }
 
+void WireItem::setNotTaken(bool bNotTaken) {
+    if (m_bNotTaken == bNotTaken) return;   // 20260927 ZJH ④：同 setDownstreamNg，applyBriefs 的热路径上值没变不重绘
+    m_bNotTaken = bNotTaken;
+    update();
+}
+
 void WireItem::setLooseEnd(const QPointF& ptScene) {
     m_ptLooseEnd = ptScene;
     updatePath();   // 终点变了必须重算曲线；setPath 内部会 prepareGeometryChange，拖动时不会留残影
@@ -96,12 +102,14 @@ void WireItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 三档配色的优先级：选中 > 下游 NG > 常态。选中是"用户此刻正在操作这一条"的即时反馈，
     // 必须压过 NG 这种常驻状态色，否则用户点中一条红线后完全看不出自己有没有点中
     QColor colorLine = t.colorAccent;
+    if (m_bNotTaken) colorLine = t.colorTextDim;       // 20260927 ZJH ④：这一件没走的线——次要色（低于下游 NG：不适用的节点不会判 NG）
     if (m_bDownstreamNg) colorLine = t.colorNgText;
     if (isSelected()) colorLine = t.colorSelected;
 
     QPen pen(colorLine, m_bHover ? kPenHover : kPenNormal);
     pen.setCapStyle(Qt::RoundCap);                     // 圆头：线端贴到端口圆点上时接缝更自然
     if (m_bDashed) pen.setStyle(Qt::DashLine);         // 虚线只用在临时连线上，表示"还没成立"
+    if (m_bNotTaken) pen.setStyle(Qt::DotLine);        // 20260927 ZJH ④：「没走」用点线，与临时连线的虚线分开
     pPainter->setRenderHint(QPainter::Antialiasing, true);
     pPainter->setPen(pen);
     pPainter->setBrush(Qt::NoBrush);                   // 只描边不填充：贝塞尔路径若被填充会糊成一片色块

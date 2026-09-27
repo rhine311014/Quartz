@@ -574,8 +574,12 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
                 const auto fmt = static_cast<vision::NodeRefFormat>(nFormat);
                 const bool bFields = (fmt == vision::NodeRefFormat::FieldRef || fmt == vision::NodeRefFormat::Template);
                 // 判定规则比的是数：只列数值输出；发送模板什么都能拼
+                // 20260927 ZJH ④：条件源也是「名.字段」格式，但要的是标量（真假 / 数 / 文字——模板名是文字），不按数值滤、只去掉图像
+                const vision::FlowNode* pSelf = flow.node(strNode);
+                const bool bGateSource = pSelf && pSelf->strType == QLatin1String("Condition");
                 const QVector<FieldCand> vecFields =
-                    bFields ? fieldCandidates(flow, m_registry, strNode, fmt == vision::NodeRefFormat::FieldRef) : QVector<FieldCand>();
+                    bFields ? fieldCandidates(flow, m_registry, strNode, fmt == vision::NodeRefFormat::FieldRef && !bGateSource, bGateSource)
+                            : QVector<FieldCand>();
                 QString strNew;
                 if (!pickNodeRef(this, strLabel, nFormat, upstreamNodes(flow, strNode), vecFields, m_fnFieldValue,
                                  pLine->text(), &strNew)) return;   // 取消
