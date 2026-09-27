@@ -10,10 +10,16 @@ namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, bool bMulti = false) {
     abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; f.bMultiRow = bMulti; return f;
 }
-// 20260903 ZJH 取一个「节点.字段」的第一个数值；缺键或非数值返回 NaN 并把键名记进 lstMissing
-double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringList& lstMissing) {
+// 20260903 ZJH 取一个「节点.字段」的数值；缺键或非数值返回 NaN 并把键名记进 lstMissing
+// 20260928 ZJH ⑤a：**多值不取第一个**——一图多件时「匹配.scores」有 N 个值，原先静默拿第 1 个（缺省按分数排 = 最好的那个）去比，
+// 其余几个从来没判过。现在返回 NaN（规则判不合格）并把「键（本件 N 个）」记进 lstMulti，单独成句、状态报配置错；一个值的列表照常（单值即 N=1）
+double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringList& lstMissing, QStringList& lstMulti) {
     if (!table.hasScalar(strKey)) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
     const QVariantList lst = table.scalar(strKey);
+    if (lst.size() > 1) {
+        lstMulti << QStringLiteral("%1（本件 %2 个）").arg(strKey).arg(lst.size());
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     bool bOk = false;
     const double d = lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble(&bOk);
     if (!bOk) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
@@ -35,6 +41,7 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     QStringList lstMissing;
+    QStringList lstMulti;   // 20260928 ZJH ⑤a：规则读到的多值字段（「键（本件 N 个）」）
     // 20260903 ZJH 参与节点：显式列表，或结果表里所有带 .ok 的节点（自己除外）——不需要拓扑信息，上游跑过的都在表里
     QStringList lstNodes = m_params.useNodes();
     if (lstNodes.isEmpty()) {
@@ -84,8 +91,8 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
             continue;
         }
         ++nParticipated;
-        const double dLeft = scalarOf(table, r.strLeft, lstMissing);
-        const double dRight = scalarOf(table, r.strRight, lstMissing);
+        const double dLeft = scalarOf(table, r.strLeft, lstMissing, lstMulti);
+        const double dRight = scalarOf(table, r.strRight, lstMissing, lstMulti);
         double dValue = std::numeric_limits<double>::quiet_NaN();
         if (r.strOp == QStringLiteral("ratio")) { if (dRight != 0.0) dValue = dLeft / dRight; }   // 除零 → NaN → 不通过
         else dValue = dLeft - dRight;
@@ -104,7 +111,15 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bAll});
     if (!lstMissing.isEmpty()) ctx.strError = QStringLiteral("缺字段：%1").arg(lstMissing.join(QLatin1String(", ")));
+    // 20260928 ZJH ⑤a：多值另起一句（不混进「缺字段：」——那会说错原因），说清该怎么改
+    if (!lstMulti.isEmpty()) {
+        const QString strMulti = QStringLiteral("多值字段：%1——规则只比一个数，改读单值字段（只是排第 1 的）").arg(lstMulti.join(QLatin1String(", ")));
+        ctx.strError = ctx.strError.isEmpty() ? strMulti : ctx.strError + QStringLiteral("；") + strMulti;
+    }
     if (bNothingToJudge) ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+    // 20260928 ZJH ⑤a：读到多值是**配置错**（多值字段接到了只收一个值的规则上）——报 ConfigError，现场一眼看出是配置而不是件的问题。
+    // 按本件个数判：同一个错接，一个值的帧能过、多件的帧失败，文案点名本件几个，免得被当成偶发
+    if (!lstMulti.isEmpty()) return abi::ToolStatus::ConfigError;
     return abi::ToolStatus::Ok;   // 20260903 ZJH 不通过是业务结果，不是故障；缺字段也只在 strError 说明
 }
 }

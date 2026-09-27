@@ -68,6 +68,30 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
     return vec;
 }
 
+QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                   const QString& strNode, vision::RefNeed need) {
+    QVector<FieldCand> vec;
+    for (const QString& strUp : upstreamNodes(flow, strNode)) {
+        const vision::FlowNode* pNode = flow.node(strUp);
+        if (!pNode) continue;
+        const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
+        if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
+        for (const abi::FieldDesc& fd : pTool->outputFields()) {
+            if (!vision::fieldFits(fd, need)) continue;       // 20260928 ZJH ⑤a：与引用体检同一判据
+            FieldCand c;
+            c.strNode = strUp;
+            c.strField = fd.strName;
+            c.strDisplay = fd.strDisplay;
+            c.strUnit = fd.strUnit;
+            c.nType = fd.nType;
+            c.nElemType = fd.nElemType;
+            c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;
+            vec.push_back(c);
+        }
+    }
+    return vec;
+}
+
 int pickerFormatOf(const QString& strType, const QString& strKey) {
     for (const vision::NodeRefSlot& slot : vision::nodeRefSlots()) {
         if (slot.strKey != strKey) continue;

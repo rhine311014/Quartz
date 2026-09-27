@@ -79,6 +79,36 @@ TEST_CASE("④ 选字段: 条件源的候选——文字照列，图像 / 坐标
     CHECK(bTextInScalar);
 }
 
+TEST_CASE("⑤a 选字段: 按「这个参数要什么」收候选——与体检同一判据（选得到的不会被体检判错）") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("阵列", "CaliperArray") << mk("码", "BarCode") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("阵列")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("码")}
+            << FlowEdge{QStringLiteral("阵列"), QStringLiteral("收")} << FlowEdge{QStringLiteral("码"), QStringLiteral("收")};
+    auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QString::fromUtf8(szNode) && c.strField == QLatin1String(szField)) return true;
+        return false;
+    };
+    // 模板（Scalar）：数值、文字可以；多值、图不行（原先模板的候选什么都列）
+    const QVector<FieldCand> vecT = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Scalar);
+    CHECK(has(vecT, "码", "text"));
+    CHECK(has(vecT, "阵列", "count"));
+    CHECK_FALSE(has(vecT, "阵列", "values"));
+    CHECK_FALSE(has(vecT, "码", "texts"));
+    CHECK_FALSE(has(vecT, "图像源", "image"));
+    // 判定 / PLC 写（Numeric）：只数值标量
+    const QVector<FieldCand> vecN = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK(has(vecN, "阵列", "count"));
+    CHECK_FALSE(has(vecN, "阵列", "values"));
+    CHECK_FALSE(has(vecN, "码", "text"));
+    // 条件源（ScalarOrIndexed，有「第几个值」）：数值 / 文字列表可以；检查项这类结构、图不行
+    const QVector<FieldCand> vecG = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::ScalarOrIndexed);
+    CHECK(has(vecG, "阵列", "values"));
+    CHECK(has(vecG, "码", "texts"));
+    CHECK(has(vecG, "码", "text"));
+    CHECK_FALSE(has(vecG, "阵列", "items"));
+    CHECK_FALSE(has(vecG, "图像源", "image"));
+}
+
 TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));

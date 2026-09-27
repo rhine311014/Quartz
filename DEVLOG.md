@@ -2,6 +2,20 @@
 
 ## [2026-09-28]
 
+### 02:47 - 多值不再静默取首（⑤a P1）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`, `src/06检测工具/17位置修正/FixtureTool.cpp`, `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/06检测工具/08PLC写/PlcWriteTool.cpp`, `src/06检测工具/20发送结果/SendResultParams.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestJudge.cpp`, `src/tests/TestCommTools.cpp`, `src/tests/TestPixelToPhysical.cpp`, `src/tests/TestFixture.cpp`, `docs/handoff-wip/scripts/muts_c5p1.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: ⑤a 第二段（设计稿修订 v2 R3）：一个节点出了多个值（一图多件的 rows / scores、码文全部……），原先各读取方**静默取第一个**，编辑期只是提醒。
+  ① 体检：**多值接单值由提醒升为错误**，文案按用处说实话（判定：规则只比一个数，读单值字段；PLC 写：一行只写一个、逐个写出暂不支持；模板：只能放一个值的字段）；PLC 读的 values 额外指路到 value。
+     取值字段（像素转物理 valueField，读 nodeA）/ 角度字段（位置修正 angleField，读 nodeB）原先体检看不见（Ruling ②-d 留给 ⑤a）：按模式查字段不在 / 接图 / 接多值 / **接文字（运行期一律 BadInput，所以是错误）**。
+     条件源按元素类型收：数值 / 文字列表可以（有「第几个值」），检查项 / 叠加 / 位姿这类结构取出来是空串、这一支永远不走——错误；文字列表配「为真 / 为假」同样报；顺带改正条件源接图时借用模板文案的错。
+  ② 判据一处定：`RefNeed` / `refNeedOf` / `fieldFits`——体检与「选…」的候选共用，选得到的不会被判错（模板不再列多值与图，判定只列数值标量，条件源不列结构列表）。
+  ③ **属性面板提交闸不再只拦引用槽的键**：位置修正换到「点 + 角度」、像素转物理换模式会让字段名参数开始被读，原先这类新错误不经确认热更新进产线；判据收进 `newRefErrorsForEdit`（测试与面板共用）。
+  ④ 运行期：三份逐字相同的读数函数（像素转物理 / 位置修正 readNumber、几何运算 readOne）合成 ToolHelpers.h 的 `readUpstreamNumber`，多了「多值」一档（点名这一件几个值，BadInput）；像素转物理取锚点的软读取遇多值不再静默退回画面中心。
+     判定：多值不取第一个，规则 NaN 判不合格、**状态报配置错**、strError 另起「多值字段：X（本件 N 个）」（不混进「缺字段：」）；PLC 写：整表不写、配置错；发送结果：整条不发（不看 onMissing）。一个值的列表照常（单值即 N=1）。
+  闸门：变异 muts_c5p1 18 条全红；全目标构建 0 警告；全量 1373 例 0 失败；节点健康 PASS
+- **关联功能**: 一图多件 / 引用体检 / 属性面板提交闸 / 字段选择器 / 判定 / PLC 写 / 发送结果 / 像素转物理 / 位置修正
+
 ### 02:14 - 列表字段自描述（⑤a P0）
 - **修改文件**: `src/01视觉内核/abi/FieldDesc.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/abi/Overlay.h`, `src/01视觉内核/abi/ICommAccess.h`, `src/01视觉内核/abi/ICalibView.h`, `src/01视觉内核/abi/CMakeLists.txt`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/06检测工具/00公共/ToolHelpers.h`, 34 个算子的 `*Tool.cpp`（检查项 / 叠加声明）与 02/03/11/12/14/15/16/26/32/33/34 的列表字段, `src/06检测工具/00模板/TemplateTool.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/06检测工具/07PLC读/PlcReadTool.cpp`, `src/06检测工具/README.md`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/09界面/编辑器/NodeResultView.cpp`, `src/09界面/节点设置/OutputPage.cpp`, `src/tests/TestFieldDecl.cpp`（新增）, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestCommTools.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/plugins/fakebad/Plugin.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `docs/SDK.md`, `docs/handoff-wip/design_perinstance.md`（新增）, `docs/handoff-wip/critique_perinstance.md`（新增）, `docs/handoff-wip/scripts/muts_c5p0.py`（新增）
 - **修改类型**: 新增 / 修改

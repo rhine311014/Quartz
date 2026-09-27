@@ -7,6 +7,7 @@
 // 候选只在界面上现算，不改 ParamSpec、不进参数签名。
 #include "FieldDesc.h"   // 20260925 ZJH B2：结果页按算子的输出声明列行
 #include "Flow.h"
+#include "NodeRefCheck.h"   // 20260928 ZJH ⑤a：RefNeed（候选按「这个参数要什么」收，与体检同一判据）
 #include "ToolRegistry.h"
 
 #include <QHash>
@@ -37,6 +38,10 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode);
 // 20260927 ZJH ④：bNoImages——不列图像与坐标系（条件源要的是标量：真假 / 数 / 文字，模板名是文字，不能按「只留数值」滤掉）
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, bool bNumericOnly, bool bNoImages = false);
+// 20260928 ZJH ⑤a：按「这个参数要什么」收候选（vision::refNeedOf 给出、vision::fieldFits 判），与引用体检同一判据——
+// 模板不再列多值 / 图，判定 / PLC 写只列数值标量，条件源列数值 / 文字（含列表）但不列检查项这类结构
+QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                   const QString& strNode, vision::RefNeed need);
 
 // 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
 // 输入图键（imageFrom / imageFromB）不在此列——它们已经有下拉与多键选择器；PLC 写表是整张表，另有表格编辑器的计划

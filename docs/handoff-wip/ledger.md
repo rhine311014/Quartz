@@ -262,4 +262,7 @@ P3 各项的「要你定」按保守可撤回裁定（20:27）：
 - Ruling ⑤-g: 显式读实例源标量不提醒，只在拾取器显示名标「（只是排第 1 的）」— sortBy=score 时第 1 个 = 最好的那个是正当用法
 - Ruling ⑤-h: 新增 P3「匹配算子自己的分数项看全部实例（取最低）、逐实例着色与序号」— 两路评审都列 major，属同一类静默；现场没有 numMatches>1，变化面为零
 - [x] ⑤a P0 本提交：FieldDesc 追加 nElemType / strAxis、abi v3；40 个算子声明（listField 批量改写 + 模板 / 判定手改）；PLC 读 values 真列表 + value；
-  类型文字 / 预览 / 悬停；约定成文（spec §5.3、检查清单 11–12、形状匹配 §5.5 附注、SDK）；TestFieldDecl 守护。变异 muts_c5p0 15 条全红；全量 1366；节点健康 PASS
+  类型文字 / 预览 / 悬停；约定成文（spec §5.3、检查清单 11–12、形状匹配 §5.5 附注、SDK）；TestFieldDecl 守护。变异 muts_c5p0 15 条全红；全量 1366；节点健康 PASS（`19313d4`）
+- [x] ⑤a P1 本提交：体检 KindList 升错误（按用处说实话）、字段名参数（valueField / angleField，接文字是错误）、条件源按元素类型收、RefNeed / fieldFits 与拾取器共用、
+  提交闸整份比（newRefErrorsForEdit）；运行期 readUpstreamNumber 三合一（多值一档）、判定多值配置错、PLC 写 / 发送结果多值整条不写。变异 muts_c5p1 18 条全红；全量 1373；节点健康 PASS
+- Ruling ⑤-i: 「只是排第 1 的」拾取器标注挪到 P2（要用 P2 的多实例源判据）；判定选择窗底部的「多值取法」提示挪到 P4（那时才有这个键）— 代价：无（同一轮做完）

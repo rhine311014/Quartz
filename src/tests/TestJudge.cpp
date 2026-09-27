@@ -141,6 +141,36 @@ TEST_CASE("④ 判定: 不适用的节点不参与；显式配置全不参与判
     CHECK_FALSE(t4.scalar("判定.ok")[0].toBool());
 }
 
+TEST_CASE("⑤a 判定: 规则读到多值字段不取第一个——判不合格、报配置错并单独点名（不混进缺字段）；一个值的列表照常") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadJudge(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("rule1Left", "匹配.scores"); ps.set("rule1Right", "卡尺.value"); ps.set("rule1Op", "diff");
+    ps.set("rule2Left", "找圆.nope"); ps.set("rule2Right", "卡尺.value");   // 另一条缺字段：两种原因各说各的
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table = makeTable(true, true);
+    table.setScalar("匹配", "scores", {0.9, 0.8, 0.7});   // 一图三件：三个值
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "判定";
+    CHECK(pTool->run(ctx) == ToolStatus::ConfigError);   // 原先：静默取 0.9，只判了最好的那一个
+    CHECK_FALSE(table.scalar("判定.ok")[0].toBool());
+    CHECK(std::isnan(table.scalar("判定.rule1Value")[0].toDouble()));
+    CHECK(ctx.strError.contains("多值字段"));
+    CHECK(ctx.strError.contains("匹配.scores"));
+    CHECK(ctx.strError.contains("3 个"));
+    CHECK(ctx.strError.contains("缺字段"));                  // 缺字段那条照旧报
+    CHECK_FALSE(ctx.strError.contains("缺字段：匹配.scores"));   // 多值不混进缺字段
+    // 一个值的列表（单值即 N=1）照常判
+    table.setScalar("匹配", "scores", {0.9});
+    ps.set("rule2Left", ""); ps.set("rule2Right", "");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ToolContext ctx2(rc); ctx2.strNode = "判定";
+    CHECK(pTool->run(ctx2) == ToolStatus::Ok);
+    CHECK(table.scalar("判定.rule1Value")[0].toDouble() == doctest::Approx(0.9 - 9.0));
+}
+
 TEST_CASE("判定: 规则限值越界钳制回显，load(save()) 恒等，空槽跳过") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadJudge(registry);

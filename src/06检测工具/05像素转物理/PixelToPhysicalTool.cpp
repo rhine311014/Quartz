@@ -36,32 +36,8 @@ const double kNaN = std::numeric_limits<double>::quiet_NaN();
 // 既避开了「只取一个方向」的方向偏差，也避开了「按半径折算」的位置偏差。
 // ============================================================================
 
-// 20260913 ZJH 读上游一个数值字段。三档分得很清（与 FixtureTool::readNumber、GeoCalcTool::readOne 同一条裁定）：
-//   · 键不存在   → 接线错误（节点名写错、上游没跑），报 BadInput；
-//   · 值是字符串 → 同样按接线错误处理。QString("abc").canConvert<double>() 是 true，toDouble() 却静默得 0
-//                  ——那会把一次接线错误伪装成「量出来就是 0」，最难查；
-//   · 值是 NaN   → 返回 true 并把 NaN 带出去。这是**业务结果**（上游这一帧没量到），
-//                  要让它顺着传下去变成业务 NG，而不是设备故障
-bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField,
-                double* pOut, QString* pErr) {
-    const QString strKey = abi::ResultTable::keyOf(strNode, strField);
-    if (!table.hasScalar(strKey)) {
-        if (pErr) *pErr = QStringLiteral("上游缺字段：%1").arg(strKey);
-        return false;
-    }
-    const QVariantList lst = table.scalar(strKey);
-    if (lst.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("上游字段为空：%1").arg(strKey);
-        return false;
-    }
-    const QVariant& v = lst[0];
-    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) {
-        if (pErr) *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey);
-        return false;
-    }
-    *pOut = v.toDouble();
-    return true;
-}
+// 20260928 ZJH ⑤a：读上游数值字段的 readNumber 挪进 ToolHelpers.h（与位置修正、几何运算三份合一），多了「多值」一档——
+// 原先三份都取 lst[0]，一图多件时静默只用第一个件的值。三档口径见那里的注释
 
 // 20260913 ZJH 两个像素点之间的**真实**距离（mm）。精确档的核心：两端各自映到世界再算
 bool exactDistanceMm(const abi::ICalibView& calib, double dR1, double dC1, double dR2, double dC2,
@@ -222,9 +198,19 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
         // 取不到才退到画面中心。**位置很重要**——非线性标定下画面中心与边缘的比例能差百分之几
         double dAnchorRow = 0.0, dAnchorCol = 0.0;
         QString strIgnore;
-        const bool bHasAnchor = readNumber(table, strNodeA, QStringLiteral("row"), &dAnchorRow, &strIgnore)
-                                && readNumber(table, strNodeA, QStringLiteral("col"), &dAnchorCol, &strIgnore)
-                                && !std::isnan(dAnchorRow) && !std::isnan(dAnchorCol);
+        // 20260928 ZJH ⑤a：锚点是「读不到就算了」的软读取（退回画面中心），但**多值**不能算了——那是接线错误（一图多件的列表），
+        // 原先 readNumber 取第一个，现在分三态：多值照报 BadInput，缺 / 不是数照旧退回画面中心
+        const UpstreamRead rdRow = readUpstreamNumber(table, strNodeA, QStringLiteral("row"), &dAnchorRow, &strIgnore);
+        if (rdRow == UpstreamRead::Multi) {
+            ctx.strError = strIgnore;
+            return abi::ToolStatus::BadInput;
+        }
+        const UpstreamRead rdCol = readUpstreamNumber(table, strNodeA, QStringLiteral("col"), &dAnchorCol, &strIgnore);
+        if (rdCol == UpstreamRead::Multi) {
+            ctx.strError = strIgnore;
+            return abi::ToolStatus::BadInput;
+        }
+        const bool bHasAnchor = rdRow == UpstreamRead::Ok && rdCol == UpstreamRead::Ok && !std::isnan(dAnchorRow) && !std::isnan(dAnchorCol);
         if (!bHasAnchor) {
             const abi::Frame* pFrame = ctx.frame();
             if (!pFrame) {

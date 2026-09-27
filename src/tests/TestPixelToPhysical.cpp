@@ -358,6 +358,31 @@ TEST_CASE("像素转物理 ⑤: 上游缺字段判接线错误，上游 NaN 判�
         CHECK(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::BadInput);
         CHECK(strErr.contains(QStringLiteral("不是数值")));
     }
+    // 20260928 ZJH ⑤a：取值字段指着多值字段（卡尺阵列的 values、匹配的 scores……）不取第一个——报接线错误并点名几个值
+    SUBCASE("⑤a 取值字段是多值 → BadInput（不静默取第一个）") {
+        ResultTable table;
+        table.setScalar(node("阵列"), QStringLiteral("values"), {10.0, 11.0, 12.0});
+        putScalar(table, "阵列", "row", 100.0);
+        putScalar(table, "阵列", "col", 100.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("length"));
+        ps.set("nodeA", node("阵列"));
+        ps.set("valueField", QStringLiteral("values"));
+        CHECK(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::BadInput);
+        CHECK(strErr.contains(QStringLiteral("3 个值")));
+    }
+    SUBCASE("⑤a 近似档的锚点 row/col 是多值 → BadInput（不静默退回画面中心）") {
+        ResultTable table;
+        putScalar(table, "卡尺", "width", 200.0);
+        table.setScalar(node("卡尺"), QStringLiteral("row"), {100.0, 200.0});
+        putScalar(table, "卡尺", "col", 300.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("length"));
+        ps.set("nodeA", node("卡尺"));
+        ps.set("valueField", QStringLiteral("width"));
+        CHECK(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::BadInput);
+        CHECK(strErr.contains(QStringLiteral("2 个值")));
+    }
     SUBCASE("上游这一帧没量到（NaN）→ 算子成功，判定 NG") {
         const double dNaN = std::numeric_limits<double>::quiet_NaN();
         ResultTable table;

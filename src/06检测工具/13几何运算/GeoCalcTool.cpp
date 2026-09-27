@@ -15,33 +15,19 @@ struct GeoElem {
     double  dRow = 0, dCol = 0, dRadius = 0;                     // point / circle
     double  dR1 = 0, dC1 = 0, dR2 = 0, dC2 = 0;                  // line
 };
-// 20260905 ZJH 缺键返回 false（→ BadInput，接线错误）；键在但值是 NaN 返回 true 并把 NaN 带出去
-//（→ 业务 NG 顺传）。两者分档的理由见任务说明的错误路径表
-bool readOne(const abi::ResultTable& table, const QString& strNode, const QString& strField, double* pOut, QString* pErr) {
-    const QString strKey = abi::ResultTable::keyOf(strNode, strField);
-    if (!table.hasScalar(strKey)) { *pErr = QStringLiteral("上游缺字段：%1").arg(strKey); return false; }
-    const QVariantList lst = table.scalar(strKey);
-    if (lst.isEmpty()) { *pErr = QStringLiteral("上游字段为空：%1").arg(strKey); return false; }
-    // 20260906 ZJH Minor 4：上游字段类型要先查——QString("abc").canConvert<double>() 是 true（Qt 认为字符串
-    // 「可以尝试转换」），但 toDouble() 真转不出来时静默得 0，会把一次接线错误伪装成「量出来的值就是 0」。
-    // QString 必须显式排除（数值型字符串也当接线错误处理——上游几何输出从不会以字符串形式给数值）；
-    // 其余能转 double 的类型（int/qlonglong/bool 等）放行
-    const QVariant& v = lst[0];
-    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) { *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey); return false; }
-    *pOut = v.toDouble();
-    return true;
-}
+// 20260928 ZJH ⑤a：读上游数值字段的 readOne 合进 ToolHelpers.h 的 readNumber（与像素转物理、位置修正三份合一，口径逐字相同，
+// 多了「多值」一档：这里读的 row/col/radius/row1…col2 全仓都是单值，那一档实际走不到，合一是为了只剩一份口径）
 bool readElem(const abi::ResultTable& table, const QString& strNode, const QString& strKind, GeoElem* pOut, QString* pErr) {
     pOut->strKind = strKind;
     if (strKind == QStringLiteral("line"))
-        return readOne(table, strNode, QStringLiteral("row1"), &pOut->dR1, pErr)
-            && readOne(table, strNode, QStringLiteral("col1"), &pOut->dC1, pErr)
-            && readOne(table, strNode, QStringLiteral("row2"), &pOut->dR2, pErr)
-            && readOne(table, strNode, QStringLiteral("col2"), &pOut->dC2, pErr);
-    if (!readOne(table, strNode, QStringLiteral("row"), &pOut->dRow, pErr)) return false;
-    if (!readOne(table, strNode, QStringLiteral("col"), &pOut->dCol, pErr)) return false;
+        return readNumber(table, strNode, QStringLiteral("row1"), &pOut->dR1, pErr)
+            && readNumber(table, strNode, QStringLiteral("col1"), &pOut->dC1, pErr)
+            && readNumber(table, strNode, QStringLiteral("row2"), &pOut->dR2, pErr)
+            && readNumber(table, strNode, QStringLiteral("col2"), &pOut->dC2, pErr);
+    if (!readNumber(table, strNode, QStringLiteral("row"), &pOut->dRow, pErr)) return false;
+    if (!readNumber(table, strNode, QStringLiteral("col"), &pOut->dCol, pErr)) return false;
     // 20260905 ZJH 点视为半径 0 的圆：同心度等度量对点和圆可以走同一条公式，不必分支
-    if (strKind == QStringLiteral("circle")) return readOne(table, strNode, QStringLiteral("radius"), &pOut->dRadius, pErr);
+    if (strKind == QStringLiteral("circle")) return readNumber(table, strNode, QStringLiteral("radius"), &pOut->dRadius, pErr);
     pOut->dRadius = 0.0;
     return true;
 }

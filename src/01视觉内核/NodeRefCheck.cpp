@@ -17,28 +17,31 @@ namespace quartz::vision {
 
 namespace {
 
-// 20260927 ZJH 这个引用槽要的是什么
-enum class Need {
-    Image,      // 输入图键：每个目标必须是图
-    Numeric,    // 判定规则两侧、PLC 写表的 key：要数值
-    Scalar,     // 发送结果模板：数值或文本都行，图 / 坐标系不行
-    Ok,         // 判定 useNodes：目标要出「通过」
-    Node        // 几何运算 / 位置修正 / 像素转物理的 nodeA/nodeB：只认节点（读哪些字段写死在算子里）
+// 20260928 ZJH ⑤a：字段名参数——值是「本节点另一个节点槽所指节点」的**字段名**（不是节点名，改名同步不用动，所以不在 nodeRefSlots）。
+// 运行期按「节点.字段」读一个数（ToolHelpers.h 的 readUpstreamNumber：文字 / 多值都当接线错误）。
+// Ruling ②-d 把它们留给 ⑤a：原先体检看不见，拼错、接到列表 / 文字都要到运行期才 BadInput
+struct FieldParam {
+    const char* szType;      // 算子类型
+    const char* szKey;       // 字段名参数的键
+    const char* szNodeKey;   // 它读的是哪个节点槽里的节点
+};
+const FieldParam kFieldParams[] = {
+    {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool.cpp:217）
+    {"Fixture", "angleField", "nodeB"},           // 点 + 角度模式读 nodeB 的这个字段（FixtureTool.cpp:158）
 };
 
-Need needOf(const NodeRefSlot& slot) {
-    if (slot.strKey == QLatin1String("imageFrom") || slot.strKey == QLatin1String("imageFromB")) return Need::Image;
-    // 20260927 ZJH ④：条件源是真假、数或文字都行（模板名是文字），图 / 坐标系不行——按标量查，不按「判定规则要数」查
-    if (slot.strType == QLatin1String("Condition") && slot.strKey == QLatin1String("source")) return Need::Scalar;
-    switch (slot.format) {
-    case NodeRefFormat::FieldRef:    return Need::Numeric;   // 判定规则左右
-    case NodeRefFormat::JsonRowsKey: return Need::Numeric;   // PLC 写表
-    case NodeRefFormat::Template:    return Need::Scalar;    // 发送结果模板
-    case NodeRefFormat::NameList:    return Need::Ok;        // 判定 useNodes
-    case NodeRefFormat::BareName:    return Need::Node;
-    case NodeRefFormat::FieldRefList: return Need::Image;    // 目前只有输入图键用这个格式
+// 20260928 ZJH ⑤a：多值接单值时给人看的话——按持有者说实话（运行期怎么失败、该怎么改），PLC 读额外指路到它的单值字段
+QString multiValueText(const QString& strHolderType, const QString& strRef, const QString& strTargetNode, const QString& strTargetType) {
+    const QString strPlcHint = strTargetType == QLatin1String("PlcRead")
+                                   ? QStringLiteral("（只读 1 个值时改读「%1.value」）").arg(strTargetNode)
+                                   : QString();
+    if (strHolderType == QLatin1String("Judge")) {
+        return QStringLiteral("「%1」一轮有多个值（找到几个就几个），规则只比一个数——读对应的单值字段（只是排第 1 的）%2").arg(strRef, strPlcHint);
     }
-    return Need::Node;
+    if (strHolderType == QLatin1String("PlcWrite")) {
+        return QStringLiteral("「%1」一轮有多个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）%2；逐个写出暂不支持").arg(strRef, strPlcHint);
+    }
+    return QStringLiteral("「%1」一轮有多个值，这里只接一个值——改填单值字段%2").arg(strRef, strPlcHint);
 }
 
 // 20260927 ZJH 空着就一定出错的引用槽（运行期必读）。按依赖键被藏起来时不算（先过 slotActive）
@@ -223,31 +226,101 @@ struct Checker {
     }
 
     // 一个字段引用的种类检查
-    void checkKind(const QString& strHolder, const QString& strKey, Need need, const NodeRefTarget& t, const abi::FieldDesc& fd) {
+    // 20260928 ZJH ⑤a：需要按 RefNeed（与拾取器同一判据）；**多值接单值升为错误**——运行期不再取第一个（判定 / PLC 写判配置错、
+    // 模板整条不发、读数算子 BadInput），编辑期就拦下，文案按持有者说实话
+    void checkKind(const FlowNode& holder, const QString& strKey, RefNeed need, const NodeRefTarget& t, const abi::FieldDesc& fd,
+                   const QString& strTargetType) {
+        const QString& strHolder = holder.strName;
         const FieldKind kind = fieldKindOf(fd);
         const QString strRef = t.strNode + QLatin1Char('.') + t.strField;
         const bool bImageLike = kind == FieldKind::Image || kind == FieldKind::Frame;
+        const bool bList = kind == FieldKind::List || fd.bMultiRow;
+        // 结构列表：元素是检查项 / 叠加（Map）或位姿（嵌套列表），逐个转文字是空串
+        const bool bStructList = bList && (fd.nElemType == QMetaType::QVariantMap || fd.nElemType == QMetaType::QVariantList || fd.nElemType == 0);
         switch (need) {
-        case Need::Image:
+        case RefNeed::Image:
             if (kind != FieldKind::Image) add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」不是图像，这里读不到输入图").arg(strRef), t.strNode, t.strField);
             return;
-        case Need::Numeric:
+        case RefNeed::Numeric:
             if (bImageLike) {
                 add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
+            } else if (bList) {
+                add(strHolder, strKey, RefIssueCode::KindList, multiValueText(holder.strType, strRef, t.strNode, strTargetType), t.strNode, t.strField);
             } else if (kind == FieldKind::Text) {
                 add(strHolder, strKey, RefIssueCode::KindText, QStringLiteral("「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
                     t.strField, RefIssueLevel::Warning);
-            } else if (kind == FieldKind::List || fd.bMultiRow) {
-                add(strHolder, strKey, RefIssueCode::KindList, QStringLiteral("「%1」是多值字段，这里只取第一个值").arg(strRef), t.strNode, t.strField,
-                    RefIssueLevel::Warning);
             }
             return;
-        case Need::Scalar:
-            if (bImageLike) add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("模板里的「{%1}」是图像 / 坐标系，发不出去").arg(strRef), t.strNode, t.strField);
+        case RefNeed::NumericOrList:
+            if (bImageLike) {
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
+            } else if (bList && !isNumericList(fd)) {
+                add(strHolder, strKey, RefIssueCode::KindMismatch,
+                    QStringLiteral("「%1」的每个值不是数（检查项 / 叠加 / 文字 / 位姿），多值取法只比数").arg(strRef), t.strNode, t.strField);
+            } else if (kind == FieldKind::Text) {
+                add(strHolder, strKey, RefIssueCode::KindText, QStringLiteral("「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
+                    t.strField, RefIssueLevel::Warning);
+            }
             return;
-        case Need::Ok:
-        case Need::Node:
+        case RefNeed::Scalar:
+            if (bImageLike) {
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("模板里的「{%1}」是图像 / 坐标系，发不出去").arg(strRef), t.strNode, t.strField);
+            } else if (bList) {
+                add(strHolder, strKey, RefIssueCode::KindList,
+                    QStringLiteral("模板里的「{%1}」一轮有多个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持").arg(strRef),
+                    t.strNode, t.strField);
+            }
             return;
+        case RefNeed::ScalarOrIndexed:
+            // 20260928 ZJH ⑤a：条件有「第几个值」，数值 / 文字列表可以；结构列表取出来是空串、静默不放行——错误。
+            // 原先这里借用模板的文案（「模板里的…发不出去」），条件源接到图时说错了地方，一并改正
+            if (bImageLike) {
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，条件判不了").arg(strRef), t.strNode, t.strField);
+            } else if (bStructList) {
+                add(strHolder, strKey, RefIssueCode::KindMismatch,
+                    QStringLiteral("「%1」的每个值是检查项 / 叠加 / 位姿这类结构，条件比不了（取出来是空的，这一支永远不走）").arg(strRef), t.strNode, t.strField);
+            }
+            return;
+        case RefNeed::Ok:
+        case RefNeed::Node:
+            return;
+        }
+    }
+
+    // 20260928 ZJH ⑤a：字段名参数（kFieldParams）。按有效值拼成「节点.字段」，与引用同一套查法；运行期文字一律当接线错误，
+    // 所以接文字是**错误**（不是 KindText 提醒）。节点槽空着 / 不在流程里 / 停用 / 类型未登记时跳过——那几种在节点槽上已经报过
+    void checkFieldParams(const FlowNode& node, const QVector<abi::ParamSpec>& vecSpecs) {
+        for (const FieldParam& fp : kFieldParams) {
+            if (node.strType != QLatin1String(fp.szType)) continue;
+            const QString strKey = QLatin1String(fp.szKey);
+            const abi::ParamSpec* pSpec = specOf(vecSpecs, strKey);
+            if (!pSpec || !slotActive(*pSpec, vecSpecs, node.params)) continue;   // 这个模式下面板藏着、运行期也不读
+            const QString strNodeName = effectiveRefValue(node.strType, node.params, QLatin1String(fp.szNodeKey), &registry).trimmed();
+            const FlowNode* pTarget = strNodeName.isEmpty() ? nullptr : flow.node(strNodeName);
+            if (!pTarget || !pTarget->bEnabled || !registry.has(pTarget->strType)) continue;
+            const QString strField = effectiveRefValue(node.strType, node.params, strKey, &registry);
+            const QString strLabel = pSpec->strLabel.isEmpty() ? strKey : pSpec->strLabel;
+            if (strField.trimmed().isEmpty()) {
+                add(node.strName, strKey, RefIssueCode::RequiredEmpty, QStringLiteral("「%1」必须填").arg(strLabel), strNodeName);
+                continue;
+            }
+            QVector<abi::FieldDesc> vecHold;
+            const abi::FieldDesc* pFd = fieldOf(pTarget->strType, strField, &vecHold);
+            if (!pFd) {
+                add(node.strName, strKey, RefIssueCode::FieldMissing,
+                    QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(strNodeName, pTarget->strType, strField), strNodeName, strField);
+                continue;
+            }
+            const FieldKind kind = fieldKindOf(*pFd);
+            const QString strRef = strNodeName + QLatin1Char('.') + strField;
+            if (kind == FieldKind::Image || kind == FieldKind::Frame) {
+                add(node.strName, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), strNodeName, strField);
+            } else if (kind == FieldKind::List || pFd->bMultiRow) {
+                add(node.strName, strKey, RefIssueCode::KindList, multiValueText(node.strType, strRef, strNodeName, pTarget->strType), strNodeName, strField);
+            } else if (kind != FieldKind::Numeric) {
+                add(node.strName, strKey, RefIssueCode::KindMismatch,
+                    QStringLiteral("「%1」是文字，这里要一个数（运行时文字一律当接线错误）").arg(strRef), strNodeName, strField);
+            }
         }
     }
 
@@ -260,6 +333,7 @@ struct Checker {
             if (!slotActive(*pSpec, vecSpecs, node.params)) continue;   // 面板藏起来的槽运行期也不读
             checkSlot(node, slot, *pSpec);
         }
+        checkFieldParams(node, vecSpecs);   // 20260928 ZJH ⑤a：取值字段 / 角度字段
         if (!node.bEnabled) {
             // 20260927 ZJH 持有者停用：它这一轮不跑，引用读不读得到都不影响结果——全降为提示，不进任何闸
             for (int i = nFirst; i < vecOut.size(); ++i) {
@@ -272,7 +346,7 @@ struct Checker {
     void checkSlot(const FlowNode& node, const NodeRefSlot& slot, const abi::ParamSpec& spec) {
         const QString& strKey = slot.strKey;
         const QString strValue = effectiveRefValue(node.strType, node.params, strKey, &registry);
-        const Need need = needOf(slot);
+        const RefNeed need = refNeedOf(node.strType, strKey, node.params, &registry);   // 20260928 ZJH ⑤a：与拾取器同一判据
         bool bLeft = false;
         const int nRule = node.strType == QLatin1String("Judge") ? judgeRuleOf(strKey, &bLeft) : 0;
         // 单张输入图（不是多键）：运行期整个值原样当一个键用，不拆逗号、不 trim
@@ -415,7 +489,7 @@ struct Checker {
                 continue;
             }
             if (!pTarget->bEnabled) {
-                if (need == Need::Image) {
+                if (need == RefNeed::Image) {
                     // 停用的出图节点会把首前驱的图转发成自己的 image——转得下来就不算错
                     QSet<QString> setSeen;
                     if (t.strField == QLatin1String("image") && imageAvailable(t.strNode, setSeen)) continue;
@@ -425,7 +499,7 @@ struct Checker {
                 }
                 continue;
             }
-            if (need == Need::Ok) {
+            if (need == RefNeed::Ok) {
                 QVector<abi::FieldDesc> vecHold;
                 if (!fieldOf(pTarget->strType, QStringLiteral("ok"), &vecHold))
                     add(node.strName, strKey, RefIssueCode::NoOk, QStringLiteral("「%1」不出「通过」，判定点不了它").arg(t.strNode), t.strNode);
@@ -450,7 +524,7 @@ struct Checker {
                     continue;
                 }
             }
-            checkKind(node.strName, strKey, need, t, *pFd);
+            checkKind(node, strKey, need, t, *pFd, pTarget->strType);
         }
     }
 
@@ -566,7 +640,8 @@ struct Checker {
                 const FlowNode* pSrc = t.strNode.isEmpty() ? nullptr : flow.node(t.strNode);
                 QVector<abi::FieldDesc> vecHold;
                 const abi::FieldDesc* pFd = pSrc ? fieldOf(pSrc->strType, t.strField, &vecHold) : nullptr;
-                if (pFd && fieldKindOf(*pFd) == FieldKind::Text) {
+                // 20260928 ZJH ⑤a：文字列表（码文全部……）按「第几个值」取出来也是文字，同样判不了真假
+                if (pFd && (fieldKindOf(*pFd) == FieldKind::Text || (fieldKindOf(*pFd) == FieldKind::List && pFd->nElemType == QMetaType::QString))) {
                     add(n.strName, QStringLiteral("op"), RefIssueCode::GateTextTruth,
                         QStringLiteral("「%1.%2」是文字，判不了真假——用「等于」比较").arg(t.strNode, t.strField), t.strNode, t.strField);
                 }
@@ -659,6 +734,65 @@ bool isNumericList(const abi::FieldDesc& fd) {
     abi::FieldDesc elem;
     elem.nType = fd.nElemType;
     return fd.nElemType != 0 && fieldKindOf(elem) == FieldKind::Numeric;
+}
+
+RefNeed refNeedOf(const QString& strType, const QString& strKey, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    Q_UNUSED(params);      // 20260928 ZJH ⑤a P4 起判定规则左侧按「多值取法」取 NumericOrList，要看它
+    Q_UNUSED(pRegistry);
+    if (strKey == QLatin1String("imageFrom") || strKey == QLatin1String("imageFromB")) return RefNeed::Image;
+    // 20260927 ZJH ④：条件源是真假、数或文字都行（模板名是文字）；⑤a：有「第几个值」，数值 / 文字列表也行
+    if (strType == QLatin1String("Condition") && strKey == QLatin1String("source")) return RefNeed::ScalarOrIndexed;
+    for (const FieldParam& fp : kFieldParams) {
+        if (strType == QLatin1String(fp.szType) && strKey == QLatin1String(fp.szKey)) return RefNeed::Numeric;   // 字段名参数：读一个数
+    }
+    for (const NodeRefSlot& slot : nodeRefSlots()) {
+        if (slot.strKey != strKey || (!slot.strType.isEmpty() && slot.strType != strType)) continue;
+        switch (slot.format) {
+        case NodeRefFormat::FieldRef:     return RefNeed::Numeric;   // 判定规则左右
+        case NodeRefFormat::JsonRowsKey:  return RefNeed::Numeric;   // PLC 写表
+        case NodeRefFormat::Template:     return RefNeed::Scalar;    // 发送结果模板
+        case NodeRefFormat::NameList:     return RefNeed::Ok;        // 判定 useNodes
+        case NodeRefFormat::BareName:     return RefNeed::Node;
+        case NodeRefFormat::FieldRefList: return RefNeed::Image;     // 目前只有输入图键用这个格式
+        }
+    }
+    return RefNeed::Node;   // 不是引用参数
+}
+
+bool fieldFits(const abi::FieldDesc& fd, RefNeed need) {
+    const FieldKind kind = fieldKindOf(fd);
+    const bool bList = kind == FieldKind::List || fd.bMultiRow;
+    switch (need) {
+    case RefNeed::Image:         return kind == FieldKind::Image;
+    case RefNeed::Numeric:       return !bList && kind == FieldKind::Numeric;
+    case RefNeed::NumericOrList: return (!bList && kind == FieldKind::Numeric) || isNumericList(fd);
+    case RefNeed::Scalar:        return !bList && (kind == FieldKind::Numeric || kind == FieldKind::Text);
+    case RefNeed::ScalarOrIndexed:
+        // 列表：元素是数或文字才行（结构 / 位姿取出来是空串）；标量：数或文字
+        if (bList) return fd.nElemType != 0 && fd.nElemType != QMetaType::QVariantMap && fd.nElemType != QMetaType::QVariantList;
+        return kind == FieldKind::Numeric || kind == FieldKind::Text;
+    case RefNeed::Ok:
+    case RefNeed::Node:          return true;
+    }
+    return false;
+}
+
+QVector<RefIssue> newRefErrorsForEdit(const Flow& flow, const QString& strNode, const QString& strKey, const QVariant& value,
+                                      const ToolRegistry& registry) {
+    if (!flow.node(strNode)) return {};
+    // 「只填一侧」只认挂在被编辑键上的（先填左、再填右的正常录入不会在填第一半时被另一侧拦住）
+    const auto fnGate = [&strNode, &strKey](const QVector<RefIssue>& vec) {
+        QVector<RefIssue> vecOut;
+        for (const RefIssue& i : vec) {
+            if (i.code == RefIssueCode::OneSided && (i.strNode != strNode || i.strKey != strKey)) continue;
+            vecOut.push_back(i);
+        }
+        return vecOut;
+    };
+    const QVector<RefIssue> vecBefore = fnGate(checkNodeRefs(flow, registry));
+    Flow flowAfter = flow;
+    flowAfter.node(strNode)->params.set(strKey, value);
+    return newRefErrors(vecBefore, fnGate(checkNodeRefs(flowAfter, registry)));
 }
 
 QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, const QString& strOnly) {

@@ -90,6 +90,15 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
             continue;   // Empty：替成空串
         }
         const QVariantList vals = ctx.table().scalar(strName);
+        // 20260928 ZJH ⑤a：多值字段（码文全部、一图多件的 rows……）**不取第一个**——原先静默发第 1 个值。整条不发、点名本件几个值；
+        // 不看 onMissing：这是配置错（多值接到了模板里），不是上游没跑。把列表拼成一串发出是另一个需求（暂不支持）
+        if (vals.size() > 1) {
+            if (pErr) {
+                *pErr = QStringLiteral("模板占位符 {%1}：这一件有 %2 个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持")
+                            .arg(strName).arg(vals.size());
+            }
+            return false;
+        }
         if (vals.isEmpty()) {
             if (onMissing == SendOnMissing::Fail) {
                 if (pErr) *pErr = QStringLiteral("模板占位符 {%1}：字段为空").arg(strName);
