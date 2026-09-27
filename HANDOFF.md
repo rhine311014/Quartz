@@ -1,11 +1,11 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-27 19:40
-> 触发原因: 里程碑——猫头鹰对照 ② 与 ③ 全部完成（本机补验云端两轮、修 R3；③ P1–P4 落地）。
+> 保存时间: 2026-09-27 21:45
+> 触发原因: 里程碑——猫头鹰对照 ② ③ ① 全部完成（① 结果落库与按条件存图 P0–P5 落地：`905fca4` `8f8d5cd`）。
 > 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 00 节」是最新状态；第 0 节起是已完成、已合进 main 的历史，留作查因。
 
-## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ 已完成，下一项 ①
+## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ ① 已完成，下一项 ④
 
 ### 1. 任务主题
 用户 09-27 贴了 6 条对照猫头鹰（Owl Vision）的改进，裁定：**按序做 ② → ③ → ① → ④ → ⑤a**；⑤b、⑥（通用 GenICam 相机）另立项，
@@ -19,19 +19,26 @@
 - [x] **③** 试跑只拦截 + 试跑真发开关：P0 `ea7f06c`（主站通道停线后能再启动）、P1 `c33ce90`（试跑通信替身）、P2 `a01a589`（试跑校验件与试跑自有池、
   装配器启动前钩子）、P3 `0a47343`（界面与接线：编辑器开关、复核身份、自动复位、当场审计）、P4 `3988d92`（试跑注入本工位标定）。
   变异 P1 9 + P2 9 + P3 6 + P4 4 条全红；全量 1272 例全过；节点健康 PASS；截图核过工具栏开关
+- [x] **①** 结果落库与按条件存图（用户「全在本机做」）：设计 v1 + 三路评审（线程 / 数据安全 / 产品）→ 修订 v2 R1–R26；
+  P0–P3 `905fca4`（AsyncSink 钩子与预留格、ImageWriter 修缺陷、StorageConfig / PersistPolicy、RecordStore（Qt6::Sql）、DiskJanitor）；
+  P4–P5 `8f8d5cd`（IRunPersist 出口接缝、PersistService、GUI / 无头组合根、底栏「存图」格、存储设置对话框、导出 CSV）。
+  变异 S0 11 + S1 11 + S2/S3 20 + S4/S5 15 条全红；全量 1321 例全过；节点健康 PASS；截图核过底栏与对话框四页
 - 远端 `origin/worktree-ui-template-wizard` 停在云端的 `61c6c3f`；**本机之后的提交都还没推**（推送要问用户）
 
 ### 3. 未完成（重要）
 - [ ] ③ **没跑多代理对抗复查**（Workflow 本轮未获授权、本机额度敏感）：界面接线（开关开 / 关、确认框、复位时机）只靠逐行自审。
   建议推到远端后在云端跑一轮复查（只读分析，适合用云端额度），确认的问题回本机修。
-- [ ] 之后按序 **① 结果落库与按条件存图** → ④ 条件跳过 → ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`；① 要先定 ImageSave 拿存图出口的方式——
-  摸底核查者指出它与 ③ 的「拦不住不走通信出口的副作用」耦合：存图若走全局出口，试跑拦截不住）。
+- [ ] 之后按序 **④ 条件跳过** → ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`，④ 的摸底与核查已抽成 `.tmp_test/condskip_survey.txt`，
+  删了就从 json 的 `condskip` 键重抽）。① 走的是宿主出口（记录发布回调），试跑不经过它，所以没有与 ③ 耦合。
+- [ ] ① 可选小项：PersistService 按工位缓存 policyFor（现在每条记录解析一次覆盖 JSON，量级微秒，不急）。
 - [ ] 小项：HANDOFF 其它线的节在 6a21c41 之后被整份覆盖丢了，从历史版本恢复到共用文档（0.25 天）。
 - [ ] **全部做完删掉 `docs/handoff-wip/`**（交接用的临时目录，不该留在 main 上）与 `.tmp_test/`。
 
 ### 4. 关键文件
 - `docs/handoff-wip/ledger.md`：逐步账本（每步提交号、全部 Ruling 与代价）——**接着做之前先读它**
 - `docs/handoff-wip/design_trialpreview.md`：③ 设计 v1 + **修订 v2**（已按它落地）
+- `docs/handoff-wip/design_storage.md`：① 设计 v1 + **修订 v2 R1–R26**（已按它落地）；① 的代码在 `src/10应用/存储/`、`src/10应用/IRunPersist.h`、
+  `src/01视觉内核/StorageConfig.*` / `PersistPolicy.*`、`src/09界面/运行画面/PersistFooter.*`、`src/09界面/系统页/StorageSettingsDialog.*`
 - `docs/handoff-wip/scripts/`：`patchlib.py`（保 BOM / 行尾；**bash heredoc 里别写 `\\n`，会被折成真换行**）、`mut_run.py`（变异；
   `sf:` 过滤串**没写 * 自动补**，0 用例标 INVALID、编不过标 BUILD-FAIL）、`devlog_add.py`、各轮变异清单 `muts_r1..r3` / `muts_p1..p4`
 - ③ 的代码：`src/07适配层/TrialComm.*`（替身）、`src/04通信/CommDryRun.*`（校验件）、`src/10应用/TrialCommAdapter.*`（组合根）、
@@ -50,12 +57,12 @@
   注释中文、以 `20260927 ZJH` 开头；每次改完更新 `DEVLOG.md`。
 
 ### 6. 下次会话第一步
-1. `git log --oneline -8`：最上面应是本交接提交、③ P4 `3988d92`、P3 `0a47343`、P2 `a01a589`、P1 `c33ce90`、R3 `98449c5`。
-2. 读 `docs/handoff-wip/ledger.md`（③ 那节末尾有本机这一段的 Ruling）。
-3. 问用户：推不推到远端（推了才能在云端做 ③ 的复查）；然后开 ①：先读 `owl_survey.json` 里 ① 的摸底与核查，出设计稿、评审、再实现。
+1. `git log --oneline -8`：最上面应是本交接提交、① P4–P5 `8f8d5cd`、① P0–P3 `905fca4`、交接 `6c945a2`、③ P4 `3988d92`。
+2. 读 `docs/handoff-wip/ledger.md`（① 那节末尾是 Ruling ①-l..n）。
+3. 开 ④：按用户口径与摸底推荐（方案 A「条件」门控节点）出 `docs/handoff-wip/design_condskip.md`，只读 Agent 评审后分段实现、每段变异。
 
 ### 7. 需要用户确认的
-- 推送：本机 R3 与 ③ P1–P4 的提交都还没推（推送 / 合并每次都要问）。
+- 推送：本机 R3、③ P1–P4、① P0–P5 的提交都还没推（推送 / 合并每次都要问）。
 - ③-P0 动了通讯线的 `MasterChannel` / `CommPool`（原任务卡片已不在队列，不确定是用户关掉的还是被挤掉的）——提交说明里写明了，汇报时告诉用户。
 ---
 
