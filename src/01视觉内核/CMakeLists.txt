@@ -25,6 +25,12 @@ add_library(quartz_vision STATIC
     # 只管往里扔活，工位线程一行磁盘代码都不碰。与显示出口相反：必须**持住**源帧直到写完
     ImageWriter.h
     ImageWriter.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：机器级落盘配置（config/storage.json）与出口的纯函数（存不存、存哪、叫什么、
+    # 清盘认不认）。都不碰 HALCON 线程、不碰磁盘以外的东西，界面对话框与用例直接用；写库 / 清盘 / 出口本体在 10应用/存储
+    StorageConfig.h
+    StorageConfig.cpp
+    PersistPolicy.h
+    PersistPolicy.cpp
     # 20260913 ZJH HC4-T1：帧持有者账。把池块预算从一个越改越长的表达式改成逐项列名的清单——
     # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
     FramePoolPlan.h

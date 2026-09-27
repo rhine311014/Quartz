@@ -2,6 +2,17 @@
 
 ## [2026-09-27]
 
+### 20:55 - 落盘底座：写图修缺陷、配置策略、写库、清盘（① P0–P3）
+- **修改文件**: `src/00工程底座/AsyncSink.h`, `src/01视觉内核/ImageWriter.h/.cpp`, `src/01视觉内核/StorageConfig.h/.cpp`（新增）, `src/01视觉内核/PersistPolicy.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/10应用/存储/RecordStore.h/.cpp`（新增）, `src/10应用/存储/DiskJanitor.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAsyncSink.cpp`, `src/tests/TestImageWriter.cpp`, `src/tests/TestStorageConfig.cpp`（新增）, `src/tests/TestPersistPolicy.cpp`（新增）, `src/tests/TestRecordStore.cpp`（新增）, `src/tests/TestDiskJanitor.cpp`（新增）, `docs/handoff-wip/design_storage.md`（新增）, `docs/handoff-wip/ledger.md`, `docs/handoff-wip/scripts/muts_s0.py / muts_s1.py / muts_s2.py / muts_s2b.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照猫头鹰改进 ①（结果落库与按条件存图）的底座四段，还没接进产线（P4 接）。设计 v1 经三路只读评审（线程 / 数据安全 / 产品）后出修订 v2（R1–R26，见 design_storage.md）。
+  P0：AsyncSink 加可选钩子（线程起来 / 排空空闲 / 退出，后两个知道是否在排空 / 超时）、排空超时放弃的逐条锁外回报、预留格 submitReserved；ImageWriter 修 HC3 的三处缺陷——tiff / jpeg 落盘扩展名是 .tif / .jpg（原实现两种格式整体写不出来）、JPEG 质量用 HALCON 的 'jpeg 90'、加 tiff lzw；拆掉只扫一层、重启从 0 计、删文件不看名字的内建配额；每张图带写完回报与在途令牌，成员顺序改成「图先死、池后死、额度最后还」。
+  P1：StorageConfig（机器级 config/storage.json，按工位名覆盖，钳位与警告，坏键整键丢不冒充覆盖，盘根与网络路径拒绝）与 PersistPolicy（五种存图条件、抽样取第 1/N+1 件且 NG 全存不占名额、中止不存图、工位目录名、带判定前缀的固定命名、清盘认名正则）。
+  P2：RecordStore（Qt6::Sql + QSQLITE，写库线程攒批、队列一空即提交、回报走预留格、图状态只改「已交写」的行、按保留天数空闲时分片修剪、时钟前跳时暂停、新版本库不写、auto_vacuum 第一句、WAL + synchronous=FULL；sqldrivers 随构建拷到 exe 与测试程序旁）。
+  P3：DiskJanitor（纯函数 planNext 定删除顺序：回放 → 生产 OK → 修剪今天 → 早于保底天数的 NG；剩余不足绝不删 NG；停存模式只关闸；闸门带回差；固定四层逐层列目录、不钻联接点、只删自己命名的文件、60 s 内的不删；启动隔太久或运行中墙钟跑过单调时钟就暂停按天删）。
+  实测真 20 MP 图写 E 盘：bmp 41 ms / 19.5 MB、jpeg 90 40 ms / 3.8 MB、tiff lzw 132 ms / 4.5 MB、png 425 ms / 4.9 MB（缺省 NG bmp、OK jpeg 90）。变异 S0 11 + S1 11 + S2/S3 20 条全红（两条活下来的补了用例后重跑变红）
+- **关联功能**: 结果落库 / 按条件存图 / 磁盘清理
+
 ### 19:30 - 试跑注入本工位标定（③ P4）
 - **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/07适配层/BatchRunner.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestBatchRunner.cpp`, `docs/handoff-wip/scripts/muts_p4.py`（新增）
 - **修改类型**: 修改

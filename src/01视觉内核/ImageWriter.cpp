@@ -2,11 +2,7 @@
 #include "Logger.h"
 #include <QDir>
 #include <QFile>
-#include <QDateTime>
 #include <QFileInfo>
-#include <QFileInfoList>
-#include <algorithm>
-#include <atomic>
 
 namespace quartz::vision {
 
@@ -14,26 +10,67 @@ using namespace HalconCpp;
 
 namespace {
 
+// 20260927 ZJH ① P0：本格式认可的扩展名（小写、不带点）。第一个是标准扩展名——HALCON 自己补扩展名时补的就是它
+// （write_image 文档：'tiff' → *.tif、'jpeg' → *.jpg）。调用方给了其中任何一个都原样用，别的一律补标准扩展名
+QStringList acceptedExts(const QString& strExt) {
+    if (strExt == QStringLiteral("tif")) return {QStringLiteral("tif"), QStringLiteral("tiff")};
+    if (strExt == QStringLiteral("jpg")) return {QStringLiteral("jpg"), QStringLiteral("jpeg")};
+    return {strExt};
+}
+
+}
+
 // 20260913 ZJH 支持的格式 → HALCON 的格式名与落盘扩展名。不支持的一律**明确报错**，
 // 绝不默默换成 png——现场会以为存了 tiff，实际拿到的是别的东西，追溯时才发现
-bool formatOf(const QString& strIn, QString* pHalcon, QString* pExt) {
-    const QString s = strIn.trimmed().toLower();
-    if (s.isEmpty() || s == QStringLiteral("png"))  { *pHalcon = QStringLiteral("png");  *pExt = QStringLiteral("png");  return true; }
-    if (s == QStringLiteral("bmp"))                 { *pHalcon = QStringLiteral("bmp");  *pExt = QStringLiteral("bmp");  return true; }
-    if (s == QStringLiteral("tiff") || s == QStringLiteral("tif"))
-                                                    { *pHalcon = QStringLiteral("tiff"); *pExt = QStringLiteral("tiff"); return true; }
-    if (s == QStringLiteral("jpeg") || s == QStringLiteral("jpg"))
-                                                    { *pHalcon = QStringLiteral("jpeg"); *pExt = QStringLiteral("jpeg"); return true; }
+// 20260927 ZJH ① P0：HC3 原实现把 tiff / jpeg 的扩展名定成 'tiff' / 'jpeg'，而 HALCON 实际落盘的是 .tif / .jpg，
+// 写完检查「base.tiff 在不在」必然落空，两种格式整体写不出来（用例只覆盖了 png，没照出来）。质量写法改成 HALCON 的 'jpeg 90'
+bool ImageWriter::formatSpec(const QString& strFormat, int nJpegQuality, QString* pHalconFormat, QString* pExt) {
+    const QString s = strFormat.trimmed().toLower();
+    if (s.isEmpty() || s == QStringLiteral("png")) { *pHalconFormat = QStringLiteral("png"); *pExt = QStringLiteral("png"); return true; }
+    if (s == QStringLiteral("bmp"))                { *pHalconFormat = QStringLiteral("bmp"); *pExt = QStringLiteral("bmp"); return true; }
+    if (s == QStringLiteral("tiff") || s == QStringLiteral("tif")) {
+        *pHalconFormat = QStringLiteral("tiff");
+        *pExt = QStringLiteral("tif");
+        return true;
+    }
+    // 20260927 ZJH ① P0：无损压缩的 TIFF。实测真 20 MP 图（E 盘）：tiff 44 ms / 19.5 MB，tiff lzw 132 ms / 4.5 MB，
+    // png 425 ms / 4.9 MB——要无损又要省盘时它比 png 快三倍多（基准用例 bench20mp）
+    if (s == QStringLiteral("tiff lzw") || s == QStringLiteral("tif lzw")) {
+        *pHalconFormat = QStringLiteral("tiff lzw");
+        *pExt = QStringLiteral("tif");
+        return true;
+    }
+    if (s == QStringLiteral("jpeg") || s == QStringLiteral("jpg")) {
+        // 20260927 ZJH 质量越界（<1 或 >100）当「没给」处理，用 HALCON 缺省——钳位属于配置层（StorageConfig），这里只防御
+        *pHalconFormat = (nJpegQuality >= 1 && nJpegQuality <= 100) ? QStringLiteral("jpeg %1").arg(nJpegQuality) : QStringLiteral("jpeg");
+        *pExt = QStringLiteral("jpg");
+        return true;
+    }
     return false;
 }
 
+QString ImageWriter::finalPathFor(const QString& strPath, const QString& strExt) {
+    const QString strSuffix = QFileInfo(strPath).suffix().toLower();
+    // 20260927 ZJH 带了本格式认可的扩展名（如 .tiff 之于 tiff）就原样用；没带或带的是别的（如 .png 配 bmp 格式）就补标准扩展名——
+    // 后者宁可得到 x.png.bmp 这种一眼看得出不对的名字，也不能让一张 bmp 顶着 .png 的名字躺在盘上
+    if (acceptedExts(strExt).contains(strSuffix)) return strPath;
+    return strPath + QStringLiteral(".") + strExt;
 }
 
 class ImageWriter::Impl {
 public:
     explicit Impl(const Config& cfg)
-        : m_cfg(cfg)
-        , m_sink(makeSinkConfig(cfg), [this](const ImageWriteJob& job, QString* pErr) { return writeOne(job, pErr); }) {}
+        : m_sink(makeSinkConfig(cfg), [this](const ImageWriteJob& job, QString* pErr) { return writeOne(job, pErr); }) {
+        // 20260927 ZJH 评审（线程线）：停机排空超时放弃的那几张也要回报「没写成」——否则库里的图状态永远停在「已交写」，
+        // 追溯时以为有图、打开却是空的
+        foundation::AsyncSink<ImageWriteJob>::Hooks hooks;
+        hooks.fnAbandon = [](ImageWriteJob& job) {
+            if (!job.fnDone) return;
+            try { job.fnDone(false, job.strPath, 0, QStringLiteral("停机排空超时，放弃未写")); }
+            catch (...) { QZ_LOGE("ImageWriter", QStringLiteral("放弃回报抛异常：%1").arg(job.strPath)); }
+        };
+        m_sink.setHooks(hooks);
+    }
 
     static foundation::AsyncSink<ImageWriteJob>::Config makeSinkConfig(const Config& cfg) {
         foundation::AsyncSink<ImageWriteJob>::Config out;
@@ -46,80 +83,72 @@ public:
         return out;
     }
 
+    // 20260927 ZJH ① P0：写一张并回报。回报（fnDone）放在这一层而不是 AsyncSink 里：成败之外还要带实际落盘路径与字节数
     bool writeOne(const ImageWriteJob& job, QString* pErr) {
-        const auto fail = [pErr](const QString& str) { if (pErr) *pErr = str; return false; };
+        QString strFinal;
+        qint64 nBytes = 0;
+        QString strErr;
+        const bool bOk = writeFile(job, &strFinal, &nBytes, &strErr);
+        if (!bOk && pErr) *pErr = strErr;
+        if (job.fnDone) {
+            // 20260927 ZJH 回报方抛异常不许让这张图被算成「写失败」，也不许带走写盘线程——吞掉记一行
+            try { job.fnDone(bOk, strFinal, bOk ? nBytes : 0, strErr); }
+            catch (...) { QZ_LOGE("ImageWriter", QStringLiteral("写完回报抛异常：%1").arg(strFinal)); }
+        }
+        return bOk;
+    }
+
+    bool writeFile(const ImageWriteJob& job, QString* pFinal, qint64* pBytes, QString* pErr) {
+        const auto fail = [pErr](const QString& str) { *pErr = str; return false; };
         if (job.strPath.isEmpty()) return fail(QStringLiteral("目标路径为空"));
 
         QString strHalconFmt, strExt;
-        if (!formatOf(job.strFormat, &strHalconFmt, &strExt))
+        if (!formatSpec(job.strFormat, job.nJpegQuality, &strHalconFmt, &strExt))
             return fail(QStringLiteral("不支持的图像格式：%1").arg(job.strFormat));
+        const QString strFinal = finalPathFor(job.strPath, strExt);
+        *pFinal = strFinal;
 
         // 20260913 ZJH 只建**直接父目录**，不去递归造整条不存在的路径：父目录建不出来
         // （盘符不存在、无权限）本身就是配置错，应当如实报错而不是悄悄换个地方存
-        const QFileInfo fi(job.strPath);
+        // 20260927 ZJH ① P0：订正——下面调的 mkpath **是递归建**的（按日期分目录存图正需要它一次建出 日期/工位/OK 三层）。
+        // 「盘符不存在、无权限」照样建不出来、照样如实报错，上面那句要防的情形仍然防得住
+        const QFileInfo fi(strFinal);
         const QDir dirParent = fi.absoluteDir();
         if (!dirParent.exists() && !QDir().mkpath(dirParent.absolutePath()))
             return fail(QStringLiteral("目标目录建不出来：%1").arg(dirParent.absolutePath()));
 
         // 20260913 ZJH HALCON 的 write_image 会**自动补扩展名**。若调用方给的路径已经带了同名扩展，
         // 直接传进去会得到 foo.png.png，所以先把它摘掉再交给 HALCON——最终落盘的仍是调用方给的那个路径
-        QString strBase = job.strPath;
-        const QString strDot = QStringLiteral(".") + strExt;
-        if (strBase.endsWith(strDot, Qt::CaseInsensitive)) strBase.chop(strDot.size());
-
+        // 20260927 ZJH ① P0：上面这条的做法（摘掉再让它补）在 tiff / jpeg 上补回来的是 .tif / .jpg，与检查的 .tiff / .jpeg 对不上。
+        // 改为传完整路径；「会不会得到 foo.png.png」由写完之后的兜底改名处理（两种行为都覆盖，用例钉住不留双扩展名文件）
         try {
             // 20260913 ZJH FillColor 必须显式给 HTuple：传裸 0 时有多个重载都能转，MSVC 报 C2666
             // （HALCON C++ 绑定的又一处歧义，与 CLAUDE.md 记的那批同类）
+            // 20260927 ZJH ① P0：把**带扩展名**的完整路径交给 HALCON（文档列出的认可扩展名它不会再补），
+            // 不再「先摘扩展名、指望它补回来」——那条路在 tiff / jpeg 上补回来的名字与我们以为的不一样
             job.hoImage.WriteImage(HTuple(strHalconFmt.toUtf8().constData()), HTuple(0),
-                                   HTuple(strBase.toUtf8().constData()));
+                                   HTuple(strFinal.toUtf8().constData()));
         } catch (HException& e) {
             return fail(QStringLiteral("写盘失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         }
 
-        const QString strFinal = strBase + strDot;
-        const QFileInfo fiOut(strFinal);
-        if (!fiOut.exists()) return fail(QStringLiteral("写盘后文件不存在：%1").arg(strFinal));
-
-        enforceQuota(fiOut.size());
+        QFileInfo fiOut(strFinal);
+        if (!fiOut.exists()) {
+            // 20260927 ZJH ① P0：兜底——万一 HALCON 仍按自己的习惯补了一次扩展名（x.tif.tif），改回我们定的名字；
+            // 两个都不在才算写失败。改名失败同样如实报错，不留一个名字对不上号的文件让库里的路径指空
+            const QString strDoubled = strFinal + QStringLiteral(".") + strExt;
+            if (QFileInfo::exists(strDoubled)) {
+                if (!QFile::rename(strDoubled, strFinal)) return fail(QStringLiteral("写盘后改名失败：%1").arg(strDoubled));
+                fiOut = QFileInfo(strFinal);
+            } else {
+                return fail(QStringLiteral("写盘后文件不存在：%1").arg(strFinal));
+            }
+        }
+        *pBytes = fiOut.size();
         return true;
     }
 
-    // 20260913 ZJH 配额：维护一个**running total**，只有它超过配额时才真去扫目录并删。
-    // 删到配额的 90% 为止——留 10% 余量，否则每写一张都会触发一次全目录扫描（几千张图的目录上
-    // 那是实打实的开销），而扫描发生在写盘线程上，会拖慢整条出口
-    void enforceQuota(qint64 nJustWritten) {
-        if (m_cfg.strQuotaDir.isEmpty() || m_cfg.nQuotaBytes <= 0) return;
-        m_nDirBytes += nJustWritten;
-        if (m_nDirBytes <= m_cfg.nQuotaBytes) return;
-
-        QDir dir(m_cfg.strQuotaDir);
-        QFileInfoList lst = dir.entryInfoList(QDir::Files, QDir::NoSort);
-        // 20260913 ZJH 按修改时间**从旧到新**排，删的永远是最早那几张。
-        // 「删最新」或「随便删」都会让追溯链断在不可预测的地方
-        std::sort(lst.begin(), lst.end(), [](const QFileInfo& a, const QFileInfo& b) {
-            return a.lastModified() < b.lastModified();
-        });
-        qint64 nTotal = 0;
-        for (const QFileInfo& fi : lst) nTotal += fi.size();
-
-        const qint64 nTarget = m_cfg.nQuotaBytes / 10 * 9;   // 90%，先除后乘避免溢出
-        for (const QFileInfo& fi : lst) {
-            if (nTotal <= nTarget) break;
-            const qint64 nSize = fi.size();
-            if (QFile::remove(fi.absoluteFilePath())) {
-                nTotal -= nSize;
-                ++m_nQuotaDeleted;
-            } else {
-                QZ_LOGW("ImageWriter", QStringLiteral("配额删除失败（可能正被占用）：%1").arg(fi.absoluteFilePath()));
-            }
-        }
-        m_nDirBytes = nTotal;   // 用扫出来的真值重置，running total 的误差到此清零
-    }
-
-    Config                                        m_cfg;
     foundation::AsyncSink<ImageWriteJob>          m_sink;
-    qint64                                        m_nDirBytes = 0;      // 只在写盘线程上碰
-    std::atomic<quint64>                          m_nQuotaDeleted{0};
 };
 
 ImageWriter::ImageWriter(const Config& cfg) : m_pImpl(std::make_unique<Impl>(cfg)) {}
@@ -129,6 +158,6 @@ bool ImageWriter::start() { return m_pImpl->m_sink.start(); }
 void ImageWriter::stop() { m_pImpl->m_sink.stop(); }
 bool ImageWriter::submit(ImageWriteJob job) { return m_pImpl->m_sink.submit(std::move(job)); }
 ImageWriter::Stats ImageWriter::stats() const { return m_pImpl->m_sink.stats(); }
-quint64 ImageWriter::quotaDeleted() const { return m_pImpl->m_nQuotaDeleted.load(); }
+int ImageWriter::depth() const { return m_pImpl->m_sink.depth(); }
 
 }

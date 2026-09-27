@@ -1,0 +1,302 @@
+// 20260927 ZJH ① 结果落库：RecordStore（Qt6::Sql + QSQLITE）。判据——
+//   ① 插行读得回：列、day（本地日期）、无图写 NULL、检查项 JSON（NaN 写 null、不限的上下限不写）、失败节点 JSON；
+//   ② **不 stop 也看得到**：队列一空就提交（停线几小时进程一崩也不丢最后一批）；
+//   ③ 图状态回报只改「已交写」的行；清盘回报按实际删掉的路径逐条标「已清理」；
+//   ④ 修剪：按保留天数删、「留 N 天」= 今天与之前 N-1 天；日期无效（时钟前跳暂停）时一行不删；
+//   ⑤ 新版本写的库本版不写；目录建不出来如实计数、不崩；
+//   ⑥ 新库是增量回收 + WAL；停下之后连接一条不留；
+//   ⑦ 部署：quartz_tests.exe 旁有 sqldrivers/qsqlite(d).dll（开发机装了 Qt，漏拷也能跑——必须单独钉住）。
+#include "RecordStore.h"
+#include <doctest/doctest.h>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QThread>
+#include <cmath>
+#include <limits>
+
+using namespace quartz::app;
+
+namespace {
+
+bool waitUntil(const std::function<bool()>& pred, int nTimeoutMs) {
+    QElapsedTimer t;
+    t.start();
+    while (!pred() && t.elapsed() < nTimeoutMs) QThread::msleep(5);
+    return pred();
+}
+
+// 20260927 ZJH 测试线程上的只读连接（WAL 下读不挡写）；每次用完就关，连接名唯一
+struct Reader {
+    QString strConn;
+    QSqlDatabase db;
+    explicit Reader(const QString& strPath) {
+        static int s_n = 0;
+        strConn = QStringLiteral("test_reader_%1").arg(++s_n);
+        db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), strConn);
+        db.setDatabaseName(strPath);
+        db.open();
+    }
+    ~Reader() {
+        db.close();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(strConn);
+    }
+    int count(const QString& strWhere = QString()) {
+        QSqlQuery q(db);
+        if (!q.exec(QStringLiteral("SELECT COUNT(*) FROM runs") + (strWhere.isEmpty() ? QString() : QStringLiteral(" WHERE ") + strWhere))) return -1;
+        return q.next() ? q.value(0).toInt() : -1;
+    }
+    QVariant scalar(const QString& strSql) {
+        QSqlQuery q(db);
+        if (!q.exec(strSql) || !q.next()) return QVariant();
+        return q.value(0);
+    }
+};
+
+RunRow makeRow(const QString& strStation, quint64 nSeq, bool bOk, qint64 nTsMs) {
+    RunRow r;
+    r.nTsMs = nTsMs;
+    r.strStation = strStation;
+    r.strRecipe = QStringLiteral("方案A");
+    r.nRunSeq = nSeq;
+    r.nFrameId = nSeq + 100;
+    r.nPartNo = nSeq + 1000;
+    r.bOk = bOk;
+    r.bHasFrame = true;
+    r.strOrigin = QStringLiteral("camera");
+    r.strTrigger = QStringLiteral("continuous");
+    r.nTotalUs = 1234;
+    return r;
+}
+
+qint64 msOf(int y, int m, int d, int hh = 12) {
+    return QDateTime(QDate(y, m, d), QTime(hh, 0)).toMSecsSinceEpoch();   // 本地时间
+}
+
+RecordStore::Config cfgFor(const QString& strDir) {
+    RecordStore::Config cfg;
+    cfg.strDbPath = strDir + QStringLiteral("/db/records.sqlite");
+    return cfg;
+}
+
+}
+
+TEST_CASE("写库 ①②: 插行读得回，且不 stop 也看得到（空闲即提交）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RecordStore store(cfgFor(tmp.path()));
+    REQUIRE(store.start());
+
+    RunRow rOk = makeRow(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 27, 14));
+    quartz::abi::CheckItem it1;
+    it1.strNode = QStringLiteral("找圆");
+    it1.strName = QStringLiteral("直径");
+    it1.strSource = QStringLiteral("找圆.diameter");
+    it1.dValue = 12.5;
+    it1.dMin = 12.0;
+    it1.dMax = 13.0;
+    it1.strUnit = QStringLiteral("mm");
+    it1.bOk = true;
+    quartz::abi::CheckItem it2;
+    it2.strNode = QStringLiteral("卡尺");
+    it2.strName = QStringLiteral("宽度");
+    it2.dValue = std::numeric_limits<double>::quiet_NaN();   // 量不到边
+    it2.bOk = false;                                          // 上下限不限（±1e9 哨兵）
+    rOk.items = {it1, it2};
+    rOk.strImage = QStringLiteral("images/2026-09-27/工位1/OK/OK_140000_000_P1001_S1.jpg");
+    rOk.imageState = ImageState::Queued;
+    RunRow rNg = makeRow(QStringLiteral("工位1"), 2, false, msOf(2026, 9, 27, 14));
+    quartz::vision::NodeBrief nb;
+    nb.strNode = QStringLiteral("找圆");
+    nb.status = quartz::abi::ToolStatus::Failed;
+    nb.bOk = false;
+    nb.strError = QStringLiteral("没找到圆");
+    quartz::vision::NodeBrief nbOk;
+    nbOk.strNode = QStringLiteral("图像源");
+    nbOk.bOk = true;
+    rNg.nodes = {nbOk, nb};
+    RunRow rTimeout = makeRow(QStringLiteral("工位2"), 3, false, msOf(2026, 9, 27, 14));
+    rTimeout.bHasFrame = false;
+    REQUIRE(store.submit(RecordOp::insert(rOk)));
+    REQUIRE(store.submit(RecordOp::insert(rNg)));
+    REQUIRE(store.submit(RecordOp::insert(rTimeout)));
+
+    // 20260927 ZJH 不 stop：只等写库线程把队列写空——空闲钩子必须已经提交，另一个连接才读得到
+    REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 3; }, 10000));
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    {
+        Reader rd(strDb);
+        REQUIRE(waitUntil([&rd] { return rd.count() == 3; }, 5000));
+        CHECK(rd.count(QStringLiteral("day = '2026-09-27'")) == 3);
+        CHECK(rd.count(QStringLiteral("image IS NULL")) == 2);   // 无图写 NULL，不写空串
+        CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 1")).toInt() == 1);
+        CHECK(rd.scalar(QStringLiteral("SELECT part_no FROM runs WHERE run_seq = 2")).toLongLong() == 1002);
+        CHECK(rd.scalar(QStringLiteral("SELECT has_frame FROM runs WHERE run_seq = 3")).toInt() == 0);
+        CHECK(rd.scalar(QStringLiteral("SELECT recipe FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("方案A"));
+        // 20260927 ZJH 检查项 JSON：NaN 写 null；不限的上下限不写
+        const QJsonArray arr = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT items FROM runs WHERE run_seq = 1")).toString().toUtf8()).array();
+        REQUIRE(arr.size() == 2);
+        CHECK(arr[0].toObject().value(QStringLiteral("i")).toString() == QStringLiteral("直径"));
+        CHECK(arr[0].toObject().value(QStringLiteral("v")).toDouble() == doctest::Approx(12.5));
+        CHECK(arr[0].toObject().value(QStringLiteral("lo")).toDouble() == doctest::Approx(12.0));
+        CHECK(arr[0].toObject().value(QStringLiteral("u")).toString() == QStringLiteral("mm"));
+        CHECK(arr[1].toObject().value(QStringLiteral("v")).isNull());
+        CHECK_FALSE(arr[1].toObject().contains(QStringLiteral("lo")));
+        CHECK(arr[1].toObject().value(QStringLiteral("ok")).toInt() == 0);
+        // 20260927 ZJH 失败节点只收没通过的
+        const QJsonArray arrF = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT fails FROM runs WHERE run_seq = 2")).toString().toUtf8()).array();
+        REQUIRE(arrF.size() == 1);
+        CHECK(arrF[0].toObject().value(QStringLiteral("e")).toString() == QStringLiteral("没找到圆"));
+        CHECK(arrF[0].toObject().value(QStringLiteral("st")).toString() == QStringLiteral("Failed"));
+        CHECK(rd.scalar(QStringLiteral("SELECT fails FROM runs WHERE run_seq = 1")).isNull());
+    }
+    store.stop();
+    CHECK(store.stats().nCommitLost == 0);
+}
+
+TEST_CASE("写库 ③: 图状态回报只改「已交写」的行；清盘回报按路径逐条标") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RecordStore store(cfgFor(tmp.path()));
+    REQUIRE(store.start());
+    const QString strA = QStringLiteral("images/2026-09-27/工位1/NG/NG_140000_000_S1.bmp");
+    const QString strB = QStringLiteral("images/2026-09-27/工位1/NG/NG_140000_001_S2.bmp");
+    const QString strC = QStringLiteral("images/2026-09-27/工位1/NG/NG_140000_002_S3.bmp");
+    for (int i = 0; i < 3; ++i) {
+        RunRow r = makeRow(QStringLiteral("工位1"), static_cast<quint64>(i + 1), false, msOf(2026, 9, 27));
+        r.strImage = (i == 0 ? strA : i == 1 ? strB : strC);
+        r.imageState = ImageState::Queued;
+        REQUIRE(store.submit(RecordOp::insert(r)));
+    }
+    RunRow rRejected = makeRow(QStringLiteral("工位1"), 4, false, msOf(2026, 9, 27));
+    rRejected.strImage = QStringLiteral("images/2026-09-27/工位1/NG/NG_140000_003_S4.bmp");
+    rRejected.imageState = ImageState::Rejected;
+    REQUIRE(store.submit(RecordOp::insert(rRejected)));
+    REQUIRE(store.submit(RecordOp::imageState(strA, ImageState::Failed)));    // 写失败
+    REQUIRE(store.submit(RecordOp::purge({strA, strB})));                    // 清盘：A 已失败不该变；B 变已清理
+    REQUIRE(store.submit(RecordOp::imageState(rRejected.strImage, ImageState::Failed)));   // 被拒的行不该被改成失败
+    store.stop();
+    Reader rd(tmp.path() + QStringLiteral("/db/records.sqlite"));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 1")).toInt() == static_cast<int>(ImageState::Failed));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 2")).toInt() == static_cast<int>(ImageState::Purged));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 3")).toInt() == static_cast<int>(ImageState::Queued));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 4")).toInt() == static_cast<int>(ImageState::Rejected));
+}
+
+TEST_CASE("写库 ④: 按保留天数修剪；日期无效时一行不删") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    std::atomic<bool> bPaused{true};
+    RecordStore::Config cfg = cfgFor(tmp.path());
+    cfg.nRecordDays = 3;   // 20260927 ZJH 留 3 天 = 今天（10-10）、10-09、10-08；10-07 及以前删
+    cfg.nPruneChunk = 2;   // 分片小一点，照住「一片删满就留着下次接着删」
+    cfg.fnToday = [&bPaused] { return bPaused.load() ? QDate() : QDate(2026, 10, 10); };
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    {
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        const int arrDay[] = {5, 6, 7, 8, 9, 10};
+        quint64 nSeq = 0;
+        for (int d : arrDay) {
+            for (int k = 0; k < 2; ++k) REQUIRE(store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), ++nSeq, true, msOf(2026, 10, d)))));
+        }
+        REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 12; }, 10000));
+        QThread::msleep(200);
+        CHECK(store.stats().nPruned == 0);   // 20260927 ZJH 暂停（日期无效）：一行不删
+        store.stop();
+    }
+    {
+        Reader rd(strDb);
+        CHECK(rd.count() == 12);
+    }
+    bPaused = false;
+    {
+        // 20260927 ZJH 重开库：打开即挂一次修剪；空闲时分片删（每片 2 行，要删 6 行 = 3 片，要多次空闲）
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        for (int k = 0; k < 6; ++k) {
+            REQUIRE(store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), 100 + static_cast<quint64>(k), true, msOf(2026, 10, 10)))));
+            QThread::msleep(30);   // 每条之间留空闲：每次空闲删一片
+        }
+        REQUIRE(waitUntil([&store] { return store.stats().nPruned == 6; }, 10000));
+        store.stop();
+    }
+    Reader rd(strDb);
+    CHECK(rd.count(QStringLiteral("day < '2026-10-08'")) == 0);
+    CHECK(rd.count(QStringLiteral("day >= '2026-10-08'")) == 12);   // 10-08/09/10 原有 6 行 + 新写 6 行
+}
+
+TEST_CASE("写库 ⑤: 新版本的库不写；目录建不出来如实计数、不崩") {
+    SUBCASE("新版本") {
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+        REQUIRE(QDir().mkpath(tmp.path() + QStringLiteral("/db")));
+        {
+            Reader rd(strDb);
+            QSqlQuery q(rd.db);
+            REQUIRE(q.exec(QStringLiteral("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")));
+            REQUIRE(q.exec(QStringLiteral("INSERT INTO meta VALUES('schema', '99')")));
+        }
+        RecordStore store(cfgFor(tmp.path()));
+        REQUIRE(store.start());
+        store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 27))));
+        store.stop();
+        const RecordStore::Stats st = store.stats();
+        CHECK(st.sink.nWritten == 0);
+        CHECK(st.sink.nFailed == 1);
+        CHECK(st.strLastError.contains(QStringLiteral("新版本")));
+    }
+    SUBCASE("建不出目录") {
+        RecordStore::Config cfg;
+        cfg.strDbPath = QStringLiteral("Z:/definitely/not/here/db/records.sqlite");
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        for (int i = 0; i < 5; ++i) store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), static_cast<quint64>(i), true, msOf(2026, 9, 27))));
+        store.stop();
+        const RecordStore::Stats st = store.stats();
+        CHECK(st.sink.nFailed == 5);
+        CHECK_FALSE(st.bOpen);
+        CHECK(st.nOpenFailures == 1);   // 20260927 ZJH 节流：10 s 内不重试打开，5 条只试了启动那一次
+    }
+}
+
+TEST_CASE("写库 ⑥: 新库是增量回收 + WAL；停下之后连接一条不留") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const int nConnBefore = QSqlDatabase::connectionNames().size();
+    {
+        RecordStore store(cfgFor(tmp.path()));
+        REQUIRE(store.start());
+        REQUIRE(store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 27)))));
+        REQUIRE(waitUntil([&store] { return store.stats().bOpen && store.stats().sink.nWritten == 1; }, 10000));
+        CHECK(store.stats().nDbBytes > 0);
+        store.stop();
+        CHECK_FALSE(store.stats().bOpen);
+    }
+    CHECK(QSqlDatabase::connectionNames().size() == nConnBefore);   // 写库线程上建的连接在线程上关掉了
+    Reader rd(tmp.path() + QStringLiteral("/db/records.sqlite"));
+    CHECK(rd.scalar(QStringLiteral("PRAGMA auto_vacuum")).toInt() == 2);   // 增量回收：auto_vacuum 是第一句才设得进去
+    CHECK(rd.scalar(QStringLiteral("PRAGMA journal_mode")).toString().toLower() == QStringLiteral("wal"));
+}
+
+TEST_CASE("写库 ⑦: 部署——测试程序旁有 sqldrivers 下的 SQLite 驱动") {
+    // 20260927 ZJH 开发机装了 Qt，驱动能从 Qt 安装目录加载，漏拷也照样跑——现场机器上没有 Qt，漏拷的表现是
+    // 运行时「QSQLITE driver not loaded」。这里直接看 POST_BUILD 有没有把它拷到程序旁
+    const QString strDir = QCoreApplication::applicationDirPath() + QStringLiteral("/sqldrivers");
+#ifdef QT_DEBUG
+    CHECK(QFileInfo::exists(strDir + QStringLiteral("/qsqlited.dll")));
+#else
+    CHECK(QFileInfo::exists(strDir + QStringLiteral("/qsqlite.dll")));
+#endif
+    CHECK(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
+}

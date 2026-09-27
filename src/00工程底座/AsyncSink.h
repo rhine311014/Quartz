@@ -26,6 +26,7 @@
 #include <QWaitCondition>
 #include <atomic>
 #include <deque>
+#include <exception>   // 20260927 ZJH ① P0：callHook 捕获 std::exception
 #include <functional>
 #include <thread>
 #include <utility>
@@ -47,6 +48,9 @@ public:
         SinkOverflow overflow     = SinkOverflow::RejectNewest;
         int          nDrainMs     = 10000;                    // 停机排空上限，超时放弃并如实计数
         QString      strName      = QStringLiteral("sink");   // 进日志用
+        // 20260927 ZJH ① 评审 v2（R12）：预留格，只有 submitReserved() 能用——写库队列里「回报」（图写失败 / 清盘删了）
+        // 比「插新行」更要紧：新行被拒只是这一行没落库，回报被拒则让库里一张图的结局永远写错。0 = 不预留（行为与 HC3 相同）
+        int          nReserve     = 0;
     };
 
     struct Stats {
@@ -60,10 +64,28 @@ public:
         qint64  nP50Us = 0, nP95Us = 0, nP99Us = 0, nMaxUs = 0;   // 单条写耗时
     };
 
+    // 20260927 ZJH ① P0（结果落库）：三个可选钩子，**都在工作线程上调**。写库要在同一条线程上建连接、攒批提交、
+    // 关连接（QSqlDatabase 的连接绑定创建它的线程），只靠写函数做不到——写函数只在「来了一条」时才被调：
+    //   · 攒着的最后一批要等下一条记录或 stop() 才提交，停线几小时期间进程一崩这批就丢了（摸底核查点名的缺口）；
+    //   · 连接必须在线程退出前、在同一条线程上关掉，否则 Qt 报跨线程告警甚至崩溃。
+    // 不设钩子就一个都不调，行为与 HC3 逐字相同（存图出口不用它们）
+    // 20260927 ZJH 评审（线程线）补两处：① 空闲 / 退出钩子要知道**是不是在停机排空**——排空时不该再做修剪这类可推迟的活，
+    // 超时之后连提交都只是尽力而为；② 排空超时放弃的条目要能回报「这条没保住」（写图的在途令牌、库里的图状态都靠它收口），
+    // 且回报与析构都在**锁外**做（析构会放池块、调 HALCON，锁着做会把 submit 一起按住）
+    struct Hooks {
+        std::function<void()>           fnThreadStart;   // 工作线程起来、处理第一条之前
+        std::function<void(bool)>       fnIdle;          // 队列排空、且上次空闲以来至少写过一条（攒批的提交点）；退出前也补调一次。参数：是否在停机排空
+        std::function<void(bool)>       fnThreadExit;    // 工作线程退出之前（排空完毕或排空超时放弃之后）。参数：是否排空超时
+        std::function<void(T&)>         fnAbandon;       // 排空超时放弃的每一条，锁外逐条调，调完才析构
+    };
+
     AsyncSink(const Config& cfg, WriteFn fn) : m_cfg(cfg), m_write(std::move(fn)) {}
     ~AsyncSink() { stop(); }
     AsyncSink(const AsyncSink&) = delete;
     AsyncSink& operator=(const AsyncSink&) = delete;
+
+    // 20260927 ZJH ① P0：start() 之前调；线程起来之后再改是数据竞争（钩子在工作线程上无锁读）
+    void setHooks(Hooks hooks) { if (!m_thread.joinable()) m_hooks = std::move(hooks); }
 
     bool start() {
         if (m_thread.joinable()) return false;   // 已经起过
@@ -91,11 +113,18 @@ public:
     // 20260913 ZJH 任意线程可调，**绝不阻塞**。false = 没收下，调用方自己决定报不报警。
     // 返回 bool 而不是静默吞掉，是本类最要紧的一个接口选择：返回值是调用方唯一能知道
     // 「这条证据没保住」的途径；吞掉的话，现场只会在几个月后调取图像时发现某几天是空的
-    bool submit(T item) {
+    bool submit(T item) { return submitImpl(std::move(item), m_cfg.nCapacity); }
+
+    // 20260927 ZJH ① 评审 v2（R12）：与 submit 相同，但容量上限多出 nReserve 格——只给「回报」一类的条目用，
+    // 普通条目把队列塞满时它仍有位置。预留格也满了照样拒（绝不阻塞的铁律不变）
+    bool submitReserved(T item) { return submitImpl(std::move(item), m_cfg.nCapacity + (m_cfg.nReserve > 0 ? m_cfg.nReserve : 0)); }
+
+    // 20260927 ZJH ① 评审 v2：submit / submitReserved 的共同实现，nLimit 是这一次允许的队列上限
+    bool submitImpl(T item, int nLimit) {
         QMutexLocker locker(&m_mutex);
         ++m_stats.nSubmitted;
         if (m_bStop.load() || m_bDraining) { ++m_stats.nRejected; return false; }   // 停机之后不再收新活
-        if (static_cast<int>(m_deque.size()) >= m_cfg.nCapacity) {
+        if (static_cast<int>(m_deque.size()) >= nLimit) {
             if (m_cfg.overflow == SinkOverflow::RejectNewest) {
                 ++m_stats.nRejected;
                 return false;
@@ -126,20 +155,51 @@ public:
     int depth() const { QMutexLocker locker(&m_mutex); return static_cast<int>(m_deque.size()); }
 
 private:
+    // 20260927 ZJH ① P0：钩子抛异常不许带走工作线程——异常逃出 std::thread 的入口函数就是 std::terminate，
+    // 整个进程跟着没了（产线上一句 SQL 的毛病不该拖垮检测）。吞掉并记一行，与写失败同样「可见」
+    template <typename Fn, typename... Args>
+    void callHook(const Fn& fn, const char* pszWhich, Args&&... args) {
+        if (!fn) return;
+        try { fn(std::forward<Args>(args)...); }
+        catch (const std::exception& e) { QZ_LOGE("AsyncSink", QStringLiteral("%1 钩子 %2 抛异常：%3").arg(m_cfg.strName, QString::fromLatin1(pszWhich), QString::fromUtf8(e.what()))); }
+        catch (...) { QZ_LOGE("AsyncSink", QStringLiteral("%1 钩子 %2 抛异常").arg(m_cfg.strName, QString::fromLatin1(pszWhich))); }
+    }
+
     void loop() {
+        callHook(m_hooks.fnThreadStart, "threadStart");
+        bool bWroteSinceIdle = false;   // 20260927 ZJH ① P0：上次空闲钩子以来写过没有——没写过就不必再叫一次提交
+        bool bDrainingSeen = false;     // 20260927 ZJH 评审：最近一次看到的「是否在排空」（锁内抄出来，锁外交给钩子）
+        bool bOverdue = false;          // 20260927 ZJH 评审：是否排空超时放弃过
         while (true) {
             T item;
             {
                 QMutexLocker locker(&m_mutex);
+                bDrainingSeen = m_bDraining;
+                if (m_deque.empty() && bWroteSinceIdle && m_hooks.fnIdle) {
+                    // 20260927 ZJH ① P0：队列刚排空——这是攒批的提交点。钩子在**锁外**调（它可能要几毫秒提交事务，
+                    // 锁着调会把 submit 一起按住，违背「绝不阻塞提交方」）；调完回到循环顶重新看队列，
+                    // 钩子期间新来的条目照常处理
+                    locker.unlock();
+                    callHook(m_hooks.fnIdle, "idle", bDrainingSeen);
+                    bWroteSinceIdle = false;
+                    continue;
+                }
                 while (m_deque.empty() && !m_bDraining) m_cond.wait(&m_mutex);
-                if (m_deque.empty()) return;              // 排空完毕，收工
+                bDrainingSeen = m_bDraining;
+                if (m_deque.empty()) break;               // 排空完毕，收工
                 if (m_bDraining && nowUs() > m_nDrainDeadlineUs) {
                     // 20260913 ZJH 排空超时：剩下的如实计入 nAbandoned 再退出，不假装写成功
                     m_stats.nAbandoned += static_cast<quint64>(m_deque.size());
                     QZ_LOGW("AsyncSink", QStringLiteral("%1 停机排空超时，放弃 %2 条未落盘")
                                              .arg(m_cfg.strName).arg(m_deque.size()));
-                    m_deque.clear();
-                    return;
+                    // 20260927 ZJH 评审：先整队挪出锁外，再逐条回报、析构——析构会放池块、调 HALCON，
+                    // 回报要进写库队列，这些都不该在本锁里做
+                    std::deque<T> dqAbandoned;
+                    dqAbandoned.swap(m_deque);
+                    locker.unlock();
+                    for (T& one : dqAbandoned) callHook(m_hooks.fnAbandon, "abandon", one);
+                    bOverdue = true;
+                    break;   // dqAbandoned 在这里出作用域析构（锁外）
                 }
                 item = std::move(m_deque.front());
                 m_deque.pop_front();
@@ -161,11 +221,16 @@ private:
                     QZ_LOGW("AsyncSink", QStringLiteral("%1 写失败：%2").arg(m_cfg.strName, strErr));
                 }
             }
+            bWroteSinceIdle = true;   // 20260927 ZJH ① P0：成败都算「写过」——失败的那条也可能在攒着的事务里留了半截，要一并收口
         }
+        // 20260927 ZJH ① P0：退出前补一次空闲（排空的最后一批要提交），再叫退出钩子（写库在这里关连接）
+        if (bWroteSinceIdle) callHook(m_hooks.fnIdle, "idle", bDrainingSeen);
+        callHook(m_hooks.fnThreadExit, "threadExit", bOverdue);
     }
 
     Config                 m_cfg;
     WriteFn                m_write;
+    Hooks                  m_hooks;                 // 20260927 ZJH ① P0：start() 之前设好，之后只在工作线程上读
     std::thread            m_thread;
     mutable QMutex         m_mutex;
     QWaitCondition         m_cond;
