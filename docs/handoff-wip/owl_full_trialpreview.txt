@@ -1,0 +1,134 @@
+EXISTING:
+ [done] 试跑只有一个执行口：LocalFlowRunner。编辑器、节点设置窗口、图集批跑三处都各持一个实例，生产只走 StationRunner。两条路在 FlowEngine::run 之前就分开了
+     @ 编辑器 FlowEditController.cpp:382 建实例；试跑一帧、运行到此、只跑本节点三个入口在 1193-1218，都汇到 runLocal 1220-1287。节点设置窗口 NodeSetupWindow.cpp:303 建实例，入口 905-916，runLocal 918-1010。批跑 BatchRunner.h:57 持 m_runner，请求在 BatchRunner.cpp:58-69 和 110-112 组，main.cpp:313 建批跑实例。FlowEngine::run 生产侧唯一调用点是 StationRunner.cpp:255，试跑侧是 LocalFlowRunner.cpp:225（grep「FlowEngine::run(」，排除 tests）
+ [partial] 通信类输出节点（SendResult、PlcWrite、PlcRead）在试跑里现在发不出去。但这不是有意设计的拦截：执行器从不给 rc.pComm 赋值，节点判空后返回 Failed，报错写的是「本方案未配置通信（comm 段为空）」。结果是方案明明配了通信，这个节点仍被判失败，试跑提示、底部合计都显示 NG，批跑每张都记 NG，报文内容也看不到
+     @ LocalFlowRunner.cpp:213-224 只设了 frame、pTable、pStop、strStation、nRunSeq、nDeadlineUs 六个字段。判空返回 Failed 的位置：SendResultTool.cpp:22-25、PlcWriteTool.cpp:18-21、PlcReadTool.cpp:21-24。Failed 让 DisplayPack.cpp:23 和 45 的 bAll 变假。试跑提示在 LocalRunHint.cpp:101-104 写 NG，底部合计在 RunSummary.cpp:82-84 写 NG，批跑在 BatchRunner.cpp:52 记 bOk=false。SendResult 的 text/bytes 要发送成功后才写进结果表（SendResultTool.cpp:46-54），所以载荷看不到。docs 里只在 M4 计划中出现过这句报错文案，没有任何地方讨论过试跑遇到通信节点的情况
+ [absent] 没有贯穿到节点上下文的「试跑、调试、只预览」标志。请求和上下文里都没有模式字段
+     @ RunContext.h:10-22、ToolContext.h:31-43、LocalRunRequest（LocalFlowRunner.h:32-43）都没有这类字段。在 src/ 里按 dryRun、dry_run、previewOnly、isTrial、调试模式、只预览、仅预览、试跑模式 grep，代码里零命中。docs/ 里也没有「只预览」「dry」「副作用」这类设计记载
+ [absent] 插件 ABI 分不出自己是在试跑还是在生产。pComm 为空这件事也不能当信号用，因为生产上方案没有 comm 段时它同样是空的。给 RunContext 加字段必须升 kAbiVersion；ICommAccess 例外，允许在尾部追加虚函数而不升版
+     @ RunContext.h:8-9 的规定：「字段增删改序 = 升 kAbiVersion」。ToolPluginAbi.h:105-109 定 kAbiVersion=2，主程序要求严格相等。生产上 pComm 为空的说明在 StationRunner.cpp:236-240。ICommAccess 尾部追加 sendBytes 没有升版，先例在 ICommAccess.h:59-64
+ [partial] 已经有一张「有外部副作用的算子」硬表，但它放在主从库里，界面库没有链接这个库。按 category() 判断不可靠：「输出」这个类别给了模板算子，而 PlcRead 是只读的
+     @ isMasterOnlyTool 写死了 PlcRead、PlcWrite、SendResult 三个（LinkConfig.cpp:265-272），在 quartz_link。quartz_ui 只链 quartz_vision 和 Qt（09界面/CMakeLists.txt:426）。三个节点的 category()=="通信"：PlcReadTool.h:12、PlcWriteTool.h:12、SendResultTool.h:12。TemplateTool.h:14 的类别是「输出」
+ [absent] 存图节点和 IO 输出节点都还没有。异步存图只有出口 ImageWriter，没有 ImageSave 节点；grep 也找不到 IO、光源、继电器之类的输出节点
+     @ ImageWriter.h:2-7 写的是「M3-T1 的 ImageSave 节点只管往里扔活」；05主从/README.md:356-359 核实过目录，ImageSave「根本不存在」。按 class *Io*、*Light*、*Relay*、*Output*、光源控制、IO输出 grep，只命中界面页类（OutputPage 是勾选输出字段的页面，OutputPage.h:1-9，它自己注明不影响发送逻辑）
+ [absent] 界面拿不到真的通信通道。CommPool 归 SolutionAssembler 所有，只注入给 StationRunner；界面只有一个只读的通道状态查询。不过通道层在设计时已经把「本地试跑线程」算作合法调用方
+     @ SolutionAssembler.h:57-58 和 173 持有 CommPool，SolutionAssembler.cpp:203 和 411 调 setCommAccess 注入工位。main.cpp:417-434 的 setCommLinksProvider 只读 state 和重连次数。ICommChannel.h:10-11 写明三个方法「可能在任意线程被调用（工位线程、界面线程、本地试跑线程）」。换型、应用拓扑时 CommPool 在界面线程重建（main.cpp:417-418 的注释，SolutionAssembler.cpp:117-150）
+ [partial] 通信替身和假 PLC 只存在于测试里。生产代码明确规定「不给假的空实现」
+     @ 测试侧：TestPlcPartSource.cpp:26-29 有 FakeComm；src/tests/FakePlc.h:1-25 是本机 TCP 假 PLC，支持三种方言，自己维护寄存器；TestCommTools.cpp:55-88 用从站形态的 CommPool 做无网络夹具（监听 port 0）。生产侧原则在 StationRunner.cpp:236-239：「不给一个假的空实现，那会让『明明配了却没发出去』变得无从察觉」
+ [done] 「中性跳过」语义已经有了，可以复用：Skipped 不算 NG，不算异常节点，引擎也有统一的跳过出口
+     @ FlowEngine.cpp:105-128 是停用和单跑共用的跳过出口，会写原因文案。DisplayPack.cpp:19-23 把 Skipped 算作通过。LocalRunHint.cpp:43-47 规定 Skipped 不算异常。ToolStatus.h:166-169 的 Skipped 追加在枚举末尾
+ [done] 开关、权限、审计各有先例可照搬：持久化的全局开关 autoRunOnChange，改动时记审计；Run/Setup 两态；能力枚举在末尾追加；PermGuard::require 做提权
+     @ AppSettings.h:27-31；SettingsDialog.cpp:37-40 放勾选框，130-150 在改动时调 Audit::record；AppMode.h:21-27；Capability.h:11-26（追加在末尾的先例在 21-25）；PermGuard.h:27-28
+ [absent] 试跑完全不记审计，试跑的日志和产线日志也区分不开：节点告警用的是真实工位名，运行序号是执行器自己单独的计数
+     @ grep Audit，调用点只在 RunWindow、SettingsDialog、UserManagerDialog、RecipePush、Solution、RecipeManager；FlowEditController、NodeSetupWindow、LocalFlowRunner、BatchRunner 都是零处。FlowEngine.cpp:193-195 的 QZ_LOGW 带 rc.strStation 和 rc.nRunSeq；LocalFlowRunner.cpp:222-223 把 strStation 设成真实工位名，序号来自自己的计数器
+ [done] 主从：主机不能编辑或试跑从机工位；从机流程里不允许出现三类通信算子；从机进程的界面没有分岔（只关掉了换型入口），从机本地试跑走的是同一个 LocalFlowRunner。试跑结果不进链路、SPC、历史，也不改方案，所以不影响主从指纹
+     @ 编辑器的工位表只装 local 工位（FlowEditController.cpp:482-489）；打开从机工位时直接说「不在本机执行，无法编辑」（643-651）。flowAllowedOnSlave 在 LinkConfig.cpp:360-377，推送入口在 RemoteExecutor.cpp:16 拦截。main.cpp:1002-1017 判 bIsSlave 后只关换型。试跑收尾只动画布、预览、提示、结果页（FlowEditController.cpp:1289-1381）。flowFingerprint 只取 name、type、params、edges（LinkConfig.cpp:274-316）。节点设置窗口给 outputProfile 置位只改请求里的那份拷贝（NodeSetupWindow.cpp:956-962）
+ [done] 两处有「改参数后 300 ms 去抖自动重跑」。如果以后允许试跑真发，这两处会在用户每次改参数时自动发出去
+     @ FlowEditController.cpp:465-473 和 789-795；NodeSetupWindow.cpp:116-119 和 1984-1991；开关是 AppSettings::autoRunOnChange，会落盘
+ [absent] 相邻缺口：试跑也不注入 pCalib，所以「像素转物理」节点在试跑里一定报「本工位没有标定」，工位其实标定过也一样。这和通信是同一根因：试跑的上下文比生产少注入东西
+     @ StationRunner.cpp:46-57 加载标定，233 注入 rc.pCalib；LocalFlowRunner.cpp:213-224 没有注入；PixelToPhysicalTool.cpp:108-116 拿不到标定就返回 ConfigError
+ [done] 「预览」这个词已经被占用了：运行画面的相机预览模式（相机自由出图、检测停）和编辑器的预览条。新开关起名要避开，免得混淆
+     @ StepGate.cpp:40-48 的 Preview 模式；PreviewStrip（FlowEditController.cpp:1348-1356）
+GAPS:
+ - 试跑没有显式的「只预览、不发输出」模式。今天「不发」只是 pComm 恰好为空带来的副作用，节点被判 Failed，整条流程判 NG，报错原因也写错了
+ - 看不到「本来要发什么」：SendResult 只有发送成功后才写 text/bytes；PlcWrite 算出来的字没有地方展示
+ - 没有「试跑真发」开关，也没有把真通道注入给试跑的管道（界面拿不到 CommPool 的 ICommAccess*）
+ - 节点上下文、ABI 里都没有试跑标志（要不要加，看方案怎么选）
+ - 界面层拿不到副作用算子清单（硬表在 quartz_link，quartz_ui 没链接）
+ - 试跑不记审计，试跑日志和产线日志分不开；真发开关的开、关以及每次真发都没有审计
+ - 自动重跑、批跑还没有「永远只预览」的约束（今天发不出去，所以没人需要这条约束）
+ - PlcRead 在只预览下怎么处理还没定：真读、报「试跑不读」，还是用替代值
+ - 试跑缺 pCalib 注入（相邻缺口，可以借同一条注入管道顺手补）
+ - 将来的存图、IO 节点如果不走 ICommAccess，得有一套「副作用出口」约定，否则通信替身拦不住它们
+TOUCH:
+ * src/07适配层/LocalFlowRunner.h：LocalRunRequest 加输出模式（只预览或真发）和真发用的 abi::ICommAccess*；LocalRunResult 加拦截清单（节点、通道、类型、地址、字或字节）
+ * src/07适配层/LocalFlowRunner.cpp:213-224：runImpl 按模式设 rc.pComm（预览时用替身，真发时用注入的真通道）；可以顺手补 rc.pCalib
+ * 新增 src/07适配层/PreviewCommAccess.h/.cpp：实现 abi::ICommAccess。writeWords/sendBytes 只记录、返回成功；按方案通道名表校验通道名（错误文案照 CommPool.cpp:140-152 列出现有通道）；readWords 的行为等裁定。需在 src/09界面/CMakeLists.txt 的 quartz_ui 源列表登记
+ * src/01视觉内核/FlowEngine.h/.cpp（可选）：run() 加一个非 ABI 的节点开始回调，让替身知道当前是哪个节点在调通信。FlowEngine.h:61-62 不属于插件 ABI
+ * src/07适配层/LocalRunHint.cpp:101-105 和 src/09界面/编辑器/RunSummary.cpp:66-84：提示尾句加「拦下 N 条输出（未发送）」，底部合计同口径
+ * src/09界面/编辑器/FlowEditController.cpp:1220-1287（runLocal 组请求）、465-473 和 789-795（自动重跑强制只预览）、1322-1324（结果页列出拦下的载荷）
+ * src/09界面/编辑器/EditorToolBar.h/.cpp：加切换键；打开真发时常驻红色标识（在 setTrialRunEnabled 附近，EditorToolBar.h:53-57）
+ * src/09界面/节点设置/NodeSetupWindow.cpp:918-1010 和 1013 起的结果处理：同口径显示；这个窗口是否也跟随开关要定（它的自动运行永远只预览）
+ * src/07适配层/BatchRunner.cpp:64-66 和 110-112：批跑永远只预览
+ * src/10应用/main.cpp:417-434 附近：照 setCommLinksProvider 的写法注入真通道获取器和通道名表提供者；接上开关复位的时机（换型、注销、闲置降权、退出调机、切工位）
+ * src/08权限/Capability.h/.cpp（可选）：在末尾追加新能力「试跑真发」，或者直接复用 EditFlow
+ * src/05主从/LinkConfig.cpp:265-272（可选）：把副作用算子表下沉到 vision 层给两边共用，LinkConfig 改成调用它
+ * src/tests/TestLocalFlowRunner.cpp、TestBatchRunner.cpp，新增 TestPreviewComm.cpp
+ * src/07适配层/README.md、DEVLOG.md
+OPTIONS:
+ ## A 引擎层拦截（按类型名单跳过） 
+    LocalFlowRunner 把类型名单交给 FlowEngine::run（或者在 FlowInstance 里标记），命中的节点走 FlowEngine.cpp:105-128 的 Skipped 出口，原因写「试跑：未发送」。真发时不带名单 
+   + 改动最小（约 0.5 人日）；不碰 ABI，也不碰算子；中性跳过的展示和判定口径现成可用（DisplayPack.cpp:19-23、LocalRunHint.cpp:43-47） 
+   - 节点根本不跑，模板展开错误、量程越界、字段缺失这些问题到产线才暴露，也看不到载荷。PlcRead 被跳过后，下游读它的字段会连锁失败。名单得人工维护，第三方插件漏在名单外的，真发时拦不住。还会和第 4 项「按条件跳过」挤同一个 Skipped，原因文案必须分开
+ ## B 节点 ABI 加标志，由节点自己决定 
+    RunContext 加 bPreview（或 eRunMode），各输出节点自己判断：只预览时不写不发，只把载荷写进结果表 
+   + 控制最细，例如可以让 PlcRead 真读、PlcWrite 不写；节点能写出贴合自身的预览文案 
+   - 必须把 kAbiVersion 从 2 升到 3（RunContext.h:8-9、ToolPluginAbi.h:109），约 40 个算子插件全部重建，主从两端版本要同时升。默认是否安全取决于每个插件作者记不记得判这个标志，第三方忘了判就会真发。在方案 C 的基础上额外多 2–3 人日
+ ## C 通信层替身（推荐） 
+    LocalFlowRunner 注入 PreviewCommAccess（实现 abi::ICommAccess，放在 07适配层）：writeWords/sendBytes 只记下通道、地址、字或字节、节点，然后返回成功，通道名按方案通道表校验；readWords 的行为等裁定。只有开关打开、并且是用户手点的整条试跑或运行到此，才改为注入真 CommPool。节点归属靠给 FlowEngine::run 加的节点开始回调（非 ABI） 
+   + 零 ABI 改动，算子零改动。节点照常跑完，模板、编码、量程、字段缺失的错误在试跑里就会暴露，SendResult 的 text 能正常填出来。拦截点只有一个，任何经 ICommAccess 的插件（包括将来的第三方）都会被自动拦住。顺带修掉今天「试跑必 NG、报错原因写错」的问题。同一条注入管道还能补上 pCalib 
+   - 字面上和「不给假空实现」原则（StationRunner.cpp:236-239）冲突，需要让拦截醒目可见，并在类型和测试层面保证替身只进 LocalFlowRunner。不走 ICommAccess 的副作用（将来直接写盘的存图、走相机 SDK 的 IO）拦不住，要另立「副作用出口」约定（存图可以照 ImageWriter 的 sink 做替身）。需要多一个节点开始回调
+ ## 开关放置 1：编辑器工具栏，会话级，不落盘（推荐） 
+    EditorToolBar 上放一个切换键，缺省「只预览」。状态只在内存里，重启、换型、注销、闲置降权、退出调机、切工位都自动复位。打开要过 PermGuard::require(EditFlow 或新能力)，外加二次确认和 Audit::record；每次真发也记一条审计。打开期间常驻红色标识。自动重跑和批跑永远只预览 
+   + 真发只在当前这个会话、当前这个人手里短暂成立，最不容易「忘关」；不进方案，不影响主从指纹；审计完整 
+   - 每次需要真发都要重新打开，联调时比较麻烦；节点设置窗口要不要跟随需要定
+ ## 开关放置 2：方案级（StationDef 或 Solution 字段） 
+    开关存在方案里，谁打开这个方案都继承 
+   + 联调一次配好 
+   - 会持久化，换人、换班后可能没人知道它开着。如果存在 params 里还会改变主从指纹（LinkConfig.cpp:288-291）。不推荐
+ ## 开关放置 3：全局设置（照 AppSettings::autoRunOnChange） 
+    放在系统设置里，落盘 
+   + 已有现成先例（AppSettings.h:27-31、SettingsDialog.cpp:130-150） 
+   - 重启后仍然开着，对「真发」这种危险能力来说默认值不够保守。不推荐用来控制真发（如果只是控制「只预览时是否显示载荷」之类的无害偏好，可以放这里）
+RECOMMENDED: 实现层选 C「通信层替身」，开关用「编辑器工具栏会话级开关」，缺省只预览。
+
+具体做法：LocalFlowRunner 缺省注入 PreviewCommAccess。节点照常跑完，发出去的报文和写出去的字被记下来，通过 LocalRunResult 带回界面；提示和底部合计写「拦下 N 条输出（未发送）」，结果页列出载荷。这样顺带修掉今天「含通信节点的方案试跑必 NG、报错原因写错」的问题（LocalFlowRunner.cpp:213-224 从不注入 pComm，SendResultTool.cpp:22-25 等处判空返回 Failed）。
+
+只在三个条件同时满足时注入真 CommPool：
+- 开关打开；
+- 是用户手点的整条试跑或运行到此；
+- 该工位产线没有在跑。
+
+以下场景永远只预览：自动重跑（FlowEditController.cpp:465-473、NodeSetupWindow.cpp:116-119）、批跑（BatchRunner.cpp:110-112）、从机进程。
+
+开关：打开需要 EditFlow 权限（或在枚举末尾追加新能力）并二次确认。开和关都记 Audit::record（照 SettingsDialog.cpp:134-135），每次真发也记一条，内容包括工位、节点、通道、载荷摘要。换型、注销、降权、退出调机、切工位时自动复位。
+
+真发还有一个前提：试跑忙的时候要挡住换型和应用拓扑（CommPool 在界面线程重建，见 main.cpp:417-418、SolutionAssembler.cpp:117-150），否则工作线程会拿着失效的指针访问（UAF）。
+
+不升 ABI。副作用算子表建议下沉到 vision 层，给主从和试跑共用。pCalib 注入可以借同一条管道顺手补上，是否纳入范围请用户定。
+VERIFY: 开发机上没有真相机、真 PLC，按下面几层验证：
+
+1. **单元用例**（doctest，quartz_tests；先 cmake --preset vs2026 全目标构建，记忆条目「构建必须是全目标」）：
+   - 照 TestCommTools.cpp:55-88 建一个从站形态的 CommPool（tcpServer，port 0，自带寄存器映像，不需要 PLC）作为「真通道」。
+   - 流程用文件来源的 ImageSource，加 Judge、PlcWrite、SendResult。
+   - 只预览模式：runSync 之后断言 PlcWrite 和 SendResult 状态为 Ok，bOk 为真；SendResult.text 有值；拦截清单里的通道、地址、字与期望一致；pool.readWords 读回的寄存器仍是 0（没写进去）。
+   - 真发模式：寄存器变成期望值。
+   - sendBytes 用 FakePlc（src/tests/FakePlc.h）或本机 TCP 监听确认只预览时收不到字节。
+   - 通道名写错时，只预览下也报「通道 X 不存在，本方案有：…」。
+2. **批跑**（TestBatchRunner）：开关打开的状态下跑 5 张，寄存器始终不变。
+3. **模式决策**：把「这次请求用哪种模式」抽成纯函数单测，覆盖自动重跑、批跑、从机、工位在跑、开关关五种情况，都应得到只预览。
+4. **守护**：grep 闸，确认 PreviewCommAccess 只出现在 07适配层和 tests，StationRunner 仍然注入真池（现有 TestCommInjection 全绿）。
+5. **界面冒烟**：`.tmp_test` 一次性驱动，offscreen，临时 root，把方案拷一份，comm 段指向本机从站通道或 FakePlc。
+   - 点「试跑一帧」，截图确认提示是「试跑完成：OK…（拦下 N 条输出，未发送）」、结果页有载荷。
+   - 前后比对临时 root 下 audit.log 的行数：只预览时不变，打开开关加 1，真发一次再加 1。
+   - 关窗前 clearDirty，确认没有写回配方。
+6. **回归**：全量用例只增不减；含通信节点的方案（照 TestCommTools 的方案 JSON 组）在 LocalRunHint、RunSummary 里不再出现「本方案未配置通信」。
+VERDICT missed (full):
+ + 现有生产缺陷（不属于本项，但直接影响真发方案和 PlcRead 真读）：方案里只要有主站通道，在运行画面点「停止」再点「启动」必然失败。原因是主站通道的 start 只能调一次，而运行画面的启动路径不重新 build。现有测试只覆盖了从站通道的起停，所以没暴露。建议单独开票给通讯线，约 0.5 人日 
+     @ main.cpp:697 和 1000 的启动回调只调 assembler.startAll，没有 build；stopAll 在 SolutionAssembler.cpp:714 → CommPool::stopAll（CommPool.cpp:111-117）→ MasterChannel::stop；再次 start 时撞上 MasterChannel.cpp:315-317「已停止过，不能重复启动」；CommPool.cpp:96-100 随之整体回滚并返回 false。TestCommInjection.cpp:109-137「起停一轮」用的是 commSlaveSection()，没有主站通道
+ + 试跑今天就有写盘的副作用：LocalFlowRunner 做 instantiate 或 applyParams 时，可能触发形状匹配的 trainAll，把模型写进和产线共用的资产文件（先写 .tmp 再 commit）。代码注释专门讨论过试跑线程和工位线程并发写同一批模型文件的问题。所以「只预览」必须先定义清楚范围：拦的是对外输出（通信、IO、存图），不是「不产生任何副作用」 
+     @ ShapeMatchTool.cpp:1197-1240 的 applyParams 在多条分支上调 trainAll；ShapeMatchTool.cpp:844 调 WriteShapeModel；ShapeMatchTool.cpp:106-118 是 commitTmpFile；ShapeMatchTool.cpp:155-170 的注释：「本地执行器……也会走进 train()/loadModel()——两条线程……同一个 assetStem()」
+ + 预览的保真度问题：如果只做一个只记账的 PreviewCommAccess，通道层的这几项校验全都会被跳过，结果是试跑显示 OK、上了产线才失败：从站映像越界；Modbus FC16 一次最多 123 个字；从站通道根本不支持 sendBytes，SendResult 配到从站通道在产线上必然 Failed。quartz_ui 没有链接 quartz_comm，拿不到 CommConfig 和通道类型。建议由通讯线在 04通信 提供一个只校验、不发送的入口（按通道类型复用真实的校验逻辑），不要在界面层重写一遍 
+     @ RegisterImage.cpp:28-32 写越界报「超出映像大小」；协议/ModbusTcp.cpp:158 `data.size() > 123` 返回空；SlaveChannel.cpp:255-259 的 sendBytes 恒返回 false；09界面/CMakeLists.txt:426 quartz_ui 只链接 quartz_vision 和 Qt
+ + 节点设置窗口里还有两条自动触发的 runLocal，报告只列了 300 ms 去抖那一条：一条是保存掩模或区域并提交重训之后，一条是保存参考图之后，两条都会自动「运行到此」。「自动路径永远只预览」这条约束要把它们也算进去（或者直接规定节点设置窗口永远只预览） 
+     @ NodeSetupWindow.cpp:358 `runLocal(m_strNode, QStringLiteral("已保存%1并提交重训；")...)`；NodeSetupWindow.cpp:704 `runLocal(m_strNode, QStringLiteral("已保存参考图 %1；")...)`；NodeSetupWindow.cpp:123 是去抖那一路
+ + 方案 C 下，SendResult 的载荷在结果页基本是现成就能显示的：节点返回 Ok 后会把 text 和 bytes 写进结果表，结果表的标量整份拷进 LocalRunResult::scalars，编辑器结果页按 outputFields 列出来。真正需要新开通道去展示的只有 PlcWrite 算出来的那些字（结果表里只有 wordCount）。T3 的工作量可以往下调 
+     @ SendResultTool.cpp:53-54 写 text 和 bytes，SendResultTool.cpp:9-18 把它们声明为 outputFields；LocalFlowRunner.cpp:265 拷全部标量；FlowEditController.cpp:1322-1323 `m_mapLastScalars = result.scalars; refreshResultView();`；PlcWriteTool.cpp:9-15、80 只输出 wordCount
+ + 和第 1 项的耦合：异步存图出口 ImageWriter 目前没有任何生产接线，RunContext 里也没有存图出口字段。第 1 项必须先决定 ImageSave 怎么拿到这个出口。如果它选了「RunContext 加字段」（升到 ABI v3），第 3 项的运行模式标志可以搭同一次升版，几乎不增加代价，「不升 ABI」这条理由就不再有分量。反过来，如果存图走全局出口，方案 C 的通信替身拦不住它。两项应该一起裁定 
+     @ 在 src 里 git grep ImageWriter（排除 tests）：除了它自己的文件，只命中 01视觉内核/CMakeLists.txt:26-27 和 FramePoolPlan.h:7 的一句注释；RunContext.h:10-22 没有存图出口字段；ImageWriter.h:2-7
+ + 有现成的记录结构可以复用：通道层有收发流水 CommMonitor / CommExchangeLog（通道、方向、字节、成败、原因），拦截清单可以直接用这个形状。另外 SendResultTool 的注释让人「去通信监视窗」看原始字节，但界面里并没有这个窗 
+     @ CommMonitor.h:17-25 是 CommExchangeLog 的定义；在 09界面 下 grep CommMonitor，零命中；SendResultTool.cpp:51-52
+ + 「试跑忙」和「换型」互相协调，已有先例可照搬：AppMode 带一个与运行态正交的 busy 标志；main.cpp 在收到 recipeChanged 时会取消正在跑的图集批次，并把这批统计作废。真发或试跑期间挡住换型，可以照这两处写 
+     @ AppMode.h:52 `setBusy`、68 `busyChanged`；main.cpp:1122-1127「换型时图集批次还在跑：已取消」
+ + 复位时机漏了「产线启动」：如果真发改用试跑自己持有的通道池（这是本报告建议的修正方案），产线启动时必须先把它关掉。否则两边会抢从站的监听端口，主站也会对同一台 PLC 开出两条连接 
+     @ SlaveChannel.cpp:203-229 的 start 监听失败时返回 false（「监听端口 %2 失败」），CommPool.cpp:96-100 随之整体回滚，SolutionAssembler.cpp:522 让 startAll 整体失败
