@@ -559,4 +559,21 @@ QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector
     return vecOut;   // 新引入的错误（含提示升成错误的）
 }
 
+QVector<RefIssue> newRefErrorsAgainstLive(const Flow& flowLive, const NodeNameMap& mapLiveToCur, const Flow& flowToApply,
+                                          const ToolRegistry& registry) {
+    Flow flowBefore = flowLive;   // 方案现行流程的一份拷贝，改写成草稿名空间
+    if (!mapLiveToCur.isEmpty()) {
+        for (FlowNode& node : flowBefore.nodes) {
+            // 引用按有效值改写（稀疏节点靠缺省读的也改到），与画布改名同一个函数；映射一次查完，连环改名不串
+            rewriteNodeRefs(node.strType, node.params, mapLiveToCur, &registry);
+            node.strName = mapLiveToCur.value(node.strName, node.strName);   // 节点名换成草稿名（没改过名的原样）
+        }
+        for (FlowEdge& edge : flowBefore.edges) {
+            edge.strFrom = mapLiveToCur.value(edge.strFrom, edge.strFrom);   // 连线两端也换
+            edge.strTo = mapLiveToCur.value(edge.strTo, edge.strTo);
+        }
+    }
+    return newRefErrors(checkNodeRefs(flowBefore, registry), checkNodeRefs(flowToApply, registry));   // 同一名字空间里比
+}
+
 }   // namespace quartz::vision

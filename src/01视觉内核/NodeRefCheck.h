@@ -15,6 +15,7 @@
 //   · 纯逻辑，只认 Flow 与 ToolRegistry，QCoreApplication 测试进程里能真跑；传哪一份流程（草稿名 / 方案名）由调用方决定
 #include "Flow.h"
 #include "FieldDesc.h"
+#include "NodeRefs.h"   // 20260927 ZJH ② 复查 R3：NodeNameMap（方案名 → 草稿名）
 
 #include <QString>
 #include <QVector>
@@ -85,6 +86,14 @@ QString refIssueIdentity(const RefIssue& issue);
 // before 里的提示不当底：持有者停用时它的问题全降成提示，勾回启用后同一问题升成错误——那必须算新引入，
 // 原先按身份不分级别比，勾回一个停用节点就能不经确认把错误带上线。名字空间由调用方先对齐
 QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector<RefIssue>& vecAfter);
+
+// 20260927 ZJH ② 复查 R3：待应用流程相对方案现行流程**新引入**的引用错误（应用前确认与应用留痕用）。
+// 方案现行流程先按改名映射（方案名 → 草稿名）**整份改写**——节点名、连线、各节点参数里的引用（与画布改名同一个
+// rewriteNodeRefs，按有效值）——再体检，与待应用流程的体检结果求 newRefErrors。
+// 原先只把问题的持有者 / 目标两个名字换成草稿名，出问题那一项的原文（R2 的 K3 把它并进了身份）还是方案名：
+// 给一个本来就写坏的项（如 PLC 表 key「卡尺.」）所在的节点改名后，老问题被当成新问题多问一次
+QVector<RefIssue> newRefErrorsAgainstLive(const Flow& flowLive, const NodeNameMap& mapLiveToCur, const Flow& flowToApply,
+                                          const ToolRegistry& registry);
 
 // 20260927 ZJH 给人看的一整句：「持有者」参数中文名：文案。参数名取规格里的 strLabel（没有就用键名）。
 // 面板、应用前确认、装载日志共用这一处，说法一致

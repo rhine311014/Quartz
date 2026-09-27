@@ -517,3 +517,34 @@ TEST_CASE("② 复查 R2: 同一键上再添一个不同的坏项算新引入（
     REQUIRE(vecRowsNew.size() == 1);
     CHECK(vecRowsNew.at(0).strItem == QStringLiteral("图像源"));
 }
+
+TEST_CASE("② 复查 R3: 应用前比对先按改名映射整份改写方案流程——本就写坏的项所在节点改了名，老问题不算新引入") {
+    // 方案：图像源 → 卡尺 → PLC写，PLC 表里本来就有一行写坏的 key「卡尺.」（漏了字段名）
+    Flow live = basic();
+    live.nodes << mk(QStringLiteral("PLC写"), QStringLiteral("PlcWrite"));
+    link(live, QStringLiteral("卡尺"), QStringLiteral("PLC写"));
+    live.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"卡尺.value\"},{\"key\":\"卡尺.\"}]"));
+    // 被改名的节点自己也持着一个本就写坏的引用（输入图漏了字段名）：持有者名要跟着换，不然身份对不上
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源."));
+    // 草稿：卡尺改名为左卡尺（画布改名同一个改写：「卡尺.」跟着变成「左卡尺.」，出问题那一项的原文变了）
+    const NodeNameMap mapRename{{QStringLiteral("卡尺"), QStringLiteral("左卡尺")}};
+    Flow draft = live;
+    for (FlowNode& node : draft.nodes) {
+        rewriteNodeRefs(node.strType, node.params, mapRename, &reg());
+        node.strName = mapRename.value(node.strName, node.strName);
+    }
+    for (FlowEdge& edge : draft.edges) {
+        edge.strFrom = mapRename.value(edge.strFrom, edge.strFrom);
+        edge.strTo = mapRename.value(edge.strTo, edge.strTo);
+    }
+    REQUIRE(countOf(checkNodeRefs(draft, reg()), QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadShape) == 1);          // 老问题还在
+    REQUIRE(countOf(checkNodeRefs(draft, reg()), QStringLiteral("左卡尺"), QStringLiteral("imageFrom"), RefIssueCode::BadShape) == 1);   // 持有者换了名
+    // 只换持有者 / 目标两个名字的老做法会把它当成新的（项原文「卡尺.」≠「左卡尺.」）；整份改写后同一身份，不算新引入
+    CHECK(newRefErrorsAgainstLive(live, mapRename, draft, reg()).isEmpty());
+    // 反例：草稿里真的新添一行坏 key，照样算新引入
+    draft.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"),
+                                                     QStringLiteral("[{\"key\":\"左卡尺.value\"},{\"key\":\"左卡尺.\"},{\"key\":\"不存在.x\"}]"));
+    const QVector<RefIssue> vecNew = newRefErrorsAgainstLive(live, mapRename, draft, reg());
+    REQUIRE(vecNew.size() == 1);
+    CHECK(vecNew.at(0).strTargetNode == QStringLiteral("不存在"));
+}

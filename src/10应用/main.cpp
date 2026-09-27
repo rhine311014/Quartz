@@ -821,6 +821,9 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ② 复查 R2（K8）：换人就作废编辑器属性面板里被引用闸拦下的那次提交（不只降权：另一位工程师登录也不该替前一位点「仍然写入」）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
                      [&editor](const QString&, quartz::ui::Role) { editor.discardPendingParamForce(); });
+    // 20260927 ZJH ② 复查 R3：节点设置窗口那份面板同一条规矩（同级换人不降权、窗口不关，K8 只接了编辑器）
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
+                     [&setup](const QString&, quartz::ui::Role) { setup.discardPendingParamForce(); });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
     // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对

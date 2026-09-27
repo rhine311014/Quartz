@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 18:38 - 本机补验云端两轮并修两处
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/handoff-wip/scripts/mut_run.py`, `docs/handoff-wip/scripts/muts_r3.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: 云端两个提交（e9c6c00 R1 收尾、61c6c3f R2）都没构建没跑，本机补验：全目标构建 0 error 0 warning、全量 1251 例全过。变异第一遍**全部空跑**——云端清单的过滤串 `sf:TestNodeRefCheck.cpp` 不带通配符，doctest 的 -sf 按完整路径匹配，一个用例都没选中；mut_run.py 改成没写 * 就两边补上，并把「0 个用例 / 编不过」单独标成无效（原先只打印一行、看不出来）。重跑后 R1 的 11 条、R2 的 7 条全部变红。通读 R2 找出两处并修（R3）：① 换人时只作废了编辑器那份面板里被引用闸拦下的提交，节点设置窗口同级换人不降权、窗口不关，前一位的「仍然写入」还等着下一位点——补 discardPendingParamForce 与组合根接线；② 应用前比对「新引入的错误」只把持有者 / 目标两个名字换成草稿名，R2 把出问题那一项的原文并进了身份，给本就写坏的项所在节点改名后老问题被当成新问题多问一次——抽出纯函数 newRefErrorsAgainstLive：方案现行流程按改名映射整份改写（节点名、连线、参数里的引用，与画布改名同一个 rewriteNodeRefs）后再体检比对。新用例 1 条，变异 2 条都红；全量 1252 例全过；节点健康 PASS
+- **关联功能**: 引用体检 / 应用前确认 / 节点设置窗口
+
 ### 17:05 - ② 复查修复轮 R2：对 R1 的对抗复查确认 14 条，全部修掉
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/ParamSnapshots.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`, `docs/handoff-wip/scripts/muts_r2.py`（新增）
 - **修改类型**: 修改（缺陷）

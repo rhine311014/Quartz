@@ -992,15 +992,15 @@ void FlowEditController::onApplyClicked() {
 QVector<vision::RefIssue> FlowEditController::newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const {
     // 方案现行流程里本来就有的错误不算（原有的每挪一次卡片都问，用户很快会无脑点「是」）——换成草稿名再比。
     // 20260927 ZJH ② 复查 C2/C8：比的是「之前就是错误」，之前只是提示（持有者停用）的升成错误算新引入
-    QVector<vision::RefIssue> vecBefore;
-    if (pLiveDef) {
-        for (vision::RefIssue issue : vision::checkNodeRefs(pLiveDef->flow, m_registry)) {
-            issue.strNode = m_model.curNameOf(issue.strNode);
-            if (!issue.strTargetNode.isEmpty()) issue.strTargetNode = m_model.curNameOf(issue.strTargetNode);
-            vecBefore.push_back(issue);
-        }
+    // 20260927 ZJH ② 复查 R3：换名改成「整份流程按改名映射改写后再体检」（newRefErrorsAgainstLive）——原先只换持有者 / 目标两个名字，
+    // 出问题那一项的原文还是方案名，给本就写坏的项所在节点改名后老问题被当成新问题
+    if (!pLiveDef) return vision::newRefErrors({}, vision::checkNodeRefs(flowToApply, m_registry));   // 方案里没有这个工位：全算新的
+    vision::NodeNameMap mapLiveToCur;   // 方案名 → 草稿名（只收改过名的）
+    for (const vision::FlowNode& node : pLiveDef->flow.nodes) {
+        const QString strCur = m_model.curNameOf(node.strName);
+        if (strCur != node.strName) mapLiveToCur.insert(node.strName, strCur);
     }
-    return vision::newRefErrors(vecBefore, vision::checkNodeRefs(flowToApply, m_registry));
+    return vision::newRefErrorsAgainstLive(pLiveDef->flow, mapLiveToCur, flowToApply, m_registry);
 }
 
 bool FlowEditController::confirmRefIssuesBeforeApply() {

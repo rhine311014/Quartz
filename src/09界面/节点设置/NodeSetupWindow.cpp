@@ -1955,6 +1955,10 @@ int NodeSetupWindow::revokeOnDowngrade() {
     return nBack;
 }
 
+void NodeSetupWindow::discardPendingParamForce() {
+    m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 R3：见头文件
+}
+
 void NodeSetupWindow::abandonForNewSolution() {
     m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
     m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：被引用闸拦下的那次提交也属于旧配方，点「仍然写入」会写进新配方
