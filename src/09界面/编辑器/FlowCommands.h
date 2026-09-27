@@ -16,6 +16,9 @@
 
 #include <QHash>   // 20260925 ZJH B2：改名命令带参数快照
 #include <QPair>
+#include <QStringList>
+#include <QVariant>
+#include <functional>   // 20260926 ZJH D1-A2：LiveParamsCommand 的读写函数
 #include <QString>
 #include <QUndoCommand>
 #include <QVector>
@@ -57,6 +60,11 @@ private:
     QHash<QString, QString>               m_mapLiveErased;   // 20260926 ZJH P3 复查 R11：删节点时被擦掉的「方案名→现名」条目，撤销时放回
     int                                   m_nAppliedGen = 0;   // 20260926 ZJH P3 复查 R13：拍照时的应用世代，放回前核对
     bool                                  m_bSnapshot = false;
+    // 20260926 ZJH D1-A1：每次 redo 时它的输入图登记与被方案侧撤销的次数。撤销删除（同世代）时放回登记，
+    // 但删着的这段时间方案侧改过它的输入图键就不放（后写者胜）
+    bool                                  m_bImagePending = false;
+    int                                   m_nImageDropSeq = 0;
+    int                                   m_nGenAtRedo = 0;
 };
 
 // 20260914 ZJH 移节点。bApplied：画布拖动期间已经逐像素调过 moveNode，松手时记一条（一次拖动 = 一步撤销）
@@ -98,6 +106,20 @@ private:
     int     m_nIndex = -1;
 };
 
+// 20260927 ZJH P4-R2：原位换一条边（清单上移 / 下移用）：旧边在哪个下标，新边就放在哪个下标。
+// 为什么不用「断线 + 连线」：连线追加到边表末尾，换位后汇合节点的**首前驱**就变了——而首前驱不只决定连线绑定时
+// 沿哪条链继承输入图，运行时位姿基准也沿首前驱链继承（换位把不相干旁支变成首前驱，下游悄悄改读旁支的图 / 位姿）
+class ReplaceEdgeCommand : public QUndoCommand {
+public:
+    ReplaceEdgeCommand(FlowCanvasModel& model, const vision::FlowEdge& edgeOld, const vision::FlowEdge& edgeNew, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel&  m_model;
+    vision::FlowEdge  m_edgeOld, m_edgeNew;
+    int               m_nIndex = -1;   // 旧边所在下标（每次 redo 现取；-1 = 这一次 redo 什么都没做，undo 也不动）
+};
+
 // 20260914 ZJH 改名。bApplied：画布已经 renameNode 成功（重名/空名它当场提示）
 class RenameNodeCommand : public QUndoCommand {
 public:
@@ -112,6 +134,9 @@ private:
     QString m_strOld, m_strNew;
     bool    m_bSkipFirstRedo;
     QHash<QString, abi::ParamSet> m_snapBefore;   // 20260925 ZJH B2：空 = 老调用方没给，撤销退回反向改名（旧行为）
+    // 20260926 ZJH D1-R1：改名那一刻的应用世代。撤销时世代变了（中间应用过），整份快照是装载时的旧草稿值，会冲掉跨世代撤销刚写回
+    // 并登记的输入图键——那时登记着的节点保留当前输入图键（按改名反向换回旧名），别的照旧整份还原
+    int     m_nGenAtRedo = 0;
 };
 
 // 20260914 ZJH 改参（画布「粘贴参数」）：redo 先把目标节点**整份**旧参数拍下再逐键覆盖；undo 整份赋回——
@@ -131,15 +156,26 @@ private:
 // 20260918 ZJH P1「连线即数据」：把某个节点的「输入图键」改成 strKey，可撤销。
 // 连线命令会把它挂成**子命令**（QUndoCommand 的 parent 机制）——一次撤销同时收回连线与它引起的绑定，
 // 用户点一次 Ctrl+Z 得到的是"回到连线之前"，而不是"线断了但参数还指着上游"这种半截状态
+// 20260926 ZJH D1-A1：写草稿的同时登记「画布待应用」（见 FlowCanvasModel::markImagePending），应用 / 试跑时才盖得过方案值。
+// 撤销分两种：
+//   · 同一应用世代：草稿原值与登记原样还原；只是原先登记着、而这期间被方案侧撤销过（dropImagePending）的，不复活——面板后写胜
+//   · 跨过一次应用（方案里已经是本命令写的值）：只在此刻有效值**仍是本命令写的**时，才把旧有效值写回草稿并登记；
+//     应用之后又被面板改过就不动。旧有效值为 invalid（原先没有这个键）时不写空串，只什么都不做
+// varEffOld：本命令之前的**有效值**，由调用方在宏外算好传进来——删节点宏里映射会先被兄弟命令擦掉，在 redo 里现算会拿到方案名
 class SetImageInputCommand : public QUndoCommand {
 public:
-    SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey, QUndoCommand* pParent = nullptr);
+    SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey,
+                         const QVariant& varEffOld = QVariant(), QUndoCommand* pParent = nullptr);
     void redo() override;
     void undo() override;
 private:
     FlowCanvasModel& m_model;
-    QString m_strName, m_strKey, m_strOld;
-    bool    m_bSnapshot = false;
+    QString  m_strName, m_strKey;
+    QVariant m_varEffOld;              // 本命令之前的有效值（跨世代撤销用）
+    QVariant m_varDraftBefore;         // 每次 redo 前草稿里的原值（同世代撤销用；invalid = 没有这个键）
+    bool     m_bPendingBefore = false; // 每次 redo 前是否已登记
+    int      m_nDropSeqAtRedo = 0;     // 每次 redo 时它被方案侧撤销过几次
+    int      m_nGenAtRedo = 0;         // 每次 redo 时的应用世代
 };
 
 // 20260918 ZJH 停用/启用一个节点（用户 09-18 的勾选框）。与 SetParamsCommand 同款的"先拍后写"：
@@ -169,6 +205,40 @@ private:
     FlowCanvasModel& m_model;
     QVector<Pos>     m_vecBefore;
     bool             m_bSnapshot = false;
+};
+
+// 20260926 ZJH D1-A2（用户 09-26 选定方案 A）：把参数粘到**已应用**的节点上——直写方案，与属性面板同一口径（逐键 setParam：
+// 校验 / 钳位、热更新、审计），但进画布撤销栈。本命令不认识方案：读写都经宿主给的两个函数（宿主每次现找节点，改名之后也对）。
+//   · redo：逐键写，被拒的键等别的写完再试（先写新下限可能大于还没写的旧上限，跨键约束会拒），直到一轮没有进展；
+//           写成的键记下写之前的值与写之后方案里实际的值（钳位后的）
+//   · undo：只还原**此刻方案值仍等于本命令写进去的**那些键——之后被面板 / 设置窗口改过的，后写者胜，不动；
+//           写之前方案里没有这个键的，无从「删键」，也不动
+//   · 20260927 ZJH D1-R5：redo 先问宿主给的核验函数（重做 = 再粘一次，粘贴的规则照样要过：此刻目标读的上游与复制来源相同）。
+//           不过就一个键都不写、记下原因（refusedReason），撤销也就无可还原；命令留在栈里，撤销后再重做会重新核
+class LiveParamsCommand : public QUndoCommand {
+public:
+    using ReadFn  = std::function<QVariant(const QString& strKey)>;   // 方案里此刻的值；没有这个键 → invalid
+    using WriteFn = std::function<bool(const QString& strKey, const QVariant& value, QString* pErr)>;   // 经 Solution::setParam
+    using GuardFn = std::function<QString()>;   // 20260927 ZJH D1-R5：此刻还能粘吗；空串 = 能，否则是不能的原因
+    LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite,
+                      QUndoCommand* pParent = nullptr);
+    void setGuard(GuardFn fnGuard) { m_fnGuard = std::move(fnGuard); }   // 20260927 ZJH D1-R5：不设 = 不核（用例、将来别的宿主）
+    void redo() override;
+    void undo() override;
+    QStringList writtenKeys() const { return m_lstWritten; }    // 最近一次 redo 写成的键
+    QStringList failedLines() const { return m_lstFailed; }     // 最近一次 redo 被拒的「键：原因」
+    QString     refusedReason() const { return m_strRefused; }  // 20260927 ZJH D1-R5：最近一次 redo 被核验拦下的原因；空 = 没拦
+private:
+    // 多轮写：被拒的键下一轮再试，直到全部写成或一轮没有进展。返回写成的键，pFailed 收被拒的「键：原因」
+    QStringList writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const;
+    abi::ParamSet            m_params;
+    ReadFn                   m_fnRead;
+    WriteFn                  m_fnWrite;
+    GuardFn                  m_fnGuard;     // 20260927 ZJH D1-R5：每次 redo 先核
+    QString                  m_strRefused;  // 20260927 ZJH D1-R5：最近一次 redo 被拦的原因
+    QHash<QString, QVariant> m_mapBefore;   // 写之前方案里的值
+    QHash<QString, QVariant> m_mapStored;   // 写之后方案里实际的值（钳位后）
+    QStringList              m_lstWritten, m_lstFailed;
 };
 
 }

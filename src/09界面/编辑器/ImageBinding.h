@@ -12,6 +12,9 @@
 #include "Flow.h"
 #include "ToolRegistry.h"
 #include <QString>
+#include <QStringList>   // 20260926 ZJH D1-R2：rebindKeyAfterDisconnect 的剩余前驱
+#include <QPair>         // 20260927 ZJH P4：rebindAfterReorder 的 <节点, 新图键>
+#include <QVector>
 
 namespace quartz::ui {
 
@@ -46,5 +49,27 @@ bool imageInputIsMultiKey(const vision::ToolRegistry& registry, const QString& s
 // 而这一层当初就是为了消灭这种事才加的。所以多键交给属性面板的选择器，那里用户能看见并调整顺序。
 // 这也顺带治了用户 09-23 撞的那个坑：连一次线把三键缺省抹成单键，整个工位起不来（退出码 4）
 bool bindImageInput(vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFrom, const QString& strTo);
+
+// 20260926 ZJH D1-R1/R2：断开 strFrom → strTo 之后，下游的输入图该改读哪张（画布删线时用，抽成纯函数好在测试进程里钉住）。
+//   flowEff —— **断线之前**的有效流程（草稿拓扑 + 方案现行参数）；lstLeft —— 断线之后还连着的前驱（调用方已去掉同一批要删的线）
+// 返回空串 = 不动：下游不吃图 / 多键 / 没在读这条链的图 / 剩下的线里还有谁供着这张图 / 剩下的一张图都出不了（让算子照常报错）。
+// 否则返回剩下的前驱里第一条出得了图的链给的键。删一根线之后原来那张图往往仍然有效（与删中间节点不同），所以先核「还有谁供着」
+QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strFrom,
+                                 const QString& strTo, const QStringList& lstLeft);
+
+// 20260927 ZJH P4：节点此刻实际读哪张图——参数里写了就是它，没写（稀疏配方）就是规格缺省；规格里没有这个键返回空串。
+// 随仓库发的示例配方吃图节点都没写 imageFrom，按缺省读「图像源.image」；把「没写」当空串，会把跟着线走的节点当成「没在读这条链」，
+// 撤销时要写回的旧值也会变成空串。判「跟没跟线」、给 SetImageInputCommand 传旧有效值，一律用它
+QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::FlowNode& node);
+
+// 20260927 ZJH P4：清单里上移 / 下移（直线段里换位）之后，哪些节点的输入图要跟着改读。
+//   flowEff —— **换位之前**的有效流程；vecRemove / vecAdd —— FlowReorder 出的换位计划（先删后加，加的顺序即自上而下）
+// 判据：按换位后的拓扑序走每个节点，只动「原先读的正是某个前驱那条链给的图」的节点（跟着线走的，没写 imageFrom 按规格缺省算）；
+// 跟的那条线还在就接着跟（链上游可能变了——经不出图节点继承来的更下游也跟着改），换掉了就跟替它的那条新线
+// （换位后有、换位前没有的前驱；只有移上来的节点会一次接手多条，它跟被越过者当时跟的那条）。
+// 换位后的边表按画布实际执行的算：删加条数相同时逐对原位替换（ReplaceEdgeCommand），各节点前驱先后不变。
+// 手工指到别处的、不吃图的、多键的不动；新链出不了图就保持原值（让算子照常报错）。返回 <节点, 新图键>，按拓扑序、只含真要改的
+QVector<QPair<QString, QString>> rebindAfterReorder(const vision::Flow& flowEff, const vision::ToolRegistry& registry,
+                                                    const QVector<vision::FlowEdge>& vecRemove, const QVector<vision::FlowEdge>& vecAdd);
 
 }   // namespace quartz::ui

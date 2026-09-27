@@ -1,6 +1,7 @@
 // 20260914 ZJH M1-T7：画布草稿的撤销/重做命令（见 FlowCommands.h 头注）
 #include "FlowCommands.h"
 #include "FlowCanvasModel.h"
+#include "NodeRefs.h"   // 20260926 ZJH D1-R1：撤销改名时把保留的输入图键反向换名
 
 namespace quartz::ui {
 
@@ -41,11 +42,18 @@ void RemoveNodeCommand::redo() {
         m_nAppliedGen = m_model.appliedGen();                   // 20260926 ZJH P3 复查 R13：跨过一次应用就不再放回
         m_bSnapshot = true;
     }
+    // 20260926 ZJH D1-A1：登记状态每次 redo 都重拍（撤销删除后方案侧可能改过它，再删一次时要按那一刻的状态）
+    m_bImagePending = m_model.imagePending(m_strName);
+    m_nImageDropSeq = m_model.imageDropSeq(m_strName);
+    m_nGenAtRedo = m_model.appliedGen();
     m_model.removeNode(m_strName);
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
     m_model.restoreLiveMappings(m_mapLiveErased, m_nAppliedGen);   // 20260926 ZJH P3 复查 R11/R13：节点回来了，它「在方案里叫什么」也得回来（同一基线内）
+    // 20260926 ZJH D1-A1：同一应用世代、删着的这段时间方案侧没改过它的输入图键，才放回画布的待应用绑定
+    if (m_bImagePending && m_model.appliedGen() == m_nGenAtRedo && m_model.imageDropSeq(m_strName) == m_nImageDropSeq)
+        m_model.markImagePending(m_strName);
 }
 
 // ---------------------------------------------------------------- 移节点
@@ -91,14 +99,44 @@ void DisconnectCommand::undo() {
     m_model.restoreEdge(vision::FlowEdge{m_strFrom, m_strTo}, m_nIndex);
 }
 
+// ---------------------------------------------------------------- 原位换边（20260927 ZJH P4-R2）
+ReplaceEdgeCommand::ReplaceEdgeCommand(FlowCanvasModel& model, const vision::FlowEdge& edgeOld, const vision::FlowEdge& edgeNew,
+                                       QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_edgeOld(edgeOld), m_edgeNew(edgeNew) {
+    setText(QStringLiteral("%1 → %2 换成 %3 → %4").arg(edgeOld.strFrom, edgeOld.strTo, edgeNew.strFrom, edgeNew.strTo));
+}
+void ReplaceEdgeCommand::redo() {
+    m_nIndex = m_model.edgeIndex(m_edgeOld.strFrom, m_edgeOld.strTo);
+    // 旧边不在、或新边已经有了：一条边都不动、作废。换位计划里不会出现（FlowReorder 拒绝牵扯重复连线的换位，P4-R4），防御
+    if (m_nIndex < 0 || m_model.edgeIndex(m_edgeNew.strFrom, m_edgeNew.strTo) >= 0) {
+        m_nIndex = -1;
+        setObsolete(true);
+        return;
+    }
+    m_model.disconnect(m_edgeOld.strFrom, m_edgeOld.strTo);
+    m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
+}
+void ReplaceEdgeCommand::undo() {
+    // 20260927 ZJH P4-R4：这一次 redo 什么都没做（作废）就什么都不动。宏里的子命令作废了也不会被移出宏，
+    // 宏撤销照样倒序调它的 undo——不拦的话会拿 -1 下标把旧边追加到边表末尾，改掉汇合节点的首前驱
+    if (m_nIndex < 0) return;
+    m_model.disconnect(m_edgeNew.strFrom, m_edgeNew.strTo);
+    m_model.restoreEdge(m_edgeOld, m_nIndex);
+}
+
 // ---------------------------------------------------------------- 改名
 RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strOld, const QString& strNew, bool bApplied,
                                      const QHash<QString, abi::ParamSet>& snapBefore, QUndoCommand* pParent)
-    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore) {
+    : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore),
+      m_nGenAtRedo(model.appliedGen()) {   // 20260926 ZJH D1-R1：先做后记时第一次 redo 跳过，世代在这里就记下
     setText(QStringLiteral("重命名「%1」→「%2」").arg(strOld, strNew));
 }
 void RenameNodeCommand::redo() {
-    if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
+    m_nGenAtRedo = m_model.appliedGen();
+    if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }   // 先做后记：快照是调用方改名之前拍的
+    // 20260926 ZJH D1-R2：每次真正执行都重拍快照——跨世代撤销后在新世代重做，下一次同世代撤销要还原的是「这次重做之前」，
+    // 不是第一世代拍的那份（那份里登记节点的输入图键是装载时的旧值，会冲掉跨世代撤销写回的）
+    if (!m_snapBefore.isEmpty()) m_snapBefore = m_model.paramsSnapshot();
     QString strErr;
     if (!m_model.renameNode(m_strOld, m_strNew, &strErr)) setObsolete(true);
 }
@@ -110,7 +148,22 @@ void RenameNodeCommand::undo() {
     }
     // 20260925 ZJH B2：名字与连线改回去，参数整份还原成改名之前那一刻——"撤销"就是回到之前，不是再做一次反向改写
     m_model.renameNode(m_strNew, m_strOld, &strErr, false);
+    // 20260926 ZJH D1-R1：跨过一次应用时，登记着的节点保留当前输入图键（见头文件 m_nGenAtRedo）。同一世代里按后进先出，
+    // 快照就是精确的，不必也不该动（反向改写会把恰好叫新名的悬空引用改错）
+    QHash<QString, QPair<QString, QVariant>> mapKeep;   // 节点名 → (类型, 当前输入图键)
+    if (m_model.appliedGen() != m_nGenAtRedo) {
+        for (const vision::FlowNode& n : m_model.flow().nodes) {
+            if (m_model.imagePending(n.strName) && n.params.contains(QStringLiteral("imageFrom")))
+                mapKeep.insert(n.strName, {n.strType, n.params.value(QStringLiteral("imageFrom"))});
+        }
+    }
     m_model.restoreParamsSnapshot(m_snapBefore);
+    for (auto it = mapKeep.constBegin(); it != mapKeep.constEnd(); ++it) {
+        abi::ParamSet ps;
+        ps.set(QStringLiteral("imageFrom"), it.value().second);
+        vision::rewriteNodeRefs(it.value().first, ps, vision::NodeNameMap{{m_strNew, m_strOld}});   // 引用了被改名节点的换回旧名
+        m_model.setDraftParam(it.key(), QStringLiteral("imageFrom"), ps.value(QStringLiteral("imageFrom")));
+    }
 }
 
 // ---------------------------------------------------------------- 改参
@@ -132,19 +185,34 @@ void SetParamsCommand::undo() {
 }
 
 // ---------------------------------------------------------------- 输入图键（20260918 P1「连线即数据」）
-SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey, QUndoCommand* pParent)
-    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey) {
+SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey,
+                                           const QVariant& varEffOld, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey), m_varEffOld(varEffOld) {
     setText(QStringLiteral("「%1」读图改为 %2").arg(strName, strKey));
 }
 void SetImageInputCommand::redo() {
-    if (!m_bSnapshot) {
-        m_strOld = m_model.imageInputOf(m_strName);   // 旧值可能是空串（老方案没这个键），照样要记
-        m_bSnapshot = true;
-    }
-    m_model.setImageInput(m_strName, m_strKey);
+    // 20260926 ZJH D1-A1：**每次** redo 都重拍「之前」（撤销 → 面板改 → 重做 → 再撤销，第二次撤销要回到重做前那一刻）
+    m_varDraftBefore = m_model.draftParam(m_strName, QStringLiteral("imageFrom"));
+    m_bPendingBefore = m_model.imagePending(m_strName);
+    m_nDropSeqAtRedo = m_model.imageDropSeq(m_strName);
+    m_nGenAtRedo = m_model.appliedGen();
+    m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_strKey);
+    m_model.markImagePending(m_strName);   // 登记：应用 / 试跑时盖过方案值
 }
 void SetImageInputCommand::undo() {
-    m_model.setImageInput(m_strName, m_strOld);
+    if (m_model.appliedGen() == m_nGenAtRedo) {
+        // 20260926 ZJH 同一应用世代：原样还原草稿与登记（dirty 能回到假）。原先登记着、但这期间被方案侧撤销过的不复活
+        m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_varDraftBefore);
+        const bool bStillOwned = m_bPendingBefore && m_model.imageDropSeq(m_strName) == m_nDropSeqAtRedo;
+        if (bStillOwned) m_model.markImagePending(m_strName);
+        else m_model.unmarkImagePending(m_strName);
+        return;
+    }
+    // 20260926 ZJH 跨过一次应用：方案里已是本命令写的值、登记已清。撤销 = 一次新的画布改动，把旧有效值登记回去——
+    // 但只在此刻有效值仍是本命令写的时候（应用之后面板又改过就是面板胜）；旧有效值 invalid（原先没这个键）无从表达「删键」，不动
+    if (!m_varEffOld.isValid() || m_model.imageInputOf(m_strName) != m_strKey) return;
+    m_model.setDraftParam(m_strName, QStringLiteral("imageFrom"), m_varEffOld);
+    m_model.markImagePending(m_strName);
 }
 
 // ---------------------------------------------------------------- 停用/启用（20260918 用户 09-18 勾选框）
@@ -179,6 +247,75 @@ void AutoLayoutCommand::redo() {
 }
 void AutoLayoutCommand::undo() {
     for (const Pos& p : m_vecBefore) m_model.moveNode(p.strName, p.dX, p.dY);
+}
+
+// ---------------------------------------------------------------- 粘贴参数到已应用节点（20260926 D1-A2）
+LiveParamsCommand::LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_params(params), m_fnRead(std::move(fnRead)), m_fnWrite(std::move(fnWrite)) {
+    setText(QStringLiteral("粘贴参数到「%1」").arg(strNode));
+}
+
+QStringList LiveParamsCommand::writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const {
+    QStringList lstWritten;
+    QVector<QPair<QString, QVariant>> vecLeft = vecItems;
+    QHash<QString, QString> mapErr;   // 键 → 最近一次被拒的原因
+    bool bProgress = true;
+    // 20260926 ZJH 一轮里全部试一遍；有键写成就再来一轮（它可能正是挡住别的键的那个跨键约束），一轮没进展就收手
+    while (!vecLeft.isEmpty() && bProgress) {
+        bProgress = false;
+        for (qsizetype i = 0; i < vecLeft.size();) {
+            QString strErr;
+            if (m_fnWrite(vecLeft[i].first, vecLeft[i].second, &strErr)) {
+                lstWritten << vecLeft[i].first;
+                vecLeft.remove(i);
+                bProgress = true;
+            } else {
+                mapErr.insert(vecLeft[i].first, strErr);
+                ++i;
+            }
+        }
+    }
+    if (pFailed) {
+        pFailed->clear();
+        for (const auto& pr : vecLeft) *pFailed << QStringLiteral("%1：%2").arg(pr.first, mapErr.value(pr.first));
+    }
+    return lstWritten;
+}
+
+void LiveParamsCommand::redo() {
+    // 20260926 ZJH 每次 redo 都重拍「写之前」：撤销之后面板可能又改过，重做要以那一刻为准
+    m_mapBefore.clear();
+    m_mapStored.clear();
+    // 20260927 ZJH D1-R5：先核。撤销之后在面板 / 设置窗口 / 运行画面把目标的输入图改了（直写方案，不进画布撤销栈、重做栈不清），
+    // 重做就会把按原上游调的数值写进读另一张图的节点——粘贴时拦下的正是这种组合
+    m_strRefused = m_fnGuard ? m_fnGuard() : QString();
+    if (!m_strRefused.isEmpty()) {
+        m_lstWritten.clear();   // 一个键都不写：撤销也就无可还原
+        m_lstFailed.clear();
+        return;
+    }
+    QVector<QPair<QString, QVariant>> vecItems;
+    for (const QString& strKey : m_params.keys()) {
+        const QVariant varNow = m_fnRead(strKey);
+        // 20260926 ZJH D1-R1：值本来就是这个的键不写——否则审计一串「从 X 改成 X」、热更新白做、提示里的项数偏大
+        if (varNow.isValid() && varNow == m_params.value(strKey)) continue;
+        m_mapBefore.insert(strKey, varNow);
+        vecItems.push_back({strKey, m_params.value(strKey)});
+    }
+    m_lstWritten = writeRounds(vecItems, &m_lstFailed);
+    for (const QString& strKey : m_lstWritten) m_mapStored.insert(strKey, m_fnRead(strKey));   // 钳位后的实际值
+}
+
+void LiveParamsCommand::undo() {
+    QVector<QPair<QString, QVariant>> vecItems;
+    for (const QString& strKey : m_lstWritten) {
+        const QVariant varBefore = m_mapBefore.value(strKey);
+        if (!varBefore.isValid()) continue;                              // 写之前方案里没有这个键：无从删，不动
+        if (m_fnRead(strKey) != m_mapStored.value(strKey)) continue;     // 之后被别处改过：后写者胜，不动
+        vecItems.push_back({strKey, varBefore});
+    }
+    QStringList lstFailed;
+    writeRounds(vecItems, &lstFailed);   // 还原被拒（极少：规格变了）就留在原值——不能为了撤销去写一个校验不过的值
 }
 
 }

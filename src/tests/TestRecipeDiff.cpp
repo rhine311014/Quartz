@@ -188,3 +188,64 @@ TEST_CASE("B7 推参数: 对比行的可推标记") {
     CHECK(countKind(r, RecipeDiffKind::Changed) == 3);
 }
 
+// 20260926 ZJH D1-R3：画布「粘贴参数」到已应用节点直写方案——文件类不搬；节点引用不写，且剪贴内容的引用必须与目标此刻的有效
+// 引用相同（不同就列出来，调用方整次不粘）；其余照搬。剪贴内容里没有的键不碰
+TEST_CASE("D1-R3: planParamTransplant——引用相同只搬数值；引用不同列出来；文件类不搬") {
+    quartz::abi::ParamSet clip;
+    clip.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    clip.set(QStringLiteral("threshold"), 35.0);
+    quartz::abi::ParamSet targetSame;
+    targetSame.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    const ParamTransplant cal = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip, targetSame);
+    CHECK(cal.lstRefMismatch.isEmpty());
+    CHECK_FALSE(cal.params.contains(QStringLiteral("imageFrom")));   // 引用不写（相同也不写）
+    CHECK(cal.params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(35.0));
+    CHECK(cal.params.keys().size() == 1);   // 剪贴内容里没有的键不补
+    quartz::abi::ParamSet targetOther;
+    targetOther.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    const ParamTransplant cal2 = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clip, targetOther);
+    CHECK(cal2.lstRefMismatch == QStringList{QStringLiteral("输入图键")});
+    quartz::abi::ParamSet clipJudge;
+    clipJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺;新卡尺"));
+    quartz::abi::ParamSet targetJudge;
+    targetJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+    const ParamTransplant jud = planParamTransplant(QStringLiteral("Judge"), reg().paramSpecs(QStringLiteral("Judge")), clipJudge, targetJudge);
+    CHECK(jud.lstRefMismatch == QStringList{QStringLiteral("参与节点")});
+    CHECK(jud.params.keys().isEmpty());
+    // 20260927 ZJH D1-R4：稀疏配方——没写的引用按规格缺省（卡尺缺省读 图像源.image）比，两个方向都对
+    quartz::abi::ParamSet clipSparse;
+    clipSparse.set(QStringLiteral("threshold"), 35.0);   // 没写 imageFrom：实际读 图像源.image
+    const ParamTransplant cal3 = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clipSparse, targetSame);
+    CHECK(cal3.lstRefMismatch == QStringList{QStringLiteral("输入图键")});   // 原先漏拒：目标读的是 预处理.image
+    quartz::abi::ParamSet clipExplicit;
+    clipExplicit.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    clipExplicit.set(QStringLiteral("threshold"), 35.0);
+    const ParamTransplant cal4 = planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clipExplicit, quartz::abi::ParamSet());
+    CHECK(cal4.lstRefMismatch.isEmpty());   // 原先误拒：目标没写 imageFrom，同样读 图像源.image
+    CHECK(cal4.params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(35.0));
+    // 20260927 ZJH D1-R4：引用按格式归一后比——只抹写法差异（空白、分配表键顺序与缩进），读谁不同照样拒
+    quartz::abi::ParamSet clipMulti;
+    clipMulti.set(QStringLiteral("imageFrom"), QStringLiteral("相机A.image, 相机B.image"));
+    quartz::abi::ParamSet targetMulti;
+    targetMulti.set(QStringLiteral("imageFrom"), QStringLiteral("相机A.image,相机B.image"));
+    CHECK(planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clipMulti, targetMulti).lstRefMismatch.isEmpty());
+    quartz::abi::ParamSet targetSwap;
+    targetSwap.set(QStringLiteral("imageFrom"), QStringLiteral("相机B.image,相机A.image"));   // 顺序就是通道顺序：不同
+    CHECK(planParamTransplant(QStringLiteral("Caliper"), reg().paramSpecs(QStringLiteral("Caliper")), clipMulti, targetSwap).lstRefMismatch
+          == QStringList{QStringLiteral("输入图键")});
+    quartz::abi::ParamSet clipPlc;
+    clipPlc.set(QStringLiteral("rows"), QStringLiteral("[ {\"scale\": 100, \"key\" : \"找圆.diameter\"} ]"));   // 用户手写：有空白、键在后
+    quartz::abi::ParamSet targetPlc;
+    targetPlc.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"找圆.diameter\",\"scale\":100}]"));   // 改名又改回后的紧凑重排
+    CHECK(planParamTransplant(QStringLiteral("PlcWrite"), reg().paramSpecs(QStringLiteral("PlcWrite")), clipPlc, targetPlc).lstRefMismatch.isEmpty());
+    quartz::abi::ParamSet targetPlc2;
+    targetPlc2.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"找圆.diameter\",\"scale\":10}]"));   // 真不同（倍率）
+    CHECK(planParamTransplant(QStringLiteral("PlcWrite"), reg().paramSpecs(QStringLiteral("PlcWrite")), clipPlc, targetPlc2).lstRefMismatch
+          == QStringList{QStringLiteral("输出分配表")});
+    quartz::abi::ParamSet clipSrc;
+    clipSrc.set(QStringLiteral("imageFile"), QStringLiteral("D:/a.bmp"));
+    const ParamTransplant src = planParamTransplant(QStringLiteral("ImageSource"), reg().paramSpecs(QStringLiteral("ImageSource")), clipSrc, quartz::abi::ParamSet());
+    CHECK(src.params.keys().isEmpty());
+    CHECK(src.lstFileLike.size() == 1);   // 文件类
+}
+

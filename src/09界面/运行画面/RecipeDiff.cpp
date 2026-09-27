@@ -3,6 +3,8 @@
 #include "PathExpand.h"   // 20260925 ZJH abi::resolveRecipePath：资产相对路径挂在方案目录下，与算子读文件同一口径
 #include "RecipeDoc.h"    // 20260925 ZJH flowNameOf：两边的流程身份
 #include "TemplateBundle.h"   // 20260926 ZJH B7 后半：templateParamGroups——跟着模板走的参数组不推
+#include "NodeRefs.h"         // 20260926 ZJH D1-R3：planParamTransplant 认节点引用键
+#include <QHash>
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -181,6 +183,75 @@ void explainHiddenDiff(const QVariant& va, const QVariant& vb, QString* pA, QStr
 }
 
 }   // namespace
+
+bool paramPushable(const abi::ParamSpec& spec) {
+    return pushableSpec(spec);   // 20260926 ZJH D1-A2：对外只露这一个名字，规则仍只有匿名空间里那一份
+}
+
+namespace {
+
+// 20260927 ZJH D1-R4：引用值按格式归一，只抹掉**不改变读谁**的写法差异——空白、PLC 分配表的键顺序与缩进。
+// 分隔项的先后不动（多键输入图的顺序就是通道顺序）；模板文字原样（常量文字本身就是发出去的内容）；
+// 分配表解析不了就按原串比（坏 JSON 两边原样相同才算相同）
+QString canonRefValue(vision::NodeRefFormat format, const QString& strValue) {
+    // 按分隔符拆开、逐项去空白再拼回
+    const auto fnTrimList = [&strValue](QChar chSep) {
+        QStringList lst = strValue.split(chSep);
+        for (QString& s : lst) s = s.trimmed();   // 「a.image, b.image」与「a.image,b.image」读的是同两张图
+        return lst.join(chSep);
+    };
+    switch (format) {
+    case vision::NodeRefFormat::FieldRefList:
+        return fnTrimList(QLatin1Char(','));   // 输入图键：逗号分隔
+    case vision::NodeRefFormat::NameList:
+        return fnTrimList(QLatin1Char(';'));   // 判定参与节点：分号分隔
+    case vision::NodeRefFormat::BareName:
+    case vision::NodeRefFormat::FieldRef:
+        return strValue.trimmed();   // 单个名 / 单个「名.字段」（或填的数字）
+    case vision::NodeRefFormat::JsonRowsKey: {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError) return strValue;   // 解析不了：原串
+        return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));   // QJsonObject 键有序，紧凑重排后键顺序与空白都一致
+    }
+    case vision::NodeRefFormat::Template:
+        return strValue;   // 模板文字就是发出去的内容，差一个空格也是真不同
+    }
+    return strValue;   // 新加的格式没在上面登记：按原串比（只会多拒，不会漏拒）
+}
+
+}   // namespace
+
+ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip,
+                                    const abi::ParamSet& targetEffective) {
+    // 20260926 ZJH D1-R3：这个算子类型有哪些键装着节点引用（类型为空的登记 = 所有类型都有，比如输入图键）
+    // 20260927 ZJH D1-R4：连同格式一起记，比较前按格式归一
+    QHash<QString, vision::NodeRefFormat> mapRefKeys;
+    for (const vision::NodeRefSlot& slot : vision::nodeRefSlots()) {
+        if (slot.strType.isEmpty() || slot.strType == strType) mapRefKeys.insert(slot.strKey, slot.format);
+    }
+    ParamTransplant plan;
+    for (const abi::ParamSpec& spec : vecSpecs) {
+        const QString strName = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;   // 提示里说中文名
+        const auto itRef = mapRefKeys.constFind(spec.strKey);
+        if (itRef != mapRefKeys.cend()) {
+            // 引用不写；与目标不同就记下（调用方整次不粘）。两边都是草稿名空间。
+            // 20260927 ZJH D1-R4：两边**都按规格缺省补齐**再比，且不因剪贴里没有这个键就跳过——稀疏配方里没写的引用按缺省在跑
+            // （随仓库发的示例配方里吃图节点都没写 imageFrom），原先剪贴缺键就不比（漏拒：按原图调的阈值粘到读预处理图的节点上），
+            // 目标缺键就当空串（误拒：两个都读图像源的节点被说成上游不同）
+            const QString strClip = clip.contains(spec.strKey) ? clip.value(spec.strKey).toString() : spec.varDefault.toString();
+            const QString strTarget = targetEffective.contains(spec.strKey) ? targetEffective.value(spec.strKey).toString()
+                                                                           : spec.varDefault.toString();
+            // 20260927 ZJH D1-R4：按格式归一后比——PLC 分配表改名又改回会被紧凑重排，字面不同、读的还是同一批节点
+            if (canonRefValue(itRef.value(), strClip) != canonRefValue(itRef.value(), strTarget)) plan.lstRefMismatch << strName;
+            continue;
+        }
+        if (!clip.contains(spec.strKey)) continue;   // 剪贴内容里没有：不碰
+        if (!pushableSpec(spec)) { plan.lstFileLike << strName; continue; }
+        plan.params.set(spec.strKey, clip.value(spec.strKey));
+    }
+    return plan;
+}
 
 QString assetFileId(const QString& strAssetPath) {
     QFile file(abi::resolveRecipePath(strAssetPath));

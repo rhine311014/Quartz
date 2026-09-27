@@ -627,7 +627,9 @@ int main(int argc, char* argv[]) {
     QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &window,
                      [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
     QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &editor,
-                     [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
+                     [&editor](const QString& strStation, const QString& strNode, const QString& strKey) {
+                         editor.onExternalParamCommitted(strStation, strNode, strKey);   // 20260926 ZJH D1-A1：带着键转过去——改了输入图键要撤掉画布的待应用绑定
+                     });
     // 反向：编辑器改了参数 → 设置窗口重读。它可能正开着同一个节点（用户从编辑器点「训练」进来、又切回编辑器
     // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
     QObject::connect(&editor, &quartz::ui::FlowEditController::paramCommitted, &setup,
@@ -637,7 +639,9 @@ int main(int argc, char* argv[]) {
     QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &setup,
                      [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
     QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &editor,
-                     [&editor](const QString&, const QString&, const QString&) { editor.refreshParams(); });
+                     [&editor](const QString& strStation, const QString& strNode, const QString& strKey) {
+                         editor.onExternalParamCommitted(strStation, strNode, strKey);   // 20260926 ZJH D1-A1：带着键转过去——改了输入图键要撤掉画布的待应用绑定
+                     });
     // 20260907 ZJH Solution::replaceFlow 成功那一刻同步回调（调用线程执行，即界面主线程）：运行画面据此清掉
     // 这个工位的显示缓存、重播种左栏节点表。此刻方案里的 flow 已经是新的，但下面 assembleAndStart() 真正把
     // 运行接上还要再等一步——FlowEditController::applyTopology 先 replaceFlow 后调 fnApplyTopology（即上面

@@ -63,3 +63,25 @@ TEST_CASE("FlowReorder: 首尾与分叉/汇合处拒绝并说明") {
     REQUIRE(plan.vecAdd.size() == 1);
     CHECK(has(plan.vecAdd, "A", "X"));
 }
+
+// 20260927 ZJH P4-R4：换位牵扯到的连线有重复的（手写 / 外部导入的配方才会有）——拒绝并点名，让用户先删掉多余的一根。
+// 原位换边遇到重复边怎么做都不对（判作废留旧边、只删不换则撤销回不全），不在换位里硬撑
+TEST_CASE("P4-R4: 换位牵扯到重复连线时拒绝并点名") {
+    Flow f = chain();   // X → A → B → Y
+    f.edges.push_back({"X", "A"});   // X → A 两根
+    QString strErr;
+    CHECK_FALSE(planSwapInChain(f, QStringLiteral("B"), true, nullptr, &strErr));
+    CHECK(strErr.contains(QStringLiteral("重复")));
+    CHECK(strErr.contains(QStringLiteral("「X」→「A」")));
+    Flow g = chain();
+    g.edges.push_back({"B", "Y"});   // B → Y 两根：出边一侧同样拒绝
+    CHECK_FALSE(planSwapInChain(g, QStringLiteral("A"), false, nullptr, &strErr));
+    CHECK(strErr.contains(QStringLiteral("「B」→「Y」")));
+    // 不牵扯重复边的换位照常：Y 之后还连着别处的重复边不影响
+    Flow h = chain();
+    FlowNode z; z.strName = QStringLiteral("Z"); z.strType = QStringLiteral("T");
+    h.nodes.push_back(z);
+    h.edges.push_back({"Y", "Z"});
+    h.edges.push_back({"Y", "Z"});
+    CHECK(planSwapInChain(h, QStringLiteral("B"), true, nullptr, &strErr));
+}

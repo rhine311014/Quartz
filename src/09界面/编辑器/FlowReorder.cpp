@@ -41,6 +41,16 @@ bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp,
     for (const QString& p : lstIn) plan.vecRemove.push_back({p, strA});
     plan.vecRemove.push_back({strA, strB});
     for (const QString& s : lstOut) plan.vecRemove.push_back({strB, s});
+    // 20260927 ZJH P4-R4：换位牵扯到的连线里有重复的——拒绝并点名。只有手写 / 外部导入的配方会有（Flow::fromJson / validate 不去重，
+    // 编辑器自己的连线拒收重复）。原位换边遇到重复边怎么做都不对：第二条的新边已在，判作废会留下旧边（多一根线、还可能成了首前驱），
+    // 只删不换则撤销时重复边回不全、再重做 / 撤销会把旧边追加到末尾、改掉首前驱。让用户先删掉多余的那根，干净
+    for (qsizetype i = 0; i < plan.vecRemove.size(); ++i) {
+        for (qsizetype j = 0; j < i; ++j) {
+            if (plan.vecRemove[i].strFrom != plan.vecRemove[j].strFrom || plan.vecRemove[i].strTo != plan.vecRemove[j].strTo) continue;
+            if (pErr) *pErr = QStringLiteral("「%1」→「%2」有两根重复的连线，先删掉多余的一根再调顺序").arg(plan.vecRemove[i].strFrom, plan.vecRemove[i].strTo);
+            return false;
+        }
+    }
     for (const QString& p : lstIn) plan.vecAdd.push_back({p, strB});   // P* → B
     plan.vecAdd.push_back({strB, strA});                                // B → A
     for (const QString& s : lstOut) plan.vecAdd.push_back({strA, s});  // A → S*
