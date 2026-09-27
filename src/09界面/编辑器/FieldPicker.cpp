@@ -1,5 +1,6 @@
 #include "FieldPicker.h"
 
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：数值口径与引用体检共用 fieldKindOf
 #include "NodeRefs.h"
 
 #include <QHash>
@@ -8,20 +9,6 @@
 #include <QSet>
 
 namespace quartz::ui {
-
-namespace {
-// 20260925 ZJH 数值类的 QMetaType。bool 也算——判定可以拿"有没有找到"当 0/1 比
-bool isNumericType(int nType) {
-    switch (nType) {
-    case QMetaType::Double: case QMetaType::Float:
-    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
-    case QMetaType::Short: case QMetaType::UShort: case QMetaType::Bool:
-        return true;
-    default:
-        return false;
-    }
-}
-}   // namespace
 
 QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
     // 入边表：谁 → 我
@@ -66,7 +53,7 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
             c.strDisplay = fd.strDisplay;
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
-            c.bNumeric = isNumericType(fd.nType);
+            c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;   // 20260927 ZJH ②：与引用体检同一口径（含 Bool）
             if (bNumericOnly && !c.bNumeric) continue;
             vec.push_back(c);
         }

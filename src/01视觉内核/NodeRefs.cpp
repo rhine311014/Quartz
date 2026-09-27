@@ -1,6 +1,8 @@
 // 20260925 ZJH A3b：见 NodeRefs.h 头注
 #include "NodeRefs.h"
 
+#include "ToolRegistry.h"   // 20260927 ZJH ②：有效值要取规格缺省
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,16 +13,32 @@ namespace quartz::vision {
 
 namespace {
 
+// 20260927 ZJH ②：「名.字段」按**最后一个点**切成名与字段（字段是简单标识符，不含点；节点名可以带点）。
+// 不是这个形状（没有点、点在最前）返回 false。改写（renameFieldRef）与列出（refsIn）共用这一处，两边判得永远一样
+bool splitFieldRef(const QString& strRef, QString* pName, QString* pField) {
+    const QString strTrim = strRef.trimmed();
+    const int nDot = strTrim.lastIndexOf(QLatin1Char('.'));
+    if (nDot <= 0) return false;                     // 不是「名.字段」这个形状（例如规则右边填的是数字「12」）
+    if (pName) *pName = strTrim.left(nDot);
+    if (pField) *pField = strTrim.mid(nDot + 1);
+    return true;
+}
+
+// 20260925 ZJH 发送结果模板里的 {…} 占位符。改写与列出共用这一个正则
+const QRegularExpression& templateRe() {
+    static const QRegularExpression s_re(QStringLiteral("\\{([^{}]+)\\}"));
+    return s_re;
+}
+
 // 20260925 ZJH 「名.字段」里把名换掉。名与字段按**最后一个点**切：字段是简单标识符，不含点；
 // 名映射里没有就原样返回。整词比较——「卡尺阵列.width」的名是「卡尺阵列」，与「卡尺」不相等，碰不到
 QString renameFieldRef(const QString& strRef, const NodeNameMap& mapName) {
-    const QString strTrim = strRef.trimmed();
-    const int nDot = strTrim.lastIndexOf(QLatin1Char('.'));
-    if (nDot <= 0) return strRef;                    // 不是「名.字段」这个形状（例如规则右边填的是数字）：不动
-    const QString strName = strTrim.left(nDot);
+    QString strName;
+    if (!splitFieldRef(strRef, &strName, nullptr)) return strRef;   // 不是「名.字段」这个形状（例如规则右边填的是数字）：不动
     const auto it = mapName.constFind(strName);
     if (it == mapName.cend()) return strRef;
-    return it.value() + strTrim.mid(nDot);           // 新名 + 「.字段」
+    const QString strTrim = strRef.trimmed();
+    return it.value() + strTrim.mid(strTrim.lastIndexOf(QLatin1Char('.')));   // 新名 + 「.字段」
 }
 
 // 20260925 ZJH 按分隔符拆开逐项改写；**一项都没变就返回原串**——不能因为拆了又拼把空白"规范化"掉，
@@ -52,11 +70,10 @@ QString rewriteOne(NodeRefFormat format, const QString& strValue, const NodeName
         });
     case NodeRefFormat::Template: {
         // 20260925 ZJH {名.字段} 逐个改；内建占位符 {station} {seq} {partNo} {result} 没有点号，renameFieldRef 原样返回
-        static const QRegularExpression s_re(QStringLiteral("\\{([^{}]+)\\}"));
         QString strOut;
         qsizetype nLast = 0;
         bool bChanged = false;
-        auto itMatch = s_re.globalMatch(strValue);
+        auto itMatch = templateRe().globalMatch(strValue);
         while (itMatch.hasNext()) {
             const QRegularExpressionMatch m = itMatch.next();
             const QString strInner = m.captured(1);
@@ -119,13 +136,29 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
     return s_vec;
 }
 
-QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const NodeNameMap& mapName) {
+QString effectiveRefValue(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry) {
+    QString strValue;
+    if (params.contains(strKey)) {
+        strValue = params.value(strKey).toString();   // 写了：取写的
+    } else if (pRegistry) {
+        for (const abi::ParamSpec& spec : pRegistry->paramSpecs(strType)) {
+            if (spec.strKey == strKey) { strValue = spec.varDefault.toString(); break; }   // 没写：规格缺省（与算子缺键时的回退同一口径）
+        }
+    }
+    // 20260927 ZJH 去模糊的 imageFrom 空串 = 读「图像源.image」（DeblurParams 的回退），与算子同口径
+    if (strValue.isEmpty() && strKey == QLatin1String("imageFrom") && strType == QLatin1String("Deblur")) strValue = QStringLiteral("图像源.image");
+    return strValue;
+}
+
+QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const NodeNameMap& mapName, const ToolRegistry* pRegistry) {
     QStringList lstChanged;
     if (mapName.isEmpty()) return lstChanged;
     for (const NodeRefSlot& slot : nodeRefSlots()) {
         if (!slot.strType.isEmpty() && slot.strType != strType) continue;   // 这个键不属于这个算子
-        if (!params.contains(slot.strKey)) continue;
-        const QString strOld = params.value(slot.strKey).toString();
+        // 20260927 ZJH ②：没写的键——不带注册表时照旧跳过；带注册表时按有效值（规格缺省）改，碰到了才写成显式键
+        if (!params.contains(slot.strKey) && !pRegistry) continue;
+        const QString strOld = effectiveRefValue(strType, params, slot.strKey, pRegistry);
+        if (strOld.isEmpty()) continue;   // 没有可改的引用
         const QString strNew = rewriteOne(slot.format, strOld, mapName);
         if (strNew == strOld) continue;
         params.set(slot.strKey, strNew);
@@ -134,7 +167,7 @@ QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const
     return lstChanged;
 }
 
-QStringList nodesReferencing(const Flow& flow, const QString& strName) {
+QStringList nodesReferencing(const Flow& flow, const QString& strName, const ToolRegistry* pRegistry) {
     // 20260925 ZJH 复用改写的解析：把 strName 映射成一个不可能是节点名的哨兵，看谁的参数"会被改"——
     // 解析规则只写一份，查引用与改引用永远是同一个判据
     const NodeNameMap mapProbe{{strName, QStringLiteral("\x01probe")}};
@@ -142,9 +175,91 @@ QStringList nodesReferencing(const Flow& flow, const QString& strName) {
     for (const FlowNode& n : flow.nodes) {
         if (n.strName == strName) continue;   // 自己引用自己不算（也不该发生）
         abi::ParamSet params = n.params;
-        if (!rewriteNodeRefs(n.strType, params, mapProbe).isEmpty()) lst << n.strName;
+        if (!rewriteNodeRefs(n.strType, params, mapProbe, pRegistry).isEmpty()) lst << n.strName;
     }
     return lst;
+}
+
+QVector<NodeRefTarget> refsIn(NodeRefFormat format, const QString& strValue) {
+    QVector<NodeRefTarget> vec;   // 按值里出现的先后
+    // 一项「名.字段」：是这个形状才收
+    const auto fnField = [&vec](const QString& strItem) {
+        NodeRefTarget t;
+        if (splitFieldRef(strItem, &t.strNode, &t.strField)) vec.push_back(t);
+    };
+    // 一项整节点名：去空白后非空才收
+    const auto fnName = [&vec](const QString& strItem) {
+        const QString strName = strItem.trimmed();
+        if (!strName.isEmpty()) vec.push_back(NodeRefTarget{strName, QString()});
+    };
+    switch (format) {
+    case NodeRefFormat::FieldRef:
+        fnField(strValue);   // 单个「名.字段」
+        break;
+    case NodeRefFormat::FieldRefList:
+        for (const QString& s : strValue.split(QLatin1Char(','))) fnField(s);   // 多键输入图：逗号分隔，与改写同一分隔符
+        break;
+    case NodeRefFormat::BareName:
+        fnName(strValue);   // 整个值就是一个节点名
+        break;
+    case NodeRefFormat::NameList:
+        for (const QString& s : strValue.split(QLatin1Char(';'))) fnName(s);    // 判定 useNodes：分号分隔
+        break;
+    case NodeRefFormat::Template: {
+        auto itMatch = templateRe().globalMatch(strValue);
+        while (itMatch.hasNext()) fnField(itMatch.next().captured(1));   // 内建占位符没有点号，fnField 天然跳过
+        break;
+    }
+    case NodeRefFormat::JsonRowsKey: {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) break;   // 解析不了：不在这里报（算子自己会报）
+        for (const QJsonValue& v : doc.array()) fnField(v.toObject().value(QStringLiteral("key")).toString());
+        break;
+    }
+    }
+    return vec;
+}
+
+QStringList refItemsIn(NodeRefFormat format, const QString& strValue) {
+    QStringList lst;   // 去首尾空白、非空的原始项
+    const auto fnAdd = [&lst](const QString& s) {
+        const QString t = s.trimmed();
+        if (!t.isEmpty()) lst << t;
+    };
+    switch (format) {
+    case NodeRefFormat::FieldRef:
+    case NodeRefFormat::BareName:
+        fnAdd(strValue);   // 整个值一项
+        break;
+    case NodeRefFormat::FieldRefList:
+        for (const QString& s : strValue.split(QLatin1Char(','))) fnAdd(s);
+        break;
+    case NodeRefFormat::NameList:
+        for (const QString& s : strValue.split(QLatin1Char(';'))) fnAdd(s);
+        break;
+    case NodeRefFormat::Template: {
+        auto itMatch = templateRe().globalMatch(strValue);
+        while (itMatch.hasNext()) fnAdd(itMatch.next().captured(1));   // 内建占位符也在里面，由调用方分辨
+        break;
+    }
+    case NodeRefFormat::JsonRowsKey: {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) break;   // 表坏了另有检查，这里不拆
+        for (const QJsonValue& v : doc.array()) fnAdd(v.toObject().value(QStringLiteral("key")).toString());
+        break;
+    }
+    }
+    return lst;
+}
+
+QVector<NodeRefSlot> refSlotsFor(const QString& strType) {
+    QVector<NodeRefSlot> vec;
+    for (const NodeRefSlot& slot : nodeRefSlots()) {
+        if (slot.strType.isEmpty() || slot.strType == strType) vec.push_back(slot);   // 类型为空 = 所有类型都有
+    }
+    return vec;
 }
 
 QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew) {

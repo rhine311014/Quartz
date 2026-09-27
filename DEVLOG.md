@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 09:48 - 节点引用编辑期体检（纯逻辑层）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestNodeRefCheck.cpp`（新增）, `src/tests/TestNodeRefs.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的第二块。实现前设计经对抗评审（wf_ea9bf06e-390，24 条，基本全采纳）。NodeRefs 加 refsIn / refItemsIn / refSlotsFor（与改写共用同一个切分函数与模板正则）、effectiveRefValue（没写取规格缺省，去模糊空串同算子口径），rewriteNodeRefs / nodesReferencing 可带注册表按有效值工作（补 B2 的缺口：稀疏节点靠缺省读图像源，改名同步原先一个都改不到）。新增 checkNodeRefs：节点不在 / 缺省占位（同槽合并）/ 写法（数字、非「节点.字段」、首尾空白、模板占位符、PLC 表坏行）/ 必填槽 / 依赖键藏起来的槽不查 / 执行顺序（按 topoOrder：下游与无连线排后 Error，无连线排前 Warning）/ 停用（持有者降级、目标停用标量读不到、图按转发判据）/ 字段与种类（要数值给了图才 Error，文本与多值提醒）/ 判定只填一侧挂空侧、前面规则值可引用 / 类型未登记只报一条。字段种类 K1 约定法 fieldKindOf，挑选器改用它。用例 9 条（随仓库全部方案零 Error、种类守护白名单），16 个变异各有用例变红
+- **关联功能**: 流程编辑器 / 引用
+
 ### 08:53 - 文件格式版本：比程序新就拒绝
 - **修改文件**: `src/01视觉内核/FileFormat.h/.cpp`（新增）, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestRecipeManager.cpp`
 - **修改类型**: 新增
