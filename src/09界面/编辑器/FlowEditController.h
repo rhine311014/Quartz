@@ -97,6 +97,19 @@ public:
     // 上一个人留下的红字和「仍然写入」会原样等着下一个人点
     void discardPendingParamForce();
 
+    // 20260927 ZJH ③ P3（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：试跑通信，组合根注入。
+    //   fnDryRun            —— 每次试跑请求造一份校验件（按方案 comm 段）；空 = 不注入，试跑照旧不碰通信
+    //   fnOpenLive          —— 打开「试跑真发」时建试跑自有的真通道池（只建能主动去连的主站）
+    //   fnProductionRunning —— 产线此刻在不在跑（在跑时一律只拦截，也打不开开关）
+    //   bSlaveProcess       —— 本进程是从机：它的流程由主机推送，开关置灰
+    void setTrialComm(TrialDryRunFn fnDryRun, TrialLiveOpenFn fnOpenLive, std::function<bool()> fnProductionRunning, bool bSlaveProcess);
+    // 20260927 ZJH ③ P3：系统事件复位「试跑真发」（产线启动、换型、换人、退出调机、程序退出）：**先**撤销令牌（在途那一轮剩下的
+    // 通信改走拦截）、再丢池、审计写原因（记在「系统（真发复位）」名下，原因里带打开它的人）。没开着就什么都不做
+    void resetTrialSend(const QString& strWhy);
+    // 20260927 ZJH ③ P3：程序退出前（事件循环已停）：复位并等在途的真发调用做完，最多 nWaitMs——真发的审计要在日志停掉之前写出去
+    void shutdownTrialSend(int nWaitMs);
+    bool trialSendOn() const { return m_pLive != nullptr; }   // 「试跑真发」此刻开着没有
+
     FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
     // 20260909 ZJH U1-d Task 3：原来这里还有 `using SoftTriggerFn` 与 setSoftTrigger——「试跑一帧」曾经是"给
@@ -223,6 +236,8 @@ private slots:
     // 执行器那边有退化规则（拓扑变了、上游没跑过就自动跑整条），这里只管把请求发出去
     void onRunOnlyNode(const QString& strNode);
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
+    // 20260927 ZJH ③ P3：工具栏「试跑真发」开关被点：想打开要过忙态 / 产线 / 口令复核 / 确认框，起池可能失败；想关闭立即关
+    void onLiveToggleRequested(bool bWant);
 
 private:
     // 20260907 ZJH 「草稿脏了却要离开当前草稿」时的三选一。工位切换、openStation 换工位、关窗三处都要问同一个
@@ -238,8 +253,14 @@ private:
     // 组装、忙态处理、按钮与提示的收放全部相同；分成两份迟早会有一处改了另一处没改
     // 20260926 ZJH P3 复查 R14：bSelectTarget = 过完闸门后把目标节点选中。只有用户点出来的两个入口（运行到此 / 只运行此节点）
     // 传真；改参自动重跑传假——那时用户可能已经点了别的节点，选中被拽回去等于撤销了他刚才那一下
+    // 20260927 ZJH ③ P3：origin = 谁发起的。只有用户点出来的三个入口（试跑一帧 / 运行到此 / 只运行此节点）传 User，
+    // 改参自动重跑用缺省 Auto——Auto 任何时候都只拦截，漏传参数时站在安全一侧（bSelectTarget 不能拿来兼这个：
+    // 「试跑一帧」不换选中，却是最该能真发的入口）
     void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
-                  bool bSelectTarget = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个
+                  bool bSelectTarget = false, TrialOrigin origin = TrialOrigin::Auto);   // 20260918 ZJH strOnly 非空 = 只跑这一个
+    // 20260927 ZJH ③ P3：关掉「试跑真发」：先撤销令牌、再丢池、停两个计时器、开关弹起、审计。bBySystem = 系统事件（审计记在「系统」名下）
+    void closeTrialSend(const QString& strWhy, bool bBySystem);
+    void refreshLiveStatus();   // 20260927 ZJH ③ P3：每秒刷一次芯片上的「主站 N 条 / 已连 M 条」
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
     // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。
     // 第三个（图上编辑收尾时把自动加的冻结还回去）随控制器一起搬走了：编辑器不再有图上编辑会话，也就不再有
@@ -356,6 +377,20 @@ private:
     void             scheduleAutoRun(const QString& strNode);
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
+
+    // 20260927 ZJH ③ P3：试跑通信（见 setTrialComm）
+    TrialDryRunFn                     m_fnTrialDryRun;          // 每次请求造校验件；空 = 不注入
+    TrialLiveOpenFn                   m_fnTrialOpenLive;        // 打开试跑自有真通道池
+    std::function<bool()>             m_fnProductionRunning;    // 产线此刻在不在跑
+    bool                              m_bSlaveProcess = false;  // 本进程是从机
+    std::shared_ptr<abi::ICommAccess> m_pLive;                  // 「试跑真发」开着时的试跑自有池；空 = 关着
+    std::function<QString(bool*)>     m_fnLiveStatus;           // 池状态一句话
+    std::shared_ptr<TrialLiveGate>    m_pLiveGate;              // 这一次打开对应的撤销令牌（随请求交给执行器）
+    std::shared_ptr<TrialLiveGate>    m_pLastLiveGate;          // 最近一次的令牌：关掉之后仍留着，退出时等它的在途调用归零
+    QString                           m_strLiveOwner;           // 打开它的人（系统复位时写进审计原因）
+    QTimer*                           m_pLiveDisarm = nullptr;       // 10 分钟没有真发自动关（与闲置登出设置无关，那个缺省是关的）
+    QTimer*                           m_pLiveStatusTimer = nullptr;  // 开着时每秒刷一次芯片
+    QVector<TrialOutput>              m_vecLastOutputs;         // 上一次本地试跑的通信记录（结果页按节点列）
 };
 
 }

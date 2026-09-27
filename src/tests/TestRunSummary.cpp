@@ -119,4 +119,16 @@ TEST_CASE("A6 清单底部合计: 整条才写 OK/NG，节点数只数真跑了�
         res.bOk = false;
         CHECK(flowRunFooter(res, QString()).strText.isEmpty());
     }
+    SUBCASE("③ P3：常驻这一行带上通信小结（提示区 5 秒就清，这里是唯一常驻的「这一轮拦下 / 发出了几条」）") {
+        LocalRunResult res = okRun(vecNodes, 38200, true);
+        TrialOutput w;   // 拦下的写
+        w.kind = TrialOutput::Kind::WriteWords;
+        TrialOutput s;   // 真发的发
+        s.kind = TrialOutput::Kind::SendBytes;
+        s.bLive = true;
+        res.outputs << w << s;
+        CHECK(flowRunFooter(res, QString()).strText
+              == QStringLiteral("本地试跑 OK · 2 个节点 · 38.2 ms · 拦下 1 条输出（未发送）、已发出 1 条（真发）"));
+        CHECK(flowRunFooter(res, QStringLiteral("卡尺")).strText.endsWith(QStringLiteral(" · 拦下 1 条输出（未发送）、已发出 1 条（真发）")));
+    }
 }

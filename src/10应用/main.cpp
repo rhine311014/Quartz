@@ -63,6 +63,7 @@
 #include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
 #include <QTimer>
 #include "SolutionAssembler.h"
+#include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
@@ -394,6 +395,11 @@ int main(int argc, char* argv[]) {
     // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
     // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
     quartz::ui::NodeSetupWindow setup(solution, registry);
+    // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
+    // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
+    // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。
+    // 捕获 editor 的引用是安全的：editor 比 assembler 后构造、先析构，而 main() 在 editor 析构之后不再 startAll
+    assembler.setBeforeStartHook([&editor] { editor.resetTrialSend(QStringLiteral("产线启动")); });
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
     // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
     // 排在这一整段连线之后，这不是新引入的顺序要求：startAll() 一旦返回，相机/工位线程立刻开始产帧并经
@@ -824,6 +830,14 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ② 复查 R3：节点设置窗口那份面板同一条规矩（同级换人不降权、窗口不关，K8 只接了编辑器）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
                      [&setup](const QString&, quartz::ui::Role) { setup.discardPendingParamForce(); });
+    // 20260927 ZJH ③ P3：换人（注销 / 闲置降权 / 另一人登录）就关掉「试跑真发」——它是打开它的那个人在那一刻的决定。
+    // 审计记在「系统（真发复位）」名下、原因里带新登录的人（此刻 Audit 的当前用户已是新的那位，见上面第一条连接）
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
+                     [&editor](const QString& strUser, quartz::ui::Role) { editor.resetTrialSend(QStringLiteral("换人：%1 登录").arg(strUser)); });
+    // 20260927 ZJH ③ P3：退出调机态就关掉「试跑真发」（生产态看不到编辑器，开关留着就是个没人看得见的待发状态）
+    QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
+        if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"));
+    });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
     // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对
@@ -937,6 +951,7 @@ int main(int argc, char* argv[]) {
     // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
     // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
+        editor.resetTrialSend(QStringLiteral("程序退出"));   // 20260927 ZJH ③ P3：先关「试跑真发」（留痕要赶在日志停掉之前）
         // 20260922 ZJH 窗口收敛第③步：编辑器已经不是窗口了（部件归运行画面摆），close() 对它没有意义。
         // 改成显式调 requestClose()——草稿脏就问三选一、欠重建说一句、脏了存盘，一件不少。
         // 返回值这里**有意丢弃**：主窗口已经在关了，此刻没有"中止关闭"这条路可走
@@ -1033,6 +1048,32 @@ int main(int argc, char* argv[]) {
     } else {
         window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
     }
+    // 20260927 ZJH ③ P3（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：试跑通信接线。
+    // 校验件每次试跑请求按**当前**方案的 comm 段新建一份（换型后 solution.comm 变了，按引用捕获读到的就是新的）；
+    // 编辑器另拿「打开试跑真发」的取法：只在产线停着时建试跑自有池（只含能主动去连的主站）。节点设置窗口与图集批跑只拿校验件——
+    // 它们一律只拦截、不真发
+    const quartz::ui::TrialDryRunFn fnTrialDryRun = [&solution] { return quartz::app::makeCommDryRun(solution.comm); };
+    editor.setTrialComm(
+        fnTrialDryRun,
+        [&solution, &assembler](QString* pErr) {
+            quartz::ui::TrialLiveHandle handle;   // 空 = 没打开
+            if (assembler.started()) {            // 编辑器那边查过一次，这里再核：试跑池与产线池不能同时连着同一台 PLC
+                if (pErr) *pErr = QStringLiteral("产线正在运行：先停线");
+                return handle;
+            }
+            const std::shared_ptr<quartz::comm::CommPool> pPool = quartz::app::openTrialLivePool(solution.comm, pErr);
+            if (!pPool) return handle;
+            handle.pAccess = pPool;
+            const std::weak_ptr<quartz::comm::CommPool> wpPool = pPool;   // 状态只看、不续命：关开关时池要能真的析构
+            handle.fnStatus = [wpPool](bool* pbAllConnected) {
+                const std::shared_ptr<quartz::comm::CommPool> pAlive = wpPool.lock();
+                return pAlive ? quartz::app::trialLivePoolStatus(*pAlive, pbAllConnected) : QString();
+            };
+            return handle;
+        },
+        [&assembler] { return assembler.started(); }, bIsSlave);
+    setup.setTrialDryRunProvider(fnTrialDryRun);
+    batchRunner.setTrialDryRunProvider(fnTrialDryRun);
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
     // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
     // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。
@@ -1135,6 +1176,9 @@ int main(int argc, char* argv[]) {
                      [&setup] { setup.abandonForNewSolution(); });
     // 20260926 ZJH P3 复查 R11：在途的图集批次作废（见 bBatchStale 的注释）。只在真有批次在跑时置标记，
     // 否则会把换型之后用户起的第一批吞掉
+    // 20260927 ZJH ③ P3：换型就关掉「试跑真发」（试跑池是按旧方案的 comm 段建的）。产线重新起来时启动前钩子也会关，
+    // 这里多挂一次是为了产线原本停着、换型不拉起产线的情形
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型")); });
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
         if (!batchRunner.busy()) return;
         bBatchStale = true;
@@ -1250,6 +1294,9 @@ int main(int argc, char* argv[]) {
         aggregateTimer.start(100);
     }
     const int nExit = app.exec();
+    // 20260927 ZJH ③ P3：事件循环已停——关掉「试跑真发」并等在途的真发调用做完（最多 3 s），真发的审计要赶在
+    // shutdownFoundation 停日志之前写出去；排在停产线之前，与「先收试跑池、再动产线」同一个次序
+    editor.shutdownTrialSend(3000);
     // 20260904 ZJH 缺陷 2 复核：用户可能已经按过界面上的「停止」，这一句于是成了第二次 stopAll()——安全。
     // stopAll() 幂等：SimCamera::stopGrab 首句 `m_bGrabbing.exchange(false)` 为假直接返回，
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。

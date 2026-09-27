@@ -22,6 +22,12 @@ void PermGuard::logout() {
     emit userChanged(m_strUser, m_role);
 }
 
+bool PermGuard::reconfirm(Capability cap) {
+    if (!m_fnElevate) return false;          // 没有登录框可弹：不能确认身份，一律拒
+    if (!m_fnElevate(cap)) return false;     // 用户取消或口令不对
+    return can(cap);                         // 登上的账号也得真有这个能力（操作员登操作员不算）
+}
+
 bool PermGuard::require(Capability cap) {
     if (can(cap)) return true;
     if (!m_fnElevate) return false;

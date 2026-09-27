@@ -183,4 +183,16 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
               == QStringLiteral("试跑完成：NG，1 个节点，1.5 ms（找圆：圆心落在图像外）"));
     }
 
+    SUBCASE("③ P3：这一轮有通信调用时，尾句说拦下 / 发出了几条；没有时一个字都不多") {
+        // 画布卡片上拦下的节点是绿色 OK，不说一句用户分不清这一轮到底发没发
+        const QVector<vision::NodeBrief> vecNodes = {brief(QStringLiteral("发送"), abi::ToolStatus::Ok, true)};
+        LocalRunResult res = result(2000, true);
+        CHECK(localRunHint(res, QString(), vecNodes) == QStringLiteral("试跑完成：OK，1 个节点，2.0 ms"));   // 没有通信调用：原样
+        TrialOutput out;   // 一条拦下的发报文
+        out.kind = TrialOutput::Kind::SendBytes;
+        res.outputs << out;
+        CHECK(localRunHint(res, QString(), vecNodes) == QStringLiteral("试跑完成：OK，1 个节点，2.0 ms；拦下 1 条输出（未发送）"));
+        CHECK(localRunHint(res, QStringLiteral("发送"), vecNodes).endsWith(QStringLiteral("；拦下 1 条输出（未发送）")));   // 运行到此同样说
+    }
+
 }

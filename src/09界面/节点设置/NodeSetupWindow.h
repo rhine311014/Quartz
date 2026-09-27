@@ -122,6 +122,9 @@ public slots:
     // 降权会走 revokeOnDowngrade 关窗（closeEvent 里作废），但**同级换人**（工程师换工程师）不降权、窗口照开——
     // 前一位留下的红字和「仍然写入」不能等着下一位点（与编辑器那份面板同一条规矩，R2 的 K8 只接了编辑器）
     void discardPendingParamForce();
+    // 20260927 ZJH ③ P3：试跑校验件的取法（组合根注入）。本窗口的试跑**一律只拦截、不真发**——它有改参 0.3 秒自动重跑、
+    // 保存掩模 / 参考图后自动运行好几条自动路径，一条都不该碰真 PLC；所以这里只收校验件、不收真通道
+    void setTrialDryRunProvider(TrialDryRunFn fn) { m_fnTrialDryRun = std::move(fn); }
 
 signals:
     // 20260909 ZJH 本窗口改了某个键（面板提交 / 控制器的训练两连击与区域会话写盘），供编辑器与运行画面刷新
@@ -271,6 +274,7 @@ private:
     NodeSetupController*   m_pSetup     = nullptr;
 
     LocalFlowRunner* m_pLocalRunner = nullptr;   // 20260909 ZJH 界面线程一律只调 start()，绝不调 runSync()（LocalFlowRunner.h 的 I2 硬性约定）
+    TrialDryRunFn    m_fnTrialDryRun;             // 20260927 ZJH ③ P3：试跑校验件的取法；空 = 不注入（试跑照旧不碰通信）
 
     ApplyDraftFn m_fnApplyDraft;   // 20260919 ZJH 空 = 撞上「尚未应用到运行」时照旧只拒绝
     QString m_strStation;   // 当前目标工位……

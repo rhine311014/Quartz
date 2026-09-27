@@ -1,6 +1,7 @@
 // 20260915 ZJH M3-T3：图集批跑——逐张读文件成帧跑当前流程、读不了的记失败往下走、汇总的误判按原判定算
 #include <doctest/doctest.h>
 #include "BatchRunner.h"
+#include "FakeTrialComm.h"   // 20260927 ZJH ③ P3：假校验件
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <HalconCpp.h>
@@ -27,6 +28,35 @@ void writePng(const QString& strPath) {
     ho.WriteImage("png", 0, strPath.toStdString().c_str());
 }
 }   // namespace
+
+TEST_CASE("③ P3 BatchRunner: 注入校验件——含发送结果的流程每张都拦下、判 OK，每张新建一份；没注入照旧因「未配置通信」判不合格") {
+    // 20260927 ZJH ③ P3：原先批跑从不给 rc.pComm 赋值，方案里有发送结果 / PLC 写的流程每张都判 NG，「按图集」定限全是 NG 样本
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    writePng(d.filePath("a.png"));
+    writePng(d.filePath("b.png"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    Flow f = cameraFlow();
+    FlowNode send; send.strName = "发送"; send.strType = "SendResult";
+    send.params.set("channel", "plc1"); send.params.set("template", "R");
+    f.nodes << send;
+    FlowEdge e; e.strFrom = "图像源"; e.strTo = "发送"; f.edges << e;
+    BatchRunner runner(reg());
+    const QVector<BatchItemResult> resNone = runner.runSync(f, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(resNone.size() == 2);
+    CHECK(resNone[0].bRan);
+    CHECK_FALSE(resNone[0].bOk);   // 没注入：发送结果报「未配置通信」，这一张判不合格（与改动前一致）
+    int nMade = 0;                 // 造了几份校验件
+    runner.setTrialDryRunProvider([&nMade] { ++nMade; return std::make_shared<quartz::test::FakeDryRun>(); });
+    const QVector<BatchItemResult> res = runner.runSync(f, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(res.size() == 2);
+    CHECK(res[0].bOk);   // 拦下：节点照常跑完
+    CHECK(res[1].bOk);
+    CHECK(nMade == 2);   // 每张新建一份（从站的试跑映像不跨张沿用）
+}
 
 TEST_CASE("BatchRunner: 同步批跑——两张好图跑通，坏文件记失败往下走，汇总按原判定算误判") {
     QTemporaryDir tmp;

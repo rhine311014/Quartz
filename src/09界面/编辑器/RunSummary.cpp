@@ -71,17 +71,21 @@ FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt)
         if (b.status != abi::ToolStatus::Skipped) ++nRan;
     }
     const QString strMs = msText(result.nTotalUs);
+    // 20260927 ZJH ③ P3：常驻的这一行也带上通信小结——提示区那句 5 秒就清，画布上拦下的节点又是绿色 OK，
+    // 只有这里常驻着「这一轮拦下 / 发出了几条」；没有通信调用时为空
+    const QString strComm = trialOutputsSummary(result.outputs);
+    const QString strCommTail = strComm.isEmpty() ? QString() : QStringLiteral(" · %1").arg(strComm);
     if (!result.strRanOnly.isEmpty()) {
-        footer.strText = QStringLiteral("本地只跑了「%1」· %2（上游沿用上轮）").arg(result.strRanOnly, strMs);
+        footer.strText = QStringLiteral("本地只跑了「%1」· %2（上游沿用上轮）").arg(result.strRanOnly, strMs) + strCommTail;
         return footer;   // 事实句，次要色
     }
     if (!strStopAt.isEmpty()) {
-        footer.strText = QStringLiteral("本地试跑到「%1」· %2 个节点 · %3").arg(strStopAt, QString::number(nRan), strMs);
+        footer.strText = QStringLiteral("本地试跑到「%1」· %2 个节点 · %3").arg(strStopAt, QString::number(nRan), strMs) + strCommTail;
         return footer;   // 截断：判定节点可能没跑到，不写 OK/NG
     }
     const bool bPassed = result.view.pDisplay->bOk;   // 整条跑完才认工位判定口径
     footer.strText = QStringLiteral("本地试跑 %1 · %2 个节点 · %3")
-                         .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), QString::number(nRan), strMs);
+                         .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), QString::number(nRan), strMs) + strCommTail;
     footer.tone = bPassed ? ResultTone::Ok : ResultTone::Ng;
     return footer;
 }

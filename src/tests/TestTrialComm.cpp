@@ -195,3 +195,29 @@ TEST_CASE("③ 试跑通信: 小结只数写与发——拦下几条、真发几
     CHECK(trialOutputsSummary({w, s, r, f}) == QStringLiteral("拦下 1 条输出（未发送）、已发出 1 条（真发）"));
     CHECK(trialOutputsSummary({r, f}).isEmpty());
 }
+
+TEST_CASE("③ P3 试跑通信: makeTrialPlan——没注入校验件整个为空；开关开着也只有手点能拿到真通道；产线在跑 / 从机一律拦截") {
+    const TrialDryRunFn fnDryRun = [] { return std::make_shared<FakeDryRun>(); };
+    const auto pLive = std::make_shared<FakeLive>();
+    const auto pGate = std::make_shared<TrialLiveGate>();
+    // 没注入校验件（单测 / 旧路径）：整个安排为空，执行器不注入替身
+    const TrialCommPlan none = makeTrialPlan(TrialOrigin::User, TrialDryRunFn(), pLive, pGate, false, false, QStringLiteral("甲"));
+    CHECK(none.pDryRun.get() == nullptr);
+    CHECK(none.pLive.get() == nullptr);
+    // 开关关着（pLive 空）：拦截
+    const TrialCommPlan off = makeTrialPlan(TrialOrigin::User, fnDryRun, nullptr, nullptr, false, false, QStringLiteral("甲"));
+    CHECK(off.pDryRun.get() != nullptr);
+    CHECK(off.pLive.get() == nullptr);
+    // 开关开着 + 手点 + 产线停 + 非从机：真发，连同令牌与操作人
+    const TrialCommPlan live = makeTrialPlan(TrialOrigin::User, fnDryRun, pLive, pGate, false, false, QStringLiteral("甲"));
+    CHECK(live.pLive.get() == pLive.get());
+    CHECK(live.pGate.get() == pGate.get());
+    CHECK(live.strActor == QStringLiteral("甲"));
+    // 自动路径（改参自动重跑 / 节点设置窗口 / 批跑）：开关开着也拦截
+    CHECK(makeTrialPlan(TrialOrigin::Auto, fnDryRun, pLive, pGate, false, false, QString()).pLive.get() == nullptr);
+    // 产线在跑 / 从机进程：拦截
+    CHECK(makeTrialPlan(TrialOrigin::User, fnDryRun, pLive, pGate, true, false, QString()).pLive.get() == nullptr);
+    CHECK(makeTrialPlan(TrialOrigin::User, fnDryRun, pLive, pGate, false, true, QString()).pLive.get() == nullptr);
+    // 每次新建一份校验件（从站的试跑映像不跨请求共享）
+    CHECK(makeTrialPlan(TrialOrigin::User, fnDryRun, nullptr, nullptr, false, false, QString()).pDryRun.get() != off.pDryRun.get());
+}

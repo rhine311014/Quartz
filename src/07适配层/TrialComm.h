@@ -100,6 +100,20 @@ enum class TrialCommMode { Intercept, Live };
 // 20260927 ZJH 这一轮用哪种模式（纯函数，有真值表用例）：手点 + 开关开着 + 产线没在跑 + 不是从机进程，四个同时成立才真发
 TrialCommMode decideTrialComm(TrialOrigin origin, bool bLiveSwitchOn, bool bProductionRunning, bool bSlaveProcess);
 
+// 20260927 ZJH ③ P3：请求方（编辑器 / 节点设置窗口 / 图集批跑）向组合根要校验件的取法——每次试跑请求调一次，新建一份
+using TrialDryRunFn = std::function<std::shared_ptr<ICommDryRun>()>;
+// 20260927 ZJH ③ P3：打开「试跑真发」时组合根交回来的：试跑自有的真通道池，以及它的状态一句话
+struct TrialLiveHandle {
+    std::shared_ptr<abi::ICommAccess>            pAccess;    // 空 = 没打开（原因写在 pErr）
+    std::function<QString(bool* pbAllConnected)> fnStatus;   // 「主站 N 条 / 已连 M 条（未连：…）」
+};
+using TrialLiveOpenFn = std::function<TrialLiveHandle(QString* pErr)>;
+
+// 20260927 ZJH ③ P3：组一次试跑的通信安排（纯函数，有用例）。fnDryRun 空 = 没注入（单测 / 旧路径）→ 整个安排为空，
+// 执行器照旧不注入；pLive 只在 decideTrialComm 判真发时才放进去（开关开着 = pLive 非空），连同撤销令牌与操作人
+TrialCommPlan makeTrialPlan(TrialOrigin origin, const TrialDryRunFn& fnDryRun, const std::shared_ptr<abi::ICommAccess>& pLive,
+                            const std::shared_ptr<TrialLiveGate>& pGate, bool bProductionRunning, bool bSlaveProcess, const QString& strActor);
+
 // 20260927 ZJH 注入 rc.pComm 的替身。执行器每一轮在栈上建一个：记录只属于这一轮
 class TrialCommAccess final : public abi::ICommAccess {
 public:

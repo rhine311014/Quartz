@@ -76,6 +76,15 @@ public:
     // 主顶栏没有提示区，编辑器那一整套人话反馈（成环拒绝、重名、正在应用…）全靠它
     void setEmbedded(bool bEmbedded);
 
+    // 20260927 ZJH ③ P3（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：「试跑真发」开关。
+    // 按下去只发 liveToggleRequested（想打开 / 想关闭），**按钮自己不改自己的按下态**——打开要过口令复核、确认框，
+    // 起池还可能失败，真正的状态由控制器 setLiveState 回写，界面永远与「试跑池在不在」一致。
+    // 不可用时（从机进程 / 组合根没接通）置灰，提示说原因
+    void setLiveSwitchAvailable(bool bAvailable, const QString& strWhyNot);
+    // 开着：按钮按下 + 红色芯片「真发已开 · 主站 N 条 / 已连 M 条」+ 试跑按钮字样「试跑一帧（真发）」；关着：全部收起。
+    // 芯片用 ElidedChip（运行时文字会变长，普通 QLabel 会把全屏主窗口撑出屏幕——项目已踩过两次）
+    void setLiveState(bool bOn, const QString& strStatus);
+
 signals:
     void stationChanged(const QString& strStation);
     // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」——按目的选工具的对话框入口。工具箱树照旧可拖，
@@ -85,8 +94,10 @@ signals:
     void applyClicked();
     void saveClicked();
     void themeClicked();
+    void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
 
 private:
+    void refreshLiveLook();       // 20260927 ZJH ③ P3：开关与芯片的红色随主题换（令牌取色，不写死）
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换（同 TopBar::refreshTitleColor）
     void refreshHintColor();      // 提示文字色：bError 时 colorNg，否则回退默认次文字色
     void refreshThemeGlyph();     // 「主题」按钮的 ☾/☀ 字样，依赖当前令牌的 kind（同 TopBar::refreshThemeGlyph）
@@ -111,6 +122,9 @@ private:
     QTimer*      m_pHintTimer    = nullptr;   // 提示区 5 秒自清（单次触发）
     bool         m_bHintError    = false;
     bool         m_bHintSticky   = false;   // 20260926 ZJH R16：当前提示是 sticky 版写的（见 hintSticky）
+    QPushButton* m_pBtnLive      = nullptr;   // 20260927 ZJH ③ P3：「试跑真发」开关（可按下，按下态只由 setLiveState 改）
+    QLabel*      m_pLiveChip     = nullptr;   // 20260927 ZJH ③ P3：开着时的红色芯片（ElidedChip，这里只存基类指针）
+    bool         m_bLiveOn       = false;     // 20260927 ZJH ③ P3：控制器回写的真实状态（按钮被点后恢复成它）
 };
 
 }

@@ -90,6 +90,19 @@ TrialCommMode decideTrialComm(TrialOrigin origin, bool bLiveSwitchOn, bool bProd
     return TrialCommMode::Live;                                        // 四个条件同时成立才真发
 }
 
+TrialCommPlan makeTrialPlan(TrialOrigin origin, const TrialDryRunFn& fnDryRun, const std::shared_ptr<abi::ICommAccess>& pLive,
+                            const std::shared_ptr<TrialLiveGate>& pGate, bool bProductionRunning, bool bSlaveProcess, const QString& strActor) {
+    TrialCommPlan plan;
+    if (!fnDryRun) return plan;   // 没注入校验件：整个安排为空，执行器不注入通信替身（与改动前逐字一致）
+    plan.pDryRun = fnDryRun();    // 每次请求新建一份（从站的试跑映像会被写，不跨请求共享）
+    plan.strActor = strActor;     // 派工那一刻的操作人：真发审计记在他头上
+    if (plan.pDryRun && decideTrialComm(origin, pLive != nullptr, bProductionRunning, bSlaveProcess) == TrialCommMode::Live) {
+        plan.pLive = pLive;   // 这一轮允许真发
+        plan.pGate = pGate;   // 连同撤销令牌：复位时同一轮剩下的调用改走拦截
+    }
+    return plan;
+}
+
 TrialCommAccess::TrialCommAccess(TrialCommPlan plan, QString strStation)
     : m_plan(std::move(plan)), m_strStation(std::move(strStation)) {}
 

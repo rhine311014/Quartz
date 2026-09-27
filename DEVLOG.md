@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 19:21 - 试跑只拦截与试跑真发开关接进界面（③ P3）
+- **修改文件**: `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalRunHint.cpp`, `src/07适配层/BatchRunner.h/.cpp`, `src/08权限/PermGuard.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/RunSummary.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalRunHint.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestPermissions.cpp`, `src/tests/TestBatchRunner.cpp`, `docs/handoff-wip/scripts/muts_p3.py`（新增）
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ③ 的界面与接线（设计稿修订 v2 的 P3）。编辑器、节点设置窗口、图集批跑的每次本地试跑都注入试跑校验件：写 PLC / 发报文按产线口径校验后拦下，不再报「本方案未配置通信」判 NG；读 PLC 不给占位值。提示区尾句与清单底部常驻「拦下 N 条输出（未发送）/ 已发出 K 条（真发）」，「结果」页按节点逐条列通信记录。编辑器工具栏新增「试跑真发」开关（会话级、不落盘、只认鼠标）：打开要过忙态 / 产线停着 / PermGuard::reconfirm 强制再验身份 / 缺省「否」的确认框，组合根同步建试跑自有池（只含能主动去连的主站）；开着时按钮红字、芯片「真发已开 · 主站 N 条 / 已连 M 条」每秒刷新、试跑按钮写「试跑一帧（真发）」。只有用户手点的三个入口（TrialOrigin::User）可能真发，改参自动重跑、节点设置窗口、图集批跑一律只拦截。自动复位：产线每次真启动之前（装配器启动前钩子，一处盖住开机 / 启动 / 换型 / 应用 / 标定重装）、换型、换人、退出调机、切工位、10 分钟没有真发、程序退出；复位先撤销令牌再丢池，审计记在「系统（真发复位）」名下并带打开它的人；结果作废但真发过照样提示；退出时等在途真发做完（最多 3 s）再停日志。用例：makeTrialPlan、提示与清单小结、reconfirm、批跑注入；变异 6 条全红；截图夹具核过工具栏开关、干净退出、配方未动
+- **关联功能**: 本地试跑 / 流程编辑器 / 权限 / 审计
+
 ### 19:03 - 试跑校验件与试跑自有池（③ P2）
 - **修改文件**: `src/04通信/CommDryRun.h/.cpp`（新增）, `src/04通信/CommPool.h/.cpp`, `src/04通信/MasterChannel.h/.cpp`, `src/04通信/CMakeLists.txt`, `src/04通信/README.md`, `src/10应用/TrialCommAdapter.h/.cpp`（新增）, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestCommDryRun.cpp`（新增）, `src/tests/TestCommInjection.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_p2.py`（新增）
 - **修改类型**: 新增

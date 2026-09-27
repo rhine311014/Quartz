@@ -39,6 +39,9 @@ public:
     // 20260915 ZJH 异步：忙则忽略并返回假。完成（含取消）发 finished
     bool start(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
     void cancel();   // 当前这张跑完就停，finished 的 bCancelled 为真
+    // 20260927 ZJH ③ P3：试跑校验件的取法（组合根注入）。图集批跑**一律只拦截、不真发**：几十张图连跑，每张都往 PLC 写一遍
+    // 是事故；每张图新建一份校验件（从站的试跑映像不跨张沿用）。空 = 不注入（通信算子照旧报「未配置通信」）
+    void setTrialDryRunProvider(TrialDryRunFn fn) { m_fnTrialDryRun = std::move(fn); }
     // 20260915 ZJH 同步（测试/脚本）：在调用线程上逐张 runSync，界面线程不要调
     QVector<BatchItemResult> runSync(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
     // 20260915 ZJH 文件 → 帧：读不了返回空指针并写 pErr。HImage 自有内存（不钉相机池块）
@@ -55,6 +58,7 @@ private:
     static BatchItemResult fromLocal(const ImageSetEntry& entry, const LocalRunResult& res);
 
     LocalFlowRunner          m_runner;
+    TrialDryRunFn            m_fnTrialDryRun;   // 20260927 ZJH ③ P3：见 setTrialDryRunProvider
     vision::Flow             m_flow;
     QString                  m_strStation;
     QVector<ImageSetEntry>   m_vecEntries;
