@@ -111,6 +111,10 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Text}, QStringLiteral("识别印刷字符"), {QStringLiteral("字符"), QStringLiteral("文字"), QStringLiteral("OCR"), QStringLiteral("识别")} },
         { QStringLiteral("Judge"),       QStringLiteral("判定"),     ToolCategory::Judge,    false,
           {ToolPurpose::Logic}, QStringLiteral("把前面各项结果合成一个总判定 OK/NG"), {QStringLiteral("判定"), QStringLiteral("合格"), QStringLiteral("总判")} },
+        // 20260927 ZJH ④ 条件跳过：说明里写明「连在它后面的都归它管」——门的管辖范围是连线定的，新人不知道这一点就会把整条链关掉
+        { QStringLiteral("Condition"),   QStringLiteral("条件"),     ToolCategory::Logic,    false,
+          {ToolPurpose::Logic}, QStringLiteral("按上游结果决定后面那一支跑不跑：连在它后面的都归它管，不放行时整支记「不适用」，不算 NG"),
+          {QStringLiteral("条件"), QStringLiteral("分支"), QStringLiteral("跳过"), QStringLiteral("如果"), QStringLiteral("正反面"), QStringLiteral("型号")} },
         // 20260913 ZJH M4-P5：三个通信节点（O-02 / A-42）。排在判定之后——它们是「把判定结果送出去」的一环
         { QStringLiteral("PlcRead"),     QStringLiteral("PLC读"),    ToolCategory::Comm,     false,
           {ToolPurpose::Output, ToolPurpose::Logic}, QStringLiteral("从 PLC 寄存器读一个值进来"), {QStringLiteral("PLC"), QStringLiteral("寄存器"), QStringLiteral("读取")} },
@@ -152,6 +156,7 @@ QString ToolCatalog::categoryName(ToolCategory c) {
         case ToolCategory::Comm:     return QStringLiteral("通信");
         case ToolCategory::Template: return QStringLiteral("模板");
         case ToolCategory::Other:    return QStringLiteral("其它");
+        case ToolCategory::Logic:    return QStringLiteral("逻辑");   // 20260927 ZJH ④ 条件节点
     }
     return QStringLiteral("其它");   // 20260906 ZJH 兜底：枚举 7 个值上面已全覆盖，这行只为消掉 /W4 的“不是所有路径都返回值”
 }
@@ -172,6 +177,7 @@ QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
         case ToolCategory::Comm:     return t.colorNodeOther;
         case ToolCategory::Template: return t.colorNodeOther;
         case ToolCategory::Other:    return t.colorNodeOther;
+        case ToolCategory::Logic:    return t.colorNodeOther;   // 20260927 ZJH ④：同通信 / 模板，不为一个类别加主题令牌
     }
     return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
 }

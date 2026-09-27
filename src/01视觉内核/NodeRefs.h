@@ -82,6 +82,15 @@ QVector<NodeRefSlot> refSlotsFor(const QString& strType);
 // FieldRef = 整个值一项；FieldRefList / NameList 按分隔符；BareName 一项；Template = 每个 {…} 的内容；JsonRowsKey = 每行的 key
 QStringList refItemsIn(NodeRefFormat format, const QString& strValue);
 
+// 20260927 ZJH ④：一个参数槽此刻用不用——规格声明了依赖键时，依赖键的有效值要在 lstShowWhen 里（面板藏起来的槽运行期也不读）。
+// 原是 NodeRefCheck.cpp 的内部函数，挪到这里给引擎的汇合检查共用：两处判据必须是同一个，否则体检不报的引擎却报（或反过来）
+bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params);
+
+// 20260927 ZJH ④ 条件跳过：这个节点的参数此刻引用了哪些节点（去重、按槽位顺序）。只看用着的槽（refSlotActive），
+// 值按有效值（没写的键取规格缺省，去模糊的空 imageFrom 回退「图像源.image」）。引擎在 instantiate 与 applyParams 两处都重算——
+// 只在建实例时算的话，热改参数之后汇合检查会拿着旧引用误报或漏报（三路评审的 BLOCKER）
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs);
+
 // 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
 // 按**最后一个点**切、节点名整词等于 strOld 才换——节点名可以带点（「卡尺」与「卡尺.左」并存时，
 // 「卡尺.左.edgePos」的节点是「卡尺.左」，改「卡尺」碰不到它）。不属于 strOld 的键返回空串

@@ -228,10 +228,15 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 那不是用户的错，是我们不该在这种时候答应单跑。退化时不报错、不提示，只是老老实实跑一遍"运行到此"，
     // 结果里的 strRanOnly 为空，调用方据此措辞
     QString strOnly;
-    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && m_setRanPrev.contains(req.strOnly)) {
+    // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
+    // 不必为了告诉用户「这张图不走这一支」每次改参都整条重跑
+    const bool bOnlyTargetKnown = m_setRanPrev.contains(req.strOnly) || abi::isBranchSkipped(m_tablePrev, req.strOnly);
+    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && bOnlyTargetKnown) {
         bool bPredsReady = true;
         for (const QString& strPred : req.flow.predecessors(req.strOnly)) {
             if (m_setRanPrev.contains(strPred)) continue;
+            // 20260927 ZJH ④：**不适用的前驱也算就绪**（同停用）：上一轮它没走，表里有它的 branch 标记，引擎单跑时照标记处理
+            if (abi::isBranchSkipped(m_tablePrev, strPred)) continue;
             // 20260918 ZJH **停用的前驱也算"有结果"**：它上一轮就是被跳过的（所以不在 m_setRanPrev 里），
             // 但那一轮引擎已经把它上游的图转发进了 <它>.image，留在缓存表里——单跑时照样读得到。
             // 不加这一条的话"勾掉预处理 → 调下游的参数"这条最常见的路径每次都退化成整条重跑，勾选框与单跑

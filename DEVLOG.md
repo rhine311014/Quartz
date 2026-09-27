@@ -2,6 +2,16 @@
 
 ## [2026-09-27]
 
+### 23:45 - 条件节点与引擎门控（④ P1）
+- **修改文件**: `src/06检测工具/43条件/`（新增：ConditionParams.h/.cpp、ConditionTool.h/.cpp、Plugin.cpp、CMakeLists.txt）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/06检测工具/08PLC写/PlcWriteTool.cpp`, `src/06检测工具/20发送结果/SendResultParams.cpp`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/abi/ResultTable.h`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/主题/ToolCatalog.h/.cpp`, `src/09界面/运行画面/NodeErrors.h`, `src/tests/TestCondition.cpp`（新增）, `src/tests/TestCondSkip.cpp`（新增）, `src/tests/TestJudge.cpp`, `src/tests/TestCommTools.cpp`, `src/tests/TestNodeRunState.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_c1.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照猫头鹰改进 ④「条件跳过」的主体（设计修订 v2）。
+  ① 新算子「条件」（43条件，类型 Condition，工具目录新类别「逻辑」）：五种结构化写法（总是执行〔缺省，配方分层补缺省时不会悄悄关分支〕/ 为真 / 为假 / 等于 / 不等于），条件源「节点.字段」+ 第几个值 + 比较值 + 专家档「落空也算合格」；只写 branch 与读到的值，不写 ok；空文本静默不放行（没找到时模板名是空串）；比较值没填、读不出真假、字段不存在报配置错。NodeRefs 登记条件源（改名同步、选字段、体检按标量查）。
+  ② 引擎门控：条件不放行 / 出错 / 被停用（停用 = 关门）时，它后面有前驱全都不适用或是关着的门的节点**不适用**——记 Skipped（原因 Branch）、写 <节点>.skipped 标记、转发图、继承基准，不算失败；汇合按 OR。条件源本轮没跑成或被跳过：条件不跑、不出红行。走了的节点读了不适用节点的数据（判定 / 条件 / PLC 写 / 发送结果除外）→ 不跑、报配置错并说清改法；引用表在建实例与热改参数两处都按有效值 + 显隐重算。图转发、基准继承、跑时取基准一律取第一个没被判不适用的前驱。J3：最后一个判定处理完仍一个判定都没真跑、且此前没别的 NG → 判不合格；落空：同源条件都按值没放行、此前没别的 NG、且没全勾放过 → 判不合格（型号读到 3 却只有 1、2 两支不再一项没检判 OK）。单跑不算分支、从上一轮标记播种；目标不适用不强制执行，提示换图。
+  ③ 判定对不适用的节点不参与（规则读它、读没参与的规则值也不参与），显式配置全不参与判不合格；停用的节点照旧（Ruling ④-c）。PLC 写 / 发送结果对不适用节点的字段发中性值（写 0 / 留空），不走 onMissing。显示包带条件节点的放行结论与读到的值；检查项表落空行写「未判」。试跑缓存把不适用的前驱当就绪、目标不适用也允许单跑。
+  闸门：变异 muts_c1 28 条全红；全目标构建 0 警告；全量 1346 例 0 失败
+- **关联功能**: 条件跳过 / 判定口径 / 通信输出 / 本地试跑 / 工具目录
+
 ### 22:58 - 条件跳过前置：判定与指纹口径（④ P0）
 - **修改文件**: `src/01视觉内核/SkipReason.h`（新增）, `src/01视觉内核/FlowDiff.h/.cpp`（新增）, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/CMakeLists.txt`, `src/05主从/LinkConfig.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/运行画面/NodeErrors.h`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/tests/TestFlowDiff.cpp`（新增）, `src/tests/TestFlowEngine.cpp`, `src/tests/TestDisplayPack.cpp`, `src/tests/TestLinkConfig.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNodeRunState.cpp`, `src/tests/TestToolCatalog.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/design_condskip.md`（新增）, `docs/handoff-wip/scripts/muts_c0.py`（新增）
 - **修改类型**: 新增 / 修改

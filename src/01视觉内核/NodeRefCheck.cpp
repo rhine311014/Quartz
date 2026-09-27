@@ -28,6 +28,8 @@ enum class Need {
 
 Need needOf(const NodeRefSlot& slot) {
     if (slot.strKey == QLatin1String("imageFrom") || slot.strKey == QLatin1String("imageFromB")) return Need::Image;
+    // 20260927 ZJH ④：条件源是真假、数或文字都行（模板名是文字），图 / 坐标系不行——按标量查，不按「判定规则要数」查
+    if (slot.strType == QLatin1String("Condition") && slot.strKey == QLatin1String("source")) return Need::Scalar;
     switch (slot.format) {
     case NodeRefFormat::FieldRef:    return Need::Numeric;   // 判定规则左右
     case NodeRefFormat::JsonRowsKey: return Need::Numeric;   // PLC 写表
@@ -48,7 +50,9 @@ bool isRequired(const QString& strType, const QString& strKey) {
         // row1/col1/row2/col2（PixelToPhysicalTool.cpp:164，规格提示原话「留空则改从上游节点的 row2/col2 取」），
         // 那是拟合直线接像素转物理量线段长的推荐用法。原先把「可见」当成「必填」，推荐用法挂红标、清空 nodeB 被提交闸拦
         QStringLiteral("PixelToPhysical/nodeA"),
-        QStringLiteral("ImageMath/imageFromB")                                            // 图像运算第二张图
+        QStringLiteral("ImageMath/imageFromB"),                                           // 图像运算第二张图
+        // 20260927 ZJH ④：条件源只在比较类写法下可见（「总是执行」时藏起来，先过 slotActive），可见就必读——空着运行期报配置错
+        QStringLiteral("Condition/source")
     };
     return s_set.contains(strType + QLatin1Char('/') + strKey);
 }
@@ -61,16 +65,10 @@ const abi::ParamSpec* specOf(const QVector<abi::ParamSpec>& vecSpecs, const QStr
     return nullptr;
 }
 
-// 20260927 ZJH 这个槽此刻用不用：规格声明了依赖键时，依赖键的有效值要在 lstShowWhen 里（面板藏起来的槽运行期也不读）
+// 20260927 ZJH 这个槽此刻用不用：规格声明了依赖键时，依赖键的有效值要在 lstShowWhen 里（面板藏起来的槽运行期也不读）。
+// ④ 起判据挪进 NodeRefs（refSlotActive），引擎的汇合检查与这里共用同一个——两处口径不许分叉
 bool slotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params) {
-    if (spec.strDependKey.isEmpty() || spec.lstShowWhen.isEmpty()) return true;
-    QString strDep;
-    if (params.contains(spec.strDependKey)) strDep = params.value(spec.strDependKey).toString();
-    else if (const abi::ParamSpec* pDep = specOf(vecSpecs, spec.strDependKey)) strDep = pDep->varDefault.toString();
-    for (const QVariant& v : spec.lstShowWhen) {
-        if (v.toString() == strDep) return true;
-    }
-    return false;
+    return refSlotActive(spec, vecSpecs, params);
 }
 
 // 20260927 ZJH 像不像一个数：填成「12.5」「-0.5」「1.5e3」「12,5」（逗号小数）都算

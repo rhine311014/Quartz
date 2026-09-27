@@ -143,6 +143,9 @@ add_executable(quartz_tests
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异
     TestFlowDiff.cpp
+    # 20260927 ZJH ④ 条件跳过：条件算子本体与引擎语义（不适用集合 / 汇合 / 基准 / J3 / 落空 / 单跑）
+    TestCondition.cpp
+    TestCondSkip.cpp
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp

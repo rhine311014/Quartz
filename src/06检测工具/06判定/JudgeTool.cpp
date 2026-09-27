@@ -44,17 +44,44 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         }
     }
     bool bAll = true;
+    // 20260927 ZJH ④ 条件跳过（J2：随分支没走的节点不参与）：显式配置了几项、真正参与了几项。
+    // 显式配置了却一项都没参与（点名的节点这一件全都不适用）→ 判不合格——没得判就说没得判，不能静默放行
+    int nConfigured = 0, nParticipated = 0;
+    const bool bExplicitNodes = !m_params.useNodes().isEmpty();
     for (const QString& strNode : lstNodes) {
+        if (bExplicitNodes) ++nConfigured;
+        // 20260927 ZJH ④：不适用（条件没放行，引擎写了 branch 标记）的节点不参与：不算失败、不进缺字段。
+        // **停用的节点不在此列**（Ruling ④-c）：点名的停用节点照旧当不通过——放宽会让「停用被点名的节点」绕开 J1
+        if (abi::isBranchSkipped(table, strNode)) continue;
+        ++nParticipated;
         const QString strKey = abi::ResultTable::keyOf(strNode, QLatin1String(abi::kFieldOk));
         if (!table.hasScalar(strKey)) { bAll = false; lstMissing << strKey; continue; }   // 点名的节点没跑/没 ok：当不通过
         const QVariantList lst = table.scalar(strKey);
         if (lst.isEmpty() || !lst.first().toBool()) bAll = false;
     }
+    // 20260927 ZJH ④：规则的一侧读的节点不适用、或读的是某条没参与的规则的值（ruleNValue 为空列表）→ 这条规则不参与
+    const auto fnSideSkipped = [&table](const QString& strRef) {
+        const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
+        if (nDot <= 0) return false;   // 不是「节点.字段」：交给 scalarOf 照旧报缺字段
+        if (abi::isBranchSkipped(table, strRef.left(nDot))) return true;
+        const QString strField = strRef.mid(nDot + 1);
+        // 只认判定规则值：别的字段是空列表（一个斑点都没找到）照旧读成 NaN 判不合格——那是真没量到，不能当不参与放过去
+        if (strField.startsWith(QLatin1String("rule")) && strField.endsWith(QLatin1String("Value")) && table.hasScalar(strRef)) {
+            return table.scalar(strRef).isEmpty();
+        }
+        return false;
+    };
     QVector<abi::CheckItem> vecItems;
     for (int i = 0; i < JudgeParams::kRules; ++i) {
         const JudgeRule& r = m_params.rules()[static_cast<size_t>(i)];
         const QString strValueKey = QStringLiteral("rule%1Value").arg(i + 1);
         if (r.empty()) { table.setScalar(ctx.strNode, strValueKey, {}); continue; }
+        ++nConfigured;
+        if (fnSideSkipped(r.strLeft) || fnSideSkipped(r.strRight)) {   // 20260927 ZJH ④：不参与——不出检查项，值写空列表（读它的规则随之不参与）
+            table.setScalar(ctx.strNode, strValueKey, {});
+            continue;
+        }
+        ++nParticipated;
         const double dLeft = scalarOf(table, r.strLeft, lstMissing);
         const double dRight = scalarOf(table, r.strRight, lstMissing);
         double dValue = std::numeric_limits<double>::quiet_NaN();
@@ -69,9 +96,13 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         vecItems.push_back(item);
         table.setScalar(ctx.strNode, strValueKey, {dValue});
     }
+    // 20260927 ZJH ④：显式配置了却一项都没参与 → 判不合格（useNodes 为空且没有规则的老写法不在此列，行为不变）
+    const bool bNothingToJudge = nConfigured > 0 && nParticipated == 0;
+    if (bNothingToJudge) bAll = false;
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bAll});
     if (!lstMissing.isEmpty()) ctx.strError = QStringLiteral("缺字段：%1").arg(lstMissing.join(QLatin1String(", ")));
+    if (bNothingToJudge) ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
     return abi::ToolStatus::Ok;   // 20260903 ZJH 不通过是业务结果，不是故障；缺字段也只在 strError 说明
 }
 }

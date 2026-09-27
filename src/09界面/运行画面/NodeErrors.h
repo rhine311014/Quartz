@@ -26,7 +26,8 @@ inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
             vecErrors.push_back({nb.strNode, nb.strError, true});
             continue;
         }
-        vecErrors.push_back({nb.strNode, nb.strError, false});
+        // 20260927 ZJH ④ 落空：条件跑成了（状态 Ok）却挂着原因，只能是引擎补的「同源条件都没放行，这一件一项都没检」——判定列写「未判」
+        vecErrors.push_back({nb.strNode, nb.strError, nb.nGate != 0 && nb.status == abi::ToolStatus::Ok});
     }
     return vecErrors;
 }

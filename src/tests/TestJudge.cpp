@@ -77,6 +77,70 @@ TEST_CASE("判定: 上游 AND、规则差值在限内通过、缺字段 NaN 不�
     CHECK_FALSE(t2.scalar("判定.ok")[0].toBool());                          // 点名的节点没有 ok 键：当不通过并说明
     CHECK(ctx.strError.contains("不存在"));
 }
+// 20260927 ZJH ④ 条件跳过（J2：随分支没走的节点不参与；Ruling ④-c：停用的节点保持现口径）：
+// 引擎给不适用的节点写 <节点>.skipped="branch"。判定据此：点名的不适用节点不参与、规则读它的不参与、读没参与的规则值的也不参与；
+// 显式配置的项全都不参与 → 判不合格（没得判就说没得判）；点名的**停用**节点（没有标记）照旧当不通过
+TEST_CASE("④ 判定: 不适用的节点不参与；显式配置全不参与判不合格；停用的节点照旧当不通过") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadJudge(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // ① useNodes 点名两个，其中一个不适用：只判走了的那个
+    ParamSet ps;
+    ps.set("useNodes", "找圆;卡尺");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t = makeTable(true, false);   // 卡尺 ok=false，但它这一件不适用
+    t.setScalar("卡尺", kFieldSkipped, {QStringLiteral("branch")});
+    RunContext rc; rc.pTable = &t;
+    ToolContext ctx(rc); ctx.strNode = "判定";
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(t.scalar("判定.ok")[0].toBool());          // 卡尺不参与，找圆通过
+    CHECK(ctx.strError.isEmpty());
+    // ② 点名的全都不适用：没有可判的项 → 不合格，并说清
+    t.setScalar("找圆", kFieldSkipped, {QStringLiteral("branch")});
+    ctx.strError.clear();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(t.scalar("判定.ok")[0].toBool());
+    CHECK(ctx.strError.contains(QStringLiteral("没有可判的项")));
+    // ③ 停用（没有标记、也没有 ok 键）的点名节点：照旧当不通过（不采纳放宽，免得停用被点名的节点绕开 J1）
+    ResultTable t2 = makeTable(true, true);
+    t2.setScalar("停用的", kFieldSkipped, {});      // 空列表 = 没有标记（单跑时节点真跑会把旧标记写成空）
+    ps.set("useNodes", "找圆;停用的");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    rc.pTable = &t2;
+    ctx.strError.clear();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(t2.scalar("判定.ok")[0].toBool());
+    CHECK(ctx.strError.contains("停用的.ok"));
+    // ④ 规则一侧读不适用节点：这条不参与（不出检查项、值写空），另一条照判；读那条规则值的规则也不参与
+    ParamSet ps2;
+    ps2.set("rule1Left", "找圆.diameter"); ps2.set("rule1Right", "卡尺.value"); ps2.set("rule1Min", 30.0); ps2.set("rule1Max", 36.0);
+    ps2.set("rule2Left", "找圆.diameter"); ps2.set("rule2Right", "找圆.diameter"); ps2.set("rule2Min", -1.0); ps2.set("rule2Max", 1.0);
+    ps2.set("rule3Left", "判定.rule1Value"); ps2.set("rule3Right", "找圆.diameter"); ps2.set("rule3Min", -100.0); ps2.set("rule3Max", 100.0);
+    REQUIRE(pTool->applyParams(ps2, &strErr));
+    ResultTable t3 = makeTable(true, true);
+    t3.setScalar("卡尺", kFieldSkipped, {QStringLiteral("branch")});
+    rc.pTable = &t3;
+    ctx.strError.clear();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(t3.scalar("判定.ok")[0].toBool());          // 规则 1、3 不参与，规则 2（找圆自比 = 0）通过
+    CHECK(t3.scalar("判定.rule1Value").isEmpty());
+    CHECK(t3.scalar("判定.rule3Value").isEmpty());
+    const QVector<CheckItem> items = checkItemsFromList(t3.scalar("判定.items"));
+    REQUIRE(items.size() == 1);                          // 只有规则 2 出检查项
+    CHECK(items[0].bOk);
+    // ⑤ 别的字段是空列表（一个斑点都没找到）照旧读成 NaN 不通过——那是真没量到，不能当不参与放过去
+    ParamSet ps3;
+    ps3.set("rule1Left", "斑点.area"); ps3.set("rule1Right", "找圆.diameter"); ps3.set("rule1Min", -1e6); ps3.set("rule1Max", 1e6);
+    REQUIRE(pTool->applyParams(ps3, &strErr));
+    ResultTable t4 = makeTable(true, true);
+    t4.setScalar("斑点", "area", {});
+    rc.pTable = &t4;
+    ctx.strError.clear();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK_FALSE(t4.scalar("判定.ok")[0].toBool());
+}
+
 TEST_CASE("判定: 规则限值越界钳制回显，load(save()) 恒等，空槽跳过") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadJudge(registry);

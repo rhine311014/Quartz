@@ -72,6 +72,13 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
         }
 
         // ---- 结果表字段 ----
+        // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（条件没放行，引擎写了 branch 标记）→ 留空，
+        // 不走 onMissing——汇合之后的模板写着两支的字段，每件必有一支没走，按「缺字段整条失败」就是每件都发不出去。
+        // 只认 branch 标记：上游失败 / 停用照旧走 onMissing（缺省整条失败）
+        {
+            const int nDot = strName.lastIndexOf(QLatin1Char('.'));
+            if (nDot > 0 && abi::isBranchSkipped(ctx.table(), strName.left(nDot))) continue;   // 替成空串
+        }
         if (!ctx.table().hasScalar(strName)) {
             if (onMissing == SendOnMissing::Fail) {
                 if (pErr) {

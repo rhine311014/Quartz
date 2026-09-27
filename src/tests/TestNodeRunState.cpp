@@ -79,6 +79,21 @@ TEST_CASE("④ 失败表: 停用的判定出一行「未判」，普通停用照
     CHECK(railNodeText(pack.nodes[0]).contains(QStringLiteral("已停用")));
 }
 
+// 20260927 ZJH ④ 落空：条件节点跑成了（状态 Ok）却被引擎补了「落空」原因与 ok=false——判定列写「未判」；
+// 条件自己跑出错（配置错）照旧写「失败」
+TEST_CASE("④ 失败表: 条件落空出一行「未判」；条件跑出错照旧「失败」") {
+    DisplayPack pack;
+    NodeBrief fall = brief(QStringLiteral("正面门"), abi::ToolStatus::Ok, QStringLiteral("落空：「源.text」读到「侧面」，没有对应的分支"));
+    fall.nGate = 2;
+    NodeBrief broken = brief(QStringLiteral("反面门"), abi::ToolStatus::ConfigError, QStringLiteral("没选条件源"));
+    broken.nGate = 0;   // 出错的条件没写出 branch
+    pack.nodes = {fall, broken};
+    const QVector<NodeError> vecErr = nodeErrorsOf(&pack);
+    REQUIRE(vecErr.size() == 2);
+    CHECK(vecErr[0].bNotJudged);
+    CHECK_FALSE(vecErr[1].bNotJudged);
+}
+
 TEST_CASE("A5b 工位节点栏: 停用的节点写「已停用」，不写一个假的 0.0 ms") {
     // 20260925 ZJH 原先停用与「跑了 0.0 ms」在生产态长得一模一样，看不出这个节点其实没在检查
     // 20260927 ZJH ④：判据改用跳过原因（不再认错误串前缀），用例照真实打包带上原因

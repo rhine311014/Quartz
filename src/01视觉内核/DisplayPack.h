@@ -37,6 +37,10 @@ struct NodeBrief {
     // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（原样来自 NodeReport::skipReason）。**尾部追加**；
     // buildDisplayPack 按字段名逐个赋值，不靠位置初始化——漏传一个尾部字段照样编得过，只会让它静默停在缺省值上
     SkipReason      skipReason = SkipReason::None;
+    // 20260927 ZJH ④：条件节点这一件的结论（界面写「放行 · 读到 X」/「不放行 · 读到 X」，中性色）。
+    // 0 = 不是条件节点或没跑；1 = 放行；2 = 不放行。条件不写 ok，bOk 恒真——只看 bOk 会把关着的「是反面」画成绿色 OK（产品评审）
+    int             nGate = 0;
+    QString         strGateValue;   // 条件读到的值（sourceText）；空 = 没读到
 };
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，

@@ -324,6 +324,24 @@ TEST_CASE("PLC 写：结果键缺失时按 onMissing 处置") {
         REQUIRE(h.pool.readWords(QStringLiteral("s1"), 60, 1, &out, &strErr));
         CHECK(out[0] == 0);
     }
+    // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（引擎写了 branch 标记）→ 写 0，缺省 onMissing=fail 也不失败——
+    // 汇合之后写两支的结果，每件必有一支没走，照「缺字段整条失败」就是每件都不写、PLC 握手丢
+    SUBCASE("④ 不适用节点的字段写 0，不走 onMissing") {
+        Harness h;
+        h.table.setScalar(QStringLiteral("没有的"), QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
+        auto pTool = makeTool(QStringLiteral("PlcWrite"));
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                           {QStringLiteral("address"), 61},
+                           {QStringLiteral("rows"),    strRows}});   // onMissing 缺省 fail
+        abi::ToolContext ctx(h.rc);
+        ctx.strNode = QStringLiteral("写1");
+        REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+        QString strErr;
+        QVector<quint16> out;
+        REQUIRE(h.pool.readWords(QStringLiteral("s1"), 61, 1, &out, &strErr));
+        REQUIRE(out.size() == 1);
+        CHECK(out[0] == 0);
+    }
 }
 
 TEST_CASE("PLC 写：任何一行失败都不许写出半份数据") {
@@ -571,6 +589,19 @@ TEST_CASE("发送结果：缺失字段按 onMissing 处置") {
                            {QStringLiteral("template"),   QString::fromUtf8("A{没有.键}B")},
                            {QStringLiteral("onMissing"),  QStringLiteral("empty")},
                            {QStringLiteral("terminator"), QStringLiteral("none")}});
+        abi::ToolContext ctx(f.rc);
+        ctx.strNode = QStringLiteral("发送1");
+        REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+        CHECK(f.table.scalar(QStringLiteral("发送1.text")).first().toString() == QStringLiteral("AB"));
+    }
+    // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：占位符所在节点这一件**不适用** → 留空，缺省 onMissing=fail 也不失败
+    SUBCASE("④ 不适用节点的字段留空，不走 onMissing") {
+        SendFixture f;
+        f.table.setScalar(QStringLiteral("没有"), QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
+        auto pTool = makeTool(QStringLiteral("SendResult"));
+        setParams(*pTool, {{QStringLiteral("channel"),    QStringLiteral("up")},
+                           {QStringLiteral("template"),   QString::fromUtf8("A{没有.键}B")},
+                           {QStringLiteral("terminator"), QStringLiteral("none")}});   // onMissing 缺省 fail
         abi::ToolContext ctx(f.rc);
         ctx.strNode = QStringLiteral("发送1");
         REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());

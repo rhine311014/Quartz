@@ -218,6 +218,45 @@ TEST_CASE("④ LocalFlowRunner: 实例缓存命中时，勾选 / 取消停用照
     CHECK(statusOf(third, "预处理") == abi::ToolStatus::Ok);
 }
 
+// 20260927 ZJH ④ 条件跳过：单跑时上一轮「不适用」的前驱算就绪（同停用），不必退化成整条重跑；
+// 目标自己上一轮不适用也允许单跑——引擎照上一轮结论记「不适用、换一张图再调」，算子不被调
+TEST_CASE("④ LocalFlowRunner: 不适用的前驱算就绪；目标不适用照样单跑并提示换图") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.strStation = "工位1";
+    Flow f;
+    FlowNode src; src.strName = "图像源"; src.strType = "ImageSource";
+    src.params.set("source", "file"); src.params.set("imageFile", kImg);
+    FlowNode gate; gate.strName = "门"; gate.strType = "Condition";   // 永远不放行（文件名对不上），勾了落空也算合格
+    gate.params.set("op", "equals"); gate.params.set("source", "图像源.sourceFile"); gate.params.set("value", "不可能的文件名");
+    gate.params.set("allowNone", true);
+    FlowNode branch; branch.strName = "分支"; branch.strType = "Preprocess"; branch.params.set("imageFrom", "图像源.image");
+    FlowNode join; join.strName = "汇合"; join.strType = "Preprocess"; join.params.set("imageFrom", "图像源.image");
+    f.nodes = {src, gate, branch, join};
+    f.edges = {{"图像源", "门"}, {"门", "分支"}, {"分支", "汇合"}, {"图像源", "汇合"}};
+    q.flow = f;
+    LocalRunResult full = r.runSync(q);
+    REQUIRE_MESSAGE(full.bOk, full.strError.toStdString());
+    CHECK(statusOf(full, "分支") == abi::ToolStatus::Skipped);
+    CHECK(statusOf(full, "汇合") == abi::ToolStatus::Ok);
+    // 单跑汇合：前驱「分支」上一轮不适用（不在「跑过」名单里），照样就绪——真单跑，不退化成整条
+    q.strOnly = "汇合";
+    LocalRunResult onlyJoin = r.runSync(q);
+    REQUIRE_MESSAGE(onlyJoin.bOk, onlyJoin.strError.toStdString());
+    CHECK(onlyJoin.strRanOnly == "汇合");
+    CHECK(statusOf(onlyJoin, "汇合") == abi::ToolStatus::Ok);
+    // 单跑分支（它自己上一轮不适用）：允许单跑，记不适用并提示换图
+    q.strOnly = "分支";
+    LocalRunResult onlyBranch = r.runSync(q);
+    REQUIRE_MESSAGE(onlyBranch.bOk, onlyBranch.strError.toStdString());
+    CHECK(onlyBranch.strRanOnly == "分支");
+    CHECK(statusOf(onlyBranch, "分支") == abi::ToolStatus::Skipped);
+    bool bHint = false;
+    for (const vision::NodeReport& nr : onlyBranch.report.nodes) {
+        if (nr.strName == "分支") bHint = nr.strErr.contains(QStringLiteral("换一张"));
+    }
+    CHECK(bHint);
+}
+
 // 20260925 ZJH B5：结果带回各节点写出的图（句柄），供预览切「输入 / 输出」。三件事：
 // ① 整条跑完，链上每个出图节点的图都在；② 「运行到此」没跑到的节点不收；
 // ③ 单跑模式下表是上一轮留下的——这一轮失败的节点，表里还躺着它上一轮的旧图，那张**不能**收

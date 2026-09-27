@@ -59,6 +59,7 @@
 | `40光度立体` | `PhotometricStereo` | `quartz_tool_photometric` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `41景深融合` | `DepthOfFieldFusion` | `quartz_tool_edof` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `42去模糊` | `Deblur` | `quartz_tool_deblur` | 采集 | 已落地（09-23） |
+| `43条件` | `Condition` | `quartz_tool_condition` | 逻辑 | ④ 条件跳过（09-27）：只写 branch，谁跑谁不跑由引擎定 |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 

@@ -36,6 +36,14 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         brief.bOk = bNodeOk;
         brief.strError = nr.strErr;
         brief.skipReason = nr.skipReason;
+        // 20260927 ZJH ④：条件节点（表里有 <节点>.branch，保留字段名，只有条件输出它）带上放行结论与读到的值
+        const QString strBranchKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldBranch));
+        if (nr.status != abi::ToolStatus::Skipped && table.hasScalar(strBranchKey)) {
+            const QVariantList lstBranch = table.scalar(strBranchKey);
+            brief.nGate = (!lstBranch.isEmpty() && lstBranch.first().toBool()) ? 1 : 2;
+            const QVariantList lstText = table.scalar(abi::ResultTable::keyOf(nr.strName, QStringLiteral("sourceText")));
+            brief.strGateValue = lstText.isEmpty() ? QString() : lstText.first().toString();
+        }
         pack.nodes.push_back(brief);
         for (abi::CheckItem it : abi::checkItemsFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldItems))))) { it.strNode = nr.strName; pack.items.push_back(it); }
         for (abi::OverlayItem ov : abi::overlaysFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOverlay))))) { ov.strNode = nr.strName; pack.overlays.push_back(ov); }

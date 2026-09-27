@@ -1,0 +1,118 @@
+#include "ConditionTool.h"
+#include "CheckItem.h"
+#include <QMetaType>
+#include <QVariantList>
+#include <algorithm>
+#include <cmath>
+namespace quartz::tools {
+namespace {
+abi::FieldDesc field(const char* szName, const char* szDisplay, int nType) {
+    abi::FieldDesc f; f.strName = QLatin1String(szName); f.strDisplay = QString::fromUtf8(szDisplay); f.nType = nType; return f;
+}
+
+// 20260927 ZJH 纯数值类型（Bool 另算）
+bool isNumericType(int nType) {
+    switch (nType) {
+    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
+    case QMetaType::Double: case QMetaType::Float: case QMetaType::Short: case QMetaType::UShort:
+        return true;   // 数值
+    default:
+        return false;  // 其余
+    }
+}
+
+// 20260927 ZJH 条件源的值能不能读成数：Bool 读成 1 / 0（「找到没有」与 1 比），数值直接读，文字按 toDouble 试
+bool numberOf(const QVariant& v, double* pd) {
+    if (v.typeId() == QMetaType::Bool) { *pd = v.toBool() ? 1.0 : 0.0; return true; }
+    bool bOk = false;
+    *pd = isNumericType(v.typeId()) ? v.toDouble(&bOk) : v.toString().trimmed().toDouble(&bOk);
+    return bOk;   // 读不成数：按文字比
+}
+
+// 20260927 ZJH 条件源的值是真是假：Bool 取本值、数非 0 为真；文字只认 true / false / 1 / 0（不分大小写）——
+// 别的文字（模板名「正面」）一律读不出真假，交给调用方报「请用等于」，不按 QVariant::toBool「非空即真」糊过去
+bool truthOf(const QVariant& v, bool* pb) {
+    if (v.typeId() == QMetaType::Bool) { *pb = v.toBool(); return true; }
+    if (isNumericType(v.typeId())) { *pb = v.toDouble() != 0.0; return true; }
+    const QString s = v.toString().trimmed().toLower();
+    if (s == QLatin1String("true") || s == QLatin1String("1")) { *pb = true; return true; }
+    if (s == QLatin1String("false") || s == QLatin1String("0")) { *pb = false; return true; }
+    return false;   // 读不出真假
+}
+}   // namespace
+
+QVector<abi::FieldDesc> ConditionTool::outputFields() const {
+    // 20260927 ZJH branch 是保留字段名（CheckItem.h）：引擎只认条件节点的这一个；sourceText 给界面写「读到 X」
+    return {field(abi::kFieldBranch, "放行", QMetaType::Bool), field("sourceText", "读到的值", QMetaType::QString)};
+}
+
+abi::ToolStatus ConditionTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();
+    // 20260927 ZJH 先写保守值：不放行、没读到——下面任何一条提前返回都不会留下「放行」（单跑沿用上一轮的表时尤其要紧）
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldBranch), {false});
+    table.setScalar(ctx.strNode, QStringLiteral("sourceText"), {QString()});
+    const ConditionOp op = m_params.op();
+    if (op == ConditionOp::Always) {   // 总是执行（缺省）：不看条件源，放行
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldBranch), {true});
+        return abi::ToolStatus::Ok;
+    }
+    const QString& strSource = m_params.source();
+    const int nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 字段名不含点：最后一个点左边是节点名
+    if (strSource.isEmpty() || nDot <= 0 || nDot == strSource.size() - 1) {
+        ctx.strError = QStringLiteral("没选条件源（要写成「节点.字段」，例如「形状匹配.templateName」）");
+        return abi::ToolStatus::ConfigError;   // 不放行（上面已写）
+    }
+    if ((op == ConditionOp::Equals || op == ConditionOp::NotEquals) && m_params.value().isEmpty()) {
+        // 20260927 ZJH 比较值没填：「不等于（空）」对任何非空值都成立，会悄悄每件放行——报出来，不替用户猜
+        ctx.strError = QStringLiteral("比较值没填");
+        return abi::ToolStatus::ConfigError;
+    }
+    // 20260927 ZJH 条件源节点这一件没跑成 / 被跳过时，引擎根本不会跑到这里（它替条件关门，FlowEngine）；
+    // 走到这里还缺键，就是字段名写错了、或那个节点不输出这个字段——配置错
+    if (!table.hasScalar(strSource)) {
+        ctx.strError = QStringLiteral("条件源「%1」这一件没有值——字段名写错了，或者「%2」不输出这个字段").arg(strSource, strSource.left(nDot));
+        return abi::ToolStatus::ConfigError;
+    }
+    const QVariantList lst = table.scalar(strSource);
+    if (lst.isEmpty()) return abi::ToolStatus::Ok;   // 多值字段这一件一个值都没有（例如一个斑点都没找到）：没得比，静默不放行
+    const int nIndex = m_params.index();             // 第几个值（1 起，规格已钳位 ≥1）
+    if (nIndex > lst.size()) {
+        ctx.strError = QStringLiteral("条件源「%1」这一件只有 %2 个值，取不到第 %3 个").arg(strSource).arg(lst.size()).arg(nIndex);
+        return abi::ToolStatus::ConfigError;
+    }
+    const QVariant v = lst.at(nIndex - 1);
+    const QString strText = v.toString().trimmed();
+    table.setScalar(ctx.strNode, QStringLiteral("sourceText"), {strText});
+    // 20260927 ZJH 空文本静默不放行：形状匹配没找到时模板名是空串——「不等于 正面」若因此放行，就会在单位基准上量出一片红
+    if (strText.isEmpty()) return abi::ToolStatus::Ok;
+    bool bPass = false;   // 放不放行
+    switch (op) {
+    case ConditionOp::IsTrue:
+    case ConditionOp::IsFalse: {
+        bool bValue = false;
+        if (!truthOf(v, &bValue)) {
+            ctx.strError = QStringLiteral("条件源的值「%1」不是真 / 假——文字请用「等于」比较").arg(strText);
+            return abi::ToolStatus::ConfigError;
+        }
+        bPass = op == ConditionOp::IsTrue ? bValue : !bValue;
+        break;
+    }
+    case ConditionOp::Equals:
+    case ConditionOp::NotEquals: {
+        double dLeft = 0.0, dRight = 0.0;
+        bool bOk = false;
+        dRight = m_params.value().toDouble(&bOk);
+        const bool bAsNumber = bOk && numberOf(v, &dLeft);   // 两边都是数：按数比（1 与 1.0 相等）
+        const bool bEqual = bAsNumber ? std::abs(dLeft - dRight) <= 1e-9 * std::max({1.0, std::abs(dLeft), std::abs(dRight)})
+                                      : strText == m_params.value();   // 否则按去空白的文字比，区分大小写
+        bPass = op == ConditionOp::Equals ? bEqual : !bEqual;
+        break;
+    }
+    case ConditionOp::Always:
+        bPass = true;   // 上面已经返回，这里只为 switch 完整
+        break;
+    }
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldBranch), {bPass});
+    return abi::ToolStatus::Ok;
+}
+}

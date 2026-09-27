@@ -133,8 +133,48 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QStringLiteral("Judge"), QStringLiteral("rule4Right"), NodeRefFormat::FieldRef},
         {QStringLiteral("SendResult"), QStringLiteral("template"), NodeRefFormat::Template},
         {QStringLiteral("PlcWrite"), QStringLiteral("rows"), NodeRefFormat::JsonRowsKey},
+        // 20260927 ZJH ④ 条件跳过：条件节点的条件源「节点.字段」（改名同步、「选…」按钮、引擎的条件源检查都靠这一行）
+        {QStringLiteral("Condition"), QStringLiteral("source"), NodeRefFormat::FieldRef},
     };
     return s_vec;
+}
+
+bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params) {
+    if (spec.strDependKey.isEmpty() || spec.lstShowWhen.isEmpty()) return true;   // 没声明依赖：一直显示、一直读
+    QString strDep;   // 依赖键的有效值：写了取写的，没写取规格缺省
+    if (params.contains(spec.strDependKey)) {
+        strDep = params.value(spec.strDependKey).toString();
+    } else {
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == spec.strDependKey) { strDep = s.varDefault.toString(); break; }
+        }
+    }
+    for (const QVariant& v : spec.lstShowWhen) {
+        if (v.toString() == strDep) return true;   // 依赖键的值在显示条件里：这个槽用着
+    }
+    return false;   // 面板藏起来的槽运行期也不读
+}
+
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+    // 20260927 ZJH 先按规格把没写的键补成缺省（有效值口径），再交给 effectiveRefValue——去模糊空 imageFrom 的回退也在那里，一处定
+    abi::ParamSet filled = params;
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
+    }
+    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    for (const NodeRefSlot& slot : refSlotsFor(strType)) {
+        const abi::ParamSpec* pSpec = nullptr;
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == slot.strKey) { pSpec = &s; break; }
+        }
+        if (!pSpec) continue;                                    // 这个算子没有这个键（不吃图的算子没有 imageFrom）
+        if (!refSlotActive(*pSpec, vecSpecs, filled)) continue;  // 面板藏起来的槽（位置修正「单点」下的 nodeB）运行期不读
+        const QString strValue = effectiveRefValue(strType, filled, slot.strKey, nullptr);
+        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) {
+            if (!lst.contains(t.strNode)) lst << t.strNode;
+        }
+    }
+    return lst;
 }
 
 QString effectiveRefValue(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry) {

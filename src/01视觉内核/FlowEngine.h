@@ -5,6 +5,7 @@
 #include "RunContext.h"
 #include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
+#include <QHash>   // 20260927 ZJH ④：FlowInstance::refs
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -41,6 +42,10 @@ struct FlowInstance {
     std::map<QString, std::unique_ptr<abi::ITool>>    tools;   // 20260903 ZJH std::map：QHash 要求值可拷贝，unique_ptr 不行
     std::map<QString, QStringList>                    preds;   // 每节点的前驱（按连线顺序）
     LogThrottle throttle;   // 20260903 ZJH 非 Ok 节点日志节流，每实例一份（工位线程独占）
+    // 20260927 ZJH ④ 条件跳过：每个节点的参数此刻引用了哪些节点（NodeRefs::referencedNodes：有效值 + 只算用着的槽）。
+    // 汇合检查用它：走了的节点读了不适用节点的数据就报配置错。instantiate 与 applyParams **两处都重算**——只在建实例时算，
+    // 热改参数（把汇合节点的输入图改回图像源、切位置修正的来源模式）之后会拿旧引用误报或漏报（三路评审的 BLOCKER）
+    QHash<QString, QStringList> refs;
 };
 
 // 20260903 ZJH 全静态无成员，可重入（spec §5.4）。v1 串行；节点间查停止标志与截止时间
@@ -65,6 +70,15 @@ public:
     // 20260927 ZJH ③（试跑通信替身）：fnNodeStart 非空时，每个**真跑**的节点在进算子之前回调一次（节点名）；
     // 停用 / 单跑时被跳过 / 截止已过 / 停止短路的节点不回调。本地试跑用它给每条通信调用标上节点名——算子调 ICommAccess
     // 时不带自己是谁。不属于插件 ABI（引擎内部接口），产线的调用方不传，行为不变
+    // 20260927 ZJH ④ 条件跳过（设计 docs/handoff-wip/design_condskip.md 修订 v2）：
+    //   · 条件节点（typeName()=="Condition"）跑完读 <条件>.branch，不放行 / 出错 / 被停用 = 关门；有前驱、且每个前驱都不适用或是关着的门的节点
+    //     **不适用**：记 Skipped（原因 Branch）、写 <节点>.skipped="branch"、转发图、继承基准，不算失败；
+    //   · 条件的条件源本轮没跑成或被跳过：条件不跑、同样不适用（不出红行）；
+    //   · 走了的节点读了不适用节点的数据（判定 / 条件 / PLC 写 / 发送结果除外）：不跑，报配置错；
+    //   · 图转发、基准继承、跑时取基准一律取第一个没被判不适用的前驱；
+    //   · J1 停用的判定写 ok=false；J3 最后一个判定处理完仍没有一个判定真跑、且此前没别的 NG → 在最后一个不适用的判定上写 ok=false；
+    //     同源条件一组都按值没放行（落空）、源节点正常、此前没别的 NG、且没全勾「落空也算合格」→ 在最后求值的那个条件上写 ok=false；
+    //   · 单跑不算分支，只从上一轮表里的 branch 标记播种；目标不适用就记「不适用」并收尾（不强制执行，R4）
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
                          const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {});
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
