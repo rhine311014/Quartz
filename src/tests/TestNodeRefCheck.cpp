@@ -405,17 +405,24 @@ TEST_CASE("② 复查 R1: 新引入的错误——之前只是提示（持有者
     f.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
     f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("旧卡尺.value"));
-    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.width"));
+    // 右侧要填卡尺**真有**的字段（value）：写成不存在的字段会另报一条 FieldMissing，它同样随停用降为提示、勾回后升成错误，
+    // newRefErrors 把它也算新引入是对的——这条用例只想看 NodeMissing 那一条，别让第二条问题混进期望
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.value"));
     Flow fDisabled = f;
     fDisabled.node(QStringLiteral("判定"))->bEnabled = false;   // 方案里停用：同一问题降为提示
     const QVector<RefIssue> vecBefore = checkNodeRefs(fDisabled, reg());
     const QVector<RefIssue> vecAfter = checkNodeRefs(f, reg());   // 草稿里勾回启用
+    REQUIRE(vecBefore.size() == 1);   // 整个流程只有这一条问题（右侧 卡尺.value 合法）
     REQUIRE(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing) != nullptr);
     CHECK(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing)->level == RefIssueLevel::Warning);
+    REQUIRE(find(vecAfter, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing) != nullptr);
+    CHECK(find(vecAfter, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing)->level == RefIssueLevel::Error);
     // 身份相同、级别从提示升成错误：算新引入（原先按身份不分级别比，勾回停用节点就能不经确认带着错误上线）
     const QVector<RefIssue> vecNew = newRefErrors(vecBefore, vecAfter);
     REQUIRE(vecNew.size() == 1);
     CHECK(vecNew.at(0).code == RefIssueCode::NodeMissing);
+    CHECK(vecNew.at(0).strNode == QStringLiteral("判定"));
+    CHECK(vecNew.at(0).strKey == QStringLiteral("rule1Left"));
     // 之前就是错误：不算新引入；提示一律不算
     CHECK(newRefErrors(vecAfter, vecAfter).isEmpty());
     CHECK(newRefErrors({}, vecBefore).isEmpty());

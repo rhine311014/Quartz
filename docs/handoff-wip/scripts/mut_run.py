@@ -3,6 +3,7 @@
 # 逐个改 → 只建 quartz_tests → 跑过滤 → 还原（原文按规范化行尾匹配，写回保留 BOM 与行尾）
 import io, subprocess, sys, importlib
 sys.path.insert(0, ".tmp_test")
+sys.path.insert(0, "docs/handoff-wip/scripts")   # 交接目录里的变异清单（muts_r1）也找得到
 MUTS = importlib.import_module(sys.argv[1]).MUTS
 
 for name, path, reps, flt in MUTS:

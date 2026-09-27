@@ -2,6 +2,13 @@
 
 ## [2026-09-27]
 
+### 11:29 - ② 复查修复轮 R1：16 条确认（12 类）修完，用例修正，变异清单备好
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/NodeRefs.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`（新增）
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对照猫头鹰改进 ② 的对抗复查（wf_2f18796a-8d8）确认 16 条、去重 12 类，全部修掉。C1 像素转物理两点模式 nodeB 不再必填（留空读 nodeA 自己的两个端点是推荐用法，原先挂红标、清空被提交闸拦）；C2/C8 新增 `newRefErrors`：只拿「之前就是错误」当底，持有者停用时降成提示的问题勾回启用后升成错误算新引入，应用前确认与面板提交闸共用一个口径；C3/C10 比脏前两侧都摘掉「显式写成规格缺省值的引用键」（`dropDefaultRefKeys`），改名再手工改回不再算脏、不再白白停线重建；C4/C11 删节点点名悬空引用连缺省占位（删图像源）一起点，并在删之前按草稿名收方案名（改过名没应用的节点）；C5 判定读前面某条规则的值而那条两侧都空报 `EmptyRuleRef`；C6「名.」末尾带点报写法不对（原先当整节点引用跳过字段检查）；C7 模板正则与运行期同为 `[^{}]*`，空占位符「{}」「{ }」报出来；C9/C16 每条应用路径都把新引入的引用错误写日志「引用体检」并在结论提示里用错误色点出条数；C12「仍然写入」的待写状态在换节点 / 切只读 / 关窗 / 换型 / 重载工位时作废（`discardPendingForce`），那句红字一起收；C13 节点设置窗口取消 / 降权回滚后发 `paramCommitted`（空键 = 整体刷新）；C14 面板引用问题行最多列 6 条、其余报条数；C15「不覆盖更新版本存的文件」收进 `Solution::save` / `RecipeDoc::save`（`refuseOverwriteNewer`），另存为配方也守住，文案不再引人去「另存为」。用例：本机全量 1249 例里那 1 例失败是用例自己写错——右侧写成卡尺没有的字段 `width`，另报一条 FieldMissing 也被正确算成新引入；改成 `卡尺.value`，并断言整个流程只有那一条 NodeMissing、停用时是提示、勾回后是错误。变异清单 `muts_r1.py`（11 条：C1 / C2×2 / C3×2 / C5 / C6 / C7×2 / C15×2）原文已核对各恰好出现一次。
+- **验证状态（如实）**: 代码在本机构建 0 error、全量跑过（1 例失败即上面那条用例）；用例修正是在云端改的，**云端没有 Qt / HALCON，没构建、没跑**——全量复跑与变异要回本机：`cmake --build build --config Debug` → `./build/Debug/quartz_tests.exe`（应 1249 例全绿）→ `mkdir .tmp_test && python docs/handoff-wip/scripts/mut_run.py muts_r1`（每条都该红）
+- **关联功能**: 流程编辑器 / 属性面板 / 引用 / 方案存盘
+
 ### 10:55 - 主站通道停线后能再启动
 - **修改文件**: `src/04通信/MasterChannel.h/.cpp`, `src/04通信/CommPool.cpp`, `src/tests/TestCommInjection.cpp`
 - **修改类型**: 修改
