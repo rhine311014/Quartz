@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 08:53 - 文件格式版本：比程序新就拒绝
+- **修改文件**: `src/01视觉内核/FileFormat.h/.cpp`（新增）, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的第一块（用户 09-27 贴清单并裁定按 ②③①④⑤a 做）。方案 / 流程 / 配方文件的格式版本 kFileFormatVersion=1：Solution::fromJson 与 RecipeDoc::fromJson 遇到比本程序新的版本就拒绝并说清原因（不照搬 CalibTable 的 != 1，旧版照常开）；写出一律写本程序的版本；saveSolutionFile 在写任何东西之前查全部目标（流程文件、配方文件、老整份方案），盘上是更新版本存的就拒绝覆盖；改名点名不再静默跳过更新版本存的配方，列出并说明未能检查。命名叫「文件格式版本」，与主从 HC10 的「方案版本戳」区分。无头实测 version=2 的方案退出码 6、报错点明版本。6 个变异各有用例变红
+- **关联功能**: 方案 / 配方装载与存盘
+
 ### 08:19 - 交接文档记 PR #2 已合并
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改（文档）

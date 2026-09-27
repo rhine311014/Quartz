@@ -4,6 +4,7 @@
 #include <QFile>
 #include "Paths.h"
 #include "RecipeDoc.h"
+#include "FileFormat.h"   // 20260927 ZJH ②-V1：读不了的配方分清「版本太新」与「坏文件」
 #include "NodeRefs.h"   // 20260925 ZJH P3 复查 R7：别的节点的参数里有没有引用它
 #include "RecipeCatalog.h"
 #include <QJsonParseError>
@@ -29,7 +30,12 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
         if (QFileInfo(info.strPath) == QFileInfo(m_strCurrentPath)) continue;      // 当前这份：改名后按新名存
         RecipeDoc doc;
         QString strErr;
-        if (!doc.load(info.strPath, &strErr)) continue;                            // 读不了：跳过，不为一个坏文件拦住改名
+        if (!doc.load(info.strPath, &strErr)) {
+            // 20260927 ZJH ②-V1：更新版本的程序存的配方读不了，但它**很可能**存着这个节点——静默跳过会让它从警告名单里消失。
+            // 列出来并说明没法检查；真正的坏文件照旧跳过，不为它拦住改名
+            if (fileFormatVersionOf(info.strPath) > kFileFormatVersion) lst << QStringLiteral("%1（文件是更新版本存的，未能检查）").arg(info.strName);
+            continue;
+        }
         if (doc.mapParams.contains(strKey)) { lst << info.strName; continue; }
         // 20260925 ZJH P3 复查 R7：没存它的参数，但**别的节点引用了它**（判定 useNodes、规则字段、发送模板……）。
         // 改名之后切到这份配方，那些引用找不到它，判定每件 NG。节点类型取当前方案的流程（同一条流程，节点一样）；

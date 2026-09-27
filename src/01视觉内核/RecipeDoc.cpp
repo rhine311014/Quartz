@@ -1,5 +1,6 @@
 ﻿#include "RecipeDoc.h"
 
+#include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝；覆盖之前先看一眼
 #include "Paths.h"
 
 #include <QFile>
@@ -27,6 +28,8 @@ QString RecipeDoc::paramKey(const QString& strStation, const QString& strNode) {
 }
 
 bool RecipeDoc::fromJson(const QJsonObject& o, QString* pErr) {
+    // 20260927 ZJH ②-V1：更新版本的程序存的配方不打开（见 FileFormat.h）
+    if (formatTooNew(o, QStringLiteral("配方文件"), pErr)) return false;
     nVersion = o.value(QStringLiteral("version")).toInt(1);
     strName = o.value(QStringLiteral("name")).toString();
     strFlow = o.value(QStringLiteral("flow")).toString();
@@ -54,7 +57,7 @@ bool RecipeDoc::fromJson(const QJsonObject& o, QString* pErr) {
 
 QJsonObject RecipeDoc::toJson() const {
     QJsonObject o = extra;   // 先铺未知键，再用已知键覆盖——顺序与 Solution::toJson 一致
-    o.insert(QStringLiteral("version"), nVersion);
+    o.insert(QStringLiteral("version"), kFileFormatVersion);   // 20260927 ZJH ②-V1：写出的就是本程序的格式
     o.insert(QStringLiteral("name"), strName);
     o.insert(QStringLiteral("flow"), strFlow);
     // 20260922 ZJH recipeNo 只在**固化过**（非 0）时写出。没固化的不写，免得每份配方文件里
@@ -253,13 +256,30 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     // 只要有一条成立就绝不能走 Solution::save，见头文件
     const bool bComposed = !sol.extra.value(QStringLiteral("flow")).toString().isEmpty();
     const bool bRecipeName = strPath.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive);
-    if (!bComposed && !bRecipeName) return sol.save(strPath, pErr);   // 老的整份方案，原路不动
+    // 20260927 ZJH ②-V1：要覆盖的文件是更新版本的程序存的（本程序打开之后它被新版本改写过，或者本来就是另存到它头上）——
+    // 拒绝，不拿本程序的格式把新版本的内容盖掉。**写任何东西之前**先查全部目标，免得流程写了一半、配方被拒
+    const auto fnRefuseNewer = [pErr](const QString& strTarget) {
+        const int nOnDisk = fileFormatVersionOf(strTarget);
+        if (nOnDisk <= kFileFormatVersion) return false;   // 不在 / 同版 / 更旧 / 坏文件：照原规则写
+        if (pErr) {
+            *pErr = QStringLiteral("%1 是更新版本的 Quartz 存的（格式版本 %2，本程序只认到 %3），不能用本程序覆盖；请升级程序，或另存为别的文件")
+                        .arg(strTarget)
+                        .arg(nOnDisk)
+                        .arg(kFileFormatVersion);
+        }
+        return true;
+    };
+    if (!bComposed && !bRecipeName) {
+        if (fnRefuseNewer(strPath)) return false;
+        return sol.save(strPath, pErr);   // 老的整份方案，原路不动
+    }
 
     const QString strFlowName = flowNameOf(sol);
     if (strFlowName.isEmpty()) {
         if (pErr) *pErr = QStringLiteral("这份方案说不出自己属于哪条流程，不能按配方存盘（%1）").arg(strPath);
         return false;
     }
+    if (fnRefuseNewer(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName)) || fnRefuseNewer(strPath)) return false;
 
     // 20260922 ZJH ① 拓扑写回流程文件。**流程改了就该所有配方一起跟着改**——这正是配方层的本意
     //（用户原话：「流程动的也很少，但配方对应不同尺寸的产品会变化」）。

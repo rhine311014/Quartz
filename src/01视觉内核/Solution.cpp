@@ -1,5 +1,6 @@
 #include "Solution.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
+#include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
 #include "Paths.h"
 #include <QDir>
 #include <QFile>
@@ -14,6 +15,8 @@ const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), Q
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
+    // 20260927 ZJH ②-V1：更新版本的程序存的文件不打开——不认识的新语义会被塞进 extra 静默丢掉照跑（见 FileFormat.h）
+    if (formatTooNew(o, QStringLiteral("方案 / 流程文件"), pErr)) return false;
     nVersion = o.value(QStringLiteral("version")).toInt(1);
     strName = o.value(QStringLiteral("name")).toString();
     stations.clear();
@@ -39,7 +42,8 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
 
 QJsonObject Solution::toJson() const {
     QJsonObject o = extra;
-    o.insert(QStringLiteral("version"), nVersion);
+    // 20260927 ZJH ②-V1：写出的就是本程序的格式，版本号也写本程序的（旧版文件读进来再存，格式已是本程序的）
+    o.insert(QStringLiteral("version"), kFileFormatVersion);
     o.insert(QStringLiteral("name"), strName);
     QJsonArray arr;
     for (const StationDef& def : stations) arr.push_back(def.toJson());

@@ -13,6 +13,7 @@
 #include "PluginHost.h"
 #include <QDir>
 #include "RecipeDoc.h"
+#include "FileFormat.h"   // 20260927 ZJH ②-V1
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -1005,4 +1006,47 @@ TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方"
     RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
     mgr.rescan(dir.path());
     CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺")) == QStringList{QStringLiteral("甲")});
+}
+
+// 20260927 ZJH ②-V1：更新版本的程序存的配方读不了，原先在改名点名里被静默跳过——它很可能存着这个节点。
+// 列出来并说明没法检查；真正的坏文件照旧跳过，不为它拦住改名
+TEST_CASE("②-V1: 改名点名列出更新版本存的配方，坏文件照旧跳过") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = QStringLiteral("AA区圆角");
+        doc.nRecipeNo = nNo;
+        quartz::abi::ParamSet ps;
+        ps.set(QStringLiteral("threshold"), 30);
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("卡尺")), ps);
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), 1);
+    writeRecipe(QStringLiteral("new.recipe.json"), QStringLiteral("新版"), 2);
+    {
+        QFile file(dir.path() + QStringLiteral("/new.recipe.json"));
+        REQUIRE(file.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+        REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(o).toJson());
+    }
+    {
+        QFile file(dir.path() + QStringLiteral("/bad.recipe.json"));   // 坏文件：不是 JSON
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        file.write("{ not json");
+    }
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    const QStringList lst = mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().startsWith(QStringLiteral("新版")));
+    CHECK(lst.first().contains(QStringLiteral("未能检查")));
 }

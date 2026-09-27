@@ -40,7 +40,7 @@ namespace quartz::vision {
 
 // 20260922 ZJH 一份配方。它**不含**工位与拓扑——那些在它引用的那个流程里
 struct RecipeDoc {
-    int         nVersion = 1;       // 文档版本，与 Solution::nVersion 同一口径
+    int         nVersion = 1;       // 文档版本，与 Solution::nVersion 同一口径（20260927 ZJH ②-V1：读进来时的格式版本；写出一律写 kFileFormatVersion）
     QString     strName;            // 显示名，例如「φ8 小件」。下拉里显示的就是它
     QString     strFlow;            // 引用的**流程名**（不是文件名，也不是路径）——见 flowFileName()
     int         nRecipeNo = 0;      // 型号编号。0 = 没固化过，由目录扫描按顺序自动补（RecipeCatalog 既有规则）
