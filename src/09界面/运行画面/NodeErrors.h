@@ -19,8 +19,14 @@ inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
         // 引擎给跳过的节点也写了一句原因（「已停用（未运行）」/「本轮只跑「X」，未运行」），那是说明不是报错。
         // 原先只看 strError 非空 ⇒ 停用节点在检查项表里是**红底「失败」行**：用户方案停着 7 个节点，
         // 生产屏每一帧挂 7 行红，同时判定块是绿的——操作员会被练成无视红行，真故障混在里面没人看
-        if (nb.status == abi::ToolStatus::Skipped) continue;
-        vecErrors.push_back({nb.strNode, nb.strError});
+        if (nb.status == abi::ToolStatus::Skipped) {
+            // 20260927 ZJH ④ J1 / J3 例外：引擎给跳过的节点判了不合格（停用的判定写了 ok=false、本件一个判定都没参与），
+            // 那正是本件 NG 的原因——不出行的话，工位块是红的、表里却找不到一个字说为什么
+            if (nb.bOk) continue;
+            vecErrors.push_back({nb.strNode, nb.strError, true});
+            continue;
+        }
+        vecErrors.push_back({nb.strNode, nb.strError, false});
     }
     return vecErrors;
 }

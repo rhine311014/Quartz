@@ -26,6 +26,9 @@ QString formatRange(double dMin, double dMax, const QString& strUnit);   // 2026
 struct NodeError {
     QString strNode;
     QString strError;
+    // 20260927 ZJH ④ J1 / J3：这一行不是「节点跑失败了」，而是「本件没有判」（判定停用、一个判定都没参与）。
+    // 判定列写「未判」不写「失败」——判定节点根本没跑，说它失败会让人去查一个没毛病的算子
+    bool    bNotJudged = false;
 };
 
 // 20260914 ZJH 把失败节点变成接在检查项之后的几行。nFirstIndex 是起始序号（调用方传"检查项行数 + 1"，

@@ -200,6 +200,24 @@ TEST_CASE("LocalFlowRunner 09-18: 勾掉中间那个出图节点，下游照常�
     CHECK(statusOf(onlyAfterDisable, "下游") == abi::ToolStatus::Ok);
 }
 
+// 20260927 ZJH ④ P0（评审推断、先红后绿）：拓扑键不含停用状态，缓存命中时只 applyParams——实例快照里的 bEnabled
+// 原先不跟着勾选走，画布上勾掉一个节点再试跑，引擎读到的还是旧值，照跑不误（J1「停用判定判 NG」在试跑里也就看不见）
+TEST_CASE("④ LocalFlowRunner: 实例缓存命中时，勾选 / 取消停用照样生效") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    LocalRunResult first = r.runSync(q);                              // 第一轮建实例：三个都启用
+    REQUIRE_MESSAGE(first.bOk, first.strError.toStdString());
+    CHECK(statusOf(first, "预处理") == abi::ToolStatus::Ok);
+    q.flow.node("预处理")->bEnabled = false;                          // 拓扑不变（缓存命中），只勾掉中间那个
+    LocalRunResult second = r.runSync(q);
+    REQUIRE_MESSAGE(second.bOk, second.strError.toStdString());
+    CHECK(statusOf(second, "预处理") == abi::ToolStatus::Skipped);    // 缺陷时这里还是 Ok
+    q.flow.node("预处理")->bEnabled = true;                           // 再勾回来
+    LocalRunResult third = r.runSync(q);
+    REQUIRE_MESSAGE(third.bOk, third.strError.toStdString());
+    CHECK(statusOf(third, "预处理") == abi::ToolStatus::Ok);
+}
+
 // 20260925 ZJH B5：结果带回各节点写出的图（句柄），供预览切「输入 / 输出」。三件事：
 // ① 整条跑完，链上每个出图节点的图都在；② 「运行到此」没跑到的节点不收；
 // ③ 单跑模式下表是上一轮留下的——这一轮失败的节点，表里还躺着它上一轮的旧图，那张**不能**收

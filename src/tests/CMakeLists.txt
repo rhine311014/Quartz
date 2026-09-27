@@ -141,6 +141,8 @@ add_executable(quartz_tests
     TestFlow.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
+    # 20260927 ZJH ④：应用流程审计的逐项差异
+    TestFlowDiff.cpp
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp

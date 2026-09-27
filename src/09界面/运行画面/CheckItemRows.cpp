@@ -72,6 +72,7 @@ QVector<CheckItemRow> nodeErrorRows(const QVector<NodeError>& vecErrors, const Q
         row.strValue = QStringLiteral("—");             // 没量出来，实测列无值可填
         row.strRange = QStringLiteral("—");             // 失败没有"合格范围"可言，与缺值行同样的破折号
         row.strVerdict = QStringLiteral("失败");         // 与 NG 分开：NG 是量出来超差，失败是根本没量出来
+        if (err.bNotJudged) row.strVerdict = QStringLiteral("未判");   // 20260927 ZJH ④：判定停用 / 没有判定参与——没判，不是失败
         row.state = CheckRowState::Ng;                  // 底色走 NG 那一档，现场一眼看到是红的
         rows.push_back(row);
     }

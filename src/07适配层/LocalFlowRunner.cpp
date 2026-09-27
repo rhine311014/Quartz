@@ -217,6 +217,9 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
                 res.strError = QStringLiteral("节点 %1 参数应用失败：%2").arg(n.strName, strErr);
                 return res;
             }
+            // 20260927 ZJH ④ P0（先红后绿）：停用状态也要跟上。拓扑键不含它（勾一下就重建实例太贵，形状匹配要重训），
+            // 而引擎读的是实例快照里的 bEnabled——原先缓存命中时它停在建实例那一刻，画布上勾掉节点再试跑照跑不误
+            if (vision::FlowNode* pInstNode = m_pInst->flow.node(n.strName)) pInstNode->bEnabled = n.bEnabled;
         }
     }
     // 20260918 ZJH 用户 09-18「单个节点运行」：决定这一轮到底怎么跑。三个条件缺一不可，否则退回整条/运行到此——

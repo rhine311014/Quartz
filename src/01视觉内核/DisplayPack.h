@@ -3,6 +3,7 @@
 #include "Frame.h"
 #include "Overlay.h"
 #include "ResultTable.h"
+#include "SkipReason.h"   // 20260927 ZJH ④：简报带跳过原因
 #include "ToolStatus.h"
 #include <QString>
 #include <QStringList>
@@ -33,6 +34,9 @@ struct NodeBrief {
     // 与 status/bOk 是**各自独立**的三件事：算子完全可以在 Ok 的同时留一句提示，
     // 所以界面不要用"有没有错误串"去反推合格与否，那两个判据另有出处
     QString         strError;
+    // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（原样来自 NodeReport::skipReason）。**尾部追加**；
+    // buildDisplayPack 按字段名逐个赋值，不靠位置初始化——漏传一个尾部字段照样编得过，只会让它静默停在缺省值上
+    SkipReason      skipReason = SkipReason::None;
 };
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，

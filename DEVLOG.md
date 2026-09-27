@@ -2,6 +2,20 @@
 
 ## [2026-09-27]
 
+### 22:58 - 条件跳过前置：判定与指纹口径（④ P0）
+- **修改文件**: `src/01视觉内核/SkipReason.h`（新增）, `src/01视觉内核/FlowDiff.h/.cpp`（新增）, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/CMakeLists.txt`, `src/05主从/LinkConfig.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/运行画面/NodeErrors.h`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/tests/TestFlowDiff.cpp`（新增）, `src/tests/TestFlowEngine.cpp`, `src/tests/TestDisplayPack.cpp`, `src/tests/TestLinkConfig.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNodeRunState.cpp`, `src/tests/TestToolCatalog.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/design_condskip.md`（新增）, `docs/handoff-wip/scripts/muts_c0.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照猫头鹰改进 ④「条件跳过」的前置段。设计 v1 经三路只读评审（引擎语义 / 兼容与数据安全 / 产品与界面）核实后出修订 v2（R1–R15）与 11 条 Ruling。
+  本段只还条件跳过要站得住的旧账，不加条件节点：
+  ① 节点报告与简报尾部加跳过原因（已停用 / 沿用上次 / 不适用），显示包改按字段名赋值（原先的位置初始化漏传尾部字段照样编得过）；窄栏按原因措辞，不再猜错误串前缀。
+  ② 用户裁定「手动停用的判定判 NG」由**引擎**写进结果表（停用的判定写 ok=false）——发送结果的 {result} 在运行中扫 .ok 键，只在显示包判会让屏幕记 NG、上位机收 OK；检查项表给这种跳过出一行，判定列写「未判」。判定对停用节点保持现口径（评审：放宽会给 J1 开后门）。
+  ③ 主从流程指纹纳入停用状态，只在停用时写键：全启用方案逐位不变（用改前算法独立算出的金值钉住）；含停用节点的方案两端要同版本升级。
+  ④ 应用流程的审计从「N 节点 / M 边」改成逐项差异（增删节点带类型、停用 / 启用、改参按有效值带值、连线增删与顺序，超 20 项截断）。
+  ⑤ 修一个现存缺陷（评审推断、先写用例证实红）：试跑缓存命中时实例里的停用状态不跟勾选走，画布上勾掉节点再试跑照跑不误。
+  ⑥ skipped / branch 定为保留输出字段名，用例遍历全部已登记算子拦同名。
+  闸门：变异 muts_c0 15 条全红；全目标构建 0 警告；全量 1330 例 0 失败
+- **关联功能**: 条件跳过 / 判定口径 / 主从指纹 / 审计 / 本地试跑
+
 ### 21:38 - 落盘接进产线与界面（① P4–P5）
 - **修改文件**: `src/10应用/IRunPersist.h`（新增）, `src/10应用/存储/PersistService.h/.cpp`（新增）, `src/10应用/存储/RecordExport.h/.cpp`（新增）, `src/10应用/存储/DiskJanitor.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/CMakeLists.txt`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/FramePoolPlan.h/.cpp`, `src/01视觉内核/PersistStatus.h`（新增）, `src/01视觉内核/StorageConfig.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/运行画面/PersistFooter.h/.cpp`（新增）, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/系统页/StorageSettingsDialog.h/.cpp`（新增）, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestPersistService.cpp / TestRecordExport.cpp / TestPersistFooter.cpp`（新增）, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestFramePoolPlan.cpp`, `src/tests/TestStorageConfig.cpp`, `src/tests/TestDiskJanitor.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_s4.py`（新增）
 - **修改类型**: 新增 / 修改

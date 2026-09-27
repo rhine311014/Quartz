@@ -19,13 +19,17 @@ using namespace quartz::ui;
 using namespace quartz::vision;
 
 namespace {
-NodeBrief brief(const QString& strNode, abi::ToolStatus st, const QString& strErr, qint64 nUs = 0, bool bOk = false) {
+// 20260927 ZJH ④：加跳过原因参数。跳过的节点照真实打包口径给 bOk=true（DisplayPack.cpp：Ok || Skipped 算通过，
+// 只有引擎写了 ok=false 的才是假）——原先这里对跳过节点一律给缺省 false，而 ④ 起「跳过且不合格」有了意义（J1 / J3 出行）
+NodeBrief brief(const QString& strNode, abi::ToolStatus st, const QString& strErr, qint64 nUs = 0, bool bOk = false,
+                SkipReason reason = SkipReason::None) {
     NodeBrief nb;
     nb.strNode = strNode;
     nb.status = st;
     nb.strError = strErr;
     nb.nUs = nUs;
     nb.bOk = bOk;
+    nb.skipReason = reason;
     return nb;
 }
 }   // namespace
@@ -33,8 +37,8 @@ NodeBrief brief(const QString& strNode, abi::ToolStatus st, const QString& strEr
 TEST_CASE("A5b 失败表: 停用与「本轮只跑别的」都不是失败，真故障照报") {
     DisplayPack pack;
     pack.nodes = {
-        brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）")),          // 事故那一行
-        brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行")),  // 单节点运行
+        brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）"), 0, true, SkipReason::Disabled),           // 事故那一行
+        brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行"), 0, true, SkipReason::OnlyOther),  // 单节点运行
         brief(QStringLiteral("找圆"), abi::ToolStatus::BadInput, QStringLiteral("没有输入图")),
         brief(QStringLiteral("卡尺"), abi::ToolStatus::Failed, QStringLiteral("HALCON 异常")),
         brief(QStringLiteral("判定"), abi::ToolStatus::Timeout, QStringLiteral("截止已过")),
@@ -50,17 +54,47 @@ TEST_CASE("A5b 失败表: 停用与「本轮只跑别的」都不是失败，真
     CHECK(lstNames.contains(QStringLiteral("判定")));          // 超时是真问题（截止已过），照报
     CHECK_FALSE(lstNames.contains(QStringLiteral("匹配")));
     CHECK(vecErr.size() == 3);
+    for (const NodeError& e : vecErr) CHECK_FALSE(e.bNotJudged);   // 这三行都是真失败，判定列写「失败」
+}
+
+// 20260927 ZJH ④ J1：停用的判定被引擎判了不合格（写 ok=false，打包成 bOk=false）——它就是本件 NG 的原因，必须出行，
+// 而且判定列写「未判」不写「失败」；同一个跳过节点要是 bOk=true（普通停用）照旧不出行
+TEST_CASE("④ 失败表: 停用的判定出一行「未判」，普通停用照旧不出行") {
+    DisplayPack pack;
+    pack.nodes = {
+        brief(QStringLiteral("判定"), abi::ToolStatus::Skipped, QStringLiteral("判定已停用——停用判定时工位每件判不合格"), 0, false,
+              SkipReason::Disabled),
+        brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）"), 0, true, SkipReason::Disabled),
+        brief(QStringLiteral("静默"), abi::ToolStatus::Skipped, QString(), 0, false, SkipReason::Disabled),   // 没原因串：不出空行
+    };
+    const QVector<NodeError> vecErr = nodeErrorsOf(&pack);
+    REQUIRE(vecErr.size() == 1);
+    CHECK(vecErr[0].strNode == QStringLiteral("判定"));
+    CHECK(vecErr[0].bNotJudged);
+    const QVector<CheckItemRow> rows = nodeErrorRows(vecErr, QString(), 1);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strVerdict == QStringLiteral("未判"));
+    CHECK(rows[0].strName.contains(QStringLiteral("判定已停用")));
+    // 窄栏：停用的判定着红（它是 NG 的原因），普通停用照旧中性
+    CHECK(railNodeText(pack.nodes[0]).contains(QStringLiteral("已停用")));
 }
 
 TEST_CASE("A5b 工位节点栏: 停用的节点写「已停用」，不写一个假的 0.0 ms") {
     // 20260925 ZJH 原先停用与「跑了 0.0 ms」在生产态长得一模一样，看不出这个节点其实没在检查
-    const QString strOff = railNodeText(brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）")));
+    // 20260927 ZJH ④：判据改用跳过原因（不再认错误串前缀），用例照真实打包带上原因
+    const QString strOff = railNodeText(brief(QStringLiteral("上边"), abi::ToolStatus::Skipped, QStringLiteral("已停用（未运行）"), 0, true,
+                                              SkipReason::Disabled));
     CHECK(strOff.contains(QStringLiteral("上边")));
     CHECK(strOff.contains(QStringLiteral("已停用")));
     CHECK_FALSE(strOff.contains(QStringLiteral("ms")));
+    // 20260927 ZJH ④ J1：停用的判定原因串换成了「判定已停用——…」，按原因判照样写「已停用」（按前缀判会落成「未运行」）
+    const QString strJudgeOff = railNodeText(brief(QStringLiteral("判定"), abi::ToolStatus::Skipped,
+                                                   QStringLiteral("判定已停用——停用判定时工位每件判不合格"), 0, false, SkipReason::Disabled));
+    CHECK(strJudgeOff.contains(QStringLiteral("已停用")));
 
     // 「本轮只跑别的」：写「未运行」，同样没有耗时可言
-    const QString strOther = railNodeText(brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行")));
+    const QString strOther = railNodeText(brief(QStringLiteral("左边"), abi::ToolStatus::Skipped, QStringLiteral("本轮只跑「角点」，未运行"), 0, true,
+                                                SkipReason::OnlyOther));
     CHECK(strOther.contains(QStringLiteral("未运行")));
     CHECK_FALSE(strOther.contains(QStringLiteral("ms")));
 

@@ -388,6 +388,73 @@ TEST_CASE("FlowEngine 09-18: 停用的节点跳过——记 Skipped、不算失�
     CHECK(table2.hasScalar("b.index"));
 }
 
+namespace quartz::tests {
+// 20260927 ZJH ④：引擎靠 typeName()=="Judge" 认判定（与 StationRunner 同口径）。测试里用一个改了类型名的侦察算子充当，
+// 不拉真判定插件——要验的是引擎的跳过出口，不是判定算子本身
+class FakeJudgeTool : public SpyTool {
+public:
+    QString typeName() const override { return QStringLiteral("Judge"); }
+};
+}
+static ToolRegistry& judgeRegistry() {
+    static ToolRegistry s_registry;
+    if (!s_registry.has("Spy")) {
+        QString strErr;
+        s_registry.registerTool("Spy", [] { return std::unique_ptr<ITool>(new quartz::tests::SpyTool); }, &strErr);
+        s_registry.registerTool("Judge", [] { return std::unique_ptr<ITool>(new quartz::tests::FakeJudgeTool); }, &strErr);
+    }
+    return s_registry;
+}
+
+// 20260927 ZJH ④ J1（用户 09-27「手动停用的判定判 NG」）：口径写在引擎里——停用的判定由引擎往结果表写 ok=false，
+// 发送结果的 {result}、别的判定扫 .ok 键、显示包都读同一张表，不会出现屏幕 NG、上位机 OK。三件事一起钉：
+// ① 停用的判定写 ok=false，原因说清后果；② 普通停用的节点什么都不写（与今天一致）；③ 单跑时跳过的判定不写（那一轮本就只跑别的）
+TEST_CASE("④ FlowEngine J1: 停用的判定写 ok=false；普通停用不写；单跑跳过的判定不写；跳过原因分得清") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow f = chain(R"({
+        "nodes": [{"name":"a","type":"Spy","params":{}},{"name":"b","type":"Spy","params":{}},{"name":"判定","type":"Judge","params":{}}],
+        "edges": [{"from":"a","to":"b"},{"from":"b","to":"判定"}]
+    })");
+    f.node("b")->bEnabled = false;
+    f.node("判定")->bEnabled = false;
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE_MESSAGE(FlowEngine::instantiate(f, judgeRegistry(), inst, &strErr), strErr.toStdString());
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    const RunReport rep = FlowEngine::run(inst, rc);
+    REQUIRE(rep.nodes.size() == 3);
+    CHECK(rep.nodes[1].status == ToolStatus::Skipped);
+    CHECK(rep.nodes[1].skipReason == SkipReason::Disabled);
+    CHECK_FALSE(table.hasScalar("b.ok"));                              // ② 普通停用：不写 ok，与今天逐字相同
+    CHECK(rep.nodes[2].status == ToolStatus::Skipped);
+    CHECK(rep.nodes[2].skipReason == SkipReason::Disabled);
+    REQUIRE(table.hasScalar("判定.ok"));                               // ① 停用的判定：引擎写了 ok=false
+    CHECK_FALSE(table.scalar("判定.ok")[0].toBool());
+    CHECK(rep.nodes[2].strErr.contains(QStringLiteral("每件判不合格")));
+    CHECK(rep.nodes[0].skipReason == SkipReason::None);               // 真跑的节点原因为 None
+    const DisplayPack pack = buildDisplayPack(rep, table, {QStringLiteral("判定")});
+    CHECK_FALSE(pack.bOk);                                             // 显示包照常读表：本件判不合格
+
+    // ③ 单跑排在判定**之后**的节点 c：判定这一轮是「只跑别的」而被跳过（单跑优先于停用），不写 ok——
+    // 单跑沿用的是调用方给的上一轮的表，这里若写 ok=false 会把上一轮的结论改掉
+    Flow f2 = chain(R"({
+        "nodes": [{"name":"判定","type":"Judge","params":{}},{"name":"c","type":"Spy","params":{}}],
+        "edges": [{"from":"判定","to":"c"}]
+    })");
+    f2.node("判定")->bEnabled = false;
+    FlowInstance inst2;
+    REQUIRE_MESSAGE(FlowEngine::instantiate(f2, judgeRegistry(), inst2, &strErr), strErr.toStdString());
+    ResultTable tableOnly;
+    rc.pTable = &tableOnly;
+    const RunReport repOnly = FlowEngine::run(inst2, rc, QString(), QStringLiteral("c"));
+    REQUIRE(repOnly.nodes.size() == 2);
+    CHECK(repOnly.nodes[0].skipReason == SkipReason::OnlyOther);
+    CHECK_FALSE(tableOnly.hasScalar("判定.ok"));
+    CHECK(repOnly.nodes[1].status == ToolStatus::Ok);
+}
+
 // 20260918 ZJH 用户 09-18 节点勾选：**出图节点被停用时把上游的图转发出去**。这是"勾掉预处理，下游照常跑"
 // 能不能用的关键——下游的 imageFrom 仍写着「预处理.image」，不转发就全部报"没有输入图"。
 // 用真算子（ImageSource → Preprocess → Preprocess2）而不是 SpyTool：转发的判据是算子规格里有没有 image 输出字段，

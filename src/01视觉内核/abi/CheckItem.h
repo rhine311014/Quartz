@@ -12,6 +12,10 @@ inline constexpr const char* kFieldOk      = "ok";        // bool ×1：本节�
 inline constexpr const char* kFieldItems   = "items";     // CheckItem 列表
 inline constexpr const char* kFieldOverlay = "overlay";   // OverlayItem 列表
 inline constexpr const char* kFieldBase    = "base";      // HHomMat2D：基准坐标系（S0-b3 已定）
+// 20260927 ZJH ④ 条件跳过：两个**保留字段名**（别的算子不许输出同名字段，TestToolCatalog 遍历全部已登记算子拦）。
+// header-only 常量，不进导出表也不动任何结构布局，kAbiVersion 保持 2
+inline constexpr const char* kFieldSkipped = "skipped";   // 引擎给「不适用」（条件没放行）的节点写的标记，值 "branch"；判定 / 通信节点据此当它不参与
+inline constexpr const char* kFieldBranch  = "branch";    // bool ×1：条件节点的放行结论，引擎读它决定下游走不走
 
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，
 // 不进 abi 的导出表与结构布局（kAbiVersion 保持 2）。存进 ResultTable 时用 toVariant() 变成 QVariantMap，

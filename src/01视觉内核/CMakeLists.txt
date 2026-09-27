@@ -10,6 +10,11 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    # 20260927 ZJH ④ 条件跳过：Skipped 的细分原因（已停用 / 沿用上次 / 不适用），NodeReport 与 NodeBrief 共用
+    SkipReason.h
+    # 20260927 ZJH ④：应用流程时审计写逐项差异（增删节点、停用 / 启用、改参带值、连线增删），不再只记「N 节点 / M 边」
+    FlowDiff.h
+    FlowDiff.cpp
     # 20260925 ZJH A3b：节点参数里对别的节点的引用——集中登记，粘贴/改名时按格式改写
     NodeRefs.h
     NodeRefs.cpp

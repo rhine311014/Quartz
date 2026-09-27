@@ -11,6 +11,9 @@ namespace quartz::vision {
 
 namespace {
 
+// 20260927 ZJH ④：引擎要认得的算子类型名（01视觉内核不依赖算子插件，与 StationRunner / NodeRefs 同样写字面量）
+constexpr const char* kJudgeType = "Judge";   // 判定：停用即写 ok=false（J1）
+
 // 20260918 ZJH 停用节点的图转发（用户 09-18 节点勾选）。规则：这个节点的算子规格里有名为 "image" 的输出字段
 // （预处理 / 几何校正 / 表面纹理这一类"图进图出"的节点），就把它**首前驱那条链上最近一张可用的图**原样写进
 // 自己的 <节点>.image。为什么按规格判而不是无脑转发：找圆、卡尺这些节点根本不输出图，凭空给它们造一个
@@ -107,8 +110,19 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         const vision::FlowNode* pDefNode = inst.flow.node(strName);
         if (bOnlyOther || (pDefNode && !pDefNode->bEnabled)) {
             nr.status = abi::ToolStatus::Skipped;
+            nr.skipReason = bOnlyOther ? SkipReason::OnlyOther : SkipReason::Disabled;   // 20260927 ZJH ④：界面按它措辞，不再猜错误串
             nr.strErr = bOnlyOther ? QStringLiteral("本轮只跑「%1」，未运行").arg(strOnly)
                                    : QStringLiteral("已停用（未运行）");
+            // 20260927 ZJH ④ J1（用户 09-27 裁定「手动停用的判定判 NG」）：停用的判定节点**由引擎写 ok=false** 进结果表，
+            // 不只在显示包里判——发送结果的 {result}、别的判定扫 .ok 键，都在流程运行中读表（SendResultParams.cpp 的 {result}），
+            // 只在显示包判会让屏幕记 NG、上位机收 OK。单跑时跳过的不算（那一轮本就只跑别的节点，表是上一轮的）
+            if (!bOnlyOther && rc.pTable) {
+                const auto itJudge = inst.tools.find(strName);
+                if (itJudge != inst.tools.end() && itJudge->second && itJudge->second->typeName() == QLatin1String(kJudgeType)) {
+                    rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {false});
+                    nr.strErr = QStringLiteral("判定已停用——停用判定时工位每件判不合格");
+                }
+            }
             rep.nodes.push_back(nr);
             forwardImageOfSkipped(inst, rc, strName, strFirstPred);
             // 20260925 ZJH A3a（阿丘对照时挖出，界面线改动、引擎线文件——见 HANDOFF 跨线说明）：

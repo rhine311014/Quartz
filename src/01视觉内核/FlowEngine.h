@@ -3,6 +3,7 @@
 #include "ITool.h"
 #include "LogThrottle.h"
 #include "RunContext.h"
+#include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
 #include <QString>
 #include <QStringList>
@@ -20,6 +21,8 @@ struct NodeReport {
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
     QString         strErr;
+    // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（其余状态恒为 None）。**尾部追加**，既有字段顺序不动
+    SkipReason      skipReason = SkipReason::None;
 };
 struct RunReport {
     bool                bOk = false;
