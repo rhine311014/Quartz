@@ -200,6 +200,9 @@ private slots:
     void onStationChanged(const QString& strStation);   // 工具栏工位下拉：草稿脏先问三选一，取消则把下拉退回去
     void onNodeSelected(const QString& strNode);        // 画布单选变化：属性面板与预览节点跟着走
     void onApplyClicked();                              // 「应用到运行」按钮
+    // 20260927 ZJH ②：「应用到运行」前的引用体检确认。只拦**这次新引入**的错误（与方案现行流程比差集），只挪版面不问；
+    // 返回 false = 用户选了不应用
+    bool confirmRefIssuesBeforeApply();
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
     // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的

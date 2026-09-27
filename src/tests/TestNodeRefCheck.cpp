@@ -12,6 +12,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QRegularExpression>
 
 using namespace quartz;
 using namespace quartz::vision;
@@ -284,6 +285,29 @@ TEST_CASE("② 引用体检: 类型未登记只报一条；strOnly 只查一个�
     const QVector<RefIssue> vecOnly = checkNodeRefs(f, reg(), QStringLiteral("卡尺"));
     CHECK(vecOnly.isEmpty());
     CHECK(checkNodeRefs(f, reg(), QStringLiteral("判定")).size() == vec.size());
+}
+
+TEST_CASE("② 引用体检: 描述带持有者与参数中文名；日志行带工位与级别，不用「node X 状态:」句式") {
+    Flow f = basic();
+    f.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.widht"));
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.width"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* p = find(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::FieldMissing);
+    REQUIRE(p != nullptr);
+    QString strLabel;   // 规格里的中文名
+    for (const abi::ParamSpec& s : reg().paramSpecs(QStringLiteral("Judge"))) {
+        if (s.strKey == QLatin1String("rule1Left")) strLabel = s.strLabel;
+    }
+    REQUIRE_FALSE(strLabel.isEmpty());
+    const QString strDesc = describeRefIssue(*p, f, reg());
+    CHECK(strDesc.startsWith(QStringLiteral("「判定」") + strLabel + QStringLiteral("：")));
+    const QStringList lst = refIssueLogLines(QStringLiteral("工位1"), f, reg());
+    REQUIRE(lst.size() == vec.size());
+    CHECK(lst.first().startsWith(QStringLiteral("工位1：「判定」")));
+    CHECK(lst.first().endsWith(QStringLiteral("（错误）")));
+    for (const QString& s : lst) CHECK_FALSE(s.contains(QRegularExpression(QStringLiteral("node \\S+ \\w+:"))));   // 健康闸门的句式
 }
 
 TEST_CASE("② 种类守护: 每个 UnknownType 输出字段要么是坐标系 base，要么在图的白名单里") {

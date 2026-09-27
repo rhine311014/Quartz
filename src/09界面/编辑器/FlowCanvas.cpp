@@ -8,6 +8,7 @@
 #include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
 #include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
 #include "NodeRefs.h"       // 20260926 ZJH D1-A2：剪贴参数随改名改写引用
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：引用体检角标
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -103,7 +104,7 @@ void FlowCanvas::setModel(FlowCanvasModel* pModel) {
     rebuildScene();
 }
 
-void FlowCanvas::refreshRecipeUnsetBadges() {
+void FlowCanvas::refreshNodeBadges() {
     if (!m_pModel) return;
     // 20260926 ZJH D1-A1：「本配方尚未设定」角标按**有效** extra 挂。草稿里的 extra 是装载时的：面板改参时 setParam 撤掉了
     // 方案里的标记，草稿不知道，角标原先一直挂到下次重载。整份有效流程只算一次
@@ -111,6 +112,19 @@ void FlowCanvas::refreshRecipeUnsetBadges() {
     for (auto it = m_mapNodes.begin(); it != m_mapNodes.end(); ++it) {
         if (const vision::FlowNode* pNode = flowEff.node(it.key()))
             it.value()->setRecipeUnset(pNode->extra.value(QStringLiteral("recipeUnset")).toBool());
+    }
+    // 20260927 ZJH ②：引用体检角标——同一份有效流程（草稿拓扑 + 方案现行参数、草稿名），与应用时写进方案的是同一份。
+    // 没注入注册表（测试夹具、别的宿主）就不查：查不到规格，只会满屏误报
+    if (!m_pRegistry) return;
+    QHash<QString, QPair<QStringList, QStringList>> mapIssues;   // 节点 → (错误, 提醒)
+    for (const vision::RefIssue& issue : vision::checkNodeRefs(flowEff, *m_pRegistry)) {
+        auto& pr = mapIssues[issue.strNode];
+        (issue.level == vision::RefIssueLevel::Error ? pr.first : pr.second) << issue.strText;
+    }
+    for (auto it = m_mapNodes.begin(); it != m_mapNodes.end(); ++it) {
+        const auto itIssue = mapIssues.constFind(it.key());
+        if (itIssue == mapIssues.cend()) it.value()->setRefIssues({}, {});
+        else it.value()->setRefIssues(itIssue.value().first, itIssue.value().second);
     }
 }
 
@@ -144,7 +158,7 @@ void FlowCanvas::rebuildScene() {
         createWireItem(edge.strFrom, edge.strTo);
     }
     applyBriefsFromCache();   // 重建（例如自动布局）不该把运行态配色打回"未跑"，用缓存原样复原
-    refreshRecipeUnsetBadges();   // 20260926 ZJH D1-A1：角标按有效 extra 重挂（createNodeItem 里挂的是草稿装载时的）
+    refreshNodeBadges();   // 20260926 ZJH D1-A1：角标按有效 extra 重挂（createNodeItem 里挂的是草稿装载时的）
 
     // 20260907 ZJH 选中态尽量延续：节点还在就悄悄重新选上（不发信号，宿主本来就认为它是选中的）；
     // 已经不在了才发一条空的 nodeSelected，告诉宿主"你以为选中的那个节点没了"，免得属性面板停在幽灵节点上
@@ -510,6 +524,8 @@ void FlowCanvas::deleteSelection() {
         }
     }
     if (vecNodes.isEmpty() && setWires.isEmpty()) return;   // 什么都没选中：不发 modelChanged，免得白置一次脏
+    QSet<QString> setDeletedNames;   // 20260927 ZJH ②：这一批删掉的节点名（删完点名引用者用；图元删掉之后就拿不到名字了）
+    for (NodeItem* pNode : vecNodes) setDeletedNames.insert(pNode->nodeName());
 
     {
         // 20260907 ZJH 修复轮 1（M1）：整段删除包 QSignalBlocker。多选删除时图元是一个一个析构的，每删掉
@@ -538,6 +554,25 @@ void FlowCanvas::deleteSelection() {
     viewport()->update();   // 屏蔽期间场景发出的增量脏区可能丢失，补一帧全画（同 restoreLockedSelection 的理由）
     onSelectionChanged();   // 手工播报最终选中态（一般是空），补上被屏蔽掉的那一次
     emit modelChanged();
+    reportDanglingAfterDelete(setDeletedNames);   // 20260927 ZJH ②：放在最后发，不被前面删线改绑的提示顶掉
+}
+
+void FlowCanvas::reportDanglingAfterDelete(const QSet<QString>& setDeleted) {
+    if (!m_pModel || !m_pRegistry || setDeleted.isEmpty()) return;
+    // 20260927 ZJH ②：删完之后对有效流程体检，挑「引用了这批被删节点」的错误——同批删掉的持有者已不在流程里、
+    // 被 P1 / P4 改绑的下游已经改读别处，都天然不会被点到。持有者去重、按出现先后
+    QStringList lstHolders;
+    QStringList lstTargets;
+    for (const vision::RefIssue& issue : vision::checkNodeRefs(m_pModel->effectiveFlow(), *m_pRegistry)) {
+        if (issue.level != vision::RefIssueLevel::Error || issue.code != vision::RefIssueCode::NodeMissing) continue;
+        if (!setDeleted.contains(issue.strTargetNode)) continue;
+        if (!lstHolders.contains(issue.strNode)) lstHolders << issue.strNode;
+        if (!lstTargets.contains(issue.strTargetNode)) lstTargets << issue.strTargetNode;
+    }
+    if (lstHolders.isEmpty()) return;
+    // 红字（不占 sticky：那一档留给「运行中…」）；卡片右下角的红标常驻，5 秒后提示消失也不丢信息
+    emit rejected(QStringLiteral("删掉「%1」后，「%2」里引用它的地方悬空了——看卡片右下角的红标，Ctrl+Z 可撤销")
+                      .arg(lstTargets.join(QStringLiteral("」「")), lstHolders.join(QStringLiteral("」「"))));
 }
 
 void FlowCanvas::disconnectWithRebind(const QString& strFrom, const QString& strTo, const QSet<QPair<QString, QString>>* pDoomed) {
@@ -1174,8 +1209,12 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         // 20260907 ZJH 走和 Delete 键同一条路：先补两个前置检查（锁定、模型在），再复用 removeNodeInternal
         if (m_bSelectionLocked) {
             emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除"));
-        } else if (removeNodeInternal(pNode->nodeName(), nullptr)) {
-            emit modelChanged();
+        } else {
+            const QString strDeleted = pNode->nodeName();   // 20260927 ZJH ②：删完点名引用者要用（删之后 pNode 已析构）
+            if (removeNodeInternal(strDeleted, nullptr)) {
+                emit modelChanged();
+                reportDanglingAfterDelete({strDeleted});
+            }
         }
     } else if (pChosen == pActDelete && pWire) {
         deleteWire(pWire);
@@ -1315,6 +1354,7 @@ void FlowCanvas::deleteNode(const QString& strName) {
     viewport()->update();
     onSelectionChanged();
     emit modelChanged();
+    reportDanglingAfterDelete({strName});   // 20260927 ZJH ②
 }
 
 void FlowCanvas::renameNodeInteractive(const QString& strName) {

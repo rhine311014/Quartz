@@ -1,6 +1,7 @@
 #include "HeadlessRunner.h"
 
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：三条装载路径共用同一个装载器
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后引用体检留痕
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，无头模式也要能跑真机（Task 8）
 #include "Clock.h"
 #include "CrashGuard.h"
@@ -161,6 +162,13 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // 20260922 ZJH 告警不拦运行，但要打出来——无头常被拿来做验收，「某节点跑的是缺省参数」
     // 这件事必须出现在验收日志里，不能只在界面上提示
     for (const QString& strWarn : lstRecipeWarn) out << "recipe warn: " << strWarn << "\n";
+    // 20260927 ZJH ②：装载后引用体检，不拦开机，只留痕——无头常被拿来做验收，stdout 与日志各一份（同 recipe warn 的先例）
+    for (const StationDef& st : solution.stations) {
+        for (const QString& strLine : refIssueLogLines(st.strName, st.flow, registry)) {
+            out << "refcheck warn: " << strLine << "\n";
+            QZ_LOGW("引用体检", strLine);
+        }
+    }
     out << "solution=" << solution.strName << " stations=" << solution.stations.size() << "\n";
     for (const StationDef& def : solution.stations) {
         out << "station " << def.strName << " trigger=" << triggerModeName(def.trigger) << " nodes=" << def.flow.nodes.size() << "\n";

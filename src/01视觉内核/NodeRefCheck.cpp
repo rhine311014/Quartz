@@ -423,6 +423,25 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
     return checker.vecOut;
 }
 
+QString describeRefIssue(const RefIssue& issue, const Flow& flow, const ToolRegistry& registry) {
+    QString strLabel = issue.strKey;   // 参数中文名：规格里有就用它
+    if (const FlowNode* pNode = flow.node(issue.strNode)) {
+        if (const abi::ParamSpec* pSpec = specOf(registry.paramSpecs(pNode->strType), issue.strKey)) {
+            if (!pSpec->strLabel.isEmpty()) strLabel = pSpec->strLabel;
+        }
+    }
+    return QStringLiteral("「%1」%2：%3").arg(issue.strNode, strLabel, issue.strText);
+}
+
+QStringList refIssueLogLines(const QString& strStation, const Flow& flow, const ToolRegistry& registry) {
+    QStringList lst;
+    for (const RefIssue& issue : checkNodeRefs(flow, registry)) {
+        lst << QStringLiteral("%1：%2（%3）").arg(strStation, describeRefIssue(issue, flow, registry),
+                                                   issue.level == RefIssueLevel::Error ? QStringLiteral("错误") : QStringLiteral("提醒"));
+    }
+    return lst;
+}
+
 QString refIssueIdentity(const RefIssue& issue) {
     return QStringLiteral("%1|%2|%3|%4|%5").arg(issue.strNode, issue.strKey).arg(static_cast<int>(issue.code)).arg(issue.strTargetNode, issue.strTargetField);
 }

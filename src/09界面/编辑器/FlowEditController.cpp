@@ -48,6 +48,7 @@
 
 #include <QCloseEvent>
 #include <QMessageBox>
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：应用前引用体检确认
 #include <QShortcut>    // 20260914 ZJH M1-T7：Ctrl+Z/Y/S/A
 #include <QUndoStack>   // 20260914 ZJH M1-T7：撤销/重做
 #include <QFileDialog>   // 20260908 ZJH 图像源「浏览…」：由用户在系统文件框里挑图片
@@ -94,6 +95,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260907 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。运行画面那一份是只读的，编辑器这一份是唯一能改配方的地方
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
+    // 20260927 ZJH ②：面板在方案名空间里体检；引用了编辑器里改名 / 新拖、还没应用的名字时要说「还没应用」，不能只说「不在流程里」
+    m_pProps->setDraftNameProbe([this](const QString& strStation, const QString& strName) {
+        return strStation == m_strStation && m_model.flow().node(strName) != nullptr;
+    });
     // 20260925 ZJH B2：「选…」的值取上一次本地试跑。
     // 20260925 ZJH P3 复查 R7：上游候选**不再**按草稿算——面板写的是正在跑的方案（setParam 当场热更新），
     // 候选却来自草稿，就能选到一个只在草稿里、还没应用的节点：产线判定引用一个不存在的节点，应用之前每件都判 NG。
@@ -217,7 +222,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::modelChanged, this, [this] {
         refreshApplyPending();
         refreshFlowList();                       // 20260914 ZJH M1-T7c：列表跟着模型
-        m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：连线绑定 / 删节点回绑生效后撤掉「尚未设定」（有效 extra），角标跟上
+        m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：连线绑定 / 删节点回绑生效后撤掉「尚未设定」（有效 extra），角标跟上
     });
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
     connect(m_pCanvas, &FlowCanvas::hinted,       this, [this](const QString& strText) { m_pToolBar->setHint(strText, false); });   // 20260914 ZJH M1-T7b
@@ -454,7 +459,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 20260926 ZJH D1-A1：面板明确改了输入图键 = 后写者，撤掉画布对它的「待应用」绑定（面板上的是方案名，按方案名撤：D1-R1）
         if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(m_pProps->node());
         refreshApplyPending();
-        m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
+        m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
@@ -550,7 +555,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
         // 20260926 ZJH D1-A1：信号带的是方案名，按方案名撤（模型里换草稿名并核对它确实是这个方案节点，D1-R1）
         if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
         refreshApplyPending();                   // 登记撤了 / 方案值变了，按钮高亮跟着变
-        m_pCanvas->refreshRecipeUnsetBadges();   // 改参会撤掉方案里的「尚未设定」标记
+        m_pCanvas->refreshNodeBadges();   // 改参会撤掉方案里的「尚未设定」标记
     }
     refreshParams();
 }
@@ -623,7 +628,7 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
     if (!pCmd->failedLines().isEmpty()) strHint += QStringLiteral("；被拒：%1").arg(pCmd->failedLines().join(QStringLiteral("；")));
     m_pToolBar->setHint(strHint, !pCmd->failedLines().isEmpty());
     refreshApplyPending();
-    m_pCanvas->refreshRecipeUnsetBadges();
+    m_pCanvas->refreshNodeBadges();
     scheduleAutoRun(strCur);   // 本地结果态下改参自动重跑本节点（与面板改参同款）
 }
 
@@ -974,7 +979,61 @@ void FlowEditController::onApplyClicked() {
         retryRebuild();
         return;
     }
+    // 20260927 ZJH ②：引用体检确认**只放在用户手点这一路**——关窗 / 换工位 / 换型前的「应用」已在三选一里答过一次，
+    // 再叠一个模态框会在正在失活的窗口上嵌套；那几条路照常应用，角标与面板常驻行已经把问题摆在明面上
+    if (!confirmRefIssuesBeforeApply()) {
+        m_pToolBar->setHint(QStringLiteral("已取消应用：有引用问题没改（看卡片右下角的红标）"), false);
+        return;
+    }
     applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
+}
+
+bool FlowEditController::confirmRefIssuesBeforeApply() {
+    const vision::StationDef* pLiveDef = m_solution.station(m_strStation);
+    // 只挪了版面、也没有待应用的输入图绑定：运行不会变，不问
+    const bool bPendingLive = pLiveDef && m_model.pendingDiffersFromLive(pLiveDef->flow);
+    if (!m_model.structureDirty() && !bPendingLive) return true;
+    const vision::Flow flowToApply = pLiveDef ? m_model.flowForApply(pLiveDef->flow) : m_model.flow();
+    // 方案现行流程里本来就有的问题不拦（原有的每挪一次卡片都问，用户很快会无脑点「是」）——换成草稿名再比
+    QSet<QString> setBefore;
+    if (pLiveDef) {
+        for (vision::RefIssue issue : vision::checkNodeRefs(pLiveDef->flow, m_registry)) {
+            issue.strNode = m_model.curNameOf(issue.strNode);
+            if (!issue.strTargetNode.isEmpty()) issue.strTargetNode = m_model.curNameOf(issue.strTargetNode);
+            setBefore.insert(vision::refIssueIdentity(issue));
+        }
+    }
+    QStringList lstApplied, lstUnapplied;   // 持有者已在方案里 / 还没应用（面板改不了，只能应用后再改）
+    for (const vision::RefIssue& issue : vision::checkNodeRefs(flowToApply, m_registry)) {
+        if (issue.level != vision::RefIssueLevel::Error || setBefore.contains(vision::refIssueIdentity(issue))) continue;
+        const QString strLine = vision::describeRefIssue(issue, flowToApply, m_registry);
+        const bool bApplied = pLiveDef && !m_model.liveTargetOf(issue.strNode, pLiveDef->flow, nullptr).isEmpty();
+        (bApplied ? lstApplied : lstUnapplied) << strLine;
+    }
+    if (lstApplied.isEmpty() && lstUnapplied.isEmpty()) return true;
+    // 逐条点名，最多 12 条（其余只报条数，免得对话框比屏幕还高）
+    constexpr int kMaxIssues = 12;
+    QStringList lstShown;
+    int nShown = 0;   // 已列出的问题条数（不含分组标题）
+    for (const QString& s : lstApplied) {
+        if (nShown >= kMaxIssues) break;
+        lstShown << QStringLiteral("· %1").arg(s);
+        ++nShown;
+    }
+    if (!lstUnapplied.isEmpty() && nShown < kMaxIssues) lstShown << QStringLiteral("还没应用的节点（应用后才能在属性面板里改）：");
+    for (const QString& s : lstUnapplied) {
+        if (nShown >= kMaxIssues) break;
+        lstShown << QStringLiteral("· %1").arg(s);
+        ++nShown;
+    }
+    const int nTotal = static_cast<int>(lstApplied.size() + lstUnapplied.size());
+    if (nTotal > nShown) lstShown << QStringLiteral("…另有 %1 条").arg(nTotal - nShown);
+    // 父窗口按项目惯例：控制器看不见时（窗口收敛后它不显示）用当前活动窗口，别把框压在看不见的窗口后面
+    QWidget* pParent = isVisible() ? static_cast<QWidget*>(this) : QApplication::activeWindow();
+    return QMessageBox::question(pParent, QStringLiteral("Quartz"),
+                                 QStringLiteral("这次改动会让运行中的方案读不到下面这些引用（应用后立即生效）：\n\n%1\n\n仍要应用吗？")
+                                     .arg(lstShown.join(QLatin1Char('\n'))),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 }
 
 void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBriefs) {
@@ -1050,7 +1109,7 @@ void FlowEditController::retryRebuild() {
     const QString strSelected = m_pCanvas->selectedNode();
     showNodeIfApplied(strSelected.isEmpty() ? m_strPreviewNode : strSelected);
     m_pToolBar->setHint(QStringLiteral("已应用并重建"), false);   // 20260907 ZJH 终审 I2：本方法只在真重建成功时走到这里，措辞与 applyTopology 的同款分支一致
-    m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
+    m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
     emit topologyApplied(m_strStation);
 }
 
@@ -1185,7 +1244,7 @@ bool FlowEditController::applyTopology() {
                           : bNeedRebuild  ? QStringLiteral("已应用")
                                           : QStringLiteral("已应用（仅版面）");
     m_pToolBar->setHint(strDone, false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
-    m_pCanvas->refreshRecipeUnsetBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
+    m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
     emit topologyApplied(m_strStation);
     return true;
 }

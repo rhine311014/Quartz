@@ -23,6 +23,7 @@
 #include "DisplayThrottle.h"
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后 / 换型后 / 从机收推送后引用体检留痕
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "FlowCanvas.h"   // 20260926 ZJH B5：Debug 夹具 QUARTZ_DEV_SELECT 在画布上选一个节点
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
@@ -360,6 +361,10 @@ int main(int argc, char* argv[]) {
     } else {
         solution = quartz::vision::Solution::makeDefault();
     }
+    // 20260927 ZJH ②：装载后引用体检，不拦开机，只留痕（画布角标 / 属性面板常驻行是看得见的那一半）
+    for (const quartz::vision::StationDef& st : solution.stations) {
+        for (const QString& strLine : quartz::vision::refIssueLogLines(st.strName, st.flow, registry)) QZ_LOGW("引用体检", strLine);
+    }
     // 20260903 ZJH 终审 M3：方案定下来了，把崩溃遗言的上下文换成真的方案名与来源；此刻还没有任何工位线程，主线程独写
     s_strCrashContext = QStringLiteral("gui, 方案 %1（%2）")
                             .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);
@@ -558,6 +563,10 @@ int main(int argc, char* argv[]) {
             if (!solution.replaceFlow(strStation, flow, registry, &strApplyErr)) {
                 QZ_LOGE("配方", QStringLiteral("主机推来的流程装不上（%1）：%2").arg(strStation, strApplyErr));
                 return;
+            }
+            // 20260927 ZJH ②：从机没有界面，主机推来的流程的引用问题只能在日志里看到
+            if (const quartz::vision::StationDef* pSt = solution.station(strStation)) {
+                for (const QString& strLine : quartz::vision::refIssueLogLines(strStation, pSt->flow, registry)) QZ_LOGW("引用体检", strLine);
             }
             linkAsm.stop();          // 20260922 ZJH 此刻在主线程，停链路是安全的
             assembler.stopAll();
@@ -1125,6 +1134,12 @@ int main(int argc, char* argv[]) {
         bBatchStale = true;
         batchRunner.cancel();
         QZ_LOGI("main", QStringLiteral("换型时图集批次还在跑：已取消，这一批的统计作废"));
+    });
+    // 20260927 ZJH ②：换型成功之后（产线已重新起来）再做引用体检留痕——放进装载器会把新配方首次用到的算子实例化拖进停线窗口
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&solution, &registry] {
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            for (const QString& strLine : quartz::vision::refIssueLogLines(st.strName, st.flow, registry)) QZ_LOGW("引用体检", strLine);
+        }
     });
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,

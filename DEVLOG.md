@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 10:20 - 引用体检接进界面与装载日志
+- **修改文件**: `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestNodeRefCheck.cpp`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的界面部分（按评审修订稿）。画布：卡片右下角引用角标（错误红、提醒琥珀，悬停逐条列出），refreshRecipeUnsetBadges 更名 refreshNodeBadges、同一份有效流程顺带算，重建场景 / 改动 / 提交 / 应用后都刷。删节点：一整批删完后点名还引用着它们的节点（红字，不占留给「运行中」的 sticky 档）。「应用到运行」按钮：只拦这次新引入的引用错误（与方案现行流程换成草稿名后比差集），只挪版面不问，持有者未应用的单独分组，缺省「否」；关窗 / 换工位 / 换型前的应用不再叠框。属性面板：引用类参数提交前算新旧差集，新引入的错误先不写（编辑器回旧值、红字说原因、非模态「仍然写入」按钮，不在失焦嵌套循环里弹框）；常驻一行列出本节点在运行中的方案里的引用问题，编辑器草稿里有、方案里没有的名字注明「还没应用」；输入图下拉没焦点不吃滚轮。装载留痕：GUI 启动后、换型成功后、从机收推送流程后写日志（分类「引用体检」），无头打 stdout「refcheck warn:」。截图核过角标与面板常驻行；节点健康 PASS
+- **关联功能**: 流程编辑器 / 属性面板 / 引用
+
 ### 10:00 - 改名 / 粘贴 / 应用按有效值改写引用
 - **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowClipboard.cpp`, `src/tests/TestRecipeManager.cpp`
 - **修改类型**: 修改（缺陷）

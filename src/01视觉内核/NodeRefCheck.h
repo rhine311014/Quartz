@@ -77,4 +77,12 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
 // 20260927 ZJH 同一个问题的身份（差集比较用）：持有者、键、种类、目标。名字空间由调用方保证一致
 QString refIssueIdentity(const RefIssue& issue);
 
+// 20260927 ZJH 给人看的一整句：「持有者」参数中文名：文案。参数名取规格里的 strLabel（没有就用键名）。
+// 面板、应用前确认、装载日志共用这一处，说法一致
+QString describeRefIssue(const RefIssue& issue, const Flow& flow, const ToolRegistry& registry);
+
+// 20260927 ZJH 装载后留痕用：一个工位的全部引用问题，每条一行「工位：描述（错误 / 提醒）」。
+// 文案刻意不用「node X 状态:」句式——节点健康闸门的正则认那个句式，撞上会误判
+QStringList refIssueLogLines(const QString& strStation, const Flow& flow, const ToolRegistry& registry);
+
 }   // namespace quartz::vision

@@ -203,6 +203,9 @@ void NodeItem::updateToolTip() {
     if (!m_bEnabled) strTip += QStringLiteral("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
     if (!m_strError.isEmpty()) strTip += QStringLiteral("\n失败原因：%1").arg(m_strError);
     if (m_bRecipeUnset) strTip += QStringLiteral("\n本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认");
+    // 20260927 ZJH ②：引用问题逐条列出（卡面只有一个小三角，原因放这里——同失败原因的取舍）
+    for (const QString& s : m_lstRefErrors) strTip += QStringLiteral("\n引用错误：%1").arg(s);
+    for (const QString& s : m_lstRefWarnings) strTip += QStringLiteral("\n引用提醒：%1").arg(s);
     setToolTip(strTip);
 }
 
@@ -235,6 +238,14 @@ void NodeItem::setEnabled(bool bEnabled) {
 void NodeItem::setRecipeUnset(bool bUnset) {
     if (m_bRecipeUnset == bUnset) return;   // 值没变不白重画（rebuildScene 会把全部节点过一遍）
     m_bRecipeUnset = bUnset;
+    updateToolTip();
+    update();
+}
+
+void NodeItem::setRefIssues(const QStringList& lstErrors, const QStringList& lstWarnings) {
+    if (m_lstRefErrors == lstErrors && m_lstRefWarnings == lstWarnings) return;   // 没变不白重画（每次改动都会全量刷一遍）
+    m_lstRefErrors = lstErrors;
+    m_lstRefWarnings = lstWarnings;
     updateToolTip();
     update();
 }
@@ -379,6 +390,18 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 且换主题时自动跟着走（面板色本身是令牌）；透明度 0.55 是试出来的——再淡看不出停用，再浓连节点名都读不出来
     // 20260925 ZJH A3c：「本配方尚未设定」角标——卡片右上角（标题条下沿）一个琥珀色小三角。
     // 画在停用蒙版**之前**：停用的节点被压暗时角标也跟着淡下去，主次不乱
+    // 20260927 ZJH ②：引用体检角标——卡片**右下角**一个小三角（右上角是「尚未设定」，正文两行左对齐、右下角空着）。
+    // 有错误红色（应用前会被问），只有提醒琥珀色。同样画在停用蒙版之前，停用节点的角标跟着淡下去（它的问题本来就只算提醒）
+    if (!m_lstRefErrors.isEmpty() || !m_lstRefWarnings.isEmpty()) {
+        const double dS = 10.0;
+        const QPointF ptBottomRight(rcCard.right() - 1.0, rcCard.bottom() - 1.0);
+        QPolygonF tri;
+        tri << ptBottomRight << QPointF(ptBottomRight.x() - dS, ptBottomRight.y()) << QPointF(ptBottomRight.x(), ptBottomRight.y() - dS);
+        pPainter->setPen(Qt::NoPen);
+        pPainter->setBrush(m_lstRefErrors.isEmpty() ? t.colorWarnText : t.colorNgText);
+        pPainter->drawPolygon(tri);
+        pPainter->setBrush(Qt::NoBrush);
+    }
     if (m_bRecipeUnset) {
         const double dS = 10.0;   // 三角边长；再大会压到体内第一行的状态字
         const QPointF ptTopRight(rcCard.right() - 1.0, static_cast<double>(kHeadH));
