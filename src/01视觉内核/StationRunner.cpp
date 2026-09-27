@@ -7,6 +7,7 @@
 #include "Logger.h"
 #include "Overlay.h"
 #include "ResultTable.h"
+#include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
 #include <QThread>
 #include <QTimer>
 
@@ -272,6 +273,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         rec.pDisplay = std::move(pPack);
     }
     rec.nDoneTsUs = foundation::nowUs();
+    rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20260927 ZJH ① 结果落库：墙钟盖一次，存图文件名与库行共用（RunRecord.h）
     rec.queueStats = m_pQueue->stats();
     {
         QMutexLocker locker(&m_mutex);
@@ -306,6 +308,7 @@ void StationRunner::publishTimeout() {
     rec.nPartNo = m_nPendingPartNo.exchange(0);
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
+    rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20260927 ZJH ① 结果落库：超时记录同样要标日期（库里按天查、按天修剪）
     // 20260903 ZJH 终审 M1：超时记录的触发源要如实写这个工位是怎么被触发的（Ruling 15 刚立的规矩），不能留默认的
     // Continuous——超时只可能发生在软触发工位上，标成连续触发会让界面/日志里的这条记录指向错误的排查方向。
     // nFrameTsUs 保持 0：这一轮根本没有帧，没有采集时刻可写，读的人靠 bHasFrame=false 分辨

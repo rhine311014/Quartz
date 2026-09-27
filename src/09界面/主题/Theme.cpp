@@ -326,6 +326,11 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {"
         "  color: %7;"
         "}"
+        // 20260927 ZJH ① 截图发现：勾选框 / 单选框原先没有禁用态规则，基底规则的主文字色盖过了调色板的禁用色，
+        // 禁用的勾选框看着和能点的一样（存储设置里「NG 仍然全存」只在抽样模式可用，截图上却是亮的）。与输入框同一口径：禁用即次要字色
+        "QCheckBox:disabled, QRadioButton:disabled {"
+        "  color: %7;"
+        "}"
         "QComboBox::drop-down {"
         "  border: none;"
         "  width: 20px;"

@@ -1,6 +1,7 @@
 #pragma once
 #include "FooterText.h"   // 20260925 ZJH B3：CommChip
 #include "ElidedChip.h"   // 20260925 ZJH P1 复查 R5：底栏提示会让路
+#include "PersistFooter.h"   // 20260927 ZJH ① 结果落库：PersistChip
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -37,6 +38,15 @@ public:
     void setDisabledNodes(const QStringList& lstNames);
     // 20260925 ZJH B3：通信那一格（CommChip 由纯函数 commChipOf 拼好传进来）
     void setCommChip(const CommChip& chip);
+    // 20260927 ZJH ① 结果落库与按条件存图（修订 v2 R25）：「存图」那一格（PersistChip 由纯函数 persistChipOf 拼好传进来）；
+    // 点它发 persistChipClicked（宿主开存储设置，过权限门）
+    void setPersistChip(const PersistChip& chip);
+
+signals:
+    void persistChipClicked();   // 20260927 ZJH ① 点了底栏「存图」格
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;   // 20260927 ZJH ① 「存图」格的点击（ElidedChip 自己不发 clicked）
 
 private:
     QLabel* m_pPartChip    = nullptr;   // 件号 N
@@ -47,6 +57,8 @@ private:
     // 20260925 ZJH B3：通信 2/2 或「PLC1 断开 03:12」（方案里没通道时藏起来）。
     // 20260925 ZJH P3 复查 R9：会让路的标签——里面带用户起的通道名，长度不可控，普通 QLabel 会把主窗口撑出屏幕
     ElidedChip* m_pCommChip = nullptr;
+    // 20260927 ZJH ① 结果落库：存图 只存 NG · 余 612 GB /「存图被拒 37」/「存图已停：配额满」。会让路（数据根原因可能很长）
+    ElidedChip* m_pPersistChip = nullptr;
     QLabel* m_pUptimeChip  = nullptr;   // 20260925 ZJH A8：已运行 3天04时
     QLabel* m_pMemChip     = nullptr;   // 20260925 ZJH A8：内存 1.24 GB（私有提交，判泄漏看它）
     QLabel* m_pClockChip   = nullptr;   // 20260925 ZJH A8：时钟 HH:mm:ss（全屏盖住了任务栏；每秒走一格也证明界面没卡死）

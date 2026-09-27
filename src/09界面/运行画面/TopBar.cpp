@@ -224,7 +224,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
     pLayout->addWidget(m_pBtnLogin, 0, Qt::AlignVCenter);
     m_pBtnSettings = new QPushButton(QStringLiteral("系统设置"), this);
-    m_pBtnSettings->setToolTip(QStringLiteral("系统设置：启动后是否自动运行工位"));
+    // 20260927 ZJH ① 产品评审：原提示「启动后是否自动运行工位」早就只是其中一项，存储与存图、用户、日志、诊断包都在里面
+    m_pBtnSettings->setToolTip(QStringLiteral("系统设置：自动运行、存储与存图（记录库 / 存图条件 / 磁盘清理 / 导出）、用户、日志与诊断包"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
     pLayout->addWidget(m_pBtnSettings, 0, Qt::AlignVCenter);
     m_pBtnTheme = new QPushButton(this);

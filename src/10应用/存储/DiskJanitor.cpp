@@ -141,6 +141,53 @@ JanitorGates evaluateGates(const JanitorGates& prev, qint64 nUsedBytes, qint64 n
     return g;
 }
 
+CleanupPreview simulateCleanup(QVector<JanitorBucket> vec, const QDate& dToday, qint64 nFreeBytes, const JanitorPolicy& policy) {
+    CleanupPreview pv;
+    qint64 nUsed = 0;
+    for (const JanitorBucket& b : vec) nUsed += b.nBytes;
+    qint64 nFree = nFreeBytes;
+    for (int nGuard = 0; nGuard < 100000; ++nGuard) {
+        const JanitorAction a = planNext(vec, dToday, nFree, nUsed, policy);
+        if (a.kind == JanitorAction::Kind::None) break;
+        int nIdx = -1;
+        for (int i = 0; i < vec.size(); ++i) {
+            if (vec[i].relDir() == a.bucket.relDir()) { nIdx = i; break; }
+        }
+        if (nIdx < 0) break;
+        JanitorBucket& b = vec[nIdx];
+        qint64 nBytes = b.nBytes;
+        qint64 nFiles = b.nFiles;
+        if (a.kind == JanitorAction::Kind::TrimBucket && a.nBytesToFree < b.nBytes && b.nBytes > 0) {
+            // 20260927 ZJH 修剪：按字节比例折算张数（向上取整——宁可估多，别让人以为删得少）
+            nBytes = a.nBytesToFree;
+            nFiles = (nBytes * b.nFiles + b.nBytes - 1) / b.nBytes;
+        }
+        pv.nBytes += nBytes;
+        pv.nFiles += static_cast<quint64>(nFiles);
+        if (!b.bOk) pv.nNgFiles += static_cast<quint64>(nFiles);
+        ++pv.nBuckets;
+        if (!pv.lstDays.contains(b.strDay)) pv.lstDays << b.strDay;
+        nUsed -= nBytes;
+        if (nFree >= 0) nFree += nBytes;
+        b.nBytes -= nBytes;
+        b.nFiles -= static_cast<int>(nFiles);
+        if (b.nBytes <= 0 || b.nFiles <= 0 || nBytes <= 0) vec.remove(nIdx);   // 20260927 ZJH 没删动的也拿掉，防原地打转
+    }
+    pv.lstDays.sort();
+    return pv;
+}
+
+CleanupPreview DiskJanitor::previewCleanup(const JanitorPolicy& policyIn) const {
+    JanitorPolicy policy = policyIn;
+    {
+        QMutexLocker locker(&m_mutex);
+        policy.bRetentionPaused = m_policy.bRetentionPaused;   // 20260927 ZJH 暂停着就不会按天删，预估也别算
+    }
+    const qint64 nTotal = m_cfg.fnTotalBytes ? m_cfg.fnTotalBytes() : QStorageInfo(m_cfg.strDataRoot).bytesTotal();
+    if (nTotal > 0 && policy.nMinFreeBytes > nTotal / 2) policy.nMinFreeBytes = nTotal / 2;   // 与 runOnce 同一条钳位
+    return simulateCleanup(snapshot(), QDateTime::fromMSecsSinceEpoch(nowMs()).date(), freeBytes(), policy);
+}
+
 bool DiskJanitor::BucketKey::operator<(const BucketKey& o) const {
     if (strTree != o.strTree) return strTree < o.strTree;
     if (strDay != o.strDay) return strDay < o.strDay;

@@ -319,6 +319,32 @@ bool StorageConfig::save(const QString& strPath, QString* pErr) const {
     return true;
 }
 
+QStringList StorageConfig::moreAggressiveChanges(const StorageConfig& from, const StorageConfig& to) {
+    QStringList lst;
+    // 20260927 ZJH 天数：0 = 不按天删。从「不删」改成「删」、或天数变短，都是更激进
+    const auto shorter = [](int nFrom, int nTo) { return nTo > 0 && (nFrom <= 0 || nTo < nFrom); };
+    const auto dayText = [](int n) { return n <= 0 ? QStringLiteral("不按天删") : QStringLiteral("%1 天").arg(n); };
+    if (shorter(from.disk.nOkDays, to.disk.nOkDays))
+        lst << QStringLiteral("OK 图保留：%1 → %2").arg(dayText(from.disk.nOkDays), dayText(to.disk.nOkDays));
+    if (shorter(from.disk.nNgDays, to.disk.nNgDays))
+        lst << QStringLiteral("NG 图保留：%1 → %2").arg(dayText(from.disk.nNgDays), dayText(to.disk.nNgDays));
+    if (to.disk.nNgKeepMinDays < from.disk.nNgKeepMinDays)
+        lst << QStringLiteral("NG 至少留：%1 → %2 天").arg(from.disk.nNgKeepMinDays).arg(to.disk.nNgKeepMinDays);
+    // 20260927 ZJH 容量：0 = 不限。从不限改成有限、或上限调小
+    if (to.disk.dMaxGB > 0 && (from.disk.dMaxGB <= 0 || to.disk.dMaxGB < from.disk.dMaxGB)) {
+        lst << QStringLiteral("图占用上限：%1 → %2 GB")
+                   .arg(from.disk.dMaxGB > 0 ? QString::number(from.disk.dMaxGB) : QStringLiteral("不限"))
+                   .arg(to.disk.dMaxGB);
+    }
+    if (to.disk.dMinFreeGB > from.disk.dMinFreeGB)
+        lst << QStringLiteral("数据盘至少留：%1 → %2 GB").arg(from.disk.dMinFreeGB).arg(to.disk.dMinFreeGB);
+    if (from.disk.whenFull == DiskFullAction::Stop && to.disk.whenFull == DiskFullAction::Roll)
+        lst << QStringLiteral("到上限时：停止存图 → 滚动删最旧的");
+    if (shorter(from.nRecordDays, to.nRecordDays))
+        lst << QStringLiteral("记录保留：%1 → %2").arg(dayText(from.nRecordDays), dayText(to.nRecordDays));
+    return lst;
+}
+
 QString StorageConfig::summary() const {
     if (!bEnabled) return QStringLiteral("落盘总开关关");
     QStringList lst;

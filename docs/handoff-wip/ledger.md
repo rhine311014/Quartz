@@ -209,3 +209,9 @@ P3 各项的「要你定」按保守可撤回裁定（20:27）：
 - Ruling ①-i: 检查项以 JSON 存在行内，不拆表 — 行数 ×10 的写放大；代价：跨天按项统计走 json_each
 - Ruling ①-j: 行不带流程指纹，带方案名 — 参数热改不重装配，装配时的指纹会过期
 - Ruling ①-k: 时钟前跳暂停按天清理并报警，人工确认恢复；配置读坏或有警告时清盘只关闸不删 — 数据评审 BLOCKER；代价：多一个「恢复按天清理」按钮
+- [x] ① P0–P3 `905fca4`：AsyncSink 钩子 / 预留格、ImageWriter 修缺陷（tiff/jpeg 扩展名、'jpeg 90'、tiff lzw、成员析构顺序）、StorageConfig + PersistPolicy、RecordStore（Qt6::Sql）、DiskJanitor；变异 S0 11 + S1 11 + S2/S3 20 条全红（两条活下来的补用例后重跑变红）；全量 1306
+- Ruling ①-l: P0–P3 合成一个提交 — 四段在 tests/CMakeLists 与 10应用/CMakeLists 里的 hunk 交错，拆开要手工切 hunk（零上下文补丁会贴错位，见记忆），风险大于分开提交的收益；代价：回退其中一段要手工摘
+- Ruling ①-m: 每相机在途 K 缺省 2、只要装了出口就给每台本地相机预留（不看模式 / 开关）— 评审线程 1 / 产品 2；代价：20 MP 相机多占约 40 MB
+- Ruling ①-n: 按天清理的「停机太久」阈值取 10 天、运行中漂移阈值 2 天 — 国庆 / 春节停机一周多是常事；代价：拨表拨 3–10 天的前跳识不破（但那种量级按天删的只是本来就该删的边界几天）
+- [x] ① P4–P5 本提交：IRunPersist + PersistService + 装配器接缝（beginAssembly 等队列清空、在途 K 进池块、包发布回调先交出口）+ GUI / 无头组合根 + 底栏「存图」格 + 存储设置对话框 + 导出 CSV + 更激进改动的预估与二次确认；变异 muts_s4 15 条全红；全量 1321 例 0 失败；节点健康 PASS；端到端无头 aa_corner 开 / 关对照（P99 34.3 / 40.2 ms，差在噪声内）；截图复核修了主题缺勾选框禁用态（全局）、覆盖表末列、1 MB 以下按 KB
+- 踩坑记录：在途令牌 shared_ptr<void>(nullptr, 删除器) 判空为真，所有图记成被拒（muts_s4 第一条钉住）；heredoc 把 \\n 折成真换行又撞一次（StatusFooter 的提示，改用 Edit 修）

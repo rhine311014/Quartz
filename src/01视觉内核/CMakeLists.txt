@@ -31,6 +31,8 @@ add_library(quartz_vision STATIC
     StorageConfig.cpp
     PersistPolicy.h
     PersistPolicy.cpp
+    # 20260927 ZJH ① P4：落盘出口的状态快照（纯数据，界面与报警轮询读）
+    PersistStatus.h
     # 20260913 ZJH HC4-T1：帧持有者账。把池块预算从一个越改越长的表达式改成逐项列名的清单——
     # 每加一条出口就有人要记得改那个表达式，而忘了改不会报错，只会在某天现场丢帧
     FramePoolPlan.h

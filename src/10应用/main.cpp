@@ -38,6 +38,7 @@
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
+#include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -66,6 +67,9 @@
 #include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
+#include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
+#include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
+#include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
@@ -337,7 +341,25 @@ int main(int argc, char* argv[]) {
     // 20260914 ZJH 主从推送桥。**声明在 assembler/linkAsm 之前**：linkAsm 里的三个回调裸持它的指针，
     // 逆序析构要求它比 linkAsm 活得久（同 alarmBridge 与装配器的既有顺序契约）
     quartz::ui::LinkBridge linkBridge;
+    // 20260927 ZJH ① 结果落库与按条件存图：落盘出口。**声明在装配器之前**——逆序析构时装配器（工位线程）先停、出口后死；
+    // 工位线程的发布回调裸持它的指针（setPersist）。配置读坏或有警告：照常起，但清盘只关闸不删（设计修订 v2 R19）。
+    // 起不来（数据根不可用 / 被别的进程占着）不拦开机：检测照常跑，底栏「存图」格说原因
+    quartz::vision::StorageConfig storageCfg;
+    bool bStorageTrusted = true;
+    {
+        QString strStorageErr;
+        QStringList lstStorageWarn;
+        if (!quartz::vision::StorageConfig::load(quartz::vision::StorageConfig::defaultFilePath(), &storageCfg, &strStorageErr, &lstStorageWarn)) {
+            QZ_LOGE("main", QStringLiteral("存储设置读坏了（用缺省值，清盘只关闸不删）：%1").arg(strStorageErr));
+            bStorageTrusted = false;
+        }
+        for (const QString& strWarn : lstStorageWarn) QZ_LOGW("存储设置", strWarn);
+        if (!lstStorageWarn.isEmpty()) bStorageTrusted = false;
+    }
+    quartz::app::PersistService persist(storageCfg, bStorageTrusted, Paths::root());
+    persist.start();
     quartz::app::SolutionAssembler assembler(registry, &camHost);
+    assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
     quartz::app::LinkAssembler linkAsm;
@@ -354,6 +376,7 @@ int main(int argc, char* argv[]) {
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
         if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
             QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案加载失败：%1").arg(strErr));
+            persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
             shutdownFoundation();
             return 6;
         }
@@ -687,6 +710,7 @@ int main(int argc, char* argv[]) {
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
         // 启动失败：」）拼进了 strErr，这里原样弹出、原样退出码 4，两处失败合并成一处转发，结果与原来逐字一致
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), strErr);
+        persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
         shutdownFoundation();
         return 4;
     }
@@ -718,8 +742,50 @@ int main(int argc, char* argv[]) {
     // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
     // 它构造完再填；填之前导出用启动时的方案路径
     quartz::vision::RecipeManager* pRecipeMgrForDiag = nullptr;
+    // 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置。两处入口（系统设置里的按钮、运行画面底栏的「存图」格）共用；
+    // 都过 SystemSettings 权限门。确定后：写 config/storage.json → 审计（摘要从 A 到 B）→ 出口现改现生效（数据根与每相机在写张数除外）
+    auto openStorageDialog = [&](QWidget* pParent) {
+        if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::SystemSettings)) return;
+        QStringList lstStations;
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            if (st.strExecutor == QStringLiteral("local")) lstStations << st.strName;
+        }
+        const quartz::vision::StorageConfig cfgOld = persist.config();
+        quartz::ui::StorageSettingsDialog dlg(cfgOld, lstStations, pParent);
+        dlg.setStatusFn([&persist] { return persist.status(); });
+        dlg.setPreviewFn([&persist](const quartz::vision::StorageConfig& c) { return persist.previewCleanup(c); });
+        dlg.setResumeRetentionFn([&persist] {
+            persist.resumeRetention();
+            quartz::foundation::Audit::record(QStringLiteral("存储/按天清理"), QStringLiteral("暂停"), QStringLiteral("恢复（人工确认日期无误）"));
+        });
+        dlg.setExportFn([&persist](const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile, QString* pErr, int* pRows) {
+            const QString strDb = persist.dbPath();
+            if (strDb.isEmpty()) {
+                if (pErr) *pErr = QStringLiteral("落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
+                return false;
+            }
+            return quartz::app::exportRecordsCsv(strDb, dFrom, dTo, strStation, strFile, pErr, pRows);
+        });
+        if (dlg.exec() != QDialog::Accepted) return;
+        const quartz::vision::StorageConfig cfgNew = dlg.result();
+        if (cfgNew.toJson() == cfgOld.toJson()) return;
+        QString strSaveErr;
+        if (!cfgNew.save(quartz::vision::StorageConfig::defaultFilePath(), &strSaveErr)) {
+            QMessageBox::warning(pParent, QStringLiteral("存储与存图"), QStringLiteral("保存失败：%1").arg(strSaveErr));
+            return;
+        }
+        quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfgNew.summary());
+        persist.applyConfig(cfgNew, true);   // 20260927 ZJH 对话框写出来的配置是可信的：清盘恢复可删
+        QStringList lstLater;
+        if (cfgNew.resolvedDataRoot(Paths::root()) != cfgOld.resolvedDataRoot(Paths::root())) lstLater << QStringLiteral("数据根目录重启后生效");
+        if (cfgNew.nInFlightPerCamera != cfgOld.nInFlightPerCamera) lstLater << QStringLiteral("每相机在写张数要「应用到运行」或重启后生效");
+        window.footerHint(lstLater.isEmpty() ? QStringLiteral("存储设置已生效") : QStringLiteral("存储设置已保存；%1").arg(lstLater.join(QStringLiteral("；"))), 8000);
+    };
+    window.setPersistStatusProvider([&persist] { return persist.status(); });
+    window.setOpenStorageFn([&window, openStorageDialog] { openStorageDialog(&window); });
     QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
+        dlg.setStorageFn([&] { openStorageDialog(&dlg); });   // 20260927 ZJH ① 存储与存图
         // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
         dlg.setUserManagerFn([&] {
             if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
@@ -925,6 +991,17 @@ int main(int argc, char* argv[]) {
                     if (!pTop->isVisible()) continue;
                     for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {
                         if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
+                    }
+                }
+                // 20260927 ZJH ①：没有同名按钮再找同名的标签页（存储设置的「磁盘与清理」等页）——标签是自绘的，不是按钮。
+                // 与用户点标签走同一条路（setCurrentIndex 发 currentChanged），夹具据此截到对话框的每一页
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QTabBar* pTabs : pTop->findChildren<QTabBar*>()) {
+                        if (!pTabs->isVisible()) continue;
+                        for (int nTab = 0; nTab < pTabs->count(); ++nTab) {
+                            if (pTabs->tabText(nTab) == strText) { pTabs->setCurrentIndex(nTab); return; }
+                        }
                     }
                 }
             });
@@ -1308,6 +1385,7 @@ int main(int argc, char* argv[]) {
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
     linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
+    persist.stop();           // 20260927 ZJH ① 工位停了再停出口：写图排空 → 清盘 → 写库提交，然后才关日志（修订 v2 R15）
     // 20260905 ZJH S2-b Task 3：清空看门狗回调，抢在 shutdownFoundation()（内部才真正调 Watchdog::instance().stop()
     // 去 join 巡检线程，见 Foundation.cpp「先停看门狗，再停日志」那句注释）之前显式做一次。stopAll() 与
     // shutdownFoundation() 之间巡检线程理论上仍在跑，不清掉的话，回调仍然裸引用着 alarmBridge——虽然眼下这两行

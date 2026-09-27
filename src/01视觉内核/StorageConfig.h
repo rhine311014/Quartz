@@ -82,6 +82,10 @@ struct StorageConfig {
 
     // 20260927 ZJH 一行人话摘要：审计「从 A 改成 B」与状态面板用
     QString summary() const;
+
+    // 20260927 ZJH ① 评审 v2（R19）：从 from 改到 to，哪些改动会让清理**删得更多**（缩短保留天数、调小配额、调大最低剩余、
+    // 降低 NG 保底、停存改滚动）。对话框据此先摆出预估再二次确认——删掉的图找不回来。返回人话清单，空 = 没有更激进的
+    static QStringList moreAggressiveChanges(const StorageConfig& from, const StorageConfig& to);
 };
 
 }

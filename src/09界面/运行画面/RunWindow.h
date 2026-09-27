@@ -82,6 +82,10 @@ class RunWindow : public QMainWindow {
 public:
     // 20260925 ZJH B3：通信链路的只读查询（组合根按 CommPool 现拼）。不注入 = 底栏不显示通信那一格
     void setCommLinksProvider(std::function<QVector<CommLinkInfo>()> fn) { m_fnCommLinks = std::move(fn); }
+    // 20260927 ZJH ① 结果落库与按条件存图（修订 v2 R25）：落盘出口的状态快照（组合根注入）。不注入 = 底栏不显示「存图」格
+    void setPersistStatusProvider(std::function<vision::PersistStatus()> fn) { m_fnPersistStatus = std::move(fn); }
+    // 20260927 ZJH ① 点底栏「存图」格时开存储设置（组合根注入；它自己过权限门）
+    void setOpenStorageFn(std::function<void()> fn) { m_fnOpenStorage = std::move(fn); }
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
     // Solution::defaultPath() 并顺带把这个文件建出来。窗口自己无从得知来源（Solution 不记录加载路径），
@@ -447,6 +451,7 @@ private:
     QElapsedTimer                  m_uptime;              // 20260925 ZJH A8：底栏「已运行」的起点
     void                           refreshFooterHealth(); // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
     void                           refreshCommLinks();    // 20260925 ZJH B3：通信那一格 + 断开超过 10 秒报警
+    void                           refreshPersist();      // 20260927 ZJH ① 「存图」那一格 + 按段报警
     // 20260925 ZJH B6：闲置自动退回操作员（缺省关，见 08权限/IdleLogout.h）。10 秒一查：到预警线底栏倒数，到点降权
     void                           checkIdle();
     // 20260925 ZJH B6：这一次降权的原因（闲置到点时填，降权完清空）。enforceModeForRole 把它并进「已退回生产态」那句——
@@ -478,6 +483,10 @@ private:
     std::function<QVector<CommLinkInfo>()> m_fnCommLinks;
     QHash<QString, qint64>         m_mapCommDownSince;   // 通道名 → 第一次看到它不在「已连接」的时刻
     QSet<QString>                  m_setCommAlarmed;     // 这一次断开已经报过警的（恢复后清掉，下次断开再报）
+    // 20260927 ZJH ① 结果落库：状态快照的取法、点格子开设置的回调、报警记账（上一秒的计数与状态、各类上次报的时刻）
+    std::function<vision::PersistStatus()> m_fnPersistStatus;
+    std::function<void()>          m_fnOpenStorage;
+    PersistAlarmState              m_persistAlarm;
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
     // 全窗口只有一份：单帧模式针对的是"当前正在看的这个工位"，切工位一律回实时（见 onStationSelected），

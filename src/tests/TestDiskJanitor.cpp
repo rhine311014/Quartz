@@ -8,7 +8,8 @@
 //   ⑤ 只数、只删自己写的文件（别人的文件原样在）；**不钻联接点**；空的旧目录收掉；回报的路径就是真删掉的那些；
 //   ⑥ 60 s 内写的不删；删不掉（被占用）的如实计数、不原地打转；
 //   ⑦ 时钟前跳（启动时隔太久 / 运行中墙钟跑过单调时钟）→ 暂停按天删，人工恢复后才删；
-//   ⑧ 写图回报记账（路径不对的忽略）。
+//   ⑧ 写图回报记账（路径不对的忽略）；
+//   ⑨ 20260927 ZJH 评审 v2（R19）：预估「按这个策略下一轮会删什么」——张数、字节、其中 NG、涉及哪几天。
 #include "DiskJanitor.h"
 #include "PersistPolicy.h"
 #include <doctest/doctest.h>
@@ -353,4 +354,41 @@ TEST_CASE("清盘 ⑧: 写图回报记账，路径不对的忽略") {
     const DiskJanitor::Status st = jan.status();
     CHECK(st.nUsedBytes == 350);
     CHECK(st.nReplayBytes == 50);
+}
+
+TEST_CASE("清盘 ⑨: 预估按新策略下一轮会删什么") {
+    const QDate dToday(2026, 10, 10);
+    auto mk = [](const char* pszTree, const char* pszDay, bool bOk, qint64 nBytes, int nFiles) {
+        JanitorBucket b = bk(pszTree, pszDay, bOk, nBytes);
+        b.nFiles = nFiles;
+        return b;
+    };
+    const QVector<JanitorBucket> vec = {
+        mk("images", "2026-10-01", true, 1000, 10),
+        mk("images", "2026-10-01", false, 500, 5),
+        mk("images_replay", "2026-10-09", true, 200, 2),
+        mk("images", "2026-10-10", true, 400, 4),
+    };
+    JanitorPolicy pol;
+    pol.nOkDays = 7;
+    pol.nNgDays = 30;
+    CleanupPreview pv = simulateCleanup(vec, dToday, -1, pol);
+    CHECK(pv.nFiles == 10);
+    CHECK(pv.nBytes == 1000);
+    CHECK(pv.nNgFiles == 0);
+    CHECK(pv.lstDays == QStringList{QStringLiteral("2026-10-01")});
+    pol.nNgDays = 5;   // 20260927 ZJH 缩短 NG 保留：那 5 张 NG 也在预估里
+    pv = simulateCleanup(vec, dToday, -1, pol);
+    CHECK(pv.nFiles == 15);
+    CHECK(pv.nNgFiles == 5);
+    // 20260927 ZJH 按容量：上限 1500、总 2100 → 腾到 1350（要腾 750）：先回放 200，再旧 OK 1000——够了就停，不碰今天
+    JanitorPolicy polCap;
+    polCap.nMaxBytes = 1500;
+    polCap.nNgKeepMinDays = 7;
+    pv = simulateCleanup(vec, dToday, -1, polCap);
+    INFO(pv.lstDays.join(QStringLiteral(",")).toStdString());
+    CHECK(pv.nBytes == 1200);
+    CHECK(pv.nFiles == 12);
+    CHECK(pv.nNgFiles == 0);
+    CHECK(pv.lstDays == QStringList{QStringLiteral("2026-10-01"), QStringLiteral("2026-10-09")});
 }

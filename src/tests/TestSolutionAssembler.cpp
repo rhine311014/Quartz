@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QStringList>
 #include <QThread>
+#include <atomic>   // 20260927 ZJH ① 结果落库：假落盘出口的计数
 #include <vector>
 
 using namespace quartz::vision;
@@ -436,4 +437,81 @@ TEST_CASE("SolutionAssembler: 相机来源工位行为不变（照建相机、�
     REQUIRE(waitCount(col, 2, 3000));
     CHECK(assembler.collectStats().clocks.isEmpty());   // 相机来源的工位不该有节拍器
     assembler.stopAll();
+}
+
+namespace {
+// 20260927 ZJH ① 结果落库：假落盘出口——记下装配器对它的每一次调用；onRecord 可以配成抛异常（抛 int，不是 std::exception）
+struct FakePersist : quartz::app::IRunPersist {
+    QMutex            m;
+    QStringList       lstCalls;
+    int               nReserve = 3;
+    std::atomic<int>  nRecords{0};
+    std::atomic<bool> bThrow{false};
+    void beginAssembly(const QString& strRecipe) override { QMutexLocker l(&m); lstCalls << QStringLiteral("begin:") + strRecipe; }
+    void noteStation(const QString& strStation, bool bFile, const QStringList& lstCams) override {
+        QMutexLocker l(&m);
+        lstCalls << QStringLiteral("station:%1:file=%2:%3").arg(strStation).arg(bFile ? 1 : 0).arg(lstCams.join(QLatin1Char(',')));
+    }
+    void noteCamera(const QString& strCam, bool bSim) override {
+        QMutexLocker l(&m);
+        lstCalls << QStringLiteral("camera:%1:sim=%2").arg(strCam).arg(bSim ? 1 : 0);
+    }
+    int inFlightReserve() const override { return nReserve; }
+    void onRecord(const RunRecord&) override {
+        ++nRecords;
+        if (bThrow.load()) throw 42;
+    }
+};
+}
+
+// 20260927 ZJH ① 结果落库（设计修订 v2 R6–R10）：装配器与落盘出口的接缝。判据——
+//   ① build 开头先叫 beginAssembly（出口借此等写图队列清空），再逐个告诉工位与相机（来源判定靠它们）；
+//   ② 每台相机的池块多出恰好 K 块（出口按相机限在途）；
+//   ③ 每条记录**先**交出口、再交原回调；出口抛异常（哪怕不是 std::exception）也不吞后面的界面回调
+TEST_CASE("SolutionAssembler: 注入落盘出口——装配时告知工位与相机、池块加在途 K、记录先交出口且出口抛异常不吞界面回调") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    int nPoolWithout = 0;
+    {
+        SolutionAssembler plain(templateRegistry());
+        Solution solution = Solution::makeDefault();
+        QString strErr;
+        REQUIRE_MESSAGE(plain.build(solution, camTemplate, &strErr), strErr.toStdString());
+        REQUIRE(plain.camera(QStringLiteral("Sim1")));
+        nPoolWithout = plain.camera(QStringLiteral("Sim1"))->pool()->stats().nTotal;
+    }
+    FakePersist persist;
+    Collector col;
+    std::atomic<int> nUiSeen{0}, nOrderFail{0};
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();   // 工位1 / 相机 Sim1
+    assembler.setPersist(&persist);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    {
+        QMutexLocker l(&persist.m);
+        INFO(persist.lstCalls.join(QStringLiteral(" | ")).toStdString());
+        REQUIRE(persist.lstCalls.size() == 3);
+        CHECK(persist.lstCalls[0] == QStringLiteral("begin:") + solution.strName);   // 最先叫：等写图队列清空
+        CHECK(persist.lstCalls[1] == QStringLiteral("station:工位1:file=0:Sim1"));
+        CHECK(persist.lstCalls[2] == QStringLiteral("camera:Sim1:sim=1"));            // 模拟相机：图进 images_replay
+    }
+    CHECK(assembler.camera(QStringLiteral("Sim1"))->pool()->stats().nTotal == nPoolWithout + 3);   // 恰好多 K 块
+    const RecordPublisher fnUi = col.publisher();
+    assembler.setPublisher([&, fnUi](const RunRecord& rec) {
+        // 20260927 ZJH 界面回调被调到时，出口必须已经收过这一条
+        if (persist.nRecords.load() < ++nUiSeen) ++nOrderFail;
+        fnUi(rec);
+    });
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 3, 3000));
+    persist.bThrow = true;   // 20260927 ZJH 出口开始抛异常：界面回调照样一条不少
+    const size_t nAt = col.count();
+    REQUIRE(waitCount(col, nAt + 3, 3000));
+    assembler.stopAll();
+    CHECK(nOrderFail.load() == 0);
+    CHECK(persist.nRecords.load() >= static_cast<int>(nAt + 3));
 }

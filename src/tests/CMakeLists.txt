@@ -42,6 +42,11 @@ add_executable(quartz_tests
     TestRecordStore.cpp
     # 20260927 ZJH ① P3：清盘（保留天数 / 容量 / 剩余的删除顺序、闸门回差、只删自己的文件、不钻联接点、占用与新文件、时钟前跳）
     TestDiskJanitor.cpp
+    # 20260927 ZJH ① P4：落盘出口整条链（真写图 + 真写库 + 真清盘：NG 存 OK 不存、来源分流、在途上限、闸门、数据根独占、清盘回报）
+    TestPersistService.cpp
+    # 20260927 ZJH ① P5：记录导出 CSV 与底栏「存图」格（纯函数）
+    TestRecordExport.cpp
+    TestPersistFooter.cpp
     # 20260913 ZJH HC4-T1：帧持有者账。五条判据——与 HC1 的账逐字一致、清单完备性
     # （漏登记一项会被抓到）、无头时界面那几项消失、落盘出口的份额恰好是 容量+1
     # （那正是 HC3 开的洞）、配不够时报告说得出差多少
@@ -451,6 +456,8 @@ add_executable(quartz_tests
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordStore.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/DiskJanitor.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/PersistService.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp

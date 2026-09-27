@@ -53,13 +53,14 @@ SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginH
     : m_registry(registry), m_pCamHost(pCamHost) {}
 SolutionAssembler::~SolutionAssembler() { stopAll(); }
 
-int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers) {
+int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, int nPersistInFlight) {
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
     // 队列加余量算的），所以只为**第二个起**的每个消费工位各补一份「自己那条满队列 + 正在跑 1 +
     // 节流器 1 + 运行画面 1 + 网格一格 1」。常数 +4 与旧式的 2×1+2 逐字相等，保住 N=1 的既有取值。
     // 详细推导与三档对照见头文件里本函数的声明处
     const int nExtraStations = nConsumers > 1 ? nConsumers - 1 : 0;
-    return nBase + nExtraStations * (nQueueCap + 4) + 4;
+    // 20260927 ZJH ① 结果落库：落盘出口按相机限在途 K，这 K 块是硬需求，原样加上（K=0 时逐字是旧值）
+    return nBase + nExtraStations * (nQueueCap + 4) + 4 + (nPersistInFlight > 0 ? nPersistInFlight : 0);
 }
 
 quint64 SolutionAssembler::defaultMemoryBudgetBytes() {
@@ -128,6 +129,9 @@ void SolutionAssembler::resetContainers() {
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
     if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    // 20260927 ZJH ① 结果落库（修订 v2 R9）：先等落盘出口把写图队列清空——工位此时都停着（上面那行保证），不会再来新图；
+    // 队列里一帧就钉住旧相机整块池 arena，不等的话下面新池已经分配、旧池还没放，峰值内存谁也没算过
+    if (m_pPersist) m_pPersist->beginAssembly(solution.strName);
     resetContainers();
     // 20260903 ZJH Ruling 13：从这里开始任何一条失败 return 都要让三个容器回到空状态，见上面 ScopeGuard 的注释；
     // 只有函数末尾成功路径会 dismiss()
@@ -200,10 +204,13 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 pRunner->setTriggerFn([pClockRaw] { return pClockRaw->tick(); });
             }
             m_mapClocks[def.strName] = std::move(pClock);
+            if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file
             pRunner->setCommAccess(&m_commPool);   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入
             m_vecRunners.push_back(std::move(pRunner));
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）
         }
+        // 20260927 ZJH ① 结果落库：相机来源的工位，连同它消费的相机告诉出口（超时记录没有帧，按这几台相机定来源）
+        if (m_pPersist) m_pPersist->noteStation(def.strName, false, def.lstCameras);
         for (const QString& strCam : def.lstCameras) {
             // 20260904 ZJH Task 6：相机段先解析成强类型 CameraSpec——不管这台相机是不是第一次被引用都重新解析
             // 一遍；fromJson 是纯函数（同一个 strCam 对应同一段 camJson，方案对象在 build() 期间不会被别的线程改），
@@ -276,7 +283,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // （NodeSetupWindow::m_pLastLive，供「抓当前帧」用），同样与工位数无关。理由见上方计数处
                     // 20260913 ZJH HC1-T4：改调 poolBlocksFor（U1-c 延后项 M-8）。N=1 时取值与旧式逐字相同，
                     // N>1 时每多一个消费工位补齐它自己那条满队列与三份显示驻留，推导见头文件声明处
-                    cfg.nPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4, nQueueCap, nConsumers);
+                    // 20260927 ZJH ① 结果落库：再加落盘出口的在途 K（没注入出口时 0，池块数逐字不变）
+                    cfg.nPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4, nQueueCap, nConsumers,
+                                                    m_pPersist ? m_pPersist->inFlightReserve() : 0);
                     auto pCam = std::make_unique<SimCamera>(cfg);
                     QString strErr;
                     if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
@@ -309,7 +318,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));
                     const int nDerivedPoolBlocks = nQueueCap * 2 + 4;
                     // 20260913 ZJH HC1-T4：与 Sim 分支同一条规则、同一个纯函数（U1-c 延后项 M-8）
-                    const int nFinalPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks, nQueueCap, nConsumers);
+                    // 20260927 ZJH ① 结果落库：同 Sim 分支，再加落盘出口的在途 K
+                    const int nFinalPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks, nQueueCap, nConsumers,
+                                                               m_pPersist ? m_pPersist->inFlightReserve() : 0);
                     if (bExplicitPoolBlocks && nFinalPoolBlocks != spec.nPoolBlocks) {
                         // 20260905 ZJH 终审修复波（㉑）：最终值与用户显式值不同时打一行 Info——差值只可能来自
                         // 消费工位加数，现场看统计面板里的池总数对不上方案文件写的数字时，日志能直接说明差值
@@ -361,7 +372,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     poolIn.nConsumers = nConsumers;
                     poolIn.bGuiHolders = m_bGuiHolders;
                     poolIn.bDisplayOutlet = m_bDisplayOutlet;
-                    poolIn.nPersistCapacity = m_nPersistCapacity;
+                    poolIn.nPersistInFlight = m_pPersist ? m_pPersist->inFlightReserve() : 0;   // 20260927 ZJH ① 结果落库
                     const FramePoolPlan poolPlan = planFramePool(poolIn, stPool.nTotal);
                     if (!poolPlan.ok()) {
                         // 20260913 ZJH **硬需求**都分不出来（工位队列 + 正在跑的 + 已启用的出口队列）：
@@ -383,6 +394,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     }
                 }
                 m_mapRuntime[strCam] = CameraRuntime{spec, spec.isSim()};
+                // 20260927 ZJH ① 结果落库（修订 v2 R1）：模拟相机（Sim，含文件夹回放）与假插件 Fake 的帧都算「模拟」——
+                // 图进 images_replay、行里 origin=sim，不与生产图混在一起
+                if (m_pPersist) m_pPersist->noteCamera(strCam, spec.isSim() || spec.strBrand.compare(QStringLiteral("Fake"), Qt::CaseInsensitive) == 0);
                 // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：open() 已经成功，问一次型号填进运行期状态。
                 // Sim 分支：SimCamera::getFeature 不认识 "Model"，返回 false，strModel 留空——无所谓，
                 // collectStats() 对 Sim 相机仍然硬编码 "SimCamera"，不读这个字段。插件分支：假插件/海康插件
@@ -888,6 +902,19 @@ void SolutionAssembler::setCameraLinkCallback(CameraSupervisor::StateFn fn) {
 }
 
 void SolutionAssembler::setPublisher(RecordPublisher fn) {
+    // 20260927 ZJH ① 结果落库：注入了落盘出口就包一层——先交出口（工位线程上只入队，微秒级），再交原回调（界面桥 / 主从）。
+    // 出口那一步用 catch(...) 兜住：HException 不是 std::exception，漏过去的话 StationRunner::publish 的兜底会把后面的界面回调一起吞掉，
+    // 运行画面就少一帧。放在这里而不是三个组合根各包一遍——GUI、无头两条路一次盖住，宿主不注入就等于没包
+    if (m_pPersist) {
+        IRunPersist* pPersist = m_pPersist;
+        RecordPublisher fnWrapped = [pPersist, fn](const RunRecord& rec) {
+            try { pPersist->onRecord(rec); }
+            catch (...) { QZ_LOGE("Assembler", QStringLiteral("落盘出口处理 %1 的记录时抛异常").arg(rec.strStation)); }
+            if (fn) fn(rec);
+        };
+        for (auto& pRunner : m_vecRunners) pRunner->setPublisher(fnWrapped);
+        return;
+    }
     for (auto& pRunner : m_vecRunners) pRunner->setPublisher(fn);
 }
 

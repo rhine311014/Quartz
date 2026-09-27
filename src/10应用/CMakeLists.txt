@@ -33,6 +33,12 @@ add_executable(quartz
     存储/RecordStore.cpp
     存储/DiskJanitor.h
     存储/DiskJanitor.cpp
+    # 20260927 ZJH ① P4：落盘出口本体（IRunPersist 的实现；装配器只认接口）与记录导出 CSV
+    IRunPersist.h
+    存储/PersistService.h
+    存储/PersistService.cpp
+    存储/RecordExport.h
+    存储/RecordExport.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp
@@ -56,7 +62,8 @@ endif()
 # 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
 # 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
 # （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响
-target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/评测 ${CMAKE_CURRENT_SOURCE_DIR}/存储)
+# 20260927 ZJH ① 结果落库：加本目录——存储/ 下的 PersistService.h 要 #include "IRunPersist.h"（在本目录，不在存储/ 里）
+target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/评测 ${CMAKE_CURRENT_SOURCE_DIR}/存储)
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
 # 20260913 ZJH M4-P4：加链 quartz_comm。SolutionAssembler 按值持有 CommPool（RunContext::pComm 的来源）。

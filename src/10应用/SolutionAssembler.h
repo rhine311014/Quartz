@@ -6,6 +6,7 @@
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
+#include "IRunPersist.h"        // 20260927 ZJH ① 结果落库：落盘出口的纯虚接口（实现在 10应用/存储，宿主不注入）
 #include "RunRecord.h"
 #include "RuntimeStats.h"       // 20260905 ZJH S2-b：collectStats() 的返回类型
 #include "SimCamera.h"
@@ -55,7 +56,12 @@ public:
     // 不必逐个启动回调去挂（评审指出逐个挂漏了应用到运行与标定重装两条路：试跑自有池会与产线池对同一台 PLC 各连一条，
     // 串口主站则被试跑池占着 COM 口、产线那条一直重连）。已在运行时 startAll 直接返回，不调
     void setBeforeStartHook(std::function<void()> fn) { m_fnBeforeStart = std::move(fn); }
+    // 20260927 ZJH ① 结果落库：包一层——每条记录先交落盘出口（setPersist 注入了的话，try/catch(...) 兜住），再交这里给的回调
     void setPublisher(vision::RecordPublisher fn);
+    // 20260927 ZJH ① 结果落库（设计 §1、修订 v2 R6–R10）：落盘出口由组合根注入（不拥有，必须比装配器活得久）。
+    // 注入之后：build() 开头等它把写图队列清空、逐个工位与新建的相机告诉它（来源判定）、每台相机多配它要的在途块数，
+    // setPublisher 包一层先交它。GUI 与无头都注入；宿主 DLL 不注入 ⇒ 不落盘，也就不背 Qt6Sql。build() 之前调
+    void setPersist(IRunPersist* pPersist) { m_pPersist = pPersist; }
     // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
     // 段建好，每个本地工位在 build() 里拿到它的指针；startAll/stopAll 按「通道先起、后停」的顺序管它。
     // 界面（设备页）也从这里取通道名与链路状态
@@ -92,7 +98,8 @@ public:
     //
     // 写成 nBase + (N-1)×(cap+4) + 4 而不是直接 N×(cap+4)+6，是为了让 N=1 **逐字**退化成旧式
     // nBase+2×1+2：三个出货示例方案都是一相机一工位，它们的池块数一个数都不许因为这次修缺陷而变
-    static int poolBlocksFor(int nBase, int nQueueCap, int nConsumers);
+    // 20260927 ZJH ① 结果落库：第四个参数是落盘出口要的本相机在途块数 K（缺省 0 ⇒ 出货方案的池块数逐字不变）
+    static int poolBlocksFor(int nBase, int nQueueCap, int nConsumers, int nPersistInFlight = 0);
 
     // 20260913 ZJH HC1-T4：装配期内存闸门。缺省 = 物理内存的 60%，可用环境变量 QUARTZ_MEM_BUDGET_MB
     // 覆盖（压测与 CI 用）。build() 每开完一台相机就累加它的池字节数立即比对——插件相机的块大小要
@@ -108,9 +115,10 @@ public:
     // 那正是 HC1 既有的记账口径，出货方案的池块数与判定一个都不变。
     // 接出口的人（M3-T1 存图、界面线接显示出口）负责在 build() 之前把对应的开关打开，
     // 否则账里少一大块，池会被出口悄悄吃干净
+    // 20260927 ZJH ① 结果落库：原来的 setPersistCapacity（生产代码从没调过）去掉——落盘出口的份额改由 setPersist 注入的
+    // IRunPersist::inFlightReserve() 给，按相机算（帧账里一行「落盘出口在途（本相机上限）」）
     void setGuiHolders(bool bOn) { m_bGuiHolders = bOn; }
     void setDisplayOutlet(bool bOn) { m_bDisplayOutlet = bOn; }
-    void setPersistCapacity(int nCapacity) { m_nPersistCapacity = nCapacity; }
 
     // 20260905 ZJH S2-b：相机级启停，startAll/stopAll 与监视器的重连共用；四个函数都在 m_cameraCtrlMutex 内执行整段，
     // 保证 ICamera 契约要求的「控制调用串行」在主线程与监视线程之间也成立
@@ -201,7 +209,7 @@ private:
     // 20260913 ZJH HC4-T1：帧持有者账的开关，见上面三个 setter。缺省 = HC1 既有的记账口径
     bool                                                         m_bGuiHolders = true;
     bool                                                         m_bDisplayOutlet = false;
-    int                                                          m_nPersistCapacity = 0;
+    IRunPersist*                                                 m_pPersist = nullptr;   // 20260927 ZJH ① 结果落库：不拥有，见 setPersist
     // 20260905 ZJH S2-b Task 2：相机掉线监视器。每次 startAll() 成功都在 attachSupervisor() 里新建一个
     // （WorkerHost 宿主一次性，见 CameraSupervisor 内部对 WorkerHost 的既有约定），stopAll() 先停它、再重置指针，
     // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读

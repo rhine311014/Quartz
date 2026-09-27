@@ -4,7 +4,8 @@
 //   ③ 按工位覆盖只覆盖写了的键；覆盖里写坏的键整键丢掉，绝不悄悄变成缺省值还冒充用户覆盖；
 //   ④ 写出再读回逐字相同；不认识的顶层键原样保留；
 //   ⑤ 数据根目录：空 → <程序目录>/data，相对路径按程序目录解析，盘根拒绝；
-//   ⑥ 摘要（审计「从 A 改成 B」用）带上每一处会影响现场的值。
+//   ⑥ 摘要（审计「从 A 改成 B」用）带上每一处会影响现场的值；
+//   ⑦ 20260927 ZJH 评审 v2（R19）：认得出哪些改动会让清理删得更多（对话框据此二次确认）。
 #include "StorageConfig.h"
 #include "Paths.h"
 #include <doctest/doctest.h>
@@ -168,4 +169,42 @@ TEST_CASE("落盘配置 ⑥: 摘要带上每一处会影响现场的值") {
     CHECK(s.contains(QStringLiteral("工位 工位1：全部存")));
     c.bEnabled = false;
     CHECK(c.summary().contains(QStringLiteral("总开关关")));
+}
+
+TEST_CASE("落盘配置 ⑦: 认得出哪些改动会让清理删得更多") {
+    StorageConfig a;
+    a.disk.nOkDays = 7;
+    a.disk.nNgDays = 30;
+    a.disk.nNgKeepMinDays = 7;
+    a.disk.dMaxGB = 50;
+    a.disk.dMinFreeGB = 20;
+    a.disk.whenFull = DiskFullAction::Stop;
+    a.nRecordDays = 30;
+    CHECK(StorageConfig::moreAggressiveChanges(a, a).isEmpty());
+    StorageConfig b = a;
+    b.disk.nOkDays = 3;          // 缩短
+    b.disk.nNgDays = 0;          // 改成不按天删：更宽松，不算
+    b.disk.nNgKeepMinDays = 2;   // 保底调低
+    b.disk.dMaxGB = 80;          // 调大：更宽松，不算
+    b.disk.dMinFreeGB = 50;      // 调大最低剩余
+    b.disk.whenFull = DiskFullAction::Roll;
+    b.nRecordDays = 7;
+    const QStringList lst = StorageConfig::moreAggressiveChanges(a, b);
+    INFO(lst.join(QStringLiteral(" | ")).toStdString());
+    CHECK(lst.size() == 5);
+    const QString s = lst.join(QStringLiteral("|"));
+    CHECK(s.contains(QStringLiteral("OK 图保留：7 天 → 3 天")));
+    CHECK(s.contains(QStringLiteral("NG 至少留：7 → 2 天")));
+    CHECK(s.contains(QStringLiteral("数据盘至少留：20 → 50 GB")));
+    CHECK(s.contains(QStringLiteral("停止存图 → 滚动删最旧的")));
+    CHECK(s.contains(QStringLiteral("记录保留：30 天 → 7 天")));
+    CHECK_FALSE(s.contains(QStringLiteral("NG 图保留")));
+    // 20260927 ZJH 从「不限 / 不按天删」改成有限：更激进
+    StorageConfig c;
+    c.disk.dMaxGB = 0;
+    c.disk.nOkDays = 0;
+    StorageConfig d = c;
+    d.disk.dMaxGB = 100;
+    d.disk.nOkDays = 30;
+    CHECK(StorageConfig::moreAggressiveChanges(c, d).size() == 2);
 }

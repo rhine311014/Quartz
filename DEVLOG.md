@@ -2,6 +2,16 @@
 
 ## [2026-09-27]
 
+### 21:38 - 落盘接进产线与界面（① P4–P5）
+- **修改文件**: `src/10应用/IRunPersist.h`（新增）, `src/10应用/存储/PersistService.h/.cpp`（新增）, `src/10应用/存储/RecordExport.h/.cpp`（新增）, `src/10应用/存储/DiskJanitor.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/CMakeLists.txt`, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/FramePoolPlan.h/.cpp`, `src/01视觉内核/PersistStatus.h`（新增）, `src/01视觉内核/StorageConfig.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/运行画面/PersistFooter.h/.cpp`（新增）, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/09界面/系统页/StorageSettingsDialog.h/.cpp`（新增）, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestPersistService.cpp / TestRecordExport.cpp / TestPersistFooter.cpp`（新增）, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestFramePoolPlan.cpp`, `src/tests/TestStorageConfig.cpp`, `src/tests/TestDiskJanitor.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_s4.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照猫头鹰改进 ① 的后两段（设计修订 v2）。
+  P4：装配器只认纯虚接口 IRunPersist（宿主 DLL 不注入就不落盘、不背 Qt6Sql）——build 开头等写图队列清空（旧相机的池 arena 随之放掉）、逐个告诉出口工位与相机（Sim / Fake 算模拟、文件来源另记）、每台相机池块多配在途 K、setPublisher 包一层先交出口（catch(...) 兜住，出口出事不吞界面回调）。PersistService 实现它：取数据根独占锁、起停顺序 写库→清盘→写图 / 写图→清盘→写库、工位线程上先定图的命运（策略 / 闸门 / 按相机取在途令牌，OK 让一格给 NG）再插行（带最终图状态）再交写、写图线程回报写成与写失败。RunRecord 加墙钟 nWallMs（文件名与库行共用）；帧账的出口一行改成「落盘出口在途（本相机上限）K」。GUI 与无头两个组合根都接上，所有提前退出路径先停出口再关日志。踩到一个坑：在途令牌写成 shared_ptr<void>(nullptr, 删除器)，布尔判空为真，所有图都记成被拒——改存非空指针并加变异钉住。
+  P5：运行画面底栏加「存图」格（照通信格：三档色、每秒刷新、点击开设置），报警按段只报一次、计数类 10 分钟一次；系统设置加「存储与存图…」对话框（存图条件 / 按工位覆盖 / 磁盘与清理 / 记录保留与导出 CSV / 状态与恢复按天清理），改得更激进时先摆出「下一轮会删几张、多少 MB、其中 NG 几张」再二次确认；确定后写 config/storage.json、审计摘要、现改现生效（数据根与每相机在写张数要重启 / 应用到运行）；导出 CSV 走只读连接、UTF-8 带 BOM；顶栏「系统设置」的提示改成实际内容。
+  截图复核顺手修三处：主题原先没有勾选框 / 单选框的禁用态（基底主文字色盖掉禁用色，禁用的勾选框看着能点——全局缺陷，补成与输入框同一口径的次要字色）；覆盖表末列铺满；容量 1 MB 以下按 KB 写（新装的记录库原先显示「0 MB」像空库）。Debug 夹具 QUARTZ_DEV_CLICK 找不到同名按钮时再找同名标签页，对话框四页都截得到。
+  闸门：变异 muts_s4 15 条全红；全目标构建 0 警告；全量 1321 例 0 失败；节点健康 PASS（8 节点）；端到端无头 aa_corner（真 20 MP 文件夹图）落盘开 / 关各跑一次，工位 avg 26.8 / 28.2 ms、P99 34.3 / 40.2 ms（差在噪声内），31 行全落库、唯一一张 NG 存进 images_replay/日期/工位1/NG，行里图状态「已交写」；生产态底栏与对话框四页截图核过（窗口尺寸等于所在屏）
+- **关联功能**: 结果落库 / 按条件存图 / 磁盘清理 / 运行画面底栏 / 系统设置 / 主题
+
 ### 20:55 - 落盘底座：写图修缺陷、配置策略、写库、清盘（① P0–P3）
 - **修改文件**: `src/00工程底座/AsyncSink.h`, `src/01视觉内核/ImageWriter.h/.cpp`, `src/01视觉内核/StorageConfig.h/.cpp`（新增）, `src/01视觉内核/PersistPolicy.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/10应用/存储/RecordStore.h/.cpp`（新增）, `src/10应用/存储/DiskJanitor.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAsyncSink.cpp`, `src/tests/TestImageWriter.cpp`, `src/tests/TestStorageConfig.cpp`（新增）, `src/tests/TestPersistPolicy.cpp`（新增）, `src/tests/TestRecordStore.cpp`（新增）, `src/tests/TestDiskJanitor.cpp`（新增）, `docs/handoff-wip/design_storage.md`（新增）, `docs/handoff-wip/ledger.md`, `docs/handoff-wip/scripts/muts_s0.py / muts_s1.py / muts_s2.py / muts_s2b.py`（新增）
 - **修改类型**: 新增 / 修改

@@ -77,6 +77,17 @@ struct JanitorGates {
 };
 JanitorGates evaluateGates(const JanitorGates& prev, qint64 nUsedBytes, qint64 nFreeBytes, const JanitorPolicy& policy);
 
+// 20260927 ZJH ① 评审 v2（R19）：按某个策略「下一轮会删掉什么」的预估——对话框里缩短天数 / 调小配额时先摆给人看再确认。
+// 纯函数：拿桶清单反复问 planNext、在副本上「执行」，不碰磁盘。修剪按字节比例折算张数，60 s 保护不模拟（是估计）
+struct CleanupPreview {
+    int         nBuckets = 0;
+    quint64     nFiles = 0;
+    qint64      nBytes = 0;
+    quint64     nNgFiles = 0;
+    QStringList lstDays;      // 涉及的日期（去重、升序）
+};
+CleanupPreview simulateCleanup(QVector<JanitorBucket> vecBuckets, const QDate& dToday, qint64 nFreeBytes, const JanitorPolicy& policy);
+
 class DiskJanitor {
 public:
     struct Config {
@@ -125,6 +136,8 @@ public:
     // 20260927 ZJH 人工确认日期无误：以当前日期为准恢复按天删
     void resumeRetention();
     Status status() const;
+    // 20260927 ZJH ① 评审 v2（R19）：按 policy 预估下一轮会删什么（当前的账 + 当前剩余；按天删暂停时不算按天那部分）
+    CleanupPreview previewCleanup(const JanitorPolicy& policy) const;
 
     // 20260927 ZJH 用例用：同步扫一遍 / 同步跑一轮（不起线程）
     void scanNow();

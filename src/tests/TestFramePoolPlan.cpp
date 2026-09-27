@@ -3,6 +3,7 @@
 //   ② **清单完备性**：各项之和恒等于合计，且项数随开关增减——漏登记一项会被这条抓到；
 //   ③ 无头部署时界面那几项**消失**（它们根本不存在，凭空算进去是白占内存）；
 //   ④ 启用落盘出口后合计增加**恰好 容量+1**——那正是 HC3 开的那个洞的大小；
+//      20260927 ZJH ① 结果落库：出口改成按相机限在途 K（令牌含正在写的那一条），订正为「恰好 K」；
 //   ⑤ 配不够时 ok() 为假且报告里说得出差多少。
 #include "FramePoolPlan.h"
 #include <doctest/doctest.h>
@@ -60,7 +61,7 @@ TEST_CASE("帧账 ②: 清单完备性——各项之和恒等于合计，项数
     CHECK(withDisplay.vecHolders.size() > base.vecHolders.size());
     CHECK(withDisplay.nRequired > base.nRequired);
 
-    in.nPersistCapacity = 8;
+    in.nPersistInFlight = 8;
     const FramePoolPlan withBoth = planFramePool(in, 100);
     CHECK(sumOf(withBoth) == withBoth.nRequired);
     CHECK(withBoth.vecHolders.size() > withDisplay.vecHolders.size());
@@ -84,7 +85,7 @@ TEST_CASE("帧账 ③: 无头部署时界面那几项消失") {
     CHECK(sumOf(headless) == headless.nRequired);
 }
 
-TEST_CASE("帧账 ④: 启用落盘出口后合计增加恰好 容量+1") {
+TEST_CASE("帧账 ④: 启用落盘出口后合计增加恰好 在途上限 K") {
     // 20260913 ZJH 这一条钉的正是 HC3 开的那个洞：ImageWriter 队列里每条都持着 FramePtr，
     // 容量 16 在 29 MP 下就是 440 MiB——与一台 29 MP 相机整个池一样大
     FramePoolInputs in;
@@ -92,13 +93,15 @@ TEST_CASE("帧账 ④: 启用落盘出口后合计增加恰好 容量+1") {
     in.nConsumers = 1;
     const int nBefore = planFramePool(in, 0).nRequired;
 
-    in.nPersistCapacity = 16;
+    in.nPersistInFlight = 16;
     const FramePoolPlan after = planFramePool(in, 0);
     INFO(after.report().toStdString());
-    CHECK(after.nRequired == nBefore + 16 + 1);   // 队列 16 + 正在写的那一条
+    // 20260927 ZJH 原判据「队列 16 + 正在写的那一条」：出口改成按相机限在途，令牌数本身就含正在写的那一条
+    CHECK(after.nRequired == nBefore + 16);
+    CHECK(after.report().contains(QStringLiteral("落盘出口在途")));
 
     // 容量 0 = 未启用，一块都不该算
-    in.nPersistCapacity = 0;
+    in.nPersistInFlight = 0;
     CHECK(planFramePool(in, 0).nRequired == nBefore);
 }
 
@@ -106,11 +109,11 @@ TEST_CASE("帧账 ⑤: 配不够时 ok() 为假，报告说得出差多少") {
     FramePoolInputs in;
     in.nQueueCapacity = 4;
     in.nConsumers = 1;
-    in.nPersistCapacity = 64;             // 故意配一个吃不消的出口
+    in.nPersistInFlight = 64;             // 故意配一个吃不消的出口
 
     const FramePoolPlan plan = planFramePool(in, 16);
     INFO(plan.report().toStdString());
-    CHECK_FALSE(plan.ok());                   // 硬需求都不够：出口队列 64 + 1 就已经超了
+    CHECK_FALSE(plan.ok());                   // 硬需求都不够：出口在途 64 就已经超了
     CHECK(plan.nRequiredHard > plan.nProvisioned);
     // 报告要能让现场直接看出缺口，而不是自己去减
     CHECK(plan.report().contains(QString::number(plan.nRequired)));
@@ -138,10 +141,10 @@ TEST_CASE("帧账 ⑥: 硬需求与软预留分开——用户显式配小池不
     CHECK(tight.report().contains(QStringLiteral("开界面可能丢帧")));
 
     // 出口一开，队列本身就成了硬需求——这正是要拦住的那种配置
-    in.nPersistCapacity = 16;
+    in.nPersistInFlight = 16;
     const FramePoolPlan withOutlet = planFramePool(in, 8);
     INFO(withOutlet.report().toStdString());
-    CHECK(withOutlet.nRequiredHard == 5 + 16 + 1);
+    CHECK(withOutlet.nRequiredHard == 5 + 16);   // 20260927 ZJH 原为 5 + 16 + 1（队列 + 正在写），在途 K 已含正在写的
     CHECK_FALSE(withOutlet.ok());             // 硬需求不够 ⇒ 装配期必须拒绝
     CHECK(withOutlet.report().contains(QStringLiteral("硬需求就差")));
 }
