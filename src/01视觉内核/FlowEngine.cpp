@@ -67,7 +67,8 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
     return true;
 }
 
-RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly) {
+RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly,
+                          const std::function<void(const QString&)>& fnNodeStart) {
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
@@ -166,6 +167,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             // 并把节点名与异常文本记进报告，定位立刻清楚（20260909 ZJH：preds 那一处查表挪到 try 外面给三条
             // 分支共用、改用 find 了，这里 tools 的 at() 不变，道理仍然成立）
             abi::ITool* pTool = inst.tools.at(strName).get();
+            // 20260927 ZJH ③：真跑这个节点之前告诉调用方（本地试跑据此给通信调用标节点名）。放在 try 里：回调抛了也只算这个节点失败
+            if (fnNodeStart) fnNodeStart(strName);
             nNodeStart = foundation::nowUs();   // 20260903 ZJH 查表与取基准坐标系不算进节点耗时：nUs 的口径仍是「算子自己跑了多久」
             nr.status = pTool->run(ctx);
         } catch (const std::exception& e) {   // 20260903 ZJH 算子契约是绝不抛；真抛了也不许穿透工位线程（§2 原则 7）

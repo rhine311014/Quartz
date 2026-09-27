@@ -50,6 +50,10 @@ add_library(quartz_ui STATIC
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
     ${QZ_ADAPTER_DIR}/LocalRunHint.h
     ${QZ_ADAPTER_DIR}/LocalRunHint.cpp
+    # 20260927 ZJH ③（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：本地试跑的通信替身——写 / 发拦下（按产线同口径校验）、
+    # 读不给占位值、真发只走能主动去连的主站并当场审计。只依赖 QtCore + abi；校验实现在 04通信，由组合根注入
+    ${QZ_ADAPTER_DIR}/TrialComm.h
+    ${QZ_ADAPTER_DIR}/TrialComm.cpp
     运行画面/RunWindow.h
     运行画面/ViewGeometry.h
     运行画面/ViewGeometry.cpp

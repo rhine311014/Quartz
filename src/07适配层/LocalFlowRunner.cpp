@@ -222,7 +222,13 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     rc.strStation = req.strStation;
     rc.nRunSeq = ++m_nRunSeq;   // 20260908 ZJH 本执行器实例内单调递增，不跨 LocalFlowRunner 实例共享
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
-    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly);
+    // 20260927 ZJH ③：试跑通信替身。请求带了校验件才注入（没带 = 单测 / 旧路径，rc.pComm 照旧留空）；
+    // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
+    TrialCommAccess commAccess(req.comm, req.strStation);
+    if (req.comm.pDryRun) rc.pComm = &commAccess;
+    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
+                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); });
+    res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）
     res.strRanOnly = strOnly;   // 20260918 ZJH 真正发生的事（可能被上面的退化规则驳回），不是请求里写的那个
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack
     // 本身不认识 FlowInstance，收好名字表传给它就行（Task 1 定的口径，见 DisplayPack.h/.cpp 注释）

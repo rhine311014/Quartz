@@ -11,6 +11,7 @@
 #include "Frame.h"
 #include "RecordView.h"
 #include "ToolRegistry.h"
+#include "TrialComm.h"   // 20260927 ZJH ③：请求带试跑通信安排、结果带回通信记录
 #include <QMetaType>
 #include <QObject>
 #include <QString>
@@ -40,6 +41,9 @@ struct LocalRunRequest {
     // 退化规则见 runImpl：拓扑变了、或上一轮压根没跑过、或这个节点上一轮没跑到，都自动退回"运行到此"——
     // 宁可多跑一遍，也不能拿一张对不上的旧表喂给算子（那会让用户看着一个"跑通了"的结果，其实读的是别的拓扑的数据）
     QString       strOnly;
+    // 20260927 ZJH ③（对照猫头鹰「试跑时输出默认只预览」）：这一轮的通信安排。pDryRun 为空（没注入提供者：单测 / 旧路径）时
+    // rc.pComm 留空，行为与改动前逐字一致；非空时执行器在栈上放一个 TrialCommAccess 注入——写 / 发拦下（或真发）、读不给占位值
+    TrialCommPlan comm;
 };
 
 // 20260908 ZJH 一次本地试跑的输出：report/view 与工位线程 RunRecord 同一套口径（RecordView 见 07适配层/RecordView.h）。
@@ -68,6 +72,9 @@ struct LocalRunResult {
     // 这一轮**失败**的节点（BadInput/ConfigError/Failed/Timeout/Aborted）自己的输出不收：单跑模式下表是上一轮留下来的，
     // 失败节点表里那张是上一轮的旧图，拿出来展示就是把旧结论当成新结论
     QHash<QString, HalconCpp::HImage> images;
+    // 20260927 ZJH ③：这一轮经通信出口的全部调用（拦下的、真发的、没读的），按发生先后；没注入通信安排时为空。
+    // 真发的审计已在工作线程上当场写过（TrialCommAccess::auditLive），这里只给界面展示
+    QVector<TrialOutput> outputs;
 };
 
 // 20260908 ZJH 本地执行器：持一份按拓扑键缓存的 FlowInstance——同一条流程连续试跑（比如文件夹来源一张接一张、

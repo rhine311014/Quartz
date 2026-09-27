@@ -489,3 +489,54 @@ TEST_CASE("FlowEngine A3a: 停用的上游**不**沿用它上一轮的基准—�
     CHECK(table.scalar(QStringLiteral("C.baseTx"))[0].toDouble() == doctest::Approx(0.0));   // 单位矩阵，不是残留的 5
 }
 
+TEST_CASE("③ FlowEngine: 节点开始回调只对真跑的节点、按执行顺序调；停用 / 单跑时被跳过 / 截止已过 / 停止都不调；不传照旧") {
+    // 20260927 ZJH ③：本地试跑靠它给每条通信调用标节点名——标错一个名字，结果页就把报文挂到别的节点下面
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow f = chain(kChain);   // a → b → c
+    f.node("b")->bEnabled = false;   // 停用：引擎跳过，不回调
+    FlowInstance inst;
+    QString strErr;
+    REQUIRE(FlowEngine::instantiate(f, spyRegistry(), inst, &strErr));
+    QStringList lstCalled;   // 回调收到的节点名，按先后
+    const auto fnSpy = [&lstCalled](const QString& strNode) { lstCalled << strNode; };
+    {
+        ResultTable table;
+        RunContext rc;
+        rc.pTable = &table;
+        FlowEngine::run(inst, rc, QString(), QString(), fnSpy);
+        CHECK(lstCalled == QStringList{QStringLiteral("a"), QStringLiteral("c")});
+        // 只跑 c：别的节点跳过，只回调 c
+        lstCalled.clear();
+        FlowEngine::run(inst, rc, QString(), QStringLiteral("c"), fnSpy);
+        CHECK(lstCalled == QStringList{QStringLiteral("c")});
+        // 运行到 a：跑完 a 就收尾
+        lstCalled.clear();
+        FlowEngine::run(inst, rc, QStringLiteral("a"), QString(), fnSpy);
+        CHECK(lstCalled == QStringList{QStringLiteral("a")});
+        // 不传回调：与改动前一样跑完（产线路径）
+        const RunReport rep = FlowEngine::run(inst, rc);
+        CHECK(rep.nodes.size() == 3);
+    }
+    {
+        // 截止已过：一个节点都不跑，不回调
+        lstCalled.clear();
+        ResultTable table;
+        RunContext rc;
+        rc.pTable = &table;
+        rc.nDeadlineUs = quartz::foundation::nowUs() - 1;
+        FlowEngine::run(inst, rc, QString(), QString(), fnSpy);
+        CHECK(lstCalled.isEmpty());
+    }
+    {
+        // 停止短路：不回调
+        lstCalled.clear();
+        ResultTable table;
+        std::atomic_bool bStop{true};
+        RunContext rc;
+        rc.pTable = &table;
+        rc.pStop = &bStop;
+        FlowEngine::run(inst, rc, QString(), QString(), fnSpy);
+        CHECK(lstCalled.isEmpty());
+    }
+}
+

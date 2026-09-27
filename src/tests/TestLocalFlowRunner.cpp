@@ -1,6 +1,7 @@
 // 20260908 ZJH U1-d：本地执行器——文件来源整条跑通/无帧可跑；相机来源无帧报错不执行；stopAfter；文件夹逐张前进（实例缓存）；
 // 改参数不重建（下标延续）、改拓扑重建；源图回填；异步 start/finished
 #include <doctest/doctest.h>
+#include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
 #include "LocalFlowRunner.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -241,4 +242,51 @@ TEST_CASE("P3 复查 R10: 单跑中间节点，下游没跑到的旧图不收") 
     CHECK(res.images.contains("预处理.image"));       // 这一轮跑的
     CHECK(res.images.contains("图像源.image"));       // 上游（报告里是 Skipped），它的图就是预处理这一轮读的那张
     CHECK_FALSE(res.images.contains("下游.image"));   // 下游这一轮没跑，表里那张是旧的
+}
+
+TEST_CASE("③ LocalFlowRunner: 注入试跑通信——发送结果拦下并记在节点名下、状态 Ok；PLC 读失败并说清楚；没注入照旧报「未配置通信」") {
+    // 20260927 ZJH ③：原先试跑从不给 rc.pComm 赋值，方案配了通信也报「本方案未配置通信」、整条判 NG、报文看不到
+    LocalFlowRunner r(reg());
+    Flow f = makeFlow("file", kImg);   // 图像源 → 判定
+    FlowNode send; send.strName = "发送"; send.strType = "SendResult";
+    send.params.set("channel", "plc1"); send.params.set("template", "R,{station}");
+    FlowNode read; read.strName = "读"; read.strType = "PlcRead";
+    read.params.set("channel", "plc1"); read.params.set("address", 20);
+    f.nodes << send << read;
+    FlowEdge e1; e1.strFrom = "图像源"; e1.strTo = "发送";
+    FlowEdge e2; e2.strFrom = "图像源"; e2.strTo = "读";
+    f.edges << e1 << e2;
+    const auto fnStatusOf = [](const LocalRunResult& res, const QString& strNode) -> const vision::NodeReport* {
+        for (const vision::NodeReport& nr : res.report.nodes) {
+            if (nr.strName == strNode) return &nr;
+        }
+        return nullptr;
+    };
+    LocalRunRequest q; q.flow = f; q.strStation = "工位1";
+    // 没注入通信安排：与改动前逐字一致（单测 / 旧路径）
+    LocalRunResult res0 = r.runSync(q);
+    REQUIRE_MESSAGE(res0.bOk, res0.strError.toStdString());
+    REQUIRE(fnStatusOf(res0, "发送"));
+    CHECK(fnStatusOf(res0, "发送")->status == abi::ToolStatus::Failed);
+    CHECK(fnStatusOf(res0, "发送")->strErr.contains("未配置通信"));
+    CHECK(res0.outputs.isEmpty());
+    // 注入拦截模式
+    q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnStatusOf(res, "发送"));
+    CHECK(fnStatusOf(res, "发送")->status == abi::ToolStatus::Ok);                 // 拦下：节点照常跑完
+    REQUIRE(fnStatusOf(res, "读"));
+    CHECK(fnStatusOf(res, "读")->status == abi::ToolStatus::Failed);               // 不给占位值：失败并说清楚
+    CHECK(fnStatusOf(res, "读")->strErr.contains("试跑不读 PLC"));
+    REQUIRE(res.outputs.size() == 2);
+    const TrialOutput* pSend = nullptr;   // 发送那一条
+    for (const TrialOutput& out : res.outputs) {
+        if (out.strNode == "发送") pSend = &out;
+    }
+    REQUIRE(pSend != nullptr);                                    // 节点名由引擎的节点开始回调标上
+    CHECK(pSend->kind == TrialOutput::Kind::SendBytes);
+    CHECK(pSend->bytes.startsWith(QByteArray("<R,")));            // 假外壳 + 模板展开后的载荷
+    CHECK(QString::fromUtf8(pSend->bytes).contains("工位1"));     // {station} 展开成了工位名
+    CHECK_FALSE(pSend->bLive);
 }

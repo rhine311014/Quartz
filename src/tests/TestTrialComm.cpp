@@ -1,0 +1,197 @@
+// 20260927 ZJH ③ P1（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：本地试跑的通信替身（TrialCommAccess）纯逻辑。
+// 假校验件按通道名表决定在不在 / 能不能真发 / 校验过不过；假真通道记下收到的每一次调用。
+// 钉住四件事：拦截模式写发拦下、读失败；报错与产线同文（通道名写错不去碰真通道）；真发只走能主动去连的主站并当场审计；
+// 撤销令牌置位后同一轮剩下的调用改走拦截
+#include <doctest/doctest.h>
+
+#include "FakeTrialComm.h"   // 假校验件 / 假真通道（与 TestLocalFlowRunner 共用）
+#include "TrialComm.h"
+
+#include <QStringList>
+
+using namespace quartz;
+using namespace quartz::ui;
+using quartz::test::FakeDryRun;
+using quartz::test::FakeLive;
+
+namespace {
+
+TrialCommPlan interceptPlan() {
+    TrialCommPlan plan;
+    plan.pDryRun = std::make_shared<FakeDryRun>();
+    return plan;
+}
+
+}   // namespace
+
+TEST_CASE("③ 试跑通信: 拦截模式——写、发拦下并记下上线字节，读失败且说清楚，通道名写错照产线原文") {
+    TrialCommAccess acc(interceptPlan(), QStringLiteral("工位1"));
+    acc.setNode(QStringLiteral("PLC写"));
+    QString strErr;
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 10, {1, 2}, &strErr));   // 拦下：校验通过即成功
+    acc.setNode(QStringLiteral("发送"));
+    CHECK(acc.sendBytes(QStringLiteral("plc1"), QByteArray("OK,1.5"), &strErr));
+    acc.setNode(QStringLiteral("PLC读"));
+    QVector<quint16> vecOut{99};   // 先放一个旧值：失败时必须清空，不留半份数据
+    CHECK_FALSE(acc.readWords(QStringLiteral("plc1"), 20, 3, &vecOut, &strErr));
+    CHECK(vecOut.isEmpty());
+    CHECK(strErr.contains(QStringLiteral("试跑不读 PLC")));
+    CHECK(strErr.contains(QStringLiteral("试跑真发")));   // 告诉人怎么才能读到真值
+    const QVector<TrialOutput>& vec = acc.outputs();
+    REQUIRE(vec.size() == 3);
+    CHECK(vec.at(0).strNode == QStringLiteral("PLC写"));
+    CHECK(vec.at(0).kind == TrialOutput::Kind::WriteWords);
+    CHECK(vec.at(0).words == QVector<quint16>{1, 2});
+    CHECK_FALSE(vec.at(0).bLive);
+    CHECK(vec.at(0).bOk);
+    CHECK(vec.at(1).strNode == QStringLiteral("发送"));
+    CHECK(vec.at(1).bytes == QByteArray("<OK,1.5>"));   // 记的是套壳后的上线字节
+    CHECK(vec.at(2).strNode == QStringLiteral("PLC读"));
+    CHECK_FALSE(vec.at(2).bOk);
+    // 通道名写错：照产线原文失败（列出全部通道），也记一条
+    CHECK_FALSE(acc.writeWords(QStringLiteral("plc9"), 0, {1}, &strErr));
+    CHECK(strErr == QStringLiteral("通道 plc9 不存在，本方案有：plc1、s1"));
+    CHECK_FALSE(acc.sendBytes(QStringLiteral("plc9"), QByteArray("x"), &strErr));
+    CHECK_FALSE(acc.readWords(QStringLiteral("plc9"), 0, 1, &vecOut, &strErr));
+    CHECK(strErr.contains(QStringLiteral("plc9 不存在")));
+    // 校验不过（越界）：产线也会失败——照原文
+    CHECK_FALSE(acc.writeWords(QStringLiteral("s1"), 99, {1, 2}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("超出映像大小")));
+    CHECK(acc.outputs().size() == 7);
+}
+
+TEST_CASE("③ 试跑通信: 空写 / 空发与产线一样不发不记；从站发字节恒失败；读数量不对照产线原文") {
+    TrialCommAccess acc(interceptPlan(), QStringLiteral("工位1"));
+    QString strErr;
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 10, {}, &strErr));        // 写零个字：直接成功
+    CHECK(acc.sendBytes(QStringLiteral("plc1"), QByteArray(), &strErr));   // 主站空载荷：直接成功
+    CHECK(acc.outputs().isEmpty());                                        // 产线一个字节都不发：不记
+    CHECK_FALSE(acc.sendBytes(QStringLiteral("s1"), QByteArray(), &strErr));   // 从站：空载荷也失败（产线同）
+    CHECK(strErr.contains(QStringLiteral("从站通道 s1 不发字节")));
+    QVector<quint16> vecOut;
+    CHECK_FALSE(acc.readWords(QStringLiteral("plc1"), 0, 0, &vecOut, &strErr));
+    CHECK(strErr == QStringLiteral("读取数量必须为正，收到 0"));
+    CHECK(acc.outputs().size() == 2);
+}
+
+TEST_CASE("③ 试跑通信: 真发模式——能主动去连的主站走真通道并当场审计；从站只拦截；读回真值") {
+    auto pLive = std::make_shared<FakeLive>();
+    QStringList lstAudit;   // 收集审计：(操作人|做了什么|从|到)
+    TrialCommPlan plan = interceptPlan();
+    plan.pLive = pLive;
+    plan.pGate = std::make_shared<TrialLiveGate>();
+    plan.strActor = QStringLiteral("工程师甲");
+    plan.fnAudit = [&lstAudit](const QString& u, const QString& w, const QString& f, const QString& t) { lstAudit << (u + "|" + w + "|" + f + "|" + t); };
+    TrialCommAccess acc(plan, QStringLiteral("工位1"));
+    acc.setNode(QStringLiteral("PLC写"));
+    QString strErr;
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 10, {1, 2}, &strErr));
+    CHECK(acc.sendBytes(QStringLiteral("plc1"), QByteArray("OK"), &strErr));
+    CHECK(pLive->lstCalls == QStringList{QStringLiteral("write plc1 10 2"), QStringLiteral("send plc1 OK")});
+    REQUIRE(acc.outputs().size() == 2);
+    CHECK(acc.outputs().at(0).bLive);
+    CHECK(acc.outputs().at(1).bytes == QByteArray("<OK>"));   // 记录与审计用上线字节
+    // 审计当场写、记在派工时的操作人头上，写明工位 / 节点 / 通道与内容
+    REQUIRE(lstAudit.size() == 2);
+    CHECK(lstAudit.at(0).startsWith(QStringLiteral("工程师甲|试跑真发|工位1/PLC写 → 通道 plc1|写地址 10 共 2 字：1,2")));
+    CHECK(lstAudit.at(1).contains(QStringLiteral("发 4 字节：<OK>")));
+    // 从站：真发模式下仍只拦截，注明原因；不碰真通道、不进审计
+    CHECK(acc.writeWords(QStringLiteral("s1"), 1, {5}, &strErr));
+    CHECK(acc.outputs().last().strNote == QStringLiteral("从站通道：试跑不开监听"));
+    CHECK_FALSE(acc.outputs().last().bLive);
+    QVector<quint16> vecOut;
+    CHECK_FALSE(acc.readWords(QStringLiteral("s1"), 1, 1, &vecOut, &strErr));   // 从站读：失败并说清楚
+    CHECK(strErr.contains(QStringLiteral("试跑没有读通道 s1")));
+    // 主站真读：拿到真值，读不进审计
+    CHECK(acc.readWords(QStringLiteral("plc1"), 20, 3, &vecOut, &strErr));
+    CHECK(vecOut == QVector<quint16>{7, 8, 9});
+    CHECK(acc.outputs().last().words == QVector<quint16>{7, 8, 9});
+    CHECK(pLive->lstCalls.size() == 3);
+    CHECK(lstAudit.size() == 2);
+    // 通道名写错：不去碰真通道，照产线原文（列出全部通道，含从站）
+    CHECK_FALSE(acc.writeWords(QStringLiteral("plc9"), 0, {1}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("plc1、s1")));
+    CHECK(pLive->lstCalls.size() == 3);
+    CHECK(plan.pGate->nInFlight.load() == 0);   // 在途登记收干净
+}
+
+TEST_CASE("③ 试跑通信: 撤销令牌置位后，同一轮剩下的调用改走拦截、不碰真通道、不进审计") {
+    auto pLive = std::make_shared<FakeLive>();
+    int nAudit = 0;
+    TrialCommPlan plan = interceptPlan();
+    plan.pLive = pLive;
+    plan.pGate = std::make_shared<TrialLiveGate>();
+    plan.fnAudit = [&nAudit](const QString&, const QString&, const QString&, const QString&) { ++nAudit; };
+    TrialCommAccess acc(plan, QStringLiteral("工位1"));
+    QString strErr;
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 1, {1}, &strErr));   // 撤销前：真写
+    plan.pGate->bRevoked.store(true);                                  // 开关弹起（产线启动 / 换人 / 关开关……）
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 2, {2}, &strErr));   // 撤销后：拦下
+    CHECK(acc.outputs().last().strNote.contains(QStringLiteral("真发已关闭")));
+    CHECK_FALSE(acc.outputs().last().bLive);
+    QVector<quint16> vecOut;
+    CHECK_FALSE(acc.readWords(QStringLiteral("plc1"), 3, 1, &vecOut, &strErr));   // 撤销后：不读
+    CHECK(strErr.contains(QStringLiteral("真发已关闭")));
+    CHECK(pLive->lstCalls.size() == 1);
+    CHECK(nAudit == 1);
+    CHECK(plan.pGate->nInFlight.load() == 0);
+}
+
+TEST_CASE("③ 试跑通信: decideTrialComm——只有手点 + 开关开 + 产线停 + 不是从机才真发") {
+    // 16 种组合里只有一种是真发；Auto（改参自动重跑、节点设置窗口、图集批跑）任何组合都拦截
+    int nLive = 0;
+    for (int nMask = 0; nMask < 16; ++nMask) {
+        const TrialOrigin origin = (nMask & 1) ? TrialOrigin::User : TrialOrigin::Auto;
+        const bool bOn = (nMask & 2) != 0;
+        const bool bRunning = (nMask & 4) != 0;
+        const bool bSlave = (nMask & 8) != 0;
+        const TrialCommMode mode = decideTrialComm(origin, bOn, bRunning, bSlave);
+        const bool bExpectLive = origin == TrialOrigin::User && bOn && !bRunning && !bSlave;
+        CHECK_MESSAGE((mode == TrialCommMode::Live) == bExpectLive, nMask);
+        nLive += mode == TrialCommMode::Live ? 1 : 0;
+    }
+    CHECK(nLive == 1);
+}
+
+TEST_CASE("③ 试跑通信: 给人看的一行——拦下 / 已发出 / 失败，字节里的控制符看得见，超长截断") {
+    TrialOutput w;
+    w.kind = TrialOutput::Kind::WriteWords;
+    w.strChannel = QStringLiteral("plc1");
+    w.nAddress = 100;
+    w.words = {1, 2};
+    CHECK(describeTrialOutput(w) == QStringLiteral("通道 plc1 写地址 100 共 2 字：1,2（拦下，未发送）"));
+    TrialOutput s;
+    s.kind = TrialOutput::Kind::SendBytes;
+    s.strChannel = QStringLiteral("plc1");
+    s.bytes = QByteArray("OK\r\n");
+    s.bLive = true;
+    CHECK(describeTrialOutput(s) == QStringLiteral("通道 plc1 发 4 字节：OK\\r\\n（已发出）"));
+    TrialOutput r;
+    r.kind = TrialOutput::Kind::ReadWords;
+    r.strChannel = QStringLiteral("plc1");
+    r.nCount = 2;
+    r.bOk = false;
+    r.strError = QStringLiteral("试跑不读 PLC");
+    CHECK(describeTrialOutput(r).endsWith(QStringLiteral("（失败：试跑不读 PLC）")));
+    QVector<quint16> vecMany(20, 3);
+    CHECK(trialWordsText(vecMany, 16).endsWith(QStringLiteral("…（共 20 个）")));
+    CHECK(trialBytesText(QByteArray("\x02" "A"), 64) == QStringLiteral("\\x02A"));
+}
+
+TEST_CASE("③ 试跑通信: 小结只数写与发——拦下几条、真发几条；读与失败不算；什么都没有给空串") {
+    CHECK(trialOutputsSummary({}).isEmpty());
+    TrialOutput w;   // 拦下的写
+    w.kind = TrialOutput::Kind::WriteWords;
+    TrialOutput s;   // 真发的发
+    s.kind = TrialOutput::Kind::SendBytes;
+    s.bLive = true;
+    TrialOutput r;   // 没读（失败）
+    r.kind = TrialOutput::Kind::ReadWords;
+    r.bOk = false;
+    TrialOutput f;   // 校验不过的写
+    f.kind = TrialOutput::Kind::WriteWords;
+    f.bOk = false;
+    CHECK(trialOutputsSummary({w, w}) == QStringLiteral("拦下 2 条输出（未发送）"));
+    CHECK(trialOutputsSummary({w, s, r, f}) == QStringLiteral("拦下 1 条输出（未发送）、已发出 1 条（真发）"));
+    CHECK(trialOutputsSummary({r, f}).isEmpty());
+}

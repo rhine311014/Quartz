@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 18:50 - 试跑通信替身（③ P1）
+- **修改文件**: `src/07适配层/TrialComm.h/.cpp`（新增）, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/07适配层/README.md`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTrialComm.cpp`（新增）, `src/tests/FakeTrialComm.h`（新增）, `src/tests/TestFlowEngine.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_p1.py`（新增）
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ③ 的内核一段（设计稿修订 v2 的 P1）。本地试跑原先从不给 rc.pComm 赋值，PLC 写 / 发送结果 / PLC 读报「本方案未配置通信」、整条判 NG、报文看不到。新增 07适配层 TrialComm：执行器每轮在栈上放一个 TrialCommAccess 注入 rc.pComm（请求带了校验件 ICommDryRun 才注入，没带逐字不变）——写 / 发先按产线同口径校验、过了就返回成功并记下协议套壳后的上线字节；读在拦截模式下一律失败并说清楚（不给占位值：占位的 0 会经单跑旧表、图集定限、真发写出变成真数，设计评审阻断项）；真发只在请求带了真通道且通道能主动去连时走真通道，每次真写 / 真发当场在工作线程上写审计（派工时的操作人）；撤销令牌 TrialLiveGate 置位后同一轮剩下的调用改走拦截、nInFlight 供退出前等待。空写 / 空发与产线一样不发不记；通道名写错不碰真通道、照产线原文。模式判定 decideTrialComm（手点 + 开关 + 产线停 + 非从机）。FlowEngine::run 加非 ABI 的节点开始回调给通信调用标节点名（只对真跑的节点）。本段只立内核：调用方还没注入校验件，界面行为不变（P2 通信侧、P3 界面随后）。用例：TestTrialComm 7 例、引擎回调 1 例、执行器注入 1 例；变异 9 条全红
+- **关联功能**: 本地试跑 / 通信
+
 ### 18:38 - 本机补验云端两轮并修两处
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/handoff-wip/scripts/mut_run.py`, `docs/handoff-wip/scripts/muts_r3.py`（新增）
 - **修改类型**: 修改

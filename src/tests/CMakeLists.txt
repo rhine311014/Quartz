@@ -301,6 +301,8 @@ add_executable(quartz_tests
     # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
     # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例
     TestLocalFlowRunner.cpp
+    # 20260927 ZJH ③ P1：试跑通信替身（拦截 / 真发路由 / 撤销令牌 / 当场审计 / 模式真值表）
+    TestTrialComm.cpp
     # 20260909 ZJH U1-d Task 3 修复轮 1（I1 附带）：节点卡「运行到此」▶ 热区的几何契约——runButtonRect() 是
     # static 纯函数（不碰图元状态、不需要 QGuiApplication），是 mousePressEvent/mouseReleaseEvent/paint 三处
     # 共用的唯一判据，改歪了三处会一起走样且不报编译错误。文件头注释写明了为何只测几何、不测事件

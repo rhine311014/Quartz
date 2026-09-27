@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>   // 20260927 ZJH ③：run 的节点开始回调
 #include <map>
 #include <memory>
 
@@ -58,8 +59,11 @@ public:
     // 上一轮那张表），所以这个节点读 imageFrom / nodeA 时拿到的仍是上一次的真结果。
     // 与 strStopAfter 的关系：两者都给时 strOnly 优先（"只跑这一个"本就比"跑到这里为止"更窄）；
     // 名字不在 order 里（含缺省空串）时判断永远不成立，等价于按 strStopAfter 的老行为，调用方不必先查节点是否存在
+    // 20260927 ZJH ③（试跑通信替身）：fnNodeStart 非空时，每个**真跑**的节点在进算子之前回调一次（节点名）；
+    // 停用 / 单跑时被跳过 / 截止已过 / 停止短路的节点不回调。本地试跑用它给每条通信调用标上节点名——算子调 ICommAccess
+    // 时不带自己是谁。不属于插件 ABI（引擎内部接口），产线的调用方不传，行为不变
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
-                         const QString& strOnly = QString());
+                         const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {});
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
     static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
 };
