@@ -18,12 +18,13 @@ M4（2026-09-13）落地。验收记录 `docs/验收记录-M4.md`，设计
 | `协议/KeyencePcLink.h/.cpp` | KV 上位链路 ASCII，行尾分帧。数值是**十进制定宽五位** | ✅ M4 |
 | `协议/AsciiTemplate.h/.cpp` | 自定义 ASCII：起止符、分隔符、BCC / CRC16。**不支持字读写**（有意） | ✅ M4 |
 | `ICommChannel.h` | 通道共同面。主站与从站共用，算子只认通道名不认形态 | ✅ M4 |
-| `MasterChannel.h/.cpp` | 传输 × 协议，独占线程，请求应答。退避 1/2/4/8/10 s | ✅ M4 |
+| `MasterChannel.h/.cpp` | 传输 × 协议，独占线程，请求应答。退避 1/2/4/8/10 s。09-27：给了重启工厂的通道停后能再起（通道池 build 时给）；地址拼法与三句编码报错文案抽成静态函数，与 `CommDryRun` 共用 | ✅ M4 |
 | `RegisterImage.h/.cpp` | 从站保持寄存器映像。读写锁；一次写的 N 个字对读方**原子** | ✅ M4 |
 | `SlaveChannel.h/.cpp` | Modbus 从站：监听 + 事件驱动应答。算子侧读写**不进网络** | ✅ M4 |
 | `CommMonitor.h/.cpp` | 收发流水环形缓冲，带每次往返耗时。环满丢最旧 | ✅ M4（界面消费者未做） |
 | `CommConfig.h/.cpp` | 方案 `comm` 段解析成强类型。**空段合法** | ✅ M4 |
-| `CommPool.h/.cpp` | 通道池，挂在方案上不是全局单例；实现 `abi::ICommAccess` | ✅ M4 |
+| `CommPool.h/.cpp` | 通道池，挂在方案上不是全局单例；实现 `abi::ICommAccess`。09-27：`makeProtocol` / `slaveOptionsOf` / `lookupErrorText` 升为自由函数，与 `CommDryRun` 同一张映射表、同一句话 | ✅ M4 |
+| `CommDryRun.h/.cpp` | **本地试跑用的「只校验、不发送」通道表**（猫头鹰对照 ③）：从站持一个**不启动**的 `SlaveChannel`（只建映像，不起线程不开端口），主站持同一张表造的协议对象；写 / 读按协议编一次报文、发字节按协议套壳得到上线字节，报错与真通道逐字一致（`TestCommDryRun` 拿真通道 / 假 PLC / 真服务端逐字对照）。组合根（`10应用/TrialCommAdapter`）把它包成 07适配层 的 `ICommDryRun` | ✅ 09-27 |
 | `SerialTransport.h/.cpp` | 串口传输 | ❌ 下一切片 |
 | `CommTrigger.h/.cpp` | 报文转软触发、件号提取 | ❌ M4-T4 |
 

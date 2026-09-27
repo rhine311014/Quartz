@@ -50,6 +50,11 @@ public:
     // 「现在跑没跑」。返回的就是 startAll/stopAll 各自维护的那个标志，不另开一套状态。只在控制线程（界面主线程）
     // 读写：startAll/stopAll 本来就要求串行调用（见 ICamera.h 的线程契约），这里不额外加同步
     bool started() const { return m_bStarted; }
+    // 20260927 ZJH ③ P2（试跑真发）：**每一次真的启动**（没在运行时的 startAll）之前先调它。组合根挂「试跑真发复位」：
+    // 开机、运行画面启动、换型启动、应用到运行、标定重装、从机收推送流程……全都经 startAll，挂在这一处一次盖住，
+    // 不必逐个启动回调去挂（评审指出逐个挂漏了应用到运行与标定重装两条路：试跑自有池会与产线池对同一台 PLC 各连一条，
+    // 串口主站则被试跑池占着 COM 口、产线那条一直重连）。已在运行时 startAll 直接返回，不调
+    void setBeforeStartHook(std::function<void()> fn) { m_fnBeforeStart = std::move(fn); }
     void setPublisher(vision::RecordPublisher fn);
     // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
     // 段建好，每个本地工位在 build() 里拿到它的指针；startAll/stopAll 按「通道先起、后停」的顺序管它。
@@ -166,6 +171,7 @@ private:
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
     };
     PartStampFn                                                  m_partStamp;
+    std::function<void()>                                        m_fnBeforeStart;   // 20260927 ZJH ③ P2：真启动之前的钩子（试跑真发复位）
     vision::ToolRegistry&                                        m_registry;
     // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。
     // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks

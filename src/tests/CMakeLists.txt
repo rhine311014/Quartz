@@ -434,6 +434,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
+    # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
@@ -482,6 +484,8 @@ add_executable(quartz_tests
     # 20260913 ZJH M4-P4：装配层注入。最要紧的一条是「**没有 comm 段的方案照旧装配成功**」——
     # default.json 与 grid_demo.json 都属这类，它们的无头闸门不能因为通信层的到来而变
     TestCommInjection.cpp
+    # 20260927 ZJH ③ P2：试跑校验件报错与真通道逐字对照、套壳字节与真服务端对照、试跑自有池只建主站并真写到假 PLC
+    TestCommDryRun.cpp
     # 20260913 ZJH M4-P5：三个通信算子。三条核心判据——32 位字序两档结果必须**不同**
     # （只跑一档照不出字序错，而弄反在真机上是天文数字级的错值）、f32 是位模式重解释而非整数转浮点、
     # PLC 写失败时**一个字都不许落**（写了一半会让 PLC 拿到新旧混合的一组数）

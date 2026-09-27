@@ -517,6 +517,9 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
 
 bool SolutionAssembler::startAll(QString* pErr) {
     if (m_bStarted) return true;
+    // 20260927 ZJH ③ P2：真的要启动了——先让组合根收掉试跑自有的真通道池（见 setBeforeStartHook）。排在通道起之前：
+    // 试跑池要先放手，产线池才连得上（串口独占、有的 PLC 限连接数）
+    if (m_fnBeforeStart) m_fnBeforeStart();
     // 20260913 ZJH M4-P4：通道**先于**工位起。工位一开跑第一帧就可能调 PLC 读/写，
     // 那时通道必须已经在了。反过来的话头几帧会白白报「通道未运行」
     if (!m_commPool.startAll(pErr)) return false;

@@ -23,6 +23,10 @@ add_executable(quartz
     # 那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式与启停顺序都不一样
     LinkAssembler.h
     LinkAssembler.cpp
+    # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
+    # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
+    TrialCommAdapter.h
+    TrialCommAdapter.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp

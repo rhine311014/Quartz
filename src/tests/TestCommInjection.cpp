@@ -164,6 +164,35 @@ TEST_CASE("装配注入：主站通道停线之后能再启动（运行画面「
     plc.stop();
 }
 
+TEST_CASE("③ 装配：启动前钩子——每一次真的启动都先调（排在通道起之前）；已在运行时 startAll 不调") {
+    // 20260927 ZJH ③ P2：组合根在这里挂「试跑真发复位」。开机、运行画面启动、换型启动、应用到运行、标定重装都经 startAll，
+    // 挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用到运行与标定重装）
+    ToolRegistry registry;
+    Solution sol = Solution::makeEmpty(QStringLiteral("hook"));   // 零工位：只照钩子的调用时机
+    sol.comm = commSlaveSection();
+    SolutionAssembler assembler(registry);
+    QString strErr;
+    SimCameraConfig camTemplate;
+    REQUIRE(assembler.build(sol, camTemplate, &strErr));
+    int nCalls = 0;                  // 钩子被调了几次
+    bool bPoolUpWhenCalled = true;   // 钩子被调的那一刻通道是不是已经起来了（应当还没有）
+    assembler.setBeforeStartHook([&] {
+        ++nCalls;
+        // 从站通道此刻在不在监听（没启动的从站照样能写映像，所以不能拿写成功当「起来了」）
+        const auto* pSlave = dynamic_cast<const quartz::comm::SlaveChannel*>(assembler.commPool().channel(QStringLiteral("s1")));
+        bPoolUpWhenCalled = pSlave && pSlave->isRunning();
+    });
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    CHECK(nCalls == 1);
+    CHECK_FALSE(bPoolUpWhenCalled);   // 排在起之前
+    REQUIRE(assembler.startAll(&strErr));   // 已在运行：直接返回
+    CHECK(nCalls == 1);
+    assembler.stopAll();
+    REQUIRE(assembler.startAll(&strErr));   // 停了再起：又是一次真启动
+    CHECK(nCalls == 2);
+    assembler.stopAll();
+}
+
 TEST_CASE("装配注入：Comm 触发的拒绝文案说准了缺什么") {
     // 20260913 ZJH 通信层本身已经就绪，缺的是「报文转软触发」那一跳（M4-T4）。
     // 原文案「要 S3 的通信层」现在会误导人以为通信没做

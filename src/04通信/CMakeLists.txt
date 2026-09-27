@@ -35,6 +35,9 @@ add_library(quartz_comm STATIC
     CommConfig.cpp
     CommPool.h
     CommPool.cpp
+    # 20260927 ZJH ③ P2：本地试跑用的「只校验、不发送」通道表（从站持不启动的真通道、主站持同一张表造的协议对象）
+    CommDryRun.h
+    CommDryRun.cpp
     SerialTransport.h
     SerialTransport.cpp
     协议/ModbusRtu.h

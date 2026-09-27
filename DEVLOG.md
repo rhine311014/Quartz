@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 19:03 - 试跑校验件与试跑自有池（③ P2）
+- **修改文件**: `src/04通信/CommDryRun.h/.cpp`（新增）, `src/04通信/CommPool.h/.cpp`, `src/04通信/MasterChannel.h/.cpp`, `src/04通信/CMakeLists.txt`, `src/04通信/README.md`, `src/10应用/TrialCommAdapter.h/.cpp`（新增）, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestCommDryRun.cpp`（新增）, `src/tests/TestCommInjection.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_p2.py`（新增）
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ③ 的通信侧（设计稿修订 v2 的 P2）。04通信 新增 CommDryRun：本地试跑拦下写 / 发时按产线同口径先校验——从站持一个不启动的真 SlaveChannel（只建映像，不起线程不开端口），写 / 读 / 发字节走产线那几行；主站持同一张表造的协议对象，写 / 读按协议编一次报文、发字节按协议套壳得到上线字节。为了不复制文案，makeProtocol / slaveOptionsOf / lookupErrorText 从 CommPool 的匿名函数升为自由函数、MasterChannel 的地址拼法与三句编码报错抽成静态函数，通道与校验件共用。comm 段为空也建零通道的表（产线装配器永远注入一个空池，报「没有定义任何通道」而不是「未配置通信」——评审指出设计 v1 的前提错了）。10应用 新增 TrialCommAdapter：把 CommDryRun 包成 07适配层 的 ICommDryRun；openTrialLivePool 建试跑自有的真通道池——只建能主动去连的主站（tcpClient / serial），连接超时钳到 ≤2000 ms（WorkerHost::stop 缺省只等 3000），建好即起；trialLivePoolStatus 点名没连上的。SolutionAssembler 加 setBeforeStartHook：每一次真的启动前调一次，组合根在此挂「试跑真发复位」，开机 / 启动 / 换型 / 应用到运行 / 标定重装一处盖住。用例 TestCommDryRun 5 例（报错与真通道逐字对照、ASCII 套壳与真服务端收到的逐字节一致、试跑池只建主站并真写到假 PLC）、钩子 1 例；变异 9 条全红
+- **关联功能**: 本地试跑 / 通信 / 装配
+
 ### 18:50 - 试跑通信替身（③ P1）
 - **修改文件**: `src/07适配层/TrialComm.h/.cpp`（新增）, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/07适配层/README.md`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTrialComm.cpp`（新增）, `src/tests/FakeTrialComm.h`（新增）, `src/tests/TestFlowEngine.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/CMakeLists.txt`, `docs/handoff-wip/scripts/muts_p1.py`（新增）
 - **修改类型**: 新增
