@@ -300,3 +300,54 @@ TEST_CASE("写库 ⑦: 部署——测试程序旁有 sqldrivers 下的 SQLite �
 #endif
     CHECK(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
 }
+
+// 20260928 ZJH ④ 条件跳过（用户 09-27「跳过状态必须纳入审计」）：不适用的节点逐件留痕（skips 列，JSON：节点 + 原因）。
+// 这一列是幂等补的可空列、不升 schema（Ruling ④-h）：老库（① 那一版写的、没有这一列）开库时补上，版本号不动，再开一次不报重复列
+TEST_CASE("④ 写库: 不适用的节点逐件留痕；老库开库时幂等补列、不升 schema") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    QDir().mkpath(tmp.path() + QStringLiteral("/db"));
+    {   // 按 ① 的建表语句造一个老库（没有 skips 列），里面已有一行
+        Reader old(strDb);
+        QSqlQuery q(old.db);
+        REQUIRE(q.exec(QStringLiteral("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")));
+        REQUIRE(q.exec(QStringLiteral("INSERT INTO meta(key, value) VALUES('schema', '1')")));
+        REQUIRE(q.exec(QStringLiteral("CREATE TABLE runs(id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, day TEXT NOT NULL, station TEXT NOT NULL, "
+                                      "recipe TEXT, run_seq INTEGER, frame_id INTEGER, part_no INTEGER, ok INTEGER NOT NULL, aborted INTEGER NOT NULL, "
+                                      "has_frame INTEGER NOT NULL, origin TEXT, trig TEXT, total_us INTEGER, image TEXT, "
+                                      "image_state INTEGER NOT NULL DEFAULT 0, items TEXT, fails TEXT)")));
+        REQUIRE(q.exec(QStringLiteral("INSERT INTO runs(ts_ms, day, station, ok, aborted, has_frame) VALUES(1, '2026-09-27', '工位1', 1, 0, 1)")));
+    }
+    for (int nRound = 0; nRound < 2; ++nRound) {   // 开两次：第二次看到列已在，不能再 ALTER（重复列会让库再也打不开）
+        RecordStore::Config cfg = cfgFor(tmp.path());
+        cfg.nRecordDays = 0;
+        RecordStore store(cfg);
+        REQUIRE_MESSAGE(store.start(), store.stats().strLastError.toStdString());
+        RunRow r = makeRow(QStringLiteral("工位1"), 10 + nRound, true, msOf(2026, 9, 28, 9));
+        quartz::vision::NodeBrief nbBranch;
+        nbBranch.strNode = QStringLiteral("乙");
+        nbBranch.status = quartz::abi::ToolStatus::Skipped;
+        nbBranch.skipReason = quartz::vision::SkipReason::Branch;
+        nbBranch.bOk = true;
+        nbBranch.strError = QStringLiteral("不适用：条件「反面门」没放行（读到「正面」）");
+        quartz::vision::NodeBrief nbOff = nbBranch;   // 停用的不记（配置状态，审计里有）
+        nbOff.strNode = QStringLiteral("丙");
+        nbOff.skipReason = quartz::vision::SkipReason::Disabled;
+        quartz::vision::NodeBrief nbRan;
+        nbRan.strNode = QStringLiteral("甲");
+        nbRan.bOk = true;
+        r.nodes = {nbRan, nbBranch, nbOff};
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 1; }, 10000));
+        store.stop();
+    }
+    Reader rd(strDb);
+    CHECK(rd.count() == 3);   // 老行 + 两轮各一行
+    CHECK(rd.scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")).toString() == QStringLiteral("1"));   // 不升版本
+    CHECK(rd.scalar(QStringLiteral("SELECT skips FROM runs WHERE run_seq IS NULL")).isNull());   // 老行：空
+    const QJsonArray arr = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT skips FROM runs WHERE run_seq = 10")).toString().toUtf8()).array();
+    REQUIRE(arr.size() == 1);   // 只记不适用的，停用的不记
+    CHECK(arr[0].toObject().value(QStringLiteral("n")).toString() == QStringLiteral("乙"));
+    CHECK(arr[0].toObject().value(QStringLiteral("e")).toString().contains(QStringLiteral("读到「正面」")));
+}

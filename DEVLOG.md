@@ -2,6 +2,17 @@
 
 ## [2026-09-28]
 
+### 00:25 - 条件跳过的逐件留痕与闸门（④ P3）
+- **修改文件**: `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/10应用/HeadlessRunner.cpp`, `scripts/check_node_health.ps1`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `src/tests/TestHeadless.cpp`, `docs/handoff-wip/scripts/muts_c3.py`（新增）
+- **修改类型**: 修改
+- **修改内容**: 对照猫头鹰改进 ④「条件跳过」的留痕与闸门段（设计修订 v2 R11；用户原话「跳过状态必须纳入审计」的逐件那一半）。
+  ① 记录库每行加「不适用的节点」（skips 列，JSON：节点 + 原因——哪个条件、读到什么）：第 N 件哪一项没检、为什么，事后查得到。只记不适用，停用是配置状态、审计里有那一条。按 PRAGMA table_info 幂等补可空列、**不升 schema 版本**（升了的话回滚旧版一行都不写；加可空列对旧版无害）；老库开库时补上，再开一次不报重复列。
+  ② 导出 CSV 末尾加「不适用的节点」列（老列位置不动）；只读连接不补列，没补过的老库照样导（缺列按空，列数不变）。
+  ③ 无头每节点：跳过的不进平均耗时（0 us 会把均值拉低）；行尾加 skipped=（不适用的件数，停用不算）。
+  ④ 节点健康闸门：正则认新行尾（老 exe 没有这一段也认）；**一行 node 都没解析到判 FAIL（退出码 6）**——原来会一路落到 PASS，行格式一变闸门就静默失效；某节点每件都不适用时打印提示（不判 FAIL：测试图集里可能本来就只有一种件）。
+  闸门：变异 muts_c3 9 条全红；全目标构建 0 警告；全量 1355 例 0 失败；节点健康 PASS（8 节点，新行格式解析得到）
+- **关联功能**: 条件跳过 / 结果落库 / 导出 / 无头 / 健康闸门
+
 ### 00:08 - 条件跳过的界面与编辑期体检（④ P2）
 - **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/WireItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestNodeRunState.cpp`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/handoff-wip/scripts/muts_c2.py`（新增）
 - **修改类型**: 修改

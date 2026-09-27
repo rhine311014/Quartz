@@ -55,12 +55,19 @@ struct Tally {
     const quint64  nTarget;
     std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
+    // 20260928 ZJH ④ 条件跳过：每个节点「不适用」（条件没放行）的件数。停用不算——那是配置状态，每件都跳，数它只是噪声
+    std::map<QString, std::map<QString, quint64>> mapNodeSkipped;
     void add(const RunRecord& rec) {
         QMutexLocker locker(&mutex);
         if (nRecords >= nTarget) return;   // 20260903 ZJH 已封顶：这条记录不计数，避免 records 超过 target
         ++nRecords;
         for (const NodeReport& nr : rec.report.nodes) {
-            auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];
+            auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];   // 先占一格：一直跳过的节点也要有一行
+            // 20260928 ZJH ④：跳过的不进平均耗时——它的 0 us 会把均值拉低（抽样 / 分支跳过时尤其明显）
+            if (nr.status == abi::ToolStatus::Skipped) {
+                if (nr.skipReason == SkipReason::Branch) ++mapNodeSkipped[rec.strStation][nr.strName];
+                continue;
+            }
             ++nCount;
             nAvg = nAvg + (nr.nUs - nAvg) / static_cast<qint64>(nCount);
             // 20260923 ZJH **Skipped 不算 notOk**，口径与 DisplayPack.cpp:23 对齐
@@ -247,7 +254,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
             QMutexLocker locker(&tally.mutex);
             for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
-                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode] << "\n";
+                // 20260928 ZJH ④：行尾加 skipped=（不适用的件数）。scripts/check_node_health.ps1 的正则同步改过，
+                // 而且一行都解析不到时判 FAIL（原来会落到 PASS——行格式一变闸门就静默失效）
+                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode]
+                    << " skipped=" << tally.mapNodeSkipped[strStation][strNode] << "\n";
             }
         }
     };

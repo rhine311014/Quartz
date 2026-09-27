@@ -67,6 +67,40 @@ TEST_CASE("Headless: 缺省方案（模板算子）跑到目标记录数并打�
     CHECK(r.strOut.contains("result=ok"));
 }
 
+// 20260928 ZJH ④ 条件跳过：节点行尾带 skipped=（条件不放行、这一件不适用的件数；停用不算——那是配置状态，每件都跳）。
+// scripts/check_node_health.ps1 靠这一段报「一直不适用」，也靠整行格式判「一行都没解析到」
+TEST_CASE("④ Headless: 节点行带 skipped=——不适用的件数，停用的不算") {
+    REQUIRE(QFile::exists(quartzExe()));
+    const QString strRoot = tempRoot("condskip");
+    RootGuard guard{strRoot};
+    REQUIRE(QDir().mkpath(strRoot + QStringLiteral("/plugins/tools")));
+    for (const char* szDll : {"quartz_tool_template.dll", "quartz_tool_condition.dll"}) {
+        REQUIRE(QFile::copy(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools/") + QLatin1String(szDll),
+                            strRoot + QStringLiteral("/plugins/tools/") + QLatin1String(szDll)));
+    }
+    Solution s = Solution::makeDefault();   // 工位1：模板
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    FlowNode gate; gate.strName = QStringLiteral("门"); gate.strType = QStringLiteral("Condition");   // 图宽永远不是 9999：永不放行
+    gate.params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    gate.params.set(QStringLiteral("source"), QStringLiteral("模板.width"));
+    gate.params.set(QStringLiteral("value"), QStringLiteral("9999"));
+    gate.params.set(QStringLiteral("allowNone"), true);
+    FlowNode tail; tail.strName = QStringLiteral("尾"); tail.strType = QStringLiteral("Template");
+    FlowNode off; off.strName = QStringLiteral("停"); off.strType = QStringLiteral("Template"); off.bEnabled = false;
+    pDef->flow.nodes << gate << tail << off;
+    pDef->flow.edges << FlowEdge{QStringLiteral("模板"), QStringLiteral("门")} << FlowEdge{QStringLiteral("门"), QStringLiteral("尾")}
+                     << FlowEdge{QStringLiteral("模板"), QStringLiteral("停")};
+    QString strErr;
+    REQUIRE(s.save(strRoot + QStringLiteral("/recipes/default.json"), &strErr));
+    const Run r = runHeadless({"--headless", "--frames", "10", "--fps", "100", "--width", "64", "--height", "48", "--root", strRoot});
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);
+    CHECK(r.strOut.contains("node 工位1/尾 avgUs=0 notOk=0 skipped=10"));   // 每件都不适用
+    CHECK(r.strOut.contains("node 工位1/停 avgUs=0 notOk=0 skipped=0"));    // 停用：不算
+    CHECK(r.strOut.contains("node 工位1/门 avgUs="));
+}
+
 TEST_CASE("Headless: --solution 指定空方案文件退出 0；损坏文件退出 6") {
     REQUIRE(QFile::exists(quartzExe()));
     const QString strRoot = tempRoot("solution");

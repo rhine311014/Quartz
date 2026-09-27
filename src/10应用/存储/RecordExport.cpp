@@ -60,6 +60,20 @@ QString itemsText(const QString& strJson) {
     return lst.join(QStringLiteral("; "));
 }
 
+// 20260928 ZJH ④ 不适用的节点摊成一格：「乙:不适用：条件「反面门」没放行（读到「正面」）; 丙:…」——哪一项这一件没检、为什么
+QString skipsText(const QString& strJson) {
+    if (strJson.isEmpty()) return QString();
+    QStringList lst;
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        QString s = o.value(QStringLiteral("n")).toString();
+        if (o.contains(QStringLiteral("e"))) s += QLatin1Char(':') + o.value(QStringLiteral("e")).toString();
+        lst << s;
+    }
+    return lst.join(QStringLiteral("; "));
+}
+
 QString failsText(const QString& strJson) {
     if (strJson.isEmpty()) return QString();
     QStringList lst;
@@ -104,11 +118,22 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
             return fail(QStringLiteral("打不开记录库：%1").arg(strErr));
         }
         {
+            // 20260928 ZJH ④：「不适用的节点」列是后补的可空列（RecordStore 开库时幂等补，不升 schema）。只读连接不补，
+            // 没补过的老库（本版写库线程还没开过它）照样能导：缺列时选 NULL，CSV 形状不变（新列一律追加在末尾）
+            bool bHasSkips = false;
+            {
+                QSqlQuery qTableInfo(db);   // 20260928 ZJH 不能叫 qInfo：那是 Qt 的日志宏
+                if (qTableInfo.exec(QStringLiteral("PRAGMA table_info(runs)"))) {
+                    while (qTableInfo.next()) {
+                        if (qTableInfo.value(1).toString() == QLatin1String("skips")) bHasSkips = true;
+                    }
+                }
+            }
             QSqlQuery q(db);
             q.setForwardOnly(true);   // 20260927 ZJH 几十万行也不整批缓存
             QString strSql = QStringLiteral(
-                "SELECT ts_ms, station, recipe, part_no, run_seq, ok, aborted, has_frame, total_us, origin, image, image_state, items, fails "
-                "FROM runs WHERE day >= ? AND day <= ?");
+                "SELECT ts_ms, station, recipe, part_no, run_seq, ok, aborted, has_frame, total_us, origin, image, image_state, items, fails, %1 "
+                "FROM runs WHERE day >= ? AND day <= ?").arg(bHasSkips ? QStringLiteral("skips") : QStringLiteral("NULL"));
             if (!strStation.isEmpty()) strSql += QStringLiteral(" AND station = ?");
             strSql += QStringLiteral(" ORDER BY ts_ms, id");
             q.prepare(strSql);
@@ -125,7 +150,8 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                     f.write("\xEF\xBB\xBF");   // 20260927 ZJH UTF-8 BOM：Excel 认了才不把中文当 GBK 读乱
                     const QStringList lstHead = {QStringLiteral("时间"), QStringLiteral("工位"), QStringLiteral("方案"), QStringLiteral("件号"),
                                                  QStringLiteral("序号"), QStringLiteral("判定"), QStringLiteral("耗时ms"), QStringLiteral("来源"),
-                                                 QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点")};
+                                                 QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点"),
+                                                 QStringLiteral("不适用的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）
                     f.write((lstHead.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
                     int nRows = 0;
                     while (q.next()) {
@@ -138,6 +164,7 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                         lst << QString::number(q.value(8).toLongLong() / 1000.0, 'f', 1);
                         lst << q.value(9).toString() << q.value(10).toString() << imageStateText(q.value(11).toInt());
                         lst << itemsText(q.value(12).toString()) << failsText(q.value(13).toString());
+                        lst << skipsText(q.value(14).toString());   // 20260928 ZJH ④：不适用的节点及原因（缺列 / 没有时为空）
                         for (QString& s : lst) s = csvField(s);
                         f.write((lst.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
                         ++nRows;

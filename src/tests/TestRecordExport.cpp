@@ -8,6 +8,8 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QSqlDatabase>   // 20260928 ZJH ④：造一个没有 skips 列的老库
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -106,4 +108,70 @@ TEST_CASE("导出 ③: 没有库、日期反了如实报错") {
     CHECK(nRows == 0);
     CHECK_FALSE(exportRecordsCsv(tmp.path() + QStringLiteral("/none.sqlite"), QDate(2026, 9, 3), QDate(2026, 9, 2), QString(),
                                  tmp.path() + QStringLiteral("/x.csv"), &strErr, &nRows));
+}
+
+// 20260928 ZJH ④：导出末尾加「不适用的节点」列（哪一项这一件没检、为什么）；没补过这一列的老库照样能导（缺列按空）
+TEST_CASE("④ 导出: 末尾加「不适用的节点」列；老库缺这一列照样导") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    {
+        RecordStore::Config cfg;
+        cfg.strDbPath = strDb;
+        cfg.nRecordDays = 0;
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        RunRow r = rowOf(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 28, 9));
+        quartz::vision::NodeBrief nb;
+        nb.strNode = QStringLiteral("乙");
+        nb.status = quartz::abi::ToolStatus::Skipped;
+        nb.skipReason = quartz::vision::SkipReason::Branch;
+        nb.bOk = true;
+        nb.strError = QStringLiteral("不适用：条件「反面门」没放行（读到「正面」）");
+        r.nodes = {nb};
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        store.stop();
+    }
+    const QString strCsv = tmp.path() + QStringLiteral("/out.csv");
+    QString strErr;
+    int nRows = 0;
+    REQUIRE_MESSAGE(exportRecordsCsv(strDb, QDate(2026, 9, 28), QDate(2026, 9, 28), QString(), strCsv, &strErr, &nRows), strErr.toStdString());
+    CHECK(nRows == 1);
+    QFile f(strCsv);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strText = QString::fromUtf8(f.readAll());
+    f.close();
+    const QStringList lstLines = strText.split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+    REQUIRE(lstLines.size() == 2);
+    CHECK(lstLines[0].endsWith(QStringLiteral("没通过的节点,不适用的节点")));   // 追加在末尾，老列的位置不动
+    CHECK(lstLines[1].contains(QStringLiteral("乙:不适用：条件「反面门」没放行（读到「正面」）")));
+    // 老库：没有 skips 列（① 那一版写的、本版写库线程还没开过它）——只读导出不补列，缺列按空，列数不变
+    const QString strOld = tmp.path() + QStringLiteral("/old.sqlite");
+    {
+        const QString strConn = QStringLiteral("test_old_export");
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), strConn);
+        db.setDatabaseName(strOld);
+        REQUIRE(db.open());
+        {
+            QSqlQuery q(db);
+            REQUIRE(q.exec(QStringLiteral("CREATE TABLE runs(id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, day TEXT NOT NULL, station TEXT NOT NULL, "
+                                          "recipe TEXT, run_seq INTEGER, frame_id INTEGER, part_no INTEGER, ok INTEGER NOT NULL, aborted INTEGER NOT NULL, "
+                                          "has_frame INTEGER NOT NULL, origin TEXT, trig TEXT, total_us INTEGER, image TEXT, "
+                                          "image_state INTEGER NOT NULL DEFAULT 0, items TEXT, fails TEXT)")));
+            REQUIRE(q.exec(QStringLiteral("INSERT INTO runs(ts_ms, day, station, ok, aborted, has_frame) VALUES(%1, '2026-09-28', '工位1', 1, 0, 1)")
+                               .arg(msOf(2026, 9, 28, 10))));
+        }
+        db.close();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(strConn);
+    }
+    const QString strCsvOld = tmp.path() + QStringLiteral("/old.csv");
+    REQUIRE_MESSAGE(exportRecordsCsv(strOld, QDate(2026, 9, 28), QDate(2026, 9, 28), QString(), strCsvOld, &strErr, &nRows), strErr.toStdString());
+    CHECK(nRows == 1);
+    QFile fo(strCsvOld);
+    REQUIRE(fo.open(QIODevice::ReadOnly));
+    const QStringList lstOld = QString::fromUtf8(fo.readAll()).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+    REQUIRE(lstOld.size() == 2);
+    CHECK(lstOld[0].endsWith(QStringLiteral("不适用的节点")));
+    CHECK(lstOld[1].count(QLatin1Char(',')) == lstOld[0].count(QLatin1Char(',')));   // 列数与表头一致（缺列按空）
 }

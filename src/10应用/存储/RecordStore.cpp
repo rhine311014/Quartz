@@ -70,6 +70,22 @@ QString failsJson(const QVector<vision::NodeBrief>& nodes) {
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
 }
 
+// 20260928 ZJH ④ 条件跳过（用户 09-27「跳过状态必须纳入审计」）：这一件**不适用**（条件没放行）的节点 → 行内 JSON
+// [{"n":节点,"e":原因（哪个条件、读到什么）}]，逐件留痕「第 N 件的某项检查没做、为什么」。没有写 NULL。
+// 只记不适用（Ruling ④-h）：停用是配置状态，审计里有「停用 / 启用」那一条，逐行重复只占地方
+QString skipsJson(const QVector<vision::NodeBrief>& nodes) {
+    QJsonArray arr;
+    for (const vision::NodeBrief& n : nodes) {
+        if (n.status != abi::ToolStatus::Skipped || n.skipReason != vision::SkipReason::Branch) continue;
+        QJsonObject o;
+        o.insert(QStringLiteral("n"), n.strNode);
+        if (!n.strError.isEmpty()) o.insert(QStringLiteral("e"), n.strError);
+        arr.append(o);
+    }
+    if (arr.isEmpty()) return QString();
+    return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+}
+
 }
 
 RecordOp RecordOp::insert(RunRow row) {
@@ -236,13 +252,24 @@ public:
             for (const QString& strSql : lstSchema) {
                 if (!run(strSql)) return giveUp(QStringLiteral("建表失败：%1").arg(strStep));
             }
+            // 20260928 ZJH ④：幂等补可空列 skips（不适用的节点）。按 PRAGMA table_info 判列，**不升 schema 版本**（Ruling ④-h）——
+            // 升了的话现场回滚旧版，旧版看到 schema 比自己新就一行都不写；而加一个可空列对旧版无害：它的 INSERT 按列名写、不碰这一列。
+            // 新库与老库走同一条路（建表语句不带这一列，一律靠这里补），不会一边有一边没有
+            bool bHasSkips = false;
+            if (!run(QStringLiteral("PRAGMA table_info(runs)"))) return giveUp(QStringLiteral("读表结构失败：%1").arg(strStep));
+            while (q.next()) {
+                if (q.value(1).toString() == QLatin1String("skips")) bHasSkips = true;   // 第 2 列是列名
+            }
+            if (!bHasSkips && !run(QStringLiteral("ALTER TABLE runs ADD COLUMN skips TEXT"))) {
+                return giveUp(QStringLiteral("补列失败：%1").arg(strStep));
+            }
         }
         pConn->qInsert = std::make_unique<QSqlQuery>(pConn->db);
         pConn->qImageState = std::make_unique<QSqlQuery>(pConn->db);
         const bool bPrepared =
             pConn->qInsert->prepare(QStringLiteral(
                 "INSERT INTO runs(ts_ms, day, station, recipe, run_seq, frame_id, part_no, ok, aborted, has_frame, origin, trig, "
-                "total_us, image, image_state, items, fails) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))
+                "total_us, image, image_state, items, fails, skips) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))
             // 20260927 ZJH 回报只改「已交写」的行：写失败 / 被拒 / 清理都从 1 出发；已经是别的状态的不动（同一张图不会有两个结局）
             && pConn->qImageState->prepare(QStringLiteral("UPDATE runs SET image_state = ? WHERE image = ? AND image_state = 1"));
         if (!bPrepared) {
@@ -330,6 +357,7 @@ public:
         q.bindValue(14, static_cast<int>(r.imageState));
         q.bindValue(15, nullableText(itemsJson(r.items)));
         q.bindValue(16, nullableText(failsJson(r.nodes)));
+        q.bindValue(17, nullableText(skipsJson(r.nodes)));   // 20260928 ZJH ④：不适用的节点（逐件留痕）
         if (!q.exec()) {
             *pErr = QStringLiteral("插行失败（%1 / 序号 %2）：%3").arg(r.strStation).arg(r.nRunSeq).arg(q.lastError().text());
             return false;
