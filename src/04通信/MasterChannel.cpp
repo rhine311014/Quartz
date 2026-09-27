@@ -310,8 +310,20 @@ MasterChannel::~MasterChannel() {
     stop();   // 20260913 ZJH 必须等线程退出：Worker 持有指向本类成员的指针
 }
 
+void MasterChannel::setRestartFactories(TransportFactory fnTransport, ProtocolFactory fnProtocol) {
+    m_fnTransport = std::move(fnTransport);   // 20260927 ZJH ③-P0：存下来，停过之后的 start 用它现造
+    m_fnProtocol  = std::move(fnProtocol);
+}
+
 bool MasterChannel::start(QString* pErr) {
     if (m_pHost && m_pHost->isRunning()) return true;   // 幂等
+    // 20260927 ZJH ③-P0：上一轮 start 已把传输与协议交给工作线程（stop 时随线程销毁）。有工厂就现造一份，
+    // 停线后再启动才走得通；没工厂（直接构造的一次性通道）保持原行为，落到下面的「已停止过」
+    if ((!m_pPendingTransport || !m_pPendingProtocol) && m_fnTransport && m_fnProtocol) {
+        m_pPendingTransport = m_fnTransport();
+        m_pPendingProtocol  = m_fnProtocol();
+        m_nRetry.store(0, std::memory_order_relaxed);   // 新的一轮连接，重连计数从零算（界面「已重试 N 次」不该带着上一轮）
+    }
     if (!m_pPendingTransport || !m_pPendingProtocol) {
         if (pErr) *pErr = QStringLiteral("通道 %1 已停止过，不能重复启动").arg(m_strName);
         return false;

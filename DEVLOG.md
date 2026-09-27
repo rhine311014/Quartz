@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 10:55 - 主站通道停线后能再启动
+- **修改文件**: `src/04通信/MasterChannel.h/.cpp`, `src/04通信/CommPool.cpp`, `src/tests/TestCommInjection.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照猫头鹰改进 ③ 的前置（③-P0，原任务卡片 task_44875ed9 已不在队列、main 上未修）。主站通道的传输与协议在第一次 start 时交给工作线程、stop 时随线程销毁，第二次 start 报「已停止过，不能重复启动」，通道池整体回滚——含主站通道的方案在运行画面点「停止」再点「启动」必然失败（只有经「应用到运行」重新 build 才起得来）。MasterChannel 加 setRestartFactories，start 发现手里的已交出去就用工厂现造，重连计数清零；CommPool::build 按值捕获每条通道配置给工厂。工位与件号源只持池不持通道指针，通道对象不换，对它们透明。直接构造、不给工厂的通道保持一次性旧行为。新用例用假 PLC 做对端，停前停后各写一次都落地（修前第二次 startAll 失败）
+- **关联功能**: 通信 / 产线启停
+
 ### 10:20 - 引用体检接进界面与装载日志
 - **修改文件**: `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestNodeRefCheck.cpp`
 - **修改类型**: 新增
