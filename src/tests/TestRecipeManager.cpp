@@ -1050,3 +1050,39 @@ TEST_CASE("②-V1: 改名点名列出更新版本存的配方，坏文件照旧�
     CHECK(lst.first().startsWith(QStringLiteral("新版")));
     CHECK(lst.first().contains(QStringLiteral("未能检查")));
 }
+
+// 20260927 ZJH ②：改名点名按有效值探引用——别的配方里卡尺没写 imageFrom（靠缺省读「图像源.image」），
+// 把「图像源」改名后切到那份配方，卡尺读不到图；带注册表时要把它列出来
+TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像源，也列出来") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = QStringLiteral("AA区圆角");
+        doc.nRecipeNo = nNo;
+        quartz::abi::ParamSet ps;
+        ps.set(QStringLiteral("threshold"), 30);   // 卡尺只存了阈值，没写 imageFrom
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("卡尺")), ps);
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), 1);
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), 2);
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    st.flow.nodes << src << cal;
+    live.stations << st;
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源")).isEmpty());   // 不带注册表：看不见
+    ToolRegistry reg;
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg) == QStringList{QStringLiteral("乙")});
+}

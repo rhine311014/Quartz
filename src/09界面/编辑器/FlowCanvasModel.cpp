@@ -170,7 +170,9 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
             node.extra = pLive->extra;
             // 20260925 ZJH B2：方案里的参数写的是方案里的名字；本草稿里改过名的，引用一并换成新名。
             // 草稿自己的参数（新节点）改名那一刻就已经改写过了，这里不再碰它
-            if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur);
+            // 20260927 ZJH ②：按**有效值**换名（带注册表）——方案里没写 imageFrom 的节点靠缺省「图像源.image」在跑，
+            // 草稿里把「图像源」改了名，原先它们一个都换不到，应用后全体悬空
+            if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur, m_pRegistry);
             // 20260926 ZJH D1-A1：画布登记了「待应用」的输入图绑定（连线自动绑定 / 删中间节点后回绑），用草稿里那一个键盖上去——
             // 原先整份取方案参数，在「图像源 → 找圆」中间插「预处理」再应用，找圆仍读 图像源.image，预处理白跑、不报错。
             // 只盖这一个键：其余参数照旧以方案为准。草稿里值是草稿名空间的（改名时 rewriteNodeRefs 已同步），不再换名。
@@ -283,7 +285,8 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
     // 20260925 ZJH B2：草稿里所有节点参数中对它的引用一并改（整词、按格式解析，见 NodeRefs）
     if (bRewriteRefs) {
         const vision::NodeNameMap mapOne{{strOld, strNew}};
-        for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne);
+        // 20260927 ZJH ②：按**有效值**改（没写的引用键按规格缺省算，碰到了写成显式新键）——稀疏配方里的吃图节点原先改不到
+        for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne, m_pRegistry);
     }
     // 20260926 ZJH P3 复查 R11：值等于 strNew 的陈旧条目先擦——strNew 改名前是空着的名字（上面查过），任何指着它的
     // 条目都是某个已删节点留下的；留着就有两条同值映射（removeNode 已经会擦，这里是第二道）。
@@ -413,8 +416,10 @@ bool FlowCanvasModel::pendingDiffersFromLive(const vision::Flow& liveFlow) const
         const QString strLive = liveTargetOf(strCur, liveFlow, nullptr);
         if (strLive.isEmpty()) continue;   // 20260926 ZJH 新节点：整份用草稿，脏不脏由 dirty() 管
         abi::ParamSet liveParams = liveFlow.node(strLive)->params;
-        if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(pCur->strType, liveParams, m_mapLiveToCur);   // 换成草稿名再比
-        if (pCur->params.value(kImageFromKey) != liveParams.value(kImageFromKey)) return true;
+        if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(pCur->strType, liveParams, m_mapLiveToCur, m_pRegistry);   // 换成草稿名再比
+        // 20260927 ZJH ②：比**有效值**——方案里没写 imageFrom（按缺省在跑）与草稿里写成同一个缺省值是一回事，不必为此重建运行
+        const QString strLiveEff = vision::effectiveRefValue(pCur->strType, liveParams, kImageFromKey, m_pRegistry);
+        if (pCur->params.value(kImageFromKey).toString() != strLiveEff) return true;
     }
     return false;
 }

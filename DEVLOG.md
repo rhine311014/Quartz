@@ -2,6 +2,12 @@
 
 ## [2026-09-27]
 
+### 10:00 - 改名 / 粘贴 / 应用按有效值改写引用
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowClipboard.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 补 B2 改名同步的缺口（② 设计评审高危）：随仓库发的配方里吃图节点都没写 imageFrom、靠缺省「图像源.image」在跑，把「图像源」改名后改名同步一个都改不到，应用后全体悬空；粘贴「图像源 + 找圆」时找圆 2 仍读原来那台相机。改名（renameNode）、应用合并（flowForApply 取方案参数后换名）、复制参数的改名跟随、粘贴、改名点名探针都改为带注册表按有效值改写 / 探查；待应用比较（pendingDiffersFromLive）改比有效值，方案里没写与草稿写成同一缺省值不再误判要重建。撤销沿用改名前的参数快照，精确回到稀疏。5 个变异各有用例变红
+- **关联功能**: 流程编辑器 / 引用
+
 ### 09:48 - 节点引用编辑期体检（纯逻辑层）
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestNodeRefCheck.cpp`（新增）, `src/tests/TestNodeRefs.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

@@ -164,7 +164,9 @@ public:
     // dPosX = 40 + depth*200，dPosY = 40 + row*120。若当前图成环（topoOrder 节点数对不上）则安静跳过——
     // 正常操作路径下 connect() 已经挡住了成环，这里只是防御外部直接塞进来的非法 Flow
     void autoLayout();
-    bool validate(QString* pErr) const;   // 结构 + 类型：转调 Flow::validate(m_flow, m_pRegistry, pErr)，有注册表就顺带查类型是否已登记
+    bool validate(QString* pErr) const;
+    // 20260927 ZJH ②：注册表（粘贴时按有效值改写引用要取规格缺省）。没注入时为空
+    const vision::ToolRegistry* registry() const { return m_pRegistry; }   // 结构 + 类型：转调 Flow::validate(m_flow, m_pRegistry, pErr)，有注册表就顺带查类型是否已登记
 
     // ---- 20260914 ZJH M1-T7：撤销/重做 ----
     // 命令入口（总体计划 M1-T7 定的接口名）：QUndoStack::push 会立刻调 redo()。命令对象归栈所有。

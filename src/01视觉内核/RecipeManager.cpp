@@ -21,7 +21,7 @@ namespace quartz::vision {
 // 先按今天的错误行为（直接返回 strStartupPath）实现过一版并跑出红：
 // 「换过型」与「启动自内建缺省、之后换到具名方案」两条断言失败，另外三条绿——
 // 也就是说这条用例确实抓得住那个 bug，不是恒真式。这里才是正确版。
-QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, const QString& strNode) const {
+QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry) const {
     const QString strFlow = flowNameOf(m_solution);                   // 当前方案引用的流程名
     const QString strKey  = RecipeDoc::paramKey(strStation, strNode);  // 配方里参数表的键
     QStringList lst;
@@ -48,7 +48,7 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
             const auto it = doc.mapParams.constFind(RecipeDoc::paramKey(strStation, n.strName));
             if (it == doc.mapParams.constEnd()) continue;
             abi::ParamSet probe = it.value();
-            if (!rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}).isEmpty()) { bReferenced = true; break; }
+            if (!rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}, pRegistry).isEmpty()) { bReferenced = true; break; }
         }
         if (bReferenced) lst << info.strName;
     }

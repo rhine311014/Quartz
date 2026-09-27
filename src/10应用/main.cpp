@@ -956,9 +956,9 @@ int main(int argc, char* argv[]) {
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
     // 20260925 ZJH B2（Ruling B2）：编辑器改节点名之前，点名同一流程的其它配方里谁存着这个节点的参数。
     // 现扫一遍目录（改名是低频动作，几十毫秒不碍事；清单若是开机时那份，期间新增的配方会漏掉）
-    editor.setRecipesHoldingNodeFn([&recipeMgr](const QString& strStation, const QString& strNode) {
+    editor.setRecipesHoldingNodeFn([&recipeMgr, &registry](const QString& strStation, const QString& strNode) {
         if (!recipeMgr.recipeDir().isEmpty()) recipeMgr.rescan(recipeMgr.recipeDir());
-        return recipeMgr.otherRecipesHoldingNode(strStation, strNode);
+        return recipeMgr.otherRecipesHoldingNode(strStation, strNode, &registry);   // 20260927 ZJH ②：按有效值探（稀疏节点也算）
     });
     pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
     // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：

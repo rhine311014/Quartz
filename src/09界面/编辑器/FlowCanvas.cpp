@@ -645,7 +645,7 @@ void FlowCanvas::copyParams(const QString& strNode) {
 void FlowCanvas::rewriteCopiedRefs(const QString& strOld, const QString& strNew) {
     if (!m_bHasCopied) return;
     // 20260926 ZJH D1-A2：按剪贴内容自己的算子类型改写（NodeRefs 那张表：输入图键、nodeA/nodeB、判定 useNodes 与规则字段…），整词
-    vision::rewriteNodeRefs(m_strCopiedType, m_copiedParams, vision::NodeNameMap{{strOld, strNew}});
+    vision::rewriteNodeRefs(m_strCopiedType, m_copiedParams, vision::NodeNameMap{{strOld, strNew}}, m_pRegistry);   // 20260927 ZJH ②：按有效值
 }
 
 void FlowCanvas::pasteParams(const QString& strNode) {
