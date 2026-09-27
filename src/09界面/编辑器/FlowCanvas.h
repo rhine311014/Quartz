@@ -152,8 +152,9 @@ private:
     void      disconnectWithRebind(const QString& strFrom, const QString& strTo, const QSet<QPair<QString, QString>>* pDoomed = nullptr);
     // 20260927 ZJH ②：一批节点删完之后，点名还引用着它们的节点（红字提示；角标随后常驻）。同批删掉的持有者、已改绑的下游天然不在其中
     // 20260927 ZJH ② 复查 C11：键 = 引用里可能写的名字（草稿名与它的方案名），值 = 给人看的草稿名；删之前调
-    QHash<QString, QString> deletedRefNames(const QSet<QString>& setDraftNames) const;
-    void      reportDanglingAfterDelete(const QHash<QString, QString>& mapDeleted);
+    // 20260927 ZJH ② 复查 R2（K4）：值是列表（草稿名与另一个节点的方案名撞名时两个都记）
+    QHash<QString, QStringList> deletedRefNames(const QSet<QString>& setDraftNames) const;
+    void      reportDanglingAfterDelete(const QHash<QString, QStringList>& mapDeleted);
     QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
     bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线

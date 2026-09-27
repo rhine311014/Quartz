@@ -34,7 +34,7 @@ MUTS = [
      "sf:TestFlowCanvasModel.cpp"),
     # C5：读空规则的值不报 → EmptyRuleRef 的 REQUIRE 红
     ("C5 不报 EmptyRuleRef", NRC,
-     [('                        if (fnSide("Left") && fnSide("Right")) {', "                        if (false) {")],
+     [("                        if (judgeRuleEmpty(node, nRef)) {", "                        if (false) {")],   # R2 起自引用分支改调 judgeRuleEmpty
      T_NRC),
     # C6：「名.」又当整节点引用 → BadShape 的 REQUIRE 红
     ("C6 末尾带点放行", NRC,

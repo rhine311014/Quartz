@@ -335,6 +335,8 @@ void PropertyPanel::rebuild() {
                                                 : QStringLiteral("%1 / %2").arg(m_model.station(), m_model.node()));
     refreshRefNote();   // 20260927 ZJH ②：换节点 / 刷新时常驻引用问题行跟着重算（没有节点时清空）
     if (m_pendingForce.strStation != m_model.station() || m_pendingForce.strNode != m_model.node()) discardPendingForce();   // 换了节点：上一个节点被拦下的提交作废
+    // 20260927 ZJH ② 复查 R2（K12）：同一节点，但那个键已被外部改过（refresh 重读方案后值变了）——被拦下的那次提交是对旧状态说的，作废
+    else if (!m_pendingForce.strKey.isEmpty() && m_model.value(m_pendingForce.strKey) != m_pendingForce.varShown) discardPendingForce();
     if (m_model.node().isEmpty()) return;   // 20260904 ZJH 没有节点：树留空，标题已经写好，不用往下建树
 
     // 20260904 ZJH 层的显示顺序固定为 现场/判定/专家/显示（设计 §6.1）。核实：本工程唯一的 ParamTier 定义
@@ -715,7 +717,9 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             if (QWidget* pEditor = m_mapEditors.value(strKey, nullptr)) {
                 if (const PropertyRow* pRow = findRow(vecBefore, strKey)) writeBack(pEditor, *pRow, m_model.value(strKey));
             }
-            m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value};
+            // 20260927 ZJH ② 复查 R2（K12）：连同此刻面板上这个键的值一起记——外部（节点设置窗口 / 运行画面 / 粘贴参数）
+            // 改了它之后，这次被拦下的旧值再点「仍然写入」就会盖掉别人刚写好的新值
+            m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value, m_model.value(strKey)};
             m_hintKind = HintKind::Rejected;
             m_pHint->setText(QStringLiteral("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
             applyHintColor();
@@ -764,22 +768,28 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
     bool bSlot = false;   // 只有引用类的键才过闸：别的参数改了也不会让引用出错
     for (const vision::NodeRefSlot& slot : vision::refSlotsFor(pNode->strType)) bSlot = bSlot || slot.strKey == strKey;
     if (!bSlot) return {};
-    // 提交前的问题（这个键上的）当底：只拦**新引入**的错误——原有的只提示，不然逐个修多目标引用时，改好一个就被剩下的拦住
+    // 提交前的问题当底：只拦**新引入**的错误——原有的只提示，不然逐个修多目标引用时，改好一个就被剩下的拦住
     // 20260927 ZJH ② 复查 C2/C8：差集改用 newRefErrors（之前只是提示的、现在成了错误，算新引入），与应用前确认同一口径
-    const auto fnOnKey = [&strKey](const QVector<vision::RefIssue>& vec) {
-        QVector<vision::RefIssue> vecKey;   // 只留这个键上的问题
+    // 20260927 ZJH ② 复查 R2（K1）：比**整份流程**，不再只看被编辑的键——清空规则 1 的最后一侧时，新错误（EmptyRuleRef）挂在
+    // 读它的 rule2Left 上，别的判定读它时挂在别的节点上，按键过滤两头都丢，闸放行直接热更新进产线。
+    // 前后只差这一个键，别处原有的问题两边身份相同，天然不算新引入。唯一例外是「只填一侧」：它挂在**空着的那一侧**，
+    // 先填左、再填右的正常录入会在填第一半时被另一侧拦住——所以 OneSided 只认挂在被编辑键上的
+    const auto fnGate = [&strKey, this](const QVector<vision::RefIssue>& vec) {
+        QVector<vision::RefIssue> vecOut;
         for (const vision::RefIssue& i : vec) {
-            if (i.strKey == strKey) vecKey.push_back(i);
+            if (i.code == vision::RefIssueCode::OneSided && (i.strNode != m_model.node() || i.strKey != strKey)) continue;
+            vecOut.push_back(i);
         }
-        return vecKey;
+        return vecOut;
     };
-    const QVector<vision::RefIssue> vecBefore = fnOnKey(vision::checkNodeRefs(pDef->flow, m_registry, m_model.node()));
+    const QVector<vision::RefIssue> vecBefore = fnGate(vision::checkNodeRefs(pDef->flow, m_registry));
     vision::Flow flowAfter = pDef->flow;
     flowAfter.node(m_model.node())->params.set(strKey, value);
-    const QVector<vision::RefIssue> vecAfter = fnOnKey(vision::checkNodeRefs(flowAfter, m_registry, m_model.node()));
+    const QVector<vision::RefIssue> vecAfter = fnGate(vision::checkNodeRefs(flowAfter, m_registry));
     QStringList lst;
     for (const vision::RefIssue& i : vision::newRefErrors(vecBefore, vecAfter)) {
-        QString strLine = i.strText;
+        // 本节点键上的照旧只说原因；落在别的键 / 别的节点上的带上持有者与参数名，不然看不出说的是哪一处
+        QString strLine = (i.strNode == m_model.node() && i.strKey == strKey) ? i.strText : vision::describeRefIssue(i, flowAfter, m_registry);
         // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
             strLine += QStringLiteral("（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）");

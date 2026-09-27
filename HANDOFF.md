@@ -59,6 +59,13 @@
 - 提交：只 `git add` 具体路径（不用 `-A` / `.`），提交前 `git diff --staged --stat` 复核；提交尾注 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；
   注释中文、以 `20260927 ZJH` 开头；每次改完更新 `DEVLOG.md`。
 
+### 5b. 09-27 云端会话（午后）做了什么——**全部没构建、没跑用例**
+- `e9c6c00` R1 收尾：修那条写错的用例（卡尺没有 width，改 value 并钉死只有一条 NodeMissing）；变异清单 `docs/handoff-wip/scripts/muts_r1.py`（11 条）；DEVLOG
+- R1 的对抗复查 wf_6359a711-389：确认 14 类（1 medium）、驳回 5 类 → **R2 全修**（本节之后的那个提交；清单与每条修法见 DEVLOG 17:05、账本 Ruling ②-R2a..c）；变异清单 `muts_r2.py`（7 条）
+- 提交作者一律 `AgentZJH <rhine311014@outlook.com>`（用户 09-27 指示），尾注 Co-Authored-By 照旧
+- **本机第一步**：拉分支 → 全目标构建（R2 动了 ParamSnapshots::rollback 签名、PropertyPanel::PendingForce、FlowCanvas 两个私有函数签名，编译错最可能在这几处）→
+  全量（应 1249 + 本轮新增 2 例 = 1251 例）→ `mkdir .tmp_test && python docs/handoff-wip/scripts/mut_run.py muts_r1` 与 `muts_r2`（18 条都该红）→ 对 R2 做对抗复查
+
 ### 6. 下次会话第一步
 1. 拉分支 `worktree-ui-template-wizard`，`git log --oneline -3` 最上面应是本交接提交，其下 `e08af4c`（WIP）、`c3fd9a5`。
 2. 读 `docs/handoff-wip/ledger.md` 与本节。

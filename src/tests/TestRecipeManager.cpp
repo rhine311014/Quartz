@@ -955,6 +955,15 @@ TEST_CASE("② 复查 R1（C15）: 另存为配方不把更新版本存的流程
     RecipeDoc doc;
     CHECK_FALSE(doc.save(strFlowPath, &strSaveErr));
     CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);
+    // 20260927 ZJH ② 复查 R2（K10）：用户实际碰到的那条路（顶栏保存 / 关窗存盘 = saveSolutionFile）也拒，
+    // 而且文案不再把人引向「另存为」——另存为新配方写的仍是同一个流程文件
+    Solution solOld;   // 老的整份方案（不是合成产物），目标名也不是 .recipe.json：走 saveSolutionFile 的「老方案原路」分支
+    solOld.strName = QStringLiteral("老方案");
+    QString strFileErr;
+    CHECK_FALSE(saveSolutionFile(solOld, strFlowPath, QString(), &strFileErr));
+    CHECK(strFileErr.contains(QStringLiteral("请升级程序后再保存")));
+    CHECK_FALSE(strFileErr.contains(QStringLiteral("另存为")));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);
 }
 
 TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——否则关窗不存、进程一退就丢") {

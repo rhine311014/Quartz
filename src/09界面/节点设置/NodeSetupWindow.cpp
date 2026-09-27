@@ -1931,14 +1931,16 @@ void NodeSetupWindow::refreshHintColor() {
 int NodeSetupWindow::rollbackParams() {
     // 20260925 ZJH P1 复查 R3：逐节点各退各的（原先一份快照对"当前节点"求差，换过节点就写串）。
     // 只写真的变过的键、走 setParam、单键失败不中断——这些原有的讲究原样搬进了 ParamSnapshots::rollback
-    const int nDone = m_snapshots.rollback(m_solution, m_registry);
+    QVector<QPair<QString, QString>> vecTouched;   // 20260927 ZJH ② 复查 R2（K17）：真的退回过的 (工位, 节点)，可能跨工位
+    const int nDone = m_snapshots.rollback(m_solution, m_registry, &vecTouched);
     if (nDone > 0) {
         refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
         refreshRegionPage();
         refreshModelPage();
         // 20260927 ZJH ② 复查 C13：回滚也是一次外部提交——编辑器的引用角标、面板常驻行、应用按钮高亮都要按退回后的方案重算。
-        // 键给空串 = 整体刷新（快照可能跨了几个节点，逐键报不划算，见头文件 paramCommitted 的约定）
-        emit paramCommitted(m_strStation, m_strNode, QString());
+        // 键给空串 = 整体刷新（一个节点可能退了好几个键，逐键报不划算，见头文件 paramCommitted 的约定）
+        // 20260927 ZJH ② 复查 R2（K17）：快照可以跨工位——逐个报真的退回过的 (工位, 节点)，别的工位的编辑器角标也跟上
+        for (const QPair<QString, QString>& touched : vecTouched) emit paramCommitted(touched.first, touched.second, QString());
     }
     return nDone;
 }

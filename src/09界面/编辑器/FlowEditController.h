@@ -92,6 +92,10 @@ public:
     void setRecipesHoldingNodeFn(std::function<QStringList(const QString&, const QString&)> fn) { m_fnRecipesHoldingNode = std::move(fn); }
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
     void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
+    // 20260927 ZJH ② 复查 R2（K8）：换人（注销 / 闲置降权 / 另一人登录）时作废属性面板里被引用闸拦下的那次提交。
+    // 编辑器那份面板从不 setReadOnly（可编辑是它的本分），降权后回调机态同工位也不重载——不由组合根叫一声，
+    // 上一个人留下的红字和「仍然写入」会原样等着下一个人点
+    void discardPendingParamForce();
 
     FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll

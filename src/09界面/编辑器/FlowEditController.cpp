@@ -1642,6 +1642,10 @@ void FlowEditController::closeEvent(QCloseEvent* pEvent) {
     else                pEvent->ignore();
 }
 
+void FlowEditController::discardPendingParamForce() {
+    m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 R2（K8）：见头文件
+}
+
 void FlowEditController::logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const {
     // 20260927 ZJH ② 复查 C9/C16：一条一行，分类「引用体检」（与装载留痕同一分类，翻日志一处看全）
     for (const vision::RefIssue& issue : vecNew) {

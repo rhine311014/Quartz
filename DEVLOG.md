@@ -2,6 +2,13 @@
 
 ## [2026-09-27]
 
+### 17:05 - ② 复查修复轮 R2：对 R1 的对抗复查确认 14 条，全部修掉
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/ParamSnapshots.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`, `docs/handoff-wip/scripts/muts_r2.py`（新增）
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 R1（e08af4c + e9c6c00）做对抗复查 wf_6359a711-389：20 条候选去重 19 类，三反驳者 2/3 确认 14 类（1 medium / 13 low），驳回 5 类。全部修掉：K1 面板提交闸改比整份流程（原先只看被编辑的键，清空规则 1 最后一侧时挂在 rule2Left 上的 EmptyRuleRef 被丢，闸放行热更新进产线；「只填一侧」仍只认被编辑键，先填左再填右不被拦）；K2 读**别的**判定的空规则值也报 EmptyRuleRef（抽出 judgeRuleEmpty，自引用共用）；K3 没有目标的写法问题（模板坏占位符、列表 / PLC 表坏项）身份带上出问题的那一项（RefIssue::strItem），同键再添一个坏项算新引入，PLC 表按 key 原文不按行号；K4 删节点点名的名字映射改成列表，连环改名后一起删不互相覆盖；K5 多键缺省占位（光1…光4）按槽的有效值重列全部目标，已缺一个时再删另一个也点名；K6 字段类格式里「名.」报完写法错后不再当整节点目标往下查（不多报停用 / 顺序）；K8 换人（注销 / 闲置降权 / 另一人登录）时组合根叫编辑器作废面板里被拦下的提交（原先挂在 setReadOnly 上，可编辑的面板从不调它）；K10 用例补 saveSolutionFile 的拒绝与文案不含「另存为」；K11 R1 新用例四处「卡尺.width」（卡尺没有这个字段）改成 value，并用 errorsOf 把「只有这几条」钉死；K12 被拦下的提交记下当时面板上的值，外部提交改了这个键后作废（原先点「仍然写入」会盖掉别人刚写好的新值）；K13 单张输入图显式空串 / 只有空白报 RequiredEmpty（算子原样取值、每帧没图）；K14（medium）判定参与节点里只含空白的项（「卡尺; 」「 」）报 Whitespace（运行期 trim 成空节点名，每件 NG）；K15 单张输入图带逗号报写法错（运行期整串当一个键）；K17 节点设置窗口回滚逐个通知真的退回过的 (工位, 节点)（快照可跨工位）。驳回的 5 类（关窗先作废后失焦、C2/C8 调用方无用例、换路径后提示指向旧画布、角标 / 日志写方案旧名、6 条截断）各 1/3，不修。
+- **验证状态（如实）**: 云端没有 Qt / HALCON，**没构建、没跑用例**。变异清单 muts_r2（7 条：K2 / K3 / K6 / K10 / K13 / K14 / K15）与更新后的 muts_r1（C5 那条跟着改了原文）原文已静态核对各恰好出现一次。回本机：全目标构建 → 全量 → `python docs/handoff-wip/scripts/mut_run.py muts_r1` 与 `muts_r2`（每条都该红）。K1 / K4 / K5 / K8 / K12 / K17 在界面层，没有部件级用例，靠下一轮复查兜
+- **关联功能**: 流程编辑器 / 属性面板 / 节点设置 / 引用
+
 ### 11:29 - ② 复查修复轮 R1：16 条确认（12 类）修完，用例修正，变异清单备好
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/NodeRefs.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`（新增）
 - **修改类型**: 修改（缺陷）

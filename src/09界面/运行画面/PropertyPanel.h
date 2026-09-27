@@ -110,7 +110,8 @@ private:
     QLabel*                      m_pRefNote = nullptr;  // 20260927 ZJH ②：常驻一行——本节点在运行中的方案里还有哪些引用问题
     bool                         m_bRefNoteError = false;   // 常驻行里有没有错误（决定红 / 琥珀；切主题重新上色要用）
     bool                         m_bBypassRefGate = false;  // 「仍然写入」那一次提交跳过引用闸
-    struct PendingForce { QString strStation, strNode, strKey; QVariant value; };
+    // 20260927 ZJH ② 复查 R2（K12）：varShown = 被拦下那一刻面板上这个键的值；之后方案里的值变了（外部提交）就作废
+    struct PendingForce { QString strStation, strNode, strKey; QVariant value; QVariant varShown; };
 public:
     // 20260927 ZJH ② 复查 C12：作废被引用闸拦下的那次提交（收起「仍然写入」、清掉那句红字）。
     // 面板自己在换节点 / 切只读时调；关窗、换型前由宿主窗口调——只按工位名 / 节点名核对挡不住「换了配方、名字相同」

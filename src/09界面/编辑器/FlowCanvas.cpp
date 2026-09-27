@@ -526,7 +526,7 @@ void FlowCanvas::deleteSelection() {
     if (vecNodes.isEmpty() && setWires.isEmpty()) return;   // 什么都没选中：不发 modelChanged，免得白置一次脏
     QSet<QString> setDeletedNames;   // 20260927 ZJH ②：这一批删掉的节点名（删完点名引用者用；图元删掉之后就拿不到名字了）
     for (NodeItem* pNode : vecNodes) setDeletedNames.insert(pNode->nodeName());
-    const QHash<QString, QString> mapDeleted = deletedRefNames(setDeletedNames);   // 20260927 ZJH ② 复查 C11：删之前连方案名一起收（删后改名映射就擦了）
+    const QHash<QString, QStringList> mapDeleted = deletedRefNames(setDeletedNames);   // 20260927 ZJH ② 复查 C11：删之前连方案名一起收（删后改名映射就擦了）
 
     {
         // 20260907 ZJH 修复轮 1（M1）：整段删除包 QSignalBlocker。多选删除时图元是一个一个析构的，每删掉
@@ -558,34 +558,62 @@ void FlowCanvas::deleteSelection() {
     reportDanglingAfterDelete(mapDeleted);   // 20260927 ZJH ②：放在最后发，不被前面删线改绑的提示顶掉
 }
 
-QHash<QString, QString> FlowCanvas::deletedRefNames(const QSet<QString>& setDraftNames) const {
+QHash<QString, QStringList> FlowCanvas::deletedRefNames(const QSet<QString>& setDraftNames) const {
     // 20260927 ZJH ② 复查 C11：引用里写的可能是**方案名**——改过名还没应用的节点，有效流程里别人读它仍按旧名（改写发生在应用时）；
     // 删完改名映射就擦了，所以必须删之前按草稿名换一份方案名。值 = 给人看的草稿名
-    QHash<QString, QString> map;
+    // 20260927 ZJH ② 复查 R2（K4）：值是列表——连环改名后一起删（B→C、A→B），草稿名「B」与另一个节点的方案名「B」撞在一起，
+    // 单值会按集合遍历顺序互相覆盖、点错名字；分不清是哪一个就两个都说
+    QHash<QString, QStringList> map;
+    const auto fnAdd = [&map](const QString& strRef, const QString& strDraft) {
+        QStringList& lst = map[strRef];
+        if (!lst.contains(strDraft)) lst << strDraft;
+    };
     for (const QString& strDraft : setDraftNames) {
-        map.insert(strDraft, strDraft);
+        fnAdd(strDraft, strDraft);
         if (m_pModel) {
             const QString strLive = m_pModel->liveNameOf(strDraft);
-            if (!strLive.isEmpty()) map.insert(strLive, strDraft);
+            if (!strLive.isEmpty()) fnAdd(strLive, strDraft);
         }
     }
     return map;
 }
 
-void FlowCanvas::reportDanglingAfterDelete(const QHash<QString, QString>& mapDeleted) {
+void FlowCanvas::reportDanglingAfterDelete(const QHash<QString, QStringList>& mapDeleted) {
     if (!m_pModel || !m_pRegistry || mapDeleted.isEmpty()) return;
     // 20260927 ZJH ②：删完之后对有效流程体检，挑「引用了这批被删节点」的错误——同批删掉的持有者已不在流程里、
     // 被 P1 / P4 改绑的下游已经改读别处，都天然不会被点到。持有者去重、按出现先后。
     // 20260927 ZJH ② 复查 C4/C11：还挑「缺省占位」——稀疏节点靠缺省读「图像源.image」，删掉图像源报的是 DefaultPlaceholder 不是 NodeMissing
     QStringList lstHolders;
     QStringList lstTargets;
-    for (const vision::RefIssue& issue : vision::checkNodeRefs(m_pModel->effectiveFlow(), *m_pRegistry)) {
+    const vision::Flow flowEff = m_pModel->effectiveFlow();
+    for (const vision::RefIssue& issue : vision::checkNodeRefs(flowEff, *m_pRegistry)) {
         if (issue.level != vision::RefIssueLevel::Error) continue;
         if (issue.code != vision::RefIssueCode::NodeMissing && issue.code != vision::RefIssueCode::DefaultPlaceholder) continue;
-        const auto itDel = mapDeleted.constFind(issue.strTargetNode);
-        if (itDel == mapDeleted.constEnd()) continue;   // 悬空的不是这一批删掉的（原来就悬空）：不在这里说
-        if (!lstHolders.contains(issue.strNode)) lstHolders << issue.strNode;
-        if (!lstTargets.contains(itDel.value())) lstTargets << itDel.value();   // 按草稿名说（方案名用户在画布上看不到）
+        // 这条问题悬空的目标名：NodeMissing 就是它那一个；缺省占位同一槽只报一条、只带第一个缺的目标——
+        // 20260927 ZJH ② 复查 R2（K5）：多键缺省（光度立体「光1…光4」）里第一个缺的可能早就缺了，这次删的是另一个，
+        // 所以按那个槽的有效值重新列一遍全部目标，挑此刻不在流程里的
+        QStringList lstMissing;
+        if (issue.code == vision::RefIssueCode::NodeMissing) {
+            lstMissing << issue.strTargetNode;
+        } else if (const vision::FlowNode* pHolder = flowEff.node(issue.strNode)) {
+            for (const vision::NodeRefSlot& slot : vision::refSlotsFor(pHolder->strType)) {
+                if (slot.strKey != issue.strKey) continue;
+                const QString strValue = vision::effectiveRefValue(pHolder->strType, pHolder->params, slot.strKey, m_pRegistry);
+                for (const vision::NodeRefTarget& t : vision::refsIn(slot.format, strValue)) {
+                    if (!flowEff.node(t.strNode) && !lstMissing.contains(t.strNode)) lstMissing << t.strNode;
+                }
+            }
+        }
+        bool bHit = false;   // 这条问题有没有指到这一批删掉的节点（原来就悬空的不在这里说）
+        for (const QString& strMissing : lstMissing) {
+            const auto itDel = mapDeleted.constFind(strMissing);
+            if (itDel == mapDeleted.constEnd()) continue;
+            bHit = true;
+            for (const QString& strDraft : itDel.value()) {
+                if (!lstTargets.contains(strDraft)) lstTargets << strDraft;   // 按草稿名说（方案名用户在画布上看不到）
+            }
+        }
+        if (bHit && !lstHolders.contains(issue.strNode)) lstHolders << issue.strNode;
     }
     if (lstHolders.isEmpty()) return;
     // 红字（不占 sticky：那一档留给「运行中…」）；卡片右下角的红标常驻，5 秒后提示消失也不丢信息
@@ -1229,7 +1257,7 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
             emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除"));
         } else {
             const QString strDeleted = pNode->nodeName();   // 20260927 ZJH ②：删完点名引用者要用（删之后 pNode 已析构）
-            const QHash<QString, QString> mapDeleted = deletedRefNames({strDeleted});   // 20260927 ZJH ② 复查 C11：删之前收方案名
+            const QHash<QString, QStringList> mapDeleted = deletedRefNames({strDeleted});   // 20260927 ZJH ② 复查 C11：删之前收方案名
             if (removeNodeInternal(strDeleted, nullptr)) {
                 emit modelChanged();
                 reportDanglingAfterDelete(mapDeleted);
@@ -1366,7 +1394,7 @@ void FlowCanvas::alignSelection(NodeAlignMode mode) {
 void FlowCanvas::deleteNode(const QString& strName) {
     if (!m_pModel) return;
     if (m_bSelectionLocked) { emit rejected(QStringLiteral("正在编辑 ROI，已锁定，无法删除")); return; }
-    const QHash<QString, QString> mapDeleted = deletedRefNames({strName});   // 20260927 ZJH ② 复查 C11：删之前收方案名
+    const QHash<QString, QStringList> mapDeleted = deletedRefNames({strName});   // 20260927 ZJH ② 复查 C11：删之前收方案名
     {
         const QSignalBlocker blocker(scene());   // 同 deleteSelection：中途的 selectionChanged 会报一个马上要没的节点
         if (!removeNodeInternal(strName, nullptr)) return;   // 不在画布上：无事可做

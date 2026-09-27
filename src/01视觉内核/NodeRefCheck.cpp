@@ -93,6 +93,23 @@ bool shapedFieldRef(const QString& strItem) {
     return nDot > 0 && nDot < strTrim.size() - 1;
 }
 
+// 20260927 ZJH ② 复查 R2（K14）：分号列表里有没有「只含空白」的项。判定 useNodes 运行期是 split(';', SkipEmptyParts) 之后
+// 再 trim（JudgeParams::fromSet）：「 」不是空串、不被跳过，trim 成空节点名留在列表里，每件「缺字段：.ok」。
+// 列出引用的 refsIn / refItemsIn 把空项丢了，体检得自己按运行期的切法看一遍
+bool nameListHasBlankItem(const QString& strValue) {
+    for (const QString& s : strValue.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (s.trimmed().isEmpty()) return true;
+    }
+    return false;
+}
+
+// 20260927 ZJH ② 复查 R2（K2）：「ruleNValue」→ N（1..9）；不是这个形状返回 0
+int judgeValueRuleOf(const QString& strField) {
+    static const QRegularExpression s_reVal(QStringLiteral("^rule(\\d)Value$"));
+    const QRegularExpressionMatch m = s_reVal.match(strField);
+    return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+
 // 20260927 ZJH 判定规则键 rule{k}Left / rule{k}Right：返回 k（1..4），pbLeft 写哪一侧；不是规则键返回 0
 int judgeRuleOf(const QString& strKey, bool* pbLeft) {
     static const QRegularExpression s_re(QStringLiteral("^rule(\\d)(Left|Right)$"));
@@ -165,7 +182,8 @@ struct Checker {
     }
 
     void add(const QString& strNode, const QString& strKey, RefIssueCode code, const QString& strText,
-             const QString& strTarget = QString(), const QString& strField = QString(), RefIssueLevel level = RefIssueLevel::Error) {
+             const QString& strTarget = QString(), const QString& strField = QString(), RefIssueLevel level = RefIssueLevel::Error,
+             const QString& strItem = QString()) {
         RefIssue issue;
         issue.strNode = strNode;
         issue.strKey = strKey;
@@ -174,7 +192,19 @@ struct Checker {
         issue.strTargetNode = strTarget;
         issue.strTargetField = strField;
         issue.strText = strText;
+        issue.strItem = strItem;   // 20260927 ZJH ② 复查 R2（K3）：没有目标的写法问题带上出问题的那一项，身份才分得开
         vecOut.push_back(issue);
+    }
+
+    // 20260927 ZJH ② 复查 R2（K2）：判定节点 node 的规则 nRule 两侧有效值是不是都空。两侧都空时判定算子给 ruleNValue 写空列表，
+    // 读它的规则每件都缺字段、判不合格——本节点自引用与别的判定读它，是同一种运行期失败，共用这一处
+    bool judgeRuleEmpty(const FlowNode& node, int nRule) const {
+        const auto fnSide = [&](const char* szSide) {
+            return effectiveRefValue(node.strType, node.params, QStringLiteral("rule%1%2").arg(nRule).arg(QLatin1String(szSide)), &registry)
+                .trimmed()
+                .isEmpty();
+        };
+        return fnSide("Left") && fnSide("Right");
     }
 
     // 一个引用目标与持有者的先后关系：祖先 = 好；后代或无连线但排在后面 = 这一轮读不到；无连线排在前面 = 碰巧
@@ -247,8 +277,23 @@ struct Checker {
         const Need need = needOf(slot);
         bool bLeft = false;
         const int nRule = node.strType == QLatin1String("Judge") ? judgeRuleOf(strKey, &bLeft) : 0;
+        // 单张输入图（不是多键）：运行期整个值原样当一个键用，不拆逗号、不 trim
+        const bool bSingleImage = (strKey == QLatin1String("imageFrom") || strKey == QLatin1String("imageFromB")) && !spec.bMultiKey;
 
         if (strValue.trimmed().isEmpty()) {
+            // 20260927 ZJH ② 复查 R2（K13）：单张输入图显式写成空串 / 只有空白——算子原样取值（ParamSet 只在缺键时补缺省），
+            // 每帧「没有输入图」。去模糊的空串 effectiveRefValue 已按算子回退成「图像源.image」，走不到这里
+            if (strKey == QLatin1String("imageFrom") && bSingleImage) {
+                add(node.strName, strKey, RefIssueCode::RequiredEmpty,
+                    strValue.isEmpty() ? QStringLiteral("「%1」空着，运行时每帧都没有输入图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel)
+                                       : QStringLiteral("「%1」只有空白，运行时对不上任何图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel));
+                return;
+            }
+            // 20260927 ZJH ② 复查 R2（K14）：参与节点只有空白（「 」）——运行期按分号拆、跳过空串后再 trim，留下一个空节点名，每件 NG
+            if (slot.format == NodeRefFormat::NameList && nameListHasBlankItem(strValue)) {
+                add(node.strName, strKey, RefIssueCode::Whitespace, QStringLiteral("只填了空白，运行时会当成一个空节点名、每件都不合格——清空它（= 全部上游），或填节点名"));
+                return;
+            }
             // 判定规则只填一侧：挂在**空着的这一侧**（先填左、再填右的正常录入不会在填第一半时被拦）
             if (nRule > 0) {
                 const QString strOther = QStringLiteral("rule%1%2").arg(nRule).arg(bLeft ? QStringLiteral("Right") : QStringLiteral("Left"));
@@ -284,8 +329,19 @@ struct Checker {
             break;
         }
         case NodeRefFormat::FieldRefList:
+            // 20260927 ZJH ② 复查 R2（K15）：单张输入图运行期把整个值当**一个**键（不拆逗号）。按列表逐项查会让
+            // 「图像源.image,预处理.image」两项都合法而放行，运行期每帧「没有输入图」
+            if (bSingleImage && strValue.contains(QLatin1Char(','))) {
+                add(node.strName, strKey, RefIssueCode::BadShape,
+                    QStringLiteral("「%1」里有逗号：这里只能填一张图「节点.image」（多张图只有景深融合 / 光度立体收）").arg(strValue.trimmed()), QString(),
+                    QString(), RefIssueLevel::Error, strValue.trimmed());
+                return;
+            }
             for (const QString& strItem : refItemsIn(slot.format, strValue)) {
-                if (!shapedFieldRef(strItem)) add(node.strName, strKey, RefIssueCode::BadShape, QStringLiteral("「%1」不是「节点.字段」的写法").arg(strItem));
+                // 20260927 ZJH ② 复查 R2（K3）：带上出问题的那一项，同键第二个坏项才算新引入
+                if (!shapedFieldRef(strItem))
+                    add(node.strName, strKey, RefIssueCode::BadShape, QStringLiteral("「%1」不是「节点.字段」的写法").arg(strItem), QString(), QString(),
+                        RefIssueLevel::Error, strItem);
             }
             break;
         case NodeRefFormat::JsonRowsKey:
@@ -300,12 +356,18 @@ struct Checker {
                 add(node.strName, strKey, RefIssueCode::TemplatePlaceholder,
                     strItem.isEmpty() ? QStringLiteral("模板里有空的占位符「{}」，运行时查不到任何字段——删掉它，或填「节点.字段」")
                                       : QStringLiteral("模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」").arg(strItem),
-                    QString(), QString(), bFail ? RefIssueLevel::Error : RefIssueLevel::Warning);
+                    QString(), QString(), bFail ? RefIssueLevel::Error : RefIssueLevel::Warning, strItem);   // 20260927 ZJH ② 复查 R2（K3）
             }
             break;
         }
         case NodeRefFormat::BareName:
+            break;
         case NodeRefFormat::NameList:
+            // 20260927 ZJH ② 复查 R2（K14）：「卡尺; 」这种末尾带空白项的，运行期多出一个空节点名（见 nameListHasBlankItem）
+            if (nameListHasBlankItem(strValue)) {
+                add(node.strName, strKey, RefIssueCode::Whitespace,
+                    QStringLiteral("「%1」里有只含空白的项（分号之间只有空格），运行时会当成一个空节点名、每件都不合格——删掉多余的分号和空格").arg(strValue));
+            }
             break;
         }
         // 逐个目标
@@ -313,22 +375,19 @@ struct Checker {
         const bool bIsDefault = strValue.trimmed() == spec.varDefault.toString().trimmed();
         bool bPlaceholderReported = false;
         for (const NodeRefTarget& t : vecTargets) {
+            // 20260927 ZJH ② 复查 R2（K6）：字段类格式里「名.」这种没字段名的项上面已报写法不对；splitFieldRef 仍把它切成
+            // 「整节点」目标，再往下会多报与写法无关的停用 / 顺序问题，把人引错地方——跳过
+            if (t.strField.isEmpty() && slot.format != NodeRefFormat::BareName && slot.format != NodeRefFormat::NameList) continue;
             if (t.strNode == node.strName) {
                 // 判定引用本节点**前面**规则的 ruleNValue：运行期按 1→4 顺序算、立刻写表，读得到
                 bool bEarlierRule = false;
                 if (nRule > 0) {
-                    static const QRegularExpression s_reVal(QStringLiteral("^rule(\\d)Value$"));
-                    const QRegularExpressionMatch m = s_reVal.match(t.strField);
-                    bEarlierRule = m.hasMatch() && m.captured(1).toInt() < nRule;
+                    const int nRef = judgeValueRuleOf(t.strField);
+                    bEarlierRule = nRef > 0 && nRef < nRule;
                     // 20260927 ZJH ② 复查 C5：前面那条规则两侧都空着时，判定算子给它的 ruleNValue 写的是空列表，
                     // 引用它的这一条每件都缺字段、判不合格——读得到的前提是那条规则真的在算
                     if (bEarlierRule) {
-                        const int nRef = m.captured(1).toInt();
-                        const auto fnSide = [&](const char* szSide) {
-                            return effectiveRefValue(node.strType, node.params, QStringLiteral("rule%1%2").arg(nRef).arg(QLatin1String(szSide)), &registry)
-                                .trimmed().isEmpty();
-                        };
-                        if (fnSide("Left") && fnSide("Right")) {
+                        if (judgeRuleEmpty(node, nRef)) {
                             add(node.strName, strKey, RefIssueCode::EmptyRuleRef,
                                 QStringLiteral("规则 %1 两侧都空着，它的值每件都是空的，这条规则每件都判不合格").arg(nRef), t.strNode, t.strField);
                         }
@@ -382,6 +441,17 @@ struct Checker {
                     QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(t.strNode, pTarget->strType, t.strField), t.strNode, t.strField);
                 continue;
             }
+            // 20260927 ZJH ② 复查 R2（K2）：读**别的**判定的 ruleNValue，而那条规则两侧都空——字段是静态声明的、种类也对，
+            // 可运行期写的是空列表，这边每件「缺字段」不合格（与读本节点前面规则同一种失败，见上面自引用分支）
+            if (pTarget->strType == QLatin1String("Judge")) {
+                const int nRef = judgeValueRuleOf(t.strField);
+                if (nRef > 0 && judgeRuleEmpty(*pTarget, nRef)) {
+                    add(node.strName, strKey, RefIssueCode::EmptyRuleRef,
+                        QStringLiteral("「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格").arg(t.strNode).arg(nRef), t.strNode,
+                        t.strField);
+                    continue;
+                }
+            }
             checkKind(node.strName, strKey, need, t, *pFd);
         }
     }
@@ -411,7 +481,9 @@ struct Checker {
                 add(strHolder, strKey, RefIssueCode::BadRows, QStringLiteral("PLC 分配表第 %1 行没有填 key").arg(i + 1));
                 bOk = false;
             } else if (!shapedFieldRef(strRowKey)) {
-                add(strHolder, strKey, RefIssueCode::BadShape, QStringLiteral("PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法").arg(i + 1).arg(strRowKey));
+                // 20260927 ZJH ② 复查 R2（K3）：身份带那一项的 key 原文（不用行号：上面插一行不该让原有的坏项变成「新引入」）
+                add(strHolder, strKey, RefIssueCode::BadShape, QStringLiteral("PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法").arg(i + 1).arg(strRowKey),
+                    QString(), QString(), RefIssueLevel::Error, strRowKey);
             }
         }
         return bOk;
@@ -466,7 +538,11 @@ QStringList refIssueLogLines(const QString& strStation, const Flow& flow, const 
 }
 
 QString refIssueIdentity(const RefIssue& issue) {
-    return QStringLiteral("%1|%2|%3|%4|%5").arg(issue.strNode, issue.strKey).arg(static_cast<int>(issue.code)).arg(issue.strTargetNode, issue.strTargetField);
+    // 20260927 ZJH ② 复查 R2（K3）：末尾加出问题的那一项（没有目标的写法问题才有），同键不同坏项身份分得开
+    return QStringLiteral("%1|%2|%3|%4|%5|%6")
+        .arg(issue.strNode, issue.strKey)
+        .arg(static_cast<int>(issue.code))
+        .arg(issue.strTargetNode, issue.strTargetField, issue.strItem);
 }
 
 QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector<RefIssue>& vecAfter) {
