@@ -39,16 +39,16 @@ QVector<abi::FieldDesc> CaliperArrayTool::outputFields() const {
     // 20260913 ZJH values 与 rows/cols 按下标一一对应，长度恒等于卡尺个数（没量到的位置是 NaN，
     // **不压缩**）——下游要按位置定位「第几个卡尺出了问题」，压缩掉就对不上号了。
     // 统计量单独给，是因为「均匀性」这个结论靠的是它们而不是逐个读数
-    return {field("values", "各点量测值", QMetaType::QVariantList, "px", true),
-            field("rows", "各点边行", QMetaType::QVariantList, "px", true),
-            field("cols", "各点边列", QMetaType::QVariantList, "px", true),
+    return {listField("values", "各点量测值", QMetaType::Double, "px", "caliper"),
+            listField("rows", "各点边行", QMetaType::Double, "px", "caliper"),
+            listField("cols", "各点边列", QMetaType::Double, "px", "caliper"),
             field("count", "量到个数", QMetaType::Int),
             field("min", "最小值", QMetaType::Double, "px"), field("max", "最大值", QMetaType::Double, "px"),
             field("mean", "均值", QMetaType::Double, "px"), field("range", "极差", QMetaType::Double, "px"),
             field("stdDev", "标准差", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus CaliperArrayTool::run(abi::ToolContext& ctx) {

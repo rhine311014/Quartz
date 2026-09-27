@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 02:14 - 列表字段自描述（⑤a P0）
+- **修改文件**: `src/01视觉内核/abi/FieldDesc.h`, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/abi/Overlay.h`, `src/01视觉内核/abi/ICommAccess.h`, `src/01视觉内核/abi/ICalibView.h`, `src/01视觉内核/abi/CMakeLists.txt`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/06检测工具/00公共/ToolHelpers.h`, 34 个算子的 `*Tool.cpp`（检查项 / 叠加声明）与 02/03/11/12/14/15/16/26/32/33/34 的列表字段, `src/06检测工具/00模板/TemplateTool.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/06检测工具/07PLC读/PlcReadTool.cpp`, `src/06检测工具/README.md`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.cpp`, `src/09界面/编辑器/NodeResultView.cpp`, `src/09界面/节点设置/OutputPage.cpp`, `src/tests/TestFieldDecl.cpp`（新增）, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestCommTools.cpp`, `src/tests/TestAbi.cpp`, `src/tests/TestPluginHost.cpp`, `src/tests/plugins/fakebad/Plugin.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `docs/SDK.md`, `docs/handoff-wip/design_perinstance.md`（新增）, `docs/handoff-wip/critique_perinstance.md`（新增）, `docs/handoff-wip/scripts/muts_c5p0.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照猫头鹰改进 ⑤a「多值安全网」第一段（用户口径：一图多件、变长对齐，5a 按将来展开铺路；设计稿 + 三路评审修订 v2）。
+  ① **abi v3**：`FieldDesc` 尾部追加 `nElemType`（列表的元素类型）/ `strAxis`（平行列表的轴名），`kAbiVersion` 2→3——`QVector<FieldDesc>` 跨 DLL 传，没重建的旧插件现在在注册前被点名拒绝（原先是未定义行为）；顺带补上 ParamSpec 追加 strFileFilter / bMultiKey 时没升版的洞。
+  ② **40 个算子逐个声明**（`listField`）：检查项 / 叠加 = 结构列表；三个匹配的逐实例列表 = `instance` 轴；一维码 / 二维码 `code`、卡尺阵列 `caliper`、划痕 `scratch`、卡尺边对 `pair`、PLC 读 `reading`；剖面 / 边候选 / 直方图 / 单应矩阵 / 最差码分项是载荷、无轴（形变的 hom 只属于第 0 个实例，按算子整体标会标错）。
+  ③ **PLC 读**：`values` 原先声明 nType=Double 又标多行（拾取器当数值交给判定、判定只取第 1 个）→ 真列表；新增单值 `value`（第 1 个读数）；每轮开头清空（不写 NaN，免得 PLC 写报量程盖掉真因）。
+  ④ 界面：类型列按声明写「多值·小数」「多值·文字」「检查项」「叠加」（原先显示「QVariantList」）；结构列表预览只报个数（原先「, , （共 3 个）」）；结果页多值悬停逐个带序号列全、同轴字段悬停说同序；输出页「[多行]」→「[多值]」。
+  ⑤ 约定成文：架构 spec §5.3「多值约定」七条、算子检查清单第 11–12 条、形状匹配 spec §5.5 附注、SDK.md（qz_item 别按节点 + 名字去重；host 与插件目录同版部署）。
+  ⑥ 守护：`TestFieldDecl`（先断言插件全加载且 40 个，防升版后空转；列表必声明元素类型、标量不带轴、多行标记与列表一致、保留字段单值、instance 轴名单）；形状匹配三件图断言 instance 轴全部等长、元素类型与声明一致。
+  闸门：变异 muts_c5p0 15 条全红；全目标构建 0 警告；全量 1366 例 0 失败（断言 29996）；节点健康 PASS（升版后真程序加载全部插件）
+- **关联功能**: 一图多件 / 插件 ABI / 输出字段声明 / 拾取器与结果页 / PLC 读
+
 ### 01:37 - 条件跳过终审修复（④ R1）
 - **修改文件**: `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/FlowEngine.h`, `src/01视觉内核/DisplayPack.h`, `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/FlowDiff.cpp`, `src/07适配层/LocalRunHint.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/NodeErrors.h`, `src/tests/TestCondSkip.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestLocalRunHint.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFlowDiff.cpp`, `docs/handoff-wip/scripts/muts_c4r1.py`（新增）
 - **修改类型**: 修改

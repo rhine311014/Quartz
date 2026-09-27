@@ -194,6 +194,17 @@ TEST_CASE("PLC 读：多个值一次读回") {
     REQUIRE(vals.size() == 3);
     CHECK(vals[0].toDouble() == doctest::Approx(11.0));
     CHECK(vals[2].toDouble() == doctest::Approx(33.0));
+    // 20260928 ZJH ⑤a：单值字段 value = 第 1 个读数（列表不接单值输入之后，判定 / PLC 写读的是它）
+    const QVariantList one = h.table.scalar(QStringLiteral("读1.value"));
+    REQUIRE(one.size() == 1);
+    CHECK(one[0].toDouble() == doctest::Approx(11.0));
+    // 每轮开头先清：通道读失败时不留上一轮的值（单跑沿用上一轮的表时尤其要紧）
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("没有这个通道")},
+                       {QStringLiteral("address"), 40},
+                       {QStringLiteral("count"),   3}});
+    CHECK(pTool->run(ctx) != abi::ToolStatus::Ok);
+    CHECK(h.table.scalar(QStringLiteral("读1.value")).isEmpty());
+    CHECK(h.table.scalar(QStringLiteral("读1.values")).isEmpty());
 }
 
 TEST_CASE("PLC 读：没有通信、通道名错、地址越界都转 Failed") {

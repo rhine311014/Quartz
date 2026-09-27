@@ -22,8 +22,8 @@ QVector<abi::FieldDesc> FindEllipseTool::outputFields() const {
             // 要能直接挂进检查项、能被几何运算引用，也要在结果面板上一眼看见
             field("ratio", "圆度比", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus FindEllipseTool::run(abi::ToolContext& ctx) {

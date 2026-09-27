@@ -199,6 +199,8 @@
 
 未找到：`score=0`、`count=0`、`row/col/angle=NaN`、列表为空、`ok=false`、状态 `Ok`（沿用「找不到是业务结果」）。
 
+> 2026-09-28 ⑤a 附注：「实例 1」即「按 sortBy 排序后的第 1 个」，已写进架构 spec §5.3「多值约定」，三个匹配算子同一口径；逐实例列表（templateNames / rows / cols / angles / scores / scaleRows / scaleCols）声明为 instance 轴（元素类型见 `FieldDesc::nElemType`），同序、要么等长要么为空。
+
 ### 5.6 错误分级（沿用 T1 三层）
 
 | 情形 | 状态 | 文案要点 |

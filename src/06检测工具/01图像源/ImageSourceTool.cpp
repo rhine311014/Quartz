@@ -13,7 +13,7 @@ QVector<abi::FieldDesc> ImageSourceTool::outputFields() const {
     return {field("image", "图像", QMetaType::UnknownType), field("width", "图宽", QMetaType::LongLong, "px"), field("height", "图高", QMetaType::LongLong, "px"),
             field("sourceFile", "来源文件", QMetaType::QString),   // 20260908 ZJH 文件/文件夹来源：本轮图的文件名（相机来源为空），追溯用
 
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 bool ImageSourceTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     if (!m_params.fromSet(params, pErr)) return false;

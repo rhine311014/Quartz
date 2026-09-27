@@ -168,8 +168,8 @@ QVector<abi::FieldDesc> GeoCalcTool::outputFields() const {
             field("row2", "构造线终点行", QMetaType::Double, "px"),
             field("col2", "构造线终点列", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 // 20260905 ZJH 本工具不吃图、不碰 HALCON：C7 骨架删掉了 hasImage 检查这一行，也没有 try/catch
 // （没有 HALCON 调用，没有异常来源；ITool::run 契约仍是"绝不抛异常"，纯数学分支本身不会抛）

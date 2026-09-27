@@ -116,6 +116,16 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
     CHECK(rig.n("count") == 3);
     CHECK(rig.lst("scores").size() == 3);
     CHECK(rig.lst("angles").size() == 3);
+    // 20260928 ZJH ⑤a：多值约定（架构 spec §5.3）——instance 轴上的列表全部等长 = 个数，元素类型与声明（nElemType）一致
+    int nAxis = 0;
+    for (const FieldDesc& fd : pTool->outputFields()) {
+        if (fd.strAxis != QLatin1String("instance")) continue;
+        ++nAxis;
+        const QVariantList lstVals = rig.lst(fd.strName.toUtf8().constData());
+        CHECK_MESSAGE(lstVals.size() == 3, fd.strName.toStdString());
+        for (const QVariant& v : lstVals) CHECK_MESSAGE(v.typeId() == fd.nElemType, fd.strName.toStdString());
+    }
+    CHECK(nAxis >= 7);   // templateNames rows cols angles scores scaleRows scaleCols
     ps.set("sortBy", "row");
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);

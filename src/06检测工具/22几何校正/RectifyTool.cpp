@@ -22,8 +22,8 @@ QVector<abi::FieldDesc> RectifyTool::outputFields() const {
             field("outWidth", "输出图宽", QMetaType::LongLong, "px"),
             field("outHeight", "输出图高", QMetaType::LongLong, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {

@@ -25,6 +25,7 @@ struct FieldCand {
     QString strUnit;      // 单位
     int     nType = 0;    // QMetaType::Type
     bool    bNumeric = false;   // 数值类（判定只收这一类）
+    int     nElemType = 0;      // 20260928 ZJH ⑤a：列表字段的元素类型（FieldDesc::nElemType，类型列写「多值·小数」用）
 };
 
 // 20260925 ZJH **全部上游节点**：沿入边往回做广度优先，所有祖先都算，不只沿第一个前驱那一条链——
@@ -43,6 +44,8 @@ int pickerFormatOf(const QString& strType, const QString& strKey);
 
 // 20260925 ZJH 试跑值预览：单值直接写，多值写前三个再报个数（「1.2, 3.4, 5.6 …（共 30 个）」）；空 = 「—」
 QString scalarPreview(const QVariantList& lst);
+// 20260928 ZJH ⑤a：多值逐个带序号列全（「1：0.93\n2：0.88 …」，最多 64 个），给悬停提示用——预览只写前三个，料盘上第 4–6 个原先看不到
+QString scalarListing(const QVariantList& lst);
 
 // 20260925 ZJH P3 复查 R7：节点名单（NodeRefFormat::NameList，目前只有判定「参与节点」useNodes）——**空 = 全部上游**。
 // 打开选择窗时勾哪些：空值全勾（与实际参与的一致；原先一个都不勾，看到的与事实相反），否则按原值（去首尾空白）
@@ -53,6 +56,9 @@ QString nameListResult(const QStringList& lstChecked, const QString& strCurrent,
 
 // 20260925 ZJH 输出字段的类型写成人话（小数 / 整数 / 是否 / 文字；其余退回 Qt 类型名）。选择窗与结果页共用
 QString fieldTypeText(int nType);
+// 20260928 ZJH ⑤a：按声明写类型——列表写「多值·小数」「多值·文字」，检查项 / 叠加写「检查项」「叠加」，位姿列表写「多值·位姿」，
+// 不再显示原始的「QVariantList」（产品评审：技术员看字段类型是在选择窗与结果页）。标量同 fieldTypeText(int)
+QString fieldTypeText(const abi::FieldDesc& fd);
 
 // 20260925 ZJH B2 第三段：编辑器右栏「结果」页的一行（阿丘右上常驻的「模块输出」mksc.png）
 struct NodeResultRow {
@@ -62,6 +68,9 @@ struct NodeResultRow {
     QString strValue;     // 上一次试跑的值预览；没有 = 「—」
     QString strUnit;      // 单位
     bool    bHasValue = false;
+    // 20260928 ZJH ⑤a：悬停提示。值列：多值时逐个带序号列全（预览只写前三个）；类型列：同轴字段同序的说明。空 = 用 strValue / 不设
+    QString strValueTip;
+    QString strTypeTip;
 };
 // 按算子的输出声明逐个列，值从上一次试跑的标量表里按「节点.字段」取
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,

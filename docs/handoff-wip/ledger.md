@@ -261,3 +261,5 @@ P3 各项的「要你定」按保守可撤回裁定（20:27）：
 - Ruling ⑤-f: PLC 读 values 接单值输入仍是错误、不做上游个数解析 — 新加的 value 覆盖常见用法；代价：手敲 count=1 的 values 会看到一条红
 - Ruling ⑤-g: 显式读实例源标量不提醒，只在拾取器显示名标「（只是排第 1 的）」— sortBy=score 时第 1 个 = 最好的那个是正当用法
 - Ruling ⑤-h: 新增 P3「匹配算子自己的分数项看全部实例（取最低）、逐实例着色与序号」— 两路评审都列 major，属同一类静默；现场没有 numMatches>1，变化面为零
+- [x] ⑤a P0 本提交：FieldDesc 追加 nElemType / strAxis、abi v3；40 个算子声明（listField 批量改写 + 模板 / 判定手改）；PLC 读 values 真列表 + value；
+  类型文字 / 预览 / 悬停；约定成文（spec §5.3、检查清单 11–12、形状匹配 §5.5 附注、SDK）；TestFieldDecl 守护。变异 muts_c5p0 15 条全红；全量 1366；节点健康 PASS

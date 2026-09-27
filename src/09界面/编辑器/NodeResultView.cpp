@@ -42,7 +42,8 @@ void NodeResultView::showRows(const QString& strNode, const QVector<NodeResultRo
         const QString strName = r.strDisplay.isEmpty() ? r.strField : QStringLiteral("%1（%2）").arg(r.strDisplay, r.strField);
         auto* pItem = new QTreeWidgetItem(m_pTree, {strName, r.strType, r.strValue, r.strUnit});
         pItem->setToolTip(0, strNode + QLatin1Char('.') + r.strField);   // 引用时写的就是这个
-        pItem->setToolTip(2, r.strValue);                                 // 长数组预览在悬停里看全一点
+        pItem->setToolTip(2, r.strValueTip.isEmpty() ? r.strValue : r.strValueTip);   // 多值逐个带序号列全（20260928 ZJH ⑤a）
+        if (!r.strTypeTip.isEmpty()) pItem->setToolTip(1, r.strTypeTip);               // 同轴字段同序的说明（⑤a）
     }
     for (int i = 0; i < m_pTree->columnCount(); ++i) m_pTree->resizeColumnToContents(i);   // 填完量一次
 }

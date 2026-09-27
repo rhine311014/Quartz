@@ -94,7 +94,11 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
             const QString strRef = c.strNode + QLatin1Char('.') + c.strField;
             QString strName = c.strDisplay.isEmpty() ? c.strField : QStringLiteral("%1（%2）").arg(c.strDisplay, c.strField);
             if (!c.strUnit.isEmpty()) strName += QStringLiteral(" [%1]").arg(c.strUnit);
-            QStringList lstCols{strName, fieldTypeText(c.nType)};   // 类型写人话（与结果页同一个函数）
+            abi::FieldDesc fdType;   // 20260928 ZJH ⑤a：类型按声明写（多值·小数 / 检查项 …），与结果页同一个函数
+            fdType.strName = c.strField;
+            fdType.nType = c.nType;
+            fdType.nElemType = c.nElemType;
+            QStringList lstCols{strName, fieldTypeText(fdType)};
             if (bShowValue) lstCols << fnValue(strRef);
             auto* pItem = new QTreeWidgetItem(pGroup, lstCols);
             pItem->setData(0, kRoleValue, strRef);

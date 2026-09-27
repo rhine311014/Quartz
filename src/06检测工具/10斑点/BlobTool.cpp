@@ -207,7 +207,7 @@ QVector<abi::FieldDesc> BlobTool::outputFields() const {
             // 20260913 ZJH M6c / A-23：面积占比 = 斑点总面积 ÷ ROI 区域的真实面积。
             // 「有无判定」最直接的形态——占比低于下限即"没装上"
             field("areaRatio", "面积占比", QMetaType::Double),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

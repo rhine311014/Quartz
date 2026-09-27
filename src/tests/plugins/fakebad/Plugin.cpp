@@ -1,4 +1,4 @@
-// 20260903 ZJH 指纹故意不符的插件：nAbiVersion 改成 999，主程序必须跳过它且面板写明「nAbiVersion 1 != 999」
+// 20260903 ZJH 指纹故意不符的插件：nAbiVersion 改成 999，主程序必须跳过它且面板写明「nAbiVersion <当前版本> != 999」（20260928 ZJH 现为 3）
 #include "IToolRegistry.h"
 #include "ToolPluginAbi.h"
 

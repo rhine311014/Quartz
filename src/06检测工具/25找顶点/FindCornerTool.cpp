@@ -51,8 +51,8 @@ QVector<abi::FieldDesc> FindCornerTool::outputFields() const {
             // 不是一回事——后者恒在 [0,90]，分不出 120° 的钝角和 60° 的锐角，而现场要判的正是这个区别
             field("angle", "夹角", QMetaType::Double, "deg"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {

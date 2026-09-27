@@ -36,7 +36,8 @@ void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStri
         // 20260914 ZJH 显示「中文名（字段名）」+ 单位：上位机那头对的是字段名，操作员看的是中文名，两个都要在
         QString strText = f.strDisplay.isEmpty() ? f.strName : QStringLiteral("%1（%2）").arg(f.strDisplay, f.strName);
         if (!f.strUnit.isEmpty()) strText += QStringLiteral(" · %1").arg(f.strUnit);
-        if (f.bMultiRow) strText += QStringLiteral("  [多行]");   // 一次产出多行，收的那头要另有约定
+        // 20260928 ZJH ⑤a：「[多行]」改叫「[多值]」，与选择窗 / 结果页的「多值·小数」同一个词（界面用「个」「值」，不用「件」「实例」）
+        if (f.bMultiRow) strText += QStringLiteral("  [多值]");   // 一次产出多个值，收的那头要另有约定
         auto* pItem = new QListWidgetItem(strText, m_pList);
         pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
         pItem->setCheckState(lstSelected.contains(f.strName) ? Qt::Checked : Qt::Unchecked);

@@ -317,11 +317,11 @@ QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
             // 20260920 ZJH 多模板：这一个实例是**哪个模板**匹到的。单模板时是空串。
             // 下游靠它分流——同一个工位上正面/反面两种来料，判定那一步要按模板名走不同的上下限
             field("templateName", "模板名", QMetaType::QString),
-            field("templateNames", "模板名（全部）", QMetaType::QVariantList, "", true),
-            field("rows", "行（全部）", QMetaType::QVariantList, "px", true), field("cols", "列（全部）", QMetaType::QVariantList, "px", true),
-            field("angles", "角度（全部）", QMetaType::QVariantList, "°", true), field("scores", "分数（全部）", QMetaType::QVariantList, "", true),
-            field("scaleRows", "行尺度（全部）", QMetaType::QVariantList, "", true), field("scaleCols", "列尺度（全部）", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField("templateNames", "模板名（全部）", QMetaType::QString, "", "instance"),
+            listField("rows", "行（全部）", QMetaType::Double, "px", "instance"), listField("cols", "列（全部）", QMetaType::Double, "px", "instance"),
+            listField("angles", "角度（全部）", QMetaType::Double, "°", "instance"), listField("scores", "分数（全部）", QMetaType::Double, "", "instance"),
+            listField("scaleRows", "行尺度（全部）", QMetaType::Double, "", "instance"), listField("scaleCols", "列尺度（全部）", QMetaType::Double, "", "instance"),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 bool ShapeMatchTool::isLegacyModelFile() const { return m_params.modelFile().endsWith(QStringLiteral(".shm"), Qt::CaseInsensitive); }
 QString ShapeMatchTool::assetStem() const {

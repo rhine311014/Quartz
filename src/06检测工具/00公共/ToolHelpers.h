@@ -21,6 +21,7 @@
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QLatin1String>
+#include <QMetaType>   // 20260928 ZJH ⑤a：listField 用 QMetaType::QVariantList
 #include <QPointF>
 #include <QString>
 #include <QStringList>
@@ -62,6 +63,17 @@ inline abi::FieldDesc field(const char* szName, const char* szDisplay, int nType
     f.nType = nType;
     f.strUnit = QLatin1String(szUnit);
     f.bMultiRow = bMulti;
+    return f;
+}
+
+// 20260928 ZJH ⑤a（abi v3）：列表字段的构造糖——nType 固定 QVariantList、bMultiRow 为真，另声明元素类型与平行轴。
+// 约定见架构 spec §5.3「多值约定」：同一节点里轴名相同的列表同序、要么等长要么为空；"instance" 专指三个匹配的逐实例列表；
+// 载荷数组（剖面、边候选、直方图……）轴留空。守护用例 TestFieldDecl 遍历全部算子钉住「列表必声明元素类型、标量不带轴」
+inline abi::FieldDesc listField(const char* szName, const char* szDisplay, int nElemType,
+                                const char* szUnit = "", const char* szAxis = "") {
+    abi::FieldDesc f = field(szName, szDisplay, QMetaType::QVariantList, szUnit, true);
+    f.nElemType = nElemType;
+    f.strAxis = QLatin1String(szAxis);
     return f;
 }
 

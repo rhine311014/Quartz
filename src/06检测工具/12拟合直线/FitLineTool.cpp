@@ -47,11 +47,11 @@ QVector<abi::FieldDesc> FitLineTool::outputFields() const {
             // 量测区（缺省 30）⇒ **30 条**。30 条首尾相接扁平存进 profile，
             // 每条多长由 profileLen 给——界面据此切开叠画（用户 09-22 选的就是叠画：
             // 一眼看得出哪几个量测点没测到边，那正是调阈值时最想知道的事）
-            field("profile", "灰度剖面", QMetaType::QVariantList, "", true),
+            listField("profile", "灰度剖面", QMetaType::Double, "", ""),
             field("profileLen", "每条剖面长度", QMetaType::Int),
-            field("edgePos", "边候选位置", QMetaType::QVariantList, "", true),
-            field("edgeAmp", "边候选幅值", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField("edgePos", "边候选位置", QMetaType::Double, "", ""),
+            listField("edgeAmp", "边候选幅值", QMetaType::Double, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

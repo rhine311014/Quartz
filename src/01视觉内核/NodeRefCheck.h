@@ -35,6 +35,9 @@ enum class FieldKind {
     Other      // 其它
 };
 FieldKind fieldKindOf(const abi::FieldDesc& fd);
+// 20260928 ZJH ⑤a：元素是数值（含 Bool）的列表（FieldDesc::nElemType，abi v3）。判定「多值取法」的拾取器与体检按它收——
+// 检查项 / 叠加（结构）、文本列表、位姿列表都不算
+bool isNumericList(const abi::FieldDesc& fd);
 
 // 20260927 ZJH 问题的级别：Error 会进应用前确认与面板提交闸；Warning 只提示
 enum class RefIssueLevel { Error, Warning };

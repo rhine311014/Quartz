@@ -33,14 +33,14 @@ QVector<abi::FieldDesc> CaliperTool::outputFields() const {
     // 才与 texts/types/items 等其它多行字段一致；原先写成 Double 是笔误
     return {field("value", "量测值", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
             field("edge2Row", "边2行", QMetaType::Double, "px"), field("edge2Col", "边2列", QMetaType::Double, "px"),
-            field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), field("distances", "全部边对宽度", QMetaType::QVariantList, "px", true),
+            field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), listField("distances", "全部边对宽度", QMetaType::Double, "px", "pair"),
             // 20260913 ZJH M6b / U-06 调参辅助：三个列表只在「输出幅值曲线」打开时才写，缺省是空表。
             // x 轴口径统一成**剖面下标**——候选位置与剖面用同一套坐标，界面才能把阈值线、剖面曲线、
             // 候选点画在同一张图上；若候选给的是图像坐标，界面还得自己换算一遍，换算口径一分岔就对不齐
-            field("profile", "灰度剖面", QMetaType::QVariantList, "", true),
-            field("edgePos", "边候选位置", QMetaType::QVariantList, "", true),
-            field("edgeAmp", "边候选幅值", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField("profile", "灰度剖面", QMetaType::Double, "", ""),
+            listField("edgePos", "边候选位置", QMetaType::Double, "", ""),
+            listField("edgeAmp", "边候选幅值", QMetaType::Double, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

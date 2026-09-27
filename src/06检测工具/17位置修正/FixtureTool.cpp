@@ -125,8 +125,8 @@ QVector<abi::FieldDesc> FixtureTool::outputFields() const {
             field("curAngle", "当前角", QMetaType::Double, "°"), field("curScale", "当前尺度", QMetaType::Double),
             field("shift", "偏移量", QMetaType::Double, "px"), field("rotation", "旋转量", QMetaType::Double, "°"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {

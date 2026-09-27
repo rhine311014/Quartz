@@ -1,0 +1,105 @@
+// 20260928 ZJH ⑤a（一图多件铺路）：输出字段声明的守护——多值约定（架构 spec §5.3）全靠声明，漏标 / 标错编得过、跑得通，
+// 只在拾取器、体检、将来逐实例展开时静默走错。这里遍历**全部算子插件**逐字段查。
+//
+// 为什么先断言插件全部加载成功：abi v3 之后没重建的旧插件会在注册之前被点名拒绝（不进注册表），
+// 若不先查这一条，下面的逐字段检查会对「少了的那几个」静默空转（内核评审第 9 条）
+#include <doctest/doctest.h>
+#include "CheckItem.h"
+#include "FieldDesc.h"
+#include "NodeRefCheck.h"   // isNumericList
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include <QCoreApplication>
+#include <QMetaType>
+#include <QSet>
+
+using namespace quartz::vision;
+using namespace quartz::abi;
+
+namespace {
+// 20260928 ZJH 全部算子插件（每个测试进程只加载一次）
+struct AllTools {
+    ToolRegistry registry;
+    QVector<PluginRecord> records;
+    AllTools() {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+        records = host.records();
+    }
+};
+AllTools& all() {
+    static AllTools s_all;
+    return s_all;
+}
+}   // namespace
+
+TEST_CASE("⑤a 字段声明: 算子插件一个不少地加载成功（旧 ABI 的插件被拒时这里先红，下面的检查才不空转）") {
+    for (const PluginRecord& r : all().records) CHECK_MESSAGE(r.bLoaded, (r.strName + QStringLiteral("：") + r.strReason).toStdString());
+    // 20260928 ZJH 钉死个数：加了新算子就改这里（顺带想一想它的列表字段声明对不对）
+    CHECK(all().registry.typeNames().size() == 40);
+}
+
+TEST_CASE("⑤a 字段声明: 列表必声明元素类型、标量不带元素类型与轴、多行标记与列表一致、保留字段是单值") {
+    const QSet<QString> setReserved = {QLatin1String(kFieldOk), QLatin1String(kFieldBranch), QLatin1String(kFieldSkipped),
+                                       QStringLiteral("sourceText")};   // 显示包、引擎、判定、{result} 都直接取 first()
+    int nLists = 0;
+    for (const QString& strType : all().registry.typeNames()) {
+        for (const FieldDesc& fd : all().registry.outputFields(strType)) {
+            const std::string strWho = (strType + QLatin1Char('.') + fd.strName).toStdString();
+            const bool bList = fd.nType == QMetaType::QVariantList;
+            CHECK_MESSAGE(bList == fd.bMultiRow, strWho);   // PLC 读 values 原先 nType=Double 又标多行：拾取器当数值交给判定
+            if (bList) {
+                ++nLists;
+                CHECK_MESSAGE(fd.nElemType != 0, strWho);
+                const bool bNestedOk = fd.nElemType != QMetaType::QVariantList || fd.strName == QLatin1String("bases");
+                CHECK_MESSAGE(bNestedOk, strWho);   // 嵌套列表只给位姿
+            } else {
+                CHECK_MESSAGE(fd.nElemType == 0, strWho);
+                CHECK_MESSAGE(fd.strAxis.isEmpty(), strWho);
+            }
+            if (setReserved.contains(fd.strName)) CHECK_MESSAGE(!bList, strWho);
+        }
+    }
+    CHECK(nLists > 60);   // 36 个节点的检查项 / 叠加 + 各算子的逐个列表：少得离谱说明遍历没走到
+}
+
+TEST_CASE("⑤a 字段声明: instance 轴只在三个实例源上，三个都有；PLC 读有单值 value 与列表 values") {
+    const QSet<QString> setSources = {QStringLiteral("ShapeMatch"), QStringLiteral("NccMatch"), QStringLiteral("DeformableMatch")};
+    QSet<QString> setSeen;
+    for (const QString& strType : all().registry.typeNames()) {
+        for (const FieldDesc& fd : all().registry.outputFields(strType)) {
+            if (fd.strAxis != QLatin1String("instance")) continue;
+            CHECK_MESSAGE(setSources.contains(strType), (strType + QLatin1Char('.') + fd.strName).toStdString());
+            setSeen.insert(strType);
+        }
+    }
+    CHECK(setSeen == setSources);
+    // 形变匹配的单应矩阵只属于第 0 个实例：载荷，不在实例轴上（按算子整体标会标错）
+    for (const FieldDesc& fd : all().registry.outputFields(QStringLiteral("DeformableMatch"))) {
+        if (fd.strName == QLatin1String("hom")) CHECK(fd.strAxis.isEmpty());
+    }
+    bool bValue = false, bValues = false;
+    for (const FieldDesc& fd : all().registry.outputFields(QStringLiteral("PlcRead"))) {
+        if (fd.strName == QLatin1String("value")) { bValue = true; CHECK(fd.nType == QMetaType::Double); }
+        if (fd.strName == QLatin1String("values")) { bValues = true; CHECK(fd.nType == QMetaType::QVariantList); CHECK(fd.nElemType == QMetaType::Double); }
+    }
+    CHECK(bValue);
+    CHECK(bValues);
+}
+
+TEST_CASE("⑤a 字段声明: 数值列表的判据（判定多值取法的拾取器按它收）——数值元素是，文本 / 结构 / 标量不是") {
+    auto find = [](const QString& strType, const QString& strField) {
+        for (const FieldDesc& fd : all().registry.outputFields(strType)) {
+            if (fd.strName == strField) return fd;
+        }
+        FAIL_CHECK((strType + QLatin1Char('.') + strField).toStdString());
+        return FieldDesc();
+    };
+    CHECK(isNumericList(find(QStringLiteral("ShapeMatch"), QStringLiteral("scores"))));
+    CHECK(isNumericList(find(QStringLiteral("CaliperArray"), QStringLiteral("values"))));
+    CHECK_FALSE(isNumericList(find(QStringLiteral("ShapeMatch"), QStringLiteral("templateNames"))));   // 文本列表
+    CHECK_FALSE(isNumericList(find(QStringLiteral("ShapeMatch"), QLatin1String(kFieldItems))));      // 结构列表
+    CHECK_FALSE(isNumericList(find(QStringLiteral("ShapeMatch"), QStringLiteral("score"))));          // 标量
+    CHECK_FALSE(isNumericList(find(QStringLiteral("PlcRead"), QStringLiteral("value"))));
+    CHECK(isNumericList(find(QStringLiteral("PlcRead"), QStringLiteral("values"))));
+}

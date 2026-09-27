@@ -84,13 +84,13 @@ using PlacedRoi = PlacedRect;
 inline PlacedRoi placeRoi(const DataCodeRoi& roi, const HalconCpp::HHomMat2D& hoBase) { return placeRect1Roi(roi, hoBase); }
 }
 QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
-    return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),
+    return {field("text", "码文", QMetaType::QString), listField("texts", "全部码文", QMetaType::QString, "", "code"),
             field("codeType", "类型", QMetaType::QString), field("count", "个数", QMetaType::Double),
             // 20260913 ZJH M6d / A-28：ISO 15415 分级。grade 是最差符号的总评；分项名 / 分项得分
             // 让现场看得出到底是对比度、轴向不均匀还是网格不对——总分只说「不行」
-            field("grade", "质量等级", QMetaType::Double), field("grades", "全部等级", QMetaType::QVariantList, "", true),
-            field("gradeLabels", "分项名", QMetaType::QVariantList, "", true), field("gradeDetail", "分项得分", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field("grade", "质量等级", QMetaType::Double), listField("grades", "全部等级", QMetaType::Double, "", "code"),
+            listField("gradeLabels", "分项名", QMetaType::QString, "", ""), listField("gradeDetail", "分项得分", QMetaType::Double, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 // 20260910 ZJH T2 P1 Task 7：解析 → 在**临时模型**上试下发 → 全通过才提交到成员。
 // 「拒绝时不得让成员处于半改状态」这条裁定在这里是这么落的（本算子的做法，与 ShapeMatchTool 就地重训不同）：

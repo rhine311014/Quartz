@@ -19,7 +19,7 @@ add_library(quartz_abi SHARED
     IInferenceEngine.h
     ICommAccess.h
     ICalibView.h
-    # 20260903 ZJH S1 的 header-only 助手：不进导出表，不改布局，kAbiVersion 保持 2
+    # 20260903 ZJH S1 的 header-only 助手：不进导出表，不改布局，kAbiVersion 不动
     CheckItem.h
     Overlay.h
     PathExpand.h

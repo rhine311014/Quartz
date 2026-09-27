@@ -28,11 +28,13 @@ QVector<abi::FieldDesc> TemplateTool::outputFields() const {
     items.strDisplay = QStringLiteral("检查项");
     items.nType = QMetaType::QVariantList;
     items.bMultiRow = true;
+    items.nElemType = QMetaType::QVariantMap;   // 20260928 ZJH ⑤a（abi v3）：列表字段声明元素类型（检查项是结构）
     abi::FieldDesc overlay;
     overlay.strName = QStringLiteral("overlay");
     overlay.strDisplay = QStringLiteral("叠加");
     overlay.nType = QMetaType::QVariantList;
     overlay.bMultiRow = true;
+    overlay.nElemType = QMetaType::QVariantMap;   // 20260928 ZJH ⑤a：叠加也是结构
     return {elapsed, width, ok, items, overlay};
 }
 

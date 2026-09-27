@@ -85,8 +85,8 @@ QVector<abi::FieldDesc> PixelToPhysicalTool::outputFields() const {
             field("mmPerPixel", "标称比例", QMetaType::Double, "mm/px"),
             field("nonlinear", "非线性标定", QMetaType::Bool),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 // 20260913 ZJH 本工具不吃图，几乎不碰 HALCON——标定的 HALCON 调用都在 ICalibView 的实现里，

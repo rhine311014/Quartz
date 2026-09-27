@@ -52,8 +52,8 @@ QVector<abi::FieldDesc> ImageQualityTool::outputFields() const {
             field("sharpness", "清晰度", QMetaType::Double), field("contrast", "对比度", QMetaType::Double),
             field("mean", "亮度均值", QMetaType::Double), field("deviation", "灰度标准差", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {

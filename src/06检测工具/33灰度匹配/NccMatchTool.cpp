@@ -181,12 +181,12 @@ QVector<abi::FieldDesc> NccMatchTool::outputFields() const {
     return {field("found", "找到", QMetaType::Bool), field("count", "个数", QMetaType::Int),
             field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"),
             field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
-            field("rows", "全部行", QMetaType::QVariantList, "px", true), field("cols", "全部列", QMetaType::QVariantList, "px", true),
-            field("angles", "全部角度", QMetaType::QVariantList, "°", true), field("scores", "全部分数", QMetaType::QVariantList, "", true),
+            listField("rows", "全部行", QMetaType::Double, "px", "instance"), listField("cols", "全部列", QMetaType::Double, "px", "instance"),
+            listField("angles", "全部角度", QMetaType::Double, "°", "instance"), listField("scores", "全部分数", QMetaType::Double, "", "instance"),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {

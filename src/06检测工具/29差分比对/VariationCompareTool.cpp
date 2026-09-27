@@ -32,8 +32,8 @@ QVector<abi::FieldDesc> VariationCompareTool::outputFields() const {
             // 训练张数太少，方差估不准，要么满屏误报要么什么都检不出
             field("trainCount", "训练张数", QMetaType::Int),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 void VariationCompareTool::resetModel() {

@@ -21,8 +21,8 @@ QVector<abi::FieldDesc> FindRectTool::outputFields() const {
             // 而 1/2 是绑在 ROI 的角度方向上的，零件转过来时仍然对应同一条边
             field("length1", "边长1", QMetaType::Double, "px"), field("length2", "边长2", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus FindRectTool::run(abi::ToolContext& ctx) {

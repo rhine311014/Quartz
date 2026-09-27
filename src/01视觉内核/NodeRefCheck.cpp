@@ -653,6 +653,14 @@ FieldKind fieldKindOf(const abi::FieldDesc& fd) {
     }
 }
 
+bool isNumericList(const abi::FieldDesc& fd) {
+    if (fieldKindOf(fd) != FieldKind::List) return false;   // 不是列表
+    // 20260928 ZJH ⑤a：元素类型按与标量同一口径判数值（含 Bool）——借 fieldKindOf 判一个「元素类型的标量」，口径不会走岔
+    abi::FieldDesc elem;
+    elem.nType = fd.nElemType;
+    return fd.nElemType != 0 && fieldKindOf(elem) == FieldKind::Numeric;
+}
+
 QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, const QString& strOnly) {
     Checker checker(flow, registry);
     for (const FlowNode& node : flow.nodes) {

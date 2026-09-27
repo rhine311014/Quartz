@@ -25,6 +25,8 @@ QVector<abi::FieldDesc> JudgeTool::outputFields() const {
     for (int i = 1; i <= JudgeParams::kRules; ++i) vec.push_back(field(QStringLiteral("rule%1Value").arg(i).toUtf8().constData(), "规则值", QMetaType::Double));
     vec.push_back(field(abi::kFieldItems, "检查项", QMetaType::QVariantList, true));
     vec.push_back(field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, true));
+    vec[vec.size() - 2].nElemType = QMetaType::QVariantMap;   // 20260928 ZJH ⑤a（abi v3）：检查项 / 叠加是结构列表
+    vec.last().nElemType = QMetaType::QVariantMap;
     return vec;
 }
 abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {

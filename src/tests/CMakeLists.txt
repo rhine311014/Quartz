@@ -389,6 +389,8 @@ add_executable(quartz_tests
     TestNodeRefs.cpp
     # 20260927 ZJH ②：节点参数引用的编辑期体检（每条规则正反例、随仓库方案零误报、种类守护、按有效值改写）
     TestNodeRefCheck.cpp
+    # 20260928 ZJH ⑤a：输出字段声明守护（插件全加载、列表必声明元素类型、实例轴名单、保留字段单值）
+    TestFieldDecl.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛

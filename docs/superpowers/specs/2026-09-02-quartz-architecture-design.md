@@ -250,11 +250,29 @@ struct FieldDesc {
     QString strDisplay;   // 显示名
     int     nType;        // QMetaType::Type
     QString strUnit;
-    bool    bMultiRow = false;  // 一次可输出 N 行
+    bool    bMultiRow = false;  // 一次可输出 N 行（= nType 是 QVariantList）
+    int     nElemType = 0;      // 20260928 ⑤a（abi v3）：列表字段的元素类型；标量恒 0
+    QString strAxis;            // 20260928 ⑤a（abi v3）：平行列表的轴名；空 = 独立列表
 };
 ```
 
 `ResultTable`：键固定为 `节点名.字段名`；标量表的值一律 `QVariantList`（单值即 N=1）；坐标系表存 `HHomMat2D`；图像表存 `HImage`；点云表只留槽位。每次运行新建一张表，由工位线程独占写，运行结束后整表冻结进 `RunRecord`，因此表本身不加锁。
+
+**多值约定（2026-09-28 ⑤a，一图多件铺路；设计稿 docs/handoff-wip/design_perinstance.md 修订 v2）**：
+
+1. **列表字段自描述**：值是列表的字段 `nType = QVariantList`、`bMultiRow = true`，并声明元素类型 `nElemType`
+   （Double / QString / QVariantMap（检查项、叠加）/ QVariantList（位姿六元组））。标量字段 `nElemType = 0`、`strAxis` 空。
+2. **平行列表**：同一节点里 `strAxis` 相同的列表**同序，要么等长、要么为空**（空 = 这一轮没产出），同一下标是同一个目标。
+   轴按字段给：三个匹配的逐实例列表 `instance`；一维码 / 二维码 `code`；卡尺阵列 `caliper`；划痕 `scratch`；卡尺边对 `pair`；PLC 读 `reading`。
+   载荷数组（剖面、边候选、直方图、单应矩阵、最差码的分项）无轴。
+3. **标量字段 = 排序后第 1 个**：三个匹配按 sortBy 排序后的第 1 个（取代形状匹配 spec §5.5「实例 1」的写法，口径不变）；
+   一维码 / 二维码按解码顺序的第 1 个。`count` / `found` 是全部的汇总。
+4. **节点 `ok` 与保留字段（ok / branch / skipped / sourceText）永远是单值**。
+5. **列表不接单值输入**：判定规则（单值取法）、PLC 写、发送模板、像素转物理的取值字段、位置修正的角度字段接到列表——
+   编辑期是错误，运行期出声失败，绝不取第一个。判定可以选「多值取法」（每个都在限内 / 取最小 / 取最大）；条件节点有「第几个值」。
+6. **变长对齐**：实例列表长度 = 这一帧找到的个数，缺件时下标整体平移，不占位。
+   （占位约定——数值 NaN、其余无效 QVariant、实例 ok 占位 false——留给将来「固定穴位」，本期不实现。）
+7. 检查项目前每节点少量汇总；将来逐实例展开后同一节点会有多条同名检查项，宿主接口不要按（节点, 名字）去重（SDK.md）。
 
 ### 5.4 Flow 与 FlowEngine
 

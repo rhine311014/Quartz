@@ -215,13 +215,13 @@ QVector<abi::FieldDesc> DeformableMatchTool::outputFields() const {
     return {field("found", "找到", QMetaType::Bool), field("count", "个数", QMetaType::Int),
             field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"),
             field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
-            field("rows", "全部行", QMetaType::QVariantList, "px", true), field("cols", "全部列", QMetaType::QVariantList, "px", true),
-            field("scores", "全部分数", QMetaType::QVariantList, "", true),
-            field("hom", "单应矩阵", QMetaType::QVariantList, "", true),
+            listField("rows", "全部行", QMetaType::Double, "px", "instance"), listField("cols", "全部列", QMetaType::Double, "px", "instance"),
+            listField("scores", "全部分数", QMetaType::Double, "", "instance"),
+            listField("hom", "单应矩阵", QMetaType::Double, "", ""),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {

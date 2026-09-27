@@ -17,11 +17,11 @@ inline PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBas
 QVector<abi::FieldDesc> ScratchLinesTool::outputFields() const {
     return {field("count", "条数", QMetaType::Double), field("maxLength", "最长", QMetaType::Double, "px"),
             field("totalLength", "总长", QMetaType::Double, "px"), field("maxWidth", "最宽", QMetaType::Double, "px"),
-            field("lengths", "各条长度", QMetaType::QVariantList, "px", true), field("widths", "各条平均宽", QMetaType::QVariantList, "px", true),
-            field("rows", "各条中心行", QMetaType::QVariantList, "", true), field("cols", "各条中心列", QMetaType::QVariantList, "", true),
+            listField("lengths", "各条长度", QMetaType::Double, "px", "scratch"), listField("widths", "各条平均宽", QMetaType::Double, "px", "scratch"),
+            listField("rows", "各条中心行", QMetaType::Double, "", "scratch"), listField("cols", "各条中心列", QMetaType::Double, "", "scratch"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {

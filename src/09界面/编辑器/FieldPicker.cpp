@@ -1,5 +1,6 @@
 #include "FieldPicker.h"
 
+#include "CheckItem.h"      // 20260928 ZJH ⑤a：kFieldItems / kFieldOverlay（类型列写「检查项」「叠加」）
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：数值口径与引用体检共用 fieldKindOf
 #include "NodeRefs.h"
 
@@ -53,6 +54,7 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
             c.strDisplay = fd.strDisplay;
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
+            c.nElemType = fd.nElemType;   // 20260928 ZJH ⑤a：类型列按声明写「多值·小数」
             c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;   // 20260927 ZJH ②：与引用体检同一口径（含 Bool）
             if (bNumericOnly && !c.bNumeric) continue;
             // 20260927 ZJH ④：条件源不列图像 / 坐标系（与体检的「标量」同一口径：fieldKindOf 判）
@@ -97,6 +99,31 @@ QString fieldTypeText(int nType) {
     }
 }
 
+QString fieldTypeText(const abi::FieldDesc& fd) {
+    if (fd.nType != QMetaType::QVariantList) return fieldTypeText(fd.nType);   // 标量：老口径
+    if (fd.strName == QLatin1String(abi::kFieldItems)) return QStringLiteral("检查项");
+    if (fd.strName == QLatin1String(abi::kFieldOverlay)) return QStringLiteral("叠加");
+    if (fd.nElemType == QMetaType::QVariantList) return QStringLiteral("多值·位姿");   // 元素是六元组（bases）
+    if (fd.nElemType == 0 || fd.nElemType == QMetaType::QVariantMap) return QStringLiteral("多值");
+    return QStringLiteral("多值·%1").arg(fieldTypeText(fd.nElemType));   // 多值·小数 / 多值·文字 …
+}
+
+QString scalarListing(const QVariantList& lst) {
+    // 20260928 ZJH ⑤a：逐个带序号（1 起，与匹配轮廓上标的序号对上），最多列 64 个，其余报个数
+    constexpr int kMax = 64;
+    if (lst.isEmpty()) return QString();
+    const int nFirstType = lst.first().typeId();
+    if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QString();   // 结构 / 位姿：逐个转文字是空串，不列
+    QStringList lstLines;
+    for (int i = 0; i < lst.size() && i < kMax; ++i) {
+        bool bOk = false;
+        const double d = lst.at(i).toDouble(&bOk);
+        lstLines << QStringLiteral("%1：%2").arg(i + 1).arg(bOk ? QString::number(d, 'g', 6) : lst.at(i).toString());
+    }
+    if (lst.size() > kMax) lstLines << QStringLiteral("…等 %1 个").arg(lst.size() - kMax);
+    return lstLines.join(QLatin1Char('\n'));
+}
+
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
                                       const QHash<QString, QVariantList>& mapScalars) {
     QVector<NodeResultRow> vec;
@@ -104,11 +131,20 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
         NodeResultRow r;
         r.strField = fd.strName;
         r.strDisplay = fd.strDisplay;
-        r.strType = fieldTypeText(fd.nType);
+        r.strType = fieldTypeText(fd);   // 20260928 ZJH ⑤a：按声明写（多值·小数 / 检查项 …）
         r.strUnit = fd.strUnit;
         const auto it = mapScalars.constFind(strNode + QLatin1Char('.') + fd.strName);
         r.bHasValue = (it != mapScalars.constEnd() && !it->isEmpty());
         r.strValue = r.bHasValue ? scalarPreview(*it) : QStringLiteral("—");
+        if (r.bHasValue && it->size() > 1) r.strValueTip = scalarListing(*it);   // 20260928 ZJH ⑤a：悬停逐个带序号列全
+        // 20260928 ZJH ⑤a：同轴的其它字段（同序、第 i 个是同一个目标）写进类型列的悬停
+        if (!fd.strAxis.isEmpty()) {
+            QStringList lstPeers;
+            for (const abi::FieldDesc& other : vecFields) {
+                if (other.strName != fd.strName && other.strAxis == fd.strAxis) lstPeers << QStringLiteral("「%1」").arg(other.strDisplay.isEmpty() ? other.strName : other.strDisplay);
+            }
+            if (!lstPeers.isEmpty()) r.strTypeTip = QStringLiteral("与%1同序：第 i 个是同一个目标（找到几个就几个，没产出时为空）").arg(lstPeers.join(QStringLiteral("、")));
+        }
         vec.push_back(r);
     }
     return vec;
@@ -116,6 +152,9 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
 
 QString scalarPreview(const QVariantList& lst) {
     if (lst.isEmpty()) return QStringLiteral("—");
+    // 20260928 ZJH ⑤a：元素是结构（检查项 / 叠加）或嵌套列表（位姿）时逐个转文字全是空串，原先显示成「, , （共 3 个）」——只报个数
+    const int nFirstType = lst.first().typeId();
+    if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QStringLiteral("（共 %1 个）").arg(lst.size());
     auto one = [](const QVariant& v) {
         bool bOk = false;
         const double d = v.toDouble(&bOk);

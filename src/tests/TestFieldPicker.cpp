@@ -120,6 +120,43 @@ TEST_CASE("B2 选字段: 试跑值预览") {
     CHECK(scalarPreview({QStringLiteral("abc")}) == QStringLiteral("abc"));
     CHECK(scalarPreview({1, 2, 3, 4}) == QStringLiteral("1, 2, 3 …（共 4 个）"));
     CHECK(scalarPreview({1, 2}) == QStringLiteral("1, 2（共 2 个）"));
+    // 20260928 ZJH ⑤a：结构元素（检查项 / 叠加）与嵌套列表（位姿）只报个数——原先逐个转文字是空串，显示成「, , （共 3 个）」
+    CHECK(scalarPreview({QVariantMap{{"a", 1}}, QVariantMap{{"a", 2}}}) == QStringLiteral("（共 2 个）"));
+    QVariantList lstNested;                        // 别写成 {QVariantList{1, 2}}：单元素同类型的花括号是拷贝构造，得到的是 {1, 2}
+    lstNested << QVariant(QVariantList{1, 2});
+    CHECK(scalarPreview(lstNested) == QStringLiteral("（共 1 个）"));
+    // 悬停逐个带序号列全（与匹配轮廓上的序号对上）；结构元素不列
+    CHECK(scalarListing({0.9, 0.8, 0.7, 0.6}) == QStringLiteral("1：0.9\n2：0.8\n3：0.7\n4：0.6"));
+    CHECK(scalarListing({QVariantMap{{"a", 1}}}).isEmpty());
+}
+
+TEST_CASE("⑤a 类型文字按声明写：多值·小数 / 多值·文字 / 检查项 / 叠加 / 多值·位姿；标量同老口径") {
+    auto fd = [](const char* szName, int nType, int nElem) {
+        quartz::abi::FieldDesc f;
+        f.strName = QLatin1String(szName);
+        f.nType = nType;
+        f.nElemType = nElem;
+        return f;
+    };
+    CHECK(fieldTypeText(fd("scores", QMetaType::QVariantList, QMetaType::Double)) == QStringLiteral("多值·小数"));
+    CHECK(fieldTypeText(fd("texts", QMetaType::QVariantList, QMetaType::QString)) == QStringLiteral("多值·文字"));
+    CHECK(fieldTypeText(fd("items", QMetaType::QVariantList, QMetaType::QVariantMap)) == QStringLiteral("检查项"));
+    CHECK(fieldTypeText(fd("overlay", QMetaType::QVariantList, QMetaType::QVariantMap)) == QStringLiteral("叠加"));
+    CHECK(fieldTypeText(fd("bases", QMetaType::QVariantList, QMetaType::QVariantList)) == QStringLiteral("多值·位姿"));
+    CHECK(fieldTypeText(fd("score", QMetaType::Double, 0)) == QStringLiteral("小数"));
+    // 结果页：多值的悬停列全、同轴字段的类型列悬停说同序
+    quartz::abi::FieldDesc rows = fd("rows", QMetaType::QVariantList, QMetaType::Double);
+    rows.strDisplay = QStringLiteral("行（全部）"); rows.strAxis = QStringLiteral("instance");
+    quartz::abi::FieldDesc cols = fd("cols", QMetaType::QVariantList, QMetaType::Double);
+    cols.strDisplay = QStringLiteral("列（全部）"); cols.strAxis = QStringLiteral("instance");
+    QHash<QString, QVariantList> mapVals;
+    mapVals.insert(QStringLiteral("匹配.rows"), {1.0, 2.0});
+    const QVector<NodeResultRow> vecRows = nodeResultRows(QStringLiteral("匹配"), {rows, cols}, mapVals);
+    REQUIRE(vecRows.size() == 2);
+    CHECK(vecRows[0].strType == QStringLiteral("多值·小数"));
+    CHECK(vecRows[0].strValueTip == QStringLiteral("1：1\n2：2"));
+    CHECK(vecRows[0].strTypeTip.contains(QStringLiteral("「列（全部）」")));
+    CHECK(vecRows[1].strValueTip.isEmpty());   // 没值：不列
 }
 
 // 20260925 ZJH P3 复查 R7：判定「参与节点」空 = 全部上游。修复前选择窗打开时一个都不勾（与实际相反），

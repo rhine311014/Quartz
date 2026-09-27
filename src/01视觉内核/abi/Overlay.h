@@ -11,7 +11,7 @@ enum class OverlayKind  { Polyline, Circle, Rect, Text };
 enum class OverlayColor { Ok, Ng, Info };   // 20260903 ZJH 语义色不是 RGB：界面定绿/红/青，算子只说「这是通过的还是不通过的」
 
 // 20260903 ZJH 叠加图元（S1 设计 §2.3）：算子在 run() 里把 XLD 轮廓用 get_contour_xld 抽成点序列放进来，主线程永远看不到
-// HALCON 对象；坐标是原图像素坐标（col = x, row = y）。header-only，不进 abi 导出表（kAbiVersion 保持 2）
+// HALCON 对象；坐标是原图像素坐标（col = x, row = y）。header-only，不进 abi 导出表（kAbiVersion 不动）
 struct OverlayItem {
     QString          strNode;                          // 打包时填
     OverlayKind      kind = OverlayKind::Polyline;
