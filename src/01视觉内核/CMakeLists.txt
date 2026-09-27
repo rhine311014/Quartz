@@ -89,6 +89,12 @@ add_library(quartz_vision STATIC
     RuntimeStats.h
     Solution.h
     Solution.cpp
+    # 20260927 ZJH ②-V1：方案 / 流程 / 配方文件的格式版本（比程序新就拒绝）
+    FileFormat.h
+    FileFormat.cpp
+    # 20260927 ZJH ②：节点参数引用的编辑期体检（画布角标、属性面板、应用前确认、装载日志共用）
+    NodeRefCheck.h
+    NodeRefCheck.cpp
     # 20260914 ZJH M1-T2（D4：方案编号制）：方案库的纯逻辑层——扫目录、读名片、定编号。
     # recipeNo 是上位机换型号与方案的一一对应关系，答错一个数产线就拿错配方测错件；
     # 判据摘出来才测得住重号与"新增方案不许挤走别人的号"这两条（见 TestRecipeCatalog.cpp）

@@ -20,6 +20,7 @@ class Solution {
 public:
     using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
 
+    // 20260927 ZJH ②-V1：读进来时文件的格式版本（比本程序新的在 fromJson 就被拒绝）；写出一律写本程序的 kFileFormatVersion
     int                 nVersion = 1;
     QString             strName;
     QVector<StationDef> stations;

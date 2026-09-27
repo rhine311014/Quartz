@@ -22,7 +22,7 @@ bool ParamSnapshots::take(const vision::Solution& sol, const QString& strStation
     return true;   // 记下了
 }
 
-int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry) const {
+int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched) const {
     int nDone = 0;   // 写回成功的键数
     // 20260925 ZJH 每份快照只退它自己那个节点——这正是修掉的缺陷（原先拿一份快照去退"当前节点"）
     for (const Snap& s : m_vecSnaps) {
@@ -57,11 +57,13 @@ int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& 
         // 20260925 ZJH 只写真的变过的键（判据在纯函数 abi::paramsToRollback，有单元用例）。
         // 先算出整张表再写：setParam 会改 pNode->params，边迭代边改同一份容器不安全
         const QVariantMap mapBack = abi::paramsToRollback(snapNorm, curNorm);
+        const int nBefore = nDone;   // 本节点写回前的计数（写回过至少一个键才算碰过它）
         for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {
             QString strErr;
             QStringList lstFixes;
             if (sol.setParam(s.strStation, s.strNode, it.key(), it.value(), registry, &strErr, &lstFixes)) {
                 ++nDone;
+                if (pTouched && nDone == nBefore + 1) pTouched->push_back({s.strStation, s.strNode});   // 20260927 ZJH ② 复查 R2（K17）
             } else {
                 QZ_LOGW("NodeSetupWindow", QStringLiteral("回滚参数 %1/%2.%3 失败（继续退其余的）：%4")
                                                .arg(s.strStation, s.strNode, it.key(), strErr));

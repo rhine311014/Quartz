@@ -124,3 +124,25 @@ TEST_CASE("FlowClipboard A3b: 粘贴集内部的引用跟着改名，指向集�
     CHECK(m.flow().nodes.size() == 3);
 }
 
+// 20260927 ZJH ②：复制来的参数可能是稀疏的（找圆没写 imageFrom，靠缺省读「图像源.image」）。
+// 粘贴「图像源 + 找圆」得到「图像源 2 + 找圆 2」时，找圆 2 原先仍读原来那台相机——现在按有效值改写
+TEST_CASE("② 粘贴按有效值改写：稀疏的找圆读粘贴出来的那个图像源") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString src = m.addNode(QStringLiteral("ImageSource"), QStringLiteral("图像源"), 0, 0);
+    const QString circle = m.addNode(QStringLiteral("FindCircle"), QStringLiteral("找圆"), 100, 0);
+    QString strErr;
+    REQUIRE(m.connect(src, circle, &strErr));
+    // 做成稀疏：把 addNode 填的规格缺省 imageFrom 拿掉（随仓库发的方案就是这样）
+    const quartz::abi::ParamSet psFull = m.flow().node(circle)->params;
+    quartz::abi::ParamSet ps;
+    for (const QString& strKey : psFull.keys()) {
+        if (strKey != QLatin1String("imageFrom")) ps.set(strKey, psFull.value(strKey));
+    }
+    REQUIRE(m.restoreNodeParams(circle, ps));
+    const QStringList lstNew = pasteFlowNodes(m, encodeFlowNodes(m.flow(), {src, circle}), 40, 40);
+    REQUIRE(lstNew.size() == 2);
+    const FlowNode* pNewCircle = m.flow().node(lstNew.at(1));
+    REQUIRE(pNewCircle != nullptr);
+    CHECK(pNewCircle->params.value(QStringLiteral("imageFrom")).toString() == lstNew.at(0) + QStringLiteral(".image"));
+}

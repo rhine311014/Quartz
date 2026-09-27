@@ -1,6 +1,9 @@
 #include "PropertyPanel.h"
 #include "FieldPickerDialog.h"   // 20260925 ZJH B2：引用参数的「选…」
 #include "NodeRefs.h"            // 20260925 ZJH B2：NodeRefFormat
+#include "NodeRefCheck.h"        // 20260927 ZJH ②：提交前引用闸、常驻引用问题行
+#include "PermGuard.h"           // 20260927 ZJH ②：没有改参权限时不摆「仍然写入」（让模型的权限闸照常拒）
+#include <QEvent>
 
 #include "Paths.h"   // 20260918 ZJH P2：路径框的兜底起始目录 = recipes
 
@@ -28,6 +31,20 @@
 
 namespace quartz::ui {
 namespace {
+
+// 20260927 ZJH ②：引用类下拉（输入图键）没焦点时不吃滚轮——滚动属性表经过它，选中项会被滚轮换掉并立刻热更新到产线
+//（顶栏配方下拉早就挡过同一个坑）。有焦点时照常：用户点进去再滚是有意的
+class WheelGuard : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* pObj, QEvent* pEvent) override {
+        if (pEvent->type() == QEvent::Wheel) {
+            auto* pWidget = qobject_cast<QWidget*>(pObj);
+            if (pWidget && !pWidget->hasFocus()) { pEvent->ignore(); return true; }   // 吞掉，交给外层滚动
+        }
+        return QObject::eventFilter(pObj, pEvent);
+    }
+};
 
 // 20260904 ZJH 按键在当前行集合里找一行：commitFromEditor 回写编辑器、Roi 摘要重绘都要知道这一行的 ParamType/
 // Roi 形状，而 commitFromEditor 本身只收到 key 和 value，没有整行——找不到时返回空指针，调用方各自跳过回写
@@ -180,7 +197,29 @@ bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& str
     return true;
 }
 
+// 20260927 ZJH ② 复查 C14：引用问题逐条「· 」成行，最多列 kMaxLines 条，其余只报条数。自动换行的标签每多一行就抬高面板的
+// 最小高度，而面板嵌在全屏主窗口的等拉伸网格里——三十行的 PLC 分配表全悬空时会把窗口撑出屏幕（记忆「无边框全屏窗口被撑出屏幕」）
+QString cappedIssueLines(const QStringList& lst) {
+    constexpr int kMaxLines = 6;   // 面板里最多列几条；应用确认框另有 12 条的上限（对话框高度的余量大得多）
+    QStringList lstShown;
+    for (int i = 0; i < lst.size() && i < kMaxLines; ++i) lstShown << QStringLiteral("· %1").arg(lst.at(i));
+    if (lst.size() > kMaxLines) lstShown << QStringLiteral("…另有 %1 条").arg(lst.size() - kMaxLines);   // 其余只报条数
+    return lstShown.join(QLatin1Char('\n'));   // 每条一行
+}
+
 }   // namespace
+
+void PropertyPanel::discardPendingForce() {
+    const bool bHadPending = !m_pendingForce.strKey.isEmpty();   // 此刻是否挂着一次被拦下的提交
+    m_pForceWrite->hide();
+    m_pendingForce = PendingForce();
+    if (bHadPending) {
+        // 那句「没有写入…可点仍然写入」是为那次提交说的：提交作废，这句也收掉（别的提示不动）
+        m_hintKind = HintKind::None;
+        m_pHint->clear();
+        applyHintColor();
+    }
+}
 
 PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent)
     : QWidget(pParent), m_solution(solution), m_registry(registry) {
@@ -218,7 +257,29 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     // 20260904 ZJH 同上：拒绝原因来自 Solution::setParam 拼的错误文案，理论上是程序自己生成的文本，但拼接过程中
     // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
     m_pHint->setTextFormat(Qt::PlainText);
-    pLayout->addWidget(m_pHint);
+    // 20260927 ZJH ②：提示条右侧的「仍然写入」——引用闸拦下提交时才出现
+    m_pForceWrite = new QPushButton(QStringLiteral("仍然写入"), this);
+    m_pForceWrite->hide();
+    connect(m_pForceWrite, &QPushButton::clicked, this, [this] {
+        const PendingForce pending = m_pendingForce;
+        m_pForceWrite->hide();
+        m_pendingForce = PendingForce();
+        // 面板已经换了节点（或工位）：那次提交没有意义了
+        if (pending.strKey.isEmpty() || pending.strStation != m_model.station() || pending.strNode != m_model.node()) return;
+        m_bBypassRefGate = true;
+        commitFromEditor(pending.strKey, pending.value);
+        m_bBypassRefGate = false;
+    });
+    auto* pHintRow = new QHBoxLayout();
+    pHintRow->setContentsMargins(0, 0, 0, 0);
+    pHintRow->addWidget(m_pHint, 1);
+    pHintRow->addWidget(m_pForceWrite, 0, Qt::AlignTop);
+    pLayout->addLayout(pHintRow);
+    // 20260927 ZJH ②：常驻的引用问题行（运行中的方案里本节点的引用问题；没有就空着）
+    m_pRefNote = new QLabel(this);
+    m_pRefNote->setWordWrap(true);
+    m_pRefNote->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pRefNote);
 
     // 20260914 ZJH M0（缺口存档 U-09）：订阅主题变更，切深浅时把提示条重新上一遍色。
     // 为什么非订阅不可——提示条的红/橙是 showCorrections 手写的**行内样式表**（`color: #rrggbb`，取自
@@ -230,6 +291,8 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
 }
 
 void PropertyPanel::showNode(const QString& strStation, const QString& strNode) {
+    // 20260927 ZJH ② 复查 C12：真换了目标，上一个节点被拦下的提交连同那句红字一起作废（原先按钮收了、红字还挂在新节点下面）
+    if (strStation != m_model.station() || strNode != m_model.node()) discardPendingForce();
     // 20260904 ZJH 空节点名 = 清空：外层切工位时用空节点名调这里，先收起旧节点的属性表
     m_model.setNode(m_solution, m_registry, strStation, strNode);
     rebuild();
@@ -252,6 +315,7 @@ QSize PropertyPanel::minimumSizeHint() const {
 
 void PropertyPanel::setReadOnly(bool bReadOnly) {
     if (m_bReadOnly == bReadOnly) return;   // 20260907 ZJH 没变化不用重建，避免无谓的整树重造
+    discardPendingForce();   // 20260927 ZJH ② 复查 C12：切只读（降权）时被拦下的那次提交作废，不能留着给下一个人点
     m_bReadOnly = bReadOnly;
     rebuild();   // 20260907 ZJH 模式切换要立刻反映在树上，不等下一次 showNode/refresh
 }
@@ -269,6 +333,10 @@ void PropertyPanel::rebuild() {
     // 20260904 ZJH 标题先按当前 station()/node() 写好：节点名为空时明确提示"未选中节点"，非空时"<工位> / <节点>"
     m_pTitle->setText(m_model.node().isEmpty() ? QStringLiteral("未选中节点")
                                                 : QStringLiteral("%1 / %2").arg(m_model.station(), m_model.node()));
+    refreshRefNote();   // 20260927 ZJH ②：换节点 / 刷新时常驻引用问题行跟着重算（没有节点时清空）
+    if (m_pendingForce.strStation != m_model.station() || m_pendingForce.strNode != m_model.node()) discardPendingForce();   // 换了节点：上一个节点被拦下的提交作废
+    // 20260927 ZJH ② 复查 R2（K12）：同一节点，但那个键已被外部改过（refresh 重读方案后值变了）——被拦下的那次提交是对旧状态说的，作废
+    else if (!m_pendingForce.strKey.isEmpty() && m_model.value(m_pendingForce.strKey) != m_pendingForce.varShown) discardPendingForce();
     if (m_model.node().isEmpty()) return;   // 20260904 ZJH 没有节点：树留空，标题已经写好，不用往下建树
 
     // 20260904 ZJH 层的显示顺序固定为 现场/判定/专家/显示（设计 §6.1）。核实：本工程唯一的 ParamTier 定义
@@ -581,6 +649,11 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         // 用"看得出不对劲的空白"替换"看不出是假的第 0 项"，不强行选一个假值
         pWidget->setCurrentIndex(nIndex);
         const QString strKey = row.strKey;
+        // 20260927 ZJH ②：引用类下拉（输入图键）没焦点时不吃滚轮，见 WheelGuard
+        if (strKey == QLatin1String("imageFrom") || strKey == QLatin1String("imageFromB")) {
+            pWidget->setFocusPolicy(Qt::StrongFocus);
+            pWidget->installEventFilter(new WheelGuard(pWidget));
+        }
         connect(pWidget, &QComboBox::currentIndexChanged, this, [this, pWidget, strKey](int) {
             // 20260904 ZJH currentIndexChanged(int)：用户选中新项时触发（代码调用 setCurrentIndex 也会触发，
             // 所以上面设初值必须在这个 connect 之前，否则这里会把初值当成一次"用户提交"打进去）
@@ -635,6 +708,25 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
         // 比较规则本身在 PropertyModel.h/.cpp（纯逻辑，被 TestPropertyModel 的用例钉住）
         if (sameAsRowValue(*pRowBefore, value)) return;
     }
+    // 20260927 ZJH ②：引用闸。面板提交**直接热更新到在跑的产线**（不经「应用」），是引用写入的主路径——
+    // 这一下若新引入了引用错误（原有的不算），先不写：编辑器回到旧值，提示条说原因，摆一颗「仍然写入」。
+    // **不弹模态框**：这里常在失焦 / 切窗触发的嵌套事件循环里（PropertyModel::commit 与节点设置窗口都为此不弹框）
+    if (!m_bBypassRefGate && PermGuard::instance().can(Capability::EditParams)) {
+        const QStringList lstNewErrors = newRefErrorsFor(strKey, value);
+        if (!lstNewErrors.isEmpty()) {
+            if (QWidget* pEditor = m_mapEditors.value(strKey, nullptr)) {
+                if (const PropertyRow* pRow = findRow(vecBefore, strKey)) writeBack(pEditor, *pRow, m_model.value(strKey));
+            }
+            // 20260927 ZJH ② 复查 R2（K12）：连同此刻面板上这个键的值一起记——外部（节点设置窗口 / 运行画面 / 粘贴参数）
+            // 改了它之后，这次被拦下的旧值再点「仍然写入」就会盖掉别人刚写好的新值
+            m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value, m_model.value(strKey)};
+            m_hintKind = HintKind::Rejected;
+            m_pHint->setText(QStringLiteral("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
+            applyHintColor();
+            m_pForceWrite->show();
+            return;
+        }
+    }
     QString strErr;
     QStringList lstFixes;
     // 20260904 ZJH 提交的唯一通路：PropertyModel::commit 内部转 Solution::setParam，校验/钳制/置脏/回调工位全在
@@ -652,6 +744,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
     if (pEditor && pRow) writeBack(pEditor, *pRow, m_model.value(strKey));
 
     if (!bCommitted) return;   // 20260904 ZJH 拒绝：方案和模型都没变，没有下游要通知，到此为止
+    refreshRefNote();   // 20260927 ZJH ②：提交后本节点的引用问题可能变了
     emit paramCommitted(strKey);
     // 20260904 ZJH 依赖键变化可能让别的行的可见性跟着变（isVisible 靠依赖键的当前值判断 lstShowWhen）：只要有别的
     // 行 strDependKey 指向这个刚提交的键，就整树重建——新可见的行带着当前值出现，刚变不可见的行消失
@@ -668,7 +761,63 @@ void PropertyPanel::setHiddenTiers(const QSet<abi::ParamTier>& setTiers) {
     rebuild();
 }
 
+QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant& value) const {
+    const vision::StationDef* pDef = m_solution.station(m_model.station());
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_model.node()) : nullptr;
+    if (!pNode) return {};
+    bool bSlot = false;   // 只有引用类的键才过闸：别的参数改了也不会让引用出错
+    for (const vision::NodeRefSlot& slot : vision::refSlotsFor(pNode->strType)) bSlot = bSlot || slot.strKey == strKey;
+    if (!bSlot) return {};
+    // 提交前的问题当底：只拦**新引入**的错误——原有的只提示，不然逐个修多目标引用时，改好一个就被剩下的拦住
+    // 20260927 ZJH ② 复查 C2/C8：差集改用 newRefErrors（之前只是提示的、现在成了错误，算新引入），与应用前确认同一口径
+    // 20260927 ZJH ② 复查 R2（K1）：比**整份流程**，不再只看被编辑的键——清空规则 1 的最后一侧时，新错误（EmptyRuleRef）挂在
+    // 读它的 rule2Left 上，别的判定读它时挂在别的节点上，按键过滤两头都丢，闸放行直接热更新进产线。
+    // 前后只差这一个键，别处原有的问题两边身份相同，天然不算新引入。唯一例外是「只填一侧」：它挂在**空着的那一侧**，
+    // 先填左、再填右的正常录入会在填第一半时被另一侧拦住——所以 OneSided 只认挂在被编辑键上的
+    const auto fnGate = [&strKey, this](const QVector<vision::RefIssue>& vec) {
+        QVector<vision::RefIssue> vecOut;
+        for (const vision::RefIssue& i : vec) {
+            if (i.code == vision::RefIssueCode::OneSided && (i.strNode != m_model.node() || i.strKey != strKey)) continue;
+            vecOut.push_back(i);
+        }
+        return vecOut;
+    };
+    const QVector<vision::RefIssue> vecBefore = fnGate(vision::checkNodeRefs(pDef->flow, m_registry));
+    vision::Flow flowAfter = pDef->flow;
+    flowAfter.node(m_model.node())->params.set(strKey, value);
+    const QVector<vision::RefIssue> vecAfter = fnGate(vision::checkNodeRefs(flowAfter, m_registry));
+    QStringList lst;
+    for (const vision::RefIssue& i : vision::newRefErrors(vecBefore, vecAfter)) {
+        // 本节点键上的照旧只说原因；落在别的键 / 别的节点上的带上持有者与参数名，不然看不出说的是哪一处
+        QString strLine = (i.strNode == m_model.node() && i.strKey == strKey) ? i.strText : vision::describeRefIssue(i, flowAfter, m_registry);
+        // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用
+        if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
+            strLine += QStringLiteral("（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）");
+        lst << strLine;
+    }
+    return lst;
+}
+
+void PropertyPanel::refreshRefNote() {
+    m_bRefNoteError = false;
+    const vision::StationDef* pDef = m_solution.station(m_model.station());
+    if (m_model.node().isEmpty() || !pDef || !pDef->flow.node(m_model.node())) { m_pRefNote->clear(); applyHintColor(); return; }
+    QStringList lst;
+    for (const vision::RefIssue& i : vision::checkNodeRefs(pDef->flow, m_registry, m_model.node())) {
+        m_bRefNoteError = m_bRefNoteError || i.level == vision::RefIssueLevel::Error;
+        QString strLine = vision::describeRefIssue(i, pDef->flow, m_registry);
+        if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
+            strLine += QStringLiteral("（编辑器里有这个名字，还没应用到运行）");
+        lst << strLine;
+    }
+    // 标明是「运行中的方案」：面板改的就是它；画布角标看的是编辑器草稿，两者在应用前可能不同
+    m_pRefNote->setText(lst.isEmpty() ? QString() : QStringLiteral("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
+    applyHintColor();
+}
+
 void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& strErr) {
+    m_pForceWrite->hide();            // 20260927 ZJH ②：任何一次真正的提交结果出来，先前被拦下的那次就作废
+    m_pendingForce = PendingForce();
     // 20260907 ZJH 红/橙字改从令牌取色（旧版抽屉写死 "red"/"darkorange"）：colorNg 语义就是"不合格/被拒绝"，
     // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省，且深浅主题都跟着换
     if (!strErr.isEmpty()) {
@@ -707,6 +856,8 @@ void PropertyPanel::applyHintColor() {
         m_pHint->setStyleSheet(QString());
         break;
     }
+    // 20260927 ZJH ②：常驻引用问题行同样从令牌取色（有错误红、只有提醒琥珀）
+    if (m_pRefNote) m_pRefNote->setStyleSheet(QStringLiteral("color: %1;").arg((m_bRefNoteError ? t.colorNgText : t.colorWarnText).name()));
 }
 
 }

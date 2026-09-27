@@ -86,6 +86,32 @@ QJsonObject stripPos(QJsonObject o) {
     return o;
 }
 
+// 20260927 ZJH ② 复查 C3/C10：比脏之前把「显式写成规格缺省值的引用键」摘掉，与「没写」算同一个。
+// 按有效值改名会把稀疏节点的 imageFrom 写成显式键；改名再**手工改回**原名（不是撤销）时它变成显式的「图像源.image」，
+// 与基线里「没写」运行语义完全相同，原先却让草稿一直算脏、点应用白白停线重建一次。
+// 只动引用槽（运行期缺键即取规格缺省，effectiveRefValue 同口径），其它参数原样参与比较；没有注册表时不摘
+QJsonObject dropDefaultRefKeys(QJsonObject o, const vision::ToolRegistry* pRegistry) {
+    if (!pRegistry) return o;   // 测试里不带注册表的模型：照旧逐字比
+    QJsonArray arr = o.value(QStringLiteral("nodes")).toArray();
+    for (qsizetype i = 0; i < arr.size(); ++i) {
+        QJsonObject n = arr[i].toObject();
+        const QString strType = n.value(QStringLiteral("type")).toString();
+        QJsonObject params = n.value(QStringLiteral("params")).toObject();
+        const QVector<abi::ParamSpec> vecSpecs = pRegistry->paramSpecs(strType);   // 类型未登记时为空：什么都不摘
+        for (const vision::NodeRefSlot& slot : vision::refSlotsFor(strType)) {
+            if (!params.contains(slot.strKey)) continue;   // 本来就没写
+            for (const abi::ParamSpec& spec : vecSpecs) {
+                // 显式值与规格缺省逐字相等才摘（去空白、空串算缺省这类宽松口径不在这里用：比脏宁可多算一次）
+                if (spec.strKey == slot.strKey && params.value(slot.strKey).toVariant() == spec.varDefault) params.remove(slot.strKey);
+            }
+        }
+        n.insert(QStringLiteral("params"), params);
+        arr[i] = n;
+    }
+    o.insert(QStringLiteral("nodes"), arr);
+    return o;
+}
+
 }   // namespace
 
 void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry& registry) {
@@ -170,7 +196,9 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
             node.extra = pLive->extra;
             // 20260925 ZJH B2：方案里的参数写的是方案里的名字；本草稿里改过名的，引用一并换成新名。
             // 草稿自己的参数（新节点）改名那一刻就已经改写过了，这里不再碰它
-            if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur);
+            // 20260927 ZJH ②：按**有效值**换名（带注册表）——方案里没写 imageFrom 的节点靠缺省「图像源.image」在跑，
+            // 草稿里把「图像源」改了名，原先它们一个都换不到，应用后全体悬空
+            if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(node.strType, node.params, m_mapLiveToCur, m_pRegistry);
             // 20260926 ZJH D1-A1：画布登记了「待应用」的输入图绑定（连线自动绑定 / 删中间节点后回绑），用草稿里那一个键盖上去——
             // 原先整份取方案参数，在「图像源 → 找圆」中间插「预处理」再应用，找圆仍读 图像源.image，预处理白跑、不报错。
             // 只盖这一个键：其余参数照旧以方案为准。草稿里值是草稿名空间的（改名时 rewriteNodeRefs 已同步），不再换名。
@@ -190,14 +218,15 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
 bool FlowCanvasModel::dirty() const {
     // 20260907 ZJH toJson() 深比较：节点/边/参数/坐标全部序列化成 JSON 再逐字段比对，任何一处不同都算脏
     // （已核实 Flow::toJson 把 dPosX/dPosY 写进了 "pos" 字段，moveNode 单独改坐标也会被这里捕捉到）
-    return m_flow.toJson() != m_baseline;
+    // 20260927 ZJH ② 复查 C3/C10：两侧都摘掉「显式缺省的引用键」再比（见 dropDefaultRefKeys）
+    return dropDefaultRefKeys(m_flow.toJson(), m_pRegistry) != dropDefaultRefKeys(m_baseline, m_pRegistry);
 }
 
 bool FlowCanvasModel::structureDirty() const {
     // 20260907 ZJH 终审 I2：两侧都过一遍 stripPos 再比——基线那一侧也要抠，否则"基线带坐标、当前不带"必然
     // 恒不相等。语义上 structureDirty() 为真必然 dirty() 也为真（结构变了 JSON 一定变），反之不成立：
     // 只 moveNode 过的草稿 dirty() 真、structureDirty() 假，这正是本函数存在的意义
-    return stripPos(m_flow.toJson()) != stripPos(m_baseline);
+    return stripPos(dropDefaultRefKeys(m_flow.toJson(), m_pRegistry)) != stripPos(dropDefaultRefKeys(m_baseline, m_pRegistry));   // 20260927 ZJH ② 复查 C3/C10
 }
 
 void FlowCanvasModel::markApplied() {
@@ -283,7 +312,8 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
     // 20260925 ZJH B2：草稿里所有节点参数中对它的引用一并改（整词、按格式解析，见 NodeRefs）
     if (bRewriteRefs) {
         const vision::NodeNameMap mapOne{{strOld, strNew}};
-        for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne);
+        // 20260927 ZJH ②：按**有效值**改（没写的引用键按规格缺省算，碰到了写成显式新键）——稀疏配方里的吃图节点原先改不到
+        for (vision::FlowNode& n : m_flow.nodes) vision::rewriteNodeRefs(n.strType, n.params, mapOne, m_pRegistry);
     }
     // 20260926 ZJH P3 复查 R11：值等于 strNew 的陈旧条目先擦——strNew 改名前是空着的名字（上面查过），任何指着它的
     // 条目都是某个已删节点留下的；留着就有两条同值映射（removeNode 已经会擦，这里是第二道）。
@@ -413,8 +443,10 @@ bool FlowCanvasModel::pendingDiffersFromLive(const vision::Flow& liveFlow) const
         const QString strLive = liveTargetOf(strCur, liveFlow, nullptr);
         if (strLive.isEmpty()) continue;   // 20260926 ZJH 新节点：整份用草稿，脏不脏由 dirty() 管
         abi::ParamSet liveParams = liveFlow.node(strLive)->params;
-        if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(pCur->strType, liveParams, m_mapLiveToCur);   // 换成草稿名再比
-        if (pCur->params.value(kImageFromKey) != liveParams.value(kImageFromKey)) return true;
+        if (!m_mapLiveToCur.isEmpty()) vision::rewriteNodeRefs(pCur->strType, liveParams, m_mapLiveToCur, m_pRegistry);   // 换成草稿名再比
+        // 20260927 ZJH ②：比**有效值**——方案里没写 imageFrom（按缺省在跑）与草稿里写成同一个缺省值是一回事，不必为此重建运行
+        const QString strLiveEff = vision::effectiveRefValue(pCur->strType, liveParams, kImageFromKey, m_pRegistry);
+        if (pCur->params.value(kImageFromKey).toString() != strLiveEff) return true;
     }
     return false;
 }

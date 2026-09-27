@@ -73,6 +73,9 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
         o.nConnectTimeoutMs = c.nConnectTimeoutMs;
         o.strAddrPrefix = c.strAddrPrefix;
         auto pCh = std::make_unique<MasterChannel>(c.strName, makeTransport(c), std::move(pProto), o);
+        // 20260927 ZJH ③-P0：给重启工厂。按值捕获这一条通道的配置——池里的 cfg 是调用方的，build 返回后不保证还在。
+        // 工位 / 件号源只持池、不持通道指针，通道对象不换，停线再启动对它们透明
+        pCh->setRestartFactories([c] { return makeTransport(c); }, [c] { return makeProtocol(c); });
         m_index.insert(c.strName, pCh.get());
         m_channels.push_back(std::move(pCh));
     }

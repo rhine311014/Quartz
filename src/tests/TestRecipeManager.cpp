@@ -13,6 +13,7 @@
 #include "PluginHost.h"
 #include <QDir>
 #include "RecipeDoc.h"
+#include "FileFormat.h"   // 20260927 ZJH ②-V1
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -919,6 +920,52 @@ TEST_CASE("R2 另存为: 方案有未存改动时，已存在的流程文件也�
     CHECK(flowOnDisk.station(QStringLiteral("工位1"))->strCalibration == QStringLiteral("calib/cal.json"));   // 修复前是空的
 }
 
+TEST_CASE("② 复查 R1（C15）: 另存为配方不把更新版本存的流程文件盖成旧格式；Solution::save / RecipeDoc::save 本身就拒") {
+    // 20260927 ZJH 原先「不覆盖更新版本」只守在 saveSolutionFile；另存为配方自己调 Solution::save 写流程文件（方案脏时），
+    // 把新版本的流程整份盖成本程序的格式——而 saveSolutionFile 的拒绝提示恰好说「或另存为别的文件」，把人引到这条路上
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    sol.stations << st;
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/flows")));
+    const QString strFlowPath = dir.path() + QStringLiteral("/flows/AA区圆角.flow.json");
+    {
+        // 盘上的流程文件是更新版本的程序存的
+        QJsonObject o = sol.toJson();
+        o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+        QFile f(strFlowPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(o).toJson());
+    }
+    QString strErr;
+    REQUIRE(sol.setStationCalibration(QStringLiteral("工位1"), QStringLiteral("calib/cal.json"), &strErr));   // 方案脏：另存为会写流程文件
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("新配方"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("更新版本")));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);   // 文件原样还在，没被盖成旧格式
+    // 两个底层存盘函数自己就拒（所有写方案 / 流程 / 配方的出口一次守住）
+    QString strSaveErr;
+    CHECK_FALSE(sol.save(strFlowPath, &strSaveErr));
+    CHECK(strSaveErr.contains(QStringLiteral("请升级程序后再保存")));
+    RecipeDoc doc;
+    CHECK_FALSE(doc.save(strFlowPath, &strSaveErr));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);
+    // 20260927 ZJH ② 复查 R2（K10）：用户实际碰到的那条路（顶栏保存 / 关窗存盘 = saveSolutionFile）也拒，
+    // 而且文案不再把人引向「另存为」——另存为新配方写的仍是同一个流程文件
+    Solution solOld;   // 老的整份方案（不是合成产物），目标名也不是 .recipe.json：走 saveSolutionFile 的「老方案原路」分支
+    solOld.strName = QStringLiteral("老方案");
+    QString strFileErr;
+    CHECK_FALSE(saveSolutionFile(solOld, strFlowPath, QString(), &strFileErr));
+    CHECK(strFileErr.contains(QStringLiteral("请升级程序后再保存")));
+    CHECK_FALSE(strFileErr.contains(QStringLiteral("另存为")));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);
+}
+
 TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——否则关窗不存、进程一退就丢") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
@@ -1005,4 +1052,83 @@ TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方"
     RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
     mgr.rescan(dir.path());
     CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺")) == QStringList{QStringLiteral("甲")});
+}
+
+// 20260927 ZJH ②-V1：更新版本的程序存的配方读不了，原先在改名点名里被静默跳过——它很可能存着这个节点。
+// 列出来并说明没法检查；真正的坏文件照旧跳过，不为它拦住改名
+TEST_CASE("②-V1: 改名点名列出更新版本存的配方，坏文件照旧跳过") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = QStringLiteral("AA区圆角");
+        doc.nRecipeNo = nNo;
+        quartz::abi::ParamSet ps;
+        ps.set(QStringLiteral("threshold"), 30);
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("卡尺")), ps);
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), 1);
+    writeRecipe(QStringLiteral("new.recipe.json"), QStringLiteral("新版"), 2);
+    {
+        QFile file(dir.path() + QStringLiteral("/new.recipe.json"));
+        REQUIRE(file.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+        REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(o).toJson());
+    }
+    {
+        QFile file(dir.path() + QStringLiteral("/bad.recipe.json"));   // 坏文件：不是 JSON
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        file.write("{ not json");
+    }
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    const QStringList lst = mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("卡尺"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().startsWith(QStringLiteral("新版")));
+    CHECK(lst.first().contains(QStringLiteral("未能检查")));
+}
+
+// 20260927 ZJH ②：改名点名按有效值探引用——别的配方里卡尺没写 imageFrom（靠缺省读「图像源.image」），
+// 把「图像源」改名后切到那份配方，卡尺读不到图；带注册表时要把它列出来
+TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像源，也列出来") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = QStringLiteral("AA区圆角");
+        doc.nRecipeNo = nNo;
+        quartz::abi::ParamSet ps;
+        ps.set(QStringLiteral("threshold"), 30);   // 卡尺只存了阈值，没写 imageFrom
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("卡尺")), ps);
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), 1);
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), 2);
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("AA区圆角"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    st.flow.nodes << src << cal;
+    live.stations << st;
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源")).isEmpty());   // 不带注册表：看不见
+    ToolRegistry reg;
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg) == QStringList{QStringLiteral("乙")});
 }

@@ -43,6 +43,7 @@
 #include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "NodeImageViews.h"    // 20260926 ZJH B5：预览「底图 | 输入 | 输出」的可切选项（currentImageViews 的返回类型）
+#include "NodeRefCheck.h"      // 20260927 ZJH ② 复查 R1：newApplyRefErrors 的返回类型
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -91,6 +92,10 @@ public:
     void setRecipesHoldingNodeFn(std::function<QStringList(const QString&, const QString&)> fn) { m_fnRecipesHoldingNode = std::move(fn); }
     // 20260922 ZJH 注入"当前跑的是哪一份方案"的取法（见 m_fnCurrentPath）。main.cpp 在建完 RecipeManager 之后调
     void setCurrentPathProvider(std::function<QString()> fn) { m_fnCurrentPath = std::move(fn); }
+    // 20260927 ZJH ② 复查 R2（K8）：换人（注销 / 闲置降权 / 另一人登录）时作废属性面板里被引用闸拦下的那次提交。
+    // 编辑器那份面板从不 setReadOnly（可编辑是它的本分），降权后回调机态同工位也不重载——不由组合根叫一声，
+    // 上一个人留下的红字和「仍然写入」会原样等着下一个人点
+    void discardPendingParamForce();
 
     FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
@@ -200,6 +205,13 @@ private slots:
     void onStationChanged(const QString& strStation);   // 工具栏工位下拉：草稿脏先问三选一，取消则把下拉退回去
     void onNodeSelected(const QString& strNode);        // 画布单选变化：属性面板与预览节点跟着走
     void onApplyClicked();                              // 「应用到运行」按钮
+    // 20260927 ZJH ②：「应用到运行」前的引用体检确认。只拦**这次新引入**的错误（与方案现行流程比差集），只挪版面不问；
+    // 返回 false = 用户选了不应用
+    bool confirmRefIssuesBeforeApply();
+    // 20260927 ZJH ② 复查 C2/C8/C9：待应用流程相对方案现行流程**新引入**的引用错误（草稿名）；确认框与应用留痕共用
+    QVector<vision::RefIssue> newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const;
+    // 20260927 ZJH ② 复查 C9/C16：把新引入的引用错误写日志（分类「引用体检」），每条应用路径都走
+    void logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const;
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
     // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的

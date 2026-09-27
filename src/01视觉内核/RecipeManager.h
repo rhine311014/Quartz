@@ -18,6 +18,8 @@
 
 namespace quartz::vision {
 
+class ToolRegistry;   // 20260927 ZJH ②：改名点名按有效值探引用（只用指针）
+
 class RecipeManager : public QObject {
     Q_OBJECT
 public:
@@ -98,7 +100,9 @@ public:
     // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。
     // 只看配方格式（.recipe.json）且引用同一条流程的——老的整份方案有自己的流程副本，改这条流程的节点名碍不着它；
     // 当前这份跳过（改名后存盘会按新名写）。按上一次 rescan 的清单查，调用方需要最新的就先 rescan。读不了的文件跳过
-    QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode) const;
+    // 20260927 ZJH ②：pRegistry 非空时按有效值探引用（没写 imageFrom 的节点按缺省「图像源.image」也算引用了「图像源」）；
+    // 本类刻意不认识注册表（见 setLoader 注释），由组合根传进来
+    QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry = nullptr) const;
 
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
     bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);

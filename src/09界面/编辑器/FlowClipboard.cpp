@@ -93,7 +93,9 @@ QStringList pasteFlowNodes(FlowCanvasModel& model, const QByteArray& data, doubl
     // （例如粘贴出的「找圆 2」读的仍是原来的「预处理.image」）。怎么认、怎么改都在 NodeRefs 那一张表里
     for (const vision::FlowNode& n : vecNodes) {
         abi::ParamSet params = n.params;
-        vision::rewriteNodeRefs(n.strType, params, mapName);
+        // 20260927 ZJH ②：按**有效值**改写（带注册表）——复制来的参数可能是稀疏的（没写 imageFrom，靠缺省读「图像源.image」），
+        // 粘贴「图像源 + 找圆」得到「图像源 2 + 找圆 2」时，找圆 2 原先仍读原来那台相机
+        vision::rewriteNodeRefs(n.strType, params, mapName, model.registry());
         model.pushCommand(new SetParamsCommand(model, mapName.value(n.strName), params));
     }
     for (const vision::FlowEdge& e : vecEdges) {

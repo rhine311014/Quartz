@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"   // 20260925 ZJH B2：改名命令的撤销
+#include "NodeRefCheck.h"   // 20260927 ZJH ②：改名后体检不误报
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
@@ -789,4 +790,73 @@ TEST_CASE("D1-R1: 应用之后撤销删中间节点，下游读回改名后的�
     m.undoStack()->undo();
     REQUIRE(m.flow().node(QStringLiteral("前处理")) != nullptr);   // 节点作为新节点回来
     CHECK(mergedImage(m, cur, QStringLiteral("卡尺")) == QStringLiteral("前处理.image"));
+}
+
+// 20260927 ZJH ②（补 B2 缺口，评审 wf_ea9bf06e-390 高危）：随仓库发的配方里吃图节点都没写 imageFrom，靠缺省「图像源.image」在跑。
+// 把「图像源」改名之后，改名同步原先一个都改不到——应用后全体悬空，体检也会（如实地）报一片错。现在按有效值改写
+namespace {
+// 方案：图像源 → 卡尺，卡尺**没写** imageFrom（稀疏）
+Flow sparseLive() {
+    Flow f;
+    FlowNode src; src.strName = QStringLiteral("图像源"); src.strType = QStringLiteral("ImageSource");
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    f.nodes << src << cal;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")};
+    return f;
+}
+}   // namespace
+
+TEST_CASE("② 改名按有效值改写：稀疏节点写成显式新键，撤销回到稀疏；应用合并也换到新名；改名后体检零错误") {
+    Flow live = sparseLive();
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    // 与画布同一走法（FlowCanvas 改名）：先拍参数快照、先做后记——撤销按快照整份还原
+    const auto snapBefore = m.paramsSnapshot();
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("图像源"), QStringLiteral("相机A"), &strErr));
+    m.pushCommand(new RenameNodeCommand(m, QStringLiteral("图像源"), QStringLiteral("相机A"), true, snapBefore));
+    REQUIRE(m.flow().node(QStringLiteral("卡尺")));
+    CHECK(m.flow().node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("相机A.image"));
+    // 应用合并：卡尺是已有节点、参数取方案（稀疏），要按改名映射换到新名
+    const Flow merged = m.flowForApply(live);
+    REQUIRE(merged.node(QStringLiteral("卡尺")));
+    CHECK(merged.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("相机A.image"));
+    // 画布名空间体检：改名后不误报
+    int nErrors = 0;
+    for (const RefIssue& i : checkNodeRefs(m.effectiveFlow(), registry())) nErrors += i.level == RefIssueLevel::Error ? 1 : 0;
+    CHECK(nErrors == 0);
+    m.undoStack()->undo();
+    CHECK_FALSE(m.flow().node(QStringLiteral("卡尺"))->params.contains(QStringLiteral("imageFrom")));   // 回到稀疏
+    CHECK_FALSE(m.dirty());
+}
+
+TEST_CASE("② 待应用比较按有效值：草稿写成与缺省相同的输入图，不算与方案不同") {
+    Flow live = sparseLive();   // 方案里卡尺没写 imageFrom，按缺省读 图像源.image
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image")));
+    CHECK_FALSE(m.pendingDiffersFromLive(live));   // 有效值一样：不必为此重建运行
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("别的.image")));
+    CHECK(m.pendingDiffersFromLive(live));
+}
+
+TEST_CASE("② 复查 R1（C3/C10）：改名再手工改回原名（不是撤销），稀疏节点留下显式缺省键，草稿不算脏、不算结构改动") {
+    Flow live = sparseLive();   // 卡尺没写 imageFrom
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("图像源"), QStringLiteral("相机A"), &strErr));   // 卡尺写成显式「相机A.image」
+    CHECK(m.dirty());
+    REQUIRE(m.renameNode(QStringLiteral("相机A"), QStringLiteral("图像源"), &strErr));   // 手工改回：显式「图像源.image」= 规格缺省
+    REQUIRE(m.flow().node(QStringLiteral("卡尺")));
+    CHECK(m.flow().node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("图像源.image"));
+    // 与基线里「没写」运行语义完全相同：不脏、不算结构改动（原先两者都为真，点应用白白停线重建一次）
+    CHECK_FALSE(m.dirty());
+    CHECK_FALSE(m.structureDirty());
+    // 反例：显式写成**非缺省**值仍然算改动
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image2")));
+    CHECK(m.structureDirty());
 }

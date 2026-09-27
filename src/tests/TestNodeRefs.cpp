@@ -107,3 +107,44 @@ TEST_CASE("P3 复查 R14: 结果表的键改名——按最后一个点切，节
     CHECK(renamedResultKey(QStringLiteral("卡尺"), QStringLiteral("卡尺"), QStringLiteral("主卡尺")).isEmpty());
     CHECK(renamedResultKey(QStringLiteral(".edgePos"), QString(), QStringLiteral("主卡尺")).isEmpty());
 }
+
+// 20260927 ZJH ②：列出一个值里引用了哪些「节点[.字段]」——给编辑期引用体检用，解析必须与改写同一套
+namespace {
+QStringList flat(const QVector<NodeRefTarget>& vec) {
+    QStringList lst;
+    for (const NodeRefTarget& t : vec) lst << (t.strField.isEmpty() ? t.strNode : t.strNode + QLatin1Char('|') + t.strField);
+    return lst;
+}
+}   // namespace
+
+TEST_CASE("② refsIn: 各格式列出引用，与改写同一套解析") {
+    CHECK(flat(refsIn(NodeRefFormat::FieldRef, QStringLiteral(" 卡尺.width "))) == QStringList{QStringLiteral("卡尺|width")});
+    CHECK(flat(refsIn(NodeRefFormat::FieldRef, QStringLiteral("卡尺.左.edgePos"))) == QStringList{QStringLiteral("卡尺.左|edgePos")});   // 按最后一个点切
+    CHECK(refsIn(NodeRefFormat::FieldRef, QString()).isEmpty());
+    CHECK(refsIn(NodeRefFormat::FieldRef, QStringLiteral("12")).isEmpty());   // 不是「名.字段」形状
+    CHECK(flat(refsIn(NodeRefFormat::FieldRef, QStringLiteral("12.5"))) == QStringList{QStringLiteral("12|5")});   // 形状上是引用：当不当常数由调用方判
+    CHECK(flat(refsIn(NodeRefFormat::FieldRefList, QStringLiteral("相机A.image, 相机B.image"))) ==
+          QStringList({QStringLiteral("相机A|image"), QStringLiteral("相机B|image")}));
+    CHECK(flat(refsIn(NodeRefFormat::BareName, QStringLiteral(" 找圆1 "))) == QStringList{QStringLiteral("找圆1")});
+    CHECK(refsIn(NodeRefFormat::BareName, QStringLiteral("  ")).isEmpty());
+    CHECK(flat(refsIn(NodeRefFormat::NameList, QStringLiteral("卡尺; ;找圆"))) == QStringList({QStringLiteral("卡尺"), QStringLiteral("找圆")}));
+    CHECK(flat(refsIn(NodeRefFormat::Template, QStringLiteral("{station},{卡尺.width},{seq},{找圆.radius}"))) ==
+          QStringList({QStringLiteral("卡尺|width"), QStringLiteral("找圆|radius")}));   // 内建占位符没有点：跳过
+    CHECK(flat(refsIn(NodeRefFormat::JsonRowsKey, QStringLiteral("[{\"key\":\"找圆.diameter\",\"scale\":100},{\"key\":\"\"}]"))) ==
+          QStringList{QStringLiteral("找圆|diameter")});
+    CHECK(refsIn(NodeRefFormat::JsonRowsKey, QStringLiteral("[{坏")).isEmpty());   // 坏 JSON：不在这里报
+    // 列出的每个节点，改写时也一定改得到（同一套解析）
+    const QString strTpl = QStringLiteral("{卡尺.width}|{卡尺阵列.values}");
+    for (const NodeRefTarget& t : refsIn(NodeRefFormat::Template, strTpl)) {
+        CHECK(after(QStringLiteral("SendResult"), QStringLiteral("template"), strTpl, NodeNameMap{{t.strNode, QStringLiteral("X")}}) != strTpl);
+    }
+}
+
+TEST_CASE("② refSlotsFor: 通用槽（输入图键）加本类型登记的槽") {
+    QStringList lstKeys;
+    for (const NodeRefSlot& s : refSlotsFor(QStringLiteral("Judge"))) lstKeys << s.strKey;
+    CHECK(lstKeys.contains(QStringLiteral("imageFrom")));
+    CHECK(lstKeys.contains(QStringLiteral("useNodes")));
+    CHECK(lstKeys.contains(QStringLiteral("rule4Right")));
+    CHECK_FALSE(lstKeys.contains(QStringLiteral("nodeA")));   // 几何运算的槽不属于判定
+}

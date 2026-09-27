@@ -1931,11 +1931,16 @@ void NodeSetupWindow::refreshHintColor() {
 int NodeSetupWindow::rollbackParams() {
     // 20260925 ZJH P1 复查 R3：逐节点各退各的（原先一份快照对"当前节点"求差，换过节点就写串）。
     // 只写真的变过的键、走 setParam、单键失败不中断——这些原有的讲究原样搬进了 ParamSnapshots::rollback
-    const int nDone = m_snapshots.rollback(m_solution, m_registry);
+    QVector<QPair<QString, QString>> vecTouched;   // 20260927 ZJH ② 复查 R2（K17）：真的退回过的 (工位, 节点)，可能跨工位
+    const int nDone = m_snapshots.rollback(m_solution, m_registry, &vecTouched);
     if (nDone > 0) {
         refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
         refreshRegionPage();
         refreshModelPage();
+        // 20260927 ZJH ② 复查 C13：回滚也是一次外部提交——编辑器的引用角标、面板常驻行、应用按钮高亮都要按退回后的方案重算。
+        // 键给空串 = 整体刷新（一个节点可能退了好几个键，逐键报不划算，见头文件 paramCommitted 的约定）
+        // 20260927 ZJH ② 复查 R2（K17）：快照可以跨工位——逐个报真的退回过的 (工位, 节点)，别的工位的编辑器角标也跟上
+        for (const QPair<QString, QString>& touched : vecTouched) emit paramCommitted(touched.first, touched.second, QString());
     }
     return nDone;
 }
@@ -1952,6 +1957,7 @@ int NodeSetupWindow::revokeOnDowngrade() {
 
 void NodeSetupWindow::abandonForNewSolution() {
     m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
+    m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：被引用闸拦下的那次提交也属于旧配方，点「仍然写入」会写进新配方
     // 20260925 ZJH P3 复查 R8：图集统计也属于旧配方（别的产品的实测），判定页「按图集」不能拿它给新配方定限
     m_vecStats.clear();
     m_strStatsStation.clear();
@@ -1961,6 +1967,9 @@ void NodeSetupWindow::abandonForNewSolution() {
 }
 
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20260927 ZJH ② 复查 C12：被引用闸拦下的提交随窗口作废。按「确定」时按钮抢焦点触发失焦提交、被拦下、窗口紧接着就关了，
+    // 用户根本没看到；留着的话下次开同名节点（可能已换了配方）一点「仍然写入」就把旧值写进去
+    m_pProps->discardPendingForce();
     // 20260909 ZJH 关窗先把进行中的一切图上交互收掉：静态底图还挂着、区域编辑条还占着高度、冻结键还禁着、
     // drawing object 还挂在 HALCON 窗口上——窗口只是隐藏不是销毁，下次打开就是这副半残样子。cancelAll 内部
     // 按"检视 → 区域会话 → 光有一个 ROI 编辑挂着"分派，每一支都走各自的成对收尾

@@ -10,6 +10,7 @@
 class QTreeWidget;
 class QTreeWidgetItem;
 class QLabel;
+class QPushButton;
 
 namespace quartz::ui {
 
@@ -35,6 +36,9 @@ public:
     // 试跑值：「节点.字段」→ 上一次本地试跑的值预览；不给就不显示值那一列
     void setFlowProvider(std::function<vision::Flow()> fn) { m_fnFlow = std::move(fn); }
     void setFieldValueProvider(std::function<QString(const QString&)> fn) { m_fnFieldValue = std::move(fn); }
+    // 20260927 ZJH ②：编辑器注入「草稿里有没有这个名字」——面板在方案名空间里体检，引用了编辑器里改名 / 新拖、还没应用的名字时
+    // 要说「还没应用」，不能只说「不在流程里」（画布上明明看得见它）。节点设置窗口不注入
+    void setDraftNameProbe(std::function<bool(const QString& strStation, const QString& strName)> fn) { m_fnDraftHasName = std::move(fn); }
 
     // 20260922 ZJH **参数面板绝不该决定窗口有多宽**（用户 09-22：「退出按钮不见了」）。
     //
@@ -86,6 +90,10 @@ private:
     // Theme 重新生成全局 QSS 这一步救不了行内样式。故本类必须订阅 Theme::changed 主动调这一句，
     // 否则切主题那一刻提示条会停在上一套配色上，直到下一次提交才被顺带刷新
     void applyHintColor();
+    // 20260927 ZJH ②：这次提交会不会**新引入**引用错误（与提交前比差集，原有的不算）。返回给人看的若干句；空 = 放行
+    QStringList newRefErrorsFor(const QString& strKey, const QVariant& value) const;
+    // 20260927 ZJH ②：重算本节点在运行中的方案里的引用问题，写到常驻那一行
+    void refreshRefNote();
 
     vision::Solution&            m_solution;
     const vision::ToolRegistry&  m_registry;
@@ -97,6 +105,20 @@ private:
     QTreeWidget*                 m_pTree = nullptr;
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
     QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
+    // 20260927 ZJH ②：引用闸拦下提交时摆出来的「仍然写入」（非模态：提交可能由失焦 / 切窗触发，在那里弹模态框会嵌套事件循环）
+    QPushButton*                 m_pForceWrite = nullptr;
+    QLabel*                      m_pRefNote = nullptr;  // 20260927 ZJH ②：常驻一行——本节点在运行中的方案里还有哪些引用问题
+    bool                         m_bRefNoteError = false;   // 常驻行里有没有错误（决定红 / 琥珀；切主题重新上色要用）
+    bool                         m_bBypassRefGate = false;  // 「仍然写入」那一次提交跳过引用闸
+    // 20260927 ZJH ② 复查 R2（K12）：varShown = 被拦下那一刻面板上这个键的值；之后方案里的值变了（外部提交）就作废
+    struct PendingForce { QString strStation, strNode, strKey; QVariant value; QVariant varShown; };
+public:
+    // 20260927 ZJH ② 复查 C12：作废被引用闸拦下的那次提交（收起「仍然写入」、清掉那句红字）。
+    // 面板自己在换节点 / 切只读时调；关窗、换型前由宿主窗口调——只按工位名 / 节点名核对挡不住「换了配方、名字相同」
+    void discardPendingForce();
+private:
+    PendingForce                 m_pendingForce;            // 被拦下的那一次提交（点「仍然写入」时核对仍是同一工位 / 节点 / 键）
+    std::function<bool(const QString&, const QString&)> m_fnDraftHasName;   // 20260927 ZJH ②：见 setDraftNameProbe
     // 20260914 ZJH M0（U-09）：提示条当前是哪一档，切主题时据此重新取色。只存"哪一档"不存颜色值——
     // 颜色是令牌的函数，存下来就会与令牌脱钩，正是这一条缺口原本的成因
     enum class HintKind { None, Rejected, Fixed };

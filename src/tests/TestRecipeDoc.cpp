@@ -9,6 +9,8 @@
 #include <doctest/doctest.h>
 
 #include "RecipeDoc.h"
+#include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本
+#include <QFile>
 #include "PluginHost.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -587,3 +589,116 @@ TEST_CASE("R2 配方存盘: 存成功要清脏——否则换型确认窗谎称�
     CHECK_FALSE(out.isDirty());
 }
 
+// 20260927 ZJH ②-V1（对照猫头鹰「工程文件比程序新就拒绝」）：更新版本的程序存的文件不打开、不覆盖。
+// 不认识的新语义会被塞进 extra 静默丢掉照跑，主从指纹又不算 extra——这里宁可响亮地拒绝
+namespace {
+// 把盘上一个 JSON 文件的 version 改成 nVersion（模拟「更新版本的 Quartz 存的」）
+void setFileVersion(const QString& strPath, int nVersion) {
+    QFile file(strPath);
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    o.insert(QStringLiteral("version"), nVersion);
+    REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(QJsonDocument(o).toJson());
+}
+QByteArray bytesOf(const QString& strPath) {
+    QFile file(strPath);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+}   // namespace
+
+TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更旧照常；写出一律写本程序的版本") {
+    QJsonObject o = makeFlowDoc().toJson();
+    CHECK(o.value(QStringLiteral("version")).toInt() == kFileFormatVersion);
+    Solution sol;
+    QString strErr;
+    o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+    CHECK_FALSE(sol.fromJson(o, &strErr));
+    CHECK(strErr.contains(QStringLiteral("格式版本")));
+    CHECK(strErr.contains(QStringLiteral("升级")));
+    o.insert(QStringLiteral("version"), kFileFormatVersion);
+    CHECK(sol.fromJson(o, &strErr));
+    o.insert(QStringLiteral("version"), 0);   // 更旧：照常打开（不照搬 CalibTable 的 != 1）
+    CHECK(sol.fromJson(o, &strErr));
+    CHECK(sol.toJson().value(QStringLiteral("version")).toInt() == kFileFormatVersion);   // 写出的是本程序的格式
+    o.remove(QStringLiteral("version"));      // 有版本号之前的文件
+    CHECK(sol.fromJson(o, &strErr));
+
+    QJsonObject r = makeRecipe(0.6).toJson();
+    RecipeDoc doc;
+    r.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+    CHECK_FALSE(doc.fromJson(r, &strErr));
+    CHECK(strErr.contains(QStringLiteral("配方文件")));
+    r.insert(QStringLiteral("version"), 0);
+    CHECK(doc.fromJson(r, &strErr));
+    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == kFileFormatVersion);
+}
+
+TEST_CASE("②-V1: 配方或它要的流程是更新版本存的——装不上，报格式版本") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = flowDirOf(dir.path());
+    REQUIRE(QDir().mkpath(strFlowDir));
+    const QString strFlowPath = strFlowDir + QStringLiteral("/AA区圆角.flow.json");
+    const QString strPath = dir.path() + QStringLiteral("/φ8小件.recipe.json");
+    QString strErr;
+    REQUIRE(makeFlowDoc().save(strFlowPath, &strErr));
+    REQUIRE(makeRecipe(0.6).save(strPath, &strErr));
+    Solution out;
+    REQUIRE_MESSAGE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &out, &strErr), strErr.toStdString());   // 夹具前提
+    setFileVersion(strFlowPath, kFileFormatVersion + 1);
+    CHECK_FALSE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &out, &strErr));
+    CHECK(strErr.contains(QStringLiteral("格式版本")));
+    setFileVersion(strFlowPath, kFileFormatVersion);
+    setFileVersion(strPath, kFileFormatVersion + 1);
+    CHECK_FALSE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &out, &strErr));
+    CHECK(strErr.contains(QStringLiteral("配方文件")));
+}
+
+TEST_CASE("②-V1: 存盘不覆盖更新版本存的文件——流程、配方、老整份方案三处都拦，一个字节都不写") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = flowDirOf(dir.path());
+    REQUIRE(QDir().mkpath(strFlowDir));
+    const QString strFlowPath = strFlowDir + QStringLiteral("/AA区圆角.flow.json");
+    const QString strPath = dir.path() + QStringLiteral("/φ8小件.recipe.json");
+    QString strErr;
+    REQUIRE(makeFlowDoc().save(strFlowPath, &strErr));
+    REQUIRE(makeRecipe(0.6).save(strPath, &strErr));
+    Solution running;
+    REQUIRE(loadSolutionFile(strPath, strFlowDir, docRegistry(), &running, &strErr));
+    running.stations[0].flow.nodes[1].params.set(QStringLiteral("minScore"), 0.77);
+
+    // 打开之后配方被更新版本的程序改写过：拒绝，流程文件也没被先写掉（先查全部目标再写）
+    setFileVersion(strPath, kFileFormatVersion + 1);
+    const QByteArray baFlow = bytesOf(strFlowPath);
+    const QByteArray baRecipe = bytesOf(strPath);
+    CHECK_FALSE(saveSolutionFile(running, strPath, strFlowDir, &strErr));
+    CHECK(strErr.contains(QStringLiteral("更新版本")));
+    CHECK(bytesOf(strFlowPath) == baFlow);
+    CHECK(bytesOf(strPath) == baRecipe);
+
+    // 流程文件是更新版本存的：同样拒绝，配方不动
+    setFileVersion(strPath, kFileFormatVersion);
+    setFileVersion(strFlowPath, kFileFormatVersion + 1);
+    const QByteArray baFlow2 = bytesOf(strFlowPath);
+    const QByteArray baRecipe2 = bytesOf(strPath);
+    CHECK_FALSE(saveSolutionFile(running, strPath, strFlowDir, &strErr));
+    CHECK(bytesOf(strFlowPath) == baFlow2);
+    CHECK(bytesOf(strPath) == baRecipe2);
+
+    // 两处都回到本程序的版本：照常存下
+    setFileVersion(strFlowPath, kFileFormatVersion);
+    CHECK_MESSAGE(saveSolutionFile(running, strPath, strFlowDir, &strErr), strErr.toStdString());
+
+    // 老的整份方案：目标文件是更新版本存的，拒绝
+    const QString strLegacy = dir.path() + QStringLiteral("/老方案.json");
+    Solution legacy = makeFlowDoc();
+    legacy.strName = QStringLiteral("老方案");
+    REQUIRE(saveSolutionFile(legacy, strLegacy, strFlowDir, &strErr));
+    setFileVersion(strLegacy, kFileFormatVersion + 1);
+    const QByteArray baLegacy = bytesOf(strLegacy);
+    CHECK_FALSE(saveSolutionFile(legacy, strLegacy, strFlowDir, &strErr));
+    CHECK(bytesOf(strLegacy) == baLegacy);
+}

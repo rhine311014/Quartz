@@ -22,6 +22,8 @@
 
 namespace quartz::vision {
 
+class ToolRegistry;   // 20260927 ZJH ②：按有效值改写 / 查引用时要取规格缺省（只用指针，不拉头文件）
+
 // 20260925 ZJH 一个参数里装的引用是什么格式
 enum class NodeRefFormat {
     FieldRefList,   // 「名.字段」，可逗号分隔多个（imageFrom 的多键形式）
@@ -44,12 +46,41 @@ const QVector<NodeRefSlot>& nodeRefSlots();
 // 20260925 ZJH 旧名 → 新名
 using NodeNameMap = QHash<QString, QString>;
 
+// 20260927 ZJH ②：一个引用槽此刻的**有效值**——参数里写了取写的；没写（稀疏配方）取规格缺省（pRegistry 为空时当没写 = 空串）；
+// 去模糊的 imageFrom 写成空串时算子退回「图像源.image」，这里同口径。改写、查引用、体检都经这一处，口径不会走岔
+QString effectiveRefValue(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry);
+
 // 20260925 ZJH 按映射改写一个节点参数里的引用；映射外的名字原样不动。返回真的改了的参数键（可能为空）。
 // 只有值真变了才写回 params——没变的键不碰，免得 JSON 这类值被"重新格式化"成等价但不同的字符串
-QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const NodeNameMap& mapName);
+// 20260927 ZJH ②：pRegistry 非空时按**有效值**改写——没写的引用键先按规格缺省补出来，改名碰到它才写成显式键。
+// 原先只改显式写了的键：随仓库发的配方里吃图节点都没写 imageFrom，靠缺省「图像源.image」在跑，
+// 把「图像源」改名之后它们全体悬空，而改名同步一个都没改到
+QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const NodeNameMap& mapName,
+                            const ToolRegistry* pRegistry = nullptr);
 
 // 20260925 ZJH 流程里哪些节点的参数引用了 strName（给删除前点名、改名同步用）。按流程顺序返回节点名
-QStringList nodesReferencing(const Flow& flow, const QString& strName);
+// 20260927 ZJH ②：pRegistry 非空时按有效值查（没写 imageFrom 的节点按缺省「图像源.image」也算引用了「图像源」）
+QStringList nodesReferencing(const Flow& flow, const QString& strName, const ToolRegistry* pRegistry = nullptr);
+
+// 20260927 ZJH ②：一个引用目标。strField 为空 = 整节点引用（BareName / NameList），否则是「节点.字段」
+struct NodeRefTarget {
+    QString strNode;    // 被引用的节点名
+    QString strField;   // 被引用的输出字段；整节点引用时为空
+};
+
+// 20260927 ZJH ②：这个格式的值里引用了哪些「节点[.字段]」——给编辑期引用体检用。**解析与改写同一套**（同一个切分函数、
+// 同一个模板正则、同样的分隔符），查和改永远不会走岔：FieldRef 按最后一个点切，不是「名.字段」形状（空、没有点）的项不算引用；
+// 模板只认带点的 {名.字段}（{station} 等内建占位符没有点，天然跳过）；PLC 表 JSON 解析不了 → 空（算子自己会报）。
+// 注意：形如「12.5」的值按形状也会切成 节点「12」字段「5」——要不要把它当常数，由调用方按槽位语义判（判定规则两边都必须是字段）
+QVector<NodeRefTarget> refsIn(NodeRefFormat format, const QString& strValue);
+
+// 20260927 ZJH ②：这个算子类型有哪些引用槽（类型为空的登记 = 所有类型都有，比如输入图键）。按登记顺序
+QVector<NodeRefSlot> refSlotsFor(const QString& strType);
+
+// 20260927 ZJH ②：这个格式的值拆出来的**原始项**（去首尾空白、去空项），不管是不是「名.字段」形状——给体检查写法用
+//（填成数字、全角句点、只填了节点名……refsIn 会把它们跳过，这里要拿到才能报）。
+// FieldRef = 整个值一项；FieldRefList / NameList 按分隔符；BareName 一项；Template = 每个 {…} 的内容；JsonRowsKey = 每行的 key
+QStringList refItemsIn(NodeRefFormat format, const QString& strValue);
 
 // 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
 // 按**最后一个点**切、节点名整词等于 strOld 才换——节点名可以带点（「卡尺」与「卡尺.左」并存时，

@@ -20,6 +20,7 @@
 #include <QString>
 #include <QSemaphore>
 #include <atomic>
+#include <functional>   // 20260927 ZJH ③-P0：重启工厂
 #include <memory>
 
 namespace quartz::comm {
@@ -54,6 +55,13 @@ public:
     void stop();
     bool isRunning() const;
 
+    // 20260927 ZJH ③-P0：重启用的工厂。传输与协议在 start 时交给工作线程、stop 时随线程一起销毁，
+    // 没有工厂的通道停过就再也起不来（「已停止过，不能重复启动」）——运行画面「停止」再「启动」必然失败。
+    // 给了工厂，start 发现手里的已经交出去了就现造一份新的。只在 start 之前调（通道池 build 时），不与 start 并发
+    using TransportFactory = std::function<std::unique_ptr<ITransport>()>;
+    using ProtocolFactory  = std::function<std::unique_ptr<IProtocol>()>;
+    void setRestartFactories(TransportFactory fnTransport, ProtocolFactory fnProtocol);
+
     QString   name() const override { return m_strName; }
     LinkState state() const override { return m_state.load(std::memory_order_relaxed); }
 
@@ -76,6 +84,8 @@ private:
     // 20260913 ZJH 传输与协议在 start() 时交给 Worker；start 之前先由本类保管
     std::unique_ptr<ITransport>             m_pPendingTransport;
     std::unique_ptr<IProtocol>              m_pPendingProtocol;
+    TransportFactory                        m_fnTransport;   // 20260927 ZJH ③-P0：重启时现造传输；空 = 一次性通道（旧行为）
+    ProtocolFactory                         m_fnProtocol;    // 20260927 ZJH ③-P0：重启时现造协议；空 = 一次性通道（旧行为）
     std::unique_ptr<foundation::WorkerHost> m_pHost;
     // 20260913 ZJH 归 WorkerHost 所有（线程收尾时 deleteLater），本类只借用。
     // 借用是安全的：投递到 worker 队列的仿函数一定在 deleteLater 之前被处理

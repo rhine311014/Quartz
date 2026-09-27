@@ -11,6 +11,7 @@
 #include "Solution.h"
 #include "ToolRegistry.h"
 
+#include <QPair>
 #include <QString>
 #include <QVector>
 
@@ -35,7 +36,9 @@ public:
     // 单键失败不中断：回滚要尽力把能退的都退回去，半途停下会留下一份新旧混杂的参数。
     // 两边先按规格补齐缺省再比（开窗时"没写、按缺省在跑"的键也要退得回去）；
     // 开窗时带着 A3c「本配方尚未设定」标记的节点，退完把标记还回去
-    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry) const;
+    // 20260927 ZJH ② 复查 R2（K17）：pTouched 非空时回填真的写回过键的 (工位, 节点)——快照可以跨工位，
+    // 调用方要逐个通知（只报当前那一个，别的工位的编辑器角标 / 应用高亮停在回滚前）
+    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched = nullptr) const;
 
 private:
     struct Snap {

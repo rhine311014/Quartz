@@ -47,7 +47,8 @@ public:
     void    setModel(FlowCanvasModel* pModel);                        // 不拥有；调用方保证其生命周期覆盖本控件。setModel 后立刻 rebuildScene()
     void    rebuildScene();                                           // 按模型全量重建 item（节点/连线/坐标）
     // 20260926 ZJH D1-A1：「本配方尚未设定」角标按有效 extra 重挂（面板改参撤掉方案里的标记后，宿主调它让角标跟上）
-    void    refreshRecipeUnsetBadges();
+    // 20260927 ZJH ②：同一次有效流程顺带挂**引用体检**角标（checkNodeRefs，草稿名空间）；原名 refreshRecipeUnsetBadges
+    void    refreshNodeBadges();
     // 20260926 ZJH D1-A2：改名后把「复制参数」剪贴内容里对旧名的引用换成新名（宿主在改名钩子里转过来）。
     // 不换的话：复制判定参数（useNodes=卡尺）→ 卡尺改名左卡尺 → 粘贴，写进去的是一个不存在的节点名
     void    rewriteCopiedRefs(const QString& strOld, const QString& strNew);
@@ -149,6 +150,11 @@ private:
     // 不解绑的话：连错线（下游已绑到它）再删掉，应用后下游读一个不再是它上游的节点的图（执行次序不保证它先跑）
     // 20260926 ZJH D1-R2：pDoomed = 同一批里也要删的线（框选删除），改绑时不把它们当成「剩下的前驱」
     void      disconnectWithRebind(const QString& strFrom, const QString& strTo, const QSet<QPair<QString, QString>>* pDoomed = nullptr);
+    // 20260927 ZJH ②：一批节点删完之后，点名还引用着它们的节点（红字提示；角标随后常驻）。同批删掉的持有者、已改绑的下游天然不在其中
+    // 20260927 ZJH ② 复查 C11：键 = 引用里可能写的名字（草稿名与它的方案名），值 = 给人看的草稿名；删之前调
+    // 20260927 ZJH ② 复查 R2（K4）：值是列表（草稿名与另一个节点的方案名撞名时两个都记）
+    QHash<QString, QStringList> deletedRefNames(const QSet<QString>& setDraftNames) const;
+    void      reportDanglingAfterDelete(const QHash<QString, QStringList>& mapDeleted);
     QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
     bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线

@@ -5,6 +5,7 @@
 // ③ 坏 comm 段在**装配期**就失败并给出具体原因，不留到运行时。
 #include <doctest/doctest.h>
 #include "CommPool.h"
+#include "FakePlc.h"   // 20260927 ZJH ③-P0：主站通道起停再起要一个真对端
 #include "Solution.h"
 #include "SolutionAssembler.h"
 #include "ToolRegistry.h"
@@ -134,6 +135,33 @@ TEST_CASE("装配注入：起停一轮，通道随之起停") {
     // 20260913 ZJH 停机后通道对象还在（build 建的），只是不再监听；下一次 startAll 能重新起来
     REQUIRE(assembler.startAll(&strErr));
     assembler.stopAll();
+}
+
+TEST_CASE("装配注入：主站通道停线之后能再启动（运行画面「停止」再「启动」）") {
+    // 20260927 ZJH ③-P0：原先主站通道的传输与协议在第一次 start 时交给工作线程、stop 时随线程销毁，
+    // 第二次 start 报「已停止过，不能重复启动」，通道池整体回滚——含主站的方案点「停止」再点「启动」必然失败。
+    // 上面那条「起停一轮」只用了从站，照不到。这里用假 PLC 当对端，停前、停后各写一次，两次都要落地
+    quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp);
+    QString strErr;
+    REQUIRE_MESSAGE(plc.listen(&strErr), strErr.toStdString());   // 端口由系统挑
+    ToolRegistry registry;
+    Solution sol = Solution::makeEmpty(QStringLiteral("comm-master"));   // 零工位：只照通道的起停
+    sol.comm = obj(QStringLiteral(R"({"channels":[
+        {"name":"m1","kind":"master","transport":{"type":"tcpClient","host":"127.0.0.1","port":%1},
+         "protocol":{"type":"modbusTcp"}}]})").arg(plc.port()).toUtf8().constData());
+
+    SolutionAssembler assembler(registry);
+    SimCameraConfig camTemplate;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());   // 第一次起
+    REQUIRE_MESSAGE(assembler.commPool().writeWords(QStringLiteral("m1"), 10, {11}, &strErr), strErr.toStdString());
+    assembler.stopAll();
+    // 第二次起：修之前这里返回 false，文案「通道 m1 已停止过，不能重复启动」
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.commPool().writeWords(QStringLiteral("m1"), 11, {22}, &strErr), strErr.toStdString());
+    CHECK(plc.peek(10, 2) == QVector<quint16>{11, 22});   // 两次写都真落到了假 PLC 的寄存器上
+    assembler.stopAll();
+    plc.stop();
 }
 
 TEST_CASE("装配注入：Comm 触发的拒绝文案说准了缺什么") {

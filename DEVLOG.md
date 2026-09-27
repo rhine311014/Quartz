@@ -2,6 +2,50 @@
 
 ## [2026-09-27]
 
+### 17:05 - ② 复查修复轮 R2：对 R1 的对抗复查确认 14 条，全部修掉
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/ParamSnapshots.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`, `docs/handoff-wip/scripts/muts_r2.py`（新增）
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对 R1（e08af4c + e9c6c00）做对抗复查 wf_6359a711-389：20 条候选去重 19 类，三反驳者 2/3 确认 14 类（1 medium / 13 low），驳回 5 类。全部修掉：K1 面板提交闸改比整份流程（原先只看被编辑的键，清空规则 1 最后一侧时挂在 rule2Left 上的 EmptyRuleRef 被丢，闸放行热更新进产线；「只填一侧」仍只认被编辑键，先填左再填右不被拦）；K2 读**别的**判定的空规则值也报 EmptyRuleRef（抽出 judgeRuleEmpty，自引用共用）；K3 没有目标的写法问题（模板坏占位符、列表 / PLC 表坏项）身份带上出问题的那一项（RefIssue::strItem），同键再添一个坏项算新引入，PLC 表按 key 原文不按行号；K4 删节点点名的名字映射改成列表，连环改名后一起删不互相覆盖；K5 多键缺省占位（光1…光4）按槽的有效值重列全部目标，已缺一个时再删另一个也点名；K6 字段类格式里「名.」报完写法错后不再当整节点目标往下查（不多报停用 / 顺序）；K8 换人（注销 / 闲置降权 / 另一人登录）时组合根叫编辑器作废面板里被拦下的提交（原先挂在 setReadOnly 上，可编辑的面板从不调它）；K10 用例补 saveSolutionFile 的拒绝与文案不含「另存为」；K11 R1 新用例四处「卡尺.width」（卡尺没有这个字段）改成 value，并用 errorsOf 把「只有这几条」钉死；K12 被拦下的提交记下当时面板上的值，外部提交改了这个键后作废（原先点「仍然写入」会盖掉别人刚写好的新值）；K13 单张输入图显式空串 / 只有空白报 RequiredEmpty（算子原样取值、每帧没图）；K14（medium）判定参与节点里只含空白的项（「卡尺; 」「 」）报 Whitespace（运行期 trim 成空节点名，每件 NG）；K15 单张输入图带逗号报写法错（运行期整串当一个键）；K17 节点设置窗口回滚逐个通知真的退回过的 (工位, 节点)（快照可跨工位）。驳回的 5 类（关窗先作废后失焦、C2/C8 调用方无用例、换路径后提示指向旧画布、角标 / 日志写方案旧名、6 条截断）各 1/3，不修。
+- **验证状态（如实）**: 云端没有 Qt / HALCON，**没构建、没跑用例**。变异清单 muts_r2（7 条：K2 / K3 / K6 / K10 / K13 / K14 / K15）与更新后的 muts_r1（C5 那条跟着改了原文）原文已静态核对各恰好出现一次。回本机：全目标构建 → 全量 → `python docs/handoff-wip/scripts/mut_run.py muts_r1` 与 `muts_r2`（每条都该红）。K1 / K4 / K5 / K8 / K12 / K17 在界面层，没有部件级用例，靠下一轮复查兜
+- **关联功能**: 流程编辑器 / 属性面板 / 节点设置 / 引用
+
+### 11:29 - ② 复查修复轮 R1：16 条确认（12 类）修完，用例修正，变异清单备好
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/NodeRefs.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestRecipeManager.cpp`, `docs/handoff-wip/scripts/muts_r1.py`（新增）
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 对照猫头鹰改进 ② 的对抗复查（wf_2f18796a-8d8）确认 16 条、去重 12 类，全部修掉。C1 像素转物理两点模式 nodeB 不再必填（留空读 nodeA 自己的两个端点是推荐用法，原先挂红标、清空被提交闸拦）；C2/C8 新增 `newRefErrors`：只拿「之前就是错误」当底，持有者停用时降成提示的问题勾回启用后升成错误算新引入，应用前确认与面板提交闸共用一个口径；C3/C10 比脏前两侧都摘掉「显式写成规格缺省值的引用键」（`dropDefaultRefKeys`），改名再手工改回不再算脏、不再白白停线重建；C4/C11 删节点点名悬空引用连缺省占位（删图像源）一起点，并在删之前按草稿名收方案名（改过名没应用的节点）；C5 判定读前面某条规则的值而那条两侧都空报 `EmptyRuleRef`；C6「名.」末尾带点报写法不对（原先当整节点引用跳过字段检查）；C7 模板正则与运行期同为 `[^{}]*`，空占位符「{}」「{ }」报出来；C9/C16 每条应用路径都把新引入的引用错误写日志「引用体检」并在结论提示里用错误色点出条数；C12「仍然写入」的待写状态在换节点 / 切只读 / 关窗 / 换型 / 重载工位时作废（`discardPendingForce`），那句红字一起收；C13 节点设置窗口取消 / 降权回滚后发 `paramCommitted`（空键 = 整体刷新）；C14 面板引用问题行最多列 6 条、其余报条数；C15「不覆盖更新版本存的文件」收进 `Solution::save` / `RecipeDoc::save`（`refuseOverwriteNewer`），另存为配方也守住，文案不再引人去「另存为」。用例：本机全量 1249 例里那 1 例失败是用例自己写错——右侧写成卡尺没有的字段 `width`，另报一条 FieldMissing 也被正确算成新引入；改成 `卡尺.value`，并断言整个流程只有那一条 NodeMissing、停用时是提示、勾回后是错误。变异清单 `muts_r1.py`（11 条：C1 / C2×2 / C3×2 / C5 / C6 / C7×2 / C15×2）原文已核对各恰好出现一次。
+- **验证状态（如实）**: 代码在本机构建 0 error、全量跑过（1 例失败即上面那条用例）；用例修正是在云端改的，**云端没有 Qt / HALCON，没构建、没跑**——全量复跑与变异要回本机：`cmake --build build --config Debug` → `./build/Debug/quartz_tests.exe`（应 1249 例全绿）→ `mkdir .tmp_test && python docs/handoff-wip/scripts/mut_run.py muts_r1`（每条都该红）
+- **关联功能**: 流程编辑器 / 属性面板 / 引用 / 方案存盘
+
+### 10:55 - 主站通道停线后能再启动
+- **修改文件**: `src/04通信/MasterChannel.h/.cpp`, `src/04通信/CommPool.cpp`, `src/tests/TestCommInjection.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照猫头鹰改进 ③ 的前置（③-P0，原任务卡片 task_44875ed9 已不在队列、main 上未修）。主站通道的传输与协议在第一次 start 时交给工作线程、stop 时随线程销毁，第二次 start 报「已停止过，不能重复启动」，通道池整体回滚——含主站通道的方案在运行画面点「停止」再点「启动」必然失败（只有经「应用到运行」重新 build 才起得来）。MasterChannel 加 setRestartFactories，start 发现手里的已交出去就用工厂现造，重连计数清零；CommPool::build 按值捕获每条通道配置给工厂。工位与件号源只持池不持通道指针，通道对象不换，对它们透明。直接构造、不给工厂的通道保持一次性旧行为。新用例用假 PLC 做对端，停前停后各写一次都落地（修前第二次 startAll 失败）
+- **关联功能**: 通信 / 产线启停
+
+### 10:20 - 引用体检接进界面与装载日志
+- **修改文件**: `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestNodeRefCheck.cpp`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的界面部分（按评审修订稿）。画布：卡片右下角引用角标（错误红、提醒琥珀，悬停逐条列出），refreshRecipeUnsetBadges 更名 refreshNodeBadges、同一份有效流程顺带算，重建场景 / 改动 / 提交 / 应用后都刷。删节点：一整批删完后点名还引用着它们的节点（红字，不占留给「运行中」的 sticky 档）。「应用到运行」按钮：只拦这次新引入的引用错误（与方案现行流程换成草稿名后比差集），只挪版面不问，持有者未应用的单独分组，缺省「否」；关窗 / 换工位 / 换型前的应用不再叠框。属性面板：引用类参数提交前算新旧差集，新引入的错误先不写（编辑器回旧值、红字说原因、非模态「仍然写入」按钮，不在失焦嵌套循环里弹框）；常驻一行列出本节点在运行中的方案里的引用问题，编辑器草稿里有、方案里没有的名字注明「还没应用」；输入图下拉没焦点不吃滚轮。装载留痕：GUI 启动后、换型成功后、从机收推送流程后写日志（分类「引用体检」），无头打 stdout「refcheck warn:」。截图核过角标与面板常驻行；节点健康 PASS
+- **关联功能**: 流程编辑器 / 属性面板 / 引用
+
+### 10:00 - 改名 / 粘贴 / 应用按有效值改写引用
+- **修改文件**: `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowClipboard.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改（缺陷）
+- **修改内容**: 补 B2 改名同步的缺口（② 设计评审高危）：随仓库发的配方里吃图节点都没写 imageFrom、靠缺省「图像源.image」在跑，把「图像源」改名后改名同步一个都改不到，应用后全体悬空；粘贴「图像源 + 找圆」时找圆 2 仍读原来那台相机。改名（renameNode）、应用合并（flowForApply 取方案参数后换名）、复制参数的改名跟随、粘贴、改名点名探针都改为带注册表按有效值改写 / 探查；待应用比较（pendingDiffersFromLive）改比有效值，方案里没写与草稿写成同一缺省值不再误判要重建。撤销沿用改名前的参数快照，精确回到稀疏。5 个变异各有用例变红
+- **关联功能**: 流程编辑器 / 引用
+
+### 09:48 - 节点引用编辑期体检（纯逻辑层）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestNodeRefCheck.cpp`（新增）, `src/tests/TestNodeRefs.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的第二块。实现前设计经对抗评审（wf_ea9bf06e-390，24 条，基本全采纳）。NodeRefs 加 refsIn / refItemsIn / refSlotsFor（与改写共用同一个切分函数与模板正则）、effectiveRefValue（没写取规格缺省，去模糊空串同算子口径），rewriteNodeRefs / nodesReferencing 可带注册表按有效值工作（补 B2 的缺口：稀疏节点靠缺省读图像源，改名同步原先一个都改不到）。新增 checkNodeRefs：节点不在 / 缺省占位（同槽合并）/ 写法（数字、非「节点.字段」、首尾空白、模板占位符、PLC 表坏行）/ 必填槽 / 依赖键藏起来的槽不查 / 执行顺序（按 topoOrder：下游与无连线排后 Error，无连线排前 Warning）/ 停用（持有者降级、目标停用标量读不到、图按转发判据）/ 字段与种类（要数值给了图才 Error，文本与多值提醒）/ 判定只填一侧挂空侧、前面规则值可引用 / 类型未登记只报一条。字段种类 K1 约定法 fieldKindOf，挑选器改用它。用例 9 条（随仓库全部方案零 Error、种类守护白名单），16 个变异各有用例变红
+- **关联功能**: 流程编辑器 / 引用
+
+### 08:53 - 文件格式版本：比程序新就拒绝
+- **修改文件**: `src/01视觉内核/FileFormat.h/.cpp`（新增）, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 新增
+- **修改内容**: 对照猫头鹰改进 ② 的第一块（用户 09-27 贴清单并裁定按 ②③①④⑤a 做）。方案 / 流程 / 配方文件的格式版本 kFileFormatVersion=1：Solution::fromJson 与 RecipeDoc::fromJson 遇到比本程序新的版本就拒绝并说清原因（不照搬 CalibTable 的 != 1，旧版照常开）；写出一律写本程序的版本；saveSolutionFile 在写任何东西之前查全部目标（流程文件、配方文件、老整份方案），盘上是更新版本存的就拒绝覆盖；改名点名不再静默跳过更新版本存的配方，列出并说明未能检查。命名叫「文件格式版本」，与主从 HC10 的「方案版本戳」区分。无头实测 version=2 的方案退出码 6、报错点明版本。6 个变异各有用例变红
+- **关联功能**: 方案 / 配方装载与存盘
+
 ### 08:19 - 交接文档记 PR #2 已合并
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改（文档）
