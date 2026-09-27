@@ -1,11 +1,11 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-27 23:40
-> 触发原因: 进度——④ 条件跳过 P0 已提交（`791fbc8`），P1 代码写完、全量 1346 例全过，变异 muts_c1 在跑。
+> 保存时间: 2026-09-28 00:32
+> 触发原因: 里程碑——④ 条件跳过 P0–P4 全部完成（`791fbc8` `07f3b91` `88082b8` `b35c727`），下一项 ⑤a。
 > 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 00 节」是最新状态；第 0 节起是已完成、已合进 main 的历史，留作查因。
 
-## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ ① 已完成，④ 进行中（P0 已提交、P1 验证中）
+## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ ① ④ 已完成，下一项 ⑤a
 
 ### 1. 任务主题
 用户 09-27 贴了 6 条对照猫头鹰（Owl Vision）的改进，裁定：**按序做 ② → ③ → ① → ④ → ⑤a**；⑤b、⑥（通用 GenICam 相机）另立项，
@@ -23,17 +23,21 @@
   P0–P3 `905fca4`（AsyncSink 钩子与预留格、ImageWriter 修缺陷、StorageConfig / PersistPolicy、RecordStore（Qt6::Sql）、DiskJanitor）；
   P4–P5 `8f8d5cd`（IRunPersist 出口接缝、PersistService、GUI / 无头组合根、底栏「存图」格、存储设置对话框、导出 CSV）。
   变异 S0 11 + S1 11 + S2/S3 20 + S4/S5 15 条全红；全量 1321 例全过；节点健康 PASS；截图核过底栏与对话框四页
+- [x] **④** 条件跳过：设计 `docs/handoff-wip/design_condskip.md`（v1 + 三路评审后修订 v2 R1–R15，Ruling ④-a..n 在 ledger）。
+  P0 `791fbc8`（跳过原因、停用判定由引擎写 ok=false、指纹纳入停用、流程审计逐项差异、试跑缓存同步停用）、
+  P1 `07f3b91`（条件插件 43条件 + 引擎门控：不适用集合 / OR 汇合 / 汇合读分支报错 / J3 / 落空；判定与通信节点的不适用处理）、
+  P2 `88082b8`（三种跳过措辞、条件结论中性色、未走连线、换位拒绝、字段选择器、体检六类）、
+  P3 `b35c727`（记录库 skips 列、CSV 加列、无头 skipped、健康闸门防静默失效）。变异 15 + 28 + 17 + 9 条全红；全量 1355 例全过；
+  真图分流无头 pass=20、逐件留痕对得上；截图核过画布与生产态窄栏。**主从两端要同版本升级**（含停用节点的方案指纹变了）
 - 远端 `origin/worktree-ui-template-wizard` 停在云端的 `61c6c3f`；**本机之后的提交都还没推**（推送要问用户）
 
 ### 3. 未完成（重要）
 - [ ] ③ **没跑多代理对抗复查**（Workflow 本轮未获授权、本机额度敏感）：界面接线（开关开 / 关、确认框、复位时机）只靠逐行自审。
   建议推到远端后在云端跑一轮复查（只读分析，适合用云端额度），确认的问题回本机修。
-- [ ] **④ 条件跳过**：设计 `docs/handoff-wip/design_condskip.md`（v1 + 三路评审后修订 v2 R1–R15，Ruling ④-a..k 在 ledger）。
-  P0 `791fbc8`（跳过原因、停用判定由引擎写 ok=false、指纹纳入停用、流程审计逐项差异、试跑缓存同步停用）已提交；
-  P1（条件插件 43条件 + 引擎门控 + 判定 / 通信节点的不适用处理）代码写完、全量 1346 过，变异 `muts_c1`（28 条）跑完即提交（DEVLOG 草稿 `.tmp_test/dl_c1.md`）；
-  余下 P2 界面（措辞 已停用 / 沿用上次 / 不适用、条件卡片中性色「放行 · 读到 X」、未走连线虚线、停用判定提示、换位拒绝、字段选择器、编辑期体检六类）、
-  P3 留痕与闸门（记录库 skips 列按 PRAGMA table_info 幂等补、不升 schema；CSV 末尾加列；无头 skipped 计数；健康闸门正则与 nodes=0 判 FAIL）、P4 验收
-- [ ] 之后 ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`）。
+- [ ] **⑤a**：一图多件、变长对齐的安全网（摸底在 `docs/handoff-wip/owl_survey.json` 的 `perinstance` 键；用户口径：5a 只铺安全网，
+  不承诺占位与按实例分 SPC，SPC 合并）。
+- [ ] ④ 第一期不做的（Ruling ④-a / ④-i / ④-j 等）：抽样「每 N 件」、生产态「条件连续 N 件没放行」告警、主从心跳带指纹算法版本、
+  条件值的「选…」与模板名核对、补线时改绑输入图先问。
 - [ ] ① 可选小项：PersistService 按工位缓存 policyFor（现在每条记录解析一次覆盖 JSON，量级微秒，不急）。
 - [ ] 小项：HANDOFF 其它线的节在 6a21c41 之后被整份覆盖丢了，从历史版本恢复到共用文档（0.25 天）。
 - [ ] **全部做完删掉 `docs/handoff-wip/`**（交接用的临时目录，不该留在 main 上）与 `.tmp_test/`。
@@ -41,6 +45,8 @@
 ### 4. 关键文件
 - `docs/handoff-wip/ledger.md`：逐步账本（每步提交号、全部 Ruling 与代价）——**接着做之前先读它**
 - `docs/handoff-wip/design_trialpreview.md`：③ 设计 v1 + **修订 v2**（已按它落地）
+- `docs/handoff-wip/design_condskip.md`：④ 设计 v1 + **修订 v2 R1–R15**（已按它落地）；④ 的代码在 `src/06检测工具/43条件/`、`src/01视觉内核/FlowEngine.cpp`（搜「④」）、
+  `src/01视觉内核/FlowDiff.*` / `SkipReason.h` / `NodeRefCheck.cpp`（checkGates）、`src/09界面/编辑器/FlowListRows.*`（措辞映射）
 - `docs/handoff-wip/design_storage.md`：① 设计 v1 + **修订 v2 R1–R26**（已按它落地）；① 的代码在 `src/10应用/存储/`、`src/10应用/IRunPersist.h`、
   `src/01视觉内核/StorageConfig.*` / `PersistPolicy.*`、`src/09界面/运行画面/PersistFooter.*`、`src/09界面/系统页/StorageSettingsDialog.*`
 - `docs/handoff-wip/scripts/`：`patchlib.py`（保 BOM / 行尾；**bash heredoc 里别写 `\\n`，会被折成真换行**）、`mut_run.py`（变异；
@@ -61,12 +67,13 @@
   注释中文、以 `20260927 ZJH` 开头；每次改完更新 `DEVLOG.md`。
 
 ### 6. 下次会话第一步
-1. `git log --oneline -8`：最上面应是本交接提交、① P4–P5 `8f8d5cd`、① P0–P3 `905fca4`、交接 `6c945a2`、③ P4 `3988d92`。
-2. 读 `docs/handoff-wip/ledger.md`（① 那节末尾是 Ruling ①-l..n）。
-3. 接着 ④：看 `.tmp_test/mut_c1.out` 是否 28 条全红（没了就重跑 `python docs/handoff-wip/scripts/mut_run.py muts_c1`），提交 P1，然后按设计 v2 做 P2 → P3 → P4。
+1. `git log --oneline -8`：最上面应是本交接提交、④ P3 `b35c727`、P2 `88082b8`、P1 `07f3b91`、P0 `791fbc8`。
+2. 读 `docs/handoff-wip/ledger.md`（④ 那节末尾是 Ruling ④-a..n 与 P0–P4 完成记录）。
+3. 开 ⑤a：从 `owl_survey.json` 的 `perinstance` 抽摸底与核查，出 `docs/handoff-wip/design_perinstance.md`，只读 Agent 评审后分段实现、每段变异。
 
 ### 7. 需要用户确认的
-- 推送：本机 R3、③ P1–P4、① P0–P5 的提交都还没推（推送 / 合并每次都要问）。
+- 推送：本机 R3、③ P1–P4、① P0–P5、④ P0–P4 的提交都还没推（推送 / 合并每次都要问）。
+- ④ 改了架构线的 `src/05主从/LinkConfig.cpp`（流程指纹纳入停用，只在停用时写键，全启用方案逐位不变）——汇报时点名；主从要同版本升级。
 - ③-P0 动了通讯线的 `MasterChannel` / `CommPool`（原任务卡片已不在队列，不确定是用户关掉的还是被挤掉的）——提交说明里写明了，汇报时告诉用户。
 ---
 
