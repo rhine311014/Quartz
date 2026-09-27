@@ -109,6 +109,25 @@ TEST_CASE("⑤a 选字段: 按「这个参数要什么」收候选——与体�
     CHECK_FALSE(has(vecG, "图像源", "image"));
 }
 
+TEST_CASE("⑤a 选字段: 能找到多个的实例源，单值字段的显示名标「（只是排第 1 的）」；个数 / 找到 / 通过是汇总不标；只找一个时不标") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("匹配", "ShapeMatch") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("匹配")} << FlowEdge{QStringLiteral("匹配"), QStringLiteral("收")};
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 6);
+    auto displayOf = [](const QVector<FieldCand>& vec, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QStringLiteral("匹配") && c.strField == QLatin1String(szField)) return c.strDisplay;
+        return QString();
+    };
+    QVector<FieldCand> vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK(displayOf(vec, "score").endsWith(QStringLiteral("（只是排第 1 的）")));
+    CHECK_FALSE(displayOf(vec, "count").contains(QStringLiteral("排第 1")));
+    vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), false);   // 老接口同样标
+    CHECK(displayOf(vec, "score").endsWith(QStringLiteral("（只是排第 1 的）")));
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 1);
+    vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK_FALSE(displayOf(vec, "score").contains(QStringLiteral("排第 1")));
+}
+
 TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));

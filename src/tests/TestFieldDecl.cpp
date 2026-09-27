@@ -9,8 +9,13 @@
 #include "NodeRefCheck.h"   // isNumericList
 #include "PluginHost.h"
 #include "ToolRegistry.h"
+#include "NodeRefs.h"   // baseFollowerSpecs
 #include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QMetaType>
+#include <QRegularExpression>
 #include <QSet>
 
 using namespace quartz::vision;
@@ -102,4 +107,29 @@ TEST_CASE("⑤a 字段声明: 数值列表的判据（判定多值取法的拾�
     CHECK_FALSE(isNumericList(find(QStringLiteral("ShapeMatch"), QStringLiteral("score"))));          // 标量
     CHECK_FALSE(isNumericList(find(QStringLiteral("PlcRead"), QStringLiteral("value"))));
     CHECK(isNumericList(find(QStringLiteral("PlcRead"), QStringLiteral("values"))));
+}
+
+TEST_CASE("⑤a 跟随基准登记: 源码里读 ctx.hoBase 的算子都登记了，登记了的都真读（扫 src/06检测工具 对账）") {
+    // 20260928 ZJH 基准是隐式通道：算子读不读它只写在 run() 里，没有任何声明可查——漏登记，「基准只量第一个」的提醒就对它静默
+    const QString strTools = QDir(QString::fromUtf8(QUARTZ_REPO_RECIPES)).absoluteFilePath(QStringLiteral("../src/06检测工具"));
+    REQUIRE(QDir(strTools).exists());
+    const QRegularExpression reType(QStringLiteral("staticTypeName\\(\\)\\s*\\{\\s*return\\s+QStringLiteral\\(\"(\\w+)\"\\)"));
+    QSet<QString> setReading;
+    QDirIterator it(strTools, {QStringLiteral("*Tool.cpp")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strCpp = it.next();
+        QFile fCpp(strCpp);
+        REQUIRE(fCpp.open(QIODevice::ReadOnly));
+        if (!QString::fromUtf8(fCpp.readAll()).contains(QStringLiteral("ctx.hoBase"))) continue;
+        QFile fH(strCpp.left(strCpp.size() - 4) + QStringLiteral(".h"));
+        REQUIRE_MESSAGE(fH.open(QIODevice::ReadOnly), strCpp.toStdString());
+        const QRegularExpressionMatch m = reType.match(QString::fromUtf8(fH.readAll()));
+        REQUIRE_MESSAGE(m.hasMatch(), strCpp.toStdString());
+        setReading.insert(m.captured(1));
+    }
+    CHECK(setReading.size() >= 20);   // 扫描真走到了（09-28 是 20 个）
+    QSet<QString> setRegistered;
+    for (const BaseFollowSpec& s : baseFollowerSpecs()) setRegistered.insert(s.strType);
+    for (const QString& strType : setReading) CHECK_MESSAGE(setRegistered.contains(strType), (QStringLiteral("读 ctx.hoBase 却没登记：") + strType).toStdString());
+    for (const QString& strType : setRegistered) CHECK_MESSAGE(setReading.contains(strType), (QStringLiteral("登记了却不读 ctx.hoBase：") + strType).toStdString());
 }

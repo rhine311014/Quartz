@@ -87,7 +87,9 @@ enum class RefIssueCode {
     GateTextTruth,        // 文字字段配了「为真 / 为假」：判不了真假
     JoinReadsBranch,      // 汇合后的节点读了某个条件管着的节点：那个条件不放行时读不到
     GateStarvesOutput,    // 孤门（没有同源兄弟条件）管着 PLC 写 / 发送结果 / 全部判定：它不放行的件没人接（提醒）
-    JudgeDisabled         // 判定停用：工位每件判不合格（提醒）
+    JudgeDisabled,        // 判定停用：工位每件判不合格（提醒）
+    // 20260928 ZJH ⑤a（追加在末尾，既有取值不动）
+    BaseFirstOnly         // 跟随基准的节点，基准来自能找到多个的实例源：只量排第 1 的那个（提醒；源的「查找个数」上也挂一条）
 };
 
 struct RefIssue {

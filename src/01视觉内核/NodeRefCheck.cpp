@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>        // 20260928 ZJH ⑤a：实例源 → 受影响的跟随节点（有序，文案稳定）
 #include <QMetaType>
 #include <QQueue>
 #include <QRegularExpression>
@@ -613,6 +614,83 @@ struct Checker {
         }
         return QString();
     }
+    // 20260928 ZJH ⑤a：这个类型声明了 base 输出没有（会发基准的节点：三个匹配、位置修正……）
+    bool declaresBase(const QString& strType) {
+        QVector<abi::FieldDesc> vecHold;
+        return fieldOf(strType, QStringLiteral("base"), &vecHold) != nullptr;
+    }
+    // 20260928 ZJH ⑤a：节点 strNode 这一轮的基准从哪来——沿首前驱往上，第一个启用且声明了 base 输出的节点（与引擎 mapEffBase 的接力同一规矩：
+    // 停用的、不发基准的、条件节点都只是把基准接力传下去）。它是能找到多个的实例源 → 返回它；它是位置修正、且此刻读的 nodeA / nodeB
+    // 是多实例源 → 返回那个源、*pVia = 位置修正（基准用实例源第 1 个的位置算出来，多实例被「洗」成一个）；否则返回空。
+    // 局限（写明不建模）：汇合处引擎取第一个没被判不适用的前驱，这里取首前驱；没找到 / 位置修正失败时引擎回退上游基准（那一件已判 NG）
+    QString multiBaseSourceOf(const QString& strNode, QString* pVia) {
+        QSet<QString> setSeen;
+        const QStringList lstFirst = flow.predecessors(strNode);
+        QString strCur = lstFirst.isEmpty() ? QString() : lstFirst.first();
+        while (!strCur.isEmpty() && !setSeen.contains(strCur)) {
+            setSeen.insert(strCur);
+            const FlowNode* p = flow.node(strCur);
+            if (!p) return QString();
+            if (p->bEnabled && registry.has(p->strType) && declaresBase(p->strType)) {
+                if (isMultiInstanceSource(p->strType, p->params, &registry)) return strCur;
+                if (p->strType == QLatin1String("Fixture")) {
+                    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(p->strType);
+                    for (const QString& strKey : {QStringLiteral("nodeA"), QStringLiteral("nodeB")}) {
+                        const abi::ParamSpec* pSpec = specOf(vecSpecs, strKey);
+                        if (!pSpec || !slotActive(*pSpec, vecSpecs, p->params)) continue;   // 这个模式不读这个槽
+                        const QString strSrc = effectiveRefValue(p->strType, p->params, strKey, &registry).trimmed();
+                        const FlowNode* pSrc = strSrc.isEmpty() ? nullptr : flow.node(strSrc);
+                        if (pSrc && pSrc->bEnabled && isMultiInstanceSource(pSrc->strType, pSrc->params, &registry)) {
+                            if (pVia) *pVia = strCur;
+                            return strSrc;
+                        }
+                    }
+                }
+                return QString();   // 基准来自单实例的节点
+            }
+            const QStringList lstPreds = flow.predecessors(strCur);
+            strCur = lstPreds.isEmpty() ? QString() : lstPreds.first();
+        }
+        return QString();
+    }
+    // 跟随节点那一条的话：按什么排、每帧会不会换、怎么办（产品评审第 3 条）
+    QString baseFirstFollowerText(const QString& strSrc, const QString& strVia) {
+        const FlowNode* pSrc = flow.node(strSrc);
+        int nMax = 0;
+        if (pSrc) isMultiInstanceSource(pSrc->strType, pSrc->params, &registry, &nMax);
+        const QString strHow = nMax == 0 ? QStringLiteral("找全部") : QStringLiteral("最多找 %1 个").arg(nMax);
+        QString strWhich = QStringLiteral("按分数排第 1 的那个（每次可能换一个）");
+        const QString strSort = pSrc && pSrc->strType == QLatin1String("ShapeMatch") ? effectiveRefValue(pSrc->strType, pSrc->params, QStringLiteral("sortBy"), &registry)
+                                                                                    : QString();
+        if (strSort == QLatin1String("row")) strWhich = QStringLiteral("最上面的那个");
+        else if (strSort == QLatin1String("col")) strWhich = QStringLiteral("最左边的那个");
+        const QString strFrom = strVia.isEmpty() ? QStringLiteral("跟着「%1」（%2）的位置量").arg(strSrc, strHow)
+                                                 : QStringLiteral("基准经「%1」来自「%2」（%3）").arg(strVia, strSrc, strHow);
+        return QStringLiteral("%1：只量了%2，其余没量——只量这一个就够的话可忽略；要每个都量，暂时请每个位置各放一个匹配（查找个数 1、用搜索区域框住）")
+            .arg(strFrom, strWhich);
+    }
+    // 20260928 ZJH ⑤a：基准只量第一个（提醒，两头都挂：跟随节点上一条；实例源的「查找个数」上一条列出受影响的下游）
+    void checkBaseChannel(const QString& strOnly) {
+        QMap<QString, QStringList> mapFollowers;   // 实例源 → 受影响的跟随节点（有序，文案稳定）
+        for (const FlowNode& f : flow.nodes) {
+            if (!f.bEnabled || !followsBase(f.strType, f.params, &registry)) continue;
+            QString strVia;
+            const QString strSrc = multiBaseSourceOf(f.strName, &strVia);
+            if (strSrc.isEmpty()) continue;
+            mapFollowers[strSrc] << f.strName;
+            if (!strOnly.isEmpty() && f.strName != strOnly) continue;
+            add(f.strName, QString(), RefIssueCode::BaseFirstOnly, baseFirstFollowerText(strSrc, strVia), strSrc, QString(), RefIssueLevel::Warning);
+        }
+        for (auto it = mapFollowers.cbegin(); it != mapFollowers.cend(); ++it) {
+            if (!strOnly.isEmpty() && it.key() != strOnly) continue;
+            QStringList lstNames;
+            for (int i = 0; i < it.value().size() && i < 5; ++i) lstNames << QStringLiteral("「%1」").arg(it.value().at(i));
+            if (it.value().size() > 5) lstNames << QStringLiteral("等 %1 个").arg(it.value().size());
+            add(it.key(), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly,
+                QStringLiteral("下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，暂时请每个位置各放一个匹配").arg(lstNames.join(QString())),
+                QString(), QString(), RefIssueLevel::Warning);
+        }
+    }
     void checkGates(const QString& strOnly) {
         buildDominators();
         // ① 条件节点本身的写法；判定停用
@@ -802,6 +880,7 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
         checker.checkNode(node);
     }
     checker.checkGates(strOnly);   // 20260927 ZJH ④：条件跳过的几条（要看整条流程的支配关系，逐节点查不出来）
+    checker.checkBaseChannel(strOnly);   // 20260928 ZJH ⑤a：基准只量第一个（隐式通道，要沿首前驱链往上找）
     return checker.vecOut;
 }
 

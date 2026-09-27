@@ -353,6 +353,86 @@ TEST_CASE("⑤a 提交闸: 改一个不是引用的键（位置修正换到点+�
     CHECK_MESSAGE(countOf(vecJ, QStringLiteral("判定"), QStringLiteral("rule1Right"), RefIssueCode::OneSided) == 0, dump(vecJ).toStdString());
 }
 
+// 20260928 ZJH ⑤a P2：基准只量第一个
+TEST_CASE("⑤a 基准只量第一个: 跟随节点与实例源两头提醒；找一个 / 整幅图搜索 / 不按基准摆正都不报；穿过不发基准的节点往上找") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("匹配"), QStringLiteral("ShapeMatch"))
+            << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle")) << mk(QStringLiteral("比对"), QStringLiteral("VariationCompare"))
+            << mk(QStringLiteral("二级"), QStringLiteral("ShapeMatch"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("匹配"));
+    link(f, QStringLiteral("匹配"), QStringLiteral("预处理"));   // 预处理不发基准：基准接力穿过它
+    link(f, QStringLiteral("预处理"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("匹配"), QStringLiteral("找圆"));
+    link(f, QStringLiteral("匹配"), QStringLiteral("比对"));
+    link(f, QStringLiteral("匹配"), QStringLiteral("二级"));
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 6);
+    f.node(QStringLiteral("比对"))->params.set(QStringLiteral("alignByBase"), false);   // 不按基准摆正：不读基准
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* pC = find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly);
+    REQUIRE_MESSAGE(pC != nullptr, dump(vec).toStdString());   // 原先：一声不吭，卡尺只量第 1 个件
+    CHECK(pC->level == RefIssueLevel::Warning);
+    CHECK(pC->strTargetNode == QStringLiteral("匹配"));
+    CHECK(pC->strText.contains(QStringLiteral("最多找 6 个")));
+    CHECK(pC->strText.contains(QStringLiteral("按分数排第 1")));
+    CHECK(find(vec, QStringLiteral("找圆"), QString(), RefIssueCode::BaseFirstOnly) != nullptr);
+    CHECK(countOf(vec, QStringLiteral("比对"), QString(), RefIssueCode::BaseFirstOnly) == 0);   // 关了按基准摆正
+    CHECK(countOf(vec, QStringLiteral("二级"), QString(), RefIssueCode::BaseFirstOnly) == 0);   // 二级匹配缺省整幅图搜索：不看基准
+    const RefIssue* pS = find(vec, QStringLiteral("匹配"), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly);
+    REQUIRE(pS != nullptr);                                       // 源这头也挂一条（调参的地方是它）
+    CHECK(pS->strText.contains(QStringLiteral("「卡尺」")));
+    CHECK(pS->strText.contains(QStringLiteral("「找圆」")));
+    // 二级匹配改成在指定区域里搜：框跟随基准，也报
+    f.node(QStringLiteral("二级"))->params.set(QStringLiteral("searchMode"), QStringLiteral("roi"));
+    vec = checkNodeRefs(f, reg());
+    CHECK(find(vec, QStringLiteral("二级"), QString(), RefIssueCode::BaseFirstOnly) != nullptr);
+    // 按行排：文案说「最上面」
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    vec = checkNodeRefs(f, reg());
+    REQUIRE(find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly) != nullptr);
+    CHECK(find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly)->strText.contains(QStringLiteral("最上面")));
+    // 只找一个：不报
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 1);
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly) == 0);
+    CHECK(countOf(vec, QStringLiteral("匹配"), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly) == 0);
+    // strOnly 只查一个节点：只出它持有的那条
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 6);
+    vec = checkNodeRefs(f, reg(), QStringLiteral("卡尺"));
+    CHECK(find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly) != nullptr);
+    CHECK(countOf(vec, QStringLiteral("匹配"), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly) == 0);
+    CHECK(countOf(vec, QStringLiteral("找圆"), QString(), RefIssueCode::BaseFirstOnly) == 0);   // 别的跟随节点不混进来（属性面板只看这一个）
+}
+
+TEST_CASE("⑤a 基准只量第一个: 灰度匹配查找个数 0 = 找全部；位置修正读多实例源不把多实例「洗」掉；停用的源不算") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("灰度"), QStringLiteral("NccMatch"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("修正"), QStringLiteral("Fixture"))
+            << mk(QStringLiteral("斑点"), QStringLiteral("Blob"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("灰度"));
+    link(f, QStringLiteral("灰度"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("灰度"), QStringLiteral("修正"));
+    link(f, QStringLiteral("修正"), QStringLiteral("斑点"));
+    f.node(QStringLiteral("灰度"))->params.set(QStringLiteral("numMatches"), 0);   // 0 = 找全部（原先的判据「> 1」漏掉它）
+    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("灰度"));   // 用实例源第 1 个的位置建基准
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* pC = find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly);
+    REQUIRE_MESSAGE(pC != nullptr, dump(vec).toStdString());
+    CHECK(pC->strText.contains(QStringLiteral("找全部")));
+    const RefIssue* pB = find(vec, QStringLiteral("斑点"), QString(), RefIssueCode::BaseFirstOnly);
+    REQUIRE_MESSAGE(pB != nullptr, dump(vec).toStdString());   // 走到位置修正（它发 base）不能就此停——它的 base 来自实例源
+    CHECK(pB->strTargetNode == QStringLiteral("灰度"));
+    CHECK(pB->strText.contains(QStringLiteral("经「修正」")));
+    // 位置修正读的是单实例节点：不报
+    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("斑点"), QString(), RefIssueCode::BaseFirstOnly) == 0);
+    // 停用的实例源这一轮不跑、不发基准：不报
+    f.node(QStringLiteral("灰度"))->bEnabled = false;
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly) == 0);
+}
+
 TEST_CASE("② 引用体检: 停用——持有者停用全降为提示；目标停用读不到标量，出图节点转得下来的图不报") {
     Flow f = basic();
     f.nodes << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess")) << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"))

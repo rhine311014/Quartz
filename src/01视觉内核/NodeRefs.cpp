@@ -311,4 +311,50 @@ QString renamedResultKey(const QString& strKey, const QString& strOld, const QSt
     return strNew + strKey.mid(nDot);   // 新名 + 「.字段」
 }
 
+const QVector<BaseFollowSpec>& baseFollowerSpecs() {
+    // 20260928 ZJH ⑤a：类型名写字面量（01视觉内核不依赖算子插件，与 nodeRefSlots 同）。条件照各算子 run() 里读 ctx.hoBase 的分支登记——
+    // 三个评审一致点名：只按类型登记会误报（形状匹配缺省整幅图搜索，根本不看基准）
+    static const QVector<BaseFollowSpec> s_vec = {
+        {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
+        {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
+        {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
+        {QStringLiteral("Caliper"), QString(), {}},
+        {QStringLiteral("FindCircle"), QString(), {}},
+        {QStringLiteral("Blob"), QString(), {}},
+        {QStringLiteral("Gray"), QString(), {}},
+        {QStringLiteral("FitLine"), QString(), {}},
+        {QStringLiteral("BarCode"), QString(), {}},
+        {QStringLiteral("DataCode"), QString(), {}},
+        {QStringLiteral("Ocr"), QString(), {}},
+        {QStringLiteral("Rectify"), QString(), {}},          // 摆正 / 极坐标 / 裁切三种模式都读
+        {QStringLiteral("FindEllipse"), QString(), {}},
+        {QStringLiteral("FindRect"), QString(), {}},
+        {QStringLiteral("FindCorner"), QString(), {}},
+        {QStringLiteral("CaliperArray"), QString(), {}},
+        {QStringLiteral("ContourDefect"), QString(), {}},
+        {QStringLiteral("ImageQuality"), QString(), {}},
+        {QStringLiteral("SurfaceTexture"), QString(), {}},
+        {QStringLiteral("ScratchLines"), QString(), {}},
+    };
+    return s_vec;
+}
+
+bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    for (const BaseFollowSpec& spec : baseFollowerSpecs()) {
+        if (spec.strType != strType) continue;
+        if (spec.strDependKey.isEmpty()) return true;   // 无条件跟随
+        return spec.lstWhen.contains(effectiveRefValue(strType, params, spec.strDependKey, pRegistry));   // 有效值在取值集里才读
+    }
+    return false;   // 没登记：不读基准
+}
+
+bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax) {
+    if (strType != QLatin1String("ShapeMatch") && strType != QLatin1String("NccMatch") && strType != QLatin1String("DeformableMatch")) return false;
+    bool bOk = false;
+    const int nMax = effectiveRefValue(strType, params, QStringLiteral("numMatches"), pRegistry).trimmed().toInt(&bOk);
+    if (!bOk) return false;   // 读不出有效值：不下结论
+    if (pnMax) *pnMax = nMax;
+    return nMax != 1;         // 灰度 / 形变的 0 = 找全部（形变描述符档会把 0 钳成 1，那一档多报一条提醒，可接受）
+}
+
 }   // namespace quartz::vision

@@ -70,7 +70,8 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", 0.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
         abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 5.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
         v.push_back(dbl("maxOverlap", "最大重叠", T::Hidden, "查找", 0.5, 0.0, 1.0));   // 20260917 ZJH 挪专家档（缺省 0.5 = HALCON 缺省）
-        v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多返回多少个实例；标量字段永远是第 1 个"));
+        v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多找几个（缺省 1）。找多个时：行 / 列 / 分数这些单值字段只是排第 1 的那个（按「结果顺序」排），全部的在「（全部）」字段里；"
+                  "下游跟着本节点位置量的节点也只量第 1 个。料盘应有 N 个时，「个数下限」也填 N"));
         abi::ParamSpec sb = spec("sortBy", "结果顺序", T::Expert, "查找", P::Enum, QStringLiteral("score"));   // 20260917 ZJH 挪专家档
         sb.lstEnumText = {QStringLiteral("分数"), QStringLiteral("行"), QStringLiteral("列")}; sb.lstEnumValue = {QStringLiteral("score"), QStringLiteral("row"), QStringLiteral("col")}; v.push_back(sb);
         // ---- 现场 / 缩放 ----

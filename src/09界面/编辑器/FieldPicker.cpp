@@ -39,6 +39,14 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
     return lst;
 }
 
+// 20260928 ZJH ⑤a：能找到多个的实例源，它的单值字段只是排第 1 的那个——候选的显示名上说清（个数 / 找到 / 通过是全部的汇总，不标）。
+// 只在拾取器里说、不进体检：sortBy=score 时「第 1 个 = 最好的那个」是正当用法（Ruling ⑤-g），提醒只会是噪声
+QString candDisplay(const abi::FieldDesc& fd, bool bMultiSrc) {
+    if (!bMultiSrc || fd.nType == QMetaType::QVariantList) return fd.strDisplay;
+    if (fd.strName == QLatin1String("count") || fd.strName == QLatin1String("found") || fd.strName == QLatin1String(abi::kFieldOk)) return fd.strDisplay;
+    return (fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay) + QStringLiteral("（只是排第 1 的）");
+}
+
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, bool bNumericOnly, bool bNoImages) {
     QVector<FieldCand> vec;
@@ -47,11 +55,12 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
         if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
+        const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
         for (const abi::FieldDesc& fd : pTool->outputFields()) {
             FieldCand c;
             c.strNode = strUp;
             c.strField = fd.strName;
-            c.strDisplay = fd.strDisplay;
+            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;   // 20260928 ZJH ⑤a：类型列按声明写「多值·小数」
@@ -76,12 +85,13 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
         if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
+        const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
         for (const abi::FieldDesc& fd : pTool->outputFields()) {
             if (!vision::fieldFits(fd, need)) continue;       // 20260928 ZJH ⑤a：与引用体检同一判据
             FieldCand c;
             c.strNode = strUp;
             c.strField = fd.strName;
-            c.strDisplay = fd.strDisplay;
+            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;

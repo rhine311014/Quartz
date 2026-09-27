@@ -266,3 +266,4 @@ P3 各项的「要你定」按保守可撤回裁定（20:27）：
 - [x] ⑤a P1 本提交：体检 KindList 升错误（按用处说实话）、字段名参数（valueField / angleField，接文字是错误）、条件源按元素类型收、RefNeed / fieldFits 与拾取器共用、
   提交闸整份比（newRefErrorsForEdit）；运行期 readUpstreamNumber 三合一（多值一档）、判定多值配置错、PLC 写 / 发送结果多值整条不写。变异 muts_c5p1 18 条全红；全量 1373；节点健康 PASS
 - Ruling ⑤-i: 「只是排第 1 的」拾取器标注挪到 P2（要用 P2 的多实例源判据）；判定选择窗底部的「多值取法」提示挪到 P4（那时才有这个键）— 代价：无（同一轮做完）
+- [x] ⑤a P2 本提交：跟随表 baseFollowerSpecs（带条件）+ 源码扫描对账；实例源判据 numMatches ≠ 1；体检 BaseFirstOnly 两头提醒、位置修正穿透；拾取器「（只是排第 1 的）」；查找个数提示改写。变异 muts_c5p2 12 + c5p2b 2 条全红；全量 1377

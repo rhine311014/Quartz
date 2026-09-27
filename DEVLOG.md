@@ -2,6 +2,21 @@
 
 ## [2026-09-28]
 
+### 03:02 - 基准只量第一个的提醒（⑤a P2）
+- **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/09界面/编辑器/FieldPicker.cpp`, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`, `src/06检测工具/33灰度匹配/NccMatchParams.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.cpp`, `src/06检测工具/README.md`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestFieldDecl.cpp`, `docs/handoff-wip/scripts/muts_c5p2.py` / `muts_c5p2b.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤a 第三段（设计稿修订 v2 R4）。基准是隐式通道：连线只定顺序，下游 ROI / 搜索框 / 摆正沿首前驱链跟随上游基准，不写在任何参数里；
+  上游匹配「查找个数」大于 1 时，跟随它的卡尺、找圆……**只按排第 1 的那个去量，其余没量**，原先一声不吭。
+  ① 内核登记表 `baseFollowerSpecs()`：读 ctx.hoBase 的 20 个算子，**带条件**（形状 / 形变匹配只在「指定区域」搜索时、差分比对只在「按基准摆正」时——三路评审都点名只按类型登记会误报）；
+     `TestFieldDecl` 扫 src/06检测工具 源码对账（读了没登记、登记了不读都红）；算子检查清单第 13 条。
+  ② 实例源判据 `isMultiInstanceSource`：三个匹配的查找个数有效值 **≠ 1**（灰度 / 形变 0 = 找全部，原判据「> 1」漏掉它）。
+  ③ 体检 `BaseFirstOnly`（提醒，两头都挂）：跟随节点沿首前驱往上找第一个启用且发基准的节点，是多实例源就提醒；**遇到位置修正不停**——它此刻读的 nodeA / nodeB 是多实例源时照报（「基准经「位置修正」来自…」，否则多实例被洗成一个）；
+     文案说清按什么排（分数 / 最上面 / 最左边）、每次可能换一个、要每个都量怎么办；实例源的「查找个数」上再挂一条列出受影响的下游。装载日志随之带出。
+  ④ 拾取器：多实例源的单值字段显示名标「（只是排第 1 的）」（个数 / 找到 / 通过是汇总不标；不进体检，Ruling ⑤-g）；三个匹配的查找个数提示改写，加「料盘应有 N 个，个数下限也填 N」。
+  局限（写明不建模）：汇合处静态规则取首前驱，引擎取第一个没被判不适用的前驱。
+  闸门：变异 muts_c5p2 12 条（一条存活补「只查一个节点时别的跟随节点不出」、一条变异本身编不过改写）+ c5p2b 2 条全红；全目标构建 0 警告；全量 1377 例 0 失败
+- **关联功能**: 一图多件 / 基准通道 / 引用体检 / 字段选择器 / 三个匹配算子
+
 ### 02:47 - 多值不再静默取首（⑤a P1）
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`, `src/06检测工具/17位置修正/FixtureTool.cpp`, `src/06检测工具/13几何运算/GeoCalcTool.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/06检测工具/08PLC写/PlcWriteTool.cpp`, `src/06检测工具/20发送结果/SendResultParams.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestJudge.cpp`, `src/tests/TestCommTools.cpp`, `src/tests/TestPixelToPhysical.cpp`, `src/tests/TestFixture.cpp`, `docs/handoff-wip/scripts/muts_c5p1.py`（新增）
 - **修改类型**: 修改
