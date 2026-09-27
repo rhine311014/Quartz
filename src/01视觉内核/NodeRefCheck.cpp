@@ -44,7 +44,10 @@ bool isRequired(const QString& strType, const QString& strKey) {
     static const QSet<QString> s_set = {
         QStringLiteral("GeoCalc/nodeA"), QStringLiteral("GeoCalc/nodeB"),                 // 几何运算两个元素都读
         QStringLiteral("Fixture/nodeA"), QStringLiteral("Fixture/nodeB"),                 // nodeB 只在点+角度 / 两点模式可见
-        QStringLiteral("PixelToPhysical/nodeA"), QStringLiteral("PixelToPhysical/nodeB"), // nodeB 只在两点模式可见
+        // 20260927 ZJH ② 复查 C1：像素转物理只有 nodeA 必填。nodeB 两点模式下可见但**可选**——留空时算子读 nodeA 自己的
+        // row1/col1/row2/col2（PixelToPhysicalTool.cpp:164，规格提示原话「留空则改从上游节点的 row2/col2 取」），
+        // 那是拟合直线接像素转物理量线段长的推荐用法。原先把「可见」当成「必填」，推荐用法挂红标、清空 nodeB 被提交闸拦
+        QStringLiteral("PixelToPhysical/nodeA"),
         QStringLiteral("ImageMath/imageFromB")                                            // 图像运算第二张图
     };
     return s_set.contains(strType + QLatin1Char('/') + strKey);
@@ -82,8 +85,12 @@ bool looksLikeNumber(const QString& strItem) {
 }
 
 // 20260927 ZJH 「名.字段」按最后一个点切（与 NodeRefs 同口径：点不能在最前）
+// 20260927 ZJH ② 复查 C6：点后面还得有字段名。「卡尺.」切出来字段是空串，原先当成整节点引用跳过了字段检查，
+// 运行期 hasScalar("卡尺.") / hasImage("图像源.") 必然查不到——这里就判它写法不对
 bool shapedFieldRef(const QString& strItem) {
-    return strItem.trimmed().lastIndexOf(QLatin1Char('.')) > 0;
+    const QString strTrim = strItem.trimmed();
+    const int nDot = strTrim.lastIndexOf(QLatin1Char('.'));
+    return nDot > 0 && nDot < strTrim.size() - 1;
 }
 
 // 20260927 ZJH 判定规则键 rule{k}Left / rule{k}Right：返回 k（1..4），pbLeft 写哪一侧；不是规则键返回 0
@@ -288,9 +295,12 @@ struct Checker {
             const bool bFail = node.params.value(QStringLiteral("onMissing"), QStringLiteral("fail")).toString() != QLatin1String("empty");
             for (const QString& strItem : refItemsIn(slot.format, strValue)) {
                 if (isBuiltinPlaceholder(strItem) || shapedFieldRef(strItem)) continue;
+                // 20260927 ZJH ② 复查 C7：空占位符「{}」「{ }」运行期也匹配（SendResultParams 的正则是 [^{}]*），查不到字段，
+                // 缺字段策略为 fail 时整条发不出去
                 add(node.strName, strKey, RefIssueCode::TemplatePlaceholder,
-                    QStringLiteral("模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」").arg(strItem), QString(),
-                    QString(), bFail ? RefIssueLevel::Error : RefIssueLevel::Warning);
+                    strItem.isEmpty() ? QStringLiteral("模板里有空的占位符「{}」，运行时查不到任何字段——删掉它，或填「节点.字段」")
+                                      : QStringLiteral("模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」").arg(strItem),
+                    QString(), QString(), bFail ? RefIssueLevel::Error : RefIssueLevel::Warning);
             }
             break;
         }
@@ -310,6 +320,19 @@ struct Checker {
                     static const QRegularExpression s_reVal(QStringLiteral("^rule(\\d)Value$"));
                     const QRegularExpressionMatch m = s_reVal.match(t.strField);
                     bEarlierRule = m.hasMatch() && m.captured(1).toInt() < nRule;
+                    // 20260927 ZJH ② 复查 C5：前面那条规则两侧都空着时，判定算子给它的 ruleNValue 写的是空列表，
+                    // 引用它的这一条每件都缺字段、判不合格——读得到的前提是那条规则真的在算
+                    if (bEarlierRule) {
+                        const int nRef = m.captured(1).toInt();
+                        const auto fnSide = [&](const char* szSide) {
+                            return effectiveRefValue(node.strType, node.params, QStringLiteral("rule%1%2").arg(nRef).arg(QLatin1String(szSide)), &registry)
+                                .trimmed().isEmpty();
+                        };
+                        if (fnSide("Left") && fnSide("Right")) {
+                            add(node.strName, strKey, RefIssueCode::EmptyRuleRef,
+                                QStringLiteral("规则 %1 两侧都空着，它的值每件都是空的，这条规则每件都判不合格").arg(nRef), t.strNode, t.strField);
+                        }
+                    }
                 }
                 if (!bEarlierRule) add(node.strName, strKey, RefIssueCode::SelfRef, QStringLiteral("读的是本节点自己，这一轮还没算出这个值"), t.strNode, t.strField);
                 continue;
@@ -444,6 +467,20 @@ QStringList refIssueLogLines(const QString& strStation, const Flow& flow, const 
 
 QString refIssueIdentity(const RefIssue& issue) {
     return QStringLiteral("%1|%2|%3|%4|%5").arg(issue.strNode, issue.strKey).arg(static_cast<int>(issue.code)).arg(issue.strTargetNode, issue.strTargetField);
+}
+
+QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector<RefIssue>& vecAfter) {
+    QSet<QString> setBeforeErr;   // 之前就是错误的身份（提示不收）
+    for (const RefIssue& issue : vecBefore) {
+        if (issue.level == RefIssueLevel::Error) setBeforeErr.insert(refIssueIdentity(issue));
+    }
+    QVector<RefIssue> vecOut;
+    for (const RefIssue& issue : vecAfter) {
+        if (issue.level != RefIssueLevel::Error) continue;                    // 提示不拦
+        if (setBeforeErr.contains(refIssueIdentity(issue))) continue;          // 原来就是这条错误：不算新引入
+        vecOut.push_back(issue);
+    }
+    return vecOut;   // 新引入的错误（含提示升成错误的）
 }
 
 }   // namespace quartz::vision

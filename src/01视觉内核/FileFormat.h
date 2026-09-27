@@ -23,4 +23,9 @@ bool formatTooNew(const QJsonObject& o, const QString& strWhat, QString* pErr);
 // 给「覆盖之前先看一眼」用：打开之后文件被更新版本的程序改写过，就不能拿本程序的格式把它盖掉
 int fileFormatVersionOf(const QString& strPath);
 
+// 20260927 ZJH ② 复查 C15：写 strPath 之前查一眼——盘上那份是更新版本的程序存的就拒绝（返回 true 并写好报错）。
+// 收进 Solution::save / RecipeDoc::save 本身：原先只守在 saveSolutionFile，「另存为新配方」自己调 Solution::save 写流程文件，
+// 照样把新版本的流程盖成旧格式——而拒绝提示恰好把人引到那条路上
+bool refuseOverwriteNewer(const QString& strPath, QString* pErr);
+
 }   // namespace quartz::vision

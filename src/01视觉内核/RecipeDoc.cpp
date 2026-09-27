@@ -110,6 +110,7 @@ bool RecipeDoc::save(const QString& strPath, QString* pErr) const {
     // 20260922 ZJH 用 QSaveFile 而不是 QFile：配方是产线数据，写一半断电/断网盘会留下一个
     // 解析不了的半截文件，那时下拉里这一项直接消失、现场以为配方丢了。
     // QSaveFile 是写临时文件再原子改名，要么旧的完整、要么新的完整
+    if (refuseOverwriteNewer(strPath, pErr)) return false;   // 20260927 ZJH ② 复查 C15：同 Solution::save
     QSaveFile f(strPath);
     if (!f.open(QIODevice::WriteOnly)) {
         if (pErr) *pErr = QStringLiteral("写不了配方文件：%1（%2）").arg(strPath, f.errorString());
@@ -258,17 +259,8 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     const bool bRecipeName = strPath.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive);
     // 20260927 ZJH ②-V1：要覆盖的文件是更新版本的程序存的（本程序打开之后它被新版本改写过，或者本来就是另存到它头上）——
     // 拒绝，不拿本程序的格式把新版本的内容盖掉。**写任何东西之前**先查全部目标，免得流程写了一半、配方被拒
-    const auto fnRefuseNewer = [pErr](const QString& strTarget) {
-        const int nOnDisk = fileFormatVersionOf(strTarget);
-        if (nOnDisk <= kFileFormatVersion) return false;   // 不在 / 同版 / 更旧 / 坏文件：照原规则写
-        if (pErr) {
-            *pErr = QStringLiteral("%1 是更新版本的 Quartz 存的（格式版本 %2，本程序只认到 %3），不能用本程序覆盖；请升级程序，或另存为别的文件")
-                        .arg(strTarget)
-                        .arg(nOnDisk)
-                        .arg(kFileFormatVersion);
-        }
-        return true;
-    };
+    // 20260927 ZJH ② 复查 C15：判断与文案收进 refuseOverwriteNewer（Solution::save / RecipeDoc::save 也用它）；这里仍先查全部目标
+    const auto fnRefuseNewer = [pErr](const QString& strTarget) { return refuseOverwriteNewer(strTarget, pErr); };
     if (!bComposed && !bRecipeName) {
         if (fnRefuseNewer(strPath)) return false;
         return sol.save(strPath, pErr);   // 老的整份方案，原路不动

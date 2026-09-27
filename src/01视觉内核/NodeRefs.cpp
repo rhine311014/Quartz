@@ -26,7 +26,8 @@ bool splitFieldRef(const QString& strRef, QString* pName, QString* pField) {
 
 // 20260925 ZJH 发送结果模板里的 {…} 占位符。改写与列出共用这一个正则
 const QRegularExpression& templateRe() {
-    static const QRegularExpression s_re(QStringLiteral("\\{([^{}]+)\\}"));
+    // 20260927 ZJH ② 复查 C7：与运行期 expandSendTemplate 同一个正则（[^{}]*）——空占位符「{}」运行期也算一个，查和跑必须看到同一批
+    static const QRegularExpression s_re(QStringLiteral("\\{([^{}]*)\\}"));
     return s_re;
 }
 
@@ -240,7 +241,8 @@ QStringList refItemsIn(NodeRefFormat format, const QString& strValue) {
         break;
     case NodeRefFormat::Template: {
         auto itMatch = templateRe().globalMatch(strValue);
-        while (itMatch.hasNext()) fnAdd(itMatch.next().captured(1));   // 内建占位符也在里面，由调用方分辨
+        // 内建占位符也在里面，由调用方分辨。20260927 ZJH ② 复查 C7：空占位符去空白后也留一项（空串），交给体检报
+        while (itMatch.hasNext()) lst << itMatch.next().captured(1).trimmed();
         break;
     }
     case NodeRefFormat::JsonRowsKey: {

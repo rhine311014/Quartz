@@ -71,6 +71,7 @@ bool Solution::load(const QString& strPath, QString* pErr) {
 }
 
 bool Solution::save(const QString& strPath, QString* pErr) {
+    if (refuseOverwriteNewer(strPath, pErr)) return false;   // 20260927 ZJH ② 复查 C15：盘上是更新版本存的，不盖（所有写方案 / 流程的出口一次守住）
     if (!foundation::Paths::ensureDir(QFileInfo(strPath).absolutePath(), pErr)) return false;
     QFile f(strPath);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写不了方案文件：%1（%2）").arg(strPath, f.errorString()); return false; }

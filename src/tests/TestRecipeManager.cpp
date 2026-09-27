@@ -920,6 +920,43 @@ TEST_CASE("R2 另存为: 方案有未存改动时，已存在的流程文件也�
     CHECK(flowOnDisk.station(QStringLiteral("工位1"))->strCalibration == QStringLiteral("calib/cal.json"));   // 修复前是空的
 }
 
+TEST_CASE("② 复查 R1（C15）: 另存为配方不把更新版本存的流程文件盖成旧格式；Solution::save / RecipeDoc::save 本身就拒") {
+    // 20260927 ZJH 原先「不覆盖更新版本」只守在 saveSolutionFile；另存为配方自己调 Solution::save 写流程文件（方案脏时），
+    // 把新版本的流程整份盖成本程序的格式——而 saveSolutionFile 的拒绝提示恰好说「或另存为别的文件」，把人引到这条路上
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("AA区圆角");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    sol.stations << st;
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/flows")));
+    const QString strFlowPath = dir.path() + QStringLiteral("/flows/AA区圆角.flow.json");
+    {
+        // 盘上的流程文件是更新版本的程序存的
+        QJsonObject o = sol.toJson();
+        o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
+        QFile f(strFlowPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(o).toJson());
+    }
+    QString strErr;
+    REQUIRE(sol.setStationCalibration(QStringLiteral("工位1"), QStringLiteral("calib/cal.json"), &strErr));   // 方案脏：另存为会写流程文件
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("新配方"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("更新版本")));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);   // 文件原样还在，没被盖成旧格式
+    // 两个底层存盘函数自己就拒（所有写方案 / 流程 / 配方的出口一次守住）
+    QString strSaveErr;
+    CHECK_FALSE(sol.save(strFlowPath, &strSaveErr));
+    CHECK(strSaveErr.contains(QStringLiteral("请升级程序后再保存")));
+    RecipeDoc doc;
+    CHECK_FALSE(doc.save(strFlowPath, &strSaveErr));
+    CHECK(fileFormatVersionOf(strFlowPath) == kFileFormatVersion + 1);
+}
+
 TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——否则关窗不存、进程一退就丢") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());

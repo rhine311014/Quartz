@@ -347,3 +347,76 @@ TEST_CASE("② 按有效值改写: 没写 imageFrom 的节点改名时写成显�
     ps3.set(QStringLiteral("imageFrom"), QString());
     CHECK(effectiveRefValue(QStringLiteral("Deblur"), ps3, QStringLiteral("imageFrom"), &reg()) == QStringLiteral("图像源.image"));
 }
+
+TEST_CASE("② 复查 R1: 像素转物理两点模式 nodeB 可空；末尾带点、空占位符、读空规则的值都报") {
+    // C1：拟合直线 → 像素转物理（两点、nodeB 留空）是推荐用法：留空时算子读 nodeA 自己的 row1/col1/row2/col2——零错误
+    Flow f = basic();
+    f.nodes << mk(QStringLiteral("换算"), QStringLiteral("PixelToPhysical"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("换算"));
+    f.node(QStringLiteral("换算"))->params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("换算"), QStringLiteral("nodeB"), RefIssueCode::RequiredEmpty) == 0);
+    CHECK_MESSAGE(errorsOf(vec) == 0, dump(vec).toStdString());
+    // nodeA 仍必填
+    f.node(QStringLiteral("换算"))->params.set(QStringLiteral("nodeA"), QString());
+    CHECK(countOf(checkNodeRefs(f, reg()), QStringLiteral("换算"), QStringLiteral("nodeA"), RefIssueCode::RequiredEmpty) == 1);
+
+    // C6：「名.」漏了字段名——判定、PLC 表、单键输入图都报写法不对（原先当整节点引用跳过了字段检查）
+    Flow g = basic();
+    g.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge")) << mk(QStringLiteral("PLC写"), QStringLiteral("PlcWrite"));
+    link(g, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    link(g, QStringLiteral("卡尺"), QStringLiteral("PLC写"));
+    g.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺."));
+    g.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.width"));
+    g.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"卡尺.\"}]"));
+    g.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源."));
+    vec = checkNodeRefs(g, reg());
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::BadShape) == 1);
+    CHECK(countOf(vec, QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadShape) == 1);
+    CHECK(countOf(vec, QStringLiteral("卡尺"), QStringLiteral("imageFrom"), RefIssueCode::BadShape) == 1);
+
+    // C7：模板里的空占位符「{}」「{ }」运行期也算一个、查不到字段——缺字段策略缺省（fail）时是错误
+    Flow h = basic();
+    h.nodes << mk(QStringLiteral("发送"), QStringLiteral("SendResult"));
+    link(h, QStringLiteral("卡尺"), QStringLiteral("发送"));
+    h.node(QStringLiteral("发送"))->params.set(QStringLiteral("template"), QStringLiteral("R,{station},{ },{},{卡尺.width}"));
+    vec = checkNodeRefs(h, reg());
+    CHECK(countOf(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder) == 2);
+    REQUIRE(find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder) != nullptr);
+    CHECK(find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder)->level == RefIssueLevel::Error);
+    CHECK(find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder)->strText.contains(QStringLiteral("空的占位符")));
+
+    // C5：规则 2 读规则 1 的值，而规则 1 两侧都空——那个值每件都是空的
+    Flow j = basic();
+    j.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(j, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    j.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule2Left"), QStringLiteral("判定.rule1Value"));
+    j.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule2Right"), QStringLiteral("卡尺.width"));
+    vec = checkNodeRefs(j, reg());
+    REQUIRE(find(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef) != nullptr);
+    CHECK(find(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef)->level == RefIssueLevel::Error);
+    // 规则 1 只要填了一侧就在算（只填一侧另有 OneSided 报在它自己身上），读它不再报 EmptyRuleRef
+    j.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.width"));
+    CHECK(countOf(checkNodeRefs(j, reg()), QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef) == 0);
+}
+
+TEST_CASE("② 复查 R1: 新引入的错误——之前只是提示（持有者停用）的升成错误算新引入，之前就是错误的不算") {
+    Flow f = basic();
+    f.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("旧卡尺.value"));
+    f.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.width"));
+    Flow fDisabled = f;
+    fDisabled.node(QStringLiteral("判定"))->bEnabled = false;   // 方案里停用：同一问题降为提示
+    const QVector<RefIssue> vecBefore = checkNodeRefs(fDisabled, reg());
+    const QVector<RefIssue> vecAfter = checkNodeRefs(f, reg());   // 草稿里勾回启用
+    REQUIRE(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing) != nullptr);
+    CHECK(find(vecBefore, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::NodeMissing)->level == RefIssueLevel::Warning);
+    // 身份相同、级别从提示升成错误：算新引入（原先按身份不分级别比，勾回停用节点就能不经确认带着错误上线）
+    const QVector<RefIssue> vecNew = newRefErrors(vecBefore, vecAfter);
+    REQUIRE(vecNew.size() == 1);
+    CHECK(vecNew.at(0).code == RefIssueCode::NodeMissing);
+    // 之前就是错误：不算新引入；提示一律不算
+    CHECK(newRefErrors(vecAfter, vecAfter).isEmpty());
+    CHECK(newRefErrors({}, vecBefore).isEmpty());
+}

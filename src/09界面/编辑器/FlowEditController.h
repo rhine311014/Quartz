@@ -43,6 +43,7 @@
 #include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "NodeImageViews.h"    // 20260926 ZJH B5：预览「底图 | 输入 | 输出」的可切选项（currentImageViews 的返回类型）
+#include "NodeRefCheck.h"      // 20260927 ZJH ② 复查 R1：newApplyRefErrors 的返回类型
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
@@ -203,6 +204,10 @@ private slots:
     // 20260927 ZJH ②：「应用到运行」前的引用体检确认。只拦**这次新引入**的错误（与方案现行流程比差集），只挪版面不问；
     // 返回 false = 用户选了不应用
     bool confirmRefIssuesBeforeApply();
+    // 20260927 ZJH ② 复查 C2/C8/C9：待应用流程相对方案现行流程**新引入**的引用错误（草稿名）；确认框与应用留痕共用
+    QVector<vision::RefIssue> newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const;
+    // 20260927 ZJH ② 复查 C9/C16：把新引入的引用错误写日志（分类「引用体检」），每条应用路径都走
+    void logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const;
     void onTrialRunClicked();                           // 「试跑一帧」按钮
     void onSaveClicked();                               // 「保存」按钮
     // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的

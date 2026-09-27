@@ -801,6 +801,7 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
 }
 
 void FlowEditController::loadStation(const QString& strStation) {
+    m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：换工位 / 换型重载 / 丢弃草稿都走这里，被拦下的那次提交属于旧的那份
     m_mapLastScalars.clear();   // 20260925 ZJH B2：上一站的试跑值不属于这一站（「选…」与「结果」页都不该再显示它）
     // 20260907 ZJH 修复轮 1（I5）：真的换工位（不是同工位重载）之前，若上一个工位还欠一次运行重建，先说
     // 一句再把标志清掉——它说的是"那个工位的运行没跟上"，新工位的按钮态不该继承它。同工位重载（关窗
@@ -988,24 +989,28 @@ void FlowEditController::onApplyClicked() {
     applyTopology();   // 20260907 ZJH 返回值只有"内部调用方"（切工位、关窗）关心；用户手点这一路，成败都已在界面上说过了
 }
 
+QVector<vision::RefIssue> FlowEditController::newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const {
+    // 方案现行流程里本来就有的错误不算（原有的每挪一次卡片都问，用户很快会无脑点「是」）——换成草稿名再比。
+    // 20260927 ZJH ② 复查 C2/C8：比的是「之前就是错误」，之前只是提示（持有者停用）的升成错误算新引入
+    QVector<vision::RefIssue> vecBefore;
+    if (pLiveDef) {
+        for (vision::RefIssue issue : vision::checkNodeRefs(pLiveDef->flow, m_registry)) {
+            issue.strNode = m_model.curNameOf(issue.strNode);
+            if (!issue.strTargetNode.isEmpty()) issue.strTargetNode = m_model.curNameOf(issue.strTargetNode);
+            vecBefore.push_back(issue);
+        }
+    }
+    return vision::newRefErrors(vecBefore, vision::checkNodeRefs(flowToApply, m_registry));
+}
+
 bool FlowEditController::confirmRefIssuesBeforeApply() {
     const vision::StationDef* pLiveDef = m_solution.station(m_strStation);
     // 只挪了版面、也没有待应用的输入图绑定：运行不会变，不问
     const bool bPendingLive = pLiveDef && m_model.pendingDiffersFromLive(pLiveDef->flow);
     if (!m_model.structureDirty() && !bPendingLive) return true;
     const vision::Flow flowToApply = pLiveDef ? m_model.flowForApply(pLiveDef->flow) : m_model.flow();
-    // 方案现行流程里本来就有的问题不拦（原有的每挪一次卡片都问，用户很快会无脑点「是」）——换成草稿名再比
-    QSet<QString> setBefore;
-    if (pLiveDef) {
-        for (vision::RefIssue issue : vision::checkNodeRefs(pLiveDef->flow, m_registry)) {
-            issue.strNode = m_model.curNameOf(issue.strNode);
-            if (!issue.strTargetNode.isEmpty()) issue.strTargetNode = m_model.curNameOf(issue.strTargetNode);
-            setBefore.insert(vision::refIssueIdentity(issue));
-        }
-    }
     QStringList lstApplied, lstUnapplied;   // 持有者已在方案里 / 还没应用（面板改不了，只能应用后再改）
-    for (const vision::RefIssue& issue : vision::checkNodeRefs(flowToApply, m_registry)) {
-        if (issue.level != vision::RefIssueLevel::Error || setBefore.contains(vision::refIssueIdentity(issue))) continue;
+    for (const vision::RefIssue& issue : newApplyRefErrors(pLiveDef, flowToApply)) {
         const QString strLine = vision::describeRefIssue(issue, flowToApply, m_registry);
         const bool bApplied = pLiveDef && !m_model.liveTargetOf(issue.strNode, pLiveDef->flow, nullptr).isEmpty();
         (bApplied ? lstApplied : lstUnapplied) << strLine;
@@ -1157,6 +1162,10 @@ bool FlowEditController::applyTopology() {
     // 20260926 ZJH D1-A1：登记的输入图绑定与方案值不同，也要重建运行——草稿本身可能没变（草稿是装载时的旧值，恰好等于要绑的键），
     // 只看 structureDirty 会只 replaceFlow 不重建，方案与产线分叉。**必须在 replaceFlow 之前算**：之后方案就是合并结果，看不出差
     const bool bPendingLive = pLiveDef && m_model.pendingDiffersFromLive(pLiveDef->flow);
+    // 20260927 ZJH ② 复查 C9/C16：这次应用新引入的引用错误，**每条应用路径都留痕**（换工位 / 关窗 / 换型前三选一、节点设置窗口
+    // 「替我应用」都不弹确认，事后翻日志要能找到是哪次应用带进来的）。必须在 replaceFlow 与 markApplied 之前算——之后方案就是新的、
+    // 改名映射也清了，比不出差
+    const QVector<vision::RefIssue> vecNewRefErr = newApplyRefErrors(pLiveDef, flowToApply);
     if (!m_solution.replaceFlow(m_strStation, flowToApply, m_registry, &strErr)) {
         QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("应用失败：%1").arg(strErr));
         m_pToolBar->setHint(strErr, true);
@@ -1187,6 +1196,7 @@ bool FlowEditController::applyTopology() {
             // 草稿内容与方案完全相同，什么都退不掉，方案还是会照常落盘。改成：如实记 markApplied，另用
             // m_bRebuildPending 记住"运行没跟上"这个**另一个**事实，按钮照样亮（refreshApplyPending 取或），
             // 用户再点一次会走 onApplyClicked 的 retryRebuild 分支（只重试重建，不再空转一次 replaceFlow）
+            logNewRefErrors(vecNewRefErr, flowToApply);   // 20260927 ZJH ② 复查 C9：方案已换，重建失败也照样留痕
             m_model.markApplied();
             m_bRebuildPending = true;
             refreshApplyPending();
@@ -1201,6 +1211,9 @@ bool FlowEditController::applyTopology() {
         }
         bRebuilt = true;   // 20260907 ZJH 终审 I2：走到这里说明真的停机重装过一次，最后那句提示要说"并重建"
     }
+    // 20260927 ZJH ② 复查 C9/C16：方案已经换成新流程，新引入的引用错误此刻起在生效——写日志。
+    // 这里是成功路径；上面重建失败提前返回的那条路在 return 之前单独写过一次
+    logNewRefErrors(vecNewRefErr, flowToApply);
     // 20260907 ZJH 没注入回调（无头 / 冒烟 / 单元测试）时只做 replaceFlow：方案改了就算应用成功，
     // 本来就没有"运行"这一侧要跟上
     m_model.markApplied();
@@ -1243,7 +1256,9 @@ bool FlowEditController::applyTopology() {
     const QString strDone = bRebuilt      ? QStringLiteral("已应用并重建")
                           : bNeedRebuild  ? QStringLiteral("已应用")
                                           : QStringLiteral("已应用（仅版面）");
-    m_pToolBar->setHint(strDone, false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
+    // 20260927 ZJH ② 复查 C9：新引入了引用错误就在结论里点出来（错误色）；关窗 / 换工位那几条路画布马上就换了，这句加日志是仅有的痕迹
+    if (vecNewRefErr.isEmpty()) m_pToolBar->setHint(strDone, false);   // 排在 showNodeIfApplied 之后：后者可能也写提示区，这一句才是最终结论
+    else m_pToolBar->setHint(QStringLiteral("%1，但引入了 %2 处引用错误（看卡片右下角的红标 / 日志「引用体检」）").arg(strDone).arg(vecNewRefErr.size()), true);
     m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：应用之后方案 extra 变了（登记生效撤掉尚未设定），角标跟上
     emit topologyApplied(m_strStation);
     return true;
@@ -1627,5 +1642,11 @@ void FlowEditController::closeEvent(QCloseEvent* pEvent) {
     else                pEvent->ignore();
 }
 
+void FlowEditController::logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const {
+    // 20260927 ZJH ② 复查 C9/C16：一条一行，分类「引用体检」（与装载留痕同一分类，翻日志一处看全）
+    for (const vision::RefIssue& issue : vecNew) {
+        QZ_LOGW("引用体检", QStringLiteral("%1：应用引入 %2（错误）").arg(m_strStation, vision::describeRefIssue(issue, flowApplied, m_registry)));
+    }
+}
 
 }

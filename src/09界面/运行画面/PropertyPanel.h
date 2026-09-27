@@ -111,6 +111,11 @@ private:
     bool                         m_bRefNoteError = false;   // 常驻行里有没有错误（决定红 / 琥珀；切主题重新上色要用）
     bool                         m_bBypassRefGate = false;  // 「仍然写入」那一次提交跳过引用闸
     struct PendingForce { QString strStation, strNode, strKey; QVariant value; };
+public:
+    // 20260927 ZJH ② 复查 C12：作废被引用闸拦下的那次提交（收起「仍然写入」、清掉那句红字）。
+    // 面板自己在换节点 / 切只读时调；关窗、换型前由宿主窗口调——只按工位名 / 节点名核对挡不住「换了配方、名字相同」
+    void discardPendingForce();
+private:
     PendingForce                 m_pendingForce;            // 被拦下的那一次提交（点「仍然写入」时核对仍是同一工位 / 节点 / 键）
     std::function<bool(const QString&, const QString&)> m_fnDraftHasName;   // 20260927 ZJH ②：见 setDraftNameProbe
     // 20260914 ZJH M0（U-09）：提示条当前是哪一档，切主题时据此重新取色。只存"哪一档"不存颜色值——

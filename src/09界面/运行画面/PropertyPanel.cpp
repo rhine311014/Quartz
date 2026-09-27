@@ -197,7 +197,29 @@ bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& str
     return true;
 }
 
+// 20260927 ZJH ② 复查 C14：引用问题逐条「· 」成行，最多列 kMaxLines 条，其余只报条数。自动换行的标签每多一行就抬高面板的
+// 最小高度，而面板嵌在全屏主窗口的等拉伸网格里——三十行的 PLC 分配表全悬空时会把窗口撑出屏幕（记忆「无边框全屏窗口被撑出屏幕」）
+QString cappedIssueLines(const QStringList& lst) {
+    constexpr int kMaxLines = 6;   // 面板里最多列几条；应用确认框另有 12 条的上限（对话框高度的余量大得多）
+    QStringList lstShown;
+    for (int i = 0; i < lst.size() && i < kMaxLines; ++i) lstShown << QStringLiteral("· %1").arg(lst.at(i));
+    if (lst.size() > kMaxLines) lstShown << QStringLiteral("…另有 %1 条").arg(lst.size() - kMaxLines);   // 其余只报条数
+    return lstShown.join(QLatin1Char('\n'));   // 每条一行
+}
+
 }   // namespace
+
+void PropertyPanel::discardPendingForce() {
+    const bool bHadPending = !m_pendingForce.strKey.isEmpty();   // 此刻是否挂着一次被拦下的提交
+    m_pForceWrite->hide();
+    m_pendingForce = PendingForce();
+    if (bHadPending) {
+        // 那句「没有写入…可点仍然写入」是为那次提交说的：提交作废，这句也收掉（别的提示不动）
+        m_hintKind = HintKind::None;
+        m_pHint->clear();
+        applyHintColor();
+    }
+}
 
 PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent)
     : QWidget(pParent), m_solution(solution), m_registry(registry) {
@@ -269,6 +291,8 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
 }
 
 void PropertyPanel::showNode(const QString& strStation, const QString& strNode) {
+    // 20260927 ZJH ② 复查 C12：真换了目标，上一个节点被拦下的提交连同那句红字一起作废（原先按钮收了、红字还挂在新节点下面）
+    if (strStation != m_model.station() || strNode != m_model.node()) discardPendingForce();
     // 20260904 ZJH 空节点名 = 清空：外层切工位时用空节点名调这里，先收起旧节点的属性表
     m_model.setNode(m_solution, m_registry, strStation, strNode);
     rebuild();
@@ -291,6 +315,7 @@ QSize PropertyPanel::minimumSizeHint() const {
 
 void PropertyPanel::setReadOnly(bool bReadOnly) {
     if (m_bReadOnly == bReadOnly) return;   // 20260907 ZJH 没变化不用重建，避免无谓的整树重造
+    discardPendingForce();   // 20260927 ZJH ② 复查 C12：切只读（降权）时被拦下的那次提交作废，不能留着给下一个人点
     m_bReadOnly = bReadOnly;
     rebuild();   // 20260907 ZJH 模式切换要立刻反映在树上，不等下一次 showNode/refresh
 }
@@ -309,10 +334,7 @@ void PropertyPanel::rebuild() {
     m_pTitle->setText(m_model.node().isEmpty() ? QStringLiteral("未选中节点")
                                                 : QStringLiteral("%1 / %2").arg(m_model.station(), m_model.node()));
     refreshRefNote();   // 20260927 ZJH ②：换节点 / 刷新时常驻引用问题行跟着重算（没有节点时清空）
-    if (m_pendingForce.strStation != m_model.station() || m_pendingForce.strNode != m_model.node()) {
-        m_pForceWrite->hide();   // 换了节点：上一个节点被拦下的提交作废
-        m_pendingForce = PendingForce();
-    }
+    if (m_pendingForce.strStation != m_model.station() || m_pendingForce.strNode != m_model.node()) discardPendingForce();   // 换了节点：上一个节点被拦下的提交作废
     if (m_model.node().isEmpty()) return;   // 20260904 ZJH 没有节点：树留空，标题已经写好，不用往下建树
 
     // 20260904 ZJH 层的显示顺序固定为 现场/判定/专家/显示（设计 §6.1）。核实：本工程唯一的 ParamTier 定义
@@ -695,8 +717,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             }
             m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value};
             m_hintKind = HintKind::Rejected;
-            m_pHint->setText(QStringLiteral("没有写入——这样填会让运行中的方案读不到：\n· %1\n确认无误可点「仍然写入」")
-                                 .arg(lstNewErrors.join(QStringLiteral("\n· "))));
+            m_pHint->setText(QStringLiteral("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
             applyHintColor();
             m_pForceWrite->show();
             return;
@@ -744,15 +765,20 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
     for (const vision::NodeRefSlot& slot : vision::refSlotsFor(pNode->strType)) bSlot = bSlot || slot.strKey == strKey;
     if (!bSlot) return {};
     // 提交前的问题（这个键上的）当底：只拦**新引入**的错误——原有的只提示，不然逐个修多目标引用时，改好一个就被剩下的拦住
-    QSet<QString> setBefore;
-    for (const vision::RefIssue& i : vision::checkNodeRefs(pDef->flow, m_registry, m_model.node())) {
-        if (i.strKey == strKey) setBefore.insert(vision::refIssueIdentity(i));
-    }
+    // 20260927 ZJH ② 复查 C2/C8：差集改用 newRefErrors（之前只是提示的、现在成了错误，算新引入），与应用前确认同一口径
+    const auto fnOnKey = [&strKey](const QVector<vision::RefIssue>& vec) {
+        QVector<vision::RefIssue> vecKey;   // 只留这个键上的问题
+        for (const vision::RefIssue& i : vec) {
+            if (i.strKey == strKey) vecKey.push_back(i);
+        }
+        return vecKey;
+    };
+    const QVector<vision::RefIssue> vecBefore = fnOnKey(vision::checkNodeRefs(pDef->flow, m_registry, m_model.node()));
     vision::Flow flowAfter = pDef->flow;
     flowAfter.node(m_model.node())->params.set(strKey, value);
+    const QVector<vision::RefIssue> vecAfter = fnOnKey(vision::checkNodeRefs(flowAfter, m_registry, m_model.node()));
     QStringList lst;
-    for (const vision::RefIssue& i : vision::checkNodeRefs(flowAfter, m_registry, m_model.node())) {
-        if (i.strKey != strKey || i.level != vision::RefIssueLevel::Error || setBefore.contains(vision::refIssueIdentity(i))) continue;
+    for (const vision::RefIssue& i : vision::newRefErrors(vecBefore, vecAfter)) {
         QString strLine = i.strText;
         // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
@@ -775,7 +801,7 @@ void PropertyPanel::refreshRefNote() {
         lst << strLine;
     }
     // 标明是「运行中的方案」：面板改的就是它；画布角标看的是编辑器草稿，两者在应用前可能不同
-    m_pRefNote->setText(lst.isEmpty() ? QString() : QStringLiteral("引用问题（运行中的方案）：\n· %1").arg(lst.join(QStringLiteral("\n· "))));
+    m_pRefNote->setText(lst.isEmpty() ? QString() : QStringLiteral("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
     applyHintColor();
 }
 

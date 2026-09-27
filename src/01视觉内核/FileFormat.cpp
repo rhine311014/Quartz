@@ -30,4 +30,17 @@ int fileFormatVersionOf(const QString& strPath) {
     return doc.object().value(QStringLiteral("version")).toInt(1);           // 没写 = 1
 }
 
+bool refuseOverwriteNewer(const QString& strPath, QString* pErr) {
+    const int nOnDisk = fileFormatVersionOf(strPath);
+    if (nOnDisk <= kFileFormatVersion) return false;   // 不在 / 同版 / 更旧 / 坏文件：照原规则写
+    if (pErr) {
+        // 不再说「或另存为别的文件」：界面上的另存为（另存为新配方）写的仍是同一个流程文件
+        *pErr = QStringLiteral("%1 是更新版本的 Quartz 存的（格式版本 %2，本程序只认到 %3），本程序存会丢掉它认不得的内容——请升级程序后再保存")
+                    .arg(strPath)
+                    .arg(nOnDisk)
+                    .arg(kFileFormatVersion);
+    }
+    return true;   // 拒绝
+}
+
 }   // namespace quartz::vision

@@ -841,3 +841,22 @@ TEST_CASE("② 待应用比较按有效值：草稿写成与缺省相同的输�
     m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("别的.image")));
     CHECK(m.pendingDiffersFromLive(live));
 }
+
+TEST_CASE("② 复查 R1（C3/C10）：改名再手工改回原名（不是撤销），稀疏节点留下显式缺省键，草稿不算脏、不算结构改动") {
+    Flow live = sparseLive();   // 卡尺没写 imageFrom
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    QString strErr;
+    REQUIRE(m.renameNode(QStringLiteral("图像源"), QStringLiteral("相机A"), &strErr));   // 卡尺写成显式「相机A.image」
+    CHECK(m.dirty());
+    REQUIRE(m.renameNode(QStringLiteral("相机A"), QStringLiteral("图像源"), &strErr));   // 手工改回：显式「图像源.image」= 规格缺省
+    REQUIRE(m.flow().node(QStringLiteral("卡尺")));
+    CHECK(m.flow().node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("图像源.image"));
+    // 与基线里「没写」运行语义完全相同：不脏、不算结构改动（原先两者都为真，点应用白白停线重建一次）
+    CHECK_FALSE(m.dirty());
+    CHECK_FALSE(m.structureDirty());
+    // 反例：显式写成**非缺省**值仍然算改动
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image2")));
+    CHECK(m.structureDirty());
+}

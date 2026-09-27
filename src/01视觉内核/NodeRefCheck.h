@@ -58,7 +58,8 @@ enum class RefIssueCode {
     RequiredEmpty,        // 必填的引用空着
     TargetDisabled,       // 目标节点已停用，这一轮没有它的值
     Whitespace,           // 首尾有空白，运行期不 trim，对不上
-    BadRows               // PLC 分配表本身写坏了
+    BadRows,              // PLC 分配表本身写坏了
+    EmptyRuleRef          // 20260927 ZJH ② 复查 C5：判定读前面某条规则的值，而那条规则两侧都空着
 };
 
 struct RefIssue {
@@ -76,6 +77,11 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
 
 // 20260927 ZJH 同一个问题的身份（差集比较用）：持有者、键、种类、目标。名字空间由调用方保证一致
 QString refIssueIdentity(const RefIssue& issue);
+
+// 20260927 ZJH ② 复查 C2/C8：vecAfter 里的**错误**中，vecBefore 里没有「同一身份的错误」的那些（新引入的错误）。
+// before 里的提示不当底：持有者停用时它的问题全降成提示，勾回启用后同一问题升成错误——那必须算新引入，
+// 原先按身份不分级别比，勾回一个停用节点就能不经确认把错误带上线。名字空间由调用方先对齐
+QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector<RefIssue>& vecAfter);
 
 // 20260927 ZJH 给人看的一整句：「持有者」参数中文名：文案。参数名取规格里的 strLabel（没有就用键名）。
 // 面板、应用前确认、装载日志共用这一处，说法一致
