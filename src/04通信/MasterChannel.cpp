@@ -314,7 +314,13 @@ void MasterChannel::setRestartFactories(TransportFactory fnTransport, ProtocolFa
 }
 
 bool MasterChannel::start(QString* pErr) {
-    if (m_pHost && m_pHost->isRunning()) return true;   // 幂等
+    // 20260929 ZJH ③ 修复（P0-1）：上一次 stop 是强杀收场的——被杀的线程可能正持着传输句柄（socket / COM 口）与内部锁，
+    // 再用工厂现造一份就是旧句柄泄漏、同一台 PLC 双开。照工位的先例（StationRunner::start）明确拒绝，让上层看见「需重启进程」
+    if (m_bPoisoned) {
+        if (pErr) *pErr = QStringLiteral("通道 %1 上次停止时工作线程被强制终止（传输句柄可能还占着），需重启进程").arg(m_strName);
+        return false;
+    }
+    if (m_pHost && m_pHost->isRunning()) return true;   // 幂等（控制线程自己写的指针，自己读不用锁）
     // 20260927 ZJH ③-P0：上一轮 start 已把传输与协议交给工作线程（stop 时随线程销毁）。有工厂就现造一份，
     // 停线后再启动才走得通；没工厂（直接构造的一次性通道）保持原行为，落到下面的「已停止过」
     if ((!m_pPendingTransport || !m_pPendingProtocol) && m_fnTransport && m_fnProtocol) {
@@ -330,13 +336,17 @@ bool MasterChannel::start(QString* pErr) {
                                             std::move(m_pPendingTransport),
                                             std::move(m_pPendingProtocol),
                                             m_opts, &m_state, &m_nRetry, &m_monitor, &m_readySem);
-    m_pWorker = pWorker.get();
-    m_pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker));
-    if (!m_pHost->start()) {
+    Worker* pW = pWorker.get();
+    auto pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker));
+    if (!pHost->start()) {
         if (pErr) *pErr = QStringLiteral("通道 %1 工作线程启动失败").arg(m_strName);
-        m_pWorker = nullptr;
-        m_pHost.reset();
-        return false;
+        return false;   // 没挂出去：宿主随局部变量析构（从未跑起来的宿主自己删 worker）
+    }
+    {
+        // 20260929 ZJH ③ 修复（P0-2）：起好了再挂出去，submit 在别的线程读这两个指针
+        QMutexLocker lk(&m_hostMutex);
+        m_pWorker = pW;
+        m_pHost = std::move(pHost);
     }
     // 20260913 ZJH 等 onStarted 把第一次连接尝试做完。上限给连接超时加一截余量：
     // TcpClientTransport::open 最坏就阻塞 nConnectTimeoutMs，再多等 500 ms 覆盖线程起步开销。
@@ -348,28 +358,44 @@ bool MasterChannel::start(QString* pErr) {
 }
 
 void MasterChannel::stop() {
-    if (!m_pHost) return;
-    m_pHost->stop();
-    m_pHost.reset();
-    m_pWorker = nullptr;
+    // 20260929 ZJH ③ 修复（P0-2）：先在锁里把宿主摘下来，再在锁外停——停机可能要等到 nStopTimeoutMs，不能在锁里等；
+    // 摘下之后 submit 一律见空、报「未运行」，不会再碰正在拆的宿主
+    std::unique_ptr<foundation::WorkerHost> pHost;
+    {
+        QMutexLocker lk(&m_hostMutex);
+        pHost = std::move(m_pHost);
+        m_pWorker = nullptr;
+    }
+    if (!pHost) return;
+    // 20260929 ZJH ③ 修复（P0-1）：强杀收场就置毒（见 start）。原来丢弃 stop 的结果，下一次 start 照常现造
+    if (pHost->stop(m_opts.nStopTimeoutMs) == foundation::StopResult::Terminated) {
+        m_bPoisoned = true;
+        QZ_LOGE("Comm", QStringLiteral("通道 %1 停止时工作线程被强制终止：传输句柄可能还占着，本通道拒绝再启动，需重启进程").arg(m_strName));
+    }
+    pHost.reset();
     m_state.store(LinkState::Offline, std::memory_order_relaxed);
 }
 
 bool MasterChannel::isRunning() const {
+    QMutexLocker lk(&m_hostMutex);   // 20260929 ZJH ③ 修复（P0-2）：状态行等别的线程也会问
     return m_pHost && m_pHost->isRunning();
 }
 
 bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr) {
-    if (!m_pHost || !m_pWorker) {
-        if (pErr) *pErr = QStringLiteral("通道 %1 未运行").arg(m_strName);
-        return false;
-    }
-    Worker* pW = m_pWorker;
-    // 20260913 ZJH 捕获 shared_ptr 让 Exchange 在两边都活着；捕获裸 Worker* 是安全的：
-    // 投进 worker 队列的仿函数一定在它的 deleteLater 之前被处理（WorkerHost 的收尾顺序保证）
-    if (!m_pHost->invoke([pW, pEx] { pW->service(pEx); })) {
-        if (pErr) *pErr = QStringLiteral("通道 %1 未运行或正在停止").arg(m_strName);
-        return false;
+    {
+        // 20260929 ZJH ③ 修复（P0-2）：读指针与投递都在锁里——stop 在锁里摘宿主，摘下之后这里一律见空；投递只是入队，不等
+        QMutexLocker lk(&m_hostMutex);
+        if (!m_pHost || !m_pWorker) {
+            if (pErr) *pErr = QStringLiteral("通道 %1 未运行").arg(m_strName);
+            return false;
+        }
+        Worker* pW = m_pWorker;
+        // 20260913 ZJH 捕获 shared_ptr 让 Exchange 在两边都活着；捕获裸 Worker* 是安全的：
+        // 投进 worker 队列的仿函数一定在它的 deleteLater 之前被处理（WorkerHost 的收尾顺序保证）
+        if (!m_pHost->invoke([pW, pEx] { pW->service(pEx); })) {
+            if (pErr) *pErr = QStringLiteral("通道 %1 未运行或正在停止").arg(m_strName);
+            return false;
+        }
     }
     // 20260913 ZJH 调用方这一侧的等待要比通道线程自己的请求时限**长一截**。两者一样长的话，
     // 调用方总是先超时走人，而通道线程还在读循环里没来得及断链与写具体原因——用户看到的永远是

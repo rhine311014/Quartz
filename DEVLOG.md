@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 01:44 - 通道强杀置毒与宿主小锁（③ 修复五 a）
+- **修改文件**: `src/04通信/CommConfig.cpp`, `src/04通信/MasterChannel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCommPool.cpp`, `src/tests/TestMasterChannel.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 P0-1 / P0-2（低）：
+  ① P0-1：产线池连接超时上限原来 10000（试跑池早钳到 2000）——首连卡在 open 里的通道线程处理不了停机投递，超过 WorkerHost::stop 的 3000
+     就被强杀；stop 丢弃了结果，下一次 start 照样用工厂现造一份：旧句柄泄漏、同一台 PLC 双开。修法：连接超时上限改 2000（两池同口径）；
+     MasterChannel::stop 强杀收场就置毒，start 一律拒绝并说「需重启进程」（照 StationRunner 的先例）；选项加 nStopTimeoutMs（缺省 3000，用例调短造强杀）；
+  ② P0-2：stop 的 reset 与 submit 的 invoke 没有互斥——启动失败回滚时件号源线程还在往池里投，窄竞争下释放后使用。修法：m_hostMutex 护住宿主 / 工作对象
+     指针的发布与读取（start 起好了再挂出去、stop 在锁里摘下再在锁外停、submit 在锁里读与投递）；组合根三处 startAll 失败时把链路也停掉
+     （原来留着：件号源照旧轮询，下次「启动」还报一句误导的「链路 X 启动失败」）。
+  闸门：变异 muts_3f5a 4 条全红；全目标构建 0 错误 0 警告；全量 1509 例 / 33511 断言全过；节点健康 PASS；② 的竞争与组合根三处无单测，编译级验证
+- **关联功能**: 通信 / 产线启停 / 主从链路
+
 ### 01:36 - 试跑真发提示与措辞（③ 修复四）
 - **修改文件**: `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/FakeTrialComm.h`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）

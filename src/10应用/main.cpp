@@ -198,6 +198,9 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         return false;
     }
     if (!assembler.startAll(&strStepErr)) {
+        // 20260929 ZJH ③ 修复（P0-2）：链路跟着停——启动失败时它还留着：件号源照旧每 20 ms 往已经回滚的通道池里投，
+        // 下次「启动」还会报一句误导的「链路 X 启动失败」
+        linkAsm.stop();
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
         if (pErr) *pErr = QStringLiteral("工位或相机启动失败：%1").arg(strStepErr);
@@ -734,7 +737,9 @@ int main(int argc, char* argv[]) {
             }
             // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
             if (!linkAsm.start(pErrStart)) return false;
-            return assembler.startAll(pErrStart);
+            if (assembler.startAll(pErrStart)) return true;
+            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            return false;
         },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
@@ -1135,7 +1140,9 @@ int main(int argc, char* argv[]) {
         // 正是将来会咬人的那类东西（架构线 09-14 指出，本处照它改）
         [&assembler, &linkAsm](QString* pErrStart) {
             if (!linkAsm.start(pErrStart)) return false;
-            return assembler.startAll(pErrStart);
+            if (assembler.startAll(pErrStart)) return true;
+            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            return false;
         });
     // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
     // 「运行画面与换型：主机**有**、从机**无，只有诊断页**」）。

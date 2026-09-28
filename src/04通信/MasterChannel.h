@@ -17,6 +17,7 @@
 #include "IProtocol.h"
 #include "ITransport.h"
 #include "WorkerHost.h"
+#include <QMutex>      // 20260929 ZJH ③ 修复（P0-2）：m_hostMutex
 #include <QString>
 #include <QSemaphore>
 #include <atomic>
@@ -33,6 +34,9 @@ struct MasterChannelOptions {
     // 这里配前缀：MC 3E 常配 "D"，PC-Link 常配 "DM"，Modbus 留空（它本来就是数字地址）
     QString strAddrPrefix;
     int     nMonitorCapacity = 200;
+    // 20260929 ZJH ③ 修复（P0-1）：停机时等通道线程收尾的上限（WorkerHost::stop 的参数），过了就强杀并置毒。
+    // 生产一律用缺省 3000（nRequestTimeoutMs / nConnectTimeoutMs 都钳在 2000 以内，正常收尾等不满）；用例把它调短造强杀
+    int     nStopTimeoutMs = 3000;
 };
 
 class MasterChannel final : public ICommChannel {
@@ -103,6 +107,12 @@ private:
     // 20260913 ZJH 归 WorkerHost 所有（线程收尾时 deleteLater），本类只借用。
     // 借用是安全的：投递到 worker 队列的仿函数一定在 deleteLater 之前被处理
     Worker*                                 m_pWorker = nullptr;
+    // 20260929 ZJH ③ 修复（P0-2）：护住上面两个指针的发布与读取。写只在控制线程（start / stop），读在任意线程（submit：
+    // 工位线程、件号源线程）——原来 stop 的 reset 与 submit 的 invoke 没有互斥，启动失败回滚时件号源还在轮询就是一次释放后使用。
+    // 只在摘 / 挂指针与投递时持有，停机的等待与请求的等待都在锁外
+    mutable QMutex                          m_hostMutex;
+    // 20260929 ZJH ③ 修复（P0-1）：上一次 stop 是强杀收场的——之后 start 一律拒绝（只在控制线程读写）
+    bool                                    m_bPoisoned = false;
 
     // 20260913 ZJH 这两个成员由 Worker 持指针写、由任意线程读，所以放在**本类**而不是 Worker 里：
     // 本类的析构会先 stop()（等线程退出），保证 Worker 绝不会比它们活得久
