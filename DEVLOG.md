@@ -2,6 +2,18 @@
 
 ## [2026-09-28]
 
+### 09:18 - 一图多件无头验收（⑤a P6）
+- **修改文件**: `docs/handoff-wip/ledger.md`（只动文档；验收方案与图在 .tmp_test，不入库）
+- **修改类型**: 验证
+- **修改内容**: ⑤a 第七段（设计稿修订 v2 R9「验收」）。HALCON 例图 smd_capacitors_01..04（每板 6 颗电容），方案：图像源（文件夹）→ 形状匹配（查找个数 10）→ 浓淡（跟基准）→ 判定（规则 1 取最小 ≥0.7、规则 2 个数 = 6）。
+  ① 例图是 **16 位**（10 位数据）：浓淡报 HALCON #9001、NG 图写 BMP 四张全失败（日志 WARN、`persist failed=4`，没有静默丢）——不属 ⑤a，**另立项**（任务卡「Handle 16-bit images in image saving and grey check」）。
+     验收改用统一右移 2 位转成的 8 位图（像 10 位相机出 Mono8），模型照 HALCON `find_aniso_shape_model.hdev` 的合成模型（50×100、圆角 6、灰 128；行缩放 0.9–1.7、列 0.9–1.1、±10°、minScore 0.7）。
+  ② 结果：载入时 BaseFirstOnly **两头各一条提醒**（「浓淡」只量排第 1 的那个 /「形状匹配」查找个数）；个数 6 / 6 / 5 / 6，3 张合格、第 3 张「个数 5」NG；NG 图照存（failed 0）。
+  ③ 取法对照（再加规则 3 取最大、规则 4 每个都在限内 ≥0.978）：最低分 < 最高分，两种取法分得开；最低分 = 形状匹配自带「分数」项（P3 的取最低）；
+     判定原因点名第几个：「规则4「每个都不低于0.978」：「形状匹配.scores」5 个里第 5 个 0.977011，低于下限 0.978」「6 个里第 6 个 0.975901…」（按分数降序，最差的在最后）。
+  ④ bases 不进记录库（本期没有消费方），由 P5 的用例守。
+- **关联功能**: 一图多件 / 验收
+
 ### 09:07 - 三个匹配发逐实例位姿（⑤a P5）
 - **修改文件**: `src/01视觉内核/abi/BaseTransform.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/节点设置/OutputPage.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestFieldPicker.cpp`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `docs/handoff-wip/scripts/muts_c5p5.py`（新增）
 - **修改类型**: 新增 / 修改
