@@ -2,6 +2,24 @@
 
 ## [2026-09-28]
 
+### 17:12 - 成像质量先限域再阈值
+- **修改文件**: `src/06检测工具/30成像质量/ImageQualityTool.cpp`
+- **修改类型**: 重构（行为不变）
+- **修改内容**: HALCON 优化方案 A 段 6。削顶 / 压黑此前是整幅 `threshold` 两次再与 ROI 求交，改为先 `reduce_domain` 到 ROI 再阈值——
+  新 domain = 原 domain ∩ ROI，结果逐像素相同。会话基准 B4（20 MP、1/16 区域）：0.97 ms → 0.13 ms，面积逐位相同。现有 3 例（削顶 50% 等非平凡值）全过。
+  同段原计划的「差分比对去掉第二次 connection」经基准 B5 测得 ≈ 0 ms，取消。
+- **关联功能**: 30 成像质量 / HALCON 优化 P2
+
+### 17:05 - 表面纹理频域滤波器缓存
+- **修改文件**: `src/06检测工具/31表面纹理/SurfaceTextureTool.h`、`SurfaceTextureTool.cpp`、`src/tests/TestSurfaceTexture.cpp`
+- **修改类型**: 修改
+- **修改内容**: HALCON 优化方案 A 段 5。三档频域增强（低通 / DoG / 正弦带通）此前每帧重新生成整幅滤波器：20 MP 上 gen_gauss_filter 16.9 ms、
+  DoG 44.8 ms、gen_sin_bandpass 10.4 ms（会话基准 B3），占增强链路 10～30%。拆出 `makeFftFilter`，节点按「档位 + 三个频域参数 + 偶数化图幅」缓存，
+  键变才重建；先生成成功再改键，生成抛异常时缓存保持原状。代价：rft 滤波图 (W/2+1)×H real，20 MP 约 38 MB 常驻（基准 B7 实测 2737×3648）。
+  新用例拿「同一实例（命中缓存）」对「新建实例（现算）」逐像素比：重跑、改 σ、换图幅（含奇数宽）、换档位；变异（去掉键比较）后该用例 3 处变红，已恢复。
+  `optimize_rft_speed` 基准 B3 一次性 5.7 s 只换 14%，首帧会卡死产线，不加。
+- **关联功能**: 31 表面纹理 / HALCON 优化 P2
+
 ### 16:52 - 试跑线程设 HALCON 线程预算
 - **修改文件**: `src/07适配层/LocalFlowRunner.h`、`LocalFlowRunner.cpp`、`src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 修改

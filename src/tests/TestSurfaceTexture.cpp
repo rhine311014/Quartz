@@ -227,3 +227,63 @@ TEST_CASE("表面纹理: 共生矩阵四特征——花区能量低/对比度高
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+
+// 20260928 ZJH HALCON 优化段 5：频域滤波器按「档位 + 频域参数 + 偶数化图幅」缓存（此前每帧重新生成，20 MP 上 10～45 ms）。
+// 缓存最怕的是**过期**：参数或图幅变了还拿旧滤波器。所以每一步都拿「同一实例（可能命中缓存）」对「新建实例（必然现算）」逐像素比，
+// 覆盖：同参数重跑（命中）、改 σ、换图幅（含奇数宽度，偶数化后宽度也变）、换档位
+TEST_CASE("表面纹理: 频域滤波器缓存——命中与现算逐像素相同，改参数 / 图幅 / 档位立即重建") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadSt(registry);   // 被测实例：跨帧持有缓存
+    REQUIRE(pTool);
+    // 逐像素相同：绝对差图的最大值为 0
+    auto sameImage = [](const HImage& a, const HImage& b) {
+        if (a.Width() != b.Width() || a.Height() != b.Height()) return false;
+        const HImage d = a.AbsDiffImage(b, 1.0);
+        HTuple htMin, htMax, htRange;
+        d.GetDomain().MinMaxGray(d, 0.0, &htMin, &htMax, &htRange);
+        return htMax[0].D() == 0.0;
+    };
+    // 新建实例现算一帧：它没有任何缓存，是「应该得到什么」的标准答案
+    auto freshRun = [&](const ParamSet& ps, const HImage& img) {
+        ToolRegistry reg2;
+        std::unique_ptr<ITool> pFresh = loadSt(reg2);
+        REQUIRE(pFresh);
+        QString strErr2;
+        REQUIRE_MESSAGE(pFresh->applyParams(ps, &strErr2), strErr2.toStdString());
+        ResultTable t2; runOn(pFresh.get(), img, t2);
+        return t2.image("纹理.image");
+    };
+    auto makeImage = [](int nW, int nH) {   // 渐变 + 噪声：频域滤波在它上面结果非平凡
+        Canvas cv(nW, nH, 0);
+        std::mt19937 rng(11); std::uniform_int_distribution<int> noise(-20, 20);
+        for (int r = 0; r < nH; ++r) for (int c = 0; c < nW; ++c) cv.set(r, c, 60.0 + 120.0 * c / (nW - 1.0) + noise(rng));
+        return cv.image();
+    };
+    const HImage img512 = makeImage(512, 400);
+    QString strErr;
+    ParamSet ps = baseParams("fftDoG"); ps.set("fftSigma", 3.0); ps.set("fftSigmaHigh", 30.0);
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 280.0}, {"c2", 490.0}});   // 对 512×400 与 511×300 两种图幅都在图内
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable t1; runOn(pTool.get(), img512, t1);           // 第 1 帧：建缓存
+    const HImage out1 = t1.image("纹理.image");
+    ResultTable t2; runOn(pTool.get(), img512, t2);           // 第 2 帧：命中缓存
+    CHECK(sameImage(t2.image("纹理.image"), out1));
+    CHECK(sameImage(out1, freshRun(ps, img512)));              // 命中缓存的结果 = 现算
+    // 改 σ：必须重建（过期缓存会让输出仍等于 out1）
+    ps.set("fftSigma", 5.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t3; runOn(pTool.get(), img512, t3);
+    CHECK_FALSE(sameImage(t3.image("纹理.image"), out1));
+    CHECK(sameImage(t3.image("纹理.image"), freshRun(ps, img512)));
+    // 换图幅，且是奇数宽度（511 偶数化成 510，滤波器宽度随之变）
+    const HImage img511 = makeImage(511, 300);
+    ResultTable t4; runOn(pTool.get(), img511, t4);
+    CHECK(t4.image("纹理.image").Width() == 511);
+    CHECK(sameImage(t4.image("纹理.image"), freshRun(ps, img511)));
+    // 换档位：DoG → 正弦带通
+    ParamSet psSin = baseParams("fftSin"); psSin.set("sinFrequency", 0.2);
+    psSin.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 280.0}, {"c2", 490.0}});
+    REQUIRE(pTool->applyParams(psSin, &strErr));
+    ResultTable t5; runOn(pTool.get(), img511, t5);
+    CHECK(sameImage(t5.image("纹理.image"), freshRun(psSin, img511)));
+}
