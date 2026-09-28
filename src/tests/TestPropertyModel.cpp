@@ -52,7 +52,9 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 20260921 ZJH 用户 09-21 看了华睿 VisionPLUS 的 demo 之后：新增「幅值和下限」一键，50 → 51。
     // 这条断言数的是**总行数**，它的作用是"哪天有人真删键，立刻红"——加键也会红，是刻意的
     // 20260928 ZJH ⑤b：加「逐个检测」perInstance（专家档，Ruling ⑤b-u），51 → 52——加键本就该让这里红一次、写明为什么加
-    REQUIRE(rows.size() == 52);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
+    // 20260928 ZJH ⑤b P5b：加固定穴位三键 cavities / cavityTol / cavityFp（Hidden 档，由「穴位」页写），52 → 55。
+    // 键集合变了：主从两端的形状匹配规格要同一版本才兼容（link::toolSpecsCompatible 比键集合），升级时两端一起换
+    REQUIRE(rows.size() == 55);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0, nHidden = 0;   // 20260921 ZJH nHidden：移出属性表的那一批
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -85,7 +87,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 实际 28 = 单行声明的 22 + scaleRange 建的 6（缩放上下限/行/列各两个）。
     // 「输入图键」不在其中：用户 09-18「连线即数据」点名把它提到现场档，PropertyModel::reload 还有一条硬覆盖，
     // 推翻那次决定不在本轮范围内
-    CHECK(nHidden == 21)  /* 20260921 ZJH 上面那六项从 Hidden 放回来了 */;   // 20260921 ZJH 金字塔层数放回现场档，28 -> 27
+    CHECK(nHidden == 24)  /* 20260921 ZJH 上面那六项从 Hidden 放回来了；20260928 ZJH ⑤b P5b +穴位三键 */;   // 20260921 ZJH 金字塔层数放回现场档，28 -> 27
     CHECK(nJudge == 2);    // 20260907 ZJH SM Task 2 参数集：形状匹配判定层计数
     CHECK(bFoundRoi);
     CHECK(bFoundButton);

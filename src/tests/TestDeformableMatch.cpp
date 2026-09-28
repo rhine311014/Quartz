@@ -12,7 +12,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>      // 20260928 ZJH ⑤b P5b：穴位 JSON
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointF>
 #include <QUuid>
 #include <QVariantMap>
 #include <HalconCpp.h>
@@ -606,5 +609,124 @@ TEST_CASE("形变匹配 09-22: 搜索区域——框住件才找得到，框在�
         Rig rig(synthChip());
         REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
         CHECK(rig.b("found"));
+    }
+}
+
+// 20260928 ZJH ⑤b P5b（R9）：形变匹配的固定穴位——局部档：两块芯片 + 一个没有件的穴，按穴对齐、base 取第一个有料穴（纯平移）、单应载荷照旧空；
+// 透视档：一穴有件一穴空，单应载荷与 base 取的是有料那一穴（与变长模式同一个值）
+TEST_CASE("⑤b P5b 形变匹配·穴位: 局部档按穴对齐、base 取第一个有料穴；透视档单应载荷与 base 取有料那一穴") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("cavity");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());
+    QString strErr;
+    const auto cavJson = [](const QVector<QPointF>& vecRc) {   // x = 行、y = 列（这里按行列写，省得绕）
+        QJsonArray arr;
+        for (const QPointF& p : vecRc) arr.append(QJsonObject{{"r", p.x()}, {"c", p.y()}});
+        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    };
+    SUBCASE("局部档") {
+        ParamSet ps;
+        ps.set("mode", QStringLiteral("local"));
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi(50, 50, 160, 160));
+        ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+        ps.set("numMatches", 3);
+        ps.set("trainRequest", 1);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const HImage chip = synthChip();
+        const HImage two = chip.ConcatObj(chip).TileImages(2, "horizontal");   // 两块芯片左右并排
+        Rig rigVar(two);
+        REQUIRE(pTool->run(rigVar.ctx) == ToolStatus::Ok);
+        const QVariantList rows = rigVar.lst("rows");
+        const QVariantList cols = rigVar.lst("cols");
+        REQUIRE(rows.size() == 2);
+        // 穴位顺序故意与找到的顺序相反（1 号穴放找到的第 2 块）：base 与标量取的是 1 号穴那一块才对
+        ps.set("cavities", cavJson({QPointF(rows[1].toDouble(), cols[1].toDouble()), QPointF(rows[0].toDouble(), cols[0].toDouble()),
+                                    QPointF(rows[0].toDouble(), std::max(cols[0].toDouble(), cols[1].toDouble()) + 200.0)}));   // 第 3 穴：没有件
+        ps.set("trainRequest", 1);   // 与上面同一个计数：不重训
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(two);
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{true, true, false});
+        CHECK(rig.n("filled") == 2);
+        for (const char* sz : {"rows", "cols", "scores", "angles", "bases"}) {
+            INFO(sz);
+            const QVariantList lst = rig.lst(sz);
+            REQUIRE(lst.size() == 3);
+            CHECK_FALSE(lst[2].isValid());
+        }
+        CHECK(rig.d("col") == doctest::Approx(cols[1].toDouble()));   // 标量取第一个有料的穴（1 号穴 = 找到的第 2 块）
+        CHECK(rig.b("found"));
+        CHECK_FALSE(rig.b("ok"));
+        REQUIRE(rig.table.hasFrameMat(QStringLiteral("形变匹配.base")));   // base = 1 号穴那一个的位姿（局部档纯平移）
+        const QVariantList base0 = homToTuple(rig.table.frameMat(QStringLiteral("形变匹配.base")));
+        const QVariantList pose0 = rig.lst("bases")[0].toList();
+        REQUIRE(pose0.size() == 6);
+        for (int k = 0; k < 6; ++k) CHECK(base0[k].toDouble() == doctest::Approx(pose0[k].toDouble()));
+        CHECK(rig.lst("hom").isEmpty());   // 局部档没有单应载荷
+        const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+        REQUIRE(items.size() == 3);
+        CHECK(items[1].strName == QStringLiteral("有料穴数"));
+        CHECK(items[1].strNote == QStringLiteral("空：3 号"));
+    }
+    SUBCASE("透视档") {
+        ParamSet ps;
+        ps.set("mode", QStringLiteral("planar"));
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi(50, 50, 160, 160));
+        ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+        ps.set("minScore", 0.4);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const HImage imgP = synthChip().ProjectiveTransImage(perspMat(), "bilinear", "false", "false");
+        Rig rigVar(imgP);
+        REQUIRE(pTool->run(rigVar.ctx) == ToolStatus::Ok);
+        REQUIRE(rigVar.b("found"));
+        const QVariantList homVar = rigVar.lst("hom");
+        REQUIRE(homVar.size() == 9);
+        const double dRow = rigVar.d("row"), dCol = rigVar.d("col");
+        ps.set("cavities", cavJson({QPointF(dRow + 400.0, dCol), QPointF(dRow, dCol)}));   // 1 号穴空（远处），2 号穴有件
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(imgP);
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{false, true});
+        const QVariantList hom = rig.lst("hom");
+        REQUIRE(hom.size() == 9);   // 单应载荷是有料那一穴（2 号穴）的
+        for (int k = 0; k < 9; ++k) CHECK(hom[k].toDouble() == doctest::Approx(homVar[k].toDouble()));
+        CHECK(rig.d("row") == doctest::Approx(dRow));
+        CHECK(rig.table.hasFrameMat(QStringLiteral("形变匹配.base")));
+    }
+    SUBCASE("透视档两件：1 号穴放找到的第 2 件，单应载荷把模型原点投到的正是它（不是第一个找到的）") {
+        ParamSet ps;
+        ps.set("mode", QStringLiteral("planar"));
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi(50, 50, 160, 160));
+        ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+        ps.set("minScore", 0.4);
+        ps.set("numMatches", 2);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const HImage imgP = synthChip().ProjectiveTransImage(perspMat(), "bilinear", "false", "false");
+        const HImage two = imgP.ConcatObj(imgP).TileImages(2, "horizontal");   // 两件透视芯片左右并排
+        Rig rigVar(two);
+        REQUIRE(pTool->run(rigVar.ctx) == ToolStatus::Ok);
+        const QVariantList rows = rigVar.lst("rows");
+        const QVariantList cols = rigVar.lst("cols");
+        REQUIRE(rows.size() == 2);
+        ps.set("cavities", cavJson({QPointF(rows[1].toDouble(), cols[1].toDouble()), QPointF(rows[0].toDouble(), cols[0].toDouble())}));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(two);
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{true, true});
+        const QVariantList hom = rig.lst("hom");
+        REQUIRE(hom.size() == 9);
+        HTuple ht;
+        for (const QVariant& v : hom) ht.Append(v.toDouble());
+        const QPointF ptOrigin = projRC(HHomMat2D(ht), 0.0, 0.0);   // 模型原点（参考点）投到图上
+        CHECK(ptOrigin.x() == doctest::Approx(rows[1].toDouble()).epsilon(0.001));
+        CHECK(ptOrigin.y() == doctest::Approx(cols[1].toDouble()).epsilon(0.001));
     }
 }

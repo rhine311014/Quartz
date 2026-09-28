@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>      // 20260928 ZJH ⑤b P5b：穴位 JSON
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUuid>
@@ -118,11 +119,17 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
     CHECK(rig.lst("scores").size() == 3);
     CHECK(rig.lst("angles").size() == 3);
     // 20260928 ZJH ⑤a：多值约定（架构 spec §5.3）——instance 轴上的列表全部等长 = 个数，元素类型与声明（nElemType）一致
+    // 20260928 ZJH ⑤b P5b：固定穴位的「各穴有料」（cavityFilled）只在示教了穴位时写，变长模式为空（§5.3「同轴等长或为空」）；
+    // 穴位模式的口径（长度 = 穴位数）见「⑤b P5b 形状匹配·穴位」用例
     int nAxis = 0;
     for (const FieldDesc& fd : pTool->outputFields()) {
         if (fd.strAxis != QLatin1String("instance")) continue;
-        ++nAxis;
         const QVariantList lstVals = rig.lst(fd.strName.toUtf8().constData());
+        if (fd.strName == QLatin1String(kFieldCavityFilled)) {
+            CHECK(lstVals.isEmpty());   // 变长模式：空
+            continue;
+        }
+        ++nAxis;
         CHECK_MESSAGE(lstVals.size() == 3, fd.strName.toStdString());
         for (const QVariant& v : lstVals) CHECK_MESSAGE(v.typeId() == fd.nElemType, fd.strName.toStdString());
     }
@@ -373,4 +380,59 @@ TEST_CASE("形状匹配 A3: 搜索区域限制查找范围、缺省整幅图不�
     pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+
+// 20260928 ZJH ⑤b P5b（R9）：形状匹配的固定穴位——穴位取变长模式找到的三件位置再加一个没有件的穴；九个逐个列表都按穴对齐、
+// 空穴留位；两项检查不出个数；标量取第一个有料穴；去掉空穴后通过
+TEST_CASE("⑤b P5b 形状匹配·穴位: 九个逐个列表都按穴对齐、空穴留位、两项检查不出个数、标量取第一个有料穴") {
+    ToolRegistry registry;
+    const QString strDir = tempDir("cavity");
+    DirGuard guard{strDir};
+    ParamSet ps;
+    ps.set("numMatches", 5);
+    ps.set("sortBy", QStringLiteral("row"));
+    std::unique_ptr<ITool> pTool = trained(registry, strDir, &ps);
+    Rig rigVar(threeParts());   // 先按变长模式找一遍，拿三件的真实位置（原点口径以算子为准，用例不自己算）
+    REQUIRE(pTool->run(rigVar.ctx) == ToolStatus::Ok);
+    const QVariantList rows = rigVar.lst("rows");
+    const QVariantList cols = rigVar.lst("cols");
+    REQUIRE(rows.size() == 3);   // 按行排：(100,110)、(100,260)、(250,110) 附近
+    // 穴位顺序故意与找到的顺序不同（1 号穴放第 3 件）：第一个有料穴对应的不是第一个找到的，标量取哪一个才看得出来
+    const auto cavJson = [&rows, &cols](bool bWithEmpty) {
+        QJsonArray arr;
+        for (int i : {2, 0, 1}) arr.append(QJsonObject{{"r", rows[i].toDouble()}, {"c", cols[i].toDouble()}});
+        if (bWithEmpty) arr.append(QJsonObject{{"r", rows[2].toDouble()}, {"c", cols[1].toDouble()}});   // (250,260) 附近：没有件
+        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    };
+    ps.set("cavities", cavJson(true));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(threeParts());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.lst("cavityFilled") == QVariantList{true, true, true, false});
+    CHECK(rig.n("filled") == 3);
+    CHECK(rig.n("outside") == 0);
+    CHECK(rig.n("count") == 3);
+    for (const char* sz : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "clutterScores", "bases"}) {
+        INFO(sz);
+        const QVariantList lst = rig.lst(sz);
+        REQUIRE(lst.size() == 4);          // 按穴对齐：长度 = 穴位数
+        CHECK_FALSE(lst[3].isValid());     // 空穴：无效值
+    }
+    CHECK(rig.d("row") == doctest::Approx(rows[2].toDouble()));   // 标量取第一个有料的穴（1 号穴 = 找到的第 3 件）
+    CHECK(rig.d("col") == doctest::Approx(cols[2].toDouble()));
+    CHECK(rig.b("found"));
+    CHECK_FALSE(rig.b("ok"));   // 4 号穴空
+    const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+    QStringList lstNames;
+    for (const CheckItem& it : items) lstNames << it.strName;
+    REQUIRE(lstNames == QStringList{QStringLiteral("分数"), QStringLiteral("有料穴数"), QStringLiteral("穴位外")});   // 不出「个数」
+    CHECK(items[1].strNote == QStringLiteral("空：4 号"));
+    // 去掉空穴：三穴都有料，通过
+    ps.set("cavities", cavJson(false));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rigFull(threeParts());
+    REQUIRE(pTool->run(rigFull.ctx) == ToolStatus::Ok);
+    CHECK(rigFull.lst("cavityFilled") == QVariantList{true, true, true});
+    CHECK(rigFull.b("ok"));
 }

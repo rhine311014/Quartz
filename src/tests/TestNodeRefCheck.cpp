@@ -1040,3 +1040,44 @@ TEST_CASE("⑤b 体检: 「谁先跑」按引擎的执行顺序——拓扑序�
     CHECK_MESSAGE(countOf(vec, QStringLiteral("尺寸判定"), QStringLiteral("rule1Left"), RefIssueCode::RunsLater) == 0, dump(vec).toStdString());
     CHECK(countOf(vec, QStringLiteral("尺寸判定"), QStringLiteral("rule1Left"), RefIssueCode::Unordered) == 1);
 }
+
+// 20260928 ZJH ⑤b P5c（设计修订 v2 R2 / R13）：固定穴位与体量的两条提醒，都挂在匹配的「查找个数」上
+TEST_CASE("⑤b P5c 体检: 示教了穴位但查找个数 ≤ 穴位数提醒查不出多放的；逐个检测找全部且没穴位提醒体量") {
+    const auto cavityIssues = [](const QVector<RefIssue>& vec) {
+        QStringList lst;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity) lst << is.strKey + QStringLiteral("|") + is.strText;
+        }
+        return lst;
+    };
+    Flow f;
+    FlowNode src;
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("NccMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4},{"r":5}])js"));   // 缺坐标的第 3 个不算：2 个穴
+    src.params.set(QStringLiteral("numMatches"), 2);
+    f.nodes << src;
+    QStringList lst = cavityIssues(checkNodeRefs(f, reg()));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst[0].startsWith(QStringLiteral("numMatches|示教了 2 个穴，查找个数只有 2")));
+    CHECK(lst[0].contains(QStringLiteral("至少填 3")));
+    f.nodes[0].params.set(QStringLiteral("numMatches"), 3);   // 穴位数 + 1：不提醒
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("numMatches"), 0);   // 找全部：不提醒（示教了穴位，不算体量那条）
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);   // 开了逐个检测也不算体量那条：穴位数就是上限
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), false);
+    // 没示教穴位、开了逐个检测、找全部：体量提醒
+    f.nodes[0].params.set(QStringLiteral("cavities"), QString());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);
+    lst = cavityIssues(checkNodeRefs(f, reg()));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst[0].startsWith(QStringLiteral("numMatches|查找个数 0 = 找全部")));
+    f.nodes[0].params.set(QStringLiteral("perInstance"), false);   // 没开逐个检测：不提醒
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    // 停用的不查
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);
+    f.nodes[0].bEnabled = false;
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+}

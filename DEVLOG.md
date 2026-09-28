@@ -2,6 +2,32 @@
 
 ## [2026-09-28]
 
+### 22:08 - 穴位体检提醒与文档同步（⑤b P5c）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第四块（设计修订 v2 R2 / R9 / R13）：固定穴位的编辑期提醒、⑤a 不变式与架构 spec 改口径。
+  ① 体检新码 Cavity（追加在末尾），两条提醒都挂在匹配的「查找个数」上：示教了穴位、查找个数不是 0 且 ≤ 穴位数——多放的件查不出、「穴位外」永远 0
+     （提示至少填穴位数 + 1）；开了逐个检测、找全部且没示教穴位——节拍与记录量随个数线性涨；穴位数按有 r / c 的元素数（与算子解析同口径）；
+  ② ⑤a 不变式用例：instance 轴列表等长 = 个数，固定穴位的 cavityFilled 在变长模式为空（§5.3「同轴等长或为空」）；
+  ③ 架构 spec §5.3 第 3 / 6 / 8 条改口径：穴位模式标量与 base 取第一个有料穴、count = filled + outside、列表按穴对齐（空穴无效值）、
+     bases 的消费方是逐个检测的引擎；取舍记录补 ⑤b-ab…ah。
+  闸门：变异 muts_5b_p5c 7 条全红；全目标构建 0 错误 0 警告；全量 1474 例 / 33018 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 引用体检 / 架构文档
+
+### 22:07 - 形状形变匹配接穴位（⑤b P5b-2）
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.h/.cpp`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestCavityAssign.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第三块（设计修订 v2 R9）：形状匹配、形变匹配也认固定穴位，三个匹配同一套口径（共用 CavityAssign.h）。
+  ① 两个匹配加参数 cavities / cavityTol / cavityFp（藏着，「穴位」页写）；示教了穴位时穴位跟输入基准走，找到的个按穴归位、列表按穴对齐（空穴无效值），
+     另出 cavityFilled / filled / outside；标量与 base 取第一个有料穴；穴位模式不出「个数」项、「分数」按归上穴的算；一个都没找到也按穴对齐；
+  ② 形状匹配：九个逐个列表（含模板名、杂波分数、位姿）都对齐；轮廓按各自分数着色、原点十字画在第一个有料穴；原来 run 里的局部结构 Inst 挪成类的私有结构，
+     穴位分支共用；单穴自动容差取模型轮廓外接框短边的一半；
+  ③ 形变匹配：局部档 base 取第一个有料穴的纯平移、单应载荷照旧空；透视 / 描述符档单应载荷与 base 取有料那一穴（base 用它的四角仿射逼近，逼近失败不发）；
+     轮廓与实例不一一对应，整体按节点结论着色（搜索框保持信息色）；
+  ④ 跟随基准登记：形状 / 形变匹配各加一条 cavities（与「指定区域」那条任一满足就读）。
+  闸门：变异 muts_5b_p5b2 15 条全红（透视两件子用例补上后）；全目标构建 0 错误 0 警告；全量 1474 例 / 33018 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 形状匹配 / 形变匹配 / 跟随基准
+
 ### 21:38 - 穴位归位共用与灰度匹配（⑤b P5b-1）
 - **修改文件**: `src/06检测工具/00公共/CavityAssign.h`（新增）, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCavityAssign.cpp`（新增）, `src/tests/TestNccMatch.cpp`, `src/tests/TestInstanceRegions.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增/修改

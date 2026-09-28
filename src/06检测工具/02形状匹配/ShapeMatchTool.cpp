@@ -2,6 +2,7 @@
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "BaseTransform.h"   // 20260912 ZJH A3-T1：搜索区域过基准坐标系
+#include "CavityAssign.h"    // 20260928 ZJH ⑤b P5b：固定穴位（三个匹配共用）
 #include "PathExpand.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -309,6 +310,9 @@ QString buildDigest(const ShapeMatchParams& p, const TrainSpec& spec) {
     return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(buildInputsJson(p, spec)).toJson(QJsonDocument::Compact), QCryptographicHash::Md5).toHex());
 }
 }
+// 20260928 ZJH ⑤b P5b：找到的一个（原先是 run 里的局部结构，穴位分支要共用，挪成类的私有结构；字段含义见 run 里的注释）
+struct ShapeMatchTool::Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; QString strTpl; int nSlot = -1; };
+
 QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
     return {field("base", "基准坐标系", QMetaType::UnknownType),
             field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"), field("angle", "角度", QMetaType::Double, "°"),
@@ -325,6 +329,9 @@ QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
             listField("clutterScores", "杂波分数（全部）", QMetaType::Double, "", "instance"),
             // 20260928 ZJH ⑤a P5：逐实例位姿（六元组，与 rows / cols 同序等长）——为将来逐实例展开铺路，本期没有消费方
             listField("bases", "位姿（全部）", QMetaType::QVariantList, "", "instance"),
+            // 20260928 ZJH ⑤b P5b 固定穴位（R9）：各穴有没有料（instance 轴，按穴对齐）、有料穴数、穴位外——示教了穴位才写
+            listField("cavityFilled", "各穴有料", QMetaType::Bool, "", "instance"),
+            field("filled", "有料穴数", QMetaType::Int), field("outside", "穴位外", QMetaType::Int),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 bool ShapeMatchTool::isLegacyModelFile() const { return m_params.modelFile().endsWith(QStringLiteral(".shm"), Qt::CaseInsensitive); }
@@ -1269,7 +1276,9 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle", "scaleRow", "scaleCol", "clutterScore"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "bases", "clutterScores"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    // 20260928 ZJH ⑤b P5b：穴位三项一并清（变长模式不写；单跑沿用上一轮的表时不留上一轮穴位模式的值）
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "bases", "clutterScores",
+                              "cavityFilled", "filled", "outside"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     // 20260920 ZJH 多模板：模板名与其余标量一样，每轮开头先清成空串——上一轮的值留在表里，
     // 这一轮没找到时下游会读到上一件的模板名
     table.setScalar(ctx.strNode, QStringLiteral("templateName"), {QString()});
@@ -1351,7 +1360,10 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             // 单模板：原样走老路。不为了"代码统一"把跑了几个月的既有路径也改道
             res = m_model.FindGenericShapeModel(imgSearch, &nCount);
         }
+        // 20260928 ZJH ⑤b P5b（R9）：示教了穴位 = 固定穴位模式（一个都没找到也走它：各穴都算空，列表照样按穴对齐）
+        const QVector<QPointF> vecCavRef = cavity::parseCavities(m_params.cavities());
         if (nCount <= 0) {
+            if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, {}, ovPre);
             // 20260912 ZJH A3-T1：没找到时也要把搜索框画出来——"框画偏了导致找不到"是最常见的现场情形，
             // 看不见框就只能猜。与八个 ROI 算子「出图分支也照画框」同一条约定
             if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
@@ -1367,7 +1379,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         // 于是 N 份模板必须落在**同一个坐标系**里、对下游表现得跟单模板一模一样。
         // 做不到这一点的根子就是这个下标：不知道是谁匹到的，就只能拿第一个槽的参考点/轮廓/负区域位去顶，
         // 而那三样在 base、叠加、clutter_score 三处**都**被用到了（详见下面三处的注释）
-        struct Inst { double dRow, dCol, dAngle, dSr, dSc, dScore, dClutter; HalconCpp::HHomMat2D hoHom; QString strTpl; int nSlot = -1; };
+        // 20260928 ZJH ⑤b P5b：Inst 挪到类里（定义在本文件末尾之前的 ShapeMatchTool::Inst），runCavities 要用同一个结构
         QVector<Inst> vec;
         // 20260920 ZJH 标识串 → 槽下标。建一次查 N 次，别在每个实例上线性扫 m_slots
         QHash<QString, int> mapSlot;
@@ -1406,6 +1418,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         // 20260907 ZJH 排序：score 保持 HALCON 顺序（分数降序）；row/col 按位置，stable 保证并列时仍按分数
         if (m_params.sortBy() == QStringLiteral("row")) std::stable_sort(vec.begin(), vec.end(), [](const Inst& a, const Inst& b) { return a.dRow != b.dRow ? a.dRow < b.dRow : a.dCol < b.dCol; });
         else if (m_params.sortBy() == QStringLiteral("col")) std::stable_sort(vec.begin(), vec.end(), [](const Inst& a, const Inst& b) { return a.dCol != b.dCol ? a.dCol < b.dCol : a.dRow < b.dRow; });
+        if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, vec, ovPre);   // 20260928 ZJH ⑤b P5b：按穴归位
         const Inst& first = vec.front();
         // 20260907 ZJH base：参考图坐标 → 当前图坐标 = 先把参考图点平移到模型坐标系（原点在 refRow/refCol），再套 HALCON 的 hom_mat_2d（含尺度）
         // 20260920 ZJH **这里一律减第一份模板的参考点，不是"匹到的那一份"的**。
@@ -1509,5 +1522,106 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }
+}
+
+// 20260928 ZJH ⑤b P5b：模型轮廓外接框的短边（模型坐标系里量，与位置无关）；没有轮廓 / 读不出给 40（单穴时自动容差 20）
+double ShapeMatchTool::modelShortSide() const {
+    try {
+        HalconCpp::HTuple htR1, htC1, htR2, htC2;
+        m_contours.SmallestRectangle1Xld(&htR1, &htC1, &htR2, &htC2);   // 每条轮廓一个外接框
+        if (htR1.Length() == 0) return 40.0;
+        double dMinR = htR1[0].D(), dMinC = htC1[0].D(), dMaxR = htR2[0].D(), dMaxC = htC2[0].D();
+        for (Hlong i = 1; i < htR1.Length(); ++i) {   // 并成一个总框
+            dMinR = std::min(dMinR, htR1[i].D()); dMinC = std::min(dMinC, htC1[i].D());
+            dMaxR = std::max(dMaxR, htR2[i].D()); dMaxC = std::max(dMaxC, htC2[i].D());
+        }
+        return std::max(1.0, std::min(dMaxR - dMinR, dMaxC - dMinC));
+    } catch (HalconCpp::HException&) {
+        return 40.0;
+    }
+}
+
+abi::ToolStatus ShapeMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTable& table, const QVector<QPointF>& vecCavRef, const QVector<Inst>& vec,
+                                            const QVector<abi::OverlayItem>& ovPre) const {
+    // ① 穴位跟输入基准走（R9「有上游基准就跟」；没有上游基准时是单位阵，穴位就在示教的位置）。像素口径与卡尺 ROI 同一个助手
+    QVector<QPointF> vecCav;   // 穴位在当前图的位置（x = 列、y = 行）
+    for (const QPointF& p : vecCavRef) {
+        const abi::BasePoint pt = abi::transformBasePoint(ctx.hoBase, p.y(), p.x());
+        vecCav << QPointF(pt.dCol, pt.dRow);
+    }
+    bool bClamped = false;   // 用户给的容差大于半间距、被钳住了
+    const double dTol = cavity::toleranceOf(vecCavRef, m_params.cavityTol(), modelShortSide(), &bClamped);
+    // ② 找到的个与逐个的值（按 run 排好的顺序）；位姿与变长模式同一个公式（一律减第一份模板的参考点，理由见 run）
+    HalconCpp::HHomMat2D toModel;
+    toModel.HomMat2dIdentity();
+    toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
+    QVector<cavity::Hit> vecHits;
+    QVariantList rows, cols, angles, scores, srs, scs, tpls, clutters, bases;
+    for (const Inst& in : vec) {
+        vecHits.push_back(cavity::Hit{in.dRow, in.dCol, in.dScore});
+        rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore;
+        srs << in.dSr; scs << in.dSc; tpls << in.strTpl; clutters << in.dClutter;
+        bases << QVariant(abi::homToTuple(in.hoHom.HomMat2dCompose(toModel)));
+    }
+    // ③ 归位、按穴对齐写表（列表长度 = 穴位数，空穴无效值；另写 cavityFilled / filled / outside / count）
+    const cavity::Assign a = cavity::assign(vecCav, vecHits, dTol);
+    cavity::writeAligned(table, ctx.strNode, a,
+                         {{QStringLiteral("rows"), rows}, {QStringLiteral("cols"), cols}, {QStringLiteral("angles"), angles},
+                          {QStringLiteral("scores"), scores}, {QStringLiteral("scaleRows"), srs}, {QStringLiteral("scaleCols"), scs},
+                          {QStringLiteral("templateNames"), tpls}, {QStringLiteral("clutterScores"), clutters}, {QStringLiteral("bases"), bases}},
+                         static_cast<int>(vec.size()));
+    // ④ 标量与 base 取第一个有料的穴 k0（R9）；一个都没归上 = 照「没找到」（found 假、标量留 NaN、不发 base）
+    const int nK0 = cavity::firstFilled(a);
+    if (nK0 >= 0) {
+        const Inst& k0 = vec[a.vecHitOfCavity[nK0]];
+        table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), k0.hoHom.HomMat2dCompose(toModel));
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {k0.dRow});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {k0.dCol});
+        table.setScalar(ctx.strNode, QStringLiteral("angle"), {k0.dAngle * 180.0 / kPi});
+        table.setScalar(ctx.strNode, QStringLiteral("score"), {k0.dScore});
+        table.setScalar(ctx.strNode, QStringLiteral("scaleRow"), {k0.dSr});
+        table.setScalar(ctx.strNode, QStringLiteral("scaleCol"), {k0.dSc});
+        table.setScalar(ctx.strNode, QStringLiteral("clutterScore"), {k0.dClutter});
+        table.setScalar(ctx.strNode, QStringLiteral("templateName"), {k0.strTpl});
+        table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
+    }
+    // ⑤ 检查项（R9）：分数按归上穴的算最低分（一个都没归上 = NaN 判不合格）、有料穴数、穴位外；穴位模式不出「个数」
+    double dMinScore = std::numeric_limits<double>::quiet_NaN();
+    QVector<bool> vecCavOk;   // 各穴结论（有料且分数够）
+    for (int h : a.vecHitOfCavity) {
+        const bool bFilled = h >= 0;
+        if (bFilled) dMinScore = std::isnan(dMinScore) ? vec[h].dScore : std::min(dMinScore, vec[h].dScore);
+        vecCavOk << (bFilled && abi::CheckItem::inRange(vec[h].dScore, m_params.scoreMin(), 1e9));
+    }
+    abi::CheckItem itScore;
+    itScore.strName = QStringLiteral("分数");
+    itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("scores"));
+    itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin();
+    itScore.bOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
+    const abi::CheckItem itFilled = cavity::filledItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("filled")));
+    const abi::CheckItem itOutside = cavity::outsideItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("outside")));
+    const bool bOk = itScore.bOk && itFilled.bOk && itOutside.bOk;   // S 的 ok = 分数 ∧ 有料穴数 ∧ 穴位外
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itFilled, itOutside}));
+    // ⑥ 叠加：搜索框、找到的每一个画它自己那份模板的轮廓（按自己的分数着色）、第一个有料穴的原点十字，再加穴位圈与号码、「空」「外」（Ruling ⑤b-ah）
+    QVector<abi::OverlayItem> ov = ovPre;
+    for (const Inst& in : vec) {
+        const bool bInstOk = abi::CheckItem::inRange(in.dScore, m_params.scoreMin(), 1e9);
+        const HalconCpp::HXLDCont& contInst = in.nSlot >= 0 ? m_slots.at(in.nSlot).contours : m_contours;
+        ov += contoursToOverlay(contInst.AffineTransContourXld(in.hoHom), bInstOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng);
+    }
+    if (nK0 >= 0) {
+        const Inst& k0 = vec[a.vecHitOfCavity[nK0]];
+        ov += originCross(k0.dRow, k0.dCol, bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng);
+    }
+    QVariantList lstOverlay = abi::overlaysToList(ov);
+    lstOverlay += cavity::overlays(vecCav, a, vecHits, dTol, vecCavOk);
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), lstOverlay);
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+    // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
+    QStringList lstHint;
+    if (vec.isEmpty()) lstHint << QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+    if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
+    ctx.strError = lstHint.join(QStringLiteral("；"));
+    return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败
 }
 }

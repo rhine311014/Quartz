@@ -325,6 +325,8 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
         {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
         {QStringLiteral("NccMatch"), QStringLiteral("cavities"), {}},                                   // 20260928 ZJH ⑤b P5b：示教了穴位时穴位跟随基准（R9）
+        {QStringLiteral("ShapeMatch"), QStringLiteral("cavities"), {}},                                 // 20260928 ZJH ⑤b P5b：同上（与「指定区域」那条任一满足就读）
+        {QStringLiteral("DeformableMatch"), QStringLiteral("cavities"), {}},                            // 同上
         {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
         {QStringLiteral("Caliper"), QString(), {}},
         {QStringLiteral("FindCircle"), QString(), {}},

@@ -133,3 +133,19 @@ TEST_CASE("⑤b P5b 跟随基准: 同类型多条任一条满足就读；「依�
     CHECK(followsBase(QStringLiteral("ShapeMatch"), psShape, nullptr));                // 指定区域：读（原来的那一条照旧）
     CHECK(followsBase(QStringLiteral("Caliper"), ParamSet(), nullptr));               // 无条件的照旧
 }
+
+// 20260928 ZJH ⑤b P5b：形状 / 形变匹配两条登记（「指定区域」与「示教了穴位」）任一满足就读——原先第一条就定了，整幅搜索 + 穴位会读不到基准
+TEST_CASE("⑤b P5b 跟随基准: 形状 / 形变匹配整幅搜索但示教了穴位也读；指定区域没示教穴位照旧读") {
+    using quartz::vision::followsBase;
+    for (const QString& strType : {QStringLiteral("ShapeMatch"), QStringLiteral("DeformableMatch")}) {
+        INFO(strType.toStdString());
+        ParamSet ps;
+        ps.set(QStringLiteral("searchMode"), QStringLiteral("full"));
+        CHECK_FALSE(followsBase(strType, ps, nullptr));
+        ps.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2}])js"));
+        CHECK(followsBase(strType, ps, nullptr));        // 第二条（cavities）满足
+        ps.set(QStringLiteral("cavities"), QString());
+        ps.set(QStringLiteral("searchMode"), QStringLiteral("roi"));
+        CHECK(followsBase(strType, ps, nullptr));        // 第一条（searchMode=roi）满足
+    }
+}

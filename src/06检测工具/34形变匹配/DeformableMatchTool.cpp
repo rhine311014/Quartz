@@ -1,5 +1,6 @@
 #include "DeformableMatchTool.h"
 #include "BaseTransform.h"
+#include "CavityAssign.h"   // 20260928 ZJH ⑤b P5b：固定穴位（三个匹配共用）
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"    // abi::resolveRecipePath
@@ -220,6 +221,9 @@ QVector<abi::FieldDesc> DeformableMatchTool::outputFields() const {
             // 20260928 ZJH ⑤b：逐实例角度——局部档 NaN（只回位置），透视 / 描述符档是每个实例四角仿射逼近的转角；逐个检测的视图要它
             listField("angles", "全部角度", QMetaType::Double, "", "instance"),
             listField("bases", "全部位姿", QMetaType::QVariantList, "", "instance"),   // 20260928 ZJH ⑤a P5：逐实例位姿（透视档是近似）
+            // 20260928 ZJH ⑤b P5b 固定穴位（R9）：各穴有没有料（instance 轴，按穴对齐）、有料穴数、穴位外——示教了穴位才写
+            listField("cavityFilled", "各穴有料", QMetaType::Bool, "", "instance"),
+            field("filled", "有料穴数", QMetaType::Int), field("outside", "穴位外", QMetaType::Int),
             listField("hom", "单应矩阵", QMetaType::Double, "", ""),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
@@ -237,7 +241,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "scores", "hom", "bases", "angles"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    // 20260928 ZJH ⑤b P5b：穴位三项一并清（变长模式不写；单跑沿用上一轮的表时不留上一轮穴位模式的值）
+    for (const char* szKey : {"rows", "cols", "scores", "hom", "bases", "angles", "cavityFilled", "filled", "outside"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
         ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
@@ -299,7 +304,10 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                                                         HalconCpp::HTuple(m_params.greediness()), HalconCpp::HTuple(), HalconCpp::HTuple(), &htHom, &htScore);
         }
         const Hlong nCount = htScore.Length();
+        // 20260928 ZJH ⑤b P5b（R9）：示教了穴位 = 固定穴位模式（一个都没找到也走它：各穴都算空，列表照样按穴对齐）
+        const QVector<QPointF> vecCavRef = cavity::parseCavities(m_params.cavities());
         if (nCount <= 0) {
+            if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, {}, {}, {}, {}, {}, HalconCpp::HTuple(), bLocal, ovPre);
             // 20260922 ZJH 没找到时也照画搜索框（与形状匹配同一条约定）：
             // "框画偏了导致找不到"是最常见的现场情形，看不见框就只能猜
             if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
@@ -388,6 +396,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                 }
             }
         }
+        // 20260928 ZJH ⑤b P5b：按穴归位（标量、base、载荷改取第一个有料的穴）
+        if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, rows, cols, angles, scores, bases, htHom, bLocal, ov);
         const double dScore0 = htScore[0].D();
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
         table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow0});
@@ -436,6 +446,79 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }
+}
+
+abi::ToolStatus DeformableMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTable& table, const QVector<QPointF>& vecCavRef,
+                                                 const QVariantList& rows, const QVariantList& cols, const QVariantList& angles, const QVariantList& scores,
+                                                 const QVariantList& bases, const HalconCpp::HTuple& htHom, bool bLocal, QVector<abi::OverlayItem> ov) const {
+    // ① 穴位跟输入基准走（R9「有上游基准就跟」；没有上游基准时是单位阵，穴位就在示教的位置）
+    QVector<QPointF> vecCav;   // 穴位在当前图的位置（x = 列、y = 行）
+    for (const QPointF& p : vecCavRef) {
+        const abi::BasePoint pt = abi::transformBasePoint(ctx.hoBase, p.y(), p.x());
+        vecCav << QPointF(pt.dCol, pt.dRow);
+    }
+    bool bClamped = false;   // 用户给的容差大于半间距、被钳住了
+    const double dTol = cavity::toleranceOf(vecCavRef, m_params.cavityTol(), 2.0 * std::min(m_dRefLen1, m_dRefLen2), &bClamped);
+    // ② 找到的个（位置 NaN 的——透视档原点投影 w≈0——归不上任何穴，算穴位外）
+    QVector<cavity::Hit> vecHits;
+    for (int i = 0; i < rows.size(); ++i) vecHits.push_back(cavity::Hit{rows.at(i).toDouble(), cols.at(i).toDouble(), scores.value(i).toDouble()});
+    // ③ 归位、按穴对齐写表
+    const cavity::Assign a = cavity::assign(vecCav, vecHits, dTol);
+    cavity::writeAligned(table, ctx.strNode, a,
+                         {{QStringLiteral("rows"), rows}, {QStringLiteral("cols"), cols}, {QStringLiteral("scores"), scores},
+                          {QStringLiteral("angles"), angles}, {QStringLiteral("bases"), bases}},
+                         static_cast<int>(rows.size()));
+    // ④ 标量、base、单应载荷取第一个有料的穴 k0（R9）；一个都没归上 = 照「没找到」
+    const int nK0 = cavity::firstFilled(a);
+    if (nK0 >= 0) {
+        const int h = a.vecHitOfCavity[nK0];
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {rows.at(h)});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {cols.at(h)});
+        table.setScalar(ctx.strNode, QStringLiteral("angle"), {angles.value(h, std::numeric_limits<double>::quiet_NaN())});
+        table.setScalar(ctx.strNode, QStringLiteral("score"), {scores.at(h)});
+        table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
+        // base = 这一个的位姿（局部档纯平移、透视档四角仿射逼近——与 bases[h] 同一份）；逼近失败的六个 NaN 不发（下游按没有基准处理）
+        const QVariantList lstPose = bases.value(h).toList();
+        const bool bPoseOk = lstPose.size() == 6 && std::all_of(lstPose.cbegin(), lstPose.cend(), [](const QVariant& v) { return std::isfinite(v.toDouble()); });
+        if (bPoseOk) table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), abi::homFromTuple(lstPose));
+        if (!bLocal && htHom.Length() >= 9 * (h + 1)) {   // 透视 / 描述符：单应载荷是这一个的 9 个数
+            QVariantList lstHom;
+            for (Hlong k = 0; k < 9; ++k) lstHom << htHom[9 * h + k].D();
+            table.setScalar(ctx.strNode, QStringLiteral("hom"), lstHom);
+        }
+    }
+    // ⑤ 检查项（R9）：分数按归上穴的算最低分、有料穴数、穴位外；穴位模式不出「个数」
+    double dMinScore = std::numeric_limits<double>::quiet_NaN();
+    QVector<bool> vecCavOk;   // 各穴结论（有料且分数够）
+    for (int h : a.vecHitOfCavity) {
+        const bool bFilled = h >= 0;
+        const double dScore = bFilled ? scores.at(h).toDouble() : std::numeric_limits<double>::quiet_NaN();
+        if (bFilled) dMinScore = std::isnan(dMinScore) ? dScore : std::min(dMinScore, dScore);
+        vecCavOk << (bFilled && abi::CheckItem::inRange(dScore, m_params.scoreMin(), 1e9));
+    }
+    abi::CheckItem itScore;
+    itScore.strName = QStringLiteral("分数");
+    itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("scores"));
+    itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9;
+    itScore.bOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
+    const abi::CheckItem itFilled = cavity::filledItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("filled")));
+    const abi::CheckItem itOutside = cavity::outsideItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("outside")));
+    const bool bOk = itScore.bOk && itFilled.bOk && itOutside.bOk;   // S 的 ok = 分数 ∧ 有料穴数 ∧ 穴位外
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itFilled, itOutside}));
+    // ⑥ 叠加：轮廓 / 四角框与实例不是一一对应（局部档按轮廓段画），整体仍按节点结论着色（搜索框保持 Info）；再加穴位圈与号码、「空」「外」
+    for (abi::OverlayItem& it : ov) {
+        if (it.color != abi::OverlayColor::Info) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+    }
+    QVariantList lstOverlay = abi::overlaysToList(ov);
+    lstOverlay += cavity::overlays(vecCav, a, vecHits, dTol, vecCavOk);
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), lstOverlay);
+    table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
+    // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
+    QStringList lstHint;
+    if (rows.isEmpty()) lstHint << QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+    if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
+    ctx.strError = lstHint.join(QStringLiteral("；"));
+    return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败
 }
 
 }   // namespace quartz::tools

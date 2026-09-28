@@ -78,6 +78,14 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 放专家档（Ruling ⑤b-u）：现场档九项是用户 09-17 精选的；找得到靠「查找个数」的提示与「只量了第 1 个」的体检提醒
         abi::ParamSpec pi = spec("perInstance", "逐个检测", T::Expert, "查找", P::Bool, false);
         pi.strTip = QStringLiteral("对找到的每一个，把跟着本节点位置量的下游（卡尺、找圆……）各跑一遍，每个用自己的位置，结果按个排（#1、#2…）。打开后：判定读逐个结果的规则要选「多值取法」；PLC 写 / 发送结果不能直接读逐个的字段（改读判定）；节拍约乘以个数；编号跟「结果顺序」走，要对得上位置请按行或按列排"); v.push_back(pi);
+        // 20260928 ZJH ⑤b P5b 固定穴位（R9 / R11）：三个都藏着，由节点设置窗口的「穴位」页写（示教、增删、容差、核对）
+        abi::ParamSpec cav = spec("cavities", "穴位", T::Hidden, "穴位", P::Text, QString());
+        cav.strTip = QStringLiteral("示教的穴位（参考系坐标）。有穴位 = 固定穴位模式：找到的个按穴归位，结果按穴排、空穴留位，另判有料穴数与穴位外；"
+                                    "穴位跟着输入基准走（有上游基准就跟）"); v.push_back(cav);
+        abi::ParamSpec ct = spec("cavityTol", "穴位容差", T::Hidden, "穴位", P::Double, 0.0);
+        ct.varMin = 0.0; ct.varMax = 100000.0; ct.nDecimals = 1; ct.strSuffix = QStringLiteral("px");
+        ct.strTip = QStringLiteral("件中心离穴位多远以内算归这一穴（参考系像素）。0 = 自动：相邻穴最小间距的一半；大于半间距时按半间距算"); v.push_back(ct);
+        v.push_back(spec("cavityFp", "穴位示教指纹", T::Hidden, "穴位", P::Text, QString()));
         // ---- 现场 / 缩放 ----
         abi::ParamSpec sm = spec("scaleMode", "缩放模式", T::Expert, "缩放", P::Enum, QStringLiteral("none"));   // 20260917 ZJH 整组挪专家档
         // 20260921 ZJH **各向异性是一个已证实的性能陷阱，但保留待用户裁定**。
@@ -305,6 +313,9 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
     p.m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
     p.m_bPerInstance = c.value(QStringLiteral("perInstance")).toBool();   // 20260928 ZJH ⑤b：引擎读，算子只保存
+    p.m_strCavities = c.value(QStringLiteral("cavities")).toString();     // 20260928 ZJH ⑤b P5b：固定穴位
+    p.m_dCavityTol = c.value(QStringLiteral("cavityTol")).toDouble();
+    p.m_strCavityFp = c.value(QStringLiteral("cavityFp")).toString();
     p.m_strSortBy = c.value(QStringLiteral("sortBy")).toString();
     p.m_nCountMin = c.value(QStringLiteral("countMin")).toInt();
     p.m_strScaleMode = c.value(QStringLiteral("scaleMode")).toString();
@@ -502,6 +513,9 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("maxOverlap"), m_dMaxOverlap);
     o.insert(QStringLiteral("numMatches"), m_nNumMatches);
     o.insert(QStringLiteral("perInstance"), m_bPerInstance);   // 20260928 ZJH ⑤b
+    o.insert(QStringLiteral("cavities"), m_strCavities);       // 20260928 ZJH ⑤b P5b
+    o.insert(QStringLiteral("cavityTol"), m_dCavityTol);
+    o.insert(QStringLiteral("cavityFp"), m_strCavityFp);
     o.insert(QStringLiteral("sortBy"), m_strSortBy);
     o.insert(QStringLiteral("countMin"), m_nCountMin);
     o.insert(QStringLiteral("scaleMode"), m_strScaleMode);

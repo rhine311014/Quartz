@@ -701,6 +701,37 @@ struct Checker {
                 is.bError ? RefIssueLevel::Error : RefIssueLevel::Warning);
         }
     }
+    // 20260928 ZJH ⑤b P5c（设计修订 v2 R2 / R13）：三个匹配的固定穴位与体量提醒，都挂在「查找个数」上：
+    //   · 示教了穴位、查找个数不是 0 且 ≤ 穴位数——多放的件根本查不出来，「穴位外」永远是 0（归位要先找得到才分得出穴位内外）；
+    //   · 开了逐个检测、查找个数 0（找全部）且没示教穴位——节拍与记录量随找到的个数线性涨（每个都跑一遍区内节点、检查项乘 N）
+    // 穴位数只数有 r / c 的元素（与算子的解析同口径：缺坐标的不认）；视觉内核不依赖算子插件，这里自己数
+    void checkCavities(const QString& strOnly) {
+        for (const FlowNode& f : flow.nodes) {
+            if (!strOnly.isEmpty() && f.strName != strOnly) continue;
+            if (!f.bEnabled || !isInstanceSourceType(f.strType)) continue;   // 只看三个匹配
+            int nCav = 0;   // 示教的穴位数
+            const QJsonArray arr = QJsonDocument::fromJson(effectiveRefValue(f.strType, f.params, QStringLiteral("cavities"), &registry).toUtf8()).array();
+            for (const QJsonValue& v : arr) {
+                const QJsonObject o = v.toObject();
+                if (o.contains(QStringLiteral("r")) && o.contains(QStringLiteral("c"))) ++nCav;
+            }
+            bool bOk = false;
+            const int nMax = effectiveRefValue(f.strType, f.params, QStringLiteral("numMatches"), &registry).trimmed().toInt(&bOk);
+            if (!bOk) continue;   // 读不出查找个数（插件没加载）：不下结论
+            if (nCav > 0 && nMax != 0 && nMax <= nCav) {
+                add(f.strName, QStringLiteral("numMatches"), RefIssueCode::Cavity,
+                    QStringLiteral("示教了 %1 个穴，查找个数只有 %2：多放的件查不出来，「穴位外」永远是 0——查找个数至少填 %3（穴位数 + 1）")
+                        .arg(nCav).arg(nMax).arg(nCav + 1),
+                    QString(), QString(), RefIssueLevel::Warning);
+            }
+            const bool bPerInstance = effectiveRefValue(f.strType, f.params, QStringLiteral("perInstance"), &registry).trimmed() == QLatin1String("true");
+            if (nCav == 0 && nMax == 0 && bPerInstance) {
+                add(f.strName, QStringLiteral("numMatches"), RefIssueCode::Cavity,
+                    QStringLiteral("查找个数 0 = 找全部：逐个检测的节拍与记录量随找到的个数线性增加（每个都跑一遍、检查项乘个数）——料盘个数固定时填上个数，或示教穴位"),
+                    QString(), QString(), RefIssueLevel::Warning);
+            }
+        }
+    }
     // 20260928 ZJH ⑤a：基准只量第一个（提醒，两头都挂：跟随节点上一条；实例源的「查找个数」上一条列出受影响的下游）
     void checkBaseChannel(const QString& strOnly) {
         QMap<QString, QStringList> mapFollowers;   // 实例源 → 受影响的跟随节点（有序，文案稳定）
@@ -923,6 +954,7 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
     checker.checkGates(strOnly);   // 20260927 ZJH ④：条件跳过的几条（要看整条流程的支配关系，逐节点查不出来）
     checker.checkBaseChannel(strOnly);   // 20260928 ZJH ⑤a：基准只量第一个（隐式通道，要沿首前驱链往上找）
     checker.checkInstanceRegions(strOnly);   // 20260928 ZJH ⑤b：逐个检测区的问题
+    checker.checkCavities(strOnly);          // 20260928 ZJH ⑤b P5c：固定穴位与体量的提醒
     return checker.vecOut;
 }
 

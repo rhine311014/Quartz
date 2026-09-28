@@ -1,6 +1,9 @@
 #pragma once
 #include "ITool.h"
+#include "Overlay.h"   // 20260928 ZJH ⑤b P5b：runCavities 收搜索框叠加
 #include "ShapeMatchParams.h"
+#include <QPointF>     // 20260928 ZJH ⑤b P5b：穴位位置
+#include <QVector>
 #include <HalconCpp.h>
 #include <memory>
 namespace quartz::tools {
@@ -67,6 +70,14 @@ public:
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
+    // 20260928 ZJH ⑤b P5b：找到的一个（定义在 .cpp：run 收集排序、runCavities 按穴归位共用）
+    struct Inst;
+    // 20260928 ZJH ⑤b P5b（R9）：示教了穴位时的输出——穴位跟输入基准走、归位、按穴对齐、有料穴数 / 穴位外两项、穴位叠加。
+    // vec = run 收好并排过序的实例（一个都没找到时为空）；ovPre = 搜索框叠加
+    abi::ToolStatus runCavities(abi::ToolContext& ctx, abi::ResultTable& table, const QVector<QPointF>& vecCavRef, const QVector<Inst>& vec,
+                                const QVector<abi::OverlayItem>& ovPre) const;
+    // 20260928 ZJH ⑤b P5b：模型轮廓外接框的短边（像素）——只有一个穴时自动容差取它的一半（R9）
+    double modelShortSide() const;
     bool train(QString* pErr);
     // 20260920 ZJH 多模板：训练**一份指定的模板**。上面那个无参版本是它的单模板入口
     // （train(currentSpec(), pErr)），老路径行为按构造不变。
