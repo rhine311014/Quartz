@@ -43,6 +43,7 @@ struct ItemSpread {
     int    n = 1;               // 组里几个（共用这对限值的个数）
     int    nValid = 0;          // 其中有值的（不是 NaN）
     double dLo = 0.0, dHi = 0.0;   // 有值的最小 / 最大（nValid > 0 时才有意义）
+    double dMedian = 0.0;       // 20260928 ZJH ⑤b P3d：有值的中位数（偶数个取中间两个的平均）——判定页「±」的基准
 };
 ItemSpread itemSpread(const QVector<quartz::abi::CheckItem>& vecItems, const quartz::abi::CheckItem& ci);
 // 20260928 ZJH ⑤b P3b：预览条摘要（R12），每组一段、用 · 连：不是逐个的「名 值 判定」；逐个都合格「宽度（6 个）11.9 ~ 12.4 mm OK」；

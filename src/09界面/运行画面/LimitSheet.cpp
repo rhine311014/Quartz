@@ -65,30 +65,35 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
                                        const QVector<abi::CheckItem>& vecLatest, const QVector<ItemStats>& vecImageSet,
                                        const LineValuesFn& fnLineValues) {
     QVector<LimitSheetRow> vecRows;
-    QSet<QString> setSeen;   // 「节点|来源」：同一项只出一行（最近一条记录与图集里都有它）
-    auto keyOf = [](const QString& strNode, const QString& strSource) { return strNode + QLatin1Char('|') + strSource; };
+    QSet<QString> setSeen;   // 「节点|来源|名称」：同一项只出一行（最近一条记录与图集里都有它）
+    // 20260928 ZJH ⑤b P3d：键加名称（R12）——逐个检测的 N 条同名同源照样并成一行；读码的「码文比对」「码文正则」来源同为 .text，只按来源会并错
+    auto keyOf = [](const QString& strNode, const QString& strSource, const QString& strItem) {
+        return strNode + QLatin1Char('|') + strSource + QLatin1Char('|') + strItem;
+    };
     // 20260925 ZJH ① 最近一条记录里的检查项（顺序就是它们在记录里的顺序，大致是流程顺序）
     for (const abi::CheckItem& ci : vecLatest) {
         LimitSheetRow row;
         if (!makeRow(flow, registry, ci.strNode, ci.strName, ci.strSource, ci.strUnit, &row)) continue;
-        if (setSeen.contains(keyOf(row.strNode, row.strSource))) continue;
-        setSeen.insert(keyOf(row.strNode, row.strSource));
+        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;
+        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));
+        row.bPerInstance = ci.nInstance >= 0;   // 20260928 ZJH ⑤b P3d：逐个检测的项
         vecRows.push_back(row);
     }
     // 20260925 ZJH ② 图集里出现过、最近一条记录里没有的项（比如产线还没跑、只对图集模拟运行过）
     for (const ItemStats& st : vecImageSet) {
         LimitSheetRow row;
         if (!makeRow(flow, registry, st.strNode, st.strName, st.strSource, st.strUnit, &row)) continue;
-        if (setSeen.contains(keyOf(row.strNode, row.strSource))) continue;
-        setSeen.insert(keyOf(row.strNode, row.strSource));
-        vecRows.push_back(row);
+        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;
+        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));
+        vecRows.push_back(row);   // 20260928 ZJH ⑤b P3d：是不是逐个的由下面 ③ 配图集时一并定（图集统计的项至少有一个样本，必配得上）
     }
     // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期（逐件值留在行里，改限后重算要用）
     for (LimitSheetRow& row : vecRows) {
         for (const ItemStats& st : vecImageSet) {
-            if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.n <= 0) continue;
+            if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.strName != row.strItem || st.n <= 0) continue;
             row.bHasImageSet = true;
             row.imageSet = st;
+            if (st.bPerInstance) row.bPerInstance = true;   // 20260928 ZJH ⑤b P3d：图集里是逐个的也算
             break;
         }
         if (!row.bHasImageSet && fnLineValues) row.vecLine = fnLineValues(row.strNode, row.strItem);
@@ -148,12 +153,18 @@ bool parseLimitCell(const QString& strText, bool bLower, double* pOut) {
 
 QString seenCellText(const LimitSheetRow& row) {
     const QString strRange = QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals));
+    // 20260928 ZJH ⑤b P3d（R12）：逐个检测的项一件 N 个样本——图集写「20 张 · 测量 120 次」，产线写「次」不写「件」
+    const QString strWord = row.bPerInstance ? QStringLiteral("次") : QStringLiteral("件");
     switch (row.seen) {
     case LimitSheetRow::Seen::ImageSet:
+        if (row.bPerInstance) {
+            return QStringLiteral("%1 · 图集 %2 张 · 测量 %3 次%4").arg(strRange).arg(row.imageSet.nImages).arg(row.n)
+                .arg(row.bOutside ? QStringLiteral("，越限") : QString());
+        }
         return QStringLiteral("%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QStringLiteral("，越限") : QString());
     case LimitSheetRow::Seen::Line:
-        return QStringLiteral("%1 · 产线近 %2 件%3").arg(strRange).arg(row.n)
-            .arg(row.nNg > 0 ? QStringLiteral("，%1 件超限").arg(row.nNg) : QString());
+        return QStringLiteral("%1 · 产线近 %2 %3%4").arg(strRange).arg(row.n).arg(strWord)
+            .arg(row.nNg > 0 ? QStringLiteral("，%1 %2超限").arg(row.nNg).arg(strWord) : QString());
     default:
         return QStringLiteral("未运行");
     }

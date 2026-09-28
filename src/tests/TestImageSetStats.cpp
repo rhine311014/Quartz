@@ -63,3 +63,46 @@ TEST_CASE("ImageSetStats: 上下限建议——按极差放边距，取整方向
     CHECK(p.dMin < 0.0);
     CHECK(p.dMax > 0.0);
 }
+
+namespace {
+// 20260928 ZJH ⑤b P3d：一张图的结果，里面是逐个检测的同一项 N 个（节点「卡尺」、来源「卡尺.value」、名「宽度」）
+BatchItemResult instImage(const QVector<double>& vecVals) {
+    BatchItemResult r;
+    r.bRan = true;
+    auto pDisplay = std::make_shared<quartz::vision::DisplayPack>();
+    for (int k = 0; k < vecVals.size(); ++k) {
+        quartz::abi::CheckItem ci;
+        ci.strNode = QStringLiteral("卡尺"); ci.strName = QStringLiteral("宽度"); ci.strSource = QStringLiteral("卡尺.value");
+        ci.dValue = vecVals[k]; ci.strUnit = QStringLiteral("mm"); ci.nInstance = k;
+        pDisplay->items.push_back(ci);
+    }
+    r.pDisplay = pDisplay;
+    return r;
+}
+}   // namespace
+
+TEST_CASE("⑤b P3d 图集统计：逐个检测的项一张图里多个——张数与测量次数分开记、标逐个；同来源不同名不并") {
+    QVector<BatchItemResult> vec{instImage({12.0, 12.5, 11.8}), instImage({12.1, 12.2, 12.3})};
+    const QVector<ItemStats> stats = imageSetStats(QStringLiteral("工位1"), vec);
+    REQUIRE(stats.size() == 1);
+    CHECK(stats[0].n == 6);          // 测量次数
+    CHECK(stats[0].nImages == 2);    // 张数
+    CHECK(stats[0].bPerInstance);
+    CHECK(stats[0].dMin == doctest::Approx(11.8));
+    // 不是逐个的：张数 = 有值的图数，不标逐个
+    const QVector<ItemStats> plain = imageSetStats(QStringLiteral("工位1"), {item(true, {{"diameter", 400.0}}), item(true, {{"diameter", 402.0}})});
+    REQUIRE(plain.size() == 1);
+    CHECK(plain[0].nImages == 2);
+    CHECK_FALSE(plain[0].bPerInstance);
+    // 同来源不同名（读码的「码文比对」「码文正则」来源同为 .text）：两项
+    BatchItemResult r;
+    r.bRan = true;
+    auto pDisplay = std::make_shared<quartz::vision::DisplayPack>();
+    for (const char* sz : {"码文比对", "码文正则"}) {
+        quartz::abi::CheckItem ci;
+        ci.strNode = QStringLiteral("读码"); ci.strName = QString::fromUtf8(sz); ci.strSource = QStringLiteral("读码.text"); ci.dValue = 1.0;
+        pDisplay->items.push_back(ci);
+    }
+    r.pDisplay = pDisplay;
+    CHECK(imageSetStats(QStringLiteral("工位1"), {r}).size() == 2);
+}

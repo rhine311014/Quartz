@@ -104,8 +104,10 @@ void LimitEditDialog::refreshImpact() {
     // 20260925 ZJH 试算的限值按**实际要写回的**算：没有参数键的那一边一律当不限（与窗口写回、底栏提示同一口径）
     const double dMinNew = m_setup.keys.strMinKey.isEmpty() ? -1e9 : minValue();
     const double dMaxNew = m_setup.keys.strMaxKey.isEmpty() ? 1e9 : maxValue();
+    // 20260928 ZJH ⑤b P3d：逐个检测的项一件 N 个样本，依据行写「次」不写「件」（最后一个参数）
     const LimitImpactLine line = limitImpactLine(m_setup.vecRecent, m_setup.nInvalid, m_setup.strSince,
-                                                 m_setup.dMin, m_setup.dMax, dMinNew, dMaxNew);
+                                                 m_setup.dMin, m_setup.dMax, dMinNew, dMaxNew,
+                                                 m_setup.nShared > 1 ? QStringLiteral("次") : QStringLiteral("件"));
     m_pImpact->setText(line.strText);
     const ThemeTokens& t = Theme::instance().tokens();
     // 标黄 = 样本少仅供参考；标红 = 新增 NG 多（多半是误操作，例如把一边改得太紧）

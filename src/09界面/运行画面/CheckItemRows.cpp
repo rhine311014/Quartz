@@ -183,11 +183,18 @@ ItemSpread itemSpread(const QVector<abi::CheckItem>& vecItems, const abi::CheckI
         if (vecVals.isEmpty()) vecVals << ci.dValue;   // 表已换帧、找不到它的组：至少算它自己
     }
     s.n = static_cast<int>(vecVals.size());
+    QVector<double> vecValid;   // 20260928 ZJH ⑤b P3d：有值的（求中位数用）
     for (double d : vecVals) {
         if (std::isnan(d)) continue;   // 缺值不进范围
         s.dLo = s.nValid == 0 ? d : std::min(s.dLo, d);
         s.dHi = s.nValid == 0 ? d : std::max(s.dHi, d);
         ++s.nValid;
+        vecValid << d;
+    }
+    if (!vecValid.isEmpty()) {   // 中位数：排序后取中间；偶数个取中间两个的平均
+        std::sort(vecValid.begin(), vecValid.end());
+        const qsizetype nMid = vecValid.size() / 2;
+        s.dMedian = (vecValid.size() % 2 == 1) ? vecValid.at(nMid) : (vecValid.at(nMid - 1) + vecValid.at(nMid)) / 2.0;
     }
     return s;
 }

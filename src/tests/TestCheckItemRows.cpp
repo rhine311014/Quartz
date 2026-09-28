@@ -212,6 +212,10 @@ TEST_CASE("⑤b P3c 本件同组的实测范围（改限小窗「本件 3 个 10
     CHECK(s.nValid == 3);
     CHECK(s.dLo == 10.5);
     CHECK(s.dHi == 13.5);
+    CHECK(s.dMedian == 12.0);   // 20260928 ZJH ⑤b P3d：判定页「±」按本件中位数（有值的 10.5 / 12 / 13.5）
+    const ItemSpread sEven = itemSpread({inst("宽度", 14.0, 11, 13, false, 0), inst("宽度", 11.0, 11, 13, true, 1), inst("宽度", 13.0, 11, 13, true, 2),
+                                         inst("宽度", 12.0, 11, 13, true, 3)}, inst("宽度", 12.0, 11, 13, true, 3));
+    CHECK(sEven.dMedian == 12.5);   // 偶数个：中间两个的平均
     const ItemSpread sPlain = itemSpread(vec, vec[5]);
     CHECK(sPlain.n == 1);
     CHECK(sPlain.nValid == 1);

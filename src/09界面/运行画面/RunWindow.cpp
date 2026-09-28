@@ -1336,11 +1336,9 @@ void RunWindow::refreshSetupFacts() {
     // 而"这一轮到底产出了几条检查项"只有真跑过才知道（SetupSteps 那层 nCheckItems 与 nNodes 分开的理由）
     const auto it = m_mapLatest.constFind(strStation);
     if (it != m_mapLatest.constEnd() && it->pDisplay) {
-        facts.nCheckItems = static_cast<int>(it->pDisplay->items.size());
-        for (const abi::CheckItem& item : it->pDisplay->items) {
-            // 20260914 ZJH "设了上下限" = 至少有一边不是 ±1e9 那个"不限"哨兵（abi::CheckItem::unlimited）
-            if (!abi::CheckItem::unlimited(item.dMin) || !abi::CheckItem::unlimited(item.dMax)) ++facts.nJudgedItems;
-        }
+        // 20260914 ZJH "设了上下限" = 至少有一边不是 ±1e9 那个"不限"哨兵（abi::CheckItem::unlimited）
+        // 20260928 ZJH ⑤b P3d：改走 countCheckItems——逐个检测的同一项 N 条按一条数（原先一件 6 个就把条数乘了 6）
+        countCheckItems(it->pDisplay->items, &facts.nCheckItems, &facts.nJudgedItems);
     }
     // 20260914 ZJH 输出字段勾选是 M1-T4 输出页的事，本切片还没有那份数据，留 0——
     // 于是第 ⑤ 步恒为 Todo，提示语说"可以不勾"，不会误导用户以为界面坏了

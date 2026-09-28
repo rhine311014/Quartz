@@ -169,5 +169,67 @@ TEST_CASE("A7 改限: 依据行——把「预填一边被连带写入」那种�
     const LimitImpactLine none = limitImpactLine({}, 0, QString(), -1e9, 20.0, -1e9, 18.0);
     CHECK(none.nLevel == 1);
     CHECK(none.strText.contains(QStringLiteral("还没有")));
+    // 20260928 ZJH ⑤b P3d：逐个检测的样本是「次」不是「件」（一件 N 个）
+    const LimitImpactLine each = limitImpactLine(v, 3, QString(), -1e9, 20.0, 12.3, 18.0, QStringLiteral("次"));
+    CHECK(each.strText.contains(QStringLiteral("最近 40 次")));
+    CHECK(each.strText.contains(QStringLiteral("现限值 NG 0 次 → 新限值 NG")));
+    CHECK(each.strText.contains(QStringLiteral("（多 ")));
+    CHECK(each.strText.contains(QStringLiteral(" 次）")));
+    CHECK(each.strText.contains(QStringLiteral("另有 3 次没量到")));
+    CHECK_FALSE(each.strText.contains(QStringLiteral("件")));
+}
+
+namespace {
+// 20260928 ZJH ⑤b P3d：判定页的检查项（逐个的带序号；节点「卡尺」、来源「卡尺.value」、限 11 ~ 13 mm）
+abi::CheckItem judgeItem(const char* szName, double dValue, bool bOk, int nInst) {
+    abi::CheckItem ci;
+    ci.strNode = QStringLiteral("卡尺");
+    ci.strName = QString::fromUtf8(szName);
+    ci.strSource = QStringLiteral("卡尺.value");
+    ci.dValue = dValue;
+    ci.dMin = 11.0;
+    ci.dMax = 13.0;
+    ci.strUnit = QStringLiteral("mm");
+    ci.bOk = bOk;
+    ci.nInstance = nInst;
+    return ci;
+}
+}   // namespace
+
+TEST_CASE("⑤b P3d 判定页一行：逐个的同一项合成一行「宽度（3 个）」「3 个：10.5 ~ 13.5 mm」、任一个不合格判 NG、「±」按本件中位数；不是逐个的照旧") {
+    const QVector<abi::CheckItem> vec{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 13.5, false, 1), judgeItem("宽度", 10.5, false, 2)};
+    const QVector<CheckItemGroup> groups = groupCheckItems(vec, QString());
+    REQUIRE(groups.size() == 1);
+    const JudgeRowView v = judgeRowView(vec, groups[0]);
+    CHECK(v.strName == QStringLiteral("宽度（3 个）"));
+    CHECK(v.strValue == QStringLiteral("3 个：10.5 ~ 13.5 mm"));
+    CHECK_FALSE(v.bOk);
+    CHECK_FALSE(v.bMissing);
+    CHECK(v.dTolBase == 12.0);
+    CHECK(v.strTolNote == QStringLiteral("本件 3 个的中位数"));
+    const QVector<abi::CheckItem> vecOk{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 12.4, true, 1)};
+    CHECK(judgeRowView(vecOk, groupCheckItems(vecOk, QString())[0]).bOk);
+    const QVector<abi::CheckItem> vecSame{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 12.0, true, 1)};
+    CHECK(judgeRowView(vecSame, groupCheckItems(vecSame, QString())[0]).strValue == QStringLiteral("2 个：12 mm"));   // 都一样：只写一个数
+    const double kNaN = std::nan("");
+    const QVector<abi::CheckItem> vecMiss{judgeItem("宽度", kNaN, false, 0), judgeItem("宽度", kNaN, false, 1)};
+    const JudgeRowView vMiss = judgeRowView(vecMiss, groupCheckItems(vecMiss, QString())[0]);
+    CHECK(vMiss.strValue == QStringLiteral("2 个：都没量到"));
+    CHECK(vMiss.bMissing);
+    CHECK(std::isnan(vMiss.dTolBase));
+    // 不是逐个的：与原来一样
+    const QVector<abi::CheckItem> vecPlain{judgeItem("外径", 12.5, true, -1), judgeItem("孔径", kNaN, false, -1)};
+    const QVector<CheckItemGroup> gPlain = groupCheckItems(vecPlain, QString());
+    REQUIRE(gPlain.size() == 2);
+    const JudgeRowView vPlain = judgeRowView(vecPlain, gPlain[0]);
+    CHECK(vPlain.strName == QStringLiteral("外径"));
+    CHECK(vPlain.strValue == QStringLiteral("12.5 mm"));
+    CHECK(vPlain.bOk);
+    CHECK(vPlain.dTolBase == 12.5);
+    CHECK(vPlain.strTolNote.isEmpty());
+    const JudgeRowView vPlainMiss = judgeRowView(vecPlain, gPlain[1]);
+    CHECK(vPlainMiss.strValue == QStringLiteral("—"));
+    CHECK(vPlainMiss.bMissing);
+    CHECK(std::isnan(vPlainMiss.dTolBase));
 }
 

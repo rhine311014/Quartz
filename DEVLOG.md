@@ -2,6 +2,20 @@
 
 ## [2026-09-28]
 
+### 19:21 - 判定页与判定总表按组、计数写「次」（⑤b P3d）
+- **修改文件**: `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/07适配层/ImageSetStats.h/.cpp`, `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/设置导航/SetupSteps.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/LimitEditDialog.cpp`, `src/tests/TestJudgeMath.cpp`, `src/tests/TestCheckItemRows.cpp`, `src/tests/TestImageSetStats.cpp`, `src/tests/TestLimitSheet.cpp`, `src/tests/TestSetupSteps.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第四块（设计修订 v2 R12）：判定页、判定总表、调机导航不再按条数把逐个检测的同一项算 N 遍。
+  ① 判定页一行一组（新纯函数 judgeRowView）：名字「宽度（6 个）」、当前值写本件范围「6 个：11.9 ~ 12.8 mm」、任一个不合格判 NG、行底色按任一个 NG；
+     「±」的基准取本件中位数并在对话框写明「（本件 6 个的中位数）」（ItemSpread 加 dMedian）；不是逐个的逐字不变；
+  ② 图集统计键加名称（读码「码文比对 / 码文正则」同源不再并错），另记张数 nImages 与逐个标记：判定页写「20 张 120 次」、按图集对话框写「图集 20 张 · 测量 120 次」；
+  ③ 判定总表去重键加名称；逐个的项实测格写「产线近 300 次」「图集 20 张 · 测量 120 次」；
+  ④ 导航的检查项条数与「已设公差」条数按组数（countCheckItems），不再乘 N；
+  ⑤ 改限小窗的依据行量词可换：逐个的写「最近 300 次…多 12 次」（「涉及几件」挪到 P7，Ruling ⑤b-aa）。
+  另：判定总表第 ② 步一行冗余赋值删掉（第 ③ 步配图集时一并定逐个标记，变异照出）。
+  闸门：变异 muts_5b_p3d 22 条中 21 红、1 条对应的冗余代码已删；全目标构建 0 错误 0 警告；全量 1442 例 0 失败（断言 32378）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 判定页 / 判定总表 / 调机导航
+
 ### 18:51 - 绑定控件取全组与改限小窗（⑤b P3c）
 - **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h`, `src/09界面/运行画面/LimitEditDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestBoundLookup.cpp`, `src/tests/TestCheckItemRows.cpp`
 - **修改类型**: 修改

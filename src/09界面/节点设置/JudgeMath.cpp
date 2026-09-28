@@ -2,6 +2,7 @@
 #include "CheckItem.h"   // 20260925 ZJH A7：inRange——与运行时判定同一个函数
 
 #include <cmath>
+#include <limits>   // 20260928 ZJH ⑤b P3d：没有值时「±」的基准是 NaN
 
 namespace quartz::ui {
 
@@ -93,7 +94,7 @@ LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dM
 }
 
 LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
-                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew) {
+                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew, const QString& strWord) {
     LimitImpactLine line;
     const LimitImpact now = limitImpact(vecValues, dMinNow, dMaxNow);
     if (now.n == 0) {
@@ -104,25 +105,57 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
     }
     const LimitImpact next = limitImpact(vecValues, dMinNew, dMaxNew);
     const int nDelta = next.nNg - now.nNg;
-    const QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 件").arg(nDelta)
-                           : nDelta < 0 ? QStringLiteral("少 %1 件").arg(-nDelta)
+    // 20260928 ZJH ⑤b P3d：量词由调用方给（逐个检测的样本写「次」），各处数字后面统一跟它
+    const QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 %2").arg(nDelta).arg(strWord)
+                           : nDelta < 0 ? QStringLiteral("少 %1 %2").arg(-nDelta).arg(strWord)
                                         : QStringLiteral("不变");
     auto num = [](double d) { return QString::number(d, 'g', 6); };
-    line.strText = QStringLiteral("最近 %1 件%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 件 → 新限值 NG %7 件（%8）")
+    line.strText = QStringLiteral("最近 %1 %9%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 %9 → 新限值 NG %7 %9（%8）")
                        .arg(now.n)
                        .arg(strSince.isEmpty() ? QString() : QStringLiteral("（自 %1 起）").arg(strSince))
                        .arg(num(now.dMin), num(now.dMax), num(now.dMean))
-                       .arg(now.nNg).arg(next.nNg).arg(strDelta);
+                       .arg(now.nNg).arg(next.nNg).arg(strDelta, strWord);
     // 20260925 ZJH P1 复查 R6：口径说清楚。上面「最近 n 件」是缓冲里最近那一段，而 nInvalid 是**从开始记录算起**的累计
     //（SpcStore 只在改限、换型时清零，缓冲滚动时不减）。原先接在后面写「另有 k 件没量到」，读起来像是同一段时间里的——
     // 缓冲滚过几轮之后 k 可以比 n 还大，看着像数据错了
-    if (nInvalid > 0) line.strText += QStringLiteral("；从开始记录算起另有 %1 件没量到").arg(nInvalid);
+    if (nInvalid > 0) line.strText += QStringLiteral("；从开始记录算起另有 %1 %2没量到").arg(nInvalid).arg(strWord);
     if (now.n < 30) {
         line.strText += QStringLiteral("（样本太少，仅供参考）");
         line.nLevel = 1;
     }
     if (nDelta > 0 && nDelta >= std::max(1, now.n / 10)) line.nLevel = 2;
     return line;
+}
+
+JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckItemGroup& g) {
+    JudgeRowView v;
+    if (g.vecIndex.isEmpty()) return v;   // 空组（不该有）：给一行空的
+    const abi::CheckItem& first = vecItems[g.vecIndex.first()];   // 组里第一项：名字、单位、限值（各个共用）
+    const QString strUnit = first.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + first.strUnit;
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    if (!g.bPerInstance) {   // 不是逐个的：与原来判定页逐字一样
+        v.strName = first.strName;
+        v.bMissing = std::isnan(first.dValue);
+        v.strValue = v.bMissing ? QStringLiteral("—") : QString::number(first.dValue, 'g', 6) + strUnit;
+        v.bOk = first.bOk && !v.bMissing;   // 缺值一律 NG
+        v.dTolBase = v.bMissing ? dNaN : first.dValue;
+        return v;
+    }
+    // 逐个的：本件范围、全部合格才 OK、「±」按中位数
+    const ItemSpread s = itemSpread(vecItems, first);
+    v.strName = QStringLiteral("%1（%2 个）").arg(first.strName).arg(s.n);
+    v.bMissing = s.nValid == 0;
+    if (v.bMissing) {
+        v.strValue = QStringLiteral("%1 个：都没量到").arg(s.n);
+    } else if (s.dLo == s.dHi) {
+        v.strValue = QStringLiteral("%1 个：%2%3").arg(s.n).arg(QString::number(s.dLo, 'g', 6), strUnit);
+    } else {
+        v.strValue = QStringLiteral("%1 个：%2 ~ %3%4").arg(s.n).arg(QString::number(s.dLo, 'g', 6), QString::number(s.dHi, 'g', 6), strUnit);
+    }
+    v.bOk = g.nOk == g.vecIndex.size();
+    v.dTolBase = v.bMissing ? dNaN : s.dMedian;
+    v.strTolNote = QStringLiteral("本件 %1 个的中位数").arg(s.n);
+    return v;
 }
 
 }
