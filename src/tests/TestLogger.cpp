@@ -167,6 +167,41 @@ TEST_CASE("Logger: flush 返回时已写到 sink；stop 后 log 被丢弃且再 
     CHECK(pMem->snapshot().size() == 2);
 }
 
+// 20260929 ZJH ③ 修复（TRIAL-PA-2，先红后绿）：审计文件打不开时原来 (void) 掉——之后每条审计静默丢弃，没有任何地方看得出来，
+// 试跑真发照样真写 PLC。现在：打不开 / 冲不下去计丢失、报不健康；原因排除之后下一条审计或下一次冲刷自己重开
+TEST_CASE("Logger ③ 修复: 审计文件打不开时计丢失并报不健康；能写了自己重开") {
+    LoggerFixture fx;
+    const QString strAudit = fx.strDir + "/audit.log";
+    REQUIRE(QDir().mkpath(strAudit));   // 同名目录占住：审计文件打不开
+    REQUIRE(Logger::instance().start(cfgFor(fx.strDir)));
+    CHECK_FALSE(Logger::instance().auditHealthy());
+    Logger::instance().audit("甲", "改参", "1", "2");
+    REQUIRE(Logger::instance().flush());
+    CHECK(Logger::instance().auditLostCount() == 1);
+    CHECK_FALSE(Logger::instance().auditHealthy());
+    REQUIRE(QDir(strAudit).removeRecursively());   // 占位挪走：下一条审计当场重开
+    Logger::instance().audit("甲", "改参", "2", "3");
+    REQUIRE(Logger::instance().flush());
+    CHECK(Logger::instance().auditHealthy());
+    CHECK(Logger::instance().auditLostCount() == 1);
+    QFile f(strAudit);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strAll = QString::fromUtf8(f.readAll());
+    f.close();
+    CHECK(strAll.contains("2 -> 3"));
+    CHECK_FALSE(strAll.contains("1 -> 2"));   // 丢了的那条就是丢了（计数里有）
+    Logger::instance().stop();
+    CHECK_FALSE(Logger::instance().auditHealthy());   // 没在跑：审计进不了盘
+    // 冲刷也会重开：再占住、再起，不写审计——占位挪走后只冲刷一次就恢复（试跑真发打开前就靠这一下现核）
+    REQUIRE(QFile::remove(strAudit));
+    REQUIRE(QDir().mkpath(strAudit));
+    REQUIRE(Logger::instance().start(cfgFor(fx.strDir)));
+    CHECK_FALSE(Logger::instance().auditHealthy());
+    REQUIRE(QDir(strAudit).removeRecursively());
+    REQUIRE(Logger::instance().flush());
+    CHECK(Logger::instance().auditHealthy());
+}
+
 TEST_CASE("Logger: 多线程并发投递，账目平衡") {
     // 20260902 ZJH 终审 M7：前 8 个 Logger 用例全从主线程投产，多生产者这条路一次都没压过。
     // 这里 8 条线程各 2000 行同时投，断言不崩且账目平衡——每一行要么写到了 sink，要么被计进了 droppedCount，不许凭空消失

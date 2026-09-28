@@ -80,6 +80,8 @@ abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::
     pFrame->source     = source;
     // 20260914 ZJH HC9：0 表示「未知」（Frame.h 的约定），与不传这个参数时完全一样。
     // 硬触发的从机由 PartSequencer 给出非 0 值，那是它与主机对齐件号的唯一落点
+    // 20260929 ZJH ③ 复查顺带核实：参数**无条件**覆盖上面 RawFrame 带来的件号——要保留回放件号，调用方把 raw.nPartNo 传进来
+    // （SolutionAssembler 非从机时就这么做）
     pFrame->nPartNo    = nPartNo;
     pFrame->pKeepAlive = pPool;   // 20260903 ZJH 帧活着池就不会死；相机先析构也没事
     return pFrame;

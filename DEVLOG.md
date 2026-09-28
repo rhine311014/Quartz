@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 01:57 - 审计落盘健康与回放件号（③ 修复五 b）
+- **修改文件**: `src/00工程底座/Logger.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/FrameBuilder.cpp`（注释）, `src/tests/TestLogger.cpp`, `src/tests/TestSolutionAssembler.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 TRIAL-PA-2（低）与顺带核实的一条：
+  ① TRIAL-PA-2：审计文件打不开原来 (void) 掉——之后每条审计静默丢弃，没有任何地方看得出来，试跑真发照样真写 PLC；组合根也丢掉 Logger::start 的返回值。
+     修法：审计文件每条都冲到系统，打不开 / 冲不下去计丢失并标不健康，下一条审计或下一次冲刷自己重开；Logger 新增 auditHealthy / auditLostCount；
+     组合根日志起不来或审计不健康时弹非模态提示（不拦启动，也不卡无人值守自启）；试跑真发打开前先冲刷一次现核，审计落不了盘就不开；
+  ② 顺带核实（确认是真回归）：HC9 给 buildFrame 加件号参数时非从机传 0，buildFrame 拿参数无条件覆盖——模拟相机按文件夹回放的件号自 HC9 起全被清成 0。
+     修在装配器：非从机传 RawFrame 自带的件号，从机照旧只认发号器（没对齐时 0 = 未知，不改主从口径）；FrameBuilder 补一句注释。
+  闸门：变异 muts_3f5c 5 条全红；全目标构建 0 错误 0 警告；全量 1511 例 / 33541 断言全过；节点健康 PASS；组合根提示与真发闸门无单测，编译级验证
+- **关联功能**: 日志 / 审计 / 试跑真发 / 模拟相机回放
+
 ### 01:44 - 通道强杀置毒与宿主小锁（③ 修复五 a）
 - **修改文件**: `src/04通信/CommConfig.cpp`, `src/04通信/MasterChannel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCommPool.cpp`, `src/tests/TestMasterChannel.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）

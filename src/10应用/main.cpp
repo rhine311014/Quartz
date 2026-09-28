@@ -277,7 +277,9 @@ int main(int argc, char* argv[]) {
     }
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
-    Logger::instance().start(logCfg, &strErr);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：返回值原来直接丢掉。起不来照旧不拦（产线照样能跑），窗口起来后当面说（见 showFullScreen 之后）
+    const bool bLoggerOk = Logger::instance().start(logCfg, &strErr);
+    const QString strLoggerErr = bLoggerOk ? QString() : strErr;   // strErr 后面还要复用，先抄下来
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));
@@ -1392,6 +1394,19 @@ int main(int argc, char* argv[]) {
         // 正好破坏本窗口存在的前提（无边框 + 全屏**盖住任务栏**，产线 HMI 的标准姿态，见上一段注释）。
         // 这里要挡的是"被布局撑得比屏幕还大"，不是"占满工作区"，所以比的是整块屏幕
         window.setMaximumSize(pScreen->geometry().size());
+    }
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：日志 / 审计落不了盘要当面说——原来 Logger::start 的返回值直接丢掉，审计文件打不开也只是
+    // 之后每条审计静默丢弃。不拦启动（产线照样能跑），也不用模态框（无人值守自启时会把启动卡在事件循环之前），弹非模态提示
+    if (!bLoggerOk || !Logger::instance().auditHealthy()) {
+        const QString strWhy = !bLoggerOk
+                                   ? QStringLiteral("日志没有启动（%1）：本次运行不留日志与审计。").arg(strLoggerErr)
+                                   : QStringLiteral("审计文件 %1 写不进去（目录不可写、磁盘满或被别的程序占用）：本次操作可能不留审计。")
+                                         .arg(Paths::logs() + QStringLiteral("/audit.log"));
+        auto* pBox = new QMessageBox(QMessageBox::Warning, QStringLiteral("Quartz"),
+                                     strWhy + QStringLiteral("\n\n审计恢复之前「试跑真发」打不开。"), QMessageBox::Ok, &window);
+        pBox->setAttribute(Qt::WA_DeleteOnClose);
+        pBox->setModal(false);
+        pBox->show();
     }
     // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
     if (quartz::ui::FirstRunGuide::shouldShow()) {

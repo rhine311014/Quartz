@@ -6,7 +6,10 @@
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
 #include <QCoreApplication>
+#include <QDir>            // 20260929 ZJH ③ 核实：回放目录
 #include <QJsonDocument>
+#include <QTemporaryDir>   // 20260929 ZJH ③ 核实：回放目录
+#include <algorithm>        // 20260929 ZJH ③ 核实：std::max
 #include <QMutex>
 #include <QStringList>
 #include <QThread>
@@ -416,6 +419,40 @@ TEST_CASE("SolutionAssembler: 文件来源 + 硬触发，build 装配期直接�
     CHECK(strErr.contains(QStringLiteral("工位1")));
     CHECK(strErr.contains(QStringLiteral("不支持硬触发")));
     CHECK(assembler.stationNames().isEmpty());   // Ruling 13 的守卫照常把容器清回空
+}
+
+// 20260929 ZJH ③ 复查顺带核实（先红后绿）：HC9 给 buildFrame 加件号参数时，非从机（没装件号盖章）传的是 0，buildFrame 拿参数
+// 无条件覆盖——模拟相机按文件夹回放的件号（1 起、一张图一件）就被清成 0，记录里件号全是 0。非从机改传 RawFrame 自带的件号；
+// 从机照旧只认发号器（没对齐时 0 = 未知，与 HC9 之前一样）
+TEST_CASE("SolutionAssembler ③ 核实: 非从机的文件夹回放相机，记录带回放件号") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    for (int i = 0; i < 3; ++i) {   // 三张 64x48 的灰图
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img.WriteImage("png", 0, QDir(tmp.path()).filePath(QStringLiteral("%1.png").arg(i)).toStdString().c_str());
+    }
+    SimCameraConfig camTemplate;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    camTemplate.strFolder = tmp.path();
+    camTemplate.bLoop = false;   // 放完三张就停
+    Collector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();   // 工位1 / 相机 Sim1 / Continuous；非从机：不装件号盖章
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 3, 5000));
+    assembler.stopAll();
+    quint64 nMax = 0;   // 收到的最大件号
+    for (size_t i = 0; i < col.count(); ++i) {
+        CHECK(col.at(i).nPartNo >= 1);   // 缺陷时全是 0
+        nMax = std::max(nMax, col.at(i).nPartNo);
+    }
+    CHECK(nMax == 3);
 }
 
 TEST_CASE("SolutionAssembler: 相机来源工位行为不变（照建相机、照起流、没有节拍器）") {

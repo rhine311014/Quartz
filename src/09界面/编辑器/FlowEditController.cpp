@@ -1742,6 +1742,13 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
         m_pToolBar->setHint(QStringLiteral("产线正在运行：先停线再打开试跑真发（试跑与产线会对同一台 PLC 各连一条）"), true);
         return;
     }
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：审计落不了盘就不开——真写 PLC 却留不下审计不行。先冲刷一次现核（审计文件没开着时这一下会重开，
+    // 打不开的原因排除之后不必等下一条审计才恢复）
+    foundation::Logger::instance().flush(1000);
+    if (!foundation::Logger::instance().auditHealthy()) {
+        m_pToolBar->setHint(QStringLiteral("审计写不进去（logs 目录不可写、磁盘满或 audit.log 被占用）：试跑真发没有打开"), true);
+        return;
+    }
     // 强制再验一次身份：调机态里的人都有编辑流程能力，require 从不问口令——工程师走开留下的界面谁都能点
     if (!PermGuard::instance().reconfirm(Capability::EditFlow)) {
         m_pToolBar->setHint(QStringLiteral("没有确认身份，试跑真发没有打开"), true);
