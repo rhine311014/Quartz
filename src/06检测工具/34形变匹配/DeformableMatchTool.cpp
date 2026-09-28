@@ -410,7 +410,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         // 20260928 ZJH ⑤a P3：形变轮廓与实例不是一一对应（局部档按轮廓段画），整体仍按节点结论着色；找到不止一个时在每个实例原点标序号，
         // 序号按**自己的分数**着色——不合格的那一个在图上找得到
-        if (nCount > 1) {
+        // 20260928 ZJH ⑤b P3a：序号写「#k」（R1）；开了逐个检测只找到一个也标
+        if (nCount > 1 || (nCount == 1 && m_params.perInstance())) {
             for (Hlong i = 0; i < nCount && i < rows.size(); ++i) {
                 const double dTagRow = rows.at(i).toDouble(), dTagCol = cols.at(i).toDouble();
                 if (std::isnan(dTagRow) || std::isnan(dTagCol)) continue;   // 透视档原点投影 w≈0 时是 NaN：不画
@@ -418,7 +419,7 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                 tag.kind = abi::OverlayKind::Text;
                 tag.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
                 tag.pts = {QPointF(dTagCol, dTagRow)};
-                tag.strText = QString::number(i + 1);
+                tag.strText = QStringLiteral("#%1").arg(i + 1);
                 ov.push_back(tag);
             }
         }

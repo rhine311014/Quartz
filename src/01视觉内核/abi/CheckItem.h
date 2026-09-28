@@ -4,6 +4,7 @@
 #include <QVariantMap>
 #include <QVector>
 #include <cmath>
+#include <limits>   // 20260928 ZJH ⑤b：位置缺省 NaN
 
 namespace quartz::abi {
 
@@ -25,9 +26,12 @@ inline constexpr const char* kFieldOks         = "oks";           // Bool 列表
 inline constexpr const char* kFieldPayloadInst = "payloadInst";   // Int ×1：无轴载荷（剖面、边候选…）留的是第几个（0 起）
 inline constexpr const char* kFieldSegPrefix   = "seg_";          // <节点>.seg_<轴>：各个在该轴上的段长（Ruling ⑤b-v：字段名不能带点，键按最后一个点切节点名）
 inline constexpr const char* kAxisEach         = "each";          // 写回后的逐个列表的轴名（独立轴名，不与区内二级匹配自己的 instance 轴混）
-// 20260928 ZJH ⑤b 检查项 QVariantMap 上引擎盖的两个键（CheckItem 结构体的对应字段 P3 加；先按键读写，经 CheckItem 往返会吞未知键）
-inline constexpr const char* kItemInst = "inst";   // 这一项属于第几个（0 起）；没有 = 不是逐个的
-inline constexpr const char* kItemNote = "note";   // 这一项的原因（引擎补的 NaN 项写这一个为什么没量）
+// 20260928 ZJH ⑤b 检查项 QVariantMap 上引擎盖的键（写回时直接改 map；界面经 CheckItem 的同名字段读，P3a）
+inline constexpr const char* kItemInst   = "inst";   // 这一项属于第几个（0 起）；没有 = 不是逐个的
+inline constexpr const char* kItemNote   = "note";   // 这一项的原因（引擎补的 NaN 项写这一个为什么没量）
+inline constexpr const char* kItemCavity = "cav";    // 序号是穴位号（固定穴位模式，P5 盖）
+inline constexpr const char* kItemRow    = "r";      // 这一个的位置（源给的件位置：行），事后对得回是料盘上哪一件
+inline constexpr const char* kItemCol    = "c";      // 这一个的位置：列
 
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，
 // 不进 abi 的导出表与结构布局（kAbiVersion 不动）。存进 ResultTable 时用 toVariant() 变成 QVariantMap，
@@ -41,6 +45,13 @@ struct CheckItem {
     double  dMax = 1e9;
     QString strUnit;
     bool    bOk = false;
+    // 20260928 ZJH ⑤b（设计修订 v2 R1 / R13）：逐个检测的检查项由引擎写回时盖戳，算子不用管。**尾部追加**；toVariant 只在有值时写键，
+    // 插件照旧写出的 map 没有这些键 → fromVariant 取缺省。不升 kAbiVersion：跨 DLL 走的是 QVariantMap，不是这个结构体
+    int     nInstance = -1;                                           // 第几个（0 起）；-1 = 不是逐个的
+    bool    bCavity = false;                                          // 序号是穴位号（固定穴位模式，界面写「k 号穴」而不是「#k」）
+    QString strNote;                                                  // 原因（引擎给没跑成的个补的 NaN 项写这一个为什么没量）
+    double  dInstRow = std::numeric_limits<double>::quiet_NaN();      // 这一个的位置（源给的件位置），没有 = NaN
+    double  dInstCol = std::numeric_limits<double>::quiet_NaN();
 
     static bool unlimited(double d) { return d <= -1e9 || d >= 1e9; }
     // 20260903 ZJH NaN 永远不在范围内：卡尺量不到边、找圆拟合失败时 value 是 NaN，必须判不合格而不是「没有限值就合格」
@@ -59,6 +70,12 @@ struct CheckItem {
         m.insert(QStringLiteral("max"), dMax);
         m.insert(QStringLiteral("unit"), strUnit);
         m.insert(QStringLiteral("ok"), bOk);
+        // 20260928 ZJH ⑤b：只在有值时写——不是逐个的项与今天逐字相同（记录库 / 宿主接口看到的 map 不变）
+        if (nInstance >= 0) m.insert(QLatin1String(kItemInst), nInstance);
+        if (bCavity) m.insert(QLatin1String(kItemCavity), true);
+        if (!strNote.isEmpty()) m.insert(QLatin1String(kItemNote), strNote);
+        if (!std::isnan(dInstRow)) m.insert(QLatin1String(kItemRow), dInstRow);
+        if (!std::isnan(dInstCol)) m.insert(QLatin1String(kItemCol), dInstCol);
         return m;
     }
     static CheckItem fromVariant(const QVariantMap& m) {
@@ -70,6 +87,12 @@ struct CheckItem {
         it.dMax = m.value(QStringLiteral("max"), 1e9).toDouble();
         it.strUnit = m.value(QStringLiteral("unit")).toString();
         it.bOk = m.value(QStringLiteral("ok"), false).toBool();
+        // 20260928 ZJH ⑤b：缺键取缺省（不是逐个的项、插件照旧写出的项）
+        it.nInstance = m.value(QLatin1String(kItemInst), -1).toInt();
+        it.bCavity = m.value(QLatin1String(kItemCavity), false).toBool();
+        it.strNote = m.value(QLatin1String(kItemNote)).toString();
+        it.dInstRow = m.value(QLatin1String(kItemRow), std::numeric_limits<double>::quiet_NaN()).toDouble();
+        it.dInstCol = m.value(QLatin1String(kItemCol), std::numeric_limits<double>::quiet_NaN()).toDouble();
         return it;
     }
 };

@@ -2,6 +2,18 @@
 
 ## [2026-09-28]
 
+### 17:05 - 逐个检测的数据层（⑤b P3a）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`ShapeMatchParams.h`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`、`NccMatchParams.h`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`、`DeformableMatchParams.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第一块（设计修订 v2 R1 / R7 / R12 / R13）：界面要分得清「第几个」，先把数据铺到位。
+  ① CheckItem 尾部加 nInstance / bCavity / strNote / dInstRow / dInstCol（键 inst / cav / note / r / c，**只在有值时写**——不是逐个的项与今天逐字相同）；
+  ② NodeReport.nInstances（区内节点 = 逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的），NodeBrief 抄过去并从 oks 算 nFirstNg（空穴占位不算）；
+  ③ 写回时给每一个补序号标签「#k」：放在这一个图形外框左上角，没画东西的退回源给的件位置；颜色按这一个的结论（不出结论的中性色）；只给画东西的节点补；
+     检查项盖上这一个的件位置 r / c（事后对得回是料盘上哪一件）；
+  ④ 三个匹配的实例序号改写「#k」（R1：原因、判定、导出、图上标签同一记法），开了逐个检测只找到一个也标。
+  闸门：变异 muts_5b_p3a 28 条全红（第一轮 1 条存活——简报「第一个不合格」的用例里只有一个不合格，补成两个后变红）；全目标构建 0 错误 0 警告；全量 1430 例 0 失败（断言 32232）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 显示包 / 叠加
+
 ### 16:01 - 引擎逐个执行（⑤b P2）
 - **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`（新增）, `src/01视觉内核/abi/ResultTable.h`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/SkipReason.h`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/tests/TestPerInstanceEngine.cpp`（新增）, `src/tests/TestToolCatalog.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
 - **修改类型**: 新增 / 修改 / 重构

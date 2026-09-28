@@ -265,13 +265,14 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
             const bool bInstOk = bMultiCfg ? abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) : bOk;
             ov[i].color = bInstOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         }
-        if (nCount > 1) {
+        // 20260928 ZJH ⑤b P3a：序号写「#k」（R1）；开了逐个检测只找到一个也标
+        if (nCount > 1 || (nCount == 1 && m_params.perInstance())) {
             for (Hlong i = 0; i < nCount; ++i) {
                 abi::OverlayItem tag;
                 tag.kind = abi::OverlayKind::Text;
                 tag.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
                 tag.pts = {QPointF(htCol[i].D(), htRow[i].D())};
-                tag.strText = QString::number(i + 1);
+                tag.strText = QStringLiteral("#%1").arg(i + 1);
                 ov.push_back(tag);
             }
         }

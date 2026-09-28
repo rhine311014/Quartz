@@ -7,9 +7,11 @@
 #include "BaseTransform.h"   // homToTuple / nanHomTuple：假源按真匹配的口径存逐个位姿
 #include "CheckItem.h"
 #include "Clock.h"           // 截止用例：nowUs
+#include "DisplayPack.h"     // 20260928 ZJH ⑤b P3a：简报的个数与第一个不合格
 #include "FlowEngine.h"
 #include "Frame.h"
 #include "InstanceRun.h"     // mergeInstanceReports（合并报告的纯函数）
+#include "Overlay.h"         // 20260928 ZJH ⑤b P3a：假量测画真矩形、序号标签
 #include "PluginHost.h"
 #include "ResultTable.h"
 #include "ToolRegistry.h"
@@ -210,7 +212,12 @@ public:
             t.setScalar(n, "items", checkItemsToList({item}));
             t.setScalar(n, "ok", {item.bOk});
         }
-        t.setScalar(n, "overlay", {QVariantMap{{QStringLiteral("t"), dTx}}});
+        // 20260928 ZJH ⑤b P3a：画一个真矩形（列 20..40、行 tx..tx+10），序号标签放在它的外框左上 (20, tx)
+        OverlayItem box;
+        box.kind = OverlayKind::Rect;
+        box.color = OverlayColor::Ok;
+        box.pts = {QPointF(20.0, dTx), QPointF(40.0, dTx), QPointF(40.0, dTx + 10.0), QPointF(20.0, dTx + 10.0)};   // x = 列、y = 行
+        t.setScalar(n, "overlay", overlaysToList({box}));
         return ToolStatus::Ok;
     }
     void save(QJsonObject&) const override {}
@@ -379,7 +386,7 @@ TEST_CASE("⑤b 引擎: 源找到 3 个 → 区内节点各跑一遍；标量成
         CHECK(items[k].toMap().value(QStringLiteral("inst")).toInt() == k);   // 引擎盖的序号（0 起）
         CHECK(items[k].toMap().value(QStringLiteral("value")).toDouble() == 100.0 * (k + 1) + 1.0);
     }
-    CHECK(t.scalar("卡尺.overlay").size() == 3);
+    CHECK(t.scalar("卡尺.overlay").size() == 6);   // 3 个矩形 + 3 个序号标签（P3a）
     CHECK_FALSE(t.hasScalar("卡尺.skipped"));
     // 源自己不动：标量仍是第 1 个、逐个列表仍是 3 个（视图只写在每一个的隔离表里）
     CHECK(piNums(t.scalar("源.row")) == QVector<double>{100});
@@ -587,6 +594,7 @@ TEST_CASE("⑤b 引擎: 第 2 个跑着时按了停止 → 整轮中止、区不
     CHECK_FALSE(rep.bOk);
     REQUIRE(piNames(rep) == QStringList{QStringLiteral("源"), QStringLiteral("卡尺A"), QStringLiteral("卡尺B")});
     CHECK(rep.nodes[1].status == ToolStatus::Ok);        // 卡尺A 跑过的两个都 Ok
+    CHECK(rep.nodes[1].nInstances == 2);                 // 20260928 ZJH ⑤b P3a：中止前跑了两个
     CHECK(rep.nodes[2].status == ToolStatus::Aborted);   // 卡尺B 在第 2 个上撞到停止
     CHECK_FALSE(t.hasScalar("卡尺A.value"));             // 区不写回
     CHECK_FALSE(t.hasScalar("卡尺B.value"));
@@ -745,6 +753,7 @@ TEST_CASE("⑤b 引擎: 区内节点在没走的分支里 → 每一个都不适
     CHECK(t.scalar("卡尺.skipped") == QVariantList{QStringLiteral("branch")});
     CHECK_FALSE(t.hasScalar("卡尺.ok"));
     CHECK_FALSE(t.hasScalar("卡尺.payloadInst"));
+    CHECK_FALSE(t.hasScalar("卡尺.overlay"));   // 20260928 ZJH ⑤b P3a：一个都没画：不补序号标签
 }
 
 TEST_CASE("⑤b 引擎 R4: 区后面接着不逐个跑的节点 → 主表上沿区内节点接力到源的第 1 个位姿（今天的口径）") {
@@ -830,6 +839,148 @@ TEST_CASE("⑤b 引擎: 单跑只从 branch 标记播种不适用——上一轮
     CHECK(p->skipReason == SkipReason::None);
     CHECK(piNums(t.scalar("卡尺.tx")) == QVector<double>{100, 200, 300});
     CHECK_FALSE(isBranchSkipped(t, QStringLiteral("卡尺")));   // 真跑之前清掉了旧标记
+}
+
+TEST_CASE("⑤b P3a 写回: 每一个补序号标签（这一个图形外框左上；没画东西的退回源给的件位置；颜色按这一个的结论）、检查项盖这一个的位置") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    FlowInstance inst;
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}}), piNode("卡尺", "Caliper", {{"failTx", 200.0}})}, {{"源", "卡尺"}}), registry, inst);
+    ResultTable t;
+    piRun(inst, t);
+    QVector<OverlayItem> vecTags;
+    for (const OverlayItem& ov : overlaysFromList(t.scalar("卡尺.overlay"))) {
+        if (ov.kind == OverlayKind::Text) vecTags << ov;
+    }
+    REQUIRE(vecTags.size() == 3);
+    CHECK(vecTags[0].strText == QStringLiteral("#1"));
+    CHECK(vecTags[0].color == OverlayColor::Ok);
+    REQUIRE(vecTags[0].pts.size() == 1);
+    CHECK(vecTags[0].pts[0] == QPointF(20.0, 100.0));   // #1 画了矩形：外框左上（列 20、行 100）
+    CHECK(vecTags[1].strText == QStringLiteral("#2"));
+    CHECK(vecTags[1].color == OverlayColor::Ng);        // #2 没跑成
+    REQUIRE(vecTags[1].pts.size() == 1);
+    CHECK(vecTags[1].pts[0] == QPointF(20.0, 200.0));   // 没画东西：源给的件位置（列 20、行 200）
+    CHECK(vecTags[2].strText == QStringLiteral("#3"));
+    CHECK(vecTags[2].color == OverlayColor::Ok);
+    const QVector<CheckItem> items = checkItemsFromList(t.scalar("卡尺.items"));
+    REQUIRE(items.size() == 3);
+    CHECK(items[0].nInstance == 0);
+    CHECK(items[0].dInstRow == 100.0);
+    CHECK(items[0].dInstCol == 10.0);
+    CHECK(items[1].nInstance == 1);                      // 引擎补的 NaN 项
+    CHECK(items[1].strNote == QStringLiteral("量不到边对"));
+    CHECK(items[1].dInstRow == 200.0);
+    CHECK(items[1].dInstCol == 20.0);
+    CHECK(items[2].nInstance == 2);
+}
+
+TEST_CASE("⑤b P3a 写回（直接调）: 圆按外切正方形算左上；不出结论的节点序号标签中性色、没画东西的退回件位置") {
+    OverlayItem circle;
+    circle.kind = OverlayKind::Circle;
+    circle.dRow = 50.0;
+    circle.dCol = 60.0;
+    circle.dRadius = 5.0;
+    InstanceSnap s0;
+    s0.mapScalars.insert(QStringLiteral("overlay"), overlaysToList({circle}));
+    InstanceSnap s1;   // 跑成了、没画东西、没写 ok
+    ResultTable t;
+    writeBackInstances(t, QStringLiteral("预处理"), {}, {s0, s1}, {QPointF(1.0, 2.0), QPointF(3.0, 4.0)});
+    CHECK_FALSE(t.hasScalar("预处理.ok"));   // 都没写 ok 且都跑成：不写
+    QVector<OverlayItem> vecTags;
+    for (const OverlayItem& ov : overlaysFromList(t.scalar("预处理.overlay"))) {
+        if (ov.kind == OverlayKind::Text) vecTags << ov;
+    }
+    REQUIRE(vecTags.size() == 2);
+    REQUIRE(vecTags[0].pts.size() == 1);
+    CHECK(vecTags[0].pts[0] == QPointF(55.0, 45.0));   // 圆心 (行 50, 列 60)、半径 5 → 左上 (列 55, 行 45)
+    CHECK(vecTags[0].color == OverlayColor::Info);
+    REQUIRE(vecTags[1].pts.size() == 1);
+    CHECK(vecTags[1].pts[0] == QPointF(3.0, 4.0));
+    CHECK(vecTags[1].color == OverlayColor::Info);
+}
+
+TEST_CASE("⑤b P3a 报告与简报: 区内节点报告带个数、源带找到几个；简报从 oks 算第一个不合格；没有可测时源是 0 个") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    FlowInstance inst;
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}}), piNode("卡尺", "Caliper", {{"maxValue", 250.0}})}, {{"源", "卡尺"}}), registry, inst);
+    ResultTable t;
+    const RunReport rep = piRun(inst, t);
+    const NodeReport* pC = piReport(rep, QStringLiteral("卡尺"));
+    const NodeReport* pS = piReport(rep, QStringLiteral("源"));
+    REQUIRE(pC);
+    REQUIRE(pS);
+    CHECK(pC->nInstances == 3);
+    CHECK(pS->nInstances == 3);
+    const DisplayPack pack = buildDisplayPack(rep, t, {});
+    int nChecked = 0;
+    for (const NodeBrief& b : pack.nodes) {
+        if (b.strNode == QStringLiteral("卡尺")) {
+            CHECK(b.nInstances == 3);
+            CHECK(b.nFirstNg == 2);   // #3 的 301 超上限 250
+            ++nChecked;
+        } else if (b.strNode == QStringLiteral("源")) {
+            CHECK(b.nInstances == 3);
+            CHECK(b.nFirstNg == -1);
+            ++nChecked;
+        }
+    }
+    CHECK(nChecked == 2);
+    // 不开逐个检测：-1（不是逐个的）
+    FlowInstance inst2;
+    piInstantiate(piFlow({piNode("源", "NccMatch"), piNode("卡尺", "Caliper")}, {{"源", "卡尺"}}), registry, inst2);
+    ResultTable t2;
+    const RunReport rep2 = piRun(inst2, t2);
+    const NodeReport* pC2 = piReport(rep2, QStringLiteral("卡尺"));
+    REQUIRE(pC2);
+    CHECK(pC2->nInstances == -1);
+    // 一个都没找到：源 0 个
+    FlowInstance inst3;
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}, {"n", 0}}), piNode("卡尺", "Caliper")}, {{"源", "卡尺"}}), registry, inst3);
+    ResultTable t3;
+    const RunReport rep3 = piRun(inst3, t3);
+    const NodeReport* pS3 = piReport(rep3, QStringLiteral("源"));
+    REQUIRE(pS3);
+    CHECK(pS3->nInstances == 0);
+    // 简报：oks 里的空穴占位（无效值）不算不合格——空穴的 NG 由源节点报（R9）
+    RunReport repHand;
+    NodeReport nrHand;
+    nrHand.strName = QStringLiteral("卡尺");
+    repHand.nodes << nrHand;
+    ResultTable tHand;
+    tHand.setScalar("卡尺", "oks", {QVariant(), false, true, false});
+    const DisplayPack packHand = buildDisplayPack(repHand, tHand, {});
+    REQUIRE(packHand.nodes.size() == 1);
+    CHECK(packHand.nodes[0].nFirstNg == 1);   // 第一个不合格（不是最后一个 #4）
+}
+
+TEST_CASE("⑤b P3a CheckItem: 序号 / 穴位 / 原因 / 位置往返；没有值时不写这几个键（插件照旧写出的项取缺省）") {
+    CheckItem it;
+    it.strName = QStringLiteral("宽度");
+    QVariantMap m = it.toVariant();
+    CHECK_FALSE(m.contains(QStringLiteral("inst")));
+    CHECK_FALSE(m.contains(QStringLiteral("cav")));
+    CHECK_FALSE(m.contains(QStringLiteral("note")));
+    CHECK_FALSE(m.contains(QStringLiteral("r")));
+    CHECK_FALSE(m.contains(QStringLiteral("c")));
+    CheckItem back = CheckItem::fromVariant(m);
+    CHECK(back.nInstance == -1);
+    CHECK_FALSE(back.bCavity);
+    CHECK(back.strNote.isEmpty());
+    CHECK(std::isnan(back.dInstRow));
+    CHECK(std::isnan(back.dInstCol));
+    it.nInstance = 2;
+    it.bCavity = true;
+    it.strNote = QStringLiteral("量不到边对");
+    it.dInstRow = 12.5;
+    it.dInstCol = 7.0;
+    back = CheckItem::fromVariant(it.toVariant());
+    CHECK(back.nInstance == 2);
+    CHECK(back.bCavity);
+    CHECK(back.strNote == QStringLiteral("量不到边对"));
+    CHECK(back.dInstRow == 12.5);
+    CHECK(back.dInstCol == 7.0);
 }
 
 TEST_CASE("⑤b 合并报告: 全序 Aborted > Failed > ConfigError > BadInput > NotFound > Timeout > Ok；原因取第一个出错的并注明另有几个；与个无关的不加序号；全部同一种跳过才记跳过；耗时求和") {

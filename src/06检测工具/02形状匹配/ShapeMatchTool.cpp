@@ -1481,12 +1481,13 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             const HalconCpp::HXLDCont& contInst = vec[i].nSlot >= 0 ? m_slots.at(vec[i].nSlot).contours : m_contours;
             ov += contoursToOverlay(contInst.AffineTransContourXld(vec[i].hoHom), color);
             // 20260928 ZJH ⑤a P3：找到不止一个时标序号 1..N（与结果页悬停的序号、「每个都在限内」点名的第几个对上）
-            if (vec.size() > 1) {
+            // 20260928 ZJH ⑤b P3a：写成「#k」（R1：原因、判定、导出、图上标签同一记法）；开了逐个检测只找到一个也标
+            if (vec.size() > 1 || m_params.perInstance()) {
                 abi::OverlayItem tag;
                 tag.kind = abi::OverlayKind::Text;
                 tag.color = color;
                 tag.pts = {QPointF(vec[i].dCol, vec[i].dRow)};   // 锚点：col = x、row = y
-                tag.strText = QString::number(i + 1);
+                tag.strText = QStringLiteral("#%1").arg(i + 1);
                 ov.push_back(tag);
             }
         }

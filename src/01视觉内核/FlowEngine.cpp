@@ -10,6 +10,7 @@
 #include <QHash>   // 20260909 ZJH T2 P1 Task 2：mapEffBase 用；虽然 ResultTable.h 间接带得进来，显式声明不依赖它
 #include <QSet>    // 20260927 ZJH ④：不适用集合 / 关着的门
 #include <exception>
+#include <limits>  // 20260928 ZJH ⑤b P3a：件位置缺时的 NaN
 
 namespace quartz::vision {
 
@@ -747,6 +748,15 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 if (nN <= 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
             }
         }
+        // 20260928 ZJH ⑤b P3a：源的报告带上这一件找到几个（源徽标「逐个 ×N」）；不知道（没跑成、单跑时表里还没有）不写
+        const int nFound = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
+        if (nFound >= 0) {
+            for (qsizetype r = rep.nodes.size() - 1; r >= 0; --r) {
+                if (rep.nodes[r].strName != strS) continue;
+                rep.nodes[r].nInstances = nFound;
+                break;
+            }
+        }
         // ③ 没有可测：区内节点各记一次（节点体按停用 > 不适用 > 没有可测的顺序判；单跑时不逐个跑的照今天记沿用上次）
         if (!strNoInstance.isEmpty()) {
             for (int j = 0; j < lstMem.size(); ++j) {
@@ -847,10 +857,24 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     rep.nodes.push_back(nrAbort);
                     break;
                 }
-                if (setExpand.contains(m) && !mapPer[m].isEmpty()) rep.nodes.push_back(mergeInstanceReports(m, mapPer[m]));
+                if (setExpand.contains(m) && !mapPer[m].isEmpty()) {
+                    NodeReport merged = mergeInstanceReports(m, mapPer[m]);
+                    merged.nInstances = static_cast<int>(mapPer[m].size());   // 20260928 ZJH ⑤b P3a：中止前跑了几个
+                    rep.nodes.push_back(merged);
+                }
             }
             res.bAbort = true;
             return res;
+        }
+        // 20260928 ZJH ⑤b P3a：各个的件位置（源给的 rows / cols，x = 列、y = 行）——写回时给检查项盖位置、给序号标签兜底放哪
+        QVector<QPointF> vecAnchor;
+        if (pT0) {
+            const QVariantList lstRows = pT0->scalar(abi::ResultTable::keyOf(strS, QStringLiteral("rows")));
+            const QVariantList lstCols = pT0->scalar(abi::ResultTable::keyOf(strS, QStringLiteral("cols")));
+            const double dNaN = std::numeric_limits<double>::quiet_NaN();
+            for (int k = 0; k < nN; ++k) {
+                vecAnchor << QPointF(k < lstCols.size() ? lstCols.at(k).toDouble() : dNaN, k < lstRows.size() ? lstRows.at(k).toDouble() : dNaN);
+            }
         }
         // ⑥ 写回、合并报告（区内顺序）；单跑时不逐个跑的区内节点照今天记「沿用上次」，目标之后的不处理
         for (int j = 0; j < lstMem.size(); ++j) {
@@ -865,9 +889,10 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 pT0->removeNode(m);   // 单跑沿用上一轮的表：先清掉它上一轮写回的键
                 const auto itTool = inst.tools.find(m);
                 const QVector<abi::FieldDesc> vecDecl = (itTool != inst.tools.end() && itTool->second) ? itTool->second->outputFields() : QVector<abi::FieldDesc>();
-                writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m));
+                writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m), vecAnchor);
             }
-            const NodeReport merged = mergeInstanceReports(m, mapPer.value(m));
+            NodeReport merged = mergeInstanceReports(m, mapPer.value(m));
+            merged.nInstances = nN;   // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」
             rep.nodes.push_back(merged);
             mapStatus.insert(m, merged.status);
             if (merged.status != abi::ToolStatus::Skipped) logStatus(m, merged);

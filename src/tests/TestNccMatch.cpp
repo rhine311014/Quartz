@@ -318,6 +318,22 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     // 20260928 ZJH ⑤a P3：两个框 + 两个序号；「分数」项取两件里的最低分（原先只判第 1 个 = 分数最高的）
     const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
     CHECK(ov.size() == 4);
+    {   // 20260928 ZJH ⑤b P3a：序号写 #k（R1）；开了逐个检测只找到一个也标「#1」
+        QStringList lstTags;
+        for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) lstTags << it.strText;
+        CHECK(lstTags == QStringList{QStringLiteral("#1"), QStringLiteral("#2")});
+        ParamSet psOne = ps;
+        psOne.set("numMatches", 1);
+        psOne.set("countMin", 1);
+        psOne.set("perInstance", true);
+        REQUIRE_MESSAGE(pTool->applyParams(psOne, &strErr), strErr.toStdString());
+        Rig rigOne(two, "灰度匹配");
+        REQUIRE(pTool->run(rigOne.ctx) == ToolStatus::Ok);
+        QStringList lstOne;
+        for (const OverlayItem& it : overlaysFromList(rigOne.lst("overlay"))) if (it.kind == OverlayKind::Text) lstOne << it.strText;
+        CHECK(lstOne == QStringList{QStringLiteral("#1")});
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 还原，后面的断言照旧
+    }
     int nTags = 0;
     for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) ++nTags;
     CHECK(nTags == 2);

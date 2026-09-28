@@ -25,6 +25,9 @@ struct NodeReport {
     QString         strErr;
     // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（其余状态恒为 None）。**尾部追加**，既有字段顺序不动
     SkipReason      skipReason = SkipReason::None;
+    // 20260928 ZJH ⑤b P3a：逐个检测的个数——区内节点 = 这一件逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的。
+    // 画布卡片「6 个 · 72.0 ms」、源徽标「逐个 ×6」用。**尾部追加**（宿主内部结构，不跨 DLL）
+    int             nInstances = -1;
 };
 struct RunReport {
     bool                bOk = false;

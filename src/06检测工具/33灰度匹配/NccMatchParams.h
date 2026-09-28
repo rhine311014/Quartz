@@ -31,7 +31,7 @@ public:
     QString  metric() const { return m_strMetric; }
     double   minScore() const { return m_dMinScore; }
     int      numMatches() const { return m_nNumMatches; }
-    bool     perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数，这里只为保存对称）
+    bool     perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数展开区；算子自己据此在只找到一个时也标序号「#1」，P3a）
     double   maxOverlap() const { return m_dMaxOverlap; }
     QString  subpixel() const { return m_strSubpixel; }
     double   scoreMin() const { return m_dScoreMin; }

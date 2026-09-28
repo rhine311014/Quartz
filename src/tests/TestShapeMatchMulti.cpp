@@ -167,7 +167,21 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
     CHECK(nInfo == 0);
     QStringList lstTags;
     for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) lstTags << it.strText;
-    CHECK(lstTags == QStringList{QStringLiteral("1"), QStringLiteral("2")});
+    CHECK(lstTags == QStringList{QStringLiteral("#1"), QStringLiteral("#2")});   // 20260928 ZJH ⑤b P3a：图上标签与原因、判定、导出同一记法 #k（R1）
+    // 20260928 ZJH ⑤b P3a：开了逐个检测只找到一个也标「#1」（R1）；没开时只找到一个不标（与 ⑤a 同）
+    ps.set("numMatches", 1);
+    ps.set("perInstance", true);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    QStringList lstOne;
+    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) if (it.kind == OverlayKind::Text) lstOne << it.strText;
+    CHECK(lstOne == QStringList{QStringLiteral("#1")});
+    ps.set("perInstance", false);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    int nOff = 0;
+    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) if (it.kind == OverlayKind::Text) ++nOff;
+    CHECK(nOff == 0);
 }
 
 // 20260928 ZJH ⑤a P3：料盘上有一件不像（分数高于搜索下限、低于相似度）——原先「分数」项只判第 1 个（缺省按分数排 = 最好的那个），节点照样 OK

@@ -213,9 +213,24 @@ TEST_CASE("⑤a 形变匹配·局部: 一图两件——「分数」项取两件
     CHECK(items[0].strName == QStringLiteral("分数"));
     CHECK(items[0].dValue == doctest::Approx(std::min(scores[0].toDouble(), scores[1].toDouble())));
     CHECK(items[0].strSource == QStringLiteral("形变匹配.scores"));
-    int nTags = 0;
-    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) if (it.kind == OverlayKind::Text) ++nTags;
-    CHECK(nTags == 2);
+    QStringList lstTags;
+    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) if (it.kind == OverlayKind::Text) lstTags << it.strText;
+    CHECK(lstTags == QStringList{QStringLiteral("#1"), QStringLiteral("#2")});   // 20260928 ZJH ⑤b P3a：序号写 #k（R1）
+    {   // 20260928 ZJH ⑤b P3a：开了逐个检测只找到一个也标「#1」（只改查找个数不重训）
+        ParamSet psOne = ps;
+        psOne.set("numMatches", 1);
+        psOne.set("perInstance", true);
+        psOne.set("trainRequest", 0);
+        REQUIRE_MESSAGE(pTool->applyParams(psOne, &strErr), strErr.toStdString());
+        Rig rigOne(two);
+        REQUIRE(pTool->run(rigOne.ctx) == ToolStatus::Ok);
+        QStringList lstOne;
+        for (const OverlayItem& it : overlaysFromList(rigOne.lst("overlay"))) if (it.kind == OverlayKind::Text) lstOne << it.strText;
+        CHECK(lstOne == QStringList{QStringLiteral("#1")});
+        ParamSet psBack = ps;
+        psBack.set("trainRequest", 0);
+        REQUIRE_MESSAGE(pTool->applyParams(psBack, &strErr), strErr.toStdString());   // 还原查找个数，后面的断言照旧
+    }
     // 20260928 ZJH ⑤a P5：bases——局部档是纯平移，两件各一个，把同一个参考点映到各自的位置；bases[0] 与 base 相同
     {
         const QVariantList bases = rig.lst("bases");

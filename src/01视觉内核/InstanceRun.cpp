@@ -2,6 +2,7 @@
 #include "BaseTransform.h"     // homFromTuple：bases 六元组 → 坐标系
 #include "CheckItem.h"         // 保留字段名、检查项键
 #include "InstanceRegions.h"   // instanceViewFields：源的第 i 个视图表
+#include "Overlay.h"           // 20260928 ZJH ⑤b P3a：序号标签、图形外框
 
 #include <QSet>
 
@@ -81,6 +82,36 @@ bool isErrorStatus(abi::ToolStatus s) { return s != abi::ToolStatus::Ok && s != 
 // 20260928 ZJH 写回时保持单值的保留字段（显示包、引擎、判定、{result} 都直接取 first()）；ok 另有口径，不在此列
 bool isSingleReserved(const QString& strField) {
     return strField == QLatin1String(abi::kFieldSkipped) || strField == QLatin1String(abi::kFieldBranch) || strField == QLatin1String("sourceText");
+}
+
+// 20260928 ZJH ⑤b P3a：一组叠加图形的外框左上角（x = 列最小、y = 行最小）。折线 / 矩形看顶点、圆看外切正方形、文字看锚点；一个点都没有返回假
+bool overlayTopLeft(const QVariantList& lstOverlay, QPointF* pPt) {
+    bool bAny = false;   // 有没有点
+    double dMinX = 0.0, dMinY = 0.0;
+    const auto take = [&bAny, &dMinX, &dMinY](double dX, double dY) {
+        if (std::isnan(dX) || std::isnan(dY)) return;   // 坏点不算
+        if (!bAny) { dMinX = dX; dMinY = dY; bAny = true; return; }
+        dMinX = std::min(dMinX, dX);
+        dMinY = std::min(dMinY, dY);
+    };
+    for (const abi::OverlayItem& ov : abi::overlaysFromList(lstOverlay)) {
+        if (ov.kind == abi::OverlayKind::Circle) {
+            take(ov.dCol - ov.dRadius, ov.dRow - ov.dRadius);   // 圆：外切正方形的左上
+            continue;
+        }
+        for (const QPointF& pt : ov.pts) take(pt.x(), pt.y());   // 折线 / 矩形 / 文字锚点
+    }
+    if (bAny && pPt) *pPt = QPointF(dMinX, dMinY);
+    return bAny;
+}
+
+// 20260928 ZJH ⑤b P3a：第 i 个的件位置可用（在表里、行列都不是 NaN）
+bool anchorOf(const QVector<QPointF>& vecAnchor, int i, QPointF* pPt) {
+    if (i < 0 || i >= vecAnchor.size()) return false;
+    const QPointF& pt = vecAnchor.at(i);
+    if (std::isnan(pt.x()) || std::isnan(pt.y())) return false;
+    if (pPt) *pPt = pt;
+    return true;
 }
 
 }   // namespace
@@ -171,7 +202,7 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
 }
 
 void writeBackInstances(abi::ResultTable& table, const QString& strNode, const QVector<abi::FieldDesc>& vecDecl,
-                        const QVector<InstanceSnap>& vecSnap) {
+                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor) {
     const int nN = static_cast<int>(vecSnap.size());   // 个数
     if (nN == 0) return;
     QHash<QString, abi::FieldDesc> mapDecl;   // 字段名 → 声明
@@ -223,10 +254,18 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
     }
     QVariantList lstItems;
     for (int i = 0; i < nN; ++i) {
+        QPointF ptAnchor;                                         // 这一个的件位置
+        const bool bAnchor = anchorOf(vecAnchor, i, &ptAnchor);   // 20260928 ZJH ⑤b P3a：知道位置才盖 r / c
+        const auto stampPos = [bAnchor, &ptAnchor](QVariantMap& m) {
+            if (!bAnchor) return;
+            m.insert(QLatin1String(abi::kItemRow), ptAnchor.y());   // 行
+            m.insert(QLatin1String(abi::kItemCol), ptAnchor.x());   // 列
+        };
         const QVariantList lstMine = vecSnap[i].mapScalars.value(strItems);
         for (const QVariant& v : lstMine) {
             QVariantMap m = v.toMap();
             m.insert(QLatin1String(abi::kItemInst), i);   // 盖序号（0 起）：直接改 QVariantMap，经 CheckItem 往返会吞未知键
+            stampPos(m);
             lstItems << m;
         }
         if (!lstMine.isEmpty() || !isErrorStatus(vecSnap[i].status)) continue;   // 出了项、或跑成了只是没出项：不替它补
@@ -236,12 +275,13 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
             m.insert(QStringLiteral("ok"), false);
             m.insert(QLatin1String(abi::kItemNote), reasonOf(vecSnap[i].status, vecSnap[i].strErr));
             m.insert(QLatin1String(abi::kItemInst), i);
+            stampPos(m);   // 模板取自算子的输出（算子不写位置），盖这一个的
             lstItems << m;
         }
     }
     if (bAnyItems || !lstItems.isEmpty()) table.setScalar(strNode, strItems, lstItems);
 
-    // ---- 20260928 ZJH ③ overlay：首尾相接（序号标签 P3 加）----
+    // ---- 20260928 ZJH ③ overlay：首尾相接 ----
     bool bAnyOverlay = false;
     QVariantList lstOverlay;
     for (const InstanceSnap& snap : vecSnap) {
@@ -250,7 +290,22 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
         bAnyOverlay = true;
         lstOverlay += itOv.value();
     }
-    if (bAnyOverlay) table.setScalar(strNode, strOverlay, lstOverlay);
+    // 20260928 ZJH ⑤b P3a：再给每一个补一个序号标签「#k」（R7 / R12：选中区内节点时看得到每个框是第几个）。放在这一个图形外框的左上角，
+    // 这一个没画东西（没跑成）就放在件位置；颜色按这一个在本节点的结论。只给画东西的节点补——只出图的节点不补，免得件位置上叠一堆「#k」
+    if (bAnyOverlay) {
+        for (int i = 0; i < nN; ++i) {
+            QPointF ptTag;
+            if (!overlayTopLeft(vecSnap[i].mapScalars.value(strOverlay), &ptTag) && !anchorOf(vecAnchor, i, &ptTag)) continue;   // 放哪都不知道：不标
+            abi::OverlayItem tag;
+            tag.kind = abi::OverlayKind::Text;
+            // 按这一个的结论；不出结论的节点（没写 ok 且每一个都跑成 / 跳过——有一个没跑成就会写 ok）中性色
+            tag.color = bWriteOk ? (vecOkI[i] ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
+            tag.pts = {ptTag};
+            tag.strText = QStringLiteral("#%1").arg(i + 1);   // 1 起，与原因、判定、导出同一记法（R1）
+            lstOverlay << tag.toVariant();
+        }
+        table.setScalar(strNode, strOverlay, lstOverlay);
+    }
 
     // ---- 20260928 ZJH ④ 其余字段按声明分三类：标量 / 有轴列表 / 无轴载荷（没声明的也算载荷）----
     QSet<QString> setFields;   // 各个写过的字段的并集

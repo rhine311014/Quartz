@@ -36,6 +36,12 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         brief.bOk = bNodeOk;
         brief.strError = nr.strErr;
         brief.skipReason = nr.skipReason;
+        brief.nInstances = nr.nInstances;   // 20260928 ZJH ⑤b P3a
+        // 20260928 ZJH ⑤b P3a：第一个不合格的个（oks 里第一个有值且为假的）；空穴占位是无效值，不算（空穴的 NG 由源节点报，R9）
+        const QVariantList lstOks = table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOks)));
+        for (int k = 0; k < lstOks.size(); ++k) {
+            if (lstOks.at(k).isValid() && !lstOks.at(k).toBool()) { brief.nFirstNg = k; break; }
+        }
         // 20260927 ZJH ④：条件节点（表里有 <节点>.branch，保留字段名，只有条件输出它）带上放行结论与读到的值
         const QString strBranchKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldBranch));
         if (nr.status != abi::ToolStatus::Skipped && table.hasScalar(strBranchKey)) {

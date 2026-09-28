@@ -7,6 +7,7 @@
 #include "ResultTable.h"
 
 #include <QHash>
+#include <QPointF>   // 20260928 ZJH ⑤b P3a：各个的件位置（x = 列、y = 行，与 OverlayItem 同口径）
 #include <QString>
 #include <QVariantList>
 #include <QVector>
@@ -44,7 +45,9 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
 //   · overlay → 首尾相接；skipped / branch / sourceText → 单值（取第一个写了的）；
 //   · ok 单值口径（Ruling ⑤b-h）：所有个都没写 ok 且状态都是 Ok / 跳过 → ok、oks 都不写；否则 ok = 每一个「状态 Ok 且写了 ok 且为真」的与（缺了算假），
 //     oks（each 轴）是逐个的同一判据。坐标系与图不在快照里，不写回
+// 20260928 ZJH ⑤b P3a：vecAnchor = 各个的件位置（源给的 rows / cols；缺或 NaN = 不知道）。检查项盖上这一个的位置（r / c，事后对得回）；
+// 节点画了东西时给每一个补一个序号标签「#k」——放在这一个图形外框的左上角，这一个没画东西就放在件位置；颜色按这一个的结论（R7 / R12）
 void writeBackInstances(abi::ResultTable& table, const QString& strNode, const QVector<abi::FieldDesc>& vecDecl,
-                        const QVector<InstanceSnap>& vecSnap);
+                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor = {});
 
 }   // namespace quartz::vision
