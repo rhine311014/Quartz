@@ -2,6 +2,21 @@
 
 ## [2026-09-28]
 
+### 21:38 - 穴位归位共用与灰度匹配（⑤b P5b-1）
+- **修改文件**: `src/06检测工具/00公共/CavityAssign.h`（新增）, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCavityAssign.cpp`（新增）, `src/tests/TestNccMatch.cpp`, `src/tests/TestInstanceRegions.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: ⑤b 第二段第二块（设计修订 v2 R9）：固定穴位的共用几何，先接灰度匹配。
+  ① 共用头 CavityAssign.h（header-only，各插件各编一份，纯几何不碰 HALCON）：解析示教的穴位 [{r,c}]（参考系）；容差（自动 = 相邻穴最小间距一半、
+     单穴 = 模型区短边一半、用户值大于半间距钳住并提示）；归位（按分数高低各认最近的穴：容差内且空才归，被占记重复、超差记穴位外——错位件不会被推进邻穴造成假满）；
+     按穴对齐列表（空穴无效值）、cavityFilled / filled / outside / count 一次写齐（count = 有料 + 穴位外）；
+     两项检查「有料穴数」[N,N]（说明「空：2、5 号」）与「穴位外」≤0（说明「3 号穴有 2 个」「穴位外 1 个」）；穴位叠加（每穴一圈一号，空穴「k 空」，穴位外「外」，Ruling ⑤b-ah）；
+  ② 灰度匹配：参数 cavities / cavityTol / cavityFp（都藏着，P6 的「穴位」页写）；有穴位时穴位跟输入基准走（从此读 hoBase），找到的个按穴归位、
+     列表按穴对齐、标量与 base 取第一个有料穴；穴位模式不出「个数」项，「分数」按归上穴的算；一个都没找到也按穴对齐（各穴空、不发 base）；
+  ③ 跟随基准登记：同类型可登记多条、任一条满足就读；取值集空 = 依赖键「有内容」就读（非空、不是 []）；灰度匹配登记 cavities；
+  ④ 视图表把各穴有料 / 有料穴数 / 穴位外记成节点级（视图不改；对账用例允许节点级的 instance 列表）。
+  闸门：变异 muts_5b_p5b1 26 条全红；全目标构建 0 错误 0 警告；全量 1470 例 / 32827 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 灰度匹配 / 跟随基准
+
 ### 21:15 - 引擎固定穴位与写法统一（⑤b P5a）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/运行画面/CheckItemRows.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/tests/PerInstanceFakes.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`
 - **修改类型**: 修改

@@ -1,0 +1,217 @@
+#pragma once
+// 20260928 ZJH ⑤b P5b 固定穴位（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R9）：
+// 三个匹配（形状 / 灰度 / 形变）共用的穴位几何——解析示教的穴位、容差、归位、按穴对齐、两项检查、穴位叠加。
+// header-only：各插件各编一份（与 ToolHelpers.h 同一做法），不新建库。纯几何、不碰 HALCON：穴位在当前图的位置由算子
+// 用输入基准（ctx.hoBase）变换好再传进来——「有上游基准就跟」，没有上游基准时基准是单位阵、穴位就在示教的位置
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "ResultTable.h"   // writeAligned：按穴对齐的列表一次写进表
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPair>
+#include <QPointF>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVector>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+
+namespace quartz::tools::cavity {
+
+// 20260928 ZJH 一个位置：x = 列、y = 行（与 OverlayItem 的点同口径）
+using Pt = QPointF;
+
+// 20260928 ZJH 解析 cavities 参数：JSON 数组 [{"r": 行, "c": 列}, …]，参考系坐标（示教时按 inv(输入基准) 反投影过）。
+// 空串 / 解析不了 / 空数组 → 空（= 变长模式）；缺坐标的元素不认
+inline QVector<Pt> parseCavities(const QString& strJson) {
+    QVector<Pt> vec;   // 解析出的穴位
+    if (strJson.trimmed().isEmpty()) return vec;   // 没示教：变长模式
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();   // 解析不了得到空数组
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        if (!o.contains(QStringLiteral("r")) || !o.contains(QStringLiteral("c"))) continue;   // 缺坐标：不认
+        vec << Pt(o.value(QStringLiteral("c")).toDouble(), o.value(QStringLiteral("r")).toDouble());
+    }
+    return vec;   // 示教的穴位（顺序即穴位号：第 k 个 = k+1 号穴）
+}
+
+// 20260928 ZJH 相邻穴的最小间距（像素）；少于 2 个穴返回 +∞
+inline double minSpacing(const QVector<Pt>& vec) {
+    double dMin = std::numeric_limits<double>::infinity();   // 目前见到的最小间距
+    for (int i = 0; i < vec.size(); ++i) {
+        for (int j = i + 1; j < vec.size(); ++j) {   // 两两比，穴位数几十个，O(n²) 足够
+            dMin = std::min(dMin, std::hypot(vec[i].x() - vec[j].x(), vec[i].y() - vec[j].y()));
+        }
+    }
+    return dMin;
+}
+
+// 20260928 ZJH 容差（R9）：用户值 > 0 用用户值，但大于相邻穴半间距时钳到半间距（*pbClamped 回写真，算子据此留一句提示）；
+// ≤ 0 = 自动 = 半间距；只有一个穴时 = 模型区短边的一半（dModelShortSide，算子给）
+inline double toleranceOf(const QVector<Pt>& vecRef, double dUser, double dModelShortSide, bool* pbClamped) {
+    const double dHalf = minSpacing(vecRef) / 2.0;                                      // 单穴时为 +∞
+    const double dAuto = std::isfinite(dHalf) ? dHalf : std::max(1.0, dModelShortSide / 2.0);   // 自动容差（至少 1 像素）
+    if (pbClamped) *pbClamped = false;
+    if (dUser <= 0.0) return dAuto;                              // 0 = 自动
+    if (std::isfinite(dHalf) && dUser > dHalf) {                 // 大于半间距：邻穴的件会被吸进来，钳住
+        if (pbClamped) *pbClamped = true;
+        return dHalf;
+    }
+    return dUser;                                                // 用户值
+}
+
+// 20260928 ZJH 找到的一个（当前图坐标）
+struct Hit {
+    double dRow = 0.0;     // 行
+    double dCol = 0.0;     // 列
+    double dScore = 0.0;   // 分数（归位按分数从高到低）
+};
+
+// 20260928 ZJH 归位结果
+struct Assign {
+    QVector<int> vecHitOfCavity;   // 每一穴归上的是第几个找到的（下标进 vecHits）；-1 = 空穴
+    QVector<int> vecOutside;       // 穴位外的个（超出容差 / 想归的穴已被占），按分数从高到低
+    QVector<int> vecDup;           // 每一穴另有几个也想归它（重复，已算进穴位外）
+    int          nFilled = 0;      // 有料的穴数
+};
+
+// 20260928 ZJH 归位（R9）：找到的个按分数从高到低，各自只认**最近的穴**——在容差内且空 → 归位；已被占 → 记重复、算穴位外；
+// 超出容差 → 穴位外。不会把错位件推进邻穴造成假满。vecCav = 穴位在当前图的位置
+inline Assign assign(const QVector<Pt>& vecCav, const QVector<Hit>& vecHits, double dTol) {
+    Assign a;
+    a.vecHitOfCavity = QVector<int>(vecCav.size(), -1);   // 先全当空穴
+    a.vecDup = QVector<int>(vecCav.size(), 0);
+    QVector<int> vecOrder(vecHits.size());                 // 处理顺序：分数从高到低（同分按找到的顺序）
+    std::iota(vecOrder.begin(), vecOrder.end(), 0);
+    std::stable_sort(vecOrder.begin(), vecOrder.end(), [&vecHits](int x, int y) { return vecHits[x].dScore > vecHits[y].dScore; });
+    for (int h : vecOrder) {
+        int nBest = -1;                                        // 最近的穴
+        double dBest = std::numeric_limits<double>::infinity();
+        for (int c = 0; c < vecCav.size(); ++c) {
+            const double d = std::hypot(vecHits[h].dCol - vecCav[c].x(), vecHits[h].dRow - vecCav[c].y());
+            if (d < dBest) { dBest = d; nBest = c; }
+        }
+        if (nBest < 0 || !(dBest <= dTol)) { a.vecOutside << h; continue; }   // 没有穴 / 超出容差（NaN 位置也在这里）：穴位外
+        if (a.vecHitOfCavity[nBest] >= 0) {                                  // 最近的穴已被分数更高的占了：重复
+            ++a.vecDup[nBest];
+            a.vecOutside << h;
+            continue;
+        }
+        a.vecHitOfCavity[nBest] = h;   // 归位
+        ++a.nFilled;
+    }
+    return a;
+}
+
+// 20260928 ZJH 按穴对齐：lstPerHit 是按找到的顺序排的逐个值，返回长度 = 穴位数的列表，空穴写无效 QVariant（R9；⑤a 的占位约定）
+inline QVariantList aligned(const Assign& a, const QVariantList& lstPerHit) {
+    QVariantList lst;
+    for (int h : a.vecHitOfCavity) lst << ((h >= 0 && h < lstPerHit.size()) ? lstPerHit.at(h) : QVariant());
+    return lst;
+}
+
+// 20260928 ZJH cavityFilled（instance 轴 Bool）：引擎据此判空穴（abi::kFieldCavityFilled）
+inline QVariantList filledList(const Assign& a) {
+    QVariantList lst;
+    for (int h : a.vecHitOfCavity) lst << (h >= 0);
+    return lst;
+}
+
+// 20260928 ZJH 穴位模式的输出一次写齐（R9）：逐个的列表按穴对齐（空穴无效值）、cavityFilled、有料穴数 filled、穴位外 outside；
+// count 写找到的全部（= filled + outside，用例钉住）。vecPerHit = （字段名, 按找到顺序的逐个值）
+inline void writeAligned(abi::ResultTable& table, const QString& strNode, const Assign& a,
+                         const QVector<QPair<QString, QVariantList>>& vecPerHit, int nFound) {
+    for (const auto& pr : vecPerHit) table.setScalar(strNode, pr.first, aligned(a, pr.second));   // instance 轴：长度 = 穴位数
+    table.setScalar(strNode, QLatin1String(abi::kFieldCavityFilled), filledList(a));
+    table.setScalar(strNode, QStringLiteral("filled"), {a.nFilled});
+    table.setScalar(strNode, QStringLiteral("outside"), {static_cast<int>(a.vecOutside.size())});
+    table.setScalar(strNode, QStringLiteral("count"), {nFound});
+}
+
+// 20260928 ZJH 第一个有料的穴 k0（标量与 base 取它，R9）；一个都没有 = -1
+inline int firstFilled(const Assign& a) {
+    for (int k = 0; k < a.vecHitOfCavity.size(); ++k) {
+        if (a.vecHitOfCavity[k] >= 0) return k;
+    }
+    return -1;
+}
+
+// 20260928 ZJH 检查项「有料穴数」：值 = 有料的穴数，限 [穴位数, 穴位数]；有空穴时 note「空：2、5 号」（通过 = 值在限内，R9）
+inline abi::CheckItem filledItem(const Assign& a, const QString& strSource) {
+    abi::CheckItem it;
+    const int nN = static_cast<int>(a.vecHitOfCavity.size());   // 穴位数
+    it.strName = QStringLiteral("有料穴数");
+    it.strSource = strSource;
+    it.dValue = a.nFilled;
+    it.dMin = nN;
+    it.dMax = nN;
+    it.bOk = abi::CheckItem::inRange(it.dValue, it.dMin, it.dMax);
+    QStringList lstEmpty;   // 空穴号（1 起）
+    for (int k = 0; k < nN; ++k) {
+        if (a.vecHitOfCavity[k] < 0) lstEmpty << QString::number(k + 1);
+    }
+    if (!lstEmpty.isEmpty()) it.strNote = QStringLiteral("空：%1 号").arg(lstEmpty.join(QStringLiteral("、")));
+    return it;
+}
+
+// 20260928 ZJH 检查项「穴位外」：值 = 穴位外的个数（重复 + 超出容差），上限 0；note 说清是哪种（「3 号穴有 2 个」「穴位外 1 个」）
+inline abi::CheckItem outsideItem(const Assign& a, const QString& strSource) {
+    abi::CheckItem it;
+    it.strName = QStringLiteral("穴位外");
+    it.strSource = strSource;
+    it.dValue = a.vecOutside.size();
+    it.dMax = 0.0;   // 下限不限（缺省 -1e9 哨兵）
+    it.bOk = abi::CheckItem::inRange(it.dValue, it.dMin, it.dMax);
+    QStringList lstWhy;   // 原因
+    int nDup = 0;         // 重复的个数合计
+    for (int k = 0; k < a.vecDup.size(); ++k) {
+        if (a.vecDup[k] <= 0) continue;
+        lstWhy << QStringLiteral("%1 号穴有 %2 个").arg(k + 1).arg(a.vecDup[k] + 1);   // 归上的 1 个 + 重复的
+        nDup += a.vecDup[k];
+    }
+    const int nFar = static_cast<int>(a.vecOutside.size()) - nDup;   // 超出容差的
+    if (nFar > 0) lstWhy << QStringLiteral("穴位外 %1 个").arg(nFar);
+    it.strNote = lstWhy.join(QStringLiteral("；"));
+    return it;
+}
+
+// 20260928 ZJH 穴位叠加（R9，Ruling ⑤b-ah：三种语义色、靠文字区分）：每一穴一个圈（半径 = 容差）+ 号码——有料的按这一穴的结论着色
+//（vecCavOk[k]，没给按合格），空穴红圈、号码后加「空」；穴位外的个在它的位置标红字「外」（它的轮廓 / 框算子照常画）
+inline QVariantList overlays(const QVector<Pt>& vecCav, const Assign& a, const QVector<Hit>& vecHits, double dTol, const QVector<bool>& vecCavOk) {
+    QVariantList lst;
+    for (int k = 0; k < vecCav.size(); ++k) {
+        const bool bFilled = a.vecHitOfCavity.value(k, -1) >= 0;
+        const bool bOk = bFilled && vecCavOk.value(k, true);
+        abi::OverlayItem ring;   // 穴位圈
+        ring.kind = abi::OverlayKind::Circle;
+        ring.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        ring.dRow = vecCav[k].y();
+        ring.dCol = vecCav[k].x();
+        ring.dRadius = dTol;
+        lst << ring.toVariant();
+        abi::OverlayItem tag;    // 号码（空穴补「空」）
+        tag.kind = abi::OverlayKind::Text;
+        tag.color = ring.color;
+        tag.pts = {Pt(vecCav[k].x() + dTol * 0.7, vecCav[k].y() - dTol * 0.7)};   // 圈的右上角，不压住件
+        tag.strText = bFilled ? QString::number(k + 1) : QStringLiteral("%1 空").arg(k + 1);
+        lst << tag.toVariant();
+    }
+    for (int h : a.vecOutside) {
+        if (h < 0 || h >= vecHits.size()) continue;
+        abi::OverlayItem tag;    // 穴位外的个：红字「外」
+        tag.kind = abi::OverlayKind::Text;
+        tag.color = abi::OverlayColor::Ng;
+        tag.pts = {Pt(vecHits[h].dCol, vecHits[h].dRow)};
+        tag.strText = QStringLiteral("外");
+        lst << tag.toVariant();
+    }
+    return lst;
+}
+
+}   // namespace quartz::tools::cavity

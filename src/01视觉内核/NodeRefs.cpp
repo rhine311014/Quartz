@@ -324,6 +324,7 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
     static const QVector<BaseFollowSpec> s_vec = {
         {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
         {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
+        {QStringLiteral("NccMatch"), QStringLiteral("cavities"), {}},                                   // 20260928 ZJH ⑤b P5b：示教了穴位时穴位跟随基准（R9）
         {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
         {QStringLiteral("Caliper"), QString(), {}},
         {QStringLiteral("FindCircle"), QString(), {}},
@@ -347,12 +348,16 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
 }
 
 bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    // 20260928 ZJH ⑤b P5b：同一类型可以登记多条，任一条满足就读（原先第一条就定了）
     for (const BaseFollowSpec& spec : baseFollowerSpecs()) {
         if (spec.strType != strType) continue;
         if (spec.strDependKey.isEmpty()) return true;   // 无条件跟随
-        return spec.lstWhen.contains(effectiveRefValue(strType, params, spec.strDependKey, pRegistry));   // 有效值在取值集里才读
+        const QString strValue = effectiveRefValue(strType, params, spec.strDependKey, pRegistry).trimmed();   // 依赖键的有效值
+        const bool bHit = spec.lstWhen.isEmpty() ? (!strValue.isEmpty() && strValue != QLatin1String("[]"))   // 有内容就读（cavities）
+                                                 : spec.lstWhen.contains(strValue);                            // 有效值在取值集里才读
+        if (bHit) return true;
     }
-    return false;   // 没登记：不读基准
+    return false;   // 没登记 / 条件都不满足：不读基准
 }
 
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax) {

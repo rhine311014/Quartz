@@ -395,6 +395,8 @@ add_executable(quartz_tests
     TestInstanceRegions.cpp
     # 20260928 ZJH ⑤b P2：引擎逐个执行（隔离、按发出者换基准、写回、合并报告、没有可测、停止 / 截止 / 单跑；真形状匹配 + 真卡尺端到端）
     TestPerInstanceEngine.cpp
+    # 20260928 ZJH ⑤b P5b：固定穴位的共用几何（解析、容差、归位、对齐、两项检查、叠加）与跟随基准的多条登记
+    TestCavityAssign.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
@@ -542,6 +544,8 @@ add_executable(quartz_tests
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
 target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测 ${CMAKE_SOURCE_DIR}/src/10应用/存储)
+# 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成

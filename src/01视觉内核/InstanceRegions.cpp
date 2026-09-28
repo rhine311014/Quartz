@@ -133,8 +133,10 @@ const QVector<QPair<QString, QString>>& instanceViewFields(const QString& strTyp
 
 const QStringList& instanceNodeLevelFields() {
     // 20260928 ZJH 与个无关：个数 / 找没找到 / 节点结论 / 检查项 / 叠加；形变的 hom（只有第 1 个的 9 个数）在视图里写空（区内没有读 hom 的算子）
+    // 20260928 ZJH ⑤b P5b：固定穴位的各穴有料（cavityFilled，instance 轴但没有「这一个的」标量）、有料穴数、穴位外——整件的事，视图不改
     static const QStringList s_lst = {QStringLiteral("count"), QStringLiteral("found"), QStringLiteral("ok"), QStringLiteral("items"),
-                                      QStringLiteral("overlay"), QStringLiteral("hom")};
+                                      QStringLiteral("overlay"), QStringLiteral("hom"), QStringLiteral("cavityFilled"),
+                                      QStringLiteral("filled"), QStringLiteral("outside")};
     return s_lst;
 }
 

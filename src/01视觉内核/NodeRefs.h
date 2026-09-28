@@ -109,10 +109,11 @@ QString renamedResultKey(const QString& strKey, const QString& strOld, const QSt
 // 取值集里才读（依赖键空 = 一直读）。连线只定执行顺序，基准沿首前驱链接力、不写在任何参数里——上游是能找到多个的实例源时，
 // 跟随它的节点只按排第 1 的那个去量，其余的没量，而且没有任何引用能让体检看见。
 // **新算子读 ctx.hoBase 必须来这里登记**（写进 src/06检测工具/README.md 检查清单）；TestFieldDecl 扫算子源码对账，漏登记会红
+// 20260928 ZJH ⑤b P5b（R9）：同一类型可以登记多条，任一条满足就读（形状匹配「指定区域」或「示教了穴位」）
 struct BaseFollowSpec {
     QString     strType;        // 算子类型名（staticTypeName）
     QString     strDependKey;   // 读不读基准取决于哪个参数；空 = 一直读
-    QStringList lstWhen;        // 依赖键取这些值时才读
+    QStringList lstWhen;        // 依赖键取这些值时才读；空（且依赖键不空）= 依赖键「有内容」就读（非空、不是空数组 []——cavities 这类列表参数）
 };
 const QVector<BaseFollowSpec>& baseFollowerSpecs();
 // 这个节点此刻读不读基准（参数没写的键按规格缺省；pRegistry 为空时没写的键当空串）

@@ -371,10 +371,11 @@ TEST_CASE("⑤b 源的第 i 个视图: 三个匹配的视图表与输出声明�
             CHECK(pList->bMultiRow);
             CHECK(pList->strAxis == QStringLiteral("instance"));
         }
-        // 声明 → 视图表：每个 instance 列表都在视图表里（否则区内读它的标量会拿到第 1 个）
+        // 声明 → 视图表：每个 instance 列表都在视图表里（否则区内读它的标量会拿到第 1 个）；
+        // 20260928 ZJH ⑤b P5b：节点级的列表（固定穴位的各穴有料 cavityFilled：没有「这一个的」标量）除外
         for (const abi::FieldDesc& fd : vecFields) {
             if (fd.strAxis != QStringLiteral("instance")) continue;
-            bool bFound = false;
+            bool bFound = instanceNodeLevelFields().contains(fd.strName);
             for (const auto& pr : vecView) bFound = bFound || pr.second == fd.strName;
             CHECK_MESSAGE(bFound, fd.strName.toStdString());
         }
