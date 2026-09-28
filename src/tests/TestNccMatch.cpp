@@ -353,3 +353,150 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     CHECK(rig.n("count") == 1);
     CHECK_FALSE(rig.b("ok"));
 }
+
+// 20260928 ZJH HALCON 优化段 1（TDD）：create_ncc_model / find_ncc_model 只收**单通道**图（26.05 文档：singlechannelimage），
+// 此前 NCC 节点两侧都没转灰度——彩色参考图训练失败、彩色输入图查找报 #3359「Wrong number of image channels」（基准 B1 实测）。
+// 修法与形状匹配 / 二值化 / 边缘图等节点同一口径：多通道先 Rgb1ToGray。三通道同值的合成图转灰度后与原灰度图逐像素一致，
+// 所以位姿与分数的期望值可以照抄灰度用例
+TEST_CASE("灰度匹配: 彩色参考图能训练、彩色输入图能查找（多通道先转灰度，不再报 #3359）") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("rgb");                         // 20260928 ZJH 用例独占的临时目录，DirGuard 收尾删除
+    DirGuard guard{strDir};
+    const HImage imgGray = synthPart();                              // 灰度合成件：位姿 (115,120)、角 0
+    const HImage imgRgb = imgGray.Compose3(imgGray, imgGray);        // 三通道同值：转灰度后与 imgGray 一致
+    REQUIRE(imgRgb.CountChannels() == 3);
+    const QString strRefRgb = strDir + QStringLiteral("/ref_rgb.png");
+    imgRgb.WriteImage("png", 0, strRefRgb.toStdString().c_str());   // 彩色参考图落盘（PNG 三通道）
+    ParamSet ps;
+    QString strErr;
+    ps.set("refImage", strRefRgb);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+    // 第一次 applyParams、不给 modelFile、有参考图 ⇒ 当场训练（applyParams 第三支）。修复前：训练失败（通道数不对）
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(imgRgb, "灰度匹配");                                     // 输入图同样是三通道
+    // 修复前：FindNccModel 抛 #3359 → Failed
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+    CHECK(rig.b("found"));
+    CHECK(rig.d("row") == doctest::Approx(115.0).epsilon(0.01));
+    CHECK(rig.d("col") == doctest::Approx(120.0).epsilon(0.01));
+    CHECK(rig.d("score") > 0.95);
+    CHECK(rig.b("ok"));
+    // 灰度参考图训的模型 + 彩色输入图：查找侧单独也要转（两侧互不依赖）
+    std::unique_ptr<ITool> pTool2 = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool2);
+    const QString strRefGray = strDir + QStringLiteral("/ref_gray.png");
+    imgGray.WriteImage("png", 0, strRefGray.toStdString().c_str());
+    ps.set("refImage", strRefGray);
+    REQUIRE_MESSAGE(pTool2->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig2(imgRgb, "灰度匹配2");
+    REQUIRE_MESSAGE(pTool2->run(rig2.ctx) == ToolStatus::Ok, rig2.ctx.strError.toStdString());
+    CHECK(rig2.b("found"));
+    CHECK(rig2.d("score") > 0.95);
+}
+
+// 20260928 ZJH HALCON 优化段 2：搜索区域 + 单帧查找上限（「超大图像形状匹配提速」一文的 ROI 裁剪与节拍兜底，落到 NCC）。
+// 照五件事：① 规格缺省 = 老行为（full / 0，查找上限隐藏）；② 限域只找框内那件、搜索框以 Info 色追加在叠加层最后；
+// ③ 框在图外 / 框里没件都是「未找到」（Ok 状态、点名原因、照画搜索框），不是 Failed；④ 超时按「未找到」并点名该调哪个钮；
+// ⑤ 三个新键随配方存取恒等
+TEST_CASE("灰度匹配: 搜索区域只找框内、框在图外按未找到、查找超时按未找到，新键存取恒等") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool);
+    // ① 规格：缺省值与层级
+    bool bSawMode = false, bSawRoi = false, bSawTimeout = false;
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strKey == QStringLiteral("searchMode")) { bSawMode = true; CHECK(s.varDefault.toString() == QStringLiteral("full")); CHECK(s.tier == ParamTier::Field); }
+        if (s.strKey == QStringLiteral("searchRoi")) { bSawRoi = true; CHECK(s.strDependKey == QStringLiteral("searchMode")); }
+        if (s.strKey == QStringLiteral("timeoutMs")) { bSawTimeout = true; CHECK(s.varDefault.toInt() == 0); CHECK(s.tier == ParamTier::Hidden); }
+    }
+    CHECK(bSawMode); CHECK(bSawRoi); CHECK(bSawTimeout);
+    const QString strDir = tempDir("search");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    QString strErr;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("numMatches", 0);   // 找全部：整幅时两件都该出来，限域后只剩框里那件
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    HImage two;                // 两份件：左件中心 (115,120)、右件中心 (115,360)——同「numMatches=2」用例的造法
+    two.GenImageConst("byte", 480, 240);
+    two = two.ScaleImage(0.0, 90.0);
+    two = paintPart(two, 0.0, 0.0);
+    two = paintPart(two, 0.0, 240.0).GaussFilter(3);
+    Rig rig(two, "灰度匹配");
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);   // 缺省整幅：两件
+    CHECK(rig.n("count") == 2);
+    // ② 限域：框住右件（中心 (115,360) 在框内），只找到它；搜索框是叠加层最后一项、Info 色
+    ps.set("searchMode", QStringLiteral("roi"));
+    ps.set("searchRoi", roi(40, 250, 190, 470));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+    CHECK(rig.b("found"));
+    CHECK(rig.n("count") == 1);
+    CHECK(rig.d("col") == doctest::Approx(360.0).epsilon(0.01));
+    CHECK(rig.d("row") == doctest::Approx(115.0).epsilon(0.01));
+    {
+        const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
+        REQUIRE(ov.size() == 2);                              // 一个实例框 + 一个搜索框（只有一件时不标序号）
+        CHECK(ov[0].color == OverlayColor::Ok);               // 第 0 项仍是第 0 个实例（着色约定不被搜索框打乱）
+        CHECK(ov.back().color == OverlayColor::Info);
+        CHECK(ov.back().kind == OverlayKind::Rect);
+    }
+    // ③a 框整个在图外：未找到、Ok 状态、点名原因、照画搜索框
+    ps.set("searchRoi", roi(1000, 1000, 1100, 1100));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("count") == 0);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("图外")));
+    CHECK_FALSE(rig.b("ok"));                                  // countMin 缺省 1：找不到判 NG
+    CHECK(overlaysFromList(rig.lst("overlay")).size() == 1);
+    // ③b 框在图上但框里没有件的中心：未找到（不是 Failed），同样画框
+    ps.set("searchRoi", roi(0, 200, 40, 280));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.ctx.strError.contains(QStringLiteral("未找到")));
+    CHECK(overlaysFromList(rig.lst("overlay")).size() == 1);
+    // ⑤ 三个新键随配方存取恒等
+    {
+        QJsonObject o1, o2;
+        pTool->save(o1);
+        CHECK(o1.value(QStringLiteral("searchMode")).toString() == QStringLiteral("roi"));
+        CHECK(o1.value(QStringLiteral("searchRoi")).toObject().value(QStringLiteral("c1")).toDouble() == doctest::Approx(200.0));
+        CHECK(o1.contains(QStringLiteral("timeoutMs")));
+        std::unique_ptr<ITool> pCopy = registry.create(QStringLiteral("NccMatch"));
+        REQUIRE(pCopy);
+        pCopy->load(o1);
+        pCopy->save(o2);
+        CHECK(o1 == o2);
+    }
+    // ④ 超时：纹理大图 + ±180° + 两层金字塔 + 最低分 0.1，1 ms 上限必然截断（同形状匹配「超时抛 9400」用例的思路）。
+    // 节点层面的契约：Ok 状态（业务「未找到」）、错误文案点名「超时」与该动哪个钮、不是 Failed
+    std::unique_ptr<ITool> pSlow = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pSlow);
+    ParamSet psSlow;
+    psSlow.set("refImage", strRef);
+    psSlow.set("modelRoi", roi(60, 60, 170, 180));
+    psSlow.set("angleStart", -180.0); psSlow.set("angleExtent", 360.0);
+    psSlow.set("numLevels", 2);
+    psSlow.set("minScore", 0.1);
+    psSlow.set("numMatches", 0);
+    psSlow.set("timeoutMs", 1);
+    REQUIRE_MESSAGE(pSlow->applyParams(psSlow, &strErr), strErr.toStdString());
+    HImage noise;
+    noise.GenImageConst("byte", 1500, 1500);
+    noise = noise.ScaleImage(0.0, 128.0).AddNoiseWhite(40.0).MeanImage(3, 3);   // 有纹理：NCC 在平坦区无定义，纹理图才有大量候选要算
+    Rig rigSlow(noise, "灰度匹配慢");
+    REQUIRE_MESSAGE(pSlow->run(rigSlow.ctx) == ToolStatus::Ok, rigSlow.ctx.strError.toStdString());
+    CHECK_FALSE(rigSlow.b("found"));
+    CHECK(rigSlow.ctx.strError.contains(QStringLiteral("超时")));
+    CHECK(rigSlow.ctx.strError.contains(QStringLiteral("角度范围")));
+}

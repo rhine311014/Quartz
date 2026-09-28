@@ -32,14 +32,10 @@ HalconCpp::HImage toByte(const HalconCpp::HImage& hoReal, bool bStretch, bool bZ
 // **宽度为奇数时先裁掉最右一列**：rft_generic 是实数快速变换，对奇数宽度的处理与滤波器生成的
 // Width 对不上会抛异常；宁可少一列，也不要在这里换算子（fft_generic 要复数图，慢一倍）。
 // 裁掉的那一列在输出里用最近一列补回去，图幅保持不变，下游 ROI 不用重摆
-HalconCpp::HImage fftFilter(const HalconCpp::HImage& img, const SurfaceTextureParams& p) {
-    const Hlong nW0 = img.Width(), nH = img.Height();
-    const bool bOdd = (nW0 % 2) != 0;
-    const Hlong nW = bOdd ? nW0 - 1 : nW0;
-    const HalconCpp::HImage hoIn = bOdd ? img.CropRectangle1(0, 0, nH - 1, nW - 1) : img;
-    const HalconCpp::HImage hoFft = hoIn.RftGeneric(HalconCpp::HString("to_freq"), HalconCpp::HString("none"),
-                                                    HalconCpp::HString("complex"), nW);
-    HalconCpp::HImage hoFilter;
+// 20260928 ZJH HALCON 优化段 5：滤波器生成从 fftFilter 里拆出来，好让节点按键缓存（SurfaceTextureTool::fftFilterFor）。
+// nW / nH 是**偶数化之后**的图幅（与 rft_generic 的 Width 一致），生成逻辑逐字未改
+HalconCpp::HImage makeFftFilter(const SurfaceTextureParams& p, Hlong nW, Hlong nH) {
+    HalconCpp::HImage hoFilter;   // rft 布局的频域滤波器（real 图，(nW/2+1)×nH）
     const QString strMode = p.mode();
     if (strMode == QLatin1String("fftLowpass")) {
         hoFilter.GenGaussFilter(p.fftSigma(), p.fftSigma(), 0.0, HalconCpp::HString("none"), HalconCpp::HString("rft"), nW, nH);
@@ -52,6 +48,21 @@ HalconCpp::HImage fftFilter(const HalconCpp::HImage& img, const SurfaceTexturePa
     } else {
         hoFilter.GenSinBandpass(p.sinFrequency(), HalconCpp::HString("none"), HalconCpp::HString("rft"), nW, nH);
     }
+    return hoFilter;   // 由调用方缓存
+}
+
+// 20260928 ZJH 频域图幅偶数化：rft_generic 对奇数宽度与滤波器 Width 对不上（见下面 fftFilter 的注释），统一裁到偶数。
+// 单独成函数：run() 取缓存滤波器时要先知道偶数化后的宽，与 fftFilter 里用的必须是同一个值
+Hlong fftEvenWidth(Hlong nW0) { return (nW0 % 2) != 0 ? nW0 - 1 : nW0; }
+
+HalconCpp::HImage fftFilter(const HalconCpp::HImage& img, const HalconCpp::HImage& hoFilter) {
+    const Hlong nW0 = img.Width(), nH = img.Height();
+    const bool bOdd = (nW0 % 2) != 0;
+    const Hlong nW = fftEvenWidth(nW0);
+    const HalconCpp::HImage hoIn = bOdd ? img.CropRectangle1(0, 0, nH - 1, nW - 1) : img;
+    const HalconCpp::HImage hoFft = hoIn.RftGeneric(HalconCpp::HString("to_freq"), HalconCpp::HString("none"),
+                                                    HalconCpp::HString("complex"), nW);
+    // 20260928 ZJH HALCON 优化段 5：滤波器由调用方给（节点缓存），不再每帧生成
     const HalconCpp::HImage hoConv = hoFft.ConvolFft(hoFilter);
     HalconCpp::HImage hoOut = hoConv.RftGeneric(HalconCpp::HString("from_freq"), HalconCpp::HString("n"),
                                                 HalconCpp::HString("real"), nW);
@@ -74,6 +85,19 @@ QVector<abi::FieldDesc> SurfaceTextureTool::outputFields() const {
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
             listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
+}
+
+// 20260928 ZJH HALCON 优化段 5：取当前键的滤波器，键变了才重建。先生成、成功后才改键与缓存——生成抛异常时缓存保持原状，
+// 下一帧同样的键会再试一次，不会拿一张与键对不上的旧滤波器去算。每个算子实例只被一条线程使用（工位线程或本地执行器），无需加锁
+const HalconCpp::HImage& SurfaceTextureTool::fftFilterFor(Hlong nW, Hlong nH) {
+    const FftFilterKey key{m_params.mode(), m_params.fftSigma(), m_params.fftSigmaHigh(), m_params.sinFrequency(), nW, nH};
+    if (!m_bFftFilterValid || !(key == m_fftKey)) {
+        HalconCpp::HImage hoNew = makeFftFilter(m_params, nW, nH);   // 可能抛 HException，由 run() 的 catch 兜住
+        m_hoFftFilter = hoNew;
+        m_fftKey = key;
+        m_bFftFilterValid = true;
+    }
+    return m_hoFftFilter;   // 引用在下一次 fftFilterFor 之前一直有效（本帧内只取一次）
 }
 
 abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
@@ -99,7 +123,9 @@ abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
         HalconCpp::HImage hoOut = img;
         if (strMode == QLatin1String("fftLowpass") || strMode == QLatin1String("fftDoG") || strMode == QLatin1String("fftSin")) {
             const bool bZeroMean = strMode != QLatin1String("fftLowpass");   // 带通类是零均值
-            hoOut = toByte(fftFilter(img, m_params), bStretch, bZeroMean);
+            // 20260928 ZJH HALCON 优化段 5：滤波器取缓存（键 = 档位 + 频域参数 + 偶数化图幅），键变才重建
+            const HalconCpp::HImage& hoFilter = fftFilterFor(fftEvenWidth(img.Width()), img.Height());
+            hoOut = toByte(fftFilter(img, hoFilter), bStretch, bZeroMean);
         } else if (strMode == QLatin1String("laws")) {
             // texture_laws 对 byte 输入出 byte（Shift 已把响应压进量程），拉满量程是可选的再加强
             hoOut = img.TextureLaws(HalconCpp::HString(m_params.lawsFilter().toUtf8().constData()),

@@ -89,12 +89,14 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
                 HalconCpp::HTuple htDev;
                 const HalconCpp::HTuple htMean = reg.Intensity(img, &htDev);
                 if (htMean.Length() > 0) { dMean = htMean[0].D(); dDev = htDev[0].D(); }
-                // 削顶与压黑：两次阈值再与 ROI 求交。**两条各出各的**，不合成一个「曝光分」——
+                // 削顶与压黑：**两条各出各的**，不合成一个「曝光分」——
                 // 一个分数说不清该把光调大还是调小，而这两条的处理方向正好相反
-                const HalconCpp::HRegion hoHi =
-                    img.Threshold(static_cast<double>(m_params.highLevel()), 255.0).Intersection(reg);
-                const HalconCpp::HRegion hoLo =
-                    img.Threshold(0.0, static_cast<double>(m_params.lowLevel())).Intersection(reg);
+                // 20260928 ZJH HALCON 优化段 6（「ROI 裁剪」同一思路）：此前是整幅阈值两次再与 ROI 求交，现在先 reduce_domain 到 ROI 再阈值。
+                // 两者结果逐像素相同：reduce_domain 的新 domain = 原 domain ∩ ROI，threshold 只在 domain 内取点。
+                // 20 MP、1/16 区域：0.97 ms → 0.13 ms（会话基准 B4，面积逐位相同）
+                const HalconCpp::HImage imgRoi = img.ReduceDomain(reg);
+                const HalconCpp::HRegion hoHi = imgRoi.Threshold(static_cast<double>(m_params.highLevel()), 255.0);
+                const HalconCpp::HRegion hoLo = imgRoi.Threshold(0.0, static_cast<double>(m_params.lowLevel()));
                 HalconCpp::HTuple htR, htC;
                 const HalconCpp::HTuple htAreaHi = hoHi.AreaCenter(&htR, &htC);
                 const HalconCpp::HTuple htAreaLo = hoLo.AreaCenter(&htR, &htC);

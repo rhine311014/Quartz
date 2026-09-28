@@ -45,6 +45,36 @@ void VariationCompareTool::resetModel() {
     m_nTrainCount = 0;
     m_nModelW = 0;
     m_nModelH = 0;
+    m_bPreparedKeyValid = false;   // 20260928 ZJH 段 8：模型没了，记下的阈值键随之作废
+}
+
+// 20260928 ZJH HALCON 优化段 8：当前参数对应的阈值键。不分开时过暗两项归零——
+// 那两项此时不参与 prepare，改了也不该触发一次重新 prepare
+VariationCompareTool::ThresholdKey VariationCompareTool::currentThresholdKey() const {
+    ThresholdKey k;
+    k.dAbs = m_params.absThreshold();
+    k.dVar = m_params.varThreshold();
+    k.bSplit = m_params.splitDark();
+    if (k.bSplit) {
+        k.dAbsDark = m_params.absThresholdDark();
+        k.dVarDark = m_params.varThresholdDark();
+    }
+    return k;
+}
+
+// 20260928 ZJH HALCON 优化段 8：按当前参数 prepare。分开时两个阈值都传两值元组 [过亮, 过暗]
+// （prepare_variation_model 文档：AbsThreshold / VarThreshold 各 1 或 2 个值，[0] 管过亮、[1] 管过暗）；
+// 先 prepare 成功再记键——抛异常时键保持原状，下一帧会再试
+void VariationCompareTool::prepareThresholds() {
+    const ThresholdKey key = currentThresholdKey();
+    HalconCpp::HTuple htAbs(key.dAbs), htVar(key.dVar);   // 过亮（不分开时两个方向共用）
+    if (key.bSplit) {
+        htAbs.Append(key.dAbsDark);                        // 第二个元素 = 过暗
+        htVar.Append(key.dVarDark);
+    }
+    m_model.PrepareVariationModel(htAbs, htVar);
+    m_preparedKey = key;
+    m_bPreparedKeyValid = true;
 }
 
 bool VariationCompareTool::applyParams(const abi::ParamSet& params, QString* pErr) {
@@ -179,6 +209,9 @@ bool VariationCompareTool::loadAssets(QString* pErr) {
     m_bModelAlignByBase = bSavedAlign;
     m_bTraining = false;
     m_bReady = true;
+    // 20260928 ZJH 段 8：.vam 里烤的是**训练当时**的阈值；作废记下的键，下一次比对前按当前配方的阈值重新 prepare
+    // （会话基准 B6：装载后的模型重新 prepare 立即生效）。不作废的话，若上一个模型记下的键恰好等于当前参数，就会漏掉这一次
+    m_bPreparedKeyValid = false;
     return true;
 }
 
@@ -216,7 +249,7 @@ bool VariationCompareTool::trainFromFolder(QString* pErr) {
         m_model.TrainVariationModel(img);
         ++m_nTrainCount;
     }
-    m_model.PrepareVariationModel(m_params.absThreshold(), m_params.varThreshold());
+    prepareThresholds();   // 20260928 ZJH 段 8：统一出口（含亮暗分开），并记下这套阈值
     m_bModelAlignByBase = m_params.alignByBase();
     m_bReady = true;
     return true;
@@ -238,6 +271,11 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
+    // 20260928 ZJH HALCON 优化段 7：本帧有没有**改动过模型**（文件夹训练 / 逐帧累加 / 完成训练）。
+    // 只有改动过，异常才让模型「状态不明」、需要作废；比对阶段（compare_variation_model 只读模型）抛的异常——
+    // 例如相机切到 Mono10/12 送来 16 位图报 #9001——模型完好，作废它只会让节点永久停在「尚未示教」
+    // （文件装载的模型更糟：m_strLoadedFrom 未变，永远不会再重装）。声明在 try 外：catch 要读它
+    bool bModelTouched = false;
     try {
         const HalconCpp::HImage imgRaw = table.image(m_params.imageFrom());
         // 20260913 ZJH 对位：差分比对是**逐像素**比，来料偏一点就满屏差异。缺省按基准把图摆正到
@@ -271,6 +309,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         if (m_bPendingClear) { m_bPendingClear = false; resetModel(); }
         if (m_bPendingFolder) {
             m_bPendingFolder = false;
+            bModelTouched = true;   // 20260928 ZJH 段 7：文件夹训练会重建模型
             if (!trainFromFolder(&ctx.strError) || !saveAssets(&ctx.strError)) {
                 table.setScalar(ctx.strNode, QStringLiteral("trainCount"), {m_nTrainCount});
                 return abi::ToolStatus::ConfigError;
@@ -278,6 +317,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         }
         if (m_bPendingTrain) {
             m_bPendingTrain = false;
+            bModelTouched = true;   // 20260928 ZJH 段 7：逐帧累加会改模型（create / train_variation_model）
             if (!m_bTraining) {
                 // 20260913 ZJH 模型与图幅**死绑**：用第一帧的尺寸 create。
                 // create_variation_model(Width, Height, Type, Mode) —— 宽在前
@@ -296,11 +336,12 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         }
         if (m_bPendingFinish) {
             m_bPendingFinish = false;
+            bModelTouched = true;   // 20260928 ZJH 段 7：完成训练会改模型（prepare_variation_model）
             if (m_nTrainCount == 0) {
                 ctx.strError = QStringLiteral("还没有训练过任何一帧，无法完成训练：请先送 OK 件点「训练」");
                 return abi::ToolStatus::ConfigError;
             }
-            m_model.PrepareVariationModel(m_params.absThreshold(), m_params.varThreshold());
+            prepareThresholds();   // 20260928 ZJH 段 8：统一出口（含亮暗分开），并记下这套阈值
             m_bModelAlignByBase = m_params.alignByBase();
             m_bReady = true;
             if (!saveAssets(&ctx.strError)) {
@@ -333,8 +374,39 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
                                .arg(m_nModelW).arg(m_nModelH).arg(nImgW).arg(nImgH);
             return abi::ToolStatus::ConfigError;
         }
+        // 20260928 ZJH HALCON 优化段 8：阈值与上次 prepare 的不一致（属性表刚调过，或模型刚从文件装载）就重新 prepare——
+        // 调阈值即时生效，不必重训。prepare 会改模型：**prepare 途中**抛异常才算模型状态不明（按段 7 作废）；
+        // prepare 成功后把标记恢复原值——否则「刚装载、第一帧就是坏帧」会在比对阶段又把完好的模型作废，段 7 的问题换个入口回来
+        if (!m_bPreparedKeyValid || !(currentThresholdKey() == m_preparedKey)) {
+            const bool bTouchedBefore = bModelTouched;   // 本帧此前是否已动过模型（训练态迁移）
+            bModelTouched = true;
+            prepareThresholds();
+            bModelTouched = bTouchedBefore;
+        }
+        // 20260928 ZJH HALCON 优化段 9：可选检测区——**只限比对、不限训练**（训练用的是上面的 img，模型照样学整幅）。
+        // 框在标准件坐标里：img 已按基准摆正（或上游已校正），框不再过基准系；reduce_domain 的新 domain = 原 domain（摆正后的有效区）∩ 框
+        HalconCpp::HImage imgCmp = img;                 // 真正拿去比对的图（限域时 domain 缩到框内）
+        const bool bInspectRoi = m_params.inspectMode() == QStringLiteral("roi");
+        double dInspectArea = 0.0;                      // 限域时实际比对的面积：「面积占比」的分母
+        QVector<abi::OverlayItem> ovInspect;            // 检测框叠加（Info 色），追加在缺陷轮廓之后
+        if (bInspectRoi) {
+            const VcRect1 r = m_params.inspectRoi();
+            HalconCpp::HRegion regInspect;
+            regInspect.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
+            imgCmp = img.ReduceDomain(regInspect);
+            double dDomRow = 0.0, dDomCol = 0.0;
+            dInspectArea = static_cast<double>(imgCmp.GetDomain().AreaCenter(&dDomRow, &dDomCol));
+            ovInspect.push_back(rectOverlay((r.dR1 + r.dR2) * 0.5, (r.dC1 + r.dC2) * 0.5, 0.0,
+                                            std::abs(r.dC2 - r.dC1) * 0.5, std::abs(r.dR2 - r.dR1) * 0.5));
+            // 框整个在图外（或只落在摆正后空出的那条带里）：比对域为空，**绝不能悄悄出「0 个缺陷、合格」**——报配置错误并画出框
+            if (dInspectArea <= 0.0) {
+                ctx.strError = QStringLiteral("检测区域在图外或为空：请检查「检测区域」是否画在图上（按标准件坐标画）");
+                table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovInspect));
+                return abi::ToolStatus::ConfigError;
+            }
+        }
 
-        const HalconCpp::HRegion hoRaw = m_model.CompareVariationModel(img);
+        const HalconCpp::HRegion hoRaw = m_model.CompareVariationModel(imgCmp);
         // ---- 收口：清噪 → 连通域 → 面积筛 → 统计。顺序有意义——开运算必须在 connection 之前，
         // 先删碎点再数个数，才不会把噪点数进来（与斑点同一条约定）。
         // **不与斑点共用一份收口代码**：斑点的检查项名与顺序和这里不同，共用会互相拖累 ----
@@ -356,8 +428,10 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
             dRowMax = htRow[nMax].D();
             dColMax = htCol[nMax].D();
         }
-        // 比的是整幅图（本节点不带 ROI），占比的分母就是图幅面积
-        const double dAreaRatio = dAreaSum / (static_cast<double>(nImgW) * static_cast<double>(nImgH));
+        // 整幅比时占比的分母就是图幅面积（老口径逐位不变）；
+        // 20260928 ZJH 段 9：限域时分母是实际比对的面积——「框内有多大比例不一样」才是用户问的那个数
+        const double dAreaRatio = dAreaSum / (bInspectRoi ? dInspectArea
+                                                          : static_cast<double>(nImgW) * static_cast<double>(nImgH));
 
         // 20260913 ZJH **NaN 语义与量测类算子相反**：dAreaMax 是 NaN 表示「一个差异都没有」
         //（最好的结果），不是「量不出来」——挂了上限也判**合格**。别顺手统一成「NaN 判 NG」
@@ -391,6 +465,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
                 ov.push_back(it);
             }
         }
+        ov += ovInspect;   // 20260928 ZJH 段 9：检测框画在缺陷轮廓之后（整幅时为空，叠加层与老版本逐项相同）
 
         table.setScalar(ctx.strNode, QStringLiteral("count"), {nCount});
         table.setScalar(ctx.strNode, QStringLiteral("areaSum"), {dAreaSum});
@@ -422,8 +497,10 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         }
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        // 模型状态不明就作废，下一轮从头示教——半个模型比没有模型危险
-        resetModel();
+        // 模型状态不明就作废，下一轮从头示教——半个模型比没有模型危险。
+        // 20260928 ZJH HALCON 优化段 7：只有本帧**改动过模型**才算「状态不明」；比对阶段的异常（坏帧）模型完好，
+        // 本帧判 Failed、下一帧照常比对——此前一律作废，文件装载的模型从此永久「尚未示教」
+        if (bModelTouched) resetModel();
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }
