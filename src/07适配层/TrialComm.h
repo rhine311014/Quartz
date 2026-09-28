@@ -19,6 +19,7 @@
 #include "ICommAccess.h"
 
 #include <QByteArray>
+#include <QSet>
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
@@ -90,6 +91,10 @@ struct TrialCommPlan {
     std::shared_ptr<TrialLiveGate>    pGate;      // 与 pLive 成对：复位时置 bRevoked；pLive 为空时可空
     QString                           strActor;   // 派工那一刻的操作人（审计记在他头上——中途换人也不记错）
     TrialAuditFn                      fnAudit;    // 真发审计出口；空 = 写 Logger::instance().audit
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：这一轮可以真发的节点——只运行本节点 = 它自己，运行到此 = 它与它的上游；
+    // 空 = 不限（试跑一帧整条）。范围外的写 / 发只拦截并注明（同一轮顺带跑到的并行支路、执行器退化后多跑的节点）；读不改 PLC 状态，不受限。
+    // 执行器按**请求**（退化之前）算好填进来，请求方不用管
+    QSet<QString>                     setLiveNodes;
 };
 
 // 20260927 ZJH 这一轮是谁发起的：只有用户手点（试跑一帧 / 运行到此 / 只跑本节点）才可能真发；改参自动重跑、节点设置窗口、
@@ -129,8 +134,9 @@ public:
     bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override;
 
 private:
-    // 这一条通道这一刻能不能走真通道；不能时 pNote 写原因（从站 / 监听型主站 / 真发已关闭），纯拦截模式下为空
-    bool liveFor(const QString& strChannel, QString* pNote) const;
+    // 这一条通道这一刻能不能走真通道；不能时 pNote 写原因（从站 / 监听型主站 / 真发已关闭 / 不在这次点的范围里），纯拦截模式下为空。
+    // bOutput 真 = 写 / 发（受真发范围限制）；读不改 PLC 状态，不受范围限制
+    bool liveFor(const QString& strChannel, QString* pNote, bool bOutput) const;
     // 记一条并按记录的结论回填算子的错误文案，返回给算子的值
     bool record(TrialOutput out, QString* pErr);
     // 真发之后当场写一条审计（在试跑工作线程上；不依赖结果送回界面线程——程序退出、结果作废时字已经发出去了）

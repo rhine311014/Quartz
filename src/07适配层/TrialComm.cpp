@@ -106,11 +106,16 @@ TrialCommPlan makeTrialPlan(TrialOrigin origin, const TrialDryRunFn& fnDryRun, c
 TrialCommAccess::TrialCommAccess(TrialCommPlan plan, QString strStation)
     : m_plan(std::move(plan)), m_strStation(std::move(strStation)) {}
 
-bool TrialCommAccess::liveFor(const QString& strChannel, QString* pNote) const {
+bool TrialCommAccess::liveFor(const QString& strChannel, QString* pNote, bool bOutput) const {
     if (!m_plan.pLive) return false;   // 拦截模式：普通拦截，不写原因
     if (m_plan.pGate && m_plan.pGate->bRevoked.load()) {
         // 开关已弹起（产线启动、换型、换人、关开关、超时撤防……）：这一轮剩下的调用一律改走拦截
         if (pNote) *pNote = QStringLiteral("真发已关闭（开关已弹起），本条未发送");
+        return false;
+    }
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：写 / 发只给这次点的范围里的节点（并行支路、退化后多跑的节点只拦截）
+    if (bOutput && !m_plan.setLiveNodes.isEmpty() && !m_plan.setLiveNodes.contains(m_strNode)) {
+        if (pNote) *pNote = QStringLiteral("「%1」不在这次点的范围里（只真发所点节点及其上游），本条只拦截").arg(m_strNode);
         return false;
     }
     // 从站与监听型主站：试跑不开监听（原因由校验件给，它知道通道是哪种）
@@ -162,7 +167,7 @@ bool TrialCommAccess::writeWords(const QString& strChannel, int nAddress, const 
     if (m_plan.pLive) {
         InFlightGuard guard(m_plan.pGate.get());   // 先登记在途，再看撤销令牌
         QString strNote;
-        if (liveFor(strChannel, &strNote)) {
+        if (liveFor(strChannel, &strNote, true)) {
             out.bLive = true;
             out.bOk = m_plan.pLive->writeWords(strChannel, nAddress, words, &strErr);   // 真写
             if (!out.bOk) out.strError = strErr;
@@ -201,7 +206,7 @@ bool TrialCommAccess::sendBytes(const QString& strChannel, const QByteArray& dat
     if (m_plan.pLive) {
         InFlightGuard guard(m_plan.pGate.get());   // 先登记在途，再看撤销令牌
         QString strNote;
-        if (liveFor(strChannel, &strNote)) {
+        if (liveFor(strChannel, &strNote, true)) {
             out.bLive = true;
             out.bOk = m_plan.pLive->sendBytes(strChannel, data, &strErr);   // 真发：载荷交给通道，套壳由通道自己做（与上面算出来的上线字节同一协议配置）
             if (!out.bOk) out.strError = strErr;
@@ -240,7 +245,7 @@ bool TrialCommAccess::readWords(const QString& strChannel, int nAddress, int nCo
     QString strNote;   // 没真读的原因
     if (m_plan.pLive) {
         InFlightGuard guard(m_plan.pGate.get());   // 先登记在途，再看撤销令牌
-        if (liveFor(strChannel, &strNote)) {
+        if (liveFor(strChannel, &strNote, false)) {   // 20260929 ZJH ③ 修复：读不受真发范围限制
             out.bLive = true;
             out.bOk = m_plan.pLive->readWords(strChannel, nAddress, nCount, pOut, &strErr);   // 真读
             if (out.bOk) out.words = *pOut;

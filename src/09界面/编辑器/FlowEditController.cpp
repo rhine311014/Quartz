@@ -1322,7 +1322,9 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
-    runLocal(QString(), strNode, true, TrialOrigin::User);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换；20260927 ZJH ③ P3：手点
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01）：截止节点也给它自己——执行器判不能单跑时退回「运行到此」（LocalFlowRunner.h 的约定），
+    // 不再退成整条（原来截止节点空着，退化 = 整条跑，「试跑真发」开着时下游全部真发）；真发范围由执行器按请求定为只它自己
+    runLocal(strNode, strNode, true, TrialOrigin::User);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换；20260927 ZJH ③ P3：手点
 }
 
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin) {
@@ -1752,6 +1754,7 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
         QStringLiteral("打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。\n\n"
                        "· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；\n"
                        "· 只走能主动去连的主站通道，从站与监听型主站不开监听；\n"
+                       "· 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；\n"
                        "· 产线启动、换型、换人、退出调机、切工位，或 10 分钟没有真发，都会自动关闭。\n\n"
                        "确定打开吗？"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);   // 缺省「否」：回车不会误开

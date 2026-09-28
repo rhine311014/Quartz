@@ -1,6 +1,7 @@
 #pragma once
 #include "ParamSet.h"
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -42,6 +43,8 @@ public:
     const FlowNode* node(const QString& strName) const;
     FlowNode*       node(const QString& strName);
     QStringList     predecessors(const QString& strName) const;   // 20260903 ZJH 按 edges 里出现的顺序
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-02）：全部上游——沿连线往回走能到的节点（不含自己）；并行支路不算；认不出的名字给空
+    QSet<QString>   ancestorsOf(const QString& strName) const;
     // 20260903 ZJH pRegistry 为空时不检查类型（只看结构）；非空时每个节点的 type 必须已登记
     static bool        validate(const Flow& flow, const ToolRegistry* pRegistry, QString* pErr);
     // 20260903 ZJH Kahn 拓扑序：同一层按名字字典序，保证稳定；成环时返回空并在 pErr 列出环上节点

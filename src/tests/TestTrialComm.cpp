@@ -221,3 +221,39 @@ TEST_CASE("③ P3 试跑通信: makeTrialPlan——没注入校验件整个为�
     // 每次新建一份校验件（从站的试跑映像不跨请求共享）
     CHECK(makeTrialPlan(TrialOrigin::User, fnDryRun, nullptr, nullptr, false, false, QString()).pDryRun.get() != off.pDryRun.get());
 }
+
+// 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：真发只发这次点的范围里的节点（只运行本节点 = 它自己；运行到此 = 它与它的上游）；
+// 范围外的写 / 发只拦截并注明（同一轮顺带跑到的并行支路）；读不改 PLC 的状态，不受范围限制；范围空 = 不限（试跑一帧）
+TEST_CASE("③ 修复 试跑通信: 真发范围——范围里的写 / 发真发，范围外只拦截并注明；读不受限；范围空不限") {
+    auto pLive = std::make_shared<FakeLive>();
+    int nAudit = 0;
+    TrialCommPlan plan = interceptPlan();
+    plan.pLive = pLive;
+    plan.pGate = std::make_shared<TrialLiveGate>();
+    plan.fnAudit = [&nAudit](const QString&, const QString&, const QString&, const QString&) { ++nAudit; };
+    plan.setLiveNodes = {QStringLiteral("PLC写"), QStringLiteral("源")};
+    TrialCommAccess acc(plan, QStringLiteral("工位1"));
+    QString strErr;
+    acc.setNode(QStringLiteral("PLC写"));
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 10, {1}, &strErr));   // 范围里：真写
+    CHECK(acc.outputs().last().bLive);
+    acc.setNode(QStringLiteral("别支写"));
+    CHECK(acc.writeWords(QStringLiteral("plc1"), 20, {2}, &strErr));   // 范围外：拦下（校验通过即成功）
+    CHECK_FALSE(acc.outputs().last().bLive);
+    CHECK(acc.outputs().last().strNote.contains(QStringLiteral("不在这次点的范围里")));
+    CHECK(acc.sendBytes(QStringLiteral("plc1"), QByteArray("X"), &strErr));
+    CHECK_FALSE(acc.outputs().last().bLive);
+    CHECK(acc.outputs().last().strNote.contains(QStringLiteral("不在这次点的范围里")));
+    QVector<quint16> vecOut;
+    CHECK(acc.readWords(QStringLiteral("plc1"), 30, 2, &vecOut, &strErr));   // 读不受范围限制：真读
+    CHECK(vecOut == QVector<quint16>{7, 8});
+    CHECK(pLive->lstCalls == QStringList{QStringLiteral("write plc1 10 1"), QStringLiteral("read plc1 30 2")});
+    CHECK(nAudit == 1);   // 只有真写的那一条进审计
+    // 范围空：不限（试跑一帧整条）
+    TrialCommPlan planAll = plan;
+    planAll.setLiveNodes.clear();
+    TrialCommAccess accAll(planAll, QStringLiteral("工位1"));
+    accAll.setNode(QStringLiteral("别支写"));
+    CHECK(accAll.writeWords(QStringLiteral("plc1"), 40, {4}, &strErr));
+    CHECK(accAll.outputs().last().bLive);
+}

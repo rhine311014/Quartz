@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 00:56 - 试跑真发只发所点范围（③ 修复一）
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestFlow.cpp`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 TRIAL-LIVE-01（高）/ TRIAL-LIVE-02（中）：
+  ① 编辑器「只运行本节点」原来不带截止节点，执行器判不能单跑时退成**整条**，「试跑真发」开着时下游全部 PLC 写 / 发送结果真发；
+     「运行到此」按拓扑序前缀跑，同层按名字排在前面的并行支路也会跑、也会真发；
+  ② 修法：试跑通信安排加「可真发的节点」——只运行 X = {X}，运行到 X = X 的上游（按连线，Flow::ancestorsOf）∪ {X}，整条不限；
+     由执行器按**请求**（退化之前）算好，所以退化后多跑的节点照样只拦截；范围外的写 / 发拦下并注明「不在这次点的范围里」，读不改 PLC 状态、不受限；
+  ③ 编辑器「只运行本节点」补上截止节点（退化落到运行到此，与节点设置窗口一致）；打开真发的确认框写明范围。
+  闸门：变异 muts_3f1 6 条全红；全目标构建 0 错误 0 警告；全量 1503 例 / 33419 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 试跑 / 试跑真发 / 通信
+
 ### 00:37 - ⑤b 验收与四处修正（P8）
 - **修改文件**: `docs/验收记录-5b.md`（新增）, `docs/images/5b-*.png`（新增 9 张）, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/InstanceRun.cpp`, `src/06检测工具/00公共/CavityAssign.h`, `src/09界面/节点设置/CavityTeach.h/.cpp`, `src/09界面/节点设置/CavityPage.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowEngine.cpp`, `src/tests/TestCavityTeach.cpp`, `src/tests/TestCavityAssign.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - **修改类型**: 验证 / 修改

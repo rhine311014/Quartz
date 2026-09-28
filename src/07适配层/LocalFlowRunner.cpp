@@ -111,6 +111,14 @@ QString LocalFlowRunner::cameraSourceNodeWithoutFrame(const vision::Flow& flow, 
     return QString();   // 20260908 ZJH 没有这样的节点：不需要帧也能跑（纯文件/文件夹来源，或相机来源已经给了帧）
 }
 
+QSet<QString> LocalFlowRunner::liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly) {
+    if (!strOnly.isEmpty()) return QSet<QString>{strOnly};   // 只运行本节点：只它自己
+    if (strStopAfter.isEmpty()) return QSet<QString>();       // 整条：不限
+    QSet<QString> set = flow.ancestorsOf(strStopAfter);        // 运行到此：上游（按连线）……
+    set.insert(strStopAfter);                                  // ……加它自己；拓扑序顺带跑到的并行支路不在里面
+    return set;
+}
+
 LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* pParent)
     : QObject(pParent) {
     // 20260908 ZJH finished 信号跨线程排队要传 LocalRunResult：Qt 的队列连接靠 QMetaType 拷贝/析构排队里的参数，
@@ -264,7 +272,11 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
     // 20260927 ZJH ③：试跑通信替身。请求带了校验件才注入（没带 = 单测 / 旧路径，rc.pComm 照旧留空）；
     // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
-    TrialCommAccess commAccess(req.comm, req.strStation);
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：真发范围按**请求**定（上面的退化规则可能把只运行改成运行到此 / 整条）——
+    // 请求方自己给了就用它的；只在真发时才有意义（拦截模式下范围不起作用）
+    TrialCommPlan plan = req.comm;
+    if (plan.pLive && plan.setLiveNodes.isEmpty()) plan.setLiveNodes = LocalFlowRunner::liveScope(req.flow, req.strStopAfter, req.strOnly);
+    TrialCommAccess commAccess(plan, req.strStation);
     if (req.comm.pDryRun) rc.pComm = &commAccess;
     rc.pCalib = calibFor(req.strCalibration);   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空
     // 20260928 ZJH ⑤b P4（R14）：只跑第几个原样交给引擎——引擎只在单跑且目标在区里时认它（退化成运行到此时 strOnly 为空，自然不看）；

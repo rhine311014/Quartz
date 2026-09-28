@@ -573,3 +573,64 @@ TEST_CASE("⑤b P6b LocalFlowRunner: 穴位示教——参考图临时流程找�
     REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
     CHECK(cavityVerifyOf(res.scalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 3 个有料，0 个穴位外"));
 }
+
+// 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：可真发范围由执行器按**请求**定（退化之前）——
+//   只运行 X（不管退化成运行到此还是整条）只真发 X；运行到 X 时拓扑序顺带跑到的并行支路只拦截
+TEST_CASE("③ 修复 LocalFlowRunner: 真发范围按请求定——只运行本节点退化了也只真发它；运行到此时并行支路的发送只拦截") {
+    // 图像源 → 前发（发送）→ 甲（发送）；图像源 → 乙（发送）。同层按名字排，「乙」排在「前发」前面：运行到「甲」时乙也会跑
+    Flow f = makeFlow("file", kImg);
+    FlowNode p; p.strName = QStringLiteral("前发"); p.strType = "SendResult";
+    p.params.set("channel", "plc1"); p.params.set("template", "P");
+    FlowNode a; a.strName = QStringLiteral("甲"); a.strType = "SendResult";
+    a.params.set("channel", "plc1"); a.params.set("template", "A");
+    FlowNode b; b.strName = QStringLiteral("乙"); b.strType = "SendResult";
+    b.params.set("channel", "plc1"); b.params.set("template", "B");
+    f.nodes << p << a << b;
+    FlowEdge e0; e0.strFrom = QStringLiteral("图像源"); e0.strTo = QStringLiteral("前发");
+    FlowEdge e1; e1.strFrom = QStringLiteral("前发"); e1.strTo = QStringLiteral("甲");
+    FlowEdge e2; e2.strFrom = QStringLiteral("图像源"); e2.strTo = QStringLiteral("乙");
+    f.edges << e0 << e1 << e2;
+    const auto fnOutOf = [](const LocalRunResult& res, const QString& strNode) -> const TrialOutput* {
+        for (const TrialOutput& out : res.outputs) {
+            if (out.strNode == strNode) return &out;
+        }
+        return nullptr;
+    };
+    const auto fnReq = [&f](const QString& strStopAfter, const QString& strOnly, const std::shared_ptr<test::FakeLive>& pLive) {
+        LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1");
+        q.strStopAfter = strStopAfter; q.strOnly = strOnly;
+        q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+        q.comm.pLive = pLive;
+        q.comm.pGate = std::make_shared<TrialLiveGate>();
+        q.comm.fnAudit = [](const QString&, const QString&, const QString&, const QString&) {};
+        return q;
+    };
+    SUBCASE("运行到「甲」：上游前发真发；乙也跑了，但它的发送只拦截") {
+        LocalFlowRunner r(reg());
+        auto pLive = std::make_shared<test::FakeLive>();
+        const LocalRunResult res = r.runSync(fnReq(QStringLiteral("甲"), QString(), pLive));
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        REQUIRE(fnOutOf(res, QStringLiteral("甲")));
+        REQUIRE(fnOutOf(res, QStringLiteral("乙")));
+        CHECK(fnOutOf(res, QStringLiteral("甲"))->bLive);
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("乙"))->bLive);
+        CHECK(fnOutOf(res, QStringLiteral("乙"))->strNote.contains(QStringLiteral("不在这次点的范围里")));
+        REQUIRE(fnOutOf(res, QStringLiteral("前发")));
+        CHECK(fnOutOf(res, QStringLiteral("前发"))->bLive);   // 上游：真发
+        REQUIRE(pLive->lstCalls.size() == 2);   // 前发、甲两条上了真通道（载荷后面带结束符）
+        CHECK(pLive->lstCalls.at(0).startsWith(QStringLiteral("send plc1 P")));
+        CHECK(pLive->lstCalls.at(1).startsWith(QStringLiteral("send plc1 A")));
+    }
+    SUBCASE("只运行「甲」、上一轮没跑过（退化成整条）：也只真发甲，上游前发与支路乙都只拦截") {
+        LocalFlowRunner r(reg());
+        auto pLive = std::make_shared<test::FakeLive>();
+        const LocalRunResult res = r.runSync(fnReq(QString(), QStringLiteral("甲"), pLive));   // 老编辑器的叫法：不带截止节点
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        CHECK(res.strRanOnly.isEmpty());   // 真退化了
+        REQUIRE(fnOutOf(res, QStringLiteral("乙")));
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("乙"))->bLive);
+        REQUIRE(fnOutOf(res, QStringLiteral("前发")));
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("前发"))->bLive);   // 只运行本节点：上游也只拦截
+        REQUIRE(pLive->lstCalls.size() == 1); CHECK(pLive->lstCalls.first().startsWith(QStringLiteral("send plc1 A")));   // 只有甲的那一条上了真通道（载荷后面带结束符）
+    }
+}

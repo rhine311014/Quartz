@@ -113,6 +113,9 @@ public:
     // → 返回该节点名（需要一帧却没有）；没有这样的节点返回空串。只看 flow 节点的原始参数快照，不实例化、不碰工具，
     // 因而能在 instantiate 之前抢先给出人话错误，不必等引擎跑到一半才发现读不到帧
     static QString cameraSourceNodeWithoutFrame(const vision::Flow& flow, bool bHasFrame);
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：这次请求可以真发的节点——只运行 X = {X}；运行到 X = X 的上游 ∪ {X}；整条 = 空（不限）。
+    // 按**请求**算（执行器退化之前）：只运行退化成运行到此 / 整条，多跑的节点照样只拦截
+    static QSet<QString> liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly);
 
 signals:
     void finished(const quartz::ui::LocalRunResult& result);
