@@ -412,6 +412,89 @@ TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿
     CHECK(fnReportOf(res)->strErr.contains("没有标定"));
 }
 
+// 20260929 ZJH ③ 修复（P4-3，先红后绿）：单跑复用上一轮那张表原来只认拓扑——编辑器 / 节点设置窗口的执行器建一次用到底，
+// 换到同拓扑的另一个工位（跨工位复制粘贴）、重新标定、换了工作图之后点单跑，读的还是上一轮那张表：
+// 别的工位 / 旧标定 / 旧图的上游结果，结果看着「跑通了」
+TEST_CASE("③ P4-3 LocalFlowRunner: 单跑复用上一轮的表还要同一工位、同一份标定、同一张输入帧") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = QStringLiteral("工位1");
+    REQUIRE(r.runSync(q).bOk);   // 工位1 整条跑一遍，表里有上游结果
+    q.strOnly = QStringLiteral("下游");
+    // ① 换到同拓扑的另一个工位：不能拿工位1 的表单跑
+    q.strStation = QStringLiteral("工位2");
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 缺陷时这里是「下游」
+    CHECK(statusOf(res, "图像源") == abi::ToolStatus::Ok);
+    res = r.runSync(q);                                           // 工位2 自己跑过一轮：又能单跑
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // ② 标定：带上一份 → 退回；没变 → 单跑；同一路径改写（修改时间变了）→ 退回
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strCalib = QDir(tmp.path()).filePath("s2.calib.json");
+    vision::CalibTable calib;
+    QString strErr;
+    REQUIRE(calib.setScale(0.05, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    q.strCalibration = strCalib;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮没带标定
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));               // 标定没变
+    REQUIRE(calib.setScale(0.1, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    {
+        QFile file(strCalib);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    }
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 重新标定过
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // ③ 输入帧：换一帧（相机名 / 帧号 / 时间戳 / 件号任一不同）→ 退回；结果里带回的那份拷贝（编辑器预览冻在它上面，下一轮拿它当输入）→ 照样单跑
+    auto pFrameA = std::make_shared<abi::Frame>();
+    pFrameA->nFrameId = 1;
+    q.pFrame = pFrameA;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮没有帧
+    REQUIRE(res.view.pFrame);
+    q.pFrame = res.view.pFrame;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // 四个字段逐个换：每换一个都退回（上一轮的表属于换之前那一帧）
+    auto pFrameB = std::make_shared<abi::Frame>(*pFrameA);
+    pFrameB->nFrameId = 2;                                        // 只差帧号
+    q.pFrame = pFrameB;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameC = std::make_shared<abi::Frame>(*pFrameB);
+    pFrameC->nPartNo = 9;                                         // 只差件号
+    q.pFrame = pFrameC;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameD = std::make_shared<abi::Frame>(*pFrameC);
+    pFrameD->strCamera = QStringLiteral("相机2");                  // 只差相机名
+    q.pFrame = pFrameD;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameE = std::make_shared<abi::Frame>(*pFrameD);
+    pFrameE->nTsUs = 5;                                           // 只差时间戳
+    q.pFrame = pFrameE;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    // 没有帧与全零元数据同身份（文件来源不给帧、结果里给的是空白帧）
+    q.pFrame.reset();
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮是 E
+    q.pFrame = std::make_shared<abi::Frame>();
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+}
+
 // 20260928 ZJH ⑤b P4（R14）：执行器把「只跑第几个」交给引擎（单跑才生效、结果按引擎真做的说），并按个收区内节点的图（逐个的图不写回主表）
 TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只跑第 k 个、只收它的图；整条跑不看只跑第几个") {
     ToolRegistry registry;   // 只登记两个假算子：假源顶替 NccMatch、假量测顶替 Caliper（区按类型名认）

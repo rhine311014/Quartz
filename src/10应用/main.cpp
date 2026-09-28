@@ -1062,6 +1062,17 @@ int main(int argc, char* argv[]) {
         if (!pDef) return;
         quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);
         if (dlg.exec() != QDialog::Accepted) return;
+        // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
+        // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定
+        // （试跑按文件修改时间重装），已跑完的那一批全是旧标定——都不能再拿来「按图集」定限。
+        // 处置同换型（P3 复查 R11）：本工位的批次还在跑就置作废标记并取消；这个工位的图集统计（总表 + 设置窗口判定页）清掉
+        if (batchRunner.busy() && batchRunner.station() == strStation) {
+            bBatchStale = true;
+            batchRunner.cancel();
+            QZ_LOGI("main", QStringLiteral("工位「%1」重新标定时图集批次还在跑：已取消，这一批的统计作废").arg(strStation));
+        }
+        window.setImageSetStats(strStation, {});
+        setup.dropImageSetStats(strStation);
         QString strErr;
         if (!solution.setStationCalibration(strStation, dlg.savedRelativePath(), &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定路径写不进方案：%1").arg(strErr));

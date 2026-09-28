@@ -877,6 +877,7 @@ void NodeSetupWindow::applyImageView() {
 
 void NodeSetupWindow::setWorkingImage(const HalconCpp::HImage& hoImage, const QString& strSource, bool bKeepImages) {
     m_hoWork = hoImage;
+    if (!bKeepImages) ++m_nWorkGen;   // 20260929 ZJH ③ 修复（P4-3）：用户换了工作图（试跑回填不算，见头文件）
     // 20260925 ZJH B5：见头文件 bKeepImages 的注释。排在「会话中不换底图」那条早退之前：图扔掉这件事与画面无关，
     // 会话中换了工作图（试跑回填以外的路在会话期都禁着，防一手）也得扔
     if (!bKeepImages) dropLastImages();
@@ -1039,6 +1040,8 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
             // 在这条路上没有消费者
             auto pWorkFrame = std::make_shared<abi::Frame>();
             pWorkFrame->hoImage = m_hoWork;
+            // 20260929 ZJH ③ 修复（P4-3）：帧号 = 第几张工作图。换了图，执行器就不拿上一轮的表单跑（那张表是按旧图算的上游）
+            pWorkFrame->nFrameId = m_nWorkGen;
             req.pFrame = pWorkFrame;   // 20260909 ZJH 赋值排在最后：上面任一句抛了，req.pFrame 就还是空的（= 没有工作图）
         }
     } catch (HalconCpp::HException& e) {
@@ -1363,6 +1366,12 @@ void NodeSetupWindow::setImageSetStats(const QString& strStation, const QVector<
     m_strStatsStation = strStation;
     m_vecStats = vecStats;
     feedJudgeStats();
+}
+
+void NodeSetupWindow::dropImageSetStats(const QString& strStation) {
+    if (m_strStatsStation != strStation) return;   // 持的是别的工位的（或还没有）：不动
+    m_vecStats.clear();
+    feedJudgeStats();   // 判定页的「按图集」随之没有可用的实测
 }
 
 void NodeSetupWindow::feedJudgeStats() {

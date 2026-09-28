@@ -78,6 +78,9 @@ public:
     // 20260915 ZJH M3-T3 第四项：图集批跑完的统计（组合根从 BatchRunner::finished 算好交进来）。记下来，open() 时按
     // 本窗口的工位/节点过滤后喂给判定页；窗口正开着同一工位时立刻喂
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
+    // 20260929 ZJH ③ 修复（P4-2）：工位 strStation 的图集统计作废（重新标定了：按旧标定跑出来的实测不能再拿来定限）。
+    // 本窗口持的正是这个工位的才清，别的工位的不动
+    void dropImageSetStats(const QString& strStation);
 
     // 20260919 ZJH 用户 09-19：节点只在编辑器草稿里、还没应用到运行时，替用户**一键应用**的出口。
     // 组合根（main.cpp）把它绑到 FlowEditController::applyDraftForStation。空 = 保持老行为（只说一句
@@ -348,6 +351,9 @@ private:
     // 20260909 ZJH 当前工作图。未初始化 = 没有工作图（提示「无工作图：换图…或抓当前帧」）。
     // 它是本窗口的核心状态：训练的参考图、区域会话/检视的底图、本地试跑喂给流程的那一帧，全是它
     HalconCpp::HImage m_hoWork;
+    // 20260929 ZJH ③ 修复（P4-3）：第几张工作图——用户换了工作图（开窗取帧 / 换图 / 抓帧 / 参考图 / 标准形状）加一，试跑回填不加
+    // （回填的是这一轮算子看到的同一张图）。本地试跑包帧时写进帧号，执行器据此判断单跑能不能复用上一轮的表
+    quint64 m_nWorkGen = 0;
 
     // 20260909 ZJH 「抓当前帧」的来源：onFlushed 记下的同工位最近一帧（只在窗口可见时记，关窗 reset）。
     // 持的是 FramePtr = 钉着一块相机池块，所以关窗必须放手（见 closeEvent）
