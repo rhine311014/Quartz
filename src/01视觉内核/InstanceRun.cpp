@@ -226,6 +226,12 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
         bool bAll = true;
         QVariantList lstOks;
         for (int i = 0; i < nN; ++i) {
+            // 20260928 ZJH ⑤b P4（Ruling ⑤b-ae）：跳过的个（只跑第 k 个时其余个）这一轮没有结论——不进与，oks 该位写无效占位（简报算第一个不合格时跳过它）。
+            // 全部跳过走不到这里：没人写 ok、也没人出错，bWriteOk 为假
+            if (vecSnap[i].status == abi::ToolStatus::Skipped) {
+                lstOks << QVariant();
+                continue;
+            }
             bAll = bAll && vecOkI[i];
             lstOks << vecOkI[i];
         }
@@ -294,6 +300,7 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
     // 这一个没画东西（没跑成）就放在件位置；颜色按这一个在本节点的结论。只给画东西的节点补——只出图的节点不补，免得件位置上叠一堆「#k」
     if (bAnyOverlay) {
         for (int i = 0; i < nN; ++i) {
+            if (vecSnap[i].status == abi::ToolStatus::Skipped) continue;   // 20260928 ZJH ⑤b P4：这一轮没跑的个不标（只跑第 k 个时其余个）
             QPointF ptTag;
             if (!overlayTopLeft(vecSnap[i].mapScalars.value(strOverlay), &ptTag) && !anchorOf(vecAnchor, i, &ptTag)) continue;   // 放哪都不知道：不标
             abi::OverlayItem tag;

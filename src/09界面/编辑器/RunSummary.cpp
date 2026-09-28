@@ -5,6 +5,14 @@ namespace quartz::ui {
 namespace {
 // 20260925 ZJH 总耗时的写法与卡片第二行、清单耗时列同一个格式（一位小数 ms）
 QString msText(qint64 nUs) { return QStringLiteral("%1 ms").arg(nUs / 1000.0, 0, 'f', 1); }
+
+// 20260928 ZJH ⑤b P4（R14）：单跑时括号里那句。只跑了第 k 个 →「（只跑了 #k）」；目标逐个跑了（在逐个检测区里）→「（区内上游按个重跑）」；
+// 其余照旧「（上游沿用上轮）」。pTarget = 目标这一轮的简报（找不到按不在区里说）
+QString singleRunNote(const LocalRunResult& result, const vision::NodeBrief* pTarget) {
+    if (result.report.nOnlyInstance >= 0) return QStringLiteral("（只跑了 #%1）").arg(result.report.nOnlyInstance + 1);   // 1 起（R1）
+    if (pTarget && pTarget->nInstances >= 0) return QStringLiteral("（区内上游按个重跑）");
+    return QStringLiteral("（上游沿用上轮）");
+}
 }
 
 NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const QString& strStopAt, bool bNodeEnabled) {
@@ -42,13 +50,18 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     row.nUs        = pMine->nUs;
     row.strError   = pMine->strError;
     row.bEnabled   = true;   // 停用那一支上面已经走掉了
+    // 20260928 ZJH ⑤b P4：逐个的带个数与第一个不合格（「NG（#3） · 6 个 · 72.0 ms」，与清单、卡片逐字一致）；
+    // 只跑了第 k 个时不带——括号里已经说「只跑了 #k」，再写「1 个」「NG（#k）」是重复
+    const bool bOnlyOne = !result.strRanOnly.isEmpty() && result.report.nOnlyInstance >= 0;
+    row.nInstances = bOnlyOne ? -1 : pMine->nInstances;
+    row.nFirstNg   = bOnlyOne ? -1 : pMine->nFirstNg;
     pill.tone = flowRowResultTone(row);
     QString strText = QStringLiteral("本节点 ") + flowRowResultText(row);
     // 20260925 ZJH Skipped（「未重跑」）不写耗时，理由同上
     if (pMine->status != abi::ToolStatus::Skipped) strText += QStringLiteral(" · ") + flowRowTimeText(row);
     if (!result.strRanOnly.isEmpty()) {
         // 20260925 ZJH 单跑：上游沿用上一轮的结果表，总耗时≈本节点耗时，不能写成「到此」
-        strText += QStringLiteral("（上游沿用上轮）");
+        strText += singleRunNote(result, pMine);   // 20260928 ZJH ⑤b P4：逐个检测区里另有两种说法
     } else if (!strStopAt.isEmpty()) {
         strText += QStringLiteral(" ｜ 到此 ") + msText(result.nTotalUs);
     } else {
@@ -76,7 +89,18 @@ FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt)
     const QString strComm = trialOutputsSummary(result.outputs);
     const QString strCommTail = strComm.isEmpty() ? QString() : QStringLiteral(" · %1").arg(strComm);
     if (!result.strRanOnly.isEmpty()) {
-        footer.strText = QStringLiteral("本地只跑了「%1」· %2（上游沿用上轮）").arg(result.strRanOnly, strMs) + strCommTail;
+        // 20260928 ZJH ⑤b P4：只跑了第 k 个写成「只跑了「卡尺」的 #3」（括号里再说一遍「只跑了」就重复了）；
+        // 其余括号里那句与胶囊同一个函数（逐个检测区里写「区内上游按个重跑」）
+        if (result.report.nOnlyInstance >= 0) {
+            footer.strText = QStringLiteral("本地只跑了「%1」的 #%2 · %3")
+                                 .arg(result.strRanOnly, QString::number(result.report.nOnlyInstance + 1), strMs) + strCommTail;
+            return footer;
+        }
+        const vision::NodeBrief* pTarget = nullptr;
+        for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
+            if (b.strNode == result.strRanOnly) { pTarget = &b; break; }
+        }
+        footer.strText = QStringLiteral("本地只跑了「%1」· %2%3").arg(result.strRanOnly, strMs, singleRunNote(result, pTarget)) + strCommTail;
         return footer;   // 事实句，次要色
     }
     if (!strStopAt.isEmpty()) {

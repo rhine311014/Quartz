@@ -208,7 +208,7 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
 }
 
 RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly,
-                          const std::function<void(const QString&)>& fnNodeStart) {
+                          const std::function<void(const QString&)>& fnNodeStart, const InstanceRunOpts& instOpts) {
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
@@ -773,6 +773,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             }
             return res;
         }
+        // 20260928 ZJH ⑤b P4（R14）：单跑且请求只跑第几个、这个个还在（Ruling ⑤b-af：越界退回全部）——只跑它，其余个记跳过
+        const int nOnlyK = (bOnlyMode && instOpts.nOnly >= 0 && instOpts.nOnly < nN) ? instOpts.nOnly : -1;
+        if (nOnlyK >= 0) rep.nOnlyInstance = nOnlyK;   // 界面照这个说话，不照请求
         // ④ 逐个跑：每一个一张隔离表（主表的浅拷贝，去掉区内节点的键，写上源的第 i 个视图）、一份换过位姿的基准表
         abi::ResultTable* pT0 = rc.pTable;   // 主表（逐个跑时 rc.pTable 被换走，守卫负责换回）
         QHash<QString, QVector<NodeReport>> mapPer;     // 成员 → 逐个的报告
@@ -780,8 +783,25 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         QString strAbortAt;                             // 撞到停止的成员（空 = 没撞到）
         NodeReport nrAbort;                             // 它那一条报告
         for (int k = 0; k < nN && strAbortAt.isEmpty(); ++k) {
-            // 20260928 ZJH 截止快路（Ruling ⑤b-x）：第 2 个起截止已过——上一个里是跳过的照抄跳过，其余记超时，不拷表、不调节点体
-            if (k > 0 && rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
+            // 20260928 ZJH ⑤b P4：只跑第 nOnlyK 个——其余个记跳过（沿用上次）、不拷表不调节点体。写回时跳过的个不进 ok、oks 写占位、不标序号（Ruling ⑤b-ae）
+            if (nOnlyK >= 0 && k != nOnlyK) {
+                for (const QString& m : lstExpand) {
+                    NodeReport nrK;
+                    nrK.strName = m;
+                    nrK.status = abi::ToolStatus::Skipped;
+                    nrK.skipReason = SkipReason::OnlyOther;
+                    nrK.strErr = QStringLiteral("本轮只跑第 %1 个").arg(nOnlyK + 1);
+                    mapPer[m] << nrK;
+                    InstanceSnap snap;
+                    snap.status = nrK.status;
+                    snap.strErr = nrK.strErr;
+                    mapSnap[m] << snap;
+                }
+                continue;
+            }
+            // 20260928 ZJH 截止快路（Ruling ⑤b-x）：第 2 个起截止已过——上一个里是跳过的照抄跳过，其余记超时，不拷表、不调节点体。
+            // 只跑一个时不走（它是这一轮唯一真跑的一个，截止由节点体自己判）
+            if (nOnlyK < 0 && k > 0 && rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
                 for (const QString& m : lstExpand) {
                     NodeReport nrK;
                     const QVector<NodeReport>& vecPrev = mapPer[m];
@@ -831,6 +851,14 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 }
             }
             if (!strAbortAt.isEmpty()) break;
+            // 20260928 ZJH ⑤b P4（R14）：这一个跑完，隔离表交给试跑执行器收逐个的图（不写进主表）
+            if (instOpts.fnInstanceDone) {
+                QStringList lstRanK;   // 这一个里真轮到的区内节点（运行到此 / 单跑到目标为止）
+                for (const QString& m : lstExpand) {
+                    if (mapPer[m].size() == k + 1) lstRanK << m;
+                }
+                instOpts.fnInstanceDone(k, tableK, lstRanK);
+            }
             // 快照：隔离表里区内节点的标量键都是这一个写的（开跑前清过）
             QHash<QString, QHash<QString, QVariantList>> mapBucket;   // 成员 → 字段 → 值
             for (const QString& strKey : tableK.scalarKeys()) {
@@ -859,7 +887,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 }
                 if (setExpand.contains(m) && !mapPer[m].isEmpty()) {
                     NodeReport merged = mergeInstanceReports(m, mapPer[m]);
-                    merged.nInstances = static_cast<int>(mapPer[m].size());   // 20260928 ZJH ⑤b P3a：中止前跑了几个
+                    merged.nInstances = nOnlyK >= 0 ? 1 : static_cast<int>(mapPer[m].size());   // 20260928 ZJH ⑤b P3a：中止前跑了几个（P4：只跑一个时是 1）
                     rep.nodes.push_back(merged);
                 }
             }
@@ -892,7 +920,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m), vecAnchor);
             }
             NodeReport merged = mergeInstanceReports(m, mapPer.value(m));
-            merged.nInstances = nN;   // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」
+            merged.nInstances = nOnlyK >= 0 ? 1 : nN;   // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」；P4：只跑第 k 个时真跑了 1 个
             rep.nodes.push_back(merged);
             mapStatus.insert(m, merged.status);
             if (merged.status != abi::ToolStatus::Skipped) logStatus(m, merged);

@@ -132,3 +132,40 @@ TEST_CASE("A6 清单底部合计: 整条才写 OK/NG，节点数只数真跑了�
         CHECK(flowRunFooter(res, QStringLiteral("卡尺")).strText.endsWith(QStringLiteral(" · 拦下 1 条输出（未发送）、已发出 1 条（真发）")));
     }
 }
+
+// 20260928 ZJH ⑤b P4（R14）：逐个的胶囊带个数与第一个不合格（与清单、卡片逐字一致）；单跑区内目标写「区内上游按个重跑」；
+// 只跑了第 k 个写「只跑了 #k」、不再带「1 个」「NG（#k）」；底栏同一口径；照引擎真做的（report.nOnlyInstance）说
+TEST_CASE("⑤b P4 胶囊与底栏: 逐个的带个数与 #k；单跑区内目标「区内上游按个重跑」；只跑第 k 个「只跑了 #k」") {
+    vision::NodeBrief bSrc = brief(QStringLiteral("形状匹配"), abi::ToolStatus::Skipped, true, 0);
+    vision::NodeBrief bCal = brief(QStringLiteral("卡尺"), abi::ToolStatus::Ok, false, 72000);
+    bCal.nInstances = 6;
+    bCal.nFirstNg = 2;
+    SUBCASE("整条：「NG（#3） · 6 个 · 72.0 ms ｜ 整条」") {
+        vision::NodeBrief bSrcRan = brief(QStringLiteral("形状匹配"), abi::ToolStatus::Ok, true, 8000);
+        const NodePill p = nodeRunPill(okRun({bSrcRan, bCal}, 80000, false), QStringLiteral("卡尺"), QString(), true);
+        CHECK(p.strText == QStringLiteral("本节点 NG（#3） · 6 个 · 72.0 ms ｜ 整条 80.0 ms"));
+        CHECK(p.tone == ResultTone::Ng);
+    }
+    SUBCASE("单跑区内目标：区内上游按个重跑") {
+        const LocalRunResult res = okRun({bSrc, bCal}, 72500, false, QStringLiteral("卡尺"));
+        const NodePill p = nodeRunPill(res, QStringLiteral("卡尺"), QStringLiteral("卡尺"), true);
+        CHECK(p.strText == QStringLiteral("本节点 NG（#3） · 6 个 · 72.0 ms（区内上游按个重跑）"));
+        CHECK(flowRunFooter(res, QString()).strText == QStringLiteral("本地只跑了「卡尺」· 72.5 ms（区内上游按个重跑）"));
+    }
+    SUBCASE("只跑了第 3 个：「只跑了 #3」，不带个数与序号") {
+        vision::NodeBrief bOne = bCal;
+        bOne.nInstances = 1;
+        bOne.nUs = 12000;
+        LocalRunResult res = okRun({bSrc, bOne}, 12500, false, QStringLiteral("卡尺"));
+        res.report.nOnlyInstance = 2;
+        const NodePill p = nodeRunPill(res, QStringLiteral("卡尺"), QStringLiteral("卡尺"), true);
+        CHECK(p.strText == QStringLiteral("本节点 NG · 12.0 ms（只跑了 #3）"));
+        CHECK(flowRunFooter(res, QString()).strText == QStringLiteral("本地只跑了「卡尺」的 #3 · 12.5 ms"));
+    }
+    SUBCASE("不在区里的单跑：照旧「上游沿用上轮」") {
+        vision::NodeBrief bPlain = brief(QStringLiteral("卡尺"), abi::ToolStatus::Ok, true, 12400);
+        const LocalRunResult res = okRun({bSrc, bPlain}, 12600, true, QStringLiteral("卡尺"));
+        CHECK(nodeRunPill(res, QStringLiteral("卡尺"), QStringLiteral("卡尺"), true).strText == QStringLiteral("本节点 OK · 12.4 ms（上游沿用上轮）"));
+        CHECK(flowRunFooter(res, QString()).strText == QStringLiteral("本地只跑了「卡尺」· 12.6 ms（上游沿用上轮）"));
+    }
+}

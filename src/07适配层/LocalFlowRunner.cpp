@@ -267,8 +267,25 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     TrialCommAccess commAccess(req.comm, req.strStation);
     if (req.comm.pDryRun) rc.pComm = &commAccess;
     rc.pCalib = calibFor(req.strCalibration);   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空
+    // 20260928 ZJH ⑤b P4（R14）：只跑第几个原样交给引擎——引擎只在单跑且目标在区里时认它（退化成运行到此时 strOnly 为空，自然不看）；
+    // 每一个跑完从隔离表收区内节点的图（逐个的图不写回主表）
+    vision::InstanceRunOpts instOpts;
+    instOpts.nOnly = req.nOnlyInstance;
+    instOpts.fnInstanceDone = [this, &res](int nInst, const abi::ResultTable& ti, const QStringList& lstRan) {
+        if (nInst < 0) return;
+        if (res.instImages.size() <= nInst) res.instImages.resize(nInst + 1);
+        QHash<QString, HalconCpp::HImage>& mapMine = res.instImages[nInst];
+        for (const QString& strNode : lstRan) {
+            const auto itTool = m_pInst->tools.find(strNode);
+            if (itTool == m_pInst->tools.end() || !itTool->second) continue;
+            for (const abi::FieldDesc& fd : itTool->second->outputFields()) {
+                const QString strKey = abi::ResultTable::keyOf(strNode, fd.strName);
+                if (ti.hasImage(strKey)) mapMine.insert(strKey, ti.image(strKey));   // 只拷句柄
+            }
+        }
+    };
     res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
-                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); });
+                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); }, instOpts);
     res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）
     res.strRanOnly = strOnly;   // 20260918 ZJH 真正发生的事（可能被上面的退化规则驳回），不是请求里写的那个
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack

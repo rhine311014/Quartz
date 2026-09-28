@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include "CalibTable.h"      // 20260927 ZJH ③ P4：写一份比例标定当本工位标定
 #include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
+#include "PerInstanceFakes.h"   // 20260928 ZJH ⑤b P4：逐个检测的假源 / 假量测（与 TestPerInstanceEngine 共用）
 #include "LocalFlowRunner.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -407,4 +408,44 @@ TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿
     REQUIRE(fnReportOf(res));
     CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
     CHECK(fnReportOf(res)->strErr.contains("没有标定"));
+}
+
+// 20260928 ZJH ⑤b P4（R14）：执行器把「只跑第几个」交给引擎（单跑才生效、结果按引擎真做的说），并按个收区内节点的图（逐个的图不写回主表）
+TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只跑第 k 个、只收它的图；整条跑不看只跑第几个") {
+    ToolRegistry registry;   // 只登记两个假算子：假源顶替 NccMatch、假量测顶替 Caliper（区按类型名认）
+    QString strErr;
+    REQUIRE_MESSAGE(registry.registerTool(QStringLiteral("NccMatch"), [] { return std::unique_ptr<abi::ITool>(new quartz::tests::PiFakeSource); }, &strErr),
+                    strErr.toStdString());
+    REQUIRE_MESSAGE(registry.registerTool(QStringLiteral("Caliper"), [] { return std::unique_ptr<abi::ITool>(new quartz::tests::PiFakeMeasure); }, &strErr),
+                    strErr.toStdString());
+    Flow f;
+    FlowNode src; src.strName = QStringLiteral("源"); src.strType = QStringLiteral("NccMatch"); src.params.set(QStringLiteral("perInstance"), true);
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    f.nodes = {src, cal};
+    FlowEdge e; e.strFrom = QStringLiteral("源"); e.strTo = QStringLiteral("卡尺"); f.edges = {e};
+    const auto grayOf = [](const HalconCpp::HImage& img) { return img.GetGrayval(0, 0).I(); };   // 假量测的小图：灰度 = 第几个（1 起）
+    LocalFlowRunner r(registry);
+    LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1");
+    q.nOnlyInstance = 1;   // 整条跑：不看它
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.report.nOnlyInstance == -1);
+    REQUIRE(res.instImages.size() == 3);
+    for (int k = 0; k < 3; ++k) {
+        REQUIRE(res.instImages[k].contains(QStringLiteral("卡尺.img")));
+        CHECK(grayOf(res.instImages[k].value(QStringLiteral("卡尺.img"))) == k + 1);
+    }
+    CHECK_FALSE(res.images.contains(QStringLiteral("卡尺.img")));   // 主表里没有逐个的图
+    // 单跑卡尺、只跑第 3 个：引擎真这么跑了，只收到第 3 个的图
+    q.strOnly = QStringLiteral("卡尺");
+    q.nOnlyInstance = 2;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly == QStringLiteral("卡尺"));
+    CHECK(res.report.nOnlyInstance == 2);
+    REQUIRE(res.instImages.size() == 3);
+    CHECK(res.instImages[0].isEmpty());
+    CHECK(res.instImages[1].isEmpty());
+    REQUIRE(res.instImages[2].contains(QStringLiteral("卡尺.img")));
+    CHECK(grayOf(res.instImages[2].value(QStringLiteral("卡尺.img"))) == 3);
 }

@@ -2,6 +2,21 @@
 
 ## [2026-09-28]
 
+### 20:33 - 区内单跑只跑第几个（⑤b P4a）
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/PerInstanceFakes.h`（新增）, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestRunSummary.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: ⑤b 第四段前半（设计修订 v2 R14）：试跑与单跑懂逐个检测——调一个参数不必等 N 个都跑完，逐个的图看得到，胶囊与底栏照真做了什么说。
+  ① 引擎 run() 尾部加 InstanceRunOpts（产线不传）：nOnly = 单跑区内目标时只跑第几个——区内祖先与目标都只跑这一个，其余个记「沿用上次」、不拷表不调节点体；
+     越界退回全跑（Ruling ⑤b-af）；整条跑 / 运行到此不看它；截止已过时只跑的那一个照样记超时（截止快路只在全跑时走）；
+     RunReport.nOnlyInstance 记真跑了第几个，合并报告的个数按真跑了的算；fnInstanceDone(k, 隔离表, 这一个跑了的区内节点) 每一个跑完回调；
+  ② 写回：跳过的个与跑了的混着时不进 ok 的与、oks 该位写无效占位（简报算第一个不合格时跳过它）、不补序号标签（Ruling ⑤b-ae）；
+  ③ 执行器：请求加 nOnlyInstance（原样交给引擎，由引擎定生效与否），结果加 instImages——每一个的区内节点图（逐个的图不写回主表，原先看不到）；
+  ④ 胶囊与底栏：胶囊抄个数与第一个不合格（「本节点 NG（#3） · 6 个 · 72.0 ms」）；单跑区内目标写「（区内上游按个重跑）」；
+     只跑了第 k 个写「（只跑了 #3）」、底栏「本地只跑了「卡尺」的 #3 · 12.5 ms」，照 report.nOnlyInstance 说、不照请求；
+  ⑤ 用例的假源 / 假量测挪进共用头 PerInstanceFakes.h（执行器用例也用），假量测多出一张灰度 = 第几个的小图。
+  闸门：变异 muts_5b_p4a 25 条全红；全目标构建 0 错误 0 警告；全量 1453 例 / 32575 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 本地试跑 / 单节点运行
+
 ### 20:13 - 记录库导出与结果页逐个口径（⑤b P3f）
 - **修改文件**: `src/01视觉内核/SkipReason.h`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/10应用/HeadlessRunner.cpp`, `scripts/check_node_health.ps1`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/OutputPage.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFieldPicker.cpp`
 - **修改类型**: 修改

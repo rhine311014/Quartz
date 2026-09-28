@@ -12,6 +12,8 @@
 //   ② 用词复用 FlowListRows（flowRowResultText / flowRowTimeText / flowRowResultTone），与清单、卡片逐字一致；
 //   ③ 改参后 0.3 s 的自动运行是「只跑本节点、上游沿用上轮」，这时总耗时≈本节点耗时，
 //      写「到此 xx ms」就是假话——只写「（上游沿用上轮）」。
+//      20260928 ZJH ⑤b P4（R14）：单跑的目标在逐个检测区里时区内上游是按个重跑的，写「（区内上游按个重跑）」；
+//      只跑了第 k 个（「看 #3」时的改参自动单跑）写「（只跑了 #3）」——照引擎真做了什么说（report.nOnlyInstance），不照请求
 // 纯函数，不含 QWidget：TestRunSummary.cpp 在测试进程里直接跑
 #include "FlowListRows.h"
 #include "LocalFlowRunner.h"
