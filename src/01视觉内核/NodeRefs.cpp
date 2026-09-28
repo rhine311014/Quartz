@@ -317,6 +317,7 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
     static const QVector<BaseFollowSpec> s_vec = {
         {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
         {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
+        {QStringLiteral("NccMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},            // 20260928 ZJH HALCON 优化段 2：NCC 新增搜索区，同上
         {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
         {QStringLiteral("Caliper"), QString(), {}},
         {QStringLiteral("FindCircle"), QString(), {}},
