@@ -31,6 +31,7 @@ struct FlowListRow {
     // 20260928 ZJH ⑤b P3e：逐个检测的个数与第一个不合格（原样来自 NodeBrief；-1 = 不是逐个的 / 没有）
     int             nInstances = -1;
     int             nFirstNg = -1;
+    bool            bCavity = false;    // 20260928 ZJH ⑤b P5a：固定穴位模式（「NG（3 号穴）」），原样来自 NodeBrief
 };
 
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
@@ -55,7 +56,8 @@ QString flowRowTimeText(const FlowListRow& row);
 // 耗时带个数「6 个 · 72.0 ms」（nInstances < 0 = 不是逐个的，只写耗时，与原来一样）
 QString nodeTimeText(qint64 nUs, int nInstances);
 // 状态词带第一个不合格的序号「NG（#3）」（nFirstNg 0 起；< 0 原样返回）
-QString ngWithInstance(const QString& strWord, int nFirstNg);
+// 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式，写「NG（3 号穴）」（写法见 abi::instanceTagText）
+QString ngWithInstance(const QString& strWord, int nFirstNg, bool bCavity = false);
 // 源卡片徽标「逐个 ×6」；还没跑、个数不知道写「逐个」
 QString instanceSourceBadge(int nFound);
 // 区外框标题「逐个检测：形状匹配（最多 6 个）」；查找个数 0 写「（找全部）」；区有错时补「——没生效，见节点体检」

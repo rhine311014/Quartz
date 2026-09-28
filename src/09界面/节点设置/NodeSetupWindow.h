@@ -312,6 +312,7 @@ private:
     int          m_nInstViewed = -1;
     bool         m_bInstPicked = false;
     QVariantList m_lstInstOks;
+    bool         m_bInstCavity = false;   // 20260928 ZJH ⑤b P5a：源这一轮是固定穴位模式（选项、幅值曲线写「k 号穴」）
     void refreshInstanceChoices(const LocalRunResult& result);   // 试跑回来：按这一轮更新选项与正看哪一个
     void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图

@@ -1,5 +1,6 @@
 // 20260914 ZJH M1-T7c：向导视图的行表（见 FlowListRows.h 头注）
 #include "FlowListRows.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText（「#k / k 号穴」只在一处定义）
 
 #include <QHash>
 
@@ -35,6 +36,7 @@ QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision
             row.strGateValue = pBrief->strGateValue;
             row.nInstances = pBrief->nInstances;   // 20260928 ZJH ⑤b P3e
             row.nFirstNg = pBrief->nFirstNg;
+            row.bCavity = pBrief->bCavity;         // 20260928 ZJH ⑤b P5a
         }
         out.push_back(row);
     }
@@ -47,7 +49,7 @@ QString flowRowResultText(const FlowListRow& row) {
     if (row.nGate != 0 && row.status == abi::ToolStatus::Ok) return gateStatusText(row.nGate, row.bOk, row.strGateValue);
     const QString strWord = nodeStatusText(row.status, row.bOk, row.bEnabled, row.skipReason);   // 20260925 ZJH A5c：与画布卡片共用同一份映射
     // 20260928 ZJH ⑤b P3e：「量出来超差」的 NG 补上第一个不合格的是第几个（「NG（#3）」）；失败 / 跳过等照旧
-    if (row.bEnabled && row.status == abi::ToolStatus::Ok && !row.bOk) return ngWithInstance(strWord, row.nFirstNg);
+    if (row.bEnabled && row.status == abi::ToolStatus::Ok && !row.bOk) return ngWithInstance(strWord, row.nFirstNg, row.bCavity);
     return strWord;
 }
 
@@ -57,9 +59,9 @@ QString nodeTimeText(qint64 nUs, int nInstances) {
     return QStringLiteral("%1 个 · %2").arg(nInstances).arg(strMs);              // 逐个的：耗时是 N 个的总和
 }
 
-QString ngWithInstance(const QString& strWord, int nFirstNg) {
+QString ngWithInstance(const QString& strWord, int nFirstNg, bool bCavity) {
     if (nFirstNg < 0) return strWord;
-    return QStringLiteral("%1（#%2）").arg(strWord).arg(nFirstNg + 1);   // 序号 1 起（R1）
+    return QStringLiteral("%1（%2）").arg(strWord, abi::instanceTagText(nFirstNg, bCavity));   // 序号 1 起（R1）；穴位写「k 号穴」（P5a）
 }
 
 QString instanceSourceBadge(int nFound) {

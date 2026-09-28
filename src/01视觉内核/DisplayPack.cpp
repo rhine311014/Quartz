@@ -37,6 +37,7 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         brief.strError = nr.strErr;
         brief.skipReason = nr.skipReason;
         brief.nInstances = nr.nInstances;   // 20260928 ZJH ⑤b P3a
+        brief.bCavity = nr.bCavity;         // 20260928 ZJH ⑤b P5a：穴位模式（「k 号穴」）
         // 20260928 ZJH ⑤b P3a：第一个不合格的个（oks 里第一个有值且为假的）；空穴占位是无效值，不算（空穴的 NG 由源节点报，R9）
         const QVariantList lstOks = table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOks)));
         for (int k = 0; k < lstOks.size(); ++k) {

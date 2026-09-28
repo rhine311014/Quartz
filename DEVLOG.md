@@ -2,6 +2,20 @@
 
 ## [2026-09-28]
 
+### 21:15 - 引擎固定穴位与写法统一（⑤b P5a）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/运行画面/CheckItemRows.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/tests/PerInstanceFakes.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第一块（设计修订 v2 R1 / R9）：引擎认得固定穴位模式，「第几个」的写法收到一处。
+  ① 写法一处定义：CheckItem.h 加 instanceTagText（变长「#k」、穴位「k 号穴」）与键名 cavityFilled；合并原因、序号标签、检查项表、清单、卡片、胶囊、底栏、
+     「看第几个」、幅值曲线、导出都改用它；NodeReport / NodeBrief / FlowListRow 尾部加 bCavity（穴位模式写「NG（3 号穴）」）；
+  ② 引擎：源出了 cavityFilled = 穴位模式——N = 穴位数，空穴那一个区内记「没有可测：k 号穴空」、不拷表不调节点体（不补项、不标号、oks 占位）；
+     有料 0 个 = 没有可测「穴位全空」；单跑只看的那一穴空 → 整区说清哪一穴空；源报告个数 = 有料的个数；合并报告个数按真轮到的个数；
+     截止快路只抄节点级跳过（空穴 / 只跑别的个不抄——原先空穴后面那个有料穴遇到截止会被记成跳过而不是超时）；
+  ③ 判定：多值取法跳过同节点 oks 无效位的个（空穴 / 只跑第 k 个的其余个），空穴的 NG 只由源那一行报；原因里的「N 个里第 k 个」按原列表（Ruling ⑤b-ag）；
+  ④ 用例的假源加穴位模式（cavities / emptyMask）。
+  闸门：变异 muts_5b_p5a 25 条全红；全目标构建 0 错误 0 警告；全量 1463 例 / 32686 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 固定穴位 / 判定 / 界面写法
+
 ### 20:45 - 节点设置窗口看第几个（⑤b P4b）
 - **修改文件**: `src/01视觉内核/InstanceRun.cpp`, `src/09界面/节点设置/NodeSetupBar.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`, `src/tests/TestPerInstanceEngine.cpp`
 - **修改类型**: 修改

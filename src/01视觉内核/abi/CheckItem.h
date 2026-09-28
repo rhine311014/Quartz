@@ -32,6 +32,15 @@ inline constexpr const char* kItemNote   = "note";   // 这一项的原因（引
 inline constexpr const char* kItemCavity = "cav";    // 序号是穴位号（固定穴位模式，P5 盖）
 inline constexpr const char* kItemRow    = "r";      // 这一个的位置（源给的件位置：行），事后对得回是料盘上哪一件
 inline constexpr const char* kItemCol    = "c";      // 这一个的位置：列
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式下源出的「各穴有没有料」（instance 轴 Bool，长度 = 穴位数）。表里有它且非空 = 穴位模式：
+// 引擎据此判空穴（空穴那一个区内不跑、不补项、不标号，空穴的 NG 由源那一行报——裁定 1），不靠 NaN 猜
+inline constexpr const char* kFieldCavityFilled = "cavityFilled";
+
+// 20260928 ZJH ⑤b R1：「第几个」的写法——变长模式「#k」、固定穴位模式「k 号穴」（k = nInst + 1，nInst 0 起）。
+// 原因、判定、导出、图上标签、界面都用这一个，写法只在这里定义。header-only 内联，不进导出表、不动布局，kAbiVersion 不变
+inline QString instanceTagText(int nInst, bool bCavity) {
+    return bCavity ? QStringLiteral("%1 号穴").arg(nInst + 1) : QStringLiteral("#%1").arg(nInst + 1);
+}
 
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，
 // 不进 abi 的导出表与结构布局（kAbiVersion 不动）。存进 ResultTable 时用 toVariant() 变成 QVariantMap，

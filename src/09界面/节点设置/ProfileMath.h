@@ -36,7 +36,8 @@ double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight);
 int passingCandidates(const QVector<double>& vecEdgeAmp, double dThreshold);
 // 20260928 ZJH ⑤b P4（R14）：幅值曲线顶部那行。nInst ≥ 0 = 这条曲线是逐个检测里第几个的（0 起，写回时留下的 payloadInst）→
 // 前面加「幅值曲线 · #k · 」，一眼知道看的是哪一个的剖面；-1 = 不是逐个的，与原来逐字相同
-QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst);
+// 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式写「幅值曲线 · 3 号穴 · 」
+QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst, bool bCavity = false);
 QVector<double> toDoubles(const QVariantList& lst);   // 结果表里的 QVariantList → double；转不了的当 0
 
 }

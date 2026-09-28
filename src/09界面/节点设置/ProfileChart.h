@@ -24,7 +24,7 @@ public:
                    const QVector<double>& vecEdgeAmp, int nProfileLen = 0);
     void   setThreshold(double dThreshold);   // 程序设值（从方案读来的），不发信号
     // 20260928 ZJH ⑤b P4（R14）：这条曲线是逐个检测里第几个的（0 起）；-1 = 不是逐个的。顶部那行据此加「幅值曲线 · #k」
-    void   setInstance(int nInst);
+    void   setInstance(int nInst, bool bCavity = false);   // 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式（「3 号穴」）
     double threshold() const { return m_dThreshold; }
     void   clear();
     QSize  sizeHint() const override { return QSize(320, 150); }
@@ -48,6 +48,7 @@ private:
     double          m_dThreshold = 20.0;
     bool            m_bDragging = false;
     int             m_nInst = -1;        // 20260928 ZJH ⑤b P4：逐个检测里第几个的剖面（0 起）；-1 = 不是逐个的
+    bool            m_bInstCavity = false;   // 20260928 ZJH ⑤b P5a：固定穴位模式
 };
 
 }

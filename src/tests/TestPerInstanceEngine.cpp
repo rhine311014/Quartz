@@ -988,3 +988,179 @@ TEST_CASE("⑤b P4 引擎: 每一个跑完回调——第几个、隔离表里�
     CHECK(vecSeen[0].nInst == 1);
     CHECK(vecSeen[0].dTx == 200.0);
 }
+
+namespace {
+// 20260928 ZJH ⑤b P5a：源（固定穴位 4 穴，emptyMask 空哪几穴）→ 卡尺A → 卡尺B，都在区里；宽度上限 350：1、3 号穴合格，4 号穴 401 不合格
+void piCavityChain(const ToolRegistry& registry, FlowInstance& inst, int nEmptyMask, const QVariantMap& mapB = {}) {
+    QVariantMap mapBParams = {{"maxValue", 350.0}};
+    for (auto it = mapB.cbegin(); it != mapB.cend(); ++it) mapBParams.insert(it.key(), it.value());
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}, {"cavities", 4}, {"emptyMask", nEmptyMask}}),
+                          piNode("卡尺A", "Caliper", {{"maxValue", 350.0}}), piNode("卡尺B", "Caliper", mapBParams)},
+                         {{"源", "卡尺A"}, {"卡尺A", "卡尺B"}}), registry, inst);
+}
+}   // namespace
+
+// 20260928 ZJH ⑤b P5a（R1 / R9）：「第几个」的写法只在一处定义
+TEST_CASE("⑤b P5a 写法: 变长「#k」、穴位「k 号穴」（k 1 起）") {
+    CHECK(instanceTagText(2, false) == QStringLiteral("#3"));
+    CHECK(instanceTagText(0, true) == QStringLiteral("1 号穴"));
+}
+
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式——N = 穴位数；空穴那一个区内不跑、不补项、不标号、oks 占位；检查项盖 cav、标签「k 号穴」；
+// 报告按真跑了的个数、带穴位标记；源报告有料的个数
+TEST_CASE("⑤b P5a 引擎: 固定穴位——空穴区内不跑、占位不补项不标号；检查项盖穴位、标签写「k 号穴」；个数按有料的") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    FlowInstance inst;
+    piCavityChain(registry, inst, 0b0010);   // 2 号穴空
+    ResultTable t;
+    const int nRunsBefore = PiFakeMeasure::s_nRuns.load();
+    const RunReport rep = piRun(inst, t);
+    CHECK(PiFakeMeasure::s_nRuns.load() - nRunsBefore == 6);   // 3 个有料穴 × 2 个区内节点
+    const QVariantList tx = t.scalar("卡尺B.tx");
+    REQUIRE(tx.size() == 4);                                    // 按穴对齐：长度 = 穴位数
+    CHECK(tx[0].toDouble() == 100.0);
+    CHECK(piIsNan(tx[1]));                                      // 空穴：占位
+    CHECK(tx[2].toDouble() == 300.0);
+    CHECK(tx[3].toDouble() == 400.0);
+    const QVariantList oks = t.scalar("卡尺B.oks");
+    REQUIRE(oks.size() == 4);
+    CHECK(oks[0].toBool());
+    CHECK_FALSE(oks[1].isValid());                              // 空穴：没有结论（NG 由源那一行报）
+    CHECK(oks[2].toBool());
+    CHECK_FALSE(oks[3].toBool());
+    const QVector<CheckItem> items = checkItemsFromList(t.scalar("卡尺B.items"));
+    REQUIRE(items.size() == 3);                                 // 空穴不补 NaN 项
+    CHECK(items[0].nInstance == 0);
+    CHECK(items[1].nInstance == 2);
+    CHECK(items[2].nInstance == 3);
+    for (const CheckItem& ci : items) CHECK(ci.bCavity);        // 盖了穴位：界面、导出写「k 号穴」
+    QStringList lstTags;
+    for (const OverlayItem& ov : overlaysFromList(t.scalar("卡尺B.overlay"))) {
+        if (ov.kind == OverlayKind::Text) lstTags << ov.strText;
+    }
+    CHECK(lstTags == QStringList{QStringLiteral("1 号穴"), QStringLiteral("3 号穴"), QStringLiteral("4 号穴")});
+    const NodeReport* pB = piReport(rep, QStringLiteral("卡尺B"));
+    REQUIRE(pB);
+    CHECK(pB->status == ToolStatus::Ok);
+    CHECK(pB->nInstances == 3);                                 // 真跑了 3 个
+    CHECK(pB->bCavity);
+    const NodeReport* pS = piReport(rep, QStringLiteral("源"));
+    REQUIRE(pS);
+    CHECK(pS->nInstances == 3);                                 // 源徽标：有料的个数（不是穴位数 4）
+    CHECK(pS->bCavity);
+    const DisplayPack pack = buildDisplayPack(rep, t, {});
+    const NodeBrief* pBrief = nullptr;
+    for (const NodeBrief& b : pack.nodes) {
+        if (b.strNode == QStringLiteral("卡尺B")) pBrief = &b;
+    }
+    REQUIRE(pBrief);
+    CHECK(pBrief->nFirstNg == 3);
+    CHECK(pBrief->bCavity);
+}
+
+TEST_CASE("⑤b P5a 引擎: 穴位模式的原因写「k 号穴」；穴位全空 → 没有可测；只看的那一穴空 → 说清哪一穴空") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    SUBCASE("3 号穴量不到边：合并原因「3 号穴 量不到边对」") {
+        FlowInstance inst;
+        piCavityChain(registry, inst, 0b0010, {{"failTx", 300.0}});
+        ResultTable t;
+        const RunReport rep = piRun(inst, t);
+        const NodeReport* pB = piReport(rep, QStringLiteral("卡尺B"));
+        REQUIRE(pB);
+        CHECK(pB->status == ToolStatus::Failed);
+        CHECK(pB->strErr == QStringLiteral("3 号穴 量不到边对"));
+    }
+    SUBCASE("穴位全空：区内没有可测，源报 0 个") {
+        FlowInstance inst;
+        piCavityChain(registry, inst, 0b1111);
+        ResultTable t;
+        const RunReport rep = piRun(inst, t);
+        const NodeReport* pB = piReport(rep, QStringLiteral("卡尺B"));
+        REQUIRE(pB);
+        CHECK(pB->skipReason == SkipReason::NoInstance);
+        CHECK(pB->strErr == QStringLiteral("没有可测：「源」穴位全空"));
+        const NodeReport* pS = piReport(rep, QStringLiteral("源"));
+        REQUIRE(pS);
+        CHECK(pS->nInstances == 0);
+    }
+    SUBCASE("单跑只看 2 号穴，它是空的：整区没有可测、说清哪一穴") {
+        FlowInstance inst;
+        piCavityChain(registry, inst, 0b0010);
+        ResultTable t;
+        piRun(inst, t);
+        InstanceRunOpts opts;
+        opts.nOnly = 1;
+        const RunReport rep = piRunOpts(inst, t, QStringLiteral("卡尺B"), opts);
+        CHECK(rep.nOnlyInstance == 1);
+        const NodeReport* pB = piReport(rep, QStringLiteral("卡尺B"));
+        REQUIRE(pB);
+        CHECK(pB->skipReason == SkipReason::NoInstance);
+        CHECK(pB->strErr == QStringLiteral("没有可测：2 号穴空"));
+    }
+}
+
+// 20260928 ZJH ⑤b P5a：截止快路只抄节点级跳过——空穴后面那个有料穴遇到截止要记超时，不能被上一个（空穴）带成跳过
+TEST_CASE("⑤b P5a 引擎: 截止在 1 号穴跑着时到点，2 号穴空，3 号穴记超时而不是跳过") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    FlowInstance inst;
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}, {"cavities", 3}, {"emptyMask", 0b010}}),
+                          piNode("卡尺", "Caliper", {{"sleepMs", 400}})},
+                         {{"源", "卡尺"}}), registry, inst);
+    ResultTable t;
+    const RunReport rep = piRun(inst, t, QString(), QString(), nullptr, quartz::foundation::nowUs() + 200000);   // 截止 = 200 ms 后，1 号穴要睡 400 ms
+    const NodeReport* p = piReport(rep, QStringLiteral("卡尺"));
+    REQUIRE(p);
+    CHECK(p->status == ToolStatus::Timeout);   // 1 号穴 Ok、2 号穴空、3 号穴超时 → 合并取最差
+}
+
+// 20260928 ZJH ⑤b P5a（R9 / Ruling ⑤b-ag）：区外的判定对区内的逐个列表用多值取法——空穴（oks 无效位）不参与；
+// 真量不到的（oks 有值为假）照旧判不合格，原因的序号按原列表（4 个里第 3 个）
+TEST_CASE("⑤b P5a 判定: 多值取法跳过空穴，不重复报 NG；真量不到的照旧点名第几个") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    const auto judgeFlow = [&registry](FlowInstance& inst, const QVariantMap& mapCal) {
+        piInstantiate(piFlow({piNode("源", "NccMatch", {{"perInstance", true}, {"cavities", 4}, {"emptyMask", 0b0010}}),
+                              piNode("卡尺", "Caliper", mapCal),
+                              piNode("判定", "Judge", {{"useNodes", QStringLiteral("卡尺")}, {"rule1Agg", QStringLiteral("all")},
+                                                        {"rule1Left", QStringLiteral("卡尺.value")}, {"rule1Min", 0.0}, {"rule1Max", 1000.0},
+                                                        {"rule1Name", QStringLiteral("宽度")}})},
+                             {{"源", "卡尺"}, {"卡尺", "判定"}}), registry, inst);
+    };
+    SUBCASE("2 号穴空、其余都在限内：判定合格") {
+        FlowInstance inst;
+        judgeFlow(inst, {});
+        ResultTable t;
+        const RunReport rep = piRun(inst, t);
+        CHECK(t.scalar("判定.ok") == QVariantList{true});
+        const NodeReport* pJ = piReport(rep, QStringLiteral("判定"));
+        REQUIRE(pJ);
+        CHECK_FALSE(pJ->strErr.contains(QStringLiteral("没量到")));
+    }
+    SUBCASE("4 号穴超上限：原因的序号与个数按原列表（4 个里第 4 个），不按跳过空穴后的") {
+        FlowInstance inst;
+        judgeFlow(inst, {});
+        ParamSet ps = inst.flow.node(QStringLiteral("判定"))->params;
+        ps.set(QStringLiteral("rule1Max"), 350.0);   // 1、3 号穴 101 / 301 在限内，4 号穴 401 超
+        QString strErr;
+        REQUIRE_MESSAGE(FlowEngine::applyParams(inst, QStringLiteral("判定"), ps, &strErr), strErr.toStdString());
+        ResultTable t;
+        const RunReport rep = piRun(inst, t);
+        CHECK(t.scalar("判定.ok") == QVariantList{false});
+        const NodeReport* pJ = piReport(rep, QStringLiteral("判定"));
+        REQUIRE(pJ);
+        CHECK(pJ->strErr.contains(QStringLiteral("「卡尺.value」4 个里第 4 个 401，超上限 350")));
+    }
+    SUBCASE("3 号穴真量不到（oks 有值为假）：照旧判不合格，点名 4 个里第 3 个") {
+        FlowInstance inst;
+        judgeFlow(inst, {{"failTx", 300.0}});
+        ResultTable t;
+        const RunReport rep = piRun(inst, t);
+        CHECK(t.scalar("判定.ok") == QVariantList{false});
+        const NodeReport* pJ = piReport(rep, QStringLiteral("判定"));
+        REQUIRE(pJ);
+        CHECK(pJ->strErr.contains(QStringLiteral("「卡尺.value」4 个里第 3 个没量到")));
+    }
+}

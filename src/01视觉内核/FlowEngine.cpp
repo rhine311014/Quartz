@@ -9,6 +9,7 @@
 #include "ResultTable.h"
 #include <QHash>   // 20260909 ZJH T2 P1 Task 2：mapEffBase 用；虽然 ResultTable.h 间接带得进来，显式声明不依赖它
 #include <QSet>    // 20260927 ZJH ④：不适用集合 / 关着的门
+#include <algorithm>   // 20260928 ZJH ⑤b P5a：数有料的穴
 #include <exception>
 #include <limits>  // 20260928 ZJH ⑤b P3a：件位置缺时的 NaN
 
@@ -141,6 +142,17 @@ QString sourceStatusWord(abi::ToolStatus s) {
     case abi::ToolStatus::Skipped:     break;
     }
     return QString();
+}
+
+// 20260928 ZJH ⑤b P5a：个级跳过——这一个整个没轮到（只跑第 k 个时的其余个、空穴），与节点自己无关。
+// 节点级跳过（停用 / 不适用）每一个都一样，区内逐个跑时只有这两种原因是个级的（逐个跑时节点体不会记沿用上次 / 没有可测）
+bool instanceLevelSkip(const NodeReport& nr) {
+    return nr.status == abi::ToolStatus::Skipped && (nr.skipReason == SkipReason::OnlyOther || nr.skipReason == SkipReason::NoInstance);
+}
+
+// 20260928 ZJH ⑤b P5a：区内节点真轮到的个数（个级跳过不算；截止记了超时的算——本该跑）。卡片「5 个 · ms」、源徽标按它
+int ranInstanceCount(const QVector<NodeReport>& vecPer) {
+    return static_cast<int>(std::count_if(vecPer.cbegin(), vecPer.cend(), [](const NodeReport& nr) { return !instanceLevelSkip(nr); }));
 }
 
 }   // namespace
@@ -748,15 +760,30 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 if (nN <= 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
             }
         }
+        // 20260928 ZJH ⑤b P5a（R9）：固定穴位模式——源出了 cavityFilled：N = 穴位数（rows 按穴对齐），空穴那一个区内不跑；
+        // 一个有料的都没有 = 没有可测（源自己的「有料穴数」项已报 NG）。单跑时看上一轮表里的（源沿用上次）
+        QVector<bool> vecFilled;   // 各穴有没有料（穴位模式才有）
+        const bool bCav = strNoInstance.isEmpty() && rc.pTable && cavityModeOf(*rc.pTable, strS, &vecFilled);
+        const int nFilled = static_cast<int>(std::count(vecFilled.cbegin(), vecFilled.cend(), true));
+        const auto filledAt = [&vecFilled](int k) { return k >= 0 && k < vecFilled.size() && vecFilled[k]; };   // 长度对不上的按空
+        if (bCav && nFilled == 0) strNoInstance = QStringLiteral("没有可测：「%1」穴位全空").arg(strS);
         // 20260928 ZJH ⑤b P3a：源的报告带上这一件找到几个（源徽标「逐个 ×N」）；不知道（没跑成、单跑时表里还没有）不写
-        const int nFound = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
+        // 20260928 ZJH ⑤b P5a：穴位模式报有料的个数（rows 长度是穴位数），并标穴位模式（「k 号穴」）
+        const int nFound = bCav ? nFilled : (rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1);
         if (nFound >= 0) {
             for (qsizetype r = rep.nodes.size() - 1; r >= 0; --r) {
                 if (rep.nodes[r].strName != strS) continue;
                 rep.nodes[r].nInstances = nFound;
+                rep.nodes[r].bCavity = bCav;
                 break;
             }
         }
+        // 20260928 ZJH ⑤b P4（R14）：单跑且请求只跑第几个、这个个还在（Ruling ⑤b-af：越界退回全部）——只跑它，其余个记跳过
+        const int nOnlyK = (bOnlyMode && instOpts.nOnly >= 0 && instOpts.nOnly < nN) ? instOpts.nOnly : -1;
+        if (nOnlyK >= 0) rep.nOnlyInstance = nOnlyK;   // 界面照这个说话，不照请求
+        // 20260928 ZJH ⑤b P5a：只看的那一个是空穴——整区没有可测（说清是哪一穴空），不逐个跑一轮全是跳过
+        if (strNoInstance.isEmpty() && bCav && nOnlyK >= 0 && !filledAt(nOnlyK))
+            strNoInstance = QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(nOnlyK, true));
         // ③ 没有可测：区内节点各记一次（节点体按停用 > 不适用 > 没有可测的顺序判；单跑时不逐个跑的照今天记沿用上次）
         if (!strNoInstance.isEmpty()) {
             for (int j = 0; j < lstMem.size(); ++j) {
@@ -773,30 +800,37 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             }
             return res;
         }
-        // 20260928 ZJH ⑤b P4（R14）：单跑且请求只跑第几个、这个个还在（Ruling ⑤b-af：越界退回全部）——只跑它，其余个记跳过
-        const int nOnlyK = (bOnlyMode && instOpts.nOnly >= 0 && instOpts.nOnly < nN) ? instOpts.nOnly : -1;
-        if (nOnlyK >= 0) rep.nOnlyInstance = nOnlyK;   // 界面照这个说话，不照请求
         // ④ 逐个跑：每一个一张隔离表（主表的浅拷贝，去掉区内节点的键，写上源的第 i 个视图）、一份换过位姿的基准表
         abi::ResultTable* pT0 = rc.pTable;   // 主表（逐个跑时 rc.pTable 被换走，守卫负责换回）
         QHash<QString, QVector<NodeReport>> mapPer;     // 成员 → 逐个的报告
         QHash<QString, QVector<InstanceSnap>> mapSnap;  // 成员 → 逐个的快照
         QString strAbortAt;                             // 撞到停止的成员（空 = 没撞到）
         NodeReport nrAbort;                             // 它那一条报告
+        // 20260928 ZJH ⑤b P5a：这一个区内整个不跑（个级跳过：只跑别的个 / 空穴）——逐成员记一条跳过与一个空快照，不拷表不调节点体。
+        // 写回时跳过的个不进 ok、oks 写占位、不补项、不标序号（Ruling ⑤b-ae）
+        const auto skipInstance = [&](SkipReason reason, const QString& strWhy) {
+            for (const QString& m : lstExpand) {
+                NodeReport nrK;
+                nrK.strName = m;
+                nrK.status = abi::ToolStatus::Skipped;
+                nrK.skipReason = reason;
+                nrK.strErr = strWhy;
+                mapPer[m] << nrK;
+                InstanceSnap snap;
+                snap.status = nrK.status;
+                snap.strErr = nrK.strErr;
+                mapSnap[m] << snap;
+            }
+        };
         for (int k = 0; k < nN && strAbortAt.isEmpty(); ++k) {
-            // 20260928 ZJH ⑤b P4：只跑第 nOnlyK 个——其余个记跳过（沿用上次）、不拷表不调节点体。写回时跳过的个不进 ok、oks 写占位、不标序号（Ruling ⑤b-ae）
+            // 20260928 ZJH ⑤b P4：只跑第 nOnlyK 个——其余个记沿用上次
             if (nOnlyK >= 0 && k != nOnlyK) {
-                for (const QString& m : lstExpand) {
-                    NodeReport nrK;
-                    nrK.strName = m;
-                    nrK.status = abi::ToolStatus::Skipped;
-                    nrK.skipReason = SkipReason::OnlyOther;
-                    nrK.strErr = QStringLiteral("本轮只跑第 %1 个").arg(nOnlyK + 1);
-                    mapPer[m] << nrK;
-                    InstanceSnap snap;
-                    snap.status = nrK.status;
-                    snap.strErr = nrK.strErr;
-                    mapSnap[m] << snap;
-                }
+                skipInstance(SkipReason::OnlyOther, QStringLiteral("本轮只跑 %1").arg(abi::instanceTagText(nOnlyK, bCav)));
+                continue;
+            }
+            // 20260928 ZJH ⑤b P5a（R9）：空穴——区内记没有可测；空穴的 NG 由源那一行报（裁定 1）
+            if (bCav && !filledAt(k)) {
+                skipInstance(SkipReason::NoInstance, QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(k, true)));
                 continue;
             }
             // 20260928 ZJH 截止快路（Ruling ⑤b-x）：第 2 个起截止已过——上一个里是跳过的照抄跳过，其余记超时，不拷表、不调节点体。
@@ -805,8 +839,13 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 for (const QString& m : lstExpand) {
                     NodeReport nrK;
                     const QVector<NodeReport>& vecPrev = mapPer[m];
-                    if (!vecPrev.isEmpty() && vecPrev.last().status == abi::ToolStatus::Skipped) {
-                        nrK = vecPrev.last();   // 停用 / 不适用与个无关
+                    // 20260928 ZJH ⑤b P5a：抄的是最近一个真轮到的个——个级跳过（空穴 / 只跑别的个）与本节点无关，抄了会把有料穴的超时记成跳过
+                    const NodeReport* pLast = nullptr;
+                    for (qsizetype j = vecPrev.size() - 1; j >= 0 && !pLast; --j) {
+                        if (!instanceLevelSkip(vecPrev[j])) pLast = &vecPrev[j];
+                    }
+                    if (pLast && pLast->status == abi::ToolStatus::Skipped) {
+                        nrK = *pLast;   // 停用 / 不适用与个无关
                         nrK.nUs = 0;
                     } else {
                         nrK.strName = m;
@@ -886,8 +925,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     break;
                 }
                 if (setExpand.contains(m) && !mapPer[m].isEmpty()) {
-                    NodeReport merged = mergeInstanceReports(m, mapPer[m]);
-                    merged.nInstances = nOnlyK >= 0 ? 1 : static_cast<int>(mapPer[m].size());   // 20260928 ZJH ⑤b P3a：中止前跑了几个（P4：只跑一个时是 1）
+                    NodeReport merged = mergeInstanceReports(m, mapPer[m], bCav);
+                    merged.nInstances = ranInstanceCount(mapPer[m]);   // 20260928 ZJH ⑤b P3a：中止前跑了几个（P5a：个级跳过不算）
+                    merged.bCavity = bCav;
                     rep.nodes.push_back(merged);
                 }
             }
@@ -917,10 +957,12 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 pT0->removeNode(m);   // 单跑沿用上一轮的表：先清掉它上一轮写回的键
                 const auto itTool = inst.tools.find(m);
                 const QVector<abi::FieldDesc> vecDecl = (itTool != inst.tools.end() && itTool->second) ? itTool->second->outputFields() : QVector<abi::FieldDesc>();
-                writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m), vecAnchor);
+                writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m), vecAnchor, bCav);   // 20260928 ZJH ⑤b P5a：穴位模式盖 cav、标「k 号穴」
             }
-            NodeReport merged = mergeInstanceReports(m, mapPer.value(m));
-            merged.nInstances = nOnlyK >= 0 ? 1 : nN;   // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」；P4：只跑第 k 个时真跑了 1 个
+            NodeReport merged = mergeInstanceReports(m, mapPer.value(m), bCav);
+            // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」；P4 / P5a：按真轮到的个数（只跑一个 = 1、穴位 = 有料的个数）
+            merged.nInstances = ranInstanceCount(mapPer.value(m));
+            merged.bCavity = bCav;
             rep.nodes.push_back(merged);
             mapStatus.insert(m, merged.status);
             if (merged.status != abi::ToolStatus::Skipped) logStatus(m, merged);

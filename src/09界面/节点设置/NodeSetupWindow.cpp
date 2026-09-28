@@ -502,6 +502,7 @@ void NodeSetupWindow::refreshForTarget() {
         m_nInstViewed = -1;
         m_bInstPicked = false;
         m_lstInstOks.clear();
+        m_bInstCavity = false;   // 20260928 ZJH ⑤b P5a
         m_pBar->setInstanceChoices({}, -1);
     }
 
@@ -1036,6 +1037,9 @@ void NodeSetupWindow::refreshInstanceChoices(const LocalRunResult& result) {
     // 源这一轮找到几个 = 源的 rows 长度（与引擎展开同一判据，R5）；单跑时源沿用上一轮，表里仍是那一轮的
     const int nCount = static_cast<int>(result.scalars.value(m_strInstSource + QStringLiteral(".rows")).size());
     const QVariantList lstOks = result.scalars.value(m_strNode + QLatin1Char('.') + QLatin1String(abi::kFieldOks));
+    // 20260928 ZJH ⑤b P5a：源出了 cavityFilled = 固定穴位模式——选项写「看 3 号穴」、空穴标「· 空」、缺省不落在空穴上
+    const QVariantList lstFilled = result.scalars.value(m_strInstSource + QLatin1Char('.') + QLatin1String(abi::kFieldCavityFilled));
+    m_bInstCavity = !lstFilled.isEmpty();
     if (result.report.nOnlyInstance >= 0) {
         // 只跑了一个：别的个的结论还是上一次整条跑的，只改这一位
         const int k = result.report.nOnlyInstance;
@@ -1044,9 +1048,9 @@ void NodeSetupWindow::refreshInstanceChoices(const LocalRunResult& result) {
         m_nInstViewed = k;
     } else {
         m_lstInstOks = lstOks;
-        m_nInstViewed = instanceChoiceDefault(nCount, lstOks, m_bInstPicked ? m_nInstViewed : -1);   // 缺省看第一个不合格的
+        m_nInstViewed = instanceChoiceDefault(nCount, lstOks, m_bInstPicked ? m_nInstViewed : -1, lstFilled);   // 缺省看第一个不合格的
     }
-    m_pBar->setInstanceChoices(instanceChoiceLabels(nCount, m_lstInstOks), m_nInstViewed);
+    m_pBar->setInstanceChoices(instanceChoiceLabels(nCount, m_lstInstOks, m_bInstCavity, lstFilled), m_nInstViewed);
 }
 
 void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
@@ -1186,7 +1190,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                                     nProfileLen);
                 // 20260928 ZJH ⑤b P4（R14）：逐个检测里剖面只留一个（写回的 payloadInst：第一个不合格的，只跑一个时就是它）——标出是第几个的
                 const QVariantList lstPayloadInst = result.scalars.value(m_strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));
-                m_pProfile->setInstance(lstPayloadInst.isEmpty() ? -1 : lstPayloadInst.first().toInt());
+                m_pProfile->setInstance(lstPayloadInst.isEmpty() ? -1 : lstPayloadInst.first().toInt(), m_bInstCavity);   // 20260928 ZJH ⑤b P5a：穴位「k 号穴」
                 if (const vision::StationDef* pDef = m_solution.station(m_strStation)) {
                     if (const vision::FlowNode* pNode = pDef->flow.node(m_strNode)) {
                         m_pProfile->setThreshold(pNode->params.value(QStringLiteral("threshold"), 20.0).toDouble());

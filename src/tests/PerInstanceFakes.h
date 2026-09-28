@@ -62,7 +62,8 @@ public:
     const QVector<ParamSpec>& paramSpecs() const override {
         static const QVector<ParamSpec> s_vec = {piSpec("perInstance", ParamType::Bool, false), piSpec("n", ParamType::Int, 3),
                                                  piSpec("nanAt", ParamType::Int, -1), piSpec("okWhenEmpty", ParamType::Bool, false),
-                                                 piSpec("fail", ParamType::Bool, false)};
+                                                 piSpec("fail", ParamType::Bool, false),
+                                                 piSpec("cavities", ParamType::Int, 0), piSpec("emptyMask", ParamType::Int, 0)};   // 20260928 ZJH ⑤b P5a：穴位数 / 空穴位掩码
         return s_vec;
     }
     QVector<FieldDesc> outputFields() const override {
@@ -71,7 +72,8 @@ public:
                 piField("found", QMetaType::Bool), piList("rows", QMetaType::Double, "instance"), piList("cols", QMetaType::Double, "instance"),
                 piList("angles", QMetaType::Double, "instance"), piList("scores", QMetaType::Double, "instance"),
                 piList("bases", QMetaType::QVariantList, "instance"), piField("ok", QMetaType::Bool),
-                piList("items", QMetaType::QVariantMap, ""), piList("overlay", QMetaType::QVariantMap, "")};
+                piList("items", QMetaType::QVariantMap, ""), piList("overlay", QMetaType::QVariantMap, ""),
+                piList("cavityFilled", QMetaType::Bool, "instance")};   // 20260928 ZJH ⑤b P5a：固定穴位模式才写
     }
     bool applyParams(const ParamSet& params, QString* pErr) override {
         ParamSet checked = params;
@@ -80,6 +82,8 @@ public:
         m_nNanAt = checked.value("nanAt").toInt();
         m_bOkWhenEmpty = checked.value("okWhenEmpty").toBool();
         m_bFail = checked.value("fail").toBool();
+        m_nCavities = checked.value("cavities").toInt();
+        m_nEmptyMask = checked.value("emptyMask").toInt();
         return true;
     }
     ToolStatus run(ToolContext& ctx) override {
@@ -88,6 +92,7 @@ public:
             return ToolStatus::Failed;
         }
         ResultTable& t = ctx.table();
+        if (m_nCavities > 0) return runCavities(ctx, t);   // 20260928 ZJH ⑤b P5a
         const double dNaN = std::numeric_limits<double>::quiet_NaN();
         QVariantList rows, cols, angles, scores, bases;
         for (int k = 0; k < m_nCount; ++k) {
@@ -125,10 +130,57 @@ public:
     void save(QJsonObject&) const override {}
     void load(const QJsonObject&) override {}
 private:
+    // 20260928 ZJH ⑤b P5a：固定穴位模式（R9 的契约）——列表按穴对齐、空穴写无效值；另出 cavityFilled；标量与 base 取第一个有料的穴；
+    // count = 有料的个数；ok = 穴穴有料。第 k 穴有料时与变长模式第 k 个同一个位姿（行平移 100·(k+1)）
+    ToolStatus runCavities(ToolContext& ctx, ResultTable& t) {
+        QVariantList rows, cols, angles, scores, bases, filled;
+        int nFilled = 0;
+        int nK0 = -1;   // 第一个有料的穴
+        for (int k = 0; k < m_nCavities; ++k) {
+            const bool bEmpty = ((m_nEmptyMask >> k) & 1) != 0;
+            filled << !bEmpty;
+            if (bEmpty) {
+                rows << QVariant(); cols << QVariant(); angles << QVariant(); scores << QVariant(); bases << QVariant();
+                continue;
+            }
+            ++nFilled;
+            if (nK0 < 0) nK0 = k;
+            HHomMat2D hom;
+            hom.HomMat2dIdentity();
+            hom = hom.HomMat2dTranslate(100.0 * (k + 1), 10.0 * (k + 1));
+            rows << 100.0 * (k + 1);
+            cols << 10.0 * (k + 1);
+            angles << 0.0;
+            scores << 0.9;
+            bases.push_back(QVariant(homToTuple(hom)));
+        }
+        t.setScalar(ctx.strNode, "rows", rows);
+        t.setScalar(ctx.strNode, "cols", cols);
+        t.setScalar(ctx.strNode, "angles", angles);
+        t.setScalar(ctx.strNode, "scores", scores);
+        t.setScalar(ctx.strNode, "bases", bases);
+        t.setScalar(ctx.strNode, "cavityFilled", filled);
+        if (nK0 >= 0) {
+            t.setScalar(ctx.strNode, "row", {rows[nK0]});
+            t.setScalar(ctx.strNode, "col", {cols[nK0]});
+            t.setScalar(ctx.strNode, "angle", {angles[nK0]});
+            t.setScalar(ctx.strNode, "score", {scores[nK0]});
+            t.setFrameMat(ctx.strNode, "base", homFromTuple(bases[nK0].toList()));
+        }
+        t.setScalar(ctx.strNode, "count", {nFilled});
+        t.setScalar(ctx.strNode, "found", {nFilled > 0});
+        t.setScalar(ctx.strNode, "ok", {nFilled == m_nCavities});
+        t.setScalar(ctx.strNode, "items", {});
+        t.setScalar(ctx.strNode, "overlay", {});
+        return ToolStatus::Ok;
+    }
+
     int  m_nCount = 3;
     int  m_nNanAt = -1;
     bool m_bOkWhenEmpty = false;
     bool m_bFail = false;
+    int  m_nCavities = 0;    // 20260928 ZJH ⑤b P5a：> 0 = 固定穴位模式
+    int  m_nEmptyMask = 0;   // 第 k 位为 1 = 第 k 穴（0 起）空
 };
 
 // 20260928 ZJH 假量测：顶替「Caliper」（无条件跟随基准、可逐个跑）。看到的基准行平移记为 tx（第 k 个 = 100·(k+1)），

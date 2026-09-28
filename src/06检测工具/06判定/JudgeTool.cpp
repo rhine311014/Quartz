@@ -15,6 +15,19 @@ abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, bool 
 // 20260903 ZJH 取一个「节点.字段」的数值；缺键或非数值返回 NaN 并把键名记进 lstMissing
 // 20260928 ZJH ⑤a：**多值不取第一个**——一图多件时「匹配.scores」有 N 个值，原先静默拿第 1 个（缺省按分数排 = 最好的那个）去比，
 // 其余几个从来没判过。现在返回 NaN（规则判不合格）并把「键（本件 N 个）」记进 lstMulti，单独成句、状态报配置错；一个值的列表照常（单值即 N=1）
+// 20260928 ZJH ⑤b P5a（R9）：「节点.字段」是逐个检测写回的列表时，哪几位这一轮没跑——同节点 oks 与它等长、该位是无效占位
+//（空穴 / 只跑第 k 个时的其余个）。不是逐个的列表（匹配自己的 scores 等，没有 oks 或长度对不上）返回空 = 一个都不跳
+QVector<bool> unrunMaskOf(const abi::ResultTable& table, const QString& strKey, qsizetype nLen) {
+    const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 按最后一个点切节点名（节点名可以带点）
+    if (nDot <= 0) return {};
+    const QVariantList lstOks = table.scalar(abi::ResultTable::keyOf(strKey.left(nDot), QLatin1String(abi::kFieldOks)));
+    if (lstOks.size() != nLen) return {};
+    QVector<bool> vec;
+    vec.reserve(nLen);
+    for (const QVariant& v : lstOks) vec << !v.isValid();
+    return vec;
+}
+
 double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringList& lstMissing, QStringList& lstMulti) {
     if (!table.hasScalar(strKey)) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
     const QVariantList lst = table.scalar(strKey);
@@ -34,17 +47,17 @@ double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringLis
 //   · all：值 = **最差的那个元素**——不限的一侧（±1e9 缺省）不参与比较；超限的取超出最多的，都在限内取离限最近的；两侧都不限取最大。
 //     这样「检查项通过 = 值在限内」恒成立；
 //   · min / max：取最小 / 最大。
+// 20260928 ZJH ⑤b P5a（R9）：vecSkip[i] 为真的那一个这一轮没跑（逐个检测的空穴 / 只跑第 k 个时的其余个）——不参与、不算没量到；
+//   空穴的 NG 由源那一行报（裁定 1）。原因里的「N 个里第 k 个」照原列表的长度与下标（Ruling ⑤b-ag：对得上序号 / 穴位号）
 // *pWhy：判不合格时给人看的原因（空 = 没有要额外说的）
-double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::function<double(double)>& fnApply, double dMin, double dMax,
-                     const QString& strRef, QString* pWhy) {
+double aggregateRule(const QVariantList& lst, const QVector<bool>& vecSkip, const QString& strAgg, const std::function<double(double)>& fnApply,
+                     double dMin, double dMax, const QString& strRef, QString* pWhy) {
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
-    if (lst.isEmpty()) {
-        *pWhy = QStringLiteral("「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
-        return dNaN;
-    }
-    QVector<double> vecVal;
+    QVector<double> vecVal;   // 参与的值
+    QVector<int> vecIdx;      // 它们在原列表里的下标（报原因用）
     vecVal.reserve(lst.size());
     for (int i = 0; i < lst.size(); ++i) {
+        if (i < vecSkip.size() && vecSkip[i]) continue;   // 这一轮没跑的个：不参与
         const QVariant& v = lst.at(i);
         bool bOk = false;
         const double d = (v.typeId() == QMetaType::QString) ? dNaN : v.toDouble(&bOk);   // 文字不当数（toDouble 会静默得 0）
@@ -55,6 +68,11 @@ double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::
             return dNaN;
         }
         vecVal.push_back(dV);
+        vecIdx.push_back(i);
+    }
+    if (vecVal.isEmpty()) {   // 一个值都没有（空列表，或全是这一轮没跑的个）
+        *pWhy = QStringLiteral("「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
+        return dNaN;
     }
     // 挑出代表这一件的那个元素（下标），三种取法共用下面一段「超限就点名第几个」
     const bool bLoBounded = dMin > -1e9, bHiBounded = dMax < 1e9;
@@ -76,7 +94,7 @@ double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::
     }
     const double dWorst = vecVal[nWorst];
     if (!abi::CheckItem::inRange(dWorst, dMin, dMax)) {
-        const QString strN = QString::number(vecVal.size()), strI = QString::number(nWorst + 1), strV = QString::number(dWorst, 'g', 6);
+        const QString strN = QString::number(lst.size()), strI = QString::number(vecIdx[nWorst] + 1), strV = QString::number(dWorst, 'g', 6);   // 20260928 ZJH ⑤b P5a：原列表的长度与序号
         *pWhy = dWorst > dMax ? QStringLiteral("「%1」%2 个里第 %3 个 %4，超上限 %5").arg(strRef, strN, strI, strV, QString::number(dMax, 'g', 6))
                               : QStringLiteral("「%1」%2 个里第 %3 个 %4，低于下限 %5").arg(strRef, strN, strI, strV, QString::number(dMin, 'g', 6));
     }
@@ -183,7 +201,9 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
             lstMissing << r.strLeft;                                                                     // 多值取法：左字段缺键照旧是缺字段
         } else {
             QString strWhy;
-            dValue = aggregateRule(table.scalar(r.strLeft), r.strAgg, fnApply, r.dMin, r.dMax, r.strLeft, &strWhy);
+            const QVariantList lstLeft = table.scalar(r.strLeft);
+            // 20260928 ZJH ⑤b P5a：逐个检测写回的列表跳过这一轮没跑的个（空穴的 NG 只由源那一行报）
+            dValue = aggregateRule(lstLeft, unrunMaskOf(table, r.strLeft, lstLeft.size()), r.strAgg, fnApply, r.dMin, r.dMax, r.strLeft, &strWhy);
             if (!strWhy.isEmpty()) lstAggWhy << QStringLiteral("规则%1「%2」：%3").arg(i + 1).arg(strItemName, strWhy);
         }
         abi::CheckItem item;

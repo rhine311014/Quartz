@@ -197,3 +197,25 @@ TEST_CASE("⑤b P3e 清单行：个数与第一个不合格原样来自简报；
     failed.status = quartz::abi::ToolStatus::Failed;
     CHECK(flowRowResultText(failed) == QStringLiteral("失败"));   // 只有「量出来超差」的 NG 才带序号
 }
+
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式写「NG（3 号穴）」；清单行照抄简报的穴位标记
+TEST_CASE("⑤b P5a 清单: 穴位模式写「NG（3 号穴）」") {
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2, true) == QStringLiteral("NG（3 号穴）"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2) == QStringLiteral("NG（#3）"));   // 缺省变长，与 P3e 逐字相同
+    quartz::vision::Flow f;
+    quartz::vision::FlowNode n;
+    n.strName = QStringLiteral("卡尺");
+    n.strType = QStringLiteral("Caliper");
+    f.nodes << n;
+    quartz::vision::NodeBrief b;
+    b.strNode = QStringLiteral("卡尺");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.nInstances = 3;
+    b.nFirstNg = 2;
+    b.bCavity = true;
+    const QVector<FlowListRow> rows = flowListRows(f, {b});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].bCavity);
+    CHECK(flowRowResultText(rows[0]) == QStringLiteral("NG（3 号穴）"));
+}

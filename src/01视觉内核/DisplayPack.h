@@ -45,6 +45,8 @@ struct NodeBrief {
     // nFirstNg = 第一个不合格的个（0 起，从结果表的 <节点>.oks 算；没有 = -1）——卡片写「NG（#3）」。**尾部追加**
     int             nInstances = -1;
     int             nFirstNg = -1;
+    // 20260928 ZJH ⑤b P5a：原样来自 NodeReport::bCavity（固定穴位模式：卡片、清单写「NG（3 号穴）」）。**尾部追加**
+    bool            bCavity = false;
 };
 
 // 20260928 ZJH ④ 终审复查 R1（Ruling ④-r）：跳过的节点**被引擎判了不合格**——J1 停用的判定、J3 本件一个判定都没参与。

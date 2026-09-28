@@ -128,8 +128,7 @@ QVector<CheckItemGroup> groupCheckItems(const QVector<abi::CheckItem>& vecItems,
 
 QString instanceTag(const abi::CheckItem& ci) {
     if (ci.nInstance < 0) return QString();                                           // 不是逐个的
-    if (ci.bCavity) return QStringLiteral("%1 号穴").arg(ci.nInstance + 1);          // 固定穴位：穴位号
-    return QStringLiteral("#%1").arg(ci.nInstance + 1);                                // 变长：第几个（1 起）
+    return abi::instanceTagText(ci.nInstance, ci.bCavity);                             // 20260928 ZJH ⑤b P5a：写法只在一处定义（变长「#k」、穴位「k 号穴」）
 }
 
 QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, const QString& strNodeFilter) {

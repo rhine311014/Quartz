@@ -176,7 +176,7 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
         strLine1 = QStringLiteral("OK");
     } else if (status == abi::ToolStatus::Ok) {
         state = NodeState::Ng;               // 跑通了、量出来超差：这才是「NG」
-        strLine1 = ngWithInstance(QStringLiteral("NG"), brief.nFirstNg);   // 20260928 ZJH ⑤b P3e：逐个检测时带第一个不合格「NG（#3）」
+        strLine1 = ngWithInstance(QStringLiteral("NG"), brief.nFirstNg, brief.bCavity);   // 20260928 ZJH ⑤b P3e：逐个检测时带第一个不合格「NG（#3）」；P5a 穴位「NG（3 号穴）」
     } else if (status == abi::ToolStatus::Aborted) {
         state = NodeState::Aborted;          // 20260925 ZJH A5c：被叫停，不是判废
         strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);

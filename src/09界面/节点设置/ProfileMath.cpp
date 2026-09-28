@@ -1,5 +1,6 @@
 // 20260915 ZJH U-06：幅值曲线控件的纯几何（见 ProfileMath.h 头注）
 #include "ProfileMath.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText
 
 #include <algorithm>
 #include <cmath>
@@ -50,11 +51,11 @@ double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight) {
     return scale.dMax - (dY - nTop) / nHeight * (scale.dMax - scale.dMin);
 }
 
-QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst) {
+QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst, bool bCavity) {
     const QString strBody = QStringLiteral("阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值")
                                 .arg(QString::number(dThreshold, 'g', 4)).arg(nPass).arg(nTotal);
     if (nInst < 0) return strBody;                                              // 不是逐个的：原样
-    return QStringLiteral("幅值曲线 · #%1 · %2").arg(nInst + 1).arg(strBody);   // 1 起（R1）
+    return QStringLiteral("幅值曲线 · %1 · %2").arg(abi::instanceTagText(nInst, bCavity), strBody);   // 1 起（R1）；穴位「3 号穴」（P5a）
 }
 
 int passingCandidates(const QVector<double>& vecEdgeAmp, double dThreshold) {

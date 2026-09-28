@@ -94,3 +94,8 @@ TEST_CASE("⑤b P4 幅值曲线顶部: 逐个的加「幅值曲线 · #k」，�
     CHECK(profileHeaderText(20.0, 3, 5, 2) == QStringLiteral("幅值曲线 · #3 · 阈值 20 · 3 / 5 个候选过阈值 · 拖红线改阈值"));
     CHECK(profileHeaderText(12.5, 0, 0, 0) == QStringLiteral("幅值曲线 · #1 · 阈值 12.5 · 0 / 0 个候选过阈值 · 拖红线改阈值"));
 }
+
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式的剖面标「幅值曲线 · 3 号穴」
+TEST_CASE("⑤b P5a 幅值曲线顶部: 穴位模式写「k 号穴」") {
+    CHECK(profileHeaderText(20.0, 3, 5, 2, true) == QStringLiteral("幅值曲线 · 3 号穴 · 阈值 20 · 3 / 5 个候选过阈值 · 拖红线改阈值"));
+}

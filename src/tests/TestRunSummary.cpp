@@ -184,3 +184,21 @@ TEST_CASE("⑤b P4 看第几个: 选项 1 起、不合格标 NG；缺省第一�
     CHECK(instanceChoiceDefault(3, {true, true, true}, -1) == 0);   // 都合格：#1
     CHECK(instanceChoiceDefault(0, lstOks, 1) == -1);   // 没有可选的
 }
+
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式——胶囊与底栏写「3 号穴」；「看第几个」写「看 3 号穴」、空穴标「· 空」（优先于 NG），缺省不落在空穴上
+TEST_CASE("⑤b P5a 胶囊与看第几个: 穴位模式写「k 号穴」、空穴标「空」、缺省跳过空穴") {
+    vision::NodeBrief bSrc = brief(QStringLiteral("形状匹配"), abi::ToolStatus::Skipped, true, 0);
+    vision::NodeBrief bOne = brief(QStringLiteral("卡尺"), abi::ToolStatus::Ok, true, 12000);
+    bOne.nInstances = 1;
+    bOne.bCavity = true;
+    LocalRunResult res = okRun({bSrc, bOne}, 12500, true, QStringLiteral("卡尺"));
+    res.report.nOnlyInstance = 2;
+    CHECK(nodeRunPill(res, QStringLiteral("卡尺"), QStringLiteral("卡尺"), true).strText == QStringLiteral("本节点 OK · 12.0 ms（只跑了 3 号穴）"));
+    CHECK(flowRunFooter(res, QString()).strText == QStringLiteral("本地只跑了「卡尺」的 3 号穴 · 12.5 ms"));
+    const QVariantList lstFilled = {false, true, true, true};   // 1 号穴空
+    const QVariantList lstOks = {QVariant(), true, false, true};
+    CHECK(instanceChoiceLabels(4, lstOks, true, lstFilled) == QStringList{QStringLiteral("看 1 号穴 · 空"), QStringLiteral("看 2 号穴"),
+                                                                          QStringLiteral("看 3 号穴 · NG"), QStringLiteral("看 4 号穴")});
+    CHECK(instanceChoiceDefault(4, lstOks, -1, lstFilled) == 2);                          // 第一个不合格的
+    CHECK(instanceChoiceDefault(4, {QVariant(), true, true, true}, -1, lstFilled) == 1);  // 都合格：第一个有料的，不落在空的 1 号穴
+}

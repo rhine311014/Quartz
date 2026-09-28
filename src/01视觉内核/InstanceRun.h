@@ -35,7 +35,11 @@ bool writeInstanceView(abi::ResultTable& ti, const abi::ResultTable& t0, const Q
 // 20260928 ZJH N 条报告合并成一条（R7）：状态全序 Aborted > Failed > ConfigError > BadInput > NotFound > Timeout > Ok，
 // 全部是跳过才记跳过（保留第一条的原因）；原因取**第一个出错的**「#k 原因；另有 m 个出错」（k 从 1 起），每一个都出同一个错的（与个无关）不加序号；
 // 超时写中文、不露引擎截止分支的 "deadline passed"；耗时求和
-NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport>& vecPer);
+// 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式，原因里的序号写「k 号穴」（instanceTagText）
+NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport>& vecPer, bool bCavity = false);
+
+// 20260928 ZJH ⑤b P5a（R9）：源这一件是不是固定穴位模式——表里有 <源>.cavityFilled 且非空。*pFilled = 各穴有没有料（无效值算空）
+bool cavityModeOf(const abi::ResultTable& table, const QString& strSource, QVector<bool>* pFilled);
 
 // 20260928 ZJH 区内节点 N 个的快照按声明写回主表（R7，调用方先 removeNode 清掉主表里它上一轮的键）：
 //   · 声明单值的标量 → 长度 N 的列表（each 轴）；这一个没写 → 占位：声明数值写 NaN，Bool / 文本 / 其它写无效 QVariant；
@@ -48,7 +52,8 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
 // 20260928 ZJH ⑤b P3a：vecAnchor = 各个的件位置（源给的 rows / cols；缺或 NaN = 不知道）。检查项盖上这一个的位置（r / c，事后对得回）；
 // 节点画了东西时给每一个补一个序号标签「#k」——放在这一个图形外框的左上角，这一个没画东西就放在件位置；颜色按这一个的结论（R7 / R12）
 // 20260928 ZJH ⑤b P4（Ruling ⑤b-ae）：跳过的个与跑了的混着（只跑第 k 个时其余个）——跳过的不进 ok 的与、oks 该位写无效占位、不补序号标签
+// 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式——检查项另盖 cav（界面写「k 号穴」），序号标签写「k 号穴」
 void writeBackInstances(abi::ResultTable& table, const QString& strNode, const QVector<abi::FieldDesc>& vecDecl,
-                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor = {});
+                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor = {}, bool bCavity = false);
 
 }   // namespace quartz::vision

@@ -122,6 +122,16 @@ int instanceCountOf(const abi::ResultTable& table, const QString& strSource) {
     return static_cast<int>(table.scalar(strKey).size());   // 找到的个数
 }
 
+bool cavityModeOf(const abi::ResultTable& table, const QString& strSource, QVector<bool>* pFilled) {
+    const QVariantList lst = table.scalar(abi::ResultTable::keyOf(strSource, QLatin1String(abi::kFieldCavityFilled)));
+    if (lst.isEmpty()) return false;   // 没有这个键（变长模式）/ 空表：不是穴位模式
+    if (pFilled) {
+        pFilled->clear();
+        for (const QVariant& v : lst) *pFilled << v.toBool();   // 无效值（占位）toBool 为假：算空
+    }
+    return true;
+}
+
 bool writeInstanceView(abi::ResultTable& ti, const abi::ResultTable& t0, const QString& strSource, const QString& strType, int i,
                        HalconCpp::HHomMat2D* pHom) {
     // 20260928 ZJH 标量 ← 逐个列表的第 i 个。坐标系不走标量（另按 bases 写 frameMat）
@@ -147,7 +157,7 @@ bool writeInstanceView(abi::ResultTable& ti, const abi::ResultTable& t0, const Q
     return true;   // 位姿有效
 }
 
-NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport>& vecPer) {
+NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport>& vecPer, bool bCavity) {
     NodeReport out;
     out.strName = strNode;
     if (vecPer.isEmpty()) return out;   // 一个都没跑（调用方不该这样调）：给一条空的 Ok
@@ -186,7 +196,7 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
             if (vecPer[i].strErr != *pRef) bSame = false;
         }
         if (nFirst < 0) return out;   // 都没提示
-        out.strErr = bSame ? vecPer[nFirst].strErr : QStringLiteral("#%1 %2").arg(nFirst + 1).arg(vecPer[nFirst].strErr);
+        out.strErr = bSame ? vecPer[nFirst].strErr : abi::instanceTagText(nFirst, bCavity) + QLatin1Char(' ') + vecPer[nFirst].strErr;   // 20260928 ZJH ⑤b P5a：写法统一
         return out;
     }
     const int nFirst = vecErr.first();
@@ -200,13 +210,13 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
         out.strErr = strReason;
         return out;
     }
-    out.strErr = QStringLiteral("#%1 %2").arg(nFirst + 1).arg(strReason);   // 第一个出错的（1 起，与界面、导出同一记法）
+    out.strErr = abi::instanceTagText(nFirst, bCavity) + QLatin1Char(' ') + strReason;   // 第一个出错的（1 起，与界面、导出同一记法；穴位模式「k 号穴」）
     if (vecErr.size() > 1) out.strErr += QStringLiteral("；另有 %1 个出错").arg(vecErr.size() - 1);
     return out;
 }
 
 void writeBackInstances(abi::ResultTable& table, const QString& strNode, const QVector<abi::FieldDesc>& vecDecl,
-                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor) {
+                        const QVector<InstanceSnap>& vecSnap, const QVector<QPointF>& vecAnchor, bool bCavity) {
     const int nN = static_cast<int>(vecSnap.size());   // 个数
     if (nN == 0) return;
     QHash<QString, abi::FieldDesc> mapDecl;   // 字段名 → 声明
@@ -275,6 +285,7 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
         for (const QVariant& v : lstMine) {
             QVariantMap m = v.toMap();
             m.insert(QLatin1String(abi::kItemInst), i);   // 盖序号（0 起）：直接改 QVariantMap，经 CheckItem 往返会吞未知键
+            if (bCavity) m.insert(QLatin1String(abi::kItemCavity), true);   // 20260928 ZJH ⑤b P5a：序号是穴位号（界面、导出写「k 号穴」）
             stampPos(m);
             lstItems << m;
         }
@@ -285,6 +296,7 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
             m.insert(QStringLiteral("ok"), false);
             m.insert(QLatin1String(abi::kItemNote), reasonOf(vecSnap[i].status, vecSnap[i].strErr));
             m.insert(QLatin1String(abi::kItemInst), i);
+            if (bCavity) m.insert(QLatin1String(abi::kItemCavity), true);   // 20260928 ZJH ⑤b P5a
             stampPos(m);   // 模板取自算子的输出（算子不写位置），盖这一个的
             lstItems << m;
         }
@@ -312,7 +324,7 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
             // 按这一个的结论；不出结论的节点（没写 ok 且每一个都跑成 / 跳过——有一个没跑成就会写 ok）中性色
             tag.color = bWriteOk ? (vecOkI[i] ? abi::OverlayColor::Ok : abi::OverlayColor::Ng) : abi::OverlayColor::Info;
             tag.pts = {ptTag};
-            tag.strText = QStringLiteral("#%1").arg(i + 1);   // 1 起，与原因、判定、导出同一记法（R1）
+            tag.strText = abi::instanceTagText(i, bCavity);   // 1 起，与原因、判定、导出同一记法（R1；穴位模式「k 号穴」）
             lstOverlay << tag.toVariant();
         }
         table.setScalar(strNode, strOverlay, lstOverlay);

@@ -28,6 +28,8 @@ struct NodeReport {
     // 20260928 ZJH ⑤b P3a：逐个检测的个数——区内节点 = 这一件逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的。
     // 画布卡片「6 个 · 72.0 ms」、源徽标「逐个 ×6」用。**尾部追加**（宿主内部结构，不跨 DLL）
     int             nInstances = -1;
+    // 20260928 ZJH ⑤b P5a（R9）：逐个检测的源这一件是固定穴位模式（出了 cavityFilled）——源与区内节点置真，界面「第几个」写成「k 号穴」。**尾部追加**
+    bool            bCavity = false;
 };
 struct RunReport {
     bool                bOk = false;
