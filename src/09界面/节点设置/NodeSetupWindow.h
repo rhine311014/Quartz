@@ -51,6 +51,8 @@ class PropertyPanel;
 class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
+class CavityPage;  // 20260928 ZJH ⑤b P6b：「穴位」页
+struct CavityPt;   // 20260928 ZJH ⑤b P6b：一个穴（CavityTeach.h）
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
 class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
@@ -183,6 +185,15 @@ private:
     // 与 runAction("roi") 那一路同款），按它的可见性规则算出形状下拉与可见 Roi 行。调用点：open() 设完目标、
     // 设定页提交了参数（形状可能就是在那里改的）、控制器 paramsChanged、本页自己改了形状
     void refreshRegionPage();
+    // 20260928 ZJH ⑤b P6b（R11）：「穴位」页。只三个匹配显示（规格里有 cavities 键）；refreshRegionPage 开头顺带调它——
+    // 两页的调用点是同一批（换节点、各处改参、训练、回滚之后），挂在一处不在十几个调用点各加一行
+    void refreshCavityPage();
+    // 20260928 ZJH ⑤b P6b：在途那一轮本地运行是穴位页派的哪件事。示教 / 补新穴 / 重新归位都要「找全部」跑一轮，
+    // 回来不当普通试跑显示（那一轮清了穴位、个数放开，画出来的不是产线的样子），而是按它写回穴位后自动运行到此（= 核对）
+    enum class CavityJob { None, TeachRef, TeachWork, Merge, Relocate };
+    void runCavityJob(CavityJob job);                                   // 派一轮找全部的运行（参考图走临时流程，其余走真流程到本节点）
+    void finishCavityJob(CavityJob job, const LocalRunResult& result);  // 回来：取找到的位置、反投影、按事写回
+    void applyCavities(const QVector<CavityPt>& vec, const QString& strWhat);   // 写回穴位 + 指纹 + 查找个数，刷新并自动核对
     // 20260919 ZJH 建模页：收齐主线要的事实（有没有工作图、两个框画了没、参考图在不在、掩模有没有）
     // 喂给 ModelPage。调用点与 refreshRegionPage 逐一对应——两页看的是同一批参数，谁刷新谁就都刷新
     void refreshModelPage();
@@ -258,6 +269,9 @@ private:
     TemplateItem   tplFlatNow() const;
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
+    CavityPage*    m_pCavity    = nullptr;   // 20260928 ZJH ⑤b P6b：「穴位」页（只三个匹配显示）
+    CavityJob      m_cavityJob  = CavityJob::None;   // 20260928 ZJH ⑤b P6b：在途那一轮是穴位页派的哪件事（回来时取走清零）
+    QString        m_strCavityVerify;        // 20260928 ZJH ⑤b P6b：本节点最近一轮的核对（穴位模式才有；换节点 / 写了穴位清掉）
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）
     // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
     // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"

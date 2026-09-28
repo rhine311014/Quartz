@@ -5,6 +5,8 @@
 #include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
 #include "PerInstanceFakes.h"   // 20260928 ZJH ⑤b P4：逐个检测的假源 / 假量测（与 TestPerInstanceEngine 共用）
 #include "LocalFlowRunner.h"
+#include "CavityTeach.h"      // 20260928 ZJH ⑤b P6b：穴位示教两条路（临时流程 / 真流程反投影）端到端
+#include <HalconCpp.h>
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "PathExpand.h"
@@ -451,4 +453,123 @@ TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只�
     CHECK(res.instImages[1].isEmpty());
     REQUIRE(res.instImages[2].contains(QStringLiteral("卡尺.img")));
     CHECK(grayOf(res.instImages[2].value(QStringLiteral("卡尺.img"))) == 3);
+}
+
+// 20260928 ZJH ⑤b P6b（R11）：穴位示教两条路真跑一遍（执行器 + 真灰度匹配）——
+//   ① 「在参考图上示教」的临时流程：来源帧 = 参考图、没有上游，找到的就是参考系坐标（记下的输入基准是单位阵）；
+//   ② 「在当前工作图上示教」的真流程：上游定位把料盘挪了 (12, 30)，本节点看到的输入基准就是这个平移，找到的位置按 inv(它) 换回参考系；
+//   ③ 写回之后在另一张挪过的图上核对：三个穴都有料、没有穴位外
+namespace {
+// 20260928 ZJH 料盘图：左边一个 L 形定位标（只此一个，定位不会认错），右边一行三个件（与 TestNccMatch 的合成件同款），件距 240；整体平移 (dRow, dCol)
+HalconCpp::HImage trayImage(double dRow, double dCol) {
+    HalconCpp::HImage img;
+    img.GenImageConst("byte", 1100, 300);
+    img = img.ScaleImage(0.0, 90.0);
+    HalconCpp::HRegion lv; lv.GenRectangle1(60.0 + dRow, 20.0 + dCol, 200.0 + dRow, 40.0 + dCol);    // L 的竖
+    HalconCpp::HRegion lh; lh.GenRectangle1(180.0 + dRow, 20.0 + dCol, 200.0 + dRow, 120.0 + dCol);   // L 的横
+    img = img.PaintRegion(lv, 220.0, "fill");
+    img = img.PaintRegion(lh, 220.0, "fill");
+    for (int k = 0; k < 3; ++k) {
+        const double r = dRow, c = dCol + 200.0 + 240.0 * k;   // 第 k 个件的偏移
+        HalconCpp::HRegion rect; rect.GenRectangle1(90.0 + r, 80.0 + c, 150.0 + r, 160.0 + c);
+        HalconCpp::HRegion bar;  bar.GenRectangle1(112.0 + r, 95.0 + c, 118.0 + r, 145.0 + c);
+        HalconCpp::HRegion dot;  dot.GenCircle(75.0 + r, 150.0 + c, 8.0);
+        img = img.PaintRegion(rect, 200.0, "fill");
+        img = img.PaintRegion(bar, 50.0, "fill");
+        img = img.PaintRegion(dot, 30.0, "fill");
+    }
+    return img.GaussFilter(3);
+}
+QVariantMap roiBox(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+abi::FramePtr frameWith(const HalconCpp::HImage& img) { auto p = std::make_shared<abi::Frame>(); p->hoImage = img; return p; }
+}   // namespace
+
+TEST_CASE("⑤b P6b LocalFlowRunner: 穴位示教——参考图临时流程找到的就是参考系；真流程按输入基准反投影回参考系；写回后核对") {
+    ToolRegistry& registry = reg();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRef = dir.path() + QStringLiteral("/ref.png");
+    trayImage(0.0, 0.0).WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20260928 ZJH 真流程：源（相机）→ 定位（灰度匹配 L 形标，只找 1 个：出 base）→ 找件（灰度匹配件，modelFile 空 = 只在内存里训）
+    Flow flow;
+    FlowNode src; src.strName = QStringLiteral("源"); src.strType = QStringLiteral("ImageSource");
+    src.params.set("source", QStringLiteral("camera"));
+    FlowNode loc; loc.strName = QStringLiteral("定位"); loc.strType = QStringLiteral("NccMatch");
+    loc.params.set("refImage", strRef);
+    loc.params.set("modelRoi", roiBox(50.0, 10.0, 210.0, 130.0));   // 只框 L 形标
+    loc.params.set("numMatches", 1);
+    loc.params.set("imageFrom", QStringLiteral("源.image"));
+    FlowNode me; me.strName = QStringLiteral("找件"); me.strType = QStringLiteral("NccMatch");
+    me.params.set("refImage", strRef);
+    me.params.set("modelRoi", roiBox(60.0, 260.0, 170.0, 380.0));   // 框第 0 个件：模型中心 (115, 320)
+    me.params.set("numMatches", 1);
+    me.params.set("imageFrom", QStringLiteral("源.image"));
+    flow.nodes = {src, loc, me};
+    FlowEdge e1; e1.strFrom = QStringLiteral("源"); e1.strTo = QStringLiteral("定位");
+    FlowEdge e2; e2.strFrom = QStringLiteral("定位"); e2.strTo = QStringLiteral("找件");
+    flow.edges = {e1, e2};
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(QStringLiteral("NccMatch"));
+    const auto foundOf = [](const LocalRunResult& res) {
+        return foundPositions(res.scalars.value(QStringLiteral("找件.rows")), res.scalars.value(QStringLiteral("找件.cols")));
+    };
+    LocalFlowRunner r(registry);
+
+    // ① 参考图上：临时流程（来源 → 找件副本），没有上游
+    LocalRunRequest qRef;
+    qRef.flow = cavityTeachFlow(flow, QStringLiteral("找件"), vecSpecs);
+    qRef.strStation = QStringLiteral("工位1");
+    qRef.pFrame = frameWith(trayImage(0.0, 0.0));
+    LocalRunResult res = r.runSync(qRef);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.report.inputBases.contains(QStringLiteral("找件")));
+    const QVariantList lstIdentity{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    const QVariantList lstBaseRef = res.report.inputBases.value(QStringLiteral("找件"));
+    REQUIRE(lstBaseRef.size() == 6);
+    for (int i = 0; i < 6; ++i) CHECK(lstBaseRef[i].toDouble() == doctest::Approx(lstIdentity[i].toDouble()));   // 没有上游：单位阵
+    QVector<CavityPt> vecRef = numberCavities(toReference(foundOf(res), lstBaseRef), CavityOrder::RowMajor, CavityCorner::TopLeft, 50.0);
+    REQUIRE(vecRef.size() == 3);   // 整盘三个都找出来（查找个数放开了；L 形标不像件）
+    for (int k = 0; k < 3; ++k) {
+        CHECK(vecRef[k].dRow == doctest::Approx(115.0).epsilon(0.005));
+        CHECK(vecRef[k].dCol == doctest::Approx(320.0 + 240.0 * k).epsilon(0.005));
+    }
+
+    // ② 当前工作图上：料盘整体挪了 (12, 30)；真流程跑到找件（上游定位照跑），按找件看到的输入基准反投影
+    LocalRunRequest qWork;
+    qWork.flow = flow;
+    FlowNode* pMine = qWork.flow.node(QStringLiteral("找件"));
+    REQUIRE(pMine != nullptr);
+    prepareTeachParams(&pMine->params, vecSpecs);
+    qWork.strStation = QStringLiteral("工位1");
+    qWork.strStopAfter = QStringLiteral("找件");
+    qWork.pFrame = frameWith(trayImage(12.0, 30.0));
+    res = r.runSync(qWork);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    const QVector<CavityPt> vecImg = foundOf(res);
+    REQUIRE(vecImg.size() == 3);
+    const QVariantList lstBase = res.report.inputBases.value(QStringLiteral("找件"));
+    REQUIRE(lstBase.size() == 6);
+    CHECK(lstBase[2].toDouble() == doctest::Approx(12.0).epsilon(0.02));   // 行平移
+    CHECK(lstBase[5].toDouble() == doctest::Approx(30.0).epsilon(0.02));   // 列平移
+    const QVector<CavityPt> vecWork = numberCavities(toReference(vecImg, lstBase), CavityOrder::RowMajor, CavityCorner::TopLeft, 50.0);
+    REQUIRE(vecWork.size() == 3);
+    for (int k = 0; k < 3; ++k) {
+        CHECK(vecWork[k].dRow == doctest::Approx(115.0).epsilon(0.005));              // 换回参考系：与参考图上示教的一致
+        CHECK(vecWork[k].dCol == doctest::Approx(320.0 + 240.0 * k).epsilon(0.005));
+    }
+    CHECK(std::abs(vecImg[0].dCol - vecWork[0].dCol) > 20.0);   // 不反投影就差着这 30 px
+
+    // ③ 写回（穴位 + 指纹 + 查找个数）后，在另一张挪过的图上核对：三个穴都有料、没有穴位外
+    Flow flowTaught = flow;
+    FlowNode* pTaught = flowTaught.node(QStringLiteral("找件"));
+    REQUIRE(pTaught != nullptr);
+    for (const QPair<QString, QVariant>& kv : cavityWritePlan(vecWork, QStringLiteral("fp"), vecSpecs)) pTaught->params.set(kv.first, kv.second);
+    CHECK(pTaught->params.value(QStringLiteral("numMatches")).toInt() == 4);   // 穴位数 + 1
+    LocalRunRequest qVerify;
+    qVerify.flow = flowTaught;
+    qVerify.strStation = QStringLiteral("工位1");
+    qVerify.strStopAfter = QStringLiteral("找件");
+    qVerify.pFrame = frameWith(trayImage(-8.0, 20.0));
+    res = r.runSync(qVerify);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(cavityVerifyOf(res.scalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 3 个有料，0 个穴位外"));
 }

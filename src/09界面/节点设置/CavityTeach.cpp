@@ -1,9 +1,11 @@
 // 20260928 ZJH ⑤b P6a：「穴位」页的纯逻辑（见 CavityTeach.h 头注）
 #include "CavityTeach.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P6b：kFieldCavityFilled（核对读这一轮的 cavityFilled）
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>   // 20260928 ZJH ⑤b P6b：空穴号列表
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +52,14 @@ QVector<CavityPt> numberCavities(const QVector<CavityPt>& vec, CavityOrder order
         vecOut += band;
     }
     return vecOut;   // 数组顺序即穴位号
+}
+
+bool sameCavities(const QVector<CavityPt>& a, const QVector<CavityPt>& b) {
+    if (a.size() != b.size()) return false;
+    for (int i = 0; i < a.size(); ++i) {
+        if (a[i].dRow != b[i].dRow || a[i].dCol != b[i].dCol) return false;   // 同一段 JSON 解析出来的逐位相等，不用容差比
+    }
+    return true;
 }
 
 QVector<CavityPt> parseCavityJson(const QString& strJson) {
@@ -114,6 +124,160 @@ int mergeNewCavities(QVector<CavityPt>* pVec, const QVector<CavityPt>& vecFound,
     }
     return nAdded;
 }
+
+QVector<CavityPt> foundPositions(const QVariantList& lstRows, const QVariantList& lstCols) {
+    QVector<CavityPt> vec;
+    const int n = static_cast<int>(std::min(lstRows.size(), lstCols.size()));   // 两列不等长：按短的配对
+    for (int i = 0; i < n; ++i) {
+        bool bRowOk = false, bColOk = false;
+        const double dRow = lstRows.at(i).toDouble(&bRowOk);
+        const double dCol = lstCols.at(i).toDouble(&bColOk);
+        if (!bRowOk || !bColOk || !std::isfinite(dRow) || !std::isfinite(dCol)) continue;   // 无效占位（空穴）/ NaN：跳过
+        vec.push_back(CavityPt{dRow, dCol});
+    }
+    return vec;
+}
+
+double cavityGap(const QVector<CavityPt>& vecCavities, const QVector<CavityPt>& vecFound, double dTol) {
+    // 间距：已有穴的优先（算子归位按它钳）；只有一个穴时取这次找到的件的
+    double dHalf = halfMinSpacing(vecCavities);
+    if (dHalf <= 0.0) dHalf = halfMinSpacing(vecFound);
+    if (dTol > 0.0) return dHalf > 0.0 ? std::min(dTol, dHalf) : dTol;   // 用户给了：钳到半间距（定不出间距就照用户的）
+    return dHalf;                                                         // 自动：半间距；两边都定不出为 0
+}
+
+QVector<CavityPt> removeCavities(const QVector<CavityPt>& vec, QVector<int> vecRows, QStringList* pNos) {
+    std::sort(vecRows.begin(), vecRows.end());
+    vecRows.erase(std::unique(vecRows.begin(), vecRows.end()), vecRows.end());   // 去重
+    QVector<CavityPt> vecOut = vec;
+    QStringList lstNos;
+    for (int i = static_cast<int>(vecRows.size()) - 1; i >= 0; --i) {   // 从大到小删：前面的下标不受影响
+        const int nRow = vecRows[i];
+        if (nRow < 0 || nRow >= vecOut.size()) continue;
+        vecOut.remove(nRow);
+        lstNos.prepend(QString::number(nRow + 1));
+    }
+    if (pNos) *pNos = lstNos;
+    return vecOut;
+}
+
+QVector<CavityPt> relocateCavities(const QVector<CavityPt>& vecOld, const QVector<CavityPt>& vecFound, double dTol, int* pnMoved) {
+    QVector<CavityPt> vecOut = vecOld;                  // 找不到新位置的穴原样留着
+    QVector<bool> vecTaken(vecFound.size(), false);     // 新位置被哪个穴占了
+    int nMoved = 0;
+    for (CavityPt& cav : vecOut) {
+        int nBest = -1;                                 // 离这个穴最近、还空着的新位置
+        double dBest = std::numeric_limits<double>::infinity();
+        for (int i = 0; i < vecFound.size(); ++i) {
+            if (vecTaken[i]) continue;
+            const double d = distanceOf(cav, vecFound[i]);
+            if (d < dBest) { dBest = d; nBest = i; }
+        }
+        if (nBest < 0 || !(dBest <= dTol)) continue;   // 容差内没有：留着
+        vecTaken[nBest] = true;
+        cav = vecFound[nBest];
+        ++nMoved;
+    }
+    if (pnMoved) *pnMoved = nMoved;
+    return vecOut;
+}
+
+int teachMatchCount(const QVector<abi::ParamSpec>& vecSpecs) {
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (s.strKey != QLatin1String("numMatches")) continue;
+        if (s.varMin.toDouble() <= 0.0) return 0;      // 允许 0 = 找全部（灰度 / 形变）
+        return s.varMax.toInt();                        // 不允许 0（形状匹配 1..100）：给上限
+    }
+    return 0;
+}
+
+void prepareTeachParams(abi::ParamSet* pParams, const QVector<abi::ParamSpec>& vecSpecs) {
+    if (!pParams) return;
+    pParams->set(QStringLiteral("cavities"), QString());                        // 按变长找：每个件都报位置
+    pParams->set(QStringLiteral("numMatches"), teachMatchCount(vecSpecs));      // 整盘都找出来
+}
+
+QVector<QPair<QString, QVariant>> cavityWritePlan(const QVector<CavityPt>& vec, const QString& strFp, const QVector<abi::ParamSpec>& vecSpecs) {
+    QVector<QPair<QString, QVariant>> vecPlan;
+    if (vec.isEmpty()) {
+        vecPlan.push_back({QStringLiteral("cavities"), QString()});
+        vecPlan.push_back({QStringLiteral("cavityFp"), QString()});
+        return vecPlan;   // 回到变长模式：查找个数由人定，不动
+    }
+    vecPlan.push_back({QStringLiteral("cavities"), cavityJson(vec)});
+    vecPlan.push_back({QStringLiteral("cavityFp"), strFp});
+    int nMax = std::numeric_limits<int>::max();   // 规格上限（形状 / 形变 100、灰度 1000）
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (s.strKey == QLatin1String("numMatches") && s.varMax.isValid()) nMax = s.varMax.toInt();
+    }
+    vecPlan.push_back({QStringLiteral("numMatches"), std::min(static_cast<int>(vec.size()) + 1, nMax)});   // 多放的件才查得出（R11）
+    return vecPlan;
+}
+
+vision::Flow cavityTeachFlow(const vision::Flow& flow, const QString& strNode, const QVector<abi::ParamSpec>& vecSpecs) {
+    vision::Flow out;
+    const vision::FlowNode* pNode = flow.node(strNode);
+    if (!pNode) return out;   // 节点不在：空流程（调用方报错）
+    QString strSrc = QStringLiteral("示教参考图");
+    if (strSrc == strNode) strSrc += QLatin1Char('_');   // 与节点撞名：结果表键会串
+    vision::FlowNode src;
+    src.strName = strSrc;
+    src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 帧 = 参考图（调用方给）
+    vision::FlowNode me = *pNode;
+    me.bEnabled = true;                                                     // 停用的节点也要能示教（引擎跳过停用的）
+    prepareTeachParams(&me.params, vecSpecs);
+    me.params.set(QStringLiteral("imageFrom"), strSrc + QStringLiteral(".image"));   // 读参考图，不读原流程的上游
+    out.nodes = {src, me};
+    out.edges = {vision::FlowEdge{strSrc, strNode}};
+    return out;
+}
+
+QString cavityVerifyText(int nCavities, const QVariantList& lstFilled, int nOutside) {
+    QStringList lstEmpty;   // 空穴号（1 起）
+    int nFilled = 0;        // 有料的穴数
+    for (int k = 0; k < lstFilled.size(); ++k) {
+        if (lstFilled.at(k).toBool()) ++nFilled;
+        else lstEmpty << QString::number(k + 1);
+    }
+    QString strText = QStringLiteral("%1 个穴 %2 个有料，%3 个穴位外").arg(nCavities).arg(nFilled).arg(nOutside);
+    if (!lstEmpty.isEmpty()) strText += QStringLiteral("（空：%1 号）").arg(lstEmpty.join(QStringLiteral("、")));
+    return strText;
+}
+
+QString cavityVerifyOf(const QHash<QString, QVariantList>& mapScalars, const QString& strNode) {
+    const QString strPrefix = strNode + QLatin1Char('.');
+    const auto it = mapScalars.constFind(strPrefix + QLatin1String(abi::kFieldCavityFilled));
+    if (it == mapScalars.cend()) return QString();   // 这一轮不是穴位模式 / 本节点没跑到
+    const QVariantList lstOutside = mapScalars.value(strPrefix + QStringLiteral("outside"));
+    return cavityVerifyText(static_cast<int>(it->size()), *it, lstOutside.isEmpty() ? 0 : lstOutside.first().toInt());
+}
+
+QString cavityToleranceText(double dTol, double dHalf) {
+    const QString strHalf = QString::number(dHalf, 'f', 1);
+    if (dTol <= 0.0) {
+        return dHalf > 0.0 ? QStringLiteral("自动：相邻穴最小间距的一半 = %1 px").arg(strHalf)
+                           : QStringLiteral("自动：只有一个穴时按模型区短边的一半");
+    }
+    const QString strTol = QString::number(dTol, 'f', 1);
+    if (dHalf > 0.0 && dTol > dHalf) {
+        return QStringLiteral("容差 %1 px 大于相邻穴间距的一半（%2），会按 %2 算——再大邻穴的件就会被吸进来").arg(strTol, strHalf);
+    }
+    return dHalf > 0.0 ? QStringLiteral("容差 %1 px（自动会是 %2）").arg(strTol, strHalf) : QStringLiteral("容差 %1 px").arg(strTol);
+}
+
+QString cavityTeachText(int nFound, bool bOnReference) {
+    if (nFound <= 0) {
+        return bOnReference ? QStringLiteral("参考图上没找到件——参考图不是整盘的图：改用当前工作图示教")
+                            : QStringLiteral("当前工作图上没找到件——先把整盘的图换进来（换图… / 抓当前帧）再示教");
+    }
+    if (bOnReference && nFound < 2) {
+        return QStringLiteral("参考图上只找到 %1 个——参考图不是整盘的图（合成模型 / 装模板来的），示教不了穴位：改用当前工作图示教").arg(nFound);
+    }
+    return QStringLiteral("示教了 %1 个穴").arg(nFound);
+}
+
+bool cavityTeachUsable(int nFound, bool bOnReference) { return nFound >= (bOnReference ? 2 : 1); }
 
 double halfMinSpacing(const QVector<CavityPt>& vec) {
     if (vec.size() < 2) return 0.0;

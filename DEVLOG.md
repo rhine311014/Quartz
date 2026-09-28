@@ -2,6 +2,23 @@
 
 ## [2026-09-28]
 
+### 23:06 - 穴位页与示教接线（⑤b P6b）
+- **修改文件**: `src/09界面/节点设置/CavityPage.h/.cpp`（新增）, `src/09界面/节点设置/CavityTeach.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestCavityTeach.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第六段后半（设计修订 v2 R11）：节点设置窗口右栏加「穴位」页（紧挨「区域」，只三个匹配显示——按规格里有没有 cavities 键判）。
+  ① 示教两条路：「在参考图上示教」跑一份临时流程（相机来源帧 = 参考图 → 本节点副本：清穴位、查找个数放开、读来源的图、停用的也跑），
+     没有上游，找到的就是参考系坐标；「在当前工作图上示教」跑真流程到本节点，按执行器记下的本节点输入基准反投影回参考系。
+     参考图上不到 2 个不写并提示改用当前工作图（Ruling ⑤b-o）；按页上选的编号方式（先行后列 / 先列后行 × 四角）排号；
+  ② 写回一次写三个键：穴位 JSON、模型指纹、查找个数 = 穴位数 + 1（钳到规格上限）；清空只清穴位与指纹、查找个数不动；写后自动运行到此 = 核对；
+  ③ 表格（号 / 行 / 列，行列可改）、删除选中、清空（确认框）、手填加一个穴（离已有穴比容差近拒绝）、重新编号、「补上这次找到的新件」（号接在最后）；
+  ④ 容差（0 = 自动，显示自动值、超半间距提醒）；模型改过时露出提醒与「按新模型重新归位」（每个穴就近换成新模型找到的件、编号不动；一个都没对上不写）；
+  ⑤ 核对：本节点这一轮是穴位模式就在页上写「6 个穴 5 个有料，1 个穴位外（空：3 号）」；
+  ⑥ 穴位页派的那一轮不当普通试跑显示（画面、胶囊、判定页不动），换节点 / 关窗作废；忙时与图上编辑时按钮置灰；重喂时列表没变不重摆表格、容差没变不碰输入框（不冲掉正在改的格与正在敲的数）；
+  ⑦ 裁定：⑤b-ai（本期不做图上点选加删）、⑤b-aj（节点在别的源的逐个检测区里不示教）、⑤b-ak（参考图示教走临时流程）；设计稿 R11 记改口。
+  闸门：变异 muts_5b_p6b 22 条全红；端到端用例（执行器 + 真灰度匹配 + 上游定位挪 (12, 30)：两条示教路得到同一组参考系坐标，写回后在另一张挪过的图上核对 3/3 有料）；
+  全目标构建 0 错误 0 警告；全量 1491 例 / 33228 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 节点设置窗口
+
 ### 22:34 - 穴位示教纯逻辑（⑤b P6a）
 - **修改文件**: `src/09界面/节点设置/CavityTeach.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/01视觉内核/InstanceRegions.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Solution.cpp`, `src/tests/TestCavityTeach.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestCavityAssign.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 新增 / 修改
