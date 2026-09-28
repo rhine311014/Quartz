@@ -435,3 +435,121 @@ TEST_CASE("像素转物理 ⑥: 必填项在装载参数时就挡住") {
     pOther->save(o2);
     CHECK(o == o2);
 }
+
+// ============================================================================
+// 20260929 ZJH ③ 修复（P4-1）：近似档的锚点不依赖本轮的帧
+// ============================================================================
+// 产线文件 / 文件夹来源工位的 rc.frame 是节拍帧（有壳、hoImage 没初始化），原来上游没有 row/col 时锚点退到「本轮图的中心」，
+// Height() 抛异常 → 每件 Failed；而试跑、批跑的帧有图，照样出数——同一份方案试跑好好的、上线全挂。卡尺偏偏没有 row/col（只有两条边），
+// 「卡尺 → 像素转物理」必中。现在锚点依次取：row/col → 两端点中点（拟合直线）→ 两条边中点（卡尺）→ 结果表里图像源的图幅中心 → 本轮的图（先判有没有图）
+namespace {
+// 20260929 ZJH 跑一轮，rc.frame 给产线那种节拍帧（有壳、没图）
+ToolStatus runToolTick(ITool& tool, ResultTable& table, const ICalibView* pCalib, const ParamSet& ps, QString* pErr = nullptr) {
+    QString strErr;
+    if (!tool.applyParams(ps, &strErr)) {
+        if (pErr) *pErr = strErr;
+        return ToolStatus::ConfigError;
+    }
+    RunContext rc;
+    rc.pTable = &table;
+    rc.pCalib = pCalib;
+    rc.frame = std::make_shared<Frame>();   // 节拍帧：hoImage 没初始化
+    ToolContext ctx(rc);
+    ctx.strNode = node("换算");
+    const ToolStatus st = tool.run(ctx);
+    if (pErr) *pErr = ctx.strError;
+    return st;
+}
+ParamSet lengthOf(const char* szNode) {
+    ParamSet ps;
+    ps.set("kind", QStringLiteral("length"));
+    ps.set("nodeA", node(szNode));
+    ps.set("valueField", QStringLiteral("value"));
+    ps.set("unit", QStringLiteral("mm"));
+    return ps;
+}
+}   // namespace
+
+TEST_CASE("③ 修复 像素转物理: 近似档锚点不依赖本轮的帧——两条边 / 两端点中点、图像源图幅，节拍帧也不失败") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    const CalibTable calib = anisotropicCalib();   // x = 列 × 0.05、y = 行 × 0.02：输出的 x / y 反推锚点落在哪
+    QString strErr;
+    SUBCASE("卡尺上游（没有 row/col，只有两条边）：锚点取两条边的中点") {
+        ResultTable table;
+        putScalar(table, "卡尺", "value", 200.0);
+        putScalar(table, "卡尺", "edge1Row", 100.0);
+        putScalar(table, "卡尺", "edge1Col", 250.0);
+        putScalar(table, "卡尺", "edge2Row", 100.0);
+        putScalar(table, "卡尺", "edge2Col", 450.0);
+        REQUIRE_MESSAGE(runToolTick(*pTool, table, &calib, lengthOf("卡尺"), &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "x") == doctest::Approx(350.0 * 0.05).epsilon(1e-6));   // 锚点 (100, 350)
+        CHECK(scalarOf(table, "y") == doctest::Approx(100.0 * 0.02).epsilon(1e-6));
+        CHECK(scalarOf(table, "value") == doctest::Approx(200.0 * 0.05).epsilon(1e-6));
+    }
+    SUBCASE("拟合直线那种上游（两端点）：锚点取两端点中点") {
+        ResultTable table;
+        putScalar(table, "线", "value", 100.0);
+        putScalar(table, "线", "row1", 300.0);
+        putScalar(table, "线", "col1", 100.0);
+        putScalar(table, "线", "row2", 300.0);
+        putScalar(table, "线", "col2", 300.0);
+        REQUIRE_MESSAGE(runToolTick(*pTool, table, &calib, lengthOf("线"), &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "x") == doctest::Approx(200.0 * 0.05).epsilon(1e-6));   // 锚点 (300, 200)
+        CHECK(scalarOf(table, "y") == doctest::Approx(300.0 * 0.02).epsilon(1e-6));
+    }
+    SUBCASE("上游一个位置都没有：用结果表里图像源的图幅中心") {
+        ResultTable table;
+        putScalar(table, "量", "value", 100.0);
+        table.setScalar(node("图像源"), QStringLiteral("width"), {qlonglong(640)});
+        table.setScalar(node("图像源"), QStringLiteral("height"), {qlonglong(480)});
+        REQUIRE_MESSAGE(runToolTick(*pTool, table, &calib, lengthOf("量"), &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "x") == doctest::Approx(320.0 * 0.05).epsilon(1e-6));   // 锚点 (240, 320)
+        CHECK(scalarOf(table, "y") == doctest::Approx(240.0 * 0.02).epsilon(1e-6));
+    }
+    SUBCASE("什么都没有、本轮是节拍帧：说清要一个位置（接线问题），不是 HALCON 异常") {
+        ResultTable table;
+        putScalar(table, "量", "value", 100.0);
+        CHECK(runToolTick(*pTool, table, &calib, lengthOf("量"), &strErr) == ToolStatus::BadInput);
+        CHECK(strErr.contains(QStringLiteral("要一个位置")));
+    }
+    SUBCASE("这一件没量到（NaN）：直接业务 NG，不去找锚点") {
+        ResultTable table;
+        putScalar(table, "量", "value", std::numeric_limits<double>::quiet_NaN());
+        CHECK(runToolTick(*pTool, table, &calib, lengthOf("量"), &strErr) == ToolStatus::Ok);
+        CHECK(std::isnan(scalarOf(table, "value")));
+        CHECK_FALSE(itemOf(table).bOk);
+    }
+    SUBCASE("两条边一条没量到（NaN）：不取这一对，退到下一种") {
+        ResultTable table;
+        putScalar(table, "卡尺", "value", 200.0);
+        putScalar(table, "卡尺", "edge1Row", 100.0);
+        putScalar(table, "卡尺", "edge1Col", 250.0);
+        putScalar(table, "卡尺", "edge2Row", std::numeric_limits<double>::quiet_NaN());
+        putScalar(table, "卡尺", "edge2Col", std::numeric_limits<double>::quiet_NaN());
+        table.setScalar(node("图像源"), QStringLiteral("width"), {qlonglong(640)});
+        table.setScalar(node("图像源"), QStringLiteral("height"), {qlonglong(480)});
+        REQUIRE_MESSAGE(runToolTick(*pTool, table, &calib, lengthOf("卡尺"), &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "x") == doctest::Approx(320.0 * 0.05).epsilon(1e-6));   // 图幅中心
+    }
+}
+
+// 20260929 ZJH ③ 修复（顺带）：取值字段缺省原来是「width」、提示写「卡尺的 width」——卡尺出的叫 value（全仓只有图像源出 width）
+TEST_CASE("③ 修复 像素转物理: 取值字段缺省是 value（卡尺的量测值），不写也能接卡尺") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    const CalibTable calib = anisotropicCalib();
+    ResultTable table;
+    putScalar(table, "卡尺", "value", 200.0);
+    putScalar(table, "卡尺", "row", 200.0);
+    putScalar(table, "卡尺", "col", 300.0);
+    ParamSet ps;
+    ps.set("kind", QStringLiteral("length"));
+    ps.set("nodeA", node("卡尺"));
+    ps.set("unit", QStringLiteral("mm"));
+    QString strErr;
+    REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+    CHECK(scalarOf(table, "value") == doctest::Approx(200.0 * 0.05).epsilon(1e-6));
+}

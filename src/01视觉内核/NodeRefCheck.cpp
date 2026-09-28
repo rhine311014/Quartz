@@ -28,7 +28,7 @@ struct FieldParam {
     const char* szNodeKey;   // 它读的是哪个节点槽里的节点
 };
 const FieldParam kFieldParams[] = {
-    {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool.cpp:217）
+    {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool.cpp:260）
     {"Fixture", "angleField", "nodeB"},           // 点 + 角度模式读 nodeB 的这个字段（FixtureTool.cpp:158）
 };
 

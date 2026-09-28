@@ -6,6 +6,8 @@
 #include <QMetaType>
 #include <QPointF>
 #include <HalconCpp.h>
+#include <QStringList>   // 20260929 ZJH ③ 修复（P4-1）：锚点兜底扫结果表的键
+#include <algorithm>     // 20260929 ZJH ③ 修复（P4-1）：std::sort（键排序后取第一个，结果稳定）
 #include <cmath>
 #include <limits>
 
@@ -28,7 +30,7 @@ const double kNaN = std::numeric_limits<double>::quiet_NaN();
 //   近似：在一个锚点处取局部比例（雅可比），乘上像素读数。
 //         跨越大畸变区时会有偏差——因为这一段上各处的比例并不相同。
 //
-// 能走精确就绝不走近似。只有当上游给出的**本来就是一个标量**（卡尺的 width、斑点的 area，
+// 能走精确就绝不走近似。只有当上游给出的**本来就是一个标量**（卡尺的 value、斑点的 area，
 // 端点信息已经在上游被丢掉了）才没有别的办法。
 //
 // 圆直径特意做成精确档：找圆是测量类最常用的一个，「半径 × 比例」在畸变下会明显偏。
@@ -47,6 +49,71 @@ bool exactDistanceMm(const abi::ICalibView& calib, double dR1, double dC1, doubl
     if (!calib.pixelToWorldMm(dR2, dC2, &dX2, &dY2)) return false;
     *pMm = std::hypot(dX2 - dX1, dY2 - dY1);
     return true;
+}
+
+
+// 20260929 ZJH ③ 修复（P4-1）：一对位置字段——两个都读到且都是有限数才算；任一个多值 → 接线错误（pMulti 置真、pErr 写原因）
+bool readPair(const abi::ResultTable& table, const QString& strNode, const QString& strA, const QString& strB,
+              double* pA, double* pB, bool* pMulti, QString* pErr) {
+    QString strE;
+    const UpstreamRead ra = readUpstreamNumber(table, strNode, strA, pA, &strE);
+    if (ra == UpstreamRead::Multi) { *pMulti = true; if (pErr) *pErr = strE; return false; }
+    const UpstreamRead rb = readUpstreamNumber(table, strNode, strB, pB, &strE);
+    if (rb == UpstreamRead::Multi) { *pMulti = true; if (pErr) *pErr = strE; return false; }
+    return ra == UpstreamRead::Ok && rb == UpstreamRead::Ok && std::isfinite(*pA) && std::isfinite(*pB);
+}
+
+// 20260929 ZJH ③ 修复（P4-1）：近似档的锚点，不依赖本轮的帧（见调用处）。取不到返回假、pErr 写给人看的原因
+bool anchorOf(const abi::ResultTable& table, const QString& strNode, const abi::ToolContext& ctx, double* pRow, double* pCol, QString* pErr) {
+    bool bMulti = false;
+    // ① 上游自己的位置（斑点、找圆、匹配……）
+    if (readPair(table, strNode, QStringLiteral("row"), QStringLiteral("col"), pRow, pCol, &bMulti, pErr)) return true;
+    if (bMulti) return false;
+    // ② 两端点中点（拟合直线、几何运算给的 row1/col1/row2/col2）
+    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+    if (readPair(table, strNode, QStringLiteral("row1"), QStringLiteral("col1"), &dR1, &dC1, &bMulti, pErr)
+        && readPair(table, strNode, QStringLiteral("row2"), QStringLiteral("col2"), &dR2, &dC2, &bMulti, pErr)) {
+        *pRow = 0.5 * (dR1 + dR2);
+        *pCol = 0.5 * (dC1 + dC2);
+        return true;
+    }
+    if (bMulti) return false;
+    // ③ 两条边中点（卡尺没有 row/col，只有 edge1 / edge2）
+    if (readPair(table, strNode, QStringLiteral("edge1Row"), QStringLiteral("edge1Col"), &dR1, &dC1, &bMulti, pErr)
+        && readPair(table, strNode, QStringLiteral("edge2Row"), QStringLiteral("edge2Col"), &dR2, &dC2, &bMulti, pErr)) {
+        *pRow = 0.5 * (dR1 + dR2);
+        *pCol = 0.5 * (dC1 + dC2);
+        return true;
+    }
+    if (bMulti) return false;
+    // ④ 结果表里图像源的图幅中心（全仓只有图像源出 width / height；键排序后取第一个两样都有的，结果稳定）
+    QStringList lstKeys = table.scalarKeys();
+    std::sort(lstKeys.begin(), lstKeys.end());
+    for (const QString& strKey : lstKeys) {
+        if (!strKey.endsWith(QStringLiteral(".width"))) continue;
+        const QString strOwner = strKey.left(strKey.size() - 6);   // 去掉「.width」
+        double dW = 0.0, dH = 0.0;
+        QString strE;
+        if (readUpstreamNumber(table, strOwner, QStringLiteral("width"), &dW, &strE) != UpstreamRead::Ok
+            || readUpstreamNumber(table, strOwner, QStringLiteral("height"), &dH, &strE) != UpstreamRead::Ok) continue;
+        if (!(dW > 0.0) || !(dH > 0.0)) continue;
+        *pRow = 0.5 * dH;
+        *pCol = 0.5 * dW;
+        return true;
+    }
+    // ⑤ 本轮的图（先判有没有图：产线文件来源的节拍帧有壳没图，原来这里 Height() 抛异常、每件 Failed）
+    const abi::Frame* pFrame = ctx.frame();
+    try {
+        if (pFrame && pFrame->hoImage.IsInitialized()) {
+            *pRow = 0.5 * pFrame->hoImage.Height();
+            *pCol = 0.5 * pFrame->hoImage.Width();
+            return true;
+        }
+    } catch (HalconCpp::HException&) {
+        // 落到下面：说清要一个位置
+    }
+    if (pErr) *pErr = QStringLiteral("近似换算要一个位置：上游 %1 没有 row/col（也没有两端点、两条边），结果表里也没有图像源的图幅").arg(strNode);
+    return false;
 }
 
 }   // namespace
@@ -194,42 +261,18 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
             ctx.strError = strErr;
             return abi::ToolStatus::BadInput;
         }
-        // 20260913 ZJH 近似档的锚点：优先取上游自己的 row/col（卡尺、斑点都有，就是那一处量测的位置），
-        // 取不到才退到画面中心。**位置很重要**——非线性标定下画面中心与边缘的比例能差百分之几
-        double dAnchorRow = 0.0, dAnchorCol = 0.0;
-        QString strIgnore;
-        // 20260928 ZJH ⑤a：锚点是「读不到就算了」的软读取（退回画面中心），但**多值**不能算了——那是接线错误（一图多件的列表），
-        // 原先 readNumber 取第一个，现在分三态：多值照报 BadInput，缺 / 不是数照旧退回画面中心
-        const UpstreamRead rdRow = readUpstreamNumber(table, strNodeA, QStringLiteral("row"), &dAnchorRow, &strIgnore);
-        if (rdRow == UpstreamRead::Multi) {
-            ctx.strError = strIgnore;
-            return abi::ToolStatus::BadInput;
-        }
-        const UpstreamRead rdCol = readUpstreamNumber(table, strNodeA, QStringLiteral("col"), &dAnchorCol, &strIgnore);
-        if (rdCol == UpstreamRead::Multi) {
-            ctx.strError = strIgnore;
-            return abi::ToolStatus::BadInput;
-        }
-        const bool bHasAnchor = rdRow == UpstreamRead::Ok && rdCol == UpstreamRead::Ok && !std::isnan(dAnchorRow) && !std::isnan(dAnchorCol);
-        if (!bHasAnchor) {
-            const abi::Frame* pFrame = ctx.frame();
-            if (!pFrame) {
-                ctx.strError = QStringLiteral("近似换算要一个位置：上游 %1 没有 row/col，本轮也没有图可取中心")
-                                   .arg(strNodeA);
+        strItemName = bArea ? QStringLiteral("面积") : QStringLiteral("长度");
+        // 20260929 ZJH ③ 修复（P4-1）：这一件没量到（NaN）直接业务 NG——不去找锚点（没量到时上游的位置多半也是 NaN，
+        // 原来会一路退到「本轮图的中心」，产线节拍帧没图就 Failed，把「这一件不合格」变成「设备出错」）
+        if (!std::isnan(dRaw)) {
+            // 20260913 ZJH 近似档的锚点：优先取上游那一处量测的位置。**位置很重要**——非线性标定下画面中心与边缘的比例能差百分之几。
+            // 20260929 ZJH ③ 修复（P4-1）：不再依赖本轮的帧——依次取 row/col → 两端点中点（拟合直线、几何运算）→ 两条边中点（卡尺）
+            // → 结果表里图像源的图幅中心 → 本轮的图（先判有没有图）；多值照报 BadInput（⑤a：一图多件的列表是接线错误）
+            double dAnchorRow = 0.0, dAnchorCol = 0.0;
+            if (!anchorOf(table, strNodeA, ctx, &dAnchorRow, &dAnchorCol, &strErr)) {
+                ctx.strError = strErr;
                 return abi::ToolStatus::BadInput;
             }
-            // 20260913 ZJH 图幅只有 HImage 上有（Frame 结构体里没有宽高字段），这是本文件**唯一**的
-            // HALCON 调用，所以只有这一处需要 try/catch
-            try {
-                dAnchorRow = 0.5 * pFrame->hoImage.Height();
-                dAnchorCol = 0.5 * pFrame->hoImage.Width();
-            } catch (HalconCpp::HException& e) {
-                ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
-                return abi::ToolStatus::Failed;
-            }
-        }
-        strItemName = bArea ? QStringLiteral("面积") : QStringLiteral("长度");
-        if (!std::isnan(dRaw)) {
             dValueMm = bArea ? pCalib->areaMm2At(dAnchorRow, dAnchorCol, dRaw)
                              : pCalib->lengthMmAt(dAnchorRow, dAnchorCol, dRaw, m_params.dirDeg() * kDegToRad);
             if (std::isnan(dValueMm)) {

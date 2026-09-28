@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 01:06 - 像素转物理锚点不再依赖本轮帧（③ 修复二）
+- **修改文件**: `src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`, `src/06检测工具/05像素转物理/PixelToPhysicalParams.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`（注释行号）, `src/tests/TestPixelToPhysical.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 P4-1（中）：
+  ① 近似档（长度 / 面积）的锚点原来取不到上游 row/col 就退到「本轮图的中心」——产线文件 / 文件夹来源的节拍帧有壳没图，
+     Height() 抛异常 → 每件 Failed；卡尺本来就没有 row/col（只有两条边），「卡尺 → 像素转物理」在产线上必中，试跑却能出数；
+  ② 修法：读数是 NaN（这一件没量到）直接业务 NG，不去找锚点；锚点依次取 row/col → 两端点中点 → 两条边中点 → 结果表里图像源的图幅中心
+     → 本轮的图（先判有没有图）；任一位置字段是多值照报 BadInput（⑤a 口径）；都取不到报「近似换算要一个位置」；
+  ③ 顺带：取值字段缺省由「width」改「value」（卡尺出的叫 value，全仓只有图像源出 width），提示同改。
+  闸门：变异 muts_3f2 7 条全红；全目标构建 0 错误 0 警告；全量 1505 例 / 33453 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 像素转物理 / 标定 / 产线文件来源
+
 ### 00:56 - 试跑真发只发所点范围（③ 修复一）
 - **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestFlow.cpp`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）
