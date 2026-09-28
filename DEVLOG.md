@@ -2,7 +2,39 @@
 
 ## [2026-09-28]
 
-### 17:12 - 成像质量先限域再阈值
+### 17:06 - 差分比对可选检测区
+- **修改文件**: `src/06检测工具/29差分比对/VariationCompareParams.h`、`VariationCompareParams.cpp`、`VariationCompareTool.cpp`、`src/tests/TestVariationCompare.cpp`
+- **修改类型**: 新增
+- **修改内容**: HALCON 优化方案 A 段 9（「机器视觉世界」《为什么你的差异模型总误报》的后处理思路：标签、喷码日期、夹具这类每件都变的区域不参与逐像素比对）。
+  新增 `inspectMode`（full / roi，缺省整幅 = 老行为）与 `inspectRoi`。框画在**标准件坐标**里：比对发生在按基准摆正后的图上，框自动跟着零件走、不再过基准系；
+  **只限比对、不限训练**（改框不必重训）；框整个在图外（或只落在摆正空出的边带里）报 ConfigError 并画框——绝不悄悄出「0 个缺陷、合格」；
+  限域时「面积占比」分母改为实际比对面积（整幅口径不变）；叠加层末尾追加 Info 色检测框。速度不是主因：20 MP 整幅比对约 1.0 ms、1/16 约 0.15 ms（基准 B5）。
+  新用例 ⑧（框外不报、框内照报、占比分母、图外报错、存取恒等）；用例 ⑤ 追加「零件挪 (40,40) 后框仍框住坑」——
+  变异「在未摆正的原图上限域」时该断言变红（首版框跨过亮方边沿、错误实现靠边沿假差异也能过，已改成框在亮方内部）。
+- **关联功能**: 29 差分比对 / HALCON 优化 P3
+
+### 17:00 - 差分比对改阈值即时生效、亮暗分开设阈值
+- **修改文件**: `src/06检测工具/29差分比对/VariationCompareParams.h`、`VariationCompareParams.cpp`、`VariationCompareTool.h`、`VariationCompareTool.cpp`、`src/tests/TestVariationCompare.cpp`
+- **修改类型**: 修改（缺陷修复）+ 新增
+- **修改内容**: HALCON 优化方案 A 段 8（「机器视觉世界」《Halcon 差异模型全解析》）。
+  **缺陷**：`prepare_variation_model` 只在「完成训练 / 文件夹训练」时按当时阈值调一次——属性表改绝对阈值 / 方差倍数**不生效**，
+  从文件装载的模型也只认训练时烤进 `.vam` 的阈值，而差异模型的日常就是反复调阈值。RED：改绝对阈值 20→100 后差 50 的亮缺陷仍报、装载模型仍按 20 报。
+  修法：节点记下上次 prepare 的阈值键，比对前与当前参数不一致（或刚装载 / 刚作废）就重新 prepare（会话基准 B6：装载后重新 prepare 立即生效）。
+  **新增**：`splitDark` / `absThresholdDark` / `varThresholdDark`（缺省关 = 过暗跟随过亮），开时两个阈值都传 `[过亮, 过暗]` 两值元组（文档已核）。
+  与段 7 的交互：重新 prepare 成功后恢复「本帧是否动过模型」标记——否则「刚装载、第一帧就是坏帧」会在比对阶段把完好模型作废；用例 ⑥①′ 锁住，去掉恢复即红。
+  **行为变化（需知悉）**：已训练配方若事后改过阈值，此后按配方里的值比对（此前按训练当时的值）。
+- **关联功能**: 29 差分比对 / HALCON 优化 P3
+
+### 16:54 - 修差分比对异常后永久「尚未示教」（TDD）
+- **修改文件**: `src/06检测工具/29差分比对/VariationCompareTool.cpp`、`src/tests/TestVariationCompare.cpp`
+- **修改类型**: 修改（缺陷修复）
+- **修改内容**: HALCON 优化方案 A 段 7。`run()` 的 catch 一律 `resetModel()`，而 `m_strLoadedFrom` 从不清空——从文件装载的模型抛一次异常（如相机切到
+  Mono10/12 送来 16 位图，compare_variation_model 报 #9001，会话基准 B5）就再也不重装，节点永久 ConfigError「尚未示教」，7×24 产线一帧坏图就停摆。
+  RED：坏帧后的好帧返回 ConfigError。修法：只有本帧**改动过模型**（文件夹训练 / 逐帧累加 / 完成训练）才作废；比对只读模型，比对阶段异常本帧 Failed、下一帧照常。
+  新用例 ⑥ 三部分：文件装载模型恢复、纯内存模型恢复、训练中抛异常仍作废（原设计「半个模型比没有模型危险」的边界）。其余节点 catch 里的作废都在训练 / 装载路径，非同类。
+- **关联功能**: 29 差分比对 / HALCON 优化 P3
+
+### 16:49 - 成像质量先限域再阈值
 - **修改文件**: `src/06检测工具/30成像质量/ImageQualityTool.cpp`
 - **修改类型**: 重构（行为不变）
 - **修改内容**: HALCON 优化方案 A 段 6。削顶 / 压黑此前是整幅 `threshold` 两次再与 ROI 求交，改为先 `reduce_domain` 到 ROI 再阈值——
@@ -10,7 +42,7 @@
   同段原计划的「差分比对去掉第二次 connection」经基准 B5 测得 ≈ 0 ms，取消。
 - **关联功能**: 30 成像质量 / HALCON 优化 P2
 
-### 17:05 - 表面纹理频域滤波器缓存
+### 16:48 - 表面纹理频域滤波器缓存
 - **修改文件**: `src/06检测工具/31表面纹理/SurfaceTextureTool.h`、`SurfaceTextureTool.cpp`、`src/tests/TestSurfaceTexture.cpp`
 - **修改类型**: 修改
 - **修改内容**: HALCON 优化方案 A 段 5。三档频域增强（低通 / DoG / 正弦带通）此前每帧重新生成整幅滤波器：20 MP 上 gen_gauss_filter 16.9 ms、
@@ -20,7 +52,7 @@
   `optimize_rft_speed` 基准 B3 一次性 5.7 s 只换 14%，首帧会卡死产线，不加。
 - **关联功能**: 31 表面纹理 / HALCON 优化 P2
 
-### 16:52 - 试跑线程设 HALCON 线程预算
+### 16:41 - 试跑线程设 HALCON 线程预算
 - **修改文件**: `src/07适配层/LocalFlowRunner.h`、`LocalFlowRunner.cpp`、`src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 修改
 - **修改内容**: HALCON 优化方案 A 段 3，落实 `docs/跨线协调-HALCON线程预算.md` 缺口①的方案 B（一文「多相机并行注意线程隔离」同一条）。
@@ -42,7 +74,7 @@
   参数插入位置刻意避开界面线 ⑤b 分支在同文件里的 `perInstance` 改动（隔 ≥2 行不变行），两边合并可自动完成。
 - **关联功能**: 33 灰度匹配 / HALCON 优化 P1
 
-### 16:30 - 修 NCC 彩色图 #3359（TDD）
+### 16:32 - 修 NCC 彩色图 #3359（TDD）
 - **修改文件**: `src/06检测工具/33灰度匹配/NccMatchTool.cpp`、`src/tests/TestNccMatch.cpp`
 - **修改类型**: 修改（缺陷修复）
 - **修改内容**: `create_ncc_model` / `find_ncc_model` 只收单通道图（26.05 文档 singlechannelimage），NCC 节点两侧都没转灰度：彩色参考图训练失败、
@@ -51,7 +83,7 @@
   只在图像源关掉「转灰度」（缺省开）时暴露，已另开任务卡，不在本次范围。
 - **关联功能**: 33 灰度匹配 / HALCON 优化 P1
 
-### 16:26 - HALCON 优化基线（方案 A 段 0）
+### 16:28 - HALCON 优化基线（方案 A 段 0）
 - **修改文件**: 无（构建与基准产物在会话 scratchpad 与 `.tmp_test/qb/`，不进仓库）
 - **修改类型**: 验证
 - **修改内容**: 用户 09-28 要求读「机器视觉世界」全部文章做 HALCON 优化并合回 main。微信风控每 1～2 篇弹一次验证，用户裁定「先出方案、按需补读」：

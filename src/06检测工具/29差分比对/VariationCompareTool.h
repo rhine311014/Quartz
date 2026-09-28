@@ -34,6 +34,16 @@ private:
     bool saveAssets(QString* pErr) const;
     bool loadAssets(QString* pErr);
     bool trainFromFolder(QString* pErr);
+    // 20260928 ZJH HALCON 优化段 8：prepare 用的那套阈值。此前只在「完成训练」时按当时的阈值 prepare 一次，
+    // 之后改阈值不生效、从文件装载也只认训练时烤进 .vam 的阈值；现在记下上次 prepare 的键，比对前与当前参数一比，不同就重新 prepare
+    struct ThresholdKey {
+        double dAbs = 0.0, dVar = 0.0;           // 过亮（不分开时两个方向共用）
+        bool   bSplit = false;                   // 亮暗分开
+        double dAbsDark = 0.0, dVarDark = 0.0;   // 过暗（不分开时归零：改了也不必重新 prepare）
+        bool operator==(const ThresholdKey&) const = default;
+    };
+    ThresholdKey currentThresholdKey() const;    // 按当前参数算出的键
+    void prepareThresholds();                    // 按当前参数 prepare 并记键；HALCON 抛异常由调用方的 catch 兜
 
     VariationCompareParams m_params;
     bool m_bParamsEverSet = false;
@@ -52,6 +62,8 @@ private:
     // 装载只试一次：失败了每帧重试既慢又刷屏。基名变了才重试
     QString m_strLoadedFrom;
     QString m_strLoadError;
+    ThresholdKey m_preparedKey;                  // 20260928 ZJH 段 8：模型上次 prepare 用的阈值
+    bool         m_bPreparedKeyValid = false;    // 20260928 ZJH 段 8：假 = 刚装载 / 刚作废，还没按当前参数 prepare 过
 };
 
 }   // namespace quartz::tools
