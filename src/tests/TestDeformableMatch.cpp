@@ -127,6 +127,11 @@ TEST_CASE("形变匹配·局部: 训练 → 原图/平移旋转图上找到，�
     CHECK(rig.d("row") == doctest::Approx(105.0).epsilon(0.015));
     CHECK(rig.d("col") == doctest::Approx(105.0).epsilon(0.015));
     CHECK(std::isnan(rig.d("angle")));
+    {   // 20260928 ZJH ⑤b：逐实例角度列表（逐个检测的视图要它）——局部档只回位置，与标量 angle 同为 NaN
+        const QVariantList angles = rig.lst("angles");
+        REQUIRE(angles.size() == 1);
+        CHECK(std::isnan(angles[0].toDouble()));
+    }
     CHECK(rig.d("score") > 0.9);
     CHECK(rig.b("ok"));
     CHECK(rig.lst("hom").isEmpty());
@@ -215,6 +220,11 @@ TEST_CASE("⑤a 形变匹配·局部: 一图两件——「分数」项取两件
     {
         const QVariantList bases = rig.lst("bases");
         REQUIRE(bases.size() == 2);
+        // 20260928 ZJH ⑤b：逐实例角度与 bases 同序等长，局部档两件都是 NaN
+        const QVariantList angles = rig.lst("angles");
+        REQUIRE(angles.size() == 2);
+        CHECK(std::isnan(angles[0].toDouble()));
+        CHECK(std::isnan(angles[1].toDouble()));
         const QVariantList base0 = homToTuple(rig.table.frameMat(QStringLiteral("形变匹配.base")));
         for (int k = 0; k < 6; ++k) CHECK(bases[0].toList()[k].toDouble() == doctest::Approx(base0[k].toDouble()));
         double dRefCol = 0;
@@ -301,6 +311,11 @@ TEST_CASE("形变匹配·透视: 带透视的图上找到，位置 = 单应映�
         const QVariantList base0 = homToTuple(base);
         REQUIRE(bases[0].toList().size() == 6);
         for (int k = 0; k < 6; ++k) CHECK(bases[0].toList()[k].toDouble() == doctest::Approx(base0[k].toDouble()));
+        // 20260928 ZJH ⑤b：透视档逐实例角度 = 这个实例四角逼近的转角，只找到一个时与标量 angle 相同（且不是 NaN）
+        const QVariantList angles = rig.lst("angles");
+        REQUIRE(angles.size() == 1);
+        CHECK_FALSE(std::isnan(angles[0].toDouble()));
+        CHECK(angles[0].toDouble() == doctest::Approx(rig.d("angle")));
     }
     // 改模式（建模输入）而没有参考图：模型作废 → ConfigError；再给回参考图当场重训
     ps.set("refImage", QString());

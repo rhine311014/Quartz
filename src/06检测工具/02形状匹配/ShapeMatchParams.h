@@ -54,6 +54,7 @@ public:
     double  angleExtentDeg() const { return m_dAngleExtent; }
     double  maxOverlap() const { return m_dMaxOverlap; }
     int     numMatches() const { return m_nNumMatches; }
+    bool    perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数，这里只为保存对称）
     QString sortBy() const { return m_strSortBy; }
     int     countMin() const { return m_nCountMin; }
     QString scaleMode() const { return m_strScaleMode; }
@@ -108,6 +109,7 @@ private:
     Rect1   m_searchRoi;                                // 20260912 ZJH A3-T1
     double  m_dMinScore = 0.5, m_dAngleStart = -180.0, m_dAngleExtent = 360.0, m_dMaxOverlap = 0.5;
     int     m_nNumMatches = 1, m_nCountMin = 1;
+    bool    m_bPerInstance = false;   // 20260928 ZJH ⑤b 逐个检测
     QString m_strSortBy = QStringLiteral("score");
     QString m_strScaleMode = QStringLiteral("none");
     double  m_dIsoScaleMin = 0.9, m_dIsoScaleMax = 1.1, m_dScaleRowMin = 0.9, m_dScaleRowMax = 1.1, m_dScaleColMin = 0.9, m_dScaleColMax = 1.1;

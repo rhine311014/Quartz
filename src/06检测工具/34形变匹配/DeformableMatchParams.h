@@ -37,6 +37,7 @@ public:
     QString  detector() const { return m_strDetector; }
     double   minScore() const { return m_dMinScore; }
     int      numMatches() const { return m_nNumMatches; }
+    bool     perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数，这里只为保存对称）
     // 20260922 ZJH 列方向缩放单独成键（此前行列共用 scaleMin/scaleMax，用户想关也关不掉）。
     // HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0. The search is then performed
     // with isotropic scaling only, **which is much faster**.」缺省 1.0/1.0 = 各向同性 = 快档
@@ -83,6 +84,7 @@ private:
     QString  m_strDetector = QStringLiteral("harris_binomial");
     double   m_dMinScore = 0.5, m_dMaxOverlap = 0.5, m_dGreediness = 0.9;
     int      m_nNumMatches = 1;
+    bool     m_bPerInstance = false;   // 20260928 ZJH ⑤b 逐个检测
     double   m_dScoreMin = 0.6;
     int      m_nCountMin = 1;
 };

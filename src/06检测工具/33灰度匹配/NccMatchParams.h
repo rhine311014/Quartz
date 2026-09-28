@@ -31,6 +31,7 @@ public:
     QString  metric() const { return m_strMetric; }
     double   minScore() const { return m_dMinScore; }
     int      numMatches() const { return m_nNumMatches; }
+    bool     perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数，这里只为保存对称）
     double   maxOverlap() const { return m_dMaxOverlap; }
     QString  subpixel() const { return m_strSubpixel; }
     double   scoreMin() const { return m_dScoreMin; }
@@ -51,6 +52,7 @@ private:
     QString  m_strMetric = QStringLiteral("use_polarity");
     double   m_dMinScore = 0.5, m_dMaxOverlap = 0.5;
     int      m_nNumMatches = 1;
+    bool     m_bPerInstance = false;   // 20260928 ZJH ⑤b 逐个检测
     QString  m_strSubpixel = QStringLiteral("true");
     double   m_dScoreMin = 0.7;
     int      m_nCountMin = 1;

@@ -252,3 +252,48 @@ TEST_CASE("P3 复查 R7: 参与节点名单——空值打开全勾，原样确�
     CHECK(nameListResult({QStringLiteral("上边")}, QStringLiteral("上边;旧节点"), lstNodes) == QStringLiteral("上边;旧节点"));
 }
 
+// 20260928 ZJH ⑤b 逐个检测：拾取器候选按读者看（与体检同一个 readerFieldsOf）
+TEST_CASE("⑤b 选…: 区外的判定——区内字段只在选了多值取法时列（多值·逐个）、另有「通过（逐个）」；区内读源的标量标「（这一个的）」") {
+    Flow f;
+    FlowNode src = mk("形状匹配", "ShapeMatch");
+    src.params.set(QStringLiteral("perInstance"), true);
+    src.params.set(QStringLiteral("numMatches"), 6);
+    src.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    FlowNode px = mk("换算", "PixelToPhysical");
+    px.params.set(QStringLiteral("kind"), QStringLiteral("length"));
+    px.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    f.nodes << mk("图像源", "ImageSource") << src << mk("卡尺", "Caliper") << px << mk("判定", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")} << FlowEdge{QStringLiteral("形状匹配"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("换算")} << FlowEdge{QStringLiteral("换算"), QStringLiteral("判定")};
+    const auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) -> const FieldCand* {
+        for (const FieldCand& c : vec) {
+            if (c.strNode == QString::fromUtf8(szNode) && c.strField == QString::fromUtf8(szField)) return &c;
+        }
+        return nullptr;
+    };
+    // 区外的判定、只收单值：区内卡尺的 value 是多值·逐个，不列
+    const QVector<FieldCand> vecNum = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), RefNeed::Numeric);
+    CHECK(has(vecNum, "卡尺", "value") == nullptr);
+    CHECK(has(vecNum, "卡尺", "oks") == nullptr);
+    CHECK(has(vecNum, "形状匹配", "count") != nullptr);   // 源的节点级字段照列
+    // 选了多值取法：列出来，类型是逐个的列表，显示名带「（逐个）」；另有 oks
+    const QVector<FieldCand> vecAgg = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), RefNeed::NumericOrList);
+    const FieldCand* pVal = has(vecAgg, "卡尺", "value");
+    REQUIRE(pVal != nullptr);
+    CHECK(pVal->nType == QMetaType::QVariantList);
+    CHECK(pVal->strDisplay.endsWith(QStringLiteral("（逐个）")));
+    const FieldCand* pOks = has(vecAgg, "卡尺", "oks");
+    REQUIRE(pOks != nullptr);
+    CHECK(pOks->strDisplay == QStringLiteral("通过（逐个）"));
+    // 区内的换算看源：源的标量是「这一个的」，区外的判定看源仍是「只是排第 1 的」
+    const QVector<FieldCand> vecIn = fieldCandidates(f, pickerRegistry(), QStringLiteral("换算"), RefNeed::Numeric);
+    const FieldCand* pRowIn = has(vecIn, "形状匹配", "row");
+    REQUIRE(pRowIn != nullptr);
+    CHECK(pRowIn->strDisplay.endsWith(QStringLiteral("（这一个的）")));
+    const FieldCand* pRowOut = has(vecNum, "形状匹配", "row");
+    REQUIRE(pRowOut != nullptr);
+    CHECK(pRowOut->strDisplay.endsWith(QStringLiteral("（只是排第 1 的）")));
+    // 区内的换算看区内的卡尺：同一个区，按原声明（单值），照列
+    CHECK(has(vecIn, "卡尺", "value") != nullptr);
+}
+

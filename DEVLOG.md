@@ -2,6 +2,22 @@
 
 ## [2026-09-28]
 
+### 14:11 - 逐个检测区与体检（⑤b P1）
+- **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestInstanceRegions.cpp`（新增）, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestShapeMatch.cpp`, `src/tests/TestPropertyModel.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第一段（设计修订 v2 R2 / R5 / R8）。本段只算「谁逐个跑」并在编辑期说清，运行期还没展开（P2）。
+  ① 纯函数 `computeInstanceRegions`（引擎、体检、拾取器、画布共用，Ruling ⑤b-b）：源 = 开了「逐个检测」的三个匹配；区 = 源的后代 ∩ 可逐个跑的类型（**正向登记表**，Ruling ⑤b-a，守护用例要求全部 40 个算子都有归类），
+     且跟随基准（发出者是源或区内节点）或引用区内节点 / 源的逐个字段；可逐个跑的夹心节点吸进区（Ruling ⑤b-d），按可达性判；每个合法区收缩成一点排执行顺序（出队键 = 成员最小下标，扰动最小）。
+     十四类问题：错误（嵌套、重叠、夹在中间、多区成环、区外读区里的图、PLC 写 / 发送结果读区里的字段、非后代经 nodeA 读区内、源与区之间的条件读逐个字段、不能逐个跑的节点跟着源）让区本轮不展开（Ruling ⑤b-c，运行期原因把「本节点」换回持有者名）；
+     提醒（区是空的、查找个数 1 / 0、按分数排、区内位置修正开了上限）。
+  ② NodeRefs 加 `referencedTargets`（带槽位与字段），`referencedNodes` 改成它去重后的节点名——两处口径不许分叉。
+  ③ 三个匹配加「逐个检测」开关 `perInstance`（**专家档**，Ruling ⑤b-u：现场档九项是用户 09-17 精选的；不进建模摘要，老模型不重训）；形状匹配补 `clutterScores`、形变补 `angles`（逐个检测的「第 i 个视图」要它们，守护用例两个方向对账）。
+  ④ 体检：「谁先跑」按区收缩后的执行顺序；目标字段按**读者**看（区外读区内 = 多值·逐个 + oks，同区按原声明）；区的问题以 PerInstance 进体检（同句去重）；BaseFirstOnly 撤掉区内跟随者，文案改指「逐个检测」开关。
+  ⑤ 拾取器：候选按读者看（与体检同一个 readerFieldsOf），区内读源的标量标「（这一个的）」。
+  另：Ruling ⑤b-f 改口——空盘时判定只判区内的项 → 「没有可判的项」判 NG（④ 的判定规矩，更保守），源已 NG 时不另写原因。
+  闸门：变异 muts_5b_p1 32 条全红（一次过）；全目标构建 0 警告；全量 1402 例 0 失败（断言 30788）；节点健康 PASS。第一遍全量 TestRuntimeStats 偶发段错误一次（单跑与再跑两遍全量都过，不在本段代码路径上），另立任务卡
+- **关联功能**: 一图多件 / 逐个检测 / 引用体检 / 字段选择器
+
 ### 13:20 - 逐个检测设计稿与评审（⑤b P0）
 - **修改文件**: `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`（新增）, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - **修改类型**: 新增（设计）

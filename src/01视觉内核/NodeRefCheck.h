@@ -89,7 +89,8 @@ enum class RefIssueCode {
     GateStarvesOutput,    // 孤门（没有同源兄弟条件）管着 PLC 写 / 发送结果 / 全部判定：它不放行的件没人接（提醒）
     JudgeDisabled,        // 判定停用：工位每件判不合格（提醒）
     // 20260928 ZJH ⑤a（追加在末尾，既有取值不动）
-    BaseFirstOnly         // 跟随基准的节点，基准来自能找到多个的实例源：只量排第 1 的那个（提醒；源的「查找个数」上也挂一条）
+    BaseFirstOnly,        // 跟随基准的节点，基准来自能找到多个的实例源：只量排第 1 的那个（提醒；源的「查找个数」上也挂一条）
+    PerInstance           // 20260928 ZJH ⑤b 逐个检测区的问题（嵌套 / 重叠 / 夹在中间 / 外面读里面的图…；错误时区本轮不展开）
 };
 
 struct RefIssue {

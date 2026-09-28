@@ -51,7 +51,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 删它不丢信息——模板浏览窗读的是同一份 loadTemplateArtifacts（见 ShapeMatchParams.cpp 那段注释）
     // 20260921 ZJH 用户 09-21 看了华睿 VisionPLUS 的 demo 之后：新增「幅值和下限」一键，50 → 51。
     // 这条断言数的是**总行数**，它的作用是"哪天有人真删键，立刻红"——加键也会红，是刻意的
-    REQUIRE(rows.size() == 51);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
+    // 20260928 ZJH ⑤b：加「逐个检测」perInstance（专家档，Ruling ⑤b-u），51 → 52——加键本就该让这里红一次、写明为什么加
+    REQUIRE(rows.size() == 52);   // 20260907 ZJH SM Task 2 参数集：轮廓匹配现场 8 + 专家 40 + 判定 2
     int nField = 0, nExpert = 0, nJudge = 0, nHidden = 0;   // 20260921 ZJH nHidden：移出属性表的那一批
     bool bFoundRoi = false, bFoundButton = false, bFoundEnum = false;
     for (const PropertyRow& r : rows) {
@@ -75,7 +76,7 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
     // 它们的提示里本来就写着「一般不用手填」；② 算法旋钮（金字塔层数/贪婪度/亚像素/超时/最大重叠/
     // 最大形变/纹理三件套/杂波两个/对比度低阈与最小对比度/轮廓四件/缩放六件），正确值只有一个、
     // 填错就是事故 —— 用户现场手填的「金字塔层数 = 2」让查找从 13.7 ms 变 11652 ms，分数一模一样。
-    CHECK(nExpert == 15)  /* 20260921 ZJH 放回 edgeLow/edgeHigh/keepLongest/templateSmooth/minSize 五项，减去升现场档的 minContourLen */;
+    CHECK(nExpert == 16)  /* 20260921 ZJH 放回 edgeLow/edgeHigh/keepLongest/templateSmooth/minSize 五项，减去升现场档的 minContourLen；20260928 ZJH ⑤b +perInstance */;
     // 20260921 ZJH **这一条是整次改动的安全凭据**：总行数一个没少。
     // Hidden 只是不渲染，键仍在规格里、值仍在方案里、算子照读 —— 于是
     // ① link::toolSpecsCompatible 比的键集合不变 → 主从不会因为这次改动停线；

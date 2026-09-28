@@ -1,5 +1,6 @@
 // 20260927 ZJH ②：见 NodeRefCheck.h 头注
 #include "NodeRefCheck.h"
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（执行顺序、读者视图、区的问题）
 
 #include "NodeRefs.h"
 #include "ToolRegistry.h"
@@ -132,14 +133,27 @@ bool isBuiltinPlaceholder(const QString& strItem) {
 struct Checker {
     const Flow&         flow;
     const ToolRegistry& registry;
-    QHash<QString, int> mapOrder;                     // 节点 → Flow::topoOrder 下标；成环时为空（不做顺序判断）
+    QHash<QString, int> mapOrder;                     // 节点 → 执行顺序下标（⑤b 起 = 逐个检测区收缩后的顺序，与引擎同一个）；成环时为空（不做顺序判断）
+    InstanceRegions     regions;                      // 20260928 ZJH ⑤b：逐个检测区（与引擎同一个纯函数）
     QHash<QString, QSet<QString>> mapAncestors;       // 祖先集缓存
     QVector<RefIssue>   vecOut;
 
     Checker(const Flow& f, const ToolRegistry& r) : flow(f), registry(r) {
         QString strErr;
-        const QStringList lstOrder = Flow::topoOrder(flow, &strErr);
+        const QStringList lstTopo = Flow::topoOrder(flow, &strErr);
+        // 20260928 ZJH ⑤b（内核评审 m1）：「谁先跑」按引擎的执行顺序判——逐个检测区收缩后区内连续，与拓扑序可能不同；成环时两者都空
+        regions = computeInstanceRegions(flow, lstTopo, instanceTypeInfoFor(registry));
+        const QStringList& lstOrder = regions.lstOrder;
         for (int i = 0; i < lstOrder.size(); ++i) mapOrder.insert(lstOrder.at(i), i);
+    }
+
+    // 20260928 ZJH ⑤b R8：读者看目标输出字段的视图（区外读区内 → 多值·逐个 + oks），与拾取器同一个函数 readerFieldsOf
+    const abi::FieldDesc* readerFieldOf(const QString& strReader, const FlowNode& target, const QString& strField, QVector<abi::FieldDesc>* pHold) {
+        *pHold = readerFieldsOf(regions, strReader, target.strName, registry.outputFields(target.strType));
+        for (const abi::FieldDesc& fd : *pHold) {
+            if (fd.strName == strField) return &fd;
+        }
+        return nullptr;
     }
 
     // 沿前驱广度优先找全部祖先（带环保护）
@@ -307,7 +321,7 @@ struct Checker {
                 continue;
             }
             QVector<abi::FieldDesc> vecHold;
-            const abi::FieldDesc* pFd = fieldOf(pTarget->strType, strField, &vecHold);
+            const abi::FieldDesc* pFd = readerFieldOf(node.strName, *pTarget, strField, &vecHold);   // 20260928 ZJH ⑤b：按读者看（R8）
             if (!pFd) {
                 add(node.strName, strKey, RefIssueCode::FieldMissing,
                     QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(strNodeName, pTarget->strType, strField), strNodeName, strField);
@@ -510,7 +524,7 @@ struct Checker {
             }
             if (t.strField.isEmpty()) continue;   // 整节点引用（nodeA/nodeB）：读哪些字段写死在算子里
             QVector<abi::FieldDesc> vecHold;
-            const abi::FieldDesc* pFd = fieldOf(pTarget->strType, t.strField, &vecHold);
+            const abi::FieldDesc* pFd = readerFieldOf(node.strName, *pTarget, t.strField, &vecHold);   // 20260928 ZJH ⑤b：按读者看（R8）
             if (!pFd) {
                 add(node.strName, strKey, RefIssueCode::FieldMissing,
                     QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(t.strNode, pTarget->strType, t.strField), t.strNode, t.strField);
@@ -668,8 +682,24 @@ struct Checker {
         else if (strSort == QLatin1String("col")) strWhich = QStringLiteral("最左边的那个");
         const QString strFrom = strVia.isEmpty() ? QStringLiteral("跟着「%1」（%2）的位置量").arg(strSrc, strHow)
                                                  : QStringLiteral("基准经「%1」来自「%2」（%3）").arg(strVia, strSrc, strHow);
-        return QStringLiteral("%1：只量了%2，其余没量——只量这一个就够的话可忽略；要每个都量，暂时请每个位置各放一个匹配（查找个数 1、用搜索区域框住）")
-            .arg(strFrom, strWhich);
+        // 20260928 ZJH ⑤b：「怎么办」改指「逐个检测」开关；源已经开了却还报到这里 = 本节点没进逐个检测（不能逐个跑 / 区不合法），说实话
+        const bool bSourceOn = pSrc && effectiveRefValue(pSrc->strType, pSrc->params, QStringLiteral("perInstance"), &registry).trimmed() == QLatin1String("true");
+        const QString strFix = bSourceOn ? QStringLiteral("「%1」开了逐个检测，但本节点没跟着逐个跑（见「%1」与本节点的体检）").arg(strSrc)
+                                         : QStringLiteral("要每个都量，打开「%1」的「逐个检测」（专家参数）").arg(strSrc);
+        return QStringLiteral("%1：只量了%2，其余没量——只量这一个就够的话可忽略；%3").arg(strFrom, strWhich, strFix);
+    }
+    // 20260928 ZJH ⑤b：逐个检测区的问题（区的纯函数算好的，这里只转成体检条目）。同一持有者同一参数同一句话只出一条——
+    // 嵌套 / 重叠两个源各记了一份（两个区都要不合法），体检里合成一条
+    void checkInstanceRegions(const QString& strOnly) {
+        QSet<QString> setSeen;
+        for (const InstanceIssue& is : regions.vecIssues) {
+            if (!strOnly.isEmpty() && is.strNode != strOnly) continue;
+            const QString strDedup = is.strNode + QLatin1Char('\x1f') + is.strKey + QLatin1Char('\x1f') + is.strText;
+            if (setSeen.contains(strDedup)) continue;
+            setSeen.insert(strDedup);
+            add(is.strNode, is.strKey, RefIssueCode::PerInstance, is.strText, is.strSource, QString(),
+                is.bError ? RefIssueLevel::Error : RefIssueLevel::Warning);
+        }
     }
     // 20260928 ZJH ⑤a：基准只量第一个（提醒，两头都挂：跟随节点上一条；实例源的「查找个数」上一条列出受影响的下游）
     void checkBaseChannel(const QString& strOnly) {
@@ -679,6 +709,8 @@ struct Checker {
             QString strVia;
             const QString strSrc = multiBaseSourceOf(f.strName, &strVia);
             if (strSrc.isEmpty()) continue;
+            // 20260928 ZJH ⑤b：在这个源的（合法）逐个检测区里的跟随者每个都量，不再提醒（内核评审 m13：只撤本区的，区内二级匹配找多个时照报）
+            if (regions.mapRegionOf.value(f.strName) == strSrc) continue;
             mapFollowers[strSrc] << f.strName;
             if (!strOnly.isEmpty() && f.strName != strOnly) continue;
             add(f.strName, QString(), RefIssueCode::BaseFirstOnly, baseFirstFollowerText(strSrc, strVia), strSrc, QString(), RefIssueLevel::Warning);
@@ -689,7 +721,7 @@ struct Checker {
             for (int i = 0; i < it.value().size() && i < 5; ++i) lstNames << QStringLiteral("「%1」").arg(it.value().at(i));
             if (it.value().size() > 5) lstNames << QStringLiteral("等 %1 个").arg(it.value().size());
             add(it.key(), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly,
-                QStringLiteral("下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，暂时请每个位置各放一个匹配").arg(lstNames.join(QString())),
+                QStringLiteral("下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，打开本节点的「逐个检测」（专家参数）").arg(lstNames.join(QString())),
                 QString(), QString(), RefIssueLevel::Warning);
         }
     }
@@ -890,6 +922,7 @@ QVector<RefIssue> checkNodeRefs(const Flow& flow, const ToolRegistry& registry, 
     }
     checker.checkGates(strOnly);   // 20260927 ZJH ④：条件跳过的几条（要看整条流程的支配关系，逐节点查不出来）
     checker.checkBaseChannel(strOnly);   // 20260928 ZJH ⑤a：基准只量第一个（隐式通道，要沿首前驱链往上找）
+    checker.checkInstanceRegions(strOnly);   // 20260928 ZJH ⑤b：逐个检测区的问题
     return checker.vecOut;
 }
 

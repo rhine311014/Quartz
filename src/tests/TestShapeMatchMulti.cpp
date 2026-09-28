@@ -126,7 +126,7 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
         CHECK_MESSAGE(lstVals.size() == 3, fd.strName.toStdString());
         for (const QVariant& v : lstVals) CHECK_MESSAGE(v.typeId() == fd.nElemType, fd.strName.toStdString());
     }
-    CHECK(nAxis >= 8);   // templateNames rows cols angles scores scaleRows scaleCols bases
+    CHECK(nAxis >= 9);   // templateNames rows cols angles scores scaleRows scaleCols bases clutterScores（20260928 ZJH ⑤b 补）
     // 20260928 ZJH ⑤a P5：bases——bases[0] 与 base 逐元素相同；每个 bases[i] 把参考点（base 把它映到第 1 个实例的位置）映到第 i 个实例的位置
     const QVariantList bases = rig.lst("bases");
     REQUIRE(bases.size() == 3);

@@ -1,6 +1,7 @@
 #include "FieldPicker.h"
 
 #include "CheckItem.h"      // 20260928 ZJH ⑤a：kFieldItems / kFieldOverlay（类型列写「检查项」「叠加」）
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b：候选按读者看（区外读区内 = 多值·逐个 + oks），与体检同一函数
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：数值口径与引用体检共用 fieldKindOf
 #include "NodeRefs.h"
 
@@ -41,26 +42,36 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
 
 // 20260928 ZJH ⑤a：能找到多个的实例源，它的单值字段只是排第 1 的那个——候选的显示名上说清（个数 / 找到 / 通过是全部的汇总，不标）。
 // 只在拾取器里说、不进体检：sortBy=score 时「第 1 个 = 最好的那个」是正当用法（Ruling ⑤-g），提醒只会是噪声
-QString candDisplay(const abi::FieldDesc& fd, bool bMultiSrc) {
+// 20260928 ZJH ⑤b：读者在这个源的逐个检测区里（bThisOne）——源的标量在每一个里就是「这一个的」，不再说「只是排第 1 的」（产品评审 PM10）
+QString candDisplay(const abi::FieldDesc& fd, bool bMultiSrc, bool bThisOne) {
     if (!bMultiSrc || fd.nType == QMetaType::QVariantList) return fd.strDisplay;
     if (fd.strName == QLatin1String("count") || fd.strName == QLatin1String("found") || fd.strName == QLatin1String(abi::kFieldOk)) return fd.strDisplay;
-    return (fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay) + QStringLiteral("（只是排第 1 的）");
+    return (fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay) + (bThisOne ? QStringLiteral("（这一个的）") : QStringLiteral("（只是排第 1 的）"));
+}
+
+// 20260928 ZJH ⑤b：拾取器用的逐个检测区（每次打开选择窗算一次，O(V+E)）
+vision::InstanceRegions pickerRegions(const vision::Flow& flow, const vision::ToolRegistry& registry) {
+    QString strErr;
+    return vision::computeInstanceRegions(flow, vision::Flow::topoOrder(flow, &strErr), vision::instanceTypeInfoFor(registry));
 }
 
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, bool bNumericOnly, bool bNoImages) {
     QVector<FieldCand> vec;
+    const vision::InstanceRegions regions = pickerRegions(flow, registry);   // 20260928 ZJH ⑤b
     for (const QString& strUp : upstreamNodes(flow, strNode)) {
         const vision::FlowNode* pNode = flow.node(strUp);
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
         if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
         const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
-        for (const abi::FieldDesc& fd : pTool->outputFields()) {
+        const bool bThisOne = regions.mapRegionOf.value(strNode) == strUp;   // 20260928 ZJH ⑤b：读者在这个源的逐个检测区里
+        const QVector<abi::FieldDesc> vecFields = vision::readerFieldsOf(regions, strNode, strUp, pTool->outputFields());   // 20260928 ZJH ⑤b：按读者看
+        for (const abi::FieldDesc& fd : vecFields) {
             FieldCand c;
             c.strNode = strUp;
             c.strField = fd.strName;
-            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
+            c.strDisplay = candDisplay(fd, bMultiSrc, bThisOne);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」；⑤b 区内标「（这一个的）」
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;   // 20260928 ZJH ⑤a：类型列按声明写「多值·小数」
@@ -80,18 +91,21 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, vision::RefNeed need) {
     QVector<FieldCand> vec;
+    const vision::InstanceRegions regions = pickerRegions(flow, registry);   // 20260928 ZJH ⑤b
     for (const QString& strUp : upstreamNodes(flow, strNode)) {
         const vision::FlowNode* pNode = flow.node(strUp);
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
         if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
         const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
-        for (const abi::FieldDesc& fd : pTool->outputFields()) {
+        const bool bThisOne = regions.mapRegionOf.value(strNode) == strUp;   // 20260928 ZJH ⑤b：读者在这个源的逐个检测区里
+        const QVector<abi::FieldDesc> vecFields = vision::readerFieldsOf(regions, strNode, strUp, pTool->outputFields());   // 20260928 ZJH ⑤b：按读者看
+        for (const abi::FieldDesc& fd : vecFields) {
             if (!vision::fieldFits(fd, need)) continue;       // 20260928 ZJH ⑤a：与引用体检同一判据
             FieldCand c;
             c.strNode = strUp;
             c.strField = fd.strName;
-            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
+            c.strDisplay = candDisplay(fd, bMultiSrc, bThisOne);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」；⑤b 区内标「（这一个的）」
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;

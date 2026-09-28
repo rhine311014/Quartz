@@ -47,7 +47,10 @@ const QVector<abi::ParamSpec>& NccMatchParams::specs() {
         v.push_back(ms);
         abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
         nm.varMin = 0; nm.varMax = 1000; nm.strTip = QStringLiteral("0 = 找全部。找多个时：行 / 列 / 分数这些单值字段只是分数最高的那个，全部的在「全部…」字段里；"
-                                                                  "下游跟着本节点位置量的节点也只量这一个。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
+                                                                  "下游跟着本节点位置量的节点也只量这一个——要每个都量，打开专家参数里的「逐个检测」。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
+        // 20260928 ZJH ⑤b 逐个检测：引擎读这个键决定下游逐个跑，算子自己不用它；专家档（Ruling ⑤b-u）
+        abi::ParamSpec pi = spec("perInstance", "逐个检测", T::Expert, "查找", P::Bool, false);
+        pi.strTip = QStringLiteral("对找到的每一个，把跟着本节点位置量的下游（卡尺、找圆……）各跑一遍，每个用自己的位置，结果按个排（#1、#2…）。打开后：判定读逐个结果的规则要选「多值取法」；PLC 写 / 发送结果不能直接读逐个的字段（改读判定）；节拍约乘以个数；编号按分数排，同一位置每件可能换号"); v.push_back(pi);
         abi::ParamSpec mo = spec("maxOverlap", "最大重叠", T::Expert, "查找", P::Double, 0.5);
         mo.varMin = 0.0; mo.varMax = 1.0; mo.nDecimals = 2; v.push_back(mo);
         abi::ParamSpec sp = spec("subpixel", "亚像素", T::Expert, "查找", P::Enum, QStringLiteral("true"));
@@ -87,6 +90,7 @@ bool NccMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strMetric = c.value(QStringLiteral("metric")).toString();
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
     m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
+    m_bPerInstance = c.value(QStringLiteral("perInstance")).toBool();   // 20260928 ZJH ⑤b：引擎读，算子只保存
     m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
     m_strSubpixel = c.value(QStringLiteral("subpixel")).toString();
     m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
@@ -107,6 +111,7 @@ void NccMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("metric"), m_strMetric);
     o.insert(QStringLiteral("minScore"), m_dMinScore);
     o.insert(QStringLiteral("numMatches"), m_nNumMatches);
+    o.insert(QStringLiteral("perInstance"), m_bPerInstance);   // 20260928 ZJH ⑤b
     o.insert(QStringLiteral("maxOverlap"), m_dMaxOverlap);
     o.insert(QStringLiteral("subpixel"), m_strSubpixel);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);

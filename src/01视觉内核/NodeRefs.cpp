@@ -155,13 +155,13 @@ bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& ve
     return false;   // 面板藏起来的槽运行期也不读
 }
 
-QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+QVector<NodeRefHit> referencedTargets(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
     // 20260927 ZJH 先按规格把没写的键补成缺省（有效值口径），再交给 effectiveRefValue——去模糊空 imageFrom 的回退也在那里，一处定
     abi::ParamSet filled = params;
     for (const abi::ParamSpec& s : vecSpecs) {
         if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
     }
-    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    QVector<NodeRefHit> vecHits;   // 20260928 ZJH ⑤b：逐项保留槽位键、格式与字段（不去重：同一节点经两个槽引用要分别看）
     for (const NodeRefSlot& slot : refSlotsFor(strType)) {
         const abi::ParamSpec* pSpec = nullptr;
         for (const abi::ParamSpec& s : vecSpecs) {
@@ -170,9 +170,16 @@ QStringList referencedNodes(const QString& strType, const abi::ParamSet& params,
         if (!pSpec) continue;                                    // 这个算子没有这个键（不吃图的算子没有 imageFrom）
         if (!refSlotActive(*pSpec, vecSpecs, filled)) continue;  // 面板藏起来的槽（位置修正「单点」下的 nodeB）运行期不读
         const QString strValue = effectiveRefValue(strType, filled, slot.strKey, nullptr);
-        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) {
-            if (!lst.contains(t.strNode)) lst << t.strNode;
-        }
+        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) vecHits.push_back({slot.strKey, slot.format, t});
+    }
+    return vecHits;   // 按槽位顺序
+}
+
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+    // 20260928 ZJH ⑤b：改成 referencedTargets 去重后的节点名——两处口径不许分叉（汇合检查与逐个检测区用的是同一份引用）
+    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    for (const NodeRefHit& hit : referencedTargets(strType, params, vecSpecs)) {
+        if (!lst.contains(hit.target.strNode)) lst << hit.target.strNode;
     }
     return lst;
 }

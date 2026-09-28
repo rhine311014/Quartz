@@ -321,6 +321,8 @@ QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
             listField("rows", "行（全部）", QMetaType::Double, "px", "instance"), listField("cols", "列（全部）", QMetaType::Double, "px", "instance"),
             listField("angles", "角度（全部）", QMetaType::Double, "°", "instance"), listField("scores", "分数（全部）", QMetaType::Double, "", "instance"),
             listField("scaleRows", "行尺度（全部）", QMetaType::Double, "", "instance"), listField("scaleCols", "列尺度（全部）", QMetaType::Double, "", "instance"),
+            // 20260928 ZJH ⑤b：逐实例杂波分数——逐个检测的「第 i 个视图」要它（clutterScore 标量只是第 1 个的）
+            listField("clutterScores", "杂波分数（全部）", QMetaType::Double, "", "instance"),
             // 20260928 ZJH ⑤a P5：逐实例位姿（六元组，与 rows / cols 同序等长）——为将来逐实例展开铺路，本期没有消费方
             listField("bases", "位姿（全部）", QMetaType::QVariantList, "", "instance"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
@@ -1267,7 +1269,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle", "scaleRow", "scaleCol", "clutterScore"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "bases"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "bases", "clutterScores"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     // 20260920 ZJH 多模板：模板名与其余标量一样，每轮开头先清成空串——上一轮的值留在表里，
     // 这一轮没找到时下游会读到上一件的模板名
     table.setScalar(ctx.strNode, QStringLiteral("templateName"), {QString()});
@@ -1429,7 +1431,8 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         for (const Inst& in : vec) bases << QVariant(abi::homToTuple(in.hoHom.HomMat2dCompose(toModel)));
         table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);
         QVariantList rows, cols, angles, scores, srs, scs, tpls;
-        for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; tpls << in.strTpl; }
+        QVariantList clutters;   // 20260928 ZJH ⑤b：逐实例杂波分数
+        for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; tpls << in.strTpl; clutters << in.dClutter; }
         table.setScalar(ctx.strNode, QStringLiteral("row"), {first.dRow});
         table.setScalar(ctx.strNode, QStringLiteral("col"), {first.dCol});
         table.setScalar(ctx.strNode, QStringLiteral("angle"), {first.dAngle * 180.0 / kPi});
@@ -1442,6 +1445,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         // 少一个字段会让它们读到"没有这个键"，那与"有键但为空"在界面上是两种表现
         table.setScalar(ctx.strNode, QStringLiteral("templateName"), {first.strTpl});
         table.setScalar(ctx.strNode, QStringLiteral("templateNames"), tpls);
+        table.setScalar(ctx.strNode, QStringLiteral("clutterScores"), clutters);   // 20260928 ZJH ⑤b
         table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
