@@ -1399,6 +1399,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
                                                            : QStringLiteral("运行到「%1」…").arg(strStopAfter))
                                  + (req.comm.pLive ? QStringLiteral("（真发）") : QString());   // 20260927 ZJH ③ P3：这一轮会真发就说出来
     m_pToolBar->setHint(strRunningHint, false, true);
+    m_bInFlightLive = req.comm.pLive != nullptr;   // 20260929 ZJH ③ 修复（TRIAL-LC-1）：复位时只有在途真发才说「剩下的通信改为拦截」
     m_pLocalRunner->start(req);
 }
 
@@ -1407,11 +1408,10 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     m_pToolBar->setTrialRunEnabled(true);
     // 20260927 ZJH ③ P3：这一轮真发出去了几条（写 / 发，读不算）。排在作废判断之前——结果作废，字照样已经发出去了：
     // 撤防计时重新算 10 分钟（有人在用），作废时也要说一句（审计已在工作线程上当场写过）
-    int nLiveSent = 0;
-    for (const TrialOutput& out : result.outputs) {
-        if (out.bLive && out.kind != TrialOutput::Kind::ReadWords) ++nLiveSent;
-    }
-    if (nLiveSent > 0 && m_pLive) m_pLiveDisarm->start();
+    // 20260929 ZJH ③ 修复（TRIAL-PA-3）：条数分尝试与成功（trialLiveSentText）——失败的也可能已上线（未确认），不说成已真发、也不瞒；
+    // 撤防计时按「尝试过」重算（有人在用）
+    const QString strLiveSent = trialLiveSentText(result.outputs);
+    if (!strLiveSent.isEmpty() && m_pLive) m_pLiveDisarm->start();
     // 20260909 ZJH 修复轮 1（I2）：陈旧结果整条丢弃。本地运行是异步的，派工到结果回来之间用户来得及换工位、
     // 点「应用到运行」——那些动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一份**拓扑/工位，
     // 画到当前画布上就是假信息，还会把 m_bLocalResult 重新置真、从此永久挡住实时记录。排在恢复按钮之后：
@@ -1419,8 +1419,8 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 那里此刻摆的是换工位/应用留下的最新结论，被一句过期的试跑结果盖掉反而误导
     if (m_nPendingEpoch != m_nLocalEpoch) {
         // 20260927 ZJH ③ P3：作废但真发过——不管提示区挂着什么都要说：用户看不到这次结果，最容易以为「什么都没发生」
-        if (nLiveSent > 0) {
-            m_pToolBar->setHint(QStringLiteral("上一次试跑的结果已作废，但期间已真发 %1 条（见审计）").arg(nLiveSent), true);
+        if (!strLiveSent.isEmpty()) {
+            m_pToolBar->setHint(QStringLiteral("上一次试跑的结果已作废，但期间%1（见审计）").arg(strLiveSent), true);
             return;
         }
         // 20260926 ZJH P3 复查 R15：唯一的例外——作废是跑的途中**改名**造成的、且之后没有别的作废（世代还停在改名那一格）。
@@ -1755,6 +1755,7 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
                        "· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；\n"
                        "· 只走能主动去连的主站通道，从站与监听型主站不开监听；\n"
                        "· 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；\n"
+                       "· 发送结果里的 {seq} 是试跑自己的序号、{partNo} 一律为 0，都不是产线值；\n"   // 20260929 ZJH ③ 修复（SEND-PARTNO）
                        "· 产线启动、换型、换人、退出调机、切工位，或 10 分钟没有真发，都会自动关闭。\n\n"
                        "确定打开吗？"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);   // 缺省「否」：回车不会误开
@@ -1794,7 +1795,13 @@ void FlowEditController::closeTrialSend(const QString& strWhy, bool bBySystem) {
     // **先**撤销令牌：在途那一轮剩下的通信调用从这一刻起改走拦截（它手里的请求副本还握着池，不能靠丢引用来拦）
     if (m_pLiveGate) m_pLiveGate->bRevoked.store(true);
     const bool bInFlight = m_pLocalRunner->busy();   // 此刻有没有在途的一轮（决定提示怎么说）
+    // 20260929 ZJH ③ 修复（TRIAL-LC-1）：在途那一轮是不是真发的——只拦截的那一轮没有「剩下的通信改为拦截」可说
+    const bool bInFlightLive = bInFlight && m_bInFlightLive;
+    // 20260929 ZJH ③ 修复（TRIAL-LC-2）：没有在途请求握着池时，下面这句就地析构（停通道线程；重连中的通道逐条等，同步释放是有意的：
+    // 串口 / 连接数有限的 PLC 要先放掉，产线池才连得上）——给等待光标，别让人以为卡死；有在途请求时只是丢一个引用，不等
+    if (!bInFlight) QApplication::setOverrideCursor(Qt::WaitCursor);
     m_pLive.reset();          // 再丢池：没有在途请求握着它时就在这里析构（停通道线程）；有则等那一轮跑完随请求析构
+    if (!bInFlight) QApplication::restoreOverrideCursor();
     m_fnLiveStatus = {};
     m_pLiveGate.reset();      // m_pLastLiveGate 仍留着，退出时要等它的在途调用
     m_pLiveDisarm->stop();
@@ -1808,9 +1815,15 @@ void FlowEditController::closeTrialSend(const QString& strWhy, bool bBySystem) {
         foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("开"), QStringLiteral("关（%1）").arg(strWhy));
     }
     m_strLiveOwner.clear();
-    m_pToolBar->setHint(bInFlight ? QStringLiteral("试跑真发已关闭（%1）；正在跑的那一次，剩下的通信改为拦截").arg(strWhy)
-                                  : QStringLiteral("试跑真发已关闭（%1）").arg(strWhy),
-                        false);
+    // 20260929 ZJH ③ 修复（TRIAL-LC-1）：在途时用 sticky——原来 5 秒自清，把 sticky 的「运行到「X」…」顶掉之后长跑期间提示区空着、
+    // 按钮灰着像卡死；跑完 onLocalRunFinished 的收尾提示会换掉它
+    if (bInFlight) {
+        m_pToolBar->setHint(bInFlightLive ? QStringLiteral("试跑真发已关闭（%1）；正在跑的那一次，剩下的通信改为拦截").arg(strWhy)
+                                          : QStringLiteral("试跑真发已关闭（%1）；试跑仍在进行…").arg(strWhy),
+                            false, true);
+    } else {
+        m_pToolBar->setHint(QStringLiteral("试跑真发已关闭（%1）").arg(strWhy), false);
+    }
 }
 
 void FlowEditController::resetTrialSend(const QString& strWhy) {

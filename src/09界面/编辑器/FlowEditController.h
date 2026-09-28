@@ -388,6 +388,7 @@ private:
     std::shared_ptr<TrialLiveGate>    m_pLiveGate;              // 这一次打开对应的撤销令牌（随请求交给执行器）
     std::shared_ptr<TrialLiveGate>    m_pLastLiveGate;          // 最近一次的令牌：关掉之后仍留着，退出时等它的在途调用归零
     QString                           m_strLiveOwner;           // 打开它的人（系统复位时写进审计原因）
+    bool                              m_bInFlightLive = false;  // 20260929 ZJH ③ 修复（TRIAL-LC-1）：最近派出去的那一轮是不是真发的（复位提示据此措辞）
     QTimer*                           m_pLiveDisarm = nullptr;       // 10 分钟没有真发自动关（与闲置登出设置无关，那个缺省是关的）
     QTimer*                           m_pLiveStatusTimer = nullptr;  // 开着时每秒刷一次芯片
     QVector<TrialOutput>              m_vecLastOutputs;         // 上一次本地试跑的通信记录（结果页按节点列）

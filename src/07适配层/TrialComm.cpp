@@ -61,7 +61,13 @@ QString describeTrialOutput(const TrialOutput& out) {
         break;
     }
     QString strFate;   // 结局：拦下 / 已发出 / 没读 / 失败
-    if (!out.bOk) strFate = QStringLiteral("失败：%1").arg(out.strError);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-4）：真写 / 真发失败叫「未确认」——通道先写出再等应答，超时的那种报文可能已到 PLC，
+    // 叫「失败」会让人以为那边什么都没发生；原因照原话（分得清「链路未连接」没发出与「读应答超时」发了没应答）。
+    // 拦下时校验不过（根本没上线）、读失败（不改 PLC 的状态）仍叫失败
+    if (!out.bOk) {
+        strFate = (out.bLive && out.kind != TrialOutput::Kind::ReadWords) ? QStringLiteral("未确认：%1").arg(out.strError)
+                                                                         : QStringLiteral("失败：%1").arg(out.strError);
+    }
     else if (out.bLive) strFate = out.kind == TrialOutput::Kind::ReadWords ? QStringLiteral("已读") : QStringLiteral("已发出");
     else strFate = QStringLiteral("拦下，未发送");
     if (!out.strNote.isEmpty() && out.bOk) strFate += QStringLiteral("——%1").arg(out.strNote);   // 为什么只拦截（失败时原因已在错误里）
@@ -80,6 +86,19 @@ QString trialOutputsSummary(const QVector<TrialOutput>& vecOutputs) {
     if (nIntercepted > 0) lst << QStringLiteral("拦下 %1 条输出（未发送）").arg(nIntercepted);
     if (nSent > 0) lst << QStringLiteral("已发出 %1 条（真发）").arg(nSent);
     return lst.join(QStringLiteral("、"));
+}
+
+QString trialLiveSentText(const QVector<TrialOutput>& vecOutputs) {
+    int nTried = 0;   // 上了真通道的写 / 发
+    int nOk = 0;      // 其中成功的
+    for (const TrialOutput& out : vecOutputs) {
+        if (!out.bLive || out.kind == TrialOutput::Kind::ReadWords) continue;   // 拦下的、读：不算
+        ++nTried;
+        if (out.bOk) ++nOk;
+    }
+    if (nTried == 0) return QString();                                           // 一条都没上线
+    if (nOk == nTried) return QStringLiteral("已真发 %1 条").arg(nTried);       // 全成功
+    return QStringLiteral("真发尝试 %1 条（成功 %2 条，其余未确认）").arg(nTried).arg(nOk);   // 有失败的：失败的也可能已上线
 }
 
 TrialCommMode decideTrialComm(TrialOrigin origin, bool bLiveSwitchOn, bool bProductionRunning, bool bSlaveProcess) {
@@ -136,7 +155,8 @@ void TrialCommAccess::auditLive(const TrialOutput& out) const {
     QString strTo = out.kind == TrialOutput::Kind::WriteWords
                         ? QStringLiteral("写地址 %1 共 %2 字：%3").arg(out.nAddress).arg(out.words.size()).arg(trialWordsText(out.words, 16))
                         : QStringLiteral("发 %1 字节：%2").arg(out.bytes.size()).arg(trialBytesText(out.bytes, 64));
-    strTo += out.bOk ? QStringLiteral("（成功）") : QStringLiteral("（失败：%1）").arg(out.strError);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-4）：失败记「未确认」（见 describeTrialOutput）——审计是事后追「PLC 那边收没收到」的地方
+    strTo += out.bOk ? QStringLiteral("（成功）") : QStringLiteral("（未确认：%1）").arg(out.strError);
     if (m_plan.fnAudit) m_plan.fnAudit(m_plan.strActor, strWhat, strFrom, strTo);   // 用例注入的收集器
     else foundation::Logger::instance().audit(m_plan.strActor, strWhat, strFrom, strTo);   // 生产：Logger 审计流（线程安全）
 }

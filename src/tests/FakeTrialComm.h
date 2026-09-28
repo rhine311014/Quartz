@@ -54,15 +54,19 @@ public:
         for (int i = 0; i < nCount; ++i) pOut->push_back(static_cast<quint16>(7 + i));
         return true;
     }
-    bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString*) override {
+    bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) override {
         lstCalls << QStringLiteral("write %1 %2 %3").arg(strChannel).arg(nAddress).arg(words.size());
-        return true;
+        if (bFail && pErr) *pErr = strFail;   // 20260929 ZJH ③ 修复（TRIAL-PA-4）：真调用失败（报文可能已上线）
+        return !bFail;
     }
-    bool sendBytes(const QString& strChannel, const QByteArray& data, QString*) override {
+    bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override {
         lstCalls << QStringLiteral("send %1 %2").arg(strChannel, QString::fromUtf8(data));   // 真通道收到的是载荷（套壳由它自己做）
-        return true;
+        if (bFail && pErr) *pErr = strFail;
+        return !bFail;
     }
     QStringList lstCalls;   // 收到的调用，按先后
+    bool        bFail = false;                                             // 20260929 ZJH 真：写 / 发都失败（读不受影响）
+    QString     strFail = QStringLiteral("读应答超时（1000 ms，已收 0 字节）");   // 失败原因（照 MasterChannel 的原话）
 };
 
 }   // namespace quartz::test

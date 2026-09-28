@@ -2,6 +2,22 @@
 
 ## [2026-09-29]
 
+### 01:36 - 试跑真发提示与措辞（③ 修复四）
+- **修改文件**: `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/FakeTrialComm.h`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查低 / 提示级五条：
+  ① TRIAL-PA-4：真写 / 真发失败原来记「失败」，可通道是先写出再等应答，超时的那种报文可能已到 PLC——结果页与审计改记「未确认：原因」
+     （原因照原话，分得清「链路未连接」没发出与「读应答超时」发了没应答）；拦下时校验不过、读失败仍叫失败；
+  ② TRIAL-PA-3：作废提示「期间已真发 K 条」把失败的也算成已发——新增 trialLiveSentText：全成功「已真发 N 条」，
+     有失败的「真发尝试 N 条（成功 S 条，其余未确认）」；
+  ③ SEND-PARTNO：试跑用的是预览帧，件号是别人的——真发这一轮引擎看到的帧件号清零（只换引擎用的拷贝，显示帧与单跑表身份仍按请求帧），
+     只拦截时照旧；确认框写明 {seq} / {partNo} 不是产线值；
+  ④ TRIAL-LC-1：在途时复位把 sticky 的运行提示换成 5 秒自清的，长跑期间提示区空、按钮灰像卡死——在途时改 sticky，
+     且只有在途那一轮是真发的才说「剩下的通信改为拦截」（派工时记 m_bInFlightLive）；
+  ⑤ TRIAL-LC-2：复位时就地拆试跑池（同步释放是有意的）给等待光标，只在没有在途请求时。
+  闸门：变异 muts_3f4 9 条全红；全目标构建 0 错误 0 警告；全量 1508 例 / 33504 断言全过；节点健康 PASS；④ ⑤ 两处在编辑器控制器里，无单测，编译级验证
+- **关联功能**: 试跑 / 试跑真发 / 审计
+
 ### 01:25 - 重新标定作废批跑与单跑缓存（③ 修复三）
 - **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestLocalFlowRunner.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）

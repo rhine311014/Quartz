@@ -657,6 +657,38 @@ TEST_CASE("⑤b P6b LocalFlowRunner: 穴位示教——参考图临时流程找�
     CHECK(cavityVerifyOf(res.scalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 3 个有料，0 个穴位外"));
 }
 
+// 20260929 ZJH ③ 修复（SEND-PARTNO，先红后绿）：试跑用的是预览帧，件号是别人的（文件回放工位带着最后一个回放计数）——
+// 真发时发送结果的 {partNo} 展开出去就是冒名的产线件号。真发这一轮引擎看到的帧件号清零；只拦截时照旧（给人看这一帧产线会发什么）
+TEST_CASE("③ 修复 LocalFlowRunner: 真发时 {partNo} 不带预览帧的件号；只拦截时照旧；显示帧不动") {
+    Flow f = makeFlow("file", kImg);
+    FlowNode s; s.strName = QStringLiteral("发"); s.strType = "SendResult";
+    s.params.set("channel", "plc1"); s.params.set("template", "N{partNo}");
+    f.nodes << s;
+    FlowEdge e; e.strFrom = QStringLiteral("图像源"); e.strTo = QStringLiteral("发");
+    f.edges << e;
+    auto pFrame = std::make_shared<abi::Frame>();
+    pFrame->nPartNo = 7;   // 预览帧带着的件号
+    LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1"); q.pFrame = pFrame;
+    q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+    q.comm.pGate = std::make_shared<TrialLiveGate>();
+    q.comm.fnAudit = [](const QString&, const QString&, const QString&, const QString&) {};
+    LocalFlowRunner r(reg());
+    // 只拦截：给人看的是这一帧产线会发的内容
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.outputs.size() == 1);
+    CHECK(res.outputs.first().bytes.startsWith(QByteArray("<N7")));
+    // 真发：件号清零
+    auto pLive = std::make_shared<test::FakeLive>();
+    q.comm.pLive = pLive;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(pLive->lstCalls.size() == 1);
+    CHECK(pLive->lstCalls.first().startsWith(QStringLiteral("send plc1 N0")));   // 缺陷时是 N7
+    REQUIRE(res.view.pFrame);
+    CHECK(res.view.pFrame->nPartNo == 7);   // 显示帧照旧（单跑表身份也按请求帧）
+}
+
 // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：可真发范围由执行器按**请求**定（退化之前）——
 //   只运行 X（不管退化成运行到此还是整条）只真发 X；运行到 X 时拓扑序顺带跑到的并行支路只拦截
 TEST_CASE("③ 修复 LocalFlowRunner: 真发范围按请求定——只运行本节点退化了也只真发它；运行到此时并行支路的发送只拦截") {

@@ -282,6 +282,14 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260908 ZJH 文件/文件夹来源不看帧——rc.frame 只当这一轮的节拍（ImageSourceTool::run 里 source!=camera 时
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
     rc.frame = req.pFrame ? req.pFrame : std::make_shared<abi::Frame>();
+    // 20260929 ZJH ③ 修复（SEND-PARTNO）：这一轮可能真发时，引擎看到的帧件号清零——试跑用的是预览帧，件号是别人的（文件回放工位
+    // 带着最后一个回放计数），发送结果的 {partNo} 展开后真发出去就是一个冒名的产线件号。只换引擎用的那份（拷贝带着 pKeepAlive），
+    // 结果里的显示帧与单跑表身份仍按请求帧；只拦截时照旧（给人看这一帧产线会发什么）
+    if (req.comm.pLive && rc.frame->nPartNo != 0) {
+        auto pNoPart = std::make_shared<abi::Frame>(*rc.frame);
+        pNoPart->nPartNo = 0;
+        rc.frame = pNoPart;
+    }
     rc.pTable = &table;
     // 20260909 ZJH 修复轮1 I3：喂给 FlowEngine::run 的停止标志指向本 Worker 的 m_bStop——正常同步/异步跑到底
     // 它一直是 false（只有 LocalFlowRunner 析构时的 requestStop() 会把它置位），不影响这里的常规执行路径；

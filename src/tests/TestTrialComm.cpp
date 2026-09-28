@@ -178,6 +178,56 @@ TEST_CASE("③ 试跑通信: 给人看的一行——拦下 / 已发出 / 失败
     CHECK(trialBytesText(QByteArray("\x02" "A"), 64) == QStringLiteral("\\x02A"));
 }
 
+// 20260929 ZJH ③ 修复（TRIAL-PA-4 / PA-3，先红后绿）：真写 / 真发失败时报文可能已经上线（通道先写出再等应答，超时的那种），
+// 记「失败」会让人以为 PLC 那边什么都没发生——记「未确认」、原因照原话（原因分得清没发出与发了没应答）；
+// 作废提示的条数按「尝试 / 成功」说，不把失败的也说成已真发
+TEST_CASE("③ 修复 试跑通信: 真发失败记「未确认」；真发条数分尝试与成功") {
+    auto pLive = std::make_shared<FakeLive>();
+    pLive->bFail = true;
+    QStringList lstAudit;   // 收集审计的「到」那一栏
+    TrialCommPlan plan = interceptPlan();
+    plan.pLive = pLive;
+    plan.pGate = std::make_shared<TrialLiveGate>();
+    plan.fnAudit = [&lstAudit](const QString&, const QString&, const QString&, const QString& t) { lstAudit << t; };
+    TrialCommAccess acc(plan, QStringLiteral("工位1"));
+    QString strErr;
+    CHECK_FALSE(acc.writeWords(QStringLiteral("plc1"), 10, {1}, &strErr));
+    CHECK(strErr == QStringLiteral("读应答超时（1000 ms，已收 0 字节）"));   // 给算子的原因照原话
+    REQUIRE(lstAudit.size() == 1);
+    CHECK(lstAudit.first().endsWith(QStringLiteral("（未确认：读应答超时（1000 ms，已收 0 字节））")));   // 缺陷时是「（失败：…）」
+    REQUIRE(acc.outputs().size() == 1);
+    CHECK(describeTrialOutput(acc.outputs().first()).endsWith(QStringLiteral("（未确认：读应答超时（1000 ms，已收 0 字节））")));
+    CHECK_FALSE(acc.sendBytes(QStringLiteral("plc1"), QByteArray("OK"), &strErr));
+    REQUIRE(lstAudit.size() == 2);
+    CHECK(lstAudit.last().endsWith(QStringLiteral("（未确认：读应答超时（1000 ms，已收 0 字节））")));
+    // 拦下时校验不过仍叫失败（根本没上线）；真读失败也仍叫失败（读不改 PLC 的状态）
+    TrialOutput f;
+    f.kind = TrialOutput::Kind::WriteWords;
+    f.strChannel = QStringLiteral("plc1");
+    f.bOk = false;
+    f.strError = QStringLiteral("越界");
+    CHECK(describeTrialOutput(f).endsWith(QStringLiteral("（失败：越界）")));
+    TrialOutput rd;
+    rd.kind = TrialOutput::Kind::ReadWords;
+    rd.strChannel = QStringLiteral("plc1");
+    rd.bLive = true;
+    rd.bOk = false;
+    rd.strError = QStringLiteral("超时");
+    CHECK(describeTrialOutput(rd).endsWith(QStringLiteral("（失败：超时）")));
+    // 条数：只数上了真通道的写与发；全成功说「已真发」，有失败的说「真发尝试 / 成功」
+    TrialOutput ok;
+    ok.kind = TrialOutput::Kind::SendBytes;
+    ok.bLive = true;
+    TrialOutput bad = ok;
+    bad.bOk = false;
+    TrialOutput held;   // 拦下的写
+    held.kind = TrialOutput::Kind::WriteWords;
+    CHECK(trialLiveSentText({}).isEmpty());
+    CHECK(trialLiveSentText({held, rd}).isEmpty());
+    CHECK(trialLiveSentText({ok, ok, held}) == QStringLiteral("已真发 2 条"));
+    CHECK(trialLiveSentText({ok, bad, rd}) == QStringLiteral("真发尝试 2 条（成功 1 条，其余未确认）"));
+}
+
 TEST_CASE("③ 试跑通信: 小结只数写与发——拦下几条、真发几条；读与失败不算；什么都没有给空串") {
     CHECK(trialOutputsSummary({}).isEmpty());
     TrialOutput w;   // 拦下的写

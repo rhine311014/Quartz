@@ -55,6 +55,9 @@ QString describeTrialOutput(const TrialOutput& out);
 // 一轮试跑的通信小结（提示区尾句、清单底部、节点设置窗口共用）：「拦下 2 条输出（未发送）」「已发出 1 条（真发）」，
 // 两样都有用「、」连起来；只数写与发（读失败已经是节点报错，不在这里重复）。什么都没有返回空串
 QString trialOutputsSummary(const QVector<TrialOutput>& vecOutputs);
+// 20260929 ZJH ③ 修复（TRIAL-PA-3）：一轮里上了真通道的写 / 发（读不算：不改 PLC 的状态），给作废提示用——
+// 全成功「已真发 N 条」；有失败的「真发尝试 N 条（成功 S 条，其余未确认）」（失败的也可能已上线，见 describeTrialOutput）；一条都没有返回空串
+QString trialLiveSentText(const QVector<TrialOutput>& vecOutputs);
 
 // 20260927 ZJH 只校验、不发送。实现（04通信::CommDryRun）按通道类型走**产线那几行代码**，报错文案一字不差。
 // 线程：一次试跑内只在试跑工作线程上用；每次请求新建一份（从站的试跑映像会被写），不跨请求共享
