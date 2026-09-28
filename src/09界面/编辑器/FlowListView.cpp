@@ -43,7 +43,8 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(pTitle);
 
     m_pTable = new QTableWidget(0, 4, this);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("节点"), QStringLiteral("结果"), QStringLiteral("耗时")});
+    // 20260928 ZJH ⑤b R1：首列表头「#」改「序」——「#3」专指逐个检测的第几个，执行顺序另用一个字
+    m_pTable->setHorizontalHeaderLabels({QStringLiteral("序"), QStringLiteral("节点"), QStringLiteral("结果"), QStringLiteral("耗时")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);

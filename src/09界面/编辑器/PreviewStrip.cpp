@@ -217,17 +217,10 @@ void PreviewStrip::showRecord(const RecordView& v, const QString& strNode) {
 }
 
 void PreviewStrip::refreshSummary() {
-    const QVector<CheckItemRow> vecRows = checkItemRows(m_vecLastItems, m_strNode);
-    if (vecRows.isEmpty()) {
-        m_pSummary->setChipText(QStringLiteral("—"));
-        return;
-    }
-    QStringList lstParts;
-    lstParts.reserve(vecRows.size());
-    for (const CheckItemRow& row : vecRows) {
-        lstParts << QStringLiteral("%1 %2 %3").arg(row.strName, row.strValue, row.strVerdict);
-    }
-    m_pSummary->setChipText(lstParts.join(QStringLiteral(" · ")));   // 窄了省略，全文在悬停提示里
+    // 20260928 ZJH ⑤b P3b：改走 checkItemSummary——逐个检测的同一项 N 条原先每条一段、同一句重复 N 遍；
+    // 现在合成一段「宽度（6 个）最差 #3 12.9 NG」（R12）。不是逐个的项照旧「名 值 判定」
+    const QString strSummary = checkItemSummary(m_vecLastItems, m_strNode);
+    m_pSummary->setChipText(strSummary.isEmpty() ? QStringLiteral("—") : strSummary);   // 窄了省略，全文在悬停提示里
 }
 
 void PreviewStrip::setNode(const QString& strNode) {

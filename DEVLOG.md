@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 17:23 - 检查项表折叠与预览条（⑤b P3b）
+- **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.cpp`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/运行画面/HistoryPanel.cpp`, `src/09界面/编辑器/FlowListView.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第二块（设计修订 v2 R1 / R12）：逐个检测的同一项 N 条不再原样摊成 N 行。
+  ① 新纯函数 groupCheckItems：按（节点, 来源, 名称）成组（读码的「码文比对 / 码文正则」同源不同名不会并错），不是逐个的项各自一组；
+     每组记合格数、合格项的最小最大、最差那一项（缺值优先、其次超出限值最多、一样差取先出现的）——检查项表、预览条、后面的绑定控件与判定页共用这一种挑法；
+  ② 检查项表：全部合格折成一行「宽度（6 个全部合格）11.9 ~ 12.4」；不合格 / 缺值的逐个展开「#3 宽度 12.9 NG」、其余折成「宽度（其余 5 个合格）」；
+     序号只作显示前缀（不改 strName，SPC 键与改限键不受影响）；引擎补的 NaN 项把原因挂到提示；双击折叠行指向第一个合格的；历史回看同一套；
+  ③ 预览条摘要按组出一段：「宽度（6 个）最差 #3 12.9 mm NG」/「宽度（6 个）11.9 ~ 12.4 mm OK」；
+  ④ 记法让路：历史面板没有件号时「#运行序号」改「序 57」，流程清单首列表头「#」改「序」（R1：「#3」专指第几个）。
+  闸门：变异 muts_5b_p3b 17 条全红；全目标构建 0 错误 0 警告；全量 1435 例 0 失败（断言 32287）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 检查项表 / 预览条
+
 ### 17:05 - 逐个检测的数据层（⑤b P3a）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`ShapeMatchParams.h`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`、`NccMatchParams.h`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`、`DeformableMatchParams.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`
 - **修改类型**: 修改
