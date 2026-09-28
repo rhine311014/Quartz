@@ -2,6 +2,49 @@
 
 ## [2026-09-28]
 
+### 16:52 - 试跑线程设 HALCON 线程预算
+- **修改文件**: `src/07适配层/LocalFlowRunner.h`、`LocalFlowRunner.cpp`、`src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改
+- **修改内容**: HALCON 优化方案 A 段 3，落实 `docs/跨线协调-HALCON线程预算.md` 缺口①的方案 B（一文「多相机并行注意线程隔离」同一条）。
+  试跑 / 运行到此 / 批量跑图（BatchRunner 走本执行器的 `start()`）的工作线程此前没设预算、吃全局 16，与产线工位线程抢核。
+  现在工作线程 `QThread::started`（DirectConnection，在新线程里执行）时 `HalconEngine::setThreadNum(2)`；`tsp_thread_num` 线程专属、
+  HALCON 为该线程独占预留（set_system 文档）。取 2 的依据是同文档 §4 实测（查找 2 线程 6.4 ms / 16 线程 7.0 ms，高斯 7.2 / 5.3 ms）。
+  加诊断口 `workerHalconThreads()`（阻塞到工作线程读 tsp_thread_num）；新用例照「工作线程 = 2、另一条从没设过的线程仍是 -1」。
+  UI 线程上的模板训练（缺口①第一行）不在本段：归界面线，且训练本身不并行（§4：1～16 线程都是 326 ms）。
+- **关联功能**: 07 适配层 / HALCON 优化 P1
+
+### 16:37 - NCC 搜索区域与查找上限
+- **修改文件**: `src/06检测工具/33灰度匹配/NccMatchParams.h`、`NccMatchParams.cpp`、`NccMatchTool.cpp`、`src/tests/TestNccMatch.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: HALCON 优化（用户 09-28 点名「机器视觉世界」一文《HALCON 超大图像形状匹配的真实提速方案》，方案 A 段 2）。
+  NCC 加 `searchMode` / `searchRoi`（与形状匹配同键同口径：模板中心落在框内即命中、区域跟随上游基准系、找没找到都画 Info 色搜索框且追加在叠加层最后）
+  与隐藏的 `timeoutMs`（0 = 10 s 兜底，每帧 `set_ncc_model_param('timeout')`；#9400 按「未找到」并按代价点名角度范围 / 层数 / 搜索区）。
+  框整个在图外时 domain 为空，按「未找到」点名原因，不交给 HALCON 报错。缺省整幅，老配方行为不变。
+  会话基准 B1（Release、20 MP、1/16 限域）：整幅 17.6 ms → 限域 5.5 ms（3.2×），位姿与分数逐位相同。新增用例 1 条（规格 / 限域 / 图外 / 框内无件 / 超时 / 存取恒等）。
+  参数插入位置刻意避开界面线 ⑤b 分支在同文件里的 `perInstance` 改动（隔 ≥2 行不变行），两边合并可自动完成。
+- **关联功能**: 33 灰度匹配 / HALCON 优化 P1
+
+### 16:30 - 修 NCC 彩色图 #3359（TDD）
+- **修改文件**: `src/06检测工具/33灰度匹配/NccMatchTool.cpp`、`src/tests/TestNccMatch.cpp`
+- **修改类型**: 修改（缺陷修复）
+- **修改内容**: `create_ncc_model` / `find_ncc_model` 只收单通道图（26.05 文档 singlechannelimage），NCC 节点两侧都没转灰度：彩色参考图训练失败、
+  彩色输入图每帧 Failed（#3359 Wrong number of image channels）。RED：新用例在 applyParams 报「训练失败：HALCON error #3359」；
+  GREEN：训练与查找两侧 `CountChannels() > 1` 时 `Rgb1ToGray`（与 ShapeMatchTool.cpp:623 同口径）。同类问题另有约 20 个节点（算子只收单通道、节点不转），
+  只在图像源关掉「转灰度」（缺省开）时暴露，已另开任务卡，不在本次范围。
+- **关联功能**: 33 灰度匹配 / HALCON 优化 P1
+
+### 16:26 - HALCON 优化基线（方案 A 段 0）
+- **修改文件**: 无（构建与基准产物在会话 scratchpad 与 `.tmp_test/qb/`，不进仓库）
+- **修改类型**: 验证
+- **修改内容**: 用户 09-28 要求读「机器视觉世界」全部文章做 HALCON 优化并合回 main。微信风控每 1～2 篇弹一次验证，用户裁定「先出方案、按需补读」：
+  读全文 3 篇（超大图形状匹配提速 / 形态学 / 差异模型全解析）+ 41 篇目录；对照本机 26.05 文档核出文章 8 处算子写法错误（Greediness 缺省是 0.9 不是 0.75、
+  set_system 无 'cache_dir'、generic 三算子签名、gen_se_raw / gen_rect_se 不存在、top_hat 是区域算子等）——只借思路，以文档与实测为准。
+  基线：`cmake --preset vs2026` + 全目标构建 0 error / 0 warning；全量 1383 例 0 失败（断言 30417）。
+  会话基准（Release、20 MP 由例图 pcb 放大）：OCR 按文件名建读取器 0.32 ms、按句柄 0.08 ms——**HALCON 自带分类器缓存，不改**；
+  表面纹理每帧生成滤波器 10～45 ms（段 5 要缓存）；`optimize_rft_speed` 一次性 5.7 s 只换 14%，首帧卡死不可接受，**不加**；
+  成像质量整幅阈值 0.97 ms → 限域 0.13 ms；差分比对整幅 1.0 ms、多余的第二次 connection ≈ 0 ms（**不改**）。
+- **关联功能**: HALCON 优化 P0
+
 ### 10:51 - 用户确认合并 PR #5
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

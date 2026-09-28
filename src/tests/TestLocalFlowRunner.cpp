@@ -13,6 +13,8 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <HalconCpp.h>      // 20260928 ZJH HALCON 优化段 3：读 tsp_thread_num
+#include <thread>           // 20260928 ZJH HALCON 优化段 3：另起一条从没设过预算的线程作对照
 using namespace quartz;
 using namespace quartz::ui;
 using namespace quartz::vision;
@@ -407,4 +409,19 @@ TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿
     REQUIRE(fnReportOf(res));
     CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
     CHECK(fnReportOf(res)->strErr.contains("没有标定"));
+}
+
+// 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 方案 B）：试跑 / 批量跑图的工作线程此前没设 HALCON 线程预算、
+// 吃全局 16 个，与产线工位线程抢核。照两件事：① 工作线程起跑后 tsp_thread_num 就是预算值（不必等第一次试跑）；
+// ② 预算是**线程专属**的——另起一条从没设过的线程，读到的仍是 HALCON 的「未设置」-1，不会被工作线程的设置串过去。
+// 不去读测试主线程：别的用例（TestSimCamera「HalconEngine: 初始化一次」）会在主线程上 setThreadNum，值取决于用例顺序
+TEST_CASE("本地执行器: 工作线程带 HALCON 线程预算（tsp_thread_num），且只作用于工作线程") {
+    ToolRegistry registry;   // 空注册表即可：只看线程设置，不跑流程
+    LocalFlowRunner runner(registry);
+    CHECK(runner.workerHalconThreads() == LocalFlowRunner::kHalconThreadBudget);
+    CHECK(LocalFlowRunner::kHalconThreadBudget == 2);
+    Hlong nOther = 0;        // 对照线程读到的 tsp_thread_num
+    std::thread thOther([&nOther] { nOther = HalconCpp::HSystem::GetSystem("tsp_thread_num")[0].L(); });
+    thOther.join();
+    CHECK(nOther == -1);     // HALCON 文档：从没为某线程设过线程数时，get_system 对 'tsp_thread_num' 返回 -1
 }

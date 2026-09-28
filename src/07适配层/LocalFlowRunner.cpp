@@ -4,6 +4,7 @@
 #include "DisplayPack.h"
 #include "ITool.h"
 #include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
+#include "HalconEngine.h" // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
 #include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
 #include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
 #include <QDateTime>      // 20260927 ZJH ③ P4：缓存键带文件修改时间
@@ -130,7 +131,32 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
         m_bBusy.store(false);
         emit finished(res);
     }, Qt::QueuedConnection);
+    // 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 缺口①、方案 B；「超大图像形状匹配提速」一文避坑建议 4「多相机并行注意线程隔离」）：
+    // 试跑、运行到此、批量跑图（BatchRunner 也走本执行器的 start()）都在这条工作线程上跑**真算子**，此前没设线程预算、吃全局 16——
+    // 产线在跑时工程师点一次批量跑图，两边各自以为独占全部核。tsp_thread_num 是**线程专属**的，且 HALCON 会为本线程**独占预留**这么多个
+    // aop 线程（set_system 文档；各线程预留之和超过 thread_num 时 HALCON 自动把后者调大），所以起跑时设一次就管住它此后的全部算子。
+    // 取 2：同文档 §4 在 20 MP 真图上实测——查找 2 线程 6.4 ms 对 16 线程 7.0 ms、高斯 7.2 ms 对 5.3 ms，试跑最多慢约 30%，换产线的核不被抢。
+    // runSync() 在调用方线程上跑，不受这条约束（测试 / 脚本自己决定）。Qt::DirectConnection：started 由新线程发出，槽就在新线程里执行
+    connect(m_pThread, &QThread::started, m_pWorker, [] {
+        QString strErr;   // HALCON 报错文本（设不上时写进日志）
+        if (!vision::HalconEngine::setThreadNum(kHalconThreadBudget, &strErr))
+            QZ_LOGW("LocalFlowRunner", QStringLiteral("工作线程设 HALCON 线程预算 %1 失败：%2").arg(kHalconThreadBudget).arg(strErr));
+    }, Qt::DirectConnection);
     m_pThread->start();
+}
+
+// 20260928 ZJH HALCON 优化段 3：到工作线程上读 tsp_thread_num。BlockingQueuedConnection 让调用方等工作线程答完；
+// lambda 按引用写回局部变量是安全的——阻塞调用保证 lambda 执行完之前本函数不会返回
+int LocalFlowRunner::workerHalconThreads() const {
+    int nThreads = 0;   // 读不到时的返回值（合法值不会是 0）
+    QMetaObject::invokeMethod(m_pWorker, [&nThreads] {
+        try {
+            nThreads = static_cast<int>(HalconCpp::HSystem::GetSystem("tsp_thread_num")[0].L());
+        } catch (HalconCpp::HException&) {
+            nThreads = 0;
+        }
+    }, Qt::BlockingQueuedConnection);
+    return nThreads;   // 工作线程上生效的 HALCON 自动并行线程数
 }
 
 LocalFlowRunner::~LocalFlowRunner() {
