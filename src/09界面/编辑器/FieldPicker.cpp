@@ -171,10 +171,16 @@ QString scalarListing(const QVariantList& lst) {
     return lstLines.join(QLatin1Char('\n'));
 }
 
+// 20260928 ZJH ⑤a P5：元素本身是列表的（目前只有 bases，六元组）不列；其余照列
+bool listedOnResultPages(const abi::FieldDesc& fd) {
+    return fd.nElemType != QMetaType::QVariantList;   // true = 列出来
+}
+
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
                                       const QHash<QString, QVariantList>& mapScalars) {
     QVector<NodeResultRow> vec;
     for (const abi::FieldDesc& fd : vecFields) {
+        if (!listedOnResultPages(fd)) continue;   // 20260928 ZJH ⑤a P5：位姿列表（bases）不列——本期没有消费方
         NodeResultRow r;
         r.strField = fd.strName;
         r.strDisplay = fd.strDisplay;

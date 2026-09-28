@@ -321,6 +321,8 @@ QVector<abi::FieldDesc> ShapeMatchTool::outputFields() const {
             listField("rows", "行（全部）", QMetaType::Double, "px", "instance"), listField("cols", "列（全部）", QMetaType::Double, "px", "instance"),
             listField("angles", "角度（全部）", QMetaType::Double, "°", "instance"), listField("scores", "分数（全部）", QMetaType::Double, "", "instance"),
             listField("scaleRows", "行尺度（全部）", QMetaType::Double, "", "instance"), listField("scaleCols", "列尺度（全部）", QMetaType::Double, "", "instance"),
+            // 20260928 ZJH ⑤a P5：逐实例位姿（六元组，与 rows / cols 同序等长）——为将来逐实例展开铺路，本期没有消费方
+            listField("bases", "位姿（全部）", QMetaType::QVariantList, "", "instance"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 bool ShapeMatchTool::isLegacyModelFile() const { return m_params.modelFile().endsWith(QStringLiteral(".shm"), Qt::CaseInsensitive); }
@@ -1265,7 +1267,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle", "scaleRow", "scaleCol", "clutterScore"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "scaleRows", "scaleCols", "templateNames", "bases"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     // 20260920 ZJH 多模板：模板名与其余标量一样，每轮开头先清成空串——上一轮的值留在表里，
     // 这一轮没找到时下游会读到上一件的模板名
     table.setScalar(ctx.strNode, QStringLiteral("templateName"), {QString()});
@@ -1421,6 +1423,11 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity(); toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
         const HalconCpp::HHomMat2D base = first.hoHom.HomMat2dCompose(toModel);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
+        // 20260928 ZJH ⑤a P5：逐实例位姿——每个实例自己的 hom_mat_2d 接同一个平移（多模板也一律减第一份模板的参考点，理由见上），
+        // 所以 bases[i] 精确、bases[0] 与 base 取自同一个变换
+        QVariantList bases;
+        for (const Inst& in : vec) bases << QVariant(abi::homToTuple(in.hoHom.HomMat2dCompose(toModel)));
+        table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);
         QVariantList rows, cols, angles, scores, srs, scs, tpls;
         for (const Inst& in : vec) { rows << in.dRow; cols << in.dCol; angles << in.dAngle * 180.0 / kPi; scores << in.dScore; srs << in.dSr; scs << in.dSc; tpls << in.strTpl; }
         table.setScalar(ctx.strNode, QStringLiteral("row"), {first.dRow});

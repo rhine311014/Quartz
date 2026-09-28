@@ -1,4 +1,5 @@
 #include "OutputPage.h"
+#include "FieldPicker.h"   // 20260928 ZJH ⑤a P5：listedOnResultPages（与结果页共用的「列不列」判据）
 
 #include <QLabel>
 #include <QListWidget>
@@ -33,6 +34,7 @@ void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStri
     m_bLoading = true;   // 灌表期间 setCheckState 会触发 itemChanged，不能拿灌了一半的表去写回
     m_pList->clear();
     for (const abi::FieldDesc& f : vecFields) {
+        if (!listedOnResultPages(f)) continue;   // 20260928 ZJH ⑤a P5：位姿列表（bases）不列——本期没有消费方；与结果页同一条判据
         // 20260914 ZJH 显示「中文名（字段名）」+ 单位：上位机那头对的是字段名，操作员看的是中文名，两个都要在
         QString strText = f.strDisplay.isEmpty() ? f.strName : QStringLiteral("%1（%2）").arg(f.strDisplay, f.strName);
         if (!f.strUnit.isEmpty()) strText += QStringLiteral(" · %1").arg(f.strUnit);

@@ -227,6 +227,13 @@ TEST_CASE("⑤a 类型文字按声明写：多值·小数 / 多值·文字 / 检
     CHECK(vecRows[0].strValueTip == QStringLiteral("1：1\n2：2"));
     CHECK(vecRows[0].strTypeTip.contains(QStringLiteral("「列（全部）」")));
     CHECK(vecRows[1].strValueTip.isEmpty());   // 没值：不列
+    // 20260928 ZJH ⑤a P5：位姿列表（bases）本期没有消费方，结果页不列
+    quartz::abi::FieldDesc bases = fd("bases", QMetaType::QVariantList, QMetaType::QVariantList);
+    CHECK(nodeResultRows(QStringLiteral("匹配"), {rows, bases}, mapVals).size() == 1);
+    // 输出页与结果页共用这一条判据（输出页是 QWidget，本进程建不了，靠判据本身守）：位姿列表不列，数值列表与标量照列
+    CHECK_FALSE(listedOnResultPages(bases));
+    CHECK(listedOnResultPages(rows));
+    CHECK(listedOnResultPages(fd("score", QMetaType::Double, 0)));
 }
 
 // 20260925 ZJH P3 复查 R7：判定「参与节点」空 = 全部上游。修复前选择窗打开时一个都不勾（与实际相反），

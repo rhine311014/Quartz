@@ -3,6 +3,7 @@
 // (2) base 的参考点是训练时模型区域中心的快照，随模型同生同死，第二个实例只读 .ncm/.model.json 也能重建同一个 base；
 // (3) 第一次 applyParams 不算一次点击：盘上有模型就直接装，不重训——参考图文件被删了也照样能开机
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20260928 ZJH ⑤a P5：homFromTuple
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PluginHost.h"
@@ -136,6 +137,13 @@ TEST_CASE("灰度匹配: 训练 → 位姿/基准系 → 模糊图仍找到且�
         CHECK_FALSE(overlaysFromList(rig.lst("overlay")).isEmpty());
         CHECK(rig.lst("rows").size() == 1);
         CHECK(rig.lst("scores").size() == 1);
+        // 20260928 ZJH ⑤a P5：转了 10° 的这一帧 bases[0] 与 base 逐元素相同——两件图都没转角，「参考点映到各自位置」与角度无关，
+        // 角度写错（为 0、度与弧度混用）只有在这里照得出来
+        const QVariantList bases = rig.lst("bases");
+        REQUIRE(bases.size() == 1);
+        const QVariantList base0 = homToTuple(base);
+        REQUIRE(bases[0].toList().size() == 6);
+        for (int k = 0; k < 6; ++k) CHECK(bases[0].toList()[k].toDouble() == doctest::Approx(base0[k].toDouble()));
     }
     // 书表 11.1 的那条分野：图糊了 NCC 还能找。GaussFilter(11) 把边缘抹平，NCC 分数仍高、位置仍准。
     // 同一参考图、同一区域训的形状匹配在这张糊图上的分数只作记录、不作大小断言：合成件是干净台阶边，高斯糊只降幅值不动方向，
@@ -188,6 +196,7 @@ TEST_CASE("灰度匹配: 训练 → 位姿/基准系 → 模糊图仍找到且�
     CHECK(rig.n("count") == 0);
     CHECK_FALSE(rig.b("ok"));
     CHECK(std::isnan(rig.d("row")));
+    CHECK(rig.lst("bases").isEmpty());   // 20260928 ZJH ⑤a P5：找不到时位姿列表也清空，不残留上一帧的
     CHECK(overlaysFromList(rig.lst("overlay")).isEmpty());
     // 第二个实例只给 modelFile，不给 refImage：读 .ncm + .model.json，参考点从快照读回，base 与第一个实例一致
     std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("NccMatch"));
@@ -317,6 +326,15 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     const double dMinScore = std::min(rig.lst("scores")[0].toDouble(), rig.lst("scores")[1].toDouble());
     CHECK(items[0].dValue == doctest::Approx(dMinScore));
     CHECK(items[0].strSource == QStringLiteral("灰度匹配.scores"));
+    // 20260928 ZJH ⑤a P5：bases——两件各一个位姿，把同一个参考点映到各自的位置
+    const QVariantList bases = rig.lst("bases");
+    REQUIRE(bases.size() == 2);
+    double dRefCol = 0;
+    const double dRefRow = homFromTuple(bases[0].toList()).HomMat2dInvert().AffineTransPoint2d(rig.lst("rows")[0].toDouble(), rig.lst("cols")[0].toDouble(), &dRefCol);
+    double dCol1 = 0;
+    const double dRow1 = homFromTuple(bases[1].toList()).AffineTransPoint2d(dRefRow, dRefCol, &dCol1);
+    CHECK(dRow1 == doctest::Approx(rig.lst("rows")[1].toDouble()));
+    CHECK(dCol1 == doctest::Approx(rig.lst("cols")[1].toDouble()));
     {   // 两件一模一样时「最低分」与「第 1 个」分不出来：给右边那件抹掉一角，让它分数明显低，再看「分数」项取的是它
         HRegion scar; scar.GenRectangle1(130.0, 320.0, 150.0, 345.0);
         Rig rigScar(two.PaintRegion(scar, 90.0, "fill"), "灰度匹配");

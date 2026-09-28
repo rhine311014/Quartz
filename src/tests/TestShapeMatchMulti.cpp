@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20260928 ZJH ⑤a P5：homFromTuple / homToTuple
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"
@@ -125,7 +126,22 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
         CHECK_MESSAGE(lstVals.size() == 3, fd.strName.toStdString());
         for (const QVariant& v : lstVals) CHECK_MESSAGE(v.typeId() == fd.nElemType, fd.strName.toStdString());
     }
-    CHECK(nAxis >= 7);   // templateNames rows cols angles scores scaleRows scaleCols
+    CHECK(nAxis >= 8);   // templateNames rows cols angles scores scaleRows scaleCols bases
+    // 20260928 ZJH ⑤a P5：bases——bases[0] 与 base 逐元素相同；每个 bases[i] 把参考点（base 把它映到第 1 个实例的位置）映到第 i 个实例的位置
+    const QVariantList bases = rig.lst("bases");
+    REQUIRE(bases.size() == 3);
+    const QVariantList base0 = homToTuple(rig.table.frameMat(QStringLiteral("形状匹配.base")));
+    const QVariantList b0 = bases[0].toList();
+    REQUIRE(b0.size() == 6);
+    for (int k = 0; k < 6; ++k) CHECK(b0[k].toDouble() == doctest::Approx(base0[k].toDouble()));
+    double dRefRow = 0, dRefCol = 0;
+    dRefRow = rig.table.frameMat(QStringLiteral("形状匹配.base")).HomMat2dInvert().AffineTransPoint2d(rig.lst("rows")[0].toDouble(), rig.lst("cols")[0].toDouble(), &dRefCol);
+    for (int i = 0; i < 3; ++i) {
+        double dCol = 0;
+        const double dRow = homFromTuple(bases[i].toList()).AffineTransPoint2d(dRefRow, dRefCol, &dCol);
+        CHECK(dRow == doctest::Approx(rig.lst("rows")[i].toDouble()));
+        CHECK(dCol == doctest::Approx(rig.lst("cols")[i].toDouble()));
+    }
     ps.set("sortBy", "row");
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
@@ -239,6 +255,7 @@ TEST_CASE("形状匹配 个数判定: countMin 决定 ok 与「个数」检查�
     CHECK(rig.n("count") == 0);
     CHECK(std::isnan(rig.d("row")));
     CHECK(rig.lst("rows").isEmpty());
+    CHECK(rig.lst("bases").isEmpty());   // 20260928 ZJH ⑤a P5：找不到时位姿列表也清空，不残留上一帧的
 }
 TEST_CASE("形状匹配 超时: timeoutMs=1 大图 → 状态 Ok、found=false、文案含「超时」") {
     ToolRegistry registry;

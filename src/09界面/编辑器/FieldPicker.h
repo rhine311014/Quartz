@@ -84,5 +84,8 @@ struct NodeResultRow {
 // 按算子的输出声明逐个列，值从上一次试跑的标量表里按「节点.字段」取
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
                                       const QHash<QString, QVariantList>& mapScalars);
+// 20260928 ZJH ⑤a P5：结果页与输出页列不列这个字段——位姿列表（bases，元素是六元组）本期没有消费方、嵌套列表预览也没意义，两处都不列。
+// 两处共用这一条判据（输出页是 QWidget，测试进程只起 QCoreApplication 建不了它，判据放这里才有用例守着）
+bool listedOnResultPages(const abi::FieldDesc& fd);
 
 }

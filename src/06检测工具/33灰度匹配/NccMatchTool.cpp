@@ -183,6 +183,7 @@ QVector<abi::FieldDesc> NccMatchTool::outputFields() const {
             field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
             listField("rows", "全部行", QMetaType::Double, "px", "instance"), listField("cols", "全部列", QMetaType::Double, "px", "instance"),
             listField("angles", "全部角度", QMetaType::Double, "°", "instance"), listField("scores", "全部分数", QMetaType::Double, "", "instance"),
+            listField("bases", "全部位姿", QMetaType::QVariantList, "", "instance"),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
@@ -199,7 +200,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "bases"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
         ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
@@ -244,6 +245,14 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("angles"), angles); table.setScalar(ctx.strNode, QStringLiteral("scores"), scores);
+        // 20260928 ZJH ⑤a P5：逐实例位姿（与 base 同一个刚体公式），bases[0] 与 base 相同
+        QVariantList bases;
+        for (Hlong i = 0; i < nCount; ++i) {
+            HalconCpp::HHomMat2D hoInst;
+            hoInst.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, htRow[i].D(), htCol[i].D(), htAngle[i].D());
+            bases << QVariant(abi::homToTuple(hoInst));
+        }
+        table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);
         // 20260928 ZJH ⑤a P3：找多个时「分数」项看**全部**实例、取最低分（原先只判第 1 个 = 分数最高的那个）；只找一个时逐字不变
         const bool bMultiCfg = m_params.numMatches() != 1;
         double dMinScore = dScore;

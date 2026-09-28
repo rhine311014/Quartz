@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 09:07 - 三个匹配发逐实例位姿（⑤a P5）
+- **修改文件**: `src/01视觉内核/abi/BaseTransform.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/节点设置/OutputPage.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestFieldPicker.cpp`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-07-quartz-sm-generic-shape-model-design.md`, `docs/handoff-wip/scripts/muts_c5p5.py`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤a 第六段（设计稿修订 v2 R9「bases」）。为将来逐实例展开（5b）铺路：三个匹配各发一个 `bases`——instance 轴、与 rows / cols 同序等长，元素是位姿六元组。
+  ① 表示：`HHomMat2D::ConvertToTuple()` 的 6 个数，`abi::homToTuple` / `homFromTuple` 互转（header-only，不动 ABI）；**表示暂定**，5b 定下「按实例隔离结果表」时可以改。
+  ② 口径与 `base` 相同，`bases[0]` 与 `base` 逐元素相同：形状匹配 = 各实例自己的 hom_mat_2d 接同一个平移（多模板也减第一份模板的参考点，理由同 base）；
+     灰度匹配 = 每个实例同一个刚体公式；形变匹配局部档 = 纯平移，透视 / 描述符档 = 每个实例各自的四角仿射逼近（原先只对第 0 个做），逼近失败写六个 NaN、与 rows[i]=NaN 同位，不让一个坏实例把整个节点打成 Failed。
+  ③ 每轮开头清空：找不到时不残留上一帧的位姿。
+  ④ 结果页、输出页不列（本期没有消费方，嵌套列表预览也没意义）：「列不列」提成共用判据 `listedOnResultPages`——输出页是 QWidget，测试进程只起 QCoreApplication 建不了它，判据放 FieldPicker 才有用例守着。
+  ⑤ 用例：两件 / 三件图上 bases[i] 把参考点映到第 i 个实例；灰度匹配在转 10° 的那一帧比 bases[0] 与 base（两件图没转角，「参考点映到各自位置」与角度无关，角度写错只有这里照得出）；透视档比 bases[0] 与 base；三处找不到时 bases 为空。
+  闸门：变异 muts_c5p5 14 条全红（一次过；灰度匹配的角度两条靠补在转 10° 那帧的用例照出）；全目标构建 0 警告；全量 1383 例 0 失败（断言 30417）
+- **关联功能**: 一图多件 / 形状匹配 / 灰度匹配 / 形变匹配 / 结果页
+
 ### 08:35 - 判定规则的多值取法（⑤a P4）
 - **修改文件**: `src/06检测工具/06判定/JudgeParams.h/.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FieldPickerDialog.h/.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/tests/TestJudge.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `docs/handoff-wip/scripts/muts_c5p4.py`（新增）
 - **修改类型**: 新增 / 修改

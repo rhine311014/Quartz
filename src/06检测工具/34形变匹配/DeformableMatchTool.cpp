@@ -217,6 +217,7 @@ QVector<abi::FieldDesc> DeformableMatchTool::outputFields() const {
             field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
             listField("rows", "全部行", QMetaType::Double, "px", "instance"), listField("cols", "全部列", QMetaType::Double, "px", "instance"),
             listField("scores", "全部分数", QMetaType::Double, "", "instance"),
+            listField("bases", "全部位姿", QMetaType::QVariantList, "", "instance"),   // 20260928 ZJH ⑤a P5：逐实例位姿（透视档是近似）
             listField("hom", "单应矩阵", QMetaType::Double, "", ""),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
@@ -234,7 +235,7 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "scores", "hom"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "scores", "hom", "bases"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
         ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
@@ -305,12 +306,17 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
         QVariantList rows, cols, scores, homList;
+        QVariantList bases;   // 20260928 ZJH ⑤a P5：逐实例位姿（局部档纯平移；透视 / 描述符档是四角仿射逼近，坏的写六个 NaN）
         // 20260922 ZJH 搜索框排在最前：后面的结果图元画在它上面
         QVector<abi::OverlayItem> ov = ovPre;
         HalconCpp::HHomMat2D base;
         double dRow0 = dNaN, dCol0 = dNaN, dAngle0 = dNaN;
         if (bLocal) {
-            for (Hlong i = 0; i < nCount; ++i) { rows << htRow[i].D(); cols << htCol[i].D(); scores << htScore[i].D(); }
+            for (Hlong i = 0; i < nCount; ++i) {
+                rows << htRow[i].D(); cols << htCol[i].D(); scores << htScore[i].D();
+                HalconCpp::HHomMat2D hoInst; hoInst.HomMat2dIdentity();
+                bases << QVariant(abi::homToTuple(hoInst.HomMat2dTranslate(htRow[i].D() - m_dRefRow, htCol[i].D() - m_dRefCol)));
+            }
             dRow0 = htRow[0].D(); dCol0 = htCol[0].D();
             // 局部形变只回位置：base 是纯平移，角度 NaN（下游要角度请换透视/描述符，或串一个形状匹配）
             HalconCpp::HHomMat2D t; t.HomMat2dIdentity();
@@ -344,6 +350,17 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                 for (Hlong k = 0; k < 4; ++k) it.pts.push_back(QPointF(htImgC[k].D(), htImgR[k].D()));
                 it.pts.push_back(it.pts.front());   // 闭合
                 ov.push_back(it);
+                // 20260928 ZJH ⑤a P5：每个实例都做一遍四角仿射逼近（原先只对第 0 个）；原点投影 w≈0 时 NaN 进 VectorToHomMat2d 会抛——
+                // 逐实例接住，坏的写六个 NaN（与 rows[i]=NaN 同位），不让一个坏实例把整个节点打成 Failed
+                try {
+                    HalconCpp::HHomMat2D affInst;
+                    affInst.VectorToHomMat2d(htRelR, htRelC, htImgR, htImgC);
+                    HalconCpp::HHomMat2D toModelInst; toModelInst.HomMat2dIdentity();
+                    toModelInst = toModelInst.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
+                    bases << QVariant(abi::homToTuple(affInst.HomMat2dCompose(toModelInst)));
+                } catch (HalconCpp::HException&) {
+                    bases << QVariant(abi::nanHomTuple());
+                }
                 if (i == 0) {
                     dRow0 = ptOrigin.x(); dCol0 = ptOrigin.y();
                     for (Hlong k = 0; k < 9; ++k) homList << htHom[9 * i + k].D();
@@ -368,6 +385,7 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("scores"), scores); table.setScalar(ctx.strNode, QStringLiteral("hom"), homList);
+        table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);   // 20260928 ZJH ⑤a P5
         // 20260928 ZJH ⑤a P3：找多个时「分数」项看**全部**实例、取最低分（原先只判第 1 个）；只找一个时逐字不变
         const bool bMultiCfg = m_params.numMatches() != 1;
         double dMinScore = dScore0;
