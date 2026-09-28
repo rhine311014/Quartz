@@ -43,6 +43,10 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, vision::RefNeed need);
 
+// 20260928 ZJH ⑤a P4：判定规则（只收单值）选字段时，上游另有多值字段的话给选择窗底部的一句话（产品评审第 4 条：多值不在候选里，
+// 不说的话用户找不到「多值取法」）。vecWithLists = 按「一个数或数值列表」收的候选；没有多值字段返回空串
+QString multiValueHint(const QVector<FieldCand>& vecWithLists);
+
 // 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
 // 输入图键（imageFrom / imageFromB）不在此列——它们已经有下拉与多键选择器；PLC 写表是整张表，另有表格编辑器的计划
 int pickerFormatOf(const QString& strType, const QString& strKey);

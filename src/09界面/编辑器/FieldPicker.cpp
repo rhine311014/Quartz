@@ -102,6 +102,19 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
     return vec;
 }
 
+QString multiValueHint(const QVector<FieldCand>& vecWithLists) {
+    int nLists = 0;
+    QString strExample;
+    for (const FieldCand& c : vecWithLists) {
+        if (c.nType != QMetaType::QVariantList) continue;
+        if (strExample.isEmpty()) strExample = c.strDisplay.isEmpty() ? c.strField : c.strDisplay;
+        ++nLists;
+    }
+    if (nLists == 0) return QString();
+    return QStringLiteral("另有 %1 个多值字段（如「%2」）：先把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，再来选")
+        .arg(QString::number(nLists), strExample);
+}
+
 int pickerFormatOf(const QString& strType, const QString& strKey) {
     for (const vision::NodeRefSlot& slot : vision::nodeRefSlots()) {
         if (slot.strKey != strKey) continue;

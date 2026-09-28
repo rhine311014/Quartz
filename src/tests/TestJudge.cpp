@@ -171,6 +171,100 @@ TEST_CASE("⑤a 判定: 规则读到多值字段不取第一个——判不合�
     CHECK(table.scalar("判定.rule1Value")[0].toDouble() == doctest::Approx(0.9 - 9.0));
 }
 
+TEST_CASE("⑤a 判定多值取法: 每个都在限内取最差的那个并点名第几个、取最小 / 取最大；右侧可空（拿左字段直接比）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadJudge(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("rule1Agg", "all"); ps.set("rule1Left", "匹配.scores"); ps.set("rule1Min", 0.7); ps.set("rule1Name", "分数");
+    ps.set("rule2Agg", "min"); ps.set("rule2Left", "匹配.scores"); ps.set("rule2Min", 0.5);
+    ps.set("rule3Agg", "max"); ps.set("rule3Left", "匹配.scores"); ps.set("rule3Max", 0.85);
+    ps.set("rule4Left", "卡尺.value"); ps.set("rule4Min", 8.0); ps.set("rule4Max", 10.0);   // 只收单值、右侧空：拿 9 直接比
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table = makeTable(true, true);
+    table.setScalar("匹配", "scores", {0.9, 0.62, 0.8});
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "判定";
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);   // 取法合法：不是配置错
+    const QVector<CheckItem> items = checkItemsFromList(table.scalar("判定.items"));
+    REQUIRE(items.size() == 4);
+    CHECK(items[0].dValue == doctest::Approx(0.62));   // 每个都在限内：最差的那个（第 2 个，低于下限 0.7）
+    CHECK_FALSE(items[0].bOk);
+    CHECK(items[1].dValue == doctest::Approx(0.62));   // 取最小
+    CHECK(items[1].bOk);
+    CHECK(items[2].dValue == doctest::Approx(0.9));    // 取最大，超上限 0.85
+    CHECK_FALSE(items[2].bOk);
+    CHECK(items[3].dValue == doctest::Approx(9.0));    // 右侧空：左值本身
+    CHECK(items[3].bOk);
+    CHECK(table.scalar("判定.rule1Value").size() == 1);   // 参与的聚合规则恒写一个值（不与「空列表 = 不参与」混）
+    CHECK_FALSE(table.scalar("判定.ok")[0].toBool());
+    CHECK(ctx.strError.contains("3 个里第 2 个"));
+    CHECK(ctx.strError.contains("低于下限"));
+    CHECK(ctx.strError.contains("超上限"));
+    // 都在限内：最差的 = 离限最近的那个（0.75 离下限 0.7 最近）
+    table.setScalar("匹配", "scores", {0.9, 0.75, 0.8});
+    ToolContext ctx2(rc); ctx2.strNode = "判定";
+    pTool->run(ctx2);
+    CHECK(checkItemsFromList(table.scalar("判定.items"))[0].dValue == doctest::Approx(0.75));
+    CHECK(checkItemsFromList(table.scalar("判定.items"))[0].bOk);
+    // 两侧都不限：取最大（最大的那个不排第一，免得「取第一个」也碰巧对）
+    table.setScalar("匹配", "scores", {0.75, 0.9, 0.8});
+    ps.set("rule1Min", -1e9);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ToolContext ctx3(rc); ctx3.strNode = "判定";
+    pTool->run(ctx3);
+    CHECK(checkItemsFromList(table.scalar("判定.items"))[0].dValue == doctest::Approx(0.9));
+}
+
+TEST_CASE("⑤a 判定多值取法: 一个值都没有 / 有一个没量到都判不合格并说清；右侧填了多值报配置错；右侧单值按运算逐个合成") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadJudge(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("rule1Agg", "all"); ps.set("rule1Left", "匹配.scores"); ps.set("rule1Min", 0.5);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table = makeTable(true, true);
+    RunContext rc; rc.pTable = &table;
+    // 空列表：「全部在限内」对空集为真——不能因此放行
+    table.setScalar("匹配", "scores", {});
+    ToolContext c1(rc); c1.strNode = "判定";
+    pTool->run(c1);
+    CHECK(std::isnan(table.scalar("判定.rule1Value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("判定.ok")[0].toBool());
+    CHECK(c1.strError.contains("一个值都没有"));
+    // 有一个没量到（NaN）：判不合格并点名第几个（最小 / 最大也一样，不跳过）
+    table.setScalar("匹配", "scores", {0.9, std::numeric_limits<double>::quiet_NaN(), 0.8});
+    for (const char* szAgg : {"all", "min", "max"}) {
+        ps.set("rule1Agg", szAgg);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ToolContext c2(rc); c2.strNode = "判定";
+        pTool->run(c2);
+        CHECK_MESSAGE(std::isnan(table.scalar("判定.rule1Value")[0].toDouble()), szAgg);
+        CHECK_MESSAGE(c2.strError.contains("第 2 个没量到"), szAgg);
+    }
+    // 右侧单值：逐个与它相减再取最大（每个分数减去 0.5 的基准）
+    table.setScalar("匹配", "scores", {0.9, 0.7});
+    table.setScalar("基准", "v", {0.5});
+    ps.set("rule1Agg", "max"); ps.set("rule1Right", "基准.v"); ps.set("rule1Op", "diff");
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ToolContext c3(rc); c3.strNode = "判定";
+    CHECK(pTool->run(c3) == ToolStatus::Ok);
+    CHECK(table.scalar("判定.rule1Value")[0].toDouble() == doctest::Approx(0.4));
+    // 右侧填了多值：配置错（右侧只收一个值）
+    table.setScalar("基准", "v", {0.5, 0.6});
+    ToolContext c4(rc); c4.strNode = "判定";
+    CHECK(pTool->run(c4) == ToolStatus::ConfigError);
+    CHECK(c4.strError.contains("多值字段"));
+    // 取法存盘再读回不丢（漏了 toJson 的表现是退回「只收单值」）
+    QJsonObject o; pTool->save(o);
+    std::unique_ptr<ITool> pOther = registry.create("Judge");
+    pOther->load(o);
+    QJsonObject o2; pOther->save(o2);
+    CHECK(o2.value("rule1Agg").toString() == QStringLiteral("max"));
+}
+
 TEST_CASE("判定: 规则限值越界钳制回显，load(save()) 恒等，空槽跳过") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadJudge(registry);

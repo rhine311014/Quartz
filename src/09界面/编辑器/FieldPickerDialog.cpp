@@ -20,7 +20,7 @@ constexpr int kRoleValue = Qt::UserRole;   // 选中后写回的串：节点名�
 
 bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const QStringList& lstNodes,
                  const QVector<FieldCand>& vecFields, const std::function<QString(const QString&)>& fnValue,
-                 const QString& strCurrent, QString* pOut) {
+                 const QString& strCurrent, QString* pOut, const QString& strFootHint) {
     using vision::NodeRefFormat;
     const auto fmt = static_cast<NodeRefFormat>(nFormat);
     const bool bPickNode = (fmt == NodeRefFormat::BareName || fmt == NodeRefFormat::NameList);
@@ -128,6 +128,13 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
         }
     });
 
+    // 20260928 ZJH ⑤a P4：底部补一句（判定只收单值时：上游另有多值字段、该怎么用它们）
+    if (!strFootHint.isEmpty()) {
+        auto* pFoot = new QLabel(strFootHint, &dlg);
+        pFoot->setTextFormat(Qt::PlainText);
+        pFoot->setWordWrap(true);
+        pLay->addWidget(pFoot);
+    }
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
     pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));

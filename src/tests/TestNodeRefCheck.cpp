@@ -180,8 +180,8 @@ TEST_CASE("② 引用体检: 判定规则——字段不在、种类、只填一
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule3Left"), RefIssueCode::SelfRef) == 0);
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule3Right"), RefIssueCode::NumberLiteral) == 1);
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule4Left"), RefIssueCode::SelfRef) == 1);
-    // 规则 4 只填了左：挂在**空着的右侧**，填左的那一下不被拦
-    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule4Right"), RefIssueCode::OneSided) == 1);
+    // 规则 4 只填了左：20260928 ZJH ⑤a（Ruling ⑤-d）起右侧可空（空 = 拿左字段直接比上下限），不报「只填一侧」
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule4Right"), RefIssueCode::OneSided) == 0);
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule4Left"), RefIssueCode::OneSided) == 0);
     // 逗号小数也算数字
     Flow g = f;
@@ -345,12 +345,46 @@ TEST_CASE("⑤a 提交闸: 改一个不是引用的键（位置修正换到点+�
     const QVector<RefIssue> vecNew = newRefErrorsForEdit(f, QStringLiteral("修正"), QStringLiteral("sourceKind"), QStringLiteral("pointAngle"), reg());
     CHECK_MESSAGE(find(vecNew, QStringLiteral("修正"), QStringLiteral("angleField"), RefIssueCode::KindList) != nullptr, dump(vecNew).toStdString());
     CHECK(newRefErrorsForEdit(f, QStringLiteral("修正"), QStringLiteral("refRow"), 12.0, reg()).isEmpty());
-    // 「只填一侧」只认挂在被编辑键上的：先填左的正常录入不被另一侧拦
+    // 「只填一侧」只认挂在被编辑键上的：先填右的录入，「只填了右侧」挂在空着的左侧、不是正在编辑的键——不拦
+    // （20260928 ZJH ⑤a P4：右侧可空之后「只填了左」不再报，改用「先填右」来钉这条规则）
     Flow j = basic();
     j.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
     link(j, QStringLiteral("卡尺"), QStringLiteral("判定"));
-    const QVector<RefIssue> vecJ = newRefErrorsForEdit(j, QStringLiteral("判定"), QStringLiteral("rule1Left"), QStringLiteral("卡尺.value"), reg());
-    CHECK_MESSAGE(countOf(vecJ, QStringLiteral("判定"), QStringLiteral("rule1Right"), RefIssueCode::OneSided) == 0, dump(vecJ).toStdString());
+    const QVector<RefIssue> vecJ = newRefErrorsForEdit(j, QStringLiteral("判定"), QStringLiteral("rule1Right"), QStringLiteral("卡尺.value"), reg());
+    CHECK_MESSAGE(countOf(vecJ, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::OneSided) == 0, dump(vecJ).toStdString());
+    Flow k = j;
+    k.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Right"), QStringLiteral("卡尺.value"));
+    CHECK(countOf(checkNodeRefs(k, reg()), QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::OneSided) == 1);   // 体检本身照报（只是不拦这一下）
+}
+
+// 20260928 ZJH ⑤a P4：判定「多值取法」
+TEST_CASE("⑤a 判定多值取法 体检: 选了取法后左字段收数值列表；结构列表报种类不对；右侧仍只收一个值；只收单值时的多值文案指路取法") {
+    Flow f = basic();
+    f.nodes << mk(QStringLiteral("阵列"), QStringLiteral("CaliperArray")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("阵列"));
+    link(f, QStringLiteral("阵列"), QStringLiteral("判定"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    FlowNode& j = *f.node(QStringLiteral("判定"));
+    j.params.set(QStringLiteral("rule1Agg"), QStringLiteral("all"));
+    j.params.set(QStringLiteral("rule1Left"), QStringLiteral("阵列.values"));   // 数值列表：可以
+    j.params.set(QStringLiteral("rule2Agg"), QStringLiteral("min"));
+    j.params.set(QStringLiteral("rule2Left"), QStringLiteral("阵列.items"));    // 检查项：比不了
+    j.params.set(QStringLiteral("rule3Agg"), QStringLiteral("max"));
+    j.params.set(QStringLiteral("rule3Left"), QStringLiteral("卡尺.value"));    // 一个数也行
+    j.params.set(QStringLiteral("rule3Right"), QStringLiteral("阵列.values"));  // 右侧仍只收一个值
+    j.params.set(QStringLiteral("rule4Left"), QStringLiteral("阵列.values"));   // 只收单值却给了多值
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::KindList) == 0, dump(vec).toStdString());
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::KindMismatch) == 0);
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::KindMismatch) == 1);
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule3Left"), RefIssueCode::KindMismatch) == 0);
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule3Right"), RefIssueCode::KindList) == 1);
+    const RefIssue* p4 = find(vec, QStringLiteral("判定"), QStringLiteral("rule4Left"), RefIssueCode::KindList);
+    REQUIRE(p4 != nullptr);
+    CHECK(p4->strText.contains(QStringLiteral("多值取法")));
+    CHECK(refNeedOf(QStringLiteral("Judge"), QStringLiteral("rule1Left"), j.params, &reg()) == RefNeed::NumericOrList);
+    CHECK(refNeedOf(QStringLiteral("Judge"), QStringLiteral("rule1Right"), j.params, &reg()) == RefNeed::Numeric);
+    CHECK(refNeedOf(QStringLiteral("Judge"), QStringLiteral("rule4Left"), j.params, &reg()) == RefNeed::Numeric);
 }
 
 // 20260928 ZJH ⑤a P2：基准只量第一个
@@ -596,12 +630,13 @@ TEST_CASE("② 复查 R1: 像素转物理两点模式 nodeB 可空；末尾带�
     vec = checkNodeRefs(j, reg());
     REQUIRE(find(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef) != nullptr);
     CHECK(find(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef)->level == RefIssueLevel::Error);
-    // 规则 1 只要填了一侧就在算（只填一侧另有 OneSided 报在它自己身上），读它不再报 EmptyRuleRef
+    // 规则 1 只要填了一侧就在算，读它不再报 EmptyRuleRef
+    // 20260928 ZJH ⑤a（Ruling ⑤-d）：只填了左侧是合法写法（右侧空 = 拿左字段直接比上下限），不再报「只填一侧」——整份流程零错误
     j.node(QStringLiteral("判定"))->params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.value"));
     vec = checkNodeRefs(j, reg());
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule2Left"), RefIssueCode::EmptyRuleRef) == 0);
-    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Right"), RefIssueCode::OneSided) == 1);
-    CHECK_MESSAGE(errorsOf(vec) == 1, dump(vec).toStdString());   // 只剩规则 1 的「只填一侧」
+    CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Right"), RefIssueCode::OneSided) == 0);
+    CHECK_MESSAGE(errorsOf(vec) == 0, dump(vec).toStdString());
 }
 
 TEST_CASE("② 复查 R1: 新引入的错误——之前只是提示（持有者停用）的升成错误算新引入，之前就是错误的不算") {

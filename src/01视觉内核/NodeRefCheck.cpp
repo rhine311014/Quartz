@@ -37,7 +37,8 @@ QString multiValueText(const QString& strHolderType, const QString& strRef, cons
                                    ? QStringLiteral("（只读 1 个值时改读「%1.value」）").arg(strTargetNode)
                                    : QString();
     if (strHolderType == QLatin1String("Judge")) {
-        return QStringLiteral("「%1」一轮有多个值（找到几个就几个），规则只比一个数——读对应的单值字段（只是排第 1 的）%2").arg(strRef, strPlcHint);
+        return QStringLiteral("「%1」一轮有多个值（找到几个就几个），规则只比一个数——把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，"
+                              "或读对应的单值字段（只是排第 1 的）%2").arg(strRef, strPlcHint);
     }
     if (strHolderType == QLatin1String("PlcWrite")) {
         return QStringLiteral("「%1」一轮有多个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）%2；逐个写出暂不支持").arg(strRef, strPlcHint);
@@ -368,11 +369,12 @@ struct Checker {
                 return;
             }
             // 判定规则只填一侧：挂在**空着的这一侧**（先填左、再填右的正常录入不会在填第一半时被拦）
+            // 20260928 ZJH ⑤a（Ruling ⑤-d）：右字段可空——空 = 拿左字段直接比上下限，只剩「只填了右侧」一种（左字段空着每件判不合格）
             if (nRule > 0) {
-                const QString strOther = QStringLiteral("rule%1%2").arg(nRule).arg(bLeft ? QStringLiteral("Right") : QStringLiteral("Left"));
-                if (!effectiveRefValue(node.strType, node.params, strOther, &registry).trimmed().isEmpty()) {
+                const QString strOther = QStringLiteral("rule%1Right").arg(nRule);
+                if (bLeft && !effectiveRefValue(node.strType, node.params, strOther, &registry).trimmed().isEmpty()) {
                     add(node.strName, strKey, RefIssueCode::OneSided,
-                        QStringLiteral("规则 %1 只填了一侧，这条规则每件都判不合格——两侧都要填「节点.字段」").arg(nRule));
+                        QStringLiteral("规则 %1 只填了右侧，左侧空着每件都判不合格——左侧填「节点.字段」（右侧可空：空 = 拿左字段直接比上下限）").arg(nRule));
                 }
             } else if (isRequired(node.strType, strKey)) {
                 add(node.strName, strKey, RefIssueCode::RequiredEmpty, QStringLiteral("「%1」必须填").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel));
@@ -815,9 +817,16 @@ bool isNumericList(const abi::FieldDesc& fd) {
 }
 
 RefNeed refNeedOf(const QString& strType, const QString& strKey, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
-    Q_UNUSED(params);      // 20260928 ZJH ⑤a P4 起判定规则左侧按「多值取法」取 NumericOrList，要看它
-    Q_UNUSED(pRegistry);
     if (strKey == QLatin1String("imageFrom") || strKey == QLatin1String("imageFromB")) return RefNeed::Image;
+    // 20260928 ZJH ⑤a P4：判定规则左字段选了「多值取法」→ 一个数或数值列表（右字段仍只收一个值）
+    if (strType == QLatin1String("Judge")) {
+        bool bLeft = false;
+        const int nRule = judgeRuleOf(strKey, &bLeft);
+        if (nRule > 0 && bLeft) {
+            const QString strAgg = effectiveRefValue(strType, params, QStringLiteral("rule%1Agg").arg(nRule), pRegistry);
+            if (!strAgg.isEmpty() && strAgg != QLatin1String("none")) return RefNeed::NumericOrList;
+        }
+    }
     // 20260927 ZJH ④：条件源是真假、数或文字都行（模板名是文字）；⑤a：有「第几个值」，数值 / 文字列表也行
     if (strType == QLatin1String("Condition") && strKey == QLatin1String("source")) return RefNeed::ScalarOrIndexed;
     for (const FieldParam& fp : kFieldParams) {
@@ -843,7 +852,7 @@ bool fieldFits(const abi::FieldDesc& fd, RefNeed need) {
     switch (need) {
     case RefNeed::Image:         return kind == FieldKind::Image;
     case RefNeed::Numeric:       return !bList && kind == FieldKind::Numeric;
-    case RefNeed::NumericOrList: return (!bList && kind == FieldKind::Numeric) || isNumericList(fd);
+    case RefNeed::NumericOrList: return (!bList && kind == FieldKind::Numeric) || (isNumericList(fd) && !fd.strAxis.isEmpty());
     case RefNeed::Scalar:        return !bList && (kind == FieldKind::Numeric || kind == FieldKind::Text);
     case RefNeed::ScalarOrIndexed:
         // 列表：元素是数或文字才行（结构 / 位姿取出来是空串）；标量：数或文字

@@ -128,6 +128,27 @@ TEST_CASE("⑤a 选字段: 能找到多个的实例源，单值字段的显示�
     CHECK_FALSE(displayOf(vec, "score").contains(QStringLiteral("排第 1")));
 }
 
+TEST_CASE("⑤a 选字段: 判定选了多值取法——列定了轴的数值列表（逐实例 / 各点值），不列剖面这类载荷与检查项；只收单值时底部提示指路") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("卡尺", "Caliper") << mk("阵列", "CaliperArray") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("阵列")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("收")} << FlowEdge{QStringLiteral("阵列"), QStringLiteral("收")};
+    auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QString::fromUtf8(szNode) && c.strField == QLatin1String(szField)) return true;
+        return false;
+    };
+    const QVector<FieldCand> vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::NumericOrList);
+    CHECK(has(vec, "阵列", "values"));        // 各点值（caliper 轴）
+    CHECK(has(vec, "卡尺", "distances"));     // 边对距离（pair 轴）
+    CHECK(has(vec, "卡尺", "value"));         // 一个数也行
+    CHECK_FALSE(has(vec, "卡尺", "profile")); // 剖面是载荷：聚合没意义
+    CHECK_FALSE(has(vec, "阵列", "items"));   // 检查项
+    const QString strHint = multiValueHint(vec);
+    CHECK(strHint.contains(QStringLiteral("多值取法")));
+    CHECK(strHint.contains(QStringLiteral("另有 ")));
+    CHECK(multiValueHint(fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric)).isEmpty());   // 没有多值：不说
+}
+
 TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));

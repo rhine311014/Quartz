@@ -580,9 +580,14 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
                 const vision::FlowNode* pSelf = flow.node(strNode);
                 const vision::RefNeed need = pSelf ? vision::refNeedOf(pSelf->strType, strKey, pSelf->params, &m_registry) : vision::RefNeed::Scalar;
                 const QVector<FieldCand> vecFields = bFields ? fieldCandidates(flow, m_registry, strNode, need) : QVector<FieldCand>();
+                // 20260928 ZJH ⑤a P4：判定左字段还是「只收单值」时，上游的多值字段不在候选里——底部说一句怎么用它们
+                QString strFoot;
+                if (pSelf && pSelf->strType == QLatin1String("Judge") && need == vision::RefNeed::Numeric && strKey.endsWith(QLatin1String("Left"))) {
+                    strFoot = multiValueHint(fieldCandidates(flow, m_registry, strNode, vision::RefNeed::NumericOrList));
+                }
                 QString strNew;
                 if (!pickNodeRef(this, strLabel, nFormat, upstreamNodes(flow, strNode), vecFields, m_fnFieldValue,
-                                 pLine->text(), &strNew)) return;   // 取消
+                                 pLine->text(), &strNew, strFoot)) return;   // 取消
                 pLine->setText(strNew);
                 commitFromEditor(strKey, strNew);
             });
