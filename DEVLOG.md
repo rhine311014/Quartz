@@ -2,6 +2,16 @@
 
 ## [2026-09-29]
 
+### 02:13 - 浓淡检测支持 16 位图（16 位图二）
+- **修改文件**: `src/06检测工具/11浓淡检测/GrayTool.cpp`, `src/tests/TestGray.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: 16 位图任务卡第二段（浓淡「支持或明确拒」→ 选支持）：
+  ① entropy_gray 只收 byte（HALCON 文档），16 位图原来在这里抛 #9001、整节点 Failed——例图 smd_capacitors 就是 16 位；
+  ② 均值 / 标准差 / 极值照原图的灰度单位算（16 位图就是 16 位的数，判定上下限按它填）；
+     熵与直方图按「最小..最大拉到 0..255」的 8 位副本算——与 gray_histo 对非 byte 图的做法同一个映射，两者口径一致。
+  闸门：变异 muts_3f6b 2 条全红；全目标构建 0 错误 0 警告；全量 1514 例 / 33594 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 浓淡检测 / 16 位相机
+
 ### 02:08 - 16 位图存 BMP/JPG 改存 PNG（16 位图一）
 - **修改文件**: `src/01视觉内核/ImageWriter.h/.cpp`, `src/10应用/存储/PersistService.cpp`, `src/tests/TestImageWriter.cpp`, `src/tests/TestPersistService.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）

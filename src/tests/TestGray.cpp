@@ -176,6 +176,49 @@ TEST_CASE("浓淡检测: 均值/标准差/极差、统计量切换、随基准�
 // 这种判据不给浮点容差留余地，接错了图或算错了区域立刻就露。
 // 开关缺省**关**，与卡尺的幅值曲线同一条理由：每帧 256 个数，产线运行时没人看，
 // 开着白占结果表与显示包的带宽；调参时打开。熵**恒算**（一个数，代价可忽略）。
+// 20260929 ZJH 16 位图（先红后绿）：entropy_gray 只收 byte（文档），16 位图原来整节点 Failed（HALCON #9001；例图 smd 就是 16 位）。
+// 现在均值 / 标准差 / 极值照原图的 16 位数算（判定上下限按它填）；熵与直方图按「最小..最大拉到 0..255」的 8 位副本算——
+// 与 gray_histo 对非 byte 图的做法同一个映射，两者口径一致
+TEST_CASE("浓淡 16 位图: 统计量照 16 位的数；熵与直方图按最小..最大拉到 8 位，不再 Failed") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadGray(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 同「直方图与熵」那条的几何：ROI 100x100，里面 2500 px 是 3000、7500 px 是 1000（16 位的数）
+    HImage img;
+    img.GenImageConst("uint2", 200, 200);
+    img = img.ScaleImage(1.0, 1000.0);
+    HRegion sq;
+    sq.GenRectangle1(50.0, 50.0, 99.0, 99.0);
+    img = img.PaintRegion(sq, 3000.0, "fill");
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = "浓淡";
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 50.0}, {"c1", 50.0}, {"r2", 149.0}, {"c2", 149.0}});
+    ps.set("statistic", QStringLiteral("mean"));
+    ps.set("valueMin", -1e9);
+    ps.set("valueMax", 1e9);
+    ps.set("outputHistogram", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());   // 缺陷时 Failed
+    CHECK(table.scalar("浓淡.mean")[0].toDouble() == doctest::Approx(1500.0).epsilon(0.001));   // 0.75*1000 + 0.25*3000
+    CHECK(table.scalar("浓淡.min")[0].toDouble() == doctest::Approx(1000.0));
+    CHECK(table.scalar("浓淡.max")[0].toDouble() == doctest::Approx(3000.0));
+    CHECK(table.scalar("浓淡.range")[0].toDouble() == doctest::Approx(2000.0));
+    REQUIRE(table.scalar("浓淡.entropy").size() == 1);
+    CHECK(table.scalar("浓淡.entropy")[0].toDouble() == doctest::Approx(0.8113).epsilon(0.01));   // 两个灰度、占比 0.75 / 0.25
+    const QVariantList lstHisto = table.scalar("浓淡.histogram");
+    REQUIRE(lstHisto.size() == 256);
+    CHECK(lstHisto[0].toDouble() == doctest::Approx(7500.0));     // 1000 → 0
+    CHECK(lstHisto[255].toDouble() == doctest::Approx(2500.0));   // 3000 → 255
+    CHECK(table.scalar("浓淡.ok")[0].toBool());
+}
+
 TEST_CASE("浓淡: 直方图与熵——开关缺省关，打开后桶高精确可算") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadGray(registry);

@@ -71,14 +71,19 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
             // 各向异性这里不出：它描述的是灰度分布相对中位数的偏斜，对「表面是否均匀」这件事没有独立判据，
             // 多一个键就多一处要在界面、结果表、报表三处解释的东西，用得上时再加
             HalconCpp::HTuple htAniso;
-            const HalconCpp::HTuple htEntropy = reg.EntropyGray(img, &htAniso);
+            // 20260929 ZJH 16 位图：entropy_gray 只收 byte（文档），16 位图原来在这里抛 HALCON #9001、整节点 Failed（例图 smd 就是 16 位）。
+            // 非 byte 图的熵与直方图按「最小..最大拉到 0..255」的 8 位副本算——与 gray_histo 对非 byte 图的做法同一个映射（它自己也这么拉），
+            // 熵与直方图口径一致；上面的均值 / 标准差 / 极值照原图的灰度单位算（16 位图就是 16 位的数，判定上下限按它填）
+            const bool bByte = QString::fromUtf8(img.GetImageType()[0].S().Text()) == QLatin1String("byte");
+            const HalconCpp::HImage imgEight = bByte ? img : img.ScaleImageMax().ConvertImageType("byte");
+            const HalconCpp::HTuple htEntropy = reg.EntropyGray(imgEight, &htAniso);
             if (htEntropy.Length() > 0) dEntropy = htEntropy[0].D();
             // 20260913 ZJH M6c A-24 直方图（gray_histo）：返回值是**绝对**直方图（每桶的像素个数），
             // 出参才是相对（归一化）直方图。这里出绝对值——像素个数能直接和面积、和 areaMin 这类
             // 参数对上号，相对值还得乘回总数；界面要画归一化的除一下即可，反过来就除不回去了
             if (m_params.outputHistogram()) {
                 HalconCpp::HTuple htRel;
-                const HalconCpp::HTuple htAbs = reg.GrayHisto(img, &htRel);
+                const HalconCpp::HTuple htAbs = reg.GrayHisto(imgEight, &htRel);   // 20260929 ZJH 16 位图：与熵同一个 8 位副本
                 lstHisto.reserve(static_cast<int>(htAbs.Length()));
                 for (Hlong i = 0; i < htAbs.Length(); ++i) lstHisto.push_back(htAbs[i].D());
             }
