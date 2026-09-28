@@ -46,7 +46,8 @@ const QVector<abi::ParamSpec>& NccMatchParams::specs() {
         ms.strTip = QStringLiteral("低于它的候选直接不报。NCC 的分数就是归一化相关系数：1 = 逐像素一样，0 = 不相关");
         v.push_back(ms);
         abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
-        nm.varMin = 0; nm.varMax = 1000; nm.strTip = QStringLiteral("0 = 全部"); v.push_back(nm);
+        nm.varMin = 0; nm.varMax = 1000; nm.strTip = QStringLiteral("0 = 找全部。找多个时：行 / 列 / 分数这些单值字段只是分数最高的那个，全部的在「全部…」字段里；"
+                                                                  "下游跟着本节点位置量的节点也只量这一个。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
         abi::ParamSpec mo = spec("maxOverlap", "最大重叠", T::Expert, "查找", P::Double, 0.5);
         mo.varMin = 0.0; mo.varMax = 1.0; mo.nDecimals = 2; v.push_back(mo);
         abi::ParamSpec sp = spec("subpixel", "亚像素", T::Expert, "查找", P::Enum, QStringLiteral("true"));

@@ -61,6 +61,94 @@ TEST_CASE("B2 选字段: 候选来自上游算子的输出声明；判定只收�
     CHECK(bRight);
 }
 
+// 20260927 ZJH ④：条件源要的是标量——真假 / 数 / 文字都列（模板名、来源文件名是文字，不能按「只留数值」滤掉），图像与坐标系不列
+TEST_CASE("④ 选字段: 条件源的候选——文字照列，图像 / 坐标系不列") {
+    const Flow f = diamond();
+    const QVector<FieldCand> vecAll = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), false);
+    const QVector<FieldCand> vecScalar = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), false, true);
+    bool bImageInAll = false, bTextInScalar = false;
+    for (const FieldCand& c : vecAll) {
+        if (c.strNode == QStringLiteral("图像源") && c.strField == QStringLiteral("image")) bImageInAll = true;
+    }
+    for (const FieldCand& c : vecScalar) {
+        CHECK_MESSAGE(c.strField != QStringLiteral("image"), c.strNode.toStdString());   // 图像不列
+        CHECK_MESSAGE(c.strField != QStringLiteral("base"), c.strNode.toStdString());    // 坐标系不列
+        if (c.nType == QMetaType::QString) bTextInScalar = true;                          // 文字照列
+    }
+    CHECK(bImageInAll);        // 不滤时图像在（证明上面的「不列」是这个开关滤掉的）
+    CHECK(bTextInScalar);
+}
+
+TEST_CASE("⑤a 选字段: 按「这个参数要什么」收候选——与体检同一判据（选得到的不会被体检判错）") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("阵列", "CaliperArray") << mk("码", "BarCode") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("阵列")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("码")}
+            << FlowEdge{QStringLiteral("阵列"), QStringLiteral("收")} << FlowEdge{QStringLiteral("码"), QStringLiteral("收")};
+    auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QString::fromUtf8(szNode) && c.strField == QLatin1String(szField)) return true;
+        return false;
+    };
+    // 模板（Scalar）：数值、文字可以；多值、图不行（原先模板的候选什么都列）
+    const QVector<FieldCand> vecT = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Scalar);
+    CHECK(has(vecT, "码", "text"));
+    CHECK(has(vecT, "阵列", "count"));
+    CHECK_FALSE(has(vecT, "阵列", "values"));
+    CHECK_FALSE(has(vecT, "码", "texts"));
+    CHECK_FALSE(has(vecT, "图像源", "image"));
+    // 判定 / PLC 写（Numeric）：只数值标量
+    const QVector<FieldCand> vecN = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK(has(vecN, "阵列", "count"));
+    CHECK_FALSE(has(vecN, "阵列", "values"));
+    CHECK_FALSE(has(vecN, "码", "text"));
+    // 条件源（ScalarOrIndexed，有「第几个值」）：数值 / 文字列表可以；检查项这类结构、图不行
+    const QVector<FieldCand> vecG = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::ScalarOrIndexed);
+    CHECK(has(vecG, "阵列", "values"));
+    CHECK(has(vecG, "码", "texts"));
+    CHECK(has(vecG, "码", "text"));
+    CHECK_FALSE(has(vecG, "阵列", "items"));
+    CHECK_FALSE(has(vecG, "图像源", "image"));
+}
+
+TEST_CASE("⑤a 选字段: 能找到多个的实例源，单值字段的显示名标「（只是排第 1 的）」；个数 / 找到 / 通过是汇总不标；只找一个时不标") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("匹配", "ShapeMatch") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("匹配")} << FlowEdge{QStringLiteral("匹配"), QStringLiteral("收")};
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 6);
+    auto displayOf = [](const QVector<FieldCand>& vec, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QStringLiteral("匹配") && c.strField == QLatin1String(szField)) return c.strDisplay;
+        return QString();
+    };
+    QVector<FieldCand> vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK(displayOf(vec, "score").endsWith(QStringLiteral("（只是排第 1 的）")));
+    CHECK_FALSE(displayOf(vec, "count").contains(QStringLiteral("排第 1")));
+    vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), false);   // 老接口同样标
+    CHECK(displayOf(vec, "score").endsWith(QStringLiteral("（只是排第 1 的）")));
+    f.node(QStringLiteral("匹配"))->params.set(QStringLiteral("numMatches"), 1);
+    vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric);
+    CHECK_FALSE(displayOf(vec, "score").contains(QStringLiteral("排第 1")));
+}
+
+TEST_CASE("⑤a 选字段: 判定选了多值取法——列定了轴的数值列表（逐实例 / 各点值），不列剖面这类载荷与检查项；只收单值时底部提示指路") {
+    Flow f;
+    f.nodes << mk("图像源", "ImageSource") << mk("卡尺", "Caliper") << mk("阵列", "CaliperArray") << mk("收", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")} << FlowEdge{QStringLiteral("图像源"), QStringLiteral("阵列")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("收")} << FlowEdge{QStringLiteral("阵列"), QStringLiteral("收")};
+    auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) {
+        for (const FieldCand& c : vec) if (c.strNode == QString::fromUtf8(szNode) && c.strField == QLatin1String(szField)) return true;
+        return false;
+    };
+    const QVector<FieldCand> vec = fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::NumericOrList);
+    CHECK(has(vec, "阵列", "values"));        // 各点值（caliper 轴）
+    CHECK(has(vec, "卡尺", "distances"));     // 边对距离（pair 轴）
+    CHECK(has(vec, "卡尺", "value"));         // 一个数也行
+    CHECK_FALSE(has(vec, "卡尺", "profile")); // 剖面是载荷：聚合没意义
+    CHECK_FALSE(has(vec, "阵列", "items"));   // 检查项
+    const QString strHint = multiValueHint(vec);
+    CHECK(strHint.contains(QStringLiteral("多值取法")));
+    CHECK(strHint.contains(QStringLiteral("另有 ")));
+    CHECK(multiValueHint(fieldCandidates(f, pickerRegistry(), QStringLiteral("收"), RefNeed::Numeric)).isEmpty());   // 没有多值：不说
+}
+
 TEST_CASE("B2 选字段: 哪些参数给「选…」——按 NodeRefs 表，输入图键与 PLC 表除外") {
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("useNodes")) == static_cast<int>(NodeRefFormat::NameList));
     CHECK(pickerFormatOf(QStringLiteral("Judge"), QStringLiteral("rule1Left")) == static_cast<int>(NodeRefFormat::FieldRef));
@@ -102,6 +190,50 @@ TEST_CASE("B2 选字段: 试跑值预览") {
     CHECK(scalarPreview({QStringLiteral("abc")}) == QStringLiteral("abc"));
     CHECK(scalarPreview({1, 2, 3, 4}) == QStringLiteral("1, 2, 3 …（共 4 个）"));
     CHECK(scalarPreview({1, 2}) == QStringLiteral("1, 2（共 2 个）"));
+    // 20260928 ZJH ⑤a：结构元素（检查项 / 叠加）与嵌套列表（位姿）只报个数——原先逐个转文字是空串，显示成「, , （共 3 个）」
+    CHECK(scalarPreview({QVariantMap{{"a", 1}}, QVariantMap{{"a", 2}}}) == QStringLiteral("（共 2 个）"));
+    QVariantList lstNested;                        // 别写成 {QVariantList{1, 2}}：单元素同类型的花括号是拷贝构造，得到的是 {1, 2}
+    lstNested << QVariant(QVariantList{1, 2});
+    CHECK(scalarPreview(lstNested) == QStringLiteral("（共 1 个）"));
+    // 悬停逐个带序号列全（与匹配轮廓上的序号对上）；结构元素不列
+    CHECK(scalarListing({0.9, 0.8, 0.7, 0.6}) == QStringLiteral("1：0.9\n2：0.8\n3：0.7\n4：0.6"));
+    CHECK(scalarListing({QVariantMap{{"a", 1}}}).isEmpty());
+}
+
+TEST_CASE("⑤a 类型文字按声明写：多值·小数 / 多值·文字 / 检查项 / 叠加 / 多值·位姿；标量同老口径") {
+    auto fd = [](const char* szName, int nType, int nElem) {
+        quartz::abi::FieldDesc f;
+        f.strName = QLatin1String(szName);
+        f.nType = nType;
+        f.nElemType = nElem;
+        return f;
+    };
+    CHECK(fieldTypeText(fd("scores", QMetaType::QVariantList, QMetaType::Double)) == QStringLiteral("多值·小数"));
+    CHECK(fieldTypeText(fd("texts", QMetaType::QVariantList, QMetaType::QString)) == QStringLiteral("多值·文字"));
+    CHECK(fieldTypeText(fd("items", QMetaType::QVariantList, QMetaType::QVariantMap)) == QStringLiteral("检查项"));
+    CHECK(fieldTypeText(fd("overlay", QMetaType::QVariantList, QMetaType::QVariantMap)) == QStringLiteral("叠加"));
+    CHECK(fieldTypeText(fd("bases", QMetaType::QVariantList, QMetaType::QVariantList)) == QStringLiteral("多值·位姿"));
+    CHECK(fieldTypeText(fd("score", QMetaType::Double, 0)) == QStringLiteral("小数"));
+    // 结果页：多值的悬停列全、同轴字段的类型列悬停说同序
+    quartz::abi::FieldDesc rows = fd("rows", QMetaType::QVariantList, QMetaType::Double);
+    rows.strDisplay = QStringLiteral("行（全部）"); rows.strAxis = QStringLiteral("instance");
+    quartz::abi::FieldDesc cols = fd("cols", QMetaType::QVariantList, QMetaType::Double);
+    cols.strDisplay = QStringLiteral("列（全部）"); cols.strAxis = QStringLiteral("instance");
+    QHash<QString, QVariantList> mapVals;
+    mapVals.insert(QStringLiteral("匹配.rows"), {1.0, 2.0});
+    const QVector<NodeResultRow> vecRows = nodeResultRows(QStringLiteral("匹配"), {rows, cols}, mapVals);
+    REQUIRE(vecRows.size() == 2);
+    CHECK(vecRows[0].strType == QStringLiteral("多值·小数"));
+    CHECK(vecRows[0].strValueTip == QStringLiteral("1：1\n2：2"));
+    CHECK(vecRows[0].strTypeTip.contains(QStringLiteral("「列（全部）」")));
+    CHECK(vecRows[1].strValueTip.isEmpty());   // 没值：不列
+    // 20260928 ZJH ⑤a P5：位姿列表（bases）本期没有消费方，结果页不列
+    quartz::abi::FieldDesc bases = fd("bases", QMetaType::QVariantList, QMetaType::QVariantList);
+    CHECK(nodeResultRows(QStringLiteral("匹配"), {rows, bases}, mapVals).size() == 1);
+    // 输出页与结果页共用这一条判据（输出页是 QWidget，本进程建不了，靠判据本身守）：位姿列表不列，数值列表与标量照列
+    CHECK_FALSE(listedOnResultPages(bases));
+    CHECK(listedOnResultPages(rows));
+    CHECK(listedOnResultPages(fd("score", QMetaType::Double, 0)));
 }
 
 // 20260925 ZJH P3 复查 R7：判定「参与节点」空 = 全部上游。修复前选择窗打开时一个都不勾（与实际相反），

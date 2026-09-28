@@ -19,11 +19,15 @@ public:
     // 返回导出的 zip 或目录路径（空串 = 失败，原因在 pErr）。两个都由组合根注入，没注入就不显示
     void setLogViewerFn(std::function<void()> fn);
     void setDiagExportFn(std::function<QString(QString* pErr)> fn);
+    // 20260927 ZJH ① 结果落库与按条件存图：「存储与存图…」入口由组合根注入（它认识落盘出口与配置文件）；没注入就不显示
+    void setStorageFn(std::function<void()> fn);
 protected:
     void accept() override;   // 确定：写 AppSettings 后关闭
 private:
     QPushButton*          m_pBtnUsers = nullptr;   // 20260915 ZJH M8-T1
     std::function<void()> m_fnUsers;
+    QPushButton*          m_pBtnStorage = nullptr;   // 20260927 ZJH ① 存储与存图
+    std::function<void()> m_fnStorage;
     QPushButton*          m_pBtnLogs = nullptr;      // 20260916 ZJH M8-T5
     QPushButton*          m_pBtnDiag = nullptr;
     QPushButton*          m_pBtnOpenDiag = nullptr;  // 导出成功后出现：打开所在文件夹

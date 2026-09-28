@@ -3,6 +3,11 @@
 #include "Clock.h"
 #include "DisplayPack.h"
 #include "ITool.h"
+#include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
+#include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
+#include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
+#include <QDateTime>      // 20260927 ZJH ③ P4：缓存键带文件修改时间
+#include <QFileInfo>
 #include "ResultTable.h"
 #include "RunContext.h"
 #include <QMetaObject>
@@ -46,8 +51,35 @@ private:
     QString                               m_strTableKey;
     QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
+    // 20260927 ZJH ③ P4：试跑注入本工位标定。按「解析后的绝对路径 + 修改时间 + 大小」缓存——重新标定后产线重装就拿到新的，
+    // 试跑也必须跟上（只按路径缓存会一直用旧的）；装不上也按同一个键记下，同一个坏文件只警告一次（改参 0.3 秒自动重跑、
+    // 批跑每张图都会来问）。只在工作线程上碰
+    std::unique_ptr<vision::CalibTable>   m_pCalib;       // 缓存的标定；装不上 / 没标定时为空
+    QString                               m_strCalibKey;  // m_pCalib 对应的键；空 = 还没问过
+    const abi::ICalibView* calibFor(const QString& strCalibration);   // 取（必要时装）这个工位的标定；没有返回空
     std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
+
+const abi::ICalibView* LocalFlowRunnerWorker::calibFor(const QString& strCalibration) {
+    if (strCalibration.isEmpty()) return nullptr;   // 工位没标定：与产线一样不注入，像素转物理报「没有标定」
+    // 缓存键：解析后的绝对路径（相对路径按 recipes/ 解析，与 CalibTable::load 同一条规则）+ 修改时间 + 大小
+    const QFileInfo fi(abi::resolveRecipePath(strCalibration));
+    const QString strKey = QStringLiteral("%1|%2|%3")
+                               .arg(fi.absoluteFilePath())
+                               .arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1)
+                               .arg(fi.exists() ? fi.size() : -1);
+    if (strKey == m_strCalibKey) return m_pCalib.get();   // 文件没变：用缓存（装不上的也不重试，不重复警告）
+    m_strCalibKey = strKey;
+    auto pCalib = std::make_unique<vision::CalibTable>();
+    QString strErr;
+    if (pCalib->load(strCalibration, &strErr)) {
+        m_pCalib = std::move(pCalib);
+    } else {
+        m_pCalib.reset();   // 装不上：不注入（绝不给一个 1 mm/px 的假标定），节点照产线口径报「没有标定」
+        QZ_LOGW("LocalFlowRunner", QStringLiteral("试跑装不上工位标定 %1，像素转物理将报没有标定：%2").arg(strCalibration, strErr));
+    }
+    return m_pCalib.get();
+}
 
 QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // 20260908 ZJH 只认拓扑：节点名+类型、连线的 from/to，不含参数与画布坐标——改参数不该让缓存的
@@ -185,6 +217,9 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
                 res.strError = QStringLiteral("节点 %1 参数应用失败：%2").arg(n.strName, strErr);
                 return res;
             }
+            // 20260927 ZJH ④ P0（先红后绿）：停用状态也要跟上。拓扑键不含它（勾一下就重建实例太贵，形状匹配要重训），
+            // 而引擎读的是实例快照里的 bEnabled——原先缓存命中时它停在建实例那一刻，画布上勾掉节点再试跑照跑不误
+            if (vision::FlowNode* pInstNode = m_pInst->flow.node(n.strName)) pInstNode->bEnabled = n.bEnabled;
         }
     }
     // 20260918 ZJH 用户 09-18「单个节点运行」：决定这一轮到底怎么跑。三个条件缺一不可，否则退回整条/运行到此——
@@ -193,10 +228,15 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 那不是用户的错，是我们不该在这种时候答应单跑。退化时不报错、不提示，只是老老实实跑一遍"运行到此"，
     // 结果里的 strRanOnly 为空，调用方据此措辞
     QString strOnly;
-    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && m_setRanPrev.contains(req.strOnly)) {
+    // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
+    // 不必为了告诉用户「这张图不走这一支」每次改参都整条重跑
+    const bool bOnlyTargetKnown = m_setRanPrev.contains(req.strOnly) || abi::isBranchSkipped(m_tablePrev, req.strOnly);
+    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && bOnlyTargetKnown) {
         bool bPredsReady = true;
         for (const QString& strPred : req.flow.predecessors(req.strOnly)) {
             if (m_setRanPrev.contains(strPred)) continue;
+            // 20260927 ZJH ④：**不适用的前驱也算就绪**（同停用）：上一轮它没走，表里有它的 branch 标记，引擎单跑时照标记处理
+            if (abi::isBranchSkipped(m_tablePrev, strPred)) continue;
             // 20260918 ZJH **停用的前驱也算"有结果"**：它上一轮就是被跳过的（所以不在 m_setRanPrev 里），
             // 但那一轮引擎已经把它上游的图转发进了 <它>.image，留在缓存表里——单跑时照样读得到。
             // 不加这一条的话"勾掉预处理 → 调下游的参数"这条最常见的路径每次都退化成整条重跑，勾选框与单跑
@@ -222,7 +262,14 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     rc.strStation = req.strStation;
     rc.nRunSeq = ++m_nRunSeq;   // 20260908 ZJH 本执行器实例内单调递增，不跨 LocalFlowRunner 实例共享
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
-    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly);
+    // 20260927 ZJH ③：试跑通信替身。请求带了校验件才注入（没带 = 单测 / 旧路径，rc.pComm 照旧留空）；
+    // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
+    TrialCommAccess commAccess(req.comm, req.strStation);
+    if (req.comm.pDryRun) rc.pComm = &commAccess;
+    rc.pCalib = calibFor(req.strCalibration);   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空
+    res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
+                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); });
+    res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）
     res.strRanOnly = strOnly;   // 20260918 ZJH 真正发生的事（可能被上面的退化规则驳回），不是请求里写的那个
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack
     // 本身不认识 FlowInstance，收好名字表传给它就行（Task 1 定的口径，见 DisplayPack.h/.cpp 注释）

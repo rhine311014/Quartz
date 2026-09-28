@@ -181,12 +181,13 @@ QVector<abi::FieldDesc> NccMatchTool::outputFields() const {
     return {field("found", "找到", QMetaType::Bool), field("count", "个数", QMetaType::Int),
             field("row", "行", QMetaType::Double, "px"), field("col", "列", QMetaType::Double, "px"),
             field("angle", "角度", QMetaType::Double, "°"), field("score", "分数", QMetaType::Double),
-            field("rows", "全部行", QMetaType::QVariantList, "px", true), field("cols", "全部列", QMetaType::QVariantList, "px", true),
-            field("angles", "全部角度", QMetaType::QVariantList, "°", true), field("scores", "全部分数", QMetaType::QVariantList, "", true),
+            listField("rows", "全部行", QMetaType::Double, "px", "instance"), listField("cols", "全部列", QMetaType::Double, "px", "instance"),
+            listField("angles", "全部角度", QMetaType::Double, "°", "instance"), listField("scores", "全部分数", QMetaType::Double, "", "instance"),
+            listField("bases", "全部位姿", QMetaType::QVariantList, "", "instance"),
             field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
@@ -199,7 +200,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("count"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("score"), {0.0});
     for (const char* szKey : {"row", "col", "angle"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    for (const char* szKey : {"rows", "cols", "angles", "scores"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    for (const char* szKey : {"rows", "cols", "angles", "scores", "bases"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
         ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
@@ -244,12 +245,39 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("angles"), angles); table.setScalar(ctx.strNode, QStringLiteral("scores"), scores);
-        const bool bScoreOk = abi::CheckItem::inRange(dScore, m_params.scoreMin(), 1e9);
+        // 20260928 ZJH ⑤a P5：逐实例位姿（与 base 同一个刚体公式），bases[0] 与 base 相同
+        QVariantList bases;
+        for (Hlong i = 0; i < nCount; ++i) {
+            HalconCpp::HHomMat2D hoInst;
+            hoInst.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, htRow[i].D(), htCol[i].D(), htAngle[i].D());
+            bases << QVariant(abi::homToTuple(hoInst));
+        }
+        table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);
+        // 20260928 ZJH ⑤a P3：找多个时「分数」项看**全部**实例、取最低分（原先只判第 1 个 = 分数最高的那个）；只找一个时逐字不变
+        const bool bMultiCfg = m_params.numMatches() != 1;
+        double dMinScore = dScore;
+        for (Hlong i = 0; i < nCount; ++i) dMinScore = std::min(dMinScore, htScore[i].D());
+        const bool bScoreOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
         const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
         const bool bOk = bScoreOk && bCountOk;
-        for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数"); itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("score"));
-        itScore.dValue = dScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
+        // 20260928 ZJH ⑤a P3：ov 里第 i 个框就是第 i 个实例——找多个时每个框按自己的分数着色、标序号；只找一个时同原先（节点结论）
+        for (int i = 0; i < ov.size(); ++i) {
+            const bool bInstOk = bMultiCfg ? abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) : bOk;
+            ov[i].color = bInstOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+        }
+        if (nCount > 1) {
+            for (Hlong i = 0; i < nCount; ++i) {
+                abi::OverlayItem tag;
+                tag.kind = abi::OverlayKind::Text;
+                tag.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+                tag.pts = {QPointF(htCol[i].D(), htRow[i].D())};
+                tag.strText = QString::number(i + 1);
+                ov.push_back(tag);
+            }
+        }
+        abi::CheckItem itScore; itScore.strName = QStringLiteral("分数");
+        itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, bMultiCfg ? QStringLiteral("scores") : QStringLiteral("score"));
+        itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9; itScore.bOk = bScoreOk;
         abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.dMax = 1e9; itCount.bOk = bCountOk;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itCount}));

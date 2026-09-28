@@ -1,5 +1,6 @@
 #pragma once
 #include "AbiExport.h"
+#include "CheckItem.h"   // 20260927 ZJH ④：isBranchSkipped 用保留字段名常量 kFieldSkipped
 #include <QByteArray>
 #include <QHash>
 #include <QString>
@@ -33,5 +34,13 @@ private:
     QHash<QString, HalconCpp::HImage>     m_mapImage;
     QHash<QString, QByteArray>            m_mapCloud;
 };
+
+// 20260927 ZJH ④ 条件跳过：这个节点这一件是不是「不适用」（条件没放行，引擎写了 <节点>.skipped 标记，CheckItem.h 的 kFieldSkipped）。
+// 判定据此当它不参与、PLC 写 / 发送结果据此给它的字段发中性值。「有且非空」才算：单跑沿用上一轮的表时，节点真跑会把
+// 自己的旧标记写成空列表。header-only 内联，不进导出表、不动类布局（kAbiVersion 不变）
+inline bool isBranchSkipped(const ResultTable& table, const QString& strNode) {
+    const QVariantList lst = table.scalar(ResultTable::keyOf(strNode, QLatin1String(kFieldSkipped)));   // 缺键返回空表
+    return !lst.isEmpty() && !lst.first().toString().isEmpty();
+}
 
 }

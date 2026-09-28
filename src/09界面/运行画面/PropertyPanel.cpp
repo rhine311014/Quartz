@@ -574,11 +574,20 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
                 const auto fmt = static_cast<vision::NodeRefFormat>(nFormat);
                 const bool bFields = (fmt == vision::NodeRefFormat::FieldRef || fmt == vision::NodeRefFormat::Template);
                 // 判定规则比的是数：只列数值输出；发送模板什么都能拼
-                const QVector<FieldCand> vecFields =
-                    bFields ? fieldCandidates(flow, m_registry, strNode, fmt == vision::NodeRefFormat::FieldRef) : QVector<FieldCand>();
+                // 20260927 ZJH ④：条件源也是「名.字段」格式，但要的是标量（真假 / 数 / 文字——模板名是文字），不按数值滤、只去掉图像
+                // 20260928 ZJH ⑤a：候选按「这个参数要什么」收（refNeedOf / fieldFits，与引用体检同一判据）——模板不再列多值与图，
+                // 判定只列数值标量，条件源列数值 / 文字（含列表）但不列检查项这类结构；选得到的不会被体检判错
+                const vision::FlowNode* pSelf = flow.node(strNode);
+                const vision::RefNeed need = pSelf ? vision::refNeedOf(pSelf->strType, strKey, pSelf->params, &m_registry) : vision::RefNeed::Scalar;
+                const QVector<FieldCand> vecFields = bFields ? fieldCandidates(flow, m_registry, strNode, need) : QVector<FieldCand>();
+                // 20260928 ZJH ⑤a P4：判定左字段还是「只收单值」时，上游的多值字段不在候选里——底部说一句怎么用它们
+                QString strFoot;
+                if (pSelf && pSelf->strType == QLatin1String("Judge") && need == vision::RefNeed::Numeric && strKey.endsWith(QLatin1String("Left"))) {
+                    strFoot = multiValueHint(fieldCandidates(flow, m_registry, strNode, vision::RefNeed::NumericOrList));
+                }
                 QString strNew;
                 if (!pickNodeRef(this, strLabel, nFormat, upstreamNodes(flow, strNode), vecFields, m_fnFieldValue,
-                                 pLine->text(), &strNew)) return;   // 取消
+                                 pLine->text(), &strNew, strFoot)) return;   // 取消
                 pLine->setText(strNew);
                 commitFromEditor(strKey, strNew);
             });
@@ -765,29 +774,20 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
     const vision::StationDef* pDef = m_solution.station(m_model.station());
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_model.node()) : nullptr;
     if (!pNode) return {};
-    bool bSlot = false;   // 只有引用类的键才过闸：别的参数改了也不会让引用出错
-    for (const vision::NodeRefSlot& slot : vision::refSlotsFor(pNode->strType)) bSlot = bSlot || slot.strKey == strKey;
-    if (!bSlot) return {};
     // 提交前的问题当底：只拦**新引入**的错误——原有的只提示，不然逐个修多目标引用时，改好一个就被剩下的拦住
     // 20260927 ZJH ② 复查 C2/C8：差集改用 newRefErrors（之前只是提示的、现在成了错误，算新引入），与应用前确认同一口径
     // 20260927 ZJH ② 复查 R2（K1）：比**整份流程**，不再只看被编辑的键——清空规则 1 的最后一侧时，新错误（EmptyRuleRef）挂在
     // 读它的 rule2Left 上，别的判定读它时挂在别的节点上，按键过滤两头都丢，闸放行直接热更新进产线。
-    // 前后只差这一个键，别处原有的问题两边身份相同，天然不算新引入。唯一例外是「只填一侧」：它挂在**空着的那一侧**，
-    // 先填左、再填右的正常录入会在填第一半时被另一侧拦住——所以 OneSided 只认挂在被编辑键上的
-    const auto fnGate = [&strKey, this](const QVector<vision::RefIssue>& vec) {
-        QVector<vision::RefIssue> vecOut;
-        for (const vision::RefIssue& i : vec) {
-            if (i.code == vision::RefIssueCode::OneSided && (i.strNode != m_model.node() || i.strKey != strKey)) continue;
-            vecOut.push_back(i);
-        }
-        return vecOut;
-    };
-    const QVector<vision::RefIssue> vecBefore = fnGate(vision::checkNodeRefs(pDef->flow, m_registry));
-    vision::Flow flowAfter = pDef->flow;
+    // 唯一例外是「只填一侧」只认挂在被编辑键上的——判据收进 vision::newRefErrorsForEdit，测试与这里共用
+    // 20260928 ZJH ⑤a（内核 / 产品评审）：**不再只拦引用槽的键**。原先非引用键直接放行，而位置修正换到「点 + 角度」、
+    // 像素转物理换模式会让角度字段 / 取值字段开始被读（字段名参数本身也不是引用槽）——新错误不经确认就热更新进产线。
+    // 每次提交多两遍体检（毫秒级）
+    const QVector<vision::RefIssue> vecNew = vision::newRefErrorsForEdit(pDef->flow, m_model.node(), strKey, value, m_registry);
+    if (vecNew.isEmpty()) return {};
+    vision::Flow flowAfter = pDef->flow;   // 描述文案要按改后的流程取参数名
     flowAfter.node(m_model.node())->params.set(strKey, value);
-    const QVector<vision::RefIssue> vecAfter = fnGate(vision::checkNodeRefs(flowAfter, m_registry));
     QStringList lst;
-    for (const vision::RefIssue& i : vision::newRefErrors(vecBefore, vecAfter)) {
+    for (const vision::RefIssue& i : vecNew) {
         // 本节点键上的照旧只说原因；落在别的键 / 别的节点上的带上持有者与参数名，不然看不出说的是哪一处
         QString strLine = (i.strNode == m_model.node() && i.strKey == strKey) ? i.strText : vision::describeRefIssue(i, flowAfter, m_registry);
         // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用

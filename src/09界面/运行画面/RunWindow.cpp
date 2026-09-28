@@ -232,6 +232,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 
     m_pFooter = new StatusFooter(this);
     m_pFooter->setFixedHeight(32);   // 20260907 ZJH 同 TopBar：固定高由本类钉死，StatusFooter 自己不管
+    // 20260927 ZJH ① 点底栏「存图」格：交组合根开存储设置（它过权限门）
+    connect(m_pFooter, &StatusFooter::persistChipClicked, this, [this] { if (m_fnOpenStorage) m_fnOpenStorage(); });
 
     auto* pCentral = new QWidget(this);
     auto* pMainLayout = new QVBoxLayout(pCentral);
@@ -1503,6 +1505,19 @@ void RunWindow::refreshFooterHealth() {
     // 改停用的路有编辑器应用、换型、远程推流程好几条，挂漏一条这格就是错的；轮询不会漏
     m_pFooter->setDisabledNodes(disabledNodesOf(m_solution));
     refreshCommLinks();   // 20260925 ZJH B3
+    refreshPersist();     // 20260927 ZJH ① 结果落库
+}
+
+void RunWindow::refreshPersist() {
+    if (!m_fnPersistStatus) return;   // 20260927 ZJH 组合根没注入：不显示「存图」那一格
+    const vision::PersistStatus st = m_fnPersistStatus();
+    m_pFooter->setPersistChip(persistChipOf(st));
+    // 20260927 ZJH 报警按段（纯函数 trackPersistAlarms，有用例）：状态类「好 → 坏」那一下报一次，计数类同一类 10 分钟一次；
+    // 计时用单调时钟（同通信格的理由：墙钟会被改）。文案固定不带计数，报警台账才去重得了
+    if (!m_pAlarmCenter) return;
+    for (const PersistAlarm& a : trackPersistAlarms(st, m_uptime.elapsed(), &m_persistAlarm)) {
+        m_pAlarmCenter->raise(a.bError ? AlarmLevel::Error : AlarmLevel::Warn, a.strSource, a.strText);
+    }
 }
 
 void RunWindow::refreshCommLinks() {

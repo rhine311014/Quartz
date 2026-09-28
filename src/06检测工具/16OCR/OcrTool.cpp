@@ -32,8 +32,8 @@ QVector<abi::FieldDesc> OcrTool::outputFields() const {
             // 20260913 ZJH M6d / A-29：自动分割才有的「行」概念。manual 档下 lineCount 恒为 1
             //（原来那条分割路径本来就是把整幅字符排成一串），lines 只有一个元素——
             // 两档的字段形状保持一致，下游不用分情况写
-            field("lineCount", "行数", QMetaType::Double), field("lines", "逐行文本", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field("lineCount", "行数", QMetaType::Double), listField("lines", "逐行文本", QMetaType::QString, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

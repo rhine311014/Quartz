@@ -103,3 +103,26 @@ TEST_CASE("PermGuard: 放行 / 提权 / 拒绝") {
     CHECK(nChanged == 1);
     g.setElevateFn(nullptr);
 }
+
+TEST_CASE("PermGuard: reconfirm——已经有能力也强制再验一次身份；取消、登成没能力的账号、没注入都拒") {
+    // 20260927 ZJH ③ P3：「打开试跑真发」用它。调机态里的人都有编辑流程能力，require 从不问口令，
+    // 工程师走开留下的开关谁都能按——所以这里不看当前角色，一律弹登录框
+    PermGuard& g = PermGuard::instance();
+    g.login(QStringLiteral("eng"), Role::Engineer);
+    REQUIRE(g.can(Capability::EditFlow));
+    g.setElevateFn(nullptr);
+    CHECK_FALSE(g.reconfirm(Capability::EditFlow));   // 没注入登录框：拒绝（不因为已有能力就放行）
+    int nAsked = 0;
+    g.setElevateFn([&](Capability) { ++nAsked; return false; });   // 用户取消
+    CHECK_FALSE(g.reconfirm(Capability::EditFlow));
+    CHECK(nAsked == 1);                                             // 已经有能力也问了
+    g.setElevateFn([&](Capability) { ++nAsked; g.login(QStringLiteral("eng"), Role::Engineer); return true; });
+    CHECK(g.reconfirm(Capability::EditFlow));
+    CHECK(nAsked == 2);
+    CHECK(g.reconfirm(Capability::EditFlow));   // 每次都问，不记「刚确认过」
+    CHECK(nAsked == 3);
+    g.setElevateFn([&](Capability) { g.login(QStringLiteral("op2"), Role::Operator); return true; });   // 登成了操作员
+    CHECK_FALSE(g.reconfirm(Capability::EditFlow));   // 登录成功但能力不够 → 拒绝
+    g.setElevateFn(nullptr);
+    g.logout();
+}

@@ -1,80 +1,88 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-27 11:20
-> 触发原因: **用户手动**——「暂停一下保存工作进度我重开会话」，随后决定**换到云端做**：在制改动提交成 WIP、交接材料进 git、分支推远端（用户 11:17 同意）。
+> 保存时间: 2026-09-28 10:51
+> 触发原因: 用户 09-28「先从零构建验证，再推送开 PR」——全新目录从零构建 + 全量 + 节点健康通过后已推送，开了 **PR #5**；10:50 用户「合并吧，交接提交也一起推进去」→ **本交接随 PR #5 一起合进 main**。
 > 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 00 节」是最新状态；第 0 节起是已完成、已合进 main 的历史，留作查因。
+> **历史节里的 `docs/handoff-wip/...` 路径已失效**（收尾时删了，见 00 节第 4 条）：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② 复查修复轮 R1 在制（WIP 已提交）、③ 的 P0 已提交
+## 00. 当前任务：猫头鹰对照改进 6 条（09-27 用户贴清单）——② ③ ① ④ ⑤a 全部完成，已合进 main（PR #5）
 
 ### 1. 任务主题
 用户 09-27 贴了 6 条对照猫头鹰（Owl Vision）的改进，裁定：**按序做 ② → ③ → ① → ④ → ⑤a**；⑤b、⑥（通用 GenICam 相机）另立项，
 ⑥ 等相机接回再做、本轮不碰 `03相机/`。④ 口径：手动停用的判定判 NG、随分支没走的判定不参与、工位至少一个活着的判定、不做回退分支。
-⑤ 场景：一图多件、变长对齐（5a 只铺安全网，不承诺占位与按实例分 SPC）。
-总体方案用户已确认 → 各阶段连续自动执行，阶段之间不再逐个问（CLAUDE.md「大型任务分阶段自动执行」）；**推送 / 合并每次都要用户点头**。
+⑤ 口径：一图多件、变长对齐 → 5a 安全网按将来展开铺路；变长对齐下不承诺占位与按实例分 SPC（SPC 合并）。
+总体方案用户已确认 → 各阶段连续自动执行；**推送 / 合并每次都要用户点头**。
 
-### 2. 已完成（本分支，已推到 origin/worktree-ui-template-wizard）
-- [x] ② V1 文件格式版本 `0185a79`；② 纯逻辑 NodeRefCheck `63eb1f8`；② 编辑器按有效值改写 `e03c50b`；② 界面 + 装载日志 `ff6d509`
-- [x] ② 对抗复查 wf_2f18796a-8d8：**16 条确认**（去重约 12 类），清单 `docs/handoff-wip/review2_confirmed.md`
-- [x] ③ 设计 v1 + 评审（29 条、3 阻断，基本全采纳）→ 设计稿「修订 v2」节：`docs/handoff-wip/design_trialpreview.md`
-- [x] ③-P0 主站通道停线后能再启动 `ea7f06c`（原 task_44875ed9，卡片已不在队列；TestCommInjection 新用例 RED→GREEN）
-- [x] ② 复查修复轮 R1 的代码 **`e08af4c`（WIP，全量 1 例已知失败，别拿它开 PR；正式提交时可 squash）**
+### 2. 已完成（本分支）
+- [x] **②** 编辑期引用体检 + 文件格式版本：`0185a79` `63eb1f8` `e03c50b` `ff6d509`；复查 R1（`e08af4c` + 云端 `e9c6c00`）、R2（云端 `61c6c3f`）、R3（`98449c5`）
+- [x] **③** 试跑只拦截 + 试跑真发开关：`ea7f06c` `c33ce90` `a01a589` `0a47343` `3988d92`
+- [x] **①** 结果落库与按条件存图：`905fca4`（P0–P3 底座）、`8f8d5cd`（P4–P5 接进产线与界面）
+- [x] **④** 条件跳过：`791fbc8` `07f3b91` `88082b8` `b35c727`；终审修复 `b44157d`（停用门不进落空分组、关着的门不算活前驱、分组键仍是源、
+  「跳过但判 NG」统一判据 skippedButNg；变异 c4r1 + c4r1b 全红）
+- [x] **⑤a** 多值安全网（一图多件铺路），设计稿修订 v2 R1–R9，Ruling ⑤-a..m：
+  - P0 `19313d4`：列表字段自描述——`FieldDesc` 追加元素类型 `nElemType` 与平行轴 `strAxis`（**abi v3**），40 个算子逐个声明，PLC 读加单值 `value`
+  - P1 `7fa87eb`：多值不再静默取首——体检升错误、字段名参数入检、提交闸整份比；运行期判定 / PLC 写 / 发送结果接到列表出声失败
+  - P2 `0dce751`：「基准只量第一个」的两头提醒（跟随表带条件 + 源码扫描对账、实例源判据 numMatches ≠ 1、拾取器标「只是排第 1 的」）
+  - P3 `f7a5892`：三个匹配的「分数」项查找个数 ≠ 1 时取全部实例最低分、逐实例着色与序号
+  - P4 `45dda0b`：判定每条规则加「多值取法」`rule{K}Agg`（只收单值 / 每个都在限内 / 取最小 / 取最大），空与 NaN 判不合格并点名第几个，右字段可空
+  - P5 `a9ddec9`：三个匹配发逐实例位姿 `bases`（位姿六元组，与 base 同口径，表示暂定），结果页 / 输出页不列
+  - P6 `ab3c71d`：无头验收（HALCON 例图 smd_capacitors，8 位图 + find_aniso_shape_model 的合成模型）：个数 6/6/5/6、第 3 张 NG；
+    取最小 / 取最大分得开；原因「5 个里第 5 个 0.977011，低于下限 0.978」；载入时 BaseFirstOnly 两头提醒
+  - 收尾 `c0ffade`：`docs/handoff-wip/` 不整删——设计稿挪正式目录、Ruling 汇总、11 处注释改指新址（Ruling ⑤-m）
+  - 闸门：每段变异全红（⑤a 共 P0 15、P1 18、P2 14、P3 11、P4 16、P5 14 条）；全目标构建 0 警告；全量 **1383 例 0 失败**（断言 30417）
+- **已推送**（09-28 用户点头）：`origin/worktree-ui-template-wizard` = `7d8c4fd`；**PR #5** https://github.com/rhine311014/Quartz/pull/5
+  （24 个提交、233 个文件，MERGEABLE / CLEAN，仓库无 CI）。推前验证：`git archive HEAD` 导出到全新目录 → `cmake --preset vs2026` → 全目标构建 0 error / 0 warning →
+  全量 1383 例 0 失败（断言 30417）→ 节点健康 PASS；main 比分支多的只有 PR #4 的合并提交 `db6e760`，合并树与 `7d8c4fd` 的树逐字相同。
+  之后只追加了两个交接提交（只动 HANDOFF / DEVLOG），随 PR #5 一起合入；合并提交用 `git log --merges -1 origin/main` 查
 
 ### 3. 未完成（重要）
-- [ ] **② R1 收尾**：全目标构建 0 error；全量 **1249 例里 1 例失败**，是**用例本身写错了**：
-  `src/tests/TestNodeRefCheck.cpp:417`「② 复查 R1: 新引入的错误…」`REQUIRE(vecNew.size() == 1)` 实得 2——流程里「卡尺.width」多半另报了一条
-  FieldMissing（持有者停用时同样降为提示、勾回后同样升成错误，newRefErrors 把两条都算新引入是**对的**）。
-  修法：把 rule1Right 换成卡尺真有的数值字段（先查 Caliper 的 outputFields 字段名），或断言改成「vecNew 里恰有 1 条 NodeMissing」。
-  R1 覆盖：C1 像素转物理 nodeB 不再必填；C2/C8 新增 `newRefErrors`（之前的提示不当底）用于应用确认 + 面板提交闸；
-  C3/C10 比脏前摘掉「显式写成缺省值的引用键」（`dropDefaultRefKeys`）；C4/C11 删节点点名含缺省占位与改过名节点的方案名；
-  C5 判定读空规则的值报 `EmptyRuleRef`；C6「名.」末尾带点报写法不对；C7 模板空占位符 `{}` 与运行期同正则并报出；
-  C9/C16 每条应用路径都把新引入的引用错误写日志（`logNewRefErrors`）+ 提示；C12「仍然写入」待写状态在换节点 / 只读 / 关窗 / 换型 / 重载工位时作废；
-  C13 节点设置窗口回滚后发 paramCommitted；C14 面板问题行最多 6 条；C15「覆盖更新版本文件」守卫收进 `Solution::save` / `RecipeDoc::save`（`refuseOverwriteNewer`），文案不再引人去「另存为」。
-  **还缺**：修用例 → 全量绿 → 变异验证（至少 C1/C2/C3/C5/C6/C7/C15 各一个）→ DEVLOG → 正式提交 → 对 R1 再做一轮对抗复查，直到 0 确认。
-  没有部件级用例、靠复查兜的：C4/C11（画布删节点点名）、C9/C16（应用路径日志）、C12/C13/C14（面板与节点设置窗口）。
-- [ ] ③ P1–P4（设计稿修订 v2 的「阶段」节，**以 v2 为准**）：P1 内核（FlowEngine 节点开始回调、07 TrialComm、LocalFlowRunner 注入）→
-  P2 通信侧 CommDryRun + 10应用 组合根 + SolutionAssembler 启动前钩子 → P3 界面（TrialOrigin、工具栏真发开关与芯片、PermGuard::reconfirm、
-  撤防计时、工作线程当场审计、提示 / 合计 / 结果页）→ P4 pCalib。然后对抗复查循环。
-- [ ] 之后按序 ① 结果落库与按条件存图 → ④ 条件跳过 → ⑤a（摸底在 `docs/handoff-wip/owl_survey.json`）。
+- [x] **PR #5 已合并**（用户 09-28 10:50 确认，交接随 PR 一起合入）。本机分支合并后快进到合并提交。
+- [ ] ③ **没跑多代理对抗复查**（Workflow 当时未获授权）：界面接线只靠逐行自审。建议推到远端后在云端跑一轮只读复查。
+- [ ] **⑤b**（另立项）：逐实例展开——固定穴位占位、按实例分 SPC、按实例隔离结果表、`bases` 的消费方（表示届时可改）；**⑥** 通用 GenICam 等相机接回。
+- [ ] ⑤a 本期明确不做（取舍记录里有代价）：判定「N 个里至少 K 个合格」（⑤-c）；读码多码的期望码文只比第 1 个（⑤-e）；
+  PLC 读 values 手敲 count=1 仍报错（⑤-f）；宿主接口逐实例检查项（qz_item2）；发送模板里的列表拼接；灰度匹配「第 i 个实例用错角度下标」没有用例（⑤-k）；
+  形变匹配透视档逼近失败写 NaN 的分支没进变异（⑤-l）。
+- [ ] 另立的任务卡：**16 位图**（`task_08f0d73b`「Handle 16-bit images in image saving and grey check」：例图 16 位时浓淡 #9001、NG 图写 BMP 全失败）；
+  09-27 的 `task_bf6fea3c`（重复连线撤销 / 重做两根都丢）、`task_44875ed9`（主站通道停止后不能再启动——③-P0 已顺带修了，卡片可能已过时）。
+- [ ] ④ 第一期不做的（Ruling ④-a / ④-i / ④-j 等）：抽样「每 N 件」、生产态「条件连续 N 件没放行」告警、主从心跳带指纹算法版本、
+  条件值的「选…」与模板名核对、补线时改绑输入图先问。
+- [ ] ① 可选小项：PersistService 按工位缓存 policyFor（每条记录解析一次覆盖 JSON，微秒级，不急）。
 - [ ] 小项：HANDOFF 其它线的节在 6a21c41 之后被整份覆盖丢了，从历史版本恢复到共用文档（0.25 天）。
-- [ ] **全部做完删掉 `docs/handoff-wip/`**（交接用的临时目录，不该留在 main 上）与 `.tmp_test/`。
 
 ### 4. 关键文件
-- `docs/handoff-wip/ledger.md`：逐步账本（每步提交号、全部 Ruling 与代价）——**接着做之前先读它**
-- `docs/handoff-wip/design_trialpreview.md`：③ 设计 v1 + **修订 v2**（拦截模式下一切 PLC 读都失败、复位收口到启动前钩子、撤销令牌、工作线程审计……）
-- `docs/handoff-wip/critique_trial_rest.md` / `critique_trial_full.json`：③ 评审全文；`review2_confirmed.md`：② 复查 16 条
-- `docs/handoff-wip/design_refcheck.md`：② 设计与修订；`owl_full_trialpreview.txt` / `owl_survey.json`：摸底报告
-- `docs/handoff-wip/scripts/`：`patchlib.py`（保 BOM / 行尾的补丁；**bash heredoc 里别写 `\\n`，会被折成真换行**，含反斜杠的改动用编辑工具）、
-  `mut_run.py`（变异，过滤前缀 `sf:` = 按源文件）、`devlog_add.py`（插今日 DEVLOG）、`p0_commit.py`（提交说明模板）。
-  这几个脚本按「在仓库根跑、临时文件写 `.tmp_test/`」写的，用之前先 `mkdir .tmp_test`
+- 设计稿（收尾时从 `docs/handoff-wip/` 挪到正式目录 `docs/superpowers/specs/`）：
+  `2026-09-27-quartz-refcheck-design.md`（②）、`2026-09-27-quartz-trial-preview-design.md`（③）、`2026-09-27-quartz-result-storage-design.md`（①）、
+  `2026-09-27-quartz-conditional-skip-design.md`（④）、`2026-09-28-quartz-multi-value-design.md`（⑤a，v1 + 修订 v2）
+- **取舍记录** `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`：代码注释里的「Ruling ④-h」「Ruling ⑤-d」这类编号在这查（93 条，含用户口径）
+- 原账本 / 评审原文 / 摸底 JSON / 变异脚本（`mut_run.py` 与各轮清单）：`git show ab3c71d:docs/handoff-wip/<文件>`（脚本在 `scripts/` 下）
+- 多值约定成文：架构 spec `2026-09-02-quartz-architecture-design.md` §5.3「多值约定」1–8 条
+- ⑤a 的代码：`src/01视觉内核/abi/FieldDesc.h`、`ToolPluginAbi.h`（kAbiVersion 3）、`ToolHelpers.h`（listField / readUpstreamNumber）、
+  `BaseTransform.h`（homToTuple / homFromTuple）；`NodeRefCheck.*`（RefNeed / fieldFits / checkBaseChannel）、`NodeRefs.*`（baseFollowerSpecs / isMultiInstanceSource）；
+  `src/09界面/编辑器/FieldPicker.*`（fieldCandidates / multiValueHint / listedOnResultPages）；`src/06检测工具/06判定/JudgeTool.cpp`（aggregateRule）；三个匹配算子
+- ④ 的代码：`src/06检测工具/43条件/`、`src/01视觉内核/FlowEngine.cpp`（搜「④」）、`FlowDiff.*` / `SkipReason.h` / `NodeRefCheck.cpp`（checkGates）
+- ① 的代码：`src/10应用/存储/`、`src/10应用/IRunPersist.h`、`src/01视觉内核/StorageConfig.*` / `PersistPolicy.*`
 
 ### 5. 环境与纪律（本机记忆云端没有，挑要紧的抄在这里）
-- **构建环境是 Windows**：预设 `vs2026`（Visual Studio 18 2026）、Qt 6.10.1 msvc2022_64（`E:/DevelopmentTools/QT/...`）、
-  HALCON 26.05（`E:/DevelopmentTools/halcon/...`，不走 vcpkg）。Linux 云沙箱多半**配不起来、跑不了用例**——
-  那种情况下只能改代码 + 静态核对，构建与全量用例要回本机跑；别在没跑过的情况下说「全量通过」。
-- 构建必须是**全目标**（`cmake --build build --config Debug`，不加 `--target`）：只建 quartz_tests 会让旧插件撞新 ABI 头，调试断言模态框把进程静默挂住。
-- doctest 中文用例名用 `-sf="*TestXxx*"`（按源文件）过滤，`-tc` 带中文匹配不到。
-- 用例里 Qt 容器先判长度再取值（REQUIRE），Debug 越界弹模态框会让测试进程像死循环一样挂住。
-- 子进程类用例一律用临时 root，别让用例往 exe 旁的真 `audit.log` / 配方里写。
-- 提交：只 `git add` 具体路径（不用 `-A` / `.`），提交前 `git diff --staged --stat` 复核；提交尾注 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；
-  注释中文、以 `20260927 ZJH` 开头；每次改完更新 `DEVLOG.md`。
-
-### 5b. 09-27 云端会话（午后）做了什么——**全部没构建、没跑用例**
-- `e9c6c00` R1 收尾：修那条写错的用例（卡尺没有 width，改 value 并钉死只有一条 NodeMissing）；变异清单 `docs/handoff-wip/scripts/muts_r1.py`（11 条）；DEVLOG
-- R1 的对抗复查 wf_6359a711-389：确认 14 类（1 medium）、驳回 5 类 → **R2 全修**（本节之后的那个提交；清单与每条修法见 DEVLOG 17:05、账本 Ruling ②-R2a..c）；变异清单 `muts_r2.py`（7 条）
-- 提交作者一律 `AgentZJH <rhine311014@outlook.com>`（用户 09-27 指示），尾注 Co-Authored-By 照旧
-- **本机第一步**：拉分支 → 全目标构建（R2 动了 ParamSnapshots::rollback 签名、PropertyPanel::PendingForce、FlowCanvas 两个私有函数签名，编译错最可能在这几处）→
-  全量（应 1249 + 本轮新增 2 例 = 1251 例）→ `mkdir .tmp_test && python docs/handoff-wip/scripts/mut_run.py muts_r1` 与 `muts_r2`（18 条都该红）→ 对 R2 做对抗复查
+- **构建环境是 Windows**：预设 `vs2026`、Qt 6.10.1 msvc2022_64、HALCON 26.05（不走 vcpkg）。Linux 云沙箱多半配不起来——只能改代码 + 静态核对，别说「全量通过」。
+- 构建必须是**全目标**（`cmake --build build --config Debug`，不加 `--target`）。**abi v3 起**：quartz / quartz_host 与插件必须同一次构建，旧插件被点名拒绝。
+- **主从两端要同版本升级**：④ 改了含停用节点的方案指纹，⑤a P4 给判定加了 `rule{K}Agg` 键（参数签名变了）。
+- doctest 中文用例名用 `-sf="*TestXxx*"`（带通配符）；比较 `shared_ptr` 用 `.get()`；Qt 容器先判长度再取值（REQUIRE）；doctest 的 CHECK 里写不了 `||`，先存成 bool。
+- 测试进程起的是 QCoreApplication：QWidget 建不了，判据要提成纯函数才守得住（⑤-j）。
+- 子进程类用例一律用临时 root；本 worktree 的 `build/Debug` 是本会话自己的，无头跑的记录库在 `build/Debug/data/db/records.sqlite`。
+- HALCON 例图 `smd/smd_capacitors_*` 是 **16 位**（10 位数据）；拿它做验收要先转 8 位，模型照 `find_aniso_shape_model.hdev` 用合成模型。
+- 提交：只 `git add` 具体路径，提交前 `git diff --staged --stat` 复核；尾注 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；注释中文、以 `20260928 ZJH` 开头；每次改完更新 `DEVLOG.md`。
 
 ### 6. 下次会话第一步
-1. 拉分支 `worktree-ui-template-wizard`，`git log --oneline -3` 最上面应是本交接提交，其下 `e08af4c`（WIP）、`c3fd9a5`。
-2. 读 `docs/handoff-wip/ledger.md` 与本节。
-3. 修 `src/tests/TestNodeRefCheck.cpp:417` 那条用例 → 全目标构建 → `./build/Debug/quartz_tests.exe` 全绿（应为 1249 例）。
-4. 变异 → DEVLOG → 正式提交 → 对 R1 修复做对抗复查（三视角找 + 每条三反驳者、2/3 算确认）；收敛后开 ③ P1。
+1. `git log --oneline -6`：最上面应是 PR #5 的合并提交（`merge: …（PR #5，worktree-ui-template-wizard）`），其下是本交接提交、`f9c31e8`、`7d8c4fd`、收尾 `c0ffade`。
+2. `gh pr view 5 --json state` 应是 MERGED；本分支若还停在交接提交，快进到 `origin/main`（桌面端用 sync_with_base_branch）。
+3. 之后的方向问用户：⑤b / ③ 云端复查 / 16 位图任务卡。
 
 ### 7. 需要用户确认的
-- 推送 / 合并：每次都要问（本次 11:17 的同意只管这一次推送）。
-- ③-P0 动了通讯线的 `MasterChannel` / `CommPool`（原任务卡片已不在队列，不确定是用户关掉的还是被挤掉的）——提交说明里写明了，汇报时告诉用户。
+- 推送 / 合并每次都问（PR #5 已按用户 09-28 10:50 的确认合并，交接提交一并推进去了）。
+- ④ 改了架构线的 `src/05主从/LinkConfig.cpp`（流程指纹纳入停用，只在停用时写键，全启用方案逐位不变）；③-P0 动了通讯线的 `MasterChannel` / `CommPool`——汇报时点名。
+- ⑤a 升了 ABI（v3）：若现场有本仓库之外编的算子插件，要重编。
+- 收尾没整删 `docs/handoff-wip/`，而是把设计稿与取舍记录挪进 `docs/superpowers/specs/`（Ruling ⑤-m）——不想要可以再删。
 ---
 
 > 以下为 09-27 04:46 的原记录（已完成的历史）：

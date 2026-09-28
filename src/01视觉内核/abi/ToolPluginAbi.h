@@ -13,7 +13,10 @@ class IToolRegistry;   // Task 2 定义
 // ToolContext 改由 RunContext 构造并加 nNodeIndex。任何契约改动即 +1，主程序要求严格相等
 // 20260903 ZJH v2 布局意图（终审 C1）：Frame 里 pKeepAlive 声明在 hoImage 之前，池要比引用它内存的 HImage 后析构；
 // 这是同一版本内的定案（v2 尚未推送、仓库外没有第三方插件编过 v2），故 kAbiVersion 不再动，但改回去就是布局变更
-inline constexpr quint32 kAbiVersion = 2;
+// 20260928 ZJH v3（⑤a 一图多件铺路）：FieldDesc 尾部追加 nElemType / strAxis。QVector<FieldDesc> 跨 DLL 传，旧插件元素尺寸
+// 对不上是未定义行为、加载器拦不住——升版后没重建的插件在注册之前就被点名拒绝（「nAbiVersion 3 != 2」）。
+// 顺带补上一个洞：ParamSpec 追加 strFileFilter / bMultiKey 时没升版（同样是跨 DLL 的 QVector<ParamSpec>），这次一并算进 v3
+inline constexpr quint32 kAbiVersion = 3;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
 struct ToolPluginAbi {

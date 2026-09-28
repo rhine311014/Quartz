@@ -14,8 +14,6 @@
 
 namespace quartz::comm {
 
-namespace {
-
 std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     if (c.strProtocol == QLatin1String("modbusTcp")) return std::make_unique<ModbusTcp>(c.nUnitId, c.bForceFc16);
     // 20260913 ZJH RTU 复用 unitId 当**从站地址**：概念相同（总线上寻址哪一台），键名不另起
@@ -25,6 +23,23 @@ std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);
     return nullptr;   // 20260913 ZJH CommConfig 已经校验过协议名，走到这里说明两处表没对齐
 }
+
+SlaveChannelOptions slaveOptionsOf(const ChannelConfig& c) {
+    SlaveChannelOptions o;   // 20260927 ZJH ③ P2：从 CommPool::build 里抽出来，试跑校验件照同一张表建从站
+    o.nPort = c.nPort;
+    o.nUnitId = c.nUnitId;
+    o.nRegisterSize = c.nRegisterSize;
+    return o;
+}
+
+QString lookupErrorText(const QString& strName, const QStringList& lstChannelNames) {
+    // 20260913 ZJH 文案要**列出有哪些**：通道名写错时，光说「找不到」还得让人去翻方案文件
+    // 20260927 ZJH ③ P2：从 CommPool::lookup 抽出来，试跑校验件与产线说同一句话
+    if (lstChannelNames.isEmpty()) return QStringLiteral("通道 %1 不存在：本方案的 comm 段没有定义任何通道").arg(strName);
+    return QStringLiteral("通道 %1 不存在，本方案有：%2").arg(strName, lstChannelNames.join(QStringLiteral("、")));
+}
+
+namespace {
 
 std::unique_ptr<ITransport> makeTransport(const ChannelConfig& c) {
     if (c.strTransport == QLatin1String("serial")) {
@@ -52,11 +67,7 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
 
     for (const ChannelConfig& c : cfg.channels) {
         if (c.bSlave) {
-            SlaveChannelOptions o;
-            o.nPort = c.nPort;
-            o.nUnitId = c.nUnitId;
-            o.nRegisterSize = c.nRegisterSize;
-            auto pCh = std::make_unique<SlaveChannel>(c.strName, o);
+            auto pCh = std::make_unique<SlaveChannel>(c.strName, slaveOptionsOf(c));   // 20260927 ZJH ③ P2：与试跑校验件同一张表
             m_index.insert(c.strName, pCh.get());
             m_channels.push_back(std::move(pCh));
             continue;
@@ -143,15 +154,7 @@ QStringList CommPool::channelNames() const {
 ICommChannel* CommPool::lookup(const QString& strName, QString* pErr) {
     ICommChannel* p = m_index.value(strName, nullptr);
     if (p) return p;
-    if (pErr) {
-        // 20260913 ZJH 文案要**列出有哪些**：通道名写错时，光说「找不到」还得让人去翻方案文件
-        if (m_channels.empty()) {
-            *pErr = QStringLiteral("通道 %1 不存在：本方案的 comm 段没有定义任何通道").arg(strName);
-        } else {
-            *pErr = QStringLiteral("通道 %1 不存在，本方案有：%2")
-                        .arg(strName, channelNames().join(QStringLiteral("、")));
-        }
-    }
+    if (pErr) *pErr = lookupErrorText(strName, channelNames());   // 20260927 ZJH ③ P2：与试跑校验件同一句
     return nullptr;
 }
 

@@ -1,5 +1,6 @@
 #include "RailBar.h"
 #include "DotIcon.h"   // 20260907 ZJH U1-b Task 4：dotIcon() 抽到共用头，供 ToolBox 一并使用，本文件删掉原本地定义
+#include "FlowListRows.h"   // 20260927 ZJH ④：跳过与条件节点的措辞与画布、清单共用一份映射
 #include "Theme.h"
 #include <QBrush>
 #include <QColor>
@@ -91,7 +92,11 @@ QColor nodeColor(const vision::NodeBrief& node) {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260918 ZJH 用户 09-18 节点勾选：停用的节点给中性次要色，与"未跑"同一族——它确实没跑，
     // 给绿会让操作员以为这一项验过了，给红更糟（一个自己勾掉的节点凭什么报警）
-    if (node.status == abi::ToolStatus::Skipped) return t.colorTextDim;
+    // 20260927 ZJH ④ J1 / J3：跳过的节点被引擎判了不合格（停用的判定、一个判定都没参与）就给红——它就是本件 NG 的原因
+    // 20260928 ZJH ④-r：判据与画布 / 清单共用 skippedButNg（「沿用上次」的残留 ok 不染红）
+    if (node.status == abi::ToolStatus::Skipped) return vision::skippedButNg(node.status, node.bOk, node.skipReason) ? t.colorNgText : t.colorTextDim;
+    // 20260927 ZJH ④：条件节点放行 / 不放行给中性色（不写 ok、bOk 恒真，按下面的规则会给绿点，关着的「是反面」被读成「是反面」）；落空才红
+    if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) return node.bOk ? t.colorTextDim : t.colorNgText;
     if (node.status != abi::ToolStatus::Ok) {
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
         return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNgText;
@@ -115,8 +120,18 @@ QString railNodeText(const vision::NodeBrief& node) {
     // 两种跳过要分开写：停用是用户的处置（下一轮也不跑）；「本轮只跑别的」是单节点运行留下的（下一轮照跑）。
     // 判据用引擎写进来的原因串：FlowEngine.cpp 给停用写的是「已停用（未运行）」，只有这一种以「已停用」开头
     if (node.status == abi::ToolStatus::Skipped) {
-        const bool bDisabled = node.strError.startsWith(QStringLiteral("已停用"));
-        return QStringLiteral("%1  %2").arg(node.strNode, bDisabled ? QStringLiteral("已停用") : QStringLiteral("未运行"));
+        // 20260927 ZJH ④：判据改用引擎写的跳过原因。原先认错误串前缀「已停用」，而 J1 起停用的判定原因串换成了
+        //「判定已停用——…」，前缀判断就会把它写成「未运行」；第三种跳过（条件不放行）出来以后更是张冠李戴
+        // 20260927 ZJH ④：三种跳过固定三个词（已停用 / 沿用上次 / 不适用），与画布、清单**同一份映射**（FlowListRows::nodeStatusText）；
+        // 没带原因的老简报照旧写「未运行」
+        const QString strWord = node.skipReason == vision::SkipReason::None
+                                    ? QStringLiteral("未运行")
+                                    : nodeStatusText(node.status, node.bOk, true, node.skipReason);
+        return QStringLiteral("%1  %2").arg(node.strNode, strWord);
+    }
+    // 20260927 ZJH ④：条件节点写结论不写耗时（「是反面  不放行 · 正面」），落空写「落空」——同一份映射（gateStatusText）
+    if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) {
+        return QStringLiteral("%1  %2").arg(node.strNode, gateStatusText(node.nGate, node.bOk, node.strGateValue));
     }
     return QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
 }

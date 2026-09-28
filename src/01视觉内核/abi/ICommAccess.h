@@ -13,7 +13,7 @@ public:
     virtual bool readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) = 0;
     virtual bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) = 0;
     // 20260913 ZJH M4-P4：字节通道，「发送结果」算子用（A-42）。按上面那条规矩**追加在末尾**，
-    // `kAbiVersion` 保持 2 不动——算子是本接口的**调用方**而非实现方，尾部追加不改变既有两个方法的
+    // `kAbiVersion` 不动——算子是本接口的**调用方**而非实现方，尾部追加不改变既有两个方法的
     // vtable 偏移，已编译的算子 DLL 照旧可用。同款先例见 ICalibView.h 的标定线追加。
     // 架构线若判定要升版，改一个常量即可，本线无异议
     virtual bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) = 0;

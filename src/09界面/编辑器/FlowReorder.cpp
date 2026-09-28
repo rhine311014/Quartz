@@ -26,6 +26,15 @@ bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp,
         if (lstSucc.size() > 1) { if (pErr) *pErr = QStringLiteral("「%1」有 %2 个后继（分叉处），下移没有唯一含义").arg(strName).arg(lstSucc.size()); return false; }
         strA = strName; strB = lstSucc.first();
     }
+    // 20260927 ZJH ④ 条件跳过：换位牵涉条件节点一律拒绝——条件管的是「连在它后面的」，换位会悄悄改变哪些节点归它管
+    //（把一个测量节点换到条件前面，它就不再随分支跳过）。要改分支的范围，到画布上改连线，那里看得见
+    for (const QString& strX : {strA, strB}) {
+        const vision::FlowNode* pX = flow.node(strX);
+        if (pX && pX->strType == QLatin1String("Condition")) {
+            if (pErr) *pErr = QStringLiteral("「%1」是条件节点：换位会改变哪些节点归它管——请到画布上改连线").arg(strX);
+            return false;
+        }
+    }
     // 20260914 ZJH 被越过的那个节点在链上必须"只有这一条边"：上移时 A 只能有 B 一个后继；下移时 B 只能有 A 一个前驱
     if (bUp) {
         const QStringList lstSuccA = successors(flow, strA);

@@ -20,8 +20,8 @@ QVector<abi::FieldDesc> GrayTool::outputFields() const {
     return {field("value", "统计值", QMetaType::Double), field("mean", "均值", QMetaType::Double), field("deviation", "标准差", QMetaType::Double),
             field("min", "最小", QMetaType::Double), field("max", "最大", QMetaType::Double), field("range", "极差", QMetaType::Double),
             // 20260913 ZJH M6c A-24：熵是一个数恒出；直方图是 256 桶的多行字段，由 outputHistogram 开关控制出不出
-            field("entropy", "熵", QMetaType::Double, "bit"), field("histogram", "直方图", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field("entropy", "熵", QMetaType::Double, "bit"), listField("histogram", "直方图", QMetaType::Double, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

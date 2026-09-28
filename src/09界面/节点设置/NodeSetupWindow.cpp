@@ -966,6 +966,9 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 不能就自动退回整条——所以这里给了也不会出现「上游没结果却硬跑」
     req.strOnly      = bOnlyThis ? m_strNode : QString();
     req.nBudgetMs    = pDef->nBudgetMs;
+    req.strCalibration = pDef->strCalibration;   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
+    // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道）：写 / 发按产线口径校验后拦下并显示内容，读不给占位值
+    req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());   // 不真发：用不到操作人
     // 20260909 ZJH 帧 = 工作图。**只有真有图时才给帧**：给一个 hoImage 未初始化的空 Frame，会让执行器的
     // cameraSourceNodeWithoutFrame 判定"有帧"、于是把一张空图一路喂进算子，错误信息变得莫名其妙；不给帧时
     // 相机来源那条会被它抢先拦下并报一句人话（设计 §7 错误表），文件/文件夹来源则自己从盘上读、这一帧只当节拍
@@ -1953,6 +1956,10 @@ int NodeSetupWindow::revokeOnDowngrade() {
     m_snapshots.clear();
     close();
     return nBack;
+}
+
+void NodeSetupWindow::discardPendingParamForce() {
+    m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 R3：见头文件
 }
 
 void NodeSetupWindow::abandonForNewSolution() {

@@ -271,6 +271,11 @@ TEST_CASE("位置修正 ④: 参数校验、上游缺字段 BadInput、上游 Na
     CHECK(pTool->run(ctx) == ToolStatus::BadInput);
     CHECK(ctx.strError.contains(QStringLiteral("不是数值")));
 
+    // ---- 20260928 ZJH ⑤a：上游字段是多值（一图多件时的 rows……）= 接线错误 → BadInput 并点名几个值，不静默取第一个 ----
+    table.setScalar(QStringLiteral("找圆"), QStringLiteral("row"), {100.0, 250.0});
+    CHECK(pTool->run(ctx) == ToolStatus::BadInput);
+    CHECK(ctx.strError.contains(QStringLiteral("2 个值")));
+
     // ---- 上游 NaN = 业务结果（这一帧没量到）→ 状态 Ok、ok=false、**不发 base** ----
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     putPoint(table, "找圆", dNaN, dNaN);

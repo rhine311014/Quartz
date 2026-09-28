@@ -44,33 +44,7 @@ struct Pose {
     double dRow = 0.0, dCol = 0.0, dAngleDeg = 0.0, dScale = 1.0;
 };
 
-// 20260913 ZJH 读上游一个数值字段。三档分得很清，因为它们对应三种完全不同的现场处置：
-//   · 键不存在      → 接线错误（节点名写错、上游没跑），返回 false，调用方报 BadInput；
-//   · 值是字符串    → 同样按接线错误处理。QString("abc").canConvert<double>() 是 true，
-//                     toDouble() 却静默得 0——那会把一次接线错误伪装成「量出来就是 0」，最难查
-//                     （与 GeoCalcTool 的 readOne 同一条裁定，Minor 4）；
-//   · 值是 NaN      → 返回 true 并把 NaN 带出去。这是**业务结果**（上游这一帧没量到），
-//                     不是接线错误，要让它顺着传下去变成业务 NG，而不是设备故障
-bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField,
-                double* pOut, QString* pErr) {
-    const QString strKey = abi::ResultTable::keyOf(strNode, strField);
-    if (!table.hasScalar(strKey)) {
-        if (pErr) *pErr = QStringLiteral("上游缺字段：%1").arg(strKey);
-        return false;
-    }
-    const QVariantList lst = table.scalar(strKey);
-    if (lst.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("上游字段为空：%1").arg(strKey);
-        return false;
-    }
-    const QVariant& v = lst[0];
-    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) {
-        if (pErr) *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey);
-        return false;
-    }
-    *pOut = v.toDouble();
-    return true;
-}
+// 20260928 ZJH ⑤a：读上游数值字段的 readNumber 挪进 ToolHelpers.h（与像素转物理、几何运算三份合一），多了「多值」一档
 
 // 20260913 ZJH 由两点定方向角（度），与拟合直线 FitLineTool 的公式**逐字同源**：
 // 行向下为正，所以行差取负号再 atan2。两处必须一致——现场常见的拼法是「拟合直线给角度」与
@@ -125,8 +99,8 @@ QVector<abi::FieldDesc> FixtureTool::outputFields() const {
             field("curAngle", "当前角", QMetaType::Double, "°"), field("curScale", "当前尺度", QMetaType::Double),
             field("shift", "偏移量", QMetaType::Double, "px"), field("rotation", "旋转量", QMetaType::Double, "°"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {

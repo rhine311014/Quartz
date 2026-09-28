@@ -65,7 +65,9 @@ public:
     // Aborted = 被叫停了（「已停止」），中性色——绝不画红，它不是判废。原先这两类都落进 Ng，
     // 卡片上写「NG」（量出来超差），同屏清单写「配置错」，两处对不上，处置也完全不同。
     // **追加在末尾**：既有取值的数值一个不动
-    enum class NodeState { Unrun, Ok, Ng, Timeout, Skipped, Failed, Aborted };
+    // 20260927 ZJH ④：Gate（条件节点跑成了）追加在末尾——放行 / 不放行是中性信息，不给绿也不给红（产品评审：
+    // 条件不写 ok、bOk 恒真，按 Ok 画成绿色「OK」，关着的「是反面」会被读成「是反面」）
+    enum class NodeState { Unrun, Ok, Ng, Timeout, Skipped, Failed, Aborted, Gate };
 
     // 20260909 ZJH U1-d Task 3：标题条最右侧那个 ▶「运行到此」热区，正方形、边长等于标题条高度。
     // 做成 static 而不是实例方法：命中判断（mousePressEvent/hoverMoveEvent）与绘制（paint）都要用同一块矩形，

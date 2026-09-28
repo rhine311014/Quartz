@@ -1,6 +1,8 @@
 #pragma once
 #include <HalconCpp.h>
-#include <cmath>   // 20260912 ZJH A1-T4：长度缩放助手用 std::hypot / std::sqrt / std::fabs
+#include <QVariantList>   // 20260928 ZJH ⑤a P5：位姿六元组
+#include <cmath>
+#include <limits>   // 20260928 ZJH ⑤a P5：nanHomTuple   // 20260912 ZJH A1-T4：长度缩放助手用 std::hypot / std::sqrt / std::fabs
 
 namespace quartz::abi {
 
@@ -80,6 +82,26 @@ inline double radiusScaleOfBase(const HalconCpp::HHomMat2D& hoBase) {
     const double dA = ptE1.dRow - ptO.dRow, dB = ptE1.dCol - ptO.dCol;
     const double dC = ptE2.dRow - ptO.dRow, dD = ptE2.dCol - ptO.dCol;
     return std::sqrt(std::fabs(dA * dD - dB * dC));
+}
+
+// 20260928 ZJH ⑤a P5：位姿（HHomMat2D）与六元组互转——三个匹配算子的 bases（逐实例位姿列表，instance 轴）用它存进结果表。
+// 表示：ConvertToTuple() 的 6 个数（HALCON 行主序，行坐标在前），与 CalibTable 从元组构造 HHomMat2D 的先例同口径。
+// **表示未定**：将来逐实例展开（5b）定下「按实例隔离结果表」时可以改——本期 bases 没有消费方。header-only，不动 ABI
+inline QVariantList homToTuple(const HalconCpp::HHomMat2D& hoMat) {
+    const HalconCpp::HTuple htMat = hoMat.ConvertToTuple();
+    QVariantList lst;
+    for (Hlong i = 0; i < htMat.Length(); ++i) lst << htMat[i].D();
+    return lst;
+}
+inline HalconCpp::HHomMat2D homFromTuple(const QVariantList& lst) {
+    HalconCpp::HTuple htMat;
+    for (const QVariant& v : lst) htMat.Append(v.toDouble());
+    return HalconCpp::HHomMat2D(htMat);
+}
+// 坏位姿（透视档原点投影 w≈0、逼近抛异常）占位：六个 NaN，与 rows[i]=NaN 同位
+inline QVariantList nanHomTuple() {
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();
+    return {dNaN, dNaN, dNaN, dNaN, dNaN, dNaN};
 }
 
 }   // namespace quartz::abi

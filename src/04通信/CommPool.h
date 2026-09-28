@@ -7,12 +7,22 @@
 #include "CommConfig.h"
 #include "ICommChannel.h"
 #include "ICommAccess.h"
+#include "IProtocol.h"      // 20260927 ZJH ③ P2：makeProtocol 的返回类型
+#include "SlaveChannel.h"   // 20260927 ZJH ③ P2：slaveOptionsOf 的返回类型
 #include <QHash>
 #include <QStringList>
 #include <memory>
 #include <vector>
 
 namespace quartz::comm {
+
+// 20260927 ZJH ③ P2：按一条通道的配置造协议对象 / 从站选项，以及通道名查不到时的原文——
+// 通道池与试跑校验件（CommDryRun）共用，两边永远同一张映射表、同一句话（原先是 CommPool.cpp 的匿名函数）。
+// makeProtocol：CommConfig 认的协议名这里造不出来时返回空（两张表没对齐），调用方报配置错
+std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c);
+SlaveChannelOptions        slaveOptionsOf(const ChannelConfig& c);
+// 查不到通道：列出本方案全部通道；一条都没有时说「本方案的 comm 段没有定义任何通道」
+QString lookupErrorText(const QString& strName, const QStringList& lstChannelNames);
 
 class CommPool final : public abi::ICommAccess {
 public:

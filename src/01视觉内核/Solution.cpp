@@ -1,6 +1,7 @@
 #include "Solution.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
+#include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
 #include "Paths.h"
 #include <QDir>
 #include <QFile>
@@ -162,10 +163,13 @@ bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const To
     // 20260907 ZJH 先校验后替换：validate 失败时 pDef->flow 一个字节都没动，调用方可以放心继续编辑草稿
     if (!Flow::validate(flow, &registry, pErr)) return false;
     const QString strBefore = QStringLiteral("%1 节点 / %2 边").arg(pDef->flow.nodes.size()).arg(pDef->flow.edges.size());
+    // 20260927 ZJH ④（用户 09-27「跳过状态必须纳入审计」）：改后一栏带逐项差异——停用 / 启用、新增条件节点、改名同步改写的引用、
+    // 远程推流程，节点数与边数都可能不变，原先只记数量等于什么都没记。差异在替换**之前**算（要拿旧流程比）
+    const QString strDiff = flowAuditText(pDef->flow, flow, &registry);
     pDef->flow = flow;
     m_bDirty = true;
     foundation::Audit::record(QStringLiteral("流程 %1").arg(strStation), strBefore,
-                              QStringLiteral("%1 节点 / %2 边").arg(flow.nodes.size()).arg(flow.edges.size()));   // 20260915 ZJH M8-T1
+                              QStringLiteral("%1 节点 / %2 边：%3").arg(flow.nodes.size()).arg(flow.edges.size()).arg(strDiff));   // 20260915 ZJH M8-T1
     if (m_flowChanged) m_flowChanged(strStation);   // 20260907 ZJH 回调在调用线程同步执行（界面线程）
     return true;
 }

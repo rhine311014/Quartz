@@ -68,7 +68,7 @@ private:
     void tryReconnect();
     void onLinkBroken(const QString& strWhy);
     // 20260913 ZJH 数字地址 → 协议要的软元件名。Modbus 前缀为空即纯数字，MC 3E 配 "D"，PC-Link 配 "DM"
-    QString addrOf(int nAddr) const { return m_opts.strAddrPrefix + QString::number(nAddr); }
+    QString addrOf(int nAddr) const { return MasterChannel::deviceAddress(m_opts.strAddrPrefix, nAddr); }   // 20260927 ZJH ③ P2：与校验件同一拼法
     bool    ensureLink(QString* pErr);
     bool    exchangeFrame(const QByteArray& request, const IProtocol::Pending& pending,
                           QByteArray* pFrame, QString* pErr);
@@ -247,8 +247,7 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
         const QByteArray req = m_pProtocol->encodeReadWords(addrOf(pEx->nAddr), pEx->nCount);
         if (req.isEmpty()) {
             pEx->bOk = false;
-            pEx->strErr = QStringLiteral("协议 %1 无法编码读请求（地址 %2 数量 %3）")
-                              .arg(m_pProtocol->name(), addrOf(pEx->nAddr)).arg(pEx->nCount);
+            pEx->strErr = MasterChannel::readEncodeError(m_pProtocol->name(), addrOf(pEx->nAddr), pEx->nCount);   // 20260927 ZJH ③ P2：共用文案
         } else {
             const IProtocol::Pending pending{IProtocol::Pending::Kind::Read, pEx->nCount};
             QByteArray frame;
@@ -266,8 +265,7 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
         const QByteArray req = m_pProtocol->encodeWriteWords(addrOf(pEx->nAddr), pEx->in);
         if (req.isEmpty()) {
             pEx->bOk = false;
-            pEx->strErr = QStringLiteral("协议 %1 无法编码写请求（地址 %2 数量 %3）")
-                              .arg(m_pProtocol->name(), addrOf(pEx->nAddr)).arg(pEx->in.size());
+            pEx->strErr = MasterChannel::writeEncodeError(m_pProtocol->name(), addrOf(pEx->nAddr), static_cast<int>(pEx->in.size()));   // 20260927 ZJH ③ P2：共用文案
         } else {
             const IProtocol::Pending pending{IProtocol::Pending::Kind::Write, static_cast<int>(pEx->in.size())};
             QByteArray frame;
@@ -397,7 +395,7 @@ bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr) 
 bool MasterChannel::readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) {
     if (!pOut) return false;
     if (nCount <= 0) {
-        if (pErr) *pErr = QStringLiteral("读取数量必须为正，收到 %1").arg(nCount);
+        if (pErr) *pErr = MasterChannel::readCountError(nCount);   // 20260927 ZJH ③ P2：共用文案
         return false;
     }
     auto pEx = std::make_shared<Exchange>();

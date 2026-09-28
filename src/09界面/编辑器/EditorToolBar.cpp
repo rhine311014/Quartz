@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：快捷键与提示里的按键都从这张表取
+#include "ElidedChip.h"   // 20260927 ZJH ③ P3：「真发已开」芯片（文字会变长，要能省略）
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -15,6 +16,12 @@ namespace quartz::ui {
 
 namespace {
 constexpr int kHintTimeoutMs = 5000;   // 20260907 ZJH 简报：提示区 5 秒自清
+
+// 20260927 ZJH ③ P3：「试跑真发」开关可用时的提示（构造与恢复可用两处共用，一处写）
+QString liveSwitchTip() {
+    return QStringLiteral("缺省只拦截：试跑时写 PLC、发报文都不真发，只按产线口径校验并显示内容。\n"
+                          "打开后，手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的发出去；打开时要再验一次身份");
+}
 }   // namespace
 
 EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
@@ -64,6 +71,25 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnTrial, &QPushButton::clicked, this, &EditorToolBar::trialRunClicked);
     pLayout->addWidget(m_pBtnTrial, 0, Qt::AlignVCenter);
 
+    // 20260927 ZJH ③ P3：「试跑真发」开关，紧挨着试跑按钮（它改的就是试跑的行为）。**不给快捷键**：
+    // 这是会真写 PLC 的开关，只认鼠标点（与「应用到运行」不给快捷键同一条理由）
+    m_pBtnLive = new QPushButton(QStringLiteral("试跑真发"), this);
+    m_pBtnLive->setCheckable(true);
+    m_pBtnLive->setToolTip(liveSwitchTip());
+    connect(m_pBtnLive, &QPushButton::clicked, this, [this](bool bChecked) {
+        // 按下态由控制器回写：先恢复成真实状态，再把「想要」转出去（打开可能被拒、可能起池失败）
+        {
+            const QSignalBlocker blocker(m_pBtnLive);
+            m_pBtnLive->setChecked(m_bLiveOn);
+        }
+        emit liveToggleRequested(bChecked);
+    });
+    pLayout->addWidget(m_pBtnLive, 0, Qt::AlignVCenter);
+    auto* pLiveChip = new ElidedChip(this);   // 开着时才显示
+    pLiveChip->hide();
+    m_pLiveChip = pLiveChip;
+    pLayout->addWidget(m_pLiveChip, 0, Qt::AlignVCenter);
+
     m_pBtnApply = new QPushButton(QStringLiteral("应用到运行"), this);
     // 20260925 ZJH 应用到运行**刻意不给快捷键**：它会重建产线上的工位，是个改产线状态的动作（见 EditorKeys.h）
     connect(m_pBtnApply, &QPushButton::clicked, this, &EditorToolBar::applyClicked);
@@ -104,6 +130,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
         refreshTitleColor();
         refreshHintColor();
         refreshThemeGlyph();
+        refreshLiveLook();   // 20260927 ZJH ③ P3：开关与芯片的红色跟主题换
     });
 
     // 20260907 ZJH 构造完立刻按当前令牌与缺省状态刷一遍，不等外部第一次调用——否则窗口一显示出来，标题是
@@ -159,6 +186,33 @@ void EditorToolBar::setApplyPending(bool bPending) {
     m_pBtnApply->style()->unpolish(m_pBtnApply);
     m_pBtnApply->style()->polish(m_pBtnApply);
     m_pBtnApply->update();
+}
+
+void EditorToolBar::setLiveSwitchAvailable(bool bAvailable, const QString& strWhyNot) {
+    m_pBtnLive->setEnabled(bAvailable);
+    m_pBtnLive->setToolTip(bAvailable ? liveSwitchTip() : strWhyNot);   // 置灰时说为什么，可用时说它做什么
+}
+
+void EditorToolBar::setLiveState(bool bOn, const QString& strStatus) {
+    m_bLiveOn = bOn;   // 真实状态：按钮被点后恢复成它
+    {
+        const QSignalBlocker blocker(m_pBtnLive);   // 程序化改按下态，不当成用户点击
+        m_pBtnLive->setChecked(bOn);
+    }
+    // 试跑按钮字样跟着说清楚：开着时点下去是真发（快捷键不变，字样是唯一的提醒）
+    m_pBtnTrial->setText(bOn ? QStringLiteral("试跑一帧（真发）") : QStringLiteral("试跑一帧"));
+    auto* pChip = static_cast<ElidedChip*>(m_pLiveChip);   // 构造时就是 ElidedChip
+    pChip->setChipText(bOn ? QStringLiteral("真发已开 · %1").arg(strStatus) : QString());
+    pChip->setToolTip(pChip->chipText());   // 被省略时悬停看全文
+    m_pLiveChip->setVisible(bOn);
+    refreshLiveLook();
+}
+
+void EditorToolBar::refreshLiveLook() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 开着：开关字与芯片都用「不合格」红——这是在提醒「现在点试跑会真的写 PLC」，不是装饰色
+    m_pBtnLive->setStyleSheet(m_bLiveOn ? QStringLiteral("color: %1; font-weight: bold;").arg(t.colorNgText.name()) : QString());
+    m_pLiveChip->setStyleSheet(QStringLiteral("color: %1; border: 1px solid %1; border-radius: 3px; padding: 1px 6px;").arg(t.colorNgText.name()));
 }
 
 void EditorToolBar::setTrialRunEnabled(bool bEnabled) {

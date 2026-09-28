@@ -32,14 +32,14 @@ HalconCpp::HTuple codeTypeTuple(const BarCodeParams& params) {
 QVector<abi::FieldDesc> BarCodeTool::outputFields() const {
     // 20260910 ZJH T2 P1：types（全部码制）与 texts 按下标一一对应——多码制清单场景下每个候选符号的实际
     // 解码码制可能不同（EAN-13、Code 128 混合出现），单一的 codeType 标量字段不够用，加一个多行列表
-    return {field("text", "码文", QMetaType::QString), field("texts", "全部码文", QMetaType::QVariantList, "", true),
-            field("codeType", "码制", QMetaType::QString), field("types", "全部码制", QMetaType::QVariantList, "", true), field("count", "个数", QMetaType::Double),
+    return {field("text", "码文", QMetaType::QString), listField("texts", "全部码文", QMetaType::QString, "", "code"),
+            field("codeType", "码制", QMetaType::QString), listField("types", "全部码制", QMetaType::QString, "", "code"), field("count", "个数", QMetaType::Double),
             // 20260913 ZJH M6d / A-27：ISO 15416 分级。grade 是**最差那个符号**的总评（0–4）；
             // gradeLabels/gradeDetail 是那个符号的分项名与分项得分——一个总分只告诉你「不行」，
             // 分项才告诉你该去修打印头、换标签料还是调光
-            field("grade", "质量等级", QMetaType::Double), field("grades", "全部等级", QMetaType::QVariantList, "", true),
-            field("gradeLabels", "分项名", QMetaType::QVariantList, "", true), field("gradeDetail", "分项得分", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field("grade", "质量等级", QMetaType::Double), listField("grades", "全部等级", QMetaType::Double, "", "code"),
+            listField("gradeLabels", "分项名", QMetaType::QString, "", ""), listField("gradeDetail", "分项得分", QMetaType::Double, "", ""),
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

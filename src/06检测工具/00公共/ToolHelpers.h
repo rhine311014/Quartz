@@ -20,7 +20,9 @@
 #include "Overlay.h"
 #include "ParamSet.h"
 #include "ParamSpec.h"
+#include "ResultTable.h"   // 20260928 ZJH ⑤a：readUpstreamNumber 读结果表
 #include <QLatin1String>
+#include <QMetaType>   // 20260928 ZJH ⑤a：listField 用 QMetaType::QVariantList
 #include <QPointF>
 #include <QString>
 #include <QStringList>
@@ -63,6 +65,54 @@ inline abi::FieldDesc field(const char* szName, const char* szDisplay, int nType
     f.strUnit = QLatin1String(szUnit);
     f.bMultiRow = bMulti;
     return f;
+}
+
+// 20260928 ZJH ⑤a（abi v3）：列表字段的构造糖——nType 固定 QVariantList、bMultiRow 为真，另声明元素类型与平行轴。
+// 约定见架构 spec §5.3「多值约定」：同一节点里轴名相同的列表同序、要么等长要么为空；"instance" 专指三个匹配的逐实例列表；
+// 载荷数组（剖面、边候选、直方图……）轴留空。守护用例 TestFieldDecl 遍历全部算子钉住「列表必声明元素类型、标量不带轴」
+inline abi::FieldDesc listField(const char* szName, const char* szDisplay, int nElemType,
+                                const char* szUnit = "", const char* szAxis = "") {
+    abi::FieldDesc f = field(szName, szDisplay, QMetaType::QVariantList, szUnit, true);
+    f.nElemType = nElemType;
+    f.strAxis = QLatin1String(szAxis);
+    return f;
+}
+
+// 20260928 ZJH ⑤a：读上游一个数值字段的结果。原先像素转物理 / 位置修正（readNumber）、几何运算（readOne）三份逐字相同的函数，
+// 合成这一份，多了「多值」一档——原先它们都取 lst[0]，一图多件时静默只用第一个件的值。三档口径原样（与三处原注释同一条裁定）：
+//   · Missing   键不存在 / 为空 → 接线错误（节点名写错、上游没跑），调用方报 BadInput；
+//   · NotNumber 值是字符串 → 同样按接线错误。QString("abc").canConvert<double>() 是 true，toDouble() 却静默得 0，
+//               那会把一次接线错误伪装成「量出来就是 0」，最难查；
+//   · Multi     这一件有不止一个值（多值字段接到了只收一个值的地方）→ 接线错误，点名几个值，**绝不取第一个**；
+//   · Ok        值是 NaN 也算 Ok 并把 NaN 带出去——那是业务结果（上游这一帧没量到），要顺着传下去变成业务 NG，不是设备故障
+enum class UpstreamRead { Ok, Missing, NotNumber, Multi };
+inline UpstreamRead readUpstreamNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField,
+                                       double* pOut, QString* pErr) {
+    const QString strKey = abi::ResultTable::keyOf(strNode, strField);
+    if (!table.hasScalar(strKey)) {
+        if (pErr) *pErr = QStringLiteral("上游缺字段：%1").arg(strKey);
+        return UpstreamRead::Missing;
+    }
+    const QVariantList lst = table.scalar(strKey);
+    if (lst.isEmpty()) {
+        if (pErr) *pErr = QStringLiteral("上游字段为空：%1").arg(strKey);
+        return UpstreamRead::Missing;
+    }
+    if (lst.size() > 1) {
+        if (pErr) *pErr = QStringLiteral("上游字段「%1」这一件有 %2 个值，这里只接一个值——改读单值字段（只是排第 1 的）").arg(strKey).arg(lst.size());
+        return UpstreamRead::Multi;
+    }
+    const QVariant& v = lst[0];
+    if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) {
+        if (pErr) *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey);
+        return UpstreamRead::NotNumber;
+    }
+    *pOut = v.toDouble();
+    return UpstreamRead::Ok;
+}
+// 只关心「读到了没有」的调用方（读不到一律 BadInput）
+inline bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField, double* pOut, QString* pErr) {
+    return readUpstreamNumber(table, strNode, strField, pOut, pErr) == UpstreamRead::Ok;
 }
 
 // 20260913 ZJH 参数规格的构造糖。10 个 *Params.cpp 逐字相同。

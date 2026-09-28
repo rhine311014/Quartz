@@ -3,10 +3,13 @@
 #include "ITool.h"
 #include "LogThrottle.h"
 #include "RunContext.h"
+#include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
+#include <QHash>   // 20260927 ZJH ④：FlowInstance::refs
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>   // 20260927 ZJH ③：run 的节点开始回调
 #include <map>
 #include <memory>
 
@@ -19,6 +22,8 @@ struct NodeReport {
     abi::ToolStatus status = abi::ToolStatus::Ok;
     qint64          nUs = 0;
     QString         strErr;
+    // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（其余状态恒为 None）。**尾部追加**，既有字段顺序不动
+    SkipReason      skipReason = SkipReason::None;
 };
 struct RunReport {
     bool                bOk = false;
@@ -37,6 +42,15 @@ struct FlowInstance {
     std::map<QString, std::unique_ptr<abi::ITool>>    tools;   // 20260903 ZJH std::map：QHash 要求值可拷贝，unique_ptr 不行
     std::map<QString, QStringList>                    preds;   // 每节点的前驱（按连线顺序）
     LogThrottle throttle;   // 20260903 ZJH 非 Ok 节点日志节流，每实例一份（工位线程独占）
+    // 20260927 ZJH ④ 条件跳过：每个节点的参数此刻引用了哪些节点（NodeRefs::referencedNodes：有效值 + 只算用着的槽）。
+    // 汇合检查用它：走了的节点读了不适用节点的数据就报配置错。instantiate 与 applyParams **两处都重算**——只在建实例时算，
+    // 热改参数（把汇合节点的输入图改回图像源、切位置修正的来源模式）之后会拿旧引用误报或漏报（三路评审的 BLOCKER）
+    QHash<QString, QStringList> refs;
+    // 20260928 ZJH ④ 终审复查 R1（Ruling ④-p）：输出节点（PLC 写 / 发送结果）的**严格支配点**（每条从起点来的路都经过的节点，不含自己）。
+    // 它们前驱全不适用时（落空、J3、条件源失败：各支全关），只要没有哪个支配它的节点不适用 / 是关着的门，就照跑——
+    // 那是汇合在所有分支之后的输出，本件的 NG 要经它送出去，不能让 PLC 握手丢；被某个关着的门支配 = 分支里的输出，照旧不适用。
+    // 支配只看连线，连线不热改，instantiate 算一次即可（applyParams 不用重算）
+    QHash<QString, QStringList> outputDominators;
 };
 
 // 20260903 ZJH 全静态无成员，可重入（spec §5.4）。v1 串行；节点间查停止标志与截止时间
@@ -58,8 +72,20 @@ public:
     // 上一轮那张表），所以这个节点读 imageFrom / nodeA 时拿到的仍是上一次的真结果。
     // 与 strStopAfter 的关系：两者都给时 strOnly 优先（"只跑这一个"本就比"跑到这里为止"更窄）；
     // 名字不在 order 里（含缺省空串）时判断永远不成立，等价于按 strStopAfter 的老行为，调用方不必先查节点是否存在
+    // 20260927 ZJH ③（试跑通信替身）：fnNodeStart 非空时，每个**真跑**的节点在进算子之前回调一次（节点名）；
+    // 停用 / 单跑时被跳过 / 截止已过 / 停止短路的节点不回调。本地试跑用它给每条通信调用标上节点名——算子调 ICommAccess
+    // 时不带自己是谁。不属于插件 ABI（引擎内部接口），产线的调用方不传，行为不变
+    // 20260927 ZJH ④ 条件跳过（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）：
+    //   · 条件节点（typeName()=="Condition"）跑完读 <条件>.branch，不放行 / 出错 / 被停用 = 关门；有前驱、且每个前驱都不适用或是关着的门的节点
+    //     **不适用**：记 Skipped（原因 Branch）、写 <节点>.skipped="branch"、转发图、继承基准，不算失败；
+    //   · 条件的条件源本轮没跑成或被跳过：条件不跑、同样不适用（不出红行）；
+    //   · 走了的节点读了不适用节点的数据（判定 / 条件 / PLC 写 / 发送结果除外）：不跑，报配置错；
+    //   · 图转发、基准继承、跑时取基准一律取第一个没被判不适用的前驱；
+    //   · J1 停用的判定写 ok=false；J3 最后一个判定处理完仍没有一个判定真跑、且此前没别的 NG → 在最后一个不适用的判定上写 ok=false；
+    //     同源条件一组都按值没放行（落空）、源节点正常、此前没别的 NG、且没全勾「落空也算合格」→ 在最后求值的那个条件上写 ok=false；
+    //   · 单跑不算分支，只从上一轮表里的 branch 标记播种；目标不适用就记「不适用」并收尾（不强制执行，R4）
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
-                         const QString& strOnly = QString());
+                         const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {});
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
     static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
 };

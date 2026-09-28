@@ -50,6 +50,10 @@ add_library(quartz_ui STATIC
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
     ${QZ_ADAPTER_DIR}/LocalRunHint.h
     ${QZ_ADAPTER_DIR}/LocalRunHint.cpp
+    # 20260927 ZJH ③（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：本地试跑的通信替身——写 / 发拦下（按产线同口径校验）、
+    # 读不给占位值、真发只走能主动去连的主站并当场审计。只依赖 QtCore + abi；校验实现在 04通信，由组合根注入
+    ${QZ_ADAPTER_DIR}/TrialComm.h
+    ${QZ_ADAPTER_DIR}/TrialComm.cpp
     运行画面/RunWindow.h
     运行画面/ViewGeometry.h
     运行画面/ViewGeometry.cpp
@@ -188,6 +192,9 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
     运行画面/FooterText.h
     运行画面/FooterText.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：底栏「存图」格的文字 / 色调与报警记账（纯函数，TestPersistFooter.cpp）
+    运行画面/PersistFooter.h
+    运行画面/PersistFooter.cpp
     # 20260925 ZJH B7：配方对比（只读）。对比逻辑是纯函数（TestRecipeDiff.cpp），对话框只管摆
     运行画面/RecipeDiff.h
     运行画面/RecipeDiff.cpp
@@ -222,6 +229,9 @@ add_library(quartz_ui STATIC
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
     系统页/SettingsDialog.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置对话框（系统设置与底栏「存图」格两处入口，组合根注入）
+    系统页/StorageSettingsDialog.h
+    系统页/StorageSettingsDialog.cpp
     # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
     系统页/AboutDialog.h
     系统页/AboutDialog.cpp

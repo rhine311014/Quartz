@@ -82,9 +82,34 @@ QVector<NodeRefSlot> refSlotsFor(const QString& strType);
 // FieldRef = 整个值一项；FieldRefList / NameList 按分隔符；BareName 一项；Template = 每个 {…} 的内容；JsonRowsKey = 每行的 key
 QStringList refItemsIn(NodeRefFormat format, const QString& strValue);
 
+// 20260927 ZJH ④：一个参数槽此刻用不用——规格声明了依赖键时，依赖键的有效值要在 lstShowWhen 里（面板藏起来的槽运行期也不读）。
+// 原是 NodeRefCheck.cpp 的内部函数，挪到这里给引擎的汇合检查共用：两处判据必须是同一个，否则体检不报的引擎却报（或反过来）
+bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params);
+
+// 20260927 ZJH ④ 条件跳过：这个节点的参数此刻引用了哪些节点（去重、按槽位顺序）。只看用着的槽（refSlotActive），
+// 值按有效值（没写的键取规格缺省，去模糊的空 imageFrom 回退「图像源.image」）。引擎在 instantiate 与 applyParams 两处都重算——
+// 只在建实例时算的话，热改参数之后汇合检查会拿着旧引用误报或漏报（三路评审的 BLOCKER）
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs);
+
 // 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
 // 按**最后一个点**切、节点名整词等于 strOld 才换——节点名可以带点（「卡尺」与「卡尺.左」并存时，
 // 「卡尺.左.edgePos」的节点是「卡尺.左」，改「卡尺」碰不到它）。不属于 strOld 的键返回空串
 QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew);
+
+// 20260928 ZJH ⑤a：**隐式的数据通道——基准**。读 ctx.hoBase（ROI / 搜索框 / 摆正跟随上游基准）的算子，带条件：依赖键的有效值在
+// 取值集里才读（依赖键空 = 一直读）。连线只定执行顺序，基准沿首前驱链接力、不写在任何参数里——上游是能找到多个的实例源时，
+// 跟随它的节点只按排第 1 的那个去量，其余的没量，而且没有任何引用能让体检看见。
+// **新算子读 ctx.hoBase 必须来这里登记**（写进 src/06检测工具/README.md 检查清单）；TestFieldDecl 扫算子源码对账，漏登记会红
+struct BaseFollowSpec {
+    QString     strType;        // 算子类型名（staticTypeName）
+    QString     strDependKey;   // 读不读基准取决于哪个参数；空 = 一直读
+    QStringList lstWhen;        // 依赖键取这些值时才读
+};
+const QVector<BaseFollowSpec>& baseFollowerSpecs();
+// 这个节点此刻读不读基准（参数没写的键按规格缺省；pRegistry 为空时没写的键当空串）
+bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20260928 ZJH ⑤a：实例源（形状 / 灰度 / 形变匹配）此刻会不会找到多个——numMatches 有效值 ≠ 1（0 = 找全部）。
+// *pnMax 回写上限（0 = 全部）；读不出有效值（插件没加载、没有缺省）不下结论（返回假）。其余类型恒假
+bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax = nullptr);
 
 }   // namespace quartz::vision

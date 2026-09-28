@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20260928 ZJH ⑤a P5：homFromTuple / homToTuple
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"
@@ -116,6 +117,31 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
     CHECK(rig.n("count") == 3);
     CHECK(rig.lst("scores").size() == 3);
     CHECK(rig.lst("angles").size() == 3);
+    // 20260928 ZJH ⑤a：多值约定（架构 spec §5.3）——instance 轴上的列表全部等长 = 个数，元素类型与声明（nElemType）一致
+    int nAxis = 0;
+    for (const FieldDesc& fd : pTool->outputFields()) {
+        if (fd.strAxis != QLatin1String("instance")) continue;
+        ++nAxis;
+        const QVariantList lstVals = rig.lst(fd.strName.toUtf8().constData());
+        CHECK_MESSAGE(lstVals.size() == 3, fd.strName.toStdString());
+        for (const QVariant& v : lstVals) CHECK_MESSAGE(v.typeId() == fd.nElemType, fd.strName.toStdString());
+    }
+    CHECK(nAxis >= 8);   // templateNames rows cols angles scores scaleRows scaleCols bases
+    // 20260928 ZJH ⑤a P5：bases——bases[0] 与 base 逐元素相同；每个 bases[i] 把参考点（base 把它映到第 1 个实例的位置）映到第 i 个实例的位置
+    const QVariantList bases = rig.lst("bases");
+    REQUIRE(bases.size() == 3);
+    const QVariantList base0 = homToTuple(rig.table.frameMat(QStringLiteral("形状匹配.base")));
+    const QVariantList b0 = bases[0].toList();
+    REQUIRE(b0.size() == 6);
+    for (int k = 0; k < 6; ++k) CHECK(b0[k].toDouble() == doctest::Approx(base0[k].toDouble()));
+    double dRefRow = 0, dRefCol = 0;
+    dRefRow = rig.table.frameMat(QStringLiteral("形状匹配.base")).HomMat2dInvert().AffineTransPoint2d(rig.lst("rows")[0].toDouble(), rig.lst("cols")[0].toDouble(), &dRefCol);
+    for (int i = 0; i < 3; ++i) {
+        double dCol = 0;
+        const double dRow = homFromTuple(bases[i].toList()).AffineTransPoint2d(dRefRow, dRefCol, &dCol);
+        CHECK(dRow == doctest::Approx(rig.lst("rows")[i].toDouble()));
+        CHECK(dCol == doctest::Approx(rig.lst("cols")[i].toDouble()));
+    }
     ps.set("sortBy", "row");
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
@@ -132,12 +158,65 @@ TEST_CASE("形状匹配 多实例: 找到 3 个、三种排序顺序精确、num
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.n("count") == 2);
     CHECK(rig.lst("rows").size() == 2);
-    // 叠加：2 个实例各一组轮廓 + 原点十字 2 条；第 1 个 Ok 色、其余 Info 色
+    // 叠加：2 个实例各一组轮廓 + 原点十字 2 条；20260928 ZJH ⑤a P3：找多个时每个轮廓按自己的分数着色（原先第 1 个 Ok、其余一律 Info 色），
+    // 并标序号 1、2（与结果页悬停、「每个都在限内」点名的第几个对上）
     const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
     REQUIRE(ov.size() >= 4);
     CHECK(ov.front().color == OverlayColor::Ok);
     int nInfo = 0; for (const OverlayItem& it : ov) if (it.color == OverlayColor::Info) ++nInfo;
-    CHECK(nInfo >= 1);
+    CHECK(nInfo == 0);
+    QStringList lstTags;
+    for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) lstTags << it.strText;
+    CHECK(lstTags == QStringList{QStringLiteral("1"), QStringLiteral("2")});
+}
+
+// 20260928 ZJH ⑤a P3：料盘上有一件不像（分数高于搜索下限、低于相似度）——原先「分数」项只判第 1 个（缺省按分数排 = 最好的那个），节点照样 OK
+TEST_CASE("⑤a 形状匹配: 找多个时「分数」项取全部实例的最低分、不合格的那一个画红；只找一个时照旧只看那一个") {
+    ToolRegistry registry;
+    const QString strDir = tempDir("minscore");
+    DirGuard guard{strDir};
+    ParamSet ps;
+    ps.set("numMatches", 5);
+    std::unique_ptr<ITool> pTool = trained(registry, strDir, &ps);
+    HImage img = threeParts();
+    HRegion scar; scar.GenRectangle1(80.0, 70.0 + 150.0, 99.0, 99.0 + 150.0);   // 第三件（右上）的矩形抹掉左上一角：分数降下来但仍能找到
+    img = img.PaintRegion(scar, 30.0, "fill");
+    Rig rig(img);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.n("count") == 3);
+    const QVariantList scores = rig.lst("scores");
+    REQUIRE(scores.size() == 3);
+    double dMin = 1.0, dMax = 0.0;
+    for (const QVariant& v : scores) { dMin = std::min(dMin, v.toDouble()); dMax = std::max(dMax, v.toDouble()); }
+    REQUIRE(dMax - dMin > 0.05);                       // 真有一件分数明显低
+    ps.set("scoreMin", (dMin + dMax) * 0.5);           // 相似度卡在两者之间：最好的过、最差的不过
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+    REQUIRE_FALSE(items.isEmpty());
+    CHECK(items[0].strName == QStringLiteral("分数"));
+    CHECK(items[0].dValue == doctest::Approx(dMin));   // 原先是 dMax（第 1 个 = 最好的那个）
+    CHECK_FALSE(items[0].bOk);
+    CHECK(items[0].strSource == QStringLiteral("形状匹配.scores"));
+    CHECK_FALSE(rig.b("ok"));
+    int nNg = 0, nOkTags = 0;
+    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) {
+        if (it.kind != OverlayKind::Text) continue;
+        if (it.color == OverlayColor::Ng) ++nNg; else ++nOkTags;
+    }
+    CHECK(nNg == 1);       // 不合格的那一个的序号是红的
+    CHECK(nOkTags == 2);
+    // 只找一个：只找到最好的那一件，照旧按它判（逐字不变）
+    ps.set("numMatches", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    const QVector<CheckItem> one = checkItemsFromList(rig.lst("items"));
+    REQUIRE_FALSE(one.isEmpty());
+    CHECK(one[0].dValue == doctest::Approx(dMax));
+    CHECK(one[0].bOk);
+    CHECK(one[0].strSource == QStringLiteral("形状匹配.score"));
+    CHECK(rig.b("ok"));
 }
 TEST_CASE("形状匹配 个数判定: countMin 决定 ok 与「个数」检查项；countMin=0 不生成该项") {
     ToolRegistry registry;
@@ -176,6 +255,7 @@ TEST_CASE("形状匹配 个数判定: countMin 决定 ok 与「个数」检查�
     CHECK(rig.n("count") == 0);
     CHECK(std::isnan(rig.d("row")));
     CHECK(rig.lst("rows").isEmpty());
+    CHECK(rig.lst("bases").isEmpty());   // 20260928 ZJH ⑤a P5：找不到时位姿列表也清空，不残留上一帧的
 }
 TEST_CASE("形状匹配 超时: timeoutMs=1 大图 → 状态 Ok、found=false、文案含「超时」") {
     ToolRegistry registry;

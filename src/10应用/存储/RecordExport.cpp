@@ -1,0 +1,187 @@
+#include "RecordExport.h"
+#include "RecordStore.h"
+#include <QDateTime>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStringList>
+#include <atomic>
+#include <cmath>
+
+namespace quartz::app {
+
+namespace {
+
+std::atomic<quint64> s_nExportSeq{0};
+
+// 20260927 ZJH 图的去向：库里是数，表里写人话
+QString imageStateText(int n) {
+    switch (static_cast<ImageState>(n)) {
+    case ImageState::None:     return QString();
+    case ImageState::Queued:   return QStringLiteral("已存");
+    case ImageState::Rejected: return QStringLiteral("被拒");
+    case ImageState::Failed:   return QStringLiteral("写失败");
+    case ImageState::Purged:   return QStringLiteral("已清理");
+    case ImageState::Gated:    return QStringLiteral("停存");
+    }
+    return QString::number(n);
+}
+
+// 20260927 ZJH 判定：超时（没帧）/ 中止 / OK / NG
+QString verdictText(bool bOk, bool bAborted, bool bHasFrame) {
+    if (!bHasFrame) return QStringLiteral("超时");
+    if (bAborted) return QStringLiteral("中止");
+    return bOk ? QStringLiteral("OK") : QStringLiteral("NG");
+}
+
+// 20260927 ZJH 检查项 JSON 摊成一格：「直径=12.5 mm [12~13] OK; 宽度=— NG」——一行一件，人眼看得懂，也能再切
+QString itemsText(const QString& strJson) {
+    if (strJson.isEmpty()) return QString();
+    QStringList lst;
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        QString s = o.value(QStringLiteral("i")).toString() + QLatin1Char('=');
+        s += o.value(QStringLiteral("v")).isDouble() ? QString::number(o.value(QStringLiteral("v")).toDouble(), 'g', 10) : QStringLiteral("—");
+        if (o.contains(QStringLiteral("u"))) s += QLatin1Char(' ') + o.value(QStringLiteral("u")).toString();
+        if (o.contains(QStringLiteral("lo")) || o.contains(QStringLiteral("hi"))) {
+            s += QStringLiteral(" [%1~%2]")
+                     .arg(o.contains(QStringLiteral("lo")) ? QString::number(o.value(QStringLiteral("lo")).toDouble(), 'g', 10) : QString(),
+                          o.contains(QStringLiteral("hi")) ? QString::number(o.value(QStringLiteral("hi")).toDouble(), 'g', 10) : QString());
+        }
+        s += o.value(QStringLiteral("ok")).toInt() ? QStringLiteral(" OK") : QStringLiteral(" NG");
+        lst << s;
+    }
+    return lst.join(QStringLiteral("; "));
+}
+
+// 20260928 ZJH ④ 不适用的节点摊成一格：「乙:不适用：条件「反面门」没放行（读到「正面」）; 丙:…」——哪一项这一件没检、为什么
+QString skipsText(const QString& strJson) {
+    if (strJson.isEmpty()) return QString();
+    QStringList lst;
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        QString s = o.value(QStringLiteral("n")).toString();
+        if (o.contains(QStringLiteral("e"))) s += QLatin1Char(':') + o.value(QStringLiteral("e")).toString();
+        lst << s;
+    }
+    return lst.join(QStringLiteral("; "));
+}
+
+QString failsText(const QString& strJson) {
+    if (strJson.isEmpty()) return QString();
+    QStringList lst;
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        QString s = o.value(QStringLiteral("n")).toString() + QLatin1Char('(') + o.value(QStringLiteral("st")).toString() + QLatin1Char(')');
+        if (o.contains(QStringLiteral("e"))) s += QLatin1Char(':') + o.value(QStringLiteral("e")).toString();
+        lst << s;
+    }
+    return lst.join(QStringLiteral("; "));
+}
+
+}
+
+QString csvField(const QString& s) {
+    const bool bQuote = s.contains(QLatin1Char(',')) || s.contains(QLatin1Char('"')) || s.contains(QLatin1Char('\n'))
+                        || s.contains(QLatin1Char('\r')) || (!s.isEmpty() && (s.front().isSpace() || s.back().isSpace()));
+    if (!bQuote) return s;
+    QString t = s;
+    t.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    return QLatin1Char('"') + t + QLatin1Char('"');
+}
+
+bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate& dTo, const QString& strStation,
+                      const QString& strFile, QString* pErr, int* pRows) {
+    if (pRows) *pRows = 0;
+    const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
+    if (!QFileInfo::exists(strDbPath)) return fail(QStringLiteral("还没有记录库：%1").arg(strDbPath));
+    if (!dFrom.isValid() || !dTo.isValid() || dFrom > dTo) return fail(QStringLiteral("日期范围不对"));
+    const QString strConn = QStringLiteral("quartz_export_%1").arg(++s_nExportSeq);
+    bool bOk = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), strConn);
+        // 20260927 ZJH 只读打开：导出绝不该改库（也就不会跟写库线程抢写锁）
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+        db.setDatabaseName(strDbPath);
+        if (!db.open()) {
+            const QString strErr = db.lastError().text();
+            db = QSqlDatabase();
+            QSqlDatabase::removeDatabase(strConn);
+            return fail(QStringLiteral("打不开记录库：%1").arg(strErr));
+        }
+        {
+            // 20260928 ZJH ④：「不适用的节点」列是后补的可空列（RecordStore 开库时幂等补，不升 schema）。只读连接不补，
+            // 没补过的老库（本版写库线程还没开过它）照样能导：缺列时选 NULL，CSV 形状不变（新列一律追加在末尾）
+            bool bHasSkips = false;
+            {
+                QSqlQuery qTableInfo(db);   // 20260928 ZJH 不能叫 qInfo：那是 Qt 的日志宏
+                if (qTableInfo.exec(QStringLiteral("PRAGMA table_info(runs)"))) {
+                    while (qTableInfo.next()) {
+                        if (qTableInfo.value(1).toString() == QLatin1String("skips")) bHasSkips = true;
+                    }
+                }
+            }
+            QSqlQuery q(db);
+            q.setForwardOnly(true);   // 20260927 ZJH 几十万行也不整批缓存
+            QString strSql = QStringLiteral(
+                "SELECT ts_ms, station, recipe, part_no, run_seq, ok, aborted, has_frame, total_us, origin, image, image_state, items, fails, %1 "
+                "FROM runs WHERE day >= ? AND day <= ?").arg(bHasSkips ? QStringLiteral("skips") : QStringLiteral("NULL"));
+            if (!strStation.isEmpty()) strSql += QStringLiteral(" AND station = ?");
+            strSql += QStringLiteral(" ORDER BY ts_ms, id");
+            q.prepare(strSql);
+            q.addBindValue(dFrom.toString(QStringLiteral("yyyy-MM-dd")));
+            q.addBindValue(dTo.toString(QStringLiteral("yyyy-MM-dd")));
+            if (!strStation.isEmpty()) q.addBindValue(strStation);
+            if (!q.exec()) {
+                if (pErr) *pErr = QStringLiteral("查询失败：%1").arg(q.lastError().text());
+            } else {
+                QSaveFile f(strFile);
+                if (!f.open(QIODevice::WriteOnly)) {
+                    if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strFile, f.errorString());
+                } else {
+                    f.write("\xEF\xBB\xBF");   // 20260927 ZJH UTF-8 BOM：Excel 认了才不把中文当 GBK 读乱
+                    const QStringList lstHead = {QStringLiteral("时间"), QStringLiteral("工位"), QStringLiteral("方案"), QStringLiteral("件号"),
+                                                 QStringLiteral("序号"), QStringLiteral("判定"), QStringLiteral("耗时ms"), QStringLiteral("来源"),
+                                                 QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点"),
+                                                 QStringLiteral("不适用的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）
+                    f.write((lstHead.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
+                    int nRows = 0;
+                    while (q.next()) {
+                        QStringList lst;
+                        lst << QDateTime::fromMSecsSinceEpoch(q.value(0).toLongLong()).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"));
+                        lst << q.value(1).toString() << q.value(2).toString();
+                        lst << (q.value(3).toLongLong() == 0 ? QString() : q.value(3).toString());
+                        lst << q.value(4).toString();
+                        lst << verdictText(q.value(5).toInt() != 0, q.value(6).toInt() != 0, q.value(7).toInt() != 0);
+                        lst << QString::number(q.value(8).toLongLong() / 1000.0, 'f', 1);
+                        lst << q.value(9).toString() << q.value(10).toString() << imageStateText(q.value(11).toInt());
+                        lst << itemsText(q.value(12).toString()) << failsText(q.value(13).toString());
+                        lst << skipsText(q.value(14).toString());   // 20260928 ZJH ④：不适用的节点及原因（缺列 / 没有时为空）
+                        for (QString& s : lst) s = csvField(s);
+                        f.write((lst.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
+                        ++nRows;
+                    }
+                    if (!f.commit()) {
+                        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strFile, f.errorString());
+                    } else {
+                        if (pRows) *pRows = nRows;
+                        bOk = true;
+                    }
+                }
+            }
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(strConn);
+    return bOk;
+}
+
+}

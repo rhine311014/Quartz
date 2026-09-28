@@ -11,6 +11,8 @@ namespace quartz::ui {
 // 不是红的；而改参后 0.3 s 的自动运行只跑本节点、上游全记成 Skipped——原先这里把它们全算成异常，
 // 提示行写「有 8 个节点异常（预处理：Skipped）」，用户会以为上游全坏了
 bool isNodeAbnormal(const vision::NodeBrief& brief) {
+    // 20260928 ZJH ④-r：跳过却被引擎判了不合格（J1 / J3）算异常——画布上它是红卡片，「M 个节点异常」要同数
+    if (vision::skippedButNg(brief.status, brief.bOk, brief.skipReason)) return true;
     if (brief.status == abi::ToolStatus::Skipped) return false;   // 没跑，不是坏了
     return !(brief.status == abi::ToolStatus::Ok && brief.bOk);
 }
@@ -57,7 +59,11 @@ QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& st
     // 20260925 ZJH A6：「N 个节点」数真跑了的。停用节点与单跑时沿用上轮的上游都是 Skipped，
     // 算进去就是「已跑到 X：9 个节点」而其中 8 个根本没跑
     const QString strCount = QString::number(nRan);
-    const QString strTail;   // 20260916 ZJH 「冻结」按钮已删，原来那句「点「冻结」取消可回到实时」不再有对象
+    // 20260916 ZJH 「冻结」按钮已删，原来那句「点「冻结」取消可回到实时」不再有对象。
+    // 20260927 ZJH ③ P3：尾句改放这一轮的通信小结（「拦下 2 条输出（未发送）」「已发出 1 条（真发）」）——
+    // 画布卡片上拦下的节点是绿色 OK，不说一句用户分不清这一轮到底发没发；没有通信调用时为空
+    const QString strComm = trialOutputsSummary(result.outputs);
+    const QString strTail = strComm.isEmpty() ? QString() : QStringLiteral("；%1").arg(strComm);
     if (!strLocalNode.isEmpty()) {
         QString strText = nAbnormal == 0
             ? QStringLiteral("已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)

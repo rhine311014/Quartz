@@ -70,7 +70,7 @@ qz_station_names(h, buf, need);               /* 再按长度取 */
 | `qz_running` | 方案在不在跑（1/0） | 不是「DLL 活没活」 |
 | `qz_trigger` | 软触发一个工位 | 只对 `trigger.mode = Software` 的工位有效 |
 | `qz_poll_result` | 拉一条结果 | 1 = 取到、0 = 超时内没有、负数 = 错 |
-| `qz_item` | 取第 i 条检查项 | `index` 从 0 到 `item_count - 1` |
+| `qz_item` | 取第 i 条检查项 | `index` 从 0 到 `item_count - 1`；**别按（节点, 名字）去重**——将来一图多件逐个判时，同一节点会有多条同名检查项（2026-09-28 约定） |
 | `qz_release_result` | **放掉一条结果** | 见下面一节，这条最要紧 |
 | `qz_image_info` / `qz_image_copy` | 取图 | 两档，见 §4 |
 | `qz_param_get` / `qz_param_set` | 在线改参 | 不停机改公差 |
@@ -177,6 +177,10 @@ int rc = qz_param_set(h, "工位1", "卡尺", "max", "50.5", err, sizeof(err));
   plugins/cameras/*.dll    ← 相机品牌插件（用真机时）
   （HALCON 运行时按 MVTec 的方式安装，通常在系统 PATH 上）
 ```
+
+**`quartz_host.dll`、`quartz_abi.dll` 与 `plugins/tools/*.dll` 必须是同一次构建的**：算子插件带 ABI 指纹，版本对不上的插件
+在加载时被点名拒绝（日志里写「nAbiVersion 3 != 2」这类原因），工位上用到它的节点装不上。只换 `quartz_host.dll`、插件目录留旧的，
+就会撞上这一条（2026-09-28 起 abi v3）。
 
 `<root>/`（`qz_create` 的第一个参数，可以就是 `<bin>`）下还要有：
 

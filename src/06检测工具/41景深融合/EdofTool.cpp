@@ -17,8 +17,8 @@ QVector<abi::FieldDesc> EdofTool::outputFields() const {
             field("confidence", "置信度图", QMetaType::UnknownType),
             field("usedLayers", "实际用了几层", QMetaType::Int),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {

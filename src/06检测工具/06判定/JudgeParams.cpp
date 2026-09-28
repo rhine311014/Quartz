@@ -17,6 +17,13 @@ const QVector<abi::ParamSpec>& JudgeParams::specs() {
                 if (type == abi::ParamType::Enum) { s.lstEnumText = {QStringLiteral("差值（左−右）"), QStringLiteral("比值（左÷右）")}; s.lstEnumValue = {QStringLiteral("diff"), QStringLiteral("ratio")}; }
                 vec.push_back(s);
             };
+            // 20260928 ZJH ⑤a P4：「多值取法」排在规则组第一行——人从上往下填，先定取法，左字段的候选（选…）才对
+            add("Agg", "多值取法", abi::ParamType::Enum, QStringLiteral("none"));
+            vec.last().lstEnumText = {QStringLiteral("只收单值"), QStringLiteral("每个都在限内"), QStringLiteral("取最小"), QStringLiteral("取最大")};
+            vec.last().lstEnumValue = {QStringLiteral("none"), QStringLiteral("all"), QStringLiteral("min"), QStringLiteral("max")};
+            vec.last().strTip = QStringLiteral("左字段有多个值（一图多件的「分数（全部）」、卡尺阵列的各点值……）时怎么比：每个都在限内——任一个超限就不合格，"
+                                               "值写最差的那一个；取最小 / 取最大——拿那一个比上下限。有没量到的（NaN）或一个值都没有，直接判不合格。"
+                                               "看趋势、做 SPC 用取最小、取最大各一条（每个都在限内的「最差那个」会在上下两侧跳）");
             add("Left", "左字段", abi::ParamType::Text, QString());
             add("Right", "右字段", abi::ParamType::Text, QString());
             add("Op", "运算", abi::ParamType::Enum, QStringLiteral("diff"));
@@ -41,6 +48,7 @@ bool JudgeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         r.dMin = checked.value(key(i, "Min")).toDouble();
         r.dMax = checked.value(key(i, "Max")).toDouble();
         r.strName = checked.value(key(i, "Name")).toString();
+        r.strAgg = checked.value(key(i, "Agg")).toString();   // 20260928 ZJH ⑤a P4
     }
     return true;
 }
@@ -50,6 +58,7 @@ void JudgeParams::toJson(QJsonObject& o) const {
         const JudgeRule& r = m_rules[static_cast<size_t>(i)];
         o.insert(key(i, "Left"), r.strLeft); o.insert(key(i, "Right"), r.strRight); o.insert(key(i, "Op"), r.strOp);
         o.insert(key(i, "Min"), r.dMin); o.insert(key(i, "Max"), r.dMax); o.insert(key(i, "Name"), r.strName);
+        o.insert(key(i, "Agg"), r.strAgg);   // 20260928 ZJH ⑤a P4：漏了 toJson 的表现是一存盘再打开就退回「只收单值」
     }
 }
 void JudgeParams::fromJson(const QJsonObject& o) {

@@ -26,6 +26,10 @@ public:
     Role    role() const { return m_role; }
     bool    can(Capability cap) const { return roleHas(m_role, cap); }
     bool    require(Capability cap);   // can → true；否则提权（没注入 → false）
+    // 20260927 ZJH ③ P3（试跑真发）：**不管当前角色有没有这个能力，都强制再验一次身份**（弹登录框）。给「打开试跑真发」
+    // 这类会真写 PLC 的开关用：调机态里的人都有编辑流程能力，require 永远直接放行、从不问口令——工程师走开留下的
+    // 开关谁都能按。登录成功且登上的账号有这个能力才返回真；没注入提权函数 → false
+    bool    reconfirm(Capability cap);
 
 signals:
     void userChanged(const QString& strUser, quartz::ui::Role role);

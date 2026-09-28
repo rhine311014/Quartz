@@ -20,12 +20,31 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         // 当成 NG 会让"勾掉一个暂时不用的检查项"直接把整条流程判废，那就没人敢用这个勾选框了。
         // 与 Timeout/Failed 的分别正在这里：那两个是"本该跑却没跑成"，这个是"本就不该跑"。
         // 它也不写 ok 键（算子没跑过），所以下面那句 hasScalar 分支天然不会把它改掉
+        // 20260927 ZJH ④ J1 例外：**停用的判定**由引擎写了 ok=false（FlowEngine.cpp 跳过出口），下面那句照常把它读成不合格——
+        // 口径只在引擎一处定，这里不另加判定特例（加了反而会与发送结果 {result} 读表的口径分叉）
         bool bNodeOk = nr.status == abi::ToolStatus::Ok || nr.status == abi::ToolStatus::Skipped;
         if (table.hasScalar(strOkKey)) { const QVariantList lst = table.scalar(strOkKey); bNodeOk = bNodeOk && !lst.isEmpty() && lst.first().toBool(); }
         // 20260904 ZJH 终审 I3：bNodeOk 提到 push 之前算，随 NodeBrief 一起存给界面（RailBar 要靠它区分「NG」与「合格」）
         // 20260914 ZJH M0-T2（U-07）：把 nr.strErr 一起带上。这一跳从前是断的——错误原因一路捕获到
         // NodeReport 就停在内核里，界面只看得到一个红点、看不到「为什么」，现场只能去翻日志文件
-        pack.nodes.push_back({nr.strName, nr.status, nr.nUs, bNodeOk, nr.strErr});
+        // 20260927 ZJH ④：改成按字段名赋值。原来的位置初始化 {名, 状态, 耗时, ok, 错误} 在尾部加了 skipReason 之后照样编得过，
+        // 只是它会静默停在 None——评审点名的坑，用例 TestDisplayPack「跳过原因原样送进简报」钉住
+        NodeBrief brief;
+        brief.strNode = nr.strName;
+        brief.status = nr.status;
+        brief.nUs = nr.nUs;
+        brief.bOk = bNodeOk;
+        brief.strError = nr.strErr;
+        brief.skipReason = nr.skipReason;
+        // 20260927 ZJH ④：条件节点（表里有 <节点>.branch，保留字段名，只有条件输出它）带上放行结论与读到的值
+        const QString strBranchKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldBranch));
+        if (nr.status != abi::ToolStatus::Skipped && table.hasScalar(strBranchKey)) {
+            const QVariantList lstBranch = table.scalar(strBranchKey);
+            brief.nGate = (!lstBranch.isEmpty() && lstBranch.first().toBool()) ? 1 : 2;
+            const QVariantList lstText = table.scalar(abi::ResultTable::keyOf(nr.strName, QStringLiteral("sourceText")));
+            brief.strGateValue = lstText.isEmpty() ? QString() : lstText.first().toString();
+        }
+        pack.nodes.push_back(brief);
         for (abi::CheckItem it : abi::checkItemsFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldItems))))) { it.strNode = nr.strName; pack.items.push_back(it); }
         for (abi::OverlayItem ov : abi::overlaysFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOverlay))))) { ov.strNode = nr.strName; pack.overlays.push_back(ov); }
         // 20260908 ZJH 判定节点识别原来靠 m_pFlow->tools.find(...)->typeName()=="Judge"（需要工具实例）；

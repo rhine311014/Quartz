@@ -15,8 +15,8 @@ QVector<abi::FieldDesc> EdgeImageTool::outputFields() const {
             field("edgeRatio", "边缘占比", QMetaType::Double),
             field("maxAmp", "最大幅值", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus EdgeImageTool::run(abi::ToolContext& ctx) {

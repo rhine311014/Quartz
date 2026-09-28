@@ -5,6 +5,10 @@
 //   ③ 写失败要**计数可见**，且不影响后续条目；
 //   ④ 停机时在途的要**排空写完**，而不是像显示那样丢掉；
 //   ⑤ 两种溢出策略的**对照**：同一批输入，RejectNewest 丢的是最晚的、DropOldest 丢的是最早的。
+//   ⑥–⑧ 20260927 ZJH ① P0：三个可选钩子（线程起来 / 排空空闲 / 线程退出）——都在工作线程上、排空即提交、
+//      没写过不叫空闲、钩子抛异常不带走线程、start 之后再设不收；
+//   ⑨ 20260927 ZJH 评审：排空超时放弃的每一条都回报（锁外），退出钩子知道超时了，排空时的空闲钩子知道在排空；
+//   ⑩ 20260927 ZJH 评审 v2（R12）：预留格只给 submitReserved 用——普通条目塞满队列后，回报类条目仍有位置。
 #include "AsyncSink.h"
 #include <doctest/doctest.h>
 #include <QElapsedTimer>
@@ -12,6 +16,10 @@
 #include <QString>
 #include <QThread>
 #include <QVector>
+#include <atomic>      // 20260927 ZJH ① P0：钩子用例计数
+#include <stdexcept>   // 20260927 ZJH ① P0：钩子抛异常用例
+#include <thread>      // 20260927 ZJH ① P0：钩子所在线程
+#include <algorithm>   // 20260927 ZJH 评审：放弃回报用例排序
 
 using namespace quartz::foundation;
 
@@ -186,4 +194,182 @@ TEST_CASE("落盘出口 ⑤: 两种溢出策略的对照——丢最晚的 vs �
     CHECK(vecReject.last() < nTotal - 1);
     // 丢最旧：保住的是**最晚**那几条
     CHECK(vecDrop.last() == nTotal - 1);
+}
+
+// 20260927 ZJH ① P0：三个钩子的判据。写库要靠它们在同一条线程上建连接、攒批提交、关连接——
+// 线程不对，Qt 的 QSqlDatabase 会报跨线程告警甚至崩；空闲不提交，停线期间进程一崩最后一批就丢了
+namespace {
+struct HookLog {
+    mutable QMutex                 m;
+    QVector<std::thread::id>       vecIds;     // 每次钩子 / 写函数被调时所在线程
+    int                            nStart = 0, nIdle = 0, nExit = 0, nWrites = 0;
+    QVector<QString>               vecOrder;   // 事件顺序：start / write / idle / exit
+    void note(const QString& str) {
+        QMutexLocker l(&m);
+        vecIds << std::this_thread::get_id();
+        vecOrder << str;
+        if (str == QStringLiteral("start")) ++nStart;
+        else if (str == QStringLiteral("idle")) ++nIdle;
+        else if (str == QStringLiteral("exit")) ++nExit;
+        else ++nWrites;
+    }
+    int idle() const { QMutexLocker l(&m); return nIdle; }
+};
+}
+
+TEST_CASE("落盘出口 ⑥: 三个钩子都在工作线程上；排空即叫空闲；退出前补提交再叫退出") {
+    HookLog log;
+    AsyncSink<int>::Config cfg;
+    cfg.nCapacity = 64;
+    AsyncSink<int> sink(cfg, [&log](const int&, QString*) {
+        QThread::msleep(3);
+        log.note(QStringLiteral("write"));
+        return true;
+    });
+    AsyncSink<int>::Hooks hooks;
+    hooks.fnThreadStart = [&log] { log.note(QStringLiteral("start")); };
+    hooks.fnIdle = [&log](bool) { log.note(QStringLiteral("idle")); };
+    hooks.fnThreadExit = [&log](bool) { log.note(QStringLiteral("exit")); };
+    sink.setHooks(hooks);
+    REQUIRE(sink.start());
+
+    for (int i = 0; i < 5; ++i) REQUIRE(sink.submit(i));
+    // 20260927 ZJH 不 stop 也必须等到空闲钩子——这正是「停线几小时也不丢最后一批」的那条保证
+    REQUIRE(waitUntil([&log] { return log.idle() >= 1; }, 5000));
+    sink.stop();
+
+    QMutexLocker l(&log.m);
+    REQUIRE(log.vecOrder.size() >= 7);
+    CHECK(log.nStart == 1);
+    CHECK(log.nExit == 1);
+    CHECK(log.nWrites == 5);
+    CHECK(log.nIdle >= 1);
+    CHECK(log.nIdle <= 5);                                       // 排空才叫，不是每条都叫
+    CHECK(log.vecOrder.first() == QStringLiteral("start"));     // 先起
+    CHECK(log.vecOrder.last() == QStringLiteral("exit"));       // 最后退
+    // 20260927 ZJH 退出之前最后一件事若是写，那一批就没提交——退出钩子前一个事件必须是空闲（或空闲之后再没写过）
+    const int nLastWrite = log.vecOrder.lastIndexOf(QStringLiteral("write"));
+    const int nLastIdle = log.vecOrder.lastIndexOf(QStringLiteral("idle"));
+    CHECK(nLastIdle > nLastWrite);
+    // 20260927 ZJH 全部在同一条线程上，且不是提交方（本测试线程）
+    const std::thread::id idWorker = log.vecIds.first();
+    CHECK(idWorker != std::this_thread::get_id());
+    for (const std::thread::id& id : log.vecIds) CHECK(id == idWorker);
+}
+
+TEST_CASE("落盘出口 ⑦: 一条都没写过不叫空闲；钩子抛异常不带走工作线程") {
+    SUBCASE("没写过") {
+        HookLog log;
+        AsyncSink<int> sink(AsyncSink<int>::Config{}, [](const int&, QString*) { return true; });
+        AsyncSink<int>::Hooks hooks;
+        hooks.fnThreadStart = [&log] { log.note(QStringLiteral("start")); };
+        hooks.fnIdle = [&log](bool) { log.note(QStringLiteral("idle")); };
+        hooks.fnThreadExit = [&log](bool) { log.note(QStringLiteral("exit")); };
+        sink.setHooks(hooks);
+        REQUIRE(sink.start());
+        QThread::msleep(30);
+        sink.stop();
+        QMutexLocker l(&log.m);
+        CHECK(log.nStart == 1);
+        CHECK(log.nIdle == 0);   // 没有要提交的就别叫——写库的空闲提交会白开一个空事务
+        CHECK(log.nExit == 1);
+    }
+    SUBCASE("钩子抛异常") {
+        Recorder rec;
+        std::atomic<int> nExit{0};
+        AsyncSink<int> sink(AsyncSink<int>::Config{}, [&rec](const int& n, QString*) { rec.add(n); return true; });
+        AsyncSink<int>::Hooks hooks;
+        hooks.fnIdle = [](bool) { throw std::runtime_error("commit failed"); };
+        hooks.fnThreadExit = [&nExit](bool) { ++nExit; };
+        sink.setHooks(hooks);
+        REQUIRE(sink.start());
+        REQUIRE(sink.submit(1));
+        REQUIRE(waitUntil([&rec] { return rec.count() == 1; }, 3000));
+        QThread::msleep(20);          // 让空闲钩子抛一次
+        REQUIRE(sink.submit(2));      // 线程还活着才收得下、写得出
+        REQUIRE(waitUntil([&rec] { return rec.count() == 2; }, 3000));
+        sink.stop();
+        CHECK(nExit.load() == 1);     // 空闲钩子抛过异常，退出钩子照样调到（写库在这里关连接）
+    }
+}
+
+TEST_CASE("落盘出口 ⑧: 线程起来之后再设钩子无效（start 之前设才算）") {
+    std::atomic<int> nIdle{0};
+    Recorder rec;
+    AsyncSink<int> sink(AsyncSink<int>::Config{}, [&rec](const int& n, QString*) { rec.add(n); return true; });
+    REQUIRE(sink.start());
+    AsyncSink<int>::Hooks hooks;
+    hooks.fnIdle = [&nIdle](bool) { ++nIdle; };
+    sink.setHooks(hooks);   // 20260927 ZJH 晚了：工作线程无锁读钩子，这时改是数据竞争，所以直接不收
+    REQUIRE(sink.submit(1));
+    REQUIRE(waitUntil([&rec] { return rec.count() == 1; }, 3000));
+    sink.stop();
+    CHECK(nIdle.load() == 0);
+}
+
+TEST_CASE("落盘出口 ⑨: 排空超时放弃的逐条回报；钩子知道在排空、知道超时了") {
+    Recorder rec;
+    AsyncSink<int>::Config cfg;
+    cfg.nCapacity = 64;
+    cfg.nDrainMs = 150;   // 每条写 60 ms，排空只给 150 ms：一定放弃一批
+    AsyncSink<int> sink(cfg, [&rec](const int& n, QString*) {
+        QThread::msleep(60);
+        rec.add(n);
+        return true;
+    });
+    QMutex m;
+    QVector<int> vecAbandoned;
+    QVector<bool> vecIdleDraining;
+    std::atomic<int> nExitOverdue{-1};
+    std::thread::id idAbandon;
+    AsyncSink<int>::Hooks hooks;
+    hooks.fnIdle = [&](bool bDraining) { QMutexLocker l(&m); vecIdleDraining << bDraining; };
+    hooks.fnThreadExit = [&](bool bOverdue) { nExitOverdue = bOverdue ? 1 : 0; };
+    hooks.fnAbandon = [&](int& n) { QMutexLocker l(&m); vecAbandoned << n; idAbandon = std::this_thread::get_id(); };
+    sink.setHooks(hooks);
+    REQUIRE(sink.start());
+    for (int i = 0; i < 20; ++i) REQUIRE(sink.submit(i));
+    sink.stop();
+
+    const AsyncSink<int>::Stats st = sink.stats();
+    QMutexLocker l(&m);
+    INFO("written=" << st.nWritten << " abandoned=" << st.nAbandoned);
+    REQUIRE(st.nAbandoned > 0);
+    CHECK(static_cast<quint64>(vecAbandoned.size()) == st.nAbandoned);   // 放弃几条就回报几条
+    CHECK(st.nWritten + st.nAbandoned == 20);
+    // 20260927 ZJH 回报的是**没写的那几条**：与写成功的集合不相交，合起来正好 0..19
+    QVector<int> vecAll = rec.snapshot() + vecAbandoned;
+    std::sort(vecAll.begin(), vecAll.end());
+    REQUIRE(vecAll.size() == 20);
+    for (int i = 0; i < 20; ++i) CHECK(vecAll[i] == i);
+    CHECK(idAbandon != std::this_thread::get_id());   // 工作线程上调，不是 stop() 的调用方
+    CHECK(nExitOverdue.load() == 1);                 // 退出钩子知道超时了（写库据此只做尽力而为的收尾）
+    REQUIRE_FALSE(vecIdleDraining.isEmpty());
+    CHECK(vecIdleDraining.last());                   // 退出前补的那次空闲知道在排空（写库据此跳过修剪）
+}
+
+TEST_CASE("落盘出口 ⑩: 预留格只给 submitReserved 用；普通提交塞满后回报仍有位置") {
+    std::atomic<bool> bRelease{false};
+    Recorder rec;
+    AsyncSink<int>::Config cfg;
+    cfg.nCapacity = 2;
+    cfg.nReserve = 2;
+    AsyncSink<int> sink(cfg, [&bRelease, &rec](const int& n, QString*) {
+        while (!bRelease.load()) QThread::msleep(1);   // 20260927 ZJH 卡住写函数，队列才会满
+        rec.add(n);
+        return true;
+    });
+    REQUIRE(sink.start());
+    REQUIRE(sink.submit(1));
+    REQUIRE(waitUntil([&sink] { return sink.depth() == 0; }, 3000));   // 1 已被工作线程取走、卡在写函数里
+    REQUIRE(sink.submit(2));
+    REQUIRE(sink.submit(3));
+    CHECK_FALSE(sink.submit(4));          // 普通格满了：拒
+    CHECK(sink.submitReserved(5));        // 预留格还有两个
+    CHECK(sink.submitReserved(6));
+    CHECK_FALSE(sink.submitReserved(7));  // 预留格也满了照样拒（绝不阻塞）
+    bRelease = true;
+    sink.stop();
+    CHECK(rec.snapshot() == QVector<int>({1, 2, 3, 5, 6}));
+    CHECK(sink.stats().nRejected == 2);
 }

@@ -39,7 +39,10 @@ struct FramePoolInputs {
     // 把它们算进去等于白占内存——HC1 的四档压测就是这个场景，池峰值只有 1 块
     bool bGuiHolders      = true;
     bool bDisplayOutlet   = false;  // HC2 显示出口是否启用
-    int  nPersistCapacity = 0;      // HC3 落盘出口队列容量，0 = 未启用
+    // 20260913 ZJH HC3 落盘出口队列容量，0 = 未启用
+    // 20260927 ZJH ① 结果落库（设计修订 v2 R6/R8）：改成**本相机在途上限 K**——出口按相机限在途（排队的 + 正在写的，
+    // 令牌在池块归还之后才放），所以这台相机被出口扣住的块数恰好是 K，不再是「队列 + 正在写 1」。0 = 未启用
+    int  nPersistInFlight = 0;
 };
 
 struct FramePoolPlan {

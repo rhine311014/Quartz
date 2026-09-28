@@ -4,6 +4,10 @@
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
+#include "ScopedAuditActor.h"   // 20260927 ZJH ③ P3：系统复位「试跑真发」时审计记在「系统」名下
+#include "Audit.h"              // 20260927 ZJH ③ P3：开关的开 / 关留痕；派工时抄操作人
+#include <QElapsedTimer>        // 20260927 ZJH ③ P3：退出前等在途真发做完
+#include <QThread>              // 20260927 ZJH ③ P3：同上（事件循环已停，只能睡着等）
 #include "EditorKeys.h"  // 20260925 ZJH A4：快捷键的唯一出处
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
@@ -475,8 +479,20 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 或者把这个节点删了——那时都不该跑。直接走 runLocal，**不走 onRunOnlyNode**：后者会先抢一下焦点
         // 提交输入框（R4），自动路径上用户可能正在下一个框里打字
         if (!m_bLocalResult || m_strAutoRunNode.isEmpty() || !m_model.flow().node(m_strAutoRunNode)) return;
-        runLocal(QString(), m_strAutoRunNode);
+        runLocal(QString(), m_strAutoRunNode);   // 20260927 ZJH ③ P3：来源缺省 Auto——自动重跑永远只拦截，哪怕「试跑真发」开着
     });
+
+    // 20260927 ZJH ③ P3：「试跑真发」。开关只发「想要」，状态由这里回写；10 分钟没有真发自动关（与闲置登出设置无关——
+    // 那个缺省是关的，工程师走开留下的开关不能一直待发）；开着时每秒刷一次芯片上的链路状态
+    connect(m_pToolBar, &EditorToolBar::liveToggleRequested, this, &FlowEditController::onLiveToggleRequested);
+    m_pLiveDisarm = new QTimer(this);
+    m_pLiveDisarm->setSingleShot(true);
+    m_pLiveDisarm->setInterval(10 * 60 * 1000);
+    connect(m_pLiveDisarm, &QTimer::timeout, this, [this] { resetTrialSend(QStringLiteral("超时撤防：10 分钟没有真发")); });
+    m_pLiveStatusTimer = new QTimer(this);
+    m_pLiveStatusTimer->setInterval(1000);
+    connect(m_pLiveStatusTimer, &QTimer::timeout, this, &FlowEditController::refreshLiveStatus);
+    m_pToolBar->setLiveSwitchAvailable(false, QStringLiteral("这台机器没有接通试跑真发"));   // setTrialComm 注入之后才可用
 
     // 20260909 ZJH U1-d Task 6：预览条在编辑器里只剩「冻结」这一条信号。删掉的是三组：
     //   ① roiAccept / roiCancel（确定/取消按钮 → endRoiEdit）——按钮已藏，本窗口也不再有 ROI 编辑可结束；
@@ -787,8 +803,22 @@ void FlowEditController::refreshResultView() {
     }
     QVector<abi::FieldDesc> vecFields;
     if (auto pTool = m_registry.create(pNode->strType)) vecFields = pTool->outputFields();   // 临时实例问输出声明
-    m_pResult->showRows(m_strPreviewNode, nodeResultRows(m_strPreviewNode, vecFields, m_mapLastScalars),
-                        !m_mapLastScalars.isEmpty());
+    QVector<NodeResultRow> vecRows = nodeResultRows(m_strPreviewNode, vecFields, m_mapLastScalars);
+    // 20260927 ZJH ③ P3：这个节点这一轮经通信出口的调用，逐条列在输出后面——拦下的报文 / 字表在这里看得见（「本来要发什么」），
+    // 画布卡片上拦下的节点是绿色 OK，结果页是唯一逐条看内容的地方
+    for (const TrialOutput& out : m_vecLastOutputs) {
+        if (out.strNode != m_strPreviewNode) continue;
+        NodeResultRow row;
+        row.strField = QStringLiteral("通信");
+        row.strDisplay = out.kind == TrialOutput::Kind::SendBytes ? QStringLiteral("发报文")
+                       : out.kind == TrialOutput::Kind::WriteWords ? QStringLiteral("写 PLC")
+                                                                   : QStringLiteral("读 PLC");
+        row.strType = !out.bOk ? QStringLiteral("失败") : (out.bLive ? QStringLiteral("真发") : QStringLiteral("拦下"));
+        row.strValue = describeTrialOutput(out);
+        row.bHasValue = true;
+        vecRows.push_back(row);
+    }
+    m_pResult->showRows(m_strPreviewNode, vecRows, !m_mapLastScalars.isEmpty() || !m_vecLastOutputs.isEmpty());
 }
 
 void FlowEditController::scheduleAutoRun(const QString& strNode) {
@@ -802,7 +832,10 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
 
 void FlowEditController::loadStation(const QString& strStation) {
     m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：换工位 / 换型重载 / 丢弃草稿都走这里，被拦下的那次提交属于旧的那份
+    // 20260927 ZJH ③ P3：真的换了工位才复位「试跑真发」（同工位重载——点「编辑流程」、丢弃草稿——不算，免得每次都记一条审计）
+    if (!m_strStation.isEmpty() && strStation != m_strStation) resetTrialSend(QStringLiteral("切工位"));
     m_mapLastScalars.clear();   // 20260925 ZJH B2：上一站的试跑值不属于这一站（「选…」与「结果」页都不该再显示它）
+    m_vecLastOutputs.clear();   // 20260927 ZJH ③ P3：上一站的通信记录不属于这一站
     // 20260907 ZJH 修复轮 1（I5）：真的换工位（不是同工位重载）之前，若上一个工位还欠一次运行重建，先说
     // 一句再把标志清掉——它说的是"那个工位的运行没跟上"，新工位的按钮态不该继承它。同工位重载（关窗
     // 丢弃、openStation 回到本工位）不动标志：那一份重建仍然欠着，按钮该继续亮
@@ -992,15 +1025,15 @@ void FlowEditController::onApplyClicked() {
 QVector<vision::RefIssue> FlowEditController::newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const {
     // 方案现行流程里本来就有的错误不算（原有的每挪一次卡片都问，用户很快会无脑点「是」）——换成草稿名再比。
     // 20260927 ZJH ② 复查 C2/C8：比的是「之前就是错误」，之前只是提示（持有者停用）的升成错误算新引入
-    QVector<vision::RefIssue> vecBefore;
-    if (pLiveDef) {
-        for (vision::RefIssue issue : vision::checkNodeRefs(pLiveDef->flow, m_registry)) {
-            issue.strNode = m_model.curNameOf(issue.strNode);
-            if (!issue.strTargetNode.isEmpty()) issue.strTargetNode = m_model.curNameOf(issue.strTargetNode);
-            vecBefore.push_back(issue);
-        }
+    // 20260927 ZJH ② 复查 R3：换名改成「整份流程按改名映射改写后再体检」（newRefErrorsAgainstLive）——原先只换持有者 / 目标两个名字，
+    // 出问题那一项的原文还是方案名，给本就写坏的项所在节点改名后老问题被当成新问题
+    if (!pLiveDef) return vision::newRefErrors({}, vision::checkNodeRefs(flowToApply, m_registry));   // 方案里没有这个工位：全算新的
+    vision::NodeNameMap mapLiveToCur;   // 方案名 → 草稿名（只收改过名的）
+    for (const vision::FlowNode& node : pLiveDef->flow.nodes) {
+        const QString strCur = m_model.curNameOf(node.strName);
+        if (strCur != node.strName) mapLiveToCur.insert(node.strName, strCur);
     }
-    return vision::newRefErrors(vecBefore, vision::checkNodeRefs(flowToApply, m_registry));
+    return vision::newRefErrorsAgainstLive(pLiveDef->flow, mapLiveToCur, flowToApply, m_registry);
 }
 
 bool FlowEditController::confirmRefIssuesBeforeApply() {
@@ -1269,7 +1302,7 @@ void FlowEditController::onTrialRunClicked() {
     // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
     // SoftTriggerFn、发一次软触发再等产线把结果送回来"的逻辑，整段删除——用户的诉求是"我改了参数，现在就想
     // 看这条流程跑出来什么"，那与工位是什么触发模式、产线跑没跑都无关。空串 = 不截断，整条跑到底
-    runLocal(QString());
+    runLocal(QString(), QString(), false, TrialOrigin::User);   // 20260927 ZJH ③ P3：用户手点——「试跑真发」开着时可以真发
 }
 
 void FlowEditController::onRunToNode(const QString& strNode) {
@@ -1280,7 +1313,7 @@ void FlowEditController::onRunToNode(const QString& strNode) {
     if (strNode.isEmpty()) return;
     // 20260926 ZJH P3 复查 R12/R13：目标节点的选中在 runLocal 过完全部闸门之后才换（见那里）——原先在这里先换，
     // 请求被忙态拒掉时选中已经换了，Y 跑完又按 Y 回写预览，三处不同源
-    runLocal(strNode, QString(), true);   // 20260926 ZJH R14：用户点出来的入口，要换选中
+    runLocal(strNode, QString(), true, TrialOrigin::User);   // 20260926 ZJH R14：用户点出来的入口，要换选中；20260927 ZJH ③ P3：手点
 }
 
 void FlowEditController::onRunOnlyNode(const QString& strNode) {
@@ -1288,10 +1321,10 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
     if (strNode.isEmpty()) return;
-    runLocal(QString(), strNode, true);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换
+    runLocal(QString(), strNode, true, TrialOrigin::User);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换；20260927 ZJH ③ P3：手点
 }
 
-void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget) {
+void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin) {
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -1319,6 +1352,11 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
     req.pFrame       = m_pPreview->view()->currentFrame();
     req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
+    req.strCalibration = pDef ? pDef->strCalibration : QString();   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
+    // 20260927 ZJH ③ P3：这一轮的通信安排。拦截模式（缺省）：写 / 发按产线口径校验后拦下、读不给占位值；只有用户手点 +
+    // 「试跑真发」开着 + 产线停着 + 不是从机时才把试跑自有池放进去（makeTrialPlan / decideTrialComm）。操作人在派工这一刻抄下
+    req.comm = makeTrialPlan(origin, m_fnTrialDryRun, m_pLive, m_pLiveGate, m_fnProductionRunning && m_fnProductionRunning(),
+                             m_bSlaveProcess, foundation::Audit::user());
     // 20260909 ZJH 修复轮 1（M4）：空流程闸门挪到这里，判的是 **req.flow**（真正要跑的那一份）而不是
     // m_model.flow()（纯草稿）。两者在 flowForApply 之后未必同形，判 A 跑 B 是一处会静默走样的地方；
     // 挪到组完请求之后，判的与跑的是同一个对象。空流程过得了 validate 也真能"跑完"，会报出一句
@@ -1353,9 +1391,10 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     // 20260909 ZJH U1-d 终审修复波（I3）：sticky——本地执行可能要跑几十秒（形状匹配训练秒级起步），原先这句
     // 提示走两参 setHint，5 秒自清，用户还没等到结果提示已经先消失，只剩一个灰按钮，像卡死。收尾（下面
     // onLocalRunFinished 里的三处 setHint）仍用两参版本、恢复自动清空——那才是"这次动作已经结束"该有的样子
-    const QString strRunningHint = !strOnly.isEmpty()      ? QStringLiteral("只运行「%1」…").arg(strOnly)
-                                 : strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
-                                                          : QStringLiteral("运行到「%1」…").arg(strStopAfter);
+    const QString strRunningHint = (!strOnly.isEmpty()      ? QStringLiteral("只运行「%1」…").arg(strOnly)
+                                  : strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
+                                                           : QStringLiteral("运行到「%1」…").arg(strStopAfter))
+                                 + (req.comm.pLive ? QStringLiteral("（真发）") : QString());   // 20260927 ZJH ③ P3：这一轮会真发就说出来
     m_pToolBar->setHint(strRunningHint, false, true);
     m_pLocalRunner->start(req);
 }
@@ -1363,12 +1402,24 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
 void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
     // 20260909 ZJH 无论成败，按钮先恢复：这一句放在所有分支之前，任何一条提前 return 都不会把按钮永远禁死
     m_pToolBar->setTrialRunEnabled(true);
+    // 20260927 ZJH ③ P3：这一轮真发出去了几条（写 / 发，读不算）。排在作废判断之前——结果作废，字照样已经发出去了：
+    // 撤防计时重新算 10 分钟（有人在用），作废时也要说一句（审计已在工作线程上当场写过）
+    int nLiveSent = 0;
+    for (const TrialOutput& out : result.outputs) {
+        if (out.bLive && out.kind != TrialOutput::Kind::ReadWords) ++nLiveSent;
+    }
+    if (nLiveSent > 0 && m_pLive) m_pLiveDisarm->start();
     // 20260909 ZJH 修复轮 1（I2）：陈旧结果整条丢弃。本地运行是异步的，派工到结果回来之间用户来得及换工位、
     // 点「应用到运行」——那些动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一份**拓扑/工位，
     // 画到当前画布上就是假信息，还会把 m_bLocalResult 重新置真、从此永久挡住实时记录。排在恢复按钮之后：
     // 按钮该恢复是无条件的（这次派工确实结束了），丢弃的只是"把结果画出来"这件事。丢弃不写提示区——
     // 那里此刻摆的是换工位/应用留下的最新结论，被一句过期的试跑结果盖掉反而误导
     if (m_nPendingEpoch != m_nLocalEpoch) {
+        // 20260927 ZJH ③ P3：作废但真发过——不管提示区挂着什么都要说：用户看不到这次结果，最容易以为「什么都没发生」
+        if (nLiveSent > 0) {
+            m_pToolBar->setHint(QStringLiteral("上一次试跑的结果已作废，但期间已真发 %1 条（见审计）").arg(nLiveSent), true);
+            return;
+        }
         // 20260926 ZJH P3 复查 R15：唯一的例外——作废是跑的途中**改名**造成的、且之后没有别的作废（世代还停在改名那一格）。
         // 改名不像换工位 / 应用会自己写一句结论，提示区此刻还挂着 sticky 的「运行到「X」…」，不说一句就一直挂着
         if (m_nLocalEpoch == m_nRenameStaleEpoch)
@@ -1395,6 +1446,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    m_vecLastOutputs = result.outputs;   // 20260927 ZJH ③ P3：「结果」页按节点列这一轮的通信记录
     refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
     refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
@@ -1651,6 +1703,123 @@ void FlowEditController::logNewRefErrors(const QVector<vision::RefIssue>& vecNew
     for (const vision::RefIssue& issue : vecNew) {
         QZ_LOGW("引用体检", QStringLiteral("%1：应用引入 %2（错误）").arg(m_strStation, vision::describeRefIssue(issue, flowApplied, m_registry)));
     }
+}
+
+void FlowEditController::setTrialComm(TrialDryRunFn fnDryRun, TrialLiveOpenFn fnOpenLive, std::function<bool()> fnProductionRunning,
+                                      bool bSlaveProcess) {
+    m_fnTrialDryRun = std::move(fnDryRun);
+    m_fnTrialOpenLive = std::move(fnOpenLive);
+    m_fnProductionRunning = std::move(fnProductionRunning);
+    m_bSlaveProcess = bSlaveProcess;
+    // 开关可用性：从机一律不给（它的流程由主机推送，本机不对外发）；没接通真通道也不给
+    if (m_bSlaveProcess) m_pToolBar->setLiveSwitchAvailable(false, QStringLiteral("从机不做试跑真发：它的流程由主机推送"));
+    else if (!m_fnTrialOpenLive) m_pToolBar->setLiveSwitchAvailable(false, QStringLiteral("这台机器没有接通试跑真发"));
+    else m_pToolBar->setLiveSwitchAvailable(true, QString());
+}
+
+void FlowEditController::onLiveToggleRequested(bool bWant) {
+    if (!bWant) {   // 想关：立即关（人手关的，审计记在他头上）
+        closeTrialSend(QStringLiteral("手动关闭"), false);
+        return;
+    }
+    if (m_pLive) {   // 已经开着（按钮态被别处改过？）：只把显示对齐
+        refreshLiveStatus();
+        return;
+    }
+    // 打开前的闸门，按代价从小到大：
+    if (!m_fnTrialOpenLive || m_bSlaveProcess) {
+        m_pToolBar->setHint(m_bSlaveProcess ? QStringLiteral("从机不做试跑真发：它的流程由主机推送") : QStringLiteral("这台机器没有接通试跑真发"), true);
+        return;
+    }
+    if (m_pLocalRunner->busy()) {   // 在途那一轮用的是开关之前的安排：等它跑完，别叠出两套连接
+        m_pToolBar->setHint(QStringLiteral("试跑进行中，等它跑完再打开试跑真发"), true);
+        return;
+    }
+    if (m_fnProductionRunning && m_fnProductionRunning()) {   // 产线在跑：试跑池与产线池会对同一台 PLC 各连一条
+        m_pToolBar->setHint(QStringLiteral("产线正在运行：先停线再打开试跑真发（试跑与产线会对同一台 PLC 各连一条）"), true);
+        return;
+    }
+    // 强制再验一次身份：调机态里的人都有编辑流程能力，require 从不问口令——工程师走开留下的界面谁都能点
+    if (!PermGuard::instance().reconfirm(Capability::EditFlow)) {
+        m_pToolBar->setHint(QStringLiteral("没有确认身份，试跑真发没有打开"), true);
+        return;
+    }
+    // 父窗口按项目惯例：控制器看不见时（窗口收敛后它不显示）用当前活动窗口，别把框压在看不见的窗口后面
+    QWidget* pParent = isVisible() ? static_cast<QWidget*>(this) : QApplication::activeWindow();
+    const auto answer = QMessageBox::question(
+        pParent, QStringLiteral("Quartz"),
+        QStringLiteral("打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。\n\n"
+                       "· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；\n"
+                       "· 只走能主动去连的主站通道，从站与监听型主站不开监听；\n"
+                       "· 产线启动、换型、换人、退出调机、切工位，或 10 分钟没有真发，都会自动关闭。\n\n"
+                       "确定打开吗？"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);   // 缺省「否」：回车不会误开
+    if (answer != QMessageBox::Yes) {
+        m_pToolBar->setHint(QStringLiteral("试跑真发没有打开"), false);
+        return;
+    }
+    // 同步起池、等首连（每条通道最多约 2.5 s，连接超时已钳到 2000）：给等待光标，别让人以为卡死了
+    QString strErr;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const TrialLiveHandle handle = m_fnTrialOpenLive(&strErr);
+    QApplication::restoreOverrideCursor();
+    if (!handle.pAccess) {
+        m_pToolBar->setHint(QStringLiteral("试跑真发没有打开：%1").arg(strErr), true);
+        return;
+    }
+    m_pLive = handle.pAccess;
+    m_fnLiveStatus = handle.fnStatus;
+    m_pLiveGate = std::make_shared<TrialLiveGate>();   // 这一次打开的撤销令牌
+    m_pLastLiveGate = m_pLiveGate;                     // 退出时等它
+    m_strLiveOwner = PermGuard::instance().user();     // 打开它的人（系统复位时写进审计原因）
+    m_pLiveDisarm->start();
+    m_pLiveStatusTimer->start();
+    const QString strStatus = m_fnLiveStatus ? m_fnLiveStatus(nullptr) : QString();
+    m_pToolBar->setLiveState(true, strStatus);
+    foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("关"), QStringLiteral("开（%1）").arg(strStatus));
+    m_pToolBar->setHint(QStringLiteral("试跑真发已打开：%1").arg(strStatus), false);
+}
+
+void FlowEditController::refreshLiveStatus() {
+    if (!m_pLive) return;   // 关着：芯片已收起
+    m_pToolBar->setLiveState(true, m_fnLiveStatus ? m_fnLiveStatus(nullptr) : QString());
+}
+
+void FlowEditController::closeTrialSend(const QString& strWhy, bool bBySystem) {
+    if (!m_pLive) return;   // 本来就关着：不留痕
+    // **先**撤销令牌：在途那一轮剩下的通信调用从这一刻起改走拦截（它手里的请求副本还握着池，不能靠丢引用来拦）
+    if (m_pLiveGate) m_pLiveGate->bRevoked.store(true);
+    const bool bInFlight = m_pLocalRunner->busy();   // 此刻有没有在途的一轮（决定提示怎么说）
+    m_pLive.reset();          // 再丢池：没有在途请求握着它时就在这里析构（停通道线程）；有则等那一轮跑完随请求析构
+    m_fnLiveStatus = {};
+    m_pLiveGate.reset();      // m_pLastLiveGate 仍留着，退出时要等它的在途调用
+    m_pLiveDisarm->stop();
+    m_pLiveStatusTimer->stop();
+    m_pToolBar->setLiveState(false, QString());
+    if (bBySystem) {
+        // 系统事件复位：记在「系统」名下，原因里带打开它的人——换人复位时 Audit 的当前用户已经是新登录的那位
+        ScopedAuditActor actor(QStringLiteral("系统（真发复位）"));
+        foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("开（%1 打开）").arg(m_strLiveOwner), QStringLiteral("关（%1）").arg(strWhy));
+    } else {
+        foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("开"), QStringLiteral("关（%1）").arg(strWhy));
+    }
+    m_strLiveOwner.clear();
+    m_pToolBar->setHint(bInFlight ? QStringLiteral("试跑真发已关闭（%1）；正在跑的那一次，剩下的通信改为拦截").arg(strWhy)
+                                  : QStringLiteral("试跑真发已关闭（%1）").arg(strWhy),
+                        false);
+}
+
+void FlowEditController::resetTrialSend(const QString& strWhy) {
+    closeTrialSend(strWhy, true);   // 系统事件复位（产线启动、换型、换人、退出调机、切工位、超时、程序退出）
+}
+
+void FlowEditController::shutdownTrialSend(int nWaitMs) {
+    resetTrialSend(QStringLiteral("程序退出"));   // 开着就先关（撤销令牌、丢池、留痕）
+    if (!m_pLastLiveGate) return;                 // 从没打开过：没有要等的
+    // 事件循环已经停了，只能睡着等：在途那一次真发调用做完、把审计写出去（日志停掉之后写的会被丢）
+    QElapsedTimer timer;
+    timer.start();
+    while (m_pLastLiveGate->nInFlight.load() > 0 && timer.elapsed() < nWaitMs) QThread::msleep(10);
 }
 
 }

@@ -1,5 +1,6 @@
 #include "FieldPicker.h"
 
+#include "CheckItem.h"      // 20260928 ZJH ⑤a：kFieldItems / kFieldOverlay（类型列写「检查项」「叠加」）
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：数值口径与引用体检共用 fieldKindOf
 #include "NodeRefs.h"
 
@@ -38,27 +39,80 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
     return lst;
 }
 
+// 20260928 ZJH ⑤a：能找到多个的实例源，它的单值字段只是排第 1 的那个——候选的显示名上说清（个数 / 找到 / 通过是全部的汇总，不标）。
+// 只在拾取器里说、不进体检：sortBy=score 时「第 1 个 = 最好的那个」是正当用法（Ruling ⑤-g），提醒只会是噪声
+QString candDisplay(const abi::FieldDesc& fd, bool bMultiSrc) {
+    if (!bMultiSrc || fd.nType == QMetaType::QVariantList) return fd.strDisplay;
+    if (fd.strName == QLatin1String("count") || fd.strName == QLatin1String("found") || fd.strName == QLatin1String(abi::kFieldOk)) return fd.strDisplay;
+    return (fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay) + QStringLiteral("（只是排第 1 的）");
+}
+
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
-                                   const QString& strNode, bool bNumericOnly) {
+                                   const QString& strNode, bool bNumericOnly, bool bNoImages) {
     QVector<FieldCand> vec;
     for (const QString& strUp : upstreamNodes(flow, strNode)) {
         const vision::FlowNode* pNode = flow.node(strUp);
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
         if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
+        const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
         for (const abi::FieldDesc& fd : pTool->outputFields()) {
             FieldCand c;
             c.strNode = strUp;
             c.strField = fd.strName;
-            c.strDisplay = fd.strDisplay;
+            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
             c.strUnit = fd.strUnit;
             c.nType = fd.nType;
+            c.nElemType = fd.nElemType;   // 20260928 ZJH ⑤a：类型列按声明写「多值·小数」
             c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;   // 20260927 ZJH ②：与引用体检同一口径（含 Bool）
             if (bNumericOnly && !c.bNumeric) continue;
+            // 20260927 ZJH ④：条件源不列图像 / 坐标系（与体检的「标量」同一口径：fieldKindOf 判）
+            if (bNoImages) {
+                const vision::FieldKind kind = vision::fieldKindOf(fd);
+                if (kind == vision::FieldKind::Image || kind == vision::FieldKind::Frame) continue;
+            }
             vec.push_back(c);
         }
     }
     return vec;
+}
+
+QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                   const QString& strNode, vision::RefNeed need) {
+    QVector<FieldCand> vec;
+    for (const QString& strUp : upstreamNodes(flow, strNode)) {
+        const vision::FlowNode* pNode = flow.node(strUp);
+        if (!pNode) continue;
+        const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出
+        if (!pTool) continue;                                  // 插件没加载：这个节点给不出候选
+        const bool bMultiSrc = vision::isMultiInstanceSource(pNode->strType, pNode->params, &registry);   // 20260928 ZJH ⑤a
+        for (const abi::FieldDesc& fd : pTool->outputFields()) {
+            if (!vision::fieldFits(fd, need)) continue;       // 20260928 ZJH ⑤a：与引用体检同一判据
+            FieldCand c;
+            c.strNode = strUp;
+            c.strField = fd.strName;
+            c.strDisplay = candDisplay(fd, bMultiSrc);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」
+            c.strUnit = fd.strUnit;
+            c.nType = fd.nType;
+            c.nElemType = fd.nElemType;
+            c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;
+            vec.push_back(c);
+        }
+    }
+    return vec;
+}
+
+QString multiValueHint(const QVector<FieldCand>& vecWithLists) {
+    int nLists = 0;
+    QString strExample;
+    for (const FieldCand& c : vecWithLists) {
+        if (c.nType != QMetaType::QVariantList) continue;
+        if (strExample.isEmpty()) strExample = c.strDisplay.isEmpty() ? c.strField : c.strDisplay;
+        ++nLists;
+    }
+    if (nLists == 0) return QString();
+    return QStringLiteral("另有 %1 个多值字段（如「%2」）：先把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，再来选")
+        .arg(QString::number(nLists), strExample);
 }
 
 int pickerFormatOf(const QString& strType, const QString& strKey) {
@@ -92,18 +146,58 @@ QString fieldTypeText(int nType) {
     }
 }
 
+QString fieldTypeText(const abi::FieldDesc& fd) {
+    if (fd.nType != QMetaType::QVariantList) return fieldTypeText(fd.nType);   // 标量：老口径
+    if (fd.strName == QLatin1String(abi::kFieldItems)) return QStringLiteral("检查项");
+    if (fd.strName == QLatin1String(abi::kFieldOverlay)) return QStringLiteral("叠加");
+    if (fd.nElemType == QMetaType::QVariantList) return QStringLiteral("多值·位姿");   // 元素是六元组（bases）
+    if (fd.nElemType == 0 || fd.nElemType == QMetaType::QVariantMap) return QStringLiteral("多值");
+    return QStringLiteral("多值·%1").arg(fieldTypeText(fd.nElemType));   // 多值·小数 / 多值·文字 …
+}
+
+QString scalarListing(const QVariantList& lst) {
+    // 20260928 ZJH ⑤a：逐个带序号（1 起，与匹配轮廓上标的序号对上），最多列 64 个，其余报个数
+    constexpr int kMax = 64;
+    if (lst.isEmpty()) return QString();
+    const int nFirstType = lst.first().typeId();
+    if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QString();   // 结构 / 位姿：逐个转文字是空串，不列
+    QStringList lstLines;
+    for (int i = 0; i < lst.size() && i < kMax; ++i) {
+        bool bOk = false;
+        const double d = lst.at(i).toDouble(&bOk);
+        lstLines << QStringLiteral("%1：%2").arg(i + 1).arg(bOk ? QString::number(d, 'g', 6) : lst.at(i).toString());
+    }
+    if (lst.size() > kMax) lstLines << QStringLiteral("…等 %1 个").arg(lst.size() - kMax);
+    return lstLines.join(QLatin1Char('\n'));
+}
+
+// 20260928 ZJH ⑤a P5：元素本身是列表的（目前只有 bases，六元组）不列；其余照列
+bool listedOnResultPages(const abi::FieldDesc& fd) {
+    return fd.nElemType != QMetaType::QVariantList;   // true = 列出来
+}
+
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,
                                       const QHash<QString, QVariantList>& mapScalars) {
     QVector<NodeResultRow> vec;
     for (const abi::FieldDesc& fd : vecFields) {
+        if (!listedOnResultPages(fd)) continue;   // 20260928 ZJH ⑤a P5：位姿列表（bases）不列——本期没有消费方
         NodeResultRow r;
         r.strField = fd.strName;
         r.strDisplay = fd.strDisplay;
-        r.strType = fieldTypeText(fd.nType);
+        r.strType = fieldTypeText(fd);   // 20260928 ZJH ⑤a：按声明写（多值·小数 / 检查项 …）
         r.strUnit = fd.strUnit;
         const auto it = mapScalars.constFind(strNode + QLatin1Char('.') + fd.strName);
         r.bHasValue = (it != mapScalars.constEnd() && !it->isEmpty());
         r.strValue = r.bHasValue ? scalarPreview(*it) : QStringLiteral("—");
+        if (r.bHasValue && it->size() > 1) r.strValueTip = scalarListing(*it);   // 20260928 ZJH ⑤a：悬停逐个带序号列全
+        // 20260928 ZJH ⑤a：同轴的其它字段（同序、第 i 个是同一个目标）写进类型列的悬停
+        if (!fd.strAxis.isEmpty()) {
+            QStringList lstPeers;
+            for (const abi::FieldDesc& other : vecFields) {
+                if (other.strName != fd.strName && other.strAxis == fd.strAxis) lstPeers << QStringLiteral("「%1」").arg(other.strDisplay.isEmpty() ? other.strName : other.strDisplay);
+            }
+            if (!lstPeers.isEmpty()) r.strTypeTip = QStringLiteral("与%1同序：第 i 个是同一个目标（找到几个就几个，没产出时为空）").arg(lstPeers.join(QStringLiteral("、")));
+        }
         vec.push_back(r);
     }
     return vec;
@@ -111,6 +205,9 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
 
 QString scalarPreview(const QVariantList& lst) {
     if (lst.isEmpty()) return QStringLiteral("—");
+    // 20260928 ZJH ⑤a：元素是结构（检查项 / 叠加）或嵌套列表（位姿）时逐个转文字全是空串，原先显示成「, , （共 3 个）」——只报个数
+    const int nFirstType = lst.first().typeId();
+    if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QStringLiteral("（共 %1 个）").arg(lst.size());
     auto one = [](const QVariant& v) {
         bool bOk = false;
         const double d = v.toDouble(&bOk);

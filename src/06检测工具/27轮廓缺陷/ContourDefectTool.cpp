@@ -83,8 +83,8 @@ QVector<abi::FieldDesc> ContourDefectTool::outputFields() const {
             // 直线度/圆度）是同一类读数；本节点的 count/maxInward 才是「哪儿、多深」
             field("fitResidual", "拟合残差", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {

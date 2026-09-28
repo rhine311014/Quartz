@@ -55,6 +55,19 @@ public:
     void stop();
     bool isRunning() const;
 
+    // 20260927 ZJH ③ P2：地址拼法与三句报错文案——通道自己与试跑校验件（CommDryRun）共用，两边永远一字不差
+    // 数字地址 → 协议要的软元件名。Modbus 前缀为空即纯数字，MC 3E 配 "D"，PC-Link 配 "DM"
+    static QString deviceAddress(const QString& strPrefix, int nAddr) { return strPrefix + QString::number(nAddr); }
+    // 协议编不出写 / 读请求（字数超协议上限、地址解析不了）
+    static QString writeEncodeError(const QString& strProtocol, const QString& strAddr, int nCount) {
+        return QStringLiteral("协议 %1 无法编码写请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
+    }
+    static QString readEncodeError(const QString& strProtocol, const QString& strAddr, int nCount) {
+        return QStringLiteral("协议 %1 无法编码读请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
+    }
+    // 读取数量不为正
+    static QString readCountError(int nCount) { return QStringLiteral("读取数量必须为正，收到 %1").arg(nCount); }
+
     // 20260927 ZJH ③-P0：重启用的工厂。传输与协议在 start 时交给工作线程、stop 时随线程一起销毁，
     // 没有工厂的通道停过就再也起不来（「已停止过，不能重复启动」）——运行画面「停止」再「启动」必然失败。
     // 给了工厂，start 发现手里的已经交出去了就现造一份新的。只在 start 之前调（通道池 build 时），不与 start 并发

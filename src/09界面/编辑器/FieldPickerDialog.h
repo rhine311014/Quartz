@@ -22,6 +22,6 @@ namespace quartz::ui {
 //   strCurrent —— 参数框当前的文本（预选中用；NameList 里不在候选中的名字原样保留，不静默删掉）
 bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const QStringList& lstNodes,
                  const QVector<FieldCand>& vecFields, const std::function<QString(const QString&)>& fnValue,
-                 const QString& strCurrent, QString* pOut);
+                 const QString& strCurrent, QString* pOut, const QString& strFootHint = QString());   // 20260928 ZJH ⑤a P4：底部提示（空 = 不显示）
 
 }

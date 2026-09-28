@@ -133,8 +133,48 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QStringLiteral("Judge"), QStringLiteral("rule4Right"), NodeRefFormat::FieldRef},
         {QStringLiteral("SendResult"), QStringLiteral("template"), NodeRefFormat::Template},
         {QStringLiteral("PlcWrite"), QStringLiteral("rows"), NodeRefFormat::JsonRowsKey},
+        // 20260927 ZJH ④ 条件跳过：条件节点的条件源「节点.字段」（改名同步、「选…」按钮、引擎的条件源检查都靠这一行）
+        {QStringLiteral("Condition"), QStringLiteral("source"), NodeRefFormat::FieldRef},
     };
     return s_vec;
+}
+
+bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params) {
+    if (spec.strDependKey.isEmpty() || spec.lstShowWhen.isEmpty()) return true;   // 没声明依赖：一直显示、一直读
+    QString strDep;   // 依赖键的有效值：写了取写的，没写取规格缺省
+    if (params.contains(spec.strDependKey)) {
+        strDep = params.value(spec.strDependKey).toString();
+    } else {
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == spec.strDependKey) { strDep = s.varDefault.toString(); break; }
+        }
+    }
+    for (const QVariant& v : spec.lstShowWhen) {
+        if (v.toString() == strDep) return true;   // 依赖键的值在显示条件里：这个槽用着
+    }
+    return false;   // 面板藏起来的槽运行期也不读
+}
+
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+    // 20260927 ZJH 先按规格把没写的键补成缺省（有效值口径），再交给 effectiveRefValue——去模糊空 imageFrom 的回退也在那里，一处定
+    abi::ParamSet filled = params;
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
+    }
+    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    for (const NodeRefSlot& slot : refSlotsFor(strType)) {
+        const abi::ParamSpec* pSpec = nullptr;
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == slot.strKey) { pSpec = &s; break; }
+        }
+        if (!pSpec) continue;                                    // 这个算子没有这个键（不吃图的算子没有 imageFrom）
+        if (!refSlotActive(*pSpec, vecSpecs, filled)) continue;  // 面板藏起来的槽（位置修正「单点」下的 nodeB）运行期不读
+        const QString strValue = effectiveRefValue(strType, filled, slot.strKey, nullptr);
+        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) {
+            if (!lst.contains(t.strNode)) lst << t.strNode;
+        }
+    }
+    return lst;
 }
 
 QString effectiveRefValue(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry) {
@@ -269,6 +309,52 @@ QString renamedResultKey(const QString& strKey, const QString& strOld, const QSt
     // 20260926 ZJH 没有点、点在最前（没有节点名）、或节点名不是整词等于旧名：不是这个节点的键
     if (nDot <= 0 || QStringView(strKey).left(nDot) != strOld) return QString();
     return strNew + strKey.mid(nDot);   // 新名 + 「.字段」
+}
+
+const QVector<BaseFollowSpec>& baseFollowerSpecs() {
+    // 20260928 ZJH ⑤a：类型名写字面量（01视觉内核不依赖算子插件，与 nodeRefSlots 同）。条件照各算子 run() 里读 ctx.hoBase 的分支登记——
+    // 三个评审一致点名：只按类型登记会误报（形状匹配缺省整幅图搜索，根本不看基准）
+    static const QVector<BaseFollowSpec> s_vec = {
+        {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
+        {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
+        {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
+        {QStringLiteral("Caliper"), QString(), {}},
+        {QStringLiteral("FindCircle"), QString(), {}},
+        {QStringLiteral("Blob"), QString(), {}},
+        {QStringLiteral("Gray"), QString(), {}},
+        {QStringLiteral("FitLine"), QString(), {}},
+        {QStringLiteral("BarCode"), QString(), {}},
+        {QStringLiteral("DataCode"), QString(), {}},
+        {QStringLiteral("Ocr"), QString(), {}},
+        {QStringLiteral("Rectify"), QString(), {}},          // 摆正 / 极坐标 / 裁切三种模式都读
+        {QStringLiteral("FindEllipse"), QString(), {}},
+        {QStringLiteral("FindRect"), QString(), {}},
+        {QStringLiteral("FindCorner"), QString(), {}},
+        {QStringLiteral("CaliperArray"), QString(), {}},
+        {QStringLiteral("ContourDefect"), QString(), {}},
+        {QStringLiteral("ImageQuality"), QString(), {}},
+        {QStringLiteral("SurfaceTexture"), QString(), {}},
+        {QStringLiteral("ScratchLines"), QString(), {}},
+    };
+    return s_vec;
+}
+
+bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    for (const BaseFollowSpec& spec : baseFollowerSpecs()) {
+        if (spec.strType != strType) continue;
+        if (spec.strDependKey.isEmpty()) return true;   // 无条件跟随
+        return spec.lstWhen.contains(effectiveRefValue(strType, params, spec.strDependKey, pRegistry));   // 有效值在取值集里才读
+    }
+    return false;   // 没登记：不读基准
+}
+
+bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax) {
+    if (strType != QLatin1String("ShapeMatch") && strType != QLatin1String("NccMatch") && strType != QLatin1String("DeformableMatch")) return false;
+    bool bOk = false;
+    const int nMax = effectiveRefValue(strType, params, QStringLiteral("numMatches"), pRegistry).trimmed().toInt(&bOk);
+    if (!bOk) return false;   // 读不出有效值：不下结论
+    if (pnMax) *pnMax = nMax;
+    return nMax != 1;         // 灰度 / 形变的 0 = 找全部（形变描述符档会把 0 钳成 1，那一档多报一条提醒，可接受）
 }
 
 }   // namespace quartz::vision

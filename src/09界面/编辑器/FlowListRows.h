@@ -24,16 +24,27 @@ struct FlowListRow {
     // 20260918 ZJH 用户 09-18 节点勾选：这个节点在流程里是不是启用的。状态为 Skipped 时靠它分清两种情形——
     // 勾掉了（「已停用」）还是这一轮只跑了别的节点（「未重跑」，它上一轮的结论仍然作数）
     bool            bEnabled = true;
+    // 20260927 ZJH ④ 条件跳过：跳过原因（Skipped 时分三种说法，原样来自 NodeBrief）与条件节点的结论（放行 / 不放行 + 读到的值）
+    vision::SkipReason skipReason = vision::SkipReason::None;
+    int             nGate = 0;          // 0 不是条件或没跑；1 放行；2 不放行
+    QString         strGateValue;       // 条件读到的值
 };
 
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
 // 20260914 ZJH 结果列文字：没结果「—」；跑完且 Ok 档按 bOk 给「OK/NG」；其它状态给中文（未找到/输入错/配置错/失败/超时/已停止）
+// 20260927 ZJH ④：条件节点写「放行 · X」/「不放行 · X」/「落空」；跳过按原因写「已停用 / 沿用上次 / 不适用」
 QString flowRowResultText(const FlowListRow& row);
 // 20260925 ZJH A5c：**一个节点这一轮的状态该怎么说**——流程清单与画布卡片共用这一份。
 // 原先卡片把 status 非 Ok 的一律画成红色「NG」，而同屏清单写的是「配置错 / 已停止」——
 // 同一个节点两处说法不一样，而「NG」（量出来超差）与「配置错」（根本没量）是完全不同的两件事，处置也不同。
-// bEnabled 只在 Skipped 时有用：勾掉的说「已停用」，这一轮没轮到的说「未重跑」
+// bEnabled 只在 Skipped 时有用：勾掉的说「已停用」，这一轮没轮到的说「沿用上次」（④ 起，原「未重跑」）
 QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled);
+// 20260927 ZJH ④ 条件跳过：跳过按引擎给的原因固定三个词——已停用（用户勾掉）/ 沿用上次（单跑时跑的是别的节点）/
+// 不适用（条件没放行，这一支本件不跑）。原因为 None（老简报、或卡片被勾掉而简报还是旧的）时退回按 bEnabled 分
+QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::SkipReason reason);
+// 20260927 ZJH ④：条件节点这一件的结论——放行 / 不放行（后缀「 · 读到的值」）；跑成了却被判了不合格（落空）写「落空」。
+// 条件不写 ok，bOk 恒真——只看 bOk 会把关着的「是反面」画成绿色 OK，操作员读成「是反面」（产品评审）
+QString gateStatusText(int nGate, bool bOk, const QString& strValue);
 // 20260914 ZJH 耗时列文字：没结果「—」；否则「0.2 ms」（一位小数）
 QString flowRowTimeText(const FlowListRow& row);
 

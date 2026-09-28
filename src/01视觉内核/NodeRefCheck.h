@@ -11,10 +11,12 @@
 //     没有连线只是碰巧排在前面 → Warning（改个名就可能翻转）；
 //   · 按规格的依赖键（strDependKey / lstShowWhen）过滤：面板藏起来的槽运行期也不读，不算引用；
 //   · 停用：持有者停用 → 它的问题全降为 Warning（它不跑）；目标停用 → 标量读不到（Error），图看能不能被转发下来；
-//   · 种类与运行期同宽：要数值却给了图 / 坐标系才是 Error，文本、多值只提醒（运行期取第一个值、能转成数就用）；
+//   · 种类与运行期同宽：要数值却给了图 / 坐标系是 Error，文本只提醒（运行期能转成数就用）；
+//     20260928 ZJH ⑤a：**多值接单值是 Error**（运行期不再取第一个，判配置错 / 接线错）；要什么由 RefNeed 定，与「选…」的候选同一判据；
 //   · 纯逻辑，只认 Flow 与 ToolRegistry，QCoreApplication 测试进程里能真跑；传哪一份流程（草稿名 / 方案名）由调用方决定
 #include "Flow.h"
 #include "FieldDesc.h"
+#include "NodeRefs.h"   // 20260927 ZJH ② 复查 R3：NodeNameMap（方案名 → 草稿名）
 
 #include <QString>
 #include <QVector>
@@ -34,6 +36,25 @@ enum class FieldKind {
     Other      // 其它
 };
 FieldKind fieldKindOf(const abi::FieldDesc& fd);
+// 20260928 ZJH ⑤a：元素是数值（含 Bool）的列表（FieldDesc::nElemType，abi v3）。判定「多值取法」的拾取器与体检按它收——
+// 检查项 / 叠加（结构）、文本列表、位姿列表都不算
+bool isNumericList(const abi::FieldDesc& fd);
+
+// 20260928 ZJH ⑤a：一个引用参数要的是什么。体检（逐个目标查种类）与「选…」的候选（fieldCandidates）共用这一个判据——
+// 选得到的就不会被体检判错，体检报错的也选不到
+enum class RefNeed {
+    Image,            // 输入图键：要一张图
+    Numeric,          // 判定规则、PLC 写表、像素转物理的取值字段、位置修正的角度字段：要**一个**数
+    NumericOrList,    // 判定规则左侧选了「多值取法」：一个数，或数值列表（⑤a P4 起用）
+    Scalar,           // 发送模板：一个数或一段文字
+    ScalarOrIndexed,  // 条件源：一个数 / 文字，或数值 / 文字列表（条件有「第几个值」）；结构列表不行
+    Ok,               // 判定 useNodes：目标要出「通过」
+    Node              // nodeA / nodeB：只认节点（读哪些字段写死在算子里）
+};
+// 这个参数要什么。params 是持有者此刻的参数（没写的键按规格缺省，pRegistry 给缺省用）
+RefNeed refNeedOf(const QString& strType, const QString& strKey, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 这个字段能不能接到这种需要上（拾取器按它筛候选）。Ok / Node 不按字段收，恒真
+bool fieldFits(const abi::FieldDesc& fd, RefNeed need);
 
 // 20260927 ZJH 问题的级别：Error 会进应用前确认与面板提交闸；Warning 只提示
 enum class RefIssueLevel { Error, Warning };
@@ -49,7 +70,7 @@ enum class RefIssueCode {
     FieldMissing,         // 目标没有这个输出字段
     KindMismatch,         // 种类不对（要图给了数、要数给了图……）
     KindText,             // 文本字段接数值（Warning）
-    KindList,             // 多值字段接单值（Warning）
+    KindList,             // 多值字段接单值（20260928 ZJH ⑤a 起 Error：运行期不再取第一个）
     NoOk,                 // 判定点名的节点不出「通过」
     OneSided,             // 判定规则只填了一侧
     NumberLiteral,        // 填的是数字，不是「节点.字段」
@@ -59,7 +80,16 @@ enum class RefIssueCode {
     TargetDisabled,       // 目标节点已停用，这一轮没有它的值
     Whitespace,           // 首尾有空白，运行期不 trim，对不上
     BadRows,              // PLC 分配表本身写坏了
-    EmptyRuleRef          // 20260927 ZJH ② 复查 C5：判定读前面某条规则的值，而那条规则两侧都空着
+    EmptyRuleRef,         // 20260927 ZJH ② 复查 C5：判定读前面某条规则的值，而那条规则两侧都空着
+    // 20260927 ZJH ④ 条件跳过（追加在末尾，既有取值不动）
+    GateUnset,            // 条件还是「总是执行」：每件都放行（提醒）
+    GateValueEmpty,       // 等于 / 不等于的比较值没填
+    GateTextTruth,        // 文字字段配了「为真 / 为假」：判不了真假
+    JoinReadsBranch,      // 汇合后的节点读了某个条件管着的节点：那个条件不放行时读不到
+    GateStarvesOutput,    // 孤门（没有同源兄弟条件）管着 PLC 写 / 发送结果 / 全部判定：它不放行的件没人接（提醒）
+    JudgeDisabled,        // 判定停用：工位每件判不合格（提醒）
+    // 20260928 ZJH ⑤a（追加在末尾，既有取值不动）
+    BaseFirstOnly         // 跟随基准的节点，基准来自能找到多个的实例源：只量排第 1 的那个（提醒；源的「查找个数」上也挂一条）
 };
 
 struct RefIssue {
@@ -85,6 +115,21 @@ QString refIssueIdentity(const RefIssue& issue);
 // before 里的提示不当底：持有者停用时它的问题全降成提示，勾回启用后同一问题升成错误——那必须算新引入，
 // 原先按身份不分级别比，勾回一个停用节点就能不经确认把错误带上线。名字空间由调用方先对齐
 QVector<RefIssue> newRefErrors(const QVector<RefIssue>& vecBefore, const QVector<RefIssue>& vecAfter);
+
+// 20260927 ZJH ② 复查 R3：待应用流程相对方案现行流程**新引入**的引用错误（应用前确认与应用留痕用）。
+// 方案现行流程先按改名映射（方案名 → 草稿名）**整份改写**——节点名、连线、各节点参数里的引用（与画布改名同一个
+// rewriteNodeRefs，按有效值）——再体检，与待应用流程的体检结果求 newRefErrors。
+// 原先只把问题的持有者 / 目标两个名字换成草稿名，出问题那一项的原文（R2 的 K3 把它并进了身份）还是方案名：
+// 给一个本来就写坏的项（如 PLC 表 key「卡尺.」）所在的节点改名后，老问题被当成新问题多问一次
+QVector<RefIssue> newRefErrorsAgainstLive(const Flow& flowLive, const NodeNameMap& mapLiveToCur, const Flow& flowToApply,
+                                          const ToolRegistry& registry);
+
+// 20260928 ZJH ⑤a（评审：提交闸只拦引用槽的键）：在节点 strNode 上把 strKey 改成 value，会**新引入**哪些错误。
+// 按整份流程前后各体检一次求 newRefErrors——任何键都可能引入新错误：位置修正换到「点 + 角度」让角度字段开始被读、
+// 像素转物理换模式让取值字段开始被读。唯一例外同属性面板原口径：「只填一侧」只认挂在被编辑键上的（先填左、再填右的正常录入
+// 不会在填第一半时被另一侧拦住）。属性面板的提交闸与测试共用这一处
+QVector<RefIssue> newRefErrorsForEdit(const Flow& flow, const QString& strNode, const QString& strKey, const QVariant& value,
+                                      const ToolRegistry& registry);
 
 // 20260927 ZJH 给人看的一整句：「持有者」参数中文名：文案。参数名取规格里的 strLabel（没有就用键名）。
 // 面板、应用前确认、装载日志共用这一处，说法一致

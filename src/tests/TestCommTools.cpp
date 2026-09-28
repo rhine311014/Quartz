@@ -194,6 +194,17 @@ TEST_CASE("PLC 读：多个值一次读回") {
     REQUIRE(vals.size() == 3);
     CHECK(vals[0].toDouble() == doctest::Approx(11.0));
     CHECK(vals[2].toDouble() == doctest::Approx(33.0));
+    // 20260928 ZJH ⑤a：单值字段 value = 第 1 个读数（列表不接单值输入之后，判定 / PLC 写读的是它）
+    const QVariantList one = h.table.scalar(QStringLiteral("读1.value"));
+    REQUIRE(one.size() == 1);
+    CHECK(one[0].toDouble() == doctest::Approx(11.0));
+    // 每轮开头先清：通道读失败时不留上一轮的值（单跑沿用上一轮的表时尤其要紧）
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("没有这个通道")},
+                       {QStringLiteral("address"), 40},
+                       {QStringLiteral("count"),   3}});
+    CHECK(pTool->run(ctx) != abi::ToolStatus::Ok);
+    CHECK(h.table.scalar(QStringLiteral("读1.value")).isEmpty());
+    CHECK(h.table.scalar(QStringLiteral("读1.values")).isEmpty());
 }
 
 TEST_CASE("PLC 读：没有通信、通道名错、地址越界都转 Failed") {
@@ -324,6 +335,24 @@ TEST_CASE("PLC 写：结果键缺失时按 onMissing 处置") {
         REQUIRE(h.pool.readWords(QStringLiteral("s1"), 60, 1, &out, &strErr));
         CHECK(out[0] == 0);
     }
+    // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（引擎写了 branch 标记）→ 写 0，缺省 onMissing=fail 也不失败——
+    // 汇合之后写两支的结果，每件必有一支没走，照「缺字段整条失败」就是每件都不写、PLC 握手丢
+    SUBCASE("④ 不适用节点的字段写 0，不走 onMissing") {
+        Harness h;
+        h.table.setScalar(QStringLiteral("没有的"), QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
+        auto pTool = makeTool(QStringLiteral("PlcWrite"));
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                           {QStringLiteral("address"), 61},
+                           {QStringLiteral("rows"),    strRows}});   // onMissing 缺省 fail
+        abi::ToolContext ctx(h.rc);
+        ctx.strNode = QStringLiteral("写1");
+        REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+        QString strErr;
+        QVector<quint16> out;
+        REQUIRE(h.pool.readWords(QStringLiteral("s1"), 61, 1, &out, &strErr));
+        REQUIRE(out.size() == 1);
+        CHECK(out[0] == 0);
+    }
 }
 
 TEST_CASE("PLC 写：任何一行失败都不许写出半份数据") {
@@ -346,6 +375,34 @@ TEST_CASE("PLC 写：任何一行失败都不许写出半份数据") {
     REQUIRE(h.pool.readWords(QStringLiteral("s1"), 70, 2, &out, &strErr));
     CHECK(out[0] == 0);   // 第一行也不许落
     CHECK(out[1] == 0);
+}
+
+TEST_CASE("⑤a PLC 写：多值字段不取第一个——整表不写、报配置错并点名这一件几个值；一个值的列表照常写") {
+    Harness h;
+    h.table.setScalar(QStringLiteral("ok"), QStringLiteral("v"), {7.0});
+    h.table.setScalar(QStringLiteral("匹配"), QStringLiteral("rows"), {10.0, 20.0, 30.0});   // 一图三件：三个值
+    auto pTool = makeTool(QStringLiteral("PlcWrite"));
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                       {QStringLiteral("address"), 80},
+                       {QStringLiteral("rows"), QString::fromUtf8(
+                          R"([{"key":"ok.v","format":"u16","scale":1},)"
+                          R"( {"key":"匹配.rows","format":"u16","scale":1}])")}});
+    abi::ToolContext ctx(h.rc);
+    ctx.strNode = QStringLiteral("写1");
+    CHECK(pTool->run(ctx) == abi::ToolStatus::ConfigError);   // 原先：静默写第一个值 10，PLC 以为这就是那一件
+    CHECK(ctx.strError.contains(QStringLiteral("匹配.rows")));
+    CHECK(ctx.strError.contains(QStringLiteral("3 个值")));
+    QString strErr;
+    QVector<quint16> out;
+    REQUIRE(h.pool.readWords(QStringLiteral("s1"), 80, 2, &out, &strErr));
+    REQUIRE(out.size() == 2);
+    CHECK(out[0] == 0);   // 整表不写（守原子性）
+    CHECK(out[1] == 0);
+    // 一个值的列表（单值即 N=1）照常写
+    h.table.setScalar(QStringLiteral("匹配"), QStringLiteral("rows"), {20.0});
+    abi::ToolContext ctx2(h.rc);
+    ctx2.strNode = QStringLiteral("写1");
+    REQUIRE_MESSAGE(pTool->run(ctx2) == abi::ToolStatus::Ok, ctx2.strError.toStdString());
 }
 
 TEST_CASE("PLC 写：超量程、坏 JSON、零缩放都拒绝") {
@@ -576,6 +633,33 @@ TEST_CASE("发送结果：缺失字段按 onMissing 处置") {
         REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
         CHECK(f.table.scalar(QStringLiteral("发送1.text")).first().toString() == QStringLiteral("AB"));
     }
+    // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：占位符所在节点这一件**不适用** → 留空，缺省 onMissing=fail 也不失败
+    SUBCASE("④ 不适用节点的字段留空，不走 onMissing") {
+        SendFixture f;
+        f.table.setScalar(QStringLiteral("没有"), QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
+        auto pTool = makeTool(QStringLiteral("SendResult"));
+        setParams(*pTool, {{QStringLiteral("channel"),    QStringLiteral("up")},
+                           {QStringLiteral("template"),   QString::fromUtf8("A{没有.键}B")},
+                           {QStringLiteral("terminator"), QStringLiteral("none")}});   // onMissing 缺省 fail
+        abi::ToolContext ctx(f.rc);
+        ctx.strNode = QStringLiteral("发送1");
+        REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+        CHECK(f.table.scalar(QStringLiteral("发送1.text")).first().toString() == QStringLiteral("AB"));
+    }
+}
+
+TEST_CASE("⑤a 发送结果：占位符指着多值字段不取第一个——整条不发并点名几个值（不看 onMissing）") {
+    SendFixture f;
+    f.table.setScalar(QStringLiteral("码"), QStringLiteral("texts"), {QStringLiteral("A1"), QStringLiteral("B2")});
+    auto pTool = makeTool(QStringLiteral("SendResult"));
+    setParams(*pTool, {{QStringLiteral("channel"),   QStringLiteral("up")},
+                       {QStringLiteral("template"),  QString::fromUtf8("C={码.texts}")},
+                       {QStringLiteral("onMissing"), QStringLiteral("empty")}});   // 留空策略也不放过：这是配置错，不是上游没跑
+    abi::ToolContext ctx(f.rc);
+    ctx.strNode = QStringLiteral("发送1");
+    CHECK(pTool->run(ctx) != abi::ToolStatus::Ok);   // 原先：静默发「C=A1」
+    CHECK(ctx.strError.contains(QStringLiteral("码.texts")));
+    CHECK(ctx.strError.contains(QStringLiteral("2 个值")));
 }
 
 TEST_CASE("发送结果：没有通信、空模板、从站通道都给出恰当的错") {

@@ -14,7 +14,9 @@ namespace quartz::ui {
 // 枚举的数值一旦错位，任何存过这些值的地方都会整体读错——与 ParamTier/ParamType 追加新档时
 // 同一条纪律。**树上的先后与枚举顺序无关**：ToolBox 按"在目录表里首次出现的顺序"建一级项
 // （ToolBox.cpp:90-101），所以只要三个匹配算子在表里排在拟合直线前面，「匹配」就出现在「定位」之前
-enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other, Match };
+// 20260927 ZJH ④：Logic（逻辑）追加在末尾，给「条件」节点——不归判定（产品评审：与判定同色，操作员会把「不放行」读成 NG），
+// 也不能归其它（目录用例要求每个已登记算子都有正经类别）
+enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other, Match, Logic };
 
 // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：**目的**与上面的**类别**是两套正交的分法。
 // 类别答的是"这个算子是什么"（定位/测量/读码…），是工程师的词；目的答的是"我想解决什么"

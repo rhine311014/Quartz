@@ -1,6 +1,7 @@
 #include "ToolCatalog.h"
 #include "ToolRegistry.h"
 #include "PluginHost.h"
+#include "CheckItem.h"   // 20260927 ZJH ④：保留字段名常量
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：触发模式中文映射的用例（+1），与 ToolCatalog 用例合放一个文件——简报原文：四行映射不值得单独开一个测试文件
 #include <doctest/doctest.h>
 #include <QCoreApplication>
@@ -19,6 +20,24 @@ TEST_CASE("目录覆盖全部已加载算子且中文名非空") {
         CHECK_MESSAGE(ti.category != ToolCategory::Other, strType.toStdString());   // 每个已登记类型都要归类
         CHECK_FALSE(ti.strDisplay.isEmpty());
         CHECK(ti.strDisplay != strType);                                              // 中文名不是回退值
+    }
+}
+
+// 20260927 ZJH ④ 条件跳过：两个保留字段名（CheckItem.h 的 kFieldSkipped / kFieldBranch）。引擎往结果表写 <节点>.skipped 标记不适用、
+// 读 <条件>.branch 定分支——哪个算子要是也输出同名字段，判定会把它当「不适用」静默排除，或者被错当成门。遍历全部已登记算子拦住
+TEST_CASE("④ 保留字段名：没有算子输出 skipped；只有条件节点输出 branch") {
+    vision::ToolRegistry registry;
+    vision::PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    const QStringList lstTypes = registry.typeNames();
+    REQUIRE(lstTypes.size() >= 12);
+    for (const QString& strType : lstTypes) {
+        const auto pTool = registry.create(strType);
+        REQUIRE(pTool);
+        for (const abi::FieldDesc& fd : pTool->outputFields()) {
+            CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldSkipped), strType.toStdString());
+            if (strType != QStringLiteral("Condition")) CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldBranch), strType.toStdString());
+        }
     }
 }
 

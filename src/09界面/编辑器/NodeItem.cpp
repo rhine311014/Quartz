@@ -33,6 +33,7 @@ QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
         case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
         case NodeItem::NodeState::Failed:  return t.colorNgText;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
         case NodeItem::NodeState::Aborted: return t.colorTextDim;  // 20260925 ZJH A5c：被叫停不是判废，中性色，比"未跑"的描边亮一档以示"跑过"
+        case NodeItem::NodeState::Gate:    return t.colorTextDim;  // 20260927 ZJH ④：条件跑成了——跑过、但结论是中性的，同「被叫停」那一档
     }
     return t.colorBorder;   // 20260907 ZJH 兜底：四个枚举值上面已全覆盖，这行只为消掉 /W4 的"不是所有路径都返回值"
 }
@@ -155,8 +156,16 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 单跑一次就把上游全染红，是最刺眼的假信息。两种措辞分开：被勾掉的说「已停用」，
     // 这一轮没轮到的说「未重跑」（它上一轮的结论仍然作数，只是这次没有重新算）
     if (status == abi::ToolStatus::Skipped) {
-        state = NodeState::Skipped;
-        strLine1 = m_bEnabled ? QStringLiteral("未重跑") : QStringLiteral("已停用");
+        // 20260928 ZJH ④-r：跳过却被引擎判了不合格（J1 停用的判定 / J3）画成红卡片——它就是本件 NG 的原因。
+        // 判据用简报自己的状态：刚勾掉、简报还是上一轮的（不是 Skipped）照旧灰
+        state = vision::skippedButNg(brief.status, brief.bOk, brief.skipReason) ? NodeState::Ng : NodeState::Skipped;
+        // 20260927 ZJH ④：按引擎给的原因固定三个词（已停用 / 沿用上次 / 不适用），与流程清单同一份映射；
+        // 卡片被勾掉而简报还是旧的（原因不是 Disabled）时照旧写「已停用」
+        strLine1 = m_bEnabled ? nodeStatusText(status, brief.bOk, true, brief.skipReason) : QStringLiteral("已停用");
+    } else if (brief.nGate != 0 && status == abi::ToolStatus::Ok) {
+        // 20260927 ZJH ④：条件节点跑成了——放行 / 不放行中性色；落空（引擎补了 ok=false）才红。读到的值放第二行（卡片窄）
+        state = brief.bOk ? NodeState::Gate : NodeState::Ng;
+        strLine1 = gateStatusText(brief.nGate, brief.bOk, QString());
     } else if (status == abi::ToolStatus::Timeout) {
         state = NodeState::Timeout;
         strLine1 = QStringLiteral("超时");
@@ -176,9 +185,12 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 20260907 ZJH nUs 是微秒，除 1000.0 转毫秒保留 1 位小数，格式与 RailBar 的「12.3 ms」完全一致——
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
     // 20260918 ZJH Skipped 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"，正好相反
+    // 20260927 ZJH ④：条件节点第二行写读到的值（「读到 反面」）——为什么放 / 不放比耗时有用；没读到才退回耗时
     const QString strLine2 = status == abi::ToolStatus::Skipped
                                  ? QString()
-                                 : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
+                                 : (brief.nGate != 0 && status == abi::ToolStatus::Ok && !brief.strGateValue.isEmpty())
+                                       ? QStringLiteral("读到 %1").arg(brief.strGateValue)
+                                       : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
     // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
     // 节点过一遍，而相邻两帧之间绝大多数节点的状态与两行文字完全没变；没有这道守卫就是上百个 update()
     // 加上百次重排版，白烧 CPU。WireItem::setDownstreamNg 早就有同款守卫，当初节点侧漏了。

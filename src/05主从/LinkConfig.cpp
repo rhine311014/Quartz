@@ -289,6 +289,11 @@ quint32 flowFingerprint(const QByteArray& flowJson) {
         // extra 也不进（它装的是本版本不认识的键，两端版本不同时必然不一样，
         // 而那件事该由参数指纹去管，不该让流程指纹也跟着响）
         keep.insert(QStringLiteral("params"), n.value(QStringLiteral("params")));
+        // 20260927 ZJH ④（用户 09-27「跳过状态必须纳入主从指纹」）：停用状态进指纹——主机停用、从机启用时原先指纹一致，查不出来。
+        // **只在停用时写键**，与 Flow::toJson 只在为假时写 "enabled" 同口径（缺键读成真，Flow.cpp 的 toBool(true)）：
+        // 全启用的老方案规范串一个字节不变，指纹逐位相同（TestLinkConfig ⑬ 用改前算法独立算出的金值钉住）。
+        // 代价：含停用节点的方案指纹会变，主从两端要同版本升级，否则 HC10 / HC12 会判方案不一致而停线
+        if (!n.value(QStringLiteral("enabled")).toBool(true)) keep.insert(QStringLiteral("enabled"), false);
         mapNodes.insert(n.value(QStringLiteral("name")).toString(), keep);
     }
     QJsonArray arrNodes;

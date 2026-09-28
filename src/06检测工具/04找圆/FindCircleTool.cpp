@@ -11,7 +11,7 @@ QVector<abi::FieldDesc> FindCircleTool::outputFields() const {
     return {field("row", "圆心行", QMetaType::Double, "px"), field("col", "圆心列", QMetaType::Double, "px"), field("radius", "半径", QMetaType::Double, "px"), field("diameter", "直径", QMetaType::Double, "px"),
             // 20260913 ZJH M6b / A-18 形位公差：圆度（最小包容环带宽度，定义见 FindCircleParams.cpp 的 rd 注释）
             field("roundness", "圆度", QMetaType::Double, "px"),
-            field(abi::kFieldOk, "通过", QMetaType::Bool), field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true), field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();

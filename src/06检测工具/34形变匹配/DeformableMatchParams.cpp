@@ -91,7 +91,8 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         ms.strTip = QStringLiteral("低于它的候选直接不报。局部/透视：模型边缘被找到的比例；描述符：内点比例。都是 0..1");
         v.push_back(ms);
         abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
-        nm.varMin = 0; nm.varMax = 100; nm.strTip = QStringLiteral("0 = 全部"); v.push_back(nm);
+        nm.varMin = 0; nm.varMax = 100; nm.strTip = QStringLiteral("0 = 找全部。找多个时：行 / 列 / 分数这些单值字段只是分数最高的那个，全部的在「全部…」字段里；"
+                                                                  "下游跟着本节点位置量的节点也只量这一个。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
         // 20260922 ZJH 搜索区域（与形状匹配 09-12 那一版同一套语义与实现）。
         // 此前本算子把**整帧**直接喂给 find_\*：20 MP 图上找一个 600×600 的模板，
         // 每个角度 × 每个缩放档都要把整幅扫一遍，而零件只占视野一小块。

@@ -13,6 +13,9 @@ find_package(Qt6 REQUIRED COMPONENTS Network)
 # 20260913 ZJH M4 串口切片：Qt6::SerialPort 同理要在**本目录**再找一次——
 # 导入目标是目录作用域的，不随 PUBLIC 链接传递，下面拷 DLL 的裸生成表达式需要它可见
 find_package(Qt6 REQUIRED COMPONENTS SerialPort)
+# 20260927 ZJH ① 结果落库：Qt6::Sql 同理在本目录再找一次（下面拷 DLL 与 sqldrivers 插件的裸生成表达式要它可见）。
+# 系统 Qt 里 Qt6Sql 与 qsqlite 都现成（摸底已核实），不引入 vcpkg 新包
+find_package(Qt6 REQUIRED COMPONENTS Sql)
 
 add_executable(quartz_tests
     TestMain.cpp
@@ -29,7 +32,21 @@ add_executable(quartz_tests
     TestAsyncSink.cpp
     # 20260913 ZJH HC3-T2：异步存图。四条判据——写盘不在提交线程上、**持住源帧直到写完**
     # （与显示出口相反）、配额滚动删除按时间从旧到新且留 10% 余量、坏路径与坏格式计数可见
+    # 20260927 ZJH ① P0：配额判据迁往清盘线程；加四种格式的实际扩展名、JPEG 质量、写完回报与在途令牌、20 MP 基准（缺省跳过）
     TestImageWriter.cpp
+    # 20260927 ZJH ① P1：机器级落盘配置（缺省 / 坏文件 / 钳位 / 按工位覆盖 / 往返 / 数据根 / 摘要）与出口纯函数
+    # （五种模式、抽样名额、工位目录名、路径形状、清盘认名）
+    TestStorageConfig.cpp
+    TestPersistPolicy.cpp
+    # 20260927 ZJH ① P2：写库（插行读回、空闲即提交、图状态回报、修剪与暂停、新版本库不写、增量回收 + WAL、驱动部署）
+    TestRecordStore.cpp
+    # 20260927 ZJH ① P3：清盘（保留天数 / 容量 / 剩余的删除顺序、闸门回差、只删自己的文件、不钻联接点、占用与新文件、时钟前跳）
+    TestDiskJanitor.cpp
+    # 20260927 ZJH ① P4：落盘出口整条链（真写图 + 真写库 + 真清盘：NG 存 OK 不存、来源分流、在途上限、闸门、数据根独占、清盘回报）
+    TestPersistService.cpp
+    # 20260927 ZJH ① P5：记录导出 CSV 与底栏「存图」格（纯函数）
+    TestRecordExport.cpp
+    TestPersistFooter.cpp
     # 20260913 ZJH HC4-T1：帧持有者账。五条判据——与 HC1 的账逐字一致、清单完备性
     # （漏登记一项会被抓到）、无头时界面那几项消失、落盘出口的份额恰好是 容量+1
     # （那正是 HC3 开的洞）、配不够时报告说得出差多少
@@ -124,6 +141,11 @@ add_executable(quartz_tests
     TestFlow.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
+    # 20260927 ZJH ④：应用流程审计的逐项差异
+    TestFlowDiff.cpp
+    # 20260927 ZJH ④ 条件跳过：条件算子本体与引擎语义（不适用集合 / 汇合 / 基准 / J3 / 落空 / 单跑）
+    TestCondition.cpp
+    TestCondSkip.cpp
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp
@@ -301,6 +323,8 @@ add_executable(quartz_tests
     # 20260908 ZJH U1-d Task 2：LocalFlowRunner——本地执行器工作线程跑草稿流程、按拓扑键缓存实例、
     # 相机来源无帧报错、stopAfter、源图回填、异步 start/finished 用例
     TestLocalFlowRunner.cpp
+    # 20260927 ZJH ③ P1：试跑通信替身（拦截 / 真发路由 / 撤销令牌 / 当场审计 / 模式真值表）
+    TestTrialComm.cpp
     # 20260909 ZJH U1-d Task 3 修复轮 1（I1 附带）：节点卡「运行到此」▶ 热区的几何契约——runButtonRect() 是
     # static 纯函数（不碰图元状态、不需要 QGuiApplication），是 mousePressEvent/mouseReleaseEvent/paint 三处
     # 共用的唯一判据，改歪了三处会一起走样且不报编译错误。文件头注释写明了为何只测几何、不测事件
@@ -365,6 +389,8 @@ add_executable(quartz_tests
     TestNodeRefs.cpp
     # 20260927 ZJH ②：节点参数引用的编辑期体检（每条规则正反例、随仓库方案零误报、种类守护、按有效值改写）
     TestNodeRefCheck.cpp
+    # 20260928 ZJH ⑤a：输出字段声明守护（插件全加载、列表必声明元素类型、实例轴名单、保留字段单值）
+    TestFieldDecl.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
@@ -432,6 +458,13 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
+    # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordStore.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/DiskJanitor.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/PersistService.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
@@ -480,6 +513,8 @@ add_executable(quartz_tests
     # 20260913 ZJH M4-P4：装配层注入。最要紧的一条是「**没有 comm 段的方案照旧装配成功**」——
     # default.json 与 grid_demo.json 都属这类，它们的无头闸门不能因为通信层的到来而变
     TestCommInjection.cpp
+    # 20260927 ZJH ③ P2：试跑校验件报错与真通道逐字对照、套壳字节与真服务端对照、试跑自有池只建主站并真写到假 PLC
+    TestCommDryRun.cpp
     # 20260913 ZJH M4-P5：三个通信算子。三条核心判据——32 位字序两档结果必须**不同**
     # （只跑一档照不出字序错，而弄反在真机上是天文数字级的错值）、f32 是位模式重解释而非整数转浮点、
     # PLC 写失败时**一个字都不许落**（写了一半会让 PLC 拿到新旧混合的一组数）
@@ -502,7 +537,7 @@ add_executable(quartz_tests
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
-target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测)
+target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测 ${CMAKE_SOURCE_DIR}/src/10应用/存储)
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
 # quartz_foundation 的头文件目录、Qt6::Core 经它的 PUBLIC 链接依次传递过来，不必再单独列；Qt6Widgets 的 DLL
 # 由下面 quartz 目标的 POST_BUILD 拷到同一输出目录，add_dependencies(quartz_tests quartz) 保证先于测试构建完成
@@ -510,7 +545,7 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 # 头文件目录也经 PUBLIC 传过来，所以用例里 #include "TcpClientTransport.h" 不必再列路径
 # 20260913 ZJH 宿主切片：加链 quartz_host。它把 quartz_host.h 装在 PUBLIC 接口上，
 # 所以 TestHostApi.cpp 的 #include "quartz_host.h" 不必另写路径
-target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test)
+target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test Qt6::Sql)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来
@@ -538,6 +573,17 @@ add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::SerialPort>
         $<TARGET_FILE_DIR:quartz_tests>)
+# 20260927 ZJH ① 结果落库：Qt6Sql.dll 与 SQLite 驱动插件（sqldrivers/qsqlite(d).dll）。开发机装了 Qt，驱动能从 Qt 安装目录加载，
+# 漏拷也照样跑——现场机器上没有 Qt，漏拷的表现是运行时「QSQLITE driver not loaded」，编译期看不出来（CLAUDE.md #8/#9 同一类坑）。
+# TestRecordStore 的部署用例直接看这里拷没拷
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Sql>
+        $<TARGET_FILE_DIR:quartz_tests>
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz_tests>/sqldrivers
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::QSQLiteDriverPlugin>
+        $<TARGET_FILE_DIR:quartz_tests>/sqldrivers)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
 # 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败

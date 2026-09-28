@@ -47,12 +47,12 @@ FramePoolPlan planFramePool(const FramePoolInputs& in, int nProvisioned) {
         addHolder(&plan, QStringLiteral("显示出口正在降采样的那一条"), 1, true);
     }
 
-    if (in.nPersistCapacity > 0) {
+    if (in.nPersistInFlight > 0) {
         // 20260913 ZJH HC3 落盘出口：队列里**每一条都持着 FramePtr**（写盘在另一条线程、
         // 另一个时刻，池块不能在这期间被回收），所以容量有多大就占多少块——
         // 这是本切片要堵的那个洞，29 MP + 容量 16 时是 440 MiB
-        addHolder(&plan, QStringLiteral("落盘出口队列"), in.nPersistCapacity, true);
-        addHolder(&plan, QStringLiteral("落盘出口正在写的那一条"), 1, true);
+        // 20260927 ZJH ① 结果落库：出口改成按相机限在途（令牌数含正在写的那一条），原来「队列 N + 正在写 1」两行合成一行 K
+        addHolder(&plan, QStringLiteral("落盘出口在途（本相机上限）"), in.nPersistInFlight, true);
     }
 
     return plan;

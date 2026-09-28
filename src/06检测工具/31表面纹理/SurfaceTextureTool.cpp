@@ -72,8 +72,8 @@ QVector<abi::FieldDesc> SurfaceTextureTool::outputFields() const {
             field("energy", "能量", QMetaType::Double), field("correlation", "相关性", QMetaType::Double),
             field("homogeneity", "均匀性", QMetaType::Double), field("contrast", "对比度", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {

@@ -18,8 +18,8 @@ QVector<abi::FieldDesc> PhotometricTool::outputFields() const {
             field("ncol", "法线·列分量", QMetaType::UnknownType),
             field("usedImages", "实际用了几张图", QMetaType::Int),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {

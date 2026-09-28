@@ -23,6 +23,22 @@ add_executable(quartz
     # 那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式与启停顺序都不一样
     LinkAssembler.h
     LinkAssembler.cpp
+    # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
+    # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
+    TrialCommAdapter.h
+    TrialCommAdapter.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：写库（Qt6::Sql + QSQLITE）、清盘线程、落盘出口。编进 quartz 与测试目标，
+    # **不进 quartz_host.dll**——装配器只认 IRunPersist 这个纯虚接口，宿主不注入就不落盘，也就不背 Qt6Sql
+    存储/RecordStore.h
+    存储/RecordStore.cpp
+    存储/DiskJanitor.h
+    存储/DiskJanitor.cpp
+    # 20260927 ZJH ① P4：落盘出口本体（IRunPersist 的实现；装配器只认接口）与记录导出 CSV
+    IRunPersist.h
+    存储/PersistService.h
+    存储/PersistService.cpp
+    存储/RecordExport.h
+    存储/RecordExport.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp
@@ -46,12 +62,15 @@ endif()
 # 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
 # 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
 # （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响
-target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/评测)
+# 20260927 ZJH ① 结果落库：加本目录——存储/ 下的 PersistService.h 要 #include "IRunPersist.h"（在本目录，不在存储/ 里）
+target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/评测 ${CMAKE_CURRENT_SOURCE_DIR}/存储)
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
 # 20260913 ZJH M4-P4：加链 quartz_comm。SolutionAssembler 按值持有 CommPool（RunContext::pComm 的来源）。
 # 它 PUBLIC 链了 Qt6::Network，所以 Qt6Network.dll 也要跟着拷到 exe 旁，见下面 POST_BUILD 那段
-target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets psapi)
+# 20260927 ZJH ① 结果落库：加链 Qt6::Sql（写库）。find_package 就在下一行——导入目标是目录作用域的，本目录要自己找一次
+find_package(Qt6 REQUIRED COMPONENTS Sql)
+target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets Qt6::Sql psapi)
 # 20260903 ZJH Qt 的三个 DLL 与平台插件拷到 exe 旁：双击、测试、脚本都不依赖 PATH；插件目标名带配置后缀由 Qt 自己处理
 add_custom_command(TARGET quartz POST_BUILD
     # 20260913 ZJH H1 P1：Qt6OpenGL.dll / Qt6OpenGLWidgets.dll 一并拷（quartz_ui 链了它们）。
@@ -75,3 +94,11 @@ add_custom_command(TARGET quartz POST_BUILD
 # 20260913 ZJH M4 串口切片：Qt6SerialPort.dll 同理，理由见上一条
 add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::SerialPort> $<TARGET_FILE_DIR:quartz>)
+
+# 20260927 ZJH ① 结果落库：Qt6Sql.dll 与 SQLite 驱动插件拷到 exe 旁（sqldrivers/）。单开一条，理由同上面 Network 那条。
+# 开发机装了 Qt，驱动能从 Qt 安装目录加载，漏拷也照样跑——现场机器没有 Qt，漏拷的表现是运行时「QSQLITE driver not loaded」，
+# 编译期看不出来（与 CLAUDE.md #8/#9 同一类坑）。启动日志会打出已加载的驱动清单
+add_custom_command(TARGET quartz POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Sql> $<TARGET_FILE_DIR:quartz>
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/sqldrivers
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> $<TARGET_FILE_DIR:quartz>/sqldrivers)

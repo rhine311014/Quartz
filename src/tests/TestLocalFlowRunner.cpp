@@ -1,12 +1,18 @@
 // 20260908 ZJH U1-d：本地执行器——文件来源整条跑通/无帧可跑；相机来源无帧报错不执行；stopAfter；文件夹逐张前进（实例缓存）；
 // 改参数不重建（下标延续）、改拓扑重建；源图回填；异步 start/finished
 #include <doctest/doctest.h>
+#include "CalibTable.h"      // 20260927 ZJH ③ P4：写一份比例标定当本工位标定
+#include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
 #include "LocalFlowRunner.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "PathExpand.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QDateTime>        // 20260927 ZJH ③ P4：推后标定文件的修改时间
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 using namespace quartz;
 using namespace quartz::ui;
 using namespace quartz::vision;
@@ -194,6 +200,63 @@ TEST_CASE("LocalFlowRunner 09-18: 勾掉中间那个出图节点，下游照常�
     CHECK(statusOf(onlyAfterDisable, "下游") == abi::ToolStatus::Ok);
 }
 
+// 20260927 ZJH ④ P0（评审推断、先红后绿）：拓扑键不含停用状态，缓存命中时只 applyParams——实例快照里的 bEnabled
+// 原先不跟着勾选走，画布上勾掉一个节点再试跑，引擎读到的还是旧值，照跑不误（J1「停用判定判 NG」在试跑里也就看不见）
+TEST_CASE("④ LocalFlowRunner: 实例缓存命中时，勾选 / 取消停用照样生效") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = "工位1";
+    LocalRunResult first = r.runSync(q);                              // 第一轮建实例：三个都启用
+    REQUIRE_MESSAGE(first.bOk, first.strError.toStdString());
+    CHECK(statusOf(first, "预处理") == abi::ToolStatus::Ok);
+    q.flow.node("预处理")->bEnabled = false;                          // 拓扑不变（缓存命中），只勾掉中间那个
+    LocalRunResult second = r.runSync(q);
+    REQUIRE_MESSAGE(second.bOk, second.strError.toStdString());
+    CHECK(statusOf(second, "预处理") == abi::ToolStatus::Skipped);    // 缺陷时这里还是 Ok
+    q.flow.node("预处理")->bEnabled = true;                           // 再勾回来
+    LocalRunResult third = r.runSync(q);
+    REQUIRE_MESSAGE(third.bOk, third.strError.toStdString());
+    CHECK(statusOf(third, "预处理") == abi::ToolStatus::Ok);
+}
+
+// 20260927 ZJH ④ 条件跳过：单跑时上一轮「不适用」的前驱算就绪（同停用），不必退化成整条重跑；
+// 目标自己上一轮不适用也允许单跑——引擎照上一轮结论记「不适用、换一张图再调」，算子不被调
+TEST_CASE("④ LocalFlowRunner: 不适用的前驱算就绪；目标不适用照样单跑并提示换图") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.strStation = "工位1";
+    Flow f;
+    FlowNode src; src.strName = "图像源"; src.strType = "ImageSource";
+    src.params.set("source", "file"); src.params.set("imageFile", kImg);
+    FlowNode gate; gate.strName = "门"; gate.strType = "Condition";   // 永远不放行（文件名对不上），勾了落空也算合格
+    gate.params.set("op", "equals"); gate.params.set("source", "图像源.sourceFile"); gate.params.set("value", "不可能的文件名");
+    gate.params.set("allowNone", true);
+    FlowNode branch; branch.strName = "分支"; branch.strType = "Preprocess"; branch.params.set("imageFrom", "图像源.image");
+    FlowNode join; join.strName = "汇合"; join.strType = "Preprocess"; join.params.set("imageFrom", "图像源.image");
+    f.nodes = {src, gate, branch, join};
+    f.edges = {{"图像源", "门"}, {"门", "分支"}, {"分支", "汇合"}, {"图像源", "汇合"}};
+    q.flow = f;
+    LocalRunResult full = r.runSync(q);
+    REQUIRE_MESSAGE(full.bOk, full.strError.toStdString());
+    CHECK(statusOf(full, "分支") == abi::ToolStatus::Skipped);
+    CHECK(statusOf(full, "汇合") == abi::ToolStatus::Ok);
+    // 单跑汇合：前驱「分支」上一轮不适用（不在「跑过」名单里），照样就绪——真单跑，不退化成整条
+    q.strOnly = "汇合";
+    LocalRunResult onlyJoin = r.runSync(q);
+    REQUIRE_MESSAGE(onlyJoin.bOk, onlyJoin.strError.toStdString());
+    CHECK(onlyJoin.strRanOnly == "汇合");
+    CHECK(statusOf(onlyJoin, "汇合") == abi::ToolStatus::Ok);
+    // 单跑分支（它自己上一轮不适用）：允许单跑，记不适用并提示换图
+    q.strOnly = "分支";
+    LocalRunResult onlyBranch = r.runSync(q);
+    REQUIRE_MESSAGE(onlyBranch.bOk, onlyBranch.strError.toStdString());
+    CHECK(onlyBranch.strRanOnly == "分支");
+    CHECK(statusOf(onlyBranch, "分支") == abi::ToolStatus::Skipped);
+    bool bHint = false;
+    for (const vision::NodeReport& nr : onlyBranch.report.nodes) {
+        if (nr.strName == "分支") bHint = nr.strErr.contains(QStringLiteral("换一张"));
+    }
+    CHECK(bHint);
+}
+
 // 20260925 ZJH B5：结果带回各节点写出的图（句柄），供预览切「输入 / 输出」。三件事：
 // ① 整条跑完，链上每个出图节点的图都在；② 「运行到此」没跑到的节点不收；
 // ③ 单跑模式下表是上一轮留下的——这一轮失败的节点，表里还躺着它上一轮的旧图，那张**不能**收
@@ -241,4 +304,107 @@ TEST_CASE("P3 复查 R10: 单跑中间节点，下游没跑到的旧图不收") 
     CHECK(res.images.contains("预处理.image"));       // 这一轮跑的
     CHECK(res.images.contains("图像源.image"));       // 上游（报告里是 Skipped），它的图就是预处理这一轮读的那张
     CHECK_FALSE(res.images.contains("下游.image"));   // 下游这一轮没跑，表里那张是旧的
+}
+
+TEST_CASE("③ LocalFlowRunner: 注入试跑通信——发送结果拦下并记在节点名下、状态 Ok；PLC 读失败并说清楚；没注入照旧报「未配置通信」") {
+    // 20260927 ZJH ③：原先试跑从不给 rc.pComm 赋值，方案配了通信也报「本方案未配置通信」、整条判 NG、报文看不到
+    LocalFlowRunner r(reg());
+    Flow f = makeFlow("file", kImg);   // 图像源 → 判定
+    FlowNode send; send.strName = "发送"; send.strType = "SendResult";
+    send.params.set("channel", "plc1"); send.params.set("template", "R,{station}");
+    FlowNode read; read.strName = "读"; read.strType = "PlcRead";
+    read.params.set("channel", "plc1"); read.params.set("address", 20);
+    f.nodes << send << read;
+    FlowEdge e1; e1.strFrom = "图像源"; e1.strTo = "发送";
+    FlowEdge e2; e2.strFrom = "图像源"; e2.strTo = "读";
+    f.edges << e1 << e2;
+    const auto fnStatusOf = [](const LocalRunResult& res, const QString& strNode) -> const vision::NodeReport* {
+        for (const vision::NodeReport& nr : res.report.nodes) {
+            if (nr.strName == strNode) return &nr;
+        }
+        return nullptr;
+    };
+    LocalRunRequest q; q.flow = f; q.strStation = "工位1";
+    // 没注入通信安排：与改动前逐字一致（单测 / 旧路径）
+    LocalRunResult res0 = r.runSync(q);
+    REQUIRE_MESSAGE(res0.bOk, res0.strError.toStdString());
+    REQUIRE(fnStatusOf(res0, "发送"));
+    CHECK(fnStatusOf(res0, "发送")->status == abi::ToolStatus::Failed);
+    CHECK(fnStatusOf(res0, "发送")->strErr.contains("未配置通信"));
+    CHECK(res0.outputs.isEmpty());
+    // 注入拦截模式
+    q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnStatusOf(res, "发送"));
+    CHECK(fnStatusOf(res, "发送")->status == abi::ToolStatus::Ok);                 // 拦下：节点照常跑完
+    REQUIRE(fnStatusOf(res, "读"));
+    CHECK(fnStatusOf(res, "读")->status == abi::ToolStatus::Failed);               // 不给占位值：失败并说清楚
+    CHECK(fnStatusOf(res, "读")->strErr.contains("试跑不读 PLC"));
+    REQUIRE(res.outputs.size() == 2);
+    const TrialOutput* pSend = nullptr;   // 发送那一条
+    for (const TrialOutput& out : res.outputs) {
+        if (out.strNode == "发送") pSend = &out;
+    }
+    REQUIRE(pSend != nullptr);                                    // 节点名由引擎的节点开始回调标上
+    CHECK(pSend->kind == TrialOutput::Kind::SendBytes);
+    CHECK(pSend->bytes.startsWith(QByteArray("<R,")));            // 假外壳 + 模板展开后的载荷
+    CHECK(QString::fromUtf8(pSend->bytes).contains("工位1"));     // {station} 展开成了工位名
+    CHECK_FALSE(pSend->bLive);
+}
+
+TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿到 mm/px；重新标定后下一轮拿到新值；没标定 / 文件缺失照产线报「没有标定」") {
+    // 20260927 ZJH ③ P4：原先试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strCalib = QDir(tmp.path()).filePath("s1.calib.json");
+    vision::CalibTable calib;   // 一份比例标定：0.05 mm/px
+    QString strErr;
+    REQUIRE(calib.setScale(0.05, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    LocalFlowRunner r(reg());
+    Flow f = makeFlow("file", kImg);   // 图像源 → 判定
+    FlowNode conv; conv.strName = "换算"; conv.strType = "PixelToPhysical";
+    conv.params.set("nodeA", "图像源");   // 上游读不到端点也没关系：mm/px 在读上游之前就写进结果表
+    f.nodes << conv;
+    FlowEdge e; e.strFrom = "图像源"; e.strTo = "换算"; f.edges << e;
+    const auto fnReportOf = [](const LocalRunResult& res) -> const vision::NodeReport* {
+        for (const vision::NodeReport& nr : res.report.nodes) {
+            if (nr.strName == "换算") return &nr;
+        }
+        return nullptr;
+    };
+    LocalRunRequest q; q.flow = f; q.strStation = "工位1";
+    // 没带标定：与产线同口径（ConfigError「本工位没有标定」），绝不退化成 1 mm/px
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnReportOf(res));
+    CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
+    CHECK(fnReportOf(res)->strErr.contains("没有标定"));
+    // 带上本工位标定：节点拿到 0.05
+    q.strCalibration = strCalib;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.scalars.contains("换算.mmPerPixel"));
+    REQUIRE_FALSE(res.scalars.value("换算.mmPerPixel").isEmpty());
+    CHECK(res.scalars.value("换算.mmPerPixel").first().toDouble() == doctest::Approx(0.05));
+    // 重新标定（同一个路径改写）：下一轮必须拿到新值——只按路径缓存会一直用旧的。显式把修改时间推后，免得文件系统的时间精度吃掉差别
+    REQUIRE(calib.setScale(0.1, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    {
+        QFile file(strCalib);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    }
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE_FALSE(res.scalars.value("换算.mmPerPixel").isEmpty());
+    CHECK(res.scalars.value("换算.mmPerPixel").first().toDouble() == doctest::Approx(0.1));
+    // 文件缺失：装不上就不注入，照产线报「没有标定」
+    q.strCalibration = QDir(tmp.path()).filePath("missing.calib.json");
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(fnReportOf(res));
+    CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
+    CHECK(fnReportOf(res)->strErr.contains("没有标定"));
 }

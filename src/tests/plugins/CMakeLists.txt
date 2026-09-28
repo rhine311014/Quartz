@@ -51,3 +51,5 @@ add_dependencies(quartz_tests quartz_tool_binarize quartz_tool_imagemath quartz_
 add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)
 # 20260923 ZJH 单图去模糊，同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_deblur)
+# 20260927 ZJH ④ 条件节点：引擎门控用例与 TestCondition 都要真插件，只编 quartz_tests 也得带上（README 检查清单第 4 条）
+add_dependencies(quartz_tests quartz_tool_condition)

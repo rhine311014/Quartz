@@ -59,6 +59,13 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
     addDesc(QStringLiteral("勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——"
                            "离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。"
                            "盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。"));
+    // 20260927 ZJH ① 结果落库与按条件存图：存图条件、数据根、磁盘配额与清理、记录库、导出 CSV 都在这一个对话框里。
+    // 组合根 setStorageFn 之后才显示（与用户管理同款）
+    m_pBtnStorage = new QPushButton(QStringLiteral("存储与存图…"), this);
+    m_pBtnStorage->setToolTip(QStringLiteral("检测记录写库、按全部 / OK / NG / 抽样存图、按日期分目录、磁盘配额与自动清理、导出 CSV"));
+    m_pBtnStorage->hide();
+    connect(m_pBtnStorage, &QPushButton::clicked, this, [this] { if (m_fnStorage) m_fnStorage(); });
+    pLayout->addWidget(m_pBtnStorage);
     // 20260915 ZJH M8-T1：用户管理入口（管理员）。组合根 setUserManagerFn 之后才显示
     m_pBtnUsers = new QPushButton(QStringLiteral("用户管理…"), this);
     m_pBtnUsers->hide();
@@ -112,6 +119,11 @@ SettingsDialog::SettingsDialog(QWidget* pParent) : QDialog(pParent) {
 void SettingsDialog::setUserManagerFn(std::function<void()> fn) {
     m_fnUsers = std::move(fn);
     m_pBtnUsers->setVisible(m_fnUsers != nullptr);
+}
+
+void SettingsDialog::setStorageFn(std::function<void()> fn) {
+    m_fnStorage = std::move(fn);
+    m_pBtnStorage->setVisible(m_fnStorage != nullptr);
 }
 
 void SettingsDialog::setLogViewerFn(std::function<void()> fn) {

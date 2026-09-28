@@ -27,6 +27,10 @@ struct RunRecord {
     bool                              bOk = false;
     abi::FramePtr                     pFrame;
     std::shared_ptr<const DisplayPack> pDisplay;   // 超时记录为空
+    // 20260927 ZJH ① 结果落库（设计修订 v2 R5）：发布那一刻的**墙钟**（UTC 毫秒），工位线程上盖一次。
+    // nFrameTsUs / nDoneTsUs 是单调时钟（或相机厂商时间戳），不能拿来标日期；存图的文件名、目录日期与库行共用这一个值，
+    // 三处才对得上号。**尾部追加**，既有字段顺序一个不动
+    qint64                            nWallMs = 0;
 };
 
 // 20260903 ZJH 发布走 std::function（spec §5.5）：在工位线程上调用，接收方必须线程安全且不阻塞；适配层转成 Qt 信号

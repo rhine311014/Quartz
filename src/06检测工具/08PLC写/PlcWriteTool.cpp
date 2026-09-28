@@ -44,8 +44,22 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
     for (int i = 0; i < rows.size(); ++i) {
         const PlcWriteRow& row = rows[i];
         double dValue = 0.0;
-        if (ctx.table().hasScalar(row.strKey)) {
+        // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（条件没放行，引擎写了 branch 标记）→ 这一行写 0，
+        // 不走 onMissing——汇合之后写两支的结果时每件必有一支没走，按「缺字段整条失败」就是每件都不写，PLC 握手丢。
+        // 只认 branch 标记：上游失败 / 停用照旧走 onMissing（缺省整条失败），真故障不会被一个 0 盖过去
+        const int nDot = row.strKey.lastIndexOf(QLatin1Char('.'));
+        const bool bBranchSkipped = nDot > 0 && abi::isBranchSkipped(ctx.table(), row.strKey.left(nDot));
+        if (bBranchSkipped) {
+            dValue = 0.0;   // 中性值；PLC 端按判定位分辨 0 是真 0 还是这一支没测
+        } else if (ctx.table().hasScalar(row.strKey)) {
             const QVariantList vals = ctx.table().scalar(row.strKey);
+            // 20260928 ZJH ⑤a：多值字段（一图多件的 rows / scores……）**不取第一个**——原先静默写第 1 个值，PLC 以为这就是这一件的数。
+            // 整表不写（守「全部成功才发一次」的原子性），报配置错并点名本件几个值；一个值的列表照常写（单值即 N=1）
+            if (vals.size() > 1) {
+                ctx.strError = QStringLiteral("映射表第 %1 行：字段 %2 这一件有 %3 个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）；逐个写出暂不支持")
+                                   .arg(i + 1).arg(row.strKey).arg(vals.size());
+                return abi::ToolStatus::ConfigError;
+            }
             if (!vals.isEmpty()) {
                 bool bOk = false;
                 dValue = vals.first().toDouble(&bOk);

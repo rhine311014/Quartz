@@ -338,6 +338,37 @@ TEST_CASE("链路配置 ⑫: 流程指纹——同一个流程怎么排版都一
     CHECK(flowFingerprint(QByteArrayLiteral(R"({"nodes":[],"edges":[]})")) != 0u);
 }
 
+// 20260927 ZJH ④（用户 09-27「跳过状态必须纳入主从指纹」）：停用状态进指纹。两条都要钉：
+// 停用 ⇒ 变（主机停用、从机启用原先查不出来）；**全启用的方案逐位不变**（否则一升级就全线判方案不一致而停线）
+TEST_CASE("链路配置 ⑬: 流程指纹纳入停用状态——停用即变，全启用逐位不变") {
+    const QByteArray allOn = QByteArrayLiteral(R"({
+        "nodes":[{"name":"a","type":"Template","params":{"d":3}},
+                 {"name":"b","type":"Caliper","params":{}}],
+        "edges":[{"from":"a","to":"b"}]})");
+    // 金值：按**改前**算法（规范串 = 键有序的紧凑 JSON，节点只留 name/params/type，再 CRC-32）用 Python zlib.crc32 独立算出——
+    // {"edges":[{"from":"a","to":"b"}],"nodes":[{"name":"a","params":{"d":3},"type":"Template"},{"name":"b","params":{},"type":"Caliper"}]}
+    // 改后代码对全启用方案若多写一个键，这里就对不上
+    CHECK(flowFingerprint(allOn) == 0xe6553280u);
+    // 显式写 enabled:true 与不写一样（Flow::toJson 只在停用时写键，读回缺键即真）
+    const QByteArray explicitOn = QByteArrayLiteral(R"({
+        "nodes":[{"name":"a","type":"Template","params":{"d":3},"enabled":true},
+                 {"name":"b","type":"Caliper","params":{}}],
+        "edges":[{"from":"a","to":"b"}]})");
+    CHECK(flowFingerprint(explicitOn) == flowFingerprint(allOn));
+    // 停用一个节点 ⇒ 变；停的是哪一个也分得开
+    const QByteArray bOff = QByteArrayLiteral(R"({
+        "nodes":[{"name":"a","type":"Template","params":{"d":3}},
+                 {"name":"b","type":"Caliper","params":{},"enabled":false}],
+        "edges":[{"from":"a","to":"b"}]})");
+    const QByteArray aOff = QByteArrayLiteral(R"({
+        "nodes":[{"name":"a","type":"Template","params":{"d":3},"enabled":false},
+                 {"name":"b","type":"Caliper","params":{}}],
+        "edges":[{"from":"a","to":"b"}]})");
+    CHECK(flowFingerprint(bOff) != flowFingerprint(allOn));
+    CHECK(flowFingerprint(aOff) != flowFingerprint(allOn));
+    CHECK(flowFingerprint(aOff) != flowFingerprint(bOff));
+}
+
 // ======================= HC11：参数指纹 =======================
 
 TEST_CASE("链路配置 ⑬: 参数签名只签会静默改判定的四样，按键有序，无界不等于 0") {

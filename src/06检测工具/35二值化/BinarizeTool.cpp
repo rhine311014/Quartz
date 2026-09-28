@@ -19,8 +19,8 @@ QVector<abi::FieldDesc> BinarizeTool::outputFields() const {
             field("areaRatio", "前景占比", QMetaType::Double),
             field("usedThreshold", "实际阈值", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus BinarizeTool::run(abi::ToolContext& ctx) {

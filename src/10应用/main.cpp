@@ -38,6 +38,7 @@
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
+#include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -63,8 +64,12 @@
 #include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
 #include <QTimer>
 #include "SolutionAssembler.h"
+#include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
+#include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
+#include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
+#include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
@@ -336,7 +341,25 @@ int main(int argc, char* argv[]) {
     // 20260914 ZJH 主从推送桥。**声明在 assembler/linkAsm 之前**：linkAsm 里的三个回调裸持它的指针，
     // 逆序析构要求它比 linkAsm 活得久（同 alarmBridge 与装配器的既有顺序契约）
     quartz::ui::LinkBridge linkBridge;
+    // 20260927 ZJH ① 结果落库与按条件存图：落盘出口。**声明在装配器之前**——逆序析构时装配器（工位线程）先停、出口后死；
+    // 工位线程的发布回调裸持它的指针（setPersist）。配置读坏或有警告：照常起，但清盘只关闸不删（设计修订 v2 R19）。
+    // 起不来（数据根不可用 / 被别的进程占着）不拦开机：检测照常跑，底栏「存图」格说原因
+    quartz::vision::StorageConfig storageCfg;
+    bool bStorageTrusted = true;
+    {
+        QString strStorageErr;
+        QStringList lstStorageWarn;
+        if (!quartz::vision::StorageConfig::load(quartz::vision::StorageConfig::defaultFilePath(), &storageCfg, &strStorageErr, &lstStorageWarn)) {
+            QZ_LOGE("main", QStringLiteral("存储设置读坏了（用缺省值，清盘只关闸不删）：%1").arg(strStorageErr));
+            bStorageTrusted = false;
+        }
+        for (const QString& strWarn : lstStorageWarn) QZ_LOGW("存储设置", strWarn);
+        if (!lstStorageWarn.isEmpty()) bStorageTrusted = false;
+    }
+    quartz::app::PersistService persist(storageCfg, bStorageTrusted, Paths::root());
+    persist.start();
     quartz::app::SolutionAssembler assembler(registry, &camHost);
+    assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
     quartz::app::LinkAssembler linkAsm;
@@ -353,6 +376,7 @@ int main(int argc, char* argv[]) {
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
         if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
             QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案加载失败：%1").arg(strErr));
+            persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
             shutdownFoundation();
             return 6;
         }
@@ -394,6 +418,11 @@ int main(int argc, char* argv[]) {
     // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
     // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
     quartz::ui::NodeSetupWindow setup(solution, registry);
+    // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
+    // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
+    // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。
+    // 捕获 editor 的引用是安全的：editor 比 assembler 后构造、先析构，而 main() 在 editor 析构之后不再 startAll
+    assembler.setBeforeStartHook([&editor] { editor.resetTrialSend(QStringLiteral("产线启动")); });
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
     // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
     // 排在这一整段连线之后，这不是新引入的顺序要求：startAll() 一旦返回，相机/工位线程立刻开始产帧并经
@@ -681,6 +710,7 @@ int main(int argc, char* argv[]) {
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
         // 启动失败：」）拼进了 strErr，这里原样弹出、原样退出码 4，两处失败合并成一处转发，结果与原来逐字一致
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), strErr);
+        persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
         shutdownFoundation();
         return 4;
     }
@@ -712,8 +742,50 @@ int main(int argc, char* argv[]) {
     // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
     // 它构造完再填；填之前导出用启动时的方案路径
     quartz::vision::RecipeManager* pRecipeMgrForDiag = nullptr;
+    // 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置。两处入口（系统设置里的按钮、运行画面底栏的「存图」格）共用；
+    // 都过 SystemSettings 权限门。确定后：写 config/storage.json → 审计（摘要从 A 到 B）→ 出口现改现生效（数据根与每相机在写张数除外）
+    auto openStorageDialog = [&](QWidget* pParent) {
+        if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::SystemSettings)) return;
+        QStringList lstStations;
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            if (st.strExecutor == QStringLiteral("local")) lstStations << st.strName;
+        }
+        const quartz::vision::StorageConfig cfgOld = persist.config();
+        quartz::ui::StorageSettingsDialog dlg(cfgOld, lstStations, pParent);
+        dlg.setStatusFn([&persist] { return persist.status(); });
+        dlg.setPreviewFn([&persist](const quartz::vision::StorageConfig& c) { return persist.previewCleanup(c); });
+        dlg.setResumeRetentionFn([&persist] {
+            persist.resumeRetention();
+            quartz::foundation::Audit::record(QStringLiteral("存储/按天清理"), QStringLiteral("暂停"), QStringLiteral("恢复（人工确认日期无误）"));
+        });
+        dlg.setExportFn([&persist](const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile, QString* pErr, int* pRows) {
+            const QString strDb = persist.dbPath();
+            if (strDb.isEmpty()) {
+                if (pErr) *pErr = QStringLiteral("落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
+                return false;
+            }
+            return quartz::app::exportRecordsCsv(strDb, dFrom, dTo, strStation, strFile, pErr, pRows);
+        });
+        if (dlg.exec() != QDialog::Accepted) return;
+        const quartz::vision::StorageConfig cfgNew = dlg.result();
+        if (cfgNew.toJson() == cfgOld.toJson()) return;
+        QString strSaveErr;
+        if (!cfgNew.save(quartz::vision::StorageConfig::defaultFilePath(), &strSaveErr)) {
+            QMessageBox::warning(pParent, QStringLiteral("存储与存图"), QStringLiteral("保存失败：%1").arg(strSaveErr));
+            return;
+        }
+        quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfgNew.summary());
+        persist.applyConfig(cfgNew, true);   // 20260927 ZJH 对话框写出来的配置是可信的：清盘恢复可删
+        QStringList lstLater;
+        if (cfgNew.resolvedDataRoot(Paths::root()) != cfgOld.resolvedDataRoot(Paths::root())) lstLater << QStringLiteral("数据根目录重启后生效");
+        if (cfgNew.nInFlightPerCamera != cfgOld.nInFlightPerCamera) lstLater << QStringLiteral("每相机在写张数要「应用到运行」或重启后生效");
+        window.footerHint(lstLater.isEmpty() ? QStringLiteral("存储设置已生效") : QStringLiteral("存储设置已保存；%1").arg(lstLater.join(QStringLiteral("；"))), 8000);
+    };
+    window.setPersistStatusProvider([&persist] { return persist.status(); });
+    window.setOpenStorageFn([&window, openStorageDialog] { openStorageDialog(&window); });
     QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
         quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
+        dlg.setStorageFn([&] { openStorageDialog(&dlg); });   // 20260927 ZJH ① 存储与存图
         // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
         dlg.setUserManagerFn([&] {
             if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
@@ -821,6 +893,17 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ② 复查 R2（K8）：换人就作废编辑器属性面板里被引用闸拦下的那次提交（不只降权：另一位工程师登录也不该替前一位点「仍然写入」）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
                      [&editor](const QString&, quartz::ui::Role) { editor.discardPendingParamForce(); });
+    // 20260927 ZJH ② 复查 R3：节点设置窗口那份面板同一条规矩（同级换人不降权、窗口不关，K8 只接了编辑器）
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
+                     [&setup](const QString&, quartz::ui::Role) { setup.discardPendingParamForce(); });
+    // 20260927 ZJH ③ P3：换人（注销 / 闲置降权 / 另一人登录）就关掉「试跑真发」——它是打开它的那个人在那一刻的决定。
+    // 审计记在「系统（真发复位）」名下、原因里带新登录的人（此刻 Audit 的当前用户已是新的那位，见上面第一条连接）
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
+                     [&editor](const QString& strUser, quartz::ui::Role) { editor.resetTrialSend(QStringLiteral("换人：%1 登录").arg(strUser)); });
+    // 20260927 ZJH ③ P3：退出调机态就关掉「试跑真发」（生产态看不到编辑器，开关留着就是个没人看得见的待发状态）
+    QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
+        if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"));
+    });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
     // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对
@@ -910,6 +993,17 @@ int main(int argc, char* argv[]) {
                         if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
                     }
                 }
+                // 20260927 ZJH ①：没有同名按钮再找同名的标签页（存储设置的「磁盘与清理」等页）——标签是自绘的，不是按钮。
+                // 与用户点标签走同一条路（setCurrentIndex 发 currentChanged），夹具据此截到对话框的每一页
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QTabBar* pTabs : pTop->findChildren<QTabBar*>()) {
+                        if (!pTabs->isVisible()) continue;
+                        for (int nTab = 0; nTab < pTabs->count(); ++nTab) {
+                            if (pTabs->tabText(nTab) == strText) { pTabs->setCurrentIndex(nTab); return; }
+                        }
+                    }
+                }
             });
         }
         // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、
@@ -934,6 +1028,7 @@ int main(int argc, char* argv[]) {
     // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
     // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
+        editor.resetTrialSend(QStringLiteral("程序退出"));   // 20260927 ZJH ③ P3：先关「试跑真发」（留痕要赶在日志停掉之前）
         // 20260922 ZJH 窗口收敛第③步：编辑器已经不是窗口了（部件归运行画面摆），close() 对它没有意义。
         // 改成显式调 requestClose()——草稿脏就问三选一、欠重建说一句、脏了存盘，一件不少。
         // 返回值这里**有意丢弃**：主窗口已经在关了，此刻没有"中止关闭"这条路可走
@@ -1030,6 +1125,37 @@ int main(int argc, char* argv[]) {
     } else {
         window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
     }
+    // 20260927 ZJH ③ P3（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：试跑通信接线。
+    // 校验件每次试跑请求按**当前**方案的 comm 段新建一份（换型后 solution.comm 变了，按引用捕获读到的就是新的）；
+    // 编辑器另拿「打开试跑真发」的取法：只在产线停着时建试跑自有池（只含能主动去连的主站）。节点设置窗口与图集批跑只拿校验件——
+    // 它们一律只拦截、不真发
+    const quartz::ui::TrialDryRunFn fnTrialDryRun = [&solution] { return quartz::app::makeCommDryRun(solution.comm); };
+    editor.setTrialComm(
+        fnTrialDryRun,
+        [&solution, &assembler](QString* pErr) {
+            quartz::ui::TrialLiveHandle handle;   // 空 = 没打开
+            if (assembler.started()) {            // 编辑器那边查过一次，这里再核：试跑池与产线池不能同时连着同一台 PLC
+                if (pErr) *pErr = QStringLiteral("产线正在运行：先停线");
+                return handle;
+            }
+            const std::shared_ptr<quartz::comm::CommPool> pPool = quartz::app::openTrialLivePool(solution.comm, pErr);
+            if (!pPool) return handle;
+            handle.pAccess = pPool;
+            const std::weak_ptr<quartz::comm::CommPool> wpPool = pPool;   // 状态只看、不续命：关开关时池要能真的析构
+            handle.fnStatus = [wpPool](bool* pbAllConnected) {
+                const std::shared_ptr<quartz::comm::CommPool> pAlive = wpPool.lock();
+                return pAlive ? quartz::app::trialLivePoolStatus(*pAlive, pbAllConnected) : QString();
+            };
+            return handle;
+        },
+        [&assembler] { return assembler.started(); }, bIsSlave);
+    setup.setTrialDryRunProvider(fnTrialDryRun);
+    batchRunner.setTrialDryRunProvider(fnTrialDryRun);
+    // 20260927 ZJH ③ P4：批跑只拿到工位名——按当前方案查它的标定文件（与产线 StationRunner 装的同一个）
+    batchRunner.setCalibrationProvider([&solution](const QString& strStation) {
+        const quartz::vision::StationDef* pDef = solution.station(strStation);
+        return pDef ? pDef->strCalibration : QString();
+    });
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
     // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
     // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。
@@ -1132,6 +1258,9 @@ int main(int argc, char* argv[]) {
                      [&setup] { setup.abandonForNewSolution(); });
     // 20260926 ZJH P3 复查 R11：在途的图集批次作废（见 bBatchStale 的注释）。只在真有批次在跑时置标记，
     // 否则会把换型之后用户起的第一批吞掉
+    // 20260927 ZJH ③ P3：换型就关掉「试跑真发」（试跑池是按旧方案的 comm 段建的）。产线重新起来时启动前钩子也会关，
+    // 这里多挂一次是为了产线原本停着、换型不拉起产线的情形
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型")); });
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
         if (!batchRunner.busy()) return;
         bBatchStale = true;
@@ -1247,12 +1376,16 @@ int main(int argc, char* argv[]) {
         aggregateTimer.start(100);
     }
     const int nExit = app.exec();
+    // 20260927 ZJH ③ P3：事件循环已停——关掉「试跑真发」并等在途的真发调用做完（最多 3 s），真发的审计要赶在
+    // shutdownFoundation 停日志之前写出去；排在停产线之前，与「先收试跑池、再动产线」同一个次序
+    editor.shutdownTrialSend(3000);
     // 20260904 ZJH 缺陷 2 复核：用户可能已经按过界面上的「停止」，这一句于是成了第二次 stopAll()——安全。
     // stopAll() 幂等：SimCamera::stopGrab 首句 `m_bGrabbing.exchange(false)` 为假直接返回，
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
     linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
+    persist.stop();           // 20260927 ZJH ① 工位停了再停出口：写图排空 → 清盘 → 写库提交，然后才关日志（修订 v2 R15）
     // 20260905 ZJH S2-b Task 3：清空看门狗回调，抢在 shutdownFoundation()（内部才真正调 Watchdog::instance().stop()
     // 去 join 巡检线程，见 Foundation.cpp「先停看门狗，再停日志」那句注释）之前显式做一次。stopAll() 与
     // shutdownFoundation() 之间巡检线程理论上仍在跑，不清掉的话，回调仍然裸引用着 alarmBridge——虽然眼下这两行

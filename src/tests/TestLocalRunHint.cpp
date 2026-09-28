@@ -59,6 +59,15 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         CHECK(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::ConfigError, false)));  // 配置错 = 不绿
         // 20260925 ZJH A6：Skipped（停用 / 单跑时沿用上轮的上游）是中性描边，不是坏了
         CHECK_FALSE(isNodeAbnormal(brief(QStringLiteral("A"), abi::ToolStatus::Skipped, true)));
+        // 20260928 ZJH ④ 复查 R1：跳过却被引擎判了不合格（J3 / J1）是本件 NG 的原因，与画布红卡片同数；
+        // 单跑时「沿用上次」的上游 ok 是上一轮的残留，不算
+        vision::NodeBrief bJ3 = brief(QStringLiteral("判"), abi::ToolStatus::Skipped, false);
+        bJ3.skipReason = vision::SkipReason::Branch;
+        CHECK(isNodeAbnormal(bJ3));
+        bJ3.skipReason = vision::SkipReason::Disabled;
+        CHECK(isNodeAbnormal(bJ3));
+        bJ3.skipReason = vision::SkipReason::OnlyOther;
+        CHECK_FALSE(isNodeAbnormal(bJ3));
     }
 
     SUBCASE("A6 自动单跑：上游 Skipped 不算异常、不算节点数——原先写「有 1 个节点异常（图像源：Skipped）」") {
@@ -181,6 +190,18 @@ TEST_CASE("LocalRunHint: 整条试跑写 OK/NG、运行到此只报事实、异�
         CHECK(firstAbnormalText(vecNodes) == QStringLiteral("找圆：圆心落在图像外"));
         CHECK(localRunHint(res, QString(), vecNodes)
               == QStringLiteral("试跑完成：NG，1 个节点，1.5 ms（找圆：圆心落在图像外）"));
+    }
+
+    SUBCASE("③ P3：这一轮有通信调用时，尾句说拦下 / 发出了几条；没有时一个字都不多") {
+        // 画布卡片上拦下的节点是绿色 OK，不说一句用户分不清这一轮到底发没发
+        const QVector<vision::NodeBrief> vecNodes = {brief(QStringLiteral("发送"), abi::ToolStatus::Ok, true)};
+        LocalRunResult res = result(2000, true);
+        CHECK(localRunHint(res, QString(), vecNodes) == QStringLiteral("试跑完成：OK，1 个节点，2.0 ms"));   // 没有通信调用：原样
+        TrialOutput out;   // 一条拦下的发报文
+        out.kind = TrialOutput::Kind::SendBytes;
+        res.outputs << out;
+        CHECK(localRunHint(res, QString(), vecNodes) == QStringLiteral("试跑完成：OK，1 个节点，2.0 ms；拦下 1 条输出（未发送）"));
+        CHECK(localRunHint(res, QStringLiteral("发送"), vecNodes).endsWith(QStringLiteral("；拦下 1 条输出（未发送）")));   // 运行到此同样说
     }
 
 }

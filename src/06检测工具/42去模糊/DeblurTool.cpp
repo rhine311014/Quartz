@@ -11,8 +11,8 @@ namespace quartz::tools {
 QVector<abi::FieldDesc> DeblurTool::outputFields() const {
     return {field("image", "去模糊后的图", QMetaType::UnknownType),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
-            field(abi::kFieldItems, "检查项", QMetaType::QVariantList, "", true),
-            field(abi::kFieldOverlay, "叠加", QMetaType::QVariantList, "", true)};
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 
 abi::ToolStatus DeblurTool::run(abi::ToolContext& ctx) {

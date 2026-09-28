@@ -1,8 +1,10 @@
 #include "StatusFooter.h"
 #include "FooterText.h"   // 20260925 ZJH A8：已运行 / 内存 / 停用 N 的文字
 #include "Theme.h"        // 20260925 ZJH A8：「停用 N」用琥珀字
+#include <QEvent>         // 20260927 ZJH ① 「存图」格的点击
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QTimer>
 
 namespace quartz::ui {
@@ -62,6 +64,14 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     m_pCommChip->setObjectName(QStringLiteral("chip"));
     m_pCommChip->hide();
     pLayout->addWidget(m_pCommChip, 0, Qt::AlignVCenter);
+    // 20260927 ZJH ① 结果落库：「存图」格排在通信格之后、健康读数之前；出口没接（宿主不注入状态）时藏起来。
+    // 手形光标 + 点击开存储设置——现场最该一眼看到「今天的 NG 图还存不存得下」，也最该一下就能点进去改
+    m_pPersistChip = new ElidedChip(this);
+    m_pPersistChip->setObjectName(QStringLiteral("chip"));
+    m_pPersistChip->setCursor(Qt::PointingHandCursor);
+    m_pPersistChip->installEventFilter(this);
+    m_pPersistChip->hide();
+    pLayout->addWidget(m_pPersistChip, 0, Qt::AlignVCenter);
     for (QLabel** ppChip : {&m_pUptimeChip, &m_pMemChip, &m_pClockChip}) {
         *ppChip = new QLabel(this);
         (*ppChip)->setObjectName(QStringLiteral("chip"));
@@ -131,6 +141,32 @@ void StatusFooter::setCommChip(const CommChip& chip) {
         ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name())
         : QString());
     m_pCommChip->show();
+}
+
+void StatusFooter::setPersistChip(const PersistChip& chip) {
+    if (chip.nTone == 0 || chip.strText.isEmpty()) {
+        m_pPersistChip->hide();
+        return;
+    }
+    m_pPersistChip->setChipText(chip.strText);
+    // 20260927 ZJH 与通信格同一条理由：给一个按全文算、封顶的最小宽，长提示出现时压缩先落到提示上，「存图已停」不被压成「…」
+    m_pPersistChip->setMinimumWidth(qMin(m_pPersistChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
+    m_pPersistChip->setToolTip(chip.strTip + QStringLiteral("\n（点这里打开存储与存图设置）"));
+    // 20260927 ZJH 三档色：正常走 #chip 缺省次要色；要注意用琥珀（与「停用 N」同一个令牌）；出事了用红（与判 NG 同一个令牌）
+    const ThemeTokens& tk = Theme::instance().tokens();
+    m_pPersistChip->setStyleSheet(chip.nTone == 3 ? QStringLiteral("color: %1;").arg(tk.colorNgText.name())
+                                  : chip.nTone == 2 ? QStringLiteral("color: %1;").arg(tk.colorWarnText.name())
+                                                    : QString());
+    m_pPersistChip->show();
+}
+
+bool StatusFooter::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    if (pWatched == m_pPersistChip && pEvent->type() == QEvent::MouseButtonRelease
+        && static_cast<QMouseEvent*>(pEvent)->button() == Qt::LeftButton) {
+        emit persistChipClicked();
+        return true;
+    }
+    return QWidget::eventFilter(pWatched, pEvent);
 }
 
 void StatusFooter::showHint(const QString& strText, int nMs) {

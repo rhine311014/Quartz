@@ -3,6 +3,7 @@
 // (2) base 的口径：局部 = 纯平移；透视/描述符 = 单应在模型区域四角上的最小二乘仿射逼近，中心点误差小于 1 px；
 // (3) 资产链路与 NCC 同款：.dfm/.dsm + .model.json（带模式），第二个实例只给 modelFile 也能重建同一个 base；模式不符拒装
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20260928 ZJH ⑤a P5：homFromTuple / homToTuple
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PluginHost.h"
@@ -153,6 +154,7 @@ TEST_CASE("形变匹配·局部: 训练 → 原图/平移旋转图上找到，�
     CHECK_FALSE(rig.b("found"));
     CHECK_FALSE(rig.b("ok"));
     CHECK(std::isnan(rig.d("row")));
+    CHECK(rig.lst("bases").isEmpty());   // 20260928 ZJH ⑤a P5：找不到时位姿列表也清空，不残留上一帧的
     // 第二个实例只给 modelFile：从 .dfm + .model.json 重建，base 与第一个实例一致
     std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("DeformableMatch"));
     REQUIRE(pOther);
@@ -173,6 +175,66 @@ TEST_CASE("形变匹配·局部: 训练 → 原图/平移旋转图上找到，�
     REQUIRE(pWrong->applyParams(ps2, &strErr));
     CHECK(pWrong->run(rig2.ctx) == ToolStatus::ConfigError);
     CHECK(rig2.ctx.strError.contains("模式"));
+}
+
+// 20260928 ZJH ⑤a P3：找多个时「分数」项看全部实例（取最低分，原先只判第 1 个）、来源指向全部分数、每个实例标序号
+TEST_CASE("⑤a 形变匹配·局部: 一图两件——「分数」项取两件里的最低分、来源是全部分数、每件标序号") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("multi");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    ps.set("mode", QStringLiteral("local"));
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(50, 50, 160, 160));
+    ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+    ps.set("numMatches", 2);
+    ps.set("trainRequest", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const HImage chip = synthChip();
+    const HImage two = chip.ConcatObj(chip).TileImages(2, "horizontal");   // 两块芯片左右并排
+    Rig rig(two);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.n("count") == 2);
+    const QVariantList scores = rig.lst("scores");
+    REQUIRE(scores.size() == 2);
+    const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+    REQUIRE_FALSE(items.isEmpty());
+    CHECK(items[0].strName == QStringLiteral("分数"));
+    CHECK(items[0].dValue == doctest::Approx(std::min(scores[0].toDouble(), scores[1].toDouble())));
+    CHECK(items[0].strSource == QStringLiteral("形变匹配.scores"));
+    int nTags = 0;
+    for (const OverlayItem& it : overlaysFromList(rig.lst("overlay"))) if (it.kind == OverlayKind::Text) ++nTags;
+    CHECK(nTags == 2);
+    // 20260928 ZJH ⑤a P5：bases——局部档是纯平移，两件各一个，把同一个参考点映到各自的位置；bases[0] 与 base 相同
+    {
+        const QVariantList bases = rig.lst("bases");
+        REQUIRE(bases.size() == 2);
+        const QVariantList base0 = homToTuple(rig.table.frameMat(QStringLiteral("形变匹配.base")));
+        for (int k = 0; k < 6; ++k) CHECK(bases[0].toList()[k].toDouble() == doctest::Approx(base0[k].toDouble()));
+        double dRefCol = 0;
+        const double dRefRow = homFromTuple(bases[0].toList()).HomMat2dInvert().AffineTransPoint2d(rig.lst("rows")[0].toDouble(), rig.lst("cols")[0].toDouble(), &dRefCol);
+        double dCol1 = 0;
+        const double dRow1 = homFromTuple(bases[1].toList()).AffineTransPoint2d(dRefRow, dRefCol, &dCol1);
+        CHECK(dRow1 == doctest::Approx(rig.lst("rows")[1].toDouble()));
+        CHECK(dCol1 == doctest::Approx(rig.lst("cols")[1].toDouble()));
+    }
+    {   // 两块一模一样时「最低分」与「第 1 个」分不出来：给右边那块抹掉一角格子，让它分数明显低
+        HRegion scar; scar.GenRectangle1(60.0, 320.0, 79.0, 339.0);
+        Rig rigScar(two.PaintRegion(scar, 90.0, "fill"));
+        REQUIRE(pTool->run(rigScar.ctx) == ToolStatus::Ok);
+        const QVariantList sc = rigScar.lst("scores");
+        REQUIRE(sc.size() == 2);
+        REQUIRE(std::abs(sc[0].toDouble() - sc[1].toDouble()) > 0.01);
+        const QVector<CheckItem> itScar = checkItemsFromList(rigScar.lst("items"));
+        REQUIRE_FALSE(itScar.isEmpty());
+        CHECK(itScar[0].dValue == doctest::Approx(std::min(sc[0].toDouble(), sc[1].toDouble())));
+    }
 }
 
 TEST_CASE("形变匹配·透视: 带透视的图上找到，位置 = 单应映射的模型原点，hom 与真值一致，base 是四角仿射逼近；改模式无参考图作废模型") {
@@ -233,6 +295,12 @@ TEST_CASE("形变匹配·透视: 带透视的图上找到，位置 = 单应映�
         const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
         REQUIRE(ov.size() == 1);
         CHECK(ov[0].pts.size() == 5);   // 闭合四边形
+        // 20260928 ZJH ⑤a P5：透视档的 bases 是每个实例各自的四角仿射逼近——只找到一个时 bases[0] 就是 base
+        const QVariantList bases = rig.lst("bases");
+        REQUIRE(bases.size() == 1);
+        const QVariantList base0 = homToTuple(base);
+        REQUIRE(bases[0].toList().size() == 6);
+        for (int k = 0; k < 6; ++k) CHECK(bases[0].toList()[k].toDouble() == doctest::Approx(base0[k].toDouble()));
     }
     // 改模式（建模输入）而没有参考图：模型作废 → ConfigError；再给回参考图当场重训
     ps.set("refImage", QString());

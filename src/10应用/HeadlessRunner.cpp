@@ -14,6 +14,7 @@
 #include "Solution.h"
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
 #include "SolutionAssembler.h"
+#include "PersistService.h"   // 20260927 ZJH ① 结果落库与按条件存图：无头与界面同一个出口（产线无人值守跑的就是这一路）
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
 #include "Watchdog.h"
@@ -54,12 +55,19 @@ struct Tally {
     const quint64  nTarget;
     std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
+    // 20260928 ZJH ④ 条件跳过：每个节点「不适用」（条件没放行）的件数。停用不算——那是配置状态，每件都跳，数它只是噪声
+    std::map<QString, std::map<QString, quint64>> mapNodeSkipped;
     void add(const RunRecord& rec) {
         QMutexLocker locker(&mutex);
         if (nRecords >= nTarget) return;   // 20260903 ZJH 已封顶：这条记录不计数，避免 records 超过 target
         ++nRecords;
         for (const NodeReport& nr : rec.report.nodes) {
-            auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];
+            auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];   // 先占一格：一直跳过的节点也要有一行
+            // 20260928 ZJH ④：跳过的不进平均耗时——它的 0 us 会把均值拉低（抽样 / 分支跳过时尤其明显）
+            if (nr.status == abi::ToolStatus::Skipped) {
+                if (nr.skipReason == SkipReason::Branch) ++mapNodeSkipped[rec.strStation][nr.strName];
+                continue;
+            }
             ++nCount;
             nAvg = nAvg + (nr.nUs - nAvg) / static_cast<qint64>(nCount);
             // 20260923 ZJH **Skipped 不算 notOk**，口径与 DisplayPack.cpp:23 对齐
@@ -140,7 +148,23 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // 稍长一点（默认 nFrames=50）就会在真正意义上的"soak"才刚开始时被封死，此后 node 级 avgUs/notOk 统计全部
     // 停在最早那 50 条记录上，与 soak 摘要里逐渐增长的 frames= 对不上。soak 模式下给一个不会被真实撞到的上限
     Tally tally(opt.nSoakMinutes > 0 ? std::numeric_limits<quint64>::max() : static_cast<quint64>(opt.nFrames));   // 20260903 ZJH Ruling 14：造出来就把封顶值定死，见 Tally 定义处注释
+    // 20260927 ZJH ① 结果落库：落盘出口**声明在装配器之前**（逆序析构：工位先停、出口后死），配置读法与界面一致
+    //（config/storage.json；读坏或有警告时清盘只关闸不删）。在装配之前才起——空方案那条提前退出用不着它
+    StorageConfig storageCfg;
+    bool bStorageTrusted = true;
+    {
+        QString strStorageErr;
+        QStringList lstStorageWarn;
+        if (!StorageConfig::load(StorageConfig::defaultFilePath(), &storageCfg, &strStorageErr, &lstStorageWarn)) {
+            out << "storage config broken (defaults, cleanup gated only): " << strStorageErr << "\n";
+            bStorageTrusted = false;
+        }
+        for (const QString& strWarn : lstStorageWarn) out << "storage warn: " << strWarn << "\n";
+        if (!lstStorageWarn.isEmpty()) bStorageTrusted = false;
+    }
+    PersistService persist(storageCfg, bStorageTrusted, Paths::root());
     SolutionAssembler assembler(registry, &camHost);
+    assembler.setPersist(&persist);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
     // 20260922 ZJH **配方层**（用户 09-22）：无头是第三条装载路径（GUI 启动、换型、无头），
@@ -183,14 +207,20 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     SimCameraConfig camTemplate;
     camTemplate.nWidth = opt.nWidth; camTemplate.nHeight = opt.nHeight; camTemplate.dFps = opt.dFps;
     camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;   // 20260903 ZJH 一台相机可能喂多条队列
-    if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
+    // 20260927 ZJH ① 起落盘出口（起不来不拦运行，打一行说清原因）；从这里往下每条退出路径都先停出口再关日志
+    if (persist.start()) {
+        out << "persist: dataRoot=" << persist.status().strDataRoot << "\n";
+    } else {
+        out << "persist: inactive (" << persist.status().strInactiveWhy << ")\n";
+    }
+    if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     // 20260903 ZJH 终审 I4：无头模式没有属性表，这一跳挂上去也不会有人触发；照样调，是为了让两条路径（界面与无头）
     // 的装配步骤逐字一致——以后谁改其中一条，另一条的差异一眼可见，不会出现「只在界面里才接得上的链」
     assembler.bindSolution(solution);
     // 20260914 ZJH HC7：主从接线，与界面那条路**逐字同款**（理由见上一句注释：两条路径的装配步骤
     // 要一致，谁改其中一条另一条的差异才一眼可见）。方案没有 link 段时它什么都不建、直接成功
     LinkAssembler linkAsm;
-    if (!linkAsm.build(solution, assembler, &strErr)) { out << "link failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
+    if (!linkAsm.build(solution, assembler, &strErr)) { out << "link failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     if (linkAsm.isActive()) {
         assembler.setPublisher([&tally, &linkAsm](const RunRecord& rec) { tally.add(rec); linkAsm.onRecord(rec); });
     } else {
@@ -198,8 +228,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     }
     // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
-    if (!linkAsm.start(&strErr)) { out << "link start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
-    if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 4; }
+    if (!linkAsm.start(&strErr)) { out << "link start failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
+    if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
 
     // 20260905 ZJH S2-b Task 5：station/node 两行的打印口径两条路径（按帧数收敛 / soak 连跑）完全一样，抽成
     // 一个局部 lambda 共用——避免以后谁改了统计口径，两条路径不小心改出两份不同的答案。裸引用捕获 assembler/
@@ -224,7 +254,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
             QMutexLocker locker(&tally.mutex);
             for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
-                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode] << "\n";
+                // 20260928 ZJH ④：行尾加 skipped=（不适用的件数）。scripts/check_node_health.ps1 的正则同步改过，
+                // 而且一行都解析不到时判 FAIL（原来会落到 PASS——行格式一变闸门就静默失效）
+                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode]
+                    << " skipped=" << tally.mapNodeSkipped[strStation][strNode] << "\n";
             }
         }
     };
@@ -332,6 +365,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         }
         linkAsm.stop();
         assembler.stopAll();
+        persist.stop();   // 20260927 ZJH ① 工位停了再停出口
 
         printStationBlock();
         const SoakVerdict verdict = soakVerdict(vecSamples, 500000);   // 20260905 ZJH 帧龄上限缺省 500 ms，与 recipes/default.json 的 queue.maxAgeMs 一致
@@ -367,12 +401,19 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     }
     linkAsm.stop();
     assembler.stopAll();
+    persist.stop();   // 20260927 ZJH ① 工位停了再停出口
 
     quint64 nRecords = 0;
     { QMutexLocker locker(&tally.mutex); nRecords = tally.nRecords; }
     out << "records=" << nRecords << " target=" << opt.nFrames << "\n";   // 20260903 ZJH Ruling 14：Tally::add() 在 nTarget 处封顶过，这行绝不会比 target 大
     printStationBlock();   // 20260905 ZJH S2-b Task 5：station/node 两行的打印逻辑挪进了共用 lambda，见其定义处注释
     out << "watchdogAlarms=" << nAlarms.load() << "\n";   // 20260905 ZJH S2-b Task 3：soak 判据，见 run() 顶部 nAlarms 注释
+    {
+        // 20260927 ZJH ① 落盘小结：无头常被拿来做验收，存了几行、几张图、有没有被拒 / 失败要进 stdout
+        const PersistStatus ps = persist.status();
+        out << "persist rows=" << ps.nRowsSubmitted << " images=" << ps.nImagesWritten << " rejected=" << (ps.nImagesRejected + ps.nImagesGated)
+            << " failed=" << ps.nImagesFailed << " rowsLost=" << (ps.nRowsFailed + ps.nRowsCommitLost + ps.nRowsRejected) << "\n";
+    }
     out << "log dropped=" << Logger::instance().droppedCount() << "\n";
     out << "result=" << (bTimeout ? "timeout" : "ok") << "\n";
     out.flush();

@@ -60,3 +60,33 @@ TEST_CASE("buildDisplayPack: 节点失败原因原样送进 NodeBrief") {
     CHECK(p.nodes[0].status == ToolStatus::Failed);
     CHECK_FALSE(p.nodes[0].bOk);
 }
+
+// 20260927 ZJH ④：跳过原因原样进简报（界面按它措辞）。buildDisplayPack 原先用位置初始化，尾部新字段漏传照样编得过、
+// 只会静默停在 None——本用例钉住「按字段名赋值」这一跳
+TEST_CASE("④ buildDisplayPack: 跳过原因原样送进简报；普通停用算通过，停用的判定（引擎写了 ok=false）判不合格") {
+    ResultTable table;
+    RunReport rep;
+    NodeReport off = ok(QStringLiteral("卡尺")); off.status = ToolStatus::Skipped; off.nUs = 0; off.skipReason = SkipReason::Disabled;
+    NodeReport other = ok(QStringLiteral("找圆")); other.status = ToolStatus::Skipped; other.nUs = 0; other.skipReason = SkipReason::OnlyOther;
+    NodeReport ran = ok(QStringLiteral("匹配"));
+    rep.nodes = {off, other, ran};
+    const DisplayPack p = buildDisplayPack(rep, table, {});
+    REQUIRE(p.nodes.size() == 3);
+    CHECK(p.nodes[0].skipReason == SkipReason::Disabled);
+    CHECK(p.nodes[1].skipReason == SkipReason::OnlyOther);
+    CHECK(p.nodes[2].skipReason == SkipReason::None);
+    CHECK(p.nodes[0].bOk);   // 普通停用：用户的处置，算通过（09-18 口径不变）
+    CHECK(p.bOk);
+
+    // J1：停用的判定——引擎在跳过出口写了 判定.ok=false，显示包照常读表，判不合格（口径只在引擎一处定）
+    RunReport rep2;
+    NodeReport judgeOff = ok(QStringLiteral("判定")); judgeOff.status = ToolStatus::Skipped; judgeOff.skipReason = SkipReason::Disabled;
+    judgeOff.strErr = QStringLiteral("判定已停用——停用判定时工位每件判不合格");
+    rep2.nodes = {ran, judgeOff};
+    table.setScalar(QStringLiteral("判定"), QLatin1String(kFieldOk), {false});
+    const DisplayPack p2 = buildDisplayPack(rep2, table, {QStringLiteral("判定")});
+    CHECK_FALSE(p2.bOk);
+    REQUIRE(p2.nodes.size() == 2);
+    CHECK_FALSE(p2.nodes[1].bOk);
+    CHECK(p2.nodes[1].strError.contains(QStringLiteral("判定已停用")));
+}

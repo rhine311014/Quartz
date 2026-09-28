@@ -72,6 +72,13 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
         }
 
         // ---- 结果表字段 ----
+        // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（条件没放行，引擎写了 branch 标记）→ 留空，
+        // 不走 onMissing——汇合之后的模板写着两支的字段，每件必有一支没走，按「缺字段整条失败」就是每件都发不出去。
+        // 只认 branch 标记：上游失败 / 停用照旧走 onMissing（缺省整条失败）
+        {
+            const int nDot = strName.lastIndexOf(QLatin1Char('.'));
+            if (nDot > 0 && abi::isBranchSkipped(ctx.table(), strName.left(nDot))) continue;   // 替成空串
+        }
         if (!ctx.table().hasScalar(strName)) {
             if (onMissing == SendOnMissing::Fail) {
                 if (pErr) {
@@ -83,6 +90,15 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
             continue;   // Empty：替成空串
         }
         const QVariantList vals = ctx.table().scalar(strName);
+        // 20260928 ZJH ⑤a：多值字段（码文全部、一图多件的 rows……）**不取第一个**——原先静默发第 1 个值。整条不发、点名本件几个值；
+        // 不看 onMissing：这是配置错（多值接到了模板里），不是上游没跑。把列表拼成一串发出是另一个需求（暂不支持）
+        if (vals.size() > 1) {
+            if (pErr) {
+                *pErr = QStringLiteral("模板占位符 {%1}：这一件有 %2 个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持")
+                            .arg(strName).arg(vals.size());
+            }
+            return false;
+        }
         if (vals.isEmpty()) {
             if (onMissing == SendOnMissing::Fail) {
                 if (pErr) *pErr = QStringLiteral("模板占位符 {%1}：字段为空").arg(strName);
