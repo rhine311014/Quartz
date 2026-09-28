@@ -11,6 +11,9 @@ enum class SkipReason {
     Disabled,    // 用户停用了这个节点（「已停用」）
     OnlyOther,   // 单节点运行时跑的是别的节点，本节点沿用上一轮的结果（「沿用上次」）
     Branch,      // 条件没放行，这一支本件不适用（「不适用」）——④ P1 起由引擎写
+    // 20260928 ZJH ⑤b 逐个检测：源这一件一个都没有（没跑成 / 一个都没找到），区内节点不在模板原位量出假 OK 行（「没有可测」）。
+    // 结果表写 skipped={"noinstance", 源}；不进不适用集合（汇合后的 PLC 写照常送出 NG），界面按它另起一个词
+    NoInstance,
 };
 
 }   // namespace quartz::vision

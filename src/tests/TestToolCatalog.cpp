@@ -37,6 +37,10 @@ TEST_CASE("④ 保留字段名：没有算子输出 skipped；只有条件节点
         for (const abi::FieldDesc& fd : pTool->outputFields()) {
             CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldSkipped), strType.toStdString());
             if (strType != QStringLiteral("Condition")) CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldBranch), strType.toStdString());
+            // 20260928 ZJH ⑤b：逐个检测写回时引擎另写的三种保留名（oks、payloadInst、seg_<轴>）——算子输出同名字段会被写回覆盖或读错
+            CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldOks), strType.toStdString());
+            CHECK_MESSAGE(fd.strName != QLatin1String(abi::kFieldPayloadInst), strType.toStdString());
+            CHECK_MESSAGE(!fd.strName.startsWith(QLatin1String(abi::kFieldSegPrefix)), strType.toStdString());
         }
     }
 }

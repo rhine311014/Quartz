@@ -2,6 +2,25 @@
 
 ## [2026-09-28]
 
+### 16:01 - 引擎逐个执行（⑤b P2）
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`（新增）, `src/01视觉内核/abi/ResultTable.h`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/SkipReason.h`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/tests/TestPerInstanceEngine.cpp`（新增）, `src/tests/TestToolCatalog.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
+- **修改类型**: 新增 / 修改 / 重构
+- **修改内容**: ⑤b 第二段（设计修订 v2 R3–R7 / R14）：区内节点对源找到的每一个真的各跑一遍。
+  ① 引擎：每轮开头快扫有没有开「逐个检测」的匹配，有才算区（没有的方案执行路径逐字不变）；执行顺序走区收缩后的拓扑序；
+     主循环体原样抽成 processNode（区内外同一份代码；逐个模式下不写报告 / 状态表 / 日志、不调 afterNode，合并后统一记一次，R3）；
+     有效基准带**发出者**（R4）：第 i 个的基准表副本里发出者是源的条目换成第 i 个的位姿——源与区之间隔着恒放行的条件、不跟随的预处理、停用节点也拿得到第 i 个。
+  ② 每一个一张隔离表（主表浅拷贝 → removeNode 清区内节点的键 → 写源的第 i 个视图），RAII 守卫换 rc.pTable；位姿无效的个记 Failed「位姿无效」不跑；
+     停止：个与个、节点与节点之间都查，撞到即整轮中止、区不写回、报告到中止处；截止：第 2 个起快路记超时（Ruling ⑤b-x）。
+  ③ 写回（InstanceRun::writeBackInstances，R7）：标量 → each 轴逐个列表（缺的数值占 NaN、其余无效值）；有轴列表首尾相接、同个同轴补齐、段长写 `<节点>.seg_<轴>`（Ruling ⑤b-v）；
+     无轴载荷只留一个（第一个不合格且有载荷的个）+ payloadInst；检查项盖 inst、没跑成且没出项的个补 NaN 项（Ruling ⑤b-w）；ok 单值 + oks；坐标系与图不写回。
+     合并报告：状态全序、「#k 原因；另有 m 个出错」、与个无关的不加序号、超时写中文、耗时求和。
+  ④ 源没跑成 / 一个都没找到 → 区内「没有可测」（SkipReason::NoInstance，标记 {"noinstance", 源}，不进不适用集合）；单跑播种只认 branch；
+     区不合法 → 不展开、源跑成了也记配置错「逐个检测没生效：…（见节点体检）」，状态表仍记真实状态（Ruling ⑤b-z）；装载日志带出一次。
+  ⑤ 单跑的目标在区内：只重跑区内它的祖先 + 它，别的区内节点沿用上次；运行到此落在区内：每一个跑到它为止。
+  ⑥ 判定：没有可判的项按标记分文案——只因没有可测时点名源，源已 NG 不另写原因（Ruling ⑤b-f）；清单 / 卡片 / 窄栏的状态词加「没有可测」；保留名 oks / payloadInst / seg_ 进算子守护。
+  闸门：变异 muts_5b_p2 43 条全红（一次过）；全目标构建 0 错误 0 警告；全量 1426 例 0 失败（断言 32147）；节点健康 PASS（aa_corner 20 帧）
+- **关联功能**: 一图多件 / 逐个检测 / 引擎 / 判定
+
 ### 14:11 - 逐个检测区与体检（⑤b P1）
 - **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestInstanceRegions.cpp`（新增）, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestShapeMatch.cpp`, `src/tests/TestPropertyModel.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
 - **修改类型**: 新增 / 修改

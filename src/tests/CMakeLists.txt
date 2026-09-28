@@ -393,6 +393,8 @@ add_executable(quartz_tests
     TestFieldDecl.cpp
     # 20260928 ZJH ⑤b：逐个检测区（谁在区里、区里的问题、执行顺序、可逐个跑的类型正向登记）
     TestInstanceRegions.cpp
+    # 20260928 ZJH ⑤b P2：引擎逐个执行（隔离、按发出者换基准、写回、合并报告、没有可测、停止 / 截止 / 单跑；真形状匹配 + 真卡尺端到端）
+    TestPerInstanceEngine.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛

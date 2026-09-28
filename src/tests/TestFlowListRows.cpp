@@ -86,6 +86,8 @@ TEST_CASE("④ 节点状态文字: 已停用 / 沿用上次 / 不适用；条件
     CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::OnlyOther) == QStringLiteral("沿用上次"));
     CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::Disabled) == QStringLiteral("已停用"));
     CHECK(nodeStatusText(ToolStatus::Skipped, true, false, SkipReason::None) == QStringLiteral("已停用"));   // 没带原因：按 bEnabled
+    // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有——区内节点「没有可测」（MSVC C4062 缺省关，漏分支 0 警告也拦不住，逐值钉住）
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::NoInstance) == QStringLiteral("没有可测"));
     CHECK(gateStatusText(1, true, QStringLiteral("正面")) == QStringLiteral("放行 · 正面"));
     CHECK(gateStatusText(2, true, QStringLiteral("正面")) == QStringLiteral("不放行 · 正面"));
     CHECK(gateStatusText(2, true, QString()) == QStringLiteral("不放行"));

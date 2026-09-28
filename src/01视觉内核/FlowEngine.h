@@ -2,6 +2,7 @@
 #include "Flow.h"
 #include "ITool.h"
 #include "LogThrottle.h"
+#include "NodeRefs.h"     // 20260928 ZJH ⑤b：FlowInstance::refTargets 的元素类型 NodeRefHit
 #include "RunContext.h"
 #include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
@@ -46,6 +47,9 @@ struct FlowInstance {
     // 汇合检查用它：走了的节点读了不适用节点的数据就报配置错。instantiate 与 applyParams **两处都重算**——只在建实例时算，
     // 热改参数（把汇合节点的输入图改回图像源、切位置修正的来源模式）之后会拿旧引用误报或漏报（三路评审的 BLOCKER）
     QHash<QString, QStringList> refs;
+    // 20260928 ZJH ⑤b 逐个检测：每个节点的参数此刻引用了哪些「节点[.字段]」（NodeRefs::referencedTargets，带槽位与字段）。
+    // 逐个检测区要分「读的是源的逐个字段还是节点级字段」「读的是不是图」；与 refs 同一口径、同两处重算（instantiate / applyParams）
+    QHash<QString, QVector<NodeRefHit>> refTargets;
     // 20260928 ZJH ④ 终审复查 R1（Ruling ④-p）：输出节点（PLC 写 / 发送结果）的**严格支配点**（每条从起点来的路都经过的节点，不含自己）。
     // 它们前驱全不适用时（落空、J3、条件源失败：各支全关），只要没有哪个支配它的节点不适用 / 是关着的门，就照跑——
     // 那是汇合在所有分支之后的输出，本件的 NG 要经它送出去，不能让 PLC 握手丢；被某个关着的门支配 = 分支里的输出，照旧不适用。
@@ -84,6 +88,12 @@ public:
     //   · J1 停用的判定写 ok=false；J3 最后一个判定处理完仍没有一个判定真跑、且此前没别的 NG → 在最后一个不适用的判定上写 ok=false；
     //     同源条件一组都按值没放行（落空）、源节点正常、此前没别的 NG、且没全勾「落空也算合格」→ 在最后求值的那个条件上写 ok=false；
     //   · 单跑不算分支，只从上一轮表里的 branch 标记播种；目标不适用就记「不适用」并收尾（不强制执行，R4）
+    // 20260928 ZJH ⑤b 逐个检测（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R2–R7 / R14）：
+    //   · 每轮开头按 inst.flow 现算逐个检测区（没有开「逐个检测」的匹配就不算）；执行顺序改走区收缩后的拓扑序（没有合法区时与 order 逐字相同）；
+    //   · 源找到 N 个：区内节点对每一个各跑一遍——结果表用隔离的副本（先删掉区内节点的键、写上源的第 i 个视图），基准表里发出者是源的条目换成第 i 个的位姿；
+    //     跑完按声明合并写回主表（标量成逐个列表、ok 单值 + oks……见 InstanceRun.h），每个区内节点只出一条合并的报告；
+    //   · 源没跑成 / 一个都没找到：区内节点记跳过（没有可测），写 skipped={"noinstance", 源}；区不合法：不展开、源跑成了也记配置错；
+    //   · 单跑的目标在区里：只重跑区内它的祖先 + 它；运行到此落在区里：每一个跑到它为止
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
                          const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {});
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调

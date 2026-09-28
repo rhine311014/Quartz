@@ -115,11 +115,26 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     // 显式配置了却一项都没参与（点名的节点这一件全都不适用）→ 判不合格——没得判就说没得判，不能静默放行
     int nConfigured = 0, nParticipated = 0;
     const bool bExplicitNodes = !m_params.useNodes().isEmpty();
+    // 20260928 ZJH ⑤b R6：不参与的原因有两种——条件没放行（branch 标记）、逐个检测的源这一件一个都没有（noinstance 标记，区内「没有可测」）。
+    // 「没有可判的项」的文案按它分：后者点名源（Ruling ⑤b-f）
+    QStringList lstNoInstSrc;    // 这一件「没有可测」的逐个检测源（去重、按出现顺序）
+    bool bBranchSkip = false;    // 有没有按「条件没放行」不参与的
+    const auto noteSkip = [&table, &lstNoInstSrc, &bBranchSkip](const QString& strNode) {
+        const QString strSrc = abi::noInstanceSourceOf(table, strNode);
+        if (strSrc.isEmpty()) {   // branch 标记
+            bBranchSkip = true;
+            return;
+        }
+        if (!lstNoInstSrc.contains(strSrc)) lstNoInstSrc << strSrc;
+    };
     for (const QString& strNode : lstNodes) {
         if (bExplicitNodes) ++nConfigured;
         // 20260927 ZJH ④：不适用（条件没放行，引擎写了 branch 标记）的节点不参与：不算失败、不进缺字段。
         // **停用的节点不在此列**（Ruling ④-c）：点名的停用节点照旧当不通过——放宽会让「停用被点名的节点」绕开 J1
-        if (abi::isBranchSkipped(table, strNode)) continue;
+        if (abi::isBranchSkipped(table, strNode)) {
+            noteSkip(strNode);
+            continue;
+        }
         ++nParticipated;
         const QString strKey = abi::ResultTable::keyOf(strNode, QLatin1String(abi::kFieldOk));
         if (!table.hasScalar(strKey)) { bAll = false; lstMissing << strKey; continue; }   // 点名的节点没跑/没 ok：当不通过
@@ -127,10 +142,13 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         if (lst.isEmpty() || !lst.first().toBool()) bAll = false;
     }
     // 20260927 ZJH ④：规则的一侧读的节点不适用、或读的是某条没参与的规则的值（ruleNValue 为空列表）→ 这条规则不参与
-    const auto fnSideSkipped = [&table](const QString& strRef) {
+    const auto fnSideSkipped = [&table, &noteSkip](const QString& strRef) {
         const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
         if (nDot <= 0) return false;   // 不是「节点.字段」：交给 scalarOf 照旧报缺字段
-        if (abi::isBranchSkipped(table, strRef.left(nDot))) return true;
+        if (abi::isBranchSkipped(table, strRef.left(nDot))) {
+            noteSkip(strRef.left(nDot));   // 20260928 ZJH ⑤b：记下是哪种不参与
+            return true;
+        }
         const QString strField = strRef.mid(nDot + 1);
         // 只认判定规则值：别的字段是空列表（一个斑点都没找到）照旧读成 NaN 判不合格——那是真没量到，不能当不参与放过去
         if (strField.startsWith(QLatin1String("rule")) && strField.endsWith(QLatin1String("Value")) && table.hasScalar(strRef)) {
@@ -193,7 +211,21 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         const QString strAgg = lstAggWhy.join(QStringLiteral("；"));
         ctx.strError = ctx.strError.isEmpty() ? strAgg : ctx.strError + QStringLiteral("；") + strAgg;
     }
-    if (bNothingToJudge) ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+    if (bNothingToJudge) {
+        if (!lstNoInstSrc.isEmpty() && !bBranchSkip) {
+            // 20260928 ZJH ⑤b（Ruling ⑤b-f）：只因逐个检测的源一个都没有而无项可判。源自己已 NG（没找到 = 不通过、没跑成没写 ok）时
+            // 不另写原因——一个根因一行红；源放行了空盘（个数下限 0）时点名源，判 NG（要放行得给判定加一条能判的项）
+            bool bSourceNg = false;
+            for (const QString& strSrc : lstNoInstSrc) {
+                const QVariantList lstOk = table.scalar(abi::ResultTable::keyOf(strSrc, QLatin1String(abi::kFieldOk)));
+                if (lstOk.isEmpty() || !lstOk.first().toBool()) bSourceNg = true;
+            }
+            ctx.strError = bSourceNg ? QString()
+                                     : QStringLiteral("逐个检测的「%1」一个都没找到，没有可判的项").arg(lstNoInstSrc.join(QStringLiteral("」「")));
+        } else {
+            ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+        }
+    }
     // 20260928 ZJH ⑤a：读到多值是**配置错**（多值字段接到了只收一个值的规则上）——报 ConfigError，现场一眼看出是配置而不是件的问题。
     // 按本件个数判：同一个错接，一个值的帧能过、多件的帧失败，文案点名本件几个，免得被当成偶发
     if (!lstMulti.isEmpty()) return abi::ToolStatus::ConfigError;

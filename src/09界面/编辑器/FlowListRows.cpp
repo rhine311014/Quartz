@@ -59,6 +59,7 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::
         case vision::SkipReason::Disabled:  return QStringLiteral("已停用");
         case vision::SkipReason::OnlyOther: return QStringLiteral("沿用上次");
         case vision::SkipReason::Branch:    return QStringLiteral("不适用");
+        case vision::SkipReason::NoInstance: return QStringLiteral("没有可测");   // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有
         case vision::SkipReason::None:      break;   // 没带原因：按 bEnabled 分（下面的老口径）
         }
     }

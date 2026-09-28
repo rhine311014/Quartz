@@ -16,6 +16,18 @@ inline constexpr const char* kFieldBase    = "base";      // HHomMat2D：基准�
 // header-only 常量，不进导出表也不动任何结构布局，kAbiVersion 不动
 inline constexpr const char* kFieldSkipped = "skipped";   // 引擎给「不适用」（条件没放行）的节点写的标记，值 "branch"；判定 / 通信节点据此当它不参与
 inline constexpr const char* kFieldBranch  = "branch";    // bool ×1：条件节点的放行结论，引擎读它决定下游走不走
+// 20260928 ZJH ⑤b 逐个检测（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R6 / R7）：skipped 标记的两种值。
+// 第一个元素是原因；noinstance 另带第二个元素 = 源节点名（判定点名用）。单跑播种「不适用」只认 branch（noinstance 不是分支没走）
+inline constexpr const char* kSkipBranch     = "branch";       // 条件没放行，这一支本件不适用（④）
+inline constexpr const char* kSkipNoInstance = "noinstance";   // 逐个检测的源这一件一个都没有（没跑成 / 一个都没找到）——区内「没有可测」
+// 20260928 ZJH ⑤b 引擎写回区内节点时另写的**保留字段名**（别的算子不许输出同名字段，TestToolCatalog 遍历拦）
+inline constexpr const char* kFieldOks         = "oks";           // Bool 列表（each 轴）：逐个的结论；ok 仍是单值 = 全部个的与（Ruling ⑤b-h）
+inline constexpr const char* kFieldPayloadInst = "payloadInst";   // Int ×1：无轴载荷（剖面、边候选…）留的是第几个（0 起）
+inline constexpr const char* kFieldSegPrefix   = "seg_";          // <节点>.seg_<轴>：各个在该轴上的段长（Ruling ⑤b-v：字段名不能带点，键按最后一个点切节点名）
+inline constexpr const char* kAxisEach         = "each";          // 写回后的逐个列表的轴名（独立轴名，不与区内二级匹配自己的 instance 轴混）
+// 20260928 ZJH ⑤b 检查项 QVariantMap 上引擎盖的两个键（CheckItem 结构体的对应字段 P3 加；先按键读写，经 CheckItem 往返会吞未知键）
+inline constexpr const char* kItemInst = "inst";   // 这一项属于第几个（0 起）；没有 = 不是逐个的
+inline constexpr const char* kItemNote = "note";   // 这一项的原因（引擎补的 NaN 项写这一个为什么没量）
 
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，
 // 不进 abi 的导出表与结构布局（kAbiVersion 不动）。存进 ResultTable 时用 toVariant() 变成 QVariantMap，
