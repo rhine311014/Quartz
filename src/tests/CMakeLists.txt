@@ -299,6 +299,7 @@ add_executable(quartz_tests
     # 20260913 ZJH H2 P1：SPC 存储。三条最要紧的判据——每件都进（钉住接入点选择）、
     # 基线冻结后限线逐位不变、规格一变即重置
     TestSpcStore.cpp
+    TestSpcGroups.cpp   # 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp

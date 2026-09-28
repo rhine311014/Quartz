@@ -4,6 +4,10 @@
 #include "SpcStore.h"
 #include "Theme.h"
 #include <QComboBox>
+#include <QHeaderView>      // 20260928 ZJH ⑤b P7b：各穴对比表的列宽（按比例铺满，不量内容）
+#include <QSignalBlocker>
+#include <QTableWidget>
+#include <climits>          // 20260928 ZJH ⑤b P7b：INT_MIN（还没选过穴位）
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -14,8 +18,12 @@
 
 namespace quartz::ui {
 namespace {
-// 20260913 ZJH 下拉里显示「节点 · 检查项」：同名检查项在不同节点上会重复，只显示名字用户分不出
-QString keyText(const SpcKey& key) { return QStringLiteral("%1 · %2").arg(key.strNode, key.strItem); }
+// 20260928 ZJH ⑤b P7b：各穴对比表的六列
+const QStringList& compareHeaders() {
+    static const QStringList s_lst{QStringLiteral("穴位"), QStringLiteral("n"), QStringLiteral("均值"),
+                                   QStringLiteral("σ"), QStringLiteral("Cpk"), QStringLiteral("判异")};
+    return s_lst;
+}
 }   // namespace
 
 SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pStore(pStore) {
@@ -26,6 +34,11 @@ SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     QHBoxLayout* pTop = new QHBoxLayout;
     pTop->setContentsMargins(0, 0, 0, 0);
     pTop->addWidget(m_pCombo, 1);
+    // 20260928 ZJH ⑤b P7b（R13）：第二级「穴位」——固定穴位模式每穴一条序列，选哪个穴看哪条；不分穴的项藏起来
+    m_pCavityCombo = new QComboBox;
+    m_pCavityCombo->setToolTip(QStringLiteral("固定穴位：每个穴单独一条序列（各穴的工艺不一样，并在一起看不出是哪个穴在漂）"));
+    m_pCavityCombo->hide();
+    pTop->addWidget(m_pCavityCombo);
     pTop->addWidget(m_pBtnRebase);
     pTop->addWidget(m_pBtnPopout);
 
@@ -35,6 +48,16 @@ SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pLblCap->setTextInteractionFlags(Qt::TextSelectableByMouse);   // 现场要抄数
     m_pLblCap->setWordWrap(true);
     m_pLblState = new QLabel;
+    // 20260928 ZJH ⑤b P7b：各穴对比小表。列宽按比例铺满（不量内容，见记忆「QTableWidget 自动列宽的 O(n²) 卡死」）；
+    // 不给选中（选中行不认前景色，最差那一行的红会被选中色盖掉）；点一行 = 第二级切到那一穴
+    m_pCompare = new QTableWidget(0, static_cast<int>(compareHeaders().size()));
+    m_pCompare->setHorizontalHeaderLabels(compareHeaders());
+    m_pCompare->verticalHeader()->setVisible(false);
+    m_pCompare->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_pCompare->setSelectionMode(QAbstractItemView::NoSelection);
+    m_pCompare->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_pCompare->setToolTip(QStringLiteral("各穴对比：Cpk 最低的那一穴标红；判异列是眼下成立的规则。点一行看那一穴的控制图"));
+    m_pCompare->hide();
 
     QVBoxLayout* pLay = new QVBoxLayout(this);
     pLay->setContentsMargins(6, 6, 6, 6);
@@ -44,14 +67,27 @@ SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     pLay->addWidget(m_pChartMr, 2);
     pLay->addWidget(m_pLblCap);
     pLay->addWidget(m_pLblState);
+    pLay->addWidget(m_pCompare, 2);   // 20260928 ZJH ⑤b P7b
 
     connect(m_pBtnPopout, &QPushButton::clicked, this, &SpcPanel::popoutRequested);
     connect(m_pBtnRebase, &QPushButton::clicked, this, [this] {
-        if (!m_pStore || m_pCombo->currentIndex() < 0) return;
-        m_pStore->recomputeBaseline(m_pStore->keys().value(m_pCombo->currentIndex()));
+        SpcKey key;   // 20260928 ZJH ⑤b P7b：重算的是当前看的那一条（分穴时是那一穴）
+        if (!m_pStore || !currentKey(&key)) return;
+        m_pStore->recomputeBaseline(key);
         refresh();
     });
-    connect(m_pCombo, &QComboBox::currentIndexChanged, this, [this](int) { refresh(); });
+    connect(m_pCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+        rebuildCavityList();   // 20260928 ZJH ⑤b P7b：换了检查项，第二级跟着换
+        refresh();
+    });
+    connect(m_pCavityCombo, &QComboBox::currentIndexChanged, this, [this](int) { refresh(); });
+    connect(m_pCompare, &QTableWidget::cellClicked, this, [this](int nRow, int) {
+        // 20260928 ZJH ⑤b P7b：点对比表的一行 = 看那一穴（行的第一格记着穴位号）
+        const QTableWidgetItem* pItem = m_pCompare->item(nRow, 0);
+        if (!pItem) return;
+        const int nIdx = m_pCavityCombo->findData(pItem->data(Qt::UserRole));
+        if (nIdx >= 0) m_pCavityCombo->setCurrentIndex(nIdx);
+    });
     connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens&) { refresh(); });
 
     // 20260913 ZJH 100 ms 跟着节流器的节奏拉一次
@@ -65,14 +101,83 @@ void SpcPanel::rebuildItemList() {
     const QVector<SpcKey> vecKeys = m_pStore->keys();
     // 20260913 ZJH 只在序列集合变了时重建。每次 refresh 都重建的话，用户刚选的项会被立刻重置回第一项
     if (vecKeys.size() == m_nKeyCount) return;
-    const QString strKeep = m_pCombo->currentText();
-    m_pCombo->blockSignals(true);
-    m_pCombo->clear();
-    for (const SpcKey& k : vecKeys) m_pCombo->addItem(keyText(k));
-    const int nIdx = m_pCombo->findText(strKeep);
-    m_pCombo->setCurrentIndex(nIdx >= 0 ? nIdx : 0);
-    m_pCombo->blockSignals(false);
+    // 20260928 ZJH ⑤b P7b（R13）：第一级按「工位 · 节点 · 项」分组。按组的身份复选，不按字——组名带穴数，来了新穴字就变了
+    const int nOld = m_pCombo->currentIndex();
+    const bool bHadSel = nOld >= 0 && nOld < m_vecGroups.size();
+    const SpcItemGroup oldSel = bHadSel ? m_vecGroups[nOld] : SpcItemGroup{};
+    m_vecGroups = spcItemGroups(vecKeys);
+    int nIdx = 0;
+    for (int i = 0; bHadSel && i < m_vecGroups.size(); ++i) {
+        const SpcItemGroup& g = m_vecGroups[i];
+        if (g.strStation == oldSel.strStation && g.strNode == oldSel.strNode && g.strItem == oldSel.strItem) { nIdx = i; break; }
+    }
+    {
+        const QSignalBlocker blocker(m_pCombo);
+        m_pCombo->clear();
+        for (const SpcItemGroup& g : m_vecGroups) m_pCombo->addItem(spcItemText(g));
+        m_pCombo->setCurrentIndex(m_vecGroups.isEmpty() ? -1 : nIdx);
+    }
+    rebuildCavityList();   // 这一项可能刚多了一个穴
     m_nKeyCount = static_cast<int>(vecKeys.size());
+}
+
+void SpcPanel::rebuildCavityList() {
+    const int nGroup = m_pCombo->currentIndex();
+    const bool bValid = nGroup >= 0 && nGroup < m_vecGroups.size();
+    const QVector<int> vecCav = bValid ? m_vecGroups[nGroup].vecCavities : QVector<int>{};
+    const QVariant varKeep = m_pCavityCombo->currentData();   // 正看的穴位号（没选过为空）
+    const QSignalBlocker blocker(m_pCavityCombo);
+    m_pCavityCombo->clear();
+    for (int nCavity : vecCav) m_pCavityCombo->addItem(spcCavityText(nCavity), nCavity);
+    int nIdx = varKeep.isValid() ? m_pCavityCombo->findData(varKeep) : -1;
+    if (nIdx < 0) {
+        // 缺省看第一个真正的穴（同一项换过模式时跳过「不分穴」那条）
+        for (int i = 0; i < vecCav.size(); ++i) {
+            if (vecCav[i] >= 0) { nIdx = i; break; }
+        }
+    }
+    m_pCavityCombo->setCurrentIndex(vecCav.isEmpty() ? -1 : std::max(nIdx, 0));
+    m_pCavityCombo->setVisible(bValid && m_vecGroups[nGroup].isCavity());
+}
+
+bool SpcPanel::currentKey(SpcKey* pKey) const {
+    const int nGroup = m_pCombo->currentIndex();
+    if (nGroup < 0 || nGroup >= m_vecGroups.size()) return false;
+    const SpcItemGroup& g = m_vecGroups[nGroup];
+    int nCavity = g.vecCavities.isEmpty() ? -1 : g.vecCavities.first();   // 不分穴的项就这一条
+    if (m_pCavityCombo->currentIndex() >= 0) nCavity = m_pCavityCombo->currentData().toInt();
+    *pKey = SpcKey{g.strStation, g.strNode, g.strItem, nCavity};
+    return true;
+}
+
+void SpcPanel::refreshCompare() {
+    const int nGroup = m_pCombo->currentIndex();
+    if (!m_pStore || nGroup < 0 || nGroup >= m_vecGroups.size() || !m_vecGroups[nGroup].isCavity()) {
+        m_pCompare->hide();
+        return;
+    }
+    const QVector<SpcCavityRow> vecRows = spcCavityRows(*m_pStore, m_vecGroups[nGroup]);
+    if (m_pCompare->rowCount() != vecRows.size()) m_pCompare->setRowCount(static_cast<int>(vecRows.size()));
+    const ThemeTokens& t = Theme::instance().tokens();
+    auto num = [](bool bHas, double d, int nDec) { return bHas ? QString::number(d, 'f', nDec) : QStringLiteral("—"); };
+    for (int i = 0; i < vecRows.size(); ++i) {
+        const SpcCavityRow& r = vecRows[i];
+        const QStringList lstCells{spcCavityText(r.nCavity), QString::number(r.n), num(r.n > 0, r.dMean, 3),
+                                   num(r.bHasSigma, r.dSigma, 3), num(r.bHasCpk, r.dCpk, 2), spcRulesText(r.nActiveRules)};
+        for (int c = 0; c < lstCells.size(); ++c) {
+            QTableWidgetItem* pItem = m_pCompare->item(i, c);
+            if (!pItem) {   // 行数变了才新建格子；其余每 100 ms 只改字，不重建
+                pItem = new QTableWidgetItem;
+                m_pCompare->setItem(i, c, pItem);
+            }
+            if (pItem->text() != lstCells[c]) pItem->setText(lstCells[c]);
+            // 最差的那一穴整行标红；判异列有规则成立时也标红
+            const bool bRed = r.bWorst || (c == 5 && r.nActiveRules != 0);
+            pItem->setForeground(bRed ? QBrush(t.colorNgText) : QBrush(t.colorText));
+        }
+        m_pCompare->item(i, 0)->setData(Qt::UserRole, r.nCavity);   // 点这一行切过去用
+    }
+    m_pCompare->show();
 }
 
 void SpcPanel::refresh() {
@@ -82,13 +187,12 @@ void SpcPanel::refresh() {
     if (!isVisible()) return;
     if (!m_pStore) return;
     rebuildItemList();
-    const QVector<SpcKey> vecKeys = m_pStore->keys();
-    const int nIdx = m_pCombo->currentIndex();
-    if (nIdx < 0 || nIdx >= vecKeys.size()) {
+    SpcKey key;   // 20260928 ZJH ⑤b P7b：第一级的组 + 第二级的穴位 = 这条序列
+    if (!currentKey(&key)) {
         m_pLblState->setText(QStringLiteral("暂无检查项数据"));
+        m_pCompare->hide();
         return;
     }
-    const SpcKey key = vecKeys.at(nIdx);
     const SpcSeries* pS = m_pStore->series(key);
     if (!pS) return;
 
@@ -167,15 +271,22 @@ void SpcPanel::refresh() {
     // 20260913 ZJH 修复项 1：「均值」后面必须接当前整体均值（cap.dMeanOverall），不是冻结的基线
     // 中心——过程漂到规格外时界面若仍显示基线均值，会被操作员读成"现在的平均值"，是误导。
     // 另加一个「中心」数字同时显示基线中心线（cap.dMean），两者差得远本身就是过程偏心/不稳的信号
+    // 20260928 ZJH ⑤b P7b 顺带：基线冻结前 computeCapability 整个不算（均值、中心、σ 都给 0），原来这时写「均值 0.000　中心 0.000」——
+    // 均值按缓冲里的点自己算，中心与 σ 没有就写「—」（与各穴对比表同一口径）
+    double dSumNow = 0.0;
+    for (double d : vecVals) dSumNow += d;
+    const double dMeanNow = vecVals.isEmpty() ? 0.0 : dSumNow / vecVals.size();
+    const bool bLimits = pS->limits.bValid;
     m_pLblCap->setText(QStringLiteral("均值 %1 %2　中心 %3　σ %4　Cp %5　Cpk %6　Pp %7　Ppk %8")
-                           .arg(QString::number(cap.dMeanOverall, 'f', 3), pS->strUnit,
-                                QString::number(cap.dMean, 'f', 3),
-                                QString::number(pS->limits.dSigmaWithin, 'f', 3),
+                           .arg(QString::number(bLimits ? cap.dMeanOverall : dMeanNow, 'f', 3), pS->strUnit,
+                                bLimits ? QString::number(cap.dMean, 'f', 3) : QStringLiteral("—"),
+                                bLimits ? QString::number(pS->limits.dSigmaWithin, 'f', 3) : QStringLiteral("—"),
                                 num(cap.bHasCp, cap.dCp), num(cap.bHasCpk, cap.dCpk),
                                 num(cap.bHasPp, cap.dPp), num(cap.bHasPpk, cap.dPpk)));
 
+    // 20260928 ZJH ⑤b P7b（R12）：基线按「点」数——逐个检测一件有 N 个样本，写「件」就错了
     QString strState = pS->bFrozen
-        ? QStringLiteral("n %1　基线 %2 件（已冻结）").arg(pS->vecPoints.size()).arg(m_pStore->baseline())
+        ? QStringLiteral("n %1　基线 %2 点（已冻结）").arg(pS->vecPoints.size()).arg(m_pStore->baseline())
         : QStringLiteral("基线中 %1/%2").arg(pS->vecPoints.size()).arg(m_pStore->baseline());
     if (cap.bOneSided) strState += QStringLiteral("　规格单边");
     if (pS->nInvalid > 0) strState += QStringLiteral("　无效点 %1").arg(pS->nInvalid);
@@ -186,6 +297,7 @@ void SpcPanel::refresh() {
         if (nAgeUs > 5'000'000) strState += QStringLiteral("　已停更 %1 s").arg(nAgeUs / 1'000'000);
     }
     m_pLblState->setText(strState);
+    refreshCompare();   // 20260928 ZJH ⑤b P7b：各穴对比跟着同一拍刷
 }
 
 }

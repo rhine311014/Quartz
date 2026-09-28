@@ -271,6 +271,9 @@ add_library(quartz_ui STATIC
     # 每序列一条环形缓冲 + 冻结的基线限线。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
     统计/SpcStore.h
     统计/SpcStore.cpp
+    # 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比的纯逻辑（TestSpcGroups.cpp）
+    统计/SpcGroups.h
+    统计/SpcGroups.cpp
     # 20260913 ZJH H2 P2：控制图自绘控件（I 图与 MR 图共用一个类，靠 bMovingRange 区分）。
     # 含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
     统计/SpcChart.h
