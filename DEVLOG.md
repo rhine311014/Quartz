@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 02:08 - 16 位图存 BMP/JPG 改存 PNG（16 位图一）
+- **修改文件**: `src/01视觉内核/ImageWriter.h/.cpp`, `src/10应用/存储/PersistService.cpp`, `src/tests/TestImageWriter.cpp`, `src/tests/TestPersistService.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: 16 位图任务卡第一段（用户 09-28 裁定：BMP / JPG 不支持时改存 PNG）：
+  ① bmp / jpeg 只收 8 位（HALCON write_image 文档：bmp 只收 byte，jpeg 只收 byte / int1），16 位图照写照失败——例图 16 位时 NG 图写 BMP 全失败；
+  ② 新增纯函数 ImageWriter::storableFormat：16 位（uint2）配 bmp / jpeg 时改 png（png 收 byte / uint2，保留 16 位），其余原样；每种原格式第一次换时记一行日志；
+  ③ 落盘出口在写之前按格式算好相对路径记进库——改为**先**按这一帧的图定格式再算路径，库里记的路径与盘上的文件同一个扩展名；
+  ④ 写盘那一步再兜一次：换了格式时把调用方路径上原格式的扩展名换掉（不叠成 x.bmp.png）；其余装不下的组合（如 real 存 bmp / png）当场说清「改用 tiff」，
+     不再漏出 HALCON 的原话「wrong gray value type」。
+  闸门：变异 muts_3f6a 8 条全红；全目标构建 0 错误 0 警告；全量 1513 例 / 33581 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 存图 / 结果落库 / 16 位相机
+
 ### 01:57 - 审计落盘健康与回放件号（③ 修复五 b）
 - **修改文件**: `src/00工程底座/Logger.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/FrameBuilder.cpp`（注释）, `src/tests/TestLogger.cpp`, `src/tests/TestSolutionAssembler.cpp`
 - **修改类型**: 修改（缺陷修复，先红后绿）

@@ -286,8 +286,11 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
     QString strRel;
     vision::ImageWriteJob job;
     if (d.bSave) {
+        // 20260929 ZJH 16 位图：先按这一帧的图定实际能存的格式（bmp / jpeg 装不下 16 位时改 png），再算路径——
+        // 库里记的路径与盘上的文件必须是同一个扩展名（d.bSave 为真时帧一定在，见 decideImage 的入参）
+        const QString strFormat = vision::ImageWriter::storableFormat(d.strFormat, rec.pFrame->hoImage);
         QString strHalcon, strExt;
-        vision::ImageWriter::formatSpec(d.strFormat, d.nJpegQuality, &strHalcon, &strExt);
+        vision::ImageWriter::formatSpec(strFormat, d.nJpegQuality, &strHalcon, &strExt);
         strRel = vision::imageRelPath(QLatin1String(bReplay ? vision::kImageTreeReplay : vision::kImageTreeProd), nWallMs, rec.strStation,
                                       rec.bOk, rec.nPartNo, rec.nRunSeq, strExt);
         const bool bGateOpen = rec.bOk ? m_pJanitor->okOpen() : m_pJanitor->ngOpen();
@@ -309,7 +312,7 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
                 job.pKeepAlive = rec.pFrame;
                 job.hoImage = rec.pFrame->hoImage;
                 job.strPath = m_strDataRoot + QLatin1Char('/') + strRel;
-                job.strFormat = d.strFormat;
+                job.strFormat = strFormat;   // 20260929 ZJH 16 位图：与算路径用的是同一个
                 job.nJpegQuality = d.nJpegQuality;
                 RecordStore* pStore = cfg.bRecords ? m_pStore.get() : nullptr;
                 DiskJanitor* pJan = m_pJanitor.get();

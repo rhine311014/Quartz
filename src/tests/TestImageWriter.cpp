@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QFile>        // 20260927 ZJH ① P0：基准用例删临时文件
 #include <QFileInfo>
+#include <QHash>        // 20260929 ZJH 16 位图用例收写完回报
 #include <QMutex>       // 20260927 ZJH ① P0：用例⑤收集写完回报
 #include <QTemporaryDir>
 #include <QThread>
@@ -374,6 +375,71 @@ TEST_CASE("存图 ⑨: 在途额度等帧放掉之后才还（成员析构顺序
 //   quartz_tests.exe -sf="*TestImageWriter*" -tc="*bench20mp*" --no-skip
 // 环境变量 QUARTZ_BENCH_IMAGE 指一张真图（缺省用 5472×3648 的合成纹理图），QUARTZ_BENCH_DIR 指输出目录（缺省临时目录——
 // 注意临时目录一般在 C 盘，与数据盘可能不是同一块）。每种格式写 5 次，报中位数 / 最大耗时与文件大小
+// 20260929 ZJH 16 位图（先红后绿）：bmp / jpeg 只收 8 位（HALCON write_image 文档），原来照写照失败——例图 16 位时 NG 图写 BMP 全失败。
+// 用户 09-28 裁定改存 PNG（保留 16 位）：实际路径换成 .png、回报的就是它、读回来仍是 16 位；png / tiff 原样；8 位图不受影响；
+// 其余装不下的组合（real 存 bmp）当场说清要改 tiff，不给 HALCON 那句看不懂的原话
+TEST_CASE("存图 ⑩: 16 位图存 bmp / jpeg 改存 png（保留 16 位）；png / tiff 原样；real 存 bmp 说清改 tiff") {
+    HImage img16;
+    img16.GenImageConst("uint2", 64, 48);
+    img16 = img16.ScaleImage(1.0, 1000.0);   // 灰度 1000：超过 8 位才看得出保没保住
+    HImage imgReal;
+    imgReal.GenImageConst("real", 64, 48);
+    // 纯函数：先定能存的格式（落盘出口要先拿它算路径——库里记的路径与盘上的文件必须同一个扩展名）
+    CHECK(ImageWriter::storableFormat(QStringLiteral("bmp"), img16) == QStringLiteral("png"));
+    CHECK(ImageWriter::storableFormat(QStringLiteral("jpeg"), img16) == QStringLiteral("png"));
+    CHECK(ImageWriter::storableFormat(QStringLiteral("JPG"), img16) == QStringLiteral("png"));
+    CHECK(ImageWriter::storableFormat(QStringLiteral("png"), img16) == QStringLiteral("png"));
+    CHECK(ImageWriter::storableFormat(QStringLiteral("tiff lzw"), img16) == QStringLiteral("tiff lzw"));
+    CHECK(ImageWriter::storableFormat(QStringLiteral("bmp"), makeImage(64, 48)) == QStringLiteral("bmp"));   // 8 位不动
+    CHECK(ImageWriter::storableFormat(QStringLiteral("bmp"), imgReal) == QStringLiteral("bmp"));   // 别的类型不替它换：写盘时说清
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    ImageWriter::Config cfg;
+    cfg.nCapacity = 16;
+    ImageWriter writer(cfg);
+    REQUIRE(writer.start());
+    const QString d = tmp.path();
+    struct Case { QString strFmt; QString strIn; HImage img; bool bOk; QString strOut; };
+    const QVector<Case> vecCases = {
+        {QStringLiteral("bmp"),  d + QStringLiteral("/a"),     img16,   true,  d + QStringLiteral("/a.png")},
+        {QStringLiteral("jpeg"), d + QStringLiteral("/b.jpg"), img16,   true,  d + QStringLiteral("/b.png")},   // 带着原格式扩展名：换掉，不叠
+        {QStringLiteral("png"),  d + QStringLiteral("/c"),     img16,   true,  d + QStringLiteral("/c.png")},
+        {QStringLiteral("tiff"), d + QStringLiteral("/e"),     img16,   true,  d + QStringLiteral("/e.tif")},
+        {QStringLiteral("bmp"),  d + QStringLiteral("/f"),     imgReal, false, QString()},
+    };
+    QMutex m;
+    QHash<QString, QString> mapDone;   // 输入路径 → "ok:<实际路径>" / "err:<原因>"
+    for (const Case& c : vecCases) {
+        ImageWriteJob job;
+        job.hoImage = c.img;
+        job.strPath = c.strIn;
+        job.strFormat = c.strFmt;
+        const QString strIn = c.strIn;
+        job.fnDone = [&m, &mapDone, strIn](bool bOk, const QString& strFinal, qint64, const QString& strErr) {
+            QMutexLocker l(&m);
+            mapDone.insert(strIn, bOk ? QStringLiteral("ok:") + strFinal : QStringLiteral("err:") + strErr);
+        };
+        REQUIRE(writer.submit(job));
+    }
+    writer.stop();
+    for (const Case& c : vecCases) {
+        INFO(c.strFmt.toStdString() << " " << c.strIn.toStdString() << " -> " << mapDone.value(c.strIn).toStdString());
+        if (c.bOk) {
+            CHECK(mapDone.value(c.strIn) == QStringLiteral("ok:") + c.strOut);
+            REQUIRE(QFileInfo::exists(c.strOut));
+            HImage back;
+            back.ReadImage(c.strOut.toStdString().c_str());
+            CHECK(QString::fromUtf8(back.GetImageType()[0].S().Text()) == QStringLiteral("uint2"));   // 16 位保住了
+            CHECK(back.GetGrayval(10, 10).I() == 1000);
+        } else {
+            CHECK(mapDone.value(c.strIn).startsWith(QStringLiteral("err:")));
+            CHECK(mapDone.value(c.strIn).contains(QStringLiteral("tiff")));   // 说清改用什么
+        }
+    }
+    CHECK_FALSE(QFileInfo::exists(d + QStringLiteral("/a.bmp")));
+    CHECK_FALSE(QFileInfo::exists(d + QStringLiteral("/b.jpg")));
+}
+
 TEST_CASE("存图基准 bench20mp：各格式写盘耗时" * doctest::skip()) {
     HImage hoImg;
     const QByteArray baImg = qgetenv("QUARTZ_BENCH_IMAGE");

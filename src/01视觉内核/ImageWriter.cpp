@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <atomic>   // 20260929 ZJH 16 位图：改存 png 的日志每种原格式只记一次
 
 namespace quartz::vision {
 
@@ -16,6 +17,24 @@ QStringList acceptedExts(const QString& strExt) {
     if (strExt == QStringLiteral("tif")) return {QStringLiteral("tif"), QStringLiteral("tiff")};
     if (strExt == QStringLiteral("jpg")) return {QStringLiteral("jpg"), QStringLiteral("jpeg")};
     return {strExt};
+}
+
+// 20260929 ZJH 16 位图：像素类型（byte / uint2 / real …）；空对象或取不到时返回空串（写盘那一步会如实报错）
+QString pixelTypeOf(const HImage& hoImage) {
+    try {
+        if (hoImage.IsInitialized()) return QString::fromUtf8(hoImage.GetImageType()[0].S().Text());
+    } catch (HException&) {
+        // 取不到：当作不知道
+    }
+    return QString();
+}
+
+// 20260929 ZJH 16 位图改存 png：每种原格式只记一次（按帧记会刷爆日志；这一步在工位线程与写盘线程上都可能走到，所以用原子）
+void noteFallbackOnce(const QString& strLower) {
+    static std::atomic_bool s_bBmp{false};
+    static std::atomic_bool s_bJpeg{false};
+    std::atomic_bool& flag = strLower == QStringLiteral("bmp") ? s_bBmp : s_bJpeg;
+    if (!flag.exchange(true)) QZ_LOGI("ImageWriter", QStringLiteral("16 位图存不了 %1（只收 8 位），改存 PNG（保留 16 位）").arg(strLower));
 }
 
 }
@@ -47,6 +66,15 @@ bool ImageWriter::formatSpec(const QString& strFormat, int nJpegQuality, QString
         return true;
     }
     return false;
+}
+
+QString ImageWriter::storableFormat(const QString& strFormat, const HImage& hoImage) {
+    const QString s = strFormat.trimmed().toLower();
+    // 20260929 ZJH bmp / jpeg 只收 8 位（HALCON write_image 文档：bmp 只收 byte，jpeg 只收 byte / int1）；png 收 byte / uint2
+    const bool bEightBitOnly = s == QStringLiteral("bmp") || s == QStringLiteral("jpeg") || s == QStringLiteral("jpg");
+    if (!bEightBitOnly || pixelTypeOf(hoImage) != QStringLiteral("uint2")) return strFormat;   // 装得下，或不是 16 位：原样
+    noteFallbackOnce(s == QStringLiteral("bmp") ? s : QStringLiteral("jpeg"));
+    return QStringLiteral("png");
 }
 
 QString ImageWriter::finalPathFor(const QString& strPath, const QString& strExt) {
@@ -102,10 +130,33 @@ public:
         const auto fail = [pErr](const QString& str) { *pErr = str; return false; };
         if (job.strPath.isEmpty()) return fail(QStringLiteral("目标路径为空"));
 
+        // 20260929 ZJH 16 位图：先按这张图定实际格式（见 storableFormat；落盘出口已经先定过、这里再兜一次别的调用方）
+        const QString strFormat = storableFormat(job.strFormat, job.hoImage);
         QString strHalconFmt, strExt;
-        if (!formatSpec(job.strFormat, job.nJpegQuality, &strHalconFmt, &strExt))
+        if (!formatSpec(strFormat, job.nJpegQuality, &strHalconFmt, &strExt))
             return fail(QStringLiteral("不支持的图像格式：%1").arg(job.strFormat));
-        const QString strFinal = finalPathFor(job.strPath, strExt);
+        QString strPathIn = job.strPath;
+        if (strFormat != job.strFormat) {
+            // 20260929 ZJH 换了格式：调用方路径若带着原格式的扩展名（x.bmp / x.jpg）就换掉，不叠成 x.bmp.png——这是我们自己的决定，
+            // 不是调用方给错了扩展名（那种才补成一眼看得出的双扩展名）
+            QString strOrigHalcon, strOrigExt;
+            const QString strSuffix = QFileInfo(strPathIn).suffix().toLower();
+            if (formatSpec(job.strFormat, job.nJpegQuality, &strOrigHalcon, &strOrigExt) && !strSuffix.isEmpty()
+                && acceptedExts(strOrigExt).contains(strSuffix))
+                strPathIn.chop(strSuffix.size() + 1);
+        }
+        // 20260929 ZJH 其余装不下的组合当场说清——HALCON 的原话「wrong gray value type」现场看不懂：
+        // bmp 只收 8 位，jpeg 收 8 位（含有符号），png 收 8 / 16 位，tiff 都收
+        const QString strType = pixelTypeOf(job.hoImage);
+        if (!strType.isEmpty() && strType != QStringLiteral("byte")) {
+            const bool bTypeOk = strHalconFmt.startsWith(QStringLiteral("tiff"))
+                                 || (strHalconFmt.startsWith(QStringLiteral("jpeg")) && strType == QStringLiteral("int1"))
+                                 || (strHalconFmt == QStringLiteral("png") && strType == QStringLiteral("uint2"));
+            if (!bTypeOk)
+                return fail(QStringLiteral("格式 %1 存不了像素类型 %2 的图（bmp / jpeg 只收 8 位，png 只收 8 / 16 位）——改用 tiff")
+                                .arg(job.strFormat, strType));
+        }
+        const QString strFinal = finalPathFor(strPathIn, strExt);
         *pFinal = strFinal;
 
         // 20260913 ZJH 只建**直接父目录**，不去递归造整条不存在的路径：父目录建不出来
