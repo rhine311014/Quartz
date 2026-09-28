@@ -4,6 +4,7 @@
 // 正常在跑的方案标红，用户会立刻学会无视它，那比不做还糟。用真实插件的规格与输出字段（PluginHost 装 build 下的 DLL）
 #include <doctest/doctest.h>
 
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：cavityModelFingerprint
 #include "NodeRefCheck.h"
 #include "NodeRefs.h"
 #include "PluginHost.h"
@@ -1080,4 +1081,28 @@ TEST_CASE("⑤b P5c 体检: 示教了穴位但查找个数 ≤ 穴位数提醒�
     f.nodes[0].params.set(QStringLiteral("perInstance"), true);
     f.nodes[0].bEnabled = false;
     CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+}
+
+// 20260928 ZJH ⑤b P6（R11）：穴位是按旧模型示教的——示教时存的模型指纹与现值对不上就提醒（挂在 cavities 上）；没存指纹不下结论
+TEST_CASE("⑤b P6 体检: 模型指纹对不上提醒「模型改过」，对得上或没存不提醒") {
+    Flow f;
+    FlowNode src;
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("NccMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4}])js"));
+    src.params.set(QStringLiteral("numMatches"), 3);
+    src.params.set(QStringLiteral("cavityFp"), QStringLiteral("0123456789abcdef"));
+    f.nodes << src;
+    const auto stale = [](const QVector<RefIssue>& vec) {
+        int n = 0;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity && is.strKey == QStringLiteral("cavities") && is.strText.startsWith(QStringLiteral("模型改过"))) ++n;
+        }
+        return n;
+    };
+    CHECK(stale(checkNodeRefs(f, reg())) == 1);
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), cavityModelFingerprint(QStringLiteral("NccMatch"), f.nodes[0].params, &reg()));
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), QString());   // 没存指纹（手填的穴位）：不下结论
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);
 }

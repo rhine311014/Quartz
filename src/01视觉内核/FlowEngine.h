@@ -39,6 +39,9 @@ struct RunReport {
     // 20260928 ZJH ⑤b P4（R14）：这一轮真的只跑了区内第几个（0 起）；-1 = 没有（整条跑、单跑全部个、请求的个数越界退回全跑）。
     // 界面据此写「（只跑了 #3）」——照请求说话会在退回全跑时说假话。**尾部追加**（宿主内部结构，不跨 DLL）
     int                 nOnlyInstance = -1;
+    // 20260928 ZJH ⑤b P6（R11）：试跑要求时（InstanceRunOpts::bRecordInputBases）记下每个真跑了的节点看到的输入基准（位姿六元组，
+    // abi::homToTuple）。穴位示教按 inv(它) 把当前图上找到的位置反投影回参考系；逐个跑的个不记（源不在区里）。产线不记。**尾部追加**
+    QHash<QString, QVariantList> inputBases;
 };
 
 // 20260928 ZJH ⑤b P4（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R14）：试跑的逐个选项。
@@ -50,6 +53,8 @@ struct InstanceRunOpts {
     // 区内每一个跑完（隔离表还在）回调一次：第几个（0 起）、这一个的隔离表、这一个跑了的区内节点。
     // 逐个的图（区内几何校正的输出等）不写回主表，试跑执行器靠它收下来给界面看（R14）；回调里不许改表
     std::function<void(int nInst, const abi::ResultTable& ti, const QStringList& lstRan)> fnInstanceDone;
+    // 20260928 ZJH ⑤b P6（R11）：记下各节点看到的输入基准（RunReport::inputBases），穴位示教要用；产线不开
+    bool bRecordInputBases = false;
 };
 
 // 20260903 ZJH 实例化后的流程：算子有状态（模板、缓存），一个工位线程独占一份；flow 是实例化时的参数快照

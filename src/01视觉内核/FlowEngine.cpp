@@ -1,4 +1,5 @@
 #include "FlowEngine.h"
+#include "BaseTransform.h"   // 20260928 ZJH ⑤b P6：homToTuple（试跑记下各节点看到的输入基准）
 #include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
 #include "Logger.h"
@@ -609,6 +610,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             // 20260927 ZJH ④ R5：取第一个没被判不适用的前驱的有效基准（汇合时首前驱可能在没走的那支里）
             ctx.hoBase.HomMat2dIdentity();
             if (!strFirstLive.isEmpty() && mapBase.contains(strFirstLive)) ctx.hoBase = mapBase.value(strFirstLive).hom;
+            // 20260928 ZJH ⑤b P6（R11）：试跑要求时记下这个节点看到的输入基准（穴位示教按 inv(它) 反投影回参考系）；逐个跑的个不记
+            if (instOpts.bRecordInputBases && !opt.bInstance) rep.inputBases.insert(strName, abi::homToTuple(ctx.hoBase));
             // 20260903 ZJH 终审 M5：tools 查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会
             // **默认插入**：插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
             // WorkerHost 的 try 只接异常接不住访问违例，结果是带 dump 的进程崩溃，栈顶在引擎里，看不出根因是

@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 22:34 - 穴位示教纯逻辑（⑤b P6a）
+- **修改文件**: `src/09界面/节点设置/CavityTeach.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/01视觉内核/InstanceRegions.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Solution.cpp`, `src/tests/TestCavityTeach.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestCavityAssign.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第六段前半（设计修订 v2 R11，「穴位」页的底座，页面与接线在 P6b）：
+  ① 纯逻辑 CavityTeach：编号（先行后列 / 先列后行 × 四个起点角，行按行带聚类——件摆得不齐时同一行不出锯齿）、穴位 JSON（两位小数）、
+     位姿正投影与求逆（与 HALCON 的 hom_mat2d 对得上）、按 inv(输入基准) 反投影回参考系、加穴拒重合、补新穴接在末尾不动已有编号、半间距；
+  ② 引擎：本地试跑要求时记下每个节点看到的输入基准（RunReport.inputBases，逐个跑的个不记），执行器一律要——示教按它反投影；
+  ③ 视觉内核：穴位数（与算子同口径，缺坐标的不数）、模型指纹（参考图 / 模型文件 / 模型区 / 训练请求，形状匹配加模板清单与原点，形变加模式）、
+     穴位变更摘要（「6 个穴」→「5 个穴（删 3 号）」/「重新编号」/「示教」）；
+  ④ 体检：示教了穴位且存了指纹、模型又改过 → 提醒「模型改过，穴位是按旧模型示教的」；审计里穴位不再整段 JSON，记摘要。
+  闸门：变异 muts_5b_p6a 26 条全红（先列后行补右上 / 左下两个起点角后）；全目标构建 0 错误 0 警告；全量 1482 例 / 33103 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 节点设置窗口 / 体检 / 审计
+
 ### 22:08 - 穴位体检提醒与文档同步（⑤b P5c）
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - **修改类型**: 修改

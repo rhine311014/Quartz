@@ -397,6 +397,8 @@ add_executable(quartz_tests
     TestPerInstanceEngine.cpp
     # 20260928 ZJH ⑤b P5b：固定穴位的共用几何（解析、容差、归位、对齐、两项检查、叠加）与跟随基准的多条登记
     TestCavityAssign.cpp
+    # 20260928 ZJH ⑤b P6a：「穴位」页的纯逻辑（编号按行带聚类与起点角、增删拒重合、按输入基准反投影、JSON）
+    TestCavityTeach.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛

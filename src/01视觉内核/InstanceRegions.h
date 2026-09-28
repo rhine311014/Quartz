@@ -101,6 +101,18 @@ QVector<abi::FieldDesc> readerFieldsOf(const InstanceRegions& regions, const QSt
                                        const QVector<abi::FieldDesc>& vecDeclared);
 
 class ToolRegistry;
+// 20260928 ZJH ⑤b P6（R9 / R11）：示教的穴位数——cavities 参数（JSON [{r,c}]）里有 r / c 的元素个数（与算子的解析同口径：缺坐标的不认）；空 / 坏 JSON = 0
+int cavityCountOf(const QString& strJson);
+// 20260928 ZJH ⑤b P6（R11）：模型指纹——决定「找到的件落在哪」的参数（参考图、模型文件、模型区域、训练计数；形状匹配另加模板列表与原点偏移；
+// 形变匹配另加模式）的有效值摘要。示教穴位时存进 cavityFp；与现值对不上 = 穴位是按旧模型示教的（体检提醒）。不是三个匹配返回空
+QString cavityModelFingerprint(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20260928 ZJH ⑤b P6（R11）：穴位改动的审计摘要——「6 个穴」→「5 个穴（删 3 号）」；示教 / 清空 / 加 / 改位置各有说法（整段 JSON 进审计看不懂）
+struct CavityChange {
+    QString strFrom;   // 改之前（「6 个穴」）
+    QString strTo;     // 改之后（「5 个穴（删 3 号）」）
+};
+CavityChange cavityChangeSummary(const QString& strOldJson, const QString& strNewJson);
+
 // 20260928 ZJH 体检 / 拾取器 / 画布 / 用例用：按 ToolRegistry 取类型信息（参数有效值按规格缺省补齐）。
 // 返回的回调按指针捕获 registry——registry 必须比返回值活得久（它们都是在同一个函数里现用现丢）
 InstanceTypeInfo instanceTypeInfoFor(const ToolRegistry& registry);

@@ -709,11 +709,13 @@ struct Checker {
         for (const FlowNode& f : flow.nodes) {
             if (!strOnly.isEmpty() && f.strName != strOnly) continue;
             if (!f.bEnabled || !isInstanceSourceType(f.strType)) continue;   // 只看三个匹配
-            int nCav = 0;   // 示教的穴位数
-            const QJsonArray arr = QJsonDocument::fromJson(effectiveRefValue(f.strType, f.params, QStringLiteral("cavities"), &registry).toUtf8()).array();
-            for (const QJsonValue& v : arr) {
-                const QJsonObject o = v.toObject();
-                if (o.contains(QStringLiteral("r")) && o.contains(QStringLiteral("c"))) ++nCav;
+            const int nCav = cavityCountOf(effectiveRefValue(f.strType, f.params, QStringLiteral("cavities"), &registry));   // 示教的穴位数（20260928 ZJH ⑤b P6：与示教页同一个函数）
+            // 20260928 ZJH ⑤b P6（R11）：穴位是按旧模型示教的——示教时存的模型指纹与现值对不上（重训、换模型区域 / 原点 / 模板之后件落点会变）
+            const QString strFp = effectiveRefValue(f.strType, f.params, QStringLiteral("cavityFp"), &registry).trimmed();
+            if (nCav > 0 && !strFp.isEmpty() && strFp != cavityModelFingerprint(f.strType, f.params, &registry)) {
+                add(f.strName, QStringLiteral("cavities"), RefIssueCode::Cavity,
+                    QStringLiteral("模型改过，穴位是按旧模型示教的——到「穴位」页核对，或按新模型重新归位"),
+                    QString(), QString(), RefIssueLevel::Warning);
             }
             bool bOk = false;
             const int nMax = effectiveRefValue(f.strType, f.params, QStringLiteral("numMatches"), &registry).trimmed().toInt(&bOk);

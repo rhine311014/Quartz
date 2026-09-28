@@ -1,11 +1,17 @@
 // 20260928 ZJH ⑤b 逐个检测区的纯逻辑（设计修订 v2 R2 / R5，Ruling ⑤b-a…d）。头注见 InstanceRegions.h
 #include "InstanceRegions.h"
+#include <QCryptographicHash>   // 20260928 ZJH ⑤b P6：穴位数 / 模型指纹 / 改动摘要
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "CheckItem.h"      // kFieldBase（「会发基准」= 输出声明里有 base）
 #include "ToolRegistry.h"   // instanceTypeInfoFor
 
 #include <QSet>
 
+#include <QPointF>     // 20260928 ZJH ⑤b P6：穴位点
 #include <algorithm>   // std::min（收缩点的出队键）
+#include <cmath>       // 20260928 ZJH ⑤b P6：std::abs（穴位位置比对）
 #include <climits>     // INT_MAX
 #include <map>
 
@@ -169,6 +175,66 @@ QVector<abi::FieldDesc> readerFieldsOf(const InstanceRegions& regions, const QSt
     oks.strAxis = QStringLiteral("each");
     vecOut << oks;
     return vecOut;
+}
+
+namespace {
+// 20260928 ZJH ⑤b P6：cavities 的 JSON 解成（行, 列）——有 r / c 的才认（与算子 CavityAssign::parseCavities 同口径）
+QVector<QPointF> cavityPointsOf(const QString& strJson) {
+    QVector<QPointF> vec;   // x = 行、y = 列（只在本文件内部这么用）
+    const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        if (!o.contains(QStringLiteral("r")) || !o.contains(QStringLiteral("c"))) continue;
+        vec << QPointF(o.value(QStringLiteral("r")).toDouble(), o.value(QStringLiteral("c")).toDouble());
+    }
+    return vec;
+}
+}   // namespace
+
+int cavityCountOf(const QString& strJson) {
+    return static_cast<int>(cavityPointsOf(strJson).size());
+}
+
+QString cavityModelFingerprint(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    QStringList lstKeys = {QStringLiteral("refImage"), QStringLiteral("modelFile"), QStringLiteral("modelRoi"), QStringLiteral("trainRequest")};
+    if (strType == QLatin1String("ShapeMatch")) lstKeys << QStringLiteral("templates") << QStringLiteral("originRow") << QStringLiteral("originCol");
+    else if (strType == QLatin1String("DeformableMatch")) lstKeys << QStringLiteral("mode");
+    else if (strType != QLatin1String("NccMatch")) return QString();   // 不是三个匹配：没有穴位
+    QStringList lstVals;   // 键 = 有效值（规格缺省补齐），按上面的固定顺序
+    for (const QString& strKey : lstKeys) lstVals << strKey + QLatin1Char('=') + effectiveRefValue(strType, params, strKey, pRegistry);
+    // 摘要只为「同不同」，不是安全边界：MD5 取前 16 位，短到能躺在参数里给人看
+    return QString::fromLatin1(QCryptographicHash::hash(lstVals.join(QLatin1Char('\x1f')).toUtf8(), QCryptographicHash::Md5).toHex().left(16));
+}
+
+CavityChange cavityChangeSummary(const QString& strOldJson, const QString& strNewJson) {
+    const QVector<QPointF> vecOld = cavityPointsOf(strOldJson);
+    const QVector<QPointF> vecNew = cavityPointsOf(strNewJson);
+    CavityChange out;
+    out.strFrom = QStringLiteral("%1 个穴").arg(vecOld.size());
+    if (vecOld.isEmpty() && !vecNew.isEmpty()) { out.strTo = QStringLiteral("%1 个穴（示教）").arg(vecNew.size()); return out; }
+    if (vecNew.isEmpty()) { out.strTo = vecOld.isEmpty() ? QStringLiteral("0 个穴") : QStringLiteral("0 个穴（清空）"); return out; }
+    // 同一个穴 = 位置差不到半个像素（改编号只换顺序、位置不变）
+    // 名字别叫 near：Windows 的 windef.h 把 near / far 定义成空宏
+    const auto samePos = [](const QPointF& a, const QPointF& b) { return std::abs(a.x() - b.x()) < 0.5 && std::abs(a.y() - b.y()) < 0.5; };
+    QStringList lstDel;    // 删掉的旧穴号（1 起）
+    for (int i = 0; i < vecOld.size(); ++i) {
+        const bool bKept = std::any_of(vecNew.cbegin(), vecNew.cend(), [&](const QPointF& p) { return samePos(p, vecOld[i]); });
+        if (!bKept) lstDel << QString::number(i + 1);
+    }
+    int nAdd = 0;          // 新加的个数
+    for (const QPointF& p : vecNew) {
+        if (!std::any_of(vecOld.cbegin(), vecOld.cend(), [&](const QPointF& q) { return samePos(p, q); })) ++nAdd;
+    }
+    QStringList lstWhat;   // 括号里的说明
+    if (!lstDel.isEmpty()) lstWhat << QStringLiteral("删 %1 号").arg(lstDel.join(QStringLiteral("、")));
+    if (nAdd > 0) lstWhat << QStringLiteral("加 %1 个").arg(nAdd);
+    if (lstWhat.isEmpty()) {   // 个个都在：只剩编号变没变
+        bool bSameOrder = vecOld.size() == vecNew.size();
+        for (int i = 0; bSameOrder && i < vecOld.size(); ++i) bSameOrder = samePos(vecOld[i], vecNew[i]);
+        lstWhat << (bSameOrder ? QStringLiteral("没变") : QStringLiteral("重新编号"));
+    }
+    out.strTo = QStringLiteral("%1 个穴（%2）").arg(vecNew.size()).arg(lstWhat.join(QStringLiteral("，")));
+    return out;
 }
 
 InstanceTypeInfo instanceTypeInfoFor(const ToolRegistry& registry) {

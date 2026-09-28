@@ -1164,3 +1164,26 @@ TEST_CASE("⑤b P5a 判定: 多值取法跳过空穴，不重复报 NG；真量�
         CHECK(pJ->strErr.contains(QStringLiteral("「卡尺.value」4 个里第 3 个没量到")));
     }
 }
+
+// 20260928 ZJH ⑤b P6（R11）：试跑要求时引擎记下每个真跑了的节点看到的输入基准（穴位示教的反投影要它）；不要求时不记（产线）
+TEST_CASE("⑤b P6 引擎: 要求时记下各节点看到的输入基准（源看到单位阵、下游看到源的基准），不要求时不记") {
+    ToolRegistry registry;
+    loadWithFakes(registry);
+    FlowInstance inst;
+    piInstantiate(piFlow({piNode("源", "NccMatch", {{"n", 1}}), piNode("侦察", "PiSpy")}, {{"源", "侦察"}}), registry, inst);
+    InstanceRunOpts opts;
+    opts.bRecordInputBases = true;
+    ResultTable t;
+    const RunReport rep = piRunOpts(inst, t, QString(), opts);
+    REQUIRE(rep.inputBases.contains(QStringLiteral("侦察")));
+    const QVariantList lstSpy = rep.inputBases.value(QStringLiteral("侦察"));
+    REQUIRE(lstSpy.size() == 6);
+    CHECK(lstSpy[2].toDouble() == doctest::Approx(100.0));   // 源第 1 个的行平移（假源：100·(k+1)）
+    CHECK(lstSpy[5].toDouble() == doctest::Approx(10.0));    // 列平移
+    const QVariantList lstSrc = rep.inputBases.value(QStringLiteral("源"));
+    REQUIRE(lstSrc.size() == 6);
+    CHECK(lstSrc[0].toDouble() == doctest::Approx(1.0));     // 源自己看到的是单位阵
+    CHECK(lstSrc[2].toDouble() == doctest::Approx(0.0));
+    ResultTable t2;
+    CHECK(piRunOpts(inst, t2, QString(), InstanceRunOpts()).inputBases.isEmpty());   // 产线不记
+}

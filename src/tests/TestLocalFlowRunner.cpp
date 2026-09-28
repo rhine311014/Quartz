@@ -436,6 +436,9 @@ TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只�
         CHECK(grayOf(res.instImages[k].value(QStringLiteral("卡尺.img"))) == k + 1);
     }
     CHECK_FALSE(res.images.contains(QStringLiteral("卡尺.img")));   // 主表里没有逐个的图
+    // 20260928 ZJH ⑤b P6：试跑记下各节点看到的输入基准（穴位示教的反投影要它）；区内逐个跑的个不记
+    CHECK(res.report.inputBases.contains(QStringLiteral("源")));
+    CHECK_FALSE(res.report.inputBases.contains(QStringLiteral("卡尺")));
     // 单跑卡尺、只跑第 3 个：引擎真这么跑了，只收到第 3 个的图
     q.strOnly = QStringLiteral("卡尺");
     q.nOnlyInstance = 2;

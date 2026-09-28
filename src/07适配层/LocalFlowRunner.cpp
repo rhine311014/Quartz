@@ -271,6 +271,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 每一个跑完从隔离表收区内节点的图（逐个的图不写回主表）
     vision::InstanceRunOpts instOpts;
     instOpts.nOnly = req.nOnlyInstance;
+    instOpts.bRecordInputBases = true;   // 20260928 ZJH ⑤b P6：穴位示教要各节点看到的输入基准（report.inputBases）
     instOpts.fnInstanceDone = [this, &res](int nInst, const abi::ResultTable& ti, const QStringList& lstRan) {
         if (nInst < 0) return;
         if (res.instImages.size() <= nInst) res.instImages.resize(nInst + 1);

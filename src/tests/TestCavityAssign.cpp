@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 #include "CavityAssign.h"
 #include "CheckItem.h"
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位数 / 模型指纹 / 改动摘要
 #include "NodeRefs.h"
 #include "Overlay.h"
 #include "ParamSet.h"
@@ -148,4 +149,39 @@ TEST_CASE("⑤b P5b 跟随基准: 形状 / 形变匹配整幅搜索但示教了�
         ps.set(QStringLiteral("searchMode"), QStringLiteral("roi"));
         CHECK(followsBase(strType, ps, nullptr));        // 第一条（searchMode=roi）满足
     }
+}
+
+// 20260928 ZJH ⑤b P6（R11）：视觉内核的三件——穴位数（与算子解析同口径）、模型指纹（只随决定件落点的参数变）、审计摘要
+TEST_CASE("⑤b P6 穴位数 / 模型指纹 / 改动摘要") {
+    using namespace quartz::vision;
+    CHECK(cavityCountOf(QStringLiteral(R"js([{"r":1,"c":2},{"r":3}])js")) == 1);
+    CHECK(cavityCountOf(QString()) == 0);
+    ParamSet ps;
+    ps.set(QStringLiteral("refImage"), QStringLiteral("a.png"));
+    ps.set(QStringLiteral("trainRequest"), 1);
+    const QString strFp = cavityModelFingerprint(QStringLiteral("NccMatch"), ps, nullptr);
+    CHECK(strFp.size() == 16);
+    ParamSet psScore = ps;
+    psScore.set(QStringLiteral("minScore"), 0.9);   // 查找期参数：件落点不变，指纹不变
+    CHECK(cavityModelFingerprint(QStringLiteral("NccMatch"), psScore, nullptr) == strFp);
+    ParamSet psRetrain = ps;
+    psRetrain.set(QStringLiteral("trainRequest"), 2);   // 重训：指纹变
+    CHECK(cavityModelFingerprint(QStringLiteral("NccMatch"), psRetrain, nullptr) != strFp);
+    ParamSet psOrigin = ps;
+    psOrigin.set(QStringLiteral("originRow"), 5.0);   // 形状匹配的原点偏移会挪件落点：进指纹；灰度匹配没有这个键
+    CHECK(cavityModelFingerprint(QStringLiteral("ShapeMatch"), psOrigin, nullptr) != cavityModelFingerprint(QStringLiteral("ShapeMatch"), ps, nullptr));
+    CHECK(cavityModelFingerprint(QStringLiteral("NccMatch"), psOrigin, nullptr) == strFp);
+    CHECK(cavityModelFingerprint(QStringLiteral("Caliper"), ps, nullptr).isEmpty());   // 不是三个匹配
+    const QString strThree = QStringLiteral(R"js([{"r":1,"c":1},{"r":1,"c":100},{"r":1,"c":200}])js");
+    CavityChange chg = cavityChangeSummary(strThree, QStringLiteral(R"js([{"r":1,"c":1},{"r":1,"c":200}])js"));
+    CHECK(chg.strFrom == QStringLiteral("3 个穴"));
+    CHECK(chg.strTo == QStringLiteral("2 个穴（删 2 号）"));
+    CHECK(cavityChangeSummary(QString(), strThree).strTo == QStringLiteral("3 个穴（示教）"));
+    CHECK(cavityChangeSummary(strThree, QString()).strTo == QStringLiteral("0 个穴（清空）"));
+    CHECK(cavityChangeSummary(strThree, QStringLiteral(R"js([{"r":1,"c":200},{"r":1,"c":100},{"r":1,"c":1}])js")).strTo == QStringLiteral("3 个穴（重新编号）"));
+    CHECK(cavityChangeSummary(strThree, QStringLiteral(R"js([{"r":1,"c":1},{"r":1,"c":100},{"r":1,"c":200},{"r":1,"c":300}])js")).strTo
+          == QStringLiteral("4 个穴（加 1 个）"));
+    CHECK(cavityChangeSummary(strThree, strThree).strTo == QStringLiteral("3 个穴（没变）"));
+    CHECK(cavityChangeSummary(strThree, QStringLiteral(R"js([{"r":1,"c":1},{"r":1,"c":100},{"r":1,"c":300}])js")).strTo
+          == QStringLiteral("3 个穴（删 3 号，加 1 个）"));
 }

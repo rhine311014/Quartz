@@ -379,6 +379,9 @@ add_library(quartz_ui STATIC
     # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）
     节点设置/ProfileMath.h
     节点设置/ProfileMath.cpp
+    # 20260928 ZJH ⑤b P6a：「穴位」页的纯逻辑（编号、增删、反投影、穴位 JSON；TestCavityTeach.cpp）
+    节点设置/CavityTeach.h
+    节点设置/CavityTeach.cpp
     节点设置/ProfileChart.h
     节点设置/ProfileChart.cpp
     # 20260915 ZJH M5-T2（标定页向导 O-10）：非界面部分（三模式输入/求解/摘要，TestCalibWizardLogic.cpp 把三种模式各走一遍）
