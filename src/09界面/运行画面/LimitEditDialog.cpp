@@ -28,12 +28,22 @@ QDoubleSpinBox* makeSpin(QWidget* pParent, double dValue, int nDecimals, const Q
 }   // namespace
 
 LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog(pParent), m_setup(setup) {
-    setWindowTitle(QStringLiteral("改上下限：%1").arg(setup.strItem));
+    // 20260928 ZJH ⑤b P3c：逐个检测时标题点明「N 个共用」——改的是这一项在每一个上的限，不只是被点的那一个
+    setWindowTitle(setup.nShared > 1 ? QStringLiteral("改上下限：%1（%2 个共用）").arg(setup.strItem).arg(setup.nShared)
+                                     : QStringLiteral("改上下限：%1").arg(setup.strItem));
     setModal(true);
     auto* pForm = new QFormLayout(this);
     // 20260915 ZJH 当前实测放最上面：用户改限值就是在拿它当参照
-    auto* pValue = new QLabel(QStringLiteral("%1%2").arg(QString::number(setup.dValue, 'g', 6),
-                                                          setup.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + setup.strUnit), this);
+    const QString strUnitSuffix = setup.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + setup.strUnit;
+    QString strValue = QStringLiteral("%1%2").arg(QString::number(setup.dValue, 'g', 6), strUnitSuffix);
+    // 20260928 ZJH ⑤b P3c：逐个检测时补上被点的是第几个、本件各个的实测范围（R12）
+    if (setup.nShared > 1) {
+        const QString strRange = setup.nSetValid <= 0 ? QStringLiteral("都没量到")
+                               : setup.dSetLo == setup.dSetHi ? QString::number(setup.dSetLo, 'g', 6) + strUnitSuffix
+                               : QStringLiteral("%1 ~ %2%3").arg(QString::number(setup.dSetLo, 'g', 6), QString::number(setup.dSetHi, 'g', 6), strUnitSuffix);
+        strValue += QStringLiteral("（%1；本件 %2 个 %3）").arg(setup.strInstTag).arg(setup.nShared).arg(strRange);
+    }
+    auto* pValue = new QLabel(strValue, this);
     pForm->addRow(QStringLiteral("当前实测"), pValue);
     pForm->addRow(QStringLiteral("现在的范围"), new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
     // 20260915 ZJH 原来"不限"的一边（哨兵 ±1e9）预填当前实测值而不是显示一个 -1000000000：用户双击进来就是要给它

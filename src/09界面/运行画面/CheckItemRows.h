@@ -37,6 +37,14 @@ struct CheckItemGroup {
 QVector<CheckItemGroup> groupCheckItems(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
 // 20260928 ZJH ⑤b P3b：一项的序号写法——逐个的「#k」、穴位「k 号穴」（R1）；不是逐个的空串
 QString instanceTag(const quartz::abi::CheckItem& ci);
+// 20260928 ZJH ⑤b P3c：一项在本件里的同组实测范围（同节点、同来源、同名的逐个项）——改限小窗「本件 6 个 11.9 ~ 12.8」。
+// 不是逐个的只有它自己（n = 1）。缺值不进范围
+struct ItemSpread {
+    int    n = 1;               // 组里几个（共用这对限值的个数）
+    int    nValid = 0;          // 其中有值的（不是 NaN）
+    double dLo = 0.0, dHi = 0.0;   // 有值的最小 / 最大（nValid > 0 时才有意义）
+};
+ItemSpread itemSpread(const QVector<quartz::abi::CheckItem>& vecItems, const quartz::abi::CheckItem& ci);
 // 20260928 ZJH ⑤b P3b：预览条摘要（R12），每组一段、用 · 连：不是逐个的「名 值 判定」；逐个都合格「宽度（6 个）11.9 ~ 12.4 mm OK」；
 // 有不合格「宽度（6 个）最差 #3 12.9 mm NG」。没有检查项返回空串
 QString checkItemSummary(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);

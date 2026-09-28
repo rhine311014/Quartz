@@ -2,6 +2,17 @@
 
 ## [2026-09-28]
 
+### 18:51 - 绑定控件取全组与改限小窗（⑤b P3c）
+- **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h`, `src/09界面/运行画面/LimitEditDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestBoundLookup.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第三块（设计修订 v2 R12）：绑定控件原先只取同来源的第一条——第 2 个 NG 时指示灯仍是绿的（摸底 A5）。
+  ① BoundLookup 新纯函数：findBoundGroup 先照旧定位第一条，再收齐同节点同来源同名的逐个项；显示哪一个——有不合格取最差的（与检查项表同一种挑法），都合格取离限值最近的；
+     boundLight：不是逐个的与原来逐字一样，逐个的 = 全组合格 且 节点这一件没有出错的个 且 项数齐全；boundCountText「5/6 个」；boundWorstSuffix「 · 最差 #3」；
+  ② 控件接线：指示灯灯下补「5/6 个」；数值面板显示最差的那个，标题补「 · 最差 #3」（28pt 大字里不塞序号）；
+  ③ 改限小窗：标题「改上下限：宽度（6 个共用）」，当前实测补「#3；本件 6 个 11.9 ~ 12.8」（CheckItemRows::itemSpread，在登录框的嵌套事件循环之前就算好，表被下一帧换掉也不悬空）。
+  闸门：变异 muts_5b_p3c 16 条全红；全目标构建 0 错误 0 警告；全量 1438 例 0 失败（断言 32322）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 绑定控件 / 改限
+
 ### 17:23 - 检查项表折叠与预览条（⑤b P3b）
 - **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.cpp`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/运行画面/HistoryPanel.cpp`, `src/09界面/编辑器/FlowListView.cpp`, `src/tests/TestCheckItemRows.cpp`
 - **修改类型**: 修改

@@ -38,7 +38,8 @@ void NumericPanel::configure(const QVariantMap& cfg) {
     m_strSource = cfg.value(QStringLiteral("source")).toString();
     const QString strLabel = cfg.value(QStringLiteral("label")).toString();
     // 20260915 ZJH 没填标题就用「工位 · 来源」，至少能认出这是哪个数
-    m_pTitle->setText(strLabel.isEmpty() ? QStringLiteral("%1 · %2").arg(m_strStation, m_strSource) : strLabel);
+    m_strTitleBase = strLabel.isEmpty() ? QStringLiteral("%1 · %2").arg(m_strStation, m_strSource) : strLabel;
+    m_pTitle->setText(m_strTitleBase);
     m_pValue->setText(QStringLiteral("—"));
     m_bHas = false;
     refreshColors();
@@ -46,14 +47,18 @@ void NumericPanel::configure(const QVariantMap& cfg) {
 
 void NumericPanel::feed(const RecordView& v) {
     if (v.strStation != m_strStation) return;
-    const abi::CheckItem* pItem = v.pDisplay ? findCheckItem(v.pDisplay->items, m_strSource) : nullptr;
-    if (!pItem) {
+    // 20260928 ZJH ⑤b P3c：取全组——逐个检测时显示最差的那一个，标题补「 · 最差 #3」（28pt 大字里不塞序号，R12）
+    const BoundGroup g = v.pDisplay ? findBoundGroup(v.pDisplay->items, m_strSource) : BoundGroup{};
+    if (g.vecItems.isEmpty()) {
         // 20260915 ZJH 这一轮没有这一项（节点失败 / 键名不对）：显示破折号而不是停在旧值上——旧值会让人以为还在量
         m_pValue->setText(QStringLiteral("—"));
+        m_pTitle->setText(m_strTitleBase);
         m_bHas = false;
     } else {
-        m_pValue->setText(formatBoundValue(*pItem));
-        m_bOk = pItem->bOk;
+        const abi::CheckItem& shown = g.vecItems.at(g.nShow);
+        m_pValue->setText(formatBoundValue(shown));
+        m_pTitle->setText(m_strTitleBase + boundWorstSuffix(g));
+        m_bOk = shown.bOk;
         m_bHas = true;
     }
     refreshColors();
@@ -86,15 +91,31 @@ void IndicatorPanel::configure(const QVariantMap& cfg) {
 void IndicatorPanel::feed(const RecordView& v) {
     if (v.strStation != m_strStation) return;
     State s = State::None;
+    QString strCount;   // 20260928 ZJH ⑤b P3c：灯下小字
     if (m_strSource.isEmpty()) {
         // 20260915 ZJH 绑整个工位：与右栏大判定块同一条口径——没有帧（超时）一律 Ng，不信残留的 bOk
         s = v.bHasFrame ? (v.bOk ? State::Ok : State::Ng) : State::Ng;
     } else {
-        const abi::CheckItem* pItem = v.pDisplay ? findCheckItem(v.pDisplay->items, m_strSource) : nullptr;
-        s = pItem ? (pItem->bOk ? State::Ok : State::Ng) : State::None;
+        // 20260928 ZJH ⑤b P3c（R12）：取全组。逐个检测时灯 = 全组合格 且 节点这一件没有出错的个 且 项数齐全；不是逐个的与原来一样
+        const BoundGroup g = v.pDisplay ? findBoundGroup(v.pDisplay->items, m_strSource) : BoundGroup{};
+        const vision::NodeBrief* pBrief = nullptr;   // 这一组所在节点的简报（状态、逐个跑了几个）
+        if (v.pDisplay && !g.vecItems.isEmpty()) {
+            for (const vision::NodeBrief& b : v.pDisplay->nodes) {
+                if (b.strNode == g.vecItems.first().strNode) { pBrief = &b; break; }
+            }
+        }
+        const bool bNodeOk = !pBrief || pBrief->status == abi::ToolStatus::Ok;
+        const int nNodeInstances = pBrief ? pBrief->nInstances : -1;
+        switch (boundLight(g, bNodeOk, nNodeInstances)) {
+        case BoundLight::None: s = State::None; break;
+        case BoundLight::Ok:   s = State::Ok; break;
+        case BoundLight::Ng:   s = State::Ng; break;
+        }
+        strCount = boundCountText(g, nNodeInstances);
     }
-    if (s == m_state) return;
+    if (s == m_state && strCount == m_strCount) return;
     m_state = s;
+    m_strCount = strCount;
     update();
 }
 
@@ -118,7 +139,9 @@ void IndicatorPanel::paintEvent(QPaintEvent*) {
     painter.setBrush(color);
     painter.drawEllipse(rCircle);
     painter.setPen(t.colorText);
-    painter.drawText(QRect(0, height() - nTextH, width(), nTextH), Qt::AlignCenter, m_strLabel);
+    // 20260928 ZJH ⑤b P3c：逐个检测时灯下补「5/6 个」——绿灯也看得出是几个里的几个
+    const QString strText = m_strCount.isEmpty() ? m_strLabel : m_strLabel + QStringLiteral("  ") + m_strCount;
+    painter.drawText(QRect(0, height() - nTextH, width(), nTextH), Qt::AlignCenter, strText);
 }
 
 // ---------------- 按钮 ----------------

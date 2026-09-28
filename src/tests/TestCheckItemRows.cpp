@@ -204,6 +204,20 @@ TEST_CASE("⑤b P3b 分组：按（节点, 来源, 名称）成组；最差 = �
     CHECK(rows[1].nItemIndex == 1);
 }
 
+TEST_CASE("⑤b P3c 本件同组的实测范围（改限小窗「本件 3 个 10.5 ~ 13.5」）：缺值不算；不是逐个的只有它自己") {
+    const QVector<abi::CheckItem> vec{inst("宽度", 12.0, 11, 13, true, 0), inst("宽度", 13.5, 11, 13, false, 1), inst("宽度", std::nan(""), 11, 13, false, 2),
+                                      inst("宽度", 10.5, 11, 13, false, 3), inst("高度", 5.0, 4, 6, true, 0), item("找圆", "外径", 402.1, 385, 420, true)};
+    const ItemSpread s = itemSpread(vec, vec[1]);
+    CHECK(s.n == 4);
+    CHECK(s.nValid == 3);
+    CHECK(s.dLo == 10.5);
+    CHECK(s.dHi == 13.5);
+    const ItemSpread sPlain = itemSpread(vec, vec[5]);
+    CHECK(sPlain.n == 1);
+    CHECK(sPlain.nValid == 1);
+    CHECK(sPlain.dLo == 402.1);
+}
+
 TEST_CASE("⑤b P3b 预览条摘要：不是逐个的「名 值 判定」；逐个都合格「宽度（3 个）11.9 ~ 12.4 mm OK」；有不合格「宽度（2 个）最差 #2 — NG」") {
     CHECK(checkItemSummary({item("找圆", "外径", 402.1, 385, 420, true, "mm")}, QString()) == QStringLiteral("外径 402.1 mm OK"));
     CHECK(checkItemSummary({inst("宽度", 12.4, 11, 13, true, 0), inst("宽度", 11.9, 11, 13, true, 1), inst("宽度", 12.1, 11, 13, true, 2)}, QString())

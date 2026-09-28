@@ -171,6 +171,27 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
     return rows;   // 20260906 ZJH 过滤后剩几条就是几条，序号已在循环里连续重排
 }
 
+ItemSpread itemSpread(const QVector<abi::CheckItem>& vecItems, const abi::CheckItem& ci) {
+    ItemSpread s;
+    QVector<double> vecVals;   // 组里各个的值
+    if (ci.nInstance < 0) {
+        vecVals << ci.dValue;   // 不是逐个的：只有它自己
+    } else {
+        for (const abi::CheckItem& other : vecItems) {   // 同节点、同来源、同名的逐个项
+            if (other.nInstance >= 0 && other.strNode == ci.strNode && other.strSource == ci.strSource && other.strName == ci.strName) vecVals << other.dValue;
+        }
+        if (vecVals.isEmpty()) vecVals << ci.dValue;   // 表已换帧、找不到它的组：至少算它自己
+    }
+    s.n = static_cast<int>(vecVals.size());
+    for (double d : vecVals) {
+        if (std::isnan(d)) continue;   // 缺值不进范围
+        s.dLo = s.nValid == 0 ? d : std::min(s.dLo, d);
+        s.dHi = s.nValid == 0 ? d : std::max(s.dHi, d);
+        ++s.nValid;
+    }
+    return s;
+}
+
 QString checkItemSummary(const QVector<abi::CheckItem>& vecItems, const QString& strNodeFilter) {
     QStringList lstParts;
     for (const CheckItemGroup& g : groupCheckItems(vecItems, strNodeFilter)) {

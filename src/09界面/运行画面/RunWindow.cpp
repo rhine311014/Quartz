@@ -1688,6 +1688,8 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // exec() 的嵌套事件循环——工位在跑，onFlushed 每 100 ms 就会 setContent 重赋那个向量，引用当场悬空。
     // 真机复现过：登录成功那一刻进程直接没了（读已释放的 QString）。拷贝一份，后面全用副本
     const abi::CheckItem item = itemRef;
+    // 20260928 ZJH ⑤b P3c：同一时刻（登录框的嵌套事件循环之前）算好这一项在本件里有几个共用限值、实测范围——之后表会被下一帧换掉
+    const ItemSpread spread = itemSpread(m_pChecks->items(), item);
     // 20260915 ZJH M8-T2：第一道是权限——操作员双击会弹登录框，登上工程师/管理员当场放行，取消就什么都不发生
     if (!PermGuard::instance().require(Capability::EditParams)) return;
     const QString strStation = currentStation();
@@ -1721,6 +1723,11 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     setup.dMin = item.dMin;
     setup.dMax = item.dMax;
     setup.dValue = item.dValue;
+    setup.nShared = spread.n;              // 20260928 ZJH ⑤b P3c：逐个检测时几个共用这对限值
+    setup.strInstTag = instanceTag(item);  // 被点的是第几个
+    setup.nSetValid = spread.nValid;
+    setup.dSetLo = spread.dLo;
+    setup.dSetHi = spread.dHi;
     for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
         if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
     }
