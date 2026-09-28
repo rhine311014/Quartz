@@ -109,6 +109,10 @@ public:
     void    setRecipeUnset(bool bUnset);
     // 20260927 ZJH ②：引用体检的结果（每条是一句给人看的话）。有错误画红角标，只有提醒画琥珀角标，悬停提示逐条列出
     void    setRefIssues(const QStringList& lstErrors, const QStringList& lstWarnings);
+    // 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：这张卡片在逐个检测里的角色（画布按草稿流程算区，改参即刷）。
+    // 区内节点卡片左缘画一条色带、第二行写「6 个 · 72.0 ms」；源卡片体内右上角挂「逐个 ×6」。bValid = 所在区体检没有错误（有错时色带改琥珀）
+    enum class InstanceRole { None, Source, Member };
+    void    setInstanceRole(InstanceRole role, bool bValid);
     // 20260907 ZJH 修复轮 1（I2/M9）：主题换了要重算字体与省略后的文字，不能只靠 QGraphicsItem::update()——
     // 那只重画不重排版，换主题后字号/字族变了，缓存下来的省略结果就按旧字体算，宽的字会溢出卡片。
     // FlowCanvas::repaintTheme() 对每个 NodeItem 调它，其余图元仍走普通 update()
@@ -179,6 +183,12 @@ private:
     bool      m_bRecipeUnset = false;   // 20260925 ZJH A3c：本配方尚未设定（规格缺省在跑）
     QStringList m_lstRefErrors;          // 20260927 ZJH ②：引用体检的错误（进应用前确认的那类）
     QStringList m_lstRefWarnings;        // 20260927 ZJH ②：引用体检的提醒
+    InstanceRole m_instRole = InstanceRole::None;   // 20260928 ZJH ⑤b P3e：逐个检测里的角色
+    bool         m_bInstValid = true;               // 20260928 ZJH ⑤b P3e：所在区体检没有错误
+    int          m_nFound = -1;                     // 20260928 ZJH ⑤b P3e：源这一件找到几个（来自简报；-1 = 还不知道）
+    qint64       m_nUs = 0;                         // 20260928 ZJH ⑤b P3e：上一份简报的耗时（换角色时按新角色重排第二行）
+    int          m_nInstances = -1;                 // 20260928 ZJH ⑤b P3e：上一份简报的个数
+    bool         m_bHasTime = false;                // 20260928 ZJH ⑤b P3e：第二行是不是耗时（跳过 / 条件读到值时不是）
     bool      m_bCycleHighlight = false;        // 真 = 正在闪红框（成环拒绝的视觉反馈）
     PortItem* m_pPortIn = nullptr;              // 左侧输入端口，构造时 new 成子图元，随本项一起析构
     PortItem* m_pPortOut = nullptr;             // 右侧输出端口，同上

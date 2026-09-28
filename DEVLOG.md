@@ -2,6 +2,20 @@
 
 ## [2026-09-28]
 
+### 19:40 - 画布卡片与区外框（⑤b P3e）
+- **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/tests/TestFlowListRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第五块（设计修订 v2 R12）：画布上一眼看得出谁跟着谁逐个跑、跑了几个、第几个不合格。
+  ① 新纯函数（卡片与流程清单共用，同 nodeStatusText 的理由）：nodeTimeText「6 个 · 72.0 ms」、ngWithInstance「NG（#3）」、instanceSourceBadge「逐个 ×6」、
+     instanceFrameTitle「逐个检测：形状匹配（最多 6 个）」（查找个数 0 写「找全部」，区有错补「——没生效，见节点体检」）；流程清单的耗时列与结果列跟着用；
+  ② 卡片（NodeItem::setInstanceRole）：区内节点左缘 4px 强调色色带（区有错改琥珀）、第二行带个数；源卡片第一行右侧「逐个 ×6」徽标（状态词让出徽标那一截）；
+     量出来超差的 NG 写「NG（#3）」；画布后算出角色时按新角色重排第二行；
+  ③ 区外框（FlowCanvas）：按有效流程现算区（与引擎、体检同一个 computeInstanceRegions），一个区一个虚线圆角框 + 标题，压在卡片下面、不接鼠标；
+     改参即刷（refreshNodeBadges）、拖卡片跟着走（onNodeMoved 只算包围盒）；场景重建前先清外框表（clear() 会删图元）。
+  控件绘制部分测试进程建不了窗口，靠纯函数守住文字；实际样子在 P8 验收截图时看。
+  闸门：变异 muts_5b_p3e 11 条全红；全目标构建 0 错误 0 警告；全量 1444 例 / 32396 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 画布 / 流程清单
+
 ### 19:21 - 判定页与判定总表按组、计数写「次」（⑤b P3d）
 - **修改文件**: `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/07适配层/ImageSetStats.h/.cpp`, `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/设置导航/SetupSteps.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/LimitEditDialog.cpp`, `src/tests/TestJudgeMath.cpp`, `src/tests/TestCheckItemRows.cpp`, `src/tests/TestImageSetStats.cpp`, `src/tests/TestLimitSheet.cpp`, `src/tests/TestSetupSteps.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - **修改类型**: 修改

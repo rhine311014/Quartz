@@ -126,7 +126,9 @@ void NodeItem::rebuildTextCache() {
     // 20260918 ZJH 停用时第一行一律「已停用」，压过运行态那三个词——用户此刻要知道的是"它不参与了"。
     // setBrief 收到 Skipped 时已经写好了这句，这里再兜一次：勾掉的那一瞬间还没跑过新的一轮，
     // m_strLine1 停在上一轮的「OK」上，不覆盖就会出现"灰卡片写着 OK"的自相矛盾
-    m_strLine1Shown = fmBody.elidedText(m_bEnabled ? m_strLine1 : QStringLiteral("已停用"), Qt::ElideRight, dTextW);
+    // 20260928 ZJH ⑤b P3e：源卡片第一行右侧挂「逐个 ×6」徽标——状态词让出徽标那一截，免得压在一起
+    const double dLine1W = m_instRole == InstanceRole::Source ? dTextW - fmBody.horizontalAdvance(instanceSourceBadge(m_nFound)) - 6.0 : dTextW;
+    m_strLine1Shown = fmBody.elidedText(m_bEnabled ? m_strLine1 : QStringLiteral("已停用"), Qt::ElideRight, dLine1W);
     m_strLine2Shown = m_strLine2.isEmpty() ? QString() : fmBody.elidedText(m_strLine2, Qt::ElideRight, dTextW);
     update();   // 排版变了必然要重画；本函数的每个调用点都是"内容真的变了"，不存在白刷
 }
@@ -174,7 +176,7 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
         strLine1 = QStringLiteral("OK");
     } else if (status == abi::ToolStatus::Ok) {
         state = NodeState::Ng;               // 跑通了、量出来超差：这才是「NG」
-        strLine1 = QStringLiteral("NG");
+        strLine1 = ngWithInstance(QStringLiteral("NG"), brief.nFirstNg);   // 20260928 ZJH ⑤b P3e：逐个检测时带第一个不合格「NG（#3）」
     } else if (status == abi::ToolStatus::Aborted) {
         state = NodeState::Aborted;          // 20260925 ZJH A5c：被叫停，不是判废
         strLine1 = nodeStatusText(status, brief.bOk, m_bEnabled);
@@ -186,18 +188,26 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     // 同一个节点在窄栏和画布上显示的耗时必须一模一样，否则操作员会以为是两个不同的数
     // 20260918 ZJH Skipped 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"，正好相反
     // 20260927 ZJH ④：条件节点第二行写读到的值（「读到 反面」）——为什么放 / 不放比耗时有用；没读到才退回耗时
+    // 20260928 ZJH ⑤b P3e：耗时那一行对区内节点带个数「6 个 · 72.0 ms」（与流程清单同一个 nodeTimeText）；原始数先存下，
+    // 画布后算出角色时（setInstanceRole）按新角色重排这一行
+    const bool bGateValue = brief.nGate != 0 && status == abi::ToolStatus::Ok && !brief.strGateValue.isEmpty();
+    m_nUs = brief.nUs;
+    m_nInstances = brief.nInstances;
+    m_bHasTime = status != abi::ToolStatus::Skipped && !bGateValue;
     const QString strLine2 = status == abi::ToolStatus::Skipped
                                  ? QString()
-                                 : (brief.nGate != 0 && status == abi::ToolStatus::Ok && !brief.strGateValue.isEmpty())
+                                 : bGateValue
                                        ? QStringLiteral("读到 %1").arg(brief.strGateValue)
-                                       : QStringLiteral("%1 ms").arg(brief.nUs / 1000.0, 0, 'f', 1);
+                                       : nodeTimeText(brief.nUs, m_instRole == InstanceRole::Member ? brief.nInstances : -1);
+    const bool bFoundChanged = m_nFound != brief.nInstances;   // 20260928 ZJH ⑤b P3e：源徽标「逐个 ×6」的个数变了也要重画
+    m_nFound = brief.nInstances;
     // 20260907 ZJH 修复轮 1（I2）增量守卫：三项全同就直接走人。applyBriefs 每帧（设计 §11 是 20 fps）把全部
     // 节点过一遍，而相邻两帧之间绝大多数节点的状态与两行文字完全没变；没有这道守卫就是上百个 update()
     // 加上百次重排版，白烧 CPU。WireItem::setDownstreamNg 早就有同款守卫，当初节点侧漏了。
     // 耗时字符串参与比较——它变了本来就该重画，不能为了少刷几次把它排除在外（那会让画面停在旧数字上）
     // 20260914 ZJH M0-T2（U-07）：失败原因也参与这道守卫——只有原因变了（状态与两行文字都没变）
     // 同样要刷新 tooltip，否则会停在上一轮的报文上，排障时看到的是一条过期信息，比没有更糟
-    if (state == m_state && strLine1 == m_strLine1 && strLine2 == m_strLine2 && brief.strError == m_strError) return;
+    if (state == m_state && strLine1 == m_strLine1 && strLine2 == m_strLine2 && brief.strError == m_strError && !bFoundChanged) return;
     m_state = state;
     m_strLine1 = strLine1;
     m_strLine2 = strLine2;
@@ -228,6 +238,8 @@ void NodeItem::clearBrief() {
     m_state = NodeState::Unrun;
     m_strLine1 = QStringLiteral("未跑");
     m_strLine2.clear();   // 20260907 ZJH 连旧耗时一起抹掉：留着一个"上次跑出来的数字"配灰色未跑框自相矛盾（同 RailBar 的取舍）
+    m_bHasTime = false;   // 20260928 ZJH ⑤b P3e：没有耗时行、源徽标回到「逐个」（个数不知道）
+    m_nFound = -1;
     // 20260914 ZJH M0-T2（U-07）：失败原因同理一起抹——回到"未跑"还挂着上一轮的报文，
     // 鼠标停上去看到一条与当前状态矛盾的信息，比没有更容易误导
     m_strError.clear();
@@ -252,6 +264,15 @@ void NodeItem::setRecipeUnset(bool bUnset) {
     m_bRecipeUnset = bUnset;
     updateToolTip();
     update();
+}
+
+void NodeItem::setInstanceRole(InstanceRole role, bool bValid) {
+    if (m_instRole == role && m_bInstValid == bValid) return;   // 没变不白重排（每次改参都会全量刷一遍）
+    m_instRole = role;
+    m_bInstValid = bValid;
+    // 20260928 ZJH ⑤b P3e：第二行是耗时时按新角色重排（区内带个数）；源的徽标占第一行右侧，省略宽度随之变
+    if (m_bHasTime) m_strLine2 = nodeTimeText(m_nUs, role == InstanceRole::Member ? m_nInstances : -1);
+    rebuildTextCache();
 }
 
 void NodeItem::setRefIssues(const QStringList& lstErrors, const QStringList& lstWarnings) {
@@ -317,6 +338,15 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 20260907 ZJH 标题文字：彩底之上一律 colorOnAccent（U1-b Task 2 新增的令牌），不写 Qt::white 字面量，
     // 也不用 colorText——后者是按"中性面板底"设计的，压在饱和类别色上对比度不够。
     // 修复轮 1（M9）：字体与省略结果都来自 rebuildTextCache() 的成员缓存，paint 里一次排版都不做
+    // 20260928 ZJH ⑤b P3e：区内节点卡片左缘一条 4px 色带（跟着源逐个跑）——强调色；区有体检错误时改琥珀（本轮不展开）。
+    // 裁到卡片圆角里画，与标题条同一手法；正文从 kTextMargin 起，色带压不到字
+    if (m_instRole == InstanceRole::Member) {
+        pPainter->save();
+        pPainter->setClipPath(pathCard);
+        pPainter->fillRect(QRectF(0.0, static_cast<double>(kHeadH), 4.0, static_cast<double>(kBodyH)), m_bInstValid ? t.colorAccent : t.colorWarnText);
+        pPainter->restore();
+    }
+
     pPainter->setFont(m_fontTitle);
     pPainter->setPen(t.colorOnAccent);
     // 20260909 ZJH U1-d Task 3：标题矩形右侧让出 ▶ 热区的一格（宽度与 rebuildTextCache 里的 dTitleW 同源），
@@ -369,6 +399,11 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // 这里再兜一道：将来谁加了第三条改 m_state 的路，停用蒙版底下也不会冒出一行红字
     if (m_bEnabled && (m_state == NodeState::Ng || m_state == NodeState::Failed)) pPainter->setPen(t.colorNgText);
     pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignLeft, m_strLine1Shown);
+    // 20260928 ZJH ⑤b P3e：源卡片第一行右侧「逐个 ×6」（强调色；区有体检错误时琥珀）
+    if (m_instRole == InstanceRole::Source) {
+        pPainter->setPen(m_bInstValid ? t.colorAccent : t.colorWarnText);
+        pPainter->drawText(rcLine1, Qt::AlignVCenter | Qt::AlignRight, instanceSourceBadge(m_nFound));
+    }
     pPainter->setPen(t.colorTextDim);
     if (!m_strLine2Shown.isEmpty()) {   // 未跑时第二行是空串，不必白跑一趟 drawText
         pPainter->drawText(rcLine2, Qt::AlignVCenter | Qt::AlignLeft, m_strLine2Shown);

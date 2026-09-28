@@ -154,3 +154,46 @@ TEST_CASE("R5 结果列色档: 只有超差与没量出来是红，超时琥珀�
     CHECK(tone(false, ToolStatus::Ok, true, true) == ResultTone::Dim);           // 没结果
     CHECK(tone(true, ToolStatus::Failed, false, false) == ResultTone::Dim);      // 停用：不管简报说什么
 }
+
+// 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：逐个检测在卡片 / 清单上的几句话——卡片与清单共用
+TEST_CASE("⑤b P3e 文字：耗时带个数「6 个 · 72.0 ms」、NG 带第一个不合格「NG（#3）」、源徽标「逐个 ×6」、区外框标题") {
+    CHECK(nodeTimeText(72000, 6) == QStringLiteral("6 个 · 72.0 ms"));
+    CHECK(nodeTimeText(72000, -1) == QStringLiteral("72.0 ms"));   // 不是逐个的：与原来一样
+    CHECK(nodeTimeText(1500, 0) == QStringLiteral("0 个 · 1.5 ms"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2) == QStringLiteral("NG（#3）"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), -1) == QStringLiteral("NG"));
+    CHECK(instanceSourceBadge(6) == QStringLiteral("逐个 ×6"));
+    CHECK(instanceSourceBadge(-1) == QStringLiteral("逐个"));   // 还没跑：个数不知道
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 6, true) == QStringLiteral("逐个检测：形状匹配（最多 6 个）"));
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 0, true) == QStringLiteral("逐个检测：形状匹配（找全部）"));
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 6, false) == QStringLiteral("逐个检测：形状匹配（最多 6 个）——没生效，见节点体检"));
+}
+
+TEST_CASE("⑤b P3e 清单行：个数与第一个不合格原样来自简报；耗时列带个数、结果列 NG 带序号") {
+    Flow f;
+    FlowNode n;
+    n.strName = QStringLiteral("卡尺");
+    n.strType = QStringLiteral("Caliper");
+    f.nodes.push_back(n);
+    NodeBrief b;
+    b.strNode = QStringLiteral("卡尺");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.nUs = 72000;
+    b.nInstances = 6;
+    b.nFirstNg = 2;
+    const QVector<FlowListRow> rows = flowListRows(f, {b});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].nInstances == 6);
+    CHECK(rows[0].nFirstNg == 2);
+    CHECK(flowRowTimeText(rows[0]) == QStringLiteral("6 个 · 72.0 ms"));
+    CHECK(flowRowResultText(rows[0]) == QStringLiteral("NG（#3）"));
+    FlowListRow plain = rows[0];
+    plain.nInstances = -1;
+    plain.nFirstNg = -1;
+    CHECK(flowRowTimeText(plain) == QStringLiteral("72.0 ms"));
+    CHECK(flowRowResultText(plain) == QStringLiteral("NG"));
+    FlowListRow failed = rows[0];
+    failed.status = quartz::abi::ToolStatus::Failed;
+    CHECK(flowRowResultText(failed) == QStringLiteral("失败"));   // 只有「量出来超差」的 NG 才带序号
+}

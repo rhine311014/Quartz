@@ -28,6 +28,9 @@ struct FlowListRow {
     vision::SkipReason skipReason = vision::SkipReason::None;
     int             nGate = 0;          // 0 不是条件或没跑；1 放行；2 不放行
     QString         strGateValue;       // 条件读到的值
+    // 20260928 ZJH ⑤b P3e：逐个检测的个数与第一个不合格（原样来自 NodeBrief；-1 = 不是逐个的 / 没有）
+    int             nInstances = -1;
+    int             nFirstNg = -1;
 };
 
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
@@ -47,6 +50,16 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::
 QString gateStatusText(int nGate, bool bOk, const QString& strValue);
 // 20260914 ZJH 耗时列文字：没结果「—」；否则「0.2 ms」（一位小数）
 QString flowRowTimeText(const FlowListRow& row);
+
+// 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：逐个检测在画布卡片 / 流程清单上的几句话，卡片与清单共用这一处（同 nodeStatusText 的理由）。
+// 耗时带个数「6 个 · 72.0 ms」（nInstances < 0 = 不是逐个的，只写耗时，与原来一样）
+QString nodeTimeText(qint64 nUs, int nInstances);
+// 状态词带第一个不合格的序号「NG（#3）」（nFirstNg 0 起；< 0 原样返回）
+QString ngWithInstance(const QString& strWord, int nFirstNg);
+// 源卡片徽标「逐个 ×6」；还没跑、个数不知道写「逐个」
+QString instanceSourceBadge(int nFound);
+// 区外框标题「逐个检测：形状匹配（最多 6 个）」；查找个数 0 写「（找全部）」；区有错时补「——没生效，见节点体检」
+QString instanceFrameTitle(const QString& strSource, int nMax, bool bValid);
 
 // 20260925 ZJH P1 复查 R5：**结果列该用哪一档颜色**。原先是「Ok 且 bOk 绿，其余一律红」——
 // 单跑一个节点，上游全写着「未重跑」却是红字；按停止键之后「已停止」也是红字。红色在这张表里的意思是
