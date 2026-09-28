@@ -90,8 +90,8 @@ vision::Flow cavityTeachFlow(const vision::Flow& flow, const QString& strNode, c
 QString cavityVerifyText(int nCavities, const QVariantList& lstFilled, int nOutside);
 // 这一轮本节点是穴位模式（出了 cavityFilled）就给核对的话，不是（没示教 / 没跑到）给空
 QString cavityVerifyOf(const QHash<QString, QVariantList>& mapScalars, const QString& strNode);
-// 容差提示（R11 ④）：0 = 自动写自动值；大于半间距写会被钳住；其余写用户值与自动值对照
-QString cavityToleranceText(double dTol, double dHalf);
+// 容差提示（R11 ④）：0 = 自动写自动值（还没示教 / 只有一个穴 / 多个穴三种说法）；大于半间距写会被钳住；其余写用户值与自动值对照
+QString cavityToleranceText(double dTol, double dHalf, int nCavities);
 // 示教结果（R11 ①）：找到 0 个 / 参考图上不到 2 个（Ruling ⑤b-o：提示改用当前工作图）/ 示教了 N 个
 QString cavityTeachText(int nFound, bool bOnReference);
 // 示教结果能不能写：找到 0 个不写；参考图上不到 2 个不写（不是整盘的图）；当前工作图上一个也写（单穴料盘）

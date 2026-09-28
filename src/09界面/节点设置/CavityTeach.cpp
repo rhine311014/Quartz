@@ -248,16 +248,19 @@ QString cavityVerifyText(int nCavities, const QVariantList& lstFilled, int nOuts
 QString cavityVerifyOf(const QHash<QString, QVariantList>& mapScalars, const QString& strNode) {
     const QString strPrefix = strNode + QLatin1Char('.');
     const auto it = mapScalars.constFind(strPrefix + QLatin1String(abi::kFieldCavityFilled));
-    if (it == mapScalars.cend()) return QString();   // 这一轮不是穴位模式 / 本节点没跑到
+    // 这一轮不是穴位模式 / 本节点没跑到。20260928 ZJH ⑤b P8：变长模式算子也写 cavityFilled，只是空列表（⑤a 不变式）——空也不是穴位模式
+    if (it == mapScalars.cend() || it->isEmpty()) return QString();
     const QVariantList lstOutside = mapScalars.value(strPrefix + QStringLiteral("outside"));
     return cavityVerifyText(static_cast<int>(it->size()), *it, lstOutside.isEmpty() ? 0 : lstOutside.first().toInt());
 }
 
-QString cavityToleranceText(double dTol, double dHalf) {
+QString cavityToleranceText(double dTol, double dHalf, int nCavities) {
     const QString strHalf = QString::number(dHalf, 'f', 1);
     if (dTol <= 0.0) {
-        return dHalf > 0.0 ? QStringLiteral("自动：相邻穴最小间距的一半 = %1 px").arg(strHalf)
-                           : QStringLiteral("自动：只有一个穴时按模型区短边的一半");
+        if (dHalf > 0.0) return QStringLiteral("自动：相邻穴最小间距的一半 = %1 px").arg(strHalf);
+        // 20260928 ZJH ⑤b P8：还没示教时别说「只有一个穴时」（验收截图里看到的）
+        return nCavities <= 0 ? QStringLiteral("自动：示教后按相邻穴最小间距的一半算")
+                              : QStringLiteral("自动：只有一个穴时按模型区短边的一半");
     }
     const QString strTol = QString::number(dTol, 'f', 1);
     if (dHalf > 0.0 && dTol > dHalf) {

@@ -511,14 +511,14 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
-            nr.strErr = QStringLiteral("stop requested");
+            nr.strErr = QStringLiteral("已中止（停机）");   // 20260928 ZJH ⑤b P8：原因是给人看的，不露英文（原来是 "stop requested"）
             if (!opt.bInstance) rep.nodes.push_back(nr);
             oc.bAbort = true;   // 调用方置 rep.bAborted 并收尾（逐个模式由区块记到中止处）
             return oc;
         }
         if (rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
             nr.status = abi::ToolStatus::Timeout;   // 20260903 ZJH 截止已过：不跑但记下来，后面每个节点都记，判定算子看得见缺了什么
-            nr.strErr = QStringLiteral("deadline passed");
+            nr.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：与逐个的合并原因同一句，不露英文（评审 m8）
             if (!opt.bInstance) {
                 rep.nodes.push_back(nr);
                 mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
@@ -853,7 +853,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     } else {
                         nrK.strName = m;
                         nrK.status = abi::ToolStatus::Timeout;
-                        nrK.strErr = QStringLiteral("deadline passed");
+                        nrK.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：同上（区内快路的那一个）
                         bAllOk = false;
                     }
                     mapPer[m] << nrK;

@@ -68,7 +68,7 @@ QString statusWord(abi::ToolStatus s) {
     return QString();
 }
 
-// 20260928 ZJH 一个的原因（给人看）：超时一律写中文——引擎截止分支写的是 "deadline passed"，区内合并后原样露给操作员不像话；
+// 20260928 ZJH 一个的原因（给人看）：超时一律写中文（引擎截止分支从 P8 起也写中文；这里不看原文，统一成一句）；
 // 算子没写原因的用状态词顶上
 QString reasonOf(abi::ToolStatus status, const QString& strErr) {
     if (status == abi::ToolStatus::Timeout) return QStringLiteral("超时（工位截止时间已过）");

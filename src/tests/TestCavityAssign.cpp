@@ -94,15 +94,22 @@ TEST_CASE("⑤b P5b 穴位: 两项检查——有料穴数 [N,N] 点名空穴；
     const QVector<OverlayItem> ov = overlaysFromList(cavity::overlays(cav, a, hits, 50.0, {true, false, false}));
     QVector<OverlayColor> vecRing;
     QStringList lstText;
+    QVector<QPointF> vecTagAt;   // 20260928 ZJH ⑤b P8：各文字画在哪
     for (const OverlayItem& it : ov) {
         if (it.kind == OverlayKind::Circle) {
             vecRing << it.color;
             CHECK(it.dRadius == 50.0);   // 圈的半径就是容差
         }
-        if (it.kind == OverlayKind::Text) lstText << it.strText;
+        if (it.kind == OverlayKind::Text) {
+            lstText << it.strText;
+            if (!it.pts.isEmpty()) vecTagAt << it.pts.first();
+        }
     }
     CHECK(vecRing == QVector<OverlayColor>{OverlayColor::Ok, OverlayColor::Ng, OverlayColor::Ng});
     CHECK(lstText == QStringList{QStringLiteral("1"), QStringLiteral("2 空"), QStringLiteral("3 空"), QStringLiteral("外"), QStringLiteral("外")});
+    // 20260928 ZJH ⑤b P8：号码画在穴位中心（有料时压在件上，与变长的「#k」同一种读法；原来在圈的右上角，缩小看不见）
+    REQUIRE(vecTagAt.size() == 5);
+    for (int k = 0; k < 3; ++k) CHECK(vecTagAt[k] == cav[k]);
 }
 
 TEST_CASE("⑤b P5b 穴位: 一次写齐——列表按穴对齐、cavityFilled、filled / outside、count = 找到的全部") {

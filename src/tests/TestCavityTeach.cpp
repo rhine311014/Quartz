@@ -293,16 +293,20 @@ TEST_CASE("⑤b P6b 页上的话: 核对结果、容差提示、示教结果") {
     CHECK(cavityVerifyText(2, {true, true}, 0) == QStringLiteral("2 个穴 2 个有料，0 个穴位外"));
     QHash<QString, QVariantList> mapScalars;
     CHECK(cavityVerifyOf(mapScalars, QStringLiteral("找件")).isEmpty());   // 不是穴位模式：不说
+    // 20260928 ZJH ⑤b P8 验收抓到：变长模式算子照样写 cavityFilled，只是空列表（⑤a 不变式）——也不是穴位模式，不说「0 个穴…」
+    mapScalars.insert(QStringLiteral("找件.") + QLatin1String(quartz::abi::kFieldCavityFilled), {});
+    CHECK(cavityVerifyOf(mapScalars, QStringLiteral("找件")).isEmpty());
     mapScalars.insert(QStringLiteral("找件.") + QLatin1String(quartz::abi::kFieldCavityFilled), {true, false, true});
     mapScalars.insert(QStringLiteral("找件.outside"), {2});
     CHECK(cavityVerifyOf(mapScalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 2 个有料，2 个穴位外（空：2 号）"));
     CHECK(cavityVerifyOf(mapScalars, QStringLiteral("别的")).isEmpty());
-    CHECK(cavityToleranceText(0.0, 75.0) == QStringLiteral("自动：相邻穴最小间距的一半 = 75.0 px"));
-    CHECK(cavityToleranceText(0.0, 0.0) == QStringLiteral("自动：只有一个穴时按模型区短边的一半"));
-    CHECK(cavityToleranceText(90.0, 75.0).startsWith(QStringLiteral("容差 90.0 px 大于相邻穴间距的一半（75.0），会按 75.0 算")));
-    CHECK(cavityToleranceText(75.0, 75.0) == QStringLiteral("容差 75.0 px（自动会是 75.0）"));   // 等于半间距不算超
-    CHECK(cavityToleranceText(30.0, 75.0) == QStringLiteral("容差 30.0 px（自动会是 75.0）"));
-    CHECK(cavityToleranceText(30.0, 0.0) == QStringLiteral("容差 30.0 px"));
+    CHECK(cavityToleranceText(0.0, 75.0, 6) == QStringLiteral("自动：相邻穴最小间距的一半 = 75.0 px"));
+    CHECK(cavityToleranceText(0.0, 0.0, 1) == QStringLiteral("自动：只有一个穴时按模型区短边的一半"));
+    CHECK(cavityToleranceText(0.0, 0.0, 0) == QStringLiteral("自动：示教后按相邻穴最小间距的一半算"));   // 20260928 ZJH ⑤b P8：还没示教别说「只有一个穴」
+    CHECK(cavityToleranceText(90.0, 75.0, 6).startsWith(QStringLiteral("容差 90.0 px 大于相邻穴间距的一半（75.0），会按 75.0 算")));
+    CHECK(cavityToleranceText(75.0, 75.0, 6) == QStringLiteral("容差 75.0 px（自动会是 75.0）"));   // 等于半间距不算超
+    CHECK(cavityToleranceText(30.0, 75.0, 6) == QStringLiteral("容差 30.0 px（自动会是 75.0）"));
+    CHECK(cavityToleranceText(30.0, 0.0, 1) == QStringLiteral("容差 30.0 px"));
     CHECK(cavityTeachText(0, true).startsWith(QStringLiteral("参考图上没找到件")));
     CHECK(cavityTeachText(0, false).startsWith(QStringLiteral("当前工作图上没找到件")));
     CHECK(cavityTeachText(1, true).startsWith(QStringLiteral("参考图上只找到 1 个")));

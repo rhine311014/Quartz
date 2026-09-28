@@ -198,7 +198,9 @@ inline QVariantList overlays(const QVector<Pt>& vecCav, const Assign& a, const Q
         abi::OverlayItem tag;    // 号码（空穴补「空」）
         tag.kind = abi::OverlayKind::Text;
         tag.color = ring.color;
-        tag.pts = {Pt(vecCav[k].x() + dTol * 0.7, vecCav[k].y() - dTol * 0.7)};   // 圈的右上角，不压住件
+        // 20260928 ZJH ⑤b P8：画在穴位中心——有料时压在件上（与变长的「#k」同一种读法），空穴落在空位上；
+        // 原来画在圈的右上角（不压件），验收截图里深绿字压中灰底、缩到窗口里几乎看不见，容差大时还挤到邻穴圈边上
+        tag.pts = {Pt(vecCav[k].x(), vecCav[k].y())};
         tag.strText = bFilled ? QString::number(k + 1) : QStringLiteral("%1 空").arg(k + 1);
         lst << tag.toVariant();
     }

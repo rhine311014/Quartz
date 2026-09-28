@@ -241,7 +241,7 @@ void CavityPage::setView(const CavityView& view) {
         const QSignalBlocker blocker(m_pTol);   // 程序设值不回发 toleranceEdited
         m_pTol->setValue(dTolShown);
     }
-    m_pTolHint->setText(cavityToleranceText(view.dTol, halfMinSpacing(view.vecCavities)));
+    m_pTolHint->setText(cavityToleranceText(view.dTol, halfMinSpacing(view.vecCavities), static_cast<int>(view.vecCavities.size())));
     m_pStaleRow->setVisible(view.bStale);
     if (!view.strVerify.isEmpty()) m_pVerify->setText(view.strVerify);
     else if (view.vecCavities.isEmpty()) m_pVerify->setText(QStringLiteral("还没示教穴位：本节点按找到的个数判"));

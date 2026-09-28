@@ -39,6 +39,7 @@
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
+#include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -1001,6 +1002,25 @@ int main(int argc, char* argv[]) {
                         if (!pTabs->isVisible()) continue;
                         for (int nTab = 0; nTab < pTabs->count(); ++nTab) {
                             if (pTabs->tabText(nTab) == strText) { pTabs->setCurrentIndex(nTab); return; }
+                        }
+                    }
+                }
+            });
+        }
+        // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK=<文字>[,<文字>…] → 开机 9 s 起按顺序（每个隔 0.8 s）在全部顶层窗口里找第一个可见、
+        // 有一项含这段文字的下拉框，选中那一项（SPC 面板的检查项 / 穴位下拉）。与用户选下拉走同一条路（setCurrentIndex 发 currentIndexChanged）；
+        // 只在 Qt 事件层，不动真鼠标——夹具绝不碰用户的桌面。截图夹具据此截到按穴位分的 SPC 序列与各穴对比
+        const QStringList lstDevPick = qEnvironmentVariable("QUARTZ_DEV_PICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (qsizetype i = 0; i < lstDevPick.size(); ++i) {
+            const QString strText = lstDevPick.at(i).trimmed();
+            QTimer::singleShot(9000 + static_cast<int>(i) * 800, &window, [strText] {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_PICK：选「%1」").arg(strText));
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QComboBox* pCombo : pTop->findChildren<QComboBox*>()) {
+                        if (!pCombo->isVisible()) continue;
+                        for (int n = 0; n < pCombo->count(); ++n) {
+                            if (pCombo->itemText(n).contains(strText)) { pCombo->setCurrentIndex(n); return; }
                         }
                     }
                 }
