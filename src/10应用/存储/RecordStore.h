@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 结果落库（设计 docs/handoff-wip/design_storage.md §6 + 修订 v2）：运行记录写进 SQLite（Qt6::Sql + QSQLITE 驱动插件）。
+// 20260927 ZJH ① 结果落库（设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §6 + 修订 v2）：运行记录写进 SQLite（Qt6::Sql + QSQLITE 驱动插件）。
 //
 // 一条写库线程（AsyncSink<RecordOp>）：工位线程只入队（微秒级、绝不阻塞），写库线程攒批事务——
 //   · 连接在写库线程上建、在写库线程上关（QSqlDatabase 的连接绑定创建它的线程；AsyncSink 的起止钩子就是为此加的）；

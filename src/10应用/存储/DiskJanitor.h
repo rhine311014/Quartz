@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 按条件存图的清盘线程（设计 docs/handoff-wip/design_storage.md §7 + 修订 v2 R16–R23）。
+// 20260927 ZJH ① 按条件存图的清盘线程（设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §7 + 修订 v2 R16–R23）。
 //
 // 管三件事：按天数删（OK / NG 各自的保留天数）、按容量删（图目录总量上限）、按最低剩余删（数据盘剩余空间），
 // 外加两个闸门（OK 闸门 / NG 闸门）告诉出口「现在还能不能交写」。

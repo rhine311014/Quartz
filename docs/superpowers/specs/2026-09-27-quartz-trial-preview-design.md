@@ -1,5 +1,7 @@
 # ③ 试跑只预览 + 试跑真发开关 —— 设计稿 v1
 
+> 2026-09-28 收尾：本稿原在 `docs/handoff-wip/`（交接用的临时目录，已删）。文中提到的评审原文、摸底 JSON、逐步账本查 `git show ab3c71d:docs/handoff-wip/<文件名>`；取舍记录（Ruling）汇总见 `2026-09-28-quartz-ui-track-rulings.md`。
+
 用户原话：「试跑时输出默认只预览，外加一个开关：约 2–3 人日」。摸底修订估算 3–4 人日。
 摸底报告：scratchpad/owl_full_trialpreview.txt（含核查者的 8 条补充）。
 

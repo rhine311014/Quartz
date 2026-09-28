@@ -1,5 +1,7 @@
 # ⑤a 多值安全网（一图多件铺路）设计稿 v1
 
+> 2026-09-28 收尾：本稿原在 `docs/handoff-wip/`（交接用的临时目录，已删）。文中提到的评审原文、摸底 JSON、逐步账本查 `git show ab3c71d:docs/handoff-wip/<文件名>`；取舍记录（Ruling）汇总见 `2026-09-28-quartz-ui-track-rulings.md`。
+
 > 2026-09-28，界面线会话（worktree-ui-template-wizard）。出处：猫头鹰对照第 ⑤ 项；摸底 `owl_survey.json` 的 perinstance（`.tmp_test/perinstance_survey.txt`）。
 > 用户口径（09-27）：**一图多件、变长对齐 → 5a 安全网按将来展开铺路；变长对齐下不承诺占位与按实例分 SPC（SPC 合并）**；未单独问的按摸底推荐。
 > 本期只做 5a。5b（引擎按实例展开）另立项。

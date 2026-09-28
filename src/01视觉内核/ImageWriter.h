@@ -6,7 +6,7 @@
 // 什么条件下才存（全部/NG/OK/抽样）、叠不叠加图元，都是 `ImageSave` 节点的事；
 // 这里只负责「交出去之后不阻塞、满了如实回报、失败可见、停机写完、超配额滚动删」。
 // 20260927 ZJH ① P0（结果落库与按条件存图）：存图最终挂在工位发布链上的落盘出口（PersistService），
-// 不做 ImageSave 节点（理由见 docs/handoff-wip/design_storage.md §10）。「超配额滚动删」移交独立的清盘线程
+// 不做 ImageSave 节点（理由见 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §10）。「超配额滚动删」移交独立的清盘线程
 // DiskJanitor——这里原来的配额只扫一层目录、重启后从 0 计数、删文件不看名字，与按日期分目录存图整个冲突
 #include "AsyncSink.h"
 #include "Frame.h"

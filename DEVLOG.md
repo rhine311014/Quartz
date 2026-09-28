@@ -2,6 +2,16 @@
 
 ## [2026-09-28]
 
+### 09:24 - 收尾：设计稿转正、临时目录删除
+- **修改文件**: `docs/handoff-wip/`（删除）；`docs/superpowers/specs/2026-09-27-quartz-refcheck-design.md`、`2026-09-27-quartz-trial-preview-design.md`、`2026-09-27-quartz-result-storage-design.md`、`2026-09-27-quartz-conditional-skip-design.md`、`2026-09-28-quartz-multi-value-design.md`（由 handoff-wip 挪来）、`2026-09-28-quartz-ui-track-rulings.md`（新增）；注释改路径：`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`、`src/01视觉内核/FlowEngine.h/.cpp`、`ImageWriter.h`、`PersistPolicy.h`、`StorageConfig.h`、`src/10应用/IRunPersist.h`、`src/10应用/存储/DiskJanitor.h`、`PersistService.h`、`RecordStore.h`、`src/tests/TestCondSkip.cpp`
+- **修改类型**: 重构（文档）/ 删除
+- **修改内容**: 猫头鹰对照 ②③①④⑤a 全部完成后的收尾（Ruling ⑤-m）。原计划整删交接临时目录 `docs/handoff-wip/`，但 src 里 11 处注释引设计稿路径、19 处引 Ruling 编号，整删会全部悬空：
+  ① 五份设计稿（② 引用体检、③ 试跑只预览、① 结果落库、④ 条件跳过、⑤a 多值安全网）`git mv` 进 `docs/superpowers/specs/`（带日期，与既有 spec 同命名），每份开头注明原位置与原文出处；
+  ② 账本里 93 条 Ruling 按原小节归组、原文照抄成一份取舍记录 `2026-09-28-quartz-ui-track-rulings.md`（含用户 09-27 口径），代码里的 Ruling 编号在这查；
+  ③ 11 处注释路径改指新址（只改注释，行为不变）；④ 其余（摸底 JSON、评审原文、逐步账本、变异脚本）删除，原文 `git show ab3c71d:docs/handoff-wip/<文件>`。
+  闸门：全目标构建 0 警告；全量 1383 例 0 失败（断言 30417）；节点健康 PASS（aa_corner 20 帧，8 个节点无坏）
+- **关联功能**: 文档 / 交接
+
 ### 09:18 - 一图多件无头验收（⑤a P6）
 - **修改文件**: `docs/handoff-wip/ledger.md`（只动文档；验收方案与图在 .tmp_test，不入库）
 - **修改类型**: 验证

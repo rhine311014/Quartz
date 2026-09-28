@@ -1,5 +1,7 @@
 # ④ 条件跳过 —— 设计稿 v1（09-27 晚，本机）
 
+> 2026-09-28 收尾：本稿原在 `docs/handoff-wip/`（交接用的临时目录，已删）。文中提到的评审原文、摸底 JSON、逐步账本查 `git show ab3c71d:docs/handoff-wip/<文件名>`；取舍记录（Ruling）汇总见 `2026-09-28-quartz-ui-track-rulings.md`。
+
 > 依据：用户 09-27 原话「条件跳过节点：借『没走到的分支 = 中性跳过、不算 NG』这条语义，不引入表达式，不违背『不做脚本』；
 > 跳过状态必须纳入主从指纹和审计」；用户 09-27 裁定（ledger「④ 判定口径」）；摸底与核查 `owl_survey.json` 的 `condskip`
 >（抽出件 `.tmp_test/condskip_survey.txt`）。未单独问的按摸底推荐，逐条记 Ruling。

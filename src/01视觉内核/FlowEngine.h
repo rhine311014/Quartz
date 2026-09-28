@@ -75,7 +75,7 @@ public:
     // 20260927 ZJH ③（试跑通信替身）：fnNodeStart 非空时，每个**真跑**的节点在进算子之前回调一次（节点名）；
     // 停用 / 单跑时被跳过 / 截止已过 / 停止短路的节点不回调。本地试跑用它给每条通信调用标上节点名——算子调 ICommAccess
     // 时不带自己是谁。不属于插件 ABI（引擎内部接口），产线的调用方不传，行为不变
-    // 20260927 ZJH ④ 条件跳过（设计 docs/handoff-wip/design_condskip.md 修订 v2）：
+    // 20260927 ZJH ④ 条件跳过（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）：
     //   · 条件节点（typeName()=="Condition"）跑完读 <条件>.branch，不放行 / 出错 / 被停用 = 关门；有前驱、且每个前驱都不适用或是关着的门的节点
     //     **不适用**：记 Skipped（原因 Branch）、写 <节点>.skipped="branch"、转发图、继承基准，不算失败；
     //   · 条件的条件源本轮没跑成或被跳过：条件不跑、同样不适用（不出红行）；

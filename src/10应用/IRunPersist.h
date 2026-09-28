@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/handoff-wip/design_storage.md §1、修订 v2 R6–R10）：
+// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §1、修订 v2 R6–R10）：
 // 装配器看得见的落盘出口接口。**纯虚、只有头文件**——SolutionAssembler.cpp 同时编进 quartz.exe、quartz_tests 与
 // quartz_host.dll，接口不能带进 Qt6Sql；实现（PersistService）在 10应用/存储，由组合根注入。宿主不注入就不落盘。
 //

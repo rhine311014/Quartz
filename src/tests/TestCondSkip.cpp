@@ -1,4 +1,4 @@
-// 20260927 ZJH ④ 条件跳过：引擎语义（设计 docs/handoff-wip/design_condskip.md 修订 v2）。
+// 20260927 ZJH ④ 条件跳过：引擎语义（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）。
 // 用真「条件」插件 + 一个测试探针算子：探针把参数 text 写成输出 text、按 okv 写 ok、按 baseTx 发基准，并记下自己看到的基准平移 seenTx
 #include <doctest/doctest.h>
 #include "CheckItem.h"

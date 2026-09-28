@@ -258,7 +258,7 @@ struct FieldDesc {
 
 `ResultTable`：键固定为 `节点名.字段名`；标量表的值一律 `QVariantList`（单值即 N=1）；坐标系表存 `HHomMat2D`；图像表存 `HImage`；点云表只留槽位。每次运行新建一张表，由工位线程独占写，运行结束后整表冻结进 `RunRecord`，因此表本身不加锁。
 
-**多值约定（2026-09-28 ⑤a，一图多件铺路；设计稿 docs/handoff-wip/design_perinstance.md 修订 v2）**：
+**多值约定（2026-09-28 ⑤a，一图多件铺路；设计稿 docs/superpowers/specs/2026-09-28-quartz-multi-value-design.md 修订 v2）**：
 
 1. **列表字段自描述**：值是列表的字段 `nType = QVariantList`、`bMultiRow = true`，并声明元素类型 `nElemType`
    （Double / QString / QVariantMap（检查项、叠加）/ QVariantList（位姿六元组））。标量字段 `nElemType = 0`、`strAxis` 空。

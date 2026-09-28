@@ -145,7 +145,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     // mapEffBase 是引擎内部按拓扑序累积的「有效基准」缓存，只用来传递，不写回结果表——谁的 base 谁自己发，
     // 透传节点的 <name>.base 键依旧不存在（下面 TestFlowEngine 的 hasFrameMat 断言钉住这一点）
     QHash<QString, HalconCpp::HHomMat2D> mapEffBase;
-    // ---- 20260927 ZJH ④ 条件跳过：本轮状态（设计 docs/handoff-wip/design_condskip.md 修订 v2）----
+    // ---- 20260927 ZJH ④ 条件跳过：本轮状态（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）----
     // 单跑模式（strOnly 命中）**不算分支**：只从上一轮表里的 branch 标记播种不适用集合，规则与整条跑同一套（R4）
     const bool bOnlyMode = !strOnly.isEmpty() && inst.tools.count(strOnly) > 0;
     QSet<QString> setDead;                       // 本件不适用的节点（条件没放行的那一支）

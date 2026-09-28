@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/handoff-wip/design_storage.md §3–§4）：落盘出口的纯函数——
+// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §3–§4）：落盘出口的纯函数——
 // 存不存这张图、存成什么、放在哪、叫什么名字、清盘时认不认这个文件。
 // 纯函数、无 HALCON、无线程、不碰磁盘：工位线程上每条记录调一次，必须便宜；用例直接断言。
 //

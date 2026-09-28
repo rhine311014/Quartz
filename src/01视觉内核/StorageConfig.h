@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/handoff-wip/design_storage.md §3）：机器级落盘配置。
+// 20260927 ZJH ① 结果落库与按条件存图（设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md §3）：机器级落盘配置。
 //
 // 放**机器级**（config/storage.json）而不是配方（StationDef）里，三条理由：
 //   ① 主推从只推 flow（LinkMessage 的 PushFlowMsg 只有 flowJson），工位级设置本来就到不了从机——放配方里「跟着配方走」在主从下不成立；

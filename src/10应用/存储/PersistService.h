@@ -1,5 +1,5 @@
 #pragma once
-// 20260927 ZJH ① 结果落库与按条件存图：落盘出口本体（IRunPersist 的实现，设计 docs/handoff-wip/design_storage.md + 修订 v2）。
+// 20260927 ZJH ① 结果落库与按条件存图：落盘出口本体（IRunPersist 的实现，设计 docs/superpowers/specs/2026-09-27-quartz-result-storage-design.md + 修订 v2）。
 //
 // 持有三条线程：写图（ImageWriter）、写库（RecordStore）、清盘（DiskJanitor）。组合根（main / 无头）建、起、停；
 // 装配器只拿 IRunPersist 指针。**起停顺序**（评审 v2 R15）：起 = 写库 → 清盘 → 写图；停 = 写图 → 清盘 → 写库——

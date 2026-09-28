@@ -1,5 +1,7 @@
 # ② 编辑期引用体检 —— 设计稿（待对抗评审）
 
+> 2026-09-28 收尾：本稿原在 `docs/handoff-wip/`（交接用的临时目录，已删）。文中提到的评审原文、摸底 JSON、逐步账本查 `git show ab3c71d:docs/handoff-wip/<文件名>`；取舍记录（Ruling）汇总见 `2026-09-28-quartz-ui-track-rulings.md`。
+
 工作树：E:\DevelopmentTools\Quartz\.claude\worktrees\ui-template-wizard（HEAD 0185a79，已含 ②-V1 文件格式版本）。
 背景与摸底：scratchpad/owl_full_refcheck.txt（现状、缺口、核实者补充）。用户已裁定：本会话做 ②，
 未单独问的细节按推荐；**编辑期只提示 + 应用前确认**，不改运行期判定语义；改名同步已做完（B2），不重做。
