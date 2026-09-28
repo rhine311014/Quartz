@@ -313,3 +313,34 @@ TEST_CASE("⑤b P7 SpcStore: 判异键带穴位——只报漂了的那个穴；
     CHECK_FALSE(cavKey(0) == kKey);
     CHECK(cavKey(1) == cavKey(1));
 }
+
+// 20260928 ZJH ⑤b P7c（R13）：一项全部序列的点并起来——改限小窗与判定总表按全部穴位合并取
+TEST_CASE("⑤b P7c SpcStore: 一项全部穴位的点并起来，记录号平行、没量到相加、数得出几个穴位") {
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    SpcStore store(50, 2000);
+    store.onRecord(makeInstRecord({10.1, 10.2}, true));
+    store.onRecord(makeInstRecord({10.3, 10.4}, true));
+    // 20260928 ZJH 2 号穴这一件没量到（NaN 项进 nInvalid，不进缓冲）：造一条 NaN 值的项
+    RecordView v = makeInstRecord({10.5, 0.0}, true);
+    auto pPack = std::make_shared<quartz::vision::DisplayPack>(*v.pDisplay);
+    pPack->items[1].dValue = dNan;
+    v.pDisplay = pPack;
+    store.onRecord(v);
+    const SpcMerged m = store.mergedOf(kKey.strStation, kKey.strNode, kKey.strItem);
+    CHECK(m.nCavities == 2);
+    CHECK(m.vecValues == QVector<double>{10.1, 10.3, 10.5, 10.2, 10.4});   // 按穴位号一条条接：1 号穴三点、2 号穴两点
+    CHECK(m.vecRecords == QVector<quint64>{1, 2, 3, 1, 2});
+    CHECK(m.nInvalid == 1);
+    CHECK(m.nFirstTsUs > 0);
+    // 变长逐个 / 普通项：就一条，不算穴位
+    SpcStore plain(50, 2000);
+    plain.onRecord(makeInstRecord({10.1, 10.2}, false));
+    const SpcMerged mp = plain.mergedOf(kKey.strStation, kKey.strNode, kKey.strItem);
+    CHECK(mp.nCavities == 0);
+    CHECK(mp.vecValues.size() == 2);
+    CHECK(mp.vecRecords == QVector<quint64>{1, 1});
+    // 没有这一项：空
+    const SpcMerged none = store.mergedOf(kKey.strStation, kKey.strNode, QStringLiteral("别的"));
+    CHECK(none.vecValues.isEmpty());
+    CHECK(none.nFirstTsUs == 0);
+}

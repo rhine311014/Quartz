@@ -1,4 +1,6 @@
 #include "JudgeMath.h"
+#include <QSet>          // 20260928 ZJH ⑤b P7c：按记录号去重数件
+#include <QStringList>
 #include "CheckItem.h"   // 20260925 ZJH A7：inRange——与运行时判定同一个函数
 
 #include <cmath>
@@ -77,26 +79,37 @@ double effectiveLimit(bool bWasOpen, bool bTouched, double dShown, double dOrigi
     return dShown;
 }
 
-LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax) {
+LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax, const QVector<quint64>& vecRecords) {
     LimitImpact r;
     double dSum = 0.0;
-    for (double d : vecValues) {
+    const bool bRecords = !vecRecords.isEmpty() && vecRecords.size() == vecValues.size();   // 20260928 ZJH ⑤b P7c：记录号齐全才数件
+    QSet<quint64> setRecords, setNgRecords;   // 20260928 ZJH ⑤b P7c：同一件的样本同号，按号去重
+    for (int i = 0; i < vecValues.size(); ++i) {
+        const double d = vecValues[i];
         if (!std::isfinite(d)) continue;   // 防御：调用方本不该传 NaN 进来
         if (r.n == 0) { r.dMin = d; r.dMax = d; }
         r.dMin = std::min(r.dMin, d);
         r.dMax = std::max(r.dMax, d);
         dSum += d;
         ++r.n;
-        if (!abi::CheckItem::inRange(d, dMin, dMax)) ++r.nNg;
+        const bool bNg = !abi::CheckItem::inRange(d, dMin, dMax);
+        if (bNg) ++r.nNg;
+        if (bRecords) {
+            setRecords.insert(vecRecords[i]);
+            if (bNg) setNgRecords.insert(vecRecords[i]);
+        }
     }
     if (r.n > 0) r.dMean = dSum / r.n;
+    r.nRecords = static_cast<int>(setRecords.size());
+    r.nNgRecords = static_cast<int>(setNgRecords.size());
     return r;
 }
 
 LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
-                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew, const QString& strWord) {
+                                double dMinNow, double dMaxNow, double dMinNew, double dMaxNew, const QString& strWord,
+                                const QVector<quint64>& vecRecords, int nCavities) {
     LimitImpactLine line;
-    const LimitImpact now = limitImpact(vecValues, dMinNow, dMaxNow);
+    const LimitImpact now = limitImpact(vecValues, dMinNow, dMaxNow, vecRecords);
     if (now.n == 0) {
         // 20260925 ZJH 没有数据就明说没有，不给一个"0 件 NG"——那读起来像是"改了也没影响"
         line.strText = QStringLiteral("还没有这一项的实测记录（改限或换型后会从零开始攒），没法预估影响");
@@ -106,13 +119,29 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
     const LimitImpact next = limitImpact(vecValues, dMinNew, dMaxNew);
     const int nDelta = next.nNg - now.nNg;
     // 20260928 ZJH ⑤b P3d：量词由调用方给（逐个检测的样本写「次」），各处数字后面统一跟它
-    const QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 %2").arg(nDelta).arg(strWord)
-                           : nDelta < 0 ? QStringLiteral("少 %1 %2").arg(-nDelta).arg(strWord)
-                                        : QStringLiteral("不变");
+    QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 %2").arg(nDelta).arg(strWord)
+                     : nDelta < 0 ? QStringLiteral("少 %1 %2").arg(-nDelta).arg(strWord)
+                                  : QStringLiteral("不变");
+    // 20260928 ZJH ⑤b P7c（R12）：给了记录号（逐个检测的项）——变的那些样本涉及几件（现限值与新限值判法不同的样本，按记录号去重）
+    const bool bRecords = !vecRecords.isEmpty() && vecRecords.size() == vecValues.size();
+    if (bRecords && nDelta != 0) {
+        QSet<quint64> setFlip;
+        for (int i = 0; i < vecValues.size(); ++i) {
+            const double d = vecValues[i];
+            if (!std::isfinite(d)) continue;
+            if (abi::CheckItem::inRange(d, dMinNow, dMaxNow) != abi::CheckItem::inRange(d, dMinNew, dMaxNew)) setFlip.insert(vecRecords[i]);
+        }
+        strDelta += QStringLiteral("，涉及 %1 件").arg(setFlip.size());
+    }
+    // 20260928 ZJH ⑤b P7c：「最近 N」后面括号里的补充——件数（逐个的项）、几个穴位合计、从几点起
+    QStringList lstParts;
+    if (bRecords) lstParts << QStringLiteral("%1 件").arg(now.nRecords);
+    if (nCavities > 1) lstParts << QStringLiteral("%1 个穴位合计").arg(nCavities);
+    if (!strSince.isEmpty()) lstParts << QStringLiteral("自 %1 起").arg(strSince);
     auto num = [](double d) { return QString::number(d, 'g', 6); };
     line.strText = QStringLiteral("最近 %1 %9%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 %9 → 新限值 NG %7 %9（%8）")
                        .arg(now.n)
-                       .arg(strSince.isEmpty() ? QString() : QStringLiteral("（自 %1 起）").arg(strSince))
+                       .arg(lstParts.isEmpty() ? QString() : QStringLiteral("（%1）").arg(lstParts.join(QStringLiteral("，"))))
                        .arg(num(now.dMin), num(now.dMax), num(now.dMean))
                        .arg(now.nNg).arg(next.nNg).arg(strDelta, strWord);
     // 20260925 ZJH P1 复查 R6：口径说清楚。上面「最近 n 件」是缓冲里最近那一段，而 nInvalid 是**从开始记录算起**的累计

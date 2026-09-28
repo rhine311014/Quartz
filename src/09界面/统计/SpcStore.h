@@ -57,6 +57,15 @@ struct SpcSeries {
     quint64 nTotalAppended = 0;
 };
 
+// 20260928 ZJH ⑤b P7c（R13）：一个检查项全部序列的点并起来——改限小窗与判定总表按「全部穴位合并」取（限值是全部穴共用的）
+struct SpcMerged {
+    QVector<double>  vecValues;    // 各序列缓冲里的点，按穴位号升序一条条接起来
+    QVector<quint64> vecRecords;   // 与 vecValues 平行：每个点来自第几条记录（数「涉及几件」用）
+    int     nInvalid = 0;          // 各序列没量到的点数之和
+    qint64  nFirstTsUs = 0;        // 最早那一点的时刻（steady clock，与 SpcPoint::nTsUs 同一钟）；没有点为 0
+    int     nCavities = 0;         // 分穴的序列有几条（0 = 这一项不分穴）
+};
+
 class SpcStore : public QObject {
     Q_OBJECT
 public:
@@ -68,6 +77,8 @@ public:
     QVector<SpcKey> keysOf(const QString& strStation, const QString& strNode, const QString& strItem) const;
     // 20260928 ZJH ⑤b P7：这条序列眼下成立着的判异规则（spcRuleBit 的并，0 = 没有）——各穴对比表的「判异」列
     quint32 activeRules(const SpcKey& key) const { return m_mapActiveRules.value(key, 0); }
+    // 20260928 ZJH ⑤b P7c：一个检查项全部序列的点并起来（见 SpcMerged）；这一项没有数据时返回空
+    SpcMerged mergedOf(const QString& strStation, const QString& strNode, const QString& strItem) const;
     // 20260913 ZJH 返回的指针拿到即用、不得跨调用缓存。原因：onRecord 遇到新的「工位+节点+检查项」
     // 组合时会往 QHash 插入新序列，扩容会让先前发出的指针悬空。安全用法：每次要用时重新调 series() 取
     const SpcSeries* series(const SpcKey& key) const;   // 无该序列返回 nullptr

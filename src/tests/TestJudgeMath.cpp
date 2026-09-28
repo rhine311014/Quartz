@@ -233,3 +233,40 @@ TEST_CASE("⑤b P3d 判定页一行：逐个的同一项合成一行「宽度（
     CHECK(std::isnan(vPlainMiss.dTolBase));
 }
 
+// 20260928 ZJH ⑤b P7c（R12 / R13 + Ruling ⑤b-aa）：给了记录号就数件——样本来自几件、NG 的涉及几件；依据行补「（N 件）」「涉及 M 件」「K 个穴位合计」
+TEST_CASE("⑤b P7c 改限: 按记录号数件——最近 N 次（M 件）、多 K 次涉及几件、几个穴位合计；不给记录号与原来一样") {
+    // 20260928 ZJH 三件、每件两个穴：值 = {件1: 10, 13}{件2: 11, 12}{件3: 14, 10}
+    const QVector<double> v = {10.0, 13.0, 11.0, 12.0, 14.0, 10.0};
+    const QVector<quint64> rec = {1, 1, 2, 2, 3, 3};
+    const LimitImpact r = limitImpact(v, -1e9, 12.5, rec);
+    CHECK(r.n == 6);
+    CHECK(r.nNg == 2);          // 13 与 14
+    CHECK(r.nRecords == 3);
+    CHECK(r.nNgRecords == 2);   // 件 1 与件 3
+    const LimitImpact r2 = limitImpact(v, -1e9, 10.5, rec);                 // 件 2 的两个样本（11、12）都 NG：按件只算一件
+    CHECK(r2.nNg == 4);
+    CHECK(r2.nNgRecords == 3);
+    CHECK(limitImpact(v, -1e9, 12.5).nRecords == 0);                        // 不给记录号不数
+    CHECK(limitImpact(v, -1e9, 12.5, QVector<quint64>{1, 2}).nRecords == 0);   // 长度对不上不数
+    CHECK(limitImpact({10.0, 13.0}, -1e9, 12.5, QVector<quint64>{1, 1, 2}).nRecords == 0);   // 比值长也不数（调用方没对齐）
+    // 依据行：上限 20 → 11.5，新增 NG 的是 12、13、14（件 1、2、3）
+    const LimitImpactLine line = limitImpactLine(v, 0, QStringLiteral("09:12"), -1e9, 20.0, -1e9, 11.5, QStringLiteral("次"), rec, 2);
+    CHECK(line.strText.contains(QStringLiteral("最近 6 次（3 件，2 个穴位合计，自 09:12 起）")));
+    CHECK(line.strText.contains(QStringLiteral("（多 3 次，涉及 3 件）")));
+    // 只收紧到 13.5：新增 NG 只有 14（件 3）
+    const LimitImpactLine one = limitImpactLine(v, 0, QString(), -1e9, 20.0, -1e9, 13.5, QStringLiteral("次"), rec, 0);
+    CHECK(one.strText.contains(QStringLiteral("最近 6 次（3 件）")));
+    CHECK(one.strText.contains(QStringLiteral("（多 1 次，涉及 1 件）")));
+    // 收紧到 10.5：变的 4 个样本里件 2 占两个——涉及 3 件
+    CHECK(limitImpactLine(v, 0, QString(), -1e9, 20.0, -1e9, 10.5, QStringLiteral("次"), rec, 0).strText.contains(QStringLiteral("（多 4 次，涉及 3 件）")));
+    // 放宽：少的也数件
+    const LimitImpactLine loose = limitImpactLine(v, 0, QString(), -1e9, 12.5, -1e9, 20.0, QStringLiteral("次"), rec, 0);
+    CHECK(loose.strText.contains(QStringLiteral("（少 2 次，涉及 2 件）")));
+    // 不变：不写涉及
+    const LimitImpactLine same = limitImpactLine(v, 0, QString(), -1e9, 20.0, -1e9, 19.0, QStringLiteral("次"), rec, 0);
+    CHECK(same.strText.contains(QStringLiteral("（不变）")));
+    // 不给记录号、不分穴：与原来逐字相同
+    const LimitImpactLine plain = limitImpactLine(v, 0, QStringLiteral("09:12"), -1e9, 20.0, -1e9, 13.5);
+    CHECK(plain.strText.startsWith(QStringLiteral("最近 6 件（自 09:12 起）：")));
+    CHECK(plain.strText.contains(QStringLiteral("（多 1 件）")));
+}

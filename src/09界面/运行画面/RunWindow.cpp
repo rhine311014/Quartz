@@ -1403,15 +1403,16 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
             const auto itSnap = m_mapLineSnapshot.constFind(strSnapKey);
             if (itSnap != m_mapLineSnapshot.constEnd()) return itSnap.value();
         }
-        QVector<double> vecValues;
+        // 20260928 ZJH ⑤b P7c（R13）：固定穴位每穴一条序列——总表按全部穴位合并（限值是全部穴共用的），带记录号数件
+        LineValues lv;
         if (m_pSpcStore) {
-            if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, strNode, strItem})) {
-                vecValues.reserve(pSeries->vecPoints.size());
-                for (const SpcPoint& pt : pSeries->vecPoints) vecValues << pt.dValue;
-            }
+            const SpcMerged merged = m_pSpcStore->mergedOf(strStation, strNode, strItem);
+            lv.vecValues = merged.vecValues;
+            lv.vecRecords = merged.vecRecords;
+            lv.nCavities = merged.nCavities;
         }
-        m_mapLineSnapshot.insert(strSnapKey, vecValues);
-        return vecValues;
+        m_mapLineSnapshot.insert(strSnapKey, lv);
+        return lv;
     };
     // 只读的两种情形：从机工位（这里改的不会下发，A7 同一条理由）；没有改参数的权限
     QString strNote;
@@ -1733,16 +1734,17 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // 下面 exec 是嵌套事件循环，工位还在跑，SpcStore 插入新序列时 QHash 扩容会让它悬空。
     // 键用打包时填的 item.strNode 原值（SPC 就是按它记的），不用上面从 strSource 推出来的那个
     if (m_pSpcStore) {
-        if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, item.strNode, item.strName})) {
-            setup.vecRecent.reserve(pSeries->vecPoints.size());
-            for (const SpcPoint& pt : pSeries->vecPoints) setup.vecRecent << pt.dValue;
-            setup.nInvalid = pSeries->nInvalid;
-            if (!pSeries->vecPoints.isEmpty()) {
-                // 20260925 ZJH 时间戳是 steady_clock（foundation::nowUs，开机以来的微秒），不是墙钟——
-                // 直接格式化会是乱数。换算：现在的墙钟 − (现在 − 首件)
-                const qint64 nAgoMs = (foundation::nowUs() - pSeries->vecPoints.first().nTsUs) / 1000;
-                setup.strSince = QDateTime::currentDateTime().addMSecs(-nAgoMs).toString(QStringLiteral("HH:mm"));
-            }
+        // 20260928 ZJH ⑤b P7c（R13）：固定穴位每穴一条序列——改限按全部穴位合并试算（限值是全部穴共用的），带记录号数件
+        const SpcMerged merged = m_pSpcStore->mergedOf(strStation, item.strNode, item.strName);
+        setup.vecRecent = merged.vecValues;
+        setup.vecRecentRecords = merged.vecRecords;
+        setup.nInvalid = merged.nInvalid;
+        setup.nCavities = merged.nCavities;
+        if (!merged.vecValues.isEmpty()) {
+            // 20260925 ZJH 时间戳是 steady_clock（foundation::nowUs，开机以来的微秒），不是墙钟——
+            // 直接格式化会是乱数。换算：现在的墙钟 − (现在 − 首件)
+            const qint64 nAgoMs = (foundation::nowUs() - merged.nFirstTsUs) / 1000;
+            setup.strSince = QDateTime::currentDateTime().addMSecs(-nAgoMs).toString(QStringLiteral("HH:mm"));
         }
     }
     LimitEditDialog dlg(setup, this);

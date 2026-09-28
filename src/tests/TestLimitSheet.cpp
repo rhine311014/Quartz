@@ -161,3 +161,38 @@ TEST_CASE("⑤b P3d 总表：按（节点, 来源, 名称）去重——逐个�
     CHECK(seenCellText(plain[0]).contains(QStringLiteral("产线近 3 件")));
 }
 
+// 20260928 ZJH ⑤b P7c（R12 / R13）：总表按全部穴位合并（取值已由调用方并好）——逐个的项补件数、几个穴位合计、超限涉及几件
+TEST_CASE("⑤b P7c 总表: 逐个的项写「产线近 6 次（2 件 · 3 个穴位合计），1 次超限（涉及 1 件）」；只给值的照旧") {
+    QVector<abi::CheckItem> vecInst;
+    for (int k = 0; k < 3; ++k) {
+        abi::CheckItem ci = item("斑点.count", "个数");
+        ci.nInstance = k;
+        ci.bCavity = true;
+        vecInst << ci;
+    }
+    const LineValuesFn fnLine = [](const QString&, const QString&) {
+        LineValues lv;
+        lv.vecValues = {1.0, 2.0, 5.0, 1.0, 2.0, 2.0};   // 件 1 的 3 号穴 5 超限
+        lv.vecRecords = {1, 1, 1, 2, 2, 2};
+        lv.nCavities = 3;
+        return lv;
+    };
+    QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), vecInst, {}, fnLine);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].nRecords == 2);
+    CHECK(rows[0].nNgRecords == 1);
+    CHECK(rows[0].nCavities == 3);
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("产线近 6 次（2 件 · 3 个穴位合计），1 次超限（涉及 1 件）")));
+    // 改限后重算：放宽到不超限，涉及几件跟着清零
+    rows[0].dMax = 10.0;
+    recomputeSeen(rows[0]);
+    CHECK(rows[0].nNgRecords == 0);
+    CHECK_FALSE(seenCellText(rows[0]).contains(QStringLiteral("涉及")));
+    // 不是逐个的项：给了记录号也不数件（一件一个样本，「件」就是件）
+    const QVector<LimitSheetRow> plain = buildLimitSheet(makeFlow(), reg(), {item("斑点.count", "个数")}, {}, fnLine);
+    REQUIRE(plain.size() == 1);
+    CHECK(plain[0].nRecords == 0);
+    CHECK(plain[0].nNgRecords == 0);
+    CHECK(seenCellText(plain[0]).contains(QStringLiteral("产线近 6 件（3 个穴位合计），1 件超限")));
+    CHECK_FALSE(seenCellText(plain[0]).contains(QStringLiteral("涉及")));
+}

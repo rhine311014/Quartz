@@ -105,9 +105,12 @@ void LimitEditDialog::refreshImpact() {
     const double dMinNew = m_setup.keys.strMinKey.isEmpty() ? -1e9 : minValue();
     const double dMaxNew = m_setup.keys.strMaxKey.isEmpty() ? 1e9 : maxValue();
     // 20260928 ZJH ⑤b P3d：逐个检测的项一件 N 个样本，依据行写「次」不写「件」（最后一个参数）
+    // 20260928 ZJH ⑤b P7c：逐个检测的项补件数（记录号只在这时给），固定穴位补「N 个穴位合计」
+    const bool bPerInstance = m_setup.nShared > 1;
     const LimitImpactLine line = limitImpactLine(m_setup.vecRecent, m_setup.nInvalid, m_setup.strSince,
                                                  m_setup.dMin, m_setup.dMax, dMinNew, dMaxNew,
-                                                 m_setup.nShared > 1 ? QStringLiteral("次") : QStringLiteral("件"));
+                                                 bPerInstance ? QStringLiteral("次") : QStringLiteral("件"),
+                                                 bPerInstance ? m_setup.vecRecentRecords : QVector<quint64>{}, m_setup.nCavities);
     m_pImpact->setText(line.strText);
     const ThemeTokens& t = Theme::instance().tokens();
     // 标黄 = 样本少仅供参考；标红 = 新增 NG 多（多半是误操作，例如把一边改得太紧）

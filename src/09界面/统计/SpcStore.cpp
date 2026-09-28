@@ -38,6 +38,22 @@ const SpcSeries* SpcStore::series(const SpcKey& key) const {
     return it == m_mapSeries.constEnd() ? nullptr : &it.value();
 }
 
+SpcMerged SpcStore::mergedOf(const QString& strStation, const QString& strNode, const QString& strItem) const {
+    SpcMerged m;
+    for (const SpcKey& key : keysOf(strStation, strNode, strItem)) {   // 穴位号升序
+        const SpcSeries* pS = series(key);
+        if (!pS) continue;
+        if (key.nCavity >= 0) ++m.nCavities;
+        m.nInvalid += pS->nInvalid;
+        for (const SpcPoint& p : pS->vecPoints) {
+            m.vecValues.push_back(p.dValue);
+            m.vecRecords.push_back(p.nRecord);
+            if (m.nFirstTsUs == 0 || p.nTsUs < m.nFirstTsUs) m.nFirstTsUs = p.nTsUs;   // 各穴缓冲的起点不一样，取最早的
+        }
+    }
+    return m;
+}
+
 void SpcStore::clear() {
     m_mapSeries.clear();
     m_vecOrder.clear();

@@ -35,6 +35,9 @@ public:
         QString strInstTag;                       // 被点的那一个的序号（「#3」）
         int     nSetValid = 0;                    // 本件其中有值的个数
         double  dSetLo = 0.0, dSetHi = 0.0;       // 本件有值的最小 / 最大
+        // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecRecent 平行的记录号（数「涉及几件」）；固定穴位时几个穴位合计。**尾部追加**
+        QVector<quint64> vecRecentRecords;
+        int     nCavities = 0;
     };
     explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);
     // 20260925 ZJH A7：返回**实际要写回的值**——原本不限、用户没动过的那一边返回原来的哨兵，

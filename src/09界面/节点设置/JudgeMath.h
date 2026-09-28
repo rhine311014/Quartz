@@ -60,8 +60,12 @@ struct LimitImpact {
     int    n = 0;                      // 参与统计的件数（NaN 由调用方另计，不在 vecValues 里）
     int    nNg = 0;                    // 在给定上下限下判 NG 的件数
     double dMin = 0.0, dMax = 0.0, dMean = 0.0;
+    // 20260928 ZJH ⑤b P7c（Ruling ⑤b-aa）：给了记录号时——这些样本来自几件、NG 的样本涉及几件（同号算一件）。**尾部追加**
+    int    nRecords = 0;
+    int    nNgRecords = 0;
 };
-LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax);
+// 20260928 ZJH ⑤b P7c：vecRecords 与 vecValues 平行（每个样本来自第几条记录）；空或长度对不上 = 不数件（nRecords / nNgRecords 为 0）
+LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax, const QVector<quint64>& vecRecords = {});
 
 // 20260925 ZJH A7 ②：小窗里那一行依据文字 + 严重程度（0 普通 / 1 样本少，标黄 / 2 新增 NG 多，标红）。
 // 标红的门槛是「新增 NG ≥ max(1, n/10)」——专门用来拦住上面那种"预填的一边被连带写入"：
@@ -71,9 +75,12 @@ struct LimitImpactLine {
     int     nLevel = 0;
 };
 // 20260928 ZJH ⑤b P3d：strWord = 样本的量词。逐个检测的项一件有 N 个样本，写「次」（「最近 300 次」「多 12 次」）；缺省「件」与原来逐字相同
+// 20260928 ZJH ⑤b P7c（R12 / R13）：vecRecords 非空（逐个检测的项才给）时括号里补件数「最近 300 次（50 件）」、改限增减补「多 12 次，涉及 3 件」；
+// nCavities > 1 时补「6 个穴位合计」（固定穴位每穴一条序列，改限按全部穴并起来算）。都不给时与原来逐字相同
 LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
                                 double dMinNow, double dMaxNow, double dMinNew, double dMaxNew,
-                                const QString& strWord = QStringLiteral("件"));
+                                const QString& strWord = QStringLiteral("件"),
+                                const QVector<quint64>& vecRecords = {}, int nCavities = 0);
 
 // 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：判定页一行（一组）的显示。逐个检测的同一项 N 个合成一行——名字「宽度（6 个）」，
 // 当前值写本件范围「6 个：11.9 ~ 12.8 mm」，任一个不合格判 NG，「±」的基准取本件中位数（对话框写明）。不是逐个的与原来逐字一样

@@ -96,7 +96,12 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
             if (st.bPerInstance) row.bPerInstance = true;   // 20260928 ZJH ⑤b P3d：图集里是逐个的也算
             break;
         }
-        if (!row.bHasImageSet && fnLineValues) row.vecLine = fnLineValues(row.strNode, row.strItem);
+        if (!row.bHasImageSet && fnLineValues) {
+            const LineValues lv = fnLineValues(row.strNode, row.strItem);
+            row.vecLine = lv.vecValues;
+            row.vecLineRecords = lv.vecRecords;   // 20260928 ZJH ⑤b P7c：数件用
+            row.nCavities = lv.nCavities;
+        }
         recomputeSeen(row);
     }
     return vecRows;
@@ -115,7 +120,8 @@ void recomputeSeen(LimitSheetRow& row) {
         row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);
         return;
     }
-    const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax);   // 与运行时判定同一个 inRange
+    // 20260928 ZJH ⑤b P7c：逐个检测的项才数件（记录号只在这时给）
+    const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax, row.bPerInstance ? row.vecLineRecords : QVector<quint64>{});   // 与运行时判定同一个 inRange
     if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
         row.seen = LimitSheetRow::Seen::None;
         row.n = 0;
@@ -130,6 +136,8 @@ void recomputeSeen(LimitSheetRow& row) {
     row.dMean = impact.dMean;
     row.nNg = impact.nNg;
     row.bOutside = impact.nNg > 0;
+    row.nRecords = impact.nRecords;       // 20260928 ZJH ⑤b P7c
+    row.nNgRecords = impact.nNgRecords;
 }
 
 QString limitCellText(double dValue, bool bHasKey, int nDecimals) {
@@ -162,9 +170,19 @@ QString seenCellText(const LimitSheetRow& row) {
                 .arg(row.bOutside ? QStringLiteral("，越限") : QString());
         }
         return QStringLiteral("%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QStringLiteral("，越限") : QString());
-    case LimitSheetRow::Seen::Line:
-        return QStringLiteral("%1 · 产线近 %2 %3%4").arg(strRange).arg(row.n).arg(strWord)
-            .arg(row.nNg > 0 ? QStringLiteral("，%1 %2超限").arg(row.nNg).arg(strWord) : QString());
+    case LimitSheetRow::Seen::Line: {
+        // 20260928 ZJH ⑤b P7c（R12 / R13）：括号里补件数（逐个的项）与几个穴位合计；超限补涉及几件
+        QStringList lstParts;
+        if (row.bPerInstance && row.nRecords > 0) lstParts << QStringLiteral("%1 件").arg(row.nRecords);
+        if (row.nCavities > 1) lstParts << QStringLiteral("%1 个穴位合计").arg(row.nCavities);
+        QString strNg;
+        if (row.nNg > 0) {
+            strNg = QStringLiteral("，%1 %2超限").arg(row.nNg).arg(strWord);
+            if (row.bPerInstance && row.nNgRecords > 0) strNg += QStringLiteral("（涉及 %1 件）").arg(row.nNgRecords);
+        }
+        return QStringLiteral("%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
+            .arg(lstParts.isEmpty() ? QString() : QStringLiteral("（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
+    }
     default:
         return QStringLiteral("未运行");
     }

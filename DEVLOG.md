@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 23:48 - 改限与总表按穴位合并（⑤b P7c）
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`, `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/运行画面/LimitEditDialog.h/.cpp`, `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestSpcStore.cpp`, `src/tests/TestJudgeMath.cpp`, `src/tests/TestLimitSheet.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第三块（设计修订 v2 R12 / R13 + Ruling ⑤b-aa）：
+  ① SpcStore 加「一项全部序列的点并起来」（按穴位号接起来、记录号平行、没量到相加、数出几个穴位、取最早时刻）；
+  ② 改限小窗与判定总表按全部穴位合并取实测（限值是全部穴共用的），注明「6 个穴位合计」；
+  ③ 依据行补件数：「最近 300 次（50 件，6 个穴位合计，自 09:12 起）…（多 12 次，涉及 3 件）」——按记录号去重数件，只给逐个检测的项；
+     总表实测格「产线近 300 次（50 件 · 6 个穴位合计），12 次超限（涉及 3 件）」；不给记录号 / 不分穴时与原来逐字相同；
+  ④ 总表取值函数改回一个小结构（值 + 记录号 + 穴位数），能从只有值的写法隐式构造，老写法照用；
+  ⑤ 裁定 ⑤b-al（记录号用 store 自己编的）/ am（各穴对比的最差）/ an（件数只给逐个检测的项）。
+  闸门：变异 muts_5b_p7c 14 条全红；全目标构建 0 错误 0 警告；全量 1500 例 / 33370 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / SPC / 改限 / 判定总表
+
 ### 23:33 - SPC 面板两级选择与各穴对比（⑤b P7b）
 - **修改文件**: `src/09界面/统计/SpcGroups.h/.cpp`（新增）, `src/09界面/统计/SpcPanel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSpcGroups.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改
