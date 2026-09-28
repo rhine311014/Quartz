@@ -475,7 +475,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &alarmCenter, &quartz::ui::AlarmCenter::onWatchdog);
     QObject::connect(window.spcStore(), &quartz::ui::SpcStore::violation, &alarmCenter,
                      [&alarmCenter](const quartz::ui::SpcKey& key, int nRule, quint64 nPartNo) {
-                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo);
+                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo, key.nCavity);   // 20260928 ZJH ⑤b P7：带穴位
                      });
     window.setAlarmCenter(&alarmCenter);
     window.setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });

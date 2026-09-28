@@ -156,9 +156,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 件号用 %4 兜底方便操作员对照，不单独起一套格式化
     connect(m_pSpcStore, &SpcStore::violation, this,
             [this](const SpcKey& key, int nRule, quint64 nPartNo) {
-                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 · %2 %3（件号 %4）")
-                                           .arg(key.strNode, key.strItem,
-                                                spcRuleName(static_cast<SpcRule>(nRule)))
+                // 20260928 ZJH ⑤b P7（R13）：分穴的序列写「卡尺 · 宽度 · 3 号穴」（spcKeyText），与面板同一个叫法
+                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 %2（件号 %3）")
+                                           .arg(spcKeyText(key), spcRuleName(static_cast<SpcRule>(nRule)))
                                            .arg(nPartNo));
             });
     // 20260914 ZJH M1-T1（D1）：右栏下半部分按态换页——Run 给页签（判定/统计/参数/SPC），Setup 给五步

@@ -2,6 +2,18 @@
 
 ## [2026-09-28]
 
+### 23:19 - SPC 按穴分序列（⑤b P7a）
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/07适配层/AlarmCenter.h/.cpp`, `src/tests/TestSpcStore.cpp`, `src/tests/TestAlarmCenter.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第一块（设计修订 v2 R13 + Ruling ⑤b-aa）：
+  ① SPC 序列的键加穴位号：固定穴位模式的项（bCavity 且有序号）每穴一条序列，变长逐个（#k 按分数排、每件可能换号）与普通项照旧合并；
+     三段花括号的老写法取的就是不分穴那条；
+  ② 每个点记来自第几条记录（store 自己按收到的记录编号——不用运行序号：工位重装后从头数，缓冲里新旧会撞号），为 P7c 数「涉及几件」；
+  ③ 一项的全部序列（按穴位号升序）、一条序列眼下成立的规则可查（P7b 各穴对比用）；叫法「卡尺 · 宽度 · 3 号穴」一处定义；
+  ④ 判异：顶栏「SPC：卡尺 · 宽度 · 3 号穴 <规则名>（件号 N）」；报警来源「SPC 工位/节点/项/3 号穴」，各穴各记一条（报警按来源 + 文字去重）。
+  闸门：变异 muts_5b_p7a 10 条全红；全目标构建 0 错误 0 警告；全量 1493 例 / 33266 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / SPC / 报警
+
 ### 23:06 - 穴位页与示教接线（⑤b P6b）
 - **修改文件**: `src/09界面/节点设置/CavityPage.h/.cpp`（新增）, `src/09界面/节点设置/CavityTeach.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestCavityTeach.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - **修改类型**: 新增 / 修改

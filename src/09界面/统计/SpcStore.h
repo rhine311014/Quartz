@@ -14,23 +14,31 @@ namespace quartz::ui {
 
 // 20260913 ZJH 一条序列的身份：工位 + 节点 + 检查项名（设计 D-8）。
 // 同一个显示名（如「直径」）会在不同节点上重复出现，只用名字作键会把两个零件特征混进一张图
+// 20260928 ZJH ⑤b P7（R13）：再加穴位号——固定穴位模式每穴一条序列（各穴的工艺各不相同，并在一张图上看不出是哪个穴在漂）；
+// 变长逐个（#k 按分数排，同一位置每件可能换号）与普通项照旧不分，nCavity = -1。三段花括号初始化的老写法取的就是不分穴那条
 struct SpcKey {
     QString strStation;
     QString strNode;
     QString strItem;
+    int     nCavity = -1;   // 20260928 ZJH ⑤b P7：穴位号（0 起）；-1 = 不分穴
     bool operator==(const SpcKey& o) const {
-        return strStation == o.strStation && strNode == o.strNode && strItem == o.strItem;
+        return strStation == o.strStation && strNode == o.strNode && strItem == o.strItem && nCavity == o.nCavity;
     }
 };
 inline size_t qHash(const SpcKey& key, size_t seed = 0) noexcept {
-    return ::qHash(key.strStation, seed) ^ (::qHash(key.strNode, seed) << 1) ^ (::qHash(key.strItem, seed) << 2);
+    return ::qHash(key.strStation, seed) ^ (::qHash(key.strNode, seed) << 1) ^ (::qHash(key.strItem, seed) << 2) ^ (::qHash(key.nCavity, seed) << 3);
 }
+// 20260928 ZJH ⑤b P7：序列在界面上的叫法「节点 · 项」，分穴的再加「 · 3 号穴」（顶栏判异提示与面板同一个写法）
+QString spcKeyText(const SpcKey& key);
 
 struct SpcPoint {
     double  dValue = 0.0;
     qint64  nTsUs = 0;
     quint64 nPartNo = 0;
     bool    bOk = false;
+    // 20260928 ZJH ⑤b P7（Ruling ⑤b-aa）：这个点来自 store 收到的第几条记录（1 起）。同一件的 N 个样本同号——
+    // 「最近 300 次（50 件）」「涉及 3 件」按它去重数件。不用 RecordView::nRunSeq：工位重装后从头数，缓冲里新旧会撞号
+    quint64 nRecord = 0;
 };
 
 struct SpcSeries {
@@ -56,6 +64,10 @@ public:
     explicit SpcStore(int nBaseline = 50, int nCapacity = 2000, QObject* pParent = nullptr);
 
     QVector<SpcKey> keys() const;                       // 当前有数据的全部序列，按加入顺序
+    // 20260928 ZJH ⑤b P7：一个检查项（工位 + 节点 + 项名）的全部序列——穴位模式每穴一条（按穴位号升序），其余就一条
+    QVector<SpcKey> keysOf(const QString& strStation, const QString& strNode, const QString& strItem) const;
+    // 20260928 ZJH ⑤b P7：这条序列眼下成立着的判异规则（spcRuleBit 的并，0 = 没有）——各穴对比表的「判异」列
+    quint32 activeRules(const SpcKey& key) const { return m_mapActiveRules.value(key, 0); }
     // 20260913 ZJH 返回的指针拿到即用、不得跨调用缓存。原因：onRecord 遇到新的「工位+节点+检查项」
     // 组合时会往 QHash 插入新序列，扩容会让先前发出的指针悬空。安全用法：每次要用时重新调 series() 取
     const SpcSeries* series(const SpcKey& key) const;   // 无该序列返回 nullptr
@@ -74,7 +86,7 @@ signals:
     void violation(const quartz::ui::SpcKey& key, int nRule, quint64 nPartNo);
 
 private:
-    void appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem& item, quint64 nPartNo);
+    void appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem& item, quint64 nPartNo, quint64 nRecord);
 
     QHash<SpcKey, SpcSeries> m_mapSeries;
     QVector<SpcKey>          m_vecOrder;      // keys() 的稳定顺序（QHash 的遍历序不稳定，下拉框会乱跳）
@@ -82,6 +94,7 @@ private:
     int      m_nBaseline = 50;
     int      m_nCapacity = 2000;
     quint32  m_nRuleMask = kSpcDefaultRuleMask;
+    quint64  m_nRecords = 0;   // 20260928 ZJH ⑤b P7：收到过几条记录（给点编记录号；只增不减，clear 也不归零——号只用来去重）
 };
 
 }
