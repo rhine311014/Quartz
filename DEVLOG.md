@@ -2,6 +2,13 @@
 
 ## [2026-09-29]
 
+### 02:29 - 交接与验收记录更新
+- **修改文件**: `HANDOFF.md`, `docs/验收记录-5b.md`
+- **修改类型**: 修改（文档）
+- **修改内容**: 「按顺序全部做」三件事（⑤b 一图多件、③ 试跑复查修复、16 位图）全部完成——HANDOFF 第 000 节换成完成态（各提交、待用户决策、下一步）；
+  验收记录 §1 表 P8 那行「本次」填成实际提交 `2df7595`。一次性脚本目录 `.tmp_test/` 随任务结束删除
+- **关联功能**: 交接 / 验收记录
+
 ### 02:28 - 全算子 16 位守护与读码/纹理修复（16 位图三）
 - **修改文件**: `src/tests/TestUint2Guard.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/31表面纹理/SurfaceTextureTool.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestSurfaceTexture.cpp`
 - **修改类型**: 新增 + 修改（缺陷修复，先红后绿）
