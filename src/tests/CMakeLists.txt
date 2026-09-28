@@ -226,6 +226,8 @@ add_executable(quartz_tests
     # 也能通过。另有两条 ConfigError（没训练过、图幅不符）与对位的分辨力自证
     TestVariationCompare.cpp
     TestGray.cpp
+    # 20260929 ZJH 16 位图守护：注册表里每个吃图的算子跑 8 位 / 16 位各一遍，16 位不能比 8 位更糟（不许漏出 HALCON 原话 Failed）
+    TestUint2Guard.cpp
     TestImageQuality.cpp
     TestParamCorrectionLog.cpp
     TestSurfaceTexture.cpp

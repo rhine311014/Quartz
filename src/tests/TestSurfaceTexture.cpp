@@ -157,6 +157,50 @@ TEST_CASE("表面纹理: Laws 纹理滤波——竖条纹区响应远高于平�
     CHECK(dl[0].D() > dr[0].D() * 5.0);
 }
 
+// 20260929 ZJH 16 位图（先红后绿，16 位守护扫描扫出来的）：两处都只收特定类型——
+//   ① cooc_feature_image 只收 byte：关增强时 hoOut 还是原图的 16 位，原来整节点 Failed（HALCON #9001）；
+//   ② gray_tophat / gray_bothat 要求结构元与图同一像素类型：结构元写死 byte，16 位图进顶帽 / 底帽当场 #9001。
+// 非 byte 按「最小..最大拉到 0..255」的 8 位副本算纹理特征；一张正好铺满 0..255 的 8 位图 ×257 成 16 位（0..65535），
+// 拉回来逐像素相同——关增强时两遍的四个特征必须一样；顶帽按图的类型造结构元，16 位版照样出结论、输出保留 16 位
+TEST_CASE("表面纹理 16 位图: 关增强时 16 位版与 8 位版的共生矩阵四特征一致；顶帽 / 底帽不再 Failed，输出保留 16 位") {
+    ToolRegistry registry; std::unique_ptr<ITool> pTool = loadSt(registry); REQUIRE(pTool);
+    Canvas cv(200, 200, 130);
+    std::mt19937 rng(5); std::uniform_int_distribution<int> tex(0, 255);
+    for (int r = 0; r < 200; ++r) for (int c = 0; c < 100; ++c) cv.set(r, c, tex(rng));
+    cv.set(0, 0, 0.0); cv.set(0, 1, 255.0);   // 保证正好铺满 0..255
+    const HImage img8 = cv.image();
+    const HImage img16 = img8.ConvertImageType("uint2").ScaleImage(257.0, 0.0);
+    REQUIRE(QString::fromUtf8(img16.GetImageType()[0].S().Text()) == QStringLiteral("uint2"));
+    ParamSet ps = baseParams("off");
+    ps.set("roiRect1", QVariantMap{{"r1", 10.0}, {"c1", 10.0}, {"r2", 189.0}, {"c2", 189.0}});   // 花区 + 平区
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t8; runOn(pTool.get(), img8, t8);
+    ResultTable t16; runOn(pTool.get(), img16, t16);   // 缺陷时 run 返回 Failed，runOn 的 REQUIRE 当场红
+    for (const char* k : {"energy", "correlation", "homogeneity", "contrast"}) {
+        INFO(k);
+        CHECK(res(t16, k) == doctest::Approx(res(t8, k)));
+    }
+    CHECK(QString::fromUtf8(t16.image("纹理.image").GetImageType()[0].S().Text()) == QStringLiteral("uint2"));   // 关增强：输出就是原图
+    for (const char* szMode : {"tophat", "bothat"}) {
+        INFO(szMode);
+        ParamSet psM = ps;
+        psM.set("mode", QString::fromLatin1(szMode));
+        psM.set("postScale", false);   // 拉满量程（缺省开）会经 scale_image_max 把非 byte 直接变 byte——关掉它，16 位增强图才会走到 cooc
+        REQUIRE(pTool->applyParams(psM, &strErr));
+        ResultTable tM; runOn(pTool.get(), img16, tM);   // 缺陷时 Failed
+        CHECK(QString::fromUtf8(tM.image("纹理.image").GetImageType()[0].S().Text()) == QStringLiteral("uint2"));
+        CHECK(std::isfinite(res(tM, "energy")));
+    }
+    // int2（边缘这类节点的输出）进顶帽：gray_tophat 不收 int2，先转 real 再做
+    ParamSet psI = ps;
+    psI.set("mode", QStringLiteral("tophat"));
+    psI.set("postScale", false);
+    REQUIRE(pTool->applyParams(psI, &strErr));
+    ResultTable tI; runOn(pTool.get(), img8.ConvertImageType("int2"), tI);
+    CHECK(std::isfinite(res(tI, "energy")));
+}
+
 TEST_CASE("表面纹理: 共生矩阵四特征——花区能量低/对比度高、平区反之（书表 9.1）；关档恒等；奇数宽度；出图；判定；往返") {
     ToolRegistry registry; std::unique_ptr<ITool> pTool = loadSt(registry); REQUIRE(pTool);
     // 511 宽（奇数）：左半随机纹理 60–200，右半平 130

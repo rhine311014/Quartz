@@ -110,8 +110,17 @@ abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
             // Smax=0 是平顶圆盘；参数层已保证直径为奇数，圆盘才有正中心
             HalconCpp::HImage hoSe;
             const Hlong nD = static_cast<Hlong>(m_params.seSize());
-            hoSe.GenDiscSe(HalconCpp::HString("byte"), nD, nD, 0.0);
-            hoOut = (strMode == QLatin1String("tophat")) ? img.GrayTophat(hoSe) : img.GrayBothat(hoSe);
+            // 20260929 ZJH 16 位图：gray_tophat / gray_bothat 要求结构元与图同一像素类型（文档原话：The image type of the structuring element
+            // must match the image type of the input image），且只收 byte / uint2 / real——结构元原来写死 byte，16 位图进来当场 #9001
+            //（16 位守护扫描扫出来的）。byte / uint2 / real 按图的类型造结构元；其余（int2 等）先转 real 再做
+            HalconCpp::HImage imgMorph = img;
+            QString strSeType = QString::fromUtf8(img.GetImageType()[0].S().Text());
+            if (strSeType != QLatin1String("byte") && strSeType != QLatin1String("uint2") && strSeType != QLatin1String("real")) {
+                imgMorph = img.ConvertImageType("real");
+                strSeType = QStringLiteral("real");
+            }
+            hoSe.GenDiscSe(HalconCpp::HString(strSeType.toUtf8().constData()), nD, nD, 0.0);
+            hoOut = (strMode == QLatin1String("tophat")) ? imgMorph.GrayTophat(hoSe) : imgMorph.GrayBothat(hoSe);
             if (bStretch) hoOut = hoOut.ScaleImageMax();
         }
         table.setImage(ctx.strNode, QStringLiteral("image"), hoOut);
@@ -134,7 +143,13 @@ abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
                                                     ? HalconCpp::HTuple("mean")
                                                     : HalconCpp::HTuple(static_cast<Hlong>(strDir.toInt()));
                 HalconCpp::HTuple htCorr, htHomo, htContrast;
-                const HalconCpp::HTuple htEnergy = reg.CoocFeatureImage(hoOut, static_cast<Hlong>(m_params.coocLdGray()), htDir,
+                // 20260929 ZJH 16 位图：cooc_feature_image 只收 byte（文档）——关增强、或顶帽 / Laws 关了「输出拉满量程」时 hoOut 还是
+                // 原图的位深，原来在这里抛 #9001（16 位守护扫描扫出来的）。非 byte 按「最小..最大拉到 0..255」的 8 位副本算纹理特征
+                //（与浓淡检测的熵同一个映射）；写进结果表的输出图 image 仍保留原位深
+                const HalconCpp::HImage hoCooc = QString::fromUtf8(hoOut.GetImageType()[0].S().Text()) == QLatin1String("byte")
+                                                     ? hoOut
+                                                     : hoOut.ScaleImageMax().ConvertImageType("byte");
+                const HalconCpp::HTuple htEnergy = reg.CoocFeatureImage(hoCooc, static_cast<Hlong>(m_params.coocLdGray()), htDir,
                                                                         &htCorr, &htHomo, &htContrast);
                 if (htEnergy.Length() > 0) {
                     dEnergy = htEnergy[0].D(); dCorr = htCorr[0].D(); dHomo = htHomo[0].D(); dContrast = htContrast[0].D();

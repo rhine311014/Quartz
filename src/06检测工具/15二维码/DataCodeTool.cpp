@@ -221,7 +221,12 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 }
                 m_bParamsSent = true;   // 20260912 ZJH A3-T2：整套发完才置位；上面失败时留假，下一轮连同句柄一起重来
             }
-            const HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
+            HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
+            // 20260929 ZJH 16 位图：find_data_code_2d 只收 byte（文档），16 位图原来在这里抛 HALCON #9001、整节点 Failed（16 位守护扫描扫出来的）。
+            // 非 byte 图按 ROI 内「最小..最大拉到 0..255」转成 8 位再读（码只看相对明暗）；ISO 15415 分级也就在这份 8 位副本上算——
+            // 对比度一档因此是相对值（uint2 里装的是 10 / 12 / 16 位不可知，没有「真实位深」可按）
+            if (QString::fromUtf8(roiImg.GetImageType()[0].S().Text()) != QLatin1String("byte"))
+                roiImg = roiImg.ScaleImageMax().ConvertImageType("byte");
             HalconCpp::HTuple htHandles, htDecoded;
             // 20260905 ZJH HALCON 偏差（HDataCode2D.h + find_data_code_2d.html 双重确认，brief 顶部核实块同款）：
             // FindDataCode2d 的 (HTuple,HTuple,HTuple*,HTuple*) 重载返回 HXLDCont（不是一维码 FindBarCode 的 HRegion）——

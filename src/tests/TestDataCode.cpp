@@ -411,6 +411,37 @@ TEST_CASE("二维码 P1: 提前停止/模块尺寸/符号尺寸/对比度容差/
 // 多类型判别那一组的判别力自证：不能只验「清单里有 QR 就读得出 QR 图」——把想验的那个排在
 // 清单**第二位**、前面放一个读不出来的类型，才真的证明「第一个没读到会继续往下试」。
 // 而且要验 codeType 输出回填的是**实际命中的那一个**，不是清单第一个。
+// 20260929 ZJH 16 位图（先红后绿，16 位守护扫描扫出来的）：find_data_code_2d 只收 byte（文档），16 位图原来整节点 Failed
+// （HALCON #9001）。同一张示例码图转成 16 位（×16 + 100，12 位相机的量程）照样要读出同一串码文
+TEST_CASE("二维码 16 位图: 同一张码图的 16 位版照样读出同一串码文，不再 Failed") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_cpu_001.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON 示例图缺失，检查 HALCONEXAMPLES 环境变量: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    HImage img8;
+    img8.ReadImage(strImg.toStdString().c_str());
+    const HImage img16 = img8.ConvertImageType("uint2").ScaleImage(16.0, 100.0);
+    REQUIRE(QString::fromUtf8(img16.GetImageType()[0].S().Text()) == QStringLiteral("uint2"));
+    ResultTable table;
+    table.setImage("图像源", "image", img16);
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = "读码";
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(img16.Height() - 1)}, {"c2", static_cast<double>(img16.Width() - 1)}});
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("countMin", 1.0);
+    ps.set("countMax", 1e9);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());   // 缺陷时 Failed（#9001）
+    CHECK(table.scalar("读码.count")[0].toDouble() >= 1.0);
+    CHECK(table.scalar("读码.text")[0].toString() == "T249A601\r\n1082");
+    CHECK(table.scalar("读码.ok")[0].toBool());
+}
+
 TEST_CASE("二维码: M6d 类型补齐——DotCode 与 GS1 DataMatrix 用示例图真的读得出来") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadDataCode(registry);
