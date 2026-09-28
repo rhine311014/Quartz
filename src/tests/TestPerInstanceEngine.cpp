@@ -1057,3 +1057,14 @@ TEST_CASE("⑤b 真算子端到端: 形状匹配（逐个检测、按行排）�
     CHECK(t.scalar("卡尺.oks") == QVariantList{true, true, true});
     for (const QVariant& v : t.scalar("卡尺.items")) CHECK(v.toMap().contains(QStringLiteral("inst")));
 }
+
+// 20260928 ZJH ⑤b R6：因件而异的跳过判据（记录库 skips 列与无头统计 skipped= 共用）——逐个值钉住：
+// MSVC 的 C4062（枚举漏分支）缺省关着，将来新加一种跳过漏了分支编译不报，只能靠这里
+TEST_CASE("⑤b 跳过判据: 因件而异的只有不适用与没有可测") {
+    using quartz::vision::SkipReason;
+    CHECK_FALSE(quartz::vision::skipIsPerPart(SkipReason::None));
+    CHECK_FALSE(quartz::vision::skipIsPerPart(SkipReason::Disabled));    // 配置状态，每件都一样
+    CHECK_FALSE(quartz::vision::skipIsPerPart(SkipReason::OnlyOther));   // 单跑沿用上次，是操作状态
+    CHECK(quartz::vision::skipIsPerPart(SkipReason::Branch));
+    CHECK(quartz::vision::skipIsPerPart(SkipReason::NoInstance));
+}

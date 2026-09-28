@@ -2,6 +2,19 @@
 
 ## [2026-09-28]
 
+### 20:13 - 记录库导出与结果页逐个口径（⑤b P3f）
+- **修改文件**: `src/01视觉内核/SkipReason.h`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/10应用/HeadlessRunner.cpp`, `scripts/check_node_health.ps1`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/OutputPage.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFieldPicker.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段最后一块（设计修订 v2 R6 / R8 / R13）：逐个的结果留得下痕、导得出来，结果页 / 输出页按「区外的人」看。
+  ① 跳过判据 skipIsPerPart（SkipReason.h，switch 列全）：因件而异的只有「不适用」与「没有可测」——记录库 skips 列与无头统计 skipped= 共用；健康闸门「每件都跳过」的提示两种原因都点到；
+  ② 记录库检查项 JSON 加 k（1 起）/ cv（穴位）/ nt（原因）/ r / c（这一个的位置，一位小数），只在有值时写——不是逐个的项逐字不变，不升 schema；
+  ③ 导出：检查项前缀「#3 」/「1 号穴 」，引擎补的占位项在判定后面带原因（「— NG · 超时（…）」）；末列「不适用的节点」改名「跳过的节点」（从此还装「没有可测」）；
+  ④ 结果页 / 输出页按区外读者看（新 outsideViewFields，与体检 / 拾取器同一个 readerFieldsOf）：区内节点显示「宽度（逐个）」「通过（逐个）」；
+     输出页区内整页置灰、提示行与悬停写「逐个结果不对外发……」（裁定 2），换节点时提示行回到缺省说明；
+  ⑤ 试跑值预览与悬停列表：逐个写回的占位不再写「nan」/ 空串——预览写「—」、列表写「没量到」（数值）/「—」（其余）。
+  闸门：变异 muts_5b_p3f 22 条全红；全目标构建 0 错误 0 警告；全量 1449 例 / 32457 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 记录库 / 导出 / 结果页 / 输出页 / 无头统计
+
 ### 19:40 - 画布卡片与区外框（⑤b P3e）
 - **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/tests/TestFlowListRows.cpp`
 - **修改类型**: 修改

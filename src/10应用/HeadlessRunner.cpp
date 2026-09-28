@@ -56,6 +56,7 @@ struct Tally {
     std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
     // 20260928 ZJH ④ 条件跳过：每个节点「不适用」（条件没放行）的件数。停用不算——那是配置状态，每件都跳，数它只是噪声
+    // 20260928 ZJH ⑤b R6：「没有可测」（逐个检测的源这一件一个都没有）也随件变，一并数；判据与记录库 skips 列共用 skipIsPerPart
     std::map<QString, std::map<QString, quint64>> mapNodeSkipped;
     void add(const RunRecord& rec) {
         QMutexLocker locker(&mutex);
@@ -65,7 +66,7 @@ struct Tally {
             auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];   // 先占一格：一直跳过的节点也要有一行
             // 20260928 ZJH ④：跳过的不进平均耗时——它的 0 us 会把均值拉低（抽样 / 分支跳过时尤其明显）
             if (nr.status == abi::ToolStatus::Skipped) {
-                if (nr.skipReason == SkipReason::Branch) ++mapNodeSkipped[rec.strStation][nr.strName];
+                if (skipIsPerPart(nr.skipReason)) ++mapNodeSkipped[rec.strStation][nr.strName];   // 20260928 ZJH ⑤b：不适用 + 没有可测
                 continue;
             }
             ++nCount;
@@ -254,7 +255,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
             QMutexLocker locker(&tally.mutex);
             for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
-                // 20260928 ZJH ④：行尾加 skipped=（不适用的件数）。scripts/check_node_health.ps1 的正则同步改过，
+                // 20260928 ZJH ④：行尾加 skipped=（不适用的件数；⑤b 起连「没有可测」一起数）。scripts/check_node_health.ps1 的正则同步改过，
                 // 而且一行都解析不到时判 FAIL（原来会落到 PASS——行格式一变闸门就静默失效）
                 out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode]
                     << " skipped=" << tally.mapNodeSkipped[strStation][strNode] << "\n";

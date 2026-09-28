@@ -9,6 +9,7 @@
 #include <QMetaType>
 #include <QQueue>
 #include <QSet>
+#include <cmath>   // 20260928 ZJH ⑤b：std::isnan（逐个写回的占位）
 
 namespace quartz::ui {
 
@@ -169,6 +170,16 @@ QString fieldTypeText(const abi::FieldDesc& fd) {
     return QStringLiteral("多值·%1").arg(fieldTypeText(fd.nElemType));   // 多值·小数 / 多值·文字 …
 }
 
+// 20260928 ZJH ⑤b：一个值写成文字。逐个检测写回时给没跑成的那一个补占位——数值补 NaN、其余补无效值（R7）；
+// 原先 NaN 写成「nan」、无效值写成空串，看着像算子吐了个怪数。NaN 写 strNan（悬停列表写「没量到」、预览写「—」），无效值一律「—」
+QString valueText(const QVariant& v, const QString& strNan) {
+    if (!v.isValid()) return QStringLiteral("—");   // 非数值字段的占位
+    bool bOk = false;
+    const double d = v.toDouble(&bOk);
+    if (!bOk) return v.toString();                  // 文字照原样
+    return std::isnan(d) ? strNan : QString::number(d, 'g', 6);
+}
+
 QString scalarListing(const QVariantList& lst) {
     // 20260928 ZJH ⑤a：逐个带序号（1 起，与匹配轮廓上标的序号对上），最多列 64 个，其余报个数
     constexpr int kMax = 64;
@@ -177,9 +188,7 @@ QString scalarListing(const QVariantList& lst) {
     if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QString();   // 结构 / 位姿：逐个转文字是空串，不列
     QStringList lstLines;
     for (int i = 0; i < lst.size() && i < kMax; ++i) {
-        bool bOk = false;
-        const double d = lst.at(i).toDouble(&bOk);
-        lstLines << QStringLiteral("%1：%2").arg(i + 1).arg(bOk ? QString::number(d, 'g', 6) : lst.at(i).toString());
+        lstLines << QStringLiteral("%1：%2").arg(i + 1).arg(valueText(lst.at(i), QStringLiteral("没量到")));   // 20260928 ZJH ⑤b：占位不写 nan
     }
     if (lst.size() > kMax) lstLines << QStringLiteral("…等 %1 个").arg(lst.size() - kMax);
     return lstLines.join(QLatin1Char('\n'));
@@ -222,11 +231,7 @@ QString scalarPreview(const QVariantList& lst) {
     // 20260928 ZJH ⑤a：元素是结构（检查项 / 叠加）或嵌套列表（位姿）时逐个转文字全是空串，原先显示成「, , （共 3 个）」——只报个数
     const int nFirstType = lst.first().typeId();
     if (nFirstType == QMetaType::QVariantMap || nFirstType == QMetaType::QVariantList) return QStringLiteral("（共 %1 个）").arg(lst.size());
-    auto one = [](const QVariant& v) {
-        bool bOk = false;
-        const double d = v.toDouble(&bOk);
-        return bOk ? QString::number(d, 'g', 6) : v.toString();
-    };
+    auto one = [](const QVariant& v) { return valueText(v, QStringLiteral("—")); };   // 20260928 ZJH ⑤b：占位写「—」（预览只有几个字的地方）
     if (lst.size() == 1) return one(lst.first());
     QStringList lstHead;
     for (int i = 0; i < 3 && i < lst.size(); ++i) lstHead << one(lst.at(i));
@@ -255,6 +260,22 @@ QString nameListResult(const QStringList& lstChecked, const QString& strCurrent,
         if (!t.isEmpty() && !lstNodes.contains(t) && !lstOut.contains(t)) lstOut << t;   // 不在候选里的原样保留
     }
     return lstOut.join(QLatin1Char(';'));
+}
+
+// 20260928 ZJH ⑤b R8：见头注。每次现算区（O(V+E)，与拾取器同一个 pickerRegions）——结果页 / 输出页换节点时才调，不在热路径上
+QVector<abi::FieldDesc> outsideViewFields(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode,
+                                          QString* pstrRegion) {
+    if (pstrRegion) pstrRegion->clear();
+    const vision::FlowNode* pNode = flow.node(strNode);
+    if (!pNode) return {};                                                                  // 节点不在这份流程里（刚删 / 改名）：没有可列的
+    const QVector<abi::FieldDesc> vecDeclared = registry.outputFields(pNode->strType);     // 有缓存；插件没加载时为空
+    const vision::InstanceRegions regions = pickerRegions(flow, registry);
+    if (pstrRegion) *pstrRegion = regions.mapRegionOf.value(strNode);                      // 只认合法区（区有错时引擎不展开，字段仍是单值）
+    return vision::readerFieldsOf(regions, QString(), strNode, vecDeclared);                // 读者名空 = 区外的人（结果页 / 输出页 / 上位机）
+}
+
+QString instanceOutputNote(const QString& strRegion) {
+    return QStringLiteral("逐个结果不对外发：本节点在「%1」的逐个检测区里，对外只发工位总结论（每一个的结果在界面、记录库里看）").arg(strRegion);
 }
 
 }

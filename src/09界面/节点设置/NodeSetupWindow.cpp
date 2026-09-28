@@ -489,11 +489,12 @@ void NodeSetupWindow::refreshForTarget() {
     // 20260914 ZJH M1-T4：输出页——这个节点能产出哪些字段（造一个临时实例问 outputFields，与
     // ToolRegistry::paramSpecs 首次查询的做法同款）+ 方案里已勾了哪些
     {
-        QVector<abi::FieldDesc> vecFields;
-        if (auto pTool = m_registry.create(pNode->strType)) vecFields = pTool->outputFields();
+        // 20260928 ZJH ⑤b R8：按区外读者看（上位机 / PLC 就是区外的人）；在逐个检测区里的节点带回源名，输出页整页置灰（裁定 2）
+        QString strRegion;
+        const QVector<abi::FieldDesc> vecFields = outsideViewFields(pDef->flow, m_registry, m_strNode, &strRegion);
         QStringList lstSelected;
         for (const QJsonValue& v : pNode->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
-        m_pOutput->setFields(vecFields, lstSelected);
+        m_pOutput->setFields(vecFields, lstSelected, strRegion);
     }
 
     // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生

@@ -26,6 +26,7 @@
 #   6 = 无头正常退出，却一行 node 统计都没解析到（20260928 ZJH ④：行格式一变正则就对不上——原来这种情况会落到 PASS，闸门静默失效）
 # 20260928 ZJH ④ 条件跳过：node 行尾多了 skipped=N（条件不放行、这一件不适用的件数；停用不算）。
 #   skipped 等于帧数 = 这一支在这批图里一次都没走：只打印提示、不判 FAIL（测试图集里可能本来就只有一种件）
+# 20260928 ZJH ⑤b：skipped 从此还数「没有可测」（逐个检测的源这一件一个都没找到），提示改说「每件都跳过」、两种原因都点到
 param(
     [string]$Solution = "recipes\aa_corner.json",
     [int]$Frames = 20,
@@ -86,7 +87,7 @@ if ($nodeCount -eq 0) {
     Write-Host "NODEHEALTH nodes=0 bad=? exit=$runExit verdict=FAIL（一行 node 统计都没解析到：无头输出格式与本脚本的正则对不上）"
     Leave 6
 }
-foreach ($n in $never) { Write-Host "  提示：$n 这批图每件都不适用（条件一次都没放行）——确认条件写对了，或这批图里本来就没有这一种件" }
+foreach ($n in $never) { Write-Host "  提示：$n 这批图每件都跳过（条件一次都没放行，或逐个检测的源一个都没找到）——确认条件与模板对得上，或这批图里本来就没有这一种件" }
 
 # ---- 辅证：日志里本次运行新增的那一段 ----
 $warnNodes = @()

@@ -801,8 +801,9 @@ void FlowEditController::refreshResultView() {
         m_pResult->showRows(QString(), {}, false);
         return;
     }
-    QVector<abi::FieldDesc> vecFields;
-    if (auto pTool = m_registry.create(pNode->strType)) vecFields = pTool->outputFields();   // 临时实例问输出声明
+    // 20260928 ZJH ⑤b R8：按区外读者看（与体检 / 拾取器同一个 readerFieldsOf）——区内节点这一轮写回的是逐个的列表，
+    // 显示名带「（逐个）」、另多一行「通过（逐个）」；不在区里的与原来一样（原声明，经 registry 的缓存取，不再造临时实例）
+    const QVector<abi::FieldDesc> vecFields = outsideViewFields(m_model.flow(), m_registry, m_strPreviewNode);
     QVector<NodeResultRow> vecRows = nodeResultRows(m_strPreviewNode, vecFields, m_mapLastScalars);
     // 20260927 ZJH ③ P3：这个节点这一轮经通信出口的调用，逐条列在输出后面——拦下的报文 / 字表在这里看得见（「本来要发什么」），
     // 画布卡片上拦下的节点是绿色 OK，结果页是唯一逐条看内容的地方

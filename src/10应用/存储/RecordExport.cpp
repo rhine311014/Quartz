@@ -46,7 +46,13 @@ QString itemsText(const QString& strJson) {
     const QJsonArray arr = QJsonDocument::fromJson(strJson.toUtf8()).array();
     for (const QJsonValue& v : arr) {
         const QJsonObject o = v.toObject();
-        QString s = o.value(QStringLiteral("i")).toString() + QLatin1Char('=');
+        QString s;
+        // 20260928 ZJH ⑤b R1 / R13：逐个检测的项带序号前缀——变长写「#3 」、穴位写「3 号穴 」（与界面、图上标签同一记法）；不是逐个的项照旧
+        if (o.contains(QStringLiteral("k"))) {
+            const int nK = o.value(QStringLiteral("k")).toInt();
+            s = o.value(QStringLiteral("cv")).toInt() ? QStringLiteral("%1 号穴 ").arg(nK) : QStringLiteral("#%1 ").arg(nK);
+        }
+        s += o.value(QStringLiteral("i")).toString() + QLatin1Char('=');
         s += o.value(QStringLiteral("v")).isDouble() ? QString::number(o.value(QStringLiteral("v")).toDouble(), 'g', 10) : QStringLiteral("—");
         if (o.contains(QStringLiteral("u"))) s += QLatin1Char(' ') + o.value(QStringLiteral("u")).toString();
         if (o.contains(QStringLiteral("lo")) || o.contains(QStringLiteral("hi"))) {
@@ -55,12 +61,15 @@ QString itemsText(const QString& strJson) {
                           o.contains(QStringLiteral("hi")) ? QString::number(o.value(QStringLiteral("hi")).toDouble(), 'g', 10) : QString());
         }
         s += o.value(QStringLiteral("ok")).toInt() ? QStringLiteral(" OK") : QStringLiteral(" NG");
+        // 20260928 ZJH ⑤b：引擎给没跑成的那一个补的占位项带原因（「#3 宽度=— NG · 超时（工位截止时间已过）」）——光一个「—」看不出是没量还是量不到
+        if (o.contains(QStringLiteral("nt"))) s += QStringLiteral(" · ") + o.value(QStringLiteral("nt")).toString();
         lst << s;
     }
     return lst.join(QStringLiteral("; "));
 }
 
-// 20260928 ZJH ④ 不适用的节点摊成一格：「乙:不适用：条件「反面门」没放行（读到「正面」）; 丙:…」——哪一项这一件没检、为什么
+// 20260928 ZJH ④ 不适用的节点摊成一格：「乙:不适用：条件「反面门」没放行（读到「正面」）; 丙:…」——哪一项这一件没检、为什么。
+// ⑤b 起还有「没有可测」的（「卡尺:没有可测：「形状匹配」一个都没找到」），原因串自带开头词，照样摊
 QString skipsText(const QString& strJson) {
     if (strJson.isEmpty()) return QString();
     QStringList lst;
@@ -151,7 +160,8 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                     const QStringList lstHead = {QStringLiteral("时间"), QStringLiteral("工位"), QStringLiteral("方案"), QStringLiteral("件号"),
                                                  QStringLiteral("序号"), QStringLiteral("判定"), QStringLiteral("耗时ms"), QStringLiteral("来源"),
                                                  QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点"),
-                                                 QStringLiteral("不适用的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）
+                                                 QStringLiteral("跳过的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）
+                    // 20260928 ZJH ⑤b R6：列名「不适用的节点」改「跳过的节点」——这一列从此还装「没有可测」，老名字会把没找到说成条件没放行
                     f.write((lstHead.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
                     int nRows = 0;
                     while (q.next()) {
@@ -164,7 +174,7 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                         lst << QString::number(q.value(8).toLongLong() / 1000.0, 'f', 1);
                         lst << q.value(9).toString() << q.value(10).toString() << imageStateText(q.value(11).toInt());
                         lst << itemsText(q.value(12).toString()) << failsText(q.value(13).toString());
-                        lst << skipsText(q.value(14).toString());   // 20260928 ZJH ④：不适用的节点及原因（缺列 / 没有时为空）
+                        lst << skipsText(q.value(14).toString());   // 20260928 ZJH ④：跳过的节点（不适用 / 没有可测）及原因（缺列 / 没有时为空）
                         for (QString& s : lst) s = csvField(s);
                         f.write((lst.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
                         ++nRows;
