@@ -18,6 +18,7 @@
 #include "NodeSetupBar.h"
 #include "NodeSetupController.h"
 #include "Overlay.h"            // 20260909 ZJH abi::OverlayItem：本地结果的叠加要按节点名筛一遍再交给静态叠加
+#include "CheckItem.h"          // 20260928 ZJH ⑤b P4：kFieldOks / kFieldPayloadInst（逐个的结论、剖面留的是第几个）
 #include "PathExpand.h"         // 20260909 ZJH 「换图…」起始目录：把节点里 imageFile 的 ${VAR} 展开后取所在目录
 #include "Paths.h"
 #include "PreviewStrip.h"
@@ -276,6 +277,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pBar, &NodeSetupBar::grabFrameClicked, this, &NodeSetupWindow::onGrabFrame);
     connect(m_pBar, &NodeSetupBar::runAllClicked,    this, &NodeSetupWindow::onRunAll);
     connect(m_pBar, &NodeSetupBar::runToNodeClicked, this, &NodeSetupWindow::onRunToNode);
+    connect(m_pBar, &NodeSetupBar::instanceChosen,   this, &NodeSetupWindow::onInstanceChosen);   // 20260928 ZJH ⑤b P4
     // 20260909 ZJH 「关闭」走 close() 而不是 hide()：close() 会经 closeEvent，那里才有 cancelAll()、放开
     // 钉住的帧、作废在途试跑这一整套收尾。直接 hide() 会把这些全跳过，留下一个挂着 drawing object 的半残状态
     connect(m_pBar, &NodeSetupBar::closeClicked, this, [this] { close(); });
@@ -495,6 +497,12 @@ void NodeSetupWindow::refreshForTarget() {
         QStringList lstSelected;
         for (const QJsonValue& v : pNode->extra.value(QStringLiteral("outputs")).toArray()) lstSelected << v.toString();
         m_pOutput->setFields(vecFields, lstSelected, strRegion);
+        // 20260928 ZJH ⑤b P4（R14）：「看第几个」按新目标重来——在不在区里记下，个数要等这一轮试跑回来才知道，先收起
+        m_strInstSource = strRegion;
+        m_nInstViewed = -1;
+        m_bInstPicked = false;
+        m_lstInstOks.clear();
+        m_pBar->setInstanceChoices({}, -1);
     }
 
     // 20260909 ZJH U1-e B：模板浏览窗按新目标重读。位置必须在上面那句 show() **之后**——窗格里也是一个原生
@@ -966,6 +974,8 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 20260918 ZJH 用户 09-18「单个节点运行」：自动运行只跑本节点。执行器按上一轮的结果表判断能不能真的只跑，
     // 不能就自动退回整条——所以这里给了也不会出现「上游没结果却硬跑」
     req.strOnly      = bOnlyThis ? m_strNode : QString();
+    // 20260928 ZJH ⑤b P4（R14）：本节点在逐个检测区里、已经在看某一个——自动单跑只跑它（执行器退化成运行到此时引擎不看它，照样全跑）
+    req.nOnlyInstance = (bOnlyThis && !m_strInstSource.isEmpty()) ? m_nInstViewed : -1;
     req.nBudgetMs    = pDef->nBudgetMs;
     req.strCalibration = pDef->strCalibration;   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
     // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道）：写 / 发按产线口径校验后拦下并显示内容，读不给占位值
@@ -1012,6 +1022,31 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 每次都「文字 → 运行中 → 文字」地换，胶囊会一直闪
     markPillStale();
     m_pLocalRunner->start(req);
+}
+
+void NodeSetupWindow::onInstanceChosen(int nInst) {
+    m_nInstViewed = nInst;
+    m_bInstPicked = true;   // 用户的意图：之后整条跑回来也还看它（instanceChoiceDefault 照旧）
+    // 只跑这一个看它（R14）。上游没结果 / 拓扑变了时执行器自己退回运行到此（全跑），回来照样停在它上面
+    runLocal(m_strNode, QStringLiteral("看 #%1；").arg(nInst + 1), true);
+}
+
+void NodeSetupWindow::refreshInstanceChoices(const LocalRunResult& result) {
+    if (m_strInstSource.isEmpty()) return;   // 不在逐个检测区里：refreshForTarget 已收起
+    // 源这一轮找到几个 = 源的 rows 长度（与引擎展开同一判据，R5）；单跑时源沿用上一轮，表里仍是那一轮的
+    const int nCount = static_cast<int>(result.scalars.value(m_strInstSource + QStringLiteral(".rows")).size());
+    const QVariantList lstOks = result.scalars.value(m_strNode + QLatin1Char('.') + QLatin1String(abi::kFieldOks));
+    if (result.report.nOnlyInstance >= 0) {
+        // 只跑了一个：别的个的结论还是上一次整条跑的，只改这一位
+        const int k = result.report.nOnlyInstance;
+        if (m_lstInstOks.size() != nCount) m_lstInstOks = QVariantList(nCount);   // 个数变了（换了图）：旧的对不上，全当不知道
+        if (k < lstOks.size() && k < m_lstInstOks.size()) m_lstInstOks[k] = lstOks.at(k);
+        m_nInstViewed = k;
+    } else {
+        m_lstInstOks = lstOks;
+        m_nInstViewed = instanceChoiceDefault(nCount, lstOks, m_bInstPicked ? m_nInstViewed : -1);   // 缺省看第一个不合格的
+    }
+    m_pBar->setInstanceChoices(instanceChoiceLabels(nCount, m_lstInstOks), m_nInstViewed);
 }
 
 void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& result) {
@@ -1075,6 +1110,12 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 失败的两条早退（上面 !bOk / 没显示包）不走到这里：与「画面一个像素都不动」同一口径，上一轮的图照旧
     m_mapLastImages = result.images;
     m_pLastImagesKeep = result.view.pFrame;
+    // 20260928 ZJH ⑤b P4（R14）：先定正看哪一个，再把那一个的图（区内节点的图不写回主表，images 里没有）叠进来——「输入 / 输出」看的就是它
+    refreshInstanceChoices(result);
+    if (m_nInstViewed >= 0 && m_nInstViewed < result.instImages.size()) {
+        const QHash<QString, HalconCpp::HImage>& mapInst = result.instImages[m_nInstViewed];
+        for (auto it = mapInst.cbegin(); it != mapInst.cend(); ++it) m_mapLastImages.insert(it.key(), it.value());   // 只拷句柄
+    }
     applyImageView();
     bool bSpecificHint = false;   // 20260925 ZJH A6：下面写过更具体的一句（幅值曲线为什么没有）就不再用结论盖掉它
     // 20260909 ZJH 图上编辑期间（区域会话/检视/ROI）画面一步都不能动：底图是会话的参考图、上面还挂着用户
@@ -1143,6 +1184,9 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                                     toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgePos"))),
                                     toDoubles(result.scalars.value(m_strNode + QStringLiteral(".edgeAmp"))),
                                     nProfileLen);
+                // 20260928 ZJH ⑤b P4（R14）：逐个检测里剖面只留一个（写回的 payloadInst：第一个不合格的，只跑一个时就是它）——标出是第几个的
+                const QVariantList lstPayloadInst = result.scalars.value(m_strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));
+                m_pProfile->setInstance(lstPayloadInst.isEmpty() ? -1 : lstPayloadInst.first().toInt());
                 if (const vision::StationDef* pDef = m_solution.station(m_strStation)) {
                     if (const vision::FlowNode* pNode = pDef->flow.node(m_strNode)) {
                         m_pProfile->setThreshold(pNode->params.value(QStringLiteral("threshold"), 20.0).toDouble());

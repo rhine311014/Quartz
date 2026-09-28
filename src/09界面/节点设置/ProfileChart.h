@@ -23,6 +23,8 @@ public:
     void   setData(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos,
                    const QVector<double>& vecEdgeAmp, int nProfileLen = 0);
     void   setThreshold(double dThreshold);   // 程序设值（从方案读来的），不发信号
+    // 20260928 ZJH ⑤b P4（R14）：这条曲线是逐个检测里第几个的（0 起）；-1 = 不是逐个的。顶部那行据此加「幅值曲线 · #k」
+    void   setInstance(int nInst);
     double threshold() const { return m_dThreshold; }
     void   clear();
     QSize  sizeHint() const override { return QSize(320, 150); }
@@ -45,6 +47,7 @@ private:
     int             m_nProfileLen = 0;   // 20260922 ZJH 每条剖面多长；0 = 只有一条
     double          m_dThreshold = 20.0;
     bool            m_bDragging = false;
+    int             m_nInst = -1;        // 20260928 ZJH ⑤b P4：逐个检测里第几个的剖面（0 起）；-1 = 不是逐个的
 };
 
 }

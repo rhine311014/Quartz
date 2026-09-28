@@ -87,3 +87,10 @@ TEST_CASE("剖面切分: 宁可退化成一条，也不给一张锯齿错图") {
         CHECK(s.nCurves == 0);
     }
 }
+
+// 20260928 ZJH ⑤b P4（R14）：逐个检测里剖面只留一个（payloadInst）——顶部那行标出是第几个的；不是逐个的逐字同原来
+TEST_CASE("⑤b P4 幅值曲线顶部: 逐个的加「幅值曲线 · #k」，不是逐个的原样") {
+    CHECK(profileHeaderText(20.0, 3, 5, -1) == QStringLiteral("阈值 20 · 3 / 5 个候选过阈值 · 拖红线改阈值"));
+    CHECK(profileHeaderText(20.0, 3, 5, 2) == QStringLiteral("幅值曲线 · #3 · 阈值 20 · 3 / 5 个候选过阈值 · 拖红线改阈值"));
+    CHECK(profileHeaderText(12.5, 0, 0, 0) == QStringLiteral("幅值曲线 · #1 · 阈值 12.5 · 0 / 0 个候选过阈值 · 拖红线改阈值"));
+}

@@ -2,6 +2,20 @@
 
 ## [2026-09-28]
 
+### 20:45 - 节点设置窗口看第几个（⑤b P4b）
+- **修改文件**: `src/01视觉内核/InstanceRun.cpp`, `src/09界面/节点设置/NodeSetupBar.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`, `src/tests/TestPerInstanceEngine.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第四段后半（设计修订 v2 R14）：节点设置窗口里调逐个检测区内的节点，一次看一个。
+  ① 顶栏「看 #k」下拉（本节点在逐个检测区里、上一轮跑出 N 个时才出现；不合格的标「 · NG」，占位不算）；选一个 = 只跑那一个看它；
+     缺省看第一个不合格的，用户亲手选过且还在范围里就照旧（整条跑回来不把人拽走）；跑着时与运行按钮一起禁用；
+  ② 改参后的自动单跑只跑正在看的那一个（请求带 nOnlyInstance），「试跑一帧」「运行到此」照旧全跑；只跑一个回来只改那一位的 NG 标记；
+  ③ 区内节点的「输入 / 输出」图取这一个的（执行器的 instImages，逐个的图不写回主表）；
+  ④ 幅值曲线顶部标「幅值曲线 · #3」（写回留下的 payloadInst：第一个不合格的，只跑一个时就是它）。
+  纯函数 instanceChoiceLabels / instanceChoiceDefault（RunSummary）、profileHeaderText（ProfileMath）有用例；窗口与控件部分测试进程建不了，P8 验收截图看。
+  顺带修 P4a 漏洞（`src/01视觉内核/InstanceRun.cpp`、`src/tests/TestPerInstanceEngine.cpp`）：合并报告把跳过的个的原因当提示，只跑第 k 个时节点上挂出「#1 本轮只跑第 3 个」——跳过的个不参与提示合并（先写用例见红再修）。
+  闸门：变异 muts_5b_p4b 11 条全红（顺带修复先红后绿）；全目标构建 0 错误 0 警告；全量 1455 例 / 32587 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 节点设置窗口 / 幅值曲线
+
 ### 20:33 - 区内单跑只跑第几个（⑤b P4a）
 - **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/PerInstanceFakes.h`（新增）, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestRunSummary.cpp`
 - **修改类型**: 新增/修改

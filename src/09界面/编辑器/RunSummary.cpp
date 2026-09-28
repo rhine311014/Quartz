@@ -74,6 +74,24 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     return pill;
 }
 
+QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks) {
+    QStringList lst;
+    for (int k = 0; k < nCount; ++k) {
+        const bool bNg = k < lstOks.size() && lstOks.at(k).isValid() && !lstOks.at(k).toBool();   // 占位（这一轮没跑的个）不算不合格
+        lst << (bNg ? QStringLiteral("看 #%1 · NG").arg(k + 1) : QStringLiteral("看 #%1").arg(k + 1));   // 1 起（R1）
+    }
+    return lst;
+}
+
+int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked) {
+    if (nCount <= 0) return -1;                             // 没有可选的
+    if (nPicked >= 0 && nPicked < nCount) return nPicked;   // 用户亲手选的：还在就照旧（R14「看 #3」是用户的意图）
+    for (int k = 0; k < nCount && k < lstOks.size(); ++k) {
+        if (lstOks.at(k).isValid() && !lstOks.at(k).toBool()) return k;   // 缺省看第一个不合格的（R14）
+    }
+    return 0;
+}
+
 FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt) {
     FlowFooter footer;
     if (!result.bOk || !result.view.pDisplay) return footer;   // 没跑成：调用方不该调；调了也不写

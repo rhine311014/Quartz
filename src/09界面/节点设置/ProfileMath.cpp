@@ -50,6 +50,13 @@ double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight) {
     return scale.dMax - (dY - nTop) / nHeight * (scale.dMax - scale.dMin);
 }
 
+QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst) {
+    const QString strBody = QStringLiteral("阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值")
+                                .arg(QString::number(dThreshold, 'g', 4)).arg(nPass).arg(nTotal);
+    if (nInst < 0) return strBody;                                              // 不是逐个的：原样
+    return QStringLiteral("幅值曲线 · #%1 · %2").arg(nInst + 1).arg(strBody);   // 1 起（R1）
+}
+
 int passingCandidates(const QVector<double>& vecEdgeAmp, double dThreshold) {
     int n = 0;
     for (double d : vecEdgeAmp) if (!std::isnan(d) && std::abs(d) >= dThreshold) ++n;

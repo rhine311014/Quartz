@@ -147,6 +147,7 @@ private slots:
     void onRunToNode();          // 「运行到此」：本地跑到本窗口这个节点（含）为止
     void onPropButton(const QString& strKey);                          // 属性面板 Button 参数：train/editMask/editClutter/inspect/pickImage
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);   // LocalFlowRunner::finished（已在主线程）
+    void onInstanceChosen(int nInst);    // 20260928 ZJH ⑤b P4：用户在「看第几个」里选了一个——只跑那一个看它
     void onSessionStateChanged(bool bActive);                            // 控制器的图上交互开始/结束：禁启工具条
 
 private:
@@ -304,6 +305,14 @@ private:
     // 20260925 ZJH P3 复查 R10：想看哪张输出记**键**（节点.字段），不记序号——光度立体改了输出类型，
     // 这一轮写出的张数一变，序号 1 就从「法线·列分量」变成了「高度场」
     QString m_strOutputWanted;
+    // 20260928 ZJH ⑤b P4（R14）：「看第几个」。m_strInstSource = 本节点所在逐个检测区的源（空 = 不在区里，不出选择）；
+    // m_nInstViewed = 正看第几个（0 起，-1 = 还没跑出个数）；m_bInstPicked = 用户在这个窗口里亲手选过（换目标节点时清）；
+    // m_lstInstOks = 各个的结论（整条跑回来整份换、只跑一个回来只改那一位），选项上的「NG」照它标
+    QString      m_strInstSource;
+    int          m_nInstViewed = -1;
+    bool         m_bInstPicked = false;
+    QVariantList m_lstInstOks;
+    void refreshInstanceChoices(const LocalRunResult& result);   // 试跑回来：按这一轮更新选项与正看哪一个
     void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图
     NodeImageViews currentImageViews() const;   // 20260925 ZJH P3 复查 R10：本节点这一轮能切到哪几张（applyImageView 与切换器回调共用）

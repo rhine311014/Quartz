@@ -47,6 +47,13 @@ struct FlowFooter {
 // 整条才写 OK/NG（工位判定口径）；「运行到此」与单跑只报事实——与 localRunHint 的 Ruling 6 同一条分野
 FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt);
 
+// 20260928 ZJH ⑤b P4（R14）：节点设置窗口「看第几个」的选项文字——「看 #1」…，不合格的补「 · NG」（lstOks 里有值且为假的；
+// 占位与缺位不算）。nCount = 源这一轮找到几个；≤ 0 返回空（收起选择）
+QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks);
+// 20260928 ZJH 选中哪一个：用户在这个窗口里亲手选过（nPicked ≥ 0）且还在范围里 → 照旧；否则第一个不合格的；都合格 / 不知道 → #1（0）。
+// nCount ≤ 0 返回 -1（没有可选的）
+int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked);
+
 // 20260925 ZJH 档位 → 字色。清单结果列、清单底部、节点设置胶囊共用，不在三处各写一个 switch
 inline QColor resultToneColor(ResultTone tone, const ThemeTokens& t) {
     switch (tone) {

@@ -175,11 +175,15 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
     }
     if (vecErr.isEmpty()) {
         // 20260928 ZJH 全部跑成（可能带提示）：每一个的提示都一样 → 原样；否则第一个非空的加序号
+        // 20260928 ZJH ⑤b P4：跳过的个（只跑第 k 个时其余个）的原因不是提示，不参与——原先合并出「#1 本轮只跑第 3 个」挂在节点上
         int nFirst = -1;
         bool bSame = true;
+        const QString* pRef = nullptr;   // 第一个跑了的个的提示：「都一样」拿它比
         for (int i = 0; i < vecPer.size(); ++i) {
+            if (vecPer[i].status == abi::ToolStatus::Skipped) continue;
+            if (!pRef) pRef = &vecPer[i].strErr;
             if (nFirst < 0 && !vecPer[i].strErr.isEmpty()) nFirst = i;
-            if (vecPer[i].strErr != vecPer.first().strErr) bSame = false;
+            if (vecPer[i].strErr != *pRef) bSame = false;
         }
         if (nFirst < 0) return out;   // 都没提示
         out.strErr = bSame ? vecPer[nFirst].strErr : QStringLiteral("#%1 %2").arg(nFirst + 1).arg(vecPer[nFirst].strErr);

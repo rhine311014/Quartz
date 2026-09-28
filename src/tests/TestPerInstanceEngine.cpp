@@ -882,6 +882,7 @@ TEST_CASE("⑤b P4 引擎: 单跑只跑第 k 个——其余个沿用上次、ok
         REQUIRE(pB);
         CHECK(pB->status == ToolStatus::Ok);                        // 跑了的那个说了算（跳过的不参与合并状态）
         CHECK(pB->skipReason == SkipReason::None);
+        CHECK(pB->strErr.isEmpty());                                // 跳过的个的原因不当提示（原先合并出「#1 本轮只跑第 3 个」）
         CHECK(pB->nInstances == 1);                                 // 真跑了 1 个
         const NodeReport* pA = piReport(rep, QStringLiteral("卡尺A"));
         REQUIRE(pA);

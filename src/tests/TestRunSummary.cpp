@@ -169,3 +169,18 @@ TEST_CASE("⑤b P4 胶囊与底栏: 逐个的带个数与 #k；单跑区内目�
         CHECK(flowRunFooter(res, QString()).strText == QStringLiteral("本地只跑了「卡尺」· 12.6 ms（上游沿用上轮）"));
     }
 }
+
+// 20260928 ZJH ⑤b P4（R14）：节点设置窗口「看第几个」——选项 1 起、不合格的标 NG（占位不算）；缺省看第一个不合格的，
+// 用户亲手选过且还在范围里就照旧（整条跑回来不把人拽走），越界 / 没选过退回缺省
+TEST_CASE("⑤b P4 看第几个: 选项 1 起、不合格标 NG；缺省第一个不合格的，亲手选的照旧") {
+    const QVariantList lstOks = {true, QVariant(), false, false};   // #2 是占位（这一轮没跑），#3、#4 不合格
+    CHECK(instanceChoiceLabels(4, lstOks) == QStringList{QStringLiteral("看 #1"), QStringLiteral("看 #2"), QStringLiteral("看 #3 · NG"),
+                                                         QStringLiteral("看 #4 · NG")});
+    CHECK(instanceChoiceLabels(2, {}) == QStringList{QStringLiteral("看 #1"), QStringLiteral("看 #2")});   // 不写 ok 的节点：没有结论
+    CHECK(instanceChoiceLabels(0, lstOks).isEmpty());                                                        // 一个都没有：收起
+    CHECK(instanceChoiceDefault(4, lstOks, -1) == 2);   // 第一个不合格的（占位不算）
+    CHECK(instanceChoiceDefault(4, lstOks, 1) == 1);    // 亲手选的：照旧
+    CHECK(instanceChoiceDefault(4, lstOks, 7) == 2);    // 亲手选的这回没有了：退回缺省
+    CHECK(instanceChoiceDefault(3, {true, true, true}, -1) == 0);   // 都合格：#1
+    CHECK(instanceChoiceDefault(0, lstOks, 1) == -1);   // 没有可选的
+}
