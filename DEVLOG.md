@@ -2,6 +2,14 @@
 
 ## [2026-09-28]
 
+### 09:27 - 交接文档改成完成状态
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 第 00 节改成「② ③ ① ④ ⑤a 全部完成、等用户定推送 / 合并」：⑤a P0–P6 与收尾的提交号与闸门、远端停在 `6c945a2`（① ④ ⑤a 与收尾共 18 个提交没推）、
+  ⑤b / ⑥ 另立项与 ⑤a 本期明确不做的清单、16 位图任务卡、设计稿与取舍记录的新位置（历史节里的 `docs/handoff-wip/` 路径已失效，原文查 `ab3c71d`）、
+  abi v3 与主从同版本升级的纪律、下次会话第一步（问推送 / 合并；推前全新目录从零构建 + 全量 + 节点健康）。
+- **关联功能**: 交接
+
 ### 09:24 - 收尾：设计稿转正、临时目录删除
 - **修改文件**: `docs/handoff-wip/`（删除）；`docs/superpowers/specs/2026-09-27-quartz-refcheck-design.md`、`2026-09-27-quartz-trial-preview-design.md`、`2026-09-27-quartz-result-storage-design.md`、`2026-09-27-quartz-conditional-skip-design.md`、`2026-09-28-quartz-multi-value-design.md`（由 handoff-wip 挪来）、`2026-09-28-quartz-ui-track-rulings.md`（新增）；注释改路径：`docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`、`src/01视觉内核/FlowEngine.h/.cpp`、`ImageWriter.h`、`PersistPolicy.h`、`StorageConfig.h`、`src/10应用/IRunPersist.h`、`src/10应用/存储/DiskJanitor.h`、`PersistService.h`、`RecordStore.h`、`src/tests/TestCondSkip.cpp`
 - **修改类型**: 重构（文档）/ 删除
