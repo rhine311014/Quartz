@@ -32,6 +32,8 @@ vision::RecordPublisher SignalBridge::publisher() {
         // 不是精确推导出的边界）都判定"纪元不可比"，同上面 D10 的超时分支一样落到既有的 0 占位，不新增哨兵
         // 语义。彻底解法是 FrameBuilder 另存一份与 nDoneTsUs 同源的 foundation::nowUs() 采集时刻，写入
         // abi::Frame/RunRecord 需要改结构体，超出本轮"仅收口"范围，留 U1-b/S2 一并做
+        // 20260929 ZJH M9 C2：上面说的「彻底解法」已做——插件相机帧的 nTsUs 改成主机单调时钟（PluginCamera::onFrame），与 nDoneTsUs 同源；
+        // 60 s 闸门保留作防御（外部注入的帧、宿主接口的帧仍可能带别的钟），不再是常态分支
         const qint64 nDelta = rec.nDoneTsUs - rec.nFrameTsUs;
         v.nLatencyUs = (rec.bHasFrame && nDelta >= 0 && nDelta < 60'000'000) ? nDelta : 0;   // 60 s 以外视为纪元不一致
         v.nQueueDropped = rec.queueStats.nDropped;

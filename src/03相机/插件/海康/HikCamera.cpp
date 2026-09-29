@@ -175,7 +175,7 @@ void __stdcall hikImageCallback(unsigned char* pData, MV_FRAME_OUT_INFO_EX* pFra
     // 20260905 ZJH nHostTimeStamp 单位：CameraParams.h 里的注释只写"主机生成的时间戳"，没有标注 ms/us；
     // 按海康官方文档口径（主机侧毫秒计时），×1000 换算成 QuartzRawFrameC::nTsUs 要求的微秒。这是按文档口径
     // 的假设，真机冒烟用例会用连续模式下的帧间隔核对（预期约 1e6/fps 微秒），核对结果写进 Task 7 报告。
-    f.nTsUs       = static_cast<long long>(pFrameInfo->nHostTimeStamp) * 1000;
+    f.nTsUs       = static_cast<long long>(pFrameInfo->nHostTimeStamp) * 1000;   // 20260929 ZJH M9 C2：宿主只把它存进 Frame::nDeviceTsUs，帧龄 / 时延用宿主自己的单调时钟
     f.nLostPacket = pFrameInfo->nLostPacket;
     p->api.onFrame(p->api.pUser, &f);
 }

@@ -1,5 +1,8 @@
 #include "CameraPluginHost.h"
 #include "CameraSpec.h"
+#include "Clock.h"              // 20260929 ZJH M9 C2：foundation::nowUs
+#include "FrameBuilder.h"       // 20260929 ZJH M9 C2：buildFrame
+#include "FrameQueue.h"         // 20260929 ZJH M9 C2：帧龄
 #include "PluginCamera.h"
 #include "Watchdog.h"           // 20260905 ZJH 终审修复波（I2）新用例：断言 Watchdog::instance().snapshot() 里有没有这台相机
 #include <algorithm>             // 20260905 ZJH std::any_of/std::find_if
@@ -166,4 +169,42 @@ TEST_CASE("触发模式下不登记看门狗，连续模式下登记且周期不
     const bool bStillThere = std::any_of(vecAfter.cbegin(), vecAfter.cend(),
         [](const quartz::foundation::Watchdog::WorkerStatus& s) { return s.strName == QStringLiteral("cam:Cam1"); });
     CHECK_FALSE(bStillThere);
+}
+
+// 20260929 ZJH M9 C2（裁定 M9-a，先红后绿）：插件相机帧的 nTsUs 必须是主机单调时钟（回调到达那一刻），相机自己的时间戳另进 nDeviceTsUs。
+// 原先 nTsUs 直接用插件交来的值——海康是 nHostTimeStamp×1000（厂商纪元），队列帧龄、500 ms 过期、长跑判据、端到端时延在真机上全都失准；
+// 假相机一直用单调时钟，用例照不出来。这里让假相机改用 1970 纪元打时间戳，模拟海康
+TEST_CASE("M9 C2 插件相机帧：nTsUs 是主机单调时钟、相机时间戳进 nDeviceTsUs；建帧进队列后帧龄正常") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("DeviceClock"), QStringLiteral("epoch"));   // 假相机用 1970 纪元打时间戳（像海康）
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    const qint64 nBefore = quartz::foundation::nowUs();
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    RawFrame raw;
+    QElapsedTimer timer; timer.start();
+    bool bGot = false;
+    while (timer.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(5);
+    const qint64 nAfter = quartz::foundation::nowUs();
+    REQUIRE(bGot);
+    CHECK(raw.nTsUs >= nBefore);                         // 主机单调时钟：落在取流前后两次 nowUs 之间
+    CHECK(raw.nTsUs <= nAfter);
+    CHECK(raw.nDeviceTsUs > 1600000000000000LL);         // 相机时间戳原样留着（1970 纪元的微秒数，2020 年以后）
+    CHECK(cam.stats().nLastFrameUs >= nBefore);          // 掉线判据用的「最近一帧时刻」也是主机钟（S2-b I2 的口径，C2 起与帧同一个取值）
+    CHECK(cam.stats().nLastFrameUs <= quartz::foundation::nowUs());
+    // 建帧进队列：帧龄按 nTsUs 算，落在 [0, 1 s)；相机时间戳随帧带到 nDeviceTsUs
+    const quartz::abi::FramePtr pFrame = buildFrame(raw, cam.pool(), QStringLiteral("Cam1"), quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(pFrame, strErr.toStdString());
+    CHECK(pFrame->nDeviceTsUs == raw.nDeviceTsUs);
+    std::unique_ptr<FrameQueue> pQueue = makeFrameQueue();
+    REQUIRE(pQueue->push(pFrame));
+    quartz::abi::FramePtr pOut;
+    REQUIRE(pQueue->pop(pOut, 100));                     // 没被当成过期清掉
+    CHECK(pQueue->stats().nExpired == 0u);
+    CHECK(pQueue->stats().nLastAgeUs >= 0);
+    CHECK(pQueue->stats().nLastAgeUs < 1000000);
+    pOut.reset();                                        // 帧先放，块随 HImage 归池
+    cam.stopGrab();
+    cam.close();
 }

@@ -16,7 +16,10 @@ struct RawFrame {
     int     nWidth = 0, nHeight = 0, nChannels = 1;
     quint64 nFrameId = 0;
     qint64  nTsUs = 0;
-    quint64 nPartNo = 0;   // 20260903 ZJH S1：文件夹回放时 1 起单调递增（一张图一件），合成图/真相机为 0 = 未知（件号归 S3 通信层）
+    quint64 nPartNo = 0;
+    // 20260929 ZJH M9 C2（裁定 M9-a）：相机自己的时间戳（插件交来的原值，厂商纪元，海康 = nHostTimeStamp×1000）；
+    // 0 = 来源没有。宿主不拿它算帧龄 / 时延——那些只认上面的 nTsUs（主机单调时钟）
+    qint64  nDeviceTsUs = 0;   // 20260903 ZJH S1：文件夹回放时 1 起单调递增（一张图一件），合成图/真相机为 0 = 未知（件号归 S3 通信层）
 };
 
 // 20260903 ZJH 线程契约（终审 I3、建议 8）——所有实现都按这条写，所有调用方都按这条用：

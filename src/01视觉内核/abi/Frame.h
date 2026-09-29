@@ -16,7 +16,9 @@ struct Frame {
     // SimCamera 成立；插件相机（如海康）这里存的是厂商自己的时间戳，与 nowUs 不同源，纪元不保证一致，
     // 差值可正可负（PluginCamera.cpp:513-520 对同一现象的裁定）。下游要拿 nTsUs 跨相机来源做时延/间隔
     // 计算前，必须先确认这一帧到底来自哪种相机，不能假设它总是 nowUs
-    qint64             nTsUs    = 0;                       // 采集时刻微秒：假相机/SimCamera 是单调时钟 nowUs（Clock.h），插件相机是厂商时间戳，纪元不保证一致
+    // 20260929 ZJH M9 C2（裁定 M9-a）：上面那段说的「插件相机是厂商时间戳」到此为止——插件相机也统一成主机单调时钟（回调到达宿主那一刻），
+    // 厂商时间戳改存末尾的 nDeviceTsUs。帧龄（FrameQueue）、端到端时延（SignalBridge）、帧身份键都用这一个字段
+    qint64             nTsUs    = 0;                       // 采集时刻微秒，主机单调时钟 nowUs（Clock.h）：插件相机 = 回调到达时刻，假相机 / SimCamera / 文件来源同源
     quint64            nPartNo  = 0;                       // 件号，0 表示未知
     QString            strCamera;                          // 相机名
     TriggerSource      source   = TriggerSource::Continuous;
@@ -32,6 +34,9 @@ struct Frame {
     // Frame 久，而池只被 Frame 持有，Frame 一死池就没人管了
     std::shared_ptr<void> pKeepAlive;
     HalconCpp::HImage     hoImage;
+    // 20260929 ZJH M9 C2（裁定 M9-a）：相机自己的时间戳（厂商纪元，海康 = nHostTimeStamp×1000）；0 = 来源没有（假相机 / SimCamera / 文件来源）。
+    // 只追加在末尾：旧算子插件按旧布局读前面的字段不受影响。帧龄、过期、时延一律用 nTsUs，不用它
+    qint64                nDeviceTsUs = 0;
 };
 using FramePtr = std::shared_ptr<const Frame>;
 

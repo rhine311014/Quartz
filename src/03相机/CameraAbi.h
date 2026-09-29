@@ -26,7 +26,7 @@ typedef struct QuartzRawFrameC {
     int                  nHeight;
     int                  nChannels;
     unsigned long long   nFrameId;      // 相机内递增
-    long long            nTsUs;         // 主机时刻，微秒
+    long long            nTsUs;         // 相机侧时间戳，微秒，纪元任意（海康 = nHostTimeStamp×1000）；20260929 ZJH M9 C2：宿主原样存进 Frame::nDeviceTsUs，帧龄 / 时延用宿主自己在回调里取的主机单调时钟
     unsigned int         nLostPacket;   // 本帧丢包数，0 表示完整
 } QuartzRawFrameC;
 

@@ -76,6 +76,7 @@ abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::
     pFrame->nFrameId   = raw.nFrameId;
     pFrame->nPartNo    = raw.nPartNo;   // 20260903 ZJH S1 文件夹回放：件号随 RawFrame 带进 Frame，合成图/真相机仍为 0
     pFrame->nTsUs      = raw.nTsUs;
+    pFrame->nDeviceTsUs = raw.nDeviceTsUs;   // 20260929 ZJH M9 C2：相机自己的时间戳随帧带着（不拿来算帧龄）
     pFrame->strCamera  = strCamera;
     pFrame->source     = source;
     // 20260914 ZJH HC9：0 表示「未知」（Frame.h 的约定），与不传这个参数时完全一样。

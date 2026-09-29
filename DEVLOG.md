@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 13:10 - 插件相机帧龄改用主机钟（M9 C2）
+- **修改文件**: `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/CameraAbi.h`, `src/01视觉内核/abi/Frame.h`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/海康/HikCamera.cpp`, `src/07适配层/SignalBridge.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/验收记录-S2a.md`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 修改（先红后绿）
+- **修改内容**: 相机块 C2 + C0 里不用相机的两件。
+  ① 插件回调原先把插件交来的时间戳直接当帧的 `nTsUs`——海康是 `nHostTimeStamp×1000`（1970 纪元），而队列帧龄、500 ms 过期、端到端时延都拿它与主机单调时钟相减：
+     用例用假相机的「纪元」时间戳模式（新 feature `DeviceClock=epoch`）复现出帧龄 -1.79e15 µs（永不过期、统计全乱）。
+     改为回调到达时取一次主机单调时钟作 `nTsUs`（掉线判据的「最近一帧时刻」用同一个取值），插件那份原样存进新字段 `nDeviceTsUs`（`RawFrame` 与 `abi::Frame` 末尾各加一个，只追加）；
+     勘察确认 `nTsUs` 的全部使用方要的都是主机钟，于是设计裁定 M9-a 改为「统一 nTsUs、另存厂商时间戳」，比另加主机时刻字段更干净；时延 60 s 闸门保留作防御。
+  ② `quartz_cam_fake`（与找到 SDK 时的 `quartz_cam_hik`）进 `quartz_tests` 依赖：干净目录只建测试目标时缺假相机插件，整链用例会假红。
+  ③ S2-a 清单的 `-tc="真机*"` 改 `-ts=hik_real --no-skip`：中文用例名过滤在 Windows 上一例都匹配不到、退出码却是 0。
+  闸门：先红 3 处（帧时刻、相机时间戳、队列帧龄）；变异 muts_c2 4 条全红；全目标构建 0 错误 0 警告；全量 1538 例 / 34007 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C2 / C0
+
 ### 12:48 - 相机块设计（M9 C0–C7）
 - **修改文件**: `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（新增）, `HANDOFF.md`
 - **修改类型**: 新增（设计）

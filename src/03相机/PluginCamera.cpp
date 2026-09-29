@@ -493,14 +493,19 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
         log(3, "onFrame: pData 不属于本池，插件违反了 C-ABI 契约");   // 3 = Error，见 log() 的级别映射
         return;   // 20260904 ZJH 反查不到就没有块可归还，只能记日志
     }
+    // 20260929 ZJH M9 C2（裁定 M9-a）：到达时刻取一次主机单调时钟——帧龄、队列过期、端到端时延、下面的掉线判据共用这一只钟。
+    // 原先 raw.nTsUs 直接用插件交来的时间戳：海康是 nHostTimeStamp×1000（厂商纪元），与 nowUs() 纪元不同，
+    // 队列算出的帧龄是 -10^15 量级（永不过期、统计全乱），长跑判据与时延都失准。插件那份原样留在 nDeviceTsUs
+    const qint64 nHostUs = foundation::nowUs();
     RawFrame raw;
-    raw.pBlock    = pBlock;
-    raw.nWidth    = pFrame->nWidth;
-    raw.nHeight   = pFrame->nHeight;
-    raw.nChannels = pFrame->nChannels;
-    raw.nFrameId  = pFrame->nFrameId;
-    raw.nTsUs     = pFrame->nTsUs;
-    raw.nPartNo   = 0;   // 20260904 ZJH 真相机/插件相机没有「文件夹回放件号」的概念，恒为 0（RawFrame 定义处注释）
+    raw.pBlock      = pBlock;
+    raw.nWidth      = pFrame->nWidth;
+    raw.nHeight     = pFrame->nHeight;
+    raw.nChannels   = pFrame->nChannels;
+    raw.nFrameId    = pFrame->nFrameId;
+    raw.nTsUs       = nHostUs;          // 主机单调时钟（回调到达那一刻）
+    raw.nDeviceTsUs = pFrame->nTsUs;    // 相机自己的时间戳，原值
+    raw.nPartNo     = 0;   // 20260904 ZJH 真相机/插件相机没有「文件夹回放件号」的概念，恒为 0（RawFrame 定义处注释）
     if (!m_spsc.push(std::move(raw))) {
         // 20260904 ZJH push 失败（SPSC 满）必须把块归还，否则这个块永远漏在外面，池会被逐渐耗干直到 acquireBlock
         // 一直返回空——这条路径不做，上面「池被占满时计丢帧而不是崩」那条用例会在跑得更久之后开始误报池泄漏
@@ -516,9 +521,8 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     // 判据要么永远不触发（真断线判不出来），要么算出一个巨大的正差值把健康相机判成永远静默、卡进重连死循环。
     // 本字段的用途在 PluginCamera.h 的注释里写得很清楚：「最近一帧的主机时刻，S2-b 的掉线判据要用」——
     // 既然是给 S2-b 判据用的，就必须与判据自己取时刻的方式（foundation::nowUs()）同源，不能是厂商自己的计时。
-    // 帧本身携带的厂商时间戳继续原样走 RawFrame::nTsUs（上面 raw.nTsUs = pFrame->nTsUs 那行不受影响），
-    // 那是给下游做帧间隔分析等用途的，跟这里"判断相机是否还活着"是两件事，不能混用同一份存储
-    m_nLastFrameUs.store(foundation::nowUs(), std::memory_order_relaxed);
+    // 20260929 ZJH M9 C2：帧本身的 nTsUs 如今也是这只钟（上面的 nHostUs），厂商时间戳改走 RawFrame::nDeviceTsUs；这里与帧用同一个取值
+    m_nLastFrameUs.store(nHostUs, std::memory_order_relaxed);
 }
 
 void PluginCamera::log(int nLevel, const char* szMsg) {

@@ -53,3 +53,10 @@ add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)
 add_dependencies(quartz_tests quartz_tool_deblur)
 # 20260927 ZJH ④ 条件节点：引擎门控用例与 TestCondition 都要真插件，只编 quartz_tests 也得带上（README 检查清单第 4 条）
 add_dependencies(quartz_tests quartz_tool_condition)
+# 20260929 ZJH M9 C0：相机插件同样只编 quartz_tests 也要带上——TestPluginCamera / TestCameraSupervisor 等整链用例靠假相机插件，
+# 干净目录只建测试目标时缺它就是 REQUIRE(pVt) 假红（与上面算子表同一类缺口）；海康插件只在找到 MVS SDK 时才有目标，
+# 真机用例（-ts=hik_real --no-skip）要它
+add_dependencies(quartz_tests quartz_cam_fake)
+if(TARGET quartz_cam_hik)
+    add_dependencies(quartz_tests quartz_cam_hik)
+endif()

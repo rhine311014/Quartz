@@ -27,6 +27,8 @@ struct FakeCam {
                                           // softTrigger 调用线程也在 produceOne"同时发生，两个线程一起摸同一条单生产者 SPSC
     int                 nHeight = 48;    // 20260904 ZJH 同上
     double              dFps    = 50.0;
+    // 20260929 ZJH M9 C2：时间戳用哪只钟——false = 单调时钟（缺省，原行为）；true = 1970 纪元（system_clock），模拟海康 nHostTimeStamp 那种厂商纪元
+    std::atomic<bool>   bEpochClock{false};
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
 };
 
@@ -36,6 +38,12 @@ std::atomic<bool> g_bFailNextOpen{false};
 long long nowUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// 20260929 ZJH M9 C2：1970 纪元的微秒数，给「DeviceClock=epoch」用
+long long epochUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
 // 20260904 ZJH 产一帧：取块、填渐变、交出去。池空（acquireBlock 返回 NULL）时直接返回，
@@ -56,7 +64,7 @@ void produceOne(FakeCam* p) {
                     static_cast<int>((r + nId) & 0xFF), static_cast<size_t>(p->nWidth));
     QuartzRawFrameC f{};
     f.pData = pBlock; f.nWidth = p->nWidth; f.nHeight = p->nHeight; f.nChannels = 1;
-    f.nFrameId = nId; f.nTsUs = nowUs(); f.nLostPacket = 0;
+    f.nFrameId = nId; f.nTsUs = p->bEpochClock.load() ? epochUs() : nowUs(); f.nLostPacket = 0;   // 20260929 ZJH M9 C2：可选纪元时间戳
     if (p->api.onFrame) p->api.onFrame(p->api.pUser, &f);
 }
 
@@ -122,6 +130,7 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     if (strName == "Width")           { p->nWidth  = std::atoi(szValue); return 0; }
     if (strName == "Height")          { p->nHeight = std::atoi(szValue); return 0; }
     if (strName == "AcquisitionFrameRate") { p->dFps = std::atof(szValue); return 0; }
+    if (strName == "DeviceClock")     { p->bEpochClock.store(strValue == "epoch"); return 0; }   // 20260929 ZJH M9 C2：steady / epoch
     quartzCamCopyStr(pErr, nErrBytes, "unknown feature");
     return 3;
 }
