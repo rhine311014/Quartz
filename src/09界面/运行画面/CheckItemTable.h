@@ -25,6 +25,7 @@ public:
     void setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors);
     void setNodeFilter(const QString& strNode);
     // 20260907 ZJH 用 checkItemRows() 重新格式化并重刷整表；NG 行底色 tokens.colorNg 淡化、缺值行 colorMissing
+    // （20260929 ZJH P5d：提示行 colorWarnFill 淡化）
     // 淡化，文字统一 colorText。构造时已连了 Theme::changed，外部通常不用手动调，仅在需要强制刷一次时用
     void rebuild();
     // 20260915 ZJH M8-T2（U-17）：允许双击「合格范围」列改这一项的上下限。本表仍不认识 Solution——只把"用户想改

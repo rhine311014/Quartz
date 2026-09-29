@@ -33,6 +33,9 @@ QString formatRange(double dMin, double dMax, const QString& strUnit) {
 
 namespace {
 
+// 20260929 ZJH P5d（表达式判定 裁定 P5-l / P5-o）：提示 = 合格且标了提示（NG 压过提示）；值是 NaN 的提示项（算不出）也是提示
+bool itemWarns(const abi::CheckItem& ci) { return ci.bOk && ci.bWarn; }
+
 // 20260928 ZJH ⑤b P3b：原 checkItemRows 的单项格式化原样抽出（逐个展开的行与不是逐个的行共用），序号由调用方给
 CheckItemRow plainRow(const abi::CheckItem& ci, int i, int nIndex) {
     CheckItemRow row;
@@ -52,11 +55,17 @@ CheckItemRow plainRow(const abi::CheckItem& ci, int i, int nIndex) {
     row.strRange = formatRange(ci.dMin, ci.dMax, ci.strUnit);
     // 20260906 ZJH 判定文本：缺值一律 NG（哪怕算子误把 bOk 置 true，也不能显示 OK——NaN 永远不算合格）
     row.strVerdict = (ci.bOk && !bMissing) ? QStringLiteral("OK") : QStringLiteral("NG");
+    // 20260929 ZJH P5d：提示项琥珀一态、判定写「提示」——算不出的（NaN）也是提示：它不改结论，写 NG 是说假话
+    if (itemWarns(ci)) {
+        row.state = CheckRowState::Warn;
+        row.strVerdict = QStringLiteral("提示");
+    }
     return row;
 }
 
 // 20260928 ZJH ⑤b P3b：合格 = 值不是 NaN 且判合格（与上面「缺值一律 NG」同一口径）
-bool itemPasses(const abi::CheckItem& ci) { return ci.bOk && !std::isnan(ci.dValue); }
+// 20260929 ZJH P5d：这里的「合格」是干净的合格——提示项另算（itemWarns），不折进「合格」那一行、不进实测范围
+bool itemPasses(const abi::CheckItem& ci) { return ci.bOk && !ci.bWarn && !std::isnan(ci.dValue); }
 
 // 20260928 ZJH ⑤b P3b：不合格的程度（挑最差用，大 = 更差）：缺值最差；其次超出限值多少（不限的一侧不算）；在限内却被判不合格的记 0
 double badness(const abi::CheckItem& ci) {
@@ -108,11 +117,18 @@ QVector<CheckItemGroup> groupCheckItems(const QVector<abi::CheckItem>& vecItems,
     // 合格数、合格项的最小最大、最差那一项
     for (CheckItemGroup& g : vecGroups) {
         double dWorstBad = -1.0;   // 目前最差的程度（不合格的至少是 0）
+        int nClean = 0;            // 20260929 ZJH P5d：干净合格的个数（实测范围只算它们）
         for (int i : g.vecIndex) {
             const abi::CheckItem& ci = vecItems[i];
+            if (itemWarns(ci)) {   // 20260929 ZJH P5d（裁定 P5-l / P5-o）：提示算合格（结论不变），另记个数；不进实测范围、不当最差
+                ++g.nOk;
+                ++g.nWarn;
+                continue;
+            }
             if (itemPasses(ci)) {
-                g.dLo = g.nOk == 0 ? ci.dValue : std::min(g.dLo, ci.dValue);
-                g.dHi = g.nOk == 0 ? ci.dValue : std::max(g.dHi, ci.dValue);
+                g.dLo = nClean == 0 ? ci.dValue : std::min(g.dLo, ci.dValue);
+                g.dHi = nClean == 0 ? ci.dValue : std::max(g.dHi, ci.dValue);
+                ++nClean;
                 ++g.nOk;
                 continue;
             }
@@ -149,7 +165,9 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
             rows.push_back(row);
         }
         // 20260928 ZJH ⑤b P3b：合格的折成一行，值写实测范围；双击改限指向第一个合格的（限值各个共用）
-        if (g.nOk > 0) {
+        // 20260929 ZJH P5d：折的只是干净合格的（提示项在上面已逐个展开）
+        const int nClean = g.nOk - g.nWarn;
+        if (nClean > 0) {
             int nFirstOk = -1;
             for (int i : g.vecIndex) {
                 if (itemPasses(vecItems[i])) { nFirstOk = i; break; }
@@ -158,8 +176,8 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
             CheckItemRow row;
             row.nItemIndex = nFirstOk;
             row.strIndex = QString::number(nIndex++);
-            row.strName = g.nOk == g.vecIndex.size() ? QStringLiteral("%1（%2 个全部合格）").arg(g.strName).arg(g.nOk)
-                                                     : QStringLiteral("%1（其余 %2 个合格）").arg(g.strName).arg(g.nOk);
+            row.strName = nClean == g.vecIndex.size() ? QStringLiteral("%1（%2 个全部合格）").arg(g.strName).arg(nClean)
+                                                      : QStringLiteral("%1（其余 %2 个合格）").arg(g.strName).arg(nClean);
             row.strValue = rangeText(g.dLo, g.dHi, ci.strUnit);
             row.strRange = formatRange(ci.dMin, ci.dMax, ci.strUnit);
             row.strVerdict = QStringLiteral("OK");
@@ -209,7 +227,10 @@ QString checkItemSummary(const QVector<abi::CheckItem>& vecItems, const QString&
         }
         const QString strHead = QStringLiteral("%1（%2 个）").arg(g.strName).arg(g.vecIndex.size());
         if (g.nWorst < 0) {   // 都合格：实测范围
-            lstParts << QStringLiteral("%1%2 OK").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit));
+            // 20260929 ZJH P5d：有提示时带「N 个提示」；全是提示就没有合格范围可写
+            if (g.nWarn == 0) lstParts << QStringLiteral("%1%2 OK").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit));
+            else if (g.nOk > g.nWarn) lstParts << QStringLiteral("%1%2 OK，%3 个提示").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit)).arg(g.nWarn);
+            else lstParts << QStringLiteral("%1%2 个提示").arg(strHead).arg(g.nWarn);
             continue;
         }
         const abi::CheckItem& worst = vecItems[g.nWorst];   // 有不合格：点名最差的那一个
@@ -264,7 +285,8 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
         QVector<int> vecA, vecC, vecF, vecOther;   // Other = 逐个的不合格行与 B
         for (int r = 0; r < rows.size(); ++r) {
             const abi::CheckItem* pItem = itemOf(r);
-            if (!pItem || pItem->strNode != err.strNode || rows[r].state == CheckRowState::Ok) continue;
+            // 20260929 ZJH P5d（裁定 P5-o）：提示行不是不合格行——不当代表行、不收、不挂节点原因
+            if (!pItem || pItem->strNode != err.strNode || rows[r].state == CheckRowState::Ok || rows[r].state == CheckRowState::Warn) continue;
             if (pItem->nInstance >= 0) vecOther << r;                                  // 逐个的：照 ⑤b 原样
             else if (rows[r].state == CheckRowState::Ng) vecA << r;                    // 量出来了、超差
             else if (pItem->strNote.isEmpty()) vecC << r;                              // 缺值、没有自己的说明

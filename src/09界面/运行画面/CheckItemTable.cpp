@@ -103,6 +103,9 @@ void CheckItemTable::rebuild() {
     colorNgBg.setAlpha(nAlpha);
     QColor colorMissingBg = t.colorMissing;
     colorMissingBg.setAlpha(nAlpha);
+    // 20260929 ZJH P5d：提示行琥珀底（同一个淡化口径；琥珀填充色与 NG / 缺值一样是给「底」用的那一套）
+    QColor colorWarnBg = t.colorWarnFill;
+    colorWarnBg.setAlpha(nAlpha);
 
     // 20260907 ZJH 找/建一个单元格、写文字、统一上前景色：前景色每次都显式写 colorText（不依赖 QSS 的
     // QTableWidget 默认色），避免以后某个选中态/焦点态的 QSS 规则改了前景色而这张表没跟着变
@@ -130,6 +133,7 @@ void CheckItemTable::rebuild() {
         case CheckRowState::Ng:      brushBg = QBrush(colorNgBg); break;
         case CheckRowState::Missing: brushBg = QBrush(colorMissingBg); break;
         case CheckRowState::Ok:      brushBg = QBrush(); break;
+        case CheckRowState::Warn:    brushBg = QBrush(colorWarnBg); break;   // 20260929 ZJH P5d：提示（P5d 起四选一）
         }
         setCell(i, 0, row.strIndex, brushBg);
         setCell(i, 1, row.strName, brushBg);

@@ -2,6 +2,17 @@
 
 ## [2026-09-29]
 
+### 22:39 - 检查项表的提示一态（P5d-2）
+- **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h/.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第四段的显示层前一半（设计 §1 P5d-2，裁定 P5-o）。
+  ① 检查项行加「提示」一态（`CheckRowState::Warn`，判定写「提示」）：合格且标了提示的项——算不出的（值 NaN）也写「提示」不写「NG」；NG 压过提示；
+  ② 逐个的组：提示算合格（结论不变）但逐个展开，不折进「合格」、不进实测范围、不当最差；组里另记提示个数，预览条摘要带「N 个提示」，全是提示时不写合格范围；
+  ③ 一个根因一行红的分类里提示行不算不合格行：不当代表行、不收、节点原因不挂上去；
+  ④ 检查项表提示行琥珀底（与 NG / 缺值同一个淡化口径）。检查项表、历史回看、预览条共用这一份行格式化。
+  闸门：先红 3 例 10 处；变异 11 条全红（其中 1 条撞 Debug 断言框挂住、超时记红——变异破坏了「有干净合格才折叠」的前提，是变异自己的产物；表格着色没有单元测试——测试程序是 QCoreApplication，P5e 冒烟截图时核）；全目标构建 0 错误 0 警告；全量 1637 例 0 失败（36176 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 提示级 / 运行画面检查项表
+
 ### 21:46 - 检查项加提示标志（P5d-1）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,
   `src/tests/TestCalc.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
