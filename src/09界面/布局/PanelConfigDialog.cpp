@@ -12,36 +12,36 @@
 namespace quartz::ui {
 
 PanelConfigDialog::PanelConfigDialog(const PanelCatalog& catalog, QWidget* pParent) : QDialog(pParent), m_catalog(catalog) {
-    setWindowTitle(QStringLiteral("添加控件"));
+    setWindowTitle(tr("添加控件"));
     setModal(true);
     auto* pForm = new QFormLayout(this);
     m_pKind = new QComboBox(this);
     for (const QString& strKind : instanceKinds()) m_pKind->addItem(kindTitle(strKind), strKind);
-    pForm->addRow(QStringLiteral("种类"), m_pKind);
+    pForm->addRow(tr("种类"), m_pKind);
 
     m_pStation = new QComboBox(this);
     m_pStation->setEditable(true);
     m_pStation->addItems(m_catalog.stations);
-    m_pLblStation = new QLabel(QStringLiteral("工位"), this);
+    m_pLblStation = new QLabel(tr("工位"), this);
     pForm->addRow(m_pLblStation, m_pStation);
 
     m_pSource = new QComboBox(this);
     m_pSource->setEditable(true);
-    m_pLblSource = new QLabel(QStringLiteral("结果键"), this);
+    m_pLblSource = new QLabel(tr("结果键"), this);
     pForm->addRow(m_pLblSource, m_pSource);
 
     m_pAction = new QComboBox(this);
     for (BoundAction a : allActions()) m_pAction->addItem(actionTitle(a), actionKey(a));
-    m_pLblAction = new QLabel(QStringLiteral("动作"), this);
+    m_pLblAction = new QLabel(tr("动作"), this);
     pForm->addRow(m_pLblAction, m_pAction);
 
     m_pLabel = new QLineEdit(this);
-    m_pLabel->setPlaceholderText(QStringLiteral("留空按「工位 · 结果键」/ 动作名"));
-    pForm->addRow(QStringLiteral("标题"), m_pLabel);
+    m_pLabel->setPlaceholderText(tr("留空按「工位 · 结果键」/ 动作名"));
+    pForm->addRow(tr("标题"), m_pLabel);
 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("添加"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("添加"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     pForm->addRow(pButtons);
@@ -62,9 +62,9 @@ void PanelConfigDialog::refreshFields() {
     // 20260915 ZJH 来源键列表跟工位走；指示灯多一项「（整个工位的判定）」= 空键。手填的文字保留
     const QString strKeep = m_pSource->currentText();
     m_pSource->clear();
-    if (strKind == QLatin1String(PanelId::kIndicator)) m_pSource->addItem(QStringLiteral("（整个工位的判定）"), QString());
+    if (strKind == QLatin1String(PanelId::kIndicator)) m_pSource->addItem(tr("（整个工位的判定）"), QString());
     for (const QString& s : m_catalog.sources.value(m_pStation->currentText())) m_pSource->addItem(s, s);
-    if (!strKeep.isEmpty() && m_pSource->findText(strKeep) < 0 && strKeep != QStringLiteral("（整个工位的判定）")) m_pSource->setEditText(strKeep);
+    if (!strKeep.isEmpty() && m_pSource->findText(strKeep) < 0 && strKeep != tr("（整个工位的判定）")) m_pSource->setEditText(strKeep);
 }
 
 QString PanelConfigDialog::kind() const {

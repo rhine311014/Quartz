@@ -2,6 +2,18 @@
 
 ## [2026-09-30]
 
+### 01:57 - 工具目录等七块迁英文（P6e）
+- **修改文件**: `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具目录/ToolPicker.cpp`, `src/09界面/图集/ImageSetPanel.cpp`, `src/09界面/布局/{LayoutEditor,LayoutSet,PanelConfigDialog,ScreenLayout}.cpp`,
+  `src/09界面/设置导航/SetupSteps.cpp`, `src/09界面/统计/{SpcChart,SpcGroups,SpcMath,SpcPanel}.cpp`, `src/09界面/图像视图/{ViewToolBar,ImagePyramid,GlImageView}.cpp`,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第五段（设计 §1 P6e、§3）。七个目录的界面文字包进翻译调用，新增 384 条英文、另 30 条按原文复用（18 条按语境改写）；`check` 缺省范围加上这七个目录（0 处漏包）。
+  工具目录：静态表存中文原文（显示名 / 说明 / 别名写成 QStringLiteral(QT_TRANSLATE_NOOP(...))，不钉语言），info / all / byPurpose / search 按当时界面语言译后交出，搜索中英都认；
+  新建节点缺省名随界面语言（P6-f，插件「图像源.image」缺省只在没连线时起作用、连线即改绑）；只进日志的报错原因标 skip 留中文；SPC 对比表表头去掉函数内 static。
+  闸门：TestI18n 加一例；变异 3 条全红（info 不译 / all 不译 / 搜索只认原文）；英文冒烟（离屏）：工具箱 / 添加工具 / 图集 / 五步导航 / SPC / 界面编辑各截一张，可见中文只剩方案 / 工位 / 节点名；
+  全目标构建 0 错误 0 警告；全量 1656 例 0 失败（36447 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 工具目录 / 图集 / 布局 / 统计 / 图像视图
+
 ### 01:32 - 流程编辑器迁英文（P6d）
 - **修改文件**: `src/09界面/编辑器/` 下 20 个文件（EditorKeys.h / EditorToolBar / FieldPicker / FieldPickerDialog / FlowCanvas / FlowCanvasModel / FlowClipboard / FlowCommands /
   FlowEditController.h/.cpp / FlowListRows / FlowListView / FlowReorder / NodeAlign / NodeItem / NodeResultView / PreviewStrip / RegionEditSession / RunSummary / ToolBox）,

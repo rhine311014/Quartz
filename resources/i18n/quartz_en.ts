@@ -1897,6 +1897,109 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ImageSetPanel</name>
+        <message>
+            <source>图集目录（png/bmp/jpg/tif；子目录 OK/NG 或文件名前缀 OK_/NG_ 当原判定）</source>
+            <translation>Image set folder (png/bmp/jpg/tif; subfolders OK/NG or file name prefixes OK_/NG_ give the original verdict)</translation>
+        </message>
+        <message>
+            <source>选目录…</source>
+            <translation>Choose Folder…</translation>
+        </message>
+        <message>
+            <source>模拟运行</source>
+            <translation>Simulate</translation>
+        </message>
+        <message>
+            <source>文件</source>
+            <translation>File</translation>
+        </message>
+        <message>
+            <source>原判定</source>
+            <translation>Original</translation>
+        </message>
+        <message>
+            <source>现判定</source>
+            <translation>Now</translation>
+        </message>
+        <message>
+            <source>耗时</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>变化</source>
+            <translation>Change</translation>
+        </message>
+        <message>
+            <source>双击一行：拿这张图打开节点设置窗口（工具调整导航）</source>
+            <translation>Double-click a row: open the node setup window with that image (tool tuning)</translation>
+        </message>
+        <message>
+            <source>选一个图集目录，再点「模拟运行」</source>
+            <translation>Choose an image set folder, then click "Simulate"</translation>
+        </message>
+        <message>
+            <source>这个目录里没有图片</source>
+            <translation>No images in this folder</translation>
+        </message>
+        <message>
+            <source>%1 张图，其中 %2 张带原判定；点「模拟运行」对比</source>
+            <translation>%1 images, %2 with an original verdict; click "Simulate" to compare</translation>
+        </message>
+        <message>
+            <source>选择图集目录</source>
+            <translation>Choose Image Set Folder</translation>
+        </message>
+        <message>
+            <source>正在停…</source>
+            <translation>Stopping…</translation>
+        </message>
+        <message>
+            <source>当前工位没有流程，先去编辑流程</source>
+            <translation>The current station has no flow; edit the flow first</translation>
+        </message>
+        <message>
+            <source>执行器正忙，稍后再试</source>
+            <translation>The executor is busy; try again later</translation>
+        </message>
+        <message>
+            <source>失败</source>
+            <translation>Failed</translation>
+        </message>
+        <message>
+            <source>一致</source>
+            <translation>Same</translation>
+        </message>
+        <message>
+            <source>误判 %1→%2</source>
+            <translation>Misjudged %1→%2</translation>
+        </message>
+        <message>
+            <source>%1跑了 %2 / %3 张：OK %4，NG %5</source>
+            <translation>%1Ran %2 / %3 images: OK %4, NG %5</translation>
+        </message>
+        <message>
+            <source>已停止。</source>
+            <translation>Stopped. </translation>
+        </message>
+        <message>
+            <source>，读图/执行失败 %1</source>
+            <translation>, read / run failed %1</translation>
+        </message>
+        <message>
+            <source>；带原判定 %1 张，误判 %2 张</source>
+            <translation>; %1 with an original verdict, %2 misjudged</translation>
+        </message>
+        <message>
+            <source>。改一个参数再跑一遍，看误判数变不变；双击一行去设置窗口调那一张</source>
+            <translation>. Change a parameter and run again to see whether the misjudgments change; double-click a row to tune that image in the setup window</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::JudgeMath</name>
         <message>
             <source>这一项没有可改的上下限参数</source>
@@ -2128,6 +2231,104 @@ Connection status appears here after starting</translation>
         <message>
             <source>百分比（%）</source>
             <translation>Percent (%)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LayoutEditor</name>
+        <message>
+            <source>界面编辑</source>
+            <translation>Layout Editing</translation>
+        </message>
+        <message>
+            <source>正在编辑</source>
+            <translation>Editing</translation>
+        </message>
+        <message>
+            <source>操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套</source>
+            <translation>Operator screen: shown when nobody is logged in; Engineer screen: switched to automatically when an engineer / administrator logs in</translation>
+        </message>
+        <message>
+            <source>从另一套复制</source>
+            <translation>Copy from the Other</translation>
+        </message>
+        <message>
+            <source>把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）</source>
+            <translation>Copy the whole arrangement of the other screen into this one (this screen's arrangement is overwritten)</translation>
+        </message>
+        <message>
+            <source>已把「%1」的摆法复制到「%2」</source>
+            <translation>Copied the arrangement of "%1" to "%2"</translation>
+        </message>
+        <message>
+            <source>显示哪些面板</source>
+            <translation>Panels to show</translation>
+        </message>
+        <message>
+            <source>恢复出厂布局</source>
+            <translation>Restore Factory Layout</translation>
+        </message>
+        <message>
+            <source>已恢复出厂布局</source>
+            <translation>Factory layout restored</translation>
+        </message>
+        <message>
+            <source>添加控件…</source>
+            <translation>Add Widget…</translation>
+        </message>
+        <message>
+            <source>删除控件</source>
+            <translation>Delete Widget</translation>
+        </message>
+        <message>
+            <source>加不进去：%1</source>
+            <translation>Cannot add: %1</translation>
+        </message>
+        <message>
+            <source>已添加「%1」，拖它调整位置与大小</source>
+            <translation>Added "%1"; drag it to adjust position and size</translation>
+        </message>
+        <message>
+            <source>已删除控件</source>
+            <translation>Widget deleted</translation>
+        </message>
+        <message>
+            <source>拖动方块摆位置，拖右下角改大小；落点会吸到格子上</source>
+            <translation>Drag a block to move it, drag its lower-right corner to resize; it snaps to the grid</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>放不下：%1</source>
+            <translation>Does not fit: %1</translation>
+        </message>
+        <message>
+            <source>「%1」勾不出来：%2</source>
+            <translation>"%1" cannot be shown: %2</translation>
+        </message>
+        <message>
+            <source>「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置</source>
+            <translation>The old place of "%1" is taken, so it was put in free space — drag it to adjust size and position</translation>
+        </message>
+        <message>
+            <source>正在编辑「%1」</source>
+            <translation>Editing "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LayoutSet</name>
+        <message>
+            <source>操作员画面</source>
+            <translation>Operator Screen</translation>
+        </message>
+        <message>
+            <source>工程师画面</source>
+            <translation>Engineer Screen</translation>
         </message>
     </context>
     <context>
@@ -3495,6 +3696,49 @@ Reference warning: %1</translation>
         <message>
             <source>已保存 %1 个输出字段（输出分配接通后生效）</source>
             <translation>Saved %1 output fields (effective once output assignment is connected)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::PanelConfigDialog</name>
+        <message>
+            <source>添加控件</source>
+            <translation>Add Widget</translation>
+        </message>
+        <message>
+            <source>种类</source>
+            <translation>Kind</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>结果键</source>
+            <translation>Result key</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>留空按「工位 · 结果键」/ 动作名</source>
+            <translation>Leave empty to use "station · result key" / the action name</translation>
+        </message>
+        <message>
+            <source>标题</source>
+            <translation>Title</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>（整个工位的判定）</source>
+            <translation>(verdict of the whole station)</translation>
         </message>
     </context>
     <context>
@@ -5047,6 +5291,93 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ScreenLayout</name>
+        <message>
+            <source>工位画面</source>
+            <translation>Station Views</translation>
+        </message>
+        <message>
+            <source>判定块</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>检查项</source>
+            <translation>Check Items</translation>
+        </message>
+        <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>SPC 图</source>
+            <translation>SPC Chart</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>工位节点栏</source>
+            <translation>Station Nodes</translation>
+        </message>
+        <message>
+            <source>报警</source>
+            <translation>Alarms</translation>
+        </message>
+        <message>
+            <source>日志</source>
+            <translation>Log</translation>
+        </message>
+        <message>
+            <source>历史</source>
+            <translation>History</translation>
+        </message>
+        <message>
+            <source>数值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>指示灯</source>
+            <translation>Indicator</translation>
+        </message>
+        <message>
+            <source>按钮</source>
+            <translation>Button</translation>
+        </message>
+        <message>
+            <source>单工位画面</source>
+            <translation>Single Station View</translation>
+        </message>
+        <message>
+            <source>面板至少要占 1 × 1 格</source>
+            <translation>A panel must take at least 1 × 1 cell</translation>
+        </message>
+        <message>
+            <source>超出屏幕范围（%1 × %2 格）</source>
+            <translation>Outside the screen (%1 × %2 cells)</translation>
+        </message>
+        <message>
+            <source>与「%1」重叠了</source>
+            <translation>Overlaps "%1"</translation>
+        </message>
+        <message>
+            <source>没有「%1」这块面板</source>
+            <translation>No panel "%1"</translation>
+        </message>
+        <message>
+            <source>屏幕上一格空地都没有了，先把别的面板缩小或隐藏</source>
+            <translation>No free cell left on the screen; shrink or hide other panels first</translation>
+        </message>
+        <message>
+            <source>没有「%1」这种控件</source>
+            <translation>No widget kind "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是内建面板，只能隐藏不能删</source>
+            <translation>"%1" is a built-in panel; it can only be hidden, not deleted</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::SettingsDialog</name>
         <message>
             <source>系统设置</source>
@@ -5131,6 +5462,213 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SetupSteps</name>
+        <message>
+            <source>① 方案</source>
+            <translation>① Recipe</translation>
+        </message>
+        <message>
+            <source>② 取图</source>
+            <translation>② Image</translation>
+        </message>
+        <message>
+            <source>③ 流程</source>
+            <translation>③ Flow</translation>
+        </message>
+        <message>
+            <source>④ 判定</source>
+            <translation>④ Judge</translation>
+        </message>
+        <message>
+            <source>⑤ 输出</source>
+            <translation>⑤ Output</translation>
+        </message>
+        <message>
+            <source>当前方案已载入</source>
+            <translation>Current recipe loaded</translation>
+        </message>
+        <message>
+            <source>先新建或打开一份方案</source>
+            <translation>Create or open a recipe first</translation>
+        </message>
+        <message>
+            <source>先在第 ① 步选好方案</source>
+            <translation>Choose a recipe in step ① first</translation>
+        </message>
+        <message>
+            <source>图像来源已就绪</source>
+            <translation>Image source ready</translation>
+        </message>
+        <message>
+            <source>选相机或文件夹作为图像来源</source>
+            <translation>Choose a camera or folder as the image source</translation>
+        </message>
+        <message>
+            <source>先在第 ② 步把图配出来</source>
+            <translation>Set up the image in step ② first</translation>
+        </message>
+        <message>
+            <source>已有 %1 个工具</source>
+            <translation>%1 tools so far</translation>
+        </message>
+        <message>
+            <source>按目的添加第一个工具</source>
+            <translation>Add the first tool by purpose</translation>
+        </message>
+        <message>
+            <source>先让流程跑一轮，才有实测值可判</source>
+            <translation>Let the flow run once first so there are measured values to judge</translation>
+        </message>
+        <message>
+            <source>先在第 ③ 步添加工具</source>
+            <translation>Add tools in step ③ first</translation>
+        </message>
+        <message>
+            <source>%1 条检查项都已设公差</source>
+            <translation>All %1 check items have tolerances</translation>
+        </message>
+        <message>
+            <source>还有 %1 条检查项没设上下限</source>
+            <translation>%1 check items have no limits yet</translation>
+        </message>
+        <message>
+            <source>先让流程跑一轮，才有字段可选</source>
+            <translation>Let the flow run once first so there are fields to pick</translation>
+        </message>
+        <message>
+            <source>已勾选 %1 个输出字段</source>
+            <translation>%1 output fields checked</translation>
+        </message>
+        <message>
+            <source>勾选要送给上位机的字段（可以不勾）</source>
+            <translation>Check the fields to send to the host (optional)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SpcChart</name>
+        <message>
+            <source>暂无数据</source>
+            <translation>No data yet</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SpcGroups</name>
+        <message>
+            <source>（%1 穴）</source>
+            <translation> (%1 cavities)</translation>
+        </message>
+        <message>
+            <source>不分穴</source>
+            <translation>Not by cavity</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SpcMath</name>
+        <message>
+            <source>超出控制限（3σ）</source>
+            <translation>Beyond the control limits (3σ)</translation>
+        </message>
+        <message>
+            <source>连续 9 点在中心线同侧</source>
+            <translation>9 points in a row on the same side of the center line</translation>
+        </message>
+        <message>
+            <source>连续 6 点单调</source>
+            <translation>6 points in a row steadily rising or falling</translation>
+        </message>
+        <message>
+            <source>连续 14 点上下交替</source>
+            <translation>14 points in a row alternating up and down</translation>
+        </message>
+        <message>
+            <source>3 点中 2 点超同侧 2σ</source>
+            <translation>2 of 3 points beyond 2σ on the same side</translation>
+        </message>
+        <message>
+            <source>5 点中 4 点超同侧 1σ</source>
+            <translation>4 of 5 points beyond 1σ on the same side</translation>
+        </message>
+        <message>
+            <source>连续 15 点全在 1σ 内</source>
+            <translation>15 points in a row within 1σ</translation>
+        </message>
+        <message>
+            <source>连续 8 点全在 1σ 外</source>
+            <translation>8 points in a row beyond 1σ</translation>
+        </message>
+        <message>
+            <source>未知规则</source>
+            <translation>Unknown rule</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SpcPanel</name>
+        <message>
+            <source>穴位</source>
+            <translation>Cavity</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>Mean</translation>
+        </message>
+        <message>
+            <source>判异</source>
+            <translation>Signals</translation>
+        </message>
+        <message>
+            <source>重算基线</source>
+            <translation>Recompute Baseline</translation>
+        </message>
+        <message>
+            <source>用最近的点重新算控制限。换型、换批、改过判定上下限之后用</source>
+            <translation>Recompute the control limits from the latest points. Use after a changeover, a new batch, or a change of judge limits</translation>
+        </message>
+        <message>
+            <source>弹出</source>
+            <translation>Pop Out</translation>
+        </message>
+        <message>
+            <source>固定穴位：每个穴单独一条序列（各穴的工艺不一样，并在一起看不出是哪个穴在漂）</source>
+            <translation>Fixed cavities: one series per cavity (each cavity's process differs; combined, you cannot tell which cavity is drifting)</translation>
+        </message>
+        <message>
+            <source>各穴对比：Cpk 最低的那一穴标红；判异列是眼下成立的规则。点一行看那一穴的控制图</source>
+            <translation>Cavity comparison: the cavity with the lowest Cpk is marked red; the Signals column shows the rules currently triggered. Click a row to see that cavity's control chart</translation>
+        </message>
+        <message>
+            <source>暂无检查项数据</source>
+            <translation>No check item data yet</translation>
+        </message>
+        <message>
+            <source>均值 %1 %2　中心 %3　σ %4　Cp %5　Cpk %6　Pp %7　Ppk %8</source>
+            <translation>Mean %1 %2  Center %3  σ %4  Cp %5  Cpk %6  Pp %7  Ppk %8</translation>
+        </message>
+        <message>
+            <source>n %1　基线 %2 点（已冻结）</source>
+            <translation>n %1  Baseline %2 points (frozen)</translation>
+        </message>
+        <message>
+            <source>基线中 %1/%2</source>
+            <translation>Building baseline %1/%2</translation>
+        </message>
+        <message>
+            <source>　规格单边</source>
+            <translation>  One-sided spec</translation>
+        </message>
+        <message>
+            <source>　无效点 %1</source>
+            <translation>  Invalid points %1</translation>
+        </message>
+        <message>
+            <source>　已停更 %1 s</source>
+            <translation>  No updates for %1 s</translation>
         </message>
     </context>
     <context>
@@ -5570,6 +6108,1106 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ToolCatalog</name>
+        <message>
+            <source>图像源</source>
+            <translation>Image Source</translation>
+        </message>
+        <message>
+            <source>从相机或文件取一张图，是每条流程的第一步</source>
+            <translation>Takes an image from a camera or a file; the first step of every flow</translation>
+        </message>
+        <message>
+            <source>取图</source>
+            <translation>grab image</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>camera</translation>
+        </message>
+        <message>
+            <source>图像</source>
+            <translation>image</translation>
+        </message>
+        <message>
+            <source>预处理</source>
+            <translation>Preprocess</translation>
+        </message>
+        <message>
+            <source>先把图滤一滤：去噪、增强对比、帧平均</source>
+            <translation>Filter the image first: denoise, enhance contrast, average frames</translation>
+        </message>
+        <message>
+            <source>滤波</source>
+            <translation>filter</translation>
+        </message>
+        <message>
+            <source>去噪</source>
+            <translation>denoise</translation>
+        </message>
+        <message>
+            <source>增强</source>
+            <translation>enhance</translation>
+        </message>
+        <message>
+            <source>几何校正</source>
+            <translation>Rectify</translation>
+        </message>
+        <message>
+            <source>把镜头畸变或斜拍的图拉直，量尺寸前先做</source>
+            <translation>Straighten images with lens distortion or taken at an angle; do it before measuring dimensions</translation>
+        </message>
+        <message>
+            <source>畸变</source>
+            <translation>distortion</translation>
+        </message>
+        <message>
+            <source>拉直</source>
+            <translation>straighten</translation>
+        </message>
+        <message>
+            <source>校正</source>
+            <translation>correction</translation>
+        </message>
+        <message>
+            <source>表面纹理</source>
+            <translation>Surface Texture</translation>
+        </message>
+        <message>
+            <source>压掉周期纹理/渐变照明让缺陷凸出来，顺带量表面花不花</source>
+            <translation>Suppress periodic texture / uneven lighting so defects stand out, and measure how busy the surface is</translation>
+        </message>
+        <message>
+            <source>纹理</source>
+            <translation>texture</translation>
+        </message>
+        <message>
+            <source>傅里叶</source>
+            <translation>Fourier</translation>
+        </message>
+        <message>
+            <source>带通</source>
+            <translation>band-pass</translation>
+        </message>
+        <message>
+            <source>顶帽</source>
+            <translation>top-hat</translation>
+        </message>
+        <message>
+            <source>共生矩阵</source>
+            <translation>co-occurrence matrix</translation>
+        </message>
+        <message>
+            <source>网纹</source>
+            <translation>knurl</translation>
+        </message>
+        <message>
+            <source>二值化</source>
+            <translation>Binarize</translation>
+        </message>
+        <message>
+            <source>按阈值把图分成黑白两块，顺带给出前景占多少</source>
+            <translation>Split the image into black and white by a threshold, and report how much is foreground</translation>
+        </message>
+        <message>
+            <source>阈值</source>
+            <translation>threshold</translation>
+        </message>
+        <message>
+            <source>分割</source>
+            <translation>segmentation</translation>
+        </message>
+        <message>
+            <source>大津</source>
+            <translation>Otsu</translation>
+        </message>
+        <message>
+            <source>黑白</source>
+            <translation>black and white</translation>
+        </message>
+        <message>
+            <source>覆盖率</source>
+            <translation>coverage</translation>
+        </message>
+        <message>
+            <source>图像运算</source>
+            <translation>Image Math</translation>
+        </message>
+        <message>
+            <source>两张图相减/相加/相乘：有无检测、异物比对、按掩模只留一块</source>
+            <translation>Subtract / add / multiply two images: presence check, foreign-object comparison, keep one area with a mask</translation>
+        </message>
+        <message>
+            <source>相减</source>
+            <translation>subtract</translation>
+        </message>
+        <message>
+            <source>差分</source>
+            <translation>difference</translation>
+        </message>
+        <message>
+            <source>掩模</source>
+            <translation>mask</translation>
+        </message>
+        <message>
+            <source>有无</source>
+            <translation>presence</translation>
+        </message>
+        <message>
+            <source>两张图</source>
+            <translation>two images</translation>
+        </message>
+        <message>
+            <source>图像变换</source>
+            <translation>Image Transform</translation>
+        </message>
+        <message>
+            <source>相机装歪了转回来、装反了镜像回来、整幅缩小提速、梯形拉成矩形</source>
+            <translation>Rotate back a tilted camera, mirror back a flipped one, shrink the whole image for speed, pull a trapezoid into a rectangle</translation>
+        </message>
+        <message>
+            <source>旋转</source>
+            <translation>rotate</translation>
+        </message>
+        <message>
+            <source>镜像</source>
+            <translation>mirror</translation>
+        </message>
+        <message>
+            <source>翻转</source>
+            <translation>flip</translation>
+        </message>
+        <message>
+            <source>缩放</source>
+            <translation>scale</translation>
+        </message>
+        <message>
+            <source>透视</source>
+            <translation>perspective</translation>
+        </message>
+        <message>
+            <source>拉正</source>
+            <translation>deskew</translation>
+        </message>
+        <message>
+            <source>边缘图</source>
+            <translation>Edge Image</translation>
+        </message>
+        <message>
+            <source>把图变成边缘图给下游用，边缘占比还能直接判表面花没花</source>
+            <translation>Turn the image into an edge image for downstream tools; the edge ratio can also judge directly whether the surface is marred</translation>
+        </message>
+        <message>
+            <source>边缘</source>
+            <translation>edge</translation>
+        </message>
+        <message>
+            <source>梯度</source>
+            <translation>gradient</translation>
+        </message>
+        <message>
+            <source>轮廓</source>
+            <translation>contour</translation>
+        </message>
+        <message>
+            <source>颜色提取</source>
+            <translation>Color Extract</translation>
+        </message>
+        <message>
+            <source>彩色图专用：取一个通道，或按参考色挑出某个颜色的区域</source>
+            <translation>For color images: take one channel, or pick out areas of a given color by a reference color</translation>
+        </message>
+        <message>
+            <source>颜色</source>
+            <translation>color</translation>
+        </message>
+        <message>
+            <source>彩色</source>
+            <translation>colour</translation>
+        </message>
+        <message>
+            <source>色差</source>
+            <translation>color difference</translation>
+        </message>
+        <message>
+            <source>饱和度</source>
+            <translation>saturation</translation>
+        </message>
+        <message>
+            <source>线序</source>
+            <translation>wire order</translation>
+        </message>
+        <message>
+            <source>混料</source>
+            <translation>mixed parts</translation>
+        </message>
+        <message>
+            <source>光度立体</source>
+            <translation>Photometric Stereo</translation>
+        </message>
+        <message>
+            <source>换几个方向的光各拍一张，算出表面法线；反照率图把高低差造成的明暗整片抹平，只剩材质与缺陷</source>
+            <translation>Take one image per light direction and compute surface normals; the albedo image flattens the shading caused by height differences, leaving only material and defects</translation>
+        </message>
+        <message>
+            <source>光度</source>
+            <translation>photometric</translation>
+        </message>
+        <message>
+            <source>立体</source>
+            <translation>stereo</translation>
+        </message>
+        <message>
+            <source>法线</source>
+            <translation>normal</translation>
+        </message>
+        <message>
+            <source>反照率</source>
+            <translation>albedo</translation>
+        </message>
+        <message>
+            <source>高低差</source>
+            <translation>height difference</translation>
+        </message>
+        <message>
+            <source>压痕</source>
+            <translation>dent</translation>
+        </message>
+        <message>
+            <source>凹凸</source>
+            <translation>bump</translation>
+        </message>
+        <message>
+            <source>多光源</source>
+            <translation>multi-light</translation>
+        </message>
+        <message>
+            <source>景深融合</source>
+            <translation>Focus Stacking</translation>
+        </message>
+        <message>
+            <source>不同对焦距离各拍一张，逐像素挑最清晰的那层拼成处处清晰的图，顺带给一张深度图</source>
+            <translation>Take one image per focus distance and pick the sharpest layer pixel by pixel to build an image sharp everywhere, plus a depth map</translation>
+        </message>
+        <message>
+            <source>景深</source>
+            <translation>depth of field</translation>
+        </message>
+        <message>
+            <source>融合</source>
+            <translation>fusion</translation>
+        </message>
+        <message>
+            <source>对焦</source>
+            <translation>focus</translation>
+        </message>
+        <message>
+            <source>清晰</source>
+            <translation>sharp</translation>
+        </message>
+        <message>
+            <source>Z扫描</source>
+            <translation>Z scan</translation>
+        </message>
+        <message>
+            <source>深度</source>
+            <translation>depth</translation>
+        </message>
+        <message>
+            <source>去模糊</source>
+            <translation>Deblur</translation>
+        </message>
+        <message>
+            <source>单张图上锐化或反卷积：能救整张有点发软的图；救不了「这块清楚那块糊」，那要景深融合</source>
+            <translation>Sharpen or deconvolve a single image: it can rescue an image that is slightly soft overall, but not "this part sharp, that part blurred" — that needs focus stacking</translation>
+        </message>
+        <message>
+            <source>锐化</source>
+            <translation>sharpen</translation>
+        </message>
+        <message>
+            <source>反卷积</source>
+            <translation>deconvolution</translation>
+        </message>
+        <message>
+            <source>维纳</source>
+            <translation>Wiener</translation>
+        </message>
+        <message>
+            <source>发软</source>
+            <translation>soft</translation>
+        </message>
+        <message>
+            <source>运动模糊</source>
+            <translation>motion blur</translation>
+        </message>
+        <message>
+            <source>拖影</source>
+            <translation>smear</translation>
+        </message>
+        <message>
+            <source>散焦</source>
+            <translation>defocus</translation>
+        </message>
+        <message>
+            <source>轮廓匹配</source>
+            <translation>Shape Match</translation>
+        </message>
+        <message>
+            <source>三个匹配里的首选：按边缘轮廓找，抗光照变化、能缩放、件被挡住一部分也找得到</source>
+            <translation>First choice of the three matchers: finds by edge contours; robust to lighting changes, handles scaling, and still finds parts that are partly covered</translation>
+        </message>
+        <message>
+            <source>形状</source>
+            <translation>shape</translation>
+        </message>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
+            <source>匹配</source>
+            <translation>Match</translation>
+        </message>
+        <message>
+            <source>定位</source>
+            <translation>Locate</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>灰度匹配</source>
+            <translation>Gray Match</translation>
+        </message>
+        <message>
+            <source>图失焦发糊、或表面是纹理没有清晰边缘时改用它；代价是不抗遮挡、不抗大幅缩放</source>
+            <translation>Use it when the image is out of focus, or the surface is textured without clear edges; the cost is no tolerance of occlusion or large scaling</translation>
+        </message>
+        <message>
+            <source>相关</source>
+            <translation>correlation</translation>
+        </message>
+        <message>
+            <source>灰度</source>
+            <translation>gray</translation>
+        </message>
+        <message>
+            <source>失焦</source>
+            <translation>out of focus</translation>
+        </message>
+        <message>
+            <source>模糊</source>
+            <translation>blur</translation>
+        </message>
+        <message>
+            <source>形变匹配</source>
+            <translation>Deformable Match</translation>
+        </message>
+        <message>
+            <source>件本身会弯会胀（软包、皮革、薄膜），或相机斜着看平面时才用它；比前两个慢不少</source>
+            <translation>Only when the part itself bends or swells (soft packs, leather, film), or the camera views a plane at an angle; much slower than the other two</translation>
+        </message>
+        <message>
+            <source>形变</source>
+            <translation>deformation</translation>
+        </message>
+        <message>
+            <source>描述符</source>
+            <translation>descriptor</translation>
+        </message>
+        <message>
+            <source>单应</source>
+            <translation>homography</translation>
+        </message>
+        <message>
+            <source>弯曲</source>
+            <translation>bend</translation>
+        </message>
+        <message>
+            <source>软包</source>
+            <translation>soft pack</translation>
+        </message>
+        <message>
+            <source>皮革</source>
+            <translation>leather</translation>
+        </message>
+        <message>
+            <source>拟合直线</source>
+            <translation>Fit Line</translation>
+        </message>
+        <message>
+            <source>沿边缘找一条直线（多卡尺 + 拟合），得到位置、角度与直线度</source>
+            <translation>Find a straight line along an edge (multiple calipers + fitting): position, angle and straightness</translation>
+        </message>
+        <message>
+            <source>直线</source>
+            <translation>line</translation>
+        </message>
+        <message>
+            <source>找线</source>
+            <translation>find line</translation>
+        </message>
+        <message>
+            <source>找直线</source>
+            <translation>find straight line</translation>
+        </message>
+        <message>
+            <source>边</source>
+            <translation>edge line</translation>
+        </message>
+        <message>
+            <source>直线度</source>
+            <translation>straightness</translation>
+        </message>
+        <message>
+            <source>位置修正</source>
+            <translation>Position Correction</translation>
+        </message>
+        <message>
+            <source>零件偏了就把后面所有测量框一起挪过去</source>
+            <translation>When the part is offset, move all the measurement regions after it along with it</translation>
+        </message>
+        <message>
+            <source>修正</source>
+            <translation>correction</translation>
+        </message>
+        <message>
+            <source>跟随</source>
+            <translation>follow</translation>
+        </message>
+        <message>
+            <source>基准</source>
+            <translation>reference</translation>
+        </message>
+        <message>
+            <source>卡尺</source>
+            <translation>Caliper</translation>
+        </message>
+        <message>
+            <source>量两条边之间的距离：宽度、间距、台阶</source>
+            <translation>Measure the distance between two edges: width, spacing, step</translation>
+        </message>
+        <message>
+            <source>宽度</source>
+            <translation>width</translation>
+        </message>
+        <message>
+            <source>间距</source>
+            <translation>spacing</translation>
+        </message>
+        <message>
+            <source>距离</source>
+            <translation>distance</translation>
+        </message>
+        <message>
+            <source>边距</source>
+            <translation>edge distance</translation>
+        </message>
+        <message>
+            <source>卡尺阵列</source>
+            <translation>Caliper Array</translation>
+        </message>
+        <message>
+            <source>沿一圈或一段量很多处壁厚/间距，看均不均匀</source>
+            <translation>Measure wall thickness / spacing at many places around a ring or along a segment to check uniformity</translation>
+        </message>
+        <message>
+            <source>壁厚</source>
+            <translation>wall thickness</translation>
+        </message>
+        <message>
+            <source>均匀</source>
+            <translation>uniform</translation>
+        </message>
+        <message>
+            <source>阵列</source>
+            <translation>array</translation>
+        </message>
+        <message>
+            <source>找圆</source>
+            <translation>Find Circle</translation>
+        </message>
+        <message>
+            <source>量圆的直径与圆心，也能判圆度</source>
+            <translation>Measure a circle's diameter and center; can also judge roundness</translation>
+        </message>
+        <message>
+            <source>直径</source>
+            <translation>diameter</translation>
+        </message>
+        <message>
+            <source>圆心</source>
+            <translation>center</translation>
+        </message>
+        <message>
+            <source>圆度</source>
+            <translation>roundness</translation>
+        </message>
+        <message>
+            <source>半径</source>
+            <translation>radius</translation>
+        </message>
+        <message>
+            <source>圆</source>
+            <translation>circle</translation>
+        </message>
+        <message>
+            <source>找椭圆</source>
+            <translation>Find Ellipse</translation>
+        </message>
+        <message>
+            <source>量椭圆的长短轴与中心</source>
+            <translation>Measure an ellipse's major and minor axes and center</translation>
+        </message>
+        <message>
+            <source>椭圆</source>
+            <translation>ellipse</translation>
+        </message>
+        <message>
+            <source>长轴</source>
+            <translation>major axis</translation>
+        </message>
+        <message>
+            <source>短轴</source>
+            <translation>minor axis</translation>
+        </message>
+        <message>
+            <source>找矩形</source>
+            <translation>Find Rectangle</translation>
+        </message>
+        <message>
+            <source>量矩形的长宽与中心、角度</source>
+            <translation>Measure a rectangle's length, width, center and angle</translation>
+        </message>
+        <message>
+            <source>矩形</source>
+            <translation>rectangle</translation>
+        </message>
+        <message>
+            <source>长宽</source>
+            <translation>length and width</translation>
+        </message>
+        <message>
+            <source>方</source>
+            <translation>square</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>两条边求交点，定一个角的位置与夹角</source>
+            <translation>Intersect two edges to locate a corner and its angle</translation>
+        </message>
+        <message>
+            <source>顶点</source>
+            <translation>vertex</translation>
+        </message>
+        <message>
+            <source>角点</source>
+            <translation>corner</translation>
+        </message>
+        <message>
+            <source>交点</source>
+            <translation>intersection</translation>
+        </message>
+        <message>
+            <source>夹角</source>
+            <translation>included angle</translation>
+        </message>
+        <message>
+            <source>斑点</source>
+            <translation>Blob</translation>
+        </message>
+        <message>
+            <source>数亮斑/暗斑：有几个、多大、在哪</source>
+            <translation>Count bright / dark spots: how many, how big, where</translation>
+        </message>
+        <message>
+            <source>连通域</source>
+            <translation>connected region</translation>
+        </message>
+        <message>
+            <source>面积</source>
+            <translation>area</translation>
+        </message>
+        <message>
+            <source>个数</source>
+            <translation>count</translation>
+        </message>
+        <message>
+            <source>污点</source>
+            <translation>stain</translation>
+        </message>
+        <message>
+            <source>浓淡检测</source>
+            <translation>Intensity Check</translation>
+        </message>
+        <message>
+            <source>看一块区域的平均亮度，判有没有、够不够亮</source>
+            <translation>Check the average brightness of an area: whether something is there, whether it is bright enough</translation>
+        </message>
+        <message>
+            <source>亮度</source>
+            <translation>brightness</translation>
+        </message>
+        <message>
+            <source>浓淡</source>
+            <translation>intensity</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>mean</translation>
+        </message>
+        <message>
+            <source>轮廓缺陷</source>
+            <translation>Contour Defect</translation>
+        </message>
+        <message>
+            <source>实测轮廓与理想线/圆/椭圆的偏差：崩边、毛刺、缺口各在哪、多深</source>
+            <translation>Deviation of the measured contour from an ideal line / circle / ellipse: where chipped edges, burrs and notches are, and how deep</translation>
+        </message>
+        <message>
+            <source>崩边</source>
+            <translation>chipped edge</translation>
+        </message>
+        <message>
+            <source>毛刺</source>
+            <translation>burr</translation>
+        </message>
+        <message>
+            <source>缺口</source>
+            <translation>notch</translation>
+        </message>
+        <message>
+            <source>缺陷</source>
+            <translation>defect</translation>
+        </message>
+        <message>
+            <source>差分比对</source>
+            <translation>Variation Compare</translation>
+        </message>
+        <message>
+            <source>教几张好图建方差模型，逐像素比出印刷/图案上哪里不一样</source>
+            <translation>Teach a few good images to build a variation model and compare pixel by pixel where print / pattern differs</translation>
+        </message>
+        <message>
+            <source>比对</source>
+            <translation>compare</translation>
+        </message>
+        <message>
+            <source>印刷</source>
+            <translation>print</translation>
+        </message>
+        <message>
+            <source>图案</source>
+            <translation>pattern</translation>
+        </message>
+        <message>
+            <source>示教</source>
+            <translation>teach</translation>
+        </message>
+        <message>
+            <source>划痕</source>
+            <translation>Scratch</translation>
+        </message>
+        <message>
+            <source>找细长的划痕/裂纹/拉丝：几条、多长、多宽</source>
+            <translation>Find thin, long scratches / cracks / brushing marks: how many, how long, how wide</translation>
+        </message>
+        <message>
+            <source>裂纹</source>
+            <translation>crack</translation>
+        </message>
+        <message>
+            <source>拉丝</source>
+            <translation>brushing</translation>
+        </message>
+        <message>
+            <source>线状</source>
+            <translation>linear</translation>
+        </message>
+        <message>
+            <source>跳线</source>
+            <translation>skipped stitch</translation>
+        </message>
+        <message>
+            <source>成像质量</source>
+            <translation>Image Quality</translation>
+        </message>
+        <message>
+            <source>这一帧拍得能不能用：过曝削顶、欠曝压黑、离焦、对比度</source>
+            <translation>Is this frame usable: overexposed clipping, underexposed black crush, defocus, contrast</translation>
+        </message>
+        <message>
+            <source>成像</source>
+            <translation>imaging</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
+            <source>过曝</source>
+            <translation>overexposure</translation>
+        </message>
+        <message>
+            <source>离焦</source>
+            <translation>defocus</translation>
+        </message>
+        <message>
+            <source>清晰度</source>
+            <translation>sharpness</translation>
+        </message>
+        <message>
+            <source>对比度</source>
+            <translation>contrast</translation>
+        </message>
+        <message>
+            <source>几何运算</source>
+            <translation>Geometry Calc</translation>
+        </message>
+        <message>
+            <source>拿前面测出的点线圆再算：距离、角度、平行度</source>
+            <translation>Compute further from points, lines and circles measured earlier: distance, angle, parallelism</translation>
+        </message>
+        <message>
+            <source>几何</source>
+            <translation>geometry</translation>
+        </message>
+        <message>
+            <source>平行</source>
+            <translation>parallel</translation>
+        </message>
+        <message>
+            <source>垂直</source>
+            <translation>perpendicular</translation>
+        </message>
+        <message>
+            <source>中点</source>
+            <translation>midpoint</translation>
+        </message>
+        <message>
+            <source>像素转物理</source>
+            <translation>Pixel to Physical</translation>
+        </message>
+        <message>
+            <source>把像素读数换成毫米，按物理单位判上下限</source>
+            <translation>Convert pixel readings to millimeters and judge limits in physical units</translation>
+        </message>
+        <message>
+            <source>毫米</source>
+            <translation>millimeter</translation>
+        </message>
+        <message>
+            <source>单位</source>
+            <translation>unit</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>calibration</translation>
+        </message>
+        <message>
+            <source>物理</source>
+            <translation>physical</translation>
+        </message>
+        <message>
+            <source>一维码</source>
+            <translation>Barcode</translation>
+        </message>
+        <message>
+            <source>读一维条码</source>
+            <translation>Read 1D barcodes</translation>
+        </message>
+        <message>
+            <source>条码</source>
+            <translation>barcode</translation>
+        </message>
+        <message>
+            <source>条形码</source>
+            <translation>bar code</translation>
+        </message>
+        <message>
+            <source>二维码</source>
+            <translation>2D Code</translation>
+        </message>
+        <message>
+            <source>读二维码（QR / DataMatrix）</source>
+            <translation>Read 2D codes (QR / DataMatrix)</translation>
+        </message>
+        <message>
+            <source>识别印刷字符</source>
+            <translation>Recognize printed characters</translation>
+        </message>
+        <message>
+            <source>字符</source>
+            <translation>character</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>text</translation>
+        </message>
+        <message>
+            <source>识别</source>
+            <translation>recognition</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Judge</translation>
+        </message>
+        <message>
+            <source>把前面各项结果合成一个总判定 OK/NG</source>
+            <translation>Combine the results before it into one overall verdict OK/NG</translation>
+        </message>
+        <message>
+            <source>合格</source>
+            <translation>pass</translation>
+        </message>
+        <message>
+            <source>总判</source>
+            <translation>overall verdict</translation>
+        </message>
+        <message>
+            <source>条件</source>
+            <translation>Condition</translation>
+        </message>
+        <message>
+            <source>按上游结果决定后面那一支跑不跑：连在它后面的都归它管，不放行时整支记「不适用」，不算 NG</source>
+            <translation>Decide from upstream results whether the branch after it runs: everything wired after it is governed by it; when it blocks, the whole branch is recorded as "N/A", not NG</translation>
+        </message>
+        <message>
+            <source>分支</source>
+            <translation>branch</translation>
+        </message>
+        <message>
+            <source>跳过</source>
+            <translation>skip</translation>
+        </message>
+        <message>
+            <source>如果</source>
+            <translation>if</translation>
+        </message>
+        <message>
+            <source>正反面</source>
+            <translation>front / back</translation>
+        </message>
+        <message>
+            <source>型号</source>
+            <translation>model</translation>
+        </message>
+        <message>
+            <source>计算</source>
+            <translation>Calculate</translation>
+        </message>
+        <message>
+            <source>按表达式算上游的值并判上下限：两点间距、比值、多项合判……引用写成 {节点.字段}</source>
+            <translation>Compute upstream values with expressions and judge limits: distance between two points, ratios, combined judgments… refer to them as {node.field}</translation>
+        </message>
+        <message>
+            <source>表达式</source>
+            <translation>expression</translation>
+        </message>
+        <message>
+            <source>公式</source>
+            <translation>formula</translation>
+        </message>
+        <message>
+            <source>规则</source>
+            <translation>rule</translation>
+        </message>
+        <message>
+            <source>比值</source>
+            <translation>ratio</translation>
+        </message>
+        <message>
+            <source>PLC读</source>
+            <translation>PLC Read</translation>
+        </message>
+        <message>
+            <source>从 PLC 寄存器读一个值进来</source>
+            <translation>Read a value in from a PLC register</translation>
+        </message>
+        <message>
+            <source>寄存器</source>
+            <translation>register</translation>
+        </message>
+        <message>
+            <source>读取</source>
+            <translation>read</translation>
+        </message>
+        <message>
+            <source>PLC写</source>
+            <translation>PLC Write</translation>
+        </message>
+        <message>
+            <source>把结果写到 PLC 寄存器</source>
+            <translation>Write the result to a PLC register</translation>
+        </message>
+        <message>
+            <source>写入</source>
+            <translation>write</translation>
+        </message>
+        <message>
+            <source>发送结果</source>
+            <translation>Send Result</translation>
+        </message>
+        <message>
+            <source>把结果按协议发给上位机</source>
+            <translation>Send the result to the host by protocol</translation>
+        </message>
+        <message>
+            <source>上位机</source>
+            <translation>host</translation>
+        </message>
+        <message>
+            <source>发送</source>
+            <translation>send</translation>
+        </message>
+        <message>
+            <source>通信</source>
+            <translation>Communication</translation>
+        </message>
+        <message>
+            <source>内部用的示例算子，一般不用</source>
+            <translation>An internal sample tool; normally not used</translation>
+        </message>
+        <message>
+            <source>示例</source>
+            <translation>sample</translation>
+        </message>
+        <message>
+            <source>采集</source>
+            <translation>Acquire</translation>
+        </message>
+        <message>
+            <source>测量</source>
+            <translation>Measure</translation>
+        </message>
+        <message>
+            <source>读码识别</source>
+            <translation>Codes &amp; Text</translation>
+        </message>
+        <message>
+            <source>其它</source>
+            <translation>Other</translation>
+        </message>
+        <message>
+            <source>逻辑</source>
+            <translation>Logic</translation>
+        </message>
+        <message>
+            <source>有没有</source>
+            <translation>Presence</translation>
+        </message>
+        <message>
+            <source>在哪里</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>多大</source>
+            <translation>Size</translation>
+        </message>
+        <message>
+            <source>有没有缺陷</source>
+            <translation>Defects</translation>
+        </message>
+        <message>
+            <source>读码</source>
+            <translation>Read Codes</translation>
+        </message>
+        <message>
+            <source>读字</source>
+            <translation>Read Text</translation>
+        </message>
+        <message>
+            <source>亮度/颜色</source>
+            <translation>Brightness / Color</translation>
+        </message>
+        <message>
+            <source>算一算/判一判</source>
+            <translation>Calculate / Judge</translation>
+        </message>
+        <message>
+            <source>送出去</source>
+            <translation>Send Out</translation>
+        </message>
+        <message>
+            <source>零件在不在、有几个</source>
+            <translation>Is the part there, how many</translation>
+        </message>
+        <message>
+            <source>位置、角度、偏了多少</source>
+            <translation>Position, angle, how far off</translation>
+        </message>
+        <message>
+            <source>长宽高、直径、间距</source>
+            <translation>Length, width, height, diameter, spacing</translation>
+        </message>
+        <message>
+            <source>划痕、脏污、缺角、气泡</source>
+            <translation>Scratches, stains, chipped corners, bubbles</translation>
+        </message>
+        <message>
+            <source>一维码、二维码</source>
+            <translation>1D codes, 2D codes</translation>
+        </message>
+        <message>
+            <source>印刷字符、批号</source>
+            <translation>Printed characters, lot numbers</translation>
+        </message>
+        <message>
+            <source>够不够亮、颜色对不对</source>
+            <translation>Bright enough, right color</translation>
+        </message>
+        <message>
+            <source>拿测出来的数再算、合成总判定</source>
+            <translation>Compute from measured values, combine into an overall verdict</translation>
+        </message>
+        <message>
+            <source>写 PLC、发给上位机</source>
+            <translation>Write PLC, send to the host</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ToolPicker</name>
+        <message>
+            <source>添加工具</source>
+            <translation>Add Tool</translation>
+        </message>
+        <message>
+            <source>想做什么？例如：直径、有没有、二维码、PLC…</source>
+            <translation>What do you want to do? e.g. diameter, presence, 2D code, PLC…</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>按这个目的生成骨架</source>
+            <translation>Build a Skeleton for This Purpose</translation>
+        </message>
+        <message>
+            <source>一键搭出这个目的的节点链（图像源 → … → 判定），再逐个调参</source>
+            <translation>Build the node chain for this purpose in one go (Image Source → … → Judge), then tune each node</translation>
+        </message>
+        <message>
+            <source>%1（%2）
+%3</source>
+            <translation>%1 (%2)
+%3</translation>
+        </message>
+        <message>
+            <source>没有叫「%1」的工具。试试换个说法，或在左边按目的翻</source>
+            <translation>No tool called "%1". Try other words, or browse by purpose on the left</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TopBar</name>
         <message>
             <source>关于 Quartz：版本、构建、Qt / HALCON、许可</source>
@@ -5787,6 +7425,65 @@ Click → back to Live</translation>
         <message>
             <source>多边形 rows/cols 数量不一致（%1/%2）</source>
             <translation>Polygon rows/cols counts differ (%1/%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ViewToolBar</name>
+        <message>
+            <source>适配</source>
+            <translation>Fit</translation>
+        </message>
+        <message>
+            <source>整幅图落进视图（双击图像也可以）</source>
+            <translation>Fit the whole image into the view (double-clicking the image also works)</translation>
+        </message>
+        <message>
+            <source>一个图像像素对一个屏幕物理像素</source>
+            <translation>One image pixel per physical screen pixel</translation>
+        </message>
+        <message>
+            <source>十字线</source>
+            <translation>Crosshair</translation>
+        </message>
+        <message>
+            <source>十字线跟随鼠标</source>
+            <translation>Crosshair follows the mouse</translation>
+        </message>
+        <message>
+            <source>测距</source>
+            <translation>Measure</translation>
+        </message>
+        <message>
+            <source>左键点两点量距离，右键清除；中键拖动平移</source>
+            <translation>Left-click two points to measure the distance, right-click to clear; drag with the middle button to pan</translation>
+        </message>
+        <message>
+            <source>截图</source>
+            <translation>Screenshot</translation>
+        </message>
+        <message>
+            <source>把当前画面（含叠加）存到 captures/</source>
+            <translation>Save the current view (with overlays) to captures/</translation>
+        </message>
+        <message>
+            <source>行 %1  列 %2  值 %3</source>
+            <translation>Row %1  Col %2  Value %3</translation>
+        </message>
+        <message>
+            <source>缩放 %1×</source>
+            <translation>Zoom %1×</translation>
+        </message>
+        <message>
+            <source>距离 %1 px</source>
+            <translation>Distance %1 px</translation>
+        </message>
+        <message>
+            <source>建不出目录 %1</source>
+            <translation>Cannot create folder %1</translation>
+        </message>
+        <message>
+            <source>写文件失败：%1</source>
+            <translation>Failed to write file: %1</translation>
         </message>
     </context>
 </TS>

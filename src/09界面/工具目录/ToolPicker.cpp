@@ -19,7 +19,7 @@ constexpr int kRolePurpose = Qt::UserRole;   // 左栏项上挂的目的枚举�
 }
 
 ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
-    setWindowTitle(QStringLiteral("添加工具"));
+    setWindowTitle(tr("添加工具"));
     resize(760, 480);
 
     auto* pRoot = new QVBoxLayout(this);
@@ -28,7 +28,7 @@ ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
     // 搜索一旦有内容，左栏的选中就不再起作用（右栏显示搜索结果）——两种入口不能同时生效，否则用户
     // 搜「直径」却只看到当前目的下的那几个，会以为搜索坏了
     m_pSearch = new QLineEdit(this);
-    m_pSearch->setPlaceholderText(QStringLiteral("想做什么？例如：直径、有没有、二维码、PLC…"));
+    m_pSearch->setPlaceholderText(tr("想做什么？例如：直径、有没有、二维码、PLC…"));
     m_pSearch->setClearButtonEnabled(true);
     pRoot->addWidget(m_pSearch);
 
@@ -49,13 +49,13 @@ ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
     pRoot->addLayout(pBody, 1);
 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("添加"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("添加"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     pButtons->button(QDialogButtonBox::Ok)->setEnabled(false);   // 没选卡片不能按
     // 20260916 ZJH M8-T5（U-05）：向导按钮——按左栏当前目的一键搭骨架。搜索中不给（搜索结果不属于哪个目的）；
     // 逻辑 / 输出两个目的没有骨架表，按钮灰
-    m_pBtnWizard = pButtons->addButton(QStringLiteral("按这个目的生成骨架"), QDialogButtonBox::ActionRole);
-    m_pBtnWizard->setToolTip(QStringLiteral("一键搭出这个目的的节点链（图像源 → … → 判定），再逐个调参"));
+    m_pBtnWizard = pButtons->addButton(tr("按这个目的生成骨架"), QDialogButtonBox::ActionRole);
+    m_pBtnWizard->setToolTip(tr("一键搭出这个目的的节点链（图像源 → … → 判定），再逐个调参"));
     connect(m_pBtnWizard, &QPushButton::clicked, this, [this] { m_bWizard = true; accept(); });
     connect(pButtons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -94,14 +94,14 @@ void ToolPicker::rebuildTools() {
     for (const ToolInfo& ti : vec) {
         // 20260914 ZJH 卡片两行：中文名 + 一句人话。类别名放括号里给工程师认——新人看第二行，
         // 工程师看括号，同一张卡片两种人都看得懂
-        auto* pItem = new QListWidgetItem(QStringLiteral("%1（%2）\n%3")
+        auto* pItem = new QListWidgetItem(tr("%1（%2）\n%3")
                                               .arg(ti.strDisplay, ToolCatalog::categoryName(ti.category), ti.strHint),
                                           m_pTools);
         pItem->setData(kRoleType, ti.strType);
     }
     if (vec.isEmpty() && !strQ.isEmpty()) {
         // 20260914 ZJH 搜不到要说话，不能留空白：空白会让人以为软件没这功能。顺带告诉他还能怎么找
-        auto* pItem = new QListWidgetItem(QStringLiteral("没有叫「%1」的工具。试试换个说法，或在左边按目的翻").arg(strQ), m_pTools);
+        auto* pItem = new QListWidgetItem(tr("没有叫「%1」的工具。试试换个说法，或在左边按目的翻").arg(strQ), m_pTools);
         pItem->setFlags(Qt::NoItemFlags);   // 不可选：它不是一张卡片
     }
 }

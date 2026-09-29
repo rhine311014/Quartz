@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -15,7 +16,7 @@ Screen screenForRole(Role role) {
 }
 
 QString screenTitle(Screen s) {
-    return (s == Screen::Operator) ? QStringLiteral("操作员画面") : QStringLiteral("工程师画面");
+    return (s == Screen::Operator) ? QCoreApplication::translate("quartz::ui::LayoutSet", "操作员画面") : QCoreApplication::translate("quartz::ui::LayoutSet", "工程师画面");
 }
 
 LayoutSet::LayoutSet() : m_op(ScreenLayout::defaultLayout()), m_eng(ScreenLayout::defaultLayout()) {}
@@ -57,9 +58,9 @@ LayoutSet LayoutSet::fromJson(const QJsonObject& obj, QString* pErr) {
     }
     if (pErr) {
         QStringList lst;
-        if (!strErrOp.isEmpty()) lst << QStringLiteral("操作员画面：%1").arg(strErrOp);
-        if (!strErrEng.isEmpty()) lst << QStringLiteral("工程师画面：%1").arg(strErrEng);
-        *pErr = lst.join(QStringLiteral("；"));
+        if (!strErrOp.isEmpty()) lst << QStringLiteral("操作员画面：%1").arg(strErrOp);   // 20260930 ZJH P6e：只进日志（i18n: skip）
+        if (!strErrEng.isEmpty()) lst << QStringLiteral("工程师画面：%1").arg(strErrEng);   // 20260930 ZJH P6e：只进日志（i18n: skip）
+        *pErr = lst.join(QStringLiteral("；"));   // 20260930 ZJH P6e：只进日志（i18n: skip）
     }
     return set;
 }
@@ -76,13 +77,13 @@ bool LayoutSet::load(const QString& strPath, QString* pErr) {
     QFile file(strPath);
     if (!file.exists()) return false;   // 这份方案还没自己的画面：不是错误
     if (!file.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(strPath, file.errorString());
+        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     QJsonParseError parseErr;
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("%1 不是合法的 JSON：%2").arg(strPath, parseErr.errorString());
+        if (pErr) *pErr = QStringLiteral("%1 不是合法的 JSON：%2").arg(strPath, parseErr.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     QString strErr;
@@ -99,12 +100,12 @@ bool LayoutSet::save(const QString& strPath, QString* pErr) const {
     // 现场看到的是"我拖的画面没了"）
     QSaveFile file(strPath);
     if (!file.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strPath, file.errorString());
+        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     file.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
     if (!file.commit()) {
-        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strPath, file.errorString());
+        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     return true;

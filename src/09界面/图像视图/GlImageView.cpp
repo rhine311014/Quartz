@@ -363,7 +363,7 @@ void GlImageView::initializeGL() {
     if (!m_bGlReady) {
         // 20260913 ZJH 设计 §7 风险二：拿不到 3.3 Core 就明确告诉调用方，让它回落 HalconView，
         // 而不是留一个黑窗口让人以为"图没出来"
-        m_strGlInfo = QStringLiteral("无法初始化 OpenGL 3.3 Core 函数表");
+        m_strGlInfo = QStringLiteral("无法初始化 OpenGL 3.3 Core 函数表");   // 20260930 ZJH P6e：只进日志（i18n: skip）
         emit glUnavailable(m_strGlInfo);
         return;
     }
@@ -400,7 +400,7 @@ bool GlImageView::ensureProgram() {
     if (!m_pProgram->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexSrc)
         || !m_pProgram->addShaderFromSourceCode(QOpenGLShader::Fragment, kFragmentSrc)
         || !m_pProgram->link()) {
-        m_strGlInfo = QStringLiteral("着色器编译/链接失败：%1").arg(m_pProgram->log());
+        m_strGlInfo = QStringLiteral("着色器编译/链接失败：%1").arg(m_pProgram->log());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         delete m_pProgram;
         m_pProgram = nullptr;
         m_bGlReady = false;

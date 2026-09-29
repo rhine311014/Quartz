@@ -12,6 +12,7 @@
 #include "TemplateList.h"     // 20260930 ZJH P6c：新模板的缺省名随界面语言
 #include "EditorKeys.h"       // 20260930 ZJH P6d：按钮悬停提示后面挂的快捷键（头文件里的自由函数）
 #include "NodeAlign.h"        // 20260930 ZJH P6d：对齐方式的名字（菜单项 / 撤销名 / 提示共用）
+#include "ToolCatalog.h"      // 20260930 ZJH P6e：工具目录的显示名 / 别名按当时界面语言译，搜索中英都认
 #include <QKeySequence>
 #include <QCoreApplication>
 #include <QFile>
@@ -145,4 +146,31 @@ TEST_CASE("P6d 编辑器的自由函数：快捷键提示后缀与对齐方式�
     i18n::reset();     // 卸掉译文：回到中文
     CHECK(keys::tipText(QStringLiteral("跑"), QKeySequence(Qt::Key_F5)) == QStringLiteral("跑（F5）"));
     CHECK(nodeAlignName(NodeAlignMode::Left) == QStringLiteral("左对齐"));
+}
+
+// 20260930 ZJH P6e（设计 §3）：工具目录的表存中文原文，交出去时按当时的界面语言译——
+// 函数内 static 不钉语言（先装英文后卸，拿到的又是中文）；英文界面下搜英文名 / 英文别名 / 中文原词都能搜到
+namespace {
+bool hasType(const QVector<ToolInfo>& vec, const QString& strType) {
+    for (const ToolInfo& ti : vec) if (ti.strType == strType) return true;
+    return false;
+}
+}   // namespace
+
+TEST_CASE("P6e 工具目录：显示名随界面语言、不钉住第一次的语言；搜索中英都认") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(ToolCatalog::info(QStringLiteral("FindCircle")).strDisplay == QStringLiteral("Find Circle"));
+    CHECK(ToolCatalog::categoryName(ToolCategory::Measure) == QStringLiteral("Measure"));
+    CHECK(hasType(ToolCatalog::search(QStringLiteral("diameter")), QStringLiteral("FindCircle")));   // 英文别名
+    CHECK(hasType(ToolCatalog::search(QStringLiteral("Find Circle")), QStringLiteral("FindCircle")));   // 英文名
+    CHECK(hasType(ToolCatalog::search(QStringLiteral("直径")), QStringLiteral("FindCircle")));       // 中文原词照样认
+    bool bAllEnglish = true;   // all() 交出去的每一条都是英文名（没有漏译的）
+    for (const ToolInfo& ti : ToolCatalog::all()) {
+        for (QChar c : ti.strDisplay) if (c.unicode() >= 0x4E00 && c.unicode() <= 0x9FFF) bAllEnglish = false;
+    }
+    CHECK(bAllEnglish);
+    i18n::reset();     // 卸掉译文：同一个进程里再取就是中文（表里没有钉住英文）
+    CHECK(ToolCatalog::info(QStringLiteral("FindCircle")).strDisplay == QStringLiteral("找圆"));
+    CHECK(hasType(ToolCatalog::search(QStringLiteral("直径")), QStringLiteral("FindCircle")));
 }

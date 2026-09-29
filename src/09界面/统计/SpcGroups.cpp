@@ -5,6 +5,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -28,13 +29,13 @@ QString spcItemText(const SpcItemGroup& g) {
     QString strText = QStringLiteral("%1 · %2").arg(g.strNode, g.strItem);
     if (g.isCavity()) {
         const int nCav = static_cast<int>(std::count_if(g.vecCavities.cbegin(), g.vecCavities.cend(), [](int n) { return n >= 0; }));
-        strText += QStringLiteral("（%1 穴）").arg(nCav);
+        strText += QCoreApplication::translate("quartz::ui::SpcGroups", "（%1 穴）").arg(nCav);
     }
     return strText;
 }
 
 QString spcCavityText(int nCavity) {
-    return nCavity >= 0 ? abi::instanceTagText(nCavity, true) : QStringLiteral("不分穴");
+    return nCavity >= 0 ? abi::instanceTagText(nCavity, true) : QCoreApplication::translate("quartz::ui::SpcGroups", "不分穴");
 }
 
 QString spcRulesText(quint32 nRules) {
@@ -45,7 +46,7 @@ QString spcRulesText(quint32 nRules) {
     for (int i = 0; i < s_lstCircled.size(); ++i) {
         if (nRules & (1u << i)) lst << s_lstCircled[i];
     }
-    return lst.isEmpty() ? QStringLiteral("—") : lst.join(QStringLiteral("、"));
+    return lst.isEmpty() ? QStringLiteral("—") : lst.join(QCoreApplication::translate("quartz::ui::SpcGroups", "、"));
 }
 
 QVector<SpcCavityRow> spcCavityRows(const SpcStore& store, const SpcItemGroup& g) {

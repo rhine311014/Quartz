@@ -1,5 +1,6 @@
 #include "SetupSteps.h"
 #include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3d：groupCheckItems——逐个检测的同一项 N 条按一条数
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -25,11 +26,11 @@ QVector<SetupStep> allSetupSteps() {
 
 QString stepTitleOf(SetupStep step) {
     switch (step) {
-    case SetupStep::Recipe: return QStringLiteral("① 方案");
-    case SetupStep::Image:  return QStringLiteral("② 取图");
-    case SetupStep::Flow:   return QStringLiteral("③ 流程");
-    case SetupStep::Judge:  return QStringLiteral("④ 判定");
-    case SetupStep::Output: return QStringLiteral("⑤ 输出");
+    case SetupStep::Recipe: return QCoreApplication::translate("quartz::ui::SetupSteps", "① 方案");
+    case SetupStep::Image:  return QCoreApplication::translate("quartz::ui::SetupSteps", "② 取图");
+    case SetupStep::Flow:   return QCoreApplication::translate("quartz::ui::SetupSteps", "③ 流程");
+    case SetupStep::Judge:  return QCoreApplication::translate("quartz::ui::SetupSteps", "④ 判定");
+    case SetupStep::Output: return QCoreApplication::translate("quartz::ui::SetupSteps", "⑤ 输出");
     case SetupStep::Count:  break;   // 哨兵不是一步，落到下面的兜底
     }
     // 20260914 ZJH 五个 case 已覆盖全部实义枚举值，这一支堵 /W4 C4715（不用 default，保留"新增枚举值
@@ -77,34 +78,34 @@ QString stepHintOf(SetupStep step, const SetupFacts& facts) {
     const StepState state = stepStateOf(step, facts);
     switch (step) {
     case SetupStep::Recipe:
-        return state == StepState::Done ? QStringLiteral("当前方案已载入")
-                                        : QStringLiteral("先新建或打开一份方案");
+        return state == StepState::Done ? QCoreApplication::translate("quartz::ui::SetupSteps", "当前方案已载入")
+                                        : QCoreApplication::translate("quartz::ui::SetupSteps", "先新建或打开一份方案");
     case SetupStep::Image:
-        if (state == StepState::Blocked) return QStringLiteral("先在第 ① 步选好方案");
-        return state == StepState::Done ? QStringLiteral("图像来源已就绪")
-                                        : QStringLiteral("选相机或文件夹作为图像来源");
+        if (state == StepState::Blocked) return QCoreApplication::translate("quartz::ui::SetupSteps", "先在第 ① 步选好方案");
+        return state == StepState::Done ? QCoreApplication::translate("quartz::ui::SetupSteps", "图像来源已就绪")
+                                        : QCoreApplication::translate("quartz::ui::SetupSteps", "选相机或文件夹作为图像来源");
     case SetupStep::Flow:
-        if (state == StepState::Blocked) return QStringLiteral("先在第 ② 步把图配出来");
-        return state == StepState::Done ? QStringLiteral("已有 %1 个工具").arg(facts.nNodes)
-                                        : QStringLiteral("按目的添加第一个工具");
+        if (state == StepState::Blocked) return QCoreApplication::translate("quartz::ui::SetupSteps", "先在第 ② 步把图配出来");
+        return state == StepState::Done ? QCoreApplication::translate("quartz::ui::SetupSteps", "已有 %1 个工具").arg(facts.nNodes)
+                                        : QCoreApplication::translate("quartz::ui::SetupSteps", "按目的添加第一个工具");
     case SetupStep::Judge:
         if (state == StepState::Blocked) {
             // 20260914 ZJH 两种 Blocked 的原因完全不同，给的下一步动作也不同：没工具是"去加工具"，
             // 有工具没值是"去跑一轮"。合并成一句话会让后一种情况的用户跑去第 ③ 步白忙一趟
-            if (facts.nNodes > 0) return QStringLiteral("先让流程跑一轮，才有实测值可判");
-            return QStringLiteral("先在第 ③ 步添加工具");
+            if (facts.nNodes > 0) return QCoreApplication::translate("quartz::ui::SetupSteps", "先让流程跑一轮，才有实测值可判");
+            return QCoreApplication::translate("quartz::ui::SetupSteps", "先在第 ③ 步添加工具");
         }
-        if (state == StepState::Done) return QStringLiteral("%1 条检查项都已设公差").arg(facts.nCheckItems);
+        if (state == StepState::Done) return QCoreApplication::translate("quartz::ui::SetupSteps", "%1 条检查项都已设公差").arg(facts.nCheckItems);
         // 20260914 ZJH 说清还剩几条。只说"未完成"等于没说，用户得点进去一条条数
-        return QStringLiteral("还有 %1 条检查项没设上下限").arg(facts.nCheckItems - facts.nJudgedItems);
+        return QCoreApplication::translate("quartz::ui::SetupSteps", "还有 %1 条检查项没设上下限").arg(facts.nCheckItems - facts.nJudgedItems);
     case SetupStep::Output:
         if (state == StepState::Blocked) {
-            if (facts.nNodes > 0) return QStringLiteral("先让流程跑一轮，才有字段可选");
-            return QStringLiteral("先在第 ③ 步添加工具");
+            if (facts.nNodes > 0) return QCoreApplication::translate("quartz::ui::SetupSteps", "先让流程跑一轮，才有字段可选");
+            return QCoreApplication::translate("quartz::ui::SetupSteps", "先在第 ③ 步添加工具");
         }
-        if (state == StepState::Done) return QStringLiteral("已勾选 %1 个输出字段").arg(facts.nOutputFields);
+        if (state == StepState::Done) return QCoreApplication::translate("quartz::ui::SetupSteps", "已勾选 %1 个输出字段").arg(facts.nOutputFields);
         // 20260914 ZJH 明说"可以不勾"：不往外送、只在屏幕上看是完全正常的用法，不该让用户以为自己漏了一步
-        return QStringLiteral("勾选要送给上位机的字段（可以不勾）");
+        return QCoreApplication::translate("quartz::ui::SetupSteps", "勾选要送给上位机的字段（可以不勾）");
     case SetupStep::Count:
         break;
     }

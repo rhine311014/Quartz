@@ -27,9 +27,9 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pBar = new QHBoxLayout;
     m_pDir = new QLineEdit(this);
     m_pDir->setReadOnly(true);
-    m_pDir->setPlaceholderText(QStringLiteral("图集目录（png/bmp/jpg/tif；子目录 OK/NG 或文件名前缀 OK_/NG_ 当原判定）"));
-    m_pPick = new QPushButton(QStringLiteral("选目录…"), this);
-    m_pRun = new QPushButton(QStringLiteral("模拟运行"), this);
+    m_pDir->setPlaceholderText(tr("图集目录（png/bmp/jpg/tif；子目录 OK/NG 或文件名前缀 OK_/NG_ 当原判定）"));
+    m_pPick = new QPushButton(tr("选目录…"), this);
+    m_pRun = new QPushButton(tr("模拟运行"), this);
     m_pRun->setEnabled(false);
     m_pProgress = new QLabel(this);
     pBar->addWidget(m_pDir, 1);
@@ -39,7 +39,7 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     pLayout->addLayout(pBar);
 
     m_pTable = new QTableWidget(0, 5, this);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("文件"), QStringLiteral("原判定"), QStringLiteral("现判定"), QStringLiteral("耗时"), QStringLiteral("变化")});
+    m_pTable->setHorizontalHeaderLabels({tr("文件"), tr("原判定"), tr("现判定"), tr("耗时"), tr("变化")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -47,10 +47,10 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setShowGrid(false);
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 同 HistoryPanel 的教训：填完量一次
     m_pTable->horizontalHeader()->setStretchLastSection(false);
-    m_pTable->setToolTip(QStringLiteral("双击一行：拿这张图打开节点设置窗口（工具调整导航）"));
+    m_pTable->setToolTip(tr("双击一行：拿这张图打开节点设置窗口（工具调整导航）"));
     pLayout->addWidget(m_pTable, 1);
 
-    m_pSummary = new QLabel(QStringLiteral("选一个图集目录，再点「模拟运行」"), this);
+    m_pSummary = new QLabel(tr("选一个图集目录，再点「模拟运行」"), this);
     m_pSummary->setWordWrap(true);
     pLayout->addWidget(m_pSummary);
 
@@ -91,28 +91,28 @@ bool ImageSetPanel::loadDirectory(const QString& strDir) {
     fillRows();
     int nHinted = 0;
     for (const ImageSetEntry& e : m_set.vecEntries) if (e.nHint >= 0) ++nHinted;
-    m_pSummary->setText(m_set.vecEntries.isEmpty() ? QStringLiteral("这个目录里没有图片")
-                                                   : QStringLiteral("%1 张图，其中 %2 张带原判定；点「模拟运行」对比").arg(m_set.vecEntries.size()).arg(nHinted));
+    m_pSummary->setText(m_set.vecEntries.isEmpty() ? tr("这个目录里没有图片")
+                                                   : tr("%1 张图，其中 %2 张带原判定；点「模拟运行」对比").arg(m_set.vecEntries.size()).arg(nHinted));
     m_pRun->setEnabled(m_pRunner && !m_set.vecEntries.isEmpty());
     m_pProgress->clear();
     return true;
 }
 
 void ImageSetPanel::onPickDir() {
-    const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择图集目录"), m_set.strDir);
+    const QString strDir = QFileDialog::getExistingDirectory(this, tr("选择图集目录"), m_set.strDir);
     if (strDir.isEmpty()) return;
     if (loadDirectory(strDir)) AppSettings::setImageSetDir(strDir);   // 下次打开第 ② 步直接列出来
 }
 
 void ImageSetPanel::onRunClicked() {
     if (!m_pRunner) return;
-    if (m_pRunner->busy()) { m_pRunner->cancel(); m_pRun->setText(QStringLiteral("正在停…")); m_pRun->setEnabled(false); return; }
+    if (m_pRunner->busy()) { m_pRunner->cancel(); m_pRun->setText(tr("正在停…")); m_pRun->setEnabled(false); return; }
     if (!m_fnFlow || !m_fnStation) return;
     const vision::Flow flow = m_fnFlow();
-    if (flow.nodes.isEmpty()) { m_pSummary->setText(QStringLiteral("当前工位没有流程，先去编辑流程")); return; }
+    if (flow.nodes.isEmpty()) { m_pSummary->setText(tr("当前工位没有流程，先去编辑流程")); return; }
     m_vecResults.clear();
     fillRows();
-    if (!m_pRunner->start(flow, m_fnStation(), m_set.vecEntries)) { m_pSummary->setText(QStringLiteral("执行器正忙，稍后再试")); return; }
+    if (!m_pRunner->start(flow, m_fnStation(), m_set.vecEntries)) { m_pSummary->setText(tr("执行器正忙，稍后再试")); return; }
     setBusyUi(true);
 }
 
@@ -128,7 +128,7 @@ void ImageSetPanel::onItemDone(int nIndex, const BatchItemResult& result) {
         m_pTable->setItem(nIndex, nCol, pItem);
     };
     if (!result.bRan) {
-        set(kColNow, QStringLiteral("失败"), t.colorNgText);
+        set(kColNow, tr("失败"), t.colorNgText);
         set(kColUs, QStringLiteral("—"), t.colorTextDim);
         set(kColChange, QStringLiteral("—"), t.colorTextDim);
         m_pTable->item(nIndex, kColNow)->setToolTip(result.strError);
@@ -137,18 +137,18 @@ void ImageSetPanel::onItemDone(int nIndex, const BatchItemResult& result) {
     set(kColNow, result.bOk ? QStringLiteral("OK") : QStringLiteral("NG"), result.bOk ? t.colorOkText : t.colorNgText);
     set(kColUs, QStringLiteral("%1 ms").arg(result.nUs / 1000.0, 0, 'f', 1), t.colorText);
     if (result.entry.nHint < 0) set(kColChange, QStringLiteral("—"), t.colorTextDim);
-    else if ((result.entry.nHint == 1) == result.bOk) set(kColChange, QStringLiteral("一致"), t.colorTextDim);
-    else set(kColChange, QStringLiteral("误判 %1→%2").arg(hintText(result.entry.nHint), result.bOk ? QStringLiteral("OK") : QStringLiteral("NG")), t.colorNgText);
+    else if ((result.entry.nHint == 1) == result.bOk) set(kColChange, tr("一致"), t.colorTextDim);
+    else set(kColChange, tr("误判 %1→%2").arg(hintText(result.entry.nHint), result.bOk ? QStringLiteral("OK") : QStringLiteral("NG")), t.colorNgText);
 }
 
 void ImageSetPanel::onFinished(const QVector<BatchItemResult>& vecResults, bool bCancelled) {
     m_vecResults = vecResults;
     setBusyUi(false);
     const BatchSummary s = batchSummaryOf(vecResults);
-    QString strText = QStringLiteral("%1跑了 %2 / %3 张：OK %4，NG %5").arg(bCancelled ? QStringLiteral("已停止。") : QString()).arg(s.nRan).arg(s.nTotal).arg(s.nOk).arg(s.nNg);
-    if (s.nFailed > 0) strText += QStringLiteral("，读图/执行失败 %1").arg(s.nFailed);
-    if (s.nHinted > 0) strText += QStringLiteral("；带原判定 %1 张，误判 %2 张").arg(s.nHinted).arg(s.nMismatch);
-    strText += QStringLiteral("。改一个参数再跑一遍，看误判数变不变；双击一行去设置窗口调那一张");
+    QString strText = tr("%1跑了 %2 / %3 张：OK %4，NG %5").arg(bCancelled ? tr("已停止。") : QString()).arg(s.nRan).arg(s.nTotal).arg(s.nOk).arg(s.nNg);
+    if (s.nFailed > 0) strText += tr("，读图/执行失败 %1").arg(s.nFailed);
+    if (s.nHinted > 0) strText += tr("；带原判定 %1 张，误判 %2 张").arg(s.nHinted).arg(s.nMismatch);
+    strText += tr("。改一个参数再跑一遍，看误判数变不变；双击一行去设置窗口调那一张");
     m_pSummary->setText(strText);
     m_pTable->resizeColumnsToContents();
     m_pTable->horizontalHeader()->setSectionResizeMode(kColFile, QHeaderView::Stretch);
@@ -180,7 +180,7 @@ void ImageSetPanel::fillRows() {
 }
 
 void ImageSetPanel::setBusyUi(bool bBusy) {
-    m_pRun->setText(bBusy ? QStringLiteral("停止") : QStringLiteral("模拟运行"));
+    m_pRun->setText(bBusy ? tr("停止") : tr("模拟运行"));
     m_pRun->setEnabled(bBusy || (m_pRunner && !m_set.vecEntries.isEmpty()));
     m_pPick->setEnabled(!bBusy);
 }
