@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 20:32 - 计算规则的引用登记（P5c-1）
+- **修改文件**: `src/06检测工具/00公共/Expr.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/运行画面/RecipeDiff.cpp`,
+  `src/tests/TestExpr.cpp`, `src/tests/TestNodeRefs.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第三段的前一半（设计 §1 P5c）。
+  ① 引擎给每处引用标「列表处」（`Reference::bListOk`）：汇总函数（min max sum avg count）的直接参数、下标的被取者——与求值时按列表取回同一口径（括号不隔层，`sum({A.x} + 1)` 里的引用在加法里算标量处）；给体检只对标量处的多值字段报错用；
+  ② 视觉内核编进表达式引擎（公共目录的源文件，头文件私有包含），测试目标不再单独编（免得静态库与目标文件重复定义）；
+  ③ 引用格式加 `JsonRowsExpr`、登记「计算.rules」：改名跟随逐行交引擎改（整词、文字里的花括号不碰、没改一个字节不动、坏 JSON 原样），refsIn / refItemsIn 列出每处引用；
+  ④ 配方对比的规范化同分配表口径（键顺序、缩进不算不同，表达式文字照比）。
+  闸门：先红 3 例 7 处；变异 引擎 4 条（小测试程序）+ 引用登记 / 配方对比 6 条，全红；全目标构建 0 错误 0 警告；全量 1628 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 引用登记
+
 ### 20:14 - 计算节点（P5b，M2-T2）
 - **修改文件**: `src/06检测工具/18计算/`（新增：CalcParams.h/.cpp、CalcTool.h/.cpp、Plugin.cpp、CMakeLists.txt）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`,
   `src/09界面/主题/ToolCatalog.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCalc.cpp`（新增）, `src/tests/TestFieldDecl.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`,

@@ -299,3 +299,17 @@ TEST_CASE("P5a 表达式：错误分类——语法错与类型不对 / 多值�
         CHECK_FALSE(e.bConfig);
     }
 }
+
+TEST_CASE("P5c 表达式：引用的用法——汇总函数的直接参数与下标的被取者算「列表处」（多值也行），别处是标量处") {
+    Error e;
+    const ProgramPtr p = compile(QStringLiteral("max({斑点.面积}) + {卡尺.宽度} + {斑点.面积}[2] + count(({斑点.面积})) + abs({卡尺.宽度}) + sum({斑点.面积} + 1)"), &e);
+    REQUIRE_MESSAGE(p != nullptr, e.toString().toStdString());
+    REQUIRE(p->references().size() == 6);
+    CHECK(p->references()[0].bListOk);          // max 的直接参数
+    CHECK_FALSE(p->references()[1].bListOk);    // 加法里：标量处
+    CHECK(p->references()[2].bListOk);          // 下标的被取者
+    CHECK(p->references()[3].bListOk);          // 括号不算隔了一层：count 的直接参数
+    CHECK_FALSE(p->references()[4].bListOk);    // abs 不是汇总
+    CHECK_FALSE(p->references()[5].bListOk);    // sum 的参数是个加法：引用在加法里，标量处
+    CHECK_FALSE(referencesIn(QStringLiteral("max({斑点.面积})")).value(0).bListOk);   // 只抽引用不分析用法
+}

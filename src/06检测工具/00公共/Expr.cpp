@@ -308,6 +308,7 @@ public:
         }
         m_pProg->m_nRoot = nRoot;
         m_pProg->m_strText = m_strText;
+        markListContexts();   // 20260929 ZJH P5c
         return true;
     }
 
@@ -346,6 +347,21 @@ private:
             const int b = next();
             if (b < 0) return -1;
             a = binary(op, t, a, b);
+        }
+    }
+    // 20260929 ZJH P5c：标出「列表处」的引用——汇总函数（min max sum avg count）的直接参数、下标的被取者，与求值时按列表取回的口径一致；
+    // 括号不产生节点，所以 count(({A.x})) 也算直接参数；sum({A.x} + 1) 里的引用在加法里，是标量处
+    void markListContexts() {
+        const auto fnMark = [this](int idx) {
+            const Node& n = m_pProg->m_vecNodes[static_cast<size_t>(idx)];
+            if (n.op == Op::Ref) m_pProg->m_vecRefs[n.nRef].bListOk = true;
+        };
+        for (const Node& n : m_pProg->m_vecNodes) {
+            if (n.op == Op::Index) {
+                fnMark(n.a);
+            } else if (n.op == Op::Call && (n.func == Func::Min || n.func == Func::Max || n.func == Func::Sum || n.func == Func::Avg || n.func == Func::Count)) {
+                for (int nArg : n.vecArgs) fnMark(nArg);
+            }
         }
     }
     int parseOr() { return leftAssoc([this] { return parseAnd(); }, {{Tok::OrOr, Op::Or}}); }

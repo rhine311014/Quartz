@@ -47,6 +47,9 @@ struct Reference {
     QString strKey;         // 结果表的键 = 节点 + '.' + 字段（编译时算好，求值时不再拼）
     int     nStart = 0;     // 在原文里的起点（指向左花括号，0 起）
     int     nLength = 0;    // 长度（含两个花括号）
+    // 20260929 ZJH P5c：这处引用在不在「列表处」——汇总函数（min max sum avg count）的直接参数、下标 [k] 的被取者：多值也行；
+    // 别处是标量处，多值字段接进来运行时报错。体检据此只对标量处的多值字段报（编译时标好；referencesIn 不分析用法，恒为假）
+    bool    bListOk = false;
 };
 
 // 20260929 ZJH 取引用的值：Found = 取到了（*pValues 是结果表里的那一串值）；Missing = 结果表里没有（*pErr 可给原因）；

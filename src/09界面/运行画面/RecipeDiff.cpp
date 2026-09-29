@@ -208,7 +208,8 @@ QString canonRefValue(vision::NodeRefFormat format, const QString& strValue) {
     case vision::NodeRefFormat::BareName:
     case vision::NodeRefFormat::FieldRef:
         return strValue.trimmed();   // 单个名 / 单个「名.字段」（或填的数字）
-    case vision::NodeRefFormat::JsonRowsKey: {
+    case vision::NodeRefFormat::JsonRowsKey:
+    case vision::NodeRefFormat::JsonRowsExpr: {   // 20260929 ZJH P5c：计算节点规则同口径——键顺序与缩进不算不同，表达式文字照比
         QJsonParseError err;
         const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
         if (err.error != QJsonParseError::NoError) return strValue;   // 解析不了：原串

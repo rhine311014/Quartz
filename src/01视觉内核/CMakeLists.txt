@@ -173,6 +173,9 @@ add_library(quartz_vision STATIC
     # 20260929 ZJH M9 C6b：三色塔灯 + 蜂鸣（经 IO 输出，报警压过运行 / 停机）
     ${QZ_CAMERA_DIR}/TowerLight.h
     ${QZ_CAMERA_DIR}/TowerLight.cpp
+    # 20260929 ZJH P5c（裁定 P5-i）：表达式引擎在检测工具的公共目录（公共目录不是目标）；引用登记要用它抽引用、改名
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/Expr.h
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/Expr.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h
@@ -181,4 +184,6 @@ add_library(quartz_vision STATIC
 # 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
 # 用例与将来的主机主循环都要 include 它）
 target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
+# 20260929 ZJH P5c：Expr.h 只给内核自己的源文件用——私有，不把检测工具的公共目录传给链接内核的目标
+target_include_directories(quartz_vision PRIVATE ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共)
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
