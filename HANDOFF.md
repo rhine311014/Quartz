@@ -1,19 +1,19 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-29 09:20
-> 触发原因: 用户 09-29「先从零构建验证，再推送开 PR」——同步 main、从零构建验证全过后已推送，开了 **PR #7**（未合并）。
+> 保存时间: 2026-09-29 09:37
+> 触发原因: 用户 09-29「合并吧，交接提交也一起推进去」——**PR #7 合进 main**，本交接随 PR 一起合入。
 > 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000 节」是最新状态；第 00 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 000. 当前任务：按顺序全部做 ⑤b → ③ 复查修复 → 16 位图（用户 09-28 12:10）——**三件全部完成，已推送开 PR #7，等合并的决定**
+## 000. 当前任务：按顺序全部做 ⑤b → ③ 复查修复 → 16 位图（用户 09-28 12:10）——**三件全部完成，已合进 main（PR #7）**
 
 ### 1. 任务主题
 用户 09-28「按顺序全部做」：⑤b（一图多件，每个分别测量、分别出结论）→ ③ 试跑复查发现的问题修复 → 16 位图任务卡。
 四条裁定（AskUserQuestion，= 整体方案确认）：空穴判 NG；对外只要工位总结论（PLC 写 / 主从报文 / 宿主接口不改）；穴位在参考图上示教；
 16 位图在 BMP / JPG 不支持时改存 PNG。各阶段连续自动执行；**推送 / 合并每次都要问**。回复用户一律中文。
 
-### 2. 已完成
+### 2. 已完成（全部已合进 main，PR #7）
 - ⑤b（P0–P8，20 个提交，最后 `2df7595`）：见 git log 与 `docs/验收记录-5b.md`；裁定 ⑤b-a … ⑤b-ao 在 `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
 - ③ 复查修复（13 条全做，每段先红后绿、变异全红）：
   - `8bf2a0f` TRIAL-LIVE-01/02：真发只发所点节点及其上游（TrialCommPlan::setLiveNodes，执行器按请求算，退化后多跑的只拦截）
@@ -26,26 +26,19 @@
   - `16f0139` 存图：`ImageWriter::storableFormat`（bmp / jpeg 装不下 16 位改 png，保留 16 位）；落盘出口先定格式再算路径（库里路径 = 盘上文件）；其余装不下的组合说清改 tiff
   - `1fa32ce` 浓淡：统计量照 16 位的数；熵与直方图按「最小..最大拉到 0..255」的 8 位副本（entropy_gray 只收 byte，原来 #9001）
   - `d2e9a10` 守护：新用例 `TestUint2Guard`——30 个吃图算子 × 缺省 + 逐个枚举选项 / 开关反值（281 组），8 位 / 16 位对照；扫出并修了读码（find_data_code_2d 只收 byte）与表面纹理（cooc 只收 byte、顶帽结构元要与图同型）
-- 交接 `428ac1e`
-- **同步 main** `0e659d2`（main 多了 PR #6 HALCON 优化线 6 个提交；app 的同步工具不接本工作树，本地 `git merge origin/main`）：
-  冲突四处——NodeRefs 跟随基准登记表两边的行全留、TestNccMatch / TestLocalFlowRunner 两边追加的用例拼回各自完整、DEVLOG 按时间倒序穿插；
-  自动合并的表面纹理、灰度匹配、LocalFlowRunner 逐一复核
-- **从零构建验证**：`git archive HEAD`（`0e659d2`）导出到全新目录（1239 个文件与 git 清单一致）→ `cmake --preset vs2026` → 全目标 0 error / 0 warning（40 个算子插件）
-  → 全量 1524 例 0 失败（断言 33858）→ 节点健康 PASS
-- **推送 `666b8aa..0e659d2`，开 PR #7** https://github.com/rhine311014/Quartz/pull/7（31 个提交、177 个文件，MERGEABLE / CLEAN，仓库无 CI，已绑定到会话），**未合并**；
-  本交接提交只在本地、没推
+- 同步 main（PR #6）`0e659d2`：冲突四处（NodeRefs 跟随基准登记表两边的行全留、TestNccMatch / TestLocalFlowRunner 两边追加的用例拼回各自完整、DEVLOG 按时间倒序穿插）
+- 从零构建验证于 `0e659d2`：全新目录 1239 个文件 → 全目标 0 error / 0 warning → 全量 1524 例 0 失败（断言 33858）→ 节点健康 PASS；之后只追加 HANDOFF / DEVLOG
+- PR #7 https://github.com/rhine311014/Quartz/pull/7 已合进 main（合并提交见 main 的 git log），交接提交随 PR 一起合入
 
-### 3. 未完成 / 另立
-- [ ] **合并 PR #7**——等用户点头；合并时把本地这个交接提交一起推上去（照 PR #5 的做法：先推交接，再合）
-- [ ] 另立待办（已给用户挂了芯片 task_8a99eb95）：GL 显示引擎（`src/09界面/图像视图/ImagePyramid.cpp`）只认 8 位像素，16 位帧在 GL 视图下清成底色；HALCON 视图正常
+### 3. 另立 / 进行中（不在本任务）
+- GL 显示引擎（`src/09界面/图像视图/ImagePyramid.cpp`）只认 8 位像素，16 位帧在 GL 视图下清成底色——用户 09-29 已把芯片 task_8a99eb95 开成**另一个本地会话**在做，不在本工作树
 
 ### 4. 下次会话第一步
-1. `git status` / `git log --oneline -3`：最上面应是本地的交接提交，其下 `0e659d2`（已推送）；工作区干净。
-2. 问用户要不要合并 PR #7；合并前 `git fetch` 看 main 有没有又动（动了就再同步一次、重跑全量）。
+1. `git fetch`，`git status`：本分支应与 origin/main 一致（或只差 main 后来的提交）；工作区干净。
+2. 问用户下一步做什么（下面三条待决策可一并提）。
 3. 工作树守卫会拒复合命令（heredoc、`$(…)`、带 git 的长链）——拆成单条命令，文件改动用 Edit / Write。
 
 ### 5. 需要用户确认的决策
-- 合并 PR #7
 - 改进项「一个根因一行红」（验收记录 §6 / §7）：源未找到时收成一行；检查项表对状态 Ok 的节点原因文字不另起「失败」行
 - HALCON 安装目录 `examples/images/smd/` 下三份 09-28 09:08 ⑤a 验收写进去的模型文件（`smd_capacitors_01.gshm` / `.model.json` / `.contours.hobj`）——建议删，本会话删除被权限拦下
 - 工作树构建 `build/Debug/data` 里界面验收写的 1190 条记录与约 1070 张 NG 图（约 518 MB）——要清就连记录带图一起清
