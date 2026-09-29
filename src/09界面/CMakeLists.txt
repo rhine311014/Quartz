@@ -355,6 +355,9 @@ add_library(quartz_ui STATIC
     # 20260929 ZJH P5e-2（表达式判定）：计算节点「规则」页的纯逻辑（JSON ↔ 行、逐行检查、插入引用、试算栏、按名改限——见 TestCalcRulesTable.cpp）
     节点设置/CalcRulesTable.h
     节点设置/CalcRulesTable.cpp
+    # 20260929 ZJH P5e-3：「规则」页本身（表格 + 表达式编辑行 + 插入字段 + 原文；逻辑都在 CalcRulesTable）
+    节点设置/RulesPage.h
+    节点设置/RulesPage.cpp
     节点设置/RegionRows.h
     节点设置/RegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层

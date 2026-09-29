@@ -8,7 +8,10 @@
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
 #include "CavityPage.h"  // 20260928 ZJH ⑤b P6b：穴位页（CavityTeach 的纯函数随它进来）
+#include "RulesPage.h"   // 20260929 ZJH P5e-3：规则页（计算节点）
+#include "FieldPickerDialog.h"   // 20260929 ZJH P5e-3：规则页「插入字段…」弹的选字段窗
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6b：cavityModelFingerprint（写回存指纹、过期判定，与体检同一个函数）
+#include <algorithm>     // 20260929 ZJH P5e-3：规则页放宽右栏（std::min / std::max）
 #include <limits>        // 20260928 ZJH ⑤b P6b：重新归位定不出间距时容差给无穷大
 #include <utility>       // 20260928 ZJH ⑤b P6b：std::exchange（取走在途的穴位派工）
 #include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
@@ -72,6 +75,7 @@ namespace {
 // 再宽就白占画面。名字更长时 NodeRail 自己省略中段，不把整条栏撑开
 constexpr int kNodeRailWidth = 132;
 constexpr int kPropsWidth = 330;
+constexpr int kRulesPanelWidth = 640;   // 20260929 ZJH P5e-3：计算节点的规则表八栏，右栏放宽到这么宽
 
 // 20260928 ZJH ⑤b P6b：把一张图包成本地执行器的帧；没图 / 包失败给空指针（执行器对相机来源没帧会报一句人话）。
 // 判空与包帧放在同一个 try 里——理由同 runLocal 那段（HObject 赋值走 HALCON 引用计数，句柄异常时会抛）
@@ -231,6 +235,32 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         refreshCavityPage();     // 成败都照方案现值重摆（失败时容差框退回原值）
     });
     pRightTabs->addTab(m_pCavity, QStringLiteral("穴位"));
+    // 20260929 ZJH P5e-3（表达式判定）：「规则」页——计算节点的规则表。只计算节点显示（refreshRulesPage），打开计算节点就落在这一页。
+    // 写回经 setParam("rules")（与别的页同一个注入）；页里整张表写对了才会调到这里（裁定 P5-p）
+    m_pRules = new RulesPage(this);
+    m_pRules->setSaveFn([this](const QString& strJson, QString* pErr) {
+        QStringList lstFixes;
+        return m_solution.setParam(m_strStation, m_strNode, QStringLiteral("rules"), strJson, m_registry, pErr, &lstFixes);
+    });
+    // 选字段：候选按计算规则的需求收（数 / 文字 / 真假或它们的列表，与体检同一判据）；值列是上一次试跑的
+    m_pRules->setPickFn([this](QWidget* pParent, QString* pstrNode, QString* pstrField) {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        if (!pDef) return false;
+        const QVector<FieldCand> vecFields = fieldCandidates(pDef->flow, m_registry, m_strNode, vision::RefNeed::ScalarOrIndexed);
+        QString strPicked;
+        if (!pickNodeRef(pParent, QStringLiteral("插入字段"), static_cast<int>(vision::NodeRefFormat::FieldRef), upstreamNodes(pDef->flow, m_strNode), vecFields,
+                         [this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); }, QString(), &strPicked)) return false;   // 取消
+        const int nDot = static_cast<int>(strPicked.lastIndexOf(QLatin1Char('.')));   // 切在最后一个点（节点名可含点，全仓口径）
+        if (nDot <= 0) return false;
+        *pstrNode = strPicked.left(nDot);
+        *pstrField = strPicked.mid(nDot + 1);
+        return true;
+    });
+    connect(m_pRules, &RulesPage::rulesCommitted, this, [this](const QString&) {
+        emit paramCommitted(m_strStation, m_strNode, QStringLiteral("rules"));   // 编辑器 / 运行画面的参数面板跟上
+        scheduleAutoRun();   // 试算 = 自动运行到此（只跑本节点、上游用上一轮结果，裁定 P5-q）
+    });
+    pRightTabs->addTab(m_pRules, QStringLiteral("规则"));
     pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
     // 20260914 ZJH M1-T4（学基恩士 K11「勾选输出」）：第三页。勾选存进节点的 extra["outputs"]，
     // 消费方是 M4 的输出分配表（本页的提示里明说"接通后生效"）
@@ -690,6 +720,9 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         const QString strRef = effParamOf(keyRefImage()).toString();
         if (strRef.isEmpty()) m_pRightTabs->setCurrentIndex(0);
     }
+
+    // 20260929 ZJH P5e-3：计算节点打开就落在「规则」页（它的参数全在这一页，设定页是空的）；调用方带了动作时不抢页签
+    if (strAction.isEmpty() && m_pRightTabs && m_pRules && m_pRightTabs->isTabVisible(m_pRightTabs->indexOf(m_pRules))) m_pRightTabs->setCurrentWidget(m_pRules);
 
     // ---- 按调用方点的动作替用户走一遍 ----
     runAction(strAction, strKey);
@@ -1164,6 +1197,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    if (m_pRules) m_pRules->setTrial(m_mapLastScalars);   // 20260929 ZJH P5e-3：规则页的试算栏读这一轮本节点的检查项（裁定 P5-q）
     // 20260928 ZJH ⑤b P6b（R11 ⑤）：本节点这一轮是穴位模式就更新「穴位」页的核对（不是就清掉：没示教 / 没跑到）
     m_strCavityVerify = cavityVerifyOf(result.scalars, m_strNode);
     refreshCavityPage();
@@ -1384,6 +1418,7 @@ void NodeSetupWindow::feedJudgeStats() {
 
 void NodeSetupWindow::refreshRegionPage() {
     refreshCavityPage();   // 20260928 ZJH ⑤b P6b：两页同一批调用点（见头文件），挂在这里一处
+    refreshRulesPage();    // 20260929 ZJH P5e-3：规则页也是这一批调用点
     if (m_strNode.isEmpty()) { m_pRegion->setView(RegionView{}); return; }   // 还没 open 过：空页
     PropertyModel model;
     model.setNode(m_solution, m_registry, m_strStation, m_strNode);
@@ -1413,6 +1448,36 @@ void NodeSetupWindow::refreshCavityPage() {
     view.bHasRefImage = !pNode->params.value(QStringLiteral("refImage")).toString().isEmpty();
     view.strVerify = m_strCavityVerify;
     m_pCavity->setView(view);
+}
+
+// 20260929 ZJH P5e-3：「规则」页按方案里这个节点的 rules 重喂；不是计算节点就藏起来
+void NodeSetupWindow::refreshRulesPage() {
+    if (!m_pRules || !m_pRightTabs) return;   // 构造还没走到建页那一步
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    const bool bShow = pNode && pNode->strType == QLatin1String("Calc");
+    m_pRightTabs->setTabVisible(m_pRightTabs->indexOf(m_pRules), bShow);
+    // 20260929 ZJH 计算节点没有图可看、规则表有八栏：右栏放宽到摆得下（只在比它窄时放宽，画面至少留 200）；
+    // 离开计算节点时退回放宽前的宽度（用户后来自己拖过就以拖的为准——只在还是我们放宽的那个宽度时才退）
+    const QList<int> lstSizes = m_pSplit ? m_pSplit->sizes() : QList<int>();
+    if (lstSizes.size() == 3 && lstSizes[2] > 0) {
+        if (bShow && lstSizes[2] < kRulesPanelWidth && m_nPropsWidthBeforeRules < 0) {
+            const int nTake = std::min(kRulesPanelWidth - lstSizes[2], std::max(0, lstSizes[1] - 200));
+            if (nTake > 0) {
+                m_nPropsWidthBeforeRules = lstSizes[2];
+                m_nRulesPanelWidthSet = lstSizes[2] + nTake;
+                m_pSplit->setSizes({lstSizes[0], lstSizes[1] - nTake, lstSizes[2] + nTake});
+            }
+        } else if (!bShow && m_nPropsWidthBeforeRules >= 0) {
+            if (lstSizes[2] == m_nRulesPanelWidthSet) {   // 还是我们放宽的那个宽度：退回去
+                const int nGive = lstSizes[2] - m_nPropsWidthBeforeRules;
+                m_pSplit->setSizes({lstSizes[0], lstSizes[1] + nGive, m_nPropsWidthBeforeRules});
+            }
+            m_nPropsWidthBeforeRules = -1;
+        }
+    }
+    if (!bShow) return;
+    m_pRules->setRules(m_strNode, pNode->params.value(QStringLiteral("rules")).toString());
 }
 
 void NodeSetupWindow::runCavityJob(CavityJob job) {
