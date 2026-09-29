@@ -4,6 +4,7 @@
 
 #include "CameraPluginHost.h"
 #include "CrashGuard.h"
+#include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：注入崩溃守卫的异常描述（认得 HALCON）
 #include "Foundation.h"
 #include "HalconEngine.h"
 #include "Logger.h"
@@ -18,6 +19,7 @@
 #include "ToolRegistry.h"
 #include "Watchdog.h"
 
+#include <QFile>        // 20260929 ZJH 规范审查 P0-7：encodeName（平台插件路径经 argv 交给 Qt）
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QObject>
@@ -27,7 +29,9 @@
 #include <condition_variable>
 #include <future>
 #include <mutex>
+#include <string>       // 20260929 ZJH 规范审查 P0-7：argv 存储
 #include <thread>
+#include <vector>
 
 #include <windows.h>
 
@@ -41,9 +45,22 @@ namespace {
 // 20260913 ZJH QGuiApplication 要求 argc 是**左值**且活得比它久，argv 同理。
 // 放静态区最省心；线程函数的局部变量在 exec() 期间虽然也活着，但一旦将来有人把
 // 构造挪进子作用域就会变成悬垂，静态区没有这个隐患
-int   s_argc    = 1;
-char  s_arg0[]  = "quartz_host";
-char* s_argv[]  = {s_arg0, nullptr};
+// 20260929 ZJH 规范审查 P0-7：argv 改成可变内容——平台参数（-platform offscreen / -platformpluginpath）经它交给 Qt，
+// 不再 qputenv 改宿主进程的环境变量。仍放静态区（理由同上）；重新赋值只发生在下一次启动，
+// 那时上一个应用实例必已析构（弃置线程没退出时 qz_create 先拒，见 abandonedStartsAlive）
+std::vector<std::string> s_vecArgStore;   // argv 各项的字节
+std::vector<char*>       s_vecArgPtrs;    // 指向上面各项的指针数组，以 nullptr 结尾
+int                      s_nArgc = 0;     // QGuiApplication 要的左值 argc
+
+// 20260929 ZJH 规范审查 P0-2：启动超时后被弃、还没退出的线程数（进程级）
+std::atomic<int> s_nAbandonedAlive{0};
+
+// 20260929 ZJH 规范审查 P0-2：启动等待上限。缺省 30 s；环境变量 QZ_HOST_START_TIMEOUT_MS（毫秒）为正整数时用它
+int startTimeoutMs() {
+    bool bOk = false;   // 环境变量是不是合法整数
+    const int nMs = qEnvironmentVariableIntValue("QZ_HOST_START_TIMEOUT_MS", &bOk);
+    return (bOk && nMs > 0) ? nMs : 30000;
+}
 
 }   // namespace
 
@@ -66,6 +83,9 @@ QString HostCore::dllDirectory() {
 struct HostCore::Impl {
     std::thread                     thread;
     std::atomic<bool>               bRunning{false};
+    // 20260929 ZJH 规范审查 P0-2：start() 等超时后置真（在 mtxCtx 里置，与线程发布编组落点互斥）。
+    // 线程在几个检查点看它，被弃就拆掉内核、不进事件循环，由线程外层包装停底座并把弃置计数减一
+    std::atomic<bool>               bAbandoned{false};
 
     // 20260913 ZJH invokeSync 的编组落点。线程里建、线程退出前清空；
     // 跨线程读写它必须加锁，否则 stop() 与线程收尾会打架
@@ -119,15 +139,28 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
         //      （无错误、无日志，CLAUDE.md 陷阱 #8），所以部署步骤必须拷它；
         //   ② 平台插件的搜索路径要指到 DLL 自己旁边，否则上位机 exe 在别处时找不到；
         //   ③ 其余 Qt 插件同理。三条都用「用户没设才设」，留出现场覆盖的余地
-        if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
+        // 20260929 ZJH 规范审查 P0-7：①② 原来用 qputenv 写进环境变量——环境变量是**宿主进程级**的，上位机随后起的子进程
+        // （它自己若也是 Qt 程序更糟）全被带成 offscreen。改走 QGuiApplication 的命令行参数，只作用于本 DLL 这一个实例；
+        // 「用户没设才加」的规矩不变：上位机设了 QT_QPA_PLATFORM / QT_QPA_PLATFORM_PLUGIN_PATH 就不加对应参数，由环境变量生效
+        s_vecArgStore.assign({std::string("quartz_host")});   // argv[0]
+        if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+            s_vecArgStore.push_back("-platform");
+            s_vecArgStore.push_back("offscreen");
+        }
         if (!strDllDir.isEmpty()) {
             if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM_PLUGIN_PATH")) {
-                qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", (strDllDir + QStringLiteral("/platforms")).toUtf8());
+                s_vecArgStore.push_back("-platformpluginpath");
+                // 20260929 ZJH Qt 按本地 8 位编码解 argv，所以用 encodeName（DLL 目录可能带中文）
+                s_vecArgStore.push_back(QFile::encodeName(strDllDir + QStringLiteral("/platforms")).toStdString());
             }
             QCoreApplication::addLibraryPath(strDllDir);
         }
+        s_vecArgPtrs.clear();
+        for (std::string& strArg : s_vecArgStore) s_vecArgPtrs.push_back(strArg.data());   // 指向静态区里的字节
+        s_vecArgPtrs.push_back(nullptr);                                                    // argv 以空指针结尾
+        s_nArgc = static_cast<int>(s_vecArgStore.size());
 
-        QGuiApplication app(s_argc, s_argv);
+        QGuiApplication app(s_nArgc, s_vecArgPtrs.data());
 
         // 20260913 ZJH root 缺省用 DLL 目录而不是 Paths 自己的默认（那是 applicationDirPath，
         // 在 DLL 场景下指向宿主 EXE）。传了 root 就用传进来的
@@ -146,6 +179,7 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
             // 20260913 ZJH 崩溃守卫装不上不致命：它只影响出事后有没有 dump，不影响能不能跑
             QZ_LOGW("Host", QStringLiteral("崩溃守卫未装上：%1").arg(strErr));
         }
+        CrashGuard::setExceptionDescriber(&describeException);   // 20260929 ZJH 规范审查 P0-6：遗言认得 HALCON 异常（同 main.cpp）
 
         // 20260913 ZJH ABI 指纹对不上就**立刻停**。插件与主程序的结构布局不一致时谁都不报错、
         // 直接静默 UB，比启动失败难查一万倍
@@ -164,8 +198,25 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
         }
         Watchdog::instance().start(500);
 
+#if defined(_DEBUG)
+        // 20260929 ZJH 规范审查 P0-2 的用例钩子（**只在 Debug 构建里**）：QZ_HOST_TEST_START_DELAY_MS 让启动在这里睡一会儿，
+        // 模拟「HALCON 授权检查卡在加密狗自锁上」的慢启动（部署红线文档：CodeMeter 自锁时每次访问重计 5 分钟）。
+        // 每个进程只睡一次——第二次启动不再慢，用例才测得到「超时之后重试能成功」
+        {
+            static std::atomic<bool> s_bDelayUsed{false};   // 这个进程里睡过没有
+            const int nDelayMs = qEnvironmentVariableIntValue("QZ_HOST_TEST_START_DELAY_MS");   // 没设或非数字为 0
+            if (nDelayMs > 0 && !s_bDelayUsed.exchange(true)) std::this_thread::sleep_for(std::chrono::milliseconds(nDelayMs));
+        }
+#endif
+
         if (!HalconEngine::init(&strErr)) {
             settle(QStringLiteral("HALCON 初始化失败（检查运行时与许可）：%1").arg(strErr));
+            return;
+        }
+        // 20260929 ZJH 规范审查 P0-2 检查点①：HALCON 初始化（授权检查）是最可能慢的一步。start() 已经等超时弃了本线程，
+        // 就别再往下建内核——直接返回，应用实例随作用域析构，底座由外层包装停
+        if (bAbandoned.load()) {
+            QZ_LOGW("Host", QStringLiteral("启动超时已被放弃，本线程收尾退出（HALCON 初始化之后）"));
             return;
         }
 
@@ -183,9 +234,25 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
 
         // 20260913 ZJH 编组落点。它必须活到 exec() 返回之后才清——invokeSync 随时可能来
         QObject ctx;
+        bool bAbandonedHere = false;   // 20260929 ZJH 规范审查 P0-2 检查点②：发布落点前一刻是否已被弃
         {
             std::lock_guard<std::mutex> lock(mtxCtx);
-            pCtx = &ctx;
+            // 20260929 ZJH 与 start() 的「置弃置标志 + 补发退出」在同一把锁里：要么这里先看到被弃、不发布；
+            // 要么先发布了，start() 那边随后看到 pCtx 就补发一个 quit，exec() 立刻返回——不会留下常驻不退的事件循环
+            if (bAbandoned.load()) {
+                bAbandonedHere = true;
+            } else {
+                pCtx = &ctx;
+            }
+        }
+        if (bAbandonedHere) {
+            QZ_LOGW("Host", QStringLiteral("启动超时已被放弃，本线程收尾退出（内核建好之后）"));
+            pSolution.reset();   // 与下面正常收尾同一次序
+            pAssembler.reset();
+            pCamHost.reset();
+            pPluginHost.reset();
+            pRegistry.reset();
+            return;
         }
         bRunning.store(true);
         settle(QString());   // 就绪，放 start() 走
@@ -215,7 +282,9 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
     }
 }
 
-HostCore::HostCore() : m_pImpl(std::make_unique<Impl>()) {}
+HostCore::HostCore() : m_pImpl(std::make_shared<Impl>()) {}   // 20260929 ZJH 规范审查 P0-2：shared（线程也持一份）
+
+int HostCore::abandonedStartsAlive() { return s_nAbandonedAlive.load(); }
 
 HostCore::~HostCore() { stop(); }
 
@@ -228,14 +297,37 @@ bool HostCore::start(const QString& strRoot, QString* pErr) {
 
     std::promise<QString> prom;
     std::future<QString>  fut = prom.get_future();
-    m_pImpl->thread = std::thread(&Impl::threadMain, m_pImpl.get(), strRoot, std::move(prom));
+    // 20260929 ZJH 规范审查 P0-2：线程**共同持有** Impl（原来传的是裸指针 m_pImpl.get()）。启动超时被弃时本对象随即析构，
+    // Impl 由线程这一份撑到线程退出——慢线程醒来写的是活着的对象，不再是已释放的内存。
+    // 被弃的线程由这层包装收尾：停底座（日志 / 看门狗），再把弃置计数减一——计数归零，qz_create 才放下一次启动进来
+    m_pImpl->thread = std::thread([pImpl = m_pImpl, strRoot, prom = std::move(prom)]() mutable {
+        pImpl->threadMain(strRoot, std::move(prom));
+        if (pImpl->bAbandoned.load()) {
+            shutdownFoundation();                  // 应用实例已随 threadMain 返回析构，这里停底座
+            s_nAbandonedAlive.fetch_sub(1);        // 最后一步：此后下一次启动才安全
+        }
+    });
 
     // 20260913 ZJH 上限 30 s：插件加载与 HALCON 自检在冷启动的机器上要十几秒，留一倍余量。
     // 等不到就说清是「卡住」而不是「失败」——两者的现场处置完全不同
-    if (fut.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
-        if (pErr) *pErr = QStringLiteral("启动超时（30 秒）：Qt 线程没有就绪，"
-                                         "多半是缺 platforms/qoffscreen.dll 导致构造处静默挂死");
-        m_pImpl->thread.detach();   // 挂死的线程 join 不回来，只能弃掉
+    // 20260929 ZJH 规范审查 P0-2：上限可由环境变量 QZ_HOST_START_TIMEOUT_MS（毫秒，正整数）改——现场慢机器可放宽，用例可收紧
+    const int nTimeoutMs = startTimeoutMs();   // 本次启动的等待上限
+    if (fut.wait_for(std::chrono::milliseconds(nTimeoutMs)) != std::future_status::ready) {
+        if (pErr) *pErr = QStringLiteral("启动超时（%1 毫秒）：Qt 线程没有就绪，"
+                                         "多半是缺 platforms/qoffscreen.dll 导致构造处静默挂死，或 HALCON 授权检查卡住")
+                              .arg(nTimeoutMs);
+        // 20260929 ZJH 规范审查 P0-2：原来直接 detach 就返回——线程若只是慢，醒来写已释放的 Impl，再起一套常驻不退的事件循环。
+        // 现在：先记一个弃置（先于置标志，保证线程那边的减一一定在加一之后），再在 mtxCtx 里置弃置标志；
+        // 线程若已发布了编组落点（正好在超时那一刻就绪），同一把锁里补发 quit，让它的 exec() 立刻返回、照常收尾
+        s_nAbandonedAlive.fetch_add(1);
+        {
+            std::lock_guard<std::mutex> lock(m_pImpl->mtxCtx);
+            m_pImpl->bAbandoned.store(true);
+            if (m_pImpl->pCtx) {
+                QMetaObject::invokeMethod(m_pImpl->pCtx, [] { QCoreApplication::quit(); }, Qt::QueuedConnection);
+            }
+        }
+        m_pImpl->thread.detach();   // 挂死的线程 join 不回来，只能弃掉；慢线程则自己收尾（见线程包装）
         return false;
     }
 

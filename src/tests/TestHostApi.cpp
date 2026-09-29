@@ -17,6 +17,7 @@
 #include <QString>
 #include <QTemporaryDir>   // 20260926 ZJH 探针的临时根目录（活到进程退出）
 #include <QUuid>
+#include <functional>      // 20260929 ZJH 规范审查 P0-2：runProbeEnv 的环境改写回调
 
 TEST_CASE("宿主接口：版本号取得到，且缓冲不足时不写一个字节") {
     // 20260913 ZJH cap = 0 探长度：这是本接口所有字符串出参的通用用法
@@ -227,6 +228,27 @@ Run runProbe(const QStringList& args) {
     return r;
 }
 
+// 20260929 ZJH 规范审查 P0-2 / P0-7：同 runProbe，但子进程的环境变量由调用方改（删掉 QT_QPA_* / 设测试钩子），等待上限可调
+Run runProbeEnv(const QStringList& args, const std::function<void(QProcessEnvironment&)>& fnEnv, int nWaitMs = 60000) {
+    QProcess proc;
+    proc.setProgram(probeExe());
+    proc.setArguments(args);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();   // 从测试进程的环境起步
+    if (fnEnv) fnEnv(env);
+    proc.setProcessEnvironment(env);
+    proc.start();
+    Run r;
+    if (!proc.waitForStarted(5000) || !proc.waitForFinished(nWaitMs)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        r.strOut = QString::fromUtf8(proc.readAllStandardOutput());   // 超时也把已有输出带回去，断言时看得到卡在哪
+        return r;
+    }
+    r.nExit  = proc.exitCode();
+    r.strOut = QString::fromUtf8(proc.readAllStandardOutput());
+    return r;
+}
+
 // 20260913 ZJH 每个用例自己的临时目录，用完删干净
 struct TempDir {
     QString str;
@@ -256,6 +278,47 @@ TEST_CASE("宿主接口：探针子进程能创建、开方案、启停") {
     CHECK(r.strOut.contains(QStringLiteral("START=ok RUNNING=1")));
     CHECK(r.strOut.contains(QStringLiteral("STOP=ok RUNNING=0")));
     CHECK(r.strOut.contains(QStringLiteral("DESTROY=ok")));
+}
+
+// 20260929 ZJH 规范审查 P0-7：宿主 DLL 原来在上位机进程里 qputenv("QT_QPA_PLATFORM", "offscreen")——环境变量是进程级的，
+// 上位机随后起的子进程（它自己若也是 Qt 程序更糟）全被带成 offscreen。平台参数改走 QGuiApplication 的命令行参数
+TEST_CASE("宿主接口 规范审查 P0-7: 建实例不改上位机进程的环境变量，平台照样是 offscreen") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;
+    const QString strRecipe = writeMinimalRecipe(dir.str);
+    const Run r = runProbeEnv({testRoot(), strRecipe, QStringLiteral("--print-qpa-env")}, [](QProcessEnvironment& env) {
+        env.remove(QStringLiteral("QT_QPA_PLATFORM"));               // 上位机本来没设
+        env.remove(QStringLiteral("QT_QPA_PLATFORM_PLUGIN_PATH"));
+    });
+    INFO(r.strOut.toStdString());
+    CHECK(r.nExit == 0);                                            // 没了环境变量照样起得来、跑得完
+    CHECK(r.strOut.contains(QStringLiteral("CREATE=ok")));
+    CHECK(r.strOut.contains(QStringLiteral("QPA_ENV QT_QPA_PLATFORM CRT=<unset> OS=<unset>")));
+    CHECK(r.strOut.contains(QStringLiteral("QPA_ENV QT_QPA_PLATFORM_PLUGIN_PATH CRT=<unset> OS=<unset>")));
+}
+
+// 20260929 ZJH 规范审查 P0-2：启动等不到就 detach 线程、随即释放实例——线程若只是慢（授权检查卡在加密狗自锁上），
+// 醒来会写已释放的内存，再起一套事件循环常驻不退，之后的重试永远被「本进程已存在 Qt 应用实例」拒绝（原因还误导人）。
+// 用例：上限收到 1.5 s、第一次启动拖 4 s（只 Debug 构建有这个钩子），第一次必超时；之后重试要在慢线程收尾后成功
+TEST_CASE("宿主接口 规范审查 P0-2: 启动超时后慢线程自己收尾，不写已释放内存；重试说清原因并最终成功") {
+#if defined(_DEBUG)
+    REQUIRE(QFile::exists(probeExe()));
+    const Run r = runProbeEnv({testRoot(), QStringLiteral("unused.json"), QStringLiteral("--retry-after-timeout")},
+                              [](QProcessEnvironment& env) {
+                                  env.insert(QStringLiteral("QZ_HOST_START_TIMEOUT_MS"), QStringLiteral("1500"));
+                                  env.insert(QStringLiteral("QZ_HOST_TEST_START_DELAY_MS"), QStringLiteral("4000"));
+                              },
+                              90000);
+    INFO(r.strOut.toStdString());
+    CHECK(r.strOut.contains(QStringLiteral("CREATE1=fail")));
+    CHECK(r.strOut.contains(QStringLiteral("超时")));
+    CHECK(r.strOut.contains(QStringLiteral("CREATE2=ok")));        // 慢线程收尾之后重试成功
+    CHECK(r.strOut.contains(QStringLiteral("DESTROY2=ok")));
+    CHECK_FALSE(r.strOut.contains(QStringLiteral("已存在 Qt 应用实例")));   // 不再报误导人的原因
+    CHECK(r.nExit == 0);
+#else
+    MESSAGE("慢启动钩子只编进 Debug 构建，Release 下跳过");
+#endif
 }
 
 TEST_CASE("宿主接口：坏方案路径要失败并给出原因") {

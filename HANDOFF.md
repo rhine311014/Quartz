@@ -458,3 +458,26 @@ A8（底栏运行时长内存、P95、搜索、程序图标等小项）；B 档 
    任务卡开出的另一会话已修（分支 `claude/friendly-jang-f5e7d2` 提交 `76d66d6`，推没推、合没合以仓库为准：`git branch -a --contains 76d66d6`）。
    另：工具默认沙箱里起的 GUI 无窗口、不落日志，实机验证要关沙箱（先征得用户同意）；桌面控制申请没人应答时会随目标程序关闭返回「拒绝」，别反复弹，改用离屏驱动程序。
 6. **下次会话**：本线无遗留（PR #8 已合）；第 3 条可选项、第 4 条各项要做先问用户。
+
+---
+
+## 规范审查整改线（2026-09-29，分支 `worktree-code-standard-remediation`）——署名追加，不改上面各线的交接
+
+> 保存时间: 2026-09-29 21:15
+> 触发原因: 里程碑（P0 完成、本地提交中；P1 / P2-a / P3 待续；**未推送**）
+
+1. **任务主题**：用户 09-29 给《高质量C++/C编程指南及编码规范》（E:\BaiduNetdiskDownload，2003 年，250 页）要求「审核项目架构是否规范」。
+   七个维度审查（origin/main `beb80ee` 只读快照）后用户选「新开工作树全做」，并裁定：用户表读坏回退备份、两份都坏只剩操作员；
+   分层以设计文档为准（07 适配层不是唯一通道）；**P2-b 高冲突重构等设备线（M9，界面线分支 16 个未推送提交）合进 main 后再做**；
+   CLAUDE.md 的命名 / 注释冲突**用户自己改**，本线不碰。
+2. **计划**：P0 八个真实缺陷 → P1 编译闸门（QT_CC_WARNINGS 修 82 条收窄、C4062、分层 include 检查接 CTest、注释行号引用检查）→
+   P2-a 低冲突结构（LogThrottle 下沉断 01↔03 环、拆 FlowEngine::run、重复助手收进 06/00公共、kUnlimited 常量、README 纠正）→ P3 .clang-format / .editorconfig。
+   P2-b（组合根抽库、拆 main() 1258 行、SolutionAssembler / LinkAssembler / RunWindow 等上帝类、相机回调异常屏障、全仓 ±1e9 换 kUnlimited）**不在本轮**。
+3. **已完成**：P0 八项全部先红后绿（明细见 DEVLOG 21:11 条）。基点 `8ddea32`。
+4. **需知悉（跨线影响，合并时要告诉各线）**：
+   - `src/tests/TestAbi.cpp` 新增跨 DLL 结构尺寸快照（Frame 88 / FieldDesc 112 / ParamSpec 376 …，Debug）与 ITool 纯虚函数探针——
+     **设备线改了 `abi/Frame.h`**，合并时这条会红：确认后在同一个提交里 kAbiVersion + 1 并更新快照（这正是它的用途）。
+   - 用户表：只有 `users.json` 与 `users.json.bak` 都不存在才建缺省账户；两份都坏时谁也登不上（产线照常以操作员运行），恢复步骤见 `src/08权限/README.md`。
+   - 宿主 DLL 不再改上位机进程的环境变量；启动上限可由 `QZ_HOST_START_TIMEOUT_MS` 设。
+   - `NodeItem::setEnabled` 已改名 `setNodeEnabled`。
+5. **下次会话**：若本线中断，从 P1 接着做；推送 / 开 PR / 合并照例先问用户，合并前先同步 main。

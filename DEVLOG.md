@@ -2,6 +2,43 @@
 
 ## [2026-09-29]
 
+### 21:11 - 规范审查整改 P0：八个真实缺陷
+- **修改文件**: `src/08权限/UserStore.h/.cpp`、`README.md`（08权限），`src/09界面/登录/LoginDialog.cpp`；
+  `src/11宿主/HostCore.h/.cpp`、`HostApi.cpp`、`probe/main.cpp`；`src/00工程底座/MeanAccumulator.h`（新增）、`CrashGuard.h/.cpp`、
+  `WorkerHost.cpp`、`AsyncSink.h`、`CMakeLists.txt`；`src/01视觉内核/ExceptionText.h/.cpp`（新增）、`FlowEngine.cpp`、`PluginHost.cpp`、
+  `StationRunner.h/.cpp`、`FrameClock.cpp`、`CMakeLists.txt`、`abi/ITool.h`、`abi/ToolPluginAbi.h`；`src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`、
+  `src/06检测工具/*/Plugin.cpp`（40 个）；`src/07适配层/LocalFlowRunner.cpp`、`DisplayWorker.cpp`；`src/09界面/编辑器/RegionEditSession.h/.cpp`、
+  `NodeItem.h/.cpp`、`FlowCanvas.cpp`、`节点设置/NodeSetupController.h/.cpp`、`README.md`；`src/10应用/main.cpp`、`HeadlessRunner.cpp`、
+  `QuartzApplication.h/.cpp`（新增）、`CMakeLists.txt`、`存储/DiskJanitor.cpp`；
+  用例 `TestPermissions`、`TestLatencyHistogram`、`TestContourDefect`、`TestFlowEngine`、`TestRegionEdit`、`TestHostApi`、`TestAbi`、`TestAsyncSink`
+- **修改类型**: 修改（缺陷修复）+ 新增
+- **修改内容**: 用户 09-29 按《高质量C++/C编程指南及编码规范》审查后确认整改方案（用户表读坏：回退备份，两份都坏只剩操作员；
+  分层以设计文档为准；高冲突重构 P2-b 等设备线合进 main 后再做；新开工作树全做，CLAUDE.md 用户自己改）。P0 八项，每项先红后绿：
+  ① **用户表（安全）**：原来读失败就建 admin/admin 并写回、save 先截断再写且不查结果——断电截断一次全部账户重置成公开口令，与
+  main.cpp 注释「读坏了只有操作员权限」相反。save 改 QSaveFile 原子写并刷新 users.json.bak；新增 UserStore::bootstrap（首次上线才建缺省；
+  读坏退备份、坏文件改名留证；两份都坏不建缺省、不动文件、报警，登录框写明原因）；08权限/README 补恢复步骤。RED：半截文件被缺省表盖掉、admin/admin 登得上；
+  ② **宿主启动超时**：等不到就 detach 并释放实例，慢线程醒来写已释放内存、再起常驻事件循环，此后重试永远报误导人的「本进程已存在 Qt 应用实例」。
+  Impl 改线程共同持有；弃置标志在锁里置、三个检查点自行收尾；弃置计数不为 0 时 qz_create 说清原因；上限可由 QZ_HOST_START_TIMEOUT_MS 设，
+  Debug 加一次性慢启动钩子。RED：探针重试 30 秒全被「已存在 Qt 应用实例」拒绝；
+  ③ **平均耗时冻结**：整数增量均值向零截断；新增底座 MeanAccumulator（总和 / 个数、四舍五入），工位统计与无头每节点共用。
+  RED：前十万帧 50 ms、后三十万帧 70 ms，旧写法停在 50.013 ms（真值 65.004）；
+  ④ **提边阈值截断**：EdgesSubPix("canny", double, double, double) 落到 Hlong 重载，改 HString + HTuple（只包 HTuple 会撞 C2666）。
+  RED：峰值 152.672 的边，高阈值 152.7 按小数用提不到、截成 152 就提得到；
+  ⑤ **界面槽 HALCON 无兜底**：RegionEditSession::tryAccumulated，控制器还原 / 撤销 / 清空 / 完成改用；新增 QuartzApplication 覆写 notify
+  作最后一道网（经 vision::invokeGuarded，报警出口捕获 QPointer）；
+  ⑥ **HALCON 异常丢码**：新增 vision::describeException / describeCurrentException；引擎、插件注册、试跑改用；CrashGuard 加描述钩子
+  （底座不认识 HALCON，三个组合根注入），工作线程逃逸与遗言改走它；宿主接口 17 处 catch(...) 补日志并写进错误串；qz_destroy 改 unique_ptr 接管。
+  RED：报告里只剩「non-std exception」；
+  ⑦ **三处隐患**：ITool 升版规则统一为「任何改动都升版」+ TestAbi 纯虚函数探针（static_assert）与 6 个跨 DLL 结构尺寸快照（Debug）；
+  NodeItem::setEnabled 改名 setNodeEnabled（遮蔽 QGraphicsItem 非虚同名函数）；宿主不再 qputenv，平台参数改走 QGuiApplication 命令行参数。
+  RED：建完实例 QT_QPA_PLATFORM=offscreen（C 运行库层与系统层都是）；
+  ⑧ **异常屏障**：40 个插件的 quartzRegisterTools 经 abi::guardRegistration 包住（脚本改，每个文件恰好 +2 行）；AsyncSink 写函数包 try、
+  按写失败计数（旧代码 RED 会让测试进程直接 terminate，未跑）；写盘队列 / 清盘 / 节拍 / 显示 / 试跑五条线程补 installForCurrentThread。
+  **变异**：去掉 tryAccumulated 与 guardRegistration 的屏障，两条新用例各自变红；那一轮顺带暴露 TestRegionEdit 三条用例依赖别的用例先建过大图
+  （HALCON 区域按系统图幅裁剪，单跑本文件只有 128×128，「全图 200×160」只剩 16384）——加 ensureHalconCanvas 修掉。
+  闸门：全目标构建 0 错误 0 警告；全量 1594 例 / 36758 断言全过（基线 1575，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P0（权限 / 宿主 / 统计 / 检测工具 / 异常屏障）
+
 ### 19:47 - 用户确认合并 PR #8
 - **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节改成已合进 main；第 0000 节「PR #8 合并前要先同步 main」与第 000 节「GL 只认 8 位」两处补注已合）
 - **修改类型**: 修改（交接 / 发布）

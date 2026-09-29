@@ -20,6 +20,8 @@
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
+#include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：注入崩溃守卫的异常描述（认得 HALCON）
+#include "QuartzApplication.h"   // 20260929 ZJH 规范审查 P0-5：覆写 notify 的应用类
 #include "DisplayThrottle.h"
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
@@ -272,7 +274,9 @@ int main(int argc, char* argv[]) {
     // 多个原生窗口各自搬位、旧位置的位图没人擦。本属性是 Qt 嵌原生窗口的标准配置：兄弟保持非原生，由 Qt 的后备存储统一
     // 重绘。必须在 QApplication 构造之前设置
     QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
-    QApplication app(argc, argv);
+    // 20260929 ZJH 规范审查 P0-5：换成覆写了 notify 的应用类——任何槽 / 事件处理里漏出的异常在这里接住并报警，
+    // 不再穿过 Qt 事件循环把同一进程里的产线一起带走（报警出口在报警中心建好之后注入，见下）
+    quartz::app::QuartzApplication app(argc, argv);
     // 20260907 ZJH U1-a Task 4：QApplication 之后、任何窗口之前——包括下面 opt.bValid 失败时弹的第一个
     // QMessageBox::critical。主题只影响 QSS/QPalette，不依赖 Paths/Logger/CrashGuard 任何一步，早到这里
     // 调没有先决条件；缺省 Dark（QSettings 键不存在或值非法时的兜底，Theme::applyFromSettings 内部处理）
@@ -288,6 +292,9 @@ int main(int argc, char* argv[]) {
     crashCfg.strCrashDir = Paths::logs() + QStringLiteral("/crash");
     crashCfg.contextProvider = [] { return s_strCrashContext; };   // 20260903 ZJH 终审 M3：只读已写好的静态串，见定义处
     CrashGuard::install(crashCfg, &strErr);
+    // 20260929 ZJH 规范审查 P0-6：底座不认识 HALCON，由组合根把认得 HException 的描述函数注入崩溃守卫——
+    // 工作线程逃逸、std::terminate 的遗言里就带上 HALCON 错误码与算子名，而不是「non-std exception」
+    CrashGuard::setExceptionDescriber(&quartz::vision::describeException);
     // 20260903 ZJH 紧挨着崩溃守卫之后（终审 I5）：守卫先装好，这一步万一自己崩了也留得下 dump；
     // 而它必须排在日志与 HALCON 之前——abi 都对不上时，后面每一次跨边界调用都是在赌运气
     const QString strAbiDiff = abiFingerprintDiff();
@@ -339,20 +346,45 @@ int main(int argc, char* argv[]) {
     // 20260915 ZJH M3-T5：报警中心。声明在 window 之前（window 持它的指针，逆序析构时 window 先死）；
     // 来源全是主线程信号（桥已投递），本身不加锁
     quartz::ui::AlarmCenter alarmCenter;
+    // 20260929 ZJH 规范审查 P0-5：应用类接住的事件处理异常进报警中心（同源同文去重，不会刷屏）。
+    // 捕获 QPointer 而不是引用：alarmCenter 声明在 app 之后、**先于** app 析构，窗口析构期间仍有事件同步走 notify，
+    // 那时报警中心已经没了——QPointer 自动置空，这条出口就只记日志
+    app.setEscapedHandler([pAlarm = QPointer<quartz::ui::AlarmCenter>(&alarmCenter)](const QString& strMsg) {
+        if (pAlarm) pAlarm->raise(quartz::ui::AlarmLevel::Error, QStringLiteral("界面"), strMsg);
+    });
     // 20260915 ZJH M3-T4：历史台账（最近 200 件，NG 大图 50 张）。同 alarmCenter：声明在 window 之前，接桥的全量记录流
     quartz::ui::HistoryStore historyStore(200, 50);
     // 20260915 ZJH M3-T3：图集批跑执行器。同上：声明在 window 之前；析构会等它的工作线程收尾
     quartz::ui::BatchRunner batchRunner(registry);
     // 20260915 ZJH M8-T1：本地用户表 config/users.json。没有就建三个缺省账户（admin / engineer / operator，口令同名，
     // 首次上线在「系统设置 → 用户管理」里改）。读坏了只记日志——产线不能因为用户表坏了起不来，那时只有操作员权限
+    // 20260929 ZJH 规范审查 P0-1（安全）：上面那句「读坏了只记日志……只有操作员权限」原来并不成立——读失败后表是空的，
+    // 紧接着就建 admin/admin 并写回，断电截断一次就把全部账户重置成公开口令。启动读表整个交给 UserStore::bootstrap
+    // （用户 09-29 裁定：首次上线才建缺省；读坏先退备份；两份都坏不建缺省、不动文件），这里只按结局记日志、报警
     quartz::ui::UserStore userStore;
     const QString strUsersPath = quartz::foundation::Paths::config() + QStringLiteral("/users.json");
     {
-        QString strUsersErr;
-        if (!userStore.load(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("用户表读取失败（只有操作员权限）：%1").arg(strUsersErr));
-        if (userStore.users().isEmpty()) {
-            userStore.ensureDefaults();
-            if (!userStore.save(strUsersPath, &strUsersErr)) QZ_LOGW("main", QStringLiteral("缺省用户表写不了：%1").arg(strUsersErr));
+        QString strUsersDetail;   // bootstrap 交回的说明（读坏了是哪一份、为什么，坏文件改成了什么名字）
+        switch (quartz::ui::UserStore::bootstrap(userStore, strUsersPath, &strUsersDetail)) {
+        case quartz::ui::UserStore::BootResult::Loaded:
+            break;   // 正常：不记
+        case quartz::ui::UserStore::BootResult::CreatedDefaults:
+            // 20260929 ZJH 首次上线：三个缺省账户口令同名，登录后 PasswordPolicy 会催着改
+            QZ_LOGI("main", strUsersDetail.isEmpty() ? QStringLiteral("首次上线：已建缺省账户 admin / engineer / operator")
+                                                     : QStringLiteral("首次上线：已建缺省账户，%1").arg(strUsersDetail));
+            break;
+        case quartz::ui::UserStore::BootResult::RecoveredFromBackup:
+            // 20260929 ZJH 按备份恢复：能登录，但要让人知道主文件坏过（坏文件改名留在 config 目录里）
+            QZ_LOGW("main", QStringLiteral("用户表：%1").arg(strUsersDetail));
+            alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QStringLiteral("用户表"),
+                              QStringLiteral("用户表读不出，已按备份恢复（详见日志）"));
+            break;
+        case quartz::ui::UserStore::BootResult::Corrupt:
+            // 20260929 ZJH 两份都读不出：谁也登不上，产线照常以操作员运行，等管理员处理
+            QZ_LOGE("main", QStringLiteral("用户表与备份都读不出，暂时无法登录、只剩操作员：%1").arg(strUsersDetail));
+            alarmCenter.raise(quartz::ui::AlarmLevel::Error, QStringLiteral("用户表"),
+                              QStringLiteral("用户表与备份都读不出：暂时无法登录，产线照常以操作员运行，请管理员处理（详见日志）"));
+            break;
         }
     }
     // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程

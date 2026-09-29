@@ -18,6 +18,7 @@
 //      （那个策略自己的注释也写了只给离线批处理）。
 //   ② **失败必须可见**。写失败要计数、要有一句人话，绝不静默。
 #include "Clock.h"
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：工作线程装崩溃守卫、异常说成人话（认得 HALCON，经组合根注入）
 #include "LatencyHistogram.h"
 #include "Logger.h"
 #include <QMutex>
@@ -161,11 +162,18 @@ private:
     void callHook(const Fn& fn, const char* pszWhich, Args&&... args) {
         if (!fn) return;
         try { fn(std::forward<Args>(args)...); }
-        catch (const std::exception& e) { QZ_LOGE("AsyncSink", QStringLiteral("%1 钩子 %2 抛异常：%3").arg(m_cfg.strName, QString::fromLatin1(pszWhich), QString::fromUtf8(e.what()))); }
-        catch (...) { QZ_LOGE("AsyncSink", QStringLiteral("%1 钩子 %2 抛异常").arg(m_cfg.strName, QString::fromLatin1(pszWhich))); }
+        catch (...) {
+            // 20260929 ZJH 规范审查 P0-6/P0-8：原来分 std::exception / 其余两支，HALCON 异常只剩「抛异常」没下文；改走描述钩子
+            QZ_LOGE("AsyncSink", QStringLiteral("%1 钩子 %2 抛异常：%3")
+                                     .arg(m_cfg.strName, QString::fromLatin1(pszWhich),
+                                          CrashGuard::describeException(std::current_exception())));
+        }
     }
 
     void loop() {
+        // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效——本线程（存图、写库都走它）原来没装，
+        // 这里出事时既没有 dump 也没有遗言。底座自己的日志 / 看门狗 / WorkerHost 线程都在入口装了，这里补上
+        CrashGuard::installForCurrentThread();
         callHook(m_hooks.fnThreadStart, "threadStart");
         bool bWroteSinceIdle = false;   // 20260927 ZJH ① P0：上次空闲钩子以来写过没有——没写过就不必再叫一次提交
         bool bDrainingSeen = false;     // 20260927 ZJH 评审：最近一次看到的「是否在排空」（锁内抄出来，锁外交给钩子）
@@ -208,7 +216,15 @@ private:
             // 那就违背了「绝不阻塞提交方」这条铁律
             QString strErr;
             const qint64 t0 = nowUs();
-            const bool bOk = m_write(item, &strErr);
+            bool bOk = false;   // 这一条写成了没有
+            // 20260929 ZJH 规范审查 P0-8：写函数原来直接调、不包 try（同一文件的钩子却包了）——存图时 HALCON 写文件出错、
+            // 写库时驱动抛异常，都会逃出线程入口，std::terminate 把整个进程带走。与钩子同一规矩：接住，按写失败计数，接着写下一条
+            try {
+                bOk = m_write(item, &strErr);
+            } catch (...) {
+                strErr = QStringLiteral("写函数抛异常：%1").arg(CrashGuard::describeException(std::current_exception()));
+                bOk = false;
+            }
             const qint64 nUs = nowUs() - t0;
             {
                 QMutexLocker locker(&m_mutex);

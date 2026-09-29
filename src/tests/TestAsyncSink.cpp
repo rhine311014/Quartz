@@ -293,6 +293,25 @@ TEST_CASE("落盘出口 ⑦: 一条都没写过不叫空闲；钩子抛异常不
     }
 }
 
+// 20260929 ZJH 规范审查 P0-8：写函数原来不包 try（同一文件的钩子却包了）——存图时 HALCON 写文件出错、写库时驱动抛异常，
+// 都会逃出线程入口，std::terminate 把整个进程带走。注：这条用例在旧代码上跑不了 RED——异常一逃出去，测试进程自己就 terminate 了
+TEST_CASE("落盘出口 规范审查 P0-8: 写函数抛异常按写失败计数，工作线程不死、后面的条目照写") {
+    Recorder rec;
+    AsyncSink<int> sink(AsyncSink<int>::Config{}, [&rec](const int& n, QString*) -> bool {
+        if (n == 1) throw std::runtime_error("disk exploded");   // 第一条：写函数抛异常
+        rec.add(n);
+        return true;
+    });
+    REQUIRE(sink.start());
+    REQUIRE(sink.submit(1));
+    REQUIRE(sink.submit(2));
+    REQUIRE(waitUntil([&rec] { return rec.count() == 1; }, 3000));   // 第二条照样写出来了：线程还活着
+    sink.stop();
+    const auto st = sink.stats();
+    CHECK(st.nFailed == 1);    // 抛异常的那条按写失败计
+    CHECK(st.nWritten == 1);
+}
+
 TEST_CASE("落盘出口 ⑧: 线程起来之后再设钩子无效（start 之前设才算）") {
     std::atomic<int> nIdle{0};
     Recorder rec;

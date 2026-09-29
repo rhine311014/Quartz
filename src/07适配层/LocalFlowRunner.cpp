@@ -4,6 +4,8 @@
 #include "DisplayPack.h"
 #include "ITool.h"
 #include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：试跑线程装崩溃守卫
+#include "ExceptionText.h" // 20260929 ZJH 规范审查 P0-6：试跑兜底取异常文本（认得 HALCON）
 #include "HalconEngine.h" // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
 #include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
 #include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
@@ -141,6 +143,9 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
     m_pWorker = new LocalFlowRunnerWorker(registry);   // 20260908 ZJH 无父对象：moveToThread 要求对象转移前没有父
     m_pThread = new QThread();
     m_pWorker->moveToThread(m_pThread);
+    // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效——这条试跑线程跑的是真算子，原来没装崩溃守卫，
+    // 出事时既没 dump 也没遗言。与 WorkerHost.cpp 同一写法：线程一起来（started，直连）就在它自己身上装
+    connect(m_pThread, &QThread::started, m_pWorker, [] { foundation::CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
     // 20260909 ZJH 修复轮1 M1（订正表述）：08 条目那句"工作线程算完先落 m_bBusy=false"容易让人读成"是在工作线程
     // 里置的位"——不是。下面这个 lambda 经 Qt::QueuedConnection 投递、在 **this 所在线程**（创建 LocalFlowRunner
     // 的那个线程，通常是主/界面线程）执行，m_bBusy.store(false) 这行实际跑在那个线程上；工作线程那边
@@ -454,10 +459,9 @@ void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
     LocalRunResult res;
     try {
         res = runImpl(req);
-    } catch (const std::exception& e) {
-        res.strError = QStringLiteral("本地试跑异常：%1").arg(QString::fromUtf8(e.what()));
     } catch (...) {
-        res.strError = QStringLiteral("本地试跑异常：未知异常类型");
+        // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，HALCON 异常只剩「未知异常类型」。统一取文本
+        res.strError = QStringLiteral("本地试跑异常：%1").arg(vision::describeCurrentException());
     }
     emit done(res);
 }

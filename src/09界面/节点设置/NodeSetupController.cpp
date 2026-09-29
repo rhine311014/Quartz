@@ -487,7 +487,17 @@ void NodeSetupController::refreshRegionOverlay() {
     // 20260908 ZJH 修复轮 1 minor(c)：不必自己先判 empty() 再二选一——HalconView::setEditRegion 内部已经用
     // AreaCenter 判过空（HalconView.cpp:191-200，空区域等价于 clearEditRegion()），这里传空的 accumulated()
     // 效果与调 clearEditRegion() 完全相同，没必要在这里重复一遍同样的判断
-    m_view.setEditRegion(m_session.accumulated(), RegionEditSession::fillColor(m_session.kind()));
+    // 20260929 ZJH 规范审查 P0-5：改用不抛的 tryAccumulated。这里是还原 / 撤销 / 清空 / 加入一笔之后的公共出口，全在界面槽里——
+    // accumulated 一抛（某一笔是未初始化区域、HALCON 授权运行中到期）就穿过 Qt 事件循环，同一进程的产线跟着 terminate。
+    // 算不出来时提示原因、画面保持上一次的叠加
+    HalconCpp::HRegion hoAcc;   // 累计区域
+    QString strErr;             // 算不出来的原因
+    if (!m_session.tryAccumulated(&hoAcc, &strErr)) {
+        QZ_LOGW("NodeSetup", QStringLiteral("累计区域失败：%1").arg(strErr));
+        hint(QStringLiteral("区域运算失败，画面没有更新：%1").arg(strErr), true);
+        return;
+    }
+    m_view.setEditRegion(hoAcc, RegionEditSession::fillColor(m_session.kind()));
 }
 
 void NodeSetupController::onRegionNewShape() {
@@ -612,7 +622,15 @@ void NodeSetupController::onRegionFinish() {
     // 如果编辑器原样写出一个越界的区域（比如某一笔的手柄拖到了图幅外），用户会先看到「已保存…」的成功提示，
     // 紧接着才在下一轮建模时被算子打回来——先裁到图幅、按裁剪后的区域判断是否为空、再写文件，不会产出一个
     // 必然被算子拒绝的文件
-    HalconCpp::HRegion hoOut = m_session.accumulated();
+    // 20260929 ZJH 规范审查 P0-5：累计改用不抛的 tryAccumulated（原来直接调 accumulated，抛了就穿出这个界面槽）。
+    // 算不出来就不保存：会话保持，用户可以撤销 / 清空后再点完成
+    HalconCpp::HRegion hoOut;   // 累计区域（随后裁到参考图图幅内）
+    QString strAccErr;          // 累计失败的原因
+    if (!m_session.tryAccumulated(&hoOut, &strAccErr)) {
+        QZ_LOGW("NodeSetup", QStringLiteral("完成%1时累计区域失败：%2").arg(strKindLabel, strAccErr));
+        hint(QStringLiteral("区域运算失败，%1没有保存：%2").arg(strKindLabel, strAccErr), true);
+        return;
+    }
     try {
         const double dH = static_cast<double>(m_hoSessionRef.Height().L());
         const double dW = static_cast<double>(m_hoSessionRef.Width().L());
@@ -626,7 +644,16 @@ void NodeSetupController::onRegionFinish() {
         QZ_LOGW("NodeSetup", QStringLiteral("裁剪%1到参考图图幅失败，按未裁剪区域处理：%2").arg(strKindLabel, QString::fromUtf8(e.ErrorMessage().Text())));
     }
     double dTmpRow = 0, dTmpCol = 0;
-    const bool bEmptyAfterClip = hoOut.AreaCenter(&dTmpRow, &dTmpCol) <= 0;   // 20260908 ZJH 判空必须用裁剪之后的 hoOut，不能再用 m_session.empty()（那是裁剪前的）
+    bool bEmptyAfterClip = true;   // 20260908 ZJH 判空必须用裁剪之后的 hoOut，不能再用 m_session.empty()（那是裁剪前的）
+    // 20260929 ZJH 规范审查 P0-5：AreaCenter 也会抛，同样不许穿出界面槽；判不了空就不保存
+    try {
+        bEmptyAfterClip = hoOut.AreaCenter(&dTmpRow, &dTmpCol) <= 0;
+    } catch (HalconCpp::HException& e) {
+        const QString strWhy = QString::fromUtf8(e.ErrorMessage().Text());   // HALCON 原文（自带错误码）
+        QZ_LOGW("NodeSetup", QStringLiteral("完成%1时判空失败：%2").arg(strKindLabel, strWhy));
+        hint(QStringLiteral("区域运算失败，%1没有保存：%2").arg(strKindLabel, strWhy), true);
+        return;
+    }
 
     // 20260922 ZJH 配方层 P2：同上，掩模与负区域也跟着当前配方走
     const QString strAssetPrefix = vision::assetPrefixOf(m_solution);

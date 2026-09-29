@@ -3,6 +3,7 @@
 #include <QtGlobal>
 #include <QString>
 #include <cstring>
+#include <exception>   // 20260929 ZJH 规范审查 P0-8：guardRegistration 接 std::exception
 #include <HVersNum.h>   // 20260902 ZJH HLIB_MAJOR_NUM / HLIB_MINOR_NUM：指纹里的 HALCON 版本来自编译期，不靠运行时查
 
 namespace quartz::abi {
@@ -69,5 +70,20 @@ using QuartzToolAbiFn       = const ToolPluginAbi* (*)();
 using QuartzRegisterToolsFn = void (*)(IToolRegistry&);
 inline constexpr const char* kToolAbiFnName       = "quartzToolAbi";
 inline constexpr const char* kRegisterToolsFnName = "quartzRegisterTools";
+
+// 20260929 ZJH 规范审查 P0-8：插件注册入口的异常屏障。quartzRegisterTools 是 extern "C" 函数，MSVC /EHsc 下编译器
+// 假定 extern "C" 函数不抛——异常从这里穿出去是未定义行为（可能连栈上对象的析构都不跑），宿主 PluginHost 那边的 catch 救不了。
+// 每个插件的注册体都经它跑：接住一切、qWarning 报出来，绝不外抛。inline 放头文件：它在插件自己的编译单元里展开，
+// 不跨 DLL 边界，不改任何跨 DLL 的布局，所以**不**升 kAbiVersion
+template <class Fn>
+void guardRegistration(const char* szPlugin, Fn&& fnRegister) noexcept {
+    try {
+        fnRegister();   // 插件原来的注册体
+    } catch (const std::exception& e) {
+        try { qWarning("%s: quartzRegisterTools 抛异常：%s", szPlugin, e.what()); } catch (...) {}
+    } catch (...) {
+        try { qWarning("%s: quartzRegisterTools 抛非标准异常", szPlugin); } catch (...) {}
+    }
+}
 
 }

@@ -8,6 +8,16 @@
 using namespace quartz::ui;
 using namespace HalconCpp;
 namespace { Hlong areaOf(const HRegion& r) { double a = 0, b = 0; return r.AreaCenter(&a, &b); } }   // 20260908 ZJH SM Task 8：会话/图形换算两个用例共用的取面积辅助函数
+namespace {
+// 20260929 ZJH 规范审查（变异那一轮暴露的用例顺序依赖）：HALCON 的区域按系统图幅裁剪，进程里没建过更大的图时只有 128×128；
+// 建过更大的图，系统图幅会自动撑开。本文件几条用例的区域超过 128 px——全量里总有别的用例先建过大图，所以一直是绿的；
+// 单独跑本文件（-SourceFilter）时就被裁成 128×128，「全图 200×160」只剩 16384 px。先建一张够大的图把系统图幅撑开——
+// 与现场一致：编辑区域之前必定已经载入过参考图
+void ensureHalconCanvas() {
+    HImage img;
+    img.GenImageConst("byte", 1024, 1024);   // 只为撑开系统图幅，图本身不用
+}
+}   // namespace
 TEST_CASE("多边形 ROI: 正多边形生成 → HTuple → 回 map 恒等；少于 3 点拒绝") {
     const QVariantMap sq = regularPolygonRoi(4, 100.0, 100.0, 50.0);
     const QVariantList rows = sq.value("rows").toList(), cols = sq.value("cols").toList();
@@ -41,6 +51,33 @@ TEST_CASE("多边形 ROI: 正多边形生成 → HTuple → 回 map 恒等；少
     CHECK(clamped.value("rows").toList().size() == 3);
     CHECK(clamped.value("cols").toList().size() == 3);
 }
+// 20260929 ZJH 规范审查 P0-5：界面槽（还原 / 撤销 / 清空 / 完成）原来直接调 accumulated，里面的 Union2 / Difference
+// 一抛就穿过 Qt 事件循环，与产线同一进程的界面直接 terminate。tryAccumulated 接住并交回原因
+TEST_CASE("区域会话 规范审查 P0-5: 累计区域出错时 tryAccumulated 不抛、交回原因、不动输出；正常时与 accumulated 一致") {
+    RegionEditSession s;
+    // 20260929 ZJH 未初始化的区域当初始区域：Union2 必抛（HALCON 默认构造的对象是未初始化句柄）
+    s.begin(RegionEditSession::Kind::Mask, "工位1", "形状匹配", HRegion(), true);
+    HRegion hoOut;
+    hoOut.GenRectangle1(0.0, 0.0, 1.0, 1.0);   // 4 px 的哨兵：失败时不许被改动
+    QString strErr;
+    bool bOk = true;
+    CHECK_NOTHROW(bOk = s.tryAccumulated(&hoOut, &strErr));
+    CHECK_FALSE(bOk);
+    INFO("原因：", strErr.toStdString());
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK(areaOf(hoOut) == 4);                 // 输出原样
+    // 20260929 ZJH 正常会话：与 accumulated 同一结果
+    RegionEditSession ok;
+    HRegion init;
+    init.GenRectangle1(0.0, 0.0, 4.0, 9.0);    // 50 px
+    ok.begin(RegionEditSession::Kind::Mask, "工位1", "形状匹配", init, true);
+    HRegion a;
+    a.GenRectangle1(20.0, 20.0, 29.0, 29.0);   // 100 px
+    ok.add(a);
+    CHECK(ok.tryAccumulated(&hoOut, &strErr));
+    CHECK(areaOf(hoOut) == 150);
+}
+
 // 20260908 ZJH SM Task 8：RegionEditSession 会话状态机——加/撤销/清空的累计面积精确；初始区域参与累计但清空一并清掉
 TEST_CASE("区域会话: 加/撤销/清空的累计面积精确；初始区域参与累计但清空一并清掉") {
     RegionEditSession s;
@@ -140,6 +177,7 @@ TEST_CASE("RegionEditSession 09-19: 擦除与还原——各笔按顺序折叠")
 // 画笔要的是「沿轨迹刷出一条**有宽度的带子**」：轨迹折线 → 细线区域 → 按画笔半径圆形膨胀。
 // 下面第一条钉的就是这个差别，它是那次返工的回归闸。
 TEST_CASE("区域会话 09-21: 画笔刷出的是带子，不是把轨迹围起来填满") {
+    ensureHalconCanvas();   // 20260929 ZJH 轨迹伸到 140 px 以外，超过 HALCON 缺省的 128 裁剪
     QString strErr;
 
     // 一条 C 形轨迹（三边，开口朝右）。若按"闭合多边形填充"算，中间那块会被整个填掉；
@@ -176,6 +214,7 @@ TEST_CASE("区域会话 09-21: 画笔刷出的是带子，不是把轨迹围起�
 }
 
 TEST_CASE("区域会话 09-21: 画笔宽度真的跟着「画笔大小」走") {
+    ensureHalconCanvas();   // 20260929 ZJH 直线伸到第 180 列，超过 HALCON 缺省的 128 裁剪
     QString strErr;
     QVariantList rows, cols;
     for (double c = 20.0; c <= 180.0; c += 1.0) { rows << 100.0; cols << c; }   // 一条 161 px 的直线
@@ -203,6 +242,7 @@ TEST_CASE("区域会话 09-21: 画笔宽度真的跟着「画笔大小」走") {
 TEST_CASE("区域会话 09-21: 全图填充盖满，再用画笔擦出一条道") {
     // 用户 09-21 要的那个流程：全图填充 + 加入 → 画笔 + 擦除。
     // 这一条钉的是"擦得掉"这件事，以及笔的**顺序**有意义
+    ensureHalconCanvas();   // 20260929 ZJH 全图 200×160，超过 HALCON 缺省的 128 裁剪
     const double dH = 200.0, dW = 160.0;
     QVariantMap full{{"r1", 0.0}, {"c1", 0.0}, {"r2", dH - 1}, {"c2", dW - 1}};
     HRegion regFull; QString strErr;

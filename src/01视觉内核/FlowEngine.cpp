@@ -2,6 +2,7 @@
 #include "BaseTransform.h"   // 20260928 ZJH ⑤b P6：homToTuple（试跑记下各节点看到的输入基准）
 #include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
+#include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：节点兜底取异常文本（认得 HALCON）
 #include "Logger.h"
 #include "ITool.h"       // 20260918 ZJH forwardImageOfSkipped 要问算子的 outputFields()
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（引擎、体检、拾取器共用一个纯函数）
@@ -623,12 +624,11 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             if (fnNodeStart) fnNodeStart(strName);
             nNodeStart = foundation::nowUs();   // 20260903 ZJH 查表与取基准坐标系不算进节点耗时：nUs 的口径仍是「算子自己跑了多久」
             nr.status = pTool->run(ctx);
-        } catch (const std::exception& e) {   // 20260903 ZJH 算子契约是绝不抛；真抛了也不许穿透工位线程（§2 原则 7）
+        } catch (...) {   // 20260903 ZJH 算子契约是绝不抛；真抛了也不许穿透工位线程（§2 原则 7）
+            // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，HALCON 的 HException 不派生自 std::exception，
+            // 掉进后一支只剩「non-std exception」，错误码与算子名全丢。统一经 describeCurrentException 取文本
             nr.status = abi::ToolStatus::Failed;
-            ctx.strError = QStringLiteral("exception: %1").arg(QString::fromUtf8(e.what()));
-        } catch (...) {
-            nr.status = abi::ToolStatus::Failed;
-            ctx.strError = QStringLiteral("non-std exception");
+            ctx.strError = QStringLiteral("exception: %1").arg(describeCurrentException());
         }
         nr.nUs = foundation::nowUs() - nNodeStart;
         nr.strErr = ctx.strError;

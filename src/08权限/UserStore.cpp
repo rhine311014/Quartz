@@ -1,7 +1,10 @@
 // 20260915 ZJH M8-T1：本地用户表（见 UserStore.h 头注）
 #include "UserStore.h"
 
+#include "Logger.h"   // 20260929 ZJH 规范审查 P0-1：备份没刷新时记警告
+
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -9,8 +12,48 @@
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
+#include <QSaveFile>
 
 namespace quartz::ui {
+
+namespace {
+
+// 20260929 ZJH 规范审查 P0-1：原子写一份文件。QSaveFile 先写同目录的临时文件，commit 时才原子替换目标——
+// 任何一步失败，目标文件原样不动。原写法 QFile + Truncate 是先把旧表截成 0 字节再写，写到一半断电就只剩半截
+bool writeFileAtomically(const QString& strPath, const QByteArray& baData, QString* pErr) {
+    QSaveFile f(strPath);   // 目标路径；临时文件由 QSaveFile 自己在同目录建
+    // 20260929 ZJH 打不开：目录不可写、临时文件建不出
+    if (!f.open(QIODevice::WriteOnly)) {
+        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        return false;   // 目标没被碰过
+    }
+    // 20260929 ZJH 没写全：磁盘满之类。放弃临时文件，目标不动
+    if (f.write(baData) != baData.size()) {
+        if (pErr) *pErr = QStringLiteral("写 %1 没写全：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        f.cancelWriting();
+        return false;
+    }
+    // 20260929 ZJH 替换失败：目标只读、被别的进程占着
+    if (!f.commit()) {
+        if (pErr) *pErr = QStringLiteral("替换 %1 失败：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        return false;
+    }
+    return true;   // 目标已是新内容
+}
+
+// 20260929 ZJH 把读不出的主文件改名留证：<主文件>.corrupt-<时间>，同一秒撞名就加序号。
+// 返回改成的完整路径；改名失败返回空串（调用方据此决定不去覆盖它）
+QString setAsideCorrupt(const QString& strPath) {
+    const QString strBase = strPath + QStringLiteral(".corrupt-")
+                            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));   // 带时间，便于对日志
+    QString strAside = strBase;   // 候选名字
+    // 20260929 ZJH 最多试 100 个序号：同一秒恢复上百次不是正常现场，再撞就按改名失败处理
+    for (int i = 2; QFile::exists(strAside) && i < 100; ++i) strAside = strBase + QStringLiteral("-%1").arg(i);
+    if (QFile::exists(strAside)) return QString();                // 序号都占满了
+    return QFile::rename(strPath, strAside) ? strAside : QString();   // 被占用时改名会失败
+}
+
+}   // namespace
 
 QByteArray UserStore::pbkdf2(const QByteArray& baPassword, const QByteArray& baSalt, int nIterations, int nLength) {
     // 20260915 ZJH RFC 8018 §5.2：T_i = U_1 xor U_2 xor … xor U_c，U_1 = HMAC(P, S || INT(i))，U_j = HMAC(P, U_{j-1})。
@@ -154,11 +197,106 @@ bool UserStore::load(const QString& strPath, QString* pErr) {
 }
 
 bool UserStore::save(const QString& strPath, QString* pErr) const {
-    QDir().mkpath(QFileInfo(strPath).absolutePath());
-    QFile f(strPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("用户表写不了：%1").arg(strPath); return false; }
-    f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
-    return true;
+    // 20260929 ZJH 规范审查 P0-1：原写法 mkpath 与 write 的结果都不看、先截断再写、打开成功就一律返回 true——
+    // 写到一半断电或磁盘满，盘上就是一份空的或半截的用户表，调用方还以为存好了。现在每一步都查，主文件原子替换
+    const QString strDir = QFileInfo(strPath).absolutePath();   // 用户表所在目录
+    // 20260929 ZJH 目录建不出（盘符不存在、没权限）：直接失败
+    if (!QDir().mkpath(strDir)) {
+        if (pErr) *pErr = QStringLiteral("用户表目录建不了：%1").arg(QDir::toNativeSeparators(strDir));
+        return false;
+    }
+    const QByteArray baJson = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);   // 要落盘的整份内容
+    if (!writeFileAtomically(strPath, baJson, pErr)) return false;   // 主文件没写成：旧表原样不动
+    // 20260929 ZJH 主文件已是新内容，再刷新备份（bootstrap 读坏主文件时退到它）。备份写不成不算失败——
+    // 主文件是好的，下次存成功时会再刷新；只记一条警告，现场翻日志看得到
+    QString strBakErr;   // 备份写失败的原因
+    if (!writeFileAtomically(backupPathOf(strPath), baJson, &strBakErr)) {
+        QZ_LOGW("UserStore", QStringLiteral("用户表备份没刷新：%1").arg(strBakErr));
+    }
+    return true;   // 主文件已落盘
+}
+
+QString UserStore::backupPathOf(const QString& strPath) {
+    return strPath + QStringLiteral(".bak");   // 与主文件同目录，改名 / 删除时一眼看得出是一对
+}
+
+UserStore::BootResult UserStore::bootstrap(UserStore& store, const QString& strPath, QString* pDetail) {
+    // 20260929 ZJH 规范审查 P0-1（安全）：原来组合根是「读失败 → 表空 → 建 admin/admin 并写回」——断电截断、磁盘坏块、
+    // 杀毒软件隔离都会让下次启动把全部账户重置成公开口令，还顺手把坏文件这个证据盖掉。用户 09-29 裁定：
+    //   · 主文件与备份都不存在（首次上线）才建缺省账户；
+    //   · 主文件读不出或不见了 → 退到备份；坏的主文件改名留证，再按备份重写主文件；
+    //   · 两份都读不出 → 表保持为空（谁也登不上，产线照常以操作员运行）、不动任何文件，由组合根报警。
+    //     要重置只能由管理员手工删掉两份文件（src/08权限/README.md「用户表损坏」）
+    const QString strBak = backupPathOf(strPath);   // 备份路径
+    const bool bHasMain = QFile::exists(strPath);   // 主文件在不在
+    const bool bHasBak = QFile::exists(strBak);     // 备份在不在
+    store.m_vecUsers.clear();                        // 从空表起步：读不出就保持为空
+
+    // 20260929 ZJH 两份都不存在：首次上线，建三个缺省账户（口令同名，登录后 PasswordPolicy 会催着改）
+    if (!bHasMain && !bHasBak) {
+        store.ensureDefaults();
+        QString strErr;   // 落盘失败的原因
+        if (!store.save(strPath, &strErr) && pDetail) *pDetail = QStringLiteral("缺省用户表没能落盘：%1").arg(strErr);
+        return BootResult::CreatedDefaults;
+    }
+
+    // 20260929 ZJH 先读主文件：读得出且至少有一个用户才算好——界面上删不到零个管理员，空表只能是被改坏的
+    QString strMainWhy;   // 主文件为什么不能用
+    if (bHasMain) {
+        UserStore mainTable;   // 先读进临时表，读好了再交出去；读一半失败不会留下半张表
+        if (!mainTable.load(strPath, &strMainWhy)) {
+            // 20260929 ZJH 读不出：原因已由 load 写进 strMainWhy
+        } else if (mainTable.m_vecUsers.isEmpty()) {
+            strMainWhy = QStringLiteral("用户表里一个用户都没有");
+        } else {
+            store.m_vecUsers = mainTable.m_vecUsers;
+            return BootResult::Loaded;   // 正常路径
+        }
+    } else {
+        strMainWhy = QStringLiteral("主文件不存在");
+    }
+
+    // 20260929 ZJH 主文件不能用，退到备份（上一次存成功时写的那份）
+    QString strBakWhy;   // 备份为什么不能用
+    if (bHasBak) {
+        UserStore bakTable;   // 备份同样先读进临时表
+        if (!bakTable.load(strBak, &strBakWhy)) {
+            // 20260929 ZJH 读不出：原因已由 load 写进 strBakWhy
+        } else if (bakTable.m_vecUsers.isEmpty()) {
+            strBakWhy = QStringLiteral("备份里一个用户都没有");
+        } else {
+            store.m_vecUsers = bakTable.m_vecUsers;
+            QString strNote;   // 交给组合根的说明
+            if (!bHasMain) {
+                // 20260929 ZJH 主文件不见了：按备份重写一份
+                QString strErr;   // 重写失败的原因
+                strNote = store.save(strPath, &strErr)
+                              ? QStringLiteral("主文件不存在，已按备份恢复并重写")
+                              : QStringLiteral("主文件不存在，已按备份恢复，但重写失败：%1").arg(strErr);
+            } else {
+                // 20260929 ZJH 主文件坏了：先改名留证再重写。改名失败（被占用）就不重写——宁可下次启动再从备份恢复，
+                // 也不拿好表把唯一的证据盖掉
+                const QString strAside = setAsideCorrupt(strPath);   // 坏文件改成的名字
+                if (strAside.isEmpty()) {
+                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件改名失败，原样留着、主文件没重写").arg(strMainWhy);
+                } else {
+                    QString strErr;   // 重写失败的原因
+                    const bool bSaved = store.save(strPath, &strErr);   // 主文件与备份一起刷新
+                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件已改名为 %2%3")
+                                  .arg(strMainWhy, QDir::toNativeSeparators(strAside),
+                                       bSaved ? QString() : QStringLiteral("；但重写主文件失败：%1").arg(strErr));
+                }
+            }
+            if (pDetail) *pDetail = strNote;
+            return BootResult::RecoveredFromBackup;
+        }
+    } else {
+        strBakWhy = QStringLiteral("备份不存在");
+    }
+
+    // 20260929 ZJH 两份都不能用：表保持为空，文件一个不动（留给管理员查），由组合根报警
+    if (pDetail) *pDetail = QStringLiteral("主文件：%1；备份：%2").arg(strMainWhy, strBakWhy);
+    return BootResult::Corrupt;
 }
 
 }
