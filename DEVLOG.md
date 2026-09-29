@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 10:58 - 一个根因一行红端到端与文档（P3）
+- **修改文件**: `src/tests/TestLocalFlowRunner.cpp`, `docs/验收记录-5b.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `HANDOFF.md`
+- **修改类型**: 新增用例 / 文档
+- **修改内容**: 改进项「一个根因一行红」第三段（收尾）。
+  ① 端到端用例「一个根因一行红 LocalFlowRunner」：同一料盘流程（源 → 定位 → 找件·灰度匹配穴位模式 → 判定）在真执行器上跑，出表走运行画面同一条链
+     （显示包 → nodeErrorsOf → checkTableRows）——满盘 0 行红且判定合格；缺 3 号 1 行红（有料穴数，不提「未找到」）；空盘恰好 1 行红
+     （「有料穴数 · 未找到…」，悬停「同一原因收进本行：分数」，不是「失败」），判定照旧不合格。料盘图 trayImage 加 nParts（缺省 3，老用例不变）；
+  ② 替代验收截图（如实写进验收记录）：当时的料盘方案是已删的临时副本，截图夹具不支持临时根，重拍会往刚清空的 build/Debug/data 写记录与 NG 图；
+  ③ 验收记录 §6 / §7 标已做（改进项、HALCON 残留用户已删、build/Debug/data 已清），新增 §8（三段提交、改前改后对照、仍会多于一行的情形：全在穴位外）；
+     裁定追加 ⑤b-ap（出行规则）、⑤b-aq（「未找到」一处出、靠文字包含判同因不动 ABI）、⑤b-ar（截图改端到端）；交接改为本改进项完成、待推送。
+  闸门：端到端用例的变异 3 条全红（每条都恰好只红端到端这一例）；全目标构建 0 错误 0 警告；全量 1537 例 / 33992 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: 运行画面检查项表 / ⑤b 验收
+
 ### 10:52 - 三个匹配空盘分数带说明（P2）
 - **修改文件**: `src/06检测工具/00公共/CavityAssign.h`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestDeformableMatch.cpp`
 - **修改类型**: 修改（改进项「一个根因一行红」第二段，先红后绿）
