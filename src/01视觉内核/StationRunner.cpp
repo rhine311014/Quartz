@@ -143,7 +143,8 @@ void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.loa
 
 bool StationRunner::softTrigger(quint64 nPartNo) {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
-    if (m_bPoisoned.load() || !m_bRunning.load() || m_def.trigger != TriggerMode::Software) return false;
+    // 20260929 ZJH M9 C6b：Io 同 Software（等外部按一下），见 waitsForTrigger
+    if (m_bPoisoned.load() || !m_bRunning.load() || !waitsForTrigger(m_def.trigger)) return false;
     TriggerFn fn;
     { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }
     // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
@@ -208,7 +209,7 @@ void StationRunner::applyPendingParams() {
 
 void StationRunner::loopOnce() {
     applyPendingParams();
-    const bool bSoftware = m_def.trigger == TriggerMode::Software;
+    const bool bSoftware = waitsForTrigger(m_def.trigger);   // 20260929 ZJH M9 C6b：Io 同软触发——没触发不取帧、带超时
     if (bSoftware && !m_bWaitingFrame.load()) { QThread::msleep(5); return; }   // 20260903 ZJH 没触发就不取帧；小睡让出 CPU
     abi::FramePtr pFrame;
     if (m_pQueue->pop(pFrame, 50)) {

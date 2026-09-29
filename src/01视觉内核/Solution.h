@@ -32,6 +32,10 @@ public:
     // 解释它是 `05主从/LinkConfig` 的事。**没有这个段就是单机**，一行网络代码都不跑
     QJsonObject         link;
     QJsonObject         assets;    // 20260903 ZJH S1 才解释，现在原样存
+    // 20260929 ZJH M9 C6b：IO 与光源设备段 {"devices": {名: {brand, device}}, "tower": {device, green, yellow, red, buzzer}}；
+    // 同 link：只在非空时写出（老方案存盘逐字不变）。解释它是装配层的事
+    QJsonObject         io;
+    QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
     QJsonObject         extra;
 
     bool        fromJson(const QJsonObject& o, QString* pErr);

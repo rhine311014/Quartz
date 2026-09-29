@@ -114,6 +114,8 @@ QComboBox* makeModeCombo(vision::TriggerMode mode, QWidget* pParent) {
     pCombo->addItem(QStringLiteral("软触发"), static_cast<int>(vision::TriggerMode::Software));
     pCombo->addItem(QStringLiteral("硬触发"), static_cast<int>(vision::TriggerMode::Hardware));
     if (mode == vision::TriggerMode::Comm) pCombo->addItem(QStringLiteral("通信（未接上）"), static_cast<int>(vision::TriggerMode::Comm));
+    // 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
+    if (mode == vision::TriggerMode::Io) pCombo->addItem(QStringLiteral("IO 触发"), static_cast<int>(vision::TriggerMode::Io));
     pCombo->setCurrentIndex(pCombo->findData(static_cast<int>(mode)));
     return pCombo;
 }

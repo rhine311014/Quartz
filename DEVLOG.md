@@ -2,6 +2,21 @@
 
 ## [2026-09-29]
 
+### 16:44 - IO 触发与结果信号的配置与判据（M9 C6b-1）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/09界面/运行画面/TriggerModeText.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第二段的前一半（设计 §1「C6 细化」）——IO 触发与结果信号的方案配置、校验与运行器一侧；装配层接线在下一段。
+  ① 触发模式加 `Io`（只追加在枚举末尾，前四个数值不变）：`trigger: {mode: Io, ioDevice, ioLine, ioEdge}`，只在 Io 模式读与写出（别的模式存盘逐字不变——`toJson` 整段重写 trigger，不写进去存盘就丢）；
+     没指设备、线号为负、沿不是上升 / 下降都拒绝；帧的触发来源记 Software（相机侧就是软触发，不给算子插件接口加新值）；
+  ② 工位结果信号 `outputs: {device, okLine, ngLine, pulseMs}`：认识了就不再躺进 extra（否则存盘写两遍）；没设备、线号小于 -1、一路都没接、脉宽不大于 0 都拒绝；没配就不写这个键；
+  ③ 方案新段 `io`（`{devices: {名: {brand, device}}, tower: {...}}`）：同 link，空段不写（老方案存盘逐字不变）；`ioDeviceNames()` 列设备名；
+  ④ 绑定校验：IO 触发、结果信号、塔灯指到方案里没有的 IO 设备都拒绝并点名（从机工位的设备在从机上，不查）；
+  ⑤ 「等外部按一下」的判断收成 `waitsForTrigger`（Software 与 Io）：StationRunner 的软触发与等帧、装配层给相机配软触发与接触发函数都走它；Comm 装配期仍拒（通信触发接上时再放进来）；
+     主从链路里 Io 按本地触发处理（与 Hardware 同，两处原判据只认 Software / Comm，不用改）；
+  ⑥ 界面：触发模式文字加「IO 触发」；设备窗口工位页的模式下拉在工位本来就是 IO 触发时列出它（设备 / 线号在设备窗口 IO 页补，C6 后续）。
+  闸门：先红 5 例 14 处；变异 muts_c6b1 18 条全红；全目标构建 0 错误 0 警告；全量 1591 例 / 34731 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 触发、结果信号
+
 ### 16:22 - IO 与光源设备插件（M9 C6a）
 - **修改文件**: `src/03相机/IoAbi.h`（新增）, `src/03相机/IoPluginHost.h/.cpp`（新增）, `src/03相机/IoDevice.h/.cpp`（新增）, `src/03相机/PluginDllLoader.h/.cpp`（新增）, `src/03相机/CameraPluginHost.cpp`, `src/03相机/插件/假IO/`（新增：FakeIo.cpp、CMakeLists.txt、quartz_io_fake.json）, `CMakeLists.txt`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoDevice.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `HANDOFF.md`
 - **修改类型**: 新增 / 重构（先红后绿）

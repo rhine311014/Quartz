@@ -173,3 +173,101 @@ TEST_CASE("M9 C4b 方案加相机：写进 cameras 段、置脏；名字为空 /
     CHECK_FALSE(solution.addCamera(QString(), QStringLiteral("Hik"), QString(), &strErr));
     CHECK_FALSE(solution.addCamera(QStringLiteral("Cam9"), QString(), QString(), &strErr));
 }
+
+namespace {
+// 20260929 ZJH M9 C6b：解析一段工位 JSON（流程只有一个模板节点），失败把原因带出来
+bool parseStation(const char* szJson, StationDef* pDef, QString* pErr) {
+    return pDef->fromJson(QJsonDocument::fromJson(QByteArray(szJson)).object(), pErr);
+}
+}
+
+TEST_CASE("M9 C6b 工位 IO 触发：JSON 读写（ioDevice / ioLine / ioEdge）、帧的触发来源同软触发、非法拒绝；不是 IO 触发的工位存盘不多键") {
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(parseStation(R"({"name": "工位1", "cameras": ["Cam1"],
+        "trigger": {"mode": "Io", "timeoutMs": 300, "ioDevice": "IO1", "ioLine": 2, "ioEdge": "FallingEdge"},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})", &def, &strErr), strErr.toStdString());
+    CHECK(def.trigger == TriggerMode::Io);
+    CHECK(def.strIoDevice == QStringLiteral("IO1"));
+    CHECK(def.nIoLine == 2);
+    CHECK(def.strIoEdge == QStringLiteral("FallingEdge"));
+    CHECK(QString::fromLatin1(triggerModeName(TriggerMode::Io)) == QStringLiteral("Io"));
+    CHECK(triggerSourceOf(TriggerMode::Io) == quartz::abi::TriggerSource::Software);   // 相机侧就是软触发：不改算子插件接口
+    const QJsonObject trig = def.toJson().value(QStringLiteral("trigger")).toObject();
+    CHECK(trig.value(QStringLiteral("mode")).toString() == QStringLiteral("Io"));
+    CHECK(trig.value(QStringLiteral("ioDevice")).toString() == QStringLiteral("IO1"));
+    CHECK(trig.value(QStringLiteral("ioLine")).toInt(-1) == 2);
+    CHECK(trig.value(QStringLiteral("ioEdge")).toString() == QStringLiteral("FallingEdge"));
+    StationDef bad;
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "Io"}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("IO")));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "Io", "ioDevice": "IO1", "ioLine": -1}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "Io", "ioDevice": "IO1", "ioEdge": "Both"}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    StationDef plain;
+    REQUIRE(parseStation(R"({"name": "工位2", "trigger": {"mode": "Software"}, "flow": {"nodes": [], "edges": []}})", &plain, &strErr));
+    const QJsonObject o = plain.toJson();
+    const QJsonObject trig2 = o.value(QStringLiteral("trigger")).toObject();
+    CHECK_FALSE(trig2.contains(QStringLiteral("ioDevice")));
+    CHECK_FALSE(trig2.contains(QStringLiteral("ioLine")));
+    CHECK_FALSE(trig2.contains(QStringLiteral("ioEdge")));
+    CHECK_FALSE(o.contains(QStringLiteral("outputs")));
+}
+
+TEST_CASE("M9 C6b 工位结果信号：outputs 读写（device / okLine / ngLine / pulseMs）、非法拒绝、不进 extra") {
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(parseStation(R"({"name": "工位1", "trigger": {"mode": "Software"},
+        "outputs": {"device": "IO1", "okLine": 3, "ngLine": 4, "pulseMs": 80},
+        "flow": {"nodes": [], "edges": []}})", &def, &strErr), strErr.toStdString());
+    CHECK(def.strOutputDevice == QStringLiteral("IO1"));
+    CHECK(def.nOkLine == 3);
+    CHECK(def.nNgLine == 4);
+    CHECK(def.nOutputPulseMs == 80);
+    CHECK_FALSE(def.extra.contains(QStringLiteral("outputs")));   // 认识的键不许再躺进 extra（存盘会写两遍）
+    const QJsonObject outs = def.toJson().value(QStringLiteral("outputs")).toObject();
+    CHECK(outs.value(QStringLiteral("device")).toString() == QStringLiteral("IO1"));
+    CHECK(outs.value(QStringLiteral("okLine")).toInt(-9) == 3);
+    CHECK(outs.value(QStringLiteral("ngLine")).toInt(-9) == 4);
+    CHECK(outs.value(QStringLiteral("pulseMs")).toInt(-9) == 80);
+    StationDef bad;
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "outputs": {"device": "IO1", "okLine": 3, "pulseMs": 0}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "outputs": {"device": "IO1", "okLine": -2}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "outputs": {"device": "IO1"}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("至少")));
+}
+
+TEST_CASE("M9 C6b 方案 io 段：原样读写、列出设备名；空段不写（老方案存盘逐字不变）") {
+    Solution sol;
+    QString strErr;
+    REQUIRE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "s", "stations": [],
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}, "L1": {"brand": "Fake", "device": "sim"}}, "tower": {"device": "IO1", "green": 5}}})").object(), &strErr));
+    CHECK(sol.ioDeviceNames() == QStringList{QStringLiteral("IO1"), QStringLiteral("L1")});
+    CHECK_FALSE(sol.extra.contains(QStringLiteral("io")));
+    CHECK(sol.toJson().value(QStringLiteral("io")).toObject().value(QStringLiteral("tower")).toObject().value(QStringLiteral("green")).toInt(-1) == 5);
+    Solution empty;
+    REQUIRE(empty.fromJson(QJsonDocument::fromJson(R"({"name": "s", "stations": []})").object(), &strErr));
+    CHECK(empty.ioDeviceNames().isEmpty());
+    CHECK_FALSE(empty.toJson().contains(QStringLiteral("io")));
+}
+
+TEST_CASE("M9 C6b 绑定校验：IO 触发、结果信号、塔灯指到方案里没有的 IO 设备都拒绝并点名；都在就过") {
+    Solution sol;
+    QString strErr;
+    REQUIRE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "s",
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [{"name": "工位1", "cameras": ["Cam1"], "trigger": {"mode": "Io", "ioDevice": "IO1", "ioLine": 0},
+                      "outputs": {"device": "IO1", "okLine": 3, "ngLine": 4},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr));
+    CHECK(sol.bindingProblem().isEmpty());
+    Solution s2 = sol;
+    s2.stations[0].strIoDevice = QStringLiteral("IO9");
+    CHECK(s2.bindingProblem().contains(QStringLiteral("IO9")));
+    Solution s3 = sol;
+    s3.stations[0].strOutputDevice = QStringLiteral("IO8");
+    CHECK(s3.bindingProblem().contains(QStringLiteral("IO8")));
+    Solution s4 = sol;
+    QJsonObject tower;
+    tower.insert(QStringLiteral("device"), QStringLiteral("IO7"));
+    s4.io.insert(QStringLiteral("tower"), tower);
+    CHECK(s4.bindingProblem().contains(QStringLiteral("IO7")));
+}

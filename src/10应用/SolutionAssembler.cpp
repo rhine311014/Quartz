@@ -102,6 +102,7 @@ QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(visio
         break;
     case vision::TriggerMode::Software:
     case vision::TriggerMode::Comm:
+    case vision::TriggerMode::Io:   // 20260929 ZJH M9 C6b：IO 沿换了个人按，相机侧一样
         // 20260904 ZJH 通信触发在相机侧与软触发完全一样，差别只在谁来按那一下（S3 的通信层）
         vec = {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
                P{QStringLiteral("TriggerSource"), QStringLiteral("Software")}};
@@ -205,7 +206,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                                            frameSource.kind == FrameSourceKind::File ? QStringLiteral("文件") : QStringLiteral("文件夹"),
                                            frameSource.strNode).arg(frameSource.dFps));
             auto pClock = std::make_unique<FrameClock>(def.strName, frameSource.dFps, triggerSourceOf(def.trigger));
-            if (def.trigger == TriggerMode::Software) {
+            if (waitsForTrigger(def.trigger)) {   // 20260929 ZJH M9 C6b：Io 同软触发
                 // 20260909 ZJH 软触发工位：触发函数改戳节拍器（相机来源那一支戳的是相机的 softTrigger），
                 // 语义完全对齐——"按一下出一帧"。裸捕获的指针指向本表拥有的对象，生命周期见 .h 里 m_mapClocks
                 // 的声明顺序注释
@@ -424,7 +425,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 20260903 ZJH Ruling 15：这一站的触发源标签在这里算好存进扇出条目，startAll() 的逐帧回调直接读，不用每帧现算
             // 20260904 ZJH Task 6：一并存 spec.strTriggerLine，理由见 FanoutTarget 定义处注释
             m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger), spec.strTriggerLine});
-            if (def.trigger == TriggerMode::Software) {
+            if (waitsForTrigger(def.trigger)) {   // 20260929 ZJH M9 C6b：Io 同软触发
                 // 20260903 ZJH 软触发工位：工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
                 // 20260904 ZJH Task 6：这里不再自己 setFeature("TriggerMode","On")——统一挪到 startAll() 里
                 // 按 triggerFeatureSequence 下发（startGrab 之前；终审修复波 M7 之后 PluginCamera::open() 会跳过

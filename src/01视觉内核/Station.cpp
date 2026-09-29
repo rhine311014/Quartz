@@ -9,6 +9,7 @@ const char* triggerModeName(TriggerMode mode) {
     case TriggerMode::Hardware:   return "Hardware";
     case TriggerMode::Software:   return "Software";
     case TriggerMode::Comm:       return "Comm";
+    case TriggerMode::Io:         return "Io";   // 20260929 ZJH M9 C6b
     }
     return "?";
 }
@@ -19,21 +20,26 @@ abi::TriggerSource triggerSourceOf(TriggerMode mode) {
     case TriggerMode::Hardware:   return abi::TriggerSource::Hardware;
     case TriggerMode::Software:   return abi::TriggerSource::Software;
     case TriggerMode::Comm:       return abi::TriggerSource::Comm;
+    case TriggerMode::Io:         return abi::TriggerSource::Software;   // 20260929 ZJH M9 C6b：相机侧就是软触发（IO 沿换了个人按），不给算子插件接口加新值
     }
     return abi::TriggerSource::Continuous;   // 20260903 ZJH 理论到不了：四个 case 已覆盖全部枚举值，纯粹堵 /W4 C4715
 }
 
 bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
-    for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm}) {
+    for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm, TriggerMode::Io}) {
         if (strName == QLatin1String(triggerModeName(m))) { if (pOut) *pOut = m; return true; }
     }
     return false;
 }
 
+bool waitsForTrigger(TriggerMode mode) {
+    return mode == TriggerMode::Software || mode == TriggerMode::Io;
+}
+
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
                                            QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),
-                                           QStringLiteral("budgetMs")};
+                                           QStringLiteral("budgetMs"), QStringLiteral("outputs")};   // 20260929 ZJH M9 C6b：outputs 认识了，不再躺进 extra
     strName = o.value(QStringLiteral("name")).toString();
     if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位缺 name"); return false; }
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));
@@ -52,6 +58,37 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     }
     nTriggerDelayUs = trig.value(QStringLiteral("delayUs")).toInt(0);
     if (nTriggerDelayUs < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：触发延时不得为负（当前 %2 µs）").arg(strName).arg(nTriggerDelayUs); return false; }
+    // 20260929 ZJH M9 C6b：IO 触发（只在 Io 模式读；模式切走后这几个键没有意义，不认也不存）。非法值拒绝、不钳位（理由同边沿）
+    strIoDevice.clear();
+    nIoLine = 0;
+    strIoEdge = QStringLiteral("RisingEdge");
+    if (trigger == TriggerMode::Io) {
+        strIoDevice = trig.value(QStringLiteral("ioDevice")).toString();
+        if (strIoDevice.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位 %1：IO 触发要指明 IO 设备（trigger.ioDevice）").arg(strName); return false; }
+        nIoLine = trig.value(QStringLiteral("ioLine")).toInt(0);
+        if (nIoLine < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：IO 输入线号不得为负（当前 %2）").arg(strName).arg(nIoLine); return false; }
+        strIoEdge = trig.value(QStringLiteral("ioEdge")).toString(QStringLiteral("RisingEdge"));
+        if (strIoEdge != QStringLiteral("RisingEdge") && strIoEdge != QStringLiteral("FallingEdge")) {
+            if (pErr) *pErr = QStringLiteral("工位 %1：IO 触发沿只认 RisingEdge / FallingEdge（当前 %2）").arg(strName, strIoEdge);
+            return false;
+        }
+    }
+    // 20260929 ZJH M9 C6b：结果信号（outputs 段；没有这个段 = 不出结果信号）
+    strOutputDevice.clear();
+    nOkLine = -1;
+    nNgLine = -1;
+    nOutputPulseMs = 50;
+    if (o.contains(QStringLiteral("outputs"))) {
+        const QJsonObject outs = o.value(QStringLiteral("outputs")).toObject();
+        strOutputDevice = outs.value(QStringLiteral("device")).toString();
+        nOkLine = outs.value(QStringLiteral("okLine")).toInt(-1);
+        nNgLine = outs.value(QStringLiteral("ngLine")).toInt(-1);
+        nOutputPulseMs = outs.value(QStringLiteral("pulseMs")).toInt(50);
+        if (strOutputDevice.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位 %1：结果信号要指明 IO 设备（outputs.device）").arg(strName); return false; }
+        if (nOkLine < -1 || nNgLine < -1) { if (pErr) *pErr = QStringLiteral("工位 %1：结果信号线号只认 -1（不接）或 ≥ 0").arg(strName); return false; }
+        if (nOkLine < 0 && nNgLine < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：结果信号至少要接 OK 或 NG 一路").arg(strName); return false; }
+        if (nOutputPulseMs <= 0) { if (pErr) *pErr = QStringLiteral("工位 %1：结果脉冲宽度要大于 0 ms（当前 %2）").arg(strName).arg(nOutputPulseMs); return false; }
+    }
     // 20260903 ZJH 终审 I5：心跳周期是可选键，方案里没写就用结构体默认值（2000 ms），不改变已有方案文件的语义。
     // 下界 100 ms 是硬拒绝而不是钳位：喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期在真实工位上一定是配错了，
     // 悄悄改成一个用户没写的数字，只会让「工位一直红着」变成一桩查不出来的悬案
@@ -86,6 +123,12 @@ QJsonObject StationDef::toJson() const {
     // 20260929 ZJH M9 C4：边沿与延时只在不是缺省值时写出——老方案存盘后逐字不变（方案比对、主从流程指纹都不会因此多出差异）
     if (strTriggerActivation != QStringLiteral("RisingEdge")) trig.insert(QStringLiteral("activation"), strTriggerActivation);
     if (nTriggerDelayUs != 0) trig.insert(QStringLiteral("delayUs"), nTriggerDelayUs);
+    // 20260929 ZJH M9 C6b：IO 触发的三个键只在 Io 模式写出（别的模式存盘逐字不变）
+    if (trigger == TriggerMode::Io) {
+        trig.insert(QStringLiteral("ioDevice"), strIoDevice);
+        trig.insert(QStringLiteral("ioLine"), nIoLine);
+        trig.insert(QStringLiteral("ioEdge"), strIoEdge);
+    }
     o.insert(QStringLiteral("trigger"), trig);
     o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值
     o.insert(QStringLiteral("budgetMs"), nBudgetMs);         // 20260903 ZJH 始终写出，往返恒等；读回时缺键才用默认值 0（不限）
@@ -95,6 +138,15 @@ QJsonObject StationDef::toJson() const {
     q.insert(QStringLiteral("maxAgeMs"), static_cast<double>(nQueueMaxAgeMs));
     o.insert(QStringLiteral("queue"), q);
     o.insert(QStringLiteral("calibration"), strCalibration);
+    // 20260929 ZJH M9 C6b：结果信号只在配了设备时写出
+    if (!strOutputDevice.isEmpty()) {
+        QJsonObject outs;
+        outs.insert(QStringLiteral("device"), strOutputDevice);
+        outs.insert(QStringLiteral("okLine"), nOkLine);
+        outs.insert(QStringLiteral("ngLine"), nNgLine);
+        outs.insert(QStringLiteral("pulseMs"), nOutputPulseMs);
+        o.insert(QStringLiteral("outputs"), outs);
+    }
     o.insert(QStringLiteral("flow"), flow.toJson());
     return o;
 }

@@ -16,7 +16,8 @@
 
 namespace quartz::vision {
 namespace {
-const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets")};
+const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
+                           QStringLiteral("io")};   // 20260929 ZJH M9 C6b
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -38,6 +39,7 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     cameras = o.value(QStringLiteral("cameras")).toObject();
     comm = o.value(QStringLiteral("comm")).toObject();
     link = o.value(QStringLiteral("link")).toObject();
+    io = o.value(QStringLiteral("io")).toObject();   // 20260929 ZJH M9 C6b
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (!kKnown.contains(it.key())) extra.insert(it.key(), it.value());
@@ -59,6 +61,7 @@ QJsonObject Solution::toJson() const {
     // 无条件写的话，每一个既有方案文件下次保存都会凭空多出一个 "link": {}——
     // 出货方案的 diff 里多一行没有任何含义的噪声，而单机方案本来就不该有这个段
     if (!link.isEmpty()) o.insert(QStringLiteral("link"), link);
+    if (!io.isEmpty()) o.insert(QStringLiteral("io"), io);   // 20260929 ZJH M9 C6b：同 link，空段不写
     o.insert(QStringLiteral("assets"), assets);
     return o;
 }
@@ -288,9 +291,20 @@ bool Solution::setStationCameras(const QString& strStation, const QStringList& l
 }
 
 // 20260929 ZJH M9 C4：见头文件。只看本机装配的工位（executor = local；从机工位 build 本来就跳过）
+QStringList Solution::ioDeviceNames() const {
+    return io.value(QStringLiteral("devices")).toObject().keys();   // QJsonObject 的键天然有序
+}
+
 QString Solution::bindingProblem() const {
+    const QStringList lstIo = ioDeviceNames();   // 20260929 ZJH M9 C6b：IO 触发、结果信号、塔灯都要指到这里有的设备
+    const QString strTower = io.value(QStringLiteral("tower")).toObject().value(QStringLiteral("device")).toString();
+    if (!strTower.isEmpty() && !lstIo.contains(strTower)) return QStringLiteral("塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
+        if (d.trigger == TriggerMode::Io && !lstIo.contains(d.strIoDevice))
+            return QStringLiteral("工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
+        if (!d.strOutputDevice.isEmpty() && !lstIo.contains(d.strOutputDevice))
+            return QStringLiteral("工位 %1：结果信号指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strOutputDevice);
         if (d.trigger == TriggerMode::Comm) return QStringLiteral("工位 %1：通信触发还没接上（M4-T4），先用软触发或硬触发").arg(d.strName);
         if (d.trigger == TriggerMode::Hardware && frameSourceOf(d).kind != FrameSourceKind::Camera)
             return QStringLiteral("工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发").arg(d.strName);
