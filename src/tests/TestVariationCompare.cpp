@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonObject>
+#include <QUuid>          // 20260928 ZJH HALCON 优化段 7：用例独占的临时目录名
 #include <HalconCpp.h>
 #include <cmath>
 
@@ -396,4 +397,264 @@ TEST_CASE("差分比对 ⑤: 对位——挪 5 px 后接基准零差异、不接
     INFO("不接基准：差异总面积 " << dNoBase << "（亮方边长 96、四条边各错 5 px ⇒ 约 1900 以上）");
     CHECK(dNoBase > 1000.0);
     CHECK(dNoBase > dWithBase * 3.0);
+
+    // 20260928 ZJH HALCON 优化段 9：检测框画在**标准件坐标**里、跟着零件走。零件挪 (40,40)，坑在图上落到 190..209；
+    // 摆正后比对，框 (145..172) 仍框住坑（摆正后坑回到 150..169）。若误把框当图坐标用（不摆正的原图上限域），
+    // 图上 145..172 整块落在挪过的亮方内部、碰不到坑 ⇒ 0 个缺陷。两处取值都有讲究：
+    //   · 挪 40 而不是 5：5 px 太小，两种实现都能框住坑；
+    //   · 框收在亮方（标准件 80..175）**内部**：框若跨过亮方边沿，错误实现会在边沿上报假差异，同样「count ≥ 1」，照样分不开
+    HHomMat2D hoShift40; hoShift40.HomMat2dIdentity();
+    hoShift40 = hoShift40.HomMat2dTranslate(40.0, 40.0);
+    const HImage imgDefectMoved = defectPart(62).AffineTransImage(hoShift40, HString("nearest_neighbor"), HString("false"));
+    ps.set("inspectMode", QStringLiteral("roi"));
+    ps.set("inspectRoi", QVariantMap{{"r1", 145.0}, {"c1", 145.0}, {"r2", 172.0}, {"c2", 172.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, imgDefectMoved, hoShift40) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);
+}
+
+// ============================================================================
+// ⑥ 20260928 ZJH HALCON 优化段 7（TDD）：比对阶段的 HALCON 异常不作废模型
+// run() 的 catch 此前一律 resetModel()；而 m_strLoadedFrom 从不清空 ⇒ **从文件装载的模型抛一次异常就再也不重装**，
+// 节点永久报「尚未示教」——7×24 产线上一帧坏图就停摆。触发用 16 位图：相机切到 Mono10/12 的真实情形，
+// 会话基准 B5 实测 compare_variation_model 对 uint2 报 #9001。比对只读模型，这时模型并没有「状态不明」；
+// 只有本帧动过模型（逐帧训练 / 完成 / 文件夹训练）时出的异常才需要作废（原设计「半个模型比没有模型危险」照旧成立）
+// ============================================================================
+TEST_CASE("差分比对 ⑥: 比对阶段抛异常不作废模型——坏帧 Failed、下一帧照常比对；训练中抛异常仍作废") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTrainer = loadTool(registry);
+    REQUIRE(pTrainer);
+    QString strErr;
+    // 用例独占的临时目录（不用共享的 .tmp_test），收尾删除
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_halconopt_vc_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    struct DirCleanup { QString strPath; ~DirCleanup() { QDir(strPath).removeRecursively(); } } cleanup{strDir};
+    const QString strModel = strDir + QStringLiteral("/vm.vam");
+    // 训练 4 张 → 完成 → 落盘（与用例 ④ 同一套）
+    ParamSet ps = baseParams();
+    ps.set("modelFile", strModel);
+    REQUIRE(pTrainer->applyParams(ps, &strErr));
+    ResultTable tab;
+    for (int i = 0; i < 4; ++i) {
+        ps.set("trainRequest", i + 1);
+        REQUIRE(pTrainer->applyParams(ps, &strErr));
+        REQUIRE(runTool(pTrainer.get(), tab, okPart(i)) == ToolStatus::ConfigError);
+    }
+    ps.set("finishRequest", 1);
+    REQUIRE(pTrainer->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTrainer.get(), tab, okPart(50)) == ToolStatus::Ok);
+    REQUIRE(QFile::exists(strModel));
+    const HImage imgBad = okPart(51).ConvertImageType("uint2");   // 同图幅、16 位：比对报 #9001
+
+    // ---- ① 文件装载的模型（缺陷现场的形态）----
+    std::unique_ptr<ITool> pLoaded = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pLoaded);
+    ParamSet psLoad = baseParams();
+    psLoad.set("modelFile", strModel);
+    REQUIRE(pLoaded->applyParams(psLoad, &strErr));
+    ResultTable tabL;
+    REQUIRE(runTool(pLoaded.get(), tabL, okPart(60)) == ToolStatus::Ok);    // 首帧：从文件装载后比对
+    CHECK(runTool(pLoaded.get(), tabL, imgBad) == ToolStatus::Failed);        // 坏帧本身判 Failed（不是业务 NG）
+    // 修复前：这里起每一帧都是 ConfigError「尚未示教」
+    REQUIRE(runTool(pLoaded.get(), tabL, okPart(61)) == ToolStatus::Ok);
+    CHECK(res(tabL, "count") == doctest::Approx(0.0));
+    REQUIRE(runTool(pLoaded.get(), tabL, defectPart(62)) == ToolStatus::Ok);  // 模型完好：缺陷照样检出
+    CHECK(res(tabL, "count") >= 1.0);
+    // ①′ 装载后**第一帧就是坏帧**：这一帧先按当前阈值重新 prepare（段 8），再在比对阶段抛异常——prepare 已成功，模型不该被作废
+    std::unique_ptr<ITool> pLoaded2 = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pLoaded2);
+    REQUIRE(pLoaded2->applyParams(psLoad, &strErr));
+    ResultTable tabL2;
+    CHECK(runTool(pLoaded2.get(), tabL2, imgBad) == ToolStatus::Failed);
+    REQUIRE(runTool(pLoaded2.get(), tabL2, okPart(64)) == ToolStatus::Ok);
+    CHECK(res(tabL2, "count") == doctest::Approx(0.0));
+
+    // ---- ② 只在内存里的模型（不落盘）：比对阶段的异常同样不作废 ----
+    std::unique_ptr<ITool> pMem = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pMem);
+    ParamSet psMem = baseParams();   // modelFile 为空
+    REQUIRE(pMem->applyParams(psMem, &strErr));
+    ResultTable tabM;
+    for (int i = 0; i < 4; ++i) {
+        psMem.set("trainRequest", i + 1);
+        REQUIRE(pMem->applyParams(psMem, &strErr));
+        REQUIRE(runTool(pMem.get(), tabM, okPart(i)) == ToolStatus::ConfigError);
+    }
+    psMem.set("finishRequest", 1);
+    REQUIRE(pMem->applyParams(psMem, &strErr));
+    REQUIRE(runTool(pMem.get(), tabM, okPart(70)) == ToolStatus::Ok);
+    CHECK(runTool(pMem.get(), tabM, imgBad) == ToolStatus::Failed);
+    REQUIRE(runTool(pMem.get(), tabM, okPart(71)) == ToolStatus::Ok);
+    CHECK(res(tabM, "count") == doctest::Approx(0.0));
+
+    // ---- ③ 边界：训练中（本帧动过模型）抛异常，原设计照旧——作废，回到「尚未示教」----
+    std::unique_ptr<ITool> pTrainBad = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pTrainBad);
+    ParamSet psTB = baseParams();
+    REQUIRE(pTrainBad->applyParams(psTB, &strErr));
+    ResultTable tabT;
+    psTB.set("trainRequest", 1);
+    REQUIRE(pTrainBad->applyParams(psTB, &strErr));
+    REQUIRE(runTool(pTrainBad.get(), tabT, okPart(0)) == ToolStatus::ConfigError);   // 累加 1 张
+    psTB.set("trainRequest", 2);
+    REQUIRE(pTrainBad->applyParams(psTB, &strErr));
+    CHECK(runTool(pTrainBad.get(), tabT, imgBad) == ToolStatus::Failed);           // 训练这一帧抛异常
+    psTB.set("finishRequest", 1);
+    REQUIRE(pTrainBad->applyParams(psTB, &strErr));
+    // 已作废：没有可完成的训练 ⇒ ConfigError（原设计：半个模型比没有模型危险）
+    CHECK(runTool(pTrainBad.get(), tabT, okPart(1)) == ToolStatus::ConfigError);
+}
+
+// ============================================================================
+// ⑦ 20260928 ZJH HALCON 优化段 8：改阈值即时生效 + 亮暗分开设阈值（「机器视觉世界」《Halcon 差异模型全解析》）
+// 此前 prepare_variation_model 只在「完成训练 / 文件夹训练」那一刻按当时的阈值调一次：属性表里改绝对阈值 / 方差倍数
+// **不生效**，从文件装载的模型也只认训练当时烤进 .vam 的阈值——而差异模型的日常就是「误报多调大、漏检多调小」地反复调。
+// 会话基准 B6 实测：装载后的模型重新 prepare 立即生效（.vam 保留均值 / 方差图）。
+// 亮暗分开：prepare 的两个阈值都可传两值元组，[0] 管过亮、[1] 管过暗（文档已核）；印刷常用「亮宽暗严」或反过来
+// ============================================================================
+TEST_CASE("差分比对 ⑦: 改阈值不重训即时生效（内存 / 文件装载）；亮暗分开设阈值；新键存取恒等") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_halconopt_vc7_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    struct DirCleanup { QString strPath; ~DirCleanup() { QDir(strPath).removeRecursively(); } } cleanup{strDir};
+    const QString strModel = strDir + QStringLiteral("/vm.vam");
+    ParamSet ps = baseParams();           // 绝对阈值 20、方差倍数 2
+    ps.set("modelFile", strModel);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tab;
+    for (int i = 0; i < 4; ++i) {
+        ps.set("trainRequest", i + 1);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(runTool(pTool.get(), tab, okPart(i)) == ToolStatus::ConfigError);
+    }
+    ps.set("finishRequest", 1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, okPart(50)) == ToolStatus::Ok);
+    // 亮方（灰约 180）里一块 20×20：亮缺陷刷成 230（高出约 50）、暗缺陷刷成 130（低出约 50）
+    auto withPatch = [](int nSeed, double dGray) {
+        HRegion patch; patch.GenRectangle1(100.0, 100.0, 119.0, 119.0);
+        return okPart(nSeed).PaintRegion(patch, dGray, "fill");
+    };
+    REQUIRE(runTool(pTool.get(), tab, withPatch(51, 230.0)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);                      // 阈值 20：亮缺陷检出
+    // ① 改绝对阈值到 100、不重训：差 50 的亮缺陷应当不再报（修复前：仍按训练时的 20 报出来）
+    ps.set("absThreshold", 100.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, withPatch(52, 230.0)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") == doctest::Approx(0.0));
+    // ② 改回 20，打开「亮暗分开」、过暗绝对阈值 100：亮缺陷照报，暗缺陷不报
+    ps.set("absThreshold", 20.0);
+    ps.set("splitDark", true);
+    ps.set("absThresholdDark", 100.0);
+    ps.set("varThresholdDark", 2.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(runTool(pTool.get(), tab, withPatch(53, 230.0)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);
+    REQUIRE(runTool(pTool.get(), tab, withPatch(54, 130.0)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") == doctest::Approx(0.0));
+    // ③ 关掉「亮暗分开」：过暗方向回到跟随过亮（20），暗缺陷又报
+    ps.set("splitDark", false);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, withPatch(55, 130.0)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);
+    // ④ 从文件装载的模型用**当前配方**的阈值，不是训练时烤进 .vam 的那一套（训练时是 20）
+    std::unique_ptr<ITool> pLoaded = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pLoaded);
+    ParamSet psLoad = baseParams();
+    psLoad.set("modelFile", strModel);
+    psLoad.set("absThreshold", 100.0);
+    REQUIRE(pLoaded->applyParams(psLoad, &strErr));
+    ResultTable tabL;
+    REQUIRE(runTool(pLoaded.get(), tabL, withPatch(56, 230.0)) == ToolStatus::Ok);
+    CHECK(res(tabL, "count") == doctest::Approx(0.0));
+    // ⑤ 规格缺省 = 老行为（不分开）；三个新键随配方存取恒等
+    bool bSawSplit = false;
+    for (const ParamSpec& s : pTool->paramSpecs())
+        if (s.strKey == QStringLiteral("splitDark")) { bSawSplit = true; CHECK_FALSE(s.varDefault.toBool()); }
+    CHECK(bSawSplit);
+    ps.set("splitDark", true);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o1, o2;
+    pTool->save(o1);
+    CHECK(o1.value(QStringLiteral("splitDark")).toBool());
+    CHECK(o1.value(QStringLiteral("absThresholdDark")).toDouble() == doctest::Approx(100.0));
+    std::unique_ptr<ITool> pCopy = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pCopy);
+    pCopy->load(o1);
+    pCopy->save(o2);
+    CHECK(o1 == o2);
+}
+
+// ============================================================================
+// ⑧ 20260928 ZJH HALCON 优化段 9：可选检测区（《为什么你的差异模型总误报》的后处理思路：每件都变的区域不参与比对）。
+// 照五件事：框外缺陷不报、框内照报；「面积占比」的分母是框内面积；框整个在图外报配置错误（不许悄悄全判合格）；
+// 只限比对不限训练——改框不必重训；叠加层末尾是 Info 色检测框；新键存取恒等
+// ============================================================================
+TEST_CASE("差分比对 ⑧: 检测区只比框内——框外缺陷不报、占比按框内面积、框在图外报配置错误、改框不必重训") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ParamSet ps = baseParams();          // 内存训练、不摆正：框坐标 = 图坐标
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tab;
+    for (int i = 0; i < 4; ++i) {
+        ps.set("trainRequest", i + 1);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(runTool(pTool.get(), tab, okPart(i)) == ToolStatus::ConfigError);
+    }
+    ps.set("finishRequest", 1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, okPart(80)) == ToolStatus::Ok);
+    // 整幅：缺陷件（坑在 (150..169, 150..169)）检出
+    REQUIRE(runTool(pTool.get(), tab, defectPart(81)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);
+    const double dRatioFull = res(tab, "areaRatio");    // 分母是整幅 256×256
+    // 框住左上角、不含坑：不报（不重训——计数器没动，只改了框）
+    ps.set("inspectMode", QStringLiteral("roi"));
+    ps.set("inspectRoi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 127.0}, {"c2", 127.0}});
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(runTool(pTool.get(), tab, defectPart(82)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") == doctest::Approx(0.0));
+    CHECK(tab.scalar("比对.ok")[0].toBool());
+    // 框住坑（40×40 = 1600 px）：照报；占比 = 缺陷总面积 / 1600
+    ps.set("inspectRoi", QVariantMap{{"r1", 140.0}, {"c1", 140.0}, {"r2", 179.0}, {"c2", 179.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, defectPart(83)) == ToolStatus::Ok);
+    CHECK(res(tab, "count") >= 1.0);
+    CHECK(res(tab, "areaRatio") == doctest::Approx(res(tab, "areaSum") / 1600.0));
+    CHECK(res(tab, "areaRatio") > dRatioFull * 10.0);   // 分母从 65536 缩到 1600
+    {
+        const QVector<OverlayItem> ov = overlaysFromList(tab.scalar("比对.overlay"));
+        REQUIRE_FALSE(ov.isEmpty());
+        CHECK(ov.back().kind == OverlayKind::Rect);       // 末项是检测框
+        CHECK(ov.back().color == OverlayColor::Info);
+    }
+    // 框整个在图外：配置错误，绝不悄悄出「0 个缺陷、合格」
+    ps.set("inspectRoi", QVariantMap{{"r1", 1000.0}, {"c1", 1000.0}, {"r2", 1100.0}, {"c2", 1100.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tabOut;              // 自建上下文：要读 ctx.strError（runTool 不外露）
+    tabOut.setImage(QStringLiteral("图像源"), QStringLiteral("image"), defectPart(84));
+    RunContext rcOut; rcOut.pTable = &tabOut;
+    ToolContext ctxOut(rcOut); ctxOut.strNode = QStringLiteral("比对");
+    ctxOut.hoBase = identity();
+    CHECK(pTool->run(ctxOut) == ToolStatus::ConfigError);
+    CHECK(ctxOut.strError.contains(QStringLiteral("图外")));
+    CHECK(overlaysFromList(tabOut.scalar("比对.overlay")).size() == 1);   // 照画出检测框，现场一眼看出框画飞了
+    // 规格缺省 = 整幅（老行为）；新键随配方存取恒等
+    bool bSawInspect = false;
+    for (const ParamSpec& s : pTool->paramSpecs())
+        if (s.strKey == QStringLiteral("inspectMode")) { bSawInspect = true; CHECK(s.varDefault.toString() == QStringLiteral("full")); }
+    CHECK(bSawInspect);
+    QJsonObject o1, o2;
+    pTool->save(o1);
+    CHECK(o1.value(QStringLiteral("inspectMode")).toString() == QStringLiteral("roi"));
+    std::unique_ptr<ITool> pCopy = registry.create(QStringLiteral("VariationCompare"));
+    REQUIRE(pCopy);
+    pCopy->load(o1);
+    pCopy->save(o2);
+    CHECK(o1 == o2);
 }

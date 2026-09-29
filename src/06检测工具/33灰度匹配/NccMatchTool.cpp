@@ -21,6 +21,10 @@
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+// 20260928 ZJH HALCON 优化段 2：单帧查找上限。0 = 自动时按 10 s 兜底（与形状匹配 kAutoTimeoutMs 同值）；
+// 超时 HALCON 抛 H_ERR_TIMEOUT = 9400（HErrorDef.h，形状匹配 kErrTimeout 同一出处），按「未找到」处理
+constexpr Hlong  kAutoTimeoutMs = 10000;
+constexpr Herror kErrTimeout = 9400;
 // 与差分比对同一套：按资产基名互斥，不同节点/产品的模型互不相干
 std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
     static std::mutex s_mtxRegistry;
@@ -46,6 +50,9 @@ bool NccMatchTool::train(QString* pErr) {
     try {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toUtf8().constData());
+        // 20260928 ZJH HALCON 优化段 1：create_ncc_model 只收单通道图（文档 singlechannelimage），彩色参考图此前直接报
+        // #3359「Wrong number of image channels」。与形状匹配训练（ShapeMatchTool.cpp:623）同一口径：多通道先转灰度
+        if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();
         const NccRect1 r = m_params.modelRoi();
         // 模板 = 参考图上模型区域这一块。NCC 用的是整块灰度（不是边缘），所以裁的是图不是轮廓
         const HalconCpp::HRegion hoRoi = [&] { HalconCpp::HRegion h; h.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2); return h; }();
@@ -211,12 +218,43 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::ConfigError;
     }
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    // 20260928 ZJH HALCON 优化段 2：搜索框叠加（Info 色）。声明在 try 外：超时走 catch 时也要画出来——
+    // 「框画偏了 / 框太大导致超时」是最常见的现场情形，看不见框就只能猜（形状匹配 A3-T1 同一条约定）
+    QVector<abi::OverlayItem> ovSearch;
+    // 「未找到」的统一出口：找不到 / 搜索区为空 / 超时三种情形同一口径——Ok 状态（业务结果）、countMin<=0 时仍判通过、画出搜索框
+    auto finishNotFound = [&](const QString& strWhy) {
+        ctx.strError = strWhy;
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {m_params.countMin() <= 0});
+        if (!ovSearch.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovSearch));
+        return abi::ToolStatus::Ok;   // 找不到是业务结果
+    };
     try {
-        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20260928 ZJH HALCON 优化段 1：find_ncc_model 同样只收单通道图——彩色相机 / 图像源没开「转灰度」时此前每帧 Failed（#3359）。
+        // 单通道原样引用，不拷贝像素；多通道转灰度与训练侧同一公式，模板与输入的灰度口径一致
+        if (img.CountChannels() > 1) img = img.Rgb1ToGray();
+        // 20260928 ZJH HALCON 优化段 2：单帧查找上限**每帧下发**，不是只在建模 / 装载后下发一次——模型会被重训、重装、换文件，
+        // 每条路径都记得补一次反而容易漏；set_ncc_model_param 只改模型句柄里的一个整数，开销是微秒级
+        m_model.SetNccModelParam(HalconCpp::HTuple("timeout"),
+                                 HalconCpp::HTuple(m_params.timeoutMs() > 0 ? static_cast<Hlong>(m_params.timeoutMs()) : kAutoTimeoutMs));
+        // 20260928 ZJH HALCON 优化段 2：搜索区域（「超大图像形状匹配提速」一文第 2 把钥匙：ROI 裁剪；20 MP 上 3.2×，会话基准 B1）。
+        // 两点契约与形状匹配 A3-T1 相同：① 判据是**模板中心**落在 domain 内，模板可以探出框外（find_ncc_model 文档原意），
+        // 所以提示里要求留余量、算子不替用户外扩；② 区域过上游基准系（placeRect1Roi：rect1 折 rect2、像素口径、尺度跟随），
+        // NCC 通常是基准的生产者、此时 hoBase 是单位阵，但接在别的定位后做二级精定位时就该跟随
+        HalconCpp::HImage imgSearch = img;
+        if (m_params.searchMode() == QStringLiteral("roi")) {
+            const PlacedRect pr = placeRect1Roi(m_params.searchRoi(), ctx.hoBase);   // 过基准系后的旋转矩形
+            imgSearch = img.ReduceDomain(roiRegion(pr));                              // 新 domain = 原 domain ∩ 框，框出图部分自然裁掉
+            ovSearch.push_back(rectOverlay(pr.dRow, pr.dCol, pr.dPhi, pr.dLen1, pr.dLen2));   // rectOverlay 缺省就是 Info 色
+            double dDomRow = 0.0, dDomCol = 0.0;
+            // 框整个落在图外（或宽高为 0）时 domain 为空：按「未找到」点名原因，不把空 domain 交给 HALCON 去报一句看不懂的错
+            if (imgSearch.GetDomain().AreaCenter(&dDomRow, &dDomCol) <= 0)
+                return finishNotFound(QStringLiteral("搜索区域在图外或为空：请检查「搜索区域」是否画在图上、上游基准是否把它推出了图"));
+        }
         HalconCpp::HTuple htRow, htCol, htAngle, htScore;
         const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple(static_cast<Hlong>(0));
         // find_ncc_model 的 SubPixel 是 'true'/'false' 字符串；NumLevels=0 = 用模型建时的层数
-        m_model.FindNccModel(img, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
+        m_model.FindNccModel(imgSearch, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
                              m_params.minScore(), static_cast<Hlong>(m_params.numMatches()), m_params.maxOverlap(),
                              HalconCpp::HString(m_params.subpixel().toUtf8().constData()), htLevels,
                              &htRow, &htCol, &htAngle, &htScore);
@@ -225,12 +263,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         const QVector<QPointF> vecCavRef = cavity::parseCavities(m_params.cavities());
         if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, htRow, htCol, htAngle, htScore);
         QVector<abi::OverlayItem> ov;
-        if (nCount <= 0) {
-            ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
-            const bool bOkNone = m_params.countMin() <= 0;
-            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOkNone});
-            return abi::ToolStatus::Ok;   // 找不到是业务结果
-        }
+        if (nCount <= 0) return finishNotFound(QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore()));
         QVariantList rows, cols, angles, scores;
         for (Hlong i = 0; i < nCount; ++i) {
             rows << htRow[i].D(); cols << htCol[i].D(); angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();
@@ -290,10 +323,19 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         abi::CheckItem itCount; itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = static_cast<double>(nCount); itCount.dMin = m_params.countMin(); itCount.dMax = 1e9; itCount.bOk = bCountOk;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore, itCount}));
+        // 20260928 ZJH HALCON 优化段 2：搜索框**追加在最后**——上面的着色循环约定「ov 里第 i 个框就是第 i 个实例」，插在前面会让颜色错位
+        ov += ovSearch;
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
+        if (e.ErrorCode() == kErrTimeout) {
+            // 20260928 ZJH HALCON 优化段 2：超时是业务「未找到」，不是设备故障（与形状匹配裁定 R4 同一口径）。
+            // 光说「超时」没用，按代价从大到小点名该动哪个钮：NCC 的查找代价主要是角度范围 × 位置数，层数少则位置多
+            return finishNotFound(QStringLiteral("超时（%1 ms）——按代价排：角度范围过大（现 %2°），其次金字塔层数过少，再次搜索区过大")
+                                      .arg(m_params.timeoutMs() > 0 ? m_params.timeoutMs() : static_cast<int>(kAutoTimeoutMs))
+                                      .arg(m_params.angleExtentDeg(), 0, 'f', 1));
+        }
         ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
         return abi::ToolStatus::Failed;
     }

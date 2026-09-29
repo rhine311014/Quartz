@@ -133,3 +133,19 @@ HC2 的设计（`docs/superpowers/specs/2026-09-13-quartz-hc2-display-outlet-des
   在 `07适配层`。要我出补丁也行，说一声。
 - 本轮算法线自己的改动（`01图像源` 快读 BMP、`12拟合直线` 直线度改用内点、`10斑点` 轮廓抽稀）
   已提交 `28bd9bf`，与线程预算无关。
+
+## 7. 落地状态（2026-09-28，HALCON 优化会话）
+
+用户 09-28 要求按「机器视觉世界」《HALCON 超大图像形状匹配的真实提速方案》做 HALCON 优化，该文避坑建议 4「多相机并行注意线程隔离」
+正是本文缺口①。按**方案 B** 落了一部分：
+
+| 缺口①里的线程 | 状态 |
+|---|---|
+| `LocalFlowRunner` 工作线程（试跑 / 运行到此） | **已设**：`QThread::started`（DirectConnection，在新线程里执行）时 `HalconEngine::setThreadNum(2)`；常量 `LocalFlowRunner::kHalconThreadBudget` |
+| `BatchRunner` 批量跑图 | **随上一行一起覆盖**：它走 `LocalFlowRunner::start()`，算子跑在同一条工作线程上（`ReadImage` 仍在主线程，另说） |
+| UI 主线程上的模板训练 | **未动**：归界面线；且 §4 实测训练本身不并行（1～16 线程都是 326 ms），设预算只影响界面线程上别的 HALCON 调用 |
+
+取 2 的依据是 §4 的表（查找 2 线程 6.4 ms / 16 线程 7.0 ms，高斯 7.2 / 5.3 ms）。另查到 set_system 文档的一句要紧话：
+`tsp_thread_num` 会为调用线程**独占预留**这么多个 aop 线程，各线程预留之和超过 `thread_num` 时 HALCON 自动把后者调大——
+所以预算之和略超核数不会出错，只是回到「抢核」。诊断口 `LocalFlowRunner::workerHalconThreads()` 可随时读工作线程上的实际值。
+缺口②（逻辑核 vs 物理核）未动。提交与用例见 DEVLOG 2026-09-28「试跑线程设 HALCON 线程预算」。

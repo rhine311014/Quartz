@@ -1,5 +1,6 @@
 #include "VariationCompareParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QVariantMap>     // 20260928 ZJH 段 9：检测区参数是 rect1 的 r1/c1/r2/c2 映射
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
@@ -39,14 +40,49 @@ const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
         vt.varMin = 0.1; vt.varMax = 20.0; vt.nDecimals = 2;
         vt.strTip = QStringLiteral("阈值 = max(绝对阈值, 方差倍数 × 该像素的标准差)。"
                                    "**这一项才是方差模型的意义**：训练时波动大的地方（边缘、纹理）自动放宽，"
-                                   "稳定的地方自动收紧。调大 = 更宽容");
+                                   "稳定的地方自动收紧。调大 = 更宽容。改了即时生效，不必重训");
         v.push_back(vt);
+        // ---- 20260928 ZJH HALCON 优化段 8：亮暗分开设阈值（「机器视觉世界」《Halcon 差异模型全解析》）----
+        // prepare_variation_model 的 AbsThreshold / VarThreshold 都可传两值：[0] 管过亮、[1] 管过暗（26.05 文档已核；
+        // 会话基准 B6：同一块暗缺陷，单值 20/2 检出 448 px，两值 [20,60]/[2,6] 检出 0）。印刷检测常用「亮宽暗严」——
+        // 油墨反光、局部高光别报，漏印、脏污的小暗点要抓；也有反过来的现场。缺省关 = 过暗跟随上面两个值，老配方逐位不变
+        abi::ParamSpec sd = spec("splitDark", "亮暗分开", T::Field, "比对", P::Bool, false);
+        sd.strTip = QStringLiteral("打开后，比标准件**暗**的差异用下面两个「过暗」值单独判，上面两个只管比标准件**亮**的。"
+                                   "典型用法：误报多是反光 / 高光，就把过亮放宽、过暗保持严");
+        v.push_back(sd);
+        abi::ParamSpec atd = spec("absThresholdDark", "过暗绝对阈值", T::Field, "比对", P::Double, 20.0);
+        atd.varMin = 0.0; atd.varMax = 255.0; atd.nDecimals = 1;
+        atd.strDependKey = QStringLiteral("splitDark"); atd.lstShowWhen = {QStringLiteral("true")};   // 只在「亮暗分开」时显示
+        atd.strTip = QStringLiteral("含义同「绝对阈值」（噪声地板），只管比标准件暗的方向");
+        v.push_back(atd);
+        abi::ParamSpec vtd = spec("varThresholdDark", "过暗方差倍数", T::Field, "比对", P::Double, 2.0);
+        vtd.varMin = 0.1; vtd.varMax = 20.0; vtd.nDecimals = 2;
+        vtd.strDependKey = QStringLiteral("splitDark"); vtd.lstShowWhen = {QStringLiteral("true")};
+        vtd.strTip = QStringLiteral("含义同「方差倍数」，只管比标准件暗的方向。调大 = 对暗缺陷更宽容");
+        v.push_back(vtd);
         abi::ParamSpec ab = spec("alignByBase", "按基准摆正", T::Field, "比对", P::Bool, true);
         ab.strTip = QStringLiteral("差分比对是**逐像素**比，来料偏一点就满屏差异，所以缺省按基准把图摆正再比。"
                                    "**上游已经串了几何校正（摆正）时必须关掉它**，否则会校正两次——"
                                    "那是本节点最容易配错的地方，而且配错的表现（整幅偏移导致的假差异）"
                                    "看上去很像「零件真的不一样」。训练与比对必须用同一个设置");
         v.push_back(ab);
+        // ---- 20260928 ZJH HALCON 优化段 9：可选检测区（「机器视觉世界」《为什么你的差异模型总误报》的后处理思路：
+        // 每件都会变的区域——标签、喷码日期、夹具、边框——不该参与逐像素比对，比完再筛不如一开始就不比）。
+        // 速度不是主因：20 MP 上 compare_variation_model 整幅约 1.0 ms、1/16 区域约 0.15 ms（会话基准 B5）。
+        // 框画在**标准件坐标**里：按基准摆正时比对在摆正后的图上做，框自动跟着零件走，不再过基准系（那样会转两次）。
+        // 只作用于比对、不作用于训练：训练照样学整幅，之后改框不必重训。缺省 full = 老行为逐位不变 ----
+        abi::ParamSpec im = spec("inspectMode", "检测范围", T::Field, "比对", P::Enum, QStringLiteral("full"));
+        im.lstEnumText = {QStringLiteral("整幅图"), QStringLiteral("指定区域")};
+        im.lstEnumValue = {QStringLiteral("full"), QStringLiteral("roi")};
+        im.strTip = QStringLiteral("指定区域时只比框内：标签、喷码日期、夹具这类每件都会变的地方框出去，误报随之消失。改框不必重训");
+        v.push_back(im);
+        abi::ParamSpec ir = spec("inspectRoi", "检测区域", T::Field, "比对", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
+        ir.lstEnumText = {QStringLiteral("rect1")};
+        ir.strDependKey = QStringLiteral("inspectMode");
+        ir.lstShowWhen = {QStringLiteral("roi")};
+        ir.strTip = QStringLiteral("画在**标准件**图上。开着「按基准摆正」时比对在摆正后的图上做，框自动跟着零件走。"
+                                   "框整个在图外判配置错误——不会悄悄全判合格");
+        v.push_back(ir);
 
         abi::ParamSpec orad = spec("openRadius", "开运算半径", T::Field, "后处理", P::Double, 1.0);
         orad.varMin = 0.0; orad.varMax = 20.0; orad.nDecimals = 1;
@@ -106,6 +142,15 @@ bool VariationCompareParams::fromSet(const abi::ParamSet& params, QString* pErr)
     m_nFolderTrainRequest = c.value(QStringLiteral("folderTrainRequest")).toInt();
     m_dAbsThreshold = c.value(QStringLiteral("absThreshold")).toDouble();
     m_dVarThreshold = c.value(QStringLiteral("varThreshold")).toDouble();
+    // 20260928 ZJH 段 8：亮暗分开（缺键由 validateParams 按规格填缺省：关 / 20 / 2）
+    m_bSplitDark = c.value(QStringLiteral("splitDark")).toBool();
+    m_dAbsThresholdDark = c.value(QStringLiteral("absThresholdDark")).toDouble();
+    m_dVarThresholdDark = c.value(QStringLiteral("varThresholdDark")).toDouble();
+    // 20260928 ZJH 段 9：检测区（缺键填缺省 full）。框在图外是运行期情形，由 run() 报 ConfigError，这里不拒
+    m_strInspectMode = c.value(QStringLiteral("inspectMode")).toString();
+    const QVariantMap ir = c.value(QStringLiteral("inspectRoi")).toMap();
+    m_inspectRoi.dR1 = ir.value(QStringLiteral("r1")).toDouble(); m_inspectRoi.dC1 = ir.value(QStringLiteral("c1")).toDouble();
+    m_inspectRoi.dR2 = ir.value(QStringLiteral("r2")).toDouble(); m_inspectRoi.dC2 = ir.value(QStringLiteral("c2")).toDouble();
     m_bAlignByBase = c.value(QStringLiteral("alignByBase")).toBool();
     m_dOpenRadius = c.value(QStringLiteral("openRadius")).toDouble();
     m_dAreaMin = dAreaMin;
@@ -128,6 +173,11 @@ void VariationCompareParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("folderTrainRequest"), m_nFolderTrainRequest);
     o.insert(QStringLiteral("absThreshold"), m_dAbsThreshold);
     o.insert(QStringLiteral("varThreshold"), m_dVarThreshold);
+    o.insert(QStringLiteral("splitDark"), m_bSplitDark);                 // 20260928 ZJH 段 8
+    o.insert(QStringLiteral("absThresholdDark"), m_dAbsThresholdDark);
+    o.insert(QStringLiteral("varThresholdDark"), m_dVarThresholdDark);
+    o.insert(QStringLiteral("inspectMode"), m_strInspectMode);           // 20260928 ZJH 段 9
+    o.insert(QStringLiteral("inspectRoi"), QJsonObject{{"r1", m_inspectRoi.dR1}, {"c1", m_inspectRoi.dC1}, {"r2", m_inspectRoi.dR2}, {"c2", m_inspectRoi.dC2}});
     o.insert(QStringLiteral("alignByBase"), m_bAlignByBase);
     o.insert(QStringLiteral("openRadius"), m_dOpenRadius);
     o.insert(QStringLiteral("areaMin"), m_dAreaMin);

@@ -41,6 +41,10 @@ public:
     QString  subpixel() const { return m_strSubpixel; }
     double   scoreMin() const { return m_dScoreMin; }
     int      countMin() const { return m_nCountMin; }
+    // 20260928 ZJH HALCON 优化段 2：三个查找期参数（都不是建模输入，改了不用重训）
+    QString  searchMode() const { return m_strSearchMode; }   // full = 整幅；roi = 只在 searchRoi 内找
+    NccRect1 searchRoi() const { return m_searchRoi; }        // 搜索区域（参考图坐标，运行时跟随上游基准系）
+    int      timeoutMs() const { return m_nTimeoutMs; }       // 单帧查找上限（毫秒）；0 = 自动（10 s 兜底）
     // 建模输入（ROI + 四个建模参数）变了 = 磁盘上的模型已过期；查找期参数变了不需要重训
     bool modelBuildInputsDiffer(const NccMatchParams& o) const {
         return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
@@ -64,5 +68,8 @@ private:
     QString  m_strSubpixel = QStringLiteral("true");
     double   m_dScoreMin = 0.7;
     int      m_nCountMin = 1;
+    QString  m_strSearchMode = QStringLiteral("full");   // 20260928 ZJH 段 2：缺省整幅 = 老配方缺键时的行为逐位不变
+    NccRect1 m_searchRoi;                                 // 20260928 ZJH 段 2：缺省 (0,0)-(100,100)，与参数规格缺省一致
+    int      m_nTimeoutMs = 0;                            // 20260928 ZJH 段 2：0 = 自动，查找侧按 10 s 兜底下发
 };
 }   // namespace quartz::tools

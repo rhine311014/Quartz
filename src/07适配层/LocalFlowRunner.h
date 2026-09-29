@@ -107,6 +107,12 @@ public:
     // runSync。谁在 UI 线程上调 runSync，谁承担界面卡死的后果——这不是本函数文档的可选建议
     LocalRunResult runSync(const LocalRunRequest& req);
 
+    // 20260928 ZJH HALCON 优化段 3：工作线程的 HALCON 自动并行线程预算（tsp_thread_num）。取值依据见 .cpp 构造函数里的注释
+    static constexpr int kHalconThreadBudget = 2;
+    // 20260928 ZJH HALCON 优化段 3：诊断口——到工作线程上读 HALCON 此刻生效的 tsp_thread_num（从没设过为 -1，读不到为 0）。
+    // 阻塞到工作线程答完：工作线程正在跑流程时要等它跑完，只给诊断与用例用，别放热路径；不能在工作线程自己身上调（Qt 判死锁）
+    int workerHalconThreads() const;
+
     // 20260908 ZJH 节点名+类型、边按 from>to，各自排序后拼接、";" 分隔——只认拓扑，不含参数/画布坐标：
     // 改参数不该让缓存的 FlowInstance 作废（applyParams 热更新更便宜），改连线/增删节点必须重建
     static QString topologyKey(const vision::Flow& flow);
