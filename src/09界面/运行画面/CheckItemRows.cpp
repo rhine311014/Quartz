@@ -218,6 +218,124 @@ QString checkItemSummary(const QVector<abi::CheckItem>& vecItems, const QString&
     return lstParts.join(QStringLiteral(" · "));
 }
 
+// 20260929 ZJH 一个根因一行红（⑤b 验收改进项，用户 09-29 确认，两处取舍按建议：合格节点只带提示时出中性「说明」行；
+// 真失败把它没量出来的缺值项收进「失败」那一行）。每个带原因 R 的节点各算各的，只动这个节点自己的行：
+//   · 跑成了（状态 Ok / NotFound）——R 是在解释检查项（未找到、量不到边对、缺字段、提示），不另起红底「失败」行。
+//     这个节点不是逐个的缺值项分三种：
+//       C 说明为空——R 就是它缺值的原因（卡尺量不到边对、判定缺字段）；
+//       F 说明出现在 R 里——与 R 同一个根因的连带项（匹配未找到时的「分数」）；
+//       B 说明另是一句——它自己的根因，留着、说明挂提示。
+//     代表行：有 C 取第一条 C，行上带 R，其余 C 与全部 F 收进来；
+//             否则有不合格的实测项（A）取第一条 A，R 只挂提示（R 可能是与这一行无关的提示，比如容差被钳住），收进来的 F 的说明带在行上；
+//             否则有 F 取第一条 F，行上带它的说明；
+//             否则（只有逐个的不合格行 / B）R 挂到第一条不合格行的提示上。
+//     这个节点一条不合格行都没有：节点判不合格 → 一行「NG」（判定「没有可判的项」）；节点合格 → 中性「说明」行（提示）。
+//   · 真失败（其余状态）——一行「失败」照旧，它没量出来的缺值项（C、F）收进这一行（悬停列出来）。
+//   · 「未判」行（跳过但判 NG、条件落空）照旧。
+// 逐个检测的行（⑤b：不合格的逐个展开、合格的折一行）一律不收——那是「哪一个」的信息，不是同一根因的重复。
+// 为什么不在算子那头删掉「分数」：查找个数下限 0 时空盘会从 NG 变成放行，与裁定 ⑤b-f 冲突；只改显示，记录库 / 判定 / SPC 一概不动
+QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors, const QString& strNodeFilter) {
+    QVector<CheckItemRow> rows = checkItemRows(vecItems, strNodeFilter);   // 检查项行（⑤b 的逐个折叠已在里面）
+    QVector<bool> vecDrop(rows.size(), false);                            // 收进别的行、不再单独出的行
+    QVector<CheckItemRow> vecTail;                                         // 接在检查项之后的节点行（失败 / NG / 说明 / 未判）
+    // 行对应的检查项：按行记得的原始下标回查（节点原因行是 -1，不会混进来）
+    const auto itemOf = [&](int r) -> const abi::CheckItem* {
+        const int i = rows[r].nItemIndex;
+        return (i >= 0 && i < vecItems.size()) ? &vecItems[i] : nullptr;
+    };
+    // 往一行的悬停提示后面续一句
+    const auto appendTip = [](CheckItemRow& row, const QString& str) {
+        if (str.isEmpty()) return;
+        row.strTip = row.strTip.isEmpty() ? str : row.strTip + QStringLiteral("；") + str;
+    };
+    // 不是逐个的项自带说明（「空：5 号」「拟合点不足」）也挂到提示上——逐个的行在 checkItemRows 里已经挂过
+    for (int r = 0; r < rows.size(); ++r) {
+        const abi::CheckItem* pItem = itemOf(r);
+        if (pItem && pItem->nInstance < 0 && rows[r].strTip.isEmpty()) rows[r].strTip = pItem->strNote;
+    }
+    for (const NodeError& err : vecErrors) {
+        if (err.strError.isEmpty()) continue;                                     // 没有原因：不占行
+        if (!strNodeFilter.isEmpty() && err.strNode != strNodeFilter) continue;   // 过滤口径同 checkItemRows
+        if (err.bNotJudged) {                                                     // 「未判」照旧
+            vecTail += nodeErrorRows({err}, QString(), 1);
+            continue;
+        }
+        // 这个节点的不合格行按种类分（种类见函数头）
+        QVector<int> vecA, vecC, vecF, vecOther;   // Other = 逐个的不合格行与 B
+        for (int r = 0; r < rows.size(); ++r) {
+            const abi::CheckItem* pItem = itemOf(r);
+            if (!pItem || pItem->strNode != err.strNode || rows[r].state == CheckRowState::Ok) continue;
+            if (pItem->nInstance >= 0) vecOther << r;                                  // 逐个的：照 ⑤b 原样
+            else if (rows[r].state == CheckRowState::Ng) vecA << r;                    // 量出来了、超差
+            else if (pItem->strNote.isEmpty()) vecC << r;                              // 缺值、没有自己的说明
+            else if (err.strError.contains(pItem->strNote)) vecF << r;                 // 缺值、说明就是 R 里的一句
+            else vecOther << r;                                                        // B：缺值、自己的根因
+        }
+        const bool bRan = err.status == abi::ToolStatus::Ok || err.status == abi::ToolStatus::NotFound;
+        if (!bRan) {   // 真失败：一行「失败」，缺值项（C、F）收进来
+            CheckItemRow row = nodeErrorRows({err}, QString(), 1).first();
+            QStringList lstIn;   // 收进来的项名
+            for (int r : vecC + vecF) {
+                lstIn << rows[r].strName;
+                vecDrop[r] = true;
+            }
+            if (!lstIn.isEmpty()) row.strTip = QStringLiteral("没量出来：%1").arg(lstIn.join(QStringLiteral("、")));
+            vecTail << row;
+            continue;
+        }
+        // 跑成了：挑代表行
+        int nRep = -1;           // 代表行
+        QString strInline;       // 带在代表行名字后面的一句
+        QVector<int> vecIn;      // 收进代表行的
+        if (!vecC.isEmpty()) {
+            nRep = vecC.first();
+            strInline = err.strError;
+            vecIn = vecC.mid(1) + vecF;
+        } else if (!vecA.isEmpty()) {
+            nRep = vecA.first();
+            vecIn = vecF;
+            QStringList lstNotes;   // 收进来的 F 的说明（去重）：它就是这一行的根因（未找到）
+            for (int r : vecF) {
+                const QString& strNote = itemOf(r)->strNote;
+                if (!lstNotes.contains(strNote)) lstNotes << strNote;
+            }
+            strInline = lstNotes.join(QStringLiteral("；"));
+        } else if (!vecF.isEmpty()) {
+            nRep = vecF.first();
+            strInline = itemOf(nRep)->strNote;
+            vecIn = vecF.mid(1);
+        }
+        if (nRep >= 0) {
+            CheckItemRow& rep = rows[nRep];
+            if (!strInline.isEmpty()) rep.strName += QStringLiteral(" · ") + strInline;
+            appendTip(rep, err.strError);   // 完整原因
+            QStringList lstIn;              // 收进来的项名
+            for (int r : vecIn) {
+                lstIn << rows[r].strName;
+                vecDrop[r] = true;
+            }
+            if (!lstIn.isEmpty()) appendTip(rep, QStringLiteral("同一原因收进本行：%1").arg(lstIn.join(QStringLiteral("、"))));
+            continue;
+        }
+        if (!vecOther.isEmpty()) {   // 只有逐个的 / B：原因挂到第一条不合格行的提示上，不另起行
+            appendTip(rows[vecOther.first()], err.strError);
+            continue;
+        }
+        // 这个节点一条不合格行都没有：按节点结论分「NG」与中性「说明」
+        CheckItemRow row = nodeErrorRows({err}, QString(), 1).first();
+        row.strVerdict = err.bNodeOk ? QStringLiteral("说明") : QStringLiteral("NG");
+        row.state = err.bNodeOk ? CheckRowState::Ok : CheckRowState::Ng;
+        vecTail << row;
+    }
+    QVector<CheckItemRow> out;   // 收掉的行不再单独出
+    for (int r = 0; r < rows.size(); ++r) {
+        if (!vecDrop[r]) out << rows[r];
+    }
+    out += vecTail;
+    for (int i = 0; i < out.size(); ++i) out[i].strIndex = QString::number(i + 1);   // 序号统一重排：收掉的行不留号
+    return out;
+}
+
 QVector<CheckItemRow> nodeErrorRows(const QVector<NodeError>& vecErrors, const QString& strNodeFilter, int nFirstIndex) {
     QVector<CheckItemRow> rows;
     int nIndex = nFirstIndex;
