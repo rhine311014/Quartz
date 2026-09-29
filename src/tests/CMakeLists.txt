@@ -150,6 +150,7 @@ add_executable(quartz_tests
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestDlAnomaly.cpp
     TestDlClassify.cpp
     TestImageSource.cpp
     # 20260919 ZJH 8 位灰度 BMP 快路径：判据是与 read_image 逐像素一致 + 各种变体悄悄回退（用户 09-19「压到 ms 级」）

@@ -40,7 +40,7 @@ abi::ToolStatus DlClassifyTool::run(abi::ToolContext& ctx) {
     for (const QString& strName : lstOk) {
         if (!m.lstClassNames.contains(strName)) {
             ctx.strError = QCoreApplication::translate("DlClassifyTool", "合格类别「%1」不在这个包的类别里（包里有：%2）")
-                               .arg(strName, m.lstClassNames.join(QStringLiteral("、")));
+                               .arg(strName, m.lstClassNames.join(QCoreApplication::translate("DlClassifyTool", "、")));
             return abi::ToolStatus::ConfigError;
         }
     }
@@ -76,7 +76,7 @@ abi::ToolStatus DlClassifyTool::run(abi::ToolContext& ctx) {
     itClass.dValue = out.bOutside ? dNaN : (bClassOk ? 1.0 : 0.0);
     itClass.dMin = 1.0; itClass.dMax = 1e9; itClass.bOk = bClassOk;
     itClass.strNote = out.bOutside ? dl::outsideNote()
-                                   : QCoreApplication::translate("DlClassifyTool", "判为「%1」（合格：%2）").arg(strClass, lstOk.join(QStringLiteral("、")));
+                                   : QCoreApplication::translate("DlClassifyTool", "判为「%1」（合格：%2）").arg(strClass, lstOk.join(QCoreApplication::translate("DlClassifyTool", "、")));
     items.push_back(itClass);
     abi::CheckItem itConf;    // 「置信度」：模型对判出来的那一类的把握
     itConf.strName = QStringLiteral("置信度");

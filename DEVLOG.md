@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 07:53 - 深度学习异常检测节点（P7c）
+- **修改文件**: `src/06检测工具/45深度学习异常检测/`（新增：DlAnomalyParams / DlAnomalyTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlAnomaly.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/44深度学习分类/DlClassifyTool.cpp`,
+  `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P7 第三段（设计 §1 P7c，裁定 P7-f）。脚手架起步：类型 DlAnomaly、目录 45、逐个检测 Eligible；跟随基准登记为「检测区域 = 矩形」条件跟随。
+  出异常分数 / 判定线 / 异常面积 / 推理设备；判定 = 分数 ≤ 线（相等算合格）；判定线 = 节点上填的（> 0）优先，否则用交付包里的，两边都没有 = 配置错误不跑（不瞎定一条线）；
+  超线像素（分数 = 异常图最大值，09-30 实测）映回原图画 NG 轮廓、报面积，不参与判定；检查项「异常分数」的说明写线是哪来的。
+  判定参数键叫 scoreMax（「改限」按「来源字段 + Max」找得到）。顺带：分类节点报错 / 说明里列类别的分隔符「、」走翻译（P7b 漏跑 `i18n.py check`，本段查出）；
+  闸门脚本加上 `check`。译文：显示串 6 条、工具目录 / 报错 6 条。用例 3 条（含包里 / 节点上两条线的优先级、相等算合格、矩形框、框跟着基准平移）；变异 11 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1675 例 0 失败（42138 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 异常检测节点
+
 ### 07:36 - 深度学习分类节点（P7b）
 - **修改文件**: `src/06检测工具/44深度学习分类/`（新增：DlClassifyParams / DlClassifyTool / Plugin.cpp / CMakeLists.txt）, `src/06检测工具/00公共/DlNode.h`（新增）,
   `src/tests/TestDlClassify.cpp`、`src/tests/DlTestSupport.h`（新增）, 脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、

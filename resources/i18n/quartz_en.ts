@@ -1067,10 +1067,29 @@
         </message>
     </context>
     <context>
+        <name>DlAnomalyTool</name>
+        <message>
+            <source>这个交付包里没有异常阈值：请在「异常阈值」里填一个（分数大于它判 NG）</source>
+            <translation>This delivery package has no anomaly threshold: enter one in "Anomaly threshold" (a score above it fails)</translation>
+        </message>
+        <message>
+            <source>判定线 %1（节点上填的）</source>
+            <translation>Threshold %1 (entered on the node)</translation>
+        </message>
+        <message>
+            <source>判定线 %1（交付包里的）</source>
+            <translation>Threshold %1 (from the delivery package)</translation>
+        </message>
+    </context>
+    <context>
         <name>DlClassifyTool</name>
         <message>
             <source>合格类别「%1」不在这个包的类别里（包里有：%2）</source>
             <translation>Pass class "%1" is not one of this package's classes (the package has: %2)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>判为「%1」（合格：%2）</source>
@@ -13930,6 +13949,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>DL</source>
             <translation>DL</translation>
+        </message>
+        <message>
+            <source>深度学习异常检测</source>
+            <translation>DL Anomaly Detection</translation>
+        </message>
+        <message>
+            <source>只用良品训练的模型给一个异常分数：分数超过阈值就是没见过的样子</source>
+            <translation>A model trained on good parts only gives an anomaly score: above the threshold means it has never seen anything like it</translation>
+        </message>
+        <message>
+            <source>异常</source>
+            <translation>anomaly</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>

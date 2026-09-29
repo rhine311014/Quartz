@@ -1180,6 +1180,10 @@
             <translation>Judge</translation>
         </message>
         <message>
+            <source>判定线</source>
+            <translation>Threshold in use</translation>
+        </message>
+        <message>
             <source>判成这些类别才算合格，几个类别用逗号或顿号隔开。**留空 = 包里的第一个类别**（姊妹项目的惯例：良品排在最前）。名字照交付包里的写</source>
             <translation>The part passes only if it is classified as one of these classes; separate several classes with commas. **Empty = the package's first class** (the QuartzDeepLearningTool convention: the good class comes first). Write the names exactly as in the delivery package</translation>
         </message>
@@ -2266,6 +2270,22 @@
         <message>
             <source>开：输出与输入同尺寸，转出画面的四角被切掉——下游 ROI 的坐标系不变，通常要的就是这个。关：画布跟着外扩以免切角，但图幅与原点都会变，下游按原图幅画的 ROI 会整体偏掉</source>
             <translation>On: the output has the same size as the input, and the corners rotated out of the frame are cut off — the coordinate system of downstream ROIs stays the same, which is usually what you want. Off: the canvas grows so that no corners are cut, but both the image size and the origin change, and downstream ROIs drawn on the original image will be shifted as a whole</translation>
+        </message>
+        <message>
+            <source>异常分数</source>
+            <translation>Anomaly score</translation>
+        </message>
+        <message>
+            <source>异常分数大于它判 NG（相等算合格）。**0 = 用交付包里的阈值**（姊妹项目按样本分数标定的那条线）；包里没有又没填就报错不跑——分数的量纲是模型自己的，不能瞎定一条线</source>
+            <translation>A part fails when its anomaly score is above this (equal passes). **0 = use the delivery package's threshold** (the line QuartzDeepLearningTool calibrated from sample scores); if the package has none and none is entered, the node reports an error instead of running — the score scale belongs to the model, so no line is made up</translation>
+        </message>
+        <message>
+            <source>异常阈值</source>
+            <translation>Anomaly threshold</translation>
+        </message>
+        <message>
+            <source>异常面积</source>
+            <translation>Anomaly area</translation>
         </message>
         <message>
             <source>弧弦修正</source>
@@ -3474,6 +3494,10 @@
         <message>
             <source>深度学习分类</source>
             <translation>DL Classification</translation>
+        </message>
+        <message>
+            <source>深度学习异常检测</source>
+            <translation>DL Anomaly Detection</translation>
         </message>
         <message>
             <source>清掉零星像素，0 = 不做。**在连通域之前**做——先删碎点再数个数，才不会把噪点数进来</source>

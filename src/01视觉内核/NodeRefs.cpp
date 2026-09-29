@@ -390,6 +390,7 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("ScratchLines"), QString(), {}},
         // 20260930 ZJH P7（裁定 P7-g）：深度学习节点只在「检测区域 = 矩形」时读基准（框跟着件摆正后裁）；全图不读，也就不进逐个检测区、只跑一次
         {QStringLiteral("DlClassify"), QStringLiteral("region"), {QStringLiteral("rect")}},
+        {QStringLiteral("DlAnomaly"), QStringLiteral("region"), {QStringLiteral("rect")}},
     };
     return s_vec;
 }

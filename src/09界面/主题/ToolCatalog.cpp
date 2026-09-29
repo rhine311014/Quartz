@@ -130,6 +130,9 @@ const QVector<ToolInfo>& catalogTable() {
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类（DlClassify）
         { QStringLiteral("DlClassify"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分类")), ToolCategory::Measure, false,
           {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分类")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
+        // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习异常检测（DlAnomaly）
+        { QStringLiteral("DlAnomaly"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习异常检测")), ToolCategory::Measure, false,
+          {ToolPurpose::Defect}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "只用良品训练的模型给一个异常分数：分数超过阈值就是没见过的样子")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "异常")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
         // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
         { QStringLiteral("Template"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")),     ToolCategory::Template, true,
           {}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "内部用的示例算子，一般不用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "示例")), QStringLiteral("demo")} },

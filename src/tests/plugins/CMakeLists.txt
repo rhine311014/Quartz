@@ -64,3 +64,5 @@ if(TARGET quartz_cam_hik)
 endif()
 # 20260930 ZJH 深度学习分类（DlClassify）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_dlclassify)
+# 20260930 ZJH 深度学习异常检测（DlAnomaly）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_dlanomaly)
