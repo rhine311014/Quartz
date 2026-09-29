@@ -352,6 +352,9 @@ add_library(quartz_ui STATIC
     节点设置/OutputPage.cpp
     # 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：纯逻辑层（哪个枚举是形状、哪些 Roi 行可见——见 TestRegionRows.cpp）
     # 与页面本身。形状枚举不按键名猜，按"被 Roi 行依赖"认，沿用斑点/浓淡已有的 shape 枚举 + 每形状一个 Roi 参数的做法
+    # 20260929 ZJH P5e-2（表达式判定）：计算节点「规则」页的纯逻辑（JSON ↔ 行、逐行检查、插入引用、试算栏、按名改限——见 TestCalcRulesTable.cpp）
+    节点设置/CalcRulesTable.h
+    节点设置/CalcRulesTable.cpp
     节点设置/RegionRows.h
     节点设置/RegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层
@@ -451,3 +454,5 @@ target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行�
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)
+# 20260929 ZJH P5e-2：规则页要调计算规则的解析（CalcRules.h 在检测工具的公共目录；实现已编进视觉内核）——私有，不往下游传
+target_include_directories(quartz_ui PRIVATE ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共)

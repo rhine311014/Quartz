@@ -365,6 +365,8 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T5：±公差算错一位小数用户会以为改没生效；上下限参数键猜错会把公差写进不存在的参数，
     # 尤其不能把 Field/Expert 里那些 xxxMin（搜索范围）当成判定限改了——见文件头注
     TestJudgeMath.cpp
+    # 20260929 ZJH P5e-2：计算节点规则页的纯逻辑——表格装不下的原文不拆（不交半张表）、逐行检查与计算节点同一份解析、试算栏按名对
+    TestCalcRulesTable.cpp
     # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
     # 用户在「区域」页改的就是分割方式
     TestRegionRows.cpp
