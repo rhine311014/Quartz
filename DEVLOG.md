@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 23:05 - 计算规则解析进公共目录（P5e-1）
+- **修改文件**: `src/06检测工具/00公共/CalcRules.h/.cpp`（新增）, `src/06检测工具/18计算/CalcParams.h/.cpp`, `src/06检测工具/18计算/CMakeLists.txt`, `src/01视觉内核/CMakeLists.txt`,
+  `src/01视觉内核/NodeRefCheck.cpp`, `src/tests/TestCalc.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: P5 第五段的第一步（设计 §1 P5e-1，裁定 P5-r）。
+  ① `CalcRule` 与 `parseRules` 从计算节点插件搬到公共目录（`calc::`；插件与视觉内核都编进去），原因的写法逐字不变（P5b 用例原样过）；
+  每处毛病另记一份结构化的（`RuleIssue`：在哪一栏、表达式第几行第几列）——规则表编辑器标栏、放光标用；
+  ② 体检的规则写法改调这一份：名字重复、级别拼错、上下限不是数、下限大于上限也在编辑期报出（原先要跑一轮才红），每处毛病一条；别处写错的那条照样查引用种类；
+  P5c 用例里两句旧措辞随之改成公共那份的（「缺名字 / 缺表达式」）；
+  ③ 设计文档 §1 P5e 拆四段、补裁定 P5-p … P5-t。
+  闸门：先红 2 例 6 处；变异 6 条全红；全目标构建 0 错误 0 警告；全量 1641 例 0 失败（36234 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点 / 编辑期体检
+
 ### 22:55 - 判定页与绑定控件的提示（P5d-3）
 - **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.cpp`,
   `src/tests/TestBoundLookup.cpp`, `src/tests/TestJudgeMath.cpp`

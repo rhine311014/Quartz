@@ -1,6 +1,7 @@
 // 20260927 ZJH ②：见 NodeRefCheck.h 头注
 #include "NodeRefCheck.h"
 #include "Expr.h"   // 20260929 ZJH P5c：计算规则的写法检查（编译表达式、引用在不在列表处）
+#include "CalcRules.h"   // 20260929 ZJH P5e-1：计算规则的解析与计算节点同一份（裁定 P5-r）
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（执行顺序、读者视图、区的问题）
 
 #include "NodeRefs.h"
@@ -557,39 +558,27 @@ struct Checker {
 
     // 20260929 ZJH P5c：计算节点规则本身的写法（与 CalcParams::parseRules 同口径：JSON 数组、每条要名字与表达式、表达式要编译得过，语法错带行列），
     // 外加「标量处接多值字段」——运行期那条会报「有 N 个值」；汇总函数的参数与下标的被取者不算（引擎标的 bListOk）。整段不是 JSON 数组返回 false
+    // 20260929 ZJH P5e-1（裁定 P5-r）：写法改由公共目录那一份解析判（calc::parseRules，与计算节点应用参数同一份）——名字重复、级别拼错、
+    // 上下限不是数 / 下限大于上限也在这里报；每处毛病一条 BadRule。引用的种类照查：表达式编译得过就查（别处写错不耽误——改好了就会读这些引用）
     bool checkExprRows(const FlowNode& node, const QString& strKey, const QString& strValue) {
-        QJsonParseError err;
-        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
-        if (err.error != QJsonParseError::NoError) {
-            add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("计算规则不是合法的 JSON：%1").arg(err.errorString()));
+        QVector<calc::CalcRule> vecRules;
+        QString strErr;
+        if (!calc::parseRules(strValue, &vecRules, &strErr)) {   // 整段不是 JSON 数组：拆不成条
+            add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("计算%1").arg(strErr));   // 「计算规则不是合法的 JSON：…」
             return false;
         }
-        if (!doc.isArray()) {
-            add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("计算规则要是一个数组（[ … ]）"));
-            return false;
-        }
-        const QJsonArray arr = doc.array();
-        for (int i = 0; i < arr.size(); ++i) {
-            if (!arr.at(i).isObject()) {
-                add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("第 %1 条规则不是 { … } 对象").arg(i + 1));
-                continue;
+        for (int i = 0; i < vecRules.size(); ++i) {
+            const calc::CalcRule& rule = vecRules[i];
+            const QString strWhere = rule.strName.isEmpty() ? QStringLiteral("第 %1 条规则").arg(i + 1) : QStringLiteral("第 %1 条规则「%2」").arg(i + 1).arg(rule.strName);
+            // 身份带那一条的表达式原文，没有表达式时带名字（不用行号：上面插一条不该让原有的坏项变成「新引入」，同分配表的做法）
+            const QString strIdent = rule.strExpr.trimmed().isEmpty() ? rule.strName : rule.strExpr;
+            for (const calc::RuleIssue& is : rule.vecIssues) {
+                add(node.strName, strKey, RefIssueCode::BadRule, strWhere + is.strText, QString(), QString(), RefIssueLevel::Error, strIdent);
             }
-            const QJsonObject o = arr.at(i).toObject();
-            const QString strName = o.value(QStringLiteral("name")).toString().trimmed();
-            const QString strExpr = o.value(QStringLiteral("expr")).toString();
-            const QString strWhere = strName.isEmpty() ? QStringLiteral("第 %1 条规则").arg(i + 1) : QStringLiteral("第 %1 条规则「%2」").arg(i + 1).arg(strName);
-            // 身份带那一条的表达式原文（不用行号：上面插一条不该让原有的坏项变成「新引入」，同分配表的做法）
-            if (strName.isEmpty()) add(node.strName, strKey, RefIssueCode::BadRule, strWhere + QStringLiteral("没有名字"), QString(), QString(), RefIssueLevel::Error, strExpr);
-            if (strExpr.trimmed().isEmpty()) {
-                add(node.strName, strKey, RefIssueCode::BadRule, strWhere + QStringLiteral("没有表达式"), QString(), QString(), RefIssueLevel::Error, strName);
-                continue;
-            }
+            if (rule.strExpr.trimmed().isEmpty()) continue;   // 没有表达式：没有引用可查
             expr::Error e;
-            const expr::ProgramPtr pProg = expr::compile(strExpr, &e);
-            if (!pProg) {
-                add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("%1的表达式%2").arg(strWhere, e.toString()), QString(), QString(), RefIssueLevel::Error, strExpr);
-                continue;
-            }
+            const expr::ProgramPtr pProg = rule.pProg ? rule.pProg : expr::compile(rule.strExpr, &e);   // 别处写错时解析没编译它，这里另编
+            if (!pProg) continue;                              // 语法错：上面已报
             for (const expr::Reference& r : pProg->references()) {
                 if (r.bListOk) continue;                                            // 汇总函数的参数、下标的被取者：多值也行
                 const FlowNode* pTarget = flow.node(r.strNode);

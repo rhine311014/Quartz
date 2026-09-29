@@ -1138,8 +1138,8 @@ TEST_CASE("P5c 体检: 计算节点的规则——写法（JSON / 名字 / 表�
     vec = checkNodeRefs(f, reg());
     CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 3, dump(vec).toStdString());
     CHECK(dump(vec).contains(QStringLiteral("第 1 行第 4 列")));
-    CHECK(dump(vec).contains(QStringLiteral("没有名字")));
-    CHECK(dump(vec).contains(QStringLiteral("没有表达式")));
+    CHECK(dump(vec).contains(QStringLiteral("缺名字")));                  // 20260929 ZJH P5e-1：措辞随公共那份解析（裁定 P5-r）
+    CHECK(dump(vec).contains(QStringLiteral("缺表达式")));
     setRules("[{\"name\": ");
     vec = checkNodeRefs(f, reg());
     CHECK(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 1);
@@ -1158,4 +1158,27 @@ TEST_CASE("P5c 体检: 计算节点的规则——写法（JSON / 名字 / 表�
     link(g, QStringLiteral("图像源"), QStringLiteral("计算"));
     vec = checkNodeRefs(g, reg());
     CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+}
+
+// 20260929 ZJH P5e-1（裁定 P5-r）：体检的规则写法改由公共目录那一份解析判——与计算节点应用参数同一份：名字重复、级别拼错、
+// 下限不是数、下限大于上限也在编辑期报出来（原先只查 JSON / 名字 / 表达式，这几样要跑一轮才红）
+TEST_CASE("P5e 体检: 计算规则与计算节点同一份解析——名字重复 / 级别拼错 / 下限不是数 / 下限大于上限也报，一处一条") {
+    Flow f = basic();                                                    // 图像源 → 卡尺
+    f.nodes << mk(QStringLiteral("计算"), QStringLiteral("Calc"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("计算"));
+    f.node(QStringLiteral("计算"))->params.set(QStringLiteral("rules"), QString::fromUtf8(R"js([{"name":"甲","expr":"{卡尺.value} > 1"},
+        {"name":"甲","expr":"{卡尺.value} > 2"},
+        {"name":"乙","expr":"{卡尺.value}","level":"warn"},
+        {"name":"丙","expr":"{卡尺.value}","min":"1"},
+        {"name":"丁","expr":"{卡尺.value}","min":5,"max":1},
+        {"expr":"{卡尺.distances} > 1"}])js"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 5, dump(vec).toStdString());
+    const QString strAll = dump(vec);
+    CHECK(strAll.contains(QStringLiteral("重复")));
+    CHECK(strAll.contains(QStringLiteral("级别只认 NG / Warn")));
+    CHECK(strAll.contains(QStringLiteral("下限（min）要是数")));
+    CHECK(strAll.contains(QStringLiteral("大于上限")));
+    // 别处写错（缺名字）的那条照样查引用：标量处接多值字段也报
+    CHECK_MESSAGE(find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::KindList) != nullptr, strAll.toStdString());
 }

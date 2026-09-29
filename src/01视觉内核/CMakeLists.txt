@@ -176,6 +176,9 @@ add_library(quartz_vision STATIC
     # 20260929 ZJH P5c（裁定 P5-i）：表达式引擎在检测工具的公共目录（公共目录不是目标）；引用登记要用它抽引用、改名
     ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/Expr.h
     ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/Expr.cpp
+    # 20260929 ZJH P5e-1（裁定 P5-r）：计算规则的解析——体检与规则表编辑器同计算节点一份
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/CalcRules.h
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/CalcRules.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h

@@ -2,6 +2,7 @@
 // 规则求值判上下限、真假规则、Warn 级不进 ok、不适用不出检查项、数据问题判 NG / 规则写错报配置错（应用参数不拒绝）、
 // value1 … value8 固定槽、配了规则却一条都没参与判 NG、存盘读回恒等
 #include <doctest/doctest.h>
+#include "CalcRules.h"   // 20260929 ZJH P5e-1：规则解析（公共目录）
 #include "CheckItem.h"
 #include "ITool.h"
 #include "ParamSet.h"
@@ -312,4 +313,39 @@ TEST_CASE("P5d 计算节点：提示级越限 / 算不出——检查项合格�
         CHECK_FALSE(r3.vecItems[0].bWarn);
         CHECK_FALSE(r3.strErr.isEmpty());
     }
+}
+
+// 20260929 ZJH P5e-1（设计 §1 P5e、裁定 P5-r）：规则解析搬进公共目录后，每处毛病另记一份结构化的（在哪一栏、表达式第几行第几列）——
+// 规则表编辑器据此标红那一格、把光标放到出错处；连成一句的原因与 P5b 逐字相同
+TEST_CASE("P5e 规则解析：每处毛病另记一份结构化的——在哪一栏、表达式第几行第几列；连成一句的原因与 P5b 逐字相同") {
+    QVector<quartz::calc::CalcRule> vec;
+    QString strErr;
+    REQUIRE(quartz::calc::parseRules(QString::fromUtf8(R"js([{"name": "甲", "expr": "{卡尺1.x} > 1"},
+        {"expr": "1 +\n  * 2"},
+        {"name": "甲", "expr": "1", "level": "warn", "min": "a", "max": 1},
+        {"name": "乙", "expr": "1", "min": 5, "max": 1},
+        3])js"), &vec, &strErr));
+    REQUIRE(vec.size() == 5);
+    CHECK(vec[0].vecIssues.isEmpty());
+    CHECK(vec[0].pProg);
+    REQUIRE(vec[1].vecIssues.size() == 2);                   // 缺名字 + 表达式语法错
+    CHECK(vec[1].vecIssues[0].field == quartz::calc::RuleField::Name);
+    CHECK(vec[1].vecIssues[1].field == quartz::calc::RuleField::Expr);
+    CHECK(vec[1].vecIssues[1].nLine == 2);
+    CHECK(vec[1].vecIssues[1].nCol == 3);
+    CHECK(vec[1].strError.contains(QStringLiteral("第 2 行第 3 列")));
+    CHECK_FALSE(vec[1].pProg);                               // 写错的这条不跑
+    REQUIRE(vec[2].vecIssues.size() == 3);                   // 名字重复、级别拼错、下限不是数
+    CHECK(vec[2].vecIssues[0].field == quartz::calc::RuleField::Name);
+    CHECK(vec[2].vecIssues[1].field == quartz::calc::RuleField::Level);
+    CHECK(vec[2].vecIssues[2].field == quartz::calc::RuleField::Min);
+    CHECK(vec[2].strError == QStringLiteral("第 3 条规则「甲」：名字「甲」与前面的重复；级别只认 NG / Warn（写的是「warn」）；下限（min）要是数"));
+    REQUIRE(vec[3].vecIssues.size() == 1);
+    CHECK(vec[3].vecIssues[0].field == quartz::calc::RuleField::Min);   // 下限大于上限：标在下限那一栏
+    CHECK(vec[3].vecIssues[0].nLine == 0);
+    REQUIRE(vec[4].vecIssues.size() == 1);
+    CHECK(vec[4].vecIssues[0].field == quartz::calc::RuleField::Whole);
+    CHECK(vec[4].strError == QStringLiteral("第 5 条规则要写成 {\"name\": …, \"expr\": …}"));
+    CHECK_FALSE(quartz::calc::parseRules(QStringLiteral("{\"name\": 1}"), &vec, &strErr));   // 不是数组：整段错
+    CHECK(strErr.contains(QStringLiteral("JSON 数组")));
 }
