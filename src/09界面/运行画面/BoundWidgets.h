@@ -31,13 +31,14 @@ private:
     QLabel* m_pTitle = nullptr;
     QLabel* m_pValue = nullptr;
     bool    m_bOk = true;
+    bool    m_bWarn = false;   // 20260929 ZJH P5d：显示的那一项是提示（琥珀字）
     bool    m_bHas = false;
 };
 
 class IndicatorPanel : public QWidget {
     Q_OBJECT
 public:
-    enum class State { None, Ok, Ng };
+    enum class State { None, Ok, Ng, Warn };   // 20260929 ZJH P5d：Warn = 提示（琥珀灯）
     explicit IndicatorPanel(QWidget* pParent = nullptr);
     void configure(const QVariantMap& cfg);   // station / source（空 = 整个工位的判定）/ label
     QString station() const { return m_strStation; }

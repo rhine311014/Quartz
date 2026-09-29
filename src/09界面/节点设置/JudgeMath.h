@@ -89,6 +89,7 @@ struct JudgeRowView {
     QString strValue;      // 「6 个：11.9 ~ 12.8 mm」/「12.3 mm」/「—」
     bool    bOk = false;   // 全部合格（逐个的：每一个都合格）
     bool    bMissing = false;   // 一个值都没有
+    bool    bWarn = false;      // 20260929 ZJH P5d：提示（结论合格、判定写「提示」）——单项：合格且标了提示（算不出的也是）；逐个的：全组合格且有提示
     double  dTolBase = 0.0;     // 「±」的基准：逐个 = 本件有值的中位数；不是逐个的 = 这一项的值；没有值 = NaN（不给定公差）
     QString strTolNote;    // 「±」对话框写明基准：「本件 6 个的中位数」；不是逐个的空
 };

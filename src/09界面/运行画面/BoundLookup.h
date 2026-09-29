@@ -19,13 +19,17 @@ struct BoundGroup {
     QVector<abi::CheckItem> vecItems;   // 这一组（拷贝：记录随时会被下一帧换掉）
     int  nShow = -1;                    // 数值面板显示哪一个（vecItems 下标）：有不合格取最差的，都合格取离限值最近的
     int  nOk = 0;                       // 合格的个数（值不是 NaN 且判合格）
+    int  nWarn = 0;                     // 20260929 ZJH P5d：其中提示的个数（提示也算合格——同 groupCheckItems）
     bool bPerInstance = false;          // 逐个的
 };
 BoundGroup findBoundGroup(const QVector<abi::CheckItem>& vec, const QString& strSource);
 // 20260928 ZJH ⑤b P3c：指示灯。不是逐个的照旧看那一条的判定；逐个的 = 全组合格 且 节点这一件没有出错的个（bNodeOk）
 // 且 项数齐全（不少于节点逐个跑的个数 nNodeInstances；-1 = 不知道，不查）。一条都没有 = None
-enum class BoundLight { None, Ok, Ng };
+// 20260929 ZJH P5d（表达式判定 裁定 P5-o）：Warn = 提示（单项合格且标了提示 / 逐个的全组合格且有提示）——琥珀灯；追加在末尾
+enum class BoundLight { None, Ok, Ng, Warn };
 BoundLight boundLight(const BoundGroup& g, bool bNodeOk, int nNodeInstances);
+// 20260929 ZJH P5d：单项的灯——不合格 Ng（NG 压过提示）、合格且标了提示 Warn、否则 Ok。数值面板的字色与不是逐个的指示灯共用这一条
+BoundLight itemLight(const abi::CheckItem& ci);
 // 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」——逐个时才有（分母取项数与节点个数里大的）；不是逐个的空串
 QString boundCountText(const BoundGroup& g, int nNodeInstances);
 // 20260928 ZJH ⑤b P3c：数值面板标题的后缀「 · 最差 #3」（28pt 大字里不塞序号）——逐个且不止一个时才有

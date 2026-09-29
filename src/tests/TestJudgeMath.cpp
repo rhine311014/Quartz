@@ -270,3 +270,39 @@ TEST_CASE("⑤b P7c 改限: 按记录号数件——最近 N 次（M 件）、�
     CHECK(plain.strText.startsWith(QStringLiteral("最近 6 件（自 09:12 起）：")));
     CHECK(plain.strText.contains(QStringLiteral("（多 1 件）")));
 }
+
+// 20260929 ZJH P5d-3（表达式判定 裁定 P5-o，先红后绿）：判定页一行的「提示」——合格且标了提示：结论合格、判定写「提示」（算不出的 NaN 也是，不写 NG）；
+// NG 压过提示；逐个的全组合格且有提示
+TEST_CASE("P5d 判定页一行：提示项结论合格且标提示（算不出的也是）；NG 压过提示；逐个的全组合格且有提示") {
+    abi::CheckItem warn = judgeItem("偏移", 0.8, true, -1);
+    warn.bWarn = true;
+    abi::CheckItem nan = judgeItem("算不出", std::nan(""), true, -1);
+    nan.bWarn = true;
+    abi::CheckItem both = judgeItem("两者", 0.8, false, -1);
+    both.bWarn = true;
+    const QVector<abi::CheckItem> vec{warn, nan, both, judgeItem("间距", 12.0, true, -1)};
+    const QVector<CheckItemGroup> g = groupCheckItems(vec, QString());
+    REQUIRE(g.size() == 4);
+    const JudgeRowView v0 = judgeRowView(vec, g[0]);
+    CHECK(v0.bOk);
+    CHECK(v0.bWarn);
+    const JudgeRowView v1 = judgeRowView(vec, g[1]);
+    CHECK(v1.bOk);                // 算不出的提示：结论合格
+    CHECK(v1.bWarn);
+    CHECK(v1.bMissing);           // 值照旧写破折号、没有「±」基准
+    CHECK(v1.strValue == QStringLiteral("—"));
+    const JudgeRowView v2 = judgeRowView(vec, g[2]);
+    CHECK_FALSE(v2.bOk);
+    CHECK_FALSE(v2.bWarn);        // NG 压过提示
+    CHECK_FALSE(judgeRowView(vec, g[3]).bWarn);
+    abi::CheckItem iw = judgeItem("宽度", 13.4, true, 1);
+    iw.bWarn = true;
+    const QVector<abi::CheckItem> vecInst{judgeItem("宽度", 12.0, true, 0), iw};
+    const JudgeRowView vi = judgeRowView(vecInst, groupCheckItems(vecInst, QString())[0]);
+    CHECK(vi.bOk);
+    CHECK(vi.bWarn);
+    const QVector<abi::CheckItem> vecInstNg{judgeItem("宽度", 13.6, false, 0), iw};
+    const JudgeRowView vn = judgeRowView(vecInstNg, groupCheckItems(vecInstNg, QString())[0]);
+    CHECK_FALSE(vn.bOk);
+    CHECK_FALSE(vn.bWarn);
+}

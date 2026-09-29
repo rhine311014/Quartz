@@ -167,6 +167,11 @@ JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckIt
         v.bMissing = std::isnan(first.dValue);
         v.strValue = v.bMissing ? QStringLiteral("—") : QString::number(first.dValue, 'g', 6) + strUnit;
         v.bOk = first.bOk && !v.bMissing;   // 缺值一律 NG
+        // 20260929 ZJH P5d（裁定 P5-o）：提示项（合格且标了提示）——结论合格、判定写「提示」；算不出的（NaN）也是：它不改结论
+        if (first.bOk && first.bWarn) {
+            v.bOk = true;
+            v.bWarn = true;
+        }
         v.dTolBase = v.bMissing ? dNaN : first.dValue;
         return v;
     }
@@ -182,6 +187,7 @@ JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckIt
         v.strValue = QStringLiteral("%1 个：%2 ~ %3%4").arg(s.n).arg(QString::number(s.dLo, 'g', 6), QString::number(s.dHi, 'g', 6), strUnit);
     }
     v.bOk = g.nOk == g.vecIndex.size();
+    v.bWarn = v.bOk && g.nWarn > 0;   // 20260929 ZJH P5d：全组合格且有提示（提示也算合格，见 groupCheckItems）
     v.dTolBase = v.bMissing ? dNaN : s.dMedian;
     v.strTolNote = QStringLiteral("本件 %1 个的中位数").arg(s.n);
     return v;

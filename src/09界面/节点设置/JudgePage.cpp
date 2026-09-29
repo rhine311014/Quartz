@@ -78,6 +78,7 @@ void JudgePage::rebuild() {
     const int nAlpha = (t.kind == ThemeKind::Dark) ? 90 : 60;   // 同 CheckItemTable 的淡化口径
     QColor colorNgBg = t.colorNg;      colorNgBg.setAlpha(nAlpha);
     QColor colorMissBg = t.colorMissing; colorMissBg.setAlpha(nAlpha);
+    QColor colorWarnBg = t.colorWarnFill; colorWarnBg.setAlpha(nAlpha);   // 20260929 ZJH P5d：提示行琥珀底
 
     m_pTable->setUpdatesEnabled(false);
     // 20260928 ZJH ⑤b P3d（R12）：一行一组——逐个检测的同一项 N 条合成一行，当前值写本件范围、任一个 NG 行就红、「±」按中位数
@@ -89,7 +90,8 @@ void JudgePage::rebuild() {
         const bool bMissing = view.bMissing;
         const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
         QBrush brushBg;
-        if (bMissing) brushBg = QBrush(colorMissBg);
+        if (view.bWarn) brushBg = QBrush(colorWarnBg);   // 20260929 ZJH P5d：提示压过缺值底色（算不出的提示也是提示）
+        else if (bMissing) brushBg = QBrush(colorMissBg);
         else if (!view.bOk) brushBg = QBrush(colorNgBg);
 
         auto setCell = [this, &t, &brushBg](int nRow, int nCol, const QString& strText) {
@@ -103,7 +105,7 @@ void JudgePage::rebuild() {
         // 20260914 ZJH 单边限：没有那一边的键就显示「—」而不是 ±1e9 那个哨兵数
         setCell(i, kColMin, abi::CheckItem::unlimited(ci.dMin) ? QStringLiteral("—") : QString::number(ci.dMin, 'g', 6));
         setCell(i, kColMax, abi::CheckItem::unlimited(ci.dMax) ? QStringLiteral("—") : QString::number(ci.dMax, 'g', 6));
-        setCell(i, kColVerdict, view.bOk ? QStringLiteral("OK") : QStringLiteral("NG"));
+        setCell(i, kColVerdict, view.bWarn ? QStringLiteral("提示") : (view.bOk ? QStringLiteral("OK") : QStringLiteral("NG")));   // 20260929 ZJH P5d
         m_pTable->item(i, kColVerdict)->setTextAlignment(Qt::AlignCenter);
 
         // 20260914 ZJH 「±」按钮：这一项找得到判定限的键才给；找不到（比如「个数」这种只有 countMin/Max
