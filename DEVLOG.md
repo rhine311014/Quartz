@@ -2,6 +2,23 @@
 
 ## [2026-09-29]
 
+### 18:30 - 多帧采集编排与整链（M9 C6c-2）
+- **修改文件**: `src/03相机/FrameBuilder.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/tests/TestCapture.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第三段的后一半（设计 §1「C6 细化」C6c 实现要点）。
+  ① `buildFrameGroup`：N 帧（同尺寸、单通道、同像素类型，不一样就点名第几帧差在哪）ChannelsToImage 后 **CopyImage**——变异实测不拷的话组帧一直钉着 N 块池块；身份 / 时刻 / 件号 / 相机取第一帧，`nGroupFrames = N`；
+  ② 工位线程编排：采集工位的软触发只登记「要跑一组」（截止、件号照旧），工作线程 `runCaptureSequence` 先清残帧（按丢弃计数）→ 逐步调装配层钩子 → 软触发 → 每步在工位超时内收一帧；
+     钩子失败 / 某步没帧 → 后面的步不再走、整组记超时；**触发发不出照「这一步没等到帧」处理**——等满这一步的超时再记（停机时装配层先停相机、后停工位，
+     当场记会在这个空当里平白给 PLC 打一个 NG 脉冲，提交前自查发现、先红后绿改掉）；收齐拼组跑一轮；停机时这一组作废、不发记录；
+  ③ 装配层：采集工位只许等外部触发的相机来源工位、光源设备与通道要在（装配期查）、这台相机不许别的工位共用（扇出表查）；
+     步间钩子在相机控制锁里改参且**不记副本**（重连照方案值重放）、设光源；各采集工位 N−1 之和同时加进池块数与帧账（仿真 / 插件两条路）；
+  ④ 假相机「亮度随曝光」（ExposureBrightness=1 才生效，缺省照旧出渐变）：Mono8 整幅常数 = 50 × 曝光 / 5000，曝光另存原子量给出帧线程读。
+  用例：拼帧组（池块回池、尺寸 / 通道 / 类型 / 空组的说明）；工位编排（残帧、钩子失败、没帧、触发失败等满超时再记、停机途中触发被拒不发）；装配整链（曝光阶梯 20 / 50 / 100、光源末步 1000、重启回到方案曝光 3000、四种配错）；
+  池块边界（显示出口开着时 poolBlocks=3 刚好够、=2 差一块并点名多帧采集；仿真相机同一条路并跑出三帧一组）。
+  闸门：先红 4 例 13 处 + 触发失败改动先红 2 处；变异 muts_c6c2 26 条 + 改动后补跑 3 条全红；全目标构建 0 错误 0 警告；全量 1604 例 0 失败（3 例按设计跳过）；节点健康 PASS。
+  其间一次全量在「链路线程 ④」（TestLinkWorker.cpp:146，主从链路线程）偶发 SIGSEGV——与本段无关：单跑 40 遍、与 TestCapture 同跑 20 遍、再跑两遍全量都复现不了；已另开任务查
+- **关联功能**: M9 相机块 C6 / 多帧采集
+
 ### 17:44 - 多帧采集配置、帧组与帧序号（M9 C6c-1）
 - **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/FramePoolPlan.h/.cpp`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestFramePoolPlan.cpp`, `src/tests/TestImageSource.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 新增 / 修改（先红后绿）

@@ -310,6 +310,7 @@ add_executable(quartz_tests
     TestHalconAcqCamera.cpp   # 20260929 ZJH M9 C5：通用 GenICam 相机（HALCON 文件接口全链）
     TestIoDevice.cpp          # 20260929 ZJH M9 C6a：IO / 光源设备插件（宿主、包装类、假插件回环）
     TestIoAssembly.cpp        # 20260929 ZJH M9 C6b：塔灯；装配层接 IO（沿触发工位、结果脉冲、塔灯随起停与报警）
+    TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp

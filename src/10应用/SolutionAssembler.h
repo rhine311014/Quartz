@@ -187,6 +187,8 @@ private:
     void closeIoDevices();
     void onIoEdge(const QString& strDevice, int nLine, bool bRising);
     vision::RecordPublisher wrapPublisher(const vision::StationDef& def, vision::RecordPublisher fn);
+    // 20260929 ZJH M9 C6c：多帧采集的一步——相机控制锁里改参（不记进副本：断线重连照方案值重放，不留最后一步的值）、设光源。在工位线程上调
+    bool applyCaptureStep(const QString& strCamera, const vision::CaptureStep& step, QString* pErr);
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
     // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
     // 不能不看工位配的什么触发模式，一律写死 Continuous

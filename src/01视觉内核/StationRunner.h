@@ -81,6 +81,10 @@ public:
     FrameQueue& queue() { return *m_pQueue; }
     void setPublisher(RecordPublisher fn);            // 任意时刻可换，锁内拷贝
     void setTriggerFn(TriggerFn fn);
+    // 20260929 ZJH M9 C6c：多帧采集的一步——装配层钩子（改相机参数、设光源），在工位线程上按步调；失败返回假并说明，这一组记超时。
+    // 只对配了 capture.steps 的工位有意义；start() 之前设
+    using CaptureStepFn = std::function<bool(int nStep, QString* pErr)>;
+    void setCaptureStepFn(CaptureStepFn fn);
     // 20260913 ZJH M4-P4：本工位的通信访问（`RunContext::pComm` 的生产来源）。传 nullptr 表示本方案
     // 没有 comm 段，通信类算子会各自报 Failed 并说明原因。与 setPublisher / setTriggerFn 同款语义：
     // 任意时刻可换、锁内拷贝；中毒后直接返回。
@@ -109,6 +113,7 @@ private:
     void applyPendingParams();                        // 工作线程
     void runOne(const abi::FramePtr& pFrame);         // 工作线程
     void publishTimeout();                            // 工作线程：软触发超时
+    void runCaptureSequence();                        // 20260929 ZJH M9 C6c 工作线程：多帧采集按步改参 → 触发 → 收帧，收齐拼组跑一轮，否则记超时
     void publish(const RunRecord& rec);
 
     StationDef                                 m_def;
@@ -124,6 +129,7 @@ private:
     QMutex                                      m_lifecycleMutex;    // 20260903 ZJH 串行化 start/stop 全程（含 join）；工作线程从不取它，不会死锁
     RecordPublisher                            m_publisher;
     TriggerFn                                  m_triggerFn;
+    CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
     StationStats                               m_stats;
     QVector<QPair<QString, abi::ParamSet>>     m_vecPending;        // 待应用的（节点，已校验值集）
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用

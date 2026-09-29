@@ -3,6 +3,7 @@
 #include "CheckItem.h"
 #include "Clock.h"
 #include "CrashGuard.h"
+#include "FrameBuilder.h"   // 20260929 ZJH M9 C6c：buildFrameGroup（多帧采集拼帧组）
 #include "HalconEngine.h"
 #include "Logger.h"
 #include "Overlay.h"
@@ -137,6 +138,7 @@ bool StationRunner::isRunning() const { return m_bRunning.load(); }
 // 会挨个工位调过来——一个中毒工位就能把整条装配层的换回调挂死。中毒后静默返回：反正这个工位再也不会跑了
 void StationRunner::setPublisher(RecordPublisher fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_publisher = std::move(fn); }
 void StationRunner::setTriggerFn(TriggerFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_triggerFn = std::move(fn); }
+void StationRunner::setCaptureStepFn(CaptureStepFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_captureStepFn = std::move(fn); }   // 20260929 ZJH M9 C6c
 // 20260913 ZJH M4-P4：通信访问注入。与上面两个 setter 同款——中毒后直接返回（那个工位再也不会跑，
 // 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
 void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
@@ -155,6 +157,9 @@ bool StationRunner::softTrigger(quint64 nPartNo) {
     m_nPendingPartNo.store(nPartNo);
     bool bExpected = false;
     if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) return false;   // 20260903 ZJH 原子抢占等帧位：并发调用只有一个赢家，不会双发触发
+    // 20260929 ZJH M9 C6c：多帧采集工位——触发只登记「要跑一组」（截止、件号、等帧位上面都写好了），不直接戳相机：
+    // 整组的改参 / 触发 / 收帧在工作线程上按步走（runCaptureSequence）
+    if (!m_def.vecCaptureSteps.isEmpty()) return true;
     if (fn && !fn()) { m_bWaitingFrame.store(false); return false; }
     return true;
 }
@@ -211,6 +216,7 @@ void StationRunner::loopOnce() {
     applyPendingParams();
     const bool bSoftware = waitsForTrigger(m_def.trigger);   // 20260929 ZJH M9 C6b：Io 同软触发——没触发不取帧、带超时
     if (bSoftware && !m_bWaitingFrame.load()) { QThread::msleep(5); return; }   // 20260903 ZJH 没触发就不取帧；小睡让出 CPU
+    if (bSoftware && !m_def.vecCaptureSteps.isEmpty()) { runCaptureSequence(); return; }   // 20260929 ZJH M9 C6c：多帧采集工位触发后按步拍一组
     abi::FramePtr pFrame;
     if (m_pQueue->pop(pFrame, 50)) {
         m_bWaitingFrame.store(false);
@@ -342,6 +348,59 @@ void StationRunner::publish(const RunRecord& rec) {
     try { fn(rec); }
     catch (const std::exception& e) { QZ_LOGE("StationRunner", QStringLiteral("publisher threw: %1").arg(QString::fromUtf8(e.what()))); }
     catch (...) { QZ_LOGE("StationRunner", QStringLiteral("publisher threw")); }
+}
+
+}
+
+namespace quartz::vision {
+
+// 20260929 ZJH M9 C6c（设计 §1「C6 细化」C6c）：多帧采集的一组——工作线程上按步走：钩子改参 / 设光源 → 软触发 → 等这一步的帧（每步各等一个工位超时），
+// 收齐 N 帧拼成帧组跑一轮；任何一步没配上、没触发出去、没等到帧，这一组记超时（件号照登记的走）。停机时这一组作废、不发记录
+void StationRunner::runCaptureSequence() {
+    const int nSteps = static_cast<int>(m_def.vecCaptureSteps.size());
+    // 先清掉队列里残留的帧（上一组超时后才晚到的那帧）——不清的话会被当成这一组的第一帧。按丢弃计数，统计恒等式照样成立
+    m_pQueue->clear();
+    TriggerFn fnTrigger;
+    CaptureStepFn fnStep;
+    {
+        QMutexLocker locker(&m_mutex);
+        fnTrigger = m_triggerFn;
+        fnStep = m_captureStepFn;
+    }
+    std::vector<abi::FramePtr> vecFrames;   // 收到的各步帧
+    vecFrames.reserve(static_cast<size_t>(nSteps));
+    for (int i = 0; i < nSteps && !m_bStop.load(); ++i) {
+        QString strErr;
+        if (fnStep && !fnStep(i, &strErr)) {   // 改参、设光源（装配层钩子，相机控制锁里）
+            QZ_LOGW("StationRunner", QStringLiteral("%1 多帧采集第 %2 步没配上：%3").arg(m_def.strName).arg(i + 1).arg(strErr));
+            break;
+        }
+        if (!fnTrigger || !fnTrigger()) {
+            // 触发发不出去（相机拒了 / 正被停下或重连）：照「这一步没等到帧」处理——往下等满这一步的超时再记整组超时，不当场记。
+            // 停机时装配层先停相机、后停工位，当场记会在这个空当里平白给 PLC 打一个 NG 脉冲；等着的时候停机信号一到，这一组就作废（同单帧工位）
+            QZ_LOGW("StationRunner", QStringLiteral("%1 多帧采集第 %2 步触发失败").arg(m_def.strName).arg(i + 1));
+        }
+        const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000;   // 每步各等一个工位超时
+        abi::FramePtr pFrame;
+        bool bGot = false;
+        while (!m_bStop.load() && foundation::nowUs() < nDeadlineUs) {   // 50 ms 一醒：停机要快
+            if (m_pQueue->pop(pFrame, 50)) { bGot = true; break; }
+        }
+        if (!bGot) break;
+        vecFrames.push_back(std::move(pFrame));
+    }
+    m_bWaitingFrame.store(false);
+    if (m_bStop.load()) return;   // 停机：这一组作废，不发记录
+    if (static_cast<int>(vecFrames.size()) < nSteps) { publishTimeout(); return; }   // 有一步没拍成：整组记超时
+    QString strErr;
+    const abi::FramePtr pGroup = buildFrameGroup(vecFrames, &strErr);
+    vecFrames.clear();   // 放掉各步帧：组帧是拷出来的，池块这就回池
+    if (!pGroup) {
+        QZ_LOGW("StationRunner", QStringLiteral("%1 多帧采集拼帧组失败：%2").arg(m_def.strName, strErr));
+        publishTimeout();
+        return;
+    }
+    runOne(pGroup);
 }
 
 }

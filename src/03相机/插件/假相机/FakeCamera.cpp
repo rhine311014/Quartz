@@ -40,6 +40,10 @@ struct FakeCam {
     std::string         strTrigSource     = "Line0";
     std::string         strTrigActivation = "RisingEdge";
     bool                bRejectTriggerDelay = false;
+    // 20260929 ZJH M9 C6c：亮度随曝光（ExposureBrightness=1 才生效，缺省照旧出渐变——既有用例的像素断言不受影响）：Mono8 整幅常数 = 50 × 曝光 / 5000，钳到 255。
+    // 出帧线程无锁读，所以曝光另存一份原子量
+    std::atomic<bool>   bExposureBrightness{false};
+    std::atomic<double> dExposureLive{5000.0};
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
 };
 
@@ -83,6 +87,10 @@ void produceOne(FakeCam* p) {
             const unsigned short v = static_cast<unsigned short>(((r + nId) & 0xFF) * 16);
             for (int c = 0; c < p->nWidth; ++c) p16[static_cast<size_t>(r) * p->nWidth + c] = v;
         }
+    } else if (p->nPixFmt == 0 && p->bExposureBrightness.load()) {   // 20260929 ZJH M9 C6c：亮度随曝光（曝光阶梯用例）
+        const double dLevel = 50.0 * p->dExposureLive.load() / 5000.0;
+        const int nLevel = dLevel < 0.0 ? 0 : (dLevel > 255.0 ? 255 : static_cast<int>(dLevel + 0.5));
+        std::memset(pBlock, nLevel, nPix);
     } else {
         for (int r = 0; r < p->nHeight; ++r)                 // 行渐变随帧号平移，肉眼可辨帧序
             std::memset(pBlock + static_cast<size_t>(r) * p->nWidth,
@@ -186,7 +194,8 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
         return 3;
 #endif
     }
-    if (strName == "ExposureTime")    { p->dExposure = std::atof(szValue); return 0; }       // 20260929 ZJH M9 C3：只存不用
+    if (strName == "ExposureTime")    { p->dExposure = std::atof(szValue); p->dExposureLive.store(p->dExposure); return 0; }   // 20260929 ZJH M9 C3：只存；C6c：亮度随曝光时出帧读它
+    if (strName == "ExposureBrightness") { p->bExposureBrightness.store(strValue == "1"); return 0; }   // 20260929 ZJH M9 C6c
     if (strName == "Gain")            { p->dGain = std::atof(szValue); return 0; }
     if (strName == "OffsetX") { const int v = std::atoi(szValue); if (v + p->nWidth > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetX + Width > 4096"); return 3; } p->nOffsetX = v; return 0; }   // 20260929 ZJH M9 C4：ROI 约束
     if (strName == "OffsetY") { const int v = std::atoi(szValue); if (v + p->nHeight > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetY + Height > 4096"); return 3; } p->nOffsetY = v; return 0; }

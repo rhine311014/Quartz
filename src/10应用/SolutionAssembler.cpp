@@ -218,6 +218,38 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 }
             }
         }
+        // 20260929 ZJH M9 C6c：多帧采集——只许等外部触发的相机来源工位；光源设备与通道要在；步间改参走钩子（相机控制锁里、不记副本）
+        if (!def.vecCaptureSteps.isEmpty()) {
+            if (!waitsForTrigger(def.trigger)) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(def.strName);
+                return false;
+            }
+            if (frameSourceOf(def).kind != FrameSourceKind::Camera || def.lstCameras.isEmpty()) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集要相机来源（文件 / 文件夹来源没有相机可逐帧改参）").arg(def.strName);
+                return false;
+            }
+            for (const CaptureStep& step : def.vecCaptureSteps) {
+                for (auto it = step.mapLights.constBegin(); it != step.mapLights.constEnd(); ++it) {
+                    const int nColon = it.key().lastIndexOf(QLatin1Char(':'));
+                    const QString strDev = it.key().left(nColon);
+                    const int nChannel = it.key().mid(nColon + 1).toInt();
+                    IoDevice* pLight = ioDevice(strDev);
+                    if (!pLight) {
+                        if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集的光源设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, strDev);
+                        return false;
+                    }
+                    if (nChannel >= pLight->lightCount()) {
+                        if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集的光源通道 %2 超出设备 %3 的通道数 %4").arg(def.strName).arg(nChannel).arg(strDev).arg(pLight->lightCount());
+                        return false;
+                    }
+                }
+            }
+            const QString strCaptureCam = def.lstCameras.first();
+            const QVector<CaptureStep> vecSteps = def.vecCaptureSteps;
+            pRunner->setCaptureStepFn([this, strCaptureCam, vecSteps](int nStep, QString* pErrStep) {
+                return applyCaptureStep(strCaptureCam, vecSteps.value(nStep), pErrStep);
+            });
+        }
         // 20260909 ZJH U1-e A（设计 §3.4，用户 09-09 决策 E1）：这一站的图**到底从哪来**，以流程里的图像源
         // 节点为准。U1-d 给图像源加了「来源」之后，"图从哪来"事实上有了两套说法：装配器按方案 cameras 段开
         // 相机当节拍，图像源节点又自己去读盘上的图——重叠的结果就是模拟相机白跑（开着、取着流、占着池块），
@@ -288,6 +320,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // 常数项 +1 而不是 nConsumers 再乘一遍。窗口关掉时它自己 reset() 把块还回去（NodeSetupWindow::
                 // closeEvent），但池块预算要按"三方都开着"的最坏情形算——不然一开设置窗口就可能开始丢帧
                 int nConsumers = 0, nQueueCap = 0;
+                int nCaptureHold = 0;   // 20260929 ZJH M9 C6c：各多帧采集工位收齐前在手的 N−1 帧之和（池块与帧账都要加）
                 for (const StationDef& consumer : solution.stations) {
                     if (!consumer.lstCameras.contains(strCam)) continue;
                     // 20260909 ZJH U1-e A：列了这台相机、但自己是文件/文件夹来源的工位**不是消费者**——它不进
@@ -296,6 +329,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 消费工位表对不上账
                     if (frameSourceOf(consumer).kind != FrameSourceKind::Camera) continue;
                     ++nConsumers;
+                    if (!consumer.vecCaptureSteps.isEmpty()) nCaptureHold += static_cast<int>(consumer.vecCaptureSteps.size()) - 1;   // 20260929 ZJH M9 C6c
                     if (consumer.nQueueCapacity > nQueueCap) nQueueCap = consumer.nQueueCapacity;
                 }
                 if (spec.isSim()) {
@@ -330,6 +364,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 20260927 ZJH ① 结果落库：再加落盘出口的在途 K（没注入出口时 0，池块数逐字不变）
                     cfg.nPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? cfg.nPoolBlocks : nQueueCap * 2 + 4, nQueueCap, nConsumers,
                                                     m_pPersist ? m_pPersist->inFlightReserve() : 0);
+                    cfg.nPoolBlocks += nCaptureHold;   // 20260929 ZJH M9 C6c：多帧采集收齐前在手的帧（硬需求，见帧账）
                     auto pCam = std::make_unique<SimCamera>(cfg);
                     QString strErr;
                     if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
@@ -365,7 +400,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 20260913 ZJH HC1-T4：与 Sim 分支同一条规则、同一个纯函数（U1-c 延后项 M-8）
                     // 20260927 ZJH ① 结果落库：同 Sim 分支，再加落盘出口的在途 K
                     const int nFinalPoolBlocks = poolBlocksFor(bExplicitPoolBlocks ? spec.nPoolBlocks : nDerivedPoolBlocks, nQueueCap, nConsumers,
-                                                               m_pPersist ? m_pPersist->inFlightReserve() : 0);
+                                                               m_pPersist ? m_pPersist->inFlightReserve() : 0) + nCaptureHold;   // 20260929 ZJH M9 C6c：多帧采集收齐前在手
                     if (bExplicitPoolBlocks && nFinalPoolBlocks != spec.nPoolBlocks) {
                         // 20260905 ZJH 终审修复波（㉑）：最终值与用户显式值不同时打一行 Info——差值只可能来自
                         // 消费工位加数，现场看统计面板里的池总数对不上方案文件写的数字时，日志能直接说明差值
@@ -420,6 +455,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     poolIn.bGuiHolders = m_bGuiHolders;
                     poolIn.bDisplayOutlet = m_bDisplayOutlet;
                     poolIn.nPersistInFlight = m_pPersist ? m_pPersist->inFlightReserve() : 0;   // 20260927 ZJH ① 结果落库
+                    poolIn.nCaptureHold = nCaptureHold;   // 20260929 ZJH M9 C6c
                     const FramePoolPlan poolPlan = planFramePool(poolIn, stPool.nTotal);
                     if (!poolPlan.ok()) {
                         // 20260913 ZJH **硬需求**都分不出来（工位队列 + 正在跑的 + 已启用的出口队列）：
@@ -489,6 +525,15 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             if (pErr) *pErr = QStringLiteral("相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持")
                                   .arg(strCam, defFirst.strName, QLatin1String(triggerModeName(defFirst.trigger)),
                                        defOther.strName, QLatin1String(triggerModeName(defOther.trigger)));
+            return false;
+        }
+    }
+    // 20260929 ZJH M9 C6c：多帧采集的相机不许被别的工位共用（逐帧改参会搅乱它们）——与绑定校验同口径
+    for (const auto& [strCam, vecTargets] : m_mapFanout) {
+        if (vecTargets.size() < 2) continue;
+        for (const FanoutTarget& target : vecTargets) {
+            if (target.pRunner->def().vecCaptureSteps.isEmpty()) continue;
+            if (pErr) *pErr = QStringLiteral("相机 %1 被多帧采集的工位 %2 用着，不能再给别的工位（逐帧改参会搅乱它们）").arg(strCam, target.pRunner->def().strName);
             return false;
         }
     }
@@ -973,6 +1018,25 @@ void SolutionAssembler::setCameraLinkCallback(CameraSupervisor::StateFn fn) {
     // 转发点用同一把 m_statsMutex（这把锁本来就是护"会被监视线程碰的状态"，这个回调成员正是这一类）
     QMutexLocker lock(&m_statsMutex);
     m_fnCameraLink = std::move(fn);
+}
+
+bool SolutionAssembler::applyCaptureStep(const QString& strCamera, const CaptureStep& step, QString* pErr) {
+    {
+        QMutexLocker lock(&m_cameraCtrlMutex);   // 与在线改参、重连同一把控制锁
+        const auto it = m_mapCameras.find(strCamera);
+        if (it == m_mapCameras.end()) { if (pErr) *pErr = cameraNotFound(strCamera); return false; }
+        for (auto f = step.mapFeatures.constBegin(); f != step.mapFeatures.constEnd(); ++f) {
+            // 只写相机、不 rememberFeature：断线重连照方案值重放，不留最后一步的值
+            if (!it->second->setFeature(f.key(), f.value(), pErr)) return false;
+        }
+    }
+    for (auto l = step.mapLights.constBegin(); l != step.mapLights.constEnd(); ++l) {
+        const int nColon = l.key().lastIndexOf(QLatin1Char(':'));
+        IoDevice* pLight = ioDevice(l.key().left(nColon));   // 装配期已查过在不在
+        if (!pLight) { if (pErr) *pErr = QStringLiteral("光源设备 %1 没装配").arg(l.key().left(nColon)); return false; }
+        if (!pLight->setLight(l.key().mid(nColon + 1).toInt(), l.value(), pErr)) return false;
+    }
+    return true;
 }
 
 vision::IoDevice* SolutionAssembler::ioDevice(const QString& strName) {
