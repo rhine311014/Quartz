@@ -83,4 +83,14 @@ QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindi
     return QString();
 }
 
+QStringList deviceCameraNames(const vision::Solution& solution) {
+    QStringList lstNames = solution.cameras.keys();   // cameras 段全部：没工位用的也列（刚加入方案、要先调参数）
+    for (const vision::StationDef& d : solution.stations) {
+        // 从机工位本机不装配、文件来源工位不开相机：它们引用的名字本机建不出相机（同 SolutionAssembler::build）
+        if (d.strExecutor != QStringLiteral("local") || vision::frameSourceOf(d).kind != vision::FrameSourceKind::Camera) continue;
+        for (const QString& strCam : d.lstCameras) if (!lstNames.contains(strCam)) lstNames << strCam;   // 没写进 cameras 段：装配按缺省模拟相机建
+    }
+    return lstNames;
+}
+
 }

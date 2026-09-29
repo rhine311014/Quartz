@@ -386,6 +386,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         }
         emit calibRequested(strStation);
     });
+    // 20260929 ZJH M9 C4b：「设备」入口——两道闸同标定（调机态 + 设备设置权限），过了让组合根开设备窗口
+    connect(m_pTopBar, &TopBar::deviceClicked, this, [this] {
+        if (!guardSetupOnly(QStringLiteral("改设备设置"))) return;
+        if (!PermGuard::instance().require(Capability::EditDevice)) return;
+        emit deviceRequested();
+    });
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
         if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
         if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1

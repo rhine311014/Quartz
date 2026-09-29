@@ -187,3 +187,25 @@ TEST_CASE("M9 C4b 绑定表应用：改相机 / 触发 / 触发线写进方案�
     CHECK(nChanged == 0);
     CHECK_FALSE(solution.isDirty());
 }
+
+TEST_CASE("M9 C4b 设备窗口列哪些相机：cameras 段全部（没工位用的也列）+ 本机相机来源工位引用的；文件来源、从机工位引用的不列") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("列相机"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.cameras.insert(QStringLiteral("Spare"), cam);                                                    // 刚加入方案、还没绑工位
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(stationOf(QStringLiteral("工位2"), QStringLiteral("Implicit"), TriggerMode::Software));   // 没写进 cameras 段：装配按缺省模拟相机建
+    solution.stations.push_back(stationOf(QStringLiteral("工位2b"), QStringLiteral("Implicit"), TriggerMode::Software));  // 两个工位共用：只列一次
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位3")));                                      // 引用 Sim1，但文件来源不开相机
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+    const QStringList lst = deviceCameraNames(solution);
+    CHECK(lst.contains(QStringLiteral("Cam1")));
+    CHECK(lst.contains(QStringLiteral("Spare")));
+    CHECK(lst.contains(QStringLiteral("Implicit")));
+    CHECK_FALSE(lst.contains(QStringLiteral("Sim1")));
+    CHECK_FALSE(lst.contains(QStringLiteral("Cam9")));
+    CHECK(lst.size() == 3);
+}

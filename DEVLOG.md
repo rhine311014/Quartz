@@ -2,6 +2,21 @@
 
 ## [2026-09-29]
 
+### 14:57 - 设备窗口接进主程序（M9 C4b-2）
+- **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补裁定 M9-m 与 C5 细化）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4b 第二段——「设备」窗口（裁定 M9-f / M9-j / M9-l，新补 M9-m）。
+  ① 窗口两页：相机页（左栏方案里的相机「名 · 品牌 · 序列号 · 状态」与发现的相机，可「加入方案」；中间实时预览；右栏参数表：方案值 / 相机当前 / 新值 / 说明，
+     即时参数相机开着先在线直写、写不进不改方案，结构参数只写方案再问要不要重建）；工位页（绑定表：工位 ↔ 相机 ↔ 触发 / 触发线 / 边沿 / 延时 / 超时，
+     应用前在副本上预检，过了才写回，再问重建；从机行只读、文件来源行标说明）。窗口不认识装配层，参数描述、在线改参、预览、重建、枚举、相机状态都走组合根给的钩子；
+  ② 入口：顶栏「设备」按钮（只在调机态出现），运行画面过两道闸（调机态 + 设备设置权限）再请组合根开窗；回到生产态、或换人后没有设备设置权限，组合根把窗口连同预览一起收掉
+     （预览会把那台相机从检测取流上摘下来）；换型后窗口开着就刷新；
+  ③ 装配层：同一台相机不许两处同时预览——`beginPreview` 对已在预览的相机拒绝并说明（原来后开的会把先开的回调顶掉，先开的那边再也收不到帧，先红确认）；
+  ④ 相机列表口径挪成模型纯函数 `deviceCameraNames`：cameras 段全部 + 本机相机来源工位引用着的，从机工位、文件来源工位引用的不列（与装配层同口径；原来窗口里列出来只会显示成「模拟（缺省）· 未装配」）；
+  ⑤ 冒烟时改掉的四处：预览要设备设置权限（操作员只读态下原来还能点）、窗口开着再点「设备」原来会停掉预览（改成只跟装配层对状态）、参数表「新值」列按编辑器量得太宽把说明列挤出视野（限宽 + 说明带悬停）、分栏只靠伸缩比左栏太窄（给初始宽度）。
+  闸门：先红 2 例 6 处；单测变异 muts_c4b2 5 条全红；冒烟驱动（offscreen、钩子桩、定时器代答问话）45 项全过，驱动级变异 8 条全红；全目标构建 0 错误 0 警告；全量 1566 例 / 34352 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口
+
 ### 14:37 - 设备窗口两块纯逻辑与方案加相机（M9 C4b-1）
 - **修改文件**: `src/09界面/设备页/DeviceFeatureModel.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/tests/TestDeviceModels.cpp`（新增）, `src/tests/TestDeviceConfig.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 重构（先红后绿）

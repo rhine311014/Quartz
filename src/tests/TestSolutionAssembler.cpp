@@ -713,3 +713,22 @@ TEST_CASE("M9 C4 起流按工位配置下发硬触发边沿与触发延时；相
     CHECK_MESSAGE(assembler2.startAll(&strErr), strErr.toStdString());
     assembler2.stopAll();
 }
+
+TEST_CASE("M9 C4b 同一台相机不许两处同时预览：第二次进预览拒绝并说明，第一处照常收帧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    std::atomic<int> nFirst{0}, nSecond{0};
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), [&nFirst](const quartz::abi::FramePtr& p) { if (p) ++nFirst; }, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler.beginPreview(QStringLiteral("Cam1"), [&nSecond](const quartz::abi::FramePtr& p) { if (p) ++nSecond; }, &strErr));
+    CHECK(strErr.contains(QStringLiteral("已在预览")));
+    const int nAt = nFirst.load();
+    CHECK(waitAtLeast(nFirst, nAt + 3, 3000));   // 第一处没被顶掉
+    CHECK(nSecond.load() == 0);
+    REQUIRE(assembler.endPreview(QStringLiteral("Cam1"), &strErr));
+    assembler.stopAll();
+}

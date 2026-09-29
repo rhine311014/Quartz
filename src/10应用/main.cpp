@@ -8,6 +8,8 @@
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
+#include "DeviceWindow.h"  // 20260929 ZJH M9 C4b：设备窗口
+#include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
 #include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
@@ -1092,6 +1094,59 @@ int main(int argc, char* argv[]) {
         }
     });
 
+    // 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页）。与节点设置窗口同形态：栈上单例、关窗只隐藏。它不认识装配器：
+    // 参数描述、在线改参、预览、重建、枚举、相机状态都从这里给钩子。预览桥单独一个——桥是单消费者，与运行画面共用会分走帧
+    quartz::ui::PreviewBridge deviceBridge;
+    quartz::ui::DeviceHooks devHooks;
+    devHooks.fnFeatureInfo = [&assembler](const QString& strCam, const QString& strKey, quartz::vision::FeatureInfo* pOut, QString* pErrFi) {
+        return assembler.cameraFeatureInfo(strCam, strKey, pOut, pErrFi);
+    };
+    devHooks.fnApplyLive = [&assembler](const QString& strCam, const QString& strKey, const QString& strValue, QString* pErrLv) {
+        return assembler.setCameraFeature(strCam, strKey, strValue, pErrLv);
+    };
+    devHooks.fnPreview = [&assembler, &deviceBridge](const QString& strCam, bool bEnter, QString* pErrPv) {
+        if (bEnter) return assembler.beginPreview(strCam, [&deviceBridge](const quartz::abi::FramePtr& pFrame) { deviceBridge.postFrame(pFrame); }, pErrPv);
+        return assembler.endPreview(strCam, pErrPv);
+    };
+    devHooks.fnIsPreviewing = [&assembler](const QString& strCam) { return assembler.isPreviewing(strCam); };
+    devHooks.fnRebuild = [&](QString* pErrRb) {
+        const bool bWasRunning = assembler.started();   // 原来在跑才重新起：停着就只装配，别替人把产线开起来
+        linkAsm.stop();
+        assembler.stopAll();
+        return bWasRunning ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                           : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+    };
+    devHooks.fnEnumerate = [&camHost]() {
+        QVector<quartz::vision::CameraInfo> vecAll;   // 各品牌插件枚举到的相机
+        for (const QString& strBrand : camHost.brands()) {
+            const QuartzCameraVTable* pVt = camHost.vtableOf(strBrand);
+            if (!pVt) continue;
+            quartz::vision::CameraSpec spec;
+            spec.strName = QStringLiteral("枚举");
+            spec.strBrand = strBrand;
+            quartz::vision::PluginCamera cam(pVt, spec);   // 只为调它的 enumerate：插件枚举不需要打开相机（插件 DLL 常驻、绝不卸载）
+            vecAll += cam.enumerate();
+        }
+        return vecAll;
+    };
+    devHooks.fnCameraState = [&assembler](const QString& strCam) {
+        if (!assembler.camera(strCam)) return QString();   // 没装配
+        for (const quartz::vision::CameraStats& cs : assembler.collectStats().cameras) if (cs.strName == strCam) return cs.strState;
+        return QStringLiteral("Connected");
+    };
+    quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
+    QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
+    // 主窗口关了设备窗口一起关（与编辑器、节点设置窗口同一个理由：互不为父子，quitOnLastWindowClosed 会等它）
+    QObject::connect(&window, &quartz::ui::RunWindow::closing, &deviceWin, [&deviceWin] { deviceWin.close(); });
+    // 设备窗口里的预览会把那台相机从检测取流上摘下来：回到生产态、或换人后没有「设备设置」权限，都要把窗口连同预览一起收掉，
+    // 否则生产态下那台相机一直不出检测结果，而能停预览的窗口还可能是上一个人开的
+    QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &deviceWin, [&deviceWin](quartz::ui::AppMode::Mode mode) {
+        if (mode == quartz::ui::AppMode::Mode::Run && deviceWin.isVisible()) deviceWin.close();
+    });
+    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &deviceWin, [&deviceWin](const QString&, quartz::ui::Role) {
+        if (!quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditDevice) && deviceWin.isVisible()) deviceWin.close();
+    });
+
     // 20260914 ZJH M1-T2（D4：方案编号制）：换型。RecipeManager 不认识 SolutionAssembler，停机/装配/启动
     // 三件事在这里以回调注入——组合根负责把两层粘起来，同 window.setRunControl 那三个 lambda 的分层要求。
     // **声明在 window 之后**：两者都是 main() 的栈对象，逆序析构 ⇒ recipeMgr 先死，它与 window 之间的
@@ -1280,6 +1335,8 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ③ P3：换型就关掉「试跑真发」（试跑池是按旧方案的 comm 段建的）。产线重新起来时启动前钩子也会关，
     // 这里多挂一次是为了产线原本停着、换型不拉起产线的情形
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型")); });
+    // 20260929 ZJH M9 C4b：换型后设备窗口开着就按新方案刷新（相机对象已重建，原来的预览也已结束）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &deviceWin, [&deviceWin] { if (deviceWin.isVisible()) deviceWin.refresh(); });
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
         if (!batchRunner.busy()) return;
         bBatchStale = true;

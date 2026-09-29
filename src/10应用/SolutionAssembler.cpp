@@ -1050,6 +1050,11 @@ bool SolutionAssembler::beginPreview(const QString& strCamera, PreviewFrameFn fn
         if (pErr) *pErr = cameraNotFound(strCamera);
         return false;
     }
+    // 20260929 ZJH M9 C4b：已在预览就拒绝——运行画面与设备窗口各有一个预览入口，后开的会把先开的回调顶掉，先开的那边就再也收不到帧
+    if (m_mapPreview.count(strCamera) > 0) {
+        if (pErr) *pErr = QStringLiteral("相机 %1 已在预览中（运行画面或设备窗口里开着），先在那边停掉").arg(strCamera);
+        return false;
+    }
     stopCameraLocked(strCamera);                    // 先摘下检测取流：不摘就是两个回调抢同一路流
     m_mapPreview[strCamera] = std::move(fnFrame);
     if (!startPreviewLocked(strCamera, pErr)) {

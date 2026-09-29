@@ -27,4 +27,9 @@ QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution);
 // 没问题再逐项调真方案的写回接口（各自置脏、记审计）。从机行跳过。成功返回空串，*pnChanged = 真的改了几项（没变的不算）
 QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindingRow>& rows, int* pnChanged);
 
+// 20260929 ZJH 设备窗口相机列表列哪些名字：cameras 段里的全部（没工位用的也列——刚加入方案、还没绑工位的就是这样，要能先调参数），
+// 加上本机相机来源工位引用着、没写进 cameras 段的（装配时按缺省模拟相机建）。从机工位本机不装配、文件来源工位不开相机：
+// 它们引用的名字本机建不出相机，不列（与 SolutionAssembler::build 同口径），列出来只会显示成「模拟（缺省）· 未装配」误导人
+QStringList deviceCameraNames(const vision::Solution& solution);
+
 }

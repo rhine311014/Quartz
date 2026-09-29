@@ -204,6 +204,11 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnCalib->setToolTip(QStringLiteral("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
     connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);
     pLayout->addWidget(m_pBtnCalib, 0, Qt::AlignVCenter);
+    // 20260929 ZJH M9 C4b：「设备」——看实时画面、调曝光增益与图幅、定每个工位用哪台相机怎么触发。同属调机入口，摆在「标定」之后
+    m_pBtnDevice = new QPushButton(QStringLiteral("设备"), this);
+    m_pBtnDevice->setToolTip(QStringLiteral("相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发"));
+    connect(m_pBtnDevice, &QPushButton::clicked, this, &TopBar::deviceClicked);
+    pLayout->addWidget(m_pBtnDevice, 0, Qt::AlignVCenter);
 
     m_pBtnNodeSetup = new QPushButton(QStringLiteral("模板设置"), this);
     m_pBtnNodeSetup->setEnabled(false);
@@ -457,6 +462,7 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnNodeSetup->setVisible(bVisible);
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
+    m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;

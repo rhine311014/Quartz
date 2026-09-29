@@ -6,6 +6,9 @@ add_library(quartz_ui STATIC
     设备页/DeviceFeatureModel.cpp
     设备页/StationBindingModel.h
     设备页/StationBindingModel.cpp
+    # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
+    设备页/DeviceWindow.h
+    设备页/DeviceWindow.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
