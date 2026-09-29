@@ -6,6 +6,7 @@
 #include "PluginCamera.h"   // 20260929 ZJH M9 C4：看相机自己的出帧计数（退预览后到底取没取流）
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
+#include <HalconCpp.h>      // 20260929 ZJH M9 C5：给通用 GenICam 相机（文件接口）写一张图
 #include <QCoreApplication>
 #include <QElapsedTimer>   // 20260929 ZJH M9 C4：等预览帧
 #include <QDir>            // 20260929 ZJH ③ 核实：回放目录
@@ -730,5 +731,54 @@ TEST_CASE("M9 C4b 同一台相机不许两处同时预览：第二次进预览�
     CHECK(waitAtLeast(nFirst, nAt + 3, 3000));   // 第一处没被顶掉
     CHECK(nSecond.load() == 0);
     REQUIRE(assembler.endPreview(QStringLiteral("Cam1"), &strErr));
+    assembler.stopAll();
+}
+
+TEST_CASE("M9 C5 装配层按品牌建通用 GenICam 相机（文件接口，不要插件宿主）：工位跑出记录、统计有帧数与型号、落盘算回放、重启照常") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strImg = tmp.filePath(QStringLiteral("a.png"));
+    {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img.WriteImage("png", 0, strImg.toUtf8().constData());
+    }
+    Solution solution = Solution::makeEmpty(QStringLiteral("M9 C5"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("GenICam"));
+    camJson.insert(QStringLiteral("interface"), QStringLiteral("File"));
+    camJson.insert(QStringLiteral("cameraType"), strImg);
+    camJson.insert(QStringLiteral("fps"), 50);
+    solution.cameras.insert(QStringLiteral("G1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("G1"), TriggerMode::Continuous));
+    FakePersist persist;   // 回调写入目标声明在装配器之前：装配器先死，回调不会写进已析构的对象
+    Collector col;
+    SolutionAssembler assembler(templateRegistry());   // 不给插件宿主：GenICam 是内置相机，不找插件
+    assembler.setPersist(&persist);
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    {
+        QMutexLocker l(&persist.m);
+        CHECK(persist.lstCalls.contains(QStringLiteral("camera:G1:sim=1")));   // 文件接口读的是盘上的图：落盘算回放
+    }
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 5000 && countOf(col) < 3) QThread::msleep(10);
+    CHECK(countOf(col) >= 3);
+    const RuntimeStats st = assembler.collectStats();
+    const auto it = std::find_if(st.cameras.begin(), st.cameras.end(), [](const CameraStats& cs) { return cs.strName == QStringLiteral("G1"); });
+    REQUIRE(it != st.cameras.end());
+    CHECK(it->nFrames >= 3u);
+    CHECK(it->strBrand == QStringLiteral("GenICam"));
+    CHECK(it->strModel == QStringLiteral("File"));
+    const size_t nBefore = countOf(col);
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("G1"), &strErr), strErr.toStdString());   // 监视器重连走的就是它：close → open → 起流
+    t.restart();
+    while (t.elapsed() < 5000 && countOf(col) < nBefore + 3) QThread::msleep(10);
+    CHECK(countOf(col) >= nBefore + 3);
     assembler.stopAll();
 }

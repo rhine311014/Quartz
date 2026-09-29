@@ -2,6 +2,17 @@
 
 ## [2026-09-29]
 
+### 16:02 - 装配层接入通用 GenICam 相机（M9 C5b）
+- **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补 C6 细化）
+- **修改类型**: 修改（先红后绿）
+- **修改内容**: 相机块 C5 第二段。
+  ① 品牌 GenICam 在装配层走内置 `HalconAcqCamera`：不要插件宿主、不找函数表，池块数、打开、型号、统计、掉线监视与插件相机同一条路（原来被当成插件品牌，报「需要相机插件，但未加载相机插件宿主」，先红确认）；
+  ② 文件接口的 GenICam 相机读的是盘上的图：落盘算「模拟」（图进回放目录、行里标模拟来源，不与生产图混在一起），同模拟相机与假插件的口径；
+  ③ 设备窗口「发现的相机」并入 GenICam 枚举（GenICamTL 没装时它自己返回空、不碰 HALCON）。
+  整链用例：方案里一台 GenICam（文件接口）喂一个连续工位，不给插件宿主也能装配，工位跑出记录、统计有帧数与型号（File）、落盘标模拟、重启（监视器重连走的那条）后照常出帧。
+  闸门：先红 1 例；变异 muts_c5b 3 条全红；全目标构建 0 错误 0 警告；全量 1578 例 / 34564 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
+
 ### 15:45 - 通用 GenICam 相机本体（M9 C5a）
 - **修改文件**: `src/03相机/HalconAcqCamera.h/.cpp`（新增）, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestHalconAcqCamera.cpp`（新增）, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraSupervisor.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 新增 / 重构（先红后绿）

@@ -10,6 +10,7 @@
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "DeviceWindow.h"  // 20260929 ZJH M9 C4b：设备窗口
 #include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
+#include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：设备窗口「发现的相机」并入通用 GenICam 枚举
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
 #include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
@@ -1127,6 +1128,12 @@ int main(int argc, char* argv[]) {
             quartz::vision::PluginCamera cam(pVt, spec);   // 只为调它的 enumerate：插件枚举不需要打开相机（插件 DLL 常驻、绝不卸载）
             vecAll += cam.enumerate();
         }
+        // 20260929 ZJH M9 C5：通用 GenICam（GenICamTL 接口）——接口没装时它自己返回空、不碰 HALCON
+        quartz::vision::CameraSpec gspec;
+        gspec.strName = QStringLiteral("枚举");
+        gspec.strBrand = QStringLiteral("GenICam");
+        quartz::vision::HalconAcqCamera gcam(gspec);
+        vecAll += gcam.enumerate();
         return vecAll;
     };
     devHooks.fnCameraState = [&assembler](const QString& strCam) {

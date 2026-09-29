@@ -7,6 +7,7 @@
 #include "Logger.h"
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
+#include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：品牌 GenICam 走内置通用 GenICam 相机（HALCON 采集接口），不找插件
 #include "ProcMemory.h"     // 20260913 ZJH HC1-T3/T4：collectStats 采进程内存；defaultMemoryBudgetBytes 问物理内存
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：build() 按"流程里的图像源节点"决定这一站开不开相机
 #include <QByteArray>   // 20260913 ZJH HC1-T4：qgetenv 读 QUARTZ_MEM_BUDGET_MB
@@ -301,15 +302,16 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 } else {
                     // 20260904 ZJH Task 6 插件路径（S2）：按 spec.strBrand 问宿主要函数表，找不到就直接失败——
                     // 报文点名品牌与已加载品牌清单，现场一眼看出是没部署这个品牌的插件还是方案里牌子名打错字
-                    if (!m_pCamHost) {
+                    // 20260929 ZJH M9 C5：品牌 GenICam 是内置相机（HALCON 采集接口），不要插件宿主、不找函数表；池块数与打开照下面同一条路
+                    if (!spec.isGenICam() && !m_pCamHost) {
                         // 20260905 ZJH 终审修复波（M5/⑲）：原报文「未加载相机插件宿主」不点名是哪台相机、
                         // 哪个品牌撞上的——多相机方案里现场看到这句话得自己去反查是哪一行 cameras 配置引发的。
                         // 补齐两处点名，与下面「找不到品牌」分支的报文风格一致
                         if (pErr) *pErr = QStringLiteral("相机 %1（品牌 %2）需要相机插件，但未加载相机插件宿主").arg(strCam, spec.strBrand);
                         return false;
                     }
-                    const QuartzCameraVTable* pVt = m_pCamHost->vtableOf(spec.strBrand);
-                    if (!pVt) {
+                    const QuartzCameraVTable* pVt = spec.isGenICam() ? nullptr : m_pCamHost->vtableOf(spec.strBrand);
+                    if (!spec.isGenICam() && !pVt) {
                         if (pErr) *pErr = QStringLiteral("找不到品牌 %1 的相机插件，已加载的品牌：%2")
                                               .arg(spec.strBrand, m_pCamHost->brands().join(QStringLiteral(", ")));
                         return false;
@@ -341,7 +343,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                                                   .arg(strCam).arg(spec.nPoolBlocks).arg(nFinalPoolBlocks).arg(nConsumers));
                     }
                     spec.nPoolBlocks = nFinalPoolBlocks;
-                    auto pCam = std::make_unique<PluginCamera>(pVt, spec);
+                    std::unique_ptr<ICamera> pCam;   // 20260929 ZJH M9 C5：GenICam → 内置通用相机；其余品牌 → 插件相机
+                    if (spec.isGenICam()) pCam = std::make_unique<HalconAcqCamera>(spec);
+                    else pCam = std::make_unique<PluginCamera>(pVt, spec);
                     QString strErr;
                     if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
                     m_mapCameras[strCam] = std::move(pCam);
@@ -404,7 +408,9 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 m_mapRuntime[strCam] = CameraRuntime{spec, spec.isSim()};
                 // 20260927 ZJH ① 结果落库（修订 v2 R1）：模拟相机（Sim，含文件夹回放）与假插件 Fake 的帧都算「模拟」——
                 // 图进 images_replay、行里 origin=sim，不与生产图混在一起
-                if (m_pPersist) m_pPersist->noteCamera(strCam, spec.isSim() || spec.strBrand.compare(QStringLiteral("Fake"), Qt::CaseInsensitive) == 0);
+                // 20260929 ZJH M9 C5：通用 GenICam 相机走文件接口（读盘上的图）同样算「模拟」
+                if (m_pPersist) m_pPersist->noteCamera(strCam, spec.isSim() || spec.strBrand.compare(QStringLiteral("Fake"), Qt::CaseInsensitive) == 0 ||
+                                                               (spec.isGenICam() && spec.strInterface.compare(QStringLiteral("File"), Qt::CaseInsensitive) == 0));
                 // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：open() 已经成功，问一次型号填进运行期状态。
                 // Sim 分支：SimCamera::getFeature 不认识 "Model"，返回 false，strModel 留空——无所谓，
                 // collectStats() 对 Sim 相机仍然硬编码 "SimCamera"，不读这个字段。插件分支：假插件/海康插件
