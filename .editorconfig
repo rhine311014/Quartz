@@ -1,0 +1,33 @@
+# 20260929 ZJH 规范审查 P3：编辑器共同约定（VS / VS Code / Qt Creator 都认 .editorconfig）。
+# 换行符不在这里规定：仓库内一律存 LF、检出时由 .gitattributes 的 text=auto 按本机转换，两处都写会互相打架
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+# 09-29 统计全仓源文件行尾空白为 0 行，打开它不会让任何存量文件一保存就冒出无关改动
+trim_trailing_whitespace = true
+
+[*.{h,hpp,cpp,inl,cs}]
+indent_style = space
+indent_size = 4
+
+[{CMakeLists.txt,*.cmake}]
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# PowerShell 5.1 把没有 BOM 的 .ps1 按系统 ANSI 代码页读：中文注释会让 param() 那行报莫名其妙的语法错。
+# 所以脚本一律带 BOM 的 UTF-8；换行保持 CRLF（与 .gitattributes 的 *.ps1 eol=crlf 一致）
+[*.ps1]
+charset = utf-8-bom
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+
+# Markdown 行尾两个空格是硬换行，不能替它去掉
+[*.md]
+trim_trailing_whitespace = false

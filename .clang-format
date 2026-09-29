@@ -1,0 +1,57 @@
+# 20260929 ZJH 规范审查 P3：代码格式基线（clang-format 22；VS 自带 VC\Tools\Llvm\x64\bin\clang-format.exe）。
+#
+# 【只格式化你改的行，不许整文件格式化】
+#   存量代码里有大量手工对齐（成员声明、赋值、case 标签）与一行多语句的写法，任何配置都做不到与之零差异：
+#   09-29 用本配置对 60 个存量文件抽样试格式化，约 22% 的行会变。整文件格式化 = 一次提交几千行纯格式改动，
+#   淹没真改动、制造合并冲突。所以只用：
+#       git clang-format            （只改暂存区里改动过的行）
+#       git clang-format --diff     （只看不改）
+#   Visual Studio 里不要对存量文件用「设置文档的格式」(Ctrl+K, Ctrl+D)，也不要开「保存时格式化」。
+#
+# 【取值依据】与存量统计的主流写法一致（09-29 全仓 977 个源文件统计）：
+#   4 空格缩进；左花括号不换行（函数 4930 : 1）；指针与引用靠类型（T* p，4137 : 11）；
+#   命名空间体不缩进；case 与 switch 对齐（94 : 29）；public: 与 class 同列（683 : 21）；
+#   行尾注释前 3 个空格（6125 处，最多的一档；CLAUDE.md 要求至少 2 个）。
+#   连续声明 / 赋值不对齐：试过打开对齐，抽样改动率反而从 22% 升到 28%。
+#   120 列：存量代码行 p99 是 145 列、超过 120 列的占 3.6%——120 是新代码的上限，不回头折存量。
+#   中文按 2 列算（clang-format 与终端同口径）。
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+AccessModifierOffset: -4
+IndentCaseLabels: false
+NamespaceIndentation: None
+PointerAlignment: Left
+ReferenceAlignment: Left
+DerivePointerAlignment: false
+BreakBeforeBraces: Attach
+SpacesBeforeTrailingComments: 3
+# 行尾注释的对齐原样保留：存量里有成块对齐的，也有不对齐的，格式化工具不替人决定
+AlignTrailingComments:
+  Kind: Leave
+# 注释一律不重排：中文注释没有空格可断，重排只会把人工分好的行搅乱
+ReflowComments: Never
+# include 顺序不动：不少 include 后面带着「为什么要这一个」的注释，顺序本身也有含义（先自己的头）
+SortIncludes: Never
+IncludeBlocks: Preserve
+FixNamespaceComments: false
+MaxEmptyLinesToKeep: 2
+AlignAfterOpenBracket: Align
+ContinuationIndentWidth: 4
+Cpp11BracedListStyle: true
+AlignConsecutiveDeclarations: None
+AlignConsecutiveAssignments: None
+# 存量里大量一行写完的短函数、短 if、短循环、短 lambda——允许保持一行
+AllowShortLambdasOnASingleLine: All
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+# 折行时运算符放在下一行行首（存量的多行条件就是这么写的：`&& ...` 起头）
+BreakBeforeBinaryOperators: NonAssignment

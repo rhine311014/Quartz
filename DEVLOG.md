@@ -2,6 +2,23 @@
 
 ## [2026-09-29]
 
+### 23:01 - 规范审查整改 P3：格式与编辑器约定
+- **修改文件**: `.clang-format`（新增）、`.editorconfig`（新增）、`README.md`（④ 编码约定）、`scripts/run_tests.ps1`（补 BOM）
+- **修改类型**: 新增 + 配置
+- **修改内容**: 整改方案第四阶段（最后一段）。**不格式化任何存量代码。**
+  ① `.clang-format`（clang-format 22，VS 自带）：取值按 09-29 全仓 977 个源文件统计的主流写法——4 空格、左花括号不换行、`T* p`、
+  命名空间体不缩进、case 与 switch 对齐、`public:` 与 class 同列、行尾注释前 3 空格、120 列；注释不重排、include 不排序、行尾注释对齐原样保留。
+  对 60 个存量文件抽样试格式化比过几组取值：连续声明 / 赋值对齐打开后改动率从 22% 升到 28%、`ColumnLimit: 0` 反而会把人工折好的行拼回去，
+  故取「不对齐、120 列」。存量手工对齐与一行多语句很多，任何配置都做不到零差异，所以文件头与 README 写明**只用 `git clang-format` 格式化改动行**，
+  不整文件格式化、VS 不开保存时格式化；`git clang-format` 实测可用（前提：VS 的 `Llvm\x64\bin` 在 PATH 里）；
+  ② `.editorconfig`：UTF-8、结尾换行、去行尾空白（全仓存量行尾空白 0 行，打开不会带出无关改动）、C++ / CMake 4 空格、JSON 2 空格；
+  `.ps1` 一律带 BOM 的 UTF-8 + CRLF。换行符不在这里规定（`.gitattributes` 的 text=auto 负责，两处都写会打架）；
+  ③ `scripts/run_tests.ps1` 原本没有 BOM 却有 4 行中文注释——正是 PS 5.1 把它按 ANSI 读的隐患，补上 BOM（只加 3 个字节）；
+  ④ README「④ 编码约定」补四条：格式怎么用、编辑器约定、告警开关（QT_CC_WARNINGS、/w44062）、TestSourceRules 钉住的分层与注释规则。
+  **验证**：clang-format 读配置（--dump-config）取值与文件一致；`git clang-format --diff` 能跑；补 BOM 后 `run_tests.ps1` 照常运行（7 例全过）。
+  本阶段不改代码，构建与全量用例沿用 P2-a 那一轮的结果
+- **关联功能**: 规范审查整改 P3（编码约定）
+
 ### 22:58 - 规范审查整改 P2-a：拆引擎、并重复
 - **修改文件**: `src/01视觉内核/FlowEngine.cpp`、`abi/CheckItem.h`；`src/06检测工具/00公共/PlcWordCodec.h`（新增）、`AssetLock.h`（新增）、`ToolHelpers.h`；
   `07PLC读/PlcReadParams.h/.cpp`、`08PLC写/PlcWriteParams.h`、`08PLC写/CMakeLists.txt`；`02形状匹配/ShapeMatchTool.h/.cpp`、`ShapeMatchParams.cpp`；

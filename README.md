@@ -131,6 +131,10 @@ powershell -ExecutionPolicy Bypass -File scripts\check_node_health.ps1 -Solution
 - 源文件在 `CMakeLists.txt` 里显式列举，不用 GLOB。
 - 一次性验证脚本一律放 `.tmp_test/`，任务结束删除。
 - 测试通过的判据是**条数**不是退出码。
+- 格式：仓库根的 `.clang-format`（clang-format 22，VS 自带 `VC\Tools\Llvm\x64\bin\clang-format.exe`）**只用于新写与改动的行**——`git clang-format`（只改暂存区里改过的行）或 `git clang-format --diff`（只看）；前提是把 VS 的 `VC\Tools\Llvm\x64\bin` 加进 PATH（同目录带着 `git-clang-format` 与 `.bat` 包装）。不整文件格式化、VS 里不开「保存时格式化」：存量里手工对齐与一行多语句的写法很多，整文件格式化会改动约两成的行，淹没真改动、制造合并冲突。
+- 编辑器：`.editorconfig` 统一 UTF-8、结尾换行、去行尾空白、4 空格缩进；`.ps1` 一律**带 BOM** 的 UTF-8（Windows PowerShell 5.1 把无 BOM 脚本按 ANSI 读，中文注释会让脚本报莫名的语法错）。换行符交给 `.gitattributes`。
+- 告警：`/W4` 之外顶层还定义了 `QT_CC_WARNINGS`（否则 Qt 头会替你关掉 C4244 / C4800 / C4706 收窄告警）并开了 `/w44062`（switch 漏处理枚举值且没有 default）。一律零告警。
+- 分层与注释规则由用例 `src/tests/TestSourceRules.cpp` 钉住：include 方向按设计文档 §3、检测工具插件之间不互相依赖、界面层只有 `HalconView` 直接调 HALCON 绘图算子、注释里不写本项目文件的「文件:行号」（改引用函数 / 成员名）。存量违例列在用例的例外清单里，只许越收越短。
 
 ---
 
