@@ -3,7 +3,9 @@
 #include "Theme.h"
 #include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
 #include "PixelReadout.h"   // 20260929 ZJH 16 位显示：读数的数值写法（pixelValueText）与 HalconView 共用
+#include <QCursor>          // 20260929 ZJH 工位格读数：换帧时按光标位置重读
 #include <QElapsedTimer>
+#include <QMetaMethod>      // 20260929 ZJH 工位格读数：isSignalConnected 判「有没有人接读数」
 #include <QFont>
 #include <QFontMetricsF>
 #include <QImage>
@@ -140,6 +142,7 @@ bool GlImageView::setFrame(const abi::FramePtr& pFrame, QString* pErr) {
         resetViewToFit();
     }
     update();
+    refreshReadout();   // 20260929 ZJH 工位格读数：换帧了，鼠标还停在图上就按光标位置重读新帧（不然标签挂着上一帧的值）
     return true;
 }
 
@@ -179,6 +182,7 @@ bool GlImageView::setStaticImage(const HalconCpp::HImage& hoImage, QString* pErr
     m_szImage = QSize(m_pyramid.width(), m_pyramid.height());
     resetViewToFit();                               // 静态图是"换了一张要看的图"，总是重新适配
     update();
+    refreshReadout();                               // 20260929 ZJH 工位格读数：换了图，读数跟着重读
     return true;
 }
 
@@ -190,6 +194,7 @@ void GlImageView::clear() {
     m_vecOverlays.clear();
     dropAllTextures();
     update();
+    refreshReadout();             // 20260929 ZJH 工位格读数：没图了，读数发空串（标签清空，不挂着旧图的值）
 }
 
 void GlImageView::dropAllTextures() {
@@ -356,6 +361,33 @@ void GlImageView::emitCursorReadout(const QPointF& ptPosLogical) {
         m_ptCursorImage = QPointF(-1.0, -1.0);   // 图外：十字线与橡皮筋都据此停止跟随
     }
     emit mousePositionChanged(dRow, dCol, bOnImage, strPixel);
+    // 20260929 ZJH 工位格读数：同一个位置再出一份整句读数（与 HalconView 同一写法）。本函数只在鼠标落在控件上时被调，
+    // 所以「在控件上」恒为真；落在图外（留白带）时 readoutText 自己只报尺寸
+    emitReadoutText(m_pyramid.readoutText(dRow, dCol, true));
+}
+
+void GlImageView::emitReadoutText(const QString& strText) {
+    if (strText == m_strLastReadout) return;   // 20260929 ZJH 同样的字不重发：同一像素里挪、实况同值换帧都不白刷标签
+    m_strLastReadout = strText;                // 记下这次发的，下一次据此去重
+    emit cursorReadout(strText);
+}
+
+void GlImageView::refreshReadout() {
+    // 20260929 ZJH 没人接读数就不算（对齐 HalconView::scheduleReadoutRefresh）：bench、独立视图这类没接标签的用法，
+    // 每换一帧都去取一次光标位置纯属白做
+    if (!isSignalConnected(QMetaMethod::fromSignal(&GlImageView::cursorReadout))) return;
+    const QPoint ptLocal = mapFromGlobal(QCursor::pos());   // 光标此刻在本控件里的位置（逻辑像素）
+    if (m_pyramid.valid() && underMouse() && rect().contains(ptLocal)) {
+        emitCursorReadout(QPointF(ptLocal));                // 鼠标还停在图上：按光标位置重读新图（坐标与原值一起换）
+    } else {
+        emitReadoutText(m_pyramid.readoutText(0.0, 0.0, false));   // 不在上面：只报尺寸；无图时是空串
+    }
+}
+
+void GlImageView::leaveEvent(QEvent* pEvent) {
+    // 20260929 ZJH 工位格读数：鼠标走了只留尺寸，不挂着最后一个像素的值（HalconView::leaveEvent 同样只留尺寸）
+    emitReadoutText(m_pyramid.readoutText(0.0, 0.0, false));
+    QOpenGLWidget::leaveEvent(pEvent);
 }
 
 void GlImageView::resetStats() {

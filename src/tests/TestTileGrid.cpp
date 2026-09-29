@@ -16,6 +16,7 @@
 #include <QSize>
 #include <QString>
 #include <algorithm>   // 20260929 ZJH std::fill：改写「池块」缓冲
+#include <cmath>       // 20260929 ZJH std::nan：读数文字对 NaN 坐标的判据
 #include <cstddef>     // 20260929 ZJH size_t
 #include <string>      // 20260929 ZJH INFO 里把类型名包成 std::string
 #include <vector>     // 20260929 ZJH 非 byte 像素缓冲（std::vector 无隐式共享，data() 不会在改写时偷偷换一块内存）
@@ -577,6 +578,50 @@ TEST_CASE("ImagePyramid: byte 图不拉伸（显示即真值）；常数 uint2 �
     int nChannels = 0;
     REQUIRE(pyr16.pixelAt(10, 20, arrPixel, &nChannels));
     CHECK(arrPixel[0] == 0.0);
+}
+
+// ---------------- 20260929 ZJH 工位格读数 ----------------
+TEST_CASE("ImagePyramid: 读数文字——与 HalconView 同一写法；16 位报原值、floor 取整、图外只报尺寸、无图为空") {
+    // 20260929 ZJH 运行画面工位格状态条上的读数由它出字。写法必须与 HalconView / 编辑器预览条完全一样（同一个 pixelReadoutText），
+    // 换引擎不换读数的样子；值是原图真值（16 位报 16 位的数），不是画面上拉伸后的灰度
+    ImagePyramid pyrU2;
+    REQUIRE(pyrU2.setImage(makePatternImageU2(1001, 600, 40000), nullptr));
+    const QString strAt = QStringLiteral("底图 1001×600 · x 251 y 137 · 灰度 %1").arg(40000 + 4 * patternAt(137, 251));
+    CHECK(pyrU2.readoutText(137.0, 251.0, true) == strAt);
+    // 20260929 ZJH floor：同一格里任何亚像素位置都读这一格；跨到下一行就是下一格（照「四舍五入」这种取法：137.99 会读成 138）
+    CHECK(pyrU2.readoutText(137.99, 251.99, true) == strAt);
+    CHECK(pyrU2.readoutText(138.0, 251.0, true)
+          == QStringLiteral("底图 1001×600 · x 251 y 138 · 灰度 %1").arg(40000 + 4 * patternAt(138, 251)));
+    // 20260929 ZJH 鼠标在控件里、却落在图外（留白带），或坐标是 NaN：只报尺寸，不报一个图外的坐标
+    const QString strSize = QStringLiteral("底图 1001×600");
+    CHECK(pyrU2.readoutText(-0.5, 10.0, true) == strSize);
+    CHECK(pyrU2.readoutText(10.0, 1001.0, true) == strSize);   // 列恰好等于宽：已出界
+    CHECK(pyrU2.readoutText(600.0, 10.0, true) == strSize);    // 行恰好等于高：已出界
+    CHECK(pyrU2.readoutText(std::nan(""), 10.0, true) == strSize);
+    // 20260929 ZJH 鼠标离开控件：只报尺寸（不挂着最后一个像素的值；HalconView 离开时同样只留尺寸）
+    CHECK(pyrU2.readoutText(137.0, 251.0, false) == strSize);
+    CHECK(pyrU2.readoutText(137.0, 251.0, false, QStringLiteral("输出")) == QStringLiteral("输出 1001×600"));   // 前缀可换
+
+    // 20260929 ZJH int2 负数、real 小数：数值写法与 HalconView 的读数相同（pixelValueText）
+    ImagePyramid pyrI2;
+    REQUIRE(pyrI2.setImage(makeRampImage<qint16>("int2", -2000.0, 4.0), nullptr));
+    CHECK(pyrI2.readoutText(0.2, 0.7, true) == QStringLiteral("底图 64×4 · x 0 y 0 · 灰度 -2000"));
+    ImagePyramid pyrReal;
+    REQUIRE(pyrReal.setImage(makeRampImage<float>("real", 0.5, 4.0), nullptr));
+    CHECK(pyrReal.readoutText(1.0, 2.0, true) == QStringLiteral("底图 64×4 · x 2 y 1 · 灰度 264.5"));   // k = 1 × 64 + 2 = 66
+
+    // 20260929 ZJH 三通道 uint2：「RGB a,b,c」三个原值（k = 66）
+    const HalconCpp::HImage hoRgb = makeRampImage<quint16>("uint2", 40000.0, 4.0)
+                                        .Compose3(makeRampImage<quint16>("uint2", 3000.0, 4.0),
+                                                  makeRampImage<quint16>("uint2", 500.0, 4.0));
+    ImagePyramid pyrRgb;
+    REQUIRE(pyrRgb.setImage(hoRgb, nullptr));
+    CHECK(pyrRgb.readoutText(1.0, 2.0, true) == QStringLiteral("底图 64×4 · x 2 y 1 · RGB 40264,3264,764"));
+
+    // 20260929 ZJH 无图：空串（调用方据此清空标签），不许崩
+    const ImagePyramid empty;
+    CHECK(empty.readoutText(0.0, 0.0, true).isEmpty());
+    CHECK(empty.readoutText(0.0, 0.0, false).isEmpty());
 }
 
 // 20260913 ZJH H1 P3：引擎选择的纯逻辑。GL 视图本身要 GL 上下文、进不了单元用例，

@@ -1,6 +1,8 @@
 // 20260913 ZJH H1 P1：金字塔 HALCON 侧的实现。见 ImagePyramid.h 头注的职责与生命周期约定。
 #include "ImagePyramid.h"
+#include "PixelReadout.h"   // 20260929 ZJH 工位格读数：出字与 HalconView 同一个 pixelReadoutText
 #include <algorithm>
+#include <cmath>     // 20260929 ZJH std::floor：读数取像素下标
 #include <cstring>   // std::memcpy
 
 using namespace HalconCpp;
@@ -223,6 +225,28 @@ bool ImagePyramid::pixelAt(int nRow, int nCol, double arrOut[3], int* pOutChanne
     }
     if (pOutChannels) *pOutChannels = m_nChannels;
     return true;
+}
+
+QString ImagePyramid::readoutText(double dRow, double dCol, bool bInside, const QString& strLabel) const {
+    if (!valid()) return QString();   // 20260929 ZJH 无图：空串，调用方据此清空标签
+    // 20260929 ZJH 先比范围再取整：NaN 在任何比较下都为假，自然落到「图外」；也免得对一个极大的 double 先 floor
+    // 再转 int（越界的浮点转整数是未定义行为）。行 / 列恰好等于高 / 宽已经出界（像素下标到高 - 1 / 宽 - 1）
+    const bool bOnImage = bInside && dRow >= 0.0 && dCol >= 0.0 && dRow < m_nHeight && dCol < m_nWidth;
+    int nRow = 0;                     // 像素行下标（只在图上时有意义）
+    int nCol = 0;                     // 像素列下标
+    QVector<double> vecVals;          // 该像素各通道的原值（读原图，不是拉伸后的显示值）
+    if (bOnImage) {
+        // 20260929 ZJH floor：GL 视图里像素 (r, c) 占 [r, r+1)，与 GlImageView::emitCursorReadout 同一口径
+        nRow = static_cast<int>(std::floor(dRow));
+        nCol = static_cast<int>(std::floor(dCol));
+        double arrVals[3] = {0.0, 0.0, 0.0};   // pixelAt 的出参：1 或 3 个分量
+        int nChannels = 0;                     // 实际分量数
+        if (pixelAt(nRow, nCol, arrVals, &nChannels)) {   // 取不到值时只报坐标（pixelReadoutText 的既有约定）
+            for (int nCIdx = 0; nCIdx < nChannels; ++nCIdx) vecVals.push_back(arrVals[nCIdx]);   // 逐通道收
+        }
+    }
+    // 20260929 ZJH 出字交给与 HalconView / 编辑器预览条同一个函数：两个引擎的读数长得一模一样
+    return pixelReadoutText(m_nWidth, m_nHeight, bOnImage, nRow, nCol, vecVals, strLabel);
 }
 
 bool ImagePyramid::tilePixels(const TileKey& key, QByteArray* pOut, QSize* pOutSize, QString* pErr) {

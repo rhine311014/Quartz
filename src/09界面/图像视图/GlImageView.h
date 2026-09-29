@@ -141,6 +141,11 @@ signals:
     // 的哨兵，唯一的接收方 ViewToolBar 也只拿它判图外；显示放开 int2 / real 之后，真实值为负的像素会被误判成图外、读数一闪而空。
     // 值只走 strPixel：原图真值（16 位图报 16 位的数、real 带小数），写法与 HalconView 的读数同一套（pixelValueText）
     void mousePositionChanged(double dRow, double dCol, bool bOnImage, const QString& strPixel);
+    // 20260929 ZJH 工位格读数：整句读数文字，与 HalconView::cursorReadout **同名同形、同一写法**（ImagePyramid::readoutText →
+    // pixelReadoutText），工位格经窄接口 ImageViewPort::setReadoutSink 接它，换引擎不换读数的样子。发的时机也对齐 HalconView：
+    // 鼠标移动（在图上报坐标与原值，图外只报尺寸）；离开控件只报尺寸；换帧时鼠标还停在图上就按光标位置重读；无图发空串。
+    // 同样的字不重发（鼠标在同一像素里挪、实况同值换帧都不白刷标签）；没人接这个信号时换帧不做重读
+    void cursorReadout(const QString& strText);
     void zoomChanged(double dImagePixelsPerScreenPixel);           // 缩放比变化
     void measureChanged(double dPixels);                           // 两点测距结果（图像像素），清除时发 -1
     void glUnavailable(const QString& strReason);                  // 拿不到 3.3 Core：调用方应回落 HalconView
@@ -154,6 +159,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    void leaveEvent(QEvent* pEvent) override;   // 20260929 ZJH 工位格读数：离开控件只报尺寸，不挂着最后一个像素的值
 
 private:
     // 20260913 ZJH 一块已上传的瓦片纹理
@@ -178,6 +184,11 @@ private:
     // QOpenGLWidget 上以设备无关坐标作画（Qt 自己乘 DPR），而 GL 那一半用的是物理像素，两套单位别混
     void paintOverlays(QPainter& painter, const QSize& szLogical);
     void emitCursorReadout(const QPointF& ptPosLogical);   // 算图像坐标 + 取层 0 像素值并发信号
+    // 20260929 ZJH 工位格读数：发 cursorReadout，与上一次相同就不发
+    void emitReadoutText(const QString& strText);
+    // 20260929 ZJH 工位格读数：底图换了（换帧 / 静态图 / 清空）时重读——鼠标还停在图上就按光标位置重读新图，
+    // 否则只报尺寸（无图为空）。对齐 HalconView::scheduleReadoutRefresh：没人接 cursorReadout 时直接返回
+    void refreshReadout();
 
     ImagePyramid   m_pyramid;                         // 金字塔（值成员，故本头文件要含 ImagePyramid.h）
     abi::FramePtr  m_pFrame;                          // 实况帧：持住它 = 持住池块（设计 D-10）
@@ -216,6 +227,7 @@ private:
     // 存成 x/y 早晚会有人按 (x=row) 用错。列 < 0 表示光标不在图上
     QPointF m_ptCursorImage{-1.0, -1.0};
     QVector<QPointF> m_vecMeasurePts;                 // 测距的两个端点（图像坐标，行在前），最多 2 个
+    QString m_strLastReadout;                         // 20260929 ZJH 最近一次发出的 cursorReadout 文字（去重用）
 };
 
 }

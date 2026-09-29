@@ -9,8 +9,11 @@
 // setNodeFilter / clear / showRecord / frozen / setFrozen / fitToWindow / currentFrame。
 // 接口窄到只覆盖真实用量，换引擎才不会漏掉某条路径的行为差异；ROI 在图编辑、区域会话、模板检视
 // 这些**只有 HalconView 有**的能力一概不进接口，节点设置窗口照旧直接用 HalconView（设计 §6 P3 明文）。
+// 20260929 ZJH 工位格读数：加第八件 setReadoutSink——运行画面要在格子状态条上显示像素读数（用户 09-29 选「补上运行画面的读数」），
+// 两个引擎都已有读数能力（HalconView::cursorReadout / GlImageView::cursorReadout，同一写法），缺的只是一条接到格子上的路
 #include "Frame.h"
 #include <QString>
+#include <functional>
 
 class QWidget;
 
@@ -32,6 +35,12 @@ public:
     virtual bool frozen() const = 0;
     virtual void fitToWindow() = 0;
     virtual abi::FramePtr currentFrame() const = 0;         // 「抓当前帧」与设置窗口取工作图用
+    // 20260929 ZJH 工位格读数：设收「整句读数文字」的回调。鼠标在图上报「底图 W×H · x 列 y 行 · 灰度 v」（原图真值），
+    // 离开控件 / 落在图外只报尺寸，无图为空串——两个引擎同一写法（pixelReadoutText）。HalconView 转发它现成的 cursorReadout
+    //（约 30 Hz 限速 + 尾沿补发 + 换帧重读），GlImageView 转发同名信号（去重 + 换帧重读）。再调一次**换掉**上一个回调，不叠加。
+    // 回调在界面线程被调；它若引用别的部件，得自己防那个部件先死——Qt 子部件按创建先后销毁，工位格状态条比视图先死，
+    // StationTile 用 QPointer 守
+    virtual void setReadoutSink(std::function<void(const QString&)> fnSink) = 0;
 };
 
 }

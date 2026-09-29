@@ -63,6 +63,15 @@ public:
     // 报了个被重映射过的数。取法与 HalconView 相同（GetGrayval），两个引擎的读数一致
     bool pixelAt(int nRow, int nCol, double arrOut[3], int* pOutChannels) const;
 
+    // 20260929 ZJH 工位格读数：鼠标所在的图像坐标（行, 列，可带小数）→ 读数文字，写法与 HalconView / 编辑器预览条同一套
+    //（pixelReadoutText：「底图 W×H · x 列 y 行 · 灰度 v」，三通道「RGB a,b,c」；值是原图真值，16 位报 16 位的数）。
+    //   · 取整用 floor：GL 视图里像素 (r, c) 占 [r, r+1)（GlImageView::emitCursorReadout 的既有口径）。HalconView 按像素中心四舍五入，
+    //     两个引擎在像素边界上可能差一格——各按各的画法取，是 09-23 记下的半像素口径差，这里不动；
+    //   · bInside = false（鼠标不在控件上），或落在图外（留白带、NaN）：只报尺寸；
+    //   · 无图：空串（调用方据此清空标签）。
+    // 纯函数（不碰 GL / QWidget），单元用例直接照
+    QString readoutText(double dRow, double dCol, bool bInside, const QString& strLabel = QStringLiteral("底图")) const;
+
     // 20260913 ZJH 统计（bench 用）：已经真正降采样出来的层数与它们合计占的字节数
     int builtLevelCount() const;
     quint64 builtBytes() const { return m_nBuiltBytes; }

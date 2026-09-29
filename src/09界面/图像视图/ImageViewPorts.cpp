@@ -29,6 +29,12 @@ void HalconViewPort::setFrozen(bool bFrozen) { m_pView->setFrozen(bFrozen); }
 bool HalconViewPort::frozen() const { return m_pView->frozen(); }
 void HalconViewPort::fitToWindow() { m_pView->fitToWindow(); }
 abi::FramePtr HalconViewPort::currentFrame() const { return m_pView->currentFrame(); }
+void HalconViewPort::setReadoutSink(std::function<void(const QString&)> fnSink) {
+    QObject::disconnect(m_connReadout);   // 20260929 ZJH 换回调：先断开上一条（再调一次是替换，不是叠加）
+    // 20260929 ZJH 上下文对象用视图本身：视图一死连接自动断，回调不会在视图析构之后被调。
+    // 连上之后 HalconView 才开始在换帧时重读（它自己判 isSignalConnected），没接读数的老用法零开销
+    if (fnSink) m_connReadout = QObject::connect(m_pView, &HalconView::cursorReadout, m_pView, std::move(fnSink));
+}
 
 // ---------------- GlImageView ----------------
 
@@ -42,6 +48,10 @@ void GlViewPort::setFrozen(bool bFrozen) { m_pView->setFrozen(bFrozen); }
 bool GlViewPort::frozen() const { return m_pView->frozen(); }
 void GlViewPort::fitToWindow() { m_pView->fitToWindow(); }
 abi::FramePtr GlViewPort::currentFrame() const { return m_pView->currentFrame(); }
+void GlViewPort::setReadoutSink(std::function<void(const QString&)> fnSink) {
+    QObject::disconnect(m_connReadout);   // 20260929 ZJH 同 HalconViewPort：替换不叠加
+    if (fnSink) m_connReadout = QObject::connect(m_pView, &GlImageView::cursorReadout, m_pView, std::move(fnSink));
+}
 
 std::unique_ptr<ImageViewPort> makeImageViewPort(ViewEngine engine, QWidget* pParent) {
     // 20260913 ZJH 每个进程记一条「现在用的是哪个引擎」。工位格有 1–9 个，用静态标志只记第一次——

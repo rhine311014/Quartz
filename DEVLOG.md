@@ -2,6 +2,43 @@
 
 ## [2026-09-29]
 
+### 15:10 - 工位格读数补测试：窄格改从左省略
+- **修改文件**: `src/09界面/运行画面/ElidedChip.h`、`ElidedChip.cpp`、`StationTile.cpp`、`docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13.1）、`HANDOFF.md`
+- **修改类型**: 修改（缺陷修复）/ 测试
+- **修改内容**: 用户「OK，你补测试」（真鼠标悬停两个引擎、3×3 窄格省略、弹出窗口）。桌面控制申请两次都在程序到点关闭时返回「拒绝」（对话框挂了约 5 分钟，像是用户不在），
+  不再弹，改用**离屏驱动程序**（`.tmp_test/tiledriver`，根 CMakeLists 临时 `add_subdirectory` 验完已删、与 HEAD 逐字一致）：`QT_QPA_PLATFORM=offscreen` 下创建真正的
+  `StationTile`（gl / halcon 两个引擎，设置写临时 INI 不碰注册表）与 `StationPopOut`，喂 16 位 smd 例图，合成进入 / 移动 / 离开事件，直接读状态条胶囊的可见与文字并截格子图。
+  **照出一个缺陷**：`ElidedChip` 固定从右截，灰度值在句尾——格宽 460 / 360 / 243 时显示「底图 642×480 · x 320 y …」「底图 …」，值全被截掉（胶囊一离开图就收起，悬停提示也看不到全文）。
+  修法：`ElidedChip::setElideMode`（缺省仍截尾，顶栏 / 底栏 / 预览条等既有用法不变），工位格读数胶囊设 `Qt::ElideLeft`，窄了先丢「底图 W×H」前缀。
+  修后驱动程序 24 项全过：两个引擎与弹出窗口都「进图显示 / 写法同预览条 / 值 = 原图 GetGrayval（如 x 320 y 239 显示 187 原图 187）/ 离开收起」，
+  格宽 460 / 360 / 243 值都看得见（真字体下 243 宽显示「…39 · 灰度 197」）；删除格子（析构路径）不崩。离屏平台默认没字体、字画成方框，截图要设 `QT_QPA_FONTDIR`。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
+### 12:37 - 工位格读数：GL 补齐、窄接口与状态条（P2 / P3）
+- **修改文件**: `src/09界面/图像视图/GlImageView.h`、`GlImageView.cpp`、`ImageViewPort.h`、`ImageViewPorts.h`、`ImageViewPorts.cpp`、`src/09界面/运行画面/StationTile.h`、`StationTile.cpp`、
+  `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13 补「工位格读数」）
+- **修改类型**: 新增 / 修改（接口加一件）
+- **修改内容**: ① `GlImageView` 新信号 `cursorReadout(QString)`（与 HalconView 同名同形、同一写法，经 `ImagePyramid::readoutText`）：鼠标移动发、离开控件只报尺寸（新 `leaveEvent`）、
+  换帧 / 静态图 / 清空时鼠标还在图上就按光标位置重读（`refreshReadout`，没人接信号直接返回，对齐 HalconView）、同样的字不重发；
+  ② 窄接口加第八件 `ImageViewPort::setReadoutSink(回调)`：HalconView 适配器转发它现成的 `cursorReadout`（30 Hz 限速 + 尾沿 + 换帧重读），GL 适配器转发新信号；
+  以视图为连接上下文、再调一次是替换不叠加；③ `StationTile` 状态条件号左边加一块 `ElidedChip` 读数胶囊（会让路，窄格省略、不撑窗），鼠标进图显示、离开收起（事件过滤看进出），
+  次要文字色 + 等宽字体随主题；回调与事件过滤都经 `QPointer` 守胶囊（Qt 子部件按创建先后销毁，状态条比视图先死）。弹出窗口（`StationPopOut` 包的也是 StationTile）同样有读数。
+  **闸门**：全目标构建 0 error / 0 warning；全量 **1545 例 0 失败**（2 跳过，断言 34103）；变异 5 条全红（floor→四舍五入、不看在不在控件上、右边界差一、前缀写死、
+  读不到值照报——最后一条的本意分支单元用例够不着，是被三通道断言照出的）。实机（不动鼠标）：新构建 gl 引擎跑 5 分钟、halcon 引擎跑 20 秒，都干净退出、日志无 [ERROR] / [WARN]、注册表还原逐字一致；
+  **真鼠标悬停未做**——桌面控制申请被用户在对话框里拒绝，不绕开，另问用户。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
+### 12:12 - 工位格读数：金字塔出读数文字（P1）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`、`src/tests/TestTileGrid.cpp`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-29「补」→ 选「补上运行画面的读数」（运行画面工位格里两个引擎都不显示像素读数），方案确认「可以」：追加到 PR #8、完整写法、真鼠标验证。
+  动手前先同步 main（PR #9，合并 `7c95c74`，源码无交叠，只 DEVLOG 顶部冲突、按时间倒序穿插）。
+  本段新增纯函数 `ImagePyramid::readoutText(行, 列, 在控件上, 前缀)`：出字交给与 HalconView / 编辑器预览条同一个 `pixelReadoutText`，值读原图真值；
+  floor 取整（GL 视图像素占 [r, r+1)）；先比范围再取整（NaN、图外、行列恰等于高宽都只报尺寸，也避开越界浮点转整数）；不在控件上只报尺寸；无图空串。
+  先写桩跑出运行期红（12 条断言红），再实现转绿：TestTileGrid 15 例全过（断言 205），构建 0 error / 0 warning。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
+
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改
