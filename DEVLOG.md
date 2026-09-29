@@ -1,5 +1,24 @@
 # 开发记录
 
+## [2026-09-30]
+
+### 00:11 - 界面语言基础设施（P6a）
+- **修改文件**: `src/07适配层/I18n.h/.cpp`（新增）, `src/07适配层/AppSettings.h/.cpp`, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/10应用/main.cpp`,
+  `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestI18n.cpp`（新增）,
+  `resources/i18n/quartz_en.ts`（新增）, `resources/i18n/README.md`（新增）, `scripts/i18n.py`（新增）, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`（新增）
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: P6 第一段（设计 §1 P6a，裁定 P6-a / P6-b / P6-g / P6-h）。
+  ① 界面语言：`i18n::install`（中文什么都不装——保持今天的样子；英文装 `:/i18n/quartz_en.qm`；再装先卸；装不上照常用中文）、认得的语言与下拉名字（各用各自的写法）、认不出回落中文；
+  `AppSettings::language`（`ui/language`，缺省 zh）；主程序在任何窗口之前装译文，日志起来后记一笔；**切换重启生效**；
+  ② 构建：接 Qt LinguistTools，`resources/i18n/quartz_en.ts` 进库，lrelease 成 .qm 嵌进主程序与测试程序的资源；
+  ③ 系统设置对话框整页迁到 `tr()`（审计照旧中文），加「界面语言」一行（中文 / English，重启生效，改了记审计）；21 条英文译文；
+  ④ 流水线 `scripts/i18n.py`：update（lupdate + 同句复用）/ todo / fill / stats / check（C++ 词法：注释、原始字符串、括号调用链；审计 / 日志 / 行尾 skip 不算）/
+  wrap（按所在函数选 tr 或 translate）/ selftest；`resources/i18n/README.md` 写流水线用法与术语表；
+  ⑤ 设计文档 P6（裁定 P6-a … P6-i）。
+  闸门：先红 3 例 10 处；变异 7 条：6 条红，1 条等价（reset 里显式 removeTranslator——QTranslator 析构自己会摘掉，保留以示意图）；补一条「重置什么都不做」为红；check 在已迁范围 0 处；冒烟（离屏）：英文模式系统设置标题 / 语言行为英文、中文模式照旧，截图核过；
+  全目标构建 0 错误 0 警告；全量 1652 例 0 失败（36412 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 系统设置
+
 ## [2026-09-29]
 
 ### 23:46 - 改限对计算节点改规则的上下限（P5e-4）

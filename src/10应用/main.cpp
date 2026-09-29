@@ -76,6 +76,7 @@
 #include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
 #include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
+#include "I18n.h"    // 20260929 ZJH P6a：界面语言（建第一个窗口之前装译文）
 #include "ToolPluginAbi.h"
 #include "ToolRegistry.h"
 #include "Watchdog.h"
@@ -261,6 +262,10 @@ int main(int argc, char* argv[]) {
     // QMessageBox::critical。主题只影响 QSS/QPalette，不依赖 Paths/Logger/CrashGuard 任何一步，早到这里
     // 调没有先决条件；缺省 Dark（QSettings 键不存在或值非法时的兜底，Theme::applyFromSettings 内部处理）
     quartz::ui::Theme::instance().applyFromSettings();
+    // 20260929 ZJH P6a（设计 P6，裁定 P6-b / P6-h）：界面语言——任何窗口之前（含下面参数错误的那个对话框）装译文，之后不再换（切换重启生效）；
+    // 中文什么都不装。装不上照常用中文跑，日志起来之后记一笔
+    QString strI18nErr;
+    const bool bI18nOk = quartz::ui::i18n::install(quartz::ui::AppSettings::language(), &strI18nErr);
     const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
     if (!opt.bValid) { QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("参数错误：%1").arg(opt.strError)); return 1; }
     using namespace quartz::foundation;
@@ -284,6 +289,8 @@ int main(int argc, char* argv[]) {
     // 20260929 ZJH ③ 修复（TRIAL-PA-2）：返回值原来直接丢掉。起不来照旧不拦（产线照样能跑），窗口起来后当面说（见 showFullScreen 之后）
     const bool bLoggerOk = Logger::instance().start(logCfg, &strErr);
     const QString strLoggerErr = bLoggerOk ? QString() : strErr;   // strErr 后面还要复用，先抄下来
+    if (!bI18nOk) QZ_LOGW("main", strI18nErr);   // 20260929 ZJH P6a：界面译文没装上（程序照常用中文）
+    else QZ_LOGI("main", QStringLiteral("界面语言：%1").arg(quartz::ui::i18n::current()));
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));

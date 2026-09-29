@@ -53,6 +53,9 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
+    # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
+    ${QZ_ADAPTER_DIR}/I18n.h
+    ${QZ_ADAPTER_DIR}/I18n.cpp
     # 20260909 ZJH U1-d Task 5：本地试跑之后提示区那句话（整条写 OK/NG、「运行到此」只报事实）。原本是
     # FlowEditController.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）

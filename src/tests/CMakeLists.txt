@@ -320,6 +320,8 @@ add_executable(quartz_tests
     # 20260906 ZJH U1-a Task 1：主题引擎令牌表 + QSS 生成 + 深浅切换/持久化用例
     TestTheme.cpp
     TestAppSettings.cpp
+    # 20260929 ZJH P6a：界面语言——缺省中文、中文不装译文、英文装上后界面字是英文、译文文件没有没译完的条目
+    TestI18n.cpp
     # 20260906 ZJH U1-a Task 2：工具目录（类型名→中文名/类别/类别色）与检查项行生成（五列文本+行状态）用例，纯数据/纯函数
     TestToolCatalog.cpp
     TestCheckItemRows.cpp
@@ -574,6 +576,13 @@ target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doc
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来
 target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_RECIPES="${CMAKE_SOURCE_DIR}/recipes")
+# 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts，scripts/i18n.py 维护）——lrelease 成 .qm、嵌进测试程序的 :/i18n/（TestI18n 装它）；
+# 译文目录也编进来（TestI18n 查 .ts 里没有没译完的条目）
+find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
+qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts LRELEASE_TARGET quartz_tests_lrelease
+    QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n QM_FILES_OUTPUT_VARIABLE QZ_TEST_QM_FILES)
+qt_add_resources(quartz_tests "quartz_tests_i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${QZ_TEST_QM_FILES})
+target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_I18N="${CMAKE_SOURCE_DIR}/resources/i18n")
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH
