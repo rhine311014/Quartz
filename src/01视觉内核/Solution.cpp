@@ -383,3 +383,58 @@ QString Solution::freeCameraName(const QString& strPrefix) const {
     return QString();
 }
 }
+
+namespace quartz::vision {
+
+namespace {
+// 20260929 ZJH M9 C6d：审计里的摘要（旧 → 新），给人看的
+QString ioTriggerText(const QString& strDevice, int nLine, const QString& strEdge) {
+    return QStringLiteral("%1 线 %2 %3").arg(strDevice.isEmpty() ? QStringLiteral("（无设备）") : strDevice).arg(nLine)
+        .arg(strEdge == QStringLiteral("FallingEdge") ? QStringLiteral("下降沿") : QStringLiteral("上升沿"));
+}
+QString outputsText(const QString& strDevice, int nOkLine, int nNgLine, int nPulseMs) {
+    if (strDevice.isEmpty()) return QStringLiteral("（不出结果信号）");
+    return QStringLiteral("%1 OK 线 %2 / NG 线 %3 · %4 ms").arg(strDevice).arg(nOkLine).arg(nNgLine).arg(nPulseMs);
+}
+}
+
+// 20260929 ZJH M9 C6d：见头文件。三项一起比、一起记一条审计
+bool Solution::setStationIoTrigger(const QString& strStation, const QString& strDevice, int nLine, const QString& strEdge, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    if (nLine < 0) { if (pErr) *pErr = QStringLiteral("IO 输入线不得为负（当前 %1）").arg(nLine); return false; }
+    if (strEdge != QStringLiteral("RisingEdge") && strEdge != QStringLiteral("FallingEdge")) {
+        if (pErr) *pErr = QStringLiteral("IO 触发沿只认 RisingEdge / FallingEdge（当前 %1）").arg(strEdge);
+        return false;
+    }
+    if (pDef->strIoDevice == strDevice && pDef->nIoLine == nLine && pDef->strIoEdge == strEdge) return true;   // 没变
+    const QString strOld = ioTriggerText(pDef->strIoDevice, pDef->nIoLine, pDef->strIoEdge);
+    pDef->strIoDevice = strDevice;
+    pDef->nIoLine = nLine;
+    pDef->strIoEdge = strEdge;
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("工位 IO 触发 %1").arg(strStation), strOld, ioTriggerText(strDevice, nLine, strEdge));
+    return true;
+}
+
+// 20260929 ZJH M9 C6d：见头文件。设备为空 = 不出结果信号（存盘不写 outputs 段）；四项一起比、一起记一条审计
+bool Solution::setStationOutputs(const QString& strStation, const QString& strDevice, int nOkLine, int nNgLine, int nPulseMs, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    if (nOkLine < -1 || nNgLine < -1) {
+        if (pErr) *pErr = QStringLiteral("结果输出线只认 -1（不接）或非负（当前 OK %1 / NG %2）").arg(nOkLine).arg(nNgLine);
+        return false;
+    }
+    if (nPulseMs <= 0) { if (pErr) *pErr = QStringLiteral("结果脉冲宽度要大于 0 ms（当前 %1）").arg(nPulseMs); return false; }
+    if (pDef->strOutputDevice == strDevice && pDef->nOkLine == nOkLine && pDef->nNgLine == nNgLine && pDef->nOutputPulseMs == nPulseMs) return true;   // 没变
+    const QString strOld = outputsText(pDef->strOutputDevice, pDef->nOkLine, pDef->nNgLine, pDef->nOutputPulseMs);
+    pDef->strOutputDevice = strDevice;
+    pDef->nOkLine = nOkLine;
+    pDef->nNgLine = nNgLine;
+    pDef->nOutputPulseMs = nPulseMs;
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("工位结果输出 %1").arg(strStation), strOld, outputsText(strDevice, nOkLine, nNgLine, nPulseMs));
+    return true;
+}
+
+}

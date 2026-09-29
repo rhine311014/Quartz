@@ -69,6 +69,10 @@ public:
     bool setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr);
     bool setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr);
     bool setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr);
+    // 20260929 ZJH M9 C6d（设备窗口工位页）：工位的 IO 触发（设备、输入线、沿）与结果输出（设备、OK / NG 线、脉冲宽度）写回方案，同上：置脏、记审计、没变不动。
+    // 只查单字段（线号不为负 / 结果线只认 -1 或非负、沿只认两种、脉冲 > 0）；设备在不在由绑定预检（bindingProblem）查，线号超没超路数到装配期才知道（要开设备）
+    bool setStationIoTrigger(const QString& strStation, const QString& strDevice, int nLine, const QString& strEdge, QString* pErr);
+    bool setStationOutputs(const QString& strStation, const QString& strDevice, int nOkLine, int nNgLine, int nPulseMs, QString* pErr);
     // 20260929 ZJH M9 C4：工位与相机的绑定能不能装配——设备窗口「应用」前预检，口径与 SolutionAssembler::build 的拒绝条件一致
     // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
     // 共用一台相机的工位边沿 / 延时也必须一致（相机只有一份，build 会静默取第一个工位的值）。没问题返回空串，否则返回第一条问题的说明

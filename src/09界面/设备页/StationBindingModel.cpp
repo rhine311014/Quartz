@@ -32,6 +32,14 @@ QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution) {
         row.nTimeoutMs = d.nTriggerTimeoutMs;
         row.bFileSource = vision::frameSourceOf(d).kind != vision::FrameSourceKind::Camera;
         row.bRemote = d.strExecutor != QStringLiteral("local");
+        row.strIoDevice = d.strIoDevice;                                        // 20260929 ZJH M9 C6d：IO 触发与结果输出
+        row.nIoLine = d.nIoLine;
+        row.strIoEdge = d.strIoEdge;
+        row.strOutputDevice = d.strOutputDevice;
+        row.nOkLine = d.nOkLine;
+        row.nNgLine = d.nNgLine;
+        row.nPulseMs = d.nOutputPulseMs;
+        row.nCaptureSteps = static_cast<int>(d.vecCaptureSteps.size());          // 只读显示
         rows << row;
     }
     return rows;
@@ -51,6 +59,20 @@ QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindi
         pDef->strTriggerActivation = row.strActivation;
         pDef->nTriggerDelayUs = row.nDelayUs;
         pDef->nTriggerTimeoutMs = row.nTimeoutMs;
+        pDef->strIoDevice = row.strIoDevice;                                    // 20260929 ZJH M9 C6d
+        pDef->nIoLine = row.nIoLine;
+        pDef->strIoEdge = row.strIoEdge;
+        pDef->strOutputDevice = row.strOutputDevice;
+        pDef->nOkLine = row.nOkLine;
+        pDef->nNgLine = row.nNgLine;
+        pDef->nOutputPulseMs = row.nPulseMs;
+    }
+    // 20260929 ZJH M9 C6d：单字段（线号、沿、脉冲、延时、超时……）交给工位解析器——副本上的每个工位写成 JSON 再读一遍，读不回来就是有字段不合法。
+    // 与存盘后重开同一道关；也免得第 ② 步写到一半被某个写回接口拒掉，真方案只改了一半
+    for (const vision::StationDef& d : copy.stations) {
+        vision::StationDef check;
+        QString strErr;
+        if (!check.fromJson(d.toJson(), &strErr)) return strErr;
     }
     const QString strProblem = copy.bindingProblem();
     if (!strProblem.isEmpty()) return strProblem;
@@ -76,6 +98,17 @@ QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindi
         // 触发线是相机级属性：只改写进了 cameras 段的相机（没写进去的是缺省模拟相机，用不到触发线）
         if (!row.strCamera.isEmpty() && pSolution->cameras.contains(row.strCamera) && triggerLineOf(*pSolution, row.strCamera) != row.strTriggerLine) {
             if (!pSolution->setCameraTriggerLine(row.strCamera, row.strTriggerLine, &strErr)) return strErr;
+            ++nChanged;
+        }
+        // 20260929 ZJH M9 C6d：IO 触发与结果输出（各算一项）
+        pDef = pSolution->station(row.strStation);
+        if (pDef->strIoDevice != row.strIoDevice || pDef->nIoLine != row.nIoLine || pDef->strIoEdge != row.strIoEdge) {
+            if (!pSolution->setStationIoTrigger(row.strStation, row.strIoDevice, row.nIoLine, row.strIoEdge, &strErr)) return strErr;
+            ++nChanged;
+        }
+        pDef = pSolution->station(row.strStation);
+        if (pDef->strOutputDevice != row.strOutputDevice || pDef->nOkLine != row.nOkLine || pDef->nNgLine != row.nNgLine || pDef->nOutputPulseMs != row.nPulseMs) {
+            if (!pSolution->setStationOutputs(row.strStation, row.strOutputDevice, row.nOkLine, row.nNgLine, row.nPulseMs, &strErr)) return strErr;
             ++nChanged;
         }
     }

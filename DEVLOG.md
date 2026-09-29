@@ -2,6 +2,18 @@
 
 ## [2026-09-29]
 
+### 18:49 - 工位绑定带 IO 触发与结果输出（M9 C6d-1）
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestDeviceModels.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第四段的前一半（设计 §1「C6 细化」C6d）。C6b 只做了运行链路：界面上把触发改成 IO 触发后，设备 / 输入线没处填，绑定预检必然拒。
+  ① 方案两个写回接口 `setStationIoTrigger`（设备、输入线、沿）/ `setStationOutputs`（设备、OK 线、NG 线、脉冲）：只查单字段（线号不为负 / 结果线只认 -1 或非负、沿两种、脉冲 > 0），置脏、记审计（旧 → 新摘要），没变不动；
+  ② 绑定表行带上 IO 触发三项、结果输出四项与多帧采集步数（只读），取行 / 应用都走；
+  ③ 应用的预检加一道「副本上每个工位写成 JSON 再读一遍」——单字段不合法在预检就拒。原来预检只查交叉约束（bindingProblem），单字段要到第二步写回时才被拒，
+     真方案会改一半（C4b 起就有的缺口，这次一并补上，用例：线号能写、脉冲 0 写不进 → 方案一点不动）。
+  设计文档 §1 补 C6d 一段（工位表七列、IO 页、钩子与审计）。
+  闸门：先红 2 例 23 处；变异 muts_c6d1 16 条全红；全目标构建 0 错误 0 警告；全量 1606 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / 设备窗口接 IO
+
 ### 18:30 - 多帧采集编排与整链（M9 C6c-2）
 - **修改文件**: `src/03相机/FrameBuilder.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/tests/TestCapture.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改（先红后绿）

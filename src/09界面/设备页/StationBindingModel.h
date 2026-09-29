@@ -19,6 +19,15 @@ struct StationBindingRow {
     int                 nTimeoutMs = 500;                             // 软触发 / 硬触发等帧超时
     bool                bFileSource = false;                          // 文件 / 文件夹来源：不开相机、不能硬触发（界面据此提示）
     bool                bRemote = false;                              // 从机工位（executor 不是 local）：本机不装配，只读
+    // 20260929 ZJH M9 C6d：IO 触发与结果输出（工位级）；多帧采集步数只读显示（步骤本身在方案 JSON 里配）
+    QString             strIoDevice;                                  // IO 触发的设备（触发模式是 IO 触发时才用；空 = 没选）
+    int                 nIoLine = 0;                                  // IO 触发的输入线（0 起）
+    QString             strIoEdge = QStringLiteral("RisingEdge");     // IO 触发的沿
+    QString             strOutputDevice;                              // 结果输出设备（空 = 不出结果信号）
+    int                 nOkLine = -1;                                 // OK 脉冲线（-1 = 不接）
+    int                 nNgLine = -1;                                 // NG 脉冲线（-1 = 不接）
+    int                 nPulseMs = 50;                                // 结果脉冲宽度 ms
+    int                 nCaptureSteps = 0;                            // 多帧采集步数（0 = 单帧）
 };
 
 QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution);

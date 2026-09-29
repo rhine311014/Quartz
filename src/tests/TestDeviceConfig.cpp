@@ -339,3 +339,47 @@ TEST_CASE("M9 C6c 绑定校验：多帧采集只许外部触发的相机来源�
         strErr.toStdString());
     CHECK(s5.bindingProblem().contains(QStringLiteral("不能多帧采集")));
 }
+
+TEST_CASE("M9 C6d 方案写回：工位 IO 触发（设备 / 输入线 / 沿）与结果输出（设备 / OK、NG 线 / 脉冲）置脏；非法拒绝不动；没变不置脏；撤掉结果信号不写键") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("写回"));
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Software));
+    solution.clearDirty();
+    QString strErr;
+    REQUIRE_MESSAGE(solution.setStationIoTrigger(QStringLiteral("工位1"), QStringLiteral("IO1"), 3, QStringLiteral("FallingEdge"), &strErr), strErr.toStdString());
+    CHECK(solution.isDirty());
+    const StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef != nullptr);
+    CHECK(pDef->strIoDevice == QStringLiteral("IO1"));
+    CHECK(pDef->nIoLine == 3);
+    CHECK(pDef->strIoEdge == QStringLiteral("FallingEdge"));
+    solution.clearDirty();
+    REQUIRE(solution.setStationIoTrigger(QStringLiteral("工位1"), QStringLiteral("IO1"), 3, QStringLiteral("FallingEdge"), &strErr));   // 没变
+    CHECK_FALSE(solution.isDirty());
+    CHECK_FALSE(solution.setStationIoTrigger(QStringLiteral("工位1"), QStringLiteral("IO1"), -1, QStringLiteral("RisingEdge"), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(solution.setStationIoTrigger(QStringLiteral("工位1"), QStringLiteral("IO1"), 0, QStringLiteral("Both"), &strErr));
+    CHECK_FALSE(solution.setStationIoTrigger(QStringLiteral("没有这个工位"), QStringLiteral("IO1"), 0, QStringLiteral("RisingEdge"), &strErr));
+    CHECK(solution.station(QStringLiteral("工位1"))->nIoLine == 3);   // 拒绝时不动
+    CHECK_FALSE(solution.isDirty());
+    REQUIRE_MESSAGE(solution.setStationOutputs(QStringLiteral("工位1"), QStringLiteral("IO2"), 4, 5, 80, &strErr), strErr.toStdString());
+    CHECK(solution.isDirty());
+    pDef = solution.station(QStringLiteral("工位1"));
+    CHECK(pDef->strOutputDevice == QStringLiteral("IO2"));
+    CHECK(pDef->nOkLine == 4);
+    CHECK(pDef->nNgLine == 5);
+    CHECK(pDef->nOutputPulseMs == 80);
+    solution.clearDirty();
+    REQUIRE(solution.setStationOutputs(QStringLiteral("工位1"), QStringLiteral("IO2"), 4, 5, 80, &strErr));   // 没变
+    CHECK_FALSE(solution.isDirty());
+    CHECK_FALSE(solution.setStationOutputs(QStringLiteral("工位1"), QStringLiteral("IO2"), 4, 5, 0, &strErr));    // 脉冲 0
+    CHECK_FALSE(solution.setStationOutputs(QStringLiteral("工位1"), QStringLiteral("IO2"), -2, 5, 50, &strErr));   // OK 线 < -1
+    CHECK_FALSE(solution.setStationOutputs(QStringLiteral("工位1"), QStringLiteral("IO2"), 4, -2, 50, &strErr));   // NG 线 < -1
+    CHECK_FALSE(solution.setStationOutputs(QStringLiteral("没有这个工位"), QStringLiteral("IO2"), 4, 5, 50, &strErr));
+    CHECK(solution.station(QStringLiteral("工位1"))->nOutputPulseMs == 80);
+    CHECK(solution.station(QStringLiteral("工位1"))->nOkLine == 4);
+    CHECK_FALSE(solution.isDirty());
+    REQUIRE(solution.setStationOutputs(QStringLiteral("工位1"), QString(), -1, -1, 50, &strErr));   // 撤掉结果信号
+    CHECK(solution.isDirty());
+    CHECK(solution.station(QStringLiteral("工位1"))->strOutputDevice.isEmpty());
+    CHECK_FALSE(solution.station(QStringLiteral("工位1"))->toJson().contains(QStringLiteral("outputs")));
+}

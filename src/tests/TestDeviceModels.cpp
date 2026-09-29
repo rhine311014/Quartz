@@ -209,3 +209,78 @@ TEST_CASE("M9 C4b 设备窗口列哪些相机：cameras 段全部（没工位用
     CHECK_FALSE(lst.contains(QStringLiteral("Cam9")));
     CHECK(lst.size() == 3);
 }
+
+TEST_CASE("M9 C6d 绑定表带 IO 触发与结果输出：取行、应用写进方案并计数；指到方案里没有的 IO 设备预检不过；单字段不合法在预检就拒、真方案一点不动；采集步数只读") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("绑定 IO"));
+    QJsonObject dev;
+    dev.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    dev.insert(QStringLiteral("device"), QStringLiteral("sim"));
+    QJsonObject devices;
+    devices.insert(QStringLiteral("IO1"), dev);
+    solution.io.insert(QStringLiteral("devices"), devices);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Software));
+    StationDef cap = stationOf(QStringLiteral("工位2"), QStringLiteral("Cam2"), TriggerMode::Software);
+    cap.vecCaptureSteps.resize(3);
+    solution.stations.push_back(cap);
+    solution.clearDirty();
+    QVector<StationBindingRow> rows = bindingRowsOf(solution);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strIoDevice.isEmpty());
+    CHECK(rows[0].strOutputDevice.isEmpty());
+    CHECK(rows[0].nOkLine == -1);
+    CHECK(rows[0].nCaptureSteps == 0);
+    CHECK(rows[1].nCaptureSteps == 3);
+    rows[0].mode = TriggerMode::Io;
+    rows[0].strIoDevice = QStringLiteral("IO1");
+    rows[0].nIoLine = 2;
+    rows[0].strIoEdge = QStringLiteral("FallingEdge");
+    rows[0].strOutputDevice = QStringLiteral("IO1");
+    rows[0].nOkLine = 0;
+    rows[0].nNgLine = 1;
+    rows[0].nPulseMs = 30;
+    int nChanged = 0;
+    const QString strProblem = applyBindingRows(&solution, rows, &nChanged);
+    CHECK_MESSAGE(strProblem.isEmpty(), strProblem.toStdString());
+    CHECK(nChanged == 3);                                                  // 触发模式、IO 触发、结果输出各一项
+    CHECK(solution.isDirty());
+    const StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef != nullptr);
+    CHECK(pDef->trigger == TriggerMode::Io);
+    CHECK(pDef->strIoDevice == QStringLiteral("IO1"));
+    CHECK(pDef->nIoLine == 2);
+    CHECK(pDef->strIoEdge == QStringLiteral("FallingEdge"));
+    CHECK(pDef->strOutputDevice == QStringLiteral("IO1"));
+    CHECK(pDef->nOkLine == 0);
+    CHECK(pDef->nNgLine == 1);
+    CHECK(pDef->nOutputPulseMs == 30);
+    const QVector<StationBindingRow> back = bindingRowsOf(solution);       // 取回来的行带着刚写进去的值
+    REQUIRE(back.size() == 2);
+    CHECK(back[0].strIoDevice == QStringLiteral("IO1"));
+    CHECK(back[0].nIoLine == 2);
+    CHECK(back[0].strIoEdge == QStringLiteral("FallingEdge"));
+    CHECK(back[0].strOutputDevice == QStringLiteral("IO1"));
+    CHECK(back[0].nOkLine == 0);
+    CHECK(back[0].nNgLine == 1);
+    CHECK(back[0].nPulseMs == 30);
+    // 指到方案里没有的 IO 设备：预检不过，真方案不动
+    solution.clearDirty();
+    QVector<StationBindingRow> bad = bindingRowsOf(solution);
+    REQUIRE(bad.size() == 2);
+    bad[0].strIoDevice = QStringLiteral("IO9");
+    nChanged = -1;
+    CHECK(applyBindingRows(&solution, bad, &nChanged).contains(QStringLiteral("IO9")));
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+    // 单字段不合法（脉冲 0 ms）：预检就拒——不能等写回接口拒掉时，前面几项已经写进真方案了
+    QVector<StationBindingRow> bad2 = bindingRowsOf(solution);
+    REQUIRE(bad2.size() == 2);
+    bad2[0].nIoLine = 5;                                                   // 这一项本来写得进去
+    bad2[0].nPulseMs = 0;                                                  // 这一项写不进去
+    CHECK_FALSE(applyBindingRows(&solution, bad2, &nChanged).isEmpty());
+    CHECK_FALSE(solution.isDirty());
+    CHECK(solution.station(QStringLiteral("工位1"))->nIoLine == 2);
+    // 什么都没改：0 项、不置脏
+    CHECK(applyBindingRows(&solution, bindingRowsOf(solution), &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+}
