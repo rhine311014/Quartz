@@ -414,6 +414,18 @@ PluginCameraStats PluginCamera::stats() const {
     return st;   // 20260904 ZJH 五个原子量各自 load，不是同一瞬间的联合快照，但多线程读它绝不会崩或读到撕裂的数值
 }
 
+// 20260929 ZJH M9 C5：运行计数上提成接口——与 stats() 同一组原子量（任意线程可读，不碰插件句柄）
+bool PluginCamera::runCounters(CameraRunCounters* pOut) const {
+    if (!pOut) return false;
+    const PluginCameraStats st = stats();
+    pOut->nFrames      = st.nFrames;
+    pOut->nLostPacket  = st.nLostPacket;
+    pOut->nPoolStarved = st.nPoolStarved;
+    pOut->nSpscDropped = st.nSpscDropped;
+    pOut->nLastFrameUs = st.nLastFrameUs;
+    return true;
+}
+
 bool PluginCamera::isConnected() const {
     // 20260904 ZJH 直接转发：假插件的 bConnected 初值就是 false，open() 成功才置真，天然满足「未 open 返回假」，
     // 不需要在宿主这边再叠一层 m_bOpen 判断

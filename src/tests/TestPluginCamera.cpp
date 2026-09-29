@@ -4,6 +4,7 @@
 #include "FrameBuilder.h"       // 20260929 ZJH M9 C2：buildFrame
 #include "FrameQueue.h"         // 20260929 ZJH M9 C2：帧龄
 #include "PluginCamera.h"
+#include "SimCamera.h"            // 20260929 ZJH M9 C5：模拟相机不提供运行计数
 #include "Watchdog.h"           // 20260905 ZJH 终审修复波（I2）新用例：断言 Watchdog::instance().snapshot() 里有没有这台相机
 #include <algorithm>             // 20260905 ZJH std::any_of/std::find_if
 #include <cstring>               // 20260929 ZJH M9 C3：std::memset
@@ -420,4 +421,37 @@ TEST_CASE("M9 C4 打开相机重放配置时跳过触发延时（归工位触发
     REQUIRE(cam.getFeature(QStringLiteral("TriggerDelay"), &v, &strErr));
     CHECK(v.toDouble() == doctest::Approx(0.0));   // 没被写进去
     cam.close();
+}
+
+TEST_CASE("M9 C5 运行计数上提到接口：插件相机的 runCounters 与 stats 一致、连着；模拟相机不提供计数、恒连着") {
+    PluginCamera cam(fakeVtable(), fakeSpec());
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    RawFrame raw;
+    QElapsedTimer timer; timer.start();
+    int nGot = 0;
+    while (timer.elapsed() < 3000 && nGot < 2) {
+        if (cam.popRaw(&raw)) { cam.pool()->release(raw.pBlock); ++nGot; } else QThread::msleep(5);
+    }
+    cam.stopGrab();
+    REQUIRE(nGot == 2);
+    const ICamera& iface = cam;   // 走接口，不走 PluginCamera 自己的 stats()
+    CameraRunCounters rc;
+    REQUIRE(iface.runCounters(&rc));
+    const PluginCameraStats st = cam.stats();
+    CHECK(rc.nFrames == st.nFrames);
+    CHECK(rc.nFrames >= 2u);
+    CHECK(rc.nLostPacket == st.nLostPacket);
+    CHECK(rc.nPoolStarved == st.nPoolStarved);
+    CHECK(rc.nSpscDropped == st.nSpscDropped);
+    CHECK(rc.nLastFrameUs == st.nLastFrameUs);
+    CHECK(iface.isConnected());
+    cam.close();
+    CHECK_FALSE(iface.isConnected());
+    SimCameraConfig cfg;
+    SimCamera sim(cfg);
+    const ICamera& simIface = sim;
+    CHECK_FALSE(simIface.runCounters(&rc));
+    CHECK(simIface.isConnected());
 }

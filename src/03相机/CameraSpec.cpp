@@ -24,6 +24,11 @@ bool CameraSpec::isSim() const {
     return strBrand.isEmpty() || strBrand.compare(QStringLiteral("Sim"), Qt::CaseInsensitive) == 0;
 }
 
+bool CameraSpec::isGenICam() const {
+    // 20260929 ZJH M9 C5：品牌 GenICam（忽略大小写）= 内置通用 GenICam 相机，走 HALCON 采集接口，不找插件
+    return strBrand.compare(QStringLiteral("GenICam"), Qt::CaseInsensitive) == 0;
+}
+
 bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr) {
     // 20260905 ZJH 终审修复波（M5/⑥）：pOut 为空直接拒绝——不判的话函数末尾 "*pOut = std::move(spec);" 会
     // 解引用空指针，是本函数自己就能挡住的可避免崩溃，不该留给调用方去撞
@@ -47,6 +52,16 @@ bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSp
         const QJsonValue v = o.value(QStringLiteral("triggerLine"));
         if (!v.isString()) { if (pErr) *pErr = QStringLiteral("triggerLine 必须是字符串"); return false; }
         spec.strTriggerLine = v.toString();
+    }
+    // 20260929 ZJH M9 C5：通用 GenICam 相机的三个键（采集接口名、设备名、相机类型），同上：给了就必须是字符串，点名拒绝
+    const std::pair<const char*, QString*> genicamKeys[] = {
+        {"interface", &spec.strInterface}, {"device", &spec.strDevice}, {"cameraType", &spec.strCameraType}};
+    for (const auto& kv : genicamKeys) {
+        const QString strKey = QLatin1String(kv.first);
+        if (!o.contains(strKey)) continue;   // 缺键：保留结构体缺省（GenICamTL / 空 / default）
+        const QJsonValue v = o.value(strKey);
+        if (!v.isString()) { if (pErr) *pErr = QStringLiteral("%1 必须是字符串").arg(strKey); return false; }
+        *kv.second = v.toString();
     }
 
     // 20260904 ZJH poolBlocks：必须在 [1,64]（S2 设计 D-S2-4）。用 toInt(-1) 取值——JSON 类型不是数字时 Qt 静默退回

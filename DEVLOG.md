@@ -2,6 +2,25 @@
 
 ## [2026-09-29]
 
+### 15:45 - 通用 GenICam 相机本体（M9 C5a）
+- **修改文件**: `src/03相机/HalconAcqCamera.h/.cpp`（新增）, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestHalconAcqCamera.cpp`（新增）, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraSupervisor.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C5 第一段（裁定 M9-e，设计 §1「C5 细化」）——走 HALCON 采集接口的内置通用 GenICam 相机（猫头鹰 ⑥），这一段用 HALCON 自带的文件接口跑全链，不要硬件。
+  ① `HalconAcqCamera`：打开前先查 `hAcq<接口>.dll` 在不在（HALCON bin、程序目录、PATH），不在就明说「采集接口 X 没装」，不碰 HALCON（文档：缺依赖时系统会弹错误框，会把无人值守的产线卡在模态框上）；
+     开句柄 → 按固定顺序重放参数（触发四键跳过，归装配层，同插件相机）→ 定图幅建池：文件接口开句柄后报不准图幅，探一帧拿尺寸后**关了重开**（不吃掉第一张图），其余接口问 image_width / height / color_space / bits_per_channel；
+     取图线程每帧拷进池块：byte 单通道 → Mono8、uint2 → Mono16、byte 三通道 → RGB 平面，超块 / 别的类型丢帧计数、同一原因只警告一次；
+  ② 线程：HALCON 文档写明 set_framegrabber_param 跨线程要调用方自己同步、只有 do_abort_grab 可从别的线程调——取图、改参、读参共用一把句柄锁；控制线程拿锁前先「举手」（取图线程看到就让，QMutex 不公平）、
+     非文件接口再 do_abort_grab 打断挂着的取图（不然改参 / 软触发要等到取图超时，超时设成 1 s）；
+  ③ 文件接口没有任何触发参数：TriggerMode / Source / Activation / Delay 与 AcquisitionFrameRate 由本类模拟——连续模式按帧率定节拍（不许读盘空转），触发模式软触发一次放一帧；两个模拟键有参数描述（设备窗口可改帧率）；
+     其余接口透传，软触发执行 GenICam 命令节点 TriggerSoftware，参数描述取 `<名>_range / _values / _access`（GenICamTL 装好后按接口文档核写法）；
+  ④ 运行计数上提到 ICamera（`CameraRunCounters` + `runCounters()` + `isConnected()`）：原来只有插件相机有、装配层 dynamic_cast 取；装配层的统计与掉线判据改走接口，模拟相机的缺省实现就是原来那两条（恒连着、不提供计数）；
+  ⑤ `CameraSpec` 加 interface / device / cameraType 三个键（给了就必须是字符串，点名拒绝）与 `isGenICam()`（忽略大小写）；
+  ⑥ 真机用例（GenICamTL 装好后）挂在测试套件 genicam_real 下、缺省跳过（`-ts=genicam_real --no-skip`）；
+  ⑦ 变异照出的两处：重开时文件接口的模拟状态（帧率、触发模式）原来留着上一回的值，副本不再是唯一来源——改成重开先复位（像新接上的设备）再由副本重放写回；
+     整链上从没考过「连着但不出帧」的静默判据（装配层把最近出帧时刻接给监视器那根线，改动前同样照不出）——补一条整链用例：对假相机直接写 TriggerMode=On 造静默，3 s 后判掉线、重启、帧恢复。
+  闸门：先红 9 例 16 处；变异 muts_c5a 15 条首轮 13 红 2 活（上面 ⑦），补用例与修正后复跑 3 条（含新增「重开不复位」）全红；全目标构建 0 错误 0 警告；全量 1577 例 / 34551 断言全过（3 例跳过：2 例按环境、1 例 GenICam 真机套件缺省跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
+
 ### 14:57 - 设备窗口接进主程序（M9 C4b-2）
 - **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补裁定 M9-m 与 C5 细化）, `HANDOFF.md`
 - **修改类型**: 新增 / 修改（先红后绿）

@@ -26,6 +26,15 @@ struct FeatureInfo {
     QStringList lstEntries;         // 枚举项
 };
 
+// 20260929 ZJH M9 C5：相机的运行计数（与 PluginCameraStats 同一组数；上提成接口后插件相机、通用 GenICam 相机共用）
+struct CameraRunCounters {
+    quint64 nFrames = 0;        // 交出来的帧数
+    quint64 nLostPacket = 0;    // 累计丢包（只有网络相机有）
+    quint64 nPoolStarved = 0;   // 取不到池块而丢的帧
+    quint64 nSpscDropped = 0;   // 宿主队列满而丢的帧
+    qint64  nLastFrameUs = 0;   // 最近一帧的主机时刻；0 = 还没出过帧
+};
+
 // 20260903 ZJH SDK 回调线程交出的原始帧（spec §7.1）：像素已拷入池块，HImage 释放时归池
 struct RawFrame {
     foundation::ByteBlock* pBlock = nullptr;
@@ -78,6 +87,12 @@ public:
         if (pErr) *pErr = QStringLiteral("这台相机不提供参数描述");
         return false;
     }
+    // 20260929 ZJH M9 C5：运行计数（统计面板、掉线判据用）。只读原子量、任意线程可调——原来只有插件相机有
+    // （装配层 dynamic_cast 取 PluginCamera::stats），通用 GenICam 相机也有，上提成接口。模拟相机不提供：返回 false，装配层照旧按 Sim 处理
+    virtual bool runCounters(CameraRunCounters* pOut) const { (void)pOut; return false; }
+    // 20260929 ZJH M9 C5：连着没有（掉线判据用）。插件相机会问到 SDK 句柄——只在监视线程 / 控制线程调，collectStats 不许调
+    // （见其实现注释）。模拟相机恒真
+    virtual bool isConnected() const { return true; }
 };
 
 }

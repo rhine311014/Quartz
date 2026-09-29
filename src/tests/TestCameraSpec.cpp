@@ -88,3 +88,25 @@ TEST_CASE("M9 C4 参数下发顺序：像素格式 → 偏移归零 → 宽高 �
     plain.mapFeatures.insert(QStringLiteral("ExposureTime"), QStringLiteral("8000"));
     CHECK(orderText(plain) == QStringList{QStringLiteral("ExposureTime=8000"), QStringLiteral("Gain=2")});
 }
+
+TEST_CASE("M9 C5 通用 GenICam 相机段：品牌判断忽略大小写；接口 / 设备 / 相机类型的缺省与解析；类型不对点名拒绝") {
+    CameraSpec spec; QString strErr;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("G1"),
+        obj(R"({"brand":"genicam","serial":"SN1","interface":"File","device":"dev0","cameraType":"C:/img/a.png"})"), &spec, &strErr));
+    CHECK(spec.isGenICam());
+    CHECK_FALSE(spec.isSim());
+    CHECK(spec.strInterface == QStringLiteral("File"));
+    CHECK(spec.strDevice == QStringLiteral("dev0"));
+    CHECK(spec.strCameraType == QStringLiteral("C:/img/a.png"));
+    CameraSpec def;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("G2"), obj(R"({"brand":"GenICam"})"), &def, &strErr));
+    CHECK(def.strInterface == QStringLiteral("GenICamTL"));
+    CHECK(def.strDevice.isEmpty());
+    CHECK(def.strCameraType == QStringLiteral("default"));
+    CameraSpec bad;
+    CHECK_FALSE(CameraSpec::fromJson(QStringLiteral("G3"), obj(R"({"brand":"GenICam","interface":5})"), &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("interface")));
+    CameraSpec hik;
+    REQUIRE(CameraSpec::fromJson(QStringLiteral("C1"), obj(R"({"brand":"Hik"})"), &hik, &strErr));
+    CHECK_FALSE(hik.isGenICam());
+}

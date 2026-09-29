@@ -159,6 +159,9 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/CameraSpec.cpp
     ${QZ_CAMERA_DIR}/PluginCamera.h
     ${QZ_CAMERA_DIR}/PluginCamera.cpp
+    # 20260929 ZJH M9 C5：通用 GenICam 相机（内置，走 HALCON 采集接口），见设计 §1「C5 细化」
+    ${QZ_CAMERA_DIR}/HalconAcqCamera.h
+    ${QZ_CAMERA_DIR}/HalconAcqCamera.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h

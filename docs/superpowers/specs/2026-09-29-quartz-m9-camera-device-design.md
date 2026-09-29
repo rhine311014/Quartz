@@ -43,7 +43,8 @@
 `image_width / image_height` 是图的尺寸；`set_framegrabber_param` 会改句柄状态，**跨线程要调用方自己同步**，唯一例外是 `do_abort_grab` 可从别的线程调来打断挂着的取图。
 
 - **分两段**：C5a 相机本体与接口上提（`HalconAcqCamera` + 文件接口全链用例）；C5b 装配层接入（按品牌建它、统计 / 掉线判据走接口、设备窗口枚举并入）。
-- **配置**（`CameraSpec`，只在品牌 GenICam 时读）：`interface`（缺省 GenICamTL）、`device`（缺省用 serial）、`cameraType`（文件接口 = 路径；其余缺省 default）、`fps`（只给文件接口的连续模式定节拍，缺省 10）。
+- **配置**（`CameraSpec`，只在品牌 GenICam 时读）：`interface`（缺省 GenICamTL）、`device`（缺省用 serial）、`cameraType`（文件接口 = 路径；其余缺省 default）、`fps`（只给文件接口的连续模式定节拍，沿用 CameraSpec 的缺省 30；
+  文件接口下 `AcquisitionFrameRate` 由本类模拟，设备窗口里可在线改）。
 - **打开**：先查 `%HALCONROOT%\bin\x64-win64\hAcq<接口>.dll`（或 xl 版）在不在——不在就明说「采集接口 X 没装」，也避开 HALCON 文档提到的「缺依赖时系统弹错误框」；
   开句柄 → 按 `orderedFeatures` 重放参数 → 定图幅建池：接口报得出 `image_width / height` 就用；文件接口开句柄后未必报得出，探一帧拿到尺寸后**关了重开**（不吃掉第一张图）。
 - **取图线程**：连续模式——文件接口按 fps 定节拍（不然读盘空转），其它接口直接 `grab_image_async`；触发模式——文件接口等软触发信号，其它接口照常取（帧由相机侧触发产生）。
@@ -52,6 +53,9 @@
 - **触发**：文件接口自己模拟 TriggerMode / TriggerSource / TriggerActivation / TriggerDelay（记下来、软触发一次放一帧）；其它接口透传给相机，软触发执行 GenICam 命令节点 `TriggerSoftware`（接口装好后按 `hAcqGenICamTL.html` 核写法）。
 - **参数描述**：`<名>_range`（四元：最小 / 最大 / 步长 / 缺省）、`<名>_values`（枚举项）、`<名>_access`（有就用，没有当 rw）。
 - **运行计数上提到 ICamera**：帧数、丢包、池空、最近出帧时刻、是否连着——原来只有插件相机有，装配层靠 dynamic_cast 取；第三种相机进来改成接口，模拟相机不提供（装配层照旧按 Sim 处理）。
+- **待 GenICamTL 装好后按 `hAcqGenICamTL.html` 核**（本机现在只有文件接口的文档，下面四处是按 HALCON 通行写法先写的）：
+  ① `do_abort_grab` 的取值（现在写 "true"）；② 软触发写命令节点 `TriggerSoftware` 的取值（现在写 1）；③ `info_framegrabber(…, 'device')` 设备串的格式（现在按「键:值 | 键:值」取 device / model）；
+  ④ 参数读写属性的后缀名（现在试 `_access`，读不到当可写）。真机用例 `-ts=genicam_real --no-skip` 跑通即算核过。
 - **用例**（文件接口，不要硬件）：8 位 / 16 位 / 彩色三种图各自建帧、逐像素核对；软触发模拟（不触发不出帧，触发几次出几帧）；超尺寸帧丢弃计数；接口没装、路径不存在都打开失败并说明；
   取流中关流不挂；装配层按品牌建出它、工位跑出记录、统计有帧数；真机（GenICamTL 装好后）用 ASCII 选择器单独跑。
 

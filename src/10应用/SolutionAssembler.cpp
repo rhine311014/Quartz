@@ -646,17 +646,17 @@ void SolutionAssembler::attachSupervisor() {
     for (auto& kv : m_mapCameras) {
         const QString& strCam = kv.first;
         ICamera* pCamRaw = kv.second.get();
-        // 20260905 ZJH isConnected()/stats() 是 PluginCamera 独有的能力，不在 ICamera 接口上（同 collectStats()
-        // 用 dynamic_cast 的手法）；Sim 恒真、fnLastFrameUs 恒返回"现在"——监视器接的是同一套代码路径，
+        // 20260905 ZJH Sim 恒真、fnLastFrameUs 恒返回"现在"——监视器接的是同一套代码路径，
         // 只是对 Sim 相机形同虚设（判据永远算不出"掉线"），不用为 Sim 另开一条分支
-        PluginCamera* pPlugin = dynamic_cast<PluginCamera*>(pCamRaw);
-
+        // 20260929 ZJH M9 C5：连接状态与运行计数上提成 ICamera 的虚函数（原来是 PluginCamera 独有、这里 dynamic_cast 取），
+        // 通用 GenICam 相机走同一条路；模拟相机的缺省实现就是上面那两条（恒连着、不提供计数 → 报「现在」）
         SupervisedCamera sc;
         sc.strName = strCam;
-        sc.fnIsConnected = pPlugin ? std::function<bool()>([pPlugin] { return pPlugin->isConnected(); })
-                                    : std::function<bool()>([] { return true; });
-        sc.fnLastFrameUs = pPlugin ? std::function<qint64()>([pPlugin] { return pPlugin->stats().nLastFrameUs; })
-                                    : std::function<qint64()>([] { return foundation::nowUs(); });
+        sc.fnIsConnected = [pCamRaw] { return pCamRaw->isConnected(); };
+        sc.fnLastFrameUs = [pCamRaw] {
+            CameraRunCounters rc;
+            return pCamRaw->runCounters(&rc) ? rc.nLastFrameUs : foundation::nowUs();
+        };
 
         // 20260905 ZJH 触发模式取这台相机第一个消费工位的 def().trigger——同一台相机被多个工位共用时触发模式
         // 必须一致（build() 终审 I6 已经拒绝了不一致的情形），取第一个即可，同 startCameraLocked() 的既有手法
@@ -826,8 +826,8 @@ RuntimeStats SolutionAssembler::collectStats() {
             cs.strSerial = itRt->second.spec.strSerial;
         }
 
-        SimCamera*    pSim    = dynamic_cast<SimCamera*>(pRaw);
-        PluginCamera* pPlugin = pSim ? nullptr : dynamic_cast<PluginCamera*>(pRaw);
+        SimCamera* pSim = dynamic_cast<SimCamera*>(pRaw);
+        CameraRunCounters rc;   // 20260929 ZJH M9 C5：插件相机与通用 GenICam 相机都走接口（原来 dynamic_cast 取 PluginCamera::stats）
         quint64 nFramesNow = 0;
         if (pSim) {
             cs.strBrand = QStringLiteral("Sim");
@@ -835,13 +835,12 @@ RuntimeStats SolutionAssembler::collectStats() {
             nFramesNow  = pSim->framesProduced();
             cs.nFrames  = nFramesNow;
             cs.pool     = pSim->poolStats();
-        } else if (pPlugin) {
-            const PluginCameraStats pst = pPlugin->stats();
-            nFramesNow      = pst.nFrames;
-            cs.nFrames      = pst.nFrames;
-            cs.nLostPacket  = pst.nLostPacket;
-            cs.nPoolStarved = pst.nPoolStarved;
-            cs.nSpscDropped = pst.nSpscDropped;
+        } else if (pRaw->runCounters(&rc)) {
+            nFramesNow      = rc.nFrames;
+            cs.nFrames      = rc.nFrames;
+            cs.nLostPacket  = rc.nLostPacket;
+            cs.nPoolStarved = rc.nPoolStarved;
+            cs.nSpscDropped = rc.nSpscDropped;
             if (const auto pPool = pRaw->pool()) cs.pool = pPool->stats();   // 20260905 ZJH pool() 是 ICamera 接口本身的虚函数，不必再 dynamic_cast
             // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：build() 里 getFeature("Model") 填的型号，失败则留空
             if (itRt != m_mapRuntime.end()) cs.strModel = itRt->second.strModel;

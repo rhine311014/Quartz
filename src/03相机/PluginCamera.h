@@ -65,7 +65,8 @@ public:
     bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const override;   // 20260929 ZJH M9 C3
     void rememberFeature(const QString& strName, const QString& strValue) override;              // 20260929 ZJH M9 C4
     PluginCameraStats stats() const;
-    bool isConnected() const;
+    bool runCounters(CameraRunCounters* pOut) const override;   // 20260929 ZJH M9 C5：同 stats() 的一组原子量，走接口给装配层
+    bool isConnected() const override;   // 20260929 ZJH M9 C5：上提成 ICamera 的虚函数，行为不变（问插件句柄）
     // 20260904 ZJH 单消费者约束（Task 4 评审 M1）：AcquisitionWorker 运行期间只有它可以调 popRaw；
     // 控制线程只能在 stopGrab/close 把两条线程（厂商回调线程、采集线程）都 join 之后才可以调——此时
     // 采集线程已经不存在，控制线程是唯一消费者，不违反 SpscRingQueue「单生产者单消费者」的契约。
