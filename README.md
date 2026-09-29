@@ -33,18 +33,19 @@
 | `src/00工程底座/` | `quartz_foundation` | 有界队列、无锁环形队列、对象池、字节块池、线程宿主、日志、崩溃守卫、看门狗。不认识 HALCON |
 | `src/01视觉内核/abi/` | `quartz_abi.dll` | 跨 DLL 的契约：Frame、ITool、ParamSpec、结果表、上下文、注册表接口、插件指纹。主程序与全部算子 DLL 共用同一份 |
 | `src/01视觉内核/` | `quartz_vision` | 注册表、插件宿主、Flow、FlowEngine、工位与工位线程、方案、标定表 |
-| `src/02引擎/` | `quartz_vision` | HALCON 引擎、OpenCV 桥、推理引擎接口与 HALCON DL 实现 |
+| `src/02引擎/` | `quartz_vision` | HALCON 引擎：进程内初始化与自检、每工位线程预算、运行时与授权信息、FFT 优化数据（OpenCV 桥与推理引擎规划中，见该目录 README） |
 | `src/03相机/` | `quartz_vision` + `quartz_cam_<品牌>.dll` | 相机接口、C-ABI 宿主、模拟相机、海康插件，产物在 `plugins/cameras/` |
-| `src/04通信/` | `quartz_vision` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link |
+| `src/04通信/` | `quartz_comm` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link；算子看不见本库，只经 abi 的 `ICommAccess` 访问通信 |
 | `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/`。S1 五个：图像源、形状匹配、卡尺、找圆、判定；T1 新增七个：斑点（`Blob`，灰度阈值分割后按面积筛选计数）、浓淡检测（`Gray`，区域灰度统计量：均值/标准差/极值/极差）、拟合直线（`FitLine`，metrology 直线量测与参考角+容差判定）、几何运算（`GeoCalc`，点/线/圆两两之间距离/夹角/交点/垂距/同心度的纯数学度量）、一维码（`BarCode`，Code128/EAN/UPC 等条码解码）、二维码（`DataCode`，Data Matrix/QR/PDF417 等二维码解码）、OCR（`Ocr`，MLP/CNN 字符识别，含点阵字符闭运算与拒识剔除） |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
 | `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
 | `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案；`assets/` 训练产物不入库 |
-| `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
+| `src/07适配层/` | `quartz_ui` | 跨线程信号桥、记录视图、显示降频、本地试跑执行器与通信替身 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面（视图几何、HALCON 窗口、属性表模型、属性抽屉、窄栏、检查项面板）、工位页、设备页、标定页、系统页、向导、登录 |
-| `src/10应用/` | `quartz.exe` | main、组合根、无头模式、命令行 |
+| `src/10应用/` | `quartz.exe` | main（组合根）、方案与主从装配、无头与长跑、评测、结果落库与存图 |
+| `src/11宿主/` | `quartz_host.dll` | 给上位机加载的纯 C 接口：在上位机进程里装配一套内核，取结果与图像（说明见 `docs/SDK.md`） |
 | `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
 | `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
 | `docs/superpowers/plans/` | | 实施计划 |
@@ -77,7 +78,7 @@ cmake --build --preset debug --target quartz_tests
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 ```
 
-可执行文件与 DLL 落在 `build\Debug\`：`quartz.exe`、`quartz_tests.exe`、`quartz_abi.dll`、`Qt6Cored.dll`、`Qt6Guid.dll`、`Qt6Widgetsd.dll`（自动拷贝）、`platforms\qwindowsd.dll`（Qt 平台插件，缺了 GUI 起不来）、`plugins\tools\`（主程序的算子 DLL）、`testroot\plugins\tools\`（测试用的假插件）；静态库 `quartz_foundation.lib`、`quartz_vision.lib`、`quartz_ui.lib` 留在各自的 `build\src\<目录>\Debug\`，运行期不需要它们。
+可执行文件与 DLL 落在 `build\Debug\`：`quartz.exe`、`quartz_tests.exe`、`quartz_abi.dll`、`Qt6Cored.dll`、`Qt6Guid.dll`、`Qt6Widgetsd.dll`（自动拷贝）、`platforms\qwindowsd.dll`（Qt 平台插件，缺了 GUI 起不来）、`plugins\tools\`（主程序的算子 DLL）、`testroot\plugins\tools\`（测试用的假插件）；宿主接口 `quartz_host.dll` 与其示例 `quartz_host_probe.exe` 也在这里；静态库 `quartz_foundation.lib`、`quartz_vision.lib`、`quartz_comm.lib`、`quartz_ui.lib` 留在各自的 `build\src\<目录>\Debug\`，运行期不需要它们。
 
 支持两种过滤器，用途不同：
 

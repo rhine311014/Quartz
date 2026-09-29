@@ -8,9 +8,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
 namespace {
-abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, double dDef, double dMin, double dMax, const char* szTip = "") {
-    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef); s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip); return s;
-}
+// 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
 abi::ParamSpec integer(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup, int nDef, int nMin, int nMax, const char* szTip = "") {
     abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Int, nDef); s.varMin = nMin; s.varMax = nMax; s.strTip = QString::fromUtf8(szTip); return s;
 }

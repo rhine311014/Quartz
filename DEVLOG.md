@@ -2,6 +2,28 @@
 
 ## [2026-09-29]
 
+### 22:58 - 规范审查整改 P2-a：拆引擎、并重复
+- **修改文件**: `src/01视觉内核/FlowEngine.cpp`、`abi/CheckItem.h`；`src/06检测工具/00公共/PlcWordCodec.h`（新增）、`AssetLock.h`（新增）、`ToolHelpers.h`；
+  `07PLC读/PlcReadParams.h/.cpp`、`08PLC写/PlcWriteParams.h`、`08PLC写/CMakeLists.txt`；`02形状匹配/ShapeMatchTool.h/.cpp`、`ShapeMatchParams.cpp`；
+  `29差分比对/VariationCompareTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`；`35二值化`、`36图像运算`、`37图像变换`、
+  `38边缘图`、`39颜色提取`、`42去模糊` 的 `*Params.cpp`；`src/10应用/SolutionAssembler.h`；`README.md`、`src/02引擎/README.md`、`src/10应用/README.md`、
+  `src/11宿主/README.md`（新增）；用例 `TestToolCommon.cpp`（新增）、`TestSourceRules.cpp`、`TestShapeMatch.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 重构 + 新增 + 文档
+- **修改内容**: 整改方案第三阶段，只动结构与文档、判据不变。
+  ① **拆 FlowEngine::run**（近 780 行、十几个 lambda 共享二十来个局部变量）成文件内的 FlowRun 类：局部状态 → `m_` 成员，lambda → 成员函数，
+  processNode 按原有早退出口拆开（停用或只跑别的 → 不适用 → 没有可测 → 停止 → 截止 → 条件源没跑成 → 真跑），runRegion 按原注释 ①～⑥ 拆开。
+  脚本核对：原函数 243 条注释全部原样在新文件里；520 行代码里没对上原文的 109 行逐条确认是结构性改写。**变异**：调换「停用 / 不适用」两道出口、
+  删掉真跑后的基准继承，引擎相关 4 个用例文件分别红 1 / 9 条，还原后 80 条全绿（还原那一轮先因恢复了旧时间戳没重编而仍红，刷新时间戳重编后全绿）；
+  ② **重复助手收进 06/00公共**（header-only、不改 ABI）：`PlcWordCodec.h`——「PLC 写」不再编「PLC 读」的源文件，TestSourceRules 两条例外随之删除；
+  `AssetLock.h`——四个训练型算子共用的资产锁，**原来只有形状匹配那份把键规范化**，差分比对 / 灰度匹配 / 形变匹配照抄时漏了，合并后一律规范化；
+  `dbl()` 七份逐字相同的并进 ToolHelpers.h；超时码 9400 两处私有定义改用 `kErrOperatorTimeout`；
+  ③ **kUnlimited**：CheckItem.h 立「不限」哨兵常量（仍是 1e9），本文件先改用；全仓约 450 处替换归 P2-b；
+  ④ **README 对齐现状**：顶层目录表（04 实为 quartz_comm、02 / 07 描述、补 11宿主）、02引擎（原列四组不存在的文件）、10应用（原列不存在的
+  CompositionRoot、漏了主从 / 落库 / 评测）、11宿主（新写）；
+  ⑤ **LogThrottle 下沉留到 P2-b**：要改两个相机头文件的成员声明，设备线在改相机文件，按用户裁定推后（两条例外保留并注明）。
+  **闸门**：全目标构建 0 错误 0 警告；全量 1602 例 / 36927 断言全过（新增 TestToolCommon 3 例，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P2-a（引擎 / 检测工具公共件 / 文档）
+
 ### 22:37 - 规范审查整改 P1：告警盲区与源码规则
 - **修改文件**: 顶层 `CMakeLists.txt`（`QT_CC_WARNINGS`、`/w44062`）；`src/tests/TestSourceRules.cpp`（新增）、`src/tests/CMakeLists.txt`；
   `src/06检测工具/07PLC读/PlcReadParams.cpp` 与用例 `TestCommTools`（真缺陷）；收窄修复 59 个文件（00～10 各层与测试，含 `abi/PathExpand.h`、

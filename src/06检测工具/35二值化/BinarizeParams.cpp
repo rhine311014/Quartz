@@ -6,12 +6,7 @@
 
 namespace quartz::tools {
 namespace {
-abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
-                   double dDef, double dMin, double dMax, const char* szTip = "") {
-    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef);
-    s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip);
-    return s;
-}
+// 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
 // 20260918 ZJH 只在某一种阈值方式下显示的参数：与形状匹配的 scaleRange 同一套（strDependKey + lstShowWhen）。
 // 摆一堆当前用不上的参数，比少几个参数更让人不知所措
 abi::ParamSpec whenMethod(abi::ParamSpec s, std::initializer_list<const char*> lstMethods) {

@@ -210,8 +210,6 @@ TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的�
         // 而设备线正在改相机文件——按用户 09-29 裁定（高冲突的重构等设备线合入 main 后再做）归入 P2-b
         QStringLiteral("03相机/CameraSupervisor.h|LogThrottle.h"),
         QStringLiteral("03相机/PluginCamera.h|LogThrottle.h"),
-        // 插件互相依赖：08PLC写 用了 07PLC读 的参数类（PLC 字格式编解码）——待挪进 06/00公共
-        QStringLiteral("06检测工具/08PLC写/PlcWriteParams.h|../07PLC读/PlcReadParams.h"),
         // 界面直读主从内部件（主从状态条 / 状态文字）——待经 07 适配层转一道
         QStringLiteral("09界面/主从/LinkStatusStrip.h|LinkSession.h"),
         QStringLiteral("09界面/主从/LinkStatusStrip.h|PartAggregator.h"),
@@ -239,9 +237,8 @@ TEST_CASE("源码规则 规范审查 P1-3: 检测工具插件之间不互相编�
             if (strOther != strDir && strOther != QStringLiteral("00公共")) setFound.insert(strDir + QStringLiteral(" -> ") + strOther);
         }
     }
-    const QSet<QString> setAllowed = {
-        QStringLiteral("08PLC写 -> 07PLC读"),   // 编了 07PLC读 的参数类源文件——待挪进 06/00公共
-    };
+    // 20260929 ZJH 规范审查 P2-a：唯一一条存量（PLC 写编了 PLC 读的参数类源文件）已随编解码挪进 06/00公共 消掉，清单清空
+    const QSet<QString> setAllowed;
     checkAgainstExceptions(setFound, setAllowed, "插件互相编译");
 }
 

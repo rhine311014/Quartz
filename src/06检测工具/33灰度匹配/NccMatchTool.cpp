@@ -5,6 +5,7 @@
 #include "Overlay.h"
 #include "PathExpand.h"    // abi::resolveRecipePath
 #include "ToolHelpers.h"
+#include "AssetLock.h"     // 20260929 ZJH 规范审查 P2-a：assetLockFor（四个训练型算子共用）
 #include <QDir>
 #include <algorithm>
 #include <QFile>
@@ -24,16 +25,10 @@ constexpr double kPi = 3.14159265358979323846;
 // 20260928 ZJH HALCON 优化段 2：单帧查找上限。0 = 自动时按 10 s 兜底（与形状匹配 kAutoTimeoutMs 同值）；
 // 超时 HALCON 抛 H_ERR_TIMEOUT = 9400（HErrorDef.h，形状匹配 kErrTimeout 同一出处），按「未找到」处理
 constexpr Hlong  kAutoTimeoutMs = 10000;
-constexpr Herror kErrTimeout = 9400;
+// 20260929 ZJH 规范审查 P2-a：超时错误码改用 ToolHelpers.h 的 kErrOperatorTimeout（同一个 9400，原来三处各定义一份）
 // 与差分比对同一套：按资产基名互斥，不同节点/产品的模型互不相干
-std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
-    static std::mutex s_mtxRegistry;
-    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
-    std::lock_guard<std::mutex> guard(s_mtxRegistry);
-    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
-    if (!p) p = std::make_shared<std::mutex>();
-    return p;
-}
+// 20260929 ZJH 规范审查 P2-a：assetLockFor 挪到 06检测工具/00公共/AssetLock.h，四个训练型算子共用一份。原来这里照抄的那份
+// 没有把键规范化（形状匹配那份有：反斜杠 / 大小写 / a/./x 算同一个文件），同一份资产换种写法会拿到两把锁；合并后一并补上
 }   // namespace
 
 QString NccMatchTool::assetStem() const {
@@ -329,7 +324,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        if (e.ErrorCode() == kErrTimeout) {
+        if (e.ErrorCode() == kErrOperatorTimeout) {
             // 20260928 ZJH HALCON 优化段 2：超时是业务「未找到」，不是设备故障（与形状匹配裁定 R4 同一口径）。
             // 光说「超时」没用，按代价从大到小点名该动哪个钮：NCC 的查找代价主要是角度范围 × 位置数，层数少则位置多
             return finishNotFound(QStringLiteral("超时（%1 ms）——按代价排：角度范围过大（现 %2°），其次金字塔层数过少，再次搜索区过大")
