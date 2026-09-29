@@ -23,11 +23,12 @@ inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
             // 20260927 ZJH ④ J1 / J3 例外：引擎给跳过的节点判了不合格（停用的判定写了 ok=false、本件一个判定都没参与），
             // 那正是本件 NG 的原因——不出行的话，工位块是红的、表里却找不到一个字说为什么
             if (!vision::skippedButNg(nb.status, nb.bOk, nb.skipReason)) continue;   // 20260928 ZJH ④-r：与画布同一判据
-            vecErrors.push_back({nb.strNode, nb.strError, true});
+            vecErrors.push_back({nb.strNode, nb.strError, true, nb.status, nb.bOk});   // 20260929 ZJH 一个根因一行红：带状态与结论
             continue;
         }
         // 20260927 ZJH ④ 落空：条件跑成了（状态 Ok）却挂着原因，只能是引擎补的「同源条件都没放行，这一件一项都没检」——判定列写「未判」
-        vecErrors.push_back({nb.strNode, nb.strError, nb.nGate != 0 && nb.status == abi::ToolStatus::Ok});
+        // 20260929 ZJH 一个根因一行红：带上节点状态与结论——检查项表据此分「跑成了（原因是解释）/ 真失败」与「NG / 说明」
+        vecErrors.push_back({nb.strNode, nb.strError, nb.nGate != 0 && nb.status == abi::ToolStatus::Ok, nb.status, nb.bOk});
     }
     return vecErrors;
 }

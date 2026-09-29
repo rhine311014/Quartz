@@ -169,3 +169,23 @@ TEST_CASE("R5 底栏名单: 不超过两个全念，超过念前两个再报总�
           == QStringLiteral("甲、乙 等 4 个"));
     CHECK(briefNames({QStringLiteral("甲"), QStringLiteral("乙"), QStringLiteral("丙")}, 1) == QStringLiteral("甲 等 3 个"));
 }
+
+// 20260929 ZJH 一个根因一行红（先红后绿）：检查项表要分「跑成了（原因是解释）」与「真失败」、要按节点结论分「NG / 说明」——
+// nodeErrorsOf 必须把节点状态与结论原样带过去；原先只带名字与原因，表里只能一律画成红底「失败」
+TEST_CASE("一个根因一行红: nodeErrorsOf 带上节点状态与结论") {
+    DisplayPack pack;
+    pack.nodes = {
+        brief(QStringLiteral("找件"), abi::ToolStatus::Ok, QStringLiteral("未找到（minScore=0.5）"), 900, false),                   // 跑成了、判不合格
+        brief(QStringLiteral("匹配"), abi::ToolStatus::Ok, QStringLiteral("穴位容差 150 大于相邻穴间距的一半，按 120 算"), 900, true),   // 跑成了、合格只带提示
+        brief(QStringLiteral("卡尺"), abi::ToolStatus::NotFound, QStringLiteral("量不到边对（threshold=20）"), 300, false),
+        brief(QStringLiteral("找圆"), abi::ToolStatus::BadInput, QStringLiteral("没有输入图")),
+    };
+    const QVector<NodeError> vecErr = nodeErrorsOf(&pack);
+    REQUIRE(vecErr.size() == 4);
+    CHECK(vecErr[0].status == abi::ToolStatus::Ok);
+    CHECK_FALSE(vecErr[0].bNodeOk);
+    CHECK(vecErr[1].status == abi::ToolStatus::Ok);
+    CHECK(vecErr[1].bNodeOk);
+    CHECK(vecErr[2].status == abi::ToolStatus::NotFound);
+    CHECK(vecErr[3].status == abi::ToolStatus::BadInput);
+}

@@ -398,6 +398,7 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     itScore.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("scores"));
     itScore.dValue = dMinScore; itScore.dMin = m_params.scoreMin(); itScore.dMax = 1e9;
     itScore.bOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
+    itScore.strNote = cavity::scoreNote(dMinScore, nCount <= 0, m_params.minScore());   // 20260929 ZJH 一个根因一行红：缺值时说清为什么
     const abi::CheckItem itFilled = cavity::filledItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("filled")));
     const abi::CheckItem itOutside = cavity::outsideItem(a, abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("outside")));
     const bool bOk = itScore.bOk && itFilled.bOk && itOutside.bOk;   // S 的 ok = 分数 ∧ 有料穴数 ∧ 穴位外
@@ -415,7 +416,7 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
     // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
     QStringList lstHint;
-    if (nCount <= 0) lstHint << QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+    if (nCount <= 0) lstHint << cavity::notFoundText(m_params.minScore());   // 20260929 ZJH 与分数缺值说明同一处取
     if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
     ctx.strError = lstHint.join(QStringLiteral("；"));
     return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败

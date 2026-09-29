@@ -142,6 +142,20 @@ inline int firstFilled(const Assign& a) {
     return -1;
 }
 
+// 20260929 ZJH 一个根因一行红：「未找到」那一句。三个匹配的节点提示与「分数」缺值说明都从这里取——逐字相同，
+// 检查项表按「缺值项的说明出现在节点原因里」把分数收进「有料穴数」那一行（CheckItemRows.cpp 的 checkTableRows）
+inline QString notFoundText(double dMinScore) {
+    return QStringLiteral("未找到（minScore=%1）").arg(dMinScore);
+}
+
+// 20260929 ZJH 一个根因一行红：穴位模式「分数」缺值时的说明。一个都没找到 = 「未找到」那一句（与节点提示同一句：收进有料穴数那一行）；
+// 找到了但穴位里一个都没有（整盘偏出容差）= 另一句——它自己的原因，免得检查项表把不相干的提示（容差被钳住）拼到它名字上。
+// 分数不是缺值返回空串
+inline QString scoreNote(double dScore, bool bNothingFound, double dMinScore) {
+    if (!std::isnan(dScore)) return QString();
+    return bNothingFound ? notFoundText(dMinScore) : QStringLiteral("穴位里一个件都没有，没有分数可评");
+}
+
 // 20260928 ZJH 检查项「有料穴数」：值 = 有料的穴数，限 [穴位数, 穴位数]；有空穴时 note「空：2、5 号」（通过 = 值在限内，R9）
 inline abi::CheckItem filledItem(const Assign& a, const QString& strSource) {
     abi::CheckItem it;
