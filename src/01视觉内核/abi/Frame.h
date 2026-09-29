@@ -37,6 +37,9 @@ struct Frame {
     // 20260929 ZJH M9 C2（裁定 M9-a）：相机自己的时间戳（厂商纪元，海康 = nHostTimeStamp×1000）；0 = 来源没有（假相机 / SimCamera / 文件来源）。
     // 只追加在末尾：旧算子插件按旧布局读前面的字段不受影响。帧龄、过期、时延一律用 nTsUs，不用它
     qint64                nDeviceTsUs = 0;
+    // 20260929 ZJH M9 C6c：帧组——多帧采集工位一次触发拍 N 帧，合成一个 N 通道图放在 hoImage（拷过一份，不钉池块）；1 = 普通单帧。
+    // 只追加在末尾（同 nDeviceTsUs）：旧算子插件按旧布局读前面的字段不受影响。图像源按它的「帧序号」挑其中一帧
+    int                   nGroupFrames = 1;
 };
 using FramePtr = std::shared_ptr<const Frame>;
 

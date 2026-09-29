@@ -152,12 +152,28 @@ abi::ToolStatus ImageSourceTool::run(abi::ToolContext& ctx) {
     QString strSourceFile;   // 20260908 ZJH 本轮上屏的图来自哪个文件（文件/文件夹来源有值，相机为空），写进结果表供追溯
     try {
         HalconCpp::HImage img;
+        bool bWholeGroup = false;   // 20260929 ZJH M9 C6c：整组交下去时不转灰度（N 通道不是 RGB）
         if (bFromDisk) {
             if (!prepareImage(&img, &strSourceFile, &ctx.strError)) return abi::ToolStatus::Failed;   // 缺文件/空目录/读失败：节点红、原因进 strError，不崩
         } else {
-            img = pFrame->hoImage;
+            // 20260929 ZJH M9 C6c：多帧采集的组帧（N 帧合成的 N 通道图）按帧序号挑一帧；-1 = 整组原样交下去（多通道，不转灰度）
+            const int nIndex = m_params.frameIndex();
+            if (pFrame->nGroupFrames > 1) {
+                if (nIndex >= pFrame->nGroupFrames) {
+                    ctx.strError = QStringLiteral("帧序号 %1 超出这一组的 %2 帧（0 起）").arg(nIndex).arg(pFrame->nGroupFrames);
+                    return abi::ToolStatus::BadInput;
+                }
+                bWholeGroup = nIndex < 0;
+                img = bWholeGroup ? pFrame->hoImage : pFrame->hoImage.AccessChannel(nIndex + 1);   // HALCON 通道 1 起
+            } else {
+                if (nIndex > 0) {   // 单帧上要第 k 帧：多半是工位没配多帧采集，照单帧跑会拿错图
+                    ctx.strError = QStringLiteral("帧序号 %1 只对多帧采集工位有意义：这一帧是单帧（工位没配多帧采集？）").arg(nIndex);
+                    return abi::ToolStatus::BadInput;
+                }
+                img = pFrame->hoImage;
+            }
         }
-        if (m_params.toGray() && img.CountChannels() > 1) img = img.Rgb1ToGray();   // 20260903 ZJH 三通道转灰度；单通道原样引用，不拷贝
+        if (m_params.toGray() && !bWholeGroup && img.CountChannels() > 1) img = img.Rgb1ToGray();   // 20260903 ZJH 三通道转灰度；单通道原样引用，不拷贝
         table.setImage(ctx.strNode, QStringLiteral("image"), img);
         table.setScalar(ctx.strNode, QStringLiteral("width"), {static_cast<qlonglong>(img.Width())});
         table.setScalar(ctx.strNode, QStringLiteral("height"), {static_cast<qlonglong>(img.Height())});

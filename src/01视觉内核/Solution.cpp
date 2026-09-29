@@ -309,6 +309,25 @@ QString Solution::bindingProblem() const {
         if (d.trigger == TriggerMode::Hardware && frameSourceOf(d).kind != FrameSourceKind::Camera)
             return QStringLiteral("工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发").arg(d.strName);
     }
+    // 20260929 ZJH M9 C6c：多帧采集——一次触发拍一组，只许等外部触发的相机来源工位；这台相机不许别的工位共用（逐帧改参会搅乱它们）；光源设备要在方案里
+    for (const StationDef& d : stations) {
+        if (d.strExecutor != QStringLiteral("local") || d.vecCaptureSteps.isEmpty()) continue;
+        if (!waitsForTrigger(d.trigger)) return QStringLiteral("工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(d.strName);
+        if (frameSourceOf(d).kind != FrameSourceKind::Camera) return QStringLiteral("工位 %1：图像来源是文件 / 文件夹，不能多帧采集").arg(d.strName);
+        for (const StationDef& other : stations) {
+            if (&other == &d || other.strExecutor != QStringLiteral("local") || frameSourceOf(other).kind != FrameSourceKind::Camera) continue;
+            for (const QString& strCam : d.lstCameras) {
+                if (other.lstCameras.contains(strCam))
+                    return QStringLiteral("工位 %1：多帧采集的相机 %2 还被工位 %3 用着（逐帧改参会搅乱它）").arg(d.strName, strCam, other.strName);
+            }
+        }
+        for (const CaptureStep& step : d.vecCaptureSteps) {
+            for (auto it = step.mapLights.constBegin(); it != step.mapLights.constEnd(); ++it) {
+                const QString strDev = it.key().left(it.key().lastIndexOf(QLatin1Char(':')));
+                if (!lstIo.contains(strDev)) return QStringLiteral("工位 %1：多帧采集的光源设备 %2 不在方案的 IO 设备里").arg(d.strName, strDev);
+            }
+        }
+    }
     QMap<QString, const StationDef*> mapFirst;   // 相机名 → 第一个用它的相机来源工位
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local") || frameSourceOf(d).kind != FrameSourceKind::Camera) continue;   // 文件来源工位不开相机

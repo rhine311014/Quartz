@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 17:44 - 多帧采集配置、帧组与帧序号（M9 C6c-1）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/FramePoolPlan.h/.cpp`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestFramePoolPlan.cpp`, `src/tests/TestImageSource.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第三段的前一半（设计 §1「C6 细化」C6c 实现要点，总体计划 M9-T4）。
+  ① 工位 `capture.steps`（`CaptureStep`：相机参数 + 光源「设备:通道」→ 亮度 0–1000）：至少一步；步里拒结构 / 触发参数（不能逐帧切）；没配不写这个键；重解析不残留上一份的步骤；
+  ② 绑定校验：多帧采集只许等外部触发（软触发 / IO 触发）的相机来源工位，这台相机不许别的工位共用（逐帧改参会搅乱它们），光源设备要在方案 io.devices 里；
+  ③ `abi::Frame` 末尾追加 `nGroupFrames`（1 = 单帧；只追加，旧算子插件不受影响）；
+  ④ 帧账 `FramePoolInputs::nCaptureHold`：多帧采集收齐前在手的 N−1 帧记一行硬需求；
+  ⑤ 图像源加「帧序号」（缺省 0，-1 = 整组多通道，只在相机来源下显示）：组帧取第 k 帧、越界报错；-1 整组交下去不转灰度；单帧上 > 0 报错说清（多半是工位没配多帧采集）；存盘 / 读回带上；
+  ⑥ 顺带：一处先红阶段按下标取步骤没先判长度，Debug 版 Qt 越界弹断言框把测试进程挂住——补 REQUIRE；变异运行器加 240 s 超时（挂住记 HANG）；已知键表那行的行尾注释被补丁锚点挪错行，已归位。
+  闸门：先红 6 例 10 处；变异 muts_c6c1 25 条全红；全目标构建 0 错误 0 警告；全量 1600 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / 多帧采集
+
 ### 17:06 - 装配层接 IO：沿触发、结果脉冲、塔灯（M9 C6b-2）
 - **修改文件**: `src/03相机/TowerLight.h/.cpp`（新增）, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/11宿主/HostCore.cpp`, `src/00工程底座/Paths.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoAssembly.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改（先红后绿）

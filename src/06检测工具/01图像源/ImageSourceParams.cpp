@@ -77,7 +77,21 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         fps.strDependKey = QStringLiteral("source");
         fps.lstShowWhen = {QStringLiteral("file"), QStringLiteral("folder")};
         fps.strTip = QStringLiteral("文件/文件夹来源时工位内部节拍器的出帧频率（连续模式）；软触发模式忽略");
-        return QVector<abi::ParamSpec>{gray, src, file, fps};
+        // 20260929 ZJH M9 C6c：帧序号。多帧采集工位一次触发拍一组（N 帧合成一个多通道帧），这里挑第几帧（0 起）；-1 = 整组多通道
+        // （给要多通道输入的节点）。普通工位保持 0；> 0 放在单帧工位上会报错说清。只在相机来源下显示（文件 / 文件夹来源没有帧组）
+        abi::ParamSpec idx;
+        idx.strKey = QStringLiteral("frameIndex");
+        idx.strLabel = QStringLiteral("帧序号");
+        idx.tier = abi::ParamTier::Field;
+        idx.strGroup = QStringLiteral("采集");
+        idx.type = abi::ParamType::Int;
+        idx.varDefault = 0;
+        idx.varMin = -1;
+        idx.varMax = 63;
+        idx.strDependKey = QStringLiteral("source");
+        idx.lstShowWhen = {QStringLiteral("camera")};
+        idx.strTip = QStringLiteral("多帧采集工位：取这一组里的第几帧（0 起，-1 = 整组多通道）；普通工位保持 0");
+        return QVector<abi::ParamSpec>{gray, src, file, fps, idx};
     }();
     return s_vecSpecs;
 }
@@ -88,6 +102,7 @@ bool ImageSourceParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_source = sourceFromKey(checked.value(QStringLiteral("source")).toString());
     m_strImageFile = checked.value(QStringLiteral("imageFile")).toString();
     m_dFps = checked.value(QStringLiteral("fps")).toDouble();   // 20260909 ZJH validate 已按 [0.1,200] 钳过、缺键已填缺省 10
+    m_nFrameIndex = checked.value(QStringLiteral("frameIndex")).toInt();   // 20260929 ZJH M9 C6c：validate 已钳到 [-1,63]、缺键填 0
     return true;
 }
 void ImageSourceParams::toJson(QJsonObject& o) const {
@@ -95,6 +110,7 @@ void ImageSourceParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("source"), keyFromSource(m_source));
     o.insert(QStringLiteral("imageFile"), m_strImageFile);
     o.insert(QStringLiteral("fps"), m_dFps);
+    o.insert(QStringLiteral("frameIndex"), m_nFrameIndex);   // 20260929 ZJH M9 C6c
 }
 void ImageSourceParams::fromJson(const QJsonObject& o) {
     m_bToGray = o.value(QStringLiteral("toGray")).toBool(true);
@@ -104,5 +120,6 @@ void ImageSourceParams::fromJson(const QJsonObject& o) {
     // 20260909 ZJH 老方案没有 fps 键：回到缺省 10，与加这个参数之前的行为一致（那时装配器也是按 10 fps 之外的
     // 相机节拍在跑，这里只保证"缺键不会变成 0 fps"这条底线）
     m_dFps = o.value(QStringLiteral("fps")).toDouble(10.0);
+    m_nFrameIndex = o.value(QStringLiteral("frameIndex")).toInt(0);   // 20260929 ZJH M9 C6c：老方案没有这个键 = 第一帧（单帧工位就是那一帧）
 }
 }

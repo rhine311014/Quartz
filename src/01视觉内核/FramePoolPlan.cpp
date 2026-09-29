@@ -55,6 +55,11 @@ FramePoolPlan planFramePool(const FramePoolInputs& in, int nProvisioned) {
         addHolder(&plan, QStringLiteral("落盘出口在途（本相机上限）"), in.nPersistInFlight, true);
     }
 
+    if (in.nCaptureHold > 0) {
+        // 20260929 ZJH M9 C6c：多帧采集收齐一组之前，前 N−1 帧一直压在工位手里（第 N 帧算在「正在跑的那一轮」里）——硬需求：不够就一组都收不齐
+        addHolder(&plan, QStringLiteral("多帧采集收齐前在手"), in.nCaptureHold, true);
+    }
+
     return plan;
 }
 

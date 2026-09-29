@@ -1,4 +1,5 @@
 #include "Station.h"
+#include "CameraSpec.h"   // 20260929 ZJH M9 C6c：isStructuralFeature / isTriggerFeature（采集步里拒这两类参数）
 #include <QJsonArray>
 
 namespace quartz::vision {
@@ -39,7 +40,8 @@ bool waitsForTrigger(TriggerMode mode) {
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
                                            QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),
-                                           QStringLiteral("budgetMs"), QStringLiteral("outputs")};   // 20260929 ZJH M9 C6b：outputs 认识了，不再躺进 extra
+                                           QStringLiteral("budgetMs"), QStringLiteral("outputs"),   // 20260929 ZJH M9 C6b：outputs 认识了，不再躺进 extra
+                                           QStringLiteral("capture")};   // 20260929 ZJH M9 C6c：capture 认识了，不再躺进 extra
     strName = o.value(QStringLiteral("name")).toString();
     if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位缺 name"); return false; }
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));
@@ -88,6 +90,42 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
         if (nOkLine < -1 || nNgLine < -1) { if (pErr) *pErr = QStringLiteral("工位 %1：结果信号线号只认 -1（不接）或 ≥ 0").arg(strName); return false; }
         if (nOkLine < 0 && nNgLine < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：结果信号至少要接 OK 或 NG 一路").arg(strName); return false; }
         if (nOutputPulseMs <= 0) { if (pErr) *pErr = QStringLiteral("工位 %1：结果脉冲宽度要大于 0 ms（当前 %2）").arg(strName).arg(nOutputPulseMs); return false; }
+    }
+    // 20260929 ZJH M9 C6c：多帧采集（capture.steps；没有这个段 = 普通单帧）。与触发模式、相机共用的交叉约束在绑定校验与装配期查
+    vecCaptureSteps.clear();
+    if (o.contains(QStringLiteral("capture"))) {
+        const QJsonArray arrSteps = o.value(QStringLiteral("capture")).toObject().value(QStringLiteral("steps")).toArray();
+        if (arrSteps.isEmpty()) { if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集至少要一步（capture.steps）").arg(strName); return false; }
+        for (int i = 0; i < arrSteps.size(); ++i) {
+            const QJsonObject s = arrSteps.at(i).toObject();
+            CaptureStep step;
+            const QJsonObject feats = s.value(QStringLiteral("features")).toObject();
+            for (auto it = feats.constBegin(); it != feats.constEnd(); ++it) {
+                // 结构参数改负载（池只建一次）、触发参数归工位触发配置：都不能逐帧切
+                if (isStructuralFeature(it.key()) || isTriggerFeature(it.key())) {
+                    if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集第 %2 步的相机参数 %3 不能逐帧切换（结构 / 触发参数）").arg(strName).arg(i + 1).arg(it.key());
+                    return false;
+                }
+                step.mapFeatures.insert(it.key(), it.value().toVariant().toString());
+            }
+            const QJsonObject lights = s.value(QStringLiteral("lights")).toObject();
+            for (auto it = lights.constBegin(); it != lights.constEnd(); ++it) {
+                const int nColon = it.key().lastIndexOf(QLatin1Char(':'));   // 「设备:通道」
+                bool bOk = false;
+                const int nChannel = nColon > 0 ? it.key().mid(nColon + 1).toInt(&bOk) : -1;
+                if (nColon <= 0 || !bOk || nChannel < 0) {
+                    if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集第 %2 步的光源键 %3 要写成「设备:通道」").arg(strName).arg(i + 1).arg(it.key());
+                    return false;
+                }
+                const int nLevel = it.value().toInt(-1);
+                if (nLevel < 0 || nLevel > 1000) {
+                    if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集第 %2 步的光源 %3 亮度 %4 超出 0–1000").arg(strName).arg(i + 1).arg(it.key()).arg(nLevel);
+                    return false;
+                }
+                step.mapLights.insert(it.key(), nLevel);
+            }
+            vecCaptureSteps << step;
+        }
     }
     // 20260903 ZJH 终审 I5：心跳周期是可选键，方案里没写就用结构体默认值（2000 ms），不改变已有方案文件的语义。
     // 下界 100 ms 是硬拒绝而不是钳位：喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期在真实工位上一定是配错了，
@@ -146,6 +184,21 @@ QJsonObject StationDef::toJson() const {
         outs.insert(QStringLiteral("ngLine"), nNgLine);
         outs.insert(QStringLiteral("pulseMs"), nOutputPulseMs);
         o.insert(QStringLiteral("outputs"), outs);
+    }
+    // 20260929 ZJH M9 C6c：多帧采集只在配了时写出；相机参数存文本（同 cameras.features 的口径）
+    if (!vecCaptureSteps.isEmpty()) {
+        QJsonArray arrSteps;
+        for (const CaptureStep& step : vecCaptureSteps) {
+            QJsonObject s, feats, lights;
+            for (auto it = step.mapFeatures.constBegin(); it != step.mapFeatures.constEnd(); ++it) feats.insert(it.key(), it.value());
+            for (auto it = step.mapLights.constBegin(); it != step.mapLights.constEnd(); ++it) lights.insert(it.key(), it.value());
+            if (!feats.isEmpty()) s.insert(QStringLiteral("features"), feats);
+            if (!lights.isEmpty()) s.insert(QStringLiteral("lights"), lights);
+            arrSteps.push_back(s);
+        }
+        QJsonObject cap;
+        cap.insert(QStringLiteral("steps"), arrSteps);
+        o.insert(QStringLiteral("capture"), cap);
     }
     o.insert(QStringLiteral("flow"), flow.toJson());
     return o;

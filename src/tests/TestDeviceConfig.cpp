@@ -271,3 +271,71 @@ TEST_CASE("M9 C6b 绑定校验：IO 触发、结果信号、塔灯指到方案�
     s4.io.insert(QStringLiteral("tower"), tower);
     CHECK(s4.bindingProblem().contains(QStringLiteral("IO7")));
 }
+
+TEST_CASE("M9 C6c 工位多帧采集：capture.steps 读写（相机参数、光源「设备:通道」）、非法拒绝；没配就不写这个键") {
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(parseStation(R"({"name": "工位1", "cameras": ["Cam1"], "trigger": {"mode": "Software"},
+        "capture": {"steps": [{"features": {"ExposureTime": 2000}, "lights": {"IO1:0": 100}},
+                              {"features": {"ExposureTime": 5000, "Gain": "1.5"}, "lights": {"IO1:0": 500, "IO1:1": 0}},
+                              {"lights": {"IO1:0": 1000}}]},
+        "flow": {"nodes": [], "edges": []}})", &def, &strErr), strErr.toStdString());
+    REQUIRE(def.vecCaptureSteps.size() == 3);
+    CHECK(def.vecCaptureSteps[0].mapFeatures.value(QStringLiteral("ExposureTime")) == QStringLiteral("2000"));
+    CHECK(def.vecCaptureSteps[1].mapFeatures.value(QStringLiteral("Gain")) == QStringLiteral("1.5"));
+    CHECK(def.vecCaptureSteps[1].mapLights.value(QStringLiteral("IO1:1"), -1) == 0);
+    CHECK(def.vecCaptureSteps[2].mapFeatures.isEmpty());
+    CHECK(def.vecCaptureSteps[2].mapLights.value(QStringLiteral("IO1:0")) == 1000);
+    CHECK_FALSE(def.extra.contains(QStringLiteral("capture")));
+    StationDef back;
+    REQUIRE(back.fromJson(def.toJson(), &strErr));   // 往返
+    REQUIRE(back.vecCaptureSteps.size() == 3);
+    CHECK(back.vecCaptureSteps[1].mapLights.value(QStringLiteral("IO1:0")) == 500);
+    CHECK(back.vecCaptureSteps[0].mapFeatures.value(QStringLiteral("ExposureTime")) == QStringLiteral("2000"));
+    StationDef bad;
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "capture": {"steps": []}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "capture": {"steps": [{"features": {"Width": 1024}}]}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Width")));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "capture": {"steps": [{"features": {"TriggerMode": "On"}}]}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "capture": {"steps": [{"lights": {"IO1": 100}}]}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "capture": {"steps": [{"lights": {"IO1:0": 1001}}]}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    StationDef plain;
+    REQUIRE(parseStation(R"({"name": "工位2", "flow": {"nodes": [], "edges": []}})", &plain, &strErr));
+    CHECK(plain.vecCaptureSteps.isEmpty());
+    CHECK_FALSE(plain.toJson().contains(QStringLiteral("capture")));
+    // 同一个对象重新解析一份没配采集的：上一份的步骤不能残留（界面改完回写会走这条路）
+    REQUIRE(parseStation(R"({"name": "工位1", "flow": {"nodes": [], "edges": []}})", &def, &strErr));
+    CHECK(def.vecCaptureSteps.isEmpty());
+}
+
+TEST_CASE("M9 C6c 绑定校验：多帧采集只许外部触发的相机来源工位、相机不许共用、光源设备要在方案里") {
+    Solution sol;
+    QString strErr;
+    REQUIRE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "s",
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [{"name": "工位1", "cameras": ["Cam1"], "trigger": {"mode": "Software"},
+                      "capture": {"steps": [{"lights": {"IO1:0": 100}}, {"lights": {"IO1:0": 900}}]},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}},
+                     {"name": "工位2", "cameras": ["Cam2"], "trigger": {"mode": "Continuous"},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr));
+    CHECK(sol.bindingProblem().isEmpty());
+    Solution s2 = sol;
+    s2.stations[0].trigger = TriggerMode::Continuous;
+    CHECK(s2.bindingProblem().contains(QStringLiteral("多帧采集")));
+    Solution s3 = sol;
+    s3.stations[1].lstCameras = QStringList{QStringLiteral("Cam1")};   // 工位2 也用 Cam1
+    s3.stations[1].trigger = TriggerMode::Software;                     // 触发一致，排除别的判据
+    CHECK(s3.bindingProblem().contains(QStringLiteral("工位2")));
+    Solution s4 = sol;
+    REQUIRE(s4.stations[0].vecCaptureSteps.size() == 2);   // 先判长度再取下标：Debug 版 Qt 容器越界弹模态框、测试静默挂住
+    s4.stations[0].vecCaptureSteps[1].mapLights.insert(QStringLiteral("L9:0"), 5);
+    CHECK(s4.bindingProblem().contains(QStringLiteral("L9")));
+    // 文件来源的工位配了采集：没有相机可逐帧改参
+    Solution s5;
+    REQUIRE_MESSAGE(s5.fromJson(QJsonDocument::fromJson(R"({"name": "s",
+        "stations": [{"name": "工位1", "trigger": {"mode": "Software"},
+                      "capture": {"steps": [{"features": {"ExposureTime": 2000}}]},
+                      "flow": {"nodes": [{"name": "图像源", "type": "ImageSource", "params": {"source": "file", "imageFile": "a.bmp"}}], "edges": []}}]})").object(), &strErr),
+        strErr.toStdString());
+    CHECK(s5.bindingProblem().contains(QStringLiteral("不能多帧采集")));
+}

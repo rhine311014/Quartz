@@ -25,10 +25,13 @@ public:
     // 是因为「来源」本身就长在这个节点上：改成文件来源的那一刻，"多久出一帧"就是同一处该回答的问题，
     // 让用户在两个不同的界面各配一半才是真的反直觉
     double  fps() const { return m_dFps; }
+    // 20260929 ZJH M9 C6c：帧序号——多帧采集工位的组帧里取第几帧（0 起）；-1 = 整组多通道
+    int     frameIndex() const { return m_nFrameIndex; }
 private:
     bool    m_bToGray = true;
     Source  m_source = Source::Camera;
     QString m_strImageFile;
     double  m_dFps = 10.0;
+    int     m_nFrameIndex = 0;   // 20260929 ZJH M9 C6c
 };
 }

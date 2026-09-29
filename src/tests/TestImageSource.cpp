@@ -27,7 +27,7 @@ TEST_CASE("图像源: 灰度直通、RGB 转灰度、无帧 BadInput、load(save
     REQUIRE(pTool);
     CHECK(pTool->category() == "采集");
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」），少一个参数
-    CHECK(pTool->paramSpecs().size() == 4);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps
+    CHECK(pTool->paramSpecs().size() == 5);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps；20260929 ZJH M9 C6c：+ frameIndex
     CHECK(pTool->paramSpecs()[0].strKey == "toGray");
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Field);
     CHECK_FALSE(pTool->paramSpecs()[0].strGroup.isEmpty());
@@ -82,7 +82,8 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
     // 20260918 ZJH P2：pickImage 已删，键表少一项（顺序与 specs() 返回的列表逐字对应）
-    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps")});
+    // 20260929 ZJH M9 C6c：末尾加了 frameIndex（多帧采集取第几帧）
+    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps"), QStringLiteral("frameIndex")});
     const ParamSpec& src = pTool->paramSpecs()[1];
     CHECK(src.type == ParamType::Enum);
     CHECK(src.varDefault.toString() == "camera");
@@ -189,7 +190,7 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
     // 枚举补了 folder；folder 只是 source 的一个取值，不新增参数（第 5 个参数 fps 是 U1-e A 加的节拍器帧率，与本条无关）
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」）——
     // 4 个 = toGray + source + imageFile + fps
-    CHECK(pTool->paramSpecs().size() == 4);
+    CHECK(pTool->paramSpecs().size() == 5);   // 20260929 ZJH M9 C6c：+ frameIndex
     CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
 
     ParamSet ps;
@@ -359,4 +360,66 @@ TEST_CASE("图像源 09-16: 文件夹来源给文件路径也认、大写扩展�
     REQUIRE(pTool->applyParams(ps, &strErr));
     CHECK(pTool->run(ctx) == ToolStatus::Failed);
     CHECK(ctx.strError.contains(QStringLiteral("文件夹不存在")));
+}
+
+TEST_CASE("M9 C6c 图像源帧序号：组帧取第 k 帧、-1 取整组多通道、越界报错；单帧上 >0 报错说清，0 照常") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    REQUIRE(pTool->paramSpecs().size() == 5);
+    CHECK(pTool->paramSpecs()[4].strKey == "frameIndex");
+    HalconCpp::HImage c1, c2, c3;
+    c1.GenImageConst("byte", 32, 24);
+    c2.GenImageConst("byte", 32, 24);
+    c3.GenImageConst("byte", 32, 24);
+    c1 = c1.ScaleImage(0.0, 10.0);
+    c2 = c2.ScaleImage(0.0, 20.0);
+    c3 = c3.ScaleImage(0.0, 30.0);
+    auto pGroup = std::make_shared<Frame>();
+    pGroup->hoImage = c1.Compose3(c2, c3);
+    pGroup->nGroupFrames = 3;
+    auto runWith = [&](const std::shared_ptr<Frame>& pFrame, int nIndex, ResultTable* pTable, QString* pErr) {
+        ParamSet ps;
+        ps.set(QStringLiteral("frameIndex"), nIndex);
+        QString strErr;
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        RunContext rc; rc.frame = pFrame; rc.pTable = pTable;
+        ToolContext ctx(rc); ctx.strNode = "图像源";
+        const ToolStatus st = pTool->run(ctx);
+        if (pErr) *pErr = ctx.strError;
+        return st;
+    };
+    ResultTable t1;
+    QString strErr;
+    REQUIRE(runWith(pGroup, 1, &t1, &strErr) == ToolStatus::Ok);
+    CHECK(t1.image("图像源.image").CountChannels().L() == 1);
+    CHECK(static_cast<int>(t1.image("图像源.image").GetGrayval(0, 0).D()) == 20);   // 第 1 帧（0 起）
+    ResultTable t2;
+    REQUIRE(runWith(pGroup, -1, &t2, &strErr) == ToolStatus::Ok);
+    CHECK(t2.image("图像源.image").CountChannels().L() == 3);                       // 整组：不转灰度
+    ResultTable t3;
+    CHECK(runWith(pGroup, 3, &t3, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("超出")));
+    auto pSingle = std::make_shared<Frame>();
+    pSingle->hoImage.GenImageConst("byte", 32, 24);
+    ResultTable t4;
+    CHECK(runWith(pSingle, 1, &t4, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("单帧")));
+    ResultTable t5;
+    CHECK(runWith(pSingle, 0, &t5, &strErr) == ToolStatus::Ok);
+    // 存盘带上帧序号、读回来照样取那一帧（方案重开后多帧采集工位的图像源不能悄悄退回第 0 帧）
+    ParamSet ps2;
+    ps2.set(QStringLiteral("frameIndex"), 2);
+    REQUIRE(pTool->applyParams(ps2, &strErr));
+    QJsonObject o;
+    pTool->save(o);
+    CHECK(o.value(QStringLiteral("frameIndex")).toInt() == 2);
+    std::unique_ptr<ITool> pOther = registry.create("ImageSource");
+    REQUIRE(pOther);
+    pOther->load(o);
+    ResultTable t6;
+    RunContext rc6; rc6.frame = pGroup; rc6.pTable = &t6;
+    ToolContext ctx6(rc6); ctx6.strNode = "图像源";
+    REQUIRE(pOther->run(ctx6) == ToolStatus::Ok);
+    CHECK(static_cast<int>(t6.image("图像源.image").GetGrayval(0, 0).D()) == 30);   // 第 2 帧
 }

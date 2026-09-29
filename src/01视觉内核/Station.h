@@ -2,8 +2,10 @@
 #include "Flow.h"
 #include "FrameQueue.h"
 #include <QJsonObject>
+#include <QMap>      // 20260929 ZJH M9 C6c：CaptureStep
 #include <QString>
 #include <QStringList>
+#include <QVector>   // 20260929 ZJH M9 C6c：vecCaptureSteps
 
 namespace quartz::vision {
 
@@ -21,6 +23,13 @@ abi::TriggerSource triggerSourceOf(TriggerMode mode);
 // 20260929 ZJH M9 C6b：等外部「按一下」才出帧的模式——Software（软件 / 主机按）与 Io（IO 输入沿按）。运行器据此等触发、带超时，
 // 装配层据此把相机配成软触发、把工位的触发函数接到相机的 softTrigger。Comm 在装配期就被拒（通信触发还没接上），接上时再放进来
 bool waitsForTrigger(TriggerMode mode);
+
+// 20260929 ZJH M9 C6c（设计 §1「C6 细化」）：多帧采集的一步——这一步的相机参数（即时参数；结构 / 触发参数不能逐帧切，解析时拒）
+// 与光源（「设备:通道」→ 亮度 0–1000）。一次触发按步依次改参、设光源、软触发、收一帧，N 帧合成一个帧组跑一次流程
+struct CaptureStep {
+    QMap<QString, QString> mapFeatures;   // 相机参数名 → 值（文本，同 cameras.features 的口径）
+    QMap<QString, int>     mapLights;     // 「设备:通道」→ 亮度
+};
 
 // 20260903 ZJH 工位定义（spec §5.5）：名字、执行器（local 或 slave:<名字>）、相机列表、触发、队列、标定引用、流程；未知键保留
 struct StationDef {
@@ -42,6 +51,8 @@ struct StationDef {
     int         nOkLine = -1;                                           // -1 = 不接
     int         nNgLine = -1;
     int         nOutputPulseMs = 50;
+    // 20260929 ZJH M9 C6c：多帧采集（JSON capture.steps；空 = 普通单帧，没配就不写这个键）
+    QVector<CaptureStep> vecCaptureSteps;
     // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
     // 的耗时（取到帧就一路跑到发布记录才回到循环顶），周期定得比现场节拍短就会每轮 Warn、十轮升 Alarm，把真报警
     // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；
