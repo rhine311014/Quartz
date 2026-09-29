@@ -1,0 +1,246 @@
+// 20260929 ZJH M9 C6b（设计 §1「C6 细化」，先红后绿）：塔灯（三色 + 蜂鸣，报警压过运行 / 停机）；装配层接 IO——
+// IO 输入沿触发工位、每条记录按 OK / NG 打结果脉冲、塔灯跟着运行 / 停机 / 报警走、配错的 IO 在装配期就拒
+#include "CameraPluginHost.h"
+#include "HalconEngine.h"
+#include "IoDevice.h"
+#include "IoPluginHost.h"
+#include "PluginCamera.h"
+#include "PluginHost.h"
+#include "SolutionAssembler.h"
+#include "TowerLight.h"
+#include <doctest/doctest.h>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <QThread>
+#include <functional>
+#include <vector>
+
+using namespace quartz::vision;
+using quartz::app::SolutionAssembler;
+
+namespace {
+IoPluginHost& ioHost() {
+    static IoPluginHost s_host;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/io")); s_bLoaded = true; }
+    return s_host;
+}
+CameraPluginHost& camHost() {
+    static CameraPluginHost s_host;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")); s_bLoaded = true; }
+    return s_host;
+}
+ToolRegistry& registry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+bool waitUntil(const std::function<bool()>& fn, int nMs) {
+    QElapsedTimer t; t.start();
+    while (t.elapsed() < nMs) { if (fn()) return true; QThread::msleep(10); }
+    return fn();
+}
+bool outOn(IoDevice* pDev, int nLine) {
+    bool bOn = false;
+    QString strErr;
+    return pDev && pDev->readOutput(nLine, &bOn, &strErr) && bOn;
+}
+struct Records {
+    QMutex            mutex;
+    std::vector<bool> vecOk;
+    RecordPublisher publisher() {
+        return [this](const RunRecord& r) { QMutexLocker l(&mutex); vecOk.push_back(r.bOk); };
+    }
+    size_t count() { QMutexLocker l(&mutex); return vecOk.size(); }
+    bool okAt(size_t i) { QMutexLocker l(&mutex); return i < vecOk.size() && vecOk[i]; }
+};
+// 20260929 ZJH 方案：一台假相机 Cam1、一台假 IO「IO1」；工位1 由 IO1 输入 0 的上升沿触发，结果打 IO1 输出 3（OK）/ 4（NG）；
+// 塔灯接 IO1 输出 5 绿 / 6 黄 / 7 红。改动某一项的用例在拿到之后再改
+Solution ioSolution() {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "IO 整链",
+        "cameras": {"Cam1": {"brand": "Fake", "poolBlocks": 6}},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}},
+               "tower": {"device": "IO1", "green": 5, "yellow": 6, "red": 7}},
+        "stations": [{"name": "工位1", "cameras": ["Cam1"],
+                      "trigger": {"mode": "Io", "timeoutMs": 1000, "ioDevice": "IO1", "ioLine": 0, "ioEdge": "RisingEdge"},
+                      "outputs": {"device": "IO1", "okLine": 3, "ngLine": 4, "pulseMs": 400},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr),
+        strErr.toStdString());
+    return sol;
+}
+}
+
+TEST_CASE("M9 C6b 塔灯配置：空段 = 没配；配了设备一路都没接、线号小于 -1、没写设备都拒绝并说明") {
+    TowerLightConfig cfg;
+    QString strErr;
+    REQUIRE(TowerLightConfig::fromJson(QJsonObject(), &cfg, &strErr));
+    CHECK(cfg.strDevice.isEmpty());
+    QJsonObject o;
+    o.insert(QStringLiteral("device"), QStringLiteral("IO1"));
+    CHECK_FALSE(TowerLightConfig::fromJson(o, &cfg, &strErr));   // 一路都没接
+    o.insert(QStringLiteral("green"), -2);
+    CHECK_FALSE(TowerLightConfig::fromJson(o, &cfg, &strErr));
+    o.insert(QStringLiteral("green"), 5);
+    REQUIRE_MESSAGE(TowerLightConfig::fromJson(o, &cfg, &strErr), strErr.toStdString());
+    CHECK(cfg.nGreen == 5);
+    CHECK(cfg.nRed == -1);
+    QJsonObject noDev;
+    noDev.insert(QStringLiteral("green"), 5);
+    CHECK_FALSE(TowerLightConfig::fromJson(noDev, &cfg, &strErr));
+}
+
+TEST_CASE("M9 C6b 塔灯：停机黄、运行绿、报警红加蜂鸣且压过运行；多个报警来源全撤才回去；写不进只记下不崩") {
+    IoDevice dev(ioHost().vtableOf(QStringLiteral("Fake")), QStringLiteral("IO1"));
+    QString strErr;
+    REQUIRE_MESSAGE(dev.open(QStringLiteral("sim"), &strErr), strErr.toStdString());
+    TowerLightConfig cfg;
+    cfg.strDevice = QStringLiteral("IO1");
+    cfg.nGreen = 5; cfg.nYellow = 6; cfg.nRed = 7; cfg.nBuzzer = 2;
+    TowerLight tower(&dev, cfg);
+    CHECK(tower.state() == TowerLight::State::Idle);
+    CHECK(outOn(&dev, 6));
+    CHECK_FALSE(outOn(&dev, 5));
+    tower.setRunning(true);
+    CHECK(tower.state() == TowerLight::State::Running);
+    CHECK(outOn(&dev, 5));
+    CHECK_FALSE(outOn(&dev, 6));
+    CHECK_FALSE(outOn(&dev, 7));
+    tower.setAlarm(QStringLiteral("camera:Cam1"), true);
+    tower.setAlarm(QStringLiteral("alarm"), true);
+    CHECK(tower.state() == TowerLight::State::Alarm);
+    CHECK(outOn(&dev, 7));
+    CHECK(outOn(&dev, 2));
+    CHECK_FALSE(outOn(&dev, 5));
+    tower.setAlarm(QStringLiteral("camera:Cam1"), false);
+    CHECK(tower.state() == TowerLight::State::Alarm);   // 还有一个来源在
+    tower.setAlarm(QStringLiteral("alarm"), false);
+    CHECK(tower.state() == TowerLight::State::Running);
+    CHECK(outOn(&dev, 5));
+    CHECK_FALSE(outOn(&dev, 7));
+    CHECK_FALSE(outOn(&dev, 2));
+    CHECK(tower.lastError().isEmpty());
+    TowerLightConfig bad = cfg;
+    bad.nGreen = 20;   // 假设备只有 8 路输出
+    TowerLight towerBad(&dev, bad);
+    towerBad.setRunning(true);
+    CHECK_FALSE(towerBad.lastError().isEmpty());
+    dev.close();
+}
+
+TEST_CASE("M9 C6b 装配层接 IO：输入沿触发工位（沿不对不触发）、OK / NG 各打各的结果脉冲、塔灯随起停变") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Records rec;   // 回调写入目标声明在装配器之前
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    Solution sol = ioSolution();
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    IoDevice* pIo = assembler.ioDevice(QStringLiteral("IO1"));
+    REQUIRE(pIo != nullptr);
+    CHECK(outOn(pIo, 6));                  // 装配好、没起：停机黄
+    CHECK_FALSE(outOn(pIo, 5));
+    assembler.setPublisher(rec.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    CHECK(outOn(pIo, 5));                  // 运行绿
+    CHECK_FALSE(outOn(pIo, 6));
+    REQUIRE(pIo->writeOutput(0, true, &strErr));    // 回环：输入 0 上升沿 → 工位1 触发一次
+    REQUIRE(waitUntil([&] { return rec.count() >= 1; }, 3000));
+    CHECK(rec.okAt(0));
+    CHECK(waitUntil([&] { return outOn(pIo, 3); }, 300));   // OK 脉冲（400 ms 宽）
+    CHECK_FALSE(outOn(pIo, 4));
+    REQUIRE(pIo->writeOutput(0, false, &strErr));   // 下降沿：这个工位只认上升沿
+    QThread::msleep(400);
+    CHECK(rec.count() == 1);
+    QThread::msleep(300);                           // 等 OK 脉冲落下
+    CHECK_FALSE(outOn(pIo, 3));
+    StationRunner* pRunner = assembler.runner(QStringLiteral("工位1"));
+    REQUIRE(pRunner != nullptr);
+    REQUIRE(pRunner->setParam(QStringLiteral("模板"), QStringLiteral("simulateFail"), true, &strErr));
+    REQUIRE(pIo->writeOutput(0, true, &strErr));
+    REQUIRE(waitUntil([&] { return rec.count() >= 2; }, 3000));
+    CHECK_FALSE(rec.okAt(1));
+    CHECK(waitUntil([&] { return outOn(pIo, 4); }, 300));   // NG 脉冲
+    CHECK_FALSE(outOn(pIo, 3));
+    assembler.stopAll();
+    CHECK(outOn(pIo, 6));                  // 停机黄
+    CHECK_FALSE(outOn(pIo, 5));
+}
+
+TEST_CASE("M9 C6b 塔灯报警：相机掉线变红、重连回绿；组合根转来的报警同样压过运行") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    Solution sol = ioSolution();
+    sol.stations[0].trigger = TriggerMode::Continuous;   // 连续工位：掉线判据走得最快（isConnected 转假就判）
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    IoDevice* pIo = assembler.ioDevice(QStringLiteral("IO1"));
+    REQUIRE(pIo != nullptr);
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    CHECK(outOn(pIo, 5));
+    assembler.setTowerAlarm(QStringLiteral("alarm"), true);
+    CHECK(outOn(pIo, 7));
+    CHECK_FALSE(outOn(pIo, 5));
+    assembler.setTowerAlarm(QStringLiteral("alarm"), false);
+    CHECK(outOn(pIo, 5));
+    auto* pCam = dynamic_cast<PluginCamera*>(assembler.camera(QStringLiteral("Cam1")));
+    REQUIRE(pCam != nullptr);
+    REQUIRE(pCam->setFeature(QStringLiteral("Disconnect"), QStringLiteral("1"), &strErr));
+    CHECK(waitUntil([&] { return outOn(pIo, 7); }, 4000));     // 监视器判掉线 → 红
+    REQUIRE(pCam->setFeature(QStringLiteral("Reconnect"), QStringLiteral("1"), &strErr));
+    CHECK(waitUntil([&] { return outOn(pIo, 5) && !outOn(pIo, 7); }, 12000));   // 重连成功 → 回绿
+    assembler.stopAll();
+    // 外部报警还在的时候重装配（换型、设备窗口重建）：新建的塔灯一上来就要是红的，不能等下一次报警变化
+    assembler.setTowerAlarm(QStringLiteral("alarm"), true);
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    IoDevice* pIo2 = assembler.ioDevice(QStringLiteral("IO1"));
+    REQUIRE(pIo2 != nullptr);
+    CHECK(outOn(pIo2, 7));
+    CHECK_FALSE(outOn(pIo2, 6));
+    assembler.setTowerAlarm(QStringLiteral("alarm"), false);
+    CHECK(outOn(pIo2, 6));   // 撤了：停机黄
+}
+
+TEST_CASE("M9 C6b 装配期拒绝配错的 IO：没 IO 插件宿主、设备不在方案里、输入 / 输出线号超出路数、塔灯线号超出，都点名") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    QString strErr;
+    {
+        SolutionAssembler assembler(registry(), &camHost());   // 没给 IO 宿主
+        Solution sol = ioSolution();
+        CHECK_FALSE(assembler.build(sol, camTemplate, &strErr));
+        CHECK(strErr.contains(QStringLiteral("IO 插件")));
+    }
+    auto expectFail = [&](const std::function<void(Solution&)>& fnEdit, const char* szNeedle) {
+        SolutionAssembler assembler(registry(), &camHost());
+        assembler.setIoHost(&ioHost());
+        Solution sol = ioSolution();
+        fnEdit(sol);
+        strErr.clear();
+        CHECK_FALSE(assembler.build(sol, camTemplate, &strErr));
+        INFO(strErr.toStdString());
+        CHECK(strErr.contains(QString::fromUtf8(szNeedle)));
+    };
+    expectFail([](Solution& s) { s.stations[0].strIoDevice = QStringLiteral("IO9"); }, "IO9");
+    expectFail([](Solution& s) { s.stations[0].nIoLine = 99; }, "99");
+    expectFail([](Solution& s) { s.stations[0].nOkLine = 88; }, "88");
+    expectFail([](Solution& s) { s.stations[0].strOutputDevice = QStringLiteral("IO8"); }, "IO8");
+    expectFail([](Solution& s) {
+        QJsonObject tower = s.io.value(QStringLiteral("tower")).toObject();
+        tower.insert(QStringLiteral("red"), 77);
+        s.io.insert(QStringLiteral("tower"), tower);
+    }, "77");
+}

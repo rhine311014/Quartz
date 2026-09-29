@@ -52,7 +52,8 @@ constexpr qint64 kFpsWindowUs = 10'000'000;
 
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginHost* pCamHost)
     : m_registry(registry), m_pCamHost(pCamHost) {}
-SolutionAssembler::~SolutionAssembler() { stopAll(); }
+// 20260929 ZJH M9 C6b：停机之后先关 IO 设备——关会等插件回调线程退出，之后成员析构（工位先死）时不会再有输入沿去摸工位
+SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); }
 
 int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, int nPersistInFlight) {
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
@@ -125,6 +126,9 @@ void SolutionAssembler::resetContainers() {
     // 节拍线程下一次推帧就是往已析构的队列里写。正常路径上 stopAll() 早已停过它们（stop() 幂等，这里再停一次
     // 只是几次原子读），这一句是给"build() 失败回滚"这类没走 stopAll 的路径兜底的
     for (auto& kv : m_mapClocks) kv.second->stop();
+    // 20260929 ZJH M9 C6b：塔灯先放、IO 设备先关——关会等插件回调线程退出，之后不会再有输入沿去摸下面要清的工位
+    m_pTower.reset();
+    closeIoDevices();
     // 20260913 ZJH M4-P4：通道停掉**并清空**。与节拍器同一个理由——build() 失败回滚这类没走 stopAll
     // 的路径，不停的话会留下一条监听着端口、连着 PLC 的通道，下一次 build 重建同名从站时撞端口占用。
     // 用 clear() 不是 stopAll()：本函数的语义是「回到从未 build 过」，只停不清会让 channelNames()
@@ -135,6 +139,8 @@ void SolutionAssembler::resetContainers() {
     m_vecRunners.clear();
     m_mapFanout.clear();
     m_mapClocks.clear();   // 20260909 ZJH 排在 m_vecRunners.clear() 之后：上一句已经把它们停干净，此刻谁先析构都安全
+    m_mapIoTriggers.clear();   // 20260929 ZJH M9 C6b
+    m_mapIo.clear();           // 20260929 ZJH M9 C6b：排在工位之后——工位的发布包装裸捕获了设备指针
 }
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
@@ -163,6 +169,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             return false;
         }
     }
+    // 20260929 ZJH M9 C6b：IO 设备先于工位建好——工位的 IO 触发与结果信号要指到它们；配错在这里就失败并点名
+    if (!buildIoDevices(solution, pErr)) return false;
     // 20260913 ZJH HC1-T4：全部相机像素池的累计字节数，每开完一台就加上去并比对闸门，见下面那段检查
     quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
@@ -184,6 +192,32 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             return false;
         }
         auto pRunner = std::make_unique<StationRunner>(def, m_registry, nThreads);
+        // 20260929 ZJH M9 C6b：IO 触发与结果信号——设备要装配了、线号在路数内；IO 触发登记（设备, 输入线）→ 这个工位
+        if (def.trigger == TriggerMode::Io) {
+            IoDevice* pIo = ioDevice(def.strIoDevice);
+            if (!pIo) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：IO 触发指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strIoDevice);
+                return false;
+            }
+            if (def.nIoLine >= pIo->inputCount()) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：IO 输入线 %2 超出 IO 设备 %3 的输入路数 %4").arg(def.strName).arg(def.nIoLine).arg(def.strIoDevice).arg(pIo->inputCount());
+                return false;
+            }
+            m_mapIoTriggers[qMakePair(def.strIoDevice, def.nIoLine)].push_back({pRunner.get(), def.strIoEdge == QStringLiteral("RisingEdge")});
+        }
+        if (!def.strOutputDevice.isEmpty()) {
+            IoDevice* pOut = ioDevice(def.strOutputDevice);
+            if (!pOut) {
+                if (pErr) *pErr = QStringLiteral("工位 %1：结果信号指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strOutputDevice);
+                return false;
+            }
+            for (const int nLine : {def.nOkLine, def.nNgLine}) {
+                if (nLine >= pOut->outputCount()) {
+                    if (pErr) *pErr = QStringLiteral("工位 %1：结果信号输出 %2 超出 IO 设备 %3 的输出路数 %4").arg(def.strName).arg(nLine).arg(def.strOutputDevice).arg(pOut->outputCount());
+                    return false;
+                }
+            }
+        }
         // 20260909 ZJH U1-e A（设计 §3.4，用户 09-09 决策 E1）：这一站的图**到底从哪来**，以流程里的图像源
         // 节点为准。U1-d 给图像源加了「来源」之后，"图从哪来"事实上有了两套说法：装配器按方案 cameras 段开
         // 相机当节拍，图像源节点又自己去读盘上的图——重叠的结果就是模拟相机白跑（开着、取着流、占着池块），
@@ -464,6 +498,13 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                               .arg(nPoolBytesTotal / 1048576)
                               .arg(m_nMemoryBudgetBytes / 1048576)
                               .arg(m_nMemoryBudgetBytes > 0 ? nPoolBytesTotal * 100 / m_nMemoryBudgetBytes : quint64{0}));
+    // 20260929 ZJH M9 C6b：IO 输入沿接到等它的工位（插件线程上回调；这条线程是这些工位唯一的触发来源，满足插件相机「一条触发线程」的约束）
+    for (auto& kv : m_mapIo) {
+        const QString strDev = kv.first;
+        kv.second->setEdgeHandler([this, strDev](int nLine, bool bRising, qint64) { onIoEdge(strDev, nLine, bRising); });
+    }
+    // 20260929 ZJH M9 C6b：先把发布包装装上（落盘出口、结果信号）——组合根没设回调时结果脉冲照样出；组合根随后 setPublisher 会换掉
+    setPublisher(RecordPublisher{});
     guard.dismiss();   // 20260903 ZJH 走到这里说明全部工位都装配成功，容器保留，不回滚
     return true;
 }
@@ -609,6 +650,7 @@ bool SolutionAssembler::startAll(QString* pErr) {
         }
     }
     m_bStarted = true;
+    if (m_pTower) m_pTower->setRunning(true);   // 20260929 ZJH M9 C6b：塔灯转运行（绿）
     attachSupervisor();   // 20260905 ZJH S2-b Task 2：相机都起流成功之后再挂监视器——build()/startAll() 期间的
                            // 中间失败态不该被监视器看见（那些失败分支各自已经在往回滚，不是"掉线"）
     return true;
@@ -697,6 +739,8 @@ void SolutionAssembler::attachSupervisor() {
         // 20260905 ZJH 监视线程上调（CameraSupervisor::StateFn 的既定约定）：只做 setCameraState 落盘 + 转发给
         // 外部回调这两件轻量的事，不做重活——真正的界面更新/告警联动是 m_fnCameraLink 接收方（Task 3 AlarmBridge）自己的事
         setCameraState(strCam, state == CameraLink::Connected ? QStringLiteral("Connected") : QStringLiteral("Reconnecting"), nAttempt, nReconnects);
+        // 20260929 ZJH M9 C6b：相机掉线 → 塔灯报警；重连成功撤掉（塔灯自带锁；重装配只在停机后，监视器那时已停）
+        if (m_pTower) m_pTower->setAlarm(QStringLiteral("camera:") + strCam, state != CameraLink::Connected);
         // 20260905 ZJH 评审修复轮 1（I3）：m_fnCameraLink 可能与 setCameraLinkCallback() 并发被改写——
         // std::function 的拷贝/赋值不是原子操作，一个线程在读（这里）、另一个线程在写（setCameraLinkCallback），
         // 没有同步就是 UB。锁内拷一份出来，锁外再调：调用外部回调是不可控代码（AlarmBridge 可能做任意事），
@@ -757,6 +801,7 @@ void SolutionAssembler::stopAll() {
     // 这与既有的「先停相机源、后停工位」是同一条依赖顺序的两端：帧源在消费者之前停，
     // 结果出口在消费者之后停
     m_commPool.stopAll();
+    if (m_pTower) m_pTower->setRunning(false);   // 20260929 ZJH M9 C6b：塔灯转停机（黄）
     m_bStarted = false;
 }
 
@@ -930,21 +975,106 @@ void SolutionAssembler::setCameraLinkCallback(CameraSupervisor::StateFn fn) {
     m_fnCameraLink = std::move(fn);
 }
 
+vision::IoDevice* SolutionAssembler::ioDevice(const QString& strName) {
+    const auto it = m_mapIo.find(strName);
+    return it == m_mapIo.end() ? nullptr : it->second.get();
+}
+
+// 20260929 ZJH M9 C6b：外部报警来源记在装配器里——换型 / 重装配会重建塔灯，新塔灯建好时照这份重新点上（不然要等下一次报警变化才变红）
+void SolutionAssembler::setTowerAlarm(const QString& strSource, bool bOn) {
+    if (bOn) m_setTowerAlarms.insert(strSource);
+    else m_setTowerAlarms.remove(strSource);
+    if (m_pTower) m_pTower->setAlarm(strSource, bOn);
+}
+
+void SolutionAssembler::closeIoDevices() {
+    for (auto& kv : m_mapIo) {
+        kv.second->setEdgeHandler(nullptr);
+        kv.second->close();   // 关会等插件回调线程退出（IoAbi.h 约定）：之后不会再有输入沿进来
+    }
+}
+
+bool SolutionAssembler::buildIoDevices(const Solution& solution, QString* pErr) {
+    const QJsonObject devs = solution.io.value(QStringLiteral("devices")).toObject();
+    for (auto it = devs.constBegin(); it != devs.constEnd(); ++it) {
+        const QJsonObject d = it.value().toObject();
+        const QString strBrand = d.value(QStringLiteral("brand")).toString();
+        const QString strDevice = d.value(QStringLiteral("device")).toString();
+        if (!m_pIoHost) {
+            if (pErr) *pErr = QStringLiteral("IO 设备 %1（品牌 %2）需要 IO 插件，但未加载 IO 插件宿主").arg(it.key(), strBrand);
+            return false;
+        }
+        const QuartzIoVTable* pVt = m_pIoHost->vtableOf(strBrand);
+        if (!pVt) {
+            if (pErr) *pErr = QStringLiteral("找不到品牌 %1 的 IO 插件（IO 设备 %2），已加载的品牌：%3").arg(strBrand, it.key(), m_pIoHost->brands().join(QStringLiteral(", ")));
+            return false;
+        }
+        auto pDev = std::make_unique<IoDevice>(pVt, it.key());
+        QString strErr;
+        if (!pDev->open(strDevice, &strErr)) { if (pErr) *pErr = strErr; return false; }
+        m_mapIo[it.key()] = std::move(pDev);
+    }
+    TowerLightConfig tower;
+    QString strTowerErr;
+    if (!TowerLightConfig::fromJson(solution.io.value(QStringLiteral("tower")).toObject(), &tower, &strTowerErr)) {
+        if (pErr) *pErr = QStringLiteral("方案 io.tower 有误：%1").arg(strTowerErr);
+        return false;
+    }
+    if (tower.strDevice.isEmpty()) return true;   // 没配塔灯
+    IoDevice* pDev = ioDevice(tower.strDevice);
+    if (!pDev) {
+        if (pErr) *pErr = QStringLiteral("塔灯指的 IO 设备 %1 没装配（方案 io.devices 里没有）").arg(tower.strDevice);
+        return false;
+    }
+    for (const int nLine : {tower.nGreen, tower.nYellow, tower.nRed, tower.nBuzzer}) {
+        if (nLine >= pDev->outputCount()) {
+            if (pErr) *pErr = QStringLiteral("塔灯输出 %1 超出 IO 设备 %2 的输出路数 %3").arg(nLine).arg(tower.strDevice).arg(pDev->outputCount());
+            return false;
+        }
+    }
+    m_pTower = std::make_unique<TowerLight>(pDev, tower);   // 一建好就点成「停机」
+    for (const QString& strSource : m_setTowerAlarms) m_pTower->setAlarm(strSource, true);   // 重建前就在的外部报警
+    return true;
+}
+
+void SolutionAssembler::onIoEdge(const QString& strDevice, int nLine, bool bRising) {
+    // 插件线程上调。表在 build() 写好、之后只读；重装配 / 析构都先关设备（等回调线程退出）再清表
+    const auto it = m_mapIoTriggers.find(qMakePair(strDevice, nLine));
+    if (it == m_mapIoTriggers.end()) return;
+    for (const IoTrigger& t : it->second) {
+        if (t.bRising == bRising) t.pRunner->softTrigger(0);   // 没在跑、还在等上一帧的工位自己拒（返回假），这里不用管
+    }
+}
+
+vision::RecordPublisher SolutionAssembler::wrapPublisher(const StationDef& def, RecordPublisher fn) {
+    IRunPersist* pPersist = m_pPersist;
+    IoDevice* pOut = def.strOutputDevice.isEmpty() ? nullptr : ioDevice(def.strOutputDevice);
+    if (!pPersist && !pOut) return fn;   // 两样都没有：原样交出去
+    const int nOk = def.nOkLine;
+    const int nNg = def.nNgLine;
+    const int nPulseMs = def.nOutputPulseMs;
+    const QString strStation = def.strName;
+    return [pPersist, pOut, nOk, nNg, nPulseMs, strStation, fn](const RunRecord& rec) {
+        if (pPersist) {   // 先交落盘出口（工位线程上只入队，微秒级）；HException 不是 std::exception，catch(...) 兜住
+            try { pPersist->onRecord(rec); }
+            catch (...) { QZ_LOGE("Assembler", QStringLiteral("落盘出口处理 %1 的记录时抛异常").arg(rec.strStation)); }
+        }
+        if (pOut) {       // 结果信号：OK / NG 各打各的脉冲（超时记录没有帧，判 NG）。插件的脉冲不阻塞；打不出只告警，不拖住记录
+            const int nLine = rec.bOk ? nOk : nNg;
+            QString strErr;
+            if (nLine >= 0 && !pOut->pulseOutput(nLine, nPulseMs, &strErr))
+                QZ_LOGW("Assembler", QStringLiteral("工位 %1 结果信号没打出去：%2").arg(strStation, strErr));
+        }
+        if (fn) fn(rec);
+    };
+}
+
 void SolutionAssembler::setPublisher(RecordPublisher fn) {
     // 20260927 ZJH ① 结果落库：注入了落盘出口就包一层——先交出口（工位线程上只入队，微秒级），再交原回调（界面桥 / 主从）。
     // 出口那一步用 catch(...) 兜住：HException 不是 std::exception，漏过去的话 StationRunner::publish 的兜底会把后面的界面回调一起吞掉，
     // 运行画面就少一帧。放在这里而不是三个组合根各包一遍——GUI、无头两条路一次盖住，宿主不注入就等于没包
-    if (m_pPersist) {
-        IRunPersist* pPersist = m_pPersist;
-        RecordPublisher fnWrapped = [pPersist, fn](const RunRecord& rec) {
-            try { pPersist->onRecord(rec); }
-            catch (...) { QZ_LOGE("Assembler", QStringLiteral("落盘出口处理 %1 的记录时抛异常").arg(rec.strStation)); }
-            if (fn) fn(rec);
-        };
-        for (auto& pRunner : m_vecRunners) pRunner->setPublisher(fnWrapped);
-        return;
-    }
-    for (auto& pRunner : m_vecRunners) pRunner->setPublisher(fn);
+    // 20260929 ZJH M9 C6b：改成按工位各包一层（结果信号是工位级配置）：先落盘、再打结果脉冲、最后交原回调，见 wrapPublisher
+    for (auto& pRunner : m_vecRunners) pRunner->setPublisher(wrapPublisher(pRunner->def(), fn));
 }
 
 QStringList SolutionAssembler::stationNames() const {

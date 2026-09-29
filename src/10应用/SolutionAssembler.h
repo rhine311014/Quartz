@@ -7,6 +7,9 @@
 #include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "IRunPersist.h"        // 20260927 ZJH ① 结果落库：落盘出口的纯虚接口（实现在 10应用/存储，宿主不注入）
+#include "IoDevice.h"           // 20260929 ZJH M9 C6b：m_mapIo 里 unique_ptr 的被指类型
+#include "IoPluginHost.h"       // 20260929 ZJH M9 C6b：setIoHost 的参数
+#include "TowerLight.h"         // 20260929 ZJH M9 C6b：m_pTower 的被指类型
 #include "RunRecord.h"
 #include "RuntimeStats.h"       // 20260905 ZJH S2-b：collectStats() 的返回类型
 #include "SimCamera.h"
@@ -62,6 +65,12 @@ public:
     // 注入之后：build() 开头等它把写图队列清空、逐个工位与新建的相机告诉它（来源判定）、每台相机多配它要的在途块数，
     // setPublisher 包一层先交它。GUI 与无头都注入；宿主 DLL 不注入 ⇒ 不落盘，也就不背 Qt6Sql。build() 之前调
     void setPersist(IRunPersist* pPersist) { m_pPersist = pPersist; }
+    // 20260929 ZJH M9 C6b（设计 §1「C6 细化」）：IO 与光源设备。IO 插件宿主由组合根注入（不拥有，可空；方案 io 段有设备时 build() 问它要函数表）。
+    // build() 按方案 io 段建好设备（先于工位）：IO 触发的工位接到输入沿、结果信号的工位每条记录打 OK / NG 脉冲、配了塔灯就随起停与报警点灯
+    void setIoHost(const vision::IoPluginHost* pHost) { m_pIoHost = pHost; }
+    vision::IoDevice*   ioDevice(const QString& strName);   // 装配好的 IO 设备（设备窗口 IO 页、用例）；没有返回空
+    vision::TowerLight* towerLight() { return m_pTower.get(); }
+    void setTowerAlarm(const QString& strSource, bool bOn);    // 组合根转来的报警（报警中心有未确认的）；没配塔灯什么都不做
     // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
     // 段建好，每个本地工位在 build() 里拿到它的指针；startAll/stopAll 按「通道先起、后停」的顺序管它。
     // 界面（设备页）也从这里取通道名与链路状态
@@ -171,6 +180,13 @@ private:
     // 接上状态回调，再 start() 巡检线程。私有——外部不需要单独调它，生命周期完全由 startAll()/stopAll() 管理，
     // 见 .cpp 实现与 stopAll() 里"先停监视器"那段的死锁审计注释
     void attachSupervisor();
+    // 20260929 ZJH M9 C6b：IO。buildIoDevices 按方案 io 段开设备、建塔灯（build() 里先于工位）；closeIoDevices 摘处理器并关设备
+    // （关会等插件回调线程退出——析构与重装配都要先于清工位调它）；onIoEdge 在插件线程上把沿转成等它的工位的软触发；
+    // wrapPublisher 给一个工位包发布回调：先落盘、再打结果脉冲、最后交原回调
+    bool buildIoDevices(const vision::Solution& solution, QString* pErr);
+    void closeIoDevices();
+    void onIoEdge(const QString& strDevice, int nLine, bool bRising);
+    vision::RecordPublisher wrapPublisher(const vision::StationDef& def, vision::RecordPublisher fn);
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
     // startAll() 的逐帧回调里只读不算——RunRecord.source 要如实反映"这帧是怎么触发出来的"（S1 界面要显示），
     // 不能不看工位配的什么触发模式，一律写死 Continuous
@@ -208,6 +224,11 @@ private:
     // 那条「节拍器裸捕获工位队列」是同一类生命周期约束）
     comm::CommPool                                               m_commPool;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
+    const vision::IoPluginHost*                                   m_pIoHost = nullptr;   // 20260929 ZJH M9 C6b：不拥有，可空
+    // 20260929 ZJH M9 C6b：IO 设备与塔灯。**声明在工位容器之前**：工位的发布包装裸捕获设备指针、塔灯引用设备，成员逆序析构 ⇒ 工位先死、
+    // 塔灯随后、设备最后。另一个方向（设备的沿回调摸工位）不靠声明顺序：析构与重装配都先关设备（关会等插件回调线程退出），见 closeIoDevices
+    std::map<QString, std::unique_ptr<vision::IoDevice>>          m_mapIo;
+    std::unique_ptr<vision::TowerLight>                           m_pTower;
     std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
     // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 该工位的内部节拍器。只有**文件/文件夹来源**的工位有一份
     // （相机来源的工位不建，见 build() 里 frameSourceOf 那一段）。
@@ -222,6 +243,10 @@ private:
     std::map<QString, std::unique_ptr<vision::FrameClock>>       m_mapClocks;
     std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
+    // 20260929 ZJH M9 C6b：（IO 设备, 输入线）→ 等这一路沿的工位（各自认上升还是下降沿）。build() 写、之后只读（沿回调在插件线程上读）
+    struct IoTrigger { vision::StationRunner* pRunner; bool bRising; };
+    std::map<QPair<QString, int>, std::vector<IoTrigger>>        m_mapIoTriggers;
+    QSet<QString>                                                m_setTowerAlarms;   // 组合根转来的报警来源（重建塔灯时重新点上）；只在控制线程读写
     std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
     // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）

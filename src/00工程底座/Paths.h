@@ -17,6 +17,7 @@ public:
     QUARTZ_FOUNDATION_API static QString recipes();         // <root>/recipes
     QUARTZ_FOUNDATION_API static QString pluginsTools();    // <root>/plugins/tools
     QUARTZ_FOUNDATION_API static QString pluginsCameras();  // <root>/plugins/cameras
+    QUARTZ_FOUNDATION_API static QString pluginsIo();       // <root>/plugins/io（20260929 ZJH M9 C6b：IO 卡与光源控制器插件）
     QUARTZ_FOUNDATION_API static bool    ensureDir(const QString& strDir, QString* pErr);
 private:
     static QString s_strRoot;   // 空串表示未覆盖，用 applicationDirPath()

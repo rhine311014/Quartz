@@ -170,6 +170,9 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/IoPluginHost.cpp
     ${QZ_CAMERA_DIR}/IoDevice.h
     ${QZ_CAMERA_DIR}/IoDevice.cpp
+    # 20260929 ZJH M9 C6b：三色塔灯 + 蜂鸣（经 IO 输出，报警压过运行 / 停机）
+    ${QZ_CAMERA_DIR}/TowerLight.h
+    ${QZ_CAMERA_DIR}/TowerLight.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h

@@ -2,6 +2,20 @@
 
 ## [2026-09-29]
 
+### 17:06 - 装配层接 IO：沿触发、结果脉冲、塔灯（M9 C6b-2）
+- **修改文件**: `src/03相机/TowerLight.h/.cpp`（新增）, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/11宿主/HostCore.cpp`, `src/00工程底座/Paths.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoAssembly.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第二段的后一半（设计 §1「C6 细化」，总体计划 M9-T4）。
+  ① 装配层按方案 io 段开 IO 设备（先于工位；没 IO 宿主、品牌没装、设备打不开都点名失败）；IO 触发的工位登记（设备, 输入线）→ 工位，输入沿在插件线程上转成该工位的软触发（只认配的上升 / 下降沿）；
+     线号超出设备路数（输入、结果输出、塔灯）在装配期就拒；
+  ② 结果信号：发布包装改成按工位各包一层——先交落盘出口、再按 OK / NG 打结果脉冲（超时记录判 NG；插件的脉冲不阻塞，打不出只告警）、最后交原回调；装配末尾先装一遍，组合根没设回调时脉冲照样出；
+  ③ 塔灯 `TowerLight`（`io.tower: {device, green, yellow, red, buzzer}`）：停机黄、运行绿、报警红加蜂鸣且压过另外两种；报警多来源（每台掉线的相机、组合根转来的报警中心），全撤才回去；
+     写不出只记下原因告警、不拖垮产线；装配器随起停点灯、监视器判相机掉线 / 重连时报警 / 撤报警；外部报警来源记在装配器里，换型重建塔灯时重新点上；
+  ④ 生命周期：IO 设备与塔灯声明在工位容器之前（工位的发布包装裸捕获设备指针）；析构与重装配都先关 IO 设备（关会等插件回调线程退出）再清工位，沿回调不会摸到已销毁的工位；
+  ⑤ 三个组合根都接 IO 插件宿主（plugins/io，`Paths::pluginsIo`）：GUI 每条插件记录写日志，报警中心有未确认报警 → 塔灯报警（确认完才撤）；无头打一行汇总；宿主 DLL 同样接上。
+  闸门：先红 5 例 28 处；变异 muts_c6b2 17 条全红；全目标构建 0 错误 0 警告；全量 1596 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 触发、结果信号、塔灯
+
 ### 16:44 - IO 触发与结果信号的配置与判据（M9 C6b-1）
 - **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/09界面/运行画面/TriggerModeText.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestStationRunner.cpp`
 - **修改类型**: 新增 / 修改（先红后绿）

@@ -17,6 +17,7 @@ QString Paths::logs()           { return root() + "/logs"; }
 QString Paths::recipes()        { return root() + "/recipes"; }
 QString Paths::pluginsTools()   { return root() + "/plugins/tools"; }
 QString Paths::pluginsCameras() { return root() + "/plugins/cameras"; }
+QString Paths::pluginsIo()      { return root() + "/plugins/io"; }   // 20260929 ZJH M9 C6b
 
 bool Paths::ensureDir(const QString& strDir, QString* pErr) {
     // 20260902 ZJH mkpath 已存在返回 true，失败时把路径写进错误文本，调用方直接能看

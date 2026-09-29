@@ -301,6 +301,13 @@ int main(int argc, char* argv[]) {
         if (rec.bLoaded) QZ_LOGI("main", QStringLiteral("相机插件 %1 已加载：品牌=%2 版本=%3").arg(rec.strFile, rec.strBrand, rec.strVersion));
         else             QZ_LOGW("main", QStringLiteral("相机插件 %1 未加载：%2").arg(rec.strFile, rec.strReason));
     }
+    // 20260929 ZJH M9 C6b：IO 卡与光源控制器插件宿主（plugins/io），同相机插件：加载一次、绝不卸载、每条记录写一行日志。声明在装配器之前（装配器的 IO 设备用它的函数表）
+    quartz::vision::IoPluginHost ioHost;
+    ioHost.loadAll(Paths::pluginsIo());
+    for (const quartz::vision::IoPluginRecord& rec : ioHost.records()) {
+        if (rec.bLoaded) QZ_LOGI("main", QStringLiteral("IO 插件 %1 已加载：品牌=%2 版本=%3").arg(rec.strFile, rec.strBrand, rec.strVersion));
+        else             QZ_LOGW("main", QStringLiteral("IO 插件 %1 未加载：%2").arg(rec.strFile, rec.strReason));
+    }
     // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：camHost → 桥、节流器 → 装配器 → 方案 → 窗口；
     // 逆序析构正好反过来——窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），
     // 再是装配器（工位线程在这里停下，顺带析构掉它持有的插件相机对象，那些对象析构时要调 vtable->destroy），
@@ -369,6 +376,7 @@ int main(int argc, char* argv[]) {
     persist.start();
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
+    assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
     quartz::app::LinkAssembler linkAsm;
@@ -487,6 +495,10 @@ int main(int argc, char* argv[]) {
                          alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo, key.nCavity);   // 20260928 ZJH ⑤b P7：带穴位
                      });
     window.setAlarmCenter(&alarmCenter);
+    // 20260929 ZJH M9 C6b：报警中心有未确认的报警 → 塔灯报警（没配塔灯时装配器什么都不做）。确认完才撤——塔灯是给人看的，要等人来确认
+    QObject::connect(&alarmCenter, &quartz::ui::AlarmCenter::changed, &alarmCenter, [&assembler, &alarmCenter] {
+        assembler.setTowerAlarm(QStringLiteral("alarm"), alarmCenter.activeCount() > 0);
+    });
     window.setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
     // 20260915 ZJH M3-T4：历史接**桥**（全量）——列表漏件比 SPC 漏件更显眼（"我明明看到 NG 了，列表里没有"）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &historyStore, &quartz::ui::HistoryStore::onRecord);
