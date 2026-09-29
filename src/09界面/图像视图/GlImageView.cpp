@@ -2,6 +2,7 @@
 #include "GlImageView.h"
 #include "Theme.h"
 #include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
+#include "PixelReadout.h"   // 20260929 ZJH 16 位显示：读数的数值写法（pixelValueText）与 HalconView 共用
 #include <QElapsedTimer>
 #include <QFont>
 #include <QFontMetricsF>
@@ -38,6 +39,8 @@ void main() {
 
 // 20260913 ZJH 片元着色器：单通道图（GL_R8）只有 r 分量有值，复制到 rgb；三通道图直接用。
 // 不做任何色调映射/伽马——量测界面上看到的灰度必须是像素的真值（设计 D-8 同一条原则）
+// 20260929 ZJH 16 位显示：「真值」对 byte 图成立；非 byte 图的纹理是金字塔拉伸出的 8 位显示层（最小..最大 → 0..255，
+// 与 HalconView 画面逐像素相同），画面只表相对明暗，真值看读数（读数读原图）。着色器本身仍不做任何映射
 const char* const kFragmentSrc = R"glsl(
 #version 330 core
 in vec2 vTex;
@@ -152,6 +155,8 @@ void GlImageView::showRecord(const RecordView& view) {
         if (!setFrame(view.pFrame, &strErr)) {
             // 20260913 ZJH 建金字塔失败（非 8 位图、未初始化图等）：记一条就走，绝不让它掀翻这一帧的界面刷新。
             // setFrame 内部已经 clear() 过，屏幕是底色而不是一张过期的图
+            // 20260929 ZJH 16 位显示之后 16 位 / 浮点图已能显示；还会走到这里的是语义类型（direction / complex 等，错误串点名类型）、
+            // 2 / 4 通道图、未初始化图
             QZ_LOGW("GlImageView", QStringLiteral("底图无法显示：%1").arg(strErr));
             return;
         }
@@ -335,19 +340,22 @@ void GlImageView::emitCursorReadout(const QPointF& ptPosLogical) {
     // round 会让光标落在 3.6 时报第 4 个像素的值，与"我正指着这一格"的直觉差半格
     const int nRow = static_cast<int>(std::floor(dRow));
     const int nCol = static_cast<int>(std::floor(dCol));
-    quint8 arrPixel[3] = {0, 0, 0};
+    double arrPixel[3] = {0.0, 0.0, 0.0};   // 20260929 ZJH 随 pixelAt 出参改 double（16 位 / 浮点原值装不进 quint8）
     int nChannels = 0;
     QString strPixel;
-    int nGray = -1;
+    bool bOnImage = false;                   // 20260929 ZJH 鼠标在图上且读到了值（取代原来 nGray = -1 的哨兵，理由见信号注释）
     if (m_pyramid.pixelAt(nRow, nCol, arrPixel, &nChannels)) {
-        nGray = arrPixel[0];
+        bOnImage = true;
+        // 20260929 ZJH 16 位显示：值是原图真值（非 byte 图的画面是拉伸过的，读数不是）。写法用 pixelValueText，与 HalconView 的
+        // 读数同一套：整数不带小数、浮点 5 位有效数字（原来 QString::number 对 int4 图的 1234567 会写成 1.23457e+06）
         strPixel = (nChannels == 3)
-            ? QStringLiteral("R %1 G %2 B %3").arg(arrPixel[0]).arg(arrPixel[1]).arg(arrPixel[2])
-            : QString::number(arrPixel[0]);
+            ? QStringLiteral("R %1 G %2 B %3").arg(pixelValueText(arrPixel[0]), pixelValueText(arrPixel[1]),
+                                                   pixelValueText(arrPixel[2]))
+            : pixelValueText(arrPixel[0]);
     } else {
         m_ptCursorImage = QPointF(-1.0, -1.0);   // 图外：十字线与橡皮筋都据此停止跟随
     }
-    emit mousePositionChanged(dRow, dCol, nGray, strPixel);
+    emit mousePositionChanged(dRow, dCol, bOnImage, strPixel);
 }
 
 void GlImageView::resetStats() {

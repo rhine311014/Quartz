@@ -5,6 +5,8 @@
 //   ③ 可视矩形正好落在瓦片边界上时不许多取一排瓦片（白传一整排）；
 //   ④ 取瓦片像素必须按 HALCON 给的真实行间距与起始偏移来，像素级比对是唯一照得出偏移错的判据。
 // GL 那一半（纹理上传、绘制、LRU）不在这里：单元用例进程没有 GL 上下文，那部分由一次性 bench 程序 + GUI 冒烟覆盖。
+// 20260929 ZJH 16 位显示：⑤ 非 byte 图（uint2 等）按「最小..最大拉到 0..255」进显示层、读数仍读原图真值、
+//   显示层不引用源图像素（寿命契约），各有一条用例；GL 引擎原来对 16 位帧只剩底色
 #include <doctest/doctest.h>
 #include "ImagePyramid.h"
 #include "ImageViewPorts.h"   // 20260913 ZJH H1 P3：引擎名解析（纯函数，不需要 GL 上下文）
@@ -13,6 +15,10 @@
 #include <QPoint>
 #include <QSize>
 #include <QString>
+#include <algorithm>   // 20260929 ZJH std::fill：改写「池块」缓冲
+#include <cstddef>     // 20260929 ZJH size_t
+#include <string>      // 20260929 ZJH INFO 里把类型名包成 std::string
+#include <vector>     // 20260929 ZJH 非 byte 像素缓冲（std::vector 无隐式共享，data() 不会在改写时偷偷换一块内存）
 
 using namespace quartz::ui;
 
@@ -44,6 +50,58 @@ ViewRect rectOf(double dRow1, double dCol1, double dRow2, double dCol2) {
     ViewRect r;
     r.dRow1 = dRow1; r.dCol1 = dCol1; r.dRow2 = dRow2; r.dCol2 = dCol2;
     return r;
+}
+
+// 20260929 ZJH 16 位显示：同一张图案编进 uint2——像素值 = nBase + 4 × patternAt(行, 列)。
+// 图案两端都在图里（(0,0) = 0、(0,59) = 255），值域恰为 nBase..nBase+1020，「最小..最大拉到 0..255」的倍率
+// 255 / 1020 = 0.25 在二进制下精确，拉伸后每个像素**恰好**回到 patternAt——瓦片照旧能逐字节比对。
+// 刻意不用别的值域：2026-09-29 实测 scale_image_max 的取整既不是四舍五入也不是截断，值域不整除时有 ±1 的出入，
+// 那样的用例只能写成「差不多」，照不出行列偏移。nBase 给 40000（> 32767）：有人把 uint2 当 int2 读就会读成负数
+HalconCpp::HImage makePatternImageU2(int nW, int nH, int nBase) {
+    std::vector<quint16> vecPix(static_cast<size_t>(nW) * static_cast<size_t>(nH), 0);   // 行优先的像素缓冲
+    for (int nY = 0; nY < nH; ++nY) {           // 逐行
+        for (int nX = 0; nX < nW; ++nX) {       // 逐列
+            vecPix[static_cast<size_t>(nY) * static_cast<size_t>(nW) + static_cast<size_t>(nX)] =
+                static_cast<quint16>(nBase + 4 * patternAt(nY, nX));
+        }
+    }
+    HalconCpp::HImage hoImg;
+    hoImg.GenImage1("uint2", nW, nH, vecPix.data());   // gen_image1 拷贝像素，出函数后 vecPix 析构无妨
+    return hoImg;                                      // 与 makePatternImage 同图案的 16 位版本
+}
+
+// 20260929 ZJH 16 位显示：64×4 的「斜坡」图，第 k 个像素（行优先，k = 0..255）的值 = dBase + dStep × k，像素类型 pType。
+// 各类型挑的 dBase / dStep 让值域恰为 255 × dStep、dStep 只取 1 或 4——拉伸倍率 1 或 0.25 都精确，k 原样映回 k；
+// k 同时编码了行与列，于是一张小图同时照「每个值都映对」与「行列没错位」
+constexpr int kRampW = 64;   // 斜坡图宽
+constexpr int kRampH = 4;    // 斜坡图高：64 × 4 = 256 个像素，k = 0..255 各一个
+template <typename T>
+HalconCpp::HImage makeRampImage(const char* pType, double dBase, double dStep) {
+    std::vector<T> vecPix(static_cast<size_t>(kRampW) * kRampH);   // T 与 pType 的位宽一致（int1 → qint8、real → float …）
+    for (size_t k = 0; k < vecPix.size(); ++k) {                    // 逐像素填斜坡
+        vecPix[k] = static_cast<T>(dBase + dStep * static_cast<double>(k));
+    }
+    HalconCpp::HImage hoImg;
+    hoImg.GenImage1(pType, kRampW, kRampH, vecPix.data());         // 拷贝像素
+    return hoImg;                                                  // 调用方按 k 比对显示层、按原值比对读数
+}
+
+// 20260929 ZJH 取斜坡图（整张落在瓦片 {0,0,0} 里）的显示层，数有多少个像素不等于它的下标 k。
+// pFirst 回填第一个不对的像素（失败信息里要能看出是哪一个）；取瓦片失败或尺寸不对返回 -1
+int countRampMismatches(ImagePyramid& pyramid, QString* pFirst) {
+    QByteArray arrTile;   // 瓦片像素（显示层恒 8 位：每像素 1 字节）
+    QSize szTile;         // 瓦片尺寸
+    if (!pyramid.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, nullptr)) return -1;   // 取不到：当作全错
+    if (szTile != QSize(kRampW, kRampH) || arrTile.size() != kRampW * kRampH) return -1; // 尺寸或字节数不对（比如按 2 字节交出）
+    int nBad = 0;                                                   // 对不上的像素个数
+    for (int k = 0; k < kRampW * kRampH; ++k) {                     // 逐像素比
+        const int nShown = static_cast<quint8>(arrTile.at(k));      // 显示值
+        if (nShown != k) {                                          // 应恰好映回 k
+            if (nBad == 0 && pFirst) *pFirst = QStringLiteral("第 %1 个像素显示 %2").arg(k).arg(nShown);
+            ++nBad;
+        }
+    }
+    return nBad;                                                    // 0 = 全对
 }
 
 }   // namespace
@@ -129,7 +187,8 @@ TEST_CASE("TileGrid: 可见瓦片集——中心优先、边界不多取、越�
     CHECK(tileBounds(TileKey{0, 0, 2}, 600, 600).isEmpty());
 }
 
-TEST_CASE("ImagePyramid: 像素逐字节对得上，层懒建，非 8 位明确拒绝") {
+// 20260929 ZJH 用例名原为「…，非 8 位明确拒绝」：16 位显示之后非 byte 图改为拉伸显示，拒绝那一段挪进下面的专门用例
+TEST_CASE("ImagePyramid: 像素逐字节对得上，层懒建，未初始化图明确拒绝") {
     // 20260913 ZJH 用 1001×600 这种带奇数边的图幅：层尺寸的 ceil 与取像素的偏移一起照
     const int nImgW = 1001, nImgH = 600;
     const HalconCpp::HImage hoImg = makePatternImage(nImgW, nImgH);
@@ -170,14 +229,11 @@ TEST_CASE("ImagePyramid: 像素逐字节对得上，层懒建，非 8 位明确�
     CHECK_FALSE(pyramid.tilePixels(TileKey{0, 99, 99}, &arrTile, &szTile, &strErr));
     CHECK_FALSE(strErr.isEmpty());
 
-    // 20260913 ZJH 非 8 位必须在 setImage 就拒绝（设计 §7 第四条：不支持就报错，绝不默默画错——
-    // 16 位图按 1 字节步长读会画出"半张噪声"，现场会以为是相机坏了）
-    HalconCpp::HImage hoU2;
-    hoU2.GenImageConst("uint2", 64, 64);
-    ImagePyramid pyr16;
-    CHECK_FALSE(pyr16.setImage(hoU2, &strErr));
-    CHECK_FALSE(strErr.isEmpty());
-    CHECK_FALSE(pyr16.valid());
+    // 20260913 ZJH 原有一段「非 8 位必须在 setImage 就拒绝」（设计 §7 第四条：不支持就报错，绝不默默画错——
+    // 16 位图按 1 字节步长读会画出"半张噪声"）。
+    // 20260929 ZJH 16 位显示：非 byte 图改为先转 8 位显示层（不是按 1 字节步长硬读，那条「绝不画错」的原则照旧成立），
+    // 原来那段断言的「全 0 的 uint2 必被拒」已不成立，挪到下面「常数 uint2 显示 128」的用例里按新规格断言；
+    // 仍被拒绝的语义类型（direction / cyclic / complex）见「其它数值类型同样拉伸」那条
 
     // 20260913 ZJH 未初始化的图（上游读图失败时会出现）：拒绝而不是崩
     ImagePyramid pyrEmpty;
@@ -230,7 +286,7 @@ TEST_CASE("H1 P2: pixelAt 读层 0 原始值，越界返回假") {
     ImagePyramid pyramid;
     REQUIRE(pyramid.setImage(hoImg, nullptr));
 
-    quint8 arrPixel[3] = {0, 0, 0};
+    double arrPixel[3] = {0.0, 0.0, 0.0};   // 20260929 ZJH 随 pixelAt 出参改 double（为 16 位 / 浮点原值读数）
     int nChannels = 0;
     // 20260913 ZJH 取一个既不在边上也不对称的点
     REQUIRE(pyramid.pixelAt(137, 251, arrPixel, &nChannels));
@@ -288,6 +344,239 @@ TEST_CASE("ImagePyramid: 三通道按 R/G/B 交织，每个通道各自对得上
     CHECK(static_cast<quint8>(arrTile.at(nAt + 0)) == 11);
     CHECK(static_cast<quint8>(arrTile.at(nAt + 1)) == 7);
     CHECK(static_cast<quint8>(arrTile.at(nAt + 2)) == 0x55);
+}
+
+// ---------------- 20260929 ZJH 16 位显示 ----------------
+// 背景：原来非 8 位一律在 setImage 拒绝，工位格在 GL 引擎下对 12 / 16 位相机、HALCON 例图 smd_capacitors_* 只剩底色
+//（showRecord 记一条「底图无法显示」）。现在显示层 = scale_image_max 出的 8 位副本。2026-09-29 用 buffer 窗口
+// dump_window_image 实测：HALCON 自己的 disp_obj（HalconView 走的就是它）画 uint2 图与 scale_image_max **逐像素相同**，
+// 三通道都逐通道拉、常数图都画 128——两个引擎因此画出同一张图
+
+TEST_CASE("ImagePyramid: uint2 图按最小..最大拉到 0..255 显示，与 HalconView 画面同一映射") {
+    // 20260929 ZJH 用与 8 位用例同一套图案与四角判据：换了像素类型，行间距 / 起始偏移照样要对
+    const int nImgW = 1001, nImgH = 600;                                   // 带奇数边的图幅
+    const HalconCpp::HImage hoImg = makePatternImageU2(nImgW, nImgH, 40000);
+
+    ImagePyramid pyramid;
+    QString strErr;                                                        // 失败时带出原因，便于从报告里直接看出卡在哪
+    REQUIRE_MESSAGE(pyramid.setImage(hoImg, &strErr), strErr.toStdString());
+    CHECK(pyramid.width() == nImgW);
+    CHECK(pyramid.height() == nImgH);
+    CHECK(pyramid.channels() == 1);
+    CHECK(pyramid.levels() == pyramidLevels(nImgW, nImgH));
+    CHECK(pyramid.builtLevelCount() == 1);                                 // 仍是懒建：转换只做层 0，上面各层用到才建
+
+    QByteArray arrTile;
+    QSize szTile;
+    REQUIRE(pyramid.tilePixels(TileKey{0, 1, 1}, &arrTile, &szTile, &strErr));
+    CHECK(szTile == QSize(489, 88));
+    // 20260929 ZJH 显示层是 8 位：每像素 1 字节（不是 uint2 的 2 字节）——GL 按 GL_R8 上传，字节数必须对得上
+    REQUIRE(arrTile.size() == static_cast<qsizetype>(szTile.width()) * szTile.height());
+    // 20260929 ZJH 四角恰好映回图案（值域 40000..41020 → 0..255，倍率 0.25 精确）
+    CHECK(static_cast<quint8>(arrTile.at(0)) == patternAt(512, 512));
+    CHECK(static_cast<quint8>(arrTile.at(szTile.width() - 1)) == patternAt(512, 512 + szTile.width() - 1));
+    CHECK(static_cast<quint8>(arrTile.at(static_cast<qsizetype>(szTile.height() - 1) * szTile.width()))
+          == patternAt(512 + szTile.height() - 1, 512));
+    CHECK(static_cast<quint8>(arrTile.at(arrTile.size() - 1))
+          == patternAt(512 + szTile.height() - 1, 512 + szTile.width() - 1));
+
+    // 20260929 ZJH 上面各层从 8 位显示层降采样（取瓦片只认 8 位，若从 uint2 原图降采样这里会取不出来）
+    REQUIRE(pyramid.tilePixels(TileKey{1, 0, 0}, &arrTile, &szTile, &strErr));
+    CHECK(szTile == QSize(levelSize(nImgW, nImgH, 1).width(), levelSize(nImgW, nImgH, 1).height()));
+    CHECK(pyramid.builtLevelCount() == 2);
+}
+
+TEST_CASE("ImagePyramid: 其它数值类型（int1 / int2 / int4 / int8 / real）同样拉伸；方向 / 循环 / 复数图明确拒绝并点名类型") {
+    // 20260929 ZJH 各类型的值域含负数、超出 16 位或带小数：拉错符号、按错位宽读都会让某个 k 映歪。
+    // int1：scale_image_max 不收（#9001），实现里先无损转 int2 再拉——int1 这一行照的就是那一步
+    struct RampCase {
+        const char* pType;           // HALCON 像素类型名
+        HalconCpp::HImage hoImg;     // 该类型的斜坡图
+    };
+    const RampCase arrCases[] = {
+        {"int1", makeRampImage<qint8>("int1", -128.0, 1.0)},        // -128..127，倍率 1
+        {"int2", makeRampImage<qint16>("int2", -2000.0, 4.0)},      // -2000..-980：全是负数
+        {"uint2", makeRampImage<quint16>("uint2", 40000.0, 4.0)},   // 40000..41020：> 32767
+        {"int4", makeRampImage<qint32>("int4", -100000.0, 4.0)},    // 超出 16 位
+        {"int8", makeRampImage<qint64>("int8", -1000.0, 4.0)},      // 8 字节整数
+        {"real", makeRampImage<float>("real", 0.5, 4.0)},           // 带小数（0.5 与 4k 在 float 下都精确）
+    };
+    for (const RampCase& oneCase : arrCases) {                      // 逐类型：接受、单通道、每个像素映回 k
+        INFO("像素类型 " << std::string(oneCase.pType));            // 20260929 ZJH 包成 std::string：doctest 把裸 const char* 打成指针地址
+        ImagePyramid pyramid;
+        QString strErr;
+        const bool bOk = pyramid.setImage(oneCase.hoImg, &strErr);  // 先存成 bool：失败时带着原因继续看下一个类型
+        CHECK_MESSAGE(bOk, strErr.toStdString());
+        if (!bOk) continue;                                         // 建失败就没有瓦片可比
+        CHECK(pyramid.channels() == 1);
+        QString strFirst;                                           // 第一个映歪的像素
+        CHECK_MESSAGE(countRampMismatches(pyramid, &strFirst) == 0, strFirst.toStdString());
+    }
+
+    // 20260929 ZJH 语义类型：direction（边缘方向码）、cyclic（相位 / 角度）、complex（频域）不是亮度，拉伸没有意义，
+    // 也不会是相机帧——明确拒绝，错误串点名类型（原来它们在 GetImagePointer1Rect 抛 #9001，只报一句「HALCON 异常」，现场看不懂）
+    for (const char* pType : {"direction", "cyclic", "complex"}) {
+        INFO("像素类型 " << std::string(pType));                    // 同上：裸 const char* 会被打成地址
+        HalconCpp::HImage hoImg;
+        hoImg.GenImageConst(pType, 8, 8);
+        ImagePyramid pyramid;
+        QString strErr;
+        CHECK_FALSE(pyramid.setImage(hoImg, &strErr));
+        CHECK_MESSAGE(strErr.contains(QLatin1String(pType)), strErr.toStdString());
+        CHECK_FALSE(pyramid.valid());                               // 拒绝后对象必须是「无图」，不能是半套
+    }
+}
+
+TEST_CASE("ImagePyramid: 非 byte 图的读数是原图真值（与 HalconView 的 GetGrayval 同一取法），不是拉伸后的显示值") {
+    // 20260929 ZJH 设计 D-12：读数是给量测人员看的真值。非 byte 图的层 0 是拉伸出来的 8 位副本，读它等于报了个
+    // 被重映射过的数；HalconView 读的是原图（GetGrayval，16 位图报 16 位的数），两个引擎的读数也必须一致
+    double arrPixel[3] = {0.0, 0.0, 0.0};   // 读数出参
+    int nChannels = 0;                      // 读数通道数
+
+    // 20260929 ZJH ① uint2：读回 40000 + 4 × 图案，而不是图案本身（那是显示值）
+    const int nImgW = 1001, nImgH = 600;
+    ImagePyramid pyrU2;
+    REQUIRE(pyrU2.setImage(makePatternImageU2(nImgW, nImgH, 40000), nullptr));
+    REQUIRE(pyrU2.pixelAt(137, 251, arrPixel, &nChannels));
+    CHECK(nChannels == 1);
+    CHECK(arrPixel[0] == 40000.0 + 4.0 * patternAt(137, 251));
+    REQUIRE(pyrU2.pixelAt(nImgH - 1, nImgW - 1, arrPixel, &nChannels));   // 右下角：长方形图上照行列写反
+    CHECK(arrPixel[0] == 40000.0 + 4.0 * patternAt(nImgH - 1, nImgW - 1));
+    CHECK_FALSE(pyrU2.pixelAt(nImgH, 0, arrPixel, &nChannels));           // 越界照旧只返回假
+
+    // 20260929 ZJH ② int2 读数原样带负号
+    ImagePyramid pyrI2;
+    REQUIRE(pyrI2.setImage(makeRampImage<qint16>("int2", -2000.0, 4.0), nullptr));
+    REQUIRE(pyrI2.pixelAt(0, 0, arrPixel, &nChannels));
+    CHECK(arrPixel[0] == -2000.0);
+    REQUIRE(pyrI2.pixelAt(kRampH - 1, kRampW - 1, arrPixel, &nChannels));   // k = 255
+    CHECK(arrPixel[0] == -980.0);
+
+    // 20260929 ZJH ③ real 读数原样带小数
+    ImagePyramid pyrReal;
+    REQUIRE(pyrReal.setImage(makeRampImage<float>("real", 0.5, 4.0), nullptr));
+    REQUIRE(pyrReal.pixelAt(1, 2, arrPixel, &nChannels));                   // k = 1 × 64 + 2 = 66
+    CHECK(arrPixel[0] == doctest::Approx(0.5 + 4.0 * 66));
+}
+
+TEST_CASE("ImagePyramid: 三通道 uint2 逐通道拉伸（HalconView 同样逐通道），读数给三个原值") {
+    // 20260929 ZJH 2026-09-29 实测 disp_obj 画三通道 uint2 也是每个通道各按自己的最小..最大拉（scale_image_max 同），
+    // 色彩平衡因此会变——那是 HALCON 的口径，两个引擎一致。三个通道三种图案（R 双向斜率、G 只随列、B 随行加列），
+    // 交织错位或把通道拉错都会被照出来；每个通道的值域都恰为 1020，拉伸精确
+    const int nW = 256, nH = 200;
+    const size_t nCount = static_cast<size_t>(nW) * static_cast<size_t>(nH);
+    std::vector<quint16> vecR(nCount), vecG(nCount), vecB(nCount);   // 三个平面
+    for (int nY = 0; nY < nH; ++nY) {                                  // 逐行
+        for (int nX = 0; nX < nW; ++nX) {                              // 逐列
+            const size_t nIdx = static_cast<size_t>(nY) * static_cast<size_t>(nW) + static_cast<size_t>(nX);
+            vecR[nIdx] = static_cast<quint16>(40000 + 4 * patternAt(nY, nX));      // 显示 = patternAt
+            vecG[nIdx] = static_cast<quint16>(3000 + 4 * nX);                       // 列 0..255 → 显示 = 列
+            vecB[nIdx] = static_cast<quint16>(500 + 4 * ((nX + nY) & 0xFF));        // 显示 = (行 + 列) & 0xFF
+        }
+    }
+    HalconCpp::HImage hoR, hoG, hoB;
+    hoR.GenImage1("uint2", nW, nH, vecR.data());
+    hoG.GenImage1("uint2", nW, nH, vecG.data());
+    hoB.GenImage1("uint2", nW, nH, vecB.data());
+    const HalconCpp::HImage hoRgb = hoR.Compose3(hoG, hoB);
+
+    ImagePyramid pyramid;
+    QString strErr;
+    REQUIRE_MESSAGE(pyramid.setImage(hoRgb, &strErr), strErr.toStdString());
+    CHECK(pyramid.channels() == 3);
+
+    QByteArray arrTile;
+    QSize szTile;
+    REQUIRE(pyramid.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, &strErr));
+    CHECK(szTile == QSize(nW, nH));                                     // 整张图不足一块瓦片
+    REQUIRE(arrTile.size() == static_cast<qsizetype>(nW) * nH * 3);     // 8 位交织：每像素 3 字节
+    const qsizetype nAt = (static_cast<qsizetype>(7) * nW + 11) * 3;    // (行 7, 列 11)
+    CHECK(static_cast<quint8>(arrTile.at(nAt + 0)) == patternAt(7, 11));
+    CHECK(static_cast<quint8>(arrTile.at(nAt + 1)) == 11);
+    CHECK(static_cast<quint8>(arrTile.at(nAt + 2)) == 18);
+
+    double arrPixel[3] = {0.0, 0.0, 0.0};
+    int nChannels = 0;
+    REQUIRE(pyramid.pixelAt(7, 11, arrPixel, &nChannels));
+    CHECK(nChannels == 3);
+    CHECK(arrPixel[0] == 40000.0 + 4.0 * patternAt(7, 11));             // 读数三个原值，不是显示值
+    CHECK(arrPixel[1] == 3000.0 + 4.0 * 11);
+    CHECK(arrPixel[2] == 500.0 + 4.0 * 18);
+}
+
+TEST_CASE("ImagePyramid: 非 byte 图的显示层是独立副本、读数仍读源图；byte 图照旧零拷贝（D-10 寿命契约）") {
+    // 20260929 ZJH GenImage1Extern 借用外部缓冲、不拷贝——正是相机帧池块的样子（abi::Frame::hoImage 引用池内存）。
+    // 建完金字塔后改写缓冲，模拟「池块被回收、写进了别的帧」：
+    //   uint2：显示层是 scale_image_max 新出的 byte 图，瓦片**不许**跟着变——转换结果不引用池块；
+    //          读数读源图，**会**跟着变——所以调用方仍须持住 FramePtr（GlImageView::setFrame 持 m_pFrame），D-10 契约不变。
+    //          若将来改成连源图也深拷贝，这一条要跟着改：那是拿每帧一次整图拷贝换掉持帧义务，得有意为之
+    //   byte：层 0 与源图共享像素（零拷贝；D-10：深拷贝 256 MB/帧不可接受），瓦片跟着变——有人给 byte 路径加了拷贝，这里会变红
+    // 缓冲声明在图与金字塔之前：局部变量逆序析构，缓冲比借用它的 HALCON 图后死
+    std::vector<quint16> vecU2(static_cast<size_t>(kRampW) * kRampH);             // 充当「池块」
+    for (size_t k = 0; k < vecU2.size(); ++k) vecU2[k] = static_cast<quint16>(40000 + 4 * k);
+    HalconCpp::HImage hoU2;
+    hoU2.GenImage1Extern("uint2", kRampW, kRampH, vecU2.data(), nullptr);         // 不给释放函数：缓冲归本用例管
+    ImagePyramid pyrU2;
+    REQUIRE(pyrU2.setImage(hoU2, nullptr));
+    std::fill(vecU2.begin(), vecU2.end(), static_cast<quint16>(12345));            // 「池块被回收、写进了别的帧」
+
+    QString strFirst;
+    CHECK_MESSAGE(countRampMismatches(pyrU2, &strFirst) == 0, strFirst.toStdString());   // 显示层没跟着变
+    double arrPixel[3] = {0.0, 0.0, 0.0};
+    int nChannels = 0;
+    REQUIRE(pyrU2.pixelAt(1, 36, arrPixel, &nChannels));                          // k = 1 × 64 + 36 = 100
+    CHECK(arrPixel[0] == 12345.0);                                                 // 读数跟着源图变：金字塔仍引用源图
+
+    std::vector<quint8> vecB(static_cast<size_t>(kRampW) * kRampH);
+    for (size_t k = 0; k < vecB.size(); ++k) vecB[k] = static_cast<quint8>(k);
+    HalconCpp::HImage hoB;
+    hoB.GenImage1Extern("byte", kRampW, kRampH, vecB.data(), nullptr);
+    ImagePyramid pyrB;
+    REQUIRE(pyrB.setImage(hoB, nullptr));
+    std::fill(vecB.begin(), vecB.end(), static_cast<quint8>(77));
+    QByteArray arrTile;
+    QSize szTile;
+    REQUIRE(pyrB.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, nullptr));
+    REQUIRE(arrTile.size() == kRampW * kRampH);
+    CHECK(static_cast<quint8>(arrTile.at(100)) == 77);                             // 共享像素：零拷贝没被破坏
+}
+
+TEST_CASE("ImagePyramid: byte 图不拉伸（显示即真值）；常数 uint2 图显示 128，与 HalconView 一致") {
+    // 20260929 ZJH ① 只有非 byte 才转：byte 图若也送去 scale_image_max，窄量程的图会被拉满 0..255——量测界面上看到的
+    // 灰度就不再是像素真值（设计 D-8），还白花每帧一次整图重写。100..150 的窄量程图照的就是这件事
+    std::vector<quint8> vecB(static_cast<size_t>(kRampW) * kRampH);
+    for (size_t k = 0; k < vecB.size(); ++k) vecB[k] = static_cast<quint8>(100 + k % 51);   // 100..150
+    HalconCpp::HImage hoB;
+    hoB.GenImage1("byte", kRampW, kRampH, vecB.data());
+    ImagePyramid pyrB;
+    REQUIRE(pyrB.setImage(hoB, nullptr));
+    QByteArray arrTile;
+    QSize szTile;
+    REQUIRE(pyrB.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, nullptr));
+    REQUIRE(arrTile.size() == kRampW * kRampH);
+    int nBad = 0;                                                      // 与原值不同的像素个数
+    for (size_t k = 0; k < vecB.size(); ++k) {
+        if (static_cast<quint8>(arrTile.at(static_cast<qsizetype>(k))) != vecB[k]) ++nBad;
+    }
+    CHECK(nBad == 0);
+
+    // 20260929 ZJH ② 常数 uint2（全 0；旧用例里「非 8 位必须拒绝」用的就是一张全 0 的 uint2）：现在接受。
+    // 最小 = 最大时 scale_image_max 给 128 中灰——2026-09-29 实测 HalconView（disp_obj）画常数 uint2 也是 128，
+    // 所以全黑的 16 位帧两个引擎都显示中灰，是 HALCON 的口径而不是本类的缺陷；读数照旧是原值 0
+    std::vector<quint16> vecZero(64 * 64, 0);
+    HalconCpp::HImage hoU2;
+    hoU2.GenImage1("uint2", 64, 64, vecZero.data());
+    ImagePyramid pyr16;
+    QString strErr;
+    REQUIRE_MESSAGE(pyr16.setImage(hoU2, &strErr), strErr.toStdString());
+    REQUIRE(pyr16.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, nullptr));
+    REQUIRE(arrTile.size() == 64 * 64);
+    CHECK(static_cast<quint8>(arrTile.at(0)) == 128);
+    CHECK(static_cast<quint8>(arrTile.at(arrTile.size() - 1)) == 128);
+    double arrPixel[3] = {-1.0, -1.0, -1.0};
+    int nChannels = 0;
+    REQUIRE(pyr16.pixelAt(10, 20, arrPixel, &nChannels));
+    CHECK(arrPixel[0] == 0.0);
 }
 
 // 20260913 ZJH H1 P3：引擎选择的纯逻辑。GL 视图本身要 GL 上下文、进不了单元用例，

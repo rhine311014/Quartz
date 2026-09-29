@@ -309,3 +309,21 @@ A8（底栏运行时长内存、P95、搜索、程序图标等小项）；B 档 
 5. **下次会话**：本线无遗留；第 4 条各项已有去处（任务卡 / 界面线 / 另立项 / 按需补读）。
 6. **需知悉**：差分比对阈值改为跟随配方（事后改过阈值的已训练配方，结果会变）；NCC / 差分比对参数表加键 ⇒ 参数签名变化，主从同版本升级；
    与界面线 ⑤b 分支预演合并只有 DEVLOG 顶部冲突。
+
+---
+
+## GL 引擎显示 16 位图（2026-09-29，分支 `claude/hopeful-dhawan-ed0e6f`）——署名追加，不改上面各线的交接
+
+> 保存时间: 2026-09-29 09:36
+> 触发原因: 里程碑——任务卡「GL 显示引擎只认 8 位」做完、闸门通过；用户 09-29 09:47 同意提交，本节随该提交入库（**未推送、未合并**）
+
+1. **任务主题**：GL 视图（`src/09界面/图像视图/`）显示 16 位及其它非 byte 图。16 位图主任务（存图 PNG、浓淡 / 读码 / 表面纹理、TestUint2Guard）在
+   `worktree-ui-template-wizard`（未合入 main）；本分支基于 main `338de79`，图像视图文件两边逐字相同，改动独立，合并时只有 DEVLOG 顶部 / HANDOFF 末尾冲突。
+2. **已完成**（用户 09-29 确认方案 A 后连续执行）：`ImagePyramid` 按像素类型备 8 位显示层（byte 零拷贝 / 数值类型 scale_image_max / int1 先转 int2 / 语义类型拒绝并点名），
+   原图另存供读数（`GetGrayval`，出参 double）；`GlImageView` 读数信号第三参 `nGray` → `bOnImage`、值写法共用 `pixelValueText`；`ViewToolBar` 接线。
+   口径实测：HalconView（disp_obj）画面与 scale_image_max 逐像素相同、常数图都 128；20 MP uint2 转换中位 7.0 ms。
+   闸门：全目标构建 0 / 0；全量 **1397 例 0 失败**（断言 30745）；变异 6 条全红。细节见设计稿 `2026-09-13-quartz-h1-gl-image-view-design.md` §13 与 DEVLOG 09-29。
+3. **未完成**：推送 / 合并（每次都问用户）；没做实机冒烟——`view/engine` 存在注册表 UserScope、与现场程序共用，切 gl 前先问用户。
+4. **不在本次范围**：150 MP 级 16 位实况（约 50 ms/帧，要接 HC2 DisplayWorker）；real 含 NaN 未特判；宿主接口 `src/11宿主/HostImage.cpp` 仍只认 8 位（给上位机的原像素出口，转 8 位会丢数据）。
+5. **下次会话**：`git log --oneline -3`，最上面应是本切片的提交 `fix(GL 视图): 16 位等非 byte 图能显示…`；推送 / 开 PR 等用户定。
+   要实机看效果，征得用户同意后把 `view/engine` 设为 `gl`、用 16 位图集（如 `smd_capacitors_*`）回放。

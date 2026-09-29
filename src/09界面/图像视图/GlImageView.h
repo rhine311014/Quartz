@@ -137,7 +137,10 @@ signals:
     // 20260913 ZJH H1 P2：鼠标所在的图像坐标 + **层 0 原始灰度**（不是当前显示层的降采样值，理由见
     // ImagePyramid::pixelAt 的注释）。nGray = -1 表示鼠标在图外或读不到；三通道图时 nGray 是 R 分量，
     // 完整三分量在 strPixel 里（形如 "R 12 G 34 B 56"），单通道时 strPixel 就是灰度数字
-    void mousePositionChanged(double dRow, double dCol, int nGray, const QString& strPixel);
+    // 20260929 ZJH 16 位显示：第三个参数 int nGray 改为 bool bOnImage（鼠标在图上且读到了值）。nGray 当年兼作「-1 = 图外」
+    // 的哨兵，唯一的接收方 ViewToolBar 也只拿它判图外；显示放开 int2 / real 之后，真实值为负的像素会被误判成图外、读数一闪而空。
+    // 值只走 strPixel：原图真值（16 位图报 16 位的数、real 带小数），写法与 HalconView 的读数同一套（pixelValueText）
+    void mousePositionChanged(double dRow, double dCol, bool bOnImage, const QString& strPixel);
     void zoomChanged(double dImagePixelsPerScreenPixel);           // 缩放比变化
     void measureChanged(double dPixels);                           // 两点测距结果（图像像素），清除时发 -1
     void glUnavailable(const QString& strReason);                  // 拿不到 3.3 Core：调用方应回落 HalconView
