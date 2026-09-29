@@ -61,7 +61,9 @@ QString itemsText(const QString& strJson) {
                      .arg(o.contains(QStringLiteral("lo")) ? QString::number(o.value(QStringLiteral("lo")).toDouble(), 'g', 10) : QString(),
                           o.contains(QStringLiteral("hi")) ? QString::number(o.value(QStringLiteral("hi")).toDouble(), 'g', 10) : QString());
         }
-        s += o.value(QStringLiteral("ok")).toInt() ? QStringLiteral(" OK") : QStringLiteral(" NG");
+        // 20260929 ZJH P5d（裁定 P5-n）：提示项（合格且 w）写「提示」；NG 压过提示（ok 为 0 时不看 w）
+        const bool bItemOk = o.value(QStringLiteral("ok")).toInt() != 0;
+        s += !bItemOk ? QStringLiteral(" NG") : (o.value(QStringLiteral("w")).toInt() != 0 ? QStringLiteral(" 提示") : QStringLiteral(" OK"));
         // 20260928 ZJH ⑤b：引擎给没跑成的那一个补的占位项带原因（「#3 宽度=— NG · 超时（工位截止时间已过）」）——光一个「—」看不出是没量还是量不到
         if (o.contains(QStringLiteral("nt"))) s += QStringLiteral(" · ") + o.value(QStringLiteral("nt")).toString();
         lst << s;

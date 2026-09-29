@@ -54,10 +54,11 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
         const QString strItemName = r.strName.isEmpty() ? QStringLiteral("规则%1").arg(i + 1) : r.strName;
         double dValue = dNaN;
         bool bOk = false;
+        bool bRuleConfig = false;   // 20260929 ZJH P5d：这一条写错了 / 类型不对（要改规则，不是这一件的数据）——不分级别（裁定 P5-m）
         QString strWhy;
         if (!r.pProg) {   // 这条写错了（应用参数时记下的原因）
             strWhy = r.strError;
-            bConfig = true;
+            bRuleConfig = true;
         } else {
             expr::Value v;
             expr::Error e;
@@ -68,7 +69,7 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
             }
             if (st == expr::EvalStatus::Error) {
                 strWhy = QStringLiteral("「%1」：%2").arg(strItemName, e.toString());
-                if (e.bConfig) bConfig = true;   // 类型不对、多值进标量……要改规则；除以 0、缺值是这一件的数据
+                if (e.bConfig) bRuleConfig = true;   // 类型不对、多值进标量……要改规则；除以 0、缺值是这一件的数据
             } else if (v.kind == expr::ValueKind::Number) {
                 dValue = v.dNum;
                 bOk = abi::CheckItem::inRange(dValue, r.dMin, r.dMax);
@@ -77,9 +78,10 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
                 bOk = v.bVal;
             } else {
                 strWhy = QStringLiteral("「%1」的结果要是数或真假（算出来的是文字）").arg(strItemName);
-                bConfig = true;
+                bRuleConfig = true;
             }
         }
+        bConfig = bConfig || bRuleConfig;   // 20260929 ZJH P5d：有一条写错就报配置错（同 P5b）
         ++nParticipated;
         abi::CheckItem item;
         item.strName = strItemName;
@@ -88,16 +90,20 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
         item.dMin = r.dMin;
         item.dMax = r.dMax;
         item.strUnit = r.strUnit;
-        if (r.bWarn) {
-            // 20260929 ZJH Warn 级：越限 / 算不出只提示、不进 ok，工位结论不变（裁定 P5-g；专门的黄灯在 P5d）
+        const bool bWarnOnly = r.bWarn && !bRuleConfig;   // 20260929 ZJH P5d：提示级只管越限与这一件的数据问题；写错的规则不分级别（裁定 P5-m）
+        if (bWarnOnly) {
+            // 20260929 ZJH Warn 级：越限 / 算不出只提示、不进 ok，工位结论不变（裁定 P5-g）。P5d：检查项仍合格（老的读者一律当合格）、标上提示（裁定 P5-l）；
+            // 越限一目了然（值与范围都在）不另写说明，算不出的说明写原因
             item.bOk = true;
-            if (!bOk) item.strNote = strWhy.isEmpty() ? QStringLiteral("提示：超出范围") : QStringLiteral("提示：%1").arg(strWhy);
+            item.bWarn = !bOk;
+            item.strNote = strWhy;
         } else {
             item.bOk = bOk;
             bAllOk = bAllOk && bOk;
             if (!strWhy.isEmpty()) item.strNote = strWhy;
         }
-        if (!strWhy.isEmpty()) lstWhy << strWhy;
+        // 20260929 ZJH P5d：节点原因只收「为什么不合格 / 哪条写错了」——提示的原因挂在它自己的检查项上（裁定 P5-m），不然运行画面会多出一行「说明」
+        if (!strWhy.isEmpty() && !bWarnOnly) lstWhy << strWhy;
         vecItems.push_back(item);
         lstValues << dValue;
         if (i < CalcParams::kValueSlots) table.setScalar(strNode, QStringLiteral("value%1").arg(i + 1), {dValue});

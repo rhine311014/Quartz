@@ -32,6 +32,9 @@ inline constexpr const char* kItemNote   = "note";   // 这一项的原因（引
 inline constexpr const char* kItemCavity = "cav";    // 序号是穴位号（固定穴位模式，P5 盖）
 inline constexpr const char* kItemRow    = "r";      // 这一个的位置（源给的件位置：行），事后对得回是料盘上哪一件
 inline constexpr const char* kItemCol    = "c";      // 这一个的位置：列
+// 20260929 ZJH P5d（表达式判定 裁定 P5-l）：这一项是「提示」——越限 / 算不出，但它是只提示的规则（计算节点的提示级）：检查项仍合格、不进节点结论。
+// 只在为真时写键：老插件照旧写出的项、合格 / 不合格的项与今天逐字相同
+inline constexpr const char* kItemWarn   = "warn";
 // 20260928 ZJH ⑤b P5a（R9）：固定穴位模式下源出的「各穴有没有料」（instance 轴 Bool，长度 = 穴位数）。表里有它且非空 = 穴位模式：
 // 引擎据此判空穴（空穴那一个区内不跑、不补项、不标号，空穴的 NG 由源那一行报——裁定 1），不靠 NaN 猜
 inline constexpr const char* kFieldCavityFilled = "cavityFilled";
@@ -61,6 +64,9 @@ struct CheckItem {
     QString strNote;                                                  // 原因（引擎给没跑成的个补的 NaN 项写这一个为什么没量）
     double  dInstRow = std::numeric_limits<double>::quiet_NaN();      // 这一个的位置（源给的件位置），没有 = NaN
     double  dInstCol = std::numeric_limits<double>::quiet_NaN();
+    // 20260929 ZJH P5d（裁定 P5-l）：提示 = bOk 为真且 bWarn 为真——bOk 仍为真，老的读者（宿主接口、SPC、报警、判定汇总）一律当合格，提示不改变任何结论；
+    // bOk 为假时不看 bWarn（NG 压过提示）。**尾部追加**，toVariant 只在为真时写键，不升 kAbiVersion（跨 DLL 走的是 QVariantMap）
+    bool    bWarn = false;
 
     static bool unlimited(double d) { return d <= -1e9 || d >= 1e9; }
     // 20260903 ZJH NaN 永远不在范围内：卡尺量不到边、找圆拟合失败时 value 是 NaN，必须判不合格而不是「没有限值就合格」
@@ -85,6 +91,7 @@ struct CheckItem {
         if (!strNote.isEmpty()) m.insert(QLatin1String(kItemNote), strNote);
         if (!std::isnan(dInstRow)) m.insert(QLatin1String(kItemRow), dInstRow);
         if (!std::isnan(dInstCol)) m.insert(QLatin1String(kItemCol), dInstCol);
+        if (bWarn) m.insert(QLatin1String(kItemWarn), true);   // 20260929 ZJH P5d：只在提示时写
         return m;
     }
     static CheckItem fromVariant(const QVariantMap& m) {
@@ -102,6 +109,7 @@ struct CheckItem {
         it.strNote = m.value(QLatin1String(kItemNote)).toString();
         it.dInstRow = m.value(QLatin1String(kItemRow), std::numeric_limits<double>::quiet_NaN()).toDouble();
         it.dInstCol = m.value(QLatin1String(kItemCol), std::numeric_limits<double>::quiet_NaN()).toDouble();
+        it.bWarn = m.value(QLatin1String(kItemWarn), false).toBool();   // 20260929 ZJH P5d：缺键 = 不是提示
         return it;
     }
 };

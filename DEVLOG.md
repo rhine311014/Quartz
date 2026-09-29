@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 21:46 - 检查项加提示标志（P5d-1）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,
+  `src/tests/TestCalc.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第四段的数据层（设计 §1 P5d-1，裁定 P5-l / P5-m / P5-n）。
+  ① 检查项加 `bWarn`（键 `warn`，只在为真时写；尾部追加、不升 abi 版本）：提示 = 合格且标了提示，老的读者（宿主接口、SPC、报警、判定汇总）一律当合格；NG 压过提示；
+  ② 计算节点的提示级：越限 / 算不出标提示、检查项仍合格；越限不另写说明（值与范围都在）、算不出说明写原因；提示的原因不再进节点原因（运行画面不会多出一行「说明」）；
+  规则写错不分级别——判不合格、进节点原因、报配置错（原先提示级的规则写错也当提示放过去）；
+  ③ 记录库每项加 `w=1`（只在提示时写，老库不升 schema）；导出判定写「提示」（NG 压过提示）；
+  ④ P5b 用例里靠说明里「提示」二字认提示的那一句改认标志；设计文档 §1 P5d 拆三段、补裁定 P5-l … P5-o。
+  闸门：先红 4 例 13 处；变异 计算节点 8 条 + 检查项头 / 写库 / 导出 6 条 全红；全目标构建 0 错误 0 警告；全量 1634 例 0 失败（36129 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 提示级
+
 ### 21:09 - 体检查计算规则（P5c-2）
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestCondSkip.cpp`
 - **修改类型**: 新增 / 修改（先红后绿）

@@ -228,3 +228,49 @@ TEST_CASE("⑤b 导出: 检查项前缀 #k / k 号穴、占位项带原因；跳
     CHECK(lstLines[1].contains(QStringLiteral(",直径=12.5 OK; #3 宽度=12.5 OK; 1 号穴 宽度=— NG · 超时（工位截止时间已过）,")));
     CHECK(lstLines[1].endsWith(QStringLiteral(",卡尺:没有可测：「形状匹配」一个都没找到")));   // 跳过的节点（末列）
 }
+
+// 20260929 ZJH P5d（表达式判定 裁定 P5-n）：提示项的判定写「提示」（不是 OK 也不是 NG），算不出的说明照旧跟在后面
+TEST_CASE("P5d 导出: 提示项判定写「提示」，说明照旧跟在后面") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    {
+        RecordStore::Config cfg;
+        cfg.strDbPath = strDb;
+        cfg.nRecordDays = 0;
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        RunRow r = rowOf(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 29, 20));
+        quartz::abi::CheckItem itOk;
+        itOk.strName = QStringLiteral("间距");
+        itOk.dValue = 3.0;
+        itOk.bOk = true;
+        quartz::abi::CheckItem itWarn = itOk;      // 越限的提示
+        itWarn.strName = QStringLiteral("偏移");
+        itWarn.dValue = 0.8;
+        itWarn.dMax = 0.5;
+        itWarn.bWarn = true;
+        quartz::abi::CheckItem itNaN = itOk;       // 算不出的提示
+        itNaN.strName = QStringLiteral("算不出");
+        itNaN.dValue = std::numeric_limits<double>::quiet_NaN();
+        itNaN.bWarn = true;
+        itNaN.strNote = QStringLiteral("除数为 0");
+        quartz::abi::CheckItem itBoth = itWarn;    // 不合格又标了提示（计算节点不会这样写）：NG 压过提示
+        itBoth.strName = QStringLiteral("两者");
+        itBoth.bOk = false;
+        r.items = {itOk, itWarn, itNaN, itBoth};
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        store.stop();
+    }
+    const QString strCsv = tmp.path() + QStringLiteral("/out.csv");
+    QString strErr;
+    int nRows = 0;
+    REQUIRE_MESSAGE(exportRecordsCsv(strDb, QDate(2026, 9, 29), QDate(2026, 9, 29), QString(), strCsv, &strErr, &nRows), strErr.toStdString());
+    CHECK(nRows == 1);
+    QFile f(strCsv);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QStringList lstLines = QString::fromUtf8(f.readAll()).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+    f.close();
+    REQUIRE(lstLines.size() == 2);
+    CHECK(lstLines[1].contains(QStringLiteral(",间距=3 OK; 偏移=0.8 [~0.5] 提示; 算不出=— 提示 · 除数为 0; 两者=0.8 [~0.5] NG,")));
+}

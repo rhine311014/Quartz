@@ -132,7 +132,7 @@ TEST_CASE("P5b 计算节点：越限判 NG、Warn 级越限只提示不进 ok、
     REQUIRE(r.vecItems.size() == 2);
     CHECK_FALSE(r.vecItems[0].bOk);
     CHECK(r.vecItems[1].bOk);                       // Warn：越限也不算不合格
-    CHECK(r.vecItems[1].strNote.contains(QStringLiteral("提示")));
+    CHECK(r.vecItems[1].bWarn);                     // 20260929 ZJH P5d：提示改由标志表达（原先靠说明里的「提示」二字）
     auto pWarnOnly = makeCalc(R"js([{"name": "提示项", "expr": "{卡尺1.x}", "max": 1, "level": "Warn"}])js");
     ResultTable t2 = upstream();
     CHECK(runCalc(*pWarnOnly, t2).bOk);             // 只有 Warn 越限：节点照样通过
@@ -249,4 +249,67 @@ TEST_CASE("P5b 计算节点：先写保守值——上一轮通过、这一轮�
     CHECK_FALSE(r.bOk);
     CHECK(t.scalar(QStringLiteral("计算.value1")).isEmpty());
     CHECK(r.lstValues.isEmpty());
+}
+
+// 20260929 ZJH P5d（设计 §1 P5d、裁定 P5-l / P5-m）：提示标志的往返；计算节点的提示级——越限 / 算不出标提示、检查项仍合格，
+// 越限不另写说明、算不出说明写原因，提示的原因不进节点原因；限内与 NG 级不标提示；规则写错不分级别（判不合格、进节点原因、报配置错）
+TEST_CASE("P5d 检查项：提示标志往返；不提示时不写 warn 键（老插件写出的项、合格 / 不合格的项与今天逐字同）") {
+    CHECK(QLatin1String(kItemWarn) == QLatin1String("warn"));
+    CheckItem it;
+    it.strName = QStringLiteral("偏移");
+    it.bOk = true;
+    CHECK_FALSE(it.toVariant().contains(QLatin1String(kItemWarn)));
+    CHECK_FALSE(CheckItem::fromVariant(it.toVariant()).bWarn);
+    it.bWarn = true;
+    const QVariantMap m = it.toVariant();
+    CHECK(m.value(QLatin1String(kItemWarn)).toBool());
+    const CheckItem back = CheckItem::fromVariant(m);
+    CHECK(back.bWarn);
+    CHECK(back.bOk);
+}
+
+TEST_CASE("P5d 计算节点：提示级越限 / 算不出——检查项合格且标提示，越限不写说明、算不出说明写原因，提示的原因不进节点原因；限内与 NG 级不标提示；写错的规则不分级别") {
+    auto p = makeCalc(R"js([{"name": "间距", "expr": "{卡尺2.x} - {卡尺1.x}", "min": 0, "max": 5},
+                          {"name": "越限", "expr": "{卡尺1.x}", "max": 1, "level": "Warn"},
+                          {"name": "限内", "expr": "{卡尺1.x}", "max": 10, "level": "Warn"},
+                          {"name": "算不出", "expr": "{卡尺1.x} / ({卡尺2.x} - 13)", "level": "Warn"}])js");
+    ResultTable t = upstream();
+    const Run r = runCalc(*p, t);
+    CHECK(r.st == ToolStatus::Ok);
+    CHECK_FALSE(r.bOk);                                   // NG 级「间距」10 > 5
+    REQUIRE(r.vecItems.size() == 4);
+    CHECK_FALSE(r.vecItems[0].bOk);
+    CHECK_FALSE(r.vecItems[0].bWarn);                     // NG 级：不合格就是不合格，不标提示
+    CHECK(r.vecItems[1].bOk);
+    CHECK(r.vecItems[1].bWarn);                           // 越限的提示
+    CHECK(r.vecItems[1].strNote.isEmpty());               // 越限一目了然（值与范围都在），不另写说明
+    CHECK(r.vecItems[2].bOk);
+    CHECK_FALSE(r.vecItems[2].bWarn);                     // 限内：不提示
+    CHECK(r.vecItems[3].bOk);
+    CHECK(r.vecItems[3].bWarn);                           // 算不出也只提示
+    CHECK(std::isnan(r.vecItems[3].dValue));
+    CHECK(r.vecItems[3].strNote.contains(QStringLiteral("除数为 0")));
+    CHECK_FALSE(r.strErr.contains(QStringLiteral("除数为 0")));   // 提示的原因挂在它自己的检查项上，不进节点原因
+    // 只有提示：节点通过、节点原因为空（运行画面不多出一行「说明」）
+    auto pWarnOnly = makeCalc(R"js([{"name": "算不出", "expr": "{卡尺1.x} / ({卡尺2.x} - 13)", "level": "Warn"}])js");
+    ResultTable t2 = upstream();
+    const Run r2 = runCalc(*pWarnOnly, t2);
+    CHECK(r2.st == ToolStatus::Ok);
+    CHECK(r2.bOk);
+    CHECK(r2.strErr.isEmpty());
+    // 提示级的规则写错（类型不对 / 语法错）：不分级别——判不合格、不标提示、进节点原因、报配置错
+    for (const char* sz : {R"js([{"name": "类型", "expr": "{卡尺1.x} + {找圆.ok}", "level": "Warn"}])js",
+                           R"js([{"name": "语法", "expr": "{卡尺1.x} +", "level": "Warn"}])js"}) {
+        const std::string strRules = sz;
+        INFO("规则: " << strRules);
+        auto pCfg = makeCalc(sz);
+        ResultTable t3 = upstream();
+        const Run r3 = runCalc(*pCfg, t3);
+        CHECK(r3.st == ToolStatus::ConfigError);
+        CHECK_FALSE(r3.bOk);
+        REQUIRE(r3.vecItems.size() == 1);
+        CHECK_FALSE(r3.vecItems[0].bOk);
+        CHECK_FALSE(r3.vecItems[0].bWarn);
+        CHECK_FALSE(r3.strErr.isEmpty());
+    }
 }

@@ -57,6 +57,8 @@ QString itemsJson(const QVector<abi::CheckItem>& items) {
         if (!it.strNote.isEmpty()) o.insert(QStringLiteral("nt"), it.strNote);
         if (std::isfinite(it.dInstRow)) o.insert(QStringLiteral("r"), std::round(it.dInstRow * 10.0) / 10.0);
         if (std::isfinite(it.dInstCol)) o.insert(QStringLiteral("c"), std::round(it.dInstCol * 10.0) / 10.0);
+        // 20260929 ZJH P5d（表达式判定 裁定 P5-n）：提示项加 w=1——原始标志照存（ok 仍是 1），怎么显示由读的一方按「ok 且 w」定；只在提示时写
+        if (it.bWarn) o.insert(QStringLiteral("w"), 1);
         arr.append(o);
     }
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
