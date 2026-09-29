@@ -129,10 +129,17 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
         return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
     });
+    // 20260929 ZJH P5e-4：计算节点改限要拿 rules 原文——读方案里这个节点的现值
+    m_pJudge->setParamValueFn([this](const QString& strKey) {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+        return pNode ? pNode->params.value(strKey) : QVariant();
+    });
     // 20260914 ZJH 限值写回成功 → 设定页刷新（它虽然藏了 Judge 档，但参数表的"脏"状态要跟上）→
     // 本地重跑一次让灯立刻按新上下限翻（M1-T4「改参自动运行到此」在判定页先落地）
     connect(m_pJudge, &JudgePage::limitChanged, this, [this](const QString&) {
         m_pProps->refresh();
+        refreshRulesPage();   // 20260929 ZJH P5e-4：计算节点的限值写进了 rules——规则页跟上
         // 20260914 ZJH M1-T4：与设定页改参走同一条去抖路——两条路径两种时序，将来会咬人
         scheduleAutoRun();
     });
@@ -556,6 +563,7 @@ void NodeSetupWindow::refreshForTarget() {
     // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
     // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
     m_pJudge->setSpecs(m_registry.paramSpecs(pNode->strType));
+    m_pJudge->setNodeType(pNode->strType);   // 20260929 ZJH P5e-4：计算节点的项改的是规则原文那一条
     m_pJudge->setItems({});
     m_strCavityVerify.clear();                  // 20260928 ZJH ⑤b P6b：上一个节点的核对不带过来
     m_pCavity->setMessage(QString(), false);    // ……上一次动作的结果也是

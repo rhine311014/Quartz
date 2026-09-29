@@ -36,6 +36,11 @@ public:
     void setSetParamFn(SetParamFn fn) { m_fnSetParam = std::move(fn); }
     // 20260914 ZJH 当前节点的参数规格（判定限的键名从这里解析）。换节点时窗口重新喂
     void setSpecs(const QVector<abi::ParamSpec>& vecSpecs);
+    // 20260929 ZJH P5e-4：当前节点的类型（计算节点的项改的是规则原文那一条，见 limitKeysOf）。换节点时窗口重新喂
+    void setNodeType(const QString& strType) { m_strType = strType; }
+    // 20260929 ZJH P5e-4：读当前节点某个参数在方案里的现值（计算节点改限要拿 rules 原文）。由窗口注入
+    using ParamValueFn = std::function<QVariant(const QString& strKey)>;
+    void setParamValueFn(ParamValueFn fn) { m_fnParamValue = std::move(fn); }
     // 20260914 ZJH 这一轮的检查项（当前值/上下限/灯都从这里来）。**只收本节点的**——窗口按节点名过滤后再给。
     // 每次给的是全量快照，与 CheckItemTable::setContent 同一约定
     void setItems(const QVector<abi::CheckItem>& vecItems);
@@ -63,6 +68,8 @@ private:
     QVector<CheckItemGroup>    m_vecGroups;
     QVector<ItemStats>         m_vecStats;   // 20260915 ZJH 本节点的图集统计（可空）
     SetParamFn                 m_fnSetParam;
+    QString                    m_strType;          // 20260929 ZJH P5e-4：当前节点的类型
+    ParamValueFn               m_fnParamValue;     // 20260929 ZJH P5e-4：读参数现值
 };
 
 }

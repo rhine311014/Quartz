@@ -1716,7 +1716,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     }
     // 20260915 ZJH 上下限存在哪两个键：按算子的 ParamSpec 只认 Judge 档（与判定页同一条解析，见 JudgeMath.h）
     const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
-    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(item.strSource));
+    const LimitKeys keys = limitKeysOf(pNode->strType, vecSpecs, item.strSource, item.strName);   // 20260929 ZJH P5e-4：计算节点的项在规则原文里
     if (!keys.found()) {
         m_pFooter->showHint(QStringLiteral("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(item.strName), 5000);
         return;
@@ -1736,6 +1736,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
         if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
     }
+    if (keys.isRule()) setup.nDecimals = 4;   // 20260929 ZJH P5e-4：规则的上下限没有规格小数位，取 4 位
     // 20260925 ZJH A7：把这一项最近的实测拷给小窗做试算。series() 的指针**当场拷完就放手**：
     // 下面 exec 是嵌套事件循环，工位还在跑，SpcStore 插入新序列时 QHash 扩容会让它悬空。
     // 键用打包时填的 item.strNode 原值（SPC 就是按它记的），不用上面从 strSource 推出来的那个
@@ -1767,13 +1768,24 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     }
     QString strErr;
     QStringList lstFixes;
-    if (bMinChanged && !m_solution.setParam(strStation, strNode, keys.strMinKey, dlg.minValue(), m_registry, &strErr, &lstFixes)) {
-        m_pFooter->showHint(QStringLiteral("下限没写进去：%1").arg(strErr), 5000);
+    // 20260929 ZJH P5e-4：落成要写的参数（计算节点的项只写一次 rules）。规则原文**在小窗关了之后重取**：小窗开着时别处可能改过规则
+    QString strRulesNow;
+    if (keys.isRule()) {
+        const vision::StationDef* pDefNow = m_solution.station(strStation);
+        const vision::FlowNode* pNodeNow = pDefNow ? pDefNow->flow.node(strNode) : nullptr;
+        strRulesNow = pNodeNow ? pNodeNow->params.value(QStringLiteral("rules")).toString() : QString();
+    }
+    QVector<QPair<QString, QVariant>> vecWrites;
+    if (!limitWrites(keys, strRulesNow, dlg.minValue(), dlg.maxValue(), bMinChanged, bMaxChanged, &vecWrites, &strErr)) {
+        m_pFooter->showHint(QStringLiteral("上下限没写进去：%1").arg(strErr), 5000);
         return;
     }
-    if (bMaxChanged && !m_solution.setParam(strStation, strNode, keys.strMaxKey, dlg.maxValue(), m_registry, &strErr, &lstFixes)) {
-        m_pFooter->showHint(QStringLiteral("上限没写进去：%1").arg(strErr), 5000);
-        return;
+    for (const QPair<QString, QVariant>& w : vecWrites) {   // 先下后上，第一个失败就停
+        if (!m_solution.setParam(strStation, strNode, w.first, w.second, m_registry, &strErr, &lstFixes)) {
+            const QString strWhat = keys.isRule() ? QStringLiteral("上下限") : (w.first == keys.strMinKey ? QStringLiteral("下限") : QStringLiteral("上限"));
+            m_pFooter->showHint(QStringLiteral("%1没写进去：%2").arg(strWhat, strErr), 5000);
+            return;
+        }
     }
     m_pFooter->showHint(QStringLiteral("「%1」上下限已改为 %2，下一件起生效").arg(item.strName,
                         formatRange(keys.strMinKey.isEmpty() ? -1e9 : dlg.minValue(), keys.strMaxKey.isEmpty() ? 1e9 : dlg.maxValue(), item.strUnit)), 4000);

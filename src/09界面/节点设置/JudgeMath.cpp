@@ -2,6 +2,7 @@
 #include <QSet>          // 20260928 ZJH ⑤b P7c：按记录号去重数件
 #include <QStringList>
 #include "CheckItem.h"   // 20260925 ZJH A7：inRange——与运行时判定同一个函数
+#include "CalcRulesTable.h"   // 20260929 ZJH P5e-4：setRuleLimits（按检查项名改那一条规则的上下限）
 
 #include <cmath>
 #include <limits>   // 20260928 ZJH ⑤b P3d：没有值时「±」的基准是 NaN
@@ -58,6 +59,33 @@ LimitKeys limitKeysFor(const QVector<abi::ParamSpec>& vecSpecs, const QString& s
     if (bHasBareMin) keys.strMinKey = QStringLiteral("min");
     if (bHasBareMax) keys.strMaxKey = QStringLiteral("max");
     return keys;
+}
+
+LimitKeys limitKeysOf(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const QString& strSource, const QString& strItemName) {
+    if (strType == QLatin1String("Calc")) {   // 计算节点：上下限在 rules 原文那一条（两个键都是 rules，两边都能改）
+        LimitKeys keys;
+        keys.strMinKey = QStringLiteral("rules");
+        keys.strMaxKey = QStringLiteral("rules");
+        keys.strRuleItem = strItemName;
+        return keys;
+    }
+    return limitKeysFor(vecSpecs, fieldOfSource(strSource));   // 别的算子：判定档的键
+}
+
+bool limitWrites(const LimitKeys& keys, const QString& strRulesNow, double dMin, double dMax, bool bMinChanged, bool bMaxChanged,
+                 QVector<QPair<QString, QVariant>>* pOut, QString* pErr) {
+    pOut->clear();
+    if (keys.isRule()) {   // 计算节点：两边一起落进那一条，只写一次 rules
+        if (!bMinChanged && !bMaxChanged) return true;   // 没改：不写（不记一条「从 A 到 A」的审计）
+        QString strJson;
+        if (!setRuleLimits(strRulesNow, keys.strRuleItem, dMin, dMax, &strJson, pErr)) return false;   // 原文坏了 / 没有这一条
+        pOut->append(qMakePair(QStringLiteral("rules"), QVariant(strJson)));
+        return true;
+    }
+    // 普通的：改了哪边写哪边，先下后上（第一个写失败就停，由调用方照这个顺序写）
+    if (bMinChanged && !keys.strMinKey.isEmpty()) pOut->append(qMakePair(keys.strMinKey, QVariant(dMin)));
+    if (bMaxChanged && !keys.strMaxKey.isEmpty()) pOut->append(qMakePair(keys.strMaxKey, QVariant(dMax)));
+    return true;
 }
 
 QString limitEditError(const LimitKeys& keys, double dMin, double dMax) {

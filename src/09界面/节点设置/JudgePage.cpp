@@ -88,7 +88,7 @@ void JudgePage::rebuild() {
         const abi::CheckItem& ci = m_vecItems[m_vecGroups[i].vecIndex.first()];   // 组里第一项：限值、单位、来源各个共用
         const JudgeRowView view = judgeRowView(m_vecItems, m_vecGroups[i]);
         const bool bMissing = view.bMissing;
-        const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
+        const LimitKeys keys = limitKeysOf(m_strType, m_vecSpecs, ci.strSource, ci.strName);   // 20260929 ZJH P5e-4：计算节点的在规则原文里
         QBrush brushBg;
         if (view.bWarn) brushBg = QBrush(colorWarnBg);   // 20260929 ZJH P5d：提示压过缺值底色（算不出的提示也是提示）
         else if (bMissing) brushBg = QBrush(colorMissBg);
@@ -142,7 +142,7 @@ void JudgePage::onFromImageSet(int nRow) {
     // 20260928 ZJH ⑤b P3d：第 nRow 行是第 nRow 组，取组里第一项（限值、来源各个共用）
     if (nRow < 0 || nRow >= m_vecGroups.size() || !m_fnSetParam) return;
     const abi::CheckItem ci = m_vecItems[m_vecGroups[nRow].vecIndex.first()];
-    const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
+    const LimitKeys keys = limitKeysOf(m_strType, m_vecSpecs, ci.strSource, ci.strName);   // 20260929 ZJH P5e-4：计算节点的在规则原文里
     const ItemStats* pStats = statsFor(ci);
     if (!keys.found() || !pStats) return;
     const ItemStats stats = *pStats;   // 拷一份：对话框 exec 期间 m_vecStats 可能被重喂
@@ -175,6 +175,7 @@ void JudgePage::onFromImageSet(int nRow) {
     for (const abi::ParamSpec& s : m_vecSpecs) {
         if (s.strKey == keys.strMinKey || s.strKey == keys.strMaxKey) { nDecimals = s.nDecimals; break; }
     }
+    if (keys.isRule()) nDecimals = 4;   // 20260929 ZJH P5e-4：规则的上下限没有规格小数位，取 4 位
     const LimitProposal lp = proposeLimits(stats, pSpin->value(), nDecimals);
     writeLimits(ci, keys, lp.dMin, lp.dMax);
 }
@@ -182,14 +183,20 @@ void JudgePage::onFromImageSet(int nRow) {
 bool JudgePage::writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, double dMin, double dMax) {
     // 20260914 ZJH 两个键各写各的，单边限只写有的那一边。第一个写失败就停，不写第二个——
     // 只写进一半会造出 min>max 或者"上限改了下限没改"这种比不改更糟的状态
+    // 20260929 ZJH P5e-4：落成要写的参数改由 limitWrites 给——计算节点的项只写一次 rules（改过那一条的新原文），别的照旧先下后上
     QString strErr;
-    if (!keys.strMinKey.isEmpty() && !m_fnSetParam(keys.strMinKey, dMin, &strErr)) {
-        m_pHint->setText(QStringLiteral("下限没写进去：%1").arg(strErr));
+    QVector<QPair<QString, QVariant>> vecWrites;
+    const QString strRulesNow = (keys.isRule() && m_fnParamValue) ? m_fnParamValue(QStringLiteral("rules")).toString() : QString();
+    if (!limitWrites(keys, strRulesNow, dMin, dMax, true, true, &vecWrites, &strErr)) {
+        m_pHint->setText(QStringLiteral("上下限没写进去：%1").arg(strErr));
         return false;
     }
-    if (!keys.strMaxKey.isEmpty() && !m_fnSetParam(keys.strMaxKey, dMax, &strErr)) {
-        m_pHint->setText(QStringLiteral("上限没写进去：%1").arg(strErr));
-        return false;
+    for (const QPair<QString, QVariant>& w : vecWrites) {
+        if (!m_fnSetParam(w.first, w.second, &strErr)) {
+            const QString strWhat = keys.isRule() ? QStringLiteral("上下限") : (w.first == keys.strMinKey ? QStringLiteral("下限") : QStringLiteral("上限"));
+            m_pHint->setText(QStringLiteral("%1没写进去：%2").arg(strWhat, strErr));
+            return false;
+        }
     }
     m_pHint->setText(QStringLiteral("「%1」已写入 %2").arg(ci.strName, formatRange(
         keys.strMinKey.isEmpty() ? -1e9 : dMin, keys.strMaxKey.isEmpty() ? 1e9 : dMax, ci.strUnit)));
@@ -202,7 +209,7 @@ void JudgePage::onTolerance(int nRow) {
     if (nRow < 0 || nRow >= m_vecGroups.size() || !m_fnSetParam) return;
     const abi::CheckItem ci = m_vecItems[m_vecGroups[nRow].vecIndex.first()];
     const JudgeRowView view = judgeRowView(m_vecItems, m_vecGroups[nRow]);
-    const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
+    const LimitKeys keys = limitKeysOf(m_strType, m_vecSpecs, ci.strSource, ci.strName);   // 20260929 ZJH P5e-4：计算节点的在规则原文里
     if (!keys.found() || std::isnan(view.dTolBase)) return;
 
     // 20260914 ZJH 弹一个小窗：公差数值 + 绝对/百分比。用自建对话框而不是 QInputDialog：
@@ -238,6 +245,7 @@ void JudgePage::onTolerance(int nRow) {
     for (const abi::ParamSpec& s : m_vecSpecs) {
         if (s.strKey == keys.strMinKey || s.strKey == keys.strMaxKey) { nDecimals = s.nDecimals; break; }
     }
+    if (keys.isRule()) nDecimals = 4;   // 20260929 ZJH P5e-4：规则的上下限没有规格小数位，取 4 位
     const ToleranceRange r = toleranceRange(view.dTolBase, pSpin->value(), pPct->isChecked(), nDecimals);   // 20260928 ZJH ⑤b P3d：按基准值（逐个 = 中位数）
     writeLimits(ci, keys, r.dMin, r.dMax);   // 20260915 ZJH 与「按图集」共用同一条写回路
 }
