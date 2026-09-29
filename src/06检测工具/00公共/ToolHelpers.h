@@ -28,6 +28,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <cmath>
+#include <string>      // 20260929 ZJH ScopedOperatorTimeout 存算子名
 #include <HalconCpp.h>
 
 namespace quartz::tools {
@@ -286,5 +287,38 @@ inline void fillContourPoints(const HalconCpp::HTuple& htRow, const HalconCpp::H
     // 抽稀会把最后一个点丢掉，轮廓就差一小段合不拢：补回去
     if (nStep > 1 && (nPts - 1) % nStep != 0) pOut->push_back(QPointF(htCol[nPts - 1].D(), htRow[nPts - 1].D()));
 }
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2：单个 HALCON 算子的单帧上限（set_operator_timeout）
+// ============================================================================
+// 只给**文档写明支持取消式超时**的算子用（find_text / edges_sub_pix / lines_gauss 的 Execution Information 原文：
+// 「This operator supports canceling timeouts and interrupts」）。超时抛 #9400（H_ERR_TIMEOUT），这一次的结果全部丢弃。
+// set_operator_timeout 是**本线程的持久状态**（文档：只对当前线程、不继承给子线程）：设了不清，同一工位线程上
+// 后面调同一算子的别的节点（卡尺、找圆也用 edges_sub_pix）会莫名其妙继承这个上限——所以一律经这个守卫，出作用域就清。
+// 0 或负数 = 自动：10 秒兜底，与形状匹配 / 灰度匹配「0 = 自动（10 秒兜底）」同一口径（用户 09-21 定的）
+constexpr int    kAutoOperatorTimeoutMs = 10000;
+constexpr Herror kErrOperatorTimeout = 9400;   // H_ERR_TIMEOUT（HErrorDef.h）
+
+class ScopedOperatorTimeout {
+public:
+    // 20260929 ZJH 构造即给 szOperator 设上限（毫秒，≤0 按自动兜底）；析构即清
+    ScopedOperatorTimeout(const char* szOperator, int nTimeoutMs) : m_strOperator(szOperator) {
+        HalconCpp::SetOperatorTimeout(HalconCpp::HTuple(szOperator), HalconCpp::HTuple(effectiveMs(nTimeoutMs) / 1000.0),
+                                      HalconCpp::HTuple("cancel"));
+    }
+    ~ScopedOperatorTimeout() {
+        // 20260929 ZJH 'off' = 清掉（文档：Timeout 为 0 或 'off' 即取消）。析构绝不抛：清不掉只是少一层保护
+        try {
+            HalconCpp::SetOperatorTimeout(HalconCpp::HTuple(m_strOperator.c_str()), HalconCpp::HTuple("off"), HalconCpp::HTuple("cancel"));
+        } catch (HalconCpp::HException&) {}
+    }
+    ScopedOperatorTimeout(const ScopedOperatorTimeout&) = delete;
+    ScopedOperatorTimeout& operator=(const ScopedOperatorTimeout&) = delete;
+    // 20260929 ZJH 实际生效的毫秒数（报错文案要写清到底是多少）
+    static int effectiveMs(int nTimeoutMs) { return nTimeoutMs > 0 ? nTimeoutMs : kAutoOperatorTimeoutMs; }
+
+private:
+    std::string m_strOperator;  // 算子名，析构时按它清
+};
 
 }   // namespace quartz::tools

@@ -90,6 +90,9 @@ QVector<abi::FieldDesc> DataCodeTool::outputFields() const {
             // 让现场看得出到底是对比度、轴向不均匀还是网格不对——总分只说「不行」
             field("grade", "质量等级", QMetaType::Double), listField("grades", "全部等级", QMetaType::Double, "", "code"),
             listField("gradeLabels", "分项名", QMetaType::QString, "", ""), listField("gradeDetail", "分项得分", QMetaType::Double, "", ""),
+            // 20260929 ZJH 讲义精读 P2：搜索是否中止（get_data_code_2d_results 'general' 'aborted'：0 完成 / 1 超时 / 2 被中止）。
+            // 超时不报错、只返回中止前读到的码——不输出它，「没读完」与「图里没码」看起来一模一样
+            field("aborted", "搜索中止", QMetaType::Double),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 // 20260910 ZJH T2 P1 Task 7：解析 → 在**临时模型**上试下发 → 全通过才提交到成员。
@@ -148,6 +151,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
     // 「最差等级」这个有意义的读数，拿它表示「没评级」会被读成「评了级，很烂」
     table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
     for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
+    table.setScalar(ctx.strNode, QStringLiteral("aborted"), {dNaN});   // 20260929 ZJH 没搜（出图 / 没输入）= NaN
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -174,6 +178,8 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         bool bGradeOk = true;                 // 分级没打开时不参与判定
         bool bCountOk = false;                // NaN 判定天然不合格（CheckItem::inRange 对 NaN 恒 false），出图分支不用另写判定
         bool bTextOk = true;                  // expectText 为空时不参与判定，视为通过
+        double dAborted = dNaN;               // 20260929 ZJH 试过的模型里中止码的最大值（0 完成 / 1 超时 / 2 被中止）；没搜 = NaN
+        int nUngradable = 0;                  // 20260929 ZJH 读出来但评不了级（HALCON 返回 -1）的码个数
         if (!bOutside) {
             // 20260905 ZJH 类型变了必须重建：create_data_code_2d_model 建模时定死类型，运行时 SetDataCode2dParam
             // 换不了（与一维码 HBarCode 的关键差异——HBarCode 的码制在 FindBarCode 调用时临时传，运行时可切）。
@@ -258,6 +264,16 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             for (int i = 0; i < m_vecModels.size(); ++i) {
                 HalconCpp::HTuple htH, htD;
                 const HalconCpp::HXLDCont sym = m_vecModels[i].FindDataCode2d(roiImg, htFindParamName, htFindParamValue, &htH, &htD);
+                // 20260929 ZJH 讲义精读 P2：每试一个模型都问一句中止没有（文档：超时只返回中止前读到的码、不报错）。
+                // 多类型清单下取最大值——任何一个类型没搜完，「没读到」就可能只是没来得及
+                double dAb = 0.0;  // 这个模型的中止码；取不到按「完成」算
+                try {
+                    const HalconCpp::HTuple htAb = m_vecModels[i].GetDataCode2dResults(HalconCpp::HTuple("general"), HalconCpp::HTuple("aborted"));
+                    if (htAb.Length() > 0) dAb = htAb[0].D();
+                } catch (HalconCpp::HException&) {
+                    // 20260929 ZJH 这只是一项辅助说明，问不到不能让整个节点 Failed（读码本身已经完成）
+                }
+                dAborted = std::isnan(dAborted) ? dAb : std::max(dAborted, dAb);
                 if (htD.Length() > 0) { symbols = sym; htHandles = htH; htDecoded = htD; nHitModel = i; break; }
             }
             // 一个都没读到时，符号轮廓与句柄留空，类型回填**清单里的第一个**（现场至少知道它试的是什么）
@@ -282,6 +298,10 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                         const HalconCpp::HTuple htQ = m_vecModels[nHitModel].GetDataCode2dResults(
                             HalconCpp::HTuple(htHandles[i]), HalconCpp::HTuple("quality_isoiec15415"));
                         if (htQ.Length() > 0) dOne = htQ[0].D();   // 第一元恒为总评
+                        // 20260929 ZJH 讲义精读 P2：文档——符号连同静区不全在图内时（参考算法下模块 < 4 px 时也是）
+                        // 等级返回 -1.0。它不是「比 0 还差的等级」而是「评不了」：按 NaN 处理，与评级抛异常同一口径，
+                        // 不进最差符号的选择、不进 SPC；计数留给检查项说明原因
+                        if (dOne < 0.0) { dOne = dNaN; ++nUngradable; }
                     } catch (HalconCpp::HException&) {
                         // 评不了级（类型不支持、或这一个符号没进 persistence 缓存）**不让整个节点失败**：
                         // 读码本身成功了，失败的只是一项辅助评估。等级留 NaN，挂了下限自然判 NG
@@ -337,10 +357,19 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("texts"), lstTexts);
         table.setScalar(ctx.strNode, QStringLiteral("codeType"), {strCodeType});
         table.setScalar(ctx.strNode, QStringLiteral("count"), {dCount});
+        table.setScalar(ctx.strNode, QStringLiteral("aborted"), {dAborted});   // 20260929 ZJH 0 完成 / 1 超时 / 2 被中止；没搜 NaN
         QVector<abi::CheckItem> items;
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = dCount; itCount.dMin = m_params.countMin(); itCount.dMax = m_params.countMax(); itCount.bOk = bCountOk;
+        // 20260929 ZJH 讲义精读 P2：个数不达标而搜索中止过——点明是「没搜完」不是「图里没有」。
+        // 个数达标时不提：缺省 stop_after_result_num 很大，读到要的码之后还会接着找，超时在那时是无害的
+        if (!bCountOk && dAborted > 0.0) {
+            itCount.strNote = dAborted >= 2.0
+                ? QStringLiteral("搜索被外部中止，读到的只是中止前的部分结果")
+                : QStringLiteral("搜索超时中止（解码超时 %1 ms 用完），读到的只是中止前的部分结果："
+                                 "调大「解码超时」、缩小读码区域，或降一档识别档位").arg(m_params.timeoutMs());
+        }
         items.push_back(itCount);
         // 20260905 ZJH 比对文本只在 expectText 非空时加这一项：留空表示不比对，不该产出一条恒真的判定项占地方
         if (!m_params.expectText().isEmpty()) {
@@ -364,6 +393,11 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             abi::CheckItem itGrade;
             itGrade.strName = QStringLiteral("质量等级"); itGrade.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("grade"));
             itGrade.dValue = dGrade; itGrade.dMin = m_params.gradeMin(); itGrade.dMax = 1e9; itGrade.bOk = bGradeOk;
+            // 20260929 ZJH 讲义精读 P2：有码评不了级时说清原因（HALCON 返回 -1 的两种情形都写上）
+            if (nUngradable > 0) {
+                itGrade.strNote = QStringLiteral("%1 个码不可分级：HALCON 返回 -1（符号连同静区不全在图内，或模块小于 4 px）——"
+                                                 "读码区域与图像边缘都要给静区留余量").arg(nUngradable);
+            }
             items.push_back(itGrade);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));

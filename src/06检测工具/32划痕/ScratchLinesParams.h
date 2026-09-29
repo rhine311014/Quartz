@@ -37,6 +37,7 @@ public:
     double   minLength() const { return m_dMinLength; }
     double   maxLength() const { return m_dMaxLength; }
     int      maxOverlay() const { return m_nMaxOverlay; }
+    int      timeoutMs() const { return m_nTimeoutMs; }   // 20260929 ZJH lines_gauss 单帧上限（毫秒）；0 = 自动（10 s 兜底）
     double   countMax() const { return m_dCountMax; }
     double   lengthMax() const { return m_dLengthMax; }
     double   totalLengthMax() const { return m_dTotalLengthMax; }
@@ -52,6 +53,7 @@ private:
     bool     m_bCompleteJunctions = true;
     double   m_dMinLength = 20.0, m_dMaxLength = 1e9;
     int      m_nMaxOverlay = 100;
+    int      m_nTimeoutMs = 0;   // 20260929 ZJH 0 = 自动（10 秒兜底）
     double   m_dCountMax = 1e9, m_dLengthMax = 1e9, m_dTotalLengthMax = 1e9, m_dWidthMax = 1e9;
 };
 }   // namespace quartz::tools

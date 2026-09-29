@@ -2,6 +2,32 @@
 
 ## [2026-09-29]
 
+### 12:31 - 讲义精读 P2：节点加固
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/10斑点/BlobParams.cpp`,
+  `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrParams.h`,
+  `src/06检测工具/16OCR/OcrTool.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.h`,
+  `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.h`,
+  `src/06检测工具/32划痕/ScratchLinesTool.cpp`, `src/06检测工具/35二值化/BinarizeParams.cpp`, `src/06检测工具/37图像变换/ImageTransformParams.cpp`,
+  `src/tests/TestContourDefect.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestImageTransform.cpp`, `src/tests/TestOcr.cpp`, `src/tests/TestScratchLines.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改（缺陷修复 + 加固）
+- **修改内容**: 讲义精读 P2，逐条对 26.05 文档与 hrun 实测核过：
+  ① 【TDD】OCR 亮字：预训练字体全是「暗字亮底」训的（read_ocr_class_* 文档原文），极性只管分割、分类仍喂原图——
+  实测 MLP 把「0649H0306」读成「1180117」、自动档整串全错；亮字时分类用反色图（整幅反色再裁域，旋转 ROI 边上的字外接矩形会探出域外）；
+  ② 【TDD】形状匹配彩色图：训练端 Rgb1ToGray、查找端原样交给 HALCON，而三种度量「只用第 1 通道且不报错」（create_shape_model 原文）——
+  红通道平的零件修复前 found=false；查找端与训练同规矩先转灰度再平滑；
+  ③ 【TDD】二维码：等级 -1（符号连同静区不全在图内 / 模块 < 4 px，文档原文）按「不可分级」NaN 处理并写原因，不再当成比 0 还差的等级进 SPC；
+  新输出 aborted（0 完成 / 1 超时 / 2 被中止）——超时不报错只返回部分结果，个数不达标且中止过时个数项写明「没搜完」；
+  读码区域提示补「连同静区框进去」（汇总里「剔除 ROI 外的码」一条核实后不成立：文档是码不完整在域内时读不出，改成提示）；
+  ④ 16OCR 自动档 / 27 轮廓缺陷 / 32 划痕 加单帧上限 timeoutMs（隐藏档，0 = 自动 10 秒兜底，与形状 / 灰度匹配同键同口径），
+  只套文档写明支持取消式超时的 find_text / edges_sub_pix / lines_gauss；新增 ToolHelpers 的 ScopedOperatorTimeout 守卫——
+  set_operator_timeout 是本线程持久状态，出作用域必须清（变异实测：不清则同线程随后直接调同一算子撞 #9400）；
+  超时一律按「没量到」判业务 NG 并写原因，不当成「0 条 / 0 个字符」的合格读数；
+  ⑤ 参数：斑点圆度 / 矩形度提示按 hrun 实测改正（正方形圆度 0.64 不是 0.7；矩形度是与「一阶二阶矩相同的矩形」比、圆 0.81，原写的 0.79 是 π/4、按错的定义算的）；
+  35 二值化与 10 斑点 dynOffset 下限提到 2（dyn_threshold 文档：−1～1 满屏噪声、占大量内存）；
+  37 图像变换插值提示改正（文档门槛是任何缩小，不是「超过两倍」），并【TDD】拦住「四点透视 + 加权」——projective_trans_image 只有两档插值，原来照收、运行时每帧 Failed。
+  参数签名变化：16/27/32 新增 timeoutMs 键、10/35 的 dynOffset 下限变了——主从机须同批升级
+- **关联功能**: 06 检测工具 / 讲义精读优化 P2
+
 ### 11:50 - 讲义精读 P1：标定可靠性五段
 - **修改文件**: `src/01视觉内核/CalibSolver.h`, `src/01视觉内核/CalibSolver.cpp`, `src/01视觉内核/CalibQuality.h`, `src/01视觉内核/CalibQuality.cpp`,
   `src/09界面/标定页/CalibWizardLogic.h`, `src/09界面/标定页/CalibWizardLogic.cpp`, `src/09界面/标定页/CalibWizard.h`, `src/09界面/标定页/CalibWizard.cpp`,

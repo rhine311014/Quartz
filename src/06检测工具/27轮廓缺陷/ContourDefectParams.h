@@ -29,6 +29,7 @@ public:
     double    edgeLow() const { return m_dEdgeLow; }
     double    edgeHigh() const { return m_dEdgeHigh; }
     double    minContourLength() const { return m_dMinContourLength; }
+    int       timeoutMs() const { return m_nTimeoutMs; }   // 20260929 ZJH edges_sub_pix 单帧上限（毫秒）；0 = 自动（10 s 兜底）
     QString   fitAlgorithm() const { return m_strFitAlgorithm; }
     double    tolerance() const { return m_dTolerance; }
     int       gapMax() const { return m_nGapMax; }
@@ -55,6 +56,7 @@ private:
     DefectRoi m_roi;
     double    m_dEdgeAlpha = 1.0, m_dEdgeLow = 20.0, m_dEdgeHigh = 40.0;
     double    m_dMinContourLength = 10.0;
+    int       m_nTimeoutMs = 0;   // 20260929 ZJH 0 = 自动（10 秒兜底）
     QString   m_strFitAlgorithm = QStringLiteral("tukey");
     double    m_dTolerance = 1.0;
     int       m_nGapMax = 2;

@@ -628,3 +628,124 @@ TEST_CASE("二维码: M6d ISO 15415 分级与码文正则——缺省关、等�
     CHECK(o.value("mirrored").toString() == QStringLiteral("no"));
     CHECK(o.value("codeTypes").toString() == QStringLiteral("Data Matrix ECC 200"));
 }
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2 段 3（TDD）：等级 -1 与超时中止
+// ============================================================================
+namespace {
+// 20260929 ZJH 跑一次读码，交回结果表的几个读数。列表字段先判长度再取值：
+// Debug 版 Qt 容器越界弹模态断言框、测试进程会静默挂住（项目踩过），一律 REQUIRE 在前
+struct DcRun {
+    double dCount = 0.0;
+    double dGrade = 0.0;
+    QVariantList lstGrades;
+    QVector<CheckItem> vecItems;
+    ResultTable table;
+};
+void runDataCode(ITool* pTool, const HImage& img, const ParamSet& ps, DcRun* pOut) {
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    pOut->table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &pOut->table;
+    ToolContext ctx(rc); ctx.strNode = "读码";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    const QVariantList lstCount = pOut->table.scalar("读码.count");
+    const QVariantList lstGrade = pOut->table.scalar("读码.grade");
+    REQUIRE(lstCount.size() == 1);
+    REQUIRE(lstGrade.size() == 1);
+    pOut->dCount = lstCount[0].toDouble();
+    pOut->dGrade = lstGrade[0].toDouble();
+    pOut->lstGrades = pOut->table.scalar("读码.grades");
+    pOut->vecItems = checkItemsFromList(pOut->table.scalar("读码.items"));
+}
+const CheckItem* findItem(const QVector<CheckItem>& vec, const QString& strName) {
+    // 20260929 ZJH 按显示名找检查项
+    for (const CheckItem& it : vec) {
+        if (it.strName == strName) return &it;
+    }
+    return nullptr;  // 没有这一项
+}
+}   // namespace
+
+// 20260929 ZJH get_data_code_2d_results 文档原文：「The quality grades are only computed when the symbol region
+// including the quiet zone is fully in the image, elsewise -1.0 is returned」。修复前 -1 被当成真实等级——
+// 比 0（F）还差，进最差符号的选择、进 SPC。09-29 hrun 实测：示例图左边裁到符号左缘外 4–8 px（静区不全）
+// 照样读得出、等级全是 -1；留 ≥ 10 px 等级 4
+TEST_CASE("二维码 讲义精读 P2: 静区不全时等级 -1 按「不可分级」处理（NaN + 原因），不当成比 0 还差的真实等级") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_print_quality_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    HImage hoFull; hoFull.ReadImage(strImg.toStdString().c_str());
+    // 20260929 ZJH 符号外接框左缘在列 124.8（hrun 实测）；从列 118 起裁 = 左侧只留约 6 px，静区不全
+    const HImage hoCut = hoFull.CropPart(0, 118, hoFull.Width().L() - 118, hoFull.Height().L());
+    ParamSet ps;
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("gradeIso15415", true);
+    ps.set("gradeMin", 1.0);
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoCut.Height().L() - 1)}, {"c2", static_cast<double>(hoCut.Width().L() - 1)}});
+    DcRun r;
+    runDataCode(pTool.get(), hoCut, ps, &r);
+    INFO("裁过的图：个数 ", r.dCount, "，等级 ", r.dGrade);
+    CHECK(r.dCount == doctest::Approx(1.0));      // 码照样读得出来
+    CHECK(std::isnan(r.dGrade));                   // 等级：不可分级，不是 -1
+    REQUIRE(r.lstGrades.size() == 1);
+    CHECK(std::isnan(r.lstGrades[0].toDouble()));
+    const CheckItem* pGrade = findItem(r.vecItems, QStringLiteral("质量等级"));
+    REQUIRE(pGrade);
+    CHECK_FALSE(pGrade->bOk);                       // 开了分级却评不了：这一项不该判过
+    CHECK(pGrade->strNote.contains(QStringLiteral("不可分级")));
+
+    // 20260929 ZJH 对照：整图（静区完整）等级照旧是真实值，也不带原因
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoFull.Height().L() - 1)}, {"c2", static_cast<double>(hoFull.Width().L() - 1)}});
+    DcRun rFull;
+    runDataCode(pTool.get(), hoFull, ps, &rFull);
+    CHECK(rFull.dGrade >= 0.0);
+    const CheckItem* pGradeFull = findItem(rFull.vecItems, QStringLiteral("质量等级"));
+    REQUIRE(pGradeFull);
+    CHECK(pGradeFull->strNote.isEmpty());
+}
+
+// 20260929 ZJH find_data_code_2d 文档：「If find_data_code_2d reaches this timeout, it returns all codes decoded so far」——
+// 超时**不报错**，只是结果不全。修复前读到 0 个码与「图里本来没码」一模一样。
+// 09-29 hrun 实测：示例图放大 4 倍、最高档位、timeout=1 ms → 读到 0 个、aborted=1；不限时 130 ms 读到 1 个
+TEST_CASE("二维码 讲义精读 P2: 超时中止要输出 aborted 并在个数项上点明，不能与「图里没码」混为一谈") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_print_quality_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    HImage hoSmall; hoSmall.ReadImage(strImg.toStdString().c_str());
+    const HImage hoBig = hoSmall.ZoomImageFactor(4.0, 4.0, "constant");   // 2056×2056：最高档位下远超 1 ms
+    ParamSet ps;
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("preset", QStringLiteral("maximum_recognition"));
+    ps.set("countMin", 1.0);
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoBig.Height().L() - 1)}, {"c2", static_cast<double>(hoBig.Width().L() - 1)}});
+    ps.set("timeoutMs", 1);
+    DcRun r;
+    runDataCode(pTool.get(), hoBig, ps, &r);
+    const QVariantList lstAborted = r.table.scalar("读码.aborted");
+    REQUIRE_MESSAGE(lstAborted.size() == 1, "缺 aborted 字段");
+    INFO("1 ms 超时：个数 ", r.dCount, "，aborted ", lstAborted[0].toDouble());
+    CHECK(r.dCount == doctest::Approx(0.0));
+    CHECK(lstAborted[0].toDouble() == doctest::Approx(1.0));   // 1 = 超时中止（文档的取值表）
+    const CheckItem* pCount = findItem(r.vecItems, QStringLiteral("个数"));
+    REQUIRE(pCount);
+    CHECK_FALSE(pCount->bOk);
+    CHECK(pCount->strNote.contains(QStringLiteral("超时")));   // 现场要看得出是「没读完」不是「没有码」
+
+    // 20260929 ZJH 对照：给够时间就读得到、aborted=0、个数项不带原因
+    ps.set("timeoutMs", 5000);
+    DcRun rOk;
+    runDataCode(pTool.get(), hoBig, ps, &rOk);
+    const QVariantList lstAbortedOk = rOk.table.scalar("读码.aborted");
+    REQUIRE(lstAbortedOk.size() == 1);
+    CHECK(rOk.dCount == doctest::Approx(1.0));
+    CHECK(lstAbortedOk[0].toDouble() == doctest::Approx(0.0));
+    const CheckItem* pCountOk = findItem(rOk.vecItems, QStringLiteral("个数"));
+    REQUIRE(pCountOk);
+    CHECK(pCountOk->bOk);
+    CHECK(pCountOk->strNote.isEmpty());
+}

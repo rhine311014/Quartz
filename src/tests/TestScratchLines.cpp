@@ -11,6 +11,7 @@
 #include "PluginHost.h"
 #include "ResultTable.h"
 #include "ToolRegistry.h"
+#include "ToolHelpers.h"   // 20260929 ZJH ScopedOperatorTimeout 的单测（守卫本身是 header-only，算子 DLL 各自内联一份）
 #include <QCoreApplication>
 #include <QJsonObject>
 #include <QVariantMap>
@@ -172,4 +173,78 @@ TEST_CASE("划痕: 判定四条、量宽关着的 NaN 语义、出图、跨键�
     REQUIRE(pOther); pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2：单帧上限（set_operator_timeout）
+// ============================================================================
+// 两件事分开钉：
+//   ① 守卫本身：设了就生效（1 ms 必抛 #9400），**出作用域就清**——set_operator_timeout 是本线程持久状态，
+//      不清的话同一工位线程上后面调同一算子的节点会莫名继承这个上限；
+//   ② 节点：超时是业务 NG（Ok + 不合格 + 原因），不是 Failed；更不能是「0 条」——条数上限不限时那是**合格**读数
+namespace {
+// 20260929 ZJH 2000×2000 噪声大图：lines_gauss 在上面找出成片的伪脊线，远超 1 ms
+HImage bigNoiseImage() {
+    HImage img;
+    img.GenImageConst("byte", 2000, 2000);
+    img = img.ScaleImage(0.0, 128.0);
+    HSystem::SetSystem(HTuple("seed_rand"), HTuple(static_cast<Hlong>(7)));   // 固定种子，可复现
+    return img.AddNoiseWhite(60.0);
+}
+}   // namespace
+
+TEST_CASE("划痕 讲义精读 P2: ScopedOperatorTimeout 设了就生效、出作用域就清（不漏给同线程后面的调用）") {
+    const HImage img = bigNoiseImage();
+    // 20260929 ZJH 同一组 lines_gauss 参数，前后调两次
+    auto runLines = [&img] { return img.LinesGauss(1.5, 3.0, 8.0, "dark", "true", "bar-shaped", "true"); };
+    int nCode = 0;  // 守卫内那次的错误码
+    {
+        const quartz::tools::ScopedOperatorTimeout guard("lines_gauss", 1);
+        try { (void)runLines(); } catch (HException& e) { nCode = static_cast<int>(e.ErrorCode()); }
+    }
+    CHECK(nCode == quartz::tools::kErrOperatorTimeout);   // 设了就生效
+    bool bThrew = false;  // 出作用域后再调有没有抛
+    int nLater = 0;       // 抛了的话是几号
+    try { (void)runLines(); } catch (HException& e) { bThrew = true; nLater = static_cast<int>(e.ErrorCode()); }
+    INFO("出作用域后再调 lines_gauss：", std::string(bThrew ? "抛了 #" : "没抛 "), nLater);
+    CHECK_FALSE(bThrew);                                  // 出作用域就清：不再超时
+    // 20260929 ZJH 0 / 负数 = 自动 10 秒兜底，正数原样
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(0) == 10000);
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(-5) == 10000);
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(250) == 250);
+}
+
+TEST_CASE("划痕 讲义精读 P2: 提线超时判 NG 并写明原因——不是 Failed，也不是「0 条」合格") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadSl(registry);
+    REQUIRE(pTool);
+    const HImage img = bigNoiseImage();
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 1999.0}, {"c2", 1999.0}});
+    ps.set("lightDark", QStringLiteral("dark"));
+    ps.set("countMax", 1e9);   // 条数不限：超时若被当成「0 条」就会判合格——这正是要防的
+    ps.set("timeoutMs", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tab;
+    runOn(pTool.get(), img, tab);   // 内部 REQUIRE 状态是 Ok（不是 Failed）
+    CHECK(std::isnan(res(tab, "count")));
+    const QVariantList lstOk = tab.scalar("划痕.ok");
+    REQUIRE(lstOk.size() == 1);
+    CHECK_FALSE(lstOk[0].toBool());
+    const QVector<CheckItem> vecItems = checkItemsFromList(tab.scalar("划痕.items"));
+    REQUIRE_FALSE(vecItems.isEmpty());
+    CHECK(vecItems[0].strName == QStringLiteral("条数"));
+    CHECK(vecItems[0].strNote.contains(QStringLiteral("超时")));
+
+    // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时正常扫完，条数是个真数、合格
+    ps.set("timeoutMs", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tabOk;
+    runOn(pTool.get(), img, tabOk);
+    CHECK(std::isfinite(res(tabOk, "count")));
+    const QVariantList lstOk2 = tabOk.scalar("划痕.ok");
+    REQUIRE(lstOk2.size() == 1);
+    CHECK(lstOk2[0].toBool());
 }

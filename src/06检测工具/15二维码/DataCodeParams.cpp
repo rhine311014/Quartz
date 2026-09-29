@@ -9,6 +9,10 @@ const QVector<abi::ParamSpec>& DataCodeParams::specs() {
         // 20260905 ZJH ROI 只有 rect1 一种形状：不设「shape」切换参数，唯一的 Roi 参数自己声明形状即可（与一维码同款）
         abi::ParamSpec roi = spec("roi", "读码区域", T::Field, "区域", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 479.0}, {"c2", 639.0}});
         roi.lstEnumText = {QStringLiteral("rect1")};
+        // 20260929 ZJH 讲义精读 P2：文档两条都落在「框」上——码不完整在区域内时可能读不出；
+        // 静区（码四周的空白边）不全时即使读出来，ISO 15415 等级也返回 -1（不可分级）
+        roi.strTip = QStringLiteral("把整个码**连同四周静区**（空白边，至少一个模块宽）框进去并留余量："
+                                    "码不完整在框内时可能读不出；静区缺了即使读得出，质量等级也评不了（显示为不可分级）");
         v.push_back(roi);
         // 20260905 ZJH 符号类型枚举：create_data_code_2d_model.html 核实的合法 SymbolType 取值（brief 给定的 5 种），
         // 没有 "auto"——类型在建模时就定死，运行时不能像一维码那样临时切换判别
