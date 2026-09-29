@@ -463,21 +463,32 @@ A8（底栏运行时长内存、P95、搜索、程序图标等小项）；B 档 
 
 ## 规范审查整改线（2026-09-29，分支 `worktree-code-standard-remediation`）——署名追加，不改上面各线的交接
 
-> 保存时间: 2026-09-29 21:15
-> 触发原因: 里程碑（P0 完成、本地提交中；P1 / P2-a / P3 待续；**未推送**）
+> 保存时间: 2026-09-29 23:02
+> 触发原因: 里程碑（P0 / P1 / P2-a / P3 全部完成并本地提交；**未推送**，等用户决定推送 / PR / 合并）
 
 1. **任务主题**：用户 09-29 给《高质量C++/C编程指南及编码规范》（E:\BaiduNetdiskDownload，2003 年，250 页）要求「审核项目架构是否规范」。
    七个维度审查（origin/main `beb80ee` 只读快照）后用户选「新开工作树全做」，并裁定：用户表读坏回退备份、两份都坏只剩操作员；
-   分层以设计文档为准（07 适配层不是唯一通道）；**P2-b 高冲突重构等设备线（M9，界面线分支 16 个未推送提交）合进 main 后再做**；
-   CLAUDE.md 的命名 / 注释冲突**用户自己改**，本线不碰。
-2. **计划**：P0 八个真实缺陷 → P1 编译闸门（QT_CC_WARNINGS 修 82 条收窄、C4062、分层 include 检查接 CTest、注释行号引用检查）→
-   P2-a 低冲突结构（LogThrottle 下沉断 01↔03 环、拆 FlowEngine::run、重复助手收进 06/00公共、kUnlimited 常量、README 纠正）→ P3 .clang-format / .editorconfig。
-   P2-b（组合根抽库、拆 main() 1258 行、SolutionAssembler / LinkAssembler / RunWindow 等上帝类、相机回调异常屏障、全仓 ±1e9 换 kUnlimited）**不在本轮**。
-3. **已完成**：P0 八项全部先红后绿（明细见 DEVLOG 21:11 条）。基点 `8ddea32`。
+   分层以设计文档为准（07 适配层不是唯一通道）；**P2-b 高冲突重构等设备线（M9）合进 main 后再做**；
+   CLAUDE.md 的命名 / 注释冲突**用户自己改**，本线不碰。基点 `8ddea32`。
+2. **已完成（四个本地提交）**：
+   - P0 `e5e07b8`：八个真实缺陷，逐项先红后绿（用户表 / 宿主启动超时 / 均值冻结 / 提边阈值截断 / 界面槽无兜底 / HException 丢码 / 三处隐患 / 异常屏障）。
+   - P1 `1111947`：`QT_CC_WARNINGS` 打开后 104 条收窄清零（**顺带查出 PLC 写值把有限超大值写成 0 的真缺陷**：MSVC 的 llround 超范围返回 0）；
+     `/w44062` 漏枚举告警（零条）；新增 TestSourceRules（分层 / 插件互依 / 界面直调绘图 / 注释行号）；64 个文件 110 处注释行号改符号名。
+   - P2-a `75511f8`：FlowEngine::run 拆成 FlowRun 类；PLC 编解码、资产锁、dbl() 收进 06/00公共（资产锁顺带给三个算子补上键规范化）；
+     kUnlimited 常量；README 对齐现状（02引擎 / 10应用 / 11宿主 / 顶层目录表）。
+   - P3 `c0f977b`：`.clang-format`（只用于改动行，`git clang-format`）与 `.editorconfig`；run_tests.ps1 补 BOM；README 编码约定补四条。
+3. **未完成 / 留给 P2-b（设备线合进 main 之后）**：组合根抽库（11 宿主依赖 10 应用）、拆 main()（1258 行）、SolutionAssembler / LinkAssembler / RunWindow
+   等上帝类、相机回调异常屏障、全仓约 450 处 ±1e9 换 kUnlimited、**LogThrottle 从 01 下沉到 00**（要改 03相机两个头文件的成员声明，
+   与设备线冲突，TestSourceRules 里两条例外保留并注明）。
 4. **需知悉（跨线影响，合并时要告诉各线）**：
-   - `src/tests/TestAbi.cpp` 新增跨 DLL 结构尺寸快照（Frame 88 / FieldDesc 112 / ParamSpec 376 …，Debug）与 ITool 纯虚函数探针——
-     **设备线改了 `abi/Frame.h`**，合并时这条会红：确认后在同一个提交里 kAbiVersion + 1 并更新快照（这正是它的用途）。
+   - **顶层开了 `QT_CC_WARNINGS` 与 `/w44062`**：别的线合进来时，它们新写的代码里的收窄（qsizetype→int、double→Hlong 等）与漏枚举会冒成告警，
+     按零告警纪律当场修（修法见 P1 提交说明：局部变量改 qsizetype，接口是 int 的在边界显式转换并写明理由）。
+   - **TestSourceRules 会拦新违例**：新写的注释不要写「某文件.cpp:行号」（写函数 / 成员名）；界面层新文件不要直接包含 02引擎 / 05主从 的头；
+     插件之间不要互相包含或互编源文件。例外清单只许删不许加。
+   - `src/tests/TestAbi.cpp` 的跨 DLL 结构尺寸快照：**设备线改了 `abi/Frame.h`**，合并时这条会红——确认后在同一个提交里 kAbiVersion + 1 并更新快照。
+   - P1 改了 `03相机` 三个文件（AcquisitionWorker.cpp / CameraSpec.cpp / PluginCamera.h）与 `abi/Frame.h` 的**注释**（行号引用改符号名），
+     设备线也在改这几个文件，合并时可能有纯注释冲突，按「保留两边内容、行号引用写成符号名」解。
    - 用户表：只有 `users.json` 与 `users.json.bak` 都不存在才建缺省账户；两份都坏时谁也登不上（产线照常以操作员运行），恢复步骤见 `src/08权限/README.md`。
-   - 宿主 DLL 不再改上位机进程的环境变量；启动上限可由 `QZ_HOST_START_TIMEOUT_MS` 设。
-   - `NodeItem::setEnabled` 已改名 `setNodeEnabled`。
-5. **下次会话**：若本线中断，从 P1 接着做；推送 / 开 PR / 合并照例先问用户，合并前先同步 main。
+   - 宿主 DLL 不再改上位机进程的环境变量；启动上限可由 `QZ_HOST_START_TIMEOUT_MS` 设。`NodeItem::setEnabled` 已改名 `setNodeEnabled`。
+   - TestHeadless「缺省方案 20 条全部通过」在机器被别的会话压满时偶发多跑一轮（pass=21）；已抛独立待办，断言应改成不依赖停机延迟。
+5. **下次会话**：推送 / 开 PR / 合并照例先问用户；合并前先同步 main（跨线提醒见上）。`C:\qb2` 是沙箱删不掉的旧临时构建目录，请用户手动删。
