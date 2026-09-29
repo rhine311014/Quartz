@@ -2,6 +2,16 @@
 
 ## [2026-09-29]
 
+### 09:21 - 从零构建验证后推送并开 PR #7
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-29「先从零构建验证，再推送开 PR」。① 同步：main 比本分支多了 PR #6（HALCON 优化线 6 个提交），已合进来 `0e659d2`（冲突与复核见上一条）；
+  ② 从零构建：`git archive HEAD` 导出到全新目录（1239 个文件与 git 清单一致）→ `cmake --preset vs2026` → 全目标构建 0 error / 0 warning（40 个算子插件）
+  → 全量 1524 例 0 失败（断言 33858）→ 节点健康 PASS（全新目录自己的 aa_corner 20 帧，8 个节点无坏）；验证完删掉全新目录；
+  ③ 推送 `666b8aa..0e659d2`，开 **PR #7** https://github.com/rhine311014/Quartz/pull/7（31 个提交、177 个文件，MERGEABLE / CLEAN，仓库无 CI），**未合并**；
+  ④ 交接第 000 节改成「已推送、PR #7 等合并」，本交接提交只在本地、没推。
+- **关联功能**: 交接 / 发布
+
 ### 09:07 - 同步 main（PR #6）进界面线
 - **修改文件**: `DEVLOG.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNccMatch.cpp`（冲突解决）；其余随 main 合入
 - **修改类型**: 合并
