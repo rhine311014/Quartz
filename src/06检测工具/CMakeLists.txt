@@ -66,3 +66,5 @@ add_subdirectory(41景深融合)
 add_subdirectory(42去模糊)
 # 20260927 ZJH ④ 条件跳过（用户 09-27「没走到的分支 = 中性跳过、不算 NG」）：「条件」门控节点，谁跑谁不跑由引擎定
 add_subdirectory(43条件)
+# 20260930 ZJH 深度学习分类（DlClassify）：scripts/new_tool.ps1 生成
+add_subdirectory(44深度学习分类)

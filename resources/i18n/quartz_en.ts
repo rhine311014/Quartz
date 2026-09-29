@@ -1067,6 +1067,28 @@
         </message>
     </context>
     <context>
+        <name>DlClassifyTool</name>
+        <message>
+            <source>合格类别「%1」不在这个包的类别里（包里有：%2）</source>
+            <translation>Pass class "%1" is not one of this package's classes (the package has: %2)</translation>
+        </message>
+        <message>
+            <source>判为「%1」（合格：%2）</source>
+            <translation>Classified as "%1" (pass: %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>DlNode</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>检测框的中心被推出图外，没推理</source>
+            <translation>The center of the inspection box was pushed outside the image; no inference was run</translation>
+        </message>
+    </context>
+    <context>
         <name>DlPackage</name>
         <message>
             <source>分类</source>
@@ -13884,6 +13906,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>通信</source>
             <translation>Communication</translation>
+        </message>
+        <message>
+            <source>深度学习分类</source>
+            <translation>DL Classification</translation>
+        </message>
+        <message>
+            <source>用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品</source>
+            <translation>Uses a classification delivery package exported by QuartzDeepLearningTool to decide "which class is this": good / each kind of defect</translation>
+        </message>
+        <message>
+            <source>深度学习</source>
+            <translation>deep learning</translation>
+        </message>
+        <message>
+            <source>AI</source>
+            <translation>AI</translation>
+        </message>
+        <message>
+            <source>分类</source>
+            <translation>classification</translation>
+        </message>
+        <message>
+            <source>DL</source>
+            <translation>DL</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>

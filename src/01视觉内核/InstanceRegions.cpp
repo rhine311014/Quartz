@@ -41,6 +41,7 @@ const QHash<QString, PerInstanceClass>& classTable() {
         for (const char* sz : {"VariationCompare", "DepthOfFieldFusion", "PhotometricStereo"}) {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Cannot);
         }
+        m.insert(QStringLiteral("DlClassify"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类
         return m;
     }();
     return s_map;

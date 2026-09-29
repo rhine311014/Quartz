@@ -335,6 +335,23 @@ TEST_CASE("⑤b 逐个检测区: 源与区之间的条件读源的逐个字段�
         CHECK(r2.vecRegions.first().lstMembers.contains(QStringLiteral("平均")));
         CHECK(countIssues(r2, InstanceIssueCode::CannotPerInstance) == 0);
     }
+    SUBCASE("深度学习节点：矩形框跟着各件的基准进区，全图不读基准、不进区（P7-g）") {
+        Flow f;
+        f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src())
+                << mk(QStringLiteral("分类"), QStringLiteral("DlClassify"));
+        link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+        link(f, QStringLiteral("形状匹配"), QStringLiteral("分类"));
+        const InstanceRegions r = regionsOf(f);   // 缺省全图：不读基准，不进区（在外面对整图只跑一次），也不报错
+        REQUIRE(r.vecRegions.size() == 1);
+        CHECK_FALSE(r.vecRegions.first().lstMembers.contains(QStringLiteral("分类")));
+        CHECK_MESSAGE(countIssues(r, InstanceIssueCode::CannotPerInstance) == 0, dump(r).toStdString());
+        // 矩形框跟着各件的基准：可以逐个跑、进区
+        f.node(QStringLiteral("分类"))->params.set(QStringLiteral("region"), QStringLiteral("rect"));
+        const InstanceRegions r2 = regionsOf(f);
+        REQUIRE(r2.vecRegions.size() == 1);
+        CHECK(r2.vecRegions.first().lstMembers.contains(QStringLiteral("分类")));
+        CHECK(countIssues(r2, InstanceIssueCode::CannotPerInstance) == 0);
+    }
 }
 
 TEST_CASE("⑤b 逐个检测区: 提醒——区是空的、查找个数 1 / 0、按分数排、区内位置修正开了上限") {

@@ -2,6 +2,23 @@
 
 ## [2026-09-30]
 
+### 07:36 - 深度学习分类节点（P7b）
+- **修改文件**: `src/06检测工具/44深度学习分类/`（新增：DlClassifyParams / DlClassifyTool / Plugin.cpp / CMakeLists.txt）, `src/06检测工具/00公共/DlNode.h`（新增）,
+  `src/tests/TestDlClassify.cpp`、`src/tests/DlTestSupport.h`（新增）, 脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、
+  `src/09界面/主题/ToolCatalog.cpp`、`src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `src/06检测工具/README.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestInstanceRegions.cpp`,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`
+- **修改类型**: 新增
+- **修改内容**: P7 第二段（设计 §1 P7b，裁定 P7-b / P7-d / P7-f / P7-g）。用 P6i 的脚手架 `new_tool.ps1` 起步（第一次自己用）：类型 DlClassify、目录 44、逐个检测 Eligible。
+  三个 DL 节点共用的骨架 DlNode.h（header-only）：共用五个参数（交付包目录 Folder / 推理设备 自动·CPU·GPU / 检测区域 全图·矩形 / 检测框 / 输入图键）、
+  一次推理的骨架（取图 → 准备会话：失败 = 配置错误 → 框按基准放、中心出图 = 业务 NG 不推理 → 摆正裁剪 → 开跑前查停止与截止 → 预处理 + 推理）、区域轮廓叠加。
+  分类：出类别名 / 类别号 / 置信度 / 推理设备；判定 = 类别在「合格类别」里（留空 = 包里第一个类别）且置信度 ≥ 下限；合格类别写了包里没有的名字 = 配置错误并点名包里有哪些；
+  检查项「类别」（0/1）+「置信度」，结论写在框的角上；「改限」按「来源字段 + Min」落到 confidenceMin（用例用判定页的 limitKeysFor 核）。
+  跟随基准登记为条件跟随（`NodeRefs.cpp`：检测区域 = 矩形时才读基准，同形状匹配「指定区域」）：矩形模式跟着逐个的源进区，全图不进区、对整图只跑一次；
+  `dlRun` 的基准由节点显式传 `ctx.hoBase`（TestFieldDecl 扫 *Tool.cpp 对账）。设计稿 P7-g 同步。用例共用 DlTestSupport.h（HALCON 自带模型现场拼包）。
+  译文：显示串 13 条、工具目录 / 报错 8 条。用例 TestDlClassify 4 条（95 断言）+ 逐个检测区一例；变异 18 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1672 例 0 失败（38010 断言，4 例跳过）；节点健康 PASS（8 个节点）
+- **关联功能**: P7 深度学习推理 / 分类节点
+
 ### 07:04 - 节点健康闸门漏行修复
 - **修改文件**: `scripts/check_node_health.ps1`
 - **修改类型**: 修改

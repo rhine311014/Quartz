@@ -960,6 +960,14 @@
             <translation>Catches dirty optics, a fogged lens, or a part that simply lacks contrast. It is not the same as sharpness — for a low-contrast image with sharp edges, brightness normalization rescues the sharpness, but the contrast stays low</translation>
         </message>
         <message>
+            <source>全图</source>
+            <translation>Whole image</translation>
+        </message>
+        <message>
+            <source>全图：整张图拉伸到模型输入尺寸（姊妹项目训练时就是整图）。矩形：只把框里送进模型——框画在标准件坐标里，跟着基准连旋转一起摆正后裁；训练图是整图时这里就该用全图</source>
+            <translation>Whole image: the entire image is resized to the model input size (QuartzDeepLearningTool trains on whole images). Rectangle: only the box is fed to the model — the box is drawn in reference-part coordinates and is straightened along with the base, rotation included, before cropping; if the training images were whole images, use Whole image here</translation>
+        </message>
+        <message>
             <source>全部</source>
             <translation>All</translation>
         </message>
@@ -1170,6 +1178,10 @@
         <message>
             <source>判定</source>
             <translation>Judge</translation>
+        </message>
+        <message>
+            <source>判成这些类别才算合格，几个类别用逗号或顿号隔开。**留空 = 包里的第一个类别**（姊妹项目的惯例：良品排在最前）。名字照交付包里的写</source>
+            <translation>The part passes only if it is classified as one of these classes; separate several classes with commas. **Empty = the package's first class** (the QuartzDeepLearningTool convention: the good class comes first). Write the names exactly as in the delivery package</translation>
         </message>
         <message>
             <source>判据</source>
@@ -1640,6 +1652,10 @@
             <translation>All-in-focus image</translation>
         </message>
         <message>
+            <source>合格类别</source>
+            <translation>Pass classes</translation>
+        </message>
+        <message>
             <source>同心度</source>
             <translation>Concentricity</translation>
         </message>
@@ -1934,6 +1950,10 @@
         <message>
             <source>夹角容差</source>
             <translation>Angle tolerance</translation>
+        </message>
+        <message>
+            <source>姊妹项目 QuartzDeepLearningTool 导出的**交付包目录**（里面有 manifest.json 与 model.hdl）。预处理、类别名、异常阈值全在包里，节点上不重复填；换模型 = 换目录。相对路径按配方目录解</source>
+            <translation>The **delivery package folder** exported by QuartzDeepLearningTool (it contains manifest.json and model.hdl). Preprocessing, class names and the anomaly threshold all come from the package and are not repeated on the node; changing the model = changing the folder. Relative paths are resolved against the recipe folder</translation>
         </message>
         <message>
             <source>字与底的最小灰度差，**0 = 不下发**，交给 find_text 自己定。背景有渐变或反光时调大，能把「亮一点的底」挡在字符之外</source>
@@ -2550,6 +2570,10 @@
         <message>
             <source>换算对象</source>
             <translation>Quantity to convert</translation>
+        </message>
+        <message>
+            <source>推理设备</source>
+            <translation>Inference device</translation>
         </message>
         <message>
             <source>掩模文件</source>
@@ -3216,6 +3240,10 @@
             <translation>Inspection region</translation>
         </message>
         <message>
+            <source>检测框</source>
+            <translation>Inspection box</translation>
+        </message>
+        <message>
             <source>检测范围</source>
             <translation>Inspection scope</translation>
         </message>
@@ -3252,8 +3280,16 @@
             <translation>Model</translation>
         </message>
         <message>
+            <source>模型交付包</source>
+            <translation>Model package</translation>
+        </message>
+        <message>
             <source>模型区域</source>
             <translation>Model region</translation>
+        </message>
+        <message>
+            <source>模型对判出来的那一类有多大把握（0 ~ 1）。0 = 只看类别；要把「拿不准的合格」也挡下来就调高，比如 0.9</source>
+            <translation>How sure the model is about the class it chose (0 ~ 1). 0 = judge by class only; raise it (e.g. 0.9) to also reject uncertain passes</translation>
         </message>
         <message>
             <source>模型文件</source>
@@ -3434,6 +3470,10 @@
         <message>
             <source>深度图</source>
             <translation>Depth map</translation>
+        </message>
+        <message>
+            <source>深度学习分类</source>
+            <translation>DL Classification</translation>
         </message>
         <message>
             <source>清掉零星像素，0 = 不做。**在连通域之前**做——先删碎点再数个数，才不会把噪点数进来</source>
@@ -3952,6 +3992,14 @@
             <translation>Filter</translation>
         </message>
         <message>
+            <source>类别</source>
+            <translation>Class</translation>
+        </message>
+        <message>
+            <source>类别号</source>
+            <translation>Class ID</translation>
+        </message>
+        <message>
             <source>类型</source>
             <translation>Type</translation>
         </message>
@@ -4198,6 +4246,10 @@
         <message>
             <source>自动（找文本行）</source>
             <translation>Auto (find text lines)</translation>
+        </message>
+        <message>
+            <source>自动：有 GPU 用 GPU，没有退 CPU（节拍可能慢一个量级，看节点耗时）。TensorRT 优化过的包（精度 fp16 / int8）只能用 GPU</source>
+            <translation>Auto: use the GPU if there is one, otherwise fall back to the CPU (the cycle time may be an order of magnitude slower — watch the node time). Packages optimized with TensorRT (precision fp16 / int8) run only on a GPU</translation>
         </message>
         <message>
             <source>自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；关 = 纯 HALCON 行为</source>

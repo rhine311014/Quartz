@@ -127,6 +127,9 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Output}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把结果写到 PLC 寄存器")), {QStringLiteral("PLC"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "寄存器")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "写入"))} },
         { QStringLiteral("SendResult"),  QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "发送结果")), ToolCategory::Comm,     false,
           {ToolPurpose::Output}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把结果按协议发给上位机")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "上位机")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "发送")), QStringLiteral("TCP"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "通信"))} },
+        // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类（DlClassify）
+        { QStringLiteral("DlClassify"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分类")), ToolCategory::Measure, false,
+          {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分类")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
         // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
         { QStringLiteral("Template"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")),     ToolCategory::Template, true,
           {}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "内部用的示例算子，一般不用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "示例")), QStringLiteral("demo")} },
